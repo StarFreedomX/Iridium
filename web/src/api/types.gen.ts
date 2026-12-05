@@ -1980,6 +1980,14 @@ export interface AgentChoices {
    * all off (Claude's UltraCode, OMD's Ultra): a pick is one button's id (NewSession.Attach).
    */
   attached?: Attached[];
+  /**
+   * Stale: the agent's login or settings changed since these were said (otae-c, 2026-12-05:
+   * a Codex logged in to Plus offered the Free account's models): they are given till it says
+   * its own, which a page asks for on intent (?probe=1). Refreshing: they are being asked for
+   * now; asked again shortly, the answer has them.
+   */
+  stale?: boolean;
+  refreshing?: boolean;
 }
 
 //////////

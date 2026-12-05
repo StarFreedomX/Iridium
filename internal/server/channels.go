@@ -1496,14 +1496,17 @@ func (s *Server) agentChoices(w http.ResponseWriter, r *http.Request) {
 	reply(w, http.StatusOK, out)
 }
 
-// choicesOf is what a new agent of kind may be started with here (agentChoices); probe: its
-// agent started and asked when no session has said.
+// choicesOf is what a new agent of kind may be started with here (agentChoices); probe: on
+// intent, its agent started and asked when no session has said them under its login now.
 func (s *Server) choicesOf(ctx context.Context, c caller, kind api.Agent, probe bool) (api.AgentChoices, error) {
 	machine := ""
 	out := api.AgentChoices{Models: []api.Model{}, Efforts: []string{}}
 	// What one said last, kept (keepChoices), at once (kumo, 2026-11-15: the invite menu's models
-	// pop as the chat's own do); the sessions are asked after, for the next time.
+	// pop as the chat's own do); the sessions are asked after, for the next time. Said under
+	// another login or settings (stale): given still, and on intent asked anew behind the reply,
+	// the page asking again while that runs (Refreshing).
 	if kept := s.st.Kept(choicesKey(kind, machine)); kept != "" && json.Unmarshal([]byte(kept), &out) == nil && len(out.Models) > 0 {
+		out.Stale = s.st.Kept(choicesMarkKey(kind, machine)) != s.m.LoginMark(kind)
 		// One asking of a kind at a place at a time: each makes the whole list, and a menu's
 		// kinds, every page's, ask at once (otae, 2026-11-25: 57 of them at a time).
 		if _, running := s.choosing.LoadOrStore(choicesKey(kind, machine), true); !running {
@@ -1514,6 +1517,23 @@ func (s *Server) choicesOf(ctx context.Context, c caller, kind api.Agent, probe 
 				_, _ = s.askChoices(ctx, c, kind, machine)
 			}()
 		}
+		// Stale, on intent: the agent asked (a session under the login now, else its own
+		// process), once at a time; the page asks again while it runs, without intent.
+		refresh := "refresh:" + choicesKey(kind, machine)
+		if out.Stale && probe {
+			if _, running := s.choosing.LoadOrStore(refresh, true); !running {
+				go func() {
+					defer s.choosing.Delete(refresh)
+					ctx, cancel := context.WithTimeout(context.Background(), cmp.Or(s.probeWait, probeWait)+10*time.Second)
+					defer cancel()
+					if got, _ := s.askChoices(ctx, c, kind, machine); got == nil {
+						s.probeChoices(ctx, kind, true)
+					}
+				}()
+			}
+		}
+		_, running := s.choosing.Load(refresh)
+		out.Refreshing = out.Stale && running
 	} else {
 		got, err := s.askChoices(ctx, c, kind, machine)
 		if err != nil {
@@ -1626,12 +1646,16 @@ func (s *Server) keptPresets(kind api.Agent, machine string) *api.Presets {
 }
 
 // askChoices asks the latest hosted sessions of kind at machine that c sees for their models,
-// keeping what the first that says them says (keepChoices); nil when none says them.
+// keeping those the one that said them last says (keepChoices); here, only those said under the
+// agent's login now (a session started before a login changed goes on saying the old one's). nil
+// when none says them.
 func (s *Server) askChoices(ctx context.Context, c caller, kind api.Agent, machine string) (*api.AgentChoices, error) {
 	list, err := s.m.List(ctx)
 	if err != nil {
 		return nil, err
 	}
+	var last *api.SessionState
+	var lastAt time.Time
 	tried := 0
 	for _, ss := range list {
 		if ss.Agent != kind || !ss.Hosted || ss.Machine != machine || !s.seenBy(c, ss) {
@@ -1642,20 +1666,37 @@ func (s *Server) askChoices(ctx context.Context, c caller, kind api.Agent, machi
 		}
 		// One that says its models (pi says them only while it runs: an idle one has its
 		// efforts alone, and is passed over).
-		if st, err := s.ss.State(ss.ID); err == nil && len(st.Models) > 0 {
-			s.keepChoices(st)
-			// An agent with presets (dsh): its list kept beside, for the invite menu.
-			if info, _ := agents.Get(kind); info.Presets {
-				if p, err := s.ss.SessionPresets(ctx, ss.ID); err == nil && len(p.Presets) > 0 {
-					if b, err := json.Marshal(p); err == nil {
-						_ = s.st.Keep("presets:"+string(kind)+":"+machine, string(b))
-					}
-				}
-			}
-			return &api.AgentChoices{Models: append([]api.Model{}, st.Models...), Efforts: append([]string{}, st.Efforts...)}, nil
+		st, err := s.ss.State(ss.ID)
+		if err != nil || len(st.Models) == 0 || !s.saidNow(st) {
+			continue
+		}
+		if at, _ := s.m.ModelsSaid(ss.ID); last == nil || at.After(lastAt) {
+			last, lastAt = st, at
 		}
 	}
-	return nil, nil
+	if last == nil {
+		return nil, nil
+	}
+	s.keepChoices(last)
+	// An agent with presets (dsh): its list kept beside, for the invite menu.
+	if info, _ := agents.Get(kind); info.Presets {
+		if p, err := s.ss.SessionPresets(ctx, last.ID); err == nil && len(p.Presets) > 0 {
+			if b, err := json.Marshal(p); err == nil {
+				_ = s.st.Keep("presets:"+string(kind)+":"+machine, string(b))
+			}
+		}
+	}
+	return &api.AgentChoices{Models: append([]api.Model{}, last.Models...), Efforts: append([]string{}, last.Efforts...)}, nil
+}
+
+// saidNow: session st's models were said under its agent's login here as it is now (a session at
+// another computer: its, as ever).
+func (s *Server) saidNow(st *api.SessionState) bool {
+	if st.Machine != "" {
+		return true
+	}
+	_, mark := s.m.ModelsSaid(st.ID)
+	return mark != "" && mark == s.m.LoginMark(st.Agent)
 }
 
 // probeChoices are the models and efforts of kind as the agent says them (session.ProbeModels),
@@ -1667,16 +1708,13 @@ func (s *Server) probeChoices(ctx context.Context, kind api.Agent, start bool) *
 	const machine = ""
 	ctx, cancel := context.WithTimeout(ctx, cmp.Or(s.probeWait, probeWait))
 	defer cancel()
+	mark := s.m.LoginMark(kind)
 	models, efforts, err := s.m.ProbeModels(ctx, kind, start)
 	if err != nil || len(models) == 0 {
 		return nil
 	}
 	out := api.AgentChoices{Models: models, Efforts: append([]string{}, efforts...)}
-	if b, err := json.Marshal(out); err == nil {
-		if err := s.st.Keep(choicesKey(kind, machine), string(b)); err != nil {
-			s.logf("server: keeping the choices of %s: %v", kind, err)
-		}
-	}
+	s.keepChoicesOf(kind, machine, mark, out)
 	return &out
 }
 
@@ -1703,17 +1741,40 @@ func choicesKey(kind api.Agent, machine string) string {
 	return "choices:" + string(kind) + ":" + machine
 }
 
+// choicesMarkKey keeps the login mark the choices kept for kind at machine were said under
+// (session.LoginMark); none for those of another computer.
+func choicesMarkKey(kind api.Agent, machine string) string {
+	return "choices-mark:" + string(kind) + ":" + machine
+}
+
 // keepChoices keeps the models and efforts session st says its kind has where it runs, if it
-// says any and they are not those kept.
+// says any, under its agent's login now (saidNow), and they are not those kept.
 func (s *Server) keepChoices(st *api.SessionState) {
 	// Without its models (an idle pi says its efforts alone) it would put over what has them.
-	if len(st.Models) == 0 {
+	if len(st.Models) == 0 || !s.saidNow(st) {
 		return
 	}
-	b, err := json.Marshal(api.AgentChoices{Models: append([]api.Model{}, st.Models...), Efforts: append([]string{}, st.Efforts...)})
-	if key := choicesKey(st.Agent, st.Machine); err == nil && s.st.Kept(key) != string(b) {
+	_, mark := s.m.ModelsSaid(st.ID)
+	if st.Machine != "" {
+		mark = ""
+	}
+	s.keepChoicesOf(st.Agent, st.Machine, mark, api.AgentChoices{Models: append([]api.Model{}, st.Models...), Efforts: append([]string{}, st.Efforts...)})
+}
+
+// keepChoicesOf keeps c as kind's choices at machine, said under login mark.
+func (s *Server) keepChoicesOf(kind api.Agent, machine, mark string, c api.AgentChoices) {
+	b, err := json.Marshal(api.AgentChoices{Models: c.Models, Efforts: c.Efforts})
+	if err != nil {
+		return
+	}
+	if key := choicesKey(kind, machine); s.st.Kept(key) != string(b) {
 		if err := s.st.Keep(key, string(b)); err != nil {
-			s.logf("server: keeping the choices of %s: %v", st.Agent, err)
+			s.logf("server: keeping the choices of %s: %v", kind, err)
+		}
+	}
+	if key := choicesMarkKey(kind, machine); s.st.Kept(key) != mark {
+		if err := s.st.Keep(key, mark); err != nil {
+			s.logf("server: keeping the choices of %s: %v", kind, err)
 		}
 	}
 }

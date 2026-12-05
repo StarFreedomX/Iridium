@@ -58,7 +58,7 @@ func setupWith(t *testing.T, edit func(*session.Options)) (*Server, config.Confi
 	l := &platform.Direct{}
 	var srv *Server
 	tag := func(id string) string { return srv.Tag(id) }
-	o := session.Options{Config: cfg, Store: st, Hub: h, Launcher: l, Exe: os.Args[0], UnitPrefix: "iridium-test-", Logf: t.Logf, Poll: 10 * time.Millisecond, ReadEvery: 20 * time.Millisecond, Tag: tag}
+	o := session.Options{Config: cfg, Store: st, Hub: h, Launcher: l, Exe: os.Args[0], UnitPrefix: "iridium-test-", Logf: t.Logf, Poll: 10 * time.Millisecond, ReadEvery: 20 * time.Millisecond, Tag: tag, LoginHome: t.TempDir()}
 	if edit != nil {
 		edit(&o)
 	}

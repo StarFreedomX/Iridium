@@ -58,6 +58,7 @@ type modelProbe struct {
 	models  []api.Model
 	efforts []string
 	err     error
+	mark    string // the agent's login mark as it was asked (LoginMark): another's says not its models now
 }
 
 func (m *Manager) now() time.Time {
@@ -78,6 +79,7 @@ func (m *Manager) ProbeModels(ctx context.Context, a api.Agent, start bool) ([]a
 		return nil, nil, m.ctx.Err()
 	}
 	key := string(a)
+	mark := m.LoginMark(a)
 	m.probeMu.Lock()
 	p := m.probes[key]
 	fails := 0
@@ -85,6 +87,8 @@ func (m *Manager) ProbeModels(ctx context.Context, a api.Agent, start bool) ([]a
 		select {
 		case <-p.done:
 			switch {
+			case p.mark != mark: // logged in elsewhere since, or set otherwise: asked anew
+				p = nil
 			case p.err == nil && m.now().Sub(p.at) <= probeKeptFor:
 			case p.err != nil && m.now().Sub(p.at) < probeBackoff(p.fails):
 			default:
@@ -104,7 +108,7 @@ func (m *Manager) ProbeModels(ctx context.Context, a api.Agent, start bool) ([]a
 		if m.probes == nil {
 			m.probes = map[string]*modelProbe{}
 		}
-		p = &modelProbe{done: make(chan struct{})}
+		p = &modelProbe{done: make(chan struct{}), mark: mark}
 		m.probes[key] = p
 		m.wg.Add(1)
 		go func() {

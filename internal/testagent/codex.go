@@ -5,7 +5,22 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"path/filepath"
+	"strings"
 )
+
+// CodexModels is the file beside the fake Codex (its program's directory) naming, a line each,
+// the models it lists, the first its default, as the account it is logged in to would: a test
+// writes it to log in to another. None: fake-model alone.
+const CodexModels = "codex-models"
+
+func codexModels() []string {
+	b, err := os.ReadFile(filepath.Join(filepath.Dir(os.Args[0]), CodexModels))
+	if ids := strings.Fields(string(b)); err == nil && len(ids) > 0 {
+		return ids
+	}
+	return []string{"fake-model"}
+}
 
 // CodexVersion is the version the fake Codex says it is in initialize's userAgent.
 const CodexVersion = "0.165.0"
@@ -32,14 +47,18 @@ func Codex() int {
 		case "initialize":
 			result = map[string]any{"userAgent": "codex_cli_rs/" + CodexVersion + " (fake)"}
 		case "model/list":
-			result = map[string]any{"data": []map[string]any{{
-				"id": "fake-model", "displayName": "fake", "description": "the fake", "isDefault": true,
-				"defaultReasoningEffort": "low",
-				"supportedReasoningEfforts": []map[string]any{
-					{"reasoningEffort": "low", "description": "low"},
-					{"reasoningEffort": "high", "description": "high"},
-				},
-			}}}
+			var data []map[string]any
+			for i, id := range codexModels() {
+				data = append(data, map[string]any{
+					"id": id, "displayName": id, "description": "the fake", "isDefault": i == 0,
+					"defaultReasoningEffort": "low",
+					"supportedReasoningEfforts": []map[string]any{
+						{"reasoningEffort": "low", "description": "low"},
+						{"reasoningEffort": "high", "description": "high"},
+					},
+				})
+			}
+			result = map[string]any{"data": data}
 		case "thread/start", "thread/resume":
 			var p struct {
 				ThreadID string `json:"threadId"`

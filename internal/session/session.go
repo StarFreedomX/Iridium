@@ -10,6 +10,7 @@ import (
 	"cmp"
 	"context"
 	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -23,6 +24,7 @@ import (
 	"time"
 
 	"github.com/kumoSleeping/iridium/internal/agent"
+	"github.com/kumoSleeping/iridium/internal/agentlogin"
 	"github.com/kumoSleeping/iridium/internal/agents"
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/config"
@@ -50,10 +52,14 @@ type grouper interface {
 }
 
 type Options struct {
-	Config   config.Config
-	Store    *store.Store
-	Hub      *hub.Hub
-	Launcher platform.Launcher
+	Config config.Config
+	Store  *store.Store
+	// LoginHome: the home the agents' logins and settings are read in (LoginMark), the
+	// environment's homes (CODEX_HOME…) passed over; "": the user's, as the agents' environment
+	// points them (tests: a folder of their own).
+	LoginHome string
+	Hub       *hub.Hub
+	Launcher  platform.Launcher
 	// Remote: the executors sessions may run at (docs/exec.md); nil: none.
 	Remote *remote.Hub
 	// Channels: the harnesses' own code, by agent (internal/harness); bound to the manager.
@@ -120,6 +126,9 @@ type Manager struct {
 
 	probeMu sync.Mutex
 	probes  map[string]*modelProbe // ProbeModels', by agent and machine
+	// marker: LoginMark's, made at its first use (its key kept in the store).
+	markerOnce sync.Once
+	marker     *agentlogin.Marker
 	// quotaProbes: RefreshQuota's, by agent and machine.
 	quotaProbes map[string]*modelProbe
 	probing     map[string]bool // the probes' units running now
@@ -256,6 +265,50 @@ func (m *Manager) get(id string) (*Hosted, error) {
 		return nil, ErrNotFound
 	}
 	return h, nil
+}
+
+// markKey is the key of this Iridium's login marks (agentlogin), kept in the store; a new one
+// each start without a store (tests).
+const markKey = "agentlogin:key"
+
+// LoginMark is agent a's login and settings here as they are now (agentlogin.Mark): models said
+// under another are not a's now. "" for an agent whose login is not known.
+func (m *Manager) LoginMark(a api.Agent) string {
+	m.markerOnce.Do(func() {
+		var key []byte
+		if st := m.o.Store; st != nil {
+			key, _ = hex.DecodeString(st.Kept(markKey))
+		}
+		if len(key) < 32 {
+			key = make([]byte, 32)
+			_, _ = rand.Read(key)
+			if st := m.o.Store; st != nil {
+				if err := st.Keep(markKey, hex.EncodeToString(key)); err != nil {
+					m.o.Logf("session: keeping the login marks' key: %v", err)
+				}
+			}
+		}
+		w := agentlogin.Where{Home: m.o.LoginHome}
+		if w.Home == "" {
+			w.Home, _ = os.UserHomeDir()
+			w.Env = m.agentEnv()
+		}
+		m.marker = agentlogin.NewMarker(key, w)
+	})
+	return m.marker.Mark(a)
+}
+
+// ModelsSaid is when hosted session id's process said the models it has (SessionState.Models),
+// and the login mark of its agent as it started (LoginMark). Zero and "": not known (none said,
+// taken up as the daemon started, run at another computer).
+func (m *Manager) ModelsSaid(id string) (time.Time, string) {
+	h, err := m.get(id)
+	if err != nil {
+		return time.Time{}, ""
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.modelsAt, h.modelsMark
 }
 
 // MachineOf is hosted session id's computer: "" here, else the app ID of the computer it ran at

@@ -2,7 +2,7 @@
 // answered with before the server is; a fresh answer kept over it.
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { api } from "../src/api/client";
-import { QueryClient } from "@tanstack/react-query";
+import { QueryClient, QueryObserver } from "@tanstack/react-query";
 import type { AgentChoices } from "../src/api/types.gen";
 import { draftEffort, draftName, notePicked, pickedEffort } from "../src/chat/choices";
 import { choicesQ, defaultFirst, draftDefault } from "../src/chat/channel/pick";
@@ -129,5 +129,41 @@ describe("choices asked on intent", () => {
     // Claude known (fresh): nothing asked; Codex read again (none known), then probed.
     expect(asked.mock.calls.map((c) => `${c[0]}:${!!c[2]}`)).toEqual(["codex:false", "codex:true"]);
     expect(qc.getQueryData<AgentChoices>(["agent-choices", "codex", ""])?.models.length).toBe(1);
+  });
+
+  // otae-c, 2026-12-05: Codex logged in to Plus offered the Free account's models. What is kept
+  // shows at once; said under another login (stale), intent asks the agent anew, and the menu
+  // reads again while that runs till the new ones are there.
+  test("models said under another login: intent asks anew, read again till they come", async () => {
+    vi.useFakeTimers();
+    try {
+      const { intendChoices } = await import("../src/chat/choices");
+      const free = { models: [{ value: "luna", name: "Luna" }], efforts: [] };
+      const plus = { models: [{ value: "terra", name: "Terra" }, { value: "luna", name: "Luna" }], efforts: [] };
+      let answer: AgentChoices = { ...free, stale: true };
+      const asked = vi.spyOn(api, "agentChoices").mockImplementation(async (_agent, _at, probe) => {
+        if (probe) answer = { ...free, stale: true, refreshing: true };
+        return answer as never;
+      });
+      const qc = new QueryClient();
+      const at = { channel: "stale-login" };
+      const observer = new QueryObserver(qc, choicesQ("codex", at));
+      const seen: string[][] = [];
+      const off = observer.subscribe((r) => r.data && seen.push(r.data.models.map((m) => m.value)));
+      await vi.advanceTimersByTimeAsync(0);
+      intendChoices(qc, ["codex"], at);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(asked.mock.calls.map((c) => !!c[2])).toContain(true);
+      // The agent said its own meanwhile: the next reading has them, and reading stops.
+      answer = plus;
+      await vi.advanceTimersByTimeAsync(1100);
+      expect(seen.at(-1)).toEqual(["terra", "luna"]);
+      const n = asked.mock.calls.length;
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(asked.mock.calls.length).toBe(n);
+      off();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

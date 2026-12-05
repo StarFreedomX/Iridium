@@ -80,8 +80,11 @@ export const choicesQ = (agent: Agent, at: At, probe = false) => ({
   initialData: () => stored(agent, at),
   initialDataUpdatedAt: 0,
   // None known yet (kumo, 2026-12-01: the agent is asked for them the first time, which takes a
-  // while): asked again at each look till they are.
-  staleTime: (q: Query<AgentChoices>) => (q.state.data?.models.length ? 60_000 : 0),
+  // while), or being asked anew (its login changed): asked again at each look till they are.
+  staleTime: (q: Query<AgentChoices>) => (q.state.data?.models.length && !q.state.data.refreshing ? 60_000 : 0),
+  // Asked anew behind what was kept (otae-c, 2026-12-05: a login changed since has other
+  // models): an open menu takes them as they come.
+  refetchInterval: (q: Query<AgentChoices>) => (q.state.data?.refreshing ? 1000 : false),
 });
 
 /** Each kind's choices asked for ahead, as the menu that leads to them opens: what is known, the
@@ -91,13 +94,14 @@ export function prefetchChoices(qc: QueryClient, kinds: Agent[], at: At) {
 }
 
 /** Each kind's choices as one is about to be added (kumo, 2026-12-01: the + pointed at or
- *  pressed): those not known are asked of the agent, which starts it once (the server: a probe,
- *  kept after; after a failure, not again for a while). A reading under way is let end first. */
+ *  pressed): those not known, or said under a login or settings changed since (stale; otae-c,
+ *  2026-12-05), are asked of the agent, which starts it once (the server: a probe, kept after;
+ *  after a failure, not again for a while). A reading under way is let end first. */
 export function intendChoices(qc: QueryClient, kinds: Agent[], at: At) {
   for (const k of kinds)
     void (async () => {
       const read = await qc.fetchQuery(choicesQ(k, at)).catch(() => undefined);
-      if (!read?.models.length) await qc.fetchQuery({ ...choicesQ(k, at, true), staleTime: 0 }).catch(() => undefined);
+      if (!read?.models.length || (read.stale && !read.refreshing)) await qc.fetchQuery({ ...choicesQ(k, at, true), staleTime: 0 }).catch(() => undefined);
     })();
 }
 
