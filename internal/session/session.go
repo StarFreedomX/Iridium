@@ -115,8 +115,15 @@ type Manager struct {
 	watchers []func(Notice)
 	turns    Turns // the notices' turns (notify), with wmu held
 
-	// listDue: the list is to be built again (publishList), by listLoop alone.
-	listDue chan struct{}
+	// The list's builder (publishList): asked is how many times it was asked for, built how many
+	// of those asks a published list answers; running: its goroutine runs; ended: when its last
+	// build ended. listCond tells SettleList a build ended.
+	listMu      sync.Mutex
+	listCond    *sync.Cond
+	listAsked   uint64
+	listBuilt   uint64
+	listRunning bool
+	listEnded   time.Time
 
 	probeMu sync.Mutex
 	probes  map[string]*modelProbe // ProbeModels', by agent and machine
@@ -169,7 +176,8 @@ func New(o Options) (*Manager, error) {
 		o.QuotaEvery = time.Minute
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	m := &Manager{o: o, ctx: ctx, cancel: cancel, hosted: map[string]*Hosted{}, quota: map[string]api.AgentQuota{}, listDue: make(chan struct{}, 1)}
+	m := &Manager{o: o, ctx: ctx, cancel: cancel, hosted: map[string]*Hosted{}, quota: map[string]api.AgentQuota{}}
+	m.listCond = sync.NewCond(&m.listMu)
 	m.Tune(TunablesOf(o.Config))
 	o.Hub.Provide = m.provide
 	if o.Remote != nil {
@@ -236,11 +244,11 @@ func (m *Manager) Start() error {
 			m.o.Logf("session %s: %v", h.id, err)
 		}
 	}
-	m.wg.Add(3)
+	m.wg.Add(2)
 	go m.reap()
 	go m.quotaLoop()
-	go m.listLoop()
 	m.publishList()
+	m.SettleList() // the list is there before anything is served
 	return nil
 }
 
@@ -773,39 +781,73 @@ func (m *Manager) provide(key string) (any, bool) {
 	return nil, false
 }
 
-// PublishList sends every stream the list again (a chat moved to another session).
+// PublishList sends every stream the list again (a chat moved to another session). It does not
+// wait for it: SettleList does.
 func (m *Manager) PublishList() { m.publishList() }
 
-// publishList has the session list built again and published (listLoop): it returns at once.
-// Never built on the caller's goroutine, which may be a session's output loop: with a few
-// hundred sessions a build takes over a second, and the one building went on as long as others
-// asked meanwhile; an agent's words and turn ends waited behind it for minutes (2026-12-06).
+// listGap is the least time between two builds of the list: what changes meanwhile (another
+// channel's words, half a second apart) is built once after it, not once each.
+var listGap = 150 * time.Millisecond
+
+// publishList asks for the session list to be built and published again, and returns at once:
+// one goroutine builds it, so a slower earlier build cannot overwrite a newer list in the hub,
+// and what was asked meanwhile is one build after it. The caller (a request making a channel, a
+// session's output loop) does not wait for a build, nor become the one that builds while others
+// keep asking (12.9 s for a channel to open beside one with words coming, 2026-12-05; an agent's
+// words and turn ends held for minutes, 2026-12-06).
 func (m *Manager) publishList() {
-	select {
-	case m.listDue <- struct{}{}:
-	default: // due already: that build is after this
+	m.listMu.Lock()
+	defer m.listMu.Unlock()
+	m.listAsked++
+	if m.listRunning {
+		return
 	}
+	m.listRunning = true
+	m.wg.Add(1)
+	go m.buildLists()
 }
 
-// listLoop builds the list each time it is due, one build at a time, so that a slower earlier
-// build never overwrites a newer list in the hub; all asked during a build make one after it.
-func (m *Manager) listLoop() {
+// buildLists builds the list while it is asked for, at most once each listGap.
+func (m *Manager) buildLists() {
 	defer m.wg.Done()
-	for {
-		select {
-		case <-m.ctx.Done():
-			return
-		case <-m.listDue:
+	m.listMu.Lock()
+	for m.listBuilt < m.listAsked && m.ctx.Err() == nil {
+		if wait := listGap - time.Since(m.listEnded); wait > 0 {
+			m.listMu.Unlock()
+			select {
+			case <-m.ctx.Done():
+			case <-time.After(wait):
+			}
+			m.listMu.Lock()
+			continue
 		}
+		asked := m.listAsked
+		m.listMu.Unlock()
 		l, err := m.List(m.ctx)
-		switch {
-		case m.ctx.Err() != nil:
-			return
-		case err != nil:
-			m.o.Logf("session: list: %v", err)
-		default:
+		if err != nil {
+			if m.ctx.Err() == nil {
+				m.o.Logf("session: list: %v", err)
+			}
+		} else {
 			m.o.Hub.Set("list", l)
 		}
+		m.listMu.Lock()
+		m.listBuilt, m.listEnded = asked, time.Now()
+		m.listCond.Broadcast()
+	}
+	m.listRunning = false
+	m.listCond.Broadcast()
+	m.listMu.Unlock()
+}
+
+// SettleList waits till the list published answers every ask made before it was called (or the
+// manager is closed).
+func (m *Manager) SettleList() {
+	m.listMu.Lock()
+	defer m.listMu.Unlock()
+	want := m.listAsked
+	for m.listBuilt < want && m.listRunning {
+		m.listCond.Wait()
 	}
 }
 
