@@ -125,6 +125,12 @@ type Manager struct {
 	listRunning bool
 	listEnded   time.Time
 	listed      atomic.Pointer[[]api.Session] // the list last published
+	listHeld    bool                          // no build till released (Start's taking up)
+
+	// booting: Start takes up the sessions an earlier daemon hosted; those found ended meanwhile
+	// (ended) are read after (ended0).
+	booting atomic.Bool
+	ended0  []*Hosted
 
 	probeMu sync.Mutex
 	probes  map[string]*modelProbe // ProbeModels', by agent and machine
@@ -239,16 +245,20 @@ func (m *Manager) Start() error {
 	vis := m.visibility()
 	hs := m.all()
 	slices.SortFunc(hs, func(a, b *Hosted) int { return strings.Compare(a.id, b.id) })
+	m.holdList() // built once, after them all
+	m.booting.Store(true)
 	for _, h := range hs {
 		h.adoptShown(vis)
 		if err := h.adopt(); err != nil {
 			m.o.Logf("session %s: %v", h.id, err)
 		}
 	}
-	m.wg.Add(2)
+	m.booting.Store(false)
+	m.releaseList()
+	m.wg.Add(3)
 	go m.reap()
 	go m.quotaLoop()
-	m.publishList()
+	go m.readEnded()
 	m.SettleList() // the list is there before anything is served
 	return nil
 }
@@ -800,7 +810,7 @@ func (m *Manager) publishList() {
 	m.listMu.Lock()
 	defer m.listMu.Unlock()
 	m.listAsked++
-	if m.listRunning {
+	if m.listRunning || m.listHeld {
 		return
 	}
 	m.listRunning = true
@@ -849,6 +859,46 @@ func (m *Manager) Listed() []api.Session {
 		return *l
 	}
 	return nil
+}
+
+// holdList keeps the list from being built till releaseList: what is asked meanwhile is one
+// build after.
+func (m *Manager) holdList() {
+	m.listMu.Lock()
+	m.listHeld = true
+	m.listMu.Unlock()
+}
+
+func (m *Manager) releaseList() {
+	m.listMu.Lock()
+	m.listHeld = false
+	m.listMu.Unlock()
+	m.publishList()
+}
+
+// endedBefore: h, taken up, had ended before this daemon: read after it serves.
+func (m *Manager) endedBefore(h *Hosted) {
+	m.mu.Lock()
+	m.ended0 = append(m.ended0, h)
+	m.mu.Unlock()
+}
+
+// readEnded reads the records of the sessions that had ended before this daemon (endedBefore),
+// the list built once after them all: 600 records read, and the list built after each, were
+// most of a minute before the daemon served (2026-12-05).
+func (m *Manager) readEnded() {
+	defer m.wg.Done()
+	m.mu.Lock()
+	hs := m.ended0
+	m.ended0 = nil
+	m.mu.Unlock()
+	for _, h := range hs {
+		if m.ctx.Err() != nil {
+			return
+		}
+		h.endedRead(false)
+	}
+	m.publishList()
 }
 
 // SettleList waits till the list published answers every ask made before it was called (or the
