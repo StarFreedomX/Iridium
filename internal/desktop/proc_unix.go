@@ -4,12 +4,19 @@ package desktop
 
 import (
 	"os"
-	"os/exec"
 	"syscall"
 )
 
-// terminate asks cmd to end (SIGTERM): this computer's Iridium closes and its holders keep running.
-func terminate(cmd *exec.Cmd) { _ = cmd.Process.Signal(syscall.SIGTERM) }
+// terminate asks p to end (SIGTERM): this computer's Iridium closes and its holders keep running.
+func terminate(p *os.Process) { _ = p.Signal(syscall.SIGTERM) }
+
+// keepsServer: the runtime starts again in place (reexecKeeping), its server still its child, to
+// be taken over by the new one rather than stopped.
+const keepsServer = true
+
+// reexecKeeping runs self in place of this process, with the same arguments, env its environment;
+// it returns only if it could not.
+func reexecKeeping(self string, env []string) { _ = syscall.Exec(self, os.Args, env) }
 
 // reexec runs self in place of this process, with the same arguments.
 func reexec(self string) {

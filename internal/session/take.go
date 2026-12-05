@@ -344,6 +344,12 @@ func (m *Manager) RefreshSoon(ids []string) {
 func (m *Manager) publishStates(ids []string) {
 	over, _ := m.o.Store.Overlays()
 	for _, id := range ids {
+		// Closing: no more. Discovery's first look names every session found (1192 here, each
+		// record read whole), and the daemon starting again for an update waited for all of
+		// them before it ended, its sockets held and what was asked waiting (34 s; 2026-12-05).
+		if m.ctx.Err() != nil {
+			return
+		}
 		if h, err := m.get(id); err == nil {
 			h.publish()
 			continue
