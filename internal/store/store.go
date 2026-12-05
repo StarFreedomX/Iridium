@@ -524,6 +524,8 @@ type Store struct {
 	keyPath string
 	kmu     sync.Mutex
 	key     []byte
+	// msgs: what each channel's newest messages are, as the list asks (msgcache.go).
+	msgs msgCache
 }
 
 // Open opens (and makes, or migrates) the database at path. The file and its -wal and -shm are

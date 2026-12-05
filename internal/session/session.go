@@ -124,6 +124,7 @@ type Manager struct {
 	listBuilt   uint64
 	listRunning bool
 	listEnded   time.Time
+	listed      atomic.Pointer[[]api.Session] // the list last published
 
 	probeMu sync.Mutex
 	probes  map[string]*modelProbe // ProbeModels', by agent and machine
@@ -829,6 +830,7 @@ func (m *Manager) buildLists() {
 				m.o.Logf("session: list: %v", err)
 			}
 		} else {
+			m.listed.Store(&l)
 			m.o.Hub.Set("list", l)
 		}
 		m.listMu.Lock()
@@ -838,6 +840,15 @@ func (m *Manager) buildLists() {
 	m.listRunning = false
 	m.listCond.Broadcast()
 	m.listMu.Unlock()
+}
+
+// Listed is the list as it was last published (nil before the first): what each row of it says
+// without a session's state made for it, a moment old.
+func (m *Manager) Listed() []api.Session {
+	if l := m.listed.Load(); l != nil {
+		return *l
+	}
+	return nil
 }
 
 // SettleList waits till the list published answers every ask made before it was called (or the

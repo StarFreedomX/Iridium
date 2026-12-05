@@ -99,6 +99,7 @@ func (s *Store) AddChannelMessage(m ChannelMessage) (seq int64, added bool, err 
 		return 0, false, err
 	}
 	defer tx.Rollback()
+	defer s.msgs.changed(m.Channel) // after the commit
 	if m.Ref != "" {
 		err := tx.QueryRow(`SELECT seq FROM channel_messages WHERE channel = ? AND ref = ?`, m.Channel, m.Ref).Scan(&seq)
 		if err == nil {
@@ -250,6 +251,22 @@ func (s *Store) oneMessage(q string, args ...any) (ChannelMessage, bool, error) 
 // ChannelMessages are up to limit messages of channel in order: those after seq `after` (after
 // >= 0), else the last ones before seq `before` (before <= 0: the latest). Gone ones are left out.
 func (s *Store) ChannelMessages(channel string, before, after int64, limit int) ([]ChannelMessage, error) {
+	if before > 0 || after >= 0 {
+		return s.channelMessages(channel, before, after, limit)
+	}
+	// The newest: what the list asks of every channel each time it is built (msgcache.go).
+	if rows, ok := s.msgs.getTail(channel, limit); ok {
+		return rows, nil
+	}
+	all, gen := s.msgs.version(channel)
+	rows, err := s.channelMessages(channel, before, after, limit)
+	if err == nil {
+		s.msgs.putTail(channel, limit, all, gen, rows)
+	}
+	return rows, err
+}
+
+func (s *Store) channelMessages(channel string, before, after int64, limit int) ([]ChannelMessage, error) {
 	if limit <= 0 {
 		limit = 100
 	}
@@ -320,6 +337,7 @@ func (s *Store) ChannelHasKind(channel, kind string) bool {
 
 // EditChannelMessage changes message seq's text.
 func (s *Store) EditChannelMessage(channel string, seq int64, text string) error {
+	defer s.msgs.changed(channel)
 	if _, err := s.db.Exec(`UPDATE channel_messages SET text = ?, edited_at = ? WHERE channel = ? AND seq = ?`, text, now(), channel, seq); err != nil {
 		return err
 	}
@@ -365,12 +383,14 @@ func (s *Store) EditedChannels() (map[string]bool, error) {
 
 // SetChannelMessageData changes message seq's data.
 func (s *Store) SetChannelMessageData(channel string, seq int64, data string) error {
+	defer s.msgs.changed(channel)
 	_, err := s.db.Exec(`UPDATE channel_messages SET data = ? WHERE channel = ? AND seq = ?`, data, channel, seq)
 	return err
 }
 
 // DropChannelMessage takes message seq back: its number stays, its words go.
 func (s *Store) DropChannelMessage(channel string, seq int64) error {
+	defer s.msgs.changed(channel)
 	if _, err := s.db.Exec(`UPDATE channel_messages SET gone = 1, text = '', data = '', edited_at = ? WHERE channel = ? AND seq = ?`, now(), channel, seq); err != nil {
 		return err
 	}
@@ -380,6 +400,7 @@ func (s *Store) DropChannelMessage(channel string, seq int64) error {
 // ForgetChannelMessage is DropChannelMessage for one that was never sent: what it was from may
 // be said again, as a new message.
 func (s *Store) ForgetChannelMessage(channel string, seq int64) error {
+	defer s.msgs.changed(channel)
 	if _, err := s.db.Exec(`UPDATE channel_messages SET gone = 1, text = '', data = '', ref = '', edited_at = ? WHERE channel = ? AND seq = ?`, now(), channel, seq); err != nil {
 		return err
 	}
@@ -748,8 +769,14 @@ func (s *Store) Channels() ([]Channel, error) {
 
 // ChannelTouched is when channel's last message was said (ms); 0 if it has none.
 func (s *Store) ChannelTouched(channel string) int64 {
+	if at, ok := s.msgs.getAt(channel); ok {
+		return at
+	}
+	all, gen := s.msgs.version(channel)
 	var at int64
-	_ = s.db.QueryRow(`SELECT COALESCE(MAX(at), 0) FROM channel_messages WHERE channel = ?`, channel).Scan(&at)
+	if err := s.db.QueryRow(`SELECT COALESCE(MAX(at), 0) FROM channel_messages WHERE channel = ?`, channel).Scan(&at); err == nil {
+		s.msgs.putAt(channel, all, gen, at)
+	}
 	return at
 }
 
@@ -886,6 +913,7 @@ func (s *Store) Keep(key, value string) error {
 // SettleLiveMessages unmarks every message marked as being written or as carrying work that
 // runs (channel.Data): after a restart nothing is.
 func (s *Store) SettleLiveMessages() error {
+	defer s.msgs.changedAll()
 	if _, err := s.db.Exec(`UPDATE channel_messages SET data = json_remove(data, '$.writing') WHERE data LIKE '%"writing":true%'`); err != nil {
 		return err
 	}
@@ -896,6 +924,7 @@ func (s *Store) SettleLiveMessages() error {
 // SetChannelMessageKind changes message seq's kind (an agent's message of no words that got its
 // words: channel.KindWork to KindSaid).
 func (s *Store) SetChannelMessageKind(channel string, seq int64, kind string) error {
+	defer s.msgs.changed(channel)
 	if _, err := s.db.Exec(`UPDATE channel_messages SET kind = ? WHERE channel = ? AND seq = ?`, kind, channel, seq); err != nil {
 		return err
 	}
