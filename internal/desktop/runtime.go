@@ -15,6 +15,7 @@ import (
 
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/config"
+	"github.com/kumoSleeping/iridium/internal/handoff"
 	"github.com/kumoSleeping/iridium/internal/remote/executor"
 	"github.com/kumoSleeping/iridium/internal/version"
 )
@@ -65,6 +66,9 @@ func Runtime(ctx context.Context, o RuntimeOptions) int {
 		})
 	}
 	srv := &child{argv: []string{self, "serve", "-config", o.Config}, logf: logf}
+	if d, err := runDir(); err == nil && os.MkdirAll(d, 0o700) == nil {
+		srv.next = filepath.Join(d, "server.next")
+	}
 	if v := os.Getenv(serverEnv); v != "" {
 		_ = os.Unsetenv(serverEnv) // not the next children's
 		if pid, err := strconv.Atoi(v); err == nil {
@@ -116,7 +120,7 @@ func Runtime(ctx context.Context, o RuntimeOptions) int {
 				// the new binary itself as its update has it, its sockets kept (docs/public.md
 				// "更新不断连"). Stopped here as well, the address had nothing behind it for a
 				// minute after each update (502; 2026-12-05).
-				if pid := srv.pid(); keepsServer && pid != 0 {
+				if pid := srv.pid(); pid != 0 {
 					reexecKeeping(self, append(withoutEnv(os.Environ(), serverEnv), serverEnv+"="+strconv.Itoa(pid)))
 				}
 				srv.stop()
@@ -164,8 +168,9 @@ type child struct {
 	on    bool
 	proc  *os.Process
 	done  chan struct{}
-	held  bool // waiting for macOS to let the program open: said once (loop's own)
-	adopt int  // a server the runtime before this one started, to be taken over (serverEnv)
+	held  bool   // waiting for macOS to let the program open: said once (loop's own)
+	adopt int    // a server to be taken over: the runtime before this one's (serverEnv), or the one it handed over to
+	next  string // where a server handing over says to which process (handoff.NextEnv)
 }
 
 func (c *child) state() string {
@@ -247,8 +252,12 @@ func (c *child) start() (p *os.Process, wait func() error, err error) {
 	}
 	cmd := exec.Command(c.argv[0], c.argv[1:]...)
 	cmd.Stdout, cmd.Stderr = os.Stderr, os.Stderr
+	if c.next != "" {
+		cmd.Env = append(withoutEnv(os.Environ(), handoff.NextEnv), handoff.NextEnv+"="+c.next)
+	}
 	quiet(cmd)
-	if err := cmd.Start(); err != nil {
+	cmd, err = startServer(cmd)
+	if err != nil {
 		return nil, nil, err
 	}
 	return cmd.Process, cmd.Wait, nil
@@ -290,6 +299,17 @@ func (c *child) loop() {
 		c.mu.Unlock()
 		if !on {
 			return
+		}
+		// Handed over to another process (Windows: an update's restart is a process of its own):
+		// that one taken over, not another started beside it.
+		if c.next != "" {
+			if nx := handoff.ReadNext(c.next, p.Pid); nx != 0 && alive(nx) {
+				c.logf("runtime: server %d handed over to %d", p.Pid, nx)
+				c.mu.Lock()
+				c.adopt = nx
+				c.mu.Unlock()
+				continue
+			}
 		}
 		c.logf("runtime: server ended (%v): starting it again", err)
 		time.Sleep(2 * time.Second)

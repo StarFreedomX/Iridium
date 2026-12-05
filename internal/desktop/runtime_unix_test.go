@@ -3,6 +3,7 @@
 package desktop
 
 import (
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -44,4 +45,44 @@ func TestServerTakenOver(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("the server taken over still runs with the server turned off")
 	}
+}
+
+// A server that hands its sockets to another process (Windows: an update's restart) says which
+// (handoff.NextEnv): the runtime takes that one over when the first ends, and starts none beside
+// it, which would find the address and the daemon's lock taken.
+func TestServerHandedOver(t *testing.T) {
+	dir := t.TempDir()
+	started := filepath.Join(dir, "started")
+	argv := []string{"/bin/sh", "-c", "touch " + started + "; exec sleep 30"}
+	first, next := exec.Command("sleep", "30"), exec.Command("sleep", "30")
+	for _, p := range []*exec.Cmd{first, next} {
+		if err := p.Start(); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = p.Process.Kill() })
+	}
+	go func() { _ = next.Wait() }()
+	c := &child{argv: argv, logf: t.Logf, adopt: first.Process.Pid, next: filepath.Join(dir, "server.next")}
+	c.want(true)
+	waitPID := func(pid int) {
+		t.Helper()
+		for end := time.Now().Add(5 * time.Second); c.pid() != pid && time.Now().Before(end); {
+			time.Sleep(10 * time.Millisecond)
+		}
+		if c.pid() != pid {
+			t.Fatalf("supervising %d, not %d", c.pid(), pid)
+		}
+	}
+	waitPID(first.Process.Pid)
+	// The first hands over (handoff.TellNext, as that process) and ends.
+	if err := os.WriteFile(c.next, []byte(fmt.Sprintf("%d %d\n", first.Process.Pid, next.Process.Pid)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_ = first.Process.Kill()
+	waitPID(next.Process.Pid)
+	time.Sleep(200 * time.Millisecond)
+	if _, err := os.Stat(started); err == nil {
+		t.Fatal("started another server beside the one handed over to")
+	}
+	c.stop()
 }
