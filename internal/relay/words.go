@@ -39,10 +39,10 @@ type Facts interface {
 }
 
 // SessionFacts are what a session's agent knows of itself: its system prompt's (Self) and its
-// role, model and mode.
+// model and mode.
 type SessionFacts struct {
-	Self              assemble.Self
-	Role, Model, Mode string
+	Self        assemble.Self
+	Model, Mode string
 }
 
 // Composer writes the words (internal/ctx/assemble's, unless a test has its own).
@@ -490,7 +490,7 @@ func hashMembers(rows []assemble.Member) string {
 
 // snapshot is what a session's ledger holds of f: what the agent was last told of itself.
 func snapshot(f SessionFacts, l ledger.Session) ledger.Session {
-	l.Name, l.Role, l.Model, l.Mode = f.Self.Name, f.Role, f.Model, f.Mode
+	l.Name, l.Model, l.Mode = f.Self.Name, f.Model, f.Mode
 	l.Persona, l.Memory = assemble.Hash(f.Self.Persona), assemble.Hash(f.Self.Section("memory"))
 	return l
 }
@@ -529,9 +529,6 @@ func (r *Relay) iridiumWords(to string, call bool, evs ...string) (w assemble.Ir
 		s := f.Self
 		if s.Name != l.Name {
 			w.Changed = append(w.Changed, assemble.ChangedName(s.Name))
-		}
-		if f.Role != l.Role {
-			w.Changed = append(w.Changed, assemble.ChangedRole(f.Role))
 		}
 		// A model or mode not known when it was last told (its agent says it once it runs) is no
 		// change.

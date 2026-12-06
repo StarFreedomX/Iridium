@@ -266,7 +266,7 @@ func persona(v string) (string, error) {
 func (s *Server) agentProfile(id string) api.Profile {
 	key := store.ChannelProfileKey(id)
 	p := s.st.Profile(key)
-	out := api.Profile{ID: store.AgentMember(id), Kind: api.CardKindAgent, Session: id, Name: s.ch.Shown(id), AgentName: s.ch.Name(id), Persona: p.Persona, Role: s.st.RoleOf(id)}
+	out := api.Profile{ID: store.AgentMember(id), Kind: api.CardKindAgent, Session: id, Name: s.ch.Shown(id), AgentName: s.ch.Name(id), Persona: p.Persona}
 	st, err := s.ss.State(id)
 	if err == nil {
 		out.Agent, out.Status = st.Agent, st.Status
@@ -764,7 +764,7 @@ func (s *Server) selfBefore(id string, limit int) []api.MeBefore {
 // memoriesOf are what session id's agent remembers (its role's, else its own), the latest
 // first, at most limit.
 func (s *Server) memoriesOf(id string, limit int) []api.Memory {
-	rows, _ := s.st.Memories(s.st.MemoryOwner(id), limit)
+	rows, _ := s.st.Memories(store.ChannelProfileKey(id), limit)
 	out := make([]api.Memory, 0, len(rows))
 	for _, m := range rows {
 		am := api.Memory{ID: m.ID, Text: m.Text, Session: m.Session, Channel: m.Channel, Seq: m.Seq, At: m.At}
@@ -801,7 +801,7 @@ func (s *Server) remember(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ch := s.hereOf(c)
-	id, err := s.st.AddMemory(store.Memory{Owner: s.st.MemoryOwner(c.session), Text: s.MaskText(text), Session: c.session, Channel: ch, Seq: s.ch.End(ch)})
+	id, err := s.st.AddMemory(store.Memory{Owner: store.ChannelProfileKey(c.session), Text: s.MaskText(text), Session: c.session, Channel: ch, Seq: s.ch.End(ch)})
 	if err != nil {
 		s.fault(w, err)
 		return
@@ -829,7 +829,7 @@ func (s *Server) memoryOwner(c caller, r *http.Request) (string, error) {
 	if !s.shares(c, id) {
 		return "", errNotMember
 	}
-	return s.st.MemoryOwner(id), nil
+	return store.ChannelProfileKey(id), nil
 }
 
 func (s *Server) memoryGet(w http.ResponseWriter, r *http.Request) {
@@ -931,7 +931,7 @@ func (s *Server) recall(w http.ResponseWriter, r *http.Request) {
 	out := []api.RecallHit{}
 	// What it chose to remember first: fewest, and written to be found. On the first page only.
 	if c.session != "" && req.Before <= 0 {
-		rows, _ := s.st.Memories(s.st.MemoryOwner(c.session), 0)
+		rows, _ := s.st.Memories(store.ChannelProfileKey(c.session), 0)
 		words := strings.Fields(strings.ToLower(q))
 		for _, m := range rows {
 			low := strings.ToLower(m.Text)

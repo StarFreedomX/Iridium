@@ -135,10 +135,10 @@ func TestIridiumWords(t *testing.T) {
 		t.Errorf("a new one told something:\n%s", got)
 	}
 	s := f.self["a"]
-	s.Role, s.Self.Persona = "reviewer", "short answers"
+	s.Self.Persona = "short answers"
 	f.self["a"] = s
 	got := g.call("c1", "a", "two")
-	if !strings.HasPrefix(got, "<iridium>\n") || !strings.Contains(got, "reviewer") || !strings.Contains(got, "short answers") || !strings.Contains(got, "</iridium>\n<channel ") {
+	if !strings.HasPrefix(got, "<iridium>\n") || !strings.Contains(got, "short answers") || !strings.Contains(got, "</iridium>\n<channel ") {
 		t.Errorf("changed:\n%s", got)
 	}
 	if got := g.call("c1", "a", "three"); strings.Contains(got, "<iridium>") {
@@ -256,7 +256,7 @@ func TestAcrossIridiums(t *testing.T) {
 		keep()
 	}
 	s := f.self["a"]
-	s.Role = "reviewer"
+	s.Self.Persona = "a reviewer"
 	f.self["a"] = s
 	words, keep := g.r.IridiumFor("a", true)
 	if !strings.HasPrefix(words, "<iridium>\n") || !strings.Contains(words, "reviewer") {

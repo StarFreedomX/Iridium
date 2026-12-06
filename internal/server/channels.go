@@ -258,7 +258,7 @@ func (s *Server) membersOf(c caller, ch string) (api.ChannelMembers, error) {
 				am.Model, am.Effort = satori.ModelID(*st), cmp.Or(st.Effort, st.EffortNow)
 			}
 			p := s.agentProfile(m.Session)
-			am.Avatar, am.Role = p.Avatar, p.Role
+			am.Avatar = p.Avatar
 		}
 		out.Members = append(out.Members, am)
 	}
@@ -1769,7 +1769,7 @@ func (s *Server) archivedOf(ch string) []api.ChannelMember {
 		}
 		am := api.ChannelMember{Member: member, Session: id, Nick: a.Nick, On: a.On, Agent: st.Agent, Status: st.Status, Cwd: st.Cwd, Machine: st.Machine, Iridium: st.Iridium, Name: s.sessionName(st)}
 		p := s.agentProfile(id)
-		am.Avatar, am.Role = p.Avatar, p.Role
+		am.Avatar = p.Avatar
 		all = append(all, one{a.At, am})
 	}
 	slices.SortFunc(all, func(a, b one) int { return cmp.Compare(b.at, a.at) })

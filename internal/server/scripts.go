@@ -348,7 +348,7 @@ func triggersOf(x store.Script) []api.Trigger {
 }
 
 // scriptBy is who c is, as a script keeps who made or changed it: an agent with its session,
-// model and role.
+// model.
 func (s *Server) scriptBy(c caller) string {
 	by := api.ScriptBy{Member: readerOf(c), Name: s.satoriUser(c).Name, At: time.Now().UnixMilli()}
 	if c.session != "" {
@@ -356,15 +356,6 @@ func (s *Server) scriptBy(c caller) string {
 		by.Name = by.Nick
 		if st, err := s.ss.State(c.session); err == nil {
 			by.Model = cmp.Or(st.Model, st.Pick)
-		}
-		if id := s.st.RoleOf(c.session); id != "" {
-			if roles, err := s.st.Roles(); err == nil {
-				for _, r := range roles {
-					if r.ID == id {
-						by.Role = r.Name
-					}
-				}
-			}
 		}
 	}
 	b, _ := json.Marshal(by)

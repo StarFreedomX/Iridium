@@ -29,10 +29,8 @@ type ChannelMember struct {
 	Machine string    `json:"machine,omitempty"`
 	// Iridium: another Iridium runs it (an app here): Cwd is a folder there.
 	Iridium string `json:"iridium,omitempty"`
-	// Its card (Profile): Avatar where it is an emoji or a colour; Role, the role its session was
-	// started as.
+	// Its card (Profile): Avatar where it is an emoji or a colour.
 	Avatar string `json:"avatar,omitempty"`
-	Role   string `json:"role,omitempty"`
 }
 
 // ChannelMembers are a channel's members: Channel, its id.

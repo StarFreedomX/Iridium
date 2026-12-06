@@ -88,7 +88,6 @@ type Store interface {
 	RemoveInjection(session, input string) error
 	Overlay(id string) store.Overlay
 	Scripts(ch string) ([]store.Script, error)
-	RoleOf(session string) string
 	// Source is who sent input id (its terminal, login, tag); LastSource, the last input given to
 	// session's agent.
 	Source(id string) (terminal, login, tag string, ok bool)

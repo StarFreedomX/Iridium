@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/kumoSleeping/iridium/internal/agents"
@@ -15,19 +17,17 @@ import (
 	"github.com/kumoSleeping/iridium/internal/store"
 )
 
-// Roles (docs/channels.md "角色"): an agent, a model and a card kept to start sessions as; no
-// effort and no mode, which are the task's (otae, 2026-11-21). A
-// session started as a role takes its card (a copy: changed in the session, the role's stays)
-// and its name as its nick (with hex digits of its session's id after it while another session
-// has it: 克劳德大小姐-e444); what it
-// chooses to remember is the role's, shared by all its sessions.
+// Roles (docs/channels.md "角色"): an agent, a model and a card kept to start sessions from; no
+// effort and no mode, which are the task's (otae, 2026-11-21). A role is only that shortcut
+// (kumo, 2026-12-06): a session started from one takes copies of its card and its memory, and is
+// none of the role's from then on (no name from it either: it chooses its own); 存为角色 copies
+// a session's onto a new card or one chosen.
 
 func (s *Server) roleRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /v1/internal/roles", s.nonGuestOnly(s.rolesGet))
 	mux.HandleFunc("POST /v1/internal/roles", s.nonGuestOnly(s.rolePost))
 	mux.HandleFunc("PATCH /v1/internal/roles/{id}", s.nonGuestOnly(s.rolePatch))
 	mux.HandleFunc("DELETE /v1/internal/roles/{id}", s.nonGuestOnly(s.roleDelete))
-	mux.HandleFunc("DELETE /v1/internal/sessions/{id}/role", s.roleLeave)
 	mux.HandleFunc("GET /v1/internal/roles/{id}/avatar", s.roleFace)
 	mux.HandleFunc("GET /v1/internal/personas", s.nonGuestOnly(s.personasGet))
 	mux.HandleFunc("GET /v1/internal/favorites", s.favoritesGet)
@@ -128,8 +128,8 @@ func (s *Server) roleFrom(r *store.Role, id string) error {
 	return nil
 }
 
-// rolePost keeps a role: from a session (its card and what it runs, as they are now; the
-// session is the role's from then on, and what it remembered goes with it), or as given.
+// rolePost keeps a role: from a session (copies of its card, its memory and what it runs, as they
+// are now), a new one or over one (req.Over); or as given.
 func (s *Server) rolePost(w http.ResponseWriter, r *http.Request) {
 	c := callerOf(r)
 	if c.byAgent() {
@@ -156,11 +156,25 @@ func (s *Server) rolePost(w http.ResponseWriter, r *http.Request) {
 			s.error(w, err)
 			return
 		}
+		if req.Over != "" {
+			was, ok := s.roleBy(req.Over)
+			if !ok {
+				refuse(w, http.StatusNotFound, "not_found", "no such role")
+				return
+			}
+			role.ID, role.Sort, role.Created = was.ID, was.Sort, was.Created
+			role.Name = cmp.Or(role.Name, was.Name)
+		}
 		if err := s.roleFrom(&role, id); err != nil {
 			s.error(w, err)
 			return
 		}
-		role.Name = cmp.Or(role.Name, s.ch.Shown(id))
+		if role.Name == "" {
+			role.Name = s.freeRoleName(cmp.Or(s.ch.Name(id), string(role.Agent)))
+		}
+	} else if req.Over != "" {
+		refuse(w, http.StatusBadRequest, "bad_request", "over: with session alone")
+		return
 	}
 	if !deliver.ValidNick(role.Name) || role.Agent == "" {
 		refuse(w, http.StatusBadRequest, "bad_request", "name: letters, digits, _ and -, at most 32; agent: which agent it is")
@@ -176,7 +190,7 @@ func (s *Server) rolePost(w http.ResponseWriter, r *http.Request) {
 			s.fault(w, err)
 			return
 		}
-		if err := s.st.SetRoleOf(id, role.ID); err != nil {
+		if err := s.st.SetMemories(key, store.ChannelProfileKey(id)); err != nil {
 			s.fault(w, err)
 			return
 		}
@@ -223,6 +237,19 @@ func (s *Server) keepCard(id, key string) error {
 	return s.st.PutAvatar(key, img, v)
 }
 
+// freeRoleName is name, or name-2 (-3…) where a role has it (any case).
+func (s *Server) freeRoleName(name string) string {
+	rs, _ := s.st.Roles()
+	taken := func(n string) bool {
+		return slices.ContainsFunc(rs, func(r store.Role) bool { return strings.EqualFold(r.Name, n) })
+	}
+	out := name
+	for k := 2; taken(out); k++ {
+		out = name + "-" + strconv.Itoa(k)
+	}
+	return out
+}
+
 // strp is v as a patch's field: nil for none.
 func strp(v string) *string {
 	if v == "" {
@@ -252,24 +279,6 @@ func (s *Server) rolePatch(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	key := store.RoleProfileKey(role.ID)
-	if p.Session != "" {
-		// 更新角色: the session's card, not what it runs (its model and preset change here alone;
-		// otae, 2026-11-21). Not its nick either: that may carry its id's digits.
-		id, err := s.sessionArg(r.Context(), c, p.Session)
-		if err == nil {
-			_, err = s.using(c, id)
-		}
-		if err == nil {
-			err = s.keepCard(id, key)
-		}
-		if err == nil {
-			err = s.st.SetRoleOf(id, role.ID)
-		}
-		if err != nil {
-			s.error(w, err)
-			return
-		}
-	}
 	if p.Name != nil {
 		if !deliver.ValidNick(strings.TrimSpace(*p.Name)) {
 			refuse(w, http.StatusBadRequest, "bad_request", "name: letters, digits, _ and -, at most 32")
@@ -331,30 +340,6 @@ func (s *Server) roleDelete(w http.ResponseWriter, r *http.Request) {
 	reply(w, http.StatusOK, map[string]any{"ok": true})
 }
 
-// roleLeave: session {id} is no role's from now on. Its card stays as it is; what it
-// remembered stays the role's.
-func (s *Server) roleLeave(w http.ResponseWriter, r *http.Request) {
-	c := callerOf(r)
-	if c.byAgent() {
-		forbid(w, errors.New("roles are a person's to keep"))
-		return
-	}
-	id, err := s.sessionArg(r.Context(), c, r.PathValue("id"))
-	if err == nil {
-		_, err = s.using(c, id)
-	}
-	if err != nil {
-		s.error(w, err)
-		return
-	}
-	if err := s.st.SetRoleOf(id, ""); err != nil {
-		s.fault(w, err)
-		return
-	}
-	s.rolesChanged()
-	reply(w, http.StatusOK, map[string]any{"ok": true})
-}
-
 // asRole fills what req leaves unsaid from the role it names; the role, if it names one. Its
 // effort and mode are req's or the agent's own: a role keeps none.
 func (s *Server) asRole(req *api.NewSession) (*store.Role, error) {
@@ -374,8 +359,8 @@ func (s *Server) asRole(req *api.NewSession) (*store.Role, error) {
 }
 
 // carded gives session id, just made and not yet started, the card req asks for: its role's
-// (a copy; the role's name is not its name), then what req itself gives. Its agent's first system
-// prompt has it.
+// card and memory (copies; the role's name is not its name, docs/channels.md "角色"), then what
+// req itself gives. Its agent's first system prompt has it.
 func (s *Server) carded(c caller, id string, req api.NewSession) error {
 	key := store.ChannelProfileKey(id)
 	nick := req.Nick
@@ -384,7 +369,7 @@ func (s *Server) carded(c caller, id string, req api.NewSession) error {
 			if err := s.st.CopyProfile(store.RoleProfileKey(role.ID), key); err != nil {
 				return err
 			}
-			if err := s.st.SetRoleOf(id, role.ID); err != nil {
+			if err := s.st.SetMemories(key, store.RoleProfileKey(role.ID)); err != nil {
 				return err
 			}
 		}

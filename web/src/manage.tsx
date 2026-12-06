@@ -1009,7 +1009,6 @@ function LinkState({ l }: { l: ServerLink }) {
  *  stands there; its removal at the foot (the channels kept here stay). */
 function LinkDetail({ l, peer, theirs }: { l: ServerLink; peer?: App; theirs: Login[] }) {
   const qc = useQueryClient();
-  const roles = useRoles();
   const again = () =>
     void api.pairLink(l.id).then(
       () => qc.invalidateQueries({ queryKey: ["apps"] }),
@@ -1023,9 +1022,8 @@ function LinkDetail({ l, peer, theirs }: { l: ServerLink; peer?: App; theirs: Lo
   const ended = !!l.pairing && l.pairing !== "pending" && l.pairing !== "asking";
   const [shared, setShared] = useState(false);
   const offered = l.offered ?? [];
-  const ours = [...offered.filter((o) => !o.role), ...offered.filter((o) => !!o.role)];
   // A kind of agent shared by its name, not its login's letters.
-  const nameOf = (o: (typeof offered)[number]) => (!o.role && o.agent && o.login === o.agent ? agentName(o.agent as Agent) : o.login);
+  const nameOf = (o: (typeof offered)[number]) => (o.agent && o.login === o.agent ? agentName(o.agent as Agent) : o.login);
   // The code last shown, drawn still while its line folds away.
   const [code, setCode] = useState(l.code ?? "");
   if (l.code && l.code !== code) setCode(l.code);
@@ -1070,9 +1068,9 @@ function LinkDetail({ l, peer, theirs }: { l: ServerLink; peer?: App; theirs: Lo
           })}
         </Block>
       )}
-      {/* What this Iridium shares there, folded away under 共享: the kinds first, then the roles,
-          each as its login stands there. */}
-      {ours.length > 0 && (
+      {/* What this Iridium shares there, folded away under 共享: the kinds of agent (never a role:
+          kumo, 2026-12-06), each as its login stands there. */}
+      {offered.length > 0 && (
         <Block>
           {/* Its own key, after a folder's of the sidebar in this alone (kumo, 2026-12-05): a small
               mark and the word, shut or open by the mark (its dots filled, the word in full ink);
@@ -1082,13 +1080,12 @@ function LinkDetail({ l, peer, theirs }: { l: ServerLink; peer?: App; theirs: Lo
             <span className={cn("transition-colors duration-(--dur-2)", shared ? "text-ink" : "text-ink-3")}>{t("manage.shared")}</span>
           </button>
           <Unfold open={shared}>
-            {ours.map((o) => {
-              const role = o.role ? roles.find((r) => r.id === o.role || r.name === o.role) : undefined;
+            {offered.map((o) => {
               return (
                 <ItemRow
                   key={o.login}
                   id={`${l.id}/${o.login}`}
-                  face={role ? <RoleFace role={role} size={FACE} /> : <AgentFace a={(o.agent || "claude") as Agent} size={FACE} />}
+                  face={<AgentFace a={(o.agent || "claude") as Agent} size={FACE} />}
                   name={<span className="truncate">{nameOf(o)}</span>}
                   line={o.state === "ok" ? t("link.offered") : o.state === "pending" ? t("apps.pending") : (o.state ?? "")}
                 />

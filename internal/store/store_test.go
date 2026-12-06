@@ -325,7 +325,7 @@ func TestNicksOfSessions(t *testing.T) {
 	}
 }
 
-// A cleared session's successor has what was its own: its card, its role, what it remembered;
+// A cleared session's successor has what was its own: its card, what it remembered;
 // and knows which session it went on from (profiles.go).
 func TestMoveAgentProfile(t *testing.T) {
 	s, err := Open(filepath.Join(t.TempDir(), "x.db"))
@@ -336,7 +336,7 @@ func TestMoveAgentProfile(t *testing.T) {
 	if err := s.SetProfile(ChannelProfileKey("a"), Profile{Persona: "tests", Avatar: "🧪"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.AddMemory(Memory{Owner: s.MemoryOwner("a"), Text: "short answers", Session: "a"}); err != nil {
+	if _, err := s.AddMemory(Memory{Owner: ChannelProfileKey("a"), Text: "short answers", Session: "a"}); err != nil {
 		t.Fatal(err)
 	}
 	// Its place in a channel; nothing keyed by its id as a channel (a session is no channel).
@@ -366,7 +366,7 @@ func TestMoveAgentProfile(t *testing.T) {
 	if p := s.Profile(ChannelProfileKey("c")); p.Persona != "tests" || p.Avatar != "🧪" || s.Profile(ChannelProfileKey("a")) != (Profile{}) {
 		t.Errorf("the card: %+v", p)
 	}
-	if ms, _ := s.Memories(s.MemoryOwner("c"), 0); len(ms) != 1 || ms[0].Text != "short answers" {
+	if ms, _ := s.Memories(ChannelProfileKey("c"), 0); len(ms) != 1 || ms[0].Text != "short answers" {
 		t.Errorf("the memory: %+v", ms)
 	}
 	if b := s.Before("c", 3); len(b) != 2 || b[0].Session != "b" || b[1].Session != "a" {
@@ -375,21 +375,34 @@ func TestMoveAgentProfile(t *testing.T) {
 	if a, b, c, x := s.Now("a"), s.Now("b"), s.Now("c"), s.Now("x"); a != "c" || b != "c" || c != "c" || x != "x" {
 		t.Errorf("now: a %s, b %s, c %s, x %s", a, b, c, x)
 	}
-	// Kept as a role: what it remembered is the role's, and another session of the role has it.
+	// Kept as a role: a copy of what it remembered goes onto the card, and a copy of the card's
+	// into a session started from it; each its own from then on.
 	if err := s.PutRole(Role{ID: "r1", Name: "fish", Agent: "dsh"}); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.PutRole(Role{ID: "r2", Name: "Fish", Agent: "dsh"}); err != ErrRoleName {
 		t.Errorf("two roles of one name: %v", err)
 	}
-	if err := s.SetRoleOf("c", "r1"); err != nil {
+	if _, err := s.AddMemory(Memory{Owner: RoleProfileKey("r1"), Text: "old"}); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.SetRoleOf("d", "r1"); err != nil {
+	if err := s.SetMemories(RoleProfileKey("r1"), ChannelProfileKey("c")); err != nil {
 		t.Fatal(err)
 	}
-	if ms, _ := s.Memories(s.MemoryOwner("d"), 0); len(ms) != 1 {
+	if err := s.SetMemories(ChannelProfileKey("d"), RoleProfileKey("r1")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.AddMemory(Memory{Owner: ChannelProfileKey("d"), Text: "d's own"}); err != nil {
+		t.Fatal(err)
+	}
+	if ms, _ := s.Memories(RoleProfileKey("r1"), 0); len(ms) != 1 || ms[0].Text != "short answers" || ms[0].Session != "a" {
 		t.Errorf("the role's memory: %+v", ms)
+	}
+	if ms, _ := s.Memories(ChannelProfileKey("d"), 0); len(ms) != 2 || ms[1].Text != "short answers" {
+		t.Errorf("d's memory: %+v", ms)
+	}
+	if ms, _ := s.Memories(ChannelProfileKey("c"), 0); len(ms) != 1 {
+		t.Errorf("c's memory: %+v", ms)
 	}
 	// Named: the first unread one stays; one that names the reader takes the place of "everyone".
 	_ = s.AddChannelAt("ch", "web/u", 5, true)
@@ -483,5 +496,42 @@ func TestOverlayOne(t *testing.T) {
 		if got := s.Overlay(id); got != all[id] {
 			t.Errorf("%s: %+v, of all %+v", id, got, all[id])
 		}
+	}
+}
+
+// Migration 71: a session started as a role keeps a copy of the role's memory as its own; no
+// session is a role's after it.
+func TestRolesNoLink(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "x.db")
+	db := openAt(t, path, 70)
+	for _, q := range []string{
+		`INSERT INTO roles (id, name, agent, created_at) VALUES ('r1', 'fish', 'dsh', 1)`,
+		`INSERT INTO session_roles (session, role) VALUES ('a', 'r1'), ('b', 'r1')`,
+		`INSERT INTO memories (owner, text, session, at) VALUES ('r:r1', 'one', 'a', 1), ('r:r1', 'two', 'b', 2), ('c:z', 'z''s', 'z', 3)`,
+	} {
+		if _, err := db.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	db.Close()
+	s, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	for _, id := range []string{"a", "b"} {
+		if ms, _ := s.Memories(ChannelProfileKey(id), 0); len(ms) != 2 || ms[0].Text != "two" || ms[1].Text != "one" {
+			t.Errorf("%s's memory: %+v", id, ms)
+		}
+	}
+	if ms, _ := s.Memories(RoleProfileKey("r1"), 0); len(ms) != 2 {
+		t.Errorf("the role's memory: %+v", ms)
+	}
+	if rs, _ := s.Roles(); len(rs) != 1 || rs[0].Name != "fish" {
+		t.Errorf("roles: %+v", rs)
+	}
+	var n int
+	if err := s.db.QueryRow(`SELECT count(*) FROM sqlite_master WHERE name = 'session_roles'`).Scan(&n); err != nil || n != 0 {
+		t.Errorf("session_roles: %d %v", n, err)
 	}
 }

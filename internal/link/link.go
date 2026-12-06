@@ -35,10 +35,8 @@ type Local interface {
 	// the app and that TOKEN, for B to link back with.
 	Origin() string
 	Back(app, name string, logins []api.PairLogin) (id, token string, err error)
-	// Face is this Iridium's own face, an image (nil none set); OfferFace, the face of what o
-	// offers (its role's; nil none).
+	// Face is this Iridium's own face, an image (nil none set).
 	Face() []byte
-	OfferFace(o Offer) []byte
 	// PeerFace gives app, B as an app here, B's own face.
 	PeerFace(app string, img []byte) error
 }
@@ -730,21 +728,6 @@ func (m *Manager) showFaces(ctx context.Context, id string, peer bool) {
 		if err := m.put(ctx, l, "/v1/internal/me/profile", "application/json", body); err != nil {
 			m.faceLost(id + " own")
 			m.logf("link %s: this Iridium's face at B: %v", id, err)
-		}
-	}
-	for _, o := range l.Offered {
-		m.mu.Lock()
-		st := m.status[id]
-		approved := st != nil && st.logins[o.Login] == "ok"
-		m.mu.Unlock()
-		img := m.local.OfferFace(o)
-		key := id + " login " + o.Login
-		if !approved || len(img) == 0 || !m.faceNew(key, img) {
-			continue
-		}
-		if err := m.put(ctx, l, "/v1/internal/me/logins/"+url.PathEscape(o.Login)+"/avatar", http.DetectContentType(img), img); err != nil {
-			m.faceLost(key)
-			m.logf("link %s: %s's face at B: %v", id, o.Login, err)
 		}
 	}
 	if !peer {

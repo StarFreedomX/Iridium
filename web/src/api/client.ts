@@ -333,7 +333,7 @@ export const api = {
   roles: () => get<Role[]>("/v1/internal/roles"),
   patchRole: (id: string, p: RolePatch) => write<Role>("PATCH", `/v1/internal/roles/${enc(id)}`, p),
   /** A role made from what is given (设置 · 角色's +): its name and agent at least. */
-  newRole: (p: Omit<NewRole, "id" | "session">) => write<Role>("POST", "/v1/internal/roles", p),
+  newRole: (p: Omit<NewRole, "id" | "session" | "over">) => write<Role>("POST", "/v1/internal/roles", p),
   /** The roles of the Iridium computer id runs of its own, faces as data: URLs (docs/exec.md
    *  iridium.roles); none for one that runs none. */
   /** The personas the agents' hosts give, to take as a persona (docs/exec.md agent.personas). */
@@ -354,10 +354,9 @@ export const api = {
   /** What a session's agent chose to remember; forget: one of them gone. */
   memory: (session: string) => get<Memory[]>(`/v1/internal/memory?session=${enc(session)}`),
   forget: (session: string, id: number) => write<unknown>("DELETE", `/v1/internal/memory/${id}?session=${enc(session)}`),
-  /** 存为角色: the session's card and what it runs kept as a role, the session its from then on
-   *  (更新角色: patchRole {session}); 移出角色: the session is no role's. */
-  roleOf: (session: string) => write<Role>("POST", "/v1/internal/roles", { session }),
-  roleLeave: (session: string) => write<unknown>("DELETE", `${S(session)}/role`),
+  /** 存为角色: copies of the session's card, memory and what it runs kept as a new role, or over
+   *  role over (its id); the session is none of the role's. */
+  roleOf: (session: string, over?: string) => write<Role>("POST", "/v1/internal/roles", over ? { session, over } : { session }),
   /** How far each member has read the channel; read: this login has read it up to message seq. */
   reads: (id: string) => get<ChannelReads>(`/v1/internal/channels/${enc(id)}/reads`),
   read: (id: string, seq: number) => write<ChannelReads>("POST", `/v1/internal/channels/${enc(id)}/read`, { seq }),

@@ -20,7 +20,6 @@ func (fakeLocal) Back(string, string, []api.PairLogin) (string, string, error) {
 	return "app", "tok", nil
 }
 func (fakeLocal) Face() []byte                  { return nil }
-func (fakeLocal) OfferFace(Offer) []byte        { return nil }
 func (fakeLocal) PeerFace(string, []byte) error { return nil }
 
 // The links kept: 0600, TOKEN and all, read back as written; given out with no TOKEN.
@@ -70,5 +69,29 @@ func TestStore(t *testing.T) {
 	}
 	if b, _ := os.ReadFile(path); strings.Contains(string(b), "TOPSECRET") || told != 2 {
 		t.Errorf("after removing: %s, told %d", b, told)
+	}
+}
+
+// A role is never offered (kumo, 2026-12-06): an offer is a kind of agent; one of a role kept
+// before is offered no more.
+func TestOffersNoRole(t *testing.T) {
+	var asked NewLink
+	if err := json.Unmarshal([]byte(`{"url": "http://127.0.0.1:1", "offered": [{"login": "fish", "role": "r1"}]}`), &asked); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Check(asked); !errors.Is(err, ErrBad) {
+		t.Errorf("a role offered: %v", err)
+	}
+	path := filepath.Join(t.TempDir(), FileName)
+	kept := `{"links": [{"id": "l1", "url": "http://127.0.0.1:1", "offered": [{"login": "fish", "role": "r1"}, {"login": "claude", "agent": "claude"}]}]}`
+	if err := os.WriteFile(path, []byte(kept), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	m, err := New(path, fakeLocal{}, t.Logf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := m.List(); len(got) != 1 || len(got[0].Offered) != 1 || got[0].Offered[0].Login != "claude" {
+		t.Errorf("kept before: %+v", got)
 	}
 }

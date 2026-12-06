@@ -6,7 +6,7 @@
 
 - 一条连接：B 的地址、A 的应用在 B 的 TOKEN、提供哪些 agent（`offered`）。存在 A 的状态目录 `links.json`（0600）；TOKEN 不从任何接口给出，也不打印，A 显示的文字里按凭据打码（`[secret:LINK_<ID>]`）。
 - 路由：`GET`、`POST /v1/internal/serverlinks`，`POST /v1/internal/serverlinks/{id}/pair`，`DELETE /v1/internal/serverlinks/{id}`。只有主机或非访客的网页登录本人（同公网入口），agent 的 `ir` 和应用都不行。同一份列表也在 `GET /v1/internal/apps` 的 `links` 里（给能建的人），变了走 hub 的 `terminals`。
-- `POST {url, offered: [{login, role | agent, cwd?}], name?, as?, token?}`：`name` 是 B 在这里叫什么（见“名字”）。每项是 A 的应用在 B 的一个登录（`login` 是它在 B 的 ID 和名字，不给时用角色名或 agent 种类），背后是 A 的一个角色（ID 或名字），没有角色就是一种 agent（`claude`、`codex`…）。不是某个会话：B 的频道成员要比 A 的任何一个会话活得久。
+- `POST {url, offered: [{login, agent, cwd?}], name?, as?, token?}`：`name` 是 B 在这里叫什么（见“名字”）。每项是 A 的应用在 B 的一个登录（`login` 是它在 B 的 ID 和名字，不给时用 agent 种类），背后是 A 的一种 agent（`claude`、`codex`…）。只提供 agent 种类，不提供角色（kumo，2026-12-06：角色只是开会话的快捷方式）：`role` 不认，只给它没给 `agent` 的 400；以前存下的角色项读出时去掉。不是某个会话：B 的频道成员要比 A 的任何一个会话活得久。
 - 列表里每项带连接是否在线、每个登录在 B 的状态（`ok`、`pending` 等 B 的人批准）、配对的状态。删掉一条：断开、连同 TOKEN 忘掉；B 的应用留着。
 
 ## 建立
@@ -16,7 +16,7 @@
 - 没成：`pairing` 是 `denied`（B 拒绝）、`expired`（10 分钟没人管）或 `refused`（B 不收，`error` 是原因，如名字不合法）。停在那里，`POST …/{id}/pair` 再申请一次（新的码）。B 连不上、待批太多时自己退避重试，`pairing: "asking"`。
 - B 上已有同名的应用（同一个 A 再配一次）：B 的人看到的是“更新”那张卡，允许后旧 TOKEN 作废。
 - 带 `token` 的照旧：B 上手工建一个应用（管理 → Link → 新建 → Bot），把 TOKEN 给 A；这时每个登录第一次说话（`login.get`）在 B 是新登录，`login_pending`，B 的人各批准一次。
-- 界面：A 的管理 → Link → 新建 → Iridium，填地址、名字（可不填）、勾要提供的 agent 种类（不列角色，kumo，2026-12-05；接口仍收 `role`）；这条连接是 Link 组里的一行（配对码、已连接、已拒绝…），B 在 A 上的那个应用不另占一行。
+- 界面：A 的管理 → Link → 新建 → Iridium，填地址、名字（可不填）、勾要提供的 agent 种类；这条连接是 Link 组里的一行（配对码、已连接、已拒绝…），B 在 A 上的那个应用不另占一行。
 
 ## 双向
 
@@ -45,7 +45,7 @@
 连接把头像带过去、带过来（kumo，2026-12-05）：
 
 - A 自己的头像（设置里那个服务器头像，`server:face`）是 A 的应用在 B 的头像：连上后 `PUT /v1/internal/me/profile`。
-- A 提供的角色的头像是那个登录在 B 的头像：`PUT /v1/internal/me/logins/{login}/avatar`（应用用自己的 TOKEN 给自己的登录）。agent 种类没有头像，B 按应用的头像画。
+- A 提供的 agent 种类没有头像，B 按应用的头像画。
 - B 自己的头像是它在 A 这里那个应用的头像：连上时取 `GET /v1/internal/face`；B 换头像时给 Iridium 类型的应用发 `login-updated`，A 再取一次。
 - 每样只在变了的时候传（按内容记着上次传的，不落盘：重启后各传一次）。A 这边头像变了（`facesChanged`）立刻再传。
 

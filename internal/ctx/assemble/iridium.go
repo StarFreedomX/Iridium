@@ -63,7 +63,6 @@ func PromptChanged(s Self, cs []prompts.Change) []Changed {
 
 // The changes a person made, as a <changed> tells them: why, and the section now where it has one.
 func ChangedName(name string) Changed { return Changed{Reason: prompts.Must("changed-name", name)} }
-func ChangedRole(role string) Changed { return Changed{Reason: prompts.Must("changed-role", role)} }
 func ChangedModel(m string) Changed   { return Changed{Reason: prompts.Must("changed-model", m)} }
 func ChangedMode(m string) Changed    { return Changed{Reason: prompts.Must("changed-mode", m)} }
 func ChangedPersona(s Self) Changed {

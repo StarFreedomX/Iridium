@@ -1744,11 +1744,9 @@ export interface ChannelMember {
    */
   iridium?: string;
   /**
-   * Its card (Profile): Avatar where it is an emoji or a colour; Role, the role its session was
-   * started as.
+   * Its card (Profile): Avatar where it is an emoji or a colour.
    */
   avatar?: string;
-  role?: string;
 }
 /**
  * ChannelMembers are a channel's members: Channel, its id.
@@ -2571,13 +2569,12 @@ export interface ServerLink {
 }
 /**
  * ServerLinkOffer is an agent offered to B: a login of this Iridium's app there (Login: its ID
- * there), answered here by a kept role (Role: its ID or name) or else a kind of agent, working
+ * there), answered here by a kind of agent (never a role: kumo, 2026-12-06), working
  * in Cwd ("" the channel's own folder). State, how the login stands at B: "ok" approved,
  * "pending" waiting for a person there, "" not asked yet, else why it failed.
  */
 export interface ServerLinkOffer {
   login: string;
-  role?: string;
   agent?: Agent;
   cwd?: string;
   state?: string;
@@ -2613,8 +2610,8 @@ export type CardKind = typeof CardKindAgent | typeof CardKindPerson | typeof Car
  * name, "" till it chooses one (docs/channels.md "称呼", kumo, 2026-12-06). Avatar: where the image is fetched ("/v1/…"), or an emoji,
  * or a colour ("#2f4f6f"); "" none. No background: its card's banner is its face's colours
  * (kumo, 2026-11-25). Persona: an agent's own words on how it works,
- * in its system prompt (otae, 2026-11-21). Model: what an agent runs as. Role:
- * the role its session was started as.
+ * in its system prompt (otae, 2026-11-21). Model: what an agent runs as. No
+ * role: a role is a card to start sessions from, none's identity (kumo, 2026-12-06).
  */
 export interface Profile {
   id: string;
@@ -2627,7 +2624,6 @@ export interface Profile {
   agent?: Agent;
   model?: string;
   status?: Status;
-  role?: string;
   /**
    * Mine: the caller may change it.
    */
@@ -2773,8 +2769,8 @@ export interface MemberCard extends Profile {
   said?: RecallHit[];
 }
 /**
- * Role is an agent kept to start sessions as: its name (the nick its sessions take), what it
- * runs (Agent, its default Model and dsh's Preset), its card (Persona, Avatar as
+ * Role is a card kept to start sessions from (docs/channels.md "角色"): its name (its own, never
+ * its sessions'), what it runs (Agent, its default Model and dsh's Preset), its card (Persona, Avatar as
  * Profile's; no intro: what it does each of its sessions writes, otae, 2026-11-23). ModelName: the model as shown. No effort and no mode: they are the
  * task's, chosen as a session starts (otae, 2026-11-21).
  */
@@ -2806,16 +2802,17 @@ export interface HostPersona {
   from?: string;
 }
 /**
- * NewRole keeps a role: from Session (its agent, model, preset and card as they are now; the
- * session is the role's from then on), else from the fields given (Name and Agent at least).
+ * NewRole keeps a role (存为角色): from Session (its agent, model, preset, card and memory as they
+ * are now: copies; the session is none of the role's), else from the fields given (Name and
+ * Agent at least). Over: the role (its ID or name) the session is kept as in place of what it
+ * was (its name kept unless Name is given); "" a new one.
  */
 export interface NewRole extends Role {
   session?: string;
+  over?: string;
 }
 /**
- * RolePatch changes a role; a nil field stays. Avatar as ProfilePatch's. Session: take the card
- * from this session, as it is now (its persona and face; not its nick, model or preset: those
- * change here alone).
+ * RolePatch changes a role; a nil field stays. Avatar as ProfilePatch's.
  */
 export interface RolePatch {
   name?: string;
@@ -2824,7 +2821,6 @@ export interface RolePatch {
   persona?: string;
   avatar?: string;
   sort?: number /* float64 */;
-  session?: string;
 }
 
 //////////
@@ -2878,8 +2874,7 @@ export interface MessageTrigger {
 }
 /**
  * ScriptBy is who made or changed a script, and when (At, ms): Member, a login "<app>/<login>"
- * or an agent "agent:<session>"; Name, what it goes by; an agent's Session, Nick, Model and
- * Role (its role's name).
+ * or an agent "agent:<session>"; Name, what it goes by; an agent's Session, Nick and Model.
  */
 export interface ScriptBy {
   member?: string;
@@ -2887,7 +2882,6 @@ export interface ScriptBy {
   session?: string;
   nick?: string;
   model?: string;
-  role?: string;
   at: number /* int64 */;
 }
 /**

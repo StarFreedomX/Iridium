@@ -131,7 +131,7 @@ func (f relayFacts) Session(id string) (relay.SessionFacts, bool) {
 	if err != nil {
 		return relay.SessionFacts{}, false
 	}
-	return relay.SessionFacts{Self: s.selfText(id), Role: s.st.RoleName(id), Model: st.Model, Mode: st.Mode}, true
+	return relay.SessionFacts{Self: s.selfText(id), Model: st.Model, Mode: st.Mode}, true
 }
 
 // hostName is this computer's name, as an agent here is told where it runs.

@@ -532,6 +532,15 @@ var schema = []string{
 		name    TEXT NOT NULL
 	);
 	ALTER TABLE channel_members ADD COLUMN nick TEXT NOT NULL DEFAULT '';`,
+	// 71: a role is only a card to start sessions from (docs/channels.md "角色", kumo,
+	// 2026-12-06): no session is a role's any more. Each session started as one keeps a copy of
+	// what the role remembered (its memory till now) as its own; session_roles and the unread
+	// roles.machine go.
+	`INSERT INTO memories (owner, text, session, channel, seq, at)
+		SELECT 'c:' || sr.session, m.text, m.session, m.channel, m.seq, m.at
+		FROM session_roles sr JOIN memories m ON m.owner = 'r:' || sr.role ORDER BY m.id;
+	DROP TABLE session_roles;
+	ALTER TABLE roles DROP COLUMN machine;`,
 }
 
 // idleConns is how many connections to the database are kept open while unused.

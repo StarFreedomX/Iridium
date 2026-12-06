@@ -1,14 +1,12 @@
 // What this Iridium offers another over a Link (docs/link.md): the kinds of agent it has, each
-// a row checked as pressed (kumo, 2026-12-05: a check, not a switch), none at first. No role is listed (kumo, 2026-12-05: a role is no agent);
-// a kind switched on is offered with the roles kept of it, which the other Iridium lists under
-// this one's name beside the kind (the + panel, chat/channel/top.tsx). The same rows where a Link
+// a row checked as pressed (kumo, 2026-12-05: a check, not a switch), none at first. No role is
+// offered (kumo, 2026-12-06: a role is a card to start sessions from, nobody). The same rows where a Link
 // is made (manage.tsx NewLink) and where another Iridium's asking is allowed, which links back
 // (manage.tsx PairDetail, confirms.tsx PairCard). The other Iridium's name there too (useLinkName).
 import { useState } from "react";
 import type { Agent, ServerLinkOffer } from "./api/types.gen";
 import { useAgents } from "./data";
 import { t } from "./i18n";
-import { useRoles } from "./roles";
 import { Unfold } from "./rows";
 import { badName } from "./toast";
 import { Check } from "lucide-react";
@@ -55,19 +53,7 @@ export function useOffers() {
   const kinds = (useAgents().data ?? []).filter((x) => !x.missing).map((x) => x.agent);
   const [on, setOn] = useState<Agent[]>([]);
   const flip = (a: Agent) => setOn((v) => (v.includes(a) ? v.filter((x) => x !== a) : [...v, a]));
-  const roles = useRoles();
-  const chosen: ServerLinkOffer[] = [];
-  // A login there is named once: a role named as a kind, or as a role before it, is not offered.
-  const named = new Set<string>(kinds);
-  for (const a of kinds.filter((k) => on.includes(k))) {
-    chosen.push({ login: a, agent: a });
-    for (const r of roles) {
-      const name = r.name.trim();
-      if (r.agent !== a || !name || name.includes("/") || new TextEncoder().encode(name).length > 64 || named.has(name)) continue;
-      named.add(name);
-      chosen.push({ login: name, role: r.id, agent: a });
-    }
-  }
+  const chosen: ServerLinkOffer[] = kinds.filter((k) => on.includes(k)).map((a) => ({ login: a, agent: a }));
   const rows = (
     <div className="flex flex-col text-sm">
       {kinds.map((a) => {
