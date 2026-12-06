@@ -39,10 +39,13 @@ git clean -q -ffdx -e /web/node_modules/
 logs=$(mktemp -d)
 trap 'rm -rf "$logs"' EXIT
 lock=$(git hash-object web/package-lock.json)
-(cd web && {
-	[ "$(cat node_modules/.preflight-lock 2>/dev/null)" = "$lock" ] ||
-		{ npm ci --no-audit --no-fund --prefer-offline --silent && echo "$lock" >node_modules/.preflight-lock; }
-} && npm run check --silent && npm run build --silent >/dev/null && npm run build:app --silent >/dev/null) \
+# Before the Go checks: ./... walks web/node_modules, and npm ci rewriting it meanwhile failed them
+# ("open web/node_modules/…: no such file", 2026-12-06).
+if [ "$(cat web/node_modules/.preflight-lock 2>/dev/null)" != "$lock" ]; then
+	(cd web && npm ci --no-audit --no-fund --prefer-offline --silent && echo "$lock" >node_modules/.preflight-lock) >"$logs/npm" 2>&1 ||
+		{ echo "preflight: npm ci:"; cat "$logs/npm"; exit 1; }
+fi
+(cd web && npm run check --silent && npm run build --silent >/dev/null && npm run build:app --silent >/dev/null) \
 	>"$logs/web" 2>&1 &
 web=$!
 GO="$GO" scripts/check-types.sh >"$logs/types" 2>&1 &
