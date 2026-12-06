@@ -30,6 +30,7 @@ func (s *Server) wireSessions() {
 	s.far = sessions.NewRouter(local)
 	s.far.OnRemote = func(rm *sessions.Remote) {
 		rm.Here = s.farHere
+		rm.Caller = s.farCaller // usagewho.go
 		rm.Takes = []string{sessions.TakesIr} // withAgent, linkAgent
 		rm.OnConnect = func() { s.openPending(rm) }
 		rm.OnState = func(key string, v json.RawMessage) {
@@ -129,18 +130,22 @@ func (p linkPeer) Owns(id string) bool {
 
 // From: B, as the app its words come by here (whose), with whose call c is at B (c.Who) the
 // login of it they came from: the turn's use is counted to that one, under B (session.payer),
-// its name kept for the usage page (keepUsageName). The agent sees the tag it always has:
-// "[link]".
-func (p linkPeer) From(c session.Call) string {
+// its name and face kept for the usage page (keepUsageName, keepCallerFace). A call that says
+// none (B before 0.2.111) is of the one whose call was given to session id last. The agent sees
+// the tag it always has: "[link]".
+func (p linkPeer) From(id string, c session.Call) string {
+	whose := p.whose()
 	who := c.Who
 	if len(who) > 128 || strings.ContainsRune(who, '\x1f') {
 		who = ""
 	}
-	if who != "" {
-		name := []rune(c.Name)
-		p.s.keepUsageName(api.Sender(p.whose(), who), string(name[:min(len(name), 64)]))
+	if who == "" {
+		return session.FromLogin(whose, p.s.st.LastLogin(id, whose), "link")
 	}
-	return session.FromLogin(p.whose(), who, "link")
+	name := []rune(c.Name)
+	p.s.keepUsageName(api.Sender(whose, who), string(name[:min(len(name), 64)]))
+	p.s.keepCallerFace(p.l.ID, whose, who, c.Face)
+	return session.FromLogin(whose, who, "link")
 }
 
 // callBy is call c for origin o (whose the turn it begins is here): its Who and Name, as another

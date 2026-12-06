@@ -78,9 +78,10 @@
 
 A 替 B 跑的会话花的是 A 的额度，算在 B 名下，不算 A 自己的，也不显示成“已删除”。
 
-- B 每次调用带上这一轮算谁的（`session.Call` 的 `Who`、`Name`：B 上这一轮的来源，和 B 自己的用量一样按 `Owner` 算）。A 把输入记作来自 B（`linkPeer.whose`：B 在 A 是应用就是那个应用，否则 `link:<连接ID>`），登录是 `Who`；名字存在 A 的 `usagename:<B>/<Who>`。
-- 用量行：`via` 是 B，`terminal` 是 `<B>/<Who>`；不知道调用的是谁（B 是 0.2.111 之前的、agent 自己起的一轮）就只记 B。A 的 `driven:` 记录说这个会话替谁跑，`Owner` 先看它。
-- 用量页“来源”里 B 和 Bot 一样单独一组（头像 `PeerFace`），下面是 B 上调用它的各人。
+- B 每次调用带上这一轮算谁的（`session.Call` 的 `Who`、`Name`：B 上这一轮的来源，和 B 自己的用量一样按 `Owner` 算）。没有人的输入起的调用（脚本、订阅、Iridium 自己告诉 agent 的话）也带：B 按 `Owner` 算这个会话现在算谁的（`farCaller`，挂在 `sessions.Remote.Caller`）。A 把输入记作来自 B（`linkPeer.whose`：B 在 A 是应用就是那个应用，否则 `link:<连接ID>`），登录是 `Who`；名字存在 A 的 `usagename:<B>/<Who>`。
+- 头像（kumo，2026-12-06）：调用还带 `Face`，是 `Who` 在 B 的头像地址（B 自己的路径，带 `?v=` 版本；没有头像为空）。A 换了版本才经 Link 取一次（`link.Manager.Image`，后台），存成登录 `<B>/<Who>` 的头像（`login:<B>/<Who>`，同应用登录的头像，`GET apps/{B}/logins/{Who}/avatar`），记下取自哪个地址（`usageface:<B>/<Who>`）；B 说没有了就删掉。
+- 用量行：`via` 是 B，`terminal` 是 `<B>/<Who>`。调用没说是谁（只有 0.2.111 之前的 B）：算给这个会话上一次说了是谁的那个调用的人；从来没有说过才只记 B。A 的 `driven:` 记录说这个会话替谁跑，`Owner` 先看它：agent 自己起的一轮同样算给最后一个调用的人。
+- 用量页“来源”里 B 和 Bot 一样单独一组（头像 `PeerFace`），下面是 B 上调用它的各人，各用自己在 B 的头像。
 - 0.2.111 之前记成 `link` 的行由升级步骤 `0.2.111-usage-link` 改成 B（按会话的 `driven:`；记录已没了且 A 只连着一个 Iridium 时算它的），调用的人当时没记，只算 B。
 
 ### 旧会话迁移（v0.2.108 之前的 `link` 种类会话）

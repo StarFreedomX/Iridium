@@ -158,24 +158,32 @@ type Hosted struct {
 	// lastLogin: the login of lastFrom's it came from, if one said (store.Input.Login).
 	lastLogin string
 	lastVia   string // the session whose agent sent it, if one did
-	compact   bool   // the last message was /compact: the compaction that follows was asked for
+	// lastRead: lastFrom was read from the store, as a restart left it unknown (restoreLastLocked).
+	lastRead bool
+	compact  bool // the last message was /compact: the compaction that follows was asked for
 	// titleTurns: messages since the session's title was last put after one (titleNow);
 	// titleAfterCompact: a compaction since, the title is put after the next.
 	titleTurns        int
 	titleAfterCompact bool
 	turnFrom          string // who began the running turn
 	turnLogin         string // the login of turnFrom's that began it, if one said
-	turnFor           string // the channel the running turn is for (Options.For)
+	turnInput         string // the input that began it ("" none: its agent's own): the channel it is for (Options.For)
 	turnVia           string // the session whose agent began it, if one did
-	draftN            int
-	toolDraft         string        // the tool call draft draftN is being written as, if one is
-	toolName          string        // its tool's name
-	ready             chan struct{} // closed once the process said its use so far (attached)
-	base              *agent.Usage  // the session's use as of the last result, for each turn's share
-	file              *transcript.File
-	end               int64
-	hasUserAt         bool
-	lastUserAt        int64
+	// selfTurn: the running turn its agent began itself, no ended task's said whose yet (payer.go).
+	selfTurn bool
+	// taskFrom: by background task, whose turn it began in; taskEnded, whose the task that ended
+	// last was, till a turn takes it (payer.go).
+	taskFrom   map[string]source
+	taskEnded  *source
+	draftN     int
+	toolDraft  string        // the tool call draft draftN is being written as, if one is
+	toolName   string        // its tool's name
+	ready      chan struct{} // closed once the process said its use so far (attached)
+	base       *agent.Usage  // the session's use as of the last result, for each turn's share
+	file       *transcript.File
+	end        int64
+	hasUserAt  bool
+	lastUserAt int64
 	// mirroredAt: when the transcript's mirror was last brought up to date (remote.go).
 	mirroredAt time.Time
 	said       cached
@@ -638,6 +646,7 @@ func (h *Hosted) ended(e *hold.Exit) {
 	h.live, h.starting, h.stopAsked = false, false, false
 	hadTasks := len(h.tasks) > 0
 	h.turn, h.asks, h.tasks = agent.Idle, nil, nil
+	h.taskFrom, h.taskEnded, h.selfTurn = nil, nil, false
 	var withdrawn []Notice
 	if hadTasks {
 		withdrawn = append(withdrawn, Notice{Session: h.id, Kind: NoticeTasks})
@@ -876,16 +885,7 @@ func (h *Hosted) onEvent(e agent.Event) {
 		h.m.notify(notes...)
 		return
 	case agent.TurnStart:
-		h.turnFrom, h.turnLogin, h.turnVia = h.lastFrom, h.lastLogin, h.lastVia
-		if e.Input != "" {
-			if from, login, tag, ok := h.m.o.Store.Source(e.Input); ok {
-				h.turnFrom, h.turnLogin, h.turnVia = from, login, viaOf(tag)
-			}
-		}
-		h.turnFor = ""
-		if h.m.o.For != nil && !replay {
-			h.turnFor = h.m.o.For(h.id, e.Input)
-		}
+		h.turnBegunLocked(e.Input, replay) // whose it is (payer.go)
 		h.draftN++
 		h.toolDraft = ""
 		h.lastActive = time.Now()
@@ -912,7 +912,7 @@ func (h *Hosted) onEvent(e agent.Event) {
 		// A message that runs on its own in the turn: its use is counted to who sent it.
 		if e.Runs {
 			if from, login, tag, ok := h.m.o.Store.Source(e.InputID); ok {
-				h.turnFrom, h.turnLogin, h.turnVia = from, login, viaOf(tag)
+				h.setTurnLocked(source{from, login, viaOf(tag)}, e.InputID, replay)
 			}
 		}
 	case agent.StateChange:
@@ -943,6 +943,7 @@ func (h *Hosted) onEvent(e agent.Event) {
 			h.shownAt = h.lastActive
 		}
 		h.hadTurn = false
+		h.turnOverLocked(replay) // payer.go
 		list = true
 		h.ctxAsked = time.Now()
 		later(h.refreshContext)
@@ -1006,6 +1007,7 @@ func (h *Hosted) onEvent(e agent.Event) {
 		later(h.allowMatching)
 	case agent.Tasks:
 		h.tasks = e.Tasks
+		h.tasksLocked(e.Tasks, replay) // whose each is (payer.go)
 		note(Notice{Kind: NoticeTasks})
 	case agent.Started:
 		h.model = e.Model
@@ -1050,14 +1052,13 @@ func (h *Hosted) onEvent(e agent.Event) {
 			})
 		}
 	case agent.TurnUsage:
-		base, from, login, model, ch := h.base, h.turnFrom, h.turnLogin, h.model, h.turnFor
+		base, from, login, model, input := h.base, h.turnFrom, h.turnLogin, h.model, h.turnInput
 		if e.Total != nil {
 			h.base = e.Total
 		}
 		h.mu.Unlock()
 		if !replay {
-			h.recordUsage(e, base, from, login, model, ch)
-			h.publish()
+			h.recordUsage(e, base, from, login, model, input)
 		}
 		return
 	case agent.Compacted:
@@ -1085,67 +1086,6 @@ func (h *Hosted) onEvent(e agent.Event) {
 		h.m.publishList()
 	}
 	h.m.notify(notes...)
-}
-
-// payer is whom a turn begun by from is counted to, and the app it came by (Options.Owner): from,
-// unless Iridium began it (the host's own relays and prompts, or no one known), then the person
-// its turn is for. from the person the turn is for, or the app that person spoke by (an app's
-// login: counted to that login of it), as Owner has them. login: the login of from's the input
-// said it came from (store.Input.Login), where Owner knows none: counted to it, by from (another
-// Iridium's caller there, of the link from: docs/link.md "用量").
-func (m *Manager) payer(id, from, login string) (who, via string) {
-	if m.o.Owner == nil {
-		return from, ""
-	}
-	if from != api.HostID && from != api.SourceIridium && from != "" {
-		if w, v := m.o.Owner(id); v != "" && (w == from || v == from) {
-			return w, v
-		}
-		if login != "" {
-			return api.Sender(from, login), from
-		}
-		return from, ""
-	}
-	w, v := m.o.Owner(id)
-	if w == "" {
-		return from, ""
-	}
-	return w, v
-}
-
-// recordUsage writes the turn's usage rows, one per model: its share of the session's running
-// totals where the totals before it are known, else the result's tokens, without a cost.
-func (h *Hosted) recordUsage(e agent.TurnUsage, base *agent.Usage, from, login, model, channel string) {
-	from, via := h.m.payer(h.id, from, login)
-	if base == nil {
-		h.mu.Lock()
-		if h.newSession {
-			base = &agent.Usage{}
-		}
-		h.mu.Unlock()
-	}
-	add := func(model string, t agent.Tokens, cost *float64) {
-		err := h.m.o.Store.AddUsage(store.Usage{Terminal: from, Via: via, Session: h.id, Machine: h.meta.Machine, Channel: channel, Agent: string(h.meta.Agent), Model: model, Input: t.Input, Output: t.Output, CacheRead: t.CacheRead, CacheWrite: t.CacheWrite, CostUSD: cost})
-		if err != nil {
-			h.logf("usage: %v", err)
-			return
-		}
-		h.mu.Lock()
-		h.tokens.Input += int64(t.Input)
-		h.tokens.CacheRead += int64(t.CacheRead)
-		h.tokens.CacheWrite += int64(t.CacheWrite)
-		h.mu.Unlock()
-	}
-	if base != nil && e.Total != nil {
-		for name, d := range e.Total.Since(base) {
-			cost := d.CostUSD
-			add(name, d.Tokens, &cost)
-		}
-		return
-	}
-	if e.Tokens != (agent.Tokens{}) {
-		add(model, e.Tokens, e.CostUSD)
-	}
 }
 
 // transcript is the session's transcript file, once the agent wrote one.

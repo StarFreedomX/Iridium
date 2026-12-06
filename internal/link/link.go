@@ -768,6 +768,16 @@ func (m *Manager) showFaces(ctx context.Context, id string, peer bool) {
 	}
 }
 
+// Image is the image at ref of link id's Iridium (B), as image has it: a face B names of its own
+// (one who called there: docs/link.md "用量"). None there: nil.
+func (m *Manager) Image(ctx context.Context, id, ref string) ([]byte, error) {
+	l, ok := m.get(id)
+	if !ok || l.Token == "" {
+		return nil, errors.New("no such link")
+	}
+	return m.image(ctx, l, ref)
+}
+
 // maxFace is the most of an image taken from B.
 const maxFace = 4 << 20
 

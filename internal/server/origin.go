@@ -6,6 +6,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/gate"
 	"github.com/kumoSleeping/iridium/internal/session"
 )
@@ -392,13 +393,18 @@ func (s *Server) Owner(id string) (who, via string) {
 		return "", ""
 	}
 	// A session run for another Iridium: its use is that Iridium's (the caller there, the input
-	// says: session.payer), never this one's own.
+	// says: session.payer), never this one's own; a turn no input of its began, the caller there
+	// whose input was given to it last.
 	if whose := s.drivenFor(id); whose != "" {
+		if login := s.st.LastLogin(id, whose); login != "" {
+			return api.Sender(whose, login), whose
+		}
 		return whose, ""
 	}
 	o, ok := s.originNow(id, true)
 	if !ok {
-		return "", ""
+		// No one known to begin it (its opener removed): counted to who opened it all the same.
+		return s.st.Opener(id), ""
 	}
 	if o.Login == unknownOrigin {
 		return s.st.Opener(id), "" // counted to who opened it, as before

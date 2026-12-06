@@ -38,6 +38,10 @@ type Remote struct {
 	// Here makes a state of that Iridium's this one's: what this one keeps of the session itself
 	// (its name, group, channels here), over that one's. nil: its Iridium alone.
 	Here func(st *api.SessionState)
+	// Caller completes what a call of session id says of whose it is, before it goes (SendAs):
+	// who where it says none, that one's face (session.Call's Who, Name, Face; docs/link.md
+	// "用量"). nil: as it is.
+	Caller func(id string, c session.Call) session.Call
 
 	mu      sync.Mutex
 	conn    Conn
@@ -427,6 +431,9 @@ func (r *Remote) SendAs(ctx context.Context, id, want, text string, call session
 	// The Iridium it runs at names this one itself (Peer.Ir); an Iridium before 0.2.111 takes
 	// the call's place as its from, which it sets anew anyway.
 	call.Ir = ""
+	if r.Caller != nil {
+		call = r.Caller(id, call)
+	}
 	err = r.call(ctx, "SendAs", []any{&input, &queued}, id, want, text, call, steer, images)
 	if err == nil && input != "" {
 		r.mu.Lock()

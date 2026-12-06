@@ -99,6 +99,22 @@ func (s *Store) TokensSince(terminal string, at int64) (int64, error) {
 	return n, err
 }
 
+// LastSource is Source of the last input given to session's agent (sent; the latest sent): whose
+// its next turn begun by no input is, after a restart too (session.Hosted's lastFrom).
+func (s *Store) LastSource(session string) (terminal, login, tag string, ok bool) {
+	err := s.db.QueryRow(`SELECT terminal, login, IIF(tag = '', terminal, tag) FROM inputs
+		WHERE session = ? AND state = 'sent' ORDER BY sent_at DESC, created_at DESC, rowid DESC LIMIT 1`, session).Scan(&terminal, &login, &tag)
+	return terminal, login, tag, err == nil
+}
+
+// LastLogin is the login of the last input given to session from terminal that said one ("" none).
+func (s *Store) LastLogin(session, terminal string) string {
+	var login string
+	_ = s.db.QueryRow(`SELECT login FROM inputs WHERE session = ? AND terminal = ? AND login != ''
+		ORDER BY created_at DESC, rowid DESC LIMIT 1`, session, terminal).Scan(&login)
+	return login
+}
+
 // SourceByText finds who sent a message of session's from its text, for agents whose transcripts
 // keep no id of Iridium's (pi, dsh): the latest input sent whose "[tag] text" (or text, for a slash
 // command) is text. It gives the terminal's ID and the tag.
