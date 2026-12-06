@@ -21,29 +21,36 @@ func TestCodexVisualizationAttachment(t *testing.T) {
 	home := filepath.Join(r.work, "codex")
 	path := r.file("codex/visualizations/2020/01/02/"+thread+"/architecture.html", html)
 	r.s.o.Guard = pathsafe.New(nil, []string{home}, nil)
-	r.s.o.CodexThread = func(session string) (string, string) {
+	codexThread := func(session string) (string, string) {
 		if session == "s1" {
 			return home, thread
 		}
 		return "", ""
 	}
+	r.s.o.CodexThread = codexThread
 	marker := func(path string) string {
 		b, _ := json.Marshal(map[string]string{"path": path, "title": "Architecture"})
-		return visualizationMarker + string(b) + ""
+		return visualizationMarker + string(b) + "\ue201"
 	}
 	plain := marker(path)
 	if _, err := r.s.Link("s1", path); err == nil {
 		t.Fatal("generic link unexpectedly allowed a file in Codex's home")
 	}
+	// What gives nothing is a link to nothing: neither the marker nor the path shows.
 	foreign := r.file("codex/visualizations/2020/01/02/00000000-0000-7000-8000-000000000002/architecture.html", html)
 	outside := r.file("codex/architecture.html", html)
-	for _, text := range []string{marker(foreign), marker(outside), "```\n" + plain + "\n```"} {
-		if got := r.s.VisualizationText("s1", text); got != text {
-			t.Fatalf("unavailable or quoted marker resolved: %q", got)
+	for _, c := range []struct{ session, text string }{{"s1", marker(foreign)}, {"s1", marker(outside)}, {"s2", plain}, {"s1", visualizationMarker + "{not json}\ue201\nmore"}} {
+		got := r.s.VisualizationText(c.session, c.text)
+		if strings.Contains(got, visualizationMarker) || strings.Contains(got, home) || !strings.Contains(got, "(ir:"+noLink+")") {
+			t.Fatalf("unavailable marker: %q", got)
 		}
 	}
-	if got := r.s.VisualizationText("s2", plain); got != plain {
-		t.Fatal("a different session resolved the artifact")
+	// Quoted, it stays; still being written, nothing yet.
+	if quoted := "```\n" + plain + "\n```"; r.s.VisualizationText("s1", quoted) != quoted {
+		t.Fatal("a quoted marker resolved")
+	}
+	if got := r.s.VisualizationText("s1", "Diagram\n"+plain[:len(plain)-8]); got != "Diagram\n" {
+		t.Fatalf("a marker being written: %q", got)
 	}
 	blocks := []api.Block{{Kind: api.BlockKindAssistant, Text: "Diagram\n\n" + plain}}
 	r.s.AnnotateBlocks("s1", "", blocks)
@@ -54,21 +61,40 @@ func TestCodexVisualizationAttachment(t *testing.T) {
 	if got := r.s.VisualizationText("s1", plain); !strings.Contains(got, f.Path) {
 		t.Fatal("history read did not reuse the snapshot")
 	}
+	entries := func() int {
+		n := 0
+		filepath.WalkDir(filepath.Join(r.state, "links"), func(string, os.DirEntry, error) error { n++; return nil })
+		return n
+	}
+	before := entries()
+	// After a restart: the same link, not copied again.
+	restart := func() *Service {
+		s := New(Options{State: r.state, Guard: r.s.o.Guard, Sessions: r.fs, Logf: t.Logf, CodexThread: codexThread})
+		return s
+	}
+	if got := restart().VisualizationText("s1", plain); !strings.Contains(got, f.Path) || entries() != before {
+		t.Fatalf("after a restart: %q, %d entries, were %d", got, entries(), before)
+	}
+	// The file gone: its snapshot.
 	if err := os.Remove(path); err != nil {
 		t.Fatal(err)
 	}
-	attachment, err := r.s.Lookup("s1", f.Ref)
+	s := restart()
+	if got := s.VisualizationText("s1", plain); !strings.Contains(got, f.Path) {
+		t.Fatalf("the file gone: %q", got)
+	}
+	attachment, err := s.Lookup("s1", f.Ref)
 	if err != nil {
 		t.Fatal(err)
 	}
 	w := httptest.NewRecorder()
-	r.s.ServeFile(w, httptest.NewRequest("GET", "/x?preview=html", nil), attachment)
+	s.ServeFile(w, httptest.NewRequest("GET", "/x?preview=html", nil), attachment)
 	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), html) ||
 		!strings.Contains(w.Header().Get("Content-Security-Policy"), "sandbox allow-scripts; default-src 'none'") {
 		t.Fatalf("interactive preview: %d %s", w.Code, w.Header())
 	}
 	w = httptest.NewRecorder()
-	r.s.ServeFile(w, httptest.NewRequest("GET", "/x?download&preview=html", nil), attachment)
+	s.ServeFile(w, httptest.NewRequest("GET", "/x?download&preview=html", nil), attachment)
 	if w.Body.String() != html || !strings.HasPrefix(w.Header().Get("Content-Disposition"), "attachment;") ||
 		strings.Contains(w.Header().Get("Content-Security-Policy"), "allow-scripts") {
 		t.Fatalf("original download: %d %s", w.Code, w.Header())
