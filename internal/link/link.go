@@ -85,7 +85,7 @@ func (m *Manager) changed() {
 type status struct {
 	connected bool
 	err       string
-	taken     bool // B not an app here: its name another's (ErrNameTaken)
+	taken     bool              // B not an app here: its name another's (ErrNameTaken)
 	logins    map[string]string // offered login: its state at B
 }
 

@@ -275,4 +275,3 @@ func computerCode(args []string) int {
 	}
 	return applied("computer", *cfg)
 }
-
