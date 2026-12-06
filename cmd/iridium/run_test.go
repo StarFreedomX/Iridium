@@ -2,6 +2,7 @@ package main
 
 import (
 	"flag"
+	"os"
 	"path/filepath"
 	"slices"
 	"testing"
@@ -22,10 +23,15 @@ func TestJoinArgs(t *testing.T) {
 }
 
 // A service of before: its --join, --name, --roots, --no-shell are put in the settings once, an
-// entry each (an Iridium there already left as the settings have it); written into a service
-// again, only --no-server is.
+// entry each, joined (one shown in the window, not joined, too); started again, each is left as
+// the settings have it then (renamed, left); written into a service again, only --no-server is.
 func TestLegacyJoinsImported(t *testing.T) {
-	t.Setenv("IR_APP_CONFIG", filepath.Join(t.TempDir(), "app.json"))
+	cfg := filepath.Join(t.TempDir(), "app.json")
+	t.Setenv("IR_APP_CONFIG", cfg)
+	// b.example in the window's list, not joined.
+	if err := os.WriteFile(cfg, []byte(`{"servers":[{"url":"https://b.example","off":true,"loggedIn":true}]}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	parse := func(in string) *runFlags {
 		t.Helper()
 		var f runFlags
@@ -44,7 +50,7 @@ func TestLegacyJoinsImported(t *testing.T) {
 		t.Fatalf("import: %v %v", joins, err)
 	}
 	all, _ := desktop.JoinStates()
-	if len(all) != 2 || all[0].URL != "https://a" || all[1].URL != "https://b.example" {
+	if len(all) != 2 || all[0].URL != "https://b.example" || all[1].URL != "https://a" {
 		t.Fatalf("imported: %+v", all)
 	}
 	for _, s := range all {
@@ -61,6 +67,16 @@ func TestLegacyJoinsImported(t *testing.T) {
 	}
 	if st, _, _ := desktop.JoinStatus("https://a"); st.Name != "box" || !st.Shell {
 		t.Fatalf("imported twice: %+v", st)
+	}
+	// Left since: left still.
+	if err := desktop.Leave("https://b.example"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := parse("--no-server --join https://b.example").importLegacy(); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, ok := desktop.JoinStatus("https://b.example"); ok {
+		t.Fatal("left, joined again by the service's line")
 	}
 	if joins, _ := parse("").importLegacy(); joins {
 		t.Fatal("no --join: joins")

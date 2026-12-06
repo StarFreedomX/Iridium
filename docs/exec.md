@@ -250,7 +250,7 @@ agent 的 `ir sh`：每条命令一个新进程，不经托管进程，不写文
 - 主机上的命令行：`POST /v1/internal/computers/host/shell`，给不在主机上的 agent 用（它自己的工具只够得到它那台电脑）。别的电脑上的会话，提示词的 `Where:` 一行写了这条命令。
 - Mac 用 curl 下载的不带隔离标记，可直接运行；从终端起，文件夹的访问授权算在终端名下。
 
-**ir-computer（已删，kumo，2026-12-04）**：`cmd/ir-computer` 和发布里的 `ir-computer-*` 都没有了。还在跑的旧 ir-computer 不再能自己更新，换成 `ir`（网页上添加电脑的那一行）。已经配对的旧电脑 TOKEN 照旧能连（只连执行端）；启动参数里的 `--join`、`--name`、`--roots`、`--no-shell`、`--agents`（2026-12-04 之前写下的服务的 `iridium serve` 还带着）：启动时读一次，每个 `--join` 在设置里加一项（名字、文件夹、命令行照参数；设置里已有的那台不动），写进日志，之后这个进程照设置接入（同运行时，记录也是运行时的，`iridium computer ls` 看得到）；`ir start` 重写服务后就没有这些参数了。帮助里没有，`iridium install` 也不再写（kumo，2026-12-06）。没有这样的旧服务了就删掉。
+**ir-computer（已删，kumo，2026-12-04）**：`cmd/ir-computer` 和发布里的 `ir-computer-*` 都没有了。还在跑的旧 ir-computer 不再能自己更新，换成 `ir`（网页上添加电脑的那一行）。已经配对的旧电脑 TOKEN 照旧能连（只连执行端）；启动参数里的 `--join`、`--name`、`--roots`、`--no-shell`、`--agents`（2026-12-04 之前写下的服务的 `iridium serve` 还带着）：启动时每个 `--join` 只读一次（记在设置的 `imported`）：在设置里接入那一台，名字、文件夹、命令行照参数（窗口列表里已有、没接入的那台也接上）；之后再启动不再动它，退出、改名都留着，写进日志，之后这个进程照设置接入（同运行时，记录也是运行时的，`iridium computer ls` 看得到）；`ir start` 重写服务后就没有这些参数了。帮助里没有，`iridium install` 也不再写（kumo，2026-12-06）。没有这样的旧服务了就删掉。
 
 ## 开发测试用的连接
 
