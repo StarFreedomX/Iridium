@@ -94,7 +94,7 @@ func TestSatoriOnSocket(t *testing.T) {
 	var ast api.SessionState
 	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
 		l.want(200, "web", "GET", "/v1/internal/sessions/"+agent, nil, &ast)
-		if ast.Last != nil && regexp.MustCompile(`^ok: #\d+: two < three\s`).MatchString(ast.Last.Text) {
+		if ast.Last != nil && regexp.MustCompile(`^ok: #\d+: two < three$`).MatchString(ast.Last.Text) {
 			break
 		}
 		if time.Now().After(deadline) {

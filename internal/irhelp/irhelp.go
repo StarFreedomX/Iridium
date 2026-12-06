@@ -1,5 +1,5 @@
 // Package irhelp is ir's help: what ir --help prints, and its agent part. A hosted agent's
-// system prompt (assemble.System) says the same commands in its own fragments, with
+// system prompt (assemble.System, its <ir> section) says the same commands in its own words, with
 // ir api help's topics from here.
 package irhelp
 

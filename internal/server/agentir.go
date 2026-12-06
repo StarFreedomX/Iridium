@@ -57,7 +57,7 @@ func (s *Server) toCaller(w http.ResponseWriter, r *http.Request) bool {
 	if !ok || c.session == "" || !c.byAgent() || s.ir == nil {
 		return false
 	}
-	call, ok := s.route.Working(c.session)
+	call, ok := s.route.WorkChannel(c.session)
 	if !ok || call.Ir == "" {
 		return false
 	}

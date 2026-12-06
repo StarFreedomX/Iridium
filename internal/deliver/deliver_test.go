@@ -52,11 +52,11 @@ func TestMentions(t *testing.T) {
 	}
 }
 
-// What calls each agent of a channel: its nick; else its name, where no other goes by it; else
-// its user id. Names are not unique; a nick that is two agents' (one another Iridium's) is
-// neither's.
-func TestCalls(t *testing.T) {
-	got := Calls([]Named{
+// The names agents go by in an Iridium (docs/inputs.md): each its nick, else its name; one
+// taken (any case), "#2", "#3"…, the earlier keeping its own; nicks first; the reserved names
+// and one that cannot be called given way.
+func TestUnique(t *testing.T) {
+	got := Unique([]Named{
 		{Session: "a", Nick: "Rin", Name: "Opus 5.5"},
 		{Session: "b", Name: "Opus 5.5"},
 		{Session: "c", Name: "Opus 5.5"},
@@ -65,12 +65,13 @@ func TestCalls(t *testing.T) {
 		{Session: "f", Nick: "Mio", Name: "Haiku"},
 		{Session: "g", Nick: "mio", Name: "Sonnet"},
 		{Session: "h", Name: "全体成员"},
+		{Session: "i", Name: ""},
 	})
-	want := []string{"Rin", "agent:b", "agent:c", "克劳德大小姐", "agent:e", "Haiku", "Sonnet", "agent:h"}
-	if strings.Join(got, " ") != strings.Join(want, " ") {
+	want := []string{"Rin", "Opus 5.5", "Opus 5.5#2", "克劳德大小姐", "rin#2", "Mio", "mio#2", "agent", "agent#2"}
+	if strings.Join(got, "|") != strings.Join(want, "|") {
 		t.Errorf("%q, want %q", got, want)
 	}
-	agents := []Agent{{Session: "a", Call: "Rin"}, {Session: "b", Call: "agent:b"}, {Session: "d", Call: "克劳德大小姐"}}
+	agents := []Agent{{Session: "a", Call: "Rin"}, {Session: "b", Call: "Opus 5.5"}, {Session: "d", Call: "克劳德大小姐"}}
 	if got := strings.Join(Called("@rin @agent:b, @克劳德大小姐 and @agent:a", agents), " "); got != "a b d" {
 		t.Errorf("called: %q", got)
 	}
@@ -81,38 +82,29 @@ func TestRoute(t *testing.T) {
 	wake := func(d Decision) string { return strings.Join(d.Wake, " ") }
 	person := From{Member: "web/kumo"}
 	// A person: whoever is named; nobody named, those whose set has them.
-	if d := Route("hello", person, agents); wake(d) != "s1 s3" {
+	if d := Route("hello", nil, person, agents); wake(d) != "s1 s3" {
 		t.Errorf("a person, nobody named: %+v", d)
 	}
-	if d := Route("hello", From{Member: "qq/123"}, agents); wake(d) != "s1" {
+	if d := Route("hello", nil, From{Member: "qq/123"}, agents); wake(d) != "s1" {
 		t.Errorf("another person: %+v", d)
 	}
-	// Named: only whom it names, not those whose set has the sender too.
-	if d := Route("@codex hello", person, agents); wake(d) != "s2" || len(d.Named) != 1 {
+	// Named: only whom it names, not those whose set has the sender too; one not of the channel
+	// is no one.
+	if d := Route("hello", []string{"s2", "zz"}, person, agents); wake(d) != "s2" || len(d.Named) != 1 {
 		t.Errorf("a person naming one: %+v", d)
 	}
 	// An agent: whom it names, or those subscribed to it ("*" is people alone); never itself.
-	if d := Route("done", From{Member: "agent:s1", Session: "s1"}, agents); wake(d) != "s3" {
+	if d := Route("done", nil, From{Member: "agent:s1", Session: "s1"}, agents); wake(d) != "s3" {
 		t.Errorf("an agent speaking: %+v", d)
 	}
-	if d := Route("done", From{Member: "agent:s2", Session: "s2"}, agents); wake(d) != "" {
+	if d := Route("done", nil, From{Member: "agent:s2", Session: "s2"}, agents); wake(d) != "" {
 		t.Errorf("an agent nobody follows: %+v", d)
 	}
-	if d := Route("done", From{Member: "agent:s1", Session: "s1", Quiet: true}, agents); wake(d) != "" {
+	if d := Route("done", nil, From{Member: "agent:s1", Session: "s1", Quiet: true}, agents); wake(d) != "" {
 		t.Errorf("an agent on its way: %+v", d)
 	}
-	if d := Route("@codex and @claude", From{Member: "agent:s1", Session: "s1"}, agents); wake(d) != "s2" {
+	if d := Route("done", []string{"s2", "s1"}, From{Member: "agent:s1", Session: "s1"}, agents); wake(d) != "s2" {
 		t.Errorf("an agent naming: %+v", d)
-	}
-	// @全体成员 and @全体Agent: every agent but the one speaking, as if each were named.
-	if d := Route("@全体成员 look", person, agents); wake(d) != "s1 s2 s3" || len(d.Named) != 3 {
-		t.Errorf("a person to all: %+v", d)
-	}
-	if d := Route("@全体agent look", From{Member: "agent:s1", Session: "s1"}, agents); wake(d) != "s2 s3" {
-		t.Errorf("an agent to all agents: %+v", d)
-	}
-	if d := Route("`@全体成员`", person, agents); wake(d) != "s1 s3" {
-		t.Errorf("in code: %+v", d)
 	}
 	if ValidNick("全体成员") || ValidNick("全体AGENT") {
 		t.Error("a reserved name taken as a nick")
@@ -152,12 +144,12 @@ func TestFires(t *testing.T) {
 	words := api.Trigger{Message: &api.MessageTrigger{Words: []string{"XiaoKe"}}, Text: "hi"}
 	cmd := api.Trigger{Command: "standup", Text: "standup"}
 	agents := []Agent{{"x", "xiaoke", []api.Trigger{words, words, cmd}}, {"y", "y", of("*")}}
-	d := Route("ask xiaoke please", From{Member: "web/kumo"}, agents)
+	d := Route("ask xiaoke please", nil, From{Member: "web/kumo"}, agents)
 	if strings.Join(d.Wake, " ") != "x y" || len(d.Texts["x"]) != 1 || d.Texts["x"][0].Text != "hi" {
 		t.Fatalf("%+v", d)
 	}
 	// Named, only whom it names, once: the words naming it set off nothing more.
-	if d := Route("@xiaoke look", From{Member: "web/kumo"}, agents); strings.Join(d.Wake, " ") != "x" || d.Texts != nil {
+	if d := Route("@xiaoke look", []string{"x"}, From{Member: "web/kumo"}, agents); strings.Join(d.Wake, " ") != "x" || d.Texts != nil {
 		t.Fatalf("%+v", d)
 	}
 	if args, ok := Fires(cmd, "web/kumo", "/standup now"); !ok || args != "now" {

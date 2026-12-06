@@ -1,0 +1,13 @@
+{{- /* <rules>: how channels work, the same in every channel. Data: assemble.Self. */ -}}
+{{define "rules" -}}
+<rules>
+An input is <iridium> (Iridium on you: <changed>, <todo>, events) and <channel id name>: its messages you have not seen, oldest first, the one that calls you last; <more count/> were left out.
+Your reply is posted to the work channel as you write it; never post it again with ir.
+{{if .IR}}You speak only in channels you are a member of; you may join any channel you see: ir api POST internal/channels/<id>/members session=<your session>.
+{{end}}In Iridium you mention with <at name="…"/>; no id needed. A plain @ calls no one. Mention only to get an answer, then end your turn; no thanks back and forth.
+Messages that don't mention you are background: answer only what is yours to answer.
+Before tool calls, one short line of what you will do. Never end a turn without text{{if .IR}}, unless you have nothing to add: then stop your own turn (<ir>){{end}}.
+#123 is message 123 of the channel; a pull request is owner/repo#123 or its address.
+Keep it tight: don't restate what is visible.
+</rules>
+{{- end}}

@@ -2,252 +2,207 @@ package assemble
 
 import (
 	"encoding/json"
-	"flag"
-	"os"
-	"path/filepath"
+	"fmt"
 	"strings"
 	"testing"
 
-	"github.com/kumoSleeping/iridium/internal/ctx/strategy"
 	"github.com/kumoSleeping/iridium/internal/prompts"
 )
 
-// update writes the golden files anew: go test ./internal/ctx/assemble -update.
-var update = flag.Bool("update", false, "write testdata/*.golden anew")
-
-// golden compares got with testdata/name, to the byte: what agents are given, for reviewers to
-// read as it is.
-func golden(t *testing.T, name string, in Injection, err error) {
-	t.Helper()
-	if err != nil {
-		t.Fatalf("%s: %v", name, err)
-	}
-	file := filepath.Join("testdata", name+".golden")
-	if *update {
-		if err := os.WriteFile(file, []byte(in.String()), 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
-	want, err := os.ReadFile(file)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := in.String(); got != string(want) {
-		t.Errorf("%s:\n got %q\nwant %q", name, got, want)
-	}
-	// Every part says where it came from, and its text is in what the agent gets.
-	var b strings.Builder
-	for _, p := range in.Parts() {
-		if p.Source == "" || p.Hash == "" {
-			t.Errorf("%s: a part without a source or a hash: %+v", name, p)
-		}
-		if id, ok := strings.CutPrefix(p.Source, "prompts:"); ok {
-			f, found := prompts.Get(id)
-			if !found || f.Hash != p.Hash {
-				t.Errorf("%s: part %s: not the fragment's hash", name, p.Source)
-			}
-			s, err := f.Render(p.Values)
-			if err != nil {
-				t.Errorf("%s: part %s: %v", name, p.Source, err)
-			}
-			b.WriteString(s)
-		} else {
-			b.WriteString(p.text)
-		}
-	}
-	if b.String() != in.String() {
-		t.Errorf("%s: its parts' sources and values do not make its text", name)
-	}
-}
-
-func TestSystemGolden(t *testing.T) {
+// At most MaxMsgs messages and MaxChars of words, the latest kept; the one that calls the agent
+// is not counted and not cut below CallMax.
+func TestFit(t *testing.T) {
 	t.Parallel()
-	for lang, name := range map[string]string{"zh": "zh", "en": "en", "": "none"} {
-		in, err := System(Where{Session: "s-1", Lang: lang})
-		golden(t, "system."+name, in, err)
-		if in.Kind() != KindSystem {
-			t.Errorf("kind %q", in.Kind())
-		}
-		in, err = System(Where{Session: "s-1", Remote: true, IR: true, Lang: lang})
-		golden(t, "remote.ir."+name, in, err)
-		in, err = System(Where{Session: "s-1", Remote: true, Lang: lang})
-		golden(t, "remote.noir."+name, in, err)
+	var msgs []Msg
+	for i := 1; i <= 30; i++ {
+		msgs = append(msgs, Msg{Seq: int64(i), Author: "kumo", Body: fmt.Sprintf("message %d", i)})
 	}
-	// A language without a name: no line, as for none.
-	in, err := System(Where{Session: "s-1", Lang: "fr"})
-	golden(t, "system.none", in, err)
+	out, more := Fit(msgs, false)
+	if len(out) != MaxMsgs || more != 10 || out[0].Seq != 11 || out[len(out)-1].Seq != 30 {
+		t.Fatalf("20 of 30: %d more %d, from %d", len(out), more, out[0].Seq)
+	}
+	// Calling: the last is the one that calls; 19 others.
+	out, more = Fit(msgs, true)
+	if len(out) != MaxMsgs || more != 10 || out[len(out)-1].Seq != 30 {
+		t.Fatalf("calling: %d more %d", len(out), more)
+	}
+	// MaxChars: long ones leave out the earlier.
+	long := []Msg{{Seq: 1, Body: strings.Repeat("a", 3000)}, {Seq: 2, Body: strings.Repeat("b", 3000)}, {Seq: 3, Body: strings.Repeat("c", 30000)}}
+	out, more = Fit(long, true)
+	if len(out) != 2 || more != 1 || out[0].Seq != 2 || out[1].Left != 10000 || Chars(out[1].Body) != CallMax {
+		t.Fatalf("chars: %+v more %d", len(out), more)
+	}
+	// One alone past MaxChars, not the calling one: given cut.
+	out, more = Fit(long[:1], false)
+	if len(out) != 1 || more != 0 {
+		t.Fatalf("alone: %d %d", len(out), more)
+	}
+	out, _ = Fit([]Msg{{Seq: 1, Body: strings.Repeat("x", 5000)}}, false)
+	if out[0].Left != 1000 {
+		t.Fatalf("cut: %d left", out[0].Left)
+	}
+	// Not inside an escape.
+	if s, _ := cutBody("ab&amp;cd", 4); s != "ab" {
+		t.Fatalf("cut in an escape: %q", s)
+	}
 }
 
-// Claude (auto mode) is told how to ask for manual approval where it has ir; no other agent is.
-func TestSystemManual(t *testing.T) {
+// A cut message says how many characters are left and, with ir, how to read it whole.
+func TestCutPointer(t *testing.T) {
 	t.Parallel()
-	for _, c := range []struct {
-		w    Where
-		told bool
-	}{{Where{Session: "s-1", Auto: true}, true}, {Where{Session: "s-1", Auto: true, Remote: true, IR: true}, true}, {Where{Session: "s-1", Auto: true, Remote: true}, false}, {Where{}, false}} {
-		in, err := System(c.w)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if got := strings.Contains(in.String(), "internal/sessions/s-1/approval"); got != c.told {
-			t.Errorf("%+v: told %v", c.w, got)
-		}
+	c := ChannelWords(Channel{ID: "ch", Pull: true, Msgs: []Msg{{Seq: 9, Author: "kumo", Body: "abc", Left: 5}}}).String()
+	if !strings.Contains(c, "abc[5 more characters: ir api message.get channel_id=ch message_id=9]</message>") {
+		t.Fatal(c)
+	}
+	c = ChannelWords(Channel{ID: "ch", Msgs: []Msg{{Seq: 9, Author: "kumo", Body: "abc", Left: 5}}}).String()
+	if !strings.Contains(c, "abc[5 more characters]</message>") {
+		t.Fatal(c)
 	}
 }
 
-func TestMessageGolden(t *testing.T) {
+// The words read back: the channel, its messages, the calling one's words as @name.
+func TestMessagesBack(t *testing.T) {
 	t.Parallel()
-	in, err := Message("kumo's phone", "t1", "hello\nthere", "in-1")
-	golden(t, "message.tag", in, err)
-	in, err = Message("", "t1", "hello", "in-2")
-	golden(t, "message.terminal", in, err)
-	in, err = Message("web", "t1", "/compact now", "in-3")
-	golden(t, "message.slash", in, err)
-	if len(in.Parts()) != 1 || in.Parts()[0].Source != SourceInput {
-		t.Errorf("a slash command with words of Iridium's: %+v", in.Parts())
+	in := Of(IridiumPart(Iridium{Events: []string{"e"}}), ChannelPart(Channel{ID: "c&1", Name: "x", Members: []Member{{Name: "kumo", ID: "kumo"}},
+		Msgs: []Msg{{Seq: 4, Author: "Ha\"ku", Body: "a &lt; b"}, {Seq: 5, Author: "kumo", Quote: 4, Body: `<at name="Mio"/> go &amp; see`}}}))
+	text := in.String()
+	if ChannelOf(text) != "c&1" {
+		t.Fatalf("channel: %q", ChannelOf(text))
+	}
+	ms := Messages(text)
+	if len(ms) != 2 || ms[0].Seq != 4 || ms[0].Who != `Ha"ku` || ms[1].ID != "5" || ms[1].Who != "kumo" {
+		t.Fatalf("%+v", ms)
+	}
+	if w, ok := Calling(text); !ok || w != "@Mio go & see" {
+		t.Fatalf("calling: %q %v", w, ok)
+	}
+	if _, ok := Calling("[kumo] hi"); ok {
+		t.Fatal("words of no channel")
+	}
+	if !Framed(text) || Framed("[kumo] <channel id=\"x\">") {
+		t.Fatal("framed")
 	}
 }
 
-func TestOtherTexts(t *testing.T) {
-	t.Parallel()
-	for _, c := range []struct {
-		name string
-		in   func() (Injection, error)
-		want string
-		kind Kind
-	}{
-		{"attachment", func() (Injection, error) { return Attachment("/w/a b.png") }, "[附件] `/w/a b.png`", KindMessage},
-		{"denied", func() (Injection, error) { return Denied("", "r1") }, "The user said no.", KindToolResult},
-		{"denied with words", func() (Injection, error) { return Denied("not {{that}}", "r1") }, "not {{that}}", KindToolResult},
-	} {
-		in, err := c.in()
-		if err != nil || in.String() != c.want || in.Kind() != c.kind {
-			t.Errorf("%s: %q (%s), %v", c.name, in.String(), in.Kind(), err)
-		}
-	}
-	// Words are never read for slots.
-	in, err := Message("{{tag}}", "t", "{{tag}} {{path}}", "")
-	if err != nil || in.String() != "[{{tag}}] {{tag}} {{path}}" {
-		t.Errorf("%q, %v", in.String(), err)
-	}
-}
-
+// What is kept: each part's kind, its sections' sizes, the whole; read back from JSON.
 func TestRecord(t *testing.T) {
 	t.Parallel()
-	in, err := System(Where{Session: "s-1", Lang: "zh"})
-	if err != nil {
-		t.Fatal(err)
+	in := Of(IridiumPart(Iridium{TodoNick: true}), ChannelPart(Channel{ID: "c", Members: []Member{{Name: "克劳德", ID: "agent:s"}}, More: 3, Msgs: []Msg{{Seq: 1, Author: "克劳德", Body: "你好"}}}))
+	r := in.Record()
+	if r.Kind != KindIridium || len(r.Parts) != 2 || r.Parts[0].Kind != KindIridium || r.Parts[1].Kind != KindChannel || r.Chars != Chars(in.String()) || r.Text != in.String() {
+		t.Fatalf("%+v", r)
 	}
-	var sources []string
-	for _, p := range in.Parts() {
-		sources = append(sources, p.Source)
+	var names []string
+	sum := 0
+	for _, s := range r.Parts[1].Sections {
+		names = append(names, s.Name)
+		sum += s.Chars
 	}
-	want := "prompts:iridium.open prompts:host.intro prompts:cli prompts:cli.host prompts:cli.discover prompts:host.secrets-files prompts:shell.ir prompts:links prompts:links.files prompts:names prompts:title.channel prompts:runtime prompts:lang prompts:self.session prompts:iridium.close"
-	if got := strings.Join(sources, " "); got != want {
-		t.Errorf("parts %s", got)
+	if strings.Join(names, ",") != "members,more,messages" || sum >= r.Parts[1].Chars {
+		t.Fatalf("sections %v %d of %d", names, sum, r.Parts[1].Chars)
 	}
-	b, err := json.Marshal(in.Record())
-	if err != nil {
-		t.Fatal(err)
+	if r.Parts[1].Sections[2].Chars != Chars(`<message id="1"><author name="克劳德"/>你好</message>`) {
+		t.Fatalf("chars, not bytes: %+v", r.Parts[1].Sections[2])
 	}
-	zh, _ := prompts.Get("lang.zh")
-	for _, s := range []string{`"kind":"system"`, `"source":"prompts:cli.host"`, `"values":{"language":"Chinese"}`, `"refs":[{"kind":"prompts","id":"lang.zh","hash":"` + zh.Hash + `"}]`} {
-		if !strings.Contains(string(b), s) {
-			t.Errorf("no %s in the record:\n%s", s, b)
-		}
-	}
-	// Its text whole (kumo, 2026-11-16: the record shows what the agent got).
-	if !strings.Contains(string(b), "Hosted by Iridium") {
-		t.Error("no text in the record")
-	}
-	msg, _ := Message("web", "t1", "hi", "in-1")
-	b, _ = json.Marshal(msg.Record())
-	if want := `{"kind":"message","parts":[{"source":"prompts:message.tag","hash":"` + msg.Parts()[0].Hash + `","values":{"tag":"web"}},{"source":"input","hash":"` + prompts.Hash("hi") + `","refs":[{"kind":"input","id":"in-1"}]}],"text":"[web] hi"}`; string(b) != want {
-		t.Errorf("record %s\n  want %s", b, want)
-	}
-	// Parts are a copy.
-	ps := msg.Parts()
-	ps[0].Values["tag"] = "x"
-	if msg.Parts()[0].Values["tag"] != "web" {
-		t.Error("Parts hands out the injection's own maps")
-	}
-	if (Injection{}).String() != "" {
-		t.Error("the zero injection")
+	// Across to another Iridium and back, the same.
+	b, _ := json.Marshal(in)
+	var back Injection
+	if err := json.Unmarshal(b, &back); err != nil || back.String() != in.String() {
+		t.Fatalf("wire: %v\n%s", err, back.String())
 	}
 }
 
-func TestBuildErrors(t *testing.T) {
+// The system prompt: its sections as they are; at most SystemMax characters, the oldest
+// memories given way to first, counted as more.
+func TestSystem(t *testing.T) {
 	t.Parallel()
-	if _, err := build(KindSystem, text("no.such")); err == nil {
-		t.Error("an unknown fragment")
+	s := typicalSelf
+	r := System(s).Record()
+	var names []string
+	for _, x := range r.Parts[0].Sections {
+		names = append(names, x.Name)
 	}
-	if _, err := build(KindSystem, text(idLang)); err == nil {
-		t.Error("a slot without a value")
+	if strings.Join(names, ",") != "self,glossary,rules,ir,memory" {
+		t.Fatalf("sections: %v", names)
 	}
-	if _, err := build(KindSystem, text(idTitleChannel, "x", "y")); err == nil {
-		t.Error("a value without a slot")
+	// No ir: no <ir>, nor a word of it in the rules.
+	bare := s
+	bare.IR = false
+	if txt := System(bare).String(); strings.Contains(txt, "<ir>") || strings.Contains(txt, "stop your own turn") {
+		t.Fatal(txt)
 	}
-	if _, err := build(KindSystem, help("no")); err == nil {
-		t.Error("an unknown part of ir's help")
+	// Many memories: the newest kept, the rest as more.
+	s.Memory = nil
+	for i := 0; i < 10; i++ {
+		s.Memory = append(s.Memory, Memory{At: 1764000000000, Text: fmt.Sprintf("memory %d %s", i, strings.Repeat("x", 150))})
 	}
-	if _, err := build(KindSystem, text(idLang).filled("language", "no.such")); err == nil {
-		t.Error("a slot filled from an unknown fragment")
+	s.More, s.Persona = 2, "I review Go code."
+	txt := System(s).String()
+	if n := Chars(txt); n > SystemMax {
+		t.Fatalf("%d characters", n)
+	}
+	if !strings.Contains(txt, "memory 0 ") || strings.Contains(txt, "memory 9 ") || !strings.Contains(txt, "more: ir api GET internal/self") || !strings.Contains(txt, "<role>\nI review Go code.\n</role>") {
+		t.Fatal(txt)
+	}
+	// A role's words past all of it: cut.
+	s.Memory, s.Persona = nil, strings.Repeat("r", 5000)
+	if n := Chars(System(s).String()); n > SystemMax {
+		t.Fatalf("persona: %d characters", n)
 	}
 }
 
-// The policy is a function of where the session runs alone.
-func TestPolicy(t *testing.T) {
+// Iridium's words: what changed, a nick to choose, events; nothing when there is nothing.
+func TestIridium(t *testing.T) {
 	t.Parallel()
-	ids := func(w Where) string {
-		var s []string
-		for _, p := range systemPieces(w) {
-			s = append(s, p.id+p.help)
-		}
-		return strings.Join(s, " ")
+	if !Of(IridiumPart(Iridium{})).Empty() {
+		t.Fatal("empty")
 	}
-	for w, want := range map[Where]string{
-		// The title asked for is a channel's, never a session's: no session is a channel.
-		{}:                                   "iridium.open host.intro cli cli.host cli.discover host.secrets-files shell.ir links links.files names title.channel iridium.close",
-		{IR: true, Lang: "en"}:               "iridium.open host.intro cli cli.host cli.discover host.secrets-files shell.ir links links.files names title.channel runtime lang iridium.close",
-		{Remote: true, IR: true}:             "iridium.open remote.intro cli cli.remote cli.discover shell.ir links names title.channel iridium.close",
-		{Remote: true, Lang: "zh"}:           "iridium.open remote.intro-bare links names title.channel runtime lang iridium.close",
-		{Remote: true, IR: true, Lang: "xx"}: "iridium.open remote.intro cli cli.remote cli.discover shell.ir links names title.channel iridium.close",
+	w := Iridium{Changed: append([]Changed{ChangedNick("Mio")}, ChangedSince(typicalSelf, 0)...), TodoNick: true,
+		Events: []string{SecretStored("K", "ab…z", "a\nnote"), PlainAt("ir 问题", []string{"Haku"})}}
+	txt := Of(IridiumPart(w)).String()
+	for _, want := range []string{"<iridium>\n", `<changed reason="your nick is Mio"></changed>`, "<rules>", "<glossary>", "<todo>choose your nick", "Write {{K}} in its place", " — a note.", "@Haku as plain text", "\n</iridium>"} {
+		if !strings.Contains(txt, want) {
+			t.Errorf("no %q in\n%s", want, txt)
+		}
+	}
+	// One <changed> a section, its reasons together.
+	if n := strings.Count(txt, "<changed "); n != 1+len(sectionsOf(prompts.Changes())) {
+		t.Errorf("%d <changed>", n)
+	}
+	// None since the latest.
+	if cs := ChangedSince(typicalSelf, Latest()); len(cs) != 0 {
+		t.Fatalf("%+v", cs)
+	}
+}
+
+func sectionsOf(cs []prompts.Change) map[string]bool {
+	out := map[string]bool{}
+	for _, c := range cs {
+		out[c.Section] = true
+	}
+	return out
+}
+
+// A direct message: "[tag] " and the words; a command, Iridium's words and a channel's as they are.
+func TestMessage(t *testing.T) {
+	t.Parallel()
+	for _, c := range [][4]string{
+		{"kumo", "t-1", "hi", "[kumo] hi"},
+		{"", "t-1", "hi", "[t-1] hi"},
+		{"kumo", "t-1", "/compact", "/compact"},
+		{"kumo", "t-1", "<channel id=\"x\">\n</channel>", "<channel id=\"x\">\n</channel>"},
 	} {
-		if got := ids(w); got != want {
-			t.Errorf("%+v: %s", w, got)
+		if got := Message(c[0], c[1], c[2]).String(); got != c[3] {
+			t.Errorf("%q: %q", c, got)
 		}
 	}
-}
-
-// A typical agent's first time, for reviewers to read whole: Claude with ir at the host, no
-// nick yet (it goes by its model's name), called in a channel of two agents
-// (testdata/typical.*.golden).
-func TestTypicalGolden(t *testing.T) {
-	t.Parallel()
-	self := &Self{Name: "Opus 5.5", IR: true, Memory: []SelfMemory{{At: 1764000000000, From: "#12", Text: "kumo wants short UI copy"}},
-		Channels: []SelfChannel{{ID: "ch-uuid", Name: "ir 问题", At: 1764000000000, With: []string{"Haku"}, Last: "build fixed"}}}
-	in, err := System(Where{Session: "s-1", IR: true, Lang: "zh", Self: self, Auto: true, Folder: "/home/k/ir", OS: "linux"})
-	golden(t, "typical.system", in, err)
-	var p strategy.Plan
-	p.Full = []strategy.Full{{Msg: strategy.Msg{Seq: 2, Who: "kumo", Text: "CI is red since this morning", At: 3600_000}}}
-	in, err = ChannelTurn(Channel{Session: "s-1", Rename: true, ID: "ch-uuid", Name: "ir 问题", You: "Opus 5.5", Pull: true,
-		Agents: []ChannelAgent{{Nick: "Opus 5.5", Agent: "claude", Model: "opus"}, {Nick: "Haku", Agent: "codex", Model: "gpt-5", Effort: "low", Recv: "every message"}},
-		Plan:   p}, 3, "@Opus 5.5 why does the build fail?", "in-3")
-	golden(t, "typical.channel", in, err)
-}
-
-// A credential stored from a session's composer: its name and glimpse, its note, how to use it;
-// one line after the message, never the value (it is not given).
-func TestSecretStored(t *testing.T) {
-	in, err := SecretStored("OPENAI_KEY", "sk-a…9f", "OpenAI, for the evals")
-	if err != nil {
-		t.Fatal(err)
+	if got := Of(IridiumPart(Iridium{Events: []string{"e"}})).Then(Message("kumo", "", "hi")).String(); got != "<iridium>\ne\n</iridium>\n[kumo] hi" {
+		t.Errorf("%q", got)
 	}
-	want := "\n\n[Iridium] Stored as a credential: OPENAI_KEY (sk-a…9f) — OpenAI, for the evals. Write {{OPENAI_KEY}} in its place in a command run with `ir run --secret OPENAI_KEY -- <cmd>`; its value is never shown to you."
-	if got := in.String(); got != want {
-		t.Fatalf("got %q", got)
+	if Denied("").String() != "The user said no." || Denied("not now").String() != "not now" {
+		t.Error("denied")
 	}
-	if in, err = SecretStored("K", "…", ""); err != nil || !strings.Contains(in.String(), "K (…). Write {{K}}") {
-		t.Fatalf("no note: %q %v", in.String(), err)
+	if Attachment("/a/b.png") != "[附件] `/a/b.png`" {
+		t.Error(Attachment("/a/b.png"))
 	}
 }

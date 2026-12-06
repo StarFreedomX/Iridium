@@ -340,7 +340,7 @@ func (s *Server) memberAdd(w http.ResponseWriter, r *http.Request) {
 		case strings.TrimSpace(req.Text) != "":
 			// Invited with words (an agent bringing one in to work with: kumo, 2026-11-16): said
 			// by the one inviting, calling it, as any message there is.
-			if _, err := s.sendAs(ctx, c, s.fromOf(c, ""), ch, api.Send{Text: callWords(s.ch.Call(ch, id)) + " " + req.Text}); err != nil {
+			if _, err := s.sendAs(ctx, c, s.fromOf(c, ""), ch, api.Send{Text: s.callWords(id) + " " + req.Text}); err != nil {
 				// It is in all the same; the words were not said (409 behind: read, then say them).
 				s.logf("server: channel %s: the words for @%s: %v", ch, shown, err)
 				s.membersChanged()
@@ -1886,11 +1886,8 @@ func (s *Server) memberRestore(w http.ResponseWriter, r *http.Request) {
 	reply(w, http.StatusOK, out)
 }
 
-// callWords are the words that call an agent whose call in a channel is call (channel.Service.
-// Call): "@" and it; its user id as Satori's <at id="agent:<session>"/>.
-func callWords(call string) string {
-	if strings.HasPrefix(call, "agent:") {
-		return `<at id="` + call + `"/>`
-	}
-	return "@" + call
+// callWords are the words that call session's agent: Satori's <at id="agent:<session>" name/>,
+// which calls whoever says it (an agent's plain "@name" calls no one; docs/inputs.md "@").
+func (s *Server) callWords(session string) string {
+	return satori.String([]satori.Element{satori.Tag("at", []string{"id", store.AgentMember(session), "name", s.ch.Names()[session]})})
 }

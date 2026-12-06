@@ -146,9 +146,25 @@ func (s *Service) authorOf(m channel.Message, agentsSeen map[string]*User) *User
 	return u
 }
 
+// escapeWords is plain words as Satori's content: escaped, but an <at …/> written in them (outside
+// code) an element, as a mention is written in either (docs/inputs.md "@").
+func escapeWords(text string) string {
+	parts := SplitAts(text)
+	for i, p := range parts {
+		if i%2 == 0 {
+			parts[i] = Escape(p)
+		} else {
+			parts[i] = String(Parse(p))
+		}
+	}
+	return strings.Join(parts, "")
+}
+
 // logContent is m's words as content, without its files.
 func (s *Service) logContent(m channel.Message) string {
-	out := Escape(s.b.Mask(m.Text))
+	// Its words escaped; an <at> written in them (kept as it was sent: docs/inputs.md "@") an
+	// element again.
+	out := escapeWords(s.b.Mask(m.Text))
 	if m.D.Quote > 0 {
 		// The message it answers, as Satori has it.
 		out = `<quote id="` + strconv.FormatInt(m.D.Quote, 10) + `"/>` + out

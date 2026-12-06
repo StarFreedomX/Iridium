@@ -461,6 +461,8 @@ func (b satoriBackend) Fault(err error) (int, string) {
 	switch {
 	case errors.As(err, new(*relay.BehindError)):
 		return http.StatusConflict, "behind" // an agent's ir, before it read the channel
+	case errors.Is(err, relay.ErrNoMention):
+		return http.StatusUnprocessableEntity, "no_such_member" // an agent's <at> of no one
 	case errors.Is(err, session.ErrNotFound):
 		return http.StatusUnprocessableEntity, "no_such_session"
 	case errors.Is(err, store.ErrNoInput):

@@ -19,7 +19,7 @@
 
 ## HTTP `POST /v1/{资源}.{方法}`
 
-- `message.create {channel_id, content}`：发进频道，按成员和唤醒叫起 agent，发送者显示为 `应用·登录`。`channel_id` 是会话 ID 时 422 `no_such_channel`。给某个 agent 的命令：`<at id="agent:<会话>"/> /compact`（或 `@<叫它的> /compact`），只交给它，不说进频道（`docs/channels.md`“叫起谁”）。`<img>`/`<file>` 的 `src` 是本登录在这个频道 `upload.create` 得到的 `internal:` 地址时，作为附件；`data:` 地址存成上传的文件再作附件；其余元素按意思转成文字。顶层的 `<message>` 各发一条；合并转发 `<message forward>` 不拆，和前后的话是一条，照原样记下（`docs/channels.md`“元素”）。回 `[Message]`，`id` 是这条在频道里的编号；命令是交给 agent 的输入的 ID（`internal/block.get` 在它的会话里取：进了记录取记录里那块，还在排队取排队里的）。
+- `message.create {channel_id, content}`：发进频道，按成员和唤醒叫起 agent，发送者显示为 `应用·登录`。`channel_id` 是会话 ID 时 422 `no_such_channel`。`<at id>`、`<at name>` 都叫人，照写的存（`<at>` 不再转成 `@称呼`）；agent 发的 `<at name>` 存成 `<at id name>`，点不到成员的 422 `no_such_member`，带现有名字（`docs/inputs.md`“@”）。`_data.text` 是纯文字，里面写的 `<at …/>` 仍算 @。给某个 agent 的命令：`<at id="agent:<会话>"/> /compact`（或 `@<叫它的> /compact`），只交给它，不说进频道（`docs/channels.md`“叫起谁”）。`<img>`/`<file>` 的 `src` 是本登录在这个频道 `upload.create` 得到的 `internal:` 地址时，作为附件；`data:` 地址存成上传的文件再作附件；其余元素按意思转成文字。顶层的 `<message>` 各发一条；合并转发 `<message forward>` 不拆，和前后的话是一条，照原样记下（`docs/channels.md`“元素”）。回 `[Message]`，`id` 是这条在频道里的编号；命令是交给 agent 的输入的 ID（`internal/block.get` 在它的会话里取：进了记录取记录里那块，还在排队取排队里的）。
 - `message.get`、`message.list`：频道里说的话，一句一条，不含思考和工具调用；会话 ID 422 `no_such_channel`（`route.md`）。`message.list` 是 BidiList，翻页标记是消息的编号；`limit` 默认 50，至多 500；没有 `next` 时只能 `before`。多一个 `_data {start, end, more}`：这页第一条和最后一条的编号、前面还有没有。`_data.q` 给词时只回有这些词的消息（`docs/channels.md`“搜索”）。`message.get` 的 `message_id` 也认输入的 ID 和提问的卡片。
 - `POST /v1/internal/block.list`、`block.get`（参数同上）：一个会话自己的记录，一块一条消息，内容见下面“记录”；翻页标记是记录里行的偏移，`limit` 按块数、在行首截，可能略多。`_data {start, end, more}`：这页从哪行起、读时记录到哪、前面还有没有。网页读记录走它。agent 也能读别的会话的（只读，打码）。
 - `channel.get`、`channel.list {guild_id?, next?, _data?: {all}}`（不给 `guild_id` 是全部；先列文件夹，再列频道；不列归档的，`_data.all` 也列归档的；`channel.get` 对会话 ID 422）、`guild.get`、`guild.list`（只列范围里的）、`guild.member.list {guild_id, next?}`、`guild.member.get {guild_id, user_id}`（组里各会话的 agent：`user` 是 `agent:<会话>`，带 `nick` 和 `joined_at`；再加本应用的登录。`_data.channel_id` 只列那个频道的成员，`joined_at` 是加入频道的时间，2026-11-13）、`login.get`、`user.get`。`channel.get`、`channel.list` 的每个 channel 带 `_data`：频道的那一行（同 `GET /v1/internal/sessions` 的一项，`channel` 为真，名字、最后一句打码）；`guild.get`、`guild.list` 的 guild 带 `_data`：文件夹组（`path`、`only`），`loose` 没有。网页拿不到携带状态 `guilds` 时用 `guild.list` 的 `_data`。
@@ -121,7 +121,7 @@
 
 ## 元素
 
-收发都用 Satori 元素（`internal/satori/elements.go`）。Iridium 发：文字、`<img>`/`<file>`（`internal:` 地址）、`<button>`、`<p>`、`<b>`。会话用 `<sharp>`，位置和文件用 `<a>`，叫 agent 是正文里的 `@nick`（或频道里唯一的名字，`<at id="agent:<会话>"/>`）（`docs/channels.md`“叫起谁”），不发 `<at>`；收到的 `<at id="agent:<会话>"/>` 转成 `@nick`（等同点名），别的 `<at>` 转成 `@名字`，收到的 `<sharp>` 转成网页的写法 `[名字](ir:session/<id>)`（2026-11-12，`plan.md`“@”）。
+收发都用 Satori 元素（`internal/satori/elements.go`）。Iridium 发：文字、`<img>`/`<file>`（`internal:` 地址）、`<button>`、`<p>`、`<b>`。会话用 `<sharp>`，位置和文件用 `<a>`，叫 agent 是 `<at id="agent:<会话>" name/>`（agent 写的 `<at name>` 存成这样；人写的 `@称呼` 照原文）（`docs/channels.md`“叫起谁”）；收到的 `<at>` 照原样存，给出时仍是 `<at>`（2026-12-06 前转成 `@名字`），收到的 `<sharp>` 转成网页的写法 `[名字](ir:session/<id>)`（2026-11-12，`plan.md`“@”）。
 
 ## 和规范不一样的地方
 

@@ -6,11 +6,9 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
-	"time"
 
 	"github.com/kumoSleeping/iridium/internal/agents"
 	"github.com/kumoSleeping/iridium/internal/api"
-	"github.com/kumoSleeping/iridium/internal/ctx/assemble"
 	"github.com/kumoSleeping/iridium/internal/deliver"
 	"github.com/kumoSleeping/iridium/internal/place"
 	"github.com/kumoSleeping/iridium/internal/session"
@@ -417,29 +415,3 @@ func (s *Server) carded(c caller, id string, req api.NewSession) error {
 
 // cardCaller is the context's key for who asked for a session being made (carded).
 type cardCaller struct{}
-
-// selfText is what session id's agent is told of itself in its system prompt.
-func (s *Server) selfText(id string) *assemble.Self {
-	p := s.st.Profile(store.ChannelProfileKey(id))
-	out := &assemble.Self{Nick: s.ch.Nick(id), Persona: p.Persona, IR: true, Zone: time.Local}
-	const memories = 12
-	ms := s.memoriesOf(id, 0)
-	for i, m := range ms {
-		if i >= memories {
-			out.More = len(ms) - memories
-			break
-		}
-		from := ""
-		if m.Channel != "" && m.Channel != id { // a memory before 2026-12-06 may name its session
-			from = fmt.Sprintf("%s #%d", cmp.Or(m.Name, m.Channel), m.Seq)
-		}
-		out.Memory = append(out.Memory, assemble.SelfMemory{At: m.At, From: from, Text: m.Text})
-	}
-	for _, c := range s.selfChannels(id, 8) {
-		out.Channels = append(out.Channels, assemble.SelfChannel{ID: c.Channel, Name: cmp.Or(c.Name, c.Channel), At: c.At, With: c.With, Last: c.Last})
-	}
-	for _, b := range s.selfBefore(id, 3) {
-		out.Before = append(out.Before, assemble.SelfBefore{Session: b.Session, At: b.At, Turns: b.Turns, First: b.First})
-	}
-	return out
-}

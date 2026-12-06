@@ -1,0 +1,634 @@
+package relay
+
+import (
+	"cmp"
+	"maps"
+	"slices"
+	"strings"
+	"sync"
+
+	"github.com/kumoSleeping/iridium/internal/agents"
+	"github.com/kumoSleeping/iridium/internal/channel"
+	"github.com/kumoSleeping/iridium/internal/ctx/assemble"
+	"github.com/kumoSleeping/iridium/internal/ctx/ledger"
+	"github.com/kumoSleeping/iridium/internal/deliver"
+	"github.com/kumoSleeping/iridium/internal/satori"
+	"github.com/kumoSleeping/iridium/internal/session"
+	"github.com/kumoSleeping/iridium/internal/store"
+)
+
+// What the relay gives an agent (docs/inputs.md): Iridium's words of its session and a channel's
+// words, each only what its ledger says the agent lacks. The facts come from the Satori layer
+// (Facts), the words are written by a Composer, what was told is kept in a Ledger: the three are
+// injected (Deps), the server wires them.
+
+// Facts are what the Satori layer knows that the words are made of.
+type Facts interface {
+	// Members are channel ch's members table: each agent by the name it goes by in this Iridium
+	// (channel.Service.Names), each person of a row of its own by theirs.
+	Members(ch string) []assemble.Member
+	// ChannelName is ch's name as agents are given it ("" none yet) and who gave it (none: not
+	// known).
+	ChannelName(ch string) (name string, by assemble.Member)
+	// Session is what session's agent is told of itself, for the session's ledger to be held to;
+	// false: not known here (another Iridium runs it).
+	Session(session string) (SessionFacts, bool)
+}
+
+// SessionFacts are what a session's agent knows of itself: its system prompt's (Self) and its
+// role, model and mode.
+type SessionFacts struct {
+	Self              assemble.Self
+	Role, Model, Mode string
+}
+
+// Composer writes the words (internal/ctx/assemble's, unless a test has its own).
+type Composer interface {
+	Iridium(w assemble.Iridium) assemble.Part
+	Channel(c assemble.Channel) assemble.Part
+}
+
+// Assembler is the Composer of internal/ctx/assemble.
+type Assembler struct{}
+
+func (Assembler) Iridium(w assemble.Iridium) assemble.Part { return assemble.IridiumPart(w) }
+func (Assembler) Channel(c assemble.Channel) assemble.Part { return assemble.ChannelPart(c) }
+
+// logFacts are Facts read from the log and the host alone, for a relay given none (tests): the
+// people by their ids, no session's own facts.
+type logFacts struct{ r *Relay }
+
+func (f logFacts) Members(ch string) []assemble.Member { return f.r.agentMembers(ch) }
+func (f logFacts) ChannelName(ch string) (string, assemble.Member) {
+	return f.r.host.ChannelName(ch), assemble.Member{}
+}
+func (f logFacts) Session(string) (SessionFacts, bool) { return SessionFacts{}, false }
+
+// agentMembers are ch's agents as its members table has them.
+func (r *Relay) agentMembers(ch string) []assemble.Member {
+	ms, _ := r.log.Named(ch)
+	var out []assemble.Member
+	for _, m := range ms {
+		if m.Agent() {
+			out = append(out, assemble.Member{Name: m.Call, ID: store.AgentMember(m.Session)})
+		}
+	}
+	return out
+}
+
+// memLedger is a Ledger kept in memory, for a relay given none (tests).
+type memLedger struct {
+	mu sync.Mutex
+	s  map[string]ledger.Session
+	c  map[[2]string]ledger.Channel
+}
+
+func newMemLedger() *memLedger {
+	return &memLedger{s: map[string]ledger.Session{}, c: map[[2]string]ledger.Channel{}}
+}
+
+func (m *memLedger) SessionLedger(s string) (ledger.Session, bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	l, ok := m.s[s]
+	return l, ok
+}
+
+func (m *memLedger) PutSessionLedger(s string, l ledger.Session) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.s[s] = l
+	return nil
+}
+
+func (m *memLedger) ChannelLedger(s, ch string) (ledger.Channel, bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	l, ok := m.c[[2]string{s, ch}]
+	return l, ok
+}
+
+func (m *memLedger) PutChannelLedger(s, ch string, l ledger.Channel) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.c[[2]string{s, ch}] = l
+	return nil
+}
+
+func (m *memLedger) ResetChannels(s string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for k := range m.c {
+		if k[0] == s {
+			delete(m.c, k)
+		}
+	}
+	return nil
+}
+
+// ---- mentions (docs/inputs.md "@") ----
+
+// table is a channel's members table with what reads it: by id, by name (any case).
+type table struct {
+	rows   []assemble.Member
+	byID   map[string]string
+	byName map[string]string
+}
+
+func tableOf(rows []assemble.Member) *table {
+	t := &table{byID: map[string]string{}, byName: map[string]string{}}
+	for _, m := range rows {
+		t.add(m)
+	}
+	return t
+}
+
+func (t *table) add(m assemble.Member) {
+	if m.ID == "" || t.byID[m.ID] != "" {
+		return
+	}
+	t.rows = append(t.rows, m)
+	t.byID[m.ID] = m.Name
+	if l := strings.ToLower(m.Name); t.byName[l] == "" {
+		t.byName[l] = m.ID
+	}
+}
+
+// names are the table's names, for a refusal that lists them.
+func (t *table) names() []string {
+	var out []string
+	for _, m := range t.rows {
+		out = append(out, m.Name)
+	}
+	return out
+}
+
+// mentions are the table's names as satori.WithAts takes them: what a person's plain "@name"
+// is read as.
+func (t *table) mentions() []satori.Mention {
+	var out []satori.Mention
+	for _, m := range t.rows {
+		out = append(out, satori.Mention{Name: m.Name, ID: m.ID})
+	}
+	return out
+}
+
+// tableOfCh is channel ch's members table.
+func (r *Relay) tableOfCh(ch string) *table { return tableOf(r.facts.Members(ch)) }
+
+// named are the sessions of list's agents that words text names (docs/inputs.md "@"): its <at>
+// elements, by id or by name, <at type="all"/> and <at role="agent"/> all of them; a person's
+// plain "@name" too (person: not an agent's words; the composers write a mention so). Each once,
+// in the order named. A forward's words name no one: only an <at> put in it does.
+func (r *Relay) named(text string, person bool, list []deliver.Agent) []string {
+	text = satori.ForwardCalls(text)
+	var out []string
+	all := false
+	add := func(s string) {
+		if s != "" && !slices.Contains(out, s) {
+			out = append(out, s)
+		}
+	}
+	for _, e := range satori.Ats(text) {
+		switch {
+		case e.Attr("type") == "all" || e.Attr("role") == "agent":
+			all = true
+		case e.Attr("id") != "":
+			if s, ok := store.SessionOfMember(e.Attr("id")); ok {
+				add(s)
+			}
+		case e.Attr("name") != "":
+			for _, a := range list {
+				if strings.EqualFold(a.Call, e.Attr("name")) {
+					add(a.Session)
+				}
+			}
+		}
+	}
+	if person {
+		for _, s := range deliver.Called(text, list) {
+			add(s)
+		}
+		all = all || len(deliver.Mentions(text, []string{deliver.AllMembers, deliver.AllAgents})) > 0
+	}
+	if all {
+		for _, a := range list {
+			add(a.Session)
+		}
+	}
+	return out
+}
+
+// unknownAts are the <at> elements of an agent's words that name none of t's members: by a name
+// none goes by, or an id none has.
+func unknownAts(text string, t *table) []string {
+	var out []string
+	for _, e := range satori.Ats(satori.ForwardCalls(text)) {
+		id, name := e.Attr("id"), e.Attr("name")
+		switch {
+		case e.Attr("type") != "" || e.Attr("role") != "":
+		case id != "":
+			if t.byID[id] == "" {
+				out = append(out, `<at id="`+satori.Escape(id)+`"/>`)
+			}
+		case name != "":
+			if t.byName[strings.ToLower(name)] == "" {
+				out = append(out, `<at name="`+satori.Escape(name)+`"/>`)
+			}
+		}
+	}
+	return out
+}
+
+// idsOf is an agent's words with each <at name/> it wrote as Satori's <at id name/> of that
+// member (kept so: docs/inputs.md "@"; a page names an agent's by its name now, its id).
+func idsOf(text string, t *table) string {
+	return satori.MapAts(text, func(e satori.Element) string {
+		name := e.Attr("name")
+		id := t.byName[strings.ToLower(name)]
+		if e.Attr("id") != "" || name == "" || id == "" {
+			return satori.String([]satori.Element{e})
+		}
+		return satori.String([]satori.Element{satori.Tag("at", []string{"id", id, "name", t.byID[id]})})
+	})
+}
+
+// plainAts are the names of t's members an agent's words call with a plain "@" (outside its
+// <at> elements and code), which calls no one.
+func plainAts(text string, t *table) []string {
+	var words strings.Builder
+	for i, p := range satori.SplitAts(text) {
+		if i%2 == 0 {
+			words.WriteString(p)
+		}
+	}
+	return deliver.Mentions(words.String(), t.names())
+}
+
+// agentWords are words said in a channel as an agent is given them (docs/inputs.md): & and <
+// escaped, each mention <at name="…"/> by the name the table has (a person's plain "@name" read
+// as one: person), <at type="all"/> and <at role="agent"/> as they are.
+func agentWords(text string, person bool, t *table) string {
+	if person && strings.Contains(text, "@") {
+		text = satori.WithAts(text, t.mentions())
+	}
+	var b strings.Builder
+	for i, p := range satori.SplitAts(text) {
+		if i%2 == 0 {
+			b.WriteString(assemble.Escape(p))
+			continue
+		}
+		els := satori.Parse(p)
+		if len(els) != 1 {
+			b.WriteString(assemble.Escape(p))
+			continue
+		}
+		e := els[0]
+		switch {
+		case e.Attr("type") == "all":
+			b.WriteString(`<at type="all"/>`)
+		case e.Attr("role") == "agent":
+			b.WriteString(`<at role="agent"/>`)
+		default:
+			name := cmp.Or(t.byID[e.Attr("id")], e.Attr("name"))
+			if name == "" {
+				if _, agent := store.SessionOfMember(e.Attr("id")); agent {
+					name = "agent"
+				} else {
+					name = e.Attr("id")
+				}
+			}
+			b.WriteString(assemble.At(name))
+		}
+	}
+	return b.String()
+}
+
+// isPerson: a message by author is a person's or an app's, not an agent's.
+func isPerson(author string) bool {
+	_, agent := store.SessionOfMember(author)
+	return !agent
+}
+
+// ---- a channel's words ----
+
+// wordsOf is what composing a channel's words asks for. Before: the messages before this number
+// (0: all there are); Calling: the message that calls the agent, last (nil: none, timings 3 and
+// 4); Only: the messages alone, no members, name, to-do or work (timings 3 and 4); Title: the
+// channel's title is this agent's to give and it has none.
+type wordsOf struct {
+	Before  int64
+	Calling *assemble.Msg
+	Only    bool
+	Title   bool
+}
+
+// channelWords are what channel ch gives agent me (of by, list) now, its ledger as it is once
+// given (to keep after it was given), upTo: the number of the last message looked at (me's place
+// if none), count: how many it had not seen, named: one of them mentions it.
+func (r *Relay) channelWords(ch string, me channel.Member, by map[string]channel.Member, list []deliver.Agent, o wordsOf) (c assemble.Channel, cl ledger.Channel, upTo int64, count int, named bool, err error) {
+	to := me.Session
+	rows, err := r.log.Between(ch, me.Seen, o.Before, 2000)
+	if err != nil {
+		return c, cl, 0, 0, false, err
+	}
+	t := r.tableOfCh(ch)
+	base := len(t.rows) // the facts' rows; after them, authors the facts have not
+	upTo = me.Seen
+	self := []deliver.Agent{{Session: to, Call: me.Call}}
+	var msgs []assemble.Msg
+	for _, m := range rows {
+		// One an agent is writing now is not said yet: it, and what came after it, is given once
+		// it is whole.
+		if m.D.Writing && m.Author != me.Member {
+			break
+		}
+		upTo = max(upTo, m.Seq)
+		if m.Author == me.Member || (m.Kind != channel.KindUser && m.Kind != channel.KindSaid) {
+			continue
+		}
+		// An ask of an agent of another Iridium, carried here before 0.2.108: a card, not words.
+		if m.D.Far && m.D.Asked != nil {
+			continue
+		}
+		person := isPerson(m.Author)
+		// By the name the members table has for it (one name an input through).
+		who := WhoOf(m, by)
+		t.add(assemble.Member{Name: who, ID: m.Author})
+		who = cmp.Or(t.byID[m.Author], who)
+		msgs = append(msgs, assemble.Msg{Seq: m.Seq, Author: who, Quote: m.D.Quote, Body: agentWords(fileNames(satori.ForwardWords(m.Text), m.D.Files), person, t)})
+		if slices.Contains(r.named(m.Text, person, self), to) {
+			named = true
+		}
+	}
+	count = len(msgs)
+	if o.Calling != nil {
+		call := *o.Calling
+		if n := t.byID[call.From]; n != "" {
+			call.Author = n
+		}
+		msgs = append(msgs, call)
+	}
+	c = assemble.Channel{ID: ch, Pull: r.host.HasIR(to)}
+	c.Msgs, c.More = assemble.Fit(msgs, o.Calling != nil)
+	if _, far := r.host.Far(to); far {
+		c.Ir = r.host.OwnName()
+	}
+	cl, had := r.ledger.ChannelLedger(to, ch)
+	// Its process started since it was given this channel: what it was given is gone with it.
+	if proc := r.procOf(to); had && cl.Proc != proc {
+		cl, had = ledger.Channel{Calls: cl.Calls, TitleAt: cl.TitleAt}, false
+	}
+	cl.Proc = r.procOf(to)
+	if o.Only {
+		return c, cl, upTo, count, named, nil
+	}
+	cl.Calls++
+	// The members table and the channel's name: where the ledger lacks them or they changed.
+	// The calling message's author too (the others' are in already).
+	if m := o.Calling; m != nil && m.From != "" && t.byID[m.From] == "" {
+		t.add(assemble.Member{Name: m.Author, ID: m.From})
+	}
+	// Given again where the facts' rows changed, or an author not among them (a person of
+	// everyone's row) speaks for the first time; those given before stay in it.
+	if !had {
+		cl.Extra = nil
+	}
+	h, fresh := hashMembers(t.rows[:base]), false
+	for _, m := range t.rows[base:] {
+		if _, ok := cl.Extra[m.ID]; !ok {
+			fresh = true
+		}
+	}
+	if !had || cl.Members != h || fresh {
+		rows := slices.Clone(t.rows)
+		for _, id := range slices.Sorted(maps.Keys(cl.Extra)) {
+			if t.byID[id] == "" {
+				rows = append(rows, assemble.Member{Name: cl.Extra[id], ID: id})
+			}
+		}
+		if cl.Extra == nil {
+			cl.Extra = map[string]string{}
+		}
+		for _, m := range t.rows[base:] {
+			cl.Extra[m.ID] = m.Name
+		}
+		c.Members, cl.Members = rows, h
+		if c.Members == nil {
+			c.Members = []assemble.Member{}
+		}
+	}
+	if name, by := r.facts.ChannelName(ch); name != "" && name != ch && (!had || cl.Name != name) {
+		// Who named it, as the members table names them.
+		c.Name, c.NamedBy, cl.Name = name, cmp.Or(t.byID[by.ID], by.Name), name
+	}
+	if o.Title && c.Pull && ledger.Due(cl.TitleAt, cl.Calls) {
+		c.TodoTitle, cl.TitleAt = true, cl.Calls
+	}
+	return c, cl, upTo, count, named, nil
+}
+
+// hashMembers names a members table as given.
+func hashMembers(rows []assemble.Member) string {
+	var b strings.Builder
+	for _, m := range rows {
+		b.WriteString(m.Name + "\x00" + m.ID + "\x00")
+	}
+	return assemble.Hash(b.String())
+}
+
+// ---- Iridium's words ----
+
+// snapshot is what a session's ledger holds of f: what the agent was last told of itself.
+func snapshot(f SessionFacts, l ledger.Session) ledger.Session {
+	l.Name, l.Nick, l.Role, l.Model, l.Mode = f.Self.Name, f.Self.Nick, f.Role, f.Model, f.Mode
+	l.Persona, l.Memory = assemble.Hash(f.Self.Persona), assemble.Hash(f.Self.Section("memory"))
+	return l
+}
+
+// iridiumWords are Iridium's words for session to now (docs/inputs.md): what changed since its
+// ledger, a nick to choose (call: it is called; asked again every ledger.TodoEvery calls), and
+// events (those waiting for it, then evs); keep keeps its ledger once they were given. None for a
+// session another Iridium runs: that one says them.
+func (r *Relay) iridiumWords(to string, call bool, evs ...string) (w assemble.Iridium, keep func()) {
+	keep = func() {}
+	if _, far := r.host.Far(to); far {
+		return assemble.Iridium{Events: evs}, keep
+	}
+	f, ok := r.facts.Session(to)
+	if hs, ok := r.host.TakeHints(to); ok {
+		evs = append(hs, evs...)
+	}
+	if !ok {
+		return assemble.Iridium{Events: evs}, keep
+	}
+	l, had := r.ledger.SessionLedger(to)
+	// No ledger: it began after the ledgers were (those before have one, store migration 69),
+	// with its system prompt as it is now. Not running: it starts with this, given its system
+	// prompt as it is now (unless its agent keeps the first one). Either way nothing changed since.
+	fresh := !had
+	if st, err := r.ss.State(to); err == nil && !st.Live && had {
+		info, _ := agents.Get(st.Agent)
+		fresh = !(had && info.KeepsPrompt)
+	}
+	// What it was told of itself (none in a ledger of before: what it had is not known).
+	if had && !fresh && l.Name != "" {
+		s := f.Self
+		if s.Name != l.Name && s.Nick == "" {
+			w.Changed = append(w.Changed, assemble.ChangedName(s.Name))
+		}
+		if s.Nick != l.Nick {
+			w.Changed = append(w.Changed, assemble.ChangedNick(s.Nick))
+		}
+		if f.Role != l.Role {
+			w.Changed = append(w.Changed, assemble.ChangedRole(f.Role))
+		}
+		// A model or mode not known when it was last told (its agent says it once it runs) is no
+		// change.
+		if f.Model != l.Model && f.Model != "" && l.Model != "" {
+			w.Changed = append(w.Changed, assemble.ChangedModel(f.Model))
+		}
+		if f.Mode != l.Mode && f.Mode != "" && l.Mode != "" {
+			w.Changed = append(w.Changed, assemble.ChangedMode(f.Mode))
+		}
+		if assemble.Hash(s.Persona) != l.Persona {
+			w.Changed = append(w.Changed, assemble.ChangedPersona(s))
+		}
+		if assemble.Hash(s.Section("memory")) != l.Memory {
+			w.Changed = append(w.Changed, assemble.ChangedMemory(s))
+		}
+	}
+	// The system prompt changed since it was given its own (a release): the reasons, the sections
+	// now. One kept before the ledger was is told all of them once.
+	if l.Prompt < assemble.Latest() && !fresh {
+		w.Changed = append(w.Changed, assemble.ChangedSince(f.Self, l.Prompt)...)
+	}
+	l = snapshot(f, l)
+	l.Prompt = assemble.Latest()
+	if call {
+		l.Calls++
+		if f.Self.Nick == "" && f.Self.IR {
+			if ledger.Due(l.NickAt, l.Calls) {
+				w.TodoNick, l.NickAt = true, l.Calls
+			}
+		} else {
+			l.NickAt = 0
+		}
+	}
+	w.Events = append(append(w.Events, l.Notes...), evs...)
+	l.Notes = nil
+	return w, func() {
+		if err := r.ledger.PutSessionLedger(to, l); err != nil {
+			r.logf("relay: keeping the ledger of %s: %v", to, err)
+		}
+	}
+}
+
+// procOf is the number of session's agent process the words given now reach: the one running,
+// else the next one, which they start.
+func (r *Relay) procOf(id string) int {
+	st, err := r.ss.State(id)
+	if err != nil {
+		return 0
+	}
+	if st.Live {
+		return st.Proc
+	}
+	return st.Proc + 1
+}
+
+// noteFor keeps line for session's next Iridium's words (a plain @ that called no one).
+func (r *Relay) noteFor(id, line string) {
+	l, _ := r.ledger.SessionLedger(id)
+	if slices.Contains(l.Notes, line) {
+		return
+	}
+	l.Notes = append(l.Notes, line)
+	if err := r.ledger.PutSessionLedger(id, l); err != nil {
+		r.logf("relay: keeping a note for %s: %v", id, err)
+	}
+}
+
+// Own: session id's agent changed what of itself ("nick", "name", "persona", "memory"): what it
+// knows already, kept in its ledger so that it is not told it back.
+func (r *Relay) Own(id string, what ...string) {
+	f, ok := r.facts.Session(id)
+	if !ok {
+		return
+	}
+	l, had := r.ledger.SessionLedger(id)
+	if !had {
+		return
+	}
+	// Only what it changed: what a person changed before is still to be told.
+	now := snapshot(f, l)
+	for _, w := range what {
+		switch w {
+		case "nick", "name":
+			l.Name, l.Nick = now.Name, now.Nick
+		case "persona":
+			l.Persona = now.Persona
+		case "memory":
+			l.Memory = now.Memory
+		}
+	}
+	if err := r.ledger.PutSessionLedger(id, l); err != nil {
+		r.logf("relay: keeping the ledger of %s: %v", id, err)
+	}
+}
+
+// OwnChannel: session id's agent changed channel ch's card itself (its name): kept in that
+// channel's ledger of it, so that it is not told it back.
+func (r *Relay) OwnChannel(id, ch string) {
+	l, had := r.ledger.ChannelLedger(id, ch)
+	if !had {
+		return
+	}
+	if name, _ := r.facts.ChannelName(ch); name != "" && name != ch {
+		l.Name = name
+	}
+	if err := r.ledger.PutChannelLedger(id, ch, l); err != nil {
+		r.logf("relay: channel %s: keeping the ledger of %s: %v", ch, id, err)
+	}
+}
+
+// lifeNotice keeps the ledgers to what session n is of lost (docs/inputs.md "账"): compacted, its
+// channels' words given again; started, its system prompt given anew (unless it was kept), the
+// channels' too. Told for a session another Iridium runs as well (it forwards its notices): the
+// channels here are this Iridium's.
+func (r *Relay) lifeNotice(n session.Notice) {
+	if n.Kind == session.NoticeCompacted {
+		if err := r.ledger.ResetChannels(n.Session); err != nil {
+			r.logf("relay: clearing the channels' ledgers of %s: %v", n.Session, err)
+		}
+		return
+	}
+	// Started: the channels' ledgers hold the process they were given to (procOf), so a channel's
+	// words are given again whole however late this is told.
+	if _, far := r.host.Far(n.Session); far {
+		return
+	}
+	f, ok := r.facts.Session(n.Session)
+	if !ok {
+		return
+	}
+	l, had := r.ledger.SessionLedger(n.Session)
+	if !had {
+		return // a new one: its first call takes its ledger, as it is then (iridiumWords)
+	}
+	if n.Kept {
+		return // its first system prompt holds: told what changed since, at its next call
+	}
+	l.Prompt = assemble.Latest()
+	if err := r.ledger.PutSessionLedger(n.Session, snapshot(f, l)); err != nil {
+		r.logf("relay: keeping the ledger of %s: %v", n.Session, err)
+	}
+}
+
+// IridiumFor is what an input another Iridium gives session id here begins with (docs/inputs.md
+// "跨 Ir": that Iridium writes its channel's words, this one, which runs the agent, its own of
+// the session): this Iridium's words, "" none; keep keeps the ledger once it was given.
+func (r *Relay) IridiumFor(id string, call bool) (string, func()) {
+	w, keep := r.iridiumWords(id, call)
+	return assemble.Of(r.compose.Iridium(w)).String(), keep
+}

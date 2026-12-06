@@ -1,6 +1,7 @@
 package server
 
 import (
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -23,15 +24,16 @@ func waitSessionStatus(t *testing.T, l *live, id string, want api.Status) {
 	}
 }
 
-// A running agent in a multi-agent channel overhears unmentioned human messages as marked
-// <channel-overhear> excerpts (attachments by filename only), while idle agents are never
-// woken and already-woken agents do not receive a duplicate overhear.
+// A running agent in a multi-agent channel is given what is said there meanwhile into its turn
+// (docs/inputs.md, timing 3): the channel's words with the messages alone, a file by its name
+// only; an idle agent is never woken, and one the message wakes is given it once, as its call.
 func TestChannelRunningOverhear(t *testing.T) {
 	t.Parallel()
 	l := start(t)
 
 	ch := l.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: l.work, Text: "hello"})
 	l.waitReply("web", ch, "ok: hello")
+	direct := l.agentOf(ch)
 
 	var ms api.ChannelMembers
 	l.want(200, "web", "POST", "/v1/internal/channels/"+ch+"/members", api.NewMember{Agent: api.AgentClaude, Nick: "worker"}, &ms)
@@ -55,30 +57,36 @@ func TestChannelRunningOverhear(t *testing.T) {
 	}
 	waitSessionStatus(t, l, worker, api.StatusRunning)
 
-	// Human sends an unmentioned message with an attachment path: worker overhears it as
-	// <channel-overhear> (filename only); idle sleeper stays idle and gets nothing; direct agent
-	// gets normal delivery, not a duplicate overhear.
+	// Human sends an unmentioned message with an attachment path: worker is given it into its
+	// turn (the file by its name); idle sleeper stays idle and gets nothing; the channel's first
+	// agent, which it wakes, is given it as its call alone.
 	code, r := l.send("web", ch, api.Send{Text: "also fix hover\n[附件] `/tmp/secret/shot.png`"})
 	if code != 200 || r.Seq == 0 {
 		t.Fatalf("send unmentioned: %d %+v", code, r)
 	}
 
-	injs, err := l.s.st.Injections(worker, 10)
-	if err != nil {
-		t.Fatal(err)
-	}
-	found := false
-	for _, in := range injs {
-		if in.Seq == r.Seq && in.Channel == ch && strings.Contains(in.Record, "channel.overhear") {
-			found = true
-			break
+	var given *store.Injection
+	for d := time.Now().Add(5 * time.Second); given == nil && time.Now().Before(d); time.Sleep(20 * time.Millisecond) {
+		injs, err := l.s.st.Injections(worker, 10)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for i, in := range injs {
+			if in.Seq == r.Seq && in.Channel == ch {
+				given = &injs[i]
+			}
 		}
 	}
-	if !found {
-		t.Fatalf("worker did not record overhear injection for seq %d: %+v", r.Seq, injs)
+	if given == nil {
+		t.Fatalf("worker was not given seq %d at work", r.Seq)
+	}
+	// The messages alone: no members, no Iridium's words; the file by its name.
+	if rec := given.Record; !strings.Contains(rec, `"kind":"channel"`) || strings.Contains(rec, `"name":"members"`) || strings.Contains(rec, `"kind":"iridium"`) ||
+		!strings.Contains(rec, "（附件：shot.png）") || strings.Contains(rec, "/tmp/secret") {
+		t.Errorf("given at work: %s", rec)
 	}
 
-	// Since nothing unseen lay between worker's start and r.Seq, worker's Seen advanced to r.Seq.
+	// What it was given, it has read.
 	var reads api.ChannelReads
 	l.want(200, "web", "GET", "/v1/internal/channels/"+ch+"/reads", nil, &reads)
 	var workerSeen int64
@@ -107,29 +115,36 @@ func TestChannelRunningOverhear(t *testing.T) {
 		}
 	}
 
-	// Direct agent (already woken by the unmentioned message) must NOT get a duplicate overhear.
-	directInjs, err := l.s.st.Injections(ch, 10)
+	// The agent the message woke is given it once: its call.
+	l.waitSaid("web", ch, "@claude ", "ok: #", "also fix hover")
+	directInjs, err := l.s.st.Injections(direct, 10)
 	if err != nil {
 		t.Fatal(err)
 	}
+	n := 0
 	for _, in := range directInjs {
-		if in.Seq == r.Seq && strings.Contains(in.Record, "channel.overhear") {
-			t.Fatalf("woken direct agent also got overhear injection: %+v", in)
+		if in.Seq == r.Seq {
+			n++
 		}
 	}
+	if n != 1 {
+		t.Errorf("the woken agent was given seq %d %d times, want once", r.Seq, n)
+	}
 
-	// Verify the exact overheard text worker actually received (fake Claude echoes steered text
-	// back; Satori XML-escapes < and > in message.list): filename only, no raw path.
-	msgs := l.waitSaid("web", ch, "@worker", "channel-overhear", "also fix hover", "shot.png")
+	// What worker said back (the fake agent echoes what it is given): the file's name, never
+	// its path.
+	msgs := l.waitSaid("web", ch, "@worker", "also fix hover", "shot.png")
 	for _, m := range msgs {
-		if strings.Contains(m, "@worker") && strings.Contains(m, "channel-overhear") && strings.Contains(m, "/tmp/secret/shot.png") {
-			t.Errorf("overhear leaked raw attachment path: %s", m)
+		if strings.Contains(m, "@worker") && strings.Contains(m, "/tmp/secret/shot.png") {
+			t.Errorf("leaked raw attachment path: %s", m)
 		}
 	}
 }
 
-// Human messages explicitly @ing another agent must NOT be overheard by a running agent.
-func TestChannelOverhearSkipsMentioned(t *testing.T) {
+// A message calling another agent is given to one at work for the channel all the same, as what
+// was said there (docs/inputs.md "旁听": messages that do not mention it are background): into
+// its turn, the messages alone, no call of its own; the agent it calls is called.
+func TestChannelRunningHearsOthersCalls(t *testing.T) {
 	t.Parallel()
 	l := start(t)
 
@@ -139,14 +154,17 @@ func TestChannelOverhearSkipsMentioned(t *testing.T) {
 	var ms api.ChannelMembers
 	l.want(200, "web", "POST", "/v1/internal/channels/"+ch+"/members", api.NewMember{Agent: api.AgentClaude, Nick: "worker"}, &ms)
 	l.want(200, "web", "POST", "/v1/internal/channels/"+ch+"/members", api.NewMember{Agent: api.AgentClaude, Nick: "other"}, &ms)
-	var worker string
+	var worker, other string
 	for _, m := range ms.Members {
-		if m.Nick == "worker" {
+		switch m.Nick {
+		case "worker":
 			worker = m.Session
+		case "other":
+			other = m.Session
 		}
 	}
-	if worker == "" {
-		t.Fatalf("missing worker: %+v", ms.Members)
+	if worker == "" || other == "" {
+		t.Fatalf("missing sessions: %+v", ms.Members)
 	}
 
 	if code, r := l.send("web", ch, api.Send{Text: "@worker HOLD"}); code != 200 || r.Seq == 0 {
@@ -158,13 +176,33 @@ func TestChannelOverhearSkipsMentioned(t *testing.T) {
 	if code != 200 || r.Seq == 0 {
 		t.Fatalf("send @other: %d %+v", code, r)
 	}
-	injs, err := l.s.st.Injections(worker, 10)
+	l.waitSaid("web", ch, "@other ", "ok: #", "do something else")
+	var at *store.Injection
+	for d := time.Now().Add(5 * time.Second); at == nil && time.Now().Before(d); time.Sleep(20 * time.Millisecond) {
+		injs, err := l.s.st.Injections(worker, 10)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for i, in := range injs {
+			if in.Seq == r.Seq {
+				at = &injs[i]
+			}
+		}
+	}
+	if at == nil {
+		t.Fatalf("worker was not given what was said at work, seq %d", r.Seq)
+	}
+	if rec := at.Record; strings.Contains(rec, `"name":"members"`) || strings.Contains(rec, `"kind":"iridium"`) || !strings.Contains(rec, `\u003cat name=\"other\"/\u003e do something else`) {
+		t.Errorf("given at work: %s", rec)
+	}
+	if calls, _ := l.s.st.OpenCalls(); slices.ContainsFunc(calls, func(c store.Call) bool { return c.Session == worker && c.Seq == r.Seq }) {
+		t.Errorf("a call of worker's for a message calling another: %+v", calls)
+	}
+	oinjs, err := l.s.st.Injections(other, 10)
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, in := range injs {
-		if in.Seq == r.Seq {
-			t.Fatalf("worker overheard message addressing @other: %+v", in)
-		}
+	if !slices.ContainsFunc(oinjs, func(in store.Injection) bool { return in.Seq == r.Seq }) {
+		t.Errorf("other was not called: %+v", oinjs)
 	}
 }

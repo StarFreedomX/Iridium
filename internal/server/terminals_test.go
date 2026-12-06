@@ -234,16 +234,16 @@ func TestAppsAndClaude(t *testing.T) {
 	}
 	l.waitReply(own.Token, its, "ok: hello")
 	// Its words are given to the channel's agent under their number, as its own: who said them
-	// is on the agent's record of that turn, and the agent reads the tag before them.
+	// is on the agent's record of that turn, and the agent reads it as the message's author.
 	agent := l.agentOf(its)
 	page := l.page("web", agent)
-	hello := regexp.MustCompile(`^#\d+: hello\n`)
+	hello := regexp.MustCompile(`<message id="\d+"><author name="mybot"/>hello</message>\n</channel>$`)
 	if i := slices.IndexFunc(page.Blocks, func(b api.Block) bool { return b.Kind == "user" && hello.MatchString(b.Text) }); i < 0 || page.Blocks[i].From != "mybot" ||
 		page.Blocks[i].FromLogin != "main" || page.Blocks[i].FromTerminal != own.App.ID {
 		t.Fatalf("blocks: %+v", page.Blocks)
 	}
 	inLog, _ := os.ReadFile(filepath.Join(l.cfg.StatePath(), "hold", agent, "in.log"))
-	if !regexp.MustCompile(`"\[mybot\] #\d+: hello\\n`).Match(inLog) {
+	if !regexp.MustCompile(`\\u003cauthor name=\\"mybot\\"/\\u003ehello`).Match(inLog) {
 		t.Errorf("the agent did not see the tag: %s", inLog)
 	}
 	st := l.s.st

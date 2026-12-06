@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -223,8 +224,9 @@ func TestSubscriptions(t *testing.T) {
 	if len(ms) != 3 || ms[0].Member != Everyone || ms[1].Session != "b" || ms[2].Nick != "" || ms[2].Session != "a" {
 		t.Fatalf("members: %+v", ms)
 	}
-	// Two of one name: each called by its user id, no digits made up.
-	if ms[1].Call != "agent:b" || ms[2].Call != "agent:a" || ms[2].Shown() != "Opus 5.5" {
+	// Two of one name: unique in the Iridium (docs/inputs.md), the one there longer as it is, the
+	// other with #2.
+	if calls := []string{ms[1].Call, ms[2].Call}; !slices.Contains(calls, "Opus 5.5") || !slices.Contains(calls, "Opus 5.5#2") || ms[2].Shown() != "Opus 5.5" {
 		t.Errorf("one name twice: %+v", ms)
 	}
 	// A nick chosen: the same in another channel; no two agents' alike, whatever the case.

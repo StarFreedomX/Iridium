@@ -3,6 +3,7 @@ package relay
 import (
 	"cmp"
 	"context"
+	"encoding/json"
 	"fmt"
 	"strings"
 	"sync"
@@ -181,17 +182,37 @@ func (r *Relay) closeCalls(id string, over []route.Call) {
 }
 
 // tellSilent tells session by, which started session id for c's channel, that id said nothing
-// there for c.
+// there for c: an event, in Iridium's words (Tell).
 func (r *Relay) tellSilent(by, id, nick string, c route.Call) {
-	in, err := assemble.ChannelSilent(nick, cmp.Or(r.host.ChannelName(c.Channel), c.Channel), c.Seq)
-	if err != nil {
-		return
-	}
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
-	if _, _, err := r.ss.SendAs(ctx, by, session.NewInputID(), in.String(), session.FromTag(FromIridium), true); err != nil {
+	if err := r.Tell(ctx, by, assemble.Silent(nick, cmp.Or(r.host.ChannelName(c.Channel), c.Channel), c.Seq)); err != nil {
 		r.logf("relay: channel %s: telling %s that %s said nothing: %v", c.Channel, by, id, err)
 	}
+}
+
+// Tell gives session to's agent Iridium's words with events evs (docs/inputs.md, timing 5): what
+// else its ledger says it lacks, then the events. A session another Iridium runs is given the
+// events alone; that one adds its own.
+func (r *Relay) Tell(ctx context.Context, to string, evs ...string) error {
+	defer r.Chain.lock(to)()
+	w, keep := r.iridiumWords(to, false, evs...)
+	in := assemble.Of(r.compose.Iridium(w))
+	if in.Empty() {
+		return nil
+	}
+	id := session.NewInputID()
+	if rec, err := json.Marshal(in.Record()); err == nil {
+		if err := r.st.AddInjection(store.Injection{Session: to, Input: id, Record: string(rec)}); err != nil {
+			r.logf("relay: keeping what %s was told: %v", to, err)
+		}
+	}
+	if _, _, err := r.ss.SendAs(ctx, to, id, in.String(), session.FromTag(FromIridium), true); err != nil {
+		_ = r.st.RemoveInjection(to, id)
+		return err
+	}
+	keep()
+	return nil
 }
 
 // agentSaid: message seq of channel ch is an agent's words.

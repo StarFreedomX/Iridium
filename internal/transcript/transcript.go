@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/kumoSleeping/iridium/internal/ctx/assemble"
 	"io"
 	"os"
 	"path/filepath"
@@ -47,14 +48,14 @@ func fromSource(b *api.Block, text, sender, tag string) {
 	b.Text = withoutTitleNow(strings.TrimPrefix(text, "["+tag+"] "))
 }
 
-// titleNow is the line Iridium puts after a message now and then (internal/ctx/assemble
-// TitleNowOf): the channel's title, for the agent, not part of the words. A record written
-// before 2026-12-05 may have a session's ("Session title: …").
+// titleNow is the line Iridium put after a message now and then before 0.2.112: the channel's
+// title, for the agent, not part of the words. A record written before 2026-12-05 may have a
+// session's ("Session title: …").
 var titleNow = regexp.MustCompile(`\n\n(?:Session|Channel \S+) title: (?:"[^\n]*"|none yet)$`)
 
-// secretStored is the line Iridium puts after a message once a credential was stored from its
-// session's composer (assemble.SecretStored, prompts secret.stored): for the agent, not part of
-// the words (the person's bubble shows what they wrote).
+// secretStored is the line Iridium put after a message, before 0.2.112, once a credential was
+// stored from its session's composer (now an event in <iridium>): for the agent, not part of the
+// words (the person's bubble shows what they wrote).
 var secretStored = regexp.MustCompile(`\n\n\[Iridium\] Stored as a credential: [^\n]*`)
 
 // withoutTitleNow is a message Iridium wrote without the lines of its own after it: the title's,
@@ -390,8 +391,11 @@ var (
 	space   = regexp.MustCompile(`\s+`)
 )
 
+// isOverhearBlock: b is no message that called the agent: a channel's message given before
+// 0.2.112 while it was at work, or Iridium's words alone (docs/inputs.md).
 func isOverhearBlock(b api.Block) bool {
-	return b.Kind == api.BlockKindUser && strings.HasPrefix(strings.TrimSpace(b.Text), "<channel-overhear>")
+	t := strings.TrimSpace(b.Text)
+	return b.Kind == api.BlockKindUser && (strings.HasPrefix(t, "<channel-overhear>") || (strings.HasPrefix(t, "<iridium>") && !strings.Contains(t, "\n<channel ")))
 }
 
 // LastSaid is the last thing you or the agent said, on one line, Markdown's marks for headings,
@@ -430,10 +434,14 @@ func (f *File) Title() (string, error) {
 	return cut(oneLine(withoutChannelContext(b.Text)), TitleLen), nil
 }
 
-// withoutChannelContext is a message an agent was given of a channel (internal/ctx/assemble
-// ChannelTurn: "#n: words", then a <channel-context> block) as its words alone; any other text
-// as it is. One its sender's tag comes before ("[@nick] #n: …") is the same.
+// withoutChannelContext is what an agent was given of a channel (docs/inputs.md: <channel> and
+// its messages, the one that called it last) as the words of its last message alone; given before
+// 0.2.112, "#n: words" and a <channel-context> block, as its words; any other text as it is. One
+// its sender's tag comes before ("[@nick] #n: …") is the same.
 func withoutChannelContext(text string) string {
+	if words, ok := assemble.Calling(text); ok {
+		return words
+	}
 	if strings.HasPrefix(text, "[") {
 		if _, rest, ok := strings.Cut(text, "] "); ok && strings.HasPrefix(rest, "#") {
 			text = rest
@@ -614,7 +622,7 @@ var (
 // thought, tool calls and results, compaction, API errors, local command output, your stopping
 // a turn. Skipped: api-request-blob (the whole API request, your CLAUDE.md and email in it), meta
 // lines and compaction summaries, text Claude wraps in tags (task notices, slash commands, IDE
-// context; but not what you pasted), every other kind. A line that is not a JSON object is a
+// context; but not what you pasted, nor Iridium's words and a channel's), every other kind. A line that is not a JSON object is a
 // system line. max: characters to cut texts to; -1 for none.
 func blocksOf(off int64, raw []byte, max int, sources Sources) []api.Block {
 	if bytes.HasPrefix(raw, blobPrefix) {
@@ -707,7 +715,9 @@ func blocksOf(off int64, raw []byte, max int, sources Sources) []api.Block {
 		said := func(all []string) string {
 			var said []string
 			for _, s := range all {
-				if !tagged.MatchString(s) || pasted.MatchString(s) {
+				// Iridium's words and a channel's (docs/inputs.md) are what it was given, not
+				// Claude's own tags.
+				if !tagged.MatchString(s) || pasted.MatchString(s) || assemble.Framed(strings.TrimSpace(s)) {
 					said = append(said, s)
 				}
 			}

@@ -1,1 +1,0 @@
-  - "{{name}}" ({{channel}}): not spoken there

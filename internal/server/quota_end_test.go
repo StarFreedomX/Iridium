@@ -53,7 +53,7 @@ func TestQuotaTurnEndHeld(t *testing.T) {
 	if code != 200 {
 		t.Fatalf("send: %d", code)
 	}
-	l.waitSaid("web", ch, " @claude2 ", fmt.Sprintf("ok: #%d: @claude2 once it is back", r.Seq))
+	l.waitSaid("web", ch, " @claude2 ", fmt.Sprintf("ok: #%d: <at name=\"claude2\"/> once it is back", r.Seq))
 	for _, m := range l.said("web", ch) {
 		if strings.Contains(m, "hit your limit") || strings.Contains(m, "more of its own") {
 			t.Errorf("another turn's reply said in the channel: %s", m)

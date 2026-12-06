@@ -114,7 +114,7 @@ func TestChannelAts(t *testing.T) {
 	if code != 200 || r.Seq == 0 {
 		t.Fatalf("send: %d %+v", code, r)
 	}
-	l.waitReply("web", ch, "ok: ping @ann, here")
+	l.waitReply("web", ch, `ok: ping <at name="Ann"/>, here`)
 	// The agent's own words name her too, once they are told as its reply: a moment after its
 	// turn's end is seen. Waited for, so that it is not after she has read (below).
 	told := false
@@ -153,7 +153,7 @@ func TestChannelAts(t *testing.T) {
 
 	// All the members: everyone but who said it; the agent's own words name as a person's do.
 	all := say("@全体成员 look")
-	l.waitReply("web", ch, "ok: @全体成员 look")
+	l.waitReply("web", ch, `ok: <at type="all"/> look`)
 	if a := ats("web"); a.Seq != all || !a.Everyone {
 		t.Errorf("all the members: %+v, want #%d", a, all)
 	}
@@ -226,8 +226,8 @@ func TestChannelAtsAmongSeveral(t *testing.T) {
 		t.Errorf("all the members: %+v, want #%d", a, r.Seq)
 	}
 	// Both agents were called, and say it back.
-	l.waitSaid("web", ch, "@claude ", fmt.Sprintf("ok: #%d: @全体成员 meeting", r.Seq))
-	l.waitSaid("web", ch, "@claude2 ", fmt.Sprintf("ok: #%d: @全体成员 meeting", r.Seq))
+	l.waitSaid("web", ch, "@claude ", fmt.Sprintf("ok: #%d: <at type=\"all\"/> meeting", r.Seq))
+	l.waitSaid("web", ch, "@claude2 ", fmt.Sprintf("ok: #%d: <at type=\"all\"/> meeting", r.Seq))
 	// They say it back to each other till the channel pauses them: still only once both are idle,
 	// nothing more is said, and she has read it all (a mark noted after she read that far is not
 	// kept), a while.
@@ -244,9 +244,18 @@ func TestChannelAtsAmongSeveral(t *testing.T) {
 		}
 		quiet++
 	}
-	// An agent's ir names her.
+	// An agent's ir names her (<at name/>; docs/inputs.md "@"). Something it had not seen
+	// naming it (the other's echo of everyone's): read, then again.
 	var sent []satori.Message
-	l.wantSat(200, "agent-in:"+second, "message.create", map[string]any{"channel_id": ch, "content": "done, @Ann"}, &sent)
+	content := map[string]any{"channel_id": ch, "content": `done, <at name="Ann"/>`}
+	if code := l.sat("agent-in:"+second, "message.create", content, &sent); code == 409 {
+		code = l.sat("agent-in:"+second, "message.create", content, &sent)
+		if code != 200 {
+			t.Fatalf("sent after reading: %d", code)
+		}
+	} else if code != 200 {
+		t.Fatalf("sent: %d", code)
+	}
 	if len(sent) != 1 {
 		t.Fatalf("sent: %+v", sent)
 	}
@@ -281,7 +290,7 @@ func TestAgentSpeaksWhereItIs(t *testing.T) {
 		t.Fatalf("joined: %+v", ms)
 	}
 	var sent []satori.Message
-	l.wantSat(200, as, "message.create", map[string]any{"channel_id": ch, "content": "@claude a letter"}, &sent)
+	l.wantSat(200, as, "message.create", map[string]any{"channel_id": ch, "content": `<at name="claude"/> a letter`}, &sent)
 	if len(sent) != 1 {
 		t.Fatalf("sent: %+v", sent)
 	}
@@ -290,7 +299,7 @@ func TestAgentSpeaksWhereItIs(t *testing.T) {
 	if got.User == nil || got.User.ID != "agent:"+other {
 		t.Fatalf("in the log as: %+v", got.User)
 	}
-	l.waitSaid("web", ch, fmt.Sprintf("ok: #%s: @claude a letter", sent[0].ID))
+	l.waitSaid("web", ch, fmt.Sprintf("ok: #%s: <at name=\"claude\"/> a letter", sent[0].ID))
 	// Done there, it takes itself out, and is outside again.
 	l.want(200, as, "DELETE", "/v1/internal/channels/"+ch+"/members/agent:"+other, nil, nil)
 	if code := l.sat(as, "message.create", map[string]any{"channel_id": ch, "content": "again"}, &raw); code != 403 {

@@ -1,4 +1,6 @@
-# 给 agent 的东西（设计稿，待 kumo 审）
+# 给 agent 的东西
+
+kumo 2026-12-06 批准，0.2.112 起实现。
 
 ## 术语
 
@@ -9,7 +11,7 @@
 | 成员表 | members | 一个频道里谁是谁：短名对应完整 ID。给一次，变了再给。 |
 | 账 | ledger（只在 Ir 内部） | Ir 记着已经告诉过这个会话什么。不给 agent 看。 |
 
-代码：`route.Router.Working` 改名 `WorkChannel`；会话的 `cwd` 字段不改名（各家 CLI 的协议），说明和文档里一律叫驱动目录。
+代码：`route.Router.Working` 已改名 `WorkChannel`；会话的 `cwd` 字段不改名（各家 CLI 的协议），说明和文档里一律叫驱动目录。
 
 ## 现在（量的）
 
@@ -31,15 +33,15 @@
 | 种类 | 外壳 | 里面 | 范围 |
 | --- | --- | --- | --- |
 | 系统提示 | `<self>` `<glossary>` `<rules>` `<ir>` `<role>` `<memory>` | 自己是谁和驱动目录、术语、频道规则、`ir` 用法、角色、记忆 | 整个进程 |
-| Ir 的话 | `<iridium>` | 属于这个人的：`<changed>`（改名、改角色模型模式记忆、版本更新）、`<todo>`（起称呼）、事件（额度恢复、重启后接着做） | 这个会话 |
-| 频道的话 | `<channel id name ir>` | 属于这个频道的：`<members>`、`<todo>`（起标题）、`<more>`、`<work>`、消息 | 一个频道 |
+| Ir 的话 | `<iridium>` | 属于这个人的：`<changed>`（改名、改角色模型模式记忆、版本更新）、`<todo>`（起称呼）、事件（存了凭据、它开的 agent 没说话、纯文本 @、额度恢复、重启后接着做） | 这个会话 |
+| 频道的话 | `<channel id name named-by ir>` | 属于这个频道的：`<members>`、`<todo>`（起标题）、`<more>`、消息 | 一个频道 |
 
 系统提示（上限 3000 字）：
 
 ```
 <self id="agent:2a13937e-…" name="克劳德大小姐" nick="Mio" ir="Kumo" machine="kumo-linux" driver-directory="/home/iridium/kumo/Iridium"/>
 <glossary>work channel: … / driver directory: … / members: …</glossary>
-<rules>频道规则，所有频道一样；叫人写 <at name>；没叫你的消息是背景，不必回</rules>
+<rules>频道规则，所有频道一样；一句“In Iridium you mention with <at name="…"/>; no id needed.”；只在自己是成员的频道说话，看得到的频道都能加入；没叫你的消息是背景</rules>
 <ir>ir 怎么用，一段，细节靠 ir api help</ir>
 <role>…</role> <memory>…</memory>
 ```
@@ -51,14 +53,13 @@
 <changed reason="Iridium 0.2.112: nicks are unique across this Iridium">…</changed>
 <todo>choose your nick</todo>
 </iridium>
-<channel id="88baf9d5-…" name="computer 接入条件" ir="Otae">
+<channel id="88baf9d5-…" name="computer 接入条件" named-by="kumo" ir="Otae">
 <members>
 <member name="kumo" id="kumo"/>
 <member name="Haku" id="agent:5f3c…"/>
 </members>
 <todo>name this channel</todo>
 <more count="12"/>
-<work><agent name="Haku" bash="2" files="3"/></work>
 <message id="1546"><author name="Haku"/>…</message>
 <message id="1549"><author name="kumo"/><at name="Mio"/> 原文</message>
 </channel>
@@ -67,10 +68,10 @@
 - 消息照 Satori：`<message id>`，发言者是子元素 `<author>`，`name` 是成员表里的短名（有称呼用称呼，没有用名字，重名加 `#2`）。完整 ID 只在成员表里。
 - 消息按顺序，只放它还没看到的、不是它自己说的；叫它的那句自然在最后。
 - 至多 20 条、4000 字，多的写 `<more count>`；叫它的那句不截，超过 2 万字才截并说怎么读全文。
-- @ 只认 `<at name="Mio"/>`（kumo，2026-12-06：给模型用名字，不用 ID）：name 在这个 Ir 里唯一（称呼唯一；没称呼用名字，重名加 `#2`），Ir 进出时和 Satori 的 `<at id>` 互转；ID 照旧是 `agent:<会话>`，存储里不变。纯文本 `@` 只是字。名字查不到：`ir` 发话被拒并列出现有名字；回复里写了纯文本 `@成员名`：不叫人，下次 `<iridium>` 提醒一行。引用 `<quote id>`。
+- @ 两种写法到处都认（kumo，2026-12-06）：Satori 的 `<at id="agent:<会话>"/>`（网页、应用、CLI 用）和 `<at name="Mio"/>`，agent 用 `ir` 发的话和它的回复里也是。教给 agent 的只有 name 一种，系统提示规则里一句；给 agent 看的永远是 name，`<author>` 只有 name。name 在这个 Ir 里唯一（有称呼用称呼，没有用名字，重名加 `#2`，按进频道早晚）。`ir` 发的话存成 `<at id>`；回复照写的存。`<at name>` 查不到人、`<at id>` 不是成员：`ir` 发话被拒（422 `no_such_member`），列出现有名字。agent 写纯文本 `@成员名` 不叫人，下次 `<iridium>` 提醒一行。人和应用写的纯文本 `@称呼` 仍然叫人（网页、CLI 的输入框这样写）。引用 `<quote id>`。
 - 正文只转义 `<`、`&`（Satori）。
-- `<members>`、频道名：账上没有或变了才给。`<todo>`：第一次给，隔 10 次叫起再提一次，做了不提。
-- 自己造的元素：`<iridium>` `<changed>` `<todo>` `<members>` `<member>` `<more>` `<work>`，`<channel>` 上的 `ir`。
+- `<members>`、频道名：账上没有或变了才给。成员表是频道自己的成员（agent、单独一行的人、`<应用>/*` 行里批准过的登录），加上说过话但不在表里的人（“所有人”那行里的人），给过的记在账上。频道名是新的时带 `named-by`：谁起的，按成员表里的名字（kumo，2026-12-06：agent 能改任何频道的名，人起的也能改）。`<todo>`：第一次给，隔 10 次叫起再提一次，做了不提。
+- 自己造的元素：`<iridium>` `<changed>` `<todo>` `<members>` `<member>` `<more>`，`<channel>` 上的 `named-by`、`ir`。
 
 ### 五个时机
 
@@ -89,19 +90,22 @@
 
 两层，和话的两层对应：
 
-- 会话的账：系统提示各节版本、名字和称呼、角色模型模式、待办提过几次。
-- 频道的账（每个频道一份）：给过的成员表、频道名、读到第几条、待办提过几次。
+- 会话的账：系统提示到哪次改动（`prompts/changes.json`）、名字和称呼、角色模型模式、角色说明和记忆的哈希、叫起次数、待办提过几次、等着下次说的提醒。
+- 频道的账（每个频道一份）：给到哪个进程、给过的成员表（哈希和表外的人）、频道名、叫起次数、待办提过几次。读到第几条是成员自己的（`channel_members.seen`），不在账上，压缩、重启也不动。
+
+存在库里（`ledgers` 表，迁移 69）。升级时已有的会话各记一份“系统提示是旧的”的账：第一次叫起收到全部 `<changed>`，成员表重给。之后新开的会话没有账，第一次叫起时记下，不说 `<changed>`。
 
 每次送 2、3、5 前拿账和现在比，只给不同的。
 
 | 来源 | 情况 | 结果 |
 | --- | --- | --- |
 | 系统 | 版本更新，提示改了 | `<iridium><changed reason>`：只说和它有关的那条，原因取自仓库里改提示时写的一句 |
-| 系统 | 进程重启 | 系统提示重给；频道的账清掉。Codex 例外：续接的会话沿用开头那份系统提示（`developerInstructions`），改了的只能靠 `<changed>` |
+| 系统 | 进程重启 | 系统提示重给；频道的账按进程号作废（账上记着给的是哪个进程，和现在的不同就当没给过，通知晚到也不怕）。Codex 例外：续接的会话沿用开头那份系统提示（`developerInstructions`），改了的只能靠 `<changed>` |
 | 系统 | 上下文压缩 | 频道的账清掉（系统提示挂在进程上，压缩不动它） |
 | 人为 | 它的角色、模型、模式、记忆被人改了 | `<iridium><changed>` |
 | 人为 | 谁改了名字、称呼；成员进出 | 那些频道的 `<members>` 重给 |
-| 人为 | 频道改名 | `<channel name>` 是新的 |
+| 人为 | 频道改名 | `<channel name named-by>` 是新的 |
+| 自己 | 自己改称呼、角色说明，自己记的记忆 | 记到账上，不再告诉它 |
 
 压缩：四种 agent 压缩时 Ir 都收到 `NoticeCompacted`；Claude 的摘要在它的记录里读得到，只拿来统计压缩后还剩多少，不拿来判断。
 
@@ -109,26 +113,27 @@
 
 ```
 Satori 层（Identity、Channels、Records）
-   │ Facts：频道、成员、消息、名字
+   │ Facts：成员表、频道名和谁起的、会话自己的事实
 中间层 relay
    ├─ route：谁叫的、工作频道（WorkChannel）
    ├─ Ledger：会话的账、频道的账（Get、Put、Reset）
-   └─ Composer：System(self)；Iridium(会话的账, 现在)；Channel(频道的账, 事实, 这次)
-   │ 每段 {种类, 节: [{名字, 文字, 字数}]}
+   └─ Composer：Iridium(这次要说的)；Channel(这次要说的)；系统提示 assemble.System(self)
+   │ 每段 {种类, 节: [{名字, 文字}]}，字数记账时算
 驱动层（每种 agent 一个）
    ├─ 系统提示怎么挂：Claude、pi append-system-prompt；Codex developerInstructions；dsh 它自己的文件
    ├─ 输入怎么送：插进当前回合，或排队等回合结束
-   └─ 压缩、重启：通知中间层 → Ledger.Reset
+   └─ 压缩、重启：通知中间层（NoticeCompacted、NoticeStarted）→ Ledger
 ```
 
-- 跨 Ir：频道在哪台，哪台拼频道的话、记频道的账；跑它的那台拼系统提示和 Ir 的话、记会话的账。压缩、重启的通知由跑它的那台转过去。
-- `prompts/texts/` 109 个碎片合成：系统提示 5 个模板、Ir 的话 1 个、频道的话 1 个。
+代码：`internal/relay/words.go`（Facts、Composer、账的比较）、`internal/ctx/ledger`（账的类型和接口）、`internal/store/ledger.go`（库里的账）、`internal/ctx/assemble`（拼）、`internal/prompts/templates/*.tmpl`（字）、`internal/server/inputs.go`（Facts 的实现）。只有 `assemble` 能引 `prompts`（boundary_test）。
+
+- 跨 Ir：频道在哪台，哪台拼频道的话、记频道的账（`<channel ir="那台">`）；跑它的那台拼系统提示和 Ir 的话、记会话的账（`relay.IridiumFor` 加在收到的频道的话前面）。压缩、重启的通知由跑它的那台转过去。
+- `prompts/texts/` 109 个碎片合成 8 个模板文件：`self` `glossary` `rules` `ir` `profile`（role、memory）、`iridium`、`channel`、`lines`（附件、拒绝的说明）。
 
 ### 记账
 
-- 注入单按段、按节记：名字、字数，加总字数和全文。
-- 网页“上下文”窗口每份标总字数，展开看每节。
-- 用量页加一列：给 agent 的说明多少字（按会话、按天）。
+- 注入单按段、按节记：名字、字数，加总字数和全文（`assemble.Record`）。旧的注入单照样读得出全文。
+- 网页“上下文”窗口每份标总字数，展开看每段每节。
 
 ## 和现在比
 
@@ -146,3 +151,59 @@ Satori 层（Identity、Channels、Records）
 | 待办 | 每次叫起都单独一块重复 | 称呼在 `<iridium>`、标题在 `<channel>`，各一行，第一次和隔 10 次各提一次 |
 | 改角色、版本更新 | 不说 | `<iridium><changed>`，跟着下一份输入，不管哪个频道 |
 | 记账 | 片段名和哈希 | 每节名字和字数，网页可看 |
+
+## 删掉的、合并的（kumo 2026-12-06 批准的清单）
+
+删掉：
+
+- `<work>` 和所有在干活、活动的行；不再有“正在做”那一行。
+- `channel.context.again`（`-id`）：“回到频道 …”。
+- 消息后面挂的 `title.none-channel` / `title.now-channel`。
+- `channel.context.recv`：它的唤醒条件。
+- `profile-image`：谁换了头像。
+- 在哪、离开、跨 Ir 的说明句（place / away / linked）。
+- 系统提示里的频道列表（`self.channels`、`channel-line`、`channel-quiet`）。
+- `self.before` / `before-line`：以前做过什么。
+- `channel.context.scripts`。
+- 未读的按回合列法（turn、answered、listed、skipped、full），换成 `<message>`，最多 20 条，多的写 `<more count>`。
+- 撤回、编辑消息后再告诉 agent（`recalled`、`edited`），以及给别的 agent 看的资料变动（头像、角色说明）。
+- 跟着上面没了的：`prompts/texts/` 整个目录和它的加载、`assemble` 里的策略（`policy`、`strategy`）、`ids`、`split`；`profile_told` 表不再用（表留着）。
+
+合并：
+
+- `rule-*` → 系统提示 `<rules>`。
+- Commands 块（pull、react）→ 系统提示 `<ir>` 里一行。
+- 旁听的说明 → `<rules>` 一句（没叫你的是背景）。
+- rename、todo-title、todo-both → `<iridium><todo>`（称呼）和 `<channel><todo>`（标题）。
+- profile-name → 成员表重给。
+- message.tag、channel.message、line、quote → `<author>` 和 `<quote id>`。
+- “## Title” 一节 → 标题的 todo。
+
+留下：
+
+- `<self>`（是谁、驱动目录、语言）。
+- `<ir>`（ir 怎么用、文件链接、凭据、Bot），自动模式那一行只在自动模式。
+- `<memory>`：最新 10 条，多的写“还有 N 条”。
+- `<role>`。
+- `ir` 发话的拒绝和回执（时机 4）。
+- 存了凭据：`<iridium>` 里一行事件。
+
+## 量（改后）
+
+`internal/ctx/assemble` 的典型样例（testdata/typical.*.golden；改前同一样例 3910 / 2170 字）：
+
+| 种类 | 改前（主实例平均） | 改后（样例） |
+| --- | --- | --- |
+| 系统提示 | 5620 | 2715 |
+| 第一次叫起（成员表、标题待办） | 约 2000 | 581 |
+| 之后的叫起 | 188 | 145 |
+
+## 和设计不同、没做的
+
+- 人和应用写的纯文本 `@称呼` 仍然叫人：网页和 CLI 的输入框发的是 `@称呼` 文本，不是 `<at id>`。只有 agent 的纯文本 `@` 不叫人。
+- 回合里的回复照写的存（`<at name>` 不转 `<at id>`）；只有 `ir` 发的话转。
+- 读到第几条不在账上（`channel_members.seen`），压缩、重启不动；只重给成员表和频道名。
+- 时机 5 的“额度恢复”“重启后接着做”：Ir 现在没有这两个触发，只备好了事件（`assemble.QuotaBack`、`Resumed`）和送法（`relay.Tell`）。
+- 纯文本 @ 的提醒只给本机跑的会话。
+- 表情：`<message><author/><quote id/>表情</message>`，没有 id。
+- 转给网页的合并转发（`block.list`）里，消息照旧写成字：`<at>` 写成 `@名字`，引用不带。

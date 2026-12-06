@@ -1,1 +1,0 @@
-[answering #{{seq}} {{who}}: 

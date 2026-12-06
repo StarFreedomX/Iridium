@@ -149,7 +149,7 @@ func TestFarMember(t *testing.T) {
 		}
 	})
 	b.send("web", ch, api.Send{Text: "@" + nick + " ping"})
-	b.waitSaid("web", ch, "@"+nick, "ok:", "ping")
+	b.waitSaid("web", ch, "ok: #", `<at name="`+nick+`"/> ping`)
 	cs, err := a.s.st.TurnCalls(far, <-turns)
 	if err != nil || len(cs) != 1 || cs[0].Ir == "" || cs[0].Channel != ch || cs[0].Seq == 0 {
 		t.Fatalf("A's call: %+v %v", cs, err)
@@ -258,7 +258,7 @@ func TestFarAgentIr(t *testing.T) {
 	a.wantSat(422, "agent-in:"+far, "message.create", map[string]any{"channel_id": ch, "content": "lost"}, nil)
 	b.send("web", ch, api.Send{Text: "@" + nick + " HOLD"})
 	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
-		if c, ok := a.s.route.Working(far); ok && c.Ir != "" {
+		if c, ok := a.s.route.WorkChannel(far); ok && c.Ir != "" {
 			break
 		}
 		if time.Now().After(deadline) {
@@ -329,7 +329,7 @@ func TestFarUsageCounted(t *testing.T) {
 	}
 	far, nick := ms.Members[i].Session, ms.Members[i].Call
 	b.send("web", ch, api.Send{Text: "@" + nick + " ping"})
-	b.waitSaid("web", ch, "@"+nick, "ok:", "ping")
+	b.waitSaid("web", ch, "ok:", `<at name="`+nick+`"/> ping`)
 	whose := a.s.drivenFor(far)
 	if ls := a.s.links.List(); len(ls) != 1 || whose != "link:"+ls[0].ID {
 		t.Fatalf("run for %q", whose)

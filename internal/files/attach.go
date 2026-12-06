@@ -35,11 +35,7 @@ func (s *Service) Message(session, text string, refs []string) (string, []agent.
 		if strings.ContainsAny(p, "`\n") {
 			return "", nil, fmt.Errorf("%w: attachment %s has a backquote or newline in its path", ErrBad, r)
 		}
-		line, err := assemble.Attachment(p)
-		if err != nil {
-			return "", nil, err
-		}
-		lines = append(lines, line.String())
+		lines = append(lines, assemble.Attachment(p))
 		info, err := s.Info(p)
 		if err != nil {
 			return "", nil, fmt.Errorf("attachment %s: %w", r, err)

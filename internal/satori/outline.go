@@ -3,6 +3,7 @@ package satori
 import (
 	"context"
 	"encoding/json"
+	"github.com/kumoSleeping/iridium/internal/ctx/assemble"
 	"strconv"
 	"strings"
 
@@ -129,7 +130,9 @@ func (s *Service) blockOutline(_ context.Context, c Caller, body []byte) (any, e
 		case api.BlockKindUser:
 			flush()
 			text := b.Text
-			if channel.Given(text) {
+			if words, ok := assemble.Calling(text); ok {
+				text = words // a channel's: the words of the message that called it
+			} else if channel.Given(text) {
 				text, _, _ = strings.Cut(text, "\n") // a channel's message: its words, not the context
 			}
 			cur = &api.OutlineTurn{At: b.At, End: b.At, Time: b.Time, From: b.From, Asked: s.b.Mask(head(text))}

@@ -326,8 +326,8 @@ func (d Data) encode() string {
 
 // Member is a member of a channel. Session: the agent's session, if it is one; Nick, the nick
 // that agent chose, the same in every channel ("" none). Name, Call: the name Iridium gives it
-// and what calls it in the channel (deliver.Calls), as Named has them (Members leaves them
-// empty).
+// and what calls it (its name in this Iridium, unique: Names), as Named has them (Members leaves
+// them empty).
 type Member struct {
 	store.ChannelMember
 	Session string
@@ -367,6 +367,12 @@ type Service struct {
 	// PersonNamed, if set: a person or an app of this Iridium goes by name (its login's or its
 	// app's name), which no agent may then take as its nick.
 	PersonNamed func(name string) bool
+
+	// names: Names' answer, of the index namesIx, at namesAt.
+	nmu     sync.Mutex
+	names   map[string]string
+	namesIx *index
+	namesAt time.Time
 
 	mu    sync.Mutex
 	locks map[string]*sync.Mutex // a channel's message is changed by one at a time
@@ -571,27 +577,72 @@ func (s *Service) Shown(session string) string {
 	return cmp.Or(s.Nick(session), s.Name(session), "agent")
 }
 
-// Named are channel's members (Members), each agent with its name and what calls it there
-// (deliver.Calls: its nick, its name where no other agent of the channel goes by it, else its
-// user id).
+// Named are channel's members (Members), each agent with its name and what calls it (Call: the
+// name it goes by in this Iridium, unique in it: Names).
 func (s *Service) Named(channel string) ([]Member, error) {
 	ms, err := s.Members(channel)
 	if err != nil {
 		return nil, err
 	}
-	var ns []deliver.Named
-	var at []int
+	names := s.Names()
 	for i, m := range ms {
 		if m.Agent() {
 			ms[i].Name = s.Name(m.Session)
-			ns = append(ns, deliver.Named{Session: m.Session, Nick: m.Nick, Name: ms[i].Name})
-			at = append(at, i)
+			ms[i].Call = cmp.Or(names[m.Session], ms[i].Shown())
 		}
 	}
-	for j, c := range deliver.Calls(ns) {
-		ms[at[j]].Call = c
-	}
 	return ms, nil
+}
+
+// namesFor is how long Names keeps what it found: names change with roles and models, which do
+// not tell the channels.
+const namesFor = time.Second
+
+// Names are the names the agents of this Iridium's channels go by, by session (docs/inputs.md):
+// each its nick, else its name, made unique with #2, #3… (deliver.Unique), the one that joined a
+// channel first keeping its own.
+func (s *Service) Names() map[string]string {
+	s.nmu.Lock()
+	defer s.nmu.Unlock()
+	ix := s.members()
+	if s.names != nil && s.namesIx == ix && time.Since(s.namesAt) < namesFor {
+		return s.names
+	}
+	first := map[string]int64{}
+	for _, rows := range ix.rows {
+		for _, r := range rows {
+			if id, ok := store.SessionOfMember(r.Member); ok {
+				if at, seen := first[id]; !seen || r.Joined < at {
+					first[id] = r.Joined
+				}
+			}
+		}
+	}
+	ids := make([]string, 0, len(first))
+	for id := range first {
+		ids = append(ids, id)
+	}
+	slices.SortFunc(ids, func(a, b string) int { return cmp.Or(cmp.Compare(first[a], first[b]), cmp.Compare(a, b)) })
+	ns := make([]deliver.Named, len(ids))
+	for i, id := range ids {
+		ns[i] = deliver.Named{Session: id, Nick: s.Nick(id), Name: s.Name(id)}
+	}
+	out := make(map[string]string, len(ids))
+	for i, n := range deliver.Unique(ns) {
+		out[ids[i]] = n
+	}
+	s.names, s.namesIx, s.namesAt = out, ix, time.Now()
+	return out
+}
+
+// NamedAs is the session of the agent that goes by name in this Iridium (any case), if one does.
+func (s *Service) NamedAs(name string) (string, bool) {
+	for id, n := range s.Names() {
+		if strings.EqualFold(n, name) {
+			return id, true
+		}
+	}
+	return "", false
 }
 
 // Call is what calls session's agent in channel ("@" and it; Named), its user id where it is
@@ -603,7 +654,10 @@ func (s *Service) Call(channel, session string) string {
 			return m.Call
 		}
 	}
-	return deliver.IDCall(session)
+	if n := s.Names()[session]; n != "" {
+		return n
+	}
+	return s.Shown(session)
 }
 
 // Members are channel's members; ErrChannel if channel is none. One whose people nobody set
@@ -706,10 +760,12 @@ func (s *Service) input(session string, b api.Block) string {
 	return b.Input
 }
 
-// Given: text is what an agent was given of a channel (assemble.ChannelTurn or ChannelOverhear):
-// the words under their number with the channel's context, or an overheard live message.
+// Given: text is what an agent was given by Iridium (docs/inputs.md: Iridium's words, a
+// channel's), or, before 0.2.112, the words under their number with the channel's context, or an
+// overheard live message.
 func Given(text string) bool {
-	return (strings.HasPrefix(text, "#") && strings.Contains(text, "\n<channel-context")) ||
+	return strings.HasPrefix(text, "<iridium>") || strings.HasPrefix(text, "<channel ") ||
+		(strings.HasPrefix(text, "#") && strings.Contains(text, "\n<channel-context")) ||
 		strings.HasPrefix(text, "<channel-overhear>")
 }
 

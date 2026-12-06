@@ -18,8 +18,8 @@ import (
 //	<iridium:relay channel name seq/>
 //
 // which channel and the number of the message that called it, to go there. Only the standard
-// forward and those plain attributes: what else Iridium gave (its standing words, the lines of
-// its <channel-context>) is the internal interface's, the session's injections (kumo, 2026-11-26:
+// forward and those plain attributes: what else Iridium gave (its <iridium> words, the members
+// table, its to-dos) is the internal interface's, the session's injections (kumo, 2026-11-26:
 // the standard interface and the internal one kept apart). A client that knows only Satori sees
 // the forward.
 const elRelay = Adapter + ":relay"
@@ -88,6 +88,34 @@ func AtWords(text string, nick func(session string) string) string {
 			return Plain([]Element{atNick(els[0], nick)}, nil)
 		})
 	})
+}
+
+// MapAts is text with each <at> written in it (outside code) as f writes it.
+func MapAts(text string, f func(e Element) string) string {
+	if !strings.Contains(text, "<at") {
+		return text
+	}
+	return outsideCode(text, func(s string) string {
+		return atTag.ReplaceAllStringFunc(s, func(tag string) string {
+			els := Parse(tag)
+			if len(els) != 1 || els[0].Type != "at" {
+				return tag
+			}
+			return f(els[0])
+		})
+	})
+}
+
+// SplitAts is text cut at the <at> written in it (outside code): words, tag, words, tag… (an
+// even index is words, an odd one a tag), for one who writes the words and the tags apart.
+func SplitAts(text string) []string {
+	if !strings.Contains(text, "<at") || strings.Contains(text, "\x00") {
+		return []string{text}
+	}
+	cut := outsideCode(text, func(s string) string {
+		return atTag.ReplaceAllStringFunc(s, func(tag string) string { return "\x00" + tag + "\x00" })
+	})
+	return strings.Split(cut, "\x00")
 }
 
 // Ats are the <at> elements written in text, outside code, in order: whom its words name the

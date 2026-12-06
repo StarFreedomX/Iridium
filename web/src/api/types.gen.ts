@@ -1833,8 +1833,8 @@ export interface MemberPatch {
 }
 /**
  * Injection is what an agent was given once (docs/channels.md "可追溯"): for message Seq of
- * its channel, as input Input, at At (ms); Record says where each part of it came from
- * (assemble.Record: the fragment and its hash, the values its slots took, the messages cited).
+ * its channel, as input Input, at At (ms); Record is what it was (assemble.Record, docs/inputs.md
+ * "记账": each part's kind and sections with their characters, the whole count and text).
  */
 export interface Injection {
   id: number /* int64 */;

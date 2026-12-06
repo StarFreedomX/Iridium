@@ -397,11 +397,11 @@ func (m *Manager) SetCreated(f func(ctx context.Context, id string, req api.NewS
 
 // SetSelf has f say what a session's agent is told of itself in its system prompt
 // (assemble.Self), at each start of its process.
-func (m *Manager) SetSelf(f func(id string) *assemble.Self) { m.selfOf.Store(&f) }
+func (m *Manager) SetSelf(f func(id string) assemble.Self) { m.selfOf.Store(&f) }
 
-func (m *Manager) self(id string) *assemble.Self {
+func (m *Manager) self(id string) assemble.Self {
 	if f := m.selfOf.Load(); f != nil {
 		return (*f)(id)
 	}
-	return nil
+	return assemble.Self{Name: "agent", IR: true}
 }

@@ -74,6 +74,20 @@ func (s *Service) forApp(app, session, content string) string {
 	if strings.Contains(content, "@") {
 		content = WithAts(content, s.named(session))
 	}
+	// An agent's <at name/> (docs/inputs.md "@"): by the id of whom it names, as a platform's.
+	if strings.Contains(content, "&lt;at name=") || strings.Contains(content, "<at name=") {
+		ms := s.named(session)
+		content = MapAts(content, func(e Element) string {
+			if e.Attr("id") == "" {
+				for _, m := range ms {
+					if strings.EqualFold(m.Name, e.Attr("name")) {
+						return String([]Element{Tag("at", []string{"id", m.ID, "name", m.Name})})
+					}
+				}
+			}
+			return String([]Element{e})
+		})
+	}
 	return strings.ReplaceAll(content, `<at id="`+Escape(app)+`/`, `<at id="`)
 }
 

@@ -74,7 +74,7 @@ func TestWordsWhereCalled(t *testing.T) {
 	t.Parallel()
 	l, ch, second := two(t)
 	_, r := l.send("web", ch, api.Send{Text: "@claude2 over there"})
-	reply := fmt.Sprintf("ok: #%d: @claude2 over there", r.Seq)
+	reply := fmt.Sprintf("ok: #%d: <at name=\"claude2\"/> over there", r.Seq)
 	l.waitSaid("web", ch, reply)
 	l.idle(second)
 	l.settled(second)

@@ -1,1 +1,0 @@
-- React: `ir api reaction.create channel_id={{channel}} message_id=<n> emoji=👍` (shown as `#<n> [who reacted 👍 to: …]`)

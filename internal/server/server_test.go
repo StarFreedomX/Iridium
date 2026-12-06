@@ -209,13 +209,13 @@ func TestTurnOverHTTP(t *testing.T) {
 			t.Fatalf("no reply on the stream; last state %+v", last)
 		}
 	}
-	// What the agent was given is a channel's turn: the words under their number, then the
-	// channel's context. The fake agent answers "ok: " and all of it.
+	// What the agent was given is a channel's words (docs/inputs.md), the message under its
+	// number. The fake agent answers "ok: #<n>: " and its words.
 	page := pageAt(t, c, base, id)
-	if len(page.Blocks) != 2 || page.Blocks[0].From != "Iridium" || !strings.HasPrefix(page.Blocks[0].Text, "#1: hello\n") || !strings.Contains(page.Blocks[0].Text, "<channel-context>") || page.End != last.End {
+	if len(page.Blocks) != 2 || page.Blocks[0].From != "Iridium" || !strings.Contains(page.Blocks[0].Text, "<channel id=") || !strings.HasSuffix(page.Blocks[0].Text, `<message id="1"><author name="Iridium"/>hello</message>`+"\n</channel>") || page.End != last.End {
 		t.Fatalf("page: %+v", page)
 	}
-	reply := "ok: " + page.Blocks[0].Text
+	reply := "ok: #1: hello"
 	if draft.String() != reply || !gotList || !gotBad || last.End == 0 {
 		t.Errorf("draft %q, want %q, list %v, bad key told %v, end %d", draft.String(), reply, gotList, gotBad, last.End)
 	}
@@ -273,7 +273,7 @@ func TestTurnOverHTTP(t *testing.T) {
 	if n == "" || n == "1" {
 		t.Fatalf("\"again\" in the channel under %q: %+v", n, said.Data)
 	}
-	if after.Blocks[0].From != "Iridium" || !strings.HasPrefix(after.Blocks[0].Text, "#"+n+": again") || after.Blocks[1].Text != "ok: "+after.Blocks[0].Text {
+	if after.Blocks[0].From != "Iridium" || !strings.HasSuffix(after.Blocks[0].Text, `<message id="`+n+`"><author name="Iridium"/>again</message>`+"\n</channel>") || after.Blocks[1].Text != "ok: #"+n+": again" {
 		t.Errorf("after, \"again\" being #%s: %+v", n, after.Blocks)
 	}
 	// An agent's ir in another session: its session is not in this channel, and it does not

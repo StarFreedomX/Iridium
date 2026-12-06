@@ -1,3 +1,0 @@
-
-
-Channel {{channel}} title: "{{title}}"

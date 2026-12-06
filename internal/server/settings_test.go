@@ -62,7 +62,7 @@ func TestSettings(t *testing.T) {
 		t.Errorf("new session's mode %q, want plan", ss.Mode)
 	}
 	// Its agent is told the user's language.
-	if b, err := os.ReadFile(filepath.Join(state, "hold", agent, "system-prompt.md")); err != nil || !strings.Contains(string(b), "- User's language: Chinese\n") {
+	if b, err := os.ReadFile(filepath.Join(state, "hold", agent, "system-prompt.md")); err != nil || !strings.Contains(string(b), ` language="Chinese"/>`) {
 		t.Errorf("system prompt %q %v", b, err)
 	}
 

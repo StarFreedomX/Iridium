@@ -22,6 +22,9 @@ const (
 	NoticeError     NoticeKind = "error"    // the agent process ended badly: Text says how
 	NoticeStatus    NoticeKind = "status"   // the lamp changed to Status
 	NoticeCompacted NoticeKind = "compacted"
+	// NoticeStarted: the agent's process started (new or again), given its system prompt anew
+	// unless Kept (docs/inputs.md "账").
+	NoticeStarted NoticeKind = "started"
 	// NoticeTaken: input Text is given to the agent now, told before it is written: what the
 	// agent says after this notice may answer it, what it said before may not.
 	NoticeTaken NoticeKind = "taken"
@@ -57,6 +60,8 @@ type Notice struct {
 	// Before, After on NoticeUserRecorded: byte offsets [Before, After) of the user block in the
 	// session's transcript, used to bound the settled prior work and start the next carrier's work.
 	Before, After int64
+	// Kept, on NoticeStarted: the agent resumed keeping the system prompt it began with.
+	Kept bool `json:",omitempty"`
 	// Asked: a compaction you asked for (/compact), not the agent's own as its context ran full.
 	Asked bool
 	// Failed, at a turn's end: why it failed, as its agent said (agent.TurnFailed); "" it did not.

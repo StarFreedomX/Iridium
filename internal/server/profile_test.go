@@ -2,7 +2,6 @@ package server
 
 import (
 	"encoding/json"
-	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -76,21 +75,21 @@ func TestProfileCards(t *testing.T) {
 	if self.Nick != "tester" || self.Persona != "runs the tests, changes no code" {
 		t.Errorf("told of itself: %+v", self)
 	}
-	in, err := assemble.System(assemble.Where{Self: self})
-	if err != nil || !strings.Contains(in.String(), "- Nick: tester\n") || !strings.Contains(in.String(), "ir api internal/remember") {
-		t.Errorf("the system prompt: %v\n%s", err, in.String())
+	in := assemble.System(self)
+	if !strings.Contains(in.String(), `nick="tester"`) || !strings.Contains(in.String(), "internal/remember") || !strings.Contains(in.String(), "<role>\nruns the tests, changes no code\n</role>") {
+		t.Errorf("the system prompt:\n%s", in.String())
 	}
 }
 
-// What changed of the cards since an agent was last told goes with its next message, not the
-// standing words again (docs/channels.md "资料变了怎么告诉 agent").
+// What changed of an agent since it was last told goes with its next call (docs/inputs.md "账"):
+// its nick and its role's words, which a person changed, in Iridium's words; the members table
+// again for the name; another's persona never; its own change not told back.
 func TestProfileChangesTold(t *testing.T) {
 	t.Parallel()
 	l, ch, second := two(t)
 	l.wantSat(200, "web", "message.create", map[string]any{"channel_id": ch, "content": "@claude2 one"}, nil)
 	given(t, l, second, 1)
 	l.want(200, "web", "PATCH", "/v1/internal/members/claude2", map[string]any{"nick": "tester"}, nil)
-	// A persona: its own it is told of whole, another's never (otae, 2026-11-21).
 	l.want(200, "web", "PATCH", "/v1/internal/members/claude", map[string]any{"persona": "another's ways"}, nil)
 	l.want(200, "web", "PATCH", "/v1/internal/members/tester", map[string]any{"persona": "short answers\nno guesses"}, nil)
 	// Its own change it is not told of.
@@ -101,24 +100,16 @@ func TestProfileChangesTold(t *testing.T) {
 	if err := json.Unmarshal([]byte(rows[0].Record), &rec); err != nil {
 		t.Fatal(err)
 	}
-	var got []string
-	personas := 0
-	for _, part := range rec.Parts {
-		for _, r := range part.Refs {
-			if r.Kind == "profile" && r.ID == "persona" {
-				personas++
-			}
-		}
-		if strings.HasPrefix(part.Source, "prompts:channel.context.profile") {
-			got = append(got, strings.TrimPrefix(part.Source, "prompts:channel.context.")+":"+part.Values["who"]+">"+part.Values["to"])
+	for _, want := range []string{`<changed reason="your nick is tester">`, `<changed reason="a person changed your role">`, "short answers\nno guesses", `<member name="tester" id="agent:` + second + `"/>`} {
+		if !strings.Contains(rec.Text, want) {
+			t.Errorf("no %q in:\n%s", want, rec.Text)
 		}
 	}
-	slices.Sort(got)
-	if strings.Join(got, " ") != "profile-name:claude2>tester profile-persona:> profiles:>" || personas != 1 {
-		t.Errorf("told of: %q", got)
+	if strings.Contains(rec.Text, "another's ways") || strings.Contains(rec.Text, "avatar") {
+		t.Errorf("told of another's persona or its own face:\n%s", rec.Text)
 	}
-	if rec.Full {
-		t.Errorf("the standing words given again for a card's change")
+	if len(rec.Parts) != 2 || rec.Parts[0].Kind != assemble.KindIridium || rec.Parts[1].Kind != assemble.KindChannel {
+		t.Errorf("parts: %+v", rec.Parts)
 	}
 }
 
@@ -211,10 +202,9 @@ func TestRolePersona(t *testing.T) {
 		t.Errorf("an effort of the role's: %q", st.Effort)
 	}
 	self := l.s.selfText(two)
-	in, err := assemble.System(assemble.Where{Self: self})
-	text := in.String()
-	if err != nil || !strings.Contains(text, "- Persona (your own words): only sure findings\nverdict first\n") {
-		t.Errorf("the system prompt: %v\n%s", err, text)
+	text := assemble.System(self).String()
+	if !strings.Contains(text, "<role>\nonly sure findings\nverdict first\n</role>") {
+		t.Errorf("the system prompt:\n%s", text)
 	}
 	// 更新角色: the card comes back, the model does not; the role's name stays.
 	l.want(200, "web", "PATCH", "/v1/internal/members/agent:"+two, map[string]any{"persona": "be kind"}, nil)

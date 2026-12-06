@@ -58,27 +58,28 @@ func TestSendJoinsTurn(t *testing.T) {
 		t.Fatalf("join: %+v", r)
 	}
 	t.Setenv("IRIDIUM_SESSION", other)
-	// What calls it there: two agents of one name and no nick, so its user id (agent:<session>).
+	// What calls it there: two agents of one name and no nick, each by its name unique in the
+	// Iridium (the one there first as it is, the other with #2; docs/inputs.md).
 	nick := ""
 	for _, l := range strings.Split(ir("api", "GET", "internal/channels/"+ch+"/members", "--pick", "members.session,members.call").out, "\n") {
 		if c := strings.Split(l, "\t"); len(c) == 2 && c[0] == sid {
 			nick = c[1]
 		}
 	}
-	if nick != "agent:"+sid {
+	if nick != "Fake 1" {
 		t.Fatalf("the channel's agent is called by %q", nick)
 	}
 	if r := person(t, "api", "message.create", "channel_id="+ch, "_data.text=@"+nick+" seven HOLD"); r.code != 0 {
 		t.Fatalf("a person's: %+v", r)
 	}
 	// Said in the channel: what it had not read of it is printed, with no wait.
-	if r := ir("api", "message.create", "channel_id="+ch, "_data.text=@"+nick+" eight"); r.code != 0 || !strings.Contains(r.out, "one HOLD") {
+	if r := ir("api", "message.create", "channel_id="+ch, `_data.text=<at name="`+nick+`"/> eight`); r.code != 0 || !strings.Contains(r.out, "one HOLD") {
 		t.Errorf("an agent's: %+v", r)
 	}
 	if q := queue(); len(q) != 0 {
 		t.Errorf("an agent's message waits: %q", q)
 	}
-	if want, r := answered(t, ch, "@"+nick+" eight"), ir("api", "GET", "internal/sessions/"+sid, "--wait"); r.code != 0 || !strings.HasPrefix(r.out, want+"\n") {
+	if want, r := answered(t, ch, "@"+nick+" eight"), ir("api", "GET", "internal/sessions/"+sid, "--wait"); r.code != 0 || !strings.HasPrefix(strings.ReplaceAll(r.out, `<at name="`+nick+`"/>`, "@"+nick), want+"\n") {
 		t.Errorf("the turn an agent's joined: %+v, not %q", r, want)
 	}
 	if r := ir("api", "message.list", "channel_id="+ch); !strings.Contains(r.out, ": @"+nick+" seven HOLD") {

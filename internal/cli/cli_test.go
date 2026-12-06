@@ -328,7 +328,7 @@ func TestAgentCommands(t *testing.T) {
 		t.Fatalf("the agent's session is the channel %s", ch)
 	}
 	prompt, err := os.ReadFile(filepath.Join(cfg.StatePath(), "hold", full, "system-prompt.md"))
-	if err != nil || !strings.Contains(string(prompt), "Hosted by Iridium.") || !strings.Contains(string(prompt), "ir api [METHOD]") {
+	if err != nil || !strings.HasPrefix(string(prompt), `<self id="agent:`+full+`"`) || !strings.Contains(string(prompt), "ir api [METHOD]") {
 		t.Errorf("system prompt %q %v", prompt, err)
 	}
 
@@ -441,8 +441,8 @@ func TestAgentCommands(t *testing.T) {
 	if r := ls(); !strings.Contains(r.out, cid) {
 		t.Errorf("channel.list after it came back: %+v", r)
 	}
-	// A name, run in a session that is a member of it: the agent's, cleaned, for a channel that
-	// has none; never over the user's.
+	// A name, run in a session that is a member of it: the agent's, cleaned; over the user's too
+	// (kumo, 2026-12-06: an agent renames any channel it manages).
 	t.Setenv("IRIDIUM_SESSION", full)
 	if r := ir("api", "channel.update", "channel_id="+cid, "data.name=「会话命名」。"); r.code != 0 {
 		t.Errorf("data.name: %+v", r)
@@ -458,11 +458,10 @@ func TestAgentCommands(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("IRIDIUM_SESSION", full)
-	// An agent's name for a channel that has one is let be, with no error.
 	if r := ir("api", "channel.update", "channel_id="+cid, "data.name=agent's"); r.code != 0 {
 		t.Errorf("a name over the user's: %+v", r)
 	}
-	if r := ls(); !strings.Contains(r.out, ch+"\tmine\t") {
+	if r := ls(); !strings.Contains(r.out, ch+"\tagent's\t") {
 		t.Errorf("channel.list after a name over the user's: %+v", r)
 	}
 	if r := ir("api", "internal/sessions/ffffffff", "--wait"); r.code != 1 || !strings.Contains(r.err, "no such session") {

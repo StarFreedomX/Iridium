@@ -1,1 +1,0 @@
-- Numbers: `#123` is message 123 of this channel. A GitHub pull request is `owner/repo#123` or its full address, never a bare `#123`.

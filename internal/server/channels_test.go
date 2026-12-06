@@ -213,21 +213,22 @@ func TestChannelOfSeveral(t *testing.T) {
 		t.Errorf("the second agent was given: %+v", p.Blocks)
 	}
 
-	// Named: it gets the words under their number and what it has not seen, each message once,
-	// and is told which channel this is and how it speaks there. What it says in its turn is
-	// in its record, and said in this one for it.
+	// Named: it gets the channel's words (docs/inputs.md): the members, what it has not seen,
+	// each message once, the one that calls it last. What it says in its turn is in its record,
+	// and said in this one for it.
 	code, r = l.send("web", ch, api.Send{Text: "now @claude2 look"})
 	if code != 200 {
 		t.Fatalf("send naming: %d %+v", code, r)
 	}
-	l.waitSaid("web", second, "@claude2 ", fmt.Sprintf("ok: #%d: now @claude2 look", r.Seq))
+	l.waitSaid("web", second, fmt.Sprintf("ok: #%d: now <at name=\"claude2\"/> look", r.Seq))
 	p := l.page("web", second)
 	if len(p.Blocks) == 0 || p.Blocks[0].Kind != api.BlockKindUser {
 		t.Fatalf("the second agent's record: %+v", p.Blocks)
 	}
 	got := p.Blocks[0].Text
-	for _, want := range []string{fmt.Sprintf("#%d: now @claude2 look", r.Seq), "<channel-context>", "Channel: \"", "(" + ch + ") | You: claude2", "text you write posts to this channel",
-		"message.list channel_id=" + ch, "claude (", "]: first\n", "]: ok: #1: first\n", "]: plain words\n", "</channel-context>"} {
+	for _, want := range []string{`<channel id="` + ch + `">`, `<member name="claude2" id="agent:` + second + `"/>`, `<member name="claude" id="agent:` + first + `"/>`,
+		`<message id="1"><author name="Iridium"/>first</message>`, `<author name="claude"/>ok: #1: first</message>`, `>plain words</message>`,
+		fmt.Sprintf(`<message id="%d"><author name="Iridium"/>now <at name="claude2"/> look</message>`+"\n</channel>", r.Seq)} {
 		if !strings.Contains(got, want) {
 			t.Errorf("given without %q:\n%s", want, got)
 		}
@@ -236,20 +237,19 @@ func TestChannelOfSeveral(t *testing.T) {
 		t.Errorf("given twice:\n%s", got)
 	}
 	// Its turn ended with nothing said in the channel with ir: its reply is said there for it.
-	l.waitSaid("web", ch, " @claude2 ", fmt.Sprintf("ok: #%d: now @claude2 look", r.Seq))
-	// What it was given is in its record only as the words it was given: each block names it.
+	l.waitSaid("web", ch, " @claude2 ", fmt.Sprintf("ok: #%d: now <at name=\"claude2\"/> look", r.Seq))
+	// What it was given is in its record as it was given; what it said, by it.
 	for _, m := range l.said("web", second) {
-		if !strings.Contains(m, " @claude2 ") {
+		if !strings.Contains(m, `<at name="claude2"/>`) && !strings.Contains(m, " user <") {
 			t.Errorf("in the second agent's record: %s", m)
 		}
 	}
 
-	// What it was given is kept: where each part came from.
-	// What it was given is kept: where each part came from, and its text as it got it.
+	// What it was given is kept: each part's sections, and its text as it got it.
 	var ins []api.Injection
 	l.want(200, "web", "GET", "/v1/internal/sessions/"+second+"/injections", nil, &ins)
 	ins = turnsOf(ins)
-	if n := len(ins); n == 0 || ins[0].Seq != r.Seq || !strings.Contains(string(ins[0].Record), `"prompts:channel.context.guest"`) || !strings.Contains(string(ins[0].Record), `"text":"`) {
+	if n := len(ins); n == 0 || ins[0].Seq != r.Seq || !strings.Contains(string(ins[0].Record), `{"name":"members","chars":`) || !strings.Contains(string(ins[0].Record), `"text":"`) {
 		t.Errorf("injections: %+v", ins)
 	}
 
@@ -284,11 +284,14 @@ func TestChannelOfSeveral(t *testing.T) {
 	every := onFrom("*")
 	l.want(200, "web", "PATCH", "/v1/internal/channels/"+ch+"/members/agent:"+first, api.MemberPatch{On: &every}, nil)
 
-	// It speaks in the channel with ir: said there under its nick, given to whom it names.
+	// It speaks in the channel with ir: said there under its nick, given to whom it names
+	// (<at name>, kept as Satori's <at id>; docs/inputs.md "@").
 	var sent []satori.Message
-	l.wantSat(200, "agent-in:"+second, "message.create", map[string]any{"channel_id": ch, "content": "seen, @claude go on"}, &sent)
-	all := l.waitSaid("web", ch, "@claude ", "seen, @claude go on", "ok: #")
-	if !slices.ContainsFunc(all, func(m string) bool { return strings.Contains(m, " @claude2 seen, @claude go on") }) {
+	l.wantSat(200, "agent-in:"+second, "message.create", map[string]any{"channel_id": ch, "content": `seen, <at name="claude"/> go on`}, &sent)
+	all := l.waitSaid("web", ch, "@claude ", `seen, <at name="claude"/> go on`, "ok: #")
+	if !slices.ContainsFunc(all, func(m string) bool {
+		return strings.Contains(m, ` @claude2 seen, <at id="agent:`+first+`" name="claude"/> go on`)
+	}) {
 		t.Errorf("what it sent is not said under its nick:\n%s", strings.Join(all, "\n"))
 	}
 	// What it sent says where it is from: the stretch of its own record since it was called.
@@ -351,7 +354,7 @@ func TestChannelOfSeveral(t *testing.T) {
 		last = outline.End
 		time.Sleep(150 * time.Millisecond)
 	}
-	if len(outline.Turns) < 1 || !strings.HasPrefix(outline.Turns[0].Asked, fmt.Sprintf("#%d: now @claude2 look", r.Seq)) || strings.Contains(outline.Turns[0].Asked, "channel-context") ||
+	if len(outline.Turns) < 1 || outline.Turns[0].Asked != "now @claude2 look" ||
 		!strings.HasPrefix(outline.Turns[0].Said, "ok: #") || outline.Turns[0].Words != 1 || outline.Turns[0].At == "" || outline.End == 0 {
 		t.Errorf("outline: %+v", outline)
 	}
@@ -378,7 +381,7 @@ func TestChannelOfSeveral(t *testing.T) {
 	// passed the chain on: then its ir is refused.
 	stopped := false
 	for i := range 8 {
-		words := fmt.Sprintf("@claude tell @claude2 round%d", i)
+		words := fmt.Sprintf(`<at name="claude"/> tell <at name="claude2"/> round%d`, i)
 		code := l.sat("agent-in:"+second, "message.create", map[string]any{"channel_id": ch, "content": words}, nil)
 		if code == 409 {
 			// Something it had not seen names it (the first's echo, on its way to it): read, again.
@@ -399,7 +402,7 @@ func TestChannelOfSeveral(t *testing.T) {
 	if code, _ := l.send("web", ch, api.Send{Text: "@claude2 again"}); code != 200 {
 		t.Fatalf("a person after the chain stopped: %d", code)
 	}
-	l.waitSaid("web", second, "@claude2 again")
+	l.waitSaid("web", second, `<at name="claude2"/> again`)
 	if code := l.sat("agent-in:"+second, "message.create", map[string]any{"channel_id": ch, "content": "fine"}, nil); code != 200 && code != 409 {
 		t.Errorf("the second agent after a person spoke: %d", code)
 	}
@@ -470,7 +473,8 @@ func TestChannelPeople(t *testing.T) {
 		t.Fatalf("the Bot named speaks: %d %+v", code, br)
 	}
 	_, mr := l.send("web", ch, api.Send{Text: "and from me"})
-	for _, m := range l.waitSaid("web", ch, "@claude ", fmt.Sprintf("ok: #%d: and from me", mr.Seq), fmt.Sprintf("#%d [", br.Seq), "]: from the bot\n") {
+	l.waitSaid("web", first, fmt.Sprintf(`<message id="%d">`, br.Seq), ">from the bot</message>", fmt.Sprintf(`<message id="%d">`, mr.Seq))
+	for _, m := range l.waitSaid("web", ch, "@claude ", fmt.Sprintf("ok: #%d: and from me", mr.Seq)) {
 		if strings.Contains(m, fmt.Sprintf(" @claude ok: #%d: from the bot", br.Seq)) {
 			t.Errorf("the Bot's words woke the agent: %s", m)
 		}
@@ -565,7 +569,7 @@ func TestChannelCreatedWhole(t *testing.T) {
 		t.Fatalf("members: %+v", ms)
 	}
 	// The one named answers, in its record and, said for it, here; the others were given nothing.
-	l.waitSaid("web", ms.Members[1].Session, "@helper ", "ok: #1: @helper begin")
+	l.waitSaid("web", ms.Members[1].Session, "ok: #1: <at name=\"helper\"/> begin")
 	for _, m := range l.said("web", ch) {
 		if strings.Contains(m, "@lead ") || strings.Contains(m, "@claude ") {
 			t.Errorf("another answered: %s", m)
@@ -626,9 +630,9 @@ func TestChannelBare(t *testing.T) {
 	l.nameIn(ch, tok.App.ID)
 	var sent []satori.Message
 	l.wantSat(200, bot, "message.create", map[string]any{"channel_id": ch, "content": `<at id="agent:` + agent + `"/> look at this`}, &sent)
-	l.waitSaid("web", agent, "@"+nick+" look at this")
+	l.waitSaid("web", agent, `<at name="`+nick+`"/> look at this`)
 	got := l.page("web", agent).Blocks[0].Text
-	for _, want := range []string{"Channel: \"room\" (" + ch + ")", "]: anyone here\n", "text you write posts to this channel"} {
+	for _, want := range []string{`<channel id="` + ch + `" name="room">`, `<member name="bot" id="` + tok.App.ID + `/`, `<author name="Iridium"/>anyone here</message>`} {
 		if !strings.Contains(got, want) {
 			t.Errorf("given without %q:\n%s", want, got)
 		}
@@ -641,7 +645,7 @@ func TestChannelBare(t *testing.T) {
 		t.Errorf("an agent renames, in a turn the app began: %d", code)
 	}
 	l.send("web", ch, api.Send{Text: "@" + nick + " and now"})
-	l.waitSaid("web", agent, "@"+nick+" and now")
+	l.waitSaid("web", agent, `<at name="`+nick+`"/> and now`)
 	l.idle(agent)
 	l.wantSat(200, "agent-in:"+agent, "channel.update", map[string]any{"channel_id": ch, "data": map[string]any{"name": "mine"}}, nil)
 	var unnamed, got2 satori.Channel
@@ -649,8 +653,16 @@ func TestChannelBare(t *testing.T) {
 	if l.wantSat(200, "web", "channel.get", map[string]any{"channel_id": ch}, &got2); got2.Name != "mine" || unnamed.Name != "made by an agent" {
 		t.Errorf("named by an agent: %q, one it made %q", got2.Name, unnamed.Name)
 	}
-	// Renamed and archived as a session is.
+	// Renamed by a person: the agent is given the new name, and who gave it (docs/inputs.md).
 	l.wantSat(200, "socket", "channel.update", map[string]any{"channel_id": ch, "data": map[string]any{"name": "hall"}}, nil)
+	l.send("web", ch, api.Send{Text: "@" + nick + " renamed"})
+	l.waitSaid("web", agent, `<at name="`+nick+`"/> renamed`)
+	if bs := l.page("web", agent).Blocks; !slices.ContainsFunc(bs, func(b api.Block) bool {
+		return b.Kind == api.BlockKindUser && strings.Contains(b.Text, `<channel id="`+ch+`" name="hall" named-by="`)
+	}) {
+		t.Errorf("not told the new name and who gave it: %+v", bs)
+	}
+	// Archived as a session is.
 	l.wantSat(200, "web", "channel.delete", map[string]any{"channel_id": ch}, nil)
 	for _, ss := range l.sessions("web") {
 		if ss.ID == ch && (!ss.Archived || ss.Title != "hall") {
@@ -664,8 +676,8 @@ func TestChannelBare(t *testing.T) {
 	}
 }
 
-// A channel with no title: the agent a message is for is asked first thing, each turn, to name it
-// (its nick with it in one step while it has none: TestNoNickTillChosen); once people named it,
+// A channel with no title: the agent a message is for is asked to name it (<channel><todo>),
+// the first time and again every ledger.TodoEvery calls (docs/inputs.md); once people named it,
 // not.
 func TestChannelUntitledToDo(t *testing.T) {
 	t.Parallel()
@@ -676,29 +688,30 @@ func TestChannelUntitledToDo(t *testing.T) {
 	var ms api.ChannelMembers
 	l.want(200, "web", "POST", "/v1/internal/channels/"+ch+"/members", api.NewMember{Agent: api.AgentClaude}, &ms)
 	agent, nick := ms.Members[len(ms.Members)-1].Session, ms.Members[len(ms.Members)-1].Nick
-	todo := "To do now, before replying: this channel has no title" // its nick the tests gave
+	todo := "<todo>name this channel: ir api channel.update channel_id=" + ch
 	given := func(words string) string {
 		t.Helper()
 		if code, _ := l.send("web", ch, api.Send{Text: "@" + nick + " " + words}); code != 200 {
 			t.Fatalf("send: %d", code)
 		}
-		l.waitSaid("web", agent, "@"+nick+" "+words)
+		l.waitSaid("web", agent, `<at name="`+nick+`"/> `+words)
 		bs := l.page("web", agent).Blocks
 		for i := len(bs) - 1; i >= 0; i-- {
-			if strings.Contains(bs[i].Text, words) {
+			if bs[i].Kind == api.BlockKindUser && strings.Contains(bs[i].Text, words) {
 				return bs[i].Text
 			}
 		}
 		t.Fatalf("%q not given: %+v", words, bs)
 		return ""
 	}
-	for _, words := range []string{"one", "two"} {
-		if got := given(words); !strings.Contains(got, "<channel-context>\n"+todo) || !strings.Contains(got, "channel.update channel_id="+ch) {
-			t.Errorf("untitled, %s: %s", words, got)
-		}
+	if got := given("one"); !strings.Contains(got, todo) {
+		t.Errorf("untitled, first: %s", got)
+	}
+	if got := given("two"); strings.Contains(got, "<todo>") {
+		t.Errorf("untitled, asked again at once: %s", got)
 	}
 	l.wantSat(200, "socket", "channel.update", map[string]any{"channel_id": ch, "data": map[string]any{"name": "hall"}}, nil)
-	if got := given("three"); strings.Contains(got, "To do now") {
+	if got := given("three"); strings.Contains(got, "<todo>") {
 		t.Errorf("titled: %s", got)
 	}
 }
@@ -752,7 +765,7 @@ func TestChannelSendCheckAndRecv(t *testing.T) {
 
 	// A little behind: sent, and what it had not seen comes back; then nothing more to see.
 	code, r, raw := say("agent-in:"+guest, ch, "hello all")
-	if code != 200 || !r.Said || !strings.Contains(r.Unseen, "Sent. Said in the channel since you last read it") || !strings.Contains(r.Unseen, "]: first\n") ||
+	if code != 200 || !r.Said || !strings.HasPrefix(r.Unseen, `<channel id="`+ch+`">`) || !strings.Contains(r.Unseen, `<author name="Iridium"/>first</message>`) ||
 		strings.Contains(r.Unseen, "channel_id=self") {
 		t.Fatalf("the first send: %d %+v %s", code, r, raw)
 	}
@@ -846,7 +859,7 @@ func TestChannelSendCheckAndRecv(t *testing.T) {
 	l.send("web", ch, api.Send{Text: "@kid begin (say nothing)"})
 	l.waitSaid("web", ch, "iridium", "@kid 无回复（#")
 	// Told in its own session, not in the channel: its answer is in its record.
-	l.waitSaid("web", first, "kid, which you started, was called in the channel")
+	l.waitSaid("web", first, "kid, which you started, was called in channel")
 	// Stopped by someone: said so, and by whom (kumo, 2026-11-28).
 	l.s.relay.MarkStopped(kid, "kumo")
 	l.send("web", ch, api.Send{Text: "@kid again (say nothing)"})
@@ -939,12 +952,14 @@ func TestChannelQuoteAndAll(t *testing.T) {
 		t.Fatalf("noted: %+v", noted)
 	}
 	l.wantSat(200, "web", "message.create", map[string]any{"channel_id": ch, "content": `<quote id="` + sent[0].ID + `"/>@claude2 tell me more`}, nil)
-	l.waitSaid("web", second, "@claude2 ", "tell me more")
-	if p := l.page("web", second); !strings.Contains(p.Blocks[len(p.Blocks)-2].Text+p.Blocks[len(p.Blocks)-1].Text, "[answering #"+sent[0].ID+" claude2: a thought of mine] @claude2 tell me more") {
+	l.waitSaid("web", second, `<at name="claude2"/> tell me more`)
+	if p := l.page("web", second); !slices.ContainsFunc(p.Blocks, func(b api.Block) bool {
+		return b.Kind == api.BlockKindUser && strings.Contains(b.Text, `<quote id="`+sent[0].ID+`"/><at name="claude2"/> tell me more</message>`)
+	}) {
 		t.Errorf("the second was not given the quote: %+v", p.Blocks)
 	}
 	for _, b := range l.page("web", second).Blocks {
-		if b.Kind == api.BlockKindUser && strings.HasPrefix(b.Text, "#"+noted[0].ID+": ") {
+		if b.Kind == api.BlockKindAssistant && strings.HasPrefix(b.Text, "ok: #"+noted[0].ID+": ") {
 			t.Errorf("the quote alone called it: %q", b.Text)
 		}
 	}
@@ -968,37 +983,27 @@ func TestChannelQuoteAndAll(t *testing.T) {
 	if code != 200 {
 		t.Fatalf("send to all: %d %+v", code, r)
 	}
-	l.waitSaid("web", second, "@claude2 ", fmt.Sprintf("#%d: @全体Agent roll call", r.Seq))
-	l.waitSaid("web", ch, "@claude ", fmt.Sprintf("#%d: @全体Agent roll call", r.Seq))
+	l.waitSaid("web", second, fmt.Sprintf(`ok: #%d: <at role="agent"/> roll call`, r.Seq))
+	l.waitSaid("web", ch, "@claude ", fmt.Sprintf(`ok: #%d: <at role="agent"/> roll call`, r.Seq))
 
-	// Given again in the same channel, neither the standing words nor "In the channel ..., as
-	// before." is repeated (docs/channels.md "增量").
+	// Given again in the same channel: the members table not again, the messages it had not seen
+	// alone (docs/inputs.md "账").
 	var allIns []api.Injection
 	l.want(200, "web", "GET", "/v1/internal/sessions/"+second+"/injections", nil, &allIns)
-	// Spawned for a shared channel: its system prompt has the Title section too, as every
-	// session's (kumo, 2026-11-26).
-	for _, x := range allIns {
-		if strings.Contains(string(x.Record), `"kind":"system"`) {
-			if !strings.Contains(string(x.Record), "prompts:title") {
-				t.Errorf("spawned channel agent system prompt: %s", x.Record)
-			}
+	// (Its calls: not what came back with its own send, Seq 0.)
+	ins := slices.DeleteFunc(turnsOf(allIns), func(in api.Injection) bool { return in.Channel != ch || in.Seq == 0 })
+	slices.SortFunc(ins, func(a, b api.Injection) int { return cmp.Compare(a.Seq, b.Seq) })
+	for i, in := range ins {
+		if strings.Contains(string(in.Record), `{"name":"members"`) != (i == 0) {
+			t.Errorf("injections: %+v", ins)
 		}
 	}
-	// Its turns in this channel: the one in the channel made for it is not among them.
-	ins := slices.DeleteFunc(turnsOf(allIns), func(in api.Injection) bool { return in.Channel != ch })
-	if len(ins) < 2 || !strings.Contains(string(ins[0].Record), `"static":"`) || strings.Contains(string(ins[0].Record), `"full":true`) || !strings.Contains(string(ins[len(ins)-1].Record), `"full":true`) ||
-		strings.Contains(string(ins[0].Record), "prompts:channel.context.guest\"") || strings.Contains(string(ins[0].Record), "prompts:channel.context.again") {
+	if len(ins) < 2 {
 		t.Errorf("injections: %+v", ins)
 	}
-	p := l.page("web", second)
-	given := ""
-	for _, b := range p.Blocks {
-		if b.Kind == api.BlockKindUser && strings.HasPrefix(b.Text, fmt.Sprintf("#%d: ", r.Seq)) {
-			given = b.Text
-		}
-	}
-	// In its record, Satori's forward: the messages given, each with its author, the call last;
-	// never Iridium's standing words (those are the injections', the internal interface).
+	// In its record, Satori's forward: the messages given, each with its author, as words (a
+	// mention as @name), the call last; never Iridium's words (those are the injections', the
+	// internal interface).
 	var rec satori.BidiList[satori.Message]
 	l.wantSat(200, "web", "internal/block.list", map[string]any{"channel_id": second}, &rec)
 	fwds := []string{}
@@ -1015,19 +1020,15 @@ func TestChannelQuoteAndAll(t *testing.T) {
 	}
 	// The first is the turn in the channel made for it, the next the first in this one.
 	if len(fwds) < 3 || !strings.Contains(fwds[0], `<iridium:relay channel="`+other+`"`) || !strings.Contains(fwds[1], `<iridium:relay channel="`+ch+`"`) ||
-		strings.Contains(fwds[0]+fwds[1], "You are claude2") || strings.Contains(fwds[0]+fwds[1], "<channel-context>") ||
-		!strings.Contains(fwds[1], `<author id="local" name="Iridium"/>[answering #`+sent[0].ID+` claude2: a thought of mine] @claude2 tell me more</message></message>`) ||
-		again == "" || strings.Contains(again, " full>") || !strings.HasSuffix(again, "@全体Agent roll call</message></message>") {
+		strings.Contains(fwds[0]+fwds[1], "<members>") || strings.Contains(fwds[0]+fwds[1], "<todo>") ||
+		!strings.Contains(fwds[1], `<author id="local" name="Iridium"/>@claude2 tell me more</message></message>`) ||
+		again == "" || !strings.HasSuffix(again, `@全体Agent roll call</message></message>`) {
 		t.Errorf("forwards:\n%s", strings.Join(fwds, "\n"))
-	}
-	if strings.Contains(given, `In the channel "`) || strings.Contains(given, "| You: claude2") {
-		t.Errorf("given again in same channel with redundant header:\n%s\n%+v", given, p.Blocks)
 	}
 }
 
-// Consecutive calls in the same channel omit "In the channel ..., as before." (and omit
-// <channel-context> altogether when nothing else changed), while returning to the channel after a
-// turn elsewhere emits the brief channel reminder without repeating full standing words.
+// Each channel has a ledger of its own (docs/inputs.md "账"): called back in a channel after a
+// turn in another, the agent is given its messages alone, its members table not again.
 func TestChannelBriefAndSwitch(t *testing.T) {
 	t.Parallel()
 	l := start(t)
@@ -1037,23 +1038,23 @@ func TestChannelBriefAndSwitch(t *testing.T) {
 	l.want(200, "web", "POST", "/v1/internal/channels/"+ch+"/members", api.NewMember{Agent: api.AgentClaude}, &ms)
 	second := ms.Members[len(ms.Members)-1].Session
 
-	// First call in ch: full standing words.
+	// First call in ch: its members table with the messages.
 	code, r1 := l.send("web", ch, api.Send{Text: "@claude2 one"})
 	if code != 200 {
 		t.Fatalf("send 1: %d", code)
 	}
-	l.waitSaid("web", ch, "@claude2 ", fmt.Sprintf("ok: #%d: @claude2 one", r1.Seq))
+	l.waitSaid("web", ch, "@claude2 ", fmt.Sprintf("ok: #%d: <at name=\"claude2\"/> one", r1.Seq))
 
 	// Called in another channel it is a member of (switches active channel context away from ch).
 	other, _ := l.callIn("web", second, "direct check")
 	l.waitReply("web", other, "ok: direct check")
 
-	// Back in ch: brief reminder ("In the channel ..."), not full standing words.
+	// Back in ch: the messages alone.
 	code, r2 := l.send("web", ch, api.Send{Text: "@claude2 two"})
 	if code != 200 {
 		t.Fatalf("send 2: %d", code)
 	}
-	l.waitSaid("web", ch, "@claude2 ", fmt.Sprintf("ok: #%d: @claude2 two", r2.Seq))
+	l.waitSaid("web", ch, "@claude2 ", fmt.Sprintf("ok: #%d: <at name=\"claude2\"/> two", r2.Seq))
 
 	var allIns []api.Injection
 	l.want(200, "web", "GET", "/v1/internal/sessions/"+second+"/injections", nil, &allIns)
@@ -1064,7 +1065,7 @@ func TestChannelBriefAndSwitch(t *testing.T) {
 			break
 		}
 	}
-	if rec2 == nil || strings.Contains(string(rec2.Record), `"full":true`) || !strings.Contains(string(rec2.Record), "prompts:channel.context.again") {
+	if rec2 == nil || strings.Contains(string(rec2.Record), `{"name":"members"`) || !strings.Contains(string(rec2.Record), `{"name":"messages"`) {
 		t.Errorf("returned after a turn elsewhere (seq %d): %+v", r2.Seq, turnsOf(allIns))
 	}
 }
@@ -1089,11 +1090,11 @@ func TestChannelForward(t *testing.T) {
 	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(30 * time.Millisecond) {
 		given := ""
 		for _, b := range l.page("web", second).Blocks {
-			if b.Kind == api.BlockKindUser && strings.HasPrefix(b.Text, "#"+sent[0].ID+": ") {
+			if b.Kind == api.BlockKindUser && strings.Contains(b.Text, `<message id="`+sent[0].ID+`">`) {
 				given = b.Text
 			}
 		}
-		if strings.Contains(given, "@claude2 see\n[聊天记录]\nAnn: a < b\nBob: yes") {
+		if strings.Contains(given, `<at name="claude2"/> see`+"\n[聊天记录]\nAnn: a &lt; b\nBob: yes</message>") {
 			break
 		}
 		if time.Now().After(deadline) {
@@ -1165,7 +1166,7 @@ func TestChannelInviteGreets(t *testing.T) {
 	}
 }
 
-// Invited with text: once it is in, the one inviting says "@nick text" in the channel, which
+// Invited with text: once it is in, the one inviting says "<at id/> text" in the channel, which
 // calls it; its answer is said there. No greeting then.
 func TestChannelInviteWithWords(t *testing.T) {
 	t.Parallel()
@@ -1174,7 +1175,7 @@ func TestChannelInviteWithWords(t *testing.T) {
 	l.waitReply("web", ch, "ok: first")
 	var ms api.ChannelMembers
 	l.want(200, "web", "POST", "/v1/internal/channels/"+ch+"/members", api.NewMember{Agent: api.AgentClaude, Nick: "tester", Text: "run the tests", Greet: true}, &ms)
-	l.waitSaid("web", ch, "@tester run the tests")
+	l.waitSaid("web", ch, `<at id="agent:`+ms.Members[len(ms.Members)-1].Session+`" name="tester"/> run the tests`)
 	all := l.waitSaid("web", ch, "@tester", "ok: #")
 	for _, m := range all {
 		if strings.Contains(m, "邀请你加入了这个频道") {
@@ -1187,7 +1188,7 @@ func TestChannelInviteWithWords(t *testing.T) {
 func turnsOf(ins []api.Injection) []api.Injection {
 	var out []api.Injection
 	for _, in := range ins {
-		if strings.Contains(string(in.Record), `"kind":"turn-prefix"`) {
+		if strings.Contains(string(in.Record), `"kind":"channel"`) {
 			out = append(out, in)
 		}
 	}
@@ -1195,7 +1196,8 @@ func turnsOf(ins []api.Injection) []api.Injection {
 }
 
 // Everything an agent is given is kept whole, with its session: its system prompt, a channel's
-// message as it was given, under its number, with the channel's context.
+// words as they were given, the message under its number, each part's sections with their sizes
+// (docs/inputs.md "记账").
 func TestInjectionsWhole(t *testing.T) {
 	t.Parallel()
 	l := start(t)
@@ -1206,9 +1208,9 @@ func TestInjectionsWhole(t *testing.T) {
 	var system, msg bool
 	for _, in := range ins {
 		r := string(in.Record)
-		system = system || (strings.Contains(r, `"kind":"system"`) && strings.Contains(r, "Hosted by Iridium"))
-		msg = msg || (in.Channel == id && in.Seq == 1 && strings.Contains(r, `"kind":"turn-prefix"`) && strings.Contains(r, `"prompts:channel.message"`) &&
-			strings.Contains(r, `#1: first words\n\n\u003cchannel-context\u003e\n`))
+		system = system || (strings.Contains(r, `"kind":"system"`) && strings.Contains(r, `{"name":"rules","chars":`))
+		msg = msg || (in.Channel == id && in.Seq == 1 && strings.Contains(r, `"kind":"channel"`) && strings.Contains(r, `{"name":"messages","chars":`) &&
+			strings.Contains(r, `\u003cmessage id=\"1\"\u003e`) && strings.Contains(r, `/\u003efirst words\u003c/message\u003e`))
 	}
 	if !system || !msg {
 		t.Errorf("system %v, message %v: %+v", system, msg, ins)
@@ -1351,8 +1353,9 @@ func TestChannelSaidFiles(t *testing.T) {
 	l.waitSaid("web", ch, "@claude ", fmt.Sprintf("ok: #%d: look", sr.Seq), "said.png")
 }
 
-// An agent that works in another folder than the channel's (the user, 2026-11-18): it is told
-// where the channel is and where it works; one at home is told nothing of places until then.
+// An agent that works in another folder than the channel's (the user, 2026-11-18): its system
+// prompt says where it works (<self driver-directory>); the channel's words say nothing of places
+// (docs/inputs.md).
 func TestChannelAgentElsewhere(t *testing.T) {
 	t.Parallel()
 	l := start(t)
@@ -1373,15 +1376,17 @@ func TestChannelAgentElsewhere(t *testing.T) {
 	if code != 200 {
 		t.Fatalf("send: %d %+v", code, r)
 	}
-	l.waitSaid("web", away, "@away ", fmt.Sprintf("ok: #%d: @away look", r.Seq))
+	l.waitSaid("web", away, fmt.Sprintf("ok: #%d: <at name=\"away\"/> look", r.Seq))
 	p := l.page("web", away)
-	if len(p.Blocks) == 0 {
-		t.Fatal("nothing given")
+	if len(p.Blocks) == 0 || strings.Contains(p.Blocks[0].Text, other) {
+		t.Fatalf("given: %+v", p.Blocks)
 	}
-	for _, want := range []string{"Folder: host:" + l.work + ";", "- away (", "at host:" + other, "You work at host:" + other + ":", "(host:" + other + "/notes.md)"} {
-		if !strings.Contains(p.Blocks[0].Text, want) {
-			t.Errorf("given without %q:\n%s", want, p.Blocks[0].Text)
-		}
+	var ins []api.Injection
+	l.want(200, "web", "GET", "/v1/internal/sessions/"+away+"/injections", nil, &ins)
+	if !slices.ContainsFunc(ins, func(in api.Injection) bool {
+		return strings.Contains(string(in.Record), `"kind":"system"`) && strings.Contains(string(in.Record), `driver-directory=\"`+other+`\"`)
+	}) {
+		t.Errorf("no driver directory in its system prompt: %+v", ins)
 	}
 }
 
@@ -1732,9 +1737,9 @@ func TestChannelForwardFiles(t *testing.T) {
 	}
 }
 
-// An agent has no nick till it chooses one (kumo, 2026-12-06): it goes by its name, called by it
-// where no other agent of the channel goes by it, else by its user id (<at id/>, no digits made
-// up); the channel's context asks it, at its top, to choose one; no two agents have one nick.
+// An agent has no nick till it chooses one (kumo, 2026-12-06): it goes by its name, unique in the
+// Iridium (the one there first as it is, the next with #2; docs/inputs.md); Iridium's words ask it
+// to choose one (<iridium><todo>); no two agents have one nick.
 func TestNoNickTillChosen(t *testing.T) {
 	t.Parallel()
 	l := start(t)
@@ -1759,13 +1764,11 @@ func TestNoNickTillChosen(t *testing.T) {
 	}
 	a, b := agents[0], agents[1]
 	name := "克劳德大小姐"
-	for _, m := range agents {
-		if m.Nick != "" || m.Shown != name || m.Call != "agent:"+m.Session || strings.ContainsAny(strings.TrimPrefix(m.Shown, name), "-0123456789") {
-			t.Fatalf("one name twice: %+v (name %q)", m, name)
-		}
+	if a.Nick != "" || b.Nick != "" || a.Call != name || b.Call != name+"#2" {
+		t.Fatalf("one name twice: %+v %+v (name %q)", a, b, name)
 	}
-	// Called by its user id, as the page writes it: it is given the words, asked first to choose
-	// a nick, and told the others as "name (agent:<session>)".
+	// Called by its user id, as the page writes it: it is given the words, asked to choose a nick
+	// and to name the channel, and told the other in the members table by its unique name.
 	words := `<at id="agent:` + a.Session + `"/> hello`
 	if code, _ := l.send("web", ch, api.Send{Text: words}); code != 200 {
 		t.Fatalf("send: %d", code)
@@ -1774,12 +1777,12 @@ func TestNoNickTillChosen(t *testing.T) {
 	given := ""
 	for deadline := time.Now().Add(10 * time.Second); given == "" && time.Now().Before(deadline); time.Sleep(30 * time.Millisecond) {
 		for _, bl := range l.page("web", a.Session).Blocks {
-			if strings.Contains(bl.Text, "hello") && strings.Contains(bl.Text, "<channel-context>") {
+			if bl.Kind == api.BlockKindUser && strings.Contains(bl.Text, "hello") {
 				given = bl.Text
 			}
 		}
 	}
-	if !strings.Contains(given, "<channel-context>\nTo do now, before replying: this channel has no title and you have no nick yet") || !strings.Contains(given, name+" (agent:"+b.Session+")") {
+	if !strings.Contains(given, "<iridium>\n<todo>choose your nick: ") || !strings.Contains(given, "<todo>name this channel: ") || !strings.Contains(given, `<member name="`+name+`#2" id="agent:`+b.Session+`"/>`) {
 		t.Errorf("given: %s", given)
 	}
 	// It chooses one; another may not have it, whatever its case.

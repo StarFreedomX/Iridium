@@ -131,7 +131,7 @@ func TestChannelCallWaitsForItsTurn(t *testing.T) {
 	if code != 200 || r.Queued {
 		t.Fatalf("a message for a busy agent: %d %+v", code, r)
 	}
-	l.waitSaid("web", ch, " @claude2 ", fmt.Sprintf("ok: #%d: @claude2 when you can", r.Seq))
+	l.waitSaid("web", ch, " @claude2 ", fmt.Sprintf("ok: #%d: <at name=\"claude2\"/> when you can", r.Seq))
 	l.noCalls(second)
 	l.idle(second)
 
@@ -149,7 +149,7 @@ func TestChannelCallWaitsForItsTurn(t *testing.T) {
 	if code != 200 || r.Queued {
 		t.Fatalf("a message for an agent out of quota: %d %+v", code, r)
 	}
-	l.waitSaid("web", ch, " @claude2 ", fmt.Sprintf("ok: #%d: @claude2 once it is back", r.Seq))
+	l.waitSaid("web", ch, " @claude2 ", fmt.Sprintf("ok: #%d: <at name=\"claude2\"/> once it is back", r.Seq))
 	for _, m := range l.said("web", ch) {
 		if strings.Contains(m, "hit your limit") || strings.Contains(m, "more of its own") {
 			t.Errorf("another turn's reply said in the channel: %s", m)
@@ -266,13 +266,14 @@ func TestChannelRelayStopped(t *testing.T) {
 	l, ch, second := two(t)
 	first := l.memberIDs(ch)[0]
 	// One line of agents: a person calls the second alone, into a turn of its own that runs,
-	// naming someone nobody is called yet; the channel's first agent takes that name meanwhile.
-	// The fake agents echo: the second's reply names the first, whose echo names the second...
+	// naming someone nobody is called yet (<at name/>: a plain @ in an agent's echo calls no one);
+	// the channel's first agent takes that name meanwhile. The fake agents echo: the second's
+	// reply names the first, whose echo names the second...
 	at, helper := []api.Trigger{}, "helper"
 	l.want(200, "web", "PATCH", "/v1/internal/channels/"+ch+"/members/agent:"+first, api.MemberPatch{On: &at}, nil)
 	l.ownTurn(second, "its own work WAIT")
 	l.running(second)
-	code, r := l.send("web", ch, api.Send{Text: "@claude2 ask @helper back"})
+	code, r := l.send("web", ch, api.Send{Text: `@claude2 ask <at name="helper"/> back`})
 	if code != 200 || r.Queued {
 		t.Fatalf("send: %d %+v", code, r)
 	}
@@ -325,8 +326,8 @@ func TestInterruptPeerByNick(t *testing.T) {
 }
 
 // An agent's place in a channel moves as far as what it was given, no further: what its ir was
-// refused with is not lost, and what is said while its turn runs is not marked read by the
-// reply said for it.
+// refused with is not lost; what is said while its turn for the channel runs is put into that
+// turn (docs/inputs.md, timing 3), and given once.
 func TestChannelSeenOnlyWhatWasGiven(t *testing.T) {
 	t.Parallel()
 	l, ch, second := two(t)
@@ -357,7 +358,8 @@ func TestChannelSeenOnlyWhatWasGiven(t *testing.T) {
 	if code != 200 || call.Queued {
 		t.Fatalf("a message joining its turn: %d %+v", code, call)
 	}
-	// Another agent speaks meanwhile (without @ing claude2, so neither woken nor overheard).
+	// Another agent speaks meanwhile (without @ing claude2): not a call, but the channel its turn
+	// is now at work for, so given into the turn with the messages alone.
 	var betweenMsgs []satori.Message
 	l.wantSat(200, "agent-in:"+first, "message.create", map[string]any{"channel_id": ch, "content": "said meanwhile"}, &betweenMsgs)
 	var betweenSeq int64
@@ -367,16 +369,21 @@ func TestChannelSeenOnlyWhatWasGiven(t *testing.T) {
 	if betweenSeq == 0 {
 		t.Fatalf("send meanwhile: %+v", betweenMsgs)
 	}
-	l.waitSaid("web", ch, " @claude2 ", fmt.Sprintf("ok: #%d: @claude2 join in", call.Seq))
+	meanwhile := fmt.Sprintf(`<message id="%d"><author name="claude"/>said meanwhile</message>`, betweenSeq)
+	l.waitSaid("web", second, "<channel id=\""+ch+"\">\n"+meanwhile+"\n</channel>")
+	l.waitSaid("web", ch, " @claude2 ", fmt.Sprintf("ok: #%d: <at name=\"claude2\"/> join in", call.Seq))
 	l.noCalls(second)
-	if seen := l.seenOf(ch, second); seen >= betweenSeq {
-		t.Errorf("read to %d by the reply said for it; said meanwhile is %d, never given", seen, betweenSeq)
+	if seen := l.seenOf(ch, second); seen < betweenSeq {
+		t.Errorf("read to %d; said meanwhile is %d, given into its turn", seen, betweenSeq)
 	}
 	code, next := l.send("web", ch, api.Send{Text: "@claude2 once more"})
 	if code != 200 {
 		t.Fatalf("send: %d", code)
 	}
-	l.waitSaid("web", second, fmt.Sprintf("ok: #%d: @claude2 once more", next.Seq), "]: said meanwhile\n")
+	l.waitSaid("web", second, fmt.Sprintf("ok: #%d: <at name=\"claude2\"/> once more", next.Seq))
+	if n := strings.Count(strings.Join(l.said("web", second), "\n"), meanwhile); n != 1 {
+		t.Errorf("said meanwhile given %d times, want once", n)
+	}
 }
 
 // An agent subscribed to every person: a message refused wakes nobody, the next said wakes it.
@@ -435,7 +442,7 @@ func TestChannelClearKeepsMembership(t *testing.T) {
 	if code != 200 {
 		t.Fatalf("send: %d", code)
 	}
-	before := fmt.Sprintf("ok: #%d: @claude2 before", br.Seq)
+	before := fmt.Sprintf("ok: #%d: <at name=\"claude2\"/> before", br.Seq)
 	l.waitSaid("web", ch, " @claude2 ", before)
 	l.idle(second)
 	// Given to the session itself: no channel, none.
@@ -483,7 +490,7 @@ func TestChannelClearKeepsMembership(t *testing.T) {
 	if code != 200 {
 		t.Fatalf("send: %d", code)
 	}
-	l.waitSaid("web", ch, " @claude2 ", fmt.Sprintf("ok: #%d: @claude2 still there", sr.Seq))
+	l.waitSaid("web", ch, " @claude2 ", fmt.Sprintf("ok: #%d: <at name=\"claude2\"/> still there", sr.Seq))
 	if p := l.page("web", second); len(p.Blocks) > 4 {
 		t.Errorf("the old session was given more: %+v", p.Blocks)
 	}
@@ -576,7 +583,7 @@ func TestChannelSlashWords(t *testing.T) {
 	if code != 200 || !r.Said || r.Seq == 0 {
 		t.Fatalf("words beginning with a slash: %d %+v", code, r)
 	}
-	l.waitSaid("web", second, fmt.Sprintf("ok: #%d: /home/x is broken @claude2", r.Seq))
+	l.waitSaid("web", second, fmt.Sprintf("ok: #%d: /home/x is broken <at name=\"claude2\"/>", r.Seq))
 	for text, want := range map[string]bool{"/clear": true, "/compact now": true, "/home/x": false, "/ what": false, "/nosuchcommand": false, "plain": false} {
 		if got := l.s.m.IsCommand(first, text); got != want {
 			t.Errorf("IsCommand(%q) = %v", text, got)
@@ -601,7 +608,7 @@ func TestChannelSlashWords(t *testing.T) {
 	if code, r = l.send("web", ch, api.Send{Text: "@claude @claude2 /compact"}); code != 200 || !r.Said || r.Seq == 0 {
 		t.Fatalf("a command to two: %d %+v", code, r)
 	}
-	l.waitSaid("web", first, fmt.Sprintf("ok: #%d: @claude @claude2 /compact", r.Seq))
+	l.waitSaid("web", first, fmt.Sprintf("ok: #%d: <at name=\"claude\"/> <at name=\"claude2\"/> /compact", r.Seq))
 	// (Behind, 409: given what it missed, then it says it; the others' replies may still be
 	// coming in, so it may be behind more than once.)
 	for i := 0; i < 5; i++ {
@@ -711,7 +718,7 @@ func TestChannelRelayByInput(t *testing.T) {
 	if code != 200 {
 		t.Fatalf("send: %d", code)
 	}
-	l.waitSaid("web", agent, fmt.Sprintf("ok: #%d: @%s look", r.Seq, nick))
+	l.waitSaid("web", agent, fmt.Sprintf(`ok: #%d: <at name="%s"/> look`, r.Seq, nick))
 	var rec satori.BidiList[satori.Message]
 	l.wantSat(200, "web", "internal/block.list", map[string]any{"channel_id": agent}, &rec)
 	found := false
@@ -731,12 +738,12 @@ func TestChannelAgentWordsAreSaid(t *testing.T) {
 	l, ch, second := two(t)
 	first := l.memberIDs(ch)[0]
 	var sent []satori.Message
-	l.wantSat(200, "agent-in:"+second, "message.create", map[string]any{"channel_id": ch, "content": "over to @claude"}, &sent)
-	l.waitSaid("web", ch, "@claude ", "ok: #"+sent[0].ID+": over to @claude")
+	l.wantSat(200, "agent-in:"+second, "message.create", map[string]any{"channel_id": ch, "content": `over to <at name="claude"/>`}, &sent)
+	l.waitSaid("web", ch, "@claude ", "ok: #"+sent[0].ID+`: over to <at name="claude"/>`)
 	l.idle(first)
 	n := 0
 	for _, b := range l.page("web", first).Blocks {
-		if b.Kind == api.BlockKindUser && strings.HasPrefix(b.Text, "#"+sent[0].ID+": ") {
+		if b.Kind == api.BlockKindUser && strings.Contains(b.Text, `<message id="`+sent[0].ID+`">`) {
 			n++
 		}
 	}
@@ -747,7 +754,7 @@ func TestChannelAgentWordsAreSaid(t *testing.T) {
 	if code != 200 {
 		t.Fatalf("send: %d", code)
 	}
-	reply := fmt.Sprintf("ok: #%d: @claude2 answer", r.Seq)
+	reply := fmt.Sprintf("ok: #%d: <at name=\"claude2\"/> answer", r.Seq)
 	l.waitSaid("web", ch, " @claude2 ", reply)
 	// The fake agents echo what they are given, names and all: their answers may call one another
 	// once more, a turn going on as this looks (the second's "ok: #<n>: ok: …", not yet its
@@ -767,7 +774,7 @@ func TestChannelAgentWordsAreSaid(t *testing.T) {
 				k += " sent"
 			}
 			switch {
-			case m.Text == "over to @claude":
+			case m.Text == `over to <at id="agent:`+first+`" name="claude"/>`: // kept as Satori's <at id> (docs/inputs.md "@")
 				kinds["over to @claude"] = k
 			case strings.HasPrefix(m.Text, reply):
 				kinds["ok"] = k
@@ -866,7 +873,8 @@ func TestReadsOfOneAgent(t *testing.T) {
 	}
 	// Given with what names it next.
 	_, and := l.send("web", ch, api.Send{Text: "@claude and"})
-	l.waitSaid("web", ch, fmt.Sprintf("ok: #%d: @claude and", and.Seq), "]: more\n")
+	l.waitSaid("web", ch, fmt.Sprintf("ok: #%d: <at name=\"claude\"/> and", and.Seq))
+	l.waitSaid("web", agent, fmt.Sprintf(`<message id="%d"><author name="Iridium"/>more</message>`, more.Seq))
 	var reads api.ChannelReads
 	l.want(200, "web", "GET", "/v1/internal/channels/"+ch+"/reads", nil, &reads)
 	if len(reads.Readers) != 1 || reads.Readers[0].Seq != reads.End || reads.End < 4 {
@@ -925,7 +933,7 @@ func TestChannelTurnFailedTold(t *testing.T) {
 	l.running(second)
 	var c route.Call
 	for deadline := time.Now().Add(5 * time.Second); c.Turn == ""; time.Sleep(20 * time.Millisecond) {
-		c, _ = l.s.route.Working(second)
+		c, _ = l.s.route.WorkChannel(second)
 		if time.Now().After(deadline) {
 			t.Fatal("its call is bound to no turn")
 		}

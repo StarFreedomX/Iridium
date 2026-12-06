@@ -1,0 +1,140 @@
+package server
+
+import (
+	"cmp"
+	"fmt"
+	"os"
+	"strings"
+	"time"
+
+	"github.com/kumoSleeping/iridium/internal/channel"
+	"github.com/kumoSleeping/iridium/internal/ctx/assemble"
+	"github.com/kumoSleeping/iridium/internal/gate"
+	"github.com/kumoSleeping/iridium/internal/relay"
+	"github.com/kumoSleeping/iridium/internal/store"
+)
+
+// What an agent is given is made of (docs/inputs.md): the facts of this Iridium the relay asks
+// for (relay.Facts), and what a session's system prompt says of it (selfText).
+
+// relayFacts are this Iridium's facts as the relay asks them.
+type relayFacts struct{ s *Server }
+
+var _ relay.Facts = relayFacts{}
+
+// Members are channel ch's members table: its agents by the names they go by here; each person or
+// app's login of a row of its own, and each approved login of an app's row (<app>/*), by the name
+// it goes by. Not everyone's row (*).
+func (f relayFacts) Members(ch string) []assemble.Member {
+	s := f.s
+	ms, _ := s.ch.Named(ch)
+	var out []assemble.Member
+	names := s.shownNames()
+	var logins []store.AppLogin
+	for _, m := range ms {
+		switch {
+		case m.Agent():
+			out = append(out, assemble.Member{Name: m.Call, ID: store.AgentMember(m.Session)})
+		case m.Member == channel.Everyone:
+		case strings.HasSuffix(m.Member, "/*"):
+			// An app's logins, each that it approved.
+			if logins == nil {
+				logins, _ = s.st.Logins()
+			}
+			app := strings.TrimSuffix(m.Member, "/*")
+			for _, l := range logins {
+				if id := l.App + "/" + l.ID; l.App == app && !l.ApprovedAt.IsZero() {
+					out = append(out, assemble.Member{Name: cmp.Or(names[id], l.Name, l.ID), ID: id})
+				}
+			}
+		default:
+			out = append(out, assemble.Member{Name: cmp.Or(names[m.Member], m.Member), ID: m.Member})
+		}
+	}
+	return out
+}
+
+// ChannelName is ch's name or title as agents are given it ("" none yet), and who last named it
+// (kumo, 2026-12-06: an agent renames any channel; none: not known).
+func (f relayFacts) ChannelName(ch string) (string, assemble.Member) {
+	n := f.s.channelName(ch)
+	if n == ch {
+		return "", assemble.Member{}
+	}
+	c, _ := f.s.ch.Channel(ch)
+	if c.NamedBy == "" {
+		return n, assemble.Member{}
+	}
+	return n, assemble.Member{Name: f.s.nameOfMember(c.NamedBy), ID: c.NamedBy}
+}
+
+// nameOfMember is the name member goes by: an agent's here (channel.Service.Names); this
+// computer's person, the host's; an app's login, as shownNames has it, else its own.
+func (s *Server) nameOfMember(member string) string {
+	if id, ok := store.SessionOfMember(member); ok {
+		return cmp.Or(s.ch.Names()[id], member)
+	}
+	if member == gate.HostID {
+		if e, ok := s.gate().Endpoint(gate.HostID); ok && e.Name != "" {
+			return e.Name
+		}
+		return member
+	}
+	if n, ok := s.shownNames()[member]; ok {
+		return n
+	}
+	if app, login, ok := strings.Cut(member, "/"); ok {
+		if l, ok, _ := s.st.Login(app, login); ok && l.Name != "" {
+			return l.Name
+		}
+	}
+	return member
+}
+
+// Session is what session id's agent knows of itself: its system prompt's facts, its role,
+// model and mode. False for one another Iridium runs.
+func (f relayFacts) Session(id string) (relay.SessionFacts, bool) {
+	s := f.s
+	if _, far := s.farOf(id); far {
+		return relay.SessionFacts{}, false
+	}
+	st, err := s.m.State(id)
+	if err != nil {
+		return relay.SessionFacts{}, false
+	}
+	return relay.SessionFacts{Self: s.selfText(id), Role: s.st.RoleName(id), Model: st.Model, Mode: st.Mode}, true
+}
+
+// hostName is this computer's name, as an agent here is told where it runs.
+var hostName = func() string {
+	n, _ := os.Hostname()
+	return n
+}()
+
+// selfText is what session id's agent is told of itself in its system prompt (docs/inputs.md
+// "三种话"): the name it goes by here and its nick, this Iridium's name, where it runs, its role's
+// words, the latest of what it remembered. The session adds its folder, language and mode.
+func (s *Server) selfText(id string) assemble.Self {
+	p := s.st.Profile(store.ChannelProfileKey(id))
+	out := assemble.Self{Session: id, Name: cmp.Or(s.ch.Names()[id], s.ch.Shown(id)), Nick: s.ch.Nick(id), Ir: s.ownName(),
+		Machine: hostName, Persona: p.Persona, IR: s.m.HasIR(id), Zone: time.Local}
+	if st, err := s.m.State(id); err == nil && st.Machine != "" {
+		out.Remote = true
+		out.Machine = cmp.Or(relayHost{s}.EndpointName(st.Machine), st.Machine)
+		out.OS = ""
+	}
+	const memories = 10
+	ms := s.memoriesOf(id, 0)
+	for i, m := range ms {
+		if i >= memories {
+			out.More = len(ms) - memories
+			break
+		}
+		from := ""
+		if m.Channel != "" && m.Channel != id { // a memory before 2026-12-06 may name its session
+			from = fmt.Sprintf("%s #%d", cmp.Or(m.Name, m.Channel), m.Seq)
+		}
+		out.Memory = append(out.Memory, assemble.Memory{At: m.At, From: from, Text: m.Text})
+	}
+	return out
+}
