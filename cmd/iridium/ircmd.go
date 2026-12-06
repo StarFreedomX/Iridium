@@ -216,7 +216,7 @@ func applied(cmd, cfg string) int {
 		printStatus(cfg, "iridium")
 		return 0
 	}
-	if _, ok := desktop.RuntimeRecord(); !ok {
+	if !runtimeFollows() {
 		if err := ensureRuntime(cfg); err != nil {
 			return failedCmd(cmd, err)
 		}
@@ -231,7 +231,7 @@ func applied(cmd, cfg string) int {
 // installed alone (iridium install: its service runs serve) goes on under the runtime that takes
 // its service's place, as this computer's own Iridium, with the config file it had.
 func ensureRuntime(cfg string) error {
-	if _, ok := desktop.RuntimeRecord(); ok {
+	if runtimeFollows() {
 		return nil
 	}
 	on, cfg := keepServer(install.Look("iridium"), cfg)
@@ -248,6 +248,13 @@ func ensureRuntime(cfg string) error {
 		prefix, bin = filepath.Join(d, "Iridium"), filepath.Join(d, "Iridium")
 	}
 	return startRuntime(cfg, "iridium", prefix, bin)
+}
+
+// runtimeFollows: a runtime runs that does what the settings say: not one kept by a service of
+// before (joins only) while this computer's Iridium is on in them.
+func runtimeFollows() bool {
+	r, ok := desktop.RuntimeRecord()
+	return ok && !(r.JoinsOnly && desktop.ServerOn())
 }
 
 // keepServer: the service s, about to be the runtime's, runs this computer's Iridium (serve with

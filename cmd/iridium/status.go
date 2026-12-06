@@ -43,6 +43,9 @@ func printStatus(path, unit string) {
 	rt, running := desktop.RuntimeRecord()
 	if running {
 		fmt.Printf("ir      运行中（pid %d，%s 起）\n", rt.PID, rt.Since.Format("01-02 15:04"))
+		if rt.JoinsOnly {
+			fmt.Println("        旧的服务，只照设置接入（ir start 换成运行时）")
+		}
 	} else {
 		fmt.Println("ir      未运行")
 	}

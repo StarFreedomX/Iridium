@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -110,4 +111,25 @@ func TestJoinDeniedAskedAgain(t *testing.T) {
 	}
 	sync()
 	until("asked a third time", func() bool { return posts.Load() == 3 })
+}
+
+// A service of before following the joins says so in its record: a runtime that never starts
+// this computer's Iridium (the window turning it on starts the runtime, not waits on this one).
+func TestRunJoinsRecord(t *testing.T) {
+	t.Setenv("IR_APP_CONFIG", t.TempDir()+"/app.json")
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { RunJoins(ctx, false, t.Logf); close(done) }()
+	defer func() { cancel(); <-done }()
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		if r, ok := RuntimeRecord(); ok {
+			if !r.JoinsOnly {
+				t.Fatalf("record %+v", r)
+			}
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("no record")
+		}
+	}
 }

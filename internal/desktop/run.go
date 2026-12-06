@@ -92,7 +92,7 @@ func ImportJoins(t Terms) ([]string, error) {
 // update: the executor follows its Iridium's release (no server of this computer's runs in the
 // same process to update the binary).
 func RunJoins(ctx context.Context, update bool, logf func(string, ...any)) {
-	j := &Joins{Terminal: true, Logf: logf, Update: update, Settings: true, Record: &Record{Kind: "runtime"}}
+	j := &Joins{Terminal: true, Logf: logf, Update: update, Settings: true, Record: &Record{Kind: "runtime", JoinsOnly: true}}
 	defer j.Stop()
 	var seen time.Time
 	for {
