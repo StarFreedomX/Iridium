@@ -33,7 +33,7 @@ func (s *Service) Name(session string) string {
 		if st == nil {
 			return ""
 		}
-		return st.AgentName
+		return cmp.Or(st.AgentName, st.Nick)
 	}
 	return s.members().names[session]
 }

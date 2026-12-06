@@ -294,6 +294,11 @@ export interface SessionState extends Session {
    * another that has it in a channel shows it by it (docs/link.md).
    */
   agentName?: string;
+  /**
+   * Nick: AgentName as an Iridium before 0.2.113 sends and reads it over a Link (docs/link.md):
+   * both are sent, and either read, till every linked one is 0.2.113 or later.
+   */
+  nick?: string;
 }
 /**
  * Ultracode is a Claude session's ultracode. On: asked for (what the switch shows); Active: asked
