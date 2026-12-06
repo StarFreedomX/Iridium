@@ -54,23 +54,22 @@ test("kept steps come back; one out of range is the layer's own", async () => {
   expect(root("chat")).toBe("");
 });
 
-test("the single level kept before: its words' and conversation's steps, once; the older px sizes let go", async () => {
-  localStorage.setItem("ui-size", "6");
-  localStorage.setItem("chat-size-px:sender", "40");
-  localStorage.setItem("chat-size-px:body", "9");
+test("0.2.113's px sizes: the nearest steps, once, then let go", async () => {
+  localStorage.setItem("chat-size-px:sender", "13");
+  localStorage.setItem("chat-size-px:body", "13");
   await load();
-  expect(localStorage.getItem("ui-size")).toBeNull();
-  expect(localStorage.getItem("ui-size:body")).toBe("19");
+  expect(localStorage.getItem("ui-size:body")).toBe("13");
   expect(localStorage.getItem("ui-size:chat")).toBe("18");
-  expect(localStorage.getItem("ui-size:ui")).toBeNull();
   expect(localStorage.getItem("chat-size-px:sender")).toBeNull();
   expect(localStorage.getItem("chat-size-px:body")).toBeNull();
   vi.resetModules();
   localStorage.clear();
-  localStorage.setItem("ui-size", "2");
+  // Out of range: the nearest end; its own: nothing kept.
+  localStorage.setItem("chat-size-px:sender", "40");
+  localStorage.setItem("chat-size-px:body", "15");
   await load();
-  expect(localStorage.getItem("ui-size:body")).toBe("17");
-  expect(localStorage.getItem("ui-size:chat")).toBeNull();
+  expect(localStorage.getItem("ui-size:chat")).toBe("19");
+  expect(localStorage.getItem("ui-size:body")).toBeNull();
 });
 
 test("styles.css: the layers 1 by default, no staged table", () => {

@@ -24,17 +24,20 @@ export type Sizes = Record<Layer | "ui", number>;
 const key = (l: Layer) => `ui-size:${l}`;
 const valid = (l: Layer, n: number) => Number.isInteger(n) && n >= RANGE[l].min && n <= RANGE[l].max;
 
-// The single level before (one control, its staged table): its words' and conversation's steps,
-// once, then let go.
-const OLD: Record<string, [number, number]> = { "-3": [13, 14], "-2": [13, 15], "-1": [14, 16], "1": [16, 16], "2": [17, 16], "3": [17, 17], "4": [17, 17], "5": [18, 17], "6": [19, 18], "7": [19, 18], "8": [20, 19] };
-const old = kept("ui-size");
-if (old !== null) {
-  const s = OLD[old];
-  if (s) LAYERS.forEach((l, i) => s[i] !== RANGE[l].base && keep(key(l), String(s[i])));
-  keep("ui-size", null);
+// The two px sizes of 0.2.113, the words' and the sender's name (11.5 its own), taken once as the
+// nearest steps (13 and 13: 13 px, ×1.13), then let go.
+const OLD_PX: Record<Layer, [string, (px: number) => number]> = {
+  body: ["chat-size-px:body", (px) => Math.round(px)],
+  chat: ["chat-size-px:sender", (px) => Math.round((px / 11.5) * 16)],
+};
+for (const l of LAYERS) {
+  const [k, step] = OLD_PX[l];
+  const px = Number(kept(k));
+  if (kept(k) === null) continue;
+  const n = Math.min(RANGE[l].max, Math.max(RANGE[l].min, step(px)));
+  if (Number.isFinite(px) && px > 0 && kept(key(l)) === null && n !== RANGE[l].base) keep(key(l), String(n));
+  keep(k, null);
 }
-// The two px sizes before that (0.2.113): let go.
-for (const k of ["chat-size-px:sender", "chat-size-px:body"]) if (kept(k) !== null) keep(k, null);
 
 const read = (l: Layer) => {
   const n = Number(kept(key(l)) ?? RANGE[l].base);
