@@ -1,0 +1,60 @@
+// Package ledger is what Iridium keeps of what it told an agent's session (docs/inputs.md "账"),
+// so that each input gives only what is new: two layers, as the words are two. Never shown to the
+// agent. The Iridium that runs a session keeps its session's ledger; the Iridium a channel is on
+// keeps that channel's ledger of each agent in it. Kept in the store: agents outlive an Iridium's
+// restart through their holders, and so does what they were told.
+package ledger
+
+// Session is a session's ledger: what its system prompt had (Prompt: the last change of
+// prompts/changes.json in it), what it was last told of itself, how often it was asked for a nick.
+type Session struct {
+	Prompt int `json:"prompt"`
+	// What it knows of itself: its name and nick, role, model, mode; the hash of its role's words
+	// and of its memory as given.
+	Name    string `json:"name,omitempty"`
+	Nick    string `json:"nick,omitempty"`
+	Role    string `json:"role,omitempty"`
+	Model   string `json:"model,omitempty"`
+	Mode    string `json:"mode,omitempty"`
+	Persona string `json:"persona,omitempty"`
+	Memory  string `json:"memory,omitempty"`
+	// Calls: how many times it was called; NickAt: the call it was last asked for a nick at (0
+	// never).
+	Calls  int `json:"calls,omitempty"`
+	NickAt int `json:"nickAt,omitempty"`
+	// Notes: lines waiting for its next <iridium> (a plain @ that called no one).
+	Notes []string `json:"notes,omitempty"`
+}
+
+// Channel is a channel's ledger of one agent: the members table it was given (its hash), the
+// channel's name, how often it was asked for a title. How far it has read is the member's own
+// (channel_members.seen), kept apart.
+type Channel struct {
+	// Proc: the agent's process it was given to (api.SessionState.Proc): one started since has
+	// none of it (docs/inputs.md "账": a restart clears the channels' ledgers).
+	Proc int `json:"proc,omitempty"`
+	// Members: the hash of the members table's rows of the channel's own; Extra: the authors
+	// given in it besides (a person of everyone's row who spoke), by ID, their names.
+	Members string            `json:"members,omitempty"`
+	Extra   map[string]string `json:"extra,omitempty"`
+	Name    string            `json:"name,omitempty"`
+	Calls   int               `json:"calls,omitempty"`
+	TitleAt int               `json:"titleAt,omitempty"`
+}
+
+// Ledger keeps the ledgers (internal/store's Store).
+type Ledger interface {
+	SessionLedger(session string) (Session, bool)
+	PutSessionLedger(session string, l Session) error
+	ChannelLedger(session, channel string) (Channel, bool)
+	PutChannelLedger(session, channel string, l Channel) error
+	// ResetChannels clears session's channel ledgers (its context was compacted, its process
+	// restarted): the next call gives the members and the channel again.
+	ResetChannels(session string) error
+}
+
+// TodoEvery is how many calls apart a to-do (a nick, a channel's title) is asked again, till done.
+const TodoEvery = 10
+
+// Due: a to-do last asked at call at (0 never) is due again at call now.
+func Due(at, now int) bool { return at == 0 || now-at >= TodoEvery }
