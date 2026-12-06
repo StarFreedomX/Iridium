@@ -8,7 +8,7 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import { act, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { api, ApiError, queryClient } from "../src/api/client";
+import { api, queryClient } from "../src/api/client";
 import type { Ask, Login, Me, Need, Session } from "../src/api/types.gen";
 import { AskLine, Asks } from "../src/chat/asks";
 import { ChannelCard } from "../src/chat/channel/channelcard";
