@@ -167,8 +167,7 @@ export function GrantPicker({ label, none, options, picked, set }: { label: stri
 export type GuestNote = { error?: string };
 
 /** A login's 访客模式 and what a guest is given in 管理, changed at once (PUT …/guest): drawn
- *  changed as it is pressed, put back if refused (the last login not a guest making itself one:
- *  409). The answer to the last change is the one kept, whatever order they come back in. */
+ *  changed as it is pressed, put back if refused (one making itself a guest: 409). The answer to the last change is the one kept, whatever order they come back in. */
 export type GuestNow = { guest: boolean } & Given;
 export function useGuest(l: Login) {
   const qc = useQueryClient();
@@ -193,7 +192,7 @@ export function useGuest(l: Login) {
     } catch (e) {
       if (n !== seq.current) return;
       setNow(before);
-      setNote({ error: e instanceof ApiError && e.status === 409 ? t("guest.lastNonGuest") : `${t("guest.failed")}：${errText(e)}` });
+      setNote({ error: e instanceof ApiError && e.status === 409 ? t("guest.ownGuest") : `${t("guest.failed")}：${errText(e)}` });
     } finally {
       if (n === seq.current) seq.current = 0;
     }

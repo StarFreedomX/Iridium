@@ -104,16 +104,15 @@ func TestGuestRoute(t *testing.T) {
 	// Guest again: A by itself is not given again (it went as it was made not a guest).
 	l.want(400, "socket", "PUT", path, api.SetGuest{Guest: true, Channels: []string{w.a}}, nil)
 	l.want(200, "socket", "PUT", path, api.SetGuest{Guest: true, Guilds: []int64{g}}, nil)
-	// The last login not a guest does not make itself guest; another may make it so.
+	// No login makes itself a guest, the last not one or not.
 	self := "/v1/internal/apps/ir_web/logins/" + w.kumo + "/guest"
 	b, _ := json.Marshal(api.SetGuest{Guest: true})
 	if code, raw := w.do('T', "PUT", "/v1"+strings.TrimPrefix(self, "/v1"), b, ""); code != 409 {
 		t.Fatalf("the last login not a guest made itself guest: %d %s", code, raw)
 	}
-	second := l.addPanel("second")
-	_ = second
-	if code, raw := w.do('T', "PUT", self, b, ""); code != 200 {
-		t.Fatalf("one of two those not guests made itself guest: %d %s", code, raw)
+	_ = l.addPanel("second")
+	if code, raw := w.do('T', "PUT", self, b, ""); code != 409 {
+		t.Fatalf("one of two not guests made itself guest: %d %s", code, raw)
 	}
 }
 

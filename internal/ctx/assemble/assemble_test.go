@@ -157,10 +157,10 @@ func TestIridium(t *testing.T) {
 	if !Of(IridiumPart(Iridium{})).Empty() {
 		t.Fatal("empty")
 	}
-	w := Iridium{Changed: append([]Changed{ChangedName("Mio")}, ChangedSince(typicalSelf, 0)...), TodoName: true,
+	w := Iridium{Changed: append([]Changed{ChangedName("Mio")}, ChangedSince(typicalSelf, 0)...), TodoName: true, Letters: []string{"K", "T", "Y"},
 		Events: []string{SecretStored("K", "ab…z", "a\nnote"), PlainAt("ir 问题", []string{"Haku"}), NameTaken("dev", "c1", "agent:x", "Rin", "Rin-2")}}
 	txt := Of(IridiumPart(w)).String()
-	for _, want := range []string{"<iridium>\n", `<changed reason="a person named you Mio"></changed>`, "<rules>", "<glossary>", "<todo>choose your name: ir api PATCH internal/self name=<name>\n(a name with character", "In channel dev, agent:x already goes by Rin; there you are Rin-2.\nTo go by another name there: ir api PATCH internal/channels/c1/members/self nick=<name>", "Write {{K}} in its place", " — a note.", "@Haku as plain text", "\n</iridium>"} {
+	for _, want := range []string{"<iridium>\n", `<changed reason="a person named you Mio"></changed>`, "<rules>", "<glossary>", "<todo>choose your name: ir api PATCH internal/self name=<name>\n(a name as anime characters have: an everyday given name, or a thing whose meaning fits; short, easy to call; begin it with one of K, T, Y: the names chosen here lately begin with other letters)</todo>", "In channel dev, agent:x already goes by Rin; there you are Rin-2.\nTo go by another name there: ir api PATCH internal/channels/c1/members/self nick=<name>", "Write {{K}} in its place", " — a note.", "@Haku as plain text", "\n</iridium>"} {
 		if !strings.Contains(txt, want) {
 			t.Errorf("no %q in\n%s", want, txt)
 		}
@@ -204,5 +204,28 @@ func TestMessage(t *testing.T) {
 	}
 	if Attachment("/a/b.png") != "[附件] `/a/b.png`" {
 		t.Error(Attachment("/a/b.png"))
+	}
+}
+
+// A name is asked to begin with letters the latest names left free; with none free, the least used.
+func TestNameLetters(t *testing.T) {
+	free := NameLetters([]string{"Rin", "rei", "Haku", "Mio", "克劳德"})
+	if len(free) != 3 {
+		t.Fatalf("%v", free)
+	}
+	for _, l := range free {
+		if strings.ContainsAny(l, "RHM") {
+			t.Errorf("%v: a used letter", free)
+		}
+	}
+	var all []string
+	for _, r := range nameStarts {
+		all = append(all, string(r), string(r))
+	}
+	all = append(all, "Kai") // K the one used twice and once more
+	for _, l := range NameLetters(all[:len(all)-3]) {
+		if l != "Y" && l != "Z" {
+			t.Errorf("least used: %s", l)
+		}
 	}
 }

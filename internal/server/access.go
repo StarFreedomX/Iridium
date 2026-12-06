@@ -198,6 +198,7 @@ func (s *Server) terminalsChanged() {
 // connection ends now, not when it next connects.
 func (s *Server) revoked(id string) {
 	s.guestChanged(id)
+	s.leaveAll(func(m string) bool { return m == id || strings.HasPrefix(m, id+"/") })
 	if w := s.web(); w != nil {
 		w.Forget(id)
 	}
@@ -441,4 +442,28 @@ func (s *Server) sessionToken(tok string) (endpointID, session string, ok bool) 
 		return "", "", false
 	}
 	return s.m.SessionToken(tok)
+}
+
+// leaveAll takes each member gone says out of every channel it is in; how many rows.
+func (s *Server) leaveAll(gone func(member string) bool) int {
+	if s.st == nil || s.ch == nil {
+		return 0
+	}
+	ms, err := s.st.AllChannelMembers()
+	if err != nil {
+		s.logf("server: channel members: %v", err)
+		return 0
+	}
+	n := 0
+	for _, m := range ms {
+		if !gone(m.Member) {
+			continue
+		}
+		if err := s.ch.Leave(m.Channel, m.Member); err != nil {
+			s.logf("server: %s leaving %s: %v", m.Member, m.Channel, err)
+			continue
+		}
+		n++
+	}
+	return n
 }

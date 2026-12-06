@@ -8,6 +8,7 @@ import (
 
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/channel"
+	"github.com/kumoSleeping/iridium/internal/gate"
 	serverlink "github.com/kumoSleeping/iridium/internal/link"
 	"github.com/kumoSleeping/iridium/internal/upgrade"
 )
@@ -38,6 +39,8 @@ var upgrades = []upgradeStep{
 // nil gate at each start.
 var gatedUpgrades = []upgradeStep{
 	{"0.2.113-names", (*Server).upgradeNames},
+	{"0.2.114-role-names", (*Server).upgradeRoleNames},
+	{"0.2.114-link-logins", (*Server).upgradeLinkLogins},
 }
 
 // upgrade runs each step of list not yet done, in order.
@@ -278,5 +281,62 @@ func (s *Server) upgradeNames() error {
 		return err
 	}
 	s.logf("server: upgrade: %d nicks made names", n)
+	return nil
+}
+
+// upgradeRoleNames gives each session started as a role, with no name since 0.2.113, the role's
+// name back (store.RoleNamesBack), then settles the channels' names as upgradeNames does.
+func (s *Server) upgradeRoleNames() error {
+	n, err := s.st.RoleNamesBack()
+	if err != nil {
+		return err
+	}
+	if n == 0 {
+		return nil
+	}
+	s.ch.Reread()
+	if err := s.ch.Settle(); err != nil {
+		return err
+	}
+	s.logf("server: upgrade: %d sessions have their role's name back", n)
+	return nil
+}
+
+// upgradeLinkLogins: another Iridium's logins here are its kinds of agent, one each (0.2.114,
+// link.Check): one named apart (a role's name, Fable, Claude beside claude) goes, and leaves the
+// channels, as do the rows of apps and logins removed before they left with them (revoked).
+func (s *Server) upgradeLinkLogins() error {
+	ls, err := s.st.Logins()
+	if err != nil {
+		return err
+	}
+	n := 0
+	for _, l := range ls {
+		if info, ok := s.gate().Endpoint(l.App); !ok || info.Type != linkAppType || api.Agent(l.ID).Known() {
+			continue
+		}
+		if _, err := s.st.DeleteLogin(l.App, l.ID); err != nil {
+			return err
+		}
+		n++
+	}
+	if ls, err = s.st.Logins(); err != nil {
+		return err
+	}
+	there := map[string]bool{}
+	for _, l := range ls {
+		there[l.App+"/"+l.ID] = true
+	}
+	left := s.leaveAll(func(m string) bool {
+		app, login, ok := strings.Cut(m, "/")
+		if !ok || app == gate.HostID || app == gate.WebApp {
+			return false
+		}
+		if _, ok := s.gate().Endpoint(app); !ok {
+			return true
+		}
+		return login != "*" && !there[m]
+	})
+	s.logf("server: upgrade: %d logins of other Iridiums not a kind of agent removed; %d channel rows of ones gone", n, left)
 	return nil
 }

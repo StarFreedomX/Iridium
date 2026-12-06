@@ -63,6 +63,11 @@ func (s *Server) withLogin(next http.Handler) http.Handler {
 			refuse(w, http.StatusUnprocessableEntity, "bad_login", "a login's ID: 1 to 64 characters, no / and no control characters")
 			return
 		}
+		if info, _ := s.gate().Endpoint(id.App); info.Type == linkAppType && !api.Agent(login).Known() {
+			// Another Iridium offers its kinds of agent, each by its kind (docs/link.md).
+			refuse(w, http.StatusUnprocessableEntity, "bad_login", "another Iridium's login is a kind of agent: claude, codex, pi, dsh, agy")
+			return
+		}
 		now := time.Now()
 		l, there, err := s.st.Login(id.App, login)
 		if err != nil {

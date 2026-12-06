@@ -56,7 +56,7 @@ func publicCmd(e adminEnv, args []string, stdout, stderr io.Writer) int {
 		return 0
 	}
 	if !person {
-		fmt.Fprintln(stderr, "公网访问：关。开启、关闭要本人在终端里跑 ir public（或在网页 管理 › Iridium 里）；agent 不能替你跑。")
+		fmt.Fprintln(stderr, "公网访问：关。开启、关闭由本人在终端里跑 ir public，agent 不能代跑。")
 		return 2
 	}
 	in := bufio.NewReader(e.stdin)
@@ -78,7 +78,7 @@ func publicCmd(e adminEnv, args []string, stdout, stderr io.Writer) int {
 			return failed(stderr, "public", err)
 		}
 	default:
-		fmt.Fprint(stdout, "方式\n  1  Cloudflare        Cloudflare 上的域名\n  2  自己的地址        反向代理、Tailscale Funnel 等\n选择 [1]: ")
+		fmt.Fprint(stdout, "方式\n  1  Cloudflare        Cloudflare 上的域名\n  2  自定义域名        转到本机的 HTTPS 地址（反向代理等）\n     没有域名：Tailscale 的 tailscale serve（组网内）或 funnel（公网）给出 ts.net 地址，选 2\n选择 [1]: ")
 		r := &api.StartPublic{Method: "cloudflare"}
 		if line(in) == "2" {
 			fmt.Fprintf(stdout, "转到      %s\n地址: ", st.Flow.Local)
@@ -184,7 +184,7 @@ func (e adminEnv) followPublic(in *bufio.Reader, stdout, stderr io.Writer) int {
 
 // printPublic says where it is on: the address, how, the tunnel.
 func printPublic(w io.Writer, st api.PublicState) {
-	how := "自己的地址"
+	how := "自定义域名"
 	if st.Method == "cloudflare" {
 		how = "Cloudflare"
 	}

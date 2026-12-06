@@ -57,10 +57,10 @@ func TestServerLinkPairs(t *testing.T) {
 	}
 	var made serverlink.View
 	a.want(200, "socket", "POST", "/v1/internal/serverlinks", serverlink.NewLink{Name: "Bee", URL: b.base, As: "east",
-		Offered: []serverlink.OfferState{{Login: "helper", Agent: api.AgentClaude}, {Login: "second", Agent: api.AgentClaude}}}, &made)
+		Offered: []serverlink.OfferState{{Login: "claude", Agent: api.AgentClaude}, {Agent: api.AgentCodex}}}, &made)
 	v := until(made.ID, "no code", func(v serverlink.View) bool { return v.Pairing == "pending" && v.Code != "" })
 	nd := pairNeed("east")
-	if nd.Code != v.Code || nd.Pair == nil || nd.Pair.Type != "iridium" || len(nd.Pair.Logins) != 2 || nd.Pair.Logins[0].ID != "helper" {
+	if nd.Code != v.Code || nd.Pair == nil || nd.Pair.Type != "iridium" || len(nd.Pair.Logins) != 2 || nd.Pair.Logins[0].ID != "claude" || nd.Pair.Logins[1].ID != "codex" {
 		t.Fatalf("B's need %+v (pair %+v), A shows %s", nd, nd.Pair, v.Code)
 	}
 	b.want(200, "socket", "POST", "/v1/internal/needs/"+nd.ID, api.NeedAnswer{Allow: true}, nil)
@@ -90,7 +90,7 @@ func TestServerLinkPairs(t *testing.T) {
 	// Another, denied at B: it stays denied; asked again, a new code waits.
 	var two serverlink.View
 	a.want(200, "socket", "POST", "/v1/internal/serverlinks", serverlink.NewLink{URL: b.base, As: "west",
-		Offered: []serverlink.OfferState{{Login: "helper", Agent: api.AgentClaude}}}, &two)
+		Offered: []serverlink.OfferState{{Login: "claude", Agent: api.AgentClaude}}}, &two)
 	v = until(two.ID, "no code", func(v serverlink.View) bool { return v.Pairing == "pending" && v.Code != "" })
 	first := v.Code
 	a.want(400, "socket", "POST", "/v1/internal/serverlinks/"+two.ID+"/pair", nil, nil)
@@ -133,7 +133,7 @@ func TestServerLinkNames(t *testing.T) {
 			t.Fatalf("%s: %+v, want bad_name %s", path, e, why)
 		}
 	}
-	offer := []serverlink.OfferState{{Login: "helper", Agent: api.AgentClaude}}
+	offer := []serverlink.OfferState{{Login: "claude", Agent: api.AgentClaude}}
 	refused(a, "/v1/internal/serverlinks", serverlink.NewLink{Name: "a/b", URL: b.base, Offered: offer}, "invalid")
 	refused(a, "/v1/internal/serverlinks", serverlink.NewLink{Name: "taken", URL: b.base, Offered: offer}, "taken")
 	var vs []serverlink.View
@@ -235,7 +235,7 @@ func TestServerLinkNameTakenHere(t *testing.T) {
 	}
 	var made serverlink.View
 	a.want(200, "socket", "POST", "/v1/internal/serverlinks", serverlink.NewLink{Name: "Bee", URL: b.base, As: "east",
-		Offered: []serverlink.OfferState{{Login: "helper", Agent: api.AgentClaude}}}, &made)
+		Offered: []serverlink.OfferState{{Login: "claude", Agent: api.AgentClaude}}}, &made)
 	old, _, err := a.s.gate().CreateApp("Bee", "bot")
 	if err != nil {
 		t.Fatal(err)

@@ -418,8 +418,8 @@ func (s *Server) unattended(chs []string) []api.GuestWarn {
 }
 
 // putGuest is PUT /v1/internal/apps/ir_web/logins/{login}/guest (one not a guest): the login in
-// 访客模式 or not, a guest's folder groups and channels. The last login not a guest does not
-// make itself one.
+// 访客模式 or not, a guest's folder groups and channels. No login makes itself one (kumo,
+// 2026-12-07: never meant; before, only the last not a guest could not).
 func (s *Server) putGuest(w http.ResponseWriter, r *http.Request) {
 	info, ok := s.gate().Find(r.PathValue("login"))
 	if !ok || info.Kind != gate.KindPanel {
@@ -431,8 +431,8 @@ func (s *Server) putGuest(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	c := callerOf(r)
-	if req.Guest && c.Web() && c.Login == info.ID && s.lastNonGuest(info.ID) {
-		refuse(w, http.StatusConflict, "last_non_guest", "the last login not a guest does not make itself one")
+	if req.Guest && c.Web() && c.Login == info.ID {
+		refuse(w, http.StatusConflict, "own_guest", "a login does not make itself a guest")
 		return
 	}
 	st, err := s.setGuest(info.ID, req.Guest, req.Guilds, req.Channels, false)
@@ -446,16 +446,6 @@ func (s *Server) putGuest(w http.ResponseWriter, r *http.Request) {
 	}
 	s.logf("server: %s made %s guest %v (%d folder groups, %d channels)", c.Name, info.Name, st.Guest, len(st.Guilds), len(st.Channels))
 	reply(w, http.StatusOK, st)
-}
-
-// lastNonGuest: login id is the only login of ir_web there not a guest.
-func (s *Server) lastNonGuest(id string) bool {
-	for _, e := range s.gate().Access().Endpoints {
-		if e.Kind == gate.KindPanel && e.ID != id && s.loginAccessOf(e.ID).nonGuest {
-			return false
-		}
-	}
-	return true
 }
 
 // inviteSlot is what an invite keeps for the login that takes it (webapp.Invite.Perms): whether

@@ -36,6 +36,8 @@ type Facts interface {
 	// Session is what session's agent is told of itself, for the session's ledger to be held to;
 	// false: not known here (another Iridium runs it).
 	Session(session string) (SessionFacts, bool)
+	// RecentNames are the latest names agents of this Iridium chose, at most n (none: not known).
+	RecentNames(n int) []string
 }
 
 // SessionFacts are what a session's agent knows of itself: its system prompt's (Self) and its
@@ -67,6 +69,7 @@ func (f logFacts) ChannelName(ch string) (string, assemble.Member) {
 }
 func (f logFacts) Guild(string) (assemble.Guild, bool) { return assemble.Guild{}, false }
 func (f logFacts) Session(string) (SessionFacts, bool) { return SessionFacts{}, false }
+func (f logFacts) RecentNames(int) []string            { return nil }
 
 // agentMembers are ch's agents as its members table has them.
 func (r *Relay) agentMembers(ch string) []assemble.Member {
@@ -556,7 +559,7 @@ func (r *Relay) iridiumWords(to string, call bool, evs ...string) (w assemble.Ir
 		l.Calls++
 		if f.Self.Name == "" && f.Self.IR {
 			if ledger.Due(l.NameAt, l.Calls) {
-				w.TodoName, l.NameAt = true, l.Calls
+				w.TodoName, w.Letters, l.NameAt = true, assemble.NameLetters(r.facts.RecentNames(20)), l.Calls
 			}
 		} else {
 			l.NameAt = 0

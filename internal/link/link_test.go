@@ -95,3 +95,28 @@ func TestOffersNoRole(t *testing.T) {
 		t.Errorf("kept before: %+v", got)
 	}
 }
+
+// An offer's login is its kind, one each: one named apart (a role's name, Fable) is its kind, kept
+// ones too (0.2.114).
+func TestOffersByKind(t *testing.T) {
+	l, err := Check(NewLink{URL: "http://127.0.0.1:1", Offered: []OfferState{{Login: "Fable", Agent: api.AgentClaude}, {Agent: api.AgentPi}}})
+	if err != nil || len(l.Offered) != 2 || l.Offered[0].Login != "claude" || l.Offered[1].Login != "pi" {
+		t.Fatalf("%+v %v", l.Offered, err)
+	}
+	if _, err := Check(NewLink{URL: "http://127.0.0.1:1", Offered: []OfferState{{Agent: api.AgentClaude}, {Login: "Fable", Agent: api.AgentClaude}}}); !errors.Is(err, ErrBad) {
+		t.Errorf("claude twice: %v", err)
+	}
+	path := filepath.Join(t.TempDir(), FileName)
+	kept := `{"links": [{"id": "l1", "url": "http://127.0.0.1:1", "offered": [{"login": "claude", "agent": "claude"}, {"login": "克劳德大小姐", "agent": "claude"}, {"login": "Fable", "agent": "claude", "cwd": "/x"}, {"login": "色色肥鱼", "agent": "pi", "cwd": "/y"}]}]}`
+	if err := os.WriteFile(path, []byte(kept), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	m, err := New(path, fakeLocal{}, t.Logf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := m.List()
+	if len(got) != 1 || len(got[0].Offered) != 2 || got[0].Offered[0].Login != "claude" || got[0].Offered[1].Login != "pi" || got[0].Offered[1].Cwd != "/y" {
+		t.Errorf("kept before: %+v", got)
+	}
+}
