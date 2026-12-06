@@ -268,7 +268,11 @@ func (m *Manager) Start() error {
 
 // Close stops reading the agents' output. The holders and their agents keep running.
 func (m *Manager) Close() {
+	// Under listMu: a list build starting (publishList's wg.Add) comes before it or not at all,
+	// never beside the Wait.
+	m.listMu.Lock()
 	m.cancel()
+	m.listMu.Unlock()
 	m.wg.Wait()
 }
 
@@ -813,7 +817,7 @@ func (m *Manager) publishList() {
 	m.listMu.Lock()
 	defer m.listMu.Unlock()
 	m.listAsked++
-	if m.listRunning || m.listHeld {
+	if m.listRunning || m.listHeld || m.ctx.Err() != nil {
 		return
 	}
 	m.listRunning = true
