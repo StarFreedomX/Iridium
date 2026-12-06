@@ -12,7 +12,7 @@
 import { Dialog } from "@base-ui/react/dialog";
 import { useQueryClient } from "@tanstack/react-query";
 import { ChevronLeft, FolderOpen, Link2, PencilLine, Plus, RefreshCw, Server, Trash2, Share2, X } from "lucide-react";
-import { useEffect, useLayoutEffect, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useLayoutEffect, useState, type ReactNode } from "react";
 import { useWindowBack } from "./file-window";
 import { api } from "./api/client";
 import type { Agent, App, Computer, ExecAgent, Joined, Login, Need, PendingInvite, Role, ServerLink } from "./api/types.gen";
@@ -254,18 +254,17 @@ export function ManagePage({ tab, theme, setTheme }: { tab: ManageTab; theme: Th
   useWindowBack(!wide && at ? goBack : undefined);
   return (
     <div ref={root} className="relative flex min-h-0 flex-1 flex-col">
-      {/* No title at its top left (kumo, 2026-11-27). Wide: no band of its own over the halves
-          (kumo, 2026-11-27: the top needless), the close key at the right of the right half's head
-          (Head leaves it room). Narrow: one low row at its top (kumo, 2026-12-06: the back key and
-          the close key again, the row not as tall as before): the close key at its right, still
-          over both pages, a detail's way back at its left, sliding in with its page. */}
+      {/* No title at its top left (kumo, 2026-11-27); no row of keys over the pages either (kumo,
+          2026-12-06: a row at the top sticks out). Wide: no band of its own over the halves, the
+          close key at the right of the right half's head (Head leaves it room). Narrow: a detail's
+          back key and close key in its own head, the back before its face, the close after its
+          keys (Inline); the list's close key at the right of its first row, as if of it. */}
       <Dialog.Title className="sr-only">{t("manage.title")}</Dialog.Title>
-      {/* Narrow: on a row as the back key's, so the two keys stand level. */}
-      <div className={cn("absolute z-10 flex items-center", wide ? "top-[18px] right-3" : cn(TOP_ROW, "top-0 right-2"))}>
-        <Dialog.Close render={<IconKey label={t("nav.close")} className={wide ? undefined : "size-8"} />}>
-          <X size={17} />
-        </Dialog.Close>
-      </div>
+      {(wide || !at) && (
+        <div className={cn("absolute z-10 flex items-center", wide ? "top-[18px] right-3" : "top-3.5 right-2")}>
+          <CloseKey />
+        </div>
+      )}
       {wide ? (
         <div className="grid min-h-0 flex-1 grid-cols-[16rem_minmax(0,1fr)] gap-2">
           <div className="no-bar flex min-h-0 flex-col overflow-y-auto border-r border-rail-edge bg-rail px-2 pt-3 pb-4">{list}</div>
@@ -273,28 +272,51 @@ export function ManagePage({ tab, theme, setTheme }: { tab: ManageTab; theme: Th
         </div>
       ) : at ? (
         <div key={at} className="g-slide flex min-h-0 flex-1 flex-col" data-dir={back ? "back" : undefined}>
-          <div className={cn(TOP_ROW, "flex items-center px-2")}>
-            <IconKey label={t("nav.back")} onClick={goBack} className="size-8">
-              <ChevronLeft size={17} />
-            </IconKey>
-          </div>
-          <div className="no-bar flex min-h-0 flex-1 flex-col overflow-y-auto px-4 pb-6">{detail}</div>
+          <Inline.Provider value={{ back: goBack }}>
+            <div className="no-bar flex min-h-0 flex-1 flex-col overflow-y-auto px-4 pt-1 pb-6">{detail}</div>
+          </Inline.Provider>
         </div>
       ) : (
-        <>
-          <div className={TOP_ROW} />
-          <div className="no-bar min-h-0 flex-1 overflow-y-auto px-3 pb-6 *:first:pt-0" data-dir="back">
-            {list}
-          </div>
-        </>
+        <div className="no-bar min-h-0 flex-1 overflow-y-auto px-3 pb-6 *:first:pt-2 *:first:pr-10" data-dir="back">
+          {list}
+        </div>
       )}
     </div>
   );
 }
 
-/** A narrow window's low row at its top, no taller than its keys: the close key's, a detail's way
- *  back on it. */
-const TOP_ROW = "h-9 shrink-0 pt-1";
+/** 管理's close key (kumo, 2026-12-06: its × again). */
+function CloseKey({ className }: { className?: string }) {
+  return (
+    <Dialog.Close render={<IconKey label={t("nav.close")} className={cn("size-8", className)} />}>
+      <X size={17} />
+    </Dialog.Close>
+  );
+}
+
+/** On a narrow window, a detail's own keys of the window, drawn in its head (Head, InlineRow):
+ *  back, to its list or its row's owner; and the close key. null on a wide one. */
+const Inline = createContext<{ back: () => void } | null>(null);
+
+function BackKey({ back }: { back: () => void }) {
+  return (
+    <IconKey label={t("nav.back")} onClick={back} className="-ml-1.5 size-8 shrink-0">
+      <ChevronLeft size={17} />
+    </IconKey>
+  );
+}
+
+/** For a detail with no Head: the inline keys on a row of their own. */
+function InlineRow() {
+  const k = useContext(Inline);
+  if (!k) return null;
+  return (
+    <div className="flex h-12 items-center justify-between">
+      <BackKey back={k.back} />
+      <CloseKey className="-mr-1.5" />
+    </div>
+  );
+}
 
 /** A group of the list, its name small and faint over it (成列的对象 get a title; hide: named
  *  for a reader alone, Iridium's one row). Its rows a tree's, as the sidebar's are. */
@@ -361,12 +383,15 @@ function Seen({ online, at }: { online: boolean; at: number }) {
 /** The right half's head: the face and the name large, its figures on the same line at the right,
  *  its keys after them. */
 function Head({ face, name, figures, keys }: { face: ReactNode; name: ReactNode; figures?: ReactNode; keys?: ReactNode }) {
+  const k = useContext(Inline);
   return (
     <div className="flex min-h-16 items-center gap-3 pb-3 group-data-[wide]/detail:pr-10">
+      {k && <BackKey back={k.back} />}
       <span className="grid shrink-0 place-items-center">{face}</span>
       <span className="min-w-0 flex-1 truncate text-2xl font-semibold">{name}</span>
       {figures && <span className="flex shrink-0 items-center gap-3 text-xs text-ink-3 tabular-nums">{figures}</span>}
       {keys}
+      {k && <CloseKey className="-mr-1.5 shrink-0" />}
     </div>
   );
 }
@@ -404,6 +429,7 @@ function NeedDetail({ c }: { c: Need }) {
   if (c.kind === "app_join") return <PairDetail c={c} />;
   return (
     <div className="@container pt-2 sm:pr-10">
+      <InlineRow />
       <ConfirmCard c={c} at="terminals" />
     </div>
   );
