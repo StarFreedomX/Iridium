@@ -7,7 +7,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 	"unicode"
 
@@ -111,19 +110,17 @@ func (s *Server) linkViews() []serverlink.View {
 }
 
 // peerName is name, given as a link to url is made, as what that Iridium is called here: one no
-// app has, or the one its own app here has (of a link to url already, or of none: Peer takes it
-// back). Else the gate's error.
+// app has, or the one its own app here has (a link to url there already, made again). Else the
+// gate's error: an app left by a link taken away is not taken back by its name.
 func (s *Server) peerName(name, url string) (string, error) {
 	g := s.gate()
 	n, err := g.CheckName(name)
 	if !errors.Is(err, gate.ErrNameTaken) {
 		return n, err
 	}
-	if info, ok := g.Find(name); ok && info.Kind == gate.KindChannel && info.Type == linkAppType {
-		vs := s.links.List()
-		if i := slices.IndexFunc(vs, func(v serverlink.View) bool { return v.App == info.ID }); i < 0 || vs[i].URL == url {
-			return info.Name, nil
-		}
+	if info, ok := g.Find(name); ok && info.Kind == gate.KindChannel && info.Type == linkAppType &&
+		slices.ContainsFunc(s.links.List(), func(v serverlink.View) bool { return v.App == info.ID && v.URL == url }) {
+		return info.Name, nil
 	}
 	return "", err
 }
@@ -187,34 +184,14 @@ func (x linkLocal) Peer(app, name string) (string, error) {
 			return app, nil
 		}
 	}
-	base := appName(name)
-	// Linked before, its link taken away since (the app stays): the same Iridium, not a second
-	// app of its name ("ir.otae.cc2", 2026-12-05).
-	if info, ok := g.Find(base); ok && info.Kind == gate.KindChannel && info.Type == linkAppType &&
-		!slices.ContainsFunc(x.s.links.List(), func(l serverlink.View) bool { return l.App == info.ID }) {
-		return info.ID, nil
+	// A new app by B's name here. One taken is refused, never taken over nor numbered (kumo,
+	// 2026-12-06): the link's name is changed here, and B is made again by it.
+	info, _, err := g.CreateApp(appName(name), linkAppType)
+	if err != nil {
+		return "", err
 	}
-	var err error
-	for i := 1; i < 10; i++ {
-		n := base
-		if i > 1 {
-			n = base + strconv.Itoa(i)
-		}
-		var info gate.EndpointInfo
-		// Its TOKEN is nobody's: B speaks here only through the link.
-		info, _, err = g.CreateApp(n, linkAppType)
-		if err == nil {
-			x.s.logf("server: %s is an app here as %s (%s)", name, info.Name, info.ID)
-			return info.ID, nil
-		}
-		if !errors.Is(err, gate.ErrNameTaken) && !errors.Is(err, gate.ErrNameReserved) {
-			break
-		}
-		if errors.Is(err, gate.ErrNameReserved) {
-			base = "linked"
-		}
-	}
-	return "", err
+	x.s.logf("server: %s is an app here as %s (%s)", name, info.Name, info.ID)
+	return info.ID, nil
 }
 
 // appName is name as an app's may be (gate.NormalizeName): what may not be in one left out, at

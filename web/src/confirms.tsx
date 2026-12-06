@@ -7,12 +7,11 @@
 import { KeyRound, Link2, LockKeyhole, ShieldQuestion, Terminal as TermIcon } from "lucide-react";
 import { ConfirmIcon, confirmName, confirmTitle, isPair } from "./confirmname";
 import { useRef, useState, type ReactNode } from "react";
-import { useLinkName, useOffers } from "./offers";
+import { useOffers } from "./offers";
 import { api } from "./api/client";
 import type { Need } from "./api/types.gen";
-import type { Machine } from "./machines";
 import { CardDetails, CardFrame, CardHead, Facts, MainKey, SecondKey } from "./card";
-import { useMachines, useWhoList } from "./data";
+import { useWhoList } from "./data";
 import { Unfold } from "./rows";
 import { BotWarning, ChannelPicker, sendable } from "./guest";
 import { t, useLang } from "./i18n";
@@ -20,7 +19,7 @@ import { openChat } from "./route";
 import { showSecret } from "./secrets";
 import { useList } from "./store";
 import { errText, toast } from "./toast";
-import { ago, Switch, titleOf } from "./ui";
+import { Switch, titleOf } from "./ui";
 
 export { confirmTitle, confirmName, ConfirmIcon };
 
@@ -482,14 +481,11 @@ export const machineLine = (c: Need) =>
     .join(" · ");
 
 /** An app asks to pair (draft 二「接入」): allowed when its code matches the one shown there; the
- *  TOKEN goes to it, never to this page. app_update: an app by that name is there; allowing gives
- *  it a new TOKEN (the old one void, its usage as it was). */
+ *  TOKEN goes to it, never to this page. The name is the one it asked by (a name taken there is
+ *  refused before any card, kumo 2026-12-06). */
 function PairCard({ c }: { c: Need }) {
   const computer = !!c.pair?.os;
-  const update = c.kind === "app_update";
   const { facts } = useAsked(c);
-  const [asNew, setAsNew] = useState(false);
-  const [newName, setNewName] = useState("");
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState<"allow" | "deny" | null>(null);
   const [leaving, setLeaving] = useState(false);
@@ -497,26 +493,20 @@ function PairCard({ c }: { c: Need }) {
   // chosen here (docs/link.md "双向"); nothing chosen, linked all the same.
   const back = c.pair?.type === "iridium" && !!c.pair.back;
   const { chosen, rows: offerRows } = useOffers();
-  // Another Iridium asking anew: what it is called here, chosen here (docs/link.md "名字"); none,
-  // the name it asked by.
-  const peer = !update && c.pair?.type === "iridium";
-  const named = useLinkName(c.name ?? "", "g-fade no-ring h-8 rounded-md bg-fill px-2.5 text-base placeholder:text-ink-3");
   const answer = async (allow: boolean) => {
     setBusy(allow ? "allow" : "deny");
     try {
-      const name = !allow ? "" : update ? (asNew ? newName.trim() : "") : peer ? named.name : "";
-      const r = await api.answerConfirm(c.id, allow, allow ? { ...(name ? { name } : {}), ...(back ? { offered: chosen } : {}) } : undefined);
+      const r = await api.answerConfirm(c.id, allow, allow && back ? { offered: chosen } : undefined);
       setLeaving(true);
       if (r.state === "failed") toast(t("err.confirm"), { error: true, description: r.error });
-      else toast(allow ? t("confirm.pairDone", { name: r.name ?? (name || c.name) ?? "" }) : t("toast.denied"));
+      else toast(allow ? t("confirm.pairDone", { name: r.name ?? c.name ?? "" }) : t("toast.denied"));
     } catch (e) {
-      if (!(peer && named.refused(e))) toast(t("err.confirm"), { error: true, description: errText(e) });
+      toast(t("err.confirm"), { error: true, description: errText(e) });
     } finally {
       setBusy(null);
     }
   };
   const m = c.pair;
-  const machines = useMachines();
   return (
     <CardFrame label={confirmTitle(c)} leaving={leaving}>
       <CardHead
@@ -531,32 +521,13 @@ function PairCard({ c }: { c: Need }) {
             <SecondKey disabled={!!busy} onClick={() => void answer(false)}>
               {t("ask.deny")}
             </SecondKey>
-            <MainKey busy={busy === "allow"} disabled={!!busy || (update && asNew && !newName.trim())} onClick={() => void answer(true)}>
+            <MainKey busy={busy === "allow"} disabled={!!busy} onClick={() => void answer(true)}>
               {t("confirm.allow")}
             </MainKey>
           </>
         }
         extra={
           <>
-            {update && (
-              <>
-                <p className={`m-0 text-xs ${c.app?.online && !asNew ? "text-err" : "text-ink-3"}`}>{asNew ? t("confirm.asNewHint") : c.app?.online ? t("confirm.updateOnline", { name: c.name ?? "" }) : t("confirm.updateHint")}</p>
-                <div className="flex items-center gap-2">
-                  <span className="min-w-0 flex-1 text-sm">{t("confirm.asNew")}</span>
-                  <Switch label={t("confirm.asNew")} on={asNew} onChange={setAsNew} />
-                </div>
-                {asNew && (
-                  <input autoFocus value={newName} maxLength={12} onChange={(e) => setNewName(e.target.value)} placeholder={t("term.name")} aria-label={t("term.name")} className="g-fade no-ring h-8 rounded-md bg-fill px-2.5 text-base placeholder:text-ink-3" />
-                )}
-              </>
-            )}
-            {peer && (
-              <>
-                <span className="text-[11px] leading-4 text-ink-4">{t("term.name")}</span>
-                {named.input}
-                {named.said}
-              </>
-            )}
             {m?.login && <p className="m-0 text-xs text-ink-3">{t("confirm.pairLogin", { login: m.login.name || m.login.id })}</p>}
             {back && (
               <>
@@ -570,12 +541,11 @@ function PairCard({ c }: { c: Need }) {
       />
       {open && (
         <CardDetails>
-          {update && <Compare c={c} was={machines.find((x) => x.id === c.app?.id)} />}
           <Facts
             rows={[
-              ...(computer && !update ? ([[t("confirm.system"), [systems[m?.os ?? ""], m?.arch].filter(Boolean).join(" ") || "—"]] as [string, ReactNode][]) : []),
+              ...(computer ? ([[t("confirm.system"), [systems[m?.os ?? ""], m?.arch].filter(Boolean).join(" ") || "—"]] as [string, ReactNode][]) : []),
               ...(computer ? ([[t("confirm.commands"), t(`confirm.commands.${shellOf(c)}`)]] as [string, ReactNode][]) : []),
-              ...(m?.program && !update ? ([[t("confirm.program"), m.program]] as [string, ReactNode][]) : []),
+              ...(m?.program ? ([[t("confirm.program"), m.program]] as [string, ReactNode][]) : []),
               ...facts.slice(-1),
             ]}
           />
@@ -583,33 +553,6 @@ function PairCard({ c }: { c: Need }) {
         </CardDetails>
       )}
     </CardFrame>
-  );
-}
-
-/** An update's two sides (decision 11): the app there now (was: its computer, if it is one) and
- *  the one asking, side by side: system, program, last seen; the one there now in red
- *  while online. */
-function Compare({ c, was }: { c: Need; was?: Machine }) {
-  const m = c.pair;
-  const system = (os?: string, arch?: string) => [systems[os ?? ""] ?? os, arch].filter(Boolean).join(" ") || "—";
-  const rows: [string, ReactNode, ReactNode][] = [
-    [t("confirm.system"), was ? system(was.os, was.arch) : "—", system(m?.os, m?.arch)],
-    [t("confirm.program"), was?.program || "—", m?.program || "—"],
-    [t("confirm.lastSeen"), c.app?.online ? <span className="text-err">{t("term.online")}</span> : ago(c.app?.lastSeenAt || c.app?.createdAt), ago(c.createdAt)],
-  ];
-  return (
-    <div className="grid grid-cols-[auto_1fr_1fr] gap-x-3 gap-y-1">
-      <span />
-      <span className="text-ink-3">{t("confirm.old")}</span>
-      <span className="text-ink-3">{t("confirm.new")}</span>
-      {rows.map(([k, a, b]) => (
-        <div key={k} className="contents">
-          <span className="text-ink-3">{k}</span>
-          <span className="min-w-0 break-all text-ink-2">{a}</span>
-          <span className="min-w-0 break-all text-ink-2">{b}</span>
-        </div>
-      ))}
-    </div>
   );
 }
 

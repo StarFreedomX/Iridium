@@ -651,6 +651,9 @@ func (m *Manager) backOwed(ctx context.Context, id string) {
 	}
 	app, tok, err := m.local.Back(l.App, l.Name, l.Back)
 	if err != nil {
+		// Its name here taken, as likely as not: said on the link's row, tried at the next dial.
+		m.state(id, func(st *status) { st.err = "B as an app here: " + err.Error() })
+		m.changed()
 		m.logf("link %s: B as an app with a TOKEN here: %v", id, err)
 		return
 	}

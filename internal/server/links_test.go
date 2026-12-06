@@ -104,9 +104,10 @@ func TestServerLinkPairs(t *testing.T) {
 	a.want(200, "socket", "DELETE", "/v1/internal/serverlinks/"+two.ID, nil, nil)
 }
 
-// What the other Iridium is called is each side's to choose (docs/link.md "名字"): A names B as
-// it makes the link, B names A as it allows it; a name the gate refuses is refused before
-// anything is made, as bad_name. Neither pushes its own name over the other's choice.
+// What the other Iridium is called (docs/link.md "名字"): A names B as it makes the link; A is
+// called at B by the name it asks by, one taken there refused at once (409 name_taken, no card at
+// B, the link "refused"); a name the gate refuses is refused before anything is made, as
+// bad_name. Neither pushes its own name over the other's choice.
 func TestServerLinkNames(t *testing.T) {
 	t.Parallel()
 	b, a := start(t), start(t)
@@ -140,7 +141,26 @@ func TestServerLinkNames(t *testing.T) {
 		t.Fatalf("a link made with a name refused: %+v", vs)
 	}
 
+	// Asked by a name B has: refused at once, nothing asked at B.
 	var made serverlink.View
+	a.want(200, "socket", "POST", "/v1/internal/serverlinks", serverlink.NewLink{Name: " Westside ", URL: b.base, As: "taken", Offered: offer}, &made)
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		a.want(200, "socket", "GET", "/v1/internal/serverlinks", nil, &vs)
+		if len(vs) == 1 && vs[0].Pairing == "refused" {
+			if !strings.Contains(vs[0].Error, "name_taken") && !strings.Contains(vs[0].Error, "taken") {
+				t.Fatalf("refused, not for its name: %+v", vs[0])
+			}
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("a taken name not refused: %+v", vs)
+		}
+	}
+	var none api.Needs
+	if b.want(200, "socket", "GET", "/v1/internal/needs", nil, &none); len(none.Pending) != 0 {
+		t.Fatalf("asked at B by a taken name: %+v", none.Pending)
+	}
+	a.want(200, "socket", "DELETE", "/v1/internal/serverlinks/"+made.ID, nil, nil)
 	a.want(200, "socket", "POST", "/v1/internal/serverlinks", serverlink.NewLink{Name: " Westside ", URL: b.base, As: "east", Offered: offer}, &made)
 	var nd api.Need
 	for deadline := time.Now().Add(10 * time.Second); nd.ID == ""; time.Sleep(20 * time.Millisecond) {
@@ -153,12 +173,10 @@ func TestServerLinkNames(t *testing.T) {
 			t.Fatal("no pairing need at B")
 		}
 	}
-	refused(b, "/v1/internal/needs/"+nd.ID, api.NeedAnswer{Allow: true, Name: "a/b"}, "invalid")
-	refused(b, "/v1/internal/needs/"+nd.ID, api.NeedAnswer{Allow: true, Name: "TAKEN"}, "taken")
-	b.want(200, "socket", "POST", "/v1/internal/needs/"+nd.ID, api.NeedAnswer{Allow: true, Name: "Eastside"}, nil)
+	b.want(200, "socket", "POST", "/v1/internal/needs/"+nd.ID, api.NeedAnswer{Allow: true}, nil)
 
-	// Each side's app for the other: by the name chosen there, its face carried over (so a name
-	// once pushed would have come before it).
+	// Each side's app for the other: by the name chosen (A) or asked by (B), its face carried
+	// over (so a name once pushed would have come before it).
 	appBy := func(l *live, name string) (api.App, bool) {
 		var apps api.Apps
 		l.want(200, "socket", "GET", "/v1/internal/apps", nil, &apps)
@@ -172,7 +190,7 @@ func TestServerLinkNames(t *testing.T) {
 	for _, side := range []struct {
 		l    *live
 		name string
-	}{{a, "Westside"}, {b, "Eastside"}} {
+	}{{a, "Westside"}, {b, "east"}} {
 		for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
 			x, faced := appBy(side.l, side.name)
 			if faced {

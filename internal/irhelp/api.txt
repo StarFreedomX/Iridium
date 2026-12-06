@@ -230,8 +230,8 @@ PUT internal/apps/ir_web/logins/{login}/authenticator {code} -> {ok}  bind it wi
 DELETE internal/apps/ir_web/logins/{login}/authenticator - -> {ok}  remove it; it or a person not a guest
 GET internal/needs - -> Needs  waiting for a person; person only  view=pending.id,pending.kind,pending.name
 GET internal/needs/{id}?wait - -> NeedState  how a need went; wait up to 60 s
-POST internal/needs/{id} {allow, value?, forSession?, name?, agentsOff?, guest?, channels?} -> NeedReply  allow or deny; person only (a guest: a new computer's pairing, its own then)
-POST internal/pair {name, type?, os?, arch?, program?, agents?, shell?, noShell?, agentShell?, home?, machineId?} -> {code, request}  ask to pair
+POST internal/needs/{id} {allow, value?, forSession?, offered?, guest?, channels?} -> NeedReply  allow or deny; person only (a guest: a new computer's pairing, its own then)
+POST internal/pair {name, type?, os?, arch?, program?, agents?, shell?, noShell?, agentShell?, home?, machineId?} -> {code, request}  ask to pair, by a name no app here has (taken: 409 name_taken at once, nothing asked: ask by another)
 POST internal/pair/back {token} -> {ok}  another Iridium, allowed here with something offered to it in turn, hands over the TOKEN this one links back to it with; that Iridium's own TOKEN only
 GET internal/pair/{request} - -> {status, token?}  pairing outcome; token given once
 GET internal/exec - -> ws  an executor's connection; its app TOKEN only

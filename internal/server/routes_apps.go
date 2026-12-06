@@ -604,7 +604,7 @@ func (s *Server) answerNeed(w http.ResponseWriter, r *http.Request) {
 		case cf.Kind == api.NeedSecretSet && (a.Value == "" || len(a.Value) > secrets.MaxValue):
 			refuse(w, http.StatusUnprocessableEntity, "bad_value", "type the value (64 KiB at most)")
 			return
-		case (cf.Kind == api.NeedAppJoin || cf.Kind == api.NeedAppUpdate) && !(s.checkPairAnswer(w, cf, a) && s.checkBackOffer(w, cf, a)):
+		case cf.Kind == api.NeedAppJoin && !s.checkBackOffer(w, cf, a):
 			return
 		}
 	}
@@ -640,10 +640,10 @@ func (s *Server) answerNeed(w http.ResponseWriter, r *http.Request) {
 		err = s.tokenAllowed(cf, c, &st)
 	case cf.Kind == api.NeedSecretUse:
 		s.allowSecretUse(cf, a.ForSession)
-	case cf.Kind == api.NeedAppJoin, cf.Kind == api.NeedAppUpdate:
+	case cf.Kind == api.NeedAppJoin:
 		// The TOKEN goes to the asker alone, by its request; the person never sees it.
 		var tok *api.Token
-		if tok, err = s.pairAllowed(cf, a, pairerOf(c)); err == nil {
+		if tok, err = s.pairAllowed(cf, pairerOf(c)); err == nil {
 			s.pairBacked(cf, a, tok.App.ID, s.ownName())
 			s.pairToken(id, tok.Token, tok.Login)
 			st.Name = tok.App.Name

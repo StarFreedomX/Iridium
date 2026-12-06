@@ -286,10 +286,15 @@ func (o *Options) Run(ctx context.Context) error {
 // ErrRemoved: the Iridium no longer takes this computer's TOKEN (removed on its page) and there
 // is nothing to come back by. ErrNoCode: no TOKEN, and neither a join code nor a card to pair
 // by. ErrBadCode: the join code was used, expired or never one.
+// ErrNameTaken: the Iridium has an app by this name (409 name_taken): it asks again only by
+// another. ErrBadName: not a name there (422 bad_name). ErrDenied: a person there declined.
 var (
-	ErrRemoved = errors.New("已移除")
-	ErrNoCode  = errors.New("未接入")
-	ErrBadCode = errors.New("接入码已失效")
+	ErrRemoved   = errors.New("已移除")
+	ErrNoCode    = errors.New("未接入")
+	ErrBadCode   = errors.New("接入码已失效")
+	ErrNameTaken = errors.New("名字已被占用")
+	ErrBadName   = errors.New("名字不能用")
+	ErrDenied    = errors.New("配对被拒绝")
 )
 
 // HasToken reports whether a TOKEN for the Iridium at address is kept under base (BaseDir).
@@ -336,9 +341,6 @@ func (o *Options) token(ctx context.Context) (string, error) {
 	}
 	return tok, nil
 }
-
-// errDenied: a person declined the pairing.
-var errDenied = errors.New("配对被拒绝")
 
 // pairWait is how long it waits between asks after the Iridium could not be reached, and between
 // looks at a pending request; pairFullWait, between asks while that Iridium has too many waiting.
@@ -398,8 +400,12 @@ func (o *Options) pair(ctx context.Context) (string, error) {
 			continue
 		}
 		full = false
+		// The name is this side's to change (kumo, 2026-12-06): not asked again by it.
+		if err == nil && code == http.StatusConflict && refusal.Code == "name_taken" {
+			return "", ErrNameTaken
+		}
 		if err == nil && code == http.StatusUnprocessableEntity && refusal.Code == "bad_name" {
-			return "", fmt.Errorf("名字 %q 不能用（%s）", name, refusal.NameError)
+			return "", fmt.Errorf("%w（%s）", ErrBadName, refusal.NameError)
 		}
 		if err == nil && code != http.StatusOK {
 			err = fmt.Errorf("HTTP %d %s", code, refusal.Message)
@@ -439,7 +445,7 @@ func (o *Options) pair(ctx context.Context) (string, error) {
 				}
 				return st.Token, nil
 			case st.Status == "denied":
-				return "", errDenied
+				return "", ErrDenied
 			}
 		}
 	}

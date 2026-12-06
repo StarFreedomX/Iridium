@@ -5,16 +5,14 @@ import type { Need } from "./api/types.gen";
 import { t } from "./i18n";
 import { IrMark } from "./ui";
 
-/** A pairing need: an app asking to join, or to be paired again by a name already there. */
-export const isPair = (c: Need) => c.kind === "app_join" || c.kind === "app_update";
+/** A pairing need: an app asking to join. */
+export const isPair = (c: Need) => c.kind === "app_join";
 
 export const confirmTitle = (c: Need) => {
   const name = c.name ?? "";
   switch (c.kind) {
     case "app_join":
       return t("confirm.pair", { name });
-    case "app_update":
-      return t("confirm.update", { name });
     case "login_join":
       return t("confirm.login", { name: `${c.app?.name ?? ""}/${name}` });
     case "invite":
@@ -62,11 +60,9 @@ export function ConfirmIcon({ c, size, className }: { c: Need; size: number; cla
       ? TermIcon
       : FolderLock
     : isPair(c)
-    ? c.kind === "app_update"
-      ? RefreshCw
-      : c.pair?.os
-        ? Monitor
-        : Bot
+    ? c.pair?.os
+      ? Monitor
+      : Bot
     : c.kind === "login_join"
         ? UserPlus
         : c.kind === "invite"

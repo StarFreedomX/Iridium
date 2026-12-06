@@ -103,6 +103,10 @@ func PairMain(args []string, stdout, stderr io.Writer) int {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
 	tok, err := o.pair(ctx)
+	if errors.Is(err, ErrNameTaken) {
+		fmt.Fprintf(stderr, "ir pair: 名字 %s 已被占用：换一个（--name）\n", *name)
+		return 1
+	}
 	if err != nil {
 		fmt.Fprintf(stderr, "ir pair: %v\n", err)
 		return 1

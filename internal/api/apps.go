@@ -397,8 +397,7 @@ type Token struct {
 type NeedKind string
 
 const (
-	NeedAppJoin   NeedKind = "app_join"   // an app asks to pair
-	NeedAppUpdate NeedKind = "app_update" // an app asks to pair by the name of one there: a new TOKEN for it
+	NeedAppJoin   NeedKind = "app_join"   // an app asks to pair (by a name no app has: docs/api.md)
 	NeedLoginJoin NeedKind = "login_join" // a login an app spoke as the first time
 	NeedInvite    NeedKind = "invite"     // an agent's ir invite
 	NeedSecretSet NeedKind = "secret_set" // an agent's ir secret set: a person types the value
@@ -426,7 +425,7 @@ type Need struct {
 	ID   string   `json:"id"`
 	Kind NeedKind `json:"kind"`
 	// Name: the invite's name; secret_set: the secret's; app_join: the name the app asks for;
-	// app_update: the app's; login_join: the login's.
+	// login_join: the login's.
 	Name      string `json:"name,omitempty"`
 	Asker     string `json:"asker"`             // who asked (the app or login, or 主机)
 	Session   string `json:"session,omitempty"` // the session whose agent asked, if known
@@ -441,7 +440,7 @@ type Need struct {
 	Secrets []string `json:"secrets,omitempty"`
 	Command string   `json:"command,omitempty"`
 	Always  bool     `json:"always,omitempty"`
-	// app_join, app_update: the code both sides show, and what the app says of itself.
+	// app_join: the code both sides show, and what the app says of itself.
 	Code string       `json:"code,omitempty"`
 	Pair *PairRequest `json:"pair,omitempty"`
 	// machine_grant: the computer (its app's ID; Name its name), and what it would give: command
@@ -449,8 +448,7 @@ type Need struct {
 	Machine string `json:"machine,omitempty"`
 	Shell   bool   `json:"shell,omitempty"`
 	Path    string `json:"path,omitempty"`
-	// App: app_update, the app by that name now (its system, last seen, whether online: an update
-	// while it is online may be someone else's); login_join: the app asking.
+	// App: login_join, app_token: the app asking, the app whose TOKEN.
 	App *App `json:"app,omitempty"`
 	// Login: login_join, the login's ID within App.
 	Login string `json:"login,omitempty"`
@@ -485,9 +483,7 @@ type NeedAnswer struct {
 	Value string `json:"value,omitempty"`
 	// ForSession: secret_use allowed for the rest of the session (till it stops).
 	ForSession bool `json:"forSession,omitempty"`
-	// Name: app_join, app_update allowed as a new app by this name in place of the one asked for.
-	Name string `json:"name,omitempty"`
-	// Offered: app_join, app_update of another Iridium that said where it is (PairRequest.Back):
+	// Offered: app_join of another Iridium that said where it is (PairRequest.Back):
 	// what this Iridium offers there in turn (docs/link.md "双向"); none: nothing offered, linked
 	// back all the same.
 	Offered []ServerLinkOffer `json:"offered,omitempty"`

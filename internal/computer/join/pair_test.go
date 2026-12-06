@@ -195,3 +195,24 @@ func TestHomePath(t *testing.T) {
 		}
 	}
 }
+
+// A name the Iridium has already (409 name_taken): the join stops at once, asks nothing more, and
+// keeps its join code for another name.
+func TestPairNameTaken(t *testing.T) {
+	posts := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		posts++
+		w.WriteHeader(http.StatusConflict)
+		json.NewEncoder(w).Encode(api.Error{Code: "name_taken", Message: "taken", NameError: "taken"})
+	}))
+	defer srv.Close()
+	spent := false
+	o := Options{URL: srv.URL, Name: "box", Code: "C0DE", CodeDone: func() { spent = true }}
+	if _, err := o.pair(context.Background()); !errors.Is(err, ErrNameTaken) || posts != 1 || spent || o.Code != "C0DE" {
+		t.Fatalf("pair: %v, %d asks, code spent %v", err, posts, spent)
+	}
+	var out, errs bytes.Buffer
+	if code := PairMain([]string{srv.URL, "--name", "helper", "--into", filepath.Join(t.TempDir(), "t")}, &out, &errs); code != 1 || !strings.Contains(errs.String(), "--name") {
+		t.Fatalf("ir pair: %d %s", code, errs.String())
+	}
+}
