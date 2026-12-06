@@ -1,8 +1,8 @@
 // 外观 and the sizes in 设置 (kumo, 2026-12-07). 外观's row: light, dark or the system's
-// (ThemeSwitch) and 娱乐性功能 (fun.ts) as one key, two pills drawn as Segmented is. Under it a row
+// (ThemeSwitch) and, left of it, 娱乐性功能 (fun.ts, sparkles) as one key, two pills drawn as Segmented is. Under it a row
 // a layer of the sizes (chat/size.ts): 正文, 对话, each its value and a joined − +, ends held; at a
 // layer's own size the keys' tips say 标准.
-import { Minus, PartyPopper, Plus } from "lucide-react";
+import { Minus, Plus, Sparkles } from "lucide-react";
 import type { ComponentType, ReactNode } from "react";
 import { LAYERS, RANGE, setLayer, useSteps, type Layer } from "./chat/size";
 import { setFun, useFun } from "./fun";
@@ -14,12 +14,12 @@ export function LooksKeys({ theme, setTheme }: { theme: ThemePref; setTheme: (v:
   const fun = useFun();
   return (
     <span className="flex items-center gap-1.5">
-      <ThemeSwitch theme={theme} setTheme={setTheme} />
       <span className={SEG_BOX}>
         <Key label={`${t("me.fun")} · ${t(fun ? "me.on" : "me.off")}`} name={t("me.fun")} pressed={fun} onClick={() => setFun(!fun)}>
-          <PartyPopper size={15} />
+          <Sparkles size={15} />
         </Key>
       </span>
+      <ThemeSwitch theme={theme} setTheme={setTheme} />
     </span>
   );
 }
