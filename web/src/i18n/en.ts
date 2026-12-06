@@ -727,6 +727,8 @@ export const en: Dict = {
   "me.sizeDown": "Smaller",
   "me.sizeUp": "Larger",
   "me.sizeStandard": "Standard",
+  "me.sizeBody": "Text",
+  "me.sizeChat": "Conversation",
   "me.on": "On",
   "me.off": "Off",
   "me.light": "Light",

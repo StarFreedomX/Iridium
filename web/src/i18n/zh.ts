@@ -727,6 +727,8 @@ export const zh = {
   "me.sizeDown": "减小",
   "me.sizeUp": "增大",
   "me.sizeStandard": "标准",
+  "me.sizeBody": "正文",
+  "me.sizeChat": "对话",
   "me.on": "开",
   "me.off": "关",
   "me.light": "浅色",

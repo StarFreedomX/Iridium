@@ -192,61 +192,13 @@
   --spacing: 4px;
 }
 
-/* 大小 (chat/size.ts, kumo, 2026-12-07): one level on the root picks three scales. --s-body: the
-   message words (markdown, code, tables) and the composer's; --s-chat: the rest of the
-   conversation; --s-ui: all else. Each step grows one layer first; 0 is the page's own. The table
-   is size.ts's LEVELS. */
+/* The sizes (chat/size.ts, kumo, 2026-12-07): three layers, each set on its own and put on the
+   root as a variable (none: its own, 1). --s-body: the message words (markdown, code, tables) and
+   the composer's; --s-chat: the rest of the conversation; --s-ui: all else. */
 :root {
   --s-body: 1;
   --s-chat: 1;
   --s-ui: 1;
-}
-:root[data-size="-3"] {
-  --s-body: calc(13 / 15);
-  --s-chat: calc(14 / 16);
-  --s-ui: calc(15 / 16);
-}
-:root[data-size="-2"] {
-  --s-body: calc(13 / 15);
-  --s-chat: calc(15 / 16);
-}
-:root[data-size="-1"] {
-  --s-body: calc(14 / 15);
-}
-:root[data-size="1"] {
-  --s-body: calc(16 / 15);
-}
-:root[data-size="2"] {
-  --s-body: calc(17 / 15);
-}
-:root[data-size="3"] {
-  --s-body: calc(17 / 15);
-  --s-chat: calc(17 / 16);
-}
-:root[data-size="4"] {
-  --s-body: calc(17 / 15);
-  --s-chat: calc(17 / 16);
-  --s-ui: calc(17 / 16);
-}
-:root[data-size="5"] {
-  --s-body: calc(18 / 15);
-  --s-chat: calc(17 / 16);
-  --s-ui: calc(17 / 16);
-}
-:root[data-size="6"] {
-  --s-body: calc(19 / 15);
-  --s-chat: calc(18 / 16);
-  --s-ui: calc(17 / 16);
-}
-:root[data-size="7"] {
-  --s-body: calc(19 / 15);
-  --s-chat: calc(18 / 16);
-  --s-ui: calc(18 / 16);
-}
-:root[data-size="8"] {
-  --s-body: calc(20 / 15);
-  --s-chat: calc(19 / 16);
-  --s-ui: calc(18 / 16);
 }
 /* --s: the scale where it is used, the one place every size below and every px in a class
    (calc(Npx*var(--s))) is taken from: the page's at the root, the conversation's in .chat-scope

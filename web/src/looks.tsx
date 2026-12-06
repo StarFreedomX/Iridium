@@ -1,40 +1,59 @@
-// The 外观 row's keys (kumo, 2026-12-07), in 设置 and the manage page's Iridium row alike: light,
-// dark or the system's (ThemeSwitch); 大小's − and + (chat/size.ts), one pair; 娱乐性功能 (fun.ts),
-// one key. Three pills drawn as Segmented is, a small gap between them. Each key's tip says what it
-// does; the pair's the level too (标准, +2, −1).
+// 外观 and the sizes in 设置 (kumo, 2026-12-07). 外观's row: light, dark or the system's
+// (ThemeSwitch) and 娱乐性功能 (fun.ts) as one key, two pills drawn as Segmented is. Under it a row
+// a layer of the sizes (chat/size.ts): 正文, 对话, each its value and a joined − +, ends held; at a
+// layer's own size the keys' tips say 标准.
 import { Minus, PartyPopper, Plus } from "lucide-react";
-import type { ReactNode } from "react";
-import { MAX_LEVEL, MIN_LEVEL, setChatLevel, useChatSizes } from "./chat/size";
+import type { ComponentType, ReactNode } from "react";
+import { LAYERS, RANGE, setLayer, useSteps, type Layer } from "./chat/size";
 import { setFun, useFun } from "./fun";
 import { t } from "./i18n";
 import { SEG_BOX, SEG_KEY, SEG_ON, ThemeSwitch, type ThemePref } from "./me";
 import { cn, Tip } from "./ui";
 
-/** A level as said: 标准 at 0, else signed (+2, −1). */
-export const levelText = (n: number) => (n === 0 ? t("me.sizeStandard") : n > 0 ? `+${n}` : `−${-n}`);
-
 export function LooksKeys({ theme, setTheme }: { theme: ThemePref; setTheme: (v: ThemePref) => void }) {
-  const { level } = useChatSizes();
   const fun = useFun();
-  const at = levelText(level);
-  const funTip = `${t("me.fun")} · ${t(fun ? "me.on" : "me.off")}`;
   return (
     <span className="flex items-center gap-1.5">
       <ThemeSwitch theme={theme} setTheme={setTheme} />
       <span className={SEG_BOX}>
-        <Key label={`${t("me.sizeDown")} · ${at}`} disabled={level <= MIN_LEVEL} onClick={() => setChatLevel(level - 1)}>
-          <Minus size={15} />
-        </Key>
-        <Key label={`${t("me.sizeUp")} · ${at}`} disabled={level >= MAX_LEVEL} onClick={() => setChatLevel(level + 1)}>
-          <Plus size={15} />
-        </Key>
-      </span>
-      <span className={SEG_BOX}>
-        <Key label={funTip} name={t("me.fun")} pressed={fun} onClick={() => setFun(!fun)}>
+        <Key label={`${t("me.fun")} · ${t(fun ? "me.on" : "me.off")}`} name={t("me.fun")} pressed={fun} onClick={() => setFun(!fun)}>
           <PartyPopper size={15} />
         </Key>
       </span>
     </span>
+  );
+}
+
+const LABEL: Record<Layer, Parameters<typeof t>[0]> = { body: "me.sizeBody", chat: "me.sizeChat" };
+/** A layer's step as said: the words' in px, the conversation's as a scale. */
+export const stepText = (l: Layer, n: number) => (l === "body" ? `${n} px` : `×${(n / RANGE[l].unit).toFixed(2)}`);
+
+/** The sizes, a row a layer, drawn by the page's own Row. */
+export function SizeRows({ Row }: { Row: ComponentType<{ label: ReactNode; children: ReactNode }> }) {
+  const steps = useSteps();
+  return (
+    <>
+      {LAYERS.map((l) => {
+        const n = steps[l];
+        const r = RANGE[l];
+        const said = n === r.base ? t("me.sizeStandard") : stepText(l, n);
+        return (
+          <Row key={l} label={t(LABEL[l])}>
+            <span className="flex items-center gap-2">
+              <span className="min-w-12 text-right text-sm text-ink-2 tabular-nums">{stepText(l, n)}</span>
+              <span className={SEG_BOX}>
+                <Key label={`${t("me.sizeDown")} · ${said}`} disabled={n <= r.min} onClick={() => setLayer(l, n - 1)}>
+                  <Minus size={15} />
+                </Key>
+                <Key label={`${t("me.sizeUp")} · ${said}`} disabled={n >= r.max} onClick={() => setLayer(l, n + 1)}>
+                  <Plus size={15} />
+                </Key>
+              </span>
+            </span>
+          </Row>
+        );
+      })}
+    </>
   );
 }
 

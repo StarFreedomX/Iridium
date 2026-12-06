@@ -1,81 +1,80 @@
-// 大小 (chat/size.ts): one level, three layers from one table; level 0 the page's own; kept on
-// this browser (nothing at 0), the old px sizes let go; the root's data-size and styles.css's
-// table agree with LEVELS.
+// The sizes (chat/size.ts): the words and the conversation, each set on its own; at their own size
+// all 1 (a 28px face, 23px lines) and nothing kept; set, kept a layer a key and put on the root;
+// out of range not taken; the single level kept before mapped once to the two, then let go.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeEach, expect, test, vi } from "vitest";
 
 const load = () => import("../src/chat/size");
+const root = (l: string) => document.documentElement.style.getPropertyValue(`--s-${l}`);
 
 beforeEach(() => {
   vi.resetModules();
   localStorage.clear();
-  delete document.documentElement.dataset.size;
+  document.documentElement.removeAttribute("style");
 });
 
-test("level 0 is all 1: a 28px face, a 16px logo, 23px lines", async () => {
-  const { LEVELS, chatBodyLine, chatLogoSize } = await load();
-  const zero = LEVELS.find((s) => s.level === 0)!;
-  expect([zero.body, zero.chat, zero.ui]).toEqual([1, 1, 1]);
-  expect(chatBodyLine(zero)).toBe(23);
+test("at their own size: all 1, a 28px face, a 16px logo, 23px lines; nothing on the root", async () => {
+  const { RANGE, chatBodyLine, chatLogoSize, applyChatSizes } = await load();
+  expect(RANGE.body).toMatchObject({ base: 15, min: 13, max: 20 });
+  expect(RANGE.chat).toMatchObject({ base: 16, min: 14, max: 19 });
+  expect(chatBodyLine({ body: 1, chat: 1, ui: 1 })).toBe(23);
   expect(chatLogoSize(28)).toBe(16);
-});
-
-test("each step up grows; no layer ever shrinks", async () => {
-  const { LEVELS, MIN_LEVEL, MAX_LEVEL } = await load();
-  expect(LEVELS.map((s) => s.level)).toEqual(Array.from({ length: MAX_LEVEL - MIN_LEVEL + 1 }, (_, i) => MIN_LEVEL + i));
-  for (let i = 1; i < LEVELS.length; i++) {
-    const [a, b] = [LEVELS[i - 1]!, LEVELS[i]!];
-    expect(b.body).toBeGreaterThanOrEqual(a.body);
-    expect(b.chat).toBeGreaterThanOrEqual(a.chat);
-    expect(b.ui).toBeGreaterThanOrEqual(a.ui);
-    expect(b.body + b.chat + b.ui).toBeGreaterThan(a.body + a.chat + a.ui);
-  }
-});
-
-test("styles.css's [data-size] rules are LEVELS", async () => {
-  const { LEVELS } = await load();
-  const css = readFileSync(join(import.meta.dirname, "../src/styles.css"), "utf8");
-  for (const s of LEVELS) {
-    if (!s.level) continue;
-    const rule = css.match(new RegExp(`:root\\[data-size="${s.level}"\\] \\{([^}]*)\\}`))?.[1] ?? "";
-    const of = (layer: string) => {
-      const m = rule.match(new RegExp(`--s-${layer}: calc\\((\\d+) / (\\d+)\\)`));
-      return m ? Number(m[1]) / Number(m[2]) : 1;
-    };
-    expect([of("body"), of("chat"), of("ui")]).toEqual([s.body, s.chat, s.ui]);
-  }
-});
-
-test("kept on this browser, on the root; level 0 keeps nothing; out of the table not taken", async () => {
-  const { applyChatSizes, setChatLevel, MAX_LEVEL } = await load();
   applyChatSizes();
-  expect(document.documentElement.dataset.size).toBeUndefined();
-  setChatLevel(3);
-  expect(localStorage.getItem("ui-size")).toBe("3");
-  expect(document.documentElement.dataset.size).toBe("3");
-  setChatLevel(MAX_LEVEL + 1);
-  setChatLevel(1.5);
-  expect(document.documentElement.dataset.size).toBe("3");
-  setChatLevel(0);
-  expect(localStorage.getItem("ui-size")).toBeNull();
-  expect(document.documentElement.dataset.size).toBeUndefined();
+  expect(root("body")).toBe("");
+  expect(root("chat")).toBe("");
 });
 
-test("a kept level comes back; the old px sizes are let go", async () => {
-  localStorage.setItem("ui-size", "-2");
+test("each layer on its own: kept, on the root; back at its own, nothing kept; out of range not taken", async () => {
+  const { setLayer, applyChatSizes } = await load();
+  applyChatSizes();
+  setLayer("body", 17);
+  expect(localStorage.getItem("ui-size:body")).toBe("17");
+  expect(Number(root("body"))).toBeCloseTo(17 / 15);
+  expect(root("chat")).toBe("");
+  setLayer("chat", 18);
+  expect(localStorage.getItem("ui-size:chat")).toBe("18");
+  expect(Number(root("chat"))).toBeCloseTo(18 / 16);
+  setLayer("chat", 20);
+  setLayer("body", 12);
+  setLayer("body", 15.5);
+  expect(localStorage.getItem("ui-size:chat")).toBe("18");
+  expect(localStorage.getItem("ui-size:body")).toBe("17");
+  setLayer("body", 15);
+  expect(localStorage.getItem("ui-size:body")).toBeNull();
+  expect(root("body")).toBe("");
+});
+
+test("kept steps come back; one out of range is the layer's own", async () => {
+  localStorage.setItem("ui-size:body", "19");
+  localStorage.setItem("ui-size:chat", "40");
+  const { applyChatSizes } = await load();
+  applyChatSizes();
+  expect(Number(root("body"))).toBeCloseTo(19 / 15);
+  expect(root("chat")).toBe("");
+});
+
+test("the single level kept before: its words' and conversation's steps, once; the older px sizes let go", async () => {
+  localStorage.setItem("ui-size", "6");
   localStorage.setItem("chat-size-px:sender", "40");
   localStorage.setItem("chat-size-px:body", "9");
-  const { applyChatSizes } = await load();
-  applyChatSizes();
-  expect(document.documentElement.dataset.size).toBe("-2");
+  await load();
+  expect(localStorage.getItem("ui-size")).toBeNull();
+  expect(localStorage.getItem("ui-size:body")).toBe("19");
+  expect(localStorage.getItem("ui-size:chat")).toBe("18");
+  expect(localStorage.getItem("ui-size:ui")).toBeNull();
   expect(localStorage.getItem("chat-size-px:sender")).toBeNull();
   expect(localStorage.getItem("chat-size-px:body")).toBeNull();
+  vi.resetModules();
+  localStorage.clear();
+  localStorage.setItem("ui-size", "2");
+  await load();
+  expect(localStorage.getItem("ui-size:body")).toBe("17");
+  expect(localStorage.getItem("ui-size:chat")).toBeNull();
 });
 
-test("a level kept that is no level: the page's own", async () => {
-  localStorage.setItem("ui-size", "12");
-  const { applyChatSizes } = await load();
-  applyChatSizes();
-  expect(document.documentElement.dataset.size).toBeUndefined();
+test("styles.css: the layers 1 by default, no staged table", () => {
+  const css = readFileSync(join(import.meta.dirname, "../src/styles.css"), "utf8");
+  expect(css).toMatch(/--s-body: 1;\s*--s-chat: 1;\s*--s-ui: 1;/);
+  expect(css).not.toContain("data-size");
 });
