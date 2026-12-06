@@ -70,7 +70,8 @@ ir public off
 $ ir public
 方式
   1  Cloudflare        Cloudflare 上的域名
-  2  自定义域名        反向代理、Tailscale Funnel 等
+  2  自定义域名        转到本机的 HTTPS 地址（反向代理等）
+     没有域名：Tailscale 的 tailscale serve（组网内）或 funnel（公网）给出 ts.net 地址，选 2
 选择 [1]:
 ✓ cloudflared   2026.11.0
 ✓ 授权          example.com
