@@ -139,6 +139,7 @@ func (s *Store) RecallChannelMessage(channel string, seq int64, by string) (bool
 		return false, err
 	}
 	defer tx.Rollback()
+	defer s.msgs.changed(channel) // after the commit
 	var id int64
 	if err := tx.QueryRow(`SELECT rowid FROM channel_messages WHERE channel = ? AND seq = ? AND gone = 0`, channel, seq).Scan(&id); err != nil {
 		if err == sql.ErrNoRows {

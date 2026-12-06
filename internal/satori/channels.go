@@ -119,13 +119,21 @@ func (s *Service) guildOf(ss api.Session) *Guild {
 	if ss.Workspace == 0 {
 		return &Guild{ID: Loose, Name: LooseName}
 	}
-	g := &Guild{ID: strconv.FormatInt(ss.Workspace, 10)}
+	g := &Guild{ID: guildID(ss)}
 	if ws, err := s.b.Workspaces(); err == nil {
 		if i := slices.IndexFunc(ws, func(w api.Workspace) bool { return w.ID == ss.Workspace }); i >= 0 {
 			g.Name = ws[i].Name
 		}
 	}
 	return g
+}
+
+// guildID is guildOf's ID alone: no group's name read for it.
+func guildID(ss api.Session) string {
+	if ss.Workspace == 0 {
+		return Loose
+	}
+	return strconv.FormatInt(ss.Workspace, 10)
 }
 
 // session is the row of the list id names (a session or a channel), if c sees it.

@@ -12,6 +12,8 @@ import (
 	"errors"
 	"net"
 	"os"
+	"strconv"
+	"strings"
 	"sync"
 	"time"
 )
@@ -178,4 +180,35 @@ func closeAll(fs []*os.File) {
 	for _, f := range fs {
 		f.Close()
 	}
+}
+
+// NextEnv names a file where a daemon that hands its sockets to another process (Windows: a
+// process of its own, Spawn) writes "<its pid> <the new one's pid>": the runtime that started it
+// (internal/desktop) takes the new one over instead of starting another, which would find the
+// sockets and the daemon's lock taken.
+const NextEnv = "IRIDIUM_SERVER_NEXT"
+
+// TellNext writes that this process handed over to process next (NextEnv), if it is asked to.
+func TellNext(next int) error {
+	path := os.Getenv(NextEnv)
+	if path == "" {
+		return nil
+	}
+	return os.WriteFile(path, []byte(strconv.Itoa(os.Getpid())+" "+strconv.Itoa(next)+"\n"), 0o600)
+}
+
+// ReadNext is the process that process from handed over to, as written at path (TellNext); 0 if
+// none. What it read is removed.
+func ReadNext(path string, from int) int {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return 0
+	}
+	f := strings.Fields(string(b))
+	if len(f) != 2 || f[0] != strconv.Itoa(from) {
+		return 0
+	}
+	_ = os.Remove(path)
+	next, _ := strconv.Atoi(f[1])
+	return next
 }

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -227,5 +228,38 @@ func TestListedTimeAfterRestart(t *testing.T) {
 	}
 	if row.UpdatedAt > before.UpdatedAt {
 		t.Fatalf("taken up as activity: %d, was %d", row.UpdatedAt, before.UpdatedAt)
+	}
+}
+
+// The list a daemon serves first has the sessions that ended before it as they were: their
+// titles and last words, though their records are read only after it serves (Manager.Start).
+// Read before it served, 600 records took most of a minute of a restart (2026-12-05).
+func TestEndedListedAsTheyWereAfterRestart(t *testing.T) {
+	t.Parallel()
+	r := newRig(t, nil)
+	id, _ := r.m.Create(context.Background(), api.NewSession{Cwd: r.cwd, Text: "first"}, "网页")
+	r.waitState(id, "the reply", func(s *api.SessionState) bool { return s.Status == api.StatusIdle && said(s, "ok: first") })
+	if err := r.m.Stop(context.Background(), id); err != nil {
+		t.Fatal(err)
+	}
+	r.waitState(id, "its agent stopped", func(s *api.SessionState) bool { return !s.Live })
+	before := r.row(id)
+	if before.Last == nil {
+		t.Fatalf("no last words before the restart: %+v", before)
+	}
+	r.m.Close()
+	r.start(r.options())
+	var l []api.Session
+	if err := json.Unmarshal(r.hub.Get("list"), &l); err != nil {
+		t.Fatal(err)
+	}
+	i := slices.IndexFunc(l, func(s api.Session) bool { return s.ID == id })
+	if i < 0 {
+		t.Fatalf("not in the first list: %d rows", len(l))
+	}
+	// Listed by its last words' time (TestListedTimeAfterRestart), not the restart's.
+	if got := l[i]; got.Title != before.Title || got.Last == nil || got.Last.Text != before.Last.Text ||
+		got.UpdatedAt < got.Last.At || got.UpdatedAt > before.UpdatedAt {
+		t.Fatalf("first listed as %+v, was %+v", got, before)
 	}
 }

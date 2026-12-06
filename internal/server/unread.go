@@ -27,7 +27,23 @@ func personOf(c caller) person {
 }
 
 // unreadOf is p's unread, by channel: those it still sees.
-func (s *Server) unreadOf(p person) api.ChannelUnreads {
+func (s *Server) unreadOf(p person) api.ChannelUnreads { return s.unreadIn(p, s.listedRows()) }
+
+// listedRows is the list last published, by ID.
+func (s *Server) listedRows() map[string]api.Session {
+	l := s.m.Listed()
+	rows := make(map[string]api.Session, len(l))
+	for _, r := range l {
+		rows[r.ID] = r
+	}
+	return rows
+}
+
+// unreadIn is p's unread, by channel: those it still sees, as rows (listedRows) say them; a
+// channel no row is (made since, or none of the list's) as Where says it. Not each channel's
+// state: made for every channel a login read, each time words came anywhere, that was 83% of
+// what the daemon did while one channel took a message each half second (2026-12-05).
+func (s *Server) unreadIn(p person, rows map[string]api.Session) api.ChannelUnreads {
 	out := api.ChannelUnreads{}
 	var mine []string
 	for _, a := range []string{p.login, p.id} {
@@ -35,15 +51,18 @@ func (s *Server) unreadOf(p person) api.ChannelUnreads {
 			mine = append(mine, a)
 		}
 	}
-	rows, err := s.st.UnreadOf(p.member, mine...)
+	reads, err := s.st.UnreadOf(p.member, mine...)
 	if err != nil {
 		s.logf("server: unread of %s: %v", p.member, err)
 		return out
 	}
 	c := caller{Identity: gate.Identity{App: p.app, Login: p.login, Name: p.name}}
-	for _, r := range rows {
-		st, err := s.ss.State(r.Channel)
-		if err != nil || !s.seenBy(c, st.Session) {
+	for _, r := range reads {
+		st, ok := rows[r.Channel]
+		if !ok {
+			st, ok = s.ss.Where(r.Channel)
+		}
+		if !ok || !s.seenBy(c, st) {
 			continue
 		}
 		out[r.Channel] = api.ChannelUnread{Read: min(r.Read, r.End), End: r.End, N: r.N}
@@ -54,8 +73,9 @@ func (s *Server) unreadOf(p person) api.ChannelUnreads {
 // unreadChanged tells the pages every login's unread (the carried state "unread").
 func (s *Server) unreadChanged() {
 	all := map[string]api.ChannelUnreads{}
+	rows := s.listedRows()
 	for _, p := range s.persons() {
-		if u := s.unreadOf(p); len(u) > 0 {
+		if u := s.unreadIn(p, rows); len(u) > 0 {
 			all[p.member] = u
 		}
 	}

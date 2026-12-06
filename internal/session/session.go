@@ -119,8 +119,22 @@ type Manager struct {
 	watchers []func(Notice)
 	turns    Turns // the notices' turns (notify), with wmu held
 
-	// listDue: the list is to be built again (publishList), by listLoop alone.
-	listDue chan struct{}
+	// The list's builder (publishList): asked is how many times it was asked for, built how many
+	// of those asks a published list answers; running: its goroutine runs; ended: when its last
+	// build ended. listCond tells SettleList a build ended.
+	listMu      sync.Mutex
+	listCond    *sync.Cond
+	listAsked   uint64
+	listBuilt   uint64
+	listRunning bool
+	listEnded   time.Time
+	listed      atomic.Pointer[[]api.Session] // the list last published
+	listHeld    bool                          // no build till released (Start's taking up)
+
+	// booting: Start takes up the sessions an earlier daemon hosted; those found ended meanwhile
+	// (ended) are read after (ended0).
+	booting atomic.Bool
+	ended0  []*Hosted
 
 	probeMu sync.Mutex
 	probes  map[string]*modelProbe // ProbeModels', by agent and machine
@@ -173,7 +187,8 @@ func New(o Options) (*Manager, error) {
 		o.QuotaEvery = time.Minute
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	m := &Manager{o: o, ctx: ctx, cancel: cancel, hosted: map[string]*Hosted{}, quota: map[string]api.AgentQuota{}, listDue: make(chan struct{}, 1)}
+	m := &Manager{o: o, ctx: ctx, cancel: cancel, hosted: map[string]*Hosted{}, quota: map[string]api.AgentQuota{}}
+	m.listCond = sync.NewCond(&m.listMu)
 	m.Tune(TunablesOf(o.Config))
 	o.Hub.Provide = m.provide
 	if o.Remote != nil {
@@ -234,17 +249,21 @@ func (m *Manager) Start() error {
 	vis := m.visibility()
 	hs := m.all()
 	slices.SortFunc(hs, func(a, b *Hosted) int { return strings.Compare(a.id, b.id) })
+	m.holdList() // built once, after them all
+	m.booting.Store(true)
 	for _, h := range hs {
 		h.adoptShown(vis)
 		if err := h.adopt(); err != nil {
 			m.o.Logf("session %s: %v", h.id, err)
 		}
 	}
+	m.booting.Store(false)
+	m.releaseList()
 	m.wg.Add(3)
 	go m.reap()
 	go m.quotaLoop()
-	go m.listLoop()
-	m.publishList()
+	go m.readEnded()
+	m.SettleList() // the list is there before anything is served
 	return nil
 }
 
@@ -777,39 +796,123 @@ func (m *Manager) provide(key string) (any, bool) {
 	return nil, false
 }
 
-// PublishList sends every stream the list again (a chat moved to another session).
+// PublishList sends every stream the list again (a chat moved to another session). It does not
+// wait for it: SettleList does.
 func (m *Manager) PublishList() { m.publishList() }
 
-// publishList has the session list built again and published (listLoop): it returns at once.
-// Never built on the caller's goroutine, which may be a session's output loop: with a few
-// hundred sessions a build takes over a second, and the one building went on as long as others
-// asked meanwhile; an agent's words and turn ends waited behind it for minutes (2026-12-06).
+// listGap is the least time between two builds of the list: what changes meanwhile (another
+// channel's words, half a second apart) is built once after it, not once each.
+var listGap = 150 * time.Millisecond
+
+// publishList asks for the session list to be built and published again, and returns at once:
+// one goroutine builds it, so a slower earlier build cannot overwrite a newer list in the hub,
+// and what was asked meanwhile is one build after it. The caller (a request making a channel, a
+// session's output loop) does not wait for a build, nor become the one that builds while others
+// keep asking (12.9 s for a channel to open beside one with words coming, 2026-12-05; an agent's
+// words and turn ends held for minutes, 2026-12-06).
 func (m *Manager) publishList() {
-	select {
-	case m.listDue <- struct{}{}:
-	default: // due already: that build is after this
+	m.listMu.Lock()
+	defer m.listMu.Unlock()
+	m.listAsked++
+	if m.listRunning || m.listHeld {
+		return
 	}
+	m.listRunning = true
+	m.wg.Add(1)
+	go m.buildLists()
 }
 
-// listLoop builds the list each time it is due, one build at a time, so that a slower earlier
-// build never overwrites a newer list in the hub; all asked during a build make one after it.
-func (m *Manager) listLoop() {
+// buildLists builds the list while it is asked for, at most once each listGap.
+func (m *Manager) buildLists() {
 	defer m.wg.Done()
-	for {
-		select {
-		case <-m.ctx.Done():
-			return
-		case <-m.listDue:
+	m.listMu.Lock()
+	for m.listBuilt < m.listAsked && m.ctx.Err() == nil {
+		if wait := listGap - time.Since(m.listEnded); wait > 0 {
+			m.listMu.Unlock()
+			select {
+			case <-m.ctx.Done():
+			case <-time.After(wait):
+			}
+			m.listMu.Lock()
+			continue
 		}
+		asked := m.listAsked
+		m.listMu.Unlock()
 		l, err := m.List(m.ctx)
-		switch {
-		case m.ctx.Err() != nil:
-			return
-		case err != nil:
-			m.o.Logf("session: list: %v", err)
-		default:
+		if err != nil {
+			if m.ctx.Err() == nil {
+				m.o.Logf("session: list: %v", err)
+			}
+		} else {
+			m.listed.Store(&l)
 			m.o.Hub.Set("list", l)
 		}
+		m.listMu.Lock()
+		m.listBuilt, m.listEnded = asked, time.Now()
+		m.listCond.Broadcast()
+	}
+	m.listRunning = false
+	m.listCond.Broadcast()
+	m.listMu.Unlock()
+}
+
+// Listed is the list as it was last published (nil before the first): what each row of it says
+// without a session's state made for it, a moment old.
+func (m *Manager) Listed() []api.Session {
+	if l := m.listed.Load(); l != nil {
+		return *l
+	}
+	return nil
+}
+
+// holdList keeps the list from being built till releaseList: what is asked meanwhile is one
+// build after.
+func (m *Manager) holdList() {
+	m.listMu.Lock()
+	m.listHeld = true
+	m.listMu.Unlock()
+}
+
+func (m *Manager) releaseList() {
+	m.listMu.Lock()
+	m.listHeld = false
+	m.listMu.Unlock()
+	m.publishList()
+}
+
+// endedBefore: h, taken up, had ended before this daemon: read after it serves.
+func (m *Manager) endedBefore(h *Hosted) {
+	m.mu.Lock()
+	m.ended0 = append(m.ended0, h)
+	m.mu.Unlock()
+}
+
+// readEnded reads the records of the sessions that had ended before this daemon (endedBefore),
+// the list built once after them all: 600 records read, and the list built after each, were
+// most of a minute before the daemon served (2026-12-05).
+func (m *Manager) readEnded() {
+	defer m.wg.Done()
+	m.mu.Lock()
+	hs := m.ended0
+	m.ended0 = nil
+	m.mu.Unlock()
+	for _, h := range hs {
+		if m.ctx.Err() != nil {
+			return
+		}
+		h.endedRead(false)
+	}
+	m.publishList()
+}
+
+// SettleList waits till the list published answers every ask made before it was called (or the
+// manager is closed).
+func (m *Manager) SettleList() {
+	m.listMu.Lock()
+	defer m.listMu.Unlock()
+	want := m.listAsked
+	for m.listBuilt < want && m.listRunning {
+		m.listCond.Wait()
 	}
 }
 

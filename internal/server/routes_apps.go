@@ -485,12 +485,10 @@ func (s *Server) setDevice(w http.ResponseWriter, r *http.Request, ref string) {
 	reply(w, http.StatusOK, api.SetDevice{Device: s.deviceOf(info.ID)})
 }
 
-// publishList makes every stream's list again: what an app sees may have changed.
-func (s *Server) publishList() {
-	if l, err := s.m.List(context.Background()); err == nil {
-		s.hub.Set("list", l)
-	}
-}
+// publishList makes every stream's list again: what an app sees may have changed. Through the
+// manager's one builder, not a build of its own: an older list built beside it could be
+// published after a newer one; and the request that asks does not wait for it.
+func (s *Server) publishList() { s.m.PublishList() }
 
 func (s *Server) invite(w http.ResponseWriter, r *http.Request) {
 	var req api.NewInvite

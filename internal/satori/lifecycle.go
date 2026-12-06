@@ -115,7 +115,7 @@ func (s *Service) Sessions(l []api.Session) {
 	now := make(map[string]chanSeen, len(l))
 	for _, ss := range l {
 		c := channelOf(ss)
-		now[ss.ID] = chanSeen{name: c.Name, guild: s.guildOf(ss).ID, shown: shownChannel(ss)}
+		now[ss.ID] = chanSeen{name: c.Name, guild: guildID(ss), shown: shownChannel(ss)} // each row, each list: no read of the groups (2026-12-05)
 	}
 	if s.ch.ready {
 		for _, ss := range l {
