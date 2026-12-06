@@ -49,7 +49,7 @@ import { type ManageTab } from "./route";
 import { showSecret, useSecret } from "./secrets";
 import { useConfirms } from "./store";
 import { errText, nameError, toast } from "./toast";
-import { agentName, AGENTS, ago, Avatar, AvatarKey, cn, CopyKey, FaceChangeOver, fine, IconKey, Logo, PeerFace, PHONE, ServerFace, SureKey, Switch, Tip, useMedia } from "./ui";
+import { agentName, AGENTS, ago, Avatar, AvatarKey, cn, CopyKey, FaceChangeOver, fine, IconKey, Logo, PeerFace, ServerFace, SureKey, Switch, Tip } from "./ui";
 import { useQuery } from "./api/query";
 import { BotWarning, FolderPicker, GuestField, GuestLines, NOTHING, sendable, useGuest, type Given } from "./guest";
 import { Row as ListRow } from "./sidebar";
@@ -249,18 +249,15 @@ export function ManagePage({ tab, theme, setTheme }: { tab: ManageTab; theme: Th
 
   // A detail's way back on a narrow window: its row's owner, else the list.
   const goBack = () => (up ? (setBack(true), setSel(up)) : (setSel(""), setAsked(false)));
-  // No close key (kumo, 2026-12-06): a press beside the window shuts it. In the phone's layout no
-  // row at its top either: the list and a detail right at the window's top, the blank over the
-  // window the way back (file-window.tsx).
-  const phone = useMedia(PHONE);
+  // No close key (kumo, 2026-12-06): a press beside the window shuts it; in the phone's layout the
+  // blank over the window is a way back too (file-window.tsx).
   useWindowBack(!wide && at ? goBack : undefined);
   return (
     <div ref={root} className="relative flex min-h-0 flex-1 flex-col">
       {/* No title at its top left (kumo, 2026-11-27), no close key (kumo, 2026-12-06). Wide: no
           band of its own over the halves (kumo, 2026-11-27: the top needless). Narrow: the list
-          right at the top; a detail's way back on a row of its own over it, sliding in with its
-          page; in the phone's layout not that row either: the blank over the window is the way
-          back. */}
+          right at the top; a detail's way back on a low row over it, sliding in with its page
+          (kumo, 2026-12-06: the key back, the row not as tall as before). */}
       <Dialog.Title className="sr-only">{t("manage.title")}</Dialog.Title>
       {wide ? (
         <div className="grid min-h-0 flex-1 grid-cols-[16rem_minmax(0,1fr)] gap-2">
@@ -269,14 +266,12 @@ export function ManagePage({ tab, theme, setTheme }: { tab: ManageTab; theme: Th
         </div>
       ) : at ? (
         <div key={at} className="g-slide flex min-h-0 flex-1 flex-col" data-dir={back ? "back" : undefined}>
-          {!phone && (
-            <div className={cn(TOP_ROW, "flex items-center px-3")}>
-              <IconKey label={t("nav.back")} onClick={goBack} className="-ml-1">
-                <ChevronLeft size={17} />
-              </IconKey>
-            </div>
-          )}
-          <div className={cn("no-bar flex min-h-0 flex-1 flex-col overflow-y-auto px-4 pb-6", phone && "pt-3")}>{detail}</div>
+          <div className={cn(TOP_ROW, "flex items-center px-2")}>
+            <IconKey label={t("nav.back")} onClick={goBack} className="size-8">
+              <ChevronLeft size={17} />
+            </IconKey>
+          </div>
+          <div className="no-bar flex min-h-0 flex-1 flex-col overflow-y-auto px-4 pb-6">{detail}</div>
         </div>
       ) : (
         <div className="no-bar min-h-0 flex-1 overflow-y-auto px-3 pb-6" data-dir="back">
@@ -287,9 +282,8 @@ export function ManagePage({ tab, theme, setTheme }: { tab: ManageTab; theme: Th
   );
 }
 
-/** A narrow window's row at a detail's top, as tall as the other windows' heads (usage.tsx,
- *  chat/forwardpage.tsx): the way back on it. */
-const TOP_ROW = "h-12 shrink-0 pointer-coarse:h-13";
+/** A narrow window's low row at a detail's top: the way back on it, no taller than its key. */
+const TOP_ROW = "h-9 shrink-0 pt-1";
 
 /** A group of the list, its name small and faint over it (成列的对象 get a title; hide: named
  *  for a reader alone, Iridium's one row). Its rows a tree's, as the sidebar's are. */

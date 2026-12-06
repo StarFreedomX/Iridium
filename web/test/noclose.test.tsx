@@ -147,7 +147,7 @@ const HAD: [unknown[], unknown][] = [
 describe("管理 in the phone's layout", () => {
   beforeEach(() => (layout(true), had()));
 
-  test("no row at its top; the blank over the window goes back from a detail, then shuts it", async () => {
+  test("the list at its top; a detail's back key and the blank over the window go back, then the blank shuts it", async () => {
     const shut = vi.fn();
     draw(
       <Window shut={shut}>
@@ -163,10 +163,15 @@ describe("管理 in the phone's layout", () => {
     expect(band()?.getAttribute("aria-label")).toBe(t("nav.close"));
     await act(async () => ir()!.click());
     await flush();
-    // A detail: the list gone, the band the way back, no key of its own for it.
+    // A detail: the list gone, the band the way back, and a back key of its own (kumo, 2026-12-06).
     expect(document.querySelector('[role="tree"]')).toBeNull();
     expect(band()?.getAttribute("aria-label")).toBe(t("nav.back"));
-    expect(document.querySelector(`[aria-label="${t("nav.back")}"]:not([data-window-top])`)).toBeNull();
+    const key = () => document.querySelector<HTMLElement>(`[aria-label="${t("nav.back")}"]:not([data-window-top])`);
+    expect(key()).not.toBeNull();
+    await press(key()!);
+    expect(document.querySelector('[role="tree"]')).not.toBeNull();
+    await act(async () => ir()!.click());
+    await flush();
     await press(band()!);
     expect(shut).not.toHaveBeenCalled();
     expect(document.querySelector('[role="tree"]')).not.toBeNull();
