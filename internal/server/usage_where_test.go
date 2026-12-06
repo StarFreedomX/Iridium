@@ -31,7 +31,7 @@ func TestFarUsageWhere(t *testing.T) {
 	b.waitReply("web", ch, "ok: first")
 	own := b.agentOf(ch)
 	var ms api.ChannelMembers
-	b.want(200, "web", "POST", "/v1/internal/channels/"+ch+"/members", api.NewMember{Agent: "link", App: rm.App, Login: "claude"}, &ms)
+	b.want(200, "web", "POST", "/v1/internal/channels/"+ch+"/members", api.NewMember{Agent: "link", App: rm.App, Login: "claude", Nick: "helper"}, &ms)
 	i := slices.IndexFunc(ms.Members, func(m api.ChannelMember) bool { return m.Iridium == rm.App })
 	if i < 0 {
 		t.Fatalf("members: %+v", ms.Members)
