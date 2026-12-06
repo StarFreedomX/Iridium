@@ -21,7 +21,6 @@ import { MainKey, SecondKey } from "./card";
 import { ConfirmCard, ConfirmIcon, confirmName, confirmTitle } from "./confirms";
 import { useLinkName, useOffers } from "./offers";
 import { isPair } from "./confirmname";
-import { ChatSizeRows } from "./chat/size-settings";
 import { SecretsPane, secretsQ } from "./credentials";
 import { isSeat } from "./chat/channel/setup";
 import { isComputer, manages as managesApps, useAgents, useApps, useMe, useSettings, useUpdate } from "./data";
@@ -32,7 +31,8 @@ import { AuthenticatorFold, AuthenticatorState, DevicesCount, DevicesFold, devic
 import { AddItemRow, Disc, ItemRow } from "./itemrow";
 import { ahead as cacheAhead } from "./device/state";
 import { CacheTotal } from "./device/total";
-import { LangSwitch, ThemeSwitch, type ThemePref } from "./me";
+import { LooksKeys } from "./looks";
+import { LangSwitch, type ThemePref } from "./me";
 import { InstallItem, SignOut, UpdateItem } from "./system";
 import { GitHubFold, GitHubWho, githubQ } from "./github";
 import { t, useLang } from "./i18n";
@@ -308,7 +308,7 @@ function InlineRow() {
 function Group({ title, hide, children }: { title: string; hide?: boolean; children: ReactNode }) {
   return (
     <section className="flex flex-col pt-3">
-      {!hide && <span className="pb-1 text-[11px] leading-4 text-ink-4">{title}</span>}
+      {!hide && <span className="pb-1 text-[length:calc(11px*var(--s))] leading-4 text-ink-4">{title}</span>}
       <div role="tree" aria-label={title} className="flex flex-col">
         {children}
       </div>
@@ -392,7 +392,7 @@ function FoldRow({ id, face, name, line, open, onClick }: { id: string; face: Re
 function Block({ title, children }: { title?: string; children: ReactNode }) {
   return (
     <section className="flex flex-col py-2">
-      {title && <span className="pt-1 text-[11px] leading-4 text-ink-4">{title}</span>}
+      {title && <span className="pt-1 text-[length:calc(11px*var(--s))] leading-4 text-ink-4">{title}</span>}
       {children}
     </section>
   );
@@ -518,9 +518,8 @@ function IrDetail({ theme, setTheme, publicOpen, host, unowned, joined, open: op
       {irFace.input}
       <Block>
         <Field label={t("me.theme")}>
-          <ThemeSwitch theme={theme} setTheme={setTheme} />
+          <LooksKeys theme={theme} setTheme={setTheme} />
         </Field>
-        <ChatSizeRows Row={Field} />
         <Field label={t("me.lang")}>
           <LangSwitch lang={lang} />
         </Field>
@@ -1367,7 +1366,7 @@ function ComputerDetail({ a, want = "" }: { a: App; want?: string }) {
       <div className={cn("grid transition-[grid-template-rows,opacity] duration-(--dur-3) ease-(--ease-out)", quota ? "grid-rows-[1fr]" : "grid-rows-[0fr] opacity-0")}>
         <div className="min-h-0 overflow-hidden">
           <section className="flex flex-col py-2">
-            <span className="pt-1 text-[11px] leading-4 text-ink-4">{t("quota.title")}</span>
+            <span className="pt-1 text-[length:calc(11px*var(--s))] leading-4 text-ink-4">{t("quota.title")}</span>
             {a.host && <AccountsQuota className="px-2 pt-2 pb-1" />}
           </section>
         </div>
@@ -1596,7 +1595,7 @@ function AgentComputerFold({ agent, info }: { agent: Agent; info: ExecAgent }) {
               placeholder={t("manage.desktopPathPlaceholder")}
               onChange={(e) => setPathVal(e.target.value)}
               onKeyDown={(e) => e.key === "Enter" && void savePath()}
-              className="h-8 min-w-0 flex-1 rounded-md bg-fill px-2.5 font-mono text-xs text-ink placeholder:text-ink-3 sm:max-w-[310px]"
+              className="h-8 min-w-0 flex-1 rounded-md bg-fill px-2.5 font-mono text-xs text-ink placeholder:text-ink-3 sm:max-w-77.5"
             />
             {dirty && (
               <button

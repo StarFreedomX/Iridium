@@ -72,7 +72,7 @@ export type Grant = { id: string; name: string; face: ReactNode; gone?: boolean 
 /** A folder group's mark, as the sidebar's group row has it. */
 function FolderMark() {
   return (
-    <span className="grid size-[18px] shrink-0 place-items-center text-ink-2">
+    <span className="grid size-4.5 shrink-0 place-items-center text-ink-2">
       <FolderOpen size={15} />
     </span>
   );
@@ -135,7 +135,7 @@ export function GrantPicker({ label, none, options, picked, set }: { label: stri
           </button>
         }
       />
-      <PopSurface anchor={key.current} align="end" className="flex max-h-[min(420px,var(--available-height))] w-[min(300px,calc(100vw-16px))] flex-col p-1">
+      <PopSurface anchor={key.current} align="end" className="flex max-h-[min(calc(420px*var(--s)),var(--available-height))] w-[min(calc(300px*var(--s)),calc(100vw-16px))] flex-col p-1">
         {options.length ? (
           <div role="group" aria-label={label} className="no-bar min-h-0 flex-1 overflow-y-auto">
             {options.map((o) => {

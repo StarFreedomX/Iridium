@@ -128,7 +128,7 @@ export function Foldable({ scope, id, auto, lines, children }: { scope: string; 
   return (
     <FoldMenu.Provider value={ctl}>
       {children((words) => (
-        <LongWords fold lines={lines} ctl={ctl} prev={prev} lineHeight={chatBodyLine(layout.body)} layout={layout} onLong={(long) => setShortAt(long ? undefined : layout)}>
+        <LongWords fold lines={lines} ctl={ctl} prev={prev} lineHeight={chatBodyLine(layout)} layout={layout} onLong={(long) => setShortAt(long ? undefined : layout)}>
           {words}
         </LongWords>
       ))}

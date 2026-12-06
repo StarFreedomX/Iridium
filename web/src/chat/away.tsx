@@ -9,6 +9,7 @@ import type { Place } from "../places";
 import { useListRow } from "../store";
 import { cn, tilde } from "../ui";
 import { awayOf, folderName } from "./awayof";
+import { usePx } from "./size";
 
 /** Where session works when that is not channel's folder: both as the list has them. */
 export function useAway(channel: string, session: string): Place | undefined {
@@ -44,6 +45,7 @@ function Link({ m }: { m: Machine }) {
  *  a gap between them and no dot (docs/前端设计规范.md: 不用“·”分隔). short: the mark and the
  *  name alone (a prefix of a line that says more). */
 export function Where({ place, short }: { place?: Place; short?: boolean }) {
+  const px = usePx("chat");
   const ms = useMachines();
   if (!place) return null;
   for (const x of ms) lastMachine.set(x.id, x);
@@ -54,7 +56,7 @@ export function Where({ place, short }: { place?: Place; short?: boolean }) {
     // Short (a work line's head): kept whole, its name capped; the step after it gives way, not
     // run over by it (StarFreedomX, 2026-11-27: the name under the step's icon).
     <span className={cn("mr-1 flex items-center gap-1.5", short ? "shrink-0" : "min-w-0 shrink")} title={`${place.machine ? `${name}:` : ""}${place.path}`}>
-      {m ? <MachineFace m={m} size={16} className={cn(!m.online && "opacity-50 grayscale")} /> : <Folder size={14} className="shrink-0" aria-hidden />}
+      {m ? <MachineFace m={m} size={px(16)} className={cn(!m.online && "opacity-50 grayscale")} /> : <Folder size={14} className="shrink-0" aria-hidden />}
       <span className={cn("shrink-0 truncate font-medium text-ink-2", short ? "max-w-40" : "max-w-[55%]")}>{name}</span>
       {m && <Link m={m} />}
       {!short && <span className="min-w-0 truncate">{m && place.machine && m.sep === "\\" ? path.replaceAll("/", "\\") : path}</span>}

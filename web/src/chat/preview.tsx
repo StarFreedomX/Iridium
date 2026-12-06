@@ -70,7 +70,7 @@ function Table({ text, sep, cut }: { text: string; sep: string; cut: boolean }) 
   const [head, ...body] = rows;
   if (!head) return <div className="grid min-h-40 place-items-center text-sm text-ink-3">{t("msg.noPreview")}</div>;
   const cols = Math.max(...rows.map((r) => r.length));
-  const cell = "max-w-[360px] border-b border-edge px-2.5 py-1.5 text-left align-top break-words whitespace-pre-wrap";
+  const cell = "max-w-90 border-b border-edge px-2.5 py-1.5 text-left align-top break-words whitespace-pre-wrap";
   return (
     <>
       <table className="min-w-full border-separate border-spacing-0 text-sm tabular-nums">

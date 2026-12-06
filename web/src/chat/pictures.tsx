@@ -17,7 +17,7 @@ export function Pictures({ session, s }: { session: string; s: Step }) {
   const r = s.result!;
   const images = r.images ?? [];
   return (
-    <div className="mt-0.5 mb-1.5 ml-[7px] flex flex-col items-start gap-2 pl-3 shadow-[inset_1px_0_0_var(--edge)]">
+    <div className="mt-0.5 mb-1.5 ml-1.75 flex flex-col items-start gap-2 pl-3 shadow-[inset_1px_0_0_var(--edge)]">
       {images.map((p, n) => (
         <One key={n} url={api.imageURL(session, r.at, n)} p={p} name={(images.length > 1 ? `${n + 1}-` : "") + pictureName(s, p.mime)} />
       ))}
@@ -94,7 +94,7 @@ function One({ url, p, name }: { url: string; p: Picture; name: string }) {
             style={sized}
             onLoad={() => setFate("here")}
             onError={lost}
-            className={cn("block max-w-full object-cover transition-opacity duration-(--dur-2) ease-(--ease-out)", pos, sized ? "h-auto" : "h-auto max-h-[300px] w-auto sm:max-w-[420px]", fate === "here" ? (p.unsent ? "opacity-50" : "opacity-100") : "opacity-0")}
+            className={cn("block max-w-full object-cover transition-opacity duration-(--dur-2) ease-(--ease-out)", pos, sized ? "h-auto" : "h-auto max-h-75 w-auto sm:max-w-105", fate === "here" ? (p.unsent ? "opacity-50" : "opacity-100") : "opacity-0")}
           />
         </button>
       </Zoom>

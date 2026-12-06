@@ -54,7 +54,7 @@ export function SaveSecret({ found, session, saved, skip }: { found: Secretish; 
           <span className="block text-xs text-ink-3">{t("secrets.saveHint", { name: `{{${name || "NAME"}}}` })}</span>
         </span>
       </div>
-      <div className="flex items-center gap-1.5 pl-[23px]">
+      <div className="flex items-center gap-1.5 pl-5.75">
         <input
           value={name}
           onChange={(e) => setName(e.target.value.toUpperCase().replace(/[^A-Z0-9_]/g, "_"))}

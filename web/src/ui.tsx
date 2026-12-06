@@ -31,7 +31,7 @@ export const MENU_KEY = `grid size-8 place-items-center ${MENU_BASE} pointer-coa
 
 /** The shell of what floats over a chat's foot and top: the composer, the work bar. SHELL_LINE: as
  *  tall as the composer with one line in it (its keys and their padding). */
-export const SHELL = "glass float rounded-[20px]";
+export const SHELL = "glass float rounded-[calc(20px*var(--s))]";
 export const SHELL_LINE = "min-h-12 pointer-coarse:min-h-14";
 
 export const params = new URLSearchParams(location.search);

@@ -28,6 +28,7 @@ import { isMulti } from "./channel/lib";
 import { mentions, sessionIds, sessionLink, shortId, type Mention } from "./refs";
 import { boxed, MARK, type Name } from "./boxed";
 import type { FwdRef } from "./fwdlink";
+import { usePx } from "./size";
 
 /** How the composer names session to, among list: what a row dropped or picked after @ puts in. */
 export const mentionOf = (to: Session, list: Session[]) => sessionLink(titleOf(to) || tilde(to.cwd), shortId(to.id, list.map((x) => x.id)));
@@ -226,6 +227,7 @@ function PlaceCard({ m }: { m: Extract<Mention, { kind: "place" }> }) {
 }
 
 function SessionCard({ m }: { m: Extract<Mention, { kind: "session" }> }) {
+  const px = usePx("chat");
   const list = useList();
   const s = list?.find((x) => x.id.startsWith(m.id));
   const agent: Agent | undefined = s?.agent ?? AGENTS.find((a) => a === m.agent || agentName(a) === m.agent);
@@ -237,7 +239,7 @@ function SessionCard({ m }: { m: Extract<Mention, { kind: "session" }> }) {
       onClick={() => s && openChat(s.id)}
       className={CARD}
     >
-      {s ? <SessionFace s={s} list={list ?? []} size={20} /> : agent ? <Logo agent={agent} size={16} className="shrink-0" /> : <MessageSquare size={16} className="shrink-0 text-ink-3" />}
+      {s ? <SessionFace s={s} list={list ?? []} size={px(20)} /> : agent ? <Logo agent={agent} size={px(16)} className="shrink-0" /> : <MessageSquare size={16} className="shrink-0 text-ink-3" />}
       <span className="min-w-0">
         <span className="block truncate text-sm text-ink">{title}</span>
         <span className="block truncate text-xs text-ink-3">

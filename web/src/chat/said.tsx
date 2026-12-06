@@ -38,7 +38,7 @@ import { cmdOfCall, cpOfCall, isShell, newOfCall, type Cmd, type CpSide } from "
 import { argOf, bgLaunch, diffSum, foldLine, foldSaid, foldSpan, inputOf, kindOf, runCmds, unifiedDiff, type Diff, type Kind, type Shown, type Step, type Tool } from "./fold";
 import { Code } from "./hl";
 import { Markdown, Streamed } from "./markdown";
-import { chatLogoSize, useChatFace } from "./size";
+import { chatLogoSize, useChatFace, usePx } from "./size";
 import { partialInput } from "./partial";
 import { machineNamed, MentionCard, NamedCards, Worded } from "./mention";
 import { draftWords, fromSatori, type Mention, sessionOf, type Source, withoutFiles, withoutNameLines } from "./refs";
@@ -374,7 +374,7 @@ const GOING: Record<Going, string> = { sending: "msg.sending", queued: "msg.queu
 function SendState({ state }: { state: Going }) {
   const label = t(GOING[state] as "msg.sending");
   return (
-    <span role="status" aria-label={label} title={label} className={cn("absolute bottom-2 -left-[18px] grid size-3 place-items-center text-ink-3", state === "sending" && "send-late")}>
+    <span role="status" aria-label={label} title={label} className={cn("absolute bottom-2 -left-4.5 grid size-3 place-items-center text-ink-3", state === "sending" && "send-late")}>
       {state === "queued" ? <Clock size={10} strokeWidth={2.25} className="g-fade" /> : <span className="send-ring" />}
     </span>
   );
@@ -408,7 +408,7 @@ function WithdrawKey({ on, press }: Withdraw) {
         disabled={!on || busy}
         data-on={live ? "" : undefined}
         onClick={() => (setBusy(true), void press().catch((e) => toast(t("err.action"), { error: true, description: errText(e) })).finally(() => setBusy(false)))}
-        className="g-press absolute bottom-1 -left-[22px] grid size-5 scale-75 place-items-center rounded-full text-ink-3 opacity-0 transition-[opacity,scale] duration-(--dur-2) ease-(--ease-out) hover:text-ink pointer-coarse:bottom-0 pointer-coarse:-left-[26px] pointer-coarse:size-7 disabled:pointer-events-none data-[on]:scale-100 data-[on]:opacity-100"
+        className="g-press absolute bottom-1 -left-5.5 grid size-5 scale-75 place-items-center rounded-full text-ink-3 opacity-0 transition-[opacity,scale] duration-(--dur-2) ease-(--ease-out) hover:text-ink pointer-coarse:bottom-0 pointer-coarse:-left-6.5 pointer-coarse:size-7 disabled:pointer-events-none data-[on]:scale-100 data-[on]:opacity-100"
       >
         {busy ? <LoaderCircle size={11} className="animate-spin" /> : <Undo2 size={12} strokeWidth={2.25} />}
       </button>
@@ -425,7 +425,7 @@ export function EditedMark() {
  *  (kumo, 2026-12-01: the grey bar in the bubble was ugly). One look wherever it is, over the
  *  composer as over the words that answer it; the line itself (QUOTE_LINE) is its caller's, a key
  *  or not. who: none where the words stand for the message (taken back, not on the page). */
-export const QUOTE_LINE = "flex min-w-0 items-center gap-1.5 text-left text-xs leading-[18px] text-ink-3";
+export const QUOTE_LINE = "flex min-w-0 items-center gap-1.5 text-left text-xs leading-4.5 text-ink-3";
 export function QuoteLine({ who, words, icon: Icon = Reply }: { who?: ReactNode; words: ReactNode; icon?: LucideIcon }) {
   return (
     <>
@@ -455,7 +455,7 @@ export const YouBubble = forwardRef<HTMLDivElement, { text: string; who: You; fa
       {!bubble && quote}
       {far && flow && <div className="max-w-full min-w-0 self-stretch">{flow}</div>}
       {bubble && (
-        <div className="relative max-w-[min(560px,100%)] px-3.5 py-2">
+        <div className="relative max-w-[min(calc(560px*var(--s)),100%)] px-3.5 py-2">
           {going && <SendState state={going} />}
           {withdraw && <WithdrawKey {...withdraw} />}
           <span data-bubble-bg className={cn("absolute inset-0 rounded-xl bg-fill", left ? "rounded-tl-sm" : "rounded-tr-sm", failed && "shadow-[inset_0_0_0_1px_var(--err)]")} aria-hidden />
@@ -477,7 +477,7 @@ export const YouBubble = forwardRef<HTMLDivElement, { text: string; who: You; fa
  *  a picture, on the sender's side. going: where it is, when there are no words to mark. */
 function Sent({ left, going, withdraw, children }: { left?: boolean; going?: Going; withdraw?: Withdraw; children: ReactNode }) {
   return (
-    <div className={cn("relative flex w-[340px] max-w-full flex-col gap-2", left ? "items-start" : "items-end")}>
+    <div className={cn("relative flex w-85 max-w-full flex-col gap-2", left ? "items-start" : "items-end")}>
       {going && <SendState state={going} />}
       {withdraw && <WithdrawKey {...withdraw} />}
       {children}
@@ -515,8 +515,8 @@ export function Pending({ s, who, retry, drop, withdraw, bubbleRef, words, bare,
         {w.forwards.length > 0 && <Forwards fs={w.forwards} right />}
       </YouBubble>
       {s.failed !== undefined && (
-        <div className="mr-[34px] flex items-center gap-0.5 self-end">
-          <span className="max-w-[280px] truncate text-xs text-err">{s.failed || t("err.send")}</span>
+        <div className="mr-8.5 flex items-center gap-0.5 self-end">
+          <span className="max-w-70 truncate text-xs text-err">{s.failed || t("err.send")}</span>
           <IconKey label={t("msg.dropUnsent")} onClick={drop} className="size-7">
             <X size={14} />
           </IconKey>
@@ -543,7 +543,7 @@ export function Letter({ src, text, time, n, onJump, words, quote, card, menu, b
       {(far || !(text || !files)) && quote}
       {far && flow && <div className="max-w-full min-w-0 self-stretch">{flow}</div>}
       {!far && (text || !files) && (
-        <div className="max-w-[min(560px,100%)] min-w-0 rounded-xl rounded-tl-sm bg-fill px-3.5 py-2">
+        <div className="max-w-[min(calc(560px*var(--s)),100%)] min-w-0 rounded-xl rounded-tl-sm bg-fill px-3.5 py-2">
           {quote && <span data-nopick className="mb-1 block">{quote}</span>}
           <p className="chat-body-text m-0 whitespace-pre-wrap [overflow-wrap:anywhere]">
             {words ?? <Worded text={text} />}
@@ -636,7 +636,7 @@ export function Compaction({ b, since }: { b?: Block; since?: number }) {
       {sum && (
         <div inert={!open || undefined} aria-hidden={!open || undefined} className="g-reveal" data-open={open ? "" : undefined}>
           <div className="min-h-0 overflow-hidden">
-            <p className="m-0 mx-auto max-w-[min(640px,100%)] pt-1.5 leading-5 whitespace-pre-wrap [overflow-wrap:anywhere]">{sum}</p>
+            <p className="m-0 mx-auto max-w-[min(calc(640px*var(--s)),100%)] pt-1.5 leading-5 whitespace-pre-wrap [overflow-wrap:anywhere]">{sum}</p>
           </div>
         </div>
       )}
@@ -1038,10 +1038,10 @@ function StepsFold({ steps, session, cwd }: { steps: Step[]; session: string; cw
       <div ref={revealRef} inert={!open || undefined} aria-hidden={!open || undefined} className="g-reveal" data-open={open ? "" : undefined}>
         <div className="min-h-0 min-w-0 overflow-hidden">
           {ever && (
-            <div className="mt-0.5 ml-[7px] pl-3 shadow-[inset_1px_0_0_var(--edge)]">
+            <div className="mt-0.5 ml-1.75 pl-3 shadow-[inset_1px_0_0_var(--edge)]">
               <div className="relative min-w-0">
                 <div aria-hidden className={cn("pointer-events-none absolute inset-x-0 top-0 z-10 h-5 bg-[linear-gradient(to_bottom,var(--paper),transparent)] transition-opacity duration-(--dur-1)", edges.top ? "opacity-100" : "opacity-0")} />
-                <div ref={listRef} onScroll={(e) => syncEdges(e.currentTarget)} className="steps-scroll flex max-h-[min(48dvh,380px)] min-w-0 flex-col overflow-y-auto pr-1">
+                <div ref={listRef} onScroll={(e) => syncEdges(e.currentTarget)} className="steps-scroll flex max-h-[min(48dvh,calc(380px*var(--s)))] min-w-0 flex-col overflow-y-auto pr-1">
                   {steps.map((s, index) => {
                     if (s.kind === "tool" && toldOf(s)) return <Dispatch key={s.at} call={s as Tool} session={session} />;
                     if (s.kind === "tool" && s.result?.images?.length) return <StepView key={s.at} s={s} session={session} cwd={cwd} lifted num={index + 1} />;
@@ -1077,7 +1077,7 @@ function StepsFold({ steps, session, cwd }: { steps: Step[]; session: string; cw
         <Popover.Root open={!!selStep} onOpenChange={(o) => !o && setSel(null)}>
           <PopoverPortal>
             <Popover.Positioner anchor={anchor} side={sel && sel.rect.top + sel.rect.height / 2 > window.innerHeight / 2 ? "top" : "bottom"} align="start" sideOffset={4} collisionPadding={8} collisionAvoidance={{ side: "none", align: "shift", fallbackAxisSide: "none" }} className="z-50">
-              <Popover.Popup initialFocus={(type) => type === "keyboard"} className="g-unfold glass thick float flex max-h-[min(72dvh,620px,var(--available-height))] w-[min(620px,calc(100vw-16px))] flex-col overflow-hidden rounded-xl text-ink outline-none">
+              <Popover.Popup initialFocus={(type) => type === "keyboard"} className="g-unfold glass thick float flex max-h-[min(72dvh,calc(620px*var(--s)),var(--available-height))] w-[min(calc(620px*var(--s)),calc(100vw-16px))] flex-col overflow-hidden rounded-xl text-ink outline-none">
                 {selStep && <StepCard key={selStep.at} s={selStep} session={session} />}
               </Popover.Popup>
             </Popover.Positioner>
@@ -1158,7 +1158,7 @@ function StepCall({ s, session, cwd, bare }: { s: Step; session: string; cwd: st
       </Popover.Trigger>
       <PopoverPortal>
         <Popover.Positioner anchor={anchor} side={at && at.y + at.h / 2 > window.innerHeight / 2 ? "top" : "bottom"} align="start" sideOffset={4} collisionPadding={8} collisionAvoidance={{ side: "none", align: "shift", fallbackAxisSide: "none" }} className="z-50">
-          <Popover.Popup initialFocus={(type) => type === "keyboard"} className="g-unfold glass thick float flex max-h-[min(72dvh,620px,var(--available-height))] w-[min(620px,calc(100vw-16px))] flex-col overflow-hidden rounded-xl text-ink outline-none">
+          <Popover.Popup initialFocus={(type) => type === "keyboard"} className="g-unfold glass thick float flex max-h-[min(72dvh,calc(620px*var(--s)),var(--available-height))] w-[min(calc(620px*var(--s)),calc(100vw-16px))] flex-col overflow-hidden rounded-xl text-ink outline-none">
             <StepCard s={s} session={session} />
           </Popover.Popup>
         </Popover.Positioner>
@@ -1172,7 +1172,7 @@ function StepCall({ s, session, cwd, bare }: { s: Step; session: string; cwd: st
 function Opened({ opened }: { opened: { id: string; agent: string }[] }) {
   const list = useList();
   return (
-    <div className="mt-0.5 mb-1.5 ml-[7px] flex flex-wrap gap-1.5 pl-3 shadow-[inset_1px_0_0_var(--edge)]">
+    <div className="mt-0.5 mb-1.5 ml-1.75 flex flex-wrap gap-1.5 pl-3 shadow-[inset_1px_0_0_var(--edge)]">
       {opened.map((n) => {
         const x = list && sessionOf(n.id, list);
         const m: Mention = { kind: "session", title: (x && (titleOf(x) || tilde(x.cwd))) || n.id, agent: agentName((x?.agent ?? n.agent) as Agent), id: n.id, text: n.id };
@@ -1185,12 +1185,13 @@ function Opened({ opened }: { opened: { id: string; agent: string }[] }) {
 /** An ir cp's from → to: a side at another machine its face (by the name ir was given) and its
  *  path there; one here as written, ~ for the home. */
 function CpArg({ from, to }: { from: CpSide; to: CpSide }) {
+  const px = usePx("chat");
   const ms = useMachines();
   const side = (x: CpSide) => {
     const m = x.machine ? machineNamed(x.machine, ms) : undefined;
     return (
       <span className="flex min-w-0 shrink items-center gap-1">
-        {m && <MachineFace m={m} size={12} className={cn(!m.online && "opacity-50 grayscale")} />}
+        {m && <MachineFace m={m} size={px(12)} className={cn(!m.online && "opacity-50 grayscale")} />}
         <span className="min-w-0 truncate">{x.machine && !m ? `${x.machine}:${x.path}` : x.machine ? x.path : tilde(x.path)}</span>
       </span>
     );
@@ -1212,7 +1213,7 @@ function CpArg({ from, to }: { from: CpSide; to: CpSide }) {
  *  in the words' own ink, bold: in a lighter one they were hardly seen (kumo, 2026-11-25). */
 const Lead = ({ mark, dim, children }: { mark: string; dim?: boolean; children: ReactNode }) => (
   <div className={cn("flex min-w-0 items-start", dim && "[&_pre]:text-ink-3")}>
-    <span aria-hidden className="w-3.5 shrink-0 py-1 text-center font-mono text-xs leading-[18px] font-semibold text-ink select-none">{mark}</span>
+    <span aria-hidden className="w-3.5 shrink-0 py-1 text-center font-mono text-xs leading-4.5 font-semibold text-ink select-none">{mark}</span>
     <div className="min-w-0 flex-1">{children}</div>
   </div>
 );
@@ -1224,7 +1225,7 @@ function TermKey({ command, answer }: { command: string; answer?: string }) {
   const x = useTerms().find((it) => it.id === id);
   if (!x) return null;
   return (
-    <div className="mt-0.5 ml-[7px] flex pl-3 shadow-[inset_1px_0_0_var(--edge)]">
+    <div className="mt-0.5 ml-1.75 flex pl-3 shadow-[inset_1px_0_0_var(--edge)]">
       <button type="button" onPointerEnter={termAhead} onFocus={termAhead} onPointerDown={termAhead} onClick={() => showTerm(x.id)} className="g-press flex h-7 min-w-0 items-center gap-1.5 rounded-md px-2 text-xs text-ink-2 hover:g-picked hover:text-ink">
         <SquareTerminal size={13} aria-hidden className="shrink-0" />
         <span className="font-mono">{x.id}</span>
@@ -1327,7 +1328,7 @@ const FILE = new Set(["file_path", "path", "filePath", "notebook_path"]);
 function DiffBlock({ oldText, newText }: { oldText: string; newText: string }) {
   const lines = useMemo(() => unifiedDiff(oldText, newText), [oldText, newText]);
   return (
-    <pre className="m-0 min-w-0 overflow-x-auto py-1.5 font-mono text-xs leading-[18px]">
+    <pre className="m-0 min-w-0 overflow-x-auto py-1.5 font-mono text-xs leading-4.5">
       {lines.map((l, i) => (
         <div
           key={i}
@@ -1352,7 +1353,7 @@ function Pre({ text, error, cap, lang }: { text: string; error?: boolean; cap?: 
   return (
     <pre
       className={cn(
-        "m-0 min-w-0 py-1 pl-2.5 font-mono text-xs leading-[18px] whitespace-pre-wrap [overflow-wrap:anywhere]",
+        "m-0 min-w-0 py-1 pl-2.5 font-mono text-xs leading-4.5 whitespace-pre-wrap [overflow-wrap:anywhere]",
         error ? "text-err" : "text-ink-2",
         cap && "max-h-80 overflow-auto",
       )}

@@ -43,7 +43,7 @@ export function ForwardRow({ who, dim, clamp, inline, children }: { who: string;
 }
 
 /** The card's ground: a forward's, a relay's. */
-export const FORWARD_CARD = "flex max-w-[min(560px,100%)] min-w-0 flex-col rounded-xl bg-fill px-3.5 py-2.5";
+export const FORWARD_CARD = "flex max-w-[min(calc(560px*var(--s)),100%)] min-w-0 flex-col rounded-xl bg-fill px-3.5 py-2.5";
 
 /** Its head's mark and words: 聊天记录 · N 条. */
 export function ForwardHead({ n }: { n: number }) {
@@ -101,7 +101,7 @@ export function ForwardCard({ f, inner, right, open: openIn, at }: { f: Fwd; inn
       </button>
       {!openIn && (
         <Dialog.Root open={open} onOpenChange={setOpen}>
-          <FileWindow className={cn("@container", phone ? "h-[min(640px,86dvh)]" : "h-[min(720px,90dvh)]")}>
+          <FileWindow className={cn("@container", phone ? "h-[min(calc(640px*var(--s)),86dvh)]" : "h-[min(calc(720px*var(--s)),90dvh)]")}>
             {/* Presses in it are its own: not the message's under it in React's tree (its
                 double click answering, its long press). */}
             <div className="contents" onClick={stop} onDoubleClick={stop} onContextMenu={stop} onPointerDown={stop} onMouseDown={stop} onTouchStart={stop}>

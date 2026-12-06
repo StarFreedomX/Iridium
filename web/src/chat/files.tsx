@@ -52,8 +52,8 @@ function Bare({ session, f }: { session: string; f: FileRef }) {
   const url = api.fileURL(session, f.ref, false, f.mtime);
   const name = f.name;
   if (f.kind === "image") return <Picture src={shownAs(session, f, url)} full={url} name={name} w={f.w} h={f.h} />;
-  if (f.kind === "video") return <video controls preload="metadata" src={url} style={{ aspectRatio: f.w && f.h ? `${f.w} / ${f.h}` : "16 / 9" }} className="block w-full max-w-[480px] rounded-lg bg-fill shadow-[0_0_0_0.5px_var(--edge)]" aria-label={name} />;
-  if (f.kind === "audio") return <audio controls preload="metadata" src={url} className="w-full max-w-[340px]" aria-label={name} />;
+  if (f.kind === "video") return <video controls preload="metadata" src={url} style={{ aspectRatio: f.w && f.h ? `${f.w} / ${f.h}` : "16 / 9" }} className="block w-full max-w-120 rounded-lg bg-fill shadow-[0_0_0_0.5px_var(--edge)]" aria-label={name} />;
+  if (f.kind === "audio") return <audio controls preload="metadata" src={url} className="w-full max-w-85" aria-label={name} />;
   return <FileCard name={name} detail={size(f.size)} href={api.fileURL(session, f.ref, true, f.mtime)} view={url} mime={f.mime} code={CODE.test(f.name)} />;
 }
 
@@ -107,7 +107,7 @@ export function Picture({ src, full, name, under, w, h }: { src: string; full: s
   return (
     <Zoom full={full} name={name}>
       <button type="button" aria-label={`${name} · ${t("msg.openImage")}`} style={box ? { width: box.w } : undefined} className={cn("g-press relative block max-w-full overflow-hidden rounded-lg shadow-[0_0_0_0.5px_var(--edge)]", !ready && !under && "bg-fill", !box && "w-fit")}>
-        <Shown src={src} under={under} alt={name} style={style} onReady={shown} className={cn("block max-w-full object-cover", pos, box ? "w-full" : "max-h-[420px] max-w-[340px] min-h-[56px] min-w-[80px] h-auto w-auto")} />
+        <Shown src={src} under={under} alt={name} style={style} onReady={shown} className={cn("block max-w-full object-cover", pos, box ? "w-full" : "max-h-105 max-w-85 min-h-14 min-w-20 h-auto w-auto")} />
       </button>
     </Zoom>
   );
@@ -215,7 +215,7 @@ export function FileCard({ name, detail, href, view, mime, code, onRemove, progr
   const Icon = code ? FileCode2 : FileText;
   const kind = view && href ? previewKind(name, mime) : undefined;
   return (
-    <span className={cn("relative my-1 flex w-full max-w-[340px] items-center gap-3 overflow-hidden rounded-lg py-2 pr-1.5 pl-3 shadow-[0_0_0_0.5px_var(--edge),0_0_0_1px_var(--edge)]", kind && "has-[>.peek:hover]:g-picked")}>
+    <span className={cn("relative my-1 flex w-full max-w-85 items-center gap-3 overflow-hidden rounded-lg py-2 pr-1.5 pl-3 shadow-[0_0_0_0.5px_var(--edge),0_0_0_1px_var(--edge)]", kind && "has-[>.peek:hover]:g-picked")}>
       {kind && view && href && (
         <Preview kind={kind} name={name} view={view} href={href} label={`${name} · ${t(kind === "pdf" ? "msg.openTab" : "msg.preview")}`} className="peek absolute inset-0 rounded-lg">
           {null}
@@ -238,7 +238,7 @@ export function FileCard({ name, detail, href, view, mime, code, onRemove, progr
           <X size={15} />
         </IconKey>
       )}
-      {progress !== undefined && progress < 1 && <span className={cn("absolute bottom-0 left-0 h-[2px] origin-left bg-ink-3 transition-transform")} style={{ width: "100%", transform: `scaleX(${progress})` }} />}
+      {progress !== undefined && progress < 1 && <span className={cn("absolute bottom-0 left-0 h-0.5 origin-left bg-ink-3 transition-transform")} style={{ width: "100%", transform: `scaleX(${progress})` }} />}
     </span>
   );
 }

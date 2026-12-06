@@ -169,7 +169,7 @@ function Pick({ icon, label, now, value, options, set, i }: { icon: ReactNode; l
       }
       title={label}
       i={i}
-      popup={cn(POPUP, "no-bar max-h-[min(480px,var(--available-height))] min-w-52 max-w-[calc(100vw-16px)] overflow-y-auto p-1.5")}
+      popup={cn(POPUP, "no-bar max-h-[min(calc(480px*var(--s)),var(--available-height))] min-w-52 max-w-[calc(100vw-16px)] overflow-y-auto p-1.5")}
     >
       <Menu.RadioGroup value={value} onValueChange={(v) => set(v as string)} className="g-stagger flex flex-col">
         {options.map((o, j) => (
@@ -277,7 +277,7 @@ function WakePick({ channel, a, set, i }: { channel: string; a: AgentRow; set: (
       }
       title={t("channel.recv")}
       i={i}
-      popup={cn(POPUP, "no-bar max-h-[min(480px,var(--available-height))] min-w-52 max-w-[calc(100vw-16px)] overflow-x-hidden overflow-y-auto p-1.5")}
+      popup={cn(POPUP, "no-bar max-h-[min(calc(480px*var(--s)),var(--available-height))] min-w-52 max-w-[calc(100vw-16px)] overflow-x-hidden overflow-y-auto p-1.5")}
     >
       {outer ? body : <Paged force>{body}</Paged>}
     </Deeper>
@@ -475,7 +475,7 @@ export function RemoveAsk({ channel, member, nick, anchor, open, onOpenChange }:
   };
   const title = t("channel.removeTitle", { nick });
   return (
-    <At anchor={anchor} open={open} onOpenChange={onOpenChange} className="@container w-[min(340px,calc(100vw-16px))] p-2.5 pl-3">
+    <At anchor={anchor} open={open} onOpenChange={onOpenChange} className="@container w-[min(calc(340px*var(--s)),calc(100vw-16px))] p-2.5 pl-3">
       <div role="alertdialog" aria-label={title}>
         <CardHead
           icon={<UserMinus size={16} />}

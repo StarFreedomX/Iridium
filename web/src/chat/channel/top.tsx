@@ -207,7 +207,7 @@ export function TopRight({ id }: { id: string }) {
         </Tip>
         <MenuPortal>
           <Menu.Positioner side="bottom" align="end" sideOffset={6} collisionPadding={8} className="z-50">
-            <Menu.Popup finalFocus={false} className={cn(POPUP, SUB, "w-[min(344px,calc(100vw-16px))]")}>
+            <Menu.Popup finalFocus={false} className={cn(POPUP, SUB, "w-[min(calc(344px*var(--s)),calc(100vw-16px))]")}>
               <Paged>
                 <div className="g-stagger flex flex-col">
                   <MemberList id={id} intend={intend} viewers={viewers} ask={setAsked} script={(p) => requestAnimationFrame(() => setScript(p))} inviteFirst={inviteFirst} done={() => setListOpen(false)} />
@@ -234,7 +234,7 @@ export function TopRight({ id }: { id: string }) {
           )}
           <MenuPortal>
             <Menu.Positioner anchor={phone ? key : undefined} side="bottom" align="end" sideOffset={6} collisionPadding={8} className="z-50">
-              <Menu.Popup finalFocus={false} className={cn(POPUP, SUB, "w-[min(344px,calc(100vw-16px))]")}>
+              <Menu.Popup finalFocus={false} className={cn(POPUP, SUB, "w-[min(calc(344px*var(--s)),calc(100vw-16px))]")}>
                 <Invite id={id} done={() => setAdding(false)} />
               </Menu.Popup>
             </Menu.Positioner>

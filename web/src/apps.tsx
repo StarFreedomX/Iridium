@@ -181,7 +181,7 @@ function Line({ text, lang }: { text: string; lang: string }) {
   return (
     <pre
       ref={box}
-      className="no-bar m-0 overflow-x-auto rounded-md bg-fill px-3 py-2 text-[13px] whitespace-pre"
+      className="no-bar m-0 overflow-x-auto rounded-md bg-fill px-3 py-2 text-[length:calc(13px*var(--s))] whitespace-pre"
     >
       <code>
         <Code text={text} lang={lang} />
@@ -333,7 +333,7 @@ export function OpenFolder({
                 if (e.key === "Enter") void add();
                 if (e.key === "Escape") done();
               }}
-              className="no-ring h-8 w-full min-w-0 rounded-md bg-fill px-2 font-mono text-[13px] select-text"
+              className="no-ring h-8 w-full min-w-0 rounded-md bg-fill px-2 font-mono text-[length:calc(13px*var(--s))] select-text"
             />
           }
         />
@@ -619,7 +619,7 @@ function PasskeyRow({
         <>
           <span className="truncate">{k.name}</span>
           {k.current && <span className="shrink-0 text-xs text-ink-3">{t("term.this")}</span>}
-          {k.auto && <span className="shrink-0 rounded-sm bg-fill px-1 text-[11px] leading-4 text-ink-2">{t("passkey.auto")}</span>}
+          {k.auto && <span className="shrink-0 rounded-sm bg-fill px-1 text-[length:calc(11px*var(--s))] leading-4 text-ink-2">{t("passkey.auto")}</span>}
         </>
       }
       line={`${t("passkey.made", { date: day(k.createdAt) })}  ${t("passkey.used", { ago: ago(k.lastUsedAt) })}`}

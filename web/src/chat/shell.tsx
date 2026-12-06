@@ -111,7 +111,7 @@ export function ShellRuns({ s }: { s: LiveSession }) {
               )}
             </div>
             {(r.out || r.err) && (
-              <pre className="m-0 mt-1 max-h-60 overflow-auto font-mono text-xs leading-[18px] whitespace-pre-wrap text-ink-2">
+              <pre className="m-0 mt-1 max-h-60 overflow-auto font-mono text-xs leading-4.5 whitespace-pre-wrap text-ink-2">
                 {r.out}
                 {r.err && <span className="text-err">{r.err}</span>}
               </pre>

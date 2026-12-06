@@ -13,7 +13,7 @@ import { useCarried } from "../../store";
 import { cn } from "../../ui";
 
 /** The popover a card is in: no padding of its own (the banner goes edge to edge). */
-export const CARD_POP = "w-[min(320px,calc(100vw-16px))] overflow-hidden p-0";
+export const CARD_POP = "w-[min(calc(320px*var(--s)),calc(100vw-16px))] overflow-hidden p-0";
 
 /** A member's card as the daemon has it (GET members/{who}): asked again as any card changes
  *  (the carried "cards"). who: an agent's "agent:<session>", a person's login or app id. */
@@ -42,12 +42,12 @@ export function ProfileCard({ face, name, sub, state, note, keys, more, after }:
   useAhead(aheads.length ? () => aheads.forEach((f) => f()) : undefined, [aheads.length]);
   return (
     <div className="flex flex-col">
-      <div className="relative h-[76px] shrink-0 overflow-hidden bg-fill-2">
+      <div className="relative h-19 shrink-0 overflow-hidden bg-fill-2">
         <FaceGlow>{face}</FaceGlow>
       </div>
       <div className="flex flex-col px-3.5 pb-3.5">
         {/* On the banner's lower edge, ringed in the card's ground. */}
-        <span className="relative -mt-8 grid size-[62px] shrink-0 place-items-center rounded-full bg-paper shadow-[0_1px_3px_var(--edge)]">{face}</span>
+        <span className="relative -mt-8 grid size-15.5 shrink-0 place-items-center rounded-full bg-paper shadow-[0_1px_3px_var(--edge)]">{face}</span>
         <span className="mt-2 text-md leading-6 font-semibold [overflow-wrap:anywhere]">{name}</span>
         {(sub || state) && (
           <span className="flex min-w-0 flex-wrap items-center gap-x-2 text-xs leading-5 text-ink-3">

@@ -188,6 +188,104 @@
   --radius-md: 9px;
   --radius-lg: 13px;
   --radius-xl: 18px;
+
+  --spacing: 4px;
+}
+
+/* 大小 (chat/size.ts, kumo, 2026-12-07): one level on the root picks three scales. --s-body: the
+   message words (markdown, code, tables) and the composer's; --s-chat: the rest of the
+   conversation; --s-ui: all else. Each step grows one layer first; 0 is the page's own. The table
+   is size.ts's LEVELS. */
+:root {
+  --s-body: 1;
+  --s-chat: 1;
+  --s-ui: 1;
+}
+:root[data-size="-3"] {
+  --s-body: calc(13 / 15);
+  --s-chat: calc(14 / 16);
+  --s-ui: calc(15 / 16);
+}
+:root[data-size="-2"] {
+  --s-body: calc(13 / 15);
+  --s-chat: calc(15 / 16);
+}
+:root[data-size="-1"] {
+  --s-body: calc(14 / 15);
+}
+:root[data-size="1"] {
+  --s-body: calc(16 / 15);
+}
+:root[data-size="2"] {
+  --s-body: calc(17 / 15);
+}
+:root[data-size="3"] {
+  --s-body: calc(17 / 15);
+  --s-chat: calc(17 / 16);
+}
+:root[data-size="4"] {
+  --s-body: calc(17 / 15);
+  --s-chat: calc(17 / 16);
+  --s-ui: calc(17 / 16);
+}
+:root[data-size="5"] {
+  --s-body: calc(18 / 15);
+  --s-chat: calc(17 / 16);
+  --s-ui: calc(17 / 16);
+}
+:root[data-size="6"] {
+  --s-body: calc(19 / 15);
+  --s-chat: calc(18 / 16);
+  --s-ui: calc(17 / 16);
+}
+:root[data-size="7"] {
+  --s-body: calc(19 / 15);
+  --s-chat: calc(18 / 16);
+  --s-ui: calc(18 / 16);
+}
+:root[data-size="8"] {
+  --s-body: calc(20 / 15);
+  --s-chat: calc(19 / 16);
+  --s-ui: calc(18 / 16);
+}
+/* --s: the scale where it is used, the one place every size below and every px in a class
+   (calc(Npx*var(--s))) is taken from: the page's at the root, the conversation's in .chat-scope
+   (its column and composer: chat/channel/page.tsx), the words' in .chat-body-text and the
+   composer's box (.chat-input). The theme's
+   sizes are worked out again in each, as a variable is worked out where it is set. */
+:root {
+  --s: var(--s-ui);
+  /* The message words' line (chat/size.ts chatBodyLine), what lines beside them match. */
+  --body-line: round(calc(23px * var(--s-body)), 1px);
+}
+.chat-scope {
+  --s: var(--s-chat);
+}
+.chat-body-text,
+.chat-input {
+  --s: var(--s-body);
+}
+:root,
+.chat-scope,
+.chat-body-text,
+.chat-input {
+  --spacing: calc(4px * var(--s));
+  --text-xs: calc(11.5px * var(--s));
+  --text-xs--line-height: round(calc(16px * var(--s)), 1px);
+  --text-sm: calc(13px * var(--s));
+  --text-sm--line-height: round(calc(18px * var(--s)), 1px);
+  --text-base: calc(14px * var(--s));
+  --text-base--line-height: round(calc(21px * var(--s)), 1px);
+  --text-md: calc(15px * var(--s));
+  --text-md--line-height: round(calc(23px * var(--s)), 1px);
+  --radius-sm: calc(6px * var(--s));
+  --radius-md: calc(9px * var(--s));
+  --radius-lg: calc(13px * var(--s));
+  --radius-xl: calc(18px * var(--s));
+}
+/* An icon (lucide's size={n}, in px) at the scale where it is drawn; one sized by a class already is. */
+svg.lucide:not([class*="size-"]) {
+  zoom: var(--s);
 }
 
 @layer base {
@@ -228,7 +326,7 @@ body {
   background: var(--paper);
   color: var(--ink);
   font-family: var(--font-sans);
-  font-size: 14px;
+  font-size: var(--text-base);
   -webkit-font-smoothing: antialiased;
   -webkit-tap-highlight-color: transparent;
   text-rendering: optimizeLegibility;
@@ -411,10 +509,10 @@ body {
 /* ---- status lamps on the logo's corner ---- */
 .lamp {
   position: absolute;
-  right: -3px;
-  bottom: -3px;
-  width: 9px;
-  height: 9px;
+  right: calc(-3px * var(--s));
+  bottom: calc(-3px * var(--s));
+  width: calc(9px * var(--s));
+  height: calc(9px * var(--s));
   border-radius: 50%;
   background: var(--row-bg, var(--paper));
   display: grid;
@@ -424,11 +522,11 @@ body {
    its logo's corner, cut out of the ground as the lamp is. */
 .cli-mark {
   position: absolute;
-  right: -4px;
-  bottom: -4px;
-  width: 10px;
-  height: 10px;
-  border-radius: 3px;
+  right: calc(-4px * var(--s));
+  bottom: calc(-4px * var(--s));
+  width: calc(10px * var(--s));
+  height: calc(10px * var(--s));
+  border-radius: calc(3px * var(--s));
   background: var(--row-bg, var(--paper));
   color: var(--ink-2);
   display: grid;
@@ -436,8 +534,8 @@ body {
 }
 .lamp > i {
   display: block;
-  width: 6px;
-  height: 6px;
+  width: calc(6px * var(--s));
+  height: calc(6px * var(--s));
   border-radius: 50%;
 }
 .lamp[data-s="running"] > i {
@@ -468,8 +566,8 @@ body {
 .row-lamp {
   position: relative;
   display: block;
-  width: 7px;
-  height: 7px;
+  width: calc(7px * var(--s));
+  height: calc(7px * var(--s));
   border-radius: 50%;
 }
 /* Its halo, a disc of its own that grows and fades: only opacity and transform move, on the
@@ -478,7 +576,7 @@ body {
 .row-lamp::after {
   content: "";
   position: absolute;
-  inset: -3px;
+  inset: calc(-3px * var(--s));
   border-radius: 50%;
   background: color-mix(in oklch, var(--halo, var(--run)) 26%, transparent);
   opacity: 0;
@@ -623,21 +721,15 @@ body {
   }
 }
 
-/* The conversation's type, set apart from the page's (chat/size.ts sets these; unset, the page's
-   text-xs and text-md). */
-:root {
-  --chat-name-size: 11.5px;
-  --chat-name-line: 16px;
-  --chat-body-size: 15px;
-  --chat-body-line: 23px;
-}
+/* A sender's name (text-xs where it is) and the message words: 15px on 23px lines at level 0,
+   the line rounded as chat/size.ts chatBodyLine is. */
 .chat-sender-name {
-  font-size: var(--chat-name-size);
-  line-height: var(--chat-name-line);
+  font-size: var(--text-xs);
+  line-height: var(--text-xs--line-height);
 }
 .chat-body-text {
-  font-size: var(--chat-body-size);
-  line-height: var(--chat-body-line);
+  font-size: calc(15px * var(--s-body));
+  line-height: var(--body-line);
 }
 
 /* Agent text: quiet markdown (Streamdown's output, and plain paragraphs). Unlayered, so these win
@@ -655,25 +747,25 @@ body {
 }
 .prose-ir > * + *,
 .prose-ir :where(li) > :where(ul, ol, p + p) {
-  margin-top: 10px;
+  margin-top: calc(10px * var(--s));
 }
 .prose-ir :where(h1, h2, h3, h4, h5, h6) {
-  font-size: 15px;
-  line-height: 23px;
+  font-size: var(--text-md);
+  line-height: var(--text-md--line-height);
   font-weight: 600;
 }
 .prose-ir > :where(h1, h2, h3, h4, h5, h6):not(:first-child) {
-  margin-top: 18px;
+  margin-top: calc(18px * var(--s));
 }
 .prose-ir :where(h1) {
-  font-size: 17px;
+  font-size: calc(17px * var(--s));
 }
 .prose-ir.chat-body-text :where(h1, h2, h3, h4, h5, h6) {
   font-size: 1em;
   line-height: inherit;
 }
 .prose-ir.chat-body-text :where(h1) {
-  font-size: calc(1em + 2px);
+  font-size: calc(17px * var(--s));
 }
 .prose-ir :where(ul, ol) {
   padding-left: 1.35em;
@@ -686,7 +778,7 @@ body {
   list-style: decimal;
 }
 .prose-ir li + li {
-  margin-top: 3px;
+  margin-top: calc(3px * var(--s));
 }
 .prose-ir li::marker {
   color: var(--ink-3);
@@ -701,7 +793,7 @@ body {
   text-decoration-color: var(--ink-2);
 }
 .prose-ir blockquote {
-  padding-left: 12px;
+  padding-left: calc(12px * var(--s));
   color: var(--ink-2);
   box-shadow: inset 2px 0 0 var(--fill-2);
 }
@@ -714,17 +806,13 @@ body {
   font-family: var(--font-mono);
   font-size: 0.88em;
   background: var(--fill);
-  border-radius: 5px;
-  padding: 1px 5px;
+  border-radius: calc(5px * var(--s));
+  padding: calc(1px * var(--s)) calc(5px * var(--s));
 }
 .prose-ir pre {
   font-family: var(--font-mono);
-  font-size: 12.5px;
-  line-height: 19px;
-}
-.prose-ir.chat-body-text pre {
-  font-size: calc(var(--chat-body-size) - 2.5px);
-  line-height: calc(var(--chat-body-line) - 4px);
+  font-size: calc(12.5px * var(--s));
+  line-height: round(calc(19px * var(--s)), 1px);
 }
 /* Streamdown's table frames (two rounded boxes, Tailwind classes of its own) drawn as nothing:
    they showed once our code used a bare `border` (v0.1.30). The table stays scrollable. */
@@ -738,17 +826,14 @@ body {
 }
 .prose-ir table {
   border-collapse: collapse;
-  font-size: 13px;
+  font-size: var(--text-sm);
 }
 /* Its padding is in markdown.tsx cellMin too: a cell's least width. */
 .prose-ir :is(th, td) {
-  padding: 5px 10px;
+  padding: calc(5px * var(--s)) calc(10px * var(--s));
   text-align: left;
   vertical-align: top;
   box-shadow: inset 0 -0.5px 0 var(--edge);
-}
-.prose-ir.chat-body-text table {
-  font-size: calc(1em - 2px);
 }
 .prose-ir th {
   font-weight: 600;
@@ -757,8 +842,8 @@ body {
 
 /* A message of yours on its way: a small ring breathing; taken, a check that shows and fades. */
 .send-ring {
-  width: 8px;
-  height: 8px;
+  width: calc(8px * var(--s));
+  height: calc(8px * var(--s));
   border-radius: 50%;
   box-shadow: inset 0 0 0 1.5px var(--ink-3);
   animation: send-breathe 1.4s ease-in-out infinite;

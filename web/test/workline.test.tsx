@@ -144,11 +144,11 @@ test("step spans persist via collectSpans/restoreSpans and draw without refetchi
   expect(el.textContent).toContain("Read");
 });
 
-test("thinking/connecting line matches 23px text-md line height so first words do not sink", () => {
+test("thinking/connecting line matches the words' 23px line (--body-line) so first words do not sink", () => {
   const reaching = draw(<WorkLine channel="c5" n={1} session="s-idle" work={{ steps: 0, running: true, from: 0, at: Date.now() }} may />);
   const thinking = draw(<WorkLine channel="c5" n={2} session="s-idle" work={{ steps: 0, running: true, from: 0, at: Date.now() - 10_000 }} may />);
-  expect(lineOf(reaching).className).toContain("h-[23px]");
-  expect(lineOf(thinking).className).toContain("h-[23px]");
+  expect(lineOf(reaching).className).toContain("h-(--body-line)");
+  expect(lineOf(thinking).className).toContain("h-(--body-line)");
   expect(lineOf(thinking).className).not.toContain("h-7 ");
 });
 

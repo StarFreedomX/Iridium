@@ -174,7 +174,7 @@ export function ContextRing({ session, summary, tokens, open, onOpenChange, comp
           }
         />
       </Tip>
-      <PopSurface side={compact ? "bottom" : "top"} align={compact ? "start" : "end"} className="w-[min(300px,calc(100vw-16px))] p-3.5">
+      <PopSurface side={compact ? "bottom" : "top"} align={compact ? "start" : "end"} className="w-[min(calc(300px*var(--s)),calc(100vw-16px))] p-3.5">
         <ContextDetail c={c} tokens={tokens} />
         <button type="button" onClick={whole} onPointerEnter={() => void recordAhead(session)} className="g-press mt-3 flex h-8 w-full items-center gap-2 rounded-md px-2 text-sm text-ink-2 hover:g-picked hover:text-ink pointer-coarse:h-10">
           <ScrollText size={14} className="shrink-0" />
@@ -228,11 +228,11 @@ const cacheParts = (x: InputTokens): Part[] =>
 function Meter({ parts, label }: { parts: Part[]; label: (n: number) => string }) {
   return (
     <>
-      <div className="mt-2.5 flex h-2 gap-[2px]" role="img" aria-label={parts.map((p) => `${p.name} ${label(p.tokens)}`).join(", ")}>
+      <div className="mt-2.5 flex h-2 gap-0.5" role="img" aria-label={parts.map((p) => `${p.name} ${label(p.tokens)}`).join(", ")}>
         {parts.map((p, i) => (
           <Tip key={p.key} label={`${p.name} · ${label(p.tokens)}`}>
             <span
-              className="g-fade h-full rounded-[2px]"
+              className="g-fade h-full rounded-[calc(2px*var(--s))]"
               style={{ flexGrow: p.tokens, flexBasis: 0, minWidth: 4, background: p.tone, animationDelay: `${i * 20}ms` } as CSSProperties}
             />
           </Tip>
@@ -306,13 +306,13 @@ export function barRows<W extends { group: string; model?: string }>(windows: W[
  *  in the usage): each window's fill gliding to its new percent; faded when stale. */
 export function MiniBars({ q, windows, stale, className }: { q: AgentQuota; windows: QuotaWindow[]; stale: boolean; className?: string }) {
   return (
-    <span className={cn("flex w-9 flex-col gap-[3px] transition-opacity", stale && "opacity-50", className)}>
+    <span className={cn("flex w-9 flex-col gap-0.75 transition-opacity", stale && "opacity-50", className)}>
       {barRows(windows).map((row) => (
-        <span key={row.map((w) => quotaKey(q, w)).join()} className="flex gap-[3px]">
+        <span key={row.map((w) => quotaKey(q, w)).join()} className="flex gap-0.75">
           {row.map((w) => {
             const pct = Math.round(w.percent);
             return (
-              <span key={quotaKey(q, w)} className="relative block h-[3px] min-w-0 flex-1 overflow-hidden rounded-full bg-fill-2">
+              <span key={quotaKey(q, w)} className="relative block h-0.75 min-w-0 flex-1 overflow-hidden rounded-full bg-fill-2">
                 <span className={cn("absolute inset-y-0 left-0 w-full origin-left rounded-full transition-transform duration-(--dur-3)", quotaTone(pct)[0])} style={{ transform: `scaleX(${Math.min(100, pct) / 100})` }} />
               </span>
             );
@@ -438,7 +438,7 @@ export function QuotaBars({ agent, machine, session, live, using, open, onOpenCh
     return (
       <Popover.Root open={open} onOpenChange={opened}>
         <Popover.Trigger nativeButton={false} render={<span aria-hidden className="h-7 w-0 shrink-0 pointer-coarse:h-9" />} />
-        <PopSurface side="top" align="start" className="w-[min(300px,calc(100vw-16px))] p-3.5">
+        <PopSurface side="top" align="start" className="w-[min(calc(300px*var(--s)),calc(100vw-16px))] p-3.5">
           <p className="m-0 text-sm text-ink-3">{t("quota.none")}</p>
         </PopSurface>
       </Popover.Root>
@@ -477,7 +477,7 @@ export function QuotaBars({ agent, machine, session, live, using, open, onOpenCh
           }
         />
       </Tip>
-      <PopSurface side="top" align="start" className="w-[min(300px,calc(100vw-16px))] p-3.5">
+      <PopSurface side="top" align="start" className="w-[min(calc(300px*var(--s)),calc(100vw-16px))] p-3.5">
         <QuotaDetail q={q} windows={windows} live={live} toUsage={toUsage} />
       </PopSurface>
     </Popover.Root>
@@ -885,7 +885,7 @@ export function SessionModels({ m }: { m: ReturnType<typeof useModelMenu> }) {
 }
 
 /** The model menu's popup, the composer's and a face's menu's submenu alike. */
-export const MODEL_POPUP = "g-unfold glass thick float flex max-h-[min(640px,calc(var(--available-height)-40px))] w-72 max-w-[calc(100vw-16px)] flex-col rounded-lg p-1.5 text-ink outline-none";
+export const MODEL_POPUP = "g-unfold glass thick float flex max-h-[min(calc(640px*var(--s)),calc(var(--available-height)-40px))] w-72 max-w-[calc(100vw-16px)] flex-col rounded-lg p-1.5 text-ink outline-none";
 
 /** The model, its thinking level and its features (UltraCode), under the composer, each in use at
  *  once. A model picked closes the menu; the level and a feature at its foot are tuned in place, it

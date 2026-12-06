@@ -14,6 +14,7 @@ import { cn, Lamp, Logo, PopSurface } from "../ui";
 import { CARD_POP, ProfileCard } from "./channel/profilecard";
 import { subFor, type Dispatched } from "./dispatch";
 import { recordAhead, showRecord } from "./recordopen";
+import { usePx } from "./size";
 
 /** What a chat lends the subagents drawn in it: parent, its session; by, what its agent is
  *  called (who dispatched them); d, the dispatches on its page. */
@@ -51,9 +52,10 @@ export function SubFace({ agent, size = 28 }: { agent: Agent; size?: number }) {
 
 /** Its face and its name on a line (the members' key, a line addressed to it). */
 export function SubTag({ agent, name, className }: { agent: Agent; name: string; className?: string }) {
+  const px = usePx("chat");
   return (
     <span className={cn("flex min-w-0 items-center gap-1.5", className)}>
-      <SubFace agent={agent} size={16} />
+      <SubFace agent={agent} size={px(16)} />
       <span className="min-w-0 truncate">{name}</span>
     </span>
   );

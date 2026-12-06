@@ -42,7 +42,7 @@ export default function ForwardPage({ f, at }: { f: Fwd; at?: FwdAt }) {
         </Dialog.Title>
       </header>
       <div key={stack.length} data-dir={back ? "back" : undefined} className="g-slide flex min-h-0 flex-1 flex-col overflow-y-auto">
-        <div className="flex w-full flex-col gap-4 px-4 pt-2 pb-6">
+        <div className="chat-scope flex w-full flex-col gap-4 px-4 pt-2 pb-6">
           {top.msgs.map((m, i) => (
             <ForwardMsg key={`${m.id}:${i}`} m={m} at={at} open={(g) => (setBack(false), setStack((s) => [...s, g]))} />
           ))}
@@ -91,7 +91,7 @@ function ForwardMsg({ m, open, at }: { m: FwdMsg; open: (f: Fwd) => void; at?: F
         <ServerFace size={size} />
       )}
       <Run className="flex min-w-0 flex-1 flex-col gap-1.5">
-        <div className="flex min-h-(--chat-name-line) min-w-0 items-center">
+        <div className="flex min-h-(--text-xs--line-height) min-w-0 items-center">
           <span className="chat-sender-name truncate font-medium text-ink-2">{m.who || "?"}</span>
         </div>
         {m.text && <Markdown text={m.text} className="chat-body-text w-full" session={linked.length ? at?.session : undefined} files={linked} />}

@@ -75,8 +75,8 @@ export function LangSwitch({ lang }: { lang: Lang }) {
       value={lang}
       onChange={(v) => (setLang(v as Lang), tellLang(v as Lang))}
       items={[
-        { v: "zh", label: "中文", icon: <span className="text-[13px]">中</span> },
-        { v: "en", label: "English", icon: <span className="text-[12px] font-medium">EN</span> },
+        { v: "zh", label: "中文", icon: <span className="text-[length:calc(13px*var(--s))]">中</span> },
+        { v: "en", label: "English", icon: <span className="text-[length:calc(12px*var(--s))] font-medium">EN</span> },
       ]}
     />
   );
@@ -127,9 +127,14 @@ export function ThemeSwitch({ theme, setTheme }: { theme: ThemePref; setTheme: (
   );
 }
 
+/** Segmented's look, for keys drawn as its (looks.tsx): the pill, a key, a key chosen. */
+export const SEG_BOX = "flex rounded-md bg-fill p-0.5";
+export const SEG_KEY = "g-press grid h-7 min-w-8 place-items-center rounded-[calc(5px*var(--s))] px-1.5 pointer-coarse:h-9";
+export const SEG_ON = "bg-paper text-ink shadow-[0_0_0_0.5px_var(--edge),0_1px_2px_var(--edge)]";
+
 export function Segmented({ label, value, onChange, items }: { label: string; value: string; onChange: (v: string) => void; items: { v: string; label: string; icon: ReactNode }[] }) {
   return (
-    <div role="radiogroup" aria-label={label} className="flex rounded-md bg-fill p-0.5">
+    <div role="radiogroup" aria-label={label} className={SEG_BOX}>
       {items.map((it) => (
         <Tip key={it.v} label={it.label}>
           <button
@@ -138,7 +143,7 @@ export function Segmented({ label, value, onChange, items }: { label: string; va
             aria-checked={value === it.v}
             aria-label={it.label}
             onClick={() => onChange(it.v)}
-            className={cn("g-press grid h-7 min-w-8 place-items-center rounded-[5px] px-1.5 pointer-coarse:h-9", value === it.v ? "bg-paper text-ink shadow-[0_0_0_0.5px_var(--edge),0_1px_2px_var(--edge)]" : "text-ink-3 hover:text-ink")}
+            className={cn(SEG_KEY, value === it.v ? SEG_ON : "text-ink-3 hover:text-ink")}
           >
             {it.icon}
           </button>

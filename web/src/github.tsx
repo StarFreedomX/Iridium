@@ -117,7 +117,7 @@ function Bind({ done, cancel }: { done: () => void; cancel?: () => void }) {
           put();
         }}
       >
-        <input autoFocus type="password" autoComplete="off" value={token} placeholder={t("github.token")} aria-label={t("github.token")} onChange={(e) => setToken(e.target.value)} className="no-ring h-8 min-w-0 flex-1 rounded-md bg-fill px-2.5 font-mono text-[13px] select-text" />
+        <input autoFocus type="password" autoComplete="off" value={token} placeholder={t("github.token")} aria-label={t("github.token")} onChange={(e) => setToken(e.target.value)} className="no-ring h-8 min-w-0 flex-1 rounded-md bg-fill px-2.5 font-mono text-[length:calc(13px*var(--s))] select-text" />
         <button type="button" onClick={() => (setPaste(false), setErr(""))} className={TEXT_KEY}>
           {t("me.cancel")}
         </button>

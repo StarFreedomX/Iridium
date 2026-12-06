@@ -72,7 +72,7 @@ function AddMenu({ channel, session, add, type }: { channel: string; session: st
       </Menu.SubmenuTrigger>
       <MenuPortal>
         <Menu.Positioner className="z-50" sideOffset={4} collisionPadding={8}>
-          <Menu.Popup className={cn(POPUP, "no-bar max-h-[min(420px,var(--available-height))] min-w-44 overflow-y-auto")}>
+          <Menu.Popup className={cn(POPUP, "no-bar max-h-[min(calc(420px*var(--s)),var(--available-height))] min-w-44 overflow-y-auto")}>
             <div className="g-stagger flex flex-col">
               {items.map((x, j) => (
                 <Menu.Item key={x.key} onClick={() => add(x.tr)} style={{ "--i": j } as CSSProperties} className={ITEM}>

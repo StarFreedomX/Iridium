@@ -648,7 +648,7 @@ export function UsagePage() {
               </section>
               <div className="grid grid-cols-2 items-start gap-8 border-t border-edge pt-3">
                 <div className="flex min-w-0 flex-col gap-1">
-                  <span className="text-[11px] leading-4 text-ink-4">{t("usage.sources")}</span>
+                  <span className="text-[length:calc(11px*var(--s))] leading-4 text-ink-4">{t("usage.sources")}</span>
                   {list}
                 </div>
                 {u && s.order.length > 0 && <ModelTable logins={s.byLogin.filter((x) => on(x.id))} />}
@@ -854,7 +854,7 @@ function Mix({ sum, column }: { sum: Sum; column?: boolean }) {
       <div className={cn("grid gap-x-4 text-xs text-ink-3", column ? "grid-cols-1 gap-y-1" : "grid-cols-2 gap-y-0.5")}>
         {MIX.map((p) => (
           <span key={p.key} className="flex min-w-0 items-center gap-1.5">
-            <span aria-hidden className="block size-2 shrink-0 rounded-[2px]" style={{ background: p.tone }} />
+            <span aria-hidden className="block size-2 shrink-0 rounded-[calc(2px*var(--s))]" style={{ background: p.tone }} />
             <span className="min-w-0 flex-1 truncate">{t(p.key)}</span>
             <span className="text-ink-2">{tokens(p.of(sum))}</span>
           </span>
@@ -907,7 +907,7 @@ function Stacks({ days, perDay, order, colors, on, name, sel, onSel, week, m, h:
           className={cn("pointer-events-none absolute inset-x-0 border-t border-dashed border-fill-2 transition-[bottom,opacity] duration-(--dur-3) ease-(--ease-out)", (!line || fall) && "opacity-0")}
           style={{ bottom: max ? (line / max) * room : 0 }}
         >
-          <span className="absolute right-0 bottom-0.5 text-[10px] leading-none text-ink-4 tabular-nums" aria-label={t("usage.scale", { n: m.fmt(line) })}>
+          <span className="absolute right-0 bottom-0.5 text-[length:calc(10px*var(--s))] leading-none text-ink-4 tabular-nums" aria-label={t("usage.scale", { n: m.fmt(line) })}>
             {m.fmt(line)}
           </span>
         </div>
@@ -928,7 +928,7 @@ function Stacks({ days, perDay, order, colors, on, name, sel, onSel, week, m, h:
                   onClick={() => onSel(chosen ? null : d)}
                   className={cn("flex h-full min-w-0 flex-1 items-end justify-center outline-offset-1 transition-opacity duration-(--dur-2)", sel && !chosen ? "opacity-35 hover:opacity-60" : "hover:opacity-85")}
                 >
-                  <span className={cn("flex w-full flex-col-reverse overflow-hidden rounded-t-[4px]", week ? (wide ? "max-w-16" : "max-w-9") : wide ? "max-w-8" : "max-w-6")}>
+                  <span className={cn("flex w-full flex-col-reverse overflow-hidden rounded-t-[calc(4px*var(--s))]", week ? (wide ? "max-w-16" : "max-w-9") : wide ? "max-w-8" : "max-w-6")}>
                     {(() => {
                       const hs = stack.map((id) => {
                         const x = day?.get(id);
@@ -953,7 +953,7 @@ function Stacks({ days, perDay, order, colors, on, name, sel, onSel, week, m, h:
         </div>
       </div>
       {week ? (
-          <div className={cn("flex gap-1.5 text-[11px] text-ink-3 tabular-nums", wide && "mr-12")}>
+          <div className={cn("flex gap-1.5 text-[length:calc(11px*var(--s))] text-ink-3 tabular-nums", wide && "mr-12")}>
             {days.map((d) => (
               <span key={d} className={cn("min-w-0 flex-1 truncate text-center transition-colors duration-(--dur-2)", (d === sel || (!sel && d === today)) && "font-medium text-ink-2")}>
                 {d === today ? t("usage.today") : weekdayOf(d)}
@@ -962,7 +962,7 @@ function Stacks({ days, perDay, order, colors, on, name, sel, onSel, week, m, h:
           </div>
         ) : wide ? (
           // With the room, a day a week (an hour in six) under its bar, counted back from the last.
-          <div className="mr-12 flex gap-0.5 text-[11px] text-ink-3 tabular-nums">
+          <div className="mr-12 flex gap-0.5 text-[length:calc(11px*var(--s))] text-ink-3 tabular-nums">
             {days.map((d, i) => {
               const back = days.length - 1 - i;
               const mark = back % (hours ? 6 : 7) === 0;
@@ -974,7 +974,7 @@ function Stacks({ days, perDay, order, colors, on, name, sel, onSel, week, m, h:
             })}
           </div>
         ) : (
-          <div className="flex justify-between text-[11px] text-ink-3 tabular-nums">
+          <div className="flex justify-between text-[length:calc(11px*var(--s))] text-ink-3 tabular-nums">
             <span>{hours ? hourLabel(days[0]!) : dayLabel(days[0]!, false)}</span>
             <span>{hours ? t("usage.thisHour") : t("usage.today")}</span>
           </div>
@@ -1095,7 +1095,7 @@ function Heat({ u, hidden, off, m, color, h: chartH }: { u: Usage | undefined; h
       {/* The squares stay square (the user, 2026-11-12); the room over them has the hour they say
           and the shades' key, the squares at the bottom on the axis. */}
       <div role="group" aria-label={t("usage.heat")} className={cn("flex flex-col justify-between border-b border-fill-2 pb-1", !u && "g-wait")} style={{ height: chartH }} onPointerLeave={(e) => e.pointerType === "mouse" && setAt(null)}>
-        <div className="flex h-5 min-w-0 items-center gap-2 text-[11px] text-ink-3 tabular-nums">
+        <div className="flex h-5 min-w-0 items-center gap-2 text-[length:calc(11px*var(--s))] text-ink-3 tabular-nums">
           <span className="min-w-0 flex-1 truncate">
             {c && shown !== null ? (
               <>
@@ -1110,23 +1110,23 @@ function Heat({ u, hidden, off, m, color, h: chartH }: { u: Usage | undefined; h
               t("usage.none")
             )}
           </span>
-          <span aria-hidden className="flex shrink-0 items-center gap-[3px] text-ink-4">
+          <span aria-hidden className="flex shrink-0 items-center gap-0.75 text-ink-4">
             <span className="mr-0.5">{t("usage.less")}</span>
             {[0, 1, 2, 3, 4].map((k) => (
-              <span key={k} className="block size-2 rounded-[2px] transition-[background-color] duration-(--dur-3)" style={{ background: shade(k) }} />
+              <span key={k} className="block size-2 rounded-[calc(2px*var(--s))] transition-[background-color] duration-(--dur-3)" style={{ background: shade(k) }} />
             ))}
             <span className="ml-0.5">{t("usage.more")}</span>
           </span>
         </div>
         <div className="grid grid-cols-[1rem_1fr] gap-1.5">
-          <div className="grid grid-rows-7 gap-[3px] text-[10px] leading-none text-ink-4">
+          <div className="grid grid-rows-7 gap-0.75 text-[length:calc(10px*var(--s))] leading-none text-ink-4">
             {[1, 2, 3, 4, 5, 6, 7].map((wd) => (
               <span key={wd} className="flex items-center justify-end">
                 {wd % 2 ? weekdayName(wd, true) : ""}
               </span>
             ))}
           </div>
-          <div className="grid grid-cols-24 gap-[3px]">
+          <div className="grid grid-cols-24 gap-0.75">
             {values.map((v, i) => (
               <button
                 key={i}
@@ -1135,14 +1135,14 @@ function Heat({ u, hidden, off, m, color, h: chartH }: { u: Usage | undefined; h
                 aria-hidden
                 onPointerEnter={(e) => e.pointerType === "mouse" && setAt(i)}
                 onClick={() => setAt(at === i ? null : i)}
-                className={cn("aspect-square w-full rounded-[3px] transition-[background-color] duration-(--dur-3) ease-(--ease-out)", at === i && "outline-[1.5px] outline-offset-0 outline-ink outline-solid")}
+                className={cn("aspect-square w-full rounded-[calc(3px*var(--s))] transition-[background-color] duration-(--dur-3) ease-(--ease-out)", at === i && "outline-[1.5px] outline-offset-0 outline-ink outline-solid")}
                 style={{ background: shade(level(v)) }}
               />
             ))}
           </div>
         </div>
       </div>
-      <div className="flex h-[16.5px] justify-between pl-[1.375rem] text-[11px] text-ink-3 tabular-nums">
+      <div className="flex h-[16.5px] justify-between pl-[1.375rem] text-[length:calc(11px*var(--s))] text-ink-3 tabular-nums">
         {[0, 6, 12, 18, 24].map((h) => (
           <span key={h}>{h}</span>
         ))}
@@ -1161,7 +1161,7 @@ function StacksWaiting({ days, h }: { days: number; h: number }) {
       <div className={cn("flex items-end border-b border-fill-2", week ? "gap-1.5" : "gap-0.5")} style={{ height: h }}>
         {Array.from({ length: n }, (_, i) => (
           <span key={i} className="flex h-full min-w-0 flex-1 items-end justify-center">
-            <span className={cn("block w-full rounded-t-[4px] bg-fill", week ? "max-w-9" : "max-w-6")} style={{ height: `${18 + ((i * 37) % 45)}%` }} />
+            <span className={cn("block w-full rounded-t-[calc(4px*var(--s))] bg-fill", week ? "max-w-9" : "max-w-6")} style={{ height: `${18 + ((i * 37) % 45)}%` }} />
           </span>
         ))}
       </div>
@@ -1191,7 +1191,7 @@ function Figure({ text, k }: { text: string; k: string }) {
     el.animate([{ opacity: 0.15 }, { opacity: 1 }], { duration: motion.dur(2), easing: motion.ease("out") });
   }, [k]);
   return (
-    <div ref={ref} className="min-w-0 truncate text-[30px] leading-9 font-semibold tracking-tight" aria-live="polite">
+    <div ref={ref} className="min-w-0 truncate text-[length:calc(30px*var(--s))] leading-9 font-semibold tracking-tight" aria-live="polite">
       {text}
     </div>
   );
@@ -1322,7 +1322,7 @@ function Models({ open, onOpen, x, name, mark, small, top }: { open: boolean; on
       >
         {mark}
       </Popover.Trigger>
-      <PopSurface side="right" align="start" sideOffset={8} className="w-[min(320px,calc(100vw-16px))] p-3">
+      <PopSurface side="right" align="start" sideOffset={8} className="w-[min(calc(320px*var(--s)),calc(100vw-16px))] p-3">
         {top}
         <div className="flex min-w-0 items-center gap-2 pb-2">
           {small}
@@ -1331,10 +1331,10 @@ function Models({ open, onOpen, x, name, mark, small, top }: { open: boolean; on
         </div>
         <div className="grid grid-cols-[0.875rem_minmax(0,1fr)_auto_auto_auto] items-center gap-x-2.5 gap-y-1 text-xs tabular-nums">
           <span />
-          <span className="text-[11px] text-ink-4">{t("usage.model")}</span>
-          <span className="text-right text-[11px] text-ink-4">{t("usage.colHit")}</span>
-          <span className="text-right text-[11px] text-ink-4">{t("usage.tokensMetric")}</span>
-          <span className="text-right text-[11px] text-ink-4">{t("usage.cost")}</span>
+          <span className="text-[length:calc(11px*var(--s))] text-ink-4">{t("usage.model")}</span>
+          <span className="text-right text-[length:calc(11px*var(--s))] text-ink-4">{t("usage.colHit")}</span>
+          <span className="text-right text-[length:calc(11px*var(--s))] text-ink-4">{t("usage.tokensMetric")}</span>
+          <span className="text-right text-[length:calc(11px*var(--s))] text-ink-4">{t("usage.cost")}</span>
           {x.models.map((md) => (
             <ModelLine key={md.key} md={md} />
           ))}
@@ -1348,7 +1348,7 @@ function ModelLine({ md }: { md: ModelSum }) {
   return (
     <div className="contents">
       {md.cli ? (
-        <span className="relative inline-grid size-[13px] place-items-center">
+        <span className="relative inline-grid size-3.25 place-items-center">
           <Logo agent={md.agent} size={13} />
           {/* Counted from a CLI run in a web terminal: a terminal at the logo's corner. */}
           <span className="cli-mark" role="img" aria-label={t("usage.cli")}>
@@ -1385,10 +1385,10 @@ export function ModelTable({ logins }: { logins: LoginSum[] }) {
   return (
     <section aria-label={t("usage.model")} className="g-fade grid grid-cols-[0.875rem_minmax(0,1fr)_auto_auto_auto] items-center gap-x-3 gap-y-2 text-xs tabular-nums">
       {/* Its head on the list's head's line (as tall as its 来源 / 电脑 switch), the model's name first under it. */}
-      <span className="col-span-2 text-[11px] leading-6 pointer-coarse:leading-8 text-ink-4">{t("usage.model")}</span>
-      <span className="text-right text-[11px] leading-6 pointer-coarse:leading-8 text-ink-4">{t("usage.colHit")}</span>
-      <span className="text-right text-[11px] leading-6 pointer-coarse:leading-8 text-ink-4">{t("usage.tokensMetric")}</span>
-      <span className="text-right text-[11px] leading-6 pointer-coarse:leading-8 text-ink-4">{t("usage.cost")}</span>
+      <span className="col-span-2 text-[length:calc(11px*var(--s))] leading-6 pointer-coarse:leading-8 text-ink-4">{t("usage.model")}</span>
+      <span className="text-right text-[length:calc(11px*var(--s))] leading-6 pointer-coarse:leading-8 text-ink-4">{t("usage.colHit")}</span>
+      <span className="text-right text-[length:calc(11px*var(--s))] leading-6 pointer-coarse:leading-8 text-ink-4">{t("usage.tokensMetric")}</span>
+      <span className="text-right text-[length:calc(11px*var(--s))] leading-6 pointer-coarse:leading-8 text-ink-4">{t("usage.cost")}</span>
       {rows.map((md) => (
         <ModelLine key={md.key} md={md} />
       ))}

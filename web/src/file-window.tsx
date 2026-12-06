@@ -38,7 +38,7 @@ export function FileWindow({ className, children, onKeyDown }: { className?: str
   return (
     <DialogPortal>
       <Dialog.Backdrop data-window-shade="" className="fixed inset-0 z-50 bg-paper/70 backdrop-blur-sm transition-opacity duration-(--dur-2) data-ending-style:opacity-0 data-starting-style:opacity-0" />
-      <Dialog.Popup onKeyDown={onKeyDown} className={cn("g-unfold fixed top-1/2 left-1/2 z-50 flex w-[min(960px,94vw)] -translate-x-1/2 -translate-y-1/2 flex-col text-ink outline-none", className)}>
+      <Dialog.Popup onKeyDown={onKeyDown} className={cn("g-unfold fixed top-1/2 left-1/2 z-50 flex w-[min(calc(960px*var(--s)),94vw)] -translate-x-1/2 -translate-y-1/2 flex-col text-ink outline-none", className)}>
         <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl bg-paper shadow-(--shadow-float)">
           <WindowBack.Provider value={setBack}>{children}</WindowBack.Provider>
         </div>

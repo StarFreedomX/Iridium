@@ -173,7 +173,7 @@ export function RoleFold({ role, gone }: { role: Role; gone: () => void }) {
             </Menu.Trigger>
             <MenuPortal>
               <Menu.Positioner side={up ? "top" : "bottom"} align="end" sideOffset={6} collisionPadding={8} className="z-50">
-                <Menu.Popup finalFocus={false} className={cn(POPUP, "flex max-h-[min(560px,var(--available-height))] w-[min(280px,calc(100vw-16px))] flex-col")}>
+                <Menu.Popup finalFocus={false} className={cn(POPUP, "flex max-h-[min(calc(560px*var(--s)),var(--available-height))] w-[min(calc(280px*var(--s)),calc(100vw-16px))] flex-col")}>
                   {/* The models alone: the effort is chosen at each start. */}
                   <ModelList models={defaultFirst(v.models, v.def)} value={v.value} pickModel={(model) => void patch({ model })} levels={[]} level="" setEffort={async () => false} />
                 </Menu.Popup>

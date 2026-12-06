@@ -11,7 +11,7 @@ import { Pending } from "../src/chat/said";
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 const who = { kind: "you" as const, name: "Ann", device: "none" as const };
-const FILES = ".w-\\[340px\\]";
+const FILES = ".w-85";
 
 function draw(files: { ref: string; name: string; type: string; size: number }[]) {
   const box = document.body.appendChild(document.createElement("div"));

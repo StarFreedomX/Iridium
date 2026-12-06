@@ -10,7 +10,7 @@ import type { AgentRow } from "./lib";
 
 export function NickList({ open, rows, at, pick, point }: { open: boolean; rows: AgentRow[]; at: number; pick: (r: AgentRow) => void; point: (i: number) => void }) {
   return (
-    <OwnPopup open={open} role="listbox" aria-label={t("channel.members")} className="absolute bottom-full left-2 z-10 mb-2 max-h-[min(360px,50dvh)] w-80 max-w-[calc(100%-16px)] no-bar overflow-y-auto overscroll-contain rounded-lg p-1.5 text-ink">
+    <OwnPopup open={open} role="listbox" aria-label={t("channel.members")} className="absolute bottom-full left-2 z-10 mb-2 max-h-[min(calc(360px*var(--s)),50dvh)] w-80 max-w-[calc(100%-16px)] no-bar overflow-y-auto overscroll-contain rounded-lg p-1.5 text-ink">
       <div className="g-stagger flex flex-col">
         {rows.map((r, i) => (
           <button

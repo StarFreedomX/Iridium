@@ -35,17 +35,17 @@ export function UpdateAsk({ u, anchor, open, close, may, side = "top", align = "
   const shown = open && !!anchor && u.available && u.phase !== "downloading" && u.phase !== "restarting";
   return (
     <Popover.Root open={shown} onOpenChange={(o) => !o && close()}>
-      <PopSurface anchor={anchor} side={side} align={align} className="flex max-h-[min(440px,var(--available-height))] w-[min(320px,calc(100vw-16px))] flex-col p-3">
+      <PopSurface anchor={anchor} side={side} align={align} className="flex max-h-[min(calc(440px*var(--s)),var(--available-height))] w-[min(calc(320px*var(--s)),calc(100vw-16px))] flex-col p-3">
         <Popover.Title className="m-0 flex items-center gap-2 text-sm font-semibold">
           <ArrowUpCircle size={15} className="shrink-0 text-ink-2" />
           <span className="truncate">{t("settings.updateAsk", { v: u.latest ?? "" })}</span>
         </Popover.Title>
-        <p className="m-0 mt-1 pl-[23px] text-xs break-all text-ink-3 tabular-nums">
+        <p className="m-0 mt-1 pl-5.75 text-xs break-all text-ink-3 tabular-nums">
           {t("settings.current", { v: u.current })}
           {u.size ? ` · ${mb(u.size)}` : null}
         </p>
-        {failed && <p className="m-0 mt-1 pl-[23px] text-xs break-all text-err">{t("settings.updateFailed", { e: u.error ?? "" })}</p>}
-        {notes && <p className="no-bar m-0 mt-2.5 min-h-0 flex-1 overflow-y-auto pl-[23px] text-xs leading-5 whitespace-pre-wrap text-ink-2">{notes}</p>}
+        {failed && <p className="m-0 mt-1 pl-5.75 text-xs break-all text-err">{t("settings.updateFailed", { e: u.error ?? "" })}</p>}
+        {notes && <p className="no-bar m-0 mt-2.5 min-h-0 flex-1 overflow-y-auto pl-5.75 text-xs leading-5 whitespace-pre-wrap text-ink-2">{notes}</p>}
         {may && (
           <div className="mt-3 flex shrink-0 justify-end gap-1.5">
             <SecondKey onClick={close}>{t("me.cancel")}</SecondKey>

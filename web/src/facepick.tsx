@@ -122,7 +122,7 @@ export function FacePick({ label, preview, set, disabled, upload, still }: { lab
             {shown === "emoji" ? (
               <>
                 {EMOJI.map((e) => (
-                  <button key={e} type="button" disabled={off} onClick={() => void give(e)} className="g-press grid size-8 place-items-center rounded-md text-[18px] leading-none hover:g-picked pointer-coarse:size-10">
+                  <button key={e} type="button" disabled={off} onClick={() => void give(e)} className="g-press grid size-8 place-items-center rounded-md text-[length:calc(18px*var(--s))] leading-none hover:g-picked pointer-coarse:size-10">
                     {e}
                   </button>
                 ))}

@@ -45,7 +45,7 @@ export default function TermWindow() {
       }}
     >
       {/* A phone's by the small viewport: a browser's bar sliding in or out does not resize it. */}
-      <FileWindow className={phone ? "h-[min(640px,86svh)]" : "h-[min(720px,90dvh)]"}>
+      <FileWindow className={phone ? "h-[min(calc(640px*var(--s)),86svh)]" : "h-[min(calc(720px*var(--s)),90dvh)]"}>
         {/* Presses in it are its own: not the page's under it in React's tree. */}
         <div className="contents" onClick={stop} onDoubleClick={stop} onContextMenu={stop} onPointerDown={stop} onMouseDown={stop} onTouchStart={stop}>
           {at && <TermPage key={at.id} x={at} />}
@@ -67,7 +67,7 @@ function TermPage({ x }: { x: Term }) {
       <header className="flex h-12 shrink-0 items-center gap-1 px-3 pointer-coarse:h-13">
         <Dialog.Title className="flex min-w-0 flex-1 items-center gap-2 px-1 text-sm font-medium text-ink-2">
           <SquareTerminal size={17} aria-hidden className="shrink-0" />
-          <span className={cn("min-w-0 truncate", x.line && "font-mono text-[13px] font-normal")}>{termName(x)}</span>
+          <span className={cn("min-w-0 truncate", x.line && "font-mono text-[length:calc(13px*var(--s))] font-normal")}>{termName(x)}</span>
         </Dialog.Title>
         <span className="flex shrink-0 items-center gap-3 px-2 text-xs text-ink-3 tabular-nums">
           <span>{x.computer === "local" ? "Iridium" : (m?.name ?? "")}</span>
@@ -177,7 +177,7 @@ function RowKey({ label, on, off, down, repeat, children }: { label: string; on?
       onPointerLeave={up}
       onPointerCancel={up}
       onContextMenu={(e) => e.preventDefault()}
-      className={cn("g-press no-ring grid h-9 min-w-0 flex-1 touch-none place-items-center rounded-md text-[13px] text-ink-2 select-none disabled:opacity-40", on && "g-picked text-ink")}
+      className={cn("g-press no-ring grid h-9 min-w-0 flex-1 touch-none place-items-center rounded-md text-[length:calc(13px*var(--s))] text-ink-2 select-none disabled:opacity-40", on && "g-picked text-ink")}
     >
       {children}
     </button>

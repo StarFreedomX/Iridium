@@ -223,7 +223,7 @@ function SecretSetCard({ c }: { c: Need }) {
         }
       />
       <form
-        className="mt-2.5 pl-[26px]"
+        className="mt-2.5 pl-6.5"
         onSubmit={(e) => {
           e.preventDefault();
           void answer(true);
@@ -531,7 +531,7 @@ function PairCard({ c }: { c: Need }) {
             {m?.login && <p className="m-0 text-xs text-ink-3">{t("confirm.pairLogin", { login: m.login.name || m.login.id })}</p>}
             {back && (
               <>
-                <span className="text-[11px] leading-4 text-ink-4">{t("manage.shared")}</span>
+                <span className="text-[length:calc(11px*var(--s))] leading-4 text-ink-4">{t("manage.shared")}</span>
                 {offerRows}
               </>
             )}

@@ -112,7 +112,7 @@ export function RecordBody({ id, r, asGiven, plain, left, top, bottom, onJump }:
   const grew = `${log.blocks.at(-1)?.at} ${log.drafts.length} ${log.drafts.at(-1)?.text.length}`;
   return (
     <Stick scroller={scroller} tail={grew} older={() => log.older()} draw={changed} place={chat.place} bottom={bottom} style={{ paddingTop: top, paddingBottom: bottom + 20 }}>
-      <div data-column className="mx-auto flex max-w-(--chat-w) flex-col gap-5 px-4 sm:px-6">
+      <div data-column className="chat-scope mx-auto flex max-w-(--chat-w) flex-col gap-5 px-4 sm:px-6">
         {/* Its system prompt, as given, where its record is read to its start. */}
         {asGiven && given.system && log.loaded && !log.more && <SystemPrompt rec={given.system} />}
         {rows.map((b) => (

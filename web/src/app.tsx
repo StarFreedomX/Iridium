@@ -421,7 +421,7 @@ export function App() {
   const filesWindow = filesAllowed ? (
     <Dialog.Root handle={filesHandle} onOpenChange={(on) => { if (on) setFilesRound((round) => round + 1); }}>
       {({ payload }) => payload && (
-        <FileWindow className="@container h-[min(640px,86dvh)]">
+        <FileWindow className="@container h-[min(calc(640px*var(--s)),86dvh)]">
           <Suspense fallback={
             <>
               <Dialog.Title className="sr-only">{t("browse.title")}</Dialog.Title>
@@ -515,7 +515,7 @@ export function App() {
   // is gone back.
   const usageWindow = (
     <Dialog.Root open={r.name === "usage"} onOpenChange={(o) => !o && route().name === "usage" && stepBack()}>
-      <FileWindow className={cn("@container", phone ? "h-[min(640px,86dvh)]" : "h-[min(720px,90dvh)]")}>
+      <FileWindow className={cn("@container", phone ? "h-[min(calc(640px*var(--s)),86dvh)]" : "h-[min(calc(720px*var(--s)),90dvh)]")}>
         <Suspense fallback={<Waiting />}>
           <UsagePage />
         </Suspense>
@@ -525,7 +525,7 @@ export function App() {
   // 管理: the usage's window, as tall (kumo, 2026-11-27).
   const manageWindow = (
     <Dialog.Root open={r.name === "manage"} onOpenChange={(o) => !o && route().name === "manage" && stepBack()}>
-      <FileWindow className={cn("@container", phone ? "h-[min(640px,86dvh)]" : "h-[min(720px,90dvh)]")}>
+      <FileWindow className={cn("@container", phone ? "h-[min(calc(640px*var(--s)),86dvh)]" : "h-[min(calc(720px*var(--s)),90dvh)]")}>
         <Suspense fallback={<Waiting />}>
           <ManagePage tab={r.name === "manage" ? r.tab : (manageWas.current ?? "accounts")} theme={theme} setTheme={setThemeKept} />
         </Suspense>
@@ -568,7 +568,7 @@ export function App() {
           data-settings-dialog
           aria-label={t("nav.me")}
           style={settingsStyle}
-          className={cn("g-dialog glass thick float fixed z-50 w-[min(288px,calc(100vw-16px))] overflow-hidden rounded-lg text-ink outline-none")}
+          className={cn("g-dialog glass thick float fixed z-50 w-[min(calc(288px*var(--s)),calc(100vw-16px))] overflow-hidden rounded-lg text-ink outline-none")}
         >
           {setsBody(dialogPage)}
         </Dialog.Popup>
@@ -614,7 +614,7 @@ export function App() {
         {usageWindow}
         {manageWindow}
         <Toast.Portal>
-          <Toast.Viewport className={cn("fixed top-[60px] left-1/2 z-60 flex w-[min(400px,calc(100vw-24px))] -translate-x-1/2 flex-col items-center gap-2 outline-none")}>
+          <Toast.Viewport className={cn("fixed top-15 left-1/2 z-60 flex w-[min(calc(400px*var(--s)),calc(100vw-24px))] -translate-x-1/2 flex-col items-center gap-2 outline-none")}>
             <ToastList onJump={(id) => openChat(id)} />
           </Toast.Viewport>
         </Toast.Portal>
@@ -642,9 +642,9 @@ const back = () => (history.state?.depth > 1 ? history.back() : go({ name: "sett
 // The box at the empty pane's foot: the composer's own container (chat/composer.tsx: its glass,
 // its corners, its row and padding, a key where its attach key is, its words' line), so the two
 // are one thing from the pane to a chat (kumo, 2026-11-25); its words fainter than a placeholder's.
-const PICK = "glass float rest relative flex w-full min-w-0 cursor-text items-end gap-0.5 rounded-[20px] p-2 text-left";
+const PICK = "glass float rest relative flex w-full min-w-0 cursor-text items-end gap-0.5 rounded-[calc(20px*var(--s))] p-2 text-left";
 const PICK_KEY = "grid size-8 shrink-0 place-items-center text-ink-3 pointer-coarse:size-10";
-const PICK_WORDS = "min-w-0 flex-1 self-center truncate px-0.5 py-1 text-md leading-[21px] text-ink-4";
+const PICK_WORDS = "min-w-0 flex-1 self-center truncate px-0.5 py-1 text-md leading-5.25 text-ink-4";
 
 /** The main pane with nothing open: the splash in its middle, a box where a chat's composer is. */
 /** browse: the box opens the file browser (a non-guest's); else a phone's is the sheet's alone
@@ -660,7 +660,7 @@ function Empty({ below, onSheet, onMe, onSide, browse }: { below: number; onShee
           the sheet as it comes and gone once it is out (g-sink); a swipe up from it brings the sheet. */}
       <div {...{ [PULL]: "" }} data-covered={below > 0 || undefined} className="g-sink absolute inset-x-0 bottom-0 z-2 px-2.5 pb-[max(14px,calc(env(safe-area-inset-bottom)+6px))] sm:px-5">
         {/* A phone's: what a swipe up from here brings, the sheet of the groups; pressed, the same. */}
-        <div className="relative mx-auto max-w-(--chat-w)">
+        <div className="chat-scope relative mx-auto max-w-(--chat-w)">
         {onSheet ? (
           <div className={PICK}>
             {/* Where the attach key is: the file browser (kumo, 2026-11-25). The words: the sheet. */}

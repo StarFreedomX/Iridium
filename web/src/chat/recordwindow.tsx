@@ -30,7 +30,7 @@ export function RecordWindow() {
   const at = last.current;
   return (
     <Dialog.Root open={!!cur} onOpenChange={(o) => !o && hideRecord()}>
-      <FileWindow className={phone ? "h-[min(640px,86dvh)]" : "h-[min(720px,90dvh)]"}>
+      <FileWindow className={phone ? "h-[min(calc(640px*var(--s)),86dvh)]" : "h-[min(calc(720px*var(--s)),90dvh)]"}>
         {/* Presses in it are its own: not the chat's under it in React's tree. */}
         <div className="contents" onClick={stop} onDoubleClick={stop} onContextMenu={stop} onPointerDown={stop} onMouseDown={stop} onTouchStart={stop}>
           {at && <RecordPage key={at.id} at={at} />}

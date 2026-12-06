@@ -17,7 +17,7 @@ import { cn, MENU_ITEM as ITEM, MenuPortal, PHONE, useMedia } from "../../ui";
 
 /** A menu's surface, and what a submenu's adds to it: one pair for every menu's next level. */
 export const POPUP = "g-unfold glass thick float rounded-lg text-ink outline-none";
-export const SUB = "no-bar max-h-[min(480px,50dvh,var(--available-height))] min-w-60 max-w-[calc(100vw-16px)] overflow-y-auto p-1.5";
+export const SUB = "no-bar max-h-[min(calc(480px*var(--s)),50dvh,var(--available-height))] min-w-60 max-w-[calc(100vw-16px)] overflow-y-auto p-1.5";
 
 type Page = { id: string; title: string };
 export type Pages = { stack: Page[]; push: (p: Page) => void; pop: () => void; slot: HTMLElement | null; gone: Page | null };

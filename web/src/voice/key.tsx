@@ -24,7 +24,7 @@ function Choice<T extends string>({ label, values, value, name, onChange }: { la
   return (
     <div role="radiogroup" aria-label={label} className="flex rounded-md bg-fill p-0.5">
       {values.map((x) => (
-        <button key={x} type="button" role="radio" aria-checked={value === x} onClick={() => onChange(x)} className={cn("g-press h-7 flex-1 rounded-[5px] text-xs pointer-coarse:h-9", value === x ? "bg-paper font-medium text-ink shadow-[0_0_0_0.5px_var(--edge)]" : "text-ink-3 hover:text-ink-2")}>
+        <button key={x} type="button" role="radio" aria-checked={value === x} onClick={() => onChange(x)} className={cn("g-press h-7 flex-1 rounded-[calc(5px*var(--s))] text-xs pointer-coarse:h-9", value === x ? "bg-paper font-medium text-ink shadow-[0_0_0_0.5px_var(--edge)]" : "text-ink-3 hover:text-ink-2")}>
           {name(x)}
         </button>
       ))}
@@ -106,7 +106,7 @@ export function VoiceDock({ side = "top", className }: { side?: "top" | "bottom"
             }
           />
         </Tip>
-        <PopSurface side={side} align="end" className="w-[min(280px,calc(100vw-16px))] p-3">
+        <PopSurface side={side} align="end" className="w-[min(calc(280px*var(--s)),calc(100vw-16px))] p-3">
           <div className="mb-1.5 flex items-baseline justify-between gap-2">
             <span className="min-w-0 truncate text-sm font-semibold">{group?.name ?? t("voice.join")}</span>
             <span className="shrink-0 text-xs text-ink-3">{state}</span>

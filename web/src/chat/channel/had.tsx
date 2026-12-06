@@ -70,7 +70,7 @@ export function HadRows({ id, wake, done }: { id: string; wake: Wake; done?: () 
         />
       </label>
       {/* Scrolled in itself, the words staying at the top. */}
-      <div className="no-bar -mx-1.5 flex max-h-[min(352px,50svh)] flex-col overflow-y-auto px-1.5">
+      <div className="no-bar -mx-1.5 flex max-h-[min(calc(352px*var(--s)),50svh)] flex-col overflow-y-auto px-1.5">
         {!shown.length && <div className="px-2.5 py-1.5 text-sm text-ink-3 select-none">{t("jump.none")}</div>}
         {shown.map((s, i) => (
           <Menu.Item key={s.id} closeOnClick={false} disabled={off} onClick={() => void addSession(s)} style={{ "--i": i } as CSSProperties} className={cn(MENU_ITEM, "data-disabled:opacity-40")}>

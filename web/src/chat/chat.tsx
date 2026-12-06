@@ -30,6 +30,7 @@ import { CARD_POP } from "./channel/profilecard";
 import { pressAdd } from "./channel/adding";
 import { RecordBody, useRecord } from "./record";
 import { showRecord } from "./recordopen";
+import { usePx } from "./size";
 
 // Top bar's channel controls, loaded lazily: ⋯'s 编辑资料 on a phone (ChannelMenu) and the
 // viewers/members keys at the bar's right (TopRight).
@@ -83,9 +84,9 @@ function TranscriptView({ id, sheet = 0, onSheet, onMe, onSide, onBack }: { id: 
       <Bar s={s} onSheet={onSheet} onMe={onMe} onSide={onSide} onBack={onBack} recordOnly />
       {hasFooter && (
         <div inert={sheet > 0} className="g-turn-stay g-sink vt-stack absolute inset-x-0 bottom-0 z-10 px-2.5 pb-[max(14px,calc(env(safe-area-inset-bottom)+6px))] sm:px-5">
-          <div data-pick-host className="relative mx-auto max-w-(--chat-w)">
+          <div data-pick-host className="chat-scope relative mx-auto max-w-(--chat-w)">
             {s.subagent ? (
-              <div className="glass float rest flex h-12 items-center justify-center gap-1 rounded-[20px] text-sm text-ink-3">
+              <div className="glass float rest flex h-12 items-center justify-center gap-1 rounded-[calc(20px*var(--s))] text-sm text-ink-3">
                 {t("chat.subagent")}
                 {s.parent && (
                   <button type="button" className="cursor-pointer text-ink-2 underline-offset-2 hover:underline" onClick={() => openChat(s.parent!)}>
@@ -94,7 +95,7 @@ function TranscriptView({ id, sheet = 0, onSheet, onMe, onSide, onBack }: { id: 
                 )}
               </div>
             ) : (
-              <div className="glass float rest flex h-12 items-center justify-center rounded-[20px] text-sm text-ink-3">{t("chat.elsewhere")}</div>
+              <div className="glass float rest flex h-12 items-center justify-center rounded-[calc(20px*var(--s))] text-sm text-ink-3">{t("chat.elsewhere")}</div>
             )}
             <div data-pick-slot />
           </div>
@@ -226,9 +227,10 @@ function EditAt({ id, anchor }: { id: string; anchor: React.RefObject<HTMLElemen
 /** The channel's face before the title, pressed: its card in a popover out of the face. Without
  *  a face of its own, its agents' (one's, or several stacked). */
 function FaceKey({ s, stack, one, className, ...rest }: { s: Session; stack?: { id: string; agent: Session["agent"] }[]; one?: { id: string; agent: Session["agent"] } } & ComponentProps<"button">) {
+  const px = usePx("ui");
   const [open, setOpen] = useState(false);
-  const fallback = stack ? <FaceStack members={stack} size={18} /> : one ? <Face id={one.id} agent={one.agent} size={18} /> : undefined;
-  const face = <LogoLamp agent={one?.agent ?? s.agent} status={lampOf(s)} size={18} mark={<Face key={s.id} id={s.id} agent={one?.agent ?? s.agent} size={18} channel none={fallback} />} />;
+  const fallback = stack ? <FaceStack members={stack} size={px(18)} /> : one ? <Face id={one.id} agent={one.agent} size={px(18)} /> : undefined;
+  const face = <LogoLamp agent={one?.agent ?? s.agent} status={lampOf(s)} size={px(18)} mark={<Face key={s.id} id={s.id} agent={one?.agent ?? s.agent} size={px(18)} channel none={fallback} />} />;
   return (
     <Popover.Root open={open} onOpenChange={setOpen}>
       <Popover.Trigger

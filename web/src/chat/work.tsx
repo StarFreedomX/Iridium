@@ -25,7 +25,7 @@ import { DiffStat, KindIcon, lasted, ROW, StepCard, StepLine, tok, took, tookOf,
 
 /** A step's card, the popover of a tool call (and what else opens one as it does: a pull
  *  request named, pull.tsx). */
-export const STEP_POP = "flex w-[min(620px,calc(100vw-16px))] flex-col overflow-hidden";
+export const STEP_POP = "flex w-[min(calc(620px*var(--s)),calc(100vw-16px))] flex-col overflow-hidden";
 import { allStepsOf, readSteps, spanBlocks, spanSub, stepsOf } from "./spans";
 
 export { allStepsOf, readSteps, stepsOf };
@@ -259,7 +259,7 @@ export function WorkLine({ channel, n, session, work, did, span, may, esc }: { c
   return (
     <div className="min-w-0">
       {/* The room right of its keys opens all of it too (kumo, 2026-11-25); each key keeps its own. */}
-      <div onClick={(e) => opens && !one && !(e.target as Element).closest("button") && toggle()} className={cn("flex min-w-0 items-center gap-1.5 text-sm text-ink-3 select-none", idle ? "h-[23px]" : "h-7 pointer-coarse:h-9", opens && !one && "cursor-pointer")}>
+      <div onClick={(e) => opens && !one && !(e.target as Element).closest("button") && toggle()} className={cn("flex min-w-0 items-center gap-1.5 text-sm text-ink-3 select-none", idle ? "h-(--body-line)" : "h-7 pointer-coarse:h-9", opens && !one && "cursor-pointer")}>
         {/* The key that opens all of it, before the rest; where it worked, pressed, the same. */}
         <button
           type="button"
@@ -390,7 +390,7 @@ export function FarWork({ work: given, writing, channel, n, may }: { work?: Work
   if (!going && !work.steps) return null;
   const idle = going && !work.steps;
   return (
-    <div className={cn("flex min-w-0 items-center gap-1.5 text-sm text-ink-3 select-none", idle ? "h-[23px]" : "h-7 pointer-coarse:h-9")}>
+    <div className={cn("flex min-w-0 items-center gap-1.5 text-sm text-ink-3 select-none", idle ? "h-(--body-line)" : "h-7 pointer-coarse:h-9")}>
       {work.running && !work.steps && (
         <span key={reached ? "r" : "c"} className="g-fade flex shrink-0 items-center gap-1.5">
           {reached ? <KindIcon kind="thinking" /> : <Plug size={14} aria-hidden className="shrink-0 text-ink-3" />}
@@ -485,7 +485,7 @@ function StepList({ reveal, session, steps, only, open, card, setCard, wasOn, cl
       <div ref={reveal} inert={!open || undefined} aria-hidden={!open || undefined} className={cn("g-reveal", snap && "g-snap")} data-open={open ? "" : undefined}>
         <div className="min-h-0 min-w-0 overflow-hidden">
           {ever && (
-            <div className="ml-[3px] flex min-w-0 flex-col overflow-hidden pl-3 shadow-[inset_1px_0_0_var(--edge)]">
+            <div className="ml-0.75 flex min-w-0 flex-col overflow-hidden pl-3 shadow-[inset_1px_0_0_var(--edge)]">
               {list.map((s) =>
                 row(
                   s.at,
@@ -514,11 +514,11 @@ function StepList({ reveal, session, steps, only, open, card, setCard, wasOn, cl
           (kumo, 2026-11-25). */}
       {(ever || !!card) && (
         <Popover.Root key={card?.key} open={!!card?.open && !!chosen} onOpenChange={(o) => !o && card && setCard({ ...card, open: false })}>
-          <PopSurface anchor={card?.over ? overIt(card.over) : card?.el && aside(card.el)} side={card?.over ? "top" : "bottom"} still sideOffset={4} style={card?.over ? { maxHeight: card.over.room } : undefined} className={cn(STEP_POP, card?.over ? "bg-(--glass-thick-solid)!" : "max-h-[min(72dvh,620px,var(--available-height))]")}>
+          <PopSurface anchor={card?.over ? overIt(card.over) : card?.el && aside(card.el)} side={card?.over ? "top" : "bottom"} still sideOffset={4} style={card?.over ? { maxHeight: card.over.room } : undefined} className={cn(STEP_POP, card?.over ? "bg-(--glass-thick-solid)!" : "max-h-[min(72dvh,calc(620px*var(--s)),var(--available-height))]")}>
             {chosen && card && (
               <>
                 {among.length > 1 && (
-                  <div className="flex max-h-[168px] shrink-0 flex-col overflow-y-auto overscroll-contain border-b border-edge px-3 py-1 pointer-coarse:max-h-[216px]">
+                  <div className="flex max-h-42 shrink-0 flex-col overflow-y-auto overscroll-contain border-b border-edge px-3 py-1 pointer-coarse:max-h-54">
                     {among.map((s) => (
                       <button key={s.at} type="button" aria-pressed={s.at === chosen.at} onClick={() => setCard({ ...card, at: s.at })} className={cn(ROW, "w-full shrink-0 text-left outline-none focus-visible:text-ink-2", s.at === chosen.at && "text-ink")}>
                         <StepLine s={s} />

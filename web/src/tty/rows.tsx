@@ -19,7 +19,7 @@ export function TermRows({ computer, may }: { computer: string; may: boolean }) 
       <div className="min-h-0 overflow-hidden">
         <section className="flex flex-col py-2">
           <div className="flex min-h-7 items-center">
-            <span className="pt-1 text-[11px] leading-4 text-ink-4">{t("tty.title")}</span>
+            <span className="pt-1 text-[length:calc(11px*var(--s))] leading-4 text-ink-4">{t("tty.title")}</span>
             {may && (
               <IconKey label={t("tty.new")} onPointerEnter={termAhead} onFocus={termAhead} onPointerDown={termAhead} onClick={() => void openShell(computer === "local" ? "" : computer)} className="ml-auto size-7">
                 <Plus size={14} />
@@ -28,7 +28,7 @@ export function TermRows({ computer, may }: { computer: string; may: boolean }) 
           </div>
           {list.map((x) => (
             <button key={x.id} type="button" onPointerEnter={termAhead} onFocus={termAhead} onPointerDown={termAhead} onClick={() => showTerm(x.id)} className={FIELD_LINE}>
-              <span className={cn("min-w-0 flex-1 truncate text-sm", x.line && "font-mono text-[13px]")}>{termName(x)}</span>
+              <span className={cn("min-w-0 flex-1 truncate text-sm", x.line && "font-mono text-[length:calc(13px*var(--s))]")}>{termName(x)}</span>
               <span className="flex shrink-0 items-center gap-3 text-sm text-ink-2 tabular-nums">
                 <span className="max-w-32 truncate">{x.by}</span>
                 <span className={x.ended ? "text-ink-3" : ""}>{termState(x)}</span>

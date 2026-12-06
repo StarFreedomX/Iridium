@@ -59,7 +59,7 @@ export function ScriptFace({ size }: { size: number }) {
     </span>
   );
 }
-export const IrTag = () => <span className="shrink-0 rounded-sm bg-fill-2 px-1 text-[10px] leading-4 font-semibold text-ink-3">IR</span>;
+export const IrTag = () => <span className="shrink-0 rounded-sm bg-fill-2 px-1 text-[length:calc(10px*var(--s))] leading-4 font-semibold text-ink-3">IR</span>;
 
 /** A script's state in a word: 已停用, 出错 (its last run did not end well); else none. */
 export const scriptState = (x: Script) => (!x.enabled ? t("script.off") : x.last && x.last.code !== 0 ? t("script.failed") : "");
@@ -183,7 +183,7 @@ function Card({ channel, name, dir, back, edit, done }: { channel: string; name:
   const w = triggerWords();
   const state = scriptState(x);
   return (
-    <div data-dir={dir} className="g-slide no-bar relative max-h-[min(640px,var(--available-height))] overflow-y-auto">
+    <div data-dir={dir} className="g-slide no-bar relative max-h-[min(calc(640px*var(--s)),var(--available-height))] overflow-y-auto">
       {back && (
         <IconKey label={t("nav.back")} onClick={back} tipSide="bottom" className="absolute top-1.5 left-1.5 z-10 size-7 bg-paper/70 pointer-coarse:size-9">
           <ChevronLeft size={16} />

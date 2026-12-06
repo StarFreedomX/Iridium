@@ -132,7 +132,7 @@ export function WorkKey({ id }: { id: string }) {
       </Tip>
       <MenuPortal>
         <Menu.Positioner side="bottom" align="end" sideOffset={6} collisionPadding={8} className="z-50">
-          <Menu.Popup finalFocus={false} className={cn(POPUP, "no-bar flex max-h-[min(480px,50dvh,var(--available-height))] flex-col overflow-y-auto p-1.5", phone ? "w-[calc(100vw-16px)]" : "w-[min(400px,calc(100vw-16px))]")}>
+          <Menu.Popup finalFocus={false} className={cn(POPUP, "no-bar flex max-h-[min(calc(480px*var(--s)),50dvh,var(--available-height))] flex-col overflow-y-auto p-1.5", phone ? "w-[calc(100vw-16px)]" : "w-[min(calc(400px*var(--s)),calc(100vw-16px))]")}>
             <div className="g-stagger flex flex-col">
               {ws.map((w) => (
                 <Group

@@ -14,6 +14,7 @@ import { t, useLang } from "../i18n";
 import { useAhead } from "../prefetch";
 import { ago, Avatar, cn, PopSurface, useMinute } from "../ui";
 import { STEP_POP } from "./work";
+import { usePx } from "./size";
 
 export type Pull = { owner: string; repo: string; n: number };
 
@@ -81,6 +82,7 @@ export function PullLink({ p, label }: { p: Pull; label?: ReactNode }) {
 /** Its card: state and name, title, who opened it, its branches, what it changes, when; the link
  *  out last. pull: none (none bound, not found): the name and the link alone. */
 function PullCard({ p, pull }: { p: Pull; pull?: GitHubPull }) {
+  const px = usePx("chat");
   const now = useMinute();
   const Mark = pull ? (STATE[pull.state as keyof typeof STATE] ?? GitPullRequest) : GitPullRequest;
   return (
@@ -96,7 +98,7 @@ function PullCard({ p, pull }: { p: Pull; pull?: GitHubPull }) {
           <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-xs text-ink-3">
             {pull.author && (
               <span className="flex items-center gap-1.5">
-                <Avatar src={pull.avatar} name={pull.author} size={16} />
+                <Avatar src={pull.avatar} name={pull.author} size={px(16)} />
                 {pull.author}
               </span>
             )}

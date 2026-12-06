@@ -18,6 +18,7 @@ import { LongWords } from "./longwords";
 import { Markdown } from "./markdown";
 import { useWhenRow, When } from "./said";
 import { Dispatching, SubFace, SubFaceKey, SubHead, useSub } from "./subwork";
+import { usePx } from "./size";
 
 /** Text the page may have only the start of: more, where its whole is and how to read it. */
 type More = { session: string; at: string; length: number; read: (whole: string) => string };
@@ -54,6 +55,7 @@ const LINE = "flex h-7 w-full min-w-0 cursor-default items-center gap-2 rounded-
  *  pressed, the whole of them under the line (the height glides). live: the call is being
  *  written or runs: the line alone, a light sweeping across its name. */
 export function Sent({ call, session, live }: { call: Pick<Tool, "name" | "input"> & Partial<Pick<Tool, "at" | "id" | "length" | "result">>; session?: string; live?: boolean }) {
+  const px = usePx("chat");
   const told = toldOf(call);
   const { parent, d } = useContext(Dispatching);
   const of = session ?? parent;
@@ -70,7 +72,7 @@ export function Sent({ call, session, live }: { call: Pick<Tool, "name" | "input
     <>
       <ArrowRight size={14} aria-hidden className="shrink-0" />
       <span className={cn("flex max-w-[55%] min-w-0 shrink-0 items-center gap-1.5 text-ink-2", live && "shine")}>
-        <SubFace agent={sub.agent} size={16} />
+        <SubFace agent={sub.agent} size={px(16)} />
         <span className="min-w-0 truncate">{sub.name}</span>
       </span>
       <span className="min-w-0 flex-1 truncate text-xs">{firstWords(said.text)}</span>
@@ -86,7 +88,7 @@ export function Sent({ call, session, live }: { call: Pick<Tool, "name" | "input
       </button>
       <div className="g-reveal" data-open={open ? "" : undefined}>
         <div className="min-h-0 overflow-hidden">
-          <div className="mt-0.5 mb-1 ml-[7px] grid min-w-0 gap-1.5 pl-3 shadow-[inset_1px_0_0_var(--edge)]">
+          <div className="mt-0.5 mb-1 ml-1.75 grid min-w-0 gap-1.5 pl-3 shadow-[inset_1px_0_0_var(--edge)]">
             {said.text && <Markdown text={said.text} className="w-full text-sm text-ink-2" />}
             {said.key}
             {failed && <span className="text-xs whitespace-pre-wrap text-err [overflow-wrap:anywhere]">{call.result?.text}</span>}
@@ -140,7 +142,7 @@ export function HandBack({ at, start, name, session, took, used, time, failed, t
           </Copyable>
         ) : (
           // Its words come after the head: their folded height kept, so they push nothing.
-          read.pending && <div aria-hidden className="h-[69px]" />
+          read.pending && <div aria-hidden className="h-17.25" />
         )}
       </div>
     </div>

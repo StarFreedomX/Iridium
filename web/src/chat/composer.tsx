@@ -46,7 +46,7 @@ import { clipFrom, FWD_TYPE, sendForm } from "./fwdclip";
 import { fwdLink, hasFwd } from "./fwdlink";
 
 /** The words' box, as MentionMarks draws them under it too. */
-const BOX = "px-0.5 py-1 text-md leading-[21px]";
+const BOX = "px-0.5 py-1 text-md leading-5.25";
 export const draftKey = (id: string) => `draft:${id}`;
 
 
@@ -617,7 +617,7 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer({ s,
                       {a.url && (
                         <>
                           <RotateCw size={15} aria-hidden />
-                          <span className="text-[10px] leading-3 font-medium whitespace-nowrap">{t("composer.uploadFailed")}</span>
+                          <span className="text-[length:calc(10px*var(--s))] leading-3 font-medium whitespace-nowrap">{t("composer.uploadFailed")}</span>
                         </>
                       )}
                     </button>
@@ -663,7 +663,7 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer({ s,
         {/* What is named lies on a soft mark, its logo or folder in the slot before its name: the
             box's own letters clear over it. */}
         <div className="min-w-0 flex-1 py-[1.5px] pointer-coarse:py-[5.5px]">
-        <div className="relative">
+        <div className="chat-input relative">
         {marked && <MentionMarks text={text} box={box} className={BOX} names={names} />}
         <textarea
           ref={box}
@@ -747,7 +747,7 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer({ s,
             else return;
             e.preventDefault();
           }}
-          className={cn("no-ring relative block max-h-[220px] min-h-[29px] w-full resize-none bg-transparent placeholder:text-ink-3", BOX, marked && "text-transparent [caret-color:var(--ink)]")}
+          className={cn("no-ring relative block max-h-55 min-h-7.25 w-full resize-none bg-transparent placeholder:text-ink-3", BOX, marked && "text-transparent [caret-color:var(--ink)]")}
         />
         </div>
         </div>
@@ -765,7 +765,7 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer({ s,
           >
             {/* A rounded square the size of the attach key's glyph area, not a large disc; the
                 whole key still takes the press (the user, 2026-11-08). */}
-            <span className="grid size-7 place-items-center rounded-[9px] bg-ink text-on-ink transition-opacity duration-(--dur-1) group-disabled/send:opacity-25 pointer-coarse:size-8 pointer-coarse:rounded-[10px]">
+            <span className="grid size-7 place-items-center rounded-[calc(9px*var(--s))] bg-ink text-on-ink transition-opacity duration-(--dur-1) group-disabled/send:opacity-25 pointer-coarse:size-8 pointer-coarse:rounded-[calc(10px*var(--s))]">
               {busy || uploading ? <LoaderCircle size={14} className="animate-spin" /> : <span className="grid">{icon}</span>}
             </span>
           </button>
@@ -788,7 +788,7 @@ function AtList({ open, sections, at, pick, point }: { open: boolean; sections: 
   let i = -1;
   let n = 0;
   return (
-    <OwnPopup open={open} role="listbox" aria-label={t("composer.atList")} className="absolute bottom-full left-2 z-10 mb-2 max-h-[min(360px,50dvh)] w-[400px] max-w-[calc(100%-16px)] no-bar overflow-y-auto overscroll-contain rounded-lg p-1.5 text-ink">
+    <OwnPopup open={open} role="listbox" aria-label={t("composer.atList")} className="absolute bottom-full left-2 z-10 mb-2 max-h-[min(calc(360px*var(--s)),50dvh)] w-100 max-w-[calc(100%-16px)] no-bar overflow-y-auto overscroll-contain rounded-lg p-1.5 text-ink">
       <div className="g-stagger flex flex-col">
         {sections.map((sec) => (
           <Fragment key={sec.key}>
@@ -878,7 +878,7 @@ const groupOf = (c: Cmd) => (c.script ? "script" : isCommon(c) ? "common" : "age
  *  common ones, then the agent's own, each under its head. ↑↓ and Enter or Tab on a keyboard. */
 function Palette({ open, list, at, agent, grouped, pick, point }: { open: boolean; list: Cmd[]; at: number; agent: Agent; grouped: boolean; pick: (c: Cmd) => void; point: (i: number) => void }) {
   return (
-    <OwnPopup open={open} role="listbox" aria-label={t("composer.commands")} className="absolute bottom-full left-2 z-10 mb-2 max-h-[min(360px,50dvh)] w-80 max-w-[calc(100%-16px)] no-bar overflow-y-auto overscroll-contain rounded-lg p-1.5 text-ink">
+    <OwnPopup open={open} role="listbox" aria-label={t("composer.commands")} className="absolute bottom-full left-2 z-10 mb-2 max-h-[min(calc(360px*var(--s)),50dvh)] w-80 max-w-[calc(100%-16px)] no-bar overflow-y-auto overscroll-contain rounded-lg p-1.5 text-ink">
       <div className="g-stagger flex flex-col">
         {list.map((c, i) => {
           const Icon = isCommon(c) ? CMD_ICONS[c.name as (typeof COMMON)[number]] : undefined;

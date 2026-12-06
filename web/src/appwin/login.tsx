@@ -238,7 +238,7 @@ export function Login() {
             ) : wide && part !== "who" ? (
               // 本机与授权, wide (otae-c, 霓虹, 2026-11-26): 此电脑 and 授权操作 at the left, the
               // Iridium chosen there at the right, whole; none to grant to: the left alone.
-              <div className={cn("grid w-[min(880px,calc(100vw-48px))] gap-8 pt-16 pb-6", granted.length ? "grid-cols-[minmax(0,1fr)_minmax(0,1fr)]" : "max-w-[420px] grid-cols-1")}>
+              <div className={cn("grid w-[min(calc(880px*var(--s)),calc(100vw-48px))] gap-8 pt-16 pb-6", granted.length ? "grid-cols-[minmax(0,1fr)_minmax(0,1fr)]" : "max-w-105 grid-cols-1")}>
                 <div className="flex min-w-0 flex-col">
                   <Servers mode="local" st={st} busy={busy} note={note} login={login} />
                   <Grants st={st} shown={chosen ?? ""} open={(s) => go({ server: s.url })} />
@@ -253,7 +253,7 @@ export function Login() {
             ) : (
               <div
                 className={cn(
-                  "flex w-[min(420px,calc(100vw-24px))] flex-col",
+                  "flex w-[min(calc(420px*var(--s)),calc(100vw-24px))] flex-col",
                   part === "who" ? "py-16" : "pt-16 pb-6",
                 )}
               >
@@ -824,8 +824,8 @@ function AddPage({
 }) {
   return (
     <div className="flex min-h-full w-full flex-col items-center px-6 pt-12 pb-8">
-      <AppSplash className="h-[clamp(180px,38vh,340px)] w-full max-w-[720px] shrink-0" />
-      <div className="flex w-full max-w-[460px] flex-col">
+      <AppSplash className="h-[clamp(180px,38vh,340px)] w-full max-w-180 shrink-0" />
+      <div className="flex w-full max-w-115 flex-col">
         <AddField st={st} busy={busy} login={login} />
         <Fold state={note && !note.server ? "in" : "out"}>
           <p

@@ -17,7 +17,7 @@ export function Pills<T extends string>({ label, value, onChange, options }: { l
             aria-label={o.label}
             onClick={() => onChange(o.value)}
             className={cn(
-              "g-press grid h-5 place-items-center rounded-full text-[11px] transition-colors duration-(--dur-2) pointer-coarse:h-7",
+              "g-press grid h-5 place-items-center rounded-full text-[length:calc(11px*var(--s))] transition-colors duration-(--dur-2) pointer-coarse:h-7",
               o.icon ? "w-6 pointer-coarse:w-8" : "px-2.5",
               o.value === value ? "g-picked font-medium text-ink" : "text-ink-3 hover:text-ink",
             )}

@@ -40,16 +40,16 @@ export function LinkDot({ className, side = "bottom" }: { className?: string; si
   // letters (1ex of its size) and on the same baseline (otae, 2026-11-30).
   return (
     <Tip label={label} side={side} tap>
-      <span className={cn("-ml-1 flex items-baseline gap-1 text-[11px] leading-none text-ink-3 tabular-nums", className)} role="status" aria-label={label}>
+      <span className={cn("-ml-1 flex items-baseline gap-1 text-[length:calc(11px*var(--s))] leading-none text-ink-3 tabular-nums", className)} role="status" aria-label={label}>
         {link.live === false ? (
           t("top.offlineShort")
         ) : link.rtt !== null ? (
           <span className="flex items-baseline">
             {link.rtt}
-            <span className="text-[9px]">ms</span>
+            <span className="text-[length:calc(9px*var(--s))]">ms</span>
           </span>
         ) : null}
-        <span className={cn("size-[1ex] shrink-0 rounded-full text-[9px] transition-colors duration-(--dur-2)", tone)} />
+        <span className={cn("size-[1ex] shrink-0 rounded-full text-[length:calc(9px*var(--s))] transition-colors duration-(--dur-2)", tone)} />
       </span>
     </Tip>
   );

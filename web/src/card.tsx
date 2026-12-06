@@ -44,7 +44,7 @@ export function CardHead({ icon, title, tag, summary, mono, open, setOpen, keys,
       ) : (
         <div className="flex min-w-0 flex-1 items-start gap-2.5">{body}</div>
       )}
-      {extra && <div className="order-1 grid gap-2.5 pl-[26px] @[34rem]:order-2 @[34rem]:basis-full">{extra}</div>}
+      {extra && <div className="order-1 grid gap-2.5 pl-6.5 @[34rem]:order-2 @[34rem]:basis-full">{extra}</div>}
       <div className="order-2 flex shrink-0 justify-end gap-1.5 @[34rem]:order-1">{keys}</div>
     </div>
   );
@@ -67,7 +67,7 @@ export function MainKey({ busy, className, children, ...p }: ComponentProps<"but
 
 /** The details under a card's head, lined up with its title. */
 export function CardDetails({ children }: { children: ReactNode }) {
-  return <div className="g-fade mt-2.5 grid gap-2 pl-[26px] text-sm">{children}</div>;
+  return <div className="g-fade mt-2.5 grid gap-2 pl-6.5 text-sm">{children}</div>;
 }
 
 /** Rows of a card's details: a faint name, its value. */

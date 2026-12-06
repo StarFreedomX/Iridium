@@ -382,7 +382,7 @@ export function PickText({ msg, caret, at, done }: { msg: HTMLElement; caret: { 
   );
   // In the composer's place (its slot, data-pick-slot); a conversation with none, at the window's foot.
   return createPortal(
-    slot ? keys : <div className="fixed inset-x-0 bottom-0 z-40 bg-[linear-gradient(to_bottom,transparent,var(--paper)_14px)] px-2.5 pt-4 pb-[max(14px,calc(env(safe-area-inset-bottom)+6px))] sm:px-5"><div className="mx-auto max-w-(--chat-w)">{keys}</div></div>,
+    slot ? keys : <div className="fixed inset-x-0 bottom-0 z-40 bg-[linear-gradient(to_bottom,transparent,var(--paper)_14px)] px-2.5 pt-4 pb-[max(14px,calc(env(safe-area-inset-bottom)+6px))] sm:px-5"><div className="chat-scope mx-auto max-w-(--chat-w)">{keys}</div></div>,
     slot ?? document.body,
   );
 }

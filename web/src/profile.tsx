@@ -82,7 +82,7 @@ export function Profile({ onPicture }: { onPicture: (url: string) => void }) {
       />
       {/* The face: a press changes it. On its corner the device it runs on, a key of its own: a
           press goes on to the next (the user, 2026-11-08). */}
-      <span className={cn("relative -mt-8 grid shrink-0 self-start bg-paper p-[3px] shadow-[0_1px_3px_var(--edge)]", local ? "rounded-[30%]" : "rounded-full")}>
+      <span className={cn("relative -mt-8 grid shrink-0 self-start bg-paper p-0.75 shadow-[0_1px_3px_var(--edge)]", local ? "rounded-[30%]" : "rounded-full")}>
         {local ? (
           <Tip label={t("me.avatar")}>
             <button type="button" aria-label={t("me.avatar")} onClick={() => file.current?.click()} className="group g-press relative grid shrink-0 rounded-full">
@@ -158,7 +158,7 @@ function DeviceKey() {
         type="button"
         aria-label={`${t("me.device")} · ${t(`device.${device}`)}`}
         onClick={() => void set(next)}
-        className="g-press absolute -right-[3px] -bottom-[3px] grid size-[20px] place-items-center rounded-full bg-fill-2 text-ink-2 shadow-[0_0_0_1.5px_var(--paper)] before:absolute before:-inset-2 before:content-[''] hover:bg-ink hover:text-on-ink focus-visible:bg-ink focus-visible:text-on-ink"
+        className="g-press absolute -right-0.75 -bottom-0.75 grid size-5 place-items-center rounded-full bg-fill-2 text-ink-2 shadow-[0_0_0_1.5px_var(--paper)] before:absolute before:-inset-2 before:content-[''] hover:bg-ink hover:text-on-ink focus-visible:bg-ink focus-visible:text-on-ink"
       >
         <span key={device} className="g-pop grid place-items-center">
           {DEVICE_ICON[device](12)}

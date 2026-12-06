@@ -19,5 +19,5 @@ export function memberError(e: unknown): string {
 /** Where the composer would be, for one not of the channel's people: 未加入. */
 export function NotJoined() {
   useLang();
-  return <div className="glass float rest flex h-12 items-center justify-center rounded-[20px] px-4 text-sm text-ink-3">{t("channel.notJoined")}</div>;
+  return <div className="glass float rest flex h-12 items-center justify-center rounded-[calc(20px*var(--s))] px-4 text-sm text-ink-3">{t("channel.notJoined")}</div>;
 }

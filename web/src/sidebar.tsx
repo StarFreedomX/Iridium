@@ -44,6 +44,7 @@ import { getCarried, setCarried, useCarried, useLink, useList, useListed } from 
 import { channelLamp, isMulti } from "./chat/channel/lib";
 import { useVoiceItem, VoiceDock, VoiceMark } from "./voice/dock";
 import { ANY, dropMark, dropTarget, endDrag, listDrop, pinFolder, placeFolder, placeGroup as placeGroupKey, placeSession, startDrag, touchDrag, useDragged, useOver, type Dragged, type Edge, type Over } from "./reorder";
+import { usePx } from "./chat/size";
 
 const STEP = 18;
 /** The deepest a folder is drawn in: those deeper are drawn as deep, the sidebar being narrow. */
@@ -808,12 +809,12 @@ function Chevron({ state, onClick }: { state?: "open" | "closed"; onClick?: () =
   const mark = state && <ChevronRight size={13} strokeWidth={2.25} className="transition-transform duration-(--dur-2) ease-(--ease-out)" style={{ transform: state === "open" ? "rotate(90deg)" : undefined }} />;
   if (onClick)
     return (
-      <button type="button" tabIndex={-1} aria-label={state === "open" ? t("menu.fold") : t("menu.unfold")} onClick={(e) => (e.stopPropagation(), onClick())} className="grid w-[18px] shrink-0 place-items-center self-stretch rounded-sm text-ink-4 hover:text-ink-2">
+      <button type="button" tabIndex={-1} aria-label={state === "open" ? t("menu.fold") : t("menu.unfold")} onClick={(e) => (e.stopPropagation(), onClick())} className="grid w-4.5 shrink-0 place-items-center self-stretch rounded-sm text-ink-4 hover:text-ink-2">
         {mark}
       </button>
     );
   return (
-    <span className="grid w-[18px] shrink-0 place-items-center text-ink-4" aria-hidden>
+    <span className="grid w-4.5 shrink-0 place-items-center text-ink-4" aria-hidden>
       {mark}
     </span>
   );
@@ -876,7 +877,7 @@ export function Row({ depth, flip, chevron, expanded, icon, label, end, selected
         // The row open: white paper lifted off the rail; under the pointer a faint wash of ink (kumo,
         // 2026-11-27, 设计's 方案一; styles.css --picked); its words as any row's (2026-11-26: no bold).
         selected ? "g-picked-row [--row-bg:var(--picked)]" : "hover:g-picked-row",
-        face ? "items-center py-1.5 pointer-coarse:py-2" : two ? "items-start py-[5px] pointer-coarse:py-2" : "h-[30px] items-center pointer-coarse:h-10",
+        face ? "items-center py-1.5 pointer-coarse:py-2" : two ? "items-start py-1.25 pointer-coarse:py-2" : "h-7.5 items-center pointer-coarse:h-10",
         faded && "opacity-60",
         dim && "opacity-40",
       )}
@@ -885,14 +886,14 @@ export function Row({ depth, flip, chevron, expanded, icon, label, end, selected
       {...extra}
     >
       {!top && !bare && <Chevron state={chevron} onClick={onChevron} />}
-      {icon && <span className={cn("grid shrink-0 place-items-center", face ? "mr-2.5 size-9" : top ? "mr-2 w-[18px]" : "mr-2 w-4", !face && two && "h-5 pointer-coarse:h-[23px]")}>{icon}</span>}
+      {icon && <span className={cn("grid shrink-0 place-items-center", face ? "mr-2.5 size-9" : top ? "mr-2 w-4.5" : "mr-2 w-4", !face && two && "h-5 pointer-coarse:h-5.75")}>{icon}</span>}
       <span className="min-w-0 flex-1">
         <span className="flex min-w-0 items-center">
           <span
             className={cn(
               "min-w-0 flex-1",
               reveal ? "text-md" : "text-base pointer-coarse:text-md",
-              two ? "flex items-baseline leading-5 pointer-coarse:leading-[23px]" : "truncate",
+              two ? "flex items-baseline leading-5 pointer-coarse:leading-5.75" : "truncate",
               "text-ink",
             )}
           >
@@ -1180,13 +1181,14 @@ let saidNow: ReturnType<typeof useSaidLine> = () => undefined;
  *  while it is quiet (unread.ts) and nothing unread names me, or archived (StarFreedomX,
  *  2026-11-27), 99+ past 99; wine: its agent compacting, the face dancing (g-wine). */
 function RowFace({ s, group, one, unread, quiet, wine }: { s: Session; group?: { id: string; agent: Agent }[]; one?: { id: string; agent: Agent }; unread: number; quiet: boolean; wine?: boolean }) {
-  const logo = group ? <FaceStack members={group} size={36} /> : one ? <Face id={one.id} agent={one.agent} size={36} logo={20} low /> : <Logo agent={s.agent} size={20} />;
+  const px = usePx("ui");
+  const logo = group ? <FaceStack members={group} size={px(36)} /> : one ? <Face id={one.id} agent={one.agent} size={px(36)} logo={px(20)} low /> : <Logo agent={s.agent} size={px(20)} />;
   return (
     <span className={cn("relative grid size-9 place-items-center rounded-full", !group && "g-disc", wine && "g-wine")}>
-      <Face id={s.id} agent={one?.agent ?? s.agent} size={36} none={logo} className="place-items-center" low channel={!!s.channel} />
+      <Face id={s.id} agent={one?.agent ?? s.agent} size={px(36)} none={logo} className="place-items-center" low channel={!!s.channel} />
       {unread > 0 && (
         <span
-          className={cn("g-pop absolute -top-1 -right-1.5 grid h-4 min-w-4 place-items-center rounded-full px-1 text-[10px] leading-none font-semibold tabular-nums", quiet ? "bg-ink-4" : "bg-err")}
+          className={cn("g-pop absolute -top-1 -right-1.5 grid h-4 min-w-4 place-items-center rounded-full px-1 text-[length:calc(10px*var(--s))] leading-none font-semibold tabular-nums", quiet ? "bg-ink-4" : "bg-err")}
           style={{ color: "rgb(255 255 255 / 0.92)", boxShadow: "0 0 0 1.5px var(--row-bg, var(--paper))" }}
         >
           {badge(unread)}
@@ -1287,7 +1289,7 @@ function ServerFace({ srv, size = 14, className }: { srv: FavServer; size?: numb
   return srv.face ? (
     <img src={srv.face} alt="" width={size} height={size} className={cn("shrink-0 rounded-full object-cover", className)} />
   ) : (
-    <span className={cn("grid shrink-0 place-items-center rounded-full bg-fill-2 text-[9px] leading-none font-semibold text-ink-2", className)} style={{ width: size, height: size }}>
+    <span className={cn("grid shrink-0 place-items-center rounded-full bg-fill-2 text-[length:calc(9px*var(--s))] leading-none font-semibold text-ink-2", className)} style={{ width: size, height: size }}>
       {srv.local ? "Ir" : [...srv.title][0]?.toUpperCase()}
     </span>
   );
@@ -1327,7 +1329,7 @@ function CrossRow({ k, item, srv, place }: { k: string; item: FavItem; srv: FavS
             {item.face ? <img src={item.face} alt="" draggable={false} className="size-9 rounded-full object-cover" /> : <Logo agent={item.agent as Agent} size={20} />}
             {item.unread > 0 && (
               <span
-                className={cn("g-pop absolute -top-1 -right-1.5 grid h-4 min-w-4 place-items-center rounded-full px-1 text-[10px] leading-none font-semibold tabular-nums", item.quiet && !item.at ? "bg-ink-4" : "bg-err")}
+                className={cn("g-pop absolute -top-1 -right-1.5 grid h-4 min-w-4 place-items-center rounded-full px-1 text-[length:calc(10px*var(--s))] leading-none font-semibold tabular-nums", item.quiet && !item.at ? "bg-ink-4" : "bg-err")}
                 style={{ color: "rgb(255 255 255 / 0.92)", boxShadow: "0 0 0 1.5px var(--row-bg, var(--paper))" }}
               >
                 {badge(item.unread)}
@@ -1527,7 +1529,7 @@ export const SessionRow = memo(function SessionRow({ s, where, depth, flip, sele
               {remote && <CloudBadge label={machine?.name ?? t("nav.remoteFolder")} />}
               {/* A subagent: no word for it, a small agent badge on the logo's corner (the user, 2026-11-06). */}
               {s.subagent && (
-                <span role="img" aria-label={t("row.subagent")} className="absolute -right-0.5 -bottom-0.5 grid size-[13px] place-items-center rounded-full text-ink-2" style={{ background: "var(--row-bg, var(--paper))" }}>
+                <span role="img" aria-label={t("row.subagent")} className="absolute -right-0.5 -bottom-0.5 grid size-3.25 place-items-center rounded-full text-ink-2" style={{ background: "var(--row-bg, var(--paper))" }}>
                   <Bot size={9} strokeWidth={2.5} />
                 </span>
               )}

@@ -75,7 +75,7 @@ export function ReactRows({ act }: { act: Act }) {
           </Menu.SubmenuTrigger>
           <MenuPortal>
             <Menu.Positioner className="z-50" sideOffset={4} collisionPadding={8}>
-              <Menu.Popup className={cn(POPUP, "no-bar max-h-[min(360px,var(--available-height))] w-[min(300px,calc(100vw-16px))] overflow-y-auto p-1.5")}>
+              <Menu.Popup className={cn(POPUP, "no-bar max-h-[min(calc(360px*var(--s)),var(--available-height))] w-[min(calc(300px*var(--s)),calc(100vw-16px))] overflow-y-auto p-1.5")}>
                 {EMOJI.map((g, i) => (
                   <div key={g.key} className={cn("grid grid-cols-8 justify-items-center", i > 0 && "mt-1 border-t border-edge pt-1")}>
                     {g.list.map(key)}
@@ -135,7 +135,7 @@ export function Reactions({ act }: { act: Act }) {
           7px aside, 11px down), given back in margins so nothing moves; it takes no press itself
           (it lies over the next row's top). Cut at the chip's own edge before (kumo, 2026-12-04). */}
       <div className="pointer-events-none -mx-2 -mb-3 min-h-0 overflow-hidden px-2 pb-3">
-        <div className={cn("flex flex-wrap gap-1 pt-1 *:pointer-events-auto", act.side === "left" && "pl-[46px]", act.side === "right" && "justify-end pr-[46px]")}>
+        <div className={cn("flex flex-wrap gap-1 pt-1 *:pointer-events-auto", act.side === "left" && "pl-11.5", act.side === "right" && "justify-end pr-11.5")}>
           {shown.map((r) => (
             <Chip key={r.emoji} r={r} on={r.users.some(mine)} press={act.may && id ? () => toggle(act, id, r.emoji, r.users.some(mine)) : undefined} />
           ))}
@@ -175,7 +175,7 @@ function Chip({ r, on, press }: { r: ReactionSum; on: boolean; press?: () => voi
           {r.count}
         </button>
       </span>
-      <PopSurface anchor={box.current} still align="start" className="no-bar max-h-[min(360px,var(--available-height))] min-w-44 overflow-y-auto p-1">
+      <PopSurface anchor={box.current} still align="start" className="no-bar max-h-[min(calc(360px*var(--s)),var(--available-height))] min-w-44 overflow-y-auto p-1">
         <div className={MENU_LABEL}>
           {r.emoji} {r.count}
         </div>

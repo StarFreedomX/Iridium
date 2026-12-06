@@ -20,7 +20,7 @@ export function Code({ text, lang, label }: { text: string; lang?: string; label
   if (!lit) return <>{text}</>;
   return (
     <>
-      {label && <span className="float-right ml-3 text-[10px] leading-[18px] text-ink-4 select-none">{lit.lang}</span>}
+      {label && <span className="float-right ml-3 text-[length:calc(10px*var(--s))] leading-4.5 text-ink-4 select-none">{lit.lang}</span>}
       <span dangerouslySetInnerHTML={{ __html: lit.html }} />
     </>
   );

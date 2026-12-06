@@ -616,7 +616,7 @@ export function ChannelPage({ id, sheet = 0, bar, record }: { id: string; sheet?
         {/* Nothing said yet: the pane's splash is told so (splash/splash.tsx). */}
         <ChannelSplash id={id} show={!hold && !sent.length && (log.loaded ? !log.msgs.length : justMade(id))} last={agents.at(-1)} agents={agents.length} />
         <Stick key={hold ? "hold" : "whole"} scroller={scroller} tail={grew} older={() => log.older()} draw={changed} place={entry.place} keep={id} openAt={openAt} late={log.late} onFollow={setAtEnd} bottom={stackH} quiet={asking} style={{ paddingTop: padTop, paddingBottom: stackH + 20 }}>
-          <div data-column className="relative isolate mx-auto flex max-w-(--chat-w) flex-col gap-5 px-4 [--depart-gap:1.25rem] sm:px-6">
+          <div data-column className="chat-scope relative isolate mx-auto flex max-w-(--chat-w) flex-col gap-5 px-4 [--depart-gap:1.25rem] sm:px-6">
             {/* What is picked: a plate under each run of it (pickplates.tsx). */}
             {picked && <PickPlates picked={picked} />}
             {!hold && (
@@ -644,7 +644,7 @@ export function ChannelPage({ id, sheet = 0, bar, record }: { id: string; sheet?
         <div ref={stack} {...{ [PULL]: "" }} data-asking={asking || undefined} data-covered={sheet > 0 || undefined} data-sunk={(sheet > 0 && stackH > sheet - 16) || undefined} inert={sheet > 0} className="g-turn-stay g-sink vt-stack absolute inset-x-0 bottom-0 z-10 px-2.5 pb-[max(14px,calc(env(safe-area-inset-bottom)+6px))] sm:px-5">
           <div aria-hidden className="pointer-events-none absolute inset-x-0 bottom-0 h-[calc(44px+max(14px,calc(env(safe-area-inset-bottom)+6px)))] bg-[linear-gradient(to_bottom,transparent,var(--paper)_14px)]" />
           {/* data-pick-host: its rows give way to 选择文字's bar while words are picked (chat/picktext.tsx). */}
-          <div data-pick-host className="relative mx-auto max-w-(--chat-w)">
+          <div data-pick-host className="chat-scope relative mx-auto max-w-(--chat-w)">
             <ShellRuns s={s} />
             {agents.map((a) => {
               const needs = confirms.filter((c) => c.session === a.session && c.kind !== "ask");
@@ -782,7 +782,7 @@ export function ReadMarks({ readers, agents }: { readers: Reader[]; agents: Agen
           </button>
         }
       />
-      <PopSurface align="end" className="no-bar max-h-[min(360px,var(--available-height))] min-w-44 overflow-y-auto p-1.5">
+      <PopSurface align="end" className="no-bar max-h-[min(calc(360px*var(--s)),var(--available-height))] min-w-44 overflow-y-auto p-1.5">
         <div className="truncate px-2.5 pt-1 pb-0.5 text-xs text-ink-3">{t("channel.read")}</div>
         {readers.map((r) => (
           <div key={r.member} className="flex h-8 items-center gap-2.5 px-2.5 text-base pointer-coarse:h-9">
@@ -954,7 +954,7 @@ export const GroupView = memo(function GroupView({ g, channel, agents, who, reco
         </span>
       )}
       <Run className="flex min-w-0 flex-1 flex-col gap-1.5">
-        <div data-lead="" className={cn("flex min-h-(--chat-name-line) min-w-0 items-center gap-1.5", g.bare && "hidden")}>
+        <div data-lead="" className={cn("flex min-h-(--text-xs--line-height) min-w-0 items-center gap-1.5", g.bare && "hidden")}>
           <span className="chat-sender-name min-w-0 shrink-[0.25] truncate font-medium text-ink-2">{now?.nick || a.nick}</span>
           <span className="min-w-0 truncate text-xs text-ink-4">{/* What it runs as now; that not known just now (its kind's name alone: its state between
               two turns, a limit hit), what its message says it ran as, not the bare kind: the
@@ -1105,7 +1105,7 @@ function ScriptGroup({ msgs, bare, channel, agents, quote, quoted, old, jump }: 
     <MsgRow className="flex min-w-0 items-start gap-2.5">
       {bare ? <span className="shrink-0" style={{ width: size }} /> : <ServerFace size={size} />}
       <Run className="flex min-w-0 flex-1 flex-col gap-1.5">
-        <div data-lead="" className={cn("flex min-h-(--chat-name-line) min-w-0 items-center gap-1.5", bare && "hidden")}>
+        <div data-lead="" className={cn("flex min-h-(--text-xs--line-height) min-w-0 items-center gap-1.5", bare && "hidden")}>
           <span className="chat-sender-name min-w-0 truncate font-medium text-ink-2">Iridium</span>
           <When time={msgs[0]?.time} n={msgs[0]?.n} lead />
         </div>
@@ -1149,7 +1149,7 @@ const plain = (text: string) => text.replace(/^\s{0,3}(#{1,6}|>|[-*+]|\d+\.)\s+/
 function Quoted({ n, q, channel, jump }: { n: number; q?: { who: string; text: string }; channel: string; jump?: (n: number) => void }) {
   const gone = useRecalled(channel, n);
   const body = gone ? <QuoteLine words={t("channel.quoteGone", { n })} /> : q ? <QuoteLine who={q.who} words={plain(q.text)} /> : <QuoteLine words={`#${n}`} />;
-  const cls = cn(QUOTE_LINE, "max-w-[min(560px,100%)]");
+  const cls = cn(QUOTE_LINE, "max-w-[min(calc(560px*var(--s)),100%)]");
   if (!jump || gone) return <div className={cls}>{body}</div>;
   return (
     <button type="button" onClick={() => jump(n)} className={cn(cls, "g-press cursor-pointer hover:text-ink-2")}>

@@ -118,7 +118,7 @@ export function AskDone({ asked, answer, text }: { asked?: { kind?: string; tool
     <div className="flex h-7 min-w-0 items-center gap-1.5 text-sm text-ink-3 pointer-coarse:h-9">
       <span className="shrink-0">{icon}</span>
       <span className="shrink-0 text-ink-2">{a.kind === "permission" && a.tool ? a.tool : titleOf(a)}</span>
-      {summary && <span className={cn("min-w-0 flex-1 truncate", a.kind === "permission" && "font-mono text-[13px]")}>{summary}</span>}
+      {summary && <span className={cn("min-w-0 flex-1 truncate", a.kind === "permission" && "font-mono text-[length:calc(13px*var(--s))]")}>{summary}</span>}
       {!summary && <span className="flex-1" />}
       <span className={cn("shrink-0 pl-2 text-xs", no ? "text-err" : "text-ink-3")}>{word}</span>
       {answer?.name && <span className="max-w-32 shrink-0 truncate text-xs text-ink-4">{answer.name}</span>}
@@ -283,8 +283,8 @@ function Mark({ n, on, square }: { n: number; on: boolean; square: boolean }) {
     <span
       aria-hidden
       className={cn(
-        "grid size-5 shrink-0 place-items-center text-[11px] font-semibold tabular-nums transition-[background-color,color,transform] duration-(--dur-2) ease-(--ease-out)",
-        square ? "rounded-[6px]" : "rounded-full",
+        "grid size-5 shrink-0 place-items-center text-[length:calc(11px*var(--s))] font-semibold tabular-nums transition-[background-color,color,transform] duration-(--dur-2) ease-(--ease-out)",
+        square ? "rounded-[calc(6px*var(--s))]" : "rounded-full",
         on ? "scale-105 bg-ink text-on-ink" : "bg-ink/10 text-ink-2 group-hover:text-ink-2",
       )}
     >
@@ -333,7 +333,7 @@ function Question({ a, busy, wait, send }: { a: Ask; busy: boolean; wait?: strin
             <legend className="mb-2.5 flex w-full items-start gap-2.5 p-0">
               <MessageCircleQuestionMark size={16} className="mt-0.5 shrink-0 text-ink-2" />
               {/* The header a faint word before the question, on its line. */}
-              <span className="min-w-0 text-sm leading-[21px] whitespace-pre-wrap [overflow-wrap:anywhere]">
+              <span className="min-w-0 text-sm leading-5.25 whitespace-pre-wrap [overflow-wrap:anywhere]">
                 {(q.header || q.multiSelect) && (
                   <span className="mr-2 text-ink-3">
                     {q.header}
@@ -354,7 +354,7 @@ function Question({ a, busy, wait, send }: { a: Ask; busy: boolean; wait?: strin
                       <Mark n={j + 1} on={false} square={!!q.multiSelect} />
                       <span className="flex min-w-0 flex-1 flex-col">
                         <span>{o.label}</span>
-                        {o.description && <span className="text-xs leading-[18px] text-ink-3">{o.description}</span>}
+                        {o.description && <span className="text-xs leading-4.5 text-ink-3">{o.description}</span>}
                       </span>
                     </div>
                   );
@@ -372,7 +372,7 @@ function Question({ a, busy, wait, send }: { a: Ask; busy: boolean; wait?: strin
                     <Mark n={j + 1} on={on} square={!!q.multiSelect} />
                     <span className="flex min-w-0 flex-1 flex-col">
                       <span>{o.label}</span>
-                      {o.description && <span className="text-xs leading-[18px] text-ink-3">{o.description}</span>}
+                      {o.description && <span className="text-xs leading-4.5 text-ink-3">{o.description}</span>}
                     </span>
                   </button>
                 );
@@ -391,7 +391,7 @@ function Question({ a, busy, wait, send }: { a: Ask; busy: boolean; wait?: strin
                     // The composer's send key: an arrow in a rounded square.
                     <Tip label={t("ask.send")}>
                       <button type="submit" aria-label={t("ask.send")} disabled={busy || !ready} className="group/send g-press grid size-8 shrink-0 place-items-center pointer-coarse:size-10">
-                        <span className="grid size-7 place-items-center rounded-[9px] bg-ink text-on-ink transition-opacity duration-(--dur-1) group-disabled/send:opacity-25 pointer-coarse:size-8 pointer-coarse:rounded-[10px]">
+                        <span className="grid size-7 place-items-center rounded-[calc(9px*var(--s))] bg-ink text-on-ink transition-opacity duration-(--dur-1) group-disabled/send:opacity-25 pointer-coarse:size-8 pointer-coarse:rounded-[calc(10px*var(--s))]">
                           {busy ? <LoaderCircle size={14} className="animate-spin" /> : <ArrowUp size={16} strokeWidth={2.25} />}
                         </span>
                       </button>
@@ -403,7 +403,7 @@ function Question({ a, busy, wait, send }: { a: Ask; busy: boolean; wait?: strin
           </fieldset>
         );
       })}
-      {wait && <p className="m-0 pl-[26px] text-xs text-ink-3">{wait}</p>}
+      {wait && <p className="m-0 pl-6.5 text-xs text-ink-3">{wait}</p>}
     </form>
   );
 }

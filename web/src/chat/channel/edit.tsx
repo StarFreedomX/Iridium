@@ -44,7 +44,7 @@ function useAgain(state: string, key: unknown[]) {
  *  the card, when it came from one; its name), what scrolls under it. dir: "back", come back to. */
 export function Frame({ back, title = t("profile.edit"), dir, children }: { back?: () => void; title?: string; dir?: "back"; children: ReactNode }) {
   return (
-    <div data-dir={dir} className="g-slide flex max-h-[min(600px,var(--available-height))] flex-col" role="dialog" aria-label={title}>
+    <div data-dir={dir} className="g-slide flex max-h-[min(calc(600px*var(--s)),var(--available-height))] flex-col" role="dialog" aria-label={title}>
       <header className="flex h-10 shrink-0 items-center gap-0.5 px-1.5 pointer-coarse:h-12">
         {back && (
           <IconKey label={t("nav.back")} onClick={back} tipSide="bottom" className="size-7 pointer-coarse:size-9">
@@ -138,7 +138,7 @@ export function EditBody({ editing, back, done }: { editing: Editing; back?: () 
               </FaceGlow>
             </span>
             <Tip label={t("profile.avatarChange")}>
-              <button type="button" aria-label={t("profile.avatarChange")} onClick={() => file.current?.click()} className="group g-press absolute -bottom-7 left-3.5 grid size-[62px] place-items-center rounded-full bg-paper">
+              <button type="button" aria-label={t("profile.avatarChange")} onClick={() => file.current?.click()} className="group g-press absolute -bottom-7 left-3.5 grid size-15.5 place-items-center rounded-full bg-paper">
                 <span className="relative grid size-14 place-items-center overflow-hidden rounded-full bg-fill">
                   <Face id={face} agent={kind} size={56} logo={30} channel={!agent} />
                   <FaceChangeOver size={56} />
