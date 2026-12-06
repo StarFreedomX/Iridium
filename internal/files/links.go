@@ -1,7 +1,7 @@
 package files
 
 import (
-	"crypto/rand"
+	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
@@ -20,8 +20,10 @@ import (
 // its words where it belongs, as ![caption](ir:id) (a picture, a video or a sound shows there) or
 // [text](ir:id) (a file to download). A file of at most linkCopyMax is copied when attached
 // (links/<id>/<name> in the state directory): what the reply showed stays as it was, the original
-// changed or gone. A larger one is given where it is, and no longer once it changed. An id is
-// random: knowing it is what lets a page show the file, in any session.
+// changed or gone. A larger one is given where it is, and no longer once it changed. An id is the
+// key's HMAC of the session, the path and the file's size and mtime: the same file attached again,
+// after a restart too, has the same id and is not copied again; knowing it is what lets a page
+// show the file, in any session.
 
 // linkCopyMax is the largest file a link copies.
 const linkCopyMax = 64 << 20
@@ -113,24 +115,25 @@ func (s *Service) Link(session, path string) (api.FileLink, error) {
 	}
 	l, ok := s.sameLink(session, path, st)
 	if !ok {
-		if l, err = s.newLink(session, path, st); err != nil {
+		if l, err = s.newLink(session, path, st, nil); err != nil {
 			return api.FileLink{}, err
 		}
 	}
 	return s.linkInfo(l)
 }
 
-// sameLink is the link session already gave the file at path, as it is now.
+// linkIDOf is the id of the file at path, of size and mtime (ns), attached in session.
+func (s *Service) linkIDOf(session, path string, size, mtime int64) string {
+	m := hmac.New(sha256.New, s.key)
+	fmt.Fprintf(m, "link\x00%s\x00%s\x00%d\x00%d", session, path, size, mtime)
+	return refEncoding.EncodeToString(m.Sum(nil))[:10]
+}
+
+// sameLink is the link session already gave the file at path, as it is now: its record on disk.
 func (s *Service) sameLink(session, path string, st os.FileInfo) (link, bool) {
-	k := sumKey{path, st.Size(), st.ModTime().UnixNano()}
-	s.mu.Lock()
-	id, ok := s.linked[session+"\x00"+k.path]
-	s.mu.Unlock()
-	if !ok {
-		return link{}, false
-	}
-	l, err := s.linkOf(id)
-	if err != nil || l.Size != k.size || l.Mtime != k.mtime {
+	size, mtime := st.Size(), st.ModTime().UnixNano()
+	l, err := s.linkOf(s.linkIDOf(session, path, size, mtime))
+	if err != nil || l.Session != session || l.Path != path || l.Size != size || l.Mtime != mtime {
 		return link{}, false
 	}
 	if _, err := s.given(l); err != nil {
@@ -139,20 +142,24 @@ func (s *Service) sameLink(session, path string, st os.FileInfo) (link, bool) {
 	return l, true
 }
 
-func (s *Service) newLink(session, path string, st os.FileInfo) (link, error) {
-	b := make([]byte, 7)
-	if _, err := rand.Read(b); err != nil {
-		return link{}, err
-	}
+func (s *Service) newLink(session, path string, st os.FileInfo, src io.Reader) (link, error) {
 	l := link{
-		ID: refEncoding.EncodeToString(b)[:10], Session: session, Path: path, Name: filepath.Base(path),
-		Size: st.Size(), Mtime: st.ModTime().UnixNano(), At: time.Now().UnixMilli(),
+		ID: s.linkIDOf(session, path, st.Size(), st.ModTime().UnixNano()), Session: session, Path: path,
+		Name: filepath.Base(path), Size: st.Size(), Mtime: st.ModTime().UnixNano(), At: time.Now().UnixMilli(),
 	}
 	if err := os.MkdirAll(s.linkDir(), 0o700); err != nil {
 		return link{}, err
 	}
 	if st.Size() <= linkCopyMax {
-		sum, err := s.copyLink(l)
+		if src == nil {
+			f, err := os.Open(path)
+			if err != nil {
+				return link{}, err
+			}
+			defer f.Close()
+			src = f
+		}
+		sum, err := s.copyLink(l, src)
 		if err != nil {
 			return link{}, err
 		}
@@ -162,33 +169,40 @@ func (s *Service) newLink(session, path string, st os.FileInfo) (link, error) {
 	if err != nil {
 		return link{}, err
 	}
-	rec := filepath.Join(s.linkDir(), l.ID+".json")
-	tmp := rec + ".part"
-	if err := os.WriteFile(tmp, j, 0o600); err != nil {
-		return link{}, err
-	}
-	if err := os.Rename(tmp, rec); err != nil {
-		os.Remove(tmp)
+	if err := writeAtomic(filepath.Join(s.linkDir(), l.ID+".json"), j); err != nil {
 		return link{}, err
 	}
 	s.mu.Lock()
 	s.links[l.ID] = l
-	s.linked[session+"\x00"+path] = l.ID
 	s.mu.Unlock()
 	return l, nil
 }
 
+// writeAtomic writes b to path (0600) through a temporary file beside it.
+func writeAtomic(path string, b []byte) error {
+	tmp, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+".part-*")
+	if err != nil {
+		return err
+	}
+	_, err = tmp.Write(b)
+	if cerr := tmp.Close(); err == nil {
+		err = cerr
+	}
+	if err == nil {
+		err = os.Rename(tmp.Name(), path)
+	}
+	if err != nil {
+		os.Remove(tmp.Name())
+	}
+	return err
+}
+
 // copyLink copies l's file to links/<id>/<name>, giving its sha256.
-func (s *Service) copyLink(l link) (string, error) {
+func (s *Service) copyLink(l link, src io.Reader) (string, error) {
 	dir := filepath.Join(s.linkDir(), l.ID)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return "", err
 	}
-	src, err := os.Open(l.Path)
-	if err != nil {
-		return "", err
-	}
-	defer src.Close()
 	tmp, err := os.CreateTemp(dir, ".part-*")
 	if err != nil {
 		return "", err

@@ -21,16 +21,17 @@ import (
 
 // newFiles is the file service over the manager's sessions, its guard denying the state and
 // config directories and the agents' homes, all but the state directory's uploads.
-func newFiles(cfg config.Config, ss sessions.Sessions, logf func(string, ...any)) *files.Service {
+func newFiles(cfg config.Config, ss sessions.Sessions, codexThread func(string) (string, string), logf func(string, ...any)) *files.Service {
 	state := cfg.StatePath()
 	deny := pathsafe.Deny(state, filepath.Dir(config.DefaultPath()), cfg.ClaudeDir())
 	return files.New(files.Options{
-		State:    state,
-		Guard:    pathsafe.New(nil, deny, []string{files.UploadsFallback(state)}),
-		Sessions: sessionsOf{ss},
-		Keep:     cfg.Uploads.Keep.D(),
-		MaxFile:  cfg.Uploads.MaxFile,
-		Logf:     logf,
+		State:       state,
+		Guard:       pathsafe.New(nil, deny, []string{files.UploadsFallback(state)}),
+		Sessions:    sessionsOf{ss},
+		CodexThread: codexThread,
+		Keep:        cfg.Uploads.Keep.D(),
+		MaxFile:     cfg.Uploads.MaxFile,
+		Logf:        logf,
 	})
 }
 
@@ -100,10 +101,11 @@ func (s *Server) farFile(w http.ResponseWriter, r *http.Request, info bool) bool
 		reply(w, http.StatusOK, f)
 		return true
 	}
-	if f.Mime != "" {
-		w.Header().Set("Content-Type", f.Mime)
+	if files.HTMLPreview(r) {
+		files.ServeHTMLPreview(w, r, f.Name, bytes.NewReader(b))
+		return true
 	}
-	http.ServeContent(w, r, f.Name, time.UnixMilli(f.Mtime), bytes.NewReader(b))
+	files.ServeGiven(w, r, f.Name, time.UnixMilli(f.Mtime), b)
 	return true
 }
 

@@ -4,10 +4,12 @@ import (
 	"bytes"
 	"context"
 	"encoding/base64"
+	"errors"
 	"image"
 	"image/png"
-	"errors"
 	"net/http"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -163,6 +165,35 @@ func TestFarMember(t *testing.T) {
 	}
 	// A file it names is asked of A, never looked for here.
 	b.want(422, "web", "GET", "/v1/internal/sessions/"+far+"/files/nope", nil, nil)
+	// One A gives is served here as a file here is: sandboxed, never sniffed; what may run script
+	// (SVG, XML, HTML, a type A says none of) never inline unless sandboxed.
+	for name, body := range map[string]string{
+		"x.svg":  `<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>`,
+		"x.xml":  `<x:script xmlns:x="http://www.w3.org/1999/xhtml">alert(1)</x:script>`,
+		"x.html": `<script>alert(1)</script>`,
+		"noext":  `<html><script>alert(1)</script></html>`,
+		"x.png":  "\x89PNG\r\n\x1a\n",
+	} {
+		p := filepath.Join(a.work, name)
+		if err := os.WriteFile(p, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		l, err := a.s.files.Link(far, p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp, err := b.web.Get(b.base + "/v1/internal/sessions/" + far + "/files/" + strings.TrimPrefix(l.Link, "ir:"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		h := resp.Header
+		inline := strings.HasPrefix(h.Get("Content-Disposition"), "inline")
+		if resp.StatusCode != 200 || !strings.HasSuffix(h.Get("Content-Security-Policy"), "; sandbox") || h.Get("X-Content-Type-Options") != "nosniff" ||
+			inline != (name == "x.svg" || name == "x.png") || strings.Contains(h.Get("Content-Type"), "html") && inline {
+			t.Fatalf("%s from A: %d %v", name, resp.StatusCode, h)
+		}
+	}
 	// Out of the channel: A is told, and it is forgotten here.
 	b.want(200, "web", "DELETE", "/v1/internal/channels/"+ch+"/members/agent:"+far, nil, nil)
 	if b.s.far.Far(far) != "" {

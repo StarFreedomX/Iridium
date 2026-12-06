@@ -56,26 +56,29 @@ type Options struct {
 	State    string // Iridium's state directory: the key, upload records, thumbnails, the uploads fallback
 	Guard    *pathsafe.Guard
 	Sessions Sessions
-	Keep     time.Duration // uploads older are removed; 0 keeps them
-	MaxFile  int64         // the largest upload; 0 is 2 GB
-	Logf     func(string, ...any)
+	// CodexThread returns the artifact root and native thread of a local Codex session.
+	CodexThread func(session string) (home, thread string)
+	Keep        time.Duration // uploads older are removed; 0 keeps them
+	MaxFile     int64         // the largest upload; 0 is 2 GB
+	Logf        func(string, ...any)
 }
 
 type Service struct {
 	o   Options
 	key []byte
 
-	mu      sync.Mutex
-	refs    map[string]map[string]string // session → ref → path
-	scanned map[string]int64             // session → how far its transcript was scanned
-	scanMu  map[string]*sync.Mutex
-	sums    map[sumKey]string
-	dims    map[sumKey][2]int
-	uploads map[string]*upload
-	loaded  bool
-	copies  map[string]*copyJob
-	links   map[string]link   // id → record, as read (links.go)
-	linked  map[string]string // session NUL path → the link it was given
+	mu        sync.Mutex
+	refs      map[string]map[string]string // session → ref → path
+	scanned   map[string]int64             // session → how far its transcript was scanned
+	scanMu    map[string]*sync.Mutex
+	sums      map[sumKey]string
+	dims      map[sumKey][2]int
+	uploads   map[string]*upload
+	loaded    bool
+	copies    map[string]*copyJob
+	links     map[string]link              // id → record, as read (links.go)
+	seenViz   map[string]seenVisualization // session NUL path → what its marker gave (visualization.go)
+	snapshots map[string]*snapshotJob      // link id → its snapshot being taken
 }
 
 type sumKey struct {
@@ -98,7 +101,7 @@ func New(o Options) *Service {
 	if o.Guard == nil {
 		o.Guard = pathsafe.New(nil, pathsafe.Deny(o.State, ""), []string{UploadsFallback(o.State)})
 	}
-	s := &Service{o: o, refs: map[string]map[string]string{}, scanned: map[string]int64{}, scanMu: map[string]*sync.Mutex{}, sums: map[sumKey]string{}, dims: map[sumKey][2]int{}, uploads: map[string]*upload{}, copies: map[string]*copyJob{}, links: map[string]link{}, linked: map[string]string{}}
+	s := &Service{o: o, refs: map[string]map[string]string{}, scanned: map[string]int64{}, scanMu: map[string]*sync.Mutex{}, sums: map[sumKey]string{}, dims: map[sumKey][2]int{}, uploads: map[string]*upload{}, copies: map[string]*copyJob{}, links: map[string]link{}, seenViz: map[string]seenVisualization{}, snapshots: map[string]*snapshotJob{}}
 	s.key = s.loadKey()
 	return s
 }
@@ -263,6 +266,9 @@ func (s *Service) Annotate(session string, page *api.MessagePage) {
 // a file line's path is absolute.
 func (s *Service) AnnotateBlocks(session, _ string, blocks []api.Block) {
 	for i := range blocks {
+		if blocks[i].Kind == api.BlockKindAssistant {
+			blocks[i].Text = s.VisualizationText(session, blocks[i].Text)
+		}
 		blocks[i].Files = s.files(session, blocks[i])
 	}
 }
@@ -347,12 +353,7 @@ func (s *Service) dimsOf(path string, k sumKey) (int, int) {
 
 // sniff is the file's media type: by its extension, else by its first 512 bytes.
 func sniff(path string) string {
-	ext := strings.ToLower(filepath.Ext(path))
-	t := extTypes[ext]
-	if t == "" {
-		t = mime.TypeByExtension(ext)
-	}
-	if t != "" && t != "application/octet-stream" {
+	if t := typeByName(path); t != "" {
 		return t
 	}
 	f, err := os.Open(path)
@@ -363,6 +364,19 @@ func sniff(path string) string {
 	buf := make([]byte, 512)
 	n, _ := io.ReadFull(f, buf)
 	return http.DetectContentType(buf[:n])
+}
+
+// typeByName is the type a file's name's extension says; "" none.
+func typeByName(name string) string {
+	ext := strings.ToLower(filepath.Ext(name))
+	t := extTypes[ext]
+	if t == "" {
+		t = mime.TypeByExtension(ext)
+	}
+	if t == "application/octet-stream" {
+		return ""
+	}
+	return t
 }
 
 // extTypes are what mime.TypeByExtension may not know on a bare system.
