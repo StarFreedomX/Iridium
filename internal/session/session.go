@@ -54,10 +54,13 @@ type grouper interface {
 type Options struct {
 	Config config.Config
 	Store  *store.Store
-	// LoginHome: the home the agents' logins and settings are read in (LoginMark), the
-	// environment's homes (CODEX_HOME…) passed over; "": the user's, as the agents' environment
-	// points them (tests: a folder of their own).
+	// LoginHome: the home the agents' logins and settings are read in (LoginMark): the user's
+	// for the daemon; "": none read, every mark "" (a test reads nothing of this computer's
+	// unless it gives a folder of its own).
 	LoginHome string
+	// LoginEnv: with LoginHome, the agents' environment (agentEnv: CLAUDE_CONFIG_DIR,
+	// CODEX_HOME…) points them elsewhere too; the daemon's, not a test's.
+	LoginEnv bool
 	Hub       *hub.Hub
 	Launcher  platform.Launcher
 	// Remote: the executors sessions may run at (docs/exec.md); nil: none.
@@ -278,8 +281,12 @@ func (m *Manager) get(id string) (*Hosted, error) {
 const markKey = "agentlogin:key"
 
 // LoginMark is agent a's login and settings here as they are now (agentlogin.Mark): models said
-// under another are not a's now. "" for an agent whose login is not known.
+// under another are not a's now. "" for an agent whose login is not known, and for every agent
+// with no LoginHome (nothing read).
 func (m *Manager) LoginMark(a api.Agent) string {
+	if m.o.LoginHome == "" {
+		return ""
+	}
 	m.markerOnce.Do(func() {
 		var key []byte
 		if st := m.o.Store; st != nil {
@@ -295,8 +302,7 @@ func (m *Manager) LoginMark(a api.Agent) string {
 			}
 		}
 		w := agentlogin.Where{Home: m.o.LoginHome}
-		if w.Home == "" {
-			w.Home, _ = os.UserHomeDir()
+		if m.o.LoginEnv {
 			w.Env = m.agentEnv()
 		}
 		m.marker = agentlogin.NewMarker(key, w)

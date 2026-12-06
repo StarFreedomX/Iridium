@@ -986,13 +986,15 @@ func (s *Server) askChoices(ctx context.Context, c caller, kind api.Agent, machi
 }
 
 // saidNow: session st's models were said under its agent's login here as it is now (a session at
-// another computer: its, as ever).
+// another computer: its, as ever). One taken up as the daemon started said them under none known
+// (""), not the one now, where a login is known; where none is ("": an agent whose login is not
+// read, no LoginHome), each one's count.
 func (s *Server) saidNow(st *api.SessionState) bool {
 	if st.Machine != "" {
 		return true
 	}
 	_, mark := s.m.ModelsSaid(st.ID)
-	return mark != "" && mark == s.m.LoginMark(st.Agent)
+	return mark == s.m.LoginMark(st.Agent)
 }
 
 // probeChoices are the models and efforts of kind as the agent says them (session.ProbeModels),
