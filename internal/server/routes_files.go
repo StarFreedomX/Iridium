@@ -8,7 +8,6 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/kumoSleeping/iridium/internal/api"
@@ -106,15 +105,7 @@ func (s *Server) farFile(w http.ResponseWriter, r *http.Request, info bool) bool
 		files.ServeHTMLPreview(w, r, f.Name, bytes.NewReader(b))
 		return true
 	}
-	ext := strings.ToLower(filepath.Ext(f.Name))
-	if ext == ".html" || ext == ".htm" || ext == ".xhtml" || strings.HasPrefix(f.Mime, "text/html") {
-		files.ServePathContent(w, r, f.Name, time.UnixMilli(f.Mtime), bytes.NewReader(b))
-		return true
-	}
-	if f.Mime != "" {
-		w.Header().Set("Content-Type", f.Mime)
-	}
-	http.ServeContent(w, r, f.Name, time.UnixMilli(f.Mtime), bytes.NewReader(b))
+	files.ServeGiven(w, r, f.Name, time.UnixMilli(f.Mtime), b)
 	return true
 }
 

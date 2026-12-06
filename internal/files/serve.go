@@ -172,6 +172,21 @@ func ServePathContent(w http.ResponseWriter, r *http.Request, name string, mtime
 	serveContent(w, r, name, typ, mtime, src, typ == "application/octet-stream")
 }
 
+// ServeGiven serves the bytes of a file another Iridium gave (the far session's, by name) as a
+// file here is served: its type found here from its name and its first bytes (not the type the
+// other says), the sandbox CSP and nosniff; inline only what shows inline here, sandboxed
+// (an SVG's scripts do not run); the rest, HTML and XML among it, downloads.
+func ServeGiven(w http.ResponseWriter, r *http.Request, name string, mtime time.Time, b []byte) {
+	typ := typeByName(name)
+	if typ == "" {
+		typ = http.DetectContentType(b[:min(len(b), 512)])
+	}
+	h := w.Header()
+	h.Set("Cache-Control", "private, no-cache")
+	h.Set("Content-Security-Policy", sandbox)
+	serveContent(w, r, name, typ, mtime, bytes.NewReader(b), r.URL.Query().Has("download") || !inline(typ))
+}
+
 func serveContent(w http.ResponseWriter, r *http.Request, name, typ string, mtime time.Time, src io.ReadSeeker, download bool) {
 	disp := "inline"
 	if download {

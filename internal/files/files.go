@@ -353,12 +353,7 @@ func (s *Service) dimsOf(path string, k sumKey) (int, int) {
 
 // sniff is the file's media type: by its extension, else by its first 512 bytes.
 func sniff(path string) string {
-	ext := strings.ToLower(filepath.Ext(path))
-	t := extTypes[ext]
-	if t == "" {
-		t = mime.TypeByExtension(ext)
-	}
-	if t != "" && t != "application/octet-stream" {
+	if t := typeByName(path); t != "" {
 		return t
 	}
 	f, err := os.Open(path)
@@ -369,6 +364,19 @@ func sniff(path string) string {
 	buf := make([]byte, 512)
 	n, _ := io.ReadFull(f, buf)
 	return http.DetectContentType(buf[:n])
+}
+
+// typeByName is the type a file's name's extension says; "" none.
+func typeByName(name string) string {
+	ext := strings.ToLower(filepath.Ext(name))
+	t := extTypes[ext]
+	if t == "" {
+		t = mime.TypeByExtension(ext)
+	}
+	if t == "application/octet-stream" {
+		return ""
+	}
+	return t
 }
 
 // extTypes are what mime.TypeByExtension may not know on a bare system.
