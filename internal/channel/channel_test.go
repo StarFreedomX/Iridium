@@ -283,6 +283,39 @@ func TestSubscriptions(t *testing.T) {
 	if err := s.SetMemberNick("x", "c", ""); err != nil || s.ShownIn("x", "c") != "RIN-2" {
 		t.Errorf("its own name again: %v %q", err, s.ShownIn("x", "c"))
 	}
+	// A name it chose itself is never taken back, one like those Iridium gives too.
+	if err := s.SetMemberNick("x", "c", "Rin-5"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Leave("x", store.AgentMember("b")); err != nil {
+		t.Fatal(err)
+	}
+	if s.ShownIn("x", "c") != "Rin-5" {
+		t.Errorf("chosen, taken back: %q", s.ShownIn("x", "c"))
+	}
+	if err := s.SetMemberNick("x", "c", ""); err != nil || s.ShownIn("x", "c") != "RIN" {
+		t.Errorf("its own name, free: %v %q", err, s.ShownIn("x", "c"))
+	}
+	if _, err := s.Join("x", "b", nil, ""); err != nil || s.ShownIn("x", "b") != "Rin-2" {
+		t.Fatalf("back again: %v %q", err, s.ShownIn("x", "b"))
+	}
+	// A person's name is taken only where that person is one of the channel's people.
+	s.PeopleNames = func(ch string) []string {
+		if ch == "y" {
+			return []string{"mio"}
+		}
+		return nil
+	}
+	if err := s.SetMemberNick("y", "c", "Mio"); !errors.Is(err, ErrNickTaken) || !strings.Contains(err.Error(), "a person") {
+		t.Errorf("a person's name there: %v", err)
+	}
+	if err := s.SetMemberNick("x", "c", "Mio"); err != nil || s.ShownIn("x", "c") != "Mio" {
+		t.Errorf("a person's name elsewhere: %v %q", err, s.ShownIn("x", "c"))
+	}
+	if err := s.SetMemberNick("x", "c", ""); err != nil {
+		t.Fatal(err)
+	}
+	s.PeopleNames = nil
 	// One another Iridium runs: its name is that one's, none set here; its name in a channel
 	// here is this one's, as anyone's.
 	s.Far = func(id string) (*api.SessionState, bool) {

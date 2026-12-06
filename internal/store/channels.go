@@ -58,8 +58,11 @@ type ChannelMember struct {
 	Triggers string
 	Seen     int64
 	Joined   int64
-	// Nick: an agent's name in this channel (docs/channels.md "称呼"); "" its own name.
-	Nick string
+	// Nick: an agent's name in this channel (docs/channels.md "称呼"); "" its own name. Given:
+	// Iridium gave it ("<name>-2": another went by its name there), to go once that one is free;
+	// one the agent or a person chose is never taken back.
+	Nick  string
+	Given bool
 }
 
 // ChannelMessage is one message of a channel. Kind: "user" (a person's), "said" (an agent's
@@ -411,7 +414,7 @@ func (s *Store) ForgetChannelMessage(channel string, seq int64) error {
 
 // ---- members ----
 
-const memberCols = `channel, member, triggers, seen, joined_at, nick`
+const memberCols = `channel, member, triggers, seen, joined_at, nick, nick_given`
 
 // ChannelMembers are channel's members as written down, in the order they joined; none for a
 // channel nobody has changed (its members are then the default: channel.Service.Members).
@@ -433,7 +436,7 @@ func (s *Store) members(q string, args ...any) ([]ChannelMember, error) {
 	var out []ChannelMember
 	for rows.Next() {
 		var m ChannelMember
-		if err := rows.Scan(&m.Channel, &m.Member, &m.Triggers, &m.Seen, &m.Joined, &m.Nick); err != nil {
+		if err := rows.Scan(&m.Channel, &m.Member, &m.Triggers, &m.Seen, &m.Joined, &m.Nick, &m.Given); err != nil {
 			return nil, err
 		}
 		out = append(out, m)
@@ -446,15 +449,16 @@ func (s *Store) PutChannelMember(m ChannelMember) error {
 	if m.Joined == 0 {
 		m.Joined = now()
 	}
-	_, err := s.db.Exec(`INSERT INTO channel_members (channel, member, triggers, seen, joined_at, nick) VALUES (?, ?, ?, ?, ?, ?)
+	_, err := s.db.Exec(`INSERT INTO channel_members (channel, member, triggers, seen, joined_at, nick, nick_given) VALUES (?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT (channel, member) DO UPDATE SET triggers = excluded.triggers`,
-		m.Channel, m.Member, m.Triggers, m.Seen, m.Joined, m.Nick)
+		m.Channel, m.Member, m.Triggers, m.Seen, m.Joined, m.Nick, m.Given)
 	return err
 }
 
-// SetMemberNick makes nick member's name in channel ("": its own name).
-func (s *Store) SetMemberNick(channel, member, nick string) error {
-	_, err := s.db.Exec(`UPDATE channel_members SET nick = ? WHERE channel = ? AND member = ?`, nick, channel, member)
+// SetMemberNick makes nick member's name in channel ("": its own name); given: Iridium gave it
+// (ChannelMember.Given).
+func (s *Store) SetMemberNick(channel, member, nick string, given bool) error {
+	_, err := s.db.Exec(`UPDATE channel_members SET nick = ?, nick_given = ? WHERE channel = ? AND member = ?`, nick, given && nick != "", channel, member)
 	return err
 }
 

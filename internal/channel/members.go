@@ -91,7 +91,7 @@ func (s *Service) Join(channel, session string, on []api.Trigger, nick string) (
 		if err != nil {
 			return Member{}, err
 		}
-		if other := s.holder(ms, nick, session); other != "" {
+		if other := s.holder(channel, ms, nick, session); other != "" {
 			return Member{}, fmt.Errorf("%q: %s goes by it in this channel: %w", nick, other, ErrNickTaken)
 		}
 		if nick == s.Name(session) {

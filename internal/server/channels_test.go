@@ -1690,11 +1690,13 @@ func TestRemoveAndArchive(t *testing.T) {
 }
 
 // The channel's 归档 (kumo, 2026-11-27): an agent taken out and archived is listed with the
-// members, and one request brings it back: out of the archive, in again under its nick.
+// members, and one request brings it back: out of the archive, in again under the name it was
+// given there (kept while it is still free there).
 func TestArchivedBack(t *testing.T) {
 	t.Parallel()
 	l, ch, second := two(t)
 	var ms api.ChannelMembers
+	l.want(200, "web", "PATCH", "/v1/internal/channels/"+ch+"/members/agent:"+second, map[string]any{"nick": "Kiri"}, nil)
 	l.want(200, "web", "GET", "/v1/internal/channels/"+ch+"/members", nil, &ms)
 	nick := ""
 	for _, m := range ms.Members {
@@ -1703,7 +1705,7 @@ func TestArchivedBack(t *testing.T) {
 		}
 	}
 	l.want(200, "web", "DELETE", "/v1/internal/channels/"+ch+"/members/agent:"+second+"?archive=1", nil, &ms)
-	if len(ms.Archived) != 1 || ms.Archived[0].Session != second || ms.Archived[0].Nick != nick || nick == "" {
+	if len(ms.Archived) != 1 || ms.Archived[0].Session != second || ms.Archived[0].Nick != nick || nick != "Kiri" {
 		t.Fatalf("archived: %+v (nick %q)", ms.Archived, nick)
 	}
 	l.want(403, "agent-in:"+l.agentOf(ch), "POST", "/v1/internal/channels/"+ch+"/archived/agent:"+second, nil, nil)

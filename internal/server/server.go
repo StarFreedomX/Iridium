@@ -231,14 +231,9 @@ func New(cfg config.Config, m *session.Manager, h *hub.Hub, logf func(string, ..
 		}
 		return s.far.Remote(app).Last(id), true
 	}
-	// A name in a channel no person or app goes by: "@kumo" calls one, never both (kumo, 2026-12-06).
-	s.ch.PersonNamed = func(name string) bool {
-		if s.g == nil {
-			return false
-		}
-		_, ok := s.g.Find(name)
-		return ok
-	}
+	// An agent's name in a channel none of its people goes by: "@kumo" calls one, never both
+	// (kumo, 2026-12-06).
+	s.ch.PeopleNames = s.peopleNames
 	m.SetNamed(s.ch.Name)
 	// An agent given "<name>-2" in a channel is told once, at its next input (docs/channels.md "称呼").
 	s.ch.OnTaken = func(t channel.Taken) {

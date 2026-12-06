@@ -3,6 +3,7 @@ package channel
 import (
 	"cmp"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -16,8 +17,8 @@ import (
 // guild.member.nick, its row's nick there; "" its own name), unique in that channel among its
 // members' (agents' and people's, any case). An agent that joins a channel, or whose name
 // changes, where another goes by that name already is given "<name>-2" (-3…) there, and told
-// once (OnTaken); the suffix goes once its name is free there again. It may choose its name in
-// a channel itself (SetMemberNick).
+// once (OnTaken); a name so given (ChannelMember.Given) goes once its name is free there again.
+// It may choose its name in a channel itself (SetMemberNick): that one is never taken back.
 
 // Taken is a name in a channel given an agent because another there goes by its own: Session's
 // agent goes by Nick in Channel, as Other (a member, or "a person") goes by Name there.
@@ -123,9 +124,9 @@ func (s *Service) renamed(session, was string) {
 	for _, ch := range s.Of(session) {
 		ms, _ := s.Members(ch)
 		for _, m := range ms {
-			// The suffix given for the name it had: gone with it.
-			if m.Member == member && m.Nick != "" && (suffixed(m.Nick, was) || strings.EqualFold(m.Nick, m.Name)) {
-				s.setNick(ch, member, "")
+			// The name given for the name it had: gone with it.
+			if m.Member == member && m.Nick != "" && (m.Given || strings.EqualFold(m.Nick, m.Name)) {
+				s.setNick(ch, member, "", false)
 			}
 		}
 		s.settle(ch, session)
@@ -156,29 +157,30 @@ func (s *Service) SetMemberNick(channel, session, nick string) error {
 		return ErrNoMember
 	}
 	if nick != "" {
-		if other := s.holder(ms, nick, session); other != "" {
+		if other := s.holder(channel, ms, nick, session); other != "" {
 			return fmt.Errorf("%q: %s goes by it in this channel: %w", nick, other, ErrNickTaken)
 		}
 		if nick == me.Name {
 			nick = "" // its own name: the default
 		}
 	}
-	if err := s.setNick(channel, member, nick); err != nil {
+	if err := s.setNick(channel, member, nick, false); err != nil {
 		return err
 	}
 	s.settle(channel, session)
 	return nil
 }
 
-// setNick writes member's nick in channel.
-func (s *Service) setNick(channel, member, nick string) error {
+// setNick writes member's nick in channel; given: Iridium gave it.
+func (s *Service) setNick(channel, member, nick string, given bool) error {
 	defer s.changed()
-	return s.st.SetMemberNick(channel, member, nick)
+	return s.st.SetMemberNick(channel, member, nick, given)
 }
 
-// holder is who of ms, besides session's agent, goes by name (any case): a member, or "a person"
-// (a person or an app of this Iridium); "" none. 全体成员 and 全体Agent are always taken.
-func (s *Service) holder(ms []Member, name, session string) string {
+// holder is who of ms (channel's members), besides session's agent, goes by name (any case): an
+// agent member, or "a person" (one of channel's people: PeopleNames); "" none. 全体成员 and
+// 全体Agent are always taken.
+func (s *Service) holder(channel string, ms []Member, name, session string) string {
 	if deliver.Reserved(name) {
 		return "everyone"
 	}
@@ -187,7 +189,7 @@ func (s *Service) holder(ms []Member, name, session string) string {
 			return m.Member
 		}
 	}
-	if s.PersonNamed != nil && s.PersonNamed(name) {
+	if s.PeopleNames != nil && slices.ContainsFunc(s.PeopleNames(channel), func(n string) bool { return strings.EqualFold(n, name) }) {
 		return "a person"
 	}
 	return ""
@@ -210,17 +212,17 @@ func (s *Service) settle(channel, mover string) {
 	}
 	if at >= 0 && ms[at].Name != "" {
 		me := &ms[at]
-		if other := s.holder(ms, me.Called(), mover); other != "" {
+		if other := s.holder(channel, ms, me.Called(), mover); other != "" {
 			nick := me.Name
-			for k := 2; s.holder(ms, nick, mover) != ""; k++ {
+			for k := 2; s.holder(channel, ms, nick, mover) != ""; k++ {
 				nick = me.Name + "-" + strconv.Itoa(k)
 			}
-			if err := s.setNick(channel, me.Member, nick); err != nil {
+			if err := s.setNick(channel, me.Member, nick, true); err != nil {
 				s.logf("channel %s: %s as %s: %v", channel, me.Member, nick, err)
 				return
 			}
 			taken := Taken{Session: mover, Channel: channel, Other: other, Name: me.Called(), Nick: nick}
-			me.Nick = nick
+			me.Nick, me.Given = nick, true
 			if s.OnTaken != nil {
 				s.OnTaken(taken)
 			}
@@ -228,37 +230,23 @@ func (s *Service) settle(channel, mover string) {
 	}
 	for i := range ms {
 		m := &ms[i]
-		if !m.Agent() || m.Name == "" || !suffixed(m.Nick, m.Name) {
+		if !m.Agent() || m.Name == "" || !m.Given {
 			continue
 		}
-		if s.holder(ms, m.Name, m.Session) != "" {
+		if s.holder(channel, ms, m.Name, m.Session) != "" {
 			continue
 		}
-		if err := s.setNick(channel, m.Member, ""); err != nil {
+		if err := s.setNick(channel, m.Member, "", false); err != nil {
 			s.logf("channel %s: %s as %s: %v", channel, m.Member, m.Name, err)
 			continue
 		}
-		m.Nick = ""
+		m.Nick, m.Given = "", false
 	}
-}
-
-// suffixed: nick is name and a number Iridium gave it (settle: "Rin-2").
-func suffixed(nick, name string) bool {
-	if name == "" {
-		return false
-	}
-	l, p := strings.ToLower(nick), strings.ToLower(name)+"-"
-	rest, ok := strings.CutPrefix(l, p)
-	if !ok || rest == "" || rest[0] == '0' {
-		return false
-	}
-	_, err := strconv.Atoi(rest)
-	return err == nil
 }
 
 // Settle settles the names of each channel (the upgrade 0.2.113-names): in each, the agents in
-// the order they joined, a later one given "<name>-2" (-3…) where an earlier one or a person
-// goes by its name; none told.
+// the order they joined, a later one given "<name>-2" (-3…) where an earlier one or one of its
+// people goes by its name; none told.
 func (s *Service) Settle() error {
 	s.nmu.Lock()
 	defer s.nmu.Unlock()
@@ -272,12 +260,12 @@ func (s *Service) Settle() error {
 			if !m.Agent() {
 				continue
 			}
-			if m.Called() != "" && s.holder(before, m.Called(), m.Session) != "" {
+			if m.Called() != "" && s.holder(c.ID, before, m.Called(), m.Session) != "" {
 				nick := m.Name
-				for k := 2; s.holder(before, nick, m.Session) != ""; k++ {
+				for k := 2; s.holder(c.ID, before, nick, m.Session) != ""; k++ {
 					nick = m.Name + "-" + strconv.Itoa(k)
 				}
-				if err := s.setNick(c.ID, m.Member, nick); err != nil {
+				if err := s.setNick(c.ID, m.Member, nick, true); err != nil {
 					return err
 				}
 				m.Nick = nick

@@ -1724,19 +1724,24 @@ func avatarBody(w http.ResponseWriter, r *http.Request) ([]byte, string, bool) {
 // ---- the agents a channel archived ----
 
 // An agent taken out and archived (移出并归档) is remembered by the channel it left, with its
-// nick and what woke it, so its 归档 lists it and one press brings it back to work there (kumo,
+// name there (Nick, as shown; Own, the one it or a person chose there, not one Iridium gave) and what woke it, so its 归档 lists it and one press brings it back to work there (kumo,
 // 2026-11-27): its session out of the archive and in the channel again, in one step.
 
 type archivedMember struct {
 	At   int64         `json:"at"`
 	Nick string        `json:"nick"`
+	Own  string        `json:"own,omitempty"`
 	On   []api.Trigger `json:"on,omitempty"`
 }
 
 func archivedKey(ch, member string) string { return "archived:" + ch + "/" + member }
 
 func (s *Server) keepArchived(ch string, m channel.Member) {
-	b, _ := json.Marshal(archivedMember{At: time.Now().UnixMilli(), Nick: m.Shown(), On: m.On()})
+	a := archivedMember{At: time.Now().UnixMilli(), Nick: m.Shown(), On: m.On()}
+	if !m.Given {
+		a.Own = m.Nick
+	}
+	b, _ := json.Marshal(a)
 	if err := s.st.Keep(archivedKey(ch, m.Member), string(b)); err != nil {
 		s.logf("server: channel %s: keeping %s as archived: %v", ch, m.Member, err)
 	}
@@ -1822,6 +1827,12 @@ func (s *Server) memberRestore(w http.ResponseWriter, r *http.Request) {
 		_ = s.m.ArchiveTree(ctx, id, true) // not back after all: archived as it was
 		s.memberFault(w, err)
 		return
+	}
+	// The name it chose there, back if it is still free there.
+	if a.Own != "" {
+		if err := s.ch.SetMemberNick(ch, id, a.Own); err != nil {
+			s.logf("server: channel %s: %s as %s again: %v", ch, member, a.Own, err)
+		}
 	}
 	if err := s.st.Keep(archivedKey(ch, member), ""); err != nil {
 		s.logf("server: channel %s: forgetting %s as archived: %v", ch, member, err)

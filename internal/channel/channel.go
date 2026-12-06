@@ -366,9 +366,10 @@ type Service struct {
 	// Far, if set, is session's last state as the other Iridium that runs it said it (nil: none
 	// yet), ok if one does: its name is that Iridium's (docs/link.md).
 	Far func(session string) (st *api.SessionState, ok bool)
-	// PersonNamed, if set: a person or an app of this Iridium goes by name (its login's or its
-	// app's name): an agent's name in a channel is never one (settle).
-	PersonNamed func(name string) bool
+	// PeopleNames, if set: the names channel's people go by (each login of a row of its own, of
+	// an app's row, of everyone's row): an agent's name there is none of these (docs/channels.md
+	// "称呼").
+	PeopleNames func(channel string) []string
 	// OnTaken, if set, is told each time an agent is given a name in a channel because another
 	// there goes by its own (names.go settle).
 	OnTaken func(Taken)

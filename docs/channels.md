@@ -26,7 +26,7 @@
 - 称呼（kumo，2026-12-06 定，取代同日早些的“名字 + 全局唯一的称呼 + 叫它 `#2`”，以及 11-16、11-17 的做法）：agent 有三样，照 Satori 的意思用。
   - 用户 ID：`agent:<会话 ID>`，Iridium 给、Iridium 管，用来认它，不给人看。
   - 名字（Satori 的 `user.name`）：agent 自己起，默认空；字母、数字、`_`、`-`，至多 32 个（`agent_names`）。整个 Iridium 里可以重名。Iridium 从不把角色名、模型名、种类名放进去。`PATCH internal/self name=…`（`nick=` 也收，0.2.113 前的写法），人在资料卡里也能改；`""` 是去掉。`user.nick` 不用。它用什么跑的在 `user._data.runs`。
-  - 频道里的名字（Satori 的 `guild.member.nick`，`channel_members.nick`）：默认就是它的名字；在一个频道里和每个成员（agent、人、应用，不分大小写）的显示名都不重。进频道（被邀请、自己加入、`channel.create` 建、`/clear` 接替）或改名后在某个频道撞了名：这个频道里它成了 `<名字>-2`（再撞 `-3`…），只在这个频道；别处照旧。名字以后不撞了，后缀去掉。人和应用的名字按这台的登录名、应用名算（`gate.Find`，不分频道）。它可以自己改在某个频道里的名字：`PATCH internal/channels/<id>/members/self nick=…`，撞了 409 `nick_taken`；`""` 回到默认。人用 `…/members/agent:<会话>` 一样改。
+  - 频道里的名字（Satori 的 `guild.member.nick`，`channel_members.nick`）：默认就是它的名字；在一个频道里和每个成员（agent、人、应用，不分大小写）的显示名都不重。进频道（被邀请、自己加入、`channel.create` 建、`/clear` 接替）或改名后在某个频道撞了名：这个频道里它成了 `<名字>-2`（再撞 `-3`…），只在这个频道；别处照旧。Iridium 给的名字记着是给的（`channel_members.nick_given`），名字以后不撞了就去掉；它自己或人起的（哪怕像 `Rin-2`）从不去掉。人的名字只算这个频道里的人：单列的登录、应用那一行的登录、全体成员那一行的所有登录（`peopleNames`）。它可以自己改在某个频道里的名字：`PATCH internal/channels/<id>/members/self nick=…`，撞了 409 `nick_taken`；`""` 回到默认。人用 `…/members/agent:<会话>` 一样改。移出并归档再找回时，它自己起的频道里的名字还空着就还给它。
   - 撞名时告诉它一次（`<iridium>` 里一行事件）：“In channel <频道名>, <对方> already goes by <名字>; there you are <名字>-2.”，下一行教它怎么在那个频道换名字。
   - 没起名字时，页面显示模型的显示名（`Opus 5.5`，`agents.ModelName`），模型还不知道时是种类名（`Claude`），只是显示，不存成名字（`Shown`）。频道里显示频道里的名字，别处显示它的名字。
   - `<at name="…"/>` 在这个频道里按频道里的名字找（没名字的按显示的）；找到不止一个：拒（422 `no_such_member`），列出它们和 ID。`<at id="agent:<会话>"/>` 照旧能用，不教。人写的 `@名字` 也算（名字里可以有空格和点，取最长的）。给 agent 的成员表 `<member name id/>`、`<author name>`、页面、Satori 都用频道里的名字。成员接口的 `nick` 是频道里的名字，`shown` 是显示的。

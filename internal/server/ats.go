@@ -62,6 +62,18 @@ func (s *Server) persons() []person {
 	return out
 }
 
+// peopleNames are the names channel ch's people go by: each login (persons) of a row of its own,
+// of its app's row or of everyone's row there.
+func (s *Server) peopleNames(ch string) []string {
+	var out []string
+	for _, p := range s.persons() {
+		if s.ch.Has(ch, p.app, p.login) {
+			out = append(out, p.name)
+		}
+	}
+	return out
+}
+
 // sees: p sees channel ch; in: it is one of its people too.
 func (s *Server) personSees(p person, ch api.Session) (sees, in bool) {
 	c := caller{Identity: gate.Identity{App: p.app, Login: p.login, Name: p.name}}
