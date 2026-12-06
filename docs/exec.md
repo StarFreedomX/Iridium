@@ -224,7 +224,7 @@ agent 的 `ir sh`：每条命令一个新进程，不经托管进程，不写文
 - `iridium computer join <地址> [--name <名字>] [--roots a,b] [--no-shell]`：加上或改这一项（`--name` 不给时沿用这一项的，没有就是主机名；没配对过的用配对卡），运行时没跑就起来，然后读运行时的记录说结果：已连接；等对方核对时的配对码；拒绝、名字已被占用、名字不能用（退出码 1，提示换 `--name`）；10 分钟没结果就说“等待中”，接入照样在运行时里继续。agent 不能跑（同 `ir start`），agent 走 `POST /v1/internal/joined`。
 - `iridium computer ls`：每台一行：地址、名字、状态、命令行、文件夹。
 - `iridium computer leave <地址>`：不再接入（运行时断开，TOKEN 留着，再 join 不用配对）。
-- 运行时没跑而服务是单独装的服务器（`iridium install` 写的 `serve`）：先把本机服务器在设置里打开，换成运行时后服务器照旧跑（只看得到 systemd 的命令行，Linux）。
+- 运行时没跑而服务是单独装的服务器（`iridium install` 写的 `serve`）：先把本机服务器在设置里打开，换成运行时后服务器照旧跑，配置文件（`-config`）也沿用。服务的命令行从 systemd 单元、launchd 的 plist、任务计划的 XML 里读；读不出来时一样当它跑着服务器。
 
 **接入码**（kumo，2026-12-04）：一台电脑怎么成为某个人的电脑，不用配对卡。
 
