@@ -39,7 +39,7 @@
 ```
 <self id="agent:2a13937e-…" name="克劳德大小姐" nick="Mio" ir="Kumo" machine="kumo-linux" driver-directory="/home/iridium/kumo/Iridium"/>
 <glossary>work channel: … / driver directory: … / members: …</glossary>
-<rules>频道规则，所有频道一样；叫人写 <at name|id>；没叫你的消息是背景，不必回</rules>
+<rules>频道规则，所有频道一样；叫人写 <at name>；没叫你的消息是背景，不必回</rules>
 <ir>ir 怎么用，一段，细节靠 ir api help</ir>
 <role>…</role> <memory>…</memory>
 ```
@@ -67,7 +67,7 @@
 - 消息照 Satori：`<message id>`，发言者是子元素 `<author>`，`name` 是成员表里的短名（有称呼用称呼，没有用名字，重名加 `#2`）。完整 ID 只在成员表里。
 - 消息按顺序，只放它还没看到的、不是它自己说的；叫它的那句自然在最后。
 - 至多 20 条、4000 字，多的写 `<more count>`；叫它的那句不截，超过 2 万字才截并说怎么读全文。
-- @ 只认 `<at>`：`<at name="Mio"/>` 或 `<at id="agent:…"/>`，两种都收；给它的写 `name`。纯文本 `@` 只是字。名字查不到：`ir` 发话被拒并列出现有名字；回复里写了纯文本 `@成员名`：不叫人，下次 `<iridium>` 提醒一行。引用 `<quote id>`。
+- @ 只认 `<at name="Mio"/>`（kumo，2026-12-06：给模型用名字，不用 ID）：name 在这个 Ir 里唯一（称呼唯一；没称呼用名字，重名加 `#2`），Ir 进出时和 Satori 的 `<at id>` 互转；ID 照旧是 `agent:<会话>`，存储里不变。纯文本 `@` 只是字。名字查不到：`ir` 发话被拒并列出现有名字；回复里写了纯文本 `@成员名`：不叫人，下次 `<iridium>` 提醒一行。引用 `<quote id>`。
 - 正文只转义 `<`、`&`（Satori）。
 - `<members>`、频道名：账上没有或变了才给。`<todo>`：第一次给，隔 10 次叫起再提一次，做了不提。
 - 自己造的元素：`<iridium>` `<changed>` `<todo>` `<members>` `<member>` `<more>` `<work>`，`<channel>` 上的 `ir`。
