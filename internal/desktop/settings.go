@@ -3,6 +3,7 @@ package desktop
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -56,6 +57,13 @@ func Needed() bool {
 // Join puts t's Iridiums in the settings, joined under t's terms (this computer's name there too,
 // when given).
 func Join(t Terms) error {
+	c, _ := loadConfig()
+	own, _ := localAddress()
+	for _, a := range t.Addrs {
+		if l := c.local(); a == own || l != nil && l.URL == a {
+			return ErrOwn
+		}
+	}
 	_, err := updateConfig(func(c *Config) {
 		for _, a := range t.Addrs {
 			s := t.server(a)
@@ -72,6 +80,11 @@ func Join(t Terms) error {
 	})
 	return err
 }
+
+// ErrOwn: the address is this computer's own Iridium; it is this computer, never joined to itself
+// (test instance, 2026-12-07: joined at its own address, the entry was taken as 此电脑 and the
+// join said only 未接入).
+var ErrOwn = errors.New("这是本机自己的 Iridium，不用加入")
 
 // Rejoin asks for the join to address again, its terms as they are: one not paired yet, stopped
 // (declined there, its name refused), pairs again by a card unless it has a join code.
