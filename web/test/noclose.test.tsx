@@ -184,7 +184,7 @@ describe("管理 in the phone's layout", () => {
 describe("管理 on a computer", () => {
   beforeEach(() => (layout(false), had()));
 
-  test("no ×; a press beside it shuts it", async () => {
+  test("no × (kumo, 2026-12-06: none after all); a press beside it shuts it", async () => {
     const shut = vi.fn();
     draw(
       <Window shut={shut}>

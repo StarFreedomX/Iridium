@@ -226,6 +226,16 @@ func (x *Index) GroupFor(cwd string) int64 {
 	return w.ID
 }
 
+// HolderOf is the group a folder cwd is listed under now (the deepest holding it), made none of:
+// 0 if none holds it. cwd at another machine: "<machine>:<path>".
+func (x *Index) HolderOf(cwd string) int64 {
+	ws, err := x.o.Store.Workspaces()
+	if err != nil {
+		return 0
+	}
+	return x.groupOf(cwd, x.rootsOf(ws))
+}
+
 // groupFor makes the group of folder cwd, named as the folder; the one there if it is.
 func (x *Index) groupFor(cwd string) (store.Workspace, error) {
 	cwd = filepath.Clean(cwd)

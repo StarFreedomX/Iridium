@@ -12,7 +12,7 @@
 import { Dialog } from "@base-ui/react/dialog";
 import { useQueryClient } from "@tanstack/react-query";
 import { ChevronLeft, FolderOpen, Link2, PencilLine, Plus, RefreshCw, Server, Trash2, Share2 } from "lucide-react";
-import { useEffect, useLayoutEffect, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useLayoutEffect, useState, type ReactNode } from "react";
 import { useWindowBack } from "./file-window";
 import { api } from "./api/client";
 import type { Agent, App, Computer, ExecAgent, Joined, Login, Need, PendingInvite, Role, ServerLink } from "./api/types.gen";
@@ -250,15 +250,15 @@ export function ManagePage({ tab, theme, setTheme }: { tab: ManageTab; theme: Th
 
   // A detail's way back on a narrow window: its row's owner, else the list.
   const goBack = () => (up ? (setBack(true), setSel(up)) : (setSel(""), setAsked(false)));
-  // No close key (kumo, 2026-12-06): a press beside the window shuts it; in the phone's layout the
-  // blank over the window is a way back too (file-window.tsx).
+  // A press beside the window shuts it too; in the phone's layout the blank over the window is a
+  // way back (file-window.tsx).
   useWindowBack(!wide && at ? goBack : undefined);
   return (
     <div ref={root} className="relative flex min-h-0 flex-1 flex-col">
-      {/* No title at its top left (kumo, 2026-11-27), no close key (kumo, 2026-12-06). Wide: no
-          band of its own over the halves (kumo, 2026-11-27: the top needless). Narrow: the list
-          right at the top; a detail's way back on a low row over it, sliding in with its page
-          (kumo, 2026-12-06: the key back, the row not as tall as before). */}
+      {/* No title at its top left (kumo, 2026-11-27); no close key and no row of keys over the
+          pages (kumo, 2026-12-06: a press beside it shuts it; a row at the top sticks out). Wide:
+          no band of its own over the halves. Narrow: a detail's back key at the left of its own
+          head, its face at the head's right (Head); the list right at the top. */}
       <Dialog.Title className="sr-only">{t("manage.title")}</Dialog.Title>
       {wide ? (
         <div className="grid min-h-0 flex-1 grid-cols-[16rem_minmax(0,1fr)] gap-2">
@@ -267,12 +267,9 @@ export function ManagePage({ tab, theme, setTheme }: { tab: ManageTab; theme: Th
         </div>
       ) : at ? (
         <div key={at} className="g-slide flex min-h-0 flex-1 flex-col" data-dir={back ? "back" : undefined}>
-          <div className={cn(TOP_ROW, "flex items-center px-2")}>
-            <IconKey label={t("nav.back")} onClick={goBack} className="size-8">
-              <ChevronLeft size={17} />
-            </IconKey>
-          </div>
-          <div className="no-bar flex min-h-0 flex-1 flex-col overflow-y-auto px-4 pb-6">{detail}</div>
+          <Inline.Provider value={{ back: goBack }}>
+            <div className="no-bar flex min-h-0 flex-1 flex-col overflow-y-auto px-4 pt-1 pb-6">{detail}</div>
+          </Inline.Provider>
         </div>
       ) : (
         <div className="no-bar min-h-0 flex-1 overflow-y-auto px-3 pb-6" data-dir="back">
@@ -283,8 +280,28 @@ export function ManagePage({ tab, theme, setTheme }: { tab: ManageTab; theme: Th
   );
 }
 
-/** A narrow window's low row at a detail's top: the way back on it, no taller than its key. */
-const TOP_ROW = "h-9 shrink-0 pt-1";
+/** On a narrow window, a detail's way back (to its list or its row's owner), drawn in its head
+ *  (Head, InlineRow). null on a wide one. */
+const Inline = createContext<{ back: () => void } | null>(null);
+
+function BackKey({ back }: { back: () => void }) {
+  return (
+    <IconKey label={t("nav.back")} onClick={back} className="-ml-1.5 size-8 shrink-0">
+      <ChevronLeft size={17} />
+    </IconKey>
+  );
+}
+
+/** For a detail with no Head: its back key on a row of its own. */
+function InlineRow() {
+  const k = useContext(Inline);
+  if (!k) return null;
+  return (
+    <div className="flex h-12 items-center">
+      <BackKey back={k.back} />
+    </div>
+  );
+}
 
 /** A group of the list, its name small and faint over it (成列的对象 get a title; hide: named
  *  for a reader alone, Iridium's one row). Its rows a tree's, as the sidebar's are. */
@@ -348,15 +365,17 @@ function Seen({ online, at }: { online: boolean; at: number }) {
   );
 }
 
-/** The right half's head: the face and the name large, its figures on the same line at the right,
- *  its keys after them. */
+/** The right half's head: the name large, its figures on the same line, its keys after them, the
+ *  face at its right end (kumo, 2026-12-06); on a narrow window the way back before the name. */
 function Head({ face, name, figures, keys }: { face: ReactNode; name: ReactNode; figures?: ReactNode; keys?: ReactNode }) {
+  const k = useContext(Inline);
   return (
     <div className="flex min-h-16 items-center gap-3 pb-3">
-      <span className="grid shrink-0 place-items-center">{face}</span>
+      {k && <BackKey back={k.back} />}
       <span className="min-w-0 flex-1 truncate text-2xl font-semibold">{name}</span>
       {figures && <span className="flex shrink-0 items-center gap-3 text-xs text-ink-3 tabular-nums">{figures}</span>}
       {keys}
+      <span className="grid shrink-0 place-items-center">{face}</span>
     </div>
   );
 }
@@ -394,6 +413,7 @@ function NeedDetail({ c }: { c: Need }) {
   if (c.kind === "app_join") return <PairDetail c={c} />;
   return (
     <div className="@container pt-2">
+      <InlineRow />
       <ConfirmCard c={c} at="terminals" />
     </div>
   );

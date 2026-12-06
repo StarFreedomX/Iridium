@@ -2,6 +2,9 @@
 {{define "channel-open" -}}
 <channel id="{{attr .ID}}"{{if .Name}} name="{{attr .Name}}"{{if .NamedBy}} named-by="{{attr .NamedBy}}"{{end}}{{end}}{{if .Ir}} ir="{{attr .Ir}}"{{end}}>
 {{- end}}
+{{define "guild" -}}
+<guild{{if .ID}} id="{{attr .ID}}" name="{{attr .Name}}"{{end}} folder="{{attr .Folder}}"/>
+{{- end}}
 {{define "members" -}}
 <members>
 {{range .}}<member name="{{attr .Name}}" id="{{attr .ID}}"/>

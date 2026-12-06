@@ -4,7 +4,8 @@
 // pinned, on another unpinned. A folder pinned is above the sessions at its group's root; one
 // dropped on any of those is pinned, last of the pinned. A session or folder dragged keeps the key
 // it was dropped at (Session.order, a folder's mark in the carried "guilds") in place of its last activity: it
-// stays where it was put while those never dragged are still sorted by when they last worked.
+// stays where it was put till its next words (the server then drops its key; kumo, 2026-12-06),
+// while those never dragged are still sorted by when they last worked.
 // With a mouse it is dragged; a finger holds the row (its menu opens), then moves it (touchDrag)
 // (kumo, 2026-11-26: no 上移/下移 in a group's menu).
 import { useSyncExternalStore } from "react";

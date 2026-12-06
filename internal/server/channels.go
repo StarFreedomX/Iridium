@@ -533,8 +533,6 @@ func (s *Server) channelLast(id string, rec *api.LastSaid) (*api.LastSaid, bool)
 func (s *Server) channelListChanged(m channel.Message) {
 	if m.Kind == channel.KindUser || m.Kind == channel.KindSaid {
 		s.listSoon()
-	}
-	if m.Kind == channel.KindUser || m.Kind == channel.KindSaid {
 		s.unreadSoon() // a channel's end moved (unread.go)
 	}
 }
@@ -542,6 +540,13 @@ func (s *Server) channelListChanged(m channel.Message) {
 // channelAdded: message m was just written to its channel. Someone's words in a channel listed
 // with them make the list again, shortly: m's writer may hold a session's lock.
 func (s *Server) channelAdded(m channel.Message) {
+	// Words in a channel dragged to its place: it holds that place no longer, it goes up by them
+	// (kumo, 2026-12-06: a row dragged once stayed below the newer ones for good).
+	if (m.Kind == channel.KindUser || m.Kind == channel.KindSaid) && s.st.Overlay(m.Channel).Order != 0 {
+		if err := s.st.SetOrder(m.Channel, 0); err != nil {
+			s.logf("channel %s: %v", m.Channel, err)
+		}
+	}
 	s.channelListChanged(m)
 	// A line of the channel's own, an agent's error or ask: the subscriptions waiting for it
 	// (subscribe.go).

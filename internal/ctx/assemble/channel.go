@@ -33,13 +33,18 @@ type Msg struct {
 	Left   int
 }
 
+// Guild is the folder group a channel is in as an agent is given it: its id and name ("" in
+// none) and its folder, written as a place is ("host:~/x", "mac:/Users/k/x").
+type Guild struct{ ID, Name, Folder string }
+
 // Channel is what a channel's words (<channel>) say this time (docs/inputs.md "三种话"): the
 // middle layer chose what goes (the ledger); here it is written. Name and Members are given only
 // where the ledger lacks them or they changed ("": none, nil: none), with NamedBy: who gave the
 // name, as the members table names them ("" not known); Ir: the Iridium the channel is on, where
-// that is not the one that runs the agent.
+// that is not the one that runs the agent. Guild is given as Members is (nil: none).
 type Channel struct {
 	ID, Name, NamedBy, Ir string
+	Guild                 *Guild
 	Members               []Member
 	TodoTitle             bool
 	More                  int
@@ -48,9 +53,12 @@ type Channel struct {
 	Pull bool
 }
 
-// ChannelPart is c written: <channel> with its sections members, todo, more, messages.
+// ChannelPart is c written: <channel> with its sections guild, members, todo, more, messages.
 func ChannelPart(c Channel) Part {
 	p := Part{Kind: KindChannel, Open: prompts.Must("channel-open", c), Close: prompts.Must("channel-close", nil)}
+	if c.Guild != nil {
+		p.Sections = append(p.Sections, Section{Name: "guild", Text: prompts.Must("guild", c.Guild)})
+	}
 	if c.Members != nil {
 		p.Sections = append(p.Sections, Section{Name: "members", Text: prompts.Must("members", c.Members)})
 	}
