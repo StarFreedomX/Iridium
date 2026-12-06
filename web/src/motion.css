@@ -321,7 +321,7 @@
    pictures do to the song's DJ beat (otae-c, 2026-12-04): turning round about its upright axis,
    as a coin spun on a table, and on each beat squashed down onto its bottom edge and springing
    up. The turn is transform, the squash scale and translate, which apply after it. About 130 BPM (the beat it waits for is the song's),
-   a turn every four beats. Transform only: nothing around it moves. Only with 娱乐性功能 on
+   a turn every four beats. Transform only: nothing around it moves. Only with 风味装饰 on
    (fun.ts). --- */
 :root[data-fun] .g-wine {
   animation:
@@ -356,7 +356,7 @@
 }
 
 /* --- jeb_: a session or folder so named, its name in a rainbow rolling sideways (otae-c,
-   2026-12-04); only with 娱乐性功能 on (fun.ts). The plain stops first, for a browser that cannot
+   2026-12-04); only with 风味装饰 on (fun.ts). The plain stops first, for a browser that cannot
    go round the hues in oklch (its text would else be clear). --- */
 :root[data-fun] .g-jeb {
   background-image: linear-gradient(90deg, #f43f5e, #f59e0b, #22c55e, #06b6d4, #6366f1, #d946ef, #f43f5e);

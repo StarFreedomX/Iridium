@@ -735,7 +735,7 @@ export const zh = {
   "me.dark": "深色",
   "me.auto": "跟随系统",
   "me.lang": "语言",
-  "me.fun": "娱乐性功能",
+  "me.fun": "风味装饰",
   "me.logout": "退出登录",
   "me.logoutSure": "再次点击以退出",
   "me.zoom": "缩放",

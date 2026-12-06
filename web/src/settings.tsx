@@ -14,13 +14,14 @@ import { CacheTotal } from "./device/total";
 import { ahead as cacheAhead } from "./device/state";
 import { manages as managesApps, useMe } from "./data";
 import { t, useLang } from "./i18n";
-import { LooksKeys, SizeRows } from "./looks";
-import { LangSwitch, type ThemePref } from "./me";
+import { setFun, useFun } from "./fun";
+import { SizeRows } from "./looks";
+import { LangSwitch, ThemeSwitch, type ThemePref } from "./me";
 import { AvatarCrop, Profile } from "./profile";
 import { PublicLine } from "./publicaccess";
 import { go, openManage } from "./route";
 import { useConfirms } from "./store";
-import { IconKey } from "./ui";
+import { IconKey, Switch } from "./ui";
 import { InstallItem, SignOut, UpdateItem } from "./system";
 import { Item } from "./rows";
 
@@ -34,6 +35,7 @@ export function SettingsPage({ theme, setTheme, initial = "main", shown = true }
   const lang = useLang();
   const me = useMe().data;
   const manages = managesApps(me);
+  const fun = useFun();
   const confirms = useConfirms();
   const [page, setPage] = useState<Page>(initial);
   const [picture, setPicture] = useState<string | null>(null);
@@ -69,7 +71,10 @@ export function SettingsPage({ theme, setTheme, initial = "main", shown = true }
         <div className="flex flex-col px-3">
           <Profile onPicture={(url) => (setPicture(url), setPage("crop"))} />
           <Item label={t("me.theme")}>
-            <LooksKeys theme={theme} setTheme={setTheme} />
+            <ThemeSwitch theme={theme} setTheme={setTheme} />
+          </Item>
+          <Item label={t("me.fun")}>
+            <Switch on={fun} onChange={setFun} label={t("me.fun")} />
           </Item>
           <SizeRows Row={Item} />
           <Item label={t("me.lang")}>

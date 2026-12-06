@@ -735,7 +735,7 @@ export const en: Dict = {
   "me.dark": "Dark",
   "me.auto": "System",
   "me.lang": "Language",
-  "me.fun": "Fun features",
+  "me.fun": "Flavor touches",
   "me.logout": "Sign out",
   "me.logoutSure": "Press again to sign out",
   "me.zoom": "Zoom",

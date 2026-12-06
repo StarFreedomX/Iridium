@@ -198,7 +198,7 @@ describe("设置 in the phone's layout (kumo, 2026-12-07: its own page, not 管�
     expect(text).toContain(t("me.theme"));
     expect(text).toContain(t("public.title"));
     expect(popup()!.querySelector(`[aria-label="${t("me.sizeUp")} · ${t("me.sizeStandard")}"]`)).not.toBeNull();
-    expect(popup()!.querySelector(`[aria-label="${t("me.fun")}"][aria-pressed="false"]`)).not.toBeNull();
+    expect(popup()!.querySelector(`[role="switch"][aria-label="${t("me.fun")}"]`)).not.toBeNull();
     await press(band()!);
     expect(shut).toHaveBeenCalledTimes(1);
   });
