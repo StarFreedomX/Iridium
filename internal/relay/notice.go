@@ -148,6 +148,7 @@ func (r *Relay) handle(n session.Notice) {
 			r.greet(n.Session, st, origin)
 		}
 	case session.NoticeUserRecorded:
+		r.closeOpen(n.Session, n.Before, origin)
 		r.userRecorded(n.Session, r.turnOf(n.Session, n.Turn, origin), n.Before, n.After, origin)
 	case session.NoticeWriting:
 		r.writing(n.Session, r.turnOf(n.Session, n.Turn, origin), n.Text, origin)

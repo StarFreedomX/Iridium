@@ -151,25 +151,72 @@ func (r *Relay) settleAt(id, ch string, seq, to int64, origin string) {
 	}
 }
 
+// calls are the tool calls in session id's record in [from, to) as far as its latest page shows:
+// how many, how many of them sent a subagent off, the last one's name. ok: the page reaches from
+// (a turn longer than that page is not counted).
+func (r *Relay) calls(id string, from, to int64) (n, agents int, last string, ok bool) {
+	p, err := r.ss.Messages(id, -1, -1)
+	if err != nil || p.Start > from {
+		return 0, 0, "", false
+	}
+	for _, b := range p.Blocks {
+		line, _, _ := strings.Cut(b.At, ".")
+		at, err := strconv.ParseInt(line, 10, 64)
+		if err == nil && b.Kind == api.BlockKindTool && at >= from && at < to {
+			n++
+			agents += sendsAgent(b.Name)
+			last = b.Name
+		}
+	}
+	return n, agents, last, true
+}
+
 // unwritten: fewer than steps tool calls are in session id's record in [from, to) as far as its
 // latest page shows; a turn longer than that page is taken as written.
 func (r *Relay) unwritten(id string, from, to int64, steps int) bool {
 	if from <= 0 || steps <= 0 {
 		return false
 	}
-	p, err := r.ss.Messages(id, -1, -1)
-	if err != nil || p.Start > from {
-		return false
+	n, _, _, ok := r.calls(id, from, to)
+	return ok && n < steps
+}
+
+// opened is a work a turn left with no end (rest): the message of channel ch that carries it.
+type opened struct {
+	ch  string
+	seq int64
+}
+
+// closeOpen: session id's record went on to line before (its next input is written there): the
+// work its last turn left with no end ends there, its steps the calls its record has by then. A
+// call its agent never writes (Claude's, cut short while it was still being written: the whole
+// message goes) is none of them; a work of no calls left is none, and a message of nothing but it
+// is taken away (kumo, 2026-12-06: 已派出 1 个子代理, opened to nothing).
+func (r *Relay) closeOpen(id string, before int64, origin string) {
+	r.mu.Lock()
+	o, ok := r.open[id]
+	delete(r.open, id)
+	r.mu.Unlock()
+	if !ok || r.log == nil {
+		return
 	}
-	n := 0
-	for _, b := range p.Blocks {
-		line, _, _ := strings.Cut(b.At, ".")
-		at, err := strconv.ParseInt(line, 10, 64)
-		if err == nil && b.Kind == api.BlockKindTool && at >= from && at < to {
-			n++
+	cur, ok := r.log.Get(o.ch, o.seq)
+	if !ok || cur.D.Work == nil || cur.D.Work.Running || cur.D.Work.To != 0 || before < cur.D.Work.From {
+		return
+	}
+	n, agents, last, counted := r.calls(id, cur.D.Work.From, before)
+	if counted && n == 0 && cur.Kind == channel.KindWork {
+		r.gone(o.ch, o.seq, origin)
+		return
+	}
+	if m, ok := r.log.SetWork(o.ch, o.seq, func(w *channel.Work) {
+		if counted {
+			w.Steps, w.Agents, w.Tool = n, agents, last
 		}
+		w.To = before
+	}); ok {
+		r.out.Live("message-updated", m, false, origin)
 	}
-	return n < steps
 }
 
 // userRecorded: id's agent genuinely accepted a user message into its transcript at [before, after).
@@ -372,10 +419,14 @@ func (r *Relay) rest(id, origin string) {
 	// The turn over at a tool call (stopped, interrupted): its agent may write that call to its
 	// record only after, past where it ends now. Then the work's end is left open: the page reads
 	// from its From as many calls as its Steps (kumo, 2026-12-06: a stopped turn's step not shown).
+	// Its next input, once written, is where it ends (closeOpen).
 	to := r.endOf(id)
 	if cur, ok := r.log.Get(st.ch, st.carrier); ok && st.carrier != 0 {
 		if w := cur.D.Work; w != nil && w.Running && w.Tool != "" && r.unwritten(id, w.From, to, w.Steps) {
 			to = -1
+			r.mu.Lock()
+			r.open[id] = opened{st.ch, st.carrier}
+			r.mu.Unlock()
 		}
 	}
 	r.settleAt(id, st.ch, st.carrier, to, origin)

@@ -161,11 +161,13 @@ type Relay struct {
 	stoppedBy sync.Map
 
 	notices notices
-	// held, origin, live: each session's turn as its notices tell it (live.go); the worker's.
+	// held, origin, live: each session's turn as its notices tell it (live.go); open: the work
+	// its last turn left with no end (rest); the worker's.
 	mu     sync.Mutex
 	held   map[string]held
 	origin map[string]string
 	live   map[string]*saying
+	open   map[string]opened
 }
 
 // Deps are the layers the relay is between, and what its words to the agents are made with
@@ -191,7 +193,7 @@ func New(d Deps) *Relay {
 		d.Logf = func(string, ...any) {}
 	}
 	r := &Relay{log: d.Log, ss: d.Sessions, route: d.Route, st: d.Store, out: d.Events, host: d.Host, facts: d.Facts, ledger: d.Ledger, compose: d.Composer, logf: d.Logf,
-		held: map[string]held{}, origin: map[string]string{}, live: map[string]*saying{}}
+		held: map[string]held{}, origin: map[string]string{}, live: map[string]*saying{}, open: map[string]opened{}}
 	if r.facts == nil {
 		r.facts = logFacts{r}
 	}

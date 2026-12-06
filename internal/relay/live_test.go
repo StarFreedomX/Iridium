@@ -244,3 +244,45 @@ func TestLiveCutInUnwrittenToolLeavesEndOpen(t *testing.T) {
 		}
 	}
 }
+
+// A turn cut short while a call was still being written: Claude never writes that message to its
+// record, words or call. Its work's end, left open, is its next input's start, and the calls are
+// what the record has by then: none, and the message is its words alone (kumo, 2026-12-06: 已派出
+// 1 个子代理, opened to nothing); one written after the turn is its step.
+func TestLiveOpenWorkEndsAtNextInput(t *testing.T) {
+	for _, written := range []bool{false, true} {
+		g := newRig(t)
+		g.session("s1", 5)
+		g.channel("c1", 2, "s1")
+		g.called("s1", "t1", "c1", 2)
+		g.notice("s1", "t1", session.Notice{Kind: session.NoticeTurnStart})
+		g.notice("s1", "t1", session.Notice{Kind: session.NoticeMessage, Text: "Reviewing each."})
+		g.notice("s1", "t1", session.Notice{Kind: session.NoticeTool, Tool: "Agent"})
+		g.notice("s1", "t1", session.Notice{Kind: session.NoticeEnded})
+		g.ss.mu.Lock()
+		if written {
+			g.ss.blocks["s1"] = append(g.ss.blocks["s1"], api.Block{At: "50.0", Kind: api.BlockKindTool, Name: "Agent"})
+		}
+		g.ss.blocks["s1"] = append(g.ss.blocks["s1"], api.Block{At: "70.0", Kind: api.BlockKindUser, Text: "next"})
+		g.ss.states["s1"].End = 80
+		g.ss.mu.Unlock()
+		g.notice("s1", "t2", session.Notice{Kind: session.NoticeUserRecorded, Before: 70, After: 80})
+		ms, _ := g.log.List("c1", 0, -1, 10)
+		var said *channel.Message
+		for i := range ms {
+			if ms[i].Text == "Reviewing each." {
+				said = &ms[i]
+			}
+		}
+		if said == nil {
+			t.Fatalf("written %v: no message", written)
+		}
+		w := said.D.Work
+		if w == nil || w.Running || w.From != 50 || w.To != 70 {
+			t.Fatalf("written %v: %+v", written, w)
+		}
+		if written && (w.Steps != 1 || w.Agents != 1 || w.Tool != "Agent") || !written && (w.Steps != 0 || w.Agents != 0 || w.Tool != "") {
+			t.Fatalf("written %v: steps %+v", written, w)
+		}
+	}
+}
