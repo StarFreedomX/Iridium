@@ -590,10 +590,16 @@ func pairerOf(c caller) string {
 }
 
 func (s *Server) answerNeed(w http.ResponseWriter, r *http.Request) {
-	var a api.NeedAnswer
-	if !readJSON(w, r, &a) {
+	// name: a pairing allowed by another name, before 2026-12-06 (a page open since sends it):
+	// taken and not used.
+	var in struct {
+		api.NeedAnswer
+		Name string `json:"name,omitempty"`
+	}
+	if !readJSON(w, r, &in) {
 		return
 	}
+	a := in.NeedAnswer
 	id := r.PathValue("id")
 	c := callerOf(r)
 	// What a person may not give, or an answer that cannot stand, leaves the need waiting for one

@@ -182,7 +182,8 @@ func TestExecPair(t *testing.T) {
 	l.want(403, "agent", "POST", "/v1/internal/needs/"+cf.ID, api.NeedAnswer{Allow: true}, nil)
 	var ans api.NeedReply
 	var raw string
-	if code := l.do("socket", "POST", "/v1/internal/needs/"+cf.ID, api.NeedAnswer{Allow: true}, &raw); code != 200 {
+	// A page from before says the name it allows it by: not used.
+	if code := l.do("socket", "POST", "/v1/internal/needs/"+cf.ID, map[string]any{"allow": true, "name": "other"}, &raw); code != 200 {
 		t.Fatalf("allow: %d %s", code, raw)
 	}
 	json.Unmarshal([]byte(raw), &ans)
