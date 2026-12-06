@@ -131,10 +131,9 @@ type Manager struct {
 	listed      atomic.Pointer[[]api.Session] // the list last published
 	listHeld    bool                          // no build till released (Start's taking up)
 
-	// booting: Start takes up the sessions an earlier daemon hosted; those found ended meanwhile
-	// (ended) are read after (ended0).
-	booting atomic.Bool
-	ended0  []*Hosted
+	// ended0: the sessions an earlier daemon hosted that Start found ended (adopt), read after
+	// it (readEnded).
+	ended0 []*Hosted
 
 	probeMu sync.Mutex
 	probes  map[string]*modelProbe // ProbeModels', by agent and machine
@@ -250,14 +249,12 @@ func (m *Manager) Start() error {
 	hs := m.all()
 	slices.SortFunc(hs, func(a, b *Hosted) int { return strings.Compare(a.id, b.id) })
 	m.holdList() // built once, after them all
-	m.booting.Store(true)
 	for _, h := range hs {
 		h.adoptShown(vis)
 		if err := h.adopt(); err != nil {
 			m.o.Logf("session %s: %v", h.id, err)
 		}
 	}
-	m.booting.Store(false)
 	m.releaseList()
 	m.wg.Add(3)
 	go m.reap()

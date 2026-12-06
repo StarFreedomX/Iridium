@@ -467,7 +467,7 @@ func (h *Hosted) adopt() error {
 	// have, and asking systemd of each took seconds of a restart (2026-12-05).
 	e, _ := hold.ReadExit(h.dir)
 	if e != nil {
-		h.ended(e)
+		h.ended(e, true)
 		return nil
 	}
 	st, err := h.launcher().State(h.m.ctx, h.unit)
@@ -475,7 +475,7 @@ func (h *Hosted) adopt() error {
 		return err
 	}
 	if !st.Exists {
-		h.ended(e)
+		h.ended(e, true)
 		return nil
 	}
 	in := hold.NewInput(h.dir)
@@ -642,13 +642,14 @@ func (h *Hosted) exited(proc int, e *hold.Exit) {
 		in.Close()
 	}
 	h.drv.Detach()
-	h.ended(e)
+	h.ended(e, false)
 	h.logf("agent process %d ended: %s", proc, describe(e))
 }
 
 // ended sets the state of a session whose agent is not running; e: how it ended, if known. An
-// end the daemon did not ask for, other than a clean exit, is an error.
-func (h *Hosted) ended(e *hold.Exit) {
+// end the daemon did not ask for, other than a clean exit, is an error. boot: found ended as
+// this daemon takes up what an earlier one hosted (adopt), not seen ending by this one.
+func (h *Hosted) ended(e *hold.Exit, boot bool) {
 	_, err := os.Stat(filepath.Join(h.dir, fileStop))
 	h.mu.Lock()
 	asked := h.stopAsked || err == nil
@@ -683,7 +684,7 @@ func (h *Hosted) ended(e *hold.Exit) {
 	if !restarting {
 		h.pause()
 	}
-	if h.m.booting.Load() {
+	if boot {
 		// Ended before this daemon: its record read after the daemon serves (Manager.Start),
 		// listed meanwhile as it was last (said.json).
 		h.loadSaid()

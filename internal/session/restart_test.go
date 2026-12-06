@@ -248,6 +248,17 @@ func TestEndedListedAsTheyWereAfterRestart(t *testing.T) {
 		t.Fatalf("no last words before the restart: %+v", before)
 	}
 	r.m.Close()
+	// What said.json keeps, marked: listed so, it was listed from there, not from its record
+	// read again (of the same size, it is not read again at all).
+	path := filepath.Join(r.cfg.StatePath(), "hold", id, fileSaid)
+	var sm saidMeta
+	if b, err := os.ReadFile(path); err != nil || json.Unmarshal(b, &sm) != nil || sm.Last == nil {
+		t.Fatalf("no said.json as it ended: %v %+v", err, sm)
+	}
+	sm.Last.Text = "kept: " + sm.Last.Text
+	if err := writeJSON(path, sm); err != nil {
+		t.Fatal(err)
+	}
 	r.start(r.options())
 	var l []api.Session
 	if err := json.Unmarshal(r.hub.Get("list"), &l); err != nil {
@@ -258,7 +269,7 @@ func TestEndedListedAsTheyWereAfterRestart(t *testing.T) {
 		t.Fatalf("not in the first list: %d rows", len(l))
 	}
 	// Listed by its last words' time (TestListedTimeAfterRestart), not the restart's.
-	if got := l[i]; got.Title != before.Title || got.Last == nil || got.Last.Text != before.Last.Text ||
+	if got := l[i]; got.Title != before.Title || got.Last == nil || got.Last.Text != sm.Last.Text ||
 		got.UpdatedAt < got.Last.At || got.UpdatedAt > before.UpdatedAt {
 		t.Fatalf("first listed as %+v, was %+v", got, before)
 	}
