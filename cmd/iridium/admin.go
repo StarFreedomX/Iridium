@@ -33,7 +33,7 @@ import (
 func installCmd(args []string) int {
 	fs := flag.NewFlagSet("install", flag.ExitOnError)
 	var rf runFlags
-	rf.register(fs)
+	rf.registerOwn(fs) // never a join (iridium computer join)
 	pub := fs.String("public", "", "this computer's Iridium on the internet at this address, through Cloudflare")
 	now := fs.Bool("now", true, "start the service now too")
 	listen := fs.String("listen", "", "the address a config made now listens on (default 127.0.0.1:7810)")
@@ -47,12 +47,8 @@ func installCmd(args []string) int {
 		fmt.Fprintf(os.Stderr, "iridium install: %q is not an option\n", fs.Arg(0))
 		return 2
 	}
-	if _, err := rf.terms(); err != nil {
-		fmt.Fprintf(os.Stderr, "iridium install: %v\n", err)
-		return 2
-	}
-	if rf.noServer && len(rf.joins) == 0 {
-		fmt.Fprintln(os.Stderr, "iridium install: nothing to run: --no-server with no --join")
+	if rf.noServer {
+		fmt.Fprintln(os.Stderr, "iridium install: nothing to run: --no-server (ir start --no-server, iridium computer join)")
 		return 2
 	}
 	if rf.noServer && *pub != "" {

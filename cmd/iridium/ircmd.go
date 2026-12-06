@@ -77,7 +77,7 @@ func runtimeCmd(args []string) (int, bool) {
 	case "status":
 		return statusCmd(args[1:]), true
 	case "serve":
-		return run(args[1:], false), true
+		return run(args[1:]), true
 	}
 	return 0, false
 }

@@ -117,30 +117,10 @@ func gui(o Options) int {
 	// (its public one turned on or off).
 	// A first start runs nothing (kumo, 2026-11-22): the app's page offers this computer's own
 	// Iridium and adding another; nothing runs till one is chosen.
-	first := !configExists()
 	if addr, err := localAddress(); err != nil {
 		logf("local: %v", err)
 	} else if c.local() != nil {
 		if c2, err := updateConfig(func(c *Config) { c.setLocal(addr, false) }); err == nil {
-			c = c2
-		}
-	}
-	// --join: in the list, joined, under the terms given; the first shown on a first start.
-	for i, a := range o.Join.Addrs {
-		s := o.Join.server(a)
-		if c2, err := updateConfig(func(c *Config) {
-			if c.server(a) == nil {
-				c.Servers = append(c.Servers, Server{URL: a})
-			}
-			e := c.server(a)
-			e.Off, e.NoShell, e.Roots = false, s.NoShell, s.Roots
-			if s.Computer != "" {
-				e.Computer = s.Computer
-			}
-			if first && i == 0 && c.local() == nil {
-				c.Current = a
-			}
-		}); err == nil {
 			c = c2
 		}
 	}

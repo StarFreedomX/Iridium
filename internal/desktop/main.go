@@ -2,7 +2,8 @@
 // Iridium's page (at first the one on this computer, which it starts), a tray icon, and this
 // computer joined to the other Iridiums in its list (internal/computer/join).
 // The joins and this computer's Iridium run in the runtime (runtime.go), the window only shows it;
-// with no window (ir serve --join), RunJoins runs the joins alone.
+// A service of before with joins on its command line (iridium serve --join) has them imported into
+// the settings (ImportJoins) and follows those (RunJoins).
 package desktop
 
 import (
@@ -12,8 +13,6 @@ import (
 	"strconv"
 	"time"
 )
-
-const usage = "usage: iridium --join <address> [--name <name>] [--roots <dir>,...] [--no-shell]\n"
 
 // Main is the window, with the tray; it returns when the app quits.
 func Main(o Options) int {

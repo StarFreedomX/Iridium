@@ -2,8 +2,11 @@ package main
 
 import (
 	"flag"
+	"path/filepath"
 	"slices"
 	"testing"
+
+	"github.com/kumoSleeping/iridium/internal/desktop"
 )
 
 func TestJoinArgs(t *testing.T) {
@@ -18,21 +21,49 @@ func TestJoinArgs(t *testing.T) {
 	}
 }
 
-// The options as written into a service come back the same.
-func TestServeArgs(t *testing.T) {
-	in := []string{"--no-server", "--join", "https://a", "--join", "b.example", "--name", "nas", "--roots", "/x", "--no-shell"}
-	var f runFlags
-	fs := flag.NewFlagSet("t", flag.ContinueOnError)
-	f.register(fs)
-	if err := fs.Parse(in); err != nil {
-		t.Fatal(err)
+// A service of before: its --join, --name, --roots, --no-shell are put in the settings once, an
+// entry each (an Iridium there already left as the settings have it); written into a service
+// again, only --no-server is.
+func TestLegacyJoinsImported(t *testing.T) {
+	t.Setenv("IR_APP_CONFIG", filepath.Join(t.TempDir(), "app.json"))
+	parse := func(in string) *runFlags {
+		t.Helper()
+		var f runFlags
+		fs := flag.NewFlagSet("t", flag.ContinueOnError)
+		f.register(fs)
+		if err := fs.Parse(splitWords(in)); err != nil {
+			t.Fatal(err)
+		}
+		return &f
 	}
-	if got := f.serveArgs(); !slices.Equal(got, in) {
+	f := parse("--no-server --join https://a --join b.example --name nas --roots /x --no-shell --agents codex")
+	if got := f.serveArgs(); !slices.Equal(got, []string{"--no-server"}) {
 		t.Fatalf("serveArgs = %q", got)
 	}
-	tm, err := f.terms()
-	if err != nil || !slices.Equal(tm.Addrs, []string{"https://a", "https://b.example"}) || !tm.NoShell {
-		t.Fatalf("terms %+v %v", tm, err)
+	if joins, err := f.importLegacy(); !joins || err != nil {
+		t.Fatalf("import: %v %v", joins, err)
+	}
+	all, _ := desktop.JoinStates()
+	if len(all) != 2 || all[0].URL != "https://a" || all[1].URL != "https://b.example" {
+		t.Fatalf("imported: %+v", all)
+	}
+	for _, s := range all {
+		if s.Name != "nas" || s.Shell || !slices.Equal(s.Roots, []string{"/x"}) {
+			t.Fatalf("imported terms: %+v", s)
+		}
+	}
+	// Changed since (iridium computer join --name), started again with the same line: as changed.
+	if err := desktop.Join(desktop.Terms{Addrs: []string{"https://a"}, Name: "box"}); err != nil {
+		t.Fatal(err)
+	}
+	if joins, err := parse("--no-server --join https://a --name nas").importLegacy(); !joins || err != nil {
+		t.Fatalf("again: %v %v", joins, err)
+	}
+	if st, _, _ := desktop.JoinStatus("https://a"); st.Name != "box" || !st.Shell {
+		t.Fatalf("imported twice: %+v", st)
+	}
+	if joins, _ := parse("").importLegacy(); joins {
+		t.Fatal("no --join: joins")
 	}
 }
 

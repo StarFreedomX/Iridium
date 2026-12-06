@@ -14,15 +14,24 @@ import (
 	"github.com/kumoSleeping/iridium/internal/desktop"
 )
 
-// runFlags are iridium's options (usage): everything is on unless taken off; joins are added.
+// runFlags are serve's options: this computer's Iridium, unless --no-server; and the joins of a
+// service written before 2026-12-04 (legacy).
 type runFlags struct {
 	config   string
 	noServer bool
-	joins    multi
-	name     string
-	roots    string
-	noShell  bool
-	agents   string // --agents of an old service's line: read, followed by nothing
+	legacy   legacyJoins
+}
+
+// legacyJoins are the joins said in words, as services written before 2026-12-04 run serve
+// (iridium serve --no-server --join <address> --name … --roots … --no-shell): read only to be put
+// in the settings once (desktop.ImportJoins), given out by nothing, not in the help. They go
+// once no service of before is left.
+type legacyJoins struct {
+	joins   multi
+	name    string
+	roots   string
+	noShell bool
+	agents  string // nothing now (agents run on Iridium's own computer)
 }
 
 type multi []string
@@ -30,51 +39,56 @@ type multi []string
 func (m *multi) String() string     { return strings.Join(*m, " ") }
 func (m *multi) Set(v string) error { *m = append(*m, v); return nil }
 
-// registerOwn: the options of this computer's own Iridium alone (ir start).
+// registerOwn: the options of this computer's own Iridium alone (ir start, iridium install).
 func (f *runFlags) registerOwn(fs *flag.FlagSet) {
 	fs.StringVar(&f.config, "config", config.DefaultPath(), "this computer's Iridium's config file")
 	fs.BoolVar(&f.noServer, "no-server", false, "no Iridium of this computer's own")
 }
 
-// register: those, and the joins said in words, as services written before 2026-12-04 run it
-// (iridium serve --no-server --join <address> …): read still, given out by nothing now.
+// register: those, and the legacy joins (serve).
 func (f *runFlags) register(fs *flag.FlagSet) {
 	f.registerOwn(fs)
-	fs.Var(&f.joins, "join", "join this Iridium too (repeatable)")
-	fs.StringVar(&f.name, "name", "", "this computer's name there")
-	fs.StringVar(&f.roots, "roots", "", "the only folders they may use, comma-separated")
-	fs.BoolVar(&f.noShell, "no-shell", false, "no command lines from them")
-	fs.StringVar(&f.agents, "agents", "", "nothing now (agents run on Iridium's own computer)")
+	l := &f.legacy
+	fs.Var(&l.joins, "join", "")
+	fs.StringVar(&l.name, "name", "", "")
+	fs.StringVar(&l.roots, "roots", "", "")
+	fs.BoolVar(&l.noShell, "no-shell", false, "")
+	fs.StringVar(&l.agents, "agents", "", "")
 }
 
 // serveArgs are the options again, as serve's arguments in a service (install): the config file
-// apart (the service writes it itself).
+// apart (the service writes it itself); never a join (iridium computer join).
 func (f *runFlags) serveArgs() []string {
-	var a []string
 	if f.noServer {
-		a = append(a, "--no-server")
+		return []string{"--no-server"}
 	}
-	for _, j := range f.joins {
-		a = append(a, "--join", j)
-	}
-	for _, kv := range [][2]string{{"--name", f.name}, {"--roots", f.roots}} {
-		if kv[1] != "" {
-			a = append(a, kv[0], kv[1])
-		}
-	}
-	if f.noShell {
-		a = append(a, "--no-shell")
-	}
-	return a
+	return nil
 }
 
-func (f *runFlags) terms() (desktop.Terms, error) {
-	return desktop.ParseTerms(f.joins, f.name, f.roots, f.noShell)
+// importLegacy puts the legacy joins in the settings, once (those there already as they are);
+// it says so in the log. Any: the joins are followed in this process (desktop.RunJoins).
+func (f *runFlags) importLegacy() (bool, error) {
+	l := f.legacy
+	if len(l.joins) == 0 {
+		return false, nil
+	}
+	t, err := desktop.ParseTerms(l.joins, l.name, l.roots, l.noShell)
+	if err != nil {
+		return false, err
+	}
+	added, err := desktop.ImportJoins(t)
+	if err != nil {
+		return false, err
+	}
+	if len(added) > 0 {
+		log.Printf("joins: %s put in the settings from this service's --join (read once; iridium computer ls, ir start writes the service anew)", strings.Join(added, ", "))
+	}
+	return true, nil
 }
 
-// run is iridium with its options: the window where window (and it is not taken away), else
-// this computer's Iridium in this process (unless --no-server) and the joins beside it.
-func run(args []string, window bool) int {
+// run is iridium serve: this computer's Iridium in this process (unless --no-server); a service
+// of before with joins on its command line, those beside it, as the settings have them now.
+func run(args []string) int {
 	var f runFlags
 	fs := flag.NewFlagSet("iridium", flag.ContinueOnError)
 	f.register(fs)
@@ -86,22 +100,16 @@ func run(args []string, window bool) int {
 		fmt.Fprintf(os.Stderr, "iridium: %q is not an option\n\n%s", fs.Arg(0), usage)
 		return 2
 	}
-	t, err := f.terms()
+	joins, err := f.importLegacy()
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "iridium: %v\n", err)
 		return 2
 	}
-	if window {
-		if f.config != config.DefaultPath() {
-			os.Setenv("IRIDIUM_CONFIG", f.config) // the window's own Iridium (internal/desktop local.go)
-		}
-		return desktop.Main(desktop.Options{NoServer: f.noServer, Join: t})
-	}
-	if f.noServer && len(t.Addrs) == 0 {
-		fmt.Fprint(os.Stderr, "iridium: nothing to run: --no-server with no --join\n\n"+usage)
+	if f.noServer && !joins {
+		fmt.Fprint(os.Stderr, "iridium: nothing to run: --no-server (ir start --no-server, iridium computer join)\n\n"+usage)
 		return 2
 	}
-	if len(t.Addrs) == 0 {
+	if !joins {
 		return serve(f.config)
 	}
 	// Joins beside (or instead of) this computer's Iridium: they end when it does. With no server
@@ -111,9 +119,7 @@ func run(args []string, window bool) int {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		if err := desktop.RunJoins(ctx, t, f.noServer, log.Printf); err != nil {
-			log.Print(err)
-		}
+		desktop.RunJoins(ctx, f.noServer, log.Printf)
 	}()
 	code := 0
 	if f.noServer {

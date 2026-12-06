@@ -105,7 +105,7 @@ func main() {
 	case "version", "--version":
 		os.Exit(versionCmd())
 	case "headless":
-		os.Exit(run(append([]string{"--no-server"}, joinArgs(args[1:])...), false))
+		os.Exit(run(append([]string{"--no-server"}, joinArgs(args[1:])...)))
 	}
 	fmt.Fprint(os.Stderr, usage)
 	os.Exit(2)
