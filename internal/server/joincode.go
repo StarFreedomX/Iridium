@@ -4,15 +4,12 @@ import (
 	"cmp"
 	"crypto/rand"
 	"encoding/base32"
-	"encoding/json"
 	"errors"
 	"net/http"
-	"strconv"
 	"sync"
 	"time"
 
 	"github.com/kumoSleeping/iridium/internal/api"
-	"github.com/kumoSleeping/iridium/internal/gate"
 )
 
 // A join code (docs/exec.md "接入码"; kumo, 2026-12-04): how a computer comes in as a person's
@@ -88,8 +85,8 @@ func (s *Server) joinCodeMake(w http.ResponseWriter, r *http.Request) {
 }
 
 // pairByCode pairs computer m at once by its join code (taken out of m), with nobody asked: the
-// code's owner's. The same machine joining again is the computer it was (its TOKEN renewed);
-// a name another has, a name of its own. The request to ask after, as any pairing's.
+// code's owner's, a new app by the name it asked by (pairAsk found it free). The request to ask
+// after, as any pairing's.
 func (s *Server) pairByCode(w http.ResponseWriter, m api.PairRequest, source string, now time.Time) {
 	code := m.JoinCode
 	m.JoinCode = ""
@@ -102,19 +99,7 @@ func (s *Server) pairByCode(w http.ResponseWriter, m api.PairRequest, source str
 		refuse(w, http.StatusForbidden, "bad_code", "the join code is used, expired or not one: get a new line from the page")
 		return
 	}
-	nd := api.Need{Kind: api.NeedAppJoin, Name: m.Name, Pair: &m}
-	if was, ok := s.sameMachine(owner, m.MachineID); ok {
-		a := s.appOf(was)
-		nd.Kind, nd.Name, nd.App = api.NeedAppUpdate, was.Name, &a
-	} else {
-		name, err := s.freeName(m.Name)
-		if err != nil {
-			s.gateDone(w, err)
-			return
-		}
-		nd.Name, m.Name = name, name
-	}
-	tok, err := s.pairAllowed(nd, api.NeedAnswer{Allow: true}, owner)
+	tok, err := s.pairAllowed(api.Need{Kind: api.NeedAppJoin, Name: m.Name, Pair: &m}, owner)
 	if err != nil {
 		s.gateDone(w, err)
 		return
@@ -127,45 +112,4 @@ func (s *Server) pairByCode(w http.ResponseWriter, m api.PairRequest, source str
 	ps.mu.Unlock()
 	s.logf("server: %s (%s, %s) joined by a code as %s's computer %s", m.Name, m.OS, source, cmp.Or(owner, "nobody"), tok.App.ID)
 	reply(w, http.StatusOK, api.Pairing{Request: req})
-}
-
-// sameMachine is the computer owner has already that is machine (its hello's machine id), if any.
-func (s *Server) sameMachine(owner, machine string) (gate.EndpointInfo, bool) {
-	if machine == "" || s.st == nil {
-		return gate.EndpointInfo{}, false
-	}
-	rows, err := s.st.Machines()
-	if err != nil {
-		return gate.EndpointInfo{}, false
-	}
-	for _, r := range rows {
-		var k keptComputer
-		if json.Unmarshal(r.Info, &k) != nil || k.MachineID != machine {
-			continue
-		}
-		if info, ok := s.gate().Endpoint(r.Terminal); ok && s.isComputer(info) && info.Owner == owner {
-			return info, true
-		}
-	}
-	return gate.EndpointInfo{}, false
-}
-
-// freeName is name, or name with a number after it, as no app is called yet.
-func (s *Server) freeName(name string) (string, error) {
-	n := name
-	for i := 2; ; i++ {
-		_, err := s.gate().CheckName(n)
-		if err == nil {
-			return n, nil
-		}
-		if !errors.Is(err, gate.ErrNameTaken) || i > 50 {
-			return "", err
-		}
-		base := []rune(name)
-		tail := "-" + strconv.Itoa(i)
-		if len(base)+len(tail) > gate.MaxNameLen {
-			base = base[:gate.MaxNameLen-len(tail)]
-		}
-		n = string(base) + tail
-	}
 }

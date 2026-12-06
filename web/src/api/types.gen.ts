@@ -1295,8 +1295,7 @@ export interface Token {
  * NeedKind is what a Need waits for a person to decide.
  */
 export type NeedKind = string;
-export const NeedAppJoin: NeedKind = "app_join"; // an app asks to pair
-export const NeedAppUpdate: NeedKind = "app_update"; // an app asks to pair by the name of one there: a new TOKEN for it
+export const NeedAppJoin: NeedKind = "app_join"; // an app asks to pair (by a name no app has: docs/api.md)
 export const NeedLoginJoin: NeedKind = "login_join"; // a login an app spoke as the first time
 export const NeedInvite: NeedKind = "invite"; // an agent's ir invite
 export const NeedSecretSet: NeedKind = "secret_set"; // an agent's ir secret set: a person types the value
@@ -1333,7 +1332,7 @@ export interface Need {
   kind: NeedKind;
   /**
    * Name: the invite's name; secret_set: the secret's; app_join: the name the app asks for;
-   * app_update: the app's; login_join: the login's.
+   * login_join: the login's.
    */
   name?: string;
   asker: string; // who asked (the app or login, or 主机)
@@ -1354,7 +1353,7 @@ export interface Need {
   command?: string;
   always?: boolean;
   /**
-   * app_join, app_update: the code both sides show, and what the app says of itself.
+   * app_join: the code both sides show, and what the app says of itself.
    */
   code?: string;
   pair?: PairRequest;
@@ -1366,8 +1365,7 @@ export interface Need {
   shell?: boolean;
   path?: string;
   /**
-   * App: app_update, the app by that name now (its system, last seen, whether online: an update
-   * while it is online may be someone else's); login_join: the app asking.
+   * App: login_join, app_token: the app asking, the app whose TOKEN.
    */
   app?: App;
   /**
@@ -1417,11 +1415,7 @@ export interface NeedAnswer {
    */
   forSession?: boolean;
   /**
-   * Name: app_join, app_update allowed as a new app by this name in place of the one asked for.
-   */
-  name?: string;
-  /**
-   * Offered: app_join, app_update of another Iridium that said where it is (PairRequest.Back):
+   * Offered: app_join of another Iridium that said where it is (PairRequest.Back):
    * what this Iridium offers there in turn (docs/link.md "双向"); none: nothing offered, linked
    * back all the same.
    */

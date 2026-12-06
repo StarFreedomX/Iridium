@@ -428,18 +428,14 @@ function PairDetail({ c }: { c: Need }) {
   // "双向"), offering the kinds of agent chosen here; none chosen, linked all the same.
   const back = m?.type === "iridium" && !!m.back;
   const { chosen, rows: offerRows } = useOffers();
-  // Another Iridium: what it is called here, chosen here (docs/link.md "名字"); none, the name it asked by.
-  const peer = m?.type === "iridium";
-  const named = useLinkName(c.name ?? "", FIELD_BOX);
   const answer = async (allow: boolean) => {
     setBusy(allow ? "allow" : "deny");
     try {
-      const name = allow && peer ? named.name : "";
-      const r = await api.answerConfirm(c.id, allow, allow && (back || name) ? { ...(name ? { name } : {}), ...(back ? { offered: chosen } : {}) } : undefined);
+      const r = await api.answerConfirm(c.id, allow, allow && back ? { offered: chosen } : undefined);
       if (r.state === "failed") toast(t("err.confirm"), { error: true, description: r.error });
       else toast(allow ? t("confirm.pairDone", { name: r.name ?? c.name ?? "" }) : t("toast.denied"));
     } catch (e) {
-      if (!named.refused(e)) toast(t("err.confirm"), { error: true, description: errText(e) });
+      toast(t("err.confirm"), { error: true, description: errText(e) });
     } finally {
       setBusy("");
     }
@@ -460,12 +456,6 @@ function PairDetail({ c }: { c: Need }) {
         <Field label={t("manage.pairCode")}>
           <span className="font-mono text-2xl font-semibold tracking-[0.3em] text-ink tabular-nums">{c.code}</span>
         </Field>
-        {peer && (
-          <>
-            <Field label={t("term.name")}>{named.input}</Field>
-            <div className="px-2">{named.said}</div>
-          </>
-        )}
         {m?.login && <Field label={t("manage.logins")}>{m.login.name || m.login.id}</Field>}
         {/* What another Iridium offers (docs/link.md): its logins, approved with it. */}
         {!!m?.logins?.length && (

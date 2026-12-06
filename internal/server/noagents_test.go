@@ -42,11 +42,10 @@ func TestComputerCarriesNoAgents(t *testing.T) {
 	if len(nd.Pair.Agents) != 0 {
 		t.Fatalf("the agents it says it has, taken: %+v", nd.Pair.Agents)
 	}
-	// Allowed by another name.
-	l.want(200, "socket", "POST", "/v1/internal/needs/"+nd.ID, api.NeedAnswer{Allow: true, Name: "lab-pc"}, nil)
+	l.want(200, "socket", "POST", "/v1/internal/needs/"+nd.ID, api.NeedAnswer{Allow: true}, nil)
 	var as api.Apps
 	l.want(200, "socket", "GET", "/v1/internal/apps", nil, &as)
-	if i := slices.IndexFunc(as.Apps, func(a api.App) bool { return a.Name == "lab-pc" }); i < 0 {
+	if i := slices.IndexFunc(as.Apps, func(a api.App) bool { return a.Name == "lab" }); i < 0 {
 		t.Fatalf("the computer listed: %+v", as.Apps)
 	}
 	// On the host: no agents; said to be on Iridium's machine, its home another user's or Iridium's.

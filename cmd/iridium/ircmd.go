@@ -10,6 +10,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"syscall"
 	"time"
 
@@ -76,7 +77,7 @@ func runtimeCmd(args []string) (int, bool) {
 	case "status":
 		return statusCmd(args[1:]), true
 	case "serve":
-		return run(args[1:], false), true
+		return run(args[1:]), true
 	}
 	return 0, false
 }
@@ -203,43 +204,6 @@ func serverCmd(args []string) int {
 	return applied("server", config.DefaultPath())
 }
 
-// computerCmd is ir computer <address> <code> [--proxy]: what the line a person's own page gives
-// ends in (docs/exec.md "接入码"), not a command of its own in the help. This computer joins that
-// Iridium as the code's maker's computer: kept in the settings, ir started if it is not (with no
-// Iridium of its own when it never ran here). A person runs it, never an agent.
-func computerCmd(args []string) int {
-	if refuseAgent("computer") {
-		return 2
-	}
-	fs := flag.NewFlagSet("ir computer", flag.ContinueOnError)
-	cfg := fs.String("config", config.DefaultPath(), "this computer's Iridium's config file")
-	proxy := fs.Bool("proxy", false, "fetch iridium through that Iridium, not from GitHub")
-	fs.Usage = func() {}
-	var pos []string
-	for rest := args; ; {
-		if err := fs.Parse(rest); err != nil {
-			return 2
-		}
-		if fs.NArg() == 0 {
-			break
-		}
-		pos, rest = append(pos, fs.Arg(0)), fs.Args()[1:]
-	}
-	if len(pos) != 2 {
-		fmt.Fprintln(os.Stderr, "ir computer: 这一行从网页上复制：管理 › 自己 › 添加电脑")
-		return 2
-	}
-	t, err := desktop.ParseTerms(pos[:1], "", "", false)
-	if err != nil {
-		return failedCmd("computer", err)
-	}
-	t.Code, t.Proxy = pos[1], *proxy
-	if err := desktop.Join(t); err != nil {
-		return failedCmd("computer", err)
-	}
-	return applied("computer", *cfg)
-}
-
 // applied: the runtime takes the settings at once; one not running is started; with nothing left
 // for it (no Iridium of this computer's own, none joined) the service is taken away.
 func applied(cmd, cfg string) int {
@@ -253,13 +217,7 @@ func applied(cmd, cfg string) int {
 		return 0
 	}
 	if _, ok := desktop.RuntimeRecord(); !ok {
-		home, _ := os.UserHomeDir()
-		prefix := filepath.Join(home, ".local", "opt", "iridium")
-		bin := filepath.Join(home, ".local", "bin")
-		if d := os.Getenv("LOCALAPPDATA"); d != "" && filepath.Separator == '\\' {
-			prefix, bin = filepath.Join(d, "Iridium"), filepath.Join(d, "Iridium")
-		}
-		if err := startRuntime(cfg, "iridium", prefix, bin); err != nil {
+		if err := ensureRuntime(cfg); err != nil {
 			return failedCmd(cmd, err)
 		}
 	} else {
@@ -267,6 +225,27 @@ func applied(cmd, cfg string) int {
 	}
 	printStatus(cfg, "iridium")
 	return 0
+}
+
+// ensureRuntime has the runtime running, as the user's service: started if it is not. A server
+// installed alone (iridium install: its service runs serve) goes on under the runtime that takes
+// its service's place, as this computer's own Iridium.
+func ensureRuntime(cfg string) error {
+	if _, ok := desktop.RuntimeRecord(); ok {
+		return nil
+	}
+	if s := install.Look("iridium"); strings.Contains(s.Command, " serve") && !strings.Contains(s.Command, "--no-server") && !desktop.ServerOn() {
+		if err := desktop.SetServer(true); err != nil {
+			return err
+		}
+	}
+	home, _ := os.UserHomeDir()
+	prefix := filepath.Join(home, ".local", "opt", "iridium")
+	bin := filepath.Join(home, ".local", "bin")
+	if d := os.Getenv("LOCALAPPDATA"); d != "" && filepath.Separator == '\\' {
+		prefix, bin = filepath.Join(d, "Iridium"), filepath.Join(d, "Iridium")
+	}
+	return startRuntime(cfg, "iridium", prefix, bin)
 }
 
 func failedCmd(cmd string, err error) int {

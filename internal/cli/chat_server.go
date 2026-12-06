@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	irjoin "github.com/kumoSleeping/iridium/internal/join"
+	irjoin "github.com/kumoSleeping/iridium/internal/computer/join"
 )
 
 // The chat and another Iridium (docs/web.md "命令行"): with no Iridium of this computer's own to

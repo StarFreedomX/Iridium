@@ -137,9 +137,9 @@ func TestPairLimits(t *testing.T) {
 	}
 }
 
-// An executor with no TOKEN asks to pair past the gate; the person at the host sees the code and
-// allows it by another name (an app has its name: no name is made up); the executor alone gets the
-// TOKEN, once, as a new app. Denied, it hears so.
+// An executor with no TOKEN asks to pair past the gate: by a name an app has, refused at once
+// (409 name_taken, no card); by its own, the person at the host sees the code and allows it; the
+// executor alone gets the TOKEN, once, as a new app. Denied, it hears so.
 func TestExecPair(t *testing.T) {
 	t.Parallel()
 	l := startWith(t, func(s *Server, _ config.Config, _ string) { s.Remote = &remote.Hub{}; s.WatchMachines() })
@@ -150,6 +150,15 @@ func TestExecPair(t *testing.T) {
 	old := l.newApp("home-pc")
 
 	hello := api.PairRequest{Name: "home-pc", OS: "windows", Arch: "x64", Program: "dsh-remote-iridium 0.1.0", Agents: []api.ExecAgent{{Agent: "dsh", Version: "0.2.2"}}, AgentShell: true}
+	var taken api.Error
+	if code := l.public("POST", "/v1/internal/pair", "", hello, &taken); code != 409 || taken.Code != "name_taken" || taken.NameError != "taken" {
+		t.Fatalf("a taken name: %d %+v", code, taken)
+	}
+	var ns api.Needs
+	if l.want(200, "socket", "GET", "/v1/internal/needs", nil, &ns); len(ns.Pending) != 0 {
+		t.Fatalf("a card for a taken name: %+v", ns.Pending)
+	}
+	hello.Name = "home-pc-2"
 	var p api.Pairing
 	if code := l.public("POST", "/v1/internal/pair", "", hello, &p); code != 200 || len(p.Code) != 4 || len(p.Request) != 32 {
 		t.Fatalf("pair: %d %+v", code, p)
@@ -165,20 +174,15 @@ func TestExecPair(t *testing.T) {
 		t.Fatalf("the old door: %d", code)
 	}
 	cf := l.pending()
-	if cf.Kind != api.NeedAppUpdate || cf.Code != p.Code || cf.App == nil || cf.App.ID != old.App.ID || cf.Pair == nil || cf.Pair.Type != "computer" ||
+	if cf.Kind != api.NeedAppJoin || cf.Name != "home-pc-2" || cf.Code != p.Code || cf.App != nil || cf.Pair == nil || cf.Pair.Type != "computer" ||
 		cf.Pair.OS != "windows" || len(cf.Pair.Agents) != 0 || cf.Pair.Shell == nil || !*cf.Pair.Shell || cf.Pair.AgentShell {
 		t.Fatalf("the card: %+v %+v", cf, cf.Pair)
 	}
-	// An agent may not answer; the person at the host allows it, by a free name.
-	l.want(403, "agent", "POST", "/v1/internal/needs/"+cf.ID, api.NeedAnswer{Allow: true, Name: "home-pc-2"}, nil)
-	var bad api.Error
-	l.want(422, "socket", "POST", "/v1/internal/needs/"+cf.ID, api.NeedAnswer{Allow: true, Name: "主机"}, &bad)
-	if bad.Code != "bad_name" {
-		t.Fatalf("renamed to a reserved name: %+v", bad)
-	}
+	// An agent may not answer; the person at the host allows it.
+	l.want(403, "agent", "POST", "/v1/internal/needs/"+cf.ID, api.NeedAnswer{Allow: true}, nil)
 	var ans api.NeedReply
 	var raw string
-	if code := l.do("socket", "POST", "/v1/internal/needs/"+cf.ID, api.NeedAnswer{Allow: true, Name: "home-pc-2"}, &raw); code != 200 {
+	if code := l.do("socket", "POST", "/v1/internal/needs/"+cf.ID, api.NeedAnswer{Allow: true}, &raw); code != 200 {
 		t.Fatalf("allow: %d %s", code, raw)
 	}
 	json.Unmarshal([]byte(raw), &ans)
@@ -313,70 +317,49 @@ func TestExecPair(t *testing.T) {
 
 }
 
-// An app by a name there already: the person updates that one (the same app, a new TOKEN, the old
-// one void, its usage as it was), or allows it by another name. What an older app wants is read
-// and dropped; an app is a guest, as every one is.
-func TestUpdatePairing(t *testing.T) {
+// The name is the asker's (kumo, 2026-12-06): one an app has (in any case) is refused at once, 409
+// name_taken, nothing asked and nothing updated: the app by that name keeps its TOKEN; one that may
+// not be, 422 bad_name. What an older app wants is read and dropped; an app is a guest, as every
+// one is.
+func TestPairNameTaken(t *testing.T) {
 	t.Parallel()
 	l := start(t)
 	l.want(200, "socket", "PUT", "/v1/internal/public", api.SetPublic{Origin: "https://ir.example.com"}, nil)
-	ask := func(name string, wants string) (api.Pairing, api.Need) {
-		t.Helper()
-		code, p, e := l.pairFrom("", api.PairRequest{Name: name, Type: "bot", Program: "my-bot 1.0", Wants: json.RawMessage(wants)})
-		if code != 200 {
-			t.Fatalf("pair: %d %+v", code, e)
-		}
-		return p, l.pending()
+	code, p, e := l.pairFrom("", api.PairRequest{Name: "helper", Type: "bot", Program: "my-bot 1.0", Wants: json.RawMessage(`{"agents":["codex","pi"],"scope":["home-pc:/work"]}`)})
+	if code != 200 {
+		t.Fatalf("pair: %d %+v", code, e)
 	}
-	token := func(p api.Pairing) string {
-		t.Helper()
-		var st api.PairState
-		if l.public("GET", "/v1/internal/pair/"+p.Request, "", nil, &st); st.Status != "allowed" || !strings.HasPrefix(st.Token, "ir_") {
-			t.Fatalf("allowed: %+v", st)
-		}
-		return st.Token
-	}
-	p, cf := ask("helper", `{"agents":["codex","pi"],"scope":["home-pc:/work"]}`)
+	cf := l.pending()
 	if cf.Kind != api.NeedAppJoin || cf.Pair.Type != "bot" || cf.Pair.Program != "my-bot 1.0" || cf.Pair.Wants != nil {
 		t.Fatalf("the card: %+v %+v", cf, cf.Pair)
 	}
 	l.want(200, "socket", "POST", "/v1/internal/needs/"+cf.ID, api.NeedAnswer{Allow: true}, nil)
-	first := token(p)
+	var st api.PairState
+	if l.public("GET", "/v1/internal/pair/"+p.Request, "", nil, &st); st.Status != "allowed" || !strings.HasPrefix(st.Token, "ir_") {
+		t.Fatalf("allowed: %+v", st)
+	}
 	var me api.Me
-	if code := l.public("GET", "/v1/internal/me", first, nil, &me); code != 200 || me.Name != "helper" || !me.Guest {
+	if code := l.public("GET", "/v1/internal/me", st.Token, nil, &me); code != 200 || me.Name != "helper" || !me.Guest {
 		t.Fatalf("the app: %d %+v", code, me)
 	}
-	id := me.ID
-	// Again by the same name: an update; allowed, the same app, a new TOKEN, the old one void.
-	p, cf = ask("helper", "")
-	if cf.Kind != api.NeedAppUpdate || cf.App == nil || cf.App.ID != id {
-		t.Fatalf("the update's card: %+v", cf)
+	for name, want := range map[string]struct {
+		code int
+		err  string
+	}{"helper": {409, "name_taken"}, "HELPER": {409, "name_taken"}, "主机": {422, "bad_name"}, "": {422, "bad_name"}} {
+		code, _, e := l.pairFrom("", api.PairRequest{Name: name, Type: "bot"})
+		if code != want.code || e.Code != want.err {
+			t.Errorf("by %q: %d %+v, want %d %s", name, code, e, want.code, want.err)
+		}
 	}
-	l.want(200, "socket", "POST", "/v1/internal/needs/"+cf.ID, api.NeedAnswer{Allow: true}, nil)
-	second := token(p)
-	me = api.Me{}
-	if code := l.public("GET", "/v1/internal/me", second, nil, &me); code != 200 || me.ID != id || me.Name != "helper" || !me.Guest {
-		t.Fatalf("updated: %d %+v", code, me)
+	var ns api.Needs
+	if l.want(200, "socket", "GET", "/v1/internal/needs", nil, &ns); len(ns.Pending) != 0 {
+		t.Fatalf("asked by a taken name: %+v", ns.Pending)
 	}
-	if code := l.public("GET", "/v1/internal/me", first, nil, nil); code != 401 {
-		t.Fatalf("the old TOKEN: %d", code)
-	}
-
-	// Allowed by another name: a new app; by one taken, refused and still waiting.
-	p, cf = ask("helper", "")
-	var e api.Error
-	if l.want(422, "socket", "POST", "/v1/internal/needs/"+cf.ID, api.NeedAnswer{Allow: true, Name: "HELPER"}, &e); e.NameError != "taken" {
-		t.Fatalf("a taken name: %+v", e)
-	}
-	l.want(200, "socket", "POST", "/v1/internal/needs/"+cf.ID, api.NeedAnswer{Allow: true, Name: "helper2"}, nil)
-	if l.public("GET", "/v1/internal/me", token(p), nil, &me); me.Name != "helper2" || me.ID == id {
-		t.Fatalf("by another name: %+v", me)
-	}
-	if code := l.public("GET", "/v1/internal/me", second, nil, nil); code != 200 {
-		t.Fatalf("the one by the name: %d", code)
+	if code := l.public("GET", "/v1/internal/me", st.Token, nil, nil); code != 200 {
+		t.Fatalf("the app by the name, its TOKEN: %d", code)
 	}
 	// No permissions to ask for any more.
-	l.want(404, second, "PUT", "/v1/internal/me/perms", map[string]any{}, nil)
+	l.want(404, st.Token, "PUT", "/v1/internal/me/perms", map[string]any{}, nil)
 }
 
 func TestCleanPairShell(t *testing.T) {
@@ -498,10 +481,8 @@ func TestPairLogin(t *testing.T) {
 	if l.want(200, "socket", "GET", "/v1/internal/needs", nil, &ns); len(ns.Pending) != 0 {
 		t.Fatalf("no login_join need: %+v", ns.Pending)
 	}
-	// Paired again (an update) naming its login otherwise: bot stays as it was.
-	l.want(200, "socket", "POST", "/v1/internal/pair", api.PairRequest{Name: "koishi", Login: &api.PairLogin{ID: "bot", Name: "Bot 2"}}, &p)
-	nd = l.pending()
-	l.want(200, "socket", "POST", "/v1/internal/needs/"+nd.ID, api.NeedAnswer{Allow: true}, nil)
+	// Asked again by its name: refused at once, its login as it was.
+	l.want(409, "socket", "POST", "/v1/internal/pair", api.PairRequest{Name: "koishi", Login: &api.PairLogin{ID: "bot", Name: "Bot 2"}}, nil)
 	ls, err := l.s.st.Logins()
 	if err != nil {
 		t.Fatal(err)

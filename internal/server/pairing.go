@@ -12,6 +12,7 @@ import (
 	"path"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -27,9 +28,10 @@ import (
 // Pairing (draft 二「接入」, decisions 6-11): the one way an app comes in, an executor (ir join)
 // or any other (ir pair). POST /v1/internal/pair, past the gate without a login, always taken (kumo,
 // 2026-12-02: no switch; the limits below and a person's allowing keep it): a code to show and a request to ask after. A
-// person sees an app_join need with the same code, or app_update when an app has the name already
-// (no other name is made up: the person updates that one, renames this one, or denies). Allowed,
-// the TOKEN waits for the asker's GET /v1/internal/pair/{request}, once.
+// person sees an app_join need with the same code. The name is the asker's (kumo, 2026-12-06): one
+// an app or login has already is refused at once (409 name_taken), nothing asked, no name made up,
+// none taken over; each pairing allowed is a new app. Allowed, the TOKEN waits for the asker's GET
+// /v1/internal/pair/{request}, once.
 
 // Pairing limits: pending requests per source (an IP, an IPv6 /64) and in all; the body.
 const (
@@ -134,22 +136,11 @@ func (s *Server) pairAsk(w http.ResponseWriter, r *http.Request) {
 		home, err := os.UserHomeDir()
 		m.HostHome = err == nil && m.Home != "" && filepath.Clean(m.Home) == filepath.Clean(home)
 	}
-	if m.JoinCode != "" {
-		s.pairByCode(w, m, s.gate().ClientKey(r), now)
+	if !s.pairName(w, m.Name) {
 		return
 	}
-	kind := api.NeedAppJoin
-	var old *api.App
-	if _, err := s.gate().CheckName(m.Name); errors.Is(err, gate.ErrNameTaken) {
-		if info, ok := s.gate().Find(m.Name); ok && info.Kind == gate.KindChannel && !info.Host() {
-			a := s.appOf(info)
-			kind, old = api.NeedAppUpdate, &a
-		} else {
-			s.gateDone(w, err)
-			return
-		}
-	} else if err != nil {
-		s.gateDone(w, err)
+	if m.JoinCode != "" {
+		s.pairByCode(w, m, s.gate().ClientKey(r), now)
 		return
 	}
 	source := s.gate().ClientKey(r)
@@ -171,12 +162,27 @@ func (s *Server) pairAsk(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	code := pairCode()
-	nd := s.asks.addNeed(api.Need{Kind: kind, Name: m.Name, Code: code, Pair: &m, Asker: m.Name, App: old})
+	nd := s.asks.addNeed(api.Need{Kind: api.NeedAppJoin, Name: m.Name, Code: code, Pair: &m, Asker: m.Name})
 	req := randHex(16)
 	ps.reqs[req] = &pairReq{need: nd.ID, source: source, at: now}
 	ps.mu.Unlock()
-	s.logf("server: %s (%s, %s) asks to pair (%s), need %s", m.Name, cmp.Or(m.OS, m.Program), source, kind, nd.ID)
+	s.logf("server: %s (%s, %s) asks to pair, need %s", m.Name, cmp.Or(m.OS, m.Program), source, nd.ID)
 	reply(w, http.StatusOK, api.Pairing{Code: code, Request: req})
+}
+
+// pairName: name may be a new app's here. Else the asker is answered at once: taken, 409
+// name_taken (it asks again by another name); not one, 422 bad_name, as the gate says.
+func (s *Server) pairName(w http.ResponseWriter, name string) bool {
+	_, err := s.gate().CheckName(name)
+	switch {
+	case err == nil:
+		return true
+	case errors.Is(err, gate.ErrNameTaken):
+		reply(w, http.StatusConflict, api.Error{Code: "name_taken", Message: "the name " + strconv.Quote(name) + " is taken here: ask by another", NameError: "taken"})
+	default:
+		s.gateDone(w, err)
+	}
+	return false
 }
 
 // pairState is how a pairing request stands; allowed, the TOKEN, given once.
@@ -324,23 +330,6 @@ func (s *Server) pairToken(nd, tok, login string) {
 	}
 }
 
-// checkPairAnswer checks an answer allowing pairing need nd before it is taken: the name it makes
-// an app by is free, the app it updates is there.
-func (s *Server) checkPairAnswer(w http.ResponseWriter, nd api.Need, a api.NeedAnswer) bool {
-	if nd.Kind == api.NeedAppUpdate && a.Name == "" {
-		if _, ok := s.gate().Endpoint(nd.App.ID); !ok {
-			refuse(w, http.StatusUnprocessableEntity, "no_such_app", "the app it would update is gone: allow it by another name")
-			return false
-		}
-		return true
-	}
-	if _, err := s.gate().CheckName(cmp.Or(a.Name, nd.Name)); err != nil {
-		s.gateDone(w, err)
-		return false
-	}
-	return true
-}
-
 // checkBackOffer checks what an answer offers the asker in turn, before it is taken.
 func (s *Server) checkBackOffer(w http.ResponseWriter, nd api.Need, a api.NeedAnswer) bool {
 	if _, _, err := s.backOffer(nd, a); err != nil {
@@ -350,40 +339,15 @@ func (s *Server) checkBackOffer(w http.ResponseWriter, nd api.Need, a api.NeedAn
 	return true
 }
 
-// pairAllowed makes what an allowed pairing need nd gives: a new app by its name (or the one
-// the answer gave), or for app_update the app there with a new TOKEN, its old one void, its
-// usage as it was. pairer: the login of ir_web that allowed it ("" the host's ir), a computer's
-// owner from now.
-func (s *Server) pairAllowed(nd api.Need, a api.NeedAnswer, pairer string) (*api.Token, error) {
+// pairAllowed makes what an allowed pairing need nd gives: a new app by the name it asked by.
+// pairer: the login of ir_web that allowed it ("" the host's ir), a computer's owner from now.
+func (s *Server) pairAllowed(nd api.Need, pairer string) (*api.Token, error) {
 	computer := nd.Pair != nil && nd.Pair.OS != ""
-	if nd.Kind == api.NeedAppUpdate && a.Name == "" {
-		info, tok, err := s.gate().RenewToken(nd.App.ID)
-		if err != nil {
-			return nil, err
-		}
-		if computer && pairer != "" {
-			if info, err = s.gate().SetOwner(info.ID, pairer); err != nil {
-				return nil, err
-			}
-		}
-		if s.Remote != nil {
-			s.Remote.Drop(info.ID)
-		}
-		login, err := s.pairLogin(info.ID, nd)
-		if err == nil {
-			err = s.pairLogins(info.ID, nd)
-		}
-		if err != nil {
-			return nil, err
-		}
-		s.terminalsChanged()
-		return &api.Token{App: s.appOf(info), Token: tok, Login: login}, nil
-	}
 	typ := ""
 	if nd.Pair != nil {
 		typ = nd.Pair.Type
 	}
-	info, tok, err := s.gate().CreateApp(cmp.Or(a.Name, nd.Name), typ)
+	info, tok, err := s.gate().CreateApp(nd.Name, typ)
 	if err != nil {
 		return nil, err
 	}
@@ -405,24 +369,13 @@ func (s *Server) pairAllowed(nd api.Need, a api.NeedAnswer, pairer string) (*api
 
 // pairLogin approves the login pairing need nd asked for, as the person allowed the app with it,
 // and says its ID. Its ID is Iridium's, never what the app asked for (kumo, 2026-12-04: the bots
-// of two Iridiums were all "bot", and Koishi took them for one): what it asked is its name. One
-// the app had already by that ID or name (paired again) stays as it is (waiting, it waits for its
-// own need).
+// of two Iridiums were all "bot", and Koishi took them for one): what it asked is its name.
 func (s *Server) pairLogin(app string, nd api.Need) (string, error) {
 	if nd.Pair == nil || nd.Pair.Login == nil {
 		return "", nil
 	}
 	l := nd.Pair.Login
 	name := cmp.Or(l.Name, l.ID)
-	ls, err := s.st.Logins()
-	if err != nil {
-		return "", err
-	}
-	for _, x := range ls {
-		if x.App == app && (x.ID == l.ID || x.Name == l.ID || x.Name == name) {
-			return x.ID, nil
-		}
-	}
 	id := newLoginID()
 	if _, err := s.st.AddApprovedLogin(app, id, name, time.Now()); err != nil {
 		return "", err

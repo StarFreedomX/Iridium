@@ -14,8 +14,9 @@ import (
 
 // A join code (docs/exec.md "接入码"): a person makes one in person, a computer pairing with it
 // is that person's at once with no need asked and takes its TOKEN by its request, once; the code
-// works once; the same machine joining again is the computer it was; a name taken gets a number;
-// an agent, an app, and anything but a computer get nothing by it.
+// works once; a name taken is refused at once (409 name_taken), the code not spent, the same
+// machine's too (every pairing a new app); an agent, an app, and anything but a computer get
+// nothing by it.
 func TestJoinCode(t *testing.T) {
 	t.Parallel()
 	l := startWith(t, func(s *Server, _ config.Config, _ string) {
@@ -106,20 +107,26 @@ func TestJoinCode(t *testing.T) {
 	if st, _, e := l.pairFrom("", api.PairRequest{Name: "bot", Type: "bot", JoinCode: c}); st != 422 || e.Code != "bad_code" {
 		t.Fatalf("a bot with a code: %d %+v", st, e)
 	}
-	// The same machine again: the computer it was, its TOKEN new, the old one void.
+	// A name taken, the same machine's too: refused at once, nothing made, the code kept for
+	// another name.
 	if err := l.s.st.SetMachine(box.ID, mustJSON(keptComputer{Computer: api.Computer{OS: "linux", Agents: []api.ExecAgent{}}, MachineID: "box-hash"})); err != nil {
 		t.Fatal(err)
 	}
-	again, tok2 := join(c, "renamed", "box-hash")
-	if again.ID != box.ID || again.Name != "box" || tok2 == tok {
-		t.Fatalf("the same machine: %+v, was %+v", again, box)
+	for _, name := range []string{"box", "BOX"} {
+		if st, _, e := l.pairFrom("", api.PairRequest{Name: name, OS: "linux", MachineID: "box-hash", JoinCode: c}); st != 409 || e.Code != "name_taken" {
+			t.Fatalf("by a taken name %q: %d %+v", name, st, e)
+		}
 	}
-	if _, ok := l.s.gate().ByToken(tok); ok {
-		t.Fatal("the old TOKEN still stands")
+	if _, ok := l.s.gate().ByToken(tok); !ok {
+		t.Fatal("the computer by the name lost its TOKEN")
 	}
-	// Another machine by a name taken: a name of its own. A guest's is the guest's.
-	two, _ := join(code(pad), "box", "pad-hash")
-	if two.ID == box.ID || two.Name != "box-2" || two.Owner == nil || two.Owner.ID != padMe.Login {
+	again, _ := join(c, "box2", "box-hash")
+	if again.ID == box.ID || again.Name != "box2" {
+		t.Fatalf("by another name: %+v, was %+v", again, box)
+	}
+	// A guest's is the guest's.
+	two, _ := join(code(pad), "pad-box", "pad-hash")
+	if two.Owner == nil || two.Owner.ID != padMe.Login {
 		t.Fatalf("the guest's: %+v %+v", two, two.Owner)
 	}
 	// At the host in person: nobody's. An agent makes none.

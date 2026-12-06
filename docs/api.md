@@ -357,12 +357,12 @@ agent 在频道里（`docs/channels.md`）。`{id}` 是频道的 ID；给会话�
 
 | 请求 | 正文 → 回答 | 说明 |
 |---|---|---|
-| `POST /v1/internal/pair` | `PairRequest` → `Pairing` | 不用登录。Iridium 来配对可带 `back`（它自己的公网地址，允许的一方可回连）。配对一直开着，没有开关（kumo，2026-12-02：以前的开关、`pair_closed`、hub 键 `pairing`、配置 `pairing` 都没了；旧配置里的照旧读得进）；带 `login {id, name?}` 的，批准时一并建好这个登录、已批准（已有的不动），ID 不合法 422 `bad_login`；带 `logins [{id, name?}]` 的（另一个 Iridium 提供的登录，`link.md`“建立”；至多 20 个，电脑的不收），批准时各按它说的 ID 建好、已批准；每来源（IP，IPv6 按 /64）最多 4 个待批、总共 20 个，多了 403 `too_many_pending`；名字不合法 422 `bad_name`。回配对码 `code` 和 `request` |
+| `POST /v1/internal/pair` | `PairRequest` → `Pairing` | 不用登录。Iridium 来配对可带 `back`（它自己的公网地址，允许的一方可回连）。配对一直开着，没有开关（kumo，2026-12-02：以前的开关、`pair_closed`、hub 键 `pairing`、配置 `pairing` 都没了；旧配置里的照旧读得进）；带 `login {id, name?}` 的，批准时一并建好这个登录、已批准（已有的不动），ID 不合法 422 `bad_login`；带 `logins [{id, name?}]` 的（另一个 Iridium 提供的登录，`link.md`“建立”；至多 20 个，电脑的不收），批准时各按它说的 ID 建好、已批准；每来源（IP，IPv6 按 /64）最多 4 个待批、总共 20 个，多了 403 `too_many_pending`；名字由申请方定（kumo，2026-12-06）：已被占用当即 409 `name_taken`（带 `nameError: "taken"`），不合法 422 `bad_name`，都不出卡、不消耗接入码，换个名字再申请。回配对码 `code` 和 `request` |
 | `GET /v1/internal/pair/{request}` | → `PairState` | `pending`、`allowed`（带 `token`，只给一次；带登录时 `login` 是 Iridium 给它的 ID）、`denied`、`expired`；允许它的 Iridium 要回连时带 `back`（它提供过来的登录，`link.md`“双向”）；不认识的 422 `no_such_request` |
 | `POST /v1/internal/pair/back` | `{token}` → `{ok}` | 另一个 Iridium（类型 `iridium` 的应用，用它自己的 TOKEN）把“这台连回去用的 TOKEN”交过来：这台建好回连的连接（`link.md`“双向”）。没有欠它回连 422 `no_link_back`；别的调用者 403 |
 | `PUT /v1/internal/me/logins/{login}/avatar` | 图片或 `{avatar}` → `{ok}` | 应用用自己的 TOKEN 给自己的一个登录头像；不是应用 403，没有这个登录 422 `no_such_login` |
 
-旧应用申请里的 `wants` 照收不用。申请里报的 agent 不收（kumo，2026-12-04）。`machineId` 和主机的一样，需要里的 `pair.onHost` 为真；`home` 还和 Iridium 的家目录一样时 `pair.hostHome` 也为真（多半是同一个系统用户，能读 Iridium 的库和密钥）。两者都按申请方自己说的，不是证明；申请里带的这两项不算。已配对的电脑同样带 `onHost`、`hostHome`（按它 hello 说的），别的应用不知道。名字已有应用时是 `app_update`：允许即给那个应用换新 TOKEN，旧的作废、连接断开，用量照旧；答复带 `name` 则作为新应用、用这个名字接入。
+旧应用申请里的 `wants` 照收不用。申请里报的 agent 不收（kumo，2026-12-04）。`machineId` 和主机的一样，需要里的 `pair.onHost` 为真；`home` 还和 Iridium 的家目录一样时 `pair.hostHome` 也为真（多半是同一个系统用户，能读 Iridium 的库和密钥）。两者都按申请方自己说的，不是证明；申请里带的这两项不算。已配对的电脑同样带 `onHost`、`hostHome`（按它 hello 说的），别的应用不知道。每次允许都是一个新应用，名字就是申请时的名字：没有按名字更新旧应用（以前的 `app_update`），允许时也不改名（kumo，2026-12-06）。
 
 ## 身份
 
@@ -393,7 +393,7 @@ agent 在频道里（`docs/channels.md`）。`{id}` 是频道的 ID；给会话�
 
 ## 需要（`Need`）
 
-等一个人决定的事，一个队列。申请（`app_join`、`app_update`、`login_join`、`invite`、`secret_set`、`secret_use`、`app_make`、`app_token`）内存里存 10 分钟，主机和非访客的网页登录看得到。另有：
+等一个人决定的事，一个队列。申请（`app_join`、`login_join`、`invite`、`secret_set`、`secret_use`、`app_make`、`app_token`）内存里存 10 分钟，主机和非访客的网页登录看得到。另有：
 
 - `ask`：会话开着的提问、审批、计划，`id` 和 `card.id` 一样（`ask:<会话>:<请求>`），带 `session`、`card`、`origin`（发起这个回合的应用或登录）。只给看得见这个会话的。用 `POST /v1/internal/button` 回答，不走 `POST /v1/internal/needs/{id}`。
 

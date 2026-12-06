@@ -45,8 +45,8 @@ irm https://github.com/kumoSleeping/Iridium/releases/latest/download/install.ps1
 ir start                              # 注册并启动常驻服务（有桌面时同时打开窗口）
 ir start --headless                   # 只跑后台服务（默认监听 http://127.0.0.1:7810）
 ir public                             # 开启 Cloudflare Tunnel + Passkey 公网访问（关闭：ir public off）
-ir join <地址>                        # 把这台电脑接入另一台 Iridium（断开：ir leave <地址>）
-ir start --no-server --join <地址>    # 不起本机服务，只作为另一台 Iridium 的执行端常驻
+iridium computer join <地址>          # 把这台电脑接入另一台 Iridium（列出：iridium computer ls，退出：iridium computer leave <地址>）
+ir start --no-server                  # 不起本机服务，只跑接入
 ir status                             # 查看当前运行与连接状态
 ir stop                               # 停止并移除常驻服务
 ```

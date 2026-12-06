@@ -2,23 +2,22 @@ package desktop
 
 import (
 	"context"
-	"fmt"
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 )
 
-// Options are what one start of iridium was given on its command line (docs/app.md "启动参数"):
-// everything is on unless taken off; joins are added.
+// Options are what one start of the window was given.
 type Options struct {
-	NoServer bool  // no Iridium of this computer's own (the window: not started, nor put in the list)
-	Join     Terms // the Iridiums to join besides
+	NoServer bool // no Iridium of this computer's own (not started, nor put in the list)
 }
 
-// Terms are what --join's Iridiums may do here: the same for each of them.
+// Terms are what a join's Iridiums may do here (iridium computer join, the page's line, the
+// --join of a service of before): the same for each of them.
 type Terms struct {
-	Addrs   []string // --join, normalized
-	Name    string   // this computer's name there; "": the host name
+	Addrs   []string // normalized
+	Name    string   // this computer's name there; "": the one it has there, else the host name
 	Roots   []string // the only folders served (absolute); none: all
 	NoShell bool     // no command lines
 	Proxy   bool     // fetch iridium through them (Server.Proxy)
@@ -52,25 +51,52 @@ func ParseTerms(addrs []string, name, roots string, noShell bool) (Terms, error)
 
 // server is the list's entry for address under these terms, joined.
 func (t Terms) server(address string) Server {
-	return Server{URL: address, NoShell: t.NoShell, Roots: t.Roots, Proxy: t.Proxy}
+	return Server{URL: address, NoShell: t.NoShell, Roots: t.Roots, Proxy: t.Proxy, Computer: t.Name}
 }
 
-// RunJoins joins t's Iridiums till ctx ends, with no window (iridium serve --join): a grant one
+// ImportJoins puts the joins a service of before says on its command line (iridium serve --join
+// <address> --name … --roots … --no-shell) in the settings, once: an Iridium there already, as
+// the settings have it, is left as it is. The addresses put in.
+func ImportJoins(t Terms) ([]string, error) {
+	var added []string
+	_, err := updateConfig(func(c *Config) {
+		for _, a := range t.Addrs {
+			if c.server(a) == nil {
+				c.Servers = append(c.Servers, t.server(a))
+				added = append(added, a)
+			}
+		}
+	})
+	return added, err
+}
+
+// RunJoins joins the Iridiums the settings join, following the settings as they change, till ctx
+// ends: what the runtime does of them, for a service of before that runs no runtime (iridium serve
+// --join …, its joins imported: ImportJoins). Its record is the runtime's, so what reads that
+// (iridium computer, ir status) reads this; ir start puts the runtime in its place. A grant one
 // of them asks for is asked at the terminal it runs in, and with none (a service) turned down.
 // update: the executor follows its Iridium's release (no server of this computer's runs in the
 // same process to update the binary).
-func RunJoins(ctx context.Context, t Terms, update bool, logf func(string, ...any)) error {
-	if len(t.Addrs) == 0 {
-		return fmt.Errorf("no Iridium to join")
+func RunJoins(ctx context.Context, update bool, logf func(string, ...any)) {
+	j := &Joins{Terminal: true, Logf: logf, Update: update, Settings: true, Record: &Record{Kind: "runtime"}}
+	defer j.Stop()
+	var seen time.Time
+	for {
+		if p, err := configPath(); err == nil {
+			if t := modTime(p); seen.IsZero() || !t.Equal(seen) {
+				seen = t
+				if c, err := loadConfig(); err != nil {
+					logf("joins: settings: %v", err)
+				} else {
+					j.Sync(joinsOf(c))
+				}
+			}
+		}
+		j.Save()
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(2 * time.Second):
+		}
 	}
-	j := &Joins{Terminal: true, Logf: logf, Update: update}
-	c := Config{Name: t.Name}
-	for _, a := range t.Addrs {
-		c.Servers = append(c.Servers, t.server(a))
-	}
-	j.Record = &Record{Kind: "serve"}
-	j.Sync(c)
-	<-ctx.Done()
-	j.Stop()
-	return nil
 }

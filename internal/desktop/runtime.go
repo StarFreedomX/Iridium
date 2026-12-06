@@ -142,7 +142,7 @@ func Runtime(ctx context.Context, o RuntimeOptions) int {
 
 // joinsOf is the settings with only the Iridiums joined: never this computer's own.
 func joinsOf(c Config) Config {
-	out := Config{Name: c.Name}
+	out := Config{}
 	for _, s := range c.Servers {
 		if !s.Local {
 			out.Servers = append(out.Servers, s)

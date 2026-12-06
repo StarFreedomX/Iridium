@@ -8,7 +8,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/kumoSleeping/iridium/internal/join"
+	"github.com/kumoSleeping/iridium/internal/computer/join"
 	"github.com/kumoSleeping/iridium/internal/remote/executor"
 )
 
@@ -46,7 +46,7 @@ type Joins struct {
 
 	mu      sync.Mutex
 	running map[string]context.CancelFunc
-	name    map[string]string // the computer's name each runs with: another, it starts again
+	name    map[string]string // the computer's name each runs with: another, it starts again (none paired yet)
 	code    map[string]string // what each was started with to come in by (comeBy): another, it starts again
 	terms   map[string]Server // what each may do here now
 	live    map[string]*executor.Executor
@@ -94,7 +94,9 @@ func (j *Joins) Sync(c Config) {
 		// A join code that came since (the page's line run again, the app's login there), or a
 		// card to ask for: the join starts again with it.
 		s, ok := want[u]
-		if !ok || j.name[u] != c.Name || ((s.Code != "" || s.Card) && comeBy(s) != j.code[u]) {
+		// Another name matters only to one that pairs yet (with a TOKEN, the Iridium names it).
+		renamed := ok && j.name[u] != s.computerName() && !hasToken(u)
+		if !ok || renamed || ((s.Code != "" || s.Card) && comeBy(s) != j.code[u]) {
 			stop()
 			delete(j.running, u)
 			delete(j.live, u)
@@ -105,13 +107,19 @@ func (j *Joins) Sync(c Config) {
 		j.terms[u] = s
 		if j.running[u] == nil {
 			ctx, stop := context.WithCancel(context.Background())
-			j.running[u], j.name[u], j.code[u] = stop, c.Name, comeBy(s)
+			j.running[u], j.name[u], j.code[u] = stop, s.computerName(), comeBy(s)
 			j.status[u] = "连接中"
-			go j.run(ctx, s, c.Name)
+			go j.run(ctx, s)
 		} else if ex := j.live[u]; ex != nil {
 			ex.Set(!s.NoShell, s.Roots)
 		}
 	}
+}
+
+// hasToken: a TOKEN for the Iridium at address is kept here (it is paired).
+func hasToken(address string) bool {
+	base, err := join.BaseDir()
+	return err == nil && join.HasToken(base, address)
 }
 
 // comeBy is what a join to s pairs by, as one string: its join code, and whether by a card.
@@ -153,7 +161,7 @@ func (j *Joins) Stop() {
 	}
 }
 
-func (j *Joins) run(ctx context.Context, s Server, name string) {
+func (j *Joins) run(ctx context.Context, s Server) {
 	address := s.URL
 	base, err := join.BaseDir()
 	if err != nil {
@@ -161,7 +169,7 @@ func (j *Joins) run(ctx context.Context, s Server, name string) {
 		return
 	}
 	o := join.Options{
-		URL: address, Name: name, Roots: s.Roots, Shell: !s.NoShell, Base: base, Prog: j.prog(), Proxy: s.Proxy,
+		URL: address, Name: s.computerName(), Roots: s.Roots, Shell: !s.NoShell, Base: base, Prog: j.prog(), Proxy: s.Proxy,
 		Code: s.Code, Card: s.Card,
 		// The code answered (taken or not): out of the settings, never tried twice.
 		CodeDone: func() {
@@ -218,9 +226,6 @@ func (j *Joins) run(ctx context.Context, s Server, name string) {
 			return j.AskEach(ctx, address, by, items)
 		}
 	}
-	if o.Name == "" {
-		o.Name = join.MachineName()
-	}
 	if o.Ask == nil && !j.Terminal {
 		// None to ask: whatever is not allowed already stays so.
 		o.Ask = func(context.Context, string) bool { return false }
@@ -251,6 +256,20 @@ func (j *Joins) run(ctx context.Context, s Server, name string) {
 			j.set(address, waitingCode)
 			<-ctx.Done()
 		case errors.Is(err, join.ErrBadCode):
+			<-ctx.Done()
+		case errors.Is(err, join.ErrNameTaken), errors.Is(err, join.ErrBadName):
+			// Its name there is this computer's to change (kumo, 2026-12-06): not asked again
+			// till it is (Sync starts it again then).
+			<-ctx.Done()
+		case errors.Is(err, join.ErrDenied):
+			// Declined there: not asked again by itself; asked for again, it is.
+			if j.Settings {
+				_, _ = updateConfig(func(c *Config) {
+					if e := c.server(address); e != nil {
+						e.Card = false
+					}
+				})
+			}
 			<-ctx.Done()
 		}
 		select {

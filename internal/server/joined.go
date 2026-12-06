@@ -8,7 +8,7 @@ import (
 	"strings"
 
 	"github.com/kumoSleeping/iridium/internal/api"
-	"github.com/kumoSleeping/iridium/internal/join"
+	"github.com/kumoSleeping/iridium/internal/computer/join"
 )
 
 // This computer as a computer of other Iridiums (docs/exec.md "接到别的 Iridium"; kumo,
