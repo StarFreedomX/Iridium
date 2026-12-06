@@ -5,8 +5,9 @@
 //
 // The account is read from the files the agent keeps it in, by the fields that name it (who, which
 // organisation, which plan, API key or login), not by when they were written: an access token is
-// written anew every hour or so (agy's, Claude's, pi's) with the account the same. Settings files
-// and dsh's, which change by hand alone, by when they were written.
+// written anew every hour or so (agy's, Claude's, pi's) with the account the same. Claude's
+// settings.json, written at each /model, by what in it picks the login or the endpoint; other
+// settings files and dsh's, which change by hand alone, by when they were written.
 //
 // What is read stays in this package: a mark is an HMAC of it under a key of this Iridium's, so
 // neither an API key nor an address can be had from one; nothing read is kept, logged or said.
@@ -52,14 +53,19 @@ func (w Where) dir(envKey string, def ...string) string {
 	return filepath.Join(append([]string{w.Home}, def...)...)
 }
 
-// source is what a kind's mark is made of: files read for their fields (account, each one's
-// read for what names the account in it), files and folders by when they were written (stamped),
-// and environment variables that point the agent elsewhere (env).
+// source is what a kind's mark is made of: files read for their fields (account: each read for
+// what names the account, or the endpoint, in it), files and folders by when they were written
+// (stamped), and environment variables that point the agent elsewhere (env).
 type source struct {
-	account []string
-	read    func(path string) []string
+	account []field
 	stamped []string
 	env     []string
+}
+
+// field is a file read for its fields: read says what in it counts.
+type field struct {
+	path string
+	read func(path string) []string
 }
 
 func sourceOf(kind api.Agent, w Where) (source, bool) {
@@ -74,21 +80,23 @@ func sourceOf(kind api.Agent, w Where) (source, bool) {
 		}
 		// The account is in .claude.json's oauthAccount on every system (macOS keeps the login
 		// itself in the keychain); the file is written all the time, its account seldom.
-		return source{account: []string{state}, read: claudeAccount, stamped: []string{filepath.Join(dir, "settings.json")},
+		// settings.json is written at each /model, effort, theme: what in it picks the login,
+		// the endpoint or the models alone.
+		return source{account: []field{{state, claudeAccount}, {filepath.Join(dir, "settings.json"), claudeSettings}},
 			env: []string{"ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL", "ANTHROPIC_MODEL", "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX"}}, true
 	case api.AgentCodex:
 		dir := w.dir("CODEX_HOME", ".codex")
-		return source{account: []string{filepath.Join(dir, "auth.json")}, read: codexAccount, stamped: []string{filepath.Join(dir, "config.toml")},
+		return source{account: []field{{filepath.Join(dir, "auth.json"), codexAccount}}, stamped: []string{filepath.Join(dir, "config.toml")},
 			env: []string{"OPENAI_API_KEY", "OPENAI_BASE_URL"}}, true
 	case api.AgentAgy:
 		dir := filepath.Join(w.Home, ".gemini", "antigravity-cli")
-		return source{account: []string{filepath.Join(dir, "antigravity-oauth-token")}, read: agyAccount, stamped: []string{filepath.Join(dir, "settings.json")}}, true
+		return source{account: []field{{filepath.Join(dir, "antigravity-oauth-token"), agyAccount}}, stamped: []string{filepath.Join(dir, "settings.json")}}, true
 	case api.AgentPi:
 		// auth.json is written anew at each OAuth token refresh, settings.json at each model or
 		// level picked: the logins by their fields; models.json (the providers it has, by hand)
 		// by when it was written.
 		dir := w.dir("PI_CODING_AGENT_DIR", ".pi", "agent")
-		return source{account: []string{filepath.Join(dir, "auth.json")}, read: piAccount, stamped: []string{filepath.Join(dir, "models.json")}}, true
+		return source{account: []field{{filepath.Join(dir, "auth.json"), piAccount}}, stamped: []string{filepath.Join(dir, "models.json")}}, true
 	case api.AgentDsh:
 		dir := w.dir("DSH_HOME", ".dsh")
 		return source{stamped: []string{filepath.Join(dir, ".credentials.yaml"), filepath.Join(dir, "cordis.patch.yml"), filepath.Join(dir, "profiles")}}, true
@@ -113,6 +121,45 @@ func claudeAccount(path string) []string {
 	}
 	a := f.OAuthAccount
 	return []string{a.AccountUUID, a.OrganizationUUID, a.Plan, a.Billing, a.OrgTier, a.UserTier}
+}
+
+// claudeSettingsKeys are the settings of Claude's settings.json that pick its login, its endpoint
+// or its models; its env's, those named by claudeSettingsEnv.
+var claudeSettingsKeys = []string{"apiKeyHelper", "forceLoginMethod", "forceLoginOrgUUID", "availableModels", "modelOverrides", "awsAuthRefresh", "awsCredentialExport", "gcpAuthRefresh"}
+
+// claudeSettingsEnv: an env variable of Claude's settings that points it elsewhere (a key, a
+// base URL, Bedrock or Vertex and their accounts, the models it maps to).
+func claudeSettingsEnv(k string) bool {
+	for _, p := range []string{"ANTHROPIC_", "CLAUDE_CODE_USE_", "AWS_", "CLOUD_ML_", "VERTEX_"} {
+		if strings.HasPrefix(k, p) {
+			return true
+		}
+	}
+	return false
+}
+
+// claudeSettings: of Claude's settings.json, what picks the login, the endpoint, the models
+// (claudeSettingsKeys, claudeSettingsEnv); not the model picked, the effort, the theme.
+func claudeSettings(path string) []string {
+	var f map[string]any
+	if !readJSON(path, &f) {
+		return nil
+	}
+	var out []string
+	for _, k := range claudeSettingsKeys {
+		if v, ok := f[k]; ok {
+			b, _ := json.Marshal(v)
+			out = append(out, k, string(b))
+		}
+	}
+	env, _ := f["env"].(map[string]any)
+	for _, k := range slices.Sorted(maps.Keys(env)) {
+		if claudeSettingsEnv(k) {
+			b, _ := json.Marshal(env[k])
+			out = append(out, k, string(b))
+		}
+	}
+	return out
 }
 
 // codexAccount: API key or ChatGPT login, the account, its plan (the id token's claims, read
@@ -245,8 +292,8 @@ func (m *Marker) fields(kind api.Agent, src source) string {
 		return ""
 	}
 	stamps := make([]string, len(src.account))
-	for i, p := range src.account {
-		stamps[i] = stamp(p)
+	for i, a := range src.account {
+		stamps[i] = stamp(a.path)
 	}
 	m.mu.Lock()
 	k, ok := m.known[kind]
@@ -255,8 +302,8 @@ func (m *Marker) fields(kind api.Agent, src source) string {
 		return k.fields
 	}
 	mac := hmac.New(sha256.New, m.key)
-	for _, p := range src.account {
-		for _, f := range src.read(p) {
+	for _, a := range src.account {
+		for _, f := range a.read(a.path) {
 			mac.Write([]byte(f))
 			mac.Write([]byte{0})
 		}

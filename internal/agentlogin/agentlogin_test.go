@@ -88,6 +88,29 @@ func TestMarkFollowsTheLoginNotItsTokens(t *testing.T) {
 		t.Error("Claude logged in to another account, the same mark")
 	}
 
+	// Claude's settings.json: written at each /model, effort, theme; its endpoint, key helper,
+	// login method are another login.
+	settings := filepath.Join(home, ".claude", "settings.json")
+	write(t, settings, map[string]any{"model": "opus", "env": map[string]any{"ANTHROPIC_BASE_URL": "https://a", "DISABLE_TELEMETRY": "1"}})
+	pro = m.Mark(api.AgentClaude)
+	write(t, settings, map[string]any{"model": "haiku", "effortLevel": "high", "theme": "dark", "env": map[string]any{"ANTHROPIC_BASE_URL": "https://a", "DISABLE_TELEMETRY": "0"}})
+	if m.Mark(api.AgentClaude) != pro {
+		t.Error("a model, an effort, a theme picked in Claude changed the mark")
+	}
+	for _, s := range []map[string]any{
+		{"model": "haiku", "env": map[string]any{"ANTHROPIC_BASE_URL": "https://b"}},
+		{"model": "haiku", "env": map[string]any{"ANTHROPIC_BASE_URL": "https://b", "ANTHROPIC_AUTH_TOKEN": "k"}},
+		{"model": "haiku", "env": map[string]any{"ANTHROPIC_BASE_URL": "https://b", "ANTHROPIC_AUTH_TOKEN": "k"}, "apiKeyHelper": "get-key"},
+		{"model": "haiku", "env": map[string]any{"ANTHROPIC_BASE_URL": "https://b", "ANTHROPIC_AUTH_TOKEN": "k"}, "apiKeyHelper": "get-key", "forceLoginMethod": "console"},
+	} {
+		write(t, settings, s)
+		if got := m.Mark(api.AgentClaude); got == pro {
+			t.Errorf("Claude's settings pointed elsewhere (%v), the same mark", s)
+		} else {
+			pro = got
+		}
+	}
+
 	// agy: its token written every hour or so.
 	token := filepath.Join(home, ".gemini", "antigravity-cli", "antigravity-oauth-token")
 	write(t, token, map[string]any{"auth_method": "oauth", "id_token_email": "a@x", "token": "t1"})
