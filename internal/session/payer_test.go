@@ -1,9 +1,20 @@
 package session
 
 import (
+	"context"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/kumoSleeping/iridium/internal/api"
+	"github.com/kumoSleeping/iridium/internal/config"
+	"github.com/kumoSleeping/iridium/internal/hold"
+	"github.com/kumoSleeping/iridium/internal/store"
 )
 
 func TestPayer(t *testing.T) {
@@ -40,5 +51,110 @@ func TestPayer(t *testing.T) {
 	}
 	if got, _ := (&Manager{}).payer("s1", api.HostID, ""); got != api.HostID {
 		t.Errorf("no Owner: %q", got)
+	}
+}
+
+// usageOf waits for n usage rows and gives them.
+func (r *rig) usageOf(n int) []store.Usage {
+	r.t.Helper()
+	var u []store.Usage
+	waitFor(r.t, fmt.Sprintf("%d usage rows", n), func() bool { u, _ = r.store.UsageSince(0); return len(u) >= n })
+	return u
+}
+
+// A turn going on as the daemon goes, ending while it is down, is counted to whoever began it:
+// the new daemon replays its start (no input said: the driver learns that from what Iridium
+// wrote) and reads its end and usage as new (kumo, 2026-12-06: 来源不明 after each update).
+func TestUsageOfATurnAcrossARestart(t *testing.T) {
+	t.Parallel()
+	r := newRig(t, nil)
+	id, _ := r.m.Create(context.Background(), api.NewSession{Cwd: r.cwd, Text: "first"}, "alice")
+	r.waitState(id, "the reply", func(s *api.SessionState) bool { return s.Status == api.StatusIdle && s.Last != nil })
+	r.usageOf(1)
+	if _, err := r.m.Send(context.Background(), id, "slow LONGWAIT", "bob"); err != nil {
+		t.Fatal(err)
+	}
+	r.waitState(id, "the turn", func(s *api.SessionState) bool { return s.Status == api.StatusRunning })
+	r.m.Close()
+	waitFor(t, "the turn's end in out.log", func() bool {
+		b, _ := os.ReadFile(filepath.Join(r.cfg.StatePath(), "hold", id, hold.FileOutLog))
+		return strings.Count(string(b), `"type":"result"`) == 2
+	})
+	r.start(r.options())
+	u := r.usageOf(2)
+	if u[0].Terminal != "alice" || u[1].Terminal != "bob" {
+		t.Fatalf("rows of %q, %q; want alice, bob", u[0].Terminal, u[1].Terminal)
+	}
+	// A turn its agent begins itself after the restart: the last message's.
+	r.again()
+	if _, err := r.m.Send(context.Background(), id, "x BGREPORT", "carol"); err != nil {
+		t.Fatal(err)
+	}
+	r.waitState(id, "the report", func(s *api.SessionState) bool { return s.Last != nil && strings.HasPrefix(s.Last.Text, "report:") })
+	for _, row := range r.usageOf(4)[2:] {
+		if row.Terminal != "carol" {
+			t.Errorf("row of %q, want carol", row.Terminal)
+		}
+	}
+}
+
+// A background task's end begins a turn of its agent's own: counted to whoever's turn started
+// the task, not to whoever spoke last.
+func TestUsageOfATaskReport(t *testing.T) {
+	t.Parallel()
+	r := newRig(t, nil)
+	id, _ := r.m.Create(context.Background(), api.NewSession{Cwd: r.cwd, Text: "build it BGSTAY"}, "alice")
+	s := r.waitState(id, "the task", func(s *api.SessionState) bool { return s.Status == api.StatusIdle && len(s.Tasks) == 1 })
+	task := s.Tasks[0].ID
+	if _, err := r.m.Send(context.Background(), id, "meanwhile", "bob"); err != nil {
+		t.Fatal(err)
+	}
+	r.waitState(id, "bob's reply", func(s *api.SessionState) bool { return s.Status == api.StatusIdle && s.Last != nil && s.Last.Text == "ok: meanwhile" })
+	r.usageOf(2)
+	if err := r.m.StopTask(context.Background(), id, task); err != nil {
+		t.Fatal(err)
+	}
+	r.waitState(id, "the report", func(s *api.SessionState) bool { return s.Last != nil && strings.HasPrefix(s.Last.Text, "report:") })
+	u := r.usageOf(3)
+	if got := []string{u[0].Terminal, u[1].Terminal, u[2].Terminal}; !slices.Equal(got, []string{"alice", "bob", "alice"}) {
+		t.Fatalf("rows of %q", got)
+	}
+}
+
+// Till the server that says whose a turn is is made (Options.Wired), a turn's usage waits: one
+// that ends as the daemon starts is never counted to no one.
+func TestUsageWaitsForWired(t *testing.T) {
+	t.Parallel()
+	wired := make(chan struct{})
+	var early atomic.Bool
+	r := newRig(t, func(_ *config.Config, o *Options) {
+		o.Wired = wired
+		o.Owner = func(string) (string, string) {
+			select {
+			case <-wired:
+			default:
+				early.Store(true)
+			}
+			return "kumo", ""
+		}
+		o.For = func(string, string) string {
+			select {
+			case <-wired:
+			default:
+				early.Store(true)
+			}
+			return "ch"
+		}
+	})
+	id, _ := r.m.Create(context.Background(), api.NewSession{Cwd: r.cwd, Text: "hello"}, api.SourceIridium)
+	r.waitState(id, "the reply", func(s *api.SessionState) bool { return s.Status == api.StatusIdle && s.Last != nil })
+	time.Sleep(100 * time.Millisecond)
+	if u, _ := r.store.UsageSince(0); len(u) != 0 {
+		t.Fatalf("usage before the server: %+v", u)
+	}
+	close(wired)
+	u := r.usageOf(1)
+	if u[0].Terminal != "kumo" || u[0].Channel != "ch" || early.Load() {
+		t.Fatalf("row %+v (asked early: %v)", u[0], early.Load())
 	}
 }

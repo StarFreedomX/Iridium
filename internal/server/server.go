@@ -71,6 +71,7 @@ type Server struct {
 	feed       *sessions.Feed
 	farSaved   farSaved
 	farNamed   sync.Map // a far session's id → its nick and its role's name as last said (linksessions.go)
+	faceTakes  sync.Map // a caller at another Iridium whose face is being taken from it (usagewho.go)
 	farPending farPending
 	hub        *hub.Hub
 

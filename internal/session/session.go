@@ -83,6 +83,10 @@ type Options struct {
 	// agent was called, "" for a turn that answers no call; the turn's usage says it (kumo,
 	// 2026-12-04: what a channel cost). nil: none said.
 	For func(session, input string) string
+	// Wired, if set, is closed once Owner and For can answer (cmd/iridium: once the server is made,
+	// after the sessions are taken up and their turns go on): a turn's usage is written after it,
+	// never counted to no one for having ended before (kumo, 2026-12-06). nil: they can at once.
+	Wired <-chan struct{}
 	// QuotaEvery: how often running agents' quota windows are read, on their own, not with a turn
 	// (the user, 2026-11-06); 0 is a minute.
 	QuotaEvery time.Duration

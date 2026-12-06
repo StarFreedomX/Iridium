@@ -1,7 +1,11 @@
 package server
 
 import (
+	"bytes"
 	"context"
+	"encoding/base64"
+	"image"
+	"image/png"
 	"errors"
 	"net/http"
 	"slices"
@@ -328,6 +332,10 @@ func TestFarUsageCounted(t *testing.T) {
 		t.Fatalf("members: %+v", ms.Members)
 	}
 	far, nick := ms.Members[i].Session, ms.Members[i].Call
+	// The caller at B has a face: it is taken across with the call, shown with the usage at A.
+	if code := b.doWith("socket", "PUT", "/v1/internal/me/profile", map[string]string{"avatar": testFace(t)}, nil, http.Header{"Content-Type": {"application/json"}}); code != 200 {
+		t.Fatalf("B's face: %d", code)
+	}
 	b.send("web", ch, api.Send{Text: "@" + nick + " ping"})
 	b.waitSaid("web", ch, "@"+nick, "ok:", "ping")
 	whose := a.s.drivenFor(far)
@@ -355,4 +363,45 @@ func TestFarUsageCounted(t *testing.T) {
 	if w := u.Terminals[whose+"/local"]; w.Name == "" || w.App != whose {
 		t.Fatalf("its caller: %+v", w)
 	}
+	// Its face, taken from B in the background.
+	var face string
+	for deadline := time.Now().Add(10 * time.Second); face == ""; time.Sleep(20 * time.Millisecond) {
+		a.want(200, "socket", "GET", "/v1/internal/usage", nil, &u)
+		face = u.Terminals[whose+"/local"].Avatar
+		if face == "" && time.Now().After(deadline) {
+			t.Fatal("no face of the caller at A")
+		}
+	}
+	var img string
+	if code := a.do("web", "GET", face, nil, &img); code != 200 {
+		t.Fatalf("its face: %d", code)
+	}
+	if !strings.HasPrefix(img, "\x89PNG") && !strings.HasPrefix(img, "\xff\xd8") {
+		t.Fatalf("its face at %s: %.16q", face, img)
+	}
+	// B says whose a call no one's input began is (farCaller), as it would count it: never no one.
+	if c := b.s.farCaller(far, session.Call{From: "x"}); c.Who != "local" || c.Name == "" || c.Face == "" {
+		t.Fatalf("B's call of no one's: %+v", c)
+	}
+	// A turn its agent begins itself, its message's caller not known (a restart): the caller
+	// whose call was given last.
+	if who, via := a.s.Owner(far); who != whose+"/local" || via != whose {
+		t.Fatalf("its own turn's: %q by %q", who, via)
+	}
+	// A call that says no one (B before 0.2.111) is of the caller there whose call was given last.
+	ls := a.s.links.List()
+	p := linkPeer{s: a.s, l: serverlink.Link{ID: ls[0].ID, App: ls[0].App}}
+	if got, want := p.From(far, session.Call{}), session.FromLogin(whose, "local", "link"); got != want {
+		t.Fatalf("a call of no one's from %q, want %q", got, want)
+	}
+}
+
+// testFace is a small picture in base64, as a face is given.
+func testFace(t *testing.T) string {
+	t.Helper()
+	var b bytes.Buffer
+	if err := png.Encode(&b, image.NewRGBA(image.Rect(0, 0, 8, 8))); err != nil {
+		t.Fatal(err)
+	}
+	return base64.StdEncoding.EncodeToString(b.Bytes())
 }

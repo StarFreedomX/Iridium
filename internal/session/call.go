@@ -9,7 +9,9 @@ import "encoding/json"
 // labels on its input; Iridium keeps it (docs/route.md). Who, Name: whose the call is where it
 // was made (the ID its usage is counted to there, as Options.Owner has it) and that one's name,
 // so that another Iridium that runs the session counts its use to them, under this one
-// (docs/link.md "用量"); "" none known.
+// (docs/link.md "用量"); "" none known. Face: Who's face there, an address of that Iridium's own
+// with its version (?v=), for the one that runs the session to take and show with the usage; ""
+// none.
 type Call struct {
 	Ir      string `json:"ir,omitempty"`
 	Channel string `json:"channel,omitempty"`
@@ -17,6 +19,7 @@ type Call struct {
 	From    string `json:"from,omitempty"`
 	Who     string `json:"who,omitempty"`
 	Name    string `json:"name,omitempty"`
+	Face    string `json:"face,omitempty"`
 }
 
 // FromTag is a Call of no channel: words from from alone.
