@@ -124,7 +124,8 @@ test("each thing given says its size; pressed, its sections' unfold under it", a
   act(() => ch.click());
   expect(ch.getAttribute("aria-expanded")).toBe("true");
   expect(rows.hasAttribute("data-open")).toBe(true);
-  expect(rows.textContent).toBe("members1,234messages70");
+  // Each by its name in the page's language.
+  expect(rows.textContent).toBe(`${t("given.members")}1,234${t("given.messages")}70`);
 });
 
 test("every 上下文 opens the window (showRecord), never the page of the session", () => {

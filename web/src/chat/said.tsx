@@ -27,7 +27,8 @@ import type { Sent } from "../chats";
 import { errText, toast } from "../toast";
 import { showTerm, termAhead, termNamed, termState, useTerms } from "../tty/open";
 import { t } from "../i18n";
-import { agentName, Avatar, Badge, cn, IconKey, Logo, own, PopSurface, tilde, Tip, titleOf, useEver, useLongPress, useMenuAt, PopoverPortal } from "../ui";
+import type { Key } from "../i18n/zh";
+import { agentName, Avatar, Badge, cn, IconKey, Logo, own, PHONE, PopSurface, tilde, Tip, titleOf, useEver, useLongPress, useMedia, useMenuAt, PopoverPortal } from "../ui";
 import { useHome, useMachines } from "../data";
 import { LocalMark } from "../me";
 import { go } from "../route";
@@ -696,25 +697,33 @@ function GivenText({ text, rec, files, session }: { text: string; rec?: GivenRec
 /** A size in characters as the window writes it: "1,234 字". */
 const charsText = (n: number) => t("given.chars", { n: n.toLocaleString("en-US") });
 
+/** The parts and sections the window names (docs/inputs.md "记账"); another (a fragment of a
+ *  record kept before 0.2.112) as it is. */
+const GIVEN_NAMES = new Set(["system", "iridium", "channel", "message", "tool-result", "self", "glossary", "rules", "ir", "role", "memory", "changed", "todo", "events", "members", "more", "messages", "text", "tag", "words"]);
+export const givenName = (name: string) => (GIVEN_NAMES.has(name) ? t(`given.${name}` as Key) : undefined);
+
 /** What a thing given costs (docs/inputs.md "记账"): its characters, small and quiet under it;
  *  pressed, each part's and section's, unfolding (g-reveal). One kept before 0.2.112: its
  *  characters alone. */
 export function GivenSize({ rec }: { rec: GivenRec }) {
   const [open, setOpen] = useState(false);
+  // On a phone the size reads at the text's size, its key a finger's height.
+  const phone = useMedia(PHONE);
   const rows = sizeRows(rec);
-  if (!rows.length) return <div className="text-xs text-ink-4 tabular-nums">{charsText(rec.chars)}</div>;
+  const size = phone ? "text-sm" : "text-xs";
+  if (!rows.length) return <div className={cn(size, "text-ink-4 tabular-nums")}>{charsText(rec.chars)}</div>;
   return (
-    <div className="text-xs text-ink-4">
-      <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="flex w-fit items-center gap-0.5 tabular-nums hover:text-ink-2">
+    <div className={cn(size, "text-ink-4")}>
+      <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className={cn("flex w-fit items-center gap-0.5 tabular-nums hover:text-ink-2", phone && "min-h-8")}>
         {charsText(rec.chars)}
-        <ChevronRight size={12} className={cn("transition-transform duration-(--dur-2)", open && "rotate-90")} />
+        <ChevronRight size={phone ? 14 : 12} className={cn("transition-transform duration-(--dur-2)", open && "rotate-90")} />
       </button>
       <div inert={!open || undefined} aria-hidden={!open || undefined} className="g-reveal" data-open={open ? "" : undefined}>
         <div className="min-h-0 overflow-hidden">
           <div className="grid w-fit grid-cols-[auto_auto] gap-x-4 pt-1 leading-5">
             {rows.map((r, i) => (
               <div key={i} className="contents">
-                <span className={cn("font-mono", r.under ? "pl-3" : "text-ink-3")}>{r.name}</span>
+                <span className={cn(!givenName(r.name) && "font-mono", r.under ? "pl-3" : "text-ink-3")}>{givenName(r.name) ?? r.name}</span>
                 <span className={cn("text-right tabular-nums", !r.under && "text-ink-3")}>{r.chars.toLocaleString("en-US")}</span>
               </div>
             ))}
