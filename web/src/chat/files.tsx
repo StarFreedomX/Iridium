@@ -14,6 +14,8 @@ import { t } from "../i18n";
 import { cn, IconKey, Tip } from "../ui";
 import { LonePicture, spaceShuts, useGallery } from "./gallery";
 import { HTMLPreview } from "./html-preview";
+import { wantDiagrams } from "./diagram";
+import { ahead } from "../prefetch";
 import { previewKind, type PreviewKind } from "./preview-lib";
 
 const PreviewBody = lazy(() => import("./preview"));
@@ -145,7 +147,7 @@ export function Preview({ kind, name, view, href, className, label, tip, childre
   return (
     <Dialog.Root open={open} onOpenChange={setOpen}>
       {tipped(
-        <Dialog.Trigger aria-label={label} className={className}>
+        <Dialog.Trigger aria-label={label} className={className} {...(kind === "mermaid" ? ahead(wantDiagrams) : {})}>
           {children}
         </Dialog.Trigger>,
       )}
