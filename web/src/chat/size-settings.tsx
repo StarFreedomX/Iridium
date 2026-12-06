@@ -1,9 +1,13 @@
+// 发言者字号、正文字号 (chat/size.ts): a row each, in 设置 and the manage page's Iridium row, as
+// the page given draws its rows. A valid number is taken as it is typed; Esc, or one left invalid,
+// back to the size before.
 import { useId, useRef, useState, type ComponentType, type ReactNode } from "react";
 import { t } from "../i18n";
 import { chatSizeLimits, setChatSize, useChatSizes, type ChatSizeKind } from "./size";
 
 type RowComponent = ComponentType<{ label: ReactNode; children: ReactNode }>;
 
+/** The two rows, drawn with Row. */
 export function ChatSizeRows({ Row }: { Row: RowComponent }) {
   const sizes = useChatSizes();
   return (
