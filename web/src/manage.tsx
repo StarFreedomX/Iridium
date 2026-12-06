@@ -1032,7 +1032,11 @@ function LinkDetail({ l, peer, theirs }: { l: ServerLink; peer?: App; theirs: Lo
   const [shared, setShared] = useState(false);
   const offered = l.offered ?? [];
   // A kind of agent shared by its name, not its login's letters.
-  const nameOf = (o: (typeof offered)[number]) => (o.agent && o.login === o.agent ? agentName(o.agent as Agent) : o.login);
+  const kinds = new Map<Agent, typeof offered>();
+  for (const o of offered) {
+    const a = (o.agent || "claude") as Agent;
+    kinds.set(a, [...(kinds.get(a) ?? []), o]);
+  }
   // The code last shown, drawn still while its line folds away.
   const [code, setCode] = useState(l.code ?? "");
   if (l.code && l.code !== code) setCode(l.code);
@@ -1093,16 +1097,13 @@ function LinkDetail({ l, peer, theirs }: { l: ServerLink; peer?: App; theirs: Lo
             <span className={cn("transition-colors duration-(--dur-2)", shared ? "text-ink" : "text-ink-3")}>{t("manage.shared")}</span>
           </button>
           <Unfold open={shared}>
-            {offered.map((o) => {
-              return (
-                <ItemRow
-                  key={o.login}
-                  id={`${l.id}/${o.login}`}
-                  face={<AgentFace a={(o.agent || "claude") as Agent} size={FACE} />}
-                  name={<span className="truncate">{nameOf(o)}</span>}
-                  line={o.state === "ok" ? t("link.offered") : o.state === "pending" ? t("apps.pending") : (o.state ?? "")}
-                />
-              );
+            {[...kinds].map(([agent, os]) => {
+              // One row a kind (docs/node.md: what is offered is kinds of agent): logins of before
+              // under other names (a role's, kumo 2026-12-07: Claude twice, Fable with Claude's
+              // mark) folded into their kind's. Said only when not yet usable there.
+              const pending = os.some((o) => o.state === "pending");
+              const other = os.find((o) => o.state && o.state !== "ok" && o.state !== "pending")?.state;
+              return <ItemRow key={agent} id={`${l.id}/${agent}`} face={<AgentFace a={agent} size={FACE} />} name={<span className="truncate">{agentName(agent)}</span>} line={pending ? t("apps.pending") : other} />;
             })}
           </Unfold>
         </Block>
