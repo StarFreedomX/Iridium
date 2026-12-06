@@ -367,8 +367,9 @@ function Head({ face, name, figures, keys }: { face: ReactNode; name: ReactNode;
  *  the list's (Row), its chevron at the left as a folder's there; pressed, what it holds unfolds
  *  under it. onClick none: nothing under it, the chevron's column empty. line undefined: one line
  *  (the + of a list). */
-function FoldRow({ id, face, name, line, open, onClick }: { id: string; face: ReactNode; name: ReactNode; line?: ReactNode; open?: boolean; onClick?: () => void }) {
-  return <ListRow depth={0} bare={!onClick} flip={`fold:${id}`} chevron={onClick ? (open ? "open" : "closed") : undefined} face icon={face} label={<span className="min-w-0 truncate">{name}</span>} sub={line === undefined ? undefined : <Line>{line}</Line>} onClick={onClick} />;
+// plain: no chevron, as the other rows that add one (新建, 添加电脑) have none.
+function FoldRow({ id, face, name, line, open, onClick, plain }: { id: string; face: ReactNode; name: ReactNode; line?: ReactNode; open?: boolean; onClick?: () => void; plain?: boolean }) {
+  return <ListRow depth={0} bare={!onClick} flip={`fold:${id}`} chevron={onClick && !plain ? (open ? "open" : "closed") : undefined} face icon={face} label={<span className="min-w-0 truncate">{name}</span>} sub={line === undefined ? undefined : <Line>{line}</Line>} onClick={onClick} />;
 }
 
 /** A block of fields: apart from the next by its room alone, no line between (kumo, 2026-12-05). */
@@ -1509,7 +1510,7 @@ function AgentBody({ a, computers }: { a: Agent; computers: App[] }) {
             </div>
           ))}
         <div className="flex flex-col">
-          <FoldRow id={NEW_ROLE_HERE} face={<Draft size={FACE} />} name={<span className="text-ink-3">{t("role.new")}</span>} open={role === NEW_ROLE_HERE} onClick={() => setRole(role === NEW_ROLE_HERE ? "" : NEW_ROLE_HERE)} />
+          <FoldRow id={NEW_ROLE_HERE} plain face={<Draft size={FACE} />} name={<span className="text-ink-3">{t("role.new")}</span>} open={role === NEW_ROLE_HERE} onClick={() => setRole(role === NEW_ROLE_HERE ? "" : NEW_ROLE_HERE)} />
           <Unfold open={role === NEW_ROLE_HERE}>
             <NewRoleFold key={String(role === NEW_ROLE_HERE)} agent={a} made={(r: Role) => setRole(r.id)} />
           </Unfold>
