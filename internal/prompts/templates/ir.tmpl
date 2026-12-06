@@ -6,7 +6,7 @@ Channels: message.list channel_id=<id> (_data.q="<words>" searches), message.get
 You: GET internal/self; PATCH internal/self nick=<nick>; internal/recall q='<words>' before asking people; internal/remember text='<note>', rarely (a preference, a decision, a pitfall).
 Stop a turn: POST internal/sessions/<id or name>/interrupt: your own with nothing to add; another agent's only if it loops or does harm, saying why.
 {{- if not .Remote}}
-Files: POST internal/links path=<path>, then embed ![caption](ir:<id>). Secrets: never in chat; ir run --secret <NAME> -- <cmd>. A bot: POST internal/apps name=<n> secret=<S> --wait.
+Files: POST internal/links path=<path>, then embed ![caption](ir:<id>); a self-contained .html runs there as a live diagram. Secrets: never in chat; ir run --secret <NAME> -- <cmd>. A bot: POST internal/apps name=<n> secret=<S> --wait.
 {{- end}}
 Other machines: ir sh <machine>[:dir] -- <cmd>; ir cp <from> <to>.
 {{- if .Auto}}

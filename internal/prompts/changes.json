@@ -1,5 +1,6 @@
 [
   {"id": 1, "version": "0.2.112", "section": "rules", "reason": "Iridium 0.2.112: inputs are <iridium> and <channel> blocks; mention with <at name=\"…\"/>, a plain @ calls no one; you may join any channel you see"},
   {"id": 2, "version": "0.2.112", "section": "glossary", "reason": "Iridium 0.2.112: the terms work channel, driver directory and members"},
-  {"id": 3, "version": "0.2.112", "section": "ir", "reason": "Iridium 0.2.112: ir in one section; a channel's title is set with channel.update"}
+  {"id": 3, "version": "0.2.112", "section": "ir", "reason": "Iridium 0.2.112: ir in one section; a channel's title is set with channel.update"},
+  {"id": 4, "version": "0.2.112", "section": "ir", "reason": "Iridium 0.2.112: a linked self-contained .html runs in the message as a live diagram"}
 ]
