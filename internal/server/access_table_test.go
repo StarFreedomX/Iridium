@@ -59,8 +59,8 @@ var accessTable = map[string]accessRow{
 	"POST channel.create":         {who: "HT", body: `{"_data":{"cwd":"$WORK"}}`},
 	"POST channel.list":           {who: "HTBAP"},
 	"POST channel.get":            {who: "HTBAP", body: `{"channel_id":"$CH"}`},
-	"POST channel.update":         {who: "HT", body: `{"channel_id":"$CH","data":{"name":"x"}}`},
-	"POST channel.delete":         {who: "HT", body: `{"channel_id":"$DEL"}`},
+	"POST channel.update":         {who: "HT", body: `{"channel_id":"$CH","data":{"name":"x"}}`}, // A, a guest's: none; one of a non-guest's turn any it sees (TestAgentManagesWhatItSees)
+	"POST channel.delete":         {who: "HT", body: `{"channel_id":"$DEL"}`},                    // as channel.update
 	"POST guild.list":             {who: "HTBAP"},
 	"POST guild.get":              {who: "HTBAP", body: `{"guild_id":"loose"}`},
 	"POST guild.member.list":      {who: "HTBAP", body: `{"_data":{"channel_id":"$CH"}}`},
@@ -85,8 +85,8 @@ var accessTable = map[string]accessRow{
 
 	// Channels.
 	"GET internal/channels/{id}/members":             {who: "HTBAP"},
-	"POST internal/channels/{id}/members":            {who: "HT", body: `{"session":"$OTHER"}`},
-	"PATCH internal/channels/{id}/members/{member}":  {who: "HTA", body: `{"nick":"renamed"}`}, // an agent: itself
+	"POST internal/channels/{id}/members":            {who: "HT", body: `{"session":"$OTHER"}`}, // as channel.update: an agent of a non-guest's turn joins any it sees
+	"PATCH internal/channels/{id}/members/{member}":  {who: "HTA", body: `{"nick":"renamed"}`},  // an agent: itself
 	"DELETE internal/channels/{id}/members/{member}": {who: "HT"},
 	"POST internal/channels/{id}/archived/{member}":  {who: "HT"},
 	"PUT internal/channels/{id}/people":              {who: "HT", body: `{"people":["*"]}`},

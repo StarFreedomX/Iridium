@@ -89,7 +89,8 @@ func (s *Server) patchAs(ctx context.Context, cl caller, id string, p api.Sessio
 	if !s.nonGuest(cl) && (cl.session == "" || cl.session != id) {
 		return errGuest
 	}
-	if err := s.inChannel(cl, id); err != nil {
+	// A channel: whoever manages it, an agent not in it too (managesChannel); a session: inChannel.
+	if err := s.managesChannel(cl, id); err != nil {
 		return err
 	}
 	// An agent's name never covers one a person gave (as ir rename did).
