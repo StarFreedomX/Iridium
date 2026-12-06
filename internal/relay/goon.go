@@ -10,6 +10,7 @@ import (
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/ctx/assemble"
 	"github.com/kumoSleeping/iridium/internal/ctx/ledger"
+	"github.com/kumoSleeping/iridium/internal/gate"
 	"github.com/kumoSleeping/iridium/internal/route"
 	"github.com/kumoSleeping/iridium/internal/session"
 )
@@ -30,11 +31,12 @@ type backs struct {
 }
 
 // goOn wakes session id's agent with event ev to go on with its work for message seq of channel
-// ch: a call of that message, given Iridium's words.
-func (r *Relay) goOn(id, ch string, seq int64, ev string) {
+// ch, which input after gave it: a call of that message, given Iridium's words as from who sent
+// that input.
+func (r *Relay) goOn(id, ch string, seq int64, after, ev string) {
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
-	if err := r.tell(ctx, id, &route.Call{Channel: ch, Seq: seq}, ev); err != nil {
+	if err := r.tell(ctx, id, &route.Call{Channel: ch, Seq: seq}, after, ev); err != nil {
 		r.logf("relay: channel %s: waking %s to go on: %v", ch, id, err)
 	}
 }
@@ -70,7 +72,7 @@ func (r *Relay) quotaNotice(n session.Notice) {
 		}
 		l = snapshot(f, ledger.Session{Prompt: assemble.Latest()})
 	}
-	l.Back = &ledger.Back{Channel: c.Channel, Seq: c.Seq, At: n.Resets}
+	l.Back = &ledger.Back{Channel: c.Channel, Seq: c.Seq, Input: c.Input, At: n.Resets}
 	r.putLedger(id, l)
 	r.waitBack(id, n.Resets)
 }
@@ -137,7 +139,7 @@ func (r *Relay) quotaBack(id string) {
 	if err != nil || busy(st.Status) || len(st.Asks) > 0 || !r.log.In(b.Channel, id) {
 		return
 	}
-	r.goOn(id, b.Channel, b.Seq, assemble.QuotaBack(cmp.Or(r.host.ChannelName(b.Channel), b.Channel)))
+	r.goOn(id, b.Channel, b.Seq, b.Input, assemble.QuotaBack(cmp.Or(r.host.ChannelName(b.Channel), b.Channel)))
 }
 
 // busy: an agent of status s is at work (or one needs it): no wake-up of Iridium's goes in.
@@ -168,6 +170,29 @@ func (r *Relay) cutShort(id string, c route.Call) bool {
 		return true
 	}
 	return true
+}
+
+// callerOf is call c's sender as session id's agent is woken to go on with it: who sent input
+// after (the input of the call it was cut short at), else the last input given to it, so that
+// the turn is theirs (its usage counted to them; docs/inputs.md, timing 5); Iridium only where
+// neither is known. Who, Name: theirs too (Host.CallBy), for another Iridium that runs it.
+func (r *Relay) callerOf(id string, c route.Call, after string) session.Call {
+	call := session.Call{Channel: c.Channel, Seq: c.Seq, From: FromIridium}
+	terminal, login, tag, ok := "", "", "", false
+	if after != "" {
+		terminal, login, tag, ok = r.st.Source(after)
+	}
+	if !ok {
+		terminal, login, tag, ok = r.st.LastSource(id)
+	}
+	if !ok || terminal == "" {
+		return r.host.CallBy(call, nil)
+	}
+	if tag == terminal {
+		tag = "" // none of its own (store.Source gives the terminal in its place)
+	}
+	call.From = session.FromLogin(terminal, login, tag)
+	return r.host.CallBy(call, &gate.Identity{App: terminal, Login: login})
 }
 
 func (r *Relay) putLedger(id string, l ledger.Session) {

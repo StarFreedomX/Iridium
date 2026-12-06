@@ -196,12 +196,13 @@ func (r *Relay) tellSilent(by, id, nick string, c route.Call) {
 // else its ledger says it lacks, then the events. A session another Iridium runs is given the
 // events alone; that one adds its own.
 func (r *Relay) Tell(ctx context.Context, to string, evs ...string) error {
-	return r.tell(ctx, to, nil, evs...)
+	return r.tell(ctx, to, nil, "", evs...)
 }
 
 // tell is Tell; with c, the call of a channel's message its turn goes on with (goOn): made as it
-// is given, under the same lock, so that the turn that takes it answers there.
-func (r *Relay) tell(ctx context.Context, to string, c *route.Call, evs ...string) error {
+// is given, under the same lock, so that the turn that takes it answers there, and sent as from
+// who sent input after, the one that call goes on after (callerOf).
+func (r *Relay) tell(ctx context.Context, to string, c *route.Call, after string, evs ...string) error {
 	defer r.Chain.lock(to)()
 	w, keep := r.iridiumWords(to, false, evs...)
 	in := assemble.Of(r.compose.Iridium(w))
@@ -222,7 +223,7 @@ func (r *Relay) tell(ctx context.Context, to string, c *route.Call, evs ...strin
 		if made, err = r.route.Add(*c); err != nil {
 			r.logf("relay: channel %s: keeping the call of %s: %v", c.Channel, to, err)
 		}
-		from = r.host.CallBy(session.Call{Channel: c.Channel, Seq: c.Seq, From: FromIridium}, nil)
+		from = r.callerOf(to, *c, after)
 	}
 	if _, _, err := r.ss.SendAs(ctx, to, id, in.String(), from, true); err != nil {
 		if made.ID != 0 {
@@ -481,7 +482,7 @@ func (r *Relay) missed(id string) {
 		r.closeCalls(id, over)
 		if resume {
 			r.logf("relay: channel %s: %s cut short at #%d by a restart, woken to go on", c.Channel, id, c.Seq)
-			go r.goOn(id, c.Channel, c.Seq, assemble.Resumed(cmp.Or(r.host.ChannelName(c.Channel), c.Channel)))
+			go r.goOn(id, c.Channel, c.Seq, c.Input, assemble.Resumed(cmp.Or(r.host.ChannelName(c.Channel), c.Channel)))
 		}
 	})
 }

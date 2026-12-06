@@ -30,10 +30,12 @@ type Session struct {
 }
 
 // Back is work a quota cut short: the call it was at (Channel, message Seq; 0 a turn it began
-// itself), and when the quota comes back (ms).
+// itself; Input, the input that call gave, whose sender the turn that goes on is counted to), and
+// when the quota comes back (ms).
 type Back struct {
 	Channel string `json:"channel"`
 	Seq     int64  `json:"seq,omitempty"`
+	Input   string `json:"input,omitempty"`
 	At      int64  `json:"at"`
 }
 
