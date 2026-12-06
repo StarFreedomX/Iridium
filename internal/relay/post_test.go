@@ -12,9 +12,9 @@ import (
 	"github.com/kumoSleeping/iridium/internal/store"
 )
 
-// A person's words wake the agent they name, and only it: said in the channel, given to it under
-// their number with the channel's call (session.Call), the call kept; the one not named is not
-// given it.
+// A person's words wake the agent they name, and only it: said in the channel, given to it as the
+// channel's words (its plain "@a" as <at name="a"/>, the message last under its number) with the
+// channel's call (session.Call), the call kept; the one not named is not given it.
 func TestPostWakesNamed(t *testing.T) {
 	g := newRig(t)
 	g.channel("c1", 1, "a", "b")
@@ -23,13 +23,13 @@ func TestPostWakesNamed(t *testing.T) {
 		t.Fatalf("post: %+v %v", out, err)
 	}
 	got := g.ss.given("a")
-	if len(got) != 1 || got[0].call.Channel != "c1" || got[0].call.Seq != 2 || !strings.HasPrefix(got[0].text, "#2: ") || !strings.Contains(got[0].text, "@a look") {
+	if len(got) != 1 || got[0].call.Channel != "c1" || got[0].call.Seq != 2 || !strings.HasPrefix(got[0].text, `<channel id="c1"`) || !strings.HasSuffix(got[0].text, `<message id="2"><author name="u1"/><at name="a"/> look</message>`+"\n</channel>") {
 		t.Fatalf("given to a: %+v", got)
 	}
 	if len(g.ss.given("b")) != 0 {
 		t.Errorf("given to b too: %+v", g.ss.given("b"))
 	}
-	if c, ok := g.rt.Working("a"); ok || c.Channel != "" {
+	if c, ok := g.rt.WorkChannel("a"); ok || c.Channel != "" {
 		// Not taken yet by a turn: no turn works on it.
 		t.Errorf("working before a turn took it: %+v", c)
 	}
@@ -86,18 +86,18 @@ func TestPostBehind(t *testing.T) {
 	}
 }
 
-// An agent's last words in its turn are given to the agent they name (passOn), under the
-// sender's nick; past MaxHops in a row nobody is, and the channel says it is paused.
+// An agent's last words in its turn are given to the agent they name (passOn; <at name/>, docs/
+// inputs.md "@"), under the sender's nick; past MaxHops in a row nobody is, and the channel says it is paused.
 func TestSaidPassesOn(t *testing.T) {
 	g := newRig(t)
 	g.channel("c1", 1, "a", "b")
 	g.called("a", "t1", "c1", 1)
 	g.notice("a", "t1", session.Notice{Kind: session.NoticeTurnStart})
-	g.notice("a", "t1", session.Notice{Kind: session.NoticeMessage, Text: "@b your turn"})
+	g.notice("a", "t1", session.Notice{Kind: session.NoticeMessage, Text: `<at name="b"/> your turn`})
 	g.notice("a", "t1", session.Notice{Kind: session.NoticeTurnEnd})
 	g.wait("b given a's words", func() bool { return len(g.ss.given("b")) == 1 })
 	got := g.ss.given("b")[0]
-	if got.call.Channel != "c1" || !strings.Contains(got.text, "@b your turn") || got.call.From != session.From("local", "@a") {
+	if got.call.Channel != "c1" || !strings.Contains(got.text, `<author name="a"/><at name="b"/> your turn</message>`) || got.call.From != session.From("local", "@a") {
 		t.Fatalf("given to b: %+v", got)
 	}
 	// The run counts it: what b passes on now stands one further.

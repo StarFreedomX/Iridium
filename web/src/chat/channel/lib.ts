@@ -509,20 +509,66 @@ export const watchExtra = (channel: string, sessions: string[]) => {
   return [...rest.map((s) => `session:${s}`), ...rest.map((s) => `context:${s}`)];
 };
 
-/** What an agent was given of a channel, as its own record has it (internal/ctx/assemble
- *  ChannelTurn: "#n: words", then a <channel-context> block): the message's number and its
- *  words alone; channel: the channel it was called in, when that is not its own (it is in it by a
- *  subscription, docs/channels.md). null: not such a message. */
-export type GivenTurn = { seq: number; words: string; context: string; channel?: { id: string; name: string } };
+/** What an agent was given of a channel, as its own record has it (docs/inputs.md;
+ *  internal/ctx/assemble Calling): <iridium> (Iridium's words, when it had some), then
+ *  <channel id name> with its messages, oldest first, the one that called it last. Of that last
+ *  one: its number (0: a reaction, which has none), its words read back (a mention as @name,
+ *  escapes undone), who said it, the message it answers (quote), and that one's words where they
+ *  were given too (quoted); channel: the channel it was called in. Given before 0.2.112: "#n:
+ *  words" and a <channel-context> block. null: not such a message. */
+export type GivenTurn = { seq: number; words: string; who?: string; quote?: number; quoted?: string; channel?: { id: string; name: string } };
+
+const GIVEN_MSG = /<message(?: id="(\d+)")?><author name="([^"]*)"\/>([\s\S]*?)<\/message>/g;
+const CHANNEL_OPEN = /<channel id="([^"]*)"(?: name="([^"]*)")?[^>]*>/g;
+
+/** A message's words as an agent was given them, read back (assemble.Plain): a quote's mark gone,
+ *  a mention as @name, other marks gone, escapes undone. */
+export function givenWords(body: string): string {
+  const s = body
+    .replace(/<at name="([^"]*)"\/>/g, (_, n: string) => `@${unesc(n)}`)
+    .replace(/<at type="all"\/>/g, "@全体成员")
+    .replace(/<at role="agent"\/>/g, "@全体Agent")
+    .replace(/<[^<>]*>/g, "");
+  return unesc(s).trim();
+}
+
+/** Iridium's words to an agent on itself (<iridium>: what changed, what to do, events) as lines:
+ *  the block's marks gone, a change by its reason. Other text as it is. */
+export function iridiumLines(text: string): string {
+  if (!text.trimStart().startsWith("<iridium>")) return text;
+  return text
+    .replace(/<changed reason="([^"]*)">/g, (_, r: string) => `${unesc(r)}\n`)
+    .replace(/<\/?(?:iridium|changed|todo)>/g, "")
+    .split("\n")
+    .map((l) => l.trim())
+    .filter(Boolean)
+    .join("\n");
+}
 
 export function givenTurn(text: string): GivenTurn | null {
-  // A reaction given is one too: "#n [who reacted 👍 to: …]" (docs/channels.md "表情").
+  const head = text.trimStart();
+  if (head.startsWith("<iridium>") || head.startsWith("<channel ")) {
+    const ms = [...text.matchAll(GIVEN_MSG)];
+    const last = ms.at(-1);
+    if (!last) return null;
+    const ch = [...text.slice(0, last.index).matchAll(CHANNEL_OPEN)].at(-1);
+    const q = /^<quote id="(\d+)"\/>/.exec(last[3]!);
+    const quote = q ? Number(q[1]) : undefined;
+    const quoted = quote ? ms.find((m) => m[1] === String(quote)) : undefined;
+    return {
+      seq: last[1] ? Number(last[1]) : 0,
+      words: givenWords(last[3]!),
+      who: unesc(last[2]!),
+      ...(quote ? { quote } : {}),
+      ...(quoted ? { quoted: givenWords(quoted[3]!) } : {}),
+      ...(ch ? { channel: { id: unesc(ch[1]!), name: unesc(ch[2] ?? "") } } : {}),
+    };
+  }
+  // Before 0.2.112. A reaction given is one too: "#n [who reacted 👍 to: …]".
   const m = /^#(\d+)(?:: | (?=\[))([\s\S]*?)\n\n<channel-context>\n([\s\S]*)$/.exec(text);
   if (!m) return null;
   const c = /^You are \S+, called in the channel "([\s\S]*?)"(?: \(([0-9a-zA-Z_-]+)\))?, which people/.exec(m[3]!);
-  // What Iridium added: the block's lines, and what follows it (how to read more).
-  const context = m[3]!.replace(/\n?<\/channel-context>/, "").trim();
-  return { seq: Number(m[1]), words: m[2]!, context, ...(c ? { channel: { id: c[2] ?? "", name: c[1]! } } : {}) };
+  return { seq: Number(m[1]), words: m[2]!, ...(c ? { channel: { id: c[2] ?? "", name: c[1]! } } : {}) };
 }
 
 /** The numbers of channel ch's messages still waiting in its agents' queues (none of those it was

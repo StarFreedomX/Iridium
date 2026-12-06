@@ -193,33 +193,34 @@ func (e *fakeEvents) count() int {
 // fakeHost is the rest of Iridium: every agent with ir, no hints, names as given.
 type fakeHost struct {
 	mu    sync.Mutex
-	names []string // "<ch> <seq> <text>" each Names
-	heard []string // "<ch> <seq> <member>" each Heard
+	names []string        // "<ch> <seq> <text>" each Names
+	far   map[string]bool // sessions another Iridium runs
+	heard []string        // "<ch> <seq> <member>" each Heard
 }
 
-func (h *fakeHost) HasIR(string) bool                                      { return true }
-func (h *fakeHost) TakeHints(string) (assemble.Injection, bool)            { return assemble.Injection{}, false }
-func (h *fakeHost) TitleDue(string) bool                                   { return false }
-func (h *fakeHost) TitleGiven(string)                                      {}
-func (h *fakeHost) ChannelName(ch string) string                           { return "room " + ch }
-func (h *fakeHost) Title(ch string) string                                 { return ch }
-func (h *fakeHost) Mask(text string) string                                { return text }
-func (h *fakeHost) EndpointName(id string) string                          { return id }
-func (h *fakeHost) Far(string) (string, bool)                              { return "", false }
-func (h *fakeHost) OwnName() string                                        { return "here" }
-func (h *fakeHost) TriggerWords([]api.Trigger) string                      { return "" }
-func (h *fakeHost) OnText([]api.Trigger) string                            { return "" }
-func (h *fakeHost) ProfileChanges(string, string) []assemble.ProfileChange { return nil }
-func (h *fakeHost) Recalled(string, string, int64) []int64                 { return nil }
-func (h *fakeHost) Edited(string, string, int64) []assemble.Edited         { return nil }
-func (h *fakeHost) NoteInput(string, string, gate.Identity)                {}
-func (h *fakeHost) UnnoteInput(string)                                     {}
-func (h *fakeHost) CallBy(c session.Call, _ *gate.Identity) session.Call   { return c }
-func (h *fakeHost) SaidOrigin(string) (gate.Identity, bool)                { return gate.Identity{}, false }
-func (h *fakeHost) Unnames(string, int64, []string)                        {}
-func (h *fakeHost) Spawned(string) *api.Spawned                            { return nil }
-func (h *fakeHost) TellIn(string, string) bool                             { return true }
-func (h *fakeHost) ReadsChanged(string)                                    {}
+func (h *fakeHost) HasIR(string) bool                 { return true }
+func (h *fakeHost) TakeHints(string) ([]string, bool) { return nil, false }
+func (h *fakeHost) ChannelName(ch string) string      { return "room " + ch }
+func (h *fakeHost) Title(ch string) string            { return ch }
+func (h *fakeHost) Mask(text string) string           { return text }
+func (h *fakeHost) EndpointName(id string) string     { return id }
+func (h *fakeHost) Far(id string) (string, bool) {
+	if h.far[id] {
+		return "east", true
+	}
+	return "", false
+}
+func (h *fakeHost) OwnName() string                                      { return "here" }
+func (h *fakeHost) TriggerWords([]api.Trigger) string                    { return "" }
+func (h *fakeHost) OnText([]api.Trigger) string                          { return "" }
+func (h *fakeHost) NoteInput(string, string, gate.Identity)              {}
+func (h *fakeHost) UnnoteInput(string)                                   {}
+func (h *fakeHost) CallBy(c session.Call, _ *gate.Identity) session.Call { return c }
+func (h *fakeHost) SaidOrigin(string) (gate.Identity, bool)              { return gate.Identity{}, false }
+func (h *fakeHost) Unnames(string, int64, []string)                      {}
+func (h *fakeHost) Spawned(string) *api.Spawned                          { return nil }
+func (h *fakeHost) TellIn(string, string) bool                           { return true }
+func (h *fakeHost) ReadsChanged(string)                                  {}
 func (h *fakeHost) Heard(ch string, seq int64, _, member, _ string, _ Link) {
 	h.mu.Lock()
 	h.heard = append(h.heard, fmt.Sprintf("%s %d %s", ch, seq, member))

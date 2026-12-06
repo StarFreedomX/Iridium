@@ -1,0 +1,36 @@
+{{- /* <iridium>: Iridium's words on the session itself (docs/inputs.md): what changed, what is to do, events. */ -}}
+{{define "changed" -}}
+<changed reason="{{attr .Reason}}">{{if .Text}}
+{{.Text}}
+{{end}}</changed>
+{{- end}}
+
+{{- /* The reasons of a change a person made. */ -}}
+{{define "changed-name"}}your name is {{.}}{{end}}
+{{define "changed-nick"}}{{if .}}your nick is {{.}}{{else}}you have no nick; you go by your name{{end}}{{end}}
+{{define "changed-role"}}{{if .}}you are now the role {{.}}{{else}}you are no role now{{end}}{{end}}
+{{define "changed-model"}}your model is now {{.}}{{end}}
+{{define "changed-mode"}}your permission mode is now {{.}}{{end}}
+{{define "changed-persona"}}a person changed your role{{end}}
+{{define "changed-memory"}}your memory changed{{end}}
+
+{{define "todo-nick" -}}
+<todo>choose your nick: ir api PATCH internal/self nick=<nick> (letters, digits, _ or -; one taken is refused)</todo>
+{{- end}}
+
+{{- /* Events: one line each. */ -}}
+{{define "event-secret" -}}
+A person stored a credential: {{.Name}} ({{.Glimpse}}){{.Note}}. Write {{.Placeholder}} in its place in a command run with ir run --secret {{.Name}} -- <cmd>; its value is never shown to you.
+{{- end}}
+{{define "event-silent" -}}
+{{.Nick}}, which you started, was called in channel {{.Channel}} for #{{.Seq}}; its turn ended and it said nothing there.
+{{- end}}
+{{define "event-plain-at" -}}
+Your reply in channel {{.Channel}} wrote {{.Names}} as plain text, which calls no one; mention with <at name="…"/>.
+{{- end}}
+{{define "event-quota" -}}
+Your quota is back; go on with the work you were doing in channel {{.}}.
+{{- end}}
+{{define "event-resumed" -}}
+Iridium restarted while you were working for channel {{.}}; go on where you stopped.
+{{- end}}

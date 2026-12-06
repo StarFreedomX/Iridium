@@ -1,0 +1,249 @@
+package relay
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+	"testing"
+
+	"github.com/kumoSleeping/iridium/internal/ctx/assemble"
+	"github.com/kumoSleeping/iridium/internal/session"
+)
+
+// What the relay is given by docs/inputs.md: the channel's words and Iridium's, each only what
+// the ledgers lack.
+
+// facts are a rig's Facts with sessions' own: each session in self knows itself.
+type facts struct {
+	logFacts
+	self map[string]SessionFacts
+}
+
+func (f facts) Session(id string) (SessionFacts, bool) {
+	s, ok := f.self[id]
+	return s, ok
+}
+
+// withFacts gives the rig's relay facts of sessions ids, each by its id as its name, its process
+// running (one that is not starts with its system prompt as it is now: nothing to tell).
+func (g *rig) withFacts(ids ...string) facts {
+	f := facts{logFacts: logFacts{g.r}, self: map[string]SessionFacts{}}
+	g.ss.mu.Lock()
+	defer g.ss.mu.Unlock()
+	for _, id := range ids {
+		f.self[id] = SessionFacts{Self: assemble.Self{Session: id, Name: id, Nick: id, IR: true}, Model: "m"}
+		g.ss.states[id].Live = true
+	}
+	g.r.facts = f
+	return f
+}
+
+// last is the last thing session id was given.
+func (g *rig) last(id string) string {
+	g.t.Helper()
+	got := g.ss.given(id)
+	if len(got) == 0 {
+		g.t.Fatalf("%s given nothing", id)
+	}
+	return got[len(got)-1].text
+}
+
+// call has a person call agent a in ch with words, and is what a was given.
+func (g *rig) call(ch, a, words string) string {
+	g.t.Helper()
+	n := len(g.ss.given(a))
+	if _, err := g.r.Post(context.Background(), person(ch, "@"+a+" "+words)); err != nil {
+		g.t.Fatal(err)
+	}
+	g.wait("given", func() bool { return len(g.ss.given(a)) > n })
+	return g.last(a)
+}
+
+// The members table and the channel's name are given where the channel's ledger lacks them or
+// they changed; the title to-do the first time and again every ledger.TodoEvery calls.
+func TestLedgerGivesWhatChanged(t *testing.T) {
+	g := newRig(t)
+	g.channel("c1", 0, "a", "b")
+	first := g.call("c1", "a", "one")
+	for _, want := range []string{`<channel id="c1" name="room c1">`, "<members>", `<member name="b" id="agent:b"/>`, "<todo>name this channel"} {
+		if !strings.Contains(first, want) {
+			t.Errorf("first without %q:\n%s", want, first)
+		}
+	}
+	next := g.call("c1", "a", "two")
+	if strings.Contains(next, "<members>") || strings.Contains(next, `name="room`) || strings.Contains(next, "<todo>") || !strings.Contains(next, "<at name=\"a\"/> two</message>") {
+		t.Errorf("again:\n%s", next)
+	}
+	// One joins: the table again, whole.
+	g.channel("c2", 0)
+	g.session("c", 0)
+	if _, err := g.log.Join("c1", "c", nil, "c"); err != nil {
+		t.Fatal(err)
+	}
+	if got := g.call("c1", "a", "three"); !strings.Contains(got, `<member name="c" id="agent:c"/>`) || !strings.Contains(got, `<member name="b" id="agent:b"/>`) {
+		t.Errorf("after one joined:\n%s", got)
+	}
+	// The title is asked again at the tenth call after it was.
+	asked := 0
+	for i := range 2 * 10 {
+		if strings.Contains(g.call("c1", "a", fmt.Sprint("n", i)), "<todo>name this channel") {
+			asked++
+		}
+	}
+	if asked != 2 {
+		t.Errorf("title asked %d times in 20 calls, want 2", asked)
+	}
+}
+
+// Compacted, or its process started anew: the channel's words are given whole again.
+func TestLedgerResets(t *testing.T) {
+	g := newRig(t)
+	g.channel("c1", 0, "a")
+	g.call("c1", "a", "one")
+	if got := g.call("c1", "a", "two"); strings.Contains(got, "<members>") {
+		t.Fatalf("again:\n%s", got)
+	}
+	g.notice("a", "", session.Notice{Kind: session.NoticeCompacted})
+	if got := g.call("c1", "a", "three"); !strings.Contains(got, "<members>") || !strings.Contains(got, `name="room c1"`) {
+		t.Errorf("after compaction:\n%s", got)
+	}
+	// A process started since (however late that is told): its number is not the ledger's.
+	g.ss.mu.Lock()
+	g.ss.states["a"].Live, g.ss.states["a"].Proc = true, 1
+	g.ss.mu.Unlock()
+	g.call("c1", "a", "four")
+	if got := g.call("c1", "a", "five"); strings.Contains(got, "<members>") {
+		t.Fatalf("in one process:\n%s", got)
+	}
+	g.ss.mu.Lock()
+	g.ss.states["a"].Proc = 2
+	g.ss.mu.Unlock()
+	if got := g.call("c1", "a", "six"); !strings.Contains(got, "<members>") {
+		t.Errorf("after a restart:\n%s", got)
+	}
+}
+
+// Iridium's words: a change of the agent itself since its ledger, once; nothing for a new one.
+func TestIridiumWords(t *testing.T) {
+	g := newRig(t)
+	g.channel("c1", 0, "a")
+	f := g.withFacts("a")
+	if got := g.call("c1", "a", "one"); strings.Contains(got, "<iridium>") {
+		t.Errorf("a new one told something:\n%s", got)
+	}
+	s := f.self["a"]
+	s.Role, s.Self.Persona = "reviewer", "short answers"
+	f.self["a"] = s
+	got := g.call("c1", "a", "two")
+	if !strings.HasPrefix(got, "<iridium>\n") || !strings.Contains(got, "reviewer") || !strings.Contains(got, "short answers") || !strings.Contains(got, "</iridium>\n<channel ") {
+		t.Errorf("changed:\n%s", got)
+	}
+	if got := g.call("c1", "a", "three"); strings.Contains(got, "<iridium>") {
+		t.Errorf("told twice:\n%s", got)
+	}
+	// What it changed itself it is not told.
+	s.Self.Persona = "long answers"
+	f.self["a"] = s
+	g.r.Own("a", "persona")
+	if got := g.call("c1", "a", "four"); strings.Contains(got, "<iridium>") {
+		t.Errorf("told its own change:\n%s", got)
+	}
+}
+
+// Mentions (docs/inputs.md "@"): an agent writes <at name/> or Satori's <at id/>, either calls;
+// kept as <at id name/>; given as <at name/>. One naming no member is refused with the names there; an
+// agent's plain "@b" calls no one, and it is told so with its next input.
+func TestMentions(t *testing.T) {
+	g := newRig(t)
+	g.channel("c1", 0, "a", "b")
+	g.withFacts("a", "b")
+	send := func(text string) error {
+		p := person("c1", text)
+		p.Session, p.Member, p.By = "a", "agent:a", "agent:a"
+		_, err := g.r.Post(context.Background(), p)
+		return err
+	}
+	for i, text := range []string{`<at name="b"/> by name`, `<at id="agent:b"/> by id`} {
+		if err := send(text); err != nil {
+			t.Fatal(err)
+		}
+		g.wait("b given it", func() bool { return len(g.ss.given("b")) > i })
+		if got := g.last("b"); !strings.Contains(got, `<author name="a"/><at name="b"/> by`) {
+			t.Errorf("given to b:\n%s", got)
+		}
+	}
+	ms, _ := g.log.List("c1", 0, -1, 10)
+	if len(ms) < 1 || !strings.HasPrefix(ms[0].Text, `<at id="agent:b" name="b"/> by name`) {
+		t.Errorf("kept as: %+v", ms)
+	}
+	for _, text := range []string{`<at name="zz"/> hi`, `<at id="agent:zz"/> hi`} {
+		if err := send(text); !errors.Is(err, ErrNoMention) || !strings.Contains(err.Error(), "a, b") {
+			t.Errorf("%s: %v", text, err)
+		}
+	}
+	// A plain @ in its reply: no one called; its next input says so.
+	n := len(g.ss.given("b"))
+	g.called("a", "t1", "c1", 1)
+	g.notice("a", "t1", session.Notice{Kind: session.NoticeTurnStart})
+	g.notice("a", "t1", session.Notice{Kind: session.NoticeMessage, Text: "@b over to you"})
+	g.notice("a", "t1", session.Notice{Kind: session.NoticeTurnEnd})
+	if len(g.ss.given("b")) != n {
+		t.Errorf("a plain @ called b: %+v", g.ss.given("b")[n:])
+	}
+	if got := g.call("c1", "a", "next"); !strings.HasPrefix(got, "<iridium>\n") || !strings.Contains(got, "@b") {
+		t.Errorf("not told of its plain @:\n%s", got)
+	}
+}
+
+// At most assemble.MaxMsgs messages: the oldest left out, counted in <more>; the calling one last.
+func TestTwentyMessages(t *testing.T) {
+	g := newRig(t)
+	g.channel("c1", 30, "a")
+	got := g.call("c1", "a", "last")
+	if n := strings.Count(got, "<message "); n != assemble.MaxMsgs {
+		t.Errorf("%d messages:\n%s", n, got)
+	}
+	if !strings.Contains(got, `<more count="11"/>`) || strings.Contains(got, ">m10</message>") || !strings.Contains(got, ">m11</message>") || !strings.HasSuffix(got, "<at name=\"a\"/> last</message>\n</channel>") {
+		t.Errorf("given:\n%s", got)
+	}
+}
+
+// Across Iridiums (docs/inputs.md "跨 Ir"): an agent another Iridium runs is given the channel's
+// words alone, on this one's (ir), the session's words that Iridium's (IridiumFor there); its
+// compaction, told here, gives this channel again.
+func TestAcrossIridiums(t *testing.T) {
+	g := newRig(t)
+	g.channel("c1", 0, "a")
+	f := g.withFacts("a")
+	g.h.far = map[string]bool{"a": true}
+	got := g.call("c1", "a", "one")
+	if strings.Contains(got, "<iridium>") || !strings.HasPrefix(got, `<channel id="c1" name="room c1" ir="here">`) {
+		t.Errorf("far:\n%s", got)
+	}
+	if got := g.call("c1", "a", "two"); strings.Contains(got, "<members>") {
+		t.Errorf("again:\n%s", got)
+	}
+	g.notice("a", "", session.Notice{Kind: session.NoticeCompacted})
+	if got := g.call("c1", "a", "three"); !strings.Contains(got, "<members>") {
+		t.Errorf("after its compaction:\n%s", got)
+	}
+	// The Iridium that runs it: its own words before those it is given.
+	g.h.far = nil
+	if words, keep := g.r.IridiumFor("a", true); words != "" {
+		t.Errorf("a new one told something: %q", words)
+	} else {
+		keep()
+	}
+	s := f.self["a"]
+	s.Role = "reviewer"
+	f.self["a"] = s
+	words, keep := g.r.IridiumFor("a", true)
+	if !strings.HasPrefix(words, "<iridium>\n") || !strings.Contains(words, "reviewer") {
+		t.Errorf("its Iridium's words: %q", words)
+	}
+	keep()
+	if words, _ := g.r.IridiumFor("a", true); words != "" {
+		t.Errorf("told twice: %q", words)
+	}
+}

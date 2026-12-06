@@ -1,238 +1,252 @@
-// Package assemble is the assembly layer of what Iridium gives an agent: it puts fragments of
-// text (internal/prompts, internal/irhelp) and values together into an Injection, which
-// remembers where each part came from. The layers are apart (the user, 2026-11-12):
+// Package assemble is the assembly layer of what Iridium gives an agent (docs/inputs.md): it
+// renders the templates of internal/prompts with what is known into an Injection, kept as parts
+// and sections so that what each costs is seen. Three kinds of text are Iridium's:
 //
-//   - text: internal/prompts (one fragment a file) and internal/irhelp (ir's help);
-//   - policy: which fragments go when (policy.go: pure functions of what is known);
-//   - assembly: this file, which resolves a policy's pieces into an Injection;
-//   - delivery: the places that hand text to an agent (the system prompt file, a driver's
-//     Send) take an Injection, never a string.
+//   - the system prompt (System): <self>, <glossary>, <rules>, <ir>, <role>, <memory>;
+//   - Iridium's words (IridiumPart): <iridium> with <changed>, <todo> and events, of the session;
+//   - a channel's words (ChannelPart): <channel> with <members>, <todo>, <more>, <work> and the
+//     messages, of one channel.
 //
-// An Injection is made only here: its fields are unexported, and what this package exports
-// takes fragment IDs of its own choosing and values, so code elsewhere cannot hand an agent a
-// string literal of its own. Words that are not Iridium's (a person's message, the words that
-// come with a no) go in through Input, marked as such.
+// What goes when (the timings, the ledger) is the middle layer's (internal/relay); handing it
+// over the drivers'. An Injection is made only here: its fields are unexported, so code elsewhere
+// cannot hand an agent a string of its own. Words that are not Iridium's (a person's message, the
+// words that come with a no) go in through Input and Message, marked as such.
 package assemble
 
 import (
 	"encoding/json"
-	"fmt"
-	"maps"
-	"slices"
 	"strings"
+	"unicode/utf8"
 
-	"github.com/kumoSleeping/iridium/internal/irhelp"
 	"github.com/kumoSleeping/iridium/internal/prompts"
 )
 
-// Kind is where an Injection goes in an agent's context.
+// Kind is what a part of an Injection is.
 type Kind string
 
 const (
-	KindSystem  Kind = "system"  // appended to the agent's system prompt
-	KindMessage Kind = "message" // a message's line: the "[tag] " before it, the words, a line of Iridium's own
-	// KindTurnPrefix (before a turn's words) has no maker yet.
-	KindTurnPrefix Kind = "turn-prefix"
+	KindSystem  Kind = "system"  // the system prompt
+	KindIridium Kind = "iridium" // Iridium's words: <iridium>
+	KindChannel Kind = "channel" // a channel's words: <channel>
+	// KindMessage: words that are not Iridium's (a direct message with its sender's tag, a
+	// command), and the lines that go with them.
+	KindMessage    Kind = "message"
 	KindToolResult Kind = "tool-result" // what a tool call of the agent's is answered with
 )
 
-// The sources of a part beside "prompts:<id>" and "irhelp:<name>".
-const (
-	// SourceInput: words that are not Iridium's, as they came: a person's or an app's message,
-	// the words given with a no. Its Refs name them (the input's id, the ask's).
-	SourceInput = "input"
-)
-
-// Ref is data a part cites: an input (Kind "input", ID its id), an ask ("ask"), a fragment a
-// value was taken from ("prompts", with its Hash), later a channel's messages From..To.
-type Ref struct {
-	Kind string `json:"kind"`
-	ID   string `json:"id,omitempty"`
-	Hash string `json:"hash,omitempty"`
-	From string `json:"from,omitempty"`
-	To   string `json:"to,omitempty"`
+// Section is a named piece of a part: its name and its text.
+type Section struct {
+	Name string
+	Text string
 }
 
-// Part is one piece of an Injection and where it came from: Source ("prompts:title",
-// "irhelp:agent", "input"), the Hash of the source's text (a fragment's body before its slots
-// are filled; an input's words), the Values its slots took and the data it cites.
+// Part is one kind of text in an Injection: its open and close (a block's tags, "" none) and its
+// sections between, each on a line of its own.
 type Part struct {
-	Source string            `json:"source"`
-	Hash   string            `json:"hash"`
-	Values map[string]string `json:"values,omitempty"`
-	Refs   []Ref             `json:"refs,omitempty"`
-
-	text string
+	Kind        Kind
+	Open, Close string
+	Sections    []Section
 }
 
-// Injection is text for an agent with its provenance. The zero Injection is empty.
+// String is the part's text.
+func (p Part) String() string {
+	var lines []string
+	if p.Open != "" {
+		lines = append(lines, p.Open)
+	}
+	for _, s := range p.Sections {
+		if s.Text != "" {
+			lines = append(lines, s.Text)
+		}
+	}
+	if p.Close != "" {
+		lines = append(lines, p.Close)
+	}
+	if p.Open == "" && p.Close == "" {
+		return strings.Join(lines, "")
+	}
+	return strings.Join(lines, "\n")
+}
+
+// Injection is text for an agent, in parts. The zero Injection is empty.
 type Injection struct {
-	kind  Kind
 	parts []Part
 }
 
-// Kind is where it goes.
-func (in Injection) Kind() Kind { return in.kind }
+// Of is an Injection of parts, in order; empty parts are left out.
+func Of(parts ...Part) Injection {
+	var in Injection
+	for _, p := range parts {
+		if p.String() != "" {
+			in.parts = append(in.parts, p)
+		}
+	}
+	return in
+}
 
-// String is the exact text given to the agent.
+// Kind is its first part's kind ("" empty).
+func (in Injection) Kind() Kind {
+	if len(in.parts) == 0 {
+		return ""
+	}
+	return in.parts[0].Kind
+}
+
+// Parts are its parts (a copy).
+func (in Injection) Parts() []Part { return append([]Part(nil), in.parts...) }
+
+// String is the exact text given to the agent: its parts, each on lines of its own; words that
+// are not Iridium's and what follows them as they are.
 func (in Injection) String() string {
 	var b strings.Builder
-	for _, p := range in.parts {
-		b.WriteString(p.text)
+	for i, p := range in.parts {
+		if i > 0 && (p.Kind != KindMessage || in.parts[i-1].Kind != KindMessage) {
+			b.WriteByte('\n')
+		}
+		b.WriteString(p.String())
 	}
 	return b.String()
 }
 
-// Parts are its parts in order (a copy).
-func (in Injection) Parts() []Part {
-	out := make([]Part, len(in.parts))
-	for i, p := range in.parts {
-		p.Values, p.Refs = maps.Clone(p.Values), slices.Clone(p.Refs)
-		out[i] = p
-	}
-	return out
+// Then is in with more after it, as one.
+func (in Injection) Then(more Injection) Injection {
+	return Injection{parts: append(append([]Part(nil), in.parts...), more.parts...)}
 }
 
-// Record is an Injection as it can be kept: its kind and its parts' provenance, without the
-// text (the hashes name it).
+// Empty: nothing in it.
+func (in Injection) Empty() bool { return in.String() == "" }
+
+// Chars is how many characters s has: what an injection's size is counted in.
+func Chars(s string) int { return utf8.RuneCountInString(s) }
+
+// SectionSize is a section as it is kept: its name and how many characters it has.
+type SectionSize struct {
+	Name  string `json:"name"`
+	Chars int    `json:"chars"`
+}
+
+// PartSize is a part as it is kept: its kind, its sections' sizes, its own (tags too).
+type PartSize struct {
+	Kind     Kind          `json:"kind"`
+	Sections []SectionSize `json:"sections,omitempty"`
+	Chars    int           `json:"chars"`
+}
+
+// Record is an Injection as it is kept (the injections table; docs/inputs.md "记账"): each part's
+// kind and sections with their sizes, the whole size and the whole text as the agent got it.
 type Record struct {
-	Kind  Kind   `json:"kind"`
-	Parts []Part `json:"parts"`
-	// A channel's message (ChannelTurn): Static, the hash of its standing words as they were
-	// (ChannelStatic); Full, whether they were given (not Brief); Line, where the agent's record
-	// was then, so that a compaction since is seen.
-	Static string `json:"static,omitempty"`
-	Full   bool   `json:"full,omitempty"`
-	Line   int64  `json:"line,omitempty"`
-	// Text: all of it as the agent got it (kumo, 2026-11-16: the record shows what it was given,
-	// not only where each part is from).
-	Text string `json:"text,omitempty"`
-}
-
-// Record is what to keep of it, its text whole.
-func (in Injection) Record() Record {
-	return Record{Kind: in.kind, Parts: in.Parts(), Text: in.String()}
-}
-
-// piece is what a policy chooses: a fragment (text) with its slots' values, a part of ir's
-// help (help), words that are not Iridium's (words), or the parts of an Injection made before.
-type piece struct {
-	id     string            // a fragment's ID
-	values map[string]string // its slots' values
-	fills  map[string]string // slots filled with another fragment's body: slot -> fragment ID
-	help   string            // irhelp's part: "agent", "layers", "remote"
-	input  bool              // words: not Iridium's
-	words  string
-	refs   []Ref
-	parts  []Part
-}
-
-// text is fragment id with its slots' values, as name, value pairs.
-func text(id string, kv ...string) piece {
-	p := piece{id: id}
-	for i := 0; i+1 < len(kv); i += 2 {
-		if p.values == nil {
-			p.values = map[string]string{}
-		}
-		p.values[kv[i]] = kv[i+1]
-	}
-	return p
-}
-
-// filled is p with slot filled with the body of fragment id.
-func (p piece) filled(slot, id string) piece {
-	p.fills = map[string]string{slot: id}
-	return p
-}
-
-// help is a part of ir's help.
-func help(name string) piece { return piece{help: name} }
-
-// words are words that are not Iridium's, as they are.
-func words(s string, refs ...Ref) piece { return piece{input: true, words: s, refs: refs} }
-
-// of are the parts of an Injection made before.
-func of(in Injection) piece { return piece{parts: in.parts} }
-
-// helps are irhelp's parts by name.
-var helps = map[string]func() string{
-	"agent":  irhelp.Agent,
-	"layers": irhelp.Layers,
-	"remote": irhelp.Remote,
-}
-
-// build resolves pieces into an Injection of kind.
-func build(kind Kind, pieces ...piece) (Injection, error) {
-	in := Injection{kind: kind}
-	for _, p := range pieces {
-		switch {
-		case p.parts != nil:
-			in.parts = append(in.parts, p.parts...)
-		case p.input:
-			in.parts = append(in.parts, Part{Source: SourceInput, Hash: prompts.Hash(p.words), Refs: p.refs, text: p.words})
-		case p.help != "":
-			f, ok := helps[p.help]
-			if !ok {
-				return Injection{}, fmt.Errorf("assemble: no irhelp part %q", p.help)
-			}
-			s := f()
-			in.parts = append(in.parts, Part{Source: "irhelp:" + p.help, Hash: prompts.Hash(s), text: s})
-		default:
-			t, ok := prompts.Get(p.id)
-			if !ok {
-				return Injection{}, fmt.Errorf("assemble: no fragment %q", p.id)
-			}
-			values, refs := maps.Clone(p.values), slices.Clone(p.refs)
-			for slot, id := range p.fills {
-				v, ok := prompts.Get(id)
-				if !ok {
-					return Injection{}, fmt.Errorf("assemble: no fragment %q", id)
-				}
-				if values == nil {
-					values = map[string]string{}
-				}
-				values[slot] = v.Body
-				refs = append(refs, Ref{Kind: "prompts", ID: v.ID, Hash: v.Hash})
-			}
-			s, err := t.Render(values)
-			if err != nil {
-				return Injection{}, err
-			}
-			in.parts = append(in.parts, Part{Source: "prompts:" + t.ID, Hash: t.Hash, Values: values, Refs: refs, text: s})
-		}
-	}
-	return in, nil
-}
-
-// wireInjection is an Injection as it crosses to another Iridium (internal/sessions): its kind,
-// and each part with its text.
-type wireInjection struct {
 	Kind  Kind       `json:"kind"`
+	Parts []PartSize `json:"parts"`
+	Chars int        `json:"chars"`
+	Text  string     `json:"text,omitempty"`
+}
+
+// Record is what to keep of it.
+func (in Injection) Record() Record {
+	r := Record{Kind: in.Kind(), Text: in.String()}
+	for _, p := range in.parts {
+		ps := PartSize{Kind: p.Kind, Chars: Chars(p.String())}
+		for _, s := range p.Sections {
+			if s.Text != "" {
+				ps.Sections = append(ps.Sections, SectionSize{Name: s.Name, Chars: Chars(s.Text)})
+			}
+		}
+		r.Parts = append(r.Parts, ps)
+	}
+	r.Chars = Chars(r.Text)
+	return r
+}
+
+// wire is an Injection as it crosses to another Iridium (internal/sessions).
+type wire struct {
 	Parts []wirePart `json:"parts,omitempty"`
 }
 
 type wirePart struct {
-	Part
+	Kind     Kind          `json:"kind"`
+	Open     string        `json:"open,omitempty"`
+	Close    string        `json:"close,omitempty"`
+	Sections []wireSection `json:"sections,omitempty"`
+	// Text: a part of an Iridium before 0.2.112, which kept no sections.
+	Text string `json:"text,omitempty"`
+}
+
+type wireSection struct {
+	Name string `json:"name"`
 	Text string `json:"text"`
 }
 
 func (in Injection) MarshalJSON() ([]byte, error) {
-	w := wireInjection{Kind: in.kind}
+	var w wire
 	for _, p := range in.parts {
-		w.Parts = append(w.Parts, wirePart{Part: p, Text: p.text})
+		wp := wirePart{Kind: p.Kind, Open: p.Open, Close: p.Close}
+		for _, s := range p.Sections {
+			wp.Sections = append(wp.Sections, wireSection(s))
+		}
+		w.Parts = append(w.Parts, wp)
 	}
 	return json.Marshal(w)
 }
 
 func (in *Injection) UnmarshalJSON(b []byte) error {
-	var w wireInjection
+	var w wire
 	if err := json.Unmarshal(b, &w); err != nil {
 		return err
 	}
-	*in = Injection{kind: w.Kind}
-	for _, p := range w.Parts {
-		p.Part.text = p.Text
-		in.parts = append(in.parts, p.Part)
+	*in = Injection{}
+	for _, wp := range w.Parts {
+		p := Part{Kind: wp.Kind, Open: wp.Open, Close: wp.Close}
+		for _, s := range wp.Sections {
+			p.Sections = append(p.Sections, Section(s))
+		}
+		if wp.Text != "" && len(p.Sections) == 0 {
+			p.Sections = []Section{{Name: "text", Text: wp.Text}}
+		}
+		if p.Kind == "" {
+			p.Kind = KindMessage
+		}
+		in.parts = append(in.parts, p)
 	}
 	return nil
+}
+
+// words is a part of words that are not Iridium's.
+func words(kind Kind, name, s string) Part {
+	return Part{Kind: kind, Sections: []Section{{Name: name, Text: s}}}
+}
+
+// Input is words that are not Iridium's, as they are: a person's or an app's message. A driver
+// gets them through Message; alone they are for a test of one.
+func Input(s string) Injection { return Of(words(KindMessage, "words", s)) }
+
+// Message is the line an agent gets for a direct message from a sender: "[tag] " and the words
+// (the terminal's ID for a sender without a tag); a slash command alone, as typed; a channel's or
+// Iridium's words (Framed) as they are.
+func Message(tag, terminal, said string) Injection {
+	if strings.HasPrefix(said, "/") || Framed(said) {
+		return Input(said)
+	}
+	if tag == "" {
+		tag = terminal
+	}
+	return Of(Part{Kind: KindMessage, Sections: []Section{{Name: "tag", Text: prompts.Must("tag", tag)}, {Name: "words", Text: said}}})
+}
+
+// Framed: text is Iridium's words or a channel's (it begins with <iridium> or <channel …>), given
+// to the agent as it is, no sender's tag before it.
+func Framed(text string) bool {
+	return strings.HasPrefix(text, "<iridium>") || strings.HasPrefix(text, "<channel ")
+}
+
+// Attachment is the line a message gets for a file that came with it: its path where the agent
+// runs, in inline code.
+func Attachment(path string) string { return prompts.Must("attachment", path) }
+
+// Denied is what the agent's call is answered with after a no to an ask: the words that came with
+// it, or Iridium's for none.
+func Denied(message string) Injection {
+	if message != "" {
+		return Of(words(KindToolResult, "words", message))
+	}
+	return Of(words(KindToolResult, "denied", prompts.Must("denied", nil)))
 }

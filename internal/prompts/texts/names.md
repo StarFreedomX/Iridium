@@ -1,1 +1,0 @@
-- Refs: `[title](ir:session/<id>)`, `[name](ir:folder/<path>)` (remote: `<computer>:<path>`), as the user's messages write them, shown as links. Satori's `<img src="ir:id"/>`, `<file src="ir:id"/>` and `<sharp id name/>` work too.

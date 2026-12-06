@@ -287,11 +287,7 @@ func (s *Server) hintStored(c caller, id string, sec store.Secret, value string)
 	if err != nil {
 		return
 	}
-	line, err := assemble.SecretStored(sec.Name, secrets.Glimpse(value), sec.Note)
-	if err != nil {
-		s.logf("server: the hint of secret %s: %v", sec.Name, err)
-		return
-	}
+	line := assemble.SecretStored(sec.Name, secrets.Glimpse(value), sec.Note)
 	to := s.ch.Agents(ch)
 	if len(to) == 0 {
 		to = []string{ch}

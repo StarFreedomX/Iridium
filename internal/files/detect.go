@@ -26,8 +26,9 @@ const (
 var (
 	// Fenced code is not prose: what is inside it is an example, not a file.
 	fence = regexp.MustCompile("(?ms)^ {0,3}(```|~~~).*?(^ {0,3}(```|~~~)[^\\n]*$|\\z)")
-	// A line that gives a file, and nothing else: its word and the path in inline code.
-	fileLine = regexp.MustCompile("(?m)^[ \\t]*\\[(文件|附件)\\] `([^`\\n]+)`[ \\t]*$")
+	// A line that gives a file, and nothing else: its word and the path in inline code (the last
+	// line of a channel's <message>, its end tag after it; docs/inputs.md).
+	fileLine = regexp.MustCompile("(?m)^[ \\t]*\\[(文件|附件)\\] `([^`\\n]+)`[ \\t]*(?:</message>)?$")
 	filePath = regexp.MustCompile(`"file_path"\s*:\s*("(?:[^"\\]|\\.)*")`)
 )
 

@@ -1,1 +1,0 @@
-- Auto mode: when its classifier denies a step you really need, run `ir api POST internal/sessions/{{session}}/approval reason='<why, one line>'`, then run that step again at once: it is asked of the person, your reason shown with it. Allowed: it runs; refused: go on without it. Either way auto mode is back after that one step.

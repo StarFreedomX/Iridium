@@ -3,15 +3,12 @@ package server
 import (
 	"cmp"
 	"context"
-	"encoding/json"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/channel"
-	"github.com/kumoSleeping/iridium/internal/ctx/assemble"
 	"github.com/kumoSleeping/iridium/internal/deliver"
 	"github.com/kumoSleeping/iridium/internal/relay"
 	"github.com/kumoSleeping/iridium/internal/satori"
@@ -91,7 +88,7 @@ func (s *Server) giveReaction(c caller, who satori.User, ch string, seq int64, e
 	if relay.Passes(from) && (lk.Hop >= deliver.MaxHops || lk.Idle >= deliver.MaxIdle) {
 		return
 	}
-	r := assemble.Reaction{Seq: seq, Who: cmp.Or(who.Name, who.ID), Emoji: emoji, Text: m.Text}
+	r := relay.Reaction{Seq: seq, Who: cmp.Or(who.Name, who.ID), By: from.Member, Emoji: emoji, Text: m.Text}
 	// Who it is from, as the agent reads a message's sender: Iridium's own line.
 	sender := session.From(api.SourceIridium, api.SourceIridium)
 	// The turn it begins is the reacting one's doing (origin.go).
@@ -110,63 +107,6 @@ func (s *Server) giveReaction(c caller, who satori.User, ch string, seq int64, e
 			s.logf("server: channel %s: a reaction to %d to %s: %v", ch, seq, t, err)
 		}
 	}
-}
-
-// recalledFor are the numbers of the messages of channel ch, up to seen, that were taken back
-// after session's agent was last given something there: it had them, and is told they are gone.
-func (s *Server) recalledFor(session, ch string, seen int64) []int64 {
-	if !s.recalls.has(s.st, ch) {
-		return nil
-	}
-	since := s.st.LastGivenAt(session, ch)
-	if since == 0 {
-		return nil
-	}
-	var out []int64
-	var told map[int64]bool
-	// since-1: one taken back in the millisecond it was last given something may be after it.
-	// One taken back as that was given (after its stamp, before it was looked for) was told
-	// then and is after it too: what it was told already is not told again
-	// (TestReactionsAndRecall, told twice on a loaded CI box).
-	for _, r := range s.ch.Recalls(ch, since-1) {
-		if r.Seq > seen {
-			continue
-		}
-		if told == nil {
-			told = s.toldRecalled(session, ch)
-		}
-		if !told[r.Seq] {
-			out = append(out, r.Seq)
-		}
-	}
-	return out
-}
-
-// toldRecalled are the numbers of messages of channel ch that session's agent was told were
-// taken back, in what it was last given there (the records kept of it).
-func (s *Server) toldRecalled(session, ch string) map[int64]bool {
-	told := map[int64]bool{}
-	rows, err := s.st.Injections(session, 20)
-	if err != nil {
-		return told
-	}
-	for _, in := range rows {
-		var rec assemble.Record
-		if in.Channel != ch || json.Unmarshal([]byte(in.Record), &rec) != nil {
-			continue
-		}
-		for _, p := range rec.Parts {
-			if !strings.HasSuffix(p.Source, "channel.context.recalled") {
-				continue
-			}
-			for _, f := range strings.Split(p.Values["seqs"], ",") {
-				if n, err := strconv.ParseInt(strings.TrimPrefix(strings.TrimSpace(f), "#"), 10, 64); err == nil {
-					told[n] = true
-				}
-			}
-		}
-	}
-	return told
 }
 
 // recalls are the channels some message was taken back in: only theirs are looked at for it.
@@ -229,56 +169,3 @@ func (s *Server) recordLast(id string, rec *api.LastSaid) (*api.LastSaid, bool) 
 }
 
 var _ satori.Acts = satoriBackend{}
-
-// editedFor are the messages of channel ch, up to seen, whose sender changed their words after
-// session's agent was last given something there (channel.Amend): it had them, and is told how
-// they read now, as one taken back is told (recalledFor). One changed in the millisecond it was
-// last given something and told then is not told again.
-func (s *Server) editedFor(session, ch string, seen int64) []assemble.Edited {
-	if !s.edits.hasOf(s.st.EditedChannels, ch) {
-		return nil
-	}
-	since := s.st.LastGivenAt(session, ch)
-	if since == 0 {
-		return nil
-	}
-	var out []assemble.Edited
-	var told map[int64]bool
-	for _, m := range s.ch.Edits(ch, seen, since-1) {
-		if m.D.Edited <= since {
-			if told == nil {
-				told = s.toldEdited(session, ch)
-			}
-			if told[m.Seq] {
-				continue
-			}
-		}
-		out = append(out, assemble.Edited{Seq: m.Seq, Text: m.Text})
-	}
-	return out
-}
-
-// toldEdited are the numbers of messages of channel ch that session's agent was told were
-// changed, in what it was last given there.
-func (s *Server) toldEdited(session, ch string) map[int64]bool {
-	told := map[int64]bool{}
-	rows, err := s.st.Injections(session, 20)
-	if err != nil {
-		return told
-	}
-	for _, in := range rows {
-		var rec assemble.Record
-		if in.Channel != ch || json.Unmarshal([]byte(in.Record), &rec) != nil {
-			continue
-		}
-		for _, p := range rec.Parts {
-			if strings.HasSuffix(p.Source, "channel.context.edited") {
-				if n, err := strconv.ParseInt(p.Values["seq"], 10, 64); err == nil {
-					told[n] = true
-				}
-			}
-		}
-		break // the last given there alone
-	}
-	return told
-}

@@ -248,7 +248,8 @@ func New(cfg config.Config, m *session.Manager, h *hub.Hub, logf func(string, ..
 	s.sat.Channels(s.ch)
 	// The middle layer (docs/route.md "三层"): whom a channel's message wakes, what it is given,
 	// and on the way back what an agent writes, written where its turn was called.
-	s.relay = relay.New(relay.Deps{Log: s.ch, Sessions: s.ss, Route: s.route, Store: s.st, Events: s.sat, Host: relayHost{s}, Logf: logf})
+	s.relay = relay.New(relay.Deps{Log: s.ch, Sessions: s.ss, Route: s.route, Store: s.st, Events: s.sat, Host: relayHost{s},
+		Facts: relayFacts{s}, Ledger: s.st, Composer: relay.Assembler{}, Logf: logf})
 	m.SetChannelOf(s.channelOf)
 	m.SetSpawned(s.spawnedOf)
 	m.SetChannels(s.channelRows, s.channelRow)
@@ -526,7 +527,7 @@ func (s *Server) createWith(ctx context.Context, c caller, req api.NewSession) (
 	}
 	from := s.fromOf(c, by)
 	if by != "" {
-		text = callWords(s.ch.Call(id, agent)) + " " + text
+		text = s.callWords(agent) + " " + text
 	} else {
 		// Not an agent of the channel: its first words are its maker's, whoever that is.
 		c.session, c.agent = "", false

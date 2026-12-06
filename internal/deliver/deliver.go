@@ -4,6 +4,7 @@ package deliver
 
 import (
 	"slices"
+	"strconv"
 	"strings"
 	"unicode"
 
@@ -34,42 +35,38 @@ type Agent struct {
 // <at id="agent:<session>"/> is written in words (satori.AtWords).
 func IDCall(session string) string { return "agent:" + session }
 
-// Named is an agent of a channel as it may be called (docs/channels.md "称呼"): its nick, the
-// one it chose ("" none), and its name, the one Iridium gives it (its role's, its model's).
+// Named is an agent as it may be called (docs/channels.md "称呼"): its nick, the one it chose
+// ("" none), and its name, the one Iridium gives it (its role's, its model's).
 type Named struct{ Session, Nick, Name string }
 
-// Calls are what calls each of agents, all of one channel, there ("@" and it), in their order:
-// its nick, where no other of them has it (one another Iridium runs may); else its name, where
-// no other goes by that, as its nick or as its name (one called by its nick goes by that, not
-// its name; names are not unique: two agents of one model); else its user id (IDCall). Case
-// does not matter.
-func Calls(agents []Named) []string {
-	nicks := map[string]int{}
-	for _, a := range agents {
-		if a.Nick != "" {
-			nicks[strings.ToLower(a.Nick)]++
-		}
-	}
-	// What the others go by: every nick, and the names of those not called by their nick.
+// Unique are the names agents (all of one Iridium, the earliest first) are called by there, in
+// their order (docs/inputs.md: a name is unique in the Iridium): its nick, else its name; one
+// another goes by already (any case), the earliest keeps it, the next is "<name>#2", "#3"…
+// Nicks come first: a name gives way to a nick. One with neither is "agent".
+func Unique(agents []Named) []string {
 	out := make([]string, len(agents))
-	taken := map[string]int{}
-	for n, c := range nicks {
-		taken[n] = c
+	taken := map[string]bool{strings.ToLower(AllMembers): true, strings.ToLower(AllAgents): true}
+	give := func(i int, n string) {
+		base, k := n, 1
+		for taken[strings.ToLower(n)] {
+			k++
+			n = base + "#" + strconv.Itoa(k)
+		}
+		taken[strings.ToLower(n)] = true
+		out[i] = n
 	}
 	for i, a := range agents {
-		if a.Nick != "" && nicks[strings.ToLower(a.Nick)] == 1 {
-			out[i] = a.Nick
-		} else if a.Name != "" {
-			taken[strings.ToLower(a.Name)]++
+		if a.Nick != "" {
+			give(i, a.Nick)
 		}
 	}
 	for i, a := range agents {
-		switch {
-		case out[i] != "":
-		case callable(a.Name) && taken[strings.ToLower(a.Name)] == 1:
-			out[i] = a.Name
-		default:
-			out[i] = IDCall(a.Session)
+		if a.Nick == "" {
+			n := strings.TrimSpace(strings.Join(strings.Fields(a.Name), " "))
+			if !callable(n) {
+				n = "agent"
+			}
+			give(i, n)
 		}
 	}
 	return out
@@ -134,23 +131,16 @@ func Reserved(n string) bool {
 	return strings.EqualFold(n, AllMembers) || strings.EqualFold(n, AllAgents)
 }
 
-// Route decides for a message with words text, said by from. One that names agents (@ and what
-// calls one, @全体…) wakes them alone; one that names nobody wakes the agents one of whose subscriptions
-// it fires (Fires), unless it is quiet. Each is woken once, whatever woke it. The sender is never woken by its own words. How many in
-// a row may pass a message on (MaxHops) is counted by the channel.
-func Route(text string, from From, agents []Agent) Decision {
-	var others []Agent
-	for _, a := range agents {
-		if a.Session != from.Session || from.Session == "" {
-			others = append(others, a)
-		}
-	}
+// Route decides for a message with words text, said by from, that names the agents of sessions
+// named (the middle layer reads its mentions: docs/inputs.md "@"). One that names agents wakes
+// them alone; one that names nobody wakes the agents one of whose subscriptions it fires (Fires),
+// unless it is quiet. Each is woken once, whatever woke it. The sender is never woken by its own
+// words. How many in a row may pass a message on (MaxHops) is counted by the channel.
+func Route(text string, named []string, from From, agents []Agent) Decision {
 	var d Decision
-	d.Named = Called(text, others)
-	if all := Mentions(text, []string{AllMembers, AllAgents}); len(all) > 0 {
-		d.Named = nil // all of them, as if each were named
-		for _, a := range others {
-			d.Named = append(d.Named, a.Session)
+	for _, s := range named {
+		if (s != from.Session || from.Session == "") && !slices.Contains(d.Named, s) && slices.ContainsFunc(agents, func(a Agent) bool { return a.Session == s }) {
+			d.Named = append(d.Named, s)
 		}
 	}
 	for _, a := range agents {

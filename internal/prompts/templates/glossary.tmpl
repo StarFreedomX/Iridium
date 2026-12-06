@@ -1,0 +1,8 @@
+{{- /* <glossary>: the words the other sections use. Data: assemble.Self. */ -}}
+{{define "glossary" -}}
+<glossary>
+work channel: the channel whose message began your turn; all you write in the turn is posted there, tool calls stay in your own record.
+driver directory: the machine and folder you run in (<self>); your files are there{{if .Remote}}, not on Iridium's machine{{end}}.
+members: a channel's table of <member name id/>, given once and again when it changes; a message names its author by it.
+</glossary>
+{{- end}}

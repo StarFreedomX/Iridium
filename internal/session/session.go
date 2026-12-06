@@ -137,7 +137,7 @@ type Manager struct {
 	named    atomic.Pointer[func(string) (string, string)] // SetNamed
 	cleared  atomic.Pointer[func(old, next string)]
 	created  atomic.Pointer[func(ctx context.Context, id string, req api.NewSession) error]
-	selfOf   atomic.Pointer[func(id string) *assemble.Self]
+	selfOf   atomic.Pointer[func(id string) assemble.Self]
 	chans    atomic.Pointer[channelRows]
 	chanLast atomic.Pointer[func(string, *api.LastSaid) (*api.LastSaid, bool)]
 	memberOf atomic.Pointer[func(session, channel string) bool]

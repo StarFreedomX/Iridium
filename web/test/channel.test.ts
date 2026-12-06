@@ -2,7 +2,7 @@
 import { describe, expect, test } from "vitest";
 import type { ChannelMessage, ChannelPage } from "../src/api/client";
 import type { Session } from "../src/api/types.gen";
-import { askQueue, eventParts, personName, type EventWords, channelLamp, givenTurn, insertNick, isMulti, linkNicks, matchAgents, msgOf, nickOfURL, nickParts, nickSpans, userOf, validNick, watchExtra, type Msg } from "../src/chat/channel/lib";
+import { askQueue, eventParts, personName, type EventWords, channelLamp, givenTurn, insertNick, iridiumLines, isMulti, linkNicks, matchAgents, msgOf, nickOfURL, nickParts, nickSpans, userOf, validNick, watchExtra, type Msg } from "../src/chat/channel/lib";
 import { ChannelLog } from "../src/chat/channel/log";
 import { grouped, ordered, readMarks, upsert } from "../src/chat/channel/rows";
 import { buildTree, flat, standing } from "../src/tree";
@@ -145,11 +145,32 @@ describe("@nick", () => {
 });
 
 describe("what an agent was given", () => {
-  test("a channel's message: its number, its words, the channel it was called in", () => {
+  test("a channel's message: the last of its <channel>, its number, its words read back, who said it, the channel", () => {
     expect(givenTurn("plain words")).toBeNull();
-    expect(givenTurn("#4: hello\nthere\n\n<channel-context>\nYou are claude in a channel shared with people.\n</channel-context>")).toEqual({ seq: 4, words: "hello\nthere", context: "You are claude in a channel shared with people." });
-    expect(givenTurn('#12: @pi look\n\n<channel-context>\nYou are pi, called in the channel "Room 1" (abc-123), which people and other agents share.\n</channel-context>')).toEqual({ seq: 12, words: "@pi look", context: 'You are pi, called in the channel "Room 1" (abc-123), which people and other agents share.', channel: { id: "abc-123", name: "Room 1" } });
+    expect(givenTurn("<iridium>\n<todo>choose your nick</todo>\n</iridium>")).toBeNull();
+    const text =
+      "<iridium>\n<changed reason=\"your nick is Mio\"></changed>\n</iridium>\n" +
+      '<channel id="88baf9d5-1" name="R &amp; D" named-by="kumo" ir="Otae">\n<members>\n<member name="kumo" id="kumo"/>\n<member name="Haku" id="agent:5f3c"/>\n</members>\n' +
+      '<todo>name this channel: ir api channel.update channel_id=88baf9d5-1 data.name="<title>"</todo>\n<more count="12"/>\n' +
+      '<message id="1500"><author name="Haku"/>the build &lt;b&gt; is red</message>\n' +
+      '<message id="1546"><author name="Haku"/>words</message>\n' +
+      '<message id="1549"><author name="kumo"/><quote id="1500"/><at name="Mio"/> look &amp; fix\nit</message>\n</channel>';
+    expect(givenTurn(text)).toEqual({ seq: 1549, words: "@Mio look & fix\nit", who: "kumo", quote: 1500, quoted: "the build <b> is red", channel: { id: "88baf9d5-1", name: "R & D" } });
+    // Two channels' words given at once: the last message's channel.
+    expect(givenTurn('<channel id="a">\n<message id="1"><author name="x"/>one</message>\n</channel>\n<channel id="b" name="B">\n<message id="2"><author name="y"/><at type="all"/> two</message>\n</channel>')).toEqual({ seq: 2, words: "@全体成员 two", who: "y", channel: { id: "b", name: "B" } });
+    // A reaction: a message with no number, answering one.
+    expect(givenTurn('<channel id="c">\n<message><author name="kumo"/><quote id="7"/>👍</message>\n</channel>')).toEqual({ seq: 0, words: "👍", who: "kumo", quote: 7, channel: { id: "c", name: "" } });
+  });
+
+  test("given before 0.2.112: \"#n: words\" and a <channel-context> block", () => {
+    expect(givenTurn("#4: hello\nthere\n\n<channel-context>\nYou are claude in a channel shared with people.\n</channel-context>")).toEqual({ seq: 4, words: "hello\nthere" });
+    expect(givenTurn('#12: @pi look\n\n<channel-context>\nYou are pi, called in the channel "Room 1" (abc-123), which people and other agents share.\n</channel-context>')).toEqual({ seq: 12, words: "@pi look", channel: { id: "abc-123", name: "Room 1" } });
     expect(givenTurn('#2: x\n\n<channel-context>\nYou are pi, called in the channel "R", which people and other agents share.')?.channel).toEqual({ id: "", name: "R" });
+  });
+
+  test("Iridium's words on the agent itself, as lines", () => {
+    expect(iridiumLines('<iridium>\n<changed reason="your model is now haiku &amp; fast"></changed>\n<todo>choose your nick: ir api PATCH internal/self nick=<nick></todo>\nYour quota is back.\n</iridium>')).toBe("your model is now haiku & fast\nchoose your nick: ir api PATCH internal/self nick=<nick>\nYour quota is back.");
+    expect(iridiumLines("Iridium restarted.")).toBe("Iridium restarted.");
   });
 });
 

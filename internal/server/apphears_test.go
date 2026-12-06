@@ -1,6 +1,7 @@
 package server
 
 import (
+	"fmt"
 	"net/http"
 	"slices"
 	"strings"
@@ -64,7 +65,10 @@ func TestAppHearsItsChannels(t *testing.T) {
 	}
 	page.Data = nil
 	l.wantSat(200, "web", "message.list", map[string]any{"channel_id": room}, &page)
-	if slices.ContainsFunc(page.Data, func(m satori.Message) bool { return strings.Contains(m.Content, "<at") }) {
+	// (A person's message: an agent's reply mentions with <at> as it wrote them.)
+	if slices.ContainsFunc(page.Data, func(m satori.Message) bool {
+		return strings.Contains(m.Content, "<at") && fmt.Sprint(m.Data.(map[string]any)["kind"]) == "user"
+	}) {
 		t.Fatalf("message.list to the page: %+v", page.Data)
 	}
 
@@ -93,7 +97,7 @@ func TestAppTurnLaunch(t *testing.T) {
 	if code, _ := l.send(bot.Token, room, api.Send{Text: "@" + nick + " hi"}); code != 200 {
 		t.Fatalf("the app wakes the agent: %d", code)
 	}
-	l.waitSaid("web", agent, "@"+nick+" hi")
+	l.waitSaid("web", agent, `<at name="`+nick+`"/> hi`)
 	l.idle(agent)
 	if o, ok := l.s.originOf(agent); !ok || o.App != bot.App.ID {
 		t.Fatalf("the agent's turn: %+v %v", o, ok)

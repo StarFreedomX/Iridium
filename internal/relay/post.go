@@ -6,9 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -19,7 +17,6 @@ import (
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/channel"
 	"github.com/kumoSleeping/iridium/internal/ctx/assemble"
-	"github.com/kumoSleeping/iridium/internal/ctx/strategy"
 	"github.com/kumoSleeping/iridium/internal/deliver"
 	"github.com/kumoSleeping/iridium/internal/gate"
 	"github.com/kumoSleeping/iridium/internal/route"
@@ -72,31 +69,35 @@ func (r *Relay) Post(ctx context.Context, p Post) (api.SendReply, error) {
 	u := p.User
 	unseen := ""
 	var given int64 // how far the agent that speaks has been given the channel, once this is sent
+	text, words := p.Text, p.Given
 	if sender != "" {
 		u = satori.User{ID: store.AgentMember(sender)}
+		// Whom it mentions are members of the channel (docs/inputs.md "@"): an <at> of no one is
+		// refused, the names there are listed; the names it wrote kept as their ids.
+		t := r.tableOfCh(ch)
+		if bad := unknownAts(text, t); len(bad) > 0 {
+			return api.SendReply{}, fmt.Errorf("%w: %s names no member of the channel; its members: %s", ErrNoMention, strings.Join(bad, " "), strings.Join(t.names(), ", "))
+		}
+		text, words = idsOf(text, t), idsOf(words, t)
 		_, by := r.Agents(ch)
 		me := by[sender]
-		// What it has not seen is given to it now: with the refusal, or with the answer once the
-		// message is sent. Its place moves as far as what it is given, no further.
-		msgs, did, _, named, upTo, err := r.unread(ch, me, 0, by)
+		// What it has not seen is given to it now (docs/inputs.md, timing 4): with the refusal,
+		// or with the answer once the message is sent. Its place moves as far as what it is
+		// given, no further.
+		cw, _, upTo, count, named, err := r.channelWords(ch, me, by, list, wordsOf{Only: true})
 		if err != nil {
 			return api.SendReply{}, err
 		}
-		cc := assemble.Channel{ID: ch, Plan: strategy.Fold(msgs, strategy.Default), Zone: time.Local, Did: did, Session: sender}
-		if named || len(msgs) > BehindMax {
-			in, err := assemble.ChannelBehind(cc, len(msgs), named)
-			if err != nil {
-				return api.SendReply{}, err
-			}
+		if named || count > BehindMax {
+			in := assemble.Behind(cw, count, named)
 			r.irGiven(sender, ch, in)
 			r.seen(ch, sender, upTo)
 			return api.SendReply{}, &BehindError{in.String()}
 		}
-		if in, err := assemble.ChannelUnseen(cc); err == nil {
+		if len(cw.Msgs) > 0 {
+			in := assemble.Of(r.compose.Channel(cw))
 			unseen = in.String()
-			if unseen != "" {
-				r.irGiven(sender, ch, in)
-			}
+			r.irGiven(sender, ch, in)
 		}
 		given = upTo
 	}
@@ -116,7 +117,7 @@ func (r *Relay) Post(ctx context.Context, p Post) (api.SendReply, error) {
 	if sender != "" {
 		who.Member = store.AgentMember(sender)
 	}
-	routed, named, texts, limit := r.Wakes(p.Text, who, lk, list)
+	routed, named, texts, limit := r.Wakes(text, who, lk, list)
 	if limit != 0 {
 		return api.SendReply{}, errTooFar(limit)
 	}
@@ -147,7 +148,7 @@ func (r *Relay) Post(ctx context.Context, p Post) (api.SendReply, error) {
 		of.From = r.route.Spoke(sender, "", ch, of.To)
 	}
 	of.Device = p.Device
-	seq := r.out.Input(ch, id, p.Text, u, lk.Origin, of)
+	seq := r.out.Input(ch, id, text, u, lk.Origin, of)
 	if seq == 0 {
 		return api.SendReply{}, errors.New("the channel did not take the message")
 	}
@@ -156,15 +157,15 @@ func (r *Relay) Post(ctx context.Context, p Post) (api.SendReply, error) {
 	if sender == "" {
 		author = p.Member
 	}
-	marked := r.host.Names(ch, seq, p.Text, author)
+	marked := r.host.Names(ch, seq, text, author)
 	from := p.From
 	// Said: a person's begins a new run.
 	if sender == "" {
 		lk = r.Chain.Person(ch, p.By)
 		go r.host.Heard(ch, seq, p.Text, p.Member, u.Name, lk)
 	} else {
-		// An agent's words reach the others under what calls it, as routeSaid gives them, not
-		// its ir's tag (a session's id: kumo, 2026-11-16).
+		// An agent's words reach the others under the name it goes by, as routeSaid gives them,
+		// not its ir's tag (a session's id: kumo, 2026-11-16).
 		from = session.From(gate.HostID, "@"+r.log.Call(ch, sender))
 	}
 	out := api.SendReply{Input: id, Seq: seq, Said: true, Unseen: unseen}
@@ -175,7 +176,7 @@ func (r *Relay) Post(ctx context.Context, p Post) (api.SendReply, error) {
 	// channel's own agent's only when it is the one woken (origin.go).
 	origin := p.Origin
 	for _, t := range wake {
-		queued, err := r.Deliver(ctx, Delivery{Channel: ch, To: t, Seq: seq, Said: p.Given + r.host.OnText(texts[t]), Input: id, From: from, Images: p.Images, Link: r.Chain.Reach(who, lk), Origin: &origin})
+		queued, err := r.Deliver(ctx, Delivery{Channel: ch, To: t, Seq: seq, Said: words + r.host.OnText(texts[t]), Input: id, From: from, Images: p.Images, Link: r.Chain.Reach(who, lk), Origin: &origin})
 		if err != nil {
 			r.logf("relay: channel %s: message %d to %s: %v", ch, seq, t, err)
 			firstErr = cmp.Or(firstErr, err)
@@ -190,9 +191,8 @@ func (r *Relay) Post(ctx context.Context, p Post) (api.SendReply, error) {
 		r.host.Unnames(ch, seq, marked)
 		return api.SendReply{}, firstErr
 	}
-	if sender == "" && len(named) == 0 {
-		r.overhear(ctx, ch, seq, p.Text, of.Files, u.Name, wake, list)
-	}
+	// Those at work for the channel that it does not wake get it in their turn (timing 3).
+	r.midTurn(ctx, ch, seq, u.ID, wake, list)
 	if sender != "" {
 		// Sent: it has what came back with the answer, and its own words where they follow.
 		if seq == given+1 {
@@ -217,7 +217,7 @@ func (r *Relay) Post(ctx context.Context, p Post) (api.SendReply, error) {
 // Several agents named, or words before the command: no command.
 func (r *Relay) Command(ch, text string, person bool) (to, cmd string, ok bool) {
 	list, _ := r.Agents(ch)
-	text = strings.TrimSpace(satori.AtWords(text, CallOf(list)))
+	text = strings.TrimSpace(satori.AtWords(text, nil))
 	agents := r.log.Agents(ch)
 	switch {
 	case strings.HasPrefix(text, "/"):
@@ -312,6 +312,14 @@ func (r *Relay) routeSaid(m channel.Message) {
 	defer r.host.Names(m.Channel, m.Seq, m.Text, "")
 	if m.D.Final {
 		go r.host.Heard(m.Channel, m.Seq, m.Text, m.Author, r.log.Shown(sender), r.Chain.Of(m.Channel, sender))
+		// A plain "@name" of a member calls no one: it is told so with its next input
+		// (docs/inputs.md "@"), where it runs here.
+		if _, far := r.host.Far(sender); !far {
+			if names := plainAts(m.Text, r.tableOfCh(m.Channel)); len(names) > 0 {
+				name, _ := r.facts.ChannelName(m.Channel)
+				r.noteFor(sender, assemble.PlainAt(cmp.Or(name, m.Channel), names))
+			}
+		}
 	}
 	r.passOn(m, sender)
 }
@@ -332,6 +340,8 @@ func (r *Relay) passOn(m channel.Message, sender string) {
 		r.Stopped(m.Channel, m.Seq, limit, lk.Origin)
 		return
 	}
+	// Those at work for the channel that it does not wake get it in their turn (timing 3).
+	go r.midTurn(context.Background(), m.Channel, m.Seq, m.Author, wake, list)
 	if len(wake) == 0 {
 		return
 	}
@@ -374,68 +384,31 @@ func (r *Relay) askCalls(ch string, seq int64, a api.Ask) {
 	r.host.Names(ch, seq, fmt.Sprintf(`<at id="%s"/>`, who), "")
 }
 
-// relayHead is how a channel's message given to an agent begins ("#12: …").
-var relayHead = regexp.MustCompile(`^#(\d+)(?:: | \[)`)
-
 // RelayOf is what block b of session's record was given as by a channel (satori.Relayer): the
-// messages it was given, read out of the text kept of it (assemble.Record.Messages: each as
-// written there, not read again from the channel), the one that called it last. The injection is
-// the one kept under the block's input (which channel it is of is read there, not guessed from
-// the words); a block that names no input, the latest one for that number. Who said each is
-// looked up by its number only for the id of its author. A record that cannot be read back
-// (no text kept, a fragment changed since): the words that called it, as the record has them.
-// None for a block that is no such message or whose record is no longer kept.
+// messages of the channel's words in it (docs/inputs.md: <channel> with its <message>s, the one
+// that called the agent last), each as it was written there, not read again from the channel. Who
+// said each is looked up by its number only for the id of its author. None for a block that gives
+// no channel's messages (Iridium's words alone, one given before 0.2.112).
 func (r *Relay) RelayOf(session string, b api.Block) (satori.Relay, bool) {
-	m := relayHead.FindStringSubmatch(b.Text)
-	if m == nil {
+	if !assemble.Framed(b.Text) {
 		return satori.Relay{}, false
 	}
-	seq, _ := strconv.ParseInt(m[1], 10, 64)
-	rows, err := r.st.Injections(session, 0)
-	if err != nil {
-		return satori.Relay{}, false
-	}
-	ctxAt := strings.Index(b.Text, "\n\n<channel-context>\n")
-	var rec assemble.Record
-	ch, found := "", false
-	for _, in := range rows {
-		if in.Seq != seq || (b.ID != "" && in.Input != b.ID) {
-			continue
-		}
-		if json.Unmarshal([]byte(in.Record), &rec) == nil && (ctxAt >= 0 || rec.Kind == assemble.KindTurnPrefix) {
-			ch, found = in.Channel, true
-			break
-		}
-	}
-	if !found {
+	ch := assemble.ChannelOf(b.Text)
+	given := assemble.Messages(b.Text)
+	if ch == "" || len(given) == 0 {
 		return satori.Relay{}, false
 	}
 	_, by := r.Agents(ch)
-	author := func(n int64) (string, string) {
-		if cm, ok := r.log.Get(ch, n); ok {
-			return cm.Author, WhoOf(cm, by)
-		}
-		return "", ""
-	}
-	out := satori.Relay{Channel: ch, Name: r.host.ChannelName(ch), Seq: seq}
-	given, ok := rec.Messages()
-	if !ok {
-		words := strings.TrimPrefix(b.Text, "#"+m[1]+": ")
-		if ctxAt >= 0 {
-			words = words[:strings.Index(words, "\n\n<channel-context>\n")]
-		}
-		given = []assemble.Given{{ID: m[1], Seq: seq, Words: words}}
-	}
+	out := satori.Relay{Channel: ch, Name: r.host.ChannelName(ch), Seq: given[len(given)-1].Seq}
 	for _, g := range given {
 		u := satori.User{Name: g.Who}
-		if !g.Turn {
-			id, who := author(g.Seq)
-			u.ID = id
+		if cm, ok := r.log.Get(ch, g.Seq); ok && g.Seq > 0 {
+			u.ID = cm.Author
 			if u.Name == "" {
-				u.Name = who
+				u.Name = WhoOf(cm, by)
 			}
 		}
-		out.Msgs = append(out.Msgs, satori.RelayMsg{ID: g.ID, User: u, Text: g.Words, Turn: g.Turn})
+		out.Msgs = append(out.Msgs, satori.RelayMsg{ID: g.ID, User: u, Text: assemble.Plain(g.Words)})
 	}
 	return out, true
 }
@@ -517,31 +490,35 @@ func (r *Relay) Unqueue(ch, input string, may func(agent string) error) (string,
 	return "", nil
 }
 
-// givenWith is given, what an agent gets for message seq of a channel ("#seq: " and the words
-// old, then the channel's context), with the words text in old's place.
+// givenWith is given, what an agent gets for message seq of a channel (its words, the calling
+// message last), with the words text in old's place in that message.
 func givenWith(given string, seq int64, old, text string) string {
-	head, rest := given, ""
-	if at := strings.Index(given, "\n\n<channel-context>\n"); at >= 0 {
-		head, rest = given[:at], given[at:]
+	head := fmt.Sprintf(`<message id="%d">`, seq)
+	at := strings.LastIndex(given, head)
+	if at < 0 {
+		return given
 	}
-	if at := strings.LastIndex(head, old); old != "" && at >= 0 {
-		return head[:at] + text + head[at+len(old):] + rest
+	end := strings.Index(given[at:], "</message>")
+	if end < 0 {
+		return given
 	}
-	return fmt.Sprintf("#%d: %s", seq, text) + rest
+	msg := given[at : at+end]
+	oldW, newW := assemble.Escape(old), assemble.Escape(text)
+	if i := strings.LastIndex(msg, oldW); oldW != "" && i >= 0 {
+		msg = msg[:i] + newW + msg[i+len(oldW):]
+	} else if j := strings.Index(msg, "/>"); j >= 0 {
+		msg = msg[:j+2] + newW
+	}
+	return given[:at] + msg + given[at+end:]
 }
 
-// firstGiven is the number of the first message record rec cites: where what the agent was
-// given for message seq began.
+// firstGiven is the number of the first message record rec gives: where what the agent was given
+// for message seq began.
 func firstGiven(rec assemble.Record, seq int64) int64 {
 	first := seq
-	for _, p := range rec.Parts {
-		if n, err := strconv.ParseInt(p.Values["from"], 10, 64); err == nil && n > 0 && p.Source == "prompts:channel.context.turn" {
-			first = min(first, n)
-		}
-		for _, r := range p.Refs {
-			if n, err := strconv.ParseInt(r.ID, 10, 64); err == nil && n > 0 && r.Kind == "message" {
-				first = min(first, n)
-			}
+	for _, g := range assemble.Messages(rec.Text) {
+		if g.Seq > 0 {
+			first = min(first, g.Seq)
 		}
 	}
 	return first

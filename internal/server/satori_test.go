@@ -201,9 +201,9 @@ func TestSatori(t *testing.T) {
 		t.Errorf("the person's message has no input: %+v", said.Message.Data)
 	}
 	// The reply is its agent's, a session of its own: what it was given, the words under their
-	// number (then the channel's context).
+	// number.
 	agent := l.agentOf(id)
-	if !regexp.MustCompile(`^ok: #\d+: hello &amp; bye\n`).MatchString(reply.Message.Content) || reply.Channel.ID != id || reply.Login.User.ID != "alice" || reply.User.ID != "agent:"+agent || reply.XData.Origin != app.App.ID {
+	if !regexp.MustCompile(`^ok: #\d+: hello &amp; bye$`).MatchString(reply.Message.Content) || reply.Channel.ID != id || reply.Login.User.ID != "alice" || reply.User.ID != "agent:"+agent || reply.XData.Origin != app.App.ID {
 		t.Fatalf("the reply: %+v %+v %+v %+v %+v", reply, reply.Message, reply.Channel, reply.User, reply.XData)
 	}
 	if strings.HasPrefix(reply.Message.ID, "live:") {
@@ -247,7 +247,7 @@ func TestSatori(t *testing.T) {
 		t.Fatalf("a tool approval pressed by the app: %d %+v", code, e)
 	}
 	l.wantSat(200, "web", "internal/button", map[string]any{"id": ask.Message.ID + "#allow"}, nil)
-	asked := regexp.MustCompile(`^ok: #\d+: please ASK\n`)
+	asked := regexp.MustCompile(`^ok: #\d+: please ASK$`)
 	var gotBtn, gotUpd, gotReply bool
 	for !(gotBtn && gotUpd && gotReply) {
 		w.event(func(ev satori.Event) bool {

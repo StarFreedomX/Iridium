@@ -257,10 +257,7 @@ func (d *Driver) Interrupt(ctx context.Context) error {
 // go in it by question text; denying gives the model a message.
 func (d *Driver) Answer(ctx context.Context, a api.Answer) error {
 	// What a no is answered with: the words that came with it, or Iridium's.
-	denied, err := assemble.Denied(a.Message, a.RequestID)
-	if err != nil {
-		return err
-	}
+	denied := assemble.Denied(a.Message)
 	d.mu.Lock()
 	i := slices.IndexFunc(d.asks, func(x api.Ask) bool { return x.RequestID == a.RequestID })
 	if i < 0 {

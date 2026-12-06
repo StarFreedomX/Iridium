@@ -28,7 +28,9 @@ function draw(node: ReactNode): HTMLDivElement {
   return host;
 }
 
-const GIVEN = "[kumo] #3: run the tests\n\n<channel-context>\nYou are claude in a channel.\n</channel-context>";
+const GIVEN = '<channel id="c" name="room">\n<members>\n<member name="kumo" id="kumo"/>\n</members>\n<message id="3"><author name="kumo"/>run the tests</message>\n</channel>';
+/** What it was kept as (internal/ctx/assemble Record): its size, by part and section. */
+const RECORD = { kind: "channel", parts: [{ kind: "channel", sections: [{ name: "members", chars: 1234 }, { name: "messages", chars: 70 }], chars: 1340 }], chars: 1340, text: GIVEN };
 /** The server: session id's record (what it was given, what it wrote, a step) and what it was
  *  given as given; every ask kept. */
 function serve(id: string) {
@@ -39,7 +41,7 @@ function serve(id: string) {
     { id: "20.0", content: '<iridium:tool name="Bash" id="t1"><iridium:input>{"command":"go test ./..."}</iridium:input><iridium:result at="21.0">ok</iridium:result></iridium:tool>', created_at: 2 },
     { id: "30.0", content: "All tests pass.", created_at: 3 },
   ];
-  const injections = [{ id: 1, channel: "c", seq: 3, input: "in1", at: 1, record: { kind: "turn-prefix", text: GIVEN, parts: [] } }];
+  const injections = [{ id: 1, channel: "c", seq: 3, input: "in1", at: 1, record: RECORD }, { id: 0, at: 0, record: { kind: "system", text: "<self/>\n<rules>be kind</rules>", parts: [{ kind: "system", sections: [{ name: "self", chars: 7 }, { name: "rules", chars: 22 }], chars: 30 }], chars: 30 } }];
   vi.stubGlobal("fetch", async (url: string) => {
     asked.push(String(url));
     const body = String(url).includes("/first") ? { session: state, page: { data: page, _data: { start: 10, end: 40, more: false } } } : String(url).includes("/injections") ? injections : String(url).includes(`/sessions/${id}`) ? state : String(url).includes("/apps") ? { apps: [], logins: [], invites: [] } : {};
@@ -94,14 +96,35 @@ test("fetched ahead: its first frame has what it was given, as given, what it wr
   await act(async () => {});
   const win = document.querySelector('[role="dialog"]')!;
   expect(win).toBeTruthy();
-  // Given verbatim, a block of text (kumo, 2026-12-06): its head as written, its
-  // <channel-context> as given, not drawn as sections of its own.
-  expect(win.textContent).toContain("[kumo] #3: run the tests");
-  expect(win.textContent).toContain("<channel-context>");
+  // Given verbatim, a block of text (kumo, 2026-12-06): its <channel> as given, not drawn as
+  // sections of its own; its size under it (docs/inputs.md "记账").
+  expect(win.textContent).toContain('<message id="3"><author name="kumo"/>run the tests</message>');
+  expect(win.textContent).toContain(t("given.chars", { n: "1,340" }));
   expect(win.textContent).toContain("All tests pass.");
   expect(win.textContent).toContain("go test ./..."); // its step, by its command
   // Nothing asked for again as it opened.
   expect(asked.slice(before).filter((u) => u.includes("/first") || u.includes("/injections"))).toEqual([]);
+});
+
+test("each thing given says its size; pressed, its sections' unfold under it", async () => {
+  serve("s2");
+  await act(() => recordAhead("s2"));
+  draw(<RecordWindow />);
+  act(() => showRecord("s2", "claude"));
+  await act(async () => {});
+  const win = document.querySelector('[role="dialog"]')!;
+  const keys = [...win.querySelectorAll<HTMLButtonElement>("button[aria-expanded]")];
+  // The system prompt's and the channel's.
+  const sys = keys.find((b) => b.textContent === t("given.chars", { n: 30 }))!;
+  const ch = keys.find((b) => b.textContent === t("given.chars", { n: "1,340" }))!;
+  expect(sys && ch).toBeTruthy();
+  const rows = ch.nextElementSibling!;
+  expect(rows.classList.contains("g-reveal")).toBe(true);
+  expect(rows.hasAttribute("data-open")).toBe(false);
+  act(() => ch.click());
+  expect(ch.getAttribute("aria-expanded")).toBe("true");
+  expect(rows.hasAttribute("data-open")).toBe(true);
+  expect(rows.textContent).toBe("members1,234messages70");
 });
 
 test("every 上下文 opens the window (showRecord), never the page of the session", () => {

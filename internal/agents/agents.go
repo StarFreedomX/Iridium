@@ -49,6 +49,10 @@ type Info struct {
 	// OwnRecord: the agent keeps no transcript Iridium can read (agy), so Iridium keeps one itself
 	// (transcript.Own) from its driver's agent.Record events; Find gives it once it is there.
 	OwnRecord bool
+	// KeepsPrompt: a resumed session keeps the system prompt it began with (Codex's thread its
+	// developerInstructions), so what changed since reaches it only as Iridium's words
+	// (docs/inputs.md "账").
+	KeepsPrompt bool
 	// ModelNamed: its models' names say whose they are (agy's Gemini, Claude, GPT-OSS), so a
 	// session goes by its model's name alone, not after the agent's (satori.SessionName).
 	ModelNamed bool
@@ -89,7 +93,7 @@ var all = []Info{
 			Modes: codex.Modes, DefaultMode: codex.DefaultMode, ModeSwitch: "next turn", Quota: true,
 			Efforts: []string{"minimal", "low", "medium", "high", "xhigh", "max", "ultra"}, Effort: true,
 		},
-		OwnID: true,
+		OwnID: true, KeepsPrompt: true,
 		New: func(emit func(agent.Event), logf func(string, ...any)) agent.Driver {
 			return codex.New(codex.Options{Emit: emit, Logf: logf})
 		},

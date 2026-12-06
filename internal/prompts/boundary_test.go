@@ -17,9 +17,9 @@ import (
 // The boundary between the layers is the types': what a driver is given is an Injection, which
 // only the assembly layer makes.
 var (
-	_ assemble.Injection                               = agent.Message{}.Text
-	_ func(string, assemble.Injection) error           = agent.WriteSystemPrompt
-	_ func(assemble.Where) (assemble.Injection, error) = assemble.System
+	_ assemble.Injection                     = agent.Message{}.Text
+	_ func(string, assemble.Injection) error = agent.WriteSystemPrompt
+	_ func(assemble.Self) assemble.Injection = assemble.System
 )
 
 const (

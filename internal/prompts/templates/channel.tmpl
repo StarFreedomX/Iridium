@@ -1,0 +1,27 @@
+{{- /* <channel>: a channel's words (docs/inputs.md). Data: assemble.Channel and its pieces. */ -}}
+{{define "channel-open" -}}
+<channel id="{{attr .ID}}"{{if .Name}} name="{{attr .Name}}"{{if .NamedBy}} named-by="{{attr .NamedBy}}"{{end}}{{end}}{{if .Ir}} ir="{{attr .Ir}}"{{end}}>
+{{- end}}
+{{define "members" -}}
+<members>
+{{range .}}<member name="{{attr .Name}}" id="{{attr .ID}}"/>
+{{end}}</members>
+{{- end}}
+{{define "todo-title" -}}
+<todo>name this channel: ir api channel.update channel_id={{.}} data.name="<title>" (short, specific, in the people's language)</todo>
+{{- end}}
+{{define "more" -}}
+<more count="{{.}}"/>
+{{- end}}
+{{define "message" -}}
+<message{{if .Seq}} id="{{.Seq}}"{{end}}><author name="{{attr .Author}}"/>{{if .Quote}}<quote id="{{.Quote}}"/>{{end}}{{.Body}}</message>
+{{- end}}
+{{define "cut" -}}
+[{{.Left}} more characters{{if .Pull}}: ir api message.get channel_id={{.Channel}} message_id={{.Seq}}{{end}}]
+{{- end}}
+{{define "behind" -}}
+Not sent: {{.Count}} messages were said in the channel since you last read it{{if .Named}}, and one mentions you{{end}}. Read them, then send again if it still holds.
+{{- end}}
+{{define "channel-close" -}}
+</channel>
+{{- end}}

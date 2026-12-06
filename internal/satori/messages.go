@@ -395,7 +395,7 @@ func (s *Service) messageCreate(ctx context.Context, c Caller, body []byte) (any
 		if req.Content != "" {
 			return nil, bad("content or _data.text, not both")
 		}
-		req.Content, req.Data.Text = Escape(*t), nil
+		req.Content, req.Data.Text = escapeWords(*t), nil
 	}
 	st, err := s.channel(c, req.ChannelID)
 	if err != nil {
@@ -440,7 +440,10 @@ const MaxDataURL = 20 << 20
 // sendOne sends one message's elements.
 func (s *Service) sendOne(ctx context.Context, c Caller, st *api.SessionState, els []Element, o SendOpts) ([]Message, error) {
 	var refs []string
-	els = s.atNicks(els)
+	// A mention is kept as Satori writes it (<at id/>, <at name/>, <at type="all"/>…): what calls
+	// whom is read from the elements (docs/inputs.md "@"), a plain "@name" of an agent's calling
+	// no one.
+	els = atsKept(els)
 	// A <quote id="…"/> answers the channel's message of that number: kept apart, not written
 	// as words (one with words in it is quoted as written).
 	els = slices.DeleteFunc(slices.Clone(els), func(e Element) bool {
@@ -820,19 +823,16 @@ func (s *Service) queued(c Caller, st *api.SessionState, id, text string) (any, 
 	return struct{}{}, nil
 }
 
-// atNicks is els with each <at id="agent:<session>"/> named by the agent's nick (atNick): as
-// text it is then "@nick", which is how a channel's agents are called (docs/channels.md
-// "叫起谁"). So an app that names a member the way Satori has it (the user's id) calls it as
-// one who types the nick does.
-func (s *Service) atNicks(els []Element) []Element {
-	if s.log == nil {
-		return els
-	}
+// atsKept are els with each <at> (in them too) as its words: the element as written, so that
+// the words say whom they call.
+func atsKept(els []Element) []Element {
 	out := make([]Element, len(els))
 	for i, e := range els {
-		e = atNick(e, s.log.Nick)
-		if len(e.Children) > 0 {
-			e.Children = s.atNicks(e.Children)
+		switch {
+		case e.Type == "at":
+			e = Text(String([]Element{{Type: "at", Attrs: e.Attrs}}))
+		case len(e.Children) > 0 && !(e.Type == "message" && e.Has("forward")):
+			e.Children = atsKept(e.Children)
 		}
 		out[i] = e
 	}

@@ -191,6 +191,7 @@ export const zh = {
   "msg.input": "输入",
   "msg.output": "输出",
   "msg.whole": "看全文（{n} 字）",
+  "given.chars": "{n} 字",
   "msg.edit": "编辑",
   "msg.edited": "已编辑",
   "msg.unedit": "取消编辑",

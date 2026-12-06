@@ -1,0 +1,12 @@
+<iridium>
+<todo>choose your nick: ir api PATCH internal/self nick=<nick> (letters, digits, _ or -; one taken is refused)</todo>
+</iridium>
+<channel id="88baf9d5-0000-4000-8000-000000000002" name="ir 问题">
+<members>
+<member name="kumo" id="kumo"/>
+<member name="Opus 5.5" id="agent:2a13937e-0000-4000-8000-000000000001"/>
+<member name="Haku" id="agent:5f3c0000-0000-4000-8000-000000000003"/>
+</members>
+<message id="2"><author name="kumo"/>CI is red since this morning</message>
+<message id="3"><author name="kumo"/><at name="Opus 5.5"/> why does the build fail?</message>
+</channel>

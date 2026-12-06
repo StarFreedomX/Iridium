@@ -159,16 +159,12 @@ type Hosted struct {
 	lastLogin string
 	lastVia   string // the session whose agent sent it, if one did
 	// lastRead: lastFrom was read from the store, as a restart left it unknown (restoreLastLocked).
-	lastRead bool
-	compact  bool // the last message was /compact: the compaction that follows was asked for
-	// titleTurns: messages since the session's title was last put after one (titleNow);
-	// titleAfterCompact: a compaction since, the title is put after the next.
-	titleTurns        int
-	titleAfterCompact bool
-	turnFrom          string // who began the running turn
-	turnLogin         string // the login of turnFrom's that began it, if one said
-	turnInput         string // the input that began it ("" none: its agent's own): the channel it is for (Options.For)
-	turnVia           string // the session whose agent began it, if one did
+	lastRead  bool
+	compact   bool   // the last message was /compact: the compaction that follows was asked for
+	turnFrom  string // who began the running turn
+	turnLogin string // the login of turnFrom's that began it, if one said
+	turnInput string // the input that began it ("" none: its agent's own): the channel it is for (Options.For)
+	turnVia   string // the session whose agent began it, if one did
 	// selfTurn: the running turn its agent began itself, no ended task's said whose yet (payer.go).
 	selfTurn bool
 	// taskFrom: by background task, whose turn it began in; taskEnded, whose the task that ended
@@ -360,11 +356,12 @@ func (h *Hosted) launch(ctx context.Context, proc int) error {
 		return err
 	}
 	prompt := filepath.Join(h.dir, filePrompt)
-	where := assemble.Where{Session: h.id, Lang: m.tuned().Lang, Self: m.self(h.id), Folder: h.meta.Cwd, OS: runtime.GOOS, Auto: h.meta.Agent == api.AgentClaude}
-	system, err := assemble.System(where)
-	if err != nil {
-		return err
+	self := m.self(h.id)
+	self.Session, self.Lang, self.Dir, self.Auto = h.id, m.tuned().Lang, h.meta.Cwd, h.meta.Agent == api.AgentClaude
+	if self.OS == "" && !self.Remote {
+		self.OS = runtime.GOOS
 	}
+	system := assemble.System(self)
 	if err := agent.WriteSystemPrompt(prompt, system); err != nil {
 		return err
 	}
@@ -377,7 +374,7 @@ func (h *Hosted) launch(ctx context.Context, proc int) error {
 		resume, history = true, found == ""
 	}
 	h.mu.Lock()
-	o := agent.SpawnOptions{Persona: where.Self != nil && where.Self.Persona != "", Session: h.id, Resume: resume, History: history, AgentSession: h.meta.agentID(), Cwd: h.meta.Cwd, Env: m.githubEnv(m.agentEnv()), Program: m.o.Config.Programs[string(h.meta.Agent)], SystemPromptFile: prompt,
+	o := agent.SpawnOptions{Persona: self.Persona != "", Session: h.id, Resume: resume, History: history, AgentSession: h.meta.agentID(), Cwd: h.meta.Cwd, Env: m.githubEnv(m.agentEnv()), Program: m.o.Config.Programs[string(h.meta.Agent)], SystemPromptFile: prompt,
 		Model: h.meta.Model, Mode: cmp.Or(h.meta.Mode, m.defaultMode(h.meta.Agent)), Effort: h.effort, Ultracode: h.ultracode, Preset: h.preset}
 	h.turnSeen = false
 	h.unborn = !resume
@@ -444,6 +441,11 @@ func (h *Hosted) launch(ctx context.Context, proc int) error {
 	go h.loop(proc, pm.OutStart, pm.OutStart)
 	go h.attached(ready)
 	h.logf("started (%s, process %d)", map[bool]string{true: "resumed", false: "new"}[o.Resume], proc)
+	// Its context begins again from the system prompt (docs/inputs.md "账"): the channels' ledgers
+	// of it are cleared; one that resumed keeping the system prompt it began with (Kept) is told
+	// what changed since in Iridium's words.
+	info, _ := agents.Get(h.meta.Agent)
+	m.notify(Notice{Session: h.id, Kind: NoticeStarted, Kept: o.Resume && info.KeepsPrompt})
 	return nil
 }
 
@@ -1065,7 +1067,7 @@ func (h *Hosted) onEvent(e agent.Event) {
 		if !e.Failed {
 			later(h.refreshContext)
 			note(Notice{Kind: NoticeCompacted, Asked: h.compact})
-			h.compact, h.titleAfterCompact = false, true
+			h.compact = false
 		}
 	case agent.ProtocolError:
 		h.logf("protocol: %s: %s", e.Reason, e.Detail)

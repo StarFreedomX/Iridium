@@ -74,7 +74,7 @@ func TestBackgroundReportSaidWhereCalled(t *testing.T) {
 	if code != 200 {
 		t.Fatalf("send: %d", code)
 	}
-	l.waitSaid("web", ch, fmt.Sprintf("ok: #%d: @claude2 build it BGREPORT", r.Seq))
+	l.waitSaid("web", ch, fmt.Sprintf("ok: #%d: <at name=\"claude2\"/> build it BGREPORT", r.Seq))
 	l.waitSaid("web", ch, "report: brep1")
 	l.noCalls(second)
 	l.idle(second)
@@ -126,7 +126,7 @@ func TestBackgroundOtherTurnsMeanwhile(t *testing.T) {
 	if code != 200 {
 		t.Fatalf("send: %d", code)
 	}
-	l.waitSaid("web", ch, fmt.Sprintf("ok: #%d: @claude2 and this", r.Seq))
+	l.waitSaid("web", ch, fmt.Sprintf("ok: #%d: <at name=\"claude2\"/> and this", r.Seq))
 	if got := l.waitHeld(second, 1); got != task {
 		t.Fatalf("held for %q, want %q", got, task)
 	}

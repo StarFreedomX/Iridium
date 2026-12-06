@@ -111,7 +111,7 @@ func TestOf(t *testing.T) {
 	if c, ok := r.Of("s", "T2", nil); !ok || c.Channel != "b" {
 		t.Fatalf("T2: %+v %v", c, ok)
 	}
-	if c, ok := r.Working("s"); !ok || c.Channel != "b" {
+	if c, ok := r.WorkChannel("s"); !ok || c.Channel != "b" {
 		t.Fatalf("working: %+v %v", c, ok)
 	}
 	// Closed: its words told late still go there.

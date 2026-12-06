@@ -6,9 +6,5 @@ import "github.com/kumoSleeping/iridium/internal/ctx/assemble"
 
 // SystemPrompt is the system prompt of a session hosted here.
 func SystemPrompt(lang string) string {
-	in, err := assemble.System(assemble.Where{Session: "s1", Lang: lang})
-	if err != nil {
-		panic(err)
-	}
-	return in.String()
+	return assemble.System(assemble.Self{Session: "s1", Name: "agent", Lang: lang, IR: true}).String()
 }

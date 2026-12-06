@@ -16,12 +16,12 @@
 ## 进：频道 → agent
 
 1. 一句话说进频道（人、agent、脚本、定时、表情）。
-2. 选给谁：话里 @ 到的；没 @ 时订阅命中的（`deliver.Route`）。@ 到谁按“叫它的”算：称呼，频道里唯一的名字，或 `agent:<会话>`（`relay.Agents` → `channel.Service.Named` → `deliver.Calls`，`channels.md`“称呼”）。
-3. 拼成一条输入（`assemble`）：`#编号: 原话` 加 `<channel-context>`（成员、规则、没读过的消息，上限见 `strategy.Default`）。agent 还没有称呼（只看这一点）时，上下文最上面一行要它先起一个；驱动不知道。
-4. 存注入单（`injections`，每个会话留最近 200 份）：全文、来自哪个频道、哪条消息、输入的 ID。
+2. 选给谁：话里 @ 到的；没 @ 时订阅命中的（`deliver.Route`）。@ 是 `<at id>` 或 `<at name>`（`relay.named`）；名字在这个 Iridium 里唯一（`channel.Service.Names` → `deliver.Unique`）。人和应用写的纯文本 `@称呼` 也算，agent 的不算（`inputs.md`“@”）。
+3. 拼成一条输入（`relay` 按账选，`assemble` 拼）：有要说的才有 `<iridium>`，再加 `<channel>`（成员表、标题待办、`<more>`、它没看过的消息，叫它的那条在最后），见 `inputs.md`。驱动不知道这些。
+4. 存注入单（`injections`，每个会话留最近 200 份）：每段每节的字数、全文、来自哪个频道、哪条消息、输入的 ID。
 5. 开叫起（`route.Router.Add`），交给 agent（`SendAs`）。
 
-只有 `relay.Deliver` 开叫起。旁听到的消息（`overhear`）和 `ir` 发话的回执只存注入单，不开叫起。agent 只在它是成员的频道发话，不在的回 403 并写明怎么加入；看得见的频道它能自己加入、改名、归档（访客的回合里不行，`channels.md`“发话”）。带 agent 的 `channel.create` 是“建频道＋加成员”（`createWith`）。
+只有 `relay.Deliver` 开叫起。回合中工作频道的新消息（时机 3，`relay.midTurn`）和 `ir` 发话的回执（时机 4）只存注入单，不开叫起。在为别的频道干活时被叫：排队，不插进那个回合（`WorkChannel`）。agent 只在它是成员的频道发话，不在的回 403 并写明怎么加入；看得见的频道它能自己加入、改名、归档（访客的回合里不行，`channels.md`“发话”）。带 agent 的 `channel.create` 是“建频道＋加成员”（`createWith`）。
 
 ## 出：agent → 频道
 
@@ -73,7 +73,7 @@ func (r *Router) Watch(n session.Notice)
 func (r *Router) Add(c Call) (Call, error)
 func (r *Router) Drop(c Call)
 func (r *Router) Of(session, turn string, running func() []string) (Call, bool)
-func (r *Router) Working(session string) (Call, bool)
+func (r *Router) WorkChannel(session string) (Call, bool)
 func (r *Router) Spoke(session, turn, channel string, to int64) (from *int64)
 func (r *Router) Ended(session, turn string, running []string, background bool) (over []Call, wait bool)
 func (r *Router) Close(session string, closes func(Call) bool) []Call
@@ -141,7 +141,7 @@ const HeaderSession = "X-Iridium-Session"
 func (m *Manager) Forward(w http.ResponseWriter, r *http.Request, id, session string) bool
 ```
 
-- A：agent 的 Satori 调用（`/v1/` 下，`/v1/internal/` 除外，`callerSelf` 的那几个也转），回合的叫起（`route.Working`）`Ir` 非空、B 说过 `TakesIr`：带 A 给 B 的 TOKEN 和 `X-Iridium-Session: <B 的会话 ID>` 转给 B，只带 `Content-Type`、`Accept`、`Accept-Encoding`、`Satori-Platform`、`Satori-User-ID`。
+- A：agent 的 Satori 调用（`/v1/` 下，`/v1/internal/` 除外，`callerSelf` 的那几个也转），回合的叫起（`route.Router.WorkChannel`）`Ir` 非空、B 说过 `TakesIr`：带 A 给 B 的 TOKEN 和 `X-Iridium-Session: <B 的会话 ID>` 转给 B，只带 `Content-Type`、`Accept`、`Accept-Encoding`、`Satori-Platform`、`Satori-User-ID`。
 - B：`withAgent` 里，连接 Iridium 的 TOKEN 加这个头，且 `farOf(会话).App` 是这个 app：当成这个会话的 agent（身份是那个 app，不是本机），能做什么看它在哪些频道里。
 - B 的提示词：A 说过 `Gives: ir` 的远端 agent 也有 `ir`（`relayHost.HasIR`），作用在叫它的这个 Iridium。
 - 老 B 不发 `Takes`：A 不转，照旧在本机答；老 A 不发 `Gives`：B 照旧告诉 agent 它没有 `ir`。

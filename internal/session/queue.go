@@ -124,7 +124,7 @@ func (m *Manager) SendAs(ctx context.Context, id, want, text string, call Call, 
 
 // SendIfRunning steers line into session id only if its agent is live and actively running a
 // turn right now. It never starts a stopped process, never queues into an idle session, and
-// leaves turn attribution (lastFrom, titleTurns, queue) untouched. Used for live channel
+// leaves turn attribution (lastFrom, queue) untouched. Used for live channel
 // overhearing so a busy agent sees relevant unmentioned human messages without false wakes.
 func (m *Manager) SendIfRunning(ctx context.Context, id, want string, line assemble.Injection) (bool, error) {
 	if want != "" && !inputID.MatchString(want) {
@@ -176,60 +176,17 @@ func (h *Hosted) busy() bool {
 }
 
 // write gives the agent an input already in the store, starting the agent if need be: its
-// words after "[tag] " (assemble.Message).
+// words after "[tag] " (assemble.Message); Iridium's events waiting for it (hints.go) before
+// them in Iridium's words, unless it is a command or a channel's (whose words the middle layer
+// made, its events with them).
 func (h *Hosted) write(ctx context.Context, in store.Input, images []agent.Image) error {
-	line, err := assemble.Message(in.Tag, in.Terminal, in.Text, in.ID)
-	if err != nil {
-		return err
-	}
+	line := assemble.Message(in.Tag, in.Terminal, in.Text)
 	if hintsAfter(in.Text) {
-		if t, ok := h.m.TakeHints(h.id); ok {
-			line = line.Then(t)
+		if evs, ok := h.m.TakeHints(h.id); ok {
+			line = assemble.Of(assemble.IridiumPart(assemble.Iridium{Events: evs})).Then(line)
 		}
 	}
-	h.titleTurn(in.Text)
 	return h.writeLine(ctx, in, line, images)
-}
-
-// titleEvery: a channel's title is put after every this many messages to an agent, and after
-// the first message following a compaction (assemble.TitleNowOf): the server puts it after a
-// channel's message (TitleDue, TitleGiven).
-const titleEvery = 5
-
-// channelTurn is how a channel's message given to an agent begins (assemble.ChannelTurn,
-// ChannelReaction): its number.
-var channelTurn = regexp.MustCompile(`^#\d+[: ]`)
-
-// TitleDue: the title is due after the next message to session id. TitleGiven tells it was put
-// after one.
-func (m *Manager) TitleDue(id string) bool {
-	h, err := m.get(id)
-	if err != nil {
-		return false
-	}
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	return h.titleAfterCompact || h.titleTurns+1 >= titleEvery
-}
-
-// TitleGiven: the title goes after the message about to be written to session id.
-func (m *Manager) TitleGiven(id string) {
-	if h, err := m.get(id); err == nil {
-		h.mu.Lock()
-		h.titleTurns, h.titleAfterCompact = -1, false // the message's write counts it: 0
-		h.mu.Unlock()
-	}
-}
-
-// titleTurn counts a message of words given to the agent toward the next telling of the title
-// (TitleDue); a command is none.
-func (h *Hosted) titleTurn(words string) {
-	if strings.HasPrefix(words, "/") {
-		return
-	}
-	h.mu.Lock()
-	h.titleTurns++
-	h.mu.Unlock()
 }
 
 // writeLine gives the agent line, input in as the agent is to see it (assemble.Message),

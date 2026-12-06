@@ -34,9 +34,9 @@ func TestAppSessionsAndAgents(t *testing.T) {
 	}
 	l.waitReply(bot, ch, "ok: hi")
 	// As its login (an app speaks Satori as one): app·login, on the agent's record of the turn
-	// (the words under their number, as a channel gives them).
+	// (the channel's words, the message under its number last; docs/inputs.md).
 	said := func(words string) func(api.Block) bool {
-		re := regexp.MustCompile(`^#\d+: ` + regexp.QuoteMeta(words) + `\n`)
+		re := regexp.MustCompile(`<message id="\d+"><author name="[^"]*"/>` + regexp.QuoteMeta(words) + "</message>\n</channel>$")
 		return func(b api.Block) bool { return b.Kind == "user" && re.MatchString(b.Text) }
 	}
 	page := l.page("web", agent)
@@ -52,7 +52,8 @@ func TestAppSessionsAndAgents(t *testing.T) {
 
 	// An agent's ir in the app's turn is the app: the agent it wakes in the channel works for the
 	// app (its usage: Owner, which the tests' session manager does not have), no managing. Its
-	// words reach that agent under its nick.
+	// words (naming with <at name/>: an agent's plain @ calls no one) reach that agent under its
+	// nick.
 	join := func(ch, nick string) string {
 		var ms api.ChannelMembers
 		l.want(200, "web", "POST", "/v1/internal/channels/"+ch+"/members", api.NewMember{Agent: api.AgentClaude, Nick: nick}, &ms)
@@ -65,7 +66,7 @@ func TestAppSessionsAndAgents(t *testing.T) {
 	nick := l.s.ch.Nick(agent)
 	other := join(ch, "pal")
 	as := "agent-in:" + agent
-	if code, sent := l.send(as, ch, api.Send{Text: "@pal from inside"}); code != 200 || !sent.Said {
+	if code, sent := l.send(as, ch, api.Send{Text: `<at name="pal"/> from inside`}); code != 200 || !sent.Said {
 		t.Fatalf("the agent's message: %d %+v", code, sent)
 	}
 	l.waitSaid("web", ch, "@pal ok: #", "from inside")
@@ -74,7 +75,7 @@ func TestAppSessionsAndAgents(t *testing.T) {
 	}
 	// ir send names the session it runs in but no agent flag: still that session's agent speaking,
 	// still the app's to count.
-	if code, sent := l.send("ir-in:"+agent, ch, api.Send{Text: "@pal by ir send"}); code != 200 || !sent.Said {
+	if code, sent := l.send("ir-in:"+agent, ch, api.Send{Text: `<at name="pal"/> by ir send`}); code != 200 || !sent.Said {
 		t.Fatalf("ir send's message: %d %+v", code, sent)
 	}
 	l.waitSaid("web", ch, "@pal ok: #", "by ir send")
@@ -83,7 +84,7 @@ func TestAppSessionsAndAgents(t *testing.T) {
 		t.Errorf("the turn ir send's message began: %q by %q, want the app's", who, via)
 	}
 	page = l.page("web", other)
-	if b := page.Blocks[len(page.Blocks)-2]; !said("@pal by ir send")(b) || b.From != "@"+nick {
+	if b := page.Blocks[len(page.Blocks)-2]; !said(`<at name="pal"/> by ir send`)(b) || b.From != "@"+nick {
 		t.Errorf("ir send's block: %+v", b)
 	}
 	// The list is public; what manages it is not.
@@ -99,7 +100,7 @@ func TestAppSessionsAndAgents(t *testing.T) {
 	l.waitReply("socket", mine, "ok: mine")
 	its := l.agentOf(mine)
 	other = join(mine, "mate")
-	if code, sent := l.send("agent-in:"+its, mine, api.Send{Text: "@mate again"}); code != 200 || !sent.Said {
+	if code, sent := l.send("agent-in:"+its, mine, api.Send{Text: `<at name="mate"/> again`}); code != 200 || !sent.Said {
 		t.Fatalf("本机's session's agent's message: %d %+v", code, sent)
 	}
 	l.waitSaid("web", mine, "@mate ok: #", "again")

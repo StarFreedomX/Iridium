@@ -58,6 +58,6 @@ func TestNextMessageAtTurnEnd(t *testing.T) {
 	if code != 200 {
 		t.Fatalf("send: %d", code)
 	}
-	l.waitSaid("web", ch, " @claude2 ", fmt.Sprintf("ok: #%d: @claude2 one", one.Seq))
-	l.waitSaid("web", ch, " @claude2 ", fmt.Sprintf("ok: #%d: @claude2 two", two.Seq))
+	l.waitSaid("web", ch, " @claude2 ", fmt.Sprintf("ok: #%d: <at name=\"claude2\"/> one", one.Seq))
+	l.waitSaid("web", ch, " @claude2 ", fmt.Sprintf("ok: #%d: <at name=\"claude2\"/> two", two.Seq))
 }

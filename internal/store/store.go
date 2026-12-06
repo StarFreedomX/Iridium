@@ -511,13 +511,25 @@ var schema = []string{
 	// 68: who last named a channel (a member: agent:<session>, or a person's ID; kumo,
 	// 2026-12-06: an agent renames any channel, and whoever reads it is told who named it).
 	`ALTER TABLE channels ADD COLUMN named_by TEXT NOT NULL DEFAULT '';`,
+	// 69: what each session was told (docs/inputs.md "账"; ledger.go): its own ledger (channel
+	// ''), and one for each channel it is called in, as JSON. A session there was before has its
+	// own with a system prompt of before (ledgersOfBefore): its first call after this is told the
+	// changes since (prompts/changes.json), and given the members and the channel again. One
+	// with none started after: its system prompt is as it is now.
+	`CREATE TABLE ledgers (
+		session TEXT NOT NULL,
+		channel TEXT NOT NULL DEFAULT '',
+		data TEXT NOT NULL,
+		at INTEGER NOT NULL,
+		PRIMARY KEY (session, channel)
+	);`,
 }
 
 // idleConns is how many connections to the database are kept open while unused.
 const idleConns = 16
 
 // steps run in Go after the migration of their version, in the same transaction.
-var steps = map[int]func(*sql.Tx) error{35: indexChannelMessages, 37: nicksOfSessions, 60: copiesSaidElsewhere, 64: eventsOfNow, 65: callsOfMeta}
+var steps = map[int]func(*sql.Tx) error{35: indexChannelMessages, 37: nicksOfSessions, 60: copiesSaidElsewhere, 64: eventsOfNow, 65: callsOfMeta, 69: ledgersOfBefore}
 
 type Store struct {
 	db *sql.DB

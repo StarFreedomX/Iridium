@@ -328,7 +328,7 @@ func TestAgentCommands(t *testing.T) {
 		t.Fatalf("the agent's session is the channel %s", ch)
 	}
 	prompt, err := os.ReadFile(filepath.Join(cfg.StatePath(), "hold", full, "system-prompt.md"))
-	if err != nil || !strings.Contains(string(prompt), "Hosted by Iridium.") || !strings.Contains(string(prompt), "ir api [METHOD]") {
+	if err != nil || !strings.HasPrefix(string(prompt), `<self id="agent:`+full+`"`) || !strings.Contains(string(prompt), "ir api [METHOD]") {
 		t.Errorf("system prompt %q %v", prompt, err)
 	}
 

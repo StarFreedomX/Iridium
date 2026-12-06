@@ -111,8 +111,9 @@ const KINDS = new Set(["user", "assistant", "thinking", "tool", "result", "syste
 export type RelayMsg = { id: string; who: string; user: string; text: string; turn?: boolean };
 /** A channel's message as an agent of it was given it (internal/satori/relay.go): which channel,
  *  the number that called it, and the messages forwarded, the one that called it last. Only
- *  Satori's standard forward and the relay's plain attributes: Iridium's own words around them
- *  (its <channel-context>) are the session's injections' (chat/given.ts), not here. */
+ *  Satori's standard forward and the relay's plain attributes: what the agent got whole (its
+ *  <iridium>, the <channel> with its members and the like) is the session's injections'
+ *  (chat/given.ts), not here. */
 export type Relay = { channel: string; name: string; seq: number; msgs: RelayMsg[] };
 /** The relay a user block is, by the block blockOf made. */
 export const relays = new WeakMap<Block, Relay>();

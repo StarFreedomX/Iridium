@@ -60,7 +60,7 @@ func TestCreateWithAgentIsAChannel(t *testing.T) {
 	// Given as a channel's turn: the channel's context with it.
 	rows, err := l.s.st.Injections(agent, 0)
 	if err != nil || !slices.ContainsFunc(rows, func(in store.Injection) bool {
-		return in.Channel == ch && in.Seq == 1 && strings.Contains(in.Record, "prompts:channel.context.open")
+		return in.Channel == ch && in.Seq == 1 && strings.Contains(in.Record, `"kind":"channel"`) && !strings.Contains(in.Record, `"kind":"iridium"`)
 	}) {
 		t.Errorf("what it was given first: %v %+v", err, rows)
 	}
@@ -117,7 +117,7 @@ func TestStartedIsSpokenToInItsChannel(t *testing.T) {
 	if nick := l.s.ch.Nick(ids[0]); strings.Contains(nick, "helper") {
 		t.Errorf("its nick: %q", nick)
 	}
-	l.waitSaid("web", id, "@"+l.s.ch.Call(id, ids[0])+" say hi")
+	l.waitSaid("web", id, `<at id="agent:`+ids[0]+`" name="`+l.s.ch.Call(id, ids[0])+`"/> say hi`)
 	l.waitSaid("web", id, "ok: #", "say hi")
 	for _, w := range l.said("web", parent) {
 		if strings.Contains(w, "say hi") {

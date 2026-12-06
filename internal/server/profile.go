@@ -789,6 +789,8 @@ func (s *Server) remember(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.hub.Set("memory", s.memorySeq.Add(1))
+	// What it remembered itself it is not told back (docs/inputs.md "账").
+	s.relay.Own(c.session, "memory")
 	reply(w, http.StatusOK, map[string]any{"id": id})
 }
 
@@ -1059,94 +1061,12 @@ func (s *Server) cardsIn(ch string) map[string]card {
 	return out
 }
 
-// cardsFor are the cards of channel ch as session to's agent is told of them: a persona is its
-// own agent's alone (otae, 2026-11-21), the others' are not told.
-func (s *Server) cardsFor(ch, to string) map[string]card {
-	out := s.cardsIn(ch)
-	for k, c := range out {
-		if k != store.AgentMember(to) && c.Persona != "" {
-			c.Persona = ""
-			out[k] = c
-		}
-	}
-	return out
-}
-
-// ProfileChange is a card changed since an agent was last told: Who ("" the channel), What
-// ("name", "persona": its own, "avatar", "background"), From and To (words; none for
-// an image).
-type ProfileChange struct{ Who, What, From, To string }
-
-// profileChanges are the cards of channel ch that changed since session to's agent was last
-// told of them there; what it is told of now is kept. Nothing the first time.
-func (s *Server) profileChanges(ch, to string) []ProfileChange {
-	now := s.cardsFor(ch, to)
-	var was map[string]card
-	told := s.st.ProfileTold(to, ch)
-	enc, _ := json.Marshal(now)
-	if string(enc) != told {
-		if err := s.st.SetProfileTold(to, ch, string(enc)); err != nil {
-			s.logf("server: channel %s: what %s was told of the cards: %v", ch, to, err)
-		}
-	}
-	if told == "" || json.Unmarshal([]byte(told), &was) != nil {
-		return nil
-	}
-	var keys []string
-	for k := range now {
-		keys = append(keys, k)
-	}
-	slices.Sort(keys)
-	var out []ProfileChange
-	for _, k := range keys {
-		n, w := now[k], was[k]
-		if _, ok := was[k]; !ok {
-			continue // new here: the members' line says so
-		}
-		who := w.Name
-		if strings.HasPrefix(k, "channel:") {
-			who = ""
-		}
-		if n.Name != w.Name {
-			out = append(out, ProfileChange{who, "name", w.Name, n.Name})
-		}
-		if n.Persona != w.Persona {
-			out = append(out, ProfileChange{who, "persona", w.Persona, n.Persona})
-		}
-		if n.Avatar != w.Avatar {
-			out = append(out, ProfileChange{Who: who, What: "avatar"})
-		}
-	}
-	return out
-}
-
 // toldNow: session's agent changed what of the card key ("agent:<id>", "channel:<id>") itself:
-// it is as if told of those fields, in every channel where it was told of the cards.
+// what it knows already, kept in its ledgers so that it is not told it back (docs/inputs.md).
 func (s *Server) toldNow(session, key string, what ...string) {
-	for _, ch := range s.ch.Of(session) {
-		told := s.st.ProfileTold(session, ch)
-		var was map[string]card
-		if told == "" || json.Unmarshal([]byte(told), &was) != nil {
-			continue
-		}
-		now, ok := s.cardsFor(ch, session)[key]
-		w, had := was[key]
-		if !ok || !had {
-			continue
-		}
-		for _, f := range what {
-			switch f {
-			case "nick", "name":
-				w.Name = now.Name
-			case "persona":
-				w.Persona = now.Persona
-			case "avatar":
-				w.Avatar = now.Avatar
-			}
-		}
-		was[key] = w
-		if enc, err := json.Marshal(was); err == nil {
-			_ = s.st.SetProfileTold(session, ch, string(enc))
-		}
+	if key == store.AgentMember(session) {
+		s.relay.Own(session, what...)
+	} else if ch, ok := strings.CutPrefix(key, "channel:"); ok {
+		s.relay.OwnChannel(session, ch)
 	}
 }

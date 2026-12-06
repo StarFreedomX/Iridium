@@ -11,7 +11,7 @@ import (
 )
 
 // A credential stored from a channel's composer (PUT internal/secrets/{name} with the channel):
-// its agent is told, after the next message it is given (one not naming it too), the name, the
+// its agent is told, with the next message it is given (one not naming it too; in <iridium>), the name, the
 // glimpse and its note, once; never the value, and the masker leaves the glimpse as it is. In a
 // channel of several, each of its agents, the next time it is given something there.
 func TestSecretStoredHint(t *testing.T) {
@@ -24,7 +24,7 @@ func TestSecretStoredHint(t *testing.T) {
 	l.want(200, "web", "PUT", "/v1/internal/secrets/OPENAI_KEY", api.SetSecret{Value: value, Note: &note, Session: id}, nil)
 	l.send("web", id, api.Send{Text: "hello"})
 	l.waitReply("web", id, "ok: hello")
-	const hint = "Stored as a credential: OPENAI_KEY (sk-a…9f) — OpenAI, for the evals. Write {{OPENAI_KEY}} in its place"
+	const hint = "A person stored a credential: OPENAI_KEY (sk-a…9f) — OpenAI, for the evals. Write {{OPENAI_KEY}} in its place"
 	agent := l.agentOf(id)
 	if n := toldIn(t, l, agent, hint, value); n != 1 {
 		t.Fatalf("told %d times, want once", n)
@@ -45,7 +45,7 @@ func TestSecretStoredHint(t *testing.T) {
 	l.want(200, "web", "PUT", "/v1/internal/secrets/DB_PASS", api.SetSecret{Value: "pw-0123456789abcdZ", Session: id}, nil)
 	l.send("web", id, api.Send{Text: "@guest look"})
 	l.waitSaid("web", id, "@guest ", "look")
-	for end := time.Now().Add(10 * time.Second); toldIn(t, l, guest, "Stored as a credential: DB_PASS (pw-0…dZ).", "pw-0123456789abcdZ") != 1; time.Sleep(50 * time.Millisecond) {
+	for end := time.Now().Add(10 * time.Second); toldIn(t, l, guest, "A person stored a credential: DB_PASS (pw-0…dZ).", "pw-0123456789abcdZ") != 1; time.Sleep(50 * time.Millisecond) {
 		if time.Now().After(end) {
 			t.Fatal("the guest was not told")
 		}

@@ -1,5 +1,5 @@
 // Package relay is Iridium's middle layer (docs/route.md "三层"): whom a channel's message wakes
-// (its members and their triggers, package deliver), what each is given (package ctx/assemble),
+// (its members and their triggers, package deliver), what each is given (docs/inputs.md: words written by package ctx/assemble, held to a ledger),
 // the call kept of it (package route) and how it is handed to the agent (sessions.Sessions:
 // queued, steered in, a turn of its own). On the way back the sessions' notices come here: what
 // an agent writes in a turn is written in the channel its turn was called from (route.Of), and
@@ -14,7 +14,7 @@ import (
 	"github.com/kumoSleeping/iridium/internal/activity"
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/channel"
-	"github.com/kumoSleeping/iridium/internal/ctx/assemble"
+	"github.com/kumoSleeping/iridium/internal/ctx/ledger"
 	"github.com/kumoSleeping/iridium/internal/gate"
 	"github.com/kumoSleeping/iridium/internal/route"
 	"github.com/kumoSleeping/iridium/internal/satori"
@@ -95,12 +95,10 @@ type Store interface {
 // title's turn), names and faces, terminals, profiles, recalls, whose turn is whose, the @-marks,
 // the scripts.
 type Host interface {
-	// HasIR: session's agent has ir; TakeHints, Iridium's lines waiting for it, once; TitleDue,
-	// TitleGiven: a channel's title is due to it again (session.Manager's).
+	// HasIR: session's agent has ir; TakeHints, Iridium's events waiting for it, once
+	// (session.Manager's).
 	HasIR(session string) bool
-	TakeHints(session string) (assemble.Injection, bool)
-	TitleDue(session string) bool
-	TitleGiven(session string)
+	TakeHints(session string) ([]string, bool)
 	// ChannelName is channel ch's name or title, masked; Title its name or title unmasked, its
 	// id if none (session.Manager.Called); Mask masks the credentials' values in text.
 	ChannelName(ch string) string
@@ -114,11 +112,6 @@ type Host interface {
 	// TriggerWords and OnText say a member's triggers as its agent is told them.
 	TriggerWords(on []api.Trigger) string
 	OnText(ts []api.Trigger) string
-	// ProfileChanges are the changes of the channel's people since session to was last told;
-	// Recalled and Edited, the messages taken back and changed since it was given them.
-	ProfileChanges(ch, to string) []assemble.ProfileChange
-	Recalled(session, ch string, seen int64) []int64
-	Edited(session, ch string, seen int64) []assemble.Edited
 	// NoteInput notes whose an input given to session is; UnnoteInput forgets it; SaidOrigin is
 	// whose turn session's agent writes in now; CallBy is call c with whose it is (origin o: its
 	// Who and Name), so another Iridium that runs the session counts its use to them.
@@ -143,13 +136,16 @@ type Host interface {
 
 // Relay is the middle layer: New, then Notice each session's notice, Close at the end.
 type Relay struct {
-	log   Log
-	ss    sessions.Sessions
-	route *route.Router
-	st    Store
-	out   Events
-	host  Host
-	logf  func(string, ...any)
+	log     Log
+	ss      sessions.Sessions
+	route   *route.Router
+	st      Store
+	out     Events
+	host    Host
+	facts   Facts
+	ledger  ledger.Ledger
+	compose Composer
+	logf    func(string, ...any)
 
 	// Chain: each channel's run of agents passing messages on.
 	Chain   Chains
@@ -167,7 +163,10 @@ type Relay struct {
 	live   map[string]*saying
 }
 
-// Deps are the layers the relay is between.
+// Deps are the layers the relay is between, and what its words to the agents are made with
+// (docs/inputs.md "依赖注入"): Facts from the Satori layer, the Ledger of what each session was
+// told, the Composer that writes the words. Without Facts, they are read from the log and the
+// host (no session's own); without a Ledger, it is kept in memory; without a Composer, assemble's.
 type Deps struct {
 	Log      Log
 	Sessions sessions.Sessions
@@ -175,6 +174,9 @@ type Deps struct {
 	Store    Store
 	Events   Events
 	Host     Host
+	Facts    Facts
+	Ledger   ledger.Ledger
+	Composer Composer
 	Logf     func(string, ...any)
 }
 
@@ -183,8 +185,17 @@ func New(d Deps) *Relay {
 	if d.Logf == nil {
 		d.Logf = func(string, ...any) {}
 	}
-	r := &Relay{log: d.Log, ss: d.Sessions, route: d.Route, st: d.Store, out: d.Events, host: d.Host, logf: d.Logf,
+	r := &Relay{log: d.Log, ss: d.Sessions, route: d.Route, st: d.Store, out: d.Events, host: d.Host, facts: d.Facts, ledger: d.Ledger, compose: d.Composer, logf: d.Logf,
 		held: map[string]held{}, origin: map[string]string{}, live: map[string]*saying{}}
+	if r.facts == nil {
+		r.facts = logFacts{r}
+	}
+	if r.ledger == nil {
+		r.ledger = newMemLedger()
+	}
+	if r.compose == nil {
+		r.compose = Assembler{}
+	}
 	r.notices.init()
 	if r.log != nil {
 		r.log.SettleLive()

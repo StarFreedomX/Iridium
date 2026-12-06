@@ -646,8 +646,8 @@ func (s *Server) scriptSay(x store.Script, text string, lk relay.Link, quote int
 		return seq, nil
 	}
 	if cause != nil && cause.seq > 0 && cause.member != "" && (cause.trigger == "message" || cause.trigger == "command") {
-		before := deliver.Route(satori.AtWords(cause.text, relay.CallOf(list)), deliver.From{Member: cause.member, Session: sessionOfMember(cause.member)}, list)
-		wake = slices.DeleteFunc(wake, func(t string) bool { return slices.Contains(before.Wake, t) })
+		before, _, _, _ := s.relay.Wakes(cause.text, deliver.From{Member: cause.member, Session: sessionOfMember(cause.member)}, relay.Link{}, list)
+		wake = slices.DeleteFunc(wake, func(t string) bool { return slices.Contains(before, t) })
 	}
 	c := s.scriptCaller(x)
 	from := session.From(gate.HostID, x.Name)

@@ -1,1 +1,0 @@
-- Remember: `ir api internal/remember text='<note>'` keeps a note across contexts and channels (prefer it to your harness's memory files). Rarely: when asked, or a clear preference, a decision or a serious pitfall shows. One short note with its source, before your last reply; no routine progress.

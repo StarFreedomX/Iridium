@@ -10,18 +10,38 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"regexp"
 	"sort"
 	"strings"
 	"time"
 
+	"github.com/kumoSleeping/iridium/internal/ctx/assemble"
 	"github.com/kumoSleeping/iridium/internal/hold"
 )
 
-// titleLine is the first of Iridium's lines after a message's words: the session's or a channel's
-// title put after it now and then (assemble.TitleNow), or a credential stored
-// (assemble.SecretStored). Not its words.
-var titleLine = regexp.MustCompile(`\n\n(?:Session|Channel \S+) title: |\n\n\[Iridium\] Stored as a credential: `)
+// echoed is a message's words as given to an agent (escaped, elements in them) as the fake agent
+// writes them back: a quote's mark gone, its mentions as they are (<at …/>), escapes undone.
+func echoed(body string) string {
+	unescape := strings.NewReplacer("&lt;", "<", "&gt;", ">", "&quot;", `"`, "&amp;", "&")
+	var b strings.Builder
+	for {
+		i := strings.Index(body, "<")
+		if i < 0 {
+			b.WriteString(unescape.Replace(body))
+			break
+		}
+		b.WriteString(unescape.Replace(body[:i]))
+		tag, rest, ok := strings.Cut(body[i:], ">")
+		if !ok {
+			b.WriteString(unescape.Replace(body[i:]))
+			break
+		}
+		if strings.HasPrefix(tag, "<at ") {
+			b.WriteString(tag + ">")
+		}
+		body = rest
+	}
+	return strings.TrimSpace(b.String())
+}
 
 // TinyPNG is a 2×1 black PNG (base64), the picture a PICTURE turn's Read gives; TinyHandle names
 // it in an agent's own store.
@@ -165,9 +185,22 @@ func Claude() int {
 		return f["message"].(map[string]any)["content"].([]any)[0].(map[string]any)["text"].(string)
 	}
 	unprefixed := func(text string) string {
-		// The session's title put after a message now and then (assemble.TitleNow): not its words.
-		if i := titleLine.FindStringIndex(text); i != nil {
-			text = text[:i[0]]
+		// A channel's words (docs/inputs.md): the message that called it, as "#<id>: <words>" (its
+		// words alone for one with no id, a reaction), so that a test sees which it answered; its
+		// mentions as it was given them (<at name/>), so that its echo calls them, as an agent's
+		// words do.
+		if ms := assemble.Messages(text); len(ms) > 0 && assemble.Framed(text) {
+			m := ms[len(ms)-1]
+			if m.Seq > 0 {
+				return fmt.Sprintf("#%d: %s", m.Seq, echoed(m.Words))
+			}
+			return echoed(m.Words)
+		}
+		// Iridium's words before a message (an event): not its words.
+		if strings.HasPrefix(text, "<iridium>") {
+			if _, rest, ok := strings.Cut(text, "</iridium>\n"); ok {
+				text = rest
+			}
 		}
 		if _, rest, ok := strings.Cut(text, "] "); ok && strings.HasPrefix(text, "[") {
 			return rest
@@ -203,7 +236,7 @@ func Claude() int {
 	}
 	finish := func(f map[string]any, steered []map[string]any) {
 		// "(say nothing)" in the first line of what it was given: a turn that ends with no words.
-		if first, _, _ := strings.Cut(textOf(f), "\n"); !strings.Contains(first, "(say nothing)") {
+		if first, _, _ := strings.Cut(unprefixed(textOf(f)), "\n"); !strings.Contains(first, "(say nothing)") {
 			assistant("ok: " + unprefixed(textOf(f)))
 		}
 		for _, s := range steered {
@@ -429,6 +462,9 @@ func Claude() int {
 			if pending != nil {
 				open = []any{}
 				text := textOf(pending)
+				if words, ok := assemble.Calling(text); ok {
+					text = words
+				}
 				if strings.HasSuffix(text, "QUESTION") {
 					var r struct {
 						Response struct {
@@ -460,7 +496,7 @@ func Claude() int {
 			}
 		case "user":
 			text := textOf(f)
-			if words, _, _ := strings.Cut(text, "\n\n<channel-context>"); waiting != nil && strings.HasSuffix(words, " LATER") {
+			if words := unprefixed(text); waiting != nil && strings.HasSuffix(words, " LATER") {
 				say(map[string]any{"type": "command_lifecycle", "command_uuid": f["uuid"], "state": "queued"})
 				later = append(later, f)
 				continue
@@ -501,13 +537,9 @@ func Claude() int {
 				continue
 			}
 			begin(f)
-			// A session's title put after a message now and then (assemble.TitleNow): not its words.
-			if i := titleLine.FindStringIndex(text); i != nil {
-				text = text[:i[0]]
-			}
-			// A channel's message: its words are before its context.
-			if i := strings.Index(text, "\n\n<channel-context>"); i >= 0 {
-				text = text[:i]
+			// A channel's words: those of the message that called it.
+			if words, ok := assemble.Calling(text); ok {
+				text = words
 			}
 			switch {
 			case strings.HasSuffix(text, "crash"):

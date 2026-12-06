@@ -8,9 +8,9 @@ import (
 	"github.com/kumoSleeping/iridium/internal/ctx/assemble"
 )
 
-// Lines of Iridium's own waiting for a session's agent (kumo, 2026-12-01): said after the next
-// message it is given, once, whatever that message says, and kept in what it was given as that
-// message's are (given.go; a channel's, by the server: TakeHints there). A credential a person
+// Iridium's events waiting for a session's agent (kumo, 2026-12-01; docs/inputs.md): told in the
+// Iridium's words (<iridium>) of the next input it is given, once, and kept in what it was given
+// (given.go; a channel's call takes them in the middle layer: TakeHints). A credential a person
 // stored from the session's composer is one (assemble.SecretStored). Not kept across a restart of
 // the daemon.
 
@@ -23,11 +23,11 @@ type hints struct {
 
 type hint struct {
 	key  string
-	line assemble.Injection
+	line string
 }
 
-// Hint keeps line, by key, for session id's agent: after the next message it is given.
-func (m *Manager) Hint(id, key string, line assemble.Injection) {
+// Hint keeps event line, by key, for session id's agent: told with the next input it is given.
+func (m *Manager) Hint(id, key, line string) {
 	m.hints.mu.Lock()
 	defer m.hints.mu.Unlock()
 	if m.hints.by == nil {
@@ -37,24 +37,21 @@ func (m *Manager) Hint(id, key string, line assemble.Injection) {
 	m.hints.by[id] = append(hs, hint{key: key, line: line})
 }
 
-// TakeHints are the lines waiting for session id's agent, as one, gone from here; false: none.
-func (m *Manager) TakeHints(id string) (assemble.Injection, bool) {
+// TakeHints are the event lines waiting for session id's agent, gone from here; false: none.
+func (m *Manager) TakeHints(id string) ([]string, bool) {
 	m.hints.mu.Lock()
 	hs := m.hints.by[id]
 	delete(m.hints.by, id)
 	m.hints.mu.Unlock()
-	if len(hs) == 0 {
-		return assemble.Injection{}, false
+	var out []string
+	for _, h := range hs {
+		out = append(out, h.line)
 	}
-	in := hs[0].line
-	for _, h := range hs[1:] {
-		in = in.Then(h.line)
-	}
-	return in, true
+	return out, len(out) > 0
 }
 
-// hintsAfter: a message of words takes the lines waiting after it, unless it is a command
-// (/compact…) or a channel's message (#n…), whose lines the server puts in (TakeHints).
+// hintsAfter: a message of words takes the events waiting with it, unless it is a command
+// (/compact…) or Iridium's or a channel's words, whose events the middle layer puts in.
 func hintsAfter(words string) bool {
-	return !strings.HasPrefix(words, "/") && !channelTurn.MatchString(words)
+	return !strings.HasPrefix(words, "/") && !assemble.Framed(words)
 }
