@@ -11,7 +11,7 @@
 // till it is made. Changed is saved at once.
 import { Dialog } from "@base-ui/react/dialog";
 import { useQueryClient } from "@tanstack/react-query";
-import { ChevronLeft, FolderOpen, Link2, PencilLine, Plus, RefreshCw, Server, Trash2, Share2 } from "lucide-react";
+import { ChevronLeft, FolderOpen, Link2, PencilLine, Plus, RefreshCw, Server, Trash2, Share2, X } from "lucide-react";
 import { useEffect, useLayoutEffect, useState, type ReactNode } from "react";
 import { useWindowBack } from "./file-window";
 import { api } from "./api/client";
@@ -249,20 +249,27 @@ export function ManagePage({ tab, theme, setTheme }: { tab: ManageTab; theme: Th
 
   // A detail's way back on a narrow window: its row's owner, else the list.
   const goBack = () => (up ? (setBack(true), setSel(up)) : (setSel(""), setAsked(false)));
-  // No close key (kumo, 2026-12-06): a press beside the window shuts it; in the phone's layout the
-  // blank over the window is a way back too (file-window.tsx).
+  // A press beside the window shuts it too; in the phone's layout the blank over the window is a
+  // way back (file-window.tsx).
   useWindowBack(!wide && at ? goBack : undefined);
   return (
     <div ref={root} className="relative flex min-h-0 flex-1 flex-col">
-      {/* No title at its top left (kumo, 2026-11-27), no close key (kumo, 2026-12-06). Wide: no
-          band of its own over the halves (kumo, 2026-11-27: the top needless). Narrow: the list
-          right at the top; a detail's way back on a low row over it, sliding in with its page
-          (kumo, 2026-12-06: the key back, the row not as tall as before). */}
+      {/* No title at its top left (kumo, 2026-11-27). Wide: no band of its own over the halves
+          (kumo, 2026-11-27: the top needless), the close key at the right of the right half's head
+          (Head leaves it room). Narrow: one low row at its top (kumo, 2026-12-06: the back key and
+          the close key again, the row not as tall as before): the close key at its right, still
+          over both pages, a detail's way back at its left, sliding in with its page. */}
       <Dialog.Title className="sr-only">{t("manage.title")}</Dialog.Title>
+      {/* Narrow: on a row as the back key's, so the two keys stand level. */}
+      <div className={cn("absolute z-10 flex items-center", wide ? "top-[18px] right-3" : cn(TOP_ROW, "top-0 right-2"))}>
+        <Dialog.Close render={<IconKey label={t("nav.close")} className={wide ? undefined : "size-8"} />}>
+          <X size={17} />
+        </Dialog.Close>
+      </div>
       {wide ? (
         <div className="grid min-h-0 flex-1 grid-cols-[16rem_minmax(0,1fr)] gap-2">
           <div className="no-bar flex min-h-0 flex-col overflow-y-auto border-r border-rail-edge bg-rail px-2 pt-3 pb-4">{list}</div>
-          <div className="no-bar flex min-h-0 flex-col overflow-y-auto pt-3 pr-5 pb-6 pl-2">{detail}</div>
+          <div data-wide="" className="group/detail no-bar flex min-h-0 flex-col overflow-y-auto pt-3 pr-5 pb-6 pl-2">{detail}</div>
         </div>
       ) : at ? (
         <div key={at} className="g-slide flex min-h-0 flex-1 flex-col" data-dir={back ? "back" : undefined}>
@@ -274,15 +281,19 @@ export function ManagePage({ tab, theme, setTheme }: { tab: ManageTab; theme: Th
           <div className="no-bar flex min-h-0 flex-1 flex-col overflow-y-auto px-4 pb-6">{detail}</div>
         </div>
       ) : (
-        <div className="no-bar min-h-0 flex-1 overflow-y-auto px-3 pb-6" data-dir="back">
-          {list}
-        </div>
+        <>
+          <div className={TOP_ROW} />
+          <div className="no-bar min-h-0 flex-1 overflow-y-auto px-3 pb-6 *:first:pt-0" data-dir="back">
+            {list}
+          </div>
+        </>
       )}
     </div>
   );
 }
 
-/** A narrow window's low row at a detail's top: the way back on it, no taller than its key. */
+/** A narrow window's low row at its top, no taller than its keys: the close key's, a detail's way
+ *  back on it. */
 const TOP_ROW = "h-9 shrink-0 pt-1";
 
 /** A group of the list, its name small and faint over it (成列的对象 get a title; hide: named
@@ -351,7 +362,7 @@ function Seen({ online, at }: { online: boolean; at: number }) {
  *  its keys after them. */
 function Head({ face, name, figures, keys }: { face: ReactNode; name: ReactNode; figures?: ReactNode; keys?: ReactNode }) {
   return (
-    <div className="flex min-h-16 items-center gap-3 pb-3">
+    <div className="flex min-h-16 items-center gap-3 pb-3 group-data-[wide]/detail:pr-10">
       <span className="grid shrink-0 place-items-center">{face}</span>
       <span className="min-w-0 flex-1 truncate text-2xl font-semibold">{name}</span>
       {figures && <span className="flex shrink-0 items-center gap-3 text-xs text-ink-3 tabular-nums">{figures}</span>}
@@ -392,7 +403,7 @@ function NeedFace({ c, size }: { c: Need; size: number }) {
 function NeedDetail({ c }: { c: Need }) {
   if (c.kind === "app_join") return <PairDetail c={c} />;
   return (
-    <div className="@container pt-2">
+    <div className="@container pt-2 sm:pr-10">
       <ConfirmCard c={c} at="terminals" />
     </div>
   );
