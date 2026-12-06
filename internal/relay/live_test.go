@@ -210,3 +210,37 @@ func TestAsksAndErrors(t *testing.T) {
 		t.Errorf("the error: %s", whats(l))
 	}
 }
+
+// A turn cut short in a tool call its agent has not yet written to its record: its work is done
+// with no end, so the page reads its calls from where it began; one written by then ends there.
+func TestLiveCutInUnwrittenToolLeavesEndOpen(t *testing.T) {
+	for _, written := range []bool{false, true} {
+		g := newRig(t)
+		g.session("s1", 5)
+		g.channel("c1", 2, "s1")
+		g.called("s1", "t1", "c1", 2)
+		g.notice("s1", "t1", session.Notice{Kind: session.NoticeTurnStart})
+		g.notice("s1", "t1", session.Notice{Kind: session.NoticeTool, Tool: "Bash"})
+		if written {
+			g.ss.mu.Lock()
+			g.ss.blocks["s1"] = append(g.ss.blocks["s1"], api.Block{At: "50.0", Kind: api.BlockKindTool, Name: "Bash"})
+			g.ss.states["s1"].End = 60
+			g.ss.mu.Unlock()
+		}
+		g.notice("s1", "t1", session.Notice{Kind: session.NoticeTurnEnd})
+		ms, _ := g.log.List("c1", 0, -1, 10)
+		var w *channel.Work
+		for _, m := range ms {
+			if m.D.Work != nil {
+				w = m.D.Work
+			}
+		}
+		want := int64(0)
+		if written {
+			want = 60
+		}
+		if w == nil || w.Running || w.From != 50 || w.To != want {
+			t.Fatalf("written %v: %+v", written, w)
+		}
+	}
+}

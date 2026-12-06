@@ -124,8 +124,8 @@ func (r *Relay) settle(id string, st *saying, seq int64, origin string) {
 	r.settleAt(id, st.ch, seq, r.endOf(id), origin)
 }
 
-// settleAt ends the work on message seq of channel ch with To capped at to (falling back to
-// endOf(id) when to <= 0).
+// settleAt ends the work on message seq of channel ch with To capped at to (endOf(id) when to
+// is 0; none, left open, when it is below).
 func (r *Relay) settleAt(id, ch string, seq, to int64, origin string) {
 	if seq == 0 || ch == "" {
 		return
@@ -134,7 +134,10 @@ func (r *Relay) settleAt(id, ch string, seq, to int64, origin string) {
 	if !ok || cur.D.Work == nil || !cur.D.Work.Running {
 		return
 	}
-	if to <= 0 {
+	switch {
+	case to < 0:
+		to = 0 // left open
+	case to == 0:
 		to = r.endOf(id)
 	}
 	if m, ok := r.log.SetWork(ch, seq, func(w *channel.Work) {
@@ -146,6 +149,27 @@ func (r *Relay) settleAt(id, ch string, seq, to int64, origin string) {
 	}); ok {
 		r.out.Live("message-updated", m, false, origin)
 	}
+}
+
+// unwritten: fewer than steps tool calls are in session id's record in [from, to) as far as its
+// latest page shows; a turn longer than that page is taken as written.
+func (r *Relay) unwritten(id string, from, to int64, steps int) bool {
+	if from <= 0 || steps <= 0 {
+		return false
+	}
+	p, err := r.ss.Messages(id, -1, -1)
+	if err != nil || p.Start > from {
+		return false
+	}
+	n := 0
+	for _, b := range p.Blocks {
+		line, _, _ := strings.Cut(b.At, ".")
+		at, err := strconv.ParseInt(line, 10, 64)
+		if err == nil && b.Kind == api.BlockKindTool && at >= from && at < to {
+			n++
+		}
+	}
+	return n < steps
 }
 
 // userRecorded: id's agent genuinely accepted a user message into its transcript at [before, after).
@@ -345,7 +369,16 @@ func (r *Relay) rest(id, origin string) {
 			r.out.Live("message-updated", m, false, origin)
 		}
 	}
-	r.settle(id, st, st.carrier, origin)
+	// The turn over at a tool call (stopped, interrupted): its agent may write that call to its
+	// record only after, past where it ends now. Then the work's end is left open: the page reads
+	// from its From as many calls as its Steps (kumo, 2026-12-06: a stopped turn's step not shown).
+	to := r.endOf(id)
+	if cur, ok := r.log.Get(st.ch, st.carrier); ok && st.carrier != 0 {
+		if w := cur.D.Work; w != nil && w.Running && w.Tool != "" && r.unwritten(id, w.From, to, w.Steps) {
+			to = -1
+		}
+	}
+	r.settleAt(id, st.ch, st.carrier, to, origin)
 	if st.pre != 0 {
 		r.gone(st.ch, st.pre, origin)
 	}
