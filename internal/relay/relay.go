@@ -152,6 +152,7 @@ type Relay struct {
 	answers answers
 	goneOn  goOns
 	halts   halts
+	backs   backs
 	// stoppedBy: who stopped each session's turn, by name, till its calls are closed (closeCalls).
 	stoppedBy sync.Map
 
@@ -206,6 +207,7 @@ func New(d Deps) *Relay {
 
 // Close stops taking notices and waits a little for what is being done.
 func (r *Relay) Close() {
+	r.backs.close()
 	r.answers.close()
 	r.notices.close()
 }

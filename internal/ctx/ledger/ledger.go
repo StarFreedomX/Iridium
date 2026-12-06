@@ -24,6 +24,17 @@ type Session struct {
 	NickAt int `json:"nickAt,omitempty"`
 	// Notes: lines waiting for its next <iridium> (a plain @ that called no one).
 	Notes []string `json:"notes,omitempty"`
+	// Back: the work its quota cut short, to go on with once the quota is back (docs/inputs.md,
+	// timing 5); nil none.
+	Back *Back `json:"back,omitempty"`
+}
+
+// Back is work a quota cut short: the call it was at (Channel, message Seq; 0 a turn it began
+// itself), and when the quota comes back (ms).
+type Back struct {
+	Channel string `json:"channel"`
+	Seq     int64  `json:"seq,omitempty"`
+	At      int64  `json:"at"`
 }
 
 // Channel is a channel's ledger of one agent: the members table it was given (its hash), the
@@ -51,6 +62,8 @@ type Ledger interface {
 	// ResetChannels clears session's channel ledgers (its context was compacted, its process
 	// restarted): the next call gives the members and the channel again.
 	ResetChannels(session string) error
+	// Backs are the sessions whose ledger has work to go on with once their quota is back.
+	Backs() []string
 }
 
 // TodoEvery is how many calls apart a to-do (a nick, a channel's title) is asked again, till done.

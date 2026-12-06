@@ -70,3 +70,20 @@ func (s *Store) ResetChannels(session string) error {
 	_, err := s.db.Exec(`DELETE FROM ledgers WHERE session = ? AND channel != ''`, session)
 	return err
 }
+
+// Backs are the sessions whose own ledger has work to go on with once their quota is back.
+func (s *Store) Backs() []string {
+	rows, err := s.db.Query(`SELECT session FROM ledgers WHERE channel = '' AND json_extract(data, '$.back') IS NOT NULL`)
+	if err != nil {
+		return nil
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var id string
+		if rows.Scan(&id) == nil {
+			out = append(out, id)
+		}
+	}
+	return out
+}

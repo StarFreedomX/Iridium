@@ -1,0 +1,177 @@
+package relay
+
+import (
+	"cmp"
+	"context"
+	"slices"
+	"sync"
+	"time"
+
+	"github.com/kumoSleeping/iridium/internal/api"
+	"github.com/kumoSleeping/iridium/internal/ctx/assemble"
+	"github.com/kumoSleeping/iridium/internal/ctx/ledger"
+	"github.com/kumoSleeping/iridium/internal/route"
+	"github.com/kumoSleeping/iridium/internal/session"
+)
+
+// Timing 5 (docs/inputs.md "五个时机"): Iridium's events that wake an agent to go on with the
+// work it was cut short at, in the channel it was called in: its quota back, Iridium restarted
+// while it worked. Each is Iridium's words (tell), with a call of the message it was at, so that
+// what it says goes there as for any call.
+
+// QuotaMargin is how long after its quota comes back an agent is told so.
+var QuotaMargin = time.Minute
+
+// backs are the timers of the sessions waiting for their quota (ledger.Session.Back).
+type backs struct {
+	mu     sync.Mutex
+	of     map[string]*time.Timer
+	closed bool
+}
+
+// goOn wakes session id's agent with event ev to go on with its work for message seq of channel
+// ch: a call of that message, given Iridium's words.
+func (r *Relay) goOn(id, ch string, seq int64, ev string) {
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	if err := r.tell(ctx, id, &route.Call{Channel: ch, Seq: seq}, ev); err != nil {
+		r.logf("relay: channel %s: waking %s to go on: %v", ch, id, err)
+	}
+}
+
+// quotaNotice: session n.Session's agent was refused for its quota till n.Resets, or (-1) let go
+// on. Refused in a turn of a call here, the call is kept in its ledger and it is woken to go on
+// there once the quota is back (QuotaMargin after); let go on, nothing waits.
+func (r *Relay) quotaNotice(n session.Notice) {
+	id := n.Session
+	if _, far := r.host.Far(id); far {
+		return
+	}
+	l, had := r.ledger.SessionLedger(id)
+	if n.Resets < 0 {
+		if had && l.Back != nil {
+			l.Back = nil
+			r.putLedger(id, l)
+		}
+		r.backs.stop(id)
+		return
+	}
+	if n.Resets == 0 {
+		return // when it comes back is not said: not waited for
+	}
+	c, ok := r.route.Of(id, n.Turn, nil)
+	if !ok || c.Ir != "" || !r.log.In(c.Channel, id) {
+		return
+	}
+	if !had {
+		f, ok := r.facts.Session(id)
+		if !ok {
+			return
+		}
+		l = snapshot(f, ledger.Session{Prompt: assemble.Latest()})
+	}
+	l.Back = &ledger.Back{Channel: c.Channel, Seq: c.Seq, At: n.Resets}
+	r.putLedger(id, l)
+	r.waitBack(id, n.Resets)
+}
+
+// WaitBacks has each session whose ledger waits for its quota woken once it is back (at start).
+func (r *Relay) WaitBacks() {
+	for _, id := range r.ledger.Backs() {
+		if l, ok := r.ledger.SessionLedger(id); ok && l.Back != nil {
+			r.waitBack(id, l.Back.At)
+		}
+	}
+}
+
+// waitBack has session id woken at at (ms), QuotaMargin after.
+func (r *Relay) waitBack(id string, at int64) {
+	b := &r.backs
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.closed {
+		return
+	}
+	if t := b.of[id]; t != nil {
+		t.Stop()
+	}
+	if b.of == nil {
+		b.of = map[string]*time.Timer{}
+	}
+	b.of[id] = time.AfterFunc(time.Until(time.UnixMilli(at))+QuotaMargin, func() { r.quotaBack(id) })
+}
+
+func (b *backs) stop(id string) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if t := b.of[id]; t != nil {
+		t.Stop()
+		delete(b.of, id)
+	}
+}
+
+func (b *backs) close() {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.closed = true
+	for _, t := range b.of {
+		t.Stop()
+	}
+	b.of = nil
+}
+
+// quotaBack: session id's quota is back. At rest, still in the channel, it is woken to go on
+// there; at work again (called meanwhile), or gone from there, it is not.
+func (r *Relay) quotaBack(id string) {
+	r.backs.mu.Lock()
+	delete(r.backs.of, id)
+	r.backs.mu.Unlock()
+	l, ok := r.ledger.SessionLedger(id)
+	if !ok || l.Back == nil {
+		return
+	}
+	b := *l.Back
+	l.Back = nil
+	r.putLedger(id, l)
+	st, err := r.ss.State(id)
+	if err != nil || busy(st.Status) || len(st.Asks) > 0 || !r.log.In(b.Channel, id) {
+		return
+	}
+	r.goOn(id, b.Channel, b.Seq, assemble.QuotaBack(cmp.Or(r.host.ChannelName(b.Channel), b.Channel)))
+}
+
+// busy: an agent of status s is at work (or one needs it): no wake-up of Iridium's goes in.
+func busy(s api.Status) bool {
+	return slices.Contains([]api.Status{api.StatusRunning, api.StatusCompacting, api.StatusStarting, api.StatusWaiting}, s)
+}
+
+// cutShort: the turn of session id that took call c was cut short by Iridium's restart: its
+// process is gone, and its record since c has neither its words nor an end of its own (a stop, an
+// API's error).
+func (r *Relay) cutShort(id string, c route.Call) bool {
+	st, err := r.ss.State(id)
+	if err != nil || st.Live || busy(st.Status) || st.Status == api.StatusError {
+		return false
+	}
+	p, err := r.ss.Messages(id, -1, c.Line)
+	if err != nil {
+		return false
+	}
+	for i := len(p.Blocks) - 1; i >= 0; i-- {
+		b := p.Blocks[i]
+		switch {
+		case b.Kind == api.BlockKindSystem && (b.Event == api.SystemEventInterrupted || b.Event == api.SystemEventAPIError):
+			return false
+		case b.Kind == api.BlockKindSystem:
+			continue
+		}
+		return true
+	}
+	return true
+}
+
+func (r *Relay) putLedger(id string, l ledger.Session) {
+	if err := r.ledger.PutSessionLedger(id, l); err != nil {
+		r.logf("relay: keeping the ledger of %s: %v", id, err)
+	}
+}

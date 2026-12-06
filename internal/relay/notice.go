@@ -193,6 +193,8 @@ func (r *Relay) handle(n session.Notice) {
 		}
 	case session.NoticeCompacted, session.NoticeStarted:
 		r.lifeNotice(n)
+	case session.NoticeQuota:
+		r.quotaNotice(n)
 	case session.NoticeAskDone:
 		r.out.AskOver(n.Session, n.RequestID, r.askChannels(n.Session))
 	case session.NoticeError:

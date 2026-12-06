@@ -25,6 +25,9 @@ const (
 	// NoticeStarted: the agent's process started (new or again), given its system prompt anew
 	// unless Kept (docs/inputs.md "账").
 	NoticeStarted NoticeKind = "started"
+	// NoticeQuota: the agent was refused for its quota till Resets (ms; 0 not said), or, Resets
+	// -1, told it may go on (docs/inputs.md, timing 5).
+	NoticeQuota NoticeKind = "quota"
 	// NoticeTaken: input Text is given to the agent now, told before it is written: what the
 	// agent says after this notice may answer it, what it said before may not.
 	NoticeTaken NoticeKind = "taken"
@@ -60,6 +63,9 @@ type Notice struct {
 	// Before, After on NoticeUserRecorded: byte offsets [Before, After) of the user block in the
 	// session's transcript, used to bound the settled prior work and start the next carrier's work.
 	Before, After int64
+	// Resets, on NoticeQuota: when the quota that refused it comes back (ms; 0 not said; -1 it was
+	// not refused).
+	Resets int64 `json:",omitempty"`
 	// Kept, on NoticeStarted: the agent resumed keeping the system prompt it began with.
 	Kept bool `json:",omitempty"`
 	// Asked: a compaction you asked for (/compact), not the agent's own as its context ran full.

@@ -126,6 +126,18 @@ func (m *memLedger) ResetChannels(s string) error {
 	return nil
 }
 
+func (m *memLedger) Backs() []string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var out []string
+	for id, l := range m.s {
+		if l.Back != nil {
+			out = append(out, id)
+		}
+	}
+	return out
+}
+
 // ---- mentions (docs/inputs.md "@") ----
 
 // table is a channel's members table with what reads it: by id, by name (any case).
@@ -518,6 +530,10 @@ func (r *Relay) iridiumWords(to string, call bool, evs ...string) (w assemble.Ir
 	w.Events = append(append(w.Events, l.Notes...), evs...)
 	l.Notes = nil
 	return w, func() {
+		// Its quota's wait as it is now (quotaNotice may have kept one meanwhile).
+		if cur, ok := r.ledger.SessionLedger(to); ok {
+			l.Back = cur.Back
+		}
 		if err := r.ledger.PutSessionLedger(to, l); err != nil {
 			r.logf("relay: keeping the ledger of %s: %v", to, err)
 		}

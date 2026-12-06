@@ -1063,6 +1063,12 @@ func (h *Hosted) onEvent(e agent.Event) {
 			h.recordUsage(e, base, from, login, model, input)
 		}
 		return
+	case agent.QuotaHit:
+		resets := int64(-1)
+		if e.Exhausted {
+			resets = max(0, e.ResetsAt)
+		}
+		note(Notice{Kind: NoticeQuota, Resets: resets})
 	case agent.Compacted:
 		if !e.Failed {
 			later(h.refreshContext)

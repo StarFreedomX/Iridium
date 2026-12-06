@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -195,6 +196,12 @@ func (r *Relay) tellSilent(by, id, nick string, c route.Call) {
 // else its ledger says it lacks, then the events. A session another Iridium runs is given the
 // events alone; that one adds its own.
 func (r *Relay) Tell(ctx context.Context, to string, evs ...string) error {
+	return r.tell(ctx, to, nil, evs...)
+}
+
+// tell is Tell; with c, the call of a channel's message its turn goes on with (goOn): made as it
+// is given, under the same lock, so that the turn that takes it answers there.
+func (r *Relay) tell(ctx context.Context, to string, c *route.Call, evs ...string) error {
 	defer r.Chain.lock(to)()
 	w, keep := r.iridiumWords(to, false, evs...)
 	in := assemble.Of(r.compose.Iridium(w))
@@ -207,7 +214,20 @@ func (r *Relay) Tell(ctx context.Context, to string, evs ...string) error {
 			r.logf("relay: keeping what %s was told: %v", to, err)
 		}
 	}
-	if _, _, err := r.ss.SendAs(ctx, to, id, in.String(), session.FromTag(FromIridium), true); err != nil {
+	from := session.FromTag(FromIridium)
+	var made route.Call
+	if c != nil {
+		c.Session, c.Input, c.Line = to, id, r.endOf(to)
+		var err error
+		if made, err = r.route.Add(*c); err != nil {
+			r.logf("relay: channel %s: keeping the call of %s: %v", c.Channel, to, err)
+		}
+		from = r.host.CallBy(session.Call{Channel: c.Channel, Seq: c.Seq, From: FromIridium}, nil)
+	}
+	if _, _, err := r.ss.SendAs(ctx, to, id, in.String(), from, true); err != nil {
+		if made.ID != 0 {
+			r.route.Drop(made)
+		}
 		_ = r.st.RemoveInjection(to, id)
 		return err
 	}
@@ -408,6 +428,7 @@ func (r *Relay) Missed(ctx context.Context) {
 	case <-time.After(MissedAfter):
 	}
 	r.SettleMissed()
+	r.WaitBacks()
 }
 
 func (r *Relay) SettleMissed() {
@@ -434,8 +455,13 @@ func (r *Relay) missed(id string) {
 	unlock := r.Chain.lock(id)
 	c, ok := r.route.Missed(id)
 	unlock()
+	resume := false
 	if ok && c.Ir == "" && r.log.In(c.Channel, id) {
-		if text, to, ok := r.LastSaidSince(id, c.Line); ok && !r.saidThere(c.Channel, id, text) {
+		text, to, said := r.LastSaidSince(id, c.Line)
+		// Cut short by the restart, nothing said: woken to go on there (docs/inputs.md, timing
+		// 5), a call of the same message in its place.
+		resume = !said && r.cutShort(id, c)
+		if said && !r.saidThere(c.Channel, id, text) {
 			r.logf("relay: channel %s: %s's reply to #%d, written while nobody listened, said now", c.Channel, id, c.Seq)
 			from := r.route.Spoke(id, "", c.Channel, to)
 			// As a reply heard live is (routeSaid): said there, given to whom it names. Queued
@@ -449,7 +475,14 @@ func (r *Relay) missed(id string) {
 		unlock := r.Chain.lock(id)
 		over := r.route.CloseOld(id)
 		unlock()
+		if resume {
+			over = slices.DeleteFunc(over, func(o route.Call) bool { return o.Channel == c.Channel })
+		}
 		r.closeCalls(id, over)
+		if resume {
+			r.logf("relay: channel %s: %s cut short at #%d by a restart, woken to go on", c.Channel, id, c.Seq)
+			go r.goOn(id, c.Channel, c.Seq, assemble.Resumed(cmp.Or(r.host.ChannelName(c.Channel), c.Channel)))
+		}
 	})
 }
 

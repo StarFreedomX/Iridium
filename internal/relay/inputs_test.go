@@ -6,8 +6,10 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/kumoSleeping/iridium/internal/ctx/assemble"
+	"github.com/kumoSleeping/iridium/internal/route"
 	"github.com/kumoSleeping/iridium/internal/session"
 )
 
@@ -245,5 +247,75 @@ func TestAcrossIridiums(t *testing.T) {
 	keep()
 	if words, _ := g.r.IridiumFor("a", true); words != "" {
 		t.Errorf("told twice: %q", words)
+	}
+}
+
+// Timing 5, the quota: refused in a turn of a call, the agent is woken once its quota is back,
+// with a call of the same message, so that what it says goes there; let go on before, it is not.
+func TestQuotaBack(t *testing.T) {
+	g := newRig(t)
+	g.channel("c1", 0, "a")
+	g.withFacts("a")
+	was := QuotaMargin
+	QuotaMargin = 0
+	t.Cleanup(func() { QuotaMargin = was })
+	refused := func(turn string, resets int64) {
+		g.called("a", turn, "c1", 1)
+		g.notice("a", turn, session.Notice{Kind: session.NoticeTurnStart})
+		g.notice("a", turn, session.Notice{Kind: session.NoticeQuota, Resets: resets})
+		g.notice("a", turn, session.Notice{Kind: session.NoticeTurnEnd, Failed: "You've hit your limit"})
+	}
+	refused("t1", time.Now().Add(100*time.Millisecond).UnixMilli())
+	g.wait("woken", func() bool { return len(g.ss.given("a")) > 0 })
+	got := g.ss.given("a")[0]
+	if !strings.HasPrefix(got.text, "<iridium>\n") || !strings.Contains(got.text, "quota is back") || !strings.Contains(got.text, "room c1") {
+		t.Errorf("woken with:\n%s", got.text)
+	}
+	if open := g.rt.Open("a"); len(open) != 1 || open[0].Channel != "c1" || open[0].Seq != 1 || open[0].Input != got.input {
+		t.Errorf("its call: %+v", open)
+	}
+	if l, _ := g.r.ledger.SessionLedger("a"); l.Back != nil {
+		t.Errorf("still waits: %+v", l.Back)
+	}
+
+	// Let go on before it is back: nothing waits.
+	refused("t2", time.Now().Add(300*time.Millisecond).UnixMilli())
+	g.notice("a", "t3", session.Notice{Kind: session.NoticeQuota, Resets: -1})
+	n := len(g.ss.given("a"))
+	time.Sleep(500 * time.Millisecond)
+	if len(g.ss.given("a")) != n {
+		t.Errorf("woken though let go on: %+v", g.ss.given("a")[n:])
+	}
+}
+
+// Timing 5, a restart: a call from before it whose turn the restart cut short (its process gone,
+// nothing said) is not closed as unanswered; its agent is woken to go on there.
+func TestResumedAfterRestart(t *testing.T) {
+	g := newRig(t)
+	g.channel("c1", 0, "a", "b")
+	g.withFacts("a", "b")
+	g.called("a", "t1", "c1", 1)
+	g.called("b", "t2", "c1", 1)
+	g.ss.mu.Lock()
+	g.ss.states["a"].Live = false
+	g.ss.states["b"].Live = true // its process kept by its holder: its turn ended meanwhile
+	g.ss.mu.Unlock()
+	// The next process.
+	facts, ledger := g.r.facts, g.r.ledger
+	g.r.Close()
+	g.rt = route.New(g.st)
+	g.r = New(Deps{Log: g.log, Sessions: g.ss, Route: g.rt, Store: g.st, Events: g.ev, Host: g.h, Facts: facts, Ledger: ledger, Logf: t.Logf})
+	g.r.SettleMissed()
+	g.wait("woken", func() bool { return len(g.ss.given("a")) > 0 })
+	got := g.ss.given("a")[0]
+	if !strings.Contains(got.text, "Iridium restarted") || !strings.Contains(got.text, "room c1") {
+		t.Errorf("woken with:\n%s", got.text)
+	}
+	g.wait("b's call closed", func() bool { return len(g.rt.Open("b")) == 0 })
+	if open := g.rt.Open("a"); len(open) != 1 || open[0].Seq != 1 || open[0].Input != got.input {
+		t.Errorf("its call: %+v", open)
+	}
+	if len(g.ss.given("b")) != 0 {
+		t.Errorf("b woken: %+v", g.ss.given("b"))
 	}
 }
