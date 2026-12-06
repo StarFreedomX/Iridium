@@ -34,11 +34,16 @@ class FakeWS {
   pings() {
     return this.sent.filter((d) => (JSON.parse(d) as { op: number }).op === 1).length;
   }
-  /** Opens, the page identifies, Iridium answers READY. */
-  open() {
+  /** Opens, the page identifies, Iridium answers READY, then the list after ms (none: not yet). */
+  open(listAfter: number | null = 0) {
     this.readyState = FakeWS.OPEN;
     this.onopen?.();
     this.onmessage?.({ data: JSON.stringify({ op: 4, body: { logins: [] } }) });
+    if (listAfter !== null) setTimeout(() => this.list(), listAfter);
+  }
+  /** The list, a state sent whole. */
+  list() {
+    if (this.readyState === FakeWS.OPEN) this.onmessage?.({ data: JSON.stringify({ op: 7, body: { type: "state", data: { key: "list", value: [] } } }) });
   }
   /** Dropped by the network. */
   drop() {
@@ -57,7 +62,7 @@ vi.stubGlobal("fetch", (url: string, init: RequestInit = {}) => {
   asked.push(`${init.method ?? "GET"} ${url}`);
   return Promise.resolve(new Response('{"logins":[]}', { status: 200 }));
 });
-const { EVERY, WAIT, follow } = await import("../src/stream");
+const { EVERY, WAIT, follow, pongWait } = await import("../src/stream");
 
 const t0 = performance.now();
 
@@ -94,7 +99,7 @@ describe("link", () => {
     await wait(3000); // opened again
     expect(last()).not.toBe(es);
     last().open();
-    await wait(20);
+    await wait(30); // its first PONG came behind the list: measured again
     expect(link()).toEqual({ live: true, rtt: 12 });
   });
 
@@ -134,5 +139,30 @@ describe("link", () => {
     last().open();
     await wait(20);
     expect(link()).toEqual({ live: true, rtt: 9 });
+  });
+
+  // otae-c, 2026-12-06: on a slow link the list (megabytes) took longer than WAIT, the PONG behind
+  // it came too late, the stream was opened again and the list sent whole again, never once whole.
+  test("a list long on its way: the PONG behind it is waited for, and a later one's as long", async () => {
+    last().drop();
+    pong = "hang"; // a PONG comes behind the list, by hand
+    await wait(3000);
+    const slow = last();
+    slow.open(null);
+    await wait(3 * WAIT);
+    expect(last()).toBe(slow);
+    expect(slow.readyState).toBe(FakeWS.OPEN);
+    slow.list();
+    pong = { ms: 6 };
+    slow.onmessage?.({ data: '{"op":2,"body":{}}' });
+    await wait(20);
+    expect(link()).toEqual({ live: true, rtt: 6 }); // the list's time is not the link's
+
+    pong = "hang";
+    await toBeat(10);
+    await wait(pongWait(true, 3 * WAIT) - 20);
+    expect(last()).toBe(slow);
+    await wait(30);
+    expect(last()).not.toBe(slow);
   });
 });

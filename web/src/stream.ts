@@ -30,6 +30,16 @@ let since = 0;
 /** When the PING waiting for its PONG went (null: none), and what gives up on it. */
 let pingAt: number | null = null;
 let late: ReturnType<typeof setTimeout> | undefined;
+/** The stream's first states (the list above all, megabytes with a few thousand rows) not all
+ *  come yet: a PONG waits behind them, and a slow link takes longer than WAIT to carry them
+ *  (otae-c, 2026-12-06: a stream opened again every 8 s, its list never whole, the sidebar left
+ *  as the device had it). readyAt: when READY came; carry: how long the list took then. */
+let synced = false;
+let readyAt = 0;
+let carry = 0;
+/** The first list came as a PING waited: its PONG came behind the list, its round trip is the
+ *  list's, not the link's. */
+let behind = false;
 /** Draws the stream as down if it is not back soon. */
 let dark: ReturnType<typeof setTimeout> | undefined;
 
@@ -72,6 +82,10 @@ const OP = { event: 0, ping: 1, pong: 2, identify: 3, ready: 4, meta: 5, watch: 
  *  seconds); how long its PONG may take. */
 export const EVERY = 10_000;
 export const WAIT = 8_000;
+/** How long a PONG may take before the first list has come (FIRST), and after: WAIT, or longer
+ *  where the link took longer to carry the list (a later one may be on its way as a PING goes). */
+export const FIRST = 60_000;
+export const pongWait = (isSynced: boolean, took: number) => (isSynced ? Math.max(WAIT, took * 1.5 + 2_000) : FIRST);
 
 function onState(raw: string) {
   const e = JSON.parse(raw) as StateEvent;
@@ -96,12 +110,20 @@ function ping() {
   const sock = ws;
   if (!sock || sock.readyState !== WebSocket.OPEN || pingAt !== null) return;
   pingAt = performance.now();
+  behind = false;
   sock.send(JSON.stringify({ op: OP.ping }));
+  arm(sock);
+}
+
+/** Gives the PONG on sock its time again: from now, as anything else that came shows the link
+ *  carries; none by then, the stream is taken as down and opened again. */
+function arm(sock: WebSocket) {
+  clearTimeout(late);
   late = setTimeout(() => {
     if (ws !== sock) return;
     link({ live: false, rtt: null });
     connect();
-  }, WAIT);
+  }, pongWait(synced, carry));
 }
 
 function connect() {
@@ -115,6 +137,7 @@ function connect() {
   const sock = new WebSocket(streamURL());
   ws = sock;
   since = performance.now();
+  synced = false;
   sock.onopen = () => {
     if (ws !== sock) return;
     // _live: an agent's message as it is written, its work in it (docs/next/ui.md).
@@ -123,12 +146,22 @@ function connect() {
   sock.onmessage = (m) => {
     if (ws !== sock) return;
     const sig = JSON.parse(m.data as string) as { op: number; body?: { type?: string; data?: unknown } };
+    if (!synced && sig.op === OP.state && (sig.body?.data as { key?: string } | undefined)?.key === "list") {
+      synced = true;
+      carry = performance.now() - readyAt;
+      behind = pingAt !== null;
+    }
+    // Something came: the link carries; a PONG behind it is given its time again.
+    if (pingAt !== null && sig.op !== OP.pong) arm(sock);
     if (sig.op === OP.event && sig.body) events.forEach((f) => f(sig.body as SatoriEvent));
     else if (sig.op === OP.pong && pingAt !== null) {
-      link({ rtt: Math.round(performance.now() - pingAt) });
+      const rtt = Math.round(performance.now() - pingAt);
       pingAt = null;
       clearTimeout(late);
+      if (behind) ping(); // measured afresh, nothing in front of it now
+      else link({ rtt });
     } else if (sig.op === OP.ready) {
+      readyAt = performance.now();
       clearTimeout(dark);
       link({ live: true });
       opened.forEach((f) => f());
