@@ -3,7 +3,7 @@
 // too narrow for both is a phone's, its sidebar a sheet from the foot in the composer's place
 // (sheet.tsx), brought from the chat's ⋯ menu or by a swipe up. The 终端 panel, this terminal and the
 // settings in one (the user, 2026-11-07), is a dialog rising from the me key at the sidebar's foot,
-// the chat staying under it; on a phone a sheet too, by a swipe up from the left quarter or ⋯. The jump box
+// the chat staying under it; on a phone a window as the usage's. The jump box
 // (⌘K) opens in the sidebar, not over the page. The chat, the settings and the jump box come only as
 // they are opened, or the page is idle: the first screen stays light.
 import { AppKey, AppName, AppTell, WinKeys } from "./appkey";
@@ -25,7 +25,7 @@ import { FileBrowserHandle, FileBrowserTrigger, loadFileBrowser } from "./filebr
 import { t, useLang } from "./i18n";
 import { onAppTheme } from "./irapp";
 import { applyTheme, initialTheme, keepTheme, keepThemeHere, MeKey, useTellLang, type ThemePref } from "./me";
-import { motion, movesAhead, pageTurn, usePaced } from "./motion";
+import { movesAhead, pageTurn, usePaced } from "./motion";
 import { ahead, prefetch, settled } from "./prefetch";
 import { prefetchRoles } from "./roles";
 import { quotaQ } from "./quota";
@@ -233,18 +233,12 @@ export function App() {
   // down, once it has been open.
   // The usage is a window over the whole page (kumo, 2026-11-25): under it the sheet stays as it
   // was, its 设置 page too when the usage was asked for over it (the chat's ⋯ above the sheet).
-  const usageOpen = r.name === "usage" || r.name === "manage";
-  const setsWas = useRef(false);
-  if (!usageOpen) setsWas.current = phone && inSets(r);
-  const setsOut = usageOpen ? setsWas.current : phone && inSets(r);
   const [setsPage, setSetsPage] = useState<SetsPage | null>(null);
   // 管理 keeps the part it showed while it goes (its route already left).
   const manageWas = useRef<ManageTab | null>(null);
   if (r.name === "manage") manageWas.current = r.tab;
   if (inSets(r) && setsPage !== setsPageOf(r)) setSetsPage(setsPageOf(r));
-  // One sheet on a phone, two pages in it: the sessions and the 终端 panel (the user, 2026-11-08),
-  // the panel shown while its route is open.
-  const sheetIsOut = sheetOut || setsOut;
+  const sheetIsOut = sheetOut;
   const below = phone && sheetIsOut ? sheetH : 0;
   // The panel's page drawn once the sheet has been out: the finger may drag it into sight.
   const [seen, setSeen] = useState(false);
@@ -320,17 +314,6 @@ export function App() {
     setSheetOut(o);
     if (inSets(route())) close(under);
   };
-  // Put away, the panel is drawn afresh once it is down: its first page, not renaming.
-  const [setsRound, setSetsRound] = useState(0);
-  useEffect(() => {
-    if (setsOut) return;
-    // Once the page has gone and the page is idle: drawn afresh, it must not land on a page turn's
-    // last frames.
-    let gone = false;
-    const round = () => !gone && setSetsRound((n) => n + 1);
-    const t = setTimeout(() => (window.requestIdleCallback ? window.requestIdleCallback(round, { timeout: 2000 }) : setTimeout(round, 200)), motion.dur(3) + 60);
-    return () => ((gone = true), clearTimeout(t));
-  }, [setsOut]);
 
   // Chat to chat on a computer, the main pane swaps quickly, drifting the way the sidebar lists them.
   const now = useRef({ tree, phone });
@@ -388,18 +371,16 @@ export function App() {
   sheetNowFn.current = setSheet;
   // Pressed again while it is out, it is put away (kumo, 2026-11-25: no swipe brings or puts it away).
   const onSheet = useCallback(() => sheetNowFn.current(!sheetNow.current), []);
-  // On a phone the me key opens 管理 at Ir, its settings (kumo, 2026-11-27); on a computer the
-  // small panel rising from it, as before.
-  const onMe = useCallback(() => (phoneNow.current ? openManage("ir") : go({ name: "settings" })), []);
+  // The me key opens the settings (kumo, 2026-12-07: on a phone too, not 管理): on a computer the
+  // small panel rising from it, on a phone a window as the usage's.
+  const onMe = useCallback(() => go({ name: "settings" }), []);
   // The rows' own, the same each draw: a row is drawn again only as it changes (sidebar.tsx).
   const phoneNow = useRef(phone);
   phoneNow.current = phone;
   const onSelect = useCallback((id: string) => (openChat(id), phoneNow.current && setSheetOut(false)), []);
   const chatCode = useCallback(() => void loadChat().catch(() => {}), []);
 
-  // The settings' own routes (an old link, a key that still goes there) on a phone: 管理's Ir.
-  useEffect(() => void (phone && inSets(r) && openManage("ir")), [phone, r]);
-  const onSettings = () => (phone ? openManage("ir") : inSets(r) ? close(under) : go({ name: "settings" }));
+  const onSettings = () => (inSets(r) ? close(under) : go({ name: "settings" }));
   const me = <MeKey open={inSets(r)} onOpen={onSettings} dot={!!update.data?.available || confirms.length > 0} code={loadPanels} manage={phone ? undefined : () => openManage()} />;
   const session = open ? list?.find((s) => s.id === open) : undefined;
   // Sidebar key and chat folder links share one dialog; bumping filesRound remounts a fresh
@@ -469,7 +450,7 @@ export function App() {
   const main = (
     // On a phone a tap on the chat puts the sheet away, the composer back (the user, 2026-11-06);
     // not one on its top bar: its ⋯ opens over the sheet (the user, 2026-11-06).
-    <main className={cn("relative h-full min-w-0 flex-1 bg-paper", !phone && "g-turn")} onClickCapture={phone && (sheetOut || setsOut) ? (e) => !(e.target as Element).closest?.("header") && setSheet(false) : undefined}>
+    <main className={cn("relative h-full min-w-0 flex-1 bg-paper", !phone && "g-turn")} onClickCapture={phone && sheetOut ? (e) => !(e.target as Element).closest?.("header") && setSheet(false) : undefined}>
       {/* The pane's one splash, under whichever page is in it: not drawn anew from the empty pane
           to a channel made there (kumo, 2026-11-25). */}
       <Suspense fallback={null}>
@@ -527,7 +508,7 @@ export function App() {
     <Dialog.Root open={r.name === "manage"} onOpenChange={(o) => !o && route().name === "manage" && stepBack()}>
       <FileWindow className={cn("@container", phone ? "h-[min(calc(640px*var(--s)),86dvh)]" : "h-[min(calc(720px*var(--s)),90dvh)]")}>
         <Suspense fallback={<Waiting />}>
-          <ManagePage tab={r.name === "manage" ? r.tab : (manageWas.current ?? "accounts")} theme={theme} setTheme={setThemeKept} />
+          <ManagePage tab={r.name === "manage" ? r.tab : (manageWas.current ?? "accounts")} />
         </Suspense>
       </FileWindow>
     </Dialog.Root>
@@ -543,14 +524,19 @@ export function App() {
           ) : (
             <div key="settings" className={cn(slide, "h-full")} data-dir="back">
               {/* shown: on a phone it stays drawn in the sheet, put away or not (its update looks on each opening). */}
-              <SettingsPage key={setsRound} theme={theme} setTheme={setThemeKept} shown={!phone || setsOut} />
+              <SettingsPage theme={theme} setTheme={setThemeKept} />
             </div>
           )
         }
       </SetsPages>
     </Suspense>
   );
-  const settings = phone ? null : (
+  // On a phone: a window as the usage's and 管理's, as tall (kumo, 2026-12-07).
+  const settings = phone ? (
+    <Dialog.Root open={inSets(r)} onOpenChange={(o) => !o && inSets(route()) && close(under)}>
+      <FileWindow className="h-[min(calc(640px*var(--s)),86dvh)]">{setsBody(dialogPage)}</FileWindow>
+    </Dialog.Root>
+  ) : (
     <Dialog.Root
       open={inSets(r)}
       modal={false}
@@ -584,7 +570,7 @@ export function App() {
           {!phone && sidebar}
           {main}
           {phone && (
-            <Sheet open={sheetIsOut} setOpen={setSheet} size="half" raised={jumping && !setsOut} name="phone" head={GRIP + SHEET_HEAD} from={() => true} onPull={(x) => setPulled(atLeft(x) ? "me" : "sessions")} label={setsOut ? t("nav.me") : t("nav.sessions")} onHeight={setSheetH}>
+            <Sheet open={sheetIsOut} setOpen={setSheet} size="half" raised={jumping} name="phone" head={GRIP + SHEET_HEAD} from={() => true} onPull={(x) => setPulled(atLeft(x) ? "me" : "sessions")} label={t("nav.sessions")} onHeight={setSheetH}>
               {/* Its head: the sessions' keys at the right; dragged, it sizes the sheet (kumo,
                   2026-12-01: the one tab, 会话, gone, and the room it took). The list's rows end
                   4px further right: its "+" in line with theirs (the user, 2026-11-08). At its

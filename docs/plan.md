@@ -136,7 +136,7 @@ ir run [--secret 名,…] -- 命令 …   {{名}}、{{file:名}} 换进参数，
 
 ## 公网访问（`ir public`）
 
-两种方式：Cloudflare 隧道（自己托管在 Cloudflare 上的域名），或自己的地址（反代、Tailscale Funnel 等）。网页（管理 › Iridium）、桌面应用、`ir public` 走同一套步骤；外网检查通过才设 `public.origin`；隧道由 Iridium 按托管进程跑；更新时端口交给新进程，不出 Cloudflare 错误页。见 `docs/public.md`（otae-c，2026-11-30，取代原来的七步流程）。
+两种方式：Cloudflare 隧道（自己托管在 Cloudflare 上的域名），或自定义域名（反代、Tailscale Funnel 等）。`ir public` 和 API 开通、关闭，网页的设置里只读（kumo，2026-12-07），桌面应用跳到那里；外网检查通过才设 `public.origin`；隧道由 Iridium 按托管进程跑；更新时端口交给新进程，不出 Cloudflare 错误页。见 `docs/public.md`（otae-c，2026-11-30，取代原来的七步流程）。
 
 ## 卡片和需要
 

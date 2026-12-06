@@ -54,11 +54,11 @@ CI 里三台机器同时编（2026-11-23，kumo：原来一台编全部平台要
 ## 上公网（可选）
 
 ```sh
-ir public        # 在真正的终端里跑；或网页 管理 › Iridium › 公网访问
+ir public        # 在真正的终端里跑；网页的设置里只看状态
 ```
 
-1. 选方式：Cloudflare（要一个托管在 Cloudflare 上的域名），或自己的地址（反代、Tailscale Funnel 等，指向 `http://127.0.0.1:7810`）。
-2. Cloudflare：打开它给的登录链接选域名，填子域名（默认 `ir`），它建隧道、加 DNS、跑隧道。自己的地址：填地址。
+1. 选方式：Cloudflare（要一个托管在 Cloudflare 上的域名），或自定义域名（反代、Tailscale Funnel 等，指向 `http://127.0.0.1:7810`）。
+2. Cloudflare：打开它给的登录链接选域名，填子域名（默认 `ir`），它建隧道、加 DNS、跑隧道。自定义域名：填地址。
 3. 外网检查通过后才开 Passkey。
 4. `ir invite` 拿邀请，手机打开，起名、注册 Passkey。
 

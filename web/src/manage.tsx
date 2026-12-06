@@ -1,14 +1,14 @@
 // 管理 (kumo, 2026-11-27): one window over the page, drawn as the usage is (usage.tsx). No parts
-// along its top (kumo: too many): one list at the left in groups, 成员 (web logins, unused
-// invites), 应用 and Agent; the one chosen at the right. What belongs to one of them is in its
-// detail: an agent's roles under it, a person's computers under them (kumo, 2026-12-02: a computer
-// is a person's; no group of its own), Iridium's own computer and those of nobody under Iridium,
-// the credentials and the idle stop under Iridium's computer. A computer pressed there is the
-// right half, the row it is under lit still, its way back to that row. A page of the right half
-// (通行密钥, GitHub, a role, 凭据) keeps the list where it is; a
-// narrow window shows one half at a time, the chosen one sliding in with its way back. 新建 is one
-// key at the foot's right: a menu of what may be made, which comes as a row at the top of its group
-// till it is made. Changed is saved at once.
+// along its top (kumo: too many): one list at the left in groups, Iridium, Link, Satori, 成员 (web
+// logins, unused invites) (kumo, 2026-12-07: no Agent group; this page's own settings are the
+// settings'); the one chosen at the right. What belongs to one of them is in its detail: the
+// agents, a section a kind with its roles, under Iridium; a person's computers under them (kumo,
+// 2026-12-02: a computer is a person's; no group of its own), Iridium's own computer and those of
+// nobody under Iridium, the credentials and the idle stop under Iridium's computer. A computer
+// pressed there is the right half, the row it is under lit still, its way back to that row. A
+// page of the right half (通行密钥, GitHub, a role, 凭据) keeps the list where it is; a narrow
+// window shows one half at a time, the chosen one sliding in with its way back. Each group ends in
+// a line that makes one. Changed is saved at once.
 import { Dialog } from "@base-ui/react/dialog";
 import { useQueryClient } from "@tanstack/react-query";
 import { ChevronLeft, FolderOpen, Link2, PencilLine, Plus, RefreshCw, Server, Trash2, Share2 } from "lucide-react";
@@ -26,19 +26,15 @@ import { isSeat } from "./chat/channel/setup";
 import { isComputer, manages as managesApps, useAgents, useApps, useMe, useSettings, useUpdate } from "./data";
 import { mayShell } from "./tty/open";
 import { TermRows } from "./tty/rows";
-import { CacheRows } from "./device/page";
 import { AuthenticatorFold, AuthenticatorState, DevicesCount, DevicesFold, devicesQ } from "./devices";
 import { AddItemRow, Disc, ItemRow } from "./itemrow";
-import { ahead as cacheAhead } from "./device/state";
-import { CacheTotal } from "./device/total";
-import { LooksKeys } from "./looks";
-import { LangSwitch, type ThemePref } from "./me";
-import { InstallItem, SignOut, UpdateItem } from "./system";
+import { UpdateItem } from "./system";
 import { GitHubFold, GitHubWho, githubQ } from "./github";
 import { t, useLang } from "./i18n";
 import { modeName } from "./modes";
 import { Pills } from "./pills";
-import { PublicField, usePublic } from "./publicaccess";
+import { usePublic } from "./publicaccess";
+import { setAgentFolded, useAgentFolds } from "./agentfolds";
 import { RoleFace, RoleLine, useRoles } from "./roles";
 import { NewRoleFold, RoleFold } from "./rolespage";
 import { HERE as ASKED_HERE } from "./chat/choices";
@@ -74,14 +70,14 @@ function useWide() {
 }
 
 /** What is chosen: a row of the list ("l:" a login, "i:" an invite, "p:" an app, "k:" a Link out
- *  to another Iridium, "c:" a computer, "a:" an agent), or a row being made (NEW_*). What is under one unfolds in its detail. */
+ *  to another Iridium, "c:" a computer), or a row being made (NEW_*). What is under one unfolds in its detail. */
 const NEW_INVITE = "new:invite";
 const NEW_COMPUTER = "new:computer";
 const NEW_APP = "new:app";
 const NEW_LINK = "new:link";
 const IR = "ir";
 
-export function ManagePage({ tab, theme, setTheme }: { tab: ManageTab; theme: ThemePref; setTheme: (v: ThemePref) => void }) {
+export function ManagePage({ tab }: { tab: ManageTab }) {
   useLang();
   const [root, wide] = useWide();
   const q = useApps();
@@ -89,7 +85,6 @@ export function ManagePage({ tab, theme, setTheme }: { tab: ManageTab; theme: Th
   const me = useMe().data;
   const manages = managesApps(me);
   const infos = (useAgents().data ?? []).filter((x) => !x.missing);
-  const roles = useRoles();
   const now = useUpdate().data?.current;
   const version = now ? `${t("settings.version")} ${now}` : "";
   const needs = useConfirms();
@@ -116,16 +111,15 @@ export function ManagePage({ tab, theme, setTheme }: { tab: ManageTab; theme: Th
   // The row a part of the old routes (#/settings/apps …, a need's) stands for.
   const firstOf = (x: ManageTab): string => {
     const mine = logins.find((l) => l.id === me?.login) ?? logins[0];
-    // 公网访问 is in Iridium's (#/manage/public), a non-guest's only.
-    if (x === "ir" || (x === "public" && manages)) return IR;
+    // The agents and their roles are in Iridium's (kumo, 2026-12-07).
+    if (x === "ir" || ((x === "agents" || x === "roles") && manages)) return IR;
     // A guest's: its own login, any part asked for.
     if (!manages) return mine ? `l:${mine.id}` : IR;
     if (x === "apps" && (links[0] || apps[0])) return links[0] ? `k:${links[0].id}` : `p:${apps[0].id}`;
     // 电脑 (kumo, 2026-12-02): one's own, in one's own detail; 凭据 under Iridium's computer as before.
     if (x === "secrets" && host) return `c:${host.id}`;
     if (x === "computers") return me?.login && mine?.id === me.login ? `l:${mine.id}` : IR;
-    if ((x === "agents" || x === "roles" || !mine) && infos[0]) return `a:${infos[0].agent}`;
-    return mine ? `l:${mine.id}` : "";
+    return mine ? `l:${mine.id}` : IR;
   };
   // Nothing chosen yet: the row the route stands for, worked out as the data comes (an old route's
   // part opens its row on a narrow window too, till the way back is taken).
@@ -143,10 +137,9 @@ export function ManagePage({ tab, theme, setTheme }: { tab: ManageTab; theme: Th
   const app = k === "p" ? others.find((a) => a.id === id) : undefined;
   const link = k === "k" ? links.find((l) => l.id === id) : undefined;
   const computer = k === "c" ? computers.find((a) => a.id === id) : undefined;
-  const agent = k === "a" && manages ? infos.find((x) => x.agent === id)?.agent : undefined;
   const need = k === "q" ? needs.find((c) => c.id === id) : undefined;
   // One removed or answered (here or elsewhere): back to none chosen.
-  if (sel && data && !sel.startsWith("new:") && sel !== IR && !login && !invite && !app && !link && !computer && !agent && !need) setSel("");
+  if (sel && data && !sel.startsWith("new:") && sel !== IR && !login && !invite && !app && !link && !computer && !need) setSel("");
   // A computer, and one being added, are under the row they were opened from: their owner's (one's
   // own), else Iridium's. That row stays lit; the way back goes to it.
   const ownRow = me?.login && logins.some((l) => l.id === me.login) ? `l:${me.login}` : IR;
@@ -161,8 +154,8 @@ export function ManagePage({ tab, theme, setTheme }: { tab: ManageTab; theme: Th
   // window): pressed, it is the row being made, its form at the right.
   const list = (
     <>
-      {/* This page and the Iridium it talks to (kumo, 2026-11-27): 外观, 语言, 缓存, 更新; on a
-          phone the only settings there are. Oneself is among the members. */}
+      {/* The Iridium it talks to (kumo, 2026-12-07: this page's own settings are the settings'):
+          its update, its computers, its agents. Oneself is among the members. */}
       {/* What waits for a person, a list of its own at the top (kumo, 2026-11-27: not cards over
           the detail); the avatar at the sidebar's foot has a dot while any does. */}
       {needs.length > 0 && (
@@ -175,17 +168,6 @@ export function ManagePage({ tab, theme, setTheme }: { tab: ManageTab; theme: Th
       <Group title="Iridium" hide>
         <Row id={IR} face={<ServerFace size={FACE} />} name="Iridium" line={version} on={lit === IR} onClick={() => choose(IR)} />
       </Group>
-      {logins.length + invites.length > 0 && (
-        <Group title={t("manage.members")}>
-          {logins.map((l) => (
-            <Row key={l.id} id={`l:${l.id}`} face={<Avatar src={l.avatar} name={l.name} size={FACE} />} name={l.name} line={<><Seen online={l.online} at={l.lastSeenAt || l.createdAt || 0} />{l.guest && <span>{t("guest.tag")}</span>}{!l.approvedAt && <span>{t("apps.pending")}</span>}</>} on={lit === `l:${l.id}`} onClick={() => choose(`l:${l.id}`)} />
-          ))}
-          {invites.map((i) => (
-            <Row key={i.id} id={`i:${i.id}`} face={<Pending size={FACE} />} name={i.setup ? t("term.setup") : i.name || t("manage.unusedInvite")} faint line={i.expiresAt ? t("term.until", { time: clock(i.expiresAt) }) : ""} on={lit === `i:${i.id}`} onClick={() => choose(`i:${i.id}`)} />
-          ))}
-          {manages && me?.public && <AddRow id={NEW_INVITE} label={t("manage.invite")} on={at === NEW_INVITE} onClick={() => choose(NEW_INVITE)} />}
-        </Group>
-      )}
       {manages && (
         <Group title={t("manage.apps")}>
           {links.map((l) => (
@@ -208,12 +190,15 @@ export function ManagePage({ tab, theme, setTheme }: { tab: ManageTab; theme: Th
           <AddRow id={NEW_APP} label={t("manage.new")} on={at === NEW_APP} onClick={() => choose(NEW_APP)} />
         </Group>
       )}
-      {manages && (
-        <Group title={t("manage.agents")}>
-          {infos.map((x) => {
-            const n = roles.filter((r) => r.agent === x.agent).length;
-            return <Row key={x.agent} id={`a:${x.agent}`} face={<AgentFace a={x.agent} size={FACE} />} name={agentName(x.agent)} line={n ? t("manage.roleCount", { n }) : t("role.none")} on={lit === `a:${x.agent}`} onClick={() => choose(`a:${x.agent}`)} />;
-          })}
+      {logins.length + invites.length > 0 && (
+        <Group title={t("manage.members")}>
+          {logins.map((l) => (
+            <Row key={l.id} id={`l:${l.id}`} face={<Avatar src={l.avatar} name={l.name} size={FACE} />} name={l.name} line={<><Seen online={l.online} at={l.lastSeenAt || l.createdAt || 0} />{l.guest && <span>{t("guest.tag")}</span>}{!l.approvedAt && <span>{t("apps.pending")}</span>}</>} on={lit === `l:${l.id}`} onClick={() => choose(`l:${l.id}`)} />
+          ))}
+          {invites.map((i) => (
+            <Row key={i.id} id={`i:${i.id}`} face={<Pending size={FACE} />} name={i.setup ? t("term.setup") : i.name || t("manage.unusedInvite")} faint line={i.expiresAt ? t("term.until", { time: clock(i.expiresAt) }) : ""} on={lit === `i:${i.id}`} onClick={() => choose(`i:${i.id}`)} />
+          ))}
+          {manages && me?.public && <AddRow id={NEW_INVITE} label={t("manage.invite")} on={at === NEW_INVITE} onClick={() => choose(NEW_INVITE)} />}
         </Group>
       )}
     </>
@@ -221,7 +206,7 @@ export function ManagePage({ tab, theme, setTheme }: { tab: ManageTab; theme: Th
 
   const detail =
     at === IR ? (
-      <IrDetail theme={theme} setTheme={setTheme} publicOpen={tab === "public"} host={host} unowned={unowned} joined={manages ? (data?.joined ?? []) : []} open={(id) => choose(`c:${id}`)} add={me?.host && !me.login ? addComputer : undefined} />
+      <IrDetail agents={manages ? infos.map((x) => x.agent) : []} focus={tab === "agents" || tab === "roles"} computers={computers} host={host} unowned={unowned} joined={manages ? (data?.joined ?? []) : []} open={(id) => choose(`c:${id}`)} add={me?.host && !me.login ? addComputer : undefined} />
     ) : at === NEW_APP ? (
       <NewApp done={(made) => choose(made ?? "")} />
     ) : at === NEW_LINK ? (
@@ -242,8 +227,6 @@ export function ManagePage({ tab, theme, setTheme }: { tab: ManageTab; theme: Th
       <LinkDetail key={link.id} l={link} peer={peerOf(link, data?.apps)} theirs={link.app ? appLogins(link.app).filter((x) => !isSeat(x.id) && (peerOf(link, data?.apps)?.shares?.includes(x.id) ?? true)) : []} />
     ) : computer ? (
       <ComputerDetail key={computer.id} a={computer} want={computer.host ? want : ""} />
-    ) : agent ? (
-      <AgentDetail key={agent} a={agent} computers={computers} />
     ) : need ? (
       <NeedDetail key={need.id} c={need} />
     ) : null;
@@ -487,13 +470,13 @@ const NEW_ROLE_HERE = "\u0000new";
 
 // --- Ir ---
 
-/** This page's and its Iridium's: how it looks, its language, what this device keeps, the update,
- *  installing it, signing out. */
-function IrDetail({ theme, setTheme, publicOpen, host, unowned, joined, open: openComputer, add }: { theme: ThemePref; setTheme: (v: ThemePref) => void; publicOpen?: boolean; host?: App; unowned: App[]; joined: Joined[]; open: (id: string) => void; add?: () => void }) {
-  const lang = useLang();
+/** The Iridium this page talks to (kumo, 2026-12-07: what is this page's own, 外观, 语言, 缓存,
+ *  公网访问, is the settings'): its update, its computers, the Iridiums it is joined to, its
+ *  agents (a section a kind: its approval, its computers, its roles). focus: asked for its agents
+ *  (#/manage/agents, roles): their block scrolled to. */
+function IrDetail({ agents, focus, computers, host, unowned, joined, open: openComputer, add }: { agents: Agent[]; focus?: boolean; computers: App[]; host?: App; unowned: App[]; joined: Joined[]; open: (id: string) => void; add?: () => void }) {
   const me = useMe().data;
   const irFace = useFacePick((b) => api.serverFace(b), t("apps.serverFace"));
-  const [cache, setCache] = useState(false);
   // 添加电脑's line has a join code in it: asked for ahead of that page.
   const codeAhead = useAhead(add ? joinCodeAhead : undefined, []);
   return (
@@ -517,22 +500,7 @@ function IrDetail({ theme, setTheme, publicOpen, host, unowned, joined, open: op
       {irFace.crop}
       {irFace.input}
       <Block>
-        <Field label={t("me.theme")}>
-          <LooksKeys theme={theme} setTheme={setTheme} />
-        </Field>
-        <Field label={t("me.lang")}>
-          <LangSwitch lang={lang} />
-        </Field>
-        <Field label={t("cache.title")} onClick={() => (cacheAhead(), setCache(!cache))} open={cache}>
-          <CacheTotal />
-        </Field>
-        <Unfold open={cache}>
-          <CacheRows />
-        </Unfold>
-        {managesApps(me) && <PublicField key={String(publicOpen)} open={publicOpen} />}
-        <InstallItem />
         <UpdateItem manages={managesApps(me)} shown />
-        {me && !me.host && <SignOut />}
       </Block>
       {/* Its own computer (kumo, 2026-12-02), its credentials and settings in its detail; the
           host's window, with no login of its own, adds one here. */}
@@ -549,7 +517,45 @@ function IrDetail({ theme, setTheme, publicOpen, host, unowned, joined, open: op
           <ComputerRows computers={unowned} open={openComputer} />
         </Block>
       )}
+      {agents.length > 0 && <AgentBlock agents={agents} computers={computers} focus={focus} />}
     </div>
+  );
+}
+
+/** Iridium's agents: a section a kind, its head its mark, name and version; pressed, it folds or
+ *  unfolds (Unfold), the folded kept (agentfolds.ts). */
+function AgentBlock({ agents, computers, focus }: { agents: Agent[]; computers: App[]; focus?: boolean }) {
+  const folded = useAgentFolds();
+  const [el, setEl] = useState<HTMLElement | null>(null);
+  useEffect(() => void (focus && el?.scrollIntoView({ block: "start" })), [focus, el]);
+  const hostAgents = computers.find((c) => c.host)?.computer?.agents;
+  return (
+    <section ref={setEl} className="flex flex-col py-2">
+      <span className="pt-1 text-[length:calc(11px*var(--s))] leading-4 text-ink-4">{t("manage.agents")}</span>
+      {agents.map((a) => {
+        const open = !folded.includes(a);
+        const version = hostAgents?.find((x) => x.agent === a)?.version;
+        return (
+          <div key={a} className="flex flex-col">
+            <Field
+              label={
+                <span className="flex min-w-0 items-center gap-2">
+                  <Logo agent={a} size={16} />
+                  <span className="truncate">{agentName(a)}</span>
+                </span>
+              }
+              onClick={() => setAgentFolded(a, open)}
+              open={open}
+            >
+              {version && <span className="truncate text-xs text-ink-3 tabular-nums">{version}</span>}
+            </Field>
+            <Unfold open={open}>
+              <AgentBody a={a} computers={computers} />
+            </Unfold>
+          </div>
+        );
+      })}
+    </section>
   );
 }
 
@@ -1433,7 +1439,8 @@ function ComputerDetail({ a, want = "" }: { a: App; want?: string }) {
 const IDLE = ["0", "30m", "1h", "4h"] as const;
 const idleName = (v: string) => (v === "0" ? t("manage.off") : v === "30m" ? t("manage.minutes", { n: 30 }) : v.endsWith("h") ? t("manage.hours", { n: Number(v.slice(0, -1)) }) : v);
 
-function AgentDetail({ a, computers }: { a: Agent; computers: App[] }) {
+/** A kind of agent's section in Iridium's detail: its approval, its computers, its roles. */
+function AgentBody({ a, computers }: { a: Agent; computers: App[] }) {
   const [role, setRole] = useState("");
   const [comp, setComp] = useState("");
   const roles = useRoles().filter((r) => r.agent === a);
@@ -1441,7 +1448,6 @@ function AgentDetail({ a, computers }: { a: Agent; computers: App[] }) {
   const info = useAgents().data?.find((x) => x.agent === a);
   const s = useSettings().data;
   const qc = useQueryClient();
-  const host = computers.find((c) => c.host)?.computer?.agents.find((x) => x.agent === a);
   // Iridium's computer alone has agents (kumo, 2026-12-04).
   const there = computers.filter((c) => c.host && c.computer?.agents.some((x) => x.agent === a));
   const mode = s?.modes?.[a] ?? "";
@@ -1452,15 +1458,6 @@ function AgentDetail({ a, computers }: { a: Agent; computers: App[] }) {
     );
   return (
     <div className="flex flex-col">
-      <Head
-        face={
-          <span className="grid size-10 place-items-center rounded-full g-disc">
-            <Logo agent={a} size={20} />
-          </span>
-        }
-        name={agentName(a)}
-        figures={host?.version ? <span>{host.version}</span> : undefined}
-      />
       {me?.host && s && info && info.modes.length > 1 && (
         <Block>
           <Field label={t("manage.approval")}>

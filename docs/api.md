@@ -448,7 +448,7 @@ agent 调 `ir invite`、`ir secret set` 时秘密不进它的对话：变成一�
 | 请求 | 正文 → 回答 | 说明 |
 |---|---|---|
 | `GET /v1/internal/public` | → `PublicState` | `public.origin`，有没有面板注册过 Passkey，方式（`method`：`cloudflare`、`url`），隧道在不在跑，开通的步骤（`flow`，也在事件里的 `public`）。见 `docs/public.md` |
-| `POST /v1/internal/public/flow` | `StartPublic` → `PublicState` | 开始或接着开通：`method` `cloudflare`（`host` 想要的地址）或 `url`（`url` 自己的地址）。只有本人 |
+| `POST /v1/internal/public/flow` | `StartPublic` → `PublicState` | 开始或接着开通：`method` `cloudflare`（`host` 想要的地址）或 `url`（`url` 自定义域名）。只有本人 |
 | `POST /v1/internal/public/flow/answer` | `PublicAnswer` → `PublicState` | 回答问的子域名（`flow.ask`）。只有本人 |
 | `POST /v1/internal/public/flow/retry` | → `PublicState` | 从停下的那一步接着做。只有本人 |
 | `DELETE /v1/internal/public` | → `PublicState` | 关闭：清 `public.origin`；Cloudflare 的隧道和它的 DNS 记录一起删。只有本人 |

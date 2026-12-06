@@ -15,6 +15,7 @@ import { LOCAL_ME } from "../src/data";
 import { FileWindow } from "../src/file-window";
 import { t } from "../src/i18n";
 import { ManagePage } from "../src/manage";
+import { SettingsPage } from "../src/settings";
 import { PHONE } from "../src/ui";
 import { UsagePage } from "../src/usage";
 
@@ -151,7 +152,7 @@ describe("管理 in the phone's layout", () => {
     const shut = vi.fn();
     draw(
       <Window shut={shut}>
-        <ManagePage tab="accounts" theme="auto" setTheme={() => {}} />
+        <ManagePage tab="accounts" />
       </Window>,
     );
     await flush();
@@ -181,6 +182,28 @@ describe("管理 in the phone's layout", () => {
   });
 });
 
+describe("设置 in the phone's layout (kumo, 2026-12-07: its own page, not 管理's)", () => {
+  beforeEach(() => (layout(true), had()));
+
+  test("a window as 管理's: 外观's keys, 公网访问 read only, no ×; the blank over it shuts it", async () => {
+    const shut = vi.fn();
+    draw(
+      <Window shut={shut}>
+        <SettingsPage theme="auto" setTheme={() => {}} />
+      </Window>,
+    );
+    await flush();
+    expect(anyClose()).toBe(false);
+    const text = popup()!.textContent ?? "";
+    expect(text).toContain(t("me.theme"));
+    expect(text).toContain(t("public.title"));
+    expect(popup()!.querySelector(`[aria-label="${t("me.sizeUp")} · ${t("me.sizeStandard")}"]`)).not.toBeNull();
+    expect(popup()!.querySelector(`[aria-label="${t("me.fun")}"][aria-pressed="false"]`)).not.toBeNull();
+    await press(band()!);
+    expect(shut).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe("管理 on a computer", () => {
   beforeEach(() => (layout(false), had()));
 
@@ -188,7 +211,7 @@ describe("管理 on a computer", () => {
     const shut = vi.fn();
     draw(
       <Window shut={shut}>
-        <ManagePage tab="accounts" theme="auto" setTheme={() => {}} />
+        <ManagePage tab="accounts" />
       </Window>,
     );
     await flush();

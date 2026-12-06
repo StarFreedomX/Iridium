@@ -19,6 +19,7 @@ import { WorkLine } from "../src/chat/work";
 import { ConfirmCard } from "../src/confirms";
 import { t } from "../src/i18n";
 import { LoginDetail, ManagePage, NewInvite } from "../src/manage";
+import { SettingsPage } from "../src/settings";
 import { sessionActions, sessionTags, Sidebar } from "../src/sidebar";
 import { setCarried } from "../src/store";
 import { buildTree, flat, guestTree, type Tree } from "../src/tree";
@@ -243,7 +244,8 @@ const ENTRIES = (full: boolean): Entry[] => [
   { name: "the channel card's 编辑资料", draw: () => draw(<ChannelCard id="c1" agent={"" as never} done={() => {}} />), present: has(t("profile.edit")) },
   { name: "a running work line's stop key", draw: () => draw(<WorkLine channel="c1" n={1} session="a1" work={{ steps: 2, running: true, tool: "Bash", from: 1 }} may />), present: (el) => el.querySelectorAll("button").length > 1 },
   { name: "a plan's approve key", draw: () => draw(<Asks session="a1" asks={[plan]} cwd="/w" />), present: has(t("ask.approve")) },
-  { name: "管理 › Iridium's 公网访问 (asked for by its address, unfolded)", draw: () => draw(<Dialog.Root open><ManagePage tab="public" theme="auto" setTheme={() => {}} /></Dialog.Root>), present: has(t("public.title")) },
+  { name: "设置's 公网访问 (read only)", draw: () => draw(<SettingsPage theme="auto" setTheme={() => {}} />), present: has(t("public.title")) },
+  { name: "管理 › Iridium's agents (asked for by their address)", draw: () => (queryClient.setQueryData(["agents"], [{ agent: "claude", modes: [] }]), draw(<Dialog.Root open><ManagePage tab="agents" /></Dialog.Root>)), present: has(t("manage.agents")) },
   { name: "a login's 访客模式 and removal in 管理", draw: () => draw(<LoginDetail l={{ app: "ir_web", id: "m1", name: "mika", online: false, usedToday: 0, guest: true }} />), present: (el) => !!toggle(el) },
 ];
 

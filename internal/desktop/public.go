@@ -5,8 +5,8 @@ import (
 )
 
 // 公网访问 (docs/public.md "桌面应用"): the globe of 此电脑 says whether this computer's Iridium is
-// on the internet, and takes one to where that is turned on or off: its own page, 管理 › Iridium,
-// 公网访问 unfolded. The app runs no steps of its own.
+// on the internet, and takes one to where that is shown: its own page's settings (read only; it is
+// turned on or off by ir public alone, kumo, 2026-12-07). The app runs no steps of its own.
 
 // publicOn: is this computer's Iridium on the internet?
 func publicOn() bool {
@@ -23,8 +23,8 @@ func publicAddress() string {
 	return cfg.Public.Origin
 }
 
-// showPublic shows this computer's page at 公网访问, as pressing 此电脑 shows it, the rail's icon
-// hidden or not; not running, it is started first (switchTo).
+// showPublic shows this computer's page at its settings, 公网访问 among them, as pressing 此电脑
+// shows it, the rail's icon hidden or not; not running, it is started first (switchTo).
 func (u *ui) showPublic() {
 	c, _ := loadConfig()
 	l := c.local()
@@ -35,5 +35,5 @@ func (u *ui) showPublic() {
 		u.switchTo(l.URL)
 		return
 	}
-	u.openIn(l.URL, l.URL+"/#/manage/public")
+	u.openIn(l.URL, l.URL+"/#/settings")
 }

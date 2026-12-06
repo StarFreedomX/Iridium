@@ -5,7 +5,7 @@
 import { useSyncExternalStore } from "react";
 
 /** The 管理 window's parts (kumo, 2026-11-27): one window over the page, as the usage is. */
-export const MANAGE_TABS = ["ir", "public", "accounts", "apps", "computers", "agents", "roles", "secrets"] as const;
+export const MANAGE_TABS = ["ir", "accounts", "apps", "computers", "agents", "roles", "secrets"] as const;
 export type ManageTab = (typeof MANAGE_TABS)[number];
 
 export type Route = { name: "home" } | { name: "chat"; id: string; record?: boolean } | { name: "settings" } | { name: "manage"; tab: ManageTab } | { name: "cache" } | { name: "usage" };
@@ -24,6 +24,8 @@ export function parse(hash: string): Route {
     }
   }
   const manage = /^\/manage\/([a-z]+)/.exec(h);
+  // 公网访问 is the settings' (kumo, 2026-12-07), read only: its old address opens them.
+  if (manage?.[1] === "public") return { name: "settings" };
   if (manage) return { name: "manage", tab: (MANAGE_TABS as readonly string[]).includes(manage[1]!) ? (manage[1] as ManageTab) : "accounts" };
   // The addresses of the pages it took the place of.
   if (h.startsWith("/settings/apps") || h.startsWith("/settings/terminals")) return { name: "manage", tab: "apps" };

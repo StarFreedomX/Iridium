@@ -1,6 +1,6 @@
 // The 终端 panel (plan "运行", "更新", "网页", "交互终端"): this terminal and the settings in one
 // (the user, 2026-11-07), one list with no groups: its profile and device badge, appearance,
-// language (外观 holds 大小 and 娱乐性功能: looks.tsx); for those who manage, the 终端, 凭据 and 用量 pages; the update; signing out. No Web
+// language (外观 holds 大小 and 娱乐性功能: looks.tsx), 公网访问 read only (publicaccess.tsx); for those who manage, the 终端, 凭据 and 用量 pages; the update; signing out. No Web
 // Push and no 自动更新 (kumo, 2026-11-26: both gone, updates only by hand). Not here (the user,
 // 2026-11-08): its permissions (the 终端 page shows each terminal's) and the approval mode of new sessions (the
 // config file's, else each agent's own). Each a title and its control, no line explaining it;
@@ -16,6 +16,7 @@ import { t, useLang } from "./i18n";
 import { LooksKeys } from "./looks";
 import { LangSwitch, type ThemePref } from "./me";
 import { AvatarCrop, Profile } from "./profile";
+import { PublicLine } from "./publicaccess";
 import { go, openManage } from "./route";
 import { useConfirms } from "./store";
 import { IconKey } from "./ui";
@@ -72,6 +73,14 @@ export function SettingsPage({ theme, setTheme, initial = "main", shown = true }
           <Item label={t("me.lang")}>
             <LangSwitch lang={lang} />
           </Item>
+          {/* Read only, for one who manages this Iridium (kumo, 2026-12-07): ir public turns it on or off. */}
+          {manages && (
+            <Item label={t("public.title")}>
+              <span className="flex min-w-0 items-center gap-2 text-sm text-ink-2">
+                <PublicLine />
+              </span>
+            </Item>
+          )}
           {/* 应用管理, 凭据 and 角色 in one window (kumo, 2026-11-27); a guest's, its own login's
               passkeys and GitHub (docs/api.md "身份"). */}
           {nav(

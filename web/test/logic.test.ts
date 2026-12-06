@@ -507,6 +507,10 @@ describe("composer", () => {
     expect(parseRoute("#/s/%E4")).toEqual({ name: "home" });
     expect(parseRoute("#/s/a%20b")).toEqual({ name: "chat", id: "a b" });
   });
+  test("公网访问's old address (the desktop app's globe) is the settings; an agent's part is 管理's", () => {
+    expect(parseRoute("#/manage/public")).toEqual({ name: "settings" });
+    expect(parseRoute("#/manage/agents")).toEqual({ name: "manage", tab: "agents" });
+  });
   test("commands: name start, name, description", () => {
     const cs = [
       { name: "context", description: "上下文占用" },

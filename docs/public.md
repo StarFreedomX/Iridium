@@ -1,6 +1,6 @@
 # 公网访问
 
-把这台电脑的 Iridium 开到公网，手机在外面也能用（otae-c，2026-11-30 定，取代 `plan.md`“Cloudflare 一键上公网”的流程）。网页、桌面应用、`ir public` 是同一套步骤的三个入口。登录照旧是 Passkey（`docs/web.md`）。
+把这台电脑的 Iridium 开到公网，手机在外面也能用（otae-c，2026-11-30 定，取代 `plan.md`“Cloudflare 一键上公网”的流程）。开通和关闭只在 `ir public` 和 API；网页的设置里只读（kumo，2026-12-07），桌面应用只跳过去看。登录照旧是 Passkey（`docs/web.md`）。
 
 每台电脑都能各开一个：本机开着公网的同时，也能接入别处的 Iridium，不冲突。
 
@@ -9,10 +9,10 @@
 | 方式 | 要什么 | Iridium 做什么 |
 |---|---|---|
 | Cloudflare | 一个托管在 Cloudflare 上的域名 | 下载 cloudflared、浏览器授权、建隧道和 DNS、跑隧道 |
-| 自己的地址 | 已经能从外网到这台电脑的 HTTPS 地址（反代、Tailscale Funnel 等） | 只做外网检查 |
+| 自定义域名 | 已经能从外网到这台电脑的 HTTPS 地址（反代、Tailscale Funnel 等） | 只做外网检查 |
 
 - 地址必须固定：Passkey 绑在域名上，换了地址全部作废。所以不用 trycloudflare 这类临时地址。
-- 不做：项目方代发子域名（要运营服务、防滥用）；单独一种 Tailscale 方式。Funnel 自己开好（`tailscale funnel 7810`），把 `…ts.net` 地址填进“自己的地址”就行。
+- 不做：项目方代发子域名（要运营服务、防滥用）；单独一种 Tailscale 方式。Funnel 自己开好（`tailscale funnel 7810`），把 `…ts.net` 地址填进“自定义域名”就行。
 
 ## 步骤
 
@@ -26,7 +26,7 @@ Cloudflare：
 4. **隧道**：建隧道 `iridium-<机器名>`、加 DNS 记录，由 Iridium 跑起来（见“隧道”），连上后写“已连接”。
 5. **外网检查**（见下）。
 
-自己的地址：先给出本机地址 `http://127.0.0.1:<端口>`（反代、Funnel 要指向它，可复制），填公网地址，然后外网检查。
+自定义域名：先给出本机地址 `http://127.0.0.1:<端口>`（反代、Funnel 要指向它，可复制），填公网地址，然后外网检查。
 
 ### 外网检查
 
@@ -43,16 +43,13 @@ Cloudflare：
 
 ## 网页
 
-入口在管理 › Iridium 的详情里，一行“公网访问”，同“缓存”一样点了原地展开（`docs/前端设计规范.md`）。关着写“关”，开着写地址和复制键。
+设置里一行“公网访问”，只给管理这台 Iridium 的登录看，只读（kumo，2026-12-07：放前端上基本没有用，而且容易手贱）：关着写“关”；开通中写“开启中”；开着写方式（Cloudflare、自定义域名）、状态（运行中、已断开）和一个复制地址的键，地址本身不写出来。网页上不能开、不能关，不给步骤。
 
-- 展开：方式用分段切换（Cloudflare｜自己的地址，默认 Cloudflare），下面先列出全部步骤，按“开始”才下载、弹授权；展开本身什么都不做。
-- 步骤一行一项：左边状态（✓、转圈、空圈、红色叹号），名字，右边一个状态词（版本、域名、地址、已连接、出错原因）和重试键。
-- 开着时展开：方式、状态（已连接、已断开）、“关闭公网访问”（按两次，第一次变红“确认关闭”）。
 - 不放邀请：开通后成员组末尾的“邀请”一行就出现了（它只在有公网地址时有），邀请用它。
 
 ## 桌面应用
 
-“本机与授权”页“此电脑”一行的地球键只是状态灯和跳转：开着为绿；点了主窗口切到本机的网页（同点“此电脑”那一行），打开管理 › Iridium 并展开“公网访问”。“在左侧栏显示此电脑”关着也照样切过去。这一页不再自己跑流程，下面授权链接、邀请、出错那几行去掉。
+“本机与授权”页“此电脑”一行的地球键只是状态灯和跳转：开着为绿；点了主窗口切到本机的网页（同点“此电脑”那一行），打开设置（`#/settings`，旧的 `#/manage/public` 也到这里）。“在左侧栏显示此电脑”关着也照样切过去。这一页不再自己跑流程，下面授权链接、邀请、出错那几行去掉。
 
 ## 命令行
 
@@ -63,7 +60,7 @@ ir public url https://ir.example.com
 ir public off
 ```
 
-- 不带参数是交互的；带了参数不问，直接走。和网页走同一套步骤、同一份状态：一边做到一半，另一边接着做。
+- 不带参数是交互的；带了参数不问，直接走。和 API 走同一套步骤、同一份状态：一边做到一半，另一边接着做。
 - 终端里每一步同一行原地更新；不是终端时每步打一行。
 - 出错停在那一步，退出码非 0；再跑一次接着做。
 - 最后打地址和一行 `邀请  ir invite`，不在流程里生成邀请。
@@ -73,7 +70,7 @@ ir public off
 $ ir public
 方式
   1  Cloudflare        Cloudflare 上的域名
-  2  自己的地址        反向代理、Tailscale Funnel 等
+  2  自定义域名        反向代理、Tailscale Funnel 等
 选择 [1]:
 ✓ cloudflared   2026.11.0
 ✓ 授权          example.com
@@ -87,7 +84,7 @@ $ ir public
 邀请      ir invite
 ```
 
-- 谁能跑：开、关、换方式只有非访客本人，在终端里（照旧，agent 不能替你跑）或网页上点。看状态（开着时的 `ir public`）非访客发起的回合里的 agent 也能；访客、应用和它们回合里的 agent 不能。
+- 谁能跑：开、关、换方式只有非访客本人，在终端里（照旧，agent 不能替你跑）或经 API；网页上不能。看状态（开着时的 `ir public`）非访客发起的回合里的 agent 也能；访客、应用和它们回合里的 agent 不能。
 
 ## 本机窗口
 
@@ -103,7 +100,7 @@ $ ir public
 
 ## 关闭
 
-停隧道、删隧道和它的 DNS 记录（Cloudflare）、清 `public.origin`。自己的地址只清 `public.origin`，反代那边不动。
+停隧道、删隧道和它的 DNS 记录（Cloudflare）、清 `public.origin`。自定义域名只清 `public.origin`，反代那边不动。
 
 ## 隧道
 
@@ -138,7 +135,7 @@ cloudflared 由 Iridium 跑，不再装成单独的系统服务（以前 Mac 是
 
 步骤在守护进程里跑（`public.Flow`），记在状态目录的 `cloudflared/flow.json`；页面关了照样往下走，停在出错或要回答的那一步。
 
-- `GET /v1/internal/public`：`PublicState`，加了方式（`method`）、隧道在不在跑（`tunnel`）、步骤（`flow`：每一步 `key`、`state`（wait、run、ask、done、fail）、`note`；授权链接 `link`；问子域名时 `ask` 和 `domain`；自己的地址时本机地址 `local`）。事件里的 `public` 是同一份，只给非访客本人。非访客发起的回合里的 agent 可读（`GET`）。
+- `GET /v1/internal/public`：`PublicState`，加了方式（`method`）、隧道在不在跑（`tunnel`）、步骤（`flow`：每一步 `key`、`state`（wait、run、ask、done、fail）、`note`；授权链接 `link`；问子域名时 `ask` 和 `domain`；自定义域名时本机地址 `local`）。事件里的 `public` 是同一份，只给非访客本人。非访客发起的回合里的 agent 可读（`GET`）。
 - `POST /v1/internal/public/local`：本机窗口的入口（一次性链接和本机 cookie），只限主机自己的 `ir`（socket，本人），非访客的网页登录也不行：经网络要本机 cookie 就又是那个洞。`GET /_ir/local?code=` 换 cookie，只在本机地址、没有转发头时答。
 - `POST /v1/internal/public/flow {method, host?|url?}`：开始或接着做；`POST …/flow/answer {host}`：回答子域名；`POST …/flow/retry`：从停下的那一步接着做；`DELETE /v1/internal/public`：关闭。只有本人（网页上管理的登录，或主机上本人的 `ir`）。
 - 外网检查：`/_ir/health?probe=<随机串>`，检查进行中这个串有效，不管 Host 都回答 `{ok, probe, outside}`；`outside` 为否（回环或本机地址、没有转发头）就不通过。
