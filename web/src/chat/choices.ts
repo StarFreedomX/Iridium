@@ -83,8 +83,13 @@ export const choicesQ = (agent: Agent, at: At, probe = false) => ({
   // while), or being asked anew (its login changed): asked again at each look till they are.
   staleTime: (q: Query<AgentChoices>) => (q.state.data?.models.length && !q.state.data.refreshing ? 60_000 : 0),
   // Asked anew behind what was kept (otae-c, 2026-12-05: a login changed since has other
-  // models): an open menu takes them as they come.
-  refetchInterval: (q: Query<AgentChoices>) => (q.state.data?.refreshing ? 1000 : false),
+  // models): an open menu takes them as they come; each 5 s while a reading fails, and no more
+  // a minute after the last answer (the server's asking ends sooner).
+  refetchInterval: (q: Query<AgentChoices>) => {
+    const s = q.state;
+    if (!s.data?.refreshing || Date.now() - s.dataUpdatedAt > 60_000) return false;
+    return s.errorUpdatedAt > s.dataUpdatedAt ? 5_000 : 1_000;
+  },
 });
 
 /** Each kind's choices asked for ahead, as the menu that leads to them opens: what is known, the

@@ -166,4 +166,33 @@ describe("choices asked on intent", () => {
       vi.useRealTimers();
     }
   });
+
+  // A review of #130: refreshing said, then every reading failing, an open menu asked each
+  // second for as long as it was open.
+  test("refreshing, readings failing: asked less often, then no more", async () => {
+    vi.useFakeTimers();
+    try {
+      const free = { models: [{ value: "luna", name: "Luna" }], efforts: [], stale: true, refreshing: true };
+      let fail = false;
+      const asked = vi.spyOn(api, "agentChoices").mockImplementation(async () => {
+        if (fail) throw new Error("offline");
+        return free as never;
+      });
+      const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } }); // as the app's
+      const observer = new QueryObserver(qc, choicesQ("codex", { channel: "failing" }));
+      const off = observer.subscribe(() => {});
+      await vi.advanceTimersByTimeAsync(0);
+      fail = true;
+      asked.mockClear();
+      await vi.advanceTimersByTimeAsync(30_000);
+      expect(asked.mock.calls.length).toBeLessThanOrEqual(8);
+      await vi.advanceTimersByTimeAsync(40_000);
+      const n = asked.mock.calls.length;
+      await vi.advanceTimersByTimeAsync(5 * 60_000);
+      expect(asked.mock.calls.length).toBe(n);
+      off();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

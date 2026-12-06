@@ -816,8 +816,10 @@ func (s *Server) choicesOf(ctx context.Context, c caller, kind api.Agent, probe 
 		// Stale, on intent: the agent asked (a session under the login now, else its own
 		// process), once at a time; the page asks again while it runs, without intent.
 		refresh := "refresh:" + choicesKey(kind, machine)
+		started := false
 		if out.Stale && probe {
 			if _, running := s.choosing.LoadOrStore(refresh, true); !running {
+				started = true
 				go func() {
 					defer s.choosing.Delete(refresh)
 					ctx, cancel := context.WithTimeout(context.Background(), cmp.Or(s.probeWait, probeWait)+10*time.Second)
@@ -828,8 +830,10 @@ func (s *Server) choicesOf(ctx context.Context, c caller, kind api.Agent, probe 
 				}()
 			}
 		}
+		// Started here: refreshing, though it may be done already (the page asks once more and
+		// has what it kept).
 		_, running := s.choosing.Load(refresh)
-		out.Refreshing = out.Stale && running
+		out.Refreshing = out.Stale && (started || running)
 	} else {
 		got, err := s.askChoices(ctx, c, kind, machine)
 		if err != nil {

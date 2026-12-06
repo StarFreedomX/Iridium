@@ -241,7 +241,7 @@ agent 用 `ir sh <电脑>[:目录] -- 命令`：2026-12-04 起在终端里跑（
       - 账号看字段，不看文件修改时间（token 每小时左右重写一次，账号不变）：Claude 是 `.claude.json` 的 `oauthAccount`（各系统都有，macOS 的登录本身在钥匙串里），Codex 是 `auth.json` 的登录方式、账号和套餐，agy 是 token 文件的登录方式和邮箱，pi 是 `~/.pi/agent/auth.json` 里每个 provider 的登录方式和除 token、过期时间外的字段（OAuth 刷新时整个文件重写）。配置文件（Claude 的 `settings.json`、Codex 的 `config.toml`、agy 的 `settings.json`、pi 的 `models.json`）和 dsh（`.credentials.yaml`、`cordis.patch.yml`、`profiles/`）看修改时间。pi 的 `settings.json` 不看：每次选模型、强度都会重写。
       - 没设 `LoginHome`（测试）就什么都不读，标记都是空。也看指向别处的环境变量（`ANTHROPIC_BASE_URL`、`OPENAI_API_KEY` 等）。
       - 标记是这台 Iridium 自己的密钥（`meta` 的 `agentlogin:key`）对这些内容做的 HMAC，从中拿不回 key、邮箱或账号；读到的东西不记、不进日志、不出接口。
-      - 换号前起的会话一直报旧账号的模型，不再拿来记。带 `probe=1` 而 `stale` 时，先答记下的，后面问 agent（有换号后起的会话就用它的，没有就起进程问），问的期间带 `refreshing`，页面每秒再要一次，直到拿到新的。
+      - 换号前起的会话一直报旧账号的模型，不再拿来记。带 `probe=1` 而 `stale` 时，先答记下的，后面问 agent（有换号后起的会话就用它的，没有就起进程问），问的期间（和这次刚起的问，哪怕已经问完）带 `refreshing`，页面每秒再要一次，直到拿到新的；读失败时每 5 秒一次，上次拿到回答一分钟后不再要。
   - `effortNow`：Claude 握手后、换模型或强度后读 `get_settings` 的 `applied`（也拿到 `applied.model`，第一回合前就有）；Codex 取 `thread/start` 的 `reasoningEffort`；pi 取 `get_state` 的 `thinkingLevel`。没设过强度时显示它，但不记进库。
   - `ultracode`：`{on, active, available}`，`on` 是开没开（`ultracodeRequested`），`active` 是开了且生效，`available` 是这个模型能不能开（读到之前、进程没在跑时算能；CLI 不认 `get_settings` 算不能）。进程一结束，读到的就作废，下个进程再问。
   - `attached`：挂在会话页面上的元素（2026-11-11），每段 `{place, from, content}`：`content` 按语言（`""` 不分语言），`from` 是 `ir`（Claude 的 UltraCode）、`m:<机器>`（执行端的插件，如 OMD 的 Ultra）或 `a:<应用>`。`place` 现在网页只画 `effort`：第一个按钮是强度滑条右边的键，其余的在键按下时排在滑条下面一行。按钮按下：`POST /v1/internal/button {id: "att:<会话>:<from>:<按钮 id>"}`。见 `docs/exec.md`“挂元素”。
