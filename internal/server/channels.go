@@ -106,9 +106,40 @@ func (s *Server) membersChanged() {
 var errNotMember = &access.Denied{Reason: "not one of this channel's people: it can be read, not spoken in"}
 
 // notInChannel refuses an agent's ir that would speak or act in channel ch, which its session is
-// no member of (kumo, 2026-12-06: Iridium decides which channels an agent is in, not the agent).
+// no member of: how it joins, where it may (joinsAny), else that a person of the channel adds it.
 func (s *Server) notInChannel(c caller, ch string) error {
-	return &access.Denied{Reason: fmt.Sprintf("your session is no member of channel %s: an agent speaks and acts only in a channel it is a member of (ir api internal/self lists them); a person of the channel adds it", ch)}
+	why := fmt.Sprintf("your session is no member of channel %s: an agent speaks only in a channel it is a member of (ir api internal/self lists yours)", ch)
+	if s.joinsAny(c, ch) {
+		return &access.Denied{Reason: fmt.Sprintf("%s; join it first: ir api POST internal/channels/%s/members session=%s", why, ch, cmp.Or(c.session, c.Session))}
+	}
+	return &access.Denied{Reason: why + "; a person of the channel adds it"}
+}
+
+// joinsAny: c is an agent's ir whose turn is a non-guest's (the host's, a login of ir_web not a
+// guest: what an agent's ir may is its turn's, origin.go), and ch a channel it sees, not two
+// people's. Such an agent joins it by itself, brings others in, renames and archives it without
+// being in it (kumo, 2026-12-06); it speaks there only once in (inChannel). A guest's agent, an
+// app's, another Iridium's: only where it is a member.
+func (s *Server) joinsAny(c caller, ch string) bool {
+	if cmp.Or(c.session, c.Session) == "" || c.script != "" || s.ch == nil || !s.nonGuest(c) || s.isDM(ch) {
+		return false
+	}
+	if _, is := s.ch.Channel(ch); !is {
+		return false
+	}
+	st, err := s.ss.State(ch)
+	return err == nil && s.seenBy(c, st.Session)
+}
+
+// managesChannel checks that c may manage channel ch (join it, bring an agent in, rename,
+// archive): one that acts there (inChannel), or an agent that joins any channel it sees
+// (joinsAny).
+func (s *Server) managesChannel(c caller, ch string) error {
+	err := s.inChannel(c, ch)
+	if err != nil && s.joinsAny(c, ch) {
+		return nil
+	}
+	return err
 }
 
 // inChannel checks that c may act in channel ch (docs/channels.md "人"): the host always; an
@@ -136,7 +167,7 @@ func (s *Server) inChannel(c caller, ch string) error {
 		if s.ch.In(ch, me) {
 			return nil
 		}
-		return errNotMember
+		return s.notInChannel(c, ch)
 	case c.Host():
 		return nil
 	case s.ch.Has(ch, c.App, c.Login):
@@ -272,8 +303,9 @@ func (s *Server) memberFault(w http.ResponseWriter, err error) {
 }
 
 // memberAdd puts an agent in the channel: a session there is (Session), or a new one started
-// for it. Whoever may use that session, or start that agent there, may add it: a person, or an
-// agent that is a member of the channel (ir).
+// for it. Whoever may use that session, or start that agent there, may add it: a person of the
+// channel, an agent that is a member of it, or one that joins any it sees (joinsAny): itself,
+// as one joins a group (kumo, 2026-12-06), or another.
 func (s *Server) memberAdd(w http.ResponseWriter, r *http.Request) {
 	c := callerOf(r)
 	ch, st, err := s.seeingChannel(c, r.PathValue("id"))
@@ -281,12 +313,7 @@ func (s *Server) memberAdd(w http.ResponseWriter, r *http.Request) {
 		s.error(w, err)
 		return
 	}
-	// An agent brings others only into a channel it is a member of.
-	if me := cmp.Or(c.session, c.Session); me != "" && !s.ch.In(ch, me) {
-		s.error(w, s.notInChannel(c, ch))
-		return
-	}
-	if err := s.inChannel(c, ch); err != nil {
+	if err := s.managesChannel(c, ch); err != nil {
 		s.error(w, err)
 		return
 	}
@@ -1681,7 +1708,7 @@ func (s *Server) dmPost(w http.ResponseWriter, r *http.Request) {
 		s.error(w, err)
 		return
 	}
-	if err := s.ch.Rename(id, s.satoriUser(c).Name+" · "+name); err != nil {
+	if err := s.ch.Rename(id, s.satoriUser(c).Name+" · "+name, ""); err != nil {
 		s.logf("server: dm %s: naming it: %v", id, err)
 	}
 	if err := s.st.Keep(key, id); err != nil {

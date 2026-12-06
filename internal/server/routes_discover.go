@@ -89,17 +89,18 @@ func (s *Server) patchAs(ctx context.Context, cl caller, id string, p api.Sessio
 	if !s.nonGuest(cl) && (cl.session == "" || cl.session != id) {
 		return errGuest
 	}
-	if err := s.inChannel(cl, id); err != nil {
+	// A channel: whoever manages it, an agent not in it too (managesChannel); a session: inChannel.
+	if err := s.managesChannel(cl, id); err != nil {
 		return err
 	}
-	// An agent's name never covers one a person gave (as ir rename did).
+	// An agent's name: cleaned as a title line is. A channel takes it whoever named it before
+	// (kumo, 2026-12-06), and keeps who did (Channel.NamedBy); a session's name a person gave stays.
 	if p.Name != nil && (cl.agent || cl.session != "") {
 		p.ByAgent = true
-		// A channel is named by people: an agent's title for it is let be. One with no name yet
-		// takes it (the agent that made it names it).
-		if ch, is := s.ch.Channel(id); is && ch.Name != "" {
-			p.Name = nil
-		}
+	}
+	p.By = cl.ID()
+	if cl.session != "" {
+		p.By = store.AgentMember(cl.session)
 	}
 	err := s.patch(ctx, id, p)
 	if errors.Is(err, errPatchManager) {
@@ -130,13 +131,13 @@ func (s *Server) patch(ctx context.Context, id string, req api.SessionPatch) err
 		if req.ByAgent {
 			*req.Name = transcript.CleanName(*req.Name)
 		}
-		if err := s.ch.Rename(id, *req.Name); err != nil {
+		if err := s.ch.Rename(id, *req.Name, req.By); err != nil {
 			return managerErr{err}
 		}
 		req.Name = nil
 		s.m.Refresh([]string{id})
 	}
-	if req == (api.SessionPatch{ByAgent: req.ByAgent}) {
+	if req == (api.SessionPatch{ByAgent: req.ByAgent, By: req.By}) {
 		return nil // nothing more to change
 	}
 	if s.Discover == nil {

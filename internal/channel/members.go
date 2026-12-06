@@ -199,12 +199,12 @@ func (s *Service) Create(c store.Channel) error {
 }
 
 // Rename names a channel.
-func (s *Service) Rename(id, name string) error {
+func (s *Service) Rename(id, name, by string) error {
 	c, ok := s.Channel(id)
 	if !ok {
 		return ErrChannel
 	}
-	c.Name = name
+	c.Name, c.NamedBy = name, by
 	defer s.changed()
 	return s.st.PutChannel(c)
 }
