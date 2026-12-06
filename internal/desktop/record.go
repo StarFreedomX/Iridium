@@ -13,15 +13,15 @@ import (
 // serve with its joins. One file each (<config dir>/Iridium/run/<pid>.json), gone when it ends;
 // one whose process is gone is taken as ended.
 type Record struct {
-	Kind   string            `json:"kind"`             // "runtime", "window" or "serve"
-	Server string            `json:"server,omitempty"` // the runtime's: this computer's Iridium's state
+	Kind   string `json:"kind"`             // "runtime", "window" or "serve"
+	Server string `json:"server,omitempty"` // the runtime's: this computer's Iridium's state
 	// JoinsOnly: a runtime's record kept by a service of before (RunJoins): it follows only the
 	// joins of the settings; this computer's Iridium runs there as its own command line says,
 	// never started or stopped by the settings (ir start puts the runtime in its place).
-	JoinsOnly bool `json:"joinsOnly,omitempty"`
-	PID    int               `json:"pid"`
-	Since  time.Time         `json:"since"`
-	Joins  map[string]string `json:"joins"` // each Iridium joined: what it said last
+	JoinsOnly bool              `json:"joinsOnly,omitempty"`
+	PID       int               `json:"pid"`
+	Since     time.Time         `json:"since"`
+	Joins     map[string]string `json:"joins"` // each Iridium joined: what it said last
 	// Links: each Iridium joined, its connection: up, the round trip, since when it is as it is.
 	Links map[string]Link `json:"links,omitempty"`
 }

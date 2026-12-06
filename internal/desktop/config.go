@@ -62,9 +62,9 @@ type Config struct {
 	Current string   `json:"current,omitempty"` // the one in the window
 	// Name: this computer's one name everywhere, before each Iridium had its own (Server.Computer):
 	// read once into each of them (loadConfig), then gone.
-	Name  string `json:"name,omitempty"`
+	Name string `json:"name,omitempty"`
 
-	Theme   string   `json:"theme,omitempty"`   // "dark" or "light", as the Iridium's page last was
+	Theme string `json:"theme,omitempty"` // "dark" or "light", as the Iridium's page last was
 	// HideLocal: 此电脑 not in the picker's list (the tray's 此电脑 › 隐藏; kumo, 2026-11-23).
 	HideLocal bool `json:"hideLocal,omitempty"`
 	// LoginItemGone: the login item a former 登录时打开 left was taken away (dropLoginItem).
