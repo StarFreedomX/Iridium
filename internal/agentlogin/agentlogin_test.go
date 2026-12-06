@@ -101,12 +101,38 @@ func TestMarkFollowsTheLoginNotItsTokens(t *testing.T) {
 		t.Error("agy logged in as another, the same mark")
 	}
 
-	// pi and dsh: by when their files were written.
+	// pi: its auth.json written anew at each OAuth refresh (pi's AuthStorage.modify), its
+	// settings.json at each model picked; neither is another login.
+	piAuth := filepath.Join(home, ".pi", "agent", "auth.json")
+	oauth := func(access string, expires int, account string) map[string]any {
+		return map[string]any{"type": "oauth", "access": access, "refresh": "r-" + access, "expires": expires, "accountId": account}
+	}
+	write(t, piAuth, map[string]any{"openai-codex": oauth("p1", 1, "acct-1")})
 	pi := m.Mark(api.AgentPi)
+	write(t, piAuth, map[string]any{"openai-codex": oauth("p2-refreshed", 2, "acct-1")})
+	if m.Mark(api.AgentPi) != pi {
+		t.Error("pi's token written anew changed the mark")
+	}
+	write(t, filepath.Join(home, ".pi", "agent", "settings.json"), map[string]any{"defaultModel": "x", "defaultThinkingLevel": "low"})
+	if m.Mark(api.AgentPi) != pi {
+		t.Error("a model picked in pi changed the mark")
+	}
+	write(t, piAuth, map[string]any{"openai-codex": oauth("p3", 3, "acct-2")})
+	if m.Mark(api.AgentPi) == pi {
+		t.Error("pi logged in to another account, the same mark")
+	}
+	pi = m.Mark(api.AgentPi)
+	write(t, piAuth, map[string]any{"openai-codex": oauth("p3", 3, "acct-2"), "deepseek": map[string]any{"type": "api_key", "key": "sk-x"}})
+	if m.Mark(api.AgentPi) == pi {
+		t.Error("an API key put in pi, the same mark")
+	}
+	pi = m.Mark(api.AgentPi)
 	write(t, filepath.Join(home, ".pi", "agent", "models.json"), map[string]any{"providers": 1})
 	if m.Mark(api.AgentPi) == pi {
 		t.Error("pi's models.json written, the same mark")
 	}
+
+	// dsh: by when its files were written.
 	dsh := m.Mark(api.AgentDsh)
 	write(t, filepath.Join(home, ".dsh", "profiles", "work.yml"), map[string]any{"model": "x"})
 	if m.Mark(api.AgentDsh) == dsh {

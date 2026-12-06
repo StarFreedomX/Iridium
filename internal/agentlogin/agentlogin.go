@@ -5,8 +5,8 @@
 //
 // The account is read from the files the agent keeps it in, by the fields that name it (who, which
 // organisation, which plan, API key or login), not by when they were written: an access token is
-// written anew every hour or so (agy's, Claude's) with the account the same. Settings files and
-// those of pi and dsh, which change by hand alone, by when they were written.
+// written anew every hour or so (agy's, Claude's, pi's) with the account the same. Settings files
+// and dsh's, which change by hand alone, by when they were written.
 //
 // What is read stays in this package: a mark is an HMAC of it under a key of this Iridium's, so
 // neither an API key nor an address can be had from one; nothing read is kept, logged or said.
@@ -18,6 +18,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -83,8 +84,11 @@ func sourceOf(kind api.Agent, w Where) (source, bool) {
 		dir := filepath.Join(w.Home, ".gemini", "antigravity-cli")
 		return source{account: []string{filepath.Join(dir, "antigravity-oauth-token")}, read: agyAccount, stamped: []string{filepath.Join(dir, "settings.json")}}, true
 	case api.AgentPi:
+		// auth.json is written anew at each OAuth token refresh, settings.json at each model or
+		// level picked: the logins by their fields; models.json (the providers it has, by hand)
+		// by when it was written.
 		dir := w.dir("PI_CODING_AGENT_DIR", ".pi", "agent")
-		return source{stamped: []string{filepath.Join(dir, "auth.json"), filepath.Join(dir, "settings.json"), filepath.Join(dir, "models.json")}}, true
+		return source{account: []string{filepath.Join(dir, "auth.json")}, read: piAccount, stamped: []string{filepath.Join(dir, "models.json")}}, true
 	case api.AgentDsh:
 		dir := w.dir("DSH_HOME", ".dsh")
 		return source{stamped: []string{filepath.Join(dir, ".credentials.yaml"), filepath.Join(dir, "cordis.patch.yml"), filepath.Join(dir, "profiles")}}, true
@@ -149,6 +153,29 @@ func agyAccount(path string) []string {
 		return nil
 	}
 	return []string{f.Method, f.Email}
+}
+
+// piAccount: each provider logged in to, how (API key or OAuth) and, an OAuth login's, all but
+// its tokens and their expiry (which a refresh writes anew): the account, the enterprise, the
+// project it names.
+func piAccount(path string) []string {
+	var f map[string]map[string]any
+	if !readJSON(path, &f) {
+		return nil
+	}
+	var out []string
+	for _, provider := range slices.Sorted(maps.Keys(f)) {
+		out = append(out, provider)
+		c := f[provider]
+		for _, k := range slices.Sorted(maps.Keys(c)) {
+			if c["type"] == "oauth" && (k == "access" || k == "refresh" || k == "expires") {
+				continue
+			}
+			b, _ := json.Marshal(c[k]) // its keys sorted, however it was written
+			out = append(out, k, string(b))
+		}
+	}
+	return out
 }
 
 func readJSON(path string, v any) bool {
