@@ -1006,8 +1006,8 @@ func (s *Server) probeChoices(ctx context.Context, kind api.Agent, start bool) *
 	const machine = ""
 	ctx, cancel := context.WithTimeout(ctx, cmp.Or(s.probeWait, probeWait))
 	defer cancel()
-	mark := s.m.LoginMark(kind)
-	models, efforts, err := s.m.ProbeModels(ctx, kind, start)
+	// Kept under the mark it was asked under, which may be one from before a login changed.
+	models, efforts, mark, err := s.m.ProbeModels(ctx, kind, start)
 	if err != nil || len(models) == 0 {
 		return nil
 	}

@@ -7,12 +7,18 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 )
 
 // CodexModels is the file beside the fake Codex (its program's directory) naming, a line each,
 // the models it lists, the first its default, as the account it is logged in to would: a test
-// writes it to log in to another. None: fake-model alone.
+// writes it to log in to another. Read as it starts, as Codex reads its login. None: fake-model
+// alone.
 const CodexModels = "codex-models"
+
+// CodexHold is a file beside the fake Codex: while it is there, model/list is not answered (a
+// Codex slow to say its models).
+const CodexHold = "codex-hold"
 
 func codexModels() []string {
 	b, err := os.ReadFile(filepath.Join(filepath.Dir(os.Args[0]), CodexModels))
@@ -33,6 +39,7 @@ func Codex() int {
 	in := bufio.NewScanner(os.Stdin)
 	in.Buffer(make([]byte, 0, 1<<16), 1<<22)
 	n := 0
+	models := codexModels()
 	for in.Scan() {
 		var m struct {
 			ID     json.RawMessage `json:"id"`
@@ -47,8 +54,14 @@ func Codex() int {
 		case "initialize":
 			result = map[string]any{"userAgent": "codex_cli_rs/" + CodexVersion + " (fake)"}
 		case "model/list":
+			for {
+				if _, err := os.Stat(filepath.Join(filepath.Dir(os.Args[0]), CodexHold)); err != nil {
+					break
+				}
+				time.Sleep(20 * time.Millisecond)
+			}
 			var data []map[string]any
-			for i, id := range codexModels() {
+			for i, id := range models {
 				data = append(data, map[string]any{
 					"id": id, "displayName": id, "description": "the fake", "isDefault": i == 0,
 					"defaultReasoningEffort": "low",

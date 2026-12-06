@@ -61,8 +61,8 @@ type Options struct {
 	// LoginEnv: with LoginHome, the agents' environment (agentEnv: CLAUDE_CONFIG_DIR,
 	// CODEX_HOME…) points them elsewhere too; the daemon's, not a test's.
 	LoginEnv bool
-	Hub       *hub.Hub
-	Launcher  platform.Launcher
+	Hub      *hub.Hub
+	Launcher platform.Launcher
 	// Remote: the executors sessions may run at (docs/exec.md); nil: none.
 	Remote *remote.Hub
 	// Channels: the harnesses' own code, by agent (internal/harness); bound to the manager.
