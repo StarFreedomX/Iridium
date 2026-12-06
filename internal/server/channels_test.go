@@ -1837,7 +1837,7 @@ func TestNoNameTillChosen(t *testing.T) {
 	}
 	l.waitSaid("web", a.Session, "hello")
 	given := l.givenWith(a.Session, "hello")
-	if !strings.Contains(given, "<iridium>\n<todo>choose your name: ir api PATCH internal/self name=<name>\n(an everyday given name") || !strings.Contains(given, "<todo>name this channel: ") || !strings.Contains(given, `" id="agent:`+b.Session+`"/>`) {
+	if !strings.Contains(given, "<iridium>\n<todo>choose your name: ir api PATCH internal/self name=<name>\n(a name as anime characters have") || !strings.Contains(given, "<todo>name this channel: ") || !strings.Contains(given, `" id="agent:`+b.Session+`"/>`) {
 		t.Errorf("given: %s", given)
 	}
 	// It chooses one; the other may have it too: in this channel it is rin-2, told so once.

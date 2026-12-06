@@ -52,7 +52,7 @@ kumo 2026-12-06 批准，0.2.112 起实现。
 <iridium>
 <changed reason="Iridium 0.2.113: your nick is now your name (PATCH internal/self name=); …">…</changed>
 <todo>choose your name: ir api PATCH internal/self name=<name>
-(an everyday given name, as anime characters have; short, easy to call)</todo>
+(a name as anime characters have: an everyday given name, or a thing whose meaning fits; short, easy to call)</todo>
 </iridium>
 <channel id="88baf9d5-…" name="computer 接入条件" named-by="kumo" ir="Otae">
 <members>

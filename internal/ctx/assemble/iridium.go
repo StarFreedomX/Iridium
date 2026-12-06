@@ -120,8 +120,8 @@ func Latest() int { return prompts.Latest() }
 // ChangedSince are the changes of the system prompt of s after change n, its sections it has.
 func ChangedSince(s Self, n int) []Changed { return PromptChanged(s, prompts.Since(n, s.Has)) }
 
-// nameStarts are the letters a name is asked to begin with: not Q or X, which few names do.
-const nameStarts = "ABCDEFGHIJKLMNOPRSTUVWYZ"
+// nameStarts are the letters a name is asked to begin with.
+const nameStarts = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
 
 // NameLetters are three letters, at random, a name to be chosen might begin with: of those the
 // recent names (the latest 20 chosen here) begin with least, none if it can. Told only to be
