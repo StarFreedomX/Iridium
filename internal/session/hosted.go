@@ -202,12 +202,17 @@ type Hosted struct {
 	effortNow string // the level the agent says it runs at
 	// effortPick: a level a person picked (Create's, SetEffort's), kept as the model's it runs
 	// (EffortKey) once that is known; the level the agent says it runs at is never kept.
-	effortPick    string
-	ultracode     *bool         // set for it (Claude); nil: never set
-	applied       agent.Applied // what the process said it applies, last read; none once it ends
-	appliedRead   bool          // the process answered get_settings, Known or not (none: ultracode cannot be had)
-	setMu         sync.Mutex    // one effort or ultracode change at a time: each writes back the other
-	models        []agent.Model
+	effortPick  string
+	ultracode   *bool         // set for it (Claude); nil: never set
+	applied     agent.Applied // what the process said it applies, last read; none once it ends
+	appliedRead bool          // the process answered get_settings, Known or not (none: ultracode cannot be had)
+	setMu       sync.Mutex    // one effort or ultracode change at a time: each writes back the other
+	models      []agent.Model
+	// modelsAt, modelsMark: when the process said them (its Hello), and its agent's login mark as
+	// it was launched (launchMark); zero and "" for one taken up as the daemon started.
+	modelsAt      time.Time
+	modelsMark    string
+	launchMark    string
 	commands      []agent.Command
 	account, plan string
 	rules         []store.AllowRule
@@ -325,6 +330,11 @@ func (h *Hosted) launch(ctx context.Context, proc int) error {
 	if h.meta.Machine != "" {
 		return ErrOtherComputer
 	}
+	// The login it starts with: the models it says are that one's.
+	mark := m.LoginMark(h.meta.Agent)
+	h.mu.Lock()
+	h.launchMark = mark
+	h.mu.Unlock()
 	// Determine if a local session should run via a local executor (e.g. an in-process host
 	// connected over loopback WS) before checking/starting the holder unit.
 	via := ""
@@ -1041,6 +1051,10 @@ func (h *Hosted) onEvent(e agent.Event) {
 			h.helloReleaseLocked(proc, e.Mode) // a new process: in the session's own mode
 		}
 		h.models, h.commands = e.Models, e.Commands
+		h.modelsAt, h.modelsMark = time.Time{}, ""
+		if !replay {
+			h.modelsAt, h.modelsMark = time.Now(), h.launchMark
+		}
 		h.account, h.plan = e.Account, e.Plan
 		list = true
 		// The model and the level in use, before a turn names them (Claude).

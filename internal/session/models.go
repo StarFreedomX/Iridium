@@ -58,6 +58,7 @@ type modelProbe struct {
 	models  []api.Model
 	efforts []string
 	err     error
+	mark    string // the agent's login mark as it was asked (LoginMark): another's says not its models now
 }
 
 func (m *Manager) now() time.Time {
@@ -69,18 +70,24 @@ func (m *Manager) now() time.Time {
 
 // ProbeModels are the models agent a offers and its efforts, as the agent says them: dsh's catalog
 // (harness.Models), else its process started and asked (Claude's initialize, Codex's model/list,
-// pi's get_available_models). start false: what one said lately, else ErrNotProbed, nothing
-// started. One at a time an agent, what it said given again for a while;
-// after a failure, the failure at once till its backoff (probeBackoff) is out. Waits until ctx
-// ends; the probe goes on without it, for the next one to ask.
-func (m *Manager) ProbeModels(ctx context.Context, a api.Agent, start bool) ([]api.Model, []string, error) {
+// pi's get_available_models), and the login mark it was asked under (LoginMark). start false:
+// what one said lately, else ErrNotProbed, nothing started. One at a time an agent and login,
+// what it said given again for a while; one asked under another login, done or running, is not
+// (a running one goes on for its own askers); after a failure, the failure at once till its
+// backoff (probeBackoff) is out. Waits until ctx ends; the probe goes on without it, for the next
+// one to ask.
+func (m *Manager) ProbeModels(ctx context.Context, a api.Agent, start bool) ([]api.Model, []string, string, error) {
 	if m.ctx.Err() != nil {
-		return nil, nil, m.ctx.Err()
+		return nil, nil, "", m.ctx.Err()
 	}
 	key := string(a)
+	mark := m.LoginMark(a)
 	m.probeMu.Lock()
 	p := m.probes[key]
 	fails := 0
+	if p != nil && p.mark != mark {
+		p = nil // logged in elsewhere since, or set otherwise: asked anew
+	}
 	if p != nil {
 		select {
 		case <-p.done:
@@ -98,13 +105,13 @@ func (m *Manager) ProbeModels(ctx context.Context, a api.Agent, start bool) ([]a
 	}
 	if p == nil && !start {
 		m.probeMu.Unlock()
-		return nil, nil, ErrNotProbed
+		return nil, nil, mark, ErrNotProbed
 	}
 	if p == nil {
 		if m.probes == nil {
 			m.probes = map[string]*modelProbe{}
 		}
-		p = &modelProbe{done: make(chan struct{})}
+		p = &modelProbe{done: make(chan struct{}), mark: mark}
 		m.probes[key] = p
 		m.wg.Add(1)
 		go func() {
@@ -130,14 +137,14 @@ func (m *Manager) ProbeModels(ctx context.Context, a api.Agent, start bool) ([]a
 		select {
 		case <-p.done:
 		default:
-			return nil, nil, ErrNotProbed // asked for now, not waited for
+			return nil, nil, mark, ErrNotProbed // asked for now, not waited for
 		}
 	}
 	select {
 	case <-p.done:
-		return slices.Clone(p.models), slices.Clone(p.efforts), p.err
+		return slices.Clone(p.models), slices.Clone(p.efforts), p.mark, p.err
 	case <-ctx.Done():
-		return nil, nil, ctx.Err()
+		return nil, nil, mark, ctx.Err()
 	}
 }
 
