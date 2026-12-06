@@ -12,11 +12,11 @@ import (
 )
 
 var (
-	ErrNick = errors.New("a nick is letters, digits, _ and -, at most 32")
-	// ErrNickTaken: another agent of this Iridium goes by the nick: choose another.
-	ErrNickTaken = errors.New("another agent of this Iridium goes by it; choose another")
-	// ErrFarNick: another Iridium runs the agent: its nick is chosen there.
-	ErrFarNick  = errors.New("another Iridium runs this agent: its nick is set there")
+	ErrNick = errors.New("a name is letters, digits, _ and -, at most 32")
+	// ErrNickTaken: another member of the channel goes by the name: choose another.
+	ErrNickTaken = errors.New("another member of this channel goes by it; choose another")
+	// ErrFarNick: another Iridium runs the agent: its name is chosen there.
+	ErrFarNick  = errors.New("another Iridium runs this agent: its name is set there")
 	ErrNoMember = errors.New("no such member")
 	ErrMember   = errors.New("already in the channel")
 	ErrChannel  = errors.New("no such channel")
@@ -36,56 +36,35 @@ func (s *Service) written(channel string) error {
 	return s.st.PutChannelMember(store.ChannelMember{Channel: channel, Member: Everyone, Triggers: PersonRow})
 }
 
-// given is the nick GiveNick gives session, kept, where it has none (tests alone).
+// given is the name GiveName gives session, kept, where it has none (tests alone).
 func (s *Service) given(session string) error {
-	if s.GiveNick == nil || s.Nick(session) != "" {
+	if s.GiveName == nil || s.Name(session) != "" {
 		return nil
-	}
-	nick := s.GiveNick(session, s.NickTaken)
-	if nick == "" {
-		return nil
-	}
-	defer s.changed()
-	return s.st.SetNick(session, nick)
-}
-
-// NickTaken: an agent goes by nick (any case).
-func (s *Service) NickTaken(nick string) bool {
-	for _, n := range s.members().nicks {
-		if strings.EqualFold(n, nick) {
-			return true
-		}
-	}
-	return false
-}
-
-// SetNick makes nick what session's agent is called by, in every channel ("": none, it goes by
-// its name). ErrNick: no nick; ErrNickTaken: another agent of this Iridium goes by it (any
-// case), or a person or an app does (PersonNamed), the agent is to choose another; ErrFarNick: another Iridium runs it.
-func (s *Service) SetNick(session, nick string) error {
-	if nick != "" && !deliver.ValidNick(nick) {
-		return ErrNick
 	}
 	if _, far := s.far(session); far {
-		return ErrFarNick
+		return nil
 	}
-	if nick != "" && s.PersonNamed != nil && s.PersonNamed(nick) {
-		return personTaken(fmt.Sprintf("nick %q is taken: a person or an app of this Iridium goes by it; choose another", nick))
+	taken := func(name string) bool {
+		for _, n := range s.members().names {
+			if strings.EqualFold(n, name) {
+				return true
+			}
+		}
+		return false
+	}
+	name := s.GiveName(session, taken)
+	if name == "" {
+		return nil
 	}
 	defer s.changed()
-	if err := s.st.SetNick(session, nick); errors.Is(err, store.ErrNickTaken) {
-		return fmt.Errorf("nick %q is taken: %w", nick, ErrNickTaken)
-	} else if err != nil {
-		return err
-	}
-	return nil
+	return s.st.SetAgentCalled(session, name)
 }
 
 // Join puts session's agent in channel, its subscriptions on (none: only what names it): a
 // subscription. There it sees what is said and is called by what names it; it has seen nothing
-// of the channel yet. nick, if any, becomes what it is called by; none, it keeps what it has
-// (none: its name calls it, docs/channels.md "称呼"). One at a time; a join that fails leaves
-// the nick as it was.
+// of the channel yet. nick, if any, is its name there (ErrNickTaken where another goes by it);
+// none, its own name, "<name>-2" where another goes by that (settle; docs/channels.md "称呼").
+// One at a time.
 func (s *Service) Join(channel, session string, on []api.Trigger, nick string) (Member, error) {
 	s.jmu.Lock()
 	defer s.jmu.Unlock()
@@ -102,33 +81,56 @@ func (s *Service) Join(channel, session string, on []api.Trigger, nick string) (
 	if err := s.written(channel); err != nil {
 		return Member{}, err
 	}
-	was := s.Nick(session)
-	if nick != "" {
-		if err := s.SetNick(session, nick); err != nil {
-			return Member{}, err
-		}
-	} else if err := s.given(session); err != nil {
+	if err := s.given(session); err != nil {
 		return Member{}, err
 	}
-	row := store.ChannelMember{Channel: channel, Member: store.AgentMember(session), Triggers: EncodeTriggers(on)}
+	s.nmu.Lock()
+	defer s.nmu.Unlock()
+	if nick != "" {
+		ms, err := s.Members(channel)
+		if err != nil {
+			return Member{}, err
+		}
+		if other := s.holder(channel, ms, nick, session); other != "" {
+			return Member{}, fmt.Errorf("%q: %s goes by it in this channel: %w", nick, other, ErrNickTaken)
+		}
+		if nick == s.Name(session) {
+			nick = ""
+		}
+	}
+	row := store.ChannelMember{Channel: channel, Member: store.AgentMember(session), Triggers: EncodeTriggers(on), Nick: nick}
 	err = s.st.PutChannelMember(row)
 	s.changed()
 	if err != nil {
-		if was != s.Nick(session) {
-			_ = s.SetNick(session, was)
-		}
 		return Member{}, err
 	}
-	return Member{ChannelMember: row, Session: session, Nick: s.Nick(session)}, nil
+	s.settle(channel, session)
+	for _, m := range must(s.Members(channel)) {
+		if m.Member == row.Member {
+			return m, nil
+		}
+	}
+	return Member{ChannelMember: row, Session: session, Name: s.Name(session)}, nil
 }
 
+func must(ms []Member, _ error) []Member { return ms }
+
 // Moved: session next goes on in session old's place (a session cleared): the channels old is
-// a member of, its nick and its face are next's.
+// a member of (its name in each), its name and its face are next's.
 func (s *Service) Moved(old, next string) error {
 	s.jmu.Lock()
 	defer s.jmu.Unlock()
-	defer s.changed()
-	return s.st.MoveAgent(old, next)
+	err := s.st.MoveAgent(old, next)
+	s.changed()
+	if err != nil {
+		return err
+	}
+	s.nmu.Lock()
+	defer s.nmu.Unlock()
+	for _, ch := range s.Of(next) {
+		s.settle(ch, next)
+	}
+	return nil
 }
 
 // Leave takes member out of channel.
@@ -142,14 +144,20 @@ func (s *Service) Leave(channel, member string) error {
 	if err == nil && !ok {
 		err = ErrNoMember
 	}
+	if err == nil {
+		// Its name there is free: a suffix given for it goes.
+		s.nmu.Lock()
+		s.settle(channel, "")
+		s.nmu.Unlock()
+	}
 	if err == nil && before != nil {
 		s.OnPeople(channel, before, s.People(channel))
 	}
 	return err
 }
 
-// Change sets a member's nick (an agent's, in every channel) and an agent's subscriptions (nil:
-// as they are).
+// Change sets an agent member's name in channel (SetMemberNick) and its subscriptions (nil: as
+// they are).
 func (s *Service) Change(channel, member string, nick *string, on *[]api.Trigger) (Member, error) {
 	if err := s.written(channel); err != nil {
 		return Member{}, err
@@ -166,10 +174,16 @@ func (s *Service) Change(channel, member string, nick *string, on *[]api.Trigger
 			if !m.Agent() {
 				return Member{}, ErrNick
 			}
-			if err := s.SetNick(m.Session, *nick); err != nil {
+			if err := s.SetMemberNick(channel, m.Session, *nick); err != nil {
 				return Member{}, err
 			}
-			m.Nick = *nick
+			if ms, err := s.Members(channel); err == nil {
+				for _, n := range ms {
+					if n.Member == m.Member {
+						m.ChannelMember.Nick, m.Name = n.Nick, n.Name
+					}
+				}
+			}
 		}
 		if on != nil {
 			if !m.Agent() {
@@ -334,9 +348,3 @@ func (s *Service) SetPeople(channel string, people []string) error {
 
 // ErrPeople: not a way to name people.
 var ErrPeople = errors.New("people: \"*\", \"<app>/*\" or \"<app>/<login>\"")
-
-// personTaken: a nick a person or an app goes by, ErrNickTaken as one an agent goes by is.
-type personTaken string
-
-func (e personTaken) Error() string        { return string(e) }
-func (e personTaken) Is(target error) bool { return target == ErrNickTaken }

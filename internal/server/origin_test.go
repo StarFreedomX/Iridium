@@ -73,7 +73,7 @@ func (r *restartRig) up() (*live, func()) {
 		t.Fatal(err)
 	}
 	srv = New(r.cfg, m, h, t.Logf)
-	srv.ch.GiveNick = testNicks(srv)
+	srv.ch.GiveName = testNames(srv)
 	tcp, unix, err := srv.Listen()
 	if err != nil {
 		t.Fatal(err)
@@ -140,7 +140,7 @@ func TestOriginAcrossRestarts(t *testing.T) {
 	if _, err := l.s.setGuest(guest, true, nil, []string{a}, true); err != nil {
 		t.Fatal(err)
 	}
-	nick := "@" + l.s.ch.Nick(agent)
+	nick := "@" + l.s.ch.Name(agent)
 	asked := func(l *live) api.Ask {
 		t.Helper()
 		for end := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
@@ -277,7 +277,7 @@ func TestSelfBegunTurnNotTheLastSpeakers(t *testing.T) {
 	t.Parallel()
 	w := newAccessWorld(t)
 	l, s := w.l, w.l.s
-	agent, nick := w.helperA, "@"+s.ch.Nick(w.helperA)
+	agent, nick := w.helperA, "@"+s.ch.Name(w.helperA)
 	l.want(200, "socket", "PUT", "/v1/internal/secrets/TOKEN", api.SetSecret{Value: "v-123"}, nil)
 	say := func(k byte, words string) {
 		t.Helper()

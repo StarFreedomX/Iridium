@@ -19,12 +19,11 @@ type ServerLink struct {
 }
 
 // ServerLinkOffer is an agent offered to B: a login of this Iridium's app there (Login: its ID
-// there), answered here by a kept role (Role: its ID or name) or else a kind of agent, working
+// there), answered here by a kind of agent (never a role: kumo, 2026-12-06), working
 // in Cwd ("" the channel's own folder). State, how the login stands at B: "ok" approved,
 // "pending" waiting for a person there, "" not asked yet, else why it failed.
 type ServerLinkOffer struct {
 	Login string `json:"login"`
-	Role  string `json:"role,omitempty"`
 	Agent Agent  `json:"agent,omitempty"`
 	Cwd   string `json:"cwd,omitempty"`
 	State string `json:"state,omitempty"`

@@ -523,6 +523,26 @@ var schema = []string{
 		at INTEGER NOT NULL,
 		PRIMARY KEY (session, channel)
 	);`,
+	// 70: an agent's name and its name in each channel (docs/channels.md "称呼", kumo,
+	// 2026-12-06): agent_names, the name it chose (Satori's user.name; two may be alike); a
+	// member's nick, its name in that channel ('' its own name), and nick_given, Iridium gave it
+	// (another went by its name there: it goes once the name is free). The nicks of before (agent_nicks)
+	// are made names by the upgrade 0.2.113-names, which drops their table.
+	`CREATE TABLE agent_names (
+		session TEXT PRIMARY KEY,
+		name    TEXT NOT NULL
+	);
+	ALTER TABLE channel_members ADD COLUMN nick TEXT NOT NULL DEFAULT '';
+	ALTER TABLE channel_members ADD COLUMN nick_given INTEGER NOT NULL DEFAULT 0;`,
+	// 71: a role is only a card to start sessions from (docs/channels.md "角色", kumo,
+	// 2026-12-06): no session is a role's any more. Each session started as one keeps a copy of
+	// what the role remembered (its memory till now) as its own; session_roles and the unread
+	// roles.machine go.
+	`INSERT INTO memories (owner, text, session, channel, seq, at)
+		SELECT 'c:' || sr.session, m.text, m.session, m.channel, m.seq, m.at
+		FROM session_roles sr JOIN memories m ON m.owner = 'r:' || sr.role ORDER BY m.id;
+	DROP TABLE session_roles;
+	ALTER TABLE roles DROP COLUMN machine;`,
 }
 
 // idleConns is how many connections to the database are kept open while unused.

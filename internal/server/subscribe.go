@@ -158,7 +158,7 @@ func (s *Server) cronAgents(at time.Time) {
 		if st, err := s.ss.State(m.Channel); err != nil || st.Archived {
 			continue
 		}
-		shown := s.ch.Shown(m.Session)
+		shown := s.ch.ShownIn(m.Channel, m.Session)
 		text := fmt.Sprintf("定时 %s → @%s", at.Format("15:04"), shown)
 		seq := s.sat.Note(m.Channel, text, satori.NoteUser, &channel.Event{Type: "cron", Member: m.Member, Nick: shown})
 		if seq == 0 {
@@ -249,7 +249,7 @@ func (s *Server) loops(ch, member string) []string {
 	for _, m := range ms {
 		if m.Agent() {
 			nodes = append(nodes, node{member: m.Member, name: "@" + m.Shown(), on: m.On()})
-			agents = append(agents, deliver.Agent{Session: m.Session, Call: m.Call})
+			agents = append(agents, deliver.Agent{Session: m.Session, Call: m.Shown()})
 		}
 	}
 	if xs, err := s.st.Scripts(ch); err == nil {
@@ -329,7 +329,7 @@ func (s *Server) memberName(ch, member string) string {
 		return "「" + name + "」"
 	}
 	if id, ok := store.SessionOfMember(member); ok {
-		return "@" + s.ch.Shown(id)
+		return "@" + s.ch.ShownIn(ch, id)
 	}
 	return member
 }

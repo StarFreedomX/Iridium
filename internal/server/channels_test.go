@@ -60,10 +60,14 @@ func (l *live) said(as, id string) []string {
 			continue
 		}
 		who := m.User.ID
-		if m.User.Nick != "" {
-			who = "@" + m.User.Nick
-		} else if strings.HasPrefix(who, "agent:") && m.User.Name != "" {
-			who = "@" + m.User.Name // shown as its name till it chooses a nick
+		if id, ok := strings.CutPrefix(who, "agent:"); ok {
+			// Its name in the channel, else its own, else as the page shows one with none.
+			who = "@" + l.s.ch.Shown(id)
+			if m.Member != nil && m.Member.Nick != "" {
+				who = "@" + m.Member.Nick
+			} else if m.User.Name != "" {
+				who = "@" + m.User.Name
+			}
 		}
 		out = append(out, fmt.Sprintf("%s %s %s", m.ID, who, m.Content))
 	}
@@ -71,6 +75,21 @@ func (l *live) said(as, id string) []string {
 }
 
 // waitSaid waits until one of channel id's messages has every one of parts.
+// givenWith is the last of session id's inputs with words in it, as it was given them (its
+// record's user block), waited for a while; "" none.
+func (l *live) givenWith(id, words string) string {
+	l.t.Helper()
+	given := ""
+	for deadline := time.Now().Add(10 * time.Second); given == "" && time.Now().Before(deadline); time.Sleep(30 * time.Millisecond) {
+		for _, bl := range l.page("web", id).Blocks {
+			if bl.Kind == api.BlockKindUser && strings.Contains(bl.Text, words) {
+				given = bl.Text
+			}
+		}
+	}
+	return given
+}
+
 func (l *live) waitSaid(as, id string, parts ...string) []string {
 	l.t.Helper()
 	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(30 * time.Millisecond) {
@@ -323,15 +342,16 @@ func TestChannelOfSeveral(t *testing.T) {
 	for _, m := range gm.Data {
 		inGuild[m.User.ID] = m
 	}
-	if m := inGuild["agent:"+second]; m.Nick != "claude2" || m.JoinedAt == 0 || !m.User.IsBot || inGuild["agent:"+first].Nick != "claude" {
+	if m := inGuild["agent:"+second]; m.User.Name != "claude2" || m.Nick != "" || m.JoinedAt == 0 || !m.User.IsBot || inGuild["agent:"+first].User.Name != "claude" {
 		t.Errorf("the guild's members: %+v", gm.Data)
 	}
+	// Of the channel: its name there is its member's nick (docs/channels.md "称呼").
 	l.wantSat(200, "web", "guild.member.list", map[string]any{"_data": map[string]any{"channel_id": ch}}, &gm)
-	if len(gm.Data) < 2 || gm.Data[0].User.ID != "agent:"+first || gm.Data[1].User.ID != "agent:"+second || gm.Data[1].JoinedAt == 0 {
+	if len(gm.Data) < 2 || gm.Data[0].User.ID != "agent:"+first || gm.Data[1].User.ID != "agent:"+second || gm.Data[1].JoinedAt == 0 || gm.Data[1].Nick != "claude2" {
 		t.Errorf("the channel's members: %+v", gm.Data)
 	}
 	var one satori.GuildMember
-	if l.wantSat(200, "web", "guild.member.get", map[string]any{"guild_id": "loose", "user_id": "agent:" + second}, &one); one.Nick != "claude2" || one.User == nil {
+	if l.wantSat(200, "web", "guild.member.get", map[string]any{"guild_id": "loose", "user_id": "agent:" + second}, &one); one.User == nil || one.User.Name != "claude2" {
 		t.Errorf("a member: %+v", one)
 	}
 	l.wantSat(422, "web", "guild.member.get", map[string]any{"guild_id": "loose", "user_id": "agent:nobody"}, nil)
@@ -1691,11 +1711,13 @@ func TestRemoveAndArchive(t *testing.T) {
 }
 
 // The channel's 归档 (kumo, 2026-11-27): an agent taken out and archived is listed with the
-// members, and one request brings it back: out of the archive, in again under its nick.
+// members, and one request brings it back: out of the archive, in again under the name it was
+// given there (kept while it is still free there).
 func TestArchivedBack(t *testing.T) {
 	t.Parallel()
 	l, ch, second := two(t)
 	var ms api.ChannelMembers
+	l.want(200, "web", "PATCH", "/v1/internal/channels/"+ch+"/members/agent:"+second, map[string]any{"nick": "Kiri"}, nil)
 	l.want(200, "web", "GET", "/v1/internal/channels/"+ch+"/members", nil, &ms)
 	nick := ""
 	for _, m := range ms.Members {
@@ -1704,7 +1726,7 @@ func TestArchivedBack(t *testing.T) {
 		}
 	}
 	l.want(200, "web", "DELETE", "/v1/internal/channels/"+ch+"/members/agent:"+second+"?archive=1", nil, &ms)
-	if len(ms.Archived) != 1 || ms.Archived[0].Session != second || ms.Archived[0].Nick != nick || nick == "" {
+	if len(ms.Archived) != 1 || ms.Archived[0].Session != second || ms.Archived[0].Nick != nick || nick != "Kiri" {
 		t.Fatalf("archived: %+v (nick %q)", ms.Archived, nick)
 	}
 	l.want(403, "agent-in:"+l.agentOf(ch), "POST", "/v1/internal/channels/"+ch+"/archived/agent:"+second, nil, nil)
@@ -1778,17 +1800,17 @@ func TestChannelForwardFiles(t *testing.T) {
 	}
 }
 
-// An agent has no nick till it chooses one (kumo, 2026-12-06): it goes by its name, unique in the
-// Iridium (the one there first as it is, the next with #2; docs/inputs.md); Iridium's words ask it
-// to choose one (<iridium><todo>); no two agents have one nick.
-func TestNoNickTillChosen(t *testing.T) {
+// An agent has no name till it chooses one (kumo, 2026-12-06): none from its role, shown by its
+// model's meanwhile; Iridium's words ask it to choose one (<iridium><todo>). Two may have one
+// name; in a channel the later is "<name>-2" there, told once, and may choose another there.
+func TestNoNameTillChosen(t *testing.T) {
 	t.Parallel()
 	l := start(t)
-	l.s.ch.GiveNick = nil // as Iridium is: no nick given
+	l.s.ch.GiveName = nil // as Iridium is: no name given
 	var made satori.Channel
 	l.wantSat(200, "web", "channel.create", map[string]any{"_data": map[string]any{"cwd": l.work}}, &made)
 	ch := made.ID
-	// Two of one role: one name, its role's.
+	// Two of one role: no name, its role's neither.
 	var role api.Role
 	l.want(200, "web", "POST", "/v1/internal/roles", api.NewRole{Role: api.Role{Name: "克劳德大小姐", Agent: api.AgentClaude}}, &role)
 	var ms api.ChannelMembers
@@ -1804,52 +1826,56 @@ func TestNoNickTillChosen(t *testing.T) {
 		t.Fatalf("members: %+v", ms.Members)
 	}
 	a, b := agents[0], agents[1]
-	name := "克劳德大小姐"
-	if a.Nick != "" || b.Nick != "" || a.Call != name || b.Call != name+"#2" {
-		t.Fatalf("one name twice: %+v %+v (name %q)", a, b, name)
+	if a.Nick != "" || b.Nick != "" || a.Shown == "" || a.Shown == role.Name || b.Shown == "" || b.Shown == role.Name || l.s.ch.Name(a.Session) != "" {
+		t.Fatalf("no names: %+v %+v", a, b)
 	}
-	// Called by its user id, as the page writes it: it is given the words, asked to choose a nick
-	// and to name the channel, and told the other in the members table by its unique name.
+	// Called by its user id, as the page writes it: it is given the words, asked to choose a name
+	// and to name the channel.
 	words := `<at id="agent:` + a.Session + `"/> hello`
 	if code, _ := l.send("web", ch, api.Send{Text: words}); code != 200 {
 		t.Fatalf("send: %d", code)
 	}
 	l.waitSaid("web", a.Session, "hello")
-	given := ""
-	for deadline := time.Now().Add(10 * time.Second); given == "" && time.Now().Before(deadline); time.Sleep(30 * time.Millisecond) {
-		for _, bl := range l.page("web", a.Session).Blocks {
-			if bl.Kind == api.BlockKindUser && strings.Contains(bl.Text, "hello") {
-				given = bl.Text
-			}
-		}
-	}
-	if !strings.Contains(given, "<iridium>\n<todo>choose your nick: ") || !strings.Contains(given, "<todo>name this channel: ") || !strings.Contains(given, `<member name="`+name+`#2" id="agent:`+b.Session+`"/>`) {
+	given := l.givenWith(a.Session, "hello")
+	if !strings.Contains(given, "<iridium>\n<todo>choose your name: ir api PATCH internal/self name=<name>\n(a name with character") || !strings.Contains(given, "<todo>name this channel: ") || !strings.Contains(given, `" id="agent:`+b.Session+`"/>`) {
 		t.Errorf("given: %s", given)
 	}
-	// It chooses one; another may not have it, whatever its case.
-	l.want(200, "agent-in:"+a.Session, "PATCH", "/v1/internal/self", map[string]any{"nick": "Rin"}, nil)
-	var refused map[string]any
-	if code := l.do("agent-in:"+b.Session, "PATCH", "/v1/internal/self", map[string]any{"nick": "rin"}, &refused); code != 409 || !strings.Contains(fmt.Sprint(refused), "choose another") {
-		t.Errorf("a nick another has: %d %v", code, refused)
+	// It chooses one; the other may have it too: in this channel it is rin-2, told so once.
+	l.want(200, "agent-in:"+a.Session, "PATCH", "/v1/internal/self", map[string]any{"name": "Rin"}, nil)
+	l.want(200, "agent-in:"+b.Session, "PATCH", "/v1/internal/self", map[string]any{"name": "rin"}, nil)
+	if l.s.ch.Name(b.Session) != "rin" || l.s.ch.ShownIn(ch, b.Session) != "rin-2" || l.s.ch.ShownIn(ch, a.Session) != "Rin" {
+		t.Fatalf("names: %q %q", l.s.ch.Name(b.Session), l.s.ch.ShownIn(ch, b.Session))
 	}
-	l.want(409, "web", "PATCH", "/v1/internal/channels/"+ch+"/members/agent:"+b.Session, api.MemberPatch{Nick: strp("RIN")}, nil)
+	if code, _ := l.send("web", ch, api.Send{Text: `<at id="agent:` + b.Session + `"/> and you`}); code != 200 {
+		t.Fatalf("send: %d", code)
+	}
+	l.waitSaid("web", b.Session, "and you")
+	if given := l.givenWith(b.Session, "and you"); !strings.Contains(given, "already goes by rin; there you are rin-2.\nTo go by another name there: ir api PATCH internal/channels/"+ch+"/members/self nick=<name>") {
+		t.Errorf("not told of rin-2: %s", given)
+	}
+	// Its name there chosen: not another member's, whatever its case.
+	var refused map[string]any
+	if code := l.do("agent-in:"+b.Session, "PATCH", "/v1/internal/channels/"+ch+"/members/self", api.MemberPatch{Nick: strp("RIN")}, &refused); code != 409 || !strings.Contains(fmt.Sprint(refused), "choose another") {
+		t.Errorf("another's name there: %d %v", code, refused)
+	}
 	// Nor one a person goes by: the host's own name.
 	host, _ := l.s.gate().Endpoint(gate.HostID)
 	if host.Name == "" {
 		t.Fatal("the host has no name")
 	}
-	if code := l.do("agent-in:"+b.Session, "PATCH", "/v1/internal/self", map[string]any{"nick": host.Name}, &refused); code != 409 || !strings.Contains(fmt.Sprint(refused), "a person or an app") {
+	if code := l.do("agent-in:"+b.Session, "PATCH", "/v1/internal/channels/"+ch+"/members/self", api.MemberPatch{Nick: strp(host.Name)}, &refused); code != 409 {
 		t.Errorf("a person's name: %d %v", code, refused)
 	}
-	// Now each is called by what it goes by: its nick; the other its name, no other's now.
+	l.want(200, "agent-in:"+b.Session, "PATCH", "/v1/internal/channels/"+ch+"/members/self", api.MemberPatch{Nick: strp("Kai")}, nil)
 	l.want(200, "web", "GET", "/v1/internal/channels/"+ch+"/members", nil, &ms)
 	calls := map[string]string{}
 	for _, m := range ms.Members {
-		calls[m.Session] = m.Call
+		calls[m.Session] = m.Nick
 	}
-	if calls[a.Session] != "Rin" || calls[b.Session] != name {
-		t.Errorf("calls: %v", calls)
+	if calls[a.Session] != "Rin" || calls[b.Session] != "Kai" || l.s.ch.Name(b.Session) != "rin" {
+		t.Errorf("names there: %v", calls)
 	}
+	name := "Kai"
 	// @ its name calls it, a command too.
 	if to, cmd, ok := l.s.relay.Command(ch, "@"+name+" /compact", true); to != b.Session || cmd != "/compact" || !ok {
 		t.Errorf("a command by its name: %q %q %v", to, cmd, ok)

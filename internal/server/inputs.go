@@ -37,7 +37,7 @@ func (f relayFacts) Members(ch string) []assemble.Member {
 	for _, m := range ms {
 		switch {
 		case m.Agent():
-			out = append(out, assemble.Member{Name: m.Call, ID: store.AgentMember(m.Session)})
+			out = append(out, assemble.Member{Name: m.Shown(), ID: store.AgentMember(m.Session)})
 		case m.Member == channel.Everyone:
 		case strings.HasSuffix(m.Member, "/*"):
 			// An app's logins, each that it approved.
@@ -97,11 +97,11 @@ func (f relayFacts) Guild(ch string) (assemble.Guild, bool) {
 	return assemble.Guild{Folder: place.Format(place.Place{App: row.Machine, Path: row.Cwd}, name)}, true
 }
 
-// nameOfMember is the name member goes by: an agent's here (channel.Service.Names); this
+// nameOfMember is the name member goes by: an agent's own (channel.Service.Shown); this
 // computer's person, the host's; an app's login, as shownNames has it, else its own.
 func (s *Server) nameOfMember(member string) string {
 	if id, ok := store.SessionOfMember(member); ok {
-		return cmp.Or(s.ch.Names()[id], member)
+		return cmp.Or(s.ch.Shown(id), member)
 	}
 	if member == gate.HostID {
 		if e, ok := s.gate().Endpoint(gate.HostID); ok && e.Name != "" {
@@ -131,7 +131,7 @@ func (f relayFacts) Session(id string) (relay.SessionFacts, bool) {
 	if err != nil {
 		return relay.SessionFacts{}, false
 	}
-	return relay.SessionFacts{Self: s.selfText(id), Role: s.st.RoleName(id), Model: st.Model, Mode: st.Mode}, true
+	return relay.SessionFacts{Self: s.selfText(id), Model: st.Model, Mode: st.Mode}, true
 }
 
 // hostName is this computer's name, as an agent here is told where it runs.
@@ -145,7 +145,7 @@ var hostName = func() string {
 // words, the latest of what it remembered. The session adds its folder, language and mode.
 func (s *Server) selfText(id string) assemble.Self {
 	p := s.st.Profile(store.ChannelProfileKey(id))
-	out := assemble.Self{Session: id, Name: cmp.Or(s.ch.Names()[id], s.ch.Shown(id)), Nick: s.ch.Nick(id), Ir: s.ownName(),
+	out := assemble.Self{Session: id, Name: s.ch.Name(id), Ir: s.ownName(),
 		Machine: hostName, Persona: p.Persona, IR: s.m.HasIR(id), Zone: time.Local}
 	if st, err := s.m.State(id); err == nil && st.Machine != "" {
 		out.Remote = true

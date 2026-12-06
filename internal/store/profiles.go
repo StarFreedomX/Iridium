@@ -229,7 +229,7 @@ func (s *Store) SetProfileTold(session, channel, told string) error {
 
 // ---- roles ----
 
-// Role is an agent kept to start sessions as: Name is its nick; its intro, persona, face and
+// Role is a card kept to start sessions from: Name is the card's own; its intro, persona, face and
 // background are the profile under RoleProfileKey(ID). Model and Preset (dsh's) are what its
 // sessions start with unless told otherwise; no effort, no mode: those are the task's.
 type Role struct {
@@ -238,7 +238,6 @@ type Role struct {
 	Agent   string
 	Model   string
 	Preset  string
-	Machine string // one kept before 2026-12-04 (a role at another computer): read by nothing
 	Sort    float64
 	Created int64
 }
@@ -251,10 +250,10 @@ func (s *Store) PutRole(r Role) error {
 	if r.Created == 0 {
 		r.Created = now()
 	}
-	_, err := s.db.Exec(`INSERT INTO roles (id, name, agent, model, preset, machine, sort, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+	_, err := s.db.Exec(`INSERT INTO roles (id, name, agent, model, preset, sort, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT (id) DO UPDATE SET name = excluded.name, agent = excluded.agent, model = excluded.model,
-			preset = excluded.preset, machine = excluded.machine, sort = excluded.sort`,
-		r.ID, r.Name, r.Agent, r.Model, r.Preset, r.Machine, r.Sort, r.Created)
+			preset = excluded.preset, sort = excluded.sort`,
+		r.ID, r.Name, r.Agent, r.Model, r.Preset, r.Sort, r.Created)
 	if err != nil && strings.Contains(err.Error(), "UNIQUE") {
 		return ErrRoleName
 	}
@@ -263,7 +262,7 @@ func (s *Store) PutRole(r Role) error {
 
 // Roles are the roles, in their order.
 func (s *Store) Roles() ([]Role, error) {
-	rows, err := s.db.Query(`SELECT id, name, agent, model, preset, machine, sort, created_at FROM roles ORDER BY sort, created_at, id`)
+	rows, err := s.db.Query(`SELECT id, name, agent, model, preset, sort, created_at FROM roles ORDER BY sort, created_at, id`)
 	if err != nil {
 		return nil, err
 	}
@@ -271,7 +270,7 @@ func (s *Store) Roles() ([]Role, error) {
 	var out []Role
 	for rows.Next() {
 		var r Role
-		if err := rows.Scan(&r.ID, &r.Name, &r.Agent, &r.Model, &r.Preset, &r.Machine, &r.Sort, &r.Created); err != nil {
+		if err := rows.Scan(&r.ID, &r.Name, &r.Agent, &r.Model, &r.Preset, &r.Sort, &r.Created); err != nil {
 			return nil, err
 		}
 		out = append(out, r)
@@ -279,57 +278,25 @@ func (s *Store) Roles() ([]Role, error) {
 	return out, rows.Err()
 }
 
-// DeleteRole takes role id away, with its profile and its memory; the sessions started as it
-// are no role's from then on.
+// DeleteRole takes role id away, with its profile and its memory (the sessions started from it
+// keep their copies).
 func (s *Store) DeleteRole(id string) error {
 	if err := s.DropProfile(RoleProfileKey(id)); err != nil {
 		return err
 	}
 	return s.Tx(func(tx *sql.Tx) error {
-		for _, q := range []string{`DELETE FROM roles WHERE id = ?`, `DELETE FROM session_roles WHERE role = ?`} {
-			if _, err := tx.Exec(q, id); err != nil {
-				return err
-			}
+		if _, err := tx.Exec(`DELETE FROM roles WHERE id = ?`, id); err != nil {
+			return err
 		}
 		_, err := tx.Exec(`DELETE FROM memories WHERE owner = ?`, RoleProfileKey(id))
 		return err
 	})
 }
 
-// RoleOf is the role session was started as; "" if none.
-func (s *Store) RoleOf(session string) string {
-	var v string
-	_ = s.db.QueryRow(`SELECT role FROM session_roles WHERE session = ?`, session).Scan(&v)
-	return v
-}
-
-// RoleName is the name of the role session was started as; "" if none (or the role is gone).
-func (s *Store) RoleName(session string) string {
-	var v string
-	_ = s.db.QueryRow(`SELECT r.name FROM session_roles sr JOIN roles r ON r.id = sr.role WHERE sr.session = ?`, session).Scan(&v)
-	return v
-}
-
-// SetRoleOf makes role the one session is of ("": none). What the session remembered as its
-// own becomes the role's.
-func (s *Store) SetRoleOf(session, role string) error {
-	if role == "" {
-		_, err := s.db.Exec(`DELETE FROM session_roles WHERE session = ?`, session)
-		return err
-	}
-	return s.Tx(func(tx *sql.Tx) error {
-		if _, err := tx.Exec(`INSERT INTO session_roles (session, role) VALUES (?, ?) ON CONFLICT (session) DO UPDATE SET role = excluded.role`, session, role); err != nil {
-			return err
-		}
-		_, err := tx.Exec(`UPDATE memories SET owner = ? WHERE owner = ?`, RoleProfileKey(role), ChannelProfileKey(session))
-		return err
-	})
-}
-
 // ---- memory ----
 
-// Memory is something an agent chose to remember: Owner, whose it is (a role's key or a
-// session's); Session, the session that wrote it; Channel, Seq: the channel it was working for
+// Memory is something an agent chose to remember: Owner, whose it is (a session's key, or a
+// role card's: a copy); Session, the session that wrote it; Channel, Seq: the channel it was working for
 // then and how far that channel had come: where the memory is from.
 type Memory struct {
 	ID      int64
@@ -341,12 +308,18 @@ type Memory struct {
 	At      int64
 }
 
-// MemoryOwner is whose what session remembers is: its role's, else its own.
-func (s *Store) MemoryOwner(session string) string {
-	if r := s.RoleOf(session); r != "" {
-		return RoleProfileKey(r)
-	}
-	return ChannelProfileKey(session)
+// SetMemories makes what owner remembers a copy of what from does, in its order; owner's own
+// are forgotten first (docs/channels.md "记忆": a role card's copied into a session started
+// from it, a session's onto the card saved from it).
+func (s *Store) SetMemories(owner, from string) error {
+	return s.Tx(func(tx *sql.Tx) error {
+		if _, err := tx.Exec(`DELETE FROM memories WHERE owner = ?`, owner); err != nil {
+			return err
+		}
+		_, err := tx.Exec(`INSERT INTO memories (owner, text, session, channel, seq, at)
+			SELECT ?, text, session, channel, seq, at FROM memories WHERE owner = ? ORDER BY id`, owner, from)
+		return err
+	})
 }
 
 // AddMemory keeps m (its owner, text and where it is from); its id.

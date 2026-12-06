@@ -22,9 +22,8 @@ import (
 // added to it. An agent's record (thinking, tool calls) is not here: internal/block.list.
 
 // agentOf is the agent of session as a user: its id the member it is ("agent:<session>"), its
-// name the one Iridium gives it (its role's, else its model's: "Opus 5.5"), its nick the one it
-// chose ("" none: it is shown by its name; docs/channels.md "称呼"), what it runs as now in
-// _data.runs.
+// name the one it chose ("" none yet; never its model's or its kind's: docs/channels.md "称呼"),
+// no nick (its name in a channel is its member's: memberOf), what it runs as now in _data.runs.
 func (s *Service) agentOf(session string) *User {
 	u := User{ID: store.AgentMember(session), IsBot: true}
 	st, err := s.b.Session(session)
@@ -38,7 +37,7 @@ func (s *Service) agentOf(session string) *User {
 		n.Models = k.KnownModels(st.Agent, st.Machine)
 		st = &n
 	}
-	u.Nick, u.Name = s.log.Nick(session), s.log.Name(session)
+	u.Name = s.log.Name(session)
 	u.XData = &UserData{Runs: SessionName(*st)}
 	// Its face, where it was given one (the backend's to say).
 	if a, ok := s.b.(interface{ AgentAvatar(session string) string }); ok {
@@ -146,6 +145,25 @@ func (s *Service) authorOf(m channel.Message, agentsSeen map[string]*User) *User
 	return u
 }
 
+// memberOf is the author of m, an agent, as a member of m's channel: its name there
+// (guild.member.nick, docs/channels.md "称呼"); nil for anyone else, or an agent with no name.
+func (s *Service) memberOf(m channel.Message) *GuildMember {
+	id, ok := store.SessionOfMember(m.Author)
+	if !ok || s.log == nil {
+		return nil
+	}
+	if b, ok := s.b.(interface{ SessionNow(id string) string }); ok {
+		id = b.SessionNow(id)
+	}
+	ms, _ := s.log.Members(m.Channel)
+	for _, x := range ms {
+		if x.Session == id && x.Called() != "" {
+			return &GuildMember{Nick: x.Called()}
+		}
+	}
+	return nil
+}
+
 // escapeWords is plain words as Satori's content: escaped, but an <at …/> written in them (outside
 // code) an element, as a mention is written in either (docs/inputs.md "@").
 func escapeWords(text string) string {
@@ -211,7 +229,7 @@ func (s *Service) withVisualizations(m channel.Message) channel.Message {
 func (s *Service) logMessage(c Caller, m channel.Message, ch *Channel, guild *Guild, seen map[string]*User) Message {
 	m = s.withVisualizations(m)
 	out := Message{ID: strconv.FormatInt(m.Seq, 10), Content: s.forApp(c.App, m.Channel, s.logContent(m)), Channel: ch, Guild: guild,
-		User: s.authorOf(m, seen), CreatedAt: m.At, UpdatedAt: m.Edited, Data: logData(m)}
+		User: s.authorOf(m, seen), Member: s.memberOf(m), CreatedAt: m.At, UpdatedAt: m.Edited, Data: logData(m)}
 	out.Content += fileElements(c.App, c.Login, fileOwner(m), s.logFiles(m))
 	out.User = ownUser(c.App, out.User)
 	// The files' paths only for the pages (ir_web, the host): an app gets the counts.
@@ -366,7 +384,7 @@ func (s *Service) tell(m channel.Message, kind, origin string) {
 	}
 	// Its _data as message.list gives it (a person's input, an agent's session and block): a page
 	// that hears it live tells it apart as one that reads it later does.
-	msg := Message{ID: strconv.FormatInt(m.Seq, 10), Content: s.logContent(m), User: s.authorOf(m, nil), CreatedAt: m.At, Data: logData(m)}
+	msg := Message{ID: strconv.FormatInt(m.Seq, 10), Content: s.logContent(m), User: s.authorOf(m, nil), Member: s.memberOf(m), CreatedAt: m.At, Data: logData(m)}
 	msg.Content += activityElement(m.D.Activity, false)
 	s.emitOf(st.Session, fileOwner(m), Event{Type: "message-created", Message: &msg, User: msg.User}, s.logFiles(m), kind, origin)
 }
@@ -379,7 +397,7 @@ func (s *Service) Whole(m channel.Message, kind, origin string) {
 	if err != nil {
 		return
 	}
-	msg := Message{ID: strconv.FormatInt(m.Seq, 10), Content: s.logContent(m), User: s.authorOf(m, nil), CreatedAt: m.At, Data: logData(m)}
+	msg := Message{ID: strconv.FormatInt(m.Seq, 10), Content: s.logContent(m), User: s.authorOf(m, nil), Member: s.memberOf(m), CreatedAt: m.At, Data: logData(m)}
 	live := msg
 	msg.Content += activityElement(m.D.Activity, false)
 	s.emitTo(toWhole, false, st.Session, fileOwner(m), Event{Type: "message-created", Message: &msg, User: msg.User}, s.logFiles(m), kind, origin)

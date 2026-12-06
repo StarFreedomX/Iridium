@@ -11,8 +11,8 @@ import (
 // chooses them (the ledger); here they are written.
 type Iridium struct {
 	Changed []Changed
-	// TodoNick: it has no nick and is asked to choose one.
-	TodoNick bool
+	// TodoName: it has no name and is asked to choose one.
+	TodoName bool
 	// Events: lines of what happened (Event), in order.
 	Events []string
 }
@@ -24,7 +24,7 @@ type Changed struct {
 }
 
 // Empty: nothing to say.
-func (w Iridium) Empty() bool { return len(w.Changed) == 0 && !w.TodoNick && len(w.Events) == 0 }
+func (w Iridium) Empty() bool { return len(w.Changed) == 0 && !w.TodoName && len(w.Events) == 0 }
 
 // IridiumPart is w written: <iridium> with its sections changed, todo and events; an empty part
 // for nothing to say.
@@ -38,8 +38,8 @@ func IridiumPart(w Iridium) Part {
 		changed = append(changed, prompts.Must("changed", c))
 	}
 	p.Sections = append(p.Sections, Section{Name: "changed", Text: strings.Join(changed, "\n")})
-	if w.TodoNick {
-		p.Sections = append(p.Sections, Section{Name: "todo", Text: prompts.Must("todo-nick", nil)})
+	if w.TodoName {
+		p.Sections = append(p.Sections, Section{Name: "todo", Text: prompts.Must("todo-name", nil)})
 	}
 	p.Sections = append(p.Sections, Section{Name: "events", Text: strings.Join(w.Events, "\n")})
 	return p
@@ -63,8 +63,6 @@ func PromptChanged(s Self, cs []prompts.Change) []Changed {
 
 // The changes a person made, as a <changed> tells them: why, and the section now where it has one.
 func ChangedName(name string) Changed { return Changed{Reason: prompts.Must("changed-name", name)} }
-func ChangedNick(nick string) Changed { return Changed{Reason: prompts.Must("changed-nick", nick)} }
-func ChangedRole(role string) Changed { return Changed{Reason: prompts.Must("changed-role", role)} }
 func ChangedModel(m string) Changed   { return Changed{Reason: prompts.Must("changed-model", m)} }
 func ChangedMode(m string) Changed    { return Changed{Reason: prompts.Must("changed-mode", m)} }
 func ChangedPersona(s Self) Changed {
@@ -97,6 +95,12 @@ func PlainAt(channel string, names []string) string {
 		names[i] = "@" + n
 	}
 	return prompts.Must("event-plain-at", map[string]string{"Channel": channel, "Names": strings.Join(names, ", ")})
+}
+
+// NameTaken is the event told an agent given a name in channel ch (its name, id) because other
+// goes by its own name there: it goes by nick there, and how to choose another.
+func NameTaken(chName, ch, other, name, nick string) string {
+	return prompts.Must("event-name-taken", map[string]string{"Channel": chName, "ID": ch, "Other": other, "Name": name, "Nick": nick})
 }
 
 // QuotaBack is the event of the agent's quota come back, its work in channel to go on with.

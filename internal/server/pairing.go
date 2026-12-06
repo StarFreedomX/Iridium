@@ -251,7 +251,7 @@ func (s *Server) pairBacked(nd api.Need, a api.NeedAnswer, app, by string) {
 	b := pairBack{url: l.URL, at: time.Now()}
 	var logins []api.PairLogin
 	for _, o := range l.Offered {
-		b.offered = append(b.offered, api.ServerLinkOffer{Login: o.Login, Role: o.Role, Agent: o.Agent, Cwd: o.Cwd})
+		b.offered = append(b.offered, api.ServerLinkOffer{Login: o.Login, Agent: o.Agent, Cwd: o.Cwd})
 		logins = append(logins, api.PairLogin{ID: o.Login, Name: o.Login})
 	}
 	ps := s.pairs

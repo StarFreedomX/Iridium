@@ -253,7 +253,6 @@ function Changed({ channel, by, done }: { channel: string; by: ScriptBy; done: (
         )}
         <span className="shrink-0 text-sm">{byName(by)}</span>
         {chip(by.model)}
-        {chip(by.role)}
       </div>
       <div className="no-bar flex h-5 items-center gap-2 overflow-x-auto text-xs whitespace-nowrap text-ink-3">
         <span className="shrink-0">{ago(by.at)}</span>

@@ -155,7 +155,7 @@ func (r *Relay) closeCalls(id string, over []route.Call) {
 			continue
 		}
 		done[c.Channel] = true
-		nick := r.log.Shown(id)
+		nick := r.log.ShownIn(c.Channel, id)
 		// Its turn ended in an error (no balance left, a key refused): the channel is told why
 		// (kumo, 2026-11-15: not a bare 无回复), as its agent told it, or its record has it.
 		why, words := cmp.Or(errorWords(r.host.Mask(r.halts.why(id))), r.turnError(id)), ""

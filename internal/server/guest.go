@@ -530,12 +530,12 @@ func (s *Server) nonGuestOr(ok func(c caller, r *http.Request) bool, h http.Hand
 	}
 }
 
-// itself: c is an agent and the request's path value param names its own session (its id, or
-// the member it is).
+// itself: c is an agent and the request's path value param names its own session (its id, the
+// member it is, its name, or "self").
 func (s *Server) itself(param string) func(c caller, r *http.Request) bool {
 	return func(c caller, r *http.Request) bool {
 		v := strings.TrimPrefix(r.PathValue(param), "@")
-		return c.session != "" && (v == c.session || v == store.AgentMember(c.session) || s.ch != nil && s.ch.Nick(c.session) != "" && strings.EqualFold(v, s.ch.Nick(c.session)))
+		return c.session != "" && (v == "self" || v == c.session || v == store.AgentMember(c.session) || s.ch != nil && s.ch.Name(c.session) != "" && strings.EqualFold(v, s.ch.Name(c.session)))
 	}
 }
 

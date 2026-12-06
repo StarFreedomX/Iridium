@@ -4,7 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
-	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -183,13 +182,15 @@ func TestSearch(t *testing.T) {
 	}
 }
 
-// A session is a member of channels by subscription: its nick is its own and the same in each,
-// no two agents' alike; it has none till it chooses one, and goes by its name, called by it
-// where no other agent of the channel goes by it, else by its user id (kumo, 2026-12-06). A
-// session is no channel: none joins one, none is a member of one, and a channel has no agent
-// until one joins (kumo, 2026-12-06).
+// A session is a member of channels by subscription. Its name is its own (two may have one) and
+// none till it chooses one, shown meanwhile by its model's; its name in a channel is unique
+// there: one that joins where another goes by its name is "<name>-2" there alone (kumo,
+// 2026-12-06). A session is no channel: none joins one, none is a member of one, and a channel
+// has no agent until one joins (kumo, 2026-12-06).
 func TestSubscriptions(t *testing.T) {
 	s, r, st := rig(t)
+	var told []Taken
+	s.OnTaken = func(tk Taken) { told = append(told, tk) }
 	for _, id := range []string{"a", "b", "c"} {
 		r.blocks[id] = nil
 	}
@@ -211,7 +212,8 @@ func TestSubscriptions(t *testing.T) {
 	if err != nil || m.Nick != "" || m.Triggers != "[]" {
 		t.Fatalf("join: %+v %v", m, err)
 	}
-	if ms, _ := s.Named("x"); ms[1].Name != "Opus 5.5" || ms[1].Call != "Opus 5.5" || ms[1].Shown() != "Opus 5.5" {
+	// No name yet: shown by its model's, never named by it.
+	if ms, _ := s.Named("x"); ms[1].Name != "" || ms[1].Called() != "" || ms[1].Shown() != "Opus 5.5" || s.Name("b") != "" || s.Shown("b") != "Opus 5.5" {
 		t.Errorf("named alone: %+v", ms[1])
 	}
 	if _, err := s.Join("x", "b", nil, ""); !errors.Is(err, ErrMember) {
@@ -221,56 +223,128 @@ func TestSubscriptions(t *testing.T) {
 		t.Fatal(err)
 	}
 	ms, _ := s.Named("x")
-	if len(ms) != 3 || ms[0].Member != Everyone || ms[1].Session != "b" || ms[2].Nick != "" || ms[2].Session != "a" {
+	if len(ms) != 3 || ms[0].Member != Everyone || ms[1].Session != "b" || ms[2].Nick != "" || ms[2].Session != "a" || ms[2].Shown() != "Opus 5.5" {
 		t.Fatalf("members: %+v", ms)
 	}
-	// Two of one name: unique in the Iridium (docs/inputs.md), the one there longer as it is, the
-	// other with #2.
-	if calls := []string{ms[1].Call, ms[2].Call}; !slices.Contains(calls, "Opus 5.5") || !slices.Contains(calls, "Opus 5.5#2") || ms[2].Shown() != "Opus 5.5" {
-		t.Errorf("one name twice: %+v", ms)
-	}
-	// A nick chosen: the same in another channel; no two agents' alike, whatever the case.
-	if err := s.SetNick("b", "Rin"); err != nil {
+	// Names chosen: two alike in the Iridium; in channel x, the one that took it later is Rin-2
+	// there, told once; in y, where the other is not, Rin.
+	if err := s.SetName("b", "Rin"); err != nil {
 		t.Fatal(err)
 	}
-	if ms, _ := s.Named("x"); ms[1].Call != "Rin" || ms[2].Call != "Opus 5.5" {
-		t.Errorf("a nick chosen: %+v", ms)
+	if err := s.SetName("a", "rin"); err != nil {
+		t.Fatal(err)
 	}
-	if m, err := s.Join("y", "b", EveryoneOn, ""); err != nil || m.Nick != "Rin" {
+	if ms, _ := s.Named("x"); ms[1].Called() != "Rin" || ms[2].Called() != "rin-2" || ms[2].Name != "rin" {
+		t.Errorf("a name taken: %+v", ms)
+	}
+	if len(told) != 1 || told[0] != (Taken{Session: "a", Channel: "x", Other: "agent:b", Name: "rin", Nick: "rin-2"}) {
+		t.Errorf("told: %+v", told)
+	}
+	if m, err := s.Join("y", "a", EveryoneOn, ""); err != nil || m.Called() != "rin" {
 		t.Fatalf("join another: %+v %v", m, err)
 	}
-	if _, err := s.Join("y", "c", nil, ""); err != nil {
+	// One that joins where its name is taken: -2 there, -3 past that.
+	if err := s.SetName("c", "RIN"); err != nil {
 		t.Fatal(err)
 	}
-	if s.Nick("c") != "" || fmt.Sprint(s.Of("b")) != "[x y]" || !s.In("y", "b") {
-		t.Errorf("nicks and channels: %q %v", s.Nick("c"), s.Of("b"))
+	if m, err := s.Join("x", "c", nil, ""); err != nil || m.Called() != "RIN-3" || s.ShownIn("x", "c") != "RIN-3" || s.Shown("c") != "RIN" {
+		t.Fatalf("a third: %+v %v", m, err)
 	}
-	if err := s.SetNick("c", "RIN"); !errors.Is(err, ErrNickTaken) || !strings.Contains(err.Error(), "choose another") {
-		t.Errorf("another's nick, in other case: %v", err)
+	// Its name in one channel chosen: none another goes by there.
+	if err := s.SetMemberNick("x", "c", "rin-2"); !errors.Is(err, ErrNickTaken) || !strings.Contains(err.Error(), "choose another") {
+		t.Errorf("another's name there: %v", err)
 	}
-	if _, err := s.Join("x", "c", nil, "rin"); !errors.Is(err, ErrNickTaken) || s.In("x", "c") {
-		t.Errorf("joining as another's nick: %v", err)
+	if err := s.SetMemberNick("x", "c", "lead"); err != nil || s.ShownIn("x", "c") != "lead" {
+		t.Errorf("a name there: %v %q", err, s.ShownIn("x", "c"))
 	}
-	if err := s.SetNick("c", "lead"); err != nil || s.Nick("c") != "lead" {
-		t.Errorf("a new nick: %v %q", err, s.Nick("c"))
+	if _, err := s.Join("y", "c", nil, "Rin"); !errors.Is(err, ErrNickTaken) || s.In("y", "c") {
+		t.Errorf("joining as another's name: %v", err)
 	}
-	if err := s.SetNick("c", ""); err != nil || s.Nick("c") != "" || s.Shown("c") != "Opus 5.5" {
-		t.Errorf("no nick again: %v %q", err, s.Nick("c"))
+	if _, err := s.Join("y", "c", nil, "Kai"); err != nil || s.ShownIn("y", "c") != "Kai" {
+		t.Errorf("joining as a name: %v", err)
 	}
-	// One another Iridium runs: its nick is that one's; none is set here.
+	// The first leaves x: the suffix goes, the name chosen there stays.
+	if err := s.Leave("x", store.AgentMember("b")); err != nil {
+		t.Fatal(err)
+	}
+	if s.ShownIn("x", "a") != "rin" || s.ShownIn("x", "c") != "lead" {
+		t.Errorf("after one left: %q %q", s.ShownIn("x", "a"), s.ShownIn("x", "c"))
+	}
+	if _, err := s.Join("x", "b", nil, ""); err != nil || s.ShownIn("x", "b") != "Rin-2" {
+		t.Fatalf("back: %v %q", err, s.ShownIn("x", "b"))
+	}
+	// A new name frees the old: the other's suffix goes, its own goes with the name it was for.
+	if err := s.SetName("a", "Haku"); err != nil {
+		t.Fatal(err)
+	}
+	if s.ShownIn("x", "a") != "Haku" || s.ShownIn("x", "b") != "Rin" || s.ShownIn("y", "a") != "Haku" {
+		t.Errorf("renamed: %q %q %q", s.ShownIn("x", "a"), s.ShownIn("x", "b"), s.ShownIn("y", "a"))
+	}
+	if err := s.SetMemberNick("x", "c", ""); err != nil || s.ShownIn("x", "c") != "RIN-2" {
+		t.Errorf("its own name again: %v %q", err, s.ShownIn("x", "c"))
+	}
+	// A name it chose itself is never taken back, one like those Iridium gives too.
+	if err := s.SetMemberNick("x", "c", "Rin-5"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Leave("x", store.AgentMember("b")); err != nil {
+		t.Fatal(err)
+	}
+	if s.ShownIn("x", "c") != "Rin-5" {
+		t.Errorf("chosen, taken back: %q", s.ShownIn("x", "c"))
+	}
+	if err := s.SetMemberNick("x", "c", ""); err != nil || s.ShownIn("x", "c") != "RIN" {
+		t.Errorf("its own name, free: %v %q", err, s.ShownIn("x", "c"))
+	}
+	if _, err := s.Join("x", "b", nil, ""); err != nil || s.ShownIn("x", "b") != "Rin-2" {
+		t.Fatalf("back again: %v %q", err, s.ShownIn("x", "b"))
+	}
+	// A person's name is taken only where that person is one of the channel's people.
+	s.PeopleNames = func(ch string) []string {
+		if ch == "y" {
+			return []string{"mio"}
+		}
+		return nil
+	}
+	if err := s.SetMemberNick("y", "c", "Mio"); !errors.Is(err, ErrNickTaken) || !strings.Contains(err.Error(), "a person") {
+		t.Errorf("a person's name there: %v", err)
+	}
+	if err := s.SetMemberNick("x", "c", "Mio"); err != nil || s.ShownIn("x", "c") != "Mio" {
+		t.Errorf("a person's name elsewhere: %v %q", err, s.ShownIn("x", "c"))
+	}
+	if err := s.SetMemberNick("x", "c", ""); err != nil {
+		t.Fatal(err)
+	}
+	s.PeopleNames = nil
+	// One another Iridium runs: its name is that one's, none set here; its name in a channel
+	// here is this one's, as anyone's.
 	s.Far = func(id string) (*api.SessionState, bool) {
 		if id != "c" {
 			return nil, false
 		}
-		return &api.SessionState{Session: api.Session{ID: "c"}, Nick: "Mio", RoleName: "克劳德大小姐"}, true
+		return &api.SessionState{Session: api.Session{ID: "c"}, AgentName: "Haku"}, true
 	}
-	if ms, _ := s.Named("y"); s.Nick("c") != "Mio" || s.Name("c") != "克劳德大小姐" || ms[len(ms)-1].Call != "Mio" {
-		t.Errorf("another Iridium's: %q %q %+v", s.Nick("c"), s.Name("c"), ms)
+	s.Renamed("c", "RIN")
+	if s.Name("c") != "Haku" || s.ShownIn("x", "c") != "Haku-2" || s.ShownIn("y", "c") != "Kai" {
+		t.Errorf("another Iridium's: %q %q %q", s.Name("c"), s.ShownIn("x", "c"), s.ShownIn("y", "c"))
 	}
-	if err := s.SetNick("c", "Kai"); !errors.Is(err, ErrFarNick) {
+	if err := s.SetName("c", "Kai"); !errors.Is(err, ErrFarNick) {
 		t.Errorf("set here: %v", err)
 	}
+	if err := s.SetMemberNick("x", "c", "Mio"); err != nil || s.ShownIn("x", "c") != "Mio" {
+		t.Errorf("its name here: %v", err)
+	}
+	// One before 0.2.113 sends its name as nick alone.
+	s.Far = func(id string) (*api.SessionState, bool) {
+		return &api.SessionState{Session: api.Session{ID: id}, Nick: "Old"}, id == "c"
+	}
+	if s.Name("c") != "Old" {
+		t.Errorf("an older Iridium's: %q", s.Name("c"))
+	}
 	s.Far = nil
+	if err := s.Leave("x", store.AgentMember("c")); err != nil {
+		t.Fatal(err)
+	}
 	// Any agent leaves, the one it was started for too.
 	if err := s.Leave("x", store.AgentMember("b")); err != nil || s.In("x", "b") {
 		t.Errorf("leave: %v", err)
@@ -298,7 +372,7 @@ func TestSubscriptions(t *testing.T) {
 	if err := s.Rename("a", "A", ""); !errors.Is(err, ErrChannel) {
 		t.Errorf("renaming a session: %v", err)
 	}
-	if err := s.Remove("room"); err != nil || fmt.Sprint(s.Of("a")) != "[x]" {
+	if err := s.Remove("room"); err != nil || fmt.Sprint(s.Of("a")) != "[x y]" {
 		t.Errorf("remove: %v %v", err, s.Of("a"))
 	}
 	if _, ok := s.Channel("room"); ok {
@@ -306,8 +380,8 @@ func TestSubscriptions(t *testing.T) {
 	}
 	// Reading the store anew gives the same.
 	s2 := New(st, r, t.Logf)
-	if s2.Nick("b") != "Rin" || fmt.Sprint(s2.Of("b")) != "[y]" {
-		t.Errorf("read anew: %q %v", s2.Nick("b"), s2.Of("b"))
+	if s2.Name("b") != "Rin" || fmt.Sprint(s2.Of("a")) != "[x y]" || s2.ShownIn("y", "a") != "Haku" {
+		t.Errorf("read anew: %q %v", s2.Name("b"), s2.Of("a"))
 	}
 }
 

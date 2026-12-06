@@ -34,7 +34,7 @@ func (r *Relay) Agents(ch string) ([]deliver.Agent, map[string]channel.Member) {
 		if m.Agent() {
 			by[m.Session] = m
 			if r.Counts(m.Session) {
-				out = append(out, deliver.Agent{Session: m.Session, Call: m.Call, On: m.On()})
+				out = append(out, deliver.Agent{Session: m.Session, Call: m.Shown(), On: m.On()})
 			}
 		}
 	}
@@ -124,12 +124,12 @@ func (r *Relay) titleFor(ch, said string, person bool, list []deliver.Agent, me 
 // title the channel by.
 const GreetAsk = " 邀请你加入了这个频道。用一两句话跟大家打个招呼，说说你是谁。"
 
-// WhoOf is the name a message's author is given by (docs/inputs.md): an agent's, the one it goes
-// by in this Iridium (unique in it); a person's, their name.
+// WhoOf is the name a message's author is given by (docs/inputs.md): an agent's, its name in the
+// channel (unique in it); a person's, their name.
 func WhoOf(m channel.Message, by map[string]channel.Member) string {
 	if id, ok := store.SessionOfMember(m.Author); ok {
 		if a, ok := by[id]; ok {
-			return a.Call
+			return a.Shown()
 		}
 		return "agent"
 	}

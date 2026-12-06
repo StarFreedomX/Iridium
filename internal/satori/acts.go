@@ -129,7 +129,7 @@ func (s *Service) recall(c Caller, st *api.SessionState, m channel_.Message, act
 	// Told with what it was (its kind, where it is from), not its words: a page takes away what
 	// it drew of it, the block of the agent's record too.
 	d := logData(was)
-	msg := Message{ID: strconv.FormatInt(was.Seq, 10), User: s.authorOf(was, nil), CreatedAt: was.At, Data: d}
+	msg := Message{ID: strconv.FormatInt(was.Seq, 10), User: s.authorOf(was, nil), Member: s.memberOf(was), CreatedAt: was.At, Data: d}
 	op := who
 	s.emit(st.Session, Event{Type: "message-deleted", Message: &msg, User: msg.User, Operator: &op}, nil, d.Kind)
 	name := who.Name

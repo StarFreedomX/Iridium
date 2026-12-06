@@ -6,7 +6,7 @@
 
 - 一条连接：B 的地址、A 的应用在 B 的 TOKEN、提供哪些 agent（`offered`）。存在 A 的状态目录 `links.json`（0600）；TOKEN 不从任何接口给出，也不打印，A 显示的文字里按凭据打码（`[secret:LINK_<ID>]`）。
 - 路由：`GET`、`POST /v1/internal/serverlinks`，`POST /v1/internal/serverlinks/{id}/pair`，`DELETE /v1/internal/serverlinks/{id}`。只有主机或非访客的网页登录本人（同公网入口），agent 的 `ir` 和应用都不行。同一份列表也在 `GET /v1/internal/apps` 的 `links` 里（给能建的人），变了走 hub 的 `terminals`。
-- `POST {url, offered: [{login, role | agent, cwd?}], name?, as?, token?}`：`name` 是 B 在这里叫什么（见“名字”）。每项是 A 的应用在 B 的一个登录（`login` 是它在 B 的 ID 和名字，不给时用角色名或 agent 种类），背后是 A 的一个角色（ID 或名字），没有角色就是一种 agent（`claude`、`codex`…）。不是某个会话：B 的频道成员要比 A 的任何一个会话活得久。
+- `POST {url, offered: [{login, agent, cwd?}], name?, as?, token?}`：`name` 是 B 在这里叫什么（见“名字”）。每项是 A 的应用在 B 的一个登录（`login` 是它在 B 的 ID 和名字，不给时用 agent 种类），背后是 A 的一种 agent（`claude`、`codex`…）。只提供 agent 种类，不提供角色（kumo，2026-12-06：角色只是开会话的快捷方式）：`role` 不认，只给它没给 `agent` 的 400；以前存下的角色项读出时去掉。不是某个会话：B 的频道成员要比 A 的任何一个会话活得久。
 - 列表里每项带连接是否在线、每个登录在 B 的状态（`ok`、`pending` 等 B 的人批准）、配对的状态。删掉一条：断开、连同 TOKEN 忘掉；B 的应用留着。
 
 ## 建立
@@ -16,7 +16,7 @@
 - 没成：`pairing` 是 `denied`（B 拒绝）、`expired`（10 分钟没人管）或 `refused`（B 不收，`error` 是原因，如名字不合法）。停在那里，`POST …/{id}/pair` 再申请一次（新的码）。B 连不上、待批太多时自己退避重试，`pairing: "asking"`。
 - B 上已有同名的应用（同一个 A 再配一次）：B 的人看到的是“更新”那张卡，允许后旧 TOKEN 作废。
 - 带 `token` 的照旧：B 上手工建一个应用（管理 → Link → 新建 → Bot），把 TOKEN 给 A；这时每个登录第一次说话（`login.get`）在 B 是新登录，`login_pending`，B 的人各批准一次。
-- 界面：A 的管理 → Link → 新建 → Iridium，填地址、名字（可不填）、勾要提供的 agent 种类（不列角色，kumo，2026-12-05；接口仍收 `role`）；这条连接是 Link 组里的一行（配对码、已连接、已拒绝…），B 在 A 上的那个应用不另占一行。
+- 界面：A 的管理 → Link → 新建 → Iridium，填地址、名字（可不填）、勾要提供的 agent 种类；这条连接是 Link 组里的一行（配对码、已连接、已拒绝…），B 在 A 上的那个应用不另占一行。
 
 ## 双向
 
@@ -45,7 +45,7 @@
 连接把头像带过去、带过来（kumo，2026-12-05）：
 
 - A 自己的头像（设置里那个服务器头像，`server:face`）是 A 的应用在 B 的头像：连上后 `PUT /v1/internal/me/profile`。
-- A 提供的角色的头像是那个登录在 B 的头像：`PUT /v1/internal/me/logins/{login}/avatar`（应用用自己的 TOKEN 给自己的登录）。agent 种类没有头像，B 按应用的头像画。
+- A 提供的 agent 种类没有头像，B 按应用的头像画。
 - B 自己的头像是它在 A 这里那个应用的头像：连上时取 `GET /v1/internal/face`；B 换头像时给 Iridium 类型的应用发 `login-updated`，A 再取一次。
 - 每样只在变了的时候传（按内容记着上次传的，不落盘：重启后各传一次）。A 这边头像变了（`facesChanged`）立刻再传。
 
@@ -61,7 +61,7 @@
 
 ## 会话接口（kumo 2026-12-05 定，v0.2.108）
 
-别的 Iridium 的 agent 加进频道，和本机的 agent 是同一种成员：频道所在的 Iridium（下称 B）里成员 ID 是 `agent:<会话ID>`，唤醒、消息、上下文拼装都用本机那一套。称呼在跑它的 A（kumo，2026-12-06）：A 的状态带 `nick`、`roleName`（`SessionState`），B 显示、按它叫，B 不存也不能改（422 `far_nick`）；它的 `PATCH internal/self` 在 A 办，不转给 B；A 推来的状态里称呼变了，B 的成员和资料卡重读。会话本身只在跑它的那台（下称 A）：进程、记录、规则、用量都在 A。B 上没有这个会话的目录，也没有它的进程。
+别的 Iridium 的 agent 加进频道，和本机的 agent 是同一种成员：频道所在的 Iridium（下称 B）里成员 ID 是 `agent:<会话ID>`，唤醒、消息、上下文拼装都用本机那一套。名字在跑它的 A（kumo，2026-12-06）：A 的状态带 `agentName`（`SessionState`），B 显示，B 不存也不能改（422 `far_nick`）；它的 `PATCH internal/self` 在 A 办，不转给 B。它在 B 的频道里的名字（成员的 `nick`）是 B 的：撞名时 B 给它加 `-2`，B 的人和它自己都能在 B 改（`channels.md`“称呼”）；A 推来的状态里名字变了，B 在各频道重新排名字，成员和资料卡重读。会话本身只在跑它的那台（下称 A）：进程、记录、规则、用量都在 A。B 上没有这个会话的目录，也没有它的进程。
 
 接在 `sessions.Sessions` 这一层（`internal/sessions`）：B 的服务端、频道、页面、Satori 只认这个接口。
 
@@ -69,7 +69,7 @@
 - `Remote` 每个方法一行，转成一次调用；A 那边 `sessions.Serve` 按方法名（反射）调自己的 `Sessions`。新加一个方法不用改两边的转发代码。
 - 连接：A 在 Link 连上后拨 B 的 `GET /v1/internal/link/sessions`（应用 TOKEN、`X-Iridium-Machine`），一条 WebSocket，每 30 秒 ping 一次。A 先说 `hello`（它答哪些方法、版本）；B 发 `sub`（它在看的会话）；之后 B→A 是调用 `{id, m, a}`，A→B 是回答 `{id, r|e}` 和推送 `{s, notice|state|draft}`。错误按种类（找不到、不在线、拒绝……）在 B 还原成同样的错误。
 - A 只答它替 B 跑的会话（`driven:` 记录），别的一律“找不到”。B 能调的是频道里的人对 agent 做的事：读、发、停、答、选模型和思考强度、文件；审批模式、规则、命令行、审批请求是 A 的主人的，B 调不了（`sessions.PeerMay`）。B 发来的话在 A 记作来自 B（下面“用量”），agent 看到的标签仍是 `[link]`。
-- 新建：B 加成员时调 `Open{login, model, effort, channel, nick}`，A 按共享的登录新建一个会话（不进侧边栏），给了 `nick` 就在 A 设（A 那边重了就不设）；移出频道调 `Close`。
+- 新建：B 加成员时调 `Open{login, model, effort, channel, nick}`，A 按共享的登录新建一个会话（不进侧边栏），给了 `nick` 就在 A 设成它的名字；移出频道调 `Close`。
 - B 上的状态：A 推来的状态叠上 B 自己的名字、分组、颜色、所在频道；`Machine` 是那个应用。A 不在线时用最后一次存下的状态（`far-state:<ID>`，10 秒最多存一次），标 `Offline`，调用直接报“不在线”。
 - 文件：B 的页面打开这个会话里的文件时经 `File` 从 A 取（最多 32 MB）。
 - 额度、用量：B 页面上这个 agent 的额度条经 `Quota`、按住或右键打开的用量经 `Usage`（`GET usage?session=<ID>`）都向 A 要；A 答它替 B 跑的那些会话的用量，不含 A 自己的（kumo，2026-12-06：用量原先总是 B 这台的）。
@@ -102,5 +102,5 @@ A 替 B 跑的会话花的是 A 的额度，算在 B 名下，不算 A 自己的
 
 ### 未做
 
-1. 这种成员没有能到 B 的 `ir`（`HasIR` 为否）：不能自己读频道历史、起标题（称呼在 A 改）。
+1. 这种成员没有能到 B 的 `ir`（`HasIR` 为否）：不能自己读频道历史、起标题（名字在 A 改）。
 2. `drives:` 别名（`Peer.Alias`）还在：A 的会话 ID 换成 B 的要改 agent 自己的记录（Claude、pi、dsh 的记录按 Iridium 的会话 ID 命名，在 agent 自己的目录里），没做成一次性的升级步骤。

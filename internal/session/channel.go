@@ -77,13 +77,14 @@ func (m *Manager) channelState(r harness.Ref, s *api.SessionState) {
 	}
 	m.attachedState(r.ID, s)
 	if f := m.named.Load(); f != nil {
-		s.Nick, s.RoleName = (*f)(r.ID)
+		s.AgentName = (*f)(r.ID)
+		s.Nick = s.AgentName
 	}
 }
 
-// SetNamed has f say a session's agent's nick and its role's name, which its state carries
-// (api.SessionState.Nick): the server's, which keeps them.
-func (m *Manager) SetNamed(f func(id string) (nick, role string)) { m.named.Store(&f) }
+// SetNamed has f say a session's agent's name, which its state carries
+// (api.SessionState.AgentName): the server's, which keeps it.
+func (m *Manager) SetNamed(f func(id string) string) { m.named.Store(&f) }
 
 // host is the manager as its channels' Host.
 type host struct{ m *Manager }

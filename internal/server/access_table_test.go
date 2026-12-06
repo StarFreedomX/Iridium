@@ -158,7 +158,6 @@ var accessTable = map[string]accessRow{
 	"DELETE internal/sessions/{id}/attach/{place}":    {who: ""},
 	"POST internal/sessions/{id}/queue/{input}/steer": {who: "HT"},
 	"POST internal/sessions/{id}/continue":            {who: "HT"},
-	"DELETE internal/sessions/{id}/role":              {who: "HT"},
 	"POST internal/sessions/{id}/shell":               {who: "HT", body: `{"line":"true"}`},
 	"GET internal/sessions/{id}/files/{ref}":          {who: "HTBAP"},
 	"GET internal/sessions/{id}/files/{ref}/thumb":    {who: "HTBAP"},

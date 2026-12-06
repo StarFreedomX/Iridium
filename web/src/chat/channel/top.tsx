@@ -306,7 +306,7 @@ function MemberList({ id, intend, viewers, ask, script, inviteFirst, done }: { i
       {agents.map((m) => {
         const row = list?.find((x) => x.id === m.session);
         const agent = m.agent ?? row?.agent ?? "claude";
-        const a: AgentRow = { session: m.session!, member: m.member, agent, nick: m.shown || m.nick || "", call: m.call, name: m.name ?? agentName(agent), status: m.status ?? row?.status ?? "idle", on: onOf(m.on) };
+        const a: AgentRow = { session: m.session!, member: m.member, agent, nick: m.shown || m.nick || "", call: m.nick || `agent:${m.session}`, name: m.name ?? agentName(agent), status: m.status ?? row?.status ?? "idle", on: onOf(m.on) };
         return (
           <Sub key={m.member} icon={<Face id={m.session!} agent={agent} size={16} />} lead={<ContextMark session={m.session!} />} label={m.shown || m.nick || agentName(agent)} i={0}>
             <MemberItems channel={id} a={a} may={may} call={lent.call} record={full ? lent.record : undefined} ask={(kind) => ask({ kind, a })} />

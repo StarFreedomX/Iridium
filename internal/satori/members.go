@@ -8,9 +8,9 @@ import (
 )
 
 // A guild's members (guild.member.list, guild.member.get): the agents of its sessions, each the
-// user "agent:<session>" with the nick it is called by, and the logins of the app that asks.
-// With _data.channel_id (Iridium's own): the members of that channel alone, its agents with
-// when each joined it.
+// user "agent:<session>", and the logins of the app that asks. With _data.channel_id (Iridium's
+// own): the members of that channel alone, its agents with when each joined it and the name each
+// goes by there (nick; docs/channels.md "称呼").
 
 // members are guild's members as c sees them; channel: of that channel only.
 func (s *Service) members(ctx context.Context, c Caller, guild, channel string) ([]GuildMember, error) {
@@ -28,7 +28,7 @@ func (s *Service) members(ctx context.Context, c Caller, guild, channel string) 
 			for _, m := range ms {
 				if m.Agent() {
 					u := s.agentOf(m.Session)
-					out = append(out, GuildMember{User: u, Nick: u.Nick, JoinedAt: m.Joined})
+					out = append(out, GuildMember{User: u, Nick: m.Called(), JoinedAt: m.Joined})
 				}
 			}
 		}
@@ -42,7 +42,7 @@ func (s *Service) members(ctx context.Context, c Caller, guild, channel string) 
 				continue
 			}
 			u := s.agentOf(ss.ID)
-			out = append(out, GuildMember{User: u, Nick: u.Nick, JoinedAt: ss.CreatedAt})
+			out = append(out, GuildMember{User: u, JoinedAt: ss.CreatedAt})
 		}
 	}
 	for _, lg := range s.b.Logins(c.App) {
@@ -104,7 +104,7 @@ func (s *Service) guildMemberGet(ctx context.Context, c Caller, body []byte) (an
 			return nil, refuse(http.StatusUnprocessableEntity, "no_such_user", "no member "+req.UserID)
 		}
 		u := s.agentOf(st.ID)
-		return GuildMember{User: u, Nick: u.Nick, JoinedAt: st.CreatedAt}, nil
+		return GuildMember{User: u, JoinedAt: st.CreatedAt}, nil
 	}
 	all, err := s.members(ctx, c, g, req.Data.ChannelID)
 	if err != nil {

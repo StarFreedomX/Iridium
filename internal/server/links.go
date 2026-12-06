@@ -15,7 +15,6 @@ import (
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/gate"
 	serverlink "github.com/kumoSleeping/iridium/internal/link"
-	"github.com/kumoSleeping/iridium/internal/store"
 )
 
 // Server connections (服务端连接, docs/link.md): this Iridium dials out to another one over Satori
@@ -139,19 +138,9 @@ func (s *Server) ownName() string {
 	return cmp.Or(strings.TrimSpace(s.st.Kept(serverNameKey)), h, "Iridium")
 }
 
-// checkOffers: each offer is a kept role here, or a kind of agent this Iridium runs.
+// checkOffers: each offer is a kind of agent this Iridium runs (never a role).
 func (s *Server) checkOffers(os []serverlink.Offer) error {
 	for _, o := range os {
-		if o.Role != "" {
-			r, ok := s.roleBy(o.Role)
-			if !ok {
-				return errors.New("offered " + o.Login + ": no role " + o.Role + " (GET internal/roles)")
-			}
-			if o.Agent != "" && string(o.Agent) != r.Agent {
-				return errors.New("offered " + o.Login + ": role " + r.Name + " is " + r.Agent + ", not " + string(o.Agent))
-			}
-			continue
-		}
 		if !slices.ContainsFunc(agents.Describe(), func(a api.AgentInfo) bool { return a.Agent == o.Agent }) {
 			return errors.New("offered " + o.Login + ": no agent " + string(o.Agent) + " (GET internal/agents)")
 		}
@@ -260,23 +249,6 @@ func (x linkLocal) Back(app, name string, logins []api.PairLogin) (string, strin
 func (x linkLocal) Face() []byte {
 	img, _, ok, err := x.s.st.Avatar(serverFaceKey)
 	if err != nil || !ok {
-		return nil
-	}
-	return img
-}
-
-// OfferFace: an offered role's own face (not its model's mark: B draws a login with none by its
-// app's face); a kind of agent has none.
-func (x linkLocal) OfferFace(o serverlink.Offer) []byte {
-	if o.Role == "" {
-		return nil
-	}
-	r, ok := x.s.roleBy(o.Role)
-	if !ok {
-		return nil
-	}
-	img, _, ok := x.s.face(store.RoleProfileKey(r.ID), "")
-	if !ok {
 		return nil
 	}
 	return img

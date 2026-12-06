@@ -465,7 +465,7 @@ func TestChannelClearKeepsMembership(t *testing.T) {
 	for _, m := range page.Data {
 		if strings.Contains(m.Content, before) {
 			found = true
-			if m.User == nil || m.User.ID != "agent:"+next || m.User.Nick != "claude2" {
+			if m.User == nil || m.User.ID != "agent:"+next || m.User.Name != "claude2" {
 				t.Errorf("its words from before the clear by %+v, not the new session %s", m.User, next)
 			}
 		}
@@ -562,7 +562,7 @@ func TestChannelJoinRolledBack(t *testing.T) {
 	if code := l.do("web", "POST", "/v1/internal/channels/"+other+"/members", api.NewMember{Session: agent, Nick: "newname", On: onFrom("bogus")}, &raw); code != 422 {
 		t.Fatalf("a session joining to receive no such thing: %d %s", code, raw)
 	}
-	if nick := l.s.ch.Nick(agent); nick == "newname" || nick == "" {
+	if nick := l.s.ch.Name(agent); nick == "newname" || nick == "" {
 		t.Errorf("the nick of one that did not join: %q", nick)
 	}
 	if ids := l.memberIDs(other); slices.Contains(ids, agent) {
@@ -727,13 +727,13 @@ func TestChannelAgentWordsAreSaid(t *testing.T) {
 	listed := 0
 	for _, m := range page.Data {
 		raw, _ := json.Marshal(m.Data)
-		if m.User.Nick == "claude2" && strings.HasPrefix(m.Content, reply) {
+		if m.User.Name == "claude2" && strings.HasPrefix(m.Content, reply) {
 			listed++
 		}
 		switch {
 		case m.ID == sent[0].ID && !strings.Contains(string(raw), `"kind":"progress"`):
 			t.Errorf("what it sent with ir as listed: %s", raw)
-		case m.User.Nick == "claude2" && strings.HasPrefix(m.Content, reply) && !strings.Contains(string(raw), `"kind":"reply"`):
+		case m.User.Name == "claude2" && strings.HasPrefix(m.Content, reply) && !strings.Contains(string(raw), `"kind":"reply"`):
 			t.Errorf("what was said for it as listed: %s", raw)
 		}
 	}
@@ -764,8 +764,8 @@ func TestChannelMemberRights(t *testing.T) {
 	if code := l.asLogin(l.s.webToken, l.addGuest("pad"), "PATCH", "/v1/internal/channels/"+ch+"/members/agent:"+second, api.MemberPatch{Nick: &other}, nil); code == 200 {
 		t.Errorf("a nick set by one that does not enter the channel: %d", code)
 	}
-	if got := l.s.ch.Nick(second); got != "renamed" {
-		t.Errorf("its nick: %q", got)
+	if got := l.s.ch.ShownIn(ch, second); got != "renamed" {
+		t.Errorf("its name there: %q", got)
 	}
 	l.want(200, "web", "PATCH", "/v1/internal/channels/"+ch+"/members/agent:"+second, api.MemberPatch{Nick: &nick}, nil)
 	// People are not removed one by one.
@@ -906,8 +906,8 @@ func TestPeopleGatheredNotRemoved(t *testing.T) {
 	}
 }
 
-// An agent as a Satori user: its name is the one Iridium gives it, its nick the one it chose
-// (kumo, 2026-12-06), what it runs as in _data.runs (kumo, 2026-12-04).
+// An agent as a Satori user: its name is the one it chose, no nick; its name in a channel its
+// member's nick (kumo, 2026-12-06); what it runs as in _data.runs (kumo, 2026-12-04).
 func TestAgentUserName(t *testing.T) {
 	t.Parallel()
 	l := start(t)
@@ -917,11 +917,23 @@ func TestAgentUserName(t *testing.T) {
 	var u satori.User
 	l.wantSat(200, "web", "user.get", map[string]any{"user_id": "agent:" + agent}, &u)
 	name := l.s.ch.Name(agent)
-	if u.Name == "" || u.Name != name || u.Nick != l.s.ch.Nick(agent) || u.XData == nil || u.XData.Runs == "" {
+	if u.Name == "" || u.Name != name || u.Nick != "" || u.XData == nil || u.XData.Runs == "" {
 		t.Fatalf("the agent as a user: %+v %+v", u, u.XData)
 	}
 	l.want(200, "web", "PATCH", "/v1/internal/channels/"+ch+"/members/agent:"+agent, api.MemberPatch{Nick: ptr("tester")}, nil)
-	if l.wantSat(200, "web", "user.get", map[string]any{"user_id": "agent:" + agent}, &u); u.Name != name || u.Nick != "tester" {
+	if l.wantSat(200, "web", "user.get", map[string]any{"user_id": "agent:" + agent}, &u); u.Name != name || u.Nick != "" {
 		t.Fatalf("named: %+v", u)
+	}
+	var gm satori.GuildMember
+	l.wantSat(200, "web", "guild.member.get", map[string]any{"user_id": "agent:" + agent, "_data": map[string]any{"channel_id": ch}}, &gm)
+	if gm.Nick != "tester" || gm.User == nil || gm.User.Name != name {
+		t.Fatalf("its member: %+v", gm)
+	}
+	var page satori.BidiList[satori.Message]
+	l.wantSat(200, "web", "message.list", map[string]any{"channel_id": ch, "limit": 50}, &page)
+	for _, m := range page.Data {
+		if m.User != nil && m.User.ID == "agent:"+agent && (m.Member == nil || m.Member.Nick != "tester") {
+			t.Errorf("its message's member: %+v", m.Member)
+		}
 	}
 }

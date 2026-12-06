@@ -11,31 +11,30 @@ const (
 )
 
 // Profile is the card of a member or of a channel. ID: an agent's member ("agent:<session>"), a
-// person's or an app's user id, a channel's id. Name: what it is shown as (an agent's nick, else
-// the name Iridium gives it; a login's name, a channel's name). Nick: an agent's own nick, ""
-// till it chooses one (kumo, 2026-12-06). Avatar: where the image is fetched ("/v1/…"), or an emoji,
+// person's or an app's user id, a channel's id. Name: what it is shown as (an agent's own name,
+// else its model's or its kind's; a login's name, a channel's name). AgentName: an agent's own
+// name, "" till it chooses one (docs/channels.md "称呼", kumo, 2026-12-06). Avatar: where the image is fetched ("/v1/…"), or an emoji,
 // or a colour ("#2f4f6f"); "" none. No background: its card's banner is its face's colours
 // (kumo, 2026-11-25). Persona: an agent's own words on how it works,
-// in its system prompt (otae, 2026-11-21). Model: what an agent runs as. Role:
-// the role its session was started as.
+// in its system prompt (otae, 2026-11-21). Model: what an agent runs as. No
+// role: a role is a card to start sessions from, none's identity (kumo, 2026-12-06).
 type Profile struct {
-	ID      string `json:"id"`
-	Kind    string `json:"kind"`
-	Name    string `json:"name,omitempty"`
-	Nick    string `json:"nick,omitempty"`
-	Persona string `json:"persona,omitempty"`
-	Avatar  string `json:"avatar,omitempty"`
-	Session string `json:"session,omitempty"`
-	Agent   Agent  `json:"agent,omitempty"`
-	Model   string `json:"model,omitempty"`
-	Status  Status `json:"status,omitempty"`
-	Role    string `json:"role,omitempty"`
+	ID        string `json:"id"`
+	Kind      string `json:"kind"`
+	Name      string `json:"name,omitempty"`
+	AgentName string `json:"agentName,omitempty"`
+	Persona   string `json:"persona,omitempty"`
+	Avatar    string `json:"avatar,omitempty"`
+	Session   string `json:"session,omitempty"`
+	Agent     Agent  `json:"agent,omitempty"`
+	Model     string `json:"model,omitempty"`
+	Status    Status `json:"status,omitempty"`
 	// Mine: the caller may change it.
 	Mine bool `json:"mine,omitempty"`
 }
 
-// ProfilePatch changes a profile; a nil field stays. Nick and Name are the same thing (an
-// agent's is its nick, a channel's its name). Avatar: an image (a data: URL or
+// ProfilePatch changes a profile; a nil field stays. Name: an agent's own name, a channel's name;
+// Nick the same (an agent's name was its nick before 0.2.113). Avatar: an image (a data: URL or
 // base64; for the host's own ir, a file's path), an emoji, a colour ("#2f4f6f"), or "" for none.
 // Persona: an agent's alone.
 type ProfilePatch struct {
@@ -156,8 +155,8 @@ type MemberCard struct {
 	Said     []RecallHit `json:"said,omitempty"`
 }
 
-// Role is an agent kept to start sessions as: its name (the nick its sessions take), what it
-// runs (Agent, its default Model and dsh's Preset), its card (Persona, Avatar as
+// Role is a card kept to start sessions from (docs/channels.md "角色"): its name (its own, never
+// its sessions'), what it runs (Agent, its default Model and dsh's Preset), its card (Persona, Avatar as
 // Profile's; no intro: what it does each of its sessions writes, otae, 2026-11-23). ModelName: the model as shown. No effort and no mode: they are the
 // task's, chosen as a session starts (otae, 2026-11-21).
 type Role struct {
@@ -187,16 +186,17 @@ type HostPersona struct {
 	From        string `json:"from,omitempty"`
 }
 
-// NewRole keeps a role: from Session (its agent, model, preset and card as they are now; the
-// session is the role's from then on), else from the fields given (Name and Agent at least).
+// NewRole keeps a role (存为角色): from Session (its agent, model, preset, card and memory as they
+// are now: copies; the session is none of the role's), else from the fields given (Name and
+// Agent at least). Over: the role (its ID or name) the session is kept as in place of what it
+// was (its name kept unless Name is given); "" a new one.
 type NewRole struct {
 	Session string `json:"session,omitempty"`
+	Over    string `json:"over,omitempty"`
 	Role    `tstype:",extends"`
 }
 
-// RolePatch changes a role; a nil field stays. Avatar as ProfilePatch's. Session: take the card
-// from this session, as it is now (its persona and face; not its nick, model or preset: those
-// change here alone).
+// RolePatch changes a role; a nil field stays. Avatar as ProfilePatch's.
 type RolePatch struct {
 	Name    *string  `json:"name,omitempty"`
 	Model   *string  `json:"model,omitempty"`
@@ -204,5 +204,4 @@ type RolePatch struct {
 	Persona *string  `json:"persona,omitempty"`
 	Avatar  *string  `json:"avatar,omitempty"`
 	Sort    *float64 `json:"sort,omitempty"`
-	Session string   `json:"session,omitempty"`
 }

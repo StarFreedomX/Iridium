@@ -30,12 +30,12 @@ type Log interface {
 	Agents(ch string) []string
 	Of(session string) []string
 	In(ch, session string) bool
-	Nick(session string) string
-	// Named: a channel's members, each agent with its name and what calls it there; Shown, what
-	// an agent is shown as (its nick, else its name).
+	// Named: a channel's members, each agent with what it is shown as where it has no name;
+	// Shown, what an agent is shown as (its name, else its model's); ShownIn, in a channel (its
+	// name there: docs/channels.md "称呼").
 	Named(ch string) ([]channel.Member, error)
 	Shown(session string) string
-	Call(ch, session string) string
+	ShownIn(ch, session string) string
 	Channel(id string) (store.Channel, bool)
 	Get(ch string, seq int64) (channel.Message, bool)
 	ByRef(ch, ref string) (channel.Message, bool)
@@ -88,7 +88,6 @@ type Store interface {
 	RemoveInjection(session, input string) error
 	Overlay(id string) store.Overlay
 	Scripts(ch string) ([]store.Script, error)
-	RoleOf(session string) string
 	// Source is who sent input id (its terminal, login, tag); LastSource, the last input given to
 	// session's agent.
 	Source(id string) (terminal, login, tag string, ok bool)

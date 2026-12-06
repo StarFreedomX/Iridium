@@ -87,7 +87,7 @@ func TestMessagesBack(t *testing.T) {
 // What is kept: each part's kind, its sections' sizes, the whole; read back from JSON.
 func TestRecord(t *testing.T) {
 	t.Parallel()
-	in := Of(IridiumPart(Iridium{TodoNick: true}), ChannelPart(Channel{ID: "c", Members: []Member{{Name: "克劳德", ID: "agent:s"}}, More: 3, Msgs: []Msg{{Seq: 1, Author: "克劳德", Body: "你好"}}}))
+	in := Of(IridiumPart(Iridium{TodoName: true}), ChannelPart(Channel{ID: "c", Members: []Member{{Name: "克劳德", ID: "agent:s"}}, More: 3, Msgs: []Msg{{Seq: 1, Author: "克劳德", Body: "你好"}}}))
 	r := in.Record()
 	if r.Kind != KindIridium || len(r.Parts) != 2 || r.Parts[0].Kind != KindIridium || r.Parts[1].Kind != KindChannel || r.Chars != Chars(in.String()) || r.Text != in.String() {
 		t.Fatalf("%+v", r)
@@ -151,16 +151,16 @@ func TestSystem(t *testing.T) {
 	}
 }
 
-// Iridium's words: what changed, a nick to choose, events; nothing when there is nothing.
+// Iridium's words: what changed, a name to choose, events; nothing when there is nothing.
 func TestIridium(t *testing.T) {
 	t.Parallel()
 	if !Of(IridiumPart(Iridium{})).Empty() {
 		t.Fatal("empty")
 	}
-	w := Iridium{Changed: append([]Changed{ChangedNick("Mio")}, ChangedSince(typicalSelf, 0)...), TodoNick: true,
-		Events: []string{SecretStored("K", "ab…z", "a\nnote"), PlainAt("ir 问题", []string{"Haku"})}}
+	w := Iridium{Changed: append([]Changed{ChangedName("Mio")}, ChangedSince(typicalSelf, 0)...), TodoName: true,
+		Events: []string{SecretStored("K", "ab…z", "a\nnote"), PlainAt("ir 问题", []string{"Haku"}), NameTaken("dev", "c1", "agent:x", "Rin", "Rin-2")}}
 	txt := Of(IridiumPart(w)).String()
-	for _, want := range []string{"<iridium>\n", `<changed reason="your nick is Mio"></changed>`, "<rules>", "<glossary>", "<todo>choose your nick", "Write {{K}} in its place", " — a note.", "@Haku as plain text", "\n</iridium>"} {
+	for _, want := range []string{"<iridium>\n", `<changed reason="a person named you Mio"></changed>`, "<rules>", "<glossary>", "<todo>choose your name: ir api PATCH internal/self name=<name>\n(a name with character", "In channel dev, agent:x already goes by Rin; there you are Rin-2.\nTo go by another name there: ir api PATCH internal/channels/c1/members/self nick=<name>", "Write {{K}} in its place", " — a note.", "@Haku as plain text", "\n</iridium>"} {
 		if !strings.Contains(txt, want) {
 			t.Errorf("no %q in\n%s", want, txt)
 		}

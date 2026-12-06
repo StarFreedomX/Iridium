@@ -63,7 +63,7 @@ func TestAppSessionsAndAgents(t *testing.T) {
 		}
 		return ms.Members[i].Session
 	}
-	nick := l.s.ch.Nick(agent)
+	nick := l.s.ch.Name(agent)
 	other := join(ch, "pal")
 	as := "agent-in:" + agent
 	if code, sent := l.send(as, ch, api.Send{Text: `<at name="pal"/> from inside`}); code != 200 || !sent.Said {

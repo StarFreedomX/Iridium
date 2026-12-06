@@ -72,11 +72,11 @@ func TestProfileCards(t *testing.T) {
 	l.want(403, "agent-in:"+second, "PATCH", "/v1/internal/members/"+p.ID, map[string]any{}, nil)
 	// Its system prompt says who it is.
 	self := l.s.selfText(second)
-	if self.Nick != "tester" || self.Persona != "runs the tests, changes no code" {
+	if self.Name != "tester" || self.Persona != "runs the tests, changes no code" {
 		t.Errorf("told of itself: %+v", self)
 	}
 	in := assemble.System(self)
-	if !strings.Contains(in.String(), `nick="tester"`) || !strings.Contains(in.String(), "internal/remember") || !strings.Contains(in.String(), "<role>\nruns the tests, changes no code\n</role>") {
+	if !strings.Contains(in.String(), `name="tester"`) || !strings.Contains(in.String(), "internal/remember") || !strings.Contains(in.String(), "<role>\nruns the tests, changes no code\n</role>") {
 		t.Errorf("the system prompt:\n%s", in.String())
 	}
 }
@@ -100,7 +100,7 @@ func TestProfileChangesTold(t *testing.T) {
 	if err := json.Unmarshal([]byte(rows[0].Record), &rec); err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{`<changed reason="your nick is tester">`, `<changed reason="a person changed your role">`, "short answers\nno guesses", `<member name="tester" id="agent:` + second + `"/>`} {
+	for _, want := range []string{`<changed reason="a person named you tester">`, `<changed reason="a person changed your role">`, "short answers\nno guesses", `<member name="tester" id="agent:` + second + `"/>`} {
 		if !strings.Contains(rec.Text, want) {
 			t.Errorf("no %q in:\n%s", want, rec.Text)
 		}
@@ -114,7 +114,8 @@ func TestProfileChangesTold(t *testing.T) {
 }
 
 // Memory and recall (docs/channels.md "记忆"): an agent keeps a note, finds it and the
-// channel's words again; a role's memory is its sessions'.
+// channel's words again; a role's card has a copy of its session's, and a session started from
+// it a copy of the card's.
 func TestMemoryAndRoles(t *testing.T) {
 	t.Parallel()
 	l, ch, second := two(t)
@@ -144,7 +145,8 @@ func TestMemoryAndRoles(t *testing.T) {
 	if len(mem) != 0 {
 		t.Errorf("another's memory: %+v", mem)
 	}
-	// Kept as a role: its card and its memory go with it; a session started as it has them.
+	// Kept as a role (存为角色): copies of its card and its memory go onto the card; a session
+	// started from it has copies of them, and is none of the role's (kumo, 2026-12-06).
 	l.want(200, "web", "PATCH", "/v1/internal/members/claude", map[string]any{"avatar": "🐟"}, nil)
 	l.want(403, "agent-in:"+first, "POST", "/v1/internal/roles", api.NewRole{Session: first}, nil)
 	var role api.Role
@@ -158,29 +160,57 @@ func TestMemoryAndRoles(t *testing.T) {
 		t.Fatalf("the roles: %+v", roles)
 	}
 	third := l.agentOf(l.create(200, "web", api.NewSession{Role: "claude", Cwd: l.work, Text: "hello"}))
-	// Its role's name is its name, not a nick: none till it chooses one (kumo, 2026-12-06).
-	if nick, name := l.s.ch.Nick(third), l.s.ch.Name(third); nick != "" || name != "claude" {
-		t.Errorf("its nick %q, its name %q", nick, name)
+	// Its role's name is not its name (kumo, 2026-12-06): the tests give it one (testNames).
+	if name := l.s.ch.Name(third); name == "claude" || name == "" {
+		t.Errorf("its name %q", name)
 	}
 	var p api.Self
 	l.want(200, "agent-in:"+third, "GET", "/v1/internal/self", nil, &p)
-	if p.Role != role.ID || len(p.Memory) != 1 || !strings.Contains(p.Avatar, "v=g") {
+	if len(p.Memory) != 1 || !strings.Contains(p.Avatar, "v=g") {
 		t.Errorf("a session of the role: %+v", p)
 	}
-	// A person forgets a memory.
-	l.want(200, "web", "DELETE", "/v1/internal/memory/"+itoa(kept.ID)+"?session="+third, nil, nil)
+	// Each its own from then on: what the new one remembers is neither the first's nor the card's.
+	l.want(200, "agent-in:"+third, "POST", "/v1/internal/remember", api.Remember{Text: "third's own"}, &kept)
 	l.want(200, "agent-in:"+first, "GET", "/v1/internal/memory", nil, &mem)
-	if len(mem) != 0 {
+	if len(mem) != 1 {
+		t.Errorf("the first's memory: %+v", mem)
+	}
+	l.want(200, "web", "GET", "/v1/internal/roles", nil, &roles)
+	if roles[0].Memories != 1 {
+		t.Errorf("the card's memory: %+v", roles[0])
+	}
+	// A person forgets a memory: the session's alone.
+	l.want(200, "web", "DELETE", "/v1/internal/memory/"+itoa(kept.ID)+"?session="+third, nil, nil)
+	l.want(200, "agent-in:"+third, "GET", "/v1/internal/memory", nil, &mem)
+	if len(mem) != 1 || mem[0].Text != "kumo wants short answers (#1)" {
 		t.Errorf("forgotten: %+v", mem)
 	}
-	l.want(200, "web", "DELETE", "/v1/internal/roles/"+role.ID, nil, nil)
-	if l.s.st.RoleOf(third) != "" {
-		t.Errorf("a session of a role gone")
+	// 存为角色 over the card: the third's memory and card in place of what it had, its name kept.
+	l.want(200, "agent-in:"+third, "POST", "/v1/internal/remember", api.Remember{Text: "one more"}, nil)
+	l.want(404, "web", "POST", "/v1/internal/roles", api.NewRole{Session: third, Over: "nobody"}, nil)
+	l.want(200, "web", "POST", "/v1/internal/roles", api.NewRole{Session: third, Over: role.ID}, &role)
+	l.want(200, "web", "GET", "/v1/internal/roles", nil, &roles)
+	if len(roles) != 1 || role.Name != "claude" || role.Memories != 2 {
+		t.Errorf("kept over: %+v; %+v", role, roles)
 	}
+	// Kept again, new: a name of its own.
+	var again api.Role
+	l.want(200, "web", "POST", "/v1/internal/roles", api.NewRole{Session: first}, &again)
+	if again.Name != "claude-2" || again.ID == role.ID {
+		t.Errorf("kept again: %+v", again)
+	}
+	// The card gone, the sessions keep what they remember.
+	l.want(200, "web", "DELETE", "/v1/internal/roles/"+role.ID, nil, nil)
+	l.want(200, "agent-in:"+third, "GET", "/v1/internal/memory", nil, &mem)
+	if len(mem) != 2 {
+		t.Errorf("after the role: %+v", mem)
+	}
+	// No route makes a session a role's, or none's.
+	l.want(404, "web", "DELETE", "/v1/internal/sessions/"+third+"/role", nil, nil)
 }
 
 // A role keeps no effort and no mode, and its model only as a default; one is made from its
-// name and agent alone; 更新角色 takes the session's card, not what it runs; a persona goes into
+// name and agent alone; a session started from it and the card are apart; a persona goes into
 // the system prompt after the intro (otae, 2026-11-21).
 func TestRolePersona(t *testing.T) {
 	t.Parallel()
@@ -206,12 +236,11 @@ func TestRolePersona(t *testing.T) {
 	if !strings.Contains(text, "<role>\nonly sure findings\nverdict first\n</role>") {
 		t.Errorf("the system prompt:\n%s", text)
 	}
-	// 更新角色: the card comes back, the model does not; the role's name stays.
+	// Changed in the session, the card's stays; changed on the card, the session's stays.
 	l.want(200, "web", "PATCH", "/v1/internal/members/agent:"+two, map[string]any{"persona": "be kind"}, nil)
-	l.want(200, "web", "PATCH", "/v1/internal/roles/"+role.ID, map[string]any{"model": "sonnet"}, nil)
-	l.want(200, "web", "PATCH", "/v1/internal/roles/"+role.ID, api.RolePatch{Session: two}, &role)
-	if role.Persona != "be kind" || role.Model != "sonnet" || role.Name != "reviewer" {
-		t.Errorf("updated from its session: %+v", role)
+	l.want(200, "web", "PATCH", "/v1/internal/roles/"+role.ID, map[string]any{"model": "sonnet"}, &role)
+	if role.Persona != "only sure findings\nverdict first" || role.Model != "sonnet" || role.Name != "reviewer" {
+		t.Errorf("the card: %+v", role)
 	}
 	// Kept from a session: no effort comes with it (the field is gone), its persona does.
 	l.want(200, "web", "PATCH", "/v1/internal/members/claude", map[string]any{"persona": "leads"}, nil)

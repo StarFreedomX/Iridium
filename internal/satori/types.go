@@ -148,13 +148,15 @@ type Guild struct {
 // Message is a block of a session's transcript (id: its place, "<offset>.<index>"), something
 // said live (the same id once it is in the transcript), or an ask ("ask:<session>:<request>").
 type Message struct {
-	ID        string   `json:"id"`
-	Content   string   `json:"content"`
-	Channel   *Channel `json:"channel,omitempty"`
-	Guild     *Guild   `json:"guild,omitempty"`
-	User      *User    `json:"user,omitempty"`
-	CreatedAt int64    `json:"created_at,omitempty"`
-	UpdatedAt int64    `json:"updated_at,omitempty"`
+	ID      string   `json:"id"`
+	Content string   `json:"content"`
+	Channel *Channel `json:"channel,omitempty"`
+	Guild   *Guild   `json:"guild,omitempty"`
+	User    *User    `json:"user,omitempty"`
+	// Member: an agent author's name in the channel (docs/channels.md "称呼").
+	Member    *GuildMember `json:"member,omitempty"`
+	CreatedAt int64        `json:"created_at,omitempty"`
+	UpdatedAt int64        `json:"updated_at,omitempty"`
 	// Data: Iridium's own (Satori's _data): message.create's send result.
 	Data any `json:"_data,omitempty"`
 }

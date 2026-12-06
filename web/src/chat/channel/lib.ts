@@ -211,7 +211,7 @@ export function msgOf(m: ChannelMessage): Msg | undefined {
   const b = blockOf({ id: m.id, content: m.content, created_at: m.created_at });
   const u = m.user;
   const script = scriptOfUser(u?.id, m._data?.script);
-  const author: Author = script ? { kind: "script", name: script } : u?.id.startsWith(AGENT) ? { kind: "agent", session: u.id.slice(AGENT.length), nick: u.nick || u.name || "", name: u._data?.runs ?? u.name ?? "" } : !u || u.id === "iridium" ? { kind: "iridium" } : { kind: "person", id: u.id, name: u.name ?? "", ...(m._data?.device ? { device: m._data.device } : {}) };
+  const author: Author = script ? { kind: "script", name: script } : u?.id.startsWith(AGENT) ? { kind: "agent", session: u.id.slice(AGENT.length), nick: m.member?.nick || u.name || "", name: u._data?.runs ?? u.name ?? "" } : !u || u.id === "iridium" ? { kind: "iridium" } : { kind: "person", id: u.id, name: u.name ?? "", ...(m._data?.device ? { device: m._data.device } : {}) };
   // The message it answers: Satori's <quote id/> at its start.
   const q = /^<quote id="(\d+)"\s*\/>/.exec(m.content);
   const did = author.kind === "agent" ? didOf(m.content) : undefined;
@@ -416,8 +416,8 @@ export function insertWords(text: string, a: number, b: number, words: string): 
  *  <at id="agent:…"/>. */
 export const atWords = (call: string) => (call.startsWith(AGENT) ? `<at id="${call}"/>` : `@${call}`);
 
-/** What calls a member: an agent's call as the server gives it (ChannelMember.call), else what
- *  it is shown as. */
+/** What calls a member: an agent's call (its name in the channel, ChannelMember.nick; one with
+ *  none, its id "agent:<session>"), else what it is shown as. */
 export const callOf = (r: Pick<AgentRow, "nick" | "call">) => r.call || r.nick;
 
 /** The words that call nick (atWords) put into text over [a, b), as insertWords. */
@@ -442,7 +442,7 @@ export function quoteAt(m: Pick<Msg, "author">, mine: boolean, agents: Pick<Agen
 }
 
 /** A member as the @ list and the words that name it show it: an agent (nick: what it is shown
- *  as, its nick else its name; call: what calls it in the channel, ChannelMember.call); or
+ *  as, its name in the channel else its model's; call: what calls it there, callOf); or
  *  (person) a login or an app, its name as nick, its app (or 应用) as name, its avatar. */
 export type AgentRow = { session: string; member: string; agent: Agent; nick: string; call?: string; name: string; status: Status; on: Trigger[]; avatar?: string; person?: boolean };
 

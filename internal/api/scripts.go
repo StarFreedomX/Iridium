@@ -47,15 +47,13 @@ type MessageTrigger struct {
 }
 
 // ScriptBy is who made or changed a script, and when (At, ms): Member, a login "<app>/<login>"
-// or an agent "agent:<session>"; Name, what it goes by; an agent's Session, Nick, Model and
-// Role (its role's name).
+// or an agent "agent:<session>"; Name, what it goes by; an agent's Session, Nick and Model.
 type ScriptBy struct {
 	Member  string `json:"member,omitempty"`
 	Name    string `json:"name,omitempty"`
 	Session string `json:"session,omitempty"`
 	Nick    string `json:"nick,omitempty"`
 	Model   string `json:"model,omitempty"`
-	Role    string `json:"role,omitempty"`
 	At      int64  `json:"at"`
 }
 

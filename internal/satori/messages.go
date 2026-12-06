@@ -752,7 +752,7 @@ func (s *Service) amend(c Caller, st *api.SessionState, id, text string) (bool, 
 		return true, err
 	}
 	d := logData(now)
-	msg := Message{ID: strconv.FormatInt(now.Seq, 10), Content: s.logContent(now), User: s.authorOf(now, nil), CreatedAt: now.At, UpdatedAt: now.D.Edited, Data: d}
+	msg := Message{ID: strconv.FormatInt(now.Seq, 10), Content: s.logContent(now), User: s.authorOf(now, nil), Member: s.memberOf(now), CreatedAt: now.At, UpdatedAt: now.D.Edited, Data: d}
 	s.emit(st.Session, Event{Type: "message-updated", Message: &msg, User: msg.User}, nil, d.Kind)
 	acts.Amended(c, now)
 	return true, nil

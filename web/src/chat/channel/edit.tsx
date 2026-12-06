@@ -1,15 +1,15 @@
 // 编辑资料 (docs/next/group.md "改资料", "资料卡"; kumo, 2026-11-16: never a page of its own):
 // what a card turns into in its own popover (g-slide, back to the card at its top left), or what
 // pops out of a menu's item. An agent's: what it is called by, its intro, its persona (a page of
-// the popover: persona.tsx), its face, its background; the role it is kept as; what it chose to
-// remember. A channel's: its name in place of the nick, its face apart from its agents' (kumo,
+// the popover: persona.tsx), its face, its background; 存为角色; what it chose to remember. A channel's: its name in place of the nick, its face apart from its agents' (kumo,
 // 2026-11-16). Each is saved as it is changed. The face itself changes the face (docs/前端设计规范.md "点头像就是换头像"): a picture
 // chosen, cropped round as this panel's own avatar is (profile.tsx Crop). Yours (a person's):
 // SelfEdit, this panel's own profile (profile.tsx), in the same frame.
 import { useQueryClient } from "@tanstack/react-query";
 import { useQuery } from "../../api/query";
-import { ChevronLeft, LoaderCircle, Trash2 } from "lucide-react";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { Menu } from "@base-ui/react/menu";
+import { ChevronLeft, Contact, LoaderCircle, Plus, Trash2 } from "lucide-react";
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { api } from "../../api/client";
 import { type Agent, type Profile, type ProfilePatch } from "../../api/types.gen";
 import { asDataURL, FacePick, Field } from "../../facepick";
@@ -20,7 +20,7 @@ import { AvatarCrop, Crop, Profile as Own } from "../../profile";
 import { openChat } from "../../route";
 import { useCarried, useList } from "../../store";
 import { errText, toast } from "../../toast";
-import { agentName, cn, FaceChangeOver, IconKey, Tip } from "../../ui";
+import { cn, FaceChangeOver, IconKey, MENU_ITEM, MenuPortal, Tip } from "../../ui";
 import type { Editing } from "./editing";
 import { OnSection } from "./onedit";
 import { Face } from "./face";
@@ -147,13 +147,14 @@ export function EditBody({ editing, back, done }: { editing: Editing; back?: () 
             </Tip>
           </div>
           <Field
-            label={t(agent ? "channel.nick" : "profile.name")}
-            // An agent's own nick, none till it chooses one: its name meanwhile, as it is shown.
-            value={agent ? (p.nick ?? "") : name}
+            label={t("profile.name")}
+            // An agent's own name, none till it chooses one: what it is shown as meanwhile (its
+            // model's), faint (docs/channels.md "称呼").
+            value={agent ? (p.agentName ?? "") : name}
             placeholder={agent ? name : undefined}
             max={agent ? 32 : 80}
             bad={(v) => (agent ? (v && !validNick(v) ? t("channel.nickBad") : "") : !v.trim() ? " " : "")}
-            save={(v) => save(agent ? { nick: v } : { name: v.trim() })}
+            save={(v) => save(agent ? { name: v } : { name: v.trim() })}
             explain={memberError}
           />
           {agent && <PersonaRow value={p.persona} open={() => setPersona(true)} />}
@@ -168,7 +169,7 @@ export function EditBody({ editing, back, done }: { editing: Editing; back?: () 
             set={(v) => save({ avatar: v })}
             upload={chosen}
           />
-          {session && <RoleRow session={session} role={p.role} name={name || agentName(kind)} again={() => void qc.invalidateQueries({ queryKey: key })} channel={channel} />}
+          {session && <RoleRow session={session} channel={channel} />}
           {session && <OnSection channel={channel} session={session} />}
           {session && <Memories session={session} done={done} />}
         </>
@@ -197,41 +198,56 @@ export function SelfEdit({ back }: { back?: () => void }) {
 
 const KEY = "g-press flex h-7 shrink-0 items-center gap-1.5 rounded-md bg-fill px-2.5 text-sm hover:g-picked disabled:opacity-50 pointer-coarse:h-9";
 
-/** The role the session is kept as (docs/channels.md "角色"): none, 存为角色 (its card, model
- *  and effort kept to start sessions as); one, its name, 更新角色 (taken from the session
- *  again) and 移出角色 (the session no longer its; the role stays). */
-function RoleRow({ session, role, name, again, channel }: { session: string; role?: string; name: string; again: () => void; channel: string }) {
+/** 存为角色 (docs/channels.md "角色"; kumo, 2026-12-06: a role is a card to start sessions from,
+ *  no session is one's): the session's card, memory and what it runs copied onto a new role, or
+ *  onto one chosen (pressed twice: it is written over). The roles are asked for as the edit opens,
+ *  so the menu is whole as it opens. */
+function RoleRow({ session, channel }: { session: string; channel: string }) {
   const qc = useQueryClient();
-  const roles = useQuery({ queryKey: ["roles"], queryFn: api.roles, staleTime: 5_000, retry: false, enabled: !!role });
-  const [busy, setBusy] = useState("");
-  const run = (what: string, f: () => Promise<unknown>, said?: string) => () => {
-    setBusy(what);
-    void f()
+  const roles = useQuery({ queryKey: ["roles"], queryFn: api.roles, staleTime: 5_000, retry: false });
+  const [busy, setBusy] = useState(false);
+  const [armed, setArmed] = useState("");
+  const keep = (over?: string) => {
+    setBusy(true);
+    void api
+      .roleOf(session, over)
       .then(
-        () => (said && toast(said), again(), void qc.invalidateQueries({ queryKey: ["roles"] }), void qc.invalidateQueries({ queryKey: ["members", channel] })),
+        () => (toast(t("profile.roleSaved")), void qc.invalidateQueries({ queryKey: ["roles"] }), void qc.invalidateQueries({ queryKey: ["members", channel] })),
         (e) => toast(t("err.action"), { error: true, description: errText(e) }),
       )
-      .finally(() => setBusy(""));
+      .finally(() => setBusy(false));
   };
-  const key = (what: string, label: string, f: () => Promise<unknown>, said?: string): ReactNode => (
-    <button type="button" disabled={!!busy} onClick={run(what, f, said)} className={KEY}>
-      {busy === what && <LoaderCircle size={13} className="animate-spin" />}
-      {label}
-    </button>
-  );
+  const items: { id: string; label: string; sure?: string }[] = [
+    { id: "", label: t("profile.roleNew") },
+    ...(roles.data ?? []).map((r) => ({ id: r.id, label: r.name, sure: t("profile.roleOver", { name: r.name }) })),
+  ];
   return (
-    <div className="flex min-h-10 flex-wrap items-center justify-end gap-x-3 gap-y-1 py-1">
-      <span className="min-w-0 flex-1 truncate text-sm">{role ? t("profile.roleIs", { name: roles.data?.find((r) => r.id === role)?.name ?? name }) : t("profile.role")}</span>
-      <span className="flex shrink-0 items-center gap-1.5">
-        {role ? (
-          <>
-            {key("update", t("profile.roleUpdate"), () => api.patchRole(role, { session }), t("profile.roleUpdated"))}
-            {key("leave", t("profile.roleLeave"), () => api.roleLeave(session))}
-          </>
-        ) : (
-          key("save", t("profile.roleSave"), () => api.roleOf(session), t("profile.roleSaved"))
-        )}
-      </span>
+    <div className="flex min-h-10 items-center gap-3 py-1">
+      <span className="min-w-0 flex-1 truncate text-sm">{t("profile.role")}</span>
+      <Menu.Root onOpenChange={(o) => !o && setArmed("")}>
+        <Menu.Trigger disabled={busy} className={cn(KEY, "data-popup-open:g-picked")}>
+          {busy && <LoaderCircle size={13} className="animate-spin" />}
+          {t("profile.roleSave")}
+        </Menu.Trigger>
+        <MenuPortal>
+          <Menu.Positioner side="bottom" align="end" sideOffset={4} collisionPadding={8} className="z-50">
+            <Menu.Popup finalFocus={false} className="g-unfold glass thick float no-bar max-h-(--available-height) max-w-[calc(100vw-16px)] min-w-48 overflow-y-auto rounded-lg p-1.5 text-ink outline-none">
+              <div className="g-stagger flex flex-col">
+                {items.map((it, i) => {
+                  const red = !!it.sure && armed === it.id;
+                  const asks = !!it.sure && !red;
+                  return (
+                    <Menu.Item key={it.id || "new"} closeOnClick={!asks} onClick={asks ? () => setArmed(it.id) : () => keep(it.id || undefined)} style={{ "--i": i } as CSSProperties} className={cn(MENU_ITEM, red && "text-err")}>
+                      <span className={red ? "text-err" : "text-ink-2"}>{it.id ? <Contact size={15} /> : <Plus size={15} />}</span>
+                      <span className="min-w-0 truncate">{red ? it.sure : it.label}</span>
+                    </Menu.Item>
+                  );
+                })}
+              </div>
+            </Menu.Popup>
+          </Menu.Positioner>
+        </MenuPortal>
+      </Menu.Root>
     </div>
   );
 }

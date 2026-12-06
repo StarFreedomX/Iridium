@@ -4,7 +4,6 @@ package deliver
 
 import (
 	"slices"
-	"strconv"
 	"strings"
 	"unicode"
 
@@ -22,8 +21,8 @@ const MaxHops = 30
 // tool called: talk going round (thanks back and forth, asking again), paused as MaxHops is.
 const MaxIdle = 4
 
-// Agent is an agent of the channel: the session it is, what calls it there (Call, Calls: "@"
-// and it), and its subscriptions (On): what of the messages that name nobody wakes it (Fires).
+// Agent is an agent of the channel: the session it is, what calls it there (Call: "@" and its
+// name in the channel, docs/channels.md "称呼"), and its subscriptions (On): what of the messages that name nobody wakes it (Fires).
 // "@" and its user id (IDCall) calls it too.
 type Agent struct {
 	Session string
@@ -34,49 +33,6 @@ type Agent struct {
 // IDCall is the words that call an agent by its user id, "agent:<session>": as Satori's
 // <at id="agent:<session>"/> is written in words (satori.AtWords).
 func IDCall(session string) string { return "agent:" + session }
-
-// Named is an agent as it may be called (docs/channels.md "称呼"): its nick, the one it chose
-// ("" none), and its name, the one Iridium gives it (its role's, its model's).
-type Named struct{ Session, Nick, Name string }
-
-// Unique are the names agents (all of one Iridium, the earliest first) are called by there, in
-// their order (docs/inputs.md: a name is unique in the Iridium): its nick, else its name; one
-// another goes by already (any case), the earliest keeps it, the next is "<name>#2", "#3"…
-// Nicks come first: a name gives way to a nick. One with neither is "agent".
-func Unique(agents []Named) []string {
-	out := make([]string, len(agents))
-	taken := map[string]bool{strings.ToLower(AllMembers): true, strings.ToLower(AllAgents): true}
-	give := func(i int, n string) {
-		base, k := n, 1
-		for taken[strings.ToLower(n)] {
-			k++
-			n = base + "#" + strconv.Itoa(k)
-		}
-		taken[strings.ToLower(n)] = true
-		out[i] = n
-	}
-	for i, a := range agents {
-		if a.Nick != "" {
-			give(i, a.Nick)
-		}
-	}
-	for i, a := range agents {
-		if a.Nick == "" {
-			n := strings.TrimSpace(strings.Join(strings.Fields(a.Name), " "))
-			if !callable(n) {
-				n = "agent"
-			}
-			give(i, n)
-		}
-	}
-	return out
-}
-
-// callable: a name can be called by "@" and it: something, on one line, no markup in it, not
-// one of the names that call more than one.
-func callable(name string) bool {
-	return strings.TrimSpace(name) != "" && !strings.ContainsAny(name, "@<>`\n") && !Reserved(name)
-}
 
 // Called are the sessions of agents that text calls ("@" and an agent's Call, or its IDCall:
 // Mentions), each once, in the order named.

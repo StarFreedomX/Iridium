@@ -290,12 +290,15 @@ export interface SessionState extends Session {
    */
   next?: string;
   /**
-   * Nick, RoleName: the nick its agent chose and the name of the role it was started as, at the
-   * Iridium that runs it (docs/channels.md "称呼"): another that has it in a channel calls it
-   * by them (docs/link.md).
+   * AgentName: the name its agent chose, at the Iridium that runs it (docs/channels.md "称呼"):
+   * another that has it in a channel shows it by it (docs/link.md).
+   */
+  agentName?: string;
+  /**
+   * Nick: AgentName as an Iridium before 0.2.113 sends and reads it over a Link (docs/link.md):
+   * both are sent, and either read, till every linked one is 0.2.113 or later.
    */
   nick?: string;
-  roleName?: string;
 }
 /**
  * Ultracode is a Claude session's ultracode. On: asked for (what the switch shows); Active: asked
@@ -1717,7 +1720,8 @@ export interface PublicAnswer {
  * app's login "<app>/<login>", or all of an app's "<app>/*". An agent's: Session, the session
  * it is; Agent, its harness; Name, what it runs as now ("Claude Opus 5.5 High"), for people; Model,
  * the model's own id (claude-opus-5-5, mistral/deepseek-v4-1-flash-1017), Effort, its thinking
- * level, for agents; Nick, the nick it chose, the same in every channel ("" none); Status, its lamp; Cwd, Machine, where it runs. On: an
+ * level, for agents; Nick, its name in this channel (Satori's guild.member.nick: its own name
+ * unless it chose another here or Iridium gave it "<name>-2"; "" while it has none); Status, its lamp; Cwd, Machine, where it runs. On: an
  * agent's subscriptions (Trigger), what wakes it beside what names it. What an agent writes in a turn
  * a channel called is said in that channel. Seen: the number of the last message the agent was
  * given.
@@ -1731,13 +1735,10 @@ export interface ChannelMember {
   effort?: string;
   nick?: string;
   /**
-   * Shown, Call: an agent's, what it is shown as (its nick, else its name: its role's, its
-   * model's) and what calls it in the channel ("@" and it: its nick, its name where no other
-   * agent there goes by it, else its user id "agent:<session>", written <at id/>;
-   * docs/channels.md "称呼").
+   * Shown: an agent's, what it is shown as: Nick, else its model's name, else its kind's
+   * (docs/channels.md "称呼").
    */
   shown?: string;
-  call?: string;
   on?: Trigger[];
   seen?: number /* int64 */;
   status?: Status;
@@ -1748,11 +1749,9 @@ export interface ChannelMember {
    */
   iridium?: string;
   /**
-   * Its card (Profile): Avatar where it is an emoji or a colour; Role, the role its session was
-   * started as.
+   * Its card (Profile): Avatar where it is an emoji or a colour.
    */
   avatar?: string;
-  role?: string;
 }
 /**
  * ChannelMembers are a channel's members: Channel, its id.
@@ -2575,13 +2574,12 @@ export interface ServerLink {
 }
 /**
  * ServerLinkOffer is an agent offered to B: a login of this Iridium's app there (Login: its ID
- * there), answered here by a kept role (Role: its ID or name) or else a kind of agent, working
+ * there), answered here by a kind of agent (never a role: kumo, 2026-12-06), working
  * in Cwd ("" the channel's own folder). State, how the login stands at B: "ok" approved,
  * "pending" waiting for a person there, "" not asked yet, else why it failed.
  */
 export interface ServerLinkOffer {
   login: string;
-  role?: string;
   agent?: Agent;
   cwd?: string;
   state?: string;
@@ -2612,34 +2610,33 @@ export const CardKindChannel = "channel";
 export type CardKind = typeof CardKindAgent | typeof CardKindPerson | typeof CardKindApp | typeof CardKindChannel;
 /**
  * Profile is the card of a member or of a channel. ID: an agent's member ("agent:<session>"), a
- * person's or an app's user id, a channel's id. Name: what it is shown as (an agent's nick, else
- * the name Iridium gives it; a login's name, a channel's name). Nick: an agent's own nick, ""
- * till it chooses one (kumo, 2026-12-06). Avatar: where the image is fetched ("/v1/…"), or an emoji,
+ * person's or an app's user id, a channel's id. Name: what it is shown as (an agent's own name,
+ * else its model's or its kind's; a login's name, a channel's name). AgentName: an agent's own
+ * name, "" till it chooses one (docs/channels.md "称呼", kumo, 2026-12-06). Avatar: where the image is fetched ("/v1/…"), or an emoji,
  * or a colour ("#2f4f6f"); "" none. No background: its card's banner is its face's colours
  * (kumo, 2026-11-25). Persona: an agent's own words on how it works,
- * in its system prompt (otae, 2026-11-21). Model: what an agent runs as. Role:
- * the role its session was started as.
+ * in its system prompt (otae, 2026-11-21). Model: what an agent runs as. No
+ * role: a role is a card to start sessions from, none's identity (kumo, 2026-12-06).
  */
 export interface Profile {
   id: string;
   kind: string;
   name?: string;
-  nick?: string;
+  agentName?: string;
   persona?: string;
   avatar?: string;
   session?: string;
   agent?: Agent;
   model?: string;
   status?: Status;
-  role?: string;
   /**
    * Mine: the caller may change it.
    */
   mine?: boolean;
 }
 /**
- * ProfilePatch changes a profile; a nil field stays. Nick and Name are the same thing (an
- * agent's is its nick, a channel's its name). Avatar: an image (a data: URL or
+ * ProfilePatch changes a profile; a nil field stays. Name: an agent's own name, a channel's name;
+ * Nick the same (an agent's name was its nick before 0.2.113). Avatar: an image (a data: URL or
  * base64; for the host's own ir, a file's path), an emoji, a colour ("#2f4f6f"), or "" for none.
  * Persona: an agent's alone.
  */
@@ -2777,8 +2774,8 @@ export interface MemberCard extends Profile {
   said?: RecallHit[];
 }
 /**
- * Role is an agent kept to start sessions as: its name (the nick its sessions take), what it
- * runs (Agent, its default Model and dsh's Preset), its card (Persona, Avatar as
+ * Role is a card kept to start sessions from (docs/channels.md "角色"): its name (its own, never
+ * its sessions'), what it runs (Agent, its default Model and dsh's Preset), its card (Persona, Avatar as
  * Profile's; no intro: what it does each of its sessions writes, otae, 2026-11-23). ModelName: the model as shown. No effort and no mode: they are the
  * task's, chosen as a session starts (otae, 2026-11-21).
  */
@@ -2810,16 +2807,17 @@ export interface HostPersona {
   from?: string;
 }
 /**
- * NewRole keeps a role: from Session (its agent, model, preset and card as they are now; the
- * session is the role's from then on), else from the fields given (Name and Agent at least).
+ * NewRole keeps a role (存为角色): from Session (its agent, model, preset, card and memory as they
+ * are now: copies; the session is none of the role's), else from the fields given (Name and
+ * Agent at least). Over: the role (its ID or name) the session is kept as in place of what it
+ * was (its name kept unless Name is given); "" a new one.
  */
 export interface NewRole extends Role {
   session?: string;
+  over?: string;
 }
 /**
- * RolePatch changes a role; a nil field stays. Avatar as ProfilePatch's. Session: take the card
- * from this session, as it is now (its persona and face; not its nick, model or preset: those
- * change here alone).
+ * RolePatch changes a role; a nil field stays. Avatar as ProfilePatch's.
  */
 export interface RolePatch {
   name?: string;
@@ -2828,7 +2826,6 @@ export interface RolePatch {
   persona?: string;
   avatar?: string;
   sort?: number /* float64 */;
-  session?: string;
 }
 
 //////////
@@ -2882,8 +2879,7 @@ export interface MessageTrigger {
 }
 /**
  * ScriptBy is who made or changed a script, and when (At, ms): Member, a login "<app>/<login>"
- * or an agent "agent:<session>"; Name, what it goes by; an agent's Session, Nick, Model and
- * Role (its role's name).
+ * or an agent "agent:<session>"; Name, what it goes by; an agent's Session, Nick and Model.
  */
 export interface ScriptBy {
   member?: string;
@@ -2891,7 +2887,6 @@ export interface ScriptBy {
   session?: string;
   nick?: string;
   model?: string;
-  role?: string;
   at: number /* int64 */;
 }
 /**

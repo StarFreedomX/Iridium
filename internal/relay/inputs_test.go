@@ -34,7 +34,7 @@ func (g *rig) withFacts(ids ...string) facts {
 	g.ss.mu.Lock()
 	defer g.ss.mu.Unlock()
 	for _, id := range ids {
-		f.self[id] = SessionFacts{Self: assemble.Self{Session: id, Name: id, Nick: id, IR: true}, Model: "m"}
+		f.self[id] = SessionFacts{Self: assemble.Self{Session: id, Name: id, IR: true}, Model: "m"}
 		g.ss.states[id].Live = true
 	}
 	g.r.facts = f
@@ -135,10 +135,10 @@ func TestIridiumWords(t *testing.T) {
 		t.Errorf("a new one told something:\n%s", got)
 	}
 	s := f.self["a"]
-	s.Role, s.Self.Persona = "reviewer", "short answers"
+	s.Self.Persona = "short answers"
 	f.self["a"] = s
 	got := g.call("c1", "a", "two")
-	if !strings.HasPrefix(got, "<iridium>\n") || !strings.Contains(got, "reviewer") || !strings.Contains(got, "short answers") || !strings.Contains(got, "</iridium>\n<channel ") {
+	if !strings.HasPrefix(got, "<iridium>\n") || !strings.Contains(got, "short answers") || !strings.Contains(got, "</iridium>\n<channel ") {
 		t.Errorf("changed:\n%s", got)
 	}
 	if got := g.call("c1", "a", "three"); strings.Contains(got, "<iridium>") {
@@ -183,6 +183,24 @@ func TestMentions(t *testing.T) {
 		if err := send(text); !errors.Is(err, ErrNoMention) || !strings.Contains(err.Error(), "a, b") {
 			t.Errorf("%s: %v", text, err)
 		}
+	}
+	// Two shown by one name (no name of their own yet, one model): <at name/> of it is refused,
+	// naming both (docs/channels.md "称呼").
+	g.channel("c2", 0, "a")
+	for _, id := range []string{"d", "e"} {
+		g.session(id, 0)
+		if _, err := g.log.Join("c2", id, nil, ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	shown := g.log.ShownIn("c2", "d")
+	if shown == "" || shown != g.log.ShownIn("c2", "e") {
+		t.Fatalf("shown: %q %q", shown, g.log.ShownIn("c2", "e"))
+	}
+	p := person("c2", `<at name="`+shown+`"/> which?`)
+	p.Session, p.Member, p.By = "a", "agent:a", "agent:a"
+	if _, err := g.r.Post(context.Background(), p); !errors.Is(err, ErrNoMention) || !strings.Contains(err.Error(), "agent:d") || !strings.Contains(err.Error(), "agent:e") {
+		t.Errorf("one name, two members: %v", err)
 	}
 	// A plain @ in its reply: no one called; its next input says so.
 	n := len(g.ss.given("b"))
@@ -238,7 +256,7 @@ func TestAcrossIridiums(t *testing.T) {
 		keep()
 	}
 	s := f.self["a"]
-	s.Role = "reviewer"
+	s.Self.Persona = "a reviewer"
 	f.self["a"] = s
 	words, keep := g.r.IridiumFor("a", true)
 	if !strings.HasPrefix(words, "<iridium>\n") || !strings.Contains(words, "reviewer") {

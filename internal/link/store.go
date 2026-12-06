@@ -29,11 +29,10 @@ import (
 const FileName = "links.json"
 
 // Offer is one agent offered to B: a login of this Iridium's app there (its ID there, its name
-// too), and what answers to it here: a kept role (its ID or name), or else a kind of agent. A
-// member of B's channel is a session of it here, made as B adds it (docs/link.md "会话接口").
+// too), and the kind of agent that answers to it here (never a role: kumo, 2026-12-06). A member
+// of B's channel is a session of it here, made as B adds it (docs/link.md "会话接口").
 type Offer struct {
 	Login string    `json:"login"`
-	Role  string    `json:"role,omitempty"`
 	Agent api.Agent `json:"agent,omitempty"`
 	// Cwd: where its sessions work; "" this computer's scratch folder.
 	Cwd string `json:"cwd,omitempty"`
@@ -108,19 +107,16 @@ func Check(n NewLink) (Link, error) {
 	seen := map[string]bool{}
 	var offered []Offer
 	for _, x := range n.Offered {
-		o := Offer{Login: x.Login, Role: x.Role, Agent: x.Agent, Cwd: x.Cwd}
+		o := Offer{Login: x.Login, Agent: x.Agent, Cwd: x.Cwd}
 		o.Login = strings.TrimSpace(o.Login)
-		if o.Login == "" {
-			o.Login = strings.TrimSpace(o.Role)
-		}
 		if o.Login == "" {
 			o.Login = string(o.Agent)
 		}
 		if !ValidLogin(o.Login) {
 			return Link{}, bad("offered login %q: 1 to 64 characters, no / and no control characters", o.Login)
 		}
-		if o.Role == "" && o.Agent == "" {
-			return Link{}, bad("offered login %s: a role or an agent", o.Login)
+		if o.Agent == "" {
+			return Link{}, bad("offered login %s: a kind of agent (claude, codex…); roles are not offered", o.Login)
 		}
 		if seen[o.Login] {
 			return Link{}, bad("offered login %s twice", o.Login)
@@ -168,6 +164,10 @@ func load(path string) ([]Link, error) {
 	if err := json.Unmarshal(b, &f); err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
+	// An offer of a role kept before 0.2.113 (no kind of agent): offered no more.
+	for i := range f.Links {
+		f.Links[i].Offered = slices.DeleteFunc(f.Links[i].Offered, func(o Offer) bool { return o.Agent == "" })
+	}
 	return f.Links, nil
 }
 
@@ -208,7 +208,7 @@ func (l Link) view() View {
 		}
 	}
 	for _, o := range l.Offered {
-		v.Offered = append(v.Offered, OfferState{Login: o.Login, Role: o.Role, Agent: o.Agent, Cwd: o.Cwd})
+		v.Offered = append(v.Offered, OfferState{Login: o.Login, Agent: o.Agent, Cwd: o.Cwd})
 	}
 	return v
 }

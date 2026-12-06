@@ -62,7 +62,7 @@ func TestGuestRoute(t *testing.T) {
 	l.s.st.Assign(w.b, g, true)
 	var st api.GuestState
 	l.want(200, "socket", "PUT", path, api.SetGuest{Guest: true, Guilds: []int64{g, g}, Channels: []string{w.a, w.a}}, &st)
-	if len(st.Channels) != 1 || len(st.Guilds) != 1 || len(st.Warn) != 2 || st.Warn[0].Mode != "auto" || st.Warn[0].Agent != api.AgentClaude || st.Warn[0].Channel != w.a || st.Warn[0].Nick != l.s.ch.Nick(w.helperA) || st.Warn[1].Channel != w.b {
+	if len(st.Channels) != 1 || len(st.Guilds) != 1 || len(st.Warn) != 2 || st.Warn[0].Mode != "auto" || st.Warn[0].Agent != api.AgentClaude || st.Warn[0].Channel != w.a || st.Warn[0].Nick != l.s.ch.Name(w.helperA) || st.Warn[1].Channel != w.b {
 		t.Fatalf("A by itself and B's group, their agents unattended (Claude's auto): %+v", st)
 	}
 	for _, bad := range [][]string{{w.helperA}, {"nosuch"}, {w.otherAgent}, {w.b}, {w.c}} {
@@ -261,7 +261,7 @@ func TestGuestAnswers(t *testing.T) {
 	t.Parallel()
 	w := newAccessWorld(t)
 	l := w.l
-	nick := l.s.ch.Nick(w.helperA)
+	nick := l.s.ch.Name(w.helperA)
 	ask := func(k byte, text string) api.Ask {
 		t.Helper()
 		if code := w.sat(k, "message.create", map[string]any{"channel_id": w.a, "content": "@" + nick + " " + text}, nil); code != 200 {
@@ -700,10 +700,10 @@ func TestGuestEvents(t *testing.T) {
 		t.Fatalf("READY: %d %v", op, err)
 	}
 	// An agent of A and of B both at work for B, asking there: told in B, not in A.
-	nickB := l.s.ch.Nick(w.helperB)
+	nickB := l.s.ch.Name(w.helperB)
 	l.want(200, "socket", "POST", "/v1/internal/channels/"+w.b+"/members", api.NewMember{Session: w.helperA}, nil)
 	w.sat('H', "message.create", map[string]any{"channel_id": w.b, "content": "secret for B"}, nil)
-	w.sat('H', "message.create", map[string]any{"channel_id": w.b, "content": "@" + l.s.ch.Nick(w.helperA) + " please ASK"}, nil)
+	w.sat('H', "message.create", map[string]any{"channel_id": w.b, "content": "@" + l.s.ch.Name(w.helperA) + " please ASK"}, nil)
 	_ = nickB
 	for end := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
 		if st, err := l.s.m.State(w.helperA); err == nil && len(st.Asks) > 0 {
@@ -771,7 +771,7 @@ func TestGuestDrafts(t *testing.T) {
 		defer mu.Unlock()
 		return text.String()
 	}
-	nick := "@" + l.s.ch.Nick(w.helperA)
+	nick := "@" + l.s.ch.Name(w.helperA)
 	saidIn := func(k byte, ch, words string) {
 		t.Helper()
 		if code := w.sat(k, "message.create", map[string]any{"channel_id": ch, "content": nick + " " + words}, nil); code != 200 {
@@ -869,9 +869,9 @@ func TestGuestNeedsStream(t *testing.T) {
 	if code, _ := w.do('H', "POST", "/v1/internal/pair", []byte(`{"name":"newbot"}`), ""); code != 200 {
 		t.Fatalf("pair: %d", code)
 	}
-	w.sat('H', "message.create", map[string]any{"channel_id": w.c, "content": "@" + l.s.ch.Nick(w.helperC) + " please QUESTION"}, nil)
+	w.sat('H', "message.create", map[string]any{"channel_id": w.c, "content": "@" + l.s.ch.Name(w.helperC) + " please QUESTION"}, nil)
 	// Its own.
-	w.sat('B', "message.create", map[string]any{"channel_id": w.a, "content": "@" + l.s.ch.Nick(w.helperA) + " please QUESTION"}, nil)
+	w.sat('B', "message.create", map[string]any{"channel_id": w.a, "content": "@" + l.s.ch.Name(w.helperA) + " please QUESTION"}, nil)
 	for {
 		var body satori.State
 		op, err := ws.read(&body)

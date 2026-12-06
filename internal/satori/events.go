@@ -204,7 +204,7 @@ func (s *Service) AskOver(session, request string, chs []string) {
 			continue
 		}
 		ss := s.channelSession(ch)
-		lm := Message{ID: strconv.FormatInt(l.Seq, 10), Content: s.logContent(l), User: s.authorOf(l, nil), CreatedAt: l.At, UpdatedAt: time.Now().UnixMilli(), Data: logData(l)}
+		lm := Message{ID: strconv.FormatInt(l.Seq, 10), Content: s.logContent(l), User: s.authorOf(l, nil), Member: s.memberOf(l), CreatedAt: l.At, UpdatedAt: time.Now().UnixMilli(), Data: logData(l)}
 		s.emitTo(toLive, false, ss, "", Event{Type: "message-updated", Message: &lm, User: lm.User}, nil, "ask", "")
 	}
 }

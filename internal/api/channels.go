@@ -6,7 +6,8 @@ import "encoding/json"
 // app's login "<app>/<login>", or all of an app's "<app>/*". An agent's: Session, the session
 // it is; Agent, its harness; Name, what it runs as now ("Claude Opus 5.5 High"), for people; Model,
 // the model's own id (claude-opus-5-5, mistral/deepseek-v4-1-flash-1017), Effort, its thinking
-// level, for agents; Nick, the nick it chose, the same in every channel ("" none); Status, its lamp; Cwd, Machine, where it runs. On: an
+// level, for agents; Nick, its name in this channel (Satori's guild.member.nick: its own name
+// unless it chose another here or Iridium gave it "<name>-2"; "" while it has none); Status, its lamp; Cwd, Machine, where it runs. On: an
 // agent's subscriptions (Trigger), what wakes it beside what names it. What an agent writes in a turn
 // a channel called is said in that channel. Seen: the number of the last message the agent was
 // given.
@@ -18,12 +19,9 @@ type ChannelMember struct {
 	Model   string `json:"model,omitempty"`
 	Effort  string `json:"effort,omitempty"`
 	Nick    string `json:"nick,omitempty"`
-	// Shown, Call: an agent's, what it is shown as (its nick, else its name: its role's, its
-	// model's) and what calls it in the channel ("@" and it: its nick, its name where no other
-	// agent there goes by it, else its user id "agent:<session>", written <at id/>;
-	// docs/channels.md "称呼").
+	// Shown: an agent's, what it is shown as: Nick, else its model's name, else its kind's
+	// (docs/channels.md "称呼").
 	Shown   string    `json:"shown,omitempty"`
-	Call    string    `json:"call,omitempty"`
 	On      []Trigger `json:"on,omitempty"`
 	Seen    int64     `json:"seen,omitempty"`
 	Status  Status    `json:"status,omitempty"`
@@ -31,10 +29,8 @@ type ChannelMember struct {
 	Machine string    `json:"machine,omitempty"`
 	// Iridium: another Iridium runs it (an app here): Cwd is a folder there.
 	Iridium string `json:"iridium,omitempty"`
-	// Its card (Profile): Avatar where it is an emoji or a colour; Role, the role its session was
-	// started as.
+	// Its card (Profile): Avatar where it is an emoji or a colour.
 	Avatar string `json:"avatar,omitempty"`
-	Role   string `json:"role,omitempty"`
 }
 
 // ChannelMembers are a channel's members: Channel, its id.

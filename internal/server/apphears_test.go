@@ -40,7 +40,7 @@ func TestAppHearsItsChannels(t *testing.T) {
 		t.Fatalf("send: %d", code)
 	}
 	agent := l.agentOf(room)
-	nick := l.s.ch.Nick(agent)
+	nick := l.s.ch.Name(agent)
 	if nick == "" {
 		t.Fatalf("the room's agent has no nick")
 	}
