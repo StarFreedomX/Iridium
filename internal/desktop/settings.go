@@ -67,11 +67,22 @@ func Join(t Terms) error {
 	_, err := updateConfig(func(c *Config) {
 		for _, a := range t.Addrs {
 			s := t.server(a)
-			if c.server(a) == nil {
+			fresh := c.server(a) == nil
+			if fresh {
 				c.Servers = append(c.Servers, Server{URL: a})
 			}
 			e := c.server(a)
-			e.Off, e.NoShell, e.Roots, e.Proxy = false, s.NoShell, s.Roots, s.Proxy
+			given := func(k string) bool { return fresh || !slices.Contains(t.Unset, k) }
+			e.Off = false
+			if given("shell") {
+				e.NoShell = s.NoShell
+			}
+			if given("roots") {
+				e.Roots = s.Roots
+			}
+			if given("proxy") {
+				e.Proxy = s.Proxy
+			}
 			e.Code, e.Card, e.Asked = t.Code, t.Card, time.Now().UnixMilli()
 			if t.Name != "" {
 				e.Computer = t.Name

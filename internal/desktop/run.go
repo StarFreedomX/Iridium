@@ -23,6 +23,9 @@ type Terms struct {
 	Proxy   bool     // fetch iridium through them (Server.Proxy)
 	Code    string   // a join code to come in by (Server.Code)
 	Card    bool     // no code: pair by a card there (Server.Card)
+	// Unset: of "roots", "shell", "proxy", the ones not given: an entry there already keeps its
+	// own (a join run again to rename it widened its folders to all, test instance, 2026-12-07).
+	Unset []string
 }
 
 // ParseTerms makes Terms of the flags' words: addresses normalized, folders made absolute.

@@ -106,6 +106,13 @@ func computerJoin(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "iridium computer join: %v\n", err)
 		return 2
 	}
+	set := map[string]bool{}
+	fs.Visit(func(f *flag.Flag) { set[f.Name] = true })
+	for k, f := range map[string]string{"roots": "roots", "shell": "no-shell", "proxy": "proxy"} {
+		if !set[f] {
+			t.Unset = append(t.Unset, k)
+		}
+	}
 	a := t.Addrs[0]
 	paired := desktop.Paired(a)
 	t.Proxy, t.Card = *proxy, !paired
