@@ -12,6 +12,8 @@ import (
 	"errors"
 	"net"
 	"os"
+	"strconv"
+	"strings"
 	"sync"
 	"time"
 )
@@ -178,4 +180,55 @@ func closeAll(fs []*os.File) {
 	for _, f := range fs {
 		f.Close()
 	}
+}
+
+// NextEnv names a file where a daemon that hands its sockets to another process (Windows: a
+// process of its own, Spawn) writes "<its pid> <the new one's pid>": the runtime that started it
+// (internal/desktop) takes the new one over instead of starting another, which would find the
+// sockets and the daemon's lock taken.
+const NextEnv = "IRIDIUM_SERVER_NEXT"
+
+// nextPath is NextEnv as this process was started with, taken out of its environment: what the
+// daemon starts (agents, their shells) does not carry it; the process it hands over to does
+// (WithNext).
+var nextPath = func() string {
+	p := os.Getenv(NextEnv)
+	if p != "" {
+		os.Unsetenv(NextEnv)
+	}
+	return p
+}()
+
+// WithNext is env with NextEnv as this process was started with, if it was: for the process it
+// hands over to.
+func WithNext(env []string) []string {
+	env = without(env, NextEnv)
+	if nextPath == "" {
+		return env
+	}
+	return append(env, NextEnv+"="+nextPath)
+}
+
+// TellNext writes that this process handed over to process next (NextEnv), if it is asked to.
+func TellNext(next int) error {
+	if nextPath == "" {
+		return nil
+	}
+	return os.WriteFile(nextPath, []byte(strconv.Itoa(os.Getpid())+" "+strconv.Itoa(next)+"\n"), 0o600)
+}
+
+// ReadNext is the process that process from handed over to, as written at path (TellNext); 0 if
+// none. What it read is removed.
+func ReadNext(path string, from int) int {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return 0
+	}
+	f := strings.Fields(string(b))
+	if len(f) != 2 || f[0] != strconv.Itoa(from) {
+		return 0
+	}
+	_ = os.Remove(path)
+	next, _ := strconv.Atoi(f[1])
+	return next
 }

@@ -76,6 +76,7 @@ const ownDone = "moved:own"
 // does not (the report says which, and an error is given), or any error, the database is as it
 // was, and the next start tries again.
 func (s *Store) MoveOwn(d OwnDefaults, newID func() string, info func(session string) OwnInfo) (*OwnReport, error) {
+	defer s.msgs.changedAll()
 	if s.Kept(ownDone) != "" {
 		return nil, nil
 	}
@@ -811,6 +812,7 @@ const greetedDone = "dropped:greeted"
 // Once, after the move; the database is copied beside itself first (<its file>.greeted.bak).
 // n: how many were removed.
 func (s *Store) DropGreeted() (n int, err error) {
+	defer s.msgs.changedAll()
 	moved, _ := strconv.ParseInt(s.Kept(ownDone), 10, 64)
 	if moved == 0 || s.Kept(greetedDone) != "" {
 		return 0, nil

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -227,5 +228,91 @@ func TestListedTimeAfterRestart(t *testing.T) {
 	}
 	if row.UpdatedAt > before.UpdatedAt {
 		t.Fatalf("taken up as activity: %d, was %d", row.UpdatedAt, before.UpdatedAt)
+	}
+}
+
+// The list a daemon serves first has the sessions that ended before it as they were: their
+// titles and last words, though their records are read only after it serves (Manager.Start).
+// Read before it served, 600 records took most of a minute of a restart (2026-12-05).
+func TestEndedListedAsTheyWereAfterRestart(t *testing.T) {
+	t.Parallel()
+	r := newRig(t, nil)
+	id, _ := r.m.Create(context.Background(), api.NewSession{Cwd: r.cwd, Text: "first"}, "网页")
+	r.waitState(id, "the reply", func(s *api.SessionState) bool { return s.Status == api.StatusIdle && said(s, "ok: first") })
+	if err := r.m.Stop(context.Background(), id); err != nil {
+		t.Fatal(err)
+	}
+	r.waitState(id, "its agent stopped", func(s *api.SessionState) bool { return !s.Live })
+	before := r.row(id)
+	if before.Last == nil {
+		t.Fatalf("no last words before the restart: %+v", before)
+	}
+	r.m.Close()
+	// What said.json keeps, marked: listed so, it was listed from there, not from its record
+	// read again (of the same size, it is not read again at all).
+	path := filepath.Join(r.cfg.StatePath(), "hold", id, fileSaid)
+	var sm saidMeta
+	if b, err := os.ReadFile(path); err != nil || json.Unmarshal(b, &sm) != nil || sm.Last == nil {
+		t.Fatalf("no said.json as it ended: %v %+v", err, sm)
+	}
+	sm.Last.Text = "kept: " + sm.Last.Text
+	if err := writeJSON(path, sm); err != nil {
+		t.Fatal(err)
+	}
+	r.start(r.options())
+	var l []api.Session
+	if err := json.Unmarshal(r.hub.Get("list"), &l); err != nil {
+		t.Fatal(err)
+	}
+	i := slices.IndexFunc(l, func(s api.Session) bool { return s.ID == id })
+	if i < 0 {
+		t.Fatalf("not in the first list: %d rows", len(l))
+	}
+	// Listed by its last words' time (TestListedTimeAfterRestart), not the restart's.
+	if got := l[i]; got.Title != before.Title || got.Last == nil || got.Last.Text != sm.Last.Text ||
+		got.UpdatedAt < got.Last.At || got.UpdatedAt > before.UpdatedAt {
+		t.Fatalf("first listed as %+v, was %+v", got, before)
+	}
+}
+
+// A session started before this daemon read the record of how it had ended (readEnded) is not
+// read as ended: what it notes of an ended one (said.json, hidden) is not so of one that runs.
+func TestStartedBeforeItsEndedRecordIsRead(t *testing.T) {
+	t.Parallel()
+	r := newRig(t, nil)
+	id, _ := r.m.Create(context.Background(), api.NewSession{Cwd: r.cwd, Text: "first"}, "网页")
+	r.waitState(id, "the reply", func(s *api.SessionState) bool { return s.Status == api.StatusIdle && said(s, "ok: first") })
+	if err := r.m.Stop(context.Background(), id); err != nil {
+		t.Fatal(err)
+	}
+	r.waitState(id, "its agent stopped", func(s *api.SessionState) bool { return !s.Live })
+	r.m.Close()
+	// Gone: written again only if its record is read as ended.
+	path := filepath.Join(r.cfg.StatePath(), "hold", id, fileSaid)
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	o := r.options()
+	started := make(chan struct{})
+	o.beforeEndedRead = func(h *Hosted) {
+		if h.id != id {
+			return
+		}
+		// Started by the person before its record is read.
+		if err := h.start(context.Background()); err != nil {
+			t.Error(err)
+		}
+		close(started)
+	}
+	r.start(o)
+	select {
+	case <-started:
+	case <-time.After(10 * time.Second):
+		t.Fatal("its ended record never came to")
+	}
+	r.waitState(id, "its agent running", func(s *api.SessionState) bool { return s.Live })
+	r.m.Close() // readEnded done
+	if _, err := os.Stat(path); err == nil {
+		t.Fatal("read as ended while it ran: said.json written")
 	}
 }

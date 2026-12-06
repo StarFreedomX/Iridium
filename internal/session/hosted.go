@@ -35,6 +35,7 @@ const (
 	filePrompt = "system-prompt.md" // appended to the agent's system prompt
 	fileStop   = "stop"             // the daemon asked the agent to stop: its exit is no crash
 	fileSeen   = "seen.json"        // seenMeta: how far the daemon had read the agent's output
+	fileSaid   = "said.json"        // saidMeta: its title and last words, as its record said them
 )
 
 type meta struct {
@@ -472,13 +473,19 @@ func (h *Hosted) adopt() error {
 	}
 	h.proc = pm.Proc
 	h.via.Store(pm.Via)
+	// Ended (its holder said so) before its unit is asked after: most an earlier daemon hosted
+	// have, and asking systemd of each took seconds of a restart (2026-12-05).
+	e, _ := hold.ReadExit(h.dir)
+	if e != nil {
+		h.ended(e, true)
+		return nil
+	}
 	st, err := h.launcher().State(h.m.ctx, h.unit)
 	if err != nil {
 		return err
 	}
-	e, _ := hold.ReadExit(h.dir)
-	if !st.Exists || e != nil {
-		h.ended(e)
+	if !st.Exists {
+		h.ended(e, true)
 		return nil
 	}
 	in := hold.NewInput(h.dir)
@@ -645,13 +652,14 @@ func (h *Hosted) exited(proc int, e *hold.Exit) {
 		in.Close()
 	}
 	h.drv.Detach()
-	h.ended(e)
+	h.ended(e, false)
 	h.logf("agent process %d ended: %s", proc, describe(e))
 }
 
 // ended sets the state of a session whose agent is not running; e: how it ended, if known. An
-// end the daemon did not ask for, other than a clean exit, is an error.
-func (h *Hosted) ended(e *hold.Exit) {
+// end the daemon did not ask for, other than a clean exit, is an error. boot: found ended as
+// this daemon takes up what an earlier one hosted (adopt), not seen ending by this one.
+func (h *Hosted) ended(e *hold.Exit, boot bool) {
 	_, err := os.Stat(filepath.Join(h.dir, fileStop))
 	h.mu.Lock()
 	asked := h.stopAsked || err == nil
@@ -686,9 +694,14 @@ func (h *Hosted) ended(e *hold.Exit) {
 	if !restarting {
 		h.pause()
 	}
-	h.readTranscript()
-	h.endedHidden()
-	h.publish()
+	if boot {
+		// Ended before this daemon: its record read after the daemon serves (Manager.Start),
+		// listed meanwhile as it was last (said.json).
+		h.loadSaid()
+		h.m.endedBefore(h)
+	} else {
+		h.endedRead(true)
+	}
 	if errText != "" {
 		h.m.notify(Notice{Session: h.id, Kind: NoticeError, Text: errText})
 	}
@@ -1135,7 +1148,10 @@ func (h *Hosted) transcript() *transcript.File {
 
 // readTranscript notes how far the transcript goes, and what was last said: when it grew, the
 // page fetches what came after its end.
-func (h *Hosted) readTranscript() {
+func (h *Hosted) readTranscript() { h.readRecord(true) }
+
+// readRecord is readTranscript; list: the list is asked to be built again when it grew.
+func (h *Hosted) readRecord(list bool) {
 	f := h.transcript()
 	if f == nil {
 		return
@@ -1182,7 +1198,65 @@ func (h *Hosted) readTranscript() {
 		h.mu.Unlock()
 	}
 	h.publish()
-	h.m.publishList()
+	if list {
+		h.m.publishList()
+	}
+}
+
+// endedRead is what an ended session's record says read (list: as readRecord), it noted as
+// seen if archived, its state told, and what it said kept for the next daemon's list.
+func (h *Hosted) endedRead(list bool) {
+	h.readRecord(list)
+	h.endedHidden()
+	h.publish()
+	h.saveSaid()
+}
+
+// readEndedBefore is endedRead for a session found ended as this daemon began (readEnded),
+// unless it was started since: a live one's record is its own to read, and what an ended one
+// notes (hidden, said.json) is not so of it. Its start waits for the read.
+func (h *Hosted) readEndedBefore() {
+	h.startMu.Lock()
+	defer h.startMu.Unlock()
+	if h.isLive() {
+		return
+	}
+	h.endedRead(false)
+}
+
+// saidMeta: a session's title and last words as its record said them, its record's size then;
+// kept as it ends, so the next daemon lists it so before it reads the record again.
+type saidMeta struct {
+	Size  int64         `json:"size"`
+	Title string        `json:"title,omitempty"`
+	Last  *api.LastSaid `json:"last,omitempty"`
+}
+
+func (h *Hosted) saveSaid() {
+	h.mu.Lock()
+	sm := saidMeta{Size: h.said.size, Title: h.said.title, Last: h.said.last}
+	h.mu.Unlock()
+	if sm.Size == 0 {
+		return
+	}
+	if err := writeJSON(filepath.Join(h.dir, fileSaid), sm); err != nil {
+		h.logf("said: %v", err)
+	}
+}
+
+// loadSaid lists h as said.json has it, till its record is read.
+func (h *Hosted) loadSaid() {
+	var sm saidMeta
+	b, err := os.ReadFile(filepath.Join(h.dir, fileSaid))
+	if err != nil || json.Unmarshal(b, &sm) != nil {
+		return
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.said = cached{size: sm.Size, title: sm.Title, last: sm.Last}
+	if sm.Last != nil && sm.Last.At > h.shownAt.UnixMilli() {
+		h.shownAt = time.UnixMilli(sm.Last.At)
+	}
 }
 
 func blockLine(at string) int64 {

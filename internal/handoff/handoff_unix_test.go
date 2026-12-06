@@ -61,6 +61,12 @@ func helper() {
 					}
 					return
 				}
+				if line == "next\n" {
+					// NextEnv: not in the environment (what the daemon starts), kept for
+					// the process handed over to.
+					fmt.Fprintf(c, "%s %q %q\n", gen, os.Getenv(NextEnv), nextPath)
+					return
+				}
 				fmt.Fprintf(c, "gen %s\n", gen)
 			}()
 		}
@@ -90,7 +96,7 @@ func TestExecKeepsTheSockets(t *testing.T) {
 	sock := filepath.Join(t.TempDir(), "s")
 	exe, _ := os.Executable()
 	cmd := exec.Command(exe, "-test.run=^$")
-	cmd.Env = append(os.Environ(), "HANDOFF_HELPER=1", "HANDOFF_SOCK="+sock)
+	cmd.Env = append(os.Environ(), "HANDOFF_HELPER=1", "HANDOFF_SOCK="+sock, NextEnv+"=/next")
 	cmd.Stderr = os.Stderr
 	out, _ := cmd.StdoutPipe()
 	if err := cmd.Start(); err != nil {
@@ -104,6 +110,9 @@ func TestExecKeepsTheSockets(t *testing.T) {
 	addr = strings.TrimSpace(addr)
 	if got, err := ask("tcp", addr, "hi"); got != "gen 0" {
 		t.Fatalf("before: %q %v", got, err)
+	}
+	if got, err := ask("tcp", addr, "next"); got != `0 "" "/next"` {
+		t.Fatalf("%s before: %s %v", NextEnv, got, err)
 	}
 	c, err := net.Dial("tcp", addr)
 	if err != nil {
@@ -128,6 +137,9 @@ func TestExecKeepsTheSockets(t *testing.T) {
 	}
 	if got, err := ask("tcp", addr, "hi"); got != "gen 1" {
 		t.Fatalf("tcp after: %q %v", got, err)
+	}
+	if got, err := ask("tcp", addr, "next"); got != `1 "" "/next"` {
+		t.Fatalf("%s after: %s %v", NextEnv, got, err)
 	}
 	t.Logf("handed over in %v", time.Since(start).Round(time.Millisecond))
 }

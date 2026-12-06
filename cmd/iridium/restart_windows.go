@@ -46,27 +46,39 @@ func handover(socks []handoff.Socket) int {
 		return cmd
 	}
 	const noWindow = 0x08000000 // CREATE_NO_WINDOW
-	started, err := handoff.Spawn(newCmd(noWindow|windows.CREATE_BREAKAWAY_FROM_JOB), socks)
+	cmd := newCmd(noWindow | windows.CREATE_BREAKAWAY_FROM_JOB)
+	started, err := handoff.Spawn(cmd, socks)
 	if !started {
-		started, err = handoff.Spawn(newCmd(noWindow), socks)
+		cmd = newCmd(noWindow)
+		started, err = handoff.Spawn(cmd, socks)
 	}
 	if err != nil {
 		log.Printf("update: hand the sockets over: %v", err)
 	}
 	if started {
+		tellNext(cmd.Process.Pid)
 		return 0
 	}
 	// Not started at all: on its own sockets, the old way.
 	for _, s := range socks {
 		s.L.Release()
 	}
-	cmd := newCmd(noWindow)
-	cmd.Env = append(os.Environ(), handoff.WaitEnv+"="+strconv.Itoa(os.Getpid()))
+	cmd = newCmd(noWindow)
+	cmd.Env = append(handoff.WithNext(os.Environ()), handoff.WaitEnv+"="+strconv.Itoa(os.Getpid()))
 	if err := cmd.Start(); err != nil {
 		log.Printf("update: start the new binary: %v", err)
 		return 1
 	}
+	tellNext(cmd.Process.Pid)
 	return 0
+}
+
+// tellNext tells the runtime that started this daemon (if one did) the process that goes on in
+// its place: taken over, not a second daemon started beside it (handoff.NextEnv).
+func tellNext(pid int) {
+	if err := handoff.TellNext(pid); err != nil {
+		log.Printf("update: tell the runtime: %v", err)
+	}
 }
 
 var (

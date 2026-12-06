@@ -2,14 +2,27 @@ package desktop
 
 import (
 	"context"
+	"encoding/json"
+	"net"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
+	"strings"
 	"sync"
 	"time"
 
+	"github.com/kumoSleeping/iridium/internal/api"
+	"github.com/kumoSleeping/iridium/internal/config"
+	"github.com/kumoSleeping/iridium/internal/handoff"
 	"github.com/kumoSleeping/iridium/internal/remote/executor"
+	"github.com/kumoSleeping/iridium/internal/version"
 )
+
+// serverEnv carries the server's process ID to the runtime started again in place on a new
+// binary (keepsServer), which takes it over.
+const serverEnv = "IRIDIUM_RUNTIME_SERVER"
 
 // The runtime (docs/app.md "运行时"): ir as started (ir start), the user's service. It holds what
 // the settings (the app's config, app.json) say, followed live as they change (the window's
@@ -53,6 +66,16 @@ func Runtime(ctx context.Context, o RuntimeOptions) int {
 		})
 	}
 	srv := &child{argv: []string{self, "serve", "-config", o.Config}, logf: logf}
+	if d, err := runDir(); err == nil && os.MkdirAll(d, 0o700) == nil {
+		srv.next = filepath.Join(d, "server.next")
+	}
+	if v := os.Getenv(serverEnv); v != "" {
+		_ = os.Unsetenv(serverEnv) // not the next children's
+		if pid, err := strconv.Atoi(v); err == nil {
+			srv.adopt = pid
+			go srv.checkVersion(askUpdate(o.Config), 2*time.Second, time.Minute)
+		}
+	}
 	defer srv.stop()
 	defer j.Stop()
 	j.Record.save(nil)
@@ -92,8 +115,15 @@ func Runtime(ctx context.Context, o RuntimeOptions) int {
 				}
 			} else {
 				logf("runtime: %s replaced: starting it again", self)
-				srv.stop()
 				j.Stop()
+				// The server goes on, taken over by the runtime started again: it starts again on
+				// the new binary itself as its update has it, its sockets kept (docs/public.md
+				// "更新不断连"). Stopped here as well, the address had nothing behind it for a
+				// minute after each update (502; 2026-12-05).
+				if pid := srv.server(); pid != 0 {
+					reexecKeeping(self, append(withoutEnv(os.Environ(), serverEnv), serverEnv+"="+strconv.Itoa(pid)))
+				}
+				srv.stop()
 				reexec(self)
 				exeTime, held, waiting = t, false, false
 			}
@@ -134,11 +164,13 @@ type child struct {
 	argv []string
 	logf func(string, ...any)
 
-	mu   sync.Mutex
-	on   bool
-	cmd  *exec.Cmd
-	done chan struct{}
-	held bool // waiting for macOS to let the program open: said once (loop's own)
+	mu    sync.Mutex
+	on    bool
+	proc  *os.Process
+	done  chan struct{}
+	held  bool   // waiting for macOS to let the program open: said once (loop's own)
+	adopt int    // a server to be taken over: the runtime before this one's (serverEnv), or the one it handed over to
+	next  string // where a server handing over says to which process (handoff.NextEnv)
 }
 
 func (c *child) state() string {
@@ -147,56 +179,112 @@ func (c *child) state() string {
 	switch {
 	case !c.on:
 		return "已关闭"
-	case c.cmd != nil:
+	case c.proc != nil:
 		return "运行中"
 	}
 	return "启动中"
+}
+
+// pid is the server's process ID while it runs, else 0.
+func (c *child) pid() int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.proc == nil {
+		return 0
+	}
+	return c.proc.Pid
+}
+
+// server is the server's process ID: the one running, or the one to be taken over; else 0.
+func (c *child) server() int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.proc != nil {
+		return c.proc.Pid
+	}
+	return c.adopt
 }
 
 func (c *child) want(on bool) {
 	c.mu.Lock()
 	was := c.on
 	c.on = on
+	adopt := 0
+	if !on {
+		adopt, c.adopt = c.adopt, 0
+	}
 	c.mu.Unlock()
-	switch {
-	case on && !was:
+	if on && !was {
 		go c.loop()
-	case !on && was:
+	}
+	if !on {
+		// One to be taken over and not yet (just handed over to, or the loop not come to it):
+		// ended too, not left running beside the next one started, which would find the
+		// daemon's lock taken.
+		endPID(adopt)
 		c.kill()
 	}
 }
 
-func (c *child) stop() {
-	c.mu.Lock()
-	c.on = false
-	c.mu.Unlock()
-	c.kill()
+func (c *child) stop() { c.want(false) }
+
+// endPID asks process pid (0: none) to end, if it runs.
+func endPID(pid int) {
+	if pid == 0 || !alive(pid) {
+		return
+	}
+	if p, err := os.FindProcess(pid); err == nil {
+		terminate(p)
+	}
 }
 
 func (c *child) kill() {
 	c.mu.Lock()
-	cmd, done := c.cmd, c.done
+	p, done := c.proc, c.done
 	c.mu.Unlock()
-	if cmd == nil {
+	if p == nil {
 		return
 	}
-	terminate(cmd)
+	terminate(p)
 	select {
 	case <-done:
 	case <-time.After(15 * time.Second):
-		_ = cmd.Process.Kill()
+		_ = p.Kill()
 		<-done
 	}
+}
+
+// start is the server's process: the one taken over, if it runs; else one started now. wait
+// waits for it to end.
+func (c *child) start() (p *os.Process, wait func() error, err error) {
+	if pid := c.adopt; pid != 0 {
+		c.adopt = 0
+		if p, err := os.FindProcess(pid); err == nil && alive(pid) {
+			c.logf("runtime: server %d taken over", pid)
+			return p, func() error { _, err := p.Wait(); return err }, nil
+		}
+	}
+	cmd := exec.Command(c.argv[0], c.argv[1:]...)
+	cmd.Stdout, cmd.Stderr = os.Stderr, os.Stderr
+	if c.next != "" {
+		cmd.Env = append(withoutEnv(os.Environ(), handoff.NextEnv), handoff.NextEnv+"="+c.next)
+	}
+	quiet(cmd)
+	cmd, err = startServer(cmd)
+	if err != nil {
+		return nil, nil, err
+	}
+	return cmd.Process, cmd.Wait, nil
 }
 
 func (c *child) loop() {
 	for {
 		c.mu.Lock()
-		if !c.on || c.cmd != nil {
+		if !c.on || c.proc != nil {
 			c.mu.Unlock()
 			return
 		}
-		if unopened(c.argv[0]) {
+		if c.adopt == 0 && unopened(c.argv[0]) {
 			// Replaced by one macOS has not let open: started, it would only bring up the warning.
 			c.mu.Unlock()
 			if !c.held {
@@ -207,28 +295,115 @@ func (c *child) loop() {
 			continue
 		}
 		c.held = false
-		cmd := exec.Command(c.argv[0], c.argv[1:]...)
-		cmd.Stdout, cmd.Stderr = os.Stderr, os.Stderr
-		quiet(cmd)
-		if err := cmd.Start(); err != nil {
+		p, wait, err := c.start()
+		if err != nil {
 			c.mu.Unlock()
 			c.logf("runtime: server: %v", err)
 			time.Sleep(5 * time.Second)
 			continue
 		}
 		done := make(chan struct{})
-		c.cmd, c.done = cmd, done
+		c.proc, c.done = p, done
 		c.mu.Unlock()
-		err := cmd.Wait()
+		err = wait()
 		close(done)
+		// Handed over to another process (Windows: an update's restart is a process of its own):
+		// that one taken over, not another started beside it; ended, if not wanted meanwhile.
+		nx := 0
+		if c.next != "" {
+			if n := handoff.ReadNext(c.next, p.Pid); n != 0 && alive(n) {
+				nx = n
+			}
+		}
 		c.mu.Lock()
-		c.cmd = nil
+		c.proc = nil
 		on := c.on
+		if on {
+			c.adopt = nx
+		}
 		c.mu.Unlock()
 		if !on {
+			endPID(nx)
 			return
+		}
+		if nx != 0 {
+			c.logf("runtime: server %d handed over to %d", p.Pid, nx)
+			continue
 		}
 		c.logf("runtime: server ended (%v): starting it again", err)
 		time.Sleep(2 * time.Second)
 	}
+}
+
+// checkVersion: the server taken over is to run this binary's version once it has started again
+// on it (its update does that); one that does not (the binary replaced by other means, the server
+// not told) is stopped, and started again on this one. ask is the server's update state, asked
+// every so often. Not while its update is going on (the binary put in place, signed, the server
+// starting again: the version still the old one's), nor before another version has been said
+// for hold: stopped then, the gap an update without one closes came back, and a stop landing
+// after the server's restart ended the new one.
+func (c *child) checkVersion(ask func() (api.UpdateState, error), every, hold time.Duration) {
+	var since time.Time // another version said, no update going on, since
+	// Asked till it answers: a server starting again holds what is asked till it serves.
+	for end := time.Now().Add(5 * time.Minute); time.Now().Before(end); time.Sleep(every) {
+		c.mu.Lock()
+		gone := c.proc == nil && c.adopt == 0
+		c.mu.Unlock()
+		if gone {
+			return
+		}
+		st, err := ask()
+		switch {
+		case err != nil:
+			continue
+		case st.Current == version.Version:
+			return
+		case st.Phase == "restarting":
+			since = time.Time{}
+			continue
+		case since.IsZero():
+			since = time.Now()
+		}
+		if time.Since(since) >= hold {
+			c.logf("runtime: server taken over runs %s, not %s: starting it again", st.Current, version.Version)
+			c.kill()
+			return
+		}
+	}
+}
+
+// askUpdate asks the server of the config at cfgPath its update state, on its socket.
+func askUpdate(cfgPath string) func() (api.UpdateState, error) {
+	var hc *http.Client
+	return func() (api.UpdateState, error) {
+		var st api.UpdateState
+		if hc == nil {
+			cfg, err := config.Load(cfgPath)
+			if err != nil {
+				return st, err
+			}
+			sock := cfg.SocketPath()
+			hc = &http.Client{Timeout: 3 * time.Minute, Transport: &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+				return (&net.Dialer{}).DialContext(ctx, "unix", sock)
+			}}}
+		}
+		resp, err := hc.Get("http://ir/v1/internal/update")
+		if err != nil {
+			return st, err
+		}
+		defer resp.Body.Close()
+		err = json.NewDecoder(resp.Body).Decode(&st)
+		return st, err
+	}
+}
+
+// withoutEnv is env without name's.
+func withoutEnv(env []string, name string) []string {
+	out := env[:0:0]
+	for _, e := range env {
+		if !strings.HasPrefix(e, name+"=") {
+			out = append(out, e)
+		}
+	}
+	return out
 }

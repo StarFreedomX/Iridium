@@ -64,7 +64,7 @@ func Exec(socks []Socket, argv, env []string) error {
 		}
 		names = append(names, socks[i].Name+"="+strconv.Itoa(fd))
 	}
-	env = append(without(env, Env), Env+"="+strings.Join(names, ","))
+	env = append(without(WithNext(env), Env), Env+"="+strings.Join(names, ","))
 	err = syscall.Exec(argv[0], argv, env)
 	closeAll(fs)
 	return err
