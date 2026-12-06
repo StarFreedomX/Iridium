@@ -1,10 +1,11 @@
 // Faces (docs/channels.md "头像"; the user, 2026-11-13): a session's agent's, under the session's
 // id; a channel's as a channel (channel), under the channel's id. One with none of its own has the one last given to a session of its model; with
 // neither, the harness's logo.
-import { useLayoutEffect, useRef, useState, type ReactNode, type SyntheticEvent } from "react";
+import { useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode, type SyntheticEvent } from "react";
 import type { Agent } from "../../api/types.gen";
 import { useApps } from "../../data";
 import { useCarried } from "../../store";
+import { opened } from "../../stream";
 import { Avatar, cn, isHost, Logo } from "../../ui";
 
 // The pictures that have come to this page: a face drawn anew (a
@@ -39,6 +40,34 @@ function keep(img: HTMLImageElement, src: string, size: number) {
     .catch(() => {});
 }
 
+// A face whose picture did not come though the server has one (its version from the state
+// "faces"): a link that dropped, a request turned away as the stream opened again (otae-c,
+// 2026-12-06: the agents' faces stayed their logos till the page was loaded anew). Asked for
+// again as the stream opens again, and a while after each failure (2 s, 10 s, a minute); one
+// under no version of its own (a session Iridium does not host, which may have none) is not.
+let again = 0;
+const againSubs = new Set<() => void>();
+function askAgain() {
+  again++;
+  againSubs.forEach((f) => f());
+}
+opened.add(askAgain);
+const AGAIN_AFTER = [2_000, 10_000, 60_000];
+const tries = new Map<string, number>();
+function failed(src: string) {
+  const n = (tries.get(src) ?? 0) + 1;
+  tries.set(src, n);
+  const after = AGAIN_AFTER[n - 1];
+  if (after !== undefined) setTimeout(askAgain, after);
+}
+/** Whether a failed picture at src is asked for again: one of its own version. */
+export const askedAgain = (src: string) => !/[?&]v=n\d+$/.test(src);
+const useAgain = () =>
+  useSyncExternalStore(
+    (f) => (againSubs.add(f), () => void againSubs.delete(f)),
+    () => again,
+  );
+
 /** Where the face of session or channel id is fetched (channel: as a channel): under its own
  *  version (the carried state "faces"; internal/server/faces.go), an answer kept for good; one the
  *  state does not have (a session Iridium does not host), under the count of faces changed
@@ -69,14 +98,17 @@ function Kept({ b }: { b: ImageBitmap }) {
  *  across; none given: the agent's logo, as large as logo, or what else stands for it. */
 export function Face({ id, agent, size, logo, className, none: instead, low, channel }: { id: string; agent: Agent; size: number; logo?: number; className?: string; none?: ReactNode; low?: boolean; channel?: boolean }) {
   const src = useFaceSrc(id, channel);
-  const [none, setNone] = useState<string | null>(null);
+  const at = useAgain();
+  // The picture that did not come, and at which asking: given up on till it is asked again.
+  const [none, setNone] = useState<{ src: string; at: number } | null>(null);
+  const gaveUp = none?.src === src && (none.at === at || !askedAgain(src));
   // Something else standing for it (wider than the face): shown until the picture has come.
   const [got, setGot] = useState<string | null>(() => (came.has(src) ? src : null));
   // The picture shown: the last that came, kept while the next one loads, so that a face asked
   // for again does not blank and come back (kumo, 2026-11-16: every face in the list blinked).
   const [shown, setShown] = useState<string | null>(() => (came.has(src) ? src : null));
-  if (!src || none === src) return instead ? <span className={cn("grid", className)}>{instead}</span> : <Logo agent={agent} size={logo ?? size} className={className} />;
-  const here = (e: SyntheticEvent<HTMLImageElement>) => (came.add(src), keep(e.currentTarget, src, size), setGot(src), setShown(src));
+  if (!src || gaveUp) return instead ? <span className={cn("grid", className)}>{instead}</span> : <Logo agent={agent} size={logo ?? size} className={className} />;
+  const here = (e: SyntheticEvent<HTMLImageElement>) => (came.add(src), tries.delete(src), keep(e.currentTarget, src, size), setGot(src), setShown(src));
   const kept = (of: string) => drawn.get(`${of}@${pxOf(size)}`);
   // Kept: drawn at once, nothing asked for.
   const mine = kept(src);
@@ -88,7 +120,7 @@ export function Face({ id, agent, size, logo, className, none: instead, low, cha
     );
   const before = shown && shown !== src ? kept(shown) : undefined;
   // low: one of many (the sidebar's rows), fetched after what the open page asks for.
-  const next = <img key={src} src={src} alt="" draggable={false} fetchPriority={low ? "low" : undefined} onLoad={here} onError={() => setNone(src)} className={cn("absolute inset-0 size-full rounded-full object-cover", shown && shown !== src && "opacity-0")} />;
+  const next = <img key={none?.src === src ? `${src}#${at}` : src} src={src} alt="" draggable={false} fetchPriority={low ? "low" : undefined} onLoad={here} onError={() => (setNone({ src, at }), askedAgain(src) && failed(src))} className={cn("absolute inset-0 size-full rounded-full object-cover", shown && shown !== src && "opacity-0")} />;
   const was = shown && shown !== src ? before ? <Kept key={shown} b={before} /> : <img key={shown} src={shown} alt="" draggable={false} className="absolute inset-0 size-full rounded-full object-cover" /> : null;
   if (instead && got !== src && !shown)
     return (

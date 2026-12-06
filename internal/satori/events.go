@@ -320,10 +320,21 @@ func (cn *conn) send(ctx context.Context, op int, body any) error {
 	}
 	cn.wmu.Lock()
 	defer cn.wmu.Unlock()
-	wctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	wctx, cancel := context.WithTimeout(ctx, writeWithin(len(b)))
 	defer cancel()
 	return cn.ws.Write(wctx, websocket.MessageText, b)
 }
+
+// writeWithin is how long a frame of n bytes may take to be written: 10 s, and as long as it
+// takes at slowLink beside (otae-c, 2026-12-06: a list of 3000 rows, 1.8 MB, took more than 10 s
+// on a slow link: the stream was dropped as it was written, opened again and the list sent whole
+// again, never once whole). A peer gone is found by its reads (DeadAfter), not by this.
+func writeWithin(n int) time.Duration {
+	return 10*time.Second + time.Duration(n)*time.Second/slowLink
+}
+
+// slowLink: the slowest link a frame's write is waited for at, bytes a second (256 kbit/s).
+const slowLink = 32 << 10
 
 // sn is login's login.sn on this connection.
 func (cn *conn) sn(login string) int64 {
@@ -338,7 +349,10 @@ func (cn *conn) sn(login string) int64 {
 // serveEvents is the WebSocket /v1/events: IDENTIFY (its token the app's TOKEN, unless the
 // upgrade came with it; sn to resume), READY with the app's logins, PING/PONG, then EVENTs.
 func (s *Service) serveEvents(w http.ResponseWriter, r *http.Request) {
-	ws, err := websocket.Accept(w, r, &websocket.AcceptOptions{InsecureSkipVerify: true})
+	// Compressed where the peer can: a state is sent whole (the list, megabytes of JSON with a
+	// few thousand rows, a tenth of that compressed), and a slow link carries it in seconds, not
+	// minutes (otae-c, 2026-12-06). Each message on its own: the writers are pooled, not kept.
+	ws, err := websocket.Accept(w, r, &websocket.AcceptOptions{InsecureSkipVerify: true, CompressionMode: websocket.CompressionNoContextTakeover})
 	if err != nil {
 		return
 	}
