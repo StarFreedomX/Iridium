@@ -217,7 +217,14 @@ agent 的 `ir sh`：每条命令一个新进程，不经托管进程，不写文
 
 ## 安装（2026-11-22）
 
-电脑一端就是 `ir` 本身（程序文件叫 `iridium`）；代码在 `internal/computer/join`，握手和配对里的 `program` 是 `ir-app <版本>`。电脑归个人，只管文件和命令行（kumo，2026-12-04）：`ir join`、`ir leave` 和 `--agents`、`--name`、`--roots`、`--no-shell` 都删了；名字在电脑详情里改，命令行和文件夹用“放开”。
+电脑一端就是 `ir` 本身（程序文件叫 `iridium`）；代码在 `internal/computer/join`，握手和配对里的 `program` 是 `ir-app <版本>`。电脑归个人，只管文件和命令行（kumo，2026-12-04）。设置是应用的 `app.json`，每台 Iridium 一项；运行时（`ir start`）照着接入。名字每台各一个（`computer`，kumo，2026-12-06），默认主机名，配对时报给那边；那边已有这个名字就当即 409 `name_taken`，这边写“名字已被占用”、不再申请，改了名才再申请。配对后在那边的名字在那边的电脑详情里改。
+
+**没有窗口的电脑**（kumo，2026-12-06）：`iridium computer` 改同一份设置，不自己接入。
+
+- `iridium computer join <地址> [--name <名字>] [--roots a,b] [--no-shell]`：加上或改这一项（`--name` 不给时沿用这一项的，没有就是主机名；没配对过的用配对卡），运行时没跑就起来，然后读运行时的记录说结果：已连接；等对方核对时的配对码；拒绝、名字已被占用、名字不能用（退出码 1，提示换 `--name`）；10 分钟没结果就说“等待中”，接入照样在运行时里继续。agent 不能跑（同 `ir start`），agent 走 `POST /v1/internal/joined`。
+- `iridium computer ls`：每台一行：地址、名字、状态、命令行、文件夹。
+- `iridium computer leave <地址>`：不再接入（运行时断开，TOKEN 留着，再 join 不用配对）。
+- 运行时没跑而服务是单独装的服务器（`iridium install` 写的 `serve`）：先把本机服务器在设置里打开，换成运行时后服务器照旧跑（只看得到 systemd 的命令行，Linux）。
 
 **接入码**（kumo，2026-12-04）：一台电脑怎么成为某个人的电脑，不用配对卡。
 

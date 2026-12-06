@@ -1,7 +1,8 @@
 // Command iridium is the whole of Iridium in one binary: with no arguments (or `iridium app`) the
 // desktop app (internal/desktop), `iridium serve` the daemon alone, `iridium hold` the holder it
 // starts for each agent process, and run as ir it is the CLI.
-// A machine joins another Iridium as a computer by `ir computer` (the line that Iridium's page gives).
+// A machine joins another Iridium as a computer by `iridium computer join`, or the line that
+// Iridium's page gives (`ir computer <address> <code>`).
 package main
 
 import (
@@ -50,7 +51,7 @@ const usage = `usage: ir <command>   (iridium is the same program: iridium ir <c
                                    this binary onto another account or machine, installed or restarted
   iridium node new <account> [-listen <addr>]
                                    a new account on this machine with an Iridium of its own (root once)
-`
+` + computerUsage
 
 func main() {
 	switch strings.TrimSuffix(strings.ToLower(filepath.Base(os.Args[0])), ".exe") {

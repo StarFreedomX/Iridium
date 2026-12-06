@@ -75,7 +75,7 @@ func Leave(address string) error {
 	}
 	found := false
 	_, err = updateConfig(func(c *Config) {
-		if s := c.server(a); s != nil && !s.Local {
+		if s := c.server(a); s != nil && !s.Local && !s.Off {
 			s.Off, found = true, true
 		}
 	})
@@ -90,17 +90,42 @@ type JoinState struct {
 	URL    string
 	Status string // what the runtime last said of it; "": none yet
 	Up     bool   // connected now
+	RTT    int64  // ms, the last round trip while up
+	// As the settings have it: this computer's name there, command lines, the only folders
+	// (none: all).
+	Name  string
+	Shell bool
+	Roots []string
 }
 
 // JoinStates are the Iridiums the settings join, each with its join's state; running false: no
 // runtime follows the settings here (nothing joins).
 func JoinStates() (out []JoinState, running bool) {
 	rec, running := RuntimeRecord()
+	c, _ := loadConfig()
 	for _, u := range Joined() {
-		out = append(out, JoinState{URL: u, Status: rec.Joins[u], Up: rec.Links[u].Up})
+		st := JoinState{URL: u, Status: rec.Joins[u], Up: rec.Links[u].Up, RTT: rec.Links[u].RTT}
+		if s := c.server(u); s != nil {
+			st.Name, st.Shell, st.Roots = s.computerName(), !s.NoShell, s.Roots
+		}
+		out = append(out, st)
 	}
 	return out, running
 }
+
+// JoinStatus is the join to address (normalized), as JoinStates says it; ok false: not joined.
+func JoinStatus(address string) (st JoinState, running, ok bool) {
+	all, running := JoinStates()
+	for _, s := range all {
+		if s.URL == address {
+			return s, running, true
+		}
+	}
+	return JoinState{}, running, false
+}
+
+// Paired: a TOKEN for the Iridium at address is kept here; its join needs no pairing.
+func Paired(address string) bool { return hasToken(address) }
 
 // Normalize is address as the settings keep one.
 func Normalize(address string) (string, error) { return normalize(address) }

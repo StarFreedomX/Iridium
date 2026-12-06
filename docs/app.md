@@ -15,12 +15,13 @@
 | `ir server on\|off` | 本机服务器开关 |
 | `ir login A`、`ir logout A` | 终端里的 `ir`（聊天）登录、退出另一台 Iridium（设备登录，`docs/web.md`“命令行”） |
 | `ir status` | 版本、服务、运行时、本机服务器、每个接入、窗口 |
+| `iridium computer join <地址>`、`ls`、`leave <地址>` | 接入别的 Iridium、列出、退出（无窗口的电脑；`docs/exec.md`“安装”） |
 | `ir serve [--no-server]` | 前台跑，关终端就停；Docker、调试用 |
 
 - 设置就是应用的 `app.json`（`NoServer`、每个服务器的接入开关和筛选），窗口右上角改的也是它。运行时（`iridium run`）每 2 秒看一次，变了就照着做：本机服务器是它的子进程 `iridium serve`，接入在它自己的进程里。
 - 窗口只是运行时的界面：接入的状态读运行时的记录（`<应用配置目录>/run/<pid>.json`），关窗口、退出窗口都不影响服务器和接入。窗口打开时，本机还没起来就先 `ir start --headless`。
 - 服务器请求放开权限时，运行时把请求写成 `run/ask-*.json`，窗口弹面板回答（`answer-*.json`）；没开窗口或 5 分钟没答就是拒绝。一句话的请求（系统对话框）开头写是哪台服务器（`ir.kumo.ltd：…。允许？`）。
-- `start`、`stop`、`server` 改的是开机自启，agent 不能替人跑（看 `CLAUDECODE` 和会话的环境变量）。接入不是命令（kumo，2026-12-04：`ir join`、`ir leave` 删了）：人用服务器网页给的那一行（`ir computer <地址> <接入码>`，不在帮助里），应用登录即接入，agent 走 `POST /v1/internal/joined`（要人批），见 `docs/exec.md`“接入码”。
+- `start`、`stop`、`server` 改的是开机自启，agent 不能替人跑（看 `CLAUDECODE` 和会话的环境变量）。接入：人用服务器网页给的那一行（`ir computer <地址> <接入码>`，不在帮助里），应用登录即接入，没有窗口的用 `iridium computer join|ls|leave`（kumo，2026-12-06，见 `docs/exec.md`“安装”），agent 走 `POST /v1/internal/joined`（要人批），见 `docs/exec.md`“接入码”。
 - 程序换了（应用或本机服务器的更新），运行时重新执行自己，接入在新程序上重启；本机服务器不停，新的运行时接管它（`IRIDIUM_RUNTIME_SERVER`），它自己的更新换到新程序上，端口不断（`docs/public.md`「更新不断连」）。Windows 上服务器交给另起的进程，把新进程写进 `run/server.next`，运行时接管那个。接管的服务器说的版本不是新的、又不在更新中，满 1 分钟才重启它（2026-12-06）。
 - Mac 上换来的程序还没被系统允许打开（新下载的 .app 解压覆盖旧的，隔离标记没有“用户已允许”）时，运行时不切换、也不用它启动本机服务器，旧的接着跑，等这个 app 被打开过一次再换：直接运行只会弹“未打开 Iridium.app”并被结束，launchd 每几秒又起一次，弹窗不停（2026-11-22）。
 - 旧写法留作别名：`iridium install`（只装 `serve` 的服务，服务器用）、`uninstall`、`version`、`headless`、`app`。
