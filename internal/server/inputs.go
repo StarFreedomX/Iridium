@@ -134,6 +134,12 @@ func (f relayFacts) Session(id string) (relay.SessionFacts, bool) {
 	return relay.SessionFacts{Self: s.selfText(id), Model: st.Model, Mode: st.Mode}, true
 }
 
+// RecentNames are the latest n names agents here chose.
+func (f relayFacts) RecentNames(n int) []string {
+	names, _ := f.s.st.RecentAgentNames(n)
+	return names
+}
+
 // hostName is this computer's name, as an agent here is told where it runs.
 var hostName = func() string {
 	n, _ := os.Hostname()

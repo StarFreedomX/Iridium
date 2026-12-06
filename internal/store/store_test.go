@@ -508,6 +508,7 @@ func TestRolesNoLink(t *testing.T) {
 		`INSERT INTO roles (id, name, agent, created_at) VALUES ('r1', 'fish', 'dsh', 1)`,
 		`INSERT INTO session_roles (session, role) VALUES ('a', 'r1'), ('b', 'r1')`,
 		`INSERT INTO memories (owner, text, session, at) VALUES ('r:r1', 'one', 'a', 1), ('r:r1', 'two', 'b', 2), ('c:z', 'z''s', 'z', 3)`,
+		`INSERT INTO agent_nicks (session, nick) VALUES ('b', 'Bee')`,
 	} {
 		if _, err := db.Exec(q); err != nil {
 			t.Fatal(err)
@@ -519,6 +520,10 @@ func TestRolesNoLink(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer s.Close()
+	// a goes by its role's name; b by its nick (the server's step, after).
+	if names, _ := s.AgentNames(); names["a"] != "fish" || names["b"] != "" {
+		t.Errorf("names: %v", names)
+	}
 	for _, id := range []string{"a", "b"} {
 		if ms, _ := s.Memories(ChannelProfileKey(id), 0); len(ms) != 2 || ms[0].Text != "two" || ms[1].Text != "one" {
 			t.Errorf("%s's memory: %+v", id, ms)
@@ -533,5 +538,57 @@ func TestRolesNoLink(t *testing.T) {
 	var n int
 	if err := s.db.QueryRow(`SELECT count(*) FROM sqlite_master WHERE name = 'session_roles'`).Scan(&n); err != nil || n != 0 {
 		t.Errorf("session_roles: %d %v", n, err)
+	}
+}
+
+// 0.2.113 dropped which role each session was before names were made of it: RoleNamesBack takes
+// it from the copy kept before migration 71, else from the role's memory each session holds.
+func TestRoleNamesBack(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "x.db")
+	db := openAt(t, path, 70)
+	for _, q := range []string{
+		`INSERT INTO roles (id, name, agent, created_at) VALUES ('r1', 'fish', 'dsh', 1), ('r2', 'cat', 'dsh', 1), ('r3', 'owl', 'dsh', 1)`,
+		`INSERT INTO session_roles (session, role) VALUES ('a', 'r1'), ('b', 'r2'), ('c', 'r3'), ('d', 'r1')`,
+		`INSERT INTO memories (owner, text, session, at) VALUES ('r:r1', 'one', 'a', 1), ('r:r2', 'two', 'b', 2), ('c:z', 'z''s', 'z', 3)`,
+	} {
+		if _, err := db.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	db.Close()
+	s, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	lose := func() {
+		// As 0.2.113 left them: d named by hand since, the rest by none.
+		if _, err := s.db.Exec(`DELETE FROM agent_names`); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.SetAgentCalled("d", "Dee"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	lose()
+	if n, err := s.RoleNamesBack(); err != nil || n != 3 {
+		t.Fatalf("from the copy: %d %v", n, err)
+	}
+	if names, _ := s.AgentNames(); names["a"] != "fish" || names["b"] != "cat" || names["c"] != "owl" || names["d"] != "Dee" || names["z"] != "" {
+		t.Errorf("from the copy: %v", names)
+	}
+	// No copy: by memory; c's role remembered nothing, and is not known.
+	baks, _ := filepath.Glob(path + ".v*.bak")
+	for _, b := range baks {
+		if err := os.Remove(b); err != nil {
+			t.Fatal(err)
+		}
+	}
+	lose()
+	if n, err := s.RoleNamesBack(); err != nil || n != 2 {
+		t.Fatalf("by memory: %d %v", n, err)
+	}
+	if names, _ := s.AgentNames(); names["a"] != "fish" || names["b"] != "cat" || names["c"] != "" || names["d"] != "Dee" {
+		t.Errorf("by memory: %v", names)
 	}
 }

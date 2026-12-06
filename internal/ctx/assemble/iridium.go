@@ -1,7 +1,9 @@
 package assemble
 
 import (
+	"math/rand/v2"
 	"strings"
+	"unicode"
 
 	"github.com/kumoSleeping/iridium/internal/prompts"
 )
@@ -11,8 +13,10 @@ import (
 // chooses them (the ledger); here they are written.
 type Iridium struct {
 	Changed []Changed
-	// TodoName: it has no name and is asked to choose one.
+	// TodoName: it has no name and is asked to choose one; Letters, what it might begin with
+	// (NameLetters).
 	TodoName bool
+	Letters  []string
 	// Events: lines of what happened (Event), in order.
 	Events []string
 }
@@ -39,7 +43,7 @@ func IridiumPart(w Iridium) Part {
 	}
 	p.Sections = append(p.Sections, Section{Name: "changed", Text: strings.Join(changed, "\n")})
 	if w.TodoName {
-		p.Sections = append(p.Sections, Section{Name: "todo", Text: prompts.Must("todo-name", nil)})
+		p.Sections = append(p.Sections, Section{Name: "todo", Text: prompts.Must("todo-name", w.Letters)})
 	}
 	p.Sections = append(p.Sections, Section{Name: "events", Text: strings.Join(w.Events, "\n")})
 	return p
@@ -115,3 +119,32 @@ func Latest() int { return prompts.Latest() }
 
 // ChangedSince are the changes of the system prompt of s after change n, its sections it has.
 func ChangedSince(s Self, n int) []Changed { return PromptChanged(s, prompts.Since(n, s.Has)) }
+
+// nameStarts are the letters a name is asked to begin with: not Q or X, which few names do.
+const nameStarts = "ABCDEFGHIJKLMNOPRSTUVWYZ"
+
+// NameLetters are three letters, at random, a name to be chosen might begin with: of those the
+// recent names (the latest 20 chosen here) begin with least, none if it can. Told only to be
+// distinctive, agents took the same famous characters' names, session after session (kumo,
+// 2026-12-07: keep the anime style, but each time a letter the latest names left free).
+func NameLetters(recent []string) []string {
+	used := map[rune]int{}
+	for _, n := range recent {
+		for _, r := range n {
+			if unicode.IsLetter(r) || unicode.IsDigit(r) {
+				used[unicode.ToUpper(r)]++
+				break
+			}
+		}
+	}
+	var out []string
+	for least := 0; len(out) == 0; least++ {
+		for _, r := range nameStarts {
+			if used[r] == least {
+				out = append(out, string(r))
+			}
+		}
+	}
+	rand.Shuffle(len(out), func(i, j int) { out[i], out[j] = out[j], out[i] })
+	return out[:min(3, len(out))]
+}

@@ -31,6 +31,7 @@ var files embed.FS
 var funcs = template.FuncMap{
 	"attr": Attr,
 	"body": Body,
+	"join": strings.Join,
 }
 
 var tmpl = template.Must(template.New("").Funcs(funcs).ParseFS(files, "templates/*.tmpl"))

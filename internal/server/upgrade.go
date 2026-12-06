@@ -38,6 +38,7 @@ var upgrades = []upgradeStep{
 // nil gate at each start.
 var gatedUpgrades = []upgradeStep{
 	{"0.2.113-names", (*Server).upgradeNames},
+	{"0.2.114-role-names", (*Server).upgradeRoleNames},
 }
 
 // upgrade runs each step of list not yet done, in order.
@@ -278,5 +279,23 @@ func (s *Server) upgradeNames() error {
 		return err
 	}
 	s.logf("server: upgrade: %d nicks made names", n)
+	return nil
+}
+
+// upgradeRoleNames gives each session started as a role, with no name since 0.2.113, the role's
+// name back (store.RoleNamesBack), then settles the channels' names as upgradeNames does.
+func (s *Server) upgradeRoleNames() error {
+	n, err := s.st.RoleNamesBack()
+	if err != nil {
+		return err
+	}
+	if n == 0 {
+		return nil
+	}
+	s.ch.Reread()
+	if err := s.ch.Settle(); err != nil {
+		return err
+	}
+	s.logf("server: upgrade: %d sessions have their role's name back", n)
 	return nil
 }

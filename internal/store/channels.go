@@ -654,6 +654,25 @@ func (s *Store) AgentNames() (map[string]string, error) {
 	return s.sessionTexts(`SELECT session, name FROM agent_names`)
 }
 
+// RecentAgentNames are the latest n names chosen, the latest first (a renamed one where it was
+// first named).
+func (s *Store) RecentAgentNames(n int) ([]string, error) {
+	rows, err := s.db.Query(`SELECT name FROM agent_names ORDER BY rowid DESC LIMIT ?`, n)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err != nil {
+			return nil, err
+		}
+		out = append(out, name)
+	}
+	return out, rows.Err()
+}
+
 // SetAgentCalled makes name session's agent's own name ("": it has none).
 func (s *Store) SetAgentCalled(session, name string) error {
 	if name == "" {
