@@ -48,9 +48,14 @@ func (j joins) Join(address string) (api.Joined, error) {
 	if _, running := desktop.RuntimeRecord(); !running {
 		return api.Joined{}, errNoRuntime
 	}
-	// Joined already: as it is, its terms untouched.
+	// Joined already: asked for again, its terms untouched (one stopped, declined there or its
+	// name refused, tries again).
 	if !slices.Contains(desktop.Joined(), a) {
 		if err := desktop.Join(desktop.Terms{Addrs: []string{a}, Card: true}); err != nil {
+			return api.Joined{}, err
+		}
+	} else if !desktop.Paired(a) {
+		if err := desktop.Rejoin(a); err != nil {
 			return api.Joined{}, err
 		}
 	}

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -122,12 +123,17 @@ func hasToken(address string) bool {
 	return err == nil && join.HasToken(base, address)
 }
 
-// comeBy is what a join to s pairs by, as one string: its join code, and whether by a card.
+// comeBy is what a join to s pairs by, as one string: its join code, whether by a card, and when
+// it was last asked for (a join asked for again starts again).
 func comeBy(s Server) string {
+	c := s.Code
 	if s.Card {
-		return s.Code + " card"
+		c += " card"
 	}
-	return s.Code
+	if s.Asked != 0 {
+		c += " " + strconv.FormatInt(s.Asked, 10)
+	}
+	return c
 }
 
 // Stop ends every join (the app quitting): the agents they started end with them.

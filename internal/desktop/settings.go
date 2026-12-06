@@ -3,6 +3,7 @@ package desktop
 import (
 	"fmt"
 	"slices"
+	"time"
 )
 
 // What ir start, ir server and a join (ir computer, the window, this computer's own Iridium) change: the settings the runtime follows (and
@@ -58,9 +59,23 @@ func Join(t Terms) error {
 			}
 			e := c.server(a)
 			e.Off, e.NoShell, e.Roots, e.Proxy = false, s.NoShell, s.Roots, s.Proxy
-			e.Code, e.Card = t.Code, t.Card
+			e.Code, e.Card, e.Asked = t.Code, t.Card, time.Now().UnixMilli()
 			if t.Name != "" {
 				e.Computer = t.Name
+			}
+		}
+	})
+	return err
+}
+
+// Rejoin asks for the join to address again, its terms as they are: one not paired yet, stopped
+// (declined there, its name refused), pairs again by a card unless it has a join code.
+func Rejoin(address string) error {
+	_, err := updateConfig(func(c *Config) {
+		if e := c.server(address); e != nil && !e.Local {
+			e.Off, e.Asked = false, time.Now().UnixMilli()
+			if e.Code == "" && !hasToken(address) {
+				e.Card = true
 			}
 		}
 	})

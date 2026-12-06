@@ -50,6 +50,9 @@ type Server struct {
 	// by a card a person there allows (an agent here asked to join it).
 	Code string `json:"code,omitempty"`
 	Card bool   `json:"card,omitempty"`
+	// Asked: when a join to it was last asked for (Join, Rejoin; Unix ms): one that stopped
+	// (declined, its name refused) is tried again for it, the rest unchanged.
+	Asked int64 `json:"asked,omitempty"`
 }
 
 // Config is the app's own, kept on this computer: what it joins and how. What an Iridium may do
