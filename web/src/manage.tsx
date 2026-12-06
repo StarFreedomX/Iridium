@@ -769,6 +769,7 @@ export function LoginDetail({ l, computers = [], open: openComputer = () => {}, 
   const face = useFacePick((b) => api.profile({ avatar: b }, full ? l.id : undefined).then(() => qc.invalidateQueries({ queryKey: ["apps"] })));
   const mine = l.id === me?.login;
   // 访客模式, and a guest's folder groups: changed at once, what the server says of it under it.
+  // Not one's own (kumo, 2026-12-07: making oneself a guest is never meant).
   const gst = useGuest(l);
   return (
     <div className="flex flex-1 flex-col">
@@ -784,7 +785,7 @@ export function LoginDetail({ l, computers = [], open: openComputer = () => {}, 
       />
       {face.crop}
       {face.input}
-      {full && (
+      {full && !mine && (
         <Block>
           <GuestField on={gst.now.guest} onChange={(on) => on !== gst.now.guest && void gst.put({ guest: on, ...NOTHING })} />
           <GuestLines note={{ error: gst.note.error }} />

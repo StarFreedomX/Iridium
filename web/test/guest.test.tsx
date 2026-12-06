@@ -171,13 +171,12 @@ describe("a login's 访客模式 in 管理", () => {
     expect(rows().map((r) => r.textContent)).toEqual(["proj", "side"]);
   });
 
-  test("the last login not a guest making itself one: refused (409), as it was, a short state", async () => {
+  test("one's own login: no 访客模式 switch; another's has it", async () => {
     as(FULL);
-    vi.spyOn(api, "setGuest").mockRejectedValue(new ApiError(409, "the last login not a guest does not make itself one", { code: "last_non_guest" }));
-    const el = await draw(<LoginDetail l={{ ...mika, id: "k1", name: "kumo" }} />);
-    await click(toggle(el));
-    expect(toggle(el)!.getAttribute("aria-checked")).toBe("false");
-    expect(el.textContent).toContain(t("guest.lastNonGuest"));
+    const own = await draw(<LoginDetail l={{ ...mika, id: "k1", name: "kumo" }} />);
+    expect(toggle(own)).toBeNull();
+    const other = await draw(<LoginDetail l={mika} />);
+    expect(toggle(other)).not.toBeNull();
   });
 });
 
