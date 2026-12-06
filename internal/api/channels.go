@@ -252,4 +252,10 @@ type AgentChoices struct {
 	// Attached: the keys a new session may start with, as a running one's (SessionState.Attached),
 	// all off (Claude's UltraCode, OMD's Ultra): a pick is one button's id (NewSession.Attach).
 	Attached []Attached `json:"attached,omitempty"`
+	// Stale: the agent's login or settings changed since these were said (otae-c, 2026-12-05:
+	// a Codex logged in to Plus offered the Free account's models): they are given till it says
+	// its own, which a page asks for on intent (?probe=1). Refreshing: they are being asked for
+	// now; asked again shortly, the answer has them.
+	Stale      bool `json:"stale,omitempty"`
+	Refreshing bool `json:"refreshing,omitempty"`
 }
