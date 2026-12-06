@@ -21,13 +21,13 @@ import (
 	"github.com/kumoSleeping/iridium/internal/sessions"
 )
 
-// pairLink links a to b (a offers claude as login helper): b's app for a, once a has dialed b's
+// pairLink links a to b (a offers claude as login claude): b's app for a, once a has dialed b's
 // sessions connection.
 func pairLink(t *testing.T, a, b *live) *sessions.Remote {
 	t.Helper()
 	var made serverlink.View
 	a.want(200, "socket", "POST", "/v1/internal/serverlinks", serverlink.NewLink{Name: "Bee", URL: b.base, As: "east",
-		Offered: []serverlink.OfferState{{Login: "helper", Agent: api.AgentClaude}}}, &made)
+		Offered: []serverlink.OfferState{{Login: "claude", Agent: api.AgentClaude}}}, &made)
 	deadline := time.Now().Add(10 * time.Second)
 	for {
 		var ns api.Needs
@@ -71,13 +71,13 @@ func TestLinkSessions(t *testing.T) {
 		t.Fatalf("a login not shared: %v", err)
 	}
 	// What it may start with, asked of a: its kind's here (the fake agent lists none till probed).
-	if _, err := rm.Choices(ctx, "helper"); err != nil {
+	if _, err := rm.Choices(ctx, "claude"); err != nil {
 		t.Fatalf("choices: %v", err)
 	}
 	if _, err := rm.Choices(ctx, "nobody"); !errors.Is(err, session.ErrNotFound) {
 		t.Fatalf("choices of none: %v", err)
 	}
-	id, err := rm.Open(ctx, sessions.Open{Login: "helper", Effort: "low"})
+	id, err := rm.Open(ctx, sessions.Open{Login: "claude", Effort: "low"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -129,7 +129,7 @@ func TestFarMember(t *testing.T) {
 	b.waitReply("web", ch, "ok: first")
 	own := b.agentOf(ch)
 	var ms api.ChannelMembers
-	b.want(200, "web", "POST", "/v1/internal/channels/"+ch+"/members", api.NewMember{Agent: "link", App: rm.App, Login: "helper"}, &ms)
+	b.want(200, "web", "POST", "/v1/internal/channels/"+ch+"/members", api.NewMember{Agent: "link", App: rm.App, Login: "claude"}, &ms)
 	i := slices.IndexFunc(ms.Members, func(m api.ChannelMember) bool { return m.Session != "" && m.Session != own })
 	if i < 0 {
 		t.Fatalf("members: %+v", ms.Members)
@@ -141,7 +141,7 @@ func TestFarMember(t *testing.T) {
 	if _, err := b.s.m.State(far); err == nil {
 		t.Fatal("a session of B's own behind it")
 	}
-	if r, ok := b.s.farOf(far); !ok || r.App != rm.App || r.Login != "helper" {
+	if r, ok := b.s.farOf(far); !ok || r.App != rm.App || r.Login != "claude" {
 		t.Fatalf("not kept as A's: %+v", r)
 	}
 	if _, err := a.s.m.State(far); err != nil {
@@ -212,7 +212,7 @@ func TestFarAlias(t *testing.T) {
 	rm := pairLink(t, a, b)
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
-	y, err := rm.Open(ctx, sessions.Open{Login: "helper"})
+	y, err := rm.Open(ctx, sessions.Open{Login: "claude"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -220,7 +220,7 @@ func TestFarAlias(t *testing.T) {
 	const x = "0a0a0a0a-1111-2222-3333-444444444444"
 	a.s.st.Keep(drivesKey(whose, x), y)
 	a.s.st.Keep(session.DrivenKey+y, whose+"/"+x)
-	if err := b.s.keepFar(x, farRow{App: rm.App, Login: "helper", Pending: true}); err != nil {
+	if err := b.s.keepFar(x, farRow{App: rm.App, Login: "claude", Pending: true}); err != nil {
 		t.Fatal(err)
 	}
 	b.s.openPending(rm)
@@ -237,7 +237,7 @@ func TestFarAlias(t *testing.T) {
 		t.Fatalf("at B: %+v %v", st, err)
 	}
 	// One A never ran for it is not carried on anew.
-	if _, err := rm.Open(ctx, sessions.Open{Login: "helper", Resume: "nope", Only: true}); !errors.Is(err, session.ErrNotFound) {
+	if _, err := rm.Open(ctx, sessions.Open{Login: "claude", Resume: "nope", Only: true}); !errors.Is(err, session.ErrNotFound) {
 		t.Fatalf("made anew: %v", err)
 	}
 }
@@ -247,8 +247,8 @@ func TestFarAlias(t *testing.T) {
 func TestFarPending(t *testing.T) {
 	t.Parallel()
 	b := start(t)
-	b.s.st.Keep(farPrefix+"p1", `{"app":"east","login":"helper","pending":true}`)
-	b.s.st.Keep(farPrefix+"p2", `{"app":"west","login":"helper"}`)
+	b.s.st.Keep(farPrefix+"p1", `{"app":"east","login":"claude","pending":true}`)
+	b.s.st.Keep(farPrefix+"p2", `{"app":"west","login":"claude"}`)
 	b.s.loadFar()
 	if !b.s.farPending.apps["east"] || b.s.farPending.apps["west"] {
 		t.Fatalf("loaded: %v", b.s.farPending.apps)
@@ -258,14 +258,14 @@ func TestFarPending(t *testing.T) {
 	if !b.s.farPending.apps["east"] {
 		t.Fatal("unmarked while pending")
 	}
-	if err := b.s.keepFar("p1", farRow{App: "east", Login: "helper"}); err != nil {
+	if err := b.s.keepFar("p1", farRow{App: "east", Login: "claude"}); err != nil {
 		t.Fatal(err)
 	}
 	b.s.openPending(b.s.far.Remote("east"))
 	if b.s.farPending.apps["east"] {
 		t.Fatal("marked with none pending")
 	}
-	if err := b.s.keepFar("p2", farRow{App: "west", Login: "helper", Pending: true}); err != nil {
+	if err := b.s.keepFar("p2", farRow{App: "west", Login: "claude", Pending: true}); err != nil {
 		t.Fatal(err)
 	}
 	if !b.s.farPending.apps["west"] {
@@ -283,7 +283,7 @@ func TestFarAgentIr(t *testing.T) {
 	b.waitReply("web", ch, "ok: first")
 	own := b.agentOf(ch)
 	var ms api.ChannelMembers
-	b.want(200, "web", "POST", "/v1/internal/channels/"+ch+"/members", api.NewMember{Agent: "link", App: rm.App, Login: "helper"}, &ms)
+	b.want(200, "web", "POST", "/v1/internal/channels/"+ch+"/members", api.NewMember{Agent: "link", App: rm.App, Login: "claude"}, &ms)
 	i := slices.IndexFunc(ms.Members, func(m api.ChannelMember) bool { return m.Iridium == rm.App })
 	if i < 0 {
 		t.Fatalf("members: %+v", ms.Members)
@@ -357,7 +357,7 @@ func TestFarUsageCounted(t *testing.T) {
 	ch := b.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: b.work, Text: "first"})
 	b.waitReply("web", ch, "ok: first")
 	var ms api.ChannelMembers
-	b.want(200, "web", "POST", "/v1/internal/channels/"+ch+"/members", api.NewMember{Agent: "link", App: rm.App, Login: "helper"}, &ms)
+	b.want(200, "web", "POST", "/v1/internal/channels/"+ch+"/members", api.NewMember{Agent: "link", App: rm.App, Login: "claude"}, &ms)
 	i := slices.IndexFunc(ms.Members, func(m api.ChannelMember) bool { return m.Iridium == rm.App })
 	if i < 0 {
 		t.Fatalf("members: %+v", ms.Members)

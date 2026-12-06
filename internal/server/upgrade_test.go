@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -282,5 +283,49 @@ func TestUpgradeNoDM(t *testing.T) {
 	}
 	if s.st.Kept("dmx") != "stays" {
 		t.Error("another key deleted")
+	}
+}
+
+// 0.2.114: another Iridium's logins not a kind of agent go, and leave the channels with the rows
+// of apps removed before.
+func TestUpgradeLinkLogins(t *testing.T) {
+	t.Parallel()
+	s, _, _ := setup(t)
+	info, _, err := s.gate().CreateApp("east", linkAppType)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bot, _, err := s.gate().CreateApp("koishi", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, l := range [][2]string{{info.ID, "claude"}, {info.ID, "Fable"}, {info.ID, "Claude"}, {bot.ID, "Fable"}} {
+		if _, err := s.st.AddApprovedLogin(l[0], l[1], l[1], time.Now()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := s.ch.Create(store.Channel{ID: "x"}); err != nil {
+		t.Fatal(err)
+	}
+	for _, m := range []string{info.ID + "/claude", info.ID + "/Fable", info.ID + "/Claude", bot.ID + "/Fable", bot.ID + "/*", "gonegonegone/pi", "gonegonegone/*"} {
+		if err := s.st.PutChannelMember(store.ChannelMember{Channel: "x", Member: m}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s.ch.Reread()
+	_ = s.st.Keep(upgradePrefix+"0.2.114-link-logins", "")
+	s.upgrade(gatedUpgrades)
+	ms, _ := s.st.ChannelMembers("x")
+	var left []string
+	for _, m := range ms {
+		left = append(left, m.Member)
+	}
+	if want := []string{info.ID + "/claude", bot.ID + "/Fable", bot.ID + "/*"}; !slices.Equal(left, want) {
+		t.Errorf("members %v, want %v", left, want)
+	}
+	for _, l := range [][3]string{{info.ID, "claude", "y"}, {info.ID, "Fable", ""}, {info.ID, "Claude", ""}, {bot.ID, "Fable", "y"}} {
+		if _, there, _ := s.st.Login(l[0], l[1]); there != (l[2] == "y") {
+			t.Errorf("login %s/%s there: %v", l[0], l[1], there)
+		}
 	}
 }

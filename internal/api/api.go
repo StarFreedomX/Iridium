@@ -16,6 +16,15 @@ const (
 	AgentAgy    Agent = "agy"
 )
 
+// Known: a is one of the kinds.
+func (a Agent) Known() bool {
+	switch a {
+	case AgentClaude, AgentCodex, AgentPi, AgentDsh, AgentAgy:
+		return true
+	}
+	return false
+}
+
 // AgentInfo is what an agent Iridium hosts can do (GET /v1/internal/agents).
 type AgentInfo struct {
 	Agent Agent  `json:"agent"`

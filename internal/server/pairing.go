@@ -398,6 +398,9 @@ func (s *Server) pairLogins(app string, nd api.Need) error {
 	}
 	now := time.Now()
 	for _, l := range nd.Pair.Logins {
+		if !api.Agent(l.ID).Known() {
+			continue // one of before 0.2.114, named apart from its kind (withLogin)
+		}
 		x, there, err := s.st.Login(app, l.ID)
 		if err != nil {
 			return err

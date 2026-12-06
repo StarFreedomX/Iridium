@@ -110,19 +110,14 @@ func Check(n NewLink) (Link, error) {
 	seen := map[string]bool{}
 	var offered []Offer
 	for _, x := range n.Offered {
-		o := Offer{Login: x.Login, Agent: x.Agent, Cwd: x.Cwd}
-		o.Login = strings.TrimSpace(o.Login)
-		if o.Login == "" {
-			o.Login = string(o.Agent)
-		}
-		if !ValidLogin(o.Login) {
-			return Link{}, bad("offered login %q: 1 to 64 characters, no / and no control characters", o.Login)
-		}
-		if o.Agent == "" {
-			return Link{}, bad("offered login %s: a kind of agent (claude, codex…); roles are not offered", o.Login)
+		// The login is the kind: one each (kumo, 2026-12-07: logins named apart, Fable or a
+		// role's name, were the same claude twice or more at B).
+		o := Offer{Login: string(x.Agent), Agent: x.Agent, Cwd: x.Cwd}
+		if !o.Agent.Known() {
+			return Link{}, bad("offered %q: a kind of agent (claude, codex, pi, dsh, agy); roles are not offered", cmp.Or(string(x.Agent), x.Login))
 		}
 		if seen[o.Login] {
-			return Link{}, bad("offered login %s twice", o.Login)
+			return Link{}, bad("offered agent %s twice", o.Login)
 		}
 		seen[o.Login] = true
 		offered = append(offered, o)
@@ -167,11 +162,26 @@ func load(path string) ([]Link, error) {
 	if err := json.Unmarshal(b, &f); err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
-	// An offer of a role kept before 0.2.113 (no kind of agent): offered no more.
 	for i := range f.Links {
-		f.Links[i].Offered = slices.DeleteFunc(f.Links[i].Offered, func(o Offer) bool { return o.Agent == "" })
+		f.Links[i].Offered = byKind(f.Links[i].Offered)
 	}
 	return f.Links, nil
+}
+
+// byKind are offers kept before 0.2.114 as Check makes them: a role's (no kind of agent) offered
+// no more; each kind's login the kind, once (the first's folder).
+func byKind(os []Offer) []Offer {
+	seen := map[api.Agent]bool{}
+	var out []Offer
+	for _, o := range os {
+		if !o.Agent.Known() || seen[o.Agent] {
+			continue
+		}
+		seen[o.Agent] = true
+		o.Login = string(o.Agent)
+		out = append(out, o)
+	}
+	return out
 }
 
 // save writes ls to path whole (0600, by a rename: never half written).

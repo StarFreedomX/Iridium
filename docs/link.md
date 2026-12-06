@@ -6,7 +6,7 @@
 
 - 一条连接：B 的地址、A 的应用在 B 的 TOKEN、提供哪些 agent（`offered`）。存在 A 的状态目录 `links.json`（0600）；TOKEN 不从任何接口给出，也不打印，A 显示的文字里按凭据打码（`[secret:LINK_<ID>]`）。
 - 路由：`GET`、`POST /v1/internal/serverlinks`，`POST /v1/internal/serverlinks/{id}/pair`，`DELETE /v1/internal/serverlinks/{id}`。只有主机或非访客的网页登录本人（同公网入口），agent 的 `ir` 和应用都不行。同一份列表也在 `GET /v1/internal/apps` 的 `links` 里（给能建的人），变了走 hub 的 `terminals`。
-- `POST {url, offered: [{login, agent, cwd?}], name?, as?, token?}`：`name` 是 B 在这里叫什么（见“名字”）。每项是 A 的应用在 B 的一个登录（`login` 是它在 B 的 ID 和名字，不给时用 agent 种类），背后是 A 的一种 agent（`claude`、`codex`…）。只提供 agent 种类，不提供角色（kumo，2026-12-06：角色只是开会话的快捷方式）：`role` 不认，只给它没给 `agent` 的 400；以前存下的角色项读出时去掉。不是某个会话：B 的频道成员要比 A 的任何一个会话活得久。
+- `POST {url, offered: [{login, agent, cwd?}], name?, as?, token?}`：`name` 是 B 在这里叫什么（见“名字”）。每项是 A 的应用在 B 的一个登录，背后是 A 的一种 agent（`claude`、`codex`…）；登录的 ID 和名字就是种类，每种一个，给的 `login` 不用（kumo，2026-12-07：以前另起名字的 Fable、角色名、Claude 和 claude 在 B 是同一个 claude 的几份）。0.2.114 起：A 读出以前存下的共享时按种类合并；B 不认另一个 Iridium 不是种类名的登录（422 `bad_login`），升级时删掉以前留下的这类登录，连同它们和已删应用留在频道里的成员；删掉应用或登录时，它们也离开所有频道。只提供 agent 种类，不提供角色（kumo，2026-12-06：角色只是开会话的快捷方式）：`role` 不认，只给它没给 `agent` 的 400；以前存下的角色项读出时去掉。不是某个会话：B 的频道成员要比 A 的任何一个会话活得久。
 - 列表里每项带连接是否在线、每个登录在 B 的状态（`ok`、`pending` 等 B 的人批准）、配对的状态。删掉一条：断开、连同 TOKEN 忘掉，B 在这里的应用一起删掉（没有别的连接用它时；它的 TOKEN 作废，B 连回来的那条也断了），名字空出来，再连同一个 B 不会撞上自己留下的应用（kumo，2026-12-06）。
 
 ## 建立

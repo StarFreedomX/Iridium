@@ -428,6 +428,7 @@ func (s *Server) dropLogin(w http.ResponseWriter, appRef, login string) {
 		s.error(w, err)
 		return
 	}
+	s.leaveAll(func(m string) bool { return m == info.ID+"/"+login })
 	if !gone {
 		refuse(w, http.StatusUnprocessableEntity, "no_such_login", "no such login: "+appRef+"/"+login)
 		return
