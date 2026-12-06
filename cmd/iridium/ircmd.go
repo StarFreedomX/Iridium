@@ -216,7 +216,7 @@ func applied(cmd, cfg string) int {
 		printStatus(cfg, "iridium")
 		return 0
 	}
-	if _, ok := desktop.RuntimeRecord(); !ok {
+	if !runtimeFollows() {
 		if err := ensureRuntime(cfg); err != nil {
 			return failedCmd(cmd, err)
 		}
@@ -229,12 +229,14 @@ func applied(cmd, cfg string) int {
 
 // ensureRuntime has the runtime running, as the user's service: started if it is not. A server
 // installed alone (iridium install: its service runs serve) goes on under the runtime that takes
-// its service's place, as this computer's own Iridium.
+// its service's place, as this computer's own Iridium, with the config file it had.
 func ensureRuntime(cfg string) error {
-	if _, ok := desktop.RuntimeRecord(); ok {
+	if runtimeFollows() {
 		return nil
 	}
-	if s := install.Look("iridium"); strings.Contains(s.Command, " serve") && !strings.Contains(s.Command, "--no-server") && !desktop.ServerOn() {
+	on, cfg := keepServer(install.Look("iridium"), cfg)
+	if on && !desktop.ServerOn() {
+		os.Setenv("IRIDIUM_CONFIG", cfg) // its address (desktop.SetServer)
 		if err := desktop.SetServer(true); err != nil {
 			return err
 		}
@@ -248,6 +250,40 @@ func ensureRuntime(cfg string) error {
 	return startRuntime(cfg, "iridium", prefix, bin)
 }
 
+// runtimeFollows: a runtime runs that does what the settings say: not one kept by a service of
+// before (joins only) while this computer's Iridium is on in them.
+func runtimeFollows() bool {
+	r, ok := desktop.RuntimeRecord()
+	return ok && !(r.JoinsOnly && desktop.ServerOn())
+}
+
+// keepServer: the service s, about to be the runtime's, runs this computer's Iridium (serve with
+// no --no-server), and the config file it runs it with (else cfg). One whose command cannot be
+// read is taken to run it: kept on, never stopped by mistake. None (no service): no.
+func keepServer(s install.Service, cfg string) (bool, string) {
+	if s.File == "" {
+		return false, cfg
+	}
+	if len(s.Argv) == 0 {
+		return true, cfg
+	}
+	serve, on := false, true
+	for i, a := range s.Argv[1:] {
+		switch {
+		case a == "serve":
+			serve = true
+		case a == "run":
+			on = false // the runtime's own: the settings say
+		case a == "--no-server" || a == "-no-server":
+			on = false
+		case (a == "-config" || a == "--config") && i+2 < len(s.Argv):
+			cfg = s.Argv[i+2]
+		case strings.HasPrefix(a, "-config=") || strings.HasPrefix(a, "--config="):
+			_, cfg, _ = strings.Cut(a, "=")
+		}
+	}
+	return serve && on, cfg
+}
 func failedCmd(cmd string, err error) int {
 	fmt.Fprintf(os.Stderr, "ir %s: %v\n", cmd, err)
 	return 1

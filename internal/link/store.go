@@ -47,6 +47,7 @@ type Pair struct {
 	Code    string `json:"code,omitempty"`
 	State   string `json:"state,omitempty"`
 	Error   string `json:"error,omitempty"`
+	Refusal string `json:"refusal,omitempty"` // B's code, refused
 }
 
 // Link is one server connection as kept: B's address and TOKEN, what is offered there, and how
@@ -85,6 +86,8 @@ type NewLink = api.NewServerLink
 var (
 	ErrBad    = errors.New("link")
 	ErrNoLink = errors.New("no such link")
+	// ErrNameTaken: B's name here is another app's (Local.Peer's).
+	ErrNameTaken = errors.New("its name here is another app's")
 )
 
 func bad(format string, a ...any) error {
@@ -197,13 +200,13 @@ func save(path string, ls []Link) error {
 func (l Link) view() View {
 	// Offered is a list where nothing is offered too: never null to a page (v0.2.98: a link with
 	// none drew its page blank).
-	v := View{ID: l.ID, Name: l.Name, URL: l.URL, App: l.App, Offered: []OfferState{}}
+	v := View{ID: l.ID, Name: l.Name, URL: l.URL, App: l.App, As: l.As, Offered: []OfferState{}}
 	if l.Token == "" {
 		v.Pairing = "asking"
 		if p := l.Pair; p != nil {
 			v.Pairing, v.Code = cmp.Or(p.State, "pending"), p.Code
 			if p.State != "" {
-				v.Code, v.Error = "", p.Error
+				v.Code, v.Error, v.Refusal = "", p.Error, p.Refusal
 			}
 		}
 	}

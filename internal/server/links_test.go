@@ -147,7 +147,7 @@ func TestServerLinkNames(t *testing.T) {
 	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
 		a.want(200, "socket", "GET", "/v1/internal/serverlinks", nil, &vs)
 		if len(vs) == 1 && vs[0].Pairing == "refused" {
-			if !strings.Contains(vs[0].Error, "name_taken") && !strings.Contains(vs[0].Error, "taken") {
+			if vs[0].Refusal != "name_taken" || vs[0].As != "taken" {
 				t.Fatalf("refused, not for its name: %+v", vs[0])
 			}
 			break
@@ -160,8 +160,8 @@ func TestServerLinkNames(t *testing.T) {
 	if b.want(200, "socket", "GET", "/v1/internal/needs", nil, &none); len(none.Pending) != 0 {
 		t.Fatalf("asked at B by a taken name: %+v", none.Pending)
 	}
-	a.want(200, "socket", "DELETE", "/v1/internal/serverlinks/"+made.ID, nil, nil)
-	a.want(200, "socket", "POST", "/v1/internal/serverlinks", serverlink.NewLink{Name: " Westside ", URL: b.base, As: "east", Offered: offer}, &made)
+	// Asked again by another name: that one asked at B.
+	a.want(200, "socket", "POST", "/v1/internal/serverlinks/"+made.ID+"/pair", map[string]string{"as": " east "}, nil)
 	var nd api.Need
 	for deadline := time.Now().Add(10 * time.Second); nd.ID == ""; time.Sleep(20 * time.Millisecond) {
 		var ns api.Needs
@@ -212,7 +212,65 @@ func TestServerLinkNames(t *testing.T) {
 		t.Fatalf("renamed: %d", code)
 	}
 	a.want(200, "socket", "GET", "/v1/internal/serverlinks", nil, &vs)
-	if len(vs) != 1 || vs[0].ID != made.ID || vs[0].Name != "Far" || vs[0].App != app.ID {
+	if len(vs) != 1 || vs[0].ID != made.ID || vs[0].Name != "Far" || vs[0].App != app.ID || vs[0].As != "east" {
 		t.Fatalf("A's links: %+v", vs)
+	}
+	// The link removed, B's app here goes with it: its name free for B linked again.
+	a.want(200, "socket", "DELETE", "/v1/internal/serverlinks/"+made.ID, nil, nil)
+	if _, ok := a.s.gate().Endpoint(app.ID); ok {
+		t.Fatalf("B's app here left by its link: %+v", app)
+	}
+	a.want(200, "socket", "POST", "/v1/internal/serverlinks", serverlink.NewLink{Name: "Far", URL: b.base, As: "east2", Offered: offer}, &made)
+}
+
+// B's name here another app's by the time it is allowed (one a removed link left, say): no app
+// made, none taken over; the link says so (taken).
+func TestServerLinkNameTakenHere(t *testing.T) {
+	t.Parallel()
+	b, a := start(t), start(t)
+	var img bytes.Buffer
+	_ = png.Encode(&img, image.NewRGBA(image.Rect(0, 0, 8, 8)))
+	if err := b.s.st.PutAvatar(serverFaceKey, img.Bytes(), "1"); err != nil {
+		t.Fatal(err)
+	}
+	var made serverlink.View
+	a.want(200, "socket", "POST", "/v1/internal/serverlinks", serverlink.NewLink{Name: "Bee", URL: b.base, As: "east",
+		Offered: []serverlink.OfferState{{Login: "helper", Agent: api.AgentClaude}}}, &made)
+	old, _, err := a.s.gate().CreateApp("Bee", "bot")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var nd api.Need
+	for deadline := time.Now().Add(10 * time.Second); nd.ID == ""; time.Sleep(20 * time.Millisecond) {
+		var ns api.Needs
+		b.want(200, "socket", "GET", "/v1/internal/needs", nil, &ns)
+		if i := slices.IndexFunc(ns.Pending, func(n api.Need) bool { return n.Kind == api.NeedAppJoin && n.Name == "east" }); i >= 0 {
+			nd = ns.Pending[i]
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("no pairing need at B")
+		}
+	}
+	b.want(200, "socket", "POST", "/v1/internal/needs/"+nd.ID, api.NeedAnswer{Allow: true}, nil)
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		var vs []serverlink.View
+		a.want(200, "socket", "GET", "/v1/internal/serverlinks", nil, &vs)
+		if len(vs) == 1 && vs[0].Taken {
+			if vs[0].App != "" || vs[0].Error == "" {
+				t.Fatalf("taken: %+v", vs[0])
+			}
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("B's name here taken, not said: %+v", vs)
+		}
+	}
+	if info, ok := a.s.gate().Endpoint(old.ID); !ok || info.Type != "bot" {
+		t.Fatalf("the app by its name taken over: %+v", info)
+	}
+	// Removed, the link leaves the app it never had.
+	a.want(200, "socket", "DELETE", "/v1/internal/serverlinks/"+made.ID, nil, nil)
+	if _, ok := a.s.gate().Endpoint(old.ID); !ok {
+		t.Fatal("another app removed with the link")
 	}
 }

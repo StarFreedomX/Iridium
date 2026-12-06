@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -122,12 +123,17 @@ func hasToken(address string) bool {
 	return err == nil && join.HasToken(base, address)
 }
 
-// comeBy is what a join to s pairs by, as one string: its join code, and whether by a card.
+// comeBy is what a join to s pairs by, as one string: its join code, whether by a card, and when
+// it was last asked for (a join asked for again starts again).
 func comeBy(s Server) string {
+	c := s.Code
 	if s.Card {
-		return s.Code + " card"
+		c += " card"
 	}
-	return s.Code
+	if s.Asked != 0 {
+		c += " " + strconv.FormatInt(s.Asked, 10)
+	}
+	return c
 }
 
 // Stop ends every join (the app quitting): the agents they started end with them.
@@ -193,6 +199,21 @@ func (j *Joins) run(ctx context.Context, s Server) {
 			})
 		},
 		Out: lineWriter(func(l string) { j.set(address, l) }), Logf: j.Logf, Ask: j.askFor(address),
+		// The name it has there (renamed there, or paired by it): this computer's name there in
+		// the settings too, so what is shown of it is the Iridium's.
+		Named: func(name string) {
+			j.mu.Lock()
+			j.name[address] = name
+			j.mu.Unlock()
+			if !j.Settings || name == "" {
+				return
+			}
+			_, _ = updateConfig(func(c *Config) {
+				if e := c.server(address); e != nil && e.computerName() != name {
+					e.Computer = name
+				}
+			})
+		},
 		Widened: func(shell bool, roots []string) {
 			j.mu.Lock()
 			t := j.terms[address]

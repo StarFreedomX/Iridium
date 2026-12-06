@@ -50,6 +50,9 @@ type Server struct {
 	// by a card a person there allows (an agent here asked to join it).
 	Code string `json:"code,omitempty"`
 	Card bool   `json:"card,omitempty"`
+	// Asked: when a join to it was last asked for (Join, Rejoin; Unix ms): one that stopped
+	// (declined, its name refused) is tried again for it, the rest unchanged.
+	Asked int64 `json:"asked,omitempty"`
 }
 
 // Config is the app's own, kept on this computer: what it joins and how. What an Iridium may do
@@ -70,6 +73,9 @@ type Config struct {
 	Frame         Frame   `json:"frame,omitzero"` // the main window's place and size, as last left
 	// Away: the Iridiums in windows of their own (mainwin.go), opened again at the next start.
 	Away []Away `json:"away,omitempty"`
+	// Imported: the Iridiums a service of before had joined on its command line (--join), put in
+	// the settings once (ImportJoins): what is changed of them since stays.
+	Imported []string `json:"imported,omitempty"`
 	// NoServer: no Iridium of this computer's own (ir server off, ir start --no-server).
 	NoServer bool `json:"noServer,omitempty"`
 	// Me: who the person at the window says they are on the app's first page (kumo, 2026-11-22):

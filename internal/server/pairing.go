@@ -174,15 +174,21 @@ func (s *Server) pairAsk(w http.ResponseWriter, r *http.Request) {
 // name_taken (it asks again by another name); not one, 422 bad_name, as the gate says.
 func (s *Server) pairName(w http.ResponseWriter, name string) bool {
 	_, err := s.gate().CheckName(name)
-	switch {
-	case err == nil:
+	if err == nil {
 		return true
-	case errors.Is(err, gate.ErrNameTaken):
-		reply(w, http.StatusConflict, api.Error{Code: "name_taken", Message: "the name " + strconv.Quote(name) + " is taken here: ask by another", NameError: "taken"})
-	default:
-		s.gateDone(w, err)
 	}
+	s.nameRefused(w, name, err)
 	return false
+}
+
+// nameRefused answers a pairing by name the gate refused with err: taken, 409 name_taken; else
+// as the gate's errors are.
+func (s *Server) nameRefused(w http.ResponseWriter, name string, err error) {
+	if errors.Is(err, gate.ErrNameTaken) {
+		reply(w, http.StatusConflict, api.Error{Code: "name_taken", Message: "the name " + strconv.Quote(name) + " is taken here: ask by another", NameError: "taken"})
+		return
+	}
+	s.gateDone(w, err)
 }
 
 // pairState is how a pairing request stands; allowed, the TOKEN, given once.

@@ -4,8 +4,10 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/config"
@@ -120,6 +122,13 @@ func TestJoinCode(t *testing.T) {
 	if _, ok := l.s.gate().ByToken(tok); !ok {
 		t.Fatal("the computer by the name lost its TOKEN")
 	}
+	// Taken between the check and the app made (a race): 409 as well, the code not spent.
+	rec := httptest.NewRecorder()
+	l.s.pairByCode(rec, api.PairRequest{Name: "box", OS: "linux", JoinCode: c}, "test", time.Now())
+	var raced api.Error
+	if _ = json.Unmarshal(rec.Body.Bytes(), &raced); rec.Code != 409 || raced.Code != "name_taken" {
+		t.Fatalf("a lost race: %d %s", rec.Code, rec.Body)
+	}
 	again, _ := join(c, "box2", "box-hash")
 	if again.ID == box.ID || again.Name != "box2" {
 		t.Fatalf("by another name: %+v, was %+v", again, box)
@@ -136,4 +145,34 @@ func TestJoinCode(t *testing.T) {
 		t.Fatalf("made at the host: %+v", h.Owner)
 	}
 	l.want(403, "agent", "POST", "/v1/internal/computers/code", nil, nil)
+}
+
+// A computer renames itself with its own TOKEN (PUT internal/exec/name): a name taken is 409
+// name_taken, one that may not be 422 bad_name; an app that is no computer may not.
+func TestComputerRenamesItself(t *testing.T) {
+	t.Parallel()
+	l := start(t)
+	l.want(200, "socket", "PUT", "/v1/internal/public", api.SetPublic{Origin: "https://ir.example.com"}, nil)
+	pc := l.newApp("pc")
+	if err := l.s.st.SetMachine(pc.App.ID, []byte(`{}`)); err != nil {
+		t.Fatal(err)
+	}
+	bot := l.newApp("helper")
+	var e api.Error
+	if code := l.public("PUT", "/v1/internal/exec/name", pc.Token, map[string]string{"name": "HELPER"}, &e); code != 409 || e.Code != "name_taken" {
+		t.Fatalf("taken: %d %+v", code, e)
+	}
+	if code := l.public("PUT", "/v1/internal/exec/name", pc.Token, map[string]string{"name": "主机"}, &e); code != 422 || e.Code != "bad_name" {
+		t.Fatalf("reserved: %d %+v", code, e)
+	}
+	var got map[string]string
+	if code := l.public("PUT", "/v1/internal/exec/name", pc.Token, map[string]string{"name": "box"}, &got); code != 200 || got["name"] != "box" {
+		t.Fatalf("renamed: %d %v", code, got)
+	}
+	if info, _ := l.s.gate().Endpoint(pc.App.ID); info.Name != "box" {
+		t.Fatalf("its name here: %s", info.Name)
+	}
+	if code := l.public("PUT", "/v1/internal/exec/name", bot.Token, map[string]string{"name": "bot2"}, nil); code != 403 {
+		t.Fatalf("an app no computer: %d", code)
+	}
 }

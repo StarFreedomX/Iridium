@@ -55,15 +55,29 @@ func (t Terms) server(address string) Server {
 }
 
 // ImportJoins puts the joins a service of before says on its command line (iridium serve --join
-// <address> --name … --roots … --no-shell) in the settings, once: an Iridium there already, as
-// the settings have it, is left as it is. The addresses put in.
+// <address> --name … --roots … --no-shell) in the settings, once each (Config.Imported): joined
+// under those terms, one in the list already (shown in the window, not joined) too. Later starts
+// leave each as the settings have it then (left, renamed). The addresses put in.
 func ImportJoins(t Terms) ([]string, error) {
 	var added []string
 	_, err := updateConfig(func(c *Config) {
 		for _, a := range t.Addrs {
-			if c.server(a) == nil {
+			if slices.Contains(c.Imported, a) {
+				continue
+			}
+			c.Imported = append(c.Imported, a)
+			added = append(added, a)
+			e := c.server(a)
+			if e == nil {
 				c.Servers = append(c.Servers, t.server(a))
-				added = append(added, a)
+				continue
+			}
+			if e.Local {
+				continue
+			}
+			e.Off, e.NoShell, e.Roots, e.Proxy = false, t.NoShell, t.Roots, t.Proxy
+			if t.Name != "" {
+				e.Computer = t.Name
 			}
 		}
 	})
@@ -78,7 +92,7 @@ func ImportJoins(t Terms) ([]string, error) {
 // update: the executor follows its Iridium's release (no server of this computer's runs in the
 // same process to update the binary).
 func RunJoins(ctx context.Context, update bool, logf func(string, ...any)) {
-	j := &Joins{Terminal: true, Logf: logf, Update: update, Settings: true, Record: &Record{Kind: "runtime"}}
+	j := &Joins{Terminal: true, Logf: logf, Update: update, Settings: true, Record: &Record{Kind: "runtime", JoinsOnly: true}}
 	defer j.Stop()
 	var seen time.Time
 	for {

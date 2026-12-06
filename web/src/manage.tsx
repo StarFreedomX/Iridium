@@ -927,12 +927,15 @@ function NewLink({ done }: { done: (row?: string) => void }) {
   const { chosen, rows: offerRows } = useOffers();
   // What that Iridium is called here; none, its own name once paired.
   const named = useLinkName(t("link.ownName"), FIELD_BOX);
+  // What this one asks by there; none, its own name (taken there: changed on its page, 重试).
+  const [as, setAs] = useState("");
+  const own = useApps().data?.ownName ?? "";
   const ready = !!hostOf(url);
   const make = async () => {
     if (!ready) return;
     setBusy(true);
     try {
-      const l = await api.newLink({ url: address(url), offered: chosen, ...(named.name ? { name: named.name } : {}) });
+      const l = await api.newLink({ url: address(url), offered: chosen, ...(named.name ? { name: named.name } : {}), ...(as.trim() ? { as: as.trim() } : {}) });
       await qc.invalidateQueries({ queryKey: ["apps"] });
       done(`k:${l.id}`);
     } catch (e) {
@@ -955,6 +958,9 @@ function NewLink({ done }: { done: (row?: string) => void }) {
         </Field>
         <Field label={t("term.name")}>{named.input}</Field>
         <div className="px-2">{named.said}</div>
+        <Field label={t("link.as")}>
+          <AsBox value={as} set={setAs} hint={own} />
+        </Field>
       </Block>
       <Block title={t("manage.shared")}>
         <div className="px-2">{offerRows}</div>
@@ -967,6 +973,11 @@ function NewLink({ done }: { done: (row?: string) => void }) {
       </div>
     </form>
   );
+}
+
+/** This Iridium's name at the other, typed (none: hint, what it asks by then). */
+function AsBox({ value, set, hint }: { value: string; set: (v: string) => void; hint?: string }) {
+  return <input value={value} maxLength={12} onChange={(e) => set(e.target.value)} placeholder={hint} aria-label={t("link.as")} autoCapitalize="none" autoCorrect="off" spellCheck={false} className={FIELD_BOX} />;
 }
 
 /** An address as typed, with its scheme: https unless it says. */
@@ -986,7 +997,11 @@ const peerOf = (l: ServerLink, apps?: App[]) => (l.app ? apps?.find((a) => a.id 
  *  there is to allow it), or cut off. */
 function LinkState({ l }: { l: ServerLink }) {
   if (l.pairing === "pending") return <>{t("confirm.pairCode", { code: l.code ?? "" })}</>;
+  // Its name refused there, or the other's here another app's: said as it is, never taken over.
+  if (l.pairing === "refused" && l.refusal === "name_taken") return <span className="truncate text-err">{t("link.takenThere", { name: l.as ?? "" })}</span>;
+  if (l.pairing === "refused" && l.refusal === "bad_name") return <span className="truncate text-err">{t("link.badThere", { name: l.as ?? "" })}</span>;
   if (l.pairing) return <>{t(l.pairing === "denied" ? "github.denied" : l.pairing === "expired" ? "github.expired" : l.pairing === "refused" ? "link.refused" : "top.connecting")}</>;
+  if (l.taken) return <span className="truncate text-err">{t("link.takenHere", { name: l.name })}</span>;
   if (!l.connected) return <>{t(l.error ? "status.offline" : "top.connecting")}</>;
   return (
     <>
@@ -1001,8 +1016,10 @@ function LinkState({ l }: { l: ServerLink }) {
  *  stands there; its removal at the foot (the channels kept here stay). */
 function LinkDetail({ l, peer, theirs }: { l: ServerLink; peer?: App; theirs: Login[] }) {
   const qc = useQueryClient();
+  // The name it asks by there, changed before it asks again (taken there, say).
+  const [as, setAs] = useState(l.as ?? "");
   const again = () =>
-    void api.pairLink(l.id).then(
+    void api.pairLink(l.id, as.trim() && as.trim() !== l.as ? as.trim() : undefined).then(
       () => qc.invalidateQueries({ queryKey: ["apps"] }),
       (e) => toast(t("public.retry"), { error: true, description: errText(e) }),
     );
@@ -1048,6 +1065,10 @@ function LinkDetail({ l, peer, theirs }: { l: ServerLink; peer?: App; theirs: Lo
               <RefreshCw size={15} />
             </IconKey>
           </Field>
+          <Field label={t("link.as")}>
+            <AsBox value={as} set={setAs} hint={l.as} />
+          </Field>
+          {l.pairing === "refused" && l.refusal !== "name_taken" && l.refusal !== "bad_name" && l.error && <p className="m-0 px-2 text-xs break-words text-err">{l.error}</p>}
         </Unfold>
       </Block>
       {/* Under its name, what it shares here (kumo, 2026-12-05: a page headed by the other Iridium

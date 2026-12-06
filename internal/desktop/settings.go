@@ -1,8 +1,14 @@
 package desktop
 
 import (
+	"cmp"
+	"context"
 	"fmt"
 	"slices"
+	"strings"
+	"time"
+
+	"github.com/kumoSleeping/iridium/internal/computer/join"
 )
 
 // What ir start, ir server and a join (ir computer, the window, this computer's own Iridium) change: the settings the runtime follows (and
@@ -58,10 +64,49 @@ func Join(t Terms) error {
 			}
 			e := c.server(a)
 			e.Off, e.NoShell, e.Roots, e.Proxy = false, s.NoShell, s.Roots, s.Proxy
-			e.Code, e.Card = t.Code, t.Card
+			e.Code, e.Card, e.Asked = t.Code, t.Card, time.Now().UnixMilli()
 			if t.Name != "" {
 				e.Computer = t.Name
 			}
+		}
+	})
+	return err
+}
+
+// Rejoin asks for the join to address again, its terms as they are: one not paired yet, stopped
+// (declined there, its name refused), pairs again by a card unless it has a join code.
+func Rejoin(address string) error {
+	_, err := updateConfig(func(c *Config) {
+		if e := c.server(address); e != nil && !e.Local {
+			e.Off, e.Asked = false, time.Now().UnixMilli()
+			if e.Code == "" && !hasToken(address) {
+				e.Card = true
+			}
+		}
+	})
+	return err
+}
+
+// RenameAt makes name this computer's name at the Iridium at address (none: the host name):
+// paired, renamed there too, by its TOKEN (join.Rename: ErrNameTaken, ErrBadName), the name it
+// has there kept; not yet, what it pairs by.
+func RenameAt(ctx context.Context, address, name string) error {
+	name = strings.TrimSpace(name)
+	if hasToken(address) {
+		base, err := join.BaseDir()
+		if err != nil {
+			return err
+		}
+		if name, err = join.Rename(ctx, base, address, cmp.Or(name, join.MachineName())); err != nil {
+			return err
+		}
+	}
+	if name == join.MachineName() {
+		name = ""
+	}
+	_, err := updateConfig(func(c *Config) {
+		if s := c.server(address); s != nil && !s.Local {
+			s.Computer = name
 		}
 	})
 	return err

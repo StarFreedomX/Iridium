@@ -16,6 +16,13 @@ type ServerLink struct {
 	// allow it: Code is what both sides show), "denied", "expired", "refused" (Error says why).
 	Pairing string `json:"pairing,omitempty"`
 	Code    string `json:"code,omitempty"`
+	// Refusal: B's code for a pairing it refused ("name_taken": As is another's there).
+	Refusal string `json:"refusal,omitempty"`
+	// As: this Iridium's name at B, what it pairs by.
+	As string `json:"as,omitempty"`
+	// Taken: B is no app here yet, Name being another app's here (one a link removed left, say):
+	// never taken over; that app renamed or removed, B is made at the next dial.
+	Taken bool `json:"taken,omitempty"`
 }
 
 // ServerLinkOffer is an agent offered to B: a login of this Iridium's app there (Login: its ID

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io/fs"
 	"log"
+	"maps"
 	"net"
 	"net/url"
 	"os"
@@ -53,6 +54,7 @@ type ui struct {
 	shows     map[string]string     // each pane's (by name) Iridium, as its page says
 	names     map[*mygo.Page]string // each page's name (picker, ask, w1…): mygo's have none
 	lamps     map[string]railLamps  // what each Iridium's page last said for the rail (rail.go)
+	nameNote  map[string]string     // why this computer's name was last not taken at an Iridium (its 名字 row)
 	nwin      int
 	toldReady bool // the Iridiums' pages told an update is ready (updateChanged)
 	quitting  bool // the app quits: its windows of their own are opened again at the next start
@@ -655,23 +657,34 @@ func (u *ui) local(p *mygo.Page, verb, arg string) {
 		c, _ := loadConfig()
 		reply(p, state(c))
 	case "computer":
-		// This computer's name at one Iridium, from the app's own page: what it pairs by there
-		// (one taken there is changed here). The host name: none of its own.
+		// This computer's name at one Iridium, from the app's own page: what it pairs by there,
+		// or, paired, renamed there (RenameAt). Refused there: said on its row, kept as it was.
 		var n struct{ URL, Name string }
 		if json.Unmarshal([]byte(arg), &n) != nil || n.URL == "" {
 			return
 		}
-		name := strings.TrimSpace(n.Name)
-		if name == join.MachineName() {
-			name = ""
-		}
-		if c, err := updateConfig(func(c *Config) {
-			if s := c.server(n.URL); s != nil && !s.Local {
-				s.Computer = name
+		go func() {
+			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+			defer cancel()
+			err := RenameAt(ctx, n.URL, n.Name)
+			u.mu.Lock()
+			if u.nameNote == nil {
+				u.nameNote = map[string]string{}
 			}
-		}); err == nil {
+			switch {
+			case errors.Is(err, join.ErrNameTaken):
+				u.nameNote[n.URL] = "已被占用"
+			case errors.Is(err, join.ErrBadName):
+				u.nameNote[n.URL] = "不能用"
+			case err != nil:
+				u.nameNote[n.URL] = "未改：" + err.Error()
+			default:
+				delete(u.nameNote, n.URL)
+			}
+			u.mu.Unlock()
+			c, _ := loadConfig()
 			reply(p, state(c))
-		}
+		}()
 	case "pickroot":
 		go func() {
 			dir, err := pickFolder("允许 " + hostOf(arg) + " 访问的文件夹")
@@ -820,6 +833,9 @@ func (u *ui) login(p *mygo.Page, arg string) {
 func (u *ui) pageState(c Config) map[string]any {
 	list := []map[string]any{}
 	rec, _ := RuntimeRecord()
+	u.mu.Lock()
+	notes := maps.Clone(u.nameNote)
+	u.mu.Unlock()
 	for _, s := range c.Servers {
 		roots := s.Roots
 		if roots == nil {
@@ -827,7 +843,7 @@ func (u *ui) pageState(c Config) map[string]any {
 		}
 		e := map[string]any{"url": s.URL, "host": hostOf(s.URL), "loggedIn": s.LoggedIn, "name": s.Name, "title": s.Title, "avatar": s.Avatar, "face": s.Face,
 			"joined": !s.Off && !s.Local, "shell": !s.NoShell, "roots": roots, "said": rec.Joins[s.URL],
-			"computer": s.computerName()}
+			"computer": s.computerName(), "nameNote": notes[s.URL]}
 		if l, ok := rec.Links[s.URL]; ok {
 			e["link"] = l // none: not joined yet, or no runtime; the row says 连接中
 		}

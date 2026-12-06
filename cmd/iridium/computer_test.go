@@ -13,7 +13,9 @@ import (
 	"time"
 
 	"github.com/kumoSleeping/iridium/internal/agents"
+	"github.com/kumoSleeping/iridium/internal/computer/join"
 	"github.com/kumoSleeping/iridium/internal/desktop"
+	"github.com/kumoSleeping/iridium/internal/install"
 )
 
 // asPerson runs the test as a person at a terminal would (not an agent's session), with the app's
@@ -106,5 +108,67 @@ func TestComputerJoinDenied(t *testing.T) {
 	}
 	if st, _, _ := desktop.JoinStatus("https://b.example"); !st.Shell || st.Name == "" {
 		t.Fatalf("its terms: %+v", st)
+	}
+}
+
+// A service about to be the runtime's keeps this computer's Iridium on when it ran it (serve),
+// with its config file; when its command cannot be read too; not with --no-server, not the
+// runtime's own, not with no service at all.
+func TestKeepServer(t *testing.T) {
+	for _, c := range []struct {
+		s    install.Service
+		on   bool
+		conf string
+	}{
+		{install.Service{}, false, "/def"},
+		{install.Service{File: "f"}, true, "/def"},
+		{install.Service{File: "f", Argv: []string{"/x/iridium", "serve", "-config", "/c.json"}}, true, "/c.json"},
+		{install.Service{File: "f", Argv: []string{"/x/iridium", "serve", "--config=/c.json", "--no-server", "--join", "https://a"}}, false, "/c.json"},
+		{install.Service{File: "f", Argv: []string{"/x/iridium", "run", "-config", "/c.json"}}, false, "/c.json"},
+	} {
+		if on, conf := keepServer(c.s, "/def"); on != c.on || conf != c.conf {
+			t.Errorf("%q: %v %s, want %v %s", c.s.Argv, on, conf, c.on, c.conf)
+		}
+	}
+}
+
+// Paired already, a name given is changed at the Iridium first: refused there, nothing changes
+// here (exit 1); taken there, the settings have it.
+func TestComputerJoinRenamesPaired(t *testing.T) {
+	run := asPerson(t)
+	const a = "https://ir.example.com"
+	base, err := join.BaseDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(base, "tokens"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(base, "tokens", join.Key(a)), []byte("ir_tok\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	was := renameAt
+	t.Cleanup(func() { renameAt = was })
+	var asked []string
+	renameAt = func(_ context.Context, address, name string) error {
+		asked = append(asked, name)
+		if name == "taken" {
+			return join.ErrNameTaken
+		}
+		return nil
+	}
+	var out, errs bytes.Buffer
+	if code := computerJoin([]string{a, "--name", "taken"}, &out, &errs); code != 1 || len(desktop.Joined()) != 0 {
+		t.Fatalf("taken: %d %q, joined %v", code, errs.String(), desktop.Joined())
+	}
+	runtimeSays(t, run, map[string]string{}, map[string]desktop.Link{a: {Up: true, Since: time.Now()}})
+	if code := computerJoin([]string{a, "--name", "box"}, &out, &errs); code != 0 || !slices.Equal(asked, []string{"taken", "box"}) {
+		t.Fatalf("renamed: %d %q %v", code, errs.String(), asked)
+	}
+	if st, _, _ := desktop.JoinStatus(a); st.Name != "box" {
+		t.Fatalf("its name: %+v", st)
+	}
+	if c, _ := os.ReadFile(os.Getenv("IR_APP_CONFIG")); strings.Contains(string(c), `"card": true`) {
+		t.Fatalf("paired, asked by a card: %s", c)
 	}
 }

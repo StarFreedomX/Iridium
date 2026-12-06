@@ -217,14 +217,14 @@ agent 的 `ir sh`：每条命令一个新进程，不经托管进程，不写文
 
 ## 安装（2026-11-22）
 
-电脑一端就是 `ir` 本身（程序文件叫 `iridium`）；代码在 `internal/computer/join`，握手和配对里的 `program` 是 `ir-app <版本>`。电脑归个人，只管文件和命令行（kumo，2026-12-04）。设置是应用的 `app.json`，每台 Iridium 一项；运行时（`ir start`）照着接入。名字每台各一个（`computer`，kumo，2026-12-06），默认主机名，配对时报给那边；那边已有这个名字就当即 409 `name_taken`，这边写“名字已被占用”、不再申请，改了名才再申请。配对后在那边的名字在那边的电脑详情里改。
+电脑一端就是 `ir` 本身（程序文件叫 `iridium`）；代码在 `internal/computer/join`，握手和配对里的 `program` 是 `ir-app <版本>`。电脑归个人，只管文件和命令行（kumo，2026-12-04）。设置是应用的 `app.json`，每台 Iridium 一项；运行时（`ir start`）照着接入。名字每台各一个（`computer`，kumo，2026-12-06），默认主机名，配对时报给那边；那边已有这个名字就当即 409 `name_taken`，这边写“名字已被占用”、不再申请，改了名才再申请。配对后显示的名字是那边的（每次连上那边告诉这边，设置跟着改）；这边再改（窗口的名字行、`computer join --name`）就在那边改名：`PUT /v1/internal/exec/name {name}`（只认电脑自己的 TOKEN），已被占用 409 `name_taken`，这边不改、写“已被占用”。
 
 **没有窗口的电脑**（kumo，2026-12-06）：`iridium computer` 改同一份设置，不自己接入。
 
 - `iridium computer join <地址> [--name <名字>] [--roots a,b] [--no-shell]`：加上或改这一项（`--name` 不给时沿用这一项的，没有就是主机名；没配对过的用配对卡），运行时没跑就起来，然后读运行时的记录说结果：已连接；等对方核对时的配对码；拒绝、名字已被占用、名字不能用（退出码 1，提示换 `--name`）；10 分钟没结果就说“等待中”，接入照样在运行时里继续。agent 不能跑（同 `ir start`），agent 走 `POST /v1/internal/joined`。
 - `iridium computer ls`：每台一行：地址、名字、状态、命令行、文件夹。
 - `iridium computer leave <地址>`：不再接入（运行时断开，TOKEN 留着，再 join 不用配对）。
-- 运行时没跑而服务是单独装的服务器（`iridium install` 写的 `serve`）：先把本机服务器在设置里打开，换成运行时后服务器照旧跑（只看得到 systemd 的命令行，Linux）。
+- 运行时没跑而服务是单独装的服务器（`iridium install` 写的 `serve`）：先把本机服务器在设置里打开，换成运行时后服务器照旧跑，配置文件（`-config`）也沿用。服务的命令行从 systemd 单元、launchd 的 plist、任务计划的 XML 里读；读不出来时一样当它跑着服务器。
 
 **接入码**（kumo，2026-12-04）：一台电脑怎么成为某个人的电脑，不用配对卡。
 
@@ -250,7 +250,7 @@ agent 的 `ir sh`：每条命令一个新进程，不经托管进程，不写文
 - 主机上的命令行：`POST /v1/internal/computers/host/shell`，给不在主机上的 agent 用（它自己的工具只够得到它那台电脑）。别的电脑上的会话，提示词的 `Where:` 一行写了这条命令。
 - Mac 用 curl 下载的不带隔离标记，可直接运行；从终端起，文件夹的访问授权算在终端名下。
 
-**ir-computer（已删，kumo，2026-12-04）**：`cmd/ir-computer` 和发布里的 `ir-computer-*` 都没有了。还在跑的旧 ir-computer 不再能自己更新，换成 `ir`（网页上添加电脑的那一行）。已经配对的旧电脑 TOKEN 照旧能连（只连执行端）；启动参数里的 `--join`、`--name`、`--roots`、`--no-shell`、`--agents`（2026-12-04 之前写下的服务的 `iridium serve` 还带着）：启动时读一次，每个 `--join` 在设置里加一项（名字、文件夹、命令行照参数；设置里已有的那台不动），写进日志，之后这个进程照设置接入（同运行时，记录也是运行时的，`iridium computer ls` 看得到）；`ir start` 重写服务后就没有这些参数了。帮助里没有，`iridium install` 也不再写（kumo，2026-12-06）。没有这样的旧服务了就删掉。
+**ir-computer（已删，kumo，2026-12-04）**：`cmd/ir-computer` 和发布里的 `ir-computer-*` 都没有了。还在跑的旧 ir-computer 不再能自己更新，换成 `ir`（网页上添加电脑的那一行）。已经配对的旧电脑 TOKEN 照旧能连（只连执行端）；启动参数里的 `--join`、`--name`、`--roots`、`--no-shell`、`--agents`（2026-12-04 之前写下的服务的 `iridium serve` 还带着）：启动时每个 `--join` 只读一次（记在设置的 `imported`）：在设置里接入那一台，名字、文件夹、命令行照参数（窗口列表里已有、没接入的那台也接上）；之后再启动不再动它，退出、改名都留着，写进日志，之后这个进程照设置接入（同运行时，记录也是运行时的，`iridium computer ls` 看得到；记录带 `joinsOnly`：本机服务器只照它自己的命令行，不照设置起停，所以窗口打开“此电脑”、`ir server on` 时不等它，直接 `ir start` 换成运行时）；`ir start` 重写服务后就没有这些参数了。帮助里没有，`iridium install` 也不再写（kumo，2026-12-06）。没有这样的旧服务了就删掉。v0.2.112 及更早的 `ir`、应用和 dsh 插件不认 409 `name_taken`，名字被占时照旧隔一会儿再申请，不出卡也不会成功；换了名字或升级才停。
 
 ## 开发测试用的连接
 

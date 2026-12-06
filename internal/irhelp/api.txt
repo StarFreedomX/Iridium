@@ -234,6 +234,7 @@ POST internal/pair {name, type?, os?, arch?, program?, agents?, shell?, noShell?
 POST internal/pair/back {token} -> {ok}  another Iridium, allowed here with something offered to it in turn, hands over the TOKEN this one links back to it with; that Iridium's own TOKEN only
 GET internal/pair/{request} - -> {status, token?}  pairing outcome; token given once
 GET internal/exec - -> ws  an executor's connection; its app TOKEN only
+PUT internal/exec/name {name} -> {name}  a computer renames itself here, by its own TOKEN only; taken 409 name_taken, not a name 422 bad_name
 
 # settings (admin)
 GET internal/settings - -> Settings  idle reaping, default modes, language; host or web
@@ -248,8 +249,8 @@ POST internal/public/local - -> LocalWindow  this machine's window with the publ
 POST internal/public/tunnel - -> {ok}  start or stop the tunnel to match what ir public set up; the host's own ir
 GET internal/serverlinks - -> ServerLink[]  the Links out: this Iridium dialed out to another (B), an app there, its agents offered as logins of that app (docs/link.md); each one's state (connected, its pairing and code), never its TOKEN; a person only  view=id,name,url,connected,pairing,code
 POST internal/serverlinks {url, offered, name?, as?, token?} -> ServerLink  link to B: url its address; offered [{login, agent, cwd?}]: each a login of the app at B, answered here by a session of that kind of agent (never a role) in a channel kept for each of B's channels it is named in. No token: it pairs at B as `as` (default this Iridium's name): the code in the list is the one a person at B sees and allows, once, the logins with it. token: the TOKEN of an app made at B by hand (each login approved there once); a person only
-POST internal/serverlinks/{id}/pair - -> {ok}  ask B to pair again, one whose pairing ended (denied, expired, refused): a new code; a person only
-DELETE internal/serverlinks/{id} - -> {ok}  stop and forget one, its TOKEN with it; the channels it made here stay; a person only
+POST internal/serverlinks/{id}/pair {as?} -> {ok}  ask B to pair again, one whose pairing ended (denied, expired, refused; refusal name_taken: as is another's there): a new code, by the name as if given; a person only
+DELETE internal/serverlinks/{id} - -> {ok}  stop and forget one, its TOKEN with it, and B's app here (B's link back ends) unless another link is B's; the channels it made here stay; a person only
 GET internal/update - -> UpdateState  versions and update progress  view=current,latest,available,phase,error
 POST internal/update/check - -> UpdateState  check for a release now (downloads nothing); person only
 POST internal/update {force?} -> UpdateState  install the update and restart; person only

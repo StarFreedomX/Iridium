@@ -561,8 +561,9 @@ export const api = {
   leaveJoined: (host: string) => write<{ ok: boolean }>("DELETE", `/v1/internal/joined/${enc(host)}`),
   /** POST /v1/internal/serverlinks: a Link out to another Iridium; no TOKEN given, it pairs there. */
   newLink: (p: NewServerLink) => write<ServerLink>("POST", "/v1/internal/serverlinks", p),
-  /** POST …/serverlinks/{id}/pair: a pairing that ended asked of the other Iridium again. */
-  pairLink: (id: string) => write<{ ok: boolean }>("POST", `/v1/internal/serverlinks/${enc(id)}/pair`),
+  /** POST …/serverlinks/{id}/pair: a pairing that ended asked of the other Iridium again, by the
+   *  name as (none: the one it asked by). */
+  pairLink: (id: string, as?: string) => write<{ ok: boolean }>("POST", `/v1/internal/serverlinks/${enc(id)}/pair`, as ? { as } : {}),
   removeLink: (id: string) => write<{ ok: boolean }>("DELETE", `/v1/internal/serverlinks/${enc(id)}`),
   /** POST /v1/internal/apps/{id}/token: a new TOKEN, once; the old one void. */
   renewAppToken: (id: string) => write<AppToken>("POST", `/v1/internal/apps/${enc(id)}/token`),

@@ -216,3 +216,41 @@ func TestPairNameTaken(t *testing.T) {
 		t.Fatalf("ir pair: %d %s", code, errs.String())
 	}
 }
+
+// Paired, a computer renames itself there by its TOKEN: the name it has there; taken, ErrNameTaken.
+func TestRename(t *testing.T) {
+	var auth string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var m map[string]string
+		_ = json.NewDecoder(r.Body).Decode(&m)
+		auth = r.Header.Get("Authorization")
+		if r.Method != http.MethodPut || r.URL.Path != "/v1/internal/exec/name" {
+			http.NotFound(w, r)
+			return
+		}
+		if m["name"] == "taken" {
+			w.WriteHeader(http.StatusConflict)
+			json.NewEncoder(w).Encode(api.Error{Code: "name_taken"})
+			return
+		}
+		json.NewEncoder(w).Encode(map[string]string{"name": m["name"]})
+	}))
+	defer srv.Close()
+	base := t.TempDir()
+	if _, err := Rename(context.Background(), base, srv.URL, "box"); err == nil {
+		t.Fatal("renamed with no TOKEN")
+	}
+	o := Options{URL: srv.URL, Base: base}
+	if err := os.MkdirAll(o.tokenDir(), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(o.tokenFile(), []byte("ir_tok\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := Rename(context.Background(), base, srv.URL, "box"); err != nil || got != "box" || auth != "Bearer ir_tok" {
+		t.Fatalf("renamed: %q %v %q", got, err, auth)
+	}
+	if _, err := Rename(context.Background(), base, srv.URL, "taken"); !errors.Is(err, ErrNameTaken) {
+		t.Fatalf("taken: %v", err)
+	}
+}

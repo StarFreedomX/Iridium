@@ -15,6 +15,10 @@ import (
 type Record struct {
 	Kind   string            `json:"kind"`             // "runtime", "window" or "serve"
 	Server string            `json:"server,omitempty"` // the runtime's: this computer's Iridium's state
+	// JoinsOnly: a runtime's record kept by a service of before (RunJoins): it follows only the
+	// joins of the settings; this computer's Iridium runs there as its own command line says,
+	// never started or stopped by the settings (ir start puts the runtime in its place).
+	JoinsOnly bool `json:"joinsOnly,omitempty"`
 	PID    int               `json:"pid"`
 	Since  time.Time         `json:"since"`
 	Joins  map[string]string `json:"joins"` // each Iridium joined: what it said last

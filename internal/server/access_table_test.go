@@ -200,6 +200,7 @@ var accessTable = map[string]accessRow{
 	"POST internal/external/adopt":                {who: "HT"},
 	"POST internal/cli":                           {who: ""},
 	"GET internal/exec":                           {who: "C"}, // an executor: an app's own TOKEN
+	"PUT internal/exec/name":                      {who: "C", body: `{"name":"pc"}`},
 
 	// Credentials, GitHub.
 	"GET internal/secrets":                             {who: "HT"},
