@@ -2,6 +2,7 @@ package server
 
 import (
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -254,10 +255,10 @@ func TestChannelAtsAmongSeveral(t *testing.T) {
 	}
 }
 
-// An agent speaks in the channels its session is a member of (kumo, 2026-12-04; 2026-12-06):
-// another session's agent is refused, whoever its turn acts for, and does not join by itself; a
-// person adds it; in, its words are its own (not the login's its turn acts for, kumo 2026-11-21)
-// and wake whom they name.
+// An agent speaks in the channels its session is a member of (kumo, 2026-12-04): another
+// session's agent is refused, whoever its turn acts for, and told how to join; it joins by itself
+// (kumo, 2026-12-06: its turn a non-guest's); in, its words are its own (not the login's its turn
+// acts for, kumo 2026-11-21) and wake whom they name.
 func TestAgentSpeaksWhereItIs(t *testing.T) {
 	t.Parallel()
 	l := start(t)
@@ -269,13 +270,16 @@ func TestAgentSpeaksWhereItIs(t *testing.T) {
 	other := l.agentOf(elsewhere)
 	as := "agent-in:" + other
 	var raw string
-	if code := l.sat(as, "message.create", map[string]any{"channel_id": ch, "content": "a letter"}, &raw); code != 403 || !strings.Contains(raw, "no member of channel "+ch) {
+	if code := l.sat(as, "message.create", map[string]any{"channel_id": ch, "content": "a letter"}, &raw); code != 403 || !strings.Contains(raw, "no member of channel "+ch) ||
+		!strings.Contains(raw, "ir api POST internal/channels/"+ch+"/members session="+other) {
 		t.Fatalf("from outside: %d %s", code, raw)
 	}
-	// Nor does it bring another in from outside, nor itself: a person adds it.
-	l.want(403, as, "POST", "/v1/internal/channels/"+ch+"/members", api.NewMember{Agent: api.AgentClaude}, nil)
-	l.want(403, as, "POST", "/v1/internal/channels/"+ch+"/members", api.NewMember{Session: other}, nil)
-	l.want(200, "web", "POST", "/v1/internal/channels/"+ch+"/members", api.NewMember{Session: other}, nil)
+	// It joins as it was told, by itself.
+	var ms api.ChannelMembers
+	l.want(200, as, "POST", "/v1/internal/channels/"+ch+"/members", api.NewMember{Session: other}, &ms)
+	if !slices.ContainsFunc(ms.Members, func(m api.ChannelMember) bool { return m.Session == other }) || !ms.Joined {
+		t.Fatalf("joined: %+v", ms)
+	}
 	var sent []satori.Message
 	l.wantSat(200, as, "message.create", map[string]any{"channel_id": ch, "content": "@claude a letter"}, &sent)
 	if len(sent) != 1 {
@@ -291,5 +295,53 @@ func TestAgentSpeaksWhereItIs(t *testing.T) {
 	l.want(200, as, "DELETE", "/v1/internal/channels/"+ch+"/members/agent:"+other, nil, nil)
 	if code := l.sat(as, "message.create", map[string]any{"channel_id": ch, "content": "again"}, &raw); code != 403 {
 		t.Fatalf("out of it again: %d %s", code, raw)
+	}
+}
+
+// An agent of a non-guest's turn manages a channel it sees without being in it (kumo,
+// 2026-12-06): renames it, archives it, joins it; it speaks there once in. A guest's agent
+// gains none of it: in a channel its guest enters, it is refused as before.
+func TestAgentManagesWhatItSees(t *testing.T) {
+	t.Parallel()
+	w := newAccessWorld(t)
+	l := w.l
+	as := "agent-in:" + w.helperC
+	if l.s.ch.In(w.delH, w.helperC) {
+		t.Fatal("in it from the start")
+	}
+	l.wantSat(200, as, "channel.update", map[string]any{"channel_id": w.delH, "data": map[string]any{"name": "x"}}, nil)
+	l.wantSat(200, as, "channel.delete", map[string]any{"channel_id": w.delH}, nil)
+	if st, err := l.s.ss.State(w.delH); err != nil || !st.Archived {
+		t.Fatalf("archived by an agent not in it: %+v %v", st, err)
+	}
+	if l.s.ch.In(w.delH, w.helperC) {
+		t.Fatal("managing it made it a member")
+	}
+	// B: read, not spoken in, till it joins.
+	var raw string
+	if code := l.sat(as, "message.create", map[string]any{"channel_id": w.b, "content": "hi"}, &raw); code != 403 || !strings.Contains(raw, "members session="+w.helperC) {
+		t.Fatalf("from outside: %d %s", code, raw)
+	}
+	l.want(200, as, "POST", "/v1/internal/channels/"+w.b+"/members", api.NewMember{Session: w.helperC}, nil)
+	l.wantSat(200, as, "message.create", map[string]any{"channel_id": w.b, "content": "hi"}, nil)
+	// In both of its channels at once: no limit to how many.
+	if in := l.s.ch.Of(w.helperC); !slices.Contains(in, w.b) || !slices.Contains(in, w.c) {
+		t.Fatalf("its channels: %v", in)
+	}
+
+	// The guest given B as well: its agent (of A) sees B, and neither joins it nor manages it.
+	if _, err := l.s.setGuest(w.guest, true, nil, []string{w.a, w.b}, true); err != nil {
+		t.Fatal(err)
+	}
+	asA := "agent-in:" + w.helperA
+	var got api.SessionState
+	l.want(200, asA, "GET", "/v1/internal/sessions/"+w.b, nil, &got)
+	if code := l.do(asA, "POST", "/v1/internal/channels/"+w.b+"/members", api.NewMember{Session: w.helperA}, &raw); code != 403 || !strings.Contains(raw, "a person of the channel adds it") {
+		t.Fatalf("a guest's agent joins: %d %s", code, raw)
+	}
+	l.wantSat(403, asA, "channel.update", map[string]any{"channel_id": w.b, "data": map[string]any{"name": "y"}}, nil)
+	l.wantSat(403, asA, "channel.delete", map[string]any{"channel_id": w.b}, nil)
+	if l.s.ch.In(w.b, w.helperA) {
+		t.Fatal("a guest's agent in B")
 	}
 }
