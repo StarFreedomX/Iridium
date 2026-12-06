@@ -35,8 +35,9 @@ export function keysOf(d: ChannelMessage["_data"]): string[] {
   return d?.input ? [blockKey({ input: d.input })] : [];
 }
 
-/** A reaction an agent was given, alone in its channel (no channel's context): the message's
- *  number, who put which emoji on it, its words as the agent was given them. null: not one. */
+/** A reaction an agent was given before 0.2.112, alone in its channel (no channel's context):
+ *  the message's number, who put which emoji on it, its words as the agent was given them. null:
+ *  not one. Given since, it is a <message> of a <channel> (chat/channel/lib givenTurn). */
 export function reactionLine(text: string): { seq: number; who: string; emoji: string; words: string } | null {
   const m = /^#(\d+) \[([\s\S]+?) reacted (\S+) to: ([\s\S]*)\]$/.exec(text.trim());
   return m ? { seq: Number(m[1]), who: m[2]!, emoji: m[3]!, words: m[4]! } : null;

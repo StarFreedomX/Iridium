@@ -14,8 +14,8 @@ import { Copyable } from "./copyable";
 import { Dispatch, Sent as SentTo, TaskBack } from "./dispatched";
 import { handBack, toldOf } from "./dispatch";
 import { Children, createContext, forwardRef, memo, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
-import { givenTurn, linkNicks } from "./channel/lib";
-import type { GivenRec } from "./given";
+import { givenTurn, iridiumLines, linkNicks } from "./channel/lib";
+import { sizeRows, type GivenRec } from "./given";
 import { reactionLine } from "./react";
 import { Nicks, NickWords, SeqRefs } from "./channel/nick";
 import { Face as ChannelFace } from "./channel/face";
@@ -681,12 +681,46 @@ export const Assistant = memo(function Assistant({ b, session, draft }: { b: Blo
 });
 
 /** What the agent was given, as it was given (the 上下文 window; kumo, 2026-12-06): one block of
- *  its text, whoever it came from, no face, no bubble; its files under it. */
-function GivenText({ text, files, session }: { text: string; files?: FileRef[] | null; session: string }) {
+ *  its text, whoever it came from, no face, no bubble; its files under it; its size last, where
+ *  what was given is kept (rec). */
+function GivenText({ text, rec, files, session }: { text: string; rec?: GivenRec; files?: FileRef[] | null; session: string }) {
   return (
     <div className="flex min-w-0 flex-col gap-2 rounded-xl bg-fill px-3.5 py-2.5">
       {text && <p className="m-0 text-sm leading-6 whitespace-pre-wrap text-ink-2 [overflow-wrap:anywhere]">{text}</p>}
       {files?.map((f) => <Attached key={f.ref} session={session} f={f} />)}
+      {rec && <GivenSize rec={rec} />}
+    </div>
+  );
+}
+
+/** A size in characters as the window writes it: "1,234 字". */
+const charsText = (n: number) => t("given.chars", { n: n.toLocaleString("en-US") });
+
+/** What a thing given costs (docs/inputs.md "记账"): its characters, small and quiet under it;
+ *  pressed, each part's and section's, unfolding (g-reveal). One kept before 0.2.112: its
+ *  characters alone. */
+export function GivenSize({ rec }: { rec: GivenRec }) {
+  const [open, setOpen] = useState(false);
+  const rows = sizeRows(rec);
+  if (!rows.length) return <div className="text-xs text-ink-4 tabular-nums">{charsText(rec.chars)}</div>;
+  return (
+    <div className="text-xs text-ink-4">
+      <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="flex w-fit items-center gap-0.5 tabular-nums hover:text-ink-2">
+        {charsText(rec.chars)}
+        <ChevronRight size={12} className={cn("transition-transform duration-(--dur-2)", open && "rotate-90")} />
+      </button>
+      <div inert={!open || undefined} aria-hidden={!open || undefined} className="g-reveal" data-open={open ? "" : undefined}>
+        <div className="min-h-0 overflow-hidden">
+          <div className="grid w-fit grid-cols-[auto_auto] gap-x-4 pt-1 leading-5">
+            {rows.map((r, i) => (
+              <div key={i} className="contents">
+                <span className={cn("font-mono", r.under ? "pl-3" : "text-ink-3")}>{r.name}</span>
+                <span className={cn("text-right tabular-nums", !r.under && "text-ink-3")}>{r.chars.toLocaleString("en-US")}</span>
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
     </div>
   );
 }
@@ -705,17 +739,22 @@ export function Said({ b, session, cwd, source, onJump, card, menu, left, given:
   const row = useListRow(b.kind === "assistant" ? session : undefined);
   switch (b.kind) {
     case "user": {
-      if (plain) return <GivenText text={givenAs?.(b)?.text ?? b.text ?? ""} files={b.files} session={session} />;
+      if (plain) {
+        const rec = givenAs?.(b);
+        return <GivenText text={rec?.text ?? b.text ?? ""} rec={rec} files={b.files} session={session} />;
+      }
       const src = source(b);
       const text = b.text ?? "";
-      // A reaction its agent was given, alone in its channel: who put which emoji on what.
-      const rl = src.kind === "iridium" ? reactionLine(text) : null;
-      if (rl) return <Line>{`${rl.who} ${rl.emoji} ${rl.words}`}</Line>;
-      if (src.kind === "iridium") return <Line icon={<RotateCcw size={12} />}>{text}</Line>;
-      // The server writes each attachment as a line "[附件] `path`" (absolute): the file shows as itself instead.
       // A channel's message as the agent was given it (chat/channel/lib givenTurn): its words
       // alone; as given, whole, in the 上下文 window (plain).
       const given = givenTurn(text);
+      // A reaction its agent was given (a message with no number, answering one): who put which
+      // emoji on what; before 0.2.112, alone in its channel, a line of Iridium's.
+      if (given && !given.seq && given.quote) return <Line>{`${given.who} ${given.words} ${given.quoted ?? `#${given.quote}`}`}</Line>;
+      const rl = src.kind === "iridium" ? reactionLine(text) : null;
+      if (rl) return <Line>{`${rl.who} ${rl.emoji} ${rl.words}`}</Line>;
+      if (src.kind === "iridium") return <Line icon={<RotateCcw size={12} />}>{given ? given.words : iridiumLines(text)}</Line>;
+      // The server writes each attachment as a line "[附件] `path`" (absolute): the file shows as itself instead.
       const paths = new Set(b.files?.map((f) => f.path));
       const words = given ? given.words : paths.size ? withoutFiles(text, paths) : text;
       if (src.kind === "letter")

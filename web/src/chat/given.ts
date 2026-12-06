@@ -1,54 +1,69 @@
 // What an agent was given, verbatim (kumo, 2026-11-26: "原封不动"): its session's injections
 // (GET internal/sessions/{id}/injections, the internal interface; Satori's forward in its record
 // carries only the messages, satori.ts relays) matched to the blocks of its record by input id:
-// drawn as given, a block of text each, in the 上下文 window (said.tsx GivenText).
+// drawn as given, a block of text each, in the 上下文 window (said.tsx GivenText), with its size
+// (docs/inputs.md "记账").
 import type { Injection } from "../api/types.gen";
 
-/** A record of what was given: its kind (system, turn-prefix, message, tool-result), the text as
- *  the agent got it, and the heads of the message lines its parts name in order ("#9 [who ·
- *  time", "#5–#8 who: "): where those lines begin, a message's words running over several. */
-export type GivenRec = { kind: string; text: string; heads: string[] };
+/** A section of a part, as kept: its name ("members", "messages", "rules"…), its characters. */
+export type GivenSection = { name: string; chars: number };
+/** A part of what was given (iridium, channel, system, message, tool-result): its characters,
+ *  tags too, and its sections. */
+export type GivenPart = { kind: string; chars: number; sections: GivenSection[] };
 
-type RawPart = { source?: unknown; values?: Record<string, unknown> };
+/** A record of what was given (internal/ctx/assemble Record): its kind (its first part's), the
+ *  text as the agent got it, its characters, and its parts. One kept before 0.2.112 has no sizes
+ *  (its parts named fragments): its characters counted here, no parts. */
+export type GivenRec = { kind: string; text: string; chars: number; parts: GivenPart[] };
 
-/** The heads of the lines of a channel's context, from a record's parts (assemble's
- *  channel.context.line and .turn fragments). */
-export function headsOf(record: unknown): string[] {
-  const parts = (record as { parts?: unknown } | null)?.parts;
+/** Characters as the server counts them (Go's runes): code points, not UTF-16 units. */
+export const charsOf = (s: string) => [...s].length;
+
+const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : undefined);
+
+function partsOf(parts: unknown): GivenPart[] {
   if (!Array.isArray(parts)) return [];
-  const out: string[] = [];
-  for (const p of parts as RawPart[]) {
-    const v = (k: string) => String(p.values?.[k] ?? "");
-    if (p.source === "prompts:channel.context.line") out.push(`#${v("seq")} [${v("who")} · ${v("time")}`);
-    else if (p.source === "prompts:channel.context.turn") out.push(`#${v("from")}–#${v("to")} ${v("who")}: `);
+  const out: GivenPart[] = [];
+  for (const p of parts as { kind?: unknown; chars?: unknown; sections?: unknown }[]) {
+    const chars = num(p?.chars);
+    if (chars === undefined) return []; // an old record's: a fragment's name and values, no size
+    const sections = Array.isArray(p.sections)
+      ? (p.sections as { name?: unknown; chars?: unknown }[]).flatMap((s) => {
+          const n = num(s?.chars);
+          return typeof s?.name === "string" && n !== undefined ? [{ name: s.name, chars: n }] : [];
+        })
+      : [];
+    out.push({ kind: typeof p.kind === "string" ? p.kind : "", chars, sections });
   }
   return out;
 }
 
-const recOf = (record: unknown): GivenRec | undefined => {
-  const r = record as { kind?: unknown; text?: unknown } | null;
-  return typeof r?.text === "string" && r.text ? { kind: typeof r.kind === "string" ? r.kind : "", text: r.text, heads: headsOf(record) } : undefined;
-};
+/** A kept record read, undefined where it has no text. */
+export function recOf(record: unknown): GivenRec | undefined {
+  const r = record as { kind?: unknown; text?: unknown; chars?: unknown; parts?: unknown } | null;
+  if (typeof r?.text !== "string" || !r.text) return undefined;
+  return { kind: typeof r.kind === "string" ? r.kind : "", text: r.text, chars: num(r.chars) ?? charsOf(r.text), parts: partsOf(r.parts) };
+}
+
+/** The rows of a record's size, opened: each part (iridium, channel…) and its sections
+ *  under it; one part alone, its sections. None where there is nothing more than the whole. */
+export function sizeRows(rec: GivenRec): { name: string; chars: number; under: boolean }[] {
+  const one = rec.parts.length === 1;
+  const rows = rec.parts.flatMap((p) => [...(one ? [] : [{ name: p.kind, chars: p.chars, under: false }]), ...p.sections.map((s) => ({ name: s.name, chars: s.chars, under: !one }))]);
+  return rows.length > 1 ? rows : [];
+}
 
 /** What a session was given, by the input each was given as; system: its system prompt (the
- *  latest kept: the one its agent runs with now). verbatim: the session is shown as given.
- *
- *  The rule (kumo, 2026-11-26): verbatim only for an agent that a channel gives its messages
- *  to, a channel member's agent: one with a record of a channel's turn ("turn-prefix": the
- *  "#n: " lines with their <channel-context>, given only where other agents share the channel or
- *  it is in one by a subscription). A person's own chat with one agent stays as it was: its
- *  sender tag ("[网页] ") is not shown in the bubbles of the one who wrote them. */
-export function givenOf(list: readonly Injection[] | undefined): { byInput: Map<string, GivenRec>; system?: string; verbatim: boolean } {
+ *  latest kept: the one its agent runs with now). */
+export function givenOf(list: readonly Injection[] | undefined): { byInput: Map<string, GivenRec>; system?: GivenRec } {
   const byInput = new Map<string, GivenRec>();
-  let system: string | undefined;
-  let verbatim = false;
+  let system: GivenRec | undefined;
   // Newest first: the first one for an input is its latest.
   for (const g of list ?? []) {
     const r = recOf(g.record);
     if (!r) continue;
-    if (r.kind === "turn-prefix") verbatim = true;
-    if (r.kind === "system") system ??= r.text;
+    if (r.kind === "system") system ??= r;
     else if (g.input && !byInput.has(g.input)) byInput.set(g.input, r);
   }
-  return { byInput, system, verbatim };
+  return { byInput, system };
 }

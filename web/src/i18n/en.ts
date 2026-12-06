@@ -191,6 +191,7 @@ export const en: Dict = {
   "msg.input": "Input",
   "msg.output": "Output",
   "msg.whole": "Show all ({n} chars)",
+  "given.chars": "{n} chars",
   "msg.edit": "Edit",
   "msg.edited": "edited",
   "msg.unedit": "Stop editing",
