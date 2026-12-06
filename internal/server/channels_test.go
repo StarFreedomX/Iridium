@@ -13,6 +13,7 @@ import (
 	"regexp"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -713,6 +714,60 @@ func TestChannelUntitledToDo(t *testing.T) {
 	l.wantSat(200, "socket", "channel.update", map[string]any{"channel_id": ch, "data": map[string]any{"name": "hall"}}, nil)
 	if got := given("three"); strings.Contains(got, "<todo>") {
 		t.Errorf("titled: %s", got)
+	}
+}
+
+// A channel's folder group is given as its members table is (docs/inputs.md): the first time,
+// not again till it changes; renamed, given anew.
+func TestChannelGuildGiven(t *testing.T) {
+	t.Parallel()
+	l := start(t)
+	var made satori.Channel
+	l.wantSat(200, "web", "channel.create", map[string]any{"_data": map[string]any{"cwd": l.work}}, &made)
+	ch := made.ID
+	var ms api.ChannelMembers
+	l.want(200, "web", "POST", "/v1/internal/channels/"+ch+"/members", api.NewMember{Agent: api.AgentClaude}, &ms)
+	agent, nick := ms.Members[len(ms.Members)-1].Session, ms.Members[len(ms.Members)-1].Nick
+	given := func(words string) string {
+		t.Helper()
+		if code, _ := l.send("web", ch, api.Send{Text: "@" + nick + " " + words}); code != 200 {
+			t.Fatalf("send: %d", code)
+		}
+		l.waitSaid("web", agent, `<at name="`+nick+`"/> `+words)
+		bs := l.page("web", agent).Blocks
+		for i := len(bs) - 1; i >= 0; i-- {
+			if bs[i].Kind == api.BlockKindUser && strings.Contains(bs[i].Text, words) {
+				return bs[i].Text
+			}
+		}
+		t.Fatalf("%q not given: %+v", words, bs)
+		return ""
+	}
+	// In no group: its own folder.
+	if got := given("one"); !strings.Contains(got, `<guild folder="host:`+l.work+`"/>`) {
+		t.Errorf("in none: %s", got)
+	}
+	if got := given("two"); strings.Contains(got, "<guild") {
+		t.Errorf("given again unchanged: %s", got)
+	}
+	// Put in a group: the group.
+	id, err := l.s.st.AddWorkspace("proj", l.work)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gid := strconv.FormatInt(id, 10)
+	if err := l.s.st.Move(ch, id); err != nil {
+		t.Fatal(err)
+	}
+	if got := given("three"); !strings.Contains(got, `<guild id="`+gid+`" name="proj" folder="host:`+l.work+`"/>`) {
+		t.Errorf("in a group: %s", got)
+	}
+	// The group renamed: given anew.
+	if err := l.s.st.RenameWorkspace(id, "renamed"); err != nil {
+		t.Fatal(err)
+	}
+	if got := given("four"); !strings.Contains(got, `<guild id="`+gid+`" name="renamed" folder="host:`+l.work+`"/>`) {
+		t.Errorf("renamed: %s", got)
 	}
 }
 

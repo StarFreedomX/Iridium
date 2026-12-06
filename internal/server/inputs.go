@@ -4,13 +4,16 @@ import (
 	"cmp"
 	"fmt"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/kumoSleeping/iridium/internal/channel"
 	"github.com/kumoSleeping/iridium/internal/ctx/assemble"
 	"github.com/kumoSleeping/iridium/internal/gate"
+	"github.com/kumoSleeping/iridium/internal/place"
 	"github.com/kumoSleeping/iridium/internal/relay"
+	"github.com/kumoSleeping/iridium/internal/remote"
 	"github.com/kumoSleeping/iridium/internal/store"
 )
 
@@ -66,6 +69,32 @@ func (f relayFacts) ChannelName(ch string) (string, assemble.Member) {
 		return n, assemble.Member{}
 	}
 	return n, assemble.Member{Name: f.s.nameOfMember(c.NamedBy), ID: c.NamedBy}
+}
+
+// Guild is the folder group ch is listed in (its id, name and folder), or, in none, the folder it
+// is listed under (its directory); the folder written as a place is for an agent ("host:~/x",
+// "<computer>:/x"). false: neither (a channel with no directory).
+func (f relayFacts) Guild(ch string) (assemble.Guild, bool) {
+	s := f.s
+	if s.st == nil {
+		return assemble.Guild{}, false
+	}
+	name := func(id string) string { return relayHost{s}.EndpointName(id) }
+	row, ok := s.channelRow(ch)
+	id := s.st.Overlay(ch).Workspace
+	if id == 0 && ok && row.Cwd != "" && s.Discover != nil {
+		// Put in none by hand: the group the list has it under, by its folder.
+		id = s.Discover.HolderOf(remote.GroupPath(row.Machine, row.Cwd))
+	}
+	if id != 0 {
+		if w, err := s.st.Workspace(id); err == nil {
+			return assemble.Guild{ID: strconv.FormatInt(w.ID, 10), Name: w.Name, Folder: place.Format(place.FromKey(w.Path), name)}, true
+		}
+	}
+	if !ok || row.Cwd == "" {
+		return assemble.Guild{}, false
+	}
+	return assemble.Guild{Folder: place.Format(place.Place{App: row.Machine, Path: row.Cwd}, name)}, true
 }
 
 // nameOfMember is the name member goes by: an agent's here (channel.Service.Names); this

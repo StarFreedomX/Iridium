@@ -30,6 +30,8 @@ type Facts interface {
 	// ChannelName is ch's name as agents are given it ("" none yet) and who gave it (none: not
 	// known).
 	ChannelName(ch string) (name string, by assemble.Member)
+	// Guild is the folder group ch is in, or its own folder if in none; false: none known.
+	Guild(ch string) (assemble.Guild, bool)
 	// Session is what session's agent is told of itself, for the session's ledger to be held to;
 	// false: not known here (another Iridium runs it).
 	Session(session string) (SessionFacts, bool)
@@ -62,6 +64,7 @@ func (f logFacts) Members(ch string) []assemble.Member { return f.r.agentMembers
 func (f logFacts) ChannelName(ch string) (string, assemble.Member) {
 	return f.r.host.ChannelName(ch), assemble.Member{}
 }
+func (f logFacts) Guild(string) (assemble.Guild, bool) { return assemble.Guild{}, false }
 func (f logFacts) Session(string) (SessionFacts, bool) { return SessionFacts{}, false }
 
 // agentMembers are ch's agents as its members table has them.
@@ -433,6 +436,15 @@ func (r *Relay) channelWords(ch string, me channel.Member, by map[string]channel
 	if name, by := r.facts.ChannelName(ch); name != "" && name != ch && (!had || cl.Name != name) {
 		// Who named it, as the members table names them.
 		c.Name, c.NamedBy, cl.Name = name, cmp.Or(t.byID[by.ID], by.Name), name
+	}
+	// Its folder group, as the members table: where the ledger lacks it or it changed. Not to an
+	// agent another Iridium runs: the folder is on this one, not where it runs.
+	if _, far := r.host.Far(to); !far {
+		if g, ok := r.facts.Guild(ch); ok {
+			if k := g.ID + "\x00" + g.Name + "\x00" + g.Folder; !had || cl.Guild != k {
+				c.Guild, cl.Guild = &g, k
+			}
+		}
 	}
 	if o.Title && c.Pull && ledger.Due(cl.TitleAt, cl.Calls) {
 		c.TodoTitle, cl.TitleAt = true, cl.Calls

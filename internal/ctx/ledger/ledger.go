@@ -51,8 +51,10 @@ type Channel struct {
 	Members string            `json:"members,omitempty"`
 	Extra   map[string]string `json:"extra,omitempty"`
 	Name    string            `json:"name,omitempty"`
-	Calls   int               `json:"calls,omitempty"`
-	TitleAt int               `json:"titleAt,omitempty"`
+	// Guild: the <guild> given, as written (assemble.Guild's fields joined).
+	Guild   string `json:"guild,omitempty"`
+	Calls   int    `json:"calls,omitempty"`
+	TitleAt int    `json:"titleAt,omitempty"`
 }
 
 // Ledger keeps the ledgers (internal/store's Store).
