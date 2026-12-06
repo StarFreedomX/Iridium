@@ -377,6 +377,10 @@ func (u *Updater) Apply(ctx context.Context, force bool) (api.UpdateState, error
 	if err := keepPrev(exe); err != nil {
 		return fail(fmt.Errorf("keeping the binary before: %w", err))
 	}
+	// Restarting from here on: the binary on disk is the new one's while this process still runs
+	// the old (macOS: signing it again takes seconds); the runtime that took this server over
+	// waits for it to start again instead of stopping it as one of another version.
+	u.set(func(s *api.UpdateState) { s.Phase = "restarting" })
 	// A new file renamed over the old, never written into it: the running binary keeps its inode
 	// (macOS kills a process whose signed binary changes under it).
 	if err := replace(bin, exe); err != nil {
