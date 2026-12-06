@@ -55,8 +55,6 @@ const popup = () => document.querySelector<HTMLElement>('[role="dialog"]');
 const backdrop = () => document.querySelector<HTMLElement>("[data-window-shade]")!;
 const band = () => document.querySelector<HTMLButtonElement>("[data-window-top]");
 /** Any × drawn (lucide's X), or a key named as a close key other than the band. */
-/** 管理's own close key (kumo, 2026-12-06: 管理 has its × again, the other windows none). */
-const manageClose = () => document.querySelector<HTMLElement>(`[aria-label="${t("nav.close")}"]:not([data-window-top])`);
 const anyClose = () => !!document.querySelector("svg.lucide-x") || [...document.querySelectorAll(`[aria-label="${t("nav.close")}"]`)].some((k) => !k.hasAttribute("data-window-top"));
 
 /** A window as the app opens one: its open state its own, shut as Base UI says. */
@@ -157,7 +155,7 @@ describe("管理 in the phone's layout", () => {
       </Window>,
     );
     await flush();
-    expect(manageClose()).not.toBeNull();
+    expect(anyClose()).toBe(false);
     expect(document.querySelector(`[aria-label="${t("nav.back")}"]:not([data-window-top])`)).toBeNull();
     const ir = () => document.querySelector<HTMLElement>('[role="treeitem"][data-id="ir"], [data-row="ir"]') ?? [...document.querySelectorAll<HTMLElement>('[role="treeitem"]')].find((r) => r.textContent?.includes("Iridium"));
     expect(ir()).toBeTruthy();
@@ -186,7 +184,7 @@ describe("管理 in the phone's layout", () => {
 describe("管理 on a computer", () => {
   beforeEach(() => (layout(false), had()));
 
-  test("its × shuts it (kumo, 2026-12-06: back again); a press beside it too", async () => {
+  test("no × (kumo, 2026-12-06: none after all); a press beside it shuts it", async () => {
     const shut = vi.fn();
     draw(
       <Window shut={shut}>
@@ -194,11 +192,9 @@ describe("管理 on a computer", () => {
       </Window>,
     );
     await flush();
-    expect(manageClose()).not.toBeNull();
+    expect(anyClose()).toBe(false);
     expect(band()).toBeNull();
     await press(backdrop());
     expect(shut).toHaveBeenCalledTimes(1);
-    await press(manageClose()!);
-    expect(shut).toHaveBeenCalledTimes(2);
   });
 });
