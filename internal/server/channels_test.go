@@ -1102,41 +1102,6 @@ func TestChannelForward(t *testing.T) {
 	}
 }
 
-// Two people's channel: the same two, the same one; no agent; its people the two. An app starts
-// none (kumo, 2026-12-04: every app limited).
-func TestDirect(t *testing.T) {
-	t.Parallel()
-	l := start(t)
-	pad := l.addPanel("pad")
-	dm := func(user string, out any) int {
-		return l.asLogin(l.s.webToken, pad, "POST", "/v1/internal/dm", map[string]string{"user": user}, out)
-	}
-	var a, b struct {
-		Channel string `json:"channel"`
-	}
-	var e api.Error
-	if code := dm("local", &e); code != 200 {
-		t.Fatalf("dm: %d %+v", code, e)
-	}
-	dm("local", &a)
-	dm("local", &b)
-	if a.Channel == "" || a.Channel != b.Channel {
-		t.Fatalf("dm: %q then %q", a.Channel, b.Channel)
-	}
-	var ms api.ChannelMembers
-	l.want(200, "socket", "GET", "/v1/internal/channels/"+a.Channel+"/members", nil, &ms)
-	if len(ms.Members) != 2 || ms.Members[0].Member == ms.Members[1].Member {
-		t.Errorf("members: %+v", ms)
-	}
-	if code := dm("nobody", nil); code != 422 {
-		t.Errorf("no such user: %d", code)
-	}
-	l.want(400, "socket", "POST", "/v1/internal/dm", map[string]string{"user": "local"}, nil)
-	if code := l.asLogin(l.newApp("bot").Token, "", "POST", "/v1/internal/dm", map[string]string{"user": "local"}, nil); code != 403 {
-		t.Errorf("an app starts one: %d", code)
-	}
-}
-
 // An agent invited by the page (greet) is asked to say hello as it joins: a turn of its own,
 // its words said in the channel. Without greet (ir, an agent's invite) it says nothing.
 func TestChannelInviteGreets(t *testing.T) {

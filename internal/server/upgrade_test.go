@@ -221,3 +221,21 @@ func TestUpgradeNicks(t *testing.T) {
 		t.Errorf("as the channels read them: %q %q", s.ch.Nick("a1a1a1a1"), s.ch.Nick("b134e2f0-aaaa"))
 	}
 }
+
+// Two people's channels (no more, kumo 2026-12-06) lose their marks, "dm:<the two>"; what else
+// is kept stays.
+func TestUpgradeNoDM(t *testing.T) {
+	t.Parallel()
+	s, _, _ := setup(t)
+	s.st.Keep("dm:a:local|p:ir_web/x", "ch-1")
+	s.st.Keep("dm:p:ir_web/x|p:ir_web/y", "ch-2")
+	s.st.Keep("dmx", "stays")
+	_ = s.st.Keep(upgradePrefix+"0.2.112-no-dm", "") // done as it was set up: again
+	s.upgrade()
+	if kept, err := s.st.KeptUnder("dm:"); err != nil || len(kept) != 0 {
+		t.Errorf("marks left: %v %v", kept, err)
+	}
+	if s.st.Kept("dmx") != "stays" {
+		t.Error("another key deleted")
+	}
+}

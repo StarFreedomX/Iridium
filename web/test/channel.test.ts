@@ -2,7 +2,7 @@
 import { describe, expect, test } from "vitest";
 import type { ChannelMessage, ChannelPage } from "../src/api/client";
 import type { Session } from "../src/api/types.gen";
-import { askQueue, eventParts, personName, type EventWords, channelLamp, givenTurn, insertNick, isMulti, linkNicks, matchAgents, mayDM, msgOf, nickOfURL, nickParts, nickSpans, userOf, validNick, watchExtra, type Msg } from "../src/chat/channel/lib";
+import { askQueue, eventParts, personName, type EventWords, channelLamp, givenTurn, insertNick, isMulti, linkNicks, matchAgents, msgOf, nickOfURL, nickParts, nickSpans, userOf, validNick, watchExtra, type Msg } from "../src/chat/channel/lib";
 import { ChannelLog } from "../src/chat/channel/log";
 import { grouped, ordered, readMarks, upsert } from "../src/chat/channel/rows";
 import { buildTree, flat, standing } from "../src/tree";
@@ -206,13 +206,6 @@ describe("the list", () => {
     const more = [...list, s("p", { in: ["d"], own: true, updatedAt: 5 }), s("gone", { archived: true, own: true }), s("sub", { subagent: true, parent: "o" }), s("far", { machine: "m1", updatedAt: 9 })];
     expect(invitable(more, [], "c").map((x) => x.id)).toEqual(["p", "o"]);
     expect(invitable(more, [], "d").map((x) => x.id)).toEqual(["m", "o"]);
-  });
-  test("私聊: the host and logins only, not an app or an author that is no login", () => {
-    const logins = [{ id: "u1" }];
-    expect(mayDM("local", logins)).toBe(true);
-    expect(mayDM("u1", logins)).toBe(true);
-    expect(mayDM("bot", logins)).toBe(false);
-    expect(mayDM("u2", [])).toBe(false);
   });
   test("a channel's lamp: amber while one waits, else lit while any works", () => {
     expect(channelLamp("idle", ["idle", "running"])).toBe("running");

@@ -879,6 +879,16 @@ func (s *Store) KeptUnder(prefix string) (map[string]string, error) {
 	return out, rows.Err()
 }
 
+// ForgetKeptUnder deletes what is kept under the keys that begin with prefix; how many.
+func (s *Store) ForgetKeptUnder(prefix string) (int, error) {
+	res, err := s.db.Exec(`DELETE FROM meta WHERE substr(key, 1, ?) = ?`, len(prefix), prefix)
+	if err != nil {
+		return 0, err
+	}
+	n, _ := res.RowsAffected()
+	return int(n), nil
+}
+
 // Keep keeps value under key, in place of what was there.
 func (s *Store) Keep(key, value string) error {
 	_, err := s.db.Exec(`INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value`, key, value)

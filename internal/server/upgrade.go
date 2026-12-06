@@ -30,6 +30,7 @@ var upgrades = []upgradeStep{
 	{"0.2.109-models", (*Server).upgradeModels},
 	{"0.2.111-usage-link", (*Server).upgradeUsageLink},
 	{"0.2.111-nicks", (*Server).upgradeNicks},
+	{"0.2.112-no-dm", (*Server).upgradeNoDM},
 }
 
 // upgrade runs each step not yet done, in order.
@@ -241,4 +242,17 @@ func withOwnDigits(nick, session string) bool {
 	}, strings.ToLower(strings.TrimPrefix(session, "session-")))
 	tail := nick[i+1:]
 	return strings.Trim(tail, "0123456789abcdef") == "" && strings.HasPrefix(digits, tail)
+}
+
+// upgradeNoDM: Iridium has no private chats (kumo, 2026-12-06). Two people's channel was an
+// ordinary channel marked by "dm:<the two>" kept in the store (seen by those two alone, never
+// joined by an agent by itself); the marks are deleted, and each such channel is an ordinary one
+// from now on, its members and messages as they are.
+func (s *Server) upgradeNoDM() error {
+	n, err := s.st.ForgetKeptUnder("dm:")
+	if err != nil {
+		return err
+	}
+	s.logf("server: upgrade: %d private chats made ordinary channels", n)
+	return nil
 }

@@ -446,11 +446,6 @@ export function quoteAt(m: Pick<Msg, "author">, mine: boolean, agents: Pick<Agen
  *  (person) a login or an app, its name as nick, its app (or 应用) as name, its avatar. */
 export type AgentRow = { session: string; member: string; agent: Agent; nick: string; call?: string; name: string; status: Status; on: Trigger[]; avatar?: string; person?: boolean };
 
-/** Whether user (a Satori user id) may be talked to alone (docs/channels.md "私聊"): the host, or
- *  one of logins; not an app, nor an author that is no login (the server has no one to open the
- *  channel with). */
-export const mayDM = (user: string, logins: { app?: string; id: string }[]) => user === "local" || logins.some((l) => userOf(`${l.app || "ir_web"}/${l.id}`) === user);
-
 /** The Satori user id of a person's member string: a login of ir_web's own id, another app's
  *  login the member itself ("<app>/<login>": kumo #270, bots were all "bot"), an app's for all of
  *  its logins ("<app>/*"). */

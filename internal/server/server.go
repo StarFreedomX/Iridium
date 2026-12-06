@@ -142,7 +142,6 @@ type Server struct {
 	relay *relay.Relay
 
 	viewers viewers // who is looking at each channel now (channels.go)
-	dms     dms     // the channels that are two people's (channels.go)
 	// route: the calls, each agent's wakes by a channel's message, and where its words go
 	// (docs/route.md); its store is s.st.
 	route *route.Router

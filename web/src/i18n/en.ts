@@ -539,7 +539,6 @@ export const en: Dict = {
   "row.back": "Previous",
   "row.on": "Next",
   "channel.read": "Read",
-  "channel.dm": "Direct message",
   "channel.quoteOf": "{who}: {text}",
   "channel.quoteGone": "#{n} (taken back)",
   "channel.call": "Mention",

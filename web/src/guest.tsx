@@ -19,7 +19,7 @@ import { errText } from "./toast";
 import { cn, Logo, MENU_ITEM, PopSurface, Switch, titleOf } from "./ui";
 
 /** A channel a guest may be given: as the server's list marks it (Session.grantable, the guest
- *  route's own test: a channel of its own, not an agent's session, not two people's). */
+ *  route's own test: a channel of its own, not an agent's session). */
 export const grantable = (s: Session) => !!s.grantable;
 
 /** The channels offered: those grantable, by name; and any of picked the list has that no

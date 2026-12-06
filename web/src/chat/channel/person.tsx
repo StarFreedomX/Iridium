@@ -1,7 +1,6 @@
 // A person's card in a channel (the user, 2026-11-13: people, apps and agents are peers): their
-// face pressed opens it, as an agent's does (members.tsx Card). Their face and name; 私聊, the
-// channel of the two of you (POST /v1/internal/dm), for a login or the host only (an app, an
-// author that is no login have none: the owner, 2026-11-14); and 提及, "@name" in the composer.
+// face pressed opens it, as an agent's does (members.tsx Card). Their face and name; and 提及,
+// "@name" in the composer.
 import { Menu } from "@base-ui/react/menu";
 import { AtSign, PencilLine } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
@@ -19,26 +18,24 @@ import { namesOf, type Named } from "./nick";
 import { ProfileCard, useCard, type CardKey } from "./profilecard";
 import { hasApp, hasLogin, peopleOf } from "./setup";
 
-/** user: their Satori user id (a login's, "local" the host's); app: the app they came by. dm:
- *  false for the one looking (no channel of one). The one card (profilecard.tsx): their
+/** user: their Satori user id (a login's, "local" the host's); app: the app they came by. The one card (profilecard.tsx): their
  *  background, face, name, signature; 编辑资料 on one's own, this panel's profile in place
  *  (edit.tsx SelfEdit). */
-export function PersonCard({ user, name, avatar, app, call }: { user: string; name: string; avatar?: string; app?: string; call?: (name: string) => void; dm?: boolean }) {
+export function PersonCard({ user, name, avatar, app, call }: { user: string; name: string; avatar?: string; app?: string; call?: (name: string) => void }) {
   // 编辑资料 of one's own: the card turns into it in place (kumo, 2026-11-16: no settings page).
   const [edit, setEdit] = useState(false);
   const card = useCard(user);
   const qc = useQueryClient();
   const keys: CardKey[] = [];
-  // No 私聊 (kumo, 2026-12-05: Iridium has no private chats; nobody's card or menu opens one).
   if (call) keys.push({ icon: <AtSign size={14} />, label: t("channel.call"), run: () => call(name) });
   if (card?.mine) keys.push({ icon: <PencilLine size={14} />, label: t("profile.edit"), run: () => setEdit(true), ahead: () => void qc.prefetchQuery({ ...selfQ, staleTime: 30_000 }) });
   if (edit) return <SelfEdit back={() => setEdit(false)} />;
   return <ProfileCard face={<Avatar src={avatar ?? card?.avatar} name={name} size={56} host={isHost(user)} />} name={name} sub={app} keys={keys} />;
 }
 
-/** What may be done to a person from a menu (their face's, the members' list): 提及, 私聊, as
- *  their card has them. One implementation for every menu that has them. */
-export function usePersonActs(_user: string, name: string, call?: (name: string) => void, _other = true) {
+/** What may be done to a person from a menu (their face's, the members' list): 提及, as their
+ *  card has it. One implementation for every menu that has them. */
+export function usePersonActs(name: string, call?: (name: string) => void) {
   // After a frame: the menu shuts first, and what opens is not shut with it.
   const later = (f: () => void) => () => requestAnimationFrame(f);
   return [
@@ -47,8 +44,8 @@ export function usePersonActs(_user: string, name: string, call?: (name: string)
 }
 
 /** usePersonActs as a menu's items. */
-export function PersonItems({ user, name, call, dm = true }: { user: string; name: string; call?: (name: string) => void; dm?: boolean }) {
-  const items = usePersonActs(user, name, call, dm);
+export function PersonItems({ name, call }: { name: string; call?: (name: string) => void }) {
+  const items = usePersonActs(name, call);
   return (
     <>
       {items.map((x, i) => (
@@ -62,10 +59,10 @@ export function PersonItems({ user, name, call, dm = true }: { user: string; nam
 }
 
 /** A person's face's menu, the right button or a finger held down (kumo, 2026-11-16: an agent's
- *  face has one, a person's had none): 提及, 私聊, as their card has them. */
-export function PersonMenu({ user, name, call, dm: other = true, at, close }: { user: string; name: string; call?: (name: string) => void; dm?: boolean; at: { x: number; y: number } | null; close: () => void }) {
+ *  face has one, a person's had none): 提及, as their card has it. */
+export function PersonMenu({ name, call, at, close }: { name: string; call?: (name: string) => void; at: { x: number; y: number } | null; close: () => void }) {
   const anchor = usePointAnchor(at);
-  const items = usePersonActs(user, name, call, other);
+  const items = usePersonActs(name, call);
   if (!items.length) return null;
   return (
     <Menu.Root open={at !== null} onOpenChange={(o) => !o && close()}>
@@ -73,7 +70,7 @@ export function PersonMenu({ user, name, call, dm: other = true, at, close }: { 
         <Menu.Positioner anchor={anchor} {...ROOM_SIDE} align="start" collisionPadding={8} className="z-50">
           <Menu.Popup finalFocus={false} className={cn(POPUP, "no-bar max-h-(--available-height) min-w-52 overflow-y-auto p-1.5")}>
             <div className="g-stagger flex flex-col">
-              <PersonItems user={user} name={name} call={call} dm={other} />
+              <PersonItems name={name} call={call} />
             </div>
           </Menu.Popup>
         </Menu.Positioner>
@@ -124,11 +121,11 @@ export function useNamed({ channel, agents, members, may, call, record }: { chan
       names: namesOf(agents, people),
       card: (m, done) => {
         const name = (n: string) => (done(), fns.current.call(n));
-        if (m.person) return <PersonCard user={userOf(m.member)} name={m.nick} avatar={m.avatar} app={m.name} dm={m.member !== me} call={may ? name : undefined} />;
+        if (m.person) return <PersonCard user={userOf(m.member)} name={m.nick} avatar={m.avatar} app={m.name} call={may ? name : undefined} />;
         return <AgentCard channel={channel} a={m} call={may ? name : undefined} record={fns.current.record && ((x, n) => fns.current.record?.(x, n))} may={may} done={done} />;
       },
     }),
-    [channel, sig, people, may, me],
+    [channel, sig, people, may],
   );
   // An app's all is no one to @ (kumo, 2026-12-04): Iridium marks logins, so its row would put
   // the very "@name" its login's does, twice in the list. Its logins are there.

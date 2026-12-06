@@ -26,8 +26,7 @@ import (
 // seenBy) and the people who share one with it; there it speaks, names and wakes the agents
 // already in it, and answers the questions of turns it started itself. It makes no
 // channel or session (but an agent in its turn starts one into the channel it works for), adds
-// or removes no agent or bot, changes no people, settings or channel, invites nobody, starts no
-// two people's channel, runs no script or command line, browses no files, uses no computer but
+// or removes no agent or bot, changes no people, settings or channel, invites nobody, runs no script or command line, browses no files, uses no computer but
 // its own (owncomputer.go) and answers no tool approval or manual ask. Its turns use a credential only as one not a guest
 // allows it each time.
 
@@ -49,9 +48,9 @@ const unknownOrigin = "\x00unknown"
 var errGuest = &access.Denied{Reason: "not for a guest, an app or their agents"}
 
 // grantable: channel id may be given to a guest: a channel (not an agent's session, whose state
-// is the agent's record, its work everywhere), not two people's.
+// is the agent's record, its work everywhere).
 func (s *Server) grantable(id string) bool {
-	if s.ch == nil || s.isDM(id) {
+	if s.ch == nil {
 		return false
 	}
 	_, ok := s.ch.Channel(id)
@@ -256,7 +255,7 @@ func (s *Server) setGuest(id string, guest bool, guilds []int64, channels []stri
 			return out, fmt.Errorf("%w: %s: a channel is no longer given by itself (a folder group is); only those given before are kept", session.ErrBadRequest, ch)
 		}
 		if more && !s.grantable(ch) {
-			return out, fmt.Errorf("%w: %s: not a channel a guest may enter (one of its own, not an agent's session nor two people's)", session.ErrBadRequest, ch)
+			return out, fmt.Errorf("%w: %s: not a channel a guest may enter (one of its own, not an agent's session)", session.ErrBadRequest, ch)
 		}
 		if !slices.Contains(out.Channels, ch) {
 			out.Channels = append(out.Channels, ch)

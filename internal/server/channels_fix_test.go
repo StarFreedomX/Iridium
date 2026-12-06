@@ -633,69 +633,6 @@ func TestChannelSlashWords(t *testing.T) {
 	}
 }
 
-// Two people's channel is seen by exactly the two, whatever folders anyone may see, an app's
-// login one of them (the other opened it: an app opens none); the same two asking at once get the
-// same one.
-func TestDirectSeenByItsTwo(t *testing.T) {
-	t.Parallel()
-	l := start(t)
-	bot := l.newApp("bot")
-	if ok, err := l.s.st.AddApprovedLogin(bot.App.ID, "main", "main", time.Now()); !ok || err != nil {
-		t.Fatal(ok, err)
-	}
-	ids := make(chan string, 8)
-	for range 8 {
-		go func() {
-			var out struct {
-				Channel string `json:"channel"`
-			}
-			l.do("socket", "POST", "/v1/internal/dm", map[string]string{"user": bot.App.ID + "/main"}, &out)
-			ids <- out.Channel
-		}()
-	}
-	dm := <-ids
-	for range 7 {
-		if id := <-ids; id != dm || id == "" {
-			t.Fatalf("the same two at once: %q and %q", dm, id)
-		}
-	}
-	listed := func(as string) bool {
-		var page satori.List[satori.Channel]
-		l.wantSat(200, as, "channel.list", map[string]any{"guild_id": "loose", "_data": map[string]any{"all": true}}, &page)
-		for _, c := range page.Data {
-			if c.ID == dm {
-				return true
-			}
-		}
-		return false
-	}
-	// Its two: the Bot's login, which no other channel names, and the host.
-	var ms api.ChannelMembers
-	if code := l.asLogin(bot.Token, "main", "GET", "/v1/internal/channels/"+dm+"/members", nil, &ms); code != 200 || !ms.Joined || len(ms.Members) != 2 {
-		t.Errorf("one of the two, named nowhere else: %d %+v", code, ms)
-	}
-	if code := l.sat(bot.Token, "message.create", map[string]any{"channel_id": dm, "content": "hello"}, nil); code != 200 {
-		t.Errorf("one of the two speaks: %d", code)
-	}
-	if !listed(bot.Token) || !listed("socket") {
-		t.Errorf("listed to its two: the Bot %v, the host %v", listed(bot.Token), listed("socket"))
-	}
-	// Anyone else: not there (the host sees every other channel, TestDirect).
-	other := l.newApp("other").Token
-	if code := l.asLogin(other, "", "GET", "/v1/internal/channels/"+dm+"/members", nil, nil); code != 422 {
-		t.Errorf("one who is not of the two reads its members: %d", code)
-	}
-	if code := l.sat(other, "message.list", map[string]any{"channel_id": dm}, nil); code == 200 {
-		t.Errorf("one who is not of the two reads it: %d", code)
-	}
-	if listed(other) {
-		t.Errorf("listed to one who is not of the two")
-	}
-	if l.s.seenBy(caller{Identity: localIdentity}, api.Session{ID: "no-dm"}) != true || l.s.seenBy(caller{Identity: gate.Identity{App: "x", Login: "y"}}, api.Session{ID: dm}) {
-		t.Errorf("seenBy")
-	}
-}
-
 // What a channel gave an agent is found by the input it was given as, not by reading the
 // channel out of the words: a channel whose name has a quote in it is forwarded as any.
 func TestChannelRelayByInput(t *testing.T) {

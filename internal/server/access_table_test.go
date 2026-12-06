@@ -100,7 +100,6 @@ var accessTable = map[string]accessRow{
 	"GET internal/ats":                               {who: "HTBAP"},
 	"GET internal/unread":                            {who: "HTBAP"},
 	"POST internal/reads":                            {who: "HTBP"},
-	"POST internal/dm":                               {who: "HT", body: `{"user":"local"}`},
 	"GET internal/channels/{id}/profile":             {who: "HTBAP"},
 	"PATCH internal/channels/{id}":                   {who: "HT", body: `{"intro":"x"}`},
 	"GET internal/channels/{id}/scripts":             {who: "HT"},

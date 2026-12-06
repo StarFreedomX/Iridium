@@ -539,7 +539,6 @@ export const zh = {
   "row.back": "上一页",
   "row.on": "下一页",
   "channel.read": "已读",
-  "channel.dm": "私聊",
   "channel.quoteOf": "{who}：{text}",
   "channel.quoteGone": "#{n}（已撤回）",
   "channel.call": "提及",

@@ -1054,8 +1054,8 @@ function PersonLine({ m, a, bare, channel, who, call, may, quote, edit, quoted, 
                 flow={flow === undefined || flow === null ? flow : wrap(flow)}
                 foot={foot}
                 quote={over}
-                menu={by.who.channel ? (at, close) => <PersonMenu user={a.id} name={a.name} call={may ? call : undefined} at={at} close={close} /> : undefined}
-                card={by.who.channel ? <PersonCard user={a.id} name={a.name} avatar={by.who.avatar} dm={false} call={may ? call : undefined} /> : undefined}
+                menu={by.who.channel ? (at, close) => <PersonMenu name={a.name} call={may ? call : undefined} at={at} close={close} /> : undefined}
+                card={by.who.channel ? <PersonCard user={a.id} name={a.name} avatar={by.who.avatar} call={may ? call : undefined} /> : undefined}
               >
                 {body}
               </Letter>
@@ -1077,8 +1077,8 @@ function PersonLine({ m, a, bare, channel, who, call, may, quote, edit, quoted, 
                 foot={foot}
                 quote={over}
                 withdraw={waited && withdraw ? { on: !!waits, press: () => withdraw(m.n) } : undefined}
-                menu={by.mine ? undefined : (at, close) => <PersonMenu user={a.id} name={a.name} call={may ? call : undefined} at={at} close={close} />}
-                card={<PersonCard user={a.id} name={a.name} avatar={by.who.avatar} dm={!by.mine} call={may && !by.mine ? call : undefined} />}
+                menu={by.mine ? undefined : (at, close) => <PersonMenu name={a.name} call={may ? call : undefined} at={at} close={close} />}
+                card={<PersonCard user={a.id} name={a.name} avatar={by.who.avatar} call={may && !by.mine ? call : undefined} />}
               >
                 {body}
               </YouBubble>

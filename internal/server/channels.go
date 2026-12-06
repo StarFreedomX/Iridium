@@ -68,7 +68,6 @@ func (s *Server) channelRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /v1/internal/channels/{id}/continue", s.goOn)
 	mux.HandleFunc("GET /v1/internal/ats", s.atsGet)
 	mux.HandleFunc("GET /v1/internal/agents/{agent}/choices", s.nonGuestOnly(s.agentChoices))
-	mux.HandleFunc("POST /v1/internal/dm", s.nonGuestOnly(s.dmPost))
 	mux.HandleFunc("GET /v1/internal/sessions/{id}/injections", s.use(s.injections))
 	s.profileRoutes(mux)
 }
@@ -116,12 +115,12 @@ func (s *Server) notInChannel(c caller, ch string) error {
 }
 
 // joinsAny: c is an agent's ir whose turn is a non-guest's (the host's, a login of ir_web not a
-// guest: what an agent's ir may is its turn's, origin.go), and ch a channel it sees, not two
-// people's. Such an agent joins it by itself, brings others in, renames and archives it without
-// being in it (kumo, 2026-12-06); it speaks there only once in (inChannel). A guest's agent, an
-// app's, another Iridium's: only where it is a member.
+// guest: what an agent's ir may is its turn's, origin.go), and ch a channel it sees. Such an
+// agent joins it by itself, brings others in, renames and archives it without being in it
+// (kumo, 2026-12-06); it speaks there only once in (inChannel). A guest's agent, an app's,
+// another Iridium's: only where it is a member.
 func (s *Server) joinsAny(c caller, ch string) bool {
-	if cmp.Or(c.session, c.Session) == "" || c.script != "" || s.ch == nil || !s.nonGuest(c) || s.isDM(ch) {
+	if cmp.Or(c.session, c.Session) == "" || c.script != "" || s.ch == nil || !s.nonGuest(c) {
 		return false
 	}
 	if _, is := s.ch.Channel(ch); !is {
@@ -484,7 +483,7 @@ func (s *Server) channelRow(id string) (api.Session, bool) {
 
 func (s *Server) rowOf(c store.Channel) api.Session {
 	row := api.Session{ID: c.ID, Cwd: c.Cwd, Machine: c.Machine, Title: c.Name, Status: api.StatusIdle, Channel: true,
-		UpdatedAt: max(c.Created, s.st.ChannelTouched(c.ID)), DM: s.isDM(c.ID)}
+		UpdatedAt: max(c.Created, s.st.ChannelTouched(c.ID))}
 	row.Grantable = s.grantable(c.ID) // the guest route's own test (guest.go)
 	// Its last words under its name in the list, as a session's are (kumo, 2026-11-16: an
 	// agent's reply there was not shown): who said them, what.
@@ -1591,131 +1590,6 @@ func (s *Server) goOn(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	reply(w, http.StatusOK, map[string]any{"ok": true})
-}
-
-// dms are the channels that are two people's ("dm:<the two>" kept in the store names each).
-type dms struct {
-	making sync.Mutex // one is looked up and made at a time (dmPost)
-	mu     sync.Mutex
-	of     map[string]bool
-	read   bool
-}
-
-// mark: channel id is (on) or is not two people's.
-func (s *Server) markDM(id string, on bool) {
-	s.dms.mu.Lock()
-	defer s.dms.mu.Unlock()
-	s.dms.load(s.st)
-	if on {
-		s.dms.of[id] = true
-	} else {
-		delete(s.dms.of, id)
-	}
-}
-
-// load reads them from the store, once; with d.mu held.
-func (d *dms) load(st *store.Store) {
-	if d.read || st == nil {
-		return
-	}
-	d.read, d.of = true, map[string]bool{}
-	if kept, err := st.KeptUnder("dm:"); err == nil {
-		for _, id := range kept {
-			if id != "" {
-				d.of[id] = true
-			}
-		}
-	}
-}
-
-// any: there is one at all.
-func (d *dms) any() bool {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	return len(d.of) > 0
-}
-
-// isDM: channel id is two people's.
-func (s *Server) isDM(id string) bool {
-	s.dms.mu.Lock()
-	defer s.dms.mu.Unlock()
-	s.dms.load(s.st)
-	return s.dms.of[id]
-}
-
-// dmPost opens the channel of two people (POST /v1/internal/dm {user}): the caller and the login
-// whose Satori user id user is (the host's: "local"). The same two always have the same one,
-// made at first with no agent, its people the two, in the scratch folder here (docs/channels.md "私聊");
-// only the two see it, whatever folders they may see.
-func (s *Server) dmPost(w http.ResponseWriter, r *http.Request) {
-	c := callerOf(r)
-	var req struct {
-		User string `json:"user"`
-	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.User == "" {
-		refuse(w, http.StatusBadRequest, "bad_request", "user: whom to talk to, by their user id")
-		return
-	}
-	them, name := "", ""
-	if req.User == gate.HostID {
-		them, name = channel.AppMember(gate.HostID), s.Tag(gate.HostID)
-	} else if ls, err := s.st.Logins(); err == nil {
-		for _, l := range ls {
-			if (l.ID == req.User || botUser(l.App, l.ID) == req.User) && !l.ApprovedAt.IsZero() {
-				them, name = channel.PersonMember(l.App, l.ID), l.Name
-				break
-			}
-		}
-	}
-	me := memberOf(c)
-	if c.Host() {
-		me = channel.AppMember(gate.HostID)
-	}
-	if them == "" {
-		refuse(w, http.StatusUnprocessableEntity, "no_such_user", "no login "+req.User)
-		return
-	}
-	if them == me {
-		refuse(w, http.StatusBadRequest, "bad_request", "talking to oneself")
-		return
-	}
-	pair := []string{me, them}
-	slices.Sort(pair)
-	key := "dm:" + strings.Join(pair, "|")
-	// Looked up and made under one lock: the same two asking at once get the same one.
-	s.dms.making.Lock()
-	defer s.dms.making.Unlock()
-	if id := s.st.Kept(key); id != "" {
-		if _, ok := s.ch.Channel(id); ok {
-			reply(w, http.StatusOK, map[string]string{"channel": id})
-			return
-		}
-	}
-	// In the scratch folder here (kumo, 2026-12-03; the home before): no folder of its own.
-	home, err := s.scratchAt(r.Context(), "")
-	if err != nil {
-		s.fault(w, err)
-		return
-	}
-	// Made as the host: two people's channel is no folder's to allow (its people are the two).
-	// Known as theirs before it is there, so that it is never listed to anyone else.
-	id := session.NewChannelID()
-	s.markDM(id, true)
-	if made, err := s.createChannelAs(r.Context(), caller{Identity: localIdentity, socket: true}, api.NewSession{Cwd: home, Members: &api.ChannelSetup{People: pair}}, id); err != nil {
-		if !made {
-			s.markDM(id, false)
-		}
-		s.error(w, err)
-		return
-	}
-	if err := s.ch.Rename(id, s.satoriUser(c).Name+" · "+name, ""); err != nil {
-		s.logf("server: dm %s: naming it: %v", id, err)
-	}
-	if err := s.st.Keep(key, id); err != nil {
-		s.logf("server: dm %s: keeping it: %v", id, err)
-	}
-	s.membersChanged()
-	reply(w, http.StatusOK, map[string]string{"channel": id})
 }
 
 // EditGiven changes message seq of channel ch where it waits in the queues of the agents it
