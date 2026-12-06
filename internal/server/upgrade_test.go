@@ -13,6 +13,7 @@ import (
 	"github.com/kumoSleeping/iridium/internal/channel"
 	serverlink "github.com/kumoSleeping/iridium/internal/link"
 	"github.com/kumoSleeping/iridium/internal/session"
+	"github.com/kumoSleeping/iridium/internal/gate"
 	"github.com/kumoSleeping/iridium/internal/store"
 )
 
@@ -45,7 +46,7 @@ func TestUpgradeFileRefs(t *testing.T) {
 	for _, u := range upgrades {
 		_ = b.s.st.Keep(upgradePrefix+u.name, "")
 	}
-	b.s.upgrade()
+	b.s.upgrade(upgrades)
 	m, _, err := b.s.st.ChannelMessage(ch, seq)
 	if err != nil {
 		t.Fatal(err)
@@ -65,7 +66,7 @@ func TestUpgradeFileRefs(t *testing.T) {
 	// Done: not again, whatever is there now.
 	d2, _ := json.Marshal(channel.Data{Files: []api.FileRef{f}})
 	seq2, _, _ := b.s.st.AddChannelMessage(store.ChannelMessage{Channel: ch, Kind: channel.KindUser, Text: "again", Data: string(d2)})
-	b.s.upgrade()
+	b.s.upgrade(upgrades)
 	m2, _, _ := b.s.st.ChannelMessage(ch, seq2)
 	if m2.Data != string(d2) {
 		t.Fatalf("run again: %s", m2.Data)
@@ -97,7 +98,7 @@ func TestUpgradeShares(t *testing.T) {
 	b.s.st.AddApprovedLogin(noted.ID, "claude", "claude", now)
 	b.s.st.Keep(sharesKey(noted.ID), `["pi"]`)
 	b.s.st.Keep(upgradePrefix+"0.2.109-shares", "")
-	b.s.upgrade()
+	b.s.upgrade(upgrades)
 	if got := b.s.sharesOf(old.ID); len(got) != 1 || got[0] != "claude" {
 		t.Fatalf("old: %v", got)
 	}
@@ -128,7 +129,7 @@ func TestUpgradeUsageMachine(t *testing.T) {
 	for _, u := range upgrades {
 		_ = s.st.Keep(upgradePrefix+u.name, "")
 	}
-	s.upgrade()
+	s.upgrade(upgrades)
 	if ids, err := s.st.UsageSessionsUnplaced(); err != nil || len(ids) != 0 {
 		t.Fatalf("unplaced: %v %v", ids, err)
 	}
@@ -159,7 +160,7 @@ func TestUpgradeUsageLink(t *testing.T) {
 	for _, u := range upgrades {
 		_ = s.st.Keep(upgradePrefix+u.name, "")
 	}
-	s.upgrade()
+	s.upgrade(upgrades)
 	got, err := s.st.UsageBy(0, func(time.Time) string { return "d" }, nil, store.UsageOf{})
 	if err != nil {
 		t.Fatal(err)
@@ -199,11 +200,12 @@ func TestUpgradeNicks(t *testing.T) {
 		}
 	}
 	s.st.Keep(farPrefix+"c3c3c3c3", `{"app":"appB","login":"claude"}`)
-	for _, u := range upgrades {
+	for _, u := range append(upgrades, gatedUpgrades...) {
 		_ = s.st.Keep(upgradePrefix+u.name, "")
 	}
 	s.ch.Far = nil // the store's own, as the step sees it
-	s.upgrade()
+	s.upgrade(upgrades)
+	s.upgrade(gatedUpgrades)
 	// And then made names (0.2.113-names).
 	got, err := s.st.AgentNames()
 	if err != nil {
@@ -234,22 +236,28 @@ func TestUpgradeNames(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	for _, j := range [][2]string{{"x", "a"}, {"x", "b"}, {"x", "c"}, {"x", "n"}, {"y", "b"}} {
+	for _, j := range [][2]string{{"x", "a"}, {"x", "b"}, {"x", "c"}, {"x", "n"}, {"y", "b"}, {"x", "d"}} {
 		if _, err := s.ch.Join(j[0], j[1], nil, ""); err != nil {
 			t.Fatal(err)
 		}
 	}
-	for id, nick := range map[string]string{"a": "Rin", "b": "rin", "c": "RIN"} {
+	// d went by the host's name: a person's in x (the gate open: the step runs after it, the
+	// people known; before, the server stopped on a nil gate at each start).
+	host := s.Tag(gate.HostID)
+	if host == "" || !s.ch.Has("x", gate.HostID, "") {
+		t.Fatalf("the host %q not a person of x", host)
+	}
+	for id, nick := range map[string]string{"a": "Rin", "b": "rin", "c": "RIN", "d": host} {
 		if err := s.st.KeepOldNick(id, nick); err != nil {
 			t.Fatal(err)
 		}
 	}
 	_ = s.st.Keep(upgradePrefix+"0.2.113-names", "") // not done: again
-	s.upgrade()
+	s.upgrade(gatedUpgrades)
 	if s.ch.Name("a") != "Rin" || s.ch.Name("b") != "rin" || s.ch.Name("n") != "" {
 		t.Fatalf("names: %q %q %q", s.ch.Name("a"), s.ch.Name("b"), s.ch.Name("n"))
 	}
-	for _, w := range [][3]string{{"x", "a", "Rin"}, {"x", "b", "rin-2"}, {"x", "c", "RIN-3"}, {"y", "b", "rin"}} {
+	for _, w := range [][3]string{{"x", "a", "Rin"}, {"x", "b", "rin-2"}, {"x", "c", "RIN-3"}, {"y", "b", "rin"}, {"x", "d", host + "-2"}} {
 		if got := s.ch.ShownIn(w[0], w[1]); got != w[2] {
 			t.Errorf("%s in %s: %q, want %q", w[1], w[0], got, w[2])
 		}
@@ -268,7 +276,7 @@ func TestUpgradeNoDM(t *testing.T) {
 	s.st.Keep("dm:p:ir_web/x|p:ir_web/y", "ch-2")
 	s.st.Keep("dmx", "stays")
 	_ = s.st.Keep(upgradePrefix+"0.2.112-no-dm", "") // done as it was set up: again
-	s.upgrade()
+	s.upgrade(upgrades)
 	if kept, err := s.st.KeptUnder("dm:"); err != nil || len(kept) != 0 {
 		t.Errorf("marks left: %v %v", kept, err)
 	}

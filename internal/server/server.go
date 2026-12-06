@@ -242,7 +242,7 @@ func New(cfg config.Config, m *session.Manager, h *hub.Hub, logf func(string, ..
 		}
 	}
 	s.loadFar()
-	s.upgrade() // upgrade.go
+	s.upgrade(upgrades) // upgrade.go
 	// Known to have a message taken back before it is written: an agent given something between
 	// the two was told of none, then never (recalledFor; TestReactionsAndRecall, one run in twenty).
 	s.ch.OnRecall = s.recalls.add
@@ -289,6 +289,7 @@ func New(cfg config.Config, m *session.Manager, h *hub.Hub, logf func(string, ..
 		s.initErr = err
 		return s
 	}
+	s.upgrade(gatedUpgrades)
 	web, err := s.newWeb(cfg.Public.Origin)
 	if err != nil {
 		s.initErr = err
