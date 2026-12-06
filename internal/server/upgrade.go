@@ -31,13 +31,19 @@ var upgrades = []upgradeStep{
 	{"0.2.111-usage-link", (*Server).upgradeUsageLink},
 	{"0.2.111-nicks", (*Server).upgradeNicks},
 	{"0.2.112-no-dm", (*Server).upgradeNoDM},
+}
+
+// gatedUpgrades run once the gate is open: they need the people (persons, Tag). 0.2.113's names
+// ran before it, and the main instance's channels had a name to settle: the server stopped on a
+// nil gate at each start.
+var gatedUpgrades = []upgradeStep{
 	{"0.2.113-names", (*Server).upgradeNames},
 }
 
-// upgrade runs each step not yet done, in order.
-func (s *Server) upgrade() {
-	steps := make([]upgrade.Step, len(upgrades))
-	for i, u := range upgrades {
+// upgrade runs each step of list not yet done, in order.
+func (s *Server) upgrade(list []upgradeStep) {
+	steps := make([]upgrade.Step, len(list))
+	for i, u := range list {
 		steps[i] = upgrade.Step{Name: u.name, Run: func() error { return u.run(s) }}
 	}
 	upgrade.Run(s.st, steps, s.logf)

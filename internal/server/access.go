@@ -248,7 +248,9 @@ func (s *Server) fromOf(c caller, callerSession string) string {
 
 // Tag is the name terminal goes by in source tags: its name now.
 func (s *Server) Tag(terminal string) string {
-	if info, ok := s.gate().Endpoint(terminal); ok {
+	if g := s.gate(); g == nil {
+		return ""
+	} else if info, ok := g.Endpoint(terminal); ok {
 		return info.Name
 	}
 	return ""
