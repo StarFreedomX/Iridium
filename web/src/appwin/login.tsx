@@ -5,7 +5,7 @@
 //    Iridium: pressed, its window comes and this one goes; the one used last ticked; 添加服务器,
 //    a field once pressed), 授权操作 under (each Iridium logged in to: its link, its switch, › to
 //    what it may do here).
-//  - one Iridium's 授权操作: 命令行, 文件夹.
+//  - one Iridium's 授权操作: 名字 (this computer's there), 命令行, 文件夹.
 // A part is drawn once its state is there, never before.
 import {
   ArrowRight,
@@ -54,6 +54,7 @@ type Server = {
   roots?: string[];
   link?: Link;
   said?: string;
+  computer?: string; // this computer's name there (what it pairs by): its own, else the host name
 };
 type Me = { name?: string; avatar?: string };
 type State = {
@@ -66,6 +67,7 @@ type State = {
   public?: boolean;
   publicAddress?: string;
   hideLocal?: boolean; // 此电脑 hidden here (the tray's 此电脑 › 隐藏)
+  hostName?: string; // this computer's host name: a name at an Iridium that has none of its own
   update?: string; // the app's update ready, for a restart (selfupdate.go); "": none
   updatePct?: number; // it downloading: how far
   updateError?: string; // its download failed
@@ -243,7 +245,7 @@ export function Login() {
                 {granted.length > 0 && (
                   <div className="flex min-w-0 flex-col">
                     <Heading>授权设置</Heading>
-                    <ServerPage s={st.servers.find((s) => s.url === chosen)} />
+                    <ServerPage s={st.servers.find((s) => s.url === chosen)} host={st.hostName} />
                   </div>
                 )}
               </div>
@@ -297,6 +299,7 @@ export function Login() {
                   <ServerPage
                     s={st.servers.find((s) => s.url === part.server)}
                     back={() => go("local")}
+                    host={st.hostName}
                   />
                 )}
               </div>
@@ -527,9 +530,14 @@ const DOT = {
   none: "var(--ink-4)",
 };
 
+/** Why the join's name was refused there (已被占用, 不能用), if it was: it asks no more till the
+ *  name is changed. "": not refused. */
+const nameRefused = (s: Server) => (s.joined && /^名字(已被占用|不能用)/.exec(s.said ?? "")?.[1]) || "";
+
 /** A join's link as its row says it: a lamp and its words. */
 function linkOf(s: Server): { dot: string; text: string } {
   if (!s.joined) return { dot: DOT.none, text: "未授权" };
+  if (nameRefused(s) && !s.link?.up) return { dot: DOT.away, text: "名字" + nameRefused(s) };
   const l = s.link;
   if (l?.up)
     return { dot: DOT.on, text: l.rtt ? `已连接 ${l.rtt} ms` : "已连接" };
@@ -1024,23 +1032,52 @@ function Retitle({ s }: { s: Server }) {
 
 /** The field an Iridium's name here is typed in: Enter or leaving keeps it, Esc does not. */
 function TitleField({ s, done }: { s: Server; done: () => void }) {
-  const [v, setV] = useState(s.title ?? "");
+  return (
+    <NameField
+      value={s.title ?? ""}
+      hint={s.host}
+      max={40}
+      label="编辑名称"
+      done={done}
+      keep={(t) => ask("ir:title:" + JSON.stringify({ url: s.url, title: t }))}
+    />
+  );
+}
+
+/** A name typed in place: Enter or leaving keeps it (keep, when changed), Esc does not. */
+function NameField({
+  value,
+  hint,
+  max,
+  label,
+  done,
+  keep,
+  className,
+}: {
+  value: string;
+  hint?: string;
+  max: number;
+  label: string;
+  done: () => void;
+  keep: (v: string) => void;
+  className?: string;
+}) {
+  const [v, setV] = useState(value);
   const ended = useRef(false);
-  const end = (keep: boolean) => {
+  const end = (kept: boolean) => {
     if (ended.current) return;
     ended.current = true;
     done();
     const t = v.trim();
-    if (keep && t !== (s.title ?? ""))
-      ask("ir:title:" + JSON.stringify({ url: s.url, title: t }));
+    if (kept && t !== value) keep(t);
   };
   return (
     <input
       autoFocus
       value={v}
-      maxLength={40}
-      placeholder={s.host}
-      aria-label="编辑名称"
+      maxLength={max}
+      placeholder={hint}
+      aria-label={label}
       spellCheck={false}
       onFocus={(e) => e.currentTarget.select()}
       onChange={(e) => setV(e.target.value)}
@@ -1052,8 +1089,40 @@ function TitleField({ s, done }: { s: Server; done: () => void }) {
         else if (e.key === "Escape") end(false);
         else clipboardKeys(e, setV);
       }}
-      className="h-7 w-full min-w-0 rounded-md bg-fill px-1.5 text-sm font-medium outline-none select-text placeholder:text-ink-3"
+      className={cn(
+        "h-7 w-full min-w-0 rounded-md bg-fill px-1.5 text-sm font-medium outline-none select-text placeholder:text-ink-3",
+        className,
+      )}
     />
+  );
+}
+
+/** This computer's name at s (what it pairs by there; kumo, 2026-12-06): pressed, typed in
+ *  place; the host name when it has none of its own. */
+function ComputerName({ s, host }: { s: Server; host?: string }) {
+  const [editing, setEditing] = useState(false);
+  const name = s.computer || host || "";
+  if (editing)
+    return (
+      <NameField
+        value={name}
+        hint={host}
+        max={12}
+        label="编辑名字"
+        done={() => setEditing(false)}
+        keep={(v) => ask("ir:computer:" + JSON.stringify({ url: s.url, name: v }))}
+        className="w-32 text-right"
+      />
+    );
+  return (
+    <button
+      type="button"
+      aria-label="编辑名字"
+      onClick={() => setEditing(true)}
+      className="-mx-1 max-w-32 truncate rounded-sm px-1 text-sm text-ink-2 hover:g-picked"
+    >
+      {name}
+    </button>
   );
 }
 
@@ -1153,9 +1222,11 @@ function Heading({
 function ServerPage({
   s,
   back,
+  host,
 }: {
   s?: Server;
   back?: () => void; // none: beside the list (wide), no 返回
+  host?: string; // this computer's host name
 }) {
   if (!s) return null;
   const terms = (t: object) =>
@@ -1209,6 +1280,12 @@ function ServerPage({
         }
       />
       <Fold state={s.joined ? "in" : "out"}>
+        <Row
+          icon={<Monitor size={16} className="text-ink-2" />}
+          title="名字"
+          sub={nameRefused(s) ? <span className="text-err">{nameRefused(s)}</span> : "这台电脑的名字"}
+          end={<ComputerName s={s} host={host} />}
+        />
         <Row
           icon={<SquareTerminal size={16} className="text-ink-2" />}
           title="命令行"

@@ -134,8 +134,8 @@ func gui(o Options) int {
 			}
 			e := c.server(a)
 			e.Off, e.NoShell, e.Roots = false, s.NoShell, s.Roots
-			if o.Join.Name != "" {
-				c.Name = o.Join.Name
+			if s.Computer != "" {
+				e.Computer = s.Computer
 			}
 			if first && i == 0 && c.local() == nil {
 				c.Current = a
@@ -674,6 +674,24 @@ func (u *ui) local(p *mygo.Page, verb, arg string) {
 		})
 		c, _ := loadConfig()
 		reply(p, state(c))
+	case "computer":
+		// This computer's name at one Iridium, from the app's own page: what it pairs by there
+		// (one taken there is changed here). The host name: none of its own.
+		var n struct{ URL, Name string }
+		if json.Unmarshal([]byte(arg), &n) != nil || n.URL == "" {
+			return
+		}
+		name := strings.TrimSpace(n.Name)
+		if name == join.MachineName() {
+			name = ""
+		}
+		if c, err := updateConfig(func(c *Config) {
+			if s := c.server(n.URL); s != nil && !s.Local {
+				s.Computer = name
+			}
+		}); err == nil {
+			reply(p, state(c))
+		}
 	case "pickroot":
 		go func() {
 			dir, err := pickFolder("允许 " + hostOf(arg) + " 访问的文件夹")
@@ -777,9 +795,9 @@ func (u *ui) login(p *mygo.Page, arg string) {
 		st["added"] = true
 		reply(p, st)
 	}
-	name := c.Name
-	if name == "" {
-		name = join.MachineName()
+	name := join.MachineName()
+	if s := c.server(a); s != nil {
+		name = s.computerName()
 	}
 	open := mygo.Shell.OpenExternal
 	if invite != "" {
@@ -828,7 +846,8 @@ func (u *ui) pageState(c Config) map[string]any {
 			roots = []string{}
 		}
 		e := map[string]any{"url": s.URL, "host": hostOf(s.URL), "loggedIn": s.LoggedIn, "name": s.Name, "title": s.Title, "avatar": s.Avatar, "face": s.Face,
-			"joined": !s.Off && !s.Local, "shell": !s.NoShell, "roots": roots, "said": rec.Joins[s.URL]}
+			"joined": !s.Off && !s.Local, "shell": !s.NoShell, "roots": roots, "said": rec.Joins[s.URL],
+			"computer": s.computerName()}
 		if l, ok := rec.Links[s.URL]; ok {
 			e["link"] = l // none: not joined yet, or no runtime; the row says 连接中
 		}
@@ -843,15 +862,15 @@ func (u *ui) pageState(c Config) map[string]any {
 	cu, _ := user.Current()
 	return u.upd.view().fields(map[string]any{"os": runtime.GOOS, "servers": list, "current": c.current(), "theme": c.Theme, "hasLocal": c.local() != nil,
 		"me": c.Me, "sysName": ownName(cu), "server": c.serverOn(), "public": publicOn(),
-		"publicAddress": publicAddress(), "hideLocal": c.HideLocal})
+		"publicAddress": publicAddress(), "hideLocal": c.HideLocal, "hostName": join.MachineName()})
 }
 
 // hello is what an Iridium's page learns of the app: that it is in it, and the Iridiums in its
 // list (the window's switcher, which the page draws in its top bar).
 func (u *ui) hello(c Config, server string) map[string]any {
-	name := c.Name
-	if name == "" {
-		name = join.MachineName()
+	name := join.MachineName()
+	if s := c.server(server); s != nil && !s.Local {
+		name = s.computerName()
 	}
 	// Each Iridium in the list, with this computer as joined to it: its state, what it may do here.
 	list := []map[string]any{}

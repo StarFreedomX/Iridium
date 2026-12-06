@@ -47,13 +47,10 @@ func Needed() bool {
 	return c.serverOn() || len(Joined()) > 0
 }
 
-// Join puts t's Iridiums in the settings, joined under t's terms (this computer's name too, when
-// given).
+// Join puts t's Iridiums in the settings, joined under t's terms (this computer's name there too,
+// when given).
 func Join(t Terms) error {
 	_, err := updateConfig(func(c *Config) {
-		if t.Name != "" {
-			c.Name = t.Name
-		}
 		for _, a := range t.Addrs {
 			s := t.server(a)
 			if c.server(a) == nil {
@@ -62,6 +59,9 @@ func Join(t Terms) error {
 			e := c.server(a)
 			e.Off, e.NoShell, e.Roots, e.Proxy = false, s.NoShell, s.Roots, s.Proxy
 			e.Code, e.Card = t.Code, t.Card
+			if t.Name != "" {
+				e.Computer = t.Name
+			}
 		}
 	})
 	return err

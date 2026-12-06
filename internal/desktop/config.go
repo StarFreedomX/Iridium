@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"io/fs"
@@ -40,6 +41,10 @@ type Server struct {
 	Proxy bool `json:"proxy,omitempty"`
 	// AlwaysAllow: what this Iridium asks for here is allowed, not asked (the panel's 以后都允许).
 	AlwaysAllow bool `json:"alwaysAllow,omitempty"`
+	// Computer: this computer's name at this Iridium, what it pairs by (kumo, 2026-12-06: one name
+	// each, taken there or not); "": the host name (join.MachineName). Not Name, who the window
+	// is there.
+	Computer string `json:"computer,omitempty"`
 	// Code: a join code of this Iridium, to come in by (the line its page gave, or its page in
 	// the app's window, logged in): used once, then gone from here. Card: with no code, it pairs
 	// by a card a person there allows (an agent here asked to join it).
@@ -52,7 +57,10 @@ type Server struct {
 type Config struct {
 	Servers []Server `json:"servers"`
 	Current string   `json:"current,omitempty"` // the one in the window
-	Name    string   `json:"name,omitempty"`    // this computer's name; "": the host name
+	// Name: this computer's one name everywhere, before each Iridium had its own (Server.Computer):
+	// read once into each of them (loadConfig), then gone.
+	Name  string `json:"name,omitempty"`
+
 	Theme   string   `json:"theme,omitempty"`   // "dark" or "light", as the Iridium's page last was
 	// HideLocal: 此电脑 not in the picker's list (the tray's 此电脑 › 隐藏; kumo, 2026-11-23).
 	HideLocal bool `json:"hideLocal,omitempty"`
@@ -132,8 +140,29 @@ func loadConfig() (Config, error) {
 	if err != nil {
 		return c, err
 	}
-	return c, json.Unmarshal(b, &c)
+	if err := json.Unmarshal(b, &c); err != nil {
+		return c, err
+	}
+	c.migrateName()
+	return c, nil
 }
+
+// migrateName gives the one name of before (Name) to each Iridium that has none of its own; the
+// next save leaves it out.
+func (c *Config) migrateName() {
+	if c.Name == "" {
+		return
+	}
+	for i := range c.Servers {
+		if !c.Servers[i].Local && c.Servers[i].Computer == "" {
+			c.Servers[i].Computer = c.Name
+		}
+	}
+	c.Name = ""
+}
+
+// computerName is this computer's name at s: its own, else the host name.
+func (s Server) computerName() string { return cmp.Or(s.Computer, join.MachineName()) }
 
 func saveConfig(c Config) error {
 	p, err := configPath()

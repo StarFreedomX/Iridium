@@ -18,7 +18,7 @@ type Options struct {
 // Terms are what --join's Iridiums may do here: the same for each of them.
 type Terms struct {
 	Addrs   []string // --join, normalized
-	Name    string   // this computer's name there; "": the host name
+	Name    string   // this computer's name there; "": the one it has there, else the host name
 	Roots   []string // the only folders served (absolute); none: all
 	NoShell bool     // no command lines
 	Proxy   bool     // fetch iridium through them (Server.Proxy)
@@ -52,7 +52,7 @@ func ParseTerms(addrs []string, name, roots string, noShell bool) (Terms, error)
 
 // server is the list's entry for address under these terms, joined.
 func (t Terms) server(address string) Server {
-	return Server{URL: address, NoShell: t.NoShell, Roots: t.Roots, Proxy: t.Proxy}
+	return Server{URL: address, NoShell: t.NoShell, Roots: t.Roots, Proxy: t.Proxy, Computer: t.Name}
 }
 
 // RunJoins joins t's Iridiums till ctx ends, with no window (iridium serve --join): a grant one
@@ -64,7 +64,7 @@ func RunJoins(ctx context.Context, t Terms, update bool, logf func(string, ...an
 		return fmt.Errorf("no Iridium to join")
 	}
 	j := &Joins{Terminal: true, Logf: logf, Update: update}
-	c := Config{Name: t.Name}
+	c := Config{}
 	for _, a := range t.Addrs {
 		c.Servers = append(c.Servers, t.server(a))
 	}
