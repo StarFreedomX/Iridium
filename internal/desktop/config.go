@@ -9,7 +9,7 @@ import (
 	"slices"
 	"sync"
 
-	"github.com/kumoSleeping/iridium/internal/join"
+	"github.com/kumoSleeping/iridium/internal/computer/join"
 )
 
 // Server is an Iridium the app knows: its page in the window when it is the one shown, this

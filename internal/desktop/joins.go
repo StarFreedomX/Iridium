@@ -8,7 +8,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/kumoSleeping/iridium/internal/join"
+	"github.com/kumoSleeping/iridium/internal/computer/join"
 	"github.com/kumoSleeping/iridium/internal/remote/executor"
 )
 

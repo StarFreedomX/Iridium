@@ -11,7 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/kumoSleeping/iridium/internal/join"
+	"github.com/kumoSleeping/iridium/internal/computer/join"
 )
 
 // MachineHeader is how this computer's Iridium says, dialing another to drive agents there

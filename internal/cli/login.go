@@ -22,7 +22,7 @@ import (
 	"sync"
 	"time"
 
-	irjoin "github.com/kumoSleeping/iridium/internal/join"
+	irjoin "github.com/kumoSleeping/iridium/internal/computer/join"
 )
 
 // A person's ir at a terminal, logged in to another Iridium (docs/web.md "命令行"; kumo,

@@ -10,7 +10,7 @@
 ## 服务器和身份
 
 - 本机：走本机的 unix socket，身份是主机（Iridium）。
-- 配对过的服务器：用这台电脑配对时的 TOKEN 走 HTTPS，按这台电脑主人的登录算（见 `gate.md`“电脑的 TOKEN”）。服务器地址由执行端每次启动时写在配对目录里（`internal/join/paired.go`）。
+- 配对过的服务器：用这台电脑配对时的 TOKEN 走 HTTPS，按这台电脑主人的登录算（见 `gate.md`“电脑的 TOKEN”）。服务器地址由执行端每次启动时写在配对目录里（`internal/computer/join/paired.go`）。
 
 ## 画面
 

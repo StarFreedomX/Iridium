@@ -3,7 +3,7 @@ package desktop
 import (
 	"strings"
 
-	"github.com/kumoSleeping/iridium/internal/join"
+	"github.com/kumoSleeping/iridium/internal/computer/join"
 )
 
 // The app logged in to an Iridium joins it as that login's computer, with no code to read and
