@@ -56,16 +56,23 @@ func (j *joinCodes) make(owner string, now time.Time) (string, bool) {
 	return code, true
 }
 
-// take uses code up: whose it was.
-func (j *joinCodes) take(code string, now time.Time) (string, bool) {
+// take uses code up: whose it was (give puts it back).
+func (j *joinCodes) take(code string, now time.Time) (joinCode, bool) {
 	j.mu.Lock()
 	defer j.mu.Unlock()
 	v, ok := j.codes[code]
 	if !ok {
-		return "", false
+		return joinCode{}, false
 	}
 	delete(j.codes, code)
-	return v.owner, now.Sub(v.at) <= JoinCodeTTL
+	return v, now.Sub(v.at) <= JoinCodeTTL
+}
+
+// give puts back code, taken for a pairing that made nothing.
+func (j *joinCodes) give(code string, v joinCode) {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	j.codes[code] = v
 }
 
 // joinCodeMake is POST /v1/internal/computers/code.
@@ -94,14 +101,17 @@ func (s *Server) pairByCode(w http.ResponseWriter, m api.PairRequest, source str
 		refuse(w, http.StatusUnprocessableEntity, "bad_code", "a join code is a computer's")
 		return
 	}
-	owner, ok := s.joins.take(code, now)
+	jc, ok := s.joins.take(code, now)
 	if !ok {
 		refuse(w, http.StatusForbidden, "bad_code", "the join code is used, expired or not one: get a new line from the page")
 		return
 	}
+	owner := jc.owner
 	tok, err := s.pairAllowed(api.Need{Kind: api.NeedAppJoin, Name: m.Name, Pair: &m}, owner)
 	if err != nil {
-		s.gateDone(w, err)
+		// Nothing made (its name taken meanwhile, as likely as not): the code is not spent.
+		s.joins.give(code, jc)
+		s.nameRefused(w, m.Name, err)
 		return
 	}
 	req := randHex(16)
