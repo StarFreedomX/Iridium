@@ -635,8 +635,8 @@ func TestChannelBare(t *testing.T) {
 	}
 	l.wantSat(200, "agent-in:"+agent, "message.create", map[string]any{"channel_id": ch, "content": "looked"}, &sent)
 	l.waitSaid(bot, ch, "@"+nick+" looked")
-	// An agent's name for it does not cover the one it has; a channel with none takes it. In a turn
-	// of one not a guest's (one an app began may do neither).
+	// An agent names a channel, whatever name it has (kumo, 2026-12-06). In a turn of one not a
+	// guest's (one an app began may not).
 	if code := l.sat("agent-in:"+agent, "channel.update", map[string]any{"channel_id": ch, "data": map[string]any{"name": "mine"}}, nil); code != 403 {
 		t.Errorf("an agent renames, in a turn the app began: %d", code)
 	}
@@ -646,7 +646,7 @@ func TestChannelBare(t *testing.T) {
 	l.wantSat(200, "agent-in:"+agent, "channel.update", map[string]any{"channel_id": ch, "data": map[string]any{"name": "mine"}}, nil)
 	var unnamed, got2 satori.Channel
 	l.wantSat(200, "agent-in:"+agent, "channel.create", map[string]any{"data": map[string]any{"name": "made by an agent"}, "_data": map[string]any{"cwd": l.work}}, &unnamed)
-	if l.wantSat(200, "web", "channel.get", map[string]any{"channel_id": ch}, &got2); got2.Name != "room" || unnamed.Name != "made by an agent" {
+	if l.wantSat(200, "web", "channel.get", map[string]any{"channel_id": ch}, &got2); got2.Name != "mine" || unnamed.Name != "made by an agent" {
 		t.Errorf("named by an agent: %q, one it made %q", got2.Name, unnamed.Name)
 	}
 	// Renamed and archived as a session is.

@@ -508,6 +508,9 @@ var schema = []string{
 	// a page can tell its message waits and take it back.
 	`ALTER TABLE inputs ADD COLUMN channel TEXT NOT NULL DEFAULT '';
 	ALTER TABLE inputs ADD COLUMN seq INTEGER NOT NULL DEFAULT 0;`,
+	// 68: who last named a channel (a member: agent:<session>, or a person's ID; kumo,
+	// 2026-12-06: an agent renames any channel, and whoever reads it is told who named it).
+	`ALTER TABLE channels ADD COLUMN named_by TEXT NOT NULL DEFAULT '';`,
 }
 
 // idleConns is how many connections to the database are kept open while unused.

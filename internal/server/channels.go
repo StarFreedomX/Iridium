@@ -1708,7 +1708,7 @@ func (s *Server) dmPost(w http.ResponseWriter, r *http.Request) {
 		s.error(w, err)
 		return
 	}
-	if err := s.ch.Rename(id, s.satoriUser(c).Name+" · "+name); err != nil {
+	if err := s.ch.Rename(id, s.satoriUser(c).Name+" · "+name, ""); err != nil {
 		s.logf("server: dm %s: naming it: %v", id, err)
 	}
 	if err := s.st.Keep(key, id); err != nil {

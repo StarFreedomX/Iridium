@@ -64,6 +64,9 @@ type GuildPatch struct {
 type SessionPatch struct {
 	Name      *string  `json:"name,omitempty"`
 	ByAgent   bool     `json:"byAgent,omitempty"`
+	// By: who asks it (agent:<session>, or a person's ID), set by the server, never read from a
+	// request: a channel keeps who named it.
+	By string `json:"-"`
 	Pinned    *bool    `json:"pinned,omitempty"`
 	Archived  *bool    `json:"archived,omitempty"`
 	Workspace *int64   `json:"workspace,omitempty"`

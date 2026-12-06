@@ -123,8 +123,7 @@ func TestSatoriOnSocket(t *testing.T) {
 		t.Fatal("not back")
 	}
 
-	// A name a person gave (the host's ir, not an agent's) stands against an agent's. A channel's:
-	// the agent's is let be, nothing changed. Its own session's: refused.
+	// An agent renames a channel a person named (kumo, 2026-12-06), and who named it is kept.
 	l.irSatori("socket", "local/local", "channel.update", map[string]any{"channel_id": made, "data": map[string]any{"name": "Mine"}}, nil)
 	if code, raw := l.irSatori("agent-in:"+agent, "local/local", "channel.update", map[string]any{"channel_id": made, "data": map[string]any{"name": "Agent's"}}, nil); code != 200 {
 		t.Fatalf("agent over a person's name of the channel: %d %s", code, raw)
@@ -132,8 +131,8 @@ func TestSatoriOnSocket(t *testing.T) {
 	var st api.SessionState
 	// A channel's name is its row's title.
 	l.want(200, "socket", "GET", "/v1/internal/sessions/"+made, nil, &st)
-	if c, _ := l.s.ch.Channel(made); st.Title != "Mine" || c.Name != "Mine" {
-		t.Fatalf("name: %q %q", st.Title, c.Name)
+	if c, _ := l.s.ch.Channel(made); st.Title != "Agent's" || c.Name != "Agent's" || c.NamedBy != "agent:"+agent {
+		t.Fatalf("name: %q %q by %q", st.Title, c.Name, c.NamedBy)
 	}
 	// A session is no channel: its row is named by PATCH internal/sessions/{id}.
 	if code, raw := l.irSatori("socket", "local/local", "channel.update", map[string]any{"channel_id": agent, "data": map[string]any{"name": "Mine too"}}, nil); code != 422 {

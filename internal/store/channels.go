@@ -715,6 +715,8 @@ type Channel struct {
 	Machine string
 	Creator string
 	Created int64
+	// NamedBy: who last gave it its name (agent:<session>, or a person's ID); "" not known.
+	NamedBy string
 }
 
 // PutChannel writes c, in place of the one with its id.
@@ -722,15 +724,15 @@ func (s *Store) PutChannel(c Channel) error {
 	if c.Created == 0 {
 		c.Created = now()
 	}
-	_, err := s.db.Exec(`INSERT INTO channels (id, name, cwd, machine, creator, created_at) VALUES (?, ?, ?, ?, ?, ?)
-		ON CONFLICT (id) DO UPDATE SET name = excluded.name, cwd = excluded.cwd, machine = excluded.machine`,
-		c.ID, c.Name, c.Cwd, c.Machine, c.Creator, c.Created)
+	_, err := s.db.Exec(`INSERT INTO channels (id, name, cwd, machine, creator, created_at, named_by) VALUES (?, ?, ?, ?, ?, ?, ?)
+		ON CONFLICT (id) DO UPDATE SET name = excluded.name, cwd = excluded.cwd, machine = excluded.machine, named_by = excluded.named_by`,
+		c.ID, c.Name, c.Cwd, c.Machine, c.Creator, c.Created, c.NamedBy)
 	return err
 }
 
 // Channels are the channels of their own, oldest first.
 func (s *Store) Channels() ([]Channel, error) {
-	rows, err := s.db.Query(`SELECT id, name, cwd, machine, creator, created_at FROM channels ORDER BY created_at, rowid`)
+	rows, err := s.db.Query(`SELECT id, name, cwd, machine, creator, created_at, named_by FROM channels ORDER BY created_at, rowid`)
 	if err != nil {
 		return nil, err
 	}
@@ -738,7 +740,7 @@ func (s *Store) Channels() ([]Channel, error) {
 	var out []Channel
 	for rows.Next() {
 		var c Channel
-		if err := rows.Scan(&c.ID, &c.Name, &c.Cwd, &c.Machine, &c.Creator, &c.Created); err != nil {
+		if err := rows.Scan(&c.ID, &c.Name, &c.Cwd, &c.Machine, &c.Creator, &c.Created, &c.NamedBy); err != nil {
 			return nil, err
 		}
 		out = append(out, c)
