@@ -5,7 +5,7 @@
 import { QueryClientProvider } from "@tanstack/react-query";
 import { act, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
-import { afterEach, beforeEach, expect, test } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { queryClient } from "../src/api/client";
 import type { Quota, QuotaWindow } from "../src/api/types.gen";
 import { AccountsQuota, QuotaBars, windowNote } from "../src/chat/meters";
@@ -25,6 +25,12 @@ function draw(node: ReactNode): HTMLDivElement {
 }
 
 const HOUR = 3_600_000;
+// Midday, so the read an hour back is the same day whenever the test runs (just past midnight it
+// was yesterday's, said with its weekday). Only Date is faked: React's timers stay real.
+vi.useFakeTimers({ toFake: ["Date"] });
+const midday = new Date();
+midday.setHours(12, 0, 0, 0);
+vi.setSystemTime(midday);
 const now = Date.now();
 const readAt = new Date(now - HOUR);
 readAt.setSeconds(0, 0);
