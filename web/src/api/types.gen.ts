@@ -1196,6 +1196,10 @@ export interface Apps {
    * Joined: the Iridiums this computer is a computer of (GET /v1/internal/joined), to the same.
    */
   joined?: Joined[];
+  /**
+   * OwnName: this Iridium's own name, which a Link asks by at another unless given one; to the same.
+   */
+  ownName?: string;
 }
 /**
  * Me is GET /v1/internal/me: who calls. App: the app (HostID for the host, WebApp for a browser); Login:
@@ -2566,6 +2570,19 @@ export interface ServerLink {
    */
   pairing?: string;
   code?: string;
+  /**
+   * Refusal: B's code for a pairing it refused ("name_taken": As is another's there).
+   */
+  refusal?: string;
+  /**
+   * As: this Iridium's name at B, what it pairs by.
+   */
+  as?: string;
+  /**
+   * Taken: B is no app here yet, Name being another app's here (one a link removed left, say):
+   * never taken over; that app renamed or removed, B is made at the next dial.
+   */
+  taken?: boolean;
 }
 /**
  * ServerLinkOffer is an agent offered to B: a login of this Iridium's app there (Login: its ID

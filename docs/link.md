@@ -7,16 +7,16 @@
 - 一条连接：B 的地址、A 的应用在 B 的 TOKEN、提供哪些 agent（`offered`）。存在 A 的状态目录 `links.json`（0600）；TOKEN 不从任何接口给出，也不打印，A 显示的文字里按凭据打码（`[secret:LINK_<ID>]`）。
 - 路由：`GET`、`POST /v1/internal/serverlinks`，`POST /v1/internal/serverlinks/{id}/pair`，`DELETE /v1/internal/serverlinks/{id}`。只有主机或非访客的网页登录本人（同公网入口），agent 的 `ir` 和应用都不行。同一份列表也在 `GET /v1/internal/apps` 的 `links` 里（给能建的人），变了走 hub 的 `terminals`。
 - `POST {url, offered: [{login, role | agent, cwd?}], name?, as?, token?}`：`name` 是 B 在这里叫什么（见“名字”）。每项是 A 的应用在 B 的一个登录（`login` 是它在 B 的 ID 和名字，不给时用角色名或 agent 种类），背后是 A 的一个角色（ID 或名字），没有角色就是一种 agent（`claude`、`codex`…）。不是某个会话：B 的频道成员要比 A 的任何一个会话活得久。
-- 列表里每项带连接是否在线、每个登录在 B 的状态（`ok`、`pending` 等 B 的人批准）、配对的状态。删掉一条：断开、连同 TOKEN 忘掉；B 的应用留着。
+- 列表里每项带连接是否在线、每个登录在 B 的状态（`ok`、`pending` 等 B 的人批准）、配对的状态。删掉一条：断开、连同 TOKEN 忘掉，B 在这里的应用一起删掉（没有别的连接用它时；它的 TOKEN 作废，B 连回来的那条也断了），名字空出来，再连同一个 B 不会撞上自己留下的应用（kumo，2026-12-06）。
 
 ## 建立
 
 - 不抄 TOKEN（kumo，2026-12-04）：`POST` 不带 `token` 就是配对。A 向 B 的 `POST /v1/internal/pair` 申请（名字 `as`，不给时是 A 的公网地址的主机名，没有公网地址用机器名；类型 `iridium`；`logins` 是要提供的登录），B 回配对码；A 的列表里这条 `pairing: "pending"`、`code` 是配对码。B 的人在“请求”里看到同一个码和带来的登录，允许一次：应用建好、这些登录一并批准，A 轮询（2 秒一次）拿到 TOKEN 存下，接着连。
 - 配对请求的 `request`（凭它取 TOKEN）只存在 `links.json`，不从接口给出；A 重启后接着问。
 - 没成：`pairing` 是 `denied`（B 拒绝）、`expired`（10 分钟没人管）或 `refused`（B 不收，`error` 是原因，如名字不合法）。停在那里，`POST …/{id}/pair` 再申请一次（新的码）。B 连不上、待批太多时自己退避重试，`pairing: "asking"`。
-- B 上已有这个名字（同一个 A 再配一次也一样）：B 当即回 409 `name_taken`，不出卡；A 的这条是 `refused`，换个名字（`as`）再申请（kumo，2026-12-06）。
+- B 上已有这个名字（同一个 A 再配一次也一样）：B 当即回 409 `name_taken`，不出卡；A 的这条是 `refused`（`refusal: "name_taken"`），列表里写“east 在对方已被占用”；详情里改“在对方的名字”再点重试（`POST …/{id}/pair {as}`），按新名字申请（kumo，2026-12-06）。
 - 带 `token` 的照旧：B 上手工建一个应用（管理 → Link → 新建 → Bot），把 TOKEN 给 A；这时每个登录第一次说话（`login.get`）在 B 是新登录，`login_pending`，B 的人各批准一次。
-- 界面：A 的管理 → Link → 新建 → Iridium，填地址、名字（可不填）、勾要提供的 agent 种类（不列角色，kumo，2026-12-05；接口仍收 `role`）；这条连接是 Link 组里的一行（配对码、已连接、已拒绝…），B 在 A 上的那个应用不另占一行。
+- 界面：A 的管理 → Link → 新建 → Iridium，填地址、名字（可不填）、在对方的名字（`as`，可不填，提示是本服务器自己的名字 `Apps.ownName`）、勾要提供的 agent 种类（不列角色，kumo，2026-12-05；接口仍收 `role`）；这条连接是 Link 组里的一行（配对码、已连接、已拒绝…），B 在 A 上的那个应用不另占一行。
 
 ## 双向
 
@@ -37,7 +37,7 @@
 - B 在 A 这里是一个应用，名字就是这个应用的名字。建 Link 时可填（`name`）；不填先是 B 的主机名，配对后用 B 自己的名字（`PairState.name`）。
 - A 在 B 那里叫什么由 A 申请时定（`as`），B 的卡上只显示，不改（kumo，2026-12-06）。名字已被占用：B 当即回 409 `name_taken`，不出卡。
 - 建 Link 时填的名字按应用名的规则查：不合法、已被别的应用占用，422 `bad_name`（`nameError` 说哪条），什么都不建。只有连到同一地址的那条连接自己的应用不算占用（同地址重建，它改成填的名字）；连接删掉后留下的应用，名字照样算占用，不按名字认回（kumo，2026-12-06）。
-- 配对后在 A 上建 B 的应用时名字被占用：不加编号、不认领同名的应用，回连交不过去，这条连接的 `error` 写明，改名后下次拨号再建。
+- 配对后在 A 上建 B 的应用时名字被占用：不加编号、不认领同名的应用，回连交不过去，这条连接 `taken`、`error` 写明，列表里写“Bee 在此已被占用”；那个应用改名或删掉后下次拨号再建。
 - 之后在管理 → Link 的详情页改，就是改这个应用的名字；列表里的名字跟着它。
 - 连接不再把自己的名字推给对方（以前连上时 `PUT me/profile {name}`：撞名就 422，成功又会盖掉对方起的名字）。
 

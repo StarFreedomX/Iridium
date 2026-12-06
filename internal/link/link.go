@@ -87,6 +87,7 @@ func (m *Manager) changed() {
 type status struct {
 	connected bool
 	err       string
+	taken     bool // B not an app here: its name another's (ErrNameTaken)
 	logins    map[string]string // offered login: its state at B
 }
 
@@ -159,7 +160,7 @@ func (m *Manager) List() []View {
 	for _, l := range m.links {
 		v := l.view()
 		if st := m.status[l.ID]; st != nil {
-			v.Connected = st.connected
+			v.Connected, v.Taken = st.connected, st.taken
 			if v.Error == "" {
 				v.Error = st.err
 			}
@@ -282,9 +283,9 @@ func (m *Manager) state(id string, f func(st *status)) {
 		m.mu.Unlock()
 		return
 	}
-	was := fmt.Sprint(st.connected, st.err, st.logins)
+	was := fmt.Sprint(st.connected, st.err, st.taken, st.logins)
 	f(st)
-	same := was == fmt.Sprint(st.connected, st.err, st.logins)
+	same := was == fmt.Sprint(st.connected, st.err, st.taken, st.logins)
 	m.mu.Unlock()
 	if !same {
 		m.changed()
@@ -333,8 +334,9 @@ func (m *Manager) dial(ctx context.Context, id string) {
 // PairEvery is how often a pairing waiting for a person at B is asked after.
 var PairEvery = 2 * time.Second
 
-// Pair asks B to pair link id again, one whose pairing ended (denied, expired, refused).
-func (m *Manager) Pair(id string) error {
+// Pair asks B to pair link id again, one whose pairing ended (denied, expired, refused): by the
+// name as, given (refused as taken there, say), else the one it asked by.
+func (m *Manager) Pair(id, as string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	i := slices.IndexFunc(m.links, func(l Link) bool { return l.ID == id })
@@ -345,8 +347,13 @@ func (m *Manager) Pair(id string) error {
 	if l.Token != "" || l.Pair == nil || l.Pair.State == "" {
 		return bad("link %s is paired, or its pairing waits", id)
 	}
+	was := *l
 	l.Pair = nil
+	if as != "" {
+		l.As = as
+	}
 	if err := save(m.path, m.links); err != nil {
+		*l = was
 		return err
 	}
 	if stop := m.run[id]; stop != nil {
@@ -411,7 +418,7 @@ func (m *Manager) pairAsk(ctx context.Context, l Link) error {
 	var e *apiError
 	switch {
 	case errors.As(err, &e) && e.Code != "too_many_pending" && e.Status >= 400 && e.Status < 500:
-		m.change(l.ID, true, func(l *Link) { l.Pair = &Pair{State: "refused", Error: e.Error()} })
+		m.change(l.ID, true, func(l *Link) { l.Pair = &Pair{State: "refused", Error: e.Error(), Refusal: e.Code} })
 		m.changed()
 		return nil
 	case err != nil:
@@ -650,6 +657,7 @@ func (m *Manager) backOwed(ctx context.Context, id string) {
 		return
 	}
 	app, tok, err := m.local.Back(l.App, l.Name, l.Back)
+	m.peerTaken(id, err)
 	if err != nil {
 		// Its name here taken, as likely as not: said on the link's row, tried at the next dial.
 		m.state(id, func(st *status) { st.err = "B as an app here: " + err.Error() })
@@ -676,6 +684,19 @@ func (m *Manager) backOwed(ctx context.Context, id string) {
 	}
 	m.change(id, true, func(l *Link) { l.BackOwed, l.Back = false, nil })
 	m.changed()
+}
+
+// peerTaken keeps whether B was not made an app here as its name is another's (err, Local.Peer's):
+// said on the link's row till B is one.
+func (m *Manager) peerTaken(id string, err error) {
+	m.state(id, func(st *status) {
+		was := st.taken
+		if st.taken = errors.Is(err, ErrNameTaken); st.taken {
+			st.err = "B as an app here: " + err.Error()
+		} else if was {
+			st.err = ""
+		}
+	})
 }
 
 // ---- faces ----
@@ -759,6 +780,7 @@ func (m *Manager) showFaces(ctx context.Context, id string, peer bool) {
 		return
 	}
 	app, err := m.local.Peer(l.App, l.Name)
+	m.peerTaken(id, err)
 	if err == nil {
 		if app != l.App {
 			m.change(id, true, func(l *Link) { l.App = app })

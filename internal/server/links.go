@@ -3,6 +3,7 @@ package server
 import (
 	"cmp"
 	"errors"
+	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -70,9 +71,20 @@ func (s *Server) linkRoutes(mux *http.ServeMux) {
 		s.logf("server: %s linked this Iridium to %s (%s)", callerOf(r).Name, l.URL, l.ID)
 		reply(w, http.StatusOK, v)
 	}))
-	// A pairing that ended (denied, expired, refused) asked of B again.
+	// A pairing that ended (denied, expired, refused) asked of B again: by the name given (as),
+	// else the one it asked by.
 	mux.HandleFunc("POST /v1/internal/serverlinks/{id}/pair", s.admin(func(w http.ResponseWriter, r *http.Request) {
-		switch err := s.links.Pair(r.PathValue("id")); {
+		var req struct {
+			As string `json:"as,omitempty"`
+		}
+		if r.ContentLength != 0 && !readJSON(w, r, &req) {
+			return
+		}
+		as := ""
+		if strings.TrimSpace(req.As) != "" {
+			as = appName(req.As)
+		}
+		switch err := s.links.Pair(r.PathValue("id"), as); {
 		case errors.Is(err, serverlink.ErrNoLink):
 			refuse(w, http.StatusUnprocessableEntity, "no_such_link", err.Error())
 		case errors.Is(err, serverlink.ErrBad):
@@ -83,14 +95,30 @@ func (s *Server) linkRoutes(mux *http.ServeMux) {
 			reply(w, http.StatusOK, map[string]any{"ok": true})
 		}
 	}))
+	// B's app here goes with it (its TOKEN void, so B's link back ends too), unless another link
+	// is B's still: an app a link left would hold B's name here, and B is never taken back by it.
 	mux.HandleFunc("DELETE /v1/internal/serverlinks/{id}", s.admin(func(w http.ResponseWriter, r *http.Request) {
-		if err := s.links.Remove(r.PathValue("id")); err != nil {
+		id := r.PathValue("id")
+		app := ""
+		if i := slices.IndexFunc(s.links.List(), func(v serverlink.View) bool { return v.ID == id }); i >= 0 {
+			app = s.links.List()[i].App
+		}
+		if err := s.links.Remove(id); err != nil {
 			if errors.Is(err, serverlink.ErrNoLink) {
 				refuse(w, http.StatusUnprocessableEntity, "no_such_link", err.Error())
 				return
 			}
 			s.error(w, err)
 			return
+		}
+		if info, ok := s.gate().Endpoint(app); app != "" && ok && info.Type == linkAppType &&
+			!slices.ContainsFunc(s.links.List(), func(v serverlink.View) bool { return v.App == app }) {
+			if err := s.gate().Revoke(app); err != nil {
+				s.logf("server: link %s: its app %s: %v", id, app, err)
+			} else {
+				s.logf("server: link %s removed, and %s with it (%s)", id, info.Name, app)
+				s.terminalsChanged()
+			}
 		}
 		reply(w, http.StatusOK, map[string]any{"ok": true})
 	}))
@@ -187,6 +215,9 @@ func (x linkLocal) Peer(app, name string) (string, error) {
 	// A new app by B's name here. One taken is refused, never taken over nor numbered (kumo,
 	// 2026-12-06): the link's name is changed here, and B is made again by it.
 	info, _, err := g.CreateApp(appName(name), linkAppType)
+	if errors.Is(err, gate.ErrNameTaken) {
+		return "", fmt.Errorf("%w: %w", serverlink.ErrNameTaken, err)
+	}
 	if err != nil {
 		return "", err
 	}

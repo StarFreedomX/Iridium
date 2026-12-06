@@ -317,6 +317,8 @@ type Apps struct {
 	Links []ServerLink `json:"links,omitempty"`
 	// Joined: the Iridiums this computer is a computer of (GET /v1/internal/joined), to the same.
 	Joined []Joined `json:"joined,omitempty"`
+	// OwnName: this Iridium's own name, which a Link asks by at another unless given one; to the same.
+	OwnName string `json:"ownName,omitempty"`
 }
 
 // Me is GET /v1/internal/me: who calls. App: the app (HostID for the host, WebApp for a browser); Login:

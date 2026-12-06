@@ -343,7 +343,7 @@ func (s *Server) apps(w http.ResponseWriter, r *http.Request) {
 		}
 	} else if s.panel(c) {
 		if s.links != nil {
-			out.Links = s.linkViews()
+			out.Links, out.OwnName = s.linkViews(), s.ownName()
 		}
 		if s.Joins != nil {
 			out.Joined, _ = s.Joins.List()
