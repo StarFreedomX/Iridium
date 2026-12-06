@@ -124,7 +124,11 @@ func startCmd(args []string) int {
 // again if it ran (it may run an older binary), and waited for.
 func startRuntime(cfg, unit, prefix, bin string) error {
 	_, running := desktop.RuntimeRecord()
-	s := service{config: cfg, unit: unit, prefix: prefix, bin: bin, now: true, reload: true, restart: running, command: "run"}
+	// A service there already is restarted to take its new command: one `iridium install` made
+	// (serve, no runtime record) kept running the server as it was, the runtime never came and the
+	// join was dropped (test instance, 2026-12-07).
+	restart := running || install.Look(unit).File != ""
+	s := service{config: cfg, unit: unit, prefix: prefix, bin: bin, now: true, reload: true, restart: restart, command: "run"}
 	if _, err := s.register(); err != nil {
 		return err
 	}
