@@ -28,9 +28,8 @@ import (
 // groups it was given (store.LoginGuilds; those made there later too, none moved out), and those
 // given one by one (store.LoginChannels). An app: only the channels whose people name it or one
 // of its logins (not everyone's). Neither sees an agent's session itself, only the channels: it
-// names and wakes the agents there (mayWake). Two people's channel is seen by its two, an app's
-// login too. One not seen is not there for the caller (not listed, not found). What else a guest
-// may and may not do: guest.go.
+// names and wakes the agents there (mayWake). One not seen is not there for the caller (not
+// listed, not found). What else a guest may and may not do: guest.go.
 
 // guestCache is what is known of who is not a guest, read from the store as first asked.
 type guestCache struct {
@@ -308,13 +307,8 @@ func (s *Server) guildSeen(c caller, w api.Workspace) bool {
 
 // seenBy: c sees session (or channel) st: one not a guest every one, anyone else the channels it
 // enters (entersHere: never an agent's session by being in one of them); an agent also its
-// channels and those in them with it (fellow). Two people's channel
-// (docs/channels.md "私聊") is seen by exactly those two, whatever folder it is listed in and
-// whoever asks, the host too.
+// channels and those in them with it (fellow).
 func (s *Server) seenBy(c caller, st api.Session) bool {
-	if s.isDM(st.ID) {
-		return s.ch.Has(st.ID, c.App, c.Login)
-	}
 	// Its folder group as the row says it (no store read for each row of a list); a row that says
 	// none (Manager.Where's, its place alone), as the store has it.
 	guild := func() (int64, bool) {
@@ -365,7 +359,7 @@ func (s *Server) sessionGuard(next http.Handler) http.Handler {
 		}
 		id, sub, _ := strings.Cut(rest, "/")
 		c := callerOf(r)
-		if c.Host() && !s.isDM(id) {
+		if c.Host() {
 			next.ServeHTTP(w, r)
 			return
 		}
@@ -391,17 +385,12 @@ func (s *Server) sessionGuard(next http.Handler) http.Handler {
 
 // filterSessions keeps the sessions c sees (seenBy).
 func (s *Server) filterSessions(c caller, l []api.Session) []api.Session {
-	all := s.nonGuest(c)
-	if all && !s.dms.any() {
+	if s.nonGuest(c) {
 		return l
 	}
 	out := make([]api.Session, 0, len(l))
 	for _, x := range l {
-		if s.isDM(x.ID) {
-			if s.ch.Has(x.ID, c.App, c.Login) {
-				out = append(out, x)
-			}
-		} else if all || s.seenBy(c, x) {
+		if s.seenBy(c, x) {
 			out = append(out, x)
 		}
 	}
@@ -413,20 +402,7 @@ func (s *Server) filterSessions(c caller, l []api.Session) []api.Session {
 func (s *Server) stateFilter(c caller) func(key string, v []byte) []byte {
 	all := s.nonGuest(c)
 	return func(key string, v []byte) []byte {
-		// Whoever sees every session still sees of two people's channels only its own.
 		if all {
-			switch {
-			case !s.dms.any():
-			case key == "list":
-				var l []api.Session
-				if json.Unmarshal(v, &l) == nil {
-					v, _ = json.Marshal(s.filterSessions(c, l))
-				}
-			case strings.HasPrefix(key, "session:"), strings.HasPrefix(key, "context:"), strings.HasPrefix(key, "reads:"), strings.HasPrefix(key, "viewers:"):
-				if _, id, _ := strings.Cut(key, ":"); s.isDM(id) && !s.ch.Has(id, c.App, c.Login) {
-					return []byte("null")
-				}
-			}
 			return v
 		}
 		switch {

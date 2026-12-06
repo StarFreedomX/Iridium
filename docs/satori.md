@@ -131,7 +131,7 @@
 - 没有 META 信令、webhook、`proxy_urls`。
 - 自定义 op：6 WATCH、7 STATE（见上），只给网页和主机的连接。
 - 发起登录不叫 `referrer`，放在 `_data.origin`，目前是应用 ID。服务端已按回合记下发起的登录（agent 的 `ir` 按它算），事件里还没带出来。
-- 看得见什么（kumo，2026-12-04）：应用和它的登录只看见人里写了它或它某个登录的频道（`*` 全体成员不算）和它是两人之一的私聊，文件夹组只看见装着这些频道的；不建频道（`channel.create` 403），不改频道（`channel.update`、`channel.delete`）。见 `docs/api.md`“身份”。
+- 看得见什么（kumo，2026-12-04）：应用和它的登录只看见人里写了它或它某个登录的频道（`*` 全体成员不算），文件夹组只看见装着这些频道的；不建频道（`channel.create` 403），不改频道（`channel.update`、`channel.delete`）。见 `docs/api.md`“身份”。
 - 听见什么（kumo，2026-12-02，同真平台上 bot 只收所在群的消息）：应用的登录只收自己是成员的频道（人里写了它或它的应用；`*` 全体成员不算）的消息事件（`message-*`、`reaction-*`、`interaction/*`），和它看得见的一致。网页和主机照旧。
 - 点名给应用（kumo，2026-12-02）：话里的 `@名字`（规则同 `docs/channels.md`“@nick”：独立成词，不在代码和引用行里，取最长的）给应用的连接时写成 `<at id="…" name="…"/>`：登录是它的用户 ID，agent 是 `agent:<会话>`，`@全体成员` 是 `<at type="all"/>`，`@全体Agent` 是 `<at role="agent"/>`；事件和 `message.get`/`message.list` 都是。NoneBot 的 `to_me`、Koishi 的 `session.stripped.atSelf` 据此认出点到自己。网页和主机收到的还是原文。
 - `message.create` 里的 `<message>` 各发一条（`<message forward>` 除外）；`data:` 资源存成上传的文件；`https:` 资源不下载，转成文字。

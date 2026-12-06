@@ -70,20 +70,13 @@ func TestGuestRoute(t *testing.T) {
 	}
 	l.want(400, "socket", "PUT", path, api.SetGuest{Guest: true, Guilds: []int64{g + 100}}, nil)
 	l.want(400, "socket", "PUT", path, map[string]any{"guest": "admin"}, nil)
-	// The list marks what may be given: A, not an agent's session, not two people's channel.
-	var dm struct {
-		Channel string `json:"channel"`
-	}
-	if code, raw := w.do('T', "POST", "/v1/internal/dm", []byte(`{"user":"local"}`), ""); code != 200 || json.Unmarshal([]byte(raw), &dm) != nil {
-		t.Fatalf("dm: %d %s", code, raw)
-	}
-	l.want(400, "socket", "PUT", path, api.SetGuest{Guest: true, Channels: []string{dm.Channel}}, nil)
+	// The list marks what may be given: A, not an agent's session.
 	row := map[string]api.Session{}
 	for _, ss := range l.sessions("socket") {
 		row[ss.ID] = ss
 	}
-	if !row[w.a].Grantable || row[w.a].DM || row[w.helperA].Grantable || !row[dm.Channel].DM || row[dm.Channel].Grantable {
-		t.Errorf("the list's marks: A %+v, its agent %+v, two people's %+v", row[w.a].Grantable, row[w.helperA].Grantable, row[dm.Channel])
+	if !row[w.a].Grantable || row[w.helperA].Grantable {
+		t.Errorf("the list's marks: A %+v, its agent %+v", row[w.a].Grantable, row[w.helperA].Grantable)
 	}
 	if got := w.l.s.loginAccessOf(w.guest); len(got.channels) != 1 || len(got.guilds) != 1 {
 		t.Fatalf("a refused change changed it: %+v", got)

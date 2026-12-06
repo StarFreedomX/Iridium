@@ -39,7 +39,6 @@ import { WorkKey } from "./workkey";
 import { actsOf } from "./menu";
 import { appAll, hasApp, hasLogin, loginOf, peopleOf, pressApp, pressLogin } from "./setup";
 import { PersonItems, usePersonActs } from "./person";
-import { userOf } from "./lib";
 
 const HEAD = "truncate px-2.5 pt-2 pb-0.5 text-xs text-ink-3 select-none first:pt-1";
 
@@ -68,9 +67,8 @@ function Sub({ icon, label, lead, now, i, bare, children }: { icon: ReactNode; l
 /** A person in the members' list (a login brought in, one looking): pressed or pointed at, what
  *  may be done to them (person.tsx PersonItems), as an agent's row opens its own. Nothing to do
  *  (oneself with no @): a plain row. */
-function PersonSub({ member, name, face, call, mine }: { member: string; name: string; face: ReactNode; call?: (name: string) => void; mine?: boolean }) {
-  const user = userOf(member);
-  const acts = usePersonActs(user, name, call, !mine);
+function PersonSub({ name, face, call }: { name: string; face: ReactNode; call?: (name: string) => void }) {
+  const acts = usePersonActs(name, call);
   if (!acts.length)
     return (
       <div className="flex h-8 items-center gap-2.5 px-2.5 text-base pointer-coarse:h-9">
@@ -80,7 +78,7 @@ function PersonSub({ member, name, face, call, mine }: { member: string; name: s
     );
   return (
     <Sub icon={face} label={name} i={0}>
-      <PersonItems user={user} name={name} call={call} dm={!mine} />
+      <PersonItems name={name} call={call} />
     </Sub>
   );
 }
@@ -322,7 +320,7 @@ function MemberList({ id, intend, viewers, ask, script, inviteFirst, done }: { i
         <div key={g.app} className="contents">
           {head(g.name)}
           {g.rows.map((r) => (
-            <PersonSub key={r.member} member={r.member} name={r.name} face={<Avatar src={r.avatar} name={r.name} size={16} />} call={speaks ? lent.call : undefined} />
+            <PersonSub key={r.member} name={r.name} face={<Avatar src={r.avatar} name={r.name} size={16} />} call={speaks ? lent.call : undefined} />
           ))}
         </div>
       ))}
@@ -332,7 +330,7 @@ function MemberList({ id, intend, viewers, ask, script, inviteFirst, done }: { i
         <>
           {head(t("channel.viewing"))}
           {viewers.map((v) => (
-            <PersonSub key={v.member} member={v.member} name={v.name ?? ""} face={<MemberFace member={v.member} name={v.name} size={16} />} call={speaks ? lent.call : undefined} mine={v.member === members?.me} />
+            <PersonSub key={v.member} name={v.name ?? ""} face={<MemberFace member={v.member} name={v.name} size={16} />} call={speaks ? lent.call : undefined} />
           ))}
         </>
       )}

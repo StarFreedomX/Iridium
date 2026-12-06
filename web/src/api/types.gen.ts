@@ -153,10 +153,8 @@ export interface Session {
    */
   channel?: boolean;
   /**
-   * DM: a channel of two people (docs/channels.md "私聊"). Grantable: one a guest may be
-   * given (PUT …/guest takes these alone): a channel, not two people's.
+   * Grantable: one a guest may be given (PUT …/guest takes these alone): a channel.
    */
-  dm?: boolean;
   grantable?: boolean;
   /**
    * Agents: of a channel, the agents in it (docs/channels.md), in the order they joined. In: of

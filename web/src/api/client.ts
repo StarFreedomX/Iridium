@@ -366,9 +366,6 @@ export const api = {
   /** Go on where agents passing message seq on were paused (已暂停): the count begins anew. */
   goOn: (id: string, seq: number) => write<{ ok: boolean }>("POST", `/v1/internal/channels/${enc(id)}/continue`, { seq }),
   setPeople: (id: string, people: string[]) => write<ChannelMembers>("PUT", `/v1/internal/channels/${enc(id)}/people`, { people }),
-  /** The channel of the caller and the login whose Satori user id user is ("local": the host's):
-   *  the same two, the same one (docs/channels.md "私聊"). */
-  dm: (user: string) => write<{ channel: string }>("POST", "/v1/internal/dm", { user }),
   /** What the channel gave session id's agent, the newest first. */
   injections: (id: string) => get<Injection[]>(`${S(id)}/injections`),
   /** What a new agent of a kind may start with (channel: asked by one who sees that channel).
