@@ -235,6 +235,7 @@ POST internal/pair {name, type?, os?, arch?, program?, agents?, shell?, noShell?
 POST internal/pair/back {token} -> {ok}  another Iridium, allowed here with something offered to it in turn, hands over the TOKEN this one links back to it with; that Iridium's own TOKEN only
 GET internal/pair/{request} - -> {status, token?}  pairing outcome; token given once
 GET internal/exec - -> ws  an executor's connection; its app TOKEN only
+PUT internal/exec/name {name} -> {name}  a computer renames itself here, by its own TOKEN only; taken 409 name_taken, not a name 422 bad_name
 
 # settings (admin)
 GET internal/settings - -> Settings  idle reaping, default modes, language; host or web

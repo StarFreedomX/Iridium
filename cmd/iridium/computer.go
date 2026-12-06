@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -62,9 +63,11 @@ func parseAll(fs *flag.FlagSet, args []string) ([]string, error) {
 	}
 }
 
-// Hooks for tests: the runtime had running, and how its record is waited on.
+// Hooks for tests: the runtime had running, a rename at an Iridium, and how the runtime's record
+// is waited on.
 var (
 	ensureRuntimeFn = ensureRuntime
+	renameAt        = desktop.RenameAt
 	// joinSettle: the runtime's next look at the settings (every 2 s), before what it says is
 	// taken as said of them; joinLimit: how long the outcome is waited for.
 	joinSettle, joinPoll, joinLimit = 3 * time.Second, 500 * time.Millisecond, 10 * time.Minute
@@ -104,15 +107,26 @@ func computerJoin(args []string, stdout, stderr io.Writer) int {
 		return 2
 	}
 	a := t.Addrs[0]
-	t.Proxy, t.Card = *proxy, !desktop.Paired(a)
+	paired := desktop.Paired(a)
+	t.Proxy, t.Card = *proxy, !paired
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	defer stop()
+	if paired && *name != "" {
+		// Paired: its name there is changed there (refused there, nothing is changed here).
+		if err := renameAt(ctx, a, *name); err != nil {
+			if errors.Is(err, join.ErrNameTaken) {
+				fmt.Fprintf(stderr, "名字 %s 在 %s 已被占用：换一个（--name）\n", *name, a)
+				return 1
+			}
+			return failedCmd("computer join", err)
+		}
+	}
 	if err := desktop.Join(t); err != nil {
 		return failedCmd("computer join", err)
 	}
 	if err := ensureRuntimeFn(*cfg); err != nil {
 		return failedCmd("computer join", err)
 	}
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
-	defer stop()
 	return waitJoin(ctx, a, stdout, stderr)
 }
 

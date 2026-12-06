@@ -69,6 +69,9 @@ type Options struct {
 	// what it allows after one widened it.
 	AskEach func(ctx context.Context, by string, items []executor.Item) []bool
 	Widened func(shell bool, roots []string)
+	// Named is told the name the Iridium has this computer by, each time it connects (renamed
+	// there, it is that one).
+	Named func(string)
 	// Live is told each executor as it is made (one each time it pairs again): the desktop app
 	// sets what its owner allows on it, at once (executor.Set).
 	Live func(*executor.Executor)
@@ -236,6 +239,9 @@ func (o *Options) Run(ctx context.Context) error {
 			Shell: o.Shell, Program: o.program(), HTTPClient: o.HTTP, Logf: o.logf, IR: selfExe(),
 			Connected: func(name string) {
 				up = true
+				if o.Named != nil {
+					o.Named(name)
+				}
 				o.say("已连接 %s（%s）：关闭此窗口即断开", o.URL, name)
 				if !told {
 					told = true
@@ -521,4 +527,44 @@ func homePath(p string) string {
 		return p
 	}
 	return filepath.Join(home, p[1:])
+}
+
+// Rename renames this computer at the Iridium at address (PUT /v1/internal/exec/name, by its
+// TOKEN kept under base): the name it has there now. Taken: ErrNameTaken; not a name: ErrBadName.
+func Rename(ctx context.Context, base, address, name string) (string, error) {
+	o := Options{URL: address, Base: base}
+	b, err := os.ReadFile(o.tokenFile())
+	tok := string(bytes.TrimSpace(b))
+	if err != nil || tok == "" {
+		return "", errors.New("not paired with " + address)
+	}
+	body, _ := json.Marshal(map[string]string{"name": name})
+	req, err := http.NewRequestWithContext(ctx, http.MethodPut, address+"/v1/internal/exec/name", bytes.NewReader(body))
+	if err != nil {
+		return "", err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer "+tok)
+	resp, err := o.client().Do(req)
+	if err != nil {
+		return "", err
+	}
+	defer resp.Body.Close()
+	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
+	var out struct {
+		Name string `json:"name"`
+		api.Error
+	}
+	_ = json.Unmarshal(raw, &out)
+	switch {
+	case resp.StatusCode == http.StatusOK && out.Name != "":
+		return out.Name, nil
+	case resp.StatusCode == http.StatusConflict && out.Code == "name_taken":
+		return "", ErrNameTaken
+	case resp.StatusCode == http.StatusUnprocessableEntity && out.Code == "bad_name":
+		return "", fmt.Errorf("%w（%s）", ErrBadName, out.NameError)
+	case resp.StatusCode == http.StatusNotFound:
+		return "", errors.New(address + " cannot rename a computer (an older Iridium): rename it on its page")
+	}
+	return "", fmt.Errorf("HTTP %d %s", resp.StatusCode, out.Message)
 }

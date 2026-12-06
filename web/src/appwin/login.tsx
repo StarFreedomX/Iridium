@@ -55,6 +55,7 @@ type Server = {
   link?: Link;
   said?: string;
   computer?: string; // this computer's name there (what it pairs by): its own, else the host name
+  nameNote?: string; // a rename there refused: 已被占用, 不能用
 };
 type Me = { name?: string; avatar?: string };
 type State = {
@@ -1283,7 +1284,7 @@ function ServerPage({
         <Row
           icon={<Monitor size={16} className="text-ink-2" />}
           title="名字"
-          sub={nameRefused(s) ? <span className="text-err">{nameRefused(s)}</span> : "这台电脑的名字"}
+          sub={s.nameNote || nameRefused(s) ? <span className="text-err">{s.nameNote || nameRefused(s)}</span> : "这台电脑的名字"}
           end={<ComputerName s={s} host={host} />}
         />
         <Row

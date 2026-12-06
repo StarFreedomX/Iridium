@@ -370,6 +370,7 @@ func (s *Server) Handler(local bool) http.Handler {
 		s.termsOnce.Do(func() { s.Remote.OnChanged(func(id string) { go s.termsSync(id) }) })
 	}
 	mux.HandleFunc("GET /v1/internal/exec", s.execConnect)
+	mux.HandleFunc("PUT /v1/internal/exec/name", s.execRename)
 	s.pairRoutes(mux)
 	s.serverFaceRoutes(mux)
 	s.machineRoutes(mux)
@@ -963,6 +964,37 @@ func (s *Server) matchLocalExec(tok string) bool {
 
 // execConnect takes an executor's WebSocket (docs/exec.md): a terminal with a TOKEN, as which the
 // machine is known, or a local loopback executor authenticated via the state-dir credential file.
+// execRename is PUT /v1/internal/exec/name {name}: a computer renames itself here with its own
+// TOKEN (kumo, 2026-12-06: its name is its own, as it paired by it; the desktop app's 名字 and
+// iridium computer join --name once paired). Taken: 409 name_taken; not a name: 422 bad_name.
+func (s *Server) execRename(w http.ResponseWriter, r *http.Request) {
+	c := callerOf(r)
+	info, ok := s.gate().Endpoint(c.App)
+	if c.Login != "" || c.Host() || c.socket || c.session != "" || !ok || !s.isComputer(info) {
+		refuse(w, http.StatusForbidden, "no_permission", "a computer's own TOKEN only")
+		return
+	}
+	var req struct {
+		Name string `json:"name"`
+	}
+	if !readJSON(w, r, &req) {
+		return
+	}
+	name := strings.TrimSpace(req.Name)
+	if name == info.Name {
+		reply(w, http.StatusOK, map[string]string{"name": info.Name})
+		return
+	}
+	info, err := s.gate().UpdateProfile(info.ID, gate.Profile{Name: &name})
+	if err != nil {
+		s.nameRefused(w, name, err)
+		return
+	}
+	s.logf("server: computer %s renamed itself %s", info.ID, info.Name)
+	s.terminalsChanged()
+	reply(w, http.StatusOK, map[string]string{"name": info.Name})
+}
+
 func (s *Server) execConnect(w http.ResponseWriter, r *http.Request) {
 	if s.Remote == nil {
 		refuse(w, http.StatusUnprocessableEntity, "not_here", "no executors here")

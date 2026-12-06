@@ -32,7 +32,7 @@ func (s *Server) withLogin(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		login := r.Header.Get(HeaderLogin)
 		id, ok := gate.FromContext(r.Context())
-		if ok && id.Session == "" && s.computerToken(id) && r.URL.Path != execPath {
+		if ok && id.Session == "" && s.computerToken(id) && r.URL.Path != execPath && r.URL.Path != execNamePath {
 			refuse(w, http.StatusForbidden, "no_permission", "a computer's TOKEN is its executor's alone ("+execPath+"): a person's ir there logs in (ir login)")
 			return
 		}
@@ -109,8 +109,11 @@ func validLogin(id string) bool {
 	return !strings.ContainsFunc(id, unicode.IsControl)
 }
 
-// execPath is where an executor connects.
-const execPath = "/v1/internal/exec"
+// execPath is where an executor connects; execNamePath, where a computer renames itself.
+const (
+	execPath     = "/v1/internal/exec"
+	execNamePath = "/v1/internal/exec/name"
+)
 
 // computerToken reports whether id is a computer's own TOKEN (an app that is a computer).
 func (s *Server) computerToken(id gate.Identity) bool {

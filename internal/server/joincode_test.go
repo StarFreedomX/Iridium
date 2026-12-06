@@ -146,3 +146,33 @@ func TestJoinCode(t *testing.T) {
 	}
 	l.want(403, "agent", "POST", "/v1/internal/computers/code", nil, nil)
 }
+
+// A computer renames itself with its own TOKEN (PUT internal/exec/name): a name taken is 409
+// name_taken, one that may not be 422 bad_name; an app that is no computer may not.
+func TestComputerRenamesItself(t *testing.T) {
+	t.Parallel()
+	l := start(t)
+	l.want(200, "socket", "PUT", "/v1/internal/public", api.SetPublic{Origin: "https://ir.example.com"}, nil)
+	pc := l.newApp("pc")
+	if err := l.s.st.SetMachine(pc.App.ID, []byte(`{}`)); err != nil {
+		t.Fatal(err)
+	}
+	bot := l.newApp("helper")
+	var e api.Error
+	if code := l.public("PUT", "/v1/internal/exec/name", pc.Token, map[string]string{"name": "HELPER"}, &e); code != 409 || e.Code != "name_taken" {
+		t.Fatalf("taken: %d %+v", code, e)
+	}
+	if code := l.public("PUT", "/v1/internal/exec/name", pc.Token, map[string]string{"name": "主机"}, &e); code != 422 || e.Code != "bad_name" {
+		t.Fatalf("reserved: %d %+v", code, e)
+	}
+	var got map[string]string
+	if code := l.public("PUT", "/v1/internal/exec/name", pc.Token, map[string]string{"name": "box"}, &got); code != 200 || got["name"] != "box" {
+		t.Fatalf("renamed: %d %v", code, got)
+	}
+	if info, _ := l.s.gate().Endpoint(pc.App.ID); info.Name != "box" {
+		t.Fatalf("its name here: %s", info.Name)
+	}
+	if code := l.public("PUT", "/v1/internal/exec/name", bot.Token, map[string]string{"name": "bot2"}, nil); code != 403 {
+		t.Fatalf("an app no computer: %d", code)
+	}
+}
