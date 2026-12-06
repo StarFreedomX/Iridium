@@ -6,22 +6,21 @@
 package ledger
 
 // Session is a session's ledger: what its system prompt had (Prompt: the last change of
-// prompts/changes.json in it), what it was last told of itself, how often it was asked for a nick.
+// prompts/changes.json in it), what it was last told of itself, how often it was asked for a name.
 type Session struct {
 	Prompt int `json:"prompt"`
-	// What it knows of itself: its name and nick, role, model, mode; the hash of its role's words
-	// and of its memory as given.
+	// What it knows of itself: its name, role, model, mode; the hash of its role's words and of
+	// its memory as given.
 	Name    string `json:"name,omitempty"`
-	Nick    string `json:"nick,omitempty"`
 	Role    string `json:"role,omitempty"`
 	Model   string `json:"model,omitempty"`
 	Mode    string `json:"mode,omitempty"`
 	Persona string `json:"persona,omitempty"`
 	Memory  string `json:"memory,omitempty"`
-	// Calls: how many times it was called; NickAt: the call it was last asked for a nick at (0
-	// never).
+	// Calls: how many times it was called; NameAt: the call it was last asked for a name at (0
+	// never; its nick's before 0.2.113).
 	Calls  int `json:"calls,omitempty"`
-	NickAt int `json:"nickAt,omitempty"`
+	NameAt int `json:"nickAt,omitempty"`
 	// Notes: lines waiting for its next <iridium> (a plain @ that called no one).
 	Notes []string `json:"notes,omitempty"`
 	// Back: the work its quota cut short, to go on with once the quota is back (docs/inputs.md,
@@ -70,7 +69,7 @@ type Ledger interface {
 	Backs() []string
 }
 
-// TodoEvery is how many calls apart a to-do (a nick, a channel's title) is asked again, till done.
+// TodoEvery is how many calls apart a to-do (a name, a channel's title) is asked again, till done.
 const TodoEvery = 10
 
 // Due: a to-do last asked at call at (0 never) is due again at call now.

@@ -30,7 +30,7 @@ test("one answer brings the state, members, reads, channel log and agent states;
     session: state("s1"),
     members: { channel: "s1", multi: true, joined: true, members: [{ member: "agent:s1", session: "s1", on: [{ message: { from: ["*"] } }] }, { member: "agent:s2", session: "s2", on: [] }] },
     reads: { channel: "s1", end: 2, readers: [] },
-    log: { data: [{ id: "1", content: "hello", created_at: 100, user: { id: "ir_web/a", name: "a" } }, { id: "2", content: "done", created_at: 300, user: { id: "agent:s2", nick: "b" }, _data: { session: "s2", from: 4, to: 8 } }], _data: { start: 1, end: 2, more: false } },
+    log: { data: [{ id: "1", content: "hello", created_at: 100, user: { id: "ir_web/a", name: "a" } }, { id: "2", content: "done", created_at: 300, user: { id: "agent:s2", name: "b" }, _data: { session: "s2", from: 4, to: 8 } }], _data: { start: 1, end: 2, more: false } },
     sessions: { s2: state("s2") },
     work: [{ session: "s2", from: 4, to: 8, data: [block("5.0", "thinking", "hm", 250)] }],
   });

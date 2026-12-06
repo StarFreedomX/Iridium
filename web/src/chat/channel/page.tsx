@@ -140,7 +140,7 @@ export function ChannelPage({ id, sheet = 0, bar, record }: { id: string; sheet?
     const m = members?.members.find((x) => x.session === a.session);
     const of = states[i] ?? list?.find((x) => x.id === a.session);
     const agent = of?.agent ?? m?.agent ?? a.agent ?? "claude";
-    return { session: a.session, member: `agent:${a.session}`, agent, nick: m?.shown || m?.nick || a.nick || "", call: m?.call, name: m?.name ?? agentName(agent), status: of ? lampOf(of) : (m?.status ?? "idle"), on: onOf(m?.on) };
+    return { session: a.session, member: `agent:${a.session}`, agent, nick: m?.shown || m?.nick || a.nick || "", call: m?.nick || (m ? `agent:${a.session}` : undefined), name: m?.name ?? agentName(agent), status: of ? lampOf(of) : (m?.status ?? "idle"), on: onOf(m?.on) };
   });
   // When the channel has exactly one agent, keyboard shortcuts and /commands target it directly.
   const solo = agents.length === 1 ? agents[0] : undefined;
@@ -352,7 +352,12 @@ export function ChannelPage({ id, sheet = 0, bar, record }: { id: string; sheet?
   // The quote's row says the message is being changed (编辑): its words in the composer, sent as
   // its new words (message.update), not as a new message.
   const [editing, setEditing] = useState(false);
-  const nameOf = (m: Msg) => (m.author.kind === "agent" ? m.author.nick || m.author.name : m.author.kind === "person" ? who(m.author).who.name : m.author.kind === "script" ? m.author.name : "Iridium");
+  const nameOf = (m: Msg) => {
+    const a = m.author;
+    // An agent with no name: as its row shows it (its model's), else what it runs as.
+    if (a.kind === "agent") return a.nick || agents.find((x) => x.session === a.session)?.nick || a.name;
+    return a.kind === "person" ? who(a).who.name : a.kind === "script" ? a.name : "Iridium";
+  };
   const quoting = (m: Msg) => {
     setQuote(m);
     setEditing(false);

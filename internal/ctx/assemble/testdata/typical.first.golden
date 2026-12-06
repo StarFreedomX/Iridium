@@ -1,5 +1,6 @@
 <iridium>
-<todo>choose your nick: ir api PATCH internal/self nick=<nick> (letters, digits, _ or -; one taken is refused)</todo>
+<todo>choose your name: ir api PATCH internal/self name=<name>
+(a name with character: distinctive, memorable, like a person's name, a famous figure's or an anime character's)</todo>
 </iridium>
 <channel id="88baf9d5-0000-4000-8000-000000000002" name="ir 问题">
 <members>

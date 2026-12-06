@@ -8,7 +8,7 @@ import { grouped, ordered, readMarks, upsert } from "../src/chat/channel/rows";
 import { buildTree, flat, standing } from "../src/tree";
 import { invitable } from "../src/chat/channel/had";
 
-const agent = (n: number, session: string, text = "hi"): ChannelMessage => ({ id: String(n), content: text, user: { id: `agent:${session}`, name: "pi Low", nick: session, is_bot: true }, created_at: n });
+const agent = (n: number, session: string, text = "hi"): ChannelMessage => ({ id: String(n), content: text, user: { id: `agent:${session}`, name: session, is_bot: true, _data: { runs: "pi Low" } }, created_at: n });
 const person = (n: number, text = "hi"): ChannelMessage => ({ id: String(n), content: text, user: { id: "local", name: "主机" }, created_at: n });
 const note = (n: number, text = "x"): ChannelMessage => ({ id: String(n), content: text, user: { id: "iridium", name: "Iridium", is_bot: true } });
 const msgs = (...ms: ChannelMessage[]) => ms.map((m) => msgOf(m)!);
@@ -17,7 +17,7 @@ const groupMessages = (ms: Msg[]) => grouped(ordered(ms, new Map(), []), () => f
 
 describe("a channel's messages", () => {
   test("read: the number, the words unescaped, who said it, the files", () => {
-    const m = msgOf({ id: "12", content: 'a &lt;b&gt; <img src="internal:x/y/ref1" title="p.png" path="/tmp/p.png"/>', user: { id: "agent:s1", name: "Claude Opus", nick: "cc", is_bot: true }, created_at: 5, _data: { kind: "reply" } })!;
+    const m = msgOf({ id: "12", content: 'a &lt;b&gt; <img src="internal:x/y/ref1" title="p.png" path="/tmp/p.png"/>', user: { id: "agent:s1", name: "Rin", is_bot: true, _data: { runs: "Claude Opus" } }, member: { nick: "cc" }, created_at: 5, _data: { kind: "reply" } })!;
     expect(m).toMatchObject({ n: 12, text: "a <b> ", time: 5, kind: "reply", author: { kind: "agent", session: "s1", nick: "cc", name: "Claude Opus" } });
     expect(m.files.map((f) => f.ref)).toEqual(["ref1"]);
     expect(msgOf(person(1))!.author).toEqual({ kind: "person", id: "local", name: "主机" });

@@ -11,31 +11,31 @@ const (
 )
 
 // Profile is the card of a member or of a channel. ID: an agent's member ("agent:<session>"), a
-// person's or an app's user id, a channel's id. Name: what it is shown as (an agent's nick, else
-// the name Iridium gives it; a login's name, a channel's name). Nick: an agent's own nick, ""
-// till it chooses one (kumo, 2026-12-06). Avatar: where the image is fetched ("/v1/…"), or an emoji,
+// person's or an app's user id, a channel's id. Name: what it is shown as (an agent's own name,
+// else its model's or its kind's; a login's name, a channel's name). AgentName: an agent's own
+// name, "" till it chooses one (docs/channels.md "称呼", kumo, 2026-12-06). Avatar: where the image is fetched ("/v1/…"), or an emoji,
 // or a colour ("#2f4f6f"); "" none. No background: its card's banner is its face's colours
 // (kumo, 2026-11-25). Persona: an agent's own words on how it works,
 // in its system prompt (otae, 2026-11-21). Model: what an agent runs as. Role:
 // the role its session was started as.
 type Profile struct {
-	ID      string `json:"id"`
-	Kind    string `json:"kind"`
-	Name    string `json:"name,omitempty"`
-	Nick    string `json:"nick,omitempty"`
-	Persona string `json:"persona,omitempty"`
-	Avatar  string `json:"avatar,omitempty"`
-	Session string `json:"session,omitempty"`
-	Agent   Agent  `json:"agent,omitempty"`
-	Model   string `json:"model,omitempty"`
-	Status  Status `json:"status,omitempty"`
-	Role    string `json:"role,omitempty"`
+	ID        string `json:"id"`
+	Kind      string `json:"kind"`
+	Name      string `json:"name,omitempty"`
+	AgentName string `json:"agentName,omitempty"`
+	Persona   string `json:"persona,omitempty"`
+	Avatar    string `json:"avatar,omitempty"`
+	Session   string `json:"session,omitempty"`
+	Agent     Agent  `json:"agent,omitempty"`
+	Model     string `json:"model,omitempty"`
+	Status    Status `json:"status,omitempty"`
+	Role      string `json:"role,omitempty"`
 	// Mine: the caller may change it.
 	Mine bool `json:"mine,omitempty"`
 }
 
-// ProfilePatch changes a profile; a nil field stays. Nick and Name are the same thing (an
-// agent's is its nick, a channel's its name). Avatar: an image (a data: URL or
+// ProfilePatch changes a profile; a nil field stays. Name: an agent's own name, a channel's name;
+// Nick the same (an agent's name was its nick before 0.2.113). Avatar: an image (a data: URL or
 // base64; for the host's own ir, a file's path), an emoji, a colour ("#2f4f6f"), or "" for none.
 // Persona: an agent's alone.
 type ProfilePatch struct {

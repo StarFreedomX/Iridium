@@ -58,6 +58,8 @@ type ChannelMember struct {
 	Triggers string
 	Seen     int64
 	Joined   int64
+	// Nick: an agent's name in this channel (docs/channels.md "称呼"); "" its own name.
+	Nick string
 }
 
 // ChannelMessage is one message of a channel. Kind: "user" (a person's), "said" (an agent's
@@ -409,7 +411,7 @@ func (s *Store) ForgetChannelMessage(channel string, seq int64) error {
 
 // ---- members ----
 
-const memberCols = `channel, member, triggers, seen, joined_at`
+const memberCols = `channel, member, triggers, seen, joined_at, nick`
 
 // ChannelMembers are channel's members as written down, in the order they joined; none for a
 // channel nobody has changed (its members are then the default: channel.Service.Members).
@@ -431,7 +433,7 @@ func (s *Store) members(q string, args ...any) ([]ChannelMember, error) {
 	var out []ChannelMember
 	for rows.Next() {
 		var m ChannelMember
-		if err := rows.Scan(&m.Channel, &m.Member, &m.Triggers, &m.Seen, &m.Joined); err != nil {
+		if err := rows.Scan(&m.Channel, &m.Member, &m.Triggers, &m.Seen, &m.Joined, &m.Nick); err != nil {
 			return nil, err
 		}
 		out = append(out, m)
@@ -439,14 +441,20 @@ func (s *Store) members(q string, args ...any) ([]ChannelMember, error) {
 	return out, rows.Err()
 }
 
-// PutChannelMember adds m to its channel, or changes what wakes it.
+// PutChannelMember adds m to its channel (its nick with it), or changes what wakes it.
 func (s *Store) PutChannelMember(m ChannelMember) error {
 	if m.Joined == 0 {
 		m.Joined = now()
 	}
-	_, err := s.db.Exec(`INSERT INTO channel_members (channel, member, triggers, seen, joined_at) VALUES (?, ?, ?, ?, ?)
+	_, err := s.db.Exec(`INSERT INTO channel_members (channel, member, triggers, seen, joined_at, nick) VALUES (?, ?, ?, ?, ?, ?)
 		ON CONFLICT (channel, member) DO UPDATE SET triggers = excluded.triggers`,
-		m.Channel, m.Member, m.Triggers, m.Seen, m.Joined)
+		m.Channel, m.Member, m.Triggers, m.Seen, m.Joined, m.Nick)
+	return err
+}
+
+// SetMemberNick makes nick member's name in channel ("": its own name).
+func (s *Store) SetMemberNick(channel, member, nick string) error {
+	_, err := s.db.Exec(`UPDATE channel_members SET nick = ? WHERE channel = ? AND member = ?`, nick, channel, member)
 	return err
 }
 
@@ -467,7 +475,7 @@ func (s *Store) SetChannelSeen(channel, member string, seq int64) error {
 }
 
 // MoveAgent makes what was session old's the session next's, which goes on in its place (a
-// session cleared): old's place in the channels it is in, its nick, its face, its profile, role
+// session cleared): old's place in the channels it is in (its nick in each), its name, its face, its profile, role
 // and memory, and where it was started (kept under "spawned:"); next is marked as going on from
 // old (session_before).
 func (s *Store) MoveAgent(old, next string) error {
@@ -481,7 +489,7 @@ func (s *Store) MoveAgent(old, next string) error {
 		args []any
 	}{
 		{`UPDATE OR REPLACE channel_members SET member = ? WHERE member = ?`, []any{AgentMember(next), AgentMember(old)}},
-		{`UPDATE OR REPLACE agent_nicks SET session = ? WHERE session = ?`, []any{next, old}},
+		{`UPDATE OR REPLACE agent_names SET session = ? WHERE session = ?`, []any{next, old}},
 		{`UPDATE OR REPLACE avatars SET key = ? WHERE key = ?`, []any{"c:" + next, "c:" + old}},
 		{`UPDATE OR REPLACE meta SET key = ? WHERE key = ?`, []any{"spawned:" + next, "spawned:" + old}},
 		{`UPDATE OR REPLACE profiles SET key = ? WHERE key = ?`, []any{"c:" + next, "c:" + old}},
@@ -635,46 +643,96 @@ func (s *Store) Avatar(key string) (image []byte, version string, ok bool, err e
 	return image, version, err == nil, err
 }
 
-// ---- the agents' nicks ----
+// ---- the agents' names ----
 
-// ErrNickTaken: another session has the nick.
-var ErrNickTaken = errors.New("the nick is another agent's")
+// AgentNames are the names of the sessions' agents that chose one (docs/channels.md "称呼"): two
+// may be alike. Not a session's title (Named).
+func (s *Store) AgentNames() (map[string]string, error) {
+	return s.sessionTexts(`SELECT session, name FROM agent_names`)
+}
 
-// Nicks are the nicks of the sessions that have one: what an agent is called by (@nick), the
-// same in every channel, no two alike whatever their case.
-func (s *Store) Nicks() (map[string]string, error) {
-	rows, err := s.db.Query(`SELECT session, nick FROM agent_nicks`)
+// SetAgentCalled makes name session's agent's own name ("": it has none).
+func (s *Store) SetAgentCalled(session, name string) error {
+	if name == "" {
+		_, err := s.db.Exec(`DELETE FROM agent_names WHERE session = ?`, session)
+		return err
+	}
+	_, err := s.db.Exec(`INSERT INTO agent_names (session, name) VALUES (?, ?) ON CONFLICT (session) DO UPDATE SET name = excluded.name`, session, name)
+	return err
+}
+
+func (s *Store) sessionTexts(q string) (map[string]string, error) {
+	rows, err := s.db.Query(q)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	out := map[string]string{}
 	for rows.Next() {
-		var id, nick string
-		if err := rows.Scan(&id, &nick); err != nil {
+		var id, v string
+		if err := rows.Scan(&id, &v); err != nil {
 			return nil, err
 		}
-		out[id] = nick
+		out[id] = v
 	}
 	return out, rows.Err()
 }
 
-// SetNick makes nick session's ("": it has none); ErrNickTaken if another session has it.
-func (s *Store) SetNick(session, nick string) error {
-	if nick == "" {
-		_, err := s.db.Exec(`DELETE FROM agent_nicks WHERE session = ?`, session)
-		return err
+// oldNicks: the table of the nicks of before 0.2.113 is there (the upgrade 0.2.113-names drops it).
+func (s *Store) oldNicks() bool {
+	var n int
+	_ = s.db.QueryRow(`SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = 'agent_nicks'`).Scan(&n)
+	return n > 0
+}
+
+// OldNicks are the nicks agents had before 0.2.113 (none once NicksToNames ran): the upgrades
+// 0.2.111-nicks and 0.2.113-names read them.
+func (s *Store) OldNicks() (map[string]string, error) {
+	if !s.oldNicks() {
+		return map[string]string{}, nil
 	}
-	var other string
-	err := s.db.QueryRow(`SELECT session FROM agent_nicks WHERE nick = ? COLLATE NOCASE AND session != ?`, nick, session).Scan(&other)
-	if err == nil {
-		return ErrNickTaken
+	return s.sessionTexts(`SELECT session, nick FROM agent_nicks`)
+}
+
+// ForgetOldNick takes session's nick of before 0.2.113 back (the upgrade 0.2.111-nicks).
+func (s *Store) ForgetOldNick(session string) error {
+	if !s.oldNicks() {
+		return nil
 	}
-	if !errors.Is(err, sql.ErrNoRows) {
-		return err
-	}
-	_, err = s.db.Exec(`INSERT INTO agent_nicks (session, nick) VALUES (?, ?) ON CONFLICT (session) DO UPDATE SET nick = excluded.nick`, session, nick)
+	_, err := s.db.Exec(`DELETE FROM agent_nicks WHERE session = ?`, session)
 	return err
+}
+
+// KeepOldNick keeps nick as an Iridium before 0.2.113 kept session's (its table made again if
+// gone): the tests of the upgrades that read them.
+func (s *Store) KeepOldNick(session, nick string) error {
+	if _, err := s.db.Exec(`CREATE TABLE IF NOT EXISTS agent_nicks (session TEXT PRIMARY KEY, nick TEXT NOT NULL)`); err != nil {
+		return err
+	}
+	_, err := s.db.Exec(`INSERT OR REPLACE INTO agent_nicks (session, nick) VALUES (?, ?)`, session, nick)
+	return err
+}
+
+// NicksToNames makes each nick of before 0.2.113 its agent's name, where it has none, and drops
+// the nicks' table (the upgrade 0.2.113-names); n: how many.
+func (s *Store) NicksToNames() (n int64, err error) {
+	if !s.oldNicks() {
+		return 0, nil
+	}
+	tx, err := s.db.Begin()
+	if err != nil {
+		return 0, err
+	}
+	defer tx.Rollback()
+	res, err := tx.Exec(`INSERT OR IGNORE INTO agent_names (session, name) SELECT session, nick FROM agent_nicks WHERE nick != ''`)
+	if err != nil {
+		return 0, err
+	}
+	n, _ = res.RowsAffected()
+	if _, err := tx.Exec(`DROP TABLE agent_nicks`); err != nil {
+		return 0, err
+	}
+	return n, tx.Commit()
 }
 
 // nicksOfSessions gives each agent the nick it had as a member (the migration that made the

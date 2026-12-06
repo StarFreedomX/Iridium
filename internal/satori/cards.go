@@ -415,7 +415,7 @@ func (s *Service) noteAnswer(id string, cd *api.Card, c Caller, a api.CardAnswer
 		if !ok {
 			continue
 		}
-		lm := Message{ID: strconv.FormatInt(m.Seq, 10), Content: s.logContent(m), User: s.authorOf(m, nil), CreatedAt: m.At, UpdatedAt: ans.At, Data: logData(m)}
+		lm := Message{ID: strconv.FormatInt(m.Seq, 10), Content: s.logContent(m), User: s.authorOf(m, nil), Member: s.memberOf(m), CreatedAt: m.At, UpdatedAt: ans.At, Data: logData(m)}
 		s.emitTo(toLive, false, s.channelSession(ch), "", Event{Type: "message-updated", Message: &lm, User: lm.User}, nil, "ask", "")
 	}
 }

@@ -52,25 +52,8 @@ func TestMentions(t *testing.T) {
 	}
 }
 
-// The names agents go by in an Iridium (docs/inputs.md): each its nick, else its name; one
-// taken (any case), "#2", "#3"…, the earlier keeping its own; nicks first; the reserved names
-// and one that cannot be called given way.
-func TestUnique(t *testing.T) {
-	got := Unique([]Named{
-		{Session: "a", Nick: "Rin", Name: "Opus 5.5"},
-		{Session: "b", Name: "Opus 5.5"},
-		{Session: "c", Name: "Opus 5.5"},
-		{Session: "d", Name: "克劳德大小姐"},
-		{Session: "e", Name: "rin"},
-		{Session: "f", Nick: "Mio", Name: "Haiku"},
-		{Session: "g", Nick: "mio", Name: "Sonnet"},
-		{Session: "h", Name: "全体成员"},
-		{Session: "i", Name: ""},
-	})
-	want := []string{"Rin", "Opus 5.5", "Opus 5.5#2", "克劳德大小姐", "rin#2", "Mio", "mio#2", "agent", "agent#2"}
-	if strings.Join(got, "|") != strings.Join(want, "|") {
-		t.Errorf("%q, want %q", got, want)
-	}
+// An agent is called by "@" and its name in the channel, or its user id.
+func TestCalled(t *testing.T) {
 	agents := []Agent{{Session: "a", Call: "Rin"}, {Session: "b", Call: "Opus 5.5"}, {Session: "d", Call: "克劳德大小姐"}}
 	if got := strings.Join(Called("@rin @agent:b, @克劳德大小姐 and @agent:a", agents), " "); got != "a b d" {
 		t.Errorf("called: %q", got)

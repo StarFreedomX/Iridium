@@ -523,6 +523,15 @@ var schema = []string{
 		at INTEGER NOT NULL,
 		PRIMARY KEY (session, channel)
 	);`,
+	// 70: an agent's name and its name in each channel (docs/channels.md "称呼", kumo,
+	// 2026-12-06): agent_names, the name it chose (Satori's user.name; two may be alike); a
+	// member's nick, its name in that channel ('' its own name). The nicks of before (agent_nicks)
+	// are made names by the upgrade 0.2.113-names, which drops their table.
+	`CREATE TABLE agent_names (
+		session TEXT PRIMARY KEY,
+		name    TEXT NOT NULL
+	);
+	ALTER TABLE channel_members ADD COLUMN nick TEXT NOT NULL DEFAULT '';`,
 }
 
 // idleConns is how many connections to the database are kept open while unused.

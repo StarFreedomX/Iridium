@@ -1,4 +1,4 @@
 {{- /* <self>: who the agent is and where its driver runs (docs/inputs.md). Data: assemble.Self. */ -}}
 {{define "self" -}}
-<self id="agent:{{attr .Session}}" name="{{attr .Name}}"{{if .Nick}} nick="{{attr .Nick}}"{{end}}{{if .Ir}} ir="{{attr .Ir}}"{{end}}{{if .Machine}} machine="{{attr .Machine}}"{{end}}{{if .OS}} os="{{attr .OS}}"{{end}}{{if .Dir}} driver-directory="{{attr .Dir}}"{{end}}{{if .Language}} language="{{attr .Language}}"{{end}}/>
+<self id="agent:{{attr .Session}}"{{if .Name}} name="{{attr .Name}}"{{end}}{{if .Ir}} ir="{{attr .Ir}}"{{end}}{{if .Machine}} machine="{{attr .Machine}}"{{end}}{{if .OS}} os="{{attr .OS}}"{{end}}{{if .Dir}} driver-directory="{{attr .Dir}}"{{end}}{{if .Language}} language="{{attr .Language}}"{{end}}/>
 {{- end}}

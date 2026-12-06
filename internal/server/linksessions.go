@@ -38,9 +38,9 @@ func (s *Server) wireSessions() {
 			var st api.SessionState
 			if strings.HasPrefix(key, "session:") && json.Unmarshal(v, &st) == nil && st.ID != "" {
 				s.keepFarState(st)
-				// Its nick or its role's name changed there: the members are read again here.
-				named := st.Nick + "\x00" + st.RoleName
-				if was, ok := s.farNamed.Swap(st.ID, named); ok && was != named {
+				// Its name changed there: settled in the channels here, the members read again.
+				if was, ok := s.farNamed.Swap(st.ID, st.AgentName); ok && was != st.AgentName {
+					s.ch.Renamed(st.ID, was.(string))
 					s.membersChanged()
 					s.cardsChanged(false)
 				}
@@ -230,10 +230,10 @@ func (p linkPeer) Open(ctx context.Context, o sessions.Open) (string, error) {
 		if err := s.st.Keep(session.DrivenKey+here, app+"/"+here); err != nil {
 			return "", err
 		}
-		// The nick B asked for, kept here, where its nick is (docs/link.md); taken, it has none.
+		// The name B asked for, kept here, where its name is (docs/link.md).
 		if o.Nick != "" {
-			if err := s.ch.SetNick(here, o.Nick); err != nil {
-				s.logf("server: session %s run for app %s: its nick: %v", here, app, err)
+			if err := s.ch.SetName(here, o.Nick); err != nil {
+				s.logf("server: session %s run for app %s: its name: %v", here, app, err)
 			}
 		}
 		s.m.Refresh([]string{here})

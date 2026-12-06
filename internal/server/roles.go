@@ -374,7 +374,7 @@ func (s *Server) asRole(req *api.NewSession) (*store.Role, error) {
 }
 
 // carded gives session id, just made and not yet started, the card req asks for: its role's
-// (a copy; the role's name is its name, not a nick), then what req itself gives. Its agent's first system
+// (a copy; the role's name is not its name), then what req itself gives. Its agent's first system
 // prompt has it.
 func (s *Server) carded(c caller, id string, req api.NewSession) error {
 	key := store.ChannelProfileKey(id)
@@ -389,10 +389,9 @@ func (s *Server) carded(c caller, id string, req api.NewSession) error {
 			}
 		}
 	}
-	// No nick unless one is asked for: a role's session goes by its role's name till it
-	// chooses one (docs/channels.md "称呼").
+	// No name unless one is asked for: it has none till it chooses one (docs/channels.md "称呼").
 	if nick != "" {
-		if err := s.ch.SetNick(id, nick); err != nil {
+		if err := s.ch.SetName(id, nick); err != nil {
 			return err
 		}
 	}

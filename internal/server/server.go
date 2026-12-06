@@ -25,6 +25,7 @@ import (
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/channel"
 	"github.com/kumoSleeping/iridium/internal/config"
+	"github.com/kumoSleeping/iridium/internal/ctx/assemble"
 	"github.com/kumoSleeping/iridium/internal/deliver"
 	"github.com/kumoSleeping/iridium/internal/discover"
 	"github.com/kumoSleeping/iridium/internal/files"
@@ -70,7 +71,7 @@ type Server struct {
 	far        *sessions.Router
 	feed       *sessions.Feed
 	farSaved   farSaved
-	farNamed   sync.Map // a far session's id → its nick and its role's name as last said (linksessions.go)
+	farNamed   sync.Map // a far session's id → its name as last said (linksessions.go)
 	faceTakes  sync.Map // a caller at another Iridium whose face is being taken from it (usagewho.go)
 	farPending farPending
 	hub        *hub.Hub
@@ -222,8 +223,7 @@ func New(cfg config.Config, m *session.Manager, h *hub.Hub, logf func(string, ..
 	s.reloadSecrets()
 	m.SetAnnotate(s.files.AnnotateBlocks) // a page of messages and a state's tail name files
 	s.ch = channel.New(s.st, s.ss, logf)
-	// One another Iridium runs: its nick and its role's name are that one's, as its last state
-	// said them (docs/link.md).
+	// One another Iridium runs: its name is that one's, as its last state said it (docs/link.md).
 	s.ch.Far = func(id string) (*api.SessionState, bool) {
 		app := s.far.Far(id)
 		if app == "" {
@@ -231,7 +231,7 @@ func New(cfg config.Config, m *session.Manager, h *hub.Hub, logf func(string, ..
 		}
 		return s.far.Remote(app).Last(id), true
 	}
-	// A nick no person or app goes by: "@kumo" calls one, never both (kumo, 2026-12-06).
+	// A name in a channel no person or app goes by: "@kumo" calls one, never both (kumo, 2026-12-06).
 	s.ch.PersonNamed = func(name string) bool {
 		if s.g == nil {
 			return false
@@ -239,7 +239,13 @@ func New(cfg config.Config, m *session.Manager, h *hub.Hub, logf func(string, ..
 		_, ok := s.g.Find(name)
 		return ok
 	}
-	m.SetNamed(func(id string) (string, string) { return s.ch.Nick(id), s.st.RoleName(id) })
+	m.SetNamed(s.ch.Name)
+	// An agent given "<name>-2" in a channel is told once, at its next input (docs/channels.md "称呼").
+	s.ch.OnTaken = func(t channel.Taken) {
+		if s.relay != nil {
+			s.relay.Note(t.Session, assemble.NameTaken(s.channelName(t.Channel), t.Channel, t.Other, t.Name, t.Nick))
+		}
+	}
 	s.loadFar()
 	s.upgrade() // upgrade.go
 	// Known to have a message taken back before it is written: an agent given something between
@@ -529,7 +535,7 @@ func (s *Server) createWith(ctx context.Context, c caller, req api.NewSession) (
 	}
 	from := s.fromOf(c, by)
 	if by != "" {
-		text = s.callWords(agent) + " " + text
+		text = s.callWords(id, agent) + " " + text
 	} else {
 		// Not an agent of the channel: its first words are its maker's, whoever that is.
 		c.session, c.agent = "", false

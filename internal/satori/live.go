@@ -48,7 +48,7 @@ func (s *Service) Live(typ string, m channel.Message, passing bool, origin strin
 	if err != nil {
 		return
 	}
-	msg := Message{ID: strconv.FormatInt(m.Seq, 10), Content: s.logContent(m), User: s.authorOf(m, nil), CreatedAt: m.At, Data: logData(m)}
+	msg := Message{ID: strconv.FormatInt(m.Seq, 10), Content: s.logContent(m), User: s.authorOf(m, nil), Member: s.memberOf(m), CreatedAt: m.At, Data: logData(m)}
 	msg.Content += activityElement(m.D.Activity, false) + workElement(m.D.Work)
 	if typ == "message-updated" {
 		msg.UpdatedAt = time.Now().UnixMilli()
@@ -62,6 +62,6 @@ func (s *Service) Gone(m channel.Message, origin string) {
 	if err != nil {
 		return
 	}
-	msg := Message{ID: strconv.FormatInt(m.Seq, 10), User: s.authorOf(m, nil), CreatedAt: m.At, Data: logData(m)}
+	msg := Message{ID: strconv.FormatInt(m.Seq, 10), User: s.authorOf(m, nil), Member: s.memberOf(m), CreatedAt: m.At, Data: logData(m)}
 	s.emitTo(toLive, false, st.Session, "", Event{Type: "message-deleted", Message: &msg, User: msg.User}, nil, logData(m).Kind, origin)
 }

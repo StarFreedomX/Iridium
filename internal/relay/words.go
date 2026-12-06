@@ -2,6 +2,7 @@ package relay
 
 import (
 	"cmp"
+	"fmt"
 	"maps"
 	"slices"
 	"strings"
@@ -73,7 +74,7 @@ func (r *Relay) agentMembers(ch string) []assemble.Member {
 	var out []assemble.Member
 	for _, m := range ms {
 		if m.Agent() {
-			out = append(out, assemble.Member{Name: m.Call, ID: store.AgentMember(m.Session)})
+			out = append(out, assemble.Member{Name: m.Shown(), ID: store.AgentMember(m.Session)})
 		}
 	}
 	return out
@@ -143,15 +144,17 @@ func (m *memLedger) Backs() []string {
 
 // ---- mentions (docs/inputs.md "@") ----
 
-// table is a channel's members table with what reads it: by id, by name (any case).
+// table is a channel's members table with what reads it: by id, by name (any case; the first
+// of those that go by it), how many go by each name.
 type table struct {
 	rows   []assemble.Member
 	byID   map[string]string
 	byName map[string]string
+	ofName map[string][]string
 }
 
 func tableOf(rows []assemble.Member) *table {
-	t := &table{byID: map[string]string{}, byName: map[string]string{}}
+	t := &table{byID: map[string]string{}, byName: map[string]string{}, ofName: map[string][]string{}}
 	for _, m := range rows {
 		t.add(m)
 	}
@@ -164,9 +167,31 @@ func (t *table) add(m assemble.Member) {
 	}
 	t.rows = append(t.rows, m)
 	t.byID[m.ID] = m.Name
-	if l := strings.ToLower(m.Name); t.byName[l] == "" {
+	l := strings.ToLower(m.Name)
+	if t.byName[l] == "" {
 		t.byName[l] = m.ID
 	}
+	t.ofName[l] = append(t.ofName[l], m.ID)
+}
+
+// ambiguous is the first <at name/> of text that more than one member of t goes by (agents with
+// no name yet, shown by their model's: docs/channels.md "称呼"), and those members, by name and
+// id; none if each names one.
+func (t *table) ambiguous(text string) (string, []string) {
+	for _, e := range satori.Ats(satori.ForwardCalls(text)) {
+		name := e.Attr("name")
+		if e.Attr("id") != "" || name == "" {
+			continue
+		}
+		if ids := t.ofName[strings.ToLower(name)]; len(ids) > 1 {
+			var out []string
+			for _, id := range ids {
+				out = append(out, fmt.Sprintf(`%s (%s)`, t.byID[id], id))
+			}
+			return name, out
+		}
+	}
+	return "", nil
 }
 
 // names are the table's names, for a refusal that lists them.
@@ -261,7 +286,7 @@ func idsOf(text string, t *table) string {
 	return satori.MapAts(text, func(e satori.Element) string {
 		name := e.Attr("name")
 		id := t.byName[strings.ToLower(name)]
-		if e.Attr("id") != "" || name == "" || id == "" {
+		if e.Attr("id") != "" || name == "" || id == "" || len(t.ofName[strings.ToLower(name)]) > 1 {
 			return satori.String([]satori.Element{e})
 		}
 		return satori.String([]satori.Element{satori.Tag("at", []string{"id", id, "name", t.byID[id]})})
@@ -350,7 +375,7 @@ func (r *Relay) channelWords(ch string, me channel.Member, by map[string]channel
 	t := r.tableOfCh(ch)
 	base := len(t.rows) // the facts' rows; after them, authors the facts have not
 	upTo = me.Seen
-	self := []deliver.Agent{{Session: to, Call: me.Call}}
+	self := []deliver.Agent{{Session: to, Call: me.Shown()}}
 	var msgs []assemble.Msg
 	for _, m := range rows {
 		// One an agent is writing now is not said yet: it, and what came after it, is given once
@@ -465,13 +490,13 @@ func hashMembers(rows []assemble.Member) string {
 
 // snapshot is what a session's ledger holds of f: what the agent was last told of itself.
 func snapshot(f SessionFacts, l ledger.Session) ledger.Session {
-	l.Name, l.Nick, l.Role, l.Model, l.Mode = f.Self.Name, f.Self.Nick, f.Role, f.Model, f.Mode
+	l.Name, l.Role, l.Model, l.Mode = f.Self.Name, f.Role, f.Model, f.Mode
 	l.Persona, l.Memory = assemble.Hash(f.Self.Persona), assemble.Hash(f.Self.Section("memory"))
 	return l
 }
 
 // iridiumWords are Iridium's words for session to now (docs/inputs.md): what changed since its
-// ledger, a nick to choose (call: it is called; asked again every ledger.TodoEvery calls), and
+// ledger, a name to choose (call: it is called; asked again every ledger.TodoEvery calls), and
 // events (those waiting for it, then evs); keep keeps its ledger once they were given. None for a
 // session another Iridium runs: that one says them.
 func (r *Relay) iridiumWords(to string, call bool, evs ...string) (w assemble.Iridium, keep func()) {
@@ -495,14 +520,15 @@ func (r *Relay) iridiumWords(to string, call bool, evs ...string) (w assemble.Ir
 		info, _ := agents.Get(st.Agent)
 		fresh = !(had && info.KeepsPrompt)
 	}
-	// What it was told of itself (none in a ledger of before: what it had is not known).
-	if had && !fresh && l.Name != "" {
+	// What it was told of itself (none in a ledger of before: what it had is not known). Its name
+	// in one of before names were its own (namesSince) was another thing: no change.
+	if had && l.Prompt < namesSince {
+		l.Name = f.Self.Name
+	}
+	if had && !fresh {
 		s := f.Self
-		if s.Name != l.Name && s.Nick == "" {
+		if s.Name != l.Name {
 			w.Changed = append(w.Changed, assemble.ChangedName(s.Name))
-		}
-		if s.Nick != l.Nick {
-			w.Changed = append(w.Changed, assemble.ChangedNick(s.Nick))
 		}
 		if f.Role != l.Role {
 			w.Changed = append(w.Changed, assemble.ChangedRole(f.Role))
@@ -531,12 +557,12 @@ func (r *Relay) iridiumWords(to string, call bool, evs ...string) (w assemble.Ir
 	l.Prompt = assemble.Latest()
 	if call {
 		l.Calls++
-		if f.Self.Nick == "" && f.Self.IR {
-			if ledger.Due(l.NickAt, l.Calls) {
-				w.TodoNick, l.NickAt = true, l.Calls
+		if f.Self.Name == "" && f.Self.IR {
+			if ledger.Due(l.NameAt, l.Calls) {
+				w.TodoName, l.NameAt = true, l.Calls
 			}
 		} else {
-			l.NickAt = 0
+			l.NameAt = 0
 		}
 	}
 	w.Events = append(append(w.Events, l.Notes...), evs...)
@@ -563,6 +589,19 @@ func (r *Relay) procOf(id string) int {
 		return st.Proc
 	}
 	return st.Proc + 1
+}
+
+// namesSince is the change of the system prompt (prompts/changes.json) since which an agent's
+// name is the one it chose (0.2.113; docs/channels.md "称呼"): a ledger of before kept another.
+const namesSince = 5
+
+// Note keeps line, an event, for session id's next Iridium's words (a name it was given in a
+// channel: docs/channels.md "称呼").
+func (r *Relay) Note(id, line string) {
+	if _, far := r.host.Far(id); far {
+		return
+	}
+	r.noteFor(id, line)
 }
 
 // noteFor keeps line for session's next Iridium's words (a plain @ that called no one).
@@ -593,7 +632,7 @@ func (r *Relay) Own(id string, what ...string) {
 	for _, w := range what {
 		switch w {
 		case "nick", "name":
-			l.Name, l.Nick = now.Name, now.Nick
+			l.Name = now.Name
 		case "persona":
 			l.Persona = now.Persona
 		case "memory":

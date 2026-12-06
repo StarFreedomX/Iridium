@@ -266,7 +266,7 @@ func persona(v string) (string, error) {
 func (s *Server) agentProfile(id string) api.Profile {
 	key := store.ChannelProfileKey(id)
 	p := s.st.Profile(key)
-	out := api.Profile{ID: store.AgentMember(id), Kind: api.CardKindAgent, Session: id, Name: s.ch.Shown(id), Nick: s.ch.Nick(id), Persona: p.Persona, Role: s.st.RoleOf(id)}
+	out := api.Profile{ID: store.AgentMember(id), Kind: api.CardKindAgent, Session: id, Name: s.ch.Shown(id), AgentName: s.ch.Name(id), Persona: p.Persona, Role: s.st.RoleOf(id)}
 	st, err := s.ss.State(id)
 	if err == nil {
 		out.Agent, out.Status = st.Agent, st.Status
@@ -311,18 +311,30 @@ func (s *Server) shares(c caller, id string) bool {
 	return false
 }
 
-// who resolves what names a member for c: an agent (its nick, "agent:<session>", a session's
+// who resolves what names a member for c: an agent (its name, "agent:<session>", a session's
 // id or the start of one) or a person (a login's or an app's id or name).
 func (s *Server) who(ctx context.Context, c caller, name string) (session string, person string, err error) {
 	name = strings.TrimPrefix(strings.TrimSpace(name), "@")
 	if id, ok := store.SessionOfMember(name); ok {
 		name = id
 	} else {
-		nicks, _ := s.st.Nicks()
-		for id, n := range nicks {
+		// An agent by its name: one alone (two may have one name).
+		names, _ := s.st.AgentNames()
+		var by []string
+		for id, n := range names {
 			if strings.EqualFold(n, name) {
-				return id, "", nil
+				by = append(by, id)
 			}
+		}
+		if len(by) > 1 {
+			slices.Sort(by)
+			for i, id := range by {
+				by[i] = store.AgentMember(id)
+			}
+			return "", "", fmt.Errorf("%w: %d agents go by %q: %s; name one by its id", errNoSession, len(by), name, strings.Join(by, ", "))
+		}
+		if len(by) == 1 {
+			return by[0], "", nil
 		}
 		if _, login, ok := strings.Cut(name, "/"); ok && login != "*" {
 			name = login
@@ -338,7 +350,7 @@ func (s *Server) who(ctx context.Context, c caller, name string) (session string
 	st, err := s.ss.State(id)
 	// An agent of a channel a guest enters: its card, not its session (guest.go).
 	if err != nil || st.Channel || !s.seenBy(c, st.Session) && !s.seesUser(c, store.AgentMember(id)) {
-		return "", "", fmt.Errorf("%w: no member %q (an agent's nick, a session's id, a login's name)", errNoSession, name)
+		return "", "", fmt.Errorf("%w: no member %q (an agent's name, a session's id, a login's name)", errNoSession, name)
 	}
 	return id, "", nil
 }
@@ -414,16 +426,21 @@ func (s *Server) patchAgent(c caller, id, in string, p api.ProfilePatch) error {
 		}
 	}
 	var what []string
-	nick := cmp.Or(p.Nick, p.Name)
-	was, wasShown := s.ch.Nick(id), s.ch.Shown(id)
-	if nick != nil && *nick != was {
-		if *nick != "" && !deliver.ValidNick(*nick) {
+	// Its own name (docs/channels.md "称呼"); nick is the name of before 0.2.113.
+	name := cmp.Or(p.Name, p.Nick)
+	was := s.ch.Name(id)
+	wasIn := map[string]string{}
+	for _, ch := range s.noteChannels(c, id, in) {
+		wasIn[ch] = s.ch.ShownIn(ch, id)
+	}
+	if name != nil && *name != was {
+		if *name != "" && !deliver.ValidNick(*name) {
 			return channel.ErrNick
 		}
-		if err := s.ch.SetNick(id, *nick); err != nil {
+		if err := s.ch.SetName(id, *name); err != nil {
 			return err
 		}
-		s.m.Refresh([]string{id}) // its state carries its nick (another Iridium reads it)
+		s.m.Refresh([]string{id}) // its state carries its name (another Iridium reads it)
 		what = append(what, "nick")
 	}
 	key := store.ChannelProfileKey(id)
@@ -459,14 +476,15 @@ func (s *Server) patchAgent(c caller, id, in string, p api.ProfilePatch) error {
 		s.toldNow(c.session, store.AgentMember(id), what...)
 	}
 	if slices.Contains(what, "nick") {
-		now := s.ch.Shown(id)
-		for _, ch := range s.noteChannels(c, id, in) {
-			s.tellMembers(c, ch, fmt.Sprintf("@%s 改名为 @%s", wasShown, now), channel.Event{Type: "rename", Member: store.AgentMember(id), Nick: now, From: wasShown})
+		for ch, from := range wasIn {
+			if now := s.ch.ShownIn(ch, id); now != from {
+				s.tellMembers(c, ch, fmt.Sprintf("@%s 改名为 @%s", from, now), channel.Event{Type: "rename", Member: store.AgentMember(id), Nick: now, From: from})
+			}
 		}
 		what = slices.DeleteFunc(what, func(w string) bool { return w == "nick" })
 	}
 	for _, ch := range s.noteChannels(c, id, in) {
-		s.profileNote(c, ch, store.AgentMember(id), s.ch.Shown(id), what)
+		s.profileNote(c, ch, store.AgentMember(id), s.ch.ShownIn(ch, id), what)
 	}
 	s.cardsChanged(len(faces) > 0)
 	return nil

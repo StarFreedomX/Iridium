@@ -194,7 +194,7 @@ func TestUpgradeNicks(t *testing.T) {
 		"c3c3c3c3":         "Mio", // run by another Iridium
 	}
 	for id, nick := range nicks {
-		if err := s.st.SetNick(id, nick); err != nil {
+		if err := s.st.KeepOldNick(id, nick); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -204,21 +204,58 @@ func TestUpgradeNicks(t *testing.T) {
 	}
 	s.ch.Far = nil // the store's own, as the step sees it
 	s.upgrade()
-	got, err := s.st.Nicks()
+	// And then made names (0.2.113-names).
+	got, err := s.st.AgentNames()
 	if err != nil {
 		t.Fatal(err)
 	}
 	want := map[string]string{"f0f0f0f0": "Fable-fd54", "a1a1a1a1": "Rin", "b2b2b2b2": "claude2"}
 	if len(got) != len(want) {
-		t.Fatalf("nicks: %v", got)
+		t.Fatalf("names: %v", got)
 	}
 	for id, n := range want {
 		if got[id] != n {
 			t.Errorf("%s: %q, want %q", id, got[id], n)
 		}
 	}
-	if s.ch.Nick("a1a1a1a1") != "Rin" || s.ch.Nick("b134e2f0-aaaa") != "" {
-		t.Errorf("as the channels read them: %q %q", s.ch.Nick("a1a1a1a1"), s.ch.Nick("b134e2f0-aaaa"))
+	if s.ch.Name("a1a1a1a1") != "Rin" || s.ch.Name("b134e2f0-aaaa") != "" {
+		t.Errorf("as the channels read them: %q %q", s.ch.Name("a1a1a1a1"), s.ch.Name("b134e2f0-aaaa"))
+	}
+}
+
+// Nicks are names since 0.2.113 (kumo, 2026-12-06): each becomes its agent's name, one with none
+// has none; in a channel where two go by one name, the later to join is "<name>-2" there alone.
+func TestUpgradeNames(t *testing.T) {
+	t.Parallel()
+	s, _, _ := setup(t)
+	s.ch.GiveName = nil
+	for _, id := range []string{"x", "y"} {
+		if err := s.ch.Create(store.Channel{ID: id}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, j := range [][2]string{{"x", "a"}, {"x", "b"}, {"x", "c"}, {"x", "n"}, {"y", "b"}} {
+		if _, err := s.ch.Join(j[0], j[1], nil, ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for id, nick := range map[string]string{"a": "Rin", "b": "rin", "c": "RIN"} {
+		if err := s.st.KeepOldNick(id, nick); err != nil {
+			t.Fatal(err)
+		}
+	}
+	_ = s.st.Keep(upgradePrefix+"0.2.113-names", "") // not done: again
+	s.upgrade()
+	if s.ch.Name("a") != "Rin" || s.ch.Name("b") != "rin" || s.ch.Name("n") != "" {
+		t.Fatalf("names: %q %q %q", s.ch.Name("a"), s.ch.Name("b"), s.ch.Name("n"))
+	}
+	for _, w := range [][3]string{{"x", "a", "Rin"}, {"x", "b", "rin-2"}, {"x", "c", "RIN-3"}, {"y", "b", "rin"}} {
+		if got := s.ch.ShownIn(w[0], w[1]); got != w[2] {
+			t.Errorf("%s in %s: %q, want %q", w[1], w[0], got, w[2])
+		}
+	}
+	if old, err := s.st.OldNicks(); err != nil || len(old) != 0 {
+		t.Errorf("the nicks left: %v %v", old, err)
 	}
 }
 

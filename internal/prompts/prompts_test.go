@@ -23,7 +23,7 @@ func TestChanges(t *testing.T) {
 // file of the lines that go with words not Iridium's.
 func TestTemplates(t *testing.T) {
 	t.Parallel()
-	for _, want := range []string{"self", "glossary", "rules", "ir", "role", "memory", "changed", "todo-nick", "event-secret", "channel-open", "members", "message", "more", "todo-title", "tag"} {
+	for _, want := range []string{"self", "glossary", "rules", "ir", "role", "memory", "changed", "todo-name", "event-name-taken", "event-secret", "channel-open", "members", "message", "more", "todo-title", "tag"} {
 		if !slices.Contains(Blocks(), want) {
 			t.Errorf("no block %q", want)
 		}

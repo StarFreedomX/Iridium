@@ -6,16 +6,16 @@
 {{- end}}
 
 {{- /* The reasons of a change a person made. */ -}}
-{{define "changed-name"}}your name is {{.}}{{end}}
-{{define "changed-nick"}}{{if .}}your nick is {{.}}{{else}}you have no nick; you go by your name{{end}}{{end}}
+{{define "changed-name"}}{{if .}}a person named you {{.}}{{else}}a person took your name; you have none{{end}}{{end}}
 {{define "changed-role"}}{{if .}}you are now the role {{.}}{{else}}you are no role now{{end}}{{end}}
 {{define "changed-model"}}your model is now {{.}}{{end}}
 {{define "changed-mode"}}your permission mode is now {{.}}{{end}}
 {{define "changed-persona"}}a person changed your role{{end}}
 {{define "changed-memory"}}your memory changed{{end}}
 
-{{define "todo-nick" -}}
-<todo>choose your nick: ir api PATCH internal/self nick=<nick> (letters, digits, _ or -; one taken is refused)</todo>
+{{define "todo-name" -}}
+<todo>choose your name: ir api PATCH internal/self name=<name>
+(a name with character: distinctive, memorable, like a person's name, a famous figure's or an anime character's)</todo>
 {{- end}}
 
 {{- /* Events: one line each. */ -}}
@@ -24,6 +24,10 @@ A person stored a credential: {{.Name}} ({{.Glimpse}}){{.Note}}. Write {{.Placeh
 {{- end}}
 {{define "event-silent" -}}
 {{.Nick}}, which you started, was called in channel {{.Channel}} for #{{.Seq}}; its turn ended and it said nothing there.
+{{- end}}
+{{define "event-name-taken" -}}
+In channel {{.Channel}}, {{.Other}} already goes by {{.Name}}; there you are {{.Nick}}.
+To go by another name there: ir api PATCH internal/channels/{{.ID}}/members/self nick=<name>
 {{- end}}
 {{define "event-plain-at" -}}
 Your reply in channel {{.Channel}} wrote {{.Names}} as plain text, which calls no one; mention with <at name="…"/>.

@@ -134,7 +134,7 @@ func TestFarMember(t *testing.T) {
 	if i < 0 {
 		t.Fatalf("members: %+v", ms.Members)
 	}
-	far, nick := ms.Members[i].Session, ms.Members[i].Call
+	far, nick := ms.Members[i].Session, ms.Members[i].Shown
 	if ms.Members[i].Iridium != rm.App {
 		t.Fatalf("not at A: %+v", ms.Members[i])
 	}
@@ -288,7 +288,7 @@ func TestFarAgentIr(t *testing.T) {
 	if i < 0 {
 		t.Fatalf("members: %+v", ms.Members)
 	}
-	far, nick := ms.Members[i].Session, ms.Members[i].Call
+	far, nick := ms.Members[i].Session, ms.Members[i].Shown
 	// Out of a turn of B's: here, where B's channel is none.
 	a.wantSat(422, "agent-in:"+far, "message.create", map[string]any{"channel_id": ch, "content": "lost"}, nil)
 	b.send("web", ch, api.Send{Text: "@" + nick + " HOLD"})
@@ -362,7 +362,7 @@ func TestFarUsageCounted(t *testing.T) {
 	if i < 0 {
 		t.Fatalf("members: %+v", ms.Members)
 	}
-	far, nick := ms.Members[i].Session, ms.Members[i].Call
+	far, nick := ms.Members[i].Session, ms.Members[i].Shown
 	// The caller at B has a face: it is taken across with the call, shown with the usage at A.
 	if code := b.doWith("socket", "PUT", "/v1/internal/me/profile", map[string]string{"avatar": testFace(t)}, nil, http.Header{"Content-Type": {"application/json"}}); code != 200 {
 		t.Fatalf("B's face: %d", code)

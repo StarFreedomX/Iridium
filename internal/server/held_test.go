@@ -156,7 +156,7 @@ func TestBackgroundReportsAcrossChannels(t *testing.T) {
 	other := l.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: l.work, Text: "another"})
 	l.waitReply("web", other, "ok: another")
 	l.want(200, "web", "POST", "/v1/internal/channels/"+other+"/members", api.NewMember{Session: second}, nil)
-	nick := l.s.ch.Nick(second)
+	nick := l.s.ch.Name(second)
 
 	if code, _ := l.send("web", ch, api.Send{Text: "@" + nick + " one BGSTAY"}); code != 200 {
 		t.Fatalf("send: %d", code)

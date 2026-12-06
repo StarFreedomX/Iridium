@@ -31,6 +31,7 @@ var upgrades = []upgradeStep{
 	{"0.2.111-usage-link", (*Server).upgradeUsageLink},
 	{"0.2.111-nicks", (*Server).upgradeNicks},
 	{"0.2.112-no-dm", (*Server).upgradeNoDM},
+	{"0.2.113-names", (*Server).upgradeNames},
 }
 
 // upgrade runs each step not yet done, in order.
@@ -204,7 +205,7 @@ var oldDefaultNick = regexp.MustCompile(`^(Agent|Claude|Codex|DeepSeek|Pi|Agy|Ge
 // those given are taken back; one chosen (Rin, Haku) stays. One of a session another Iridium runs
 // is taken back too: its nick is that Iridium's (docs/link.md).
 func (s *Server) upgradeNicks() error {
-	nicks, err := s.st.Nicks()
+	nicks, err := s.st.OldNicks()
 	if err != nil {
 		return err
 	}
@@ -217,7 +218,7 @@ func (s *Server) upgradeNicks() error {
 		if _, isFar := far[farPrefix+id]; !isFar && !oldDefaultNick.MatchString(nick) && !withOwnDigits(nick, id) {
 			continue
 		}
-		if err := s.st.SetNick(id, ""); err != nil {
+		if err := s.st.ForgetOldNick(id); err != nil {
 			return err
 		}
 		n++
@@ -254,5 +255,22 @@ func (s *Server) upgradeNoDM() error {
 		return err
 	}
 	s.logf("server: upgrade: %d private chats made ordinary channels", n)
+	return nil
+}
+
+// upgradeNames: an agent's nick (one in all of this Iridium) is its name since 0.2.113, and its
+// name in a channel is its member's (docs/channels.md "称呼", kumo, 2026-12-06). Each nick becomes
+// its agent's name; one with none has no name (it is asked to choose one). In a channel where two
+// go by one name now, the later to join is "<name>-2" there (-3…).
+func (s *Server) upgradeNames() error {
+	n, err := s.st.NicksToNames()
+	if err != nil {
+		return err
+	}
+	s.ch.Reread()
+	if err := s.ch.Settle(); err != nil {
+		return err
+	}
+	s.logf("server: upgrade: %d nicks made names", n)
 	return nil
 }

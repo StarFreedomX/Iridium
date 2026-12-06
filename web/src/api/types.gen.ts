@@ -290,12 +290,10 @@ export interface SessionState extends Session {
    */
   next?: string;
   /**
-   * Nick, RoleName: the nick its agent chose and the name of the role it was started as, at the
-   * Iridium that runs it (docs/channels.md "称呼"): another that has it in a channel calls it
-   * by them (docs/link.md).
+   * AgentName: the name its agent chose, at the Iridium that runs it (docs/channels.md "称呼"):
+   * another that has it in a channel shows it by it (docs/link.md).
    */
-  nick?: string;
-  roleName?: string;
+  agentName?: string;
 }
 /**
  * Ultracode is a Claude session's ultracode. On: asked for (what the switch shows); Active: asked
@@ -1717,7 +1715,8 @@ export interface PublicAnswer {
  * app's login "<app>/<login>", or all of an app's "<app>/*". An agent's: Session, the session
  * it is; Agent, its harness; Name, what it runs as now ("Claude Opus 5.5 High"), for people; Model,
  * the model's own id (claude-opus-5-5, mistral/deepseek-v4-1-flash-1017), Effort, its thinking
- * level, for agents; Nick, the nick it chose, the same in every channel ("" none); Status, its lamp; Cwd, Machine, where it runs. On: an
+ * level, for agents; Nick, its name in this channel (Satori's guild.member.nick: its own name
+ * unless it chose another here or Iridium gave it "<name>-2"; "" while it has none); Status, its lamp; Cwd, Machine, where it runs. On: an
  * agent's subscriptions (Trigger), what wakes it beside what names it. What an agent writes in a turn
  * a channel called is said in that channel. Seen: the number of the last message the agent was
  * given.
@@ -1731,13 +1730,10 @@ export interface ChannelMember {
   effort?: string;
   nick?: string;
   /**
-   * Shown, Call: an agent's, what it is shown as (its nick, else its name: its role's, its
-   * model's) and what calls it in the channel ("@" and it: its nick, its name where no other
-   * agent there goes by it, else its user id "agent:<session>", written <at id/>;
-   * docs/channels.md "称呼").
+   * Shown: an agent's, what it is shown as: Nick, else its model's name, else its kind's
+   * (docs/channels.md "称呼").
    */
   shown?: string;
-  call?: string;
   on?: Trigger[];
   seen?: number /* int64 */;
   status?: Status;
@@ -2612,9 +2608,9 @@ export const CardKindChannel = "channel";
 export type CardKind = typeof CardKindAgent | typeof CardKindPerson | typeof CardKindApp | typeof CardKindChannel;
 /**
  * Profile is the card of a member or of a channel. ID: an agent's member ("agent:<session>"), a
- * person's or an app's user id, a channel's id. Name: what it is shown as (an agent's nick, else
- * the name Iridium gives it; a login's name, a channel's name). Nick: an agent's own nick, ""
- * till it chooses one (kumo, 2026-12-06). Avatar: where the image is fetched ("/v1/…"), or an emoji,
+ * person's or an app's user id, a channel's id. Name: what it is shown as (an agent's own name,
+ * else its model's or its kind's; a login's name, a channel's name). AgentName: an agent's own
+ * name, "" till it chooses one (docs/channels.md "称呼", kumo, 2026-12-06). Avatar: where the image is fetched ("/v1/…"), or an emoji,
  * or a colour ("#2f4f6f"); "" none. No background: its card's banner is its face's colours
  * (kumo, 2026-11-25). Persona: an agent's own words on how it works,
  * in its system prompt (otae, 2026-11-21). Model: what an agent runs as. Role:
@@ -2624,7 +2620,7 @@ export interface Profile {
   id: string;
   kind: string;
   name?: string;
-  nick?: string;
+  agentName?: string;
   persona?: string;
   avatar?: string;
   session?: string;
@@ -2638,8 +2634,8 @@ export interface Profile {
   mine?: boolean;
 }
 /**
- * ProfilePatch changes a profile; a nil field stays. Nick and Name are the same thing (an
- * agent's is its nick, a channel's its name). Avatar: an image (a data: URL or
+ * ProfilePatch changes a profile; a nil field stays. Name: an agent's own name, a channel's name;
+ * Nick the same (an agent's name was its nick before 0.2.113). Avatar: an image (a data: URL or
  * base64; for the host's own ir, a file's path), an emoji, a colour ("#2f4f6f"), or "" for none.
  * Persona: an agent's alone.
  */

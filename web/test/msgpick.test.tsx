@@ -110,7 +110,7 @@ describe("a forward on the clipboard", () => {
 
 describe("pasted into a composer, then sent", () => {
   const cm = (n: number, user: ChannelMessage["user"], content: string): ChannelMessage => ({ id: String(n), content, user, created_at: n });
-  const log = [cm(2, { id: "u1", name: "Ann" }, "before"), cm(3, { id: "u1", name: "Ann" }, "a &lt;b&gt;"), cm(4, { id: "agent:s1", name: "Claude", nick: "cc", is_bot: true }, "ok"), cm(5, { id: "iridium" }, "x"), cm(6, { id: "u2", name: "Bo" }, "last")];
+  const log = [cm(2, { id: "u1", name: "Ann" }, "before"), cm(3, { id: "u1", name: "Ann" }, "a &lt;b&gt;"), cm(4, { id: "agent:s1", name: "cc", is_bot: true, _data: { runs: "Claude" } }, "ok"), cm(5, { id: "iridium" }, "x"), cm(6, { id: "u2", name: "Bo" }, "last")];
 
   test("one piece in the box, 聊天记录 · N 条, a Backspace taking it whole", () => {
     const clip = clipFrom({ html: clipOf("ch 1", [{ n: 3, who: "Ann", text: "a" }, { n: 4, who: "cc", text: "ok" }]).html })!;

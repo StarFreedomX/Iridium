@@ -78,6 +78,9 @@ func (r *Relay) Post(ctx context.Context, p Post) (api.SendReply, error) {
 		if bad := unknownAts(text, t); len(bad) > 0 {
 			return api.SendReply{}, fmt.Errorf("%w: %s names no member of the channel; its members: %s", ErrNoMention, strings.Join(bad, " "), strings.Join(t.names(), ", "))
 		}
+		if name, ids := t.ambiguous(text); len(ids) > 0 {
+			return api.SendReply{}, fmt.Errorf("%w: <at name=%q/> names %d members of the channel: %s", ErrNoMention, name, len(ids), strings.Join(ids, ", "))
+		}
 		text, words = idsOf(text, t), idsOf(words, t)
 		_, by := r.Agents(ch)
 		me := by[sender]
@@ -166,7 +169,7 @@ func (r *Relay) Post(ctx context.Context, p Post) (api.SendReply, error) {
 	} else {
 		// An agent's words reach the others under the name it goes by, as routeSaid gives them,
 		// not its ir's tag (a session's id: kumo, 2026-11-16).
-		from = session.From(gate.HostID, "@"+r.log.Call(ch, sender))
+		from = session.From(gate.HostID, "@"+r.log.ShownIn(ch, sender))
 	}
 	out := api.SendReply{Input: id, Seq: seq, Said: true, Unseen: unseen}
 	var firstErr error
@@ -345,7 +348,7 @@ func (r *Relay) passOn(m channel.Message, sender string) {
 	if len(wake) == 0 {
 		return
 	}
-	from := session.From(gate.HostID, "@"+by[sender].Call)
+	from := session.From(gate.HostID, "@"+by[sender].Shown())
 	// Its turn goes on for whom the sender's turn it was said in was for.
 	o, ok := r.host.SaidOrigin(sender)
 	if !ok {

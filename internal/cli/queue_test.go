@@ -58,16 +58,20 @@ func TestSendJoinsTurn(t *testing.T) {
 		t.Fatalf("join: %+v", r)
 	}
 	t.Setenv("IRIDIUM_SESSION", other)
-	// What calls it there: two agents of one name and no nick, each by its name unique in the
-	// Iridium (the one there first as it is, the other with #2; docs/inputs.md).
+	// What it is shown as there: no name of its own yet, its model's (docs/channels.md "称呼").
 	nick := ""
-	for _, l := range strings.Split(ir("api", "GET", "internal/channels/"+ch+"/members", "--pick", "members.session,members.call").out, "\n") {
+	for _, l := range strings.Split(ir("api", "GET", "internal/channels/"+ch+"/members", "--pick", "members.session,members.shown").out, "\n") {
 		if c := strings.Split(l, "\t"); len(c) == 2 && c[0] == sid {
 			nick = c[1]
 		}
 	}
 	if nick != "Fake 1" {
 		t.Fatalf("the channel's agent is called by %q", nick)
+	}
+	// Two shown by one name: <at name/> of it would name both; a name for it in the channel.
+	nick = "Rin"
+	if r := person(t, "api", "PATCH", "internal/channels/"+ch+"/members/agent:"+sid, "nick="+nick); r.code != 0 {
+		t.Fatalf("its name there: %+v", r)
 	}
 	if r := person(t, "api", "message.create", "channel_id="+ch, "_data.text=@"+nick+" seven HOLD"); r.code != 0 {
 		t.Fatalf("a person's: %+v", r)

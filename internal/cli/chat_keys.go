@@ -816,7 +816,7 @@ func (c *chat) choices(lv string) []item {
 		}
 		nick := cmpStr(mem.Shown, mem.Nick, string(mem.Agent))
 		st := c.states[sid]
-		its = append(its, item{label: "@ " + nick, desc: "提及", run: func() { c.ed.Insert(atWords(cmpStr(mem.Call, nick)) + " ") }})
+		its = append(its, item{label: "@ " + nick, desc: "提及", run: func() { c.ed.Insert(atWords(nick) + " ") }})
 		if busy(st.Status) || st.Status == api.StatusWaiting {
 			its = append(its, item{label: "停止", run: func() { c.stop(sid) }})
 		}
@@ -918,7 +918,7 @@ func (c *chat) mentionItems() []item {
 	}
 	for _, m := range c.agents() {
 		name := cmpStr(m.Shown, m.Nick, string(m.Agent))
-		put(name, atWords(cmpStr(m.Call, name)), strings.TrimSpace(statusWord(c.states[m.Session].Status)+"   "+c.modelTag("agent:"+m.Session)))
+		put(name, atWords(name), strings.TrimSpace(statusWord(c.states[m.Session].Status)+"   "+c.modelTag("agent:"+m.Session)))
 	}
 	for _, m := range c.members.Members {
 		if m.Session == "" && !strings.HasPrefix(m.Member, "agent:") && !strings.HasSuffix(m.Member, "/*") && m.Member != c.members.Me {

@@ -72,11 +72,11 @@ func TestProfileCards(t *testing.T) {
 	l.want(403, "agent-in:"+second, "PATCH", "/v1/internal/members/"+p.ID, map[string]any{}, nil)
 	// Its system prompt says who it is.
 	self := l.s.selfText(second)
-	if self.Nick != "tester" || self.Persona != "runs the tests, changes no code" {
+	if self.Name != "tester" || self.Persona != "runs the tests, changes no code" {
 		t.Errorf("told of itself: %+v", self)
 	}
 	in := assemble.System(self)
-	if !strings.Contains(in.String(), `nick="tester"`) || !strings.Contains(in.String(), "internal/remember") || !strings.Contains(in.String(), "<role>\nruns the tests, changes no code\n</role>") {
+	if !strings.Contains(in.String(), `name="tester"`) || !strings.Contains(in.String(), "internal/remember") || !strings.Contains(in.String(), "<role>\nruns the tests, changes no code\n</role>") {
 		t.Errorf("the system prompt:\n%s", in.String())
 	}
 }
@@ -100,7 +100,7 @@ func TestProfileChangesTold(t *testing.T) {
 	if err := json.Unmarshal([]byte(rows[0].Record), &rec); err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{`<changed reason="your nick is tester">`, `<changed reason="a person changed your role">`, "short answers\nno guesses", `<member name="tester" id="agent:` + second + `"/>`} {
+	for _, want := range []string{`<changed reason="a person named you tester">`, `<changed reason="a person changed your role">`, "short answers\nno guesses", `<member name="tester" id="agent:` + second + `"/>`} {
 		if !strings.Contains(rec.Text, want) {
 			t.Errorf("no %q in:\n%s", want, rec.Text)
 		}
@@ -158,9 +158,9 @@ func TestMemoryAndRoles(t *testing.T) {
 		t.Fatalf("the roles: %+v", roles)
 	}
 	third := l.agentOf(l.create(200, "web", api.NewSession{Role: "claude", Cwd: l.work, Text: "hello"}))
-	// Its role's name is its name, not a nick: none till it chooses one (kumo, 2026-12-06).
-	if nick, name := l.s.ch.Nick(third), l.s.ch.Name(third); nick != "" || name != "claude" {
-		t.Errorf("its nick %q, its name %q", nick, name)
+	// Its role's name is not its name (kumo, 2026-12-06): the tests give it one (testNames).
+	if name := l.s.ch.Name(third); name == "claude" || name == "" {
+		t.Errorf("its name %q", name)
 	}
 	var p api.Self
 	l.want(200, "agent-in:"+third, "GET", "/v1/internal/self", nil, &p)

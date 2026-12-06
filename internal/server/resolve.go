@@ -82,8 +82,8 @@ func (b satoriBackend) Resolve(ctx context.Context, c satori.Caller, id string) 
 }
 
 // peerByNick is the session of the agent called nick (an @ before it or not: what calls it in
-// a channel, channel.Service.Call: its nick, its name where no other there goes by it) in a
-// channel the caller's agent is a member of; "" if none is.
+// a channel: its name there, channel.Member.Shown) in a channel the caller's agent is a member
+// of; "" if none is.
 func (s *Server) peerByNick(c caller, nick string) string {
 	nick = strings.TrimPrefix(nick, "@")
 	if c.session == "" || nick == "" {
@@ -92,7 +92,7 @@ func (s *Server) peerByNick(c caller, nick string) string {
 	for _, ch := range s.ch.Of(c.session) {
 		ms, _ := s.ch.Named(ch)
 		for _, m := range ms {
-			if m.Agent() && m.Session != c.session && strings.EqualFold(m.Call, nick) {
+			if m.Agent() && m.Session != c.session && strings.EqualFold(m.Shown(), nick) {
 				return m.Session
 			}
 		}

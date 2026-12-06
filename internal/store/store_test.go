@@ -2,7 +2,6 @@ package store
 
 import (
 	"database/sql"
-	"errors"
 	"fmt"
 	"github.com/kumoSleeping/iridium/internal/api"
 	"os"
@@ -299,7 +298,7 @@ func TestNicksOfSessions(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer s.Close()
-	nicks, err := s.Nicks()
+	nicks, err := s.OldNicks()
 	if err != nil || len(nicks) != 4 || nicks["a"] != "claude" || nicks["b"] != "helper" || nicks["x"] != "Claude-e3b0" || nicks["y"] != "pi" {
 		t.Fatalf("nicks: %v %v", nicks, err)
 	}
@@ -307,8 +306,22 @@ func TestNicksOfSessions(t *testing.T) {
 	if err != nil || len(ms) != 3 {
 		t.Fatalf("members: %+v %v", ms, err)
 	}
-	if err := s.SetNick("z", "HELPER"); !errors.Is(err, ErrNickTaken) {
-		t.Errorf("another's nick: %v", err)
+	// 0.2.113: the nicks are the agents' names, their table gone; two may have one name.
+	if n, err := s.NicksToNames(); err != nil || n != 4 {
+		t.Fatalf("names: %d %v", n, err)
+	}
+	if err := s.SetAgentCalled("z", "HELPER"); err != nil {
+		t.Fatal(err)
+	}
+	names, err := s.AgentNames()
+	if err != nil || len(names) != 5 || names["b"] != "helper" || names["z"] != "HELPER" {
+		t.Fatalf("names: %v %v", names, err)
+	}
+	if old, err := s.OldNicks(); err != nil || len(old) != 0 {
+		t.Fatalf("the nicks after: %v %v", old, err)
+	}
+	if n, err := s.NicksToNames(); err != nil || n != 0 {
+		t.Fatalf("again: %d %v", n, err)
 	}
 }
 

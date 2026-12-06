@@ -18,7 +18,6 @@ import (
 	"unicode/utf8"
 
 	"github.com/kumoSleeping/iridium/internal/activity"
-	"github.com/kumoSleeping/iridium/internal/agents"
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/cron"
 	"github.com/kumoSleeping/iridium/internal/deliver"
@@ -324,22 +323,25 @@ func (d Data) encode() string {
 	return string(b)
 }
 
-// Member is a member of a channel. Session: the agent's session, if it is one; Nick, the nick
-// that agent chose, the same in every channel ("" none). Name, Call: the name Iridium gives it
-// and what calls it (its name in this Iridium, unique: Names), as Named has them (Members leaves
-// them empty).
+// Member is a member of a channel. Session: the agent's session, if it is one; Nick (its row's),
+// its name in this channel ("" its own name); Name, the name it chose ("" none yet); Display,
+// what it is shown as having none, its model's name or its kind's (Named alone fills it; never
+// a name: docs/channels.md "称呼").
 type Member struct {
 	store.ChannelMember
 	Session string
-	Nick    string
 	Name    string
-	Call    string
+	Display string
 }
 
 func (m Member) Agent() bool { return m.Session != "" }
 
-// Shown is what an agent member is shown as: its nick, else its name (docs/channels.md "称呼").
-func (m Member) Shown() string { return cmp.Or(m.Nick, m.Name, "agent") }
+// Called is an agent member's name in the channel (Satori's guild.member.nick): its nick there,
+// else its own name; "" while it has neither.
+func (m Member) Called() string { return cmp.Or(m.Nick, m.Name) }
+
+// Shown is what an agent member is shown as in the channel: Called, else Display.
+func (m Member) Shown() string { return cmp.Or(m.Called(), m.Display, "agent") }
 
 // On are an agent member's subscriptions.
 func (m Member) On() []api.Trigger { return TriggersOf(m.Triggers) }
@@ -357,23 +359,24 @@ type Service struct {
 	// changed them.
 	OnPeople func(channel string, before, after []string)
 
-	// GiveNick, if set, gives an agent with no nick one as it joins (taken: another goes by
-	// that): for the tests, which call their agents by nicks (claude2). Iridium gives none: an
-	// agent goes by its name till it chooses one (docs/channels.md "称呼").
-	GiveNick func(session string, taken func(nick string) bool) string
+	// GiveName, if set, gives an agent with no name one as it joins (taken: another agent goes by
+	// that): for the tests, which call their agents by names (claude2). Iridium gives none: an
+	// agent has none till it chooses one (docs/channels.md "称呼").
+	GiveName func(session string, taken func(name string) bool) string
 	// Far, if set, is session's last state as the other Iridium that runs it said it (nil: none
-	// yet), ok if one does: its nick and its role's name are that Iridium's (docs/link.md).
+	// yet), ok if one does: its name is that Iridium's (docs/link.md).
 	Far func(session string) (st *api.SessionState, ok bool)
 	// PersonNamed, if set: a person or an app of this Iridium goes by name (its login's or its
-	// app's name), which no agent may then take as its nick.
+	// app's name): an agent's name in a channel is never one (settle).
 	PersonNamed func(name string) bool
+	// OnTaken, if set, is told each time an agent is given a name in a channel because another
+	// there goes by its own (names.go settle).
+	OnTaken func(Taken)
+
+	// nmu: the names in the channels are settled one change at a time (names.go).
+	nmu sync.Mutex
 
 	// names: Names' answer, of the index namesIx, at namesAt.
-	nmu     sync.Mutex
-	names   map[string]string
-	namesIx *index
-	namesAt time.Time
-
 	mu    sync.Mutex
 	locks map[string]*sync.Mutex // a channel's message is changed by one at a time
 
@@ -409,12 +412,12 @@ func (s *Service) notifyList(m Message) {
 func (s *Service) OnAdded(f func(Message)) { s.added.Store(&f) }
 
 // index is every membership written: a channel's rows, the channels each session is a member
-// of, the agents' nicks, and the channels (rows of the channels table). A row of an id that is
+// of, the agents' names, and the channels (rows of the channels table). A row of an id that is
 // no channel (a session's, from before 2026-12-06) is no membership.
 type index struct {
 	rows  map[string][]store.ChannelMember
 	of    map[string][]string
-	nicks map[string]string
+	names map[string]string
 	chans map[string]store.Channel
 }
 
@@ -424,7 +427,7 @@ func (s *Service) members() *index {
 	if s.index != nil {
 		return s.index
 	}
-	ix := &index{rows: map[string][]store.ChannelMember{}, of: map[string][]string{}, nicks: map[string]string{}, chans: map[string]store.Channel{}}
+	ix := &index{rows: map[string][]store.ChannelMember{}, of: map[string][]string{}, names: map[string]string{}, chans: map[string]store.Channel{}}
 	chs, err := s.st.Channels()
 	if err != nil {
 		s.logf("channel: the channels: %v", err)
@@ -447,9 +450,9 @@ func (s *Service) members() *index {
 			ix.of[id] = append(ix.of[id], r.Channel)
 		}
 	}
-	if ix.nicks, err = s.st.Nicks(); err != nil {
-		s.logf("channel: the nicks: %v", err)
-		ix.nicks = map[string]string{}
+	if ix.names, err = s.st.AgentNames(); err != nil {
+		s.logf("channel: the names: %v", err)
+		ix.names = map[string]string{}
 		return ix
 	}
 	s.index = ix
@@ -466,13 +469,13 @@ func (s *Service) Subscribers() []Member {
 			if !ok || r.Triggers == "" || r.Triggers == "[]" {
 				continue
 			}
-			out = append(out, Member{ChannelMember: r, Session: id, Nick: s.Nick(id)})
+			out = append(out, Member{ChannelMember: r, Session: id, Name: s.Name(id)})
 		}
 	}
 	return out
 }
 
-// Reread: the members (the nicks too) were written past the service (an upgrade): read them
+// Reread: the members (the names too) were written past the service (an upgrade): read them
 // again.
 func (s *Service) Reread() { s.changed() }
 
@@ -529,135 +532,12 @@ func (s *Service) In(channel, session string) bool {
 	return session != "" && slices.Contains(s.Of(session), channel)
 }
 
-// Nick is the nick session's agent chose; "" if it has none (it goes by its name). One another
-// Iridium runs has the nick it has there.
-func (s *Service) Nick(session string) string {
-	if st, far := s.far(session); far {
-		if st == nil {
-			return ""
-		}
-		return st.Nick
-	}
-	return s.members().nicks[session]
-}
-
 // far is session's last state as the other Iridium that runs it said it, ok if one does.
 func (s *Service) far(session string) (*api.SessionState, bool) {
 	if s.Far == nil {
 		return nil, false
 	}
 	return s.Far(session)
-}
-
-// Name is the name Iridium gives session's agent (docs/channels.md "称呼"): its role's, if it
-// was started as one; else its model's (agents.ModelName). Two agents may have one name. One
-// another Iridium runs: as that one has its role.
-func (s *Service) Name(session string) string {
-	if st, far := s.far(session); far {
-		if st == nil {
-			return ""
-		}
-		return cmp.Or(st.RoleName, agents.ModelName(*st))
-	}
-	if n := s.st.RoleName(session); n != "" {
-		return n
-	}
-	if s.ss == nil {
-		return ""
-	}
-	st, err := s.ss.State(session)
-	if err != nil {
-		return ""
-	}
-	return agents.ModelName(*st)
-}
-
-// Shown is what session's agent is shown as: its nick, else its name.
-func (s *Service) Shown(session string) string {
-	return cmp.Or(s.Nick(session), s.Name(session), "agent")
-}
-
-// Named are channel's members (Members), each agent with its name and what calls it (Call: the
-// name it goes by in this Iridium, unique in it: Names).
-func (s *Service) Named(channel string) ([]Member, error) {
-	ms, err := s.Members(channel)
-	if err != nil {
-		return nil, err
-	}
-	names := s.Names()
-	for i, m := range ms {
-		if m.Agent() {
-			ms[i].Name = s.Name(m.Session)
-			ms[i].Call = cmp.Or(names[m.Session], ms[i].Shown())
-		}
-	}
-	return ms, nil
-}
-
-// namesFor is how long Names keeps what it found: names change with roles and models, which do
-// not tell the channels.
-const namesFor = time.Second
-
-// Names are the names the agents of this Iridium's channels go by, by session (docs/inputs.md):
-// each its nick, else its name, made unique with #2, #3… (deliver.Unique), the one that joined a
-// channel first keeping its own.
-func (s *Service) Names() map[string]string {
-	s.nmu.Lock()
-	defer s.nmu.Unlock()
-	ix := s.members()
-	if s.names != nil && s.namesIx == ix && time.Since(s.namesAt) < namesFor {
-		return s.names
-	}
-	first := map[string]int64{}
-	for _, rows := range ix.rows {
-		for _, r := range rows {
-			if id, ok := store.SessionOfMember(r.Member); ok {
-				if at, seen := first[id]; !seen || r.Joined < at {
-					first[id] = r.Joined
-				}
-			}
-		}
-	}
-	ids := make([]string, 0, len(first))
-	for id := range first {
-		ids = append(ids, id)
-	}
-	slices.SortFunc(ids, func(a, b string) int { return cmp.Or(cmp.Compare(first[a], first[b]), cmp.Compare(a, b)) })
-	ns := make([]deliver.Named, len(ids))
-	for i, id := range ids {
-		ns[i] = deliver.Named{Session: id, Nick: s.Nick(id), Name: s.Name(id)}
-	}
-	out := make(map[string]string, len(ids))
-	for i, n := range deliver.Unique(ns) {
-		out[ids[i]] = n
-	}
-	s.names, s.namesIx, s.namesAt = out, ix, time.Now()
-	return out
-}
-
-// NamedAs is the session of the agent that goes by name in this Iridium (any case), if one does.
-func (s *Service) NamedAs(name string) (string, bool) {
-	for id, n := range s.Names() {
-		if strings.EqualFold(n, name) {
-			return id, true
-		}
-	}
-	return "", false
-}
-
-// Call is what calls session's agent in channel ("@" and it; Named), its user id where it is
-// none of channel's.
-func (s *Service) Call(channel, session string) string {
-	ms, _ := s.Named(channel)
-	for _, m := range ms {
-		if m.Session == session {
-			return m.Call
-		}
-	}
-	if n := s.Names()[session]; n != "" {
-		return n
-	}
-	return s.Shown(session)
 }
 
 // Members are channel's members; ErrChannel if channel is none. One whose people nobody set
@@ -675,10 +555,7 @@ func (s *Service) Members(channel string) ([]Member, error) {
 	for i, r := range rows {
 		out[i] = Member{ChannelMember: r}
 		if id, ok := store.SessionOfMember(r.Member); ok {
-			out[i].Session, out[i].Nick = id, ix.nicks[id]
-			if _, far := s.far(id); far {
-				out[i].Nick = s.Nick(id)
-			}
+			out[i].Session, out[i].Name = id, s.Name(id)
 		}
 	}
 	return out, nil

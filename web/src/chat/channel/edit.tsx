@@ -147,13 +147,14 @@ export function EditBody({ editing, back, done }: { editing: Editing; back?: () 
             </Tip>
           </div>
           <Field
-            label={t(agent ? "channel.nick" : "profile.name")}
-            // An agent's own nick, none till it chooses one: its name meanwhile, as it is shown.
-            value={agent ? (p.nick ?? "") : name}
+            label={t("profile.name")}
+            // An agent's own name, none till it chooses one: what it is shown as meanwhile (its
+            // model's), faint (docs/channels.md "称呼").
+            value={agent ? (p.agentName ?? "") : name}
             placeholder={agent ? name : undefined}
             max={agent ? 32 : 80}
             bad={(v) => (agent ? (v && !validNick(v) ? t("channel.nickBad") : "") : !v.trim() ? " " : "")}
-            save={(v) => save(agent ? { nick: v } : { name: v.trim() })}
+            save={(v) => save(agent ? { name: v } : { name: v.trim() })}
             explain={memberError}
           />
           {agent && <PersonaRow value={p.persona} open={() => setPersona(true)} />}

@@ -555,7 +555,7 @@ func TestResources(t *testing.T) {
 	if len(page.Data) != 7 || page.Data[0].ID != "1" || page.Data[6].ID != "7" || page.Prev != "" || page.XData.Start != 1 || page.XData.End != 7 {
 		t.Fatalf("latest: %+v", page)
 	}
-	if u := page.Data[1].User; u == nil || u.ID != "agent:s1" || !u.IsBot || u.Name == "" {
+	if u := page.Data[1].User; u == nil || u.ID != "agent:s1" || !u.IsBot || u.XData == nil || u.XData.Runs == "" {
 		t.Errorf("the agent's: %+v", page.Data[1].User)
 	}
 	page = BidiList[Message]{}
