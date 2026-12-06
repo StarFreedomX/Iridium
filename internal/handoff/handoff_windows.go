@@ -114,7 +114,7 @@ func Spawn(cmd *exec.Cmd, socks []Socket) (started bool, err error) {
 	if cmd.Env == nil {
 		cmd.Env = os.Environ()
 	}
-	cmd.Env = append(without(without(cmd.Env, Env), WaitEnv), Env+"="+strings.Join(names, ","), WaitEnv+"="+strconv.Itoa(os.Getpid()))
+	cmd.Env = append(without(without(WithNext(cmd.Env), Env), WaitEnv), Env+"="+strings.Join(names, ","), WaitEnv+"="+strconv.Itoa(os.Getpid()))
 	in, err := cmd.StdinPipe()
 	if err != nil {
 		return false, err

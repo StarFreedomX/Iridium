@@ -64,7 +64,7 @@ func handover(socks []handoff.Socket) int {
 		s.L.Release()
 	}
 	cmd = newCmd(noWindow)
-	cmd.Env = append(os.Environ(), handoff.WaitEnv+"="+strconv.Itoa(os.Getpid()))
+	cmd.Env = append(handoff.WithNext(os.Environ()), handoff.WaitEnv+"="+strconv.Itoa(os.Getpid()))
 	if err := cmd.Start(); err != nil {
 		log.Printf("update: start the new binary: %v", err)
 		return 1
