@@ -771,6 +771,27 @@ func TestChannelGuildGiven(t *testing.T) {
 	}
 }
 
+// A channel dragged to its place holds it till its next words, then goes up by them (kumo,
+// 2026-12-06).
+func TestChannelDraggedTillWords(t *testing.T) {
+	t.Parallel()
+	l := start(t)
+	var made satori.Channel
+	l.wantSat(200, "web", "channel.create", map[string]any{"_data": map[string]any{"cwd": l.work}}, &made)
+	if err := l.s.st.SetOrder(made.ID, 12345); err != nil {
+		t.Fatal(err)
+	}
+	if o := l.s.st.Overlay(made.ID).Order; o != 12345 {
+		t.Fatalf("dragged: %v", o)
+	}
+	if code, _ := l.send("web", made.ID, api.Send{Text: "hello"}); code != 200 {
+		t.Fatalf("send: %d", code)
+	}
+	if o := l.s.st.Overlay(made.ID).Order; o != 0 {
+		t.Errorf("after words, still where dragged: %v", o)
+	}
+}
+
 func TestRemoteBareChannelOwn(t *testing.T) {
 	t.Parallel()
 	l := start(t)
