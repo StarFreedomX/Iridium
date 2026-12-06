@@ -274,3 +274,45 @@ func TestEndedListedAsTheyWereAfterRestart(t *testing.T) {
 		t.Fatalf("first listed as %+v, was %+v", got, before)
 	}
 }
+
+// A session started before this daemon read the record of how it had ended (readEnded) is not
+// read as ended: what it notes of an ended one (said.json, hidden) is not so of one that runs.
+func TestStartedBeforeItsEndedRecordIsRead(t *testing.T) {
+	t.Parallel()
+	r := newRig(t, nil)
+	id, _ := r.m.Create(context.Background(), api.NewSession{Cwd: r.cwd, Text: "first"}, "网页")
+	r.waitState(id, "the reply", func(s *api.SessionState) bool { return s.Status == api.StatusIdle && said(s, "ok: first") })
+	if err := r.m.Stop(context.Background(), id); err != nil {
+		t.Fatal(err)
+	}
+	r.waitState(id, "its agent stopped", func(s *api.SessionState) bool { return !s.Live })
+	r.m.Close()
+	// Gone: written again only if its record is read as ended.
+	path := filepath.Join(r.cfg.StatePath(), "hold", id, fileSaid)
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	o := r.options()
+	started := make(chan struct{})
+	o.beforeEndedRead = func(h *Hosted) {
+		if h.id != id {
+			return
+		}
+		// Started by the person before its record is read.
+		if err := h.start(context.Background()); err != nil {
+			t.Error(err)
+		}
+		close(started)
+	}
+	r.start(o)
+	select {
+	case <-started:
+	case <-time.After(10 * time.Second):
+		t.Fatal("its ended record never came to")
+	}
+	r.waitState(id, "its agent running", func(s *api.SessionState) bool { return s.Live })
+	r.m.Close() // readEnded done
+	if _, err := os.Stat(path); err == nil {
+		t.Fatal("read as ended while it ran: said.json written")
+	}
+}

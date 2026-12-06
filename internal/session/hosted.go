@@ -1198,6 +1198,18 @@ func (h *Hosted) endedRead(list bool) {
 	h.saveSaid()
 }
 
+// readEndedBefore is endedRead for a session found ended as this daemon began (readEnded),
+// unless it was started since: a live one's record is its own to read, and what an ended one
+// notes (hidden, said.json) is not so of it. Its start waits for the read.
+func (h *Hosted) readEndedBefore() {
+	h.startMu.Lock()
+	defer h.startMu.Unlock()
+	if h.isLive() {
+		return
+	}
+	h.endedRead(false)
+}
+
 // saidMeta: a session's title and last words as its record said them, its record's size then;
 // kept as it ends, so the next daemon lists it so before it reads the record again.
 type saidMeta struct {

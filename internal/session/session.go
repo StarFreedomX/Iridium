@@ -90,6 +90,8 @@ type Options struct {
 	// QuotaEvery: how often running agents' quota windows are read, on their own, not with a turn
 	// (the user, 2026-11-06); 0 is a minute.
 	QuotaEvery time.Duration
+
+	beforeEndedRead func(*Hosted) // tests': readEnded comes to it
 }
 
 var (
@@ -897,7 +899,10 @@ func (m *Manager) readEnded() {
 		if m.ctx.Err() != nil {
 			return
 		}
-		h.endedRead(false)
+		if m.o.beforeEndedRead != nil {
+			m.o.beforeEndedRead(h)
+		}
+		h.readEndedBefore()
 	}
 	m.publishList()
 }
