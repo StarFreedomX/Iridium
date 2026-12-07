@@ -368,7 +368,9 @@ type wordsOf struct {
 
 // channelWords are what channel ch gives agent me (of by, list) now, its ledger as it is once
 // given (to keep after it was given), upTo: the number of the last message looked at (me's place
-// if none), count: how many it had not seen, named: one of them mentions it.
+// if none), count: how many it had not seen, named: one of them mentions it. Only what was said
+// since it joined counts or names it: what was there before is given all the same, but is no news
+// that holds back its first words there (kumo, 2026-12-07: joined again, it was refused once).
 func (r *Relay) channelWords(ch string, me channel.Member, by map[string]channel.Member, list []deliver.Agent, o wordsOf) (c assemble.Channel, cl ledger.Channel, upTo int64, count int, named bool, err error) {
 	to := me.Session
 	rows, err := r.log.Between(ch, me.Seen, o.Before, 2000)
@@ -380,6 +382,7 @@ func (r *Relay) channelWords(ch string, me channel.Member, by map[string]channel
 	upTo = me.Seen
 	self := []deliver.Agent{{Session: to, Call: me.Shown()}}
 	var msgs []assemble.Msg
+	older := 0 // of msgs, words said before it joined
 	for _, m := range rows {
 		// One an agent is writing now is not said yet: it, and what came after it, is given once
 		// it is whole.
@@ -408,6 +411,10 @@ func (r *Relay) channelWords(ch string, me channel.Member, by map[string]channel
 		t.add(assemble.Member{Name: who, ID: m.Author})
 		who = cmp.Or(t.byID[m.Author], who)
 		msgs = append(msgs, assemble.Msg{Seq: m.Seq, Author: who, Quote: m.D.Quote, Body: agentWords(fileNames(satori.ForwardWords(m.Text), m.D.Files), person, t)})
+		if m.At < me.Joined {
+			older++
+			continue
+		}
 		if slices.Contains(r.named(m.Text, person, self), to) {
 			named = true
 		}
@@ -417,6 +424,7 @@ func (r *Relay) channelWords(ch string, me channel.Member, by map[string]channel
 			count++
 		}
 	}
+	count -= older
 	if o.Calling != nil {
 		call := *o.Calling
 		if n := t.byID[call.From]; n != "" {

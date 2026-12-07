@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/channel"
@@ -68,7 +69,12 @@ func TestPostUndelivered(t *testing.T) {
 // given what it missed; its place moves past it.
 func TestPostBehind(t *testing.T) {
 	g := newRig(t)
-	g.channel("c1", BehindMax+1, "a")
+	g.channel("c1", 0, "a")
+	for i := range BehindMax + 1 {
+		if _, _, err := g.log.Say(channel.Message{ChannelMessage: store.ChannelMessage{Channel: "c1", Author: "u1", Kind: channel.KindUser, Text: fmt.Sprintf("m%d", i)}}); err != nil {
+			t.Fatal(err)
+		}
+	}
 	p := person("c1", "hello")
 	p.Session = "a"
 	_, err := g.r.Post(context.Background(), p)
@@ -85,6 +91,28 @@ func TestPostBehind(t *testing.T) {
 	}
 	if m, _ := g.log.Get("c1", out.Seq); m.Kind != channel.KindSaid || m.Author != store.AgentMember("a") || !m.D.Sent {
 		t.Errorf("said as: %+v", m)
+	}
+}
+
+// What was said before an agent joined (again) is given to it with its first words there, never
+// holds them back: only what came since it joined counts (kumo, 2026-12-07: refused once after
+// joining again, it had to send twice).
+func TestPostBehindJoined(t *testing.T) {
+	g := newRig(t)
+	g.channel("c1", 3*BehindMax, "b")
+	time.Sleep(2 * time.Millisecond) // joined after what was said
+	g.session("a", 0)
+	if _, err := g.log.Join("c1", "a", nil, "a"); err != nil {
+		t.Fatal(err)
+	}
+	p := person("c1", `hello <at name="b"/>`)
+	p.Session = "a"
+	out, err := g.r.Post(context.Background(), p)
+	if err != nil {
+		t.Fatalf("refused for what was said before it joined: %v", err)
+	}
+	if !strings.Contains(out.Unseen, fmt.Sprintf("m%d<", 3*BehindMax-1)) {
+		t.Errorf("not given them: %q", out.Unseen)
 	}
 }
 
