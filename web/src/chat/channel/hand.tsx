@@ -29,7 +29,7 @@ import { openRoles } from "../../rolesopen";
 import { errText, toast } from "../../toast";
 import { useList } from "../../store";
 import { agentName, AGENTS, cn, fine, Logo, PHONE, useMedia } from "../../ui";
-import { choicesQ, draftDefault, draftEffort, HERE, pickedEffort } from "../choices";
+import { choicesQ, draftDefault, draftEffort, HERE, knownModel, pickedEffort } from "../choices";
 import { pressAdd } from "./adding";
 import { wakeOn } from "./invite";
 import { joining } from "./joining";
@@ -114,9 +114,7 @@ const LEAST = 3;
 export const MOST = 8;
 export const MOST_PHONE = 5;
 
-/** Whether m names a model: not a placeholder an agent says while it knows none (pi's
- *  "unknown/unknown"; api.KnownModel). */
-export const knownModel = (m?: string) => !!m && m !== "default" && m.split("/").some((p) => p && p !== "unknown");
+export { knownModel };
 
 /** When me last started a session of each kind (ms): those it opened (Session.opener), no
  *  channel, no subagent. Exported for its test. */
@@ -180,21 +178,25 @@ function useCards(phone: boolean): Card[] {
 /** The phone's deck of all cards (the + card the last), cw wide each, on a strip at least w wide
  *  (kumo, 2026-12-08): track, the strip's width; rest, where it is scrolled to at rest; at(i), card
  *  i's place: x its left, r its turn, y its rise, z its stacking. At rest (front null): stacked,
- *  each a slice of the one after, as far apart as fits the width but never closer than a third of
- *  a card (more cards: a strip wider than the screen, scrolled by the finger), centred. One in
- *  front: it whole, over the rest, raised; its neighbours pushed aside, the rest as at rest
+ *  each a slice of the one after, as far apart as fits the width but never closer than 55% of a
+ *  card, its name read (more cards: a strip wider than the screen, scrolled), centred. One in
+ *  front: it whole, over the rest, raised; its neighbours pushed aside, their names clear of it,
+ *  the rest as at rest
  *  behind them, the whole centred again; to, where to scroll to bring it toward the middle. The
  *  strip is as wide whatever is in front, so a change moves only the cards. Every card its full
  *  size. Exported for its test. */
 export function deck(all: number, w: number, cw: number, front: number | null) {
   const pad = 16;
-  const step = all > 1 ? Math.min(cw * 0.6, Math.max(cw * 0.36, (w - 2 * pad - cw) / (all - 1))) : 0;
-  // A neighbour of the one in front: most of it seen.
-  const apart = Math.max(step, cw * 0.66);
+  const step = all > 1 ? Math.min(cw * 0.6, Math.max(cw * 0.55, (w - 2 * pad - cw) / (all - 1))) : 0;
+  // The neighbours of the one in front, their names never under it (kumo, 2026-12-08): the one
+  // before it, most of it seen (the one in front over its right); the one after, clear of it.
+  // Every other a slice of its left, its name's start, as at rest.
+  const before = Math.max(step, cw * 0.66);
+  const after = cw + 6;
   const span = (f: number | null) => {
     if (f === null || all < 2) return step * (all - 1) + cw;
-    const before = f, after = all - 1 - f;
-    return (before ? apart + (before - 1) * step : 0) + (after ? apart + (after - 1) * step : 0) + cw;
+    const l = f, r = all - 1 - f;
+    return (l ? before + (l - 1) * step : 0) + (r ? after + (r - 1) * step : 0) + cw;
   };
   let widest = span(null);
   for (let f = 0; f < all; f++) widest = Math.max(widest, span(f));
@@ -202,12 +204,13 @@ export function deck(all: number, w: number, cw: number, front: number | null) {
   const rest = (track - w) / 2;
   const x0 = (track - span(front)) / 2;
   const xs: number[] = [];
-  for (let i = 0; i < all; i++) xs.push(i === 0 ? x0 : xs[i - 1]! + (front !== null && (i === front || i === front + 1) ? apart : step));
+  for (let i = 0; i < all; i++) xs.push(i === 0 ? x0 : xs[i - 1]! + (front === null ? step : i === front ? before : i === front + 1 ? after : step));
   const mid = (all - 1) / 2;
   const at = (i: number) => {
     if (front === null) return { x: xs[i]!, r: Math.max(-5, Math.min(5, (i - mid) * 1.5)), y: 0, z: i + 1 };
     if (i === front) return { x: xs[i]!, r: 0, y: 8, z: all + 1 };
-    return { x: xs[i]!, r: i < front ? -3 : 3, y: 0, z: all - Math.abs(i - front) };
+    // Before it, the nearer over the farther; after it, as at rest, the later over the earlier.
+    return { x: xs[i]!, r: i < front ? -3 : 3, y: 0, z: i < front ? all - (front - i) : i };
   };
   const to = front === null ? rest : Math.max(0, Math.min(track - w, xs[front]! + cw / 2 - w / 2));
   return { track, rest, to, at };
@@ -243,8 +246,12 @@ export function Hand({ channel, show: blank, bottom }: { channel: string; show: 
   // on no card, none picked) is the deck at rest, which it always comes back to.
   const [focus, setFocus] = useState<number | null>(null);
   const strip = useRef<HTMLDivElement>(null);
-  const front = phone && focus !== null && picked.length ? Math.min(focus, cards.length) : null;
-  const laid = deck(cards.length + 1, w, 120, front);
+  // A pane too narrow for the fan (a card's step under 60% of it: names cut, kumo, 2026-12-08)
+  // has the phone's strip too, its cards a computer's.
+  const cw = phone ? 120 : 152;
+  const strips = phone || (w > 0 && (w - cw - 48) / Math.max(1, cards.length) < cw * 0.6);
+  const front = strips && focus !== null && picked.length ? Math.min(focus, cards.length) : null;
+  const laid = deck(cards.length + 1, w, cw, front);
   // Scrolled to the card in front (toward the middle), or back to the rest's place; at first and
   // as the width changes, there at once.
   const first = useRef(true);
@@ -253,18 +260,17 @@ export function Hand({ channel, show: blank, bottom }: { channel: string; show: 
     if (!el || !w) return;
     el.scrollTo({ left: laid.to, behavior: first.current ? "instant" : "smooth" });
     first.current = false;
-  }, [laid.to, front, w, phone, there]);
+  }, [laid.to, front, w, strips, there]);
   if (!there) return null;
   const n = cards.length; // the + card is the n-th
-  const cw = phone ? 120 : 152;
   // One card's step along the fan: as far apart as fits, never wider than a card less its edge.
   const pitch = Math.max(30, Math.min(cw - 16, (w - cw - 48) / Math.max(1, n)));
   // Each card's turn and drop, by how far it is from the middle (the + card the fan's last).
   const turn = Math.min(5, 36 / Math.max(1, n));
   const at = (i: number): CSSProperties => {
-    if (phone) {
+    if (strips) {
       const p = laid.at(i);
-      return { position: "absolute", left: 0, bottom: 24, zIndex: p.z, "--x": `${p.x}px`, "--r": `${p.r}deg`, "--y": `${-p.y}px` } as CSSProperties;
+      return { position: "absolute", left: 0, bottom: phone ? 24 : 32, zIndex: p.z, "--x": `${p.x}px`, "--r": `${p.r}deg`, "--y": `${-p.y}px` } as CSSProperties;
     }
     const d = i - n / 2;
     return { "--r": `${d * turn}deg`, "--y": `${d * d * turn * 0.8}px`, marginLeft: i ? pitch - cw : 0 } as CSSProperties;
@@ -280,23 +286,30 @@ export function Hand({ channel, show: blank, bottom }: { channel: string; show: 
       <p className={cn("m-0 px-4 text-center tracking-[0.01em] text-ink-4", phone ? "mb-2 text-[calc(19px*var(--s))]" : "mb-10 text-[calc(26px*var(--s))]")}>
         <b className="font-bold text-ink">I</b>nvite any harness, <b className="font-bold text-ink">r</b>un anywhere.
       </p>
-      {phone ? (
+      {strips ? (
         // A strip the finger scrolls (its own momentum); the deck on it sways slowly at rest
-        // (motion.css g-drift). A tap on no card: the deck at rest again.
-        <div ref={strip} className="no-bar pointer-events-auto w-full overflow-x-auto overflow-y-hidden overscroll-x-contain" style={{ height: 230 }} onClick={(e) => (e.target === e.currentTarget || e.target === e.currentTarget.firstChild) && setFocus(null)}>
+        // (motion.css g-drift). A tap on no card: the deck at rest again. A mouse's wheel scrolls it
+        // sideways.
+        <div
+          ref={strip}
+          className="no-bar pointer-events-auto w-full overflow-x-auto overflow-y-hidden overscroll-x-contain"
+          style={{ height: phone ? 230 : 290 }}
+          onWheel={(e) => Math.abs(e.deltaY) > Math.abs(e.deltaX) && e.currentTarget.scrollBy({ left: e.deltaY })}
+          onClick={(e) => (e.target === e.currentTarget || e.target === e.currentTarget.firstChild) && setFocus(null)}
+        >
           <div className="g-drift relative h-full" style={{ width: laid.track, "--drift-amp": front === null ? "6px" : "0px" } as CSSProperties}>
             {cards.map((c, i) => (
-              <CardKey key={c.key} c={c} hue={hues.get(c.key) ?? 250} on={picked.some((x) => x.key === c.key)} style={at(i)} phone near={() => setNear(c)} press={(as) => show && (setNear(c), setFocus(i), toggle(channel, as))} />
+              <CardKey key={c.key} c={c} hue={hues.get(c.key) ?? 250} on={picked.some((x) => x.key === c.key)} style={at(i)} phone={phone} deck near={() => setNear(c)} press={(as, pointer) => show && (setNear(c), setFocus(i), toggle(channel, as), pointer && keysToComposer(channel))} />
             ))}
-            <MoreCard style={at(n)} phone channel={channel} near={near && cards.some((c) => c.key === near.key) ? near : null} hue={near ? (hues.get(near.key) ?? 250) : 250} />
+            <MoreCard style={at(n)} phone={phone} deck channel={channel} near={near && cards.some((c) => c.key === near.key) ? near : null} hue={near ? (hues.get(near.key) ?? 250) : 250} />
           </div>
         </div>
       ) : (
         <div className="pointer-events-auto flex w-full items-end justify-center pt-9 pb-8" style={{ minHeight: 290 }}>
           {cards.map((c, i) => (
-            <CardKey key={c.key} c={c} hue={hues.get(c.key) ?? 250} on={picked.some((x) => x.key === c.key)} style={at(i)} phone={false} near={() => setNear(c)} press={(as, pointer) => show && (setNear(c), toggle(channel, as), pointer && keysToComposer(channel))} />
+            <CardKey key={c.key} c={c} hue={hues.get(c.key) ?? 250} on={picked.some((x) => x.key === c.key)} style={at(i)} phone={false} deck={false} near={() => setNear(c)} press={(as, pointer) => show && (setNear(c), toggle(channel, as), pointer && keysToComposer(channel))} />
           ))}
-          <MoreCard style={at(n)} phone={false} channel={channel} near={near && cards.some((c) => c.key === near.key) ? near : null} hue={near ? (hues.get(near.key) ?? 250) : 250} />
+          <MoreCard style={at(n)} phone={false} deck={false} channel={channel} near={near && cards.some((c) => c.key === near.key) ? near : null} hue={near ? (hues.get(near.key) ?? 250) : 250} />
         </div>
       )}
     </div>
@@ -311,16 +324,16 @@ function keysToComposer(ch: string) {
 }
 
 /** The tilt and drop a card has in the fan, raised a little more as it is pointed at or picked;
- *  in the phone's deck also its place along it, gliding there a long way's time on a
- *  spring. */
+ *  in the deck (a phone's, a narrow pane's) also its place along it, gliding there a long way's
+ *  time on a spring. */
 const TILT = "[transform:translateX(var(--x,0px))_rotate(var(--r,0deg))_translateY(calc(var(--y,0px)-var(--lift,0px)))] transition-[transform,box-shadow,color]";
-const fanned = (phone: boolean) => cn(TILT, phone ? "duration-(--dur-4) ease-(--ease-spring)" : "duration-(--dur-2) ease-(--ease-out)");
+const fanned = (deck: boolean) => cn(TILT, deck ? "duration-(--dur-4) ease-(--ease-spring)" : "duration-(--dur-2) ease-(--ease-out)");
 
 /** A role's card (or a kind's): face, name, what runs it, its persona's first line, on the paper
  *  under a band of its colour. Picked: the band deepens (its colour whole, gone over to it as an
  *  animation, no gradient once there), raised a little, ticked; the rest as it was (kumo,
  *  2026-12-07). */
-function CardKey({ c, hue, on, style, phone, near, press }: { c: Card; hue: number; on: boolean; style: CSSProperties; phone: boolean; near: () => void; press: (as: Card, pointer: boolean) => void }) {
+function CardKey({ c, hue, on, style, phone, deck, near, press }: { c: Card; hue: number; on: boolean; style: CSSProperties; phone: boolean; deck: boolean; near: () => void; press: (as: Card, pointer: boolean) => void }) {
   const models = useQuery(choicesQ(c.agent, HERE)).data;
   // What runs it, a line each: the agent, its model, its effort; no "·" between (kumo,
   // 2026-12-07). A model not known (pi's "unknown/unknown"): none said.
@@ -348,8 +361,9 @@ function CardKey({ c, hue, on, style, phone, near, press }: { c: Card; hue: numb
       className={cn(
         "relative flex shrink-0 flex-col overflow-hidden rounded-[16px] bg-paper p-3.5 text-left text-ink outline-none select-none focus-visible:ring-2 focus-visible:ring-ink/30",
         phone ? "h-42 w-30" : "h-52 w-38",
-        fanned(phone),
-        on ? "z-3 shadow-[0_12px_26px_rgba(0,0,0,0.22),0_0_0_0.5px_var(--edge)] [--lift:16px]" : "shadow-[0_3px_10px_rgba(0,0,0,0.12),0_0_0_0.5px_var(--edge)] [--lift:0px] hover:z-2 hover:[--lift:8px]",
+        fanned(deck),
+        // Picked, raised where it lies, under the next as before: never over a name (kumo, 2026-12-08).
+        on ? "shadow-[0_12px_26px_rgba(0,0,0,0.22),0_0_0_0.5px_var(--edge)] [--lift:16px]" : "shadow-[0_3px_10px_rgba(0,0,0,0.12),0_0_0_0.5px_var(--edge)] [--lift:0px] hover:z-2 hover:[--lift:8px]",
       )}
     >
       {/* The band ends above the name: the face may cross its edge, the words never (kumo, 2026-12-08). */}
@@ -375,9 +389,9 @@ function CardKey({ c, hue, on, style, phone, near, press }: { c: Card; hue: numb
 /** The last card: most of it the + panel's key (as the bar's +), washed in the green of an agent
  *  at work; its foot the roles' page: 编辑角色卡, or, once a card was pointed at or pressed, that
  *  card small (its face and name in its colour), to edit (kumo, 2026-12-07). */
-function MoreCard({ style, phone, channel, near, hue }: { style: CSSProperties; phone: boolean; channel: string; near: Card | null; hue: number }) {
+function MoreCard({ style, phone, deck, channel, near, hue }: { style: CSSProperties; phone: boolean; deck: boolean; channel: string; near: Card | null; hue: number }) {
   return (
-    <div style={style} className={cn("relative flex shrink-0 flex-col overflow-hidden rounded-[16px] bg-paper text-ink-3 shadow-[0_3px_10px_rgba(0,0,0,0.12),0_0_0_0.5px_var(--edge)]", phone ? "h-42 w-30" : "h-52 w-38", fanned(phone))}>
+    <div style={style} className={cn("relative flex shrink-0 flex-col overflow-hidden rounded-[16px] bg-paper text-ink-3 shadow-[0_3px_10px_rgba(0,0,0,0.12),0_0_0_0.5px_var(--edge)]", phone ? "h-42 w-30" : "h-52 w-38", fanned(deck))}>
       <button type="button" aria-label={t("hand.add")} onClick={() => pressAdd(channel)} className="g-press grid flex-1 place-items-center bg-[color-mix(in_srgb,var(--run)_16%,var(--paper))] text-[color-mix(in_srgb,var(--run)_80%,var(--ink))] outline-none transition-[background-color] duration-(--dur-2) hover:bg-[color-mix(in_srgb,var(--run)_26%,var(--paper))]">
         <Plus size={phone ? 44 : 56} strokeWidth={1.2} />
       </button>

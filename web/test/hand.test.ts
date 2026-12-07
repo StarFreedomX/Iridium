@@ -3,6 +3,7 @@
 // than three, a kind again with another of its models.
 import { expect, test } from "vitest";
 import type { Agent, AgentChoices, Role, Session } from "../src/api/types.gen";
+import { modelName } from "../src/chat/choices";
 import { deck, handOf, kindsUsed, knownModel, MOST, MOST_PHONE } from "../src/chat/channel/hand";
 
 const role = (id: string, agent: Agent, used?: number, model?: string): Role => ({ id, name: id, agent, used, model });
@@ -53,6 +54,14 @@ test("the kinds this person started, the last first; none of a channel, a subage
   expect(kindsUsed([row("a", "claude", 5)], undefined).size).toBe(0);
 });
 
+test("a model's name never the words an agent gave in its place", () => {
+  expect(modelName({ value: "default", name: "Use the default model (currently deepseek-v4-flash)" })).toBe("deepseek-v4-flash");
+  expect(modelName({ value: "default", name: "Use the default model" })).toBe("");
+  expect(modelName({ value: "opus", name: "Use the strongest" })).toBe("opus");
+  expect(modelName({ value: "opus", name: "Opus 5.5" })).toBe("Opus 5.5");
+  expect(modelName({ value: "unknown/unknown", name: "unknown/unknown" })).toBe("");
+});
+
 test("a placeholder is no model", () => {
   expect(["", "default", "unknown/unknown", "unknown"].map(knownModel)).toEqual([false, false, false, false]);
   expect(["opus", "deepseek/flash", "Opus 5.5"].map(knownModel)).toEqual([true, true, true]);
@@ -63,20 +72,23 @@ test("the phone's deck: at rest stacked and centred, a strip wider than the scre
   for (const all of [2, 4, 9, 14]) {
     const rest = deck(all, w, cw, null);
     const xs = Array.from({ length: all }, (_, i) => rest.at(i));
-    // Each a slice of the one after, never closer than a third of a card; centred on the strip.
-    xs.slice(1).forEach((p, i) => (expect(p.x - xs[i]!.x).toBeGreaterThanOrEqual(cw / 3), expect(p.z).toBeGreaterThan(xs[i]!.z)));
+    // Each a slice of the one after, never closer than 55% of a card (its name read); centred on the strip.
+    xs.slice(1).forEach((p, i) => (expect(p.x - xs[i]!.x).toBeGreaterThanOrEqual(cw * 0.55 - 0.001), expect(p.z).toBeGreaterThan(xs[i]!.z)));
     expect(xs[0]!.x - 0).toBeCloseTo(rest.track - (xs[all - 1]!.x + cw));
     expect(rest.track).toBeGreaterThanOrEqual(w);
     expect(rest.to).toBe(rest.rest);
     expect(rest.rest).toBe((rest.track - w) / 2);
-    if (all <= 4) expect(rest.track).toBe(w);
+    if (all <= 2) expect(rest.track).toBe(w);
     for (let f = 0; f < all; f++) {
       const d = deck(all, w, cw, f);
       expect(d.track).toBe(rest.track);
       const me = d.at(f);
       expect(Math.max(...Array.from({ length: all }, (_, i) => d.at(i).z))).toBe(me.z);
       if (f > 0) expect(me.x - d.at(f - 1).x).toBeGreaterThanOrEqual(cw * 0.66 - 0.001);
-      if (f < all - 1) expect(d.at(f + 1).x - me.x).toBeGreaterThanOrEqual(cw * 0.66 - 0.001);
+      // The one after clear of it, its name never under it; after it the later over the earlier.
+      if (f < all - 1) expect(d.at(f + 1).x - me.x).toBeGreaterThanOrEqual(cw);
+      if (f < all - 2) expect(d.at(f + 2).z).toBeGreaterThan(d.at(f + 1).z);
+      if (f > 1) expect(d.at(f - 1).z).toBeGreaterThan(d.at(f - 2).z);
       for (let i = 0; i < all; i++) expect(d.at(i).x).toBeGreaterThanOrEqual(0), expect(d.at(i).x + cw).toBeLessThanOrEqual(d.track);
       // Scrolled so it is in view, as near the middle as the strip lets it.
       expect(me.x - d.to).toBeGreaterThanOrEqual(0);

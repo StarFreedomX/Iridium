@@ -54,11 +54,27 @@ export function draftEffort(asked: AgentChoices | undefined, model: string, leve
   return !levels.length || levels.includes(level) ? level : "";
 }
 
+/** Whether m names a model: not a placeholder an agent says while it knows none (pi's
+ *  "unknown/unknown"; api.KnownModel). */
+export const knownModel = (m?: string) => !!m && m !== "default" && m.split("/").some((p) => p && p !== "unknown");
+
+/** A model's name as shown, never the words an agent gave in its place (Claude Code against
+ *  another provider: "Use the default model (currently deepseek-v4)", its model; another sentence,
+ *  none), whatever was kept (kumo, 2026-12-08); none: its id, if it names a model. */
+export function modelName(m: Model): string {
+  const now = /\(currently ([^)]+)\)/.exec(m.name)?.[1]?.trim();
+  const name = now ?? (/^use\b/i.test(m.name.trim()) ? "" : m.name.trim());
+  return knownModel(name) ? name : knownModel(m.value) ? m.value : "";
+}
+
+/** asked with every model named as it is shown (modelName). */
+const named = (asked: AgentChoices): AgentChoices => ({ ...asked, models: asked.models.map((m) => (modelName(m) === m.name ? m : { ...m, name: modelName(m) })) });
+
 /** What this browser kept of agent's choices at at, from the last time. */
 function stored(agent: Agent, at: At): AgentChoices | undefined {
   try {
     const v = localStorage.getItem(keyOf(agent, at));
-    return v ? (JSON.parse(v) as AgentChoices) : undefined;
+    return v ? named(JSON.parse(v) as AgentChoices) : undefined;
   } catch {
     return undefined;
   }
@@ -69,7 +85,7 @@ function stored(agent: Agent, at: At): AgentChoices | undefined {
 export const choicesQ = (agent: Agent, at: At, probe = false) => ({
   queryKey: ["agent-choices", askOf(agent, at), at.channel ?? "", ...(at.node ? [at.node, at.login ?? ""] : [])],
   queryFn: async () => {
-    const got = await api.agentChoices(askOf(agent, at), { channel: at.channel, node: at.node }, probe);
+    const got = named(await api.agentChoices(askOf(agent, at), { channel: at.channel, node: at.node }, probe));
     try {
       if (got.models.length) localStorage.setItem(keyOf(agent, at), JSON.stringify(got));
     } catch {
