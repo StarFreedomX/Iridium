@@ -237,13 +237,12 @@ func (r *Relay) Deliver(ctx context.Context, d Delivery) (bool, error) {
 	if d.Origin != nil {
 		r.host.NoteInput(to, id, *d.Origin)
 	}
-	// At work for another channel: not joined into that turn (timing 2 waits; kumo, 2026-12-05).
-	// For the channel it is at work for, and in a turn no channel called it for, it joins the
-	// turn.
-	steer := true
-	if c, ok := r.route.WorkChannel(to); ok && c.Channel != ch {
-		steer = false
-	}
+	// At work: it joins the turn, whatever channel it is at work for (kumo, 2026-12-07: each
+	// message says its channel; it was queued till that turn's end, 2026-12-05). Its words stay
+	// in the channel that began the turn (route.Of); this channel it answers with message.create.
+	// The turn is whose both are (the lesser, server turnOrigin): a guest's call joining makes it
+	// a guest's.
+	const steer = true
 	var line int64 // where its record is as it is given this
 	if st, err := r.ss.State(to); err == nil {
 		line = st.End
