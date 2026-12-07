@@ -336,28 +336,6 @@ func (r *Remote) Choices(ctx context.Context, login string) (api.AgentChoices, e
 	return c, err
 }
 
-// Shared is what that Iridium shares with this one (docs/link.md "共享"): ErrOlder from one
-// that shares none this way.
-func (r *Remote) Shared(ctx context.Context) (api.Shared, error) {
-	var sh api.Shared
-	err := r.call(ctx, "Shared", []any{&sh})
-	return sh, err
-}
-
-// ReadShared is a page of channel id there, shared with this one, read only, before message
-// before (0: the newest).
-func (r *Remote) ReadShared(ctx context.Context, id string, before int64) (api.SharedPage, error) {
-	var pg api.SharedPage
-	err := r.call(ctx, "ReadShared", []any{&pg}, id, before)
-	return pg, err
-}
-
-// SharedFile is file link ref that channel id there names, shared with this one.
-func (r *Remote) SharedFile(ctx context.Context, id, ref string) (f api.FileRef, b []byte, err error) {
-	err = r.call(ctx, "SharedFile", []any{&f, &b}, id, ref)
-	return
-}
-
 // The calls of Sessions, each made there.
 
 func (r *Remote) State(id string) (*api.SessionState, error) {

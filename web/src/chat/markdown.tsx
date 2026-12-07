@@ -14,6 +14,7 @@ import { t } from "../i18n";
 import { cn } from "../ui";
 import { Diagram, wantDiagrams } from "./diagram";
 import { Linked, LinkFiles } from "./files";
+import { LINK } from "./gallery-lib";
 import { Code } from "./hl";
 import { MathTex } from "./math";
 import { remarkMath, type MathMode } from "./math-syntax";
@@ -144,9 +145,9 @@ export const MARKDOWN: Partial<StreamdownProps> = {
   unwrapDisallowed: true,
 };
 
-/** The id of a file link (ir:<id>), if url is one. */
+/** The id of a file link (ir:<id>, a node's ir:<node>/<id>), if url is one. */
 function linkID(url: unknown): string | undefined {
-  return typeof url === "string" ? /^ir:([a-z2-7]{10})$/.exec(url)?.[1] : undefined;
+  return typeof url === "string" ? LINK.exec(url)?.[1] : undefined;
 }
 
 /** The words of a link's children. */

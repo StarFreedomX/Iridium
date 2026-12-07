@@ -75,7 +75,7 @@ var accessTable = map[string]accessRow{
 	"POST reaction.create":        {who: "HTBAPL", body: `{"channel_id":"$CH","message_id":"1","emoji":"x"}`},
 	"POST reaction.delete":        {who: "HTBAPL", body: `{"channel_id":"$CH","message_id":"1","emoji":"x"}`},
 	"POST reaction.list":          {who: "HTBAPL", body: `{"channel_id":"$CH","message_id":"1","emoji":"x"}`},
-	"POST reaction.clear":         {who: "HTBAPL", body: `{"channel_id":"$CH","message_id":"1"}`},
+	"POST reaction.clear":         {who: "HTBAP", body: `{"channel_id":"$CH","message_id":"1"}`}, // another Iridium's login: no message's reactions cleared
 	"POST meta":                   {who: "HTBAPL"},
 	"POST login.get":              {who: "HTBAPL"},
 	"POST user.get":               {who: "HTBAP", body: `{"user_id":"$KUMO"}`},
@@ -220,65 +220,61 @@ var accessTable = map[string]accessRow{
 	"GET internal/github/pull/{owner}/{repo}/{number}": {who: "HTB", skip: true},
 
 	// Apps, logins, needs.
-	"GET internal/me":                                   {who: "HTBAPL"},
-	"POST internal/local/login":                         {who: "H", body: `{"login":"nobody"}`}, // this machine's own way in, in person
-	"GET internal/local/login":                          {who: "H"},
-	"DELETE internal/local/login":                       {who: "H", skip: true}, // it would log the socket out
-	"PUT internal/me/profile":                           {who: "HTBAPL", body: `{"name":""}`},
-	"PUT internal/me/device":                            {who: "HTBAPL", body: `{"device":"phone"}`}, // an app: a 422 of its own
-	"PUT internal/apps/{id}/profile":                    {who: "HT", body: `{"name":""}`, id: "$KUMO"},
-	"PUT internal/apps/{id}/device":                     {who: "HT", body: `{"device":"phone"}`, id: "$KUMO"},
-	"PUT internal/apps/{id}/owner":                      {who: "HT", body: `{"clear":true}`},
-	"PUT internal/apps/ir_web/logins/{login}/guest":     {who: "HT", body: `{"guest":false}`},
-	"POST internal/apps":                                {who: "HTA", body: `{"name":""}`}, // an agent: a need
-	"POST internal/apps/{id}/token":                     {who: "HTA"},
-	"DELETE internal/apps/{id}":                         {who: "HT"},
-	"DELETE internal/apps/{id}/logins/{login}":          {who: "HT"},
-	"GET internal/apps/{id}/logins/{login}/avatar":      {who: "HTBAPL", nf: true},
-	"PUT internal/apps/{id}/logins/{login}/avatar":      {who: "HT"},
-	"DELETE internal/apps/{id}/logins/{login}/avatar":   {who: "HT"},
-	"PUT internal/me/logins/{login}/avatar":             {who: "PL"},
-	"PUT internal/me/logins/{login}/profile":            {who: "PL"},
-	"POST internal/pair/back":                           {who: "L"},
-	"GET internal/apps":                                 {who: "HTBAPL"},
-	"GET internal/nodes":                                {who: "HTBAPL"},
-	"GET internal/usage":                                {who: "HTBAPL"},
-	"POST internal/quota/refresh":                       {who: "HT", body: `{"agent":"pi"}`},
-	"POST internal/usage/reassign":                      {who: "HT", body: `{"from":["gone"],"to":"$KUMO"}`},
-	"GET internal/quota":                                {who: "HT"},
-	"GET internal/sessions/{id}/quota":                  {who: "HTBA", nf: true, agents: "BA"},
-	"POST internal/invites":                             {who: "HT"}, // a new login; {login} its own: every login in person (TestIssueOwnLink)
-	"GET internal/needs":                                {who: "HTBPL"},
-	"GET internal/needs/{id}":                           {who: "HTA"},
-	"POST internal/needs/{id}":                          {who: "HT", body: `{"allow":false}`},
-	"POST internal/pair":                                {who: "HTBAPL", body: `{"name":""}`}, // always open (kumo, 2026-12-02): past the guards, a bad name
-	"GET internal/pair/{request}":                       {who: "HTBAPL"},
-	"GET internal/settings":                             {who: "HT"},
-	"PUT internal/settings":                             {who: "HT", skip: true},
-	"GET internal/public":                               {who: "HT"},
-	"PUT internal/public":                               {who: "H", skip: true},
-	"DELETE internal/public":                            {who: "HT"}, // a person in person; no flow here: 409 past the guard
-	"POST internal/public/flow":                         {who: "HT", body: `{"method":"url","url":"https://x.example"}`},
-	"POST internal/public/flow/answer":                  {who: "HT", body: `{"host":"x"}`},
-	"POST internal/public/flow/retry":                   {who: "HT"},
-	"POST internal/public/tunnel":                       {who: "H"}, // the host's own ir; no tunnel here: 409
-	"POST internal/public/local":                        {who: "H"}, // this machine's cookie: the socket in person, never over the network
-	"GET internal/serverlinks":                          {who: "HT"},
-	"POST internal/serverlinks":                         {who: "HT"}, // a person in person: past the guard, a 400 for no url
-	"DELETE internal/serverlinks/{id}":                  {who: "HT"}, // a 422 of its own: none there
-	"POST internal/serverlinks/{id}/pair":               {who: "HT"}, // a 422 of its own: none there
-	"PATCH internal/serverlinks/{id}":                   {who: "HT"}, // a 422 of its own: none there
-	"GET internal/shared":                               {who: "HT"}, // an agent of a non-guest's turn too (TestLinkSharedGroups); of a guest's, no
-	"GET internal/shared/{node}/{id}":                   {who: "HT"}, // as GET internal/shared; a 422 of its own: no such node
-	"GET internal/shared/{node}/{id}/files/{ref}":       {who: "HT"}, // as GET internal/shared/{node}/{id}
-	"GET internal/shared/{node}/{id}/files/{ref}/thumb": {who: "HT"}, // as GET internal/shared/{node}/{id}
-	"POST internal/shared/{node}/{id}":                  {who: "HT", body: `{"text":"x"}`},
-	"GET internal/update":                               {who: "HTBAPL"},
-	"POST internal/update/check":                        {who: "HT", skip: true},
-	"POST internal/update":                              {who: "HT", skip: true},
-	"GET internal/face":                                 {who: "HTBAPL", nf: true},
-	"PUT internal/face":                                 {who: "HT"},
-	"DELETE internal/face":                              {who: "HT"},
+	"GET internal/me":                                 {who: "HTBAPL"},
+	"POST internal/local/login":                       {who: "H", body: `{"login":"nobody"}`}, // this machine's own way in, in person
+	"GET internal/local/login":                        {who: "H"},
+	"DELETE internal/local/login":                     {who: "H", skip: true}, // it would log the socket out
+	"PUT internal/me/profile":                         {who: "HTBAPL", body: `{"name":""}`},
+	"PUT internal/me/device":                          {who: "HTBAPL", body: `{"device":"phone"}`}, // an app: a 422 of its own
+	"PUT internal/apps/{id}/profile":                  {who: "HT", body: `{"name":""}`, id: "$KUMO"},
+	"PUT internal/apps/{id}/device":                   {who: "HT", body: `{"device":"phone"}`, id: "$KUMO"},
+	"PUT internal/apps/{id}/owner":                    {who: "HT", body: `{"clear":true}`},
+	"PUT internal/apps/ir_web/logins/{login}/guest":   {who: "HT", body: `{"guest":false}`},
+	"POST internal/apps":                              {who: "HTA", body: `{"name":""}`}, // an agent: a need
+	"POST internal/apps/{id}/token":                   {who: "HTA"},
+	"DELETE internal/apps/{id}":                       {who: "HT"},
+	"DELETE internal/apps/{id}/logins/{login}":        {who: "HT"},
+	"GET internal/apps/{id}/logins/{login}/avatar":    {who: "HTBAPL", nf: true},
+	"PUT internal/apps/{id}/logins/{login}/avatar":    {who: "HT"},
+	"DELETE internal/apps/{id}/logins/{login}/avatar": {who: "HT"},
+	"PUT internal/me/logins/{login}/avatar":           {who: "PL"},
+	"PUT internal/me/logins/{login}/profile":          {who: "PL"},
+	"POST internal/pair/back":                         {who: "L"},
+	"GET internal/apps":                               {who: "HTBAPL"},
+	"GET internal/nodes":                              {who: "HTBAPL"},
+	"GET internal/usage":                              {who: "HTBAPL"},
+	"POST internal/quota/refresh":                     {who: "HT", body: `{"agent":"pi"}`},
+	"POST internal/usage/reassign":                    {who: "HT", body: `{"from":["gone"],"to":"$KUMO"}`},
+	"GET internal/quota":                              {who: "HT"},
+	"GET internal/sessions/{id}/quota":                {who: "HTBA", nf: true, agents: "BA"},
+	"POST internal/invites":                           {who: "HT"}, // a new login; {login} its own: every login in person (TestIssueOwnLink)
+	"GET internal/needs":                              {who: "HTBPL"},
+	"GET internal/needs/{id}":                         {who: "HTA"},
+	"POST internal/needs/{id}":                        {who: "HT", body: `{"allow":false}`},
+	"POST internal/pair":                              {who: "HTBAPL", body: `{"name":""}`}, // always open (kumo, 2026-12-02): past the guards, a bad name
+	"GET internal/pair/{request}":                     {who: "HTBAPL"},
+	"GET internal/settings":                           {who: "HT"},
+	"PUT internal/settings":                           {who: "HT", skip: true},
+	"GET internal/public":                             {who: "HT"},
+	"PUT internal/public":                             {who: "H", skip: true},
+	"DELETE internal/public":                          {who: "HT"}, // a person in person; no flow here: 409 past the guard
+	"POST internal/public/flow":                       {who: "HT", body: `{"method":"url","url":"https://x.example"}`},
+	"POST internal/public/flow/answer":                {who: "HT", body: `{"host":"x"}`},
+	"POST internal/public/flow/retry":                 {who: "HT"},
+	"POST internal/public/tunnel":                     {who: "H"}, // the host's own ir; no tunnel here: 409
+	"POST internal/public/local":                      {who: "H"}, // this machine's cookie: the socket in person, never over the network
+	"GET internal/serverlinks":                        {who: "HT"},
+	"POST internal/serverlinks":                       {who: "HT"}, // a person in person: past the guard, a 400 for no url
+	"DELETE internal/serverlinks/{id}":                {who: "HT"}, // a 422 of its own: none there
+	"POST internal/serverlinks/{id}/pair":             {who: "HT"}, // a 422 of its own: none there
+	"PATCH internal/serverlinks/{id}":                 {who: "HT"}, // a 422 of its own: none there
+	"GET internal/update":                             {who: "HTBAPL"},
+	"POST internal/update/check":                      {who: "HT", skip: true},
+	"POST internal/update":                            {who: "HT", skip: true},
+	"GET internal/face":                               {who: "HTBAPL", nf: true},
+	"GET internal/nodes/{node}/avatar":                {who: "HT", nf: true}, // no such node: a 422 of its own
+	"PUT internal/face":                               {who: "HT"},
+	"DELETE internal/face":                            {who: "HT"},
 
 	// The passkeys (not in irhelp): one's own, or a non-guest's (the host's too); bound by
 	// the login itself in person, not a guest or allowed to (the guest here is not).

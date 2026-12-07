@@ -672,7 +672,8 @@ export interface SendReply {
   /**
    * Said: said in a channel of several agents (docs/channels.md), given to those it wakes: no
    * input of the channel's own session to wait for. Unseen: for an agent that said it with ir,
-   * what was said there since it last read the channel, as text.
+   * what was said there since it last read the channel, as text, and a line where the channel
+   * is its turn's work channel (its output is posted there by itself).
    */
   said?: boolean;
   unseen?: string;
@@ -2692,69 +2693,6 @@ export interface NewServerLink {
  */
 export interface ServerLinkPatch {
   groups?: number /* int64 */[];
-}
-/**
- * SharedGroup is a folder group another Iridium shares here: its ID there, its name.
- */
-export interface SharedGroup {
-  id: number /* int64 */;
-  name: string;
-}
-/**
- * Shared is what an Iridium shares with another over a Link (docs/link.md "共享"): the folder
- * groups shared, and the channels in them (rows of its list, as much as a reader needs: never a
- * folder of its own). App, Name, Online: which Iridium (GET internal/shared): as an app here.
- */
-export interface Shared {
-  app?: string;
-  name?: string;
-  online?: boolean;
-  groups: SharedGroup[];
-  sessions: Session[];
-}
-/**
- * SharedPage is a page of a channel another Iridium shares, read only (GET
- * internal/shared/{app}/{id}): its messages in order, oldest first; More, older ones there
- * (asked for by before: the Seq of the oldest here). ID: the channel's whole ID there (it may be
- * asked for by the start of it).
- */
-export interface SharedPage {
-  id?: string;
-  messages: SharedMessage[];
-  more: boolean;
-}
-/**
- * SharedMessage is one message of a shared channel: who said it (Agent the kind of agent, if one
- * did; none, a person), its words, when (ms).
- */
-export interface SharedMessage {
-  seq: number /* int64 */;
-  who: string;
-  agent?: Agent;
-  text: string;
-  at: number /* int64 */;
-  /**
-   * Files: the file links its words name (ir:<id>), each as a reply's Files has it; read at
-   * GET internal/shared/{node}/{channel}/files/{ref}.
-   */
-  files?: FileRef[];
-}
-/**
- * SharedSaid answers a SharedSend: Seq, the message's number there. Behind, Missed: no longer
- * said (an agent behind is refused 409 behind, docs/link.md "重新设计"); to go with the shared
- * window.
- */
-export interface SharedSaid {
-  seq?: number /* int64 */;
-  behind?: boolean;
-  missed?: SharedMessage[];
-}
-/**
- * SharedSend is what POST internal/shared/{node}/{id} takes: the words, the message they answer.
- */
-export interface SharedSend {
-  text: string;
-  quote?: number /* int64 */;
 }
 
 //////////

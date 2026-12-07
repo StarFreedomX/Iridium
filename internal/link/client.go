@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
+	"strings"
 
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/satori"
@@ -51,6 +52,13 @@ type Client interface {
 	Register(ctx context.Context, id string, as Login) error
 	// OnEvent: f is told each event of each link's stream (B as an app here, the event).
 	OnEvent(f func(app string, ev satori.Event))
+	// Image is the image at ref, a path of link id's Iridium (asked with the TOKEN) or a data:
+	// URL: nil, none there.
+	Image(ctx context.Context, id, ref string) ([]byte, error)
+	// Fetch asks path (with its query) of link id's Iridium with the TOKEN, h's headers that ask for
+	// a part or a version (Range, If-*) carried: its answer whatever its status, the body the
+	// caller's to close; not reached, ErrOffline.
+	Fetch(ctx context.Context, id, path string, h http.Header) (*http.Response, error)
 }
 
 var _ Client = (*Manager)(nil)
@@ -252,4 +260,34 @@ func (m *Manager) whoAmI(ctx context.Context, l Link) (string, error) {
 		return "", err
 	}
 	return me.App, nil
+}
+
+// carried are the headers of a request Fetch carries: those that ask for a part of a file or a
+// version of it.
+var carried = []string{"Range", "If-Range", "If-None-Match", "If-Modified-Since"}
+
+func (m *Manager) Fetch(ctx context.Context, id, path string, h http.Header) (*http.Response, error) {
+	l, ok := m.get(id)
+	if !ok || l.Token == "" {
+		return nil, ErrNoLink
+	}
+	if !strings.HasPrefix(path, "/") || strings.HasPrefix(path, "//") {
+		return nil, errors.New("not an address of B's own")
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, l.URL+path, nil)
+	if err != nil {
+		return nil, err
+	}
+	for _, k := range carried {
+		if v := h.Get(k); v != "" {
+			req.Header.Set(k, v)
+		}
+	}
+	req.Header.Set("Authorization", "Bearer "+l.Token)
+	// No timeout of its own (a file may take long): ctx's.
+	resp, err := (&http.Client{Transport: m.hc.Transport}).Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %v", ErrOffline, err)
+	}
+	return resp, nil
 }

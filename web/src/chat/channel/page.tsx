@@ -70,7 +70,8 @@ import { PersonCard, PersonMenu, useNamed } from "./person";
 import { ActorLink, NickLink, Nicks, NickWords, SeqRefs, type Seqs } from "./nick";
 import { useRecalled } from "../reactions";
 import { lendWork, unlendWork } from "./workkey";
-import { nodeOf } from "../../node";
+import { isFar, nodeOf } from "../../node";
+import { nodeRowsRead, useNodeRow } from "../../noderows";
 import { WithNode } from "../../nodebadge";
 
 // At work: in a turn. Not "starting" (its harness coming up, no turn yet: an invited agent's face
@@ -104,7 +105,9 @@ export function ChannelPage({ id, sheet = 0, bar, record }: { id: string; sheet?
   }, [id]);
   const hold = !whole;
   const list = useList();
-  const row = list?.find((x) => x.id === id);
+  // A node's channel: its row as the node shares it (noderows.ts), not in this one's list.
+  const farRow = useNodeRow(id);
+  const row = list?.find((x) => x.id === id) ?? farRow;
   const real = useSession(id);
   const ghost = useMemo(() => row && ghostOf(row), [row]);
   const s = real ?? ghost;
@@ -131,7 +134,8 @@ export function ChannelPage({ id, sheet = 0, bar, record }: { id: string; sheet?
   const seedAgents = useMemo(() => {
     const fromMembers = (members?.members ?? []).flatMap((m) => (m.session ? [{ session: m.session, agent: m.agent, nick: m.shown || m.nick }] : []));
     if (fromMembers.length) return fromMembers;
-    return row?.agents ?? [];
+    // A node's channel: its agents are sessions there, none of this Iridium's (its members say who).
+    return isFar(id) ? [] : (row?.agents ?? []);
   }, [members, row]);
   const sessions = seedAgents.map((a) => a.session);
   const states = useStates(sessions);
@@ -600,7 +604,8 @@ export function ChannelPage({ id, sheet = 0, bar, record }: { id: string; sheet?
   );
 
   if (!s) {
-    const gone = lost && list !== undefined && !row;
+    // A node's channel: gone once the node's rows were read without it.
+    const gone = isFar(id) ? nodeRowsRead() && !row : lost && list !== undefined && !row;
     return (
       <div className="relative h-full">
         {bar(row)}

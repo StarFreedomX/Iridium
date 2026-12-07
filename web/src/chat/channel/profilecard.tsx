@@ -11,6 +11,8 @@ import { api } from "../../api/client";
 import { ahead, useAhead } from "../../prefetch";
 import { useCarried } from "../../store";
 import { cn } from "../../ui";
+import { useApps } from "../../data";
+import { nodeOf } from "../../node";
 
 /** The popover a card is in: no padding of its own (the banner goes edge to edge). */
 export const CARD_POP = "w-[min(calc(320px*var(--s)),calc(100vw-16px))] overflow-hidden p-0";
@@ -21,7 +23,10 @@ export function useCard(who: string) {
   // Again as any card changes (its name, face): "cards", not only "avatars".
   const seq = useCarried<number>("cards");
   const qc = useQueryClient();
-  const q = useQuery({ queryKey: ["card", who], queryFn: () => api.memberCard(who), staleTime: 5_000, retry: false, enabled: !!who });
+  // A node's user or agent (docs/node.md "目标"): its card is the node's, none here; its card
+  // drawn from what the channel gave (its name, its face).
+  const far = !!nodeOf(who, useApps().data?.apps);
+  const q = useQuery({ queryKey: ["card", who], queryFn: () => api.memberCard(who), staleTime: 5_000, retry: false, enabled: !!who && !far });
   const first = useRef(true);
   useEffect(() => {
     if (first.current) return void (first.current = false);

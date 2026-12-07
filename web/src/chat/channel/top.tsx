@@ -37,7 +37,7 @@ import { triggerWords, useRecvName } from "./recv";
 import { WorkKey } from "./workkey";
 import { actsOf } from "./menu";
 import { appAll, hasApp, hasLogin, isSeat, loginOf, peopleOf, pressApp, pressLogin } from "./setup";
-import { NODE_TYPE, nodeOf } from "../../node";
+import { isFar, NODE_TYPE, nodeOf } from "../../node";
 import { WithNode } from "../../nodebadge";
 import { PersonItems, usePersonActs } from "./person";
 
@@ -124,7 +124,10 @@ export function TopRight({ id }: { id: string }) {
   // Iridium linked: those not asked ahead for it.
   const full = useManages();
   const apps = useApps().data;
+  // A node's channel (docs/node.md "目标"): no agent added here, nothing of this one's asked for it.
+  const far = isFar(id);
   const ahead = () => {
+    if (far) return;
     prefetchRoles();
     prefetchChoices(qc, kinds, { channel: id });
     for (const m of members?.members ?? []) if (m.session && m.agent) prefetchChoices(qc, [m.agent as Agent], HERE);
@@ -143,7 +146,7 @@ export function TopRight({ id }: { id: string }) {
   // a while; asked once the page is idle, they are there as the + opens).
   // About to add one (the + pointed at or pressed): the kinds of the computer the panel opens on
   // asked of their agents there if not known (a probe; never for a page merely open).
-  const intend = () => intendChoices(qc, kinds, { channel: id });
+  const intend = () => void (far || intendChoices(qc, kinds, { channel: id }));
   const plusAhead = { onPointerEnter: () => (ahead(), intend()), onPointerDown: () => (ahead(), intend()), onFocus: () => (ahead(), intend()) };
   const keyAhead = useAhead(ahead, [id, kinds.join(" "), members?.members.length, apps?.logins.length]);
   // Who is looking, the one looking counted in from the first draw (kumo, 2026-11-26): as the page
@@ -160,8 +163,8 @@ export function TopRight({ id }: { id: string }) {
   // A script's card, or a new one, out of the members' key (script.tsx): its pages in one popover.
   const [script, setScript] = useState<ScriptPage | null>(null);
   // The + open by itself on a channel just made with no agent (create.tsx), once it may be
-  // pressed (its members known). A guest too, of a channel it is in.
-  const may = mayAct(members);
+  // pressed (its members known). A guest too, of a channel it is in. Not in a node's.
+  const may = mayAct(members) && !far;
   const [adding, setAdding] = useState(false);
   // In the phone's layout no + of its own (kumo + Neon, 2026-11-26): the members' list has it at
   // its first row's end, pushing 邀请 as its next page; opened by itself, the list opens on it.
@@ -296,6 +299,7 @@ function MemberList({ id, intend, viewers, ask, script, inviteFirst, done }: { i
     ) : (
       <div className={HEAD}>{label}</div>
     );
+  if (isFar(id)) return <FarMembers members={members} call={speaks ? lent.call : undefined} />;
   return (
     <>
       {plus && !first && head("")}
@@ -371,6 +375,38 @@ function MemberList({ id, intend, viewers, ask, script, inviteFirst, done }: { i
         </Sub>
       )}
       {/* No 人 / 所有人 here (kumo, 2026-11-16), no 邀请 (kumo, 2026-11-25): the + beside the key. */}
+    </>
+  );
+}
+
+/** A node's channel's members (api.ts farMembers): its agents, then the rest, each a person's row
+ *  with its node's badge (an agent there is no session here: no record, no model, no removal);
+ *  nothing added, nothing changed. */
+function FarMembers({ members, call }: { members?: ChannelMembers; call?: (name: string) => void }) {
+  const all = members?.members ?? [];
+  const agent = (m: ChannelMember) => /(?:^|\/)agent:/.test(m.member);
+  const part = (label: string, ms: ChannelMember[]) =>
+    ms.length > 0 && (
+      <>
+        <div className={HEAD}>{label}</div>
+        {ms.map((m) => (
+          <PersonSub
+            key={m.member}
+            name={m.name || m.member}
+            face={
+              <WithNode of={m} size={16}>
+                <Avatar src={m.avatar} name={m.name || m.member} size={16} />
+              </WithNode>
+            }
+            call={call}
+          />
+        ))}
+      </>
+    );
+  return (
+    <>
+      {part(t("channel.agents"), all.filter(agent))}
+      {part(t("channel.members"), all.filter((m) => !agent(m)))}
     </>
   );
 }
@@ -513,7 +549,7 @@ function InviteBody({ id, done }: { id: string; done: () => void }) {
 export default function ChannelMenu({ id, from = 0, face }: { id: string; from?: number; face?: boolean }) {
   useLang();
   const members = useMembers(id);
-  const may = mayAct(members);
+  const may = mayAct(members) && !isFar(id);
   if (!may || !face) return null;
   return (
     <Menu.Item onClick={() => requestAnimationFrame(() => openEdit({ channel: id }))} style={{ "--i": from } as CSSProperties} className={ITEM}>

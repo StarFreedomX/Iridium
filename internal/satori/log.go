@@ -165,8 +165,10 @@ func (s *Service) memberOf(m channel.Message) *GuildMember {
 	return nil
 }
 
-// escapeWords is plain words as Satori's content: escaped, but an <at …/> written in them (outside
-// code) an element, as a mention is written in either (docs/inputs.md "@").
+// EscapeWords is plain words as Satori's content: escaped, but an <at …/> written in them
+// (outside code) an element, as a mention is written in either (docs/inputs.md "@").
+func EscapeWords(text string) string { return escapeWords(text) }
+
 func escapeWords(text string) string {
 	parts := SplitAts(text)
 	for i, p := range parts {

@@ -36,5 +36,9 @@ export function nodeIn(id: string, apps?: readonly Pick<App, "id" | "name" | "av
   return { id, name: a?.name || id, face: a?.avatar || undefined, online: !!a?.online };
 }
 
+/** A channel or group of a node, by its ID here ("<node>/<ID>", docs/node.md "目标"); this
+ *  Iridium's own channels have no slash in theirs. */
+export const isFar = (id: string | null | undefined) => !!id && id.indexOf("/") > 0;
+
 /** A node's badge across, on a face size across. */
 export const badgeSize = (face: number) => Math.max(8, Math.round(face * 0.45));

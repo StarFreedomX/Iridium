@@ -9,6 +9,7 @@ import { hostPersonasQ } from "../../persona";
 import { useCarried } from "../../store";
 import { useMe } from "../../data";
 import { userOf } from "./lib";
+import { isFar } from "../../node";
 
 /** A channel's members (GET …/members), asked again whenever any channel's members change (the
  *  carried "channels") or sig does (what its agents run as). */
@@ -29,7 +30,8 @@ export function useMembers(id: string, sig = "") {
   // 打开时就是完整的").
   const data = q.data as ChannelMembers | undefined;
   const self = useMe().data?.id;
-  const who = data ? [...(self ? [self] : []), ...data.members.map((m) => (m.session ? m.member : userOf(m.member)))].join(" ") : "";
+  // A node's channel: its members' cards are the node's, none asked here.
+  const who = data ? [...(self ? [self] : []), ...(isFar(id) ? [] : data.members.map((m) => (m.session ? m.member : userOf(m.member))))].join(" ") : "";
   useEffect(() => {
     for (const w of who ? new Set(who.split(" ")) : []) void qc.prefetchQuery({ queryKey: ["card", w], queryFn: () => api.memberCard(w), staleTime: 30_000, retry: false });
   }, [who, qc]);

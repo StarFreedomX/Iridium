@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"slices"
 	"strings"
 	"sync"
@@ -1353,6 +1354,15 @@ func (s *Server) AgentAvatar(id string) string {
 }
 
 func (s *Server) avatarGet(w http.ResponseWriter, r *http.Request) {
+	// Another Iridium's channel or agent: its face there (linknode.go).
+	if app, rest, ok := s.remoteID(r.PathValue("id")); ok {
+		src := "/v1/internal/channels/" + url.PathEscape(rest) + "/avatar"
+		if r.URL.RawQuery != "" {
+			src += "?" + r.URL.RawQuery
+		}
+		s.nodeAvatar(w, r, app, src)
+		return
+	}
 	c := callerOf(r)
 	ch, st, err := s.seeingChannel(c, r.PathValue("id"))
 	if errors.Is(err, errNoSession) {
@@ -1704,6 +1714,9 @@ func (s *Server) sendChannel(ctx context.Context, c caller, from, ch string, req
 // channelName is what channel ch goes by: its name, else its title. Asked for a block of a page
 // at a time, so its name alone is read, not its whole state (otae, 2026-11-25).
 func (s *Server) channelName(ch string) string {
+	if app, _, ok := s.remoteID(ch); ok {
+		return s.remoteName(app, ch)
+	}
 	return s.MaskText(s.m.Called(ch))
 }
 

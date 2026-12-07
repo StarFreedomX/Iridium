@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -360,12 +361,20 @@ func (s *Server) seeing(c caller, id string) (*api.SessionState, error) {
 // the session seen by the caller, the rest that it may use it (using).
 func (s *Server) sessionGuard(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		rest, ok := strings.CutPrefix(r.URL.Path, "/v1/internal/sessions/")
+		// Cut where the route's own segments are: an id may hold a "/" (escaped).
+		rest, ok := strings.CutPrefix(r.URL.EscapedPath(), "/v1/internal/sessions/")
 		if !ok || rest == "" || s.m == nil {
 			next.ServeHTTP(w, r)
 			return
 		}
 		id, sub, _ := strings.Cut(rest, "/")
+		id, _ = url.PathUnescape(id)
+		sub, _ = url.PathUnescape(sub)
+		// Another Iridium's channel: its routes answer who reads what it shares (linknode.go).
+		if _, _, remote := s.remoteID(id); remote {
+			next.ServeHTTP(w, r)
+			return
+		}
 		c := callerOf(r)
 		// A guest at an agent of a channel it is in: what a member does (guestcan.go).
 		if c.Host() || !s.nonGuest(c) && s.guestOnSession(c, r.Method, id, sub) {

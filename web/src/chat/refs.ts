@@ -4,6 +4,7 @@
 import { type Agent, type Device, type Session, SourceIridium } from "../api/types.gen";
 import { isHostName, splitPlace } from "../places";
 import { titleOf } from "../ui";
+import { LINK } from "./gallery-lib";
 
 /** A user block's source as the page draws it (QQ-like: a face, a name, a badge on the face):
  *  your words (typed here, on another panel, or in a terminal: that terminal's name, avatar and
@@ -216,7 +217,7 @@ export function fromSatori(text: string, nick?: (session: string) => string | un
         : part.replace(SATORI, (all, file?: string, fa?: string, sa?: string, sk?: string, aa?: string, ak?: string) => {
             if (file) {
               const a = attrs(fa ?? "");
-              const id = /^ir:([a-z2-7]{10})$/.exec(a.src ?? "")?.[1];
+              const id = LINK.exec(a.src ?? "")?.[1];
               if (!id) return all;
               const words = (a.title ?? a.alt ?? "").replace(/[[\]\n]/g, " ");
               return file === "file" ? `[${words}](ir:${id})` : `![${words}](ir:${id})`;

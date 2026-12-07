@@ -8,6 +8,7 @@ import type { Block, DraftEvent, MessagePage, Session, SessionState } from "./ap
 import { anyUnsentChannel, channelLog, heldLog } from "./chat/channel/log";
 import { seedSpans } from "./chat/spans";
 import { getCarried, setCarried } from "./store";
+import { isFar } from "./node";
 
 /** Whether what came at at (ms) is of just now: a page that opens right after a first screen (or
  *  a read ahead of its turn) asks for none of it again. */
@@ -424,6 +425,8 @@ export function stateAhead(id: string, low = false): Promise<boolean> {
   const f = firsts.get(id);
   if (f) return f.then(() => !!getCarried(key));
   const was = getCarried<SessionState>(key);
+  // A node's channel has no state of Iridium's own here (its row is noderows.ts's).
+  if (isFar(id)) return Promise.resolve(!!was);
   p = api
     .session(id, { priority: low || was ? "low" : "high" } as RequestInit)
     .then(
@@ -518,6 +521,24 @@ export function firstScreen(id: string, it: Chat = chatOf(id), init?: RequestIni
   const key = `session:${id}`;
   const was = getCarried<SessionState>(key);
   const log = it.log;
+  // A node's channel (docs/node.md "目标"): no first screen of Iridium's own there, nor a copy
+  // on this device; its newest messages and its members by Satori, which goes to the node.
+  if (isFar(id)) {
+    p = Promise.all([
+      channelLog(id).log.newer().catch(() => {}),
+      api.members(id).then(
+        (m) => void queryClient.setQueryData(["members", id], m),
+        () => {},
+      ),
+    ]).then(() => void (init?.signal?.aborted || whole.add(id)));
+    p = p.finally(() => {
+      firsts.delete(id);
+      if (it.coming === p) it.coming = undefined;
+    });
+    firsts.set(id, p);
+    it.coming ??= p;
+    return p;
+  }
   p = (async () => {
     // This device's copy (device/chats.ts): drawn at once, the server's first screen taking its
     // place as it comes, apart from this promise.

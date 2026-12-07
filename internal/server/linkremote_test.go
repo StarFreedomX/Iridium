@@ -1,10 +1,16 @@
 package server
 
 import (
+	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"image"
+	"image/png"
 	"net/url"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -16,10 +22,12 @@ import (
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/channel"
 	"github.com/kumoSleeping/iridium/internal/config"
+	"github.com/kumoSleeping/iridium/internal/ctx/assemble"
 	"github.com/kumoSleeping/iridium/internal/discover"
 	"github.com/kumoSleeping/iridium/internal/gate"
 	"github.com/kumoSleeping/iridium/internal/satori"
 	"github.com/kumoSleeping/iridium/internal/sessions"
+	"github.com/kumoSleeping/iridium/internal/store"
 )
 
 // pairBoth pairs a to b both ways (docs/link.md "双向"): a's link to b, and b's back to a, both
@@ -335,4 +343,283 @@ func mustSeq(t *testing.T, id string) int64 {
 		t.Fatalf("not a number: %q", id)
 	}
 	return n
+}
+
+// remoteRoom is channel "room" of A, in a folder group A's link to B shares, B linked both ways:
+// node, A's app ID at B; room, its id at A; whose, B's app at A.
+func remoteRoom(t *testing.T, a, b *live) (node, room, whose string) {
+	t.Helper()
+	_, node = pairBoth(t, a, b)
+	g, err := a.s.st.CreateWorkspace("g", a.work+"/g")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var made satori.Channel
+	a.wantSat(200, "web", "channel.create", map[string]any{"data": map[string]any{"name": "room"}, "_data": map[string]any{"cwd": a.work}}, &made)
+	a.s.st.Assign(made.ID, g, true)
+	link := a.s.links.List()[0]
+	a.want(200, "socket", "PATCH", "/v1/internal/serverlinks/"+link.ID, api.ServerLinkPatch{Groups: &[]int64{g}}, nil)
+	return node, made.ID, link.App
+}
+
+// What of A's channel B reads through its link (docs/link.md "重新设计"): the faces of A's users,
+// their addresses B's (GET internal/nodes/{node}/avatar), kept there to show while A is gone; the
+// files A's words name (ir:<node>/<id>), whole, as thumbnails, their info, by the channel's file
+// route; none a message there does not name; none of it to an app of B's.
+func TestLinkRemoteFacesFiles(t *testing.T) {
+	t.Parallel()
+	b, a := start(t), start(t)
+	node, room, _ := remoteRoom(t, a, b)
+	here := node + "/" + room
+	esc := url.PathEscape
+
+	// An agent of A's in room with a face of its own says a picture A has linked.
+	var ms api.ChannelMembers
+	a.want(200, "web", "POST", "/v1/internal/channels/"+room+"/members", api.NewMember{Agent: api.AgentClaude, Nick: "Mio"}, &ms)
+	agent := ms.Members[len(ms.Members)-1].Session
+	var img bytes.Buffer
+	_ = png.Encode(&img, image.NewRGBA(image.Rect(0, 0, 8, 8)))
+	a.want(200, "web", "PUT", "/v1/internal/channels/"+agent+"/avatar", map[string]any{"avatar": base64.StdEncoding.EncodeToString(img.Bytes())}, nil)
+	link := func(name, body string) string {
+		t.Helper()
+		p := filepath.Join(a.work, name)
+		if err := os.WriteFile(p, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		l, err := a.s.files.Link("", p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return strings.TrimPrefix(l.Link, "ir:")
+	}
+	pic, other := link("pic.png", img.String()), link("other.txt", "not named")
+	a.wantSat(200, "agent-in:"+agent, "message.create", map[string]any{"channel_id": room, "content": "see ![a pic](ir:" + pic + ")"}, nil)
+
+	var ml satori.BidiList[satori.Message]
+	b.wantSat(200, "web", "message.list", map[string]any{"channel_id": here}, &ml)
+	j := slices.IndexFunc(ml.Data, func(m satori.Message) bool { return strings.Contains(m.Content, "see ") })
+	if j < 0 || !strings.Contains(ml.Data[j].Content, "ir:"+node+"/"+pic) || ml.Data[j].User == nil {
+		t.Fatalf("A's words at B: %+v", ml.Data)
+	}
+	face := ml.Data[j].User.Avatar
+	if !strings.HasPrefix(face, "/v1/internal/nodes/"+esc(node)+"/avatar?") {
+		t.Fatalf("A's agent's face at B: %q", face)
+	}
+	var got string
+	if code := b.do("web", "GET", face, nil, &got); code != 200 || got != string(img.Bytes()) && !strings.HasPrefix(got, "\x89PNG") {
+		t.Fatalf("its face: %d %d bytes", code, len(got))
+	}
+	// Its channel's face by the channel's own route, as for one here.
+	if code := b.do("web", "GET", "/v1/internal/channels/"+esc(node+"/"+agent)+"/avatar", nil, nil); code != 200 {
+		t.Fatalf("its face by the channel's route: %d", code)
+	}
+	// None but a face's path is asked there.
+	if code := b.do("web", "GET", "/v1/internal/nodes/"+esc(node)+"/avatar?src="+url.QueryEscape("/v1/internal/me"), nil, nil); code != 404 {
+		t.Fatalf("not a face: %d", code)
+	}
+
+	// Its file, by the channel's route here: whole, the thumbnail (none made: whole), its info.
+	base := "/v1/internal/sessions/" + esc(here) + "/files/" + esc(node+"/"+pic)
+	got = ""
+	if code := b.do("web", "GET", base, nil, &got); code != 200 || got != img.String() {
+		t.Fatalf("the file: %d %d bytes", code, len(got))
+	}
+	got = ""
+	if code := b.do("web", "GET", base+"/thumb?size=64", nil, &got); code != 200 || !strings.HasPrefix(got, "\x89PNG") && !strings.HasPrefix(got, "\xff\xd8") && !strings.HasPrefix(got, "RIFF") {
+		t.Fatalf("its thumbnail: %d %q", code, got[:min(8, len(got))])
+	}
+	var f api.FileRef
+	b.want(200, "web", "GET", base+"/info", nil, &f)
+	if f.Ref != node+"/"+pic || f.Path != "ir:"+node+"/"+pic || f.Name != "pic.png" {
+		t.Fatalf("info: %+v", f)
+	}
+	// One the channel's words do not name; one of another node; not a link: none.
+	for _, p := range []string{
+		"/v1/internal/sessions/" + esc(here) + "/files/" + esc(node+"/"+other),
+		"/v1/internal/sessions/" + esc(here) + "/files/" + esc("elsewhere/"+pic),
+		"/v1/internal/sessions/" + esc(here) + "/files/" + esc(node+"/notalink"),
+	} {
+		if code := b.do("web", "GET", p, nil, nil); code == 200 {
+			t.Fatalf("%s read", p)
+		}
+	}
+	// At A itself, B's app reads only what A's shared words name.
+	if code := b.do("web", "GET", "/v1/internal/sessions/"+esc(here)+"/files/"+esc(node+"/"+other), nil, nil); code != 422 {
+		t.Fatalf("not named, at A: %d", code)
+	}
+	// An app of B's: none of it.
+	bot := b.newApp("qq").Token
+	for _, p := range []string{base, face} {
+		if code := b.do(bot, "GET", p, nil, nil); code != 403 {
+			t.Fatalf("%s to an app: %d", p, code)
+		}
+	}
+
+	// A gone: the face kept shows; the file is not there.
+	a.stop()
+	for deadline := time.Now().Add(15 * time.Second); b.s.nodeOnline(node); time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("still online")
+		}
+	}
+	if code := b.do("web", "GET", face, nil, nil); code != 200 {
+		t.Fatalf("the face kept: %d", code)
+	}
+	if code := b.do("web", "GET", base, nil, nil); code != 409 {
+		t.Fatalf("the file, A gone: %d", code)
+	}
+}
+
+// Another Iridium's login takes off its own reactions alone (docs/link.md "重新设计"): one of
+// another's refused, and every one of a message cleared.
+func TestLinkRemoteReactions(t *testing.T) {
+	t.Parallel()
+	b, a := start(t), start(t)
+	node, room, _ := remoteRoom(t, a, b)
+	here := node + "/" + room
+	var sent []satori.Message
+	a.wantSat(200, "web", "message.create", map[string]any{"channel_id": room, "content": "react to me"}, &sent)
+	msg := sent[0].ID
+	var me api.Me
+	a.want(200, "web", "GET", "/v1/internal/me", nil, &me)
+	a.wantSat(200, "web", "reaction.create", map[string]any{"channel_id": room, "message_id": msg, "emoji": "👍"}, nil)
+	b.wantSat(200, "web", "reaction.create", map[string]any{"channel_id": here, "message_id": msg, "emoji": "👍"}, nil)
+	count := func() int {
+		t.Helper()
+		var l satori.List[satori.User]
+		a.wantSat(200, "web", "reaction.list", map[string]any{"channel_id": room, "message_id": msg, "emoji": "👍"}, &l)
+		return len(l.Data)
+	}
+	if n := count(); n != 2 {
+		t.Fatalf("reactions: %d", n)
+	}
+	b.wantSat(403, "web", "reaction.delete", map[string]any{"channel_id": here, "message_id": msg, "emoji": "👍", "user_id": node + "/" + me.ID}, nil)
+	b.wantSat(403, "web", "reaction.clear", map[string]any{"channel_id": here, "message_id": msg}, nil)
+	if n := count(); n != 2 {
+		t.Fatalf("A's reaction taken off from B: %d", n)
+	}
+	// Its own, by its id as B names it.
+	var bme api.Me
+	b.want(200, "web", "GET", "/v1/internal/me", nil, &bme)
+	b.wantSat(200, "web", "reaction.delete", map[string]any{"channel_id": here, "message_id": msg, "emoji": "👍", "user_id": bme.ID}, nil)
+	if n := count(); n != 1 {
+		t.Fatalf("its own not taken off: %d", n)
+	}
+}
+
+// How far this side's people and agents have read another Iridium's channel is kept in the store
+// (channel_reads by "<node>/<id>"): what is known of that channel read again from where it is
+// kept, a person's unread is as it was; an agent is held to where it read after it (here: the
+// memory of it) is gone.
+func TestLinkRemoteReads(t *testing.T) {
+	t.Parallel()
+	b, a := start(t), start(t)
+	node, room, _ := remoteRoom(t, a, b)
+	here := node + "/" + room
+	events := followEvents(t, b)
+	var sent []satori.Message
+	a.wantSat(200, "socket", "message.create", map[string]any{"channel_id": room, "content": "one"}, &sent)
+	for deadline := time.After(15 * time.Second); ; {
+		select {
+		case e := <-events:
+			if e.Message == nil || e.Message.Content != "one" {
+				continue
+			}
+		case <-deadline:
+			t.Fatal("no event at B")
+		}
+		break
+	}
+	b.want(200, "web", "POST", "/v1/internal/channels/"+url.PathEscape(here)+"/read", api.Read{Seq: mustSeq(t, sent[0].ID)}, nil)
+	a.wantSat(200, "socket", "message.create", map[string]any{"channel_id": room, "content": "two"}, nil)
+	unread := func() api.ChannelUnread {
+		t.Helper()
+		var u api.ChannelUnreads
+		b.want(200, "web", "GET", "/v1/internal/unread", nil, &u)
+		return u[here]
+	}
+	for deadline := time.Now().Add(10 * time.Second); unread().N != 1; time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("unread: %+v", unread())
+		}
+	}
+	// What was known in memory, gone (as after a restart): the same.
+	b.s.remotes.mu.Lock()
+	b.s.remotes.nodes = nil
+	b.s.remotes.mu.Unlock()
+	if u := unread(); u.N != 1 || u.Read != mustSeq(t, sent[0].ID) {
+		t.Fatalf("unread, read again: %+v", u)
+	}
+
+	// An agent reads the channel: kept, by its member.
+	agent := b.create(200, "socket", api.NewSession{Cwd: b.work})
+	var ml satori.BidiList[satori.Message]
+	b.wantSat(200, "agent-in:"+agent, "message.list", map[string]any{"channel_id": here}, &ml)
+	if seq, err := b.s.st.ChannelReadOf(here, store.AgentMember(agent)); err != nil || seq < mustSeq(t, sent[0].ID)+1 {
+		t.Fatalf("the agent's read place: %d %v", seq, err)
+	}
+}
+
+// An <at> of an agent of B in A's channel, by A's person, wakes it at B as its own channel's
+// words do (docs/link.md "重新设计"): given the message as of that channel on that Iridium, what
+// it says in that turn said in A's channel by its login there, none of it written at B.
+func TestLinkRemoteWake(t *testing.T) {
+	t.Parallel()
+	b, a := start(t), start(t)
+	node, room, whose := remoteRoom(t, a, b)
+	home := b.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: b.work, Text: "first"})
+	b.waitReply("web", home, "ok: first")
+	agent := b.agentOf(home)
+	// It has spoken there once: its login at A.
+	b.wantSat(200, "agent-in:"+agent, "message.list", map[string]any{"channel_id": node + "/" + room}, nil)
+	b.wantSat(200, "agent-in:"+agent, "message.create", map[string]any{"channel_id": node + "/" + room, "content": "here"}, nil)
+	at := `<at id="` + whose + `/agent:` + agent + `"/>`
+	var sent []satori.Message
+	a.wantSat(200, "web", "message.create", map[string]any{"channel_id": room, "content": at + " wake up"}, &sent)
+	// Given at B, its answer said at A by its login.
+	b.waitSaid("socket", agent, "wake up")
+	a.waitSaid("web", room, "ok: #"+sent[0].ID)
+	ms, _ := a.s.ch.List(room, 0, -1, 100)
+	k := slices.IndexFunc(ms, func(m channel.Message) bool { return strings.HasPrefix(m.Text, "ok: #"+sent[0].ID) })
+	if k < 0 || ms[k].Author != whose+"/agent:"+agent {
+		t.Fatalf("its answer at A: %+v", ms)
+	}
+	// Nothing of A's channel is written at B.
+	if got, _ := b.s.ch.List(node+"/"+room, 0, -1, 100); len(got) != 0 {
+		t.Fatalf("written at B: %+v", got)
+	}
+	// Given as a message of that channel, on that Iridium.
+	if in := b.givenWith(agent, "wake up"); !strings.Contains(in, node+"/"+room) || !strings.Contains(in, `ir="`+b.s.Tag(node)+`"`) {
+		t.Fatalf("given: %s", in)
+	}
+	// B's own person names it there by its id here: carried there as its login, back, the same.
+	b.wantSat(200, "web", "message.create", map[string]any{"channel_id": node + "/" + room, "content": `<at id="agent:` + agent + `"/> from B`}, &sent)
+	if m := slices.IndexFunc(func() []channel.Message { l, _ := a.s.ch.List(room, 0, -1, 100); return l }(), func(m channel.Message) bool {
+		return strings.Contains(m.Text, `<at id="`+whose+`/agent:`+agent+`"`) && strings.Contains(m.Text, "from B")
+	}); m < 0 {
+		t.Fatal("its <at> not carried as its login there")
+	}
+	b.waitSaid("socket", agent, "from B")
+	a.waitSaid("web", room, "ok: #"+sent[0].ID)
+}
+
+// An agent's message.create into its own work channel, another Iridium's: said, and told so
+// after what it had not read there (withUnseen, relay.Post's posted-in-work).
+func TestWithUnseen(t *testing.T) {
+	line := assemble.PostedInWork(assemble.Injection{}).String()
+	for _, x := range []struct{ raw, want string }{
+		{`[{"id":"3","_data":{"said":true,"unseen":"#2 a: b\n"}}]`, "#2 a: b\n" + line},
+		{`[{"id":"3","_data":{"said":true}}]`, line},
+		{`[{"id":"3"}]`, line},
+	} {
+		var ms []struct {
+			Data api.SendReply `json:"_data"`
+		}
+		if err := json.Unmarshal(withUnseen(json.RawMessage(x.raw), line), &ms); err != nil || len(ms) != 1 || ms[0].Data.Unseen != x.want {
+			t.Fatalf("%s: %+v %v", x.raw, ms, err)
+		}
+	}
+	if got := string(withUnseen(json.RawMessage(`{"not":"a list"}`), line)); got != `{"not":"a list"}` {
+		t.Fatalf("not a list: %s", got)
+	}
 }

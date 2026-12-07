@@ -94,10 +94,13 @@ const FILES: Record<string, FileKind> = { img: "image", video: "video", audio: "
 function fileOf(e: El): FileRef | undefined {
   const src = str(e.attrs.src);
   if (!(e.type in FILES) || !src?.startsWith("internal:")) return;
+  // A file link's (path ir:<id>) ref is its id: a node's, "<node>/<id>" (docs/node.md "目标": the
+  // server puts the node on the links of its words), is read through the node.
+  const path = str(e.attrs.path) ?? "";
   const f: FileRef = {
-    ref: src.slice(src.lastIndexOf("/") + 1),
+    ref: path.startsWith("ir:") ? path.slice(3) : src.slice(src.lastIndexOf("/") + 1),
     name: str(e.attrs.title) ?? "",
-    path: str(e.attrs.path) ?? "",
+    path,
     size: int(e.attrs.size) ?? 0,
     mime: str(e.attrs.mime) ?? "",
     kind: (str(e.attrs.kind) as FileKind) ?? FILES[e.type],

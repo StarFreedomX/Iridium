@@ -559,6 +559,16 @@ func (s *Store) SetChannelRead(channel, reader, name string, seq int64) (moved b
 	return n > 0, nil
 }
 
+// ChannelReadOf is how far reader has read channel: 0, not at all.
+func (s *Store) ChannelReadOf(channel, reader string) (int64, error) {
+	var seq int64
+	err := s.db.QueryRow(`SELECT seq FROM channel_reads WHERE channel = ? AND reader = ?`, channel, reader).Scan(&seq)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, nil
+	}
+	return seq, err
+}
+
 // ChannelReads are how far each person has read channel, the first to read first.
 func (s *Store) ChannelReads(channel string) ([]ChannelRead, error) {
 	rows, err := s.db.Query(`SELECT channel, reader, name, seq, at FROM channel_reads WHERE channel = ? ORDER BY rowid`, channel)

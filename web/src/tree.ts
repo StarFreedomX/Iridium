@@ -36,7 +36,7 @@ export type Row = { kind: "session"; s: Session } | { kind: "folder"; f: Folder 
  *  top, one whose folder is in another's too (kumo, 2026-12-01: no 显示方式, no group in a group).
  *  scratch: a computer's scratch folder's (Workspace.scratch): 临时, last, folded at first.
  *  node: another Iridium's (a remote workspace, docs/node.md "Link 共享"), its app's ID (node.ts nodeOf). */
-export type WsNode = { key: string; id: number; name: string; root: string; rows: Row[]; count: number; machine?: string; only?: boolean; scratch?: boolean; node?: string };
+export type WsNode = { key: string; id: number; name: string; root: string; rows: Row[]; count: number; machine?: string; only?: boolean; scratch?: boolean; node?: string; offline?: boolean };
 
 /** The groups as the page names them: a computer's scratch folder's (~/Iridium, where an agent
  *  started with no folder chosen works; Workspace.scratch) is scratch ("临时"), at another computer
@@ -413,6 +413,30 @@ const drawnIn = (w: WsNode): Session[] => w.rows.flatMap((r) => (r.kind === "ses
 
 /** The rows as the sidebar shows them from top to bottom, for Alt+↑↓ and the jump box. */
 export const flat = (t: Tree) => t.top.flatMap(drawnIn).flatMap((s) => family(t, s));
+
+/** The key of a node's group (Workspace.node; WsNode.key): by its ID here, "<node>/<id>", never
+ *  one of this Iridium's (w<id>), whose numbers its own may share. */
+export const nodeGroupKey = (node: string, id: number) => `w${node}/${id}`;
+
+/** t with the groups the nodes share (noderows.ts) after this Iridium's own, before the scratch
+ *  folders' and 未归类 (docs/node.md "目标"): a group a node's, its channels in it, the pinned first,
+ *  then the latest; no folders (a node tells none). A channel of no group listed is not drawn. */
+export function withNodes(t: Tree, guilds: readonly Workspace[], channels: readonly Session[]): Tree {
+  if (!guilds.length) return t;
+  const groups: WsNode[] = guilds.flatMap((g) => {
+    const node = g.node;
+    if (!node) return [];
+    const ss = channels.filter((s) => (s.node || s.id.slice(0, s.id.indexOf("/"))) === node && s.workspace === g.id && !s.archived && !s.subagent).sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned) || b.updatedAt - a.updatedAt);
+    if (!ss.length) return [];
+    return [{ key: nodeGroupKey(node, g.id), id: g.id, name: g.name, root: "", rows: ss.map((s): Row => ({ kind: "session", s })), count: ss.length, node, ...(g.offline ? { offline: true } : {}) }];
+  });
+  if (!groups.length) return t;
+  const put = (ws: WsNode[]) => {
+    const at = ws.findIndex((w) => w.id === 0 || w.scratch);
+    return at < 0 ? [...ws, ...groups] : [...ws.slice(0, at), ...groups, ...ws.slice(at)];
+  };
+  return { ...t, workspaces: put(t.workspaces), top: put(t.top) };
+}
 
 /** A guest's list (docs/api.md "身份"): the folder groups given it, each with its folders, as a
  *  non-guest's (kumo, 2026-12-03); the channels given one by one in a group not given (未归类

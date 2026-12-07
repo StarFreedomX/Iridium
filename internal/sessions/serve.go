@@ -66,26 +66,13 @@ type Peer interface {
 	// Alias is the session here that id, as it names it, is: id, or, for one it named by an ID
 	// of its own before 0.2.108, the one this Iridium made for it.
 	Alias(id string) string
-	// Shared is what this Iridium shares with it (docs/link.md "共享"): the folder groups, the
-	// channels in them; nothing shared, none.
-	Shared(ctx context.Context) (api.Shared, error)
-	// ReadShared is a page of channel id, read only, before message before (0: the newest):
-	// session.ErrNotFound for one not in a group shared with it, as for one not there.
-	ReadShared(ctx context.Context, id string, before int64) (api.SharedPage, error)
-	// SharedFile is file link ref (ir:<ref>) that channel id's messages name, read whole (at most
-	// MaxFile): session.ErrNotFound unless id is shared with it and a message there names ref.
-	SharedFile(ctx context.Context, id, ref string) (api.FileRef, []byte, error)
 }
 
 // PeerCalls are the calls of Peer another Iridium may make, made by their names as those of
-// Sessions are (none is written out here); every other is refused. Each checks at its entry what
-// it is of: a session, run for that Iridium (Owns); a channel, a group, a file, in a group shared
-// with it.
+// Sessions are (none is written out here); every other is refused. Each checks at its entry that
+// what it is of is a session run for that Iridium (Owns).
 var PeerCalls = map[string]bool{
 	"Open": true, "Close": true, "Choices": true,
-	// Shared, ReadShared, SharedFile: for the web's shared window alone, till it reads remote
-	// channels through Satori (docs/link.md "重新设计"); to be removed with it.
-	"Shared": true, "ReadShared": true, "SharedFile": true,
 }
 
 var (

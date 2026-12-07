@@ -66,7 +66,8 @@ func (s *Service) named(session string) []Mention {
 }
 
 // forApp is content as app reads it in session: the names it calls as <at>, its own logins by
-// their own ids (ownIDs); the page's and the host's as they are.
+// their own ids (ownIDs), but for another Iridium (Peers), which maps their whole ids back to its
+// own as it does a user's (ownUser); the page's and the host's as they are.
 func (s *Service) forApp(app, session, content string) string {
 	if person(app) {
 		return content
@@ -87,6 +88,9 @@ func (s *Service) forApp(app, session, content string) string {
 			}
 			return String([]Element{e})
 		})
+	}
+	if p, ok := s.b.(Peers); ok && p.Peer(app) {
+		return content
 	}
 	return strings.ReplaceAll(content, `<at id="`+Escape(app)+`/`, `<at id="`)
 }

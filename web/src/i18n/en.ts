@@ -1065,8 +1065,6 @@ export const en: Dict = {
   "far.old": "Older version",
   "node.field": "Node: {name}",
   "manage.shared": "Shared",
-  "shared.older": "Earlier messages",
-  "shared.none": "No channels",
   "manage.roles": "Roles",
   "manage.secrets": "Credentials",
   "manage.new": "New",

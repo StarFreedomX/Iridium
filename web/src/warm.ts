@@ -38,9 +38,10 @@ export function pick(all: Session[], tree: Tree, open: string | null, lastWs: nu
     const at = order.findIndex((s) => s.id === open);
     const near = at < 0 ? [] : [order[at - 1], order[at + 1]].filter((s): s is Session => !!s);
     const rest = order.filter((s) => s.id !== open && !near.includes(s)).sort((a, b) => b.updatedAt - a.updatedAt);
-    return { id: w.id, latest: Math.max(0, ...order.map((s) => s.updatedAt)), sessions: [...near, ...rest].slice(0, PER_WORKSPACE) };
+    return { id: w.id, node: w.node, latest: Math.max(0, ...order.map((s) => s.updatedAt)), sessions: [...near, ...rest].slice(0, PER_WORKSPACE) };
   });
-  const first = places.find((p) => p.id === lastWs);
+  // A node's group's number is the node's (tree.ts withNodes): never the one you were last in.
+  const first = places.find((p) => p.id === lastWs && !p.node);
   const others = places.filter((p) => p !== first).sort((a, b) => b.latest - a.latest);
   const byMade = all.filter((s) => s.id !== open && made(s, byId, now)).sort((a, b) => b.updatedAt - a.updatedAt).slice(0, MADE_MAX);
   const want = new Map<string, number>();
@@ -55,7 +56,7 @@ export function pick(all: Session[], tree: Tree, open: string | null, lastWs: nu
  *  another, that one's. */
 export function workspaceOf(tree: Tree, id: string): number | undefined {
   const at = (s: Session) => s.id === id || !!tree.hung.get(s.id)?.some((h) => h.id === id);
-  for (const w of tree.workspaces) if (w.rows.some((r) => (r.kind === "session" ? at(r.s) : folderSessions(r.f).some(at)))) return w.id;
+  for (const w of tree.workspaces) if (!w.node && w.rows.some((r) => (r.kind === "session" ? at(r.s) : folderSessions(r.f).some(at)))) return w.id;
   return undefined;
 }
 

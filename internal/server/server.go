@@ -75,11 +75,9 @@ type Server struct {
 	faceTakes  sync.Map // a caller at another Iridium whose face is being taken from it (usagewho.go)
 	farPending farPending
 
-	// sharedRead: how far this one's agents read the channels other Iridiums share; remotes:
-	// what the Iridiums linked here share with this one, as last known (linkremote.go).
-	sharedRead sharedRead
-	remotes    remotes
-	hub        *hub.Hub
+	// remotes: what the Iridiums linked here share with this one, as last known (linkremote.go).
+	remotes remotes
+	hub     *hub.Hub
 
 	turns  origins    // whose turn each session runs (origin.go)
 	guests guestCache // who is not a guest, as read from the store (perms.go)
@@ -385,7 +383,6 @@ func (s *Server) Handler(local bool) http.Handler {
 	s.channelRoutes(mux)  // channels.go
 	s.linkRoutes(mux)     // links.go
 	s.sessionsRoutes(mux) // linksessions.go
-	s.sharedRoutes(mux)   // linkshared.go
 	s.joinedRoutes(mux)   // joined.go
 	s.voiceRoutes(mux)
 	s.termRoutes(mux) // terms.go

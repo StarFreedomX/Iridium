@@ -21,6 +21,7 @@ import (
 	"github.com/kumoSleeping/iridium/internal/access"
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/channel"
+	"github.com/kumoSleeping/iridium/internal/ctx/assemble"
 	"github.com/kumoSleeping/iridium/internal/files"
 	"github.com/kumoSleeping/iridium/internal/gate"
 	serverlink "github.com/kumoSleeping/iridium/internal/link"
@@ -42,12 +43,13 @@ import (
 
 // linkSatoriMay are the Satori methods another Iridium's logins may call here: reading the
 // channels and groups shared with it, words and reactions in them, their own login. No channel
-// made, changed or taken away, no file sent. Every other is refused at the entry.
+// made, changed or taken away, no file sent, no message's reactions cleared. Every other is
+// refused at the entry.
 var linkSatoriMay = map[string]bool{
 	"channel.get": true, "channel.list": true, "guild.get": true, "guild.list": true,
 	"guild.member.get": true, "guild.member.list": true,
 	"message.create": true, "message.get": true, "message.list": true, "message.update": true, "message.delete": true,
-	"reaction.create": true, "reaction.delete": true, "reaction.clear": true, "reaction.list": true,
+	"reaction.create": true, "reaction.delete": true, "reaction.list": true,
 	"login.get": true,
 }
 
@@ -93,6 +95,7 @@ func (s *Server) linkEntry(w http.ResponseWriter, r *http.Request, method string
 	var req struct {
 		ChannelID string `json:"channel_id"`
 		MessageID string `json:"message_id"`
+		UserID    string `json:"user_id"`
 		Data      struct {
 			For *linkFor `json:"for"`
 		} `json:"_data"`
@@ -103,6 +106,19 @@ func (s *Server) linkEntry(w http.ResponseWriter, r *http.Request, method string
 	if (method == "message.update" || method == "message.delete") && !s.wrote(req.ChannelID, req.MessageID, member) {
 		refuse(w, http.StatusForbidden, "no_permission", "another Iridium changes or takes back only its own words")
 		return false
+	}
+	// Only its own reaction taken off: user_id none, or its own (as here, or as its Iridium names it).
+	if method == "reaction.delete" && req.UserID != "" {
+		if req.UserID != member && req.UserID != c.Login {
+			refuse(w, http.StatusForbidden, "no_permission", "another Iridium takes off only its own reactions")
+			return false
+		}
+		var obj map[string]json.RawMessage
+		if json.Unmarshal(body, &obj) == nil {
+			delete(obj, "user_id")
+			body, _ = json.Marshal(obj)
+			r.Body = io.NopCloser(bytes.NewReader(body))
+		}
 	}
 	if req.Data.For != nil {
 		s.keepLinkFor(member, *req.Data.For)
@@ -182,7 +198,7 @@ func (s *Server) linkPost(ctx context.Context, c caller, l serverlink.Link, ch, 
 	}
 	member := botUser(c.App, c.Login)
 	agent := strings.HasPrefix(c.Login, "agent:")
-	var missed []api.SharedMessage
+	var missed []sharedLine
 	if agent {
 		var behind bool
 		var err error
@@ -279,16 +295,17 @@ var errSharedGuest = &access.Denied{Reason: "only the host and ir_web's logins n
 
 // Forward makes call method of c with body, of a channel or group of Iridium node (its name, an
 // old name or its app ID), there (satori.Forwarder): c one of this Iridium's people not guests,
-// or an agent of one's turn (manager), as its own login there (linkLogin); the answer with the
-// node put on its ids (fromNode).
+// or an agent of one's turn (manager), or of a turn of that Iridium's own person (its words there
+// woke it: remoteWake), as its own login there (linkLogin); the answer with the node put on its
+// ids (fromNode).
 func (b satoriBackend) Forward(ctx context.Context, c satori.Caller, node, method string, body []byte) (json.RawMessage, error) {
 	s, cl := b.s, callerAs(c)
-	if !s.manager(cl) {
-		return nil, errSharedGuest
-	}
 	app, err := s.nodeRef(node)
 	if err == nil && app == "" {
 		err = fmt.Errorf("%w: %s is this one", errNoNode, node)
+	}
+	if !s.manager(cl) && !(cl.session != "" && err == nil && cl.App == app) {
+		return nil, errSharedGuest
 	}
 	if err != nil {
 		return nil, err
@@ -312,8 +329,9 @@ func (s *Server) forwardTo(ctx context.Context, c caller, app, method string, bo
 	_ = json.Unmarshal(body, &ch)
 	// An agent says only what it has read up to (docs/channels.md "发送检查"): told there.
 	if c.session != "" && method == "message.create" {
-		body = withData(body, "seen", s.sharedRead.of(c.session, app, ch.ChannelID))
+		body = withData(body, "seen", s.remoteRead(c.session, app, ch.ChannelID))
 	}
+	body = nodeIDs{app: app, self: s.linkc.Self(id)}.there(body)
 	raw, err := s.linkc.Call(ctx, id, s.linkLogin(c), method, body)
 	if errors.Is(err, serverlink.ErrOffline) {
 		return nil, fmt.Errorf("%w: %s", errOffline, s.Tag(app))
@@ -323,15 +341,47 @@ func (s *Server) forwardTo(ctx context.Context, c caller, app, method string, bo
 		switch {
 		case errors.As(err, &e) && e.Code == "behind":
 			// Refused, what it missed told it: read now.
-			s.sharedRead.note(c.session, app, ch.ChannelID, maxSeq(e.Message))
+			s.noteRemoteRead(c.session, app, ch.ChannelID, maxSeq(e.Message))
 		case err == nil && (method == "message.list" && ch.Next == nil || method == "message.create"):
-			s.sharedRead.note(c.session, app, ch.ChannelID, newestOf(raw))
+			s.noteRemoteRead(c.session, app, ch.ChannelID, newestOf(raw))
 		}
 	}
 	if err != nil {
 		return nil, err
 	}
-	return s.fromNode(app, s.linkc.Self(id), method, raw), nil
+	out := s.fromNode(app, s.linkc.Self(id), method, raw)
+	// Into its own work channel in its turn, where its output is said by itself: said, and told
+	// so (relay.Post's, docs/inputs.md "工作频道的提醒").
+	if c.session != "" && method == "message.create" {
+		if wc, ok := s.route.WorkChannel(c.session); ok && wc.Channel == app+"/"+ch.ChannelID {
+			out = withUnseen(out, assemble.PostedInWork(assemble.Injection{}).String())
+		}
+	}
+	return out, nil
+}
+
+// withUnseen is raw, message.create's answer (its messages, each with its api.SendReply as
+// _data), with line after the last one's unseen.
+func withUnseen(raw json.RawMessage, line string) json.RawMessage {
+	var ms []map[string]json.RawMessage
+	if json.Unmarshal(raw, &ms) != nil || len(ms) == 0 {
+		return raw
+	}
+	var d map[string]any
+	if json.Unmarshal(ms[len(ms)-1]["_data"], &d) != nil || d == nil {
+		d = map[string]any{}
+	}
+	was, _ := d["unseen"].(string)
+	if was != "" && !strings.HasSuffix(was, "\n") {
+		was += "\n"
+	}
+	d["unseen"] = was + line
+	ms[len(ms)-1]["_data"], _ = json.Marshal(d)
+	out, err := json.Marshal(ms)
+	if err != nil {
+		return raw
+	}
+	return out
 }
 
 // withData is body with _data.k set to v.
@@ -409,7 +459,8 @@ func (s *Server) linkLogin(c caller) serverlink.Login {
 
 // fromNode is raw, what Iridium app answered to method (or an event of its, "event"), its ids
 // made this one's (docs/link.md "重新设计"): its channels and groups "<app>/<id>", its users
-// "<app>/<id>" but this one's own (self/<login>: <login>), its file links "ir:<app>/<id>";
+// "<app>/<id>" but this one's own (self/<login>: <login>), its file links "ir:<app>/<id>", its
+// faces read here (nodeFaceURL);
 // folders, and the group of what is in none, left out.
 func (s *Server) fromNode(app, self, method string, raw json.RawMessage) json.RawMessage {
 	dec := json.NewDecoder(bytes.NewReader(raw))
@@ -444,6 +495,7 @@ func (s *Server) fromNode(app, self, method string, raw json.RawMessage) json.Ra
 	default:
 		v = n.walk(v)
 	}
+	n.faces(v)
 	out, err := json.Marshal(v)
 	if err != nil {
 		return raw
@@ -453,6 +505,49 @@ func (s *Server) fromNode(app, self, method string, raw json.RawMessage) json.Ra
 
 // nodeIDs makes ids of Iridium app this one's (fromNode); self: this one's app there.
 type nodeIDs struct{ app, self string }
+
+// there is a call's body with the users it names (its words' <at id/>, user_id) as Iridium app
+// names them (user, the other way): one of its own "<app>/<id>" as <id>, one of this one's as
+// its login there ("<self>/<id>").
+func (n nodeIDs) there(body []byte) []byte {
+	var obj map[string]json.RawMessage
+	if n.self == "" || json.Unmarshal(body, &obj) != nil || obj == nil {
+		return body
+	}
+	id := func(v string) string {
+		if rest, ok := strings.CutPrefix(v, n.app+"/"); ok {
+			return rest
+		}
+		return n.self + "/" + v
+	}
+	changed := false
+	var content string
+	if json.Unmarshal(obj["content"], &content) == nil && strings.Contains(content, "<at ") {
+		content = satori.MapAts(content, func(e satori.Element) string {
+			for i := range e.Attrs {
+				if e.Attrs[i].Key == "id" && e.Attrs[i].Value != "" {
+					e.Attrs[i].Value = id(e.Attrs[i].Value)
+				}
+			}
+			return satori.String([]satori.Element{e})
+		})
+		obj["content"], _ = json.Marshal(content)
+		changed = true
+	}
+	var user string
+	if json.Unmarshal(obj["user_id"], &user) == nil && user != "" {
+		obj["user_id"], _ = json.Marshal(id(user))
+		changed = true
+	}
+	if !changed {
+		return body
+	}
+	out, err := json.Marshal(obj)
+	if err != nil {
+		return body
+	}
+	return out
+}
 
 // user is user id there as it is here: this one's own login back as it is here (own), else
 // "<app>/<id>".
@@ -799,7 +894,69 @@ func (s *Server) remoteEvent(app string, ev satori.Event) {
 	if words {
 		s.remoteAts(ch, seq, m)
 		s.unreadSoon()
+		if here.XData.Kind == channel.KindUser {
+			go s.remoteWake(app, here.Channel, seq, m)
+		}
 	}
+}
+
+// remoteWake wakes each agent here that message m, number seq of channel ch of Iridium app (its
+// ids this one's), names by its <at id/> (docs/link.md "重新设计"), as its own channel's words
+// that name it do (relay.DeliverThere): its answer is said there. A person's words alone, that
+// Iridium's or this one's (as that one keeps them: an agent's here speaks there as a login too):
+// no run of agents passing words on is counted across two Iridiums, so an agent's wakes none.
+func (s *Server) remoteWake(app string, ch *satori.Channel, seq int64, m *satori.Message) {
+	if s.relay == nil || m.User == nil || m.User.ID == "" {
+		return
+	}
+	author := m.User.ID
+	if _, agent := store.SessionOfMember(author); agent {
+		return
+	}
+	node := s.Tag(app)
+	var o gate.Identity
+	var src string
+	if login, theirs := strings.CutPrefix(author, app+"/"); theirs {
+		name := cmp.Or(m.User.Name, m.User.Nick, login)
+		o = gate.Identity{App: app, Login: login, Name: name}
+		src = session.FromLogin(app, login, sourceTag(satori.Caller{AppName: node, LoginName: name}))
+	} else {
+		// One of this one's people, back as its own login.
+		o = gate.Identity{App: gate.WebApp, Login: author, Name: cmp.Or(m.User.Name, s.Tag(author))}
+		src = s.fromOf(caller{Identity: o}, "")
+	}
+	name := o.Name
+	var woken []string
+	for _, e := range satori.Ats(m.Content) {
+		sid, agent := store.SessionOfMember(e.Attr("id"))
+		if !agent || slices.Contains(woken, sid) {
+			continue
+		}
+		if st, err := s.ss.State(sid); err != nil || st.Archived {
+			continue
+		}
+		woken = append(woken, sid)
+		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+		_, err := s.relay.DeliverThere(ctx, relay.There{Channel: ch.ID, Name: cmp.Or(ch.Name, s.channelName(ch.ID)), Ir: node, To: sid,
+			Seq: seq, Author: name, From: author, Said: m.Content, Src: src, Origin: &o})
+		cancel()
+		if err != nil {
+			s.logf("server: %s, named in %s: %v", sid, ch.ID, err)
+		}
+	}
+}
+
+// remoteName is what channel ch (its id here) of Iridium app goes by, as last listed.
+func (s *Server) remoteName(app, ch string) string {
+	name := ""
+	s.remotes.update(s, app, func(n *remoteNode) {
+		for _, c := range n.Channels {
+			if c.ID == ch {
+				name = c.Name
+			}
+		}
+	})
+	return name
 }
 
 // remoteAts keeps a mark for each person here not a guest that message m, number seq of channel
@@ -874,38 +1031,29 @@ func (s *Server) remoteReadPost(w http.ResponseWriter, r *http.Request, app, id 
 	reply(w, http.StatusOK, api.ChannelReads{Channel: id, End: end.End, Readers: []api.Reader{}})
 }
 
-// sharedRead is how far each agent here has read each channel another Iridium shares (by
-// session, node and channel there): the newest message of the last newest page it read there,
-// or of what it was given as it spoke. Kept in memory: after a restart it reads again first.
-type sharedRead struct {
-	mu sync.Mutex
-	m  map[sharedSpot]int64
+// remoteRead is how far session's agent has read channel ch (its id there) of Iridium app: the
+// newest message of the last newest page it read there, or of what it was given as it spoke;
+// kept as a person's read place is (channel_reads, by "<app>/<ch>" and its member), so that a
+// restart does not lose it.
+func (s *Server) remoteRead(session, app, ch string) int64 {
+	if s.st == nil || session == "" || ch == "" {
+		return 0
+	}
+	seq, err := s.st.ChannelReadOf(app+"/"+ch, store.AgentMember(session))
+	if err != nil {
+		s.logf("server: how far %s read %s/%s: %v", session, app, ch, err)
+	}
+	return seq
 }
 
-type sharedSpot struct{ session, node, ch string }
-
-// maxSharedRead is how many places sharedRead keeps; past it, it starts again.
-const maxSharedRead = 4096
-
-// note: session has read channel ch of node up to message seq.
-func (r *sharedRead) note(session, node, ch string, seq int64) {
-	if seq <= 0 || session == "" || ch == "" {
+// noteRemoteRead: session's agent has read channel ch of Iridium app up to message seq.
+func (s *Server) noteRemoteRead(session, app, ch string, seq int64) {
+	if s.st == nil || seq <= 0 || session == "" || ch == "" {
 		return
 	}
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	if r.m == nil || len(r.m) >= maxSharedRead {
-		r.m = map[sharedSpot]int64{}
+	if _, err := s.st.SetChannelRead(app+"/"+ch, store.AgentMember(session), cmp.Or(s.ch.Name(session), session), seq); err != nil {
+		s.logf("server: how far %s read %s/%s: %v", session, app, ch, err)
 	}
-	k := sharedSpot{session, node, ch}
-	r.m[k] = max(r.m[k], seq)
-}
-
-// of is how far session has read channel ch of node: 0, nothing.
-func (r *sharedRead) of(session, node, ch string) int64 {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	return r.m[sharedSpot{session, node, ch}]
 }
 
 var (

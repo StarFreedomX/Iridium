@@ -17,7 +17,7 @@ import { lendActs } from "./menu";
 import { namesOf, type Named } from "./nick";
 import { ProfileCard, useCard, type CardKey } from "./profilecard";
 import { hasApp, hasLogin, peopleOf } from "./setup";
-import { nodeOf } from "../../node";
+import { isFar, nodeOf } from "../../node";
 import { NodeLine, useNode } from "../../nodebadge";
 
 /** user: their Satori user id (a login's, an app's login's); app: the app they came by. The one card (profilecard.tsx): their
@@ -88,6 +88,10 @@ export function PersonMenu({ name, call, at, close }: { name: string; call?: (na
 export function usePeople(members?: ChannelMembers): AgentRow[] {
   const apps = useApps().data;
   return useMemo(() => {
+    // A node's channel (api.ts farMembers): its members as they are, a person each (its agents
+    // too: no session of this Iridium's), its node said.
+    if (members && isFar(members.channel))
+      return members.members.map((m): AgentRow => ({ session: "", member: m.member, agent: "" as AgentRow["agent"], nick: m.name || m.member, name: "", status: "idle", on: [], avatar: m.avatar, person: true, ...(m.node ? { node: m.node } : {}) }));
     const ps = peopleOf(members);
     const out: AgentRow[] = [];
     for (const a of apps?.apps ?? []) {

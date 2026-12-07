@@ -1065,8 +1065,6 @@ export const zh = {
   "far.old": "对方版本过旧",
   "node.field": "节点：{name}",
   "manage.shared": "共享",
-  "shared.older": "更早的消息",
-  "shared.none": "无频道",
   "manage.roles": "角色",
   "manage.secrets": "凭据",
   "manage.new": "新建",

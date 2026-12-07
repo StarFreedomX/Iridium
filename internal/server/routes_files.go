@@ -124,7 +124,7 @@ func (s *Server) farFile(w http.ResponseWriter, r *http.Request, info bool) bool
 }
 
 func (s *Server) fileGet(w http.ResponseWriter, r *http.Request) {
-	if s.farFile(w, r, false) {
+	if s.nodeFile(w, r, "") || s.farFile(w, r, false) {
 		return
 	}
 	if p, ok := s.lookup(w, r); ok {
@@ -142,7 +142,7 @@ func (s *Server) fileThumb(w http.ResponseWriter, r *http.Request) {
 		}
 		side = n
 	}
-	if s.farFile(w, r, false) {
+	if s.nodeFile(w, r, "thumb") || s.farFile(w, r, false) {
 		return
 	}
 	if p, ok := s.lookup(w, r); ok {
@@ -151,7 +151,7 @@ func (s *Server) fileThumb(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) fileInfo(w http.ResponseWriter, r *http.Request) {
-	if s.farFile(w, r, true) {
+	if s.nodeFile(w, r, "info") || s.farFile(w, r, true) {
 		return
 	}
 	p, ok := s.lookup(w, r)
