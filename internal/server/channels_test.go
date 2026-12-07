@@ -1865,6 +1865,25 @@ func TestNoNameTillChosen(t *testing.T) {
 	if l.s.ch.Name(b.Session) != "rin" || l.s.ch.ShownIn(ch, b.Session) != "rin-2" || l.s.ch.ShownIn(ch, a.Session) != "Rin" {
 		t.Fatalf("names: %q %q", l.s.ch.Name(b.Session), l.s.ch.ShownIn(ch, b.Session))
 	}
+	// Its first name: the line of its joining says it, no line of a rename (kumo, 2026-12-07).
+	joins := 0
+	if all, err := l.s.ch.List(ch, 0, -1, 100); err == nil {
+		for _, m := range all {
+			e := m.D.Event
+			if e == nil {
+				continue
+			}
+			if e.Type == "rename" {
+				t.Errorf("a first name told as a rename: %s", m.Text)
+			}
+			if e.Type == "join" && (e.Member == store.AgentMember(a.Session) && e.Nick == "Rin" || e.Member == store.AgentMember(b.Session) && e.Nick == "rin-2") {
+				joins++
+			}
+		}
+	}
+	if joins != 2 {
+		t.Errorf("the join lines name them by %d of 2 names", joins)
+	}
 	if code, _ := l.send("web", ch, api.Send{Text: `<at id="agent:` + b.Session + `"/> and you`}); code != 200 {
 		t.Fatalf("send: %d", code)
 	}

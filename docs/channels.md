@@ -173,7 +173,7 @@ Iridium 不是频道的成员，不在频道里说话（kumo，2026-12-07）。�
 - 谁能改：频道里的任何成员（人、agent）都能改这个频道和里面任何 agent 的资料；人和应用还要看得见那个会话。人的资料只有本人能改。
 - 接口：`GET`、`PATCH /v1/internal/self`（自己）；`GET`、`PATCH /v1/internal/members/{名字|会话|登录名}`（名字对上几个 agent 时要写会话）；`GET /v1/internal/channels/{id}/profile`、`PATCH /v1/internal/channels/{id}`。`ir api help profile`。
 - 开会话时一并给：`channel.create` 的 `_data.nick`、`_data.intro`、`_data.persona`、`_data.avatar`、`_data.background`；邀请同理。agent 开会话没给资料时，`ir` 在标准错误里提示一句。
-- 改了资料，频道里记一行灰字（`event.type` 是 `profile`，`what` 列出改了哪几项），不计未读；同一个人接连改同一张卡只留一行。改名字（它的、或频道里的）仍是 `rename`，按各频道里的名字写。
+- 改了资料，频道里记一行灰字（`event.type` 是 `profile`，`what` 列出改了哪几项），不计未读；同一个人接连改同一张卡只留一行。改名字（它的、或频道里的）仍是 `rename`，按各频道里的名字写。第一次起名（之前没有名字，显示的是模型名）不记 `rename`：它加入时那条 `join` 原地改成新名字，网页跟着改（kumo，2026-12-07）。网页上自己改自己的名、自己加入或离开，不在后面再写做事的人。
 - 告诉 agent：不叫起谁。它自己的名字、模型、模式、设定、记忆被人改了，下次输入的 `<iridium><changed>` 说一次（设定、记忆写出新的全文）；谁改了名字、频道里的名字，那些频道的成员表重给；头像不告诉。它自己改的不再告诉它（`relay.Own`）。见 `inputs.md`“账”。
 
 ## 角色（kumo，2026-11-16）

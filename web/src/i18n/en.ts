@@ -327,7 +327,7 @@ export const en: Dict = {
   "channel.event.join": "{nick} joined",
   "channel.event.inviting": "Inviting {nick}",
   "channel.event.leave": "{nick} removed",
-  "channel.event.rename": "{from} renamed {nick}",
+  "channel.event.rename": "{from} is now {nick}",
   "channel.event.recv": "{nick} receives: {recv}",
   "channel.event.on": "{nick} wakes on: {on}",
   "channel.event.wake": "{nick} wakes on: {on}",

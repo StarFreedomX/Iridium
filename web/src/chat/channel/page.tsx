@@ -1096,8 +1096,11 @@ function PersonLine({ m, a, bare, channel, who, call, may, quote, edit, quoted, 
   );
 }
 
-/** A command's messages (docs/channels.md "命令"): said as Iridium, its face and name over what
- *  it printed, as an agent's words are drawn (kumo, 2026-11-24: no face or name of its own). */
+/** A command's messages (docs/channels.md "命令"): its name over what it printed, Iridium's face
+ *  (kumo, 2026-11-24: no face of its own), as an agent's words are drawn. Iridium is no member of
+ *  a channel and says nothing there (kumo, 2026-12-07): the command's name, not Iridium's. */
+const scriptName = (m?: Msg) => (m?.author.kind === "script" ? m.author.name : "");
+
 function ScriptGroup({ msgs, bare, channel, agents, quote, quoted, old, jump }: { msgs: Msg[]; bare?: boolean; channel: string; agents: AgentRow[]; quote?: (m: Msg) => void; quoted: (n: number) => { who: string; text: string } | undefined; old?: (m: Msg) => boolean; jump?: (n: number) => void }) {
   const size = useChatFace();
   return (
@@ -1105,7 +1108,7 @@ function ScriptGroup({ msgs, bare, channel, agents, quote, quoted, old, jump }: 
       {bare ? <span className="shrink-0" style={{ width: size }} /> : <ServerFace size={size} />}
       <Run className="flex min-w-0 flex-1 flex-col gap-1.5">
         <div data-lead="" className={cn("flex min-h-(--text-xs--line-height) min-w-0 items-center gap-1.5", bare && "hidden")}>
-          <span className="chat-sender-name min-w-0 truncate font-medium text-ink-2">Iridium</span>
+          <span className="chat-sender-name min-w-0 truncate font-medium text-ink-2">{scriptName(msgs[0])}</span>
           <When time={msgs[0]?.time} n={msgs[0]?.n} lead />
         </div>
         {msgs.map((m) => {
@@ -1119,7 +1122,7 @@ function ScriptGroup({ msgs, bare, channel, agents, quote, quoted, old, jump }: 
               )}
               <Foldable scope={channel} id={`m${m.n}`} auto={old?.(m) ?? false} lines={linesOf(w.words)}>
                 {(wrap) => (
-                  <Copyable copy={withForwards(w.words, w.forwards)} who="Iridium" quote={quote && (() => quote(m))} act={{ channel, seq: m.n, may: !!quote }}>
+                  <Copyable copy={withForwards(w.words, w.forwards)} who={scriptName(m)} quote={quote && (() => quote(m))} act={{ channel, seq: m.n, may: !!quote }}>
                     {wrap(
                       <>
                         <Assistant b={blockFor(m, agents)} session={channel} />

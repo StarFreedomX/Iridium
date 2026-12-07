@@ -256,6 +256,9 @@ describe("a channel's events", () => {
   });
   test("rename: the old nick as words, the new one the agent", () => {
     expect(eventParts({ type: "rename", from: "pi2", nick: "bob", by: "主机" }, w)).toEqual(["@pi2 改名 ", { nick: "bob" }, "（", { by: "Iridium" }, "）"]);
+    // Done by the one the line is of: not said again after it (kumo, 2026-12-07).
+    expect(eventParts({ type: "rename", from: "deepseek-flash", nick: "Nagi" }, w, "Nagi")).toEqual(["@deepseek-flash 改名 ", { nick: "Nagi" }]);
+    expect(eventParts({ type: "join", member: "agent:s", nick: "Nagi" }, w, "Nagi")).toEqual([{ nick: "Nagi" }, " 已加入"]);
   });
   test("recv: its receive set now, the old words read as sets", () => {
     expect(eventParts({ type: "recv", nick: "pi", recv: ["*", "agent:s2"] }, w)).toEqual([{ nick: "pi" }, " 接收", { recv: ["*", "agent:s2"] }]);

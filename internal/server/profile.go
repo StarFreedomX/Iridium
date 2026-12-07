@@ -476,9 +476,16 @@ func (s *Server) patchAgent(c caller, id, in string, p api.ProfilePatch) error {
 	}
 	if slices.Contains(what, "nick") {
 		for ch, from := range wasIn {
-			if now := s.ch.ShownIn(ch, id); now != from {
-				s.tellMembers(c, ch, fmt.Sprintf("@%s 改名为 @%s", from, now), channel.Event{Type: "rename", Member: store.AgentMember(id), Nick: now, From: from})
+			now := s.ch.ShownIn(ch, id)
+			if now == from {
+				continue
 			}
+			// Its first name (it had none, shown by its model's): its join's line says it, no line
+			// of its own (kumo, 2026-12-07).
+			if was == "" && s.firstNamed(ch, id, now) {
+				continue
+			}
+			s.tellMembers(c, ch, fmt.Sprintf("@%s 改名为 @%s", from, now), channel.Event{Type: "rename", Member: store.AgentMember(id), Nick: now, From: from})
 		}
 		what = slices.DeleteFunc(what, func(w string) bool { return w == "nick" })
 	}
@@ -1086,4 +1093,27 @@ func (s *Server) toldNow(session, key string, what ...string) {
 	} else if ch, ok := strings.CutPrefix(key, "channel:"); ok {
 		s.relay.OwnChannel(session, ch)
 	}
+}
+
+// firstNamed: agent id, named now for the first time, in channel ch: the line of its joining
+// there (among the latest) says it by that name, as if it had joined so. false: none found.
+func (s *Server) firstNamed(ch, id, now string) bool {
+	ms, err := s.ch.List(ch, 0, -1, 200)
+	if err != nil {
+		return false
+	}
+	member := store.AgentMember(id)
+	for i := len(ms) - 1; i >= 0; i-- {
+		e := ms[i].D.Event
+		if e == nil || e.Type != "join" || e.Member != member {
+			continue
+		}
+		text := strings.Replace(ms[i].Text, "@"+e.Nick, "@"+now, 1)
+		got, ok := s.ch.Revise(ch, ms[i].Seq, &text, func(d *channel.Data) { d.Event.Nick = now })
+		if ok {
+			s.sat.Live("message-updated", got, false, "")
+		}
+		return ok
+	}
+	return false
 }

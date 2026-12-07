@@ -154,7 +154,10 @@ export function eventParts(e: ChEvent, w: EventWords, by?: string): EventPart[] 
     default:
       return undefined;
   }
-  if (who && e.type !== "profile" && e.type !== "script" && e.reason !== "stopped") out.push(...fill(w.by));
+  // Who did it, after the line: not where it is the one the line is of (an agent that renamed
+  // itself, joined or left by itself: "@Nagi 改名为 @Nagi（Nagi）", kumo, 2026-12-07).
+  const self = (e.type === "rename" || e.type === "join" || e.type === "leave") && !!e.nick && who === e.nick;
+  if (who && !self && e.type !== "profile" && e.type !== "script" && e.reason !== "stopped") out.push(...fill(w.by));
   // Words side by side are one piece; none by whom, no space before the rest.
   const one = out.reduce<EventPart[]>((all, p) => (typeof p === "string" && typeof all.at(-1) === "string" ? [...all.slice(0, -1), (all.at(-1) as string) + p] : [...all, p]), []);
   if (typeof one[0] === "string") one[0] = one[0].trimStart();
