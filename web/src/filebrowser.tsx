@@ -17,6 +17,8 @@ import { previewKind } from "./chat/preview-lib";
 import { Choose } from "./choose";
 import { useApps, useMachines, useMe } from "./data";
 import { t } from "./i18n";
+import { NODE_TYPE, nodeIn, type NodeInfo } from "./node";
+import { NodeGroupMark } from "./nodebadge";
 import { MenuItems, type MenuItem } from "./sidebar";
 import { errText, toast } from "./toast";
 import { mayShell, openShell, termAhead } from "./tty/open";
@@ -74,6 +76,18 @@ function pathTrail(dir: string) {
   return parts.reverse();
 }
 
+/** A node as a place in the switcher: a folder with its node's badge, its name. */
+function NodePlace({ node }: { node: NodeInfo }) {
+  return (
+    <span className="flex min-w-0 items-center gap-1.5">
+      <NodeGroupMark node={node}>
+        <Folder size={14} className="text-ink-2" />
+      </NodeGroupMark>
+      <span className="truncate">{node.name}</span>
+    </span>
+  );
+}
+
 /** Split-pane folder list and file preview; below 620px only one pane shows at a time. */
 /** within: the folder it does not leave (no computer to change, nothing above it in the trail,
  *  no ..), opened to make a subfolder: its 新建文件夹 row open; workspace: the group a channel
@@ -94,18 +108,26 @@ export default function FileBrowser({ machine: initialMachine, path: initialPath
   const computer = machines.find((m) => m.id === machine);
   // Whether who looks may open a shell at the computer shown (its key beside 在此新建).
   const me = useMe().data;
-  const app = useApps().data?.apps.find((a) => (machine ? a.id === machine && !a.host : a.host));
+  const apps = useApps().data?.apps;
+  const app = apps?.find((a) => (machine ? a.id === machine && !a.host : a.host));
   const shell = !!app && mayShell(app, me);
-  const computers = [
+  // Each Iridium linked here is a place too (docs/node.md "目标"): what it shares, read only,
+  // marked by its node's badge; not connected, greyed, 已断开.
+  const nodes = (apps ?? []).filter((a) => a.type === NODE_TYPE).map((a) => nodeIn(a.id, apps));
+  const node = nodes.find((n) => n.id === machine);
+  // At a node: a channel here, its agent from there added in the folder shown (addingAt).
+  const nodeHere = !!node && !!folders.data?.path && folders.data.open && node.online;
+  const computers: { value: string; label: ReactNode; hint?: ReactNode; disabled?: boolean }[] = [
     { value: "", label: t("term.local") },
     ...machines.filter((m) => m.id).map((m) => ({
       value: m.id,
       label: m.online ? m.name : t("new.offline", { name: m.name }),
       disabled: !m.online,
     })),
+    ...nodes.map((n) => ({ value: n.id, label: <NodePlace node={n} />, hint: n.online ? undefined : t("status.offline"), disabled: !n.online })),
   ];
   // Keep the opening computer in the switcher even if it is absent from the machine list.
-  if (machine && !computer) computers.splice(1, 0, { value: machine, label: machine });
+  if (machine && !computer && !node) computers.splice(1, 0, { value: machine, label: machine });
   const here = folders.data?.path ?? path;
   // The folder kept in, as the computer itself writes it (its first listing's path).
   const rootAs = useRef<string | undefined>(undefined);
@@ -249,8 +271,8 @@ export default function FileBrowser({ machine: initialMachine, path: initialPath
               </Tip>
             )}
             <Dialog.Close
-              disabled={!canCreate || (!!machine && !computer?.online)}
-              onClick={() => void newChannelAt(nativeAt(computer, dir), machine || undefined, workspace).then((id) => id && openChat(id))}
+              disabled={node ? !nodeHere : !canCreate || (!!machine && !computer?.online)}
+              onClick={() => void (node ? newChannelAt("", undefined, undefined, { node: node.id, cwd: dir }) : newChannelAt(nativeAt(computer, dir), machine || undefined, workspace)).then((id) => id && openChat(id))}
               className="g-press flex h-9 items-center gap-1.5 rounded-full bg-ink pr-3.5 pl-2.5 text-sm font-medium text-on-ink shadow-lg disabled:opacity-40 pointer-coarse:h-11"
             >
               <Plus size={16} />
