@@ -72,7 +72,7 @@
 
 `message.create` 多收一个 `_data`：`{attachments?, caller?, id?, text?, paths?}`（上传好的引用、代替 `content` 的纯文字、主机上的文件；引用哪条写在内容里：`<quote id="编号"/>`；`id` 是发送方自己定的消息 ID，小写 UUID，同一个 `id` 再发不会写第二遍，回答它当时的结果，丢了回答可以放心重发，网页每条都带），回答的 Message 也带 `_data`，是发送的结果（`api.SendReply`：`input`、`queued`、`seq` 频道里的编号、`said` 说进了多 agent 或无 agent 的频道、`unseen` agent 用 `ir` 发话时它没读过的消息、`session`、`to` 命令交给的 agent 会话、`command`、`desktop`）。回合在跑时发的一律插进这一回合（`_data.steer` 2026-11-19 去掉，带了也不看）；`queued` 只在发的是命令或 agent 在等额度时为真。
 
-`message.create` 的 `_data.members`（kumo，2026-12-07，空频道的角色卡）：形状同 `channel.create` 的 `ChannelSetup`，只收 `agents`（带 `people`、`nick`、`on` 400，改人用 `PUT …/people`）。先把这些 agent 一个个加进频道，同 `POST …/members`：各发一次 `guild-member-added`、写一行“@X 加入了频道”，起不来的写“X 未加入：原因”；都加完了再说这句话，按各自的唤醒叫起。没给 `on` 的：频道里原来没有 agent、只请来一个，同建频道的第一个（请它的人说话就叫起它）；否则只听 @，这句话前面点到它们。同一个 `_data.id` 再发不会再加。只邀请不说话照旧走 `POST …/members`。没有 `guild.member.add` 这类方法：Satori 标准里没有，扩展只放在 `_data`。
+`message.create` 的 `_data.members`（kumo，2026-12-07，空频道的角色卡）：形状同 `channel.create` 的 `ChannelSetup`，只收 `agents`（带 `people`、`nick`、`on` 400，改人用 `PUT …/people`）。先把这些 agent 一个个加进频道，同 `POST …/members`：各发一次 `guild-member-added`、写一行“@X 加入了频道”，起不来的写“X 未加入：原因”；都加完了再说这句话，按各自的唤醒叫起。没给 `on` 的同添加面板：频道里原来没有 agent 时，第一个请来的听请它的人说话（同建频道的第一个）；其余只听 @，这句话前面点到它们。同一个 `_data.id` 再发不会再加。只邀请不说话照旧走 `POST …/members`。没有 `guild.member.add` 这类方法：Satori 标准里没有，扩展只放在 `_data`。
 
 ## WebSocket `/v1/events`
 

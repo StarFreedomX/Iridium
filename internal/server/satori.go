@@ -584,9 +584,9 @@ func (b satoriBackend) UserName(id string) (string, bool) {
 // bringIn puts setup's agents in channel ch before words sent with them are said there
 // (message.create's _data.members; kumo, 2026-12-07): each as POST …/members adds one, its line
 // said and guild-member-added told; one that cannot be started is said not to be in it, as a
-// channel made with it says (addOthers), and the words still go. What wakes one not said (on):
-// the only agent of the channel, the words of the one who brought it in, as a channel's first
-// (makerOn); else @ alone, and the words call it (call: those). People are not changed here
+// channel made with it says (addOthers), and the words still go. What wakes one not said (on), as
+// the + panel has it: the channel's first agent, the words of the one who brought it in (makerOn);
+// another, @ alone, and the words call it (call: those). People are not changed here
 // (PUT …/people). The words' input id sent again (the page trying again) brings none in twice.
 func (s *Server) bringIn(ctx context.Context, c caller, ch string, setup api.ChannelSetup, input string) (call []string, err error) {
 	if len(setup.People) > 0 || setup.Nick != "" || len(setup.On) > 0 {
@@ -625,12 +625,13 @@ func (s *Server) bringIn(ctx context.Context, c caller, ch string, setup api.Cha
 			return nil, nil
 		}
 	}
-	alone := len(setup.Agents) == 1 && len(s.ch.Agents(ch)) == 0
+	first := len(s.ch.Agents(ch)) == 0
 	ctx, cancel := context.WithTimeout(ctx, 60*time.Second)
 	defer cancel()
-	for _, a := range setup.Agents {
+	for i, a := range setup.Agents {
 		said := a.On != nil
-		if !said && alone {
+		lead := first && i == 0
+		if !said && lead {
 			a.On = makerOn(c)
 		}
 		err := s.memberNode(&a)
@@ -642,7 +643,7 @@ func (s *Server) bringIn(ctx context.Context, c caller, ch string, setup api.Cha
 			s.notIn(c, ch, a, err)
 			continue
 		}
-		if !said && !alone {
+		if !said && !lead {
 			call = append(call, id)
 		}
 	}
