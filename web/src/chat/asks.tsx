@@ -198,7 +198,7 @@ function Decide({ a, cwd, busy, wait, send }: { a: Ask; cwd: string; busy: boole
         mono={a.kind === "permission"}
         open={open}
         setOpen={setOpen}
-        // A step asked with the agent's reason (POST …/approval, session/approval.go): said under
+        // A step asked with the agent's reason (POST …/confirm, session/approval.go): said under
         // it, before the keys, not only in its details, so the one asked sees why.
         extra={a.kind === "permission" && a.description ? <p className="m-0 text-xs text-ink-3 [overflow-wrap:anywhere]">{a.description}</p> : undefined}
         keys={

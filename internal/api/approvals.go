@@ -5,7 +5,7 @@ package api
 // notifications are, and a page lists. Kind says what it is and how it is answered:
 //
 //   - "step": a session's agent asks to run a step (Ask, kind permission: in manual mode, or the
-//     one step of POST internal/sessions/<id>/approval, its reason in Ask.Description), or to be
+//     one step of POST internal/sessions/<id>/confirm, its reason in Ask.Description), or to be
 //     put in manual mode (Ask kind manual, the route kept one version). Answered as the session's
 //     ask is, by its card (POST internal/button {id: Ask.Card.id, option}).
 //

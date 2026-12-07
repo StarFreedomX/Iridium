@@ -559,7 +559,7 @@ type ManualAsk struct {
 	Steps  int    `json:"steps,omitempty"`
 }
 
-// ApprovalAsk is POST internal/sessions/{id}/approval: Claude, a step its auto mode denied, is
+// ApprovalAsk is POST internal/sessions/{id}/confirm: Claude, a step its auto mode denied, is
 // put in manual mode for that step alone, Reason shown with it to the person asked.
 type ApprovalAsk struct {
 	Reason string `json:"reason"`
