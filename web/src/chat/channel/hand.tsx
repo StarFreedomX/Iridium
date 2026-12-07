@@ -4,9 +4,10 @@
 // raised a little where it lies in the fan, drawn in its full colour, ticked; several may be. The
 // composer's send takes them (takePicks): with words, one message.create that brings them in first
 // (docs/satori.md "_data.members"); with none, each invited as the + panel does (inviteOnly). The
-// last card is the + panel's (its top, pressAdd) and the roles' page (its foot). A new machine with
-// no role: a card for each agent detected that a role would run (Claude Code, Codex), its default
-// model, laid out only, kept nowhere.
+// last card is the + panel's (its top, pressAdd) and the roles' page (its foot). Fewer than three
+// roles (a new machine has none): a card for each other kind of agent detected (Claude Code, Codex,
+// pi, dsh), its default model, laid out only, kept nowhere, till there are three (kumo, 2026-12-07:
+// two too few, the cards too small, no "·" on them).
 import { useQuery } from "../../api/query";
 import { Check, Plus } from "lucide-react";
 import { useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties } from "react";
@@ -16,7 +17,7 @@ import { queryClient } from "../../api/client";
 import { agentsQ } from "../../data";
 import { useHueNumbers } from "../../hues";
 import { t, useLang } from "../../i18n";
-import { roleLine, useRoles } from "../../roles";
+import { roleModel, useRoles } from "../../roles";
 import { openManage } from "../../route";
 import { errText, toast } from "../../toast";
 import { agentName, cn, Logo, PHONE, useMedia } from "../../ui";
@@ -97,18 +98,25 @@ export function sentWith(ch: string, cards: Card[], sent: Promise<unknown>) {
   sent.catch(() => undeal(ch));
 }
 
-/** The kinds a new machine's cards are of, the first two it has. */
+/** The kinds a hand is made up with, in this order. */
 const FIRST_KINDS: Agent[] = ["claude", "codex", "pi", "dsh"];
 
-/** The cards: the roles kept; none, a card for each of the first two kinds detected. */
+/** The fewest cards a hand has, as far as the agents detected go. */
+const LEAST = 3;
+
+/** The cards: the roles kept; fewer than LEAST, a card for each kind detected that no role runs,
+ *  till there are LEAST. */
 function useCards(): Card[] {
   const roles = useRoles();
   const info = useQuery(agentsQ).data;
-  if (roles.length) return roles.map((r) => ({ key: `role:${r.id}`, name: r.name, agent: r.agent, avatar: r.avatar, role: r, body: { role: r.id } }));
+  const out: Card[] = roles.map((r) => ({ key: `role:${r.id}`, name: r.name, agent: r.agent, avatar: r.avatar, role: r, body: { role: r.id } }));
   const has = new Set((info ?? []).filter((a) => !a.missing).map((a) => a.agent));
-  return FIRST_KINDS.filter((k) => has.has(k))
-    .slice(0, 2)
-    .map((k) => ({ key: `kind:${k}`, name: (info ?? []).find((a) => a.agent === k)?.name || agentName(k), agent: k, body: { agent: k } }));
+  const run = new Set(roles.map((r) => r.agent));
+  for (const k of FIRST_KINDS) {
+    if (out.length >= LEAST) break;
+    if (has.has(k) && !run.has(k)) out.push({ key: `kind:${k}`, name: (info ?? []).find((a) => a.agent === k)?.name || agentName(k), agent: k, body: { agent: k } });
+  }
+  return out;
 }
 
 /** The hand, over the composer (bottom: its height), while show; it fades as it goes. */
@@ -135,7 +143,7 @@ export function Hand({ channel, show: blank, bottom }: { channel: string; show: 
   }, [there]);
   if (!there) return null;
   const n = cards.length; // the + card is the n-th
-  const cw = phone ? 88 : 104;
+  const cw = phone ? 120 : 152;
   // One card's step along the fan: as far apart as fits, never wider than a card less its edge.
   const pitch = Math.max(30, Math.min(cw - 16, (w - cw - 48) / Math.max(1, n)));
   // Each card's turn and drop, by how far it is from the middle (the + card the fan's last).
@@ -149,14 +157,14 @@ export function Hand({ channel, show: blank, bottom }: { channel: string; show: 
     <div
       ref={box}
       onTransitionEnd={(e) => e.target === e.currentTarget && !show && setThere(false)}
-      className={cn("pointer-events-none absolute inset-x-0 top-0 z-1 flex flex-col items-center justify-center transition-opacity duration-(--dur-3) ease-(--ease-out)", !show && "opacity-0")}
+      className={cn("pointer-events-none absolute inset-x-0 top-0 z-1 flex flex-col items-center justify-center pb-[8vh] transition-opacity duration-(--dur-3) ease-(--ease-out)", !show && "opacity-0")}
       style={{ bottom }}
     >
       {/* Only the I and the r in the page's ink (kumo, 2026-12-07: in every language as written). */}
-      <p className="m-0 mb-1 px-4 text-center text-[calc(15px*var(--s))] tracking-[0.02em] text-ink-4">
+      <p className={cn("m-0 px-4 text-center tracking-[0.01em] text-ink-4", phone ? "mb-2 text-[calc(19px*var(--s))]" : "mb-10 text-[calc(26px*var(--s))]")}>
         <b className="font-bold text-ink">I</b>nvite any harness, <b className="font-bold text-ink">r</b>un anywhere.
       </p>
-      <div className={cn("pointer-events-auto flex w-full items-end", phone ? "no-bar justify-start gap-2 overflow-x-auto px-4 pt-7 pb-6" : "justify-center pt-9 pb-8")} style={{ minHeight: phone ? 180 : 200 }}>
+      <div className={cn("pointer-events-auto flex w-full items-end", phone ? "no-bar justify-start gap-2 overflow-x-auto px-4 pt-7 pb-6" : "justify-center pt-9 pb-8")} style={{ minHeight: phone ? 230 : 290 }}>
         {cards.map((c, i) => (
           <CardKey key={c.key} c={c} hue={hues.get(c.key) ?? 250} on={picked.some((x) => x.key === c.key)} style={at(i)} phone={phone} press={() => show && toggle(channel, c)} />
         ))}
@@ -173,7 +181,8 @@ const FANNED = "[transform:rotate(var(--r,0deg))_translateY(calc(var(--y,0px)-va
  *  on the paper with its colour washed in at the top; picked, its colour whole, raised, ticked. */
 function CardKey({ c, hue, on, style, phone, press }: { c: Card; hue: number; on: boolean; style: CSSProperties; phone: boolean; press: () => void }) {
   const models = useQuery(choicesQ(c.agent, HERE)).data;
-  const line = c.role ? roleLine(c.role, models?.models) : [agentName(c.agent), draftDefault(models).def?.name].filter(Boolean).join(" · ");
+  // What runs it, a line each: the agent, its model; no "·" between (kumo, 2026-12-07).
+  const model = c.role ? roleModel(c.role, models?.models) : (draftDefault(models).def?.name ?? "");
   const intro = c.role?.persona?.split("\n").find((l) => l.trim())?.replace(/^#+\s*/, "") ?? "";
   // Mixed in sRGB: in OKLCH the paper's hue (0) would pull the wash toward red.
   const tint = `oklch(0.62 0.14 ${hue})`;
@@ -184,22 +193,26 @@ function CardKey({ c, hue, on, style, phone, press }: { c: Card; hue: number; on
       onClick={press}
       style={{ ...style, ...(on ? { backgroundImage: `linear-gradient(160deg, oklch(0.62 0.14 ${hue}), oklch(0.44 0.12 ${hue}))` } : { backgroundImage: `linear-gradient(180deg, color-mix(in srgb, ${tint} 22%, var(--paper)) 0 42%, var(--paper) 42%)` }) }}
       className={cn(
-        "relative flex shrink-0 flex-col rounded-[13px] p-2.5 text-left outline-none select-none focus-visible:ring-2 focus-visible:ring-ink/30",
-        phone ? "h-31 w-22" : "h-34 w-26",
+        "relative flex shrink-0 flex-col rounded-[16px] p-3.5 text-left outline-none select-none focus-visible:ring-2 focus-visible:ring-ink/30",
+        phone ? "h-42 w-30" : "h-52 w-38",
         FANNED,
         on ? "text-[#fff] shadow-[0_10px_22px_rgba(0,0,0,0.28)] [--lift:16px]" : "bg-paper text-ink shadow-[0_3px_10px_rgba(0,0,0,0.12),0_0_0_0.5px_var(--edge)] [--lift:0px] hover:[--lift:8px]",
         on ? "z-3" : "hover:z-2",
       )}
     >
-      <span className={cn("absolute top-2 right-2 grid size-4 place-items-center rounded-full bg-[#fff] text-[#111] transition-opacity duration-(--dur-1)", on ? "opacity-100" : "opacity-0")}>
-        <Check size={10} strokeWidth={3} />
+      <span className={cn("absolute top-3 right-3 grid size-5 place-items-center rounded-full bg-[#fff] text-[#111] transition-opacity duration-(--dur-1)", on ? "opacity-100" : "opacity-0")}>
+        <Check size={12} strokeWidth={3} />
       </span>
-      <span className="mb-auto grid size-9 place-items-center overflow-hidden rounded-full bg-paper text-ink shadow-[0_0_0_0.5px_var(--edge)]">
-        {c.avatar ? <img src={c.avatar} alt="" draggable={false} className="size-full object-cover" /> : <Logo agent={c.agent} size={20} />}
+      <span className={cn("mb-auto grid place-items-center overflow-hidden rounded-full bg-paper text-ink shadow-[0_0_0_0.5px_var(--edge)]", phone ? "size-12" : "size-14")}>
+        {c.avatar ? <img src={c.avatar} alt="" draggable={false} className="size-full object-cover" /> : <Logo agent={c.agent} size={phone ? 26 : 30} />}
       </span>
-      <span className={cn("block truncate text-[12.5px] leading-4 font-semibold", on ? "text-[#fff]" : "text-ink")}>{c.name}</span>
-      <small className={cn("block truncate text-[10px] leading-3.5", on ? "text-[#ffffffd9]" : "text-ink-3")}>{line}</small>
-      <small className={cn("block truncate text-[10px] leading-3.5", on ? "text-[#ffffffb3]" : "text-ink-4")}>{intro || " "}</small>
+      <span className={cn("block truncate text-[15px] leading-5 font-semibold", on ? "text-[#fff]" : "text-ink")}>{c.name}</span>
+      <small className={cn("mt-0.5 flex min-w-0 items-center gap-1 text-[11.5px] leading-4", on ? "text-[#ffffffd9]" : "text-ink-3")}>
+        <Logo agent={c.agent} size={11} className="shrink-0" />
+        <span className="truncate">{agentName(c.agent)}</span>
+      </small>
+      <small className={cn("block min-h-4 truncate text-[11.5px] leading-4", on ? "text-[#ffffffd9]" : "text-ink-3")}>{model}</small>
+      <small className={cn("mt-1 block truncate text-[11px] leading-4", on ? "text-[#ffffffb3]" : "text-ink-4")}>{intro || " "}</small>
     </button>
   );
 }
@@ -207,11 +220,11 @@ function CardKey({ c, hue, on, style, phone, press }: { c: Card; hue: number; on
 /** The last card: most of it the + panel's key (as the bar's +), its foot the roles' page. */
 function MoreCard({ style, phone, channel }: { style: CSSProperties; phone: boolean; channel: string }) {
   return (
-    <div style={style} className={cn("relative flex shrink-0 flex-col overflow-hidden rounded-[13px] bg-fill text-ink-3", phone ? "h-31 w-22" : "h-34 w-26", FANNED)}>
+    <div style={style} className={cn("relative flex shrink-0 flex-col overflow-hidden rounded-[16px] bg-fill text-ink-3", phone ? "h-42 w-30" : "h-52 w-38", FANNED)}>
       <button type="button" aria-label={t("hand.add")} onClick={() => pressAdd(channel)} className="g-press grid flex-1 place-items-center outline-none hover:text-ink">
-        <Plus size={26} strokeWidth={1.5} />
+        <Plus size={34} strokeWidth={1.4} />
       </button>
-      <button type="button" onClick={() => openManage("roles")} className="g-press h-7 shrink-0 border-t border-edge text-[10px] whitespace-nowrap outline-none hover:text-ink">
+      <button type="button" onClick={() => openManage("roles")} className="g-press h-9 shrink-0 border-t border-edge text-[12px] whitespace-nowrap outline-none hover:text-ink">
         {t("hand.edit")}
       </button>
     </div>
