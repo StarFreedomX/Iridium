@@ -332,8 +332,13 @@ func (s *Server) forwardTo(ctx context.Context, c caller, app, method string, bo
 	if c.session != "" && method == "message.create" {
 		body = withData(body, "seen", s.remoteRead(c.session, app, ch.ChannelID))
 	}
-	body = nodeIDs{app: app, self: s.linkc.Self(id)}.there(body)
-	raw, err := s.linkc.Call(ctx, id, s.linkLogin(c), method, body)
+	as := s.linkLogin(c)
+	n := nodeIDs{app: app, self: s.linkc.Self(id), me: as.ID}
+	if as.ID == gate.HostID {
+		n.me = "" // that Iridium's own host is "local" too
+	}
+	body = n.there(body)
+	raw, err := s.linkc.Call(ctx, id, as, method, body)
 	if errors.Is(err, serverlink.ErrOffline) {
 		return nil, fmt.Errorf("%w: %s", errOffline, s.Tag(app))
 	}
@@ -350,7 +355,7 @@ func (s *Server) forwardTo(ctx context.Context, c caller, app, method string, bo
 	if err != nil {
 		return nil, err
 	}
-	out := s.fromNode(app, s.linkc.Self(id), method, raw)
+	out := s.fromNode(n, method, raw)
 	if method == "message.create" {
 		s.wakeSent(c, app, ch.ChannelID, ch.Content, out)
 	}
@@ -449,7 +454,7 @@ func (s *Server) linkLogin(c caller) serverlink.Login {
 	}
 	if c.session != "" {
 		as.ID = store.AgentMember(c.session)
-		as.Name = cmp.Or(s.ch.Name(c.session), s.ch.Display(c.session), "agent")
+		as.Name = s.linkAgentName(c.session)
 		as.FaceVersion, as.Face = "", nil
 		if st, err := s.ss.State(c.session); err == nil {
 			as.Agent = st.Agent
@@ -461,19 +466,23 @@ func (s *Server) linkLogin(c caller) serverlink.Login {
 	return as
 }
 
+// linkAgentName is the name session's agent goes by at another Iridium: its login's there.
+func (s *Server) linkAgentName(session string) string {
+	return cmp.Or(s.ch.Name(session), s.ch.Display(session), "agent")
+}
+
 // fromNode is raw, what Iridium app answered to method (or an event of its, "event"), its ids
 // made this one's (docs/link.md "重新设计"): its channels and groups "<app>/<id>", its users
 // "<app>/<id>" but this one's own (self/<login>: <login>), its file links "ir:<app>/<id>", its
 // faces read here (nodeFaceURL);
 // folders, and the group of what is in none, left out.
-func (s *Server) fromNode(app, self, method string, raw json.RawMessage) json.RawMessage {
+func (s *Server) fromNode(n nodeIDs, method string, raw json.RawMessage) json.RawMessage {
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.UseNumber()
 	var v any
 	if dec.Decode(&v) != nil {
 		return raw
 	}
-	n := nodeIDs{app: app, self: self}
 	switch method {
 	case "channel.get":
 		v = n.channel(v)
@@ -507,8 +516,10 @@ func (s *Server) fromNode(app, self, method string, raw json.RawMessage) json.Ra
 	return out
 }
 
-// nodeIDs makes ids of Iridium app this one's (fromNode); self: this one's app there.
-type nodeIDs struct{ app, self string }
+// nodeIDs makes ids of Iridium app this one's (fromNode); self: this one's app there; me: the
+// login there an answer is to, which that Iridium writes as it is (its own login, self_id, as an
+// app sees it: message.create's author, guild.member.list's own), not "<self>/<login>".
+type nodeIDs struct{ app, self, me string }
 
 // there is a call's body with the users it names (its words' <at id/>, user_id) as Iridium app
 // names them (user, the other way): one of its own "<app>/<id>" as <id>, one of this one's as
@@ -556,6 +567,9 @@ func (n nodeIDs) there(body []byte) []byte {
 // user is user id there as it is here: this one's own login back as it is here (own), else
 // "<app>/<id>".
 func (n nodeIDs) user(id string) (here string, own bool) {
+	if n.me != "" && id == n.me {
+		return id, true
+	}
 	if n.self != "" {
 		if mine, ok := strings.CutPrefix(id, n.self+"/"); ok {
 			return mine, true
@@ -849,7 +863,7 @@ func (s *Server) remoteEvent(app string, ev satori.Event) {
 		return
 	}
 	var here satori.Event
-	if json.Unmarshal(s.fromNode(app, self, "event", raw), &here) != nil || here.Channel == nil {
+	if json.Unmarshal(s.fromNode(nodeIDs{app: app, self: self}, "event", raw), &here) != nil || here.Channel == nil {
 		return
 	}
 	ch := here.Channel.ID
@@ -985,7 +999,7 @@ func (s *Server) wakeThere(app string, ch *satori.Channel, seq int64, said, from
 		}
 		woken = append(woken, sid)
 		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
-		_, err := s.relay.DeliverThere(ctx, relay.There{Channel: ch.ID, Name: cmp.Or(ch.Name, s.channelName(ch.ID)), Ir: s.Tag(app), To: sid,
+		_, err := s.relay.DeliverThere(ctx, relay.There{Channel: ch.ID, Name: cmp.Or(ch.Name, s.channelName(ch.ID)), Ir: s.Tag(app), To: sid, Self: s.linkAgentName(sid),
 			Seq: seq, Author: o.Name, From: from, Said: said, Src: src, Origin: &o, Payer: payer})
 		cancel()
 		if err != nil {

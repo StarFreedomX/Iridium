@@ -6,6 +6,7 @@
 package satori
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -348,6 +349,11 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		ls := s.logins(c.App, nil)
 		if c.Only {
 			ls = slices.DeleteFunc(ls, func(l Login) bool { return l.User == nil || l.User.ID != c.Login })
+			// One no app here lists: an agent's ir in a turn of a linked Iridium's person (that
+			// Iridium's app, the person's login there), who speaks as it all the same (speaker).
+			if len(ls) == 0 && c.Login != "" {
+				ls = []Login{loginOf(c.App, LoginInfo{ID: c.Login, Name: cmp.Or(c.LoginName, c.Login)}, 1, true)}
+			}
 		}
 		reply(w, http.StatusOK, Meta{Logins: ls, ProxyURLs: []string{}})
 		return

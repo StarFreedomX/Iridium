@@ -177,8 +177,16 @@ func TestLinkRemoteChannels(t *testing.T) {
 	b.want(200, "web", "GET", "/v1/internal/me", nil, &me)
 	var sent []satori.Message
 	b.wantSat(200, "web", "message.create", map[string]any{"channel_id": here, "content": "hi from B"}, &sent)
-	if len(sent) != 1 || sent[0].ID == "" {
+	// Its author as message.list has it: B's own person, by its id here.
+	if len(sent) != 1 || sent[0].ID == "" || sent[0].User == nil || sent[0].User.ID != me.ID || sent[0].User.XData != nil {
 		t.Fatalf("sent: %+v", sent)
+	}
+	// The channel's members by the channel alone, as the page asks: there, B's person its own.
+	var gm satori.List[satori.GuildMember]
+	b.wantSat(200, "web", "guild.member.list", map[string]any{"_data": map[string]any{"channel_id": here}}, &gm)
+	if !slices.ContainsFunc(gm.Data, func(x satori.GuildMember) bool { return x.User != nil && x.User.ID == me.ID }) ||
+		slices.ContainsFunc(gm.Data, func(x satori.GuildMember) bool { return x.User != nil && x.User.ID == node+"/"+me.ID }) {
+		t.Fatalf("members by the channel: %+v", gm.Data)
 	}
 	said := func(ch, text string) channel.Message {
 		t.Helper()
@@ -596,9 +604,16 @@ func TestLinkRemoteWake(t *testing.T) {
 	if got, _ := b.s.ch.List(node+"/"+room, 0, -1, 100); len(got) != 0 {
 		t.Fatalf("written at B: %+v", got)
 	}
-	// Given as a message of that channel, on that Iridium.
-	if in := b.givenWith(agent, "wake up"); !strings.Contains(in, node+"/"+room) || !strings.Contains(in, `ir="`+b.s.Tag(node)+`"`) {
+	// Given as a message of that channel, on that Iridium; it named by its name there.
+	if in := b.givenWith(agent, "wake up"); !strings.Contains(in, node+"/"+room) || !strings.Contains(in, `ir="`+b.s.Tag(node)+`"`) ||
+		!strings.Contains(in, `<at name="`+b.s.linkAgentName(agent)+`"/> wake up`) {
 		t.Fatalf("given: %s", in)
+	}
+	// Its ir speaks as the turn's login, A's person, though no app here lists it (meta).
+	var mt satori.Meta
+	b.do("agent-in:"+agent, "POST", "/v1/meta", map[string]any{}, &mt)
+	if len(mt.Logins) != 1 || mt.Logins[0].User == nil || mt.Logins[0].User.ID != a.s.meID() {
+		t.Fatalf("meta of its ir: %+v", mt)
 	}
 	// Its use counted to a person here: the one who allowed A, never A's login.
 	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(30 * time.Millisecond) {

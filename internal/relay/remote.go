@@ -32,10 +32,11 @@ type Remoter interface {
 // (by name; From its user ID here), Said its words (Satori's content), to the agent of session
 // To. Src: who it is from, as sessions.Sessions.SendAs takes it; Origin: whose the turn it begins
 // is. Payer: whom here its turn is counted to where Origin is no one here (that Iridium's person:
-// the one who linked it, payable, else as payerOf); nil, Origin.
+// the one who linked it, payable, else as payerOf); nil, Origin. Self: the name the agent goes by
+// there (its login's), what the words that name it call it.
 type There struct {
 	Channel, Name, Ir string
-	To                string
+	To, Self          string
 	Seq               int64
 	Author, From      string
 	Said              string
@@ -51,7 +52,7 @@ type There struct {
 func (r *Relay) DeliverThere(ctx context.Context, d There) (bool, error) {
 	to := d.To
 	defer r.Chain.lock(to)()
-	self := cmp.Or(r.host.ChannelName(to), "agent")
+	self := cmp.Or(d.Self, "agent")
 	t := tableOf([]assemble.Member{{Name: d.Author, ID: d.From}, {Name: self, ID: store.AgentMember(to)}})
 	call := assemble.Msg{Seq: d.Seq, Author: d.Author, From: d.From, Body: agentWords(satori.ForwardWords(d.Said), true, t)}
 	var evs []string

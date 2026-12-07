@@ -25,27 +25,41 @@ type Remotes interface {
 	RemoteGuilds(ctx context.Context, c Caller) []Guild
 }
 
-// remoteOf is the node a call's body names (channel_id or guild_id "<node>/<id>"), and the body
-// with it taken off; ok false: it names none.
+// remoteOf is the node a call's body names (channel_id, guild_id, or _data.channel_id: the channel
+// of guild.member.*, "<node>/<id>"), and the body with it taken off; ok false: it names none.
 func remoteOf(body []byte) (node string, out []byte, ok bool, err error) {
 	var m map[string]json.RawMessage
 	if len(strings.TrimSpace(string(body))) == 0 || json.Unmarshal(body, &m) != nil {
 		return "", body, false, nil
 	}
-	for _, k := range []string{"channel_id", "guild_id"} {
+	cut := func(m map[string]json.RawMessage, k, name string) error {
 		var id string
 		if json.Unmarshal(m[k], &id) != nil || strings.HasPrefix(id, FolderPrefix) {
-			continue
+			return nil
 		}
 		n, rest, cut := strings.Cut(id, "/")
 		if !cut {
-			continue
+			return nil
 		}
 		if n == "" || rest == "" || node != "" && n != node {
-			return "", nil, false, bad(k + ": <node>/<id>, of one node")
+			return bad(name + ": <node>/<id>, of one node")
 		}
 		node = n
 		m[k], _ = json.Marshal(rest)
+		return nil
+	}
+	for _, k := range []string{"channel_id", "guild_id"} {
+		if err := cut(m, k, k); err != nil {
+			return "", nil, false, err
+		}
+	}
+	// The page asks a channel's members by the channel alone (guild.member.list {_data: {channel_id}}).
+	var d map[string]json.RawMessage
+	if raw, has := m["_data"]; has && json.Unmarshal(raw, &d) == nil && d != nil {
+		if err := cut(d, "channel_id", "_data.channel_id"); err != nil {
+			return "", nil, false, err
+		}
+		m["_data"], _ = json.Marshal(d)
 	}
 	if node == "" {
 		return "", body, false, nil
