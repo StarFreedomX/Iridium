@@ -193,9 +193,9 @@ func mergeLocal(tx *sql.Tx, rep *MergeReport, owner, ownerName string) error {
 	if err := exec("inputs.terminal (owner)", false, `UPDATE inputs SET terminal = ? WHERE terminal = ?`, owner, hostID); err != nil {
 		return err
 	}
-	// Usage: the turns the host began, the owner's (which of them Iridium's relays began, the
-	// rows do not say); those Iridium's own lines began, system's.
-	if err := exec("usage.terminal (system)", false, `UPDATE usage SET terminal = ? WHERE terminal = ?`, systemID, oldIridium); err != nil {
+	// Usage: a turn Iridium began is a person's (kumo, 2026-12-07), as repayIridium finds it; the
+	// rest the host began, the owner's.
+	if err := repayIridium(tx, rep, owner); err != nil {
 		return err
 	}
 	for _, t := range []string{"usage", "openers", "secret_uses"} {
@@ -245,7 +245,7 @@ func (s *Store) LocalLeft() (map[string]int64, error) {
 		{"channel_messages.origin", `SELECT COUNT(*) FROM channel_messages WHERE origin = 'local'`},
 		{"channels.creator", `SELECT COUNT(*) FROM channels WHERE creator = 'local' OR named_by = 'local'`},
 		{"inputs.terminal", `SELECT COUNT(*) FROM inputs WHERE terminal IN ('local', 'Iridium')`},
-		{"usage.terminal", `SELECT COUNT(*) FROM usage WHERE terminal IN ('local', 'Iridium')`},
+		{"usage.terminal", `SELECT COUNT(*) FROM usage WHERE terminal IN ('local', 'Iridium', 'system')`},
 		{"openers.terminal", `SELECT COUNT(*) FROM openers WHERE terminal = 'local'`},
 		{"permissions", `SELECT COUNT(*) FROM permissions WHERE terminal = 'local' OR instr(rules, '"by":"local"') > 0`},
 		{"inputs.login (another side's)", `SELECT COUNT(*) FROM inputs WHERE login = 'local'`},
@@ -260,4 +260,156 @@ func (s *Store) LocalLeft() (map[string]int64, error) {
 		}
 	}
 	return out, nil
+}
+
+// repayIridium counts each usage row a turn Iridium began wrote to a person, as session.payer
+// does now (kumo, 2026-12-07). The turn's input is the last one given to its session before the
+// row. It is Iridium's if the input is one of Iridium's own (inputs.terminal system, by now), or
+// the message it was given for is a line of Iridium's (a greeting, a wake-up: written as from the
+// one who invited it before 0.2.115). Such a row is counted to: for an agent's words passed on,
+// the person whose run it was (the message's origin); the newest person's message of that channel
+// after what the session was given there before; else, as it was, a person's row; else its
+// session's opener; else the owner. A row of the host's whose turn a person's input began is left
+// (the owner's).
+func repayIridium(tx *sql.Tx, rep *MergeReport, owner string) error {
+	type row struct {
+		id       int64
+		terminal string
+		session  string
+		at       int64
+	}
+	rs, err := tx.Query(`SELECT id, terminal, session, at FROM usage ORDER BY session, at, id`)
+	if err != nil {
+		return fmt.Errorf("usage: %w", err)
+	}
+	var rows []row
+	for rs.Next() {
+		var r row
+		if err := rs.Scan(&r.id, &r.terminal, &r.session, &r.at); err != nil {
+			rs.Close()
+			return fmt.Errorf("usage: %w", err)
+		}
+		rows = append(rows, r)
+	}
+	rs.Close()
+	if err := rs.Err(); err != nil {
+		return fmt.Errorf("usage: %w", err)
+	}
+	// Each session's inputs, in the order they were given.
+	type given struct {
+		id, terminal, tag string
+		at                int64
+	}
+	ins := map[string][]given{}
+	is, err := tx.Query(`SELECT id, session, terminal, tag, COALESCE(sent_at, created_at) AS t FROM inputs ORDER BY session, t, rowid`)
+	if err != nil {
+		return fmt.Errorf("inputs: %w", err)
+	}
+	for is.Next() {
+		var g given
+		var session string
+		if err := is.Scan(&g.id, &session, &g.terminal, &g.tag, &g.at); err != nil {
+			is.Close()
+			return fmt.Errorf("inputs: %w", err)
+		}
+		ins[session] = append(ins[session], g)
+	}
+	is.Close()
+	if err := is.Err(); err != nil {
+		return fmt.Errorf("inputs: %w", err)
+	}
+	// began is the input that began the turn session wrote a row of at at, after its row before
+	// at after: the first given between them; none, the last given before (a turn its agent
+	// began itself goes on from it).
+	began := func(session string, after, at int64) (g given) {
+		for _, x := range ins[session] {
+			if x.at > at {
+				break
+			}
+			if x.at > after {
+				return x
+			}
+			g = x
+		}
+		return g
+	}
+	// person is who author (a message's) is, as usage counts: the host's, the owner; none for
+	// Iridium's, an agent's, a script's.
+	person := func(author string) string {
+		switch {
+		case author == hostID:
+			return owner
+		case author == "" || author == systemID || author == noteUser || author == oldIridium || strings.Contains(author, ":"):
+			return ""
+		}
+		return author
+	}
+	var last row
+	for _, r := range rows {
+		after := int64(-1)
+		if last.session == r.session {
+			after = last.at
+		}
+		last = r
+		hosts := r.terminal == hostID || r.terminal == oldIridium || r.terminal == systemID
+		g := began(r.session, after, r.at)
+		input, terminal, tag := g.id, g.terminal, g.tag
+		own := terminal == systemID || terminal == oldIridium
+		var ch, author, origin string
+		var seq int64
+		if input != "" && tx.QueryRow(`SELECT i.channel, i.seq, m.author, m.origin FROM injections i
+				JOIN channel_messages m ON m.channel = i.channel AND m.seq = i.seq WHERE i.session = ? AND i.input = ? AND i.channel != ''`,
+			r.session, input).Scan(&ch, &seq, &author, &origin) != nil {
+			ch = ""
+		}
+		called := ch != "" && person(author) == "" && !strings.HasPrefix(author, "agent:")
+		if !own && !called && (!hosts || r.terminal == hostID && input != "") {
+			continue // a person's turn: theirs (the host's, the owner's)
+		}
+		who := ""
+		if ch != "" {
+			if strings.HasPrefix(tag, "@") {
+				who = person(origin)
+			}
+			if who == "" {
+				var before int64
+				_ = tx.QueryRow(`SELECT COALESCE(MAX(seq), 0) FROM injections WHERE session = ? AND channel = ? AND seq < ?`, r.session, ch, seq).Scan(&before)
+				ms, err := tx.Query(`SELECT author FROM channel_messages WHERE channel = ? AND seq > ? AND seq <= ? AND kind = 'user'
+						ORDER BY seq DESC`, ch, before, seq)
+				if err != nil {
+					return fmt.Errorf("usage: %w", err)
+				}
+				for ms.Next() && who == "" {
+					var a string
+					if ms.Scan(&a) == nil {
+						who = person(a)
+					}
+				}
+				ms.Close()
+			}
+		}
+		if who == "" && !hosts {
+			continue // as it was: whose turn it joined, who invited it
+		}
+		if who == "" {
+			var op string
+			_ = tx.QueryRow(`SELECT terminal FROM openers WHERE session = ?`, r.session).Scan(&op)
+			who = person(op)
+		}
+		if who == "" {
+			who = owner
+		}
+		if who == r.terminal {
+			continue
+		}
+		via := ""
+		if app, _, ok := strings.Cut(who, "/"); ok {
+			via = app
+		}
+		if _, err := tx.Exec(`UPDATE usage SET terminal = ?, via = ? WHERE id = ?`, who, via, r.id); err != nil {
+			return fmt.Errorf("usage: %w", err)
+		}
+		rep.Changed["usage.terminal (payer)"]++
+	}
+	return nil
 }
