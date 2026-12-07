@@ -110,16 +110,16 @@ function leave() {
 
 export const route = () => current;
 
-/** Where the usage was asked for: a session's at another computer (machine, an executor's app
- *  ID), or where a session runs (session: another Iridium's, asked of it, as its quota is); none,
+/** Where the usage was asked for: where the turns ran (node: an Iridium's ID; a computer's, for a
+ *  session of before 2026-12-04), or where a session runs (session: another Iridium's, asked of it, as its quota is); none,
  *  everyone's here. */
-export type UsageAt = { machine?: string; session?: string };
+export type UsageAt = { node?: string; session?: string };
 const EVERYONE: UsageAt = {};
 let usageAt = EVERYONE;
 const atSubs = new Set<() => void>();
 export const setUsageAt = (at: UsageAt = EVERYONE) => {
-  const next = at.session ? { session: at.session } : at.machine ? { machine: at.machine } : EVERYONE;
-  if (next.session === usageAt.session && next.machine === usageAt.machine) return;
+  const next = at.session ? { session: at.session } : at.node ? { node: at.node } : EVERYONE;
+  if (next.session === usageAt.session && next.node === usageAt.node) return;
   usageAt = next;
   atSubs.forEach((f) => f());
 };
@@ -141,7 +141,7 @@ export const over = (r: Route) => r.name === "settings" || r.name === "manage" |
 
 /** The part of 管理 where a need waits: credentials', apps', computers', else the accounts'. */
 export const needTab = (kind: string): ManageTab =>
-  kind.startsWith("secret_") ? "secrets" : kind.startsWith("app_") || kind === "login_join" ? "apps" : kind === "machine_grant" ? "computers" : "accounts";
+  kind.startsWith("secret_") ? "secrets" : kind.startsWith("app_") || kind === "login_join" ? "apps" : kind === "computer_grant" ? "computers" : "accounts";
 
 /** 管理 at tab: a window over the page; going from one part to another is no step of its own. */
 export function openManage(tab: ManageTab = "accounts") {

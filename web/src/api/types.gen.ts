@@ -185,16 +185,18 @@ export interface Session {
    */
   createdAt?: number /* int64 */;
   /**
-   * Machine: the executor it runs at (its terminal ID; docs/exec.md), empty for this machine.
-   * Offline: that executor is not connected now.
+   * Node: the Iridium it is on (docs/node.md "接口"): "" this one; another, linked here (its app's
+   * ID; docs/link.md "会话接口"): its Cwd is a folder there, none here, and Offline: that
+   * Iridium is not connected now.
    */
-  machine?: string;
-  offline?: boolean;
+  node?: string;
   /**
-   * Iridium: another Iridium runs it (that one, an app here; docs/link.md "会话接口"): its Cwd is
-   * a folder there, none here; Offline, that Iridium is not connected now.
+   * Computer: the computer its folder is at (an app's ID; docs/node.md "接口"), "" this node's:
+   * a channel made in a folder there, or a session of before 2026-12-04 run at that computer's
+   * executor (docs/exec.md). Offline: that computer is not connected now.
    */
-  iridium?: string;
+  computer?: string;
+  offline?: boolean;
   /**
    * Loose: a dsh session at another machine in none of DSH Desktop's workspaces there (its 未分组):
    * in no group, and not listed unless Own or hung under its launcher.
@@ -606,9 +608,13 @@ export interface NewSession {
    */
   caller?: string;
   /**
-   * Machine: the computer the folder of a channel with no agent is at (a terminal ID or name;
-   * docs/exec.md); empty, or "host": here. Cwd is then a path there. With an agent: refused,
-   * agents run on Iridium's own computer.
+   * Node: the Iridium that runs it, by its name or ID (GET internal/nodes): "" this one. Only
+   * this one starts a session here; another's agent joins a channel (NewMember.Node).
+   */
+  node?: string;
+  /**
+   * Machine: deprecated (before 0.3), the computer Cwd is at apart from it; write Cwd as
+   * 名字:路径.
    */
   machine?: string;
   /**
@@ -888,13 +894,6 @@ export interface App {
    */
   computer?: Computer;
   /**
-   * OnHost, HostHome: a computer whose executor says (in its hello) it is on Iridium's own
-   * machine; and that its home is Iridium's home folder, so it runs as Iridium's OS user (or one
-   * sharing that home). As it says them: not proof. Not known of an app that is no computer.
-   */
-  onHost?: boolean;
-  hostHome?: boolean;
-  /**
    * Owner: whose computer it is, the login of ir_web that allowed its pairing (or set it later,
    * PUT /v1/internal/apps/{id}/owner); one there before 2026-11-30, the first login's; nil for one
    * paired at the host since, and for any app not a computer.
@@ -915,6 +914,18 @@ export interface AppOwner {
 export interface SetOwner {
   login?: string;
   clear?: boolean;
+}
+/**
+ * Node is an Iridium as GET /v1/internal/nodes lists it (docs/node.md "接口"): this one (Kind
+ * self, ID "") or one linked to it (Kind link, its app's ID here). Aliases: the names it had, which
+ * still find it (this one's: its reserved names, host, 主机…); Online: reached now.
+ */
+export interface Node {
+  id: string;
+  name: string;
+  kind: string; // self | link
+  online: boolean;
+  aliases?: string[];
 }
 /**
  * Computer is a computer: the host's, or an app's as its executor last said of itself
@@ -961,11 +972,6 @@ export interface Computer {
    * as what runs there ends; "" not older, or not one of Iridium's (the dsh plugin).
    */
   stale?: string;
-  /**
-   * Under: the same computer as app Under's, the first paired there (HostID for one on the host):
-   * listed next to it; "" the first or only one. By the machine its hello said.
-   */
-  under?: string;
 }
 /**
  * TypeComputer is the type of an app that paired as a computer (PairRequest.OS said).
@@ -1311,10 +1317,11 @@ export const NeedSecretUse: NeedKind = "secret_use"; // an agent's ir run with c
 export const NeedAppMake: NeedKind = "app_make";
 export const NeedAppToken: NeedKind = "app_token";
 /**
- * NeedMachineGrant: a computer turned down an agent's request (command lines off there, a
- * path outside its folders): allowed, the computer asks the person at its terminal.
+ * NeedComputerGrant: a computer turned down an agent's request (command lines off there, a
+ * path outside its folders): allowed, the computer asks the person at its terminal. (Before
+ * 0.3: machine_grant.)
  */
-export const NeedMachineGrant: NeedKind = "machine_grant";
+export const NeedComputerGrant: NeedKind = "computer_grant";
 /**
  * NeedComputerJoin, NeedComputerLeave: an agent asks that this computer join another Iridium
  * as a computer there (Name: its address), or leave it (POST, DELETE /v1/internal/joined).
@@ -1362,10 +1369,10 @@ export interface Need {
   code?: string;
   pair?: PairRequest;
   /**
-   * machine_grant: the computer (its app's ID; Name its name), and what it would give: command
+   * computer_grant: the computer (its app's ID; Name its name), and what it would give: command
    * lines (Shell), or the folder Path (its own path).
    */
-  machine?: string;
+  computer?: string;
   shell?: boolean;
   path?: string;
   /**
@@ -1397,11 +1404,11 @@ export interface Needs {
   pending: Need[];
 }
 /**
- * MachineGrant is POST /v1/internal/machines/{id}/grant: command lines on (asked at that
+ * ComputerGrant is POST /v1/internal/computers/{id}/grant: command lines on (asked at that
  * computer) or off (Shell; nil: as they are), and more folders it serves files under (Roots, its
  * own whole paths; asked there).
  */
-export interface MachineGrant {
+export interface ComputerGrant {
   shell?: boolean;
   roots?: string[];
 }
@@ -1435,8 +1442,9 @@ export interface NeedAnswer {
  * what it is shown as, and what it wants. An executor (ir join) says its machine too. Shell is
  * what it means to say in its hello (Computer's), so the card tells whether command lines would run
  * there; the dsh plugin says NoShell and AgentShell instead (shell: AgentShell without NoShell),
- * which the Iridium turns into Shell. Home and MachineID, as its hello will say them: one on the
- * host (its MachineID the host's) carries no agents.
+ * which the Iridium turns into Shell. Home, as its hello will say it. MachineID: said by those
+ * before 0.3, not kept: each pairing is a new app, never told apart as on one machine
+ * (docs/node.md "名字").
  */
 export interface PairRequest {
   name: string;
@@ -1469,13 +1477,6 @@ export interface PairRequest {
    * (docs/link.md "双向"); "" it has none others reach.
    */
   back?: string;
-  /**
-   * OnHost, HostHome: what Iridium makes of what it says (never what it sends): its MachineID is
-   * Iridium's own machine's; and its Home Iridium's home folder there too, so it runs as
-   * Iridium's OS user (or one sharing that home). Both as the app says them: not proof.
-   */
-  onHost?: boolean;
-  hostHome?: boolean;
 }
 /**
  * PairLogin is the login a pairing app speaks as. Name: ID when not given.
@@ -1741,11 +1742,12 @@ export interface ChannelMember {
   seen?: number /* int64 */;
   status?: Status;
   cwd?: string;
-  machine?: string;
   /**
-   * Iridium: another Iridium runs it (an app here): Cwd is a folder there.
+   * Computer: the computer Cwd is at ("" this node's); Node: the Iridium it runs on ("" this
+   * one; another: an app here, Cwd a folder there). As Session's.
    */
-  iridium?: string;
+  computer?: string;
+  node?: string;
   /**
    * Its card (Profile): Avatar where it is an emoji or a colour.
    */
@@ -1776,16 +1778,20 @@ export interface ChannelMembers {
 /**
  * NewMember adds an agent to a channel: Session, a session there is; else a new session of
  * Agent (Model, Mode, Effort, Preset as NewSession's) started in Cwd (none: the channel's
- * folder), listed there as any session. Machine "host": here, in Iridium's scratch folder
- * (~/Iridium, made if not there) when no Cwd is said, which a channel whose folder is at another
- * computer needs; another computer: refused (an agent runs on Iridium's own computer; kumo,
- * 2026-12-04). Nick: what it is called by ("": the one it has, else one made); On: what wakes it
- * beside what names it (none: nothing).
+ * folder; at this node, in its scratch folder, ~/Iridium, when the channel's folder is at a
+ * computer), listed there as any session. Node: the Iridium that runs it, by name or ID (GET
+ * internal/nodes; "" this one): another, linked here, runs its Agent (one it offers) there, its
+ * session made there (docs/link.md "会话接口"). Nick: what it is called by ("": the one it has,
+ * else one made); On: what wakes it beside what names it (none: nothing).
  */
 export interface NewMember {
   session?: string;
   agent?: Agent;
   cwd?: string;
+  node?: string;
+  /**
+   * Machine: deprecated (before 0.3): "host" was this node.
+   */
   machine?: string;
   model?: string;
   mode?: string;
@@ -1795,8 +1801,8 @@ export interface NewMember {
   nick?: string;
   on?: Trigger[];
   /**
-   * App, Login: with agent "link", an agent another Iridium runs (docs/link.md "无转发"): that
-   * Iridium as an app here, and the login it shares.
+   * App, Login: deprecated (before 0.3; Node and Agent): with agent "link", an agent another
+   * Iridium runs (docs/link.md "无转发"): that Iridium as an app here, and the login it shares.
    */
   app?: string;
   login?: string;
@@ -2291,14 +2297,14 @@ export interface Folders {
   folders: string[];
 }
 /**
- * NewFolder makes folder Name in Path.
+ * NewFolder makes folder Name in Path, a place (名字:路径; no prefix: the caller's own place). A
+ * computer's paths are '/'-separated, as GET /v1/internal/folders gives them.
  */
 export interface NewFolder {
   path: string;
   name: string;
   /**
-   * Machine: at another machine's executor (its terminal ID); its paths '/'-separated, as
-   * GET /v1/internal/folders?machine= gives them.
+   * Machine: deprecated (before 0.3), Path's computer apart; write Path as 名字:路径.
    */
   machine?: string;
 }
@@ -2415,15 +2421,16 @@ export interface DirListing {
   readOnly?: boolean;
 }
 /**
- * Copy copies a file (local ir only): POST /v1/internal/files/copy streams CopyProgress lines.
+ * Copy copies a file: POST /v1/internal/files/copy streams CopyProgress lines. From and To are
+ * places (名字:路径 at that computer, docs/node.md "名字"; no prefix: the caller's own place). At a
+ * computer it is written in pieces; to an executor from before that (no wire.CapWritePart),
+ * whole, at most 4 MB.
  */
 export interface Copy {
   from: string;
   to: string;
   /**
-   * FromMachine, ToMachine: that side is at another machine's executor (a Bot's ID or name),
-   * its path as that machine writes it; "": this one. Written there in pieces; to an executor
-   * from before that (no wire.CapWritePart), whole, at most 4 MB.
+   * FromMachine, ToMachine: deprecated (before 0.3), that side's computer apart.
    */
   fromMachine?: string;
   toMachine?: string;
@@ -3117,8 +3124,7 @@ export interface ShellEvent {
  */
 export interface Term {
   id: string;
-  computer: string; // the computer's ID; HostID for Iridium's own
-  at?: string; // in the list: the computer's name as ir sh takes it; "host" for Iridium's own
+  computer?: string; // the computer's ID; "" this node's own
   line?: string; // the command line it runs; "": a shell
   cwd?: string; // the folder it was opened in; "": the home there
   by?: string; // who opened it
@@ -3131,8 +3137,8 @@ export interface Term {
   signal?: string; // the signal that ended it, without "SIG"
 }
 /**
- * NewTerm is POST /v1/internal/terms: a person's terminal opened at Computer ("" or HostID:
- * Iridium's own), a shell there, in Cwd ("" the home), of Cols by Rows (0: 80 by 24). A terminal is
+ * NewTerm is POST /v1/internal/terms: a person's terminal opened at Computer (its ID or name; "":
+ * this node's own), a shell there, in Cwd ("" the home), of Cols by Rows (0: 80 by 24). A terminal is
  * of its computer and who opened it, never of a channel.
  */
 export interface NewTerm {
@@ -3143,7 +3149,7 @@ export interface NewTerm {
 }
 /**
  * TermRun is POST /v1/internal/terms/run, ir sh <computer> -- <line>: Line run in a terminal of
- * its own at Computer (its ID or name; "host": Iridium's own), in Cwd ("" the home there). The
+ * its own at Computer (its ID or name; "" or host: this node's own), in Cwd ("" the home there). The
  * answer (TermScreen) comes when it has ended, or when it has gone quiet (a prompt: 5 s; nothing
  * written: 30 s), or after Wait seconds (0: 100): it runs on then, read and typed to by its ID.
  * Shell, with no Line: a shell there (ir sh <computer>), left running as it waits to be typed to.
@@ -3261,7 +3267,7 @@ export interface UsageRow {
    */
   via?: string;
   /**
-   * Machine: the computer the turns ran at, an executor's ID (kumo, 2026-12-04); "" this one.
+   * Node: the computer the turns ran at, an executor's ID (kumo, 2026-12-04); "" this one.
    * Named in Terminals too.
    */
   machine?: string;

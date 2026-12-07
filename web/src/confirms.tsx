@@ -13,7 +13,7 @@ import type { Need } from "./api/types.gen";
 import { CardDetails, CardFrame, CardHead, Facts, MainKey, SecondKey } from "./card";
 import { useWhoList } from "./data";
 import { Unfold } from "./rows";
-import { BotWarning, ChannelPicker, sendable } from "./guest";
+import { ChannelPicker, sendable } from "./guest";
 import { t, useLang } from "./i18n";
 import { openChat } from "./route";
 import { showSecret } from "./secrets";
@@ -29,7 +29,7 @@ export function ConfirmCard({ c, at: here }: { c: Need; at: string }) {
   if (c.kind === "secret_set") return <SecretSetCard c={c} />;
   if (c.kind === "secret_use") return <SecretUseCard c={c} />;
   if (c.kind === "app_make" || c.kind === "app_token") return <AppTokenCard c={c} />;
-  if (c.kind === "machine_grant") return <MachineGrantCard c={c} />;
+  if (c.kind === "computer_grant") return <ComputerGrantCard c={c} />;
   if (c.kind === "computer_join" || c.kind === "computer_leave") return <JoinedNeedCard c={c} />;
   if (isPair(c)) return <PairCard c={c} />;
   if (c.kind === "login_join") return <AppNeedCard c={c} />;
@@ -305,7 +305,7 @@ function JoinedNeedCard({ c }: { c: Need }) {
   );
 }
 
-function MachineGrantCard({ c }: { c: Need }) {
+function ComputerGrantCard({ c }: { c: Need }) {
   const { who, facts } = useAsked(c);
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState<"allow" | "deny" | null>(null);
@@ -535,7 +535,6 @@ function PairCard({ c }: { c: Need }) {
                 {offerRows}
               </>
             )}
-            {!computer && <BotWarning here={!!m?.hostHome} />}
           </>
         }
       />

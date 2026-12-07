@@ -288,9 +288,9 @@ describe("buildTree", () => {
     expect(commonDir(["m:C:/Code/a", "m:C:/Code/b"])).toBe("m:C:/Code");
     expect(commonDir(["m:C:/Code/a", "/w/a"])).toBe("");
   });
-  test("a session at another machine: grouped by its machine's path, not one folder more with its path", () => {
+  test("a session at another computer: grouped by its machine's path, not one folder more with its path", () => {
     const wss = [{ id: 7, name: "Starmod", path: "m:C:/Code/Starmod" }];
-    const list = [S("a", "C:\\Code\\Starmod", { workspace: 7, machine: "m", own: true }), S("b", "C:\\Code\\Starmod\\web", { workspace: 7, machine: "m" }), S("c", "C:\\Code\\jl", { machine: "m", own: true }), S("d", "C:\\Code\\Starmod", { workspace: 7, machine: "m", archived: true })];
+    const list = [S("a", "C:\\Code\\Starmod", { workspace: 7, computer: "m", own: true }), S("b", "C:\\Code\\Starmod\\web", { workspace: 7, computer: "m" }), S("c", "C:\\Code\\jl", { computer: "m", own: true }), S("d", "C:\\Code\\Starmod", { workspace: 7, computer: "m", archived: true })];
     const t = buildTree(list, wss, "未归类");
     expect(t.workspaces.map((w) => [w.key, w.machine])).toEqual([
       ["w7", "m"],
@@ -302,20 +302,20 @@ describe("buildTree", () => {
     expect(groupPath(list[1]!)).toBe("m:C:/Code/Starmod/web");
     expect([remotePath("m:C:/Code"), remotePath("/w"), remotePath("")]).toEqual([true, false, false]);
   });
-  test("a group at another machine: listed while it holds one a person opened, not archived; then all of it", () => {
+  test("a group at another computer: listed while it holds one a person opened, not archived; then all of it", () => {
     const wss = [...ws, { id: 7, name: "Starmod", path: "m:C:/Code/Starmod" }, { id: 9, name: "Other", path: "m:C:/Other" }];
     const list = [
-      S("a", "C:\\Code\\Starmod", { workspace: 7, machine: "m", own: true }),
+      S("a", "C:\\Code\\Starmod", { workspace: 7, computer: "m", own: true }),
       // Opened in DSH Desktop there: listed with its group.
-      S("b", "C:\\Code\\Starmod\\web", { workspace: 7, machine: "m", hosted: false }),
-      S("d", "C:\\Code\\Starmod", { workspace: 7, machine: "m", archived: true }),
+      S("b", "C:\\Code\\Starmod\\web", { workspace: 7, computer: "m", hosted: false }),
+      S("d", "C:\\Code\\Starmod", { workspace: 7, computer: "m", archived: true }),
       // No one opened a session in Other: not listed, nor in 归档, nor found by the jump box.
-      S("e", "C:\\Other", { workspace: 9, machine: "m", hosted: false }),
-      S("f", "C:\\Other", { workspace: 9, machine: "m", archived: true }),
-      S("fs", "C:\\Other", { subagent: true, parent: "e", machine: "m" }),
+      S("e", "C:\\Other", { workspace: 9, computer: "m", hosted: false }),
+      S("f", "C:\\Other", { workspace: 9, computer: "m", archived: true }),
+      S("fs", "C:\\Other", { subagent: true, parent: "e", computer: "m" }),
       // In DSH's 未分组: listed only as a person opened it, in this machine's 未归类.
-      S("g", "C:\\Users\\o\\DSH\\新聊天", { machine: "m", loose: true, own: true }),
-      S("h", "C:\\Users\\o\\DSH\\旧聊天", { machine: "m", loose: true, hosted: false }),
+      S("g", "C:\\Users\\o\\DSH\\新聊天", { computer: "m", loose: true, own: true }),
+      S("h", "C:\\Users\\o\\DSH\\旧聊天", { computer: "m", loose: true, hosted: false }),
       // This machine's: always listed, whoever opened it.
       S("l", "/w/ir", { workspace: 1, hosted: false }),
     ];
@@ -338,9 +338,9 @@ describe("buildTree", () => {
     const wss = [...ws, { id: 7, name: "Starmod", path: "m:C:/Code/Starmod" }];
     const list = [
       S("p", "/w/ir", { workspace: 1, own: true, live: true }),
-      S("k1", "C:\\Code\\Starmod", { workspace: 7, machine: "m", launcher: "p", live: false }),
+      S("k1", "C:\\Code\\Starmod", { workspace: 7, computer: "m", launcher: "p", live: false }),
       S("k2", "/w/ir/web", { workspace: 1, launcher: "k1" }),
-      S("z", "C:\\Code\\Starmod", { workspace: 7, machine: "m", hosted: false }),
+      S("z", "C:\\Code\\Starmod", { workspace: 7, computer: "m", hosted: false }),
       // A subagent carries its launcher too: never a whole row hung.
       S("sa", "/w/ir", { subagent: true, parent: "p", launcher: "p", updatedAt: now - 1000 }),
     ];
@@ -367,22 +367,22 @@ describe("buildTree", () => {
     const wss = [...ws, { id: 7, name: "Starmod", path: "m:C:/Code/Starmod" }, { id: 9, name: "Other", path: "m:C:/Other" }];
     const rows = (t: ReturnType<typeof buildTree>) => t.workspaces.map((w) => [w.name, w.rows.map((r) => (r.kind === "session" ? r.s.id : r.f.name))]);
     // Gone, or archived: on its own, its group listed for it.
-    const gone = [S("x", "C:\\Code\\Starmod", { workspace: 7, machine: "m", launcher: "gone" })];
+    const gone = [S("x", "C:\\Code\\Starmod", { workspace: 7, computer: "m", launcher: "gone" })];
     expect(rows(buildTree(gone, wss, "未归类"))).toEqual([["Starmod", ["x"]]]);
     expect(isOwn(gone[0]!, gone)).toBe(true);
-    const archived = [S("p", "/w/ir", { workspace: 1, archived: true }), S("y", "C:\\Code\\Starmod", { workspace: 7, machine: "m", launcher: "p" })];
+    const archived = [S("p", "/w/ir", { workspace: 1, archived: true }), S("y", "C:\\Code\\Starmod", { workspace: 7, computer: "m", launcher: "p" })];
     const ta = buildTree(archived, wss, "未归类");
     expect(rows(ta)).toEqual([["Starmod", ["y"]]]);
     expect(ta.archived.map((s) => s.id)).toEqual(["p"]);
     // In a group no one opened: the one it started on its own, those after it under that one.
-    const unlisted = [S("q", "C:\\Other", { workspace: 9, machine: "m", hosted: false }), S("r", "C:\\Code\\Starmod", { workspace: 7, machine: "m", launcher: "q" }), S("r2", "C:\\Code\\Starmod", { workspace: 7, machine: "m", launcher: "r" })];
+    const unlisted = [S("q", "C:\\Other", { workspace: 9, computer: "m", hosted: false }), S("r", "C:\\Code\\Starmod", { workspace: 7, computer: "m", launcher: "q" }), S("r2", "C:\\Code\\Starmod", { workspace: 7, computer: "m", launcher: "r" })];
     const tu = buildTree(unlisted, wss, "未归类");
     expect(rows(tu)).toEqual([["Starmod", ["r"]]]);
     expect(tu.hung.get("r")?.map((s) => s.id)).toEqual(["r2"]);
     expect([...tu.unlisted]).toEqual(["q"]);
     expect([isOwn(unlisted[1]!, unlisted), isOwn(unlisted[2]!, unlisted)]).toEqual([true, false]);
     // In that group itself: it lists the group, so its launcher is listed and it hangs under it.
-    const same = [S("q", "C:\\Code\\Starmod", { workspace: 7, machine: "m", hosted: false }), S("r", "C:\\Code\\Starmod\\a", { workspace: 7, machine: "m", launcher: "q" })];
+    const same = [S("q", "C:\\Code\\Starmod", { workspace: 7, computer: "m", hosted: false }), S("r", "C:\\Code\\Starmod\\a", { workspace: 7, computer: "m", launcher: "q" })];
     const ts = buildTree(same, wss, "未归类");
     expect(rows(ts)).toEqual([["Starmod", ["q"]]]);
     expect(ts.hung.get("q")?.map((s) => s.id)).toEqual(["r"]);
@@ -404,11 +404,11 @@ describe("buildTree", () => {
     expect(groupHolding(nodes, "/home/otae/ir/docs")?.id).toBe(2);
     expect(groupHolding(nodes, "m:C:/Users/o/Code")).toBeUndefined();
   });
-  test("a folder in another, in a group at another machine: a launcher in it with the one it started hung under it", () => {
+  test("a folder in another, in a group at another computer: a launcher in it with the one it started hung under it", () => {
     const wss = [...ws, { id: 7, name: "Starmod", path: "m:C:/Code/Starmod" }];
     const list = [
-      S("a", "C:\\Code\\Starmod\\web", { workspace: 7, machine: "m", own: true, updatedAt: 1 }),
-      S("L", "C:\\Code\\Starmod\\web\\api\\v2", { workspace: 7, machine: "m", own: true, updatedAt: 5 }),
+      S("a", "C:\\Code\\Starmod\\web", { workspace: 7, computer: "m", own: true, updatedAt: 1 }),
+      S("L", "C:\\Code\\Starmod\\web\\api\\v2", { workspace: 7, computer: "m", own: true, updatedAt: 5 }),
       S("h", "/w/ir/web", { workspace: 1, launcher: "L", updatedAt: 9 }),
     ];
     const t = buildTree(list, wss, "未归类");

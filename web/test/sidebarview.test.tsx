@@ -39,7 +39,7 @@ describe("the groups", () => {
     S("bd", "/p/A/B/s/t", 2),
     S("bq", "/p/A/B/q/r", 2),
     S("y", "/p/A/x/y", 3),
-    S("r", "/p/A/r", 4, { machine: "m", own: true }),
+    S("r", "/p/A/r", 4, { computer: "m", own: true }),
     S("u", "/home/u", 5),
     S("proj", "/home/u/proj", 6),
   ];

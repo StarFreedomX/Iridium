@@ -78,11 +78,11 @@ describe("folders", () => {
   test("groups in their own order, whichever machine; one 未归类, last", () => {
     const ses = (id: string, cwd: string, more: Partial<Session>) => ({ id, cwd, updatedAt: 1, agent: "claude", status: "idle", hosted: true, live: false, channel: true, ...more }) as Session;
     const wss = [{ id: 2, name: "dsh", path: "m:C:/w" }, { id: 1, name: "here", path: "/w" }];
-    const tree = buildTree([ses("a", "/w", { workspace: 1 }), ses("b", "C:\\w", { workspace: 2, machine: "m", own: true }), ses("c", "/x", {}), ses("d", "C:\\x", { machine: "m", own: true })], wss, "-", 0);
+    const tree = buildTree([ses("a", "/w", { workspace: 1 }), ses("b", "C:\\w", { workspace: 2, computer: "m", own: true }), ses("c", "/x", {}), ses("d", "C:\\x", { computer: "m", own: true })], wss, "-", 0);
     expect(tree.workspaces.map((w) => w.key)).toEqual(["w2", "w1", "w0"]);
     expect(tree.workspaces[2]!.rows.map((r) => (r.kind === "folder" ? r.f.path : r.s.id))).toEqual(["/x", "m:C:/x"]);
     // Dragged: the remote group above this machine's; a stored key no longer listed keeps its place.
-    const moved = buildTree([ses("a", "/w", { workspace: 1 }), ses("b", "C:\\w", { workspace: 2, machine: "m", own: true }), ses("c", "/x", {})], wss, "-", 0, undefined, { groups: ["w1@m", "w1", "w2"], order: {}, pinned: [] });
+    const moved = buildTree([ses("a", "/w", { workspace: 1 }), ses("b", "C:\\w", { workspace: 2, computer: "m", own: true }), ses("c", "/x", {})], wss, "-", 0, undefined, { groups: ["w1@m", "w1", "w2"], order: {}, pinned: [] });
     expect(moved.workspaces.map((w) => w.key)).toEqual(["w1", "w2", "w0"]);
   });
 

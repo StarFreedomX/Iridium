@@ -76,8 +76,8 @@ describe("the @ list", () => {
     s("d", 4, { workspace: 1 }),
     s("e", 5, { workspace: 1 }),
     s("here", 9, { workspace: 1 }),
-    s("r1", 6, { workspace: 3, machine: "m1", cwd: "C:\\Code\\Bench", own: true }),
-    s("r2", 7, { workspace: 4, machine: "m1", cwd: "C:\\Code\\Quiet" }),
+    s("r1", 6, { workspace: 3, computer: "m1", cwd: "C:\\Code\\Bench", own: true }),
+    s("r2", 7, { workspace: 4, computer: "m1", cwd: "C:\\Code\\Quiet" }),
   ];
   test("sections: the newest four sessions listed, this machine's groups, each machine's places", () => {
     const out = atSections({ list, here: "here", workspaces: ws, machines: [win, mac] }, "");

@@ -22,7 +22,7 @@ import { ahead, behind } from "./chats";
 import { t, useLang } from "./i18n";
 import { motion, useMoves } from "./motion";
 import { allFolders, folderSessions, foldersHolding, foldMore, groupHolding, machineOf, remotePath, type Folder as FolderNode, type Tree, type WsNode } from "./tree";
-import { createAt, onOpenPlace, type Place } from "./places";
+import { createAt, onOpenPlace, placeArg, type Place } from "./places";
 import { FileBrowserTrigger } from "./filebrowser-trigger";
 import { listKept } from "./chat/channel/adding";
 import { Paged } from "./chat/channel/pages";
@@ -1501,8 +1501,8 @@ export const SessionRow = memo(function SessionRow({ s, where, depth, flip, sele
   // At another machine, out of its group (in 归档, in 未归类): a cloud on
   // its logo, as a folder there has, its machine's face after its name (the user, 2026-11-10); in
   // its group, the group's row says both. Not connected now, a grey ring for its lamp.
-  const machine = useMachine(s.machine);
-  const remote = !!s.machine && !s.subagent && !machineShown;
+  const machine = useMachine(s.computer);
+  const remote = !!s.computer && !s.subagent && !machineShown;
   // Gone a moment (a proxy's cut, a Mac waking) is not shown as gone (machines.tsx useLate).
   const away = useLate(!!s.offline) && !busy;
   const end = slot || mark || lamp || away ? (
@@ -1632,7 +1632,7 @@ export function sessionActions(s: Session, rename: () => void, full = true): { i
 
 /** A channel made with session s in it, in its folder, under its name, opened (在新频道里继续). */
 async function continueInChannel(s: Session) {
-  const { id } = await api.create({ agent: "" as Agent, cwd: s.cwd, ...(s.machine ? { machine: s.machine } : {}), name: titleOf(s), members: { agents: [{ session: s.id }] } });
+  const { id } = await api.create({ agent: "" as Agent, cwd: placeArg(s.computer, s.cwd), name: titleOf(s), members: { agents: [{ session: s.id }] } });
   openChat(id);
 }
 

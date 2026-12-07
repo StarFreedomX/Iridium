@@ -40,8 +40,9 @@ export function onCreateAt(fn: (p: Place) => void): () => void {
 export const HOST_NAMES = ["host", "主机", "本机", "local", "Iridium"];
 export const isHostName = (name: string) => HOST_NAMES.some((h) => h.toLowerCase() === name.trim().toLowerCase());
 
-/** s begins with a Windows drive: a single ASCII letter and a colon (C:\x, c:/x). */
-export const isDrive = (s: string) => /^[A-Za-z]:/.test(s);
+/** s begins with a Windows drive: a single ASCII letter, a colon, then a slash, a backslash or
+ *  nothing (C:\x, c:/x, C:); "m:C:/x" is a place at m. */
+export const isDrive = (s: string) => /^[A-Za-z]:([/\\]|$)/.test(s);
 
 /** s cut at its first colon into an app's name and the path there; none if it has no prefix: no
  *  colon, nothing before it, a single ASCII letter (a Windows drive), a slash, backslash or leading ~. */
@@ -68,6 +69,13 @@ export function formatPlace(p: Place, nameOf: (id: string) => string | undefined
   if (!p.machine) return `${host}:${p.path}`;
   return `${nameOf(p.machine) || p.machine}:${p.path}`;
 }
+
+/** A path at computer (its ID; none: this node's) as an argument is written: "<ID>:<path>" at a
+ *  computer (the server takes an ID as it takes a name), the path alone here (docs/node.md "名字"). */
+export const placeArg = (computer: string | undefined, path: string) => (computer ? `${computer}:${path}` : path);
+
+/** A path an answer wrote as a place ("<name>:<path>" at a computer), the path there alone. */
+export const placePath = (path: string) => splitPlace(path)?.path ?? path;
 
 /** p as stored (a group's path): "<app ID>:<path with />", the host's its path alone. */
 export const placeKey = (p: Place) => (p.machine ? `${p.machine}:${p.path.replaceAll("\\", "/")}` : p.path);

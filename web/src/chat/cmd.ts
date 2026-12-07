@@ -1,6 +1,8 @@
 // What a shell call does, by its command: the first command in it that means something, past
 // cd, variables, sudo and env; its description when that says nothing. Picks the call's icon.
 
+import { splitPlace } from "../places";
+
 /** A shell call's sort; none for one that says nothing we know. */
 export type Cmd =
   | "ir-send"
@@ -204,13 +206,12 @@ function irOf(command: string): { sub: string; args: string[] } | undefined {
   return undefined;
 }
 
-/** One side of an ir cp: a path here, or "machine:path" at another machine, by the name ir takes
- *  (internal/cli peerPath), its path as that machine writes it. */
+/** One side of an ir cp: a path at the caller's own place, or "名字:路径" at a computer or node
+ *  by its name (places.ts splitPlace, any script: docs/node.md "名字"), its path as it writes it. */
 export type CpSide = { machine?: string; path: string };
-const PEER = /^([A-Za-z0-9][A-Za-z0-9_.-]{0,31}):(.*)$/;
 const sideOf = (a: string): CpSide => {
-  const m = /^[/.~]/.test(a) ? null : PEER.exec(a);
-  return m ? { machine: m[1]!, path: m[2]! } : { path: a };
+  const m = a.startsWith(".") ? null : splitPlace(a);
+  return m ? { machine: m.name, path: m.path } : { path: a };
 };
 
 /** What an ir cp call copies: from, to; none for another call, or one not of two paths. */

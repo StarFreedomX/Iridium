@@ -43,7 +43,7 @@ export const dollars = (n: number) => (n >= 1000 ? `$${Math.round(n).toLocaleStr
 const RANGES = [1, 7, 30] as const;
 
 /** The last days' usage. The last answer stays while another range loads. */
-const usageQ = (days: number, at: UsageAt = {}) => ({ queryKey: ["usage", days, at.machine ?? "", at.session ?? ""], staleTime: 30_000, ...keptQuery(`usage:${days}:${at.machine ?? ""}${at.session ? `:${at.session}` : ""}`, () => api.usage(days, undefined, days === 1 ? "hour" : undefined, at.machine, at.session)) });
+const usageQ = (days: number, at: UsageAt = {}) => ({ queryKey: ["usage", days, at.node ?? "", at.session ?? ""], staleTime: 30_000, ...keptQuery(`usage:${days}:${at.node ?? ""}${at.session ? `:${at.session}` : ""}`, () => api.usage(days, undefined, days === 1 ? "hour" : undefined, at.node, at.session)) });
 const useUsage = (days: number, at: UsageAt) => useQuery({ ...usageQ(days, at), placeholderData: keepPreviousData });
 /** The range the page opens on, days. */
 const FIRST_RANGE = 7;
@@ -51,13 +51,13 @@ const FIRST_RANGE = 7;
  *  (docs/前端设计规范.md "弹窗、页面打开时就是完整的"): everyone's, as that key asks. */
 export const usageAhead = (at?: UsageAt) => void queryClient.prefetchQuery(usageQ(FIRST_RANGE, at));
 /** The last days' usage by weekday and hour: the heat map's. */
-const heatQ = (days: number, at: UsageAt = {}) => ({ queryKey: ["usage", days, at.machine ?? "", at.session ?? "", "weekhour"], queryFn: () => api.usage(days, undefined, "weekhour", at.machine, at.session), staleTime: 30_000 });
+const heatQ = (days: number, at: UsageAt = {}) => ({ queryKey: ["usage", days, at.node ?? "", at.session ?? "", "weekhour"], queryFn: () => api.usage(days, undefined, "weekhour", at.node, at.session), staleTime: 30_000 });
 /** The name of where the usage was asked for (route.ts UsageAt): the computer, or the Iridium
  *  or computer the session runs at, as the apps name it; "" everyone's here. */
 export function usePlaceName(at: UsageAt): string {
   const apps = useApps().data?.apps;
   const row = useList()?.find((x) => x.id === at.session);
-  const id = at.machine || row?.iridium || row?.machine || "";
+  const id = at.node || row?.node || row?.computer || "";
   return id ? (apps?.find((a) => a.id === id)?.name ?? id) : "";
 }
 const rangeName = (days: number) => (days === 1 ? t("usage.last24h") : t("usage.lastDays", { n: days }));

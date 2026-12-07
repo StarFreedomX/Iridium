@@ -314,6 +314,7 @@ describe("an ir call's words (在哪干活)", () => {
     expect(cpOfCall(bash("ir cp a.txt kumo-mac:~/"))).toEqual({ from: { path: "a.txt" }, to: { machine: "kumo-mac", path: "~/" } });
     expect(cpOfCall(bash("ir cp 'otae-2:C:\\Code\\x.log' /tmp/x.log"))).toEqual({ from: { machine: "otae-2", path: "C:\\Code\\x.log" }, to: { path: "/tmp/x.log" } });
     expect(cpOfCall(bash("ir cp ./a:b ~/c"))).toEqual({ from: { path: "./a:b" }, to: { path: "~/c" } });
+    expect(cpOfCall(bash("ir cp 小机:~/a.txt 'C:\\x'"))).toEqual({ from: { machine: "小机", path: "~/a.txt" }, to: { path: "C:\\x" } });
     expect(cpOfCall(bash("ir cp a"))).toBeUndefined();
     expect(cpOfCall(bash("ir files ab"))).toBeUndefined();
     expect(argOf(bash("ir cp a.txt kumo-mac:~/"))).toEqual({ arg: "a.txt → kumo-mac:~/", code: true });

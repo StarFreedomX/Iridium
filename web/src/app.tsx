@@ -395,7 +395,7 @@ export function App() {
   const filesKey = filesAllowed ? (
     <FileBrowserHandle.Provider value={filesHandle}>
       <Suspense fallback={<span className="size-8 pointer-coarse:size-10" />}>
-        <FileBrowserKey path={session?.cwd ?? ""} machine={session?.machine ?? ""} />
+        <FileBrowserKey path={session?.cwd ?? ""} machine={session?.computer ?? ""} />
       </Suspense>
     </FileBrowserHandle.Provider>
   ) : undefined;

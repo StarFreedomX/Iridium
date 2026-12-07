@@ -12,7 +12,7 @@ import { askAdd, keepList } from "./chat/channel/adding";
 import { useMachines } from "./data";
 import { t } from "./i18n";
 import { agentsAt, pageAt, type Machine } from "./machines";
-import type { BrowseAt } from "./places";
+import { placeArg, type BrowseAt } from "./places";
 import { errText, toast } from "./toast";
 import { cn } from "./ui";
 
@@ -49,7 +49,7 @@ export function Tall({ children, className }: { children: ReactNode; className?:
 export async function newChannelAt(cwd: string, machine?: string, workspace?: number): Promise<string | null> {
   try {
     // Every new chat is a channel: no agent of its own, its agents members of it.
-    const { id } = await api.create({ agent: "" as Agent, cwd, ...(workspace ? { workspace } : {}), ...(machine ? { machine } : {}) });
+    const { id } = await api.create({ agent: "" as Agent, cwd: placeArg(machine, cwd), ...(workspace ? { workspace } : {}) });
     if (workspace) keepList(id);
     askAdd(id);
     return id;
@@ -90,7 +90,7 @@ export function NewHere({ w, trigger, open, setOpen, opened, sub }: { w: Workspa
       // Its row at the top of the folder at once (pending.ts making; kumo, 2026-11-26: the "+"
       // pressed, nothing till the server had made it, a second or more), opened once made.
       const now = Date.now();
-      const row = { agent: "" as Agent, cwd: at.cwd, machine: at.machine, workspace: w.id || undefined, channel: true, status: "idle", hosted: false, live: false, updatedAt: now, createdAt: now } as Omit<Session, "id">;
+      const row = { agent: "" as Agent, cwd: at.cwd, computer: at.machine, workspace: w.id || undefined, channel: true, status: "idle", hosted: false, live: false, updatedAt: now, createdAt: now } as Omit<Session, "id">;
       const id = await making(row, () => newChannelAt(at.cwd, at.machine, w.id));
       if (id) opened(id);
     } finally {

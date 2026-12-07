@@ -593,7 +593,7 @@ export function ChannelPage({ id, sheet = 0, bar, record }: { id: string; sheet?
   const barsSig = JSON.stringify(
     agents.map((a) => {
       const st = stateAt(a.session);
-      return st && [st.context, st.tokens, st.machine, st.live, st.model, st.pick, st.effort];
+      return st && [st.context, st.tokens, st.computer, st.live, st.model, st.pick, st.effort];
     }),
   );
 
@@ -742,8 +742,8 @@ export function personWho(self: Parameters<typeof sourceOf>[2], terminals: Param
 }
 
 /** Where a session's usage is asked for (route.ts UsageAt): another Iridium's, by the session
- *  (asked of it, as its quota is); another computer's, by the computer. */
-export const usageAt = (st: { id: string; iridium?: string; machine?: string }): UsageAt => (st.iridium ? { session: st.id } : { machine: st.machine });
+ *  (asked of it, as its quota is); one run at a computer (before 2026-12-04), by the computer. */
+export const usageAt = (st: { id: string; node?: string; computer?: string }): UsageAt => (st.node ? { session: st.id } : { node: st.computer });
 
 /** An agent's usage after its model's name, a strip of its own as small as a phone's (the user,
  *  2026-11-13): its context's ring, its quota's bars; each pressed, its popover. */
@@ -752,7 +752,7 @@ export function AgentBars({ a, st }: { a: AgentRow; st?: LiveSession }) {
   return (
     <span className="flex shrink-0 items-center">
       <ContextRing session={a.session} summary={st?.context} tokens={st?.tokens} compact />
-      <QuotaBars agent={a.agent} machine={at.machine} session={at.session} live={st?.live ?? false} using={st ? [st.model, st.pick, modelView(st).name] : []} compact />
+      <QuotaBars agent={a.agent} machine={at.node} session={at.session} live={st?.live ?? false} using={st ? [st.model, st.pick, modelView(st).name] : []} compact />
     </span>
   );
 }

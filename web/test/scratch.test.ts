@@ -27,9 +27,9 @@ describe("scratch groups", () => {
   test("after the other groups, this machine's first, 未归类 last", () => {
     const list = [
       ses("a", "/home/u/Iridium", { workspace: 1 }),
-      ses("b", "C:\\Users\\k\\Iridium", { workspace: 3, machine: "m", own: true }),
+      ses("b", "C:\\Users\\k\\Iridium", { workspace: 3, computer: "m", own: true }),
       ses("c", "/w", { workspace: 2 }),
-      ses("d", "C:\\w", { workspace: 4, machine: "m", own: true }),
+      ses("d", "C:\\w", { workspace: 4, computer: "m", own: true }),
       ses("e", "/x", {}),
     ];
     const tree = buildTree(list, scratchNamed(ws, "临时", [{ id: "m", name: "box" }]), "未归类", 0);

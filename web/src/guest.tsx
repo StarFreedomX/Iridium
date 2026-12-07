@@ -211,10 +211,3 @@ export function GuestLines({ note }: { note: GuestNote }) {
   );
 }
 
-/** Where a Bot or an app is paired or set up (kumo, 2026-11-30): one run on Iridium's computer as
- *  its system user reads Iridium's database and key files. Only when it says it is on Iridium's
- *  machine with Iridium's home folder (hostHome: as it reports, likely the same user, not proof),
- *  in red; the gray line for every one is gone (kumo, 2026-12-02). */
-export function BotWarning({ here, className }: { here?: boolean; className?: string }) {
-  return here ? <p className={cn("m-0 text-xs leading-5 text-err", className)}>{t("bot.sameUserHere")}</p> : null;
-}

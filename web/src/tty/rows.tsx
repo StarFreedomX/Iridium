@@ -9,10 +9,10 @@ import { FIELD_LINE } from "../rows";
 import { cn, IconKey } from "../ui";
 import { openShell, showTerm, termAhead, termName, termState, useTerms } from "./open";
 
-/** computer: its ID (the host's: "local"). may: a shell may be opened there by who looks. */
+/** computer: its ID (the host's: "local", its terminals' ""; docs/node.md). may: a shell may be opened there by who looks. */
 export function TermRows({ computer, may }: { computer: string; may: boolean }) {
   useLang();
-  const list = useTerms().filter((x) => x.computer === computer);
+  const list = useTerms().filter((x) => (x.computer || "local") === computer);
   const any = may || list.length > 0;
   return (
     <div className={cn("grid transition-[grid-template-rows,opacity] duration-(--dur-3) ease-(--ease-out)", any ? "grid-rows-[1fr] border-b border-edge" : "grid-rows-[0fr] opacity-0")}>

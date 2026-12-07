@@ -105,7 +105,7 @@ export function useAdd(id: string, wake?: Wake, done?: () => void) {
   /** An agent another Iridium runs (docs/link.md "无转发"): login, what app shares here, as a
    *  member called nick, with the model and effort picked of that Iridium's (Kind). */
   const addFar = (app: string, login: string, nick: string, model = "", effort = "", preset = "", attach = "") =>
-    put(nick, `far:${app}/${login}`, { agent: "link" as Agent, app, login, nick, ...(model ? { model } : {}), ...(effort ? { effort } : {}), ...(preset ? { preset } : {}), ...(attach ? { attach } : {}) }, () => void qc.invalidateQueries({ queryKey: ["apps"] }));
+    put(nick, `far:${app}/${login}`, { node: app, agent: login as Agent, nick, ...(model ? { model } : {}), ...(effort ? { effort } : {}), ...(preset ? { preset } : {}), ...(attach ? { attach } : {}) }, () => void qc.invalidateQueries({ queryKey: ["apps"] }));
   /** A session this Iridium has (had.tsx: 已有的会话), by its id. */
   const addSession = (s: Session) => put(titleOf(s), `s:${s.id}`, { session: s.id });
   return { busy, add, addFar, addSession };
@@ -123,7 +123,7 @@ export type AddTab = { id: string; face: ReactNode; name: string; body: ReactNod
 export function AddAgents({ id, wake, setWake, done, tabs = [] }: { id: string; wake: Wake; setWake: (w: Wake) => void; done?: () => void; tabs?: AddTab[] }) {
   useLang();
   const row = useList()?.find((x) => x.id === id);
-  const own = (useSession(id) ?? row)?.machine ?? "";
+  const own = (useSession(id) ?? row)?.computer ?? "";
   const machines = useMachines(true);
   const qc = useQueryClient();
   const [picked, setPicked] = useState("");
@@ -300,7 +300,7 @@ export function FarRows({ id, app, logins, wake, setWake, done }: { id: string; 
 /** What app (another Iridium) shares here that may be added: approved, no seat of the old way. */
 export const farShared = (app: App, logins: Login[]) => logins.filter((l) => l.app === app.id && (app.shares ?? []).includes(l.id) && (l.approvedAt || 0) > 0 && !isSeat(l.id));
 /** Where a shared login's models are asked: of its Iridium (choicesQ). */
-export const farAt = (app: string, login: string): At => ({ app, login });
+export const farAt = (app: string, login: string): At => ({ node: app, login });
 
 /** Another Iridium's shared login as a row of the panel (Kind's far): what it adds with, its
  *  name and face. A kind: its mark; a role: its face. */
