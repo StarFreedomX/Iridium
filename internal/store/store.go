@@ -566,6 +566,9 @@ var schema = []string{
 	UPDATE channel_messages SET author = 'script:' || CASE WHEN json_valid(data) THEN json_extract(data, '$.script') END
 		WHERE author IN ('system', 'iridium') AND CASE WHEN json_valid(data) THEN COALESCE(json_extract(data, '$.script'), '') ELSE '' END != '';
 	UPDATE channel_messages SET author = '' WHERE author IN ('system', 'iridium');`,
+	// 76: when a session was last started as each role (ms, 0 never): the empty channel's hand
+	// shows the most recently used first (kumo, 2026-12-07).
+	`ALTER TABLE roles ADD COLUMN used_at INTEGER NOT NULL DEFAULT 0;`,
 }
 
 // idleConns is how many connections to the database are kept open while unused.

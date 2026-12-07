@@ -231,7 +231,8 @@ func (s *Store) SetProfileTold(session, channel, told string) error {
 
 // Role is a card kept to start sessions from: Name is the card's own; its intro, persona, face and
 // background are the profile under RoleProfileKey(ID). Model and Preset (dsh's) are what its
-// sessions start with unless told otherwise; no effort, no mode: those are the task's.
+// sessions start with unless told otherwise; no effort, no mode: those are the task's. Used: when
+// a session was last started as it (ms), 0 never.
 type Role struct {
 	ID      string
 	Name    string
@@ -240,6 +241,7 @@ type Role struct {
 	Preset  string
 	Sort    float64
 	Created int64
+	Used    int64
 }
 
 // ErrRoleName: another role has the name.
@@ -262,7 +264,7 @@ func (s *Store) PutRole(r Role) error {
 
 // Roles are the roles, in their order.
 func (s *Store) Roles() ([]Role, error) {
-	rows, err := s.db.Query(`SELECT id, name, agent, model, preset, sort, created_at FROM roles ORDER BY sort, created_at, id`)
+	rows, err := s.db.Query(`SELECT id, name, agent, model, preset, sort, created_at, used_at FROM roles ORDER BY sort, created_at, id`)
 	if err != nil {
 		return nil, err
 	}
@@ -270,12 +272,18 @@ func (s *Store) Roles() ([]Role, error) {
 	var out []Role
 	for rows.Next() {
 		var r Role
-		if err := rows.Scan(&r.ID, &r.Name, &r.Agent, &r.Model, &r.Preset, &r.Sort, &r.Created); err != nil {
+		if err := rows.Scan(&r.ID, &r.Name, &r.Agent, &r.Model, &r.Preset, &r.Sort, &r.Created, &r.Used); err != nil {
 			return nil, err
 		}
 		out = append(out, r)
 	}
 	return out, rows.Err()
+}
+
+// RoleUsed notes that a session was started as role id now.
+func (s *Store) RoleUsed(id string) error {
+	_, err := s.db.Exec(`UPDATE roles SET used_at = ? WHERE id = ?`, now(), id)
+	return err
 }
 
 // DeleteRole takes role id away, with its profile and its memory (the sessions started from it

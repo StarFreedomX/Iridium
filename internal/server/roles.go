@@ -39,7 +39,7 @@ func (s *Server) roleRoutes(mux *http.ServeMux) {
 // roleOut is role r as the API gives it.
 func (s *Server) roleOut(r store.Role) api.Role {
 	key := store.RoleProfileKey(r.ID)
-	out := api.Role{ID: r.ID, Name: r.Name, Agent: api.Agent(r.Agent), Model: r.Model, Preset: r.Preset}
+	out := api.Role{ID: r.ID, Name: r.Name, Agent: api.Agent(r.Agent), Model: r.Model, Preset: r.Preset, Used: r.Used}
 	out.Persona = s.st.Profile(key).Persona
 	info, _ := agents.Get(out.Agent)
 	out.ModelName = strings.TrimSpace(cmp.Or(info.Name, r.Agent) + " " + r.Model)
@@ -372,6 +372,12 @@ func (s *Server) carded(c caller, id string, req api.NewSession) error {
 			}
 			if err := s.st.SetMemories(key, store.RoleProfileKey(role.ID)); err != nil {
 				return err
+			}
+			// Its last use, for the empty channel's hand (most recent first); the roles asked again.
+			if err := s.st.RoleUsed(role.ID); err != nil {
+				s.logf("server: role %s used: %v", role.ID, err)
+			} else {
+				s.hub.Set("roles", s.rolesSeq.Add(1))
 			}
 		}
 	}

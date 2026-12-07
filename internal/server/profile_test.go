@@ -219,12 +219,18 @@ func TestRolePersona(t *testing.T) {
 	l.want(400, "web", "POST", "/v1/internal/roles", api.NewRole{Role: api.Role{Name: "reviewer"}}, nil)
 	l.want(400, "web", "POST", "/v1/internal/roles", api.NewRole{Role: api.Role{Name: "reviewer", Agent: api.AgentClaude, Persona: strings.Repeat("长", api.PersonaMax+1)}}, nil)
 	l.want(200, "web", "POST", "/v1/internal/roles", api.NewRole{Role: api.Role{Name: "reviewer", Agent: api.AgentClaude, Persona: "  only sure findings\nverdict first  "}}, &role)
-	if role.Persona != "only sure findings\nverdict first" || role.Model != "" {
+	if role.Persona != "only sure findings\nverdict first" || role.Model != "" || role.Used != 0 {
 		t.Fatalf("a role made from nothing: %+v", role)
 	}
 	// Started as it: its card, the effort given for this once, else none of the role's.
 	one := l.agentOf(l.create(200, "web", api.NewSession{Role: "reviewer", Cwd: l.work, Effort: "high"}))
 	two := l.agentOf(l.create(200, "web", api.NewSession{Role: "reviewer", Cwd: l.work}))
+	// Its last use noted (the empty channel's hand: the most recent first).
+	var rs []api.Role
+	l.want(200, "web", "GET", "/v1/internal/roles", nil, &rs)
+	if len(rs) != 1 || rs[0].Used == 0 {
+		t.Errorf("used: %+v", rs)
+	}
 	if st, _ := l.s.m.State(one); st.Effort != "high" {
 		t.Errorf("the effort given: %q", st.Effort)
 	}

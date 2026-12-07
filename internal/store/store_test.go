@@ -383,6 +383,19 @@ func TestMoveAgentProfile(t *testing.T) {
 	if err := s.PutRole(Role{ID: "r2", Name: "Fish", Agent: "dsh"}); err != ErrRoleName {
 		t.Errorf("two roles of one name: %v", err)
 	}
+	// A session started as it: its last use noted, kept as the role is written again.
+	if rs, _ := s.Roles(); len(rs) != 1 || rs[0].Used != 0 {
+		t.Errorf("never used: %+v", rs)
+	}
+	if err := s.RoleUsed("r1"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.PutRole(Role{ID: "r1", Name: "fish", Agent: "dsh", Model: "flash"}); err != nil {
+		t.Fatal(err)
+	}
+	if rs, _ := s.Roles(); len(rs) != 1 || rs[0].Used == 0 || rs[0].Model != "flash" {
+		t.Errorf("used: %+v", rs)
+	}
 	if _, err := s.AddMemory(Memory{Owner: RoleProfileKey("r1"), Text: "old"}); err != nil {
 		t.Fatal(err)
 	}

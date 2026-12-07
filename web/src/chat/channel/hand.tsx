@@ -4,15 +4,17 @@
 // raised a little where it lies in the fan, drawn in its full colour, ticked; several may be. The
 // composer's send takes them (takePicks): with words, one message.create that brings them in first
 // (docs/satori.md "_data.members"); with none, each invited as the + panel does (inviteOnly). The
-// last card is the + panel's (its top, pressAdd) and the roles' page (its foot). Fewer than three
-// roles (a new machine has none): a card for each other kind of agent detected (Claude Code, Codex,
-// pi, dsh), its default model, laid out only, kept nowhere, till there are three (kumo, 2026-12-07:
-// two too few, the cards too small, no "·" on them).
+// last card is the + panel's (its top, pressAdd) and the roles' page (its foot). The cards (kumo,
+// 2026-12-07): the roles, the most recently used first (Role.used), then one for each kind of agent
+// detected, its default model, laid out only, kept nowhere; at most eight, the rest in the +
+// panel. Fewer than three: a kind shown again with another model till there are three (handOf).
+// A card's colour is its face's, else one its key gives (hues.ts spread), kept apart from the
+// others'.
 import { useQuery } from "../../api/query";
 import { Check, Pencil, Plus } from "lucide-react";
 import { useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties } from "react";
 import { api } from "../../api/client";
-import type { Agent, ChannelMembers, NewMember, Role } from "../../api/types.gen";
+import type { Agent, AgentChoices, ChannelMembers, Model, NewMember, Role } from "../../api/types.gen";
 import { queryClient } from "../../api/client";
 import { agentsQ } from "../../data";
 import { useHueNumbers } from "../../hues";
@@ -20,15 +22,16 @@ import { t, useLang } from "../../i18n";
 import { roleModel, useRoles } from "../../roles";
 import { openSettings } from "../../route";
 import { errText, toast } from "../../toast";
-import { agentName, cn, Logo, PHONE, useMedia } from "../../ui";
+import { agentName, AGENTS, cn, Logo, PHONE, useMedia } from "../../ui";
 import { choicesQ, draftDefault, HERE } from "../choices";
 import { pressAdd } from "./adding";
 import { wakeOn } from "./invite";
 import { joining } from "./joining";
 import { memberError } from "./key";
 
-/** A card: what it shows, and who it brings in (a role, or a kind with its default model). */
-export type Card = { key: string; name: string; agent: Agent; avatar?: string; role?: Role; body: NewMember };
+/** A card: what it shows, and who it brings in (a role, or a kind with its default model or, model
+ *  set, with that one: its name). */
+export type Card = { key: string; name: string; agent: Agent; avatar?: string; role?: Role; model?: string; body: NewMember };
 
 // The cards picked, a channel's each; what the composer's send takes.
 const picks = new Map<string, Card[]>();
@@ -98,25 +101,53 @@ export function sentWith(ch: string, cards: Card[], sent: Promise<unknown>) {
   sent.catch(() => undeal(ch));
 }
 
-/** The kinds a hand is made up with, in this order. */
-const FIRST_KINDS: Agent[] = ["claude", "codex", "pi", "dsh"];
-
-/** The fewest cards a hand has, as far as the agents detected go. */
+/** The fewest cards a hand has, as far as the agents and their models go. */
 const LEAST = 3;
+/** The most a hand has on a computer (kumo, 2026-12-07; the phone's row the same), the + card besides. */
+export const MOST = 8;
 
-/** The cards: the roles kept; fewer than LEAST, a card for each kind detected that no role runs,
- *  till there are LEAST. */
+/** The models a kind may be shown again with, the likeliest first: those it ran or was given an
+ *  effort for, then as its agent lists them (its newest, strongest first); not its default, nor
+ *  one a role of it runs (taken: those values). */
+function othersOf(asked: AgentChoices | undefined, taken: Set<string>): Model[] {
+  if (!asked) return [];
+  const def = draftDefault(asked).def;
+  const find = (v: string) => asked.models.find((m) => m.value === v) ?? asked.models.find((m) => m.resolved === v);
+  const used = [asked.ran ?? "", ...Object.keys(asked.picked ?? {})].map((v) => (v ? find(v) : undefined));
+  const out: Model[] = [];
+  for (const m of [...used, ...asked.models]) {
+    if (!m || m === def || taken.has(m.value) || out.includes(m)) continue;
+    out.push(m);
+  }
+  return out;
+}
+
+/** The hand: the roles, the most recently used first, then a card for each kind detected (kinds,
+ *  in the kinds' order; named by name); fewer than LEAST, a kind again with another of its models
+ *  (othersOf; asked: a kind's choices), each kind in turn, till there are LEAST; at most MOST.
+ *  Exported for its test. */
+export function handOf(roles: Role[], kinds: Agent[], asked: (k: Agent) => AgentChoices | undefined, name: (k: Agent) => string): Card[] {
+  const recent = [...roles].sort((a, b) => (b.used ?? 0) - (a.used ?? 0));
+  const out: Card[] = recent.map((r) => ({ key: `role:${r.id}`, name: r.name, agent: r.agent, avatar: r.avatar, role: r, body: { role: r.id } }));
+  for (const k of kinds) out.push({ key: `kind:${k}`, name: name(k), agent: k, body: { agent: k } });
+  const more = kinds.map((k) => othersOf(asked(k), new Set(roles.filter((r) => r.agent === k && r.model).map((r) => r.model!))));
+  for (let i = 0; out.length < LEAST && more.some((m) => i < m.length); i++)
+    kinds.forEach((k, n) => {
+      const m = more[n]![i];
+      if (m && out.length < LEAST) out.push({ key: `kind:${k}:${m.value}`, name: name(k), agent: k, model: m.name, body: { agent: k, model: m.value } });
+    });
+  return out.slice(0, MOST);
+}
+
+/** The cards (handOf): the kinds' choices asked for only while they may be wanted. */
 function useCards(): Card[] {
   const roles = useRoles();
   const info = useQuery(agentsQ).data;
-  const out: Card[] = roles.map((r) => ({ key: `role:${r.id}`, name: r.name, agent: r.agent, avatar: r.avatar, role: r, body: { role: r.id } }));
-  const has = new Set((info ?? []).filter((a) => !a.missing).map((a) => a.agent));
-  const run = new Set(roles.map((r) => r.agent));
-  for (const k of FIRST_KINDS) {
-    if (out.length >= LEAST) break;
-    if (has.has(k) && !run.has(k)) out.push({ key: `kind:${k}`, name: (info ?? []).find((a) => a.agent === k)?.name || agentName(k), agent: k, body: { agent: k } });
-  }
-  return out;
+  const kinds = AGENTS.filter((k) => (info ?? []).some((a) => a.agent === k && !a.missing));
+  const few = roles.length + kinds.length < LEAST;
+  // One query a kind, the kinds a fixed list: as many hooks at each draw.
+  const asked = AGENTS.map((k) => useQuery({ ...choicesQ(k, HERE), enabled: few && kinds.includes(k) }).data);
+  return handOf(roles, kinds, (k) => (few ? asked[AGENTS.indexOf(k)] : undefined), (k) => (info ?? []).find((a) => a.agent === k)?.name || agentName(k));
 }
 
 /** The hand, over the composer (bottom: its height), while show; it fades as it goes. */
@@ -186,7 +217,7 @@ const FANNED = "[transform:rotate(var(--r,0deg))_translateY(calc(var(--y,0px)-va
 function CardKey({ c, hue, on, style, phone, near, press }: { c: Card; hue: number; on: boolean; style: CSSProperties; phone: boolean; near: () => void; press: () => void }) {
   const models = useQuery(choicesQ(c.agent, HERE)).data;
   // What runs it, a line each: the agent, its model; no "·" between (kumo, 2026-12-07).
-  const model = c.role ? roleModel(c.role, models?.models) : (draftDefault(models).def?.name ?? "");
+  const model = c.role ? roleModel(c.role, models?.models) : (c.model ?? draftDefault(models).def?.name ?? "");
   const intro = c.role?.persona?.split("\n").find((l) => l.trim())?.replace(/^#+\s*/, "") ?? "";
   // Mixed in sRGB: in OKLCH the paper's hue (0) would pull the wash toward red.
   const tint = `oklch(0.62 0.14 ${hue})`;
