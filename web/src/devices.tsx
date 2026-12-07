@@ -94,9 +94,8 @@ export function DevicesFold({ login }: { login: Login }) {
           }
         />
       ))}
-      {/* 添加设备: the new device's code typed on the gate's page (/_ir/app), not a QR code scanned
-          (kumo, 2026-12-02: a computer's browser cannot scan). One's own login alone. */}
-      {login.id === me?.login && <AddItemRow id={`add:${login.id}`} label={t("devices.add")} onClick={() => location.assign("/_ir/app")} />}
+      {/* No 添加设备 here (kumo, 2026-12-07): a new device comes in by a link issued here or a
+          passkey; one that shows a code says where to type it (/_ir/app). */}
       {issues && <AddItemRow id={`issue:${login.id}`} label={t("devices.issue")} onClick={() => void issue()} />}
     </div>
   );

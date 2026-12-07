@@ -12,7 +12,7 @@ const S = {
   wait: ['正在检查', 'Checking'],
   signIn: ['用通行密钥登录', 'Sign in with a passkey'],
   addTitle: ['用已登录的设备添加', 'Add from a signed-in device'],
-  addHint: ['在已登录设备的「添加设备」中输入', 'Enter it in Add a device on a signed-in one'],
+  addHint: ['在已登录的设备上打开 {url} 输入', 'On a signed-in device, open {url} and enter it'],
   codeTitle: ['新设备上显示的代码', 'The code the new device shows'],
   devCodePh: ['代码', 'Code'],
   next: ['继续', 'Continue'],
@@ -444,6 +444,8 @@ function dropAdd() {
 
 function drawAdd(a) {
   $('add-code').textContent = a.code;
+  // Where the signed-in device types it: the identity page has no 添加设备 (kumo, 2026-12-07).
+  document.querySelector('#add .note').textContent = t('addHint').replace('{url}', location.host + '/_ir/app');
 }
 
 /** One state of the login view's cell: the two ways, or 添加设备. */
@@ -603,7 +605,7 @@ function allowed(app) {
 function done(msg) {
   view('bad');
   document.querySelector('#v-bad .note').textContent = msg;
-  $('bad-back').hidden = location.pathname !== '/_ir/app'; // the identity page's 添加设备 came here
+  $('bad-back').hidden = location.pathname !== '/_ir/app'; // a signed-in device came here to let one in
 }
 
 /** The desktop app's web view with its ticket (/_ir/app/finish?ticket=…): its key made, it is in. */

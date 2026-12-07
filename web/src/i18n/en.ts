@@ -826,7 +826,6 @@ export const en: Dict = {
   "passkey.bound": "Passkey bound",
   "devices.title": "Devices",
   "devices.count": "{n}",
-  "devices.add": "Add a device",
   "devices.issue": "Issue a link",
   "devices.lock": "Remove",
   "devices.lockSure": "Confirm remove",

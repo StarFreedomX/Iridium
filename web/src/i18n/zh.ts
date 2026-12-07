@@ -826,7 +826,6 @@ export const zh = {
   "passkey.bound": "已绑定通行密钥",
   "devices.title": "设备",
   "devices.count": "{n} 台",
-  "devices.add": "添加设备",
   "devices.issue": "签发链接",
   "devices.lock": "删除",
   "devices.lockSure": "确认删除",
