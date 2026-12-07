@@ -611,3 +611,21 @@ func TestWorkspaceCommands(t *testing.T) {
 		t.Errorf("new in a group: %+v", r)
 	}
 }
+
+// ir api on a path or Satori method there is not: its 404 with the closest routes and their topic
+// (kumo, 2026-12-07); a route there is that found nothing: its 404 alone.
+func TestAPIUnknownRoute(t *testing.T) {
+	rig(t)
+	if r := ir("api", "internal/machines"); r.code != 1 || !strings.Contains(r.err, "no GET internal/machines; closest: internal/computers/") || !strings.Contains(r.err, "(ir api help ") {
+		t.Errorf("an old path: %+v", r)
+	}
+	if r := ir("api", "message.lst", "channel_id=x"); r.code != 1 || !strings.Contains(r.err, "no message.lst; closest: message.list") {
+		t.Errorf("a Satori method: %+v", r)
+	}
+	if r := ir("api", "internal/sessions/nosuchsession"); r.code != 1 || strings.Contains(r.err, "closest") {
+		t.Errorf("a route there is: %+v", r)
+	}
+	if r := ir("api", "help", "message.list,", "terms/run"); r.code != 0 || !strings.Contains(r.out, "message.list {") || !strings.Contains(r.out, "POST internal/terms/run {") {
+		t.Errorf("help, several: %+v", r)
+	}
+}

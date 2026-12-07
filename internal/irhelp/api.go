@@ -2,6 +2,7 @@ package irhelp
 
 import (
 	_ "embed"
+	"slices"
 	"strings"
 )
 
@@ -29,7 +30,7 @@ func Layers() string {
 		ts = append(ts, t)
 	}
 	return `ir api help, a layer at a time: read only what the next call needs, no more.
-  1. The route known: ir api help <METHOD path | satori.method> (channel.create, GET internal/sessions/{id}): its line and notes; one marked ` + More + ` in a list has notes on its fields: read them before its first call.
+  1. The route known: ir api help <METHOD path | satori.method> (channel.create, GET internal/sessions/{id}; METHOD and internal/ may be left out: every method of it; several split by commas: message.list, sessions/<id>, terms/run): its line and notes; one marked ` + More + ` in a list has notes on its fields: read them before its first call.
   2. Not known: ir api help <topic> (` + strings.Join(ts, ", ") + `), a line a route; or ir api help <words>, the routes and notes they are in.
   Agents: another in this chat, invite it (POST internal/channels/<its id>/members), then <at name="<call>"/> (members.call); one apart, channel.create; join another channel you see, session=<your session>. ir api help alone: how ir api is written, the common routes; all: every route.
 `
@@ -200,10 +201,26 @@ func Match(method, path string) (Route, bool) {
 }
 
 // Find is ir api help <words>: the overview for none; every route for "all"; one route, with its
-// notes, for a route (POST internal/sessions, internal/sessions/abc, channel.list); a topic's
+// notes, for a route (POST internal/sessions, internal/sessions/abc, sessions/<id>, self,
+// channel.list: without METHOD every method of that path, without internal/ as well); a topic's
 // section when the words name one (sessions, secrets…); else the routes every word is in (case
-// aside), each under its heading, with the notes a word is in.
+// aside), each under its heading, with the notes a word is in. Several, split by commas
+// (message.list, sessions/<id>, terms/run): each in turn. A name that finds nothing: the closest
+// routes and their topic (Closest).
 func Find(words []string) string {
+	if parts := strings.Split(strings.Join(words, " "), ","); len(parts) > 1 {
+		var out []string
+		for _, p := range parts {
+			if ws := strings.Fields(p); len(ws) > 0 {
+				out = append(out, find(ws))
+			}
+		}
+		return strings.Join(out, "\n")
+	}
+	return find(words)
+}
+
+func find(words []string) string {
 	switch {
 	case len(words) == 0:
 		return Overview()
@@ -214,7 +231,14 @@ func Find(words []string) string {
 		return r
 	}
 	if len(words) == 1 && words[0] != "" {
-		if sec := Section(words[0]); sec != "" {
+		sec := Section(words[0])
+		if sec == "" {
+			// A path without its internal/ (self, usage): every method of it.
+			if r := route([]string{"internal/" + words[0]}); r != "" {
+				return r
+			}
+		}
+		if sec != "" {
 			// And the routes elsewhere it is in (a common one, say).
 			var more []string
 			for _, l := range strings.Split(lines(words, false), "\n") {
@@ -228,10 +252,24 @@ func Find(words []string) string {
 			return sec
 		}
 	}
+	if routeLike(words) {
+		return Closest(strings.Join(words, " ")) + "\n"
+	}
 	if l := lines(words, true); l != "" {
 		return l
 	}
 	return "no route has " + strings.Join(words, " ") + "; topics: " + strings.Join(Topics(), ", ") + "\n"
+}
+
+// routeLike: words are written as a route is ([METHOD] a/path, a satori.method), not words to find.
+func routeLike(words []string) bool {
+	switch {
+	case len(words) == 2 && isMethod(strings.ToUpper(words[0])):
+		return true
+	case len(words) == 1:
+		return strings.Contains(words[0], "/") || strings.Contains(words[0], ".")
+	}
+	return false
 }
 
 // route is the routes words name, each with its notes: [METHOD] path, the path as written in API
@@ -246,8 +284,29 @@ func route(words []string) string {
 	default:
 		return ""
 	}
-	path = strings.TrimPrefix(strings.TrimPrefix(path, "/"), "v1/")
+	path = cleanPath(path)
+	if b := routesOf(method, path); b != "" || strings.HasPrefix(path, "internal/") || strings.Contains(path, ".") && !strings.Contains(path, "/") {
+		return b
+	}
+	// Written without its internal/ (sessions/<id>, terms/run).
+	return routesOf(method, "internal/"+path)
+}
+
+// cleanPath is a path as API writes it: no /v1/, no query, a <name> as {name}.
+func cleanPath(path string) string {
+	path = strings.TrimPrefix(strings.TrimPrefix(strings.TrimSpace(path), "/"), "v1/")
 	path, _, _ = strings.Cut(path, "?")
+	segs := strings.Split(path, "/")
+	for i, s := range segs {
+		if strings.HasPrefix(s, "<") && strings.HasSuffix(s, ">") {
+			segs[i] = "{" + strings.Trim(s, "<>") + "}"
+		}
+	}
+	return strings.Join(segs, "/")
+}
+
+// routesOf is the routes method (any: "") and path name, as route has them.
+func routesOf(method, path string) string {
 	var b strings.Builder
 	es, _ := entries()
 	rs := Routes()
@@ -310,4 +369,115 @@ func lines(words []string, notes bool) string {
 		}
 	}
 	return b.String()
+}
+
+// renamed are the words of routes that changed (docs/node.md "接口"): an old one is tried as the
+// new before any other is guessed.
+var renamed = strings.NewReplacer("machines", "computers", "machine", "computer")
+
+// Closest is what is said of name (a route as written: [METHOD] path, satori.method) that finds no
+// route: the closest routes, at most three, and the topic of the first; ir api help and a 404
+// from ir api both say it. "no internal/machines; closest: internal/computers/code, … (ir api
+// help apps)".
+func Closest(name string) string {
+	words := strings.Fields(name)
+	method := ""
+	if len(words) == 2 && isMethod(strings.ToUpper(words[0])) {
+		method, words = strings.ToUpper(words[0]), words[1:]
+	}
+	path := cleanPath(strings.Join(words, " "))
+	shown := path
+	if method != "" {
+		shown = method + " " + path
+	}
+	rs := Routes()
+	es, _ := entries()
+	var near []int
+	// The path renamed, or the start of others' (internal/computers): those.
+	for _, p := range []string{renamed.Replace(path), "internal/" + renamed.Replace(path)} {
+		for i, r := range rs {
+			if (r.Path == p || strings.HasPrefix(r.Path, p+"/")) && !gone(r) && !slices.Contains(near, i) {
+				near = append(near, i)
+			}
+		}
+		if len(near) > 0 {
+			break
+		}
+	}
+	if len(near) == 0 {
+		// Else the nearest by edit distance, a Satori method among Satori methods.
+		satori := !strings.Contains(path, "/")
+		type hit struct{ i, d int }
+		var hits []hit
+		for i, r := range rs {
+			if r.Satori != satori || gone(r) {
+				continue
+			}
+			d := min(pathDistance(path, r.Path), pathDistance("internal/"+path, r.Path))
+			if d <= max(3, len(path)/3) {
+				hits = append(hits, hit{i, d})
+			}
+		}
+		slices.SortStableFunc(hits, func(a, b hit) int { return a.d - b.d })
+		for _, h := range hits {
+			near = append(near, h.i)
+		}
+	}
+	if len(near) == 0 {
+		return "no " + shown + "; topics: " + strings.Join(Topics(), ", ")
+	}
+	var names []string
+	for _, i := range near {
+		if p := rs[i].Path; !slices.Contains(names, p) && len(names) < 3 {
+			names = append(names, p)
+		}
+	}
+	topic, _, _ := strings.Cut(strings.TrimPrefix(es[near[0]].head, "# "), " (")
+	return "no " + shown + "; closest: " + strings.Join(names, ", ") + " (ir api help " + topic + ")"
+}
+
+// gone: r is a route that only answers 410 now.
+func gone(r Route) bool { return strings.Contains(r.Line, " -> -  gone:") }
+
+// pathDistance is how far path is from a route's: segment by segment when they have as many (a
+// {name} takes any one), else the edit distance of the whole and one more.
+func pathDistance(path, route string) int {
+	ps, rs := strings.Split(path, "/"), strings.Split(route, "/")
+	if len(ps) != len(rs) {
+		return distance(path, route) + 1
+	}
+	d := 0
+	for i := range ps {
+		if !strings.HasPrefix(rs[i], "{") {
+			d += distance(ps[i], rs[i])
+		}
+	}
+	return d
+}
+
+// distance is the edit distance between a and b, by bytes.
+func distance(a, b string) int {
+	prev := make([]int, len(b)+1)
+	cur := make([]int, len(b)+1)
+	for j := range prev {
+		prev[j] = j
+	}
+	for i := 1; i <= len(a); i++ {
+		cur[0] = i
+		for j := 1; j <= len(b); j++ {
+			sub := prev[j-1]
+			if a[i-1] != b[j-1] {
+				sub++
+			}
+			cur[j] = min(sub, prev[j]+1, cur[j-1]+1)
+		}
+		prev, cur = cur, prev
+	}
+	return prev[len(b)]
+}
+
+// Known: method and path (as sent, without /v1/) fall under a route of API.
+func Known(method, path string) bool {
+	_, ok := Match(method, cleanPath(path))
+	return ok
 }

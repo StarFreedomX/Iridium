@@ -75,7 +75,7 @@ func cmdAPI(e *env, args []string) int {
 	}
 	resp, err := e.send(c)
 	if err != nil {
-		return e.fail(err)
+		return e.fail(unknownRoute(c, err))
 	}
 	if strings.HasPrefix(resp.Header.Get("Content-Type"), ndjson) && !c.json {
 		defer resp.Body.Close()
@@ -100,6 +100,24 @@ func cmdAPI(e *env, args []string) int {
 	}
 	e.view(c, raw)
 	return exitDone
+}
+
+// unknownRoute is err, a 404 or 405 for a route API has not (a path or Satori method that does
+// not exist), with the closest ones it has (irhelp.Closest; kumo, 2026-12-07).
+func unknownRoute(c *apiCall, err error) error {
+	var ae *apiError
+	if !errors.As(err, &ae) || ae.status != http.StatusNotFound && ae.status != http.StatusMethodNotAllowed {
+		return err
+	}
+	path, _, _ := strings.Cut(strings.TrimPrefix(c.path, "/v1/"), "?")
+	if irhelp.Known(c.method, path) {
+		return err // a route there is, and a thing it did not find
+	}
+	name := path
+	if !c.satori {
+		name = c.method + " " + path
+	}
+	return fmt.Errorf("%w\n%s", err, irhelp.Closest(name))
 }
 
 // view is the answer rendered, and once after it, if c.mark and a value was cut, how to read

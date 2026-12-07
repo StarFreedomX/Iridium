@@ -114,3 +114,36 @@ func TestFindAndCommon(t *testing.T) {
 		t.Errorf("ir --help is %d lines", n)
 	}
 }
+
+// ir api help takes several, split by commas, each in turn; a route without its METHOD or
+// internal/ is every method of that path; a name that finds nothing, the closest routes and their
+// topic (kumo, 2026-12-07).
+func TestFindSeveralAndClosest(t *testing.T) {
+	f := Find(strings.Fields("message.list, sessions/<id>, terms/run"))
+	for _, want := range []string{"message.list {channel_id", "GET internal/sessions/{id} -", "PATCH internal/sessions/{id} {", "POST internal/terms/run {"} {
+		if !strings.Contains(f, want) {
+			t.Errorf("several: no %q in %q", want, f)
+		}
+	}
+	if strings.Index(f, "message.list {") > strings.Index(f, "GET internal/sessions/{id} -") || strings.Index(f, "GET internal/sessions/{id} -") > strings.Index(f, "POST internal/terms/run {") {
+		t.Errorf("several: not in turn: %q", f)
+	}
+	if f := Find([]string{"self"}); !strings.HasPrefix(f, "GET internal/self -") || !strings.Contains(f, "\nPATCH internal/self {") {
+		t.Errorf("self: %q", f)
+	}
+	if f := Find([]string{"internal/machines"}); !strings.HasPrefix(f, "no internal/machines; closest: internal/computers/") || !strings.Contains(f, ")\n") || !strings.Contains(f, " (ir api help ") || strings.Contains(f, "/shell") {
+		t.Errorf("an old name: %q", f)
+	}
+	if got := Closest("message.lst"); got != "no message.lst; closest: message.list, message.get (ir api help common)" && !strings.HasPrefix(got, "no message.lst; closest: message.list") {
+		t.Errorf("a Satori method: %q", got)
+	}
+	if got := Closest("GET internal/sesions/abc"); !strings.HasPrefix(got, "no GET internal/sesions/abc; closest: internal/sessions/{id}") {
+		t.Errorf("a typo: %q", got)
+	}
+	if got := Closest("internal/zzzzzzzzzzzzzzzz/qqqqqqqqqqqq/xxxxxxxxx"); !strings.Contains(got, "; topics: ") {
+		t.Errorf("nothing near: %q", got)
+	}
+	if !Known("GET", "internal/sessions/abc") || Known("GET", "internal/machines") || !Known("POST", "message.list") {
+		t.Error("Known")
+	}
+}
