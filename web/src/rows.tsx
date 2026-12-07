@@ -64,7 +64,8 @@ export function Item({ label, hint, children, below }: { label: ReactNode; hint?
  *  its words in it by px-2, a line with no press too, so the names stand in one column (kumo,
  *  2026-12-03, said five times). No name carries an icon: none of the lines beside it has one. */
 export const FIELD_LINE = "g-press relative flex min-h-11 min-w-0 items-center gap-3 rounded-md px-2 text-left hover:g-picked-row";
-export function Field({ label, children, onClick, open }: { label: ReactNode; children: ReactNode; onClick?: () => void; open?: boolean }) {
+/** extra: the line's own props besides (a press's fetches ahead, prefetch.ts ahead). */
+export function Field({ label, children, onClick, open, extra }: { label: ReactNode; children: ReactNode; onClick?: () => void; open?: boolean; extra?: Record<string, unknown> }) {
   const body = (
     <>
       <span className="min-w-0 max-w-[60%] shrink-0 truncate text-sm">{label}</span>
@@ -73,7 +74,7 @@ export function Field({ label, children, onClick, open }: { label: ReactNode; ch
     </>
   );
   return onClick ? (
-    <button type="button" onClick={onClick} aria-expanded={open} className={FIELD_LINE}>
+    <button type="button" onClick={onClick} aria-expanded={open} className={FIELD_LINE} {...extra}>
       {body}
     </button>
   ) : (

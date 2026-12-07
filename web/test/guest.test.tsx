@@ -236,9 +236,9 @@ const ENTRIES = (full: boolean): Entry[] => [
   { name: "an agent's menu's 编辑资料", draw: () => listOf(memberMenu({ may: true, full, call: true, models: 2, modes: 2, busy: true, session: true }).map((x) => ({ label: x.key }))), present: has("edit") },
   { name: "an agent card's 编辑资料", draw: () => draw(<AgentCard channel="c1" a={agent} may done={() => {}} />), present: has(t("profile.edit")) },
   { name: "a plan's approve key", draw: () => draw(<Asks session="a1" asks={[plan]} cwd="/w" />), present: has(t("ask.approve")) },
-  { name: "设置 › Iridium's 公网访问 (read only)", draw: () => draw(<Dialog.Root open><SettingsWindow tab="ir" theme="auto" setTheme={() => {}} /></Dialog.Root>), present: has(t("public.title")) },
+  { name: "设置's Iridium: 公网访问 (read only)", draw: () => draw(<Dialog.Root open><SettingsWindow theme="auto" setTheme={() => {}} /></Dialog.Root>), present: has(t("public.title")) },
   { name: "设置 › a kind of agent (Agent asked for by its address)", draw: () => (queryClient.setQueryData(["agents"], [{ agent: "claude", modes: [] }]), draw(<Dialog.Root open><SettingsWindow tab="agents" theme="auto" setTheme={() => {}} /></Dialog.Root>)), present: has(t("manage.state")) },
-  { name: "设置's rows of this Iridium (成员)", draw: () => draw(<Dialog.Root open><SettingsWindow tab="members" theme="auto" setTheme={() => {}} /></Dialog.Root>), present: has(t("manage.members")) },
+  { name: "设置's 连接 (Link, 应用, 成员)", draw: () => draw(<Dialog.Root open><SettingsWindow theme="auto" setTheme={() => {}} /></Dialog.Root>), present: has(t("settings.connections")) },
   { name: "a login's 访客模式 and removal in 设置", draw: () => draw(<LoginDetail l={{ app: "ir_web", id: "m1", name: "mika", online: false, usedToday: 0, guest: true }} />), present: (el) => !!toggle(el) },
 ];
 

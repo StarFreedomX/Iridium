@@ -149,74 +149,70 @@ const HAD: [unknown[], unknown][] = [
   [["quota"], []],
 ];
 
-describe("设置 in the phone's layout", () => {
+describe("设置 in the phone's layout (kumo, 2026-12-07: one column, its lines pushing pages)", () => {
   beforeEach(() => (layout(true), had()));
 
-  test("the list at its top; a detail's back key and the blank over the window go back, then the blank shuts it", async () => {
+  /** A line of the column, by its name. */
+  const line = (name: string) => [...document.querySelectorAll<HTMLElement>("button")].find((b) => b.textContent?.startsWith(name));
+  const key = () => document.querySelector<HTMLElement>(`[aria-label="${t("nav.back")}"]:not([data-window-top])`);
+
+  test("the column at its top; a page's back key and the blank over the window go back, then the blank shuts it", async () => {
     const shut = vi.fn();
     draw(
       <Window shut={shut}>
-        <SettingsWindow tab="me" theme="auto" setTheme={() => {}} />
+        <SettingsWindow theme="auto" setTheme={() => {}} />
       </Window>,
     );
     await flush();
     expect(anyClose()).toBe(false);
-    expect(document.querySelector(`[aria-label="${t("nav.back")}"]:not([data-window-top])`)).toBeNull();
-    const ir = () => document.querySelector<HTMLElement>('[role="treeitem"][data-id="ir"], [data-row="ir"]') ?? [...document.querySelectorAll<HTMLElement>('[role="treeitem"]')].find((r) => r.textContent?.includes("Iridium"));
-    expect(ir()).toBeTruthy();
-    // With the list, the band shuts.
+    expect(key()).toBeNull();
+    // With the column, the band shuts.
     expect(band()?.getAttribute("aria-label")).toBe(t("nav.close"));
-    await act(async () => ir()!.click());
+    const computers = () => line(t("manage.computers"));
+    expect(computers()).toBeTruthy();
+    await act(async () => computers()!.click());
     await flush();
-    // A detail: the list gone, the band the way back, and a back key of its own (kumo, 2026-12-06).
-    expect(document.querySelector('[role="tree"]')).toBeNull();
+    // A page: the column gone, the band the way back, and a back key of its own (kumo, 2026-12-06).
+    expect(line(t("me.fun"))).toBeUndefined();
     expect(band()?.getAttribute("aria-label")).toBe(t("nav.back"));
-    const key = () => document.querySelector<HTMLElement>(`[aria-label="${t("nav.back")}"]:not([data-window-top])`);
     expect(key()).not.toBeNull();
     await press(key()!);
-    expect(document.querySelector('[role="tree"]')).not.toBeNull();
-    await act(async () => ir()!.click());
+    expect(computers()).toBeTruthy();
+    await act(async () => computers()!.click());
     await flush();
     await press(band()!);
     expect(shut).not.toHaveBeenCalled();
-    expect(document.querySelector('[role="tree"]')).not.toBeNull();
+    expect(computers()).toBeTruthy();
     expect(band()?.getAttribute("aria-label")).toBe(t("nav.close"));
     await press(band()!);
     expect(shut).toHaveBeenCalledTimes(1);
   });
-});
 
-describe("设置's rows in the phone's layout (kumo, 2026-12-07: the settings and 管理 one window)", () => {
-  beforeEach(() => (layout(true), had()));
-
-  test("外观 asked for: its keys, no ×; the blank goes back to the list, then shuts it", async () => {
-    const shut = vi.fn();
+  test("外观 changed in its lines, 公网访问 read only, 退出登录 at the foot; no ×", async () => {
     draw(
-      <Window shut={shut}>
-        <SettingsWindow tab="looks" theme="auto" setTheme={() => {}} />
+      <Window shut={() => {}}>
+        <SettingsWindow theme="auto" setTheme={() => {}} />
       </Window>,
     );
     await flush();
     expect(anyClose()).toBe(false);
-    expect(popup()!.textContent ?? "").toContain(t("settings.theme"));
+    const text = popup()!.textContent ?? "";
+    expect(text).toContain(t("settings.theme"));
+    expect(text).toContain(t("public.title"));
     expect(popup()!.querySelector(`[aria-label="${t("me.sizeUp")} · ${t("me.sizeStandard")}"]`)).not.toBeNull();
     expect(popup()!.querySelector(`[role="switch"][aria-label="${t("me.fun")}"]`)).not.toBeNull();
-    await press(band()!);
-    expect(shut).not.toHaveBeenCalled();
-    expect(document.querySelector('[role="tree"]')).not.toBeNull();
-    await press(band()!);
-    expect(shut).toHaveBeenCalledTimes(1);
+    expect(line(t("me.logout"))).toBeTruthy();
   });
 
-  test("Iridium: 公网访问 read only", async () => {
+  test("asked for by its address: pushed to that page", async () => {
     draw(
       <Window shut={() => {}}>
-        <SettingsWindow tab="ir" theme="auto" setTheme={() => {}} />
+        <SettingsWindow tab="members" theme="auto" setTheme={() => {}} />
       </Window>,
     );
     await flush();
-    expect(popup()!.textContent ?? "").toContain(t("public.title"));
-    expect(popup()!.querySelector('[role="switch"]')).toBeNull();
+    expect(key()).not.toBeNull();
+    expect(line(t("me.fun"))).toBeUndefined();
   });
 });
 
@@ -227,7 +223,7 @@ describe("设置 on a computer", () => {
     const shut = vi.fn();
     draw(
       <Window shut={shut}>
-        <SettingsWindow tab="me" theme="auto" setTheme={() => {}} />
+        <SettingsWindow theme="auto" setTheme={() => {}} />
       </Window>,
     );
     await flush();

@@ -4,15 +4,16 @@
 // usage are windows over it, the chat under them the one open before.
 import { useSyncExternalStore } from "react";
 
-/** The settings window's rows (kumo, 2026-12-07: the settings and 管理 one window): about the one
- *  looking, then this Iridium's (for one who manages), then its connections. */
-export const SETTINGS_TABS = ["me", "looks", "browser", "cache", "requests", "ir", "computers", "agents", "roles", "secrets", "links", "apps", "members"] as const;
+/** The settings' pages a row pushes (kumo, 2026-12-07: one column, the settings and 管理 in one
+ *  window); "ir" (公网访问, the update) is the column itself, at its Iridium group. */
+export const SETTINGS_TABS = ["me", "cache", "ir", "requests", "computers", "agents", "roles", "secrets", "links", "apps", "members"] as const;
 export type SettingsTab = (typeof SETTINGS_TABS)[number];
-/** The old parts' names (管理's, the settings' pages'), still in links and bookmarks. */
-const OLD_TABS: Record<string, SettingsTab> = { accounts: "me", terminals: "apps", public: "ir" };
-const tabOf = (x?: string): SettingsTab => (x && OLD_TABS[x]) || ((SETTINGS_TABS as readonly string[]).includes(x ?? "") ? (x as SettingsTab) : "me");
+/** The old parts' names (管理's, the settings' pages'), still in links and bookmarks: accounts, 管理
+ *  itself, is the column. */
+const OLD_TABS: Record<string, SettingsTab | undefined> = { accounts: undefined, terminals: "apps", public: "ir" };
+const tabOf = (x?: string): SettingsTab | undefined => (x && x in OLD_TABS ? OLD_TABS[x] : (SETTINGS_TABS as readonly string[]).includes(x ?? "") ? (x as SettingsTab) : undefined);
 
-export type Route = { name: "home" } | { name: "chat"; id: string; record?: boolean } | { name: "settings"; tab: SettingsTab } | { name: "usage" };
+export type Route = { name: "home" } | { name: "chat"; id: string; record?: boolean } | { name: "settings"; tab?: SettingsTab } | { name: "usage" };
 
 export function parse(hash: string): Route {
   const h = hash.replace(/^#/, "");
@@ -30,11 +31,14 @@ export function parse(hash: string): Route {
   if (h.startsWith("/settings/usage")) return { name: "usage" };
   // 管理's addresses (#/manage/<part>) are the settings' too.
   const at = /^\/(?:settings|manage)(?:\/([a-z]+))?/.exec(h);
-  if (at) return { name: "settings", tab: tabOf(at[1]) };
+  if (at) {
+    const tab = tabOf(at[1]);
+    return tab ? { name: "settings", tab } : { name: "settings" };
+  }
   return { name: "home" };
 }
 
-export const hashOf = (r: Route) => (r.name === "chat" ? `#/s/${encodeURIComponent(r.id)}${r.record ? "?record=1" : ""}` : r.name === "home" ? "#/" : r.name === "settings" ? `#/settings/${r.tab}` : "#/settings/usage");
+export const hashOf = (r: Route) => (r.name === "chat" ? `#/s/${encodeURIComponent(r.id)}${r.record ? "?record=1" : ""}` : r.name === "home" ? "#/" : r.name === "settings" ? `#/settings${r.tab ? `/${r.tab}` : ""}` : "#/settings/usage");
 
 /** The sessions opened lately in this tab, the latest first, for the jump box. */
 export function recent(): string[] {
@@ -139,10 +143,12 @@ export const over = (r: Route) => r.name === "settings" || r.name === "usage";
 /** The row of the settings where a need waits: a credential's under 凭据, the rest under 请求. */
 export const needTab = (kind: string): SettingsTab => (kind.startsWith("secret_") ? "secrets" : "requests");
 
-/** The settings at a row: a window over the page; going from one row to another is no step of its own. */
-export function openSettings(tab: SettingsTab = "me") {
-  if (current.name === "settings") return void (current.tab !== tab && go({ name: "settings", tab }, true));
-  go({ name: "settings", tab }, over(current));
+/** The settings, pushed to a row's page (none: the column): a window over the page; going from one
+ *  page to another is no step of its own. */
+export function openSettings(tab?: SettingsTab) {
+  const r: Route = tab ? { name: "settings", tab } : { name: "settings" };
+  if (current.name === "settings") return void (current.tab !== tab && go(r, true));
+  go(r, over(current));
 }
 export const useRoute = () =>
   useSyncExternalStore(

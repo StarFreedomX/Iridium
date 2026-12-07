@@ -8,7 +8,7 @@ import type { UpdateState } from "./api/types.gen";
 import { useUpdate } from "./data";
 import { t, useLang } from "./i18n";
 import { install, useInstall } from "./install";
-import { Item } from "./rows";
+import { FIELD_LINE, Item } from "./rows";
 import { errText, toast } from "./toast";
 import { cn, IconKey, Tip } from "./ui";
 import { UpdateAsk } from "./updateask";
@@ -140,7 +140,8 @@ export function UpdateItem({ manages, shown, newerOnly }: { manages: boolean; sh
 /** 退出此终端: a quiet key at the list's foot, on the right (the user, 2026-11-08); never red; the
  *  first press only asks, the second signs out; left alone it asks no more. local: this machine's
  *  own page, logged in as a person (本机登录): its login ends, and the page asks who again. */
-export function SignOut({ local }: { local?: boolean }) {
+// row: a line of its own in the error's colour (the settings' foot, kumo 2026-12-07), not a quiet key.
+export function SignOut({ local, row }: { local?: boolean; row?: boolean }) {
   const [sure, setSure] = useState(false);
   useEffect(() => {
     if (!sure) return;
@@ -152,6 +153,12 @@ export function SignOut({ local }: { local?: boolean }) {
       local ? () => location.reload() :
       () => void Promise.all([import("./device/forget").then((m) => m.forget()), import("./devicekey").then((m) => m.forgetKey())]).finally(() => location.assign("/_ir/login")),
       (e) => toast(t("me.logout"), { error: true, description: errText(e) }),
+    );
+  if (row)
+    return (
+      <button type="button" onClick={() => (sure ? out() : setSure(true))} onBlur={() => setSure(false)} className={cn(FIELD_LINE, "justify-center text-sm text-err")}>
+        <span key={String(sure)} className="g-fade min-w-0 truncate">{sure ? t("me.logoutSure") : t("me.logout")}</span>
+      </button>
     );
   return (
     <button type="button" onClick={() => (sure ? out() : setSure(true))} onBlur={() => setSure(false)} className={cn("g-press -mr-1.5 mt-2 flex h-8 max-w-full items-center gap-1.5 self-end rounded-md px-2 text-sm hover:g-picked hover:text-ink pointer-coarse:h-10", sure ? "text-ink" : "text-ink-3")}>

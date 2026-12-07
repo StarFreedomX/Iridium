@@ -243,7 +243,7 @@ export function App() {
   if (!over(r) && r !== under) setUnder(r);
   const open = under.name === "chat" ? under.id : null;
   // The settings window keeps the row it showed while it goes (its route already left).
-  const tabWas = useRef<SettingsTab | null>(null);
+  const tabWas = useRef<SettingsTab | undefined>(undefined);
   if (r.name === "settings") tabWas.current = r.tab;
   // The small panel from the me key (a computer's): put away as the window comes.
   const [panel, setPanel] = useState(false);
@@ -504,7 +504,7 @@ export function App() {
     <Dialog.Root open={r.name === "settings"} onOpenChange={(o) => !o && route().name === "settings" && stepBack()}>
       <FileWindow className={cn("@container", phone ? "h-[min(calc(640px*var(--s)),86dvh)]" : "h-[min(calc(720px*var(--s)),90dvh)]")}>
         <Suspense fallback={<Waiting />}>
-          <SettingsWindow tab={r.name === "settings" ? r.tab : (tabWas.current ?? "me")} theme={theme} setTheme={setThemeKept} />
+          <SettingsWindow tab={r.name === "settings" ? r.tab : tabWas.current} theme={theme} setTheme={setThemeKept} />
         </Suspense>
       </FileWindow>
     </Dialog.Root>
