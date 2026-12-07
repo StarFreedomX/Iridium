@@ -5,25 +5,62 @@
 // amber for a confirm), 额度 (a ring a window, nested), 电脑 (a dot each, green online), 文件 (the
 // file browser), 在线 (logins online), the version (its changelog). A segment pressed opens its
 // panel (panel.tsx), 文件 the file browser's window.
+//
+// It is never still (kumo, 2026-12-07: 一直在动，好看、灵动): the line swells and settles like
+// water, two faint lines behind it moving out of step, a light running along it, today's dot
+// breathing. And it answers: opened, the line draws itself left to right and the number
+// counts up; as a turn ends the usage is asked again, the number and today's point going over to
+// the new value; today's dot breathes while an agent works; the quota segment turns through its
+// windows a few seconds each; pointed at, the line shows that day's tokens. Reduced motion: none
+// of it moves, the values are simply set.
 import { Dialog } from "@base-ui/react/dialog";
 import { useQuery } from "../api/query";
-import { useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { queryClient } from "../api/client";
+import { reduced } from "../motion";
 import type { Release } from "../api/types.gen";
 import { useApps, useMachines, useManages, useUpdate } from "../data";
 import { FileWindow } from "../file-window";
 import { t, tIn, useLang, type Lang } from "../i18n";
 import { createAt } from "../places";
-import { quotaRead, useQuota } from "../quota";
+import { quotaRead, useQuota, windowName } from "../quota";
 import { openUsage } from "../route";
 import { useList } from "../store";
 import { agentName, cn, PHONE, tokens, useMedia } from "../ui";
 import { usageQ } from "../usage";
 import { Face } from "../chat/channel/face";
+import { useFun } from "../fun";
+import { useMe } from "../data";
+import { Climbers, type Walker } from "./climbers";
 import { daysOf, useChangelog, useRunning, type Running } from "./data";
 import { HomePanel, type Kind } from "./panel";
 
 /** The line's height, and how far its top and foot keep from the edge. */
 const H = 200, TOP = 22, FOOT = 8;
+
+/** Values that go over to new ones (ease-out, ms long) rather than jump; from 0 the first time.
+ *  Reduced motion: at once. */
+function useTween(to: number[], ms = 700): number[] {
+  const [now, setNow] = useState<number[]>(() => (reduced() ? to : to.map(() => 0)));
+  const from = useRef(now);
+  const key = to.join(",");
+  useEffect(() => {
+    if (reduced()) return void ((from.current = to), setNow(to));
+    const start = from.current, t0 = performance.now();
+    let raf = 0;
+    const step = (t: number) => {
+      const k = Math.min(1, (t - t0) / ms), e = 1 - (1 - k) ** 3;
+      const v = to.map((x, i) => (start[i] ?? 0) + (x - (start[i] ?? 0)) * e);
+      from.current = v;
+      setNow(v);
+      if (k < 1) raf = requestAnimationFrame(step);
+    };
+    raf = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(raf);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key, ms]);
+  return now;
+}
 
 /** A day's one letter (一 … 日; M … S), from its date (YYYY-MM-DD). */
 const dayLetter = (day: string, lang: Lang) => {
@@ -33,8 +70,23 @@ const dayLetter = (day: string, lang: Lang) => {
 
 /** The last seven days as one smooth line (Catmull-Rom as cubic Béziers) the box's width: the
  *  days under the middle (at most 720 px), the line running on flat past both ends; today a dot. */
-function Wave({ days }: { days: { day: string; n: number }[] }) {
+function Wave({ days, busy, walkers }: { days: { day: string; n: number }[]; busy: boolean; walkers?: Walker[] }) {
   const lang = useLang();
+  const vals = useTween(days.map((d) => d.n), 900);
+  const [hover, setHover] = useState<number | null>(null);
+  // The water's time, in seconds: the line and its shadows move with it, some 30 frames a second.
+  const [tick, setTick] = useState(0);
+  useEffect(() => {
+    if (reduced()) return;
+    let raf = 0, last = 0;
+    const t0 = performance.now();
+    const step = (t: number) => {
+      if (t - last > 33) ((last = t), setTick((t - t0) / 1000));
+      raf = requestAnimationFrame(step);
+    };
+    raf = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(raf);
+  }, []);
   const box = useRef<HTMLDivElement>(null);
   const [w, setW] = useState(0);
   useLayoutEffect(() => {
@@ -47,20 +99,66 @@ function Wave({ days }: { days: { day: string; n: number }[] }) {
   }, []);
   const span = Math.min(720, w * 0.8), x0 = (w - span) / 2;
   const most = Math.max(1, ...days.map((d) => d.n));
+  const v = (i: number) => vals[i] ?? 0;
   const y = (n: number) => H - FOOT - (n / most) * (H - TOP - FOOT);
-  const at = days.map((d, i) => [x0 + (i * span) / Math.max(1, days.length - 1), y(d.n)] as const);
-  const pts = at.length ? [[0, y(days[0]!.n * 0.6)] as const, ...at, [w, at.at(-1)![1]] as const] : [];
-  let d = pts.length ? `M${pts[0]![0]},${pts[0]![1]}` : "";
-  for (let i = 0; i < pts.length - 1; i++) {
-    const p0 = pts[i - 1] ?? pts[i]!, p1 = pts[i]!, p2 = pts[i + 1]!, p3 = pts[i + 2] ?? p2, k = 0.17;
-    d += ` C${p1[0] + (p2[0] - p0[0]) * k},${p1[1] + (p2[1] - p0[1]) * k} ${p2[0] - (p3[0] - p1[0]) * k},${p2[1] - (p3[1] - p1[1]) * k} ${p2[0]},${p2[1]}`;
-  }
-  const now = at.at(-1);
+  const at = days.map((_, i) => [x0 + (i * span) / Math.max(1, days.length - 1), y(v(i))] as const);
+  // A smooth line (Catmull-Rom as cubic Béziers) through the days, run on flat past both ends,
+  // each point lifted by a slow swell: amp px, at speed, out of phase by its place.
+  type Seg4 = [readonly [number, number], readonly [number, number], readonly [number, number], readonly [number, number]];
+  const line = (amp: number, speed: number, phase: number, segs?: Seg4[]) => {
+    const sw = (x: number, i: number) => Math.sin(tick * speed + phase + i * 0.9 + x * 0.004) * amp;
+    const base = at.length ? [[0, y(v(0) * 0.6)] as const, ...at, [w, at.at(-1)![1]] as const] : [];
+    const pts = base.map(([x, yy], i) => [x, yy + sw(x, i)] as const);
+    let d = pts.length ? `M${pts[0]![0]},${pts[0]![1]}` : "";
+    for (let i = 0; i < pts.length - 1; i++) {
+      const p0 = pts[i - 1] ?? pts[i]!, p1 = pts[i]!, p2 = pts[i + 1]!, p3 = pts[i + 2] ?? p2, k = 0.17;
+      const c1 = [p1[0] + (p2[0] - p0[0]) * k, p1[1] + (p2[1] - p0[1]) * k] as const, c2 = [p2[0] - (p3[0] - p1[0]) * k, p2[1] - (p3[1] - p1[1]) * k] as const;
+      segs?.push([p1, c1, c2, p2]);
+      d += ` C${c1[0]},${c1[1]} ${c2[0]},${c2[1]} ${p2[0]},${p2[1]}`;
+    }
+    return d;
+  };
+  const segs: Seg4[] = [];
+  const d = line(3, 0.9, 0, segs);
+  // The line's height at x: its segment's t found by halving (x grows with t along each).
+  const yAt = (x: number) => {
+    const sg = segs.find((g) => x >= g[0][0] && x <= g[3][0]) ?? (x < (segs[0]?.[0][0] ?? 0) ? segs[0] : segs.at(-1));
+    if (!sg) return H;
+    const bz = (a: number, b: number, c: number, e: number, u: number) => (1 - u) ** 3 * a + 3 * (1 - u) ** 2 * u * b + 3 * (1 - u) * u * u * c + u ** 3 * e;
+    let lo = 0, hi = 1;
+    for (let n = 0; n < 14; n++) {
+      const mid = (lo + hi) / 2;
+      if (bz(sg[0][0], sg[1][0], sg[2][0], sg[3][0], mid) < x) lo = mid;
+      else hi = mid;
+    }
+    return bz(sg[0][1], sg[1][1], sg[2][1], sg[3][1], (lo + hi) / 2);
+  };
+  const peaks = at.filter((_, i) => i > 0 && i < at.length - 1 && v(i) > v(i - 1) && v(i) > v(i + 1)).map((p) => p[0]);
+  const valleys = at.filter((_, i) => i > 0 && i < at.length - 1 && v(i) < v(i - 1) && v(i) < v(i + 1)).map((p) => p[0]);
+  const shadowA = line(9, 0.55, 1.7);
+  const shadowB = line(14, 0.37, 3.9);
+  const lift = at.length ? Math.sin(tick * 0.9 + (at.length) * 0.9 + (at.at(-1)![0]) * 0.004) * 3 : 0;
+  const last = at.at(-1);
+  const now = last && ([last[0], last[1] + lift] as const);
   const fade = "linear-gradient(90deg, transparent, #000 18%, #000 82%, transparent)";
   return (
     <div ref={box} className="w-full">
       {w > 0 && now && (
-        <svg viewBox={`0 0 ${w} ${H}`} width={w} height={H} aria-hidden className="block" style={{ maskImage: fade, WebkitMaskImage: fade }}>
+        <div className="relative">
+        <svg
+          viewBox={`0 0 ${w} ${H}`}
+          width={w}
+          height={H}
+          aria-hidden
+          className="block"
+          style={{ maskImage: fade, WebkitMaskImage: fade }}
+          onPointerMove={(e) => {
+            const x = e.clientX - e.currentTarget.getBoundingClientRect().left;
+            const i = Math.round(((x - x0) / Math.max(1, span)) * (days.length - 1));
+            setHover(i >= 0 && i < days.length && Math.abs(x - (at[i]?.[0] ?? -999)) < span / days.length ? i : null);
+          }}
+          onPointerLeave={() => setHover(null)}
+        >
           <defs>
             <linearGradient id="home-s" x1="0" x2="1">
               <stop offset=".15" stopColor="var(--wave-a)" />
@@ -75,11 +173,24 @@ function Wave({ days }: { days: { day: string; n: number }[] }) {
               <stop offset="1" stopColor="var(--wave-b)" stopOpacity="0" />
             </radialGradient>
           </defs>
-          <path d={`${d} L${w},${H} L0,${H} Z`} fill="url(#home-f)" />
-          <path d={d} fill="none" stroke="url(#home-s)" strokeWidth={2.5} strokeLinecap="round" />
-          <circle cx={now[0]} cy={now[1]} r={22} fill="url(#home-g)" />
-          <circle cx={now[0]} cy={now[1]} r={5} fill="var(--paper)" stroke="var(--wave-b)" strokeWidth={2.5} />
+          <path d={shadowB} fill="none" stroke="var(--wave-a)" strokeOpacity={0.14} strokeWidth={1.5} className="motion-safe:animate-[home-in_1200ms_ease-out_500ms_backwards]" />
+          <path d={shadowA} fill="none" stroke="var(--wave-b)" strokeOpacity={0.22} strokeWidth={1.5} className="motion-safe:animate-[home-in_1200ms_ease-out_400ms_backwards]" />
+          <path d={`${d} L${w},${H} L0,${H} Z`} fill="url(#home-f)" className="motion-safe:animate-[home-in_700ms_ease-out_300ms_backwards]" />
+          <path d={d} fill="none" stroke="url(#home-s)" strokeWidth={2.5} strokeLinecap="round" pathLength={1} strokeDasharray="1 0" className="motion-safe:animate-[home-draw_1100ms_cubic-bezier(.4,0,.2,1)_backwards]" />
+          {/* A light running along the line, left to right, again and again. */}
+          <path d={d} fill="none" stroke="#fff" strokeOpacity={0.85} strokeWidth={3.5} strokeLinecap="round" pathLength={1} strokeDasharray="0.05 0.95" className="hidden motion-safe:inline motion-safe:animate-[home-run_5s_linear_1.2s_infinite_backwards]" />
+          {hover !== null && at[hover] && (
+            <g className="pointer-events-none">
+              <line x1={at[hover][0]} x2={at[hover][0]} y1={at[hover][1] + 8} y2={H} stroke="var(--ink)" strokeOpacity={0.15} />
+              <circle cx={at[hover][0]} cy={at[hover][1]} r={3.5} fill="var(--ink)" />
+              <text x={at[hover][0]} y={at[hover][1] - 12} textAnchor="middle" className="fill-ink text-[12px] font-semibold tabular-nums">{tokens(days[hover]!.n)}</text>
+            </g>
+          )}
+          <circle cx={now[0]} cy={now[1]} r={22} fill="url(#home-g)" className={cn("origin-center [transform-box:fill-box]", busy ? "motion-safe:animate-[home-breathe_1.6s_ease-in-out_infinite]" : "motion-safe:animate-[home-breathe_3.2s_ease-in-out_infinite]")} />
+          <circle cx={now[0]} cy={now[1]} r={5} fill="var(--paper)" stroke="var(--wave-b)" strokeWidth={2.5} className="motion-safe:animate-[home-in_400ms_ease-out_900ms_backwards]" />
         </svg>
+        {walkers && walkers.length > 0 && <Climbers walkers={walkers} y={yAt} from={x0} to={x0 + span} peaks={peaks} valleys={valleys} />}
+        </div>
       )}
       <div className="relative mx-auto mt-1.5 h-5" style={{ width: span || undefined }}>
         {days.map((x, i) => {
@@ -96,34 +207,30 @@ function Wave({ days }: { days: { day: string; n: number }[] }) {
 }
 
 /** A segment of the capsule: its picture, its number, its name; pressed, what it opens. */
-function Seg({ open, pic, n, name }: { open: () => void; pic: React.ReactNode; n?: string; name: string }) {
+function Seg({ open, pic, n, name, sub }: { open: () => void; pic: React.ReactNode; n?: string; name: string; sub?: React.ReactNode }) {
   return (
     <button type="button" onClick={open} className="g-press relative flex shrink-0 items-center gap-2.5 rounded-full py-2 pr-4 pl-2.5 text-[13px] whitespace-nowrap outline-none hover:bg-[color-mix(in_srgb,var(--ink)_5%,transparent)] focus-visible:ring-2 focus-visible:ring-ink/20 [&+&]:before:absolute [&+&]:before:inset-y-[25%] [&+&]:before:-left-px [&+&]:before:w-px [&+&]:before:bg-edge [&+&]:before:content-['']">
       {pic}
       {n !== undefined && <b className="font-semibold tabular-nums">{n}</b>}
       <span className="text-ink-3">{name}</span>
+      {sub}
     </button>
   );
 }
 
-/** The quota's windows as nested rings (at most three), each drawn as far as it is used. */
-function Rings({ pcts }: { pcts: number[] }) {
-  const colors = ["var(--ink)", "oklch(0.65 0.13 220)", "oklch(0.7 0.15 60)"];
-  const rs = [10.5, 7, 3.5];
+/** One quota window's ring, drawn as far as it is used; it turns to a new value. */
+function Ring({ pct }: { pct: number }) {
+  const r = 9, c = 2 * Math.PI * r;
   return (
-    <svg viewBox="0 0 24 24" className="size-[26px] -rotate-90" aria-hidden>
-      {pcts.slice(0, 3).map((p, i) => {
-        const r = rs[i]!, c = 2 * Math.PI * r;
-        return (
-          <g key={i}>
-            <circle cx="12" cy="12" r={r} fill="none" stroke="var(--edge)" strokeWidth={2.4} />
-            {p > 0 && <circle cx="12" cy="12" r={r} fill="none" stroke={colors[i]} strokeWidth={2.4} strokeLinecap="round" strokeDasharray={`${(c * Math.min(100, p)) / 100} ${c}`} />}
-          </g>
-        );
-      })}
+    <svg viewBox="0 0 24 24" className="size-[24px] -rotate-90" aria-hidden>
+      <circle cx="12" cy="12" r={r} fill="none" stroke="var(--edge)" strokeWidth={3} />
+      <circle cx="12" cy="12" r={r} fill="none" stroke="var(--ink)" strokeWidth={3} strokeLinecap="round" strokeDasharray={`${(c * Math.max(0.5, Math.min(100, pct))) / 100} ${c}`} className="transition-[stroke-dasharray] duration-700 ease-out" />
     </svg>
   );
 }
+
+/** How long each quota window is shown before the next. */
+const TURN = 4000;
 
 const FOLDER = (
   <svg viewBox="0 0 24 24" className="size-[18px] fill-none stroke-ink" strokeWidth={1.6} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
@@ -135,6 +242,11 @@ export function Home() {
   useLang();
   const phone = useMedia(PHONE);
   const full = useManages();
+  // Known not to manage (a guest): its segments are not drawn. Not known yet: drawn all the same,
+  // their values "—" till they come, so the capsule is as long from its first draw (kumo,
+  // 2026-12-07: refreshed, the bar widened as they came).
+  const meNow = useMe().data;
+  const shut = !!meNow && !full;
   const [open, setOpen] = useState<Kind | null>(null);
   const [kind, setKind] = useState<Kind>("run");
   const show = (k: Kind) => (setKind(k), setOpen(k));
@@ -148,17 +260,57 @@ export function Home() {
   const machines = useMachines(true);
   const logins = (useApps().data?.logins ?? []).filter((l) => (l.approvedAt ?? 1) > 0);
   const up = useUpdate().data;
-  const pcts = quotaRead(quota).flatMap((q) => q.windows.map((w) => Math.round(w.percent)));
+  const wins = quotaRead(quota).flatMap((q) => q.windows.map((w) => ({ name: windowName(q.agent, w), pct: Math.round(w.percent) })));
+  // The quota segment turns through its windows.
+  const [turn, setTurn] = useState(0);
+  useEffect(() => {
+    if (wins.length < 2 || reduced()) return;
+    const id = setInterval(() => setTurn((n) => n + 1), TURN);
+    return () => clearInterval(id);
+  }, [wins.length]);
+  const win = wins.length ? wins[turn % wins.length]! : undefined;
+  // A turn ended (fewer at work): the usage asked again, its new values gone over to.
+  const busyN = running.filter((r) => r.s && r.s.status !== "waiting").length;
+  const was = useRef(busyN);
+  useEffect(() => {
+    if (busyN < was.current) void queryClient.invalidateQueries({ queryKey: usageQ(7).queryKey });
+    was.current = busyN;
+  }, [busyN]);
   const today = days.at(-1)?.n ?? 0;
+  const [shownToday] = useTween([today]);
   const week = days.reduce((n, d) => n + d.n, 0);
   const waveShown = full && !first && days.length > 1;
   const version = (up?.current ?? logs[0]?.version ?? "").replace(/^v/, "").replace(/[-+].*$/, "");
   const online = machines.filter((m) => m.online || !m.id).length;
+  // 风味装饰: you and up to three agents walk the line (climbers.tsx), the agents picked at random once.
+  const fun = useFun();
+  const me = meNow;
+  const pool = (list ?? []).filter((x) => !x.archived && !x.channel && x.agent);
+  const [pick] = useState(() => Math.random());
+  const walkers: Walker[] | undefined = fun && !reduced()
+    ? [
+        ...(me?.avatar ? [{ key: "me", avatar: me.avatar }] : []),
+        ...[...pool].sort((a, b) => ((a.id.charCodeAt(0) * 31 + pick * 97) % 7) - ((b.id.charCodeAt(0) * 31 + pick * 97) % 7)).slice(0, 3).map((x) => ({ key: x.id, session: x.id, agent: x.agent })),
+      ]
+    : undefined;
 
   const bar = (
     <div className={cn("flex items-center rounded-full bg-paper p-1.5 shadow-[0_1px_2px_rgba(0,0,0,0.04),0_12px_36px_rgba(0,0,0,0.09),0_0_0_0.5px_var(--edge)]", phone && "no-bar max-w-full overflow-x-auto")}>
       <Seg open={() => show("run")} n={String(running.length)} name={t("home.running")} pic={<Faces rows={running} />} />
-      {full && pcts.length > 0 && <Seg open={() => show("quota")} n={`${Math.max(...pcts)}%`} name={t("home.quota")} pic={<Rings pcts={pcts} />} />}
+      {!shut && (
+        <Seg
+          open={() => show("quota")}
+          n={win ? `${win.pct}%` : "—"}
+          name={t("home.quota")}
+          pic={<Ring pct={win?.pct ?? 0} />}
+          sub={
+            // As wide whichever window is shown: the capsule keeps its length as they turn.
+            <span key={win?.name} className="w-28 truncate text-[11px] text-ink-4 motion-safe:animate-[home-in_400ms_ease-out]">
+              {win?.name}
+            </span>
+          }
+        />
+      )}
       <Seg
         open={() => show("status")}
         n={`${online}/${machines.length}`}
@@ -166,14 +318,14 @@ export function Home() {
         pic={
           <span className="grid grid-flow-col grid-rows-1 gap-[3px]">
             {machines.slice(0, 6).map((m, i) => (
-              <i key={m.id || i} className={cn("size-1.5 rounded-full", m.online || !m.id ? "bg-(--run)" : "bg-edge")} />
+              <i key={m.id || i} className={cn("size-1.5 rounded-full transition-colors duration-500", m.online || !m.id ? "bg-(--run)" : "bg-edge")} />
             ))}
           </span>
         }
       />
-      {full && <Seg open={() => createAt({ path: "" })} name={t("home.files")} pic={FOLDER} />}
+      {!shut && <Seg open={() => createAt({ path: "" })} name={t("home.files")} pic={FOLDER} />}
       <Seg open={() => show("status")} n={String(logins.filter((l) => l.online).length)} name={t("home.isOnline")} pic={<i className="mx-0.5 size-2 rounded-full bg-(--run) shadow-[0_0_0_4px_color-mix(in_srgb,var(--run)_20%,transparent)]" />} />
-      {version && <Seg open={() => show("log")} name={t("home.changelog")} pic={<b className="rounded-md bg-ink px-1.5 py-0.5 text-[11px] leading-4 font-semibold text-paper tabular-nums">{version}</b>} />}
+      <Seg open={() => show("log")} name={t("home.changelog")} pic={<b className="min-w-[46px] rounded-md bg-ink px-1.5 py-0.5 text-center text-[11px] leading-4 font-semibold text-paper tabular-nums">{version || "—"}</b>} />
     </div>
   );
 
@@ -183,12 +335,12 @@ export function Home() {
         <div className="w-full">
           <div className={cn("mx-auto mb-1 flex items-baseline justify-between", phone ? "w-[88%]" : "w-[min(720px,80%)]")}>
             <button type="button" onClick={() => openUsage()} className="g-press text-left outline-none">
-              <b className={cn("font-light tracking-[-0.035em] tabular-nums", phone ? "text-4xl" : "text-5xl")}>{tokens(today)}</b>
+              <b className={cn("font-light tracking-[-0.035em] tabular-nums", phone ? "text-4xl" : "text-5xl")}>{tokens(Math.round(shownToday ?? 0))}</b>
               <small className="ml-2.5 text-[13px] text-ink-4">{t("home.tokensToday")}</small>
             </button>
             <small className="text-xs text-ink-4 tabular-nums">{t("home.week", { n: tokens(week) })}</small>
           </div>
-          <Wave days={days} />
+          <Wave days={days} busy={busyN > 0} walkers={walkers} />
         </div>
       )}
       <div className={cn("flex justify-center", phone && "w-full px-4")}>{bar}</div>
@@ -204,13 +356,14 @@ export function Home() {
 /** The faces at work, overlapped: ringed green, or amber for one that waits on a confirm. */
 function Faces({ rows }: { rows: Running[] }) {
   const shown = rows.filter((r) => r.s).slice(0, 3);
-  if (!shown.length) return <i className="mx-1 size-2 rounded-full bg-edge" />;
+  // As wide as three faces however many: the capsule keeps its length as they come and go.
+  if (!shown.length) return <span className="flex w-[52px] justify-center"><i className="size-2 rounded-full bg-edge" /></span>;
   return (
-    <span className="flex">
+    <span className="flex w-[52px]">
       {shown.map((r, i) => {
         const waits = !!r.need || r.s?.status === "waiting";
         return (
-          <span key={r.s!.id} className={cn("rounded-full", i > 0 && "-ml-[7px]", waits ? "shadow-[0_0_0_2px_var(--paper),0_0_0_3.5px_var(--need)]" : "shadow-[0_0_0_2px_var(--paper),0_0_0_3.5px_var(--run)]")}>
+          <span key={r.s!.id} className={cn("rounded-full motion-safe:animate-[home-in_350ms_ease-out]", i > 0 && "-ml-[7px]", waits ? "shadow-[0_0_0_2px_var(--paper),0_0_0_3.5px_var(--need)]" : "shadow-[0_0_0_2px_var(--paper),0_0_0_3.5px_var(--run)]")}>
             <Face id={r.s!.id} agent={r.s!.agent} size={22} />
           </span>
         );

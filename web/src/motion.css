@@ -723,3 +723,31 @@ html[data-turn] .vt-drawer {
     }
   }
 }
+
+/* The home page's line (home/home.tsx; kumo, 2026-12-07: 一直在动): it fades in, draws itself
+   left to right, a light runs along it again and again, today's dot breathes. Each is
+   motion-safe in the page: with reduced motion none of them runs. */
+@keyframes home-in {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes home-draw {
+  from {
+    stroke-dasharray: 0 1;
+  }
+}
+@keyframes home-run {
+  from {
+    stroke-dashoffset: 0.05;
+  }
+  to {
+    stroke-dashoffset: -1;
+  }
+}
+@keyframes home-breathe {
+  50% {
+    transform: scale(1.5);
+    opacity: 0.45;
+  }
+}
