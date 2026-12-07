@@ -21,7 +21,7 @@ import (
 	"github.com/kumoSleeping/iridium/internal/satori"
 )
 
-// ir api [METHOD] <path> [k=v | k:=json | k==query]... [@file|@-] [--pick a,b.c] [--grep word]...
+// ir api [METHOD] <path> [k=v | k:=json | k@=file | k==query]... [@file|@-] [--pick a,b.c] [--grep word]...
 // [--all] [--clip N] [--json] [--wait]: a request to the daemon as it is given (plan "ir"). A path
 // with a slash is /v1/<path> (GET without a body, else POST, unless METHOD says); without one it
 // is a Satori method, POST /v1/<method> as the login ir acts for (POST /v1/meta names it). ir adds
@@ -31,7 +31,7 @@ import (
 // short (--clip), a Satori message's content as plain words; --json shows it as it came.
 // ir api help [route | topic | word...] prints the reference a layer at a time (irhelp.Find).
 
-const apiUsage = `usage: ir api [METHOD] <path|satori.method> [k=v | k:=json | k==query]... [@file|@-] [--pick a,b] [--grep word] [--all] [--clip N] [--json] [--wait]
+const apiUsage = `usage: ir api [METHOD] <path|satori.method> [k=v | k:=json | k@=file | k==query]... [@file|@-] [--pick a,b] [--grep word] [--all] [--clip N] [--json] [--wait]
        ir api help [route | topic | word...]   a route with its notes, a topic's routes, the routes words are in`
 
 // clipLen is how much of a value ir api shows by default.
@@ -42,6 +42,7 @@ type apiCall struct {
 	satori       bool
 	body         map[string]any
 	raw          []byte // @file, @-: the body as it is
+	stdin        bool   // the standard input is taken (@-, k@=-, k:=@-)
 	query        url.Values
 	pick         []string
 	grep         []string
@@ -185,11 +186,7 @@ func parseAPI(args []string) (*apiCall, error) {
 				return nil, errors.New("one @body only")
 			}
 			var err error
-			if a == "@-" {
-				c.raw, err = io.ReadAll(os.Stdin)
-			} else {
-				c.raw, err = os.ReadFile(a[1:])
-			}
+			c.raw, err = c.file(a[1:])
 			if err != nil {
 				return nil, err
 			}
@@ -258,11 +255,17 @@ func isVerb(s string) bool {
 	return false
 }
 
-// item takes k==v (query), k:=json (any JSON), or k=v (a string); a dotted key goes into objects.
+// item takes k==v (query), k:=json (any JSON), k=v (a string) or k@=file (a string, that file's
+// words; - the standard input); k:=@file is the JSON a file holds. A dotted key goes into objects.
+//
+// k=v never reads a file, whatever v is: an agent's k='words' is let through unasked
+// (session.speaksOnly) because nothing but the words is sent, and "@nick look" is how it names
+// another. So k=@/a/path, httpie's way of writing it, is refused rather than said as it stands
+// (Kaede, 2026-12-07: a report's path said in a channel in the report's place, no error).
 func (c *apiCall) item(a string) error {
 	i := strings.IndexAny(a, ":=")
 	if i <= 0 {
-		return fmt.Errorf("%q: k=v, k:=json or k==v", a)
+		return fmt.Errorf("%q: k=v, k:=json, k@=file or k==v", a)
 	}
 	k, rest := a[:i], a[i:]
 	switch {
@@ -270,15 +273,58 @@ func (c *apiCall) item(a string) error {
 		c.query.Add(k, rest[2:])
 		return nil
 	case strings.HasPrefix(rest, ":="):
+		src := []byte(rest[2:])
+		if strings.HasPrefix(rest[2:], "@") { // no JSON begins so
+			var err error
+			if src, err = c.file(rest[3:]); err != nil {
+				return fmt.Errorf("%s: %v", k, err)
+			}
+		}
 		var x any
-		if err := json.Unmarshal([]byte(rest[2:]), &x); err != nil {
+		if err := json.Unmarshal(src, &x); err != nil {
 			return fmt.Errorf("%s: not JSON: %v", k, err)
 		}
 		return setPath(c.body, strings.Split(k, "."), x)
+	case strings.HasPrefix(rest, "=") && strings.HasSuffix(k, "@") && len(k) > 1:
+		k = k[:len(k)-1]
+		b, err := c.file(rest[1:])
+		if err != nil {
+			return fmt.Errorf("%s: %v", k, err)
+		}
+		return setPath(c.body, strings.Split(k, "."), strings.TrimRight(string(b), "\r\n"))
 	case strings.HasPrefix(rest, "="):
+		if v := rest[1:]; pathLike(v) {
+			return fmt.Errorf("%s=%s is those words, not a file's: %s@=%s reads the file; the words themselves: %s:='\"%s\"'", k, v, k, v[1:], k, v)
+		}
 		return setPath(c.body, strings.Split(k, "."), rest[1:])
 	}
-	return fmt.Errorf("%q: k=v, k:=json or k==v", a)
+	return fmt.Errorf("%q: k=v, k:=json, k@=file or k==v", a)
+}
+
+// file reads what k@=path and k:=@path name: a file, or - the standard input (once a call).
+func (c *apiCall) file(path string) ([]byte, error) {
+	if path != "-" {
+		return os.ReadFile(path)
+	}
+	if c.stdin {
+		return nil, errors.New("the standard input is read once")
+	}
+	c.stdin = true
+	return io.ReadAll(os.Stdin)
+}
+
+// pathLike: a k=v value written as httpie names a file (@-, @/x, @./x, @../x, @~/x), which no
+// name after an @ is.
+func pathLike(v string) bool {
+	if v == "@-" {
+		return true
+	}
+	for _, p := range []string{"@/", "@./", "@../", "@~/"} {
+		if strings.HasPrefix(v, p) {
+			return true
+		}
+	}
+	return false
 }
 
 // setPath puts v at path in m, making the objects on the way.
