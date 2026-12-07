@@ -17,7 +17,7 @@
 import { Dialog } from "@base-ui/react/dialog";
 import { Popover } from "@base-ui/react/popover";
 import { useQuery } from "../api/query";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { queryClient } from "../api/client";
 import { reduced } from "../motion";
 import { HomeOnlineMax, WebApp, type Agent, type HomeLogin, type HomeWindow, type Release, type Role, type Session } from "../api/types.gen";
@@ -283,6 +283,66 @@ function Seg({ open, pic, n, nw, name, phone, bare, ahead, big }: { open: () => 
   );
 }
 
+/** The portrait bar's keys right of its list key (kumo, 2026-12-08): as many as fit a page, each
+ *  its own width, spread evenly; the rest on the next page, a sideways swipe turning to it with a
+ *  snap (the list key stays). Two small dots at the bar's right end say there is another page. A
+ *  swipe up still brings the sessions' sheet (sheet.tsx): the pages pan sideways only. */
+function Pager({ items }: { items: { k: string; el: React.ReactNode }[] }) {
+  const box = useRef<HTMLDivElement>(null);
+  const [pages, setPages] = useState<number[][]>(() => [items.map((_, i) => i)]);
+  const [at, setAt] = useState(0);
+  const names = items.map((x) => x.k).join();
+  const itemsNow = useRef(items);
+  itemsNow.current = items;
+  useLayoutEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    const fit = () => {
+      const room = el.clientWidth - 8;
+      if (room <= 0) return;
+      const width = new Map<string, number>();
+      el.querySelectorAll<HTMLElement>("[data-key]").forEach((n) => (ro.observe(n), width.set(n.dataset.key!, n.offsetWidth)));
+      const out: number[][] = [];
+      let page: number[] = [], used = 0;
+      itemsNow.current.forEach((x, i) => {
+        const w = (width.get(x.k) ?? 44) + 6;
+        if (page.length && used + w > room) ((out.push(page), (page = []), (used = 0)));
+        page.push(i);
+        used += w;
+      });
+      if (page.length) out.push(page);
+      setPages((was) => (JSON.stringify(was) === JSON.stringify(out) ? was : out));
+    };
+    const ro = new ResizeObserver(fit);
+    ro.observe(el);
+    fit();
+    return () => ro.disconnect();
+  }, [names]);
+  const shown = pages.map((pg) => pg.filter((i) => items[i])).filter((pg) => pg.length);
+  return (
+    <>
+      <div ref={box} onScroll={(e) => setAt(Math.round(e.currentTarget.scrollLeft / Math.max(1, e.currentTarget.clientWidth)))} className="no-bar flex min-w-0 flex-1 touch-pan-x snap-x snap-mandatory overflow-x-auto overscroll-x-contain">
+        {shown.map((pg, p) => (
+          <div key={p} className="flex w-full shrink-0 snap-start items-center justify-evenly px-1">
+            {pg.map((i) => (
+              <span key={items[i]!.k} data-key={items[i]!.k} className="flex shrink-0 [&>button]:min-h-11 [&>button]:min-w-11 [&>button]:justify-center [&>button]:before:hidden!">
+                {items[i]!.el}
+              </span>
+            ))}
+          </div>
+        ))}
+      </div>
+      {shown.length > 1 && (
+        <span aria-hidden className="pointer-events-none absolute right-3 bottom-1 flex gap-1">
+          {shown.map((_, p) => (
+            <i key={p} className={cn("size-1 rounded-full transition-colors duration-(--dur-2)", p === at ? "bg-ink-3" : "bg-edge")} />
+          ))}
+        </span>
+      )}
+    </>
+  );
+}
+
 /** The version badge's segment, the capsule's last (kumo, 2026-12-08): pressed, a small popover
  *  out of it with this version's changes (the page's language), whole as it opens (the changelog is
  *  built in, asked for as the page opens); at its foot 历史, the big window with every version. */
@@ -458,28 +518,27 @@ export function Home({ onList }: { onList?: () => void } = {}) {
   const tight = phone || narrow;
   // A computer's capsule full, a size up.
   const big = !portrait && !tight;
-  const keys = (
-    <>
-      {/* 进行中 not drawn for now (kumo, 2026-12-07); its panel (show("run")) stays. */}
-      <Seg phone={tight} big={big} open={openQuotaBoard} ahead={quotaBoardAhead} name={t("home.quota")} pic={<QuotaGroups wins={sums?.quota} small={tight} big={big} />} />
-      {/* 电脑 and 在线 not drawn (kumo, 2026-12-07, 12-08: the people online walk the line); their
-          panel (show("status")) stays. */}
-      {!shut && <Seg phone={tight} big={big} open={() => createAt({ path: "" })} name={t("home.files")} pic={<Folder big={big} />} />}
-      {shell && <Seg phone={tight} big={big} bare open={() => void openTermAt("")} ahead={termAhead} name={t("tty.title")} pic={<SquareTerminal size={big ? 21 : 18} strokeWidth={1.6} className="text-ink-2 transition-colors duration-(--dur-1) group-hover:text-ink" aria-hidden />} />}
-      <Seg phone={tight} big={big} bare open={openGame} name={t("game.open")} pic={<Pad small={tight} big={big} />} />
-      {/* The version last, the game before it (kumo, 2026-12-08). */}
-      <VersionKey version={version} phone={tight} big={big} newer={!!up?.available} history={() => show("log")} />
-    </>
-  );
+  // The keys, each by a name of its own (the portrait bar pages them: Pager).
+  const keyList: { k: string; el: React.ReactNode }[] = [
+    // 进行中 not drawn for now (kumo, 2026-12-07); its panel (show("run")) stays. 电脑 and 在线 not
+    // drawn (kumo, 2026-12-07, 12-08: the people online walk the line); their panel stays.
+    { k: "quota", el: <Seg phone={tight} big={big} open={openQuotaBoard} ahead={quotaBoardAhead} name={t("home.quota")} pic={<QuotaGroups wins={sums?.quota} small={tight} big={big} />} /> },
+    ...(!shut ? [{ k: "files", el: <Seg phone={tight} big={big} open={() => createAt({ path: "" })} name={t("home.files")} pic={<Folder big={big} />} /> }] : []),
+    ...(shell ? [{ k: "term", el: <Seg phone={tight} big={big} bare open={() => void openTermAt("")} ahead={termAhead} name={t("tty.title")} pic={<SquareTerminal size={big ? 21 : 18} strokeWidth={1.6} className="text-ink-2 transition-colors duration-(--dur-1) group-hover:text-ink" aria-hidden />} /> }] : []),
+    { k: "game", el: <Seg phone={tight} big={big} bare open={openGame} name={t("game.open")} pic={<Pad small={tight} big={big} />} /> },
+    // The version last, the game before it (kumo, 2026-12-08).
+    { k: "version", el: <VersionKey version={version} phone={tight} big={big} newer={!!up?.available} history={() => show("log")} /> },
+  ];
+  const keys = keyList.map((x) => <Fragment key={x.k}>{x.el}</Fragment>);
   const bar = portrait ? (
     // Portrait: the pane's foot, where and as large as a chat's composer. At its left, a block of
     // the bar's own paper set off by a hairline, three bars in ink: the sessions' sheet (kumo,
     // 2026-12-08); the others spread evenly over the rest, each a finger's size, no gap left at one end.
-    <div ref={cap} className={cn("flex w-full max-w-full items-stretch overflow-hidden", SHELL, SHELL_LINE, "rest")}>
+    <div ref={cap} className={cn("relative flex w-full max-w-full items-stretch overflow-hidden", SHELL, SHELL_LINE, "rest")}>
       <button type="button" aria-label={t("nav.sidebar")} title={t("nav.sidebar")} onClick={onList} className="g-press grid w-14 shrink-0 place-items-center rounded-l-[calc(20px*var(--s))] text-ink shadow-[inset_-0.5px_0_0_var(--edge)] outline-none focus-visible:ring-2 focus-visible:ring-ink/30 focus-visible:ring-inset">
         <Bars size={20} />
       </button>
-      <div className="no-bar flex min-w-0 flex-1 items-center justify-evenly overflow-x-auto px-1 [&>button]:min-h-11 [&>button]:min-w-11 [&>button]:justify-center [&>button]:before:hidden!">{keys}</div>
+      <Pager items={keyList} />
     </div>
   ) : (
     // A computer: a capsule floating under the line (kumo, 2026-12-08: the composer's place there
