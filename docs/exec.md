@@ -339,8 +339,8 @@ agent 的 `ir sh`：每条命令一个新进程，不经托管进程，不写文
 - 那边的 `ir` 只转发：把参数和当前目录发到 `POST /v1/internal/cli`，这边照常跑 `ir`，输出一行一行流回去，最后是退出码。请求算那台机器的 Bot 发的、代表这个会话：Bot 的规则照旧，算 agent 发的（消息并进对方当前回合，不能答应切换至手动审批的请求），信里写成来自这个会话。Bot 被删，它的会话 TOKEN 一起失效。
 - 那边能用的：`new`（不带前缀的目录是那边的，带前缀可开到别的机器）、`send`、`wait`、`read`、`ls`、`find`、`stop`、`archive`、`unarchive`、`rename`、`ws`、`apps`。不能用：`cp`、`files`、`sh`、`run`、`secret`、`bot`、`usage` 和管理命令，这些碰的是 Iridium 所在机器的文件、命令和秘密，留给本机的会话和面板。
 - 2026-11-11 起 `ir` 只剩 `ir api`、`ir run`；那边能用 `ir api`。2026-12-03 起（kumo）那边也能用 `ir sh <电脑>[:目录] -- 命令` 和 `ir cp <从> <到>`：就是 `ir api` 的 `machines/{id}/shell`（等到结束，边跑边出，退出码照搬）和 `files/copy` 的简写，权限不变。`files/copy` 在 HTTP 上只给别的电脑上 agent 的 `ir`（会话 TOKEN），要不是访客，跟它已经能 `ir sh host` 一样；网页、Bot 的 TOKEN 照旧 403。`ir run` 仍只在主机上。
-- 系统提示：执行端有 `ir` 的，给那边能用的命令（`irhelp.Remote`）；没有的，不提 `ir`。都不教文件链接（那边的 `ir` 没有 `attach`，文件网页取不到）。
-- 2026-12-07 起那边的 `ir` 能用 `POST internal/links`：不带前缀的路径是会话所在那台电脑的，经执行端读来复制到主机再给链接（`docs/api.md`“文件链接”）。系统提示里的文件那行还没改，等 kumo 定措辞。
+- 系统提示：执行端有 `ir` 的，给那边能用的命令（`irhelp.Remote`）；没有的，不提 `ir`。文件链接那行都给（2026-12-07 起，kumo 定）；秘密、Bot 两行只给主机上的。
+- 2026-12-07 起那边的 `ir` 能用 `POST internal/links`：不带前缀的路径是会话所在那台电脑的，经执行端读来复制到主机再给链接（`docs/api.md`“文件链接”）。
 
 ## 暂不做
 

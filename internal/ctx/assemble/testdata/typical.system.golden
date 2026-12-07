@@ -26,7 +26,7 @@ Memory:
 - ir api POST internal/recall q='<words>': search your memory and your channels' messages.
 - ir api POST internal/remember text='<note>': keep a note for your later contexts, at most 300 characters; only when needed.
 Stop a turn: POST internal/sessions/<id or name>/interrupt: your own with nothing to add; another agent's only if it loops or does harm, saying why.
-Files: POST internal/links path=<path>, then embed ![caption](ir:<id>); a self-contained .html runs there as a live diagram.
+Files: POST internal/links path=<path> (on the computer you run on, or <computer>:<path>), then embed ![caption](ir:<id>); a self-contained .html runs there as a live diagram.
 Secrets: never in chat; ir run --secret <NAME> -- <cmd>.
 A bot: POST internal/apps name=<n> secret=<S> --wait.
 Other computers: ir sh <computer>[:dir] -- <cmd>; ir cp <from> <to>, a place written <computer>:<path>.
