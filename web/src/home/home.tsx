@@ -58,8 +58,12 @@ function WhoSwitch({ who, pick }: { who: Who; pick: (w: Who) => void }) {
   const on = who === "me";
   return (
     <Tip label={t("home.onlyMe")}>
-      <button type="button" role="switch" aria-checked={on} aria-label={t("home.onlyMe")} onClick={() => pick(on ? "all" : "me")} className={cn("g-press absolute top-2 right-3 z-1 h-6 w-10 rounded-full transition-colors duration-(--dur-2) ease-(--ease-out) outline-none focus-visible:ring-2 focus-visible:ring-ink/20", on ? "bg-ink" : "bg-fill-2")}>
-        <span aria-hidden className={cn("absolute top-0.5 left-0.5 size-5 rounded-full shadow-[0_1px_2px_oklch(0_0_0/0.2)] transition-[transform,background-color] duration-(--dur-2) ease-(--ease-spring)", on ? "translate-x-4 bg-(--wave-a)" : "bg-paper")} />
+      <button type="button" role="switch" aria-checked={on} aria-label={t("home.onlyMe")} onClick={() => pick(on ? "all" : "me")} className="g-press group absolute top-2 right-3 z-1 flex items-center gap-1.5 rounded-full outline-none focus-visible:ring-2 focus-visible:ring-ink/20">
+        {/* "Me" in every language (kumo, 2026-12-08), pressed as the switch is. */}
+        <span aria-hidden className="text-[11px] text-ink-3 group-hover:text-ink">Me</span>
+        <span aria-hidden className={cn("relative h-6 w-10 rounded-full transition-colors duration-(--dur-2) ease-(--ease-out)", on ? "bg-ink" : "bg-fill-2")}>
+          <span className={cn("absolute top-0.5 left-0.5 size-5 rounded-full shadow-[0_1px_2px_oklch(0_0_0/0.2)] transition-[transform,background-color] duration-(--dur-2) ease-(--ease-spring)", on ? "translate-x-4 bg-(--wave-a)" : "bg-paper")} />
+        </span>
       </button>
     </Tip>
   );
@@ -236,7 +240,7 @@ function Wave({ days, busy, walkers, tall }: { days: { day: string; n: number }[
         {days.map((x, i) => {
           const today = i === days.length - 1;
           return (
-            <span key={x.day} className={cn("absolute grid h-5 min-w-5 -translate-x-1/2 place-items-center rounded-full px-1 text-[11px] tabular-nums", today ? "bg-ink font-semibold text-paper" : "text-ink-4")} style={{ left: `${(i * 100) / Math.max(1, days.length - 1)}%` }}>
+            <span key={x.day} className={cn("absolute grid h-5 min-w-5 -translate-x-1/2 place-items-center rounded-full px-1 text-[11px] tabular-nums", today ? "bg-(--wave-soft) font-semibold text-ink" : "text-ink-4")} style={{ left: `${(i * 100) / Math.max(1, days.length - 1)}%` }}>
               {dayLetter(x.day, lang)}
             </span>
           );
@@ -468,7 +472,7 @@ export function Home({ onList }: { onList?: () => void } = {}) {
     // it, an inverse block with three bars: the sessions' sheet (kumo, 2026-12-08), plainly a key;
     // the others spread evenly over the rest, each a finger's size, no gap left at one end.
     <div ref={cap} className={cn("flex w-full max-w-full items-stretch overflow-hidden", SHELL, SHELL_LINE, "rest")}>
-      <button type="button" aria-label={t("nav.sidebar")} title={t("nav.sidebar")} onClick={onList} className="g-press grid w-14 shrink-0 place-items-center rounded-l-[calc(20px*var(--s))] bg-ink text-paper outline-none focus-visible:ring-2 focus-visible:ring-ink/30 focus-visible:ring-inset">
+      <button type="button" aria-label={t("nav.sidebar")} title={t("nav.sidebar")} onClick={onList} className="g-press grid w-14 shrink-0 place-items-center rounded-l-[calc(20px*var(--s))] bg-(--wave-soft) text-ink outline-none focus-visible:ring-2 focus-visible:ring-ink/30 focus-visible:ring-inset">
         <Bars size={20} />
       </button>
       <div className="no-bar flex min-w-0 flex-1 items-center justify-evenly overflow-x-auto px-1 [&>button]:min-h-11 [&>button]:min-w-11 [&>button]:justify-center [&>button]:before:hidden!">{keys}</div>
@@ -499,7 +503,7 @@ export function Home({ onList }: { onList?: () => void } = {}) {
   );
 
   return (
-    <div ref={root} style={{ "--wave-h": waveHue(Date.now() / 1000).toFixed(2) } as React.CSSProperties} className={cn("relative flex h-full min-h-0 w-full flex-col items-center overflow-hidden [--wave-a:oklch(0.76_0.08_var(--wave-h))] [--wave-b:oklch(0.82_0.065_calc(var(--wave-h)_+_28))] dark:[--wave-a:oklch(0.78_0.08_var(--wave-h))] dark:[--wave-b:oklch(0.84_0.065_calc(var(--wave-h)_+_28))]", !portrait && "justify-center gap-10")}>
+    <div ref={root} style={{ "--wave-h": waveHue(Date.now() / 1000).toFixed(2) } as React.CSSProperties} className={cn("relative flex h-full min-h-0 w-full flex-col items-center overflow-hidden [--wave-a:oklch(0.76_0.08_var(--wave-h))] [--wave-b:oklch(0.82_0.065_calc(var(--wave-h)_+_28))] dark:[--wave-a:oklch(0.78_0.08_var(--wave-h))] dark:[--wave-b:oklch(0.84_0.065_calc(var(--wave-h)_+_28))] [--wave-soft:oklch(0.93_0.04_var(--wave-h))] dark:[--wave-soft:oklch(0.36_0.045_var(--wave-h))]", !portrait && "justify-center gap-10")}>
       {waveShown && <WhoSwitch who={who} pick={pickWho} />}
       {portrait ? (
         <>
