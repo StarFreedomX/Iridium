@@ -41,8 +41,9 @@ export const asDataURL = (f: Blob) =>
 
 /** label: what it is (头像, 背景); preview: how it looks now; set: the value given, as the
  *  daemon takes it (a data: URL, an emoji, a colour, "" for none), saved at once. upload: a
- *  picture chosen goes there instead (a face: cropped first, as the face itself does). */
-export function FacePick({ label, preview, set, disabled, upload, still }: { label: string; preview: ReactNode; set: (v: string) => Promise<unknown>; disabled?: boolean; upload?: (f: File) => void; still?: boolean }) {
+ *  picture chosen goes there instead (a face: cropped first, as the face itself does). big: its
+ *  line as a large page's (roleboard.tsx), its words larger. */
+export function FacePick({ label, preview, set, disabled, upload, still, big }: { label: string; preview: ReactNode; set: (v: string) => Promise<unknown>; disabled?: boolean; upload?: (f: File) => void; still?: boolean; big?: boolean }) {
   const [open, setOpen] = useState<"emoji" | "colour" | null>(null);
   // What was open stays drawn while it folds away.
   const [shown, setShown] = useState<"emoji" | "colour">("emoji");
@@ -74,8 +75,8 @@ export function FacePick({ label, preview, set, disabled, upload, still }: { lab
   const off = disabled || busy;
   return (
     <div className="flex flex-col">
-      <div className="flex min-h-10 items-center gap-2 py-1">
-        <span className="min-w-0 flex-1 truncate text-sm">{label}</span>
+      <div className={cn("flex items-center gap-2 py-1", big ? "min-h-12" : "min-h-10")}>
+        <span className={cn("min-w-0 flex-1 truncate", big ? "text-[15px]" : "text-sm")}>{label}</span>
         <span className="relative mr-1 grid shrink-0 place-items-center">
           {preview}
           {busy && (

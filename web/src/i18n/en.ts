@@ -597,6 +597,7 @@ export const en: Dict = {
   "role.new": "New role",
   "role.create": "Create",
   "role.agent": "Agent",
+  "role.used": "Last used",
   "channel.app": "Satori",
   "row.back": "Previous",
   "row.on": "Next",

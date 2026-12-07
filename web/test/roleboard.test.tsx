@@ -1,0 +1,96 @@
+// The roles' page (src/roleboard.tsx; docs/前端设计规范.md "角色页"): a block a kind of agent, its
+// roles' cards and a + card; a card pressed, the role whole; openSettings("roles") opens it.
+import { QueryClientProvider } from "@tanstack/react-query";
+import { act, type ReactNode } from "react";
+import { createRoot } from "react-dom/client";
+import { afterEach, beforeEach, expect, test } from "vitest";
+import { queryClient } from "../src/api/client";
+import type { AgentInfo, Role } from "../src/api/types.gen";
+import { setLang, t } from "../src/i18n";
+import { RoleBoard } from "../src/roleboard";
+import { closeRoles, roleShown, showRole, useRolesOpen } from "../src/rolesopen";
+import { openSettings } from "../src/route";
+
+/** This machine's own page, logged in as a person (docs/node.md "本机"). */
+const LOCAL_ME = { id: "o1", name: "kumo", app: "ir_web", login: "o1", local: true, public: false, usedToday: 0 };
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+const roots: ReturnType<typeof createRoot>[] = [];
+function draw(node: ReactNode): HTMLDivElement {
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  roots.push(root);
+  act(() => root.render(<QueryClientProvider client={queryClient}>{node}</QueryClientProvider>));
+  return host;
+}
+
+const roles: Role[] = [
+  { id: "r1", name: "Tester", agent: "claude", persona: "# 测试员\n先跑一遍。", memories: 3 },
+  { id: "r2", name: "Reviewer", agent: "claude" },
+  { id: "r3", name: "Planner", agent: "codex" },
+];
+const agents = [
+  { agent: "claude", name: "Claude" },
+  { agent: "codex", name: "Codex" },
+  { agent: "agy", name: "Antigravity", missing: true },
+] as AgentInfo[];
+
+beforeEach(() => {
+  setLang("zh");
+  queryClient.clear();
+  queryClient.setQueryData(["me"], LOCAL_ME);
+  queryClient.setQueryData(["roles", 0], roles);
+  queryClient.setQueryData(["agents"], agents);
+  showRole("");
+});
+afterEach(() => {
+  for (const r of roots.splice(0)) act(() => r.unmount());
+  document.body.innerHTML = "";
+  closeRoles();
+});
+
+test("a block a kind this Iridium has, its roles' cards and a + card last", () => {
+  const host = draw(<RoleBoard />);
+  const blocks = [...host.querySelectorAll("section")];
+  expect(blocks.map((b) => b.getAttribute("aria-label"))).toEqual(["Claude", "Codex"]);
+  const keys = [...blocks[0]!.querySelectorAll("button")].map((b) => b.textContent ?? "");
+  expect(keys).toHaveLength(3);
+  expect(keys[0]).toContain("Tester");
+  expect(keys[0]).toContain("测试员");
+  expect(keys[1]).toContain("Reviewer");
+  expect(keys[2]).toContain(t("role.new"));
+});
+
+test("a card pressed: the role whole, its name typed in place, its memory, 删除角色; back to the cards", () => {
+  const host = draw(<RoleBoard />);
+  act(() => host.querySelector("section button")!.dispatchEvent(new MouseEvent("click", { bubbles: true })));
+  expect(roleShown()).toBe("r1");
+  expect(host.querySelector<HTMLInputElement>(`input[aria-label="${t("profile.name")}"]`)!.value).toBe("Tester");
+  expect(host.textContent).toContain(t("profile.memory"));
+  expect(host.textContent).toContain(t("role.delete"));
+  expect(host.querySelector("section")).toBeNull();
+  act(() => showRole(""));
+  expect(host.querySelectorAll("section")).toHaveLength(2);
+});
+
+test("the + card: a new role of its kind", () => {
+  const host = draw(<RoleBoard />);
+  const plus = [...host.querySelectorAll("section")][1]!.querySelectorAll("button");
+  act(() => plus[plus.length - 1]!.dispatchEvent(new MouseEvent("click", { bubbles: true })));
+  expect(roleShown()).toBe("new:codex");
+  expect(host.textContent).toContain(t("role.create"));
+});
+
+test("openSettings(\"roles\") opens the roles' page, not the settings", () => {
+  let open = false;
+  function Probe() {
+    open = useRolesOpen();
+    return null;
+  }
+  draw(<Probe />);
+  act(() => openSettings("roles"));
+  expect(open).toBe(true);
+  expect(location.hash).not.toContain("settings");
+});

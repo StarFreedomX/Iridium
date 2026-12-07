@@ -336,7 +336,7 @@ export const api = {
   // --- roles (docs/channels.md "角色"): cards kept to start sessions as ---
   roles: () => get<Role[]>("/v1/internal/roles"),
   patchRole: (id: string, p: RolePatch) => write<Role>("PATCH", `/v1/internal/roles/${enc(id)}`, p),
-  /** A role made from what is given (设置 · 角色's +): its name and agent at least. */
+  /** A role made from what is given (the roles page's + card, roleboard.tsx): its name and agent at least. */
   newRole: (p: Omit<NewRole, "id" | "session" | "over">) => write<Role>("POST", "/v1/internal/roles", p),
   /** The roles of the Iridium computer id runs of its own, faces as data: URLs (docs/exec.md
    *  iridium.roles); none for one that runs none. */

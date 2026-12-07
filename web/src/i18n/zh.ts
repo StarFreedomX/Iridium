@@ -597,6 +597,7 @@ export const zh = {
   "role.new": "新建角色",
   "role.create": "创建",
   "role.agent": "Agent",
+  "role.used": "上次使用",
   "channel.app": "Satori",
   "row.back": "上一页",
   "row.on": "下一页",

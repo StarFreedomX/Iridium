@@ -12,7 +12,7 @@ import { Dialog } from "@base-ui/react/dialog";
 import { Menu } from "@base-ui/react/menu";
 import { Toast } from "@base-ui/react/toast";
 import { Tooltip } from "@base-ui/react/tooltip";
-import { BarChart3, Ellipsis, Gamepad2, Gauge, Settings } from "lucide-react";
+import { BarChart3, Ellipsis, Gamepad2, Gauge, IdCard, Settings } from "lucide-react";
 import { lazy, memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentType, type CSSProperties } from "react";
 import { api, queryClient } from "./api/client";
 import type { Workspace } from "./api/types.gen";
@@ -20,7 +20,7 @@ import { firstScreen, watchTurns } from "./chats";
 import { NewHere } from "./create";
 import { onCreateAt, type BrowseAt } from "./places";
 import { listFromDevice } from "./device/first";
-import { agentsQ, manages, NO_ME, type Me, selfQ, useApps, useGuestFollow, useHome, useMe, useSettings, useUpdate, useWorkspaces } from "./data";
+import { agentsQ, manages, NO_ME, type Me, selfQ, useApps, useGuestFollow, useHome, useManages, useMe, useSettings, useUpdate, useWorkspaces } from "./data";
 import { FileWindow } from "./file-window";
 import { FileBrowserHandle, loadFileBrowser } from "./filebrowser-trigger";
 import { t, useLang } from "./i18n";
@@ -28,7 +28,8 @@ import { onAppTheme } from "./irapp";
 import { applyTheme, initialTheme, keepTheme, keepThemeHere, MeKey, useTellLang, type ThemePref } from "./me";
 import { movesAhead, pageTurn, usePaced } from "./motion";
 import { ahead, prefetch, settled } from "./prefetch";
-import { prefetchRoles } from "./roles";
+import { rolesBoardAhead } from "./roles";
+import { closeRoles, openRoles, roleShown, showRole, useRolesOpen } from "./rolesopen";
 import { sharedAhead } from "./sharedq";
 import { closeQuotaBoard, openQuotaBoard, quotaQ, useQuotaBoardOpen } from "./quota";
 import { back as stepBack, go, onTurn, needTab, openChat, openSettings, openUsage, over, quietDialog, route, useRoute, type Route, type SettingsTab } from "./route";
@@ -99,6 +100,29 @@ function QuotaMount() {
       <FileWindow className={cn("@container", phone ? "h-[min(calc(640px*var(--s)),86dvh)]" : "h-[min(calc(600px*var(--s)),90dvh)] w-[min(calc(560px*var(--s)),94vw)]")}>
         <Suspense fallback={<Waiting />}>
           <QuotaBoard />
+        </Suspense>
+      </FileWindow>
+    </Dialog.Root>
+  );
+}
+// The roles' page (roleboard.tsx; kumo, 2026-12-08), from the ⋯ menus' 角色, the empty channel's
+// + card and openSettings("roles"): the 额度 board's window, larger. Esc on a role is back to the
+// cards; on the cards, shut.
+const RoleBoard = part(() => import("./roleboard").then((m) => m.RoleBoard));
+function RolesMount() {
+  const phone = useMedia(PHONE);
+  return (
+    <Dialog.Root
+      open={useRolesOpen()}
+      onOpenChange={(o, d) => {
+        if (o) return;
+        if (d.reason === "escape-key" && roleShown()) return (d.cancel(), showRole(""));
+        closeRoles();
+      }}
+    >
+      <FileWindow className={cn("@container", phone ? "h-[min(calc(720px*var(--s)),88dvh)]" : "h-[min(calc(760px*var(--s)),90dvh)] w-[min(calc(1000px*var(--s)),94vw)]")}>
+        <Suspense fallback={<Waiting />}>
+          <RoleBoard />
         </Suspense>
       </FileWindow>
     </Dialog.Root>
@@ -183,7 +207,7 @@ if (typeof document !== "undefined") document.addEventListener("visibilitychange
 opened.add(() => void queryClient.invalidateQueries({ queryKey: quotaQ.queryKey }));
 // The roles and the quota: a non-guest's (docs/api.md "身份"), not asked for a guest.
 const fullNow = () => manages(queryClient.getQueryData<Me>(["me"]));
-void settled().then(() => (fullNow() && (prefetchRoles(), void queryClient.prefetchQuery(quotaQ), sharedAhead()), movesAhead(), void queryClient.prefetchQuery(agentsQ), void SettingsPanel.load().catch(() => {}), void queryClient.prefetchQuery({ ...selfQ, staleTime: 30_000 }), void queryClient.prefetchQuery(termsQ)));
+void settled().then(() => (fullNow() && (rolesBoardAhead(), void queryClient.prefetchQuery(quotaQ), sharedAhead()), movesAhead(), void queryClient.prefetchQuery(agentsQ), void SettingsPanel.load().catch(() => {}), void queryClient.prefetchQuery({ ...selfQ, staleTime: 30_000 }), void queryClient.prefetchQuery(termsQ)));
 // This device's cookie kept fresh by its key (devicekey.ts), from the start: it lasts minutes.
 void import("./devicekey").then((m) => m.keepFresh());
 // The device's own cache: its worker, its sweeps (device/boot.ts), after the first screen.
@@ -485,6 +509,7 @@ export function App() {
       </FileBrowserHandle.Provider>
       <GameMount />
       <QuotaMount />
+      <RolesMount />
       <WelcomeMount />
       <BandMount />
       <TermMount />
@@ -606,8 +631,10 @@ export function App() {
 /** The main pane with nothing open: the home page (home/home.tsx; kumo, 2026-12-07: no code
  *  band, no box), under the bar a chat has. */
 function Empty({ onSheet, onMe, onSide }: { onSheet?: () => void; onMe?: () => void; onSide?: () => void }) {
-  // What ⋯ has with no chat open (kumo, 2026-11-25): the list, the settings, the usage.
-  const lead = [...(onSheet ? [{ icon: <Bars size={15} />, label: t("nav.sidebar"), run: onSheet }] : []), ...(onMe ? [{ icon: <Settings size={15} />, label: t("nav.me"), run: onMe }] : []), { icon: <BarChart3 size={15} />, label: t("usage.title"), run: () => openUsage() }, { icon: <Gauge size={15} />, label: t("quota.title"), run: openQuotaBoard }, allReadItem(), { icon: <Gamepad2 size={15} />, label: t("game.open"), run: openGame }];
+  // What ⋯ has with no chat open (kumo, 2026-11-25): the list, the settings, the usage; the
+  // quota, the roles (a non-guest's).
+  const full = useManages();
+  const lead = [...(onSheet ? [{ icon: <Bars size={15} />, label: t("nav.sidebar"), run: onSheet }] : []), ...(onMe ? [{ icon: <Settings size={15} />, label: t("nav.me"), run: onMe }] : []), { icon: <BarChart3 size={15} />, label: t("usage.title"), run: () => openUsage() }, { icon: <Gauge size={15} />, label: t("quota.title"), run: openQuotaBoard }, ...(full ? [{ icon: <IdCard size={15} />, label: t("role.title"), run: () => openRoles() }] : []), allReadItem(), { icon: <Gamepad2 size={15} />, label: t("game.open"), run: openGame }];
   return (
     // The phone's sheet comes over the home page, which stays where it is (kumo, 2026-12-08: it was
     // shoved up as the list came); the sheet's foot key at the home's foot (home.tsx onList).

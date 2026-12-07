@@ -3,20 +3,21 @@
 // start as for any agent (otae, 2026-11-21). What every place that shows them shares: the list,
 // one's face, its line ("DeepSeek · Flash · 高"), its card, the menu that picks the model and the
 // effort for one start, and what a start as one sends. Shown on the
-// "+" (create.tsx), first in a channel's 邀请 (chat/channel/invite.tsx), kept in the settings
-// (rolespage.tsx).
+// "+" (create.tsx), first in a channel's 邀请 (chat/channel/invite.tsx), the empty channel's hand
+// (chat/channel/hand.tsx), kept on their own page (roleboard.tsx).
 import { keepPreviousData } from "@tanstack/react-query";
 import { useQuery } from "./api/query";
 import { LoaderCircle } from "lucide-react";
 import { Suspense, useState } from "react";
 import { lazyAhead } from "./prefetch";
 import { api, missing, queryClient } from "./api/client";
-import type { Model, Role } from "./api/types.gen";
-import { choicesQ, draftDefault, type At } from "./chat/choices";
+import type { AgentInfo, Me, Model, Role } from "./api/types.gen";
+import { choicesQ, draftDefault, HERE, type At } from "./chat/choices";
 import { t } from "./i18n";
 import { zh, type Key } from "./i18n/zh";
 import { getCarried, useCarried } from "./store";
-import { keptQuery, useManages } from "./data";
+import { agentsQ, keptQuery, manages, useManages } from "./data";
+import { hostPersonasQ } from "./persona";
 import { agentName, cn, Logo } from "./ui";
 
 /** The model and effort menu an agent not yet started has (the invite menu's): fetched when a
@@ -41,6 +42,25 @@ const rolesQ = (v: number) => ({ queryKey: ["roles", v], staleTime: 30_000, ...k
  *  is pointed at or pressed. */
 export const prefetchRoles = () => void queryClient.prefetchQuery(rolesQ(getCarried<number>("roles") ?? 0));
 const NONE: Role[] = [];
+
+/** The roles' page (roleboard.tsx) whole as it opens (docs/前端设计规范.md "弹窗、页面打开时就是完整的"):
+ *  its code, the roles, the kinds of agent, each kind's models (its cards' lines, its model
+ *  menu) and the hosts' personas (its 设定's 导入); once idle, and as a key to it is pointed at or
+ *  pressed. A guest's: none of it. */
+export function rolesBoardAhead() {
+  void import("./roleboard").catch(() => {});
+  if (!manages(queryClient.getQueryData<Me>(["me"]))) return;
+  prefetchRoles();
+  void queryClient.prefetchQuery(hostPersonasQ);
+  void queryClient.fetchQuery(agentsQ).then(
+    (infos) => {
+      const roles = queryClient.getQueryData<Role[]>(["roles", getCarried<number>("roles") ?? 0]) ?? [];
+      const kinds = new Set([...((infos as AgentInfo[] | null) ?? []).filter((a) => !a.missing).map((a) => a.agent), ...roles.map((r) => r.agent)]);
+      for (const k of kinds) void queryClient.prefetchQuery(choicesQ(k, HERE));
+    },
+    () => {},
+  );
+}
 
 /** What a start as a role takes for that one session: its model and preset ("" or none: the
  *  role's), its effort ("" or none: the agent's own), the key it starts with pressed (attach: a

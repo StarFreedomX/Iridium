@@ -24,8 +24,8 @@ import { queryClient } from "../../api/client";
 import { agentsQ, useMe } from "../../data";
 import { useHueNumbers } from "../../hues";
 import { t, useLang } from "../../i18n";
-import { effortName, roleModel, useRoles } from "../../roles";
-import { openSettings } from "../../route";
+import { effortName, roleModel, rolesBoardAhead, useRoles } from "../../roles";
+import { openRoles } from "../../rolesopen";
 import { errText, toast } from "../../toast";
 import { useList } from "../../store";
 import { agentName, AGENTS, cn, fine, Logo, PHONE, useMedia } from "../../ui";
@@ -381,7 +381,7 @@ function MoreCard({ style, phone, channel, near, hue }: { style: CSSProperties; 
       <button type="button" aria-label={t("hand.add")} onClick={() => pressAdd(channel)} className="g-press grid flex-1 place-items-center bg-[color-mix(in_srgb,var(--run)_16%,var(--paper))] text-[color-mix(in_srgb,var(--run)_80%,var(--ink))] outline-none transition-[background-color] duration-(--dur-2) hover:bg-[color-mix(in_srgb,var(--run)_26%,var(--paper))]">
         <Plus size={phone ? 44 : 56} strokeWidth={1.2} />
       </button>
-      <button type="button" aria-label={t("hand.edit")} onClick={() => openSettings("roles")} className="g-press relative h-11 shrink-0 border-t border-edge text-[12px] whitespace-nowrap outline-none hover:text-ink">
+      <button type="button" aria-label={t("hand.edit")} onPointerEnter={rolesBoardAhead} onPointerDown={rolesBoardAhead} onFocus={rolesBoardAhead} onClick={() => openRoles(near?.role?.id)} className="g-press relative h-11 shrink-0 border-t border-edge text-[12px] whitespace-nowrap outline-none hover:text-ink">
         <span className={cn("absolute inset-0 grid place-items-center transition-opacity duration-(--dur-2)", near ? "opacity-0" : "opacity-100")}>{t("hand.edit")}</span>
         <span className={cn("absolute inset-1.5 flex items-center gap-1.5 overflow-hidden rounded-[9px] px-1.5 text-ink transition-[opacity,background-color] duration-(--dur-2)", near ? "opacity-100" : "opacity-0")} style={{ backgroundColor: `color-mix(in srgb, oklch(0.62 0.14 ${hue}) 22%, var(--paper))` }}>
           {near && (

@@ -1,6 +1,6 @@
 // 设定 (docs/channels.md "资料" 设定; otae, 2026-11-21): an agent's own words on how it works, in
 // its system prompt after its intro, none by default. Where an agent's card or a role is edited
-// (chat/channel/edit.tsx, rolespage.tsx): a row with its first line (无 for none), which opens it
+// (chat/channel/edit.tsx, roleboard.tsx): a row with its first line (无 for none), which opens it
 // whole to write; under it, the personas the agents' hosts give (GET /v1/internal/personas: DSH
 // Desktop's persona plugin, docs/exec.md agent.personas), one pressed taken as it (a copy). All of
 // those come from the hosts: with none, no list.

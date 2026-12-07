@@ -1,4 +1,4 @@
-// A settings list's rows (settings.tsx, device/page.tsx, apps.tsx, rolespage.tsx, manage.tsx): a
+// A settings list's rows (settings.tsx, device/page.tsx, apps.tsx, roleboard.tsx, manage.tsx): a
 // group under its small title, a setting with its control, 管理's line and what it unfolds. Apart
 // from the settings so that 管理 and the cache page, which use them, do not pull the settings in.
 import { ChevronRight } from "lucide-react";
