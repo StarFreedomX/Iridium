@@ -8,6 +8,7 @@ export const en: Dict = {
   "nav.needsYou": "Needs you",
   "nav.newHere": "New session in {ws}",
   "nav.back": "Back",
+  "nav.home": "Home",
   "nav.close": "Close",
   "nav.sidebar": "Session list",
   "nav.me": "Settings",

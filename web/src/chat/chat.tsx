@@ -3,9 +3,8 @@
 // is its record, read-only (TranscriptView).
 import { Menu } from "@base-ui/react/menu";
 import { Popover } from "@base-ui/react/popover";
-import { ArrowLeft, BarChart3, Ellipsis, Gamepad2, Gauge, IdCard, Plus, Settings } from "lucide-react";
+import { ArrowLeft, BarChart3, Ellipsis, Gamepad2, Gauge, House, IdCard, Plus, Settings } from "lucide-react";
 import { lazy, memo, Suspense, useRef, useState, type ComponentProps } from "react";
-import { lazyAhead, useAhead } from "../prefetch";
 import { AppKey, WinKeys } from "../appkey";
 import { AssembledChip } from "../assembled";
 import { chatOf } from "../chats";
@@ -13,7 +12,7 @@ import type { Session } from "../api/types.gen";
 import { useManages } from "../data";
 import { t, useLang } from "../i18n";
 import { LinkDot } from "../link";
-import { back as goBack, openChat, openUsage } from "../route";
+import { back as goBack, go, openChat, openUsage } from "../route";
 import { openQuotaBoard } from "../quota";
 import { openRoles } from "../rolesopen";
 import { allReadItem, MenuItems, Rename, sessionActions, sessionTags, SideKey } from "../sidebar";
@@ -34,11 +33,8 @@ import { RecordBody, useRecord } from "./record";
 import { showRecord } from "./recordopen";
 import { usePx } from "./size";
 
-// Top bar's channel controls, loaded lazily: ⋯'s 编辑资料 on a phone (ChannelMenu) and the
-// viewers/members keys at the bar's right (TopRight).
-// ChannelMenu's code asked for ahead (its ⋯ pointed at, or idle): a lazy part is its fallback in its
-// first draw even when its code is there, and the menu grew by its row a moment after it opened.
-const ChannelMenu = lazyAhead(() => import("./channel/top").then((m) => m.default));
+// Top bar's channel controls, loaded lazily: the viewers/members keys at the bar's right
+// (TopRight). ⋯ has no 编辑资料 (kumo, 2026-12-08).
 const TopRight = lazy(() => import("./channel/top").then((m) => ({ default: m.TopRight })));
 
 /** sheet: on a phone, the sidebar's sheet is out this tall (sheet.tsx): the bottom stack sinks out
@@ -119,14 +115,13 @@ const Bar = memo(function Bar({ s, onSheet, onMe, onSide, onBack, recordOnly }: 
   const [renaming, setRenaming] = useState(false);
   const late = useRef(!s).current ? "g-fade" : "";
   const more = useRef<HTMLButtonElement>(null);
-  const moreAhead = useAhead(() => ChannelMenu.ahead(), []);
   const usageHere = () => openUsage({ node: s?.computer });
   // A guest sees only the channels it is in, where it adds agents and renames as a member does
   // (docs/api.md "身份"); its row's menu is its own (sessionActions).
   const full = useManages();
-  // No 回到主页, no 新建会话 here (kumo, 2026-12-05).
+  // 返回首页 first (kumo, 2026-12-08); no 新建会话 here (kumo, 2026-12-05).
   const make = onSheet ? [{ icon: <Plus size={15} />, label: t("channel.addAgent"), run: () => s && requestAnimationFrame(() => pressAdd(s.id)) }] : [];
-  const lead = [...make, ...(onSheet ? [{ icon: <Bars size={15} />, label: t("nav.sidebar"), run: onSheet }] : []), ...(onMe ? [{ icon: <Settings size={15} />, label: t("nav.me"), run: onMe }] : []), { icon: <BarChart3 size={15} />, label: t("usage.title"), run: usageHere }, { icon: <Gauge size={15} />, label: t("quota.title"), run: openQuotaBoard }, ...(full ? [{ icon: <IdCard size={15} />, label: t("role.title"), run: () => openRoles() }] : []), allReadItem(), { icon: <Gamepad2 size={15} />, label: t("game.open"), run: openGame }];
+  const lead = [{ icon: <House size={15} />, label: t("nav.home"), run: () => go({ name: "home" }) }, ...make, ...(onSheet ? [{ icon: <Bars size={15} />, label: t("nav.sidebar"), run: onSheet }] : []), ...(onMe ? [{ icon: <Settings size={15} />, label: t("nav.me"), run: onMe }] : []), { icon: <BarChart3 size={15} />, label: t("usage.title"), run: usageHere }, { icon: <Gauge size={15} />, label: t("quota.title"), run: openQuotaBoard }, ...(full ? [{ icon: <IdCard size={15} />, label: t("role.title"), run: () => openRoles() }] : []), allReadItem(), { icon: <Gamepad2 size={15} />, label: t("game.open"), run: openGame }];
   const acts = s ? [...sessionActions(s, () => setRenaming(true), full)] : [];
   return (
     <header data-app-drag className="g-turn-stay vt-bar glass absolute inset-x-0 top-0 z-20 shadow-[0_0.5px_0_var(--edge)]">
@@ -184,7 +179,7 @@ const Bar = memo(function Bar({ s, onSheet, onMe, onSide, onBack, recordOnly }: 
               <Tip label={t("top.more")} side="bottom">
                 <Menu.Trigger
                   render={
-                    <button ref={more} type="button" aria-label={t("top.more")} {...moreAhead} className={cn("g-press grid size-8 place-items-center rounded-md text-ink-2 hover:g-picked hover:text-ink data-popup-open:g-picked pointer-coarse:size-10", late)}>
+                    <button ref={more} type="button" aria-label={t("top.more")} className={cn("g-press grid size-8 place-items-center rounded-md text-ink-2 hover:g-picked hover:text-ink data-popup-open:g-picked pointer-coarse:size-10", late)}>
                       <Ellipsis size={17} />
                     </button>
                   }
@@ -192,13 +187,7 @@ const Bar = memo(function Bar({ s, onSheet, onMe, onSide, onBack, recordOnly }: 
               </Tip>
               <MenuPortal>
                 <Menu.Positioner side="bottom" align="end" sideOffset={6} collisionPadding={8} className="z-50">
-                  <MenuItems lead={lead} items={acts} tags={sessionTags(s, full)} className="min-w-56" paged>
-                    {!recordOnly && (
-                      <Suspense fallback={null}>
-                        <ChannelMenu id={s.id} from={lead.length} face={!!onSheet} />
-                      </Suspense>
-                    )}
-                  </MenuItems>
+                  <MenuItems lead={lead} items={acts} tags={sessionTags(s, full)} className="min-w-56" paged />
                 </Menu.Positioner>
               </MenuPortal>
             </Menu.Root>

@@ -6,8 +6,8 @@
 import { Menu } from "@base-ui/react/menu";
 import { useQueryClient } from "@tanstack/react-query";
 import { useQuery } from "../../api/query";
-import { Archive, Check, PencilLine, Plus, Users, UsersRound } from "lucide-react";
-import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { Archive, Check, Plus, Users, UsersRound } from "lucide-react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { api } from "../../api/client";
 import type { Agent, ChannelMember, ChannelMembers, Login, Script, Viewer } from "../../api/types.gen";
 import { agentsQ, isComputer, useApps, useMe, useManages } from "../../data";
@@ -19,7 +19,6 @@ import { carries } from "../../stream";
 import { errText, toast } from "../../toast";
 import { change } from "../../pending";
 import { agentName, Avatar, cn, PeerFace, Tip, MenuPortal } from "../../ui";
-import { openEdit } from "./editing";
 import { Face, MemberFace } from "./face";
 import { ContextMark } from "../meters";
 import { mayAct, useMembers } from "./gate";
@@ -482,22 +481,5 @@ function InviteBody({ id, done }: { id: string; done: () => void }) {
         ...peers.map((a) => ({ id: a.id, face: <PeerFace src={a.avatar} size={14} />, name: a.name, body: <FarRows id={id} app={a} logins={loginsOf(a.id)} wake={wake} setWake={setWake} done={done} /> })),
       ]}
     />
-  );
-}
-
-/** ⋯'s part: on a phone, where the title's logo opens the list, 编辑资料 (out of ⋯: chat.tsx
- *  EditAt; elsewhere the face's card turns into it). from: the place of its item among the menu's, for the stagger. */
-export default function ChannelMenu({ id, from = 0, face }: { id: string; from?: number; face?: boolean }) {
-  useLang();
-  const members = useMembers(id);
-  const may = mayAct(members);
-  if (!may || !face) return null;
-  return (
-    <Menu.Item onClick={() => requestAnimationFrame(() => openEdit({ channel: id }))} style={{ "--i": from } as CSSProperties} className={ITEM}>
-      <span className="text-ink-2">
-        <PencilLine size={15} />
-      </span>
-      {t("profile.edit")}
-    </Menu.Item>
   );
 }

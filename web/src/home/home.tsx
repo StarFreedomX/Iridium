@@ -38,6 +38,7 @@ import { ArrowUp } from "lucide-react";
 import { PULL } from "../sheet";
 import { useMe } from "../data";
 import { openGame } from "../game/open";
+import { useFun } from "../fun";
 import { Climbers, type Walker } from "./climbers";
 import { homeQ, useChangelog, useHomeSums, useRunning, type Running } from "./data";
 import { HomePanel, type Kind } from "./panel";
@@ -102,7 +103,14 @@ const dayLetter = (day: string, lang: Lang) => {
 
 /** The last seven days as one smooth line (Catmull-Rom as cubic Béziers) the box's width: the
  *  days under the middle (at most 720 px), the line running on flat past both ends; today a dot. */
-function Wave({ days, busy, walkers, tall }: { days: { day: string; n: number }[]; busy: boolean; walkers?: Walker[]; tall?: boolean }) {
+function Wave({ days, busy, walkers, faces, tall }: { days: { day: string; n: number }[]; busy: boolean; walkers?: Walker[]; faces?: boolean; tall?: boolean }) {
+  // The walkers with 风味装饰 alone (kumo, 2026-12-08), faded in and out; gone a while after off.
+  const [walking, setWalking] = useState(!!faces);
+  useEffect(() => {
+    if (faces) return void setWalking(true);
+    const t = setTimeout(() => setWalking(false), 450);
+    return () => clearTimeout(t);
+  }, [faces]);
   // On a phone a touch taller (kumo, 2026-12-08: more room between the line and its days).
   const H = tall ? BOX_H + 26 : BOX_H;
   const lang = useLang();
@@ -201,7 +209,11 @@ function Wave({ days, busy, walkers, tall }: { days: { day: string; n: number }[
           <circle cx={now[0]} cy={now[1]} r={22} fill="url(#home-g)" className={cn("origin-center [transform-box:fill-box]", busy ? "motion-safe:animate-[home-breathe_3s_ease-in-out_infinite]" : "motion-safe:animate-[home-breathe_6s_ease-in-out_infinite]")} />
           <circle cx={now[0]} cy={now[1]} r={5} fill="var(--paper)" stroke="var(--wave-b)" strokeWidth={2.5} className="motion-safe:animate-[home-in_400ms_ease-out_900ms_backwards]" />
         </svg>
-        {walkers && <Climbers pool={walkers} y={yAt} width={w} from={x0} to={x0 + span} peaks={peaks} valleys={valleys} />}
+        {walkers && walking && (
+          <div className={cn("pointer-events-none absolute inset-0 transition-opacity duration-400 ease-(--ease-out)", faces ? "opacity-100" : "opacity-0")}>
+            <Climbers pool={walkers} y={yAt} width={w} from={x0} to={x0 + span} peaks={peaks} valleys={valleys} />
+          </div>
+        )}
         {/* The day pointed at: over the faces walking (kumo, 2026-12-08: one passing hid it), its
             number on a little paper. */}
         {hover !== null && at[hover] && (
@@ -505,8 +517,9 @@ export function Home({ onList }: { onList?: () => void } = {}) {
   const first = list !== undefined && list.length === 0 && week === 0;
   const waveShown = !first && days.length > 1;
   const version = (up?.current ?? sums?.version ?? logs[0]?.version ?? "").replace(/^v/, "").replace(/[-+].*$/, "");
-  // The people online walk the line, then faces of agents and roles (climbers.tsx, walkersOf),
-  // 风味装饰 or not: they stand for who is online (kumo, 2026-12-08).
+  // With 风味装饰 (kumo, 2026-12-08: off, none), the people online walk the line, then faces of
+  // agents and roles (climbers.tsx, walkersOf).
+  const fun = useFun();
   const faces = useCarried<Record<string, string>>("faces");
   const roles = useRoles();
   const [seed] = useState(() => Math.random());
@@ -599,7 +612,7 @@ export function Home({ onList }: { onList?: () => void } = {}) {
           </span>
         </button>
       </div>
-      <Wave days={days} busy={busyN > 0} walkers={walkers} tall={portrait} />
+      <Wave days={days} busy={busyN > 0} walkers={walkers} faces={fun} tall={portrait} />
     </div>
   );
 

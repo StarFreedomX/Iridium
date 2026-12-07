@@ -8,6 +8,7 @@ export const zh = {
   "nav.needsYou": "需要你",
   "nav.newHere": "在 {ws} 开新会话",
   "nav.back": "返回",
+  "nav.home": "返回首页",
   "nav.close": "关闭",
   "nav.sidebar": "会话列表",
   "nav.me": "设置",
