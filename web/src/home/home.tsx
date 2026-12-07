@@ -24,7 +24,7 @@ import { useApps, useManages, useUpdate } from "../data";
 import { FileWindow } from "../file-window";
 import { t, tIn, useLang, type Lang } from "../i18n";
 import { createAt } from "../places";
-import { useQuota } from "../quota";
+import { openQuotaBoard, quotaBoardAhead, useQuota } from "../quota";
 import { openUsage } from "../route";
 import { useCarried, useList } from "../store";
 import { useRoles } from "../roles";
@@ -355,7 +355,7 @@ export function Home() {
   const bar = (
     <div ref={cap} className={cn("no-bar flex max-w-full items-center overflow-x-auto rounded-full bg-paper shadow-[0_1px_2px_rgba(0,0,0,0.04),0_12px_36px_rgba(0,0,0,0.09),0_0_0_0.5px_var(--edge)]", tight ? "p-1" : "p-1.5")}>
       {/* 进行中 not drawn for now (kumo, 2026-12-07); its panel (show("run")) stays. */}
-      <Seg phone={tight} open={() => show("quota")} name={t("home.quota")} pic={<QuotaGroups wins={sums?.quota} small={tight} />} />
+      <Seg phone={tight} open={openQuotaBoard} ahead={quotaBoardAhead} name={t("home.quota")} pic={<QuotaGroups wins={sums?.quota} small={tight} />} />
       {/* 电脑 and 在线 not drawn (kumo, 2026-12-07, 12-08: the people online walk the line); their
           panel (show("status")) stays. */}
       {!shut && <Seg phone={tight} open={() => createAt({ path: "" })} name={t("home.files")} pic={FOLDER} />}

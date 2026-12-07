@@ -638,6 +638,11 @@ export const en: Dict = {
   "quota.balanceParts": "Paid {paid} · granted {given}",
   "quota.stats": "Usage stats",
   "quota.reading": "Reading",
+  "quota.inMin": "Resets in {n} min",
+  "quota.inHour": "Resets in {n} h",
+  "quota.onDay": "Resets {date}",
+  "quota.readOn": "Read {time}",
+  "quota.refresh": "Refresh",
 
   "mode.default": "Ask every time",
   "mode.acceptEdits": "Accept edits",

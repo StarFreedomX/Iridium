@@ -12,7 +12,7 @@ import { Dialog } from "@base-ui/react/dialog";
 import { Menu } from "@base-ui/react/menu";
 import { Toast } from "@base-ui/react/toast";
 import { Tooltip } from "@base-ui/react/tooltip";
-import { BarChart3, Ellipsis, Gamepad2, ListTree, Settings } from "lucide-react";
+import { BarChart3, Ellipsis, Gamepad2, Gauge, ListTree, Settings } from "lucide-react";
 import { lazy, memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentType, type CSSProperties } from "react";
 import { api, queryClient } from "./api/client";
 import type { Workspace } from "./api/types.gen";
@@ -30,7 +30,7 @@ import { movesAhead, pageTurn, usePaced } from "./motion";
 import { ahead, prefetch, settled } from "./prefetch";
 import { prefetchRoles } from "./roles";
 import { sharedAhead } from "./sharedq";
-import { quotaQ } from "./quota";
+import { closeQuotaBoard, openQuotaBoard, quotaQ, useQuotaBoardOpen } from "./quota";
 import { back as stepBack, go, onTurn, needTab, openChat, openSettings, openUsage, over, quietDialog, route, useRoute, type Route, type SettingsTab } from "./route";
 import { atLeft, GRIP, Sheet } from "./sheet";
 import { LinkDot } from "./link";
@@ -90,6 +90,20 @@ const RecordWindow = part(() => import("./chat/recordwindow").then((m) => m.Reco
 const SettingsPanel = part(() => import("./settings").then((m) => m.SettingsPanel));
 const SettingsWindow = part(() => import("./manage").then((m) => m.SettingsWindow));
 const UsagePage = part(() => import("./usage").then((m) => m.UsagePage));
+// The 额度 board (quotaboard.tsx), from the home capsule and the ⋯ menu: the usage's window.
+const QuotaBoard = part(() => import("./quotaboard").then((m) => m.QuotaBoard));
+function QuotaMount() {
+  const phone = useMedia(PHONE);
+  return (
+    <Dialog.Root open={useQuotaBoardOpen()} onOpenChange={(o) => !o && closeQuotaBoard()}>
+      <FileWindow className={cn("@container", phone ? "h-[min(calc(640px*var(--s)),86dvh)]" : "h-[min(calc(600px*var(--s)),90dvh)] w-[min(calc(560px*var(--s)),94vw)]")}>
+        <Suspense fallback={<Waiting />}>
+          <QuotaBoard />
+        </Suspense>
+      </FileWindow>
+    </Dialog.Root>
+  );
+}
 // The ⋯ menu's Game, over the pane (game/overlay.tsx): loaded as it is first opened.
 const GameLayer = lazy(() => import("./game/overlay"));
 // The welcome (welcome.tsx): a login just made on this device, over the whole window, its code
@@ -141,7 +155,7 @@ export const loadChat = ChatPage.load;
 /** The settings and the jump box, their code run, the settings' answers asked: once idle, or a
  *  pointer on their key. */
 const loadPanels = () => {
-  for (const p of [SettingsPanel, SettingsWindow, UsagePage, Jump]) void p.load().catch(() => {});
+  for (const p of [SettingsPanel, SettingsWindow, UsagePage, QuotaBoard, Jump]) void p.load().catch(() => {});
   // The quota, which the window's kinds of agent show (a non-guest's).
   if (manages(queryClient.getQueryData<Me>(["me"]))) void queryClient.prefetchQuery(quotaQ);
   // The cache's figures, which the window's 这个浏览器 shows.
@@ -468,6 +482,7 @@ export function App() {
         </Suspense>
       </FileBrowserHandle.Provider>
       <GameMount />
+      <QuotaMount />
       <WelcomeMount />
       <BandMount />
       <TermMount />
@@ -590,7 +605,7 @@ export function App() {
  *  band, no box), under the bar a chat has. */
 function Empty({ below, onSheet, onMe, onSide }: { below: number; onSheet?: () => void; onMe?: () => void; onSide?: () => void }) {
   // What ⋯ has with no chat open (kumo, 2026-11-25): the list, the settings, the usage.
-  const lead = [...(onSheet ? [{ icon: <ListTree size={15} />, label: t("nav.sidebar"), run: onSheet }] : []), ...(onMe ? [{ icon: <Settings size={15} />, label: t("nav.me"), run: onMe }] : []), { icon: <BarChart3 size={15} />, label: t("usage.title"), run: () => openUsage() }, allReadItem(), { icon: <Gamepad2 size={15} />, label: t("game.open"), run: openGame }];
+  const lead = [...(onSheet ? [{ icon: <ListTree size={15} />, label: t("nav.sidebar"), run: onSheet }] : []), ...(onMe ? [{ icon: <Settings size={15} />, label: t("nav.me"), run: onMe }] : []), { icon: <BarChart3 size={15} />, label: t("usage.title"), run: () => openUsage() }, { icon: <Gauge size={15} />, label: t("quota.title"), run: openQuotaBoard }, allReadItem(), { icon: <Gamepad2 size={15} />, label: t("game.open"), run: openGame }];
   return (
     <div className="relative flex h-full flex-col pt-12 transition-[padding] duration-(--dur-3) ease-(--ease-out) pointer-coarse:pt-13" style={{ paddingBottom: below }}>
       <Suspense fallback={null}>

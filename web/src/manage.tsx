@@ -502,8 +502,9 @@ function AgentState({ x, version }: { x: { missing?: boolean }; version?: string
 
 /** A kind of agent (kumo, 2026-12-07: all of its settings in one place): installed or not and its
  *  version, the approval a new session starts in, the idle stop (one for all kinds, the same line
- *  in each), at Iridium's computer syncing new sessions and its program's path, its quota read as
- *  it opens. host: the kind as Iridium's computer has it. */
+ *  in each), at Iridium's computer syncing new sessions and its program's path; its quota is the
+ *  额度 board's (quotaboard.tsx, kumo, 2026-12-08), not here. host: the kind as Iridium's computer
+ *  has it. */
 function AgentDetail({ a, host }: { a: Agent; host?: ExecAgent }) {
   const qc = useQueryClient();
   const me = useMe().data;
@@ -521,10 +522,6 @@ function AgentDetail({ a, host }: { a: Agent; host?: ExecAgent }) {
       (got) => qc.setQueryData(["settings"], got),
       (e) => toast(t("manage.idle"), { error: true, description: errText(e) }),
     );
-  // Its quota (kumo, 2026-12-04): what was read, read again as it opens.
-  const quota = quotaRead(useQuota()).some((q) => q.agent === a);
-  const refresh = useRefreshQuota(host ? [host] : undefined);
-  useEffect(() => void refresh(), [a]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <div className="flex flex-col">
       <Block>
@@ -542,15 +539,6 @@ function AgentDetail({ a, host }: { a: Agent; host?: ExecAgent }) {
         )}
         {host && (host.sync !== undefined || !!host.pathNeeded) && <AgentComputerFold agent={a} info={host} />}
       </Block>
-      {/* Read for the first time as it opens: slides open, pushing nothing at once. */}
-      <div className={cn("grid transition-[grid-template-rows,opacity] duration-(--dur-3) ease-(--ease-out)", quota ? "grid-rows-[1fr]" : "grid-rows-[0fr] opacity-0")}>
-        <div className="min-h-0 overflow-hidden">
-          <section className="flex flex-col py-2">
-            <span className="pt-1 text-[length:calc(11px*var(--s))] leading-4 text-ink-4">{t("quota.title")}</span>
-            <AccountsQuota agent={a} className="px-2 pt-2 pb-1" />
-          </section>
-        </div>
-      </div>
     </div>
   );
 }
