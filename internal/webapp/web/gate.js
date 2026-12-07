@@ -496,8 +496,8 @@ function inviteUrl(v) {
   if (/^[A-Za-z0-9_-]{20,}$/.test(v)) return location.origin + '/_ir/join#' + v;
   let u;
   try { u = new URL(v); } catch { return null; }
-  const local = /^(localhost|127\.0\.0\.1|\[::1\])$/.test(u.hostname);
-  if (!(u.protocol === 'https:' || (u.protocol === 'http:' && local))) return null;
+  // https, or this page's own origin (a page on http://localhost).
+  if (!(u.protocol === 'https:' || u.origin === location.origin)) return null;
   if (u.pathname !== '/_ir/join' || u.hash.length < 2) return null;
   return u.href;
 }
