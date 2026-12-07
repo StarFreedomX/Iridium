@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/kumoSleeping/iridium/internal/api"
+	"github.com/kumoSleeping/iridium/internal/place"
 	"github.com/kumoSleeping/iridium/internal/remote"
 	"github.com/kumoSleeping/iridium/internal/store"
 	"github.com/kumoSleeping/iridium/internal/transcript"
@@ -514,12 +515,8 @@ func (x *Index) Patch(id string, p api.SessionPatch) error {
 	return nil
 }
 
-// machineOf is the machine of a group's path: "" for this one's (absolute here), else the
-// "<machine>" of "<machine>:<path>" (remote.GroupPath).
+// machineOf is the computer of a group's path: "" for this one's (absolute here, a Windows drive
+// too), else the "<computer>" of "<computer>:<path>" (remote.GroupPath).
 func machineOf(path string) string {
-	if strings.HasPrefix(path, "/") {
-		return ""
-	}
-	m, _, _ := strings.Cut(path, ":")
-	return m
+	return place.FromKey(path).App
 }

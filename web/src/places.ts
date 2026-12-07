@@ -36,9 +36,12 @@ export function onCreateAt(fn: (p: Place) => void): () => void {
 
 // ---- writing a place: "<app name>:<path>", the host "host:" (internal/place, the same cases) ----
 
-/** The host's reserved names; host is how a place is written out. */
-export const HOST_NAMES = ["host", "主机", "本机"];
-export const isHostName = (name: string) => HOST_NAMES.some((h) => h.toLowerCase() === name.toLowerCase());
+/** This node's reserved names (internal/place HostNames); host is how a place is written out. */
+export const HOST_NAMES = ["host", "主机", "本机", "local", "Iridium"];
+export const isHostName = (name: string) => HOST_NAMES.some((h) => h.toLowerCase() === name.trim().toLowerCase());
+
+/** s begins with a Windows drive: a single ASCII letter and a colon (C:\x, c:/x). */
+export const isDrive = (s: string) => /^[A-Za-z]:/.test(s);
 
 /** s cut at its first colon into an app's name and the path there; none if it has no prefix: no
  *  colon, nothing before it, a single ASCII letter (a Windows drive), a slash, backslash or leading ~. */
@@ -46,7 +49,7 @@ export function splitPlace(s: string): { name: string; path: string } | null {
   const i = s.indexOf(":");
   if (i <= 0) return null;
   const name = s.slice(0, i);
-  if (/^[A-Za-z]$/.test(name) || /[/\\]/.test(name) || name.startsWith("~")) return null;
+  if (isDrive(s) || /[/\\]/.test(name) || name.startsWith("~")) return null;
   return { name, path: s.slice(i + 1) };
 }
 
@@ -69,9 +72,9 @@ export function formatPlace(p: Place, nameOf: (id: string) => string | undefined
 /** p as stored (a group's path): "<app ID>:<path with />", the host's its path alone. */
 export const placeKey = (p: Place) => (p.machine ? `${p.machine}:${p.path.replaceAll("\\", "/")}` : p.path);
 
-/** The place stored as k. */
+/** The place stored as k. A Windows path here (C:/x) is a path: a drive's letter is no app's ID. */
 export function placeFromKey(k: string): Place {
-  if (k.startsWith("/") || k.startsWith("~")) return { path: k };
+  if (k.startsWith("/") || k.startsWith("~") || isDrive(k)) return { path: k };
   const i = k.indexOf(":");
   return i > 0 ? { machine: k.slice(0, i), path: k.slice(i + 1) } : { path: k };
 }

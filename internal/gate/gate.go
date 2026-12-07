@@ -78,6 +78,11 @@ type Config struct {
 	// renamed may not take. nil: none. Called without the gate's lock (ir_web calls in holding its own).
 	LoginNameTaken func(name string) bool
 
+	// NodeName is this node's own name (docs/node.md "名字"), which no app takes: the nodes' and
+	// computers' names are unique, this one's too. nil or "": none. Called with the gate's lock
+	// held: it must not call the gate.
+	NodeName func() string
+
 	// Manager: the identity manages, so may change another's profile (the server's: a login of
 	// ir_web not a guest, or the host). nil: the host alone.
 	Manager func(Identity) bool

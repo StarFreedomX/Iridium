@@ -24,6 +24,7 @@
 import type { Workspace } from "./api/types.gen";
 import type { Places } from "./guilds";
 import type { Session } from "./api/types.gen";
+import { isDrive } from "./places";
 
 /** pinned: above the sessions at its group's root, or its parent's (reorder.ts). sessions: its
  *  own; children: the folders in it (pinned first), each named by its path under it. */
@@ -80,8 +81,9 @@ export const working = (s: Session, parent: Session | undefined, now: number) =>
  *  machine "<machine>:<cwd, '/'-separated>", as that machine's groups' roots are written. */
 export const groupPath = (s: Pick<Session, "cwd" | "machine">) => (s.machine ? `${s.machine}:${s.cwd.replaceAll("\\", "/")}` : s.cwd);
 
-/** A folder at another machine: its path is "<machine>:…", never absolute here. */
-export const remotePath = (path: string) => path !== "" && !path.startsWith("/");
+/** A folder at another computer: its path is "<computer ID>:…", never absolute here (a Windows
+ *  drive, C:/x, is a path here; internal/place FromKey). */
+export const remotePath = (path: string) => path !== "" && !path.startsWith("/") && !path.startsWith("~") && !isDrive(path);
 
 /** The machine a path is at ("<machine>:…"), by ID; undefined for this machine's. */
 export const machineOf = (path: string) => (remotePath(path) ? path.slice(0, path.indexOf(":")) : undefined);

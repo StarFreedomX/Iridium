@@ -546,6 +546,9 @@ var schema = []string{
 		FROM session_roles sr JOIN memories m ON m.owner = 'r:' || sr.role ORDER BY m.id;
 	DROP TABLE session_roles;
 	ALTER TABLE roles DROP COLUMN machine;`,
+	// 72: an app's old names (docs/node.md "名字", gate.Endpoint.Aliases): a JSON list, '' none.
+	// Each still finds it, till another app takes that name.
+	`ALTER TABLE apps ADD COLUMN aliases TEXT NOT NULL DEFAULT '';`,
 }
 
 // idleConns is how many connections to the database are kept open while unused.

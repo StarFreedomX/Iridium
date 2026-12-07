@@ -73,7 +73,7 @@ func TestGateStore(t *testing.T) {
 		Passkeys: []webapp.Passkey{{Credential: webauthn.Credential{ID: []byte("cred"), PublicKey: []byte("pk")}, CreatedAt: t0, LastUsedAt: t0}},
 		TOTP:     sealed, TOTPAt: t0, TOTPStep: 42}
 	bot := gate.Endpoint{ID: "bbbbbbbbbbbbbbbb", Name: "bot", Kind: gate.KindChannel, Type: "computer", TokenHash: "abc", CreatedAt: t0.Add(time.Second)}
-	other := gate.Endpoint{ID: "cccccccccccccccc", Name: "mac", Kind: gate.KindChannel, CreatedAt: t0.Add(2 * time.Second)}
+	other := gate.Endpoint{ID: "cccccccccccccccc", Name: "mac", Kind: gate.KindChannel, Aliases: []string{"studio", "work"}, CreatedAt: t0.Add(2 * time.Second)}
 	setup := webapp.Invite{ID: "setup", Hash: "h0", Setup: true, CreatedAt: t0}
 	inv := webapp.Invite{ID: "invite01", Hash: "h1", Name: "pad", Perms: []byte(`{"_perms":{"agents":["pi"],"scope":["*"]}}`), CreatedAt: t0, ExpiresAt: t0.Add(10 * time.Minute)}
 	login := webapp.Session{ID: "s1", Hash: "c1", CookieUntil: t0.Add(10 * time.Minute), PubKey: []byte("pub"), Login: panel.ID, Via: "issue",

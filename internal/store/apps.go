@@ -150,9 +150,9 @@ func fromNanos(n int64) time.Time {
 
 func (g gateStore) Load() (gate.State, error) {
 	st := gate.State{Endpoints: []gate.Endpoint{}}
-	rows, err := g.s.db.Query(`SELECT id, name, kind, type, owner, token_hash, avatar, avatar_version, created_at, last_seen_at, approved_at FROM (
-			SELECT id, name, 'channel' AS kind, type, owner, IFNULL(token_hash, '') AS token_hash, avatar, avatar_version, created_at, last_seen_at, 0 AS approved_at FROM apps
-			UNION ALL SELECT id, name, 'panel', '', '', '', avatar, avatar_version, created_at, last_active, IFNULL(approved_at, 0) FROM logins WHERE app = ?
+	rows, err := g.s.db.Query(`SELECT id, name, kind, type, owner, token_hash, avatar, avatar_version, created_at, last_seen_at, approved_at, aliases FROM (
+			SELECT id, name, 'channel' AS kind, type, owner, IFNULL(token_hash, '') AS token_hash, avatar, avatar_version, created_at, last_seen_at, 0 AS approved_at, aliases FROM apps
+			UNION ALL SELECT id, name, 'panel', '', '', '', avatar, avatar_version, created_at, last_active, IFNULL(approved_at, 0), '' FROM logins WHERE app = ?
 		) ORDER BY created_at, id`, gate.WebApp)
 	if err != nil {
 		return st, err
@@ -161,8 +161,12 @@ func (g gateStore) Load() (gate.State, error) {
 	for rows.Next() {
 		var e gate.Endpoint
 		var created, seen, approved int64
-		if err := rows.Scan(&e.ID, &e.Name, &e.Kind, &e.Type, &e.Owner, &e.TokenHash, &e.Avatar, &e.AvatarVersion, &created, &seen, &approved); err != nil {
+		var aliases string
+		if err := rows.Scan(&e.ID, &e.Name, &e.Kind, &e.Type, &e.Owner, &e.TokenHash, &e.Avatar, &e.AvatarVersion, &created, &seen, &approved, &aliases); err != nil {
 			return st, err
+		}
+		if aliases != "" {
+			_ = json.Unmarshal([]byte(aliases), &e.Aliases)
 		}
 		e.CreatedAt, e.LastSeenAt, e.ApprovedAt = fromNanos(created), fromNanos(seen), fromNanos(approved)
 		st.Endpoints = append(st.Endpoints, e)
@@ -205,12 +209,17 @@ func (g gateStore) Apply(c gate.Change) error {
 				if e.TokenHash != "" {
 					token = e.TokenHash
 				}
-				_, err = tx.Exec(`INSERT INTO apps (id, name, type, owner, token_hash, avatar, avatar_version, created_at, last_seen_at)
-					VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+				aliases := ""
+				if len(e.Aliases) > 0 {
+					b, _ := json.Marshal(e.Aliases)
+					aliases = string(b)
+				}
+				_, err = tx.Exec(`INSERT INTO apps (id, name, type, owner, token_hash, avatar, avatar_version, created_at, last_seen_at, aliases)
+					VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 					ON CONFLICT (id) DO UPDATE SET name = excluded.name, type = excluded.type, owner = excluded.owner,
 						token_hash = excluded.token_hash, avatar = excluded.avatar, avatar_version = excluded.avatar_version,
-						created_at = excluded.created_at, last_seen_at = excluded.last_seen_at`,
-					e.ID, e.Name, e.Type, e.Owner, token, e.Avatar, e.AvatarVersion, nanos(e.CreatedAt), nanos(e.LastSeenAt))
+						created_at = excluded.created_at, last_seen_at = excluded.last_seen_at, aliases = excluded.aliases`,
+					e.ID, e.Name, e.Type, e.Owner, token, e.Avatar, e.AvatarVersion, nanos(e.CreatedAt), nanos(e.LastSeenAt), aliases)
 			}
 			if err != nil {
 				return err
