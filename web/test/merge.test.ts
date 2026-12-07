@@ -7,7 +7,7 @@ import { betweenAgents, FOLD_AT, FOLD_SHOW, linesOf, named } from "../src/chat/c
 const OWN = "own";
 const said = (n: number, session: string, text = "hi", time = n * 10, data: ChannelMessage["_data"] = {}): Msg => msgOf({ id: String(n), content: text, user: { id: `agent:${session}`, name: session, _data: { runs: "Claude" } }, created_at: time, _data: { session, ...data } })!;
 const person = (n: number, text = "hi", input?: string, time = n * 10): Msg => msgOf({ id: String(n), content: text, user: { id: "ir_web/k", name: "kumo" }, created_at: time, _data: input ? { input } : {} })!;
-const note = (n: number, time = n * 10): Msg => msgOf({ id: String(n), content: "x joined", user: { id: "iridium", name: "Iridium" }, created_at: time })!;
+const note = (n: number, time = n * 10): Msg => msgOf({ id: String(n), content: "x joined", user: { id: "system", name: "Iridium" }, created_at: time })!;
 
 describe("words between agents fold, words to a person do not", () => {
   const nicks = new Set(["claude", "codex"]);

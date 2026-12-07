@@ -10,9 +10,11 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { queryClient } from "../src/api/client";
 import type { AgentInfo, Quota } from "../src/api/types.gen";
 import { AccountsQuota, QuotaBars } from "../src/chat/meters";
-import { LOCAL_ME } from "../src/data";
 import { t } from "../src/i18n";
 import { forgetRefreshes, quotaAgents, quotaRead, refreshQuota, REFRESH_EVERY } from "../src/quota";
+
+/** This machine's own page: the owner's login (docs/node.md "所有者"). */
+const OWNER_ME = { id: "o1", name: "kumo", app: "ir_web", login: "o1", owner: true, local: true, public: false, usedToday: 0 };
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -51,7 +53,7 @@ const refreshes = <T extends { url: string }>(asked: T[]) => asked.filter((a) =>
 beforeEach(() => {
   forgetRefreshes();
   queryClient.clear();
-  queryClient.setQueryData(["me"], LOCAL_ME);
+  queryClient.setQueryData(["me"], OWNER_ME);
 });
 afterEach(() => {
   for (const r of roots.splice(0)) act(() => r.unmount());
@@ -107,7 +109,7 @@ test("the bars pointed at read again; the popover opens with the last read, the 
 });
 
 test("a guest's bars ask nothing", async () => {
-  queryClient.setQueryData(["me"], { ...LOCAL_ME, host: false, guest: true, web: true });
+  queryClient.setQueryData(["me"], { ...OWNER_ME, owner: false, local: false, guest: true, web: true });
   queryClient.setQueryData(["quota"], quota(10, Date.now()));
   const asked = serve(quota(60, Date.now()));
   draw(<QuotaBars agent="claude" live={false} using={[]} />);

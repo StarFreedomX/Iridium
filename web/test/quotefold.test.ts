@@ -136,7 +136,7 @@ describe("old words folded of themselves", () => {
 });
 
 describe("a quote gone to", () => {
-  const person = (n: number): ChannelMessage => ({ id: String(n), content: `m${n}`, user: { id: "local", name: "Iridium" }, created_at: n });
+  const person = (n: number): ChannelMessage => ({ id: String(n), content: `m${n}`, user: { id: "o1", name: "kumo" }, created_at: n });
   test("the log around the message, and all between it and what is held", async () => {
     const all = Array.from({ length: 30 }, (_, i) => person(i + 1));
     const n = (m: ChannelMessage) => Number(m.id);
@@ -163,14 +163,14 @@ describe("messages picked and forwarded", () => {
   test("one merged forward, read back as it was: who, words, a forward inside", () => {
     const inner = { msgs: [{ id: "", who: "Bob", user: "b", text: "deep", forwards: [] }] };
     const msgs = [
-      { id: "3", who: "kumo", user: "local", text: "a < b & \"c\"\nline two", forwards: [] },
+      { id: "3", who: "kumo", user: "o1", text: "a < b & \"c\"\nline two", forwards: [] },
       { id: "4", who: "pi", user: "agent:s1", text: "ok", forwards: [inner] },
     ];
     const { words, forwards } = splitForwards(forwardContent(msgs));
     expect(words).toBe("");
     expect(forwards).toHaveLength(1);
     expect(forwards[0]!.msgs.map((m) => [m.id, m.who, m.user, m.text])).toEqual([
-      ["3", "kumo", "local", 'a < b & "c"\nline two'],
+      ["3", "kumo", "o1", 'a < b & "c"\nline two'],
       ["4", "pi", "agent:s1", "ok"],
     ]);
     expect(forwards[0]!.msgs[1]!.forwards[0]!.msgs[0]!.text).toBe("deep");

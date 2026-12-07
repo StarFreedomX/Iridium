@@ -60,7 +60,7 @@ describe("the emoji", () => {
 
 describe("a message taken back", () => {
   const person = (n: number, text = "hi"): ChannelMessage => ({ id: String(n), content: text, user: { id: "kumo", name: "kumo" }, created_at: n });
-  const recallNote = (n: number, seq: number): ChannelMessage => ({ id: String(n), content: "kumo 撤回了一条消息", user: { id: "iridium", name: "Iridium" }, _data: { kind: "note", event: { type: "recall", seq, by: "kumo" } } });
+  const recallNote = (n: number, seq: number): ChannelMessage => ({ id: String(n), content: "kumo 撤回了一条消息", user: { id: "system", name: "Iridium" }, _data: { kind: "note", event: { type: "recall", seq, by: "kumo" } } });
   test("out of the log by its event, and by the line that says so; not put back by a page read after", async () => {
     const all = [person(1), person(2), person(3)];
     const get = async (_: string, q: { before?: number; after?: number }): Promise<ChannelPage> => {

@@ -160,32 +160,48 @@ describe("sourceOf", () => {
   ];
   const ws = [{ id: 3, name: "Iri" }];
   const terminals: Who[] = [
-    { id: "local", name: "本机", host: true, device: "computer" },
+    { id: "local", name: "Iridium", host: true, device: "computer" }, // the node's row
     { id: "me", name: "kumo-mac", web: true, device: "computer" },
     { id: "p", name: "kumo-phone", web: true, avatar: "/a.png", device: "phone" },
     { id: "q", name: "QQ", avatar: "/q.png" },
+    { id: "o1", name: "kumo", web: true, owner: true, avatar: "/o.png", device: "laptop" },
   ];
   const me = terminals[1];
-  const local = terminals[0];
+  const owner = terminals[4];
+  const ownerSaid = { kind: "you", name: "kumo", avatar: "/o.png", device: "laptop" };
   test("your words: typed here, in a terminal, or on another panel, with its avatar and device", () => {
     expect(sourceOf("kumo-mac", "me", me, terminals, sessions)).toEqual({ kind: "you", name: "kumo-mac", device: "computer" });
-    expect(sourceOf(undefined, undefined, me, terminals, sessions)).toEqual({ kind: "you", name: "本机", device: "computer", local: true }); // typed in the agent's own terminal
-    expect(sourceOf("本机", "local", local, terminals, sessions)).toEqual({ kind: "you", name: "本机", device: "computer", local: true }); // the page with no gate
+    // Typed in the agent's own terminal, on the machine: the owner's login (docs/node.md "所有者").
+    expect(sourceOf(undefined, undefined, me, terminals, sessions)).toEqual(ownerSaid);
+    expect(sourceOf("kumo", "o1", owner, terminals, sessions)).toEqual(ownerSaid); // this machine's own page
     expect(sourceOf("kumo-phone", "p", me, terminals, sessions)).toEqual({ kind: "you", name: "kumo-phone", avatar: "/a.png", device: "phone" });
-    expect(sourceOf("本机", "local", me, terminals, sessions)).toEqual({ kind: "you", name: "本机", device: "computer", local: true });
-    // No list (yet): the host (本机 as 0.1 tagged it) is still yours; no device is a computer.
-    expect(sourceOf("本机", "local", { id: "x", name: "x" }, [], sessions)).toMatchObject({ kind: "you", name: "Iridium", device: "computer", local: true });
+    // Old rows: the host's terminal, 本机 as 0.1 tagged it, the node's row by name: the owner's.
+    expect(sourceOf("本机", "local", me, terminals, sessions)).toEqual(ownerSaid);
+    expect(sourceOf("主机", undefined, me, terminals, sessions)).toEqual(ownerSaid);
+    expect(sourceOf("Iridium", undefined, me, terminals, sessions)).toEqual(ownerSaid);
+    // The owner not known (a guest's page): Iridium's mark.
+    expect(sourceOf("本机", "local", { id: "x", name: "x" }, [], sessions)).toEqual({ kind: "you", name: "Iridium", device: "none", system: true });
     expect(sourceOf("x", "x", { id: "x", name: "x" }, [], sessions)).toMatchObject({ kind: "you", device: "computer" });
+    // One looking who is no one (/me not answered): nobody's words are its.
+    expect(sourceOf("kumo-mac", "me", { id: "", name: "" }, terminals, sessions)).toEqual({ kind: "you", name: "kumo-mac", device: "computer" });
+  });
+  test("Iridium's own (system): its line with no tag, a relay under its tag with its mark; old rows the same", () => {
+    expect(sourceOf(undefined, "system", me, terminals, sessions)).toEqual({ kind: "iridium" });
+    expect(sourceOf("@Neon", "system", me, terminals, sessions)).toEqual({ kind: "you", name: "@Neon", device: "none", system: true });
+    expect(sourceOf("Iridium", "system", owner, terminals, sessions)).toEqual({ kind: "you", name: "Iridium", device: "none", system: true });
+    expect(sourceOf("@Neon", "local", me, terminals, sessions)).toEqual({ kind: "you", name: "@Neon", device: "none", system: true });
+    expect(sourceOf("Iridium", "local", me, terminals, sessions)).toEqual({ kind: "you", name: "Iridium", device: "none", system: true });
+    expect(withDevice(sourceOf("@Neon", "system", me, terminals, sessions), "phone")).toMatchObject({ system: true, device: "none" });
   });
   test("a person's words carry the device they were sent from (the passkey's), not the login's now", () => {
     expect(withDevice(sourceOf("kumo-phone", "p", me, terminals, sessions), "laptop")).toMatchObject({ kind: "you", device: "laptop" });
     expect(withDevice(sourceOf("kumo-phone", "p", me, terminals, sessions), undefined)).toMatchObject({ device: "phone" });
-    expect(withDevice(sourceOf(undefined, undefined, me, terminals, sessions), "phone")).toMatchObject({ local: true, device: "computer" });
+    expect(withDevice(sourceOf(undefined, undefined, me, terminals, sessions), "phone")).toMatchObject({ name: "kumo", device: "phone" });
     expect(withDevice(sourceOf("QQ·张三", "q", me, terminals, sessions), "phone")).toMatchObject({ kind: "letter" });
   });
   test("letters: a plugin with its sender, another session's ir by its title as the sidebar has it, its workspace only when not this one's; Iridium's own line", () => {
     expect(sourceOf("QQ·张三", "q", me, terminals, sessions)).toMatchObject({ kind: "letter", name: "QQ·张三", avatar: "/q.png", channel: true });
-    expect(sourceOf("ir:s1", "local", local, terminals, sessions)).toMatchObject({ kind: "letter", name: "holder", agent: "codex", session: "s1", channel: false, where: "/w" });
+    expect(sourceOf("ir:s1", "o1", owner, terminals, sessions)).toMatchObject({ kind: "letter", name: "holder", agent: "codex", session: "s1", channel: false, where: "/w" });
     expect(sourceOf("ir:s2", "p", me, terminals, sessions, ws)).toMatchObject({ kind: "letter", name: t("session.new"), agent: "claude", session: "s2" }); // no title: 新会话, as the sidebar has it
     expect(sourceOf("ir:s3", "local", me, terminals, sessions, ws)).toMatchObject({ name: "hi there" }); // its first message's opening
     // Here: the chat shown is in workspace 3. One in it is its title alone; one elsewhere adds where it is.
@@ -208,7 +224,7 @@ describe("sourceOf", () => {
     expect(sourceOf(undefined, undefined, me, terminals, sessions, ws, { subagent: true, parent: "s1", workflow: { run: "r", name: "review" } })).toEqual({ kind: "letter", name: "holder · review", channel: false, agent: "codex", session: "s1", workflow: true, where: "/w" });
     expect(sourceOf(undefined, undefined, me, terminals, sessions, ws, { subagent: true, parent: "gone1234567" })).toEqual({ kind: "letter", name: "gone1234", channel: false, session: "gone1234567" });
     // Not a subagent, or tagged: as before.
-    expect(sourceOf(undefined, undefined, me, terminals, sessions, ws, { parent: "s2" })).toMatchObject({ kind: "you", local: true });
+    expect(sourceOf(undefined, undefined, me, terminals, sessions, ws, { parent: "s2" })).toEqual(ownerSaid);
     expect(sourceOf("Iridium", "Iridium", me, terminals, sessions, ws, { subagent: true, parent: "s2" })).toEqual({ kind: "iridium" });
   });
 });

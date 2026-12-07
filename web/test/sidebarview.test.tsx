@@ -60,9 +60,9 @@ describe("a group's menu and a folder's", () => {
   beforeEach(() => {
     vi.spyOn(api, "favorites").mockResolvedValue({ channels: [] });
     vi.spyOn(api, "apps").mockResolvedValue({ apps: [], logins: [], invites: [] });
-    vi.spyOn(api, "me").mockResolvedValue({ id: "me", host: true } as never);
-    // The host's page, known before it is drawn (a guest's list has no group rows).
-    queryClient.setQueryData(["me"], { id: "me", host: true });
+    vi.spyOn(api, "me").mockResolvedValue({ id: "me", app: "ir_web", login: "me", owner: true, local: true } as never);
+    // This machine's own page (the owner's login), known before it is drawn (a guest's list has no group rows).
+    queryClient.setQueryData(["me"], { id: "me", app: "ir_web", login: "me", owner: true, local: true });
     vi.spyOn(api, "workspaces").mockResolvedValue([]);
     vi.spyOn(api, "settings").mockResolvedValue({} as never);
   });
