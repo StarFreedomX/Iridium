@@ -491,18 +491,23 @@ export function Home({ onList }: { onList?: () => void } = {}) {
 
   const top = waveShown && (
     <div className="w-full">
-      {/* The number, and under it the week's, small, both at the left (kumo, 2026-12-08: the week's
-          alone at the far right never lined up). */}
-      <div className={cn("mx-auto mb-1 flex flex-col items-start", phone ? "w-[88%]" : "w-[min(720px,80%)]")}>
+      {/* The number, and at its right two small lines, 今日 tokens over 近 7 天 …, left-aligned to
+          each other, the lower one on the number's baseline (an inline-block's baseline is its last
+          line's; kumo, 2026-12-08). */}
+      <div className={cn("mx-auto mb-1", phone ? "w-[88%]" : "w-[min(720px,80%)]")}>
         <button type="button" onClick={() => openUsage()} className="g-press text-left outline-none">
           <b className={cn("font-light tracking-[-0.035em] tabular-nums", phone ? "text-4xl" : "text-5xl")}>{tokens(Math.round(shownToday ?? 0))}</b>
-          <small className="ml-2.5 text-[13px] text-ink-4">{t("home.tokensToday")}</small>
-          {/* 只看我 on: one's own face beside it, come in softly, gone as softly (kumo, 2026-12-08). */}
-          <span aria-hidden={who !== "me"} className={cn("ml-1.5 inline-block align-[-3px] transition-[opacity,translate] duration-(--dur-3) ease-(--ease-out)", who === "me" ? "translate-x-0 opacity-100" : "pointer-events-none -translate-x-1 opacity-0")}>
-            <Avatar src={meNow?.avatar} name={meNow?.name} size={16} />
+          <span className="ml-2.5 inline-block align-baseline text-ink-4">
+            <span className="block text-[13px] leading-[1.25]">
+              {t("home.tokensToday")}
+              {/* 只看我 on: one's own face beside it, come in softly, gone as softly (kumo, 2026-12-08). */}
+              <span aria-hidden={who !== "me"} className={cn("ml-1.5 inline-block align-[-3px] transition-[opacity,translate] duration-(--dur-3) ease-(--ease-out)", who === "me" ? "translate-x-0 opacity-100" : "pointer-events-none -translate-x-1 opacity-0")}>
+                <Avatar src={meNow?.avatar} name={meNow?.name} size={16} />
+              </span>
+            </span>
+            <span className="block text-xs leading-[1.25] tabular-nums">{t("home.week", { n: tokens(week) })}</span>
           </span>
         </button>
-        <small className="mt-0.5 text-xs text-ink-4 tabular-nums">{t("home.week", { n: tokens(week) })}</small>
       </div>
       <Wave days={days} busy={busyN > 0} walkers={walkers} tall={portrait} />
     </div>
