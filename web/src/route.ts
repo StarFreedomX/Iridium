@@ -1,14 +1,18 @@
 // Where the page is, after the address's #: "#/" nothing open, "#/s/<id>" a channel, or a
 // session's record (a session is no chat),
-// "#/settings" the settings. One main pane either way, the chat; the settings and the terminals are
-// a dialog over it (the user, 2026-11-06), the chat under it the one open before.
+// "#/settings/<row>" the settings at a row. One main pane either way, the chat; the settings and the
+// usage are windows over it, the chat under them the one open before.
 import { useSyncExternalStore } from "react";
 
-/** The 管理 window's parts (kumo, 2026-11-27): one window over the page, as the usage is. */
-export const MANAGE_TABS = ["ir", "accounts", "apps", "computers", "agents", "roles", "secrets"] as const;
-export type ManageTab = (typeof MANAGE_TABS)[number];
+/** The settings window's rows (kumo, 2026-12-07: the settings and 管理 one window): about the one
+ *  looking, then this Iridium's (for one who manages), then its connections. */
+export const SETTINGS_TABS = ["me", "looks", "browser", "cache", "requests", "ir", "computers", "agents", "roles", "secrets", "links", "apps", "members"] as const;
+export type SettingsTab = (typeof SETTINGS_TABS)[number];
+/** The old parts' names (管理's, the settings' pages'), still in links and bookmarks. */
+const OLD_TABS: Record<string, SettingsTab> = { accounts: "me", terminals: "apps", public: "ir" };
+const tabOf = (x?: string): SettingsTab => (x && OLD_TABS[x]) || ((SETTINGS_TABS as readonly string[]).includes(x ?? "") ? (x as SettingsTab) : "me");
 
-export type Route = { name: "home" } | { name: "chat"; id: string; record?: boolean } | { name: "settings" } | { name: "manage"; tab: ManageTab } | { name: "cache" } | { name: "usage" };
+export type Route = { name: "home" } | { name: "chat"; id: string; record?: boolean } | { name: "settings"; tab: SettingsTab } | { name: "usage" };
 
 export function parse(hash: string): Route {
   const h = hash.replace(/^#/, "");
@@ -23,21 +27,14 @@ export function parse(hash: string): Route {
       return { name: "home" };
     }
   }
-  const manage = /^\/manage\/([a-z]+)/.exec(h);
-  // 公网访问 is the settings' (kumo, 2026-12-07), read only: its old address opens them.
-  if (manage?.[1] === "public") return { name: "settings" };
-  if (manage) return { name: "manage", tab: (MANAGE_TABS as readonly string[]).includes(manage[1]!) ? (manage[1] as ManageTab) : "accounts" };
-  // The addresses of the pages it took the place of.
-  if (h.startsWith("/settings/apps") || h.startsWith("/settings/terminals")) return { name: "manage", tab: "apps" };
-  if (h.startsWith("/settings/secrets")) return { name: "manage", tab: "secrets" };
-  if (h.startsWith("/settings/roles")) return { name: "manage", tab: "roles" };
-  if (h.startsWith("/settings/cache")) return { name: "cache" };
   if (h.startsWith("/settings/usage")) return { name: "usage" };
-  if (h.startsWith("/settings")) return { name: "settings" };
+  // 管理's addresses (#/manage/<part>) are the settings' too.
+  const at = /^\/(?:settings|manage)(?:\/([a-z]+))?/.exec(h);
+  if (at) return { name: "settings", tab: tabOf(at[1]) };
   return { name: "home" };
 }
 
-export const hashOf = (r: Route) => (r.name === "chat" ? `#/s/${encodeURIComponent(r.id)}${r.record ? "?record=1" : ""}` : r.name === "home" ? "#/" : r.name === "manage" ? `#/manage/${r.tab}` : r.name === "cache" ? "#/settings/cache" : r.name === "usage" ? "#/settings/usage" : `#/${r.name}`);
+export const hashOf = (r: Route) => (r.name === "chat" ? `#/s/${encodeURIComponent(r.id)}${r.record ? "?record=1" : ""}` : r.name === "home" ? "#/" : r.name === "settings" ? `#/settings/${r.tab}` : "#/settings/usage");
 
 /** The sessions opened lately in this tab, the latest first, for the jump box. */
 export function recent(): string[] {
@@ -136,17 +133,16 @@ export function openUsage(at?: UsageAt) {
   setUsageAt(at);
   go({ name: "usage" }, over(current));
 }
-/** The settings and the terminals: a dialog over the chat, not a page of their own. */
-export const over = (r: Route) => r.name === "settings" || r.name === "manage" || r.name === "cache" || r.name === "usage";
+/** The settings and the usage: windows over the chat, not pages of their own. */
+export const over = (r: Route) => r.name === "settings" || r.name === "usage";
 
-/** The part of 管理 where a need waits: credentials', apps', computers', else the accounts'. */
-export const needTab = (kind: string): ManageTab =>
-  kind.startsWith("secret_") ? "secrets" : kind.startsWith("app_") || kind === "login_join" ? "apps" : kind === "computer_grant" ? "computers" : "accounts";
+/** The row of the settings where a need waits: a credential's under 凭据, the rest under 请求. */
+export const needTab = (kind: string): SettingsTab => (kind.startsWith("secret_") ? "secrets" : "requests");
 
-/** 管理 at tab: a window over the page; going from one part to another is no step of its own. */
-export function openManage(tab: ManageTab = "accounts") {
-  if (current.name === "manage") return void (current.tab !== tab && go({ name: "manage", tab }, true));
-  go({ name: "manage", tab }, over(current));
+/** The settings at a row: a window over the page; going from one row to another is no step of its own. */
+export function openSettings(tab: SettingsTab = "me") {
+  if (current.name === "settings") return void (current.tab !== tab && go({ name: "settings", tab }, true));
+  go({ name: "settings", tab }, over(current));
 }
 export const useRoute = () =>
   useSyncExternalStore(

@@ -487,10 +487,11 @@ export function QuotaBars({ agent, machine, session, live, using, open, onOpenCh
 /** The quota of every account read, each under its agent's mark, name and account, as the bars'
  *  popover says it (QuotaDetail), with its read time: Iridium's card (manage.tsx). Nothing read:
  *  nothing drawn. */
-export function AccountsQuota({ className }: { className?: string }) {
+/** agent: that kind's accounts alone (its detail in the settings). */
+export function AccountsQuota({ className, agent }: { className?: string; agent?: Agent }) {
   useLang();
   useMinute();
-  const qs = quotaRead(useQuota());
+  const qs = quotaRead(useQuota()).filter((q) => !agent || q.agent === agent);
   if (!qs.length) return null;
   return (
     <div className={cn("grid gap-4", className)}>

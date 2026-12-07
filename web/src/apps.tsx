@@ -633,14 +633,17 @@ function PasskeyRow({
 }
 
 /** The name in place, chosen whole: Enter or leaving saves it, Escape keeps the old one. */
+/** self: one's own name, by its own profile (PUT me/profile: a guest's too). */
 export function Rename({
   id,
   name: was,
   done,
+  self,
 }: {
   id: string;
   name: string;
   done: () => void;
+  self?: boolean;
 }) {
   const qc = useQueryClient();
   const [name, setName] = useState(was);
@@ -652,8 +655,9 @@ export function Rename({
     done();
     if (!to || to === was) return;
     try {
-      await api.profile({ name: to }, id);
+      await api.profile({ name: to }, self ? undefined : id);
       void qc.invalidateQueries({ queryKey: ["apps"] });
+      if (self) void qc.invalidateQueries({ queryKey: ["me"] });
     } catch (e) {
       toast(t("term.renameIt"), { error: true, description: nameError(e) });
     }

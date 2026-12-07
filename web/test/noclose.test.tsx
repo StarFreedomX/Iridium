@@ -1,8 +1,9 @@
 // No close key (×) in any window or viewer (kumo, 2026-12-06; docs/前端设计规范.md "不放 ×"): the
-// windows over the page (file-window.tsx: the usage, 管理, a file's preview, a forward, a record,
-// a terminal) shut by a press beside them, on a computer and in the phone's layout alike; a press
-// in them, or one begun in them and let go beside, does not. In the phone's layout the blank over
-// the window is the way back: 管理's detail to its list, then shut. A picture: its download only.
+// windows over the page (file-window.tsx: the usage, the settings, a file's preview, a forward, a
+// record, a terminal) shut by a press beside them, on a computer and in the phone's layout alike; a
+// press in them, or one begun in them and let go beside, does not. In the phone's layout the blank
+// over the window is the way back: the settings' detail to its list, then shut. A picture: its
+// download only.
 import { Dialog } from "@base-ui/react/dialog";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { act, type ReactNode } from "react";
@@ -13,8 +14,7 @@ import { Zoom } from "../src/chat/files";
 import { Gallery } from "../src/chat/gallery";
 import { FileWindow } from "../src/file-window";
 import { t } from "../src/i18n";
-import { ManagePage } from "../src/manage";
-import { SettingsPage } from "../src/settings";
+import { SettingsWindow } from "../src/manage";
 import { PHONE } from "../src/ui";
 import { UsagePage } from "../src/usage";
 
@@ -138,23 +138,25 @@ for (const phone of [false, true])
     });
   });
 
-/** What 管理 draws, there before it opens (the app's idle fetch ahead does it). */
+/** What the settings draw, there before they open (the app's idle fetch ahead does it). */
 function had() {
   for (const [k, v] of HAD) queryClient.setQueryData(k, v);
 }
 const HAD: [unknown[], unknown][] = [
   [["update"], {}],
   [["public"], {}],
+  [["secrets"], { secrets: [] }],
+  [["quota"], []],
 ];
 
-describe("管理 in the phone's layout", () => {
+describe("设置 in the phone's layout", () => {
   beforeEach(() => (layout(true), had()));
 
   test("the list at its top; a detail's back key and the blank over the window go back, then the blank shuts it", async () => {
     const shut = vi.fn();
     draw(
       <Window shut={shut}>
-        <ManagePage tab="accounts" />
+        <SettingsWindow tab="me" theme="auto" setTheme={() => {}} />
       </Window>,
     );
     await flush();
@@ -184,36 +186,48 @@ describe("管理 in the phone's layout", () => {
   });
 });
 
-describe("设置 in the phone's layout (kumo, 2026-12-07: its own page, not 管理's)", () => {
+describe("设置's rows in the phone's layout (kumo, 2026-12-07: the settings and 管理 one window)", () => {
   beforeEach(() => (layout(true), had()));
 
-  test("a window as 管理's: 外观's keys, 公网访问 read only, no ×; the blank over it shuts it", async () => {
+  test("外观 asked for: its keys, no ×; the blank goes back to the list, then shuts it", async () => {
     const shut = vi.fn();
     draw(
       <Window shut={shut}>
-        <SettingsPage theme="auto" setTheme={() => {}} />
+        <SettingsWindow tab="looks" theme="auto" setTheme={() => {}} />
       </Window>,
     );
     await flush();
     expect(anyClose()).toBe(false);
-    const text = popup()!.textContent ?? "";
-    expect(text).toContain(t("me.theme"));
-    expect(text).toContain(t("public.title"));
+    expect(popup()!.textContent ?? "").toContain(t("settings.theme"));
     expect(popup()!.querySelector(`[aria-label="${t("me.sizeUp")} · ${t("me.sizeStandard")}"]`)).not.toBeNull();
     expect(popup()!.querySelector(`[role="switch"][aria-label="${t("me.fun")}"]`)).not.toBeNull();
     await press(band()!);
+    expect(shut).not.toHaveBeenCalled();
+    expect(document.querySelector('[role="tree"]')).not.toBeNull();
+    await press(band()!);
     expect(shut).toHaveBeenCalledTimes(1);
+  });
+
+  test("Iridium: 公网访问 read only", async () => {
+    draw(
+      <Window shut={() => {}}>
+        <SettingsWindow tab="ir" theme="auto" setTheme={() => {}} />
+      </Window>,
+    );
+    await flush();
+    expect(popup()!.textContent ?? "").toContain(t("public.title"));
+    expect(popup()!.querySelector('[role="switch"]')).toBeNull();
   });
 });
 
-describe("管理 on a computer", () => {
+describe("设置 on a computer", () => {
   beforeEach(() => (layout(false), had()));
 
   test("no × (kumo, 2026-12-06: none after all); a press beside it shuts it", async () => {
     const shut = vi.fn();
     draw(
       <Window shut={shut}>
-        <ManagePage tab="accounts" />
+        <SettingsWindow tab="me" theme="auto" setTheme={() => {}} />
       </Window>,
     );
     await flush();

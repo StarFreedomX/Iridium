@@ -1,9 +1,8 @@
-// This panel's identity at the sidebar's bottom-left (plan "网页"): a terminal, not a person, shown
-// like a signed-in account: its avatar and name, a key to the 终端 panel (settings.tsx), which holds
-// its profile and every setting, one panel for both (the user, 2026-11-07). This machine's own page
-// is the owner's login (docs/node.md "所有者"). Also the bits the panel and the pages share: the
-// theme, the language, the segmented control, Iridium's own mark.
-import { LayoutGrid, Monitor, Moon, Sun } from "lucide-react";
+// This page's identity at the sidebar's bottom-left (plan "网页"): the one signed in, its avatar and
+// name, a key to the small panel (settings.tsx), and at its right end a key to the settings window
+// (manage.tsx; kumo, 2026-12-07). Also the bits the panel and the window share: the theme, the
+// language, the segmented control, Iridium's own mark.
+import { Monitor, Moon, Settings, Sun } from "lucide-react";
 import { useEffect, type ReactNode } from "react";
 import type { Me } from "./api/types.gen";
 import { api, queryClient } from "./api/client";
@@ -22,19 +21,20 @@ export function initialTheme(): ThemePref {
   return s === "light" || s === "dark" ? s : "auto";
 }
 
-/** Its avatar and name, the key to the 终端 panel (data-settings-key: the panel rises from it, app.tsx);
- *  a dot on the avatar while a newer release is out; no version (the panel's 检查更新 says it, the user,
- *  2026-11-12). code: the panel's code fetched, as a pointer comes near. */
-export function MeKey({ open, onOpen, dot, code, manage }: { open: boolean; onOpen: () => void; dot?: boolean; code?: () => void; manage?: () => void }) {
+/** Its avatar and name, the key to the small panel (data-settings-key: the panel rises from it,
+ *  app.tsx); a dot on the avatar while a newer release is out; no version (the panel's 检查更新 says
+ *  it, the user, 2026-11-12). code: the panel's code fetched, as a pointer comes near. settings: the
+ *  settings window opened. */
+export function MeKey({ open, onOpen, dot, code, settings }: { open: boolean; onOpen: () => void; dot?: boolean; code?: () => void; settings?: () => void }) {
   const me: Me = useMe().data ?? NO_ME;
   const name = me.name;
-  // The dot: a request waiting (管理's 请求, kumo 2026-11-27), else a newer release.
+  // The dot: a request waiting (the settings' 请求, kumo 2026-11-27), else a newer release.
   const needs = useConfirms().length > 0;
-  // 管理's key at the pill's right end, over it (kumo, 2026-11-27): a key of its own, not in the
-  // button; shown as the pointer is over the pill or the key has the focus (a touch screen, always).
+  // The settings' key at the pill's right end, over it (kumo, 2026-11-27): a key of its own, not in
+  // the button; shown as the pointer is over the pill or the key has the focus (a touch screen, always).
   return (
     <div className="group/me relative flex w-full min-w-0">
-    <Tip label={dot ? `${t("nav.me")} · ${t(needs ? "nav.needsYou" : "settings.updateReady")}` : t("nav.me")} align="start">
+    <Tip label={dot ? `${name} · ${t(needs ? "nav.needsYou" : "settings.updateReady")}` : name} align="start">
       <button
         type="button"
         data-settings-key
@@ -42,7 +42,7 @@ export function MeKey({ open, onOpen, dot, code, manage }: { open: boolean; onOp
         onClick={onOpen}
         onPointerEnter={code}
         onFocus={code}
-        className={cn("g-press flex h-11 w-full min-w-0 items-center gap-2.5 rounded-full pl-1.5 pointer-coarse:h-12 pointer-coarse:pl-2", manage ? "pr-11" : "pr-3", open ? "g-picked" : "hover:g-picked")}
+        className={cn("g-press flex h-11 w-full min-w-0 items-center gap-2.5 rounded-full pl-1.5 pointer-coarse:h-12 pointer-coarse:pl-2", settings ? "pr-11" : "pr-3", open ? "g-picked" : "hover:g-picked")}
       >
         {/* A grid, not inline: no line's descent under the face, which sits centred in the key. */}
         <span className="relative grid shrink-0">
@@ -52,9 +52,9 @@ export function MeKey({ open, onOpen, dot, code, manage }: { open: boolean; onOp
         <span className="min-w-0 truncate text-md text-ink">{name}</span>
       </button>
     </Tip>
-    {manage && (
-      <IconKey label={t("manage.open")} onClick={manage} className="absolute top-1/2 right-1.5 size-8 -translate-y-1/2 text-ink-4 opacity-0 transition-[opacity,color] hover:text-ink-2 duration-(--dur-2) group-hover/me:opacity-100 focus-visible:opacity-100 pointer-coarse:size-9 pointer-coarse:opacity-100">
-        <LayoutGrid size={16} />
+    {settings && (
+      <IconKey label={t("nav.me")} onClick={settings} onPointerEnter={code} onPointerDown={code} className="absolute top-1/2 right-1.5 size-8 -translate-y-1/2 text-ink-4 opacity-0 transition-[opacity,color] hover:text-ink-2 duration-(--dur-2) group-hover/me:opacity-100 focus-visible:opacity-100 pointer-coarse:size-9 pointer-coarse:opacity-100">
+        <Settings size={16} />
       </IconKey>
     )}
     </div>
@@ -114,7 +114,7 @@ export const keepTheme = (v: ThemePref) => (keepThemeHere(v), tellTheme(v));
 export function ThemeSwitch({ theme, setTheme }: { theme: ThemePref; setTheme: (v: ThemePref) => void }) {
   return (
     <Segmented
-      label={t("me.theme")}
+      label={t("settings.theme")}
       value={theme}
       onChange={(v) => setTheme(v as ThemePref)}
       items={[

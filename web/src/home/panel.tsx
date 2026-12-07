@@ -7,7 +7,7 @@ import { agentsQ, useApps, useMachines, useUpdate, isComputer } from "../data";
 import { t, useLang, type Lang } from "../i18n";
 import { QuotaDetail } from "../chat/meters";
 import { quotaRead, useQuota } from "../quota";
-import { openChat, openManage, needTab } from "../route";
+import { openChat, openSettings, needTab } from "../route";
 import { PublicLine } from "../publicaccess";
 import { agentName, Avatar, cn, Logo } from "../ui";
 import { MachineFace } from "../machines";
@@ -56,7 +56,7 @@ function Runs({ has, done }: { has: Has; done: () => void }) {
   return rows.length ? (
     <>
       {rows.map((r) => (
-        <button key={r.need?.id ?? r.s?.id} type="button" className={ROW} onClick={() => (done(), r.channel ? openChat(r.channel.id) : r.s ? openChat(r.s.id) : r.need && openManage(needTab(r.need.kind)))}>
+        <button key={r.need?.id ?? r.s?.id} type="button" className={ROW} onClick={() => (done(), r.channel ? openChat(r.channel.id) : r.s ? openChat(r.s.id) : r.need && openSettings(needTab(r.need.kind)))}>
           <RunRow r={r} />
         </button>
       ))}
@@ -73,7 +73,7 @@ function Status({ has, done }: { has: Has; done: () => void }) {
   const apps = (d?.apps ?? []).filter((a) => !a.web && !a.host && !isComputer(a) && !a.far && has(a.name));
   const agents = (useQuery(agentsQ).data ?? []).filter((a) => has(a.name, a.agent));
   const up = useUpdate().data;
-  const go = (tab: Parameters<typeof openManage>[0]) => () => (done(), openManage(tab));
+  const go = (tab: Parameters<typeof openSettings>[0]) => () => (done(), openSettings(tab));
   const section = (name: string, rows: ReactNode[]) => rows.length > 0 && (
     <>
       <div className={HEAD}>{name}</div>
@@ -83,14 +83,14 @@ function Status({ has, done }: { has: Has; done: () => void }) {
   return (
     <>
       {section(t("home.stat.computers"), machines.map((m) => (
-        <button key={m.id || "ir"} type="button" className={ROW} onClick={go("ir")}>
+        <button key={m.id || "ir"} type="button" className={ROW} onClick={go("computers")}>
           <MachineFace m={m} size={18} />
           <span className="min-w-0 flex-1 truncate">{m.id ? m.name : "Iridium"}</span>
           <span className="shrink-0 text-xs text-ink-3">{m.online || !m.id ? t("home.isOnline") : t("home.isOffline")}</span>
         </button>
       )))}
       {section(t("home.stat.logins"), logins.map((l) => (
-        <button key={`${l.app}/${l.id}`} type="button" className={ROW} onClick={go("accounts")}>
+        <button key={`${l.app}/${l.id}`} type="button" className={ROW} onClick={go("members")}>
           <Avatar src={l.avatar} name={l.name} size={18} />
           <span className="min-w-0 flex-1 truncate">{l.name}</span>
           <span className="shrink-0 text-xs text-ink-3">{[l.passkeys ? `Passkey ${l.passkeys}` : "", l.online ? t("home.isOnline") : ""].filter(Boolean).join("  ")}</span>

@@ -1,5 +1,5 @@
-// A role in 管理 (docs/channels.md "角色"; kumo, 2026-11-16; 2026-11-27: in an agent's own detail,
-// drawn as the window draws the rest): what its row unfolds, one line each, the name at the left
+// A role in the settings' 角色 (docs/channels.md "角色"; kumo, 2026-11-16; 2026-12-07: a row of
+// its own, a block a kind of agent, drawn as the window draws the rest): what its row unfolds, one line each, the name at the left
 // and the value or control at the right: its name typed in place, 设定 unfolding its persona to
 // write, its face (pressed, a picture cropped there), its model (dsh: preset), what it remembers;
 // at the foot 删除角色, pressed twice. Each saved as it is changed (PATCH /v1/internal/roles/{id}).

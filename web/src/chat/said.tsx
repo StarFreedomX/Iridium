@@ -31,7 +31,7 @@ import type { Key } from "../i18n/zh";
 import { agentName, Avatar, Badge, cn, IconKey, Logo, own, PHONE, PopSurface, tilde, Tip, titleOf, useEver, useLongPress, useMedia, useMenuAt, PopoverPortal } from "../ui";
 import { useHome, useMachines } from "../data";
 import { SystemMark } from "../me";
-import { go } from "../route";
+import { openSettings } from "../route";
 import { Files, isLink, Picture, previews, SentFile, shownAs } from "./files";
 import { Pictures } from "./pictures";
 import { cmdOfCall, cpOfCall, isShell, newOfCall, type Cmd, type CpSide } from "./cmd";
@@ -292,7 +292,7 @@ const Sender = forwardRef<HTMLDivElement, { who: You | From; time?: number; n?: 
   const tip = mine ? t("msg.fromPanel", { name: deviceOf(who) ? `${name} · ${t(deviceOf(who)![1])}` : name }) : jump ? t("msg.jump", { name: whole }) : who.channel ? t("msg.viaChannel", { name }) : whole;
   const size = useChatFace();
   const face = <Face who={who} size={size} />;
-  const press = jump ?? (mine && !left ? () => go({ name: "settings" }) : undefined);
+  const press = jump ?? (mine && !left ? () => openSettings() : undefined);
   const row = useWhenRow();
   const runAt = runLine(useRun(), time, n);
   const run: Partial<typeof runAt> = bare ? {} : runAt;

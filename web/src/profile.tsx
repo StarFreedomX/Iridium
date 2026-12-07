@@ -121,7 +121,7 @@ export function Profile({ onPicture }: { onPicture: (url: string) => void }) {
  *  key on the face's corner, as that badge is, its icon the device now; a press goes on to the next
  *  (the user, 2026-11-08). Under a pointer it inverts: a key, not a mark (the
  *  user, 2026-11-12). */
-function DeviceKey() {
+export function DeviceKey() {
   const qc = useQueryClient();
   const me: Me = useMe().data ?? NO_ME;
   const device: Device = me.device ?? "computer";

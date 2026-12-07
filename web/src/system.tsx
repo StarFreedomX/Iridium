@@ -1,6 +1,6 @@
 // The rows about this page and the Iridium it talks to, not about anyone in it: installing the page
-// as an app, the update, signing out. The settings' panel (settings.tsx) and 管理's Ir (manage.tsx)
-// draw them the same.
+// as an app, the update, signing out. The small panel (settings.tsx) and the settings window
+// (manage.tsx) draw them the same.
 import { ChevronRight, LoaderCircle, LogOut, MonitorDown, RefreshCw, Share, SquarePlus } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { api } from "./api/client";
@@ -50,7 +50,9 @@ export function InstallItem() {
  *  never looks or downloads by itself (kumo, 2026-11-26): each time the settings open, for those
  *  who manage where there is a source, the page looks once (not again while a look runs; a failure
  *  quiet, the row says it). */
-export function UpdateItem({ manages, shown }: { manages: boolean; shown: boolean }) {
+// newerOnly: only while a newer release is known to be out, and no look of its own (the small
+// panel, kumo 2026-12-07: whole as it opens; the window's Iridium looks).
+export function UpdateItem({ manages, shown, newerOnly }: { manages: boolean; shown: boolean; newerOnly?: boolean }) {
   const lang = useLang();
   const u = useUpdate().data;
   const [busy, setBusy] = useState(false);
@@ -69,7 +71,7 @@ export function UpdateItem({ manages, shown }: { manages: boolean; shown: boolea
   };
   // Each opening looks once, as soon as it is known there is a source; one already running (another
   // page's, an update's) is this opening's. Put away, the next opening looks again.
-  const may = shown && manages && !!u?.source;
+  const may = shown && manages && !!u?.source && !newerOnly;
   const looked = useRef(false);
   useEffect(() => {
     if (!shown) looked.current = false;
@@ -82,7 +84,7 @@ export function UpdateItem({ manages, shown }: { manages: boolean; shown: boolea
   // Kept while the daemon restarts (available is off by then): the row does not change back as the
   // new build loads.
   const newer = u.available || u.phase === "restarting";
-  if (!(manages && u.source) && !newer) return null;
+  if ((newerOnly || !(manages && u.source)) && !newer) return null;
   const pct = u.phase === "downloading" && u.size ? Math.min(99, Math.floor(((u.got ?? 0) * 100) / u.size)) : null;
   const spin = busy || working;
   const failed = u.phase === "failed" && u.error;

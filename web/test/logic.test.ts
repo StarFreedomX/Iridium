@@ -523,9 +523,17 @@ describe("composer", () => {
     expect(parseRoute("#/s/%E4")).toEqual({ name: "home" });
     expect(parseRoute("#/s/a%20b")).toEqual({ name: "chat", id: "a b" });
   });
-  test("公网访问's old address (the desktop app's globe) is the settings; an agent's part is 管理's", () => {
-    expect(parseRoute("#/manage/public")).toEqual({ name: "settings" });
-    expect(parseRoute("#/manage/agents")).toEqual({ name: "manage", tab: "agents" });
+  test("the settings' rows by address; 管理's and the old pages' addresses land on their rows", () => {
+    expect(parseRoute("#/settings")).toEqual({ name: "settings", tab: "me" });
+    expect(parseRoute("#/settings/computers")).toEqual({ name: "settings", tab: "computers" });
+    expect(parseRoute("#/manage/public")).toEqual({ name: "settings", tab: "ir" });
+    expect(parseRoute("#/manage/agents")).toEqual({ name: "settings", tab: "agents" });
+    expect(parseRoute("#/manage/roles")).toEqual({ name: "settings", tab: "roles" });
+    expect(parseRoute("#/manage/accounts")).toEqual({ name: "settings", tab: "me" });
+    expect(parseRoute("#/settings/terminals")).toEqual({ name: "settings", tab: "apps" });
+    expect(parseRoute("#/settings/cache")).toEqual({ name: "settings", tab: "cache" });
+    expect(parseRoute("#/settings/usage")).toEqual({ name: "usage" });
+    expect(parseRoute("#/manage/nothing")).toEqual({ name: "settings", tab: "me" });
   });
   test("commands: name start, name, description", () => {
     const cs = [

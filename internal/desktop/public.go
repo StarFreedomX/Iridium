@@ -35,5 +35,5 @@ func (u *ui) showPublic() {
 		u.switchTo(l.URL)
 		return
 	}
-	u.openIn(l.URL, l.URL+"/#/settings")
+	u.openIn(l.URL, l.URL+"/#/settings/ir")
 }
