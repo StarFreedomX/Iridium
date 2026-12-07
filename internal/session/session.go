@@ -17,6 +17,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -1049,11 +1050,31 @@ func (m *Manager) agentEnv() []string {
 	env := os.Environ()
 	if p := m.o.Config.Path; p != "" {
 		env = agent.SetEnv(env, "PATH", p)
+	} else {
+		env = agent.SetEnv(env, "PATH", withHomeBin(agent.GetEnv(env, "PATH")))
 	}
 	if m.o.Config.ClaudeHome != "" {
 		env = agent.SetEnv(env, "CLAUDE_CONFIG_DIR", m.o.Config.ClaudeHome)
 	}
 	return env
+}
+
+// withHomeBin is path with ~/.local/bin after it, where Claude Code's own installer (and pipx,
+// uv) put the agents, when that folder is there and path lacks it: a service installed over ssh
+// or by su keeps a PATH without it (the test instance, 2026-12-07: Claude not found).
+func withHomeBin(path string) string {
+	home, err := os.UserHomeDir()
+	if err != nil || runtime.GOOS == "windows" {
+		return path
+	}
+	bin := filepath.Join(home, ".local", "bin")
+	if st, err := os.Stat(bin); err != nil || !st.IsDir() || slices.Contains(filepath.SplitList(path), bin) {
+		return path
+	}
+	if path == "" {
+		return bin
+	}
+	return path + string(filepath.ListSeparator) + bin
 }
 
 // ShellEnv is what a command line at Iridium's own computer starts from: as its agents.
