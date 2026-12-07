@@ -14,7 +14,7 @@ import { Zoom } from "../src/chat/files";
 import { Gallery } from "../src/chat/gallery";
 import { FileWindow } from "../src/file-window";
 import { t } from "../src/i18n";
-import { SettingsWindow } from "../src/manage";
+import { FLAT, SettingsWindow } from "../src/manage";
 import { PHONE } from "../src/ui";
 import { UsagePage } from "../src/usage";
 
@@ -155,7 +155,7 @@ describe("设置 in the phone's layout (kumo, 2026-12-07: one column, its lines 
   /** A line of the column, by its name. */
   const line = (name: string) => [...document.querySelectorAll<HTMLElement>("button")].find((b) => b.textContent?.startsWith(name));
 
-  test("a line unfolds under itself and folds again, no page and no back key; the blank over the window shuts it", async () => {
+  test.skipIf(FLAT)("a line unfolds under itself and folds again, no page and no back key; the blank over the window shuts it", async () => {
     const shut = vi.fn();
     draw(
       <Window shut={shut}>
@@ -182,7 +182,22 @@ describe("设置 in the phone's layout (kumo, 2026-12-07: one column, its lines 
     expect(shut).toHaveBeenCalledTimes(1);
   });
 
-  test("asked for by its address: that line unfolded", async () => {
+  test.runIf(FLAT)("laid out flat (kumo, 2026-12-08): every line's content drawn, no line to press, no ×; the blank shuts it", async () => {
+    const shut = vi.fn();
+    draw(
+      <Window shut={shut}>
+        <SettingsWindow theme="auto" setTheme={() => {}} />
+      </Window>,
+    );
+    await flush();
+    expect(anyClose()).toBe(false);
+    expect(popup()!.textContent ?? "").toContain(t("manage.addComputer"));
+    expect(popup()!.querySelector('[data-line] [aria-expanded]')).toBeNull();
+    await press(band()!);
+    expect(shut).toHaveBeenCalledTimes(1);
+  });
+
+  test.skipIf(FLAT)("asked for by its address: that line unfolded", async () => {
     draw(
       <Window shut={() => {}}>
         <SettingsWindow tab="members" theme="auto" setTheme={() => {}} />

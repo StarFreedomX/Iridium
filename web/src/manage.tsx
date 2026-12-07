@@ -66,10 +66,15 @@ type Top = "me" | "cache" | "ir" | "requests" | "computers" | AgentRow | "roles"
 type AgentRow = `agent-${Agent}`;
 const agentRow = (a: Agent): AgentRow => `agent-${a}`;
 
-/** Which of a list's lines are open: several may be. */
+/** Everything drawn open, nothing to fold, no chevrons (kumo, 2026-12-08: the whole of 设置 laid
+ *  out flat to be looked over). false: each line and item unfolds as it is pressed, as before. The
+ *  forms making one (添加电脑, 新建, 邀请) still open as their line is pressed. */
+export const FLAT = true;
+
+/** Which of a list's lines are open: several may be (FLAT: all, but the forms, "new"). */
 function useOpen(first: string[] = []) {
   const [open, setOpen] = useState(first);
-  const is = (id: string) => open.includes(id);
+  const is = (id: string) => (FLAT && id !== "new") || open.includes(id);
   const set = (id: string, on: boolean) => setOpen((o) => (on ? (o.includes(id) ? o : [...o, id]) : o.filter((x) => x !== id)));
   const flip = (id: string) => set(id, !open.includes(id));
   return { is, set, flip };
@@ -81,7 +86,7 @@ function useOpen(first: string[] = []) {
 function Opens({ id, label, value, open, flip, extra, children }: { id: string; label: ReactNode; value: ReactNode; open: boolean; flip: () => void; extra?: Record<string, unknown>; children: ReactNode }) {
   return (
     <div data-line={id} className="flex flex-col">
-      <Field label={label} onClick={flip} open={open} extra={extra}>
+      <Field label={label} onClick={FLAT ? undefined : flip} open={FLAT ? undefined : open} extra={extra}>
         {value}
       </Field>
       <Unfold open={open}>{children}</Unfold>
@@ -94,7 +99,7 @@ function Opens({ id, label, value, open, flip, extra, children }: { id: string; 
 function FoldItem({ id, face, name, line, open, flip, extra, children }: { id: string; face: ReactNode; name: ReactNode; line?: ReactNode; open: boolean; flip: () => void; extra?: Record<string, unknown>; children: ReactNode }) {
   return (
     <div className="flex flex-col">
-      <FoldRow id={id} face={face} name={name} line={line} open={open} onClick={flip} extra={extra} />
+      <FoldRow id={id} face={face} name={name} line={line} open={open} onClick={FLAT ? undefined : flip} extra={extra} />
       <Unfold open={open}>{children}</Unfold>
     </div>
   );
@@ -182,13 +187,13 @@ export function SettingsWindow({ tab, theme, setTheme }: { tab?: SettingsTab; th
         <div className="mx-auto flex w-full max-w-150 flex-col pb-2">
           {/* Oneself, a card: pressed, 你 unfolds under it. */}
           <div data-line="me" className="flex flex-col">
-            <button type="button" onClick={() => open.flip("me")} aria-expanded={open.is("me")} className="g-press mt-2 flex min-h-18 items-center gap-3 rounded-lg px-2 text-left hover:g-picked-row">
+            <button type="button" disabled={FLAT} onClick={() => open.flip("me")} aria-expanded={FLAT ? undefined : open.is("me")} className={cn("mt-2 flex min-h-18 items-center gap-3 rounded-lg px-2 text-left", !FLAT && "g-press hover:g-picked-row")}>
               <Avatar src={me?.avatar} name={me?.name ?? ""} size={48} pattern={me?.id} />
               <span className="min-w-0 flex-1">
                 <span className="block truncate text-lg font-semibold">{me?.name}</span>
                 <span className="block truncate text-xs text-ink-3">{t(me?.guest ? "guest.tag" : "settings.member")}</span>
               </span>
-              <ChevronRight size={15} className={cn("shrink-0 text-ink-4 transition-transform duration-(--dur-2) ease-(--ease-out)", open.is("me") && "rotate-90")} />
+              {!FLAT && <ChevronRight size={15} className={cn("shrink-0 text-ink-4 transition-transform duration-(--dur-2) ease-(--ease-out)", open.is("me") && "rotate-90")} />}
             </button>
             <Unfold open={open.is("me")}>
               <MeDetail own={own} computers={own && !manages ? ownedBy(own.id) : []} add={!!own && !manages} />
@@ -491,8 +496,8 @@ function RolesList({ kinds }: { kinds: Agent[] }) {
               .filter((r) => r.agent === a)
               .map((r) => (
                 <div key={r.id} className="flex flex-col">
-                  <FoldRow id={r.id} face={<RoleFace role={r} size={FACE} />} name={r.name} line={<RoleLine role={r} at={ASKED_HERE} className="truncate" />} open={role === r.id} onClick={() => setRole(role === r.id ? "" : r.id)} />
-                  <Unfold open={role === r.id}>
+                  <FoldRow id={r.id} face={<RoleFace role={r} size={FACE} />} name={r.name} line={<RoleLine role={r} at={ASKED_HERE} className="truncate" />} open={FLAT || role === r.id} onClick={FLAT ? undefined : () => setRole(role === r.id ? "" : r.id)} />
+                  <Unfold open={FLAT || role === r.id}>
                     <RoleFold role={r} gone={() => setRole("")} />
                   </Unfold>
                 </div>
@@ -810,7 +815,8 @@ export function LoginDetail({ l, computers = [], add }: { l: Login; computers?: 
   const gh = useQuery(githubQ).data?.bindings.find((b) => b.member === l.id);
   // 添加电脑's line has a join code in it: asked for ahead of that page.
   const [open, setOpen] = useState<"" | "passkeys" | "github" | "devices" | "auth">("");
-  const flip = (x: "passkeys" | "github" | "devices" | "auth") => setOpen((o) => (o === x ? "" : x));
+  const flip = FLAT ? undefined : (x: "passkeys" | "github" | "devices" | "auth") => () => setOpen((o) => (o === x ? "" : x));
+  const is = (x: "passkeys" | "github" | "devices" | "auth") => (FLAT ? undefined : open === x);
   useQuery({ ...passkeysQ(l.id), enabled: !!me?.public }); // asked ahead: it unfolds whole
   useQuery({ ...devicesQ(l.id), enabled: !!me?.public || !!me?.local });
   const mine = l.id === me?.login;
@@ -854,10 +860,10 @@ export function LoginDetail({ l, computers = [], add }: { l: Login; computers?: 
       <Block>
         {me?.public && (
           <>
-            <Field label={t("manage.passkeys")} onClick={() => flip("passkeys")} open={open === "passkeys"}>
+            <Field label={t("manage.passkeys")} onClick={flip?.("passkeys")} open={is("passkeys")}>
               {l.passkeys ? t("manage.count", { n: l.passkeys }) : <span className="text-ink-3">{t("manage.none")}</span>}
             </Field>
-            <Unfold open={open === "passkeys"}>
+            <Unfold open={FLAT || open === "passkeys"}>
               <PasskeysFold login={l} />
             </Unfold>
           </>
@@ -865,34 +871,34 @@ export function LoginDetail({ l, computers = [], add }: { l: Login; computers?: 
         {/* Its devices: a browser's, and this machine's own window's and ir's (本机登录). */}
         {(me?.public || me?.local) && (
           <>
-            <Field label={t("devices.title")} onClick={() => flip("devices")} open={open === "devices"}>
+            <Field label={t("devices.title")} onClick={flip?.("devices")} open={is("devices")}>
               <DevicesCount login={l} />
             </Field>
-            <Unfold open={open === "devices"}>
+            <Unfold open={FLAT || open === "devices"}>
               <DevicesFold login={l} />
             </Unfold>
           </>
         )}
         {me?.public && (
           <>
-            <Field label={t("auth.title")} onClick={() => flip("auth")} open={open === "auth"}>
+            <Field label={t("auth.title")} onClick={flip?.("auth")} open={is("auth")}>
               <AuthenticatorState login={l} />
             </Field>
-            <Unfold open={open === "auth"}>
+            <Unfold open={FLAT || open === "auth"}>
               <AuthenticatorFold login={l} />
             </Unfold>
           </>
         )}
         {(gh || mine) && (
           <>
-          <Field label="GitHub" onClick={() => flip("github")} open={open === "github"}>
+          <Field label="GitHub" onClick={flip?.("github")} open={is("github")}>
             {gh ? (
               <GitHubWho login={gh.login} avatar={gh.avatar} />
             ) : (
               <span className="text-ink-3">{t("manage.unbound")}</span>
             )}
           </Field>
-          <Unfold open={open === "github"}>
+          <Unfold open={FLAT || open === "github"}>
             <GitHubFold member={l.id} mine={mine} />
           </Unfold>
           </>
