@@ -637,7 +637,9 @@ func (w *Web) identifyCookie(r *http.Request, now time.Time) (Session, time.Time
 		id, until = p.id, p.until
 	}
 	s, found := w.st.sessions[id]
-	if !found || !now.Before(until) {
+	// A local login (ViaLocal) is this machine's alone: its token, sent as a browser's cookie
+	// (from the public origin, past the Passkey gate), is no login.
+	if !found || !now.Before(until) || s.Via == ViaLocal {
 		w.mu.Unlock()
 		return Session{}, time.Time{}, false
 	}
