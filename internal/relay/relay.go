@@ -149,6 +149,9 @@ type Relay struct {
 	ledger  ledger.Ledger
 	compose Composer
 	logf    func(string, ...any)
+	// lmu: a session ledger read, changed and written back as one (notes kept for its next
+	// words, its own changes, what it was given), so that none of them undoes another.
+	lmu sync.Mutex
 
 	// Chain: each channel's run of agents passing messages on.
 	Chain   Chains

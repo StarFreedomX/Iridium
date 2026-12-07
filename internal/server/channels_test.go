@@ -1852,7 +1852,9 @@ func TestNoNameTillChosen(t *testing.T) {
 		t.Fatalf("send: %d", code)
 	}
 	l.waitSaid("web", b.Session, "and you")
-	if given := l.givenWith(b.Session, "and you"); !strings.Contains(given, "already goes by rin; there you are rin-2.\nTo go by another name there: ir api PATCH internal/channels/"+ch+"/members/self nick=<name>") {
+	// Told with its next input: "and you", or one before it that woke it meanwhile (A's words, as
+	// the run goes under load), whichever took the note.
+	if given := l.givenWith(b.Session, "there you are rin-2"); !strings.Contains(given, "already goes by rin; there you are rin-2.\nTo go by another name there: ir api PATCH internal/channels/"+ch+"/members/self nick=<name>") {
 		t.Errorf("not told of rin-2: %s", given)
 	}
 	// Its name there chosen: not another member's, whatever its case.

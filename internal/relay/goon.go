@@ -49,6 +49,8 @@ func (r *Relay) quotaNotice(n session.Notice) {
 	if _, far := r.host.Far(id); far {
 		return
 	}
+	r.lmu.Lock()
+	defer r.lmu.Unlock()
 	l, had := r.ledger.SessionLedger(id)
 	if n.Resets < 0 {
 		if had && l.Back != nil {
@@ -122,6 +124,9 @@ func (b *backs) close() {
 	b.of = nil
 }
 
+// backAgain: how soon a session still in the turn its quota refused is asked again.
+const backAgain = 2 * time.Second
+
 // quotaBack: session id's quota is back. At rest, still in the channel, it is woken to go on
 // there; at work again (called meanwhile), or gone from there, it is not.
 func (r *Relay) quotaBack(id string) {
@@ -133,9 +138,21 @@ func (r *Relay) quotaBack(id string) {
 		return
 	}
 	b := *l.Back
-	l.Back = nil
-	r.putLedger(id, l)
 	st, err := r.ss.State(id)
+	// Still at work in the very turn refused (its quota told before that turn's end, the margin
+	// short): asked again a little later, not taken for a call meanwhile.
+	if err == nil && busy(st.Status) && len(st.Asks) == 0 {
+		if ins, _ := r.st.Injections(id, 1); len(ins) > 0 && ins[0].Input == b.Input {
+			r.waitBack(id, time.Now().Add(backAgain-QuotaMargin).UnixMilli())
+			return
+		}
+	}
+	r.lmu.Lock()
+	if cur, ok := r.ledger.SessionLedger(id); ok {
+		cur.Back = nil
+		r.putLedger(id, cur)
+	}
+	r.lmu.Unlock()
 	if err != nil || busy(st.Status) || len(st.Asks) > 0 || !r.log.In(b.Channel, id) {
 		return
 	}

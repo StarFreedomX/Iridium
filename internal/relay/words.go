@@ -565,12 +565,21 @@ func (r *Relay) iridiumWords(to string, call bool, evs ...string) (w assemble.Ir
 			l.NameAt = 0
 		}
 	}
-	w.Events = append(append(w.Events, l.Notes...), evs...)
+	told := l.Notes
+	w.Events = append(append(w.Events, told...), evs...)
 	l.Notes = nil
 	return w, func() {
-		// Its quota's wait as it is now (quotaNotice may have kept one meanwhile).
+		r.lmu.Lock()
+		defer r.lmu.Unlock()
+		// Its quota's wait as it is now (quotaNotice may have kept one meanwhile), and the notes
+		// kept since these words were made: told next time.
 		if cur, ok := r.ledger.SessionLedger(to); ok {
 			l.Back = cur.Back
+			for _, n := range cur.Notes {
+				if !slices.Contains(told, n) {
+					l.Notes = append(l.Notes, n)
+				}
+			}
 		}
 		if err := r.ledger.PutSessionLedger(to, l); err != nil {
 			r.logf("relay: keeping the ledger of %s: %v", to, err)
@@ -606,6 +615,8 @@ func (r *Relay) Note(id, line string) {
 
 // noteFor keeps line for session's next Iridium's words (a plain @ that called no one).
 func (r *Relay) noteFor(id, line string) {
+	r.lmu.Lock()
+	defer r.lmu.Unlock()
 	l, _ := r.ledger.SessionLedger(id)
 	if slices.Contains(l.Notes, line) {
 		return
@@ -623,6 +634,8 @@ func (r *Relay) Own(id string, what ...string) {
 	if !ok {
 		return
 	}
+	r.lmu.Lock()
+	defer r.lmu.Unlock()
 	l, had := r.ledger.SessionLedger(id)
 	if !had {
 		return
@@ -679,6 +692,8 @@ func (r *Relay) lifeNotice(n session.Notice) {
 	if !ok {
 		return
 	}
+	r.lmu.Lock()
+	defer r.lmu.Unlock()
 	l, had := r.ledger.SessionLedger(n.Session)
 	if !had {
 		return // a new one: its first call takes its ledger, as it is then (iridiumWords)
