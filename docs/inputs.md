@@ -33,8 +33,8 @@ kumo 2026-12-06 批准，0.2.112 起实现。
 | 种类 | 外壳 | 里面 | 范围 |
 | --- | --- | --- | --- |
 | 系统提示 | `<self>` `<glossary>` `<rules>` `<ir>` `<role>` `<memory>` | 自己是谁和驱动目录、术语、频道规则、`ir` 用法、角色、记忆 | 整个进程 |
-| Ir 的话 | `<iridium>` | 属于这个人的：`<changed>`（改名、改角色模型模式记忆、版本更新）、`<todo>`（起名字）、事件（存了凭据、它开的 agent 没说话、纯文本 @、频道里撞了名、额度恢复、重启后接着做、auto 拦下一步时可请人确认（每回合一次，插进当前回合，不在跑时随下一份输入）） | 这个会话 |
-| 频道的话 | `<channel id name named-by ir>` | 属于这个频道的：`<members>`、`<todo>`（起标题）、`<more>`、消息 | 一个频道 |
+| Ir 的话 | `<iridium>` | 属于这个人的：`<changed>`（改名、改角色模型模式记忆、版本更新）、`<todo>`（起名字）、事件（刚被邀请进频道时请它打招呼、`on` 和定时唤醒它的那几行、存了凭据、它开的 agent 没说话、纯文本 @、频道里撞了名、额度恢复、重启后接着做、auto 拦下一步时可请人确认（每回合一次，插进当前回合，不在跑时随下一份输入）） | 这个会话 |
+| 频道的话 | `<channel id name named-by ir>` | 属于这个频道的：`<members>`、`<todo>`（起标题）、`<more>`、消息和事件（`<event>`） | 一个频道 |
 
 系统提示（不设字数上限，只统计各段字数，`assemble.Record`；记忆按条数给最新 10 条；kumo，2026-12-07 定稿）：
 
@@ -73,7 +73,23 @@ kumo 2026-12-06 批准，0.2.112 起实现。
 - 正文只转义 `<`、`&`（Satori）。
 - `<guild id name folder/>`（kumo，2026-12-06）：频道所在的文件夹组，和成员表一样账上没有或变了（换组、组改名、改路径）才给。没手动放进组的按侧栏的算法：包含它目录的最深的组；哪个组都不在只给 `folder`（它自己的目录）。`folder` 照位置的写法（`host:~/x`、`mac:/Users/k/x`）。另一台 Iridium 跑的 agent 不给（目录在这台）。术语表不加一行：系统提示固定部分已近上限，加一行就挤掉记忆。
 - `<members>`、频道名：账上没有或变了才给。成员表是频道自己的成员（agent、单独一行的人、`<应用>/*` 行里批准过的登录），加上说过话但不在表里的人（“所有人”那行里的人），给过的记在账上。频道名是新的时带 `named-by`：谁起的，按成员表里的名字（kumo，2026-12-06：agent 能改任何频道的名，人起的也能改）。`<todo>`：第一次给，隔 10 次叫起再提一次，做了不提。
-- 自己造的元素：`<iridium>` `<changed>` `<todo>` `<guild>` `<members>` `<member>` `<more>`，`<channel>` 上的 `named-by`、`ir`。
+- 自己造的元素：`<iridium>` `<changed>` `<todo>` `<guild>` `<members>` `<member>` `<more>` `<event>`，`<channel>` 上的 `named-by`、`ir`。
+
+### 事件
+
+Iridium 不是频道成员，不在频道里写消息（kumo，2026-12-07）：`<channel>` 里没有作者是 Iridium 的 `<message>`，成员表里也没有它。
+
+- 频道的事件只给三种：`join`、`leave`、`rename`，按顺序夹在消息之间，`by` 是做的人（成员表里的名字，没人做的不带）。不算“没看到的消息”，也不算点了它的名。别的事件（唤醒变了、没转交、无回复…）不给。
+
+```
+<event id="5" type="join" by="kumo"><at name="Rin"/> joined</event>
+<event id="6" type="rename" by="Rin">Rin is now <at name="Rina"/></event>
+<event id="7" type="leave" by="kumo">Haku left</event>
+```
+
+- 刚被邀请进频道（网页的邀请，`greet`）：不发消息叫它，`<iridium>` 里一行 `kumo invited you to this channel: greet everyone in a sentence or two, saying who you are.`（不知道谁邀请的：`You were added to this channel: …`），`<channel>` 里照常是它没看过的话，最后是它自己的 `join`。招呼不算正事：不借它起频道标题（`relay.Delivery.Greet`）。
+- `on` 的事件唤醒、定时唤醒：那几行（“定时 09:00 → @Mio”和 `[woken: …] 给它的话`）放在 `<iridium>` 里，同样不发消息叫它（`relay.Delivery.Own`）。
+- 模板：`channel.tmpl` 的 `event`、`event-join`、`event-leave`、`event-rename`，`iridium.tmpl` 的 `event-greet`（`testdata/greet.golden`、`events.golden`）。
 
 ### 五个时机
 
@@ -85,7 +101,7 @@ kumo 2026-12-06 批准，0.2.112 起实现。
 | 4. 它用 `ir` 往某个频道发话后 | 那个频道它没看到的消息，附在工具结果里 | 不 |
 | 5. Ir 的事件（额度恢复、重启后接着做） | Ir 的话 | 接着原来的工作频道 |
 
-- 回合中别的频道叫它：排队，回合结束后按 2 送。
+- 回合中别的频道叫它：也插进当前回合，`<channel id>` 写明是哪个频道（kumo，2026-12-07；之前排队到回合结束）。回合写的话发进开这个回合的频道，答别的频道用 `message.create`。
 - 压缩不单独送东西：账清了，下一次 2 补全。
 - 5 的两种都是 Ir 的话（一行事件，经 Composer、记账、计字数），连着一次叫起：叫起的是它被打断时那条消息（`calls` 新一行），所以它接着说的话照常发进那个频道（`relay.goOn`）。这条输入记成原来叫它的人发的（被打断那次叫起的输入的来源：终端、登录、标签；查不到用它上一条输入的），回合的用量也记给他；别的 Ir 跑的会话带上他的 Who、名字、头像。
   - 额度恢复：回合里 agent 说额度用完（`agent.QuotaHit` → `NoticeQuota`，带恢复时间），会话的账记下那次叫起和时间（`Back`），到点后一分钟叫醒；之前它又能用（额度事件说放行）、又在干活、或已不在那个频道，就不叫。账在库里，重启后接着等（`WaitBacks`）。没说恢复时间的（有的 Codex）不等。
@@ -149,7 +165,7 @@ Satori 层（Identity、Channels、Records）
 | 一个频道一个 agent | `[kumo] #1549: 原文`，下面 `<channel-context>`；第一次附 2000 字规则 | `<channel>…<message id="1549"><author name="kumo"/>原文</message></channel>`；规则在系统提示，不再随叫起给 |
 | 一个频道几个 agent | 每次叫起列一遍 Agents，发言者写全名 | 成员表给一次，之后只写短名 |
 | 一个 agent 在几个频道 | 每份输入写频道名和 ID | 外层 `<channel>` 就是工作频道；每个频道各记一份账 |
-| 正在为 A 干活时被 B 叫 | 排队，A 的回合结束后单开一个回合 | 不变 |
+| 正在为 A 干活时被 B 叫 | 排队，A 的回合结束后单开一个回合 | 插进 A 的回合（2026-12-07），答 B 用 `message.create` |
 | 旁听 | `<channel-overhear>` 一段说明加原文 | 删掉（kumo，2026-12-07）：回合中不叫它的消息不插进回合，下次叫起时作为未读给 |
 | 跨 Ir | 发送者写成 `[link]`；结尾一行 `You run on east…` | `<channel ir="Otae">`，发言者是那边的真名 |
 | 压缩、重启 | 不知道它忘了什么，照常只给增量 | 账清到只剩系统提示，下次重给成员表和频道 |

@@ -374,14 +374,12 @@ func (s *Server) profileNote(c caller, ch, member, nick string, what []string) {
 	if member != "" {
 		text = fmt.Sprintf("@%s 的资料已更新：%s", nick, strings.Join(parts, "、"))
 	}
-	ev := channel.Event{Type: "profile", Member: member, Nick: nick, What: what, By: s.satoriUser(c).Name}
-	if c.session != "" {
-		ev.By = cmp.Or(s.ch.Shown(c.session), ev.By)
-	}
+	ev := channel.Event{Type: "profile", Member: member, Nick: nick, What: what}
+	by := s.actorOf(c)
 	// The line before, if it is of the same card by the same one and nothing came after: one line.
 	if end := s.ch.End(ch); end > 0 {
-		if last, ok := s.ch.Get(ch, end); ok && last.Kind == channel.KindNote && last.D.Event != nil && last.D.Event.Type == "profile" &&
-			last.D.Event.Member == member && last.D.Event.By == ev.By {
+		if last, ok := s.ch.Get(ch, end); ok && last.Kind == channel.KindEvent && last.D.Event != nil && last.D.Event.Type == "profile" &&
+			last.D.Event.Member == member && last.Author == by.ID {
 			for _, w := range last.D.Event.What {
 				if !slices.Contains(what, w) {
 					what = append(what, w)
@@ -395,7 +393,7 @@ func (s *Server) profileNote(c caller, ch, member, nick string, what []string) {
 			return
 		}
 	}
-	s.sat.Note(ch, text, c.ID(), &ev)
+	s.sat.Happened(ch, by, text, c.ID(), &ev)
 }
 
 // cardsChanged tells the pages cards changed: the cards again ("cards"), the members again; the
@@ -478,9 +476,16 @@ func (s *Server) patchAgent(c caller, id, in string, p api.ProfilePatch) error {
 	}
 	if slices.Contains(what, "nick") {
 		for ch, from := range wasIn {
-			if now := s.ch.ShownIn(ch, id); now != from {
-				s.tellMembers(c, ch, fmt.Sprintf("@%s 改名为 @%s", from, now), channel.Event{Type: "rename", Member: store.AgentMember(id), Nick: now, From: from})
+			now := s.ch.ShownIn(ch, id)
+			if now == from {
+				continue
 			}
+			// Its first name (it had none, shown by its model's): its join's line says it, no line
+			// of its own (kumo, 2026-12-07).
+			if was == "" && s.firstNamed(ch, id, now) {
+				continue
+			}
+			s.tellMembers(c, ch, fmt.Sprintf("@%s 改名为 @%s", from, now), channel.Event{Type: "rename", Member: store.AgentMember(id), Nick: now, From: from})
 		}
 		what = slices.DeleteFunc(what, func(w string) bool { return w == "nick" })
 	}
@@ -1088,4 +1093,27 @@ func (s *Server) toldNow(session, key string, what ...string) {
 	} else if ch, ok := strings.CutPrefix(key, "channel:"); ok {
 		s.relay.OwnChannel(session, ch)
 	}
+}
+
+// firstNamed: agent id, named now for the first time, in channel ch: the line of its joining
+// there (among the latest) says it by that name, as if it had joined so. false: none found.
+func (s *Server) firstNamed(ch, id, now string) bool {
+	ms, err := s.ch.List(ch, 0, -1, 200)
+	if err != nil {
+		return false
+	}
+	member := store.AgentMember(id)
+	for i := len(ms) - 1; i >= 0; i-- {
+		e := ms[i].D.Event
+		if e == nil || e.Type != "join" || e.Member != member {
+			continue
+		}
+		text := strings.Replace(ms[i].Text, "@"+e.Nick, "@"+now, 1)
+		got, ok := s.ch.Revise(ch, ms[i].Seq, &text, func(d *channel.Data) { d.Event.Nick = now })
+		if ok {
+			s.sat.Live("message-updated", got, false, "")
+		}
+		return ok
+	}
+	return false
 }

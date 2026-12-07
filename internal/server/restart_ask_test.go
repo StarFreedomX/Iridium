@@ -1,7 +1,6 @@
 package server
 
 import (
-	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -41,7 +40,7 @@ func TestRestartWithAskOpen(t *testing.T) {
 	defer st.Close()
 	l := &platform.Direct{}
 	t.Cleanup(func() { testagent.KillAll(l, "iridium-test-") })
-	c := &http.Client{Timeout: 10 * time.Second}
+	c := stateClient(cfg.StatePath())
 	state := func(base, id string) api.SessionState {
 		var s api.SessionState
 		call(t, c, "GET", base+"/v1/internal/sessions/"+id, nil, &s)
@@ -96,7 +95,7 @@ func TestRestartWithAskOpen(t *testing.T) {
 		var out []string
 		ms, _ := d.srv.ch.Between(ch, 0, 0, 200)
 		for _, m := range ms {
-			if m.Kind == channel.KindNote && m.D.Event != nil && m.D.Event.Type == "silent" {
+			if m.Kind == channel.KindEvent && m.D.Event != nil && m.D.Event.Type == "silent" {
 				out = append(out, m.Text)
 			}
 		}

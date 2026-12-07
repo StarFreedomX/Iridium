@@ -1,0 +1,273 @@
+package server
+
+import (
+	"cmp"
+	"encoding/base64"
+	"errors"
+	"net/http"
+	"os"
+	"os/user"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/kumoSleeping/iridium/internal/access"
+	"github.com/kumoSleeping/iridium/internal/api"
+	"github.com/kumoSleeping/iridium/internal/gate"
+	"github.com/kumoSleeping/iridium/internal/webapp"
+)
+
+// This machine's own ways in (docs/node.md "本机"; kumo, 2026-12-07: no owner): its window, the
+// page with no public origin and ir on its socket are the host, the machine's own account with
+// its rights (start, stop, settings, reading), and speak as no one. To speak as a person there,
+// one logs in: the page by its own login (本机登录, webapp/locallogin.go), ir by ir login. Such a
+// login is a device's of that person's, listed and removed among theirs; by it this machine's way
+// in is that person with the host's rights kept (gate.Identity.Local).
+
+// HeaderLocalLogin is ir's local login on the socket: its token, as ir login kept it.
+const HeaderLocalLogin = "X-Iridium-Login"
+
+// errLoginNeeded: this machine's own way in, as no one, would speak or act in a channel, or keep
+// what is a person's (403 login_needed).
+var errLoginNeeded = &access.Denied{Reason: "this machine's ir and window speak as no one: log in first (ir login, or 登录 on the page)"}
+
+// errSeveral: a local login asked for no one by name, where several people are (409 several).
+type errSeveral struct{ names []string }
+
+func (e errSeveral) Error() string {
+	return "several people here: name one (" + strings.Join(e.names, ", ") + ")"
+}
+
+// bare: c is this machine's own way in as no one: its page or ir logged in nowhere, a person's or
+// an agent's in no session (not a script's, nor an agent's in a session, whose turn is someone's).
+func (c caller) bare() bool { return c.App == gate.HostID && c.session == "" && c.script == "" }
+
+// localIdentity is login as this machine's own way in logged in as it.
+func (s *Server) localIdentity(login string) (gate.Identity, bool) {
+	info, ok := s.gate().Endpoint(login)
+	if !ok || info.Kind != gate.KindPanel || info.ApprovedAt.IsZero() {
+		return gate.Identity{}, false
+	}
+	return gate.Identity{App: gate.WebApp, Login: info.ID, Name: info.Name, Local: true}, true
+}
+
+// withLocal makes this machine's own page, which the gate gives as the host, its local login when
+// it has one (webapp.LocalLoginOf), before anything else looks at who it is.
+func (s *Server) withLocal(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if id, ok := gate.FromContext(r.Context()); ok && id.App == gate.HostID && id.Session == "" {
+			if l := webapp.LocalLoginOf(r.Context()); l != "" {
+				if o, ok := s.localIdentity(l); ok {
+					r = r.WithContext(gate.NewContext(r.Context(), o))
+				}
+			}
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+// socketLogin is the local login ir names on the socket (HeaderLocalLogin), and its device's login.
+func (s *Server) socketLogin(r *http.Request) (gate.Identity, string, bool) {
+	tok := r.Header.Get(HeaderLocalLogin)
+	if tok == "" || s.g == nil || s.web() == nil {
+		return gate.Identity{}, "", false
+	}
+	sess, ok := s.web().LocalSession(tok)
+	if !ok {
+		return gate.Identity{}, "", false
+	}
+	id, ok := s.localIdentity(sess.Login)
+	return id, sess.ID, ok
+}
+
+// systemAccount is this machine's account's names, as a person made for it with no name is
+// called: its full name, then the login name (the desktop app's ownName alike). A var for tests.
+var systemAccount = func() []string {
+	u, err := user.Current()
+	if err != nil {
+		return []string{os.Getenv("USER")}
+	}
+	name := u.Username
+	if i := strings.LastIndexAny(name, `\/`); i >= 0 { // Windows: DOMAIN\user
+		name = name[i+1:]
+	}
+	return []string{strings.TrimSpace(strings.Split(u.Name, ",")[0]), name}
+}
+
+// newPerson makes a login of ir_web, not a guest, named the first of names it may take (with -2,
+// -3… after it where another has it), else after the system account, else 用户.
+func (s *Server) newPerson(names ...string) (gate.EndpointInfo, error) {
+	base := ""
+	for _, n := range append(names, systemAccount()...) {
+		if v, err := gate.NormalizeName(n); err == nil && n != "" {
+			if _, err := s.gate().CheckLoginName(v); err == nil || errors.Is(err, gate.ErrNameTaken) {
+				base = v
+				break
+			}
+		}
+	}
+	base = cmp.Or(base, "用户")
+	name := base
+	for i := 2; ; i++ {
+		info, err := s.gate().CreateWebLogin(name)
+		if errors.Is(err, gate.ErrNameTaken) && i <= 50 {
+			name = base + "-" + strconv.Itoa(i)
+			continue
+		}
+		if err != nil {
+			return info, err
+		}
+		if s.guestLogin(info.ID) { // a login made here is a guest till said otherwise
+			if _, err := s.setGuest(info.ID, false, nil, nil, false); err != nil {
+				return info, err
+			}
+		}
+		return info, nil
+	}
+}
+
+// people are the approved logins of ir_web; not guests only, if so said.
+func (s *Server) people(nonGuests bool) []gate.EndpointInfo {
+	var out []gate.EndpointInfo
+	for _, e := range s.gate().Access().Endpoints {
+		if e.Kind == gate.KindPanel && !e.ApprovedAt.IsZero() && !(nonGuests && s.guestLogin(e.ID)) {
+			out = append(out, e)
+		}
+	}
+	slices.SortFunc(out, func(a, b gate.EndpointInfo) int { return a.CreatedAt.Compare(b.CreatedAt) })
+	return out
+}
+
+// localPerson is whom a local login asked for is of (api.LocalLogin): made when so said.
+func (s *Server) localPerson(req api.LocalLogin) (gate.EndpointInfo, error) {
+	all := s.people(false)
+	if req.Login != "" {
+		for _, e := range all {
+			if e.ID == req.Login || strings.EqualFold(e.Name, req.Login) {
+				return e, nil
+			}
+		}
+		return gate.EndpointInfo{}, gate.ErrNotFound
+	}
+	if req.Name == "" {
+		switch ps := s.people(true); len(ps) {
+		case 0:
+			return s.newPerson()
+		case 1:
+			return ps[0], nil
+		default:
+			names := make([]string, len(ps))
+			for i, e := range ps {
+				names[i] = e.Name
+			}
+			return gate.EndpointInfo{}, errSeveral{names}
+		}
+	}
+	n, err := gate.NormalizeName(req.Name)
+	if err != nil {
+		return gate.EndpointInfo{}, err
+	}
+	for _, e := range all {
+		if strings.EqualFold(e.Name, n) {
+			return e, nil
+		}
+	}
+	info, err := s.newPerson(n)
+	if err != nil {
+		return info, err
+	}
+	if _, b64, ok := strings.Cut(req.Avatar, ";base64,"); ok && strings.HasPrefix(req.Avatar, "data:image/") {
+		if img, err := base64.StdEncoding.DecodeString(b64); err == nil {
+			if p, err := s.gate().UpdateProfile(info.ID, gate.Profile{Avatar: img}); err == nil {
+				info = p
+			}
+		}
+	}
+	return info, nil
+}
+
+// localLogin is POST /v1/internal/local/login: this machine's own window or ir, in person, logs in
+// as a person (api.LocalLogin). ir is given the token; the page, its cookie.
+func (s *Server) localLogin(w http.ResponseWriter, r *http.Request) {
+	c := callerOf(r)
+	if !c.Host() || c.byAgent() || c.script != "" {
+		forbid(w, errors.New("only this machine's own window or ir logs in so, in person"))
+		return
+	}
+	var req api.LocalLogin
+	if !readJSON(w, r, &req) {
+		return
+	}
+	info, err := s.localPerson(req)
+	var several errSeveral
+	var bad *gate.NameError
+	switch {
+	case errors.As(err, &several):
+		refuse(w, http.StatusConflict, "several", err.Error())
+		return
+	case errors.Is(err, gate.ErrNotFound):
+		refuse(w, http.StatusUnprocessableEntity, "no_such_login", "no such login of ir_web: "+req.Login)
+		return
+	case errors.As(err, &bad):
+		reply(w, http.StatusUnprocessableEntity, api.Error{Code: "bad_name", Message: err.Error(), NameError: bad.Code})
+		return
+	case err != nil:
+		s.error(w, err)
+		return
+	}
+	platform := hostName
+	if c.socket && !req.Window {
+		platform += " · ir"
+	}
+	tok, sess, err := s.web().LocalDevice(info.ID, platform)
+	if err != nil {
+		s.error(w, err)
+		return
+	}
+	s.logf("server: %s logged in at this machine (%s)", info.Name, platform)
+	s.terminalsChanged()
+	out := api.LocalLoginReply{Login: info.ID, Name: info.Name, Device: sess.ID}
+	if c.socket {
+		out.Token = tok
+	} else {
+		http.SetCookie(w, webapp.LocalLoginCookieOf(tok, sess.ExpiresAt))
+	}
+	reply(w, http.StatusOK, out)
+}
+
+// localLoginNow is GET /v1/internal/local/login: the local login this machine's own way in came
+// by; 404 none.
+func (s *Server) localLoginNow(w http.ResponseWriter, r *http.Request) {
+	c := callerOf(r)
+	if !c.Host() || c.byAgent() {
+		forbid(w, errors.New("only this machine's own window or ir"))
+		return
+	}
+	if !c.Local || c.web == "" {
+		refuse(w, http.StatusNotFound, "not_logged_in", "not logged in here")
+		return
+	}
+	reply(w, http.StatusOK, api.LocalLoginReply{Login: c.Login, Name: c.Name, Device: c.web})
+}
+
+// localLogout is DELETE /v1/internal/local/login: the local login this machine's own way in came
+// by goes (as removed among the person's devices); the page's cookie with it.
+func (s *Server) localLogout(w http.ResponseWriter, r *http.Request) {
+	c := callerOf(r)
+	if !c.Host() || c.byAgent() || c.script != "" {
+		forbid(w, errors.New("only this machine's own window or ir logs out so, in person"))
+		return
+	}
+	if c.Local && c.web != "" {
+		if err := s.web().LockDevice(c.Login, c.web); err != nil && !errors.Is(err, webapp.ErrNoDevice) {
+			s.error(w, err)
+			return
+		}
+		s.terminalsChanged()
+	}
+	if !c.socket {
+		http.SetCookie(w, webapp.LocalLoginCookieOf("", time.Time{}))
+	}
+	reply(w, http.StatusOK, map[string]any{"ok": true})
+}

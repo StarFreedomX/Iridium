@@ -53,7 +53,6 @@ func (h relayHost) NoteInput(id, input string, o gate.Identity)          { h.s.n
 func (h relayHost) CallBy(c session.Call, o *gate.Identity) session.Call { return h.s.callBy(c, o) }
 
 func (h relayHost) SaidOrigin(id string) (gate.Identity, bool) { return h.s.saidOrigin(id) }
-func (h relayHost) Owner() gate.Identity                       { return h.s.ownerIdentity() }
 
 func (h relayHost) Names(ch string, seq int64, text, author string) []string {
 	return h.s.names(ch, seq, text, author)
@@ -75,14 +74,12 @@ func (b satoriBackend) Settled(wait time.Duration) { b.s.relay.Settled(wait) }
 func (h relayHost) Opener(id string) (gate.Identity, bool) { return h.s.openerOf(id) }
 
 // Person is the person message author (the log's author ID) is: a login of ir_web or an app (its
-// endpoint), a login of another app ("<app>/<login>"), the host before 0.2.115 (the owner).
+// endpoint), a login of another app ("<app>/<login>"); not the host, no one.
 func (h relayHost) Person(author string) (gate.Identity, bool) {
 	s := h.s
 	switch {
-	case author == "" || author == api.SystemID || author == "iridium" || strings.Contains(author, ":"):
+	case author == "" || author == api.SystemID || author == "iridium" || author == gate.HostID || strings.Contains(author, ":"):
 		return gate.Identity{}, false // Iridium's, an agent's, a script's
-	case author == gate.HostID:
-		return s.ownerIdentity(), true
 	}
 	if app, login, ok := strings.Cut(author, "/"); ok {
 		return gate.Identity{App: app, Login: login}, app != "" && login != ""

@@ -24,13 +24,14 @@ func (g *rig) say(ch, author, kind, text string) int64 {
 
 // A turn Iridium begins (a greeting, a wake-up) is counted to a person (kumo, 2026-12-07): the
 // newest person's message it is given, else the one it is for (who invited it), else its opener,
-// else the owner. Its words stay Iridium's.
+// else no one: Iridium's own row (system), never an owner (kumo, 2026-12-07: there is none). This
+// machine's own way in as no one is no one. Its words stay Iridium's.
 func TestIridiumTurnsPaidByPerson(t *testing.T) {
 	g := newRig(t)
 	g.channel("c1", 0, "a")
 	g.say("c1", "kumo", channel.KindUser, "hi")
 	g.say("c1", "mapo", channel.KindUser, "make it")
-	seq := g.say("c1", api.SystemID, channel.KindNote, "kumo 邀请了 a")
+	seq := g.say("c1", api.SystemID, channel.KindEvent, "kumo 邀请了 a")
 	kumo := gate.Identity{App: gate.WebApp, Login: "kumo"}
 	greet := func(origin *gate.Identity) session.Call {
 		t.Helper()
@@ -52,14 +53,20 @@ func TestIridiumTurnsPaidByPerson(t *testing.T) {
 	if c := greet(&kumo); c.Who != "kumo" {
 		t.Errorf("greeting with none: %+v", c)
 	}
-	// A cron's wake-up, none unseen and no one it is for: its opener, else the owner.
+	// A cron's wake-up, none unseen and no one it is for: its opener, else Iridium's own.
 	g.h.openers = map[string]gate.Identity{"a": {App: gate.WebApp, Login: "opener"}}
 	if c := greet(nil); c.Who != "opener" {
 		t.Errorf("a wake-up with none: %+v", c)
 	}
 	g.h.openers = nil
-	if c := greet(nil); c.Who != "owner" {
+	if c := greet(nil); c.Who != api.SystemID {
 		t.Errorf("a wake-up, no opener: %+v", c)
+	}
+	// For this machine's own way in as no one, opened by it too: Iridium's own.
+	host := gate.HostIdentity
+	g.h.openers = map[string]gate.Identity{"a": host}
+	if c := greet(&host); c.Who != api.SystemID {
+		t.Errorf("for the host, opened by it: %+v", c)
 	}
 }
 
@@ -99,7 +106,7 @@ func TestQuotaBackPaid(t *testing.T) {
 	if c := refused(nil, "opener"); c.Who != "opener" || c.From != FromIridium {
 		t.Errorf("going on, none known: %+v", c)
 	}
-	if c := refused(nil, ""); c.Who != "owner" {
+	if c := refused(nil, ""); c.Who != api.SystemID {
 		t.Errorf("going on, no opener: %+v", c)
 	}
 }

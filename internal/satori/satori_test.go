@@ -30,6 +30,7 @@ var errGone = errors.New("gone")
 // transcript of one block a line (offsets 10 apart), pages of 3.
 type fake struct {
 	mu       sync.Mutex
+	peers    map[string]bool // apps that are other Iridiums (Peers)
 	tokens   map[string]string // TOKEN: app
 	logins   map[string][]LoginInfo
 	sessions map[string]*api.SessionState
@@ -97,6 +98,12 @@ func (f *fake) Who(r *http.Request) (Caller, bool) {
 		}
 	}
 	return c, true
+}
+
+func (f *fake) Peer(app string) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.peers[app]
 }
 
 func (f *fake) AppByToken(_ *http.Request, tok string) (Caller, bool) {

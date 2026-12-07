@@ -20,9 +20,9 @@ describe("a channel's messages", () => {
     expect(m).toMatchObject({ n: 12, text: "a <b> ", time: 5, kind: "reply", author: { kind: "agent", session: "s1", nick: "cc", name: "Claude Opus" } });
     expect(m.files.map((f) => f.ref)).toEqual(["ref1"]);
     expect(msgOf(person(1))!.author).toEqual({ kind: "person", id: "o1", name: "kumo" });
-    expect(msgOf(note(2))!.author).toEqual({ kind: "iridium" });
-    // Before 2026-12-06 Iridium's notes were by "iridium": its own all the same.
-    expect(msgOf({ id: "5", content: "x", user: { id: "iridium", name: "Iridium" } })!.author).toEqual({ kind: "iridium" });
+    // A line of Iridium's of before 0.2.117 ("system"; "iridium" before 2026-12-06): no one's.
+    expect(msgOf(note(2))!.author).toEqual({ kind: "none" });
+    expect(msgOf({ id: "5", content: "x", user: { id: "iridium", name: "Iridium" } })!.author).toEqual({ kind: "none" });
     expect(msgOf({ id: "3", content: "hi", user: { id: "script:echo", name: "echo", is_bot: true } })!.author).toEqual({ kind: "script", name: "echo" });
     expect(msgOf({ id: "4", content: "hi", user: { id: "system", name: "echo" }, _data: { script: "echo" } })!.author).toEqual({ kind: "script", name: "echo" });
     expect(msgOf({ id: "ask:s1:r", content: "" })).toBeUndefined();
@@ -249,11 +249,16 @@ describe("didOf", () => {
 describe("a channel's events", () => {
   const w: EventWords = { join: "{nick} 已加入", leave: "{nick} 已移出", rename: "{from} 改名 {nick}", recv: "{nick} 接收{recv}", on: "{nick} 订阅事件：{on}", wake: "{nick} 的唤醒：{on}", everyone: "人：全部", added: "已加入：{added}", removed: "已移出：{removed}", undelivered: "#{seq} 未送达 {nick}", stopped: "#{seq} 未转交", silent: "#{seq} {nick} 无回复", silentWhy: "#{seq} {nick} 出错：{reason}", silentStopped: "#{seq} {nick} 已被 {by} 停止", by: "（{by}）", sep: "，", reasons: { 余额不足: "no balance left" }, script: { add: "{by} 添加了命令「{script}」", remove: "{by} 删除了命令「{script}」", enabled: "{by} 启用了命令「{script}」", disabled: "{by} 停用了命令「{script}」", changed: "{by} 修改了命令「{script}」", renamed: "{by} 把命令「{old}」改名为「{script}」" } };
   test("join and leave: the agent, then who did it", () => {
-    expect(eventParts({ type: "join", member: "agent:s", nick: "pi2", name: "pi Low", by: "主机" }, w)).toEqual([{ nick: "pi2" }, " 已加入（Iridium）"]);
+    expect(eventParts({ type: "join", member: "agent:s", nick: "pi2", name: "pi Low", by: "主机" }, w)).toEqual([{ nick: "pi2" }, " 已加入（", { by: "Iridium" }, "）"]);
+    // Its doer now its message's author, by name: before what the line said.
+    expect(eventParts({ type: "join", member: "agent:s", nick: "pi2", by: "old" }, w, "kumo")).toEqual([{ nick: "pi2" }, " 已加入（", { by: "kumo" }, "）"]);
     expect(eventParts({ type: "leave", nick: "pi2" }, w)).toEqual([{ nick: "pi2" }, " 已移出"]);
   });
   test("rename: the old nick as words, the new one the agent", () => {
-    expect(eventParts({ type: "rename", from: "pi2", nick: "bob", by: "主机" }, w)).toEqual(["@pi2 改名 ", { nick: "bob" }, "（Iridium）"]);
+    expect(eventParts({ type: "rename", from: "pi2", nick: "bob", by: "主机" }, w)).toEqual(["@pi2 改名 ", { nick: "bob" }, "（", { by: "Iridium" }, "）"]);
+    // Done by the one the line is of: not said again after it (kumo, 2026-12-07).
+    expect(eventParts({ type: "rename", from: "deepseek-flash", nick: "Nagi" }, w, "Nagi")).toEqual(["@deepseek-flash 改名 ", { nick: "Nagi" }]);
+    expect(eventParts({ type: "join", member: "agent:s", nick: "Nagi" }, w, "Nagi")).toEqual([{ nick: "Nagi" }, " 已加入"]);
   });
   test("recv: its receive set now, the old words read as sets", () => {
     expect(eventParts({ type: "recv", nick: "pi", recv: ["*", "agent:s2"] }, w)).toEqual([{ nick: "pi" }, " 接收", { recv: ["*", "agent:s2"] }]);
@@ -261,15 +266,15 @@ describe("a channel's events", () => {
     expect(eventParts({ type: "recv", nick: "pi", recv: "at" }, w)).toEqual([{ nick: "pi" }, " 接收", { recv: [] }]);
   });
   test("script: what was done to it, by whom, in the line's own words", () => {
-    expect(eventParts({ type: "script", name: "echo", what: ["add"], by: "kumo" }, w)).toEqual(["kumo 添加了命令「echo」"]);
-    expect(eventParts({ type: "script", name: "echo", what: ["disabled"], by: "kumo" }, w)).toEqual(["kumo 停用了命令「echo」"]);
-    expect(eventParts({ type: "script", name: "echo", what: ["run", "on"], by: "kumo" }, w)).toEqual(["kumo 修改了命令「echo」"]);
-    expect(eventParts({ type: "script", name: "echo2", from: "echo", what: ["name"], by: "kumo" }, w)).toEqual(["kumo 把命令「echo」改名为「echo2」"]);
+    expect(eventParts({ type: "script", name: "echo", what: ["add"], by: "kumo" }, w)).toEqual([{ by: "kumo" }, " 添加了命令「echo」"]);
+    expect(eventParts({ type: "script", name: "echo", what: ["disabled"], by: "kumo" }, w)).toEqual([{ by: "kumo" }, " 停用了命令「echo」"]);
+    expect(eventParts({ type: "script", name: "echo", what: ["run", "on"], by: "kumo" }, w)).toEqual([{ by: "kumo" }, " 修改了命令「echo」"]);
+    expect(eventParts({ type: "script", name: "echo2", from: "echo", what: ["name"], by: "kumo" }, w)).toEqual([{ by: "kumo" }, " 把命令「echo」改名为「echo2」"]);
     expect(eventParts({ type: "script", name: "echo", what: ["remove"] }, w)).toEqual(["删除了命令「echo」"]);
     expect(eventParts({ type: "script", what: ["add"] }, w)).toBeUndefined();
   });
   test("people: everyone, or those added and removed", () => {
-    expect(eventParts({ type: "people", everyone: true, by: "主机" }, w)).toEqual(["人：全部（Iridium）"]);
+    expect(eventParts({ type: "people", everyone: true, by: "主机" }, w)).toEqual(["人：全部（", { by: "Iridium" }, "）"]);
     expect(eventParts({ type: "people", added: ["ir_web/a"], removed: ["bot/*", "ir_web/b"] }, w)).toEqual(["已加入：", { people: ["ir_web/a"] }, "，已移出：", { people: ["bot/*", "ir_web/b"] }]);
     expect(eventParts({ type: "people" }, w)).toBeUndefined();
   });
@@ -279,16 +284,30 @@ describe("a channel's events", () => {
     expect(eventParts({ type: "silent", seq: 7, nick: "pi2" }, w)).toEqual(["#7 ", { nick: "pi2" }, " 无回复"]);
     // Its turn ended in an error: why, a usual reason in the page's words, another as it came.
     expect(eventParts({ type: "silent", seq: 8, nick: "pi12", reason: "余额不足" }, w)).toEqual(["#8 ", { nick: "pi12" }, " 出错：no balance left"]);
-    expect(eventParts({ type: "silent", seq: 9, nick: "neon", reason: "stopped", by: "kumo" }, w)).toEqual(["#9 ", { nick: "neon" }, " 已被 kumo 停止"]);
+    expect(eventParts({ type: "silent", seq: 9, nick: "neon", reason: "stopped", by: "kumo" }, w)).toEqual(["#9 ", { nick: "neon" }, " 已被 ", { by: "kumo" }, " 停止"]);
     expect(eventParts({ type: "silent", seq: 9, nick: "pi12", reason: "boom" }, w)).toEqual(["#9 ", { nick: "pi12" }, " 出错：boom"]);
   });
   test("one not known: none, its own text is shown", () => {
     expect(eventParts({ type: "later" }, w)).toBeUndefined();
   });
-  test("read from a message, and Iridium's lines in a row grouped", () => {
+  test("read from a message, and the events in a row grouped", () => {
     const line = (n: number): ChannelMessage => ({ id: String(n), content: "x", user: { id: "system" }, _data: { kind: "note", event: { type: "join", nick: "pi2" } } });
     expect(msgOf(line(3))!.event).toEqual({ type: "join", nick: "pi2" });
+    expect(msgOf(line(3))!.kind).toBe("event");
     expect(groupMessages(msgs(person(1), line(2), line(3), agent(4, "a"), line(5))).map((g) => g.msgs.map((m) => m.n))).toEqual([[1], [2, 3], [4], [5]]);
+  });
+  test("an event by its kind, whoever did it: a person's or an agent's is a line among the events, not their bubble", () => {
+    const by = (n: number, user?: ChannelMessage["user"]): ChannelMessage => ({ id: String(n), content: "x", created_at: n, ...(user ? { user } : {}), _data: { kind: "event", event: { type: "join", nick: "pi2" } } });
+    const ms = msgs(person(1), by(2, { id: "o1", name: "kumo" }), by(3, { id: "agent:a", name: "a" }), by(4), person(5));
+    expect(ms[1]!.author).toEqual({ kind: "person", id: "o1", name: "kumo" });
+    expect(ms[2]!.author).toMatchObject({ kind: "agent", session: "a" });
+    expect(ms[3]!.author).toEqual({ kind: "none" });
+    const g = grouped(ordered(ms, new Map(), []), () => false);
+    expect(g.map((x) => [x.lines.map((l) => l.m!.n), !!x.events])).toEqual([
+      [[1], false],
+      [[2, 3, 4], true],
+      [[5], false],
+    ]);
   });
   test("people by name: an app's all its name, a login its own", () => {
     const apps = [{ id: "ir_web", name: "面板" }, { id: "bot", name: "QQ" }];

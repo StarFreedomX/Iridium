@@ -131,8 +131,16 @@ func (e *env) request(method, path string, body any, hdr ...string) (*http.Respo
 	if e.agent && e.at == nil && !e.person {
 		req.Header.Set(headerAgent, "1")
 	}
-	if sc := os.Getenv("IRIDIUM_SCRIPT"); sc != "" && e.at == nil {
+	sc := os.Getenv("IRIDIUM_SCRIPT")
+	if sc != "" && e.at == nil {
 		req.Header.Set(headerScript, sc)
+	}
+	// ir on this computer's socket speaks as the login ir login made here (locallogin.go); the
+	// daemon takes it but for an agent in a session it hosts.
+	if e.server == "" && e.at == nil && sc == "" {
+		if l, ok := keptLocal(e.sock); ok {
+			req.Header.Set(headerLocalLogin, l.Token)
+		}
 	}
 	resp, err := e.hc.Do(req)
 	if err != nil {

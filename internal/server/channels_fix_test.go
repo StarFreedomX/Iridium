@@ -278,7 +278,7 @@ func TestChannelRelayStopped(t *testing.T) {
 		t.Fatalf("send: %d %+v", code, r)
 	}
 	l.want(200, "web", "PATCH", "/v1/internal/channels/"+ch+"/members/agent:"+first, api.MemberPatch{Nick: &helper}, nil)
-	all := l.waitSaid("web", ch, "system", "已暂停 #")
+	all := l.waitSaid("web", ch, "event:", "已暂停 #")
 	time.Sleep(300 * time.Millisecond)
 	all = l.said("web", ch)
 	var stoppedAt string
@@ -306,7 +306,7 @@ func TestChannelRelayStopped(t *testing.T) {
 	fmt.Sscan(stoppedAt, &seq)
 	l.want(403, "agent-in:"+second, "POST", "/v1/internal/channels/"+ch+"/continue", api.Read{Seq: seq}, nil)
 	l.want(200, "web", "POST", "/v1/internal/channels/"+ch+"/continue", api.Read{Seq: seq}, nil)
-	l.waitSaid("web", ch, "system", fmt.Sprintf("已继续 #%d", seq))
+	l.waitSaid("web", ch, "event:", fmt.Sprintf("已继续 #%d", seq))
 	l.want(409, "web", "POST", "/v1/internal/channels/"+ch+"/continue", api.Read{Seq: seq}, nil)
 }
 
@@ -812,7 +812,7 @@ func TestReadsOfOneAgent(t *testing.T) {
 	// Given with what names it next.
 	_, and := l.send("web", ch, api.Send{Text: "@claude and"})
 	l.waitSaid("web", ch, fmt.Sprintf("ok: #%d: <at name=\"claude\"/> and", and.Seq))
-	l.waitSaid("web", agent, fmt.Sprintf(`<message id="%d"><author name="`+ownerName+`"/>more</message>`, more.Seq))
+	l.waitSaid("web", agent, fmt.Sprintf(`<message id="%d"><author name="`+meName+`"/>more</message>`, more.Seq))
 	var reads api.ChannelReads
 	l.want(200, "web", "GET", "/v1/internal/channels/"+ch+"/reads", nil, &reads)
 	if len(reads.Readers) != 1 || reads.Readers[0].Seq != reads.End || reads.End < 4 {
@@ -825,8 +825,8 @@ func TestReadsOfOneAgent(t *testing.T) {
 func TestViewersOwner(t *testing.T) {
 	t.Parallel()
 	l := start(t)
-	done := l.s.viewing(caller{Identity: l.s.ownerIdentity()}, "ch")
-	if v := l.s.viewersOf("ch"); len(v) != 1 || v[0].Member != "ir_web/"+l.s.ownerID() || v[0].Name != ownerName {
+	done := l.s.viewing(caller{Identity: l.s.meIdentity()}, "ch")
+	if v := l.s.viewersOf("ch"); len(v) != 1 || v[0].Member != "ir_web/"+l.s.meID() || v[0].Name != meName {
 		t.Errorf("the owner looking: %+v", v)
 	}
 	done()
@@ -850,13 +850,13 @@ func TestChannelStoppedNotSilent(t *testing.T) {
 	}
 	l.running(second)
 	l.want(200, "web", "POST", "/v1/internal/sessions/"+second+"/interrupt", nil, nil)
-	l.waitSaid("web", ch, "system", "@claude2 已被 Iridium 停止")
+	l.waitSaid("web", ch, "event:", "@claude2 已被 Iridium 停止")
 	if n := l.count(ch, "无回复"); n != 0 {
 		t.Errorf("stopped told as said nothing %d times", n)
 	}
 	// Its next turn, not stopped and silent: said nothing, as before.
 	l.send("web", ch, api.Send{Text: "@claude2 again (say nothing)"})
-	l.waitSaid("web", ch, "system", "@claude2 无回复")
+	l.waitSaid("web", ch, "event:", "@claude2 无回复")
 }
 
 // One called in a channel whose turn failed, as its agent told it (every agent but Claude, whose
@@ -877,7 +877,7 @@ func TestChannelTurnFailedTold(t *testing.T) {
 		}
 	}
 	l.s.relay.Notice(session.Notice{Session: second, Turn: c.Turn, Kind: session.NoticeTurnEnd, Failed: "401 Unauthorized: invalid api key"})
-	l.waitSaid("web", ch, "system", "@claude2 出错：认证失败")
+	l.waitSaid("web", ch, "event:", "@claude2 出错：认证失败")
 }
 
 // People spelled another way are not news: one login gathered into everyone (or its app's all)
@@ -890,7 +890,7 @@ func TestPeopleGatheredNotRemoved(t *testing.T) {
 		t.Helper()
 		l.want(200, "socket", "PUT", "/v1/internal/channels/"+ch+"/people", api.People{People: p}, nil)
 		last, _ := l.s.ch.Get(ch, l.s.ch.End(ch))
-		if last.Kind != channel.KindNote || last.D.Event == nil || last.D.Event.Type != "people" {
+		if last.Kind != channel.KindEvent || last.D.Event == nil || last.D.Event.Type != "people" {
 			t.Fatalf("after %v, the channel's line: %+v", p, last.ChannelMessage)
 		}
 		return last.D.Event

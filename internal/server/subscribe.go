@@ -74,7 +74,7 @@ func eventFires(on []api.Trigger, kinds []string) (texts []api.Trigger, ok bool)
 // to an event of its kinds are woken, not the one it is about. What an agent's doing set off goes on its run, and counts toward the agents in a row.
 func (s *Server) eventWakes(ch string, seq int64, ev *channel.Event, text string, kinds []string) {
 	list, _ := s.relay.Agents(ch)
-	who, lk := deliver.From{Member: satori.NoteUser}, s.relay.Chain.Of(ch, "")
+	who, lk := deliver.From{}, s.relay.Chain.Of(ch, "")
 	if id, ok := store.SessionOfMember(ev.Member); ok {
 		who, lk = deliver.From{Member: ev.Member, Session: id}, s.relay.Chain.Of(ch, id)
 	}
@@ -98,12 +98,12 @@ func (s *Server) eventWakes(ch string, seq int64, ev *channel.Event, text string
 	}
 }
 
-// wakeFor gives words to agent to in channel ch, as message seq of it: Iridium's, for a
-// subscription.
+// wakeFor gives words to agent to in channel ch, at its event seq: Iridium's own, for a
+// subscription (in its <iridium>: relay.Delivery Own).
 func (s *Server) wakeFor(ch, to string, seq int64, words string, lk relay.Link) {
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
-	if _, err := s.relay.Deliver(ctx, relay.Delivery{Channel: ch, To: to, Seq: seq, Said: words, From: relay.FromIridium, Link: lk}); err != nil {
+	if _, err := s.relay.Deliver(ctx, relay.Delivery{Channel: ch, To: to, Seq: seq, Said: words, Own: true, From: relay.FromIridium, Link: lk}); err != nil {
 		s.logf("server: channel %s: a subscription of %s: %v", ch, to, err)
 	}
 }
@@ -145,11 +145,11 @@ func (s *Server) cronAgents(at time.Time) {
 		}
 		shown := s.ch.ShownIn(m.Channel, m.Session)
 		text := fmt.Sprintf("定时 %s → @%s", at.Format("15:04"), shown)
-		seq := s.sat.Note(m.Channel, text, satori.NoteUser, &channel.Event{Type: "cron", Member: m.Member, Nick: shown})
+		seq := s.sat.Happened(m.Channel, satori.User{}, text, api.SystemID, &channel.Event{Type: "cron", Member: m.Member, Nick: shown})
 		if seq == 0 {
 			continue
 		}
-		go s.wakeFor(m.Channel, m.Session, seq, text+s.onText(texts), s.relay.Chain.Person(m.Channel, satori.NoteUser))
+		go s.wakeFor(m.Channel, m.Session, seq, text+s.onText(texts), s.relay.Chain.Person(m.Channel, api.SystemID))
 	}
 }
 

@@ -321,9 +321,9 @@ func (w *Web) apiAppFinish(rw http.ResponseWriter, r *http.Request, key string) 
 }
 
 // approves: s may allow another device: not one that came in by another's allowing (添加设备),
-// nor the desktop app's from before (it came so).
+// nor the desktop app's from before (it came so), nor a local login (this machine's alone).
 func (s Session) approves() bool {
-	return s.Via != ViaDevice && s.Via != ViaCLI && !(s.Via == "" && s.App)
+	return s.Via != ViaDevice && s.Via != ViaCLI && s.Via != ViaLocal && !(s.Via == "" && s.App)
 }
 
 type appIDRequest struct {

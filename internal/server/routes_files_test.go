@@ -33,7 +33,7 @@ func TestUploadSendAndFetch(t *testing.T) {
 	defer cancel()
 	go s.Serve(ctx, tcp, unix)
 	base := "http://" + tcp.Addr().String()
-	c := &http.Client{Timeout: 10 * time.Second}
+	c := pageClient(s)
 
 	created, code := createAt(t, c, base, api.NewSession{Agent: "claude", Cwd: work, Caller: "some-caller"})
 	if code != 200 {

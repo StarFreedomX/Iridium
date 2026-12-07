@@ -128,6 +128,22 @@ func (r *Router) WorkChannel(session string) (Call, bool) {
 	return r.Of(session, turn, nil)
 }
 
+// workCall is the latest of cs (in the order they were made) that turn took in the channel of
+// the first it took.
+func workCall(cs []Call, turn string) (Call, bool) {
+	i := slices.IndexFunc(cs, func(c Call) bool { return c.Turn == turn })
+	if i < 0 {
+		return Call{}, false
+	}
+	ch := cs[i].Channel
+	for j := len(cs) - 1; j > i; j-- {
+		if cs[j].Turn == turn && cs[j].Channel == ch {
+			return cs[j], true
+		}
+	}
+	return cs[i], true
+}
+
 func last(l []string) []string { return l[max(0, len(l)-kept):] }
 
 // Take: turn of session's agent took input (session.NoticeTaken). Its call, if it has one, is
@@ -227,13 +243,16 @@ func (r *Router) Of(session, turn string, running func() []string) (Call, bool) 
 	self := !slices.Contains(r.took[session], turn)
 	r.mu.Unlock()
 	if turn != "" {
-		for i := len(cs) - 1; i >= 0; i-- {
-			if cs[i].Turn == turn {
-				return cs[i], true
-			}
+		// Its words go to the channel that began it (its work channel), the latest call there: a
+		// call of another channel that joined it (relay.Deliver) is answered with message.create.
+		if c, ok := workCall(cs, turn); ok {
+			return c, true
 		}
 		// Its calls closed meanwhile (words of it told late).
 		if done, err := r.st.TurnCalls(session, turn); err == nil && len(done) > 0 {
+			if c, ok := workCall(done, turn); ok {
+				return c, true
+			}
 			return done[len(done)-1], true
 		}
 	}

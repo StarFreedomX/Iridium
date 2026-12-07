@@ -296,7 +296,7 @@ var errNoLogin = errors.New("no such login of ir_web")
 // the one source; a channel's people say who speaks there. Given a channel (the guest route, an
 // invite), it is named among the channel's people if they do not take it in already (everyone,
 // all of ir_web); a channel taken away, its name is taken out of them (the rest stay; one left
-// with no people at all keeps the host, not everyone). The other way, one not a guest naming a
+// with no people at all keeps the logins of ir_web, not everyone). The other way, one not a guest naming a
 // guest among a channel's people gives it the channel; taking the name out takes it away
 // (entriesFollow). Only its own name counts, never everyone or all of ir_web. Made not a guest, a
 // login keeps no channels, its name where it is.
@@ -319,7 +319,7 @@ func (s *Server) peopleFollow(id string, before, now []string) {
 		if people := s.ch.People(ch); slices.Contains(people, me) {
 			people = slices.DeleteFunc(people, func(p string) bool { return p == me })
 			if len(people) == 0 {
-				people = []string{s.ownerMember()} // not everyone
+				people = []string{channel.AppMember(gate.WebApp)} // not everyone: no Bot
 			}
 			if err := s.ch.SetPeople(ch, people); err != nil {
 				s.logf("server: taking %s out of %s: %v", id, ch, err)
@@ -432,10 +432,6 @@ func (s *Server) putGuest(w http.ResponseWriter, r *http.Request) {
 	c := callerOf(r)
 	if req.Guest && c.Web() && c.Login == info.ID {
 		refuse(w, http.StatusConflict, "own_guest", "a login does not make itself a guest")
-		return
-	}
-	if req.Guest && info.ID == s.ownerID() {
-		refuse(w, http.StatusConflict, "owner", errOwnerLogin.Error())
 		return
 	}
 	st, err := s.setGuest(info.ID, req.Guest, req.Guilds, req.Channels, false)

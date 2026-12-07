@@ -39,13 +39,13 @@ func TestGitHub(t *testing.T) {
 	l.want(422, "web", "PUT", "/v1/internal/github", api.SetGitHub{Token: "nope"}, nil)
 	var b api.GitHubBinding
 	l.want(200, "web", "PUT", "/v1/internal/github", api.SetGitHub{Token: tok}, &b)
-	if b.Login != "otae-1204" || b.ID != 77999307 || b.Member != l.s.ownerID() {
+	if b.Login != "otae-1204" || b.ID != 77999307 || b.Member != l.s.meID() {
 		t.Fatalf("bound: %+v", b)
 	}
 
 	// Listed without the token; the agent's turn is the host's here.
 	raw := l.wantRaw(200, agent, "GET", "/v1/internal/github", nil)
-	if strings.Contains(raw, tok) || !strings.Contains(raw, `"turn":"`+l.s.ownerID()+`"`) || !strings.Contains(raw, `"login":"otae-1204"`) {
+	if strings.Contains(raw, tok) || !strings.Contains(raw, `"turn":"`+l.s.meID()+`"`) || !strings.Contains(raw, `"login":"otae-1204"`) {
 		t.Fatalf("list: %s", raw)
 	}
 
@@ -135,7 +135,7 @@ func TestGitHubDevice(t *testing.T) {
 	allowed = true
 	due()
 	l.want(200, "web", "POST", "/v1/internal/github/device/"+d.ID, nil, &st)
-	if st.State != "done" || st.Binding == nil || st.Binding.Login != "otae-1204" || st.Binding.Member != l.s.ownerID() {
+	if st.State != "done" || st.Binding == nil || st.Binding.Login != "otae-1204" || st.Binding.Member != l.s.meID() {
 		t.Fatalf("done: %+v", st)
 	}
 	var got api.GitHubToken

@@ -141,7 +141,8 @@ func (s *Server) managesChannel(c caller, ch string) error {
 	return err
 }
 
-// inChannel checks that c may act in channel ch (docs/channels.md "人"): the host always; an
+// inChannel checks that c may act in channel ch (docs/channels.md "人"): the host logged in as a
+// person always, as no one never (errLoginNeeded); an
 // agent's ir only where its session is a member (agent:<session>), whoever it acts for; else
 // the caller's login, as the channel's people name it. Whoever is not may still read.
 func (s *Server) inChannel(c caller, ch string) error {
@@ -167,6 +168,9 @@ func (s *Server) inChannel(c caller, ch string) error {
 			return nil
 		}
 		return s.notInChannel(c, ch)
+	case c.bare():
+		// This machine's own way in, as no one (docs/node.md "本机"): reads, speaks nowhere.
+		return errLoginNeeded
 	case c.Host():
 		return nil
 	case s.ch.Has(ch, c.App, c.Login):
@@ -585,8 +589,8 @@ func (s *Server) channelAdded(m channel.Message) {
 	}
 	s.channelListChanged(m)
 	// A line of the channel's own: the subscriptions waiting for it (subscribe.go).
-	if m.Kind == channel.KindNote && eventKinds(m.D.Event) != nil {
-		go s.eventHeard(m.Channel, m.Seq, m.D.Event, m.Text)
+	if m.Kind == channel.KindEvent && eventKinds(m.D.Event) != nil {
+		go s.eventHeard(m)
 	}
 }
 
@@ -794,7 +798,7 @@ func (s *Server) notIn(c caller, id string, a api.NewMember, err error) {
 		info, _ := s.gate().Endpoint(a.Machine)
 		who += "（" + cmp.Or(info.Name, a.Machine) + "）"
 	}
-	s.sat.Note(id, fmt.Sprintf("%s 未加入：%s", who, s.MaskText(err.Error())), c.ID(), nil)
+	s.sat.Happened(id, s.actorOf(c), fmt.Sprintf("%s 未加入：%s", who, s.MaskText(err.Error())), c.ID(), nil)
 }
 
 // choicesTried is how many sessions of a kind are asked for their models, the latest first.
@@ -1148,37 +1152,59 @@ func (s *Server) agentName(id string) string {
 	return s.sessionName(st)
 }
 
-// tellMembers says in channel ch that its members changed: a line of Iridium's own (text, for
-// those that only read words) with ev, which c did.
+// tellMembers says in channel ch that its members changed: an event (docs/channels.md "事件"),
+// ev, which c did (its author), text its words for those that read words alone, the doer named
+// in them where it is not the member it is of.
 func (s *Server) tellMembers(c caller, ch, text string, ev channel.Event) int64 {
-	ev.By = s.satoriUser(c).Name
-	// An agent's ir: the agent, as it is shown (not the app its session was opened from).
-	if c.session != "" {
-		ev.By = s.ch.Shown(c.session)
+	by := s.actorOf(c)
+	if by.Name != "" && by.ID != ev.Member {
+		switch ev.Type {
+		case "join":
+			text = fmt.Sprintf("%s 邀请 @%s 加入了频道", by.Name, ev.Nick)
+		case "leave":
+			text = fmt.Sprintf("%s 将 @%s 移出了频道", by.Name, ev.Nick)
+		case "rename":
+			text = fmt.Sprintf("%s 将 @%s 改名为 @%s", by.Name, ev.From, ev.Nick)
+		case "script", "people":
+			text = by.Name + " " + text
+		}
 	}
-	return s.sat.Note(ch, text, c.ID(), &ev)
+	return s.sat.Happened(ch, by, text, c.ID(), &ev)
 }
 
-// greet asks session id's agent, just invited into channel ch by c (its line there, seq), to
+// actorOf is c as the doer of something in a channel (an event's author, docs/channels.md "事
+// 件"): an agent's ir its agent ("agent:<session>", by the name it is shown by); a command's ir
+// its command ("script:<name>"); else its user (a login's, an app's login's, an app's).
+func (s *Server) actorOf(c caller) satori.User {
+	switch {
+	case c.session != "":
+		return satori.User{ID: store.AgentMember(c.session), Name: s.ch.Shown(c.session)}
+	case c.script != "":
+		_, name, _ := strings.Cut(c.script, "/")
+		return satori.User{ID: scriptMember(name), Name: name}
+	}
+	return s.satoriUser(c)
+}
+
+// greet asks session id's agent, just invited into channel ch by c (its join there, seq), to
 // say a line there: hello, and who it is (kumo, 2026-11-16: an agent invited says a word, not
-// a face that flashes up and goes). A turn of its own, as a message given to it is; not waited
-// for.
+// a face that flashes up and goes). Asked in its <iridium>, not by a message (relay.Delivery
+// Greet). A turn of its own, as a message given to it is; not waited for.
 func (s *Server) greet(c caller, ch, id string, seq int64) {
-	by := s.satoriUser(c).Name
-	words := cmp.Or(by, "Iridium") + relay.GreetAsk
+	by := s.actorOf(c).Name
 	lk := s.relay.Chain.Person(ch, c.ID())
 	o := s.originFor(c, c.session)
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 		defer cancel()
-		if _, err := s.relay.Deliver(ctx, relay.Delivery{Channel: ch, To: id, Seq: seq, Said: words, From: session.From(api.SystemID, ""), Link: lk, Origin: &o}); err != nil {
+		if _, err := s.relay.Deliver(ctx, relay.Delivery{Channel: ch, To: id, Seq: seq, Greet: true, By: by, From: session.From(api.SystemID, ""), Link: lk, Origin: &o}); err != nil {
 			s.logf("server: channel %s: greeting from %s: %v", ch, id, err)
 		}
 	}()
 }
 
 // DefaultPeople are a new channel's people when its maker names none (the user, 2026-11-13):
-// the logins of ir_web (the owner's among them: this machine's window and ir), no Bot's; the
+// the logins of ir_web (this machine's window and ir among them, logged in), no Bot's; the
 // one that makes it is one too (setPeople).
 var DefaultPeople = []string{channel.AppMember(api.WebApp)}
 
@@ -1425,9 +1451,12 @@ type viewers struct {
 }
 
 // viewing: c has channel ch open on a page, until the func it gives is called. The pages are
-// told who is looking (the carried state "viewers:<ch>"); this machine's own page is its owner
-// looking (docs/node.md "所有者").
+// told who is looking (the carried state "viewers:<ch>"); this machine's own page as the person
+// it is logged in as (docs/node.md "本机"), as no one not at all.
 func (s *Server) viewing(c caller, ch string) func() {
+	if c.bare() {
+		return func() {}
+	}
 	me, name := memberOf(c), s.satoriUser(c).Name
 	change := func(by int) {
 		s.viewers.mu.Lock()
@@ -1473,8 +1502,8 @@ func (s *Server) viewersOf(ch string) []api.Viewer {
 
 // readsOf is how far each member has read channel ch: the people that opened it, as they said
 // (readPost); its agents, as far as each was given (what named another was not given to it,
-// though it receives all that names nobody). This machine's own page reads as the owner's login
-// (docs/node.md "所有者"); a row of the host's before 0.2.115 is left out.
+// though it receives all that names nobody). This machine's own page reads as the person it is
+// logged in as (docs/node.md "本机"); a row of the host's (before 0.2.115, or as no one) is left out.
 func (s *Server) readsOf(ch string) api.ChannelReads {
 	out := api.ChannelReads{Channel: ch, End: s.ch.End(ch), Readers: []api.Reader{}}
 	rows, err := s.st.ChannelReads(ch)
@@ -1711,7 +1740,7 @@ func (s *Server) goOn(w http.ResponseWriter, r *http.Request) {
 	if !readJSON(w, r, &req) {
 		return
 	}
-	switch err := s.relay.GoOn(ch, req.Seq, c.ID(), s.satoriUser(c).Name); {
+	switch err := s.relay.GoOn(ch, req.Seq, c.ID(), s.actorOf(c)); {
 	case errors.Is(err, relay.ErrNotAgents):
 		refuse(w, http.StatusUnprocessableEntity, "no_such_message", err.Error())
 		return

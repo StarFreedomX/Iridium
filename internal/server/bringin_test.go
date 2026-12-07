@@ -48,7 +48,7 @@ func TestWordsBringMembersIn(t *testing.T) {
 		}
 		return false
 	})
-	if strings.Join(seen, " ") != "added note words" {
+	if strings.Join(seen, " ") != "added words" { // next: the bot is the join line's doer, not told its own doing
 		t.Fatalf("events: %v", seen)
 	}
 	l.waitReply("web", room, "ok: hello")

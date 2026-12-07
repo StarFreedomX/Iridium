@@ -231,19 +231,20 @@ type Service struct {
 	words map[string]map[int]string   // an ask's card: own words so far, by group
 }
 
-// Note writes a line of Iridium's own into channel ch and tells those who see it (_data.kind
-// "note"). ev: what it tells of, for a page to say in its own words (the message's _data.event).
-func (s *Service) Note(ch, text, origin string, ev *channel.Event) int64 {
-	m, isNew, err := s.log.Say(channel.Message{ChannelMessage: store.ChannelMessage{Channel: ch, Author: NoteUser, Kind: channel.KindNote, Text: text, Origin: origin}, D: channel.Data{Event: ev}})
+// Happened writes an event into channel ch (kind event: docs/channels.md "事件"), done by by (a
+// member: a login's user, "agent:<session>", "script:<name>"; ID "" none: a timer, Iridium on
+// its own), text its words for one that reads words alone, and tells those who see it (_data.kind
+// "event", the user its doer); an app not Iridium's own is told a member's change in its place
+// (memberEvent). ev: what it tells of, for a page to say in its own words (_data.event).
+func (s *Service) Happened(ch string, by User, text, origin string, ev *channel.Event) int64 {
+	m, isNew, err := s.log.Say(channel.Message{ChannelMessage: store.ChannelMessage{Channel: ch, Author: by.ID, Name: by.Name, Kind: channel.KindEvent, Text: text, Origin: origin}, D: channel.Data{Event: ev}})
 	if err != nil || !isNew {
 		return 0
 	}
-	s.tell(m, "note", origin)
+	s.tell(m, channel.KindEvent, origin)
+	s.memberEvent(m)
 	return m.Seq
 }
-
-// NoteUser is the author of Iridium's own lines in a channel.
-const NoteUser = api.SystemID
 
 // Channels gives the service the channels' log: what message.list reads and the events are of.
 func (s *Service) Channels(l *channel.Service) { s.log = l }
@@ -492,6 +493,22 @@ const Platform = "iridium"
 
 // person: app's logins are people (the page's, the host's), not a bot of an app.
 func person(app string) bool { return app == "ir_web" }
+
+// Peers is a Backend that knows which apps are other Iridiums (docs/link.md).
+type Peers interface {
+	Peer(app string) bool
+}
+
+// own: c is one of Iridium's own: a page (ir_web), ir and an agent's ir (Self), another Iridium.
+// It is told a channel's events as its messages (_data.kind "event"); another app (a Bot) never
+// sees them, and is told a member's change as an internal event in their place (memberEvent).
+func (s *Service) own(c Caller) bool {
+	if person(c.App) || c.Self != nil {
+		return true
+	}
+	p, ok := s.b.(Peers)
+	return ok && p.Peer(c.App)
+}
 
 // samePlatform: what Satori-Platform says names app.
 func samePlatform(p, app string) bool { return p == app || p == Platform }

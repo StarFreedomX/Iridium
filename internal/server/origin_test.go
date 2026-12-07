@@ -74,6 +74,7 @@ func (r *restartRig) up() (*live, func()) {
 	}
 	srv = New(r.cfg, m, h, t.Logf)
 	srv.ch.GiveName = testNames(srv)
+	logInHere(t, srv)
 	tcp, unix, err := srv.Listen()
 	if err != nil {
 		t.Fatal(err)
@@ -81,10 +82,10 @@ func (r *restartRig) up() (*live, func()) {
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
 	go func() { done <- srv.Serve(ctx, tcp, unix) }()
-	sock := &http.Client{Timeout: 20 * time.Second, Transport: &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+	sock := &http.Client{Timeout: 20 * time.Second, Transport: loggedIn{state: r.cfg.StatePath(), socket: true, rt: &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
 		return (&net.Dialer{}).DialContext(ctx, "unix", r.cfg.SocketPath())
-	}}}
-	l := &live{t: t, s: srv, cfg: r.cfg, work: r.work, base: "http://" + tcp.Addr().String(), web: &http.Client{Timeout: 20 * time.Second}, sock: sock}
+	}}}}
+	l := &live{t: t, s: srv, cfg: r.cfg, work: r.work, base: "http://" + tcp.Addr().String(), web: stateClient(r.cfg.StatePath()), sock: sock}
 	return l, func() { cancel(); <-done; srv.Close(); m.Close() }
 }
 

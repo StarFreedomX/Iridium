@@ -1,0 +1,6 @@
+<channel id="88baf9d5-0000-4000-8000-000000000002">
+<event id="5" type="join" by="kumo"><at name="Rin"/> joined</event>
+<event id="6" type="rename" by="Rin">Rin is now <at name="Rina"/></event>
+<event id="7" type="leave" by="kumo">Haku left</event>
+<message id="8"><author name="kumo"/><at name="Mio"/> and the lint?</message>
+</channel>

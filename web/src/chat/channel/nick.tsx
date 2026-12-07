@@ -11,7 +11,7 @@ import { Avatar, PopSurface } from "../../ui";
 import { Face } from "./face";
 import { Worded } from "../mention";
 import { fromSatori } from "../refs";
-import { ALL_AGENTS, ALL_MEMBERS, nickParts, type AgentRow } from "./lib";
+import { ALL_AGENTS, ALL_MEMBERS, nickParts, userOf, type AgentRow, type Author } from "./lib";
 import { CARD_POP } from "./profilecard";
 
 /** The channel's members as words may name them: its agents, its people and apps (person rows:
@@ -46,8 +46,6 @@ const LINK = "inline-flex max-w-full items-baseline gap-1 rounded-sm align-basel
 
 export function NickLink({ nick }: { nick: string }) {
   const ch = useContext(Nicks);
-  const [open, setOpen] = useState(false);
-  const key = useRef<HTMLButtonElement>(null);
   const w = nick.toLowerCase();
   const all = w === ALL_MEMBERS.toLowerCase() ? Users : w === ALL_AGENTS.toLowerCase() ? Bot : undefined;
   if (ch && all) {
@@ -62,12 +60,38 @@ export function NickLink({ nick }: { nick: string }) {
   }
   const m = ch && (ch.agents.find((x) => x.nick.toLowerCase() === w) ?? ch.people.find((x) => x.nick.toLowerCase() === w));
   if (!ch || !m) return <>@{nick}</>;
+  return <MemberLink m={m} at />;
+}
+
+/** Who did what an event of the channel tells of (its message's author: docs/channels.md "事件"),
+ *  by name, as a member named is drawn (its face, underlined; pressed, its card), with no @: an
+ *  agent of the channel by its row; a person by theirs, or as they are where they are none of its
+ *  people now. Anyone else (an agent gone, a command, a line before 0.2.118): the name alone. */
+export function ActorLink({ a, name }: { a: Author; name: string }) {
+  const ch = useContext(Nicks);
+  if (!ch || !name) return <>{name}</>;
+  if (a.kind === "agent") {
+    const m = ch.agents.find((x) => x.session === a.session);
+    return m ? <MemberLink m={m} /> : <>{name}</>;
+  }
+  if (a.kind !== "person") return <>{name}</>;
+  const m = ch.people.find((x) => userOf(x.member) === a.id) ?? { session: "", member: a.id, agent: "" as AgentRow["agent"], nick: name, name: "", status: "idle", on: [], person: true };
+  return <MemberLink m={m} />;
+}
+
+/** A member of the channel named in its words or lines: its name and face, underlined (at: an @
+ *  before it); pressed, its card. */
+function MemberLink({ m, at }: { m: AgentRow; at?: boolean }) {
+  const ch = useContext(Nicks);
+  const [open, setOpen] = useState(false);
+  const key = useRef<HTMLButtonElement>(null);
+  if (!ch) return <>{m.nick}</>;
   return (
     <Popover.Root open={open} onOpenChange={setOpen}>
       <Popover.Trigger
         render={
           <button ref={key} type="button" className={`${LINK} underline decoration-ink-4 underline-offset-2 hover:decoration-ink-2`}>
-            <span className="-mr-0.5 text-ink-3">@</span>
+            {at && <span className="-mr-0.5 text-ink-3">@</span>}
             <span className="min-w-0 [overflow-wrap:anywhere]">{m.nick}</span>
             <span className="self-center">{m.person ? <Avatar src={m.avatar} name={m.nick} size={14} /> : <Face id={m.session} agent={m.agent} size={14} />}</span>
           </button>

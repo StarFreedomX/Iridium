@@ -33,7 +33,7 @@ func TestReactionsAndRecall(t *testing.T) {
 	_, sr := l.send("web", ch, api.Send{Text: "secret plan"})
 	l.waitSaid("web", ch, "@claude ", fmt.Sprintf("ok: #%d: secret plan", sr.Seq))
 	l.wantSat(200, "web", "message.delete", map[string]any{"channel_id": ch, "message_id": fmt.Sprint(sr.Seq)}, nil)
-	all := l.waitSaid("web", ch, "system", "撤回了一条消息")
+	all := l.waitSaid("web", ch, "event:", "撤回了一条消息")
 	for _, m := range all {
 		if strings.HasPrefix(m, fmt.Sprintf("%d ", sr.Seq)) {
 			t.Errorf("still there: %s", m)

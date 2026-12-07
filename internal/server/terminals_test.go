@@ -58,14 +58,15 @@ func serveLive(t *testing.T, s *Server, cfg config.Config, work string, ready fu
 	done := make(chan error, 1)
 	go func() { done <- s.Serve(ctx, tcp, unix) }()
 	t.Cleanup(func() { cancel(); <-done })
-	sock := &http.Client{Timeout: 20 * time.Second, Transport: &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+	sock := &http.Client{Timeout: 20 * time.Second, Transport: loggedIn{state: cfg.StatePath(), socket: true, rt: &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
 		return (&net.Dialer{}).DialContext(ctx, "unix", cfg.SocketPath())
-	}}}
-	return &live{t: t, s: s, cfg: cfg, work: work, base: "http://" + tcp.Addr().String(), web: &http.Client{Timeout: 20 * time.Second}, sock: sock}
+	}}}}
+	web := stateClient(cfg.StatePath())
+	return &live{t: t, s: s, cfg: cfg, work: work, base: "http://" + tcp.Addr().String(), web: web, sock: sock}
 }
 
-// do sends a request; as is "web" (the page, 本机 while no public origin), "socket" (a person's
-// ir), "agent" (an agent's ir), "agent-in:<session>" (an agent's ir in that session),
+// do sends a request; as is "web" (the page, 本机 while no public origin, logged in as meName),
+// "socket" (a person's ir, logged in so), "bare" and "bare-web" (those as no one), "agent" (an agent's ir), "agent-in:<session>" (an agent's ir in that session),
 // "ir-in:<session>" (ir send in that session, which names the session but sets no agent flag) or a
 // channel token.
 func (l *live) do(as, method, path string, body any, out any) int {
@@ -82,11 +83,13 @@ func (l *live) doWith(as, method, path string, body any, out any, hdr http.Heade
 		r = bytes.NewReader(b)
 	}
 	c, url := l.web, l.base+path
-	if as == "socket" || as == "agent" {
+	if as == "socket" || as == "agent" || as == "bare" {
 		c, url = l.sock, "http://ir"+path
 	}
 	req, _ := http.NewRequest(method, url, r)
 	switch {
+	case as == "bare" || as == "bare-web": // this machine's own ir, or page, as no one
+		req.Header.Set("X-Test-Bare", "1")
 	case as == "agent":
 		req.Header.Set(HeaderAgent, "1")
 		req.Header.Set(HeaderSession, "caller-session")
@@ -191,7 +194,7 @@ func TestAppsAndClaude(t *testing.T) {
 	}
 	var me api.Me
 	l.want(200, bot, "GET", "/v1/internal/me", nil, &me)
-	if me.ID != botID || me.App != botID || me.Login != "" || me.Name != "bot" || me.Web || me.Local || me.Owner || !me.Guest {
+	if me.ID != botID || me.App != botID || me.Login != "" || me.Name != "bot" || me.Web || me.Local || !me.Guest {
 		t.Fatalf("me: %+v", me)
 	}
 
@@ -308,13 +311,13 @@ func TestDevice(t *testing.T) {
 	var got api.SetDevice
 	l.want(200, "web", "PUT", "/v1/internal/me/device", api.SetDevice{Device: api.DevicePhone}, &got)
 	l.want(200, "web", "GET", "/v1/internal/me", nil, &me)
-	if me.ID != l.s.ownerID() || !me.Owner || !me.Local || me.Device != api.DevicePhone || got.Device != api.DevicePhone {
+	if me.ID != l.s.meID() || !me.Local || me.Device != api.DevicePhone || got.Device != api.DevicePhone {
 		t.Fatalf("the host's device: %+v", me)
 	}
 	var as api.Apps
 	l.want(200, "socket", "GET", "/v1/internal/apps", nil, &as)
-	// The device is the owner's login's; the node's row keeps its own.
-	if len(as.Apps) != 2 || as.Apps[1].Device != "" || !slices.ContainsFunc(as.Logins, func(x api.Login) bool { return x.ID == l.s.ownerID() && x.Owner && x.Device == api.DevicePhone }) {
+	// The device is the person's login's; the node's row keeps its own.
+	if len(as.Apps) != 2 || as.Apps[1].Device != "" || !slices.ContainsFunc(as.Logins, func(x api.Login) bool { return x.ID == l.s.meID() && x.Device == api.DevicePhone }) {
 		t.Fatalf("listed: %+v %+v", as.Apps, as.Logins)
 	}
 }
@@ -329,7 +332,7 @@ func TestConfirmations(t *testing.T) {
 	l.want(200, "socket", "PUT", "/v1/internal/public", api.SetPublic{Origin: "https://ir.example.com"}, nil)
 	var p api.Pending
 	l.want(202, "agent", "POST", "/v1/internal/invites", api.NewInvite{Name: "pad"}, &p)
-	if p.Need.ID == "" || p.Need.Kind != "invite" || p.Need.Asker != ownerName || p.Need.Session != "caller-session" {
+	if p.Need.ID == "" || p.Need.Kind != "invite" || p.Need.Asker != meName || p.Need.Session != "caller-session" {
 		t.Fatalf("pending: %+v", p)
 	}
 	var cs api.Needs

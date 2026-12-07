@@ -98,6 +98,9 @@ func message(m satori.Message, kind string) *cmsg {
 	if d.Kind != "" {
 		c.kind = d.Kind
 	}
+	if c.kind == "note" {
+		c.kind = "event" // before 0.2.118
+	}
 	c.session, c.block, c.card, c.writing, c.quote, c.from, c.to = d.Session, d.Block, d.Card, d.Writing, d.Quote, d.From, d.To
 	if strings.HasPrefix(c.id, "ask:") {
 		c.card, c.kind = c.id, "ask"

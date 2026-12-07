@@ -34,7 +34,7 @@ func TestWorkspacesAndFolders(t *testing.T) {
 	s.Discover, s.Folders = d, discover.DefaultFolders(root)
 	srv := httptest.NewServer(s.Handler(false))
 	defer srv.Close()
-	c, base := srv.Client(), srv.URL
+	c, base := logged(s, srv.Client()), srv.URL
 
 	// The picker: folders only, sorted, no hidden ones; a new folder.
 	os.MkdirAll(filepath.Join(work, "Zed"), 0o700)
@@ -147,7 +147,7 @@ func TestArchiveFound(t *testing.T) {
 	s.Discover = d
 	srv := httptest.NewServer(s.Handler(false))
 	defer srv.Close()
-	c, base := srv.Client(), srv.URL
+	c, base := logged(s, srv.Client()), srv.URL
 	archived := func() bool {
 		t.Helper()
 		l := sessionsAt(t, c, base)

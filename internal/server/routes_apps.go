@@ -25,7 +25,9 @@ import (
 // person) and public.origin. An app comes by pairing (pairing.go), or made by hand (appmake.go).
 func (s *Server) appRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /v1/internal/me", s.me)
-	mux.HandleFunc("PUT /v1/internal/owner", s.giveOwner)
+	mux.HandleFunc("POST /v1/internal/local/login", s.localLogin)
+	mux.HandleFunc("GET /v1/internal/local/login", s.localLoginNow)
+	mux.HandleFunc("DELETE /v1/internal/local/login", s.localLogout)
 	mux.HandleFunc("PUT /v1/internal/me/profile", func(w http.ResponseWriter, r *http.Request) { s.gate().ServeProfile(w, r, "") })
 	// Another's: who manages only (the gate checks, by Config.Manager).
 	// A computer's: its owner's too (owncomputer.go).
@@ -308,7 +310,7 @@ func (s *Server) apps(w http.ResponseWriter, r *http.Request) {
 		}
 		apps = append(apps, app)
 	}
-	// The owner's login is there from the install on: ir_web only with another (or a public origin).
+	// ir_web only with more than one login (or a public origin): one alone is this machine's person.
 	if s.web().Public() || web.Logins > 1 {
 		out.Apps = append(out.Apps, web)
 	}
@@ -377,7 +379,7 @@ func publicApps(in api.Apps) api.Apps {
 			continue
 		}
 		out.Logins = append(out.Logins, api.Login{App: l.App, ID: l.ID, Name: l.Name, Avatar: l.Avatar, Online: l.Online, Connections: l.Connections,
-			LastSeenAt: l.LastSeenAt, ApprovedAt: l.ApprovedAt, Device: l.Device, Owner: l.Owner})
+			LastSeenAt: l.LastSeenAt, ApprovedAt: l.ApprovedAt, Device: l.Device})
 	}
 	return out
 }
@@ -411,9 +413,6 @@ func (s *Server) removeRef(ref string) error {
 		return gate.ErrNotFound
 	}
 	if info.Kind == gate.KindPanel {
-		if info.ID == s.ownerID() {
-			return errOwnerLogin
-		}
 		if err := s.web().MayRemove(info.ID); err != nil {
 			return err
 		}
@@ -822,8 +821,6 @@ func (s *Server) gateDone(w http.ResponseWriter, err error) {
 		reply(w, http.StatusUnprocessableEntity, api.Error{Code: "bad_name", Message: err.Error(), NameError: ne.Code})
 	case errors.Is(err, gate.ErrNotFound), errors.Is(err, webapp.ErrNotFound):
 		refuse(w, http.StatusUnprocessableEntity, "not_found", err.Error())
-	case errors.Is(err, errOwnerLogin):
-		refuse(w, http.StatusConflict, "owner", err.Error())
 	case errors.Is(err, webapp.ErrLastPasskey):
 		refuse(w, http.StatusConflict, "last_passkey", err.Error())
 	case errors.Is(err, webapp.ErrNotPublic):

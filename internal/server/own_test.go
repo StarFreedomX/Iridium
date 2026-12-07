@@ -174,7 +174,7 @@ func TestOwnSessionMoved(t *testing.T) {
 	old := oldSession
 	l := &platform.Direct{}
 	t.Cleanup(func() { testagent.KillAll(l, "iridium-test-") })
-	c := &http.Client{Timeout: 10 * time.Second}
+	c := stateClient(cfg.StatePath())
 	// said waits for a message of channel ch with these parts, and gives the channel's messages.
 	said := func(ch string, parts ...string) []store.ChannelMessage {
 		t.Helper()
@@ -252,7 +252,7 @@ func TestOwnSessionMoved(t *testing.T) {
 	}
 	for i := range before {
 		if before[i].Author == "local" { // the host's words: the owner's since 0.2.115
-			before[i].Author = d.srv.ownerID()
+			before[i].Author = d.srv.meID()
 		}
 		if line(before[i]) != line(after[i]) || before[i].At != after[i].At {
 			t.Errorf("message %d: %s, was %s", i, line(after[i]), line(before[i]))
@@ -437,7 +437,7 @@ func TestSpokenToSession(t *testing.T) {
 	web := httptest.NewServer(srv.Handler(false))
 	defer web.Close()
 	d := struct{ base string }{web.URL}
-	c := web.Client()
+	c := logged(srv, web.Client())
 	row := func(id string) (api.Session, bool) {
 		for _, s := range sessionsAt(t, c, d.base) {
 			if s.ID == id {

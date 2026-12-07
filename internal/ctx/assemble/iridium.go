@@ -108,6 +108,10 @@ func NameTaken(chName, ch, other, name, nick string) string {
 	return prompts.Must("event-name-taken", map[string]string{"Channel": chName, "ID": ch, "Other": other, "Name": name, "Nick": nick})
 }
 
+// Greet is the event told an agent just added to a channel, by (its inviter's name; "" none):
+// to greet those there, saying who it is (kumo, 2026-11-16).
+func Greet(by string) string { return prompts.Must("event-greet", map[string]string{"By": by}) }
+
 // QuotaBack is the event of the agent's quota come back, its work in channel to go on with.
 func QuotaBack(channel string) string { return prompts.Must("event-quota", channel) }
 

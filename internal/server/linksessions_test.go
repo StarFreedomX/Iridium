@@ -383,7 +383,7 @@ func TestFarUsageCounted(t *testing.T) {
 			t.Fatal("no usage at A")
 		}
 	}
-	caller := whose + "/" + b.s.ownerID() // B's owner, who sent it there
+	caller := whose + "/" + b.s.meID() // B's owner, who sent it there
 	for _, r := range u.Rows {
 		if r.Via != whose || r.Terminal != caller {
 			t.Fatalf("row: %+v", r)
@@ -412,7 +412,7 @@ func TestFarUsageCounted(t *testing.T) {
 		t.Fatalf("its face at %s: %.16q", face, img)
 	}
 	// B says whose a call no one's input began is (farCaller), as it would count it: never no one.
-	if c := b.s.farCaller(far, session.Call{From: "x"}); c.Who != b.s.ownerID() || c.Name == "" || c.Face == "" {
+	if c := b.s.farCaller(far, session.Call{From: "x"}); c.Who != b.s.meID() || c.Name == "" || c.Face == "" {
 		t.Fatalf("B's call of no one's: %+v", c)
 	}
 	// A turn its agent begins itself, its message's caller not known (a restart): the caller
@@ -423,7 +423,7 @@ func TestFarUsageCounted(t *testing.T) {
 	// A call that says no one (B before 0.2.111) is of the caller there whose call was given last.
 	ls := a.s.links.List()
 	p := linkPeer{s: a.s, l: serverlink.Link{ID: ls[0].ID, App: ls[0].App}}
-	if got, want := p.From(far, session.Call{}), session.FromLogin(whose, b.s.ownerID(), "link"); got != want {
+	if got, want := p.From(far, session.Call{}), session.FromLogin(whose, b.s.meID(), "link"); got != want {
 		t.Fatalf("a call of no one's from %q, want %q", got, want)
 	}
 }

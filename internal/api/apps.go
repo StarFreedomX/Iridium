@@ -68,10 +68,26 @@ type SetOwner struct {
 	Clear bool   `json:"clear,omitempty"`
 }
 
-// SetOwnerLogin is PUT /v1/internal/owner: the owner is Login (a login of ir_web not a guest, by
-// its ID or name) from now on; the answer names it by ID.
-type SetOwnerLogin struct {
-	Login string `json:"login"`
+// LocalLogin is POST /v1/internal/local/login (docs/node.md "本机"): this machine's own window or
+// ir logs in as a person, a local login of theirs (本机登录). Login: an approved login of ir_web,
+// by its ID or name; else Name: the login of that name, or a new one so named (Avatar its face);
+// neither: the one login not a guest there is, or a new one named after the system account.
+type LocalLogin struct {
+	Login  string `json:"login,omitempty"`
+	Name   string `json:"name,omitempty"`
+	Avatar string `json:"avatar,omitempty"`
+	// Window: the desktop app asks for its window, over the socket (its device is this computer,
+	// not its ir).
+	Window bool `json:"window,omitempty"`
+}
+
+// LocalLoginReply is the local login made, or the one asked about (GET): its login, the
+// device's login it is (Device), and to ir on the socket alone, its token (the page gets a cookie).
+type LocalLoginReply struct {
+	Login  string `json:"login"`
+	Name   string `json:"name"`
+	Device string `json:"device"`
+	Token  string `json:"token,omitempty"`
 }
 
 // Node is an Iridium as GET /v1/internal/nodes lists it (docs/node.md "接口"): this one (Kind
@@ -130,8 +146,6 @@ type Login struct {
 	Avatar   string `json:"avatar,omitempty"`
 	Passkeys int    `json:"passkeys,omitempty"`
 	Sessions int    `json:"sessions,omitempty"` // browsers logged in
-	// Owner: the owner's login (docs/node.md "所有者"): this machine's window and ir speak as it.
-	Owner bool `json:"owner,omitempty"`
 	// Online: open in some browser now, Connections of them; false written out too.
 	Online      bool   `json:"online"`
 	Connections int    `json:"connections,omitempty"`
@@ -337,18 +351,16 @@ type Apps struct {
 }
 
 // Me is GET /v1/internal/me: who calls. App: the app (WebApp for a browser and for this machine's
-// own window, ir and page, which speak as the owner's login); Login: the login of it. ID is the one
-// its usage and rules are kept by.
+// own window, ir and page logged in as a person; HostID for them as no one); Login: the login of
+// it. ID is the one its usage and rules are kept by.
 type Me struct {
 	ID     string `json:"id"`
 	Name   string `json:"name"`
 	App    string `json:"app"`
 	Login  string `json:"login,omitempty"`
 	Avatar string `json:"avatar,omitempty"`
-	// Owner: the owner's login (docs/node.md "所有者"), here or by a passkey elsewhere.
-	Owner bool `json:"owner,omitempty"`
 	// Local: by this machine's own way in (its window, ir, the page with no public origin): the
-	// host's rights, and no browser's session to log out of.
+	// host's rights; a person by its local login (Login set), else no one, who speaks nowhere.
 	Local bool `json:"local,omitempty"`
 	Web   bool `json:"web,omitempty"` // a login of ir_web
 	// Guest: it sees only the channels it is given (an app, every one: those whose people name it)

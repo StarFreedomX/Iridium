@@ -14,7 +14,7 @@
 |---|---|
 | `/_ir/*`（头像除外） | 网页层自己答：页面、`/_ir/health`、`/_ir/api/session`、Passkey 流程、登出 |
 | 带 `Authorization: Bearer` | 原样交给核心（应用、执行端 `/v1/internal/exec`、远端 `ir` `/v1/internal/cli`、配对、`/v1/events`），公网模式下响应改 private |
-| 网页关着 | 查 Host/Origin 后经 `gate.AsHost` 算所有者的登录 |
+| 网页关着 | 查 Host/Origin 后经 `gate.AsHost` 算本机：带本机登录的 cookie（`ir_local_login`）是那个人，没有是谁也不是（`docs/node.md`“本机”） |
 | Cookie 有效 | 去掉 Cookie，设 `Authorization: Bearer <ir_web 的 TOKEN>`、`Satori-Platform: ir_web`、`Satori-User-ID: <登录 ID>`（浏览器自己带的这几个头一律替换），交给核心 |
 | 都没有，路径是开放的 | 不带身份交给核心（配对、`/v1/events`）或网页文件（图标、manifest） |
 | 其余 | 页面导航 302 到 `/_ir/login?next=…`，别的 401 |
@@ -65,6 +65,7 @@
 - 登录是这台终端自己的设备：`via` 是 `cli`（设备列表里写“命令行”，平台是“电脑名 · ir”），在身份页和别的设备一样能删。钥匙（ECDSA P-256）在本机生成，和设备 ID 一起存在 `<join 目录>/logins/<主机-端口>.json`（0600）；Cookie 10 分钟，用钥匙签名换下一个，和网页一样。
 - 钥匙在磁盘上，那台电脑上跑的 agent 和程序也读得到，所以这种登录只放聊天用的路由（`internal/server/clichat.go` 的 `chatRoutes`：Satori 的方法和 `/v1/events`，`/v1/internal/` 里 `me`、`apps`、`agents`、`roles`、`button`、`block.*`、会话的读取和 `model`/`effort`/`mode`/`interrupt`、文件读取、频道的 `members`/`people`），别的 403 `no_permission`；不能批准别的设备，到期不能用身份验证器续期（重新 `ir login`）。没有钥匙不给登录（400 `bad_key`）。
 - `ir cli`：本机 socket 有 Iridium 就用本机的；没有或 `--server <名字>` 时用登录过的那台，几台时列出来选。`ir logout <地址>` 在那边退出并删掉本机的文件。
+- 这台自己（kumo，2026-12-07）：`ir login` 不写地址，或写这台的地址（公网地址、`local`、回环加监听端口），不走代码核对：经 socket 直接登录成这里的一个人（本机登录，`docs/node.md`“本机”），`--as <名字>` 指定是谁；设备列表里平台是“主机名 · ir”。`ir logout` 不写地址就是退出这台。
 
 ## 通行密钥
 

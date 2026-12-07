@@ -78,6 +78,10 @@ func (s *Server) beginGitHubDevice(w http.ResponseWriter, r *http.Request) {
 		forbid(w, errGitHubPanel)
 		return
 	}
+	if githubMember(c) == "" {
+		s.error(w, errLoginNeeded)
+		return
+	}
 	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
 	defer cancel()
 	var got struct {

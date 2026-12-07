@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/kumoSleeping/iridium/internal/gate"
 	"github.com/kumoSleeping/iridium/internal/api"
 )
 
@@ -38,17 +39,24 @@ func (s *Server) githubRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /v1/internal/github/pull/{owner}/{repo}/{number}", s.githubPull)
 }
 
-// githubMember is the binding a caller's own is kept under: its login's ID (the owner's for this
-// machine's own ways in; "local" was the host's before 0.2.115).
-func githubMember(c caller) string { return c.ID() }
+// githubMember is the binding a caller's own is kept under: its login's ID; "" for this machine's
+// own way in as no one (docs/node.md "本机"), which keeps none.
+func githubMember(c caller) string {
+	if c.App == gate.HostID {
+		return ""
+	}
+	return c.ID()
+}
 
-// turnMember is whose GitHub session id's turn now runs as: the person its turn is for.
-func (s *Server) turnMember(session string) string {
+// turnMember is whose GitHub session id's turn now runs as: the person its turn is for. No
+// session (ir at this machine): the person c is logged in as, else no one ("": git and gh go on
+// as the machine's own, as before 0.2.116).
+func (s *Server) turnMember(c caller, session string) string {
 	if session == "" {
-		return s.ownerID()
+		return githubMember(c)
 	}
 	o, ok := s.originOf(session)
-	if !ok {
+	if !ok || o.App == gate.HostID {
 		return ""
 	}
 	return o.ID()
@@ -67,7 +75,7 @@ func (s *Server) listGitHub(w http.ResponseWriter, r *http.Request) {
 	}
 	turn := ""
 	if c.session != "" {
-		turn = s.turnMember(c.session)
+		turn = s.turnMember(c, c.session)
 	}
 	nonGuest := s.nonGuest(c)
 	for _, g := range all {
@@ -86,6 +94,10 @@ func (s *Server) bindGitHub(w http.ResponseWriter, r *http.Request) {
 	c := callerOf(r)
 	if !c.person() {
 		forbid(w, errGitHubPanel)
+		return
+	}
+	if githubMember(c) == "" {
+		s.error(w, errLoginNeeded)
 		return
 	}
 	var req api.SetGitHub
@@ -116,7 +128,10 @@ func (s *Server) unbindGitHub(w http.ResponseWriter, r *http.Request) {
 	}
 	member := r.PathValue("member")
 	if member == "" {
-		member = githubMember(c)
+		if member = githubMember(c); member == "" {
+			s.error(w, errLoginNeeded)
+			return
+		}
 	}
 	if member != githubMember(c) && !s.panel(c) {
 		forbid(w, errors.New("only one not a guest unbinds another's GitHub"))
@@ -139,7 +154,7 @@ func (s *Server) githubToken(w http.ResponseWriter, r *http.Request) {
 		forbid(w, errGitHubAgent)
 		return
 	}
-	own := s.turnMember(c.session)
+	own := s.turnMember(c, c.session)
 	member := own
 	if u := strings.TrimSpace(r.URL.Query().Get("user")); u != "" {
 		all, err := s.st.GitHubs()

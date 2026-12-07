@@ -317,7 +317,7 @@ func TestNonGuestOnly(t *testing.T) {
 	if l.want(200, agent, "GET", "/v1/internal/github/token?user=@otae-1204", nil, &got); got.Token != tok {
 		t.Errorf("a non-guest turn names another: %+v", got)
 	}
-	l.s.noteOrigin(caller{Identity: l.s.ownerIdentity()}, ch, "")
+	l.s.noteOrigin(caller{Identity: l.s.meIdentity()}, ch, "")
 	if l.want(200, agent, "GET", "/v1/internal/github/token", nil, &got); got.Token != tok {
 		t.Errorf("the host's turn: %+v", got)
 	}

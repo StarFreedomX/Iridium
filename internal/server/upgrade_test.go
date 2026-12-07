@@ -244,8 +244,8 @@ func TestUpgradeNames(t *testing.T) {
 	}
 	// d went by the owner's name: a person's in x (the gate open: the step runs after it, the
 	// people known; before, the server stopped on a nil gate at each start).
-	host := ownerName
-	if !s.ch.Has("x", gate.WebApp, s.ownerID()) {
+	host := meName
+	if !s.ch.Has("x", gate.WebApp, s.meID()) {
 		t.Fatalf("the owner %q not a person of x", host)
 	}
 	for id, nick := range map[string]string{"a": "Rin", "b": "rin", "c": "RIN", "d": host} {

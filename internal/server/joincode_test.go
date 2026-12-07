@@ -141,7 +141,7 @@ func TestJoinCode(t *testing.T) {
 	// At the host in person: the owner's. An agent makes none.
 	var hc api.JoinCode
 	l.want(200, "socket", "POST", "/v1/internal/computers/code", nil, &hc)
-	if h, _ := join(hc.Code, "hosted", "h-hash"); h.Owner == nil || h.Owner.ID != l.s.ownerID() {
+	if h, _ := join(hc.Code, "hosted", "h-hash"); h.Owner == nil || h.Owner.ID != l.s.meID() {
 		t.Fatalf("made at the host: %+v", h.Owner)
 	}
 	l.want(403, "agent", "POST", "/v1/internal/computers/code", nil, nil)

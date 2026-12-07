@@ -195,7 +195,7 @@ export function ManagePage({ tab }: { tab: ManageTab }) {
       {logins.length + invites.length > 0 && (
         <Group title={t("manage.members")}>
           {logins.map((l) => (
-            <Row key={l.id} id={`l:${l.id}`} face={<Avatar src={l.avatar} name={l.name} size={FACE} />} name={l.name} line={<><Seen online={l.online} at={l.lastSeenAt || l.createdAt || 0} />{l.owner && <span>{t("manage.ownerMark")}</span>}{l.guest && <span>{t("guest.tag")}</span>}{!l.approvedAt && <span>{t("apps.pending")}</span>}</>} on={lit === `l:${l.id}`} onClick={() => choose(`l:${l.id}`)} />
+            <Row key={l.id} id={`l:${l.id}`} face={<Avatar src={l.avatar} name={l.name} size={FACE} />} name={l.name} line={<><Seen online={l.online} at={l.lastSeenAt || l.createdAt || 0} />{l.guest && <span>{t("guest.tag")}</span>}{!l.approvedAt && <span>{t("apps.pending")}</span>}</>} on={lit === `l:${l.id}`} onClick={() => choose(`l:${l.id}`)} />
           ))}
           {invites.map((i) => (
             <Row key={i.id} id={`i:${i.id}`} face={<Pending size={FACE} />} name={i.setup ? t("term.setup") : i.name || t("manage.unusedInvite")} faint line={i.expiresAt ? t("term.until", { time: clock(i.expiresAt) }) : ""} on={lit === `i:${i.id}`} onClick={() => choose(`i:${i.id}`)} />
@@ -773,14 +773,12 @@ export function LoginDetail({ l, computers = [], open: openComputer = () => {}, 
   const [open, setOpen] = useState<"" | "passkeys" | "github" | "devices" | "auth">("");
   const flip = (x: "passkeys" | "github" | "devices" | "auth") => setOpen((o) => (o === x ? "" : x));
   useQuery({ ...passkeysQ(l.id), enabled: !!me?.public }); // asked ahead: it unfolds whole
-  useQuery({ ...devicesQ(l.id), enabled: !!me?.public });
+  useQuery({ ...devicesQ(l.id), enabled: !!me?.public || !!me?.local });
   const face = useFacePick((b) => api.profile({ avatar: b }, full ? l.id : undefined).then(() => qc.invalidateQueries({ queryKey: ["apps"] })));
   const mine = l.id === me?.login;
   // 访客模式, and a guest's folder groups: changed at once, what the server says of it under it.
-  // Not one's own (kumo, 2026-12-07: making oneself a guest is never meant), nor the owner's
-  // (docs/node.md "所有者": never a guest, never removed; another made owner first).
+  // Not one's own (kumo, 2026-12-07: making oneself a guest is never meant).
   const gst = useGuest(l);
-  const owner = useApps().data?.logins.find((x) => ofWeb(x) && x.owner);
   return (
     <div className="flex flex-1 flex-col">
       <Head
@@ -788,7 +786,6 @@ export function LoginDetail({ l, computers = [], open: openComputer = () => {}, 
         name={<Name id={l.id} name={l.name} fixed={!full} />}
         figures={
           <>
-            {l.owner && <span>{t("manage.ownerMark")}</span>}
             {!l.approvedAt && <span>{t("apps.pending")}</span>}
             <span className="flex items-center gap-1.5"><Seen online={l.online} at={l.lastSeenAt || l.createdAt || 0} /></span>
           </>
@@ -796,16 +793,12 @@ export function LoginDetail({ l, computers = [], open: openComputer = () => {}, 
       />
       {face.crop}
       {face.input}
-      {full && !mine && !l.owner && (
+      {full && !mine && (
         <Block>
           <GuestField on={gst.now.guest} onChange={(on) => on !== gst.now.guest && void gst.put({ guest: on, ...NOTHING })} />
           <GuestLines note={{ error: gst.note.error }} />
           <Unfold open={gst.now.guest} bleed>
             <FolderPicker given={gst.now} set={(g) => void gst.put({ guest: true, ...g })} />
-          </Unfold>
-          {/* The owner hands it over in person, to an approved login not a guest. */}
-          <Unfold open={!!me?.owner && !!l.approvedAt && !gst.now.guest}>
-            <OwnerField owner={owner} l={l} />
           </Unfold>
         </Block>
       )}
@@ -818,12 +811,21 @@ export function LoginDetail({ l, computers = [], open: openComputer = () => {}, 
             <Unfold open={open === "passkeys"}>
               <PasskeysFold login={l} />
             </Unfold>
+          </>
+        )}
+        {/* Its devices: a browser's, and this machine's own window's and ir's (本机登录). */}
+        {(me?.public || me?.local) && (
+          <>
             <Field label={t("devices.title")} onClick={() => flip("devices")} open={open === "devices"}>
               <DevicesCount login={l} />
             </Field>
             <Unfold open={open === "devices"}>
               <DevicesFold login={l} />
             </Unfold>
+          </>
+        )}
+        {me?.public && (
+          <>
             <Field label={t("auth.title")} onClick={() => flip("auth")} open={open === "auth"}>
               <AuthenticatorState login={l} />
             </Field>
@@ -856,48 +858,10 @@ export function LoginDetail({ l, computers = [], open: openComputer = () => {}, 
       )}
       {/* Its removal at its foot, never one's own (kumo, 2026-12-03: a trash key by the name was
           odd, and offered for oneself). */}
-      {full && !mine && !l.owner && (
+      {full && !mine && (
         <SureFoot label={t("apps.removeLogin")} sure={t("term.revokeSure")} run={() => void revoke(qc, l.id, l.name)} />
       )}
     </div>
-  );
-}
-
-/** 所有者 in another login's detail, for the owner (docs/node.md "所有者"): who it is now, and a
- *  key making l the owner: pressed once it turns red and asks (docs/前端设计规范.md "确认在原处"),
- *  left alone 4 s or the focus gone it is as it was; a second press does it. */
-function OwnerField({ owner, l }: { owner?: Login; l: Login }) {
-  const qc = useQueryClient();
-  const [armed, setArmed] = useState(false);
-  const [busy, setBusy] = useState(false);
-  useEffect(() => {
-    if (!armed) return;
-    const id = setTimeout(() => setArmed(false), 4000);
-    return () => clearTimeout(id);
-  }, [armed]);
-  const make = async () => {
-    setBusy(true);
-    try {
-      await api.setOwnerLogin(l.id);
-      await Promise.all([qc.invalidateQueries({ queryKey: ["apps"] }), qc.invalidateQueries({ queryKey: ["me"] })]);
-    } catch (e) {
-      toast(t("manage.makeOwner"), { error: true, description: errText(e) });
-    } finally {
-      setBusy(false);
-    }
-  };
-  return (
-    <Field label={t("manage.ownerMark")}>
-      {owner && (
-        <span className="flex min-w-0 items-center gap-1.5">
-          <Avatar src={owner.avatar} name={owner.name} size={18} />
-          <span className="min-w-0 truncate">{owner.name}</span>
-        </span>
-      )}
-      <SecondKey onClick={() => (armed ? (setArmed(false), void make()) : !busy && setArmed(true))} onBlur={() => setArmed(false)} className={cn(armed && "g-picked text-err! hover:text-err!")}>
-        {armed ? t("manage.makeOwnerSure") : t("manage.makeOwner")}
-      </SecondKey>
-    </Field>
   );
 }
 
@@ -1397,9 +1361,6 @@ function ComputerDetail({ a, want = "" }: { a: App; want?: string }) {
   const me = useMe().data;
   const logins = useApps().data?.logins;
   const owner = logins?.find((l) => ofWeb(l) && l.id === a.owner?.id);
-  // This Iridium's GitHub is its owner's login's (docs/node.md "所有者").
-  const member = logins?.find((l) => ofWeb(l) && l.owner)?.id ?? (me?.owner ? me.login : undefined);
-  const gh = useQuery(githubQ).data?.bindings.find((b) => !!member && b.member === member);
   const grant = useGrant(a);
   const [folders, setFolders] = useState(false);
   // A credential waiting on a person: 凭据 open, its card there (the needs above leave it out).
@@ -1525,20 +1486,6 @@ function ComputerDetail({ a, want = "" }: { a: App; want?: string }) {
                   </button>
                 )}
               </div>
-            </Unfold>
-          </>
-        )}
-        {a.host && member && (gh || me?.owner) && (
-          <>
-            <Field label="GitHub" onClick={() => flip("github")} open={sub === "github"}>
-              {gh ? (
-                <GitHubWho login={gh.login} avatar={gh.avatar} />
-              ) : (
-                <span className="text-ink-3">{t("manage.unbound")}</span>
-              )}
-            </Field>
-            <Unfold open={sub === "github"}>
-              <GitHubFold member={member} mine={!!me?.owner} />
             </Unfold>
           </>
         )}

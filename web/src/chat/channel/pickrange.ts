@@ -4,15 +4,15 @@
 // chosen moves on a message at a time, the one it comes to picked, the one it leaves put back; a
 // press on a message still picks it or puts it back alone. Pure, for tests.
 import { msgWords } from "../forward";
-import type { Msg } from "./lib";
+import { isEvent, type Msg } from "./lib";
 
 /** The two ends of what is picked, by the messages' numbers: start before end, or the same one. */
 export type Ends = { start: number; end: number };
 
 /** Whether a channel's message may be picked: one drawn with its menu (copyable.tsx, act), not
- *  Iridium's own lines, an error or an ask; an agent's only with words, files or a forward. */
+ *  an event, an error or an ask; an agent's only with words, files or a forward. */
 export function pickable(m: Msg): boolean {
-  if (m.author.kind === "iridium" || m.kind === "error" || m.kind === "ask") return false;
+  if (isEvent(m) || m.kind === "error" || m.kind === "ask") return false;
   if (m.author.kind !== "agent") return true;
   const w = msgWords(m);
   return !!w.words.trim() || m.files.length > 0 || w.forwards.length > 0;

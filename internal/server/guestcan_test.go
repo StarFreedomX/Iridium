@@ -41,7 +41,7 @@ func TestGuestStopsTurn(t *testing.T) {
 	if code, raw := w.do('B', "POST", "/v1/internal/sessions/"+w.helperA+"/interrupt", nil, ""); code != 200 {
 		t.Fatalf("stopping it: %d %s", code, raw)
 	}
-	l.waitSaid("socket", w.a, "system", "@"+nick+" 已被 guest 停止")
+	l.waitSaid("socket", w.a, "event:", "@"+nick+" 已被 guest 停止")
 }
 
 // A guest adds a new agent to its channel, in the channel's folder; names it, sets what wakes it,

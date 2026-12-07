@@ -61,9 +61,7 @@ type Server struct {
 	probeWait time.Duration
 
 	cfg config.Config
-	// owner: the owner's login (owner.go).
-	owner ownerOf
-	m     *session.Manager // this Iridium's own: its list, its agents, what is no one session's
+	m *session.Manager // this Iridium's own: its list, its agents, what is no one session's
 	// ss: every operation on one session, wherever it is (internal/sessions): far, which says
 	// where; feed, this Iridium's sessions' notices for the Iridiums it runs sessions for.
 	ss         sessions.Sessions
@@ -287,10 +285,6 @@ func New(cfg config.Config, m *session.Manager, h *hub.Hub, logf func(string, ..
 	go s.relay.Missed(lctx)
 	s.wireNeeds()
 	if err := s.openGate(); err != nil {
-		s.initErr = err
-		return s
-	}
-	if err := s.ensureOwner(); err != nil {
 		s.initErr = err
 		return s
 	}
@@ -797,7 +791,9 @@ func (s *Server) markStopped(c caller, id string) bool {
 	if st, err := s.ss.State(id); err != nil || st.Status == api.StatusIdle {
 		return false
 	}
-	s.relay.MarkStopped(id, stopperName(s, c.session, c))
+	by := s.actorOf(c)
+	by.Name = stopperName(s, c.session, c)
+	s.relay.MarkStopped(id, by)
 	return true
 }
 
@@ -940,6 +936,8 @@ func (s *Server) error(w http.ResponseWriter, err error) {
 		fail(w, http.StatusGatewayTimeout, "the agent did not answer in time")
 	case errors.Is(err, errBypassMode):
 		refuse(w, http.StatusForbidden, "bypass_mode", err.Error())
+	case errors.Is(err, errLoginNeeded):
+		refuse(w, http.StatusForbidden, "login_needed", err.Error())
 	case access.IsDenied(err):
 		refuse(w, http.StatusForbidden, "no_permission", err.Error())
 	case errors.Is(err, session.ErrBadRequest):
