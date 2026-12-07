@@ -7,7 +7,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "../api/query";
 import type { Device, Session, SessionState as LiveSession } from "../api/types.gen";
 import { firstScreen, fresh, stateAhead, type Chat, type Draft as Drafted } from "../chats";
-import { LOCAL_ME, useMe, useWhoList, useWorkspaces } from "../data";
+import { NO_ME, useMe, useWhoList, useWorkspaces } from "../data";
 import { useList, useSession } from "../store";
 import { drafts, opened } from "../stream";
 import { Activity } from "./atwork";
@@ -97,7 +97,7 @@ export type Rec = ReturnType<typeof useRecord>;
 export function RecordBody({ id, r, asGiven, plain, left, top, bottom, onJump }: { id: string; r: Rec & { s: LiveSession }; asGiven?: boolean; plain?: boolean; left?: boolean; top: number; bottom: number; onJump: (id: string) => void }) {
   const { s, row, list, log, chat, changed, busy, given } = r;
   const me = useMe().data;
-  const self = me ?? LOCAL_ME;
+  const self = me ?? NO_ME;
   const terminals = useWhoList();
   const workspaces = useWorkspaces().data;
   const scroller = useRef<HTMLDivElement>(null);

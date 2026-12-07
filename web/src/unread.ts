@@ -242,7 +242,7 @@ export function watchUnread(here: () => Here = page, read: (id: string, seq: num
     }
     if (any) changed();
   };
-  const take = (list: Session[], me: Pick<Me, "id"> = { id: "local" }) => {
+  const take = (list: Session[], me: Pick<Me, "id"> = { id: "" }) => {
     const h = here();
     const by = new Map(list.map((s) => [s.id, s]));
     const byHand = hand();

@@ -70,12 +70,12 @@ export function hideTerm(): void {
 export const useShownTerm = () => useSyncExternalStore(hear, () => shown);
 
 /** Whether who looks (me) may open a shell at app a's computer: Iridium's own, one who manages;
- *  another, its owner (or the host), while it is connected with command lines on. Not Windows:
+ *  another, its owner (or this machine's own way in), while it is connected with command lines on. Not Windows:
  *  no terminal opens there (docs/term.md). */
 export function mayShell(a: App, me?: Me | null): boolean {
-  if (a.host) return !!me && (!!me.host || (!!me.web && !me.guest));
+  if (a.host) return !!me && (!!me.local || !!me.web) && !me.guest; // data.ts manages
   const m = a.computer;
-  return !!m?.shell && a.online && m.os !== "windows" && (!!me?.host || (!!me?.login && a.owner?.id === me.login));
+  return !!m?.shell && a.online && m.os !== "windows" && (!!me?.local || (!!me?.login && a.owner?.id === me.login));
 }
 
 /** A new shell at computer ("": Iridium's own), opened in the window, in folder cwd (none: the

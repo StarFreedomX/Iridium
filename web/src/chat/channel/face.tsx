@@ -6,7 +6,8 @@ import type { Agent } from "../../api/types.gen";
 import { useApps } from "../../data";
 import { useCarried } from "../../store";
 import { opened } from "../../stream";
-import { Avatar, cn, isHost, Logo } from "../../ui";
+import { Avatar, cn, Logo } from "../../ui";
+import { isSystem } from "./lib";
 
 // The pictures that have come to this page: a face drawn anew (a
 // row of the sidebar as a folder is opened or shut) is its picture at once, not the logo for a
@@ -151,7 +152,7 @@ export function MemberFace({ member, name, agent, size }: { member: string; name
   const i = member.indexOf("/");
   const login = d?.logins.find((l) => l.app === member.slice(0, i) && l.id === member.slice(i + 1));
   const app = d?.apps.find((a) => a.id === member.slice(0, i));
-  return <Avatar src={login ? login.avatar : app?.avatar} name={name || login?.name || app?.name || member} size={size} host={isHost(member) || !!app?.host} />;
+  return <Avatar src={login ? login.avatar : app?.avatar} name={name || login?.name || app?.name || member} size={size} host={isSystem(member) || !!app?.host} />;
 }
 
 /** A channel of several agents with no face of its own (kumo's channels: the user, 2026-11-16):

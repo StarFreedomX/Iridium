@@ -14,7 +14,7 @@ import { Popover } from "@base-ui/react/popover";
 import { api, ApiError, sat } from "../../api/client";
 import type { Ask, Block, ChannelReads, Reader, SessionState as LiveSession, Session } from "../../api/types.gen";
 import { commandDone, firstScreen, fresh, freshState, isWhole, QUEUE_LAG, stateAhead, type Sent } from "../../chats";
-import { LOCAL_ME, useApps, useMe, useManages, useWhoList, useWorkspaces } from "../../data";
+import { NO_ME, useApps, useMe, useManages, useWhoList, useWorkspaces } from "../../data";
 import { t, useLang } from "../../i18n";
 import { motion, pushIn, pushing } from "../../motion";
 import { openUsage, type UsageAt } from "../../route";
@@ -119,7 +119,7 @@ export function ChannelPage({ id, sheet = 0, bar, record }: { id: string; sheet?
   const [, redraw] = useState(0);
   const changed = () => redraw((n) => n + 1);
   const me = useMe().data;
-  const self = me ?? LOCAL_ME;
+  const self = me ?? NO_ME;
   const terminals = useWhoList();
   const workspaces = useWorkspaces().data;
   const confirms = useConfirms();
@@ -317,7 +317,7 @@ export function ChannelPage({ id, sheet = 0, bar, record }: { id: string; sheet?
   const who = personWho(self, terminals, list ?? [], workspaces ?? [], s);
   const whoNow = useRef(who);
   whoNow.current = who;
-  const mine = useMemo(() => (a: Person) => whoNow.current(a).mine, [self.id, self.host, terminals]);
+  const mine = useMemo(() => (a: Person) => whoNow.current(a).mine, [self.id, self.owner, terminals]);
   // The conversation, as the log gives it (log.ts, rows.ts): its rows in order, under their heads.
   const groups = log.groups(mine);
   const hidden = useMemo(() => doneBefore(log.msgs), [log.msgs]);
@@ -732,8 +732,8 @@ export function personWho(self: Parameters<typeof sourceOf>[2], terminals: Param
     const src = withDevice(sourceOf(m.name, m.id, self, terminals, list, workspaces, of), m.device);
     // A letter (from another session's ir, or a plugin/peer) is never yours.
     if (src.kind === "letter") return { who: src, mine: false };
-    // The machine's own words (typed at its terminal, sent with its ir) are the host's.
-    const mine = m.id === self.id || (!!self.host && (m.id === "local" || (src.kind === "you" && !!src.local)));
+    // By the login's id; the machine's own before the owner (2026-12-06, "local") are the owner's.
+    const mine = !!self.id && (m.id === self.id || (!!self.owner && m.id === "local"));
     if (src.kind === "you") return { who: src, mine };
     const known = terminals.find((x) => x.id === m.id);
     return { who: yours(known ? { ...known, name: m.name || known.name, ...(m.device ? { device: m.device } : {}) } : { id: m.id, name: m.name, device: m.device ?? "none" }), mine };
@@ -762,8 +762,7 @@ export function AgentBars({ a, st }: { a: AgentRow; st?: LiveSession }) {
 export const SHOW_READS: boolean = false;
 
 export function ReadMarks({ readers, agents }: { readers: Reader[]; agents: AgentRow[] }) {
-  // The host's login is Iridium on the page, never 主机 (docs/前端设计规范.md "称呼").
-  const nameOf = (r: Reader) => r.nick || (r.member === "local" || r.member.startsWith("local/") ? "Iridium" : r.name) || r.member;
+  const nameOf = (r: Reader) => r.nick || r.name || r.member;
   const names = readers.map(nameOf).join(t("channel.event.sep"));
   // Each its own face (an agent's, a login's avatar), as beside what it says.
   const face = (r: Reader, size: number) => <MemberFace member={r.member} name={nameOf(r)} agent={r.agent ?? agents.find((x) => x.member === r.member)?.agent} size={size} />;

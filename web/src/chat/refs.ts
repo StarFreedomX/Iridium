@@ -1,36 +1,39 @@
 // Two readings of what a chat shows, pure for tests: who a message of the user's is from (plan
 // "消息来源"), and the files a reply names (plan "网页": `![](路径)`, `[名](路径)` and absolute paths
 // in inline code).
-import type { Agent, Device, Session } from "../api/types.gen";
+import { type Agent, type Device, type Session, SourceIridium } from "../api/types.gen";
 import { isHostName, splitPlace } from "../places";
 import { titleOf } from "../ui";
 
 /** A user block's source as the page draws it (QQ-like: a face, a name, a badge on the face):
  *  your words (typed here, on another panel, or in a terminal: that terminal's name, avatar and
  *  device), a letter (from another session's ir: its agent and session; from a plugin or peer), or
- *  Iridium's own line. local: 本机 (the machine's terminal, or this page with no gate). */
+ *  Iridium's own line. system: a relay of Iridium's (docs/node.md "系统"), its mark under its tag,
+ *  no device. */
 export type Source =
-  | { kind: "you"; name: string; avatar?: string; device: Device; local?: boolean }
+  | { kind: "you"; name: string; avatar?: string; device: Device; system?: boolean }
   | { kind: "letter"; name: string; avatar?: string; channel: boolean; type?: string; agent?: Agent; session?: string; workflow?: boolean; where?: string }
   | { kind: "iridium" };
 
-/** What sourceOf needs to know of who sent a message: an app, a login of ir_web (web), or the host. */
-export type Who = { id: string; name: string; avatar?: string; device?: Device; host?: boolean; named?: boolean; web?: boolean; type?: string };
+/** What sourceOf needs to know of who sent a message: an app (host: the node's row, this Iridium),
+ *  or a login of ir_web (web; owner: the owner's, docs/node.md "所有者"). */
+export type Who = { id: string; name: string; avatar?: string; device?: Device; host?: boolean; owner?: boolean; web?: boolean; type?: string };
 
-const HOST: Who = { id: "local", name: "Iridium", host: true };
-
-/** Your words from terminal x. The host is drawn as Iridium (local) unless it has a name and face
- *  of its own (named: the desktop app's user, kumo 2026-11-22). */
-export const yours = (x: Who): Extract<Source, { kind: "you" }> => ({ kind: "you", name: x.name, avatar: x.avatar, device: x.device ?? "computer", ...(x.host && !x.named ? { local: true } : {}) });
+/** Your words from terminal x. */
+export const yours = (x: Who): Extract<Source, { kind: "you" }> => ({ kind: "you", name: x.name, avatar: x.avatar, device: x.device ?? "computer" });
+/** A relay of Iridium's under name: its mark, no device. */
+const relay = (name: string): Extract<Source, { kind: "you" }> => ({ kind: "you", name, device: "none", system: true });
 
 /** Who wrote a message: from, the tag Iridium wrote it with, and terminal, the sending terminal's ID
- *  (Block.from, fromTerminal). me: this panel ("local" with no gate). An agent's ir from another
- *  session is tagged "ir:<session>"; a block with no tag was typed in the agent's own terminal, on
- *  the machine (本机) — except in a subagent, where it is its parent's prompt (of: the session shown,
- *  whose workspace a sender's name leaves out). */
+ *  (Block.from, fromTerminal). me: the one looking. An agent's ir from another session is tagged
+ *  "ir:<session>"; Iridium's own (SourceIridium) has its relays tagged (Iridium, "@<agent>"), its
+ *  own line none; a block with no tag was typed in the agent's own terminal, on the machine: the
+ *  owner's (docs/node.md "所有者") — except in a subagent, where it is its parent's prompt (of: the
+ *  session shown, whose workspace a sender's name leaves out). */
 export function sourceOf(from: string | undefined, terminal: string | undefined, me: Who, terminals: Who[], sessions: Session[], workspaces: { id: number; name: string }[] = [], of?: Pick<Session, "subagent" | "parent" | "workflow" | "workspace">): Source {
   const here = of ? (of.workspace ?? 0) : undefined; // 0: 未归类 (the field left out)
-  // Iridium's own words by their terminal: the host's have the tag Iridium too.
+  // Iridium's own: its line, or a relay under its tag. Before 0.2.115 its line was "Iridium" twice.
+  if (terminal === SourceIridium) return from ? relay(from) : { kind: "iridium" };
   if (from === "Iridium" && terminal === "Iridium") return { kind: "iridium" };
   // A subagent's prompt is written by the session that started it (an Agent tool call, a workflow).
   if (!from && of?.subagent) {
@@ -47,23 +50,28 @@ export function sourceOf(from: string | undefined, terminal: string | undefined,
     if (!s) return { kind: "letter", name: id.slice(0, 8), channel: false };
     return { kind: "letter", name: senderName(s, workspaces, here), channel: false, ...(s.agent ? { agent: s.agent } : {}), session: s.id, where: s.cwd };
   }
-  const local = terminals.find((x) => x.host) ?? (me.host ? me : HOST);
-  if (!from) return yours(local);
-  if ((terminal ?? "") === me.id) return yours(me);
+  // The machine's own: the owner's login; not known (a guest's page), Iridium's mark.
+  const owner = terminals.find((x) => x.owner) ?? (me.owner ? me : undefined);
+  const owners = () => (owner ? yours(owner.id === me.id ? me : owner) : relay("Iridium"));
+  if (!from) return owners();
+  if (me.id && (terminal ?? "") === me.id) return yours(me);
+  // Old rows: the host's terminal "local", its relays tagged Iridium or "@<agent>".
+  if (terminal === "local") return from === "Iridium" || from.startsWith("@") ? relay(from) : owners();
   // By ID; by name only without one (a name is unique only in its scope: ir_web's logins first).
   const named = terminals.filter((x) => x.name.toLowerCase() === from.toLowerCase());
-  const e = terminal ? terminals.find((x) => x.id === terminal) : (named.find((x) => x.web || x.host) ?? named[0]);
-  if (e?.id === me.id) return yours(me);
-  // Another login of ir_web, or the host (its page with no gate, a person's ir): your words too.
-  if (e?.web || e?.host) return yours(e);
-  if (!e && (terminal === "local" || from === "Iridium" || from === "主机" || from === "本机")) return yours(local);
+  const e = terminal ? terminals.find((x) => x.id === terminal) : (named.find((x) => x.web) ?? named.find((x) => x.host) ?? named[0]);
+  if (me.id && e?.id === me.id) return yours(me);
+  // The node's row (this machine's ir) is the owner's; another login of ir_web, your words too.
+  if (e?.host) return owners();
+  if (e?.web) return yours(e);
+  if (!e && (from === "Iridium" || from === "主机" || from === "本机")) return owners();
   // A plugin writes "[name·sender]": the plugin's avatar, the whole tag as the name.
   return { kind: "letter", name: from, avatar: e?.avatar, channel: true, ...(e?.type ? { type: e.type } : {}) };
 }
 
 /** src with the device its words were sent from (a browser's passkey's), when it is a person's
  *  and that is known: the badge on the face is that device, not the one the login is on now. */
-export const withDevice = (src: Source, device?: Device): Source => (device && src.kind === "you" && !src.local ? { ...src, device } : src);
+export const withDevice = (src: Source, device?: Device): Source => (device && src.kind === "you" && !src.system ? { ...src, device } : src);
 
 /** A session as the sender of a letter, as the sidebar calls it (the user, 2026-11-06): its given
  *  name, else the opening of its first message, else 新会话. Not its agent: its face is the

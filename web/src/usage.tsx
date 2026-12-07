@@ -23,10 +23,10 @@ import { useQuery } from "./api/query";
 import { ChevronRight, CircleHelp, LoaderCircle, SquareTerminal, UserX, X } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent, type PointerEvent, type ReactNode } from "react";
 import { api, queryClient } from "./api/client";
-import type { Agent, Usage, UsageRow } from "./api/types.gen";
+import { type Agent, SystemID, type Usage, type UsageRow } from "./api/types.gen";
 import { hitRate } from "./chat/meters";
 import { t, useLang } from "./i18n";
-import { LocalMark } from "./me";
+import { SystemMark } from "./me";
 import { motion, reduced } from "./motion";
 import { errText } from "./toast";
 import { hueColor, useHues } from "./hues";
@@ -252,8 +252,8 @@ function who(u: Usage | undefined, id: string): { name: string; mark: (size: num
   const x = u?.terminals[id];
   if (x)
     return {
-      name: x.host && !x.named ? t("me.local") : x.name,
-      mark: (n, tint) => (x.host && !x.named ? <LocalMark size={n} tint={tint} /> : x.type === "iridium" ? <PeerFace src={x.avatar} size={n} /> : <Avatar src={x.avatar} name={x.name} size={n} tint={tint} />),
+      name: x.name,
+      mark: (n, tint) => (x.app === SystemID ? <SystemMark size={n} tint={tint} /> : x.type === "iridium" ? <PeerFace src={x.avatar} size={n} /> : <Avatar src={x.avatar} name={x.name} size={n} tint={tint} />),
     };
   const Icon = id ? UserX : CircleHelp;
   return {

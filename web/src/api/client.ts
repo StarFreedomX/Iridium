@@ -46,6 +46,7 @@ import type {
   SetGuest,
   ComputerGrant,
   SetOwner,
+  SetOwnerLogin,
   Computer,
   Apps,
   UpdateState,
@@ -118,8 +119,8 @@ function login() {
   void import("../device/forget").then((m) => m.forget()).finally(() => location.assign(next));
 }
 
-/** Who the page speaks as in Satori (docs/satori.md): ir_web and one of its logins, or the host's
- *  page as local/local. Set once /me answers; until then Iridium's own routes go without them. */
+/** Who the page speaks as in Satori (docs/satori.md): ir_web and one of its logins (this machine's
+ *  own page as the owner's). Set once /me answers; until then Iridium's own routes go without them. */
 const who = { platform: "", user: "" };
 export function speakAs(platform: string, user: string) {
   who.platform = platform;
@@ -597,6 +598,8 @@ export const api = {
   grantMachine: (id: string, g: ComputerGrant) => write<Computer>("POST", `/v1/internal/computers/${enc(id)}/grant`, g satisfies ComputerGrant),
   /** PUT /v1/internal/apps/{id}/owner: computer id is the caller's (or o.login's), or nobody's (o.clear). */
   setOwner: (id: string, o: SetOwner) => write<{ ok: boolean }>("PUT", `/v1/internal/apps/${enc(id)}/owner`, o satisfies SetOwner),
+  /** PUT /v1/internal/owner: the owner is login from now on (docs/node.md "所有者"); only the owner. */
+  setOwnerLogin: (login: string) => write<SetOwnerLogin>("PUT", "/v1/internal/owner", { login } satisfies SetOwnerLogin),
   /** A login of 网页's passkeys, one per device (docs/web.md "通行密钥"). */
   passkeys: (login: string) => get<Passkeys>(`/v1/internal/apps/ir_web/logins/${enc(login)}/passkeys`),
   /** Binding a passkey on this device: navigator.credentials.create's options, then its answer. */

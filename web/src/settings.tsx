@@ -98,7 +98,7 @@ export function SettingsPage({ theme, setTheme, initial = "main", shown = true }
           {nav(t("cache.title"), () => go({ name: "cache" }), <CacheTotal />, cacheAhead)}
           <InstallItem />
           <UpdateItem manages={manages} shown={shown} />
-          {me && !me.host && <SignOut />}
+          {me && !me.local && <SignOut />}
         </div>
       </div>
     </div>

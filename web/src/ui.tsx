@@ -637,9 +637,6 @@ const TYPE_MARKS: Record<string, [LucideIcon, Parameters<typeof t>[0]]> = {
 };
 export const typeMark = (type?: string) => (type ? TYPE_MARKS[type] : undefined);
 
-/** Whether a channel's member ("<app>/<login>", "<app>/*") or a Satori user id is the host's. */
-export const isHost = (member: string) => member === "local" || member.startsWith("local/");
-
 /** An app's or login's avatar (host: Iridium's mark), or its initial on a disc (tinted, when given a colour); an app
  *  carries its type's mark on the corner (type), or another mark (badge: a device, Monitor, Smartphone). */
 export function Avatar({ src, name, size = 20, type, badge, badgeSize, badgeLabel, tint, over, className, host, pattern }: { src?: string; name?: string; size?: number; type?: string; badge?: LucideIcon; badgeSize?: number; badgeLabel?: string; tint?: string; over?: ReactNode; className?: string; host?: boolean; pattern?: string }) {

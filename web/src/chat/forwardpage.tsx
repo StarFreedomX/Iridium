@@ -13,6 +13,7 @@ import { t, useLang } from "../i18n";
 import { useListRow } from "../store";
 import { IconKey, ServerFace } from "../ui";
 import { Face as ChannelFace, MemberFace } from "./channel/face";
+import { isSystem } from "./channel/lib";
 import type { FileRef } from "../api/types.gen";
 import { ForwardCard, ForwardHead, type FwdAt } from "./forwardcard";
 import { forwardCount, type Fwd, type FwdMsg } from "./forward";
@@ -68,7 +69,7 @@ function ForwardMsg({ m, open, at }: { m: FwdMsg; open: (f: Fwd) => void; at?: F
     .filter(({ x, f }) => !(session && f && x.link))
     .map(({ x, f }) => (f && at ? <Attached key={x.ref} session={at.session} f={f} /> : <span key={x.ref} className="text-sm text-ink-3">[{x.name}]</span>));
   // A person's: its face and its bubble, its files' names in its words.
-  if (!session && m.user !== "iridium" && !m.user.startsWith("script:")) {
+  if (!session && !isSystem(m.user) && !m.user.startsWith("script:")) {
     const i = m.user.indexOf("/");
     const login = d?.logins.find((l) => (i < 0 ? l.id === m.user : l.app === m.user.slice(0, i) && l.id === m.user.slice(i + 1)));
     return (

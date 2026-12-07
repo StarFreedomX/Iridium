@@ -140,12 +140,12 @@ export function TopRight({ id }: { id: string }) {
   const plusAhead = { onPointerEnter: () => (ahead(), intend()), onPointerDown: () => (ahead(), intend()), onFocus: () => (ahead(), intend()) };
   const keyAhead = useAhead(ahead, [id, kinds.join(" "), members?.members.length, apps?.logins.length]);
   // Who is looking, the one looking counted in from the first draw (kumo, 2026-11-26): as the page
-  // comes back its own viewing is not told yet, the key not the bare icon meanwhile. Not the
-  // host's own page: it is no one looking (server viewing).
+  // comes back its own viewing is not told yet, the key not the bare icon meanwhile. The owner's
+  // too, this machine's own page as well (docs/node.md "所有者").
   const told = useCarried<Viewer[]>(`viewers:${id}`) ?? [];
   const meRow = useMe().data;
   const mine = members?.me;
-  const viewers = mine && meRow && !meRow.host && !mine.startsWith("local/") && carries(`viewers:${id}`) && !told.some((v) => v.member === mine) ? [{ member: mine, name: meRow.name, pages: 1, since: Date.now() }, ...told] : told;
+  const viewers = mine && meRow && carries(`viewers:${id}`) && !told.some((v) => v.member === mine) ? [{ member: mine, name: meRow.name, pages: 1, since: Date.now() }, ...told] : told;
   // What an agent's menu asks with from the list (清空, 移出, 注入记录): the cards the face's
   // menu asks with, under the members' key.
   const key = useRef<HTMLButtonElement>(null);

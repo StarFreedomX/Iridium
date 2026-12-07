@@ -1,19 +1,18 @@
 // This terminal's own, at the top of the 终端 panel (settings.tsx): its avatar (upload, cropped
 // round, stored at 128px by the gate), its name to change, today's tokens, the device it runs on
-// (its messages' badge), all in one line. Local-only with no Passkey it is 本机, which has
-// nothing to rename. Comes with the panel, not the first screen.
+// (its messages' badge), all in one line. This machine's own page is the owner's login, drawn and
+// renamed as it. Comes with the panel, not the first screen.
 import { Slider } from "@base-ui/react/slider";
 import { useQueryClient } from "@tanstack/react-query";
 import { EyeOff, Laptop, Monitor, PencilLine, Smartphone } from "lucide-react";
 import { useRef, useState, type ReactNode } from "react";
 import { ApiError, api } from "./api/client";
 import { type Device, type Me } from "./api/types.gen";
-import { LOCAL_ME, useMe } from "./data";
+import { NO_ME, useMe } from "./data";
 import { t } from "./i18n";
 import { FaceGlow } from "./glow";
-import { LocalMark } from "./me";
 import { errText, toast } from "./toast";
-import { Avatar, AvatarKey, cn, FaceChangeOver, IconKey, Tip, tokens } from "./ui";
+import { Avatar, AvatarKey, cn, IconKey, Tip, tokens } from "./ui";
 
 /** The devices a terminal may say it runs on, in the picker's order; none: no badge shown. */
 const DEVICES = ["computer", "laptop", "phone", "none"] as const satisfies readonly Device[];
@@ -36,11 +35,11 @@ const nameError = (e: unknown) => {
 /** Its profile saved: the name or the avatar; false if it failed (said in a toast). */
 function useSave() {
   const qc = useQueryClient();
-  const me: Me = useMe().data ?? LOCAL_ME;
+  const me: Me = useMe().data ?? NO_ME;
   return async (p: { name?: string; avatar?: Blob }) => {
     try {
       const next = await api.profile(p);
-      qc.setQueryData(["me"], { ...me, name: next.name, avatar: next.avatar, ...(me.host ? { named: true } : {}) } satisfies Me);
+      qc.setQueryData(["me"], { ...me, name: next.name, avatar: next.avatar } satisfies Me);
       void qc.invalidateQueries({ queryKey: ["apps"] });
       return true;
     } catch (e) {
@@ -52,16 +51,13 @@ function useSave() {
 
 /** Its avatar, name and today's tokens. onPicture: a picture chosen for the avatar, to be cropped. */
 export function Profile({ onPicture }: { onPicture: (url: string) => void }) {
-  const me: Me = useMe().data ?? LOCAL_ME;
-  // The host as Iridium till it has a name and face of its own (Me.named); either way it may
-  // take one, as a login does (kumo, 2026-11-22).
-  const local = me.host && !me.named;
-  const name = local ? t("me.local") : me.name;
+  const me: Me = useMe().data ?? NO_ME;
+  const name = me.name;
   const save = useSave();
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(me.name);
   const file = useRef<HTMLInputElement>(null);
-  const glow = local ? <LocalMark size={20} /> : <Avatar src={me.avatar} name={name} size={20} pattern={me.id} />;
+  const glow = <Avatar src={me.avatar} name={name} size={20} pattern={me.id} />;
   return (
     <div className="flex flex-col">
       {/* A band over it, the face blurred and spread across, as a member's card has (kumo,
@@ -82,17 +78,8 @@ export function Profile({ onPicture }: { onPicture: (url: string) => void }) {
       />
       {/* The face: a press changes it. On its corner the device it runs on, a key of its own: a
           press goes on to the next (the user, 2026-11-08). */}
-      <span className={cn("relative -mt-8 grid shrink-0 self-start bg-paper p-0.75 shadow-[0_1px_3px_var(--edge)]", local ? "rounded-[30%]" : "rounded-full")}>
-        {local ? (
-          <Tip label={t("me.avatar")}>
-            <button type="button" aria-label={t("me.avatar")} onClick={() => file.current?.click()} className="group g-press relative grid shrink-0 rounded-full">
-              <LocalMark size={52} />
-              <FaceChangeOver size={52} />
-            </button>
-          </Tip>
-        ) : (
-          <AvatarKey label={t("me.avatar")} onClick={() => file.current?.click()} src={me.avatar} name={name} size={52} pattern={me.id} />
-        )}
+      <span className="relative -mt-8 grid shrink-0 self-start rounded-full bg-paper p-0.75 shadow-[0_1px_3px_var(--edge)]">
+        <AvatarKey label={t("me.avatar")} onClick={() => file.current?.click()} src={me.avatar} name={name} size={52} pattern={me.id} />
         <DeviceKey />
       </span>
       <div className="flex items-center gap-3 py-1">
@@ -117,11 +104,11 @@ export function Profile({ onPicture }: { onPicture: (url: string) => void }) {
       ) : (
         <span className="min-w-0 flex-1">
           <span className="block truncate text-base font-semibold">{name}</span>
-          <span className="block truncate text-xs text-ink-3 tabular-nums">{local ? t("me.localHint") : t("term.today", { n: tokens(me.usedToday) })}</span>
+          <span className="block truncate text-xs text-ink-3 tabular-nums">{t("term.today", { n: tokens(me.usedToday) })}</span>
         </span>
       )}
       {!editing && (
-        <IconKey label={t("me.rename")} onClick={() => (setDraft(local ? "" : me.name), setEditing(true))} className="size-7">
+        <IconKey label={t("me.rename")} onClick={() => (setDraft(me.name), setEditing(true))} className="size-7">
           <PencilLine size={15} />
         </IconKey>
       )}
@@ -136,7 +123,7 @@ export function Profile({ onPicture }: { onPicture: (url: string) => void }) {
  *  user, 2026-11-12). */
 function DeviceKey() {
   const qc = useQueryClient();
-  const me: Me = useMe().data ?? LOCAL_ME;
+  const me: Me = useMe().data ?? NO_ME;
   const device: Device = me.device ?? "computer";
   const next = DEVICES[(DEVICES.indexOf(device) + 1) % DEVICES.length]!;
   const set = async (d: Device) => {

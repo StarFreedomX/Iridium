@@ -710,8 +710,6 @@ export const en: Dict = {
   "jump.adopting": "Pulling in",
   "err.adopt": "Pull failed",
 
-  "me.local": "Iridium",
-  "me.localHint": "On the Iridium machine only, not public",
   "me.localOnly": "Iridium has no profile to change",
   "me.avatar": "Change avatar",
   "me.rename": "Rename",
@@ -1131,6 +1129,9 @@ export const en: Dict = {
   "manage.joined": "Joined",
   "manage.leave": "Remove",
   "manage.leaveSure": "Confirm removal",
+  "manage.ownerMark": "Owner",
+  "manage.makeOwner": "Make owner",
+  "manage.makeOwnerSure": "Confirm make owner",
   "need.appToken": "A new TOKEN for {name}",
   "need.appSecret": "TOKEN stored as",
   "manage.endpoint": "Address",

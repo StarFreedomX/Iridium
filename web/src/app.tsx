@@ -19,7 +19,7 @@ import { firstScreen, watchTurns } from "./chats";
 import { NewHere } from "./create";
 import { onCreateAt, type BrowseAt } from "./places";
 import { listFromDevice } from "./device/first";
-import { agentsQ, LOCAL_ME, manages, type Me, selfQ, useApps, useGuestFollow, useHome, useMe, useSettings, useUpdate, useWorkspaces } from "./data";
+import { agentsQ, manages, NO_ME, type Me, selfQ, useApps, useGuestFollow, useHome, useMe, useSettings, useUpdate, useWorkspaces } from "./data";
 import { FileWindow } from "./file-window";
 import { FileBrowserHandle, FileBrowserTrigger, loadFileBrowser } from "./filebrowser-trigger";
 import { t, useLang } from "./i18n";
@@ -136,9 +136,9 @@ const loadPanels = () => {
   for (const p of [SettingsPage, ManagePage, CachePage, UsagePage, Jump]) void p.load().catch(() => {});
   void queryClient.prefetchQuery(agentsQ);
   void queryClient.prefetchQuery({ ...selfQ, staleTime: 30_000 });
-  // The credentials' rows too: their page slid in empty and filled after. The host's alone
-  // (docs/api.md "身份": GET secrets).
-  if (queryClient.getQueryData<Me>(["me"])?.host) void queryClient.prefetchQuery({ queryKey: ["secrets"], queryFn: api.secrets, staleTime: 30_000 });
+  // The credentials' rows too: their page slid in empty and filled after. This machine's own way
+  // in alone (docs/api.md "身份": GET secrets).
+  if (queryClient.getQueryData<Me>(["me"])?.local) void queryClient.prefetchQuery({ queryKey: ["secrets"], queryFn: api.secrets, staleTime: 30_000 });
 };
 /** The usage's key pointed at or pressed: its code, and the figures it first draws. */
 const usageAhead = () => (loadPanels(), void import("./usage").then((m) => m.usageAhead()).catch(() => {}));
@@ -285,7 +285,7 @@ export function App() {
     // The list as this device kept it (device/first.ts): no turn is read as ended from it.
     if (!list || listFromDevice()) return;
     // Not those the list leaves out (a group at another machine no one opened): no count for them.
-    unread.current?.take(list.filter((s) => !tree.unlisted.has(s.id)), meNow ?? LOCAL_ME);
+    unread.current?.take(list.filter((s) => !tree.unlisted.has(s.id)), meNow ?? NO_ME);
     tellRail(list.filter((s) => !tree.unlisted.has(s.id)));
     watchTurns(list, turns.current, open);
   }, [list, meNow?.id]);
