@@ -1,8 +1,8 @@
 // The empty channel's hand of cards (kumo, 2026-12-07; docs/前端设计规范.md "空频道"): with no
 // agent in it and nothing said, one line over a hand of this Iridium's roles (roles.tsx), fanned
-// out on a computer; in the portrait layout a deck spread a little across the width, swaying slowly,
-// a card tapped or swiped to brought whole to the front, its neighbours pushed aside (deckAt). A
-// card pressed is picked:
+// out on a computer; in the portrait layout a deck on a strip the finger scrolls, swaying slowly at
+// rest, a card tapped brought whole to the front and toward the middle, its neighbours pushed aside
+// (deck). A card pressed is picked:
 // raised a little where it lies in the fan, drawn in its full colour, ticked; several may be. The
 // composer's send takes them (takePicks): with words, one message.create that brings them in first
 // (docs/satori.md "_data.members"); with none, each invited as the + panel does (inviteOnly). The
@@ -16,7 +16,7 @@
 // others'. Pressed with a pointer, the composer keeps the keys: Enter sends the cards picked.
 import { useQuery } from "../../api/query";
 import { Check, Pencil, Plus } from "lucide-react";
-import { useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type PointerEvent as Pointer } from "react";
+import { useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties } from "react";
 import { api } from "../../api/client";
 import type { Agent, AgentChoices, ChannelMembers, Model, NewMember, Role, Session } from "../../api/types.gen";
 import { queryClient } from "../../api/client";
@@ -174,30 +174,40 @@ function useCards(): Card[] {
   return handOf(roles, kinds, (k) => (few ? asked[AGENTS.indexOf(k)] : undefined), (k) => (info ?? []).find((a) => a.agent === k)?.name || agentName(k));
 }
 
-/** Where card i of all (the + card the last) lies in the phone's deck, w wide, cards cw wide:
- *  x its left, r its turn, y its rise, k its scale, z its stacking. None in front (front null):
- *  spread a little across the width, each a slice of the one after, the whole deck in it. One in
- *  front: it in the middle, whole, over the rest; those before it pushed left, those after it
- *  right, each a sliver of the next (kumo, 2026-12-08). Exported for its test. */
-export function deckAt(i: number, all: number, w: number, cw: number, front: number | null) {
+/** The phone's deck of all cards (the + card the last), cw wide each, on a strip at least w wide
+ *  (kumo, 2026-12-08): track, the strip's width; rest, where it is scrolled to at rest; at(i), card
+ *  i's place: x its left, r its turn, y its rise, z its stacking. At rest (front null): stacked,
+ *  each a slice of the one after, as far apart as fits the width but never closer than a third of
+ *  a card (more cards: a strip wider than the screen, scrolled by the finger), centred. One in
+ *  front: it whole, over the rest, raised; its neighbours pushed aside, the rest as at rest
+ *  behind them, the whole centred again; to, where to scroll to bring it toward the middle. The
+ *  strip is as wide whatever is in front, so a change moves only the cards. Every card its full
+ *  size. Exported for its test. */
+export function deck(all: number, w: number, cw: number, front: number | null) {
   const pad = 16;
-  const step = Math.max(0, Math.min(cw * 0.6, (w - 2 * pad - cw) / Math.max(1, all - 1)));
-  if (front === null) {
-    const x0 = (w - (step * (all - 1) + cw)) / 2;
-    return { x: x0 + i * step, r: (i - (all - 1) / 2) * 1.5, y: 0, k: 1, z: i + 1 };
-  }
-  const mid = (w - cw) / 2;
-  if (i === front) return { x: mid, r: 0, y: 8, k: 1, z: all + 1 };
-  // The neighbours a little more than a third of a card out, the rest behind them, 20 px apart
-  // at most, the farthest at the edge.
-  const push = cw * 0.42;
-  const d = Math.abs(i - front);
-  const left = i < front;
-  const many = left ? front : all - 1 - front;
-  const room = left ? mid - push - pad : w - pad - cw - mid - push;
-  const sliver = many > 1 ? Math.max(0, Math.min(20, room / (many - 1))) : 0;
-  const x = left ? mid - push - (d - 1) * sliver : mid + push + (d - 1) * sliver;
-  return { x, r: left ? -4 : 4, y: 0, k: 0.94, z: all - d };
+  const step = all > 1 ? Math.min(cw * 0.6, Math.max(cw * 0.36, (w - 2 * pad - cw) / (all - 1))) : 0;
+  // A neighbour of the one in front: most of it seen.
+  const apart = Math.max(step, cw * 0.66);
+  const span = (f: number | null) => {
+    if (f === null || all < 2) return step * (all - 1) + cw;
+    const before = f, after = all - 1 - f;
+    return (before ? apart + (before - 1) * step : 0) + (after ? apart + (after - 1) * step : 0) + cw;
+  };
+  let widest = span(null);
+  for (let f = 0; f < all; f++) widest = Math.max(widest, span(f));
+  const track = Math.max(w, widest + 2 * pad);
+  const rest = (track - w) / 2;
+  const x0 = (track - span(front)) / 2;
+  const xs: number[] = [];
+  for (let i = 0; i < all; i++) xs.push(i === 0 ? x0 : xs[i - 1]! + (front !== null && (i === front || i === front + 1) ? apart : step));
+  const mid = (all - 1) / 2;
+  const at = (i: number) => {
+    if (front === null) return { x: xs[i]!, r: Math.max(-5, Math.min(5, (i - mid) * 1.5)), y: 0, z: i + 1 };
+    if (i === front) return { x: xs[i]!, r: 0, y: 8, z: all + 1 };
+    return { x: xs[i]!, r: i < front ? -3 : 3, y: 0, z: all - Math.abs(i - front) };
+  };
+  const to = front === null ? rest : Math.max(0, Math.min(track - w, xs[front]! + cw / 2 - w / 2));
+  return { track, rest, to, at };
 }
 
 /** The hand, over the composer (bottom: its height), while show; it fades as it goes. */
@@ -226,34 +236,32 @@ export function Hand({ channel, show: blank, bottom }: { channel: string; show: 
     setW(el.clientWidth);
     return () => ro.disconnect();
   }, [there]);
-  // The phone's deck: the card brought to the front (tapped, or swiped to), none at first; a
-  // sideways swipe brings the next or the one before, a tap on no card none.
+  // The phone's deck: the card brought to the front by a tap, while any is picked; none (a tap
+  // on no card, none picked) is the deck at rest, which it always comes back to.
   const [focus, setFocus] = useState<number | null>(null);
-  const swipe = useRef<{ x: number; y: number; moved: boolean } | null>(null);
-  const down = (e: Pointer) => void (swipe.current = { x: e.clientX, y: e.clientY, moved: false });
-  const up = (e: Pointer) => {
-    const s = swipe.current;
-    if (!s) return;
-    const dx = e.clientX - s.x;
-    if (Math.abs(dx) > 30 && Math.abs(dx) > Math.abs(e.clientY - s.y)) {
-      s.moved = true;
-      const last = cards.length;
-      setFocus((f) => (dx < 0 ? Math.min(last, f === null ? 0 : f + 1) : Math.max(0, f === null ? last : f - 1)));
-    } else if (e.target === e.currentTarget) setFocus(null);
-  };
+  const strip = useRef<HTMLDivElement>(null);
+  const front = phone && focus !== null && picked.length ? Math.min(focus, cards.length) : null;
+  const laid = deck(cards.length + 1, w, 120, front);
+  // Scrolled to the card in front (toward the middle), or back to the rest's place; at first and
+  // as the width changes, there at once.
+  const first = useRef(true);
+  useLayoutEffect(() => {
+    const el = strip.current;
+    if (!el || !w) return;
+    el.scrollTo({ left: laid.to, behavior: first.current ? "instant" : "smooth" });
+    first.current = false;
+  }, [laid.to, front, w, phone, there]);
   if (!there) return null;
   const n = cards.length; // the + card is the n-th
   const cw = phone ? 120 : 152;
-  // The phone's deck: the card in front, if any (the + card's n).
-  const front = focus === null ? null : Math.min(focus, n);
   // One card's step along the fan: as far apart as fits, never wider than a card less its edge.
   const pitch = Math.max(30, Math.min(cw - 16, (w - cw - 48) / Math.max(1, n)));
   // Each card's turn and drop, by how far it is from the middle (the + card the fan's last).
   const turn = Math.min(5, 36 / Math.max(1, n));
   const at = (i: number): CSSProperties => {
     if (phone) {
-      const p = deckAt(i, n + 1, w, cw, front);
-      return { position: "absolute", left: 0, bottom: 24, zIndex: p.z, "--x": `${p.x}px`, "--r": `${p.r}deg`, "--y": `${-p.y}px`, "--k": p.k } as CSSProperties;
+      const p = laid.at(i);
+      return { position: "absolute", left: 0, bottom: 24, zIndex: p.z, "--x": `${p.x}px`, "--r": `${p.r}deg`, "--y": `${-p.y}px` } as CSSProperties;
     }
     const d = i - n / 2;
     return { "--r": `${d * turn}deg`, "--y": `${d * d * turn * 0.8}px`, marginLeft: i ? pitch - cw : 0 } as CSSProperties;
@@ -262,7 +270,7 @@ export function Hand({ channel, show: blank, bottom }: { channel: string; show: 
     <div
       ref={box}
       onTransitionEnd={(e) => e.target === e.currentTarget && !show && setThere(false)}
-      className={cn("pointer-events-none absolute inset-x-0 top-0 z-1 flex flex-col items-center justify-center pb-[2vh] transition-opacity duration-(--dur-3) ease-(--ease-out)", !show && "opacity-0")}
+      className={cn("pointer-events-none absolute inset-x-0 top-0 z-1 flex flex-col items-center justify-center transition-opacity duration-(--dur-3) ease-(--ease-out)", phone ? "pt-[16vh]" : "pb-[2vh]", !show && "opacity-0")}
       style={{ bottom }}
     >
       {/* Only the I and the r in the page's ink (kumo, 2026-12-07: in every language as written). */}
@@ -270,16 +278,10 @@ export function Hand({ channel, show: blank, bottom }: { channel: string; show: 
         <b className="font-bold text-ink">I</b>nvite any harness, <b className="font-bold text-ink">r</b>un anywhere.
       </p>
       {phone ? (
-        // The deck sways slowly while none is in front (motion.css g-drift); a swipe's press is no tap.
-        <div
-          className="pointer-events-auto relative w-full touch-pan-y"
-          style={{ height: 230 }}
-          onPointerDown={down}
-          onPointerUp={up}
-          onPointerCancel={() => void (swipe.current = null)}
-          onClickCapture={(e) => swipe.current?.moved && (e.stopPropagation(), e.preventDefault(), (swipe.current = null))}
-        >
-          <div className="g-drift pointer-events-none absolute inset-0 *:pointer-events-auto" style={{ "--drift-amp": front === null ? "6px" : "0px" } as CSSProperties}>
+        // A strip the finger scrolls (its own momentum); the deck on it sways slowly at rest
+        // (motion.css g-drift). A tap on no card: the deck at rest again.
+        <div ref={strip} className="no-bar pointer-events-auto w-full overflow-x-auto overflow-y-hidden overscroll-x-contain" style={{ height: 230 }} onClick={(e) => (e.target === e.currentTarget || e.target === e.currentTarget.firstChild) && setFocus(null)}>
+          <div className="g-drift relative h-full" style={{ width: laid.track, "--drift-amp": front === null ? "6px" : "0px" } as CSSProperties}>
             {cards.map((c, i) => (
               <CardKey key={c.key} c={c} hue={hues.get(c.key) ?? 250} on={picked.some((x) => x.key === c.key)} style={at(i)} phone near={() => setNear(c)} press={(as) => show && (setNear(c), setFocus(i), toggle(channel, as))} />
             ))}
@@ -306,9 +308,9 @@ function keysToComposer(ch: string) {
 }
 
 /** The tilt and drop a card has in the fan, raised a little more as it is pointed at or picked;
- *  in the phone's deck also its place along it and its scale, gliding there a long way's time on a
+ *  in the phone's deck also its place along it, gliding there a long way's time on a
  *  spring. */
-const TILT = "[transform:translateX(var(--x,0px))_rotate(var(--r,0deg))_translateY(calc(var(--y,0px)-var(--lift,0px)))_scale(var(--k,1))] transition-[transform,box-shadow,color]";
+const TILT = "[transform:translateX(var(--x,0px))_rotate(var(--r,0deg))_translateY(calc(var(--y,0px)-var(--lift,0px)))] transition-[transform,box-shadow,color]";
 const fanned = (phone: boolean) => cn(TILT, phone ? "duration-(--dur-4) ease-(--ease-spring)" : "duration-(--dur-2) ease-(--ease-out)");
 
 /** A role's card (or a kind's): face, name, what runs it, its persona's first line, on the paper
@@ -347,7 +349,8 @@ function CardKey({ c, hue, on, style, phone, near, press }: { c: Card; hue: numb
         on ? "z-3 shadow-[0_12px_26px_rgba(0,0,0,0.22),0_0_0_0.5px_var(--edge)] [--lift:16px]" : "shadow-[0_3px_10px_rgba(0,0,0,0.12),0_0_0_0.5px_var(--edge)] [--lift:0px] hover:z-2 hover:[--lift:8px]",
       )}
     >
-      <span aria-hidden className="absolute inset-x-0 top-0 h-[42%] transition-[background-color] duration-(--dur-3) ease-(--ease-out)" style={{ backgroundColor: on ? tint : `color-mix(in srgb, ${tint} 22%, var(--paper))` }} />
+      {/* The band ends above the name: the face may cross its edge, the words never (kumo, 2026-12-08). */}
+      <span aria-hidden className={cn("absolute inset-x-0 top-0 transition-[background-color] duration-(--dur-3) ease-(--ease-out)", phone ? "h-13.5" : "h-[42%]")} style={{ backgroundColor: on ? tint : `color-mix(in srgb, ${tint} 22%, var(--paper))` }} />
       <span className={cn("absolute top-3 right-3 grid size-5 place-items-center rounded-full bg-[#fff] text-[#111] transition-opacity duration-(--dur-2)", on ? "opacity-100" : "opacity-0")}>
         <Check size={12} strokeWidth={3} />
       </span>
