@@ -80,7 +80,8 @@ export function PersonMenu({ name, call, at, close }: { name: string; call?: (na
 }
 
 /** A channel's people and apps as an @ names them (peers of its agents): each login among its
- *  people, each app whose all are; no computer (not invited, the owner, 2026-11-14). */
+ *  people, each app whose all are; no computer (not invited, the owner, 2026-11-14). A login of
+ *  this page's own app has no app named beside it (kumo, 2026-12-07: Ir-Web on every row). */
 export function usePeople(members?: ChannelMembers): AgentRow[] {
   const apps = useApps().data;
   return useMemo(() => {
@@ -91,7 +92,7 @@ export function usePeople(members?: ChannelMembers): AgentRow[] {
       const appName = a.web ? t("term.panel") : a.name;
       if (hasApp(ps, a.id)) out.push({ session: "", member: `${a.id}/*`, agent: "" as AgentRow["agent"], nick: appName, name: t("channel.app"), status: "idle", on: [], avatar: a.avatar, person: true });
       for (const l of (apps?.logins ?? []).filter((x) => x.app === a.id)) {
-        if (hasLogin(ps, a.id, l.id)) out.push({ session: "", member: `${a.id}/${l.id}`, agent: "" as AgentRow["agent"], nick: l.name, name: appName, status: "idle", on: [], avatar: l.avatar, person: true });
+        if (hasLogin(ps, a.id, l.id)) out.push({ session: "", member: `${a.id}/${l.id}`, agent: "" as AgentRow["agent"], nick: l.name, name: a.web ? "" : appName, status: "idle", on: [], avatar: l.avatar, person: true });
       }
     }
     return out;
