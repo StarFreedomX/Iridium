@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Session } from "../src/api/types.gen";
 import { hopAt } from "../src/home/climbers";
-import { monotone, walkersOf, waveHue } from "../src/home/home";
+import { monotone, pagesOf, walkersOf, waveHue } from "../src/home/home";
 
 describe("home line", () => {
   it("turns through soft hues, never green", () => {
@@ -85,5 +85,15 @@ describe("the line's curve", () => {
         expect(yy).toBeLessThanOrEqual(hi);
       }
     }
+  });
+});
+
+describe("the phone bar's pages", () => {
+  it("keeps the version on page one at its end, the quota groups first before it, the rest after", () => {
+    // quota A..E (40 each), 文件, 终端, game (30 each), version (50, last); room 230.
+    const w = [40, 40, 40, 40, 40, 30, 30, 30, 50];
+    expect(pagesOf(w, 8, 230)).toEqual([[0, 1, 2, 3, 8], [4, 5, 6, 7]]);
+    expect(pagesOf(w, 8, 150)).toEqual([[0, 1, 8], [2, 3, 4, 5], [6, 7]]);
+    expect(pagesOf([40, 30], -1, 100)).toEqual([[0, 1]]);
   });
 });

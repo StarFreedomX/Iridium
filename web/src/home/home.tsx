@@ -34,7 +34,7 @@ import { usageQ } from "../usage";
 import { Face } from "../chat/channel/face";
 import { MiniBars } from "../chat/meters";
 import { mayShell, openTermAt, termAhead } from "../tty/open";
-import { ArrowUp, SquareTerminal } from "lucide-react";
+import { ArrowUp } from "lucide-react";
 import { PULL } from "../sheet";
 import { useMe } from "../data";
 import { openGame } from "../game/open";
@@ -285,13 +285,40 @@ function Seg({ open, pic, n, nw, name, phone, bare, ahead, big }: { open: () => 
   );
 }
 
-/** The portrait bar's keys right of its list key (kumo, 2026-12-08): as many as fit a page, each
- *  its own width, spread evenly; the rest on the next page, a sideways swipe turning to it with a
- *  snap (the list key stays). Two small dots at the bar's right end say there is another page. A
- *  swipe up still brings the sessions' sheet (sheet.tsx): the pages pan sideways only. */
-function Pager({ items }: { items: { k: string; el: React.ReactNode }[] }) {
+/** A key of the portrait bar's pages: last, kept at the right end of page one. */
+type PagerItem = { k: string; el: React.ReactNode; last?: boolean };
+
+/** The portrait bar's keys right of its list key (kumo, 2026-12-08): page one the key marked last
+ *  at its right end (the version) and, before it, as many of the others in their order as fit
+ *  (the quota's groups first); the rest, in order, on the next pages. A sideways swipe turns the
+ *  page with a snap (the list key stays); small dots centred low under the keys say there is
+ *  more. A swipe up still brings the sessions' sheet (sheet.tsx): the pages pan sideways only. */
+export function pagesOf(widths: number[], last: number, room: number): number[][] {
+  const order = widths.map((_, i) => i).filter((i) => i !== last);
+  const first: number[] = [];
+  let used = last >= 0 ? widths[last]! : 0, i = 0;
+  for (; i < order.length && used + widths[order[i]!]! <= room; i++) ((used += widths[order[i]!]!), first.push(order[i]!));
+  const out = [[...first, ...(last >= 0 ? [last] : [])]];
+  let page: number[] = [];
+  used = 0;
+  for (; i < order.length; i++) {
+    const w = widths[order[i]!]!;
+    if (page.length && used + w > room) ((out.push(page), (page = []), (used = 0)));
+    page.push(order[i]!);
+    used += w;
+  }
+  if (page.length) out.push(page);
+  return out.filter((p) => p.length);
+}
+
+const MIN_GAP = 6;
+
+function Pager({ items }: { items: PagerItem[] }) {
   const box = useRef<HTMLDivElement>(null);
   const [pages, setPages] = useState<number[][]>(() => [items.map((_, i) => i)]);
+  // The gap between keys: page one's, spread to fill it; every page uses it, laid from the left
+  // (kumo, 2026-12-08: later pages neither spread nor centred).
+  const [gap, setGap] = useState(8);
   const [at, setAt] = useState(0);
   const names = items.map((x) => x.k).join();
   const itemsNow = useRef(items);
@@ -300,19 +327,16 @@ function Pager({ items }: { items: { k: string; el: React.ReactNode }[] }) {
     const el = box.current;
     if (!el) return;
     const fit = () => {
-      const room = el.clientWidth - 8;
+      const room = el.clientWidth;
       if (room <= 0) return;
       const width = new Map<string, number>();
       el.querySelectorAll<HTMLElement>("[data-key]").forEach((n) => (ro.observe(n), width.set(n.dataset.key!, n.offsetWidth)));
-      const out: number[][] = [];
-      let page: number[] = [], used = 0;
-      itemsNow.current.forEach((x, i) => {
-        const w = (width.get(x.k) ?? 44) + 6;
-        if (page.length && used + w > room) ((out.push(page), (page = []), (used = 0)));
-        page.push(i);
-        used += w;
-      });
-      if (page.length) out.push(page);
+      const list = itemsNow.current;
+      const ws = list.map((x) => width.get(x.k) ?? 44);
+      // At least MIN_GAP between keys and before the first.
+      const out = pagesOf(ws.map((w) => w + MIN_GAP), list.findIndex((x) => x.last), room - MIN_GAP);
+      const one = out[0] ?? [];
+      setGap(Math.max(MIN_GAP, Math.floor((room - one.reduce((n, i) => n + ws[i]!, 0)) / (one.length + 1))));
       setPages((was) => (JSON.stringify(was) === JSON.stringify(out) ? was : out));
     };
     const ro = new ResizeObserver(fit);
@@ -320,12 +344,16 @@ function Pager({ items }: { items: { k: string; el: React.ReactNode }[] }) {
     fit();
     return () => ro.disconnect();
   }, [names]);
+  // Every item drawn: one not yet on a page (just come) on the last till the pages are worked out.
+  const placed = new Set(pages.flat());
   const shown = pages.map((pg) => pg.filter((i) => items[i])).filter((pg) => pg.length);
+  const loose = items.map((_, i) => i).filter((i) => !placed.has(i));
+  if (loose.length) shown.length ? shown[shown.length - 1]!.push(...loose) : shown.push(loose);
   return (
-    <>
+    <div className="relative flex min-w-0 flex-1">
       <div ref={box} onScroll={(e) => setAt(Math.round(e.currentTarget.scrollLeft / Math.max(1, e.currentTarget.clientWidth)))} className="no-bar flex min-w-0 flex-1 touch-pan-x snap-x snap-mandatory overflow-x-auto overscroll-x-contain">
         {shown.map((pg, p) => (
-          <div key={p} className="flex w-full shrink-0 snap-start items-center justify-evenly px-1">
+          <div key={p} className="flex w-full shrink-0 snap-start items-center" style={{ gap, paddingLeft: gap }}>
             {pg.map((i) => (
               <span key={items[i]!.k} data-key={items[i]!.k} className="flex shrink-0 [&>button]:min-h-11 [&>button]:min-w-11 [&>button]:justify-center [&>button]:before:hidden!">
                 {items[i]!.el}
@@ -335,13 +363,13 @@ function Pager({ items }: { items: { k: string; el: React.ReactNode }[] }) {
         ))}
       </div>
       {shown.length > 1 && (
-        <span aria-hidden className="pointer-events-none absolute right-3 bottom-1 flex gap-1">
+        <span aria-hidden className="pointer-events-none absolute bottom-0.5 left-1/2 flex -translate-x-1/2 gap-1">
           {shown.map((_, p) => (
             <i key={p} className={cn("size-1 rounded-full transition-colors duration-(--dur-2)", p === at ? "bg-ink-3" : "bg-edge")} />
           ))}
         </span>
       )}
-    </>
+    </div>
   );
 }
 
@@ -378,23 +406,38 @@ function VersionKey({ version, phone, big, newer, history }: { version: string; 
  *  every agent, as on an agent member's row, a little larger), every agent at once, no percent. A
  *  group as wide whatever its values; none read yet: "—" as wide as one group. Of an agent's
  *  windows of one span and model, the newest read account's alone (the home route's order). */
-function QuotaGroups({ wins, small, big }: { wins: HomeWindow[] | undefined; small?: boolean; big?: boolean }) {
+/** The windows read by agent, in the agents' order. */
+function quotaByAgent(wins: HomeWindow[] | undefined): [Agent, HomeWindow[]][] {
   const by = new Map<Agent, HomeWindow[]>();
   for (const w of wins ?? []) {
     const l = by.get(w.agent) ?? [];
     if (!l.some((x) => x.group === w.group && (x.model ?? "") === (w.model ?? ""))) l.push(w);
     by.set(w.agent, l);
   }
-  const agents = [...by.keys()].sort((a, b) => AGENTS.indexOf(a) - AGENTS.indexOf(b));
-  const logo = small ? 13 : big ? 17 : 15, width = small ? 22 : big ? 46 : 40, bar = small ? 3 : 4;
-  if (!agents.length) return <span className="text-center font-semibold text-ink-3" style={{ minWidth: logo + width + 6 }}>—</span>;
+  return [...by.entries()].sort(([a], [b]) => AGENTS.indexOf(a) - AGENTS.indexOf(b));
+}
+
+const quotaSize = (small?: boolean, big?: boolean) => ({ logo: small ? 13 : big ? 17 : 15, width: small ? 22 : big ? 46 : 40, bar: small ? 3 : 4 });
+
+/** One agent's group: its logo and its bars. */
+function QuotaGroup({ agent, wins, small, big }: { agent: Agent; wins: HomeWindow[]; small?: boolean; big?: boolean }) {
+  const { logo, width, bar } = quotaSize(small, big);
+  return (
+    <span className="flex items-center gap-1.5">
+      <Logo agent={agent} size={logo} />
+      <MiniBars q={{ agent }} windows={wins} stale={false} width={width} bar={bar} className="shrink-0" />
+    </span>
+  );
+}
+
+function QuotaGroups({ wins, small, big }: { wins: HomeWindow[] | undefined; small?: boolean; big?: boolean }) {
+  const groups = quotaByAgent(wins);
+  const { logo, width } = quotaSize(small, big);
+  if (!groups.length) return <span className="text-center font-semibold text-ink-3" style={{ minWidth: logo + width + 6 }}>—</span>;
   return (
     <span className={cn("flex items-center", small ? "gap-1.5" : "gap-3")}>
-      {agents.map((a) => (
-        <span key={a} className="flex items-center gap-1.5">
-          <Logo agent={a} size={logo} />
-          <MiniBars q={{ agent: a }} windows={by.get(a)!} stale={false} width={width} bar={bar} className="shrink-0" />
-        </span>
+      {groups.map(([a, ws]) => (
+        <QuotaGroup key={a} agent={a} wins={ws} small={small} big={big} />
       ))}
     </span>
   );
@@ -407,14 +450,22 @@ function Pad({ small, big }: { small?: boolean; big?: boolean }) {
   const w = small ? 22 : big ? 30 : 26;
   return (
     <svg viewBox="0 0 26 16" width={w} height={(w * 16) / 26} className="shrink-0" aria-hidden>
-      <path d="M7 1.5h12a6 6 0 0 1 5.6 8.2l-1 2.6a2.8 2.8 0 0 1-4.6.9L16.6 11H9.4l-2.4 2.2a2.8 2.8 0 0 1-4.6-.9l-1-2.6A6 6 0 0 1 7 1.5z" fill="none" stroke="var(--ink)" strokeWidth={1.4} strokeLinejoin="round" />
-      <path d="M7 4.8v4.4M4.8 7h4.4" stroke="var(--ink)" strokeWidth={1.4} strokeLinecap="round" />
+      <path d="M7 1.5h12a6 6 0 0 1 5.6 8.2l-1 2.6a2.8 2.8 0 0 1-4.6.9L16.6 11H9.4l-2.4 2.2a2.8 2.8 0 0 1-4.6-.9l-1-2.6A6 6 0 0 1 7 1.5z" fill="none" strokeWidth={1.4} strokeLinejoin="round" className="stroke-ink-2 transition-[stroke] duration-(--dur-1) group-hover:stroke-ink" />
+      <path d="M7 4.8v4.4M4.8 7h4.4" strokeWidth={1.4} strokeLinecap="round" className="stroke-ink-2 transition-[stroke] duration-(--dur-1) group-hover:stroke-ink" />
       {[[17.6, 7.8], [20.2, 5.4]].map(([cx, cy]) => (
-        <circle key={cx} cx={cx} cy={cy} r={1.25} className="fill-ink transition-[fill,opacity] duration-300 ease-out group-hover:fill-(--wave-a) group-focus-visible:fill-(--wave-a)" />
+        <circle key={cx} cx={cx} cy={cy} r={1.25} className="fill-ink-2 transition-[fill,opacity] duration-300 ease-out group-hover:fill-(--wave-a) group-focus-visible:fill-(--wave-a)" />
       ))}
     </svg>
   );
 }
+
+/** The terminal's picture: a prompt, ">_", drawn as the folder is (its size, stroke and colour), so
+ *  the three keys' pictures read as one set (kumo, 2026-12-08: the boxed glyph was too big). */
+const Prompt = ({ big }: { big?: boolean }) => (
+  <svg viewBox="0 0 24 24" className={cn("fill-none stroke-ink-2 transition-[stroke] duration-(--dur-1) group-hover:stroke-ink", big ? "size-[21px]" : "size-[18px]")} strokeWidth={1.6} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+    <path d="M5 7.5l4.5 4.5L5 16.5M12.5 17h6.5" />
+  </svg>
+);
 
 const Folder = ({ big }: { big?: boolean }) => (
   <svg viewBox="0 0 24 24" className={cn("fill-none stroke-ink-2 transition-[stroke] duration-(--dur-1) group-hover:stroke-ink", big ? "size-[21px]" : "size-[18px]")} strokeWidth={1.6} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
@@ -521,15 +572,18 @@ export function Home({ onList }: { onList?: () => void } = {}) {
   // A computer's capsule full, a size up.
   const big = !portrait && !tight;
   // The keys, each by a name of its own (the portrait bar pages them: Pager).
-  const keyList: { k: string; el: React.ReactNode }[] = [
+  const keyList: PagerItem[] = [
     // 进行中 not drawn for now (kumo, 2026-12-07); its panel (show("run")) stays. 电脑 and 在线 not
     // drawn (kumo, 2026-12-07, 12-08: the people online walk the line); their panel stays.
-    { k: "quota", el: <Seg phone={tight} big={big} open={openQuotaBoard} ahead={quotaBoardAhead} name={t("home.quota")} pic={<QuotaGroups wins={sums?.quota} small={tight} big={big} />} /> },
+    // Portrait: each agent's group a key of its own, so the pages may part them (kumo, 2026-12-08).
+    ...(portrait && quotaByAgent(sums?.quota).length
+      ? quotaByAgent(sums?.quota).map(([a, ws]) => ({ k: `quota:${a}`, el: <Seg phone big={false} open={openQuotaBoard} ahead={quotaBoardAhead} name={`${t("home.quota")} ${agentName(a)}`} pic={<QuotaGroup agent={a} wins={ws} small />} /> }))
+      : [{ k: "quota", el: <Seg phone={tight} big={big} open={openQuotaBoard} ahead={quotaBoardAhead} name={t("home.quota")} pic={<QuotaGroups wins={sums?.quota} small={tight} big={big} />} /> }]),
     ...(!shut ? [{ k: "files", el: <Seg phone={tight} big={big} open={() => createAt({ path: "" })} name={t("home.files")} pic={<Folder big={big} />} /> }] : []),
-    ...(shell ? [{ k: "term", el: <Seg phone={tight} big={big} bare open={() => void openTermAt("")} ahead={termAhead} name={t("tty.title")} pic={<SquareTerminal size={big ? 21 : 18} strokeWidth={1.6} className="text-ink-2 transition-colors duration-(--dur-1) group-hover:text-ink" aria-hidden />} /> }] : []),
+    ...(shell ? [{ k: "term", el: <Seg phone={tight} big={big} bare open={() => void openTermAt("")} ahead={termAhead} name={t("tty.title")} pic={<Prompt big={big} />} /> }] : []),
     { k: "game", el: <Seg phone={tight} big={big} bare open={openGame} name={t("game.open")} pic={<Pad small={tight} big={big} />} /> },
     // The version last, the game before it (kumo, 2026-12-08).
-    { k: "version", el: <VersionKey version={version} phone={tight} big={big} newer={!!up?.available} history={() => show("log")} /> },
+    { k: "version", last: true, el: <VersionKey version={version} phone={tight} big={big} newer={!!up?.available} history={() => show("log")} /> },
   ];
   const keys = keyList.map((x) => <Fragment key={x.k}>{x.el}</Fragment>);
   const bar = portrait ? (
