@@ -28,12 +28,12 @@ import { openQuotaBoard, quotaBoardAhead, useQuota } from "../quota";
 import { openUsage } from "../route";
 import { useCarried, useList } from "../store";
 import { useRoles } from "../roles";
-import { agentName, AGENTS, cn, Logo, PHONE, tokens, useMedia } from "../ui";
+import { agentName, AGENTS, cn, SHELL, SHELL_LINE, Logo, PHONE, tokens, useMedia } from "../ui";
 import { usageQ } from "../usage";
 import { Face } from "../chat/channel/face";
 import { MiniBars } from "../chat/meters";
 import { mayShell, openTermAt, termAhead } from "../tty/open";
-import { SquareTerminal } from "lucide-react";
+import { ListTree, SquareTerminal } from "lucide-react";
 import { useMe } from "../data";
 import { openGame } from "../game/open";
 import { Climbers, type Walker } from "./climbers";
@@ -268,7 +268,10 @@ const FOLDER = (
   </svg>
 );
 
-export function Home() {
+/** onList: the portrait layout's (a phone's, a narrow window's): its sessions' sheet brought out;
+ *  given, the capsule is the pane's foot, where a chat's composer is, that key at its left. */
+export function Home({ onList }: { onList?: () => void } = {}) {
+  const portrait = !!onList;
   useLang();
   const phone = useMedia(PHONE);
   const full = useManages();
@@ -356,7 +359,10 @@ export function Home() {
   }, []);
   const tight = phone || narrow;
   const bar = (
-    <div ref={cap} className={cn("no-bar flex max-w-full items-center overflow-x-auto rounded-full bg-paper shadow-[0_1px_2px_rgba(0,0,0,0.04),0_12px_36px_rgba(0,0,0,0.09),0_0_0_0.5px_var(--edge)]", tight ? "p-1" : "p-1.5")}>
+    <div ref={cap} className={cn("no-bar flex max-w-full items-center overflow-x-auto", portrait ? cn(SHELL, SHELL_LINE, "rest w-full px-1.5") : cn("rounded-full bg-paper shadow-[0_1px_2px_rgba(0,0,0,0.04),0_12px_36px_rgba(0,0,0,0.09),0_0_0_0.5px_var(--edge)]", tight ? "p-1" : "p-1.5"))}>
+      {/* Portrait: the sessions' sheet, from the bar's left end (kumo, 2026-12-08), the rest at its right. */}
+      {onList && <Seg phone bare open={onList} name={t("nav.sidebar")} pic={<ListTree size={19} strokeWidth={1.7} className="text-ink" aria-hidden />} />}
+      {onList && <span className="flex-1" />}
       {/* 进行中 not drawn for now (kumo, 2026-12-07); its panel (show("run")) stays. */}
       <Seg phone={tight} open={openQuotaBoard} ahead={quotaBoardAhead} name={t("home.quota")} pic={<QuotaGroups wins={sums?.quota} small={tight} />} />
       {/* 电脑 and 在线 not drawn (kumo, 2026-12-07, 12-08: the people online walk the line); their
@@ -368,22 +374,37 @@ export function Home() {
     </div>
   );
 
+  const top = waveShown && (
+    <div className="w-full">
+      <div className={cn("mx-auto mb-1 flex items-baseline justify-between", phone ? "w-[88%]" : "w-[min(720px,80%)]")}>
+        <button type="button" onClick={() => openUsage()} className="g-press text-left outline-none">
+          <b className={cn("font-light tracking-[-0.035em] tabular-nums", phone ? "text-4xl" : "text-5xl")}>{tokens(Math.round(shownToday ?? 0))}</b>
+          <small className="ml-2.5 text-[13px] text-ink-4">{t("home.tokensToday")}</small>
+        </button>
+        <small className="text-xs text-ink-4 tabular-nums">{t("home.week", { n: tokens(week) })}</small>
+      </div>
+      <Wave days={days} busy={busyN > 0} walkers={walkers} />
+    </div>
+  );
+
   return (
-    <div ref={root} style={{ "--wave-h": waveHue(Date.now() / 1000).toFixed(2) } as React.CSSProperties} className="flex h-full min-h-0 w-full flex-col items-center justify-center gap-10 overflow-hidden [--wave-a:oklch(0.76_0.08_var(--wave-h))] [--wave-b:oklch(0.82_0.065_calc(var(--wave-h)_+_28))] dark:[--wave-a:oklch(0.78_0.08_var(--wave-h))] dark:[--wave-b:oklch(0.84_0.065_calc(var(--wave-h)_+_28))]">
-      {waveShown && (
-        <div className="w-full">
-          <div className={cn("mx-auto mb-1 flex items-baseline justify-between", phone ? "w-[88%]" : "w-[min(720px,80%)]")}>
-            <button type="button" onClick={() => openUsage()} className="g-press text-left outline-none">
-              <b className={cn("font-light tracking-[-0.035em] tabular-nums", phone ? "text-4xl" : "text-5xl")}>{tokens(Math.round(shownToday ?? 0))}</b>
-              <small className="ml-2.5 text-[13px] text-ink-4">{t("home.tokensToday")}</small>
-            </button>
-            <small className="text-xs text-ink-4 tabular-nums">{t("home.week", { n: tokens(week) })}</small>
+    <div ref={root} style={{ "--wave-h": waveHue(Date.now() / 1000).toFixed(2) } as React.CSSProperties} className={cn("flex h-full min-h-0 w-full flex-col items-center overflow-hidden [--wave-a:oklch(0.76_0.08_var(--wave-h))] [--wave-b:oklch(0.82_0.065_calc(var(--wave-h)_+_28))] dark:[--wave-a:oklch(0.78_0.08_var(--wave-h))] dark:[--wave-b:oklch(0.84_0.065_calc(var(--wave-h)_+_28))]", !portrait && "justify-center gap-10")}>
+      {portrait ? (
+        <>
+          {/* The line and the number in the room above the foot. */}
+          <div className="flex min-h-0 w-full flex-1 flex-col justify-center">{top}</div>
+          {/* The foot as a chat's composer stands: its inset, its box (chat/channel/page.tsx). */}
+          <div className="w-full shrink-0 px-2.5 pb-[max(14px,calc(env(safe-area-inset-bottom)+6px))] sm:px-5">
+            <div className="chat-scope mx-auto max-w-(--chat-w)">{bar}</div>
           </div>
-          <Wave days={days} busy={busyN > 0} walkers={walkers} />
-        </div>
+        </>
+      ) : (
+        <>
+          {top}
+          {/* Room round it for its shadow. */}
+          <div className="-my-4 flex w-full min-w-0 justify-center px-4 py-4">{bar}</div>
+        </>
       )}
-      {/* Room round it for its shadow. */}
-      <div className="-my-4 flex w-full min-w-0 justify-center px-4 py-4">{bar}</div>
       <Dialog.Root open={open !== null} onOpenChange={(o) => !o && setOpen(null)}>
         <FileWindow className={cn("@container", phone ? "h-[min(calc(640px*var(--s)),86dvh)]" : "h-[min(calc(720px*var(--s)),90dvh)] w-[min(calc(560px*var(--s)),94vw)]")}>
           <HomePanel kind={kind} done={() => setOpen(null)} />

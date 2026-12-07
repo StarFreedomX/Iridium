@@ -477,7 +477,7 @@ export function App() {
           {under.name === "chat" ? (
             <ChatPage key={`${under.id}:${under.record ? "r" : "c"}`} id={under.id} record={under.record} sheet={below} onSheet={phone ? onSheet : undefined} onMe={phone || shut ? onMe : undefined} onSide={shut ? onUnshut : undefined} />
           ) : (
-            <Empty below={below} onSheet={phone ? onSheet : undefined} onMe={phone || shut ? onMe : undefined} onSide={shut ? onUnshut : undefined} />
+            <Empty onSheet={phone ? onSheet : undefined} onMe={phone || shut ? onMe : undefined} onSide={shut ? onUnshut : undefined} />
           )}
         </Suspense>
       </FileBrowserHandle.Provider>
@@ -603,13 +603,15 @@ export function App() {
 
 /** The main pane with nothing open: the home page (home/home.tsx; kumo, 2026-12-07: no code
  *  band, no box), under the bar a chat has. */
-function Empty({ below, onSheet, onMe, onSide }: { below: number; onSheet?: () => void; onMe?: () => void; onSide?: () => void }) {
+function Empty({ onSheet, onMe, onSide }: { onSheet?: () => void; onMe?: () => void; onSide?: () => void }) {
   // What ⋯ has with no chat open (kumo, 2026-11-25): the list, the settings, the usage.
   const lead = [...(onSheet ? [{ icon: <ListTree size={15} />, label: t("nav.sidebar"), run: onSheet }] : []), ...(onMe ? [{ icon: <Settings size={15} />, label: t("nav.me"), run: onMe }] : []), { icon: <BarChart3 size={15} />, label: t("usage.title"), run: () => openUsage() }, { icon: <Gauge size={15} />, label: t("quota.title"), run: openQuotaBoard }, allReadItem(), { icon: <Gamepad2 size={15} />, label: t("game.open"), run: openGame }];
   return (
-    <div className="relative flex h-full flex-col pt-12 transition-[padding] duration-(--dur-3) ease-(--ease-out) pointer-coarse:pt-13" style={{ paddingBottom: below }}>
+    // The phone's sheet comes over the home page, which stays where it is (kumo, 2026-12-08: it was
+    // shoved up as the list came); the sheet's foot key at the home's foot (home.tsx onList).
+    <div className="relative flex h-full flex-col pt-12 pointer-coarse:pt-13">
       <Suspense fallback={null}>
-        <Home />
+        <Home onList={onSheet} />
       </Suspense>
       {/* The desktop app's keys where a chat's top bar has them (appkey.tsx); nothing in a browser.
           The strip they are in drags the window. */}
