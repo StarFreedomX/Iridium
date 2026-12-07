@@ -10,11 +10,11 @@
 <meta name="theme-color" content="#121212" media="(prefers-color-scheme: dark)">
 <title>Iridium</title>
 <style>
-:root { color-scheme: light; --bg: #fdfdfd; --fg: #18181b; --track: rgb(0 0 0 / .06); --glow: rgb(24 24 27 / .07); }
+:root { color-scheme: light; --bg: #fdfdfd; --fg: #18181b; --track: rgb(0 0 0 / .06); --glow: rgb(24 24 27 / .07); --run: oklch(.63 .17 150); }
 @media (prefers-color-scheme: dark) {
-  :root:not([data-theme=light]) { color-scheme: dark; --bg: #121212; --fg: #f4f4f5; --track: rgb(255 255 255 / .07); --glow: rgb(244 244 245 / .08); }
+  :root:not([data-theme=light]) { color-scheme: dark; --bg: #121212; --fg: #f4f4f5; --track: rgb(255 255 255 / .07); --glow: rgb(244 244 245 / .08); --run: oklch(.72 .17 150); }
 }
-:root[data-theme=dark] { color-scheme: dark; --bg: #121212; --fg: #f4f4f5; --track: rgb(255 255 255 / .07); --glow: rgb(244 244 245 / .08); }
+:root[data-theme=dark] { color-scheme: dark; --bg: #121212; --fg: #f4f4f5; --track: rgb(255 255 255 / .07); --glow: rgb(244 244 245 / .08); --run: oklch(.72 .17 150); }
 *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
 html { font-family: system-ui, -apple-system, "PingFang SC", "Noto Sans CJK SC", sans-serif; -webkit-text-size-adjust: 100%; }
 body { min-height: 100dvh; display: grid; place-items: center; background: var(--bg); color: var(--fg); overflow: hidden; }
@@ -24,10 +24,8 @@ main { --s: min(84vw, 72dvh, 560px); position: relative; width: var(--s); height
 .glow { position: absolute; inset: 6%; border-radius: 50%; background: radial-gradient(closest-side, var(--glow), transparent); animation: glow 3.6s ease-in-out infinite; }
 svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; fill: none; stroke: var(--fg); stroke-linecap: round; stroke-linejoin: round; }
 .track { stroke: var(--track); stroke-width: .6; }
-.arc { stroke-width: 1.1; stroke-dasharray: 57.1 260.2; opacity: .9; }
-.dots { stroke-width: .5; stroke-dasharray: .1 4.8869; opacity: .35; }
+.arc { stroke: var(--run); stroke-width: 1.4; stroke-dasharray: 57.1 260.2; opacity: .9; }
 .spin { transform-origin: 60px 60px; animation: spin 2.4s cubic-bezier(.55, .1, .35, .9) infinite; }
-.drift { transform-origin: 60px 60px; animation: spin 24s linear infinite reverse; }
 .cv { stroke-width: 1.3; opacity: .14; animation: lit 1.8s ease-in-out infinite; }
 .cv + .cv { animation-delay: .22s; }
 .cv + .cv + .cv { animation-delay: .44s; }
@@ -40,7 +38,7 @@ html:not([data-zh]) .zh, html[data-zh] .en { display: none; }
 @media (prefers-reduced-motion: reduce) {
   main { animation-name: fadein; }
   .out main { transform: none; }
-  .spin, .drift, .glow { animation: none; }
+  .spin, .glow { animation: none; }
   .cv { animation: fade 2.4s ease-in-out infinite; }
 }
 @keyframes fadein { from { opacity: 0; } }
@@ -84,7 +82,6 @@ setTimeout(poll, 500);
 <main>
 <div class="glow" aria-hidden="true"></div>
 <svg viewBox="0 0 120 120" aria-hidden="true">
-<g class="drift"><circle class="dots" cx="60" cy="60" r="56"/></g>
 <circle class="track" cx="60" cy="60" r="50.5"/>
 <g class="spin"><circle class="arc" cx="60" cy="60" r="50.5"/></g>
 <path class="cv" d="M52 68l8-6 8 6"/>
