@@ -324,6 +324,7 @@ agent 在频道里（`docs/channels.md`）。`{id}` 是频道的 ID；给会话�
 - 发消息的回答多一个 `seq`：这条消息在频道里的编号。几个 agent 的频道里还有 `said: true`（没有可等的输入）；agent 用 `ir` 发的带 `unseen`（它没读过的消息，文字）。落后太多回 409 `behind`。
 - `ChannelMembers.joined`：调用者在不在群里；`me`：调用者作为成员的写法。不在群里的只能读，写的接口回 403。
 - `channel.create` 的 `_data.members`：`ChannelSetup {agents, people, nick, on}`，建的同时配好成员。
+- `message.create` 的 `_data.members`：同一个 `ChannelSetup`，只收 `agents`：先加这些 agent（同 `POST …/members`），再说这句话（`docs/satori.md`）。
 
 ## 公开链接
 

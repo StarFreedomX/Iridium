@@ -141,6 +141,8 @@ type Server struct {
 	files *files.Service   // routes_files.go
 	sat   *satori.Service  // /v1/: Satori with ir (satori.go)
 	ch    *channel.Service // what is said in the channels (docs/channels.md)
+	// broughtIn: the input ids whose words brought agents in (bringIn), not brought in twice.
+	broughtIn sync.Map
 	// relay: the middle layer (internal/relay): whom a channel's message wakes and what it is
 	// given, and where what an agent writes goes.
 	relay *relay.Relay
