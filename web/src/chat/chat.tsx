@@ -119,11 +119,11 @@ const Bar = memo(function Bar({ s, onSheet, onMe, onSide, onBack, recordOnly }: 
   const more = useRef<HTMLButtonElement>(null);
   const moreAhead = useAhead(() => ChannelMenu.ahead(), []);
   const usageHere = () => openUsage({ node: s?.computer });
-  // A guest makes nothing and changes no channel (docs/api.md "身份"): no 新建, no 添加
-  // Agent, no rename.
+  // A guest sees only the channels it is in, where it adds agents and renames as a member does
+  // (docs/api.md "身份"); its row's menu is its own (sessionActions).
   const full = useManages();
   // No 回到主页, no 新建会话 here (kumo, 2026-12-05).
-  const make = full && onSheet ? [{ icon: <Plus size={15} />, label: t("channel.addAgent"), run: () => s && requestAnimationFrame(() => pressAdd(s.id)) }] : [];
+  const make = onSheet ? [{ icon: <Plus size={15} />, label: t("channel.addAgent"), run: () => s && requestAnimationFrame(() => pressAdd(s.id)) }] : [];
   const lead = [...make, ...(onSheet ? [{ icon: <ListTree size={15} />, label: t("nav.sidebar"), run: onSheet }] : []), ...(onMe ? [{ icon: <Settings size={15} />, label: t("nav.me"), run: onMe }] : []), { icon: <BarChart3 size={15} />, label: t("usage.title"), run: usageHere }, allReadItem(), { icon: <Gamepad2 size={15} />, label: t("game.open"), run: openGame }];
   const acts = s ? [...sessionActions(s, () => setRenaming(true), full)] : [];
   return (
@@ -153,7 +153,7 @@ const Bar = memo(function Bar({ s, onSheet, onMe, onSide, onBack, recordOnly }: 
                   <Rename s={s} done={() => setRenaming(false)} className="h-7 font-semibold" />
                 </span>
               ) : (
-                <h1 className={cn("m-0 min-w-0 truncate text-base font-semibold", late, untitled(s) ? "text-ink-3" : jeb(titleOf(s)))} onDoubleClick={full ? () => setRenaming(true) : undefined}>
+                <h1 className={cn("m-0 min-w-0 truncate text-base font-semibold", late, untitled(s) ? "text-ink-3" : jeb(titleOf(s)))} onDoubleClick={() => setRenaming(true)}>
                   {titleOf(s)}
                 </h1>
               )}

@@ -157,8 +157,10 @@ const FAV_HEAD = "fav-head";
 export function Sidebar(p: Props) {
   const machines = useMachines();
   // A guest's list is its groups and folders as a non-guest's, its channels given one by one flat
-  // (app.tsx, tree.ts guestTree); no "+", nothing dragged into a new place (docs/api.md "身份").
+  // (app.tsx, tree.ts guestTree); nothing dragged into a new place (docs/api.md "身份"). Its
+  // "+" makes a channel in a group given to it, of this computer (makes).
   const full = useManages();
+  const makes = (w: WsNode) => full || (w.id > 0 && !w.machine);
   saidNow = useSaidLine();
   const list = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(() => clampWidth(Number(kept(WIDTH_KEY)) || WIDTH.start));
@@ -457,7 +459,7 @@ export function Sidebar(p: Props) {
             newSub={!full || gone(f.path) ? undefined : () => setPlusOpen(f.key)}
             // As a workspace's: not its count, the "+" that opens a session in the folder
             // (the user, 2026-11-06).
-            plus={full && !gone(f.path) && p.wsPlus(
+            plus={makes(w) && !gone(f.path) && p.wsPlus(
               { ...w, key: f.key, root: f.path },
               <button type="button" onClick={(e) => e.stopPropagation()} aria-label={t("nav.newHere", { ws: f.name })} className={plusKey(fOpen)}>
                 <Plus size={15} />
@@ -503,7 +505,7 @@ export function Sidebar(p: Props) {
               <>
                 {/* Who is in the group's voice; the way in is its menu. */}
                 <VoiceMark guild={w.id} />
-                {full && p.wsPlus(
+                {makes(w) && p.wsPlus(
                   w,
                   <button type="button" onClick={(e) => e.stopPropagation()} aria-label={t("nav.newHere", { ws: w.name })} className={plusKey(open)}>
                     <Plus size={15} />
@@ -1602,13 +1604,15 @@ export function sessionActions(s: Session, rename: () => void, full = true): { i
       () => done && toast(done),
       (e) => toast(t("err.action"), { error: true, description: errText(e) }),
     );
-  // A guest changes nothing of a channel (docs/api.md "身份"): its own 收藏, 标为已读 and 免打扰,
-  // the ID.
+  // A guest, of a channel it is in (docs/api.md "身份"): its own 收藏, 标为已读 and 免打扰, the
+  // channel's pin and name, the ID; not its archiving (one not a guest may be in it).
   if (!full)
     return [
       ...(!s.archived || isFavorite(s.id) ? [isFavorite(s.id) ? { icon: <BookmarkMinus size={15} />, label: t("menu.unfavorite"), run: () => setFavorite(s.id, false) } : { icon: <Bookmark size={15} />, label: t("menu.favorite"), run: () => setFavorite(s.id, true) }] : []),
+      ...(s.archived ? [] : [s.pinned ? { icon: <PinOff size={15} />, label: t("menu.unpin"), run: run(() => patchSessions(s.id, { pinned: false })) } : { icon: <Pin size={15} />, label: t("menu.pin"), run: run(() => patchSessions(s.id, { pinned: true })) }]),
       ...(unreadOf(s.id) > 0 || atOf(s.id) ? [{ icon: <CheckCheck size={15} />, label: t("menu.markRead"), run: run(() => markRead(s.id)) }] : []),
       { icon: <Moon size={15} />, label: t(isQuiet(s.id) ? "menu.unquiet" : "menu.quiet"), run: () => setQuiet(s.id, !isQuiet(s.id)) },
+      ...(s.archived ? [] : [{ icon: <Pencil size={15} />, label: t("menu.rename"), run: rename }]),
       { icon: <Copy size={15} />, label: t("menu.copyId"), run: run(() => navigator.clipboard.writeText(s.id), t("toast.copied")) },
     ];
   // Archive first, the one most used (the user, 2026-11-06).
@@ -1642,9 +1646,10 @@ export function allReadItem(): MenuItem {
   return { icon: <CheckCheck size={15} />, label: t("menu.allRead"), sure: t("menu.allReadSure"), run: () => void markAllRead().catch((e) => toast(t("err.action"), { error: true, description: errText(e) })) };
 }
 
-/** A session's colour tag, set from its menu: a non-guest's (none for a guest). */
+/** A session's colour tag, set from its menu; a guest's of a channel it is in (an archived one's
+ *  none). */
 export function sessionTags(s: Session, full = true): Tags | undefined {
-  if (!full) return undefined;
+  if (!full && s.archived) return undefined;
   return { value: s.color, set: (c) => void patchSessions(s.id, { color: c as Color }).catch((e) => toast(t("err.action"), { error: true, description: errText(e) })) };
 }
 

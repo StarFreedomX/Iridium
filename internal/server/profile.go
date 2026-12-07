@@ -45,7 +45,7 @@ func (s *Server) profileRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /v1/internal/members/{who}", s.memberCardGet)
 	mux.HandleFunc("PATCH /v1/internal/members/{who}", s.nonGuestOr(s.itself("who"), s.memberCardPatch))
 	mux.HandleFunc("GET /v1/internal/channels/{id}/profile", s.channelProfileGet)
-	mux.HandleFunc("PATCH /v1/internal/channels/{id}", s.nonGuestOr(s.itself("id"), s.channelProfilePatch))
+	mux.HandleFunc("PATCH /v1/internal/channels/{id}", s.nonGuestOr(s.guestHereOr(s.itself("id")), s.channelProfilePatch))
 	mux.HandleFunc("POST /v1/internal/recall", s.recall)
 	mux.HandleFunc("POST /v1/internal/remember", s.remember)
 	mux.HandleFunc("GET /v1/internal/memory", s.nonGuestOr(s.ownMemory, s.memoryGet))

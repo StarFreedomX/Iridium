@@ -333,6 +333,25 @@ func (s *Store) ChannelLastBy(channel, author string) int64 {
 	return n
 }
 
+// ChannelAuthors are those who said something in channel (its people's words, not its agents'
+// work), each once.
+func (s *Store) ChannelAuthors(channel string) ([]string, error) {
+	rows, err := s.db.Query(`SELECT DISTINCT author FROM channel_messages WHERE channel = ? AND kind = 'user'`, channel)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var a string
+		if err := rows.Scan(&a); err != nil {
+			return nil, err
+		}
+		out = append(out, a)
+	}
+	return out, rows.Err()
+}
+
 // ChannelHasKind: channel has a message of kind that is not gone.
 func (s *Store) ChannelHasKind(channel, kind string) bool {
 	var n int

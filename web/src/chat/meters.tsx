@@ -13,7 +13,7 @@ import type { SessionState as LiveSession } from "../api/types.gen";
 import { api } from "../api/client";
 import type { Agent, AgentQuota, Attached, Context, ContextCategory, InputTokens, Model, Preset, QuotaWindow } from "../api/types.gen";
 import { parse, type El } from "../satori";
-import { useAgent } from "../data";
+import { useAgent, useManages } from "../data";
 import { t, useLang } from "../i18n";
 import { useCarriedPick, useContextState } from "../store";
 import { errText, toast } from "../toast";
@@ -524,13 +524,18 @@ const money = (currency: string, n: number) => {
 const MODES: Partial<Record<Agent, string[]>> = { claude: ["manual", "acceptEdits", "plan", "auto", "dontAsk", "bypassPermissions"], codex: ["untrusted", "on-request", "granular", "auto"], pi: ["auto", "ask"] };
 type Mode = { id: string };
 
+/** Modes that ask nobody about anything: not offered to a guest (docs/api.md "身份"); one an agent
+ *  is in already stays shown. */
+export const BYPASS_MODES = ["bypassPermissions", "dontAsk", "danger-full-access"];
+
 export { modeName };
 
 /** Sets the mode; what it shows meanwhile is the one picked. */
 export function useMode(s: LiveSession) {
   const [want, setWant] = useState<string | null>(null);
   const info = useAgent(s.agent);
-  const modes: Mode[] = (s.modes ?? info?.modes ?? MODES[s.agent] ?? []).map((id) => ({ id }));
+  const full = useManages();
+  const modes: Mode[] = (s.modes ?? info?.modes ?? MODES[s.agent] ?? []).filter((id) => full || id === s.mode || !BYPASS_MODES.includes(id)).map((id) => ({ id }));
   const now = want ?? s.mode ?? info?.defaultMode ?? modes[0]?.id ?? "default";
   if (want !== null && s.mode === want) setWant(null);
   const set = async (m: string) => {

@@ -24,11 +24,11 @@ import (
 // (its TOKEN and its logins: every one, kumo 2026-12-04), an agent in a turn one of them started.
 // It sees only its channels (perms.go
 // seenBy) and the people who share one with it; there it speaks, names and wakes the agents
-// already in it, and answers the questions of turns it started itself. It makes no
-// channel or session (but an agent in its turn starts one into the channel it works for), adds
-// or removes no agent or bot, changes no people, settings or channel, invites nobody, runs no script or command line, browses no files, uses no computer but
-// its own (owncomputer.go) and answers no tool approval or manual ask. Its turns use a credential only as one not a guest
-// allows it each time.
+// already in it, and answers the questions of turns it started itself. A guest login of ir_web
+// acts there as a member besides (guestcan.go: its agents, their settings, the channel, a new
+// channel in its folder group). None changes people, settings, invites anybody, runs a script or
+// command line, browses files, uses a computer but its own (owncomputer.go) or answers a tool
+// approval or manual ask. Its turns use a credential only as one not a guest allows it each time.
 
 // guestAnswers: an ask of kind a guest may answer (of a turn it started): a question.
 // Not a tool approval, a manual ask or a plan (kumo, 2026-11-30: approving a plan lets the agent
@@ -180,6 +180,9 @@ func (s *Server) workingFor(id string) string {
 // it. The rest is a non-guest's.
 func (s *Server) sessionRoute(c caller, method, id, sub string) error {
 	if s.nonGuest(c) || c.session != "" && c.session == id {
+		return nil
+	}
+	if s.guestOnSession(c, method, id, sub) {
 		return nil
 	}
 	first, _, _ := strings.Cut(sub, "/")

@@ -344,10 +344,9 @@ export function MemberItems({ channel, a, may, call, record, ask }: { channel: s
   const real = useSession(a.session);
   const row = useList()?.find((x) => x.id === a.session);
   const s = real ?? (row && ghostOf(row));
-  // A guest's: 提及 alone; it sees no agent's own session to read the rest from (docs/api.md
-  // "身份").
-  const full = useManages();
-  if (!full)
+  // A guest of the channel: what its agents are set to as a member has it, from what it is shown
+  // of each (docs/api.md "身份"); before that is there, 提及 alone.
+  if (!s)
     return call && a.nick ? (
       <Menu.Item onClick={() => requestAnimationFrame(() => call(callOf(a)))} style={{ "--i": 0 } as CSSProperties} className={ITEM}>
         <span className="text-ink-2">
@@ -356,14 +355,13 @@ export function MemberItems({ channel, a, may, call, record, ask }: { channel: s
         <span className="flex-1">{t("channel.call")}</span>
       </Menu.Item>
     ) : null;
-  if (!s) return null;
   return <Items channel={channel} a={a} s={s} may={may} call={call} record={record} ask={ask} />;
 }
 
 function Items({ channel, a, s, may, call, record, ask }: Parameters<typeof MemberItems>[0] & { s: LiveSession }) {
   useLang();
   const qc = useQueryClient();
-  // A guest's: 提及 alone (docs/api.md "身份"; menu.ts memberMenu).
+  // A guest: no 编辑资料 of an agent, no record (docs/api.md "身份"; menu.ts memberMenu).
   const full = useManages();
   // What its items open in the popover at its face, asked as the menu opens: 编辑资料.
   useAhead(() => full && prefetchEdit(qc, channel, a.session, true), [a.session, channel, full]);
@@ -434,7 +432,7 @@ function Items({ channel, a, s, may, call, record, ask }: Parameters<typeof Memb
     // The session the channel is stays in it: shown, not offered.
     remove: (i) => item(i, <UserMinus size={15} />, t("channel.remove"), later(() => ask("remove")), { tone: "text-err" }),
   };
-  const list = memberMenu({ may: may && full, call: !!call && !!a.nick, models: m.models.length, modes: s.node ? 0 : mode.modes.length, busy: BUSY.has(s.status), session: !!view });
+  const list = memberMenu({ may, full, call: !!call && !!a.nick, models: m.models.length, modes: s.node ? 0 : mode.modes.length, busy: BUSY.has(s.status), session: !!view });
   return <>{list.map((x, i) => draw[x.key](i, x.disabled))}</>;
 }
 

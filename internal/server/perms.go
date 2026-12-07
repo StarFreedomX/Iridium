@@ -359,7 +359,8 @@ func (s *Server) sessionGuard(next http.Handler) http.Handler {
 		}
 		id, sub, _ := strings.Cut(rest, "/")
 		c := callerOf(r)
-		if c.Host() {
+		// A guest at an agent of a channel it is in: what a member does (guestcan.go).
+		if c.Host() || !s.nonGuest(c) && s.guestOnSession(c, r.Method, id, sub) {
 			next.ServeHTTP(w, r)
 			return
 		}
@@ -438,8 +439,12 @@ func (s *Server) stateFilter(c caller) func(key string, v []byte) []byte {
 			return b
 		case strings.HasPrefix(key, "session:"), strings.HasPrefix(key, "context:"), strings.HasPrefix(key, "reads:"), strings.HasPrefix(key, "viewers:"):
 			_, id, _ := strings.Cut(key, ":")
-			// Not there (or gone): nothing, to one that does not see every session.
+			// Not there (or gone): nothing, to one that does not see every session; an agent of
+			// a channel a guest is in, what it sees of it (guestView).
 			if st, err := s.ss.State(id); err != nil || !s.seenBy(c, st.Session) {
+				if err == nil && strings.HasPrefix(key, "session:") && s.guestSteers(c, id) {
+					return s.guestViewJSON(c, v)
+				}
 				return []byte("null")
 			}
 		}
