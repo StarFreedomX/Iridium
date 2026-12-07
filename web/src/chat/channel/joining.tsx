@@ -6,13 +6,14 @@
 import { LoaderCircle } from "lucide-react";
 import { useSyncExternalStore } from "react";
 import { t, useLang } from "../../i18n";
-import { Line } from "../said";
+import { clock, dayOf, Line, markDay } from "../said";
 import type { Msg } from "./lib";
+import { MARK_GAP } from "./rows";
 import { heldLog } from "./log";
 
 /** after: the channel's last message as it was asked; member: the one the server added, once it
  *  answered. */
-export type Joining = { key: number; channel: string; name: string; after: number; member?: string };
+export type Joining = { key: number; channel: string; name: string; after: number; at: number; member?: string };
 
 let rows: Joining[] = [];
 let n = 0;
@@ -30,7 +31,7 @@ const WAIT = 4000;
  *  null (refused). */
 export function joining(channel: string, name: string, p: Promise<string | null>) {
   const key = ++n;
-  rows = [...rows, { key, channel, name, after: heldLog(channel)?.end ?? 0 }];
+  rows = [...rows, { key, channel, name, after: heldLog(channel)?.end ?? 0, at: Date.now() }];
   tell();
   void p
     .catch(() => null)
@@ -62,6 +63,10 @@ export function waiting(mine: Joining[], msgs: Msg[]): Joining[] {
   return mine.filter((r) => !said.has(r.key));
 }
 
+/** Those being added, one line for them all ("正在邀请 A，B"), where the server's line that
+ *  takes its place will be: with the time over it when that line will have one (the channel's
+ *  first, or an hour or a day after the last), so nothing comes or goes as it is taken (kumo,
+ *  2026-12-07: a line each, centred apart, no time, then one line under a time). */
 export function JoiningRows({ channel, msgs }: { channel: string; msgs: Msg[] }) {
   useLang();
   const all = useSyncExternalStore(
@@ -73,13 +78,13 @@ export function JoiningRows({ channel, msgs }: { channel: string; msgs: Msg[] })
     msgs,
   );
   if (!shown.length) return null;
+  const at = shown[0].at;
+  const last = msgs.findLast((m) => m.time !== undefined)?.time;
+  const mark = last === undefined || at - last >= MARK_GAP || dayOf(at) !== dayOf(last);
   return (
     <div className="flex flex-col">
-      {shown.map((r) => (
-        <Line key={r.key} tail={<LoaderCircle size={12} className="shrink-0 animate-spin" aria-hidden />}>
-          {t("channel.event.inviting", { nick: r.name })}
-        </Line>
-      ))}
+      {mark && <div className="mb-3 flex h-4 items-center justify-center text-xs leading-4 text-ink-4 tabular-nums">{`${markDay(at)} ${clock(at)}`}</div>}
+      <Line tail={<LoaderCircle size={12} className="shrink-0 animate-spin" aria-hidden />}>{t("channel.event.inviting", { nick: shown.map((r) => r.name).join(t("channel.event.sep")) })}</Line>
     </div>
   );
 }

@@ -5,7 +5,7 @@ import { waiting, type Joining } from "../src/chat/channel/joining";
 import type { Msg } from "../src/chat/channel/lib";
 
 const msg = (n: number, member?: string): Msg => ({ n, text: "", files: [], author: { id: "", name: "" } as Msg["author"], ...(member ? { event: { type: "join", member, nick: member } } : {}) });
-const row = (key: number, after: number, member?: string): Joining => ({ key, channel: "c", name: "Claude", after, member });
+const row = (key: number, after: number, member?: string): Joining => ({ key, channel: "c", name: "Claude", after, at: 0, member });
 
 describe("joining", () => {
   test("stays till a join after it comes", () => {

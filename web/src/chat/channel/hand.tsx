@@ -177,8 +177,10 @@ export function Hand({ channel, show: blank, bottom }: { channel: string; show: 
 /** The tilt and drop a card has in the fan, raised a little more as it is pointed at or picked. */
 const FANNED = "[transform:rotate(var(--r,0deg))_translateY(calc(var(--y,0px)-var(--lift,0px)))] transition-[transform,box-shadow,color] duration-(--dur-2) ease-(--ease-out)";
 
-/** A role's card (or a kind's): face, name, what runs it, its persona's first line. Not picked,
- *  on the paper with its colour washed in at the top; picked, its colour whole, raised, ticked. */
+/** A role's card (or a kind's): face, name, what runs it, its persona's first line, on the paper
+ *  under a band of its colour. Picked: the band deepens (its colour whole, gone over to it as an
+ *  animation, no gradient once there), raised a little, ticked; the rest as it was (kumo,
+ *  2026-12-07). */
 function CardKey({ c, hue, on, style, phone, press }: { c: Card; hue: number; on: boolean; style: CSSProperties; phone: boolean; press: () => void }) {
   const models = useQuery(choicesQ(c.agent, HERE)).data;
   // What runs it, a line each: the agent, its model; no "·" between (kumo, 2026-12-07).
@@ -191,37 +193,38 @@ function CardKey({ c, hue, on, style, phone, press }: { c: Card; hue: number; on
       type="button"
       aria-pressed={on}
       onClick={press}
-      style={{ ...style, ...(on ? { backgroundImage: `linear-gradient(160deg, oklch(0.62 0.14 ${hue}), oklch(0.44 0.12 ${hue}))` } : { backgroundImage: `linear-gradient(180deg, color-mix(in srgb, ${tint} 22%, var(--paper)) 0 42%, var(--paper) 42%)` }) }}
+      style={style}
       className={cn(
-        "relative flex shrink-0 flex-col rounded-[16px] p-3.5 text-left outline-none select-none focus-visible:ring-2 focus-visible:ring-ink/30",
+        "relative flex shrink-0 flex-col overflow-hidden rounded-[16px] bg-paper p-3.5 text-left text-ink outline-none select-none focus-visible:ring-2 focus-visible:ring-ink/30",
         phone ? "h-42 w-30" : "h-52 w-38",
         FANNED,
-        on ? "text-[#fff] shadow-[0_10px_22px_rgba(0,0,0,0.28)] [--lift:16px]" : "bg-paper text-ink shadow-[0_3px_10px_rgba(0,0,0,0.12),0_0_0_0.5px_var(--edge)] [--lift:0px] hover:[--lift:8px]",
-        on ? "z-3" : "hover:z-2",
+        on ? "z-3 shadow-[0_12px_26px_rgba(0,0,0,0.22),0_0_0_0.5px_var(--edge)] [--lift:16px]" : "shadow-[0_3px_10px_rgba(0,0,0,0.12),0_0_0_0.5px_var(--edge)] [--lift:0px] hover:z-2 hover:[--lift:8px]",
       )}
     >
-      <span className={cn("absolute top-3 right-3 grid size-5 place-items-center rounded-full bg-[#fff] text-[#111] transition-opacity duration-(--dur-1)", on ? "opacity-100" : "opacity-0")}>
+      <span aria-hidden className="absolute inset-x-0 top-0 h-[42%] transition-[background-color] duration-(--dur-3) ease-(--ease-out)" style={{ backgroundColor: on ? tint : `color-mix(in srgb, ${tint} 22%, var(--paper))` }} />
+      <span className={cn("absolute top-3 right-3 grid size-5 place-items-center rounded-full bg-[#fff] text-[#111] transition-opacity duration-(--dur-2)", on ? "opacity-100" : "opacity-0")}>
         <Check size={12} strokeWidth={3} />
       </span>
-      <span className={cn("mb-auto grid place-items-center overflow-hidden rounded-full bg-paper text-ink shadow-[0_0_0_0.5px_var(--edge)]", phone ? "size-12" : "size-14")}>
+      <span className={cn("relative mb-auto grid place-items-center overflow-hidden rounded-full bg-paper text-ink shadow-[0_0_0_0.5px_var(--edge)]", phone ? "size-12" : "size-14")}>
         {c.avatar ? <img src={c.avatar} alt="" draggable={false} className="size-full object-cover" /> : <Logo agent={c.agent} size={phone ? 26 : 30} />}
       </span>
-      <span className={cn("block truncate text-[15px] leading-5 font-semibold", on ? "text-[#fff]" : "text-ink")}>{c.name}</span>
-      <small className={cn("mt-0.5 flex min-w-0 items-center gap-1 text-[11.5px] leading-4", on ? "text-[#ffffffd9]" : "text-ink-3")}>
+      <span className="relative block truncate text-[15px] leading-5 font-semibold">{c.name}</span>
+      <small className="relative mt-0.5 flex min-w-0 items-center gap-1 text-[11.5px] leading-4 text-ink-3">
         <Logo agent={c.agent} size={11} className="shrink-0" />
         <span className="truncate">{agentName(c.agent)}</span>
       </small>
-      <small className={cn("block min-h-4 truncate text-[11.5px] leading-4", on ? "text-[#ffffffd9]" : "text-ink-3")}>{model}</small>
-      <small className={cn("mt-1 block truncate text-[11px] leading-4", on ? "text-[#ffffffb3]" : "text-ink-4")}>{intro || " "}</small>
+      <small className="relative block min-h-4 truncate text-[11.5px] leading-4 text-ink-3">{model}</small>
+      <small className="relative mt-1 block min-h-4 truncate text-[11px] leading-4 text-ink-4">{intro}</small>
     </button>
   );
 }
 
-/** The last card: most of it the + panel's key (as the bar's +), its foot the roles' page. */
+/** The last card: most of it the + panel's key (as the bar's +), washed in the green of an agent
+ *  at work; its foot the roles' page. */
 function MoreCard({ style, phone, channel }: { style: CSSProperties; phone: boolean; channel: string }) {
   return (
-    <div style={style} className={cn("relative flex shrink-0 flex-col overflow-hidden rounded-[16px] bg-fill text-ink-3", phone ? "h-42 w-30" : "h-52 w-38", FANNED)}>
-      <button type="button" aria-label={t("hand.add")} onClick={() => pressAdd(channel)} className="g-press grid flex-1 place-items-center outline-none hover:text-ink">
+    <div style={style} className={cn("relative flex shrink-0 flex-col overflow-hidden rounded-[16px] bg-paper text-ink-3 shadow-[0_3px_10px_rgba(0,0,0,0.12),0_0_0_0.5px_var(--edge)]", phone ? "h-42 w-30" : "h-52 w-38", FANNED)}>
+      <button type="button" aria-label={t("hand.add")} onClick={() => pressAdd(channel)} className="g-press grid flex-1 place-items-center bg-[color-mix(in_srgb,var(--run)_16%,var(--paper))] text-[color-mix(in_srgb,var(--run)_80%,var(--ink))] outline-none transition-[background-color] duration-(--dur-2) hover:bg-[color-mix(in_srgb,var(--run)_26%,var(--paper))]">
         <Plus size={34} strokeWidth={1.4} />
       </button>
       <button type="button" onClick={() => openManage("roles")} className="g-press h-9 shrink-0 border-t border-edge text-[12px] whitespace-nowrap outline-none hover:text-ink">
