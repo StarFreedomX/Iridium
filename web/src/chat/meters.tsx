@@ -293,30 +293,47 @@ const quotaTone = (pct: number) => (pct >= 95 ? ["bg-err", "text-err"] : pct >= 
 /** using: what the session names the model it uses (chat.tsx): a window of one model shows only
  *  where that model is in use. machine: one that ran at another computer (before 2026-12-04):
  *  no account's bars are its own. */
-/** The small bars' two windows: the shorter (the five hours') and the longer (the week's, and any
- *  other), each the fullest of its kind across the accounts, groups and models given, so a bar
- *  shows what is nearest running out (kumo, 2026-12-08: one shape for every agent, never a grid;
- *  the detail is the popover's and the 额度 board's). undefined: none of that kind read. */
-export function twoBars<W extends { group: string; percent: number }>(windows: W[]): [W | undefined, W | undefined] {
-  const most = (ws: W[]) => ws.reduce<W | undefined>((a, w) => (!a || w.percent > a.percent ? w : a), undefined);
-  return [most(windows.filter((w) => w.group === "session")), most(windows.filter((w) => w.group !== "session"))];
+/** The small bars' rows: always two, so every agent's picture is as high (kumo, 2026-12-08: as
+ *  Claude's); a row of several windows splits its width into shorter bars side by side. The
+ *  agent's own windows (no model) a row, each model's windows a row (Claude's 5 小时 and 7 天,
+ *  then its Fable week; Antigravity's two families, each its 5 小时 and week); more than two such,
+ *  the first a row and the rest the other; one only, its windows halved. Every window shown. */
+export function barRows<W extends { group: string; model?: string }>(windows: W[]): W[][] {
+  if (windows.length <= 2) return [windows.slice(0, 1), windows.slice(1, 2)];
+  const by = new Map<string, W[]>();
+  for (const w of windows) by.set(w.model ?? "", [...(by.get(w.model ?? "") ?? []), w]);
+  // The agent's own first, then the models in their order.
+  const groups = [...by.entries()].sort(([a], [b]) => Number(a !== "") - Number(b !== "")).map(([, ws]) => ws);
+  if (groups.length === 1) {
+    const half = Math.ceil(windows.length / 2);
+    return [windows.slice(0, half), windows.slice(half)];
+  }
+  return [groups[0]!, groups.slice(1).flat()];
 }
 
 /** The small bars of windows (the phone's row under the composer, a computer's row in the usage,
- *  the home page's capsule): always two, the shorter window's over the longer's (twoBars), as
- *  wide and as high for every agent; each fill gliding to its new percent, an empty track for a
- *  kind not read; faded when stale. width, bar: their width and each bar's height (px). */
-export function MiniBars({ windows, stale, className, width = 36, bar = 3 }: { q: { agent: Agent; account?: string }; windows: QuotaWindow[]; stale: boolean; className?: string; width?: number; bar?: number }) {
+ *  the home page's capsule): two rows always (barRows), as wide and as high for every agent, a row
+ *  of several windows shorter bars side by side; each fill gliding to its new percent, an empty
+ *  track for a row with none; faded when stale. width, bar: their width and each bar's height. */
+export function MiniBars({ q, windows, stale, className, width = 36, bar = 3 }: { q: { agent: Agent; account?: string }; windows: QuotaWindow[]; stale: boolean; className?: string; width?: number; bar?: number }) {
   return (
     <span className={cn("flex flex-col justify-center transition-opacity", stale && "opacity-50", className)} style={{ width, gap: bar }}>
-      {twoBars(windows).map((w, i) => {
-        const pct = w ? Math.round(w.percent) : 0;
-        return (
-          <span key={i} className="relative block overflow-hidden rounded-full bg-fill-2" style={{ height: bar }}>
-            {w && <span className={cn("absolute inset-y-0 left-0 w-full origin-left rounded-full transition-transform duration-(--dur-3)", quotaTone(pct)[0])} style={{ transform: `scaleX(${Math.min(100, pct) / 100})` }} />}
-          </span>
-        );
-      })}
+      {barRows(windows).map((row, i) => (
+        <span key={i} className="flex" style={{ gap: bar }}>
+          {row.length ? (
+            row.map((w) => {
+              const pct = Math.round(w.percent);
+              return (
+                <span key={quotaKey(q, w)} className="relative block min-w-0 flex-1 overflow-hidden rounded-full bg-fill-2" style={{ height: bar }}>
+                  <span className={cn("absolute inset-y-0 left-0 w-full origin-left rounded-full transition-transform duration-(--dur-3)", quotaTone(pct)[0])} style={{ transform: `scaleX(${Math.min(100, pct) / 100})` }} />
+                </span>
+              );
+            })
+          ) : (
+            <span className="block flex-1 rounded-full bg-fill-2" style={{ height: bar }} />
+          )}
+        </span>
+      ))}
     </span>
   );
 }

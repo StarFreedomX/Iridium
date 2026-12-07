@@ -242,7 +242,7 @@ function Wave({ days, busy, walkers, tall }: { days: { day: string; n: number }[
         {days.map((x, i) => {
           const today = i === days.length - 1;
           return (
-            <span key={x.day} className={cn("absolute grid h-5 min-w-5 -translate-x-1/2 place-items-center rounded-full px-1 text-[11px] tabular-nums", today ? "bg-(--wave-soft) font-semibold text-ink" : "text-ink-4")} style={{ left: `${(i * 100) / Math.max(1, days.length - 1)}%` }}>
+            <span key={x.day} className={cn("absolute grid h-5 min-w-5 -translate-x-1/2 place-items-center rounded-full px-1 text-[11px] tabular-nums", today ? "bg-(--wave-deep) font-semibold text-white" : "text-ink-4")} style={{ left: `${(i * 100) / Math.max(1, days.length - 1)}%` }}>
               {dayLetter(x.day, lang)}
             </span>
           );
@@ -312,14 +312,16 @@ function VersionKey({ version, phone, big, newer, history }: { version: string; 
   );
 }
 
-/** The quota windows read, an agent's each: its logo and its two small bars (MiniBars: the
- *  fullest five hours' over the fullest of the rest, across its accounts and groups), every agent
- *  at once, no percent. A group as wide whatever its values; none read yet: "—" as wide as one. */
+/** The quota windows read, an agent's each: its logo and its small bars (MiniBars, two rows for
+ *  every agent, as on an agent member's row, a little larger), every agent at once, no percent. A
+ *  group as wide whatever its values; none read yet: "—" as wide as one group. Of an agent's
+ *  windows of one span and model, the newest read account's alone (the home route's order). */
 function QuotaGroups({ wins, small, big }: { wins: HomeWindow[] | undefined; small?: boolean; big?: boolean }) {
   const by = new Map<Agent, HomeWindow[]>();
   for (const w of wins ?? []) {
-    // Every account's and group's: the two bars take the fullest of each kind (MiniBars).
-    by.set(w.agent, [...(by.get(w.agent) ?? []), w]);
+    const l = by.get(w.agent) ?? [];
+    if (!l.some((x) => x.group === w.group && (x.model ?? "") === (w.model ?? ""))) l.push(w);
+    by.set(w.agent, l);
   }
   const agents = [...by.keys()].sort((a, b) => AGENTS.indexOf(a) - AGENTS.indexOf(b));
   const logo = small ? 13 : big ? 17 : 15, width = small ? 22 : big ? 46 : 40, bar = small ? 3 : 4;
@@ -489,21 +491,19 @@ export function Home({ onList }: { onList?: () => void } = {}) {
 
   const top = waveShown && (
     <div className="w-full">
-      {/* The number, and at its right two small lines, 今日 tokens over 近 7 天 …, left-aligned to
-          each other, the lower one on the number's baseline (an inline-block's baseline is its last
-          line's; kumo, 2026-12-08). */}
+      {/* The number, larger than the two small lines at its right (今日 tokens over 近 7 天 …,
+          left-aligned to each other, the lower on the number's baseline: an inline-block's
+          baseline is its last line's); 只看我 on, one's face right of them standing on that same
+          line (kumo, 2026-12-08). */}
       <div className={cn("mx-auto mb-1", phone ? "w-[88%]" : "w-[min(720px,80%)]")}>
         <button type="button" onClick={() => openUsage()} className="g-press text-left outline-none">
-          <b className={cn("font-light tracking-[-0.035em] tabular-nums", phone ? "text-4xl" : "text-5xl")}>{tokens(Math.round(shownToday ?? 0))}</b>
-          <span className="ml-2.5 inline-block align-baseline text-ink-4">
-            <span className="block text-[13px] leading-[1.25]">
-              {t("home.tokensToday")}
-              {/* 只看我 on: one's own face beside it, come in softly, gone as softly (kumo, 2026-12-08). */}
-              <span aria-hidden={who !== "me"} className={cn("ml-1.5 inline-block align-[-3px] transition-[opacity,translate] duration-(--dur-3) ease-(--ease-out)", who === "me" ? "translate-x-0 opacity-100" : "pointer-events-none -translate-x-1 opacity-0")}>
-                <Avatar src={meNow?.avatar} name={meNow?.name} size={16} />
-              </span>
-            </span>
+          <b className={cn("font-light tracking-[-0.04em] tabular-nums", phone ? "text-5xl" : "text-6xl")}>{tokens(Math.round(shownToday ?? 0))}</b>
+          <span className="ml-3 inline-block align-baseline text-ink-4">
+            <span className="block text-[13px] leading-[1.25]">{t("home.tokensToday")}</span>
             <span className="block text-xs leading-[1.25] tabular-nums">{t("home.week", { n: tokens(week) })}</span>
+          </span>
+          <span aria-hidden={who !== "me"} className={cn("ml-2 inline-block align-baseline transition-[opacity,translate] duration-(--dur-3) ease-(--ease-out)", who === "me" ? "translate-x-0 opacity-100" : "pointer-events-none -translate-x-1 opacity-0")}>
+            <Avatar src={meNow?.avatar} name={meNow?.name} size={phone ? 22 : 26} />
           </span>
         </button>
       </div>
@@ -512,7 +512,7 @@ export function Home({ onList }: { onList?: () => void } = {}) {
   );
 
   return (
-    <div ref={root} style={{ "--wave-h": waveHue(Date.now() / 1000).toFixed(2) } as React.CSSProperties} className={cn("relative flex h-full min-h-0 w-full flex-col items-center overflow-hidden [--wave-a:oklch(0.76_0.08_var(--wave-h))] [--wave-b:oklch(0.82_0.065_calc(var(--wave-h)_+_28))] dark:[--wave-a:oklch(0.78_0.08_var(--wave-h))] dark:[--wave-b:oklch(0.84_0.065_calc(var(--wave-h)_+_28))] [--wave-soft:oklch(0.93_0.04_var(--wave-h))] dark:[--wave-soft:oklch(0.36_0.045_var(--wave-h))]", !portrait && "justify-center gap-10")}>
+    <div ref={root} style={{ "--wave-h": waveHue(Date.now() / 1000).toFixed(2) } as React.CSSProperties} className={cn("relative flex h-full min-h-0 w-full flex-col items-center overflow-hidden [--wave-a:oklch(0.76_0.08_var(--wave-h))] [--wave-b:oklch(0.82_0.065_calc(var(--wave-h)_+_28))] dark:[--wave-a:oklch(0.78_0.08_var(--wave-h))] dark:[--wave-b:oklch(0.84_0.065_calc(var(--wave-h)_+_28))] [--wave-deep:oklch(0.56_0.1_var(--wave-h))] dark:[--wave-deep:oklch(0.58_0.1_var(--wave-h))]", !portrait && "justify-center gap-10")}>
       {waveShown && <WhoSwitch who={who} pick={pickWho} />}
       {portrait ? (
         <>

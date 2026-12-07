@@ -11,7 +11,7 @@ import { parse as parseRoute } from "../src/route";
 import { shellLine } from "../src/chat/shell";
 import { crashParts } from "../src/chat/crash";
 import { levelName, restAt } from "../src/chat/effort";
-import { ctxParts, hitRate, modelView, twoBars } from "../src/chat/meters";
+import { barRows, ctxParts, hitRate, modelView } from "../src/chat/meters";
 import { atSessions, attachedOf, atWord, fromSatori, mentions, sessionLink, SID, sessionIds, shortId, sourceOf, type Who, withDevice, withoutFiles, withoutNameLines, draftWords } from "../src/chat/refs";
 import { boxAt, boxed, edited, MARK, outOf, wordsAt } from "../src/chat/boxed";
 import { t } from "../src/i18n";
@@ -552,13 +552,19 @@ describe("composer", () => {
   });
 });
 
-describe("quota bars", () => {
-  test("always two: the fullest five hours' and the fullest of the rest, across accounts and groups", () => {
-    const five = { group: "session", percent: 10 }, five2 = { group: "session", percent: 40 }, week = { group: "weekly", percent: 2 }, fable = { group: "weekly", model: "Fable", percent: 30 };
-    expect(twoBars([five, week])).toEqual([five, week]);
-    expect(twoBars([five, week, fable, five2])).toEqual([five2, fable]);
-    expect(twoBars([week])).toEqual([undefined, week]);
-    expect(twoBars([])).toEqual([undefined, undefined]);
+describe("quota bar rows", () => {
+  test("always two rows: the agent's own windows, then each model's; every window shown", () => {
+    const five = { group: "session", percent: 1 }, week = { group: "weekly", percent: 2 }, fable = { group: "weekly", model: "Fable", percent: 3 };
+    expect(barRows([five, week])).toEqual([[five], [week]]);
+    expect(barRows([week])).toEqual([[week], []]);
+    expect(barRows([five, week, fable])).toEqual([[five, week], [fable]]);
+    expect(barRows([fable, five, week])).toEqual([[five, week], [fable]]);
+    // Antigravity: two families, each its five hours and week, two rows of two.
+    const g5 = { group: "session", model: "Gemini", percent: 1 }, gw = { group: "weekly", model: "Gemini", percent: 2 }, c5 = { group: "session", model: "Claude", percent: 3 }, cw = { group: "weekly", model: "Claude", percent: 4 };
+    expect(barRows([c5, g5, cw, gw])).toEqual([[c5, cw], [g5, gw]]);
+    const rows = barRows([five, week, fable, g5, gw]);
+    expect(rows.length).toBe(2);
+    expect(rows.flat().length).toBe(5);
   });
 });
 
