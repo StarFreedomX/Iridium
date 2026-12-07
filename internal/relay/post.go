@@ -91,8 +91,8 @@ func (r *Relay) Post(ctx context.Context, p Post) (api.SendReply, error) {
 		if err != nil {
 			return api.SendReply{}, err
 		}
-		if named || count.over() {
-			in := assemble.Behind(cw, count.People+count.Agents, named)
+		if named || count > BehindMax {
+			in := assemble.Behind(cw, count, named)
 			r.irGiven(sender, ch, in)
 			r.seen(ch, sender, upTo)
 			return api.SendReply{}, &BehindError{in.String()}

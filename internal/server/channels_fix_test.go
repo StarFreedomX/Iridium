@@ -337,25 +337,14 @@ func TestChannelSeenOnlyWhatWasGiven(t *testing.T) {
 		t.Fatalf("send: %d", code)
 	}
 	l.waitSaid("web", ch, "@claude ", fmt.Sprintf("ok: #%d: plain words", r.Seq))
-	// Behind (two of people's words, two replies): refused with them, so they are read.
-	l.wantSat(409, "agent-in:"+second, "message.create", map[string]any{"channel_id": ch, "content": "now"}, nil)
-	read := l.seenOf(ch, second)
-	if read == 0 {
-		t.Errorf("refused as behind, its place did not move")
-	}
-	code, r = l.send("web", ch, api.Send{Text: "more words"})
-	if code != 200 {
-		t.Fatalf("send: %d", code)
-	}
-	l.waitSaid("web", ch, "@claude ", fmt.Sprintf("ok: #%d: more words", r.Seq))
 	// Refused (no such message to answer): what it has not seen is not given, so not read.
 	l.wantSat(400, "agent-in:"+second, "message.create", map[string]any{"channel_id": ch, "content": `<quote id="99999"/>no such`}, nil)
-	if seen := l.seenOf(ch, second); seen != read {
-		t.Errorf("a refused send moved its place from %d to %d", read, seen)
+	if seen := l.seenOf(ch, second); seen != 0 {
+		t.Errorf("a refused send moved its place to %d", seen)
 	}
 	var raw string
 	l.wantSat(200, "agent-in:"+second, "message.create", map[string]any{"channel_id": ch, "content": "now"}, &raw)
-	if !strings.Contains(raw, "more words") {
+	if !strings.Contains(raw, "plain words") {
 		t.Errorf("what it had not seen did not come back with the send: %s", raw)
 	}
 
