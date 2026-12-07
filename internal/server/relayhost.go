@@ -1,6 +1,7 @@
 package server
 
 import (
+	"strings"
 	"time"
 
 	"github.com/kumoSleeping/iridium/internal/api"
@@ -66,3 +67,26 @@ func (h relayHost) Heard(ch string, seq int64, text, member, name string, lk rel
 
 // Settled waits till what the agents said before is written (satori.Channels).
 func (b satoriBackend) Settled(wait time.Duration) { b.s.relay.Settled(wait) }
+
+// Opener is the person who opened session id, or whose agent started it (api.Spawned.By, that
+// session's opener), as far as known.
+func (h relayHost) Opener(id string) (gate.Identity, bool) { return h.s.openerOf(id) }
+
+// Person is the person message author (the log's author ID) is: a login of ir_web or an app (its
+// endpoint), a login of another app ("<app>/<login>"), the host before 0.2.115 (the owner).
+func (h relayHost) Person(author string) (gate.Identity, bool) {
+	s := h.s
+	switch {
+	case author == "" || author == api.SystemID || author == "iridium" || strings.Contains(author, ":"):
+		return gate.Identity{}, false // Iridium's, an agent's, a script's
+	case author == gate.HostID:
+		return s.ownerIdentity(), true
+	}
+	if app, login, ok := strings.Cut(author, "/"); ok {
+		return gate.Identity{App: app, Login: login}, app != "" && login != ""
+	}
+	if info, ok := s.gate().Endpoint(author); ok && !info.Host() {
+		return info.Identity(), true
+	}
+	return gate.Identity{}, false
+}

@@ -554,8 +554,10 @@ var schema = []string{
 	// (onTrimmed), each channel told in a line what it lost.
 	`SELECT 1;`,
 	// 74: the host's "local" is split by what it meant as the server starts (upgrade
-	// 0.2.115-owner, MergeLocal): this version is there for the copy before it (<path>.v73.bak).
-	`SELECT 1;`,
+	// 0.2.115-owner, MergeLocal), after the copy before it (<path>.v73.bak). An input of
+	// Iridium's own keeps whom the turn it begins is counted to (payer; kumo, 2026-12-07: a
+	// person, never Iridium).
+	`ALTER TABLE inputs ADD COLUMN payer TEXT NOT NULL DEFAULT '';`,
 }
 
 // idleConns is how many connections to the database are kept open while unused.
@@ -951,6 +953,9 @@ type Input struct {
 	// the agent, no message of the channel); "" for none (session.Call).
 	Channel string
 	Seq     int64
+	// Payer: for one of Iridium's own (Terminal api.SystemID), whom the turn it begins is counted
+	// to (usage's terminal); "" none said.
+	Payer string
 }
 
 func (s *Store) AddInput(in Input) error {
@@ -961,9 +966,16 @@ func (s *Store) AddInput(in Input) error {
 	if in.State == "sent" {
 		sent = in.Created
 	}
-	_, err := s.db.Exec(`INSERT INTO inputs (id, session, terminal, login, tag, device, text, state, created_at, sent_at, channel, seq) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		in.ID, in.Session, in.Terminal, in.Login, in.Tag, in.Device, in.Text, in.State, in.Created, sent, in.Channel, in.Seq)
+	_, err := s.db.Exec(`INSERT INTO inputs (id, session, terminal, login, tag, device, text, state, created_at, sent_at, channel, seq, payer) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		in.ID, in.Session, in.Terminal, in.Login, in.Tag, in.Device, in.Text, in.State, in.Created, sent, in.Channel, in.Seq, in.Payer)
 	return err
+}
+
+// Payer is whom the turn input id begins is counted to, as it was given (Input.Payer); "" none.
+func (s *Store) Payer(id string) string {
+	var p string
+	_ = s.db.QueryRow(`SELECT payer FROM inputs WHERE id = ?`, id).Scan(&p)
+	return p
 }
 
 func (s *Store) SetInputState(id, state string) error {

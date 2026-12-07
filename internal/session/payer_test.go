@@ -45,12 +45,34 @@ func TestPayer(t *testing.T) {
 		{"s5", "ir2", "", "ir2", ""},              // one whose caller it did not say: its own
 		{"s5", "", "", "ir2", ""},                 // its agent's own turn: that Iridium's
 	} {
-		if got, via := m.payer(c.id, c.from, c.login); got != c.want || via != c.via {
+		if got, via := m.payer(c.id, c.from, c.login, ""); got != c.want || via != c.via {
 			t.Errorf("payer(%q, %q, %q) = %q, %q, want %q, %q", c.id, c.from, c.login, got, via, c.want, c.via)
 		}
 	}
-	if got, _ := (&Manager{}).payer("s1", api.HostID, ""); got != api.HostID {
+	if got, _ := (&Manager{}).payer("s1", api.HostID, "", ""); got != api.HostID {
 		t.Errorf("no Owner: %q", got)
+	}
+	// An input of Iridium's own counted to a person as it was given (store.Input.Payer).
+	st, err := store.Open(filepath.Join(t.TempDir(), "iridium.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	m.o.Store = st
+	for id, p := range map[string]string{"i1": "mapo", "i2": "bot/u2", "i3": ""} {
+		if err := st.AddInput(store.Input{ID: id, Session: "s1", Terminal: api.SourceIridium, Text: "hello?", State: "sent", Payer: p}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, c := range []struct{ input, from, want, via string }{
+		{"i1", api.SourceIridium, "mapo", ""},
+		{"i2", api.SourceIridium, "bot/u2", "bot"},
+		{"i3", api.SourceIridium, "kumo", ""}, // none said: the person its turn is for
+		{"i1", "alice", "alice", ""},          // a person's turn it joined: theirs
+	} {
+		if got, via := m.payer("s1", c.from, "", c.input); got != c.want || via != c.via {
+			t.Errorf("payer(s1, %q, input %s) = %q, %q, want %q, %q", c.from, c.input, got, via, c.want, c.via)
+		}
 	}
 }
 

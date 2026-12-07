@@ -196,6 +196,8 @@ type fakeHost struct {
 	names []string        // "<ch> <seq> <text>" each Names
 	far   map[string]bool // sessions another Iridium runs
 	heard []string        // "<ch> <seq> <member>" each Heard
+	// openers: who opened each session (Opener); none, not known.
+	openers map[string]gate.Identity
 }
 
 func (h *fakeHost) HasIR(string) bool                 { return true }
@@ -210,13 +212,30 @@ func (h *fakeHost) Far(id string) (string, bool) {
 	}
 	return "", false
 }
-func (h *fakeHost) OwnName() string                                      { return "here" }
-func (h *fakeHost) TriggerWords([]api.Trigger) string                    { return "" }
-func (h *fakeHost) OnText([]api.Trigger) string                          { return "" }
-func (h *fakeHost) NoteInput(string, string, gate.Identity)              {}
-func (h *fakeHost) UnnoteInput(string)                                   {}
-func (h *fakeHost) CallBy(c session.Call, _ *gate.Identity) session.Call { return c }
-func (h *fakeHost) SaidOrigin(string) (gate.Identity, bool)              { return gate.Identity{}, false }
+func (h *fakeHost) OwnName() string                         { return "here" }
+func (h *fakeHost) TriggerWords([]api.Trigger) string       { return "" }
+func (h *fakeHost) OnText([]api.Trigger) string             { return "" }
+func (h *fakeHost) NoteInput(string, string, gate.Identity) {}
+func (h *fakeHost) UnnoteInput(string)                      {}
+func (h *fakeHost) CallBy(c session.Call, o *gate.Identity) session.Call {
+	if o != nil {
+		c.Who = o.ID()
+	}
+	return c
+}
+func (h *fakeHost) Person(author string) (gate.Identity, bool) {
+	if author == api.SystemID || strings.Contains(author, ":") {
+		return gate.Identity{}, false
+	}
+	return gate.Identity{App: gate.WebApp, Login: author}, true
+}
+func (h *fakeHost) Opener(id string) (gate.Identity, bool) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	o, ok := h.openers[id]
+	return o, ok
+}
+func (h *fakeHost) SaidOrigin(string) (gate.Identity, bool) { return gate.Identity{}, false }
 func (h *fakeHost) Owner() gate.Identity {
 	return gate.Identity{App: gate.WebApp, Login: "owner", Name: "owner", Local: true}
 }

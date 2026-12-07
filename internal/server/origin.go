@@ -357,6 +357,29 @@ func (s *Server) selfBegun(id string) (gate.Identity, bool) {
 	return gate.Identity{}, false
 }
 
+// openerOf is the person who opened session id, or, for one another agent started (spawnedOf),
+// who opened that one; as far as known.
+func (s *Server) openerOf(id string) (gate.Identity, bool) {
+	if s.st == nil {
+		return gate.Identity{}, false
+	}
+	for range 8 {
+		if op := s.st.Opener(id); op != "" {
+			if op == gate.HostID {
+				return s.ownerIdentity(), true
+			}
+			info, ok := s.gate().Endpoint(op)
+			return info.Identity(), ok
+		}
+		sp := s.spawnedOf(id)
+		if sp == nil || sp.By == "" || sp.By == id {
+			break
+		}
+		id = sp.By
+	}
+	return gate.Identity{}, false
+}
+
 // saidOrigin is whose turn session id's agent wrote what it says now in: the one going on, else
 // the one that ended last (words said as it ended are of it).
 func (s *Server) saidOrigin(id string) (gate.Identity, bool) {

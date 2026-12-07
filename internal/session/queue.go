@@ -87,6 +87,9 @@ func (m *Manager) SendAs(ctx context.Context, id, want, text string, call Call, 
 	h.shownLater() // a message for it: out of the archive
 	terminal, tag, login, device := m.source(from)
 	in := store.Input{ID: cmp.Or(want, newUUID()), Session: h.id, Terminal: terminal, Login: login, Tag: tag, Device: device, Text: text, State: "sent", Channel: call.Channel, Seq: call.Seq}
+	if terminal == api.SourceIridium {
+		in.Payer = call.Who // Iridium's own: whom its turn is counted to (payer)
+	}
 	if !steer && h.busy() {
 		in.State = "queued"
 		if err := m.o.Store.AddInput(in); err != nil {
