@@ -199,6 +199,45 @@ describe("what was sent from here", () => {
   });
 });
 
+describe("sent with agents brought in", () => {
+  const joined = (n: number, nick: string): ChannelMessage => ({ id: String(n), content: "", user: { id: "system" }, _data: { event: { type: "join", nick } } });
+  const members = [{ agent: "claude" }, { agent: "pi" }] as Sent["members"];
+  test("not drawn till answered: then under their join lines, the words as typed", async () => {
+    const { log } = server([]);
+    await log.newer();
+    const x = sent("x", "你好", { members });
+    log.send(x);
+    expect(drawn(log)).toBe("");
+    log.heard(joined(1, "opus"));
+    log.heard(joined(2, "pi"));
+    x.seq = 3;
+    log.answered(x);
+    expect(drawn(log)).toBe("1,2 | (x)");
+    log.heard(person(3, "你好", "in-x"));
+    expect(drawn(log)).toBe("1,2 | 3");
+  });
+  test("its message come before the answer: drawn by its number, no bubble", async () => {
+    const { log } = server([]);
+    await log.newer();
+    const x = sent("x", "你好", { members });
+    log.send(x);
+    log.heard(joined(1, "opus"));
+    log.heard(person(2, "你好", "in-x"));
+    log.answered(x);
+    expect(drawn(log)).toBe("1 | 2");
+    expect(log.sent).toEqual([]);
+  });
+  test("refused: its bubble shown, failed, to be sent again", async () => {
+    const { log } = server([]);
+    await log.newer();
+    const x = sent("x", "你好", { members });
+    log.send(x);
+    x.failed = "nope";
+    log.answered(x);
+    expect(log.sent).toEqual([x]);
+  });
+});
+
 describe("heads", () => {
   test("one sender's in a row share one; a bubble with the one looking's; an agent's work with its words", async () => {
     const { log } = server([person(1), person(2, "hi", undefined, "other"), agent(3, "a", '<iridium:work steps="2" from="9" to="12" ms="900"/>', { kind: "work" }), agent(4, "a", "done"), agent(5, "b")]);

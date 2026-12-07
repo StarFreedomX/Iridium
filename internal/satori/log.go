@@ -75,7 +75,7 @@ func ModelID(st api.SessionState) string {
 			id = m.Resolved
 		}
 	}
-	if strings.HasPrefix(strings.ToLower(id), "default") {
+	if strings.HasPrefix(strings.ToLower(id), "default") || !api.KnownModel(id) {
 		return ""
 	}
 	return id
@@ -94,8 +94,8 @@ func AgentName(harness string, st api.SessionState) string {
 			model = m.Name
 		}
 	}
-	if strings.HasPrefix(strings.ToLower(model), "default") {
-		model = "" // the harness's own choice: not a model's name
+	if strings.HasPrefix(strings.ToLower(model), "default") || !api.KnownModel(model) {
+		model = "" // the harness's own choice, or a placeholder (pi's "unknown/unknown"): not a model's name
 	}
 	if model != "" {
 		// A harness's name is not said twice ("Claude Claude Opus").

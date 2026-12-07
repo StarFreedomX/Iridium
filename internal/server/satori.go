@@ -368,13 +368,8 @@ func (b satoriBackend) Post(ctx context.Context, c satori.Caller, id, text strin
 		refs = append(refs, f.Ref)
 	}
 	if o.Members != nil {
-		call, err := s.bringIn(ctx, cl, id, *o.Members, o.ID)
-		if err != nil {
+		if err := s.bringIn(ctx, cl, id, *o.Members, o.ID); err != nil {
 			return satori.SendResult{}, err
-		}
-		// Those brought in that the words would not wake are called by them.
-		for i := len(call) - 1; i >= 0; i-- {
-			text = s.callWords(id, call[i]) + " " + text
 		}
 	}
 	req := api.Send{Text: text, Attachments: refs, Caller: o.Caller, ID: o.ID, Quote: o.Quote}
@@ -600,68 +595,65 @@ func (b satoriBackend) UserName(id string) (string, bool) {
 // (message.create's _data.members; kumo, 2026-12-07): each as POST …/members adds one, its line
 // said and guild-member-added told; one that cannot be started is said not to be in it, as a
 // channel made with it says (addOthers), and the words still go. What wakes one not said (on), as
-// the + panel has it: the channel's first agent, the words of the one who brought it in (makerOn);
-// another, @ alone, and the words call it (call: those). People are not changed here
-// (PUT …/people). The words' input id sent again (the page trying again) brings none in twice.
-func (s *Server) bringIn(ctx context.Context, c caller, ch string, setup api.ChannelSetup, input string) (call []string, err error) {
+// the + panel has it: the channel's first agent in, the words of the one who brought it in
+// (makerOn); another, @ alone. The words are never changed to call one (kumo, 2026-12-08: "@pi 你好"
+// for "你好"): the first hears them by its on; another wakes only where they @ it. People are not
+// changed here (PUT …/people). The words' input id sent again (the page trying again) brings none
+// in twice.
+func (s *Server) bringIn(ctx context.Context, c caller, ch string, setup api.ChannelSetup, input string) error {
 	if len(setup.People) > 0 || setup.Nick != "" || len(setup.On) > 0 {
-		return nil, fmt.Errorf("%w: message.create's _data.members takes agents only; people: PUT internal/channels/{id}/people", session.ErrBadRequest)
+		return fmt.Errorf("%w: message.create's _data.members takes agents only; people: PUT internal/channels/{id}/people", session.ErrBadRequest)
 	}
 	if len(setup.Agents) == 0 {
-		return nil, nil
+		return nil
 	}
 	st, err := s.ss.State(ch)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	if _, is := s.ch.Channel(ch); !is {
-		return nil, fmt.Errorf("%w: %s is no channel", session.ErrBadRequest, ch)
+		return fmt.Errorf("%w: %s is no channel", session.ErrBadRequest, ch)
 	}
 	if err := s.managesChannel(c, ch); err != nil {
-		return nil, err
+		return err
 	}
 	if !s.nonGuest(c) {
 		if !s.guestActs(c, ch) {
-			return nil, errGuest
+			return errGuest
 		}
 		for _, a := range setup.Agents {
 			if err := guestMember(a); err != nil {
-				return nil, err
+				return err
 			}
 		}
 	}
 	for _, a := range setup.Agents {
 		if a.Nick != "" && !deliver.ValidNick(a.Nick) {
-			return nil, fmt.Errorf("%w: %w", session.ErrBadRequest, channel.ErrNick)
+			return fmt.Errorf("%w: %w", session.ErrBadRequest, channel.ErrNick)
 		}
 	}
 	if input != "" {
 		if _, again := s.broughtIn.LoadOrStore(input, true); again {
-			return nil, nil
+			return nil
 		}
 	}
-	first := len(s.ch.Agents(ch)) == 0
+	lead := len(s.ch.Agents(ch)) == 0
 	ctx, cancel := context.WithTimeout(ctx, 60*time.Second)
 	defer cancel()
-	for i, a := range setup.Agents {
-		said := a.On != nil
-		lead := first && i == 0
-		if !said && lead {
+	for _, a := range setup.Agents {
+		if a.On == nil && lead {
 			a.On = makerOn(c)
 		}
 		err := s.memberNode(&a)
-		var id string
 		if err == nil {
-			id, _, err = s.inviteAgent(ctx, c, ch, st, a)
+			_, _, err = s.inviteAgent(ctx, c, ch, st, a)
 		}
 		if err != nil {
 			s.notIn(c, ch, a, err)
 			continue
 		}
-		if !said && !lead {
-			call = append(call, id)
-		}
+		lead = false
 	}
 	s.membersChanged()
-	return call, nil
+	return nil
 }

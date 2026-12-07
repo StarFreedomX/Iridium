@@ -22,6 +22,8 @@ func TestSessionName(t *testing.T) {
 		{api.SessionState{Agent: api.AgentAgy, Model: "gemini-4-hydrogen", Models: []api.Model{{Value: "gemini-4-hydrogen", Name: "Gemini 4 Hydrogen"}}, EffortNow: "medium"}, "Gemini 4 Hydrogen Medium"},
 		{api.SessionState{Agent: api.AgentAgy, Model: "claude-opus-5-5", Models: []api.Model{{Value: "claude-opus-5-5", Name: "Claude Opus 5.5"}}}, "Claude Opus 5.5"},
 		{api.SessionState{Agent: api.AgentAgy}, "Antigravity"},
+		// A placeholder for a model (pi's "unknown/unknown" while it knows none): its kind alone.
+		{api.SessionState{Agent: api.AgentPi, Model: "unknown/unknown"}, "pi"},
 	} {
 		if got := SessionName(c.st); got != c.want {
 			t.Errorf("%s %s: %q, want %q", c.st.Agent, c.st.Model, got, c.want)

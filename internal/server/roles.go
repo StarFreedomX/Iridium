@@ -42,7 +42,10 @@ func (s *Server) roleOut(r store.Role) api.Role {
 	out := api.Role{ID: r.ID, Name: r.Name, Agent: api.Agent(r.Agent), Model: r.Model, Preset: r.Preset}
 	out.Persona = s.st.Profile(key).Persona
 	info, _ := agents.Get(out.Agent)
-	out.ModelName = strings.TrimSpace(cmp.Or(info.Name, r.Agent) + " " + r.Model)
+	out.ModelName = cmp.Or(info.Name, r.Agent)
+	if api.KnownModel(r.Model) {
+		out.ModelName += " " + r.Model
+	}
 	if _, v, ok := s.face(key, roleModelKey(r)); ok {
 		out.Avatar = "/v1/internal/roles/" + r.ID + "/avatar?v=" + v
 	}
@@ -132,6 +135,9 @@ func (s *Server) roleFrom(r *store.Role, id string) error {
 	model := cmp.Or(st.Pick, st.Model)
 	if model == "default" {
 		model = st.Model
+	}
+	if !api.KnownModel(model) {
+		model = "" // a placeholder (pi's "unknown/unknown"): its default
 	}
 	r.Agent, r.Model, r.Preset = string(st.Agent), model, st.Preset
 	return nil
