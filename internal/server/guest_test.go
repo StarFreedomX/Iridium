@@ -397,7 +397,7 @@ func TestTellIn(t *testing.T) {
 
 // Whose turn it is, not in memory (as after a restart), its agent idle: what is kept is of a turn
 // that ended meanwhile, not used (and let go of); none, in a channel a guest enters, a guest
-// login with no channels, not the host; elsewhere as before.
+// login with no channels, not the owner; elsewhere as before.
 func TestUnknownOriginFailsClosed(t *testing.T) {
 	t.Parallel()
 	w := newAccessWorld(t)
@@ -413,7 +413,7 @@ func TestUnknownOriginFailsClosed(t *testing.T) {
 	if s.st.Kept(originKey(w.helperA)) != "" {
 		t.Fatal("kept for a turn not going on")
 	}
-	if o, _ := s.originOf(w.helperC); !o.Host() {
+	if o, _ := s.originOf(w.helperC); o.Login != s.ownerID() {
 		t.Fatalf("C's agent: %+v", o)
 	}
 	if code := w.l.do("agent-in:"+w.helperA, "GET", "/v1/internal/secrets", nil, nil); code != 403 {

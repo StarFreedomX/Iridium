@@ -383,22 +383,23 @@ func TestFarUsageCounted(t *testing.T) {
 			t.Fatal("no usage at A")
 		}
 	}
+	caller := whose + "/" + b.s.ownerID() // B's owner, who sent it there
 	for _, r := range u.Rows {
-		if r.Via != whose || r.Terminal != whose+"/local" {
+		if r.Via != whose || r.Terminal != caller {
 			t.Fatalf("row: %+v", r)
 		}
 	}
 	if w := u.Terminals[whose]; w.Name != "Bee" || w.Type != linkAppType {
 		t.Fatalf("B: %+v", w)
 	}
-	if w := u.Terminals[whose+"/local"]; w.Name == "" || w.App != whose {
+	if w := u.Terminals[caller]; w.Name == "" || w.App != whose {
 		t.Fatalf("its caller: %+v", w)
 	}
 	// Its face, taken from B in the background.
 	var face string
 	for deadline := time.Now().Add(10 * time.Second); face == ""; time.Sleep(20 * time.Millisecond) {
 		a.want(200, "socket", "GET", "/v1/internal/usage", nil, &u)
-		face = u.Terminals[whose+"/local"].Avatar
+		face = u.Terminals[caller].Avatar
 		if face == "" && time.Now().After(deadline) {
 			t.Fatal("no face of the caller at A")
 		}
@@ -411,18 +412,18 @@ func TestFarUsageCounted(t *testing.T) {
 		t.Fatalf("its face at %s: %.16q", face, img)
 	}
 	// B says whose a call no one's input began is (farCaller), as it would count it: never no one.
-	if c := b.s.farCaller(far, session.Call{From: "x"}); c.Who != "local" || c.Name == "" || c.Face == "" {
+	if c := b.s.farCaller(far, session.Call{From: "x"}); c.Who != b.s.ownerID() || c.Name == "" || c.Face == "" {
 		t.Fatalf("B's call of no one's: %+v", c)
 	}
 	// A turn its agent begins itself, its message's caller not known (a restart): the caller
 	// whose call was given last.
-	if who, via := a.s.Owner(far); who != whose+"/local" || via != whose {
+	if who, via := a.s.Owner(far); who != caller || via != whose {
 		t.Fatalf("its own turn's: %q by %q", who, via)
 	}
 	// A call that says no one (B before 0.2.111) is of the caller there whose call was given last.
 	ls := a.s.links.List()
 	p := linkPeer{s: a.s, l: serverlink.Link{ID: ls[0].ID, App: ls[0].App}}
-	if got, want := p.From(far, session.Call{}), session.FromLogin(whose, "local", "link"); got != want {
+	if got, want := p.From(far, session.Call{}), session.FromLogin(whose, b.s.ownerID(), "link"); got != want {
 		t.Fatalf("a call of no one's from %q, want %q", got, want)
 	}
 }

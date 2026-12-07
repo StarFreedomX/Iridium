@@ -138,10 +138,10 @@ func TestJoinCode(t *testing.T) {
 	if two.Owner == nil || two.Owner.ID != padMe.Login {
 		t.Fatalf("the guest's: %+v %+v", two, two.Owner)
 	}
-	// At the host in person: nobody's. An agent makes none.
+	// At the host in person: the owner's. An agent makes none.
 	var hc api.JoinCode
 	l.want(200, "socket", "POST", "/v1/internal/computers/code", nil, &hc)
-	if h, _ := join(hc.Code, "hosted", "h-hash"); h.Owner != nil {
+	if h, _ := join(hc.Code, "hosted", "h-hash"); h.Owner == nil || h.Owner.ID != l.s.ownerID() {
 		t.Fatalf("made at the host: %+v", h.Owner)
 	}
 	l.want(403, "agent", "POST", "/v1/internal/computers/code", nil, nil)

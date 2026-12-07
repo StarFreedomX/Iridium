@@ -191,7 +191,7 @@ func TestAppsAndClaude(t *testing.T) {
 	}
 	var me api.Me
 	l.want(200, bot, "GET", "/v1/internal/me", nil, &me)
-	if me.ID != botID || me.App != botID || me.Login != "" || me.Name != "bot" || me.Web || me.Host || !me.Guest {
+	if me.ID != botID || me.App != botID || me.Login != "" || me.Name != "bot" || me.Web || me.Local || me.Owner || !me.Guest {
 		t.Fatalf("me: %+v", me)
 	}
 
@@ -308,13 +308,14 @@ func TestDevice(t *testing.T) {
 	var got api.SetDevice
 	l.want(200, "web", "PUT", "/v1/internal/me/device", api.SetDevice{Device: api.DevicePhone}, &got)
 	l.want(200, "web", "GET", "/v1/internal/me", nil, &me)
-	if me.ID != "local" || !me.Host || me.Device != api.DevicePhone || got.Device != api.DevicePhone {
+	if me.ID != l.s.ownerID() || !me.Owner || !me.Local || me.Device != api.DevicePhone || got.Device != api.DevicePhone {
 		t.Fatalf("the host's device: %+v", me)
 	}
 	var as api.Apps
 	l.want(200, "socket", "GET", "/v1/internal/apps", nil, &as)
-	if len(as.Apps) != 2 || as.Apps[0].Device != api.DevicePhone || as.Apps[1].Device != "" {
-		t.Fatalf("listed: %+v", as.Apps)
+	// The device is the owner's login's; the node's row keeps its own.
+	if len(as.Apps) != 2 || as.Apps[1].Device != "" || !slices.ContainsFunc(as.Logins, func(x api.Login) bool { return x.ID == l.s.ownerID() && x.Owner && x.Device == api.DevicePhone }) {
+		t.Fatalf("listed: %+v %+v", as.Apps, as.Logins)
 	}
 }
 
@@ -328,7 +329,7 @@ func TestConfirmations(t *testing.T) {
 	l.want(200, "socket", "PUT", "/v1/internal/public", api.SetPublic{Origin: "https://ir.example.com"}, nil)
 	var p api.Pending
 	l.want(202, "agent", "POST", "/v1/internal/invites", api.NewInvite{Name: "pad"}, &p)
-	if p.Need.ID == "" || p.Need.Kind != "invite" || p.Need.Asker != "Iridium" || p.Need.Session != "caller-session" {
+	if p.Need.ID == "" || p.Need.Kind != "invite" || p.Need.Asker != ownerName || p.Need.Session != "caller-session" {
 		t.Fatalf("pending: %+v", p)
 	}
 	var cs api.Needs

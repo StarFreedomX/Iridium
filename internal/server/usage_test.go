@@ -22,12 +22,13 @@ func TestUsage(t *testing.T) {
 	tok = l.newApp("bot")
 	bot, botID := tok.Token, tok.App.ID
 	st := l.s.st
+	owner := l.s.ownerID()
 	now := time.Now()
 	yesterday := now.AddDate(0, 0, -1)
 	cost := 0.5
 	for _, u := range []store.Usage{
-		{At: now.UnixMilli(), Terminal: "local", Session: "a", Agent: "claude", Model: "haiku", Input: 10, Output: 20, CacheRead: 30, CacheWrite: 40, CostUSD: &cost},
-		{At: now.UnixMilli(), Terminal: "local", Session: "a", Agent: "claude", Model: "haiku", Input: 1, Output: 2, CostUSD: &cost},
+		{At: now.UnixMilli(), Terminal: owner, Session: "a", Agent: "claude", Model: "haiku", Input: 10, Output: 20, CacheRead: 30, CacheWrite: 40, CostUSD: &cost},
+		{At: now.UnixMilli(), Terminal: owner, Session: "a", Agent: "claude", Model: "haiku", Input: 1, Output: 2, CostUSD: &cost},
 		{At: yesterday.UnixMilli(), Terminal: botID, Session: "b", Agent: "pi", Model: "flash", Input: 100},
 		{At: now.AddDate(0, 0, -40).UnixMilli(), Terminal: botID, Session: "b", Agent: "pi", Model: "flash", Input: 999},
 		{At: now.UnixMilli(), Terminal: "", Session: "c", Agent: "codex", Model: "luna", Output: 5},
@@ -46,14 +47,14 @@ func TestUsage(t *testing.T) {
 	}
 	var mine *api.UsageRow
 	for i, r := range all.Rows {
-		if r.Terminal == "local" {
+		if r.Terminal == owner {
 			mine = &all.Rows[i]
 		}
 	}
 	if mine == nil || mine.Turns != 2 || mine.Input != 11 || mine.Output != 22 || mine.CacheRead != 30 || mine.CostUSD != 1 || mine.Agent != api.AgentClaude || mine.Day != all.Days[6] {
 		t.Fatalf("本机's row: %+v", mine)
 	}
-	if all.Terminals[botID].Name != "bot" || !all.Terminals["local"].Host {
+	if all.Terminals[botID].Name != "bot" || all.Terminals[owner].App != gate.WebApp || all.Terminals[owner].Name != ownerName {
 		t.Fatalf("terminals: %+v", all.Terminals)
 	}
 	var long api.Usage
@@ -81,7 +82,7 @@ func TestUsage(t *testing.T) {
 		t.Fatalf("heat: %+v", heat)
 	}
 	for _, r := range heat.Rows {
-		if r.Terminal == "local" && r.Day != fmt.Sprintf("%dT%02d", wd, now.Hour()) {
+		if r.Terminal == owner && r.Day != fmt.Sprintf("%dT%02d", wd, now.Hour()) {
 			t.Fatalf("heat's row: %+v", r)
 		}
 	}
@@ -112,7 +113,7 @@ func TestUsage(t *testing.T) {
 	}
 	l.want(422, "socket", "GET", "/v1/internal/usage?machine=nobody", nil, nil)
 	// A turn that ran there says so in its row, and is the computer's alone.
-	if err := st.AddUsage(store.Usage{At: now.UnixMilli(), Terminal: "local", Session: "d", Machine: botID, Agent: "claude", Model: "haiku", Input: 3}); err != nil {
+	if err := st.AddUsage(store.Usage{At: now.UnixMilli(), Terminal: owner, Session: "d", Machine: botID, Agent: "claude", Model: "haiku", Input: 3}); err != nil {
 		t.Fatal(err)
 	}
 	l.want(200, "socket", "GET", "/v1/internal/usage?machine=bot", nil, &at)
@@ -131,11 +132,11 @@ func TestUsage(t *testing.T) {
 	}
 
 	// Counted to another: the host's and no one's rows become the app's; a person who manages only.
-	l.want(403, bot, "POST", "/v1/internal/usage/reassign", api.UsageMove{From: []string{"local"}, To: "me"}, nil)
-	l.want(400, "socket", "POST", "/v1/internal/usage/reassign", api.UsageMove{From: []string{"local"}, To: "nobody"}, nil)
+	l.want(403, bot, "POST", "/v1/internal/usage/reassign", api.UsageMove{From: []string{owner}, To: "me"}, nil)
+	l.want(400, "socket", "POST", "/v1/internal/usage/reassign", api.UsageMove{From: []string{owner}, To: "nobody"}, nil)
 	l.want(400, "socket", "POST", "/v1/internal/usage/reassign", api.UsageMove{From: []string{botID}, To: "bot"}, nil)
 	var moved api.UsageMoved
-	l.want(200, "socket", "POST", "/v1/internal/usage/reassign", api.UsageMove{From: []string{"local", "", api.SourceIridium}, To: "bot"}, &moved)
+	l.want(200, "socket", "POST", "/v1/internal/usage/reassign", api.UsageMove{From: []string{owner, "", api.SourceIridium}, To: "bot"}, &moved)
 	if moved.Moved != 4 {
 		t.Fatalf("moved: %+v", moved)
 	}

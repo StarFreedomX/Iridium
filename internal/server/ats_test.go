@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/kumoSleeping/iridium/internal/api"
-	"github.com/kumoSleeping/iridium/internal/gate"
 	"github.com/kumoSleeping/iridium/internal/satori"
 )
 
@@ -52,7 +51,7 @@ func TestChannelAts(t *testing.T) {
 	if ok, err := l.s.st.AddApprovedLogin(bot.App.ID, "cat", "Cat", time.Now()); !ok || err != nil {
 		t.Fatal(ok, err)
 	}
-	host := l.s.Tag(gate.HostID)
+	host := ownerName
 	ch := l.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: l.work, Text: "first"})
 	l.waitReply("web", ch, "ok: first")
 	first := l.agentOf(ch)

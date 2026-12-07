@@ -120,12 +120,12 @@ func TestChannelOfSeveral(t *testing.T) {
 	l.waitReply("web", ch, "ok: first")
 	first := l.agentOf(ch)
 
-	// One agent: the default members, the panel's logins and the host's (no Bot's), and its agent,
-	// a session of its own, woken by its maker's words (the panel's, the host's).
+	// One agent: the default members, the panel's logins, the owner's among them (no Bot's), and
+	// its agent, a session of its own, woken by its maker's words (the panel's).
 	var ms api.ChannelMembers
 	l.want(200, "web", "GET", "/v1/internal/channels/"+ch+"/members", nil, &ms)
-	if len(ms.Members) != 3 || ms.Members[0].Member != "ir_web/*" || ms.Members[1].Member != "local/*" || first == ch || ms.Members[2].Session != first ||
-		channel.EncodeTriggers(ms.Members[2].On) != `[{"message":{"from":["ir_web/*","local/*"]}}]` || !ms.Joined {
+	if len(ms.Members) != 2 || ms.Members[0].Member != "ir_web/*" || first == ch || ms.Members[1].Session != first ||
+		channel.EncodeTriggers(ms.Members[1].On) != `[{"message":{"from":["ir_web/*"]}}]` || !ms.Joined {
 		t.Fatalf("default members: %+v", ms)
 	}
 
@@ -247,8 +247,8 @@ func TestChannelOfSeveral(t *testing.T) {
 	}
 	got := p.Blocks[0].Text
 	for _, want := range []string{`<channel id="` + ch + `">`, `<member name="claude2" id="agent:` + second + `"/>`, `<member name="claude" id="agent:` + first + `"/>`,
-		`<message id="1"><author name="Iridium"/>first</message>`, `<author name="claude"/>ok: #1: first</message>`, `>plain words</message>`,
-		fmt.Sprintf(`<message id="%d"><author name="Iridium"/>now <at name="claude2"/> look</message>`+"\n</channel>", r.Seq)} {
+		`<message id="1"><author name="` + ownerName + `"/>first</message>`, `<author name="claude"/>ok: #1: first</message>`, `>plain words</message>`,
+		fmt.Sprintf(`<message id="%d"><author name="`+ownerName+`"/>now <at name="claude2"/> look</message>`+"\n</channel>", r.Seq)} {
 		if !strings.Contains(got, want) {
 			t.Errorf("given without %q:\n%s", want, got)
 		}
@@ -284,12 +284,12 @@ func TestChannelOfSeveral(t *testing.T) {
 	}
 	l.want(400, "web", "POST", "/v1/internal/channels/"+ch+"/read", api.Read{}, nil)
 	l.want(403, "agent-in:"+second, "POST", "/v1/internal/channels/"+ch+"/read", api.Read{Seq: 1}, nil)
-	// The host has read it, and is no reader on the page: it is Iridium itself there (a person's
-	// reads: TestChannelPeople).
+	// The owner has read it: a reader as any person is (TestChannelPeople).
 	l.want(200, "web", "POST", "/v1/internal/channels/"+ch+"/read", api.Read{Seq: 3}, &reads)
+	reads = api.ChannelReads{}
 	l.want(200, "web", "POST", "/v1/internal/channels/"+ch+"/read", api.Read{Seq: 1 << 40}, &reads)
-	if len(reads.Readers) != 2 || slices.ContainsFunc(reads.Readers, func(r api.Reader) bool { return !strings.HasPrefix(r.Member, "agent:") }) {
-		t.Errorf("the host among the readers: %+v", reads)
+	if len(reads.Readers) != 3 || !slices.ContainsFunc(reads.Readers, func(r api.Reader) bool { return r.Member == "ir_web/"+l.s.ownerID() && r.Name == ownerName }) {
+		t.Errorf("the owner among the readers: %+v", reads)
 	}
 	// The channel's first agent taking only what names it has read what it said, not what came
 	// after: the message to the second was not given to it.
@@ -441,7 +441,7 @@ func TestChannelOfSeveral(t *testing.T) {
 	// An agent leaves: the channel one agent's again; its session stays as it is.
 	ms = api.ChannelMembers{}
 	l.want(200, "web", "DELETE", "/v1/internal/channels/"+ch+"/members/agent:"+second, nil, &ms)
-	if len(ms.Members) != 3 {
+	if len(ms.Members) != 2 {
 		t.Fatalf("after it left: %+v", ms)
 	}
 	var st api.SessionState
@@ -458,7 +458,7 @@ func TestChannelOfSeveral(t *testing.T) {
 
 	// A session there is joins as it is, under the nick it had; its record goes on.
 	l.want(200, "web", "POST", "/v1/internal/channels/"+ch+"/members", api.NewMember{Session: second, On: onFrom("*")}, &ms)
-	if last := ms.Members[len(ms.Members)-1]; len(ms.Members) != 4 || last.Session != second || last.Nick != "claude2" || !isEveryone(last.On) {
+	if last := ms.Members[len(ms.Members)-1]; len(ms.Members) != 3 || last.Session != second || last.Nick != "claude2" || !isEveryone(last.On) {
 		t.Fatalf("a session there is, joined: %+v", ms)
 	}
 	// Receiving everything: what a person says with no name wakes it too.
@@ -625,7 +625,7 @@ func TestChannelBare(t *testing.T) {
 	}
 	var ms api.ChannelMembers
 	l.want(200, "web", "GET", "/v1/internal/channels/"+ch+"/members", nil, &ms)
-	if len(ms.Members) != 2 || ms.Members[0].Member != "ir_web/*" || ms.Members[1].Member != "local/*" || !ms.Joined {
+	if len(ms.Members) != 1 || ms.Members[0].Member != "ir_web/*" || !ms.Joined {
 		t.Fatalf("members: %+v", ms)
 	}
 	// Words with nobody to wake are said all the same; a slash is words too.
@@ -642,10 +642,10 @@ func TestChannelBare(t *testing.T) {
 	// An agent joins: a session of its own in the channel's folder; it is given what names it,
 	// with what it has not seen, and answers with ir.
 	l.want(200, "web", "POST", "/v1/internal/channels/"+ch+"/members", api.NewMember{Agent: api.AgentClaude}, &ms)
-	if len(ms.Members) != 3 || ms.Members[2].Session == "" || ms.Members[2].Cwd != l.work {
+	if len(ms.Members) != 2 || ms.Members[1].Session == "" || ms.Members[1].Cwd != l.work {
 		t.Fatalf("members with an agent: %+v", ms)
 	}
-	agent, nick := ms.Members[2].Session, ms.Members[2].Nick
+	agent, nick := ms.Members[1].Session, ms.Members[1].Nick
 	tok := l.newApp("bot")
 	bot := tok.Token
 	l.nameIn(ch, tok.App.ID)
@@ -653,7 +653,7 @@ func TestChannelBare(t *testing.T) {
 	l.wantSat(200, bot, "message.create", map[string]any{"channel_id": ch, "content": `<at id="agent:` + agent + `"/> look at this`}, &sent)
 	l.waitSaid("web", agent, `<at name="`+nick+`"/> look at this`)
 	got := l.page("web", agent).Blocks[0].Text
-	for _, want := range []string{`<channel id="` + ch + `" name="room">`, `<member name="bot" id="` + tok.App.ID + `/`, `<author name="Iridium"/>anyone here</message>`} {
+	for _, want := range []string{`<channel id="` + ch + `" name="room">`, `<member name="bot" id="` + tok.App.ID + `/`, `<author name="` + ownerName + `"/>anyone here</message>`} {
 		if !strings.Contains(got, want) {
 			t.Errorf("given without %q:\n%s", want, got)
 		}
@@ -863,7 +863,7 @@ func TestChannelSendCheckAndRecv(t *testing.T) {
 
 	// A little behind: sent, and what it had not seen comes back; then nothing more to see.
 	code, r, raw := say("agent-in:"+guest, ch, "hello all")
-	if code != 200 || !r.Said || !strings.HasPrefix(r.Unseen, `<channel id="`+ch+`">`) || !strings.Contains(r.Unseen, `<author name="Iridium"/>first</message>`) ||
+	if code != 200 || !r.Said || !strings.HasPrefix(r.Unseen, `<channel id="`+ch+`">`) || !strings.Contains(r.Unseen, `<author name="`+ownerName+`"/>first</message>`) ||
 		strings.Contains(r.Unseen, "channel_id=self") {
 		t.Fatalf("the first send: %d %+v %s", code, r, raw)
 	}
@@ -914,7 +914,7 @@ func TestChannelSendCheckAndRecv(t *testing.T) {
 	if g := of(now, guest); g.Session == "" || len(g.On) != 0 {
 		t.Fatalf("recv set to at: %+v", ms.Members)
 	}
-	l.waitSaid("web", ch, "iridium", "@guest 唤醒：被 @ 时")
+	l.waitSaid("web", ch, "system", "@guest 唤醒：被 @ 时")
 	// Its turn for "to everyone" over and its call closed first: an agent still working for the
 	// channel is shown what a person says there meanwhile (an overhear), whatever wakes it; only
 	// one at rest is not given words that do not wake it.
@@ -955,13 +955,13 @@ func TestChannelSendCheckAndRecv(t *testing.T) {
 		t.Errorf("the one it started is not marked so")
 	}
 	l.send("web", ch, api.Send{Text: "@kid begin (say nothing)"})
-	l.waitSaid("web", ch, "iridium", "@kid 无回复（#")
+	l.waitSaid("web", ch, "system", "@kid 无回复（#")
 	// Told in its own session, not in the channel: its answer is in its record.
 	l.waitSaid("web", first, "kid, which you started, was called in channel")
 	// Stopped by someone: said so, and by whom (kumo, 2026-11-28).
 	l.s.relay.MarkStopped(kid, "kumo")
 	l.send("web", ch, api.Send{Text: "@kid again (say nothing)"})
-	l.waitSaid("web", ch, "iridium", "@kid 已被 kumo 停止")
+	l.waitSaid("web", ch, "system", "@kid 已被 kumo 停止")
 }
 
 // A channel's face: given by one of its people, served to whoever sees it, and the channel's
@@ -1119,7 +1119,7 @@ func TestChannelQuoteAndAll(t *testing.T) {
 	// The first is the turn in the channel made for it, the next the first in this one.
 	if len(fwds) < 3 || !strings.Contains(fwds[0], `<iridium:relay channel="`+other+`"`) || !strings.Contains(fwds[1], `<iridium:relay channel="`+ch+`"`) ||
 		strings.Contains(fwds[0]+fwds[1], "<members>") || strings.Contains(fwds[0]+fwds[1], "<todo>") ||
-		!strings.Contains(fwds[1], `<author id="local" name="Iridium"/>@claude2 tell me more</message></message>`) ||
+		!strings.Contains(fwds[1], `<author id="`+l.s.ownerID()+`" name="`+ownerName+`"/>@claude2 tell me more</message></message>`) ||
 		again == "" || !strings.HasSuffix(again, `@全体Agent roll call</message></message>`) {
 		t.Errorf("forwards:\n%s", strings.Join(fwds, "\n"))
 	}
@@ -1860,12 +1860,8 @@ func TestNoNameTillChosen(t *testing.T) {
 	if code := l.do("agent-in:"+b.Session, "PATCH", "/v1/internal/channels/"+ch+"/members/self", api.MemberPatch{Nick: strp("RIN")}, &refused); code != 409 || !strings.Contains(fmt.Sprint(refused), "choose another") {
 		t.Errorf("another's name there: %d %v", code, refused)
 	}
-	// Nor one a person goes by: the host's own name.
-	host, _ := l.s.gate().Endpoint(gate.HostID)
-	if host.Name == "" {
-		t.Fatal("the host has no name")
-	}
-	if code := l.do("agent-in:"+b.Session, "PATCH", "/v1/internal/channels/"+ch+"/members/self", api.MemberPatch{Nick: strp(host.Name)}, &refused); code != 409 {
+	// Nor one a person goes by: the owner's name.
+	if code := l.do("agent-in:"+b.Session, "PATCH", "/v1/internal/channels/"+ch+"/members/self", api.MemberPatch{Nick: strp(ownerName)}, &refused); code != 409 {
 		t.Errorf("a person's name: %d %v", code, refused)
 	}
 	l.want(200, "agent-in:"+b.Session, "PATCH", "/v1/internal/channels/"+ch+"/members/self", api.MemberPatch{Nick: strp("Kai")}, nil)

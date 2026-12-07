@@ -251,6 +251,9 @@ func TestOwnSessionMoved(t *testing.T) {
 		t.Fatalf("%d messages in the channel, %d in the session before (%v)", len(after), len(before), err)
 	}
 	for i := range before {
+		if before[i].Author == "local" { // the host's words: the owner's since 0.2.115
+			before[i].Author = d.srv.ownerID()
+		}
 		if line(before[i]) != line(after[i]) || before[i].At != after[i].At {
 			t.Errorf("message %d: %s, was %s", i, line(after[i]), line(before[i]))
 		}
