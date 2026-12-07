@@ -93,6 +93,15 @@ func (s *Service) forApp(app, session, content string) string {
 
 // ownUser is u as app sees it: its own login "<app>/<login>" by the login's id alone (its
 // self_id); anyone else as they are (kumo #270).
+// ownUser is ownUser, but for another Iridium (Peers): its logins' IDs whole ("<app>/<login>"),
+// which it maps back to its own (docs/link.md "重新设计").
+func (s *Service) ownUser(app string, u *User) *User {
+	if p, ok := s.b.(Peers); ok && u != nil && p.Peer(app) {
+		return u
+	}
+	return ownUser(app, u)
+}
+
 func ownUser(app string, u *User) *User {
 	if u == nil || person(app) {
 		return u

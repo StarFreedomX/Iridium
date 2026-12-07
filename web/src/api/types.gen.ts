@@ -2264,6 +2264,12 @@ export interface Workspace {
    * (kumo, 2026-12-03).
    */
   scratch?: boolean;
+  /**
+   * Node, Offline: a group another Iridium shares (Satori's guild "<node>/<id>", docs/link.md
+   * "重新设计"): that node's app ID here; as last known, that node not connected now.
+   */
+  node?: string;
+  offline?: boolean;
 }
 /**
  * ScratchDir is the scratch folder's name in a computer's home: ~/Iridium, %USERPROFILE%\Iridium.
@@ -2734,24 +2740,9 @@ export interface SharedMessage {
   files?: FileRef[];
 }
 /**
- * SharedSay is a message said in a shared channel from the Iridium it is shared with (POST
- * internal/shared/{node}/{id}, docs/link.md "共享"): its words, the message it answers (0:
- * none), who says it there (Who its name; Login its ID there: a person's login, or
- * "agent:<session>" for an agent; Agent its kind, "" a person). Seen: for an agent, the newest
- * message of the channel it has read there (0: none, or a person's).
- */
-export interface SharedSay {
-  text: string;
-  quote?: number /* int64 */;
-  who: string;
-  login: string;
-  agent?: Agent;
-  seen?: number /* int64 */;
-}
-/**
- * SharedSaid answers a SharedSay: Seq, the message's number there; Behind, an agent's refused
- * for what it has not read (nothing said). Missed: what it had not read of the channel (the
- * newest page of it at most), given with the answer either way.
+ * SharedSaid answers a SharedSend: Seq, the message's number there. Behind, Missed: no longer
+ * said (an agent behind is refused 409 behind, docs/link.md "重新设计"); to go with the shared
+ * window.
  */
 export interface SharedSaid {
   seq?: number /* int64 */;

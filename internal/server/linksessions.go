@@ -249,8 +249,12 @@ func (p linkPeer) Open(ctx context.Context, o sessions.Open) (string, error) {
 	return here, nil
 }
 
-// Close: B has done with session id: its agent stops; the session stays, B's no more.
+// Close: B has done with session id, one run for it: its agent stops; the session stays, B's no
+// more.
 func (p linkPeer) Close(ctx context.Context, id string) error {
+	if !p.Owns(id) {
+		return session.ErrNotFound
+	}
 	if err := p.s.ss.Stop(ctx, id); err != nil && !errors.Is(err, session.ErrNotLive) {
 		return err
 	}

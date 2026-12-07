@@ -82,6 +82,10 @@ func (s *Server) withSatori(next http.Handler) http.Handler {
 			if s.toCaller(w, r) {
 				return
 			}
+			// Another Iridium's login: the methods it may call, whom it calls for (linkremote.go).
+			if !s.linkEntry(w, r, strings.TrimPrefix(r.URL.Path, "/v1/")) {
+				return
+			}
 			s.sat.ServeHTTP(w, r)
 			return
 		}
@@ -311,6 +315,10 @@ func (b satoriBackend) Peer(app string) bool {
 
 // Sees: the caller sees the session (seenBy).
 func (b satoriBackend) Sees(c satori.Caller, id string) bool {
+	// Another Iridium's channel (linkremote.go): one who reads what it shares.
+	if _, _, ok := b.s.remoteID(id); ok {
+		return b.s.manager(callerAs(c))
+	}
 	// Where it is alone, not its whole state: asked for every event of every connection.
 	at, ok := b.s.ss.Where(id)
 	return ok && b.s.seenBy(callerAs(c), at)
@@ -365,6 +373,10 @@ func (b satoriBackend) Post(ctx context.Context, c satori.Caller, id, text strin
 		}
 		refs = append(refs, f.Ref)
 	}
+	// Another Iridium's person or agent, in a channel shared with it (linkremote.go).
+	if l, ok := s.linkOf(cl); ok {
+		return s.linkPost(ctx, cl, l, id, text, refs, o)
+	}
 	req := api.Send{Text: text, Attachments: refs, Caller: o.Caller, ID: o.ID, Quote: o.Quote}
 	if _, ok := c.Self.(caller); ok {
 		return s.sendAs(ctx, cl, s.fromOf(cl, o.Caller), id, req)
@@ -374,24 +386,6 @@ func (b satoriBackend) Post(ctx context.Context, c satori.Caller, id, text strin
 		from = s.fromOf(cl, o.Caller)
 	}
 	return s.sendAs(ctx, cl, from, id, req)
-}
-
-// SayShared: message.create in "<node>/<channel>", a channel another Iridium shares with this
-// one, by one who reads it (sharedReader), as POST internal/shared/{node}/{id} says it (sayAt).
-// An agent behind is refused (409 behind), told what it missed, which it has read then.
-func (b satoriBackend) SayShared(ctx context.Context, c satori.Caller, node, ch, text string, quote int64) (satori.SendResult, error) {
-	cl := callerAs(c)
-	if !b.s.manager(cl) {
-		return satori.SendResult{}, &access.Denied{Reason: errSharedReader.Error()}
-	}
-	said, err := b.s.sayAt(ctx, cl, node, ch, api.SharedSend{Text: text, Quote: quote})
-	if err != nil {
-		return satori.SendResult{}, err
-	}
-	if said.Behind {
-		return satori.SendResult{}, &relay.BehindError{Text: behindText(said.Missed) + "\n" + sharedLines(said.Missed)}
-	}
-	return satori.SendResult{Seq: said.Seq, Said: true, Unseen: sharedLines(said.Missed)}, nil
 }
 
 func (b satoriBackend) Answer(ctx context.Context, c satori.Caller, a api.CardAnswer) error {
@@ -501,6 +495,8 @@ func (b satoriBackend) Fault(err error) (int, string) {
 		return http.StatusConflict, "behind" // an agent's ir, before it read the channel
 	case errors.Is(err, errNoNode):
 		return http.StatusUnprocessableEntity, "no_such_node"
+	case errors.Is(err, errOffline):
+		return http.StatusConflict, "offline" // another Iridium's channel, that one not reached
 	case errors.Is(err, relay.ErrNoMention):
 		return http.StatusUnprocessableEntity, "no_such_member" // an agent's <at> of no one
 	case errors.Is(err, session.ErrNotFound):
@@ -571,7 +567,11 @@ func (b satoriBackend) MarkFolder(c satori.Caller, path string, p api.FolderPatc
 // Member: c, an app's login, is one of channel id's people (its own name or its app's; everyone
 // does not count): its message events are of those channels alone (satori.MemberSeer).
 func (b satoriBackend) Member(c satori.Caller, id string) bool {
-	return b.s.named(callerAs(c), id)
+	cl := callerAs(c)
+	if _, ok := b.s.linkOf(cl); ok {
+		return b.s.entersHere(cl, id) // another Iridium: what its link shares
+	}
+	return b.s.named(cl, id)
 }
 
 // Named are the names words may call in session id (satori.Namer): its agents by their names

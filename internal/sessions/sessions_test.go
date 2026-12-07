@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -119,7 +120,7 @@ func (p peer) Choices(ctx context.Context, login string) (api.AgentChoices, erro
 	return api.AgentChoices{Models: []api.Model{{Value: "opus"}}, Efforts: []string{"high"}}, nil
 }
 func (p peer) From(_ string, c session.Call) string { return session.FromLogin("app", c.Who, "link") }
-func (p peer) Ir() string                 { return "l1" }
+func (p peer) Ir() string                           { return "l1" }
 func (p peer) Greeted(h Hello) {
 	if p.greeted != nil {
 		p.greeted <- h
@@ -142,17 +143,6 @@ func (p peer) SharedFile(ctx context.Context, id, ref string) (api.FileRef, []by
 		return api.FileRef{}, nil, session.ErrNotFound
 	}
 	return api.FileRef{Ref: ref, Name: "a.png"}, []byte("png"), nil
-}
-
-// An agent that has read nothing is behind; anyone else's words are message 11.
-func (p peer) SayShared(ctx context.Context, id string, say api.SharedSay) (api.SharedSaid, error) {
-	if id != "c1" {
-		return api.SharedSaid{}, session.ErrNotFound
-	}
-	if say.Agent != "" && say.Seen == 0 {
-		return api.SharedSaid{Behind: true, Missed: []api.SharedMessage{{Seq: 10, Who: "Ann", Text: "hi"}}}, nil
-	}
-	return api.SharedSaid{Seq: 11}, nil
 }
 
 func TestRemote(t *testing.T) {
@@ -250,14 +240,15 @@ func TestRemote(t *testing.T) {
 	if _, _, err := rm.SharedFile(ctx, "c1", "bbbbbbbbbb"); !errors.Is(err, session.ErrNotFound) {
 		t.Fatalf("shared file not named: %v", err)
 	}
-	if said, err := rm.SayShared(ctx, "c1", api.SharedSay{Text: "yo", Who: "Bo", Login: "bo"}); err != nil || said.Seq != 11 {
-		t.Fatalf("say shared: %+v %v", said, err)
-	}
-	if said, err := rm.SayShared(ctx, "c1", api.SharedSay{Text: "yo", Login: "agent:x", Agent: api.AgentClaude}); err != nil || !said.Behind || len(said.Missed) != 1 {
-		t.Fatalf("say shared, behind: %+v %v", said, err)
-	}
-	if _, err := rm.SayShared(ctx, "s1", api.SharedSay{Text: "yo"}); !errors.Is(err, session.ErrNotFound) {
-		t.Fatalf("say not shared: %v", err)
+	// Peer's other methods are no calls: not on the list, refused there (asked as if they were).
+	notCalls := []string{"Owns", "Alias", "From", "Greeted", "Nothing"}
+	rm.mu.Lock()
+	rm.hello.Methods = append(slices.Clone(rm.hello.Methods), notCalls...)
+	rm.mu.Unlock()
+	for _, m := range notCalls {
+		if err := rm.call(ctx, m, nil, "s1"); !errors.Is(err, session.ErrBadRequest) {
+			t.Fatalf("%s called", m)
+		}
 	}
 	// Errors are of their kind again.
 	if err := r.Interrupt(ctx, id); !access.IsDenied(err) {
@@ -331,7 +322,7 @@ func TestRemote(t *testing.T) {
 // Every method of Sessions crosses: the reflection finds it, and the list A says has it.
 func TestMethods(t *testing.T) {
 	ms := Methods()
-	for _, m := range []string{"State", "SendAs", "AnswerCard", "SetUltracode", "Open", "Close", "Choices", "Shared", "ReadShared", "SharedFile", "SayShared"} {
+	for _, m := range []string{"State", "SendAs", "AnswerCard", "SetUltracode", "Open", "Close", "Choices", "Shared", "ReadShared", "SharedFile"} {
 		found := false
 		for _, x := range ms {
 			found = found || x == m
@@ -344,6 +335,14 @@ func TestMethods(t *testing.T) {
 		if _, ok := sessionsType.MethodByName(m); !ok {
 			t.Fatalf("PeerMay names %s, no method of Sessions", m)
 		}
+	}
+	for m := range PeerCalls {
+		if _, ok := peerType.MethodByName(m); !ok {
+			t.Fatalf("PeerCalls names %s, no method of Peer", m)
+		}
+	}
+	if slices.Contains(ms, "Owns") || slices.Contains(ms, "Watch") {
+		t.Fatalf("not calls: %v", ms)
 	}
 	if len(missing(Hello{Methods: ms})) != 0 {
 		t.Fatal("missing from its own")

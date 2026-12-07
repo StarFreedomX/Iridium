@@ -74,13 +74,9 @@ type SendOpts struct {
 	ID string `json:"id,omitempty"`
 	// Quote: the message it answers, from its <quote id="…"/> (api.Send's).
 	Quote int64 `json:"-"`
-}
-
-// Sharer is a Backend that says words in a channel another Iridium shares with it (docs/link.md
-// "共享"): message.create in "<node>/<channel>", its words as Satori elements made plain, the
-// message they answer (0: none). An agent that has not read it is refused (Fault: behind).
-type Sharer interface {
-	SayShared(ctx context.Context, c Caller, node, channel, text string, quote int64) (SendResult, error)
+	// Seen: another Iridium's agent's words (docs/link.md "重新设计"): the newest message of the
+	// channel it has read there, which it is held to (docs/channels.md "发送检查").
+	Seen int64 `json:"seen,omitempty"`
 }
 
 // Resolver is a Backend that takes a session's id as a caller may write it: whole or the start
@@ -385,6 +381,15 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 1<<20))
 	if err != nil {
 		s.fail(w, bad("the body: "+err.Error()))
+		return
+	}
+	// Another Iridium's channel or group: asked there.
+	if raw, done, err := s.forward(r.Context(), c, path, body); done {
+		if err != nil {
+			s.fail(w, err)
+			return
+		}
+		reply(w, http.StatusOK, raw)
 		return
 	}
 	out, err := m(s, r.Context(), c, body)

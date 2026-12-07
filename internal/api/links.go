@@ -98,23 +98,9 @@ type SharedMessage struct {
 	Files []FileRef `json:"files,omitempty"`
 }
 
-// SharedSay is a message said in a shared channel from the Iridium it is shared with (POST
-// internal/shared/{node}/{id}, docs/link.md "共享"): its words, the message it answers (0:
-// none), who says it there (Who its name; Login its ID there: a person's login, or
-// "agent:<session>" for an agent; Agent its kind, "" a person). Seen: for an agent, the newest
-// message of the channel it has read there (0: none, or a person's).
-type SharedSay struct {
-	Text  string `json:"text"`
-	Quote int64  `json:"quote,omitempty"`
-	Who   string `json:"who"`
-	Login string `json:"login"`
-	Agent Agent  `json:"agent,omitempty"`
-	Seen  int64  `json:"seen,omitempty"`
-}
-
-// SharedSaid answers a SharedSay: Seq, the message's number there; Behind, an agent's refused
-// for what it has not read (nothing said). Missed: what it had not read of the channel (the
-// newest page of it at most), given with the answer either way.
+// SharedSaid answers a SharedSend: Seq, the message's number there. Behind, Missed: no longer
+// said (an agent behind is refused 409 behind, docs/link.md "重新设计"); to go with the shared
+// window.
 type SharedSaid struct {
 	Seq    int64           `json:"seq,omitempty"`
 	Behind bool            `json:"behind,omitempty"`

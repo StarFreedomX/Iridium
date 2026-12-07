@@ -14,6 +14,10 @@ type Workspace struct {
 	// started with no folder chosen work; the page names it 临时 and puts it last, folded
 	// (kumo, 2026-12-03).
 	Scratch bool `json:"scratch,omitempty"`
+	// Node, Offline: a group another Iridium shares (Satori's guild "<node>/<id>", docs/link.md
+	// "重新设计"): that node's app ID here; as last known, that node not connected now.
+	Node    string `json:"node,omitempty"`
+	Offline bool   `json:"offline,omitempty"`
 }
 
 // ScratchDir is the scratch folder's name in a computer's home: ~/Iridium, %USERPROFILE%\Iridium.

@@ -168,7 +168,10 @@ func (s *Server) openGate() error {
 		NodeName:       s.ownName,
 		Host:           hostStore{s},
 		Manager:        func(id gate.Identity) bool { return s.manager(caller{Identity: id}) },
-		Logger:         s.gateLog(),
+		// Another Iridium linked here: its new logins (its agents and people, as they first
+		// speak here) asked of no one (docs/link.md "重新设计").
+		LoginApproved: func(app string) bool { info, ok := s.gate().Endpoint(app); return ok && isNode(info) },
+		Logger:        s.gateLog(),
 	})
 	if err != nil {
 		return err

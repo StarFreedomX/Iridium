@@ -73,6 +73,8 @@ type Manager struct {
 	// OnChange, if set, is told when what List says of a link changed (its pairing, its stream
 	// up or down, a login's state at B).
 	OnChange func()
+	// onEvent is told each event of each stream (Client.OnEvent).
+	onEvent func(app string, ev satori.Event)
 }
 
 // changed tells OnChange.
@@ -87,6 +89,8 @@ type status struct {
 	err       string
 	taken     bool              // B not an app here: its name another's (ErrNameTaken)
 	logins    map[string]string // offered login: its state at B
+	self      string            // this Iridium's app's ID at B (Client.Self)
+	made      map[string]string // logins made at B as they spoke (Client.Register): what was carried
 }
 
 // New is the links kept at path (a file in the state directory; "" none kept), not running.
@@ -559,7 +563,11 @@ func (m *Manager) stream(ctx context.Context, id string) (up bool, err error) {
 			own[lg.User.ID] = true
 		}
 	}
-	m.state(id, func(st *status) { st.connected, st.err = true, "" })
+	self, err := m.whoAmI(sctx, l)
+	if err != nil {
+		return false, fmt.Errorf("this Iridium's app at B: %w", err)
+	}
+	m.state(id, func(st *status) { st.connected, st.err, st.self, st.made = true, "", self, nil })
 	go m.driveSessions(sctx, id)
 	// Its offered logins asked for (B approves a new one once), then again while they wait.
 	ask := make(chan struct{}, 1)
@@ -616,6 +624,10 @@ func (m *Manager) stream(ctx context.Context, id string) (up bool, err error) {
 			case ask <- struct{}{}:
 			default:
 			}
+		}
+		// Of a channel B shares: the server's (Client.OnEvent).
+		if !strings.HasPrefix(ev.Type, "login-") {
+			m.event(id, ev)
 		}
 		// How far it got, kept in memory; written with what it wrote, and as it stops.
 		m.change(id, false, func(l *Link) { l.SN = max(l.SN, ev.SN) })
