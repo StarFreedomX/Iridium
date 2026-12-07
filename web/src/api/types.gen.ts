@@ -3460,3 +3460,35 @@ export interface UsageMove {
 export interface UsageMoved {
   moved: number /* int64 */;
 }
+/**
+ * Home is GET /v1/internal/home: the home page's numbers, for every caller (kumo, 2026-12-07:
+ * a guest sees them too). Sums only: no login's name, no path, no session.
+ */
+export interface Home {
+  days: HomeDay[]; // the last 7 days, oldest first, today last
+  quota: HomeWindow[]; // the quota windows read, the agents' accounts newest read first
+  /**
+   * Computers: this Iridium and the computers paired; online, those connected (this one always).
+   */
+  computers: number /* int */;
+  computersOnline: number /* int */;
+  loginsOnline: number /* int */; // the logins with a page open
+  version: string; // this Iridium's
+}
+/**
+ * HomeDay is a day's tokens, everyone's: input, output and cache read and written.
+ */
+export interface HomeDay {
+  day: string; // "2006-01-02"
+  tokens: number /* int64 */;
+}
+/**
+ * HomeWindow is one quota window: its agent, span and model name it (as QuotaWindow), and how
+ * much of it is used.
+ */
+export interface HomeWindow {
+  agent: Agent;
+  group: string;
+  model?: string;
+  percent: number /* float64 */;
+}

@@ -72,6 +72,8 @@ func (s *Server) appRoutes(mux *http.ServeMux) {
 		s.needState(w, r)
 	})
 	mux.HandleFunc("GET /v1/internal/usage", s.usage) // routes_usage.go
+	// The home page's numbers, sums only: every caller's (routes_home.go).
+	mux.HandleFunc("GET /v1/internal/home", s.home)
 	mux.HandleFunc("POST /v1/internal/usage/reassign", s.usageMove)
 	// Each agent's account as last read: its quota windows, or its balance (dsh); asked for, not
 	// carried (kumo, 2026-11-24).
@@ -272,6 +274,39 @@ func (s *Server) me(w http.ResponseWriter, r *http.Request) {
 // their computers, the logins of ir_web and their invites. To one that does not manage, the public
 // part (publicApps).
 func (s *Server) apps(w http.ResponseWriter, r *http.Request) {
+	out, err := s.allApps()
+	if err != nil {
+		s.error(w, err)
+		return
+	}
+	if c := callerOf(r); !s.manager(c) {
+		full := out
+		out = publicApps(out)
+		if !s.nonGuest(c) {
+			out = s.sharedApps(c, out)
+		}
+		// Its own row with its passkeys' count, as the whole list has it.
+		for i, l := range out.Logins {
+			if c.Web() && l.App == gate.WebApp && l.ID == c.Login {
+				if j := slices.IndexFunc(full.Logins, func(x api.Login) bool { return x.App == l.App && x.ID == l.ID }); j >= 0 {
+					out.Logins[i].Passkeys = full.Logins[j].Passkeys
+				}
+			}
+		}
+	} else if s.panel(c) {
+		if s.links != nil {
+			out.Links, out.OwnName = s.linkViews(), s.ownName()
+		}
+		if s.Joins != nil {
+			out.Joined, _ = s.Joins.List()
+		}
+	}
+	reply(w, http.StatusOK, out)
+}
+
+// allApps is the whole list apps answers one that manages: the host, ir_web, the apps with their
+// computers, every login and the invites.
+func (s *Server) allApps() (api.Apps, error) {
 	a := s.gate().Access()
 	out := api.Apps{Apps: []api.App{}, Logins: []api.Login{}, Invites: []api.PendingInvite{}, Full: true}
 	computers := s.computers()
@@ -317,8 +352,7 @@ func (s *Server) apps(w http.ResponseWriter, r *http.Request) {
 	out.Apps = append(out.Apps, apps...)
 	others, err := s.st.Logins()
 	if err != nil {
-		s.error(w, err)
-		return
+		return api.Apps{}, err
 	}
 	shown := s.shownNames()
 	for _, l := range others {
@@ -340,29 +374,7 @@ func (s *Server) apps(w http.ResponseWriter, r *http.Request) {
 		out.Invites = append(out.Invites, api.PendingInvite{ID: i.ID, Name: i.Name, Setup: i.Setup,
 			CreatedAt: ms(i.CreatedAt), ExpiresAt: ms(i.ExpiresAt)})
 	}
-	if c := callerOf(r); !s.manager(c) {
-		full := out
-		out = publicApps(out)
-		if !s.nonGuest(c) {
-			out = s.sharedApps(c, out)
-		}
-		// Its own row with its passkeys' count, as the whole list has it.
-		for i, l := range out.Logins {
-			if c.Web() && l.App == gate.WebApp && l.ID == c.Login {
-				if j := slices.IndexFunc(full.Logins, func(x api.Login) bool { return x.App == l.App && x.ID == l.ID }); j >= 0 {
-					out.Logins[i].Passkeys = full.Logins[j].Passkeys
-				}
-			}
-		}
-	} else if s.panel(c) {
-		if s.links != nil {
-			out.Links, out.OwnName = s.linkViews(), s.ownName()
-		}
-		if s.Joins != nil {
-			out.Joined, _ = s.Joins.List()
-		}
-	}
-	reply(w, http.StatusOK, out)
+	return out, nil
 }
 
 // publicApps is what every caller sees of the list: the apps and the approved logins, who they

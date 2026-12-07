@@ -19,20 +19,20 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { queryClient } from "../api/client";
 import { reduced } from "../motion";
 import type { Release } from "../api/types.gen";
-import { useApps, useMachines, useManages, useUpdate } from "../data";
+import { useManages, useUpdate } from "../data";
 import { FileWindow } from "../file-window";
 import { t, tIn, useLang, type Lang } from "../i18n";
 import { createAt } from "../places";
-import { quotaRead, useQuota, windowName } from "../quota";
+import { useQuota, windowName } from "../quota";
 import { openUsage } from "../route";
 import { useList } from "../store";
-import { agentName, cn, PHONE, tokens, useMedia } from "../ui";
+import { agentName, AGENTS, cn, PHONE, tokens, useMedia } from "../ui";
 import { usageQ } from "../usage";
 import { Face } from "../chat/channel/face";
 import { useFun } from "../fun";
 import { useMe } from "../data";
 import { Climbers, type Walker } from "./climbers";
-import { daysOf, useChangelog, useRunning, type Running } from "./data";
+import { homeQ, useChangelog, useHomeSums, useRunning, type Running } from "./data";
 import { HomePanel, type Kind } from "./panel";
 
 /** The line's height, and how far its top and foot keep from the edge. */
@@ -206,8 +206,16 @@ function Wave({ days, busy, walkers }: { days: { day: string; n: number }[]; bus
   );
 }
 
-/** A segment of the capsule: its picture, its number, its name; pressed, what it opens. */
-function Seg({ open, pic, n, name, sub }: { open: () => void; pic: React.ReactNode; n?: string; name: string; sub?: React.ReactNode }) {
+/** A segment of the capsule: its picture, its number, its name; pressed, what it opens. On a
+ *  phone its picture and number alone, its name in its label, so the capsule fits one row. */
+function Seg({ open, pic, n, name, sub, phone }: { open: () => void; pic: React.ReactNode; n?: string; name: string; sub?: React.ReactNode; phone?: boolean }) {
+  if (phone)
+    return (
+      <button type="button" onClick={open} aria-label={n === undefined ? name : `${n} ${name}`} title={name} className="g-press relative flex shrink-0 items-center gap-1 rounded-full px-1.5 py-2 text-[13px] whitespace-nowrap outline-none hover:bg-[color-mix(in_srgb,var(--ink)_5%,transparent)] focus-visible:ring-2 focus-visible:ring-ink/20 [&+&]:before:absolute [&+&]:before:inset-y-[25%] [&+&]:before:-left-px [&+&]:before:w-px [&+&]:before:bg-edge [&+&]:before:content-['']">
+        {pic}
+        {n !== undefined && <b className="font-semibold tabular-nums">{n}</b>}
+      </button>
+    );
   return (
     <button type="button" onClick={open} className="g-press relative flex shrink-0 items-center gap-2.5 rounded-full py-2 pr-4 pl-2.5 text-[13px] whitespace-nowrap outline-none hover:bg-[color-mix(in_srgb,var(--ink)_5%,transparent)] focus-visible:ring-2 focus-visible:ring-ink/20 [&+&]:before:absolute [&+&]:before:inset-y-[25%] [&+&]:before:-left-px [&+&]:before:w-px [&+&]:before:bg-edge [&+&]:before:content-['']">
       {pic}
@@ -219,10 +227,10 @@ function Seg({ open, pic, n, name, sub }: { open: () => void; pic: React.ReactNo
 }
 
 /** One quota window's ring, drawn as far as it is used; it turns to a new value. */
-function Ring({ pct }: { pct: number }) {
+function Ring({ pct, small }: { pct: number; small?: boolean }) {
   const r = 9, c = 2 * Math.PI * r;
   return (
-    <svg viewBox="0 0 24 24" className="size-[24px] -rotate-90" aria-hidden>
+    <svg viewBox="0 0 24 24" className={cn("-rotate-90", small ? "size-[20px]" : "size-[24px]")} aria-hidden>
       <circle cx="12" cy="12" r={r} fill="none" stroke="var(--edge)" strokeWidth={3} />
       <circle cx="12" cy="12" r={r} fill="none" stroke="var(--ink)" strokeWidth={3} strokeLinecap="round" strokeDasharray={`${(c * Math.max(0.5, Math.min(100, pct))) / 100} ${c}`} className="transition-[stroke-dasharray] duration-700 ease-out" />
     </svg>
@@ -242,25 +250,26 @@ export function Home() {
   useLang();
   const phone = useMedia(PHONE);
   const full = useManages();
-  // Known not to manage (a guest): its segments are not drawn. Not known yet: drawn all the same,
-  // their values "—" till they come, so the capsule is as long from its first draw (kumo,
-  // 2026-12-07: refreshed, the bar widened as they came).
+  // Known not to manage (a guest): 文件 is not drawn (the file browser is not its). Not known yet:
+  // drawn all the same, the values "—" till they come, so the capsule is as long from its first
+  // draw (kumo, 2026-12-07: refreshed, the bar widened as they came).
   const meNow = useMe().data;
   const shut = !!meNow && !full;
   const [open, setOpen] = useState<Kind | null>(null);
   const [kind, setKind] = useState<Kind>("run");
   const show = (k: Kind) => (setKind(k), setOpen(k));
   const list = useList();
-  const first = list !== undefined && list.length === 0;
   const running = useRunning();
-  const quota = useQuota();
-  const usage = useQuery({ ...usageQ(7), enabled: full }).data;
-  const days = daysOf(usage);
+  // The numbers drawn are the home route's sums, every login's (kumo, 2026-12-07: a guest sees
+  // them too); the full quota and usage, one that manages', asked ahead for the panels and the
+  // usage window they open.
+  const sums = useHomeSums();
+  useQuota();
+  useQuery({ ...usageQ(7), enabled: full });
+  const days = (sums?.days ?? []).map((d) => ({ day: d.day, n: d.tokens }));
   const logs = useChangelog();
-  const machines = useMachines(true);
-  const logins = (useApps().data?.logins ?? []).filter((l) => (l.approvedAt ?? 1) > 0);
   const up = useUpdate().data;
-  const wins = quotaRead(quota).flatMap((q) => q.windows.map((w) => ({ name: windowName(q.agent, w), pct: Math.round(w.percent) })));
+  const wins = [...(sums?.quota ?? [])].sort((a, b) => AGENTS.indexOf(a.agent) - AGENTS.indexOf(b.agent)).map((w) => ({ name: windowName(w.agent, w), pct: Math.round(w.percent) }));
   // The quota segment turns through its windows.
   const [turn, setTurn] = useState(0);
   useEffect(() => {
@@ -273,15 +282,20 @@ export function Home() {
   const busyN = running.filter((r) => r.s && r.s.status !== "waiting").length;
   const was = useRef(busyN);
   useEffect(() => {
-    if (busyN < was.current) void queryClient.invalidateQueries({ queryKey: usageQ(7).queryKey });
+    if (busyN < was.current) {
+      void queryClient.invalidateQueries({ queryKey: usageQ(7).queryKey });
+      void queryClient.invalidateQueries({ queryKey: homeQ.queryKey });
+    }
     was.current = busyN;
   }, [busyN]);
   const today = days.at(-1)?.n ?? 0;
   const [shownToday] = useTween([today]);
   const week = days.reduce((n, d) => n + d.n, 0);
-  const waveShown = full && !first && days.length > 1;
-  const version = (up?.current ?? logs[0]?.version ?? "").replace(/^v/, "").replace(/[-+].*$/, "");
-  const online = machines.filter((m) => m.online || !m.id).length;
+  // Installed just now, no usage yet: the capsule alone.
+  const first = list !== undefined && list.length === 0 && week === 0;
+  const waveShown = !first && days.length > 1;
+  const version = (up?.current ?? sums?.version ?? logs[0]?.version ?? "").replace(/^v/, "").replace(/[-+].*$/, "");
+  const computers = sums?.computers ?? 0, online = Math.min(computers, sums?.computersOnline ?? 0);
   // 风味装饰: you and up to three agents walk the line (climbers.tsx), the agents picked at random once.
   const fun = useFun();
   const me = meNow;
@@ -295,37 +309,37 @@ export function Home() {
     : undefined;
 
   const bar = (
-    <div className={cn("flex items-center rounded-full bg-paper p-1.5 shadow-[0_1px_2px_rgba(0,0,0,0.04),0_12px_36px_rgba(0,0,0,0.09),0_0_0_0.5px_var(--edge)]", phone && "no-bar max-w-full overflow-x-auto")}>
-      <Seg open={() => show("run")} n={String(running.length)} name={t("home.running")} pic={<Faces rows={running} />} />
-      {!shut && (
-        <Seg
-          open={() => show("quota")}
-          n={win ? `${win.pct}%` : "—"}
-          name={t("home.quota")}
-          pic={<Ring pct={win?.pct ?? 0} />}
-          sub={
-            // As wide whichever window is shown: the capsule keeps its length as they turn.
-            <span key={win?.name} className="w-28 truncate text-[11px] text-ink-4 motion-safe:animate-[home-in_400ms_ease-out]">
-              {win?.name}
-            </span>
-          }
-        />
-      )}
+    <div className={cn("flex items-center rounded-full bg-paper shadow-[0_1px_2px_rgba(0,0,0,0.04),0_12px_36px_rgba(0,0,0,0.09),0_0_0_0.5px_var(--edge)]", phone ? "no-bar max-w-full overflow-x-auto p-1" : "p-1.5")}>
+      <Seg phone={phone} open={() => show("run")} n={String(running.length)} name={t("home.running")} pic={<Faces rows={running} small={phone} />} />
       <Seg
+        phone={phone}
+        open={() => show("quota")}
+        n={win ? `${win.pct}%` : "—"}
+        name={t("home.quota")}
+        pic={<Ring pct={win?.pct ?? 0} small={phone} />}
+        sub={
+          // As wide whichever window is shown: the capsule keeps its length as they turn.
+          <span key={win?.name} className="w-28 truncate text-[11px] text-ink-4 motion-safe:animate-[home-in_400ms_ease-out]">
+            {win?.name}
+          </span>
+        }
+      />
+      <Seg
+        phone={phone}
         open={() => show("status")}
-        n={`${online}/${machines.length}`}
+        n={sums ? `${online}/${computers}` : "—"}
         name={t("home.stat.computers")}
         pic={
           <span className="grid grid-flow-col grid-rows-1 gap-[3px]">
-            {machines.slice(0, 6).map((m, i) => (
-              <i key={m.id || i} className={cn("size-1.5 rounded-full transition-colors duration-500", m.online || !m.id ? "bg-(--run)" : "bg-edge")} />
+            {Array.from({ length: Math.min(computers, phone ? 4 : 6) }, (_, i) => (
+              <i key={i} className={cn("size-1.5 rounded-full transition-colors duration-500", i < online ? "bg-(--run)" : "bg-edge")} />
             ))}
           </span>
         }
       />
-      {!shut && <Seg open={() => createAt({ path: "" })} name={t("home.files")} pic={FOLDER} />}
-      <Seg open={() => show("status")} n={String(logins.filter((l) => l.online).length)} name={t("home.isOnline")} pic={<i className="mx-0.5 size-2 rounded-full bg-(--run) shadow-[0_0_0_4px_color-mix(in_srgb,var(--run)_20%,transparent)]" />} />
-      <Seg open={() => show("log")} name={t("home.changelog")} pic={<b className="min-w-[46px] rounded-md bg-ink px-1.5 py-0.5 text-center text-[11px] leading-4 font-semibold text-paper tabular-nums">{version || "—"}</b>} />
+      {!shut && <Seg phone={phone} open={() => createAt({ path: "" })} name={t("home.files")} pic={FOLDER} />}
+      <Seg phone={phone} open={() => show("status")} n={sums ? String(sums.loginsOnline) : "—"} name={t("home.isOnline")} pic={<i className="mx-0.5 size-2 rounded-full bg-(--run) shadow-[0_0_0_4px_color-mix(in_srgb,var(--run)_20%,transparent)]" />} />
+      <Seg phone={phone} open={() => show("log")} name={t("home.changelog")} pic={<b className="min-w-[46px] rounded-md bg-ink px-1.5 py-0.5 text-center text-[11px] leading-4 font-semibold text-paper tabular-nums">{version || "—"}</b>} />
     </div>
   );
 
@@ -343,7 +357,7 @@ export function Home() {
           <Wave days={days} busy={busyN > 0} walkers={walkers} />
         </div>
       )}
-      <div className={cn("flex justify-center", phone && "w-full px-4")}>{bar}</div>
+      <div className={cn("flex justify-center", phone && "w-full px-3")}>{bar}</div>
       <Dialog.Root open={open !== null} onOpenChange={(o) => !o && setOpen(null)}>
         <FileWindow className={cn("@container", phone ? "h-[min(calc(640px*var(--s)),86dvh)]" : "h-[min(calc(720px*var(--s)),90dvh)] w-[min(calc(560px*var(--s)),94vw)]")}>
           <HomePanel kind={kind} done={() => setOpen(null)} />
@@ -354,17 +368,18 @@ export function Home() {
 }
 
 /** The faces at work, overlapped: ringed green, or amber for one that waits on a confirm. */
-function Faces({ rows }: { rows: Running[] }) {
+function Faces({ rows, small }: { rows: Running[]; small?: boolean }) {
   const shown = rows.filter((r) => r.s).slice(0, 3);
   // As wide as three faces however many: the capsule keeps its length as they come and go.
-  if (!shown.length) return <span className="flex w-[52px] justify-center"><i className="size-2 rounded-full bg-edge" /></span>;
+  const wide = small ? "w-[42px]" : "w-[52px]";
+  if (!shown.length) return <span className={cn("flex justify-center", wide)}><i className="size-2 rounded-full bg-edge" /></span>;
   return (
-    <span className="flex w-[52px]">
+    <span className={cn("flex", wide)}>
       {shown.map((r, i) => {
         const waits = !!r.need || r.s?.status === "waiting";
         return (
-          <span key={r.s!.id} className={cn("rounded-full motion-safe:animate-[home-in_350ms_ease-out]", i > 0 && "-ml-[7px]", waits ? "shadow-[0_0_0_2px_var(--paper),0_0_0_3.5px_var(--need)]" : "shadow-[0_0_0_2px_var(--paper),0_0_0_3.5px_var(--run)]")}>
-            <Face id={r.s!.id} agent={r.s!.agent} size={22} />
+          <span key={r.s!.id} className={cn("rounded-full motion-safe:animate-[home-in_350ms_ease-out]", i > 0 && (small ? "-ml-[6px]" : "-ml-[7px]"), waits ? "shadow-[0_0_0_2px_var(--paper),0_0_0_3.5px_var(--need)]" : "shadow-[0_0_0_2px_var(--paper),0_0_0_3.5px_var(--run)]")}>
+            <Face id={r.s!.id} agent={r.s!.agent} size={small ? 18 : 22} />
           </span>
         );
       })}

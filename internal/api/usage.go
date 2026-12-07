@@ -77,3 +77,30 @@ type UsageMove struct {
 type UsageMoved struct {
 	Moved int64 `json:"moved"`
 }
+
+// Home is GET /v1/internal/home: the home page's numbers, for every caller (kumo, 2026-12-07:
+// a guest sees them too). Sums only: no login's name, no path, no session.
+type Home struct {
+	Days  []HomeDay    `json:"days"`  // the last 7 days, oldest first, today last
+	Quota []HomeWindow `json:"quota"` // the quota windows read, the agents' accounts newest read first
+	// Computers: this Iridium and the computers paired; online, those connected (this one always).
+	Computers       int    `json:"computers"`
+	ComputersOnline int    `json:"computersOnline"`
+	LoginsOnline    int    `json:"loginsOnline"` // the logins with a page open
+	Version         string `json:"version"`      // this Iridium's
+}
+
+// HomeDay is a day's tokens, everyone's: input, output and cache read and written.
+type HomeDay struct {
+	Day    string `json:"day"` // "2006-01-02"
+	Tokens int64  `json:"tokens"`
+}
+
+// HomeWindow is one quota window: its agent, span and model name it (as QuotaWindow), and how
+// much of it is used.
+type HomeWindow struct {
+	Agent   Agent   `json:"agent"`
+	Group   string  `json:"group"`
+	Model   string  `json:"model,omitempty"`
+	Percent float64 `json:"percent"`
+}

@@ -240,6 +240,7 @@ var accessTable = map[string]accessRow{
 	"GET internal/apps":                               {who: "HTBAP"},
 	"GET internal/nodes":                              {who: "HTBAP"},
 	"GET internal/usage":                              {who: "HTBAP"},
+	"GET internal/home":                               {who: "HTBAP"},
 	"POST internal/quota/refresh":                     {who: "HT", body: `{"agent":"pi"}`},
 	"POST internal/usage/reassign":                    {who: "HT", body: `{"from":["gone"],"to":"$KUMO"}`},
 	"GET internal/quota":                              {who: "HT"},

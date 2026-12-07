@@ -1,17 +1,38 @@
 // What the home page's blocks show (home.tsx; kumo, 2026-12-07), each worked out once here so the
 // card and its panel (panel.tsx) say the same.
+import { useEffect } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { useQuery } from "../api/query";
 import { api } from "../api/client";
-import type { Need, Release, Session, Usage } from "../api/types.gen";
-import { useApps, useMachines, useUpdate } from "../data";
+import type { Home, Need, Release, Session } from "../api/types.gen";
+import { keptQuery, useApps, useMachines, useMe, useUpdate } from "../data";
 import { usePublic } from "../publicaccess";
-import { useConfirms, useList } from "../store";
+import { useCarried, useConfirms, useList } from "../store";
 import { t } from "../i18n";
 import { isComputer } from "../data";
 
 /** The changelog built in (docs/changelog.md), the latest first: it changes only with Iridium. */
 export const changelogQ = { queryKey: ["changelog"], queryFn: () => api.changelog(), staleTime: Infinity, retry: false } as const;
 export const useChangelog = (): Release[] => useQuery(changelogQ).data ?? [];
+
+/** The home page's numbers (GET /v1/internal/home): sums only, every login's, a guest's too
+ *  (kumo, 2026-12-07). Asked again each minute, as a computer or login comes or goes (the carried
+ *  "terminals"), and as a turn ends (home.tsx). */
+export const homeQ = { queryKey: ["home"], staleTime: 30_000, refetchInterval: 60_000, ...keptQuery("home", api.home) } as const;
+/** The terminals' count of changes last acted on (useHomeSums). */
+let homeSeen: number | undefined;
+export function useHomeSums(): Home | undefined {
+  const me = useMe().data;
+  const changed = useCarried<number>("terminals");
+  const qc = useQueryClient();
+  useEffect(() => {
+    if (changed === undefined || changed === homeSeen) return;
+    const first = homeSeen === undefined;
+    homeSeen = changed;
+    if (!first) void qc.invalidateQueries({ queryKey: homeQ.queryKey });
+  }, [changed, qc]);
+  return useQuery({ ...homeQ, enabled: !!me }).data ?? undefined;
+}
 
 /** Sessions at work, a confirm awaited first; and the confirms that are no session's. */
 export type Running = { s?: Session; need?: Need; channel?: Session };
@@ -48,13 +69,3 @@ export function useStats(): Stat[] {
     { key: "version", n: (up?.current ?? "").replace(/^v/, "").replace(/[-+].*$/, "") || "—", sub: up?.available ? t("home.newer") : up?.current ? t("home.latest") : "" },
   ];
 }
-
-/** The last seven days' tokens, a number a day (today last), from the usage (usage.tsx's own
- *  query: its window opens on what is here). */
-export function daysOf(u: Usage | undefined): { day: string; n: number }[] {
-  if (!u) return [];
-  const sum = new Map<string, number>();
-  for (const r of u.rows) sum.set(r.day, (sum.get(r.day) ?? 0) + r.input + r.output + r.cacheRead + r.cacheWrite);
-  return u.days.map((day) => ({ day, n: sum.get(day) ?? 0 }));
-}
-

@@ -50,6 +50,7 @@ import type {
   LocalLoginReply,
   Computer,
   Apps,
+  Home,
   UpdateState,
   PublicState,
   StartPublic,
@@ -443,6 +444,8 @@ export const api = {
   agents: () => get<AgentInfo[]>("/v1/internal/agents"),
   /** What each release changed, built in (docs/changelog.md), the latest first. */
   changelog: () => get<Release[]>("/v1/internal/changelog"),
+  /** GET /v1/internal/home: the home page's sums, every caller's (a guest's too). */
+  home: () => get<Home>("/v1/internal/home"),
 
   // --- workspaces, folders, the session overlay ---
   /** The folder groups: Satori's guild.list, each guild's own in its _data (Loose has none). */
