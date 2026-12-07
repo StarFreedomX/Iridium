@@ -127,8 +127,7 @@ func (m *Manager) SendAs(ctx context.Context, id, want, text string, call Call, 
 
 // SendIfRunning steers line into session id only if its agent is live and actively running a
 // turn right now. It never starts a stopped process, never queues into an idle session, and
-// leaves turn attribution (lastFrom, queue) untouched. Used for live channel
-// overhearing so a busy agent sees relevant unmentioned human messages without false wakes.
+// leaves turn attribution (lastFrom, queue) untouched.
 func (m *Manager) SendIfRunning(ctx context.Context, id, want string, line assemble.Injection) (bool, error) {
 	if want != "" && !inputID.MatchString(want) {
 		return false, fmt.Errorf("%w: an input id is a lowercase UUID", ErrBadRequest)

@@ -58,10 +58,16 @@ export function parse(content: string): El[] {
   return root.children;
 }
 
+const escAttr = (v: string) => v.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+/** An <at> as it was written, for the words to name whom it calls (refs.ts fromSatori; kumo,
+ *  2026-12-07: an agent's <at name="Nova"/> was dropped, its words read as if it called no one). */
+const atOf = (e: El) => `<at${Object.entries(e.attrs).map(([k, v]) => (v === true ? ` ${k}` : ` ${k}="${escAttr(v)}"`)).join("")}/>`;
+
+/** The words of els: their text, an <at> kept as written; Iridium's marks and the rest left out. */
 const textOf = (els: El[]) =>
   els
-    .filter((e) => e.type === "text")
-    .map((e) => e.text)
+    .filter((e) => e.type === "text" || e.type === "at")
+    .map((e) => (e.type === "at" ? atOf(e) : e.text))
     .join("");
 const str = (v: string | true | undefined) => (typeof v === "string" ? v : undefined);
 const int = (v: string | true | undefined) => (typeof v === "string" && v !== "" ? Number(v) : undefined);

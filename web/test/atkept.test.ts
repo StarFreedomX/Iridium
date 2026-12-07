@@ -1,0 +1,10 @@
+// An agent's <at> in a channel message is kept in its words, drawn as whom it calls (kumo,
+// 2026-12-07: Rin's "<at name="Nova"/> Could you…" showed as "Could you…").
+import { expect, test } from "vitest";
+import { msgOf } from "../src/chat/channel/lib";
+import { fromSatori } from "../src/chat/refs";
+
+test("an <at> at a paragraph's start and in a sentence is kept", () => {
+  const m = msgOf({ id: "8458", content: 'ask her directly.\n\n<at name="Nova"/> Could you?\n\nAnd 「<at id="agent:s1" name="A&amp;B"/>」 <at type="all"/> too.', user: { id: "agent:r", name: "Rin" }, created_at: 1, _data: {} } as never)!;
+  expect(fromSatori(m.text)).toBe("ask her directly.\n\n@Nova Could you?\n\nAnd 「@A&B」 @全体成员 too.");
+});

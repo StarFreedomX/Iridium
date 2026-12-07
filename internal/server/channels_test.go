@@ -915,9 +915,8 @@ func TestChannelSendCheckAndRecv(t *testing.T) {
 		t.Fatalf("recv set to at: %+v", ms.Members)
 	}
 	l.waitSaid("web", ch, "system", "@guest 唤醒：被 @ 时")
-	// Its turn for "to everyone" over and its call closed first: an agent still working for the
-	// channel is shown what a person says there meanwhile (an overhear), whatever wakes it; only
-	// one at rest is not given words that do not wake it.
+	// Its turn for "to everyone" over and its call closed first: words that do not wake it are
+	// not given (nor would they be while it works: no overhearing).
 	l.idle(guest)
 	l.noCalls(guest)
 	_, sr = l.send("web", ch, api.Send{Text: "not for the guest"})

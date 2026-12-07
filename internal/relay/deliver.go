@@ -272,51 +272,6 @@ func (r *Relay) Deliver(ctx context.Context, d Delivery) (bool, error) {
 	return queued, nil
 }
 
-// midTurn gives message seq of ch, as it was said, to each agent of list at work for ch now that
-// it does not wake (docs/inputs.md, timing 3): the channel's words with the messages alone, put
-// into its turn. One idle, or at work for another channel, is not given it: it reads it when it
-// is next called.
-func (r *Relay) midTurn(ctx context.Context, ch string, seq int64, author string, wake []string, list []deliver.Agent) {
-	for _, a := range list {
-		if slices.Contains(wake, a.Session) || store.AgentMember(a.Session) == author {
-			continue
-		}
-		r.midTurnOne(ctx, ch, a.Session, seq)
-	}
-}
-
-func (r *Relay) midTurnOne(ctx context.Context, ch, to string, seq int64) {
-	if r.route.Current(to) != ch {
-		return
-	}
-	defer r.Chain.lock(to)()
-	list, by := r.Agents(ch)
-	me, ok := by[to]
-	if !ok {
-		return
-	}
-	cw, _, upTo, _, _, err := r.channelWords(ch, me, by, list, wordsOf{Before: seq + 1, Only: true})
-	if err != nil || len(cw.Msgs) == 0 {
-		return
-	}
-	in := assemble.Of(r.compose.Channel(cw))
-	id := session.NewInputID()
-	sent, err := r.ss.SendIfRunning(ctx, to, id, in)
-	if err != nil {
-		r.logf("relay: channel %s: message %d to %s at work: %v", ch, seq, to, err)
-		return
-	}
-	if !sent {
-		return
-	}
-	if rec, err := json.Marshal(in.Record()); err == nil {
-		if err := r.st.AddInjection(store.Injection{Session: to, Channel: ch, Input: id, Seq: seq, Record: string(rec)}); err != nil {
-			r.logf("relay: channel %s: keeping what %s was given at work: %v", ch, to, err)
-		}
-	}
-	r.seen(ch, to, upTo)
-}
-
 // fileLine is a line that names a file by its path ("[附件] `path`", an agent's "[文件] `path`").
 var fileLine = regexp.MustCompile("^\\[(?:附件|文件|file|attachment)\\] `([^`]+)`$")
 

@@ -243,8 +243,15 @@ func TestDesktopComputerOwner(t *testing.T) {
 		"app": map[string]string{"id": st.ID, "secret": "tv secret"}}, nil); code != 200 {
 		t.Fatalf("join/enter in the app: %d", code)
 	}
-	if o := owner(tv.App.ID, true); o != padMe.Login {
-		t.Fatalf("joined in the app's window: %q, want %q", o, padMe.Login)
+	// Made its owner as the app's login is told (appLoggedIn), maybe just after join/enter answers.
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		o := owner(tv.App.ID, true)
+		if o == padMe.Login {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("joined in the app's window: %q, want %q", o, padMe.Login)
+		}
 	}
 }
 

@@ -326,8 +326,8 @@ func TestInterruptPeerByNick(t *testing.T) {
 }
 
 // An agent's place in a channel moves as far as what it was given, no further: what its ir was
-// refused with is not lost; what is said while its turn for the channel runs is put into that
-// turn (docs/inputs.md, timing 3), and given once.
+// refused with is not lost; what is said while its turn for the channel runs and does not call it
+// is not put into that turn (no overhearing), but given once, as unread, when it is next called.
 func TestChannelSeenOnlyWhatWasGiven(t *testing.T) {
 	t.Parallel()
 	l, ch, second := two(t)
@@ -358,8 +358,7 @@ func TestChannelSeenOnlyWhatWasGiven(t *testing.T) {
 	if code != 200 || call.Queued {
 		t.Fatalf("a message joining its turn: %d %+v", code, call)
 	}
-	// Another agent speaks meanwhile (without @ing claude2): not a call, but the channel its turn
-	// is now at work for, so given into the turn with the messages alone.
+	// Another agent speaks meanwhile (without @ing claude2): not a call, so not put into its turn.
 	var betweenMsgs []satori.Message
 	l.wantSat(200, "agent-in:"+first, "message.create", map[string]any{"channel_id": ch, "content": "said meanwhile"}, &betweenMsgs)
 	var betweenSeq int64
@@ -370,11 +369,13 @@ func TestChannelSeenOnlyWhatWasGiven(t *testing.T) {
 		t.Fatalf("send meanwhile: %+v", betweenMsgs)
 	}
 	meanwhile := fmt.Sprintf(`<message id="%d"><author name="claude"/>said meanwhile</message>`, betweenSeq)
-	l.waitSaid("web", second, "<channel id=\""+ch+"\">\n"+meanwhile+"\n</channel>")
 	l.waitSaid("web", ch, " @claude2 ", fmt.Sprintf("ok: #%d: <at name=\"claude2\"/> join in", call.Seq))
 	l.noCalls(second)
-	if seen := l.seenOf(ch, second); seen < betweenSeq {
-		t.Errorf("read to %d; said meanwhile is %d, given into its turn", seen, betweenSeq)
+	if n := strings.Count(strings.Join(l.said("web", second), "\n"), meanwhile); n != 0 {
+		t.Errorf("said meanwhile put into its turn %d times", n)
+	}
+	if seen := l.seenOf(ch, second); seen >= betweenSeq {
+		t.Errorf("read to %d; said meanwhile (%d) was not given", seen, betweenSeq)
 	}
 	code, next := l.send("web", ch, api.Send{Text: "@claude2 once more"})
 	if code != 200 {
