@@ -244,7 +244,7 @@ function Wave({ days, busy, walkers, tall }: { days: { day: string; n: number }[
         {days.map((x, i) => {
           const today = i === days.length - 1;
           return (
-            <span key={x.day} className={cn("absolute grid h-5 min-w-5 -translate-x-1/2 place-items-center rounded-full px-1 text-[11px] tabular-nums", today ? "bg-(--wave-deep) font-semibold text-white" : "text-ink-4")} style={{ left: `${(i * 100) / Math.max(1, days.length - 1)}%` }}>
+            <span key={x.day} className={cn("absolute grid h-5 min-w-5 -translate-x-1/2 place-items-center rounded-full px-1 text-[11px] tabular-nums", today ? "bg-(--wave-deep) font-semibold text-[#fff]" : "text-ink-4")} style={{ left: `${(i * 100) / Math.max(1, days.length - 1)}%` }}>
               {dayLetter(x.day, lang)}
             </span>
           );
@@ -291,8 +291,8 @@ type PagerItem = { k: string; el: React.ReactNode; last?: boolean };
 /** The portrait bar's keys right of its list key (kumo, 2026-12-08): page one the key marked last
  *  at its right end (the version) and, before it, as many of the others in their order as fit
  *  (the quota's groups first); the rest, in order, on the next pages. A sideways swipe turns the
- *  page with a snap (the list key stays); small dots centred low under the keys say there is
- *  more. A swipe up still brings the sessions' sheet (sheet.tsx): the pages pan sideways only. */
+ *  page with a snap (the list key stays); the next page's first key peeking at the right
+ *  edge under a soft fade says there is more. A swipe up still brings the sessions' sheet (sheet.tsx): the pages pan sideways only. */
 export function pagesOf(widths: number[], last: number, room: number): number[][] {
   const order = widths.map((_, i) => i).filter((i) => i !== last);
   const first: number[] = [];
@@ -311,7 +311,7 @@ export function pagesOf(widths: number[], last: number, room: number): number[][
   return out.filter((p) => p.length);
 }
 
-const MIN_GAP = 6;
+const MIN_GAP = 6, PEEK = 12;
 
 function Pager({ items }: { items: PagerItem[] }) {
   const box = useRef<HTMLDivElement>(null);
@@ -319,6 +319,8 @@ function Pager({ items }: { items: PagerItem[] }) {
   // The gap between keys: page one's, spread to fill it; every page uses it, laid from the left
   // (kumo, 2026-12-08: later pages neither spread nor centred).
   const [gap, setGap] = useState(8);
+  // A page's width: the bar's, less the peek of the next page's first key when there is one.
+  const [pageW, setPageW] = useState(0);
   const [at, setAt] = useState(0);
   const names = items.map((x) => x.k).join();
   const itemsNow = useRef(items);
@@ -333,10 +335,18 @@ function Pager({ items }: { items: PagerItem[] }) {
       el.querySelectorAll<HTMLElement>("[data-key]").forEach((n) => (ro.observe(n), width.set(n.dataset.key!, n.offsetWidth)));
       const list = itemsNow.current;
       const ws = list.map((x) => width.get(x.k) ?? 44);
-      // At least MIN_GAP between keys and before the first.
-      const out = pagesOf(ws.map((w) => w + MIN_GAP), list.findIndex((x) => x.last), room - MIN_GAP);
+      // At least MIN_GAP between keys and before the first; with more than a page, room left at
+      // the right for the next page's gap and a sliver of its first key (PEEK).
+      const last = list.findIndex((x) => x.last);
+      let out = pagesOf(ws.map((w) => w + MIN_GAP), last, room - MIN_GAP);
+      if (out.length > 1) out = pagesOf(ws.map((w) => w + MIN_GAP), last, room - 2 * MIN_GAP - PEEK);
       const one = out[0] ?? [];
-      setGap(Math.max(MIN_GAP, Math.floor((room - one.reduce((n, i) => n + ws[i]!, 0)) / (one.length + 1))));
+      const sum = one.reduce((n, i) => n + ws[i]!, 0);
+      // One page: its keys spread over the bar. More: page one spread over (bar - gap - PEEK),
+      // so the next page shows its gap and PEEK of its first key.
+      const g = Math.max(MIN_GAP, Math.floor(out.length > 1 ? (room - PEEK - sum) / (one.length + 2) : (room - sum) / (one.length + 1)));
+      setGap(g);
+      setPageW(out.length > 1 ? room - g - PEEK : room);
       setPages((was) => (JSON.stringify(was) === JSON.stringify(out) ? was : out));
     };
     const ro = new ResizeObserver(fit);
@@ -351,9 +361,10 @@ function Pager({ items }: { items: PagerItem[] }) {
   if (loose.length) shown.length ? shown[shown.length - 1]!.push(...loose) : shown.push(loose);
   return (
     <div className="relative flex min-w-0 flex-1">
-      <div ref={box} onScroll={(e) => setAt(Math.round(e.currentTarget.scrollLeft / Math.max(1, e.currentTarget.clientWidth)))} className="no-bar flex min-w-0 flex-1 touch-pan-x snap-x snap-mandatory overflow-x-auto overscroll-x-contain">
+      <div ref={box} onScroll={(e) => setAt(Math.min(shown.length - 1, Math.round(e.currentTarget.scrollLeft / Math.max(1, pageW || e.currentTarget.clientWidth))))} className="no-bar flex min-w-0 flex-1 touch-pan-x snap-x snap-mandatory overflow-x-auto overscroll-x-contain">
         {shown.map((pg, p) => (
-          <div key={p} className="flex w-full shrink-0 snap-start items-center" style={{ gap, paddingLeft: gap }}>
+          // The last page the bar's whole width: it ends where the bar does, nothing before it seen.
+          <div key={p} className="flex shrink-0 snap-start items-center" style={{ gap, paddingLeft: gap, width: p === shown.length - 1 || !pageW ? "100%" : pageW }}>
             {pg.map((i) => (
               <span key={items[i]!.k} data-key={items[i]!.k} className="flex shrink-0 [&>button]:min-h-11 [&>button]:min-w-11 [&>button]:justify-center [&>button]:before:hidden!">
                 {items[i]!.el}
@@ -362,13 +373,10 @@ function Pager({ items }: { items: PagerItem[] }) {
           </div>
         ))}
       </div>
-      {shown.length > 1 && (
-        <span aria-hidden className="pointer-events-none absolute bottom-0.5 left-1/2 flex -translate-x-1/2 gap-1">
-          {shown.map((_, p) => (
-            <i key={p} className={cn("size-1 rounded-full transition-colors duration-(--dur-2)", p === at ? "bg-ink-3" : "bg-edge")} />
-          ))}
-        </span>
-      )}
+      {/* More to come: the next page's first key peeks at the right under a soft fade; a page
+          before: a fade at the left, by the list key (kumo, 2026-12-08: no dots). */}
+      <span aria-hidden className={cn("pointer-events-none absolute inset-y-0 right-0 w-7 bg-linear-to-l from-paper to-transparent transition-opacity duration-(--dur-2)", at < shown.length - 1 ? "opacity-100" : "opacity-0")} />
+      <span aria-hidden className={cn("pointer-events-none absolute inset-y-0 left-0 w-5 bg-linear-to-r from-paper to-transparent transition-opacity duration-(--dur-2)", at > 0 ? "opacity-100" : "opacity-0")} />
     </div>
   );
 }
@@ -587,11 +595,10 @@ export function Home({ onList }: { onList?: () => void } = {}) {
   ];
   const keys = keyList.map((x) => <Fragment key={x.k}>{x.el}</Fragment>);
   const bar = portrait ? (
-    // Portrait: the pane's foot, where and as large as a chat's composer. At its left, a block of
-    // the bar's own paper set off by a hairline, three bars in ink: the sessions' sheet (kumo,
-    // 2026-12-08); the others spread evenly over the rest, each a finger's size, no gap left at one end.
+    // Portrait: the pane's foot, where and as large as a chat's composer. At its left, a block in
+    // the line's colour with three white bars: the sessions' sheet (kumo, 2026-12-08); the others spread evenly over the rest, each a finger's size, no gap left at one end.
     <div ref={cap} className={cn("relative flex w-full max-w-full items-stretch overflow-hidden", SHELL, SHELL_LINE, "rest")}>
-      <button type="button" aria-label={t("nav.sidebar")} title={t("nav.sidebar")} onClick={onList} className="g-press grid w-14 shrink-0 place-items-center rounded-l-[calc(20px*var(--s))] text-ink shadow-[inset_-0.5px_0_0_var(--edge)] outline-none focus-visible:ring-2 focus-visible:ring-ink/30 focus-visible:ring-inset">
+      <button type="button" aria-label={t("nav.sidebar")} title={t("nav.sidebar")} onClick={onList} className="g-press grid w-14 shrink-0 place-items-center rounded-l-[calc(20px*var(--s))] bg-(--wave-deep) text-[#fff] outline-none focus-visible:ring-2 focus-visible:ring-ink/30 focus-visible:ring-inset">
         <Bars size={20} />
       </button>
       <Pager items={keyList} />
