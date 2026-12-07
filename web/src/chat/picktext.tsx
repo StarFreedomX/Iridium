@@ -15,6 +15,7 @@ import { t } from "../i18n";
 import { toast } from "../toast";
 import { cn, MENU_ITEM, SHELL, SHELL_LINE } from "../ui";
 import { Joystick, LAYER, paneOf, type End } from "./joystick";
+import { widenToMath, withTex } from "./math";
 import { joinParts, lineAt, mergeLines, stepLine, type Line, type Piece } from "./picktext-lib";
 
 /** A place in the words: a text node and an offset in it. */
@@ -152,14 +153,16 @@ function within(r: Range, el: Element): Range | null {
 }
 
 /** Plain text of a range as the browser copies it (blocks on lines of their own, what may not be
- *  chosen left out): the window's selection's own words for it, the selection put back after. */
+ *  chosen left out, math as its source: math.tsx withTex): the window's selection's own words for
+ *  it, the selection put back after. */
 function plainOf(r: Range): string {
   const sel = getSelection();
   if (!sel) return r.toString();
   const was = sel.rangeCount ? sel.getRangeAt(0).cloneRange() : null;
+  widenToMath(r);
   sel.removeAllRanges();
   sel.addRange(r);
-  const text = sel.toString() || r.toString();
+  const text = withTex(r, () => sel.toString()) || r.toString();
   sel.removeAllRanges();
   if (was) sel.addRange(was);
   return text;
