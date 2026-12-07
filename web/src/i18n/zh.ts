@@ -1064,7 +1064,6 @@ export const zh = {
   "manage.agents": "Agent",
   "far.old": "对方版本过旧",
   "manage.shared": "共享",
-  "shared.readOnly": "只读",
   "shared.older": "更早的消息",
   "shared.none": "无频道",
   "manage.roles": "角色",

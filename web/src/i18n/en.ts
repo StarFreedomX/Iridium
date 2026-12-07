@@ -1064,7 +1064,6 @@ export const en: Dict = {
   "manage.agents": "Agents",
   "far.old": "Older version",
   "manage.shared": "Shared",
-  "shared.readOnly": "Read only",
   "shared.older": "Earlier messages",
   "shared.none": "No channels",
   "manage.roles": "Roles",

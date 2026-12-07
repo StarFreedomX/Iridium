@@ -1,7 +1,7 @@
 // Folder groups shared over a Link (docs/link.md "共享"; src/offers.tsx, manage.tsx LinkDetail,
 // shared.tsx): the picker in a Link's 共享, none at first, changed at once and put back if
 // refused; the same picker on another Iridium's pairing card, sent with the answer; what the other
-// Iridium shares here, a block a group, a channel opened read only.
+// Iridium shares here, a block a group, a channel opened, said in from its box.
 import { Tooltip } from "@base-ui/react/tooltip";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { act, type ReactNode } from "react";
@@ -12,6 +12,7 @@ import type { App, Me, Need, ServerLink, Session, Shared } from "../src/api/type
 import { ConfirmCard } from "../src/confirms";
 import { t } from "../src/i18n";
 import { LinkDetail } from "../src/manage";
+import { mergeShared, sharedNames } from "../src/sharedq";
 import { setCarried } from "../src/store";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -129,25 +130,58 @@ describe("another Iridium's pairing card", () => {
 describe("what the other Iridium shares here", () => {
   const SHARED: Shared[] = [{ app: "ir_bee", name: "Bee", online: true, groups: [{ id: 7, name: "theirs" }], sessions: [{ id: "far1", title: "Their talk", agent: "claude", cwd: "", status: "idle", hosted: false, live: false, updatedAt: 1, channel: true, workspace: 7 } as Session] }];
 
-  test("a block a group, its channels; one pressed opens its messages, read only", async () => {
+  test("a block a group, its channels; one pressed opens its messages; words said there from its box, @ offering who spoke", async () => {
     queryClient.setQueryData(["shared"], SHARED);
     const page = vi.spyOn(api, "sharedPage").mockResolvedValue({ messages: [{ seq: 1, who: "Ann", text: "hello there", at: 1 }, { seq: 2, who: "helper", agent: "claude", text: "**done**", at: 2 }], more: false });
+    const say = vi.spyOn(api, "sharedSay").mockResolvedValue({ seq: 3 });
     const el = await draw(<LinkDetail l={LINK} peer={BEE} theirs={[]} />);
     expect(el.textContent).toContain("theirs");
     const row = [...el.querySelectorAll("span")].find((b) => b.textContent === "Their talk");
     await click(row);
     await act(async () => new Promise((r) => setTimeout(r, 0)));
     expect(page).toHaveBeenCalledWith("ir_bee", "far1");
-    expect(document.body.textContent).toContain(t("shared.readOnly"));
     expect(document.body.textContent).toContain("hello there");
     expect(document.body.textContent).toContain("helper");
-    // Nothing to send in it.
-    expect(document.body.querySelector("[role='dialog'] textarea")).toBeNull();
+    const box = document.body.querySelector<HTMLTextAreaElement>("[role='dialog'] textarea")!;
+    expect(box).toBeTruthy();
+    // "@he": helper offered; Enter takes it.
+    const typeIn = async (v: string) =>
+      act(async () => {
+        Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(box, v);
+        box.setSelectionRange(v.length, v.length);
+        box.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+    await typeIn("@he");
+    const options = [...document.body.querySelectorAll('[role="option"]')];
+    expect(options.map((o) => o.textContent)).toEqual(["helper"]);
+    await act(async () => box.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })));
+    expect(box.value).toBe("@helper ");
+    await typeIn("@helper look");
+    const calls = page.mock.calls.length;
+    await click(document.body.querySelector(`[role='dialog'] button[aria-label="${t("composer.send")}"]`));
+    expect(say).toHaveBeenCalledWith("ir_bee", "far1", { text: "@helper look" });
+    expect(box.value).toBe("");
+    // The newest page read again at once.
+    expect(page.mock.calls.length).toBeGreaterThan(calls);
   });
 
   test("nothing shared: nothing drawn", async () => {
     queryClient.setQueryData(["shared"], []);
     const el = await draw(<LinkDetail l={LINK} peer={BEE} theirs={[]} />);
     expect(el.textContent).not.toContain("theirs");
+  });
+});
+
+describe("a shared channel's messages", () => {
+  const m = (seq: number, who: string, agent?: "claude") => ({ seq, who, text: `#${seq}`, at: seq, ...(agent ? { agent } : {}) });
+
+  test("kept as one, by number: the newer copy of one in both", () => {
+    const got = mergeShared([m(1, "Ann"), m(2, "Bo")], [{ ...m(2, "Bo"), text: "again" }, m(3, "Cy")]);
+    expect(got.map((x) => x.seq)).toEqual([1, 2, 3]);
+    expect(got[1]!.text).toBe("again");
+  });
+
+  test("the names @ offers: each once, the latest speaker first, an agent with its kind", () => {
+    expect(sharedNames([m(1, "Ann"), m(2, "helper", "claude"), m(3, "Ann"), m(4, "")])).toEqual([{ name: "Ann" }, { name: "helper", agent: "claude" }]);
   });
 });
