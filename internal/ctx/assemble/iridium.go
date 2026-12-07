@@ -4,8 +4,7 @@ import (
 	"slices"
 	"strings"
 	"unicode"
-
-	"github.com/mozillazg/go-pinyin"
+	"unicode/utf8"
 
 	"github.com/kumoSleeping/iridium/internal/prompts"
 )
@@ -134,7 +133,12 @@ func NameStarts(recent []string) []string {
 	for _, n := range recent {
 		rs := []rune(n)
 		if len(rs) > 0 && unicode.Is(unicode.Han, rs[0]) {
-			rs = []rune(strings.Join(pinyin.LazyPinyin(string(rs[:min(2, len(rs))]), pinyin.NewArgs()), ""))
+			// Its first character's two letters; one of one letter (阿: A), the next's first too.
+			p := hanziStart(rs[0])
+			if len(p) == 1 && len(rs) > 1 {
+				p += strings.ToLower(hanziStart(rs[1])[:min(1, len(hanziStart(rs[1])))])
+			}
+			rs = []rune(p)
 		}
 		if len(rs) == 0 || !latin(rs[0]) {
 			continue
@@ -150,4 +154,16 @@ func NameStarts(recent []string) []string {
 	}
 	slices.Sort(out)
 	return out
+}
+
+// hanziStart is the first two letters of c's pinyin, the first capital ("" a character not in
+// hanzi).
+func hanziStart(c rune) string {
+	i := strings.IndexRune(hanzi, c)
+	if i < 0 {
+		return ""
+	}
+	i = utf8.RuneCountInString(hanzi[:i])
+	j, _ := slices.BinarySearch(hanziAt, i+1)
+	return hanziRun[j-1]
 }
