@@ -491,7 +491,9 @@ export function Home({ onList }: { onList?: () => void } = {}) {
 
   const top = waveShown && (
     <div className="w-full">
-      <div className={cn("mx-auto mb-1 flex items-baseline justify-between", phone ? "w-[88%]" : "w-[min(720px,80%)]")}>
+      {/* The number, and under it the week's, small, both at the left (kumo, 2026-12-08: the week's
+          alone at the far right never lined up). */}
+      <div className={cn("mx-auto mb-1 flex flex-col items-start", phone ? "w-[88%]" : "w-[min(720px,80%)]")}>
         <button type="button" onClick={() => openUsage()} className="g-press text-left outline-none">
           <b className={cn("font-light tracking-[-0.035em] tabular-nums", phone ? "text-4xl" : "text-5xl")}>{tokens(Math.round(shownToday ?? 0))}</b>
           <small className="ml-2.5 text-[13px] text-ink-4">{t("home.tokensToday")}</small>
@@ -500,7 +502,7 @@ export function Home({ onList }: { onList?: () => void } = {}) {
             <Avatar src={meNow?.avatar} name={meNow?.name} size={16} />
           </span>
         </button>
-        <small className="text-xs text-ink-4 tabular-nums">{t("home.week", { n: tokens(week) })}</small>
+        <small className="mt-0.5 text-xs text-ink-4 tabular-nums">{t("home.week", { n: tokens(week) })}</small>
       </div>
       <Wave days={days} busy={busyN > 0} walkers={walkers} tall={portrait} />
     </div>
