@@ -151,7 +151,7 @@ bot 的名字和头像由 Iridium 定（kumo，2026-12-02，同 Discord、QQ）�
 
 Koishi（`adapter-satori`）、NoneBot（`nonebot-adapter-satori`）、satori-python 这类客户端把登录当作 bot 自己：会话是频道，agent（`claude`…）和人是频道里的用户，bot 用 `message.create` 回话，前端显示为 `应用·登录`。bot 先要被放进频道的人里（非访客在成员里点名它或它的应用）才能在那里读和说话；它不能自己建频道，也叫不起频道里没有的 agent。
 
-手填（kumo，2026-12-02，标准的 Satori 接法）：网页 管理 → 应用 → 新建，起名、选头像、创建；应用的详情里给出地址和 TOKEN（TOKEN 只显示这一次，丢了按“重新生成”，旧的当场作废、连接断开）。应用自带一个已批准的登录（ID 由 Iridium 生成，名字同应用，`Token.login`）。Koishi 里 `adapter-satori` 的 `endpoint` 填地址，`token` 填 TOKEN。agent 也能替人建：`ir api POST internal/apps name=koishi secret=KOISHI_TOKEN --wait`，非访客在卡片上允许后 TOKEN 存成凭据，agent 只拿到凭据名和地址，用 `ir run --secret KOISHI_TOKEN -- …` 填进配置（kumo，2026-12-02）。
+手填（kumo，2026-12-02，标准的 Satori 接法）：网页 设置 › 应用 › 新建，起名、选头像、创建；应用的详情里给出地址和 TOKEN（TOKEN 只显示这一次，丢了按“重新生成”，旧的当场作废、连接断开）。应用自带一个已批准的登录（ID 由 Iridium 生成，名字同应用，`Token.login`）。Koishi 里 `adapter-satori` 的 `endpoint` 填地址，`token` 填 TOKEN。agent 也能替人建：`ir api POST internal/apps name=koishi secret=KOISHI_TOKEN --wait`，非访客在卡片上允许后 TOKEN 存成凭据，agent 只拿到凭据名和地址，用 `ir run --secret KOISHI_TOKEN -- …` 填进配置（kumo，2026-12-02）。
 
 也可以配对（本机或别的程序，TOKEN 直接写进文件）：
 

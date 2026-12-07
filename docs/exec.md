@@ -228,17 +228,17 @@ agent 的 `ir sh`：每条命令一个新进程，不经托管进程，不写文
 
 **接入码**（kumo，2026-12-04）：一台电脑怎么成为某个人的电脑，不用配对卡。
 
-- 人在网页上（管理 › 自己的详情 › 添加电脑）拿到一行命令，里面带一次性的接入码：`POST /v1/internal/computers/code` → `{code, expiresAt}`，只有人本人能要（网页登录，访客也行；主机上要到的码不归谁），agent 和应用不行。一次有效，10 分钟，只在内存里。
+- 人在网页上（设置 › 电脑 › 添加电脑；访客在“你”里）拿到一行命令，里面带一次性的接入码：`POST /v1/internal/computers/code` → `{code, expiresAt}`，只有人本人能要（网页登录，访客也行；主机上要到的码不归谁），agent 和应用不行。一次有效，10 分钟，只在内存里。
 - 那台电脑上粘贴这一行：安装脚本装好后跑 `ir computer <地址> <接入码> [--proxy]`（已装 ir 的只跑这一句；这个入口不在帮助里，agent 不能跑）。它把接入写进设置（`app.json` 的 `code`），运行时配对时带上 `PairRequest.joinCode`：不出配对卡、不用谁批，电脑直接归要码的人。名字是这台电脑自己报的（kumo，2026-12-06）：已被占用当即 409 `name_taken`，码不消耗，那边写“名字已被占用”，换个名字前不再申请；同一台机器再接也一样（每次接入都是新的一台，旧的先在服务器上删掉），不加编号、不按机器认回。码用过、过期或不对：403 `bad_code`，那边写“接入码已失效”。
 - 桌面应用：应用登录了哪台服务器、那台的“授权操作”开着，就以那个登录的身份接入，不显示码、不出卡。应用窗口里那台服务器的网页（已登录）发现本机的接入在等（`AppServer.wants`），自己要一个接入码经桥交给应用（`ir:joincode`，只收这个窗口自己那台服务器的、只在接入开着又没有 TOKEN 时）；那台的网页没开着时应用在后台开一个。
 - 在服务器上移除这台电脑：电脑这边 TOKEN 被拒，写“已移除”，设置里那台的接入关掉，不再重新申请。
-- 一台无头的 Iridium（X）接到另一台（Y）当电脑：人在 Y 的网页拿那一行，在 X 上跑。X 的 管理 › Iridium 列出“已接入”（`GET /v1/internal/joined`，随 `apps` 一起给），每行有移除（`DELETE /v1/internal/joined/{host}`），页面上不能添加。
+- 一台无头的 Iridium（X）接到另一台（Y）当电脑：人在 Y 的网页拿那一行，在 X 上跑。X 的设置 › 电脑列出“已接入”（`GET /v1/internal/joined`，随 `apps` 一起给），每行有移除（`DELETE /v1/internal/joined/{host}`），页面上不能添加。
 - agent 来办：X 上的 agent `POST /v1/internal/joined {address}` 得到 202 和一条请求（`computer_join`），X 上非访客的人允许后，X 向 Y 发配对请求，Y 上出带配对码的卡，Y 的人核对后允许，电脑归允许的人；状态和配对码在 `GET /v1/internal/joined`。移除同理（`computer_leave`）。agent 拿不到接入码，也跑不了那一行。
 
 - 安装脚本只装程序，之后的参数交给 `ir`（`internal/joinscript` 的 `install.sh`、`install.ps1`）：
   - `curl -fsSL <地址>/install | sh -s -- computer <地址> <接入码>`；Windows `powershell -c "& ([scriptblock]::Create((irm <地址>/install.ps1))) computer <地址> <接入码>"`（cmd、PowerShell 都能粘）。不带参数只安装（GitHub 发布里也有同一份脚本）。
   - 一个 Iridium 也给同一份脚本：`<地址>/install`、`/install.ps1`，免登录，装那个 Iridium 的版本（不是发布版的装 latest）。下载照样从 GitHub；带 `?proxy` 时经那个 Iridium 下载，给连不上 GitHub 的电脑。
-- 管理 › 自己的详情 › 添加电脑（kumo，2026-12-02，原来是电脑组的“+”；2026-12-04 起带接入码）：选系统、经服务器下载（`?proxy` 和 `--proxy`），下面两条命令：未装 ir 的（安装脚本加 `computer <地址> <接入码>`）、已装 ir 的（`ir computer <地址> <接入码>`）。常驻、执行命令、agent、文件夹那几个开关都没有了。接入码进这一页之前就取好，电脑数变了换新的。
+- 设置 › 电脑 › 添加电脑（kumo，2026-12-02，原来是电脑组的“+”；2026-12-04 起带接入码；2026-12-07 起在“电脑”一行）：选系统、经服务器下载（`?proxy` 和 `--proxy`），下面两条命令：未装 ir 的（安装脚本加 `computer <地址> <接入码>`）、已装 ir 的（`ir computer <地址> <接入码>`）。常驻、执行命令、agent、文件夹那几个开关都没有了。接入码进这一页之前就取好，电脑数变了换新的。
 - 脚本做的事：从 GitHub 下 `iridium-<系统>-<架构>.tar.gz` 和同一发布的 `SHA256SUMS`，校验后放到 `~/.local/opt/iridium/iridium`（Windows `%LOCALAPPDATA%\Iridium\iridium.exe`），`ir` 链到 `~/.local/bin`（Windows 旁边的 `ir.cmd`，那个目录加进用户 Path 和这次会话的 Path）；已装的替换（Windows 先把正在运行的改名为 `.old.<时间>`）。
   - Mac 有屏幕（不是 SSH）且发布里有应用时，改下 `iridium-app-darwin-<架构>.zip`，解到 `/Applications`（不可写就 `~/Applications`），`~/.local/opt/iridium/iridium` 链到 `Iridium.app` 里的程序，只有一份。`~/.local/bin` 不在 PATH 上时写进 `~/.zprofile`。
   - Linux 桌面（有 `DISPLAY` 或 `WAYLAND_DISPLAY`）：菜单里加 `iridium.desktop`，图标是压缩包里的 `icon.png`。Windows：开始菜单加 `Iridium.lnk`。
