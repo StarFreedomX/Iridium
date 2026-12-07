@@ -2,10 +2,10 @@
 // shows, never scrolled. Its body: today's tokens large, and the last seven days drawn as one
 // smooth line the pane's width, its ends and foot fading into the paper. Under it one floating
 // capsule, a segment each with its own small picture: 额度 (each agent's logo and its small quota
-// bars, as on an agent member's row, all at once), 电脑 (a dot each, green online), 文件 (the file
-// browser), a terminal at this computer, 在线 (logins online), the version (its changelog). A
-// segment pressed opens its panel (panel.tsx), 文件 the file browser's window. 进行中 is not drawn
-// for now (kumo, 2026-12-07); its panel stays.
+// bars, as on an agent member's row, all at once), 文件 (the file browser), a terminal at
+// this computer, 在线 (logins online), the version (its changelog). A segment pressed opens its
+// panel (panel.tsx), 文件 the file browser's window. 进行中 and 电脑 are not drawn for now (kumo,
+// 2026-12-07); their panels stay.
 //
 // It is never still, but moves only as it means something (kumo, 2026-12-07: 不要做那么多无意义的
 // 动向): one line, no shadows, no light running; it only breathes slowly, its colour turning
@@ -92,7 +92,9 @@ function Wave({ days, busy, walkers }: { days: { day: string; n: number }[]; bus
   const span = Math.min(720, w * 0.8), x0 = (w - span) / 2;
   const most = Math.max(1, ...days.map((d) => d.n));
   const v = (i: number) => vals[i] ?? 0;
-  const y = (n: number) => H - FOOT - (n / most) * (H - TOP - FOOT);
+  // With faces walking, the top kept lower: a hop at the highest peak stays under the number.
+  const top = walkers ? TOP + 18 : TOP;
+  const y = (n: number) => H - FOOT - (n / most) * (H - top - FOOT);
   const at = days.map((_, i) => [x0 + (i * span) / Math.max(1, days.length - 1), y(v(i))] as const);
   // A smooth line (Catmull-Rom as cubic Béziers) through the days, run on flat past both ends.
   type Seg4 = [readonly [number, number], readonly [number, number], readonly [number, number], readonly [number, number]];
@@ -290,7 +292,6 @@ export function Home() {
   const first = list !== undefined && list.length === 0 && week === 0;
   const waveShown = !first && days.length > 1;
   const version = (up?.current ?? sums?.version ?? logs[0]?.version ?? "").replace(/^v/, "").replace(/[-+].*$/, "");
-  const computers = sums?.computers ?? 0, online = Math.min(computers, sums?.computersOnline ?? 0);
   // 风味装饰: a few faces walk the line (climbers.tsx), who may walk known here (walkersOf).
   const fun = useFun();
   const faces = useCarried<Record<string, string>>("faces");
@@ -313,28 +314,37 @@ export function Home() {
     return () => cancelAnimationFrame(raf);
   }, []);
 
+  // The capsule's form by the room it has, not the screen's (kumo, 2026-12-07: a narrow pane cut
+  // it at both ends): the full one when it fits the pane, else pictures and numbers alone, as on
+  // a phone; never wider than the pane (scrolled sideways inside itself at the least). The full
+  // one's width is taken while it is drawn, kept while the short one is.
+  const cap = useRef<HTMLDivElement>(null);
+  const [narrow, setNarrow] = useState(false);
+  const fullW = useRef(0), isNarrow = useRef(false);
+  useLayoutEffect(() => {
+    const p = root.current, c = cap.current;
+    if (!p || !c) return;
+    const check = () => {
+      if (!isNarrow.current) fullW.current = c.scrollWidth;
+      const n = fullW.current > p.clientWidth - 32;
+      if (n !== isNarrow.current) ((isNarrow.current = n), setNarrow(n));
+    };
+    const ro = new ResizeObserver(check);
+    ro.observe(p);
+    ro.observe(c);
+    check();
+    return () => ro.disconnect();
+  }, []);
+  const tight = phone || narrow;
   const bar = (
-    <div className={cn("flex items-center rounded-full bg-paper shadow-[0_1px_2px_rgba(0,0,0,0.04),0_12px_36px_rgba(0,0,0,0.09),0_0_0_0.5px_var(--edge)]", phone ? "no-bar max-w-full overflow-x-auto p-1" : "p-1.5")}>
+    <div ref={cap} className={cn("no-bar flex max-w-full items-center overflow-x-auto rounded-full bg-paper shadow-[0_1px_2px_rgba(0,0,0,0.04),0_12px_36px_rgba(0,0,0,0.09),0_0_0_0.5px_var(--edge)]", tight ? "p-1" : "p-1.5")}>
       {/* 进行中 not drawn for now (kumo, 2026-12-07); its panel (show("run")) stays. */}
-      <Seg phone={phone} open={() => show("quota")} name={t("home.quota")} pic={<QuotaGroups wins={sums?.quota} small={phone} />} />
-      <Seg
-        phone={phone}
-        open={() => show("status")}
-        n={sums ? `${online}/${computers}` : "—"}
-        nw="min-w-[5ch]"
-        name={t("home.stat.computers")}
-        pic={
-          <span className="grid grid-flow-col grid-rows-1 gap-[3px]">
-            {Array.from({ length: Math.min(computers, phone ? 4 : 6) }, (_, i) => (
-              <i key={i} className={cn("size-1.5 rounded-full transition-colors duration-500", i < online ? "bg-(--run)" : "bg-edge")} />
-            ))}
-          </span>
-        }
-      />
-      {!shut && <Seg phone={phone} open={() => createAt({ path: "" })} name={t("home.files")} pic={FOLDER} />}
-      {shell && <Seg phone={phone} bare open={() => void openShell("")} ahead={termAhead} name={t("tty.new")} pic={<SquareTerminal size={18} strokeWidth={1.6} className="text-ink" aria-hidden />} />}
-      <Seg phone={phone} open={() => show("status")} n={sums ? String(sums.loginsOnline) : "—"} nw="min-w-[3ch]" name={t("home.isOnline")} pic={<i className="mx-0.5 size-2 rounded-full bg-(--run)" />} />
-      <Seg phone={phone} bare open={() => show("log")} name={t("home.changelog")} pic={<b className="min-w-[46px] rounded-md bg-ink px-1.5 py-0.5 text-center text-[11px] leading-4 font-semibold text-paper tabular-nums">{version || "—"}</b>} />
+      <Seg phone={tight} open={() => show("quota")} name={t("home.quota")} pic={<QuotaGroups wins={sums?.quota} small={tight} />} />
+      {/* 电脑 not drawn (kumo, 2026-12-07); its panel (show("status")) stays, 在线 opens it. */}
+      {!shut && <Seg phone={tight} open={() => createAt({ path: "" })} name={t("home.files")} pic={FOLDER} />}
+      {shell && <Seg phone={tight} bare open={() => void openShell("")} ahead={termAhead} name={t("tty.new")} pic={<SquareTerminal size={18} strokeWidth={1.6} className="text-ink" aria-hidden />} />}
+      <Seg phone={tight} open={() => show("status")} n={sums ? String(sums.loginsOnline) : "—"} nw="min-w-[3ch]" name={t("home.isOnline")} pic={<i className="mx-0.5 size-2 rounded-full bg-(--run)" />} />
+      <Seg phone={tight} bare open={() => show("log")} name={t("home.changelog")} pic={<b className="min-w-[46px] rounded-md bg-ink px-1.5 py-0.5 text-center text-[11px] leading-4 font-semibold text-paper tabular-nums">{version || "—"}</b>} />
     </div>
   );
 
@@ -352,7 +362,8 @@ export function Home() {
           <Wave days={days} busy={busyN > 0} walkers={fun ? walkers : undefined} />
         </div>
       )}
-      <div className={cn("flex justify-center", phone && "w-full px-3")}>{bar}</div>
+      {/* Room round it for its shadow. */}
+      <div className="-my-4 flex w-full min-w-0 justify-center px-4 py-4">{bar}</div>
       <Dialog.Root open={open !== null} onOpenChange={(o) => !o && setOpen(null)}>
         <FileWindow className={cn("@container", phone ? "h-[min(calc(640px*var(--s)),86dvh)]" : "h-[min(calc(720px*var(--s)),90dvh)] w-[min(calc(560px*var(--s)),94vw)]")}>
           <HomePanel kind={kind} done={() => setOpen(null)} />
@@ -386,7 +397,9 @@ export function walkersOf(list: Session[], faces: Record<string, string> | undef
   const had = new Set<string>();
   // A picture's version: the same picture is the same version, wherever it is kept.
   const pic = (url: string) => "p:" + (/[?&]v=([^&]+)/.exec(url)?.[1] ?? url);
-  const add = (w: Walker) => !had.has(w.pic) && (had.add(w.pic), out.push(w));
+  // Keyed by the picture: the same one reached two ways (a session's, its role's, a login's) is
+  // one walker, whichever way it is had now.
+  const add = (w: Walker) => !had.has(w.pic) && (had.add(w.pic), out.push({ ...w, key: w.pic }));
   const mix = (id: string) => {
     let h = Math.floor(seed * 1e9);
     for (const c of id) h = (Math.imul(h ^ c.charCodeAt(0), 2654435761) >>> 0);

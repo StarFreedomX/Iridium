@@ -3,9 +3,11 @@
 // then two keep together, one behind the other. Off, none. Only transform moves.
 //
 // Each face once at a time, never two the same (kumo, 2026-12-07); their own pictures before an
-// agent's logo (the pool is in that order: walkersOf). Three or four, steady: now and then one walks
-// off past the line's faded end and, a while later, another walks in from an edge; none appears or
-// vanishes where it is. A face is never mirrored or turned: going back it is the same face.
+// agent's logo (the pool is in that order: walkersOf), a walker keyed by its picture. Three, up to
+// six when there are as many faces of their own; steady: now and then one walks off past the
+// line's faded end and, a while later, another walks in from an edge; none appears or vanishes
+// where it is. A face is never mirrored or turned: going back it is the same face. A hop is a soft
+// eased arc, not a fall (kumo, 2026-12-07).
 import { useEffect, useRef, useState } from "react";
 import type { Agent } from "../api/types.gen";
 import { Face } from "../chat/channel/face";
@@ -15,9 +17,21 @@ import { Logo } from "../ui";
  *  the same are one), and whether it is its own (custom) or an agent's logo. */
 export type Walker = { key: string; pic: string; custom: boolean; session?: string; agent?: Agent; avatar?: string };
 type Mode = "walk" | "in" | "out";
-type State = { w: Walker; x: number; dir: 1 | -1; speed: number; rest: number; hop: number; hopV: number; with?: string; lastTurn: number; mode: Mode };
+type State = { w: Walker; x: number; dir: 1 | -1; speed: number; rest: number; hopAt: number; hopMs: number; hopH: number; with?: string; lastTurn: number; mode: Mode };
 
 const SIZE = 22;
+/** Room above the line's box for a hop at its highest peak (px). */
+export const HEAD = 28;
+/** A hop's height at ms into it, of ms long and h high: up eased out, down eased in and out, then
+ *  a small lift and settle. */
+export function hopAt(ms: number, long: number, h: number): number {
+  const p = ms / long;
+  if (!(p > 0 && p < 1)) return 0;
+  const out = (k: number) => 1 - (1 - k) ** 3, io = (k: number) => (k < 0.5 ? 4 * k ** 3 : 1 - (-2 * k + 2) ** 3 / 2);
+  if (p < 0.42) return h * out(p / 0.42);
+  if (p < 0.82) return h * (1 - io((p - 0.42) / 0.4));
+  return h * 0.12 * Math.sin((Math.PI * (p - 0.82)) / 0.18);
+}
 /** How long one walks before one of them may go (s, at random between), and how long till the
  *  next comes in after (s). Sooner when a face of its own waits while a logo walks. */
 const STAY = [24, 40] as const, GAP = [3, 7] as const, BETTER = [4, 7] as const;
@@ -38,7 +52,7 @@ export function Climbers({ pool, y, width, from, to, peaks, valleys }: { pool: W
     let goAt = t0 + rnd(STAY) * 1000, comeAt = t0;
     // When each was last on the line: the one longest away comes in first.
     const seen = new Map<string, number>();
-    const make = (w: Walker, x: number, dir: 1 | -1, mode: Mode): State => ({ w, x, dir, speed: 0.6 + Math.random() * 0.5, rest: 0, hop: 0, hopV: 0, lastTurn: 0, mode });
+    const make = (w: Walker, x: number, dir: 1 | -1, mode: Mode): State => ({ w, x, dir, speed: 0.6 + Math.random() * 0.5, rest: 0, hopAt: 0, hopMs: 0, hopH: 0, lastTurn: 0, mode });
     let raf = 0, last = t0;
     const step = (t: number) => {
       const dt = Math.min(0.05, (t - last) / 1000);
@@ -46,15 +60,15 @@ export function Climbers({ pool, y, width, from, to, peaks, valleys }: { pool: W
       const { from: a, to: b, peaks: ps, valleys: vs, width: wide, pool: all } = marks.current;
       const f = yRef.current;
       const now = st.current;
-      const on = new Set(now.map((s) => s.w.key));
-      const inPool = new Map(all.map((w) => [w.key, w]));
-      // The same one anew (its picture changed): as it is now. Who is no longer to be had walks off.
-      for (const s of now) s.w = inPool.get(s.w.key) ?? s.w;
+      // On the line, by picture as well: never one in whose picture is there.
+      const on = new Set(now.flatMap((s) => [s.w.key, s.w.pic]));
+      const inPool = new Set(all.map((w) => w.key));
+      // Who is no longer to be had walks off.
       for (const s of now) if (!inPool.has(s.w.key) && s.mode !== "out") ((s.mode = "out"), (s.dir = s.x < (a + b) / 2 ? -1 : 1), (s.with = undefined));
       const customs = all.filter((w) => w.custom).length;
-      const want = Math.min(all.length, customs >= 4 ? 4 : 3);
+      const want = Math.min(all.length, Math.max(3, Math.min(6, customs)));
       const staying = now.filter((s) => s.mode !== "out");
-      const waiting = all.filter((w) => !on.has(w.key));
+      const waiting = all.filter((w) => !on.has(w.key) && !on.has(w.pic));
       // Who comes in next: a face of its own before a logo, the one longest away first.
       const away = (w: Walker) => seen.get(w.key) ?? 0;
       const next = [...waiting].sort((p, q) => Number(q.custom) - Number(p.custom) || away(p) - away(q));
@@ -88,12 +102,6 @@ export function Climbers({ pool, y, width, from, to, peaks, valleys }: { pool: W
         goAt = t + rnd(STAY) * 1000;
       }
       for (const s of now) {
-        // A hop: up and down again, on its own.
-        if (s.hop > 0 || s.hopV > 0) {
-          s.hopV -= 900 * dt;
-          s.hop = Math.max(0, s.hop + s.hopV * dt);
-          if (s.hop === 0) s.hopV = 0;
-        }
         if (s.mode !== "walk") {
           // Coming in or going: on at an even pace, past the line's faded end.
           s.x += s.dir * 42 * s.speed * dt;
@@ -123,12 +131,12 @@ export function Climbers({ pool, y, width, from, to, peaks, valleys }: { pool: W
         s.x = nx;
         if (peak !== undefined && t - s.lastTurn > 1500) {
           s.lastTurn = t;
-          s.rest = 0.6 + Math.random() * 0.9;
-          s.hopV = 260;
+          s.rest = 1 + Math.random() * 0.8;
+          ((s.hopAt = t), (s.hopMs = 850), (s.hopH = 12));
           if (Math.random() < 0.4) s.dir = (s.dir * -1) as 1 | -1;
         } else if (valley !== undefined && t - s.lastTurn > 1200) {
           s.lastTurn = t;
-          s.hopV = 120;
+          ((s.hopAt = t), (s.hopMs = 600), (s.hopH = 4));
         }
         if (s.x < a) ((s.x = a), (s.dir = 1));
         if (s.x > b) ((s.x = b), (s.dir = -1));
@@ -153,11 +161,12 @@ export function Climbers({ pool, y, width, from, to, peaks, valleys }: { pool: W
   }, []);
   // They fade as they pass the line's ends, as the line does.
   const fade = "linear-gradient(90deg, transparent, #000 9%, #000 91%, transparent)";
+  const t = performance.now();
   return (
-    <div aria-hidden className="pointer-events-none absolute inset-0" style={{ maskImage: fade, WebkitMaskImage: fade }}>
+    <div aria-hidden className="pointer-events-none absolute inset-x-0 bottom-0" style={{ top: -HEAD, maskImage: fade, WebkitMaskImage: fade }}>
       {st.current.map((s) => {
         const w = s.w;
-        const yy = y(s.x) - SIZE / 2 - 3 - s.hop;
+        const yy = HEAD + y(s.x) - SIZE / 2 - 3 - hopAt(t - s.hopAt, s.hopMs, s.hopH);
         return (
           <span key={w.key} className="absolute top-0 left-0 rounded-full shadow-[0_0_0_2px_var(--paper),0_2px_6px_rgba(0,0,0,0.18)] will-change-transform motion-safe:animate-[home-in_600ms_ease-out]" style={{ transform: `translate(${s.x - SIZE / 2}px, ${yy}px)` }}>
             {w.session && w.agent ? <Face id={w.session} agent={w.agent} size={SIZE} /> : w.avatar ? <img src={w.avatar} alt="" draggable={false} className="block rounded-full object-cover" style={{ width: SIZE, height: SIZE }} /> : w.agent ? <Logo agent={w.agent} size={SIZE} /> : null}
