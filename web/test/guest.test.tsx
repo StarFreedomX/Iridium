@@ -33,7 +33,7 @@ const row = (id: string, title: string, more: Partial<Session> = {}) => ({ id, t
 // Channels, one archived; an agent's session; a subagent's.
 // The list as the server marks it: channels a guest may be given (grantable), one given
 // before and no longer so, an agent's own session, a subagent's.
-const LIST = [row("c2", "Beta", { grantable: true }), row("c1", "Alpha", { grantable: true }), row("old", "Old", { archived: true }), row("a1", "agent", { agent: "claude", channel: false }), row("sub", "sub", { subagent: true })];
+const LIST = [row("c2", "Beta", { grantable: true, workspace: 2, cwd: "/s" }), row("c1", "Alpha", { grantable: true, workspace: 1 }), row("old", "Old", { archived: true }), row("a1", "agent", { agent: "claude", channel: false }), row("sub", "sub", { subagent: true })];
 
 const GUEST: Me = { id: "m1", name: "mika", app: "ir_web", login: "m1", web: true, guest: true, public: true, usedToday: 0 };
 const FULL: Me = { id: "k1", name: "kumo", app: "ir_web", login: "k1", web: true, public: true, usedToday: 0 };

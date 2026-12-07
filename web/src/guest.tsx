@@ -6,7 +6,7 @@
 import { Popover } from "@base-ui/react/popover";
 import { useQueryClient } from "@tanstack/react-query";
 import { Check, ChevronRight, FolderOpen } from "lucide-react";
-import { useRef, useState, type ReactNode } from "react";
+import { useMemo, useRef, useState, type ReactNode } from "react";
 import { ApiError, api } from "./api/client";
 import type { Login, Session, Workspace } from "./api/types.gen";
 import { Face } from "./chat/channel/face";
@@ -14,6 +14,8 @@ import { t } from "./i18n";
 import { Field } from "./rows";
 import { useList } from "./store";
 import { useWorkspaces } from "./data";
+import { usePlaces } from "./reorder";
+import { buildTree } from "./tree";
 import { FIELD_LINE } from "./rows";
 import { errText } from "./toast";
 import { cn, Logo, MENU_ITEM, PopSurface, Switch, titleOf } from "./ui";
@@ -81,13 +83,31 @@ function FolderMark() {
 /** The picker's rows of what a guest is given (kumo, 2026-12-02): every folder group, in
  *  the sidebar's order ("g:<id>"); then the channels it was given by themselves ("c:<id>"),
  *  only while given: taken off, they are not offered again. */
-export function folderGrants(groups: Workspace[], list: Session[], given: Given): Grant[] {
-  const gs = groups.map((w) => ({ id: `g:${w.id}`, name: w.name, face: <FolderMark /> }));
+export function folderGrants(groups: Shown[], list: Session[], given: Given): Grant[] {
+  // A group given before and not drawn now (emptied, gone): still there, to be taken off.
+  const gone = given.guilds.filter((g) => !groups.some((w) => w.id === g)).map((g) => ({ id: `g:${g}`, name: String(g), face: <FolderMark />, gone: true }));
+  const gs = [...groups.map((w) => ({ id: `g:${w.id}`, name: w.name, face: <FolderMark /> })), ...gone];
   const chs = given.channels.map((id) => {
     const s = list.find((x) => x.id === id);
     return { id: `c:${id}`, name: s ? titleOf(s) : id, face: s ? <ChannelMark s={s} size={18} /> : <FolderMark />, gone: !s || !grantable(s) || !!s.archived };
   });
   return [...gs, ...chs];
+}
+
+/** A folder group as the sidebar draws it: its id and its name there. */
+export type Shown = { id: number; name: string };
+
+/** The folder groups the sidebar lists, in its order and by its names (kumo, 2026-12-07: not
+ *  every group ever made); the pickers offer these. */
+export function shownGroups(list: Session[], ws: Workspace[], places: ReturnType<typeof usePlaces>): Shown[] {
+  return buildTree(list, ws, "", Date.now(), new Map(), places).workspaces.flatMap((n) => (n.id !== 0 ? [{ id: n.id, name: n.name }] : []));
+}
+
+function useShownGroups(): Shown[] {
+  const list = useList() ?? [];
+  const ws = useWorkspaces().data ?? [];
+  const places = usePlaces();
+  return useMemo(() => shownGroups(list, ws, places), [list, ws, places]);
 }
 
 /** Picked rows' ids, from what is given and back. */
@@ -98,7 +118,7 @@ const givenOf = (ids: string[]): Given => ({ guilds: ids.filter((x) => x.startsW
  *  groups and the list as carried: whole as it opens). */
 export function FolderPicker({ given, set }: { given: Given; set: (g: Given) => void }) {
   const list = useList() ?? [];
-  const groups = useWorkspaces().data ?? [];
+  const groups = useShownGroups();
   return <GrantPicker label={t("guest.folders")} none={t("guest.noFolders")} options={folderGrants(groups, list, given)} picked={idsOf(given)} set={(ids) => set(givenOf(ids))} />;
 }
 
@@ -106,7 +126,7 @@ export function FolderPicker({ given, set }: { given: Given; set: (g: Given) => 
  *  picker (FolderPicker), its groups alone, none at first. */
 export function GroupPicker({ picked, set }: { picked: readonly number[]; set: (gs: number[]) => void }) {
   const list = useList() ?? [];
-  const groups = useWorkspaces().data ?? [];
+  const groups = useShownGroups();
   return <GrantPicker label={t("guest.folders")} none={t("guest.noFolders")} options={folderGrants(groups, list, { guilds: [...picked], channels: [] })} picked={picked.map((g) => `g:${g}`)} set={(ids) => set(givenOf(ids).guilds)} />;
 }
 
