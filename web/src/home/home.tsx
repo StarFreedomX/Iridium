@@ -302,7 +302,7 @@ function VersionKey({ version, phone, big, newer, history }: { version: string; 
       <PopSurface side="top" align="end" sideOffset={10} className="flex w-[min(calc(340px*var(--s)),calc(100vw-16px))] flex-col p-1.5">
         <div className="px-2.5 pt-1.5 pb-1 text-xs text-ink-3 tabular-nums">{r ? r.version : version}</div>
         <div className="max-h-[min(calc(320px*var(--s)),50dvh)] overflow-y-auto px-2.5 pb-1.5">{r ? <LogLines r={r} /> : <p className="m-0 py-3 text-sm text-ink-3">{t("home.nothing")}</p>}</div>
-        <button type="button" onClick={() => (setOpen(false), history())} className="g-press mt-0.5 rounded-md px-2.5 py-1.5 text-left text-sm text-ink-2 outline-none hover:g-picked hover:text-ink">
+        <button type="button" onClick={() => (setOpen(false), history())} className="g-press mt-0.5 self-end rounded-md px-2.5 py-1.5 text-right text-sm text-ink-2 outline-none hover:g-picked hover:text-ink">
           {t("home.history")}
         </button>
       </PopSurface>
