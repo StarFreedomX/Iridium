@@ -41,6 +41,9 @@ type Open struct {
 	// for others).
 	Channel string `json:"channel,omitempty"`
 	Nick    string `json:"nick,omitempty"`
+	// Cwd: the folder it is made in, there, within a folder of a group shared with this one
+	// (PeerFolders); refused outside them. None: the one the login was shared with.
+	Cwd string `json:"cwd,omitempty"`
 }
 
 // Peer is the other Iridium as this one serves it.
@@ -66,6 +69,8 @@ type Peer interface {
 	// Alias is the session here that id, as it names it, is: id, or, for one it named by an ID
 	// of its own before 0.2.108, the one this Iridium made for it.
 	Alias(id string) string
+	// The files of the folders shared with it (PeerFolders).
+	PeerFolders
 	// Shared is what this Iridium shares with it (docs/link.md "共享"): the folder groups, the
 	// channels in them; nothing shared, none.
 	Shared(ctx context.Context) (api.Shared, error)
@@ -80,9 +85,10 @@ type Peer interface {
 // PeerCalls are the calls of Peer another Iridium may make, made by their names as those of
 // Sessions are (none is written out here); every other is refused. Each checks at its entry what
 // it is of: a session, run for that Iridium (Owns); a channel, a group, a file, in a group shared
-// with it.
+// with it; a folder's file, in a shared group's folder (PeerFolders).
 var PeerCalls = map[string]bool{
 	"Open": true, "Close": true, "Choices": true,
+	"Folders": true, "FolderList": true, "FolderStat": true, "FolderRead": true,
 	// Shared, ReadShared, SharedFile: for the web's shared window alone, till it reads remote
 	// channels through Satori (docs/link.md "重新设计"); to be removed with it.
 	"Shared": true, "ReadShared": true, "SharedFile": true,

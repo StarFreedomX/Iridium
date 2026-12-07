@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"net/http"
 	"slices"
 	"strconv"
@@ -15,7 +16,10 @@ import (
 	"github.com/kumoSleeping/iridium/internal/access"
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/channel"
+	"github.com/kumoSleeping/iridium/internal/folder"
 	"github.com/kumoSleeping/iridium/internal/gate"
+	serverlink "github.com/kumoSleeping/iridium/internal/link"
+	"github.com/kumoSleeping/iridium/internal/place"
 	"github.com/kumoSleeping/iridium/internal/session"
 )
 
@@ -311,6 +315,32 @@ func (s *Server) guildSeen(c caller, w api.Workspace) bool {
 		return false
 	}
 	return slices.ContainsFunc(l, func(x api.Session) bool { return x.Workspace == w.ID && s.seenBy(c, x) })
+}
+
+// linkFolder is what link l's Iridium reads of this one's files over the sessions connection
+// (linkfiles.go; docs/node.md "目标"): the folders here of the groups l shares, by the file
+// browser's rules (no name starting with a dot), nothing written; the one check of them, for its
+// listing, its reading and a session it opens in a folder. No group of l's with a folder here:
+// nothing at all (fs.ErrNotExist).
+func (s *Server) linkFolder(l serverlink.Link) (folder.Folder, []string, error) {
+	host := folder.Host(s.files)
+	var dirs []string
+	for _, g := range l.Groups {
+		w, err := s.st.Workspace(g)
+		if err != nil {
+			continue
+		}
+		// A group's folder at a computer here is no file of this Iridium's own: not given.
+		if p := place.FromKey(w.Path); p.App == "" && p.Path != "" {
+			if d := host.Native(p.Path); host.IsAbs(d) && !slices.Contains(dirs, d) {
+				dirs = append(dirs, d)
+			}
+		}
+	}
+	if len(dirs) == 0 {
+		return nil, nil, fmt.Errorf("%w: no folder shared", fs.ErrNotExist)
+	}
+	return host.Browser(dirs...), dirs, nil
 }
 
 // seenBy: c sees session (or channel) st: one not a guest every one, anyone else the channels it

@@ -3,6 +3,7 @@ package server
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -66,6 +67,12 @@ func (s *Server) where(ctx context.Context, c caller, req *api.NewSession) error
 			dir = path
 			if !s.isSelf(name) {
 				machine = name
+			}
+			// A folder at another node: its agents run there, joining a channel here.
+			if _, err := s.computerRef(name); errors.Is(err, errNoComputer) {
+				if node, nerr := s.nodeRef(name); nerr == nil && node != "" {
+					return fmt.Errorf("%w: %s is another Iridium: its agents join a channel here in a folder there (POST internal/channels/{id}/members {node, agent, cwd})", session.ErrBadRequest, s.nodeName(node))
+				}
 			}
 		} else if hasBase && !host {
 			machine = bm // no prefix: the caller's computer

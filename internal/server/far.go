@@ -14,6 +14,7 @@ import (
 
 	"github.com/kumoSleeping/iridium/internal/agents"
 	"github.com/kumoSleeping/iridium/internal/api"
+	"github.com/kumoSleeping/iridium/internal/place"
 	"github.com/kumoSleeping/iridium/internal/session"
 	"github.com/kumoSleeping/iridium/internal/sessions"
 )
@@ -176,7 +177,7 @@ func (s *Server) farMember(ctx context.Context, c caller, ch string, req api.New
 		return "", err
 	}
 	rm := s.far.Remote(req.App)
-	id, err := rm.Open(ctx, sessions.Open{Login: req.Login, Model: req.Model, Effort: req.Effort, Channel: s.channelName(ch), Nick: req.Nick})
+	id, err := rm.Open(ctx, sessions.Open{Login: req.Login, Model: req.Model, Effort: req.Effort, Channel: s.channelName(ch), Nick: req.Nick, Cwd: req.Cwd})
 	if err != nil {
 		return "", err
 	}
@@ -262,11 +263,25 @@ func (s *Server) memberNode(req *api.NewMember) error {
 		ref = req.App
 	}
 	req.Machine = ""
+	// A folder at another node (名字:路径) says the node, as any place does (placeRef).
+	name, path, placed := place.Split(req.Cwd)
+	if ref == "" && placed {
+		if id, err := s.placeRef(name); err == nil && id != "" && s.isNodeApp(id) {
+			ref = id
+		}
+	}
 	node, err := s.nodeRef(ref)
 	if err != nil {
 		return err
 	}
 	req.Node = node
+	// Its folder there: the path alone, the node's own; one at another place is none of it.
+	if node != "" && placed {
+		if id, err := s.placeRef(name); err != nil || id != node {
+			return fmt.Errorf("%w: cwd %s: a folder at %s (%s:<path>)", session.ErrBadRequest, req.Cwd, s.nodeName(node), s.nodeName(node))
+		}
+		req.Cwd = path
+	}
 	if node == "" {
 		if req.Agent == agents.Link {
 			return fmt.Errorf("%w: agent link: node, the Iridium that runs it (GET internal/nodes)", session.ErrBadRequest)

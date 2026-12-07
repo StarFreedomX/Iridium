@@ -45,6 +45,12 @@ func isNode(info gate.EndpointInfo) bool {
 	return info.Kind == gate.KindChannel && info.Type == linkAppType
 }
 
+// isNodeApp: app id is another Iridium linked here.
+func (s *Server) isNodeApp(id string) bool {
+	info, ok := s.gate().Endpoint(id)
+	return ok && isNode(info)
+}
+
 // nodeRef is the node ref names: "" this one, else the app ID of another Iridium linked here;
 // errNoNode for none.
 func (s *Server) nodeRef(ref string) (string, error) {
@@ -78,6 +84,19 @@ func (s *Server) computerRef(ref string) (string, error) {
 	return "", fmt.Errorf("%w: %s", errNoComputer, ref)
 }
 
+// placeRef is the place ref names in 名字:路径 (docs/node.md "目标"), the one resolver of them: ""
+// this node, a computer's app ID (computerRef), or another Iridium linked here (nodeRef), whose
+// files are those of the groups it shares (Server.folder); errNoComputer for none of them.
+func (s *Server) placeRef(ref string) (string, error) {
+	id, err := s.computerRef(ref)
+	if errors.Is(err, errNoComputer) {
+		if node, nerr := s.nodeRef(ref); nerr == nil {
+			return node, nil
+		}
+	}
+	return id, err
+}
+
 // ownPlace is the computer a place written without a prefix is at for c: its session's (an old
 // session run at a computer's executor), the computer's own (ir there with its TOKEN), else this
 // node's ("").
@@ -94,14 +113,14 @@ func (s *Server) ownPlace(c caller) string {
 	return ""
 }
 
-// placeOf is p as written (名字:路径, or a path at c's own place) split into its computer ("" this
-// node's) and the path there.
+// placeOf is p as written (名字:路径, or a path at c's own place) split into its place (placeRef:
+// "" this node's, a computer, another node) and the path there.
 func (s *Server) placeOf(c caller, p string) (computer, path string, err error) {
 	name, path, ok := place.Split(p)
 	if !ok {
 		return s.ownPlace(c), p, nil
 	}
-	computer, err = s.computerRef(name)
+	computer, err = s.placeRef(name)
 	return computer, path, err
 }
 
@@ -109,7 +128,7 @@ func (s *Server) placeOf(c caller, p string) (computer, path string, err error) 
 // computer apart, the path then that computer's.
 func (s *Server) placeQuery(c caller, path, machine string) (computer, p string, err error) {
 	if machine != "" {
-		computer, err = s.computerRef(machine)
+		computer, err = s.placeRef(machine)
 		return computer, path, err
 	}
 	return s.placeOf(c, path)

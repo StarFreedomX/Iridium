@@ -65,8 +65,16 @@ func termUser(c caller) bool { return c.Host() || c.Web() }
 var errTermUser = &access.Denied{Reason: "terminals are the host's and ir_web's logins' (and their agents')"}
 
 // termComputer is the computer ref names (computerRef): "" for this node's own, else a
-// computer's ID.
-func (s *Server) termComputer(ref string) (string, error) { return s.computerRef(ref) }
+// computer's ID. Another node has none from here (docs/node.md "目标").
+func (s *Server) termComputer(ref string) (string, error) {
+	id, err := s.computerRef(ref)
+	if errors.Is(err, errNoComputer) {
+		if node, nerr := s.nodeRef(ref); nerr == nil && node != "" {
+			return "", fmt.Errorf("%w: %s is another Iridium: no terminal there from here", errNoComputer, s.nodeName(node))
+		}
+	}
+	return id, err
+}
 
 func termInfo(t *term.Terminal) api.Term {
 	cols, rows := t.Size()
