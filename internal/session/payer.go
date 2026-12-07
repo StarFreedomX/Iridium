@@ -140,14 +140,15 @@ func (h *Hosted) tasksLocked(tasks []api.Task, replay bool) {
 // payer is whom a turn begun by from (with input, "" none) is counted to, and the app it came by
 // (Options.Owner): from, unless Iridium began it (the host's own relays and prompts, or no one
 // known), then the person its input says it is for (store.Input.Payer: kumo, 2026-12-07, a
-// person, never Iridium), else the person its turn is for. from the person the turn is for, or
+// person, never Iridium), else the person its turn is for. An input that says whom it is for
+// (Call.Pays) is counted to them whoever from is, where the turn is its (from its own). from the person the turn is for, or
 // the app that person spoke by (an app's login: counted to that login of it), as Owner has
 // them. login: the login of from's the input said it came from (store.Input.Login), where Owner
 // knows none: counted to it, by from (another Iridium's caller there, of the link from:
 // docs/link.md "用量").
 func (m *Manager) payer(id, from, login, input string) (who, via string) {
 	iridium := from == api.HostID || from == api.SourceIridium || from == "Iridium" || from == ""
-	if iridium && input != "" && m.o.Store != nil {
+	if input != "" && m.o.Store != nil && (iridium || m.paidFrom(input, from)) {
 		if p := m.o.Store.Payer(input); p != "" {
 			app, _, ok := strings.Cut(p, "/") // an app's login: "<app>/<login>", by that app
 			if !ok {
@@ -173,6 +174,12 @@ func (m *Manager) payer(id, from, login, input string) (who, via string) {
 		return from, ""
 	}
 	return w, v
+}
+
+// paidFrom: input, one that says whom it is for (Call.Pays), came from from.
+func (m *Manager) paidFrom(input, from string) bool {
+	t, _, _, ok := m.o.Store.Source(input)
+	return ok && t == from
 }
 
 // whenWired runs f once Owner and For can answer (Options.Wired), at once if they can now; the

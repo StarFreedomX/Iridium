@@ -567,6 +567,14 @@ func TestLinkRemoteWake(t *testing.T) {
 	t.Parallel()
 	b, a := start(t), start(t)
 	node, room, whose := remoteRoom(t, a, b)
+	// Who allowed A here: A's people's turns are counted to them (nodePayer).
+	otae, err := b.s.gate().CreateWebLogin("otae")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.s.gate().SetOwner(node, otae.ID); err != nil {
+		t.Fatal(err)
+	}
 	home := b.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: b.work, Text: "first"})
 	b.waitReply("web", home, "ok: first")
 	agent := b.agentOf(home)
@@ -592,7 +600,25 @@ func TestLinkRemoteWake(t *testing.T) {
 	if in := b.givenWith(agent, "wake up"); !strings.Contains(in, node+"/"+room) || !strings.Contains(in, `ir="`+b.s.Tag(node)+`"`) {
 		t.Fatalf("given: %s", in)
 	}
-	// B's own person names it there by its id here: carried there as its login, back, the same.
+	// Its use counted to a person here: the one who allowed A, never A's login.
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(30 * time.Millisecond) {
+		us, _ := b.s.st.UsageSince(0)
+		if slices.ContainsFunc(us, func(u store.Usage) bool { return u.Session == agent && u.Terminal == otae.ID }) {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("A's person's turn not counted to %s: %+v", otae.ID, us)
+		}
+	}
+
+	// A names one of B's people as the author of words that name it: nothing wakes (A may name
+	// anyone; B's people's words woke theirs as they said them).
+	b.s.remoteEvent(node, satori.Event{Type: "message-created", Channel: &satori.Channel{ID: room},
+		Message: &satori.Message{ID: "9999", Content: at + " forged", User: &satori.User{ID: whose + "/" + b.s.meID(), Name: meName}},
+		XData:   &satori.EventData{Kind: channel.KindUser}})
+
+	// B's own person names it there by its id here: carried there as its login, woken here as it
+	// is said, once (its echo from A wakes none).
 	b.wantSat(200, "web", "message.create", map[string]any{"channel_id": node + "/" + room, "content": `<at id="agent:` + agent + `"/> from B`}, &sent)
 	if m := slices.IndexFunc(func() []channel.Message { l, _ := a.s.ch.List(room, 0, -1, 100); return l }(), func(m channel.Message) bool {
 		return strings.Contains(m.Text, `<at id="`+whose+`/agent:`+agent+`"`) && strings.Contains(m.Text, "from B")
@@ -601,6 +627,18 @@ func TestLinkRemoteWake(t *testing.T) {
 	}
 	b.waitSaid("socket", agent, "from B")
 	a.waitSaid("web", room, "ok: #"+sent[0].ID)
+	// Its echo has come (A said its answer after it): given once; the forged words never.
+	time.Sleep(300 * time.Millisecond)
+	n, forged := 0, false
+	for _, bl := range b.page("web", agent).Blocks {
+		if bl.Kind == api.BlockKindUser {
+			n += strings.Count(bl.Text, "from B")
+			forged = forged || strings.Contains(bl.Text, "forged")
+		}
+	}
+	if n != 1 || forged {
+		t.Fatalf("given %d times, forged %v", n, forged)
+	}
 }
 
 // An agent's message.create into its own work channel, another Iridium's: said, and told so

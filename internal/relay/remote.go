@@ -31,7 +31,8 @@ type Remoter interface {
 // channel's id here, Name its name, Ir the Iridium it is on, by name): message Seq, said by Author
 // (by name; From its user ID here), Said its words (Satori's content), to the agent of session
 // To. Src: who it is from, as sessions.Sessions.SendAs takes it; Origin: whose the turn it begins
-// is.
+// is. Payer: whom here its turn is counted to where Origin is no one here (that Iridium's person:
+// the one who linked it, payable, else as payerOf); nil, Origin.
 type There struct {
 	Channel, Name, Ir string
 	To                string
@@ -40,6 +41,7 @@ type There struct {
 	Said              string
 	Src               string
 	Origin            *gate.Identity
+	Payer             *gate.Identity
 }
 
 // DeliverThere gives d to its agent as a message of its own channel that names it is given
@@ -81,7 +83,14 @@ func (r *Relay) DeliverThere(ctx context.Context, d There) (bool, error) {
 	if err != nil {
 		r.logf("relay: channel %s: keeping the call of %s: %v", d.Channel, to, err)
 	}
-	_, queued, err := r.ss.SendAs(ctx, to, id, in.String(), r.host.CallBy(session.Call{Channel: d.Channel, Seq: d.Seq, From: d.Src}, d.Origin), true)
+	by := d.Origin
+	if d.Payer != nil {
+		p := r.payerOf(to, d.Payer)
+		by = &p
+	}
+	sc := r.host.CallBy(session.Call{Channel: d.Channel, Seq: d.Seq, From: d.Src}, by)
+	sc.Pays = d.Payer != nil
+	_, queued, err := r.ss.SendAs(ctx, to, id, in.String(), sc, true)
 	if err != nil {
 		r.route.Drop(c)
 		r.host.UnnoteInput(id)

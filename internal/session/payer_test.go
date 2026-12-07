@@ -64,11 +64,16 @@ func TestPayer(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	if err := st.AddInput(store.Input{ID: "i4", Session: "s1", Terminal: "ir2", Login: "kumo", Text: "hello?", State: "sent", Payer: "mapo"}); err != nil {
+		t.Fatal(err)
+	}
 	for _, c := range []struct{ input, from, want, via string }{
 		{"i1", api.SourceIridium, "mapo", ""},
 		{"i2", api.SourceIridium, "bot/u2", "bot"},
 		{"i3", api.SourceIridium, "kumo", ""}, // none said: the person its turn is for
 		{"i1", "alice", "alice", ""},          // a person's turn it joined: theirs
+		{"i4", "ir2", "mapo", ""},             // another Iridium's person's, paid for here (Call.Pays)
+		{"i4", "alice", "alice", ""},          // not its turn: as ever
 	} {
 		if got, via := m.payer("s1", c.from, "", c.input); got != c.want || via != c.via {
 			t.Errorf("payer(s1, %q, input %s) = %q, %q, want %q, %q", c.from, c.input, got, via, c.want, c.via)

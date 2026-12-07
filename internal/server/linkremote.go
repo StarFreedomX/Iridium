@@ -297,7 +297,7 @@ var errSharedGuest = &access.Denied{Reason: "only the host and ir_web's logins n
 // old name or its app ID), there (satori.Forwarder): c one of this Iridium's people not guests,
 // or an agent of one's turn (manager), or of a turn of that Iridium's own person (its words there
 // woke it: remoteWake), as its own login there (linkLogin); the answer with the node put on its
-// ids (fromNode).
+// ids (fromNode). A person's words that name agents here wake them (wakeSent).
 func (b satoriBackend) Forward(ctx context.Context, c satori.Caller, node, method string, body []byte) (json.RawMessage, error) {
 	s, cl := b.s, callerAs(c)
 	app, err := s.nodeRef(node)
@@ -325,6 +325,7 @@ func (s *Server) forwardTo(ctx context.Context, c caller, app, method string, bo
 	var ch struct {
 		ChannelID string `json:"channel_id"`
 		Next      any    `json:"next"`
+		Content   string `json:"content"`
 	}
 	_ = json.Unmarshal(body, &ch)
 	// An agent says only what it has read up to (docs/channels.md "发送检查"): told there.
@@ -350,6 +351,9 @@ func (s *Server) forwardTo(ctx context.Context, c caller, app, method string, bo
 		return nil, err
 	}
 	out := s.fromNode(app, s.linkc.Self(id), method, raw)
+	if method == "message.create" {
+		s.wakeSent(c, app, ch.ChannelID, ch.Content, out)
+	}
 	// Into its own work channel in its turn, where its output is said by itself: said, and told
 	// so (relay.Post's, docs/inputs.md "工作频道的提醒").
 	if c.session != "" && method == "message.create" {
@@ -902,32 +906,76 @@ func (s *Server) remoteEvent(app string, ev satori.Event) {
 
 // remoteWake wakes each agent here that message m, number seq of channel ch of Iridium app (its
 // ids this one's), names by its <at id/> (docs/link.md "重新设计"), as its own channel's words
-// that name it do (relay.DeliverThere): its answer is said there. A person's words alone, that
-// Iridium's or this one's (as that one keeps them: an agent's here speaks there as a login too):
-// no run of agents passing words on is counted across two Iridiums, so an agent's wakes none.
+// that name it do (wakeThere): words of that Iridium's own people alone (its logins here,
+// "<app>/<login>"). This one's own people's words woke theirs as they were said (wakeSent): the
+// echo of them wakes none, nor any other author that Iridium names (it could name anyone here).
+// No run of agents passing words on is counted across two Iridiums: an agent's wakes none.
 func (s *Server) remoteWake(app string, ch *satori.Channel, seq int64, m *satori.Message) {
-	if s.relay == nil || m.User == nil || m.User.ID == "" {
+	if s.relay == nil || m.User == nil {
 		return
 	}
-	author := m.User.ID
-	if _, agent := store.SessionOfMember(author); agent {
+	login, theirs := strings.CutPrefix(m.User.ID, app+"/")
+	if !theirs || login == "" {
 		return
 	}
-	node := s.Tag(app)
-	var o gate.Identity
-	var src string
-	if login, theirs := strings.CutPrefix(author, app+"/"); theirs {
-		name := cmp.Or(m.User.Name, m.User.Nick, login)
-		o = gate.Identity{App: app, Login: login, Name: name}
-		src = session.FromLogin(app, login, sourceTag(satori.Caller{AppName: node, LoginName: name}))
-	} else {
-		// One of this one's people, back as its own login.
-		o = gate.Identity{App: gate.WebApp, Login: author, Name: cmp.Or(m.User.Name, s.Tag(author))}
-		src = s.fromOf(caller{Identity: o}, "")
+	if _, agent := store.SessionOfMember(login); agent {
+		return
 	}
-	name := o.Name
+	name := cmp.Or(m.User.Name, m.User.Nick, login)
+	o := gate.Identity{App: app, Login: login, Name: name}
+	src := session.FromLogin(app, login, sourceTag(satori.Caller{AppName: s.Tag(app), LoginName: name}))
+	payer := s.nodePayer(app)
+	s.wakeThere(app, ch, seq, m.Content, m.User.ID, o, src, &payer)
+}
+
+// wakeSent wakes each agent here that c's words (said: as c wrote them, its <at id/> as they are
+// here), said by message.create in channel ch of Iridium app (out: its answer, the messages they
+// became), name: at once, as c's turn, c one of this one's people (an agent's words wake none:
+// remoteWake).
+func (s *Server) wakeSent(c caller, app, ch, said string, out json.RawMessage) {
+	if s.relay == nil || c.session != "" || !strings.Contains(said, "<at ") {
+		return
+	}
+	var ms []satori.Message
+	if json.Unmarshal(out, &ms) != nil || len(ms) == 0 {
+		return
+	}
+	seq, err := strconv.ParseInt(ms[0].ID, 10, 64)
+	if err != nil {
+		return
+	}
+	o := c.Identity
+	o.Name = cmp.Or(o.Name, s.Tag(c.ID()))
+	go s.wakeThere(app, &satori.Channel{ID: app + "/" + ch, Name: s.remoteName(app, ch)}, seq, said, c.ID(), o, s.fromOf(c, ""), nil)
+}
+
+// nodePayer is whom here turns Iridium app's people begin are counted to (kumo: a person of this
+// one's, never that Iridium): the login of ir_web that allowed its pairing (its app's Owner), else
+// the one who made this one's link to it (link.Link.By); none known (the host's ir allowed or
+// made it, or before 2026-12-08), no one: the woken session's opener (relay.There.Payer).
+func (s *Server) nodePayer(app string) gate.Identity {
+	var whos []string
+	if info, ok := s.gate().Endpoint(app); ok {
+		whos = append(whos, info.Owner)
+	}
+	if s.links != nil {
+		if l, ok := s.links.ByApp(app); ok {
+			whos = append(whos, l.By)
+		}
+	}
+	for _, who := range whos {
+		if info, ok := s.gate().Endpoint(who); who != "" && ok && info.Kind == gate.KindPanel {
+			return gate.Identity{App: gate.WebApp, Login: who, Name: info.Name}
+		}
+	}
+	return gate.Identity{}
+}
+
+// wakeThere gives each agent here that said (message seq of channel ch of Iridium app, by from)
+// names its words (relay.DeliverThere), as o's turn, from src, counted to payer (nil: o).
+func (s *Server) wakeThere(app string, ch *satori.Channel, seq int64, said, from string, o gate.Identity, src string, payer *gate.Identity) {
 	var woken []string
-	for _, e := range satori.Ats(m.Content) {
+	for _, e := range satori.Ats(said) {
 		sid, agent := store.SessionOfMember(e.Attr("id"))
 		if !agent || slices.Contains(woken, sid) {
 			continue
@@ -937,8 +985,8 @@ func (s *Server) remoteWake(app string, ch *satori.Channel, seq int64, m *satori
 		}
 		woken = append(woken, sid)
 		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
-		_, err := s.relay.DeliverThere(ctx, relay.There{Channel: ch.ID, Name: cmp.Or(ch.Name, s.channelName(ch.ID)), Ir: node, To: sid,
-			Seq: seq, Author: name, From: author, Said: m.Content, Src: src, Origin: &o})
+		_, err := s.relay.DeliverThere(ctx, relay.There{Channel: ch.ID, Name: cmp.Or(ch.Name, s.channelName(ch.ID)), Ir: s.Tag(app), To: sid,
+			Seq: seq, Author: o.Name, From: from, Said: said, Src: src, Origin: &o, Payer: payer})
 		cancel()
 		if err != nil {
 			s.logf("server: %s, named in %s: %v", sid, ch.ID, err)
