@@ -131,7 +131,7 @@ func startingJSON(w http.ResponseWriter) {
 }
 
 // startingPage is the page a browser loading any path gets while the daemon starts: a large
-// turning ring, an arrow rising in it, its one word for screen readers alone (kumo, 2026-12-07: a big animation, less
+// turning ring, three chevrons lit from the bottom up in it, its one word for screen readers alone (kumo, 2026-12-07: a big animation, less
 // text), and a wait on /_ir/health; its inline style and script are the only things its CSP allows.
 //
 //go:embed starting.html
