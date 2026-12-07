@@ -1268,6 +1268,11 @@ export interface Me {
    * and manages nothing (docs/api.md "身份"); the host never.
    */
   guest?: boolean;
+  /**
+   * Shell: it may open a shell at this Iridium's own computer (POST internal/terms with no
+   * computer), as the server decides it: the page's terminal keys there are drawn by this alone.
+   */
+  shell?: boolean;
   usedToday: number /* int64 */;
   device?: Device;
   public: boolean; // a public origin is set: passkeys are on

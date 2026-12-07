@@ -365,7 +365,10 @@ type Me struct {
 	Web   bool `json:"web,omitempty"` // a login of ir_web
 	// Guest: it sees only the channels it is given (an app, every one: those whose people name it)
 	// and manages nothing (docs/api.md "身份"); the host never.
-	Guest     bool   `json:"guest,omitempty"`
+	Guest bool `json:"guest,omitempty"`
+	// Shell: it may open a shell at this Iridium's own computer (POST internal/terms with no
+	// computer), as the server decides it: the page's terminal keys there are drawn by this alone.
+	Shell     bool   `json:"shell,omitempty"`
 	UsedToday int64  `json:"usedToday"`
 	Device    Device `json:"device,omitempty"`
 	Public    bool   `json:"public"` // a public origin is set: passkeys are on

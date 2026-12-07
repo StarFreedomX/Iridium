@@ -344,7 +344,7 @@ agent 在频道里（`docs/channels.md`）。`{id}` 是频道的 ID；给会话�
 
 | 请求 | 正文 → 回答 | 说明 |
 |---|---|---|
-| `GET /v1/internal/me` | → `Me` | 调用者：`app`、`login`、`local`（本机的路子；没有 `login` 是没登录）、`web`、`guest`（访客模式）、`public` |
+| `GET /v1/internal/me` | → `Me` | 调用者：`app`、`login`、`local`（本机的路子；没有 `login` 是没登录）、`web`、`guest`（访客模式）、`shell`（能在这台 Iridium 自己开终端，同 `POST internal/terms` 的规则；网页的终端键只看它）、`public` |
 | `POST /v1/internal/local/login` | `{login?, name?, avatar?, window?}` → `{login, name, device, token?}` | 本机的路子登录成一个人（本机登录，他的一台设备）：`login`（ID 或名字），否则 `name`（同名的，没有就新建），都没写就是唯一的非访客（几个 409 `several`）；socket 拿到 `token`，页面拿到 cookie。只给本机、本人，agent 的 `ir` 不行 |
 | `GET`、`DELETE /v1/internal/local/login` | → `{login, name, device}`、`{ok}` | 看现在的本机登录（没有 404 `not_logged_in`）；退出（那台设备的登录删掉，页面的 cookie 清掉） |
 | `PUT /v1/internal/me/profile`、`PUT /v1/internal/apps/{id}/profile` | 资料 → `EndpointInfo` | 改名字、头像（见 `docs/gate.md`）。本机的路子登录了改的是那个人的，没登录 403。名字不合法 422 `bad_name`，带 `nameError`（`empty`、`too_long`、`invalid`、`reserved`、`letter`、`taken`）。应用的改了，它的 bot 收到 `login-updated`（kumo，2026-12-02） |

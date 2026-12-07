@@ -430,6 +430,7 @@ func (s *Server) meOf(c caller, info gate.EndpointInfo) api.Me {
 		m.Device = s.deviceOf(info.ID) // an app has none (k_glossary "电脑")
 	}
 	m.Guest = !s.nonGuest(c)
+	m.Shell = !c.byAgent() && s.termsAt(c, "") == nil
 	return m
 }
 

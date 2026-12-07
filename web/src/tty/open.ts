@@ -116,11 +116,12 @@ export function hideTerm(): void {
 /** The terminal the window shows, null with none. */
 export const useShownTerm = () => useSyncExternalStore(hear, () => shown);
 
-/** Whether who looks (me) may open a shell at app a's computer: Iridium's own, one who manages;
- *  another, its owner (or this machine's own way in), while it is connected with command lines on. Not Windows:
- *  no terminal opens there (docs/term.md). */
+/** Whether who looks (me) may open a shell at app a's computer: Iridium's own, as the server says
+ *  it (Me.shell: its own rule, not one drawn after it here); another, its owner (or this machine's
+ *  own way in), while it is connected with command lines on. Not Windows: no terminal opens there
+ *  (docs/term.md). */
 export function mayShell(a: App, me?: Me | null): boolean {
-  if (a.host) return !!me && (!!me.local || !!me.web) && !me.guest; // data.ts manages
+  if (a.host) return !!me?.shell;
   const m = a.computer;
   return !!m?.shell && a.online && m.os !== "windows" && (!!me?.local || (!!me?.login && a.owner?.id === me.login));
 }
@@ -140,6 +141,22 @@ export async function openShell(computer: string, cwd?: string): Promise<void> {
   } catch (e) {
     toast(t("tty.failed"), { error: true, description: errText(e) });
   }
+}
+
+/** The home's terminal key: the window on the latest person's shell still running at computer
+ *  ("": Iridium's own) that is in the window's row; none, a new shell there (kumo, 2026-12-07: a
+ *  new one at each press piled up). The row's + makes another. */
+export async function openTermAt(computer: string): Promise<void> {
+  const n = ++asked;
+  try {
+    const [, list] = await Promise.all([loadTermWindow(), queryClient.fetchQuery({ ...termsQ, staleTime: 0 })]);
+    if (n !== asked) return;
+    const last = list.filter((x) => !x.ended && !x.line && !x.session && (x.computer ?? "") === computer && !out.has(x.id)).sort((a, b) => b.started - a.started)[0];
+    if (last) return pickTerm(last.id);
+  } catch {
+    /* said as the new one does not open, if it does not */
+  }
+  return openShell(computer);
 }
 
 /** A terminal's name: a command line by its line; a shell as Shell and the four hex digits of its

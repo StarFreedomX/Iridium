@@ -32,7 +32,7 @@ import { agentName, AGENTS, cn, Logo, PHONE, tokens, useMedia } from "../ui";
 import { usageQ } from "../usage";
 import { Face } from "../chat/channel/face";
 import { MiniBars } from "../chat/meters";
-import { mayShell, openShell, termAhead } from "../tty/open";
+import { mayShell, openTermAt, termAhead } from "../tty/open";
 import { SquareTerminal } from "lucide-react";
 import { useMe } from "../data";
 import { openGame } from "../game/open";
@@ -362,7 +362,7 @@ export function Home() {
       {/* 电脑 and 在线 not drawn (kumo, 2026-12-07, 12-08: the people online walk the line); their
           panel (show("status")) stays. */}
       {!shut && <Seg phone={tight} open={() => createAt({ path: "" })} name={t("home.files")} pic={FOLDER} />}
-      {shell && <Seg phone={tight} bare open={() => void openShell("")} ahead={termAhead} name={t("tty.new")} pic={<SquareTerminal size={18} strokeWidth={1.6} className="text-ink" aria-hidden />} />}
+      {shell && <Seg phone={tight} bare open={() => void openTermAt("")} ahead={termAhead} name={t("tty.title")} pic={<SquareTerminal size={18} strokeWidth={1.6} className="text-ink" aria-hidden />} />}
       <Seg phone={tight} bare open={() => show("log")} name={t("home.changelog")} pic={<b className="min-w-[46px] rounded-md bg-ink px-1.5 py-0.5 text-center text-[11px] leading-4 font-semibold text-paper tabular-nums">{version || "—"}</b>} />
       <Seg phone={tight} bare open={openGame} name={t("game.open")} pic={<Pad small={tight} />} />
     </div>

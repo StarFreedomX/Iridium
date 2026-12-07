@@ -489,3 +489,19 @@ func seqText(n int) string {
 	}
 	return sb.String()
 }
+
+// Me says whether a shell opens at the host by the same rule the shell's route keeps: the page's
+// terminal keys there are drawn by it (kumo, 2026-12-07: a key shown to one refused).
+func TestMeSaysShell(t *testing.T) {
+	w := newAccessWorld(t)
+	for k, want := range map[byte]bool{'H': true, 'T': true, 'B': false, 'A': false} {
+		code, body := w.do(k, "GET", "/v1/internal/me", nil, "")
+		var me api.Me
+		if code != 200 || json.Unmarshal([]byte(body), &me) != nil {
+			t.Fatalf("%c: me %d %s", k, code, body)
+		}
+		if me.Shell != want {
+			t.Errorf("%c: shell %v, want %v", k, me.Shell, want)
+		}
+	}
+}
