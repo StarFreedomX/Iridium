@@ -96,7 +96,7 @@ func TestMergeLocal(t *testing.T) {
 	if a := one(`SELECT author || ' ' || origin FROM channel_messages WHERE channel = 'c2' AND seq = 1`); a != owner+" "+owner {
 		t.Errorf("the host's words: %q", a)
 	}
-	if a := one(`SELECT author FROM channel_messages WHERE channel = 'c1' AND seq = 2`); a != "system" {
+	if a := one(`SELECT author FROM channel_messages WHERE channel = 'c1' AND seq = 2`); a != "" {
 		t.Errorf("Iridium's line: %q", a)
 	}
 	for id, want := range map[string]string{"g1": "system", "i1": "system", "h1": owner, "k1": owner} {

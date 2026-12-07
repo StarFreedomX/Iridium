@@ -40,7 +40,7 @@ func (s *Store) FindMessages(channels []string, words string, before int64, limi
 	// its rowid: CROSS JOIN keeps the planner from starting at the messages' table.
 	rows, err := s.db.Query(`SELECT f.rowid, m.channel, m.seq, m.author, m.name, m.kind, m.text, m.data, m.ref, m.origin, m.hop, m.at, m.edited_at, m.gone
 		FROM channel_fts f CROSS JOIN channel_messages m ON m.rowid = f.rowid
-		WHERE f.terms MATCH ? AND f.rowid < ? AND m.gone = 0 AND m.kind != 'note'`+where+`
+		WHERE f.terms MATCH ? AND f.rowid < ? AND m.gone = 0 AND m.kind NOT IN ('event', 'note')`+where+`
 		ORDER BY f.rowid DESC LIMIT ?`, args...)
 	if err != nil {
 		return nil, err

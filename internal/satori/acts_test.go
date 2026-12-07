@@ -76,10 +76,12 @@ func (w *ws) eventOf(typ string) Event {
 }
 
 // A message taken back (message.delete by its number): gone from the log and the record for
-// everyone, a line of Iridium's own in its place, message-deleted told with what it was; one
-// who only reads may not; an ask or Iridium's line is not taken back.
+// everyone, an event by the one who took it back in its place, message-deleted told with what it
+// was; one who only reads may not; an ask or an event is not taken back. (app1 is another
+// Iridium here: one of Iridium's own, told events as messages.)
 func TestRecall(t *testing.T) {
 	r, f := newActsRig(t)
+	r.f.peers = map[string]bool{"app1": true}
 	r.channel("s1")
 	ss := r.f.sessions["s1"].Session
 	one := r.s.Input(ss.ID, "in-1", "oops", User{ID: "u1", Name: "Alice"}, "app1")
@@ -106,7 +108,7 @@ func TestRecall(t *testing.T) {
 		t.Errorf("message-deleted: %s", raw)
 	}
 	note := w.eventOf("message-created")
-	if note.XData.Kind != "note" || note.Message.Content != "Alice 撤回了一条消息" {
+	if note.XData.Kind != "event" || note.Message.Content != "Alice 撤回了一条消息" || note.Message.User == nil || note.Message.User.ID != "u1" {
 		t.Errorf("the note: %+v %+v", note.Message, note.XData)
 	}
 	var page BidiList[json.RawMessage]
@@ -115,7 +117,7 @@ func TestRecall(t *testing.T) {
 	for _, m := range page.Data {
 		all += string(m) + "\n"
 	}
-	if strings.Contains(all, "oops") || !strings.Contains(all, `"event":{"type":"recall","member":"u1","seq":1,"by":"Alice"}`) || strings.Count(all, `"content":`) != 2 {
+	if strings.Contains(all, "oops") || !strings.Contains(all, `"event":{"type":"recall","member":"u1","seq":1}`) || strings.Count(all, `"content":`) != 2 {
 		t.Errorf("the log: %s", all)
 	}
 	// The agent's record is its own: what was taken back in a channel stays in it (docs/route.md).

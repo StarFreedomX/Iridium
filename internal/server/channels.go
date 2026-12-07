@@ -569,8 +569,8 @@ func (s *Server) channelAdded(m channel.Message) {
 	}
 	s.channelListChanged(m)
 	// A line of the channel's own: the subscriptions waiting for it (subscribe.go).
-	if m.Kind == channel.KindNote && eventKinds(m.D.Event) != nil {
-		go s.eventHeard(m.Channel, m.Seq, m.D.Event, m.Text)
+	if m.Kind == channel.KindEvent && eventKinds(m.D.Event) != nil {
+		go s.eventHeard(m)
 	}
 }
 
@@ -770,7 +770,7 @@ func (s *Server) addOthers(ctx context.Context, c caller, id string, st *api.Ses
 				info, _ := s.gate().Endpoint(a.Machine)
 				who += "（" + cmp.Or(info.Name, a.Machine) + "）"
 			}
-			s.sat.Note(id, fmt.Sprintf("%s 未加入：%s", who, s.MaskText(err.Error())), c.ID(), nil)
+			s.sat.Happened(id, s.actorOf(c), fmt.Sprintf("%s 未加入：%s", who, s.MaskText(err.Error())), c.ID(), nil)
 		}
 	}
 	return nil
@@ -1127,30 +1127,52 @@ func (s *Server) agentName(id string) string {
 	return s.sessionName(st)
 }
 
-// tellMembers says in channel ch that its members changed: a line of Iridium's own (text, for
-// those that only read words) with ev, which c did.
+// tellMembers says in channel ch that its members changed: an event (docs/channels.md "事件"),
+// ev, which c did (its author), text its words for those that read words alone, the doer named
+// in them where it is not the member it is of.
 func (s *Server) tellMembers(c caller, ch, text string, ev channel.Event) int64 {
-	ev.By = s.satoriUser(c).Name
-	// An agent's ir: the agent, as it is shown (not the app its session was opened from).
-	if c.session != "" {
-		ev.By = s.ch.Shown(c.session)
+	by := s.actorOf(c)
+	if by.Name != "" && by.ID != ev.Member {
+		switch ev.Type {
+		case "join":
+			text = fmt.Sprintf("%s 邀请 @%s 加入了频道", by.Name, ev.Nick)
+		case "leave":
+			text = fmt.Sprintf("%s 将 @%s 移出了频道", by.Name, ev.Nick)
+		case "rename":
+			text = fmt.Sprintf("%s 将 @%s 改名为 @%s", by.Name, ev.From, ev.Nick)
+		case "script", "people":
+			text = by.Name + " " + text
+		}
 	}
-	return s.sat.Note(ch, text, c.ID(), &ev)
+	return s.sat.Happened(ch, by, text, c.ID(), &ev)
 }
 
-// greet asks session id's agent, just invited into channel ch by c (its line there, seq), to
+// actorOf is c as the doer of something in a channel (an event's author, docs/channels.md "事
+// 件"): an agent's ir its agent ("agent:<session>", by the name it is shown by); a command's ir
+// its command ("script:<name>"); else its user (a login's, an app's login's, an app's).
+func (s *Server) actorOf(c caller) satori.User {
+	switch {
+	case c.session != "":
+		return satori.User{ID: store.AgentMember(c.session), Name: s.ch.Shown(c.session)}
+	case c.script != "":
+		_, name, _ := strings.Cut(c.script, "/")
+		return satori.User{ID: scriptMember(name), Name: name}
+	}
+	return s.satoriUser(c)
+}
+
+// greet asks session id's agent, just invited into channel ch by c (its join there, seq), to
 // say a line there: hello, and who it is (kumo, 2026-11-16: an agent invited says a word, not
-// a face that flashes up and goes). A turn of its own, as a message given to it is; not waited
-// for.
+// a face that flashes up and goes). Asked in its <iridium>, not by a message (relay.Delivery
+// Greet). A turn of its own, as a message given to it is; not waited for.
 func (s *Server) greet(c caller, ch, id string, seq int64) {
-	by := s.satoriUser(c).Name
-	words := cmp.Or(by, "Iridium") + relay.GreetAsk
+	by := s.actorOf(c).Name
 	lk := s.relay.Chain.Person(ch, c.ID())
 	o := s.originFor(c, c.session)
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 		defer cancel()
-		if _, err := s.relay.Deliver(ctx, relay.Delivery{Channel: ch, To: id, Seq: seq, Said: words, From: session.From(api.SystemID, ""), Link: lk, Origin: &o}); err != nil {
+		if _, err := s.relay.Deliver(ctx, relay.Delivery{Channel: ch, To: id, Seq: seq, Greet: true, By: by, From: session.From(api.SystemID, ""), Link: lk, Origin: &o}); err != nil {
 			s.logf("server: channel %s: greeting from %s: %v", ch, id, err)
 		}
 	}()
@@ -1690,7 +1712,7 @@ func (s *Server) goOn(w http.ResponseWriter, r *http.Request) {
 	if !readJSON(w, r, &req) {
 		return
 	}
-	switch err := s.relay.GoOn(ch, req.Seq, c.ID(), s.satoriUser(c).Name); {
+	switch err := s.relay.GoOn(ch, req.Seq, c.ID(), s.actorOf(c)); {
 	case errors.Is(err, relay.ErrNotAgents):
 		refuse(w, http.StatusUnprocessableEntity, "no_such_message", err.Error())
 		return

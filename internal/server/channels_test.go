@@ -59,8 +59,13 @@ func (l *live) said(as, id string) []string {
 		if d.Writing || strings.HasPrefix(d.Input, "t:") || d.Kind == "work" {
 			continue
 		}
-		who := m.User.ID
-		if id, ok := strings.CutPrefix(who, "agent:"); ok {
+		who := "-" // an event by no one
+		if m.User != nil {
+			who = m.User.ID
+		}
+		if d.Kind == "event" {
+			who = "event:" + strings.TrimPrefix(who, "-") // an event, by whom
+		} else if id, ok := strings.CutPrefix(who, "agent:"); ok {
 			// Its name in the channel, else its own, else as the page shows one with none.
 			who = "@" + l.s.ch.Shown(id)
 			if m.Member != nil && m.Member.Nick != "" {
@@ -140,7 +145,7 @@ func TestChannelOfSeveral(t *testing.T) {
 	// The channel says who joined, and what happened with it.
 	var joined satori.BidiList[satori.Message]
 	l.wantSat(200, "web", "message.list", map[string]any{"channel_id": ch, "limit": 1}, &joined)
-	if raw, _ := json.Marshal(joined.Data[0].Data); joined.Data[0].Content != "@claude2 加入了频道" || !strings.Contains(string(raw), `"type":"join"`) || !strings.Contains(string(raw), `"nick":"claude2"`) {
+	if raw, _ := json.Marshal(joined.Data[0].Data); !strings.HasSuffix(joined.Data[0].Content, " 邀请 @claude2 加入了频道") || joined.Data[0].User == nil || !strings.Contains(string(raw), `"kind":"event"`) || strings.Contains(string(raw), `"by"`) || !strings.Contains(string(raw), `"type":"join"`) || !strings.Contains(string(raw), `"nick":"claude2"`) {
 		t.Errorf("the line of the joining: %+v %s", joined.Data[0], raw)
 	}
 	if second == "" || second == ch || second == first {
@@ -914,7 +919,7 @@ func TestChannelSendCheckAndRecv(t *testing.T) {
 	if g := of(now, guest); g.Session == "" || len(g.On) != 0 {
 		t.Fatalf("recv set to at: %+v", ms.Members)
 	}
-	l.waitSaid("web", ch, "system", "@guest 唤醒：被 @ 时")
+	l.waitSaid("web", ch, "event:", "@guest 唤醒：被 @ 时")
 	// Its turn for "to everyone" over and its call closed first: an agent still working for the
 	// channel is shown what a person says there meanwhile (an overhear), whatever wakes it; only
 	// one at rest is not given words that do not wake it.
@@ -955,13 +960,13 @@ func TestChannelSendCheckAndRecv(t *testing.T) {
 		t.Errorf("the one it started is not marked so")
 	}
 	l.send("web", ch, api.Send{Text: "@kid begin (say nothing)"})
-	l.waitSaid("web", ch, "system", "@kid 无回复（#")
+	l.waitSaid("web", ch, "event:", "@kid 无回复（#")
 	// Told in its own session, not in the channel: its answer is in its record.
 	l.waitSaid("web", first, "kid, which you started, was called in channel")
 	// Stopped by someone: said so, and by whom (kumo, 2026-11-28).
-	l.s.relay.MarkStopped(kid, "kumo")
+	l.s.relay.MarkStopped(kid, satori.User{ID: "kumo", Name: "kumo"})
 	l.send("web", ch, api.Send{Text: "@kid again (say nothing)"})
-	l.waitSaid("web", ch, "system", "@kid 已被 kumo 停止")
+	l.waitSaid("web", ch, "event:", "@kid 已被 kumo 停止")
 }
 
 // A channel's face: given by one of its people, served to whoever sees it, and the channel's
@@ -1210,7 +1215,20 @@ func TestChannelInviteGreets(t *testing.T) {
 	l.waitReply("web", ch, "ok: first")
 	var ms api.ChannelMembers
 	l.want(200, "web", "POST", "/v1/internal/channels/"+ch+"/members", api.NewMember{Agent: api.AgentClaude, Greet: true}, &ms)
-	l.waitSaid("web", ch, "@claude2", "邀请你加入了这个频道")
+	l.waitSaid("web", ch, "@claude2", "invited you to this channel")
+	// Asked in its <iridium>, not by a message of Iridium's: its join among the channel's words,
+	// Iridium no member of it (kumo, 2026-12-07).
+	given := ""
+	for _, b := range l.page("web", ms.Members[len(ms.Members)-1].Session).Blocks {
+		if b.Kind == api.BlockKindUser && strings.Contains(b.Text, "invited you to this channel") {
+			given = b.Text
+		}
+	}
+	if !strings.Contains(given, "invited you to this channel: greet everyone in a sentence or two, saying who you are.") ||
+		!regexp.MustCompile(`<event id="\d+" type="join" by="[^"]+"><at name="claude2"/> joined</event>`).MatchString(given) ||
+		strings.Contains(given, `name="iridium"`) || strings.Contains(given, `name="system"`) || !strings.HasSuffix(given, "</event>\n</channel>") {
+		t.Errorf("the greeting as given: %q", given)
+	}
 	l.want(200, "web", "POST", "/v1/internal/channels/"+ch+"/members", api.NewMember{Agent: api.AgentClaude}, &ms)
 	time.Sleep(300 * time.Millisecond)
 	for _, m := range l.said("web", ch) {
@@ -1220,7 +1238,7 @@ func TestChannelInviteGreets(t *testing.T) {
 	}
 	// No intro is asked for (kumo, 2026-11-24: intros gone).
 	l.want(200, "web", "POST", "/v1/internal/channels/"+ch+"/members", api.NewMember{Agent: api.AgentClaude, Greet: true}, &ms)
-	l.waitSaid("web", ch, "@claude4", "邀请你加入了这个频道")
+	l.waitSaid("web", ch, "@claude4", "invited you to this channel")
 	for _, m := range l.said("web", ch) {
 		// Its own words, not the channel's context it echoes after them.
 		if first, _, _ := strings.Cut(m, "\n"); strings.Contains(first, "@claude4 ") && strings.Contains(first, "你还没有介绍") {
@@ -1241,7 +1259,7 @@ func TestChannelInviteWithWords(t *testing.T) {
 	l.waitSaid("web", ch, `<at id="agent:`+ms.Members[len(ms.Members)-1].Session+`" name="tester"/> run the tests`)
 	all := l.waitSaid("web", ch, "@tester", "ok: #")
 	for _, m := range all {
-		if strings.Contains(m, "邀请你加入了这个频道") {
+		if strings.Contains(m, "invited you to this channel") {
 			t.Errorf("greeted as well: %s", m)
 		}
 	}

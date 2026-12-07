@@ -98,6 +98,18 @@ func (f relayFacts) Guild(ch string) (assemble.Guild, bool) {
 	return assemble.Guild{Folder: place.Format(place.Place{App: row.Computer, Path: row.Cwd}, name)}, true
 }
 
+// nameOfAuthor is the name the author of m goes by ("" none: an event by no one): an agent's or
+// a login's now (nameOfMember), else the one it was written with.
+func (s *Server) nameOfAuthor(m channel.Message) string {
+	if m.Author == "" {
+		return ""
+	}
+	if n := s.nameOfMember(m.Author); n != m.Author {
+		return n
+	}
+	return cmp.Or(m.Name, m.Author)
+}
+
 // nameOfMember is the name member goes by: an agent's own (channel.Service.Shown); Iridium's
 // own words, Iridium; the host before 0.2.115, the owner's; an app's login, as shownNames has it,
 // else its own.

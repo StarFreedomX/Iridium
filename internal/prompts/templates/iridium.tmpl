@@ -18,6 +18,9 @@
 {{- end}}
 
 {{- /* Events: one line each. */ -}}
+{{define "event-greet" -}}
+{{if .By}}{{.By}} invited you to this channel{{else}}You were added to this channel{{end}}: greet everyone in a sentence or two, saying who you are.
+{{- end}}
 {{define "event-secret" -}}
 A person stored a credential: {{.Name}} ({{.Glimpse}}){{.Note}}. Write {{.Placeholder}} in its place in a command run with ir run --secret {{.Name}} -- <cmd>; its value is never shown to you.
 {{- end}}

@@ -1,0 +1,12 @@
+<iridium>
+kumo invited you to this channel: greet everyone in a sentence or two, saying who you are.
+</iridium>
+<channel id="88baf9d5-0000-4000-8000-000000000002" name="ir 问题">
+<members>
+<member name="kumo" id="kumo"/>
+<member name="Haku" id="agent:5f3c0000-0000-4000-8000-000000000003"/>
+<member name="Mio" id="agent:2a13937e-0000-4000-8000-000000000001"/>
+</members>
+<message id="2"><author name="kumo"/>CI is red since this morning</message>
+<event id="3" type="join" by="kumo"><at name="Mio"/> joined</event>
+</channel>

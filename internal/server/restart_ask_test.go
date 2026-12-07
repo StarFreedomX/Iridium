@@ -96,7 +96,7 @@ func TestRestartWithAskOpen(t *testing.T) {
 		var out []string
 		ms, _ := d.srv.ch.Between(ch, 0, 0, 200)
 		for _, m := range ms {
-			if m.Kind == channel.KindNote && m.D.Event != nil && m.D.Event.Type == "silent" {
+			if m.Kind == channel.KindEvent && m.D.Event != nil && m.D.Event.Type == "silent" {
 				out = append(out, m.Text)
 			}
 		}

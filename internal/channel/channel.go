@@ -31,7 +31,10 @@ const (
 	KindSaid  = "said"  // an agent's words: of a turn a call woke, or sent with ir (Data.Sent)
 	KindAsk   = "ask"   // an agent asks: a question, an approval, a plan
 	KindError = "error" // an agent's process ended badly
-	KindNote  = "note"  // Iridium's own line: who joined, a message not passed on
+	// KindEvent: something that happened in the channel (who joined, a rename, a message not
+	// passed on: Data.Event), done by its Author (a member; "" none: a timer, Iridium itself).
+	// "note" before 0.2.117 (store migration 75), its author Iridium's then.
+	KindEvent = "event"
 	// KindWork: an agent at work that has said nothing yet in its turn: no words, its Data.Work
 	// alone (docs/next/ui.md). Agents are not given it; a page draws it as a line.
 	KindWork = "work"

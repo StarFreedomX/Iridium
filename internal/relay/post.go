@@ -206,7 +206,7 @@ func (r *Relay) Post(ctx context.Context, p Post) (api.SendReply, error) {
 	// Some got it, some not: said in the channel, where everyone sees whom it did not reach.
 	_, by := r.Agents(ch)
 	for _, t := range failed {
-		r.out.Note(ch, fmt.Sprintf("未送达 #%d → @%s", seq, by[t].Shown()), lk.Origin, &channel.Event{Type: "undelivered", Seq: seq, Nick: by[t].Shown()})
+		r.out.Happened(ch, satori.User{}, fmt.Sprintf("未送达 #%d → @%s", seq, by[t].Shown()), lk.Origin, &channel.Event{Type: "undelivered", Seq: seq, Nick: by[t].Shown()})
 	}
 	return out, nil
 }
@@ -271,10 +271,10 @@ var ErrNotAgents = errors.New("seq: an agent's message of the channel")
 // ErrGoneOn: what a person went on with was gone on with already.
 var ErrGoneOn = errors.New("already gone on with")
 
-// GoOn: a person (by, who goes by name) goes on where agents passing message seq of channel ch on
+// GoOn: a person (by, as a chain's origin; who, as a member) goes on where agents passing message seq of channel ch on
 // were paused (继续; kumo, 2026-11-26): the run begins anew as their speaking begins it, and the
 // message paused is passed on as it was to be. Once for each message.
-func (r *Relay) GoOn(ch string, seq int64, by, name string) error {
+func (r *Relay) GoOn(ch string, seq int64, by string, who satori.User) error {
 	m, ok := r.log.Get(ch, seq)
 	sender, agent := store.SessionOfMember(m.Author)
 	if !ok || !agent || m.Kind != channel.KindSaid {
@@ -292,7 +292,7 @@ func (r *Relay) GoOn(ch string, seq int64, by, name string) error {
 		return ErrGoneOn
 	}
 	r.Chain.Person(ch, by)
-	r.out.Note(ch, fmt.Sprintf("%s 已继续 #%d", name, m.Seq), by, &channel.Event{Type: "resumed", Seq: m.Seq, By: name})
+	r.out.Happened(ch, who, fmt.Sprintf("%s 已继续 #%d", who.Name, m.Seq), by, &channel.Event{Type: "resumed", Seq: m.Seq})
 	r.passOn(m, sender)
 	return nil
 }
@@ -361,7 +361,7 @@ func (r *Relay) passOn(m channel.Message, sender string) {
 			cancel()
 			if err != nil {
 				r.logf("relay: channel %s: message %d to %s: %v", m.Channel, m.Seq, t, err)
-				r.out.Note(m.Channel, fmt.Sprintf("未送达 #%d → @%s：%s", m.Seq, by[t].Shown(), strings.TrimSpace(err.Error())), lk.Origin, &channel.Event{Type: "undelivered", Seq: m.Seq, Nick: by[t].Shown()})
+				r.out.Happened(m.Channel, satori.User{}, fmt.Sprintf("未送达 #%d → @%s：%s", m.Seq, by[t].Shown(), strings.TrimSpace(err.Error())), lk.Origin, &channel.Event{Type: "undelivered", Seq: m.Seq, Nick: by[t].Shown()})
 				continue
 			}
 		}

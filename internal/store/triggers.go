@@ -192,7 +192,7 @@ func trimmed(raw string, agent bool) (string, []string) {
 // onTrimmed (migration 73) drops from every subscription kept what there is no more (trimmed):
 // the agents' (channel_members), the scripts' (channel_scripts), the archived agents' (meta
 // "archived:<channel>/<member>": {"on": …}). Each channel that lost some is told so in a line
-// of Iridium's own (kind note, event "on-trim"), what each lost.
+// of its own (kind event, "on-trim", by no one), what each lost.
 func onTrimmed(tx *sql.Tx) error {
 	type change struct {
 		upd  string
@@ -303,7 +303,7 @@ func onTrimmed(tx *sql.Tx) error {
 		if err := tx.QueryRow(`SELECT COALESCE(MAX(seq), 0) + 1 FROM channel_messages WHERE channel = ?`, ch).Scan(&seq); err != nil {
 			return err
 		}
-		res, err := tx.Exec(`INSERT INTO channel_messages (`+messageCols+`) VALUES (?, ?, 'iridium', '', 'note', ?, ?, '', '', 0, ?, 0, 0)`,
+		res, err := tx.Exec(`INSERT INTO channel_messages (`+messageCols+`) VALUES (?, ?, '', '', 'event', ?, ?, '', '', 0, ?, 0, 0)`,
 			ch, seq, text, `{"event":{"type":"on-trim"}}`, at)
 		if err != nil {
 			return err

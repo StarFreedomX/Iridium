@@ -130,8 +130,9 @@ func (s *Service) authorOf(m channel.Message, agentsSeen map[string]*User) *User
 		}
 		return u
 	}
-	if m.Author == NoteUser {
-		return &User{ID: NoteUser, Name: "Iridium", IsBot: true}
+	// An event by no one (a timer, Iridium on its own; Iridium's lines of before 0.2.117): no user.
+	if m.Author == "" || isEvent(m) && (m.Author == api.SystemID || m.Author == "iridium") {
+		return nil
 	}
 	if m.D.Script != "" {
 		return &User{ID: m.Author, Name: m.D.Script, IsBot: true}
@@ -307,7 +308,7 @@ func activityElement(a *activity.Activity, paths bool) string {
 }
 
 // LogData is a listed message's own (_data): Kind as the events have it (user, progress, reply,
-// ask, error, note); Input, the id of the input a person's message was sent as; Card, an ask's
+// ask, error, event: something that happened, its user who did it); Input, the id of the input a person's message was sent as; Card, an ask's
 // card. Where an agent's message is from (docs/channels.md "指向"): Session, the agent's
 // session; Block, the block of its record the message is (what it said in a turn); From, To,
 // the lines of its record that led to it (what it said with ir). block.list and block.outline
@@ -320,7 +321,7 @@ type LogData struct {
 	From    *int64 `json:"from,omitempty"`
 	To      int64  `json:"to,omitempty"`
 	Card    string `json:"card,omitempty"`
-	// Event: what a note tells of (channel.Event).
+	// Event: what an event tells of (channel.Event).
 	Event *channel.Event `json:"event,omitempty"`
 	// Quote: the number of the message it answers (its content's <quote id/>).
 	Quote int64 `json:"quote,omitempty"`
@@ -353,6 +354,8 @@ func logData(m channel.Message) LogData {
 		if !strings.HasPrefix(m.Ref, "b:") {
 			d.Input = m.Ref
 		}
+	case channel.KindEvent, "note":
+		d.Kind = channel.KindEvent
 	case channel.KindSaid:
 		d.Kind = "progress"
 		if m.D.Final {
@@ -364,6 +367,9 @@ func logData(m channel.Message) LogData {
 	}
 	return d
 }
+
+// isEvent: m is something that happened, not words (kind event; "note" before 0.2.117).
+func isEvent(m channel.Message) bool { return m.Kind == channel.KindEvent || m.Kind == "note" }
 
 // logged is the message of channel ch that id names: its number, or what it is from (an
 // input's id, an ask's card).
@@ -449,7 +455,7 @@ func (s *Service) messageGet(_ context.Context, c Caller, body []byte) (any, err
 	}
 	s.settled()
 	m, ok := s.logged(st.ID, req.MessageID)
-	if !ok {
+	if !ok || isEvent(m) && !s.own(c) {
 		return nil, errNoMessage(req.MessageID)
 	}
 	out := []Message{s.logMessage(c, m, s.channelMasked(st.Session), s.guildOf(st.Session), nil)}
@@ -500,9 +506,11 @@ func (s *Service) messageList(_ context.Context, c Caller, body []byte) (any, er
 		}
 		out := BidiList[Message]{Data: []Message{}, XData: &PageData{}}
 		ch, guild := s.channelMasked(st.Session), s.guildOf(st.Session)
-		seen := map[string]*User{}
+		seen, own := map[string]*User{}, s.own(c)
 		for _, m := range found {
-			out.Data = append(out.Data, s.logMessage(c, m, ch, guild, seen))
+			if own || !isEvent(m) {
+				out.Data = append(out.Data, s.logMessage(c, m, ch, guild, seen))
+			}
 		}
 		if req.Order == "desc" {
 			slices.Reverse(out.Data)
@@ -560,10 +568,13 @@ func (s *Service) messageList(_ context.Context, c Caller, body []byte) (any, er
 	}
 	out := BidiList[Message]{Data: []Message{}, XData: &PageData{}}
 	ch, guild := s.channelMasked(st.Session), s.guildOf(st.Session)
-	seen := map[string]*User{}
+	seen, own := map[string]*User{}, s.own(c)
 	all := append(before, after...)
 	for _, m := range all {
-		out.Data = append(out.Data, s.logMessage(c, m, ch, guild, seen))
+		// An app not Iridium's own: the channel's words alone, no events (own).
+		if own || !isEvent(m) {
+			out.Data = append(out.Data, s.logMessage(c, m, ch, guild, seen))
+		}
 	}
 	if len(all) > 0 {
 		out.XData.Start, out.XData.End = all[0].Seq, all[len(all)-1].Seq

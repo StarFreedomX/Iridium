@@ -189,6 +189,11 @@ func Claude() int {
 		// words alone for one with no id, a reaction), so that a test sees which it answered; its
 		// mentions as it was given them (<at name/>), so that its echo calls them, as an agent's
 		// words do.
+		// Iridium's own words calling it (a greeting, a subscription's wake: no message calls it,
+		// the channel's words end with none after its last event): its last event's line.
+		if line, ok := ownCall(text); ok {
+			return line
+		}
 		if ms := assemble.Messages(text); len(ms) > 0 && assemble.Framed(text) {
 			m := ms[len(ms)-1]
 			if m.Seq > 0 {
@@ -761,4 +766,33 @@ func modeOf(args []string) string {
 		}
 	}
 	return "default"
+}
+
+// ownCall is the lines of Iridium's own that call the agent in text, if that is what does: an
+// <iridium> with events' lines, and in its channel's words no message, or none after an event.
+func ownCall(text string) (string, bool) {
+	if !strings.HasPrefix(text, "<iridium>") {
+		return "", false
+	}
+	head, rest, ok := strings.Cut(text, "</iridium>")
+	if !ok {
+		return "", false
+	}
+	last := strings.LastIndex(rest, "</message>")
+	if last >= 0 && strings.LastIndex(rest, "</event>") < last {
+		return "", false
+	}
+	var lines []string
+	inside := false
+	for _, l := range strings.Split(strings.TrimPrefix(head, "<iridium>"), "\n") {
+		switch {
+		case strings.HasPrefix(l, "<changed") || strings.HasPrefix(l, "<todo>"):
+			inside = !strings.Contains(l, "</changed>") && !strings.Contains(l, "</todo>")
+		case inside:
+			inside = !strings.Contains(l, "</changed>") && !strings.Contains(l, "</todo>")
+		case strings.TrimSpace(l) != "":
+			lines = append(lines, l)
+		}
+	}
+	return strings.Join(lines, "\n"), len(lines) > 0
 }

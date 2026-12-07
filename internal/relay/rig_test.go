@@ -119,8 +119,8 @@ func (e *fakeEvents) add(what, kind string, m channel.Message) {
 	e.mu.Unlock()
 }
 
-func (e *fakeEvents) Note(ch, text, origin string, ev *channel.Event) int64 {
-	m, _, err := e.log.Say(channel.Message{ChannelMessage: store.ChannelMessage{Channel: ch, Author: satori.NoteUser, Kind: channel.KindNote, Text: text, Origin: origin}, D: channel.Data{Event: ev}})
+func (e *fakeEvents) Happened(ch string, by satori.User, text, origin string, ev *channel.Event) int64 {
+	m, _, err := e.log.Say(channel.Message{ChannelMessage: store.ChannelMessage{Channel: ch, Author: by.ID, Name: by.Name, Kind: channel.KindEvent, Text: text, Origin: origin}, D: channel.Data{Event: ev}})
 	if err != nil {
 		return 0
 	}

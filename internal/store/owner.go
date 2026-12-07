@@ -164,12 +164,13 @@ func mergeLocal(tx *sql.Tx, rep *MergeReport, owner, ownerName string) error {
 	}
 
 	// Messages: the host's are a person's (its window, its ir, its page), the owner's; Iridium's
-	// own lines (the author "iridium") are system's. A turn's origin likewise.
+	// own lines (the author "iridium"; migration 75 made them events by no one) none's. A turn's
+	// origin likewise.
 	if err := exec("channel_messages.author (owner)", false, `UPDATE channel_messages SET author = ?,
 			name = CASE WHEN name IN ('Iridium', '主机', '本机', '') THEN ? ELSE name END WHERE author = ?`, owner, ownerName, hostID); err != nil {
 		return err
 	}
-	if err := exec("channel_messages.author (system)", false, `UPDATE channel_messages SET author = ? WHERE author = ?`, systemID, noteUser); err != nil {
+	if err := exec("channel_messages.author (system)", false, `UPDATE channel_messages SET author = '' WHERE author IN (?, ?)`, systemID, noteUser); err != nil {
 		return err
 	}
 	if err := exec("channel_messages.origin (owner)", false, `UPDATE channel_messages SET origin = ? WHERE origin = ?`, owner, hostID); err != nil {

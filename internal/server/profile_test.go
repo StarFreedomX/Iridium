@@ -33,7 +33,7 @@ func TestProfileCards(t *testing.T) {
 	end := l.s.ch.End(ch)
 	l.want(200, "agent-in:"+second, "PATCH", "/v1/internal/self", map[string]any{"persona": "runs the tests, changes no code"}, nil)
 	last, _ := l.s.ch.Get(ch, l.s.ch.End(ch))
-	if last.Kind != channel.KindNote || last.D.Event == nil || last.D.Event.Type != "profile" || len(last.D.Event.What) != 2 {
+	if last.Kind != channel.KindEvent || last.D.Event == nil || last.D.Event.Type != "profile" || len(last.D.Event.What) != 2 {
 		t.Errorf("the channel's line: %+v %+v", last.ChannelMessage, last.D.Event)
 	}
 	if before, ok := l.s.ch.Get(ch, end); ok && !before.Gone && before.Seq != last.Seq && before.D.Event != nil && before.D.Event.Type == "profile" {

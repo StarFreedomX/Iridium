@@ -187,10 +187,16 @@ type Event struct {
 }
 
 // EventData is what Iridium adds to an event: what the message is (reply, progress, ask, error,
-// user), and the app or login of ir_web that began the turn, if known.
+// user, event), and the app or login of ir_web that began the turn, if known. An internal event
+// (type "internal", members.go memberEvent) has its own: Type (channel-member-added, -removed,
+// -updated), the Channel, who did it (Operator; none for no one) and the member (User).
 type EventData struct {
-	Kind   string `json:"kind,omitempty"`
-	Origin string `json:"origin,omitempty"`
+	Kind     string   `json:"kind,omitempty"`
+	Origin   string   `json:"origin,omitempty"`
+	Type     string   `json:"type,omitempty"`
+	Channel  *Channel `json:"channel,omitempty"`
+	Operator *User    `json:"operator,omitempty"`
+	User     *User    `json:"user,omitempty"`
 }
 
 // List is a paged list.

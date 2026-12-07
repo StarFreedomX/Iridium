@@ -145,6 +145,11 @@ func (s *Service) render(e entry, app, login string) Event {
 		ev.Message = &m
 	}
 	ev.User, ev.Operator = ownUser(app, ev.User), ownUser(app, ev.Operator)
+	if d := ev.XData; d != nil && (d.User != nil || d.Operator != nil) {
+		x := *d
+		x.User, x.Operator = ownUser(app, d.User), ownUser(app, d.Operator)
+		ev.XData = &x
+	}
 	return ev
 }
 
@@ -292,7 +297,7 @@ func (s *Service) hears(c Caller, e entry) bool {
 		return true
 	}
 	t := e.ev.Type
-	if !strings.HasPrefix(t, "message-") && !strings.HasPrefix(t, "reaction-") && !strings.HasPrefix(t, "interaction/") {
+	if t != "internal" && !strings.HasPrefix(t, "message-") && !strings.HasPrefix(t, "reaction-") && !strings.HasPrefix(t, "interaction/") {
 		return true
 	}
 	m, ok := s.b.(MemberSeer)
@@ -306,6 +311,8 @@ type conn struct {
 	app  string
 	only string // a login's own connection: its events only
 	live bool   // Identify.Live
+	// own: one of Iridium's own (Service.own): told events as messages, not member events.
+	own bool
 	sns  map[string]int64
 	next int64
 }
@@ -335,6 +342,15 @@ func writeWithin(n int) time.Duration {
 
 // slowLink: the slowest link a frame's write is waited for at, bytes a second (256 kbit/s).
 const slowLink = 32 << 10
+
+// hears: e is for this connection as one of Iridium's own or not (Service.own): an event of a
+// channel as its message to the former; a member's change (memberEvent) to the latter.
+func (cn *conn) hears(e entry) bool {
+	if e.ev.Type == "internal" {
+		return !cn.own
+	}
+	return cn.own || e.ev.XData == nil || e.ev.XData.Kind != channel.KindEvent
+}
 
 // sn is login's login.sn on this connection.
 func (cn *conn) sn(login string) int64 {
@@ -409,6 +425,7 @@ func (s *Service) serveEvents(w http.ResponseWriter, r *http.Request) {
 	}
 	cn.app = c.App
 	cn.live = id.Live
+	cn.own = s.own(c)
 	if c.Only {
 		cn.only = c.Login
 	}
@@ -488,7 +505,7 @@ func (s *Service) deliver(ctx context.Context, cancel func(), cn *conn, done int
 		if len(es) > 0 {
 			logins := cn.logins(s.b.Logins(cn.app))
 			for _, e := range es {
-				if (e.to == toLive && !cn.live) || (e.to == toWhole && cn.live) {
+				if (e.to == toLive && !cn.live) || (e.to == toWhole && cn.live) || !cn.hears(e) {
 					done = max(done, fullSN(e.sn, snSlots-1))
 					continue
 				}

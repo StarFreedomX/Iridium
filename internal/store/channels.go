@@ -66,7 +66,7 @@ type ChannelMember struct {
 }
 
 // ChannelMessage is one message of a channel. Kind: "user" (a person's), "said" (an agent's
-// words), "ask", "error", "note" (Iridium's own line). Data: JSON, the kind's own (files, who is
+// words), "ask", "error", "event" (something that happened: who joined…; "note" before 0.2.117). Data: JSON, the kind's own (files, who is
 // named, the activity). Ref: where it is from, unique in the channel: an input's id, a block of
 // an agent's work "w:<session>:<n>", an ask's card. Origin: who began the chain it is in.
 type ChannelMessage struct {

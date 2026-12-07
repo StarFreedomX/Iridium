@@ -30,7 +30,7 @@ func TestIridiumTurnsPaidByPerson(t *testing.T) {
 	g.channel("c1", 0, "a")
 	g.say("c1", "kumo", channel.KindUser, "hi")
 	g.say("c1", "mapo", channel.KindUser, "make it")
-	seq := g.say("c1", api.SystemID, channel.KindNote, "kumo 邀请了 a")
+	seq := g.say("c1", api.SystemID, channel.KindEvent, "kumo 邀请了 a")
 	kumo := gate.Identity{App: gate.WebApp, Login: "kumo"}
 	greet := func(origin *gate.Identity) session.Call {
 		t.Helper()

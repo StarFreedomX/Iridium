@@ -825,7 +825,9 @@ func (s *Server) markStopped(c caller, id string) bool {
 	if st, err := s.ss.State(id); err != nil || st.Status == api.StatusIdle {
 		return false
 	}
-	s.relay.MarkStopped(id, stopperName(s, c.session, c))
+	by := s.actorOf(c)
+	by.Name = stopperName(s, c.session, c)
+	s.relay.MarkStopped(id, by)
 	return true
 }
 

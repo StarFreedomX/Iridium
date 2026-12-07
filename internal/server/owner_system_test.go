@@ -72,15 +72,15 @@ func TestOwnerHandedOver(t *testing.T) {
 	}
 }
 
-// Iridium's own lines in a channel are system's; what this machine's owner says, the owner's
-// login's.
+// An event in a channel is its doer's, never Iridium's (kumo, 2026-12-07); what this machine's
+// owner says, the owner's login's.
 func TestSystemAndOwnerAuthors(t *testing.T) {
 	t.Parallel()
 	l := start(t)
 	ch := l.create(200, "socket", api.NewSession{Agent: api.AgentClaude, Cwd: l.work, Text: "first"})
 	l.waitReply("socket", ch, "ok: first")
 	l.want(200, "web", "POST", "/v1/internal/channels/"+ch+"/members", api.NewMember{Agent: api.AgentClaude}, nil)
-	l.waitSaid("web", ch, "system", "加入了频道")
+	l.waitSaid("web", ch, "event:", "加入了频道")
 	ms, err := l.s.ch.Between(ch, 0, 1<<40, 100)
 	if err != nil {
 		t.Fatal(err)
@@ -90,10 +90,10 @@ func TestSystemAndOwnerAuthors(t *testing.T) {
 		switch {
 		case m.Kind == channel.KindUser && m.Text == "first":
 			mine = m.Author == l.s.ownerID()
-		case m.Kind == channel.KindNote:
-			system = m.Author == api.SystemID
+		case m.Kind == channel.KindEvent:
+			system = m.Author != api.SystemID && m.Author != "" && m.Name != ""
 			if !system {
-				t.Errorf("Iridium's line by %q: %+v", m.Author, m)
+				t.Errorf("the join by %q: %+v", m.Author, m)
 			}
 		}
 	}

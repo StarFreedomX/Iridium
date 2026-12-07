@@ -9,6 +9,7 @@ import (
 
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/channel"
+	"github.com/kumoSleeping/iridium/internal/satori"
 	"github.com/kumoSleeping/iridium/internal/session"
 	"github.com/kumoSleeping/iridium/internal/store"
 )
@@ -113,12 +114,12 @@ func TestStoppedCall(t *testing.T) {
 	g.channel("c1", 1, "a")
 	g.called("a", "t1", "c1", 1)
 	g.notice("a", "t1", session.Notice{Kind: session.NoticeTurnStart})
-	g.r.MarkStopped("a", "kumo")
+	g.r.MarkStopped("a", satori.User{ID: "kumo", Name: "kumo"})
 	g.notice("a", "t1", session.Notice{Kind: session.NoticeEnded})
 	g.wait("the line", func() bool {
 		ms, _ := g.log.List("c1", 0, -1, 10)
 		for _, m := range ms {
-			if m.Kind == channel.KindNote && m.Text == fmt.Sprintf("@a 已被 kumo 停止（#%d）", 1) {
+			if m.Kind == channel.KindEvent && m.Text == fmt.Sprintf("@a 已被 kumo 停止（#%d）", 1) {
 				return true
 			}
 		}

@@ -296,6 +296,13 @@ func (b satoriBackend) Workspaces() ([]api.Workspace, error) {
 	return b.s.Discover.Workspaces()
 }
 
+// Peer: app is another Iridium linked to this one (satori.Peers): one of Iridium's own, told a
+// channel's events as its messages.
+func (b satoriBackend) Peer(app string) bool {
+	info, ok := b.s.gate().Endpoint(app)
+	return ok && isNode(info)
+}
+
 // Sees: the caller sees the session (seenBy).
 func (b satoriBackend) Sees(c satori.Caller, id string) bool {
 	// Where it is alone, not its whole state: asked for every event of every connection.

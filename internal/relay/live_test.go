@@ -108,7 +108,7 @@ func TestLiveNothing(t *testing.T) {
 	}
 	g.wait("its silence told", func() bool {
 		ms, _ := g.log.List("c1", 0, -1, 10)
-		return len(ms) == 3 && ms[2].Kind == channel.KindNote && strings.Contains(ms[2].Text, "@s1 无回复（#2）")
+		return len(ms) == 3 && ms[2].Kind == channel.KindEvent && strings.Contains(ms[2].Text, "@s1 无回复（#2）")
 	})
 }
 
