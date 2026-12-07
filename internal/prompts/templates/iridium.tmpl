@@ -43,3 +43,12 @@ Iridium restarted while you were working for channel {{.}}; go on where you stop
 {{define "event-denied" -}}
 That step was denied by auto mode. If you need it: don't stop to explain; have the person confirm it: ir api POST internal/sessions/{{.}}/confirm reason='<why>', then run it again; they decide on its card.
 {{- end}}
+{{define "event-compacted" -}}
+Your context was compacted. Your output in a turn is posted to your work channel, {{.Channel}}; message.create is for other channels only.
+{{- end}}
+{{define "event-work-moved" -}}
+Your work channel is now {{.New}} (previously {{.Old}}). To post in {{.Old}}: message.create channel_id={{.OldID}}
+{{- end}}
+{{define "event-joined-from" -}}
+This message is from channel {{.From}}; your output is still posted to {{.Work}}. To reply there: message.create channel_id={{.ID}}
+{{- end}}

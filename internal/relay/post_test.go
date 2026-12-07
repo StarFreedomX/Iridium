@@ -220,3 +220,30 @@ func TestPostToPersonWakesNone(t *testing.T) {
 		t.Fatalf("a not woken when named too: %+v", got)
 	}
 }
+
+// An agent's ir into its own work channel in its turn is said, and answered that its output is
+// posted there by itself; into another channel, not.
+func TestPostInWorkChannel(t *testing.T) {
+	g := newRig(t)
+	g.channel("c1", 1, "a")
+	g.channel("c2", 0)
+	if _, err := g.log.Join("c2", "a", nil, "a"); err != nil {
+		t.Fatal(err)
+	}
+	g.called("a", "t1", "c1", 1)
+	g.notice("a", "t1", session.Notice{Kind: session.NoticeTurnStart})
+	const line = "This is your work channel; you need not post here with this command."
+	p := person("c1", "done")
+	p.Session = "a"
+	out, err := g.r.Post(context.Background(), p)
+	if err != nil || out.Seq == 0 || !strings.HasSuffix(out.Unseen, line) {
+		t.Fatalf("into its work channel: %+v %v", out, err)
+	}
+	if m, _ := g.log.Get("c1", out.Seq); m.Text != "done" {
+		t.Errorf("not said: %+v", m)
+	}
+	p.Channel = "c2"
+	if out, err := g.r.Post(context.Background(), p); err != nil || strings.Contains(out.Unseen, line) {
+		t.Errorf("into another channel: %+v %v", out, err)
+	}
+}

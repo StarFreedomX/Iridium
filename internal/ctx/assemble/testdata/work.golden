@@ -1,0 +1,8 @@
+<iridium>
+Your context was compacted. Your output in a turn is posted to your work channel, ir 问题; message.create is for other channels only.
+Your work channel is now ir 问题 (previously release). To post in release: message.create channel_id=4c0ffee0-0000-4000-8000-000000000004
+This message is from channel release; your output is still posted to ir 问题. To reply there: message.create channel_id=4c0ffee0-0000-4000-8000-000000000004
+</iridium>
+<channel id="4c0ffee0-0000-4000-8000-000000000004">
+<message id="9"><author name="kumo"/><at name="Mio"/> tag it?</message>
+</channel>

@@ -553,7 +553,8 @@ type SendReply struct {
 	Seq int64 `json:"seq,omitempty"`
 	// Said: said in a channel of several agents (docs/channels.md), given to those it wakes: no
 	// input of the channel's own session to wait for. Unseen: for an agent that said it with ir,
-	// what was said there since it last read the channel, as text.
+	// what was said there since it last read the channel, as text, and a line where the channel
+	// is its turn's work channel (its output is posted there by itself).
 	Said   bool   `json:"said,omitempty"`
 	Unseen string `json:"unseen,omitempty"`
 	// Session: /clear went on in this session, the old one left as it was (no input then).

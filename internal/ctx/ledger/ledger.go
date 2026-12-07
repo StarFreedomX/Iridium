@@ -25,6 +25,11 @@ type Session struct {
 	// Back: the work its quota cut short, to go on with once the quota is back (docs/inputs.md,
 	// timing 5); nil none.
 	Back *Back `json:"back,omitempty"`
+	// Work: the work channel of its last turn a call began ("" none yet), to tell it when the
+	// next one's is another (docs/inputs.md "五个时机"); Compacted: its context's compactions
+	// not told yet.
+	Work      string `json:"work,omitempty"`
+	Compacted int    `json:"compacted,omitempty"`
 }
 
 // Back is work a quota cut short: the call it was at (Channel, message Seq; 0 a turn it began

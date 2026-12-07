@@ -69,3 +69,19 @@ func TestEventsGolden(t *testing.T) {
 		t.Errorf("no inviter: %q", Greet(""))
 	}
 }
+
+// Where an agent's output goes, for reviewers to read whole (testdata/work.golden): compacted,
+// its turn's channel another than its last's, a call of another channel joining its turn; and its
+// ir into its own work channel answered (testdata/posted.golden).
+func TestWorkChannelGolden(t *testing.T) {
+	t.Parallel()
+	const ch, other = "88baf9d5-0000-4000-8000-000000000002", "4c0ffee0-0000-4000-8000-000000000004"
+	work := Of(IridiumPart(Iridium{Events: []string{Compacted("ir 问题"), WorkMoved("ir 问题", "release", other), JoinedFrom("release", other, "ir 问题")}}),
+		ChannelPart(Channel{ID: other, Pull: true, Msgs: []Msg{{Seq: 9, Author: "kumo", Body: `<at name="Mio"/> tag it?`}}}))
+	golden(t, "work", work.String())
+	posted := PostedInWork(Of(ChannelPart(Channel{ID: ch, Pull: true, Msgs: []Msg{{Seq: 8, Author: "kumo", Body: "and the lint?"}}})))
+	golden(t, "posted", posted.String())
+	if got := PostedInWork(Injection{}).String(); got != "This is your work channel; you need not post here with this command." {
+		t.Errorf("nothing unseen: %q", got)
+	}
+}

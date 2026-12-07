@@ -38,6 +38,9 @@
 {{define "behind" -}}
 Not sent: {{.Count}} messages were said in the channel since you last read it{{if .Named}}, and one mentions you{{end}}. Read them, then send again if it still holds.
 {{- end}}
+{{define "posted-in-work" -}}
+This is your work channel; you need not post here with this command.
+{{- end}}
 {{define "channel-close" -}}
 </channel>
 {{- end}}

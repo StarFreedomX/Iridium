@@ -207,7 +207,12 @@ func (r *Relay) Tell(ctx context.Context, to string, evs ...string) error {
 // who sent input after, the one that call goes on after (callerOf).
 func (r *Relay) tell(ctx context.Context, to string, c *route.Call, after string, evs ...string) error {
 	defer r.Chain.lock(to)()
-	w, keep := r.iridiumWords(to, false, evs...)
+	// Going on with c: a turn of its channel; else the turn it is at, if any.
+	work := workAt{Channel: r.workNow(to)}
+	if c != nil {
+		work = workAt{Channel: c.Channel, New: true}
+	}
+	w, keep := r.iridiumWords(to, false, work, evs...)
 	in := assemble.Of(r.compose.Iridium(w))
 	if in.Empty() {
 		return nil
