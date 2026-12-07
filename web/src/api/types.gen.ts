@@ -2388,6 +2388,11 @@ export interface CompleteUpload {
  */
 export interface AttachPath {
   path: string;
+  /**
+   * Ref (POST internal/links alone): the link, at the Iridium that runs the caller's session,
+   * of the file to link here instead (that Iridium sends it on: docs/link.md "文件链接").
+   */
+  ref?: string;
 }
 /**
  * FileLink is POST /v1/internal/links' answer (local ir only, ir attach <path>): the file, kept by
@@ -2943,12 +2948,12 @@ export interface Script {
   warn?: string[];
 }
 /**
- * Trigger is one subscription of a member of a channel (docs/channels.md "订阅事件"): what
- * wakes an agent or runs a script; one of Message, Command, Cron, Event is set. Message: a
- * message said in the channel (MessageTrigger). Command: a message that begins "/<command>" (a
- * person's). Cron: a time, as cron writes it ("m h dom mon dow", the host's time zone). Event:
- * a line of the channel's own or a message of an agent of these kinds (Events). Text: words an
- * agent woken by it is given beside what woke it.
+ * Trigger is one subscription of a member of a channel (docs/channels.md "唤醒"): what wakes an
+ * agent or runs a script; one of Message, Command, Cron, Event is set. Message: a message said
+ * in the channel (MessageTrigger). Command: a message that begins "/<command>" (a person's; a
+ * script's only). Cron: a time, as cron writes it ("m h dom mon dow", the host's time zone).
+ * Event: a line of the channel's own of these kinds (Events). Text: words an agent woken by it
+ * is given beside what woke it.
  */
 export interface Trigger {
   message?: MessageTrigger;
@@ -2958,8 +2963,13 @@ export interface Trigger {
   text?: string;
 }
 /**
- * MessageTrigger: a message of a sender in From (as a receive set names them, Recv: "*" every
- * person; none: anyone, an agent's turn's last words too) that has one of Words (none: any
+ * AnyAgent is the entry of a message subscription's from that is every agent's turn's last
+ * words, as "agent:<session>" is one's.
+ */
+export const AnyAgent = "agent:*";
+/**
+ * MessageTrigger: a message of a sender in From ("*" every person, "agent:*" every agent's
+ * turn's last words; none: anyone, an agent's turn's last words too) that has one of Words (none: any
  * words; case is not minded). A script's own words never run a script.
  */
 export interface MessageTrigger {

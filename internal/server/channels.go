@@ -560,13 +560,9 @@ func (s *Server) channelAdded(m channel.Message) {
 		}
 	}
 	s.channelListChanged(m)
-	// A line of the channel's own, an agent's error or ask: the subscriptions waiting for it
-	// (subscribe.go).
-	switch {
-	case m.Kind == channel.KindNote && m.D.Event != nil:
+	// A line of the channel's own: the subscriptions waiting for it (subscribe.go).
+	if m.Kind == channel.KindNote && eventKinds(m.D.Event) != nil {
 		go s.eventHeard(m.Channel, m.Seq, m.D.Event, m.Text)
-	case m.Kind == channel.KindError, m.Kind == channel.KindAsk:
-		go s.eventHeard(m.Channel, m.Seq, &channel.Event{Type: m.Kind, Member: m.Author}, m.Text)
 	}
 }
 

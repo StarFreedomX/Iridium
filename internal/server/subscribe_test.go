@@ -1,6 +1,7 @@
 package server
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -73,4 +74,60 @@ func TestSubscriptions(t *testing.T) {
 	people := onFrom("*")
 	l.want(200, "web", "PATCH", "/v1/internal/channels/"+ch+"/members/agent:"+first, api.MemberPatch{On: &people}, &ms)
 	l.waitSaid("web", ch, "iridium", "唤醒：")
+}
+
+// What an on may have (kumo, 2026-12-07): an agent's message, cron and join; a command's command
+// too. The rest is refused with what is left. "agent:*" is any agent's last words: a command
+// watching them runs on each; two agents on it are a ring, refused; a command on it that names
+// an agent is a loop, warned.
+func TestOnTrimmed(t *testing.T) {
+	t.Parallel()
+	l := start(t)
+	ch := l.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: l.work, Text: "first"})
+	l.waitReply("web", ch, "ok: first")
+	first := l.agentOf(ch)
+	member := "/v1/internal/channels/" + ch + "/members/agent:" + first
+	scripts := "/v1/internal/channels/" + ch + "/scripts"
+	var e api.Error
+	for _, bad := range [][]api.Trigger{{{Event: []string{"leave"}}}, {{Event: []string{"wake"}}}, {{Command: "go"}}} {
+		l.want(422, "web", "PATCH", member, api.MemberPatch{On: &bad}, &e)
+		if e.Code != "bad_on" || !strings.Contains(e.Message, `{cron}, {event: ["join"]}`) || strings.Contains(e.Message, "{command}") {
+			t.Errorf("%+v: %+v", bad, e)
+		}
+	}
+	l.want(422, "web", "POST", scripts, api.NewScript{Name: "x", Run: "true", On: []api.Trigger{{Event: []string{"error"}}}}, &e)
+	if e.Code != "bad_on" || !strings.Contains(e.Message, `{command}, {cron}, {event: ["join"]}`) {
+		t.Errorf("a script's: %+v", e)
+	}
+	l.want(422, "web", "POST", "/v1/internal/channels/"+ch+"/members", api.NewMember{Agent: api.AgentClaude, Nick: "asker", On: []api.Trigger{{Event: []string{"ask"}}}}, &e)
+
+	// A command watching every agent's words: it runs on the agent's, not on a person's.
+	var x api.Script
+	l.want(200, "web", "POST", scripts, api.NewScript{Name: "watch", Run: `echo "seen: $IR_TEXT"`, On: []api.Trigger{{Message: &api.MessageTrigger{From: []string{"agent:*"}}}}}, &x)
+	if len(x.Warn) != 0 {
+		t.Errorf("no loop: %v", x.Warn)
+	}
+	_, sr := l.send("web", ch, api.Send{Text: "go"})
+	l.waitSaid("web", ch, "iridium", fmt.Sprintf("seen: ok: #%d: go", sr.Seq))
+	var runs []api.ScriptRun
+	l.want(200, "web", "GET", scripts+"/watch/runs", nil, &runs)
+	if len(runs) != 1 {
+		t.Errorf("runs: %+v", runs)
+	}
+
+	// Two agents on any agent's words: a ring, refused.
+	anyAgent := []api.Trigger{{Message: &api.MessageTrigger{From: []string{"agent:*"}}}}
+	var ms api.ChannelMembers
+	l.want(200, "web", "POST", "/v1/internal/channels/"+ch+"/members", api.NewMember{Agent: api.AgentClaude, Nick: "b", On: anyAgent}, &ms)
+	l.idle(ms.Members[len(ms.Members)-1].Session)
+	l.want(422, "web", "PATCH", member, api.MemberPatch{On: &anyAgent}, &e)
+	if e.Code != "bad_on" || !strings.Contains(e.Message, "@b") {
+		t.Errorf("the ring: %+v", e)
+	}
+
+	// A command on any agent's words that names one: a loop, warned, kept.
+	l.want(200, "web", "POST", scripts, api.NewScript{Name: "poke", Run: `echo "@b again"`, On: anyAgent}, &x)
+	if len(x.Warn) == 0 || !strings.Contains(x.Warn[0], "「poke」") || !strings.Contains(x.Warn[0], "@b") {
+		t.Errorf("the loop: %v", x.Warn)
+	}
 }

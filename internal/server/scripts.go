@@ -319,7 +319,7 @@ func checkScript(x store.Script) error {
 // cleanTriggers checks a script's subscriptions (channel.CleanOn): at least one.
 func cleanTriggers(on []api.Trigger, name string) ([]api.Trigger, error) {
 	if len(on) == 0 {
-		return nil, fmt.Errorf("%w: at least one: {message}, {command}, {cron} or {event}", channel.ErrOn)
+		return nil, fmt.Errorf("%w: at least one; %s", channel.ErrOn, channel.OnKinds(scriptMember(name)))
 	}
 	return channel.CleanOn(on, scriptMember(name))
 }
@@ -782,8 +782,8 @@ func (s *Server) scriptCommandOf(ch, body string) (store.Script, bool) {
 	return store.Script{}, false
 }
 
-// eventHeard: a line of channel ch (number seq, words text) told of ev, or an agent's error or
-// ask there: the scripts that wait for it run, the agents subscribed to it are woken.
+// eventHeard: a line of channel ch (number seq, words text) told of ev: the scripts that wait
+// for it run, the agents subscribed to it are woken.
 func (s *Server) eventHeard(ch string, seq int64, ev *channel.Event, text string) {
 	kinds := eventKinds(ev)
 	if len(kinds) == 0 {
@@ -798,7 +798,7 @@ func (s *Server) eventHeard(ch string, seq int64, ev *channel.Event, text string
 		return
 	}
 	for _, x := range xs {
-		if !x.Enabled || ev.Member == scriptMember(x.Name) || (ev.Type == "script" && strings.EqualFold(ev.Name, x.Name)) {
+		if !x.Enabled || ev.Member == scriptMember(x.Name) {
 			continue
 		}
 		if _, ok := eventFires(triggersOf(x), kinds); ok {

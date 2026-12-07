@@ -72,14 +72,14 @@ var ErrOn = errors.New("on")
 var errFrom = errors.New("from")
 
 // cleanFrom checks set's entries and drops those twice; self (an agent's own member) may not be
-// one, nor may the agents' "agent:*".
+// one. "agent:*" is every agent's turn's last words (api.AnyAgent).
 func cleanFrom(set []string, self string) ([]string, error) {
 	out := []string{}
 	for _, e := range set {
 		e = strings.TrimSpace(e)
 		ok := e == Everyone
 		if id, isAgent := strings.CutPrefix(e, "agent:"); isAgent {
-			ok = id != "" && id != "*" && e != self
+			ok = id != "" && e != self
 		} else if app, login, cut := strings.Cut(e, "/"); cut {
 			ok = app != "" && login != "" && !strings.Contains(login, "/")
 		}
@@ -96,12 +96,23 @@ func cleanFrom(set []string, self string) ([]string, error) {
 // TextMax is the most an event's Text may be, in characters.
 const TextMax = 2000
 
+// OnKinds says what an on may have, for a refusal: an agent's (self "agent:…") message, cron
+// and event join; a command's command too (kumo, 2026-12-07).
+func OnKinds(self string) string {
+	if strings.HasPrefix(self, "agent:") {
+		return `an agent's on: {message: {from, words}}, {cron}, {event: ["join"]}`
+	}
+	return `a command's on: {message: {from, words}}, {command}, {cron}, {event: ["join"]}`
+}
+
 // CleanOn checks the subscriptions of self (an agent's member, a script's: what it may not
 // subscribe to of its own; "" none), each of one kind: Message (from as cleanFrom, words
-// trimmed and each once), Command (a name), Cron (as cron reads it), Event (of api.Events).
-// The kinds from before them (recv, script, on, people) are taken as theirs now (wake, join).
+// trimmed and each once), Command (a name; a script's only), Cron (as cron reads it), Event
+// (of api.Events; "people" is join's old name). What else there was (leave, rename, wake,
+// error, ask; a command on an agent) is refused, naming what is left.
 func CleanOn(on []api.Trigger, self string) ([]api.Trigger, error) {
 	out := make([]api.Trigger, 0, len(on))
+	agent := strings.HasPrefix(self, "agent:")
 	for i, t := range on {
 		at := func(f string, a ...any) error {
 			return fmt.Errorf("%w[%d].%s", ErrOn, i, fmt.Sprintf(f, a...))
@@ -111,7 +122,7 @@ func CleanOn(on []api.Trigger, self string) ([]api.Trigger, error) {
 			kinds++
 			from, err := cleanFrom(t.Message.From, self)
 			if err != nil {
-				return nil, at(`message.from: a list of "*" (every person), "<app>/*", "<app>/<login>", "agent:<session>", not its own`)
+				return nil, at(`message.from: a list of "*" (every person), "<app>/*", "<app>/<login>", "agent:<session>", "agent:*" (every agent), not its own`)
 			}
 			var words []string
 			for _, w := range t.Message.Words {
@@ -126,6 +137,9 @@ func CleanOn(on []api.Trigger, self string) ([]api.Trigger, error) {
 		}
 		if t.Command != "" {
 			kinds++
+			if agent {
+				return nil, at("command: an agent has none; %s", OnKinds(self))
+			}
 			t.Command = strings.TrimPrefix(strings.TrimSpace(t.Command), "/")
 			if !deliver.ValidNick(t.Command) {
 				return nil, at("command: a name, letters, digits, _ and -")
@@ -142,9 +156,11 @@ func CleanOn(on []api.Trigger, self string) ([]api.Trigger, error) {
 			kinds++
 			var evs []string
 			for _, e := range t.Event {
-				e = eventKind(e)
+				if e = strings.TrimSpace(e); e == "people" {
+					e = "join"
+				}
 				if !slices.Contains(api.Events, e) {
-					return nil, at("event %q: of %s", e, strings.Join(api.Events, " "))
+					return nil, at("event %q: none such; %s", e, OnKinds(self))
 				}
 				if !slices.Contains(evs, e) {
 					evs = append(evs, e)
@@ -153,7 +169,7 @@ func CleanOn(on []api.Trigger, self string) ([]api.Trigger, error) {
 			t.Event = evs
 		}
 		if kinds != 1 {
-			return nil, at("each one of message, command, cron, event")
+			return nil, at("each one kind; %s", OnKinds(self))
 		}
 		t.Text = strings.TrimSpace(t.Text)
 		if utf8.RuneCountInString(t.Text) > TextMax {
@@ -162,19 +178,6 @@ func CleanOn(on []api.Trigger, self string) ([]api.Trigger, error) {
 		out = append(out, t)
 	}
 	return out, nil
-}
-
-// eventKind is an event entry's name as a client gives it: those of before them as theirs now,
-// "recv", "script" and "on" (2026-11-23) are "wake", "people" "join" (what is kept has the
-// names of now: store migration 64).
-func eventKind(e string) string {
-	switch e = strings.TrimSpace(e); e {
-	case "recv", "script", "on":
-		return "wake"
-	case "people":
-		return "join"
-	}
-	return e
 }
 
 // Everyone is the member that is every login of every app: a channel nobody chose the people

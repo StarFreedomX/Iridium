@@ -549,13 +549,17 @@ var schema = []string{
 	// 72: an app's old names (docs/node.md "名字", gate.Endpoint.Aliases): a JSON list, '' none.
 	// Each still finds it, till another app takes that name.
 	`ALTER TABLE apps ADD COLUMN aliases TEXT NOT NULL DEFAULT '';`,
+	// 73: what an on may have is fewer (docs/channels.md "唤醒", kumo, 2026-12-07): an agent's
+	// message, cron and join; a command's command too. The rest goes from what is kept
+	// (onTrimmed), each channel told in a line what it lost.
+	`SELECT 1;`,
 }
 
 // idleConns is how many connections to the database are kept open while unused.
 const idleConns = 16
 
 // steps run in Go after the migration of their version, in the same transaction.
-var steps = map[int]func(*sql.Tx) error{35: indexChannelMessages, 37: nicksOfSessions, 60: copiesSaidElsewhere, 64: eventsOfNow, 65: callsOfMeta, 69: ledgersOfBefore}
+var steps = map[int]func(*sql.Tx) error{35: indexChannelMessages, 37: nicksOfSessions, 60: copiesSaidElsewhere, 64: eventsOfNow, 65: callsOfMeta, 69: ledgersOfBefore, 73: onTrimmed}
 
 type Store struct {
 	db *sql.DB

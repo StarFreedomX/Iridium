@@ -95,9 +95,10 @@ export function cronReading(cron: string, w: CronWords): string | undefined {
 
 /** The words a subscription is said in, each a sentence ending in 时 (or a time): said ({from}
  *  speaks), saidWords ({from} {words}), words (no one in particular: {words}), any (a message
- *  of anyone), each word in quote ({w}) and or between them; command ({name}), cron ({when}),
- *  event ({events}, by their names, or between them); then ({text}) what the agent is told. */
-export type TriggerWords = { said: string; saidWords: string; words: string; any: string; quote: string; or: string; command: string; cron: string; event: string; events: Record<string, string>; then: string; sep: string; recv: Pick<RecvWords, "all">; when: CronWords };
+ *  of anyone), anyAgent (any agent's last words, "agent:*" alone), each word in quote ({w}) and
+ *  or between them; command ({name}), cron ({when}), event ({events}, by their names, or
+ *  between them); then ({text}) what the agent is told. */
+export type TriggerWords = { said: string; saidWords: string; words: string; any: string; anyAgent: string; quote: string; or: string; command: string; cron: string; event: string; events: Record<string, string>; then: string; sep: string; recv: Pick<RecvWords, "all">; when: CronWords };
 
 const fill = (tpl: string, v: Record<string, string>) => Object.entries(v).reduce((s, [k, x]) => s.replace(`{${k}}`, x), tpl);
 
@@ -113,6 +114,7 @@ export function ruleLine(tr: Trigger, nameOf: (entry: string) => string, w: Trig
     const from = tr.message.from?.length ? recvNames(tr.message.from, nameOf, w.recv).join(w.sep) : "";
     const words = (tr.message.words ?? []).filter(Boolean).map((x) => fill(w.quote, { w: x })).join(w.or);
     if (words) return from ? fill(w.saidWords, { from, words }) : fill(w.words, { words });
+    if (tr.message.from?.length === 1 && tr.message.from[0] === ANY_AGENT) return w.anyAgent;
     return from ? fill(w.said, { from }) : w.any;
   }
   if (tr.command) return fill(w.command, { name: tr.command });
@@ -121,11 +123,14 @@ export function ruleLine(tr: Trigger, nameOf: (entry: string) => string, w: Trig
   return "";
 }
 
-/** The events a subscription may wait for (internal/api Events). */
-export const EVENTS = ["join", "leave", "rename", "wake", "error", "ask"] as const;
+/** The events a subscription may wait for (internal/api Events; kumo, 2026-12-07: join alone). */
+export const EVENTS = ["join"] as const;
 
-/** An event as the subscriptions name it: those from before them as theirs now. */
-export const eventKind = (e: string) => (e === "recv" || e === "script" || e === "on" ? "wake" : e === "people" ? "join" : e);
+/** An event as the subscriptions name it: join's name of before as join. */
+export const eventKind = (e: string) => (e === "people" ? "join" : e);
+
+/** The sender entry that is every agent's turn's last words (api.AnyAgent). */
+export const ANY_AGENT = "agent:*";
 
 /** A time of day ("09:30") as a cron line, each day; none for one that is not a time. */
 export function dailyCron(time: string): string | undefined {

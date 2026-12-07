@@ -19,12 +19,12 @@ type Script struct {
 	Warn []string `json:"warn,omitempty"`
 }
 
-// Trigger is one subscription of a member of a channel (docs/channels.md "订阅事件"): what
-// wakes an agent or runs a script; one of Message, Command, Cron, Event is set. Message: a
-// message said in the channel (MessageTrigger). Command: a message that begins "/<command>" (a
-// person's). Cron: a time, as cron writes it ("m h dom mon dow", the host's time zone). Event:
-// a line of the channel's own or a message of an agent of these kinds (Events). Text: words an
-// agent woken by it is given beside what woke it.
+// Trigger is one subscription of a member of a channel (docs/channels.md "唤醒"): what wakes an
+// agent or runs a script; one of Message, Command, Cron, Event is set. Message: a message said
+// in the channel (MessageTrigger). Command: a message that begins "/<command>" (a person's; a
+// script's only). Cron: a time, as cron writes it ("m h dom mon dow", the host's time zone).
+// Event: a line of the channel's own of these kinds (Events). Text: words an agent woken by it
+// is given beside what woke it.
 type Trigger struct {
 	Message *MessageTrigger `json:"message,omitempty"`
 	Command string          `json:"command,omitempty"`
@@ -33,13 +33,16 @@ type Trigger struct {
 	Text    string          `json:"text,omitempty"`
 }
 
-// Events are what an event entry may wait for: a member joined or left (an agent, or people
-// added or taken away), an agent renamed, someone's wake rules changed (an agent's, a
-// command's), an agent's process ended badly, an agent asks (a question, an approval, a plan).
-var Events = []string{"join", "leave", "rename", "wake", "error", "ask"}
+// Events are what an event entry may wait for: a member joined (an agent, or people added;
+// kumo, 2026-12-07: leave, rename, wake, error and ask are gone).
+var Events = []string{"join"}
 
-// MessageTrigger: a message of a sender in From (as a receive set names them, Recv: "*" every
-// person; none: anyone, an agent's turn's last words too) that has one of Words (none: any
+// AnyAgent is the entry of a message subscription's from that is every agent's turn's last
+// words, as "agent:<session>" is one's.
+const AnyAgent = "agent:*"
+
+// MessageTrigger: a message of a sender in From ("*" every person, "agent:*" every agent's
+// turn's last words; none: anyone, an agent's turn's last words too) that has one of Words (none: any
 // words; case is not minded). A script's own words never run a script.
 type MessageTrigger struct {
 	From  []string `json:"from,omitempty"`

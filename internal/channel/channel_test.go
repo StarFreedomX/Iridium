@@ -402,6 +402,24 @@ func TestTriggersOf(t *testing.T) {
 	if err != nil || EncodeTriggers(on) != `[{"event":["join"]},{"message":{"words":["a"]}}]` {
 		t.Fatalf("%s %v", EncodeTriggers(on), err)
 	}
+	// "agent:*" is every agent; a script has a command, an agent none (kumo, 2026-12-07).
+	if on, err := CleanOn([]api.Trigger{{Message: &api.MessageTrigger{From: []string{"agent:*"}}}}, "agent:me"); err != nil || len(on) != 1 {
+		t.Errorf("agent:*: %v", err)
+	}
+	if on, err := CleanOn([]api.Trigger{{Command: "/go"}, {Event: []string{"people"}}}, "script:x"); err != nil || EncodeTriggers(on) != `[{"command":"go"},{"event":["join"]}]` {
+		t.Errorf("a script's: %s %v", EncodeTriggers(on), err)
+	}
+	for _, gone := range []string{"leave", "rename", "wake", "error", "ask", "recv", "script", "on"} {
+		for _, self := range []string{"agent:me", "script:x"} {
+			_, err := CleanOn([]api.Trigger{{Event: []string{"join", gone}}}, self)
+			if !errors.Is(err, ErrOn) || !strings.Contains(err.Error(), `{event: ["join"]}`) || strings.Contains(err.Error(), "{command}") != (self == "script:x") {
+				t.Errorf("%s of %s: %v", gone, self, err)
+			}
+		}
+	}
+	if _, err := CleanOn([]api.Trigger{{Command: "go"}}, "agent:me"); !errors.Is(err, ErrOn) || !strings.Contains(err.Error(), "{cron}") {
+		t.Errorf("an agent's command: %v", err)
+	}
 	for _, bad := range [][]api.Trigger{
 		{{Event: []string{"joinn"}}},
 		{{Message: &api.MessageTrigger{From: []string{"agent:me"}}}},

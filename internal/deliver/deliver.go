@@ -189,7 +189,7 @@ func Reacts(from From, agents []Agent) []string {
 }
 
 // Receives: set (a subscription's from) has sender ("agent:<session>", a login
-// "<app>/<login>"): "*" is every person, not an agent.
+// "<app>/<login>"): "*" is every person, not an agent; "agent:*" every agent.
 func Receives(set []string, sender string) bool {
 	agent := strings.HasPrefix(sender, "agent:")
 	for _, e := range set {
@@ -197,6 +197,9 @@ func Receives(set []string, sender string) bool {
 		case e == sender:
 			return true
 		case agent:
+			if e == api.AnyAgent {
+				return true
+			}
 		case e == "*":
 			return true
 		case strings.HasSuffix(e, "/*") && strings.HasPrefix(sender, strings.TrimSuffix(e, "*")):

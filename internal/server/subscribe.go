@@ -45,28 +45,14 @@ func (s *Server) onText(ts []api.Trigger) string {
 	return b.String()
 }
 
-// eventKinds are the kinds of event (api.Events) a line of a channel, or an agent's error or ask
-// (ev.Type), is: "people" a join where people came or everyone may speak now, a leave where
-// people went; "script" (a command's change) a wake.
+// eventKinds are the kinds of event (api.Events) a line of a channel is: a join, or "people"
+// where people came or everyone may speak now.
 func eventKinds(ev *channel.Event) []string {
-	if ev == nil {
+	switch {
+	case ev == nil:
 		return nil
-	}
-	if ev.Type == "people" {
-		var out []string
-		if len(ev.Added) > 0 || ev.Everyone {
-			out = append(out, "join")
-		}
-		if len(ev.Removed) > 0 {
-			out = append(out, "leave")
-		}
-		return out
-	}
-	if ev.Type == "script" {
-		return []string{"wake"}
-	}
-	if slices.Contains(api.Events, ev.Type) {
-		return []string{ev.Type}
+	case ev.Type == "join", ev.Type == "people" && (len(ev.Added) > 0 || ev.Everyone):
+		return []string{"join"}
 	}
 	return nil
 }
@@ -84,9 +70,8 @@ func eventFires(on []api.Trigger, kinds []string) (texts []api.Trigger, ok bool)
 	return texts, ok
 }
 
-// eventWakes: a line of channel ch (number seq, words text), or an agent's error or ask there,
-// told of ev: the agents subscribed to an event of its kinds are woken, not the one it is about.
-// What an agent's doing set off goes on its run, and counts toward the agents in a row.
+// eventWakes: a line of channel ch (number seq, words text) told of ev: the agents subscribed
+// to an event of its kinds are woken, not the one it is about. What an agent's doing set off goes on its run, and counts toward the agents in a row.
 func (s *Server) eventWakes(ch string, seq int64, ev *channel.Event, text string, kinds []string) {
 	list, _ := s.relay.Agents(ch)
 	who, lk := deliver.From{Member: satori.NoteUser}, s.relay.Chain.Of(ch, "")

@@ -11,7 +11,7 @@ import { Face, MemberFace } from "./face";
 import { useMembers } from "./gate";
 import { personName } from "./lib";
 import { usePeople } from "./person";
-import { EVENTS, recvWhole, triggerLine, type CronWords, type RecvWords, type TriggerWords } from "./scripts";
+import { ANY_AGENT, EVENTS, recvWhole, triggerLine, type CronWords, type RecvWords, type TriggerWords } from "./scripts";
 import { appAll, hasApp, hasLogin, loginOf, peopleOf } from "./setup";
 
 export type RecvOption = { entry: string; label: string; face: ReactNode };
@@ -128,6 +128,7 @@ export function useRecvName(channel: string): (entry: string) => string {
   const apps = (d?.apps ?? []).map((a) => (a.web ? { ...a, name: t("term.panel") } : a.host && !a.named ? { ...a, name: "Iridium" } : a));
   return (entry) => {
     if (entry === "*") return t("channel.recvEveryone");
+    if (entry === ANY_AGENT) return t("on.anyAgentName");
     if (entry.startsWith("agent:")) {
       const m = members?.members.find((x) => x.member === entry);
       return `@${m?.shown || m?.nick || (m?.agent ? agentName(m.agent) : entry.slice(6, 14))}`;
@@ -152,6 +153,7 @@ export function triggerWords(): TriggerWords {
     saidWords: t("on.saidWords"),
     words: t("on.words"),
     any: t("on.any"),
+    anyAgent: t("on.anyAgent"),
     quote: t("on.quote"),
     or: t("on.or"),
     command: t("on.command"),
