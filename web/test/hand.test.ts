@@ -3,7 +3,7 @@
 // than three, a kind again with another of its models.
 import { expect, test } from "vitest";
 import type { Agent, AgentChoices, Role, Session } from "../src/api/types.gen";
-import { handOf, kindsUsed, knownModel, MOST } from "../src/chat/channel/hand";
+import { deckAt, handOf, kindsUsed, knownModel, MOST } from "../src/chat/channel/hand";
 
 const role = (id: string, agent: Agent, used?: number, model?: string): Role => ({ id, name: id, agent, used, model });
 const name = (k: Agent) => k;
@@ -54,4 +54,27 @@ test("the kinds this person started, the last first; none of a channel, a subage
 test("a placeholder is no model", () => {
   expect(["", "default", "unknown/unknown", "unknown"].map(knownModel)).toEqual([false, false, false, false]);
   expect(["opus", "deepseek/flash", "Opus 5.5"].map(knownModel)).toEqual([true, true, true]);
+});
+
+test("the phone's deck: all of it in the width; one in front whole, over the rest, its neighbours pushed aside", () => {
+  const w = 390, cw = 120;
+  for (const all of [2, 4, 9]) {
+    const rest = Array.from({ length: all }, (_, i) => deckAt(i, all, w, cw, null));
+    expect(rest[0]!.x).toBeGreaterThanOrEqual(16);
+    expect(rest[all - 1]!.x + cw).toBeLessThanOrEqual(w - 16);
+    // Each a slice of the one after: in order, the later over the earlier.
+    rest.slice(1).forEach((p, i) => (expect(p.x).toBeGreaterThan(rest[i]!.x), expect(p.z).toBeGreaterThan(rest[i]!.z)));
+    for (let f = 0; f < all; f++) {
+      const ps = Array.from({ length: all }, (_, i) => deckAt(i, all, w, cw, f));
+      const me = ps[f]!;
+      expect(me.x).toBe((w - cw) / 2);
+      expect(Math.max(...ps.map((p) => p.z))).toBe(me.z);
+      ps.forEach((p, i) => {
+        expect(p.x).toBeGreaterThanOrEqual(16 - 0.001);
+        expect(p.x + cw).toBeLessThanOrEqual(w - 16 + 0.001);
+        if (i < f) expect(p.x).toBeLessThan(me.x - 40);
+        if (i > f) expect(p.x).toBeGreaterThan(me.x + 40);
+      });
+    }
+  }
 });

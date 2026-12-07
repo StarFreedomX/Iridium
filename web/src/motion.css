@@ -17,6 +17,8 @@
      g-swap     one icon for another in place, both drawn, cross-faded (a folder shut / open)
      g-lid      the archive bin's lid, hinged at its right end, springs up as it opens
      g-stagger  children of an unfolded menu rise one after another
+     g-drift    a deck at rest sways slowly sideways (the empty channel's hand on a phone); its
+                --drift-amp to 0px stills it, gliding
      reorder    rows that change places glide there (motion.ts useMoves)
      send       the sent message pushes the chat up and fades in (motion.ts pushIn)
      snap       a slider's knob and fill glide to the stop it snapped to (chat/effort.tsx); the
@@ -421,6 +423,26 @@
 [data-open] > .g-lid {
   transform: translateY(-1px) rotate(18deg);
   transition: transform var(--dur-3) var(--ease-spring);
+}
+
+/* --- drift: a slow small sway from side to side (kumo, 2026-12-08: the hand on a phone, calm);
+   how far (--drift-amp) glides, so it stills and starts again without a jump. */
+@property --drift-amp {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+.g-drift {
+  animation: g-drift 7s ease-in-out infinite alternate;
+  transition: --drift-amp var(--dur-4) var(--ease-out);
+}
+@keyframes g-drift {
+  from {
+    transform: translateX(calc(var(--drift-amp) * -1));
+  }
+  to {
+    transform: translateX(var(--drift-amp));
+  }
 }
 
 /* --- turn: html[data-turn=next] the chat goes up and out, then the next comes up into its place;
