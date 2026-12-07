@@ -180,6 +180,18 @@ export function Climbers({ pool, y, width, from, to, peaks, valleys }: { pool: W
           if (o) s.with = o.w.key;
         }
       }
+      // Never one over another (kumo, 2026-12-08: two overlapped by the line's end): any two closer
+      // than a face and GAP_PX, walking in or out too, are eased apart, half each, a bound held.
+      const order = now.filter((o) => o.mode !== "out").sort((p, q) => p.x - q.x);
+      for (let k = 0; k + 1 < order.length; k++) {
+        const l = order[k]!, r = order[k + 1]!, short = SIZE + GAP_PX - (r.x - l.x);
+        if (short <= 0) continue;
+        const step = Math.min(short / 2, 90 * dt);
+        l.x -= step;
+        r.x += step;
+        if (l.mode === "walk" && l.x < a) ((r.x += a - l.x), (l.x = a));
+        if (r.mode === "walk" && r.x > b) ((l.x -= r.x - b), (r.x = b));
+      }
       // Gone past the edge: off the line.
       st.current = now.filter((s) => {
         const gone = s.mode === "out" && (s.x < -SIZE * 1.5 || s.x > wide + SIZE * 1.5);

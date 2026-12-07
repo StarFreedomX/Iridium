@@ -3474,16 +3474,11 @@ export interface UsageMoved {
 }
 /**
  * Home is GET /v1/internal/home: the home page's numbers, for every caller (kumo, 2026-12-07:
- * a guest sees them too). Sums, the caller's own days, and the logins online by name and face; no
- * path, no session.
+ * a guest sees them too). Sums, and the logins online by name and face; no path, no
+ * session.
  */
 export interface Home {
   days: HomeDay[]; // the last 7 days, oldest first, today last
-  /**
-   * Mine: the same days, the caller's own tokens alone (as GET usage?app=me counts them): the
-   * line's 我 (kumo, 2026-12-08).
-   */
-  mine: HomeDay[];
   quota: HomeWindow[]; // the quota windows read, the agents' accounts newest read first
   /**
    * Computers: this Iridium and the computers paired; online, those connected (this one always).

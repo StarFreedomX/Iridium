@@ -12,7 +12,7 @@ import (
 
 // home is GET /v1/internal/home (api.Home): the home page's numbers for every caller, whatever
 // it may see else (kumo, 2026-12-07: 这些东西没什么不能看的): the last 7 days' tokens, the
-// quota windows' use, the caller's own tokens of those days (mine), how many computers and logins are online, the version; sums only, as the
+// quota windows' use, how many computers and logins are online, the version; sums only, as the
 // usage, quota, apps and update routes have them. And the logins online, by name and face alone.
 func (s *Server) home(w http.ResponseWriter, r *http.Request) {
 	out := api.Home{Days: []api.HomeDay{}, Quota: []api.HomeWindow{}, Version: s.updateState().Current}
@@ -27,20 +27,6 @@ func (s *Server) home(w http.ResponseWriter, r *http.Request) {
 	}
 	for _, d := range u.Days {
 		out.Days = append(out.Days, api.HomeDay{Day: d, Tokens: sum[d]})
-	}
-	// The caller's own, as GET usage?app=me has them.
-	own, err := s.usageOf(7, "", store.UsageOf{}, callerOf(r).ID())
-	if err != nil {
-		s.fault(w, err)
-		return
-	}
-	mine := map[string]int64{}
-	for _, x := range own.Rows {
-		mine[x.Day] += x.Input + x.Output + x.CacheRead + x.CacheWrite
-	}
-	out.Mine = []api.HomeDay{}
-	for _, d := range own.Days {
-		out.Mine = append(out.Mine, api.HomeDay{Day: d, Tokens: mine[d]})
 	}
 	q := s.m.Quota().Agents
 	slices.SortStableFunc(q, func(a, b api.AgentQuota) int { return cmp.Compare(b.At, a.At) })

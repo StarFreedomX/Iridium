@@ -331,7 +331,6 @@ export const en: Dict = {
   "channel.event.inviting": "Inviting {nick}",
   "home.tokensToday": "tokens today",
   "home.week": "7 days {n}",
-  "home.onlyMe": "Only mine",
   "home.files": "Files",
   "home.running": "Running",
   "home.all": "All {n}",

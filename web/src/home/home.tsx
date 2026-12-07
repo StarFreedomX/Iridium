@@ -29,7 +29,7 @@ import { openQuotaBoard, quotaBoardAhead, useQuota } from "../quota";
 import { openUsage } from "../route";
 import { useCarried, useList } from "../store";
 import { useRoles } from "../roles";
-import { agentName, AGENTS, Avatar, Bars, cn, keep, kept, PopSurface, Tip, SHELL, SHELL_LINE, Logo, PHONE, tokens, useMedia } from "../ui";
+import { agentName, AGENTS, Bars, cn, PopSurface, SHELL, SHELL_LINE, Logo, PHONE, tokens, useMedia } from "../ui";
 import { usageQ } from "../usage";
 import { Face } from "../chat/channel/face";
 import { MiniBars } from "../chat/meters";
@@ -46,32 +46,6 @@ import { HomePanel, type Kind } from "./panel";
 // The foot leaves room under a day of none: the stroke, today's dot and its glow whole (kumo,
 // 2026-12-08: a zero day's line sat on the box's edge, half cut).
 const BOX_H = 214, TOP = 22, FOOT = 26;
-
-/** Whose usage the line shows, and where the choice is kept in this browser. */
-type Who = "all" | "me";
-const WHO_KEY = "ir:homeWho";
-
-/** The line's switch, at the page's top right (kumo, 2026-12-08): a plain toggle, nothing in it,
- *  as high as the version badge; off everyone's, on (its knob right, in the line's colour) the
- *  caller's own. 只看我 its label. That the line is one's own is said by one's face beside 今日. */
-function WhoSwitch({ who, pick }: { who: Who; pick: (w: Who) => void }) {
-  const on = who === "me";
-  return (
-    <Tip label={t("home.onlyMe")}>
-      <button type="button" role="switch" aria-checked={on} aria-label={t("home.onlyMe")} onClick={() => pick(on ? "all" : "me")} className="g-press group absolute top-2 right-3 z-1 flex items-center gap-1.5 rounded-full outline-none focus-visible:ring-2 focus-visible:ring-ink/20">
-        {/* "Me" in every language (kumo, 2026-12-08), pressed as the switch is. */}
-        <span aria-hidden className="text-[11px] text-ink-3 group-hover:text-ink">Me</span>
-        {/* Its track paper with a hairline whichever way (kumo, 2026-12-08); only the knob moves,
-            faint off, the line's colour on. */}
-        {/* Sized in px, the knob inside the track by 3 px every side, on and off (kumo, 2026-12-08:
-            it stood out of the track on a phone). */}
-        <span aria-hidden className="relative block shrink-0 rounded-full bg-paper shadow-[inset_0_0_0_0.5px_var(--edge),0_0_0_0.5px_var(--edge)]" style={{ width: 40, height: 24 }}>
-          <span className={cn("absolute block rounded-full transition-[transform,background-color,box-shadow] duration-(--dur-2) ease-(--ease-spring)", on ? "bg-(--wave-a) shadow-[0_1px_2px_oklch(0_0_0/0.18)]" : "bg-[color-mix(in_srgb,var(--ink)_14%,transparent)]")} style={{ top: 3, left: 3, width: 18, height: 18, transform: on ? "translateX(16px)" : undefined }} />
-        </span>
-      </button>
-    </Tip>
-  );
-}
 
 /** Values that go over to new ones (ease-out, ms long) rather than jump; from 0 the first time
  *  (there: where they are). Reduced motion: at once. */
@@ -373,9 +347,10 @@ function Pager({ items }: { items: PagerItem[] }) {
         ))}
       </div>
       {/* More than a page: a thin line along the bar's foot under the keys, a faint track and its
-          lit part in the line's colour (kumo, 2026-12-08: B). */}
+          lit part in the line's colour (kumo, 2026-12-08: B); its right end short of the bar's
+          rounded corner. */}
       {shown.length > 1 && (
-        <span aria-hidden className="pointer-events-none absolute right-2 bottom-1 left-2 h-0.5 rounded-full bg-[color-mix(in_srgb,var(--ink)_6%,transparent)]">
+        <span aria-hidden className="pointer-events-none absolute right-[calc(22px*var(--s))] bottom-1 left-2 h-0.5 rounded-full bg-[color-mix(in_srgb,var(--ink)_6%,transparent)]">
           <i ref={thumb} className="absolute inset-y-0 rounded-full bg-(--wave-a)" />
         </span>
       )}
@@ -506,11 +481,8 @@ export function Home({ onList }: { onList?: () => void } = {}) {
   const sums = useHomeSums();
   useQuota();
   useQuery({ ...usageQ(7), enabled: full });
-  // Whose tokens the line shows: everyone's or the caller's own (kumo, 2026-12-08), kept here.
-  const [who, setWho] = useState<Who>(() => (kept(WHO_KEY) === "me" ? "me" : "all"));
-  const pickWho = (w: Who) => (setWho(w), keep(WHO_KEY, w));
-  const daysAll = (sums?.days ?? []).map((d) => ({ day: d.day, n: d.tokens }));
-  const days = who === "me" && sums?.mine?.length ? sums.mine.map((d) => ({ day: d.day, n: d.tokens })) : daysAll;
+  // Everyone's tokens (kumo, 2026-12-08: no 只看我).
+  const days = (sums?.days ?? []).map((d) => ({ day: d.day, n: d.tokens }));
   const logs = useChangelog();
   const up = useUpdate().data;
   // A shell at this computer, for one who may open it (as the file browser's key, filebrowser.tsx).
@@ -530,7 +502,7 @@ export function Home({ onList }: { onList?: () => void } = {}) {
   const [shownToday] = useTween([today]);
   const week = days.reduce((n, d) => n + d.n, 0);
   // Installed just now, no usage yet: the capsule alone (everyone's, whichever is shown).
-  const first = list !== undefined && list.length === 0 && daysAll.reduce((n, d) => n + d.n, 0) === 0;
+  const first = list !== undefined && list.length === 0 && week === 0;
   const waveShown = !first && days.length > 1;
   const version = (up?.current ?? sums?.version ?? logs[0]?.version ?? "").replace(/^v/, "").replace(/[-+].*$/, "");
   // The people online walk the line, then faces of agents and roles (climbers.tsx, walkersOf),
@@ -617,17 +589,13 @@ export function Home({ onList }: { onList?: () => void } = {}) {
     <div className="w-full">
       {/* The number, larger than the two small lines at its right (今日 tokens over 近 7 天 …,
           left-aligned to each other, the lower on the number's baseline: an inline-block's
-          baseline is its last line's); 只看我 on, one's face right of them standing on that same
-          line (kumo, 2026-12-08). */}
+          baseline is its last line's; kumo, 2026-12-08). */}
       <div className={cn("mx-auto mb-1", phone ? "w-[88%]" : "w-[min(720px,80%)]")}>
         <button type="button" onClick={() => openUsage()} className="g-press text-left outline-none">
           <b className={cn("font-light tracking-[-0.04em] tabular-nums", phone ? "text-5xl" : "text-6xl")}>{tokens(Math.round(shownToday ?? 0))}</b>
           <span className="ml-3 inline-block align-baseline text-ink-4">
             <span className="block text-[13px] leading-[1.25]">{t("home.tokensToday")}</span>
             <span className="block text-xs leading-[1.25] tabular-nums">{t("home.week", { n: tokens(week) })}</span>
-          </span>
-          <span aria-hidden={who !== "me"} className={cn("ml-2 inline-block align-baseline transition-[opacity,translate] duration-(--dur-3) ease-(--ease-out)", who === "me" ? "translate-x-0 opacity-100" : "pointer-events-none -translate-x-1 opacity-0")}>
-            <Avatar src={meNow?.avatar} name={meNow?.name} size={phone ? 22 : 26} />
           </span>
         </button>
       </div>
@@ -637,7 +605,6 @@ export function Home({ onList }: { onList?: () => void } = {}) {
 
   return (
     <div ref={root} style={{ "--wave-h": waveHue(Date.now() / 1000).toFixed(2) } as React.CSSProperties} className={cn("relative flex h-full min-h-0 w-full flex-col items-center overflow-hidden [--wave-a:oklch(0.76_0.08_var(--wave-h))] [--wave-b:oklch(0.82_0.065_calc(var(--wave-h)_+_28))] dark:[--wave-a:oklch(0.78_0.08_var(--wave-h))] dark:[--wave-b:oklch(0.84_0.065_calc(var(--wave-h)_+_28))] [--wave-deep:oklch(0.56_0.1_var(--wave-h))] dark:[--wave-deep:oklch(0.58_0.1_var(--wave-h))]", !portrait && "justify-center gap-10")}>
-      {waveShown && <WhoSwitch who={who} pick={pickWho} />}
       {portrait ? (
         <>
           {/* The line and the number in the room above the foot, a little below its middle, nearer

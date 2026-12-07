@@ -331,7 +331,6 @@ export const zh = {
   "channel.event.inviting": "正在邀请 {nick}",
   "home.tokensToday": "今日 tokens",
   "home.week": "近 7 天 {n}",
-  "home.onlyMe": "只看我",
   "home.files": "文件",
   "home.running": "进行中",
   "home.all": "全部 {n}",
