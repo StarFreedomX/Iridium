@@ -9,10 +9,9 @@
 // 这个浏览器, 退出登录. Changed is saved at once.
 import { Dialog } from "@base-ui/react/dialog";
 import { useQueryClient } from "@tanstack/react-query";
-import { Blocks, ChevronLeft, ChevronRight, HardDrive, FolderOpen, Hash, Inbox, KeyRound, Link2, Monitor, Network, PencilLine, Plus, RefreshCw, Server, Trash2, Share2, Ellipsis, Users, VenetianMask, type LucideIcon } from "lucide-react";
+import { ChevronRight, FolderOpen, Hash, Link2, PencilLine, Plus, RefreshCw, Server, Trash2, Share2, Ellipsis } from "lucide-react";
 import { FOLD_STEP, foldMore } from "./tree";
-import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
-import { useWindowBack } from "./file-window";
+import { useEffect, useLayoutEffect, useState, type ReactNode } from "react";
 import { api } from "./api/client";
 import type { Agent, App, Computer, ExecAgent, Joined, Login, Need, PendingInvite, Role, ServerLink, Session } from "./api/types.gen";
 import { AddComputer, joinCodeAhead, clock, ofWeb, OpenFolder, PasskeyList, passkeysQ, Rename, usePasskeys, revoke, setOwner, systems, useFacePick, useGrant } from "./apps";
@@ -22,7 +21,7 @@ import { useLinkName, useOffers } from "./offers";
 import { isPair } from "./confirmname";
 import { SecretsPane, secretsQ } from "./credentials";
 import { isSeat } from "./chat/channel/setup";
-import { isComputer, manages as managesApps, NO_ME, useAgents, useApps, useMe, useSettings, useUpdate } from "./data";
+import { isComputer, manages as managesApps, NO_ME, useAgents, useApps, useMe, useSettings } from "./data";
 import { mayShell } from "./tty/open";
 import { TermRows } from "./tty/rows";
 import { AuthenticatorFold, AuthenticatorState, DevicesCount, DevicesFold, devicesQ } from "./devices";
@@ -60,30 +59,58 @@ import { setFun, useFun } from "./fun";
 /** Where a secret made here (an invite's link) shows. */
 const HERE = "manage";
 
-/** A page a line pushes. What a page lists, opened, is "l:" a login, "i:" an invite, "p:" an app,
- *  "k:" a Link out to another Iridium, "c:" a computer, "q:" a request, or a row being made
- *  (NEW_*); what is under one of those unfolds in its detail. */
-type Top = "me" | "cache" | "requests" | "computers" | AgentRow | "roles" | "secrets" | "links" | "apps" | "members";
-/** A kind of agent's page. */
+/** What the window's lines open (kumo, 2026-12-07: no page pushed; each line unfolds what it holds
+ *  under it, several at once). What a list holds unfolds under its own row the same way. */
+type Top = "me" | "cache" | "ir" | "requests" | "computers" | AgentRow | "roles" | "secrets" | "links" | "apps" | "members";
+/** A kind of agent's line. */
 type AgentRow = `agent-${Agent}`;
 const agentRow = (a: Agent): AgentRow => `agent-${a}`;
-const NEW_INVITE = "new:invite";
-const NEW_COMPUTER = "new:computer";
-const NEW_APP = "new:app";
-const NEW_LINK = "new:link";
 
-/** A page's mark in its head, where it has no face of its own. */
-const MARKS = { cache: HardDrive, requests: Inbox, computers: Monitor, roles: VenetianMask, secrets: KeyRound, links: Network, apps: Blocks, members: Users } satisfies Partial<Record<Top, LucideIcon>>;
-function Mark({ of, size }: { of: keyof typeof MARKS; size: number }) {
-  const M = MARKS[of];
+/** Which of a list's lines are open: several may be. */
+function useOpen(first: string[] = []) {
+  const [open, setOpen] = useState(first);
+  const is = (id: string) => open.includes(id);
+  const set = (id: string, on: boolean) => setOpen((o) => (on ? (o.includes(id) ? o : [...o, id]) : o.filter((x) => x !== id)));
+  const flip = (id: string) => set(id, !open.includes(id));
+  return { is, set, flip };
+}
+
+/** A line of the column: its name, its value or count, and what it holds unfolding under it as it
+ *  is pressed (Unfold: its height glides; pressed again, folded). extra: what it holds asked for
+ *  as it is pointed at. */
+function Opens({ id, label, value, open, flip, extra, children }: { id: string; label: ReactNode; value: ReactNode; open: boolean; flip: () => void; extra?: Record<string, unknown>; children: ReactNode }) {
   return (
-    <span className="g-disc grid shrink-0 place-items-center rounded-full text-ink-2" style={{ width: size, height: size }}>
-      <M size={Math.round(size / 2)} />
-    </span>
+    <div data-line={id} className="flex flex-col">
+      <Field label={label} onClick={flip} open={open} extra={extra}>
+        {value}
+      </Field>
+      <Unfold open={open}>{children}</Unfold>
+    </div>
   );
 }
 
-/** tab: the page the route asks for (none: the column). */
+/** One of a list (a computer, a member, a Link, an app, a request): its row, its chevron at the
+ *  left; pressed, its detail unfolds under it. */
+function FoldItem({ id, face, name, line, open, flip, extra, children }: { id: string; face: ReactNode; name: ReactNode; line?: ReactNode; open: boolean; flip: () => void; extra?: Record<string, unknown>; children: ReactNode }) {
+  return (
+    <div className="flex flex-col">
+      <FoldRow id={id} face={face} name={name} line={line} open={open} onClick={flip} extra={extra} />
+      <Unfold open={open}>{children}</Unfold>
+    </div>
+  );
+}
+
+/** A list's last line making one: a faint +; pressed, its form unfolds under it. */
+function AddFold({ id, label, open, flip, extra, children }: { id: string; label: string; open: boolean; flip: () => void; extra?: Record<string, unknown>; children: ReactNode }) {
+  return (
+    <div className="flex flex-col">
+      <AddItemRow id={id} label={label} onClick={flip} extra={extra} />
+      <Unfold open={open}>{children}</Unfold>
+    </div>
+  );
+}
+
+/** tab: the line the route asks for, unfolded and scrolled to (none: the column's top). */
 export function SettingsWindow({ tab, theme, setTheme }: { tab?: SettingsTab; theme: ThemePref; setTheme: (v: ThemePref) => void }) {
   const lang = useLang();
   const q = useApps();
@@ -94,7 +121,6 @@ export function SettingsWindow({ tab, theme, setTheme }: { tab?: SettingsTab; th
   // Every kind the agents list has, installed or not (kumo, 2026-12-07).
   const kinds = useAgents().data ?? [];
   const needs = useConfirms();
-  const update = useUpdate().data;
   const all = useComputers();
   // A guest's: its own alone (kumo, 2026-12-02: a guest has computers of its own too).
   const computers = manages ? all : all.filter((a) => !a.host && !!me?.login && a.owner?.id === me.login);
@@ -122,216 +148,134 @@ export function SettingsWindow({ tab, theme, setTheme }: { tab?: SettingsTab; th
   const hostAgents = all.find((a) => a.host)?.computer?.agents;
   const hostVersion = (a: Agent) => hostAgents?.find((x) => x.agent === a)?.version;
   const refreshHost = useRefreshQuota(hostAgents);
-  // The pages there are lines for.
-  const tops: Top[] = ["me", "cache", ...(manages ? ([...(needs.length ? ["requests"] : []), "computers", ...kinds.map((x) => agentRow(x.agent)), "roles", ...(local ? ["secrets"] : []), "links", "apps", "members"] as Top[]) : [])];
-  // The pages a route's tab stands for (the agents: the first kind's); one not there, the column.
-  const pathOf = (x?: SettingsTab): string[] => {
-    const top: Top | "" = !x || x === "ir" ? "" : x === "agents" ? (kinds[0] ? agentRow(kinds[0].agent) : "") : x;
-    return top && tops.includes(top) ? [top] : [];
-  };
-  // path: the pages pushed, the first a line's, then what was opened from it; none pushed by hand
-  // yet, what the route asks for.
-  const [path, setPath] = useState<string[] | null>(null);
+  // The line a route's tab stands for (the agents: the first kind's).
+  const lineOf = (x?: SettingsTab): Top | "" => (!x ? "" : x === "agents" ? (kinds[0] ? agentRow(kinds[0].agent) : "") : x);
+  const open = useOpen(lineOf(tab) && tab !== "ir" ? [lineOf(tab)] : []);
   const [was, setWas] = useState(tab);
-  if (tab !== was) (setWas(tab), setPath(null));
-  const at = path ?? pathOf(tab);
-  const cur = at[at.length - 1] ?? "";
-  const [k, id] = /^[a-z]:/.test(cur) ? [cur.slice(0, 1), cur.slice(2)] : [cur, ""];
-  const login = k === "l" ? logins.find((l) => l.id === id) : undefined;
-  const invite = k === "i" ? invites.find((i) => i.id === id) : undefined;
-  const app = k === "p" ? others.find((a) => a.id === id) : undefined;
-  const link = k === "k" ? links.find((l) => l.id === id) : undefined;
-  const computer = k === "c" ? computers.find((a) => a.id === id) : undefined;
-  const need = k === "q" ? needs.find((c) => c.id === id) : undefined;
-  // One removed or answered (here or elsewhere): back to the page it was opened from; a page gone
-  // (the last request answered), back to the column.
-  if (path?.length && id && data && !login && !invite && !app && !link && !computer && !need) setPath(path.slice(0, -1));
-  else if (path?.length && me && !tops.includes(path[0] as Top)) setPath([]);
-  // Which way a page slides in: back, as the way back was taken.
-  const [back, setBack] = useState(false);
-  // A page pushed; a row made, in the place of its form (none: back).
-  const open = (x: string) => (setBack(false), setPath([...at, x]));
-  const made = (x?: string) => (setBack(false), setPath(x ? [...at.slice(0, -1), x] : at.slice(0, -1)));
-  const goBack = () => (setBack(true), setPath(at.slice(0, -1)));
-  // 添加电脑: its page alone; pairing is always open (kumo, 2026-12-02).
-  const addComputer = () => open(NEW_COMPUTER);
+  if (tab !== was) {
+    setWas(tab);
+    const x = lineOf(tab);
+    if (x && x !== "ir") open.set(x, true);
+  }
+  // Asked for by the route: that line scrolled to the top, as the window opens or the route changes.
+  const [root, setRoot] = useState<HTMLDivElement | null>(null);
+  useLayoutEffect(() => {
+    const x = lineOf(tab);
+    if (x) root?.querySelector(`[data-line="${x}"]`)?.scrollIntoView({ block: "start" });
+  }, [root, tab]); // eslint-disable-line react-hooks/exhaustive-deps
   const count = (n: number) => (n ? <span className="tabular-nums">{n}</span> : <span className="text-ink-3">{t("manage.none")}</span>);
-  // A line pushing its page; what that page draws asked for as it is pointed at (more).
-  const push = (x: Top, label: ReactNode, value: ReactNode, more?: () => void) => <Field key={x} label={label} onClick={() => open(x)} extra={more ? ahead(more) : undefined}>{value}</Field>;
-
-  const column = (
-    <div className="flex flex-col pb-2">
-      {/* Oneself, a card: pressed, 你. */}
-      <button type="button" onClick={() => open("me")} className="g-press mt-2 flex min-h-18 items-center gap-3 rounded-lg px-2 text-left hover:g-picked-row">
-        <Avatar src={me?.avatar} name={me?.name ?? ""} size={48} pattern={me?.id} />
-        <span className="min-w-0 flex-1">
-          <span className="block truncate text-lg font-semibold">{me?.name}</span>
-          <span className="block truncate text-xs text-ink-3">{t(me?.guest ? "guest.tag" : "settings.member")}</span>
-        </span>
-        <ChevronRight size={15} className="shrink-0 text-ink-4" />
-      </button>
-      <Block title={t("settings.looks")}>
-        <Field label={t("settings.theme")}>
-          <ThemeSwitch theme={theme} setTheme={setTheme} />
-        </Field>
-        <Field label={t("me.fun")}>
-          <Switch on={fun} onChange={setFun} label={t("me.fun")} />
-        </Field>
-        <SizeRows Row={Field} />
-        <Field label={t("me.lang")}>
-          <LangSwitch lang={lang} />
-        </Field>
-      </Block>
-      <Block title={t("settings.browser")}>
-        {push("cache", t("cache.title"), <CacheTotal />, cacheAhead)}
-        <div className="flex flex-col px-2">
-          <InstallItem />
-        </div>
-      </Block>
-      {manages && (
-        <Block title="Iridium">
-          {/* The update where there is a source to look at; else the version alone. */}
-          {update && !update.source && !update.available ? (
-            <Field label={t("settings.version")}>
-              <span className="text-xs text-ink-3 tabular-nums">{update.current}</span>
-            </Field>
-          ) : (
-            <div className="flex flex-col px-2">
-              <UpdateItem manages shown />
-            </div>
-          )}
-          <Field label={t("public.title")}>
-            <PublicLine />
-          </Field>
-          {/* While something waits on a person, its count and dot as the me key's (kumo, 2026-11-27). */}
-          {needs.length > 0 &&
-            push(
-              "requests",
-              t("manage.requests"),
-              <>
-                <span className="tabular-nums">{needs.length}</span>
-                <span className="size-2 shrink-0 rounded-full bg-need" aria-label={t("nav.needsYou")} />
-              </>,
-            )}
-          {push("computers", t("manage.computers"), count(computers.length), joinCodeAhead)}
-          {local && push("secrets", t("manage.secrets"), secrets ? count(secrets.length) : null)}
-        </Block>
-      )}
-      {manages && (
-        <Block title={t("manage.agents")}>
-          {kinds.map((x) =>
-            push(
-              agentRow(x.agent),
-              <span className="flex min-w-0 items-center gap-2">
-                <Logo agent={x.agent} size={16} />
-                <span className="truncate">{agentName(x.agent)}</span>
-              </span>,
-              <span className="truncate text-ink-3"><AgentState x={x} version={hostVersion(x.agent)} /></span>,
-              refreshHost,
-            ),
-          )}
-          {push("roles", t("manage.roles"), count(roles.length))}
-        </Block>
-      )}
-      {manages && (
-        <Block title={t("settings.connections")}>
-          {push("links", "Link", count(links.length + peers.length), sharedAhead)}
-          {push("apps", t("settings.apps"), count(apps.length))}
-          {push("members", t("manage.members"), count(logins.length))}
-        </Block>
-      )}
-      {me && (!me.local || !!me.login) && (
-        <div className="flex flex-col pt-4">
-          <SignOut local={me.local} row />
-        </div>
-      )}
-    </div>
+  // A line of the column unfolding x; what it holds asked for as it is pointed at (more).
+  const line = (x: Top, label: ReactNode, value: ReactNode, body: ReactNode, more?: () => void) => (
+    <Opens key={x} id={x} label={label} value={value} open={open.is(x)} flip={() => open.flip(x)} extra={more ? ahead(more) : undefined}>
+      {body}
+    </Opens>
   );
 
-  const page =
-    cur === "me" ? (
-      <MeDetail own={own} computers={own && !manages ? ownedBy(own.id) : []} open={open} add={own && !manages ? addComputer : undefined} />
-    ) : cur === "cache" ? (
-      <CacheDetail />
-    ) : cur === "requests" ? (
-      <RequestsDetail needs={needs} open={open} />
-    ) : cur === "computers" ? (
-      <ComputersDetail computers={computers.filter((a) => a.host || !!a.owner)} unowned={unowned} joined={data?.joined ?? []} open={open} add={addComputer} />
-    ) : cur.startsWith("agent-") ? (
-      <AgentDetail key={cur} a={cur.slice(6) as Agent} host={hostAgents?.find((x) => x.agent === cur.slice(6))} />
-    ) : cur === "roles" ? (
-      <RolesDetail kinds={kinds.filter((x) => !x.missing || roles.some((r) => r.agent === x.agent)).map((x) => x.agent)} />
-    ) : cur === "secrets" ? (
-      <SecretsDetail />
-    ) : cur === "links" ? (
-      <LinksDetail links={links} peers={peers} apps={data?.apps} open={open} />
-    ) : cur === "apps" ? (
-      <AppsDetail apps={apps} logins={(a) => appLogins(a).length} open={open} />
-    ) : cur === "members" ? (
-      <MembersDetail logins={logins} invites={invites} open={open} invite={!!me?.public} />
-    ) : cur === NEW_APP ? (
-      <NewApp done={(x) => made(x || undefined)} />
-    ) : cur === NEW_LINK ? (
-      <NewLink done={(x) => made(x || undefined)} />
-    ) : cur === NEW_INVITE ? (
-      <NewInvite done={(x) => made(x ? `i:${x}` : undefined)} />
-    ) : cur === NEW_COMPUTER ? (
-      <div className="-mx-3">
-        <AddComputer onBack={goBack} />
-      </div>
-    ) : login ? (
-      <LoginDetail key={login.id} l={login} computers={ownedBy(login.id)} open={(x) => open(`c:${x}`)} add={login.id === me?.login ? addComputer : undefined} />
-    ) : invite ? (
-      <InviteDetail key={invite.id} i={invite} gone={() => made()} />
-    ) : app ? (
-      <AppDetail key={app.id} a={app} logins={appLogins(app.id)} />
-    ) : link ? (
-      <LinkDetail key={link.id} l={link} peer={peerOf(link, data?.apps)} theirs={link.app ? appLogins(link.app).filter((x) => !isSeat(x.id) && (peerOf(link, data?.apps)?.shares?.includes(x.id) ?? true)) : []} />
-    ) : computer ? (
-      <ComputerDetail key={computer.id} a={computer} />
-    ) : need ? (
-      <NeedDetail key={need.id} c={need} />
-    ) : null;
-
-  // A press beside the window shuts it too; in the phone's layout the blank over the window is a
-  // way back while a page is pushed (file-window.tsx).
-  useWindowBack(at.length ? goBack : undefined);
   return (
     <div className="relative flex min-h-0 flex-1 flex-col">
       {/* No title at its top left (kumo, 2026-11-27); no close key and no row of keys over it
-          (kumo, 2026-12-06: a press beside it shuts it). A pushed page's back key at the left of
-          its own head, its face at the head's right (Head). */}
+          (kumo, 2026-12-06: a press beside it shuts it). */}
       <Dialog.Title className="sr-only">{t("nav.me")}</Dialog.Title>
-      <div key={at.join(" ")} className={cn("flex min-h-0 flex-1 flex-col", (at.length > 0 || back) && "g-slide")} data-dir={back ? "back" : undefined}>
-        <Inline.Provider value={at.length ? { back: goBack } : null}>
-          <div className="no-bar flex min-h-0 flex-1 flex-col overflow-y-auto px-4 pt-1 pb-6">
-            <div className="mx-auto flex w-full max-w-150 flex-1 flex-col">{at.length ? page : column}</div>
+      <div ref={setRoot} className="no-bar flex min-h-0 flex-1 flex-col overflow-y-auto px-4 pt-1 pb-6">
+        <div className="mx-auto flex w-full max-w-150 flex-col pb-2">
+          {/* Oneself, a card: pressed, 你 unfolds under it. */}
+          <div data-line="me" className="flex flex-col">
+            <button type="button" onClick={() => open.flip("me")} aria-expanded={open.is("me")} className="g-press mt-2 flex min-h-18 items-center gap-3 rounded-lg px-2 text-left hover:g-picked-row">
+              <Avatar src={me?.avatar} name={me?.name ?? ""} size={48} pattern={me?.id} />
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-lg font-semibold">{me?.name}</span>
+                <span className="block truncate text-xs text-ink-3">{t(me?.guest ? "guest.tag" : "settings.member")}</span>
+              </span>
+              <ChevronRight size={15} className={cn("shrink-0 text-ink-4 transition-transform duration-(--dur-2) ease-(--ease-out)", open.is("me") && "rotate-90")} />
+            </button>
+            <Unfold open={open.is("me")}>
+              <MeDetail own={own} computers={own && !manages ? ownedBy(own.id) : []} add={!!own && !manages} />
+            </Unfold>
           </div>
-        </Inline.Provider>
+          <Block title={t("settings.looks")}>
+            <Field label={t("settings.theme")}>
+              <ThemeSwitch theme={theme} setTheme={setTheme} />
+            </Field>
+            <Field label={t("me.fun")}>
+              <Switch on={fun} onChange={setFun} label={t("me.fun")} />
+            </Field>
+            <SizeRows Row={Field} />
+            <Field label={t("me.lang")}>
+              <LangSwitch lang={lang} />
+            </Field>
+          </Block>
+          <Block title={t("settings.browser")}>
+            {line(
+              "cache",
+              t("cache.title"),
+              <CacheTotal />,
+              <div className="flex flex-col px-2">
+                <CacheRows />
+              </div>,
+              cacheAhead,
+            )}
+            <div className="flex flex-col px-2">
+              <InstallItem />
+            </div>
+          </Block>
+          {manages && (
+            <div data-line="ir" className="flex flex-col">
+              <Block title="Iridium">
+                <div className="flex flex-col px-2">
+                  <UpdateItem manages shown />
+                </div>
+                <Field label={t("public.title")}>
+                  <PublicLine />
+                </Field>
+                {/* While something waits on a person, its count and dot as the me key's (kumo, 2026-11-27). */}
+                {needs.length > 0 &&
+                  line(
+                    "requests",
+                    t("manage.requests"),
+                    <>
+                      <span className="tabular-nums">{needs.length}</span>
+                      <span className="size-2 shrink-0 rounded-full bg-need" aria-label={t("nav.needsYou")} />
+                    </>,
+                    <RequestsList needs={needs} />,
+                  )}
+                {line("computers", t("manage.computers"), count(computers.length), <ComputersList computers={computers.filter((a) => a.host || !!a.owner)} unowned={unowned} joined={data?.joined ?? []} />, joinCodeAhead)}
+                {local && line("secrets", t("manage.secrets"), secrets ? count(secrets.length) : null, <SecretsList />)}
+              </Block>
+            </div>
+          )}
+          {manages && (
+            <Block title={t("manage.agents")}>
+              {kinds.map((x) =>
+                line(
+                  agentRow(x.agent),
+                  <span className="flex min-w-0 items-center gap-2">
+                    <Logo agent={x.agent} size={16} />
+                    <span className="truncate">{agentName(x.agent)}</span>
+                  </span>,
+                  <span className="truncate text-ink-3">
+                    <AgentState x={x} version={hostVersion(x.agent)} />
+                  </span>,
+                  <AgentDetail a={x.agent} host={hostAgents?.find((y) => y.agent === x.agent)} />,
+                  refreshHost,
+                ),
+              )}
+              {line("roles", t("manage.roles"), count(roles.length), <RolesList kinds={kinds.filter((x) => !x.missing || roles.some((r) => r.agent === x.agent)).map((x) => x.agent)} />)}
+            </Block>
+          )}
+          {manages && (
+            <Block title={t("settings.connections")}>
+              {line("links", "Link", count(links.length + peers.length), <LinksList links={links} peers={peers} apps={data?.apps} appLogins={appLogins} />, sharedAhead)}
+              {line("apps", t("settings.apps"), count(apps.length), <AppsList apps={apps} appLogins={appLogins} />)}
+              {line("members", t("manage.members"), count(logins.length), <MembersList logins={logins} invites={invites} ownedBy={ownedBy} invite={!!me?.public} />)}
+            </Block>
+          )}
+          {me && (!me.local || !!me.login) && (
+            <div className="flex flex-col pt-4">
+              <SignOut local={me.local} row />
+            </div>
+          )}
+        </div>
       </div>
-    </div>
-  );
-}
-
-/** A pushed page's way back (to the page it was opened from, else the column), drawn in its head
- *  (Head, InlineRow). null on the column. */
-const Inline = createContext<{ back: () => void } | null>(null);
-
-function BackKey({ back }: { back: () => void }) {
-  return (
-    <IconKey label={t("nav.back")} onClick={back} className="-ml-1.5 size-8 shrink-0">
-      <ChevronLeft size={17} />
-    </IconKey>
-  );
-}
-
-/** For a detail with no Head: its back key on a row of its own. */
-function InlineRow() {
-  const k = useContext(Inline);
-  if (!k) return null;
-  return (
-    <div className="flex h-12 items-center">
-      <BackKey back={k.back} />
     </div>
   );
 }
@@ -373,14 +317,13 @@ function Seen({ online, at }: { online: boolean; at: number }) {
   );
 }
 
-/** The right half's head: the name large, its figures on the same line, its keys after them, the
- *  face at its right end (kumo, 2026-12-06); on a narrow window the way back before the name. */
+/** A detail's head, under the row it unfolds from: its name where it is changed here (a plain
+ *  name the row says already), its figures, its keys, the face at its right end (kumo,
+ *  2026-12-06; pressed, it is changed). */
 function Head({ face, name, figures, keys }: { face: ReactNode; name: ReactNode; figures?: ReactNode; keys?: ReactNode }) {
-  const k = useContext(Inline);
   return (
-    <div className="flex min-h-16 items-center gap-3 pb-3">
-      {k && <BackKey back={k.back} />}
-      <span className="min-w-0 flex-1 truncate text-2xl font-semibold">{name}</span>
+    <div className="flex min-h-12 items-center gap-3 px-2 pb-1">
+      <span className="min-w-0 flex-1 truncate text-sm font-medium">{typeof name === "string" ? null : name}</span>
       {figures && <span className="flex shrink-0 items-center gap-3 text-xs text-ink-3 tabular-nums">{figures}</span>}
       {keys}
       <span className="grid shrink-0 place-items-center">{face}</span>
@@ -393,8 +336,8 @@ function Head({ face, name, figures, keys }: { face: ReactNode; name: ReactNode;
  *  under it. onClick none: nothing under it, the chevron's column empty. line undefined: one line
  *  (the + of a list). */
 // plain: no chevron, as the other rows that add one (新建, 添加电脑) have none.
-function FoldRow({ id, face, name, line, open, onClick, plain }: { id: string; face: ReactNode; name: ReactNode; line?: ReactNode; open?: boolean; onClick?: () => void; plain?: boolean }) {
-  return <ListRow depth={0} bare={!onClick} flip={`fold:${id}`} chevron={onClick && !plain ? (open ? "open" : "closed") : undefined} face icon={face} label={<span className="min-w-0 truncate">{name}</span>} sub={line === undefined ? undefined : <Line>{line}</Line>} onClick={onClick} />;
+function FoldRow({ id, face, name, line, open, onClick, plain, extra }: { id: string; face: ReactNode; name: ReactNode; line?: ReactNode; open?: boolean; onClick?: () => void; plain?: boolean; extra?: Record<string, unknown> }) {
+  return <ListRow depth={0} bare={!onClick} flip={`fold:${id}`} chevron={onClick && !plain ? (open ? "open" : "closed") : undefined} face icon={face} label={<span className="min-w-0 truncate">{name}</span>} sub={line === undefined ? undefined : <Line>{line}</Line>} onClick={onClick} extra={extra} />;
 }
 
 /** A block of fields: apart from the next by its room alone, no line between (kumo, 2026-12-05). */
@@ -422,7 +365,6 @@ function NeedDetail({ c }: { c: Need }) {
   if (c.kind === "app_join") return <PairDetail c={c} />;
   return (
     <div className="@container pt-2">
-      <InlineRow />
       <ConfirmCard c={c} at="terminals" />
     </div>
   );
@@ -497,36 +439,24 @@ const NEW_ROLE_HERE = "\u0000new";
 // --- the rows' details ---
 
 /** 你: one's own login as a member's detail draws it (its face and name changed there, its
- *  devices, passkeys, authenticator, GitHub; a guest's, its computers too); none known yet, its
- *  face and name. */
-function MeDetail({ own, computers, open, add }: { own?: Login; computers: App[]; open: (id: string) => void; add?: () => void }) {
+ *  devices, passkeys, authenticator, GitHub; a guest's, its computers and 添加电脑 too); none
+ *  known yet, its face and name. */
+function MeDetail({ own, computers, add }: { own?: Login; computers: App[]; add: boolean }) {
   const me = useMe().data ?? NO_ME;
-  if (own) return <LoginDetail key={own.id} l={own} computers={computers} open={(id) => open(`c:${id}`)} add={add} />;
+  if (own) return <LoginDetail key={own.id} l={own} computers={computers} add={add} />;
   return <Head face={<Avatar src={me.avatar} name={me.name} size={40} pattern={me.id} />} name={me.name} />;
 }
 
-/** 缓存: what this device keeps of this Iridium, each kind let go on its own (device/page.tsx). */
-function CacheDetail() {
+/** 请求: what waits on a person, a row each; pressed, its detail unfolds. */
+function RequestsList({ needs }: { needs: Need[] }) {
+  const open = useOpen();
   return (
     <div className="flex flex-col">
-      <Head face={<Mark of="cache" size={40} />} name={t("cache.title")} />
-      <div className="flex flex-col px-2">
-        <CacheRows />
-      </div>
-    </div>
-  );
-}
-
-/** 请求: what waits on a person, a row each; pressed, its detail. */
-function RequestsDetail({ needs, open }: { needs: Need[]; open: (x: string) => void }) {
-  return (
-    <div className="flex flex-col">
-      <Head face={<Mark of="requests" size={40} />} name={t("manage.requests")} />
-      <Block>
-        {needs.map((c) => (
-          <ItemRow key={c.id} id={`q:${c.id}`} face={<NeedFace c={c} size={FACE} />} name={<span className="truncate">{confirmTitle(c)}</span>} line={isPair(c) && c.code ? t("confirm.pairCode", { code: c.code }) : confirmName(c)} onClick={() => open(`q:${c.id}`)} />
-        ))}
-      </Block>
+      {needs.map((c) => (
+        <FoldItem key={c.id} id={`q:${c.id}`} face={<NeedFace c={c} size={FACE} />} name={confirmTitle(c)} line={isPair(c) && c.code ? t("confirm.pairCode", { code: c.code }) : confirmName(c)} open={open.is(c.id)} flip={() => open.flip(c.id)}>
+          <NeedDetail c={c} />
+        </FoldItem>
+      ))}
     </div>
   );
 }
@@ -534,24 +464,30 @@ function RequestsDetail({ needs, open }: { needs: Need[]; open: (x: string) => v
 /** 电脑: Iridium's own and each person's (kumo, 2026-12-02), 添加电脑, the Iridiums this one is a
  *  computer of, and those of nobody (paired before computers were a person's: 归属 and removal in
  *  their detail). */
-function ComputersDetail({ computers, unowned, joined, open, add }: { computers: App[]; unowned: App[]; joined: Joined[]; open: (x: string) => void; add: () => void }) {
-  // 添加电脑's line has a join code in it: asked for ahead of that page.
-  const codeAhead = useAhead(joinCodeAhead, []);
-  const to = (id: string) => open(`c:${id}`);
+function ComputersList({ computers, unowned, joined }: { computers: App[]; unowned: App[]; joined: Joined[] }) {
   return (
     <div className="flex flex-col">
-      <Head face={<Mark of="computers" size={40} />} name={t("manage.computers")} />
-      <Block>
-        <ComputerRows computers={computers} open={to} owners />
-        <AddItemRow id="computer-add" label={t("manage.addComputer")} onClick={add} extra={codeAhead} />
-      </Block>
+      <ComputerRows computers={computers} owners />
+      <AddComputerFold id="computer-add" />
       <JoinedRows list={joined} />
       {unowned.length > 0 && (
         <Block title={t("manage.unowned")}>
-          <ComputerRows computers={unowned} open={to} />
+          <ComputerRows computers={unowned} />
         </Block>
       )}
     </div>
+  );
+}
+
+/** 添加电脑: its line; pressed, the join commands unfold under it (pairing is always open, kumo
+ *  2026-12-02), its code asked for as it is pointed at. */
+function AddComputerFold({ id }: { id: string }) {
+  const [open, setOpen] = useState(false);
+  const codeAhead = useAhead(joinCodeAhead, []);
+  return (
+    <AddFold id={id} label={t("manage.addComputer")} open={open} flip={() => setOpen(!open)} extra={codeAhead}>
+      <AddComputer />
+    </AddFold>
   );
 }
 
@@ -591,9 +527,7 @@ function AgentDetail({ a, host }: { a: Agent; host?: ExecAgent }) {
   useEffect(() => void refresh(), [a]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <div className="flex flex-col">
-      <Head face={<AgentFace a={a} size={40} />} name={agentName(a)} figures={host?.version ? <span>{host.version}</span> : undefined} />
       <Block>
-        <Field label={t("manage.state")}>{info?.missing ? <span className="text-ink-3">{t("home.notInstalled")}</span> : t("home.installed")}</Field>
         {me?.local && s && info && info.modes.length > 1 && (
           <Field label={t("manage.approval")}>
             <span className="no-bar -my-1 min-w-0 overflow-x-auto overflow-y-hidden py-1 [&_button]:whitespace-nowrap">
@@ -623,12 +557,11 @@ function AgentDetail({ a, host }: { a: Agent; host?: ExecAgent }) {
 
 /** 角色 (kumo, 2026-12-07: a row of its own): a block a kind of agent, its roles (each unfolding
  *  what it is) and the line making a new one of it. kinds: those installed, or with roles. */
-function RolesDetail({ kinds }: { kinds: Agent[] }) {
+function RolesList({ kinds }: { kinds: Agent[] }) {
   const roles = useRoles();
   const [role, setRole] = useState("");
   return (
     <div className="flex flex-col">
-      <Head face={<Mark of="roles" size={40} />} name={t("manage.roles")} />
       {kinds.map((a) => {
         const fresh = `${NEW_ROLE_HERE}:${a}`;
         return (
@@ -658,11 +591,10 @@ function RolesDetail({ kinds }: { kinds: Agent[] }) {
 
 /** 凭据 (docs/api.md "身份": this machine's own way in alone): what waits on top, then each, a
  *  line making a new one. */
-function SecretsDetail() {
+function SecretsList() {
   const [adding, setAdding] = useState(false);
   return (
     <div className="flex flex-col">
-      <Head face={<Mark of="secrets" size={40} />} name={t("manage.secrets")} />
       <div className="flex flex-col gap-2 py-2">
         <SecretsPane adding={adding} done={() => setAdding(false)} />
         {!adding && (
@@ -677,54 +609,73 @@ function SecretsDetail() {
 }
 
 /** Link: the other Iridiums linked here, a row each, then the line making one. */
-function LinksDetail({ links, peers, apps, open }: { links: ServerLink[]; peers: App[]; apps?: App[]; open: (x: string) => void }) {
+function LinksList({ links, peers, apps, appLogins }: { links: ServerLink[]; peers: App[]; apps?: App[]; appLogins: (id: string) => Login[] }) {
+  const open = useOpen();
   return (
     <div className="flex flex-col">
-      <Head face={<Mark of="links" size={40} />} name="Link" />
-      <Block>
-        {links.map((l) => (
-          <ItemRow key={l.id} id={`k:${l.id}`} face={<PeerFace src={peerOf(l, apps)?.avatar} size={FACE} />} name={<span className="truncate">{l.name}</span>} line={<LinkState l={l} />} onClick={() => open(`k:${l.id}`)} extra={ahead(sharedAhead)} />
-        ))}
-        {peers.map((a) => (
-          <ItemRow key={a.id} id={`p:${a.id}`} face={<PeerFace src={a.avatar} size={FACE} />} name={<span className="truncate">{a.name}</span>} line={<Seen online={a.online} at={a.lastSeenAt || a.createdAt || 0} />} onClick={() => open(`p:${a.id}`)} extra={ahead(sharedAhead)} />
-        ))}
-        <AddItemRow id="link-new" label={t("manage.new")} onClick={() => open(NEW_LINK)} />
-      </Block>
+      {links.map((l) => {
+        const peer = peerOf(l, apps);
+        return (
+          <FoldItem key={l.id} id={`k:${l.id}`} face={<PeerFace src={peer?.avatar} size={FACE} />} name={l.name} line={<LinkState l={l} />} open={open.is(l.id)} flip={() => open.flip(l.id)} extra={ahead(sharedAhead)}>
+            <LinkDetail l={l} peer={peer} theirs={l.app ? appLogins(l.app).filter((x) => !isSeat(x.id) && (peer?.shares?.includes(x.id) ?? true)) : []} />
+          </FoldItem>
+        );
+      })}
+      {peers.map((a) => (
+        <FoldItem key={a.id} id={`p:${a.id}`} face={<PeerFace src={a.avatar} size={FACE} />} name={a.name} line={<Seen online={a.online} at={a.lastSeenAt || a.createdAt || 0} />} open={open.is(a.id)} flip={() => open.flip(a.id)} extra={ahead(sharedAhead)}>
+          <AppDetail a={a} logins={appLogins(a.id)} />
+        </FoldItem>
+      ))}
+      <AddFold id="link-new" label={t("manage.new")} open={open.is("new")} flip={() => open.flip("new")}>
+        <NewLink key={String(open.is("new"))} done={(made) => (open.set("new", false), made && open.set(made.slice(2), true))} />
+      </AddFold>
     </div>
   );
 }
 
 /** 应用: the Satori Bots, a row each, then the line making one (kumo, 2026-12-02: a Bot connecting
- *  by Satori, its TOKEN filled in there). logins: how many logins an app has. */
-function AppsDetail({ apps, logins, open }: { apps: App[]; logins: (id: string) => number; open: (x: string) => void }) {
+ *  by Satori, its TOKEN filled in there). */
+function AppsList({ apps, appLogins }: { apps: App[]; appLogins: (id: string) => Login[] }) {
+  const open = useOpen();
   return (
     <div className="flex flex-col">
-      <Head face={<Mark of="apps" size={40} />} name={t("settings.apps")} />
-      <Block>
-        {apps.map((a) => {
-          const n = logins(a.id);
-          return <ItemRow key={a.id} id={`p:${a.id}`} face={<Avatar src={a.avatar} name={a.name} size={FACE} />} name={<span className="truncate">{a.name}</span>} line={n > 1 ? t("apps.loginCount", { n }) : <Seen online={a.online} at={a.lastSeenAt || a.createdAt || 0} />} onClick={() => open(`p:${a.id}`)} />;
-        })}
-        <AddItemRow id="app-new" label={t("manage.new")} onClick={() => open(NEW_APP)} />
-      </Block>
+      {apps.map((a) => {
+        const n = appLogins(a.id).length;
+        return (
+          <FoldItem key={a.id} id={`p:${a.id}`} face={<Avatar src={a.avatar} name={a.name} size={FACE} />} name={a.name} line={n > 1 ? t("apps.loginCount", { n }) : <Seen online={a.online} at={a.lastSeenAt || a.createdAt || 0} />} open={open.is(a.id)} flip={() => open.flip(a.id)}>
+            <AppDetail a={a} logins={appLogins(a.id)} />
+          </FoldItem>
+        );
+      })}
+      <AddFold id="app-new" label={t("manage.new")} open={open.is("new")} flip={() => open.flip("new")}>
+        <NewApp key={String(open.is("new"))} done={(made) => (open.set("new", false), made && open.set(made.slice(2), true))} />
+      </AddFold>
     </div>
   );
 }
 
-/** 成员: the web logins, the invites not used yet, then 邀请 (where there is a public address). */
-function MembersDetail({ logins, invites, open, invite }: { logins: Login[]; invites: PendingInvite[]; open: (x: string) => void; invite: boolean }) {
+/** 成员: the web logins (each unfolding its detail, its computers in it), the invites not used
+ *  yet, then 邀请 (where there is a public address). */
+function MembersList({ logins, invites, ownedBy, invite }: { logins: Login[]; invites: PendingInvite[]; ownedBy: (id: string) => App[]; invite: boolean }) {
+  const me = useMe().data;
+  const open = useOpen();
   return (
     <div className="flex flex-col">
-      <Head face={<Mark of="members" size={40} />} name={t("manage.members")} />
-      <Block>
-        {logins.map((l) => (
-          <ItemRow key={l.id} id={`l:${l.id}`} face={<Avatar src={l.avatar} name={l.name} size={FACE} />} name={<span className="truncate">{l.name}</span>} line={<><Seen online={l.online} at={l.lastSeenAt || l.createdAt || 0} />{l.guest && <span>{t("guest.tag")}</span>}{!l.approvedAt && <span>{t("apps.pending")}</span>}</>} onClick={() => open(`l:${l.id}`)} />
-        ))}
-        {invites.map((i) => (
-          <ItemRow key={i.id} id={`i:${i.id}`} face={<Pending size={FACE} />} name={<span className="truncate text-ink-3">{i.setup ? t("term.setup") : i.name || t("manage.unusedInvite")}</span>} line={i.expiresAt ? t("term.until", { time: clock(i.expiresAt) }) : ""} onClick={() => open(`i:${i.id}`)} />
-        ))}
-        {invite && <AddItemRow id="invite-new" label={t("manage.invite")} onClick={() => open(NEW_INVITE)} />}
-      </Block>
+      {logins.map((l) => (
+        <FoldItem key={l.id} id={`l:${l.id}`} face={<Avatar src={l.avatar} name={l.name} size={FACE} />} name={l.name} line={<><Seen online={l.online} at={l.lastSeenAt || l.createdAt || 0} />{l.guest && <span>{t("guest.tag")}</span>}{!l.approvedAt && <span>{t("apps.pending")}</span>}</>} open={open.is(l.id)} flip={() => open.flip(l.id)}>
+          <LoginDetail l={l} computers={ownedBy(l.id)} add={l.id === me?.login} />
+        </FoldItem>
+      ))}
+      {invites.map((i) => (
+        <FoldItem key={i.id} id={`i:${i.id}`} face={<Pending size={FACE} />} name={<span className="text-ink-3">{i.setup ? t("term.setup") : i.name || t("manage.unusedInvite")}</span>} line={i.expiresAt ? t("term.until", { time: clock(i.expiresAt) }) : ""} open={open.is(i.id)} flip={() => open.flip(i.id)}>
+          <InviteDetail i={i} gone={() => open.set(i.id, false)} />
+        </FoldItem>
+      ))}
+      {invite && (
+        <AddFold id="invite-new" label={t("manage.invite")} open={open.is("new")} flip={() => open.flip("new")}>
+          <NewInvite key={String(open.is("new"))} done={(made) => (open.set("new", false), made && open.set(made, true))} />
+        </AddFold>
+      )}
     </div>
   );
 }
@@ -928,7 +879,8 @@ function InviteLink({ id }: { id: string }) {
   );
 }
 
-export function LoginDetail({ l, computers = [], open: openComputer = () => {}, add }: { l: Login; computers?: App[]; open?: (id: string) => void; add?: () => void }) {
+/** add: one's own, 添加电脑 at the foot of its computers. */
+export function LoginDetail({ l, computers = [], add }: { l: Login; computers?: App[]; add?: boolean }) {
   const qc = useQueryClient();
   const me = useMe().data;
   // Not a guest: anyone's, all of it. A guest sees its own alone (ManagePage): no 访客模式 to
@@ -936,7 +888,6 @@ export function LoginDetail({ l, computers = [], open: openComputer = () => {}, 
   const full = managesApps(me);
   const gh = useQuery(githubQ).data?.bindings.find((b) => b.member === l.id);
   // 添加电脑's line has a join code in it: asked for ahead of that page.
-  const codeAhead = useAhead(add ? joinCodeAhead : undefined, []);
   const [open, setOpen] = useState<"" | "passkeys" | "github" | "devices" | "auth">("");
   const flip = (x: "passkeys" | "github" | "devices" | "auth") => setOpen((o) => (o === x ? "" : x));
   useQuery({ ...passkeysQ(l.id), enabled: !!me?.public }); // asked ahead: it unfolds whole
@@ -1029,8 +980,8 @@ export function LoginDetail({ l, computers = [], open: openComputer = () => {}, 
       {/* Its computers (kumo, 2026-12-02), each opening its detail; one's own ends in 添加电脑. */}
       {(computers.length > 0 || add) && (
         <Block title={t("manage.computers")}>
-          <ComputerRows computers={computers} open={openComputer} />
-          {add && <AddItemRow id={`computer-add:${l.id}`} label={t("manage.addComputer")} onClick={add} extra={codeAhead} />}
+          <ComputerRows computers={computers} />
+          {add && <AddComputerFold id={`computer-add:${l.id}`} />}
         </Block>
       )}
       {/* Its removal at its foot, never one's own (kumo, 2026-12-03: a trash key by the name was
@@ -1501,17 +1452,19 @@ const osName = (m?: Computer) => (m?.os ? (systems[m.os] ?? m.os) : "");
 
 /** Computers as rows of a detail (a person's, Iridium's): face, name, online or last seen and the
  *  system, no version (docs/前端设计规范.md "电脑列表"); pressed, its detail. */
-function ComputerRows({ computers, open, owners }: { computers: App[]; open: (id: string) => void; owners?: boolean }) {
-  return computers.map((a) => <ComputerRow key={a.id} a={a} open={open} owner={owners} />);
+function ComputerRows({ computers, owners }: { computers: App[]; owners?: boolean }) {
+  const open = useOpen();
+  return computers.map((a) => <ComputerRow key={a.id} a={a} open={open.is(a.id)} flip={() => open.flip(a.id)} owner={owners} />);
 }
 
-/** A computer's row. Iridium's: pointed at or pressed, its quota read again for its detail
- *  (useRefreshQuota). owner: whose it is in its line (the 电脑 row's list, everyone's). */
-function ComputerRow({ a, open, owner }: { a: App; open: (id: string) => void; owner?: boolean }) {
+/** A computer's row; pressed, its detail unfolds under it. Iridium's: pointed at or pressed, its
+ *  quota read again for its detail (useRefreshQuota). owner: whose it is in its line (the 电脑
+ *  line's list, everyone's). */
+function ComputerRow({ a, open, flip, owner }: { a: App; open: boolean; flip: () => void; owner?: boolean }) {
   const refreshQuota = useRefreshQuota(a.computer?.agents);
   const refresh = () => a.host && refreshQuota();
   return (
-    <ItemRow
+    <FoldItem
       id={`computer:${a.id}`}
       face={<ComputerFace a={a} size={FACE} />}
       name={<span className="truncate">{a.host ? "Iridium" : a.name}</span>}
@@ -1522,9 +1475,12 @@ function ComputerRow({ a, open, owner }: { a: App; open: (id: string) => void; o
           {owner && a.owner && <span>{a.owner.name}</span>}
         </>
       }
-      onClick={() => open(a.id)}
+      open={open}
+      flip={flip}
       extra={ahead(refresh)}
-    />
+    >
+      <ComputerDetail a={a} />
+    </FoldItem>
   );
 }
 

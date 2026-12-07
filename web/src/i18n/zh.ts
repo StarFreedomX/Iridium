@@ -1155,7 +1155,6 @@ export const zh = {
   "manage.off": "关",
   "manage.minutes": "{n} 分钟",
   "manage.hours": "{n} 小时",
-  "manage.state": "状态",
   "manage.idle": "空闲停止",
   "manage.computerCount": "{n} 台电脑",
   "manage.approval": "审批",

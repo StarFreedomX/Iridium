@@ -123,7 +123,8 @@ export const joinCodeAhead = () => void queryClient.prefetchQuery(joinCodeQ);
  *  pairing card). Two lines, each with its copy key in its title's row, one line high, scrolled
  *  sideways (to its end at first): for a computer without ir (the install script, then ir) and
  *  for one with it. What that computer may do is set on its own detail afterwards. */
-export function AddComputer({ onBack }: { onBack: () => void }) {
+/** onBack none: drawn in place (the settings' 添加电脑 unfolding), no page of its own. */
+export function AddComputer({ onBack }: { onBack?: () => void }) {
   const qc = useQueryClient();
   const [os, setOs] = useState<JoinOS>(
     /Win/.test(navigator.platform) ? "win" : "unix",
@@ -145,12 +146,8 @@ export function AddComputer({ onBack }: { onBack: () => void }) {
   });
   const line = installLine(os, at, joinArgs(at, code, proxy), proxy);
   const has = irLine(os, at, code, proxy);
-  return (
-    <Page
-      title={t("apps.addComputer")}
-      onBack={onBack}
-      backLabel={t("settings.terminals")}
-    >
+  const body = (
+    <>
       <Segmented
         label={t("apps.system")}
         value={os}
@@ -168,6 +165,12 @@ export function AddComputer({ onBack }: { onBack: () => void }) {
       <Group title={t("apps.joinHasIr")} action={<CopyKey text={has} />}>
         <Line text={has} lang={os === "win" ? "powershell" : "sh"} />
       </Group>
+    </>
+  );
+  if (!onBack) return <div className="flex flex-col gap-5 px-2 pt-1 pb-2">{body}</div>;
+  return (
+    <Page title={t("apps.addComputer")} onBack={onBack} backLabel={t("settings.terminals")}>
+      {body}
     </Page>
   );
 }

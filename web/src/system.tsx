@@ -50,9 +50,9 @@ export function InstallItem() {
  *  never looks or downloads by itself (kumo, 2026-11-26): each time the settings open, for those
  *  who manage where there is a source, the page looks once (not again while a look runs; a failure
  *  quiet, the row says it). */
-// newerOnly: only while a newer release is known to be out, and no look of its own (the small
-// panel, kumo 2026-12-07: whole as it opens; the window's Iridium looks).
-export function UpdateItem({ manages, shown, newerOnly }: { manages: boolean; shown: boolean; newerOnly?: boolean }) {
+// With no source to look at, one who manages sees the version alone (the small panel, the
+// settings' Iridium: kumo 2026-12-07, a row always there for one who manages).
+export function UpdateItem({ manages, shown }: { manages: boolean; shown: boolean }) {
   const lang = useLang();
   const u = useUpdate().data;
   const [busy, setBusy] = useState(false);
@@ -71,7 +71,7 @@ export function UpdateItem({ manages, shown, newerOnly }: { manages: boolean; sh
   };
   // Each opening looks once, as soon as it is known there is a source; one already running (another
   // page's, an update's) is this opening's. Put away, the next opening looks again.
-  const may = shown && manages && !!u?.source && !newerOnly;
+  const may = shown && manages && !!u?.source;
   const looked = useRef(false);
   useEffect(() => {
     if (!shown) looked.current = false;
@@ -84,7 +84,12 @@ export function UpdateItem({ manages, shown, newerOnly }: { manages: boolean; sh
   // Kept while the daemon restarts (available is off by then): the row does not change back as the
   // new build loads.
   const newer = u.available || u.phase === "restarting";
-  if ((newerOnly || !(manages && u.source)) && !newer) return null;
+  if (!(manages && u.source) && !newer)
+    return manages ? (
+      <Item label={t("settings.version")}>
+        <span className="text-xs text-ink-3 tabular-nums">{u.current}</span>
+      </Item>
+    ) : null;
   const pct = u.phase === "downloading" && u.size ? Math.min(99, Math.floor(((u.got ?? 0) * 100) / u.size)) : null;
   const spin = busy || working;
   const failed = u.phase === "failed" && u.error;

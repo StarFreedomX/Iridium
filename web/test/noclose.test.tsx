@@ -149,14 +149,13 @@ const HAD: [unknown[], unknown][] = [
   [["quota"], []],
 ];
 
-describe("设置 in the phone's layout (kumo, 2026-12-07: one column, its lines pushing pages)", () => {
+describe("设置 in the phone's layout (kumo, 2026-12-07: one column, its lines unfolding in place)", () => {
   beforeEach(() => (layout(true), had()));
 
   /** A line of the column, by its name. */
   const line = (name: string) => [...document.querySelectorAll<HTMLElement>("button")].find((b) => b.textContent?.startsWith(name));
-  const key = () => document.querySelector<HTMLElement>(`[aria-label="${t("nav.back")}"]:not([data-window-top])`);
 
-  test("the column at its top; a page's back key and the blank over the window go back, then the blank shuts it", async () => {
+  test("a line unfolds under itself and folds again, no page and no back key; the blank over the window shuts it", async () => {
     const shut = vi.fn();
     draw(
       <Window shut={shut}>
@@ -165,27 +164,33 @@ describe("设置 in the phone's layout (kumo, 2026-12-07: one column, its lines 
     );
     await flush();
     expect(anyClose()).toBe(false);
-    expect(key()).toBeNull();
-    // With the column, the band shuts.
     expect(band()?.getAttribute("aria-label")).toBe(t("nav.close"));
-    const computers = () => line(t("manage.computers"));
-    expect(computers()).toBeTruthy();
-    await act(async () => computers()!.click());
+    const computers = () => line(t("manage.computers"))!;
+    expect(computers().getAttribute("aria-expanded")).toBe("false");
+    await act(async () => computers().click());
     await flush();
-    // A page: the column gone, the band the way back, and a back key of its own (kumo, 2026-12-06).
-    expect(line(t("me.fun"))).toBeUndefined();
-    expect(band()?.getAttribute("aria-label")).toBe(t("nav.back"));
-    expect(key()).not.toBeNull();
-    await press(key()!);
-    expect(computers()).toBeTruthy();
-    await act(async () => computers()!.click());
-    await flush();
-    await press(band()!);
-    expect(shut).not.toHaveBeenCalled();
-    expect(computers()).toBeTruthy();
+    expect(computers().getAttribute("aria-expanded")).toBe("true");
+    expect(popup()!.textContent ?? "").toContain(t("manage.addComputer"));
+    // The column stays: 外观 still there, no way back to take.
+    expect(popup()!.querySelector(`[role="switch"][aria-label="${t("me.fun")}"]`)).not.toBeNull();
+    expect(document.querySelector(`[aria-label="${t("nav.back")}"]:not([data-window-top])`)).toBeNull();
     expect(band()?.getAttribute("aria-label")).toBe(t("nav.close"));
+    await act(async () => computers().click());
+    await flush();
+    expect(computers().getAttribute("aria-expanded")).toBe("false");
     await press(band()!);
     expect(shut).toHaveBeenCalledTimes(1);
+  });
+
+  test("asked for by its address: that line unfolded", async () => {
+    draw(
+      <Window shut={() => {}}>
+        <SettingsWindow tab="members" theme="auto" setTheme={() => {}} />
+      </Window>,
+    );
+    await flush();
+    expect(line(t("manage.members"))!.getAttribute("aria-expanded")).toBe("true");
+    expect(line(t("manage.computers"))!.getAttribute("aria-expanded")).toBe("false");
   });
 
   test("外观 changed in its lines, 公网访问 read only, 退出登录 at the foot; no ×", async () => {
@@ -202,17 +207,6 @@ describe("设置 in the phone's layout (kumo, 2026-12-07: one column, its lines 
     expect(popup()!.querySelector(`[aria-label="${t("me.sizeUp")} · ${t("me.sizeStandard")}"]`)).not.toBeNull();
     expect(popup()!.querySelector(`[role="switch"][aria-label="${t("me.fun")}"]`)).not.toBeNull();
     expect(line(t("me.logout"))).toBeTruthy();
-  });
-
-  test("asked for by its address: pushed to that page", async () => {
-    draw(
-      <Window shut={() => {}}>
-        <SettingsWindow tab="members" theme="auto" setTheme={() => {}} />
-      </Window>,
-    );
-    await flush();
-    expect(key()).not.toBeNull();
-    expect(line(t("me.fun"))).toBeUndefined();
   });
 });
 

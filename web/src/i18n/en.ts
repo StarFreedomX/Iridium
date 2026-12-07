@@ -1155,7 +1155,6 @@ export const en: Dict = {
   "manage.off": "Off",
   "manage.minutes": "{n} min",
   "manage.hours": "{n} h",
-  "manage.state": "State",
   "manage.idle": "Stop when idle",
   "manage.computerCount": "{n} computers",
   "manage.approval": "Approval",
