@@ -75,6 +75,10 @@ type Peer interface {
 	// SharedFile is file link ref (ir:<ref>) that channel id's messages name, read whole (at most
 	// MaxFile): session.ErrNotFound unless id is shared with it and a message there names ref.
 	SharedFile(ctx context.Context, id, ref string) (api.FileRef, []byte, error)
+	// SayShared says say in channel id, shared with it, as one of its people or agents:
+	// session.ErrNotFound unless id is shared with it; an agent behind is refused in the answer
+	// (SharedSaid.Behind), not by an error.
+	SayShared(ctx context.Context, id string, say api.SharedSay) (api.SharedSaid, error)
 }
 
 var (
@@ -91,7 +95,7 @@ func Methods() []string {
 			out = append(out, n)
 		}
 	}
-	return append(out, "Open", "Close", "Choices", "Shared", "ReadShared", "SharedFile")
+	return append(out, "Open", "Close", "Choices", "Shared", "ReadShared", "SharedFile", "SayShared")
 }
 
 // Feed is the notices of this Iridium's sessions, for each connection that watches some.
@@ -288,6 +292,18 @@ func answer(ctx context.Context, local Sessions, p Peer, m Msg) ([]json.RawMessa
 		fb, _ := json.Marshal(f)
 		bb, _ := json.Marshal(b)
 		return []json.RawMessage{fb, bb}, nil
+	case "SayShared":
+		var id string
+		var say api.SharedSay
+		if len(m.A) != 2 || json.Unmarshal(m.A[0], &id) != nil || json.Unmarshal(m.A[1], &say) != nil || id == "" {
+			return nil, fmt.Errorf("%w: SayShared takes a channel and what is said", session.ErrBadRequest)
+		}
+		said, err := p.SayShared(ctx, id, say)
+		if err != nil {
+			return nil, err
+		}
+		b, _ := json.Marshal(said)
+		return []json.RawMessage{b}, nil
 	case "Close":
 		var id string
 		if len(m.A) != 1 || json.Unmarshal(m.A[0], &id) != nil {

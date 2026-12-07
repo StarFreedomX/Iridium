@@ -376,6 +376,24 @@ func (b satoriBackend) Post(ctx context.Context, c satori.Caller, id, text strin
 	return s.sendAs(ctx, cl, from, id, req)
 }
 
+// SayShared: message.create in "<node>/<channel>", a channel another Iridium shares with this
+// one, by one who reads it (sharedReader), as POST internal/shared/{node}/{id} says it (sayAt).
+// An agent behind is refused (409 behind), told what it missed, which it has read then.
+func (b satoriBackend) SayShared(ctx context.Context, c satori.Caller, node, ch, text string, quote int64) (satori.SendResult, error) {
+	cl := callerAs(c)
+	if !b.s.manager(cl) {
+		return satori.SendResult{}, &access.Denied{Reason: errSharedReader.Error()}
+	}
+	said, err := b.s.sayAt(ctx, cl, node, ch, api.SharedSend{Text: text, Quote: quote})
+	if err != nil {
+		return satori.SendResult{}, err
+	}
+	if said.Behind {
+		return satori.SendResult{}, &relay.BehindError{Text: behindText(said.Missed) + "\n" + sharedLines(said.Missed)}
+	}
+	return satori.SendResult{Seq: said.Seq, Said: true, Unseen: sharedLines(said.Missed)}, nil
+}
+
 func (b satoriBackend) Answer(ctx context.Context, c satori.Caller, a api.CardAnswer) error {
 	rest, _ := strings.CutPrefix(a.Card, "ask:")
 	id, request, _ := strings.Cut(rest, ":")
@@ -481,6 +499,8 @@ func (b satoriBackend) Fault(err error) (int, string) {
 	switch {
 	case errors.As(err, new(*relay.BehindError)):
 		return http.StatusConflict, "behind" // an agent's ir, before it read the channel
+	case errors.Is(err, errNoNode):
+		return http.StatusUnprocessableEntity, "no_such_node"
 	case errors.Is(err, relay.ErrNoMention):
 		return http.StatusUnprocessableEntity, "no_such_member" // an agent's <at> of no one
 	case errors.Is(err, session.ErrNotFound):

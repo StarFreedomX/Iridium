@@ -71,7 +71,7 @@ type Link struct {
 	// keeps it.
 	Named bool `json:"named,omitempty"`
 	// Groups: the folder groups shared with B (docs/link.md "共享"): B may list the channels in
-	// them and read them, nothing more; none at first. Held to here (the server's linkPeer).
+	// them, read them and speak in them, nothing more; none at first. Held to here (the server's linkPeer).
 	Groups []int64 `json:"groups,omitempty"`
 }
 

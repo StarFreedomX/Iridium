@@ -144,6 +144,17 @@ func (p peer) SharedFile(ctx context.Context, id, ref string) (api.FileRef, []by
 	return api.FileRef{Ref: ref, Name: "a.png"}, []byte("png"), nil
 }
 
+// An agent that has read nothing is behind; anyone else's words are message 11.
+func (p peer) SayShared(ctx context.Context, id string, say api.SharedSay) (api.SharedSaid, error) {
+	if id != "c1" {
+		return api.SharedSaid{}, session.ErrNotFound
+	}
+	if say.Agent != "" && say.Seen == 0 {
+		return api.SharedSaid{Behind: true, Missed: []api.SharedMessage{{Seq: 10, Who: "Ann", Text: "hi"}}}, nil
+	}
+	return api.SharedSaid{Seq: 11}, nil
+}
+
 func TestRemote(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -239,6 +250,15 @@ func TestRemote(t *testing.T) {
 	if _, _, err := rm.SharedFile(ctx, "c1", "bbbbbbbbbb"); !errors.Is(err, session.ErrNotFound) {
 		t.Fatalf("shared file not named: %v", err)
 	}
+	if said, err := rm.SayShared(ctx, "c1", api.SharedSay{Text: "yo", Who: "Bo", Login: "bo"}); err != nil || said.Seq != 11 {
+		t.Fatalf("say shared: %+v %v", said, err)
+	}
+	if said, err := rm.SayShared(ctx, "c1", api.SharedSay{Text: "yo", Login: "agent:x", Agent: api.AgentClaude}); err != nil || !said.Behind || len(said.Missed) != 1 {
+		t.Fatalf("say shared, behind: %+v %v", said, err)
+	}
+	if _, err := rm.SayShared(ctx, "s1", api.SharedSay{Text: "yo"}); !errors.Is(err, session.ErrNotFound) {
+		t.Fatalf("say not shared: %v", err)
+	}
 	// Errors are of their kind again.
 	if err := r.Interrupt(ctx, id); !access.IsDenied(err) {
 		t.Fatalf("denied: %v", err)
@@ -311,7 +331,7 @@ func TestRemote(t *testing.T) {
 // Every method of Sessions crosses: the reflection finds it, and the list A says has it.
 func TestMethods(t *testing.T) {
 	ms := Methods()
-	for _, m := range []string{"State", "SendAs", "AnswerCard", "SetUltracode", "Open", "Close", "Choices", "Shared", "ReadShared", "SharedFile"} {
+	for _, m := range []string{"State", "SendAs", "AnswerCard", "SetUltracode", "Open", "Close", "Choices", "Shared", "ReadShared", "SharedFile", "SayShared"} {
 		found := false
 		for _, x := range ms {
 			found = found || x == m

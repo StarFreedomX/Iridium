@@ -358,6 +358,13 @@ func (r *Remote) SharedFile(ctx context.Context, id, ref string) (f api.FileRef,
 	return
 }
 
+// SayShared says say in channel id there, shared with this one.
+func (r *Remote) SayShared(ctx context.Context, id string, say api.SharedSay) (api.SharedSaid, error) {
+	var said api.SharedSaid
+	err := r.call(ctx, "SayShared", []any{&said}, id, say)
+	return said, err
+}
+
 // The calls of Sessions, each made there.
 
 func (r *Remote) State(id string) (*api.SessionState, error) {

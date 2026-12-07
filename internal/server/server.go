@@ -74,6 +74,9 @@ type Server struct {
 	farNamed   sync.Map // a far session's id → its name as last said (linksessions.go)
 	faceTakes  sync.Map // a caller at another Iridium whose face is being taken from it (usagewho.go)
 	farPending farPending
+
+	// sharedRead: how far this one's agents read the channels other Iridiums share (linkshared.go).
+	sharedRead sharedRead
 	hub        *hub.Hub
 
 	turns  origins    // whose turn each session runs (origin.go)

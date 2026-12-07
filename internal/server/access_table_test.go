@@ -269,6 +269,7 @@ var accessTable = map[string]accessRow{
 	"GET internal/shared/{node}/{id}":                   {who: "HT"}, // as GET internal/shared; a 422 of its own: no such node
 	"GET internal/shared/{node}/{id}/files/{ref}":       {who: "HT"}, // as GET internal/shared/{node}/{id}
 	"GET internal/shared/{node}/{id}/files/{ref}/thumb": {who: "HT"}, // as GET internal/shared/{node}/{id}
+	"POST internal/shared/{node}/{id}":                  {who: "HT", body: `{"text":"x"}`},
 	"GET internal/update":                               {who: "HTBAP"},
 	"POST internal/update/check":                        {who: "HT", skip: true},
 	"POST internal/update":                              {who: "HT", skip: true},

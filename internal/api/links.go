@@ -77,8 +77,10 @@ type Shared struct {
 
 // SharedPage is a page of a channel another Iridium shares, read only (GET
 // internal/shared/{app}/{id}): its messages in order, oldest first; More, older ones there
-// (asked for by before: the Seq of the oldest here).
+// (asked for by before: the Seq of the oldest here). ID: the channel's whole ID there (it may be
+// asked for by the start of it).
 type SharedPage struct {
+	ID       string          `json:"id,omitempty"`
 	Messages []SharedMessage `json:"messages"`
 	More     bool            `json:"more"`
 }
@@ -94,4 +96,33 @@ type SharedMessage struct {
 	// Files: the file links its words name (ir:<id>), each as a reply's Files has it; read at
 	// GET internal/shared/{node}/{channel}/files/{ref}.
 	Files []FileRef `json:"files,omitempty"`
+}
+
+// SharedSay is a message said in a shared channel from the Iridium it is shared with (POST
+// internal/shared/{node}/{id}, docs/link.md "共享"): its words, the message it answers (0:
+// none), who says it there (Who its name; Login its ID there: a person's login, or
+// "agent:<session>" for an agent; Agent its kind, "" a person). Seen: for an agent, the newest
+// message of the channel it has read there (0: none, or a person's).
+type SharedSay struct {
+	Text  string `json:"text"`
+	Quote int64  `json:"quote,omitempty"`
+	Who   string `json:"who"`
+	Login string `json:"login"`
+	Agent Agent  `json:"agent,omitempty"`
+	Seen  int64  `json:"seen,omitempty"`
+}
+
+// SharedSaid answers a SharedSay: Seq, the message's number there; Behind, an agent's refused
+// for what it has not read (nothing said). Missed: what it had not read of the channel (the
+// newest page of it at most), given with the answer either way.
+type SharedSaid struct {
+	Seq    int64           `json:"seq,omitempty"`
+	Behind bool            `json:"behind,omitempty"`
+	Missed []SharedMessage `json:"missed,omitempty"`
+}
+
+// SharedSend is what POST internal/shared/{node}/{id} takes: the words, the message they answer.
+type SharedSend struct {
+	Text  string `json:"text"`
+	Quote int64  `json:"quote,omitempty"`
 }

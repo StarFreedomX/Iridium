@@ -76,6 +76,13 @@ type SendOpts struct {
 	Quote int64 `json:"-"`
 }
 
+// Sharer is a Backend that says words in a channel another Iridium shares with it (docs/link.md
+// "共享"): message.create in "<node>/<channel>", its words as Satori elements made plain, the
+// message they answer (0: none). An agent that has not read it is refused (Fault: behind).
+type Sharer interface {
+	SayShared(ctx context.Context, c Caller, node, channel, text string, quote int64) (SendResult, error)
+}
+
 // Resolver is a Backend that takes a session's id as a caller may write it: whole or the start
 // of one (docs/api.md "会话 ID"). Without it ids are taken as they are.
 type Resolver interface {

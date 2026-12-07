@@ -385,9 +385,10 @@ agent 在频道里（`docs/channels.md`）。`{id}` 是频道的 ID；给会话�
 |---|---|---|
 | `PATCH /v1/internal/serverlinks/{id}` | `ServerLinkPatch {groups?}` → `ServerLink` | 改这条 Link 共享给对方的文件夹组（`[]` 是不共享）；没有的组 400，没有这条 Link 422 `no_such_link`。建 Link（`POST …/serverlinks`）、允许对方的配对（`POST …/needs/{id}`）时也可带 `groups` |
 | `GET /v1/internal/shared` | → `Shared[]` | 连着的每个 Iridium 共享给这台的：组（`id`、`name`）和组里的频道（只有名字、种类、时间，不带目录）。什么都没共享的不列 |
-| `GET /v1/internal/shared/{node}/{id}?before=<号>` | → `SharedPage` | 那个 Iridium（节点：名字、旧名字或应用 ID，同 `GET internal/nodes`）共享的一个频道（ID 或唯一的开头）的一页消息，只读：人和 agent 说的话，从旧到新，`more` 是还有更早的。不在共享的组里的和没有的一样：422 `no_such_session`；没有这个节点（或是本机）422 `no_such_node` |
+| `GET /v1/internal/shared/{node}/{id}?before=<号>` | → `SharedPage` | 那个 Iridium（节点：名字、旧名字或应用 ID，同 `GET internal/nodes`）共享的一个频道（ID 或唯一的开头）的一页消息：人和 agent 说的话，从旧到新，`more` 是还有更早的。不在共享的组里的和没有的一样：422 `no_such_session`；没有这个节点（或是本机）422 `no_such_node` |
+| `POST /v1/internal/shared/{node}/{id}` | `SharedSend {text, quote?}` → `SharedSaid {seq, missed?}` | 在那个频道说一句，在那边写作“<名字> · <这台在那边叫什么>”。agent 有超过 12 条没读（读最新一页算读过），或有一条点了它：409 `behind`，`missed` 是那些话，算已读。Satori `message.create` 的 `channel_id` 写 `<node>/<id>` 也一样。错误同上 |
 
-主机、非访客的网页登录，和它们回合里的 agent（`ir`，会话 TOKEN 也是；kumo，2026-12-07）能读，读到的和人一样；访客、应用、访客回合里的 agent 403。agent 只读：不能在那里说话、改东西，也不会被那里叫起；要在那里说话，得 A 的人把这边的 agent 加进频道。
+主机、非访客的网页登录，和它们回合里的 agent（`ir`，会话 TOKEN 也是；kumo，2026-12-07）能读、能说，读到的和人一样；访客、应用、访客回合里的 agent 403。不能改那边的东西，也还不会被那边叫起。
 
 ## 身份
 

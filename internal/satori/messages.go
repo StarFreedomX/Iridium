@@ -397,6 +397,11 @@ func (s *Service) messageCreate(ctx context.Context, c Caller, body []byte) (any
 		}
 		req.Content, req.Data.Text = escapeWords(*t), nil
 	}
+	if node, ch, ok := strings.Cut(req.ChannelID, "/"); ok && !strings.HasPrefix(req.ChannelID, FolderPrefix) {
+		if sh, is := s.b.(Sharer); is {
+			return s.sayShared(ctx, c, sh, node, ch, req.Content)
+		}
+	}
 	st, err := s.channel(c, req.ChannelID)
 	if err != nil {
 		return nil, err
@@ -432,6 +437,29 @@ func (s *Service) messageCreate(ctx context.Context, c Caller, body []byte) (any
 		out = append(out, m...)
 	}
 	return out, nil
+}
+
+// sayShared says content in channel ch of Iridium node, which shares it with this one (Sharer):
+// its words alone, a <quote id/> the message they answer, a file by its title (or address).
+func (s *Service) sayShared(ctx context.Context, c Caller, sh Sharer, node, ch, content string) (any, error) {
+	var quote int64
+	els := slices.DeleteFunc(atsKept(Parse(content)), func(e Element) bool {
+		if e.Type != "quote" || len(e.Children) > 0 {
+			return false
+		}
+		quote, _ = strconv.ParseInt(e.Attr("id"), 10, 64)
+		return true
+	})
+	text := Plain(els, func(e Element) string { return cmp.Or(e.Attr("title"), e.Attr("src")) })
+	if strings.TrimSpace(text) == "" {
+		return nil, bad("an empty message")
+	}
+	r, err := sh.SayShared(ctx, c, node, ch, text, quote)
+	if err != nil {
+		return nil, err
+	}
+	return []Message{{ID: strconv.FormatInt(r.Seq, 10), Content: String(els), Channel: &Channel{ID: node + "/" + ch, Type: ChannelText},
+		User: &User{ID: c.Login, Name: c.LoginName}, Data: r}}, nil
 }
 
 // MaxDataURL is the most a data: URL in a message may hold.

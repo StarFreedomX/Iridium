@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -11,6 +12,9 @@ import (
 	"time"
 
 	"github.com/kumoSleeping/iridium/internal/api"
+	"github.com/kumoSleeping/iridium/internal/channel"
+	"github.com/kumoSleeping/iridium/internal/relay"
+	"github.com/kumoSleeping/iridium/internal/satori"
 	"github.com/kumoSleeping/iridium/internal/session"
 )
 
@@ -103,7 +107,8 @@ func TestLinkSharedGroups(t *testing.T) {
 		t.Fatalf("archived listed: %+v", got)
 	}
 	// An agent of B (its turn the host's) reads what B's people do, by the node's ID or name
-	// (kumo, 2026-12-07); never a channel not shared; it writes nothing there.
+	// (kumo, 2026-12-07); never a channel not shared; it says nothing there by Satori (only by
+	// POST internal/shared: TestLinkSharedSay).
 	agentB := "agent-in:" + b.create(200, "socket", api.NewSession{Cwd: b.work})
 	var byAgent []api.Shared
 	b.want(200, agentB, "GET", "/v1/internal/shared", nil, &byAgent)
@@ -122,9 +127,6 @@ func TestLinkSharedGroups(t *testing.T) {
 		}
 	}
 	b.want(422, agentB, "GET", "/v1/internal/shared/"+node.Name+"/"+inB, nil, nil)
-	if code := b.do(agentB, "POST", "/v1/internal/shared/"+rm.App+"/"+inA, map[string]any{"text": "x"}, nil); code != 405 {
-		t.Fatalf("written to by an agent: %d", code)
-	}
 	if code := b.sat(agentB, "message.create", map[string]any{"channel_id": inA, "content": "x"}, nil); code == 200 {
 		t.Fatal("A's channel spoken in at B")
 	}
@@ -193,4 +195,94 @@ func TestLinkSharedFiles(t *testing.T) {
 			t.Fatalf("%s read", p)
 		}
 	}
+}
+
+// B's people and agents speak in a channel A shares with it (kumo, 2026-12-07): said there as
+// "<who> · <B>", their @ waking A's agents as a person's do; a channel not shared is none; an
+// agent of B with more than BehindMax there unread, or one naming it, is refused with what it
+// missed, and speaks once it has it.
+func TestLinkSharedSay(t *testing.T) {
+	t.Parallel()
+	b, a := start(t), start(t)
+	rm := pairLink(t, a, b)
+	g, err := a.s.st.CreateWorkspace("g", a.work+"/g")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var made satori.Channel
+	a.wantSat(200, "web", "channel.create", map[string]any{"data": map[string]any{"name": "room"}, "_data": map[string]any{"cwd": a.work}}, &made)
+	room := made.ID
+	var ms api.ChannelMembers
+	a.want(200, "web", "POST", "/v1/internal/channels/"+room+"/members", api.NewMember{Agent: api.AgentClaude}, &ms)
+	agent, nick := ms.Members[len(ms.Members)-1].Session, ms.Members[len(ms.Members)-1].Nick
+	a.wantSat(200, "web", "channel.create", map[string]any{"data": map[string]any{"name": "quiet"}, "_data": map[string]any{"cwd": a.work}}, &made)
+	quiet := made.ID
+	out := a.create(200, "socket", api.NewSession{Cwd: a.work})
+	a.s.st.Assign(room, g, true)
+	a.s.st.Assign(quiet, g, true)
+	a.want(200, "socket", "PATCH", "/v1/internal/serverlinks/"+a.s.links.List()[0].ID, api.ServerLinkPatch{Groups: &[]int64{g}}, nil)
+	base := "/v1/internal/shared/" + rm.App + "/"
+	said := func(ch, text string) channel.Message {
+		t.Helper()
+		got, err := a.s.ch.List(ch, 0, -1, 100)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, m := range got {
+			if m.Text == text {
+				return m
+			}
+		}
+		t.Fatalf("%q not said in %s", text, ch)
+		return channel.Message{}
+	}
+
+	// A person of B: said in A's channel by its name and B's; its @ wakes A's agent.
+	var ok api.SharedSaid
+	b.want(200, "web", "POST", base+room, api.SharedSend{Text: "@" + nick + " hi from B"}, &ok)
+	m := said(room, "@"+nick+" hi from B")
+	if ok.Seq != m.Seq || !strings.HasSuffix(m.Name, " · Bee") || m.Kind != channel.KindUser || !strings.Contains(m.Author, "/") {
+		t.Fatalf("said: %+v as %q by %q (%+v)", m.Seq, m.Name, m.Author, ok)
+	}
+	a.waitSaid("web", agent, "hi from B")
+	// Not shared, or no words: refused.
+	b.want(422, "web", "POST", base+out, api.SharedSend{Text: "x"}, nil)
+	b.want(400, "web", "POST", base+room, api.SharedSend{Text: "  "}, nil)
+	// Satori's message.create in "<node>/<channel>" says it the same way; quoting a message there.
+	var sent []satori.Message
+	b.wantSat(200, "web", "message.create", map[string]any{"channel_id": rm.App + "/" + room, "content": `<quote id="` + fmt.Sprint(ok.Seq) + `"/>by &lt;satori&gt;`}, &sent)
+	if m := said(room, "by <satori>"); len(sent) != 1 || sent[0].ID != fmt.Sprint(m.Seq) || m.D.Quote != ok.Seq {
+		t.Fatalf("by Satori: %+v %+v", sent, m)
+	}
+	if code := b.sat("web", "message.create", map[string]any{"channel_id": rm.App + "/" + out, "content": "x"}, nil); code != 422 {
+		t.Fatalf("by Satori, not shared: %d", code)
+	}
+
+	// An agent of B, having read nothing of quiet: more than BehindMax there, refused with them.
+	agentB := "agent-in:" + b.create(200, "socket", api.NewSession{Cwd: b.work})
+	for i := range relay.BehindMax + 1 {
+		a.wantSat(200, "socket", "message.create", map[string]any{"channel_id": quiet, "content": fmt.Sprintf("line %d", i)}, nil)
+	}
+	var behind struct {
+		Code   string              `json:"code"`
+		Missed []api.SharedMessage `json:"missed"`
+	}
+	b.want(409, agentB, "POST", base+quiet, api.SharedSend{Text: "first"}, &behind)
+	if behind.Code != "behind" || len(behind.Missed) != relay.BehindMax+1 {
+		t.Fatalf("behind: %+v", behind)
+	}
+	// Given them, it speaks: as an agent of B, its words its own.
+	b.want(200, agentB, "POST", base+quiet, api.SharedSend{Text: "read it all"}, &ok)
+	mine := said(quiet, "read it all")
+	who, _, _ := strings.Cut(mine.Name, " · ")
+	if !strings.Contains(mine.Author, "/agent:") || who == "" || len(ok.Missed) != 0 {
+		t.Fatalf("an agent's: %+v %+v", mine, ok)
+	}
+	// One that names it: read first. What it reads at the newest page counts as read.
+	a.wantSat(200, "socket", "message.create", map[string]any{"channel_id": quiet, "content": "@" + who + " over to you"}, nil)
+	b.want(409, agentB, "POST", base+quiet, api.SharedSend{Text: "again"}, nil)
+	b.want(200, agentB, "POST", base+quiet, api.SharedSend{Text: "again"}, nil)
+	a.wantSat(200, "socket", "message.create", map[string]any{"channel_id": quiet, "content": "@" + who + " and again"}, nil)
+	b.want(200, agentB, "GET", base+quiet, nil, nil)
+	b.want(200, agentB, "POST", base+quiet, api.SharedSend{Text: "seen"}, nil)
 }

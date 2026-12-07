@@ -2709,9 +2709,11 @@ export interface Shared {
 /**
  * SharedPage is a page of a channel another Iridium shares, read only (GET
  * internal/shared/{app}/{id}): its messages in order, oldest first; More, older ones there
- * (asked for by before: the Seq of the oldest here).
+ * (asked for by before: the Seq of the oldest here). ID: the channel's whole ID there (it may be
+ * asked for by the start of it).
  */
 export interface SharedPage {
+  id?: string;
   messages: SharedMessage[];
   more: boolean;
 }
@@ -2730,6 +2732,38 @@ export interface SharedMessage {
    * GET internal/shared/{node}/{channel}/files/{ref}.
    */
   files?: FileRef[];
+}
+/**
+ * SharedSay is a message said in a shared channel from the Iridium it is shared with (POST
+ * internal/shared/{node}/{id}, docs/link.md "共享"): its words, the message it answers (0:
+ * none), who says it there (Who its name; Login its ID there: a person's login, or
+ * "agent:<session>" for an agent; Agent its kind, "" a person). Seen: for an agent, the newest
+ * message of the channel it has read there (0: none, or a person's).
+ */
+export interface SharedSay {
+  text: string;
+  quote?: number /* int64 */;
+  who: string;
+  login: string;
+  agent?: Agent;
+  seen?: number /* int64 */;
+}
+/**
+ * SharedSaid answers a SharedSay: Seq, the message's number there; Behind, an agent's refused
+ * for what it has not read (nothing said). Missed: what it had not read of the channel (the
+ * newest page of it at most), given with the answer either way.
+ */
+export interface SharedSaid {
+  seq?: number /* int64 */;
+  behind?: boolean;
+  missed?: SharedMessage[];
+}
+/**
+ * SharedSend is what POST internal/shared/{node}/{id} takes: the words, the message they answer.
+ */
+export interface SharedSend {
+  text: string;
+  quote?: number /* int64 */;
 }
 
 //////////
