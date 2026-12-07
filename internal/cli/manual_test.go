@@ -18,7 +18,7 @@ import (
 )
 
 // Claude's ir asks for manual approval with --wait: it waits for a person's answer and says it in
-// a line; its system prompt tells it how. The agent is the one of a channel made with it: the
+// a line; its system prompt lists the route (assemble.AutoDenied says how, as a step is denied). The agent is the one of a channel made with it: the
 // routes are its session's, not the channel's.
 func TestManualWait(t *testing.T) {
 	cfg, work := rig(t)
@@ -29,7 +29,7 @@ func TestManualWait(t *testing.T) {
 	}
 	sid := agentOf(t, ch)
 	prompt, err := os.ReadFile(filepath.Join(cfg.StatePath(), "hold", sid, "system-prompt.md"))
-	if err != nil || !strings.Contains(string(prompt), "internal/sessions/"+sid+"/confirm") {
+	if err != nil || !strings.Contains(string(prompt), "<id>/{interrupt,stop,confirm,") {
 		t.Errorf("system prompt %q %v", prompt, err)
 	}
 	t.Setenv("IRIDIUM_SESSION", sid)

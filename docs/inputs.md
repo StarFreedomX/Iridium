@@ -7,11 +7,11 @@ kumo 2026-12-06 批准，0.2.112 起实现。
 | 中文 | 给 agent、代码里 | 含义 |
 | --- | --- | --- |
 | 工作频道 | work channel | 叫起这个回合的频道。这个回合的工具调用和最后的回复都发到这里。每次输入外层的 `<channel>` 就是它。 |
-| 驱动目录 | driver directory | 驱动它的进程在哪台机器、哪个目录下跑，它读写的文件都在这里。开会话时定下，不变。写在系统提示的 `<self>` 里。 |
-| 成员表 | members | 一个频道里谁是谁：短名对应完整 ID。给一次，变了再给。 |
+| 驱动工作区 | driver workspace | 驱动它的进程在哪个文件夹下跑，它读写的文件都在这里（别的电脑上时写成 `电脑:路径`）。开会话时定下，不变。写在系统提示的 `<self driver-workspace>` 里。 |
+| 成员表 | members | 一个频道里谁是谁：短名对应完整 ID。给一次，变了再给（术语表里不再解释，2026-12-07）。 |
 | 账 | ledger（只在 Ir 内部） | Ir 记着已经告诉过这个会话什么。不给 agent 看。 |
 
-代码：`route.Router.Working` 已改名 `WorkChannel`；会话的 `cwd` 字段不改名（各家 CLI 的协议），说明和文档里一律叫驱动目录。
+代码：`route.Router.Working` 已改名 `WorkChannel`；会话的 `cwd` 字段不改名（各家 CLI 的协议），说明和文档里一律叫驱动工作区。
 
 ## 现在（量的）
 
@@ -33,16 +33,16 @@ kumo 2026-12-06 批准，0.2.112 起实现。
 | 种类 | 外壳 | 里面 | 范围 |
 | --- | --- | --- | --- |
 | 系统提示 | `<self>` `<glossary>` `<rules>` `<ir>` `<role>` `<memory>` | 自己是谁和驱动目录、术语、频道规则、`ir` 用法、角色、记忆 | 整个进程 |
-| Ir 的话 | `<iridium>` | 属于这个人的：`<changed>`（改名、改角色模型模式记忆、版本更新）、`<todo>`（起名字）、事件（存了凭据、它开的 agent 没说话、纯文本 @、频道里撞了名、额度恢复、重启后接着做） | 这个会话 |
+| Ir 的话 | `<iridium>` | 属于这个人的：`<changed>`（改名、改角色模型模式记忆、版本更新）、`<todo>`（起名字）、事件（存了凭据、它开的 agent 没说话、纯文本 @、频道里撞了名、额度恢复、重启后接着做、auto 拦下一步时可请人确认（每回合一次，插进当前回合，不在跑时随下一份输入）） | 这个会话 |
 | 频道的话 | `<channel id name named-by ir>` | 属于这个频道的：`<members>`、`<todo>`（起标题）、`<more>`、消息 | 一个频道 |
 
-系统提示（上限 3100 字；原 3000，2026-12-07 `<ir>` 里“auto 拦下的一步”一行长了约一百字，上限跟着加，记忆的空间不变）：
+系统提示（除记忆外上限 3000 字，记忆另有 1000 字，`assemble.SystemMax`、`MemoryMax`；kumo，2026-12-07 定稿）：
 
 ```
-<self id="agent:2a13937e-…" name="Mio" ir="Kumo" machine="kumo-linux" driver-directory="/home/iridium/kumo/Iridium"/>
-<glossary>work channel: … / driver directory: … / members: …</glossary>
-<rules>频道规则，所有频道一样；一句“In Iridium you mention with <at name="…"/>; no id needed.”；只在自己是成员的频道说话，看得到的频道都能加入；没叫你的消息是背景</rules>
-<ir>ir 怎么用，一段，细节靠 ir api help</ir>
+<self id="agent:2a13937e-…" name="Mio" ir="Kumo" os="Linux" driver-workspace="/home/iridium/kumo/Iridium" language="Chinese"/>
+<glossary>work channel（唤醒时给出；默认发到这里；同一回合发到别的频道用 message.create）/ driver workspace / #123</glossary>
+<rules>只在自己是成员的频道说话，看得到的都能加入；<at name="…"/> 提醒人或唤醒 agent；只回答该你回答的；调用工具前一句话说要做什么</rules>
+<ir>ir api 的写法；全部路由的名字（字段看 ir api help <路由>）；记忆（recall、remember）；停回合；文件、凭据、Bot、别的电脑</ir>
 <role>…</role> <memory>…</memory>
 ```
 

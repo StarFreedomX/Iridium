@@ -221,6 +221,7 @@ type Hosted struct {
 	manual        *manualAsk // the latest ask for it (manual.go)
 	turnAt        time.Time  // when the running or last turn began
 	turnFailed    string     // why this turn failed, as its agent said (agent.TurnFailed); "" it did not
+	deniedTold    bool       // this turn's agent was told a denied step may be confirmed (assemble.AutoDenied)
 
 	hadTurn  bool // the agent has the running turn: its end is told when the process ends
 	turnSeen bool // a turn began since this process started
@@ -925,13 +926,29 @@ func (h *Hosted) onEvent(e agent.Event) {
 		}
 		if !replay {
 			h.turnAt = time.Now()
-			h.turnFailed = ""
+			h.turnFailed, h.deniedTold = "", false
 		}
 		if hid := h.hidProc.Load(); !replay && (hid == 0 || hid != int64(proc)) {
 			h.shownLater() // activity: out of the archive
 		}
 		h.takenLocked(note) // given as the turn before went idle: this turn's
 		note(Notice{Kind: NoticeTurnStart, From: h.turnFrom, Via: h.turnVia, Input: e.Input})
+	case agent.ToolDone:
+		// A step auto mode denied: the agent is told, once a turn, a person may confirm it, into
+		// the running turn, or with its next input (kumo, 2026-12-06).
+		if replay || e.Denied == "" || h.deniedTold {
+			break
+		}
+		h.deniedTold = true
+		later(func() {
+			line := assemble.AutoDenied(h.id)
+			ctx, cancel := context.WithTimeout(h.m.ctx, 30*time.Second)
+			defer cancel()
+			in := assemble.Of(assemble.IridiumPart(assemble.Iridium{Events: []string{line}}))
+			if ok, err := h.m.SendIfRunning(ctx, h.id, "", in); !ok || err != nil {
+				h.m.Hint(h.id, "denied", line)
+			}
+		})
 	case agent.Taken:
 		h.hadTurn = true
 		// A message that runs on its own in the turn: its use is counted to who sent it.

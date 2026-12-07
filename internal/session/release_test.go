@@ -4,11 +4,15 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/kumoSleeping/iridium/internal/agent"
 	"github.com/kumoSleeping/iridium/internal/api"
+	"github.com/kumoSleeping/iridium/internal/ctx/assemble"
+	"github.com/kumoSleeping/iridium/internal/store"
 )
 
 // A release ends with the turn under way at it, or with a turn begun after it; the mode goes
@@ -90,6 +94,24 @@ func TestDeniedIsFailed(t *testing.T) {
 	}
 	if call == nil || call.Result == nil || !call.Result.Error {
 		t.Fatalf("the denied call: %+v", call)
+	}
+	// The agent is told a person may confirm it: into the turn, or with its next input.
+	want := assemble.AutoDenied(id)
+	told := func() bool {
+		if hs, ok := r.m.TakeHints(id); ok {
+			return slices.Contains(hs, want)
+		}
+		ins, _ := r.m.o.Store.Injections(id, 50)
+		return slices.ContainsFunc(ins, func(in store.Injection) bool { return strings.Contains(in.Record, "/confirm") })
+	}
+	for i := 0; !told(); i++ {
+		if i == 100 {
+			t.Fatal("the agent was not told it may ask to confirm")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if !strings.Contains(want, "internal/sessions/"+id+"/confirm") {
+		t.Fatal(want)
 	}
 }
 

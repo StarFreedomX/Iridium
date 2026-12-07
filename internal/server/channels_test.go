@@ -1415,7 +1415,7 @@ func TestChannelSaidFiles(t *testing.T) {
 }
 
 // An agent that works in another folder than the channel's (the user, 2026-11-18): its system
-// prompt says where it works (<self driver-directory>); the channel's words say nothing of places
+// prompt says where it works (<self driver-workspace>); the channel's words say nothing of places
 // (docs/inputs.md).
 func TestChannelAgentElsewhere(t *testing.T) {
 	t.Parallel()
@@ -1445,9 +1445,9 @@ func TestChannelAgentElsewhere(t *testing.T) {
 	var ins []api.Injection
 	l.want(200, "web", "GET", "/v1/internal/sessions/"+away+"/injections", nil, &ins)
 	if !slices.ContainsFunc(ins, func(in api.Injection) bool {
-		return strings.Contains(string(in.Record), `"kind":"system"`) && strings.Contains(string(in.Record), `driver-directory=\"`+other+`\"`)
+		return strings.Contains(string(in.Record), `"kind":"system"`) && strings.Contains(string(in.Record), `driver-workspace=\"`+other+`\"`)
 	}) {
-		t.Errorf("no driver directory in its system prompt: %+v", ins)
+		t.Errorf("no driver workspace in its system prompt: %+v", ins)
 	}
 }
 

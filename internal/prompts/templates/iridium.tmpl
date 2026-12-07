@@ -37,3 +37,6 @@ Your quota is back; go on with the work you were doing in channel {{.}}.
 {{define "event-resumed" -}}
 Iridium restarted while you were working for channel {{.}}; go on where you stopped.
 {{- end}}
+{{define "event-denied" -}}
+That step was denied by auto mode. If you need it: don't stop to explain; have the person confirm it: ir api POST internal/sessions/{{.}}/confirm reason='<why>', then run it again; they decide on its card.
+{{- end}}

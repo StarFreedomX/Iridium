@@ -167,3 +167,7 @@ func hanziStart(c rune) string {
 	j, _ := slices.BinarySearch(hanziAt, i+1)
 	return hanziRun[j-1]
 }
+
+// AutoDenied is the event told an agent (session id) whose step its auto mode denied: a person may
+// confirm it (POST internal/sessions/<id>/confirm), rather than the agent stopping to explain.
+func AutoDenied(id string) string { return prompts.Must("event-denied", id) }

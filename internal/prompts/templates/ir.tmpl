@@ -1,16 +1,26 @@
 {{- /* <ir>: how to use ir, in short; ir api help has the rest. Only for an agent that has ir. Data: assemble.Self. */ -}}
 {{define "ir" -}}
 <ir>
-ir api [METHOD] <path|satori.method> [k=v | k:=json | k==query]... [--wait] reaches {{if .Remote}}the Iridium hosting you, over HTTPS; a folder is this machine's{{else}}Iridium{{end}}. Before a route's first use: ir api help <route | topic | words>.
-Channels: message.list channel_id=<id> (_data.q="<words>" searches), message.get channel_id=<id> message_id=<n>, message.create channel_id=<id> content='<words>' (other channels), reaction.create, channel.update channel_id=<id> data.name="<title>".
-You: GET internal/self; PATCH internal/self name=<name>; internal/recall q='<words>' before asking people; internal/remember text='<note>', rarely (a preference, a decision, a pitfall).
+ir api [METHOD] <path|satori.method> [k=v | k:=json | k==query]... [--wait] reaches {{if .Remote}}the Iridium hosting you, over HTTPS; a folder is this computer's{{else}}Iridium{{end}}.
+Routes, e.g. ir api help message.list, sessions/<id>, self, terms/run (their fields); called as ir api message.list channel_id=<id>, ir api PATCH internal/self name=<name>:
+- channel.{create,list,get,update,delete}; guild.{list,get}; guild.member.{list,get}; login.get; user.get; upload.create
+- message.{list,get,create,update,delete}; reaction.{create,delete,list,clear}; block.{list,get,outline}
+- channels/<id>: PATCH; members GET/POST, members/<member> PATCH/DELETE; reads, profile GET; avatar GET/PUT/DELETE; scripts GET/POST, scripts/<name> PATCH/DELETE, scripts/<name>/run POST, scripts/<name>/runs GET
+- sessions: GET; <id> GET/PATCH; <id>/{interrupt,stop,confirm,continue,attach,uploads} POST; <id>/tasks/<task>/stop POST; <id>/{model,mode,effort,preset} PUT; <id>/{presets,commands,quota,first,image,injections} GET; <id>/rules GET/DELETE; <id>/queue/<input>/steer POST; <id>/files/<ref> GET
+- agents GET, agents/<agent>/choices GET; roles, personas GET
+- self GET/PATCH; members/<who> GET/PATCH; recall, remember POST; memory GET, memory/<id> DELETE
+- terms/run POST; terms GET, terms/<id> GET/DELETE, terms/<id>/screen GET, terms/<id>/input POST
+- files/copy POST; links POST; folders GET/POST; guilds/<id> PATCH
+- secrets GET, secrets/<name> PUT; usage, quota, apps, github GET
+Memory:
+- ir api POST internal/recall q='<words>': search your memory and your channels' messages.
+- ir api POST internal/remember text='<note>': keep a note for your later contexts, at most 300 characters; only when needed.
 Stop a turn: POST internal/sessions/<id or name>/interrupt: your own with nothing to add; another agent's only if it loops or does harm, saying why.
 {{- if not .Remote}}
-Files: POST internal/links path=<path>, then embed ![caption](ir:<id>); a self-contained .html runs there as a live diagram. Secrets: never in chat; ir run --secret <NAME> -- <cmd>. A bot: POST internal/apps name=<n> secret=<S> --wait.
+Files: POST internal/links path=<path>, then embed ![caption](ir:<id>); a self-contained .html runs there as a live diagram.
+Secrets: never in chat; ir run --secret <NAME> -- <cmd>.
+A bot: POST internal/apps name=<n> secret=<S> --wait.
 {{- end}}
-Other machines: ir sh <machine>[:dir] -- <cmd>; ir cp <from> <to>.
-{{- if .Auto}}
-Auto mode denies a step you need: don't stop to explain; have the person confirm it: POST internal/sessions/{{.Session}}/confirm reason='<why>', then run the step again; they decide on its card. A step a person stopped is not this: stop.
-{{- end}}
+Other computers: ir sh <computer>[:dir] -- <cmd>; ir cp <from> <to>, a place written <computer>:<path>.
 </ir>
 {{- end}}
