@@ -216,8 +216,9 @@ func (s *Server) termRun(w http.ResponseWriter, r *http.Request) {
 	reply(w, http.StatusOK, s.screenOf(t, reader(c), true))
 }
 
-// screenOf is terminal t as rd reads it now. all: everything it wrote (the middle of a very long
-// one left out), else its last screen.
+// screenOf is terminal t as rd reads it now. all: everything it wrote (ended: up to term.Whole,
+// kumo 2026-12-07; still running: up to 400 lines; the middle of a longer one left out), else its
+// last screen.
 func (s *Server) screenOf(t *term.Terminal, rd string, all bool) api.TermScreen {
 	last, most := 0, 400
 	if !all {
@@ -228,7 +229,12 @@ func (s *Server) screenOf(t *term.Terminal, rd string, all bool) api.TermScreen 
 	if !all {
 		dropped = 0 // it knows it reads the last screen
 	}
-	out := api.TermScreen{Term: t.ID, Text: term.Text(lines, dropped, most, "ir sh "+t.ID+" --full"), Running: running, Open: s.openBy(rd)}
+	full := "ir sh " + t.ID + " --full"
+	text := term.Text(lines, dropped, most, full)
+	if all && !running {
+		text = term.TextBytes(lines, dropped, term.Whole, full)
+	}
+	out := api.TermScreen{Term: t.ID, Text: text, Running: running, Open: s.openBy(rd)}
 	if !running {
 		out.Exit, out.Signal, out.Error = x.Code, x.Signal, x.Error
 	}
@@ -742,6 +748,10 @@ func (s *Server) runPlain(w http.ResponseWriter, r *http.Request, computer strin
 		}
 	}
 	out.Text = strings.TrimRight(text.String(), "\r\n")
+	if len(out.Text) > term.Whole {
+		// No terminal keeps it to read again: its start and end.
+		out.Text = term.TextBytes(strings.Split(out.Text, "\n"), 0, term.Whole, "")
+	}
 	reply(w, http.StatusOK, out)
 }
 

@@ -4,6 +4,7 @@ package term
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"strings"
 	"testing"
@@ -194,6 +195,23 @@ func TestTextLeavesOut(t *testing.T) {
 	}
 	got := Text(append([]string{"x", "", "", "y"}, lines...), 3, 8, "ir sh t-1 --full")
 	want := "[3 earlier lines are not shown]\nx\n\n[35 lines left out: ir sh t-1 --full]\ni\nj\nk\nl\nm\nn"
+	if got != want {
+		t.Fatalf("got %q", got)
+	}
+}
+
+// An ended command's whole output, up to a size: past it, its start and end, and how many lines
+// are left out and how to read them.
+func TestTextBytes(t *testing.T) {
+	var lines []string
+	for i := range 100 {
+		lines = append(lines, fmt.Sprintf("line %03d", i)) // 9 bytes with its newline
+	}
+	if got := TextBytes(lines, 0, 1000, "ir sh t-1 --full"); got != strings.Join(lines, "\n") {
+		t.Fatalf("under the size: all of it: %q", got)
+	}
+	got := TextBytes(lines, 0, 90, "ir sh t-1 --full")
+	want := "line 000\nline 001\n[90 lines left out, past 90 bytes: `ir sh t-1 --full` shows them]\nline 092\nline 093\nline 094\nline 095\nline 096\nline 097\nline 098\nline 099"
 	if got != want {
 		t.Fatalf("got %q", got)
 	}

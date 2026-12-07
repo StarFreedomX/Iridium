@@ -20,7 +20,9 @@ import (
 
 const shUsage = `usage: ir sh <computer>[:<dir>] [--] <command line>
   the command line in a terminal of its own at that computer (host: this Iridium's own; its name,
-  an old name of it, or its id), in dir (else its home): what it wrote, as a person would see it, and its exit code as ir's.
+  an old name of it, or its id), in dir (else its home): all it wrote, as a person would see it,
+  and its exit code as ir's. Past 64 KB, its start and end, and a line saying how many lines are
+  left out (ir sh <terminal> --full shows them).
   Still running when it goes quiet (it waits to be typed to, or takes long): its screen, a last
   line with the terminal's ID, and exit code 75; it runs on, read and typed to by that ID:
        ir sh <computer>[:<dir>]           no command line: a shell there, left running (75)
