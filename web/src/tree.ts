@@ -1,8 +1,8 @@
 // The sidebar's shape (plan "会话", "网页"): workspace → folder → channel. Only a channel is a row
 // of a group (kumo, 2026-12-06: a session is no channel): a session in a channel is no row, its
 // lamp that channel's; one in none (found in a terminal, taken out of every channel) is no row at
-// all (kumo, 2026-12-06): found by the jump box, its record opened by 上下文, invited into a
-// channel by 邀请's 已有的会话. Below, "session" is a row of the list, a channel as well.
+// all (kumo, 2026-12-06): found by the jump box, its record opened by 上下文, continued in a new
+// channel from its menu. Below, "session" is a row of the list, a channel as well.
 // A folder is a session's
 // directory under its workspace's root, shown even with one session in it: only those at the root
 // sit right under the workspace (the user, 2026-11-06); one in another folder listed, under that

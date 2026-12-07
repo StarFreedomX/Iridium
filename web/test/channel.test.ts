@@ -6,7 +6,6 @@ import { askQueue, eventParts, personName, type EventWords, channelLamp, givenTu
 import { ChannelLog } from "../src/chat/channel/log";
 import { grouped, ordered, readMarks, upsert } from "../src/chat/channel/rows";
 import { buildTree, flat, standing } from "../src/tree";
-import { invitable } from "../src/chat/channel/had";
 
 const agent = (n: number, session: string, text = "hi"): ChannelMessage => ({ id: String(n), content: text, user: { id: `agent:${session}`, name: session, is_bot: true, _data: { runs: "pi Low" } }, created_at: n });
 const person = (n: number, text = "hi"): ChannelMessage => ({ id: String(n), content: text, user: { id: "local", name: "主机" }, created_at: n });
@@ -222,11 +221,6 @@ describe("the list", () => {
     expect(out.member.has("m")).toBe(false);
     expect(out.unlisted.has("m")).toBe(false);
     expect(buildTree([list[0]!, { ...list[1]!, spawned: undefined }, list[2]!], [], "未归类", 100).member.get("m")).toBe("c");
-  });
-  test("已有的会话: this Iridium's sessions not in the channel, one in no channel among them, the latest first (kumo, 2026-12-06)", () => {
-    const more = [...list, s("p", { in: ["d"], own: true, updatedAt: 5 }), s("gone", { archived: true, own: true }), s("sub", { subagent: true, parent: "o" }), s("far", { computer: "m1", updatedAt: 9 })];
-    expect(invitable(more, [], "c").map((x) => x.id)).toEqual(["p", "o"]);
-    expect(invitable(more, [], "d").map((x) => x.id)).toEqual(["m", "o"]);
   });
   test("a channel's lamp: amber while one waits, else lit while any works", () => {
     expect(channelLamp("idle", ["idle", "running"])).toBe("running");
