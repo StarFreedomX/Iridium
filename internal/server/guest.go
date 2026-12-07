@@ -319,7 +319,7 @@ func (s *Server) peopleFollow(id string, before, now []string) {
 		if people := s.ch.People(ch); slices.Contains(people, me) {
 			people = slices.DeleteFunc(people, func(p string) bool { return p == me })
 			if len(people) == 0 {
-				people = []string{channel.PersonMember(gate.HostID, gate.HostID)} // not everyone
+				people = []string{s.ownerMember()} // not everyone
 			}
 			if err := s.ch.SetPeople(ch, people); err != nil {
 				s.logf("server: taking %s out of %s: %v", id, ch, err)
@@ -432,6 +432,10 @@ func (s *Server) putGuest(w http.ResponseWriter, r *http.Request) {
 	c := callerOf(r)
 	if req.Guest && c.Web() && c.Login == info.ID {
 		refuse(w, http.StatusConflict, "own_guest", "a login does not make itself a guest")
+		return
+	}
+	if req.Guest && info.ID == s.ownerID() {
+		refuse(w, http.StatusConflict, "owner", errOwnerLogin.Error())
 		return
 	}
 	st, err := s.setGuest(info.ID, req.Guest, req.Guilds, req.Channels, false)

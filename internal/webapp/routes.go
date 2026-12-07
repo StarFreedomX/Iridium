@@ -180,7 +180,7 @@ type sessionReply struct {
 	Authenticated bool   `json:"authenticated"`
 	Name          string `json:"name,omitempty"`
 	Local         bool   `json:"local,omitempty"`   // local-only mode: no login
-	Setup         bool   `json:"setup,omitempty"`   // no login of ir_web yet
+	Setup         bool   `json:"setup,omitempty"`   // no login reached from a browser yet (needsSetupLocked)
 	Passkey       bool   `json:"passkey,omitempty"` // some login has a passkey: the button is there
 	// Device: this device's login, logged in: its ID, whether it has a key of its own (bound),
 	// whether it is from before device keys (legacy: the page binds one now), its cookie's end
@@ -209,8 +209,8 @@ func (w *Web) apiSession(rw http.ResponseWriter, r *http.Request) {
 	}
 	w.mu.Lock()
 	reply.Passkey = w.hasPasskeyLocked()
+	reply.Setup = w.needsSetupLocked()
 	w.mu.Unlock()
-	reply.Setup = !w.core.HasWebLogin()
 	writeJSON(rw, http.StatusOK, reply)
 }
 
@@ -352,6 +352,9 @@ func (w *Web) apiJoinEnter(rw http.ResponseWriter, r *http.Request, key string) 
 			return
 		}
 		w.core.Seen(info.ID)
+		if inv.Setup {
+			w.removeSetupFile()
+		}
 		w.log.Info("webapp: device issued", "endpoint", info.ID, "name", info.Name, "device", s.ID, "bound", len(pub) > 0, "app", s.App, "client", key)
 		if w.cfg.OnPasskey != nil {
 			w.cfg.OnPasskey(info.ID)

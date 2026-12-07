@@ -25,6 +25,7 @@ import (
 // person) and public.origin. An app comes by pairing (pairing.go), or made by hand (appmake.go).
 func (s *Server) appRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /v1/internal/me", s.me)
+	mux.HandleFunc("PUT /v1/internal/owner", s.giveOwner)
 	mux.HandleFunc("PUT /v1/internal/me/profile", func(w http.ResponseWriter, r *http.Request) { s.gate().ServeProfile(w, r, "") })
 	// Another's: who manages only (the gate checks, by Config.Manager).
 	// A computer's: its owner's too (owncomputer.go).
@@ -307,7 +308,8 @@ func (s *Server) apps(w http.ResponseWriter, r *http.Request) {
 		}
 		apps = append(apps, app)
 	}
-	if s.web().Public() || web.Logins > 0 {
+	// The owner's login is there from the install on: ir_web only with another (or a public origin).
+	if s.web().Public() || web.Logins > 1 {
 		out.Apps = append(out.Apps, web)
 	}
 	out.Apps = append(out.Apps, apps...)
@@ -409,6 +411,9 @@ func (s *Server) removeRef(ref string) error {
 		return gate.ErrNotFound
 	}
 	if info.Kind == gate.KindPanel {
+		if info.ID == s.ownerID() {
+			return errOwnerLogin
+		}
 		if err := s.web().MayRemove(info.ID); err != nil {
 			return err
 		}
@@ -817,6 +822,8 @@ func (s *Server) gateDone(w http.ResponseWriter, err error) {
 		reply(w, http.StatusUnprocessableEntity, api.Error{Code: "bad_name", Message: err.Error(), NameError: ne.Code})
 	case errors.Is(err, gate.ErrNotFound), errors.Is(err, webapp.ErrNotFound):
 		refuse(w, http.StatusUnprocessableEntity, "not_found", err.Error())
+	case errors.Is(err, errOwnerLogin):
+		refuse(w, http.StatusConflict, "owner", err.Error())
 	case errors.Is(err, webapp.ErrLastPasskey):
 		refuse(w, http.StatusConflict, "last_passkey", err.Error())
 	case errors.Is(err, webapp.ErrNotPublic):

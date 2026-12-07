@@ -553,6 +553,9 @@ var schema = []string{
 	// message, cron and join; a command's command too. The rest goes from what is kept
 	// (onTrimmed), each channel told in a line what it lost.
 	`SELECT 1;`,
+	// 74: the host's "local" is split by what it meant as the server starts (upgrade
+	// 0.2.115-owner, MergeLocal): this version is there for the copy before it (<path>.v73.bak).
+	`SELECT 1;`,
 }
 
 // idleConns is how many connections to the database are kept open while unused.

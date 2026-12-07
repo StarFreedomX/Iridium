@@ -108,6 +108,9 @@ type Config struct {
 	// ClientIPHeader carries the client address for rate limiting (as gate.Config's).
 	ClientIPHeader string
 
+	// Owner is the owner's login (docs/node.md "所有者"), which the setup link gives a first
+	// device to; nil or "": none, the setup link makes a login.
+	Owner func() string
 	// OnJoin runs after a new login registered, before its browser hears so.
 	OnJoin func(Joined)
 	// OnPasskey runs after a passkey or an authenticator was bound to a login, or its devices
@@ -797,6 +800,33 @@ func (w *Web) hasPasskeyLocked() bool {
 	return false
 }
 
+// needsSetupLocked: with a public origin, no login can be reached from a browser yet (none has a
+// passkey or a browser logged in): the owner's login, made with the install, has neither.
+func (w *Web) needsSetupLocked() bool {
+	if !w.public {
+		return false
+	}
+	for _, c := range w.st.creds {
+		if _, ok := w.core.Endpoint(c.Login); ok && len(c.Passkeys) > 0 {
+			return false
+		}
+	}
+	for _, s := range w.st.sessions {
+		if _, ok := w.core.Endpoint(s.Login); ok {
+			return false
+		}
+	}
+	return true
+}
+
+// ownerLogin is the owner's login, "" none.
+func (w *Web) ownerLogin() string {
+	if w.cfg.Owner == nil {
+		return ""
+	}
+	return w.cfg.Owner()
+}
+
 func (w *Web) joinURL(token string) string { return w.origin + "/_ir/join#" + token }
 
 // setupInvitesLocked are the setup invites' IDs.
@@ -816,11 +846,11 @@ func (w *Web) ensureSetup() error {
 	path := filepath.Join(w.cfg.StateDir, setupFile)
 	w.mu.Lock()
 	ch := Change{DeleteInvites: w.setupInvitesLocked()}
-	need := w.public && !w.core.HasWebLogin()
+	need := w.needsSetupLocked()
 	var token string
 	if need {
 		token = gate.NewSecret()
-		ch.Invites = []Invite{{ID: "setup", Hash: gate.HashSecret(token), Setup: true, CreatedAt: w.now()}}
+		ch.Invites = []Invite{{ID: "setup", Hash: gate.HashSecret(token), Setup: true, Login: w.ownerLogin(), CreatedAt: w.now()}}
 	}
 	err := w.commitLocked(ch)
 	w.mu.Unlock()

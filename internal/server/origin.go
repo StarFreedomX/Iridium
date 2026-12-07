@@ -62,6 +62,8 @@ type keptOrigin struct {
 	App   string `json:"app"`
 	Login string `json:"login,omitempty"`
 	Name  string `json:"name,omitempty"`
+	// Local: the owner by this machine's own way in (gate.Identity.Local).
+	Local bool `json:"local,omitempty"`
 }
 
 func originKey(id string) string             { return "origin:" + id }
@@ -78,7 +80,7 @@ func (s *Server) keepOrigin(key string, o *gate.Identity) {
 	}
 	v := ""
 	if o != nil {
-		b, _ := json.Marshal(keptOrigin{App: o.App, Login: o.Login, Name: o.Name})
+		b, _ := json.Marshal(keptOrigin{App: o.App, Login: o.Login, Name: o.Name, Local: o.Local})
 		v = string(b)
 	}
 	if err := s.st.Keep(key, v); err != nil {
@@ -95,10 +97,10 @@ func (s *Server) keptOriginOf(key string) (gate.Identity, bool) {
 	if v := s.st.Kept(key); v == "" || json.Unmarshal([]byte(v), &k) != nil || k.App == "" {
 		return gate.Identity{}, false
 	}
-	if k.App == gate.HostID {
-		return gate.HostIdentity, true
+	if k.App == gate.HostID { // the host, before 0.2.115: the owner
+		return s.ownerIdentity(), true
 	}
-	return gate.Identity{App: k.App, Login: k.Login, Name: k.Name}, true
+	return gate.Identity{App: k.App, Login: k.Login, Name: k.Name, Local: k.Local}, true
 }
 
 // originFor is whose an input c gives now is: c's, or for an agent's ir (via: the session it runs
@@ -347,7 +349,7 @@ func (s *Server) selfBegun(id string) (gate.Identity, bool) {
 	}
 	op := s.st.Opener(id)
 	if op == "" || op == gate.HostID {
-		return gate.HostIdentity, op != ""
+		return s.ownerIdentity(), op != ""
 	}
 	if info, ok := s.gate().Endpoint(op); ok {
 		return info.Identity(), true

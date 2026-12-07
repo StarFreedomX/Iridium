@@ -90,7 +90,7 @@ func (s *Server) giveReaction(c caller, who satori.User, ch string, seq int64, e
 	}
 	r := relay.Reaction{Seq: seq, Who: cmp.Or(who.Name, who.ID), By: from.Member, Emoji: emoji, Text: m.Text}
 	// Who it is from, as the agent reads a message's sender: Iridium's own line.
-	sender := session.From(api.SourceIridium, api.SourceIridium)
+	sender := session.From(api.SourceIridium, "")
 	// The turn it begins is the reacting one's doing (origin.go).
 	o := s.originFor(c, c.session)
 	for _, t := range targets {

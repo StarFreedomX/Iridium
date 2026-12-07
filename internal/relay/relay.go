@@ -121,6 +121,8 @@ type Host interface {
 	NoteInput(session, input string, o gate.Identity)
 	UnnoteInput(input string)
 	SaidOrigin(session string) (gate.Identity, bool)
+	// Owner is the owner's login (docs/node.md "所有者"), whose a turn no one else is known for is.
+	Owner() gate.Identity
 	CallBy(c session.Call, o *gate.Identity) session.Call
 	// Names marks the logins message seq of ch names (author: who wrote it); Unnames takes the
 	// marks back.
@@ -232,4 +234,4 @@ func (r *Relay) Unmark(id string) { r.stoppedBy.Delete(id) }
 func (r *Relay) Lock(session string) func() { return r.Chain.lock(session) }
 
 // FromIridium is who Iridium's own lines to an agent are from.
-var FromIridium = session.From(gate.HostID, "Iridium")
+var FromIridium = session.From(api.SystemID, "Iridium")

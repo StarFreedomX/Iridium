@@ -905,3 +905,39 @@ func (x *Index) Fetch(ctx context.Context, id string) error {
 	}
 	return nil
 }
+
+// RemoteAgent is the agent of the sessions at other machines (RemoteSessionsIn).
+const RemoteAgent = api.AgentDsh
+
+// RemoteSessionsIn is every dsh session at another machine kept in state directory state (what
+// the dsh plugin told of, docs/exec.md "远端 DSH"), by ID, with its transcript's size there.
+func RemoteSessionsIn(state string) (map[string]int64, error) {
+	out := map[string]int64{}
+	dir := filepath.Join(state, "remote-dsh")
+	ents, err := os.ReadDir(dir)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return out, nil
+		}
+		return nil, err
+	}
+	for _, e := range ents {
+		if _, ok := strings.CutSuffix(e.Name(), ".json"); !ok || e.IsDir() {
+			continue
+		}
+		b, err := os.ReadFile(filepath.Join(dir, e.Name()))
+		if err != nil {
+			return nil, err
+		}
+		var d dshAt
+		if json.Unmarshal(b, &d) != nil {
+			continue
+		}
+		for id, s := range d.Sessions {
+			if s != nil {
+				out[id] = s.Size
+			}
+		}
+	}
+	return out, nil
+}

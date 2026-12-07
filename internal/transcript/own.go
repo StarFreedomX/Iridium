@@ -64,7 +64,7 @@ func ownBlocks(off int64, raw []byte, max int, sources Sources) []api.Block {
 				fromSource(&b, e.Text, terminal, tag)
 			}
 		}
-		if b.FromTerminal == api.SourceIridium {
+		if api.OwnLine(b.FromTerminal, b.From) {
 			b = api.Block{At: b.At, Time: b.Time, Kind: api.BlockKindSystem, Event: api.SystemEventIridium, Text: b.Text, From: b.From, ID: b.ID}
 		}
 	case api.BlockKindAssistant:

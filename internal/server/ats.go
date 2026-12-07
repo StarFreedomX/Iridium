@@ -22,23 +22,17 @@ import (
 // of its words is not (kumo, 2026-11-21). The pages carry their own marks (the state "ats").
 
 // person is a login as words may name it. member: what its place in a channel is kept under
-// (readerOf: "<app>/<login>", the host's "local/*"); id: its Satori user id, a message's author.
+// (readerOf: "<app>/<login>", the owner's "ir_web/<login>"); id: its Satori user id, a message's author.
 type person struct {
 	member, app, login, id, name string
 }
 
-// readerOf is the member c's marks are kept under: memberOf, the host's one however it came
-// (Satori names its login, /v1/internal does not).
-func readerOf(c caller) string {
-	if c.Host() {
-		return channel.AppMember(gate.HostID)
-	}
-	return memberOf(c)
-}
+// readerOf is the member c's marks are kept under: memberOf (the owner's login however it came).
+func readerOf(c caller) string { return memberOf(c) }
 
-// persons are the logins there are: the host, ir_web's, the other apps' approved ones.
+// persons are the logins there are: ir_web's (the owner's among them), the other apps' approved ones.
 func (s *Server) persons() []person {
-	out := []person{{member: channel.AppMember(gate.HostID), app: gate.HostID, id: gate.HostID, name: s.Tag(gate.HostID)}}
+	var out []person
 	g := s.gate()
 	if g == nil {
 		return out

@@ -219,7 +219,7 @@ func (p linkPeer) Open(ctx context.Context, o sessions.Open) (string, error) {
 		return "", fmt.Errorf("%w: %s is no session run for it here", session.ErrNotFound, o.Resume)
 	}
 	if here == "" {
-		host := caller{Identity: gate.HostIdentity}
+		host := caller{Identity: s.ownerIdentity()}
 		id, err := s.create(ctx, host, api.NewSession{Agent: api.Agent(off.Agent), Cwd: off.Cwd, ForChannel: true})
 		if id == "" {
 			return "", err
@@ -264,7 +264,7 @@ func (p linkPeer) Choices(ctx context.Context, login string) (api.AgentChoices, 
 	if !ok {
 		return api.AgentChoices{}, fmt.Errorf("%w: %s is not shared", session.ErrNotFound, login)
 	}
-	return p.s.choicesOf(ctx, caller{Identity: gate.HostIdentity}, off.Agent, true)
+	return p.s.choicesOf(ctx, caller{Identity: p.s.ownerIdentity()}, off.Agent, true)
 }
 
 var _ sessions.Peer = linkPeer{}

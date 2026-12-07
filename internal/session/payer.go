@@ -146,7 +146,7 @@ func (m *Manager) payer(id, from, login string) (who, via string) {
 	if m.o.Owner == nil {
 		return from, ""
 	}
-	if from != api.HostID && from != api.SourceIridium && from != "" {
+	if from != api.HostID && from != api.SourceIridium && from != "Iridium" && from != "" {
 		if w, v := m.o.Owner(id); v != "" && (w == from || v == from) {
 			return w, v
 		}

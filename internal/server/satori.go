@@ -44,6 +44,16 @@ func (s *Server) withSatori(next http.Handler) http.Handler {
 		if callerSelf(r) && s.toCaller(w, r) {
 			return
 		}
+		// This machine's own ways in named the host "local" before 0.2.115 (an older ir, a page
+		// still open): its owner's login now, an alias.
+		if id, ok := gate.FromContext(r.Context()); ok && id.Host() && id.Login != "" {
+			if r.Header.Get(satori.HeaderPlatform) == gate.HostID {
+				r.Header.Set(satori.HeaderPlatform, gate.WebApp)
+			}
+			if r.Header.Get(satori.HeaderUser) == gate.HostID {
+				r.Header.Set(satori.HeaderUser, id.Login)
+			}
+		}
 		// A session by its id's start or self (resolve.go).
 		r, err := s.withSessionArg(r)
 		if err != nil {
@@ -101,17 +111,16 @@ func (b satoriBackend) irCaller(cl caller) (satori.Caller, bool) {
 	}
 	id := cl.Identity
 	if !cl.socket {
-		// Its turn's login; none known, the host's name. Either way only the name it speaks by:
+		// Its turn's login; none known, the owner's. Either way only the name it speaks by:
 		// what it may do is its machine's (Self).
-		id = gate.HostIdentity
+		id = b.s.ownerIdentity()
 		if o, ok := b.s.originOf(cl.session); ok {
 			id = o
 		}
 	}
+	id = b.s.asOwner(id)
 	sc := satori.Caller{App: id.App, AppName: b.s.Tag(id.App), Login: id.Login, LoginName: id.Name, Only: true, Self: cl}
 	switch {
-	case id.Host():
-		sc.AppName, sc.Login, sc.LoginName = b.s.Tag(gate.HostID), gate.HostID, b.s.Tag(gate.HostID)
 	case id.Web():
 		sc.AppName = gate.WebApp
 	case id.Login == "":
@@ -122,7 +131,7 @@ func (b satoriBackend) irCaller(cl caller) (satori.Caller, bool) {
 
 // Who: an app by its TOKEN (and the login it named); a login of ir_web likewise, by ir_web's
 // TOKEN (package webapp forwards a browser so); the host (its own page, with no public origin) as
-// the login "local" of the platform "local". Every app alike (draft 一): ir_web speaks Satori as
+// the owner's login of ir_web, the host's rights kept (Self). Every app alike (draft 一): ir_web speaks Satori as
 // any other, one login a connection.
 func (b satoriBackend) Who(r *http.Request) (satori.Caller, bool) {
 	if cl, ok := r.Context().Value(callerKey{}).(caller); ok && (cl.socket || cl.session != "") {
@@ -133,9 +142,8 @@ func (b satoriBackend) Who(r *http.Request) (satori.Caller, bool) {
 	case !ok || id.Session != "":
 		return satori.Caller{}, false
 	case id.Host():
-		// The host's own name when it has one (gate host.go), else Iridium.
-		name := b.s.Tag(gate.HostID)
-		return satori.Caller{App: gate.HostID, AppName: name, Login: gate.HostID, LoginName: name, Only: true}, true
+		id = b.s.asOwner(id)
+		return satori.Caller{App: gate.WebApp, AppName: gate.WebApp, Login: id.Login, LoginName: id.Name, Only: true, Self: caller{Identity: id}}, true
 	case id.Web():
 		return satori.Caller{App: gate.WebApp, AppName: gate.WebApp, Login: id.Login, LoginName: id.Name, Only: true}, true
 	case id.App == "" || id.App == gate.WebApp:
@@ -154,8 +162,6 @@ func (b satoriBackend) AppByToken(r *http.Request, tok string) (satori.Caller, b
 
 func (b satoriBackend) Logins(app string) []satori.LoginInfo {
 	switch app {
-	case gate.HostID:
-		return []satori.LoginInfo{{ID: gate.HostID, Name: b.s.Tag(gate.HostID)}}
 	case gate.WebApp:
 		var out []satori.LoginInfo
 		for _, e := range b.s.gate().Access().Endpoints {
@@ -271,8 +277,6 @@ func (s *Server) watchList(ctx context.Context) {
 // satoriUser is the caller as Satori's user of a message it wrote.
 func (s *Server) satoriUser(c caller) satori.User {
 	switch {
-	case c.Host():
-		return satori.User{ID: gate.HostID, Name: s.Tag(gate.HostID)}
 	case c.Login != "" && !c.Web():
 		return satori.User{ID: botUser(c.App, c.Login), Name: s.shownName(c.App, c.Login, c.Name)}
 	case c.Login != "":

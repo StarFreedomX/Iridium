@@ -49,10 +49,8 @@ type UsageRow struct {
 // app), or the host.
 type UsageWho struct {
 	Name   string `json:"name"`
-	App    string `json:"app"` // the app's ID; WebApp for a login of ir_web; HostID for the host
+	App    string `json:"app"` // the app's ID; WebApp for a login of ir_web; SystemID for Iridium's own
 	Avatar string `json:"avatar,omitempty"`
-	Host   bool   `json:"host,omitempty"`
-	Named  bool   `json:"named,omitempty"` // the host with a name and face of its own (Me.Named)
 	// Type: an app's type (App.Type): "iridium" another Iridium linked here, its face Iridium's
 	// mark where it gave none.
 	Type string `json:"type,omitempty"`

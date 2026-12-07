@@ -217,10 +217,13 @@ func (h *fakeHost) NoteInput(string, string, gate.Identity)              {}
 func (h *fakeHost) UnnoteInput(string)                                   {}
 func (h *fakeHost) CallBy(c session.Call, _ *gate.Identity) session.Call { return c }
 func (h *fakeHost) SaidOrigin(string) (gate.Identity, bool)              { return gate.Identity{}, false }
-func (h *fakeHost) Unnames(string, int64, []string)                      {}
-func (h *fakeHost) Spawned(string) *api.Spawned                          { return nil }
-func (h *fakeHost) TellIn(string, string) bool                           { return true }
-func (h *fakeHost) ReadsChanged(string)                                  {}
+func (h *fakeHost) Owner() gate.Identity {
+	return gate.Identity{App: gate.WebApp, Login: "owner", Name: "owner", Local: true}
+}
+func (h *fakeHost) Unnames(string, int64, []string) {}
+func (h *fakeHost) Spawned(string) *api.Spawned     { return nil }
+func (h *fakeHost) TellIn(string, string) bool      { return true }
+func (h *fakeHost) ReadsChanged(string)             {}
 func (h *fakeHost) Heard(ch string, seq int64, _, member, _ string, _ Link) {
 	h.mu.Lock()
 	h.heard = append(h.heard, fmt.Sprintf("%s %d %s", ch, seq, member))

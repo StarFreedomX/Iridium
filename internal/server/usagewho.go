@@ -21,14 +21,15 @@ func (s *Server) usageWho(id string) (api.UsageWho, bool) {
 	if id == "" {
 		return api.UsageWho{}, false
 	}
-	// What Iridium itself wrote, counted so before 2026-11-26 (session.payer): this computer's,
-	// not one removed.
-	at := id
-	if id == api.SourceIridium {
-		at = api.HostID
+	// What Iridium itself wrote, counted so before 2026-11-26 (session.payer): Iridium's own.
+	if id == api.SystemID || id == "Iridium" {
+		return api.UsageWho{Name: gate.HostName, App: api.SystemID}, true
 	}
-	if info, ok := s.gate().Endpoint(at); ok {
-		return api.UsageWho{Name: info.Name, App: info.Identity().App, Avatar: info.Avatar, Host: info.Host(), Named: info.Host() && s.gate().HostNamed(), Type: info.Type}, true
+	if id == gate.HostID { // the host before 0.2.115: its owner
+		id = s.ownerID()
+	}
+	if info, ok := s.gate().Endpoint(id); ok && !info.Host() {
+		return api.UsageWho{Name: info.Name, App: info.Identity().App, Avatar: info.Avatar, Type: info.Type}, true
 	}
 	// A login of an app other than ir_web (usageLogin): its name as that app has it; one at
 	// another Iridium linked (linkPeer.From), as that Iridium named it. The face of either is
