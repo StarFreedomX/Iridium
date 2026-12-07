@@ -29,7 +29,7 @@ func TestShCp(t *testing.T) {
 	if r := ir("sh", "host", "--stop"); r.code != 1 || !strings.Contains(r.err, "usage: ir sh") {
 		t.Errorf("ir sh with a flag and no terminal: %+v", r)
 	}
-	if r := ir("sh", "nowhere", "--", "true"); r.code == 0 || !strings.Contains(r.err, "no such computer. Yours to use: host") {
+	if r := ir("sh", "nowhere", "--", "true"); r.code == 0 || !strings.Contains(r.err, "no such computer: nowhere. Yours to use: host") {
 		t.Errorf("ir sh at no computer: %+v", r)
 	}
 	// No command line: a shell there, left running; typed to and ended as any.
@@ -99,5 +99,16 @@ func TestShCp(t *testing.T) {
 	}
 	if r := ir("cp", src); r.code != 1 || !strings.Contains(r.err, "usage: ir cp") {
 		t.Errorf("ir cp with one path: %+v", r)
+	}
+	// Several into a folder made for them; a folder, file by file.
+	into := filepath.Join(work, "into")
+	if r := ir("cp", src, dst, into); r.code != 0 || r.out != into+"\t6\t2 files\n" {
+		t.Fatalf("ir cp, several: %+v", r)
+	}
+	if r := ir("cp", into, filepath.Join(work, "again")); r.code != 0 || !strings.HasSuffix(r.out, "\t2 files\n") {
+		t.Fatalf("ir cp, a folder: %+v", r)
+	}
+	if b, _ := os.ReadFile(filepath.Join(work, "again", "b.txt")); string(b) != "one" {
+		t.Errorf("ir cp, a folder, wrote %q", b)
 	}
 }

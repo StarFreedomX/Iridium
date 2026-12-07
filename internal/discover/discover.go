@@ -586,7 +586,7 @@ func (x *Index) row(e *entry) api.Session {
 		Subagent: e.sub, Parent: e.parent, Call: e.call, Done: e.sub && e.done, Workflow: e.flow,
 	}
 	if e.machine != "" {
-		s.Machine, s.Offline = e.machine, true
+		s.Computer, s.Offline = e.machine, true
 		if x.hub == nil {
 			// no executors served: what was found there before, away
 		} else if mc := x.hub.Find(e.machine); mc != nil { // nil: not connected since Iridium started

@@ -14,7 +14,6 @@ import (
 	"github.com/kumoSleeping/iridium/internal/config"
 	"github.com/kumoSleeping/iridium/internal/files"
 	"github.com/kumoSleeping/iridium/internal/pathsafe"
-	"github.com/kumoSleeping/iridium/internal/place"
 	"github.com/kumoSleeping/iridium/internal/session"
 	"github.com/kumoSleeping/iridium/internal/sessions"
 )
@@ -269,17 +268,13 @@ func (s *Server) linkPath(w http.ResponseWriter, r *http.Request) {
 	reply(w, http.StatusOK, l)
 }
 
-// listDir is GET /v1/internal/files?path=&machine=: one level of a folder here or at a computer
-// (machine), checked against caller and guard; path as hostPath takes it, there too.
+// listDir is GET /v1/internal/files?path=: one level of a folder here or at a computer, path a
+// place (名字:路径; no prefix, the caller's own; machine=, before 0.3, its computer apart),
+// checked against caller and guard.
 func (s *Server) listDir(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
-	fold := s.folderAt(w, r, q.Get("machine"))
+	fold, p := s.folderPlace(w, r, q.Get("path"), q.Get("machine"))
 	if fold == nil {
-		return
-	}
-	p, err := s.pathAt(callerOf(r), fold, q.Get("path"))
-	if err != nil {
-		s.error(w, err)
 		return
 	}
 	l, err := fold.List(r.Context(), p)
@@ -287,6 +282,7 @@ func (s *Server) listDir(w http.ResponseWriter, r *http.Request) {
 		s.folderError(w, err)
 		return
 	}
+	l.Path = s.placeOut(callerOf(r), fold.App(), l.Path)
 	reply(w, http.StatusOK, l)
 }
 
@@ -297,23 +293,30 @@ func (s *Server) copyFile(w http.ResponseWriter, r *http.Request) {
 	if !readJSON(w, r, &req) {
 		return
 	}
-	// Each side as written (places.go): app:path at that app's computer, else a path here.
+	// Each side a place as written (places.go): 名字:路径 at that computer, no prefix at the
+	// caller's own place (its session's computer, a computer's ir its own, else here);
+	// fromMachine, toMachine (before 0.3) its computer apart.
+	c := callerOf(r)
+	if len(req.Sources) > 0 {
+		if req.From != "" || req.FromMachine != "" {
+			fail(w, http.StatusBadRequest, "from or sources, not both")
+			return
+		}
+		s.copySeveral(w, r, req)
+		return
+	}
 	for _, side := range []struct{ machine, path *string }{{&req.FromMachine, &req.From}, {&req.ToMachine, &req.To}} {
-		if *side.machine != "" {
-			continue
+		computer, p, err := s.placeQuery(c, *side.path, *side.machine)
+		if err == nil && computer == "" {
+			p, err = s.hostPath(c, p)
 		}
-		if name, p, ok := place.Split(*side.path); ok && !place.IsHost(name) {
-			*side.machine, *side.path = name, p
-			continue
-		}
-		p, err := s.hostPath(callerOf(r), *side.path)
 		if err != nil {
 			s.error(w, err)
 			return
 		}
-		*side.path = p
+		*side.machine, *side.path = computer, p
 	}
-	if req.FromMachine != "" || req.ToMachine != "" {
+	if req.FromMachine != "" || req.ToMachine != "" || s.isFolder(r.Context(), req.From) {
 		s.copyAcross(w, r, req)
 		return
 	}

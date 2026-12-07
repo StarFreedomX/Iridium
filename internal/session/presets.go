@@ -56,7 +56,7 @@ func (m *Manager) SessionPresets(ctx context.Context, id string) (api.Presets, e
 	if h, err := m.get(id); err == nil {
 		a, machine = h.meta.Agent, h.meta.Machine
 	} else if s, _, ok := m.found(id); ok {
-		a, machine = s.Agent, s.Machine
+		a, machine = s.Agent, s.Computer
 	} else {
 		return api.Presets{}, err
 	}

@@ -1,6 +1,7 @@
 package server
 
 import (
+	"cmp"
 	"context"
 	"encoding/base64"
 	"encoding/json"
@@ -11,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/kumoSleeping/iridium/internal/agents"
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/session"
 	"github.com/kumoSleeping/iridium/internal/sessions"
@@ -238,14 +240,49 @@ func (s *Server) farLeft(ctx context.Context, id string) {
 // and shares login.
 func (s *Server) linkMember(req api.NewMember) error {
 	info, ok := s.gate().Endpoint(req.App)
-	if !ok || info.Type != linkAppType {
-		return fmt.Errorf("%w: no such Iridium: %q", errBadLink, req.App)
+	if !ok || !isNode(info) {
+		return fmt.Errorf("%w: %q (GET internal/nodes lists them)", errNoNode, req.App)
 	}
 	if !slices.Contains(s.sharesOf(req.App), req.Login) {
-		return fmt.Errorf("%w: %s does not share %q", errBadLink, info.Name, req.Login)
+		return fmt.Errorf("%w: %s does not share %q", session.ErrBadRequest, info.Name, req.Login)
 	}
 	if !s.far.Remote(req.App).Online() {
 		return errLinkOld
 	}
+	return nil
+}
+
+// memberNode makes req's Node an ID: "" this one, or another Iridium linked here, then with Agent
+// link, App that Iridium and Login the login it shares Agent's kind by (its ID there is the
+// kind's; docs/link.md "会话接口"). Before 0.3 one was asked as Machine ("host": this one) or as
+// agent link with App and Login; both are still taken.
+func (s *Server) memberNode(req *api.NewMember) error {
+	ref := cmp.Or(req.Node, req.Machine)
+	if req.Agent == agents.Link && ref == "" {
+		ref = req.App
+	}
+	req.Machine = ""
+	node, err := s.nodeRef(ref)
+	if err != nil {
+		return err
+	}
+	req.Node = node
+	if node == "" {
+		if req.Agent == agents.Link {
+			return fmt.Errorf("%w: agent link: node, the Iridium that runs it (GET internal/nodes)", session.ErrBadRequest)
+		}
+		req.App, req.Login = "", ""
+		return nil
+	}
+	if req.Session != "" {
+		return fmt.Errorf("%w: a session is added as it is, with no node", session.ErrBadRequest)
+	}
+	if req.Agent != agents.Link {
+		if req.Agent == "" || !slices.Contains(s.sharesOf(node), string(req.Agent)) {
+			return fmt.Errorf("%w: %s offers no agent %q here (GET internal/apps: its shares)", session.ErrBadRequest, s.nodeName(node), req.Agent)
+		}
+		req.Agent, req.Login = agents.Link, string(req.Agent)
+	}
+	req.App = node
 	return nil
 }

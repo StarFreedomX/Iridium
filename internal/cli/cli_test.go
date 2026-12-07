@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"net"
 	"net/http"
 	"os"
@@ -20,6 +21,7 @@ import (
 	"github.com/kumoSleeping/iridium/internal/config"
 	"github.com/kumoSleeping/iridium/internal/discover"
 	"github.com/kumoSleeping/iridium/internal/hub"
+	"github.com/kumoSleeping/iridium/internal/irhelp"
 	"github.com/kumoSleeping/iridium/internal/platform"
 	"github.com/kumoSleeping/iridium/internal/server"
 	"github.com/kumoSleeping/iridium/internal/session"
@@ -109,6 +111,37 @@ func TestShown(t *testing.T) {
 	}
 	if got := show(mcClip, `{"content":"line 1\nline 2"}`); got != "content: line 1…(+7)\n" {
 		t.Errorf("message.get clipped: %q", got)
+	}
+}
+
+// ir api message.list (kumo, 2026-12-07): 20 messages unless a limit is given; a value cut ends
+// with … and one line after all says how to read it whole.
+func TestMessageListView(t *testing.T) {
+	c, err := parseAPI([]string{"message.list", "channel_id=ch"})
+	if err != nil || c.body["limit"] != listLimit || !c.mark || c.clip != 200 {
+		t.Fatalf("message.list: %+v %v", c, err)
+	}
+	if c, err := parseAPI([]string{"message.list", "channel_id=ch", "limit:=5"}); err != nil || fmt.Sprint(c.body["limit"]) != "5" {
+		t.Fatalf("its own limit: %+v %v", c, err)
+	}
+	if c, err := parseAPI([]string{"channel.list"}); err != nil || c.body["limit"] != nil || c.mark {
+		t.Fatalf("another list: %+v %v", c, err)
+	}
+	c.clip, c.pick = 5, []string{"id", "content"}
+	var out bytes.Buffer
+	(&env{out: &out}).view(c, []byte(`{"data":[{"id":"1","content":"one two three"},{"id":"2","content":"four five six"},{"id":"3","content":"ok"}]}`))
+	want := "id\tcontent\n1\tone t…\n2\tfour …\n3\tok\n(cut at 5: message.get for one whole, --clip 0 for all, --json for raw)\n"
+	if out.String() != want {
+		t.Fatalf("view: %q", out.String())
+	}
+	out.Reset()
+	short := &apiCall{method: "POST", path: "/v1/message.list", clip: 200, mark: true, pick: []string{"id"}}
+	(&env{out: &out}).view(short, []byte(`{"data":[{"id":"1"}]}`))
+	if out.String() != "id\n1\n" {
+		t.Fatalf("nothing cut, nothing said: %q", out.String())
+	}
+	if h := irhelp.Find([]string{"message.list"}); !strings.Contains(h, "--json") {
+		t.Fatalf("ir api help message.list: %s", h)
 	}
 }
 
@@ -500,7 +533,7 @@ func TestAgentCommands(t *testing.T) {
 		t.Errorf("machine/id: %+v", r)
 	}
 	// A place at an app not there; the host's by its name.
-	if r := ir("api", "channel.create", "_data.agent=claude", "_data.cwd=mac:~/dir", "_data.text=x"); r.code != 1 || !strings.Contains(r.err, "no computer mac") {
+	if r := ir("api", "channel.create", "_data.agent=claude", "_data.cwd=mac:~/dir", "_data.text=x"); r.code != 1 || !strings.Contains(r.err, "no such computer: mac") {
 		t.Errorf("place at mac: %+v", r)
 	}
 	if r := ir("api", "channel.create", "_data.agent=claude", "_data.cwd=host:"+work); r.code != 0 {
@@ -526,8 +559,8 @@ func TestFileCommands(t *testing.T) {
 	if r := cp(src, dst); r.code != 1 || !strings.Contains(r.err, "never overwritten") {
 		t.Errorf("cp over: %+v", r)
 	}
-	// machine:path goes to that machine's executor (none here).
-	if r := cp("mac:~/a", dst); r.code != 1 || !strings.Contains(r.err, "no executors here") {
+	// name:path goes to that computer (none here by that name).
+	if r := cp("mac:~/a", dst); r.code != 1 || !strings.Contains(r.err, "no such computer: mac") {
 		t.Errorf("cp from another machine: %+v", r)
 	}
 	r := ir("api", "internal/files", "path=="+work)
@@ -576,5 +609,23 @@ func TestWorkspaceCommands(t *testing.T) {
 	// A new session put in a group by its id.
 	if r := ir("api", "channel.create", "_data.agent=claude", "_data.cwd="+work, "guild_id="+id); r.code != 0 {
 		t.Errorf("new in a group: %+v", r)
+	}
+}
+
+// ir api on a path or Satori method there is not: its 404 with the closest routes and their topic
+// (kumo, 2026-12-07); a route there is that found nothing: its 404 alone.
+func TestAPIUnknownRoute(t *testing.T) {
+	rig(t)
+	if r := ir("api", "internal/machines"); r.code != 1 || !strings.Contains(r.err, "no GET internal/machines; closest: internal/computers/") || !strings.Contains(r.err, "(ir api help ") {
+		t.Errorf("an old path: %+v", r)
+	}
+	if r := ir("api", "message.lst", "channel_id=x"); r.code != 1 || !strings.Contains(r.err, "no message.lst; closest: message.list") {
+		t.Errorf("a Satori method: %+v", r)
+	}
+	if r := ir("api", "internal/sessions/nosuchsession"); r.code != 1 || strings.Contains(r.err, "closest") {
+		t.Errorf("a route there is: %+v", r)
+	}
+	if r := ir("api", "help", "message.list,", "terms/run"); r.code != 0 || !strings.Contains(r.out, "message.list {") || !strings.Contains(r.out, "POST internal/terms/run {") {
+		t.Errorf("help, several: %+v", r)
 	}
 }

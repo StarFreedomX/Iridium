@@ -26,7 +26,7 @@ import (
 func TestComputerOwner(t *testing.T) {
 	t.Parallel()
 	l := startWith(t, func(s *Server, _ config.Config, _ string) {
-		s.Remote = &remote.Hub{Self: "host-hash"}
+		s.Remote = &remote.Hub{}
 		s.WatchMachines()
 	})
 	l.want(200, "socket", "PUT", "/v1/internal/public", api.SetPublic{Origin: "https://ir.example.com"}, nil)
@@ -100,7 +100,7 @@ func TestComputerOwner(t *testing.T) {
 func TestDesktopComputerOwner(t *testing.T) {
 	t.Parallel()
 	l := startWith(t, func(s *Server, _ config.Config, _ string) {
-		s.Remote = &remote.Hub{Self: "host-hash"}
+		s.Remote = &remote.Hub{}
 		s.WatchMachines()
 	})
 	l.want(200, "socket", "PUT", "/v1/internal/public", api.SetPublic{Origin: "https://ir.example.com"}, nil)
@@ -223,7 +223,7 @@ func TestDesktopComputerOwner(t *testing.T) {
 func TestGuestOwnComputer(t *testing.T) {
 	t.Parallel()
 	l := startWith(t, func(s *Server, _ config.Config, _ string) {
-		s.Remote = &remote.Hub{Self: "host-hash"}
+		s.Remote = &remote.Hub{}
 		s.WatchMachines()
 	})
 	l.want(200, "socket", "PUT", "/v1/internal/public", api.SetPublic{Origin: "https://ir.example.com"}, nil)
@@ -291,7 +291,7 @@ func TestGuestOwnComputer(t *testing.T) {
 	}{
 		{"PUT", "/v1/internal/apps/" + other.App.ID + "/profile", map[string]string{"name": "x"}},
 		{"PUT", "/v1/internal/apps/" + other.App.ID + "/owner", api.SetOwner{}},
-		{"POST", "/v1/internal/computers/" + other.App.ID + "/grant", api.MachineGrant{}},
+		{"POST", "/v1/internal/computers/" + other.App.ID + "/grant", api.ComputerGrant{}},
 		{"GET", "/v1/internal/folders?machine=" + other.App.ID, nil},
 		{"DELETE", "/v1/internal/apps/" + other.App.ID, nil},
 		{"PUT", "/v1/internal/apps/" + mine + "/owner", api.SetOwner{Login: "local"}},
@@ -326,7 +326,7 @@ func TestGuestOwnComputer(t *testing.T) {
 func TestComputerUsedByItsOwnerAlone(t *testing.T) {
 	t.Parallel()
 	l := startWith(t, func(s *Server, _ config.Config, _ string) {
-		s.Remote = &remote.Hub{Self: "host-hash"}
+		s.Remote = &remote.Hub{}
 		s.WatchMachines()
 	})
 	l.want(200, "socket", "PUT", "/v1/internal/public", api.SetPublic{Origin: "https://ir.example.com"}, nil)
@@ -381,13 +381,13 @@ func TestComputerUsedByItsOwnerAlone(t *testing.T) {
 		{"GET", "/v1/internal/web/files?machine=" + mac, nil},
 		{"POST", "/v1/internal/folders", api.NewFolder{Machine: mac, Path: "~", Name: "made"}},
 	}
-	// A command line there is an agent's ir sh or the host's, never a person's on the page.
-	shell := "/v1/internal/computers/" + mac + "/shell"
-	if code := l.do("socket", "POST", shell, api.ShellRun{Line: "true"}, nil); code == 403 {
+	// A command line there (ir sh, a terminal): its owner's, not another login's.
+	run := "/v1/internal/terms/run"
+	if code := l.do("socket", "POST", run, api.TermRun{Computer: mac, Line: "true"}, nil); code == 403 {
 		t.Fatal("a command line there, refused to the host")
 	}
-	for who, b := range map[string]*browser{"its owner": kumo, "another login": otae, "a guest": pad} {
-		if code := b.do("POST", shell, api.ShellRun{Line: "true"}, nil); code != 403 {
+	for who, b := range map[string]*browser{"another login": otae, "a guest": pad} {
+		if code := b.do("POST", run, api.TermRun{Computer: mac, Line: "true"}, nil); code != 403 {
 			t.Fatalf("a command line there by %s on the page: %d, want 403", who, code)
 		}
 	}
@@ -416,7 +416,7 @@ func TestComputerUsedByItsOwnerAlone(t *testing.T) {
 	if err := l.s.usesComputer(web(other.Login, true), mac); err == nil {
 		t.Fatal("an agent of another's turn uses it")
 	}
-	req := api.NewSession{Agent: api.AgentClaude, Machine: mac, Cwd: "~"}
+	req := api.NewSession{Agent: api.AgentClaude, Cwd: mac + ":~"}
 	if err := l.s.where(context.Background(), web(other.Login, false), &req); err == nil {
 		t.Fatal("another places a session there")
 	}

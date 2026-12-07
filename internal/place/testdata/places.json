@@ -8,6 +8,7 @@
     {"in": "host:~/ir", "name": "host", "path": "~/ir"},
     {"in": "C:\\Users\\k", "path": "C:\\Users\\k"},
     {"in": "c:/x", "path": "c:/x"},
+    {"in": "m:C:/x", "name": "m", "path": "C:/x"},
     {"in": "/abs:path", "path": "/abs:path"},
     {"in": "./a:b", "path": "./a:b"},
     {"in": "~/a:b", "path": "~/a:b"},
@@ -23,6 +24,8 @@
     {"in": "HOST:/x", "self": "a1", "app": "", "path": "/x"},
     {"in": "主机:~/ir", "self": "a1", "app": "", "path": "~/ir"},
     {"in": "本机:/", "self": "a2", "app": "", "path": "/"},
+    {"in": "local:/x", "self": "a2", "app": "", "path": "/x"},
+    {"in": "Iridium:~", "self": "a2", "app": "", "path": "~"},
     {"in": "~/ir", "self": "a1", "app": "a1", "path": "~/ir"},
     {"in": "D:\\work", "self": "a2", "app": "a2", "path": "D:\\work"},
     {"in": "/tmp", "self": "", "app": "", "path": "/tmp"},
@@ -37,6 +40,9 @@
   "key": [
     {"app": "a1", "path": "/tmp", "key": "a1:/tmp"},
     {"app": "a2", "path": "C:\\Users\\k", "key": "a2:C:/Users/k", "back": "C:/Users/k"},
-    {"app": "", "path": "/home/k", "key": "/home/k"}
+    {"app": "", "path": "/home/k", "key": "/home/k"},
+    {"app": "", "path": "C:/Users/k", "key": "C:/Users/k"},
+    {"app": "", "path": "d:\\x", "key": "d:\\x"},
+    {"app": "m", "path": "C:/x", "key": "m:C:/x"}
   ]
 }

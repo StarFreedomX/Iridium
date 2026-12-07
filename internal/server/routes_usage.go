@@ -1,6 +1,7 @@
 package server
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -21,8 +22,8 @@ const maxUsageDays = 366
 // days' (7 by default) usage by day, app, agent and model; by=hour: the last 24 hours' by hour, its days
 // "2006-01-02T15" (the 1 天 view, the user, 2026-11-08); by=weekhour: the N days' by weekday and
 // hour, the rows' days "1T14" (Monday, 14:00; 7 is Sunday; the heat map, the user, 2026-11-10).
-// machine=<app ID or name>: only the turns of the sessions at that computer (an executor; a
-// session's usage key at another computer asks for its own, the user, 2026-11-12).
+// node=<name or ID>: only the turns that ran there ("" or host: this Iridium; a computer's
+// executor, for a session of before 2026-12-04, its own; the user, 2026-11-12); machine= before 0.3.
 // session=<ID>: the usage where that session's agent runs (Sessions.Usage): another Iridium's
 // for one it runs, asked of it, as its quota is (kumo, 2026-12-06: its bars held down showed
 // this Iridium's).
@@ -82,15 +83,17 @@ func (s *Server) usage(w http.ResponseWriter, r *http.Request) {
 		only = []string{info.ID}
 	}
 	var keep func(string) bool
-	if ref := r.URL.Query().Get("machine"); ref != "" {
-		info, ok := s.gate().Find(ref)
-		if !ok {
-			refuse(w, http.StatusUnprocessableEntity, "no_such_app", "no such app")
-			return
-		}
-		at := info.ID
-		if info.Host() {
-			at = ""
+	// node=: where the turns ran, by a node's name or ID ("" or host: this one), or a computer's
+	// (its executor, before 2026-12-04); machine= before 0.3.
+	if ref := cmp.Or(r.URL.Query().Get("node"), r.URL.Query().Get("machine")); ref != "" {
+		at, err := s.nodeRef(ref)
+		if err != nil {
+			info, ok := s.gate().FindApp(ref) // a computer's (an executor's app)
+			if !ok {
+				s.error(w, err)
+				return
+			}
+			at = info.ID
 		}
 		keep = func(m string) bool { return m == at }
 	}
@@ -154,7 +157,7 @@ func (s *Server) usageOf(days int, by string, of store.UsageOf, only ...string) 
 		}
 	}
 	for _, u := range got {
-		out.Rows = append(out.Rows, api.UsageRow{Day: u.Day, Terminal: u.Terminal, Via: u.Via, Machine: u.Machine, Agent: api.Agent(u.Agent), Model: u.Model, Turns: u.Turns, Input: u.Input, Output: u.Output, CacheRead: u.CacheRead, CacheWrite: u.CacheWrite, CostUSD: u.CostUSD, CLI: u.Source == store.SourceCLI})
+		out.Rows = append(out.Rows, api.UsageRow{Day: u.Day, Terminal: u.Terminal, Via: u.Via, Node: u.Machine, Agent: api.Agent(u.Agent), Model: u.Model, Turns: u.Turns, Input: u.Input, Output: u.Output, CacheRead: u.CacheRead, CacheWrite: u.CacheWrite, CostUSD: u.CostUSD, CLI: u.Source == store.SourceCLI})
 		name(u.Terminal)
 		name(u.Via)
 		name(u.Machine)

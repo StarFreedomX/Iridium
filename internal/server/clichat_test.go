@@ -16,7 +16,7 @@ import (
 func TestComputerTokenSpeaksForNobody(t *testing.T) {
 	t.Parallel()
 	l := startWith(t, func(s *Server, _ config.Config, _ string) {
-		s.Remote = &remote.Hub{Self: "host-hash"}
+		s.Remote = &remote.Hub{}
 		s.WatchMachines()
 	})
 	l.want(200, "socket", "PUT", "/v1/internal/public", api.SetPublic{Origin: "https://ir.example.com"}, nil)

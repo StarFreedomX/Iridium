@@ -131,11 +131,6 @@ func (s *Server) pairAsk(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	m = cleanPair(m)
-	if s.Remote != nil && s.Remote.Self != "" && m.MachineID == s.Remote.Self {
-		m.OnHost = true
-		home, err := os.UserHomeDir()
-		m.HostHome = err == nil && m.Home != "" && filepath.Clean(m.Home) == filepath.Clean(home)
-	}
 	if !s.pairName(w, m.Name) {
 		return
 	}
@@ -463,7 +458,7 @@ func cleanPair(m api.PairRequest) api.PairRequest {
 		m.Back = "" // no address to link back to
 	}
 	m.NoShell, m.AgentShell = false, false
-	m.OnHost, m.HostHome = false, false // Iridium's to say (pairAsk)
+	m.MachineID = "" // no same-machine detection (docs/node.md "名字"): not kept
 	// What agents an older one says it has: not taken, a computer is its files and command lines
 	// (kumo, 2026-12-04).
 	m.Agents = nil

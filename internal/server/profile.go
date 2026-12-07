@@ -455,7 +455,7 @@ func (s *Server) patchAgent(c caller, id, in string, p api.ProfilePatch) error {
 			what = append(what, "persona")
 		}
 	}
-	dir := place.Place{App: st.Machine, Path: st.Cwd}
+	dir := place.Place{App: st.Computer, Path: st.Cwd}
 	extra := ""
 	if !c.byAgent() {
 		extra = modelAvatarKey(st) // a person's choice of face is its model's too, as before
@@ -519,7 +519,7 @@ func (s *Server) patchChannel(ctx context.Context, c caller, ch string, p api.Pr
 	prof := s.st.Profile(key)
 	var dir place.Place
 	if st, err := s.ss.State(ch); err == nil {
-		dir = place.Place{App: st.Machine, Path: st.Cwd}
+		dir = place.Place{App: st.Computer, Path: st.Cwd}
 	}
 	faces, err := s.setFace(c, key, &prof, p.Avatar, dir, "")
 	if err != nil {

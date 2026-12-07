@@ -59,9 +59,9 @@ afterEach(() => {
 });
 
 test("a session's place: another Iridium's by the session, another computer's by the computer", () => {
-  expect(usageAt({ id: "far1", iridium: "east" })).toEqual({ session: "far1" });
-  expect(usageAt({ id: "s2", machine: "pc" })).toEqual({ machine: "pc" });
-  expect(usageAt({ id: "s3" })).toEqual({ machine: undefined });
+  expect(usageAt({ id: "far1", node: "east" })).toEqual({ session: "far1" });
+  expect(usageAt({ id: "s2", computer: "pc" })).toEqual({ node: "pc" });
+  expect(usageAt({ id: "s3" })).toEqual({ node: undefined });
 });
 
 test("another Iridium's agent: its bars pressed ask for the usage there; held, the window opens there", async () => {

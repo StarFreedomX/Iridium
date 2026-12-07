@@ -498,7 +498,7 @@ func (s *Server) createWith(ctx context.Context, c caller, req api.NewSession) (
 		}
 	}
 	id := session.NewChannelID()
-	room := api.NewSession{Cwd: req.Cwd, Machine: req.Machine, Workspace: req.Workspace, Caller: req.Caller, Name: req.Name, Members: &api.ChannelSetup{People: setup.People}}
+	room := api.NewSession{Cwd: req.Cwd, Computer: req.Computer, Workspace: req.Workspace, Caller: req.Caller, Name: req.Name, Members: &api.ChannelSetup{People: setup.People}}
 	if made, err := s.createChannelAs(ctx, c, room, id); !made || err != nil {
 		if made {
 			s.unmake(id)
@@ -612,8 +612,18 @@ func (s *Server) create(ctx context.Context, c caller, req api.NewSession) (stri
 // sessionsGet is the list of the sessions and channels the caller sees, archived ones too, as
 // the page's state "sessions" has it: a session is no Satori channel (channel.list lists the
 // channels alone; kumo, 2026-12-06).
+// sessionsGet is GET /v1/internal/sessions[?node=]: the sessions and channels c sees; node, by
+// name or ID ("" or host this one): only those on that node (Session.Node), as listed here.
 func (s *Server) sessionsGet(w http.ResponseWriter, r *http.Request) {
 	c := callerOf(r)
+	node, only := "", r.URL.Query().Has("node")
+	if only {
+		var err error
+		if node, err = s.nodeRef(r.URL.Query().Get("node")); err != nil {
+			s.error(w, err)
+			return
+		}
+	}
 	l, err := s.m.List(r.Context())
 	if err != nil {
 		s.error(w, err)
@@ -621,6 +631,9 @@ func (s *Server) sessionsGet(w http.ResponseWriter, r *http.Request) {
 	}
 	out := []api.Session{}
 	for _, ss := range l {
+		if only && ss.Node != node {
+			continue
+		}
 		if s.seenBy(c, ss) {
 			out = append(out, ss)
 		}
@@ -911,6 +924,9 @@ func (s *Server) fault(w http.ResponseWriter, err error) {
 }
 
 func (s *Server) error(w http.ResponseWriter, err error) {
+	if placeError(w, err) {
+		return
+	}
 	switch {
 	case errors.Is(err, session.ErrNotFound):
 		refuse(w, http.StatusUnprocessableEntity, "no_such_session", err.Error())

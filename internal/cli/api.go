@@ -49,7 +49,14 @@ type apiCall struct {
 	wait         bool
 	clip         int
 	status       int // the answer's
+	// mark: a value cut ends with … alone, and a line after the output says once how to read it
+	// whole (message.list, kumo 2026-12-07); cut: one was.
+	mark, cut bool
 }
+
+// listLimit is how many messages ir api message.list asks for when no limit is given (kumo,
+// 2026-12-07: the server's 50 is a lot to read).
+const listLimit = 20
 
 func cmdAPI(e *env, args []string) int {
 	if len(args) == 0 || args[0] == "help" || args[0] == "--help" || args[0] == "-h" {
@@ -68,7 +75,7 @@ func cmdAPI(e *env, args []string) int {
 	}
 	resp, err := e.send(c)
 	if err != nil {
-		return e.fail(err)
+		return e.fail(unknownRoute(c, err))
 	}
 	if strings.HasPrefix(resp.Header.Get("Content-Type"), ndjson) && !c.json {
 		defer resp.Body.Close()
@@ -91,8 +98,35 @@ func cmdAPI(e *env, args []string) int {
 		fmt.Fprintln(e.out, strings.TrimSpace(string(raw)))
 		return exitDone
 	}
-	e.render(c, raw)
+	e.view(c, raw)
 	return exitDone
+}
+
+// unknownRoute is err, a 404 or 405 for a route API has not (a path or Satori method that does
+// not exist), with the closest ones it has (irhelp.Closest; kumo, 2026-12-07).
+func unknownRoute(c *apiCall, err error) error {
+	var ae *apiError
+	if !errors.As(err, &ae) || ae.status != http.StatusNotFound && ae.status != http.StatusMethodNotAllowed {
+		return err
+	}
+	path, _, _ := strings.Cut(strings.TrimPrefix(c.path, "/v1/"), "?")
+	if irhelp.Known(c.method, path) {
+		return err // a route there is, and a thing it did not find
+	}
+	name := path
+	if !c.satori {
+		name = c.method + " " + path
+	}
+	return fmt.Errorf("%w\n%s", err, irhelp.Closest(name))
+}
+
+// view is the answer rendered, and once after it, if c.mark and a value was cut, how to read
+// it whole.
+func (e *env) view(c *apiCall, raw []byte) {
+	e.render(c, raw)
+	if c.cut {
+		fmt.Fprintf(e.out, "(cut at %d: message.get for one whole, --clip 0 for all, --json for raw)\n", c.clip)
+	}
 }
 
 func parseAPI(args []string) (*apiCall, error) {
@@ -203,6 +237,12 @@ func parseAPI(args []string) (*apiCall, error) {
 	// Fetching one message or block in full defaults to no clipping unless --clip was given.
 	if !clipSet && isWholeMessage(c.path) {
 		c.clip = 0
+	}
+	if c.path == "/v1/message.list" {
+		if _, ok := c.body["limit"]; !ok && c.raw == nil {
+			c.body["limit"] = listLimit
+		}
+		c.mark = true
 	}
 	if c.all && (!c.satori || button) {
 		return nil, errors.New("--all is for Satori's lists (their next)")
@@ -335,6 +375,13 @@ func (e *env) stream(body io.Reader) int {
 			p.clear()
 			size, _ := num("size")
 			sum, _ := m["sha256"].(string)
+			if files, ok := num("files"); ok && sum == "" {
+				// A folder, or several: how many files, and what was left out.
+				sum = fmt.Sprintf("%d files", files)
+				if n, _ := num("skipped"); n > 0 {
+					sum += fmt.Sprintf(", %d links and others left out", n)
+				}
+			}
 			fmt.Fprintf(e.out, "%s\t%d\t%s\n", path, size, sum)
 			return exitDone
 		}
@@ -912,6 +959,10 @@ func (c *apiCall) show(x kv) string {
 	}
 	t := strings.Join(strings.Fields(x.text()), " ")
 	if r := []rune(t); c.clip > 0 && len(r) > c.clip {
+		if c.mark {
+			c.cut = true
+			return string(r[:c.clip]) + "…"
+		}
 		return string(r[:c.clip]) + fmt.Sprintf("…(+%d)", len(r)-c.clip)
 	}
 	return t

@@ -21,15 +21,15 @@ describe("an agent kind's choices", () => {
     expect(choicesQ("claude", { channel: "c2" }).initialData()).toBeUndefined();
     expect(choicesQ("pi", { channel: "c1" }).initialData()).toBeUndefined();
   });
-  test("another Iridium's: asked of it as agent link, by app and login, kept apart", async () => {
+  test("another Iridium's: asked of it by node, as the login it shares, kept apart", async () => {
     const got = { models: [{ value: "flash", name: "Flash" }], efforts: [] };
     const asked = vi.spyOn(api, "agentChoices").mockResolvedValue(got as never);
-    const q = choicesQ("claude", { app: "ir1", login: "claude" });
-    expect(q.queryKey).toEqual(["agent-choices", "link", "", "ir1", "claude"]);
+    const q = choicesQ("claude", { node: "ir1", login: "claude" });
+    expect(q.queryKey).toEqual(["agent-choices", "claude", "", "ir1", "claude"]);
     await q.queryFn();
-    expect(asked).toHaveBeenCalledWith("link", { app: "ir1", login: "claude" }, false);
+    expect(asked).toHaveBeenCalledWith("claude", { channel: undefined, node: "ir1" }, false);
     expect(choicesQ("claude", {}).initialData()).toBeUndefined();
-    expect(choicesQ("codex", { app: "ir1", login: "claude" }).initialData()).toEqual(got);
+    expect(choicesQ("codex", { node: "ir1", login: "claude" }).initialData()).toEqual(got);
   });
   test("an answer with no models is not kept over one that has them", async () => {
     const got = { models: [{ value: "haiku", name: "Haiku" }], efforts: [] };

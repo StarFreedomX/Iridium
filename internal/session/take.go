@@ -81,10 +81,10 @@ func (m *Manager) Where(id string) (api.Session, bool) {
 	if h, err := m.get(id); err == nil {
 		h.mu.Lock()
 		defer h.mu.Unlock()
-		return api.Session{ID: h.id, Machine: h.meta.Machine, Cwd: h.meta.Cwd}, true
+		return api.Session{ID: h.id, Computer: h.meta.Machine, Cwd: h.meta.Cwd}, true
 	}
 	if s, _, ok := m.found(id); ok {
-		return api.Session{ID: s.ID, Machine: s.Machine, Cwd: s.Cwd}, true
+		return api.Session{ID: s.ID, Computer: s.Computer, Cwd: s.Cwd}, true
 	}
 	return api.Session{}, false
 }
@@ -95,7 +95,7 @@ func (m *Manager) Told(id string) (title, cwd, machine string) {
 	h, err := m.get(id)
 	if err != nil {
 		s, _, _ := m.found(id)
-		return s.Title, s.Cwd, s.Machine
+		return s.Title, s.Cwd, s.Computer
 	}
 	if f := h.transcript(); f != nil {
 		title, _ = f.Title()
@@ -214,7 +214,7 @@ func (m *Manager) take(ctx context.Context, id string) (*Hosted, error) {
 	if !ok {
 		return nil, fmt.Errorf("resuming a %s session is not supported yet", s.Agent)
 	}
-	if s.Machine != "" {
+	if s.Computer != "" {
 		return nil, ErrOtherComputer
 	}
 	if st, err := os.Stat(s.Cwd); err != nil || !st.IsDir() || !filepath.IsAbs(s.Cwd) {
@@ -280,7 +280,7 @@ func (m *Manager) foreignState(id string, over map[string]store.Overlay) (*api.S
 	if f != nil {
 		st.End, _ = f.Size()
 	}
-	m.channelState(harness.Ref{ID: id, As: id, Agent: s.Agent, Machine: s.Machine, Cwd: s.Cwd, Found: true, Status: s.Status}, st)
+	m.channelState(harness.Ref{ID: id, As: id, Agent: s.Agent, Machine: s.Computer, Cwd: s.Cwd, Found: true, Status: s.Status}, st)
 	api.NameModel(st)
 	return st, nil
 }
@@ -310,7 +310,7 @@ func (m *Manager) readable(id string) (*transcript.File, error) {
 	if !ok {
 		return nil, ErrNotFound
 	}
-	if fe, can := m.o.Discovery.(fetcher); can && s.Machine != "" {
+	if fe, can := m.o.Discovery.(fetcher); can && s.Computer != "" {
 		ctx, cancel := context.WithTimeout(m.ctx, time.Minute)
 		defer cancel()
 		if err := fe.Fetch(ctx, id); err != nil {

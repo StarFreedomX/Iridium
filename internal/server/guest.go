@@ -198,13 +198,9 @@ func (s *Server) sessionRoute(c caller, method, id, sub string) error {
 }
 
 // launchIn: c, a guest, is an agent starting session req (ir new, or a member it adds) into
-// channel ch, the one it works for, which c enters; at the channel's computer.
-func (s *Server) launchIn(c caller, ch string, machine string) bool {
-	if !c.byAgent() || c.session == "" || ch == "" || !s.ch.In(ch, c.session) || !s.entersHere(c, ch) {
-		return false
-	}
-	st, err := s.ss.State(ch)
-	return err == nil && (machine == "" || machine == st.Machine)
+// channel ch, the one it works for, which c enters; on this node (memberAdd).
+func (s *Server) launchIn(c caller, ch string) bool {
+	return c.byAgent() && c.session != "" && ch != "" && s.ch.In(ch, c.session) && s.entersHere(c, ch)
 }
 
 // launches: c, a guest, starts session req from its agent's session: only as a member it adds

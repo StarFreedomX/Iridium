@@ -18,7 +18,7 @@ func (f fixedFound) Sessions(context.Context) ([]api.Session, error) { return f,
 func TestRowed(t *testing.T) {
 	t.Parallel()
 	r := newRig(t, func(_ *config.Config, o *Options) {
-		o.Discovery = fixedFound{{ID: "plain", Agent: api.AgentClaude}, {ID: "agent-sub", Agent: api.AgentClaude, Subagent: true, Parent: "plain"}, {ID: "far", Agent: api.AgentDsh, Machine: "m"}}
+		o.Discovery = fixedFound{{ID: "plain", Agent: api.AgentClaude}, {ID: "agent-sub", Agent: api.AgentClaude, Subagent: true, Parent: "plain"}, {ID: "far", Agent: api.AgentDsh, Computer: "m"}}
 	})
 	rowed, err := r.m.Rowed(t.Context())
 	if err != nil {

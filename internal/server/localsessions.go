@@ -137,7 +137,7 @@ func (l localSessions) Usage(ctx context.Context, id string, ask sessions.UsageA
 			return v
 		}
 	} else {
-		of.Keep = func(m string) bool { return m == at.Machine }
+		of.Keep = func(m string) bool { return m == at.Computer }
 	}
 	return s.usageOf(ask.Days, ask.By, of)
 }

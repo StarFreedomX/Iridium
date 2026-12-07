@@ -98,7 +98,7 @@ func TestFileBrowserLegacyReply(t *testing.T) {
 	}
 	var listing api.DirListing
 	l.want(http.StatusOK, "web", http.MethodGet, "/v1/internal/web/files?machine="+machine, nil, &listing)
-	if !listing.Open || listing.Path != home || len(listing.Entries) != 1 || listing.Entries[0].Name != "project" {
+	if !listing.Open || listing.Path != machine+":"+home || len(listing.Entries) != 1 || listing.Entries[0].Name != "project" {
 		t.Fatalf("legacy listing: %+v", listing)
 	}
 }
@@ -193,7 +193,11 @@ func TestFileBrowserScope(t *testing.T) {
 		if err := json.Unmarshal(w.Body.Bytes(), &list); err != nil {
 			t.Fatalf("listing at %q: %v", machine, err)
 		}
-		if !list.Open || filepath.FromSlash(list.Path) != dir || len(list.Entries) != 1 || list.Entries[0].Name != name {
+		want := dir
+		if machine != "" {
+			want = machine + ":" + dir // a computer's answered as a place (名字:路径)
+		}
+		if !list.Open || filepath.FromSlash(list.Path) != want || len(list.Entries) != 1 || list.Entries[0].Name != name {
 			t.Fatalf("folder at %q: %+v, want %s with %s", machine, list, dir, name)
 		}
 		if w := req(t, "/content", machine, filepath.Join(dir, name), http.StatusPartialContent); w.Body.String() != content[:7] {

@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -125,7 +126,7 @@ func TestTerminalAtTheHost(t *testing.T) {
 	id := sc.Term
 	var ts []api.Term
 	l.want(200, "socket", "GET", "/v1/internal/terms", nil, &ts)
-	if len(ts) != 1 || ts[0].ID != id || ts[0].Computer != api.HostID || ts[0].Session != "one" || ts[0].Ended != 0 {
+	if len(ts) != 1 || ts[0].ID != id || ts[0].Computer != "" || ts[0].Session != "one" || ts[0].Ended != 0 {
 		t.Fatalf("listed %+v", ts)
 	}
 	// Another agent has not read it: nothing is typed, and it is shown the screen.
@@ -187,7 +188,7 @@ func TestTerminalShellAndStop(t *testing.T) {
 	l := start(t)
 	var tm api.Term
 	l.want(200, "web", "POST", "/v1/internal/terms", api.NewTerm{Cwd: l.work, Cols: 100, Rows: 30}, &tm)
-	if tm.Line != "" || tm.Cols != 100 || tm.Computer != api.HostID {
+	if tm.Line != "" || tm.Cols != 100 || tm.Computer != "" {
 		t.Fatalf("opened %+v", tm)
 	}
 	l.want(403, "agent", "POST", "/v1/internal/terms", api.NewTerm{}, nil)
@@ -264,7 +265,7 @@ func TestTerminalsOfAgents(t *testing.T) {
 	}
 	var ts []api.Term
 	l.want(200, as, "GET", "/v1/internal/terms", nil, &ts)
-	if len(ts) != 3 || ts[0].At != "host" {
+	if len(ts) != 3 || ts[0].Computer != "" {
 		t.Fatalf("listed %+v", ts)
 	}
 	ts = nil
@@ -451,7 +452,40 @@ func TestTerminalAtAComputer(t *testing.T) {
 	if st := l.do("socket", "POST", "/v1/internal/terms/run", api.TermRun{Computer: "closed", Line: "id"}, &raw); st != 403 || !strings.Contains(raw, "no_shell") {
 		t.Fatalf("command lines off: %d %s", st, raw)
 	}
-	if st := l.do("socket", "POST", "/v1/internal/terms/run", api.TermRun{Computer: "nowhere", Line: "id"}, &raw); st != 422 || !strings.Contains(raw, "no_such_machine") {
+	if st := l.do("socket", "POST", "/v1/internal/terms/run", api.TermRun{Computer: "nowhere", Line: "id"}, &raw); st != 422 || !strings.Contains(raw, "no_such_computer") {
 		t.Fatalf("nowhere: %d %s", st, raw)
 	}
+}
+
+// An ended command's whole output (kumo, 2026-12-07): all its lines up to 64 KB, not its last
+// screen; past that, its start and end, and a line saying how many are left out and that
+// ir sh <terminal> --full shows them.
+func TestTermRunWhole(t *testing.T) {
+	quickTerms(t)
+	l := start(t)
+	var sc api.TermScreen
+	l.want(200, "socket", "POST", "/v1/internal/terms/run", api.TermRun{Computer: "host", Line: "seq 1 1000"}, &sc)
+	if sc.Running || sc.Exit == nil || *sc.Exit != 0 || sc.Text != strings.TrimSuffix(seqText(1000), "\n") {
+		t.Fatalf("1000 lines, all: running %v, %d bytes, starts %.40q", sc.Running, len(sc.Text), sc.Text)
+	}
+	sc = api.TermScreen{}
+	pad := " " + strings.Repeat("-", 40)
+	l.want(200, "socket", "POST", "/v1/internal/terms/run", api.TermRun{Computer: "host", Line: "seq 1 3000 | sed 's/$/" + pad + "/'"}, &sc)
+	note := "lines left out, past 64 KB: `ir sh " + sc.Term + " --full` shows them]"
+	if sc.Running || len(sc.Text) > 64<<10+200 || !strings.HasPrefix(sc.Text, "1"+pad+"\n2"+pad+"\n") || !strings.HasSuffix(sc.Text, "\n3000"+pad) || strings.Count(sc.Text, note) != 1 {
+		t.Fatalf("past 64 KB: %d bytes, %q … %q", len(sc.Text), sc.Text[:min(len(sc.Text), 40)], sc.Text[max(0, len(sc.Text)-200):])
+	}
+	var full api.TermScreen
+	l.want(200, "socket", "GET", "/v1/internal/terms/"+sc.Term+"/screen?full", nil, &full)
+	if !strings.Contains(full.Text, "\n1500"+pad+"\n") {
+		t.Fatal("--full: all of it")
+	}
+}
+
+func seqText(n int) string {
+	var sb strings.Builder
+	for i := 1; i <= n; i++ {
+		sb.WriteString(strconv.Itoa(i) + "\n")
+	}
+	return sb.String()
 }

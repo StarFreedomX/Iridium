@@ -293,7 +293,6 @@ func (s *Server) setAsB(ctx context.Context, here, model, effort string) {
 	}
 }
 
-var (
-	errBadLink = errors.New("bad request")
-	errLinkOld = errors.New("that Iridium is not connected, or too old for its agents to be added here")
-)
+// errLinkOld: the Iridium is not connected, or too old to run its agents for this one (409
+// offline).
+var errLinkOld = fmt.Errorf("%w: that Iridium is not connected, or too old for its agents to be added here", errOffline)

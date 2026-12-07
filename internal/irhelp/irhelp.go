@@ -9,7 +9,7 @@ import "strings"
 const Help = `ir: the host's Iridium on the command line (over its unix socket).
   ir api [METHOD] <path|satori.method> [k=v | k:=json | k==query]... [--wait]   Iridium's API as it is: ir api help
   ir sh <computer>[:dir] -- command …   a command line in a terminal at a computer (host: Iridium's own): what it wrote, its exit code; still running: its ID, then ir sh <id> reads it, ir sh <id> -- text types (ir sh --help)
-  ir cp <from> <to>   a file copied: a path here or <computer>:<path>; again resumes (ir api's files/copy)
+  ir cp <from>... <to>   a file or a folder copied, or several into a folder: a path here or <computer>:<path> (ir api's files/copy)
   ir run [--secret name,…] -- command …   a command line with secrets in it ({{name}}, {{file:name}}, env vars); their values masked in its output
 Admin, a person at a terminal:
   ir cli [-c <channel>] [--agent <agent>]...   experimental, at a terminal: a channel's chat; that one; a new one with that agent (ir help cli)

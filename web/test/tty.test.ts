@@ -13,7 +13,7 @@ test("an ir sh step names the terminal it reads, types into, or left running", (
 });
 
 test("how a terminal stands", () => {
-  const x = { id: "t-1", computer: "local", cols: 80, rows: 24, started: 1 };
+  const x = { id: "t-1", cols: 80, rows: 24, started: 1 };
   expect(termState(x)).toBe("Running");
   expect(termState({ ...x, ended: 2, exit: 0 })).toBe("Exit 0");
   expect(termState({ ...x, ended: 2, signal: "HUP" })).toBe("Ended (HUP)");

@@ -422,11 +422,11 @@ export function QuotaBars({ agent, machine, session, live, using, open, onOpenCh
   // where the agent runs, as its quota is (kumo, 2026-12-06: another Iridium's showed this one's).
   const toUsage = () => {
     onOpenChange?.(false);
-    openUsage({ machine, session });
+    openUsage({ node: machine, session });
   };
   const lp = useLongPress(() => toUsage());
   // Pressed (a hold or the right button begins so): the usage it opens asked for ahead.
-  const usageAhead = () => void (quota && import("../usage").then((m) => m.usageAhead({ machine, session })).catch(() => {}));
+  const usageAhead = () => void (quota && import("../usage").then((m) => m.usageAhead({ node: machine, session })).catch(() => {}));
   const hold = { ...lp, onPointerDown: (e: PointerEvent) => (refresh(), usageAhead(), lp.onPointerDown(e)), onPointerEnter: refresh, onFocus: refresh, onContextMenu: (e: MouseEvent) => (e.preventDefault(), toUsage()) };
   const q: AgentQuota | undefined = session ? (far ?? undefined) : machine ? undefined : quota?.agents.filter((a) => a.agent === agent).sort((a, b) => b.at - a.at)[0];
   const windows = (q?.windows ?? []).filter((w) => windowFor(w, using)); // all shown: no setting hides one (the user, 2026-11-06)

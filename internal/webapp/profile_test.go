@@ -173,7 +173,11 @@ func TestChannelTokensAndProfiles(t *testing.T) {
 	h.chain(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h.g.Track(r, func() { closed = true })
 	})).ServeHTTP(httptest.NewRecorder(), r)
-	_, tok2, err := h.g.CreateToken("QQ")
+	if _, _, err := h.g.CreateToken("QQ"); err != gate.ErrNameTaken {
+		t.Fatalf("a pairing by a name taken: %v, want name taken (each pairing a new app)", err)
+	}
+	qq, _ := h.g.Find("QQ")
+	_, tok2, err := h.g.RenewToken(qq.ID)
 	if err != nil {
 		t.Fatal(err)
 	}

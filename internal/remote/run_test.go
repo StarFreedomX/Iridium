@@ -150,7 +150,7 @@ func TestRun(t *testing.T) {
 func TestRunShellOff(t *testing.T) {
 	t.Parallel()
 	self := machineid.Of("this computer")
-	r := newRigWith(t, "go", func(h *remote.Hub) { h.Self = self }, func(o *executor.Options) {
+	r := newRigWith(t, "go", nil, func(o *executor.Options) {
 		o.Shell = false
 		o.MachineID = self
 	})

@@ -123,3 +123,14 @@ func (h host) Write(_ context.Context, path string, r io.Reader, size int64) err
 	}
 	return os.Link(tmp.Name(), p) // never over a file
 }
+
+func (h host) Mkdir(_ context.Context, path string) error {
+	if h.browser {
+		return errReadOnly
+	}
+	p, err := h.fs.Guarded(path)
+	if err != nil {
+		return err
+	}
+	return os.Mkdir(p, 0o755)
+}

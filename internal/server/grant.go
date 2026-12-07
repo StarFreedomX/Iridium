@@ -17,7 +17,7 @@ import (
 
 // What a computer turned down, and a person widening it (docs/exec.md "放开"): an agent's request
 // that met a path outside the computer's folders, or command lines off there, becomes a card in
-// its session (a machine_grant need) and a line at that computer's terminal. Allowed on the page,
+// its session (a computer_grant need) and a line at that computer's terminal. Allowed on the page,
 // the computer asks the person at its terminal (wire's grant); only a yes there widens it.
 
 // grantWait is how long a grant waits for the person at the computer's terminal: within what a
@@ -89,11 +89,11 @@ func (s *Server) machineDenied(ctx context.Context, machine string, shell bool, 
 		return false
 	}
 	for _, n := range s.asks.pending().Pending {
-		if n.Kind == api.NeedMachineGrant && n.Session == c.session && n.Machine == machine && n.Shell == shell && n.Path == dir {
+		if n.Kind == api.NeedComputerGrant && n.Session == c.session && n.Computer == machine && n.Shell == shell && n.Path == dir {
 			return true
 		}
 	}
-	n := s.asks.addNeed(api.Need{Kind: api.NeedMachineGrant, Name: name, Asker: c.Name, Session: c.session, Machine: machine, Shell: shell, Path: dir})
+	n := s.asks.addNeed(api.Need{Kind: api.NeedComputerGrant, Name: name, Asker: c.Name, Session: c.session, Computer: machine, Shell: shell, Path: dir})
 	s.logf("server: %s was turned down at %s (shell %v, %q): need %s", c.Name, name, shell, dir, n.ID)
 	return true
 }
@@ -111,7 +111,7 @@ func (s *Server) sessionTitle(id string) string {
 	return id[:min(8, len(id))]
 }
 
-// grantNeed allows a machine_grant need: the computer asks the person at its terminal.
+// grantNeed allows a computer_grant need: the computer asks the person at its terminal.
 func (s *Server) grantNeed(ctx context.Context, n api.Need, by string) error {
 	p := wire.GrantParams{By: by}
 	if n.Shell {
@@ -121,7 +121,7 @@ func (s *Server) grantNeed(ctx context.Context, n api.Need, by string) error {
 	if n.Path != "" {
 		p.Roots = []string{n.Path}
 	}
-	_, err := s.grantAt(ctx, n.Machine, p)
+	_, err := s.grantAt(ctx, n.Computer, p)
 	return err
 }
 
@@ -149,19 +149,21 @@ func (s *Server) grantAt(ctx context.Context, machine string, p wire.GrantParams
 	return g, err
 }
 
-// postGrant is POST /v1/internal/machines/{id}/grant: a person widens (asked at that computer) or
-// narrows what a computer lets this Iridium do (api.MachineGrant); its answer is the computer as
+// postGrant is POST /v1/internal/computers/{id}/grant: a person widens (asked at that computer) or
+// narrows what a computer lets this Iridium do (api.ComputerGrant); its answer is the computer as
 // listed after.
 func (s *Server) postGrant(w http.ResponseWriter, r *http.Request) {
-	var req api.MachineGrant
+	var req api.ComputerGrant
 	if !readJSON(w, r, &req) {
 		return
 	}
-	id := r.PathValue("id")
-	if s.Remote != nil {
-		if mc := s.Remote.Find(id); mc != nil {
-			id = mc.ID()
-		}
+	id, err := s.computerRef(r.PathValue("id"))
+	if err == nil && id == "" {
+		err = fmt.Errorf("%w: this Iridium's own computer takes no grant", errNoComputer)
+	}
+	if err != nil {
+		s.error(w, err)
+		return
 	}
 	for _, root := range req.Roots {
 		if root == "" || !remote.IsAbs(sepOf(root), root) {
@@ -170,7 +172,7 @@ func (s *Server) postGrant(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	c := callerOf(r)
-	_, err := s.grantAt(r.Context(), id, wire.GrantParams{Shell: req.Shell, Roots: req.Roots, By: c.Name})
+	_, err = s.grantAt(r.Context(), id, wire.GrantParams{Shell: req.Shell, Roots: req.Roots, By: c.Name})
 	switch {
 	case errors.Is(err, errGrantDeclined):
 		refuse(w, http.StatusForbidden, "declined", err.Error())
@@ -179,7 +181,7 @@ func (s *Server) postGrant(w http.ResponseWriter, r *http.Request) {
 		refuse(w, http.StatusUnprocessableEntity, "no_grant", err.Error())
 		return
 	case errors.Is(err, wire.ErrOffline):
-		fail(w, http.StatusConflict, "machine not connected")
+		refuse(w, http.StatusConflict, "offline", s.offlineText(id))
 		return
 	case err != nil:
 		s.remoteError(w, err)
@@ -187,7 +189,7 @@ func (s *Server) postGrant(w http.ResponseWriter, r *http.Request) {
 	}
 	m := s.computerOf(id)
 	if m == nil {
-		refuse(w, http.StatusUnprocessableEntity, "no_such_app", "no such computer")
+		s.error(w, fmt.Errorf("%w: %s", errNoComputer, id))
 		return
 	}
 	reply(w, http.StatusOK, m)

@@ -1,7 +1,8 @@
-// Package place is how a place (a folder at the host or at an app's computer) is written for a
-// person and an agent: "<app name>:<path>", the host "host:<path>" (or 主机:, 本机:, its reserved
-// names). Input is split at its first colon and the prefix looked up by name; without one it is the
-// caller's own computer. Output always has the prefix. Stored, a place stays "<app ID>:<path>"
+// Package place is how a place (a folder at this node or at an app's computer) is written for a
+// person and an agent: "<name>:<path>" (docs/node.md "名字"), this node "host:<path>" (or 主机:,
+// 本机:, local:, its reserved names, IsHost). Input is split at its first colon and the prefix looked
+// up by name by the Ir the call reaches; without one it is the caller's own place. Output always
+// has the prefix. Stored, a place stays "<app ID>:<path>"
 // (the host's, its bare path): Key, FromKey. web/src/places.ts does the same, by the same table of
 // cases (testdata/places.json).
 package place
@@ -12,14 +13,18 @@ import (
 	"strings"
 )
 
-// Host is how output names the host.
+// Host is how output names this node.
 const Host = "host"
 
-// HostNames are the host's reserved names, any of which input may use.
-var HostNames = []string{"host", "主机", "本机"}
+// HostNames are this node's reserved names, any of which input may use: host, 主机, 本机, and
+// local (its storage ID, gate.HostID), and Iridium (what the page shows it as). No app takes one
+// (gate.NormalizeName). The one list of them: gate.IsHostRef, the terminals, the folders and the
+// page (web/src/places.ts) all ask IsHost.
+var HostNames = []string{"host", "主机", "本机", "local", "Iridium"}
 
-// IsHost: name is one of the host's (ASCII in any case).
+// IsHost: name is one of this node's reserved names (ASCII in any case, spaces around ignored).
 func IsHost(name string) bool {
+	name = strings.TrimSpace(name)
 	for _, h := range HostNames {
 		if strings.EqualFold(name, h) {
 			return true
@@ -37,7 +42,7 @@ func Split(s string) (name, path string, ok bool) {
 		return "", s, false
 	}
 	name = s[:i]
-	if len(name) == 1 && (name[0]|0x20 >= 'a' && name[0]|0x20 <= 'z') {
+	if isDrive(s) {
 		return "", s, false
 	}
 	if strings.ContainsAny(name, `/\`) || strings.HasPrefix(name, "~") {
@@ -98,13 +103,20 @@ func Key(p Place) string {
 	return p.App + ":" + strings.ReplaceAll(p.Path, `\`, "/")
 }
 
-// FromKey is the place stored as k (Key's form).
+// FromKey is the place stored as k (Key's form). A Windows path here (C:/x, C:\x) is a path: a
+// drive's letter is no app's ID.
 func FromKey(k string) Place {
-	if strings.HasPrefix(k, "/") || strings.HasPrefix(k, "~") {
+	if strings.HasPrefix(k, "/") || strings.HasPrefix(k, "~") || isDrive(k) {
 		return Place{Path: k}
 	}
 	if id, path, ok := strings.Cut(k, ":"); ok && id != "" {
 		return Place{App: id, Path: path}
 	}
 	return Place{Path: k}
+}
+
+// isDrive: s begins with a Windows drive: a single ASCII letter, a colon, then a slash, a
+// backslash or nothing (C:\x, c:/x, C:); "m:C:/x" is a place at m.
+func isDrive(s string) bool {
+	return len(s) >= 2 && s[1] == ':' && (s[0]|0x20 >= 'a' && s[0]|0x20 <= 'z') && (len(s) == 2 || s[2] == '/' || s[2] == '\\')
 }

@@ -24,7 +24,7 @@ import type {
   Computer,
   Device,
   Login,
-  MachineGrant,
+  ComputerGrant,
   Passkey,
   SetOwner } from "./api/types.gen";
 import { CardFrame, CardHead, MainKey, SecondKey } from "./card";
@@ -244,7 +244,7 @@ export async function setOwner(qc: QueryClient, id: string, o: SetOwner) {
  *  the toast says while it waits; true once given. */
 export function useGrant(a: App) {
   const qc = useQueryClient();
-  return async (g: MachineGrant) => {
+  return async (g: ComputerGrant) => {
     const more = g.shell === true || !!g.roots?.length;
     const waiting = more
       ? toast(t("grant.waiting", { name: a.name }), { timeout: 90000 })
@@ -284,7 +284,7 @@ export function OpenFolder({
 }: {
   a: App;
   m: Computer;
-  grant: (g: MachineGrant) => Promise<boolean>;
+  grant: (g: ComputerGrant) => Promise<boolean>;
   done: () => void;
 }) {
   const [path, setPath] = useState("");

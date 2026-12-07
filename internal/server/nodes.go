@@ -1,0 +1,158 @@
+package server
+
+import (
+	"errors"
+	"fmt"
+	"net/http"
+	"slices"
+	"strings"
+
+	"github.com/kumoSleeping/iridium/internal/api"
+	"github.com/kumoSleeping/iridium/internal/gate"
+	"github.com/kumoSleeping/iridium/internal/place"
+)
+
+// Nodes and computers by name (docs/node.md "名字"): what is kept is an ID, a name is what a
+// person or an agent writes. A node is an Iridium: this one ("" here; its reserved names,
+// place.HostNames, and its own name), or another linked to it (an app here of type iridium). A
+// computer is a person's machine joined to this one (an app of type computer), or this node's own.
+// Names are unique among the nodes and the computers (both are apps; gate.Config.NodeName), and an
+// old name still finds its app (gate.Endpoint.Aliases), the answers saying the name it has now.
+// The Ir a call reaches resolves the names in it.
+
+var (
+	errNoNode = errors.New("no such node")
+	// errNoComputer: no computer by that name or ID.
+	errNoComputer = errors.New("no such computer")
+	// errOffline: the computer or node is not connected now (409 offline).
+	errOffline = errors.New("not connected")
+)
+
+// Node kinds (api.Node.Kind).
+const (
+	nodeSelf = "self"
+	nodeLink = "link"
+)
+
+// isSelf: ref names this node: "", one of its reserved names, or its own name.
+func (s *Server) isSelf(ref string) bool {
+	ref = strings.TrimSpace(ref)
+	return ref == "" || place.IsHost(ref) || gate.NameKey(ref) == gate.NameKey(s.ownName())
+}
+
+// isNode: app info is another Iridium linked to this one.
+func isNode(info gate.EndpointInfo) bool {
+	return info.Kind == gate.KindChannel && info.Type == linkAppType
+}
+
+// nodeRef is the node ref names: "" this one, else the app ID of another Iridium linked here;
+// errNoNode for none.
+func (s *Server) nodeRef(ref string) (string, error) {
+	if s.isSelf(ref) {
+		return "", nil
+	}
+	if info, ok := s.gate().FindApp(strings.TrimSpace(ref)); ok && isNode(info) {
+		return info.ID, nil
+	}
+	return "", fmt.Errorf("%w: %s (GET internal/nodes lists them)", errNoNode, ref)
+}
+
+// computerRef is the computer ref names: "" this node's own, else a computer's app ID;
+// errNoComputer for none (another node is no computer: its folders are not reached from here).
+func (s *Server) computerRef(ref string) (string, error) {
+	if s.isSelf(ref) {
+		return "", nil
+	}
+	info, ok := s.gate().FindApp(strings.TrimSpace(ref))
+	if ok && (s.isComputer(info) || s.Remote != nil && s.Remote.Find(info.ID) != nil) {
+		return info.ID, nil // a computer: paired as one, or its executor seen or connected
+	}
+	if s.Remote != nil {
+		if mc := s.Remote.Find(strings.TrimSpace(ref)); mc != nil {
+			return mc.ID(), nil // an executor connected by an ID the gate has no app of (tests, the dsh plugin's)
+		}
+	}
+	if ok {
+		return "", fmt.Errorf("%w: %s is an app, no computer", errNoComputer, info.Name)
+	}
+	return "", fmt.Errorf("%w: %s", errNoComputer, ref)
+}
+
+// ownPlace is the computer a place written without a prefix is at for c: its session's (an old
+// session run at a computer's executor), the computer's own (ir there with its TOKEN), else this
+// node's ("").
+func (s *Server) ownPlace(c caller) string {
+	if m, _, ok := s.base(c); ok {
+		return m
+	}
+	if c.far != "" {
+		return c.far
+	}
+	if info, ok := s.gate().Endpoint(c.App); ok && c.App != "" && !c.Host() && s.isComputer(info) {
+		return info.ID
+	}
+	return ""
+}
+
+// placeOf is p as written (名字:路径, or a path at c's own place) split into its computer ("" this
+// node's) and the path there.
+func (s *Server) placeOf(c caller, p string) (computer, path string, err error) {
+	name, path, ok := place.Split(p)
+	if !ok {
+		return s.ownPlace(c), p, nil
+	}
+	computer, err = s.computerRef(name)
+	return computer, path, err
+}
+
+// placeQuery is a request's place: ?path=名字:路径; the deprecated machine= (before 0.3) names its
+// computer apart, the path then that computer's.
+func (s *Server) placeQuery(c caller, path, machine string) (computer, p string, err error) {
+	if machine != "" {
+		computer, err = s.computerRef(machine)
+		return computer, path, err
+	}
+	return s.placeOf(c, path)
+}
+
+// nodeName is node id ("" this one) as answers name it: its name now.
+func (s *Server) nodeName(id string) string {
+	if id == "" {
+		return s.ownName()
+	}
+	if info, ok := s.gate().Endpoint(id); ok && info.Name != "" {
+		return info.Name
+	}
+	return id
+}
+
+// placeError answers a name that resolved to nothing, or a place not reached now; false for any
+// other error, left to the caller.
+func placeError(w http.ResponseWriter, err error) bool {
+	switch {
+	case errors.Is(err, errNoNode):
+		refuse(w, http.StatusUnprocessableEntity, "no_such_node", err.Error())
+	case errors.Is(err, errNoComputer):
+		refuse(w, http.StatusUnprocessableEntity, "no_such_computer", err.Error())
+	case errors.Is(err, errOffline):
+		refuse(w, http.StatusConflict, "offline", err.Error())
+	default:
+		return false
+	}
+	return true
+}
+
+// nodes is GET /v1/internal/nodes: this node first, then each Iridium linked here (docs/node.md
+// "接口").
+func (s *Server) nodes(w http.ResponseWriter, r *http.Request) {
+	out := []api.Node{{ID: "", Name: s.ownName(), Kind: nodeSelf, Online: true, Aliases: slices.Clone(place.HostNames)}}
+	var links []api.Node
+	for _, e := range s.gate().Access().Endpoints {
+		if !isNode(e) {
+			continue
+		}
+		links = append(links, api.Node{ID: e.ID, Name: e.Name, Kind: nodeLink, Online: s.far.Remote(e.ID).Online(), Aliases: e.Aliases})
+	}
+	slices.SortFunc(links, func(a, b api.Node) int { return strings.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name)) })
+	reply(w, http.StatusOK, append(out, links...))
+}

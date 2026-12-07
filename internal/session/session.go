@@ -451,7 +451,7 @@ func (m *Manager) create(ctx context.Context, req api.NewSession, from, name str
 	if !ok {
 		return "", fmt.Errorf("agent %s is not supported yet", req.Agent)
 	}
-	if req.Machine != "" {
+	if req.Computer != "" {
 		return "", fmt.Errorf("%w: agents run on Iridium's own computer", ErrBadRequest)
 	}
 	if m.Missing(req.Agent) {
@@ -782,7 +782,7 @@ func (m *Manager) State(id string) (*api.SessionState, error) {
 	if err != nil {
 		st, err := m.foreignState(id, nil)
 		if err == nil {
-			if st.Machine == "" {
+			if st.Computer == "" {
 				m.warmModels(st.Agent)
 			}
 		}

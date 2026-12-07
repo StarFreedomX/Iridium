@@ -24,6 +24,7 @@
 import type { Workspace } from "./api/types.gen";
 import type { Places } from "./guilds";
 import type { Session } from "./api/types.gen";
+import { isDrive } from "./places";
 
 /** pinned: above the sessions at its group's root, or its parent's (reorder.ts). sessions: its
  *  own; children: the folders in it (pinned first), each named by its path under it. */
@@ -78,10 +79,11 @@ export const working = (s: Session, parent: Session | undefined, now: number) =>
 
 /** The path a session is grouped by, as the server's (remote.GroupPath): its cwd, or at another
  *  machine "<machine>:<cwd, '/'-separated>", as that machine's groups' roots are written. */
-export const groupPath = (s: Pick<Session, "cwd" | "machine">) => (s.machine ? `${s.machine}:${s.cwd.replaceAll("\\", "/")}` : s.cwd);
+export const groupPath = (s: Pick<Session, "cwd" | "computer">) => (s.computer ? `${s.computer}:${s.cwd.replaceAll("\\", "/")}` : s.cwd);
 
-/** A folder at another machine: its path is "<machine>:…", never absolute here. */
-export const remotePath = (path: string) => path !== "" && !path.startsWith("/");
+/** A folder at another computer: its path is "<computer ID>:…", never absolute here (a Windows
+ *  drive, C:/x, is a path here; internal/place FromKey). */
+export const remotePath = (path: string) => path !== "" && !path.startsWith("/") && !path.startsWith("~") && !isDrive(path);
 
 /** The machine a path is at ("<machine>:…"), by ID; undefined for this machine's. */
 export const machineOf = (path: string) => (remotePath(path) ? path.slice(0, path.indexOf(":")) : undefined);
@@ -112,7 +114,7 @@ export function standing(all: Session[], workspaces?: Workspace[]): Standing {
   };
   const remote = (s: Session) => {
     const id = wsOf(s);
-    return id && paths ? remotePath(paths.get(id)!) : !!s.machine;
+    return id && paths ? remotePath(paths.get(id)!) : !!s.computer;
   };
   const own = new Set<string>();
   // Started by another (its ir new), not taken out from under it by hand, nor taken as own here.
@@ -156,7 +158,7 @@ export function standing(all: Session[], workspaces?: Workspace[]): Standing {
   const groups = new Set<number>();
   const count = (s: Session) => {
     const id = wsOf(s);
-    if (id && (!remote(s) || !s.machine || own.has(s.id))) groups.add(id);
+    if (id && (!remote(s) || !s.computer || own.has(s.id))) groups.add(id);
   };
   for (const s of live) if (isTop(s)) count(s);
   const shown = (s: Session) => !remote(s) || (wsOf(s) ? groups.has(wsOf(s)) : own.has(s.id));
@@ -317,7 +319,7 @@ export function buildTree(all: Session[], workspaces: Workspace[], unsorted: str
   // In 归档: one of this machine's, one a person opened, one in a group listed, one another started
   // (restored with it); not those of a group at another machine no one opened (DSH Desktop's
   // archive there).
-  const kept = (s: Session) => !s.machine || !!s.own || (!!s.workspace && st.groups.has(s.workspace)) || (!!s.launcher && byId.has(s.launcher));
+  const kept = (s: Session) => !s.computer || !!s.own || (!!s.workspace && st.groups.has(s.workspace)) || (!!s.launcher && byId.has(s.launcher));
   // The last at work first, pinned or not: a pin is for the list in use (the user, 2026-11-08).
   const archived = list.filter((s) => s.archived && kept(s)).sort((a, b) => b.updatedAt - a.updatedAt);
   // Out of their place: the workspace and the folder in it, or the directory's name in none.

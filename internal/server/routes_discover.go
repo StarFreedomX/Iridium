@@ -146,9 +146,17 @@ func (s *Server) patch(ctx context.Context, id string, req api.SessionPatch) err
 	return s.Discover.Patch(id, req)
 }
 
+// folders is GET /v1/internal/folders?path=: the subfolders of a folder, written as a place
+// (名字:路径; no prefix, the caller's own place; machine=, before 0.3, its computer apart).
 func (s *Server) folders(w http.ResponseWriter, r *http.Request) {
-	if mid := r.URL.Query().Get("machine"); mid != "" {
-		s.remoteFolders(w, r, mid, r.URL.Query().Get("path")) // its owner's (machineAt)
+	q := r.URL.Query()
+	computer, path, err := s.placeQuery(callerOf(r), q.Get("path"), q.Get("machine"))
+	if err != nil {
+		s.error(w, err)
+		return
+	}
+	if computer != "" {
+		s.remoteFolders(w, r, computer, path) // its owner's (machineAt)
 		return
 	}
 	if err := s.needNonGuest(callerOf(r)); err != nil {
@@ -159,7 +167,7 @@ func (s *Server) folders(w http.ResponseWriter, r *http.Request) {
 		refuse(w, http.StatusUnprocessableEntity, "not_here", "no folders here")
 		return
 	}
-	l, err := s.Folders.List(r.URL.Query().Get("path"))
+	l, err := s.Folders.List(path)
 	if err != nil {
 		s.discoverError(w, err)
 		return
@@ -172,9 +180,16 @@ func (s *Server) makeFolder(w http.ResponseWriter, r *http.Request) {
 	if !readJSON(w, r, &req) {
 		return
 	}
-	// At a computer: its owner's (machineAt). Here: one not a guest's (docs/api.md "身份").
-	if req.Machine != "" {
-		s.remoteMkdir(w, r, req)
+	// Path as a place (名字:路径; Machine, before 0.3, its computer apart). At a computer: its
+	// owner's (machineAt). Here: one not a guest's (docs/api.md "身份").
+	computer, path, err := s.placeQuery(callerOf(r), req.Path, req.Machine)
+	if err != nil {
+		s.error(w, err)
+		return
+	}
+	req.Path, req.Machine = path, ""
+	if computer != "" {
+		s.remoteMkdir(w, r, computer, req)
 		return
 	}
 	if err := s.needNonGuest(callerOf(r)); err != nil {

@@ -28,7 +28,7 @@ func (m *Manager) Rowed(ctx context.Context) (func(id string) bool, error) {
 			return nil, err
 		}
 		for _, s := range found {
-			row[s.ID] = row[s.ID] || (!s.Subagent && (s.Machine == "" || ownOf(s, over[s.ID])))
+			row[s.ID] = row[s.ID] || (!s.Subagent && (s.Computer == "" || ownOf(s, over[s.ID])))
 		}
 	}
 	return func(id string) bool { return row[id] }, nil

@@ -21,7 +21,7 @@ export const confirmTitle = (c: Need) => {
       return t("secrets.setTitle");
     case "secret_use":
       return t("secrets.useTitle");
-    case "machine_grant":
+    case "computer_grant":
       return t(c.shell ? "grant.shellTitle" : "grant.pathTitle", { name });
     case "app_make":
       return t("need.appMake", { name });
@@ -38,7 +38,7 @@ export const confirmTitle = (c: Need) => {
 };
 
 /** What a need names: the invite's or secret's name, the secrets a use wants, a pairing's code. */
-export const confirmName = (c: Need) => (c.kind === "machine_grant" ? c.path : c.kind === "secret_use" || c.kind === "app_make" || c.kind === "app_token" ? (c.secrets ?? []).join(", ") : isPair(c) ? c.code : c.kind === "login_join" ? undefined : c.kind === "computer_join" || c.kind === "computer_leave" ? hostOf(c.name ?? "") : c.name);
+export const confirmName = (c: Need) => (c.kind === "computer_grant" ? c.path : c.kind === "secret_use" || c.kind === "app_make" || c.kind === "app_token" ? (c.secrets ?? []).join(", ") : isPair(c) ? c.code : c.kind === "login_join" ? undefined : c.kind === "computer_join" || c.kind === "computer_leave" ? hostOf(c.name ?? "") : c.name);
 
 /** An address's host. */
 const hostOf = (address: string) => address.replace(/^[a-z]+:\/\//, "");
@@ -55,7 +55,7 @@ export function ConfirmIcon({ c, size, className }: { c: Need; size: number; cla
     ? RefreshCw
     : c.kind === "computer_join" || c.kind === "computer_leave"
     ? Monitor
-    : c.kind === "machine_grant"
+    : c.kind === "computer_grant"
     ? c.shell
       ? TermIcon
       : FolderLock

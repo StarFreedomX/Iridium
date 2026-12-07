@@ -12,13 +12,13 @@ import (
 	"github.com/kumoSleeping/iridium/internal/remote/executor"
 )
 
-// Computers (k_glossary "电脑"): the host lists its own; apps on one machine are one computer's
-// connections, under the one that paired first, those on the host under the host. A pairing that
-// says its system is a computer; no other is.
+// Computers (k_glossary "电脑"): the host lists its own; each pairing a computer of its own, two
+// on one machine (or on the host's) two computers (docs/node.md "名字"). A pairing that says its
+// system is a computer; no other is.
 func TestComputers(t *testing.T) {
 	t.Parallel()
 	l := startWith(t, func(s *Server, _ config.Config, _ string) {
-		s.Remote = &remote.Hub{Self: "host-hash"}
+		s.Remote = &remote.Hub{}
 		s.WatchMachines()
 	})
 	run := func(tok, machine string) {
@@ -57,29 +57,11 @@ func TestComputers(t *testing.T) {
 			t.Fatalf("not all online: %+v", as.Apps)
 		}
 	}
-	under := map[string]string{}
 	for _, a := range as.Apps {
 		if a.Host {
-			if c := a.Computer; c == nil || !a.Online || !c.Shell || c.OS == "" || c.Under != "" {
+			if c := a.Computer; c == nil || !a.Online || !c.Shell || c.OS == "" {
 				t.Fatalf("the host's computer: %+v", c)
 			}
-			continue
-		}
-		if a.Computer != nil {
-			under[a.ID] = a.Computer.Under
-		}
-	}
-	if under[first.App.ID] != "" || under[second.App.ID] != first.App.ID || under[here.App.ID] != api.HostID {
-		t.Fatalf("under: %v (first %s)", under, first.App.ID)
-	}
-
-	// Its first connection removed, the next is the computer.
-	l.want(200, "socket", "DELETE", "/v1/internal/apps/first", nil, nil)
-	as = api.Apps{}
-	l.want(200, "socket", "GET", "/v1/internal/apps", nil, &as)
-	for _, a := range as.Apps {
-		if a.ID == second.App.ID && (a.Computer == nil || a.Computer.Under != "") {
-			t.Fatalf("second, alone on m1: %+v", a.Computer)
 		}
 	}
 

@@ -25,7 +25,7 @@ import (
 func TestAttach(t *testing.T) {
 	t.Parallel()
 	const id = "dddddddd-dddd-4ddd-8ddd-dddddddddddd"
-	hub := &remote.Hub{Logf: t.Logf, Self: "this-pc"}
+	hub := &remote.Hub{Logf: t.Logf}
 	r := newRig(t, func(_ *config.Config, o *Options) {
 		o.Remote = hub
 		o.Discovery = &heldFinder{desktopFinder: desktopFinder{id: id, here: true}}
@@ -135,7 +135,7 @@ func fmtMap(m map[string]string) string {
 func TestLocalHost(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
-	hub := &remote.Hub{Logf: t.Logf, Self: "this-pc"}
+	hub := &remote.Hub{Logf: t.Logf}
 	r := newRig(t, func(_ *config.Config, o *Options) { o.Remote = hub })
 	startHolderAs(t, hub, []string{hdsh.CapInproc}, "this-pc")
 	if mc := hub.Machine("m1"); !mc.IsLocal() || len(mc.Caps()) == 0 {
@@ -169,7 +169,7 @@ func TestHostPersonaOwn(t *testing.T) {
 	sys := filepath.Join(dir, "sys.md")
 	os.WriteFile(sys, []byte("sys\n"), 0o600)
 	for _, persona := range []bool{true, false} {
-		hub := &remote.Hub{Logf: t.Logf, Self: "this-pc"}
+		hub := &remote.Hub{Logf: t.Logf}
 		r := newRig(t, func(_ *config.Config, o *Options) { o.Remote = hub })
 		startHolderAs(t, hub, []string{hdsh.CapInproc, wire.CapPersona}, "this-pc")
 		launch := agent.SpawnOptions{Session: "x", Cwd: dir, SystemPromptFile: sys, Persona: persona}

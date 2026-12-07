@@ -4,12 +4,11 @@ package api
 // person's shell or the command line of an ir sh.
 type Term struct {
 	ID       string `json:"id"`
-	Computer string `json:"computer"`          // the computer's ID; HostID for Iridium's own
-	At       string `json:"at,omitempty"`      // in the list: the computer's name as ir sh takes it; "host" for Iridium's own
-	Line     string `json:"line,omitempty"`    // the command line it runs; "": a shell
-	Cwd      string `json:"cwd,omitempty"`     // the folder it was opened in; "": the home there
-	By       string `json:"by,omitempty"`      // who opened it
-	Session  string `json:"session,omitempty"` // the agent's session that opened it; "": a person did
+	Computer string `json:"computer,omitempty"` // the computer's ID; "" this node's own
+	Line     string `json:"line,omitempty"`     // the command line it runs; "": a shell
+	Cwd      string `json:"cwd,omitempty"`      // the folder it was opened in; "": the home there
+	By       string `json:"by,omitempty"`       // who opened it
+	Session  string `json:"session,omitempty"`  // the agent's session that opened it; "": a person did
 	Cols     int    `json:"cols"`
 	Rows     int    `json:"rows"`
 	Started  int64  `json:"started"`         // ms
@@ -18,8 +17,8 @@ type Term struct {
 	Signal   string `json:"signal,omitempty"` // the signal that ended it, without "SIG"
 }
 
-// NewTerm is POST /v1/internal/terms: a person's terminal opened at Computer ("" or HostID:
-// Iridium's own), a shell there, in Cwd ("" the home), of Cols by Rows (0: 80 by 24). A terminal is
+// NewTerm is POST /v1/internal/terms: a person's terminal opened at Computer (its ID or name; "":
+// this node's own), a shell there, in Cwd ("" the home), of Cols by Rows (0: 80 by 24). A terminal is
 // of its computer and who opened it, never of a channel.
 type NewTerm struct {
 	Computer string `json:"computer,omitempty"`
@@ -29,7 +28,7 @@ type NewTerm struct {
 }
 
 // TermRun is POST /v1/internal/terms/run, ir sh <computer> -- <line>: Line run in a terminal of
-// its own at Computer (its ID or name; "host": Iridium's own), in Cwd ("" the home there). The
+// its own at Computer (its ID or name; "" or host: this node's own), in Cwd ("" the home there). The
 // answer (TermScreen) comes when it has ended, or when it has gone quiet (a prompt: 5 s; nothing
 // written: 30 s), or after Wait seconds (0: 100): it runs on then, read and typed to by its ID.
 // Shell, with no Line: a shell there (ir sh <computer>), left running as it waits to be typed to.

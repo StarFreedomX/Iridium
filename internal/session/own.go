@@ -75,7 +75,7 @@ func standOf(list []api.Session, roots map[int64]string) standing {
 		if id := wsOf(s); id != 0 && roots != nil {
 			return roots[id] != "" && !strings.HasPrefix(roots[id], "/")
 		}
-		return s.Machine != ""
+		return s.Computer != ""
 	}
 	st := standing{rows: map[string]bool{}, hung: map[string][]string{}, own: map[string]bool{}, groups: map[int64]bool{}}
 	// Started by another (its ir new), not taken out from under it by hand, nor taken as own here.
@@ -128,7 +128,7 @@ func standOf(list []api.Session, roots map[int64]string) standing {
 	}
 	// A group at another machine listed while it holds an own one, or one of this machine's.
 	count := func(s *api.Session) {
-		if id := wsOf(s); id != 0 && (!remote(s) || s.Machine == "" || st.own[s.ID]) {
+		if id := wsOf(s); id != 0 && (!remote(s) || s.Computer == "" || st.own[s.ID]) {
 			st.groups[id] = true
 		}
 	}
@@ -208,13 +208,13 @@ func listed(list []api.Session, roots map[int64]string, id string) bool {
 			return false
 		case s.Subagent:
 			if s.Parent == "" {
-				return s.Machine == ""
+				return s.Computer == ""
 			}
 			seen[id] = true
 			id = s.Parent
 			continue
 		case s.Archived:
-			return s.Machine == "" || s.Own
+			return s.Computer == "" || s.Own
 		}
 		if st == nil {
 			x := standOf(list, roots)
@@ -292,7 +292,7 @@ func (m *Manager) Detach(ctx context.Context, id string) error {
 	}
 	ws := s.Workspace
 	if g, ok := m.o.Discovery.(grouper); ok && s.Cwd != "" {
-		if w := g.GroupFor(groupPath(s.Machine, s.Cwd)); w != 0 {
+		if w := g.GroupFor(groupPath(s.Computer, s.Cwd)); w != 0 {
 			ws = w
 		}
 	}

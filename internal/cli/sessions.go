@@ -99,7 +99,7 @@ func (e *env) waitTurn(id, input string) int {
 				return e.printReply(id, input)
 			}
 			startup := 10 * time.Second
-			if st.Machine != "" {
+			if st.Computer != "" {
 				startup = 30 * time.Second
 			}
 			if !st.Live && time.Since(idleAt) > startup {

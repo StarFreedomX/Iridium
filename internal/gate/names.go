@@ -2,8 +2,12 @@ package gate
 
 import (
 	"errors"
+	"regexp"
+	"slices"
 	"strings"
 	"unicode"
+
+	"github.com/kumoSleeping/iridium/internal/place"
 )
 
 // MaxNameLen is the longest name of an app or a login, in characters (runes).
@@ -24,17 +28,22 @@ type NameError struct{ Code string }
 
 func (e *NameError) Error() string { return "gate: name " + strings.ReplaceAll(e.Code, "_", " ") }
 
-// reservedNames are taken by what is built in: the host (主机, host; 本机 and local as it was
-// called), the app ir_web, Iridium itself (shown as Ir) and unknown sources (未知), in both UI
-// languages (docs/next/decisions.md 5).
-var reservedNames = []string{"host", "主机", "本机", "local", "ir_web", "Ir", "Iridium", "未知", "unknown"}
+// reservedNames are taken by what is built in: this node (place.HostNames: host, 主机, 本机,
+// local, Iridium), the app ir_web, Iridium itself (shown as Ir) and unknown sources (未知), in both
+// UI languages (docs/next/decisions.md 5).
+var reservedNames = append(slices.Clone(place.HostNames), "ir_web", "Ir", "未知", "unknown")
+
+// termIDShape: a terminal's ID (term.IsID: t- and four hex digits), which ir sh takes in a
+// computer's place; no name has its shape.
+var termIDShape = regexp.MustCompile(`^[tT]-[0-9a-fA-F]{4}$`)
 
 // NormalizeName returns the stored form of a name, or why it cannot be one:
 // full-width ASCII becomes ASCII, spaces are trimmed and collapsed, and what remains must
 // be 1–12 letters, digits, marks, spaces or "-_.". Brackets, slashes, colons, the middle
 // dot and the like are refused because names appear in source tags like [名字] and
 // [QQ·张三] and in `ir` arguments like mac:~/dir and 应用/登录. A single ASCII letter is refused
-// too: as a place's prefix it would read as a Windows drive (C:\dir).
+// too: as a place's prefix it would read as a Windows drive (C:\dir); and a terminal's ID's
+// shape (t-1a2b), which ir sh would read as that terminal.
 func NormalizeName(raw string) (string, error) {
 	var out []rune
 	space := false
@@ -63,6 +72,9 @@ func NormalizeName(raw string) (string, error) {
 		return "", ErrNameLetter
 	}
 	name := string(out)
+	if termIDShape.MatchString(name) {
+		return "", ErrNameReserved
+	}
 	for _, r := range reservedNames {
 		if nameKey(r) == nameKey(name) {
 			return "", ErrNameReserved

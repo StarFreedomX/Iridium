@@ -86,19 +86,19 @@ func TestMachineGrant(t *testing.T) {
 	grants := func() []api.Need {
 		var ns api.Needs
 		l.want(200, "socket", "GET", "/v1/internal/needs", nil, &ns)
-		return slices.DeleteFunc(ns.Pending, func(n api.Need) bool { return n.Kind != api.NeedMachineGrant })
+		return slices.DeleteFunc(ns.Pending, func(n api.Need) bool { return n.Kind != api.NeedComputerGrant })
 	}
 
 	// An agent's command line there, command lines off: refused, a card in its session (once,
 	// however often it tries), a line at the computer's terminal.
 	for range 2 {
 		var raw string
-		if code := l.do("agent-in:s1", "POST", "/v1/internal/machines/box/shell", api.ShellRun{Line: "id"}, &raw); code != http.StatusForbidden || !strings.Contains(raw, "no_shell") || !strings.Contains(raw, "card in this session") {
+		if code := l.do("agent-in:s1", "POST", "/v1/internal/terms/run", api.TermRun{Computer: "box", Line: "id"}, &raw); code != http.StatusForbidden || !strings.Contains(raw, "no_shell") || !strings.Contains(raw, "card in this session") {
 			t.Fatalf("shell off: %d %s", code, raw)
 		}
 	}
 	ns := grants()
-	if len(ns) != 1 || ns[0].Session != "s1" || ns[0].Machine != box || !ns[0].Shell || ns[0].Path != "" || ns[0].Name != "box" {
+	if len(ns) != 1 || ns[0].Session != "s1" || ns[0].Computer != box || !ns[0].Shell || ns[0].Path != "" || ns[0].Name != "box" {
 		t.Fatalf("cards %+v", ns)
 	}
 	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(20 * time.Millisecond) {
@@ -154,7 +154,7 @@ func TestMachineGrant(t *testing.T) {
 	answer = true
 	mu.Unlock()
 	var c api.Computer
-	l.want(200, "socket", "POST", "/v1/internal/machines/box/grant", api.MachineGrant{Roots: []string{other}}, &c)
+	l.want(200, "socket", "POST", "/v1/internal/computers/box/grant", api.ComputerGrant{Roots: []string{other}}, &c)
 	if !slices.Equal(c.Roots, []string{root, other}) {
 		t.Fatalf("roots %+v", c)
 	}
@@ -164,7 +164,7 @@ func TestMachineGrant(t *testing.T) {
 	n := len(asked)
 	off := false
 	c = api.Computer{}
-	l.want(200, "socket", "POST", "/v1/internal/machines/box/grant", api.MachineGrant{Shell: &off}, &c)
+	l.want(200, "socket", "POST", "/v1/internal/computers/box/grant", api.ComputerGrant{Shell: &off}, &c)
 	if c.Shell || len(asked) != n {
 		t.Fatalf("off: %+v, asked %d more", c, len(asked)-n)
 	}
@@ -173,11 +173,11 @@ func TestMachineGrant(t *testing.T) {
 	mu.Unlock()
 	on := true
 	var refusal api.Error
-	l.want(http.StatusForbidden, "socket", "POST", "/v1/internal/machines/box/grant", api.MachineGrant{Shell: &on}, &refusal)
+	l.want(http.StatusForbidden, "socket", "POST", "/v1/internal/computers/box/grant", api.ComputerGrant{Shell: &on}, &refusal)
 	if refusal.Code != "declined" {
 		t.Fatalf("declined: %+v", refusal)
 	}
-	l.want(http.StatusUnprocessableEntity, "socket", "POST", "/v1/internal/machines/box/grant", api.MachineGrant{Roots: []string{"rel"}}, nil)
+	l.want(http.StatusUnprocessableEntity, "socket", "POST", "/v1/internal/computers/box/grant", api.ComputerGrant{Roots: []string{"rel"}}, nil)
 	// Not a person who may approve: refused.
-	l.want(http.StatusForbidden, "agent-in:s1", "POST", "/v1/internal/machines/box/grant", api.MachineGrant{Shell: &on}, nil)
+	l.want(http.StatusForbidden, "agent-in:s1", "POST", "/v1/internal/computers/box/grant", api.ComputerGrant{Shell: &on}, nil)
 }

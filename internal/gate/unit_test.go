@@ -40,6 +40,11 @@ func TestNormalizeName(t *testing.T) {
 		"主机":         ErrNameReserved,
 		"ir_web":     ErrNameReserved,
 		"IR_Web":     ErrNameReserved,
+		"Iridium":    ErrNameReserved,
+		"t-1a2b":     ErrNameReserved, // a terminal's ID (ir sh <terminal>)
+		"T-00FF":     ErrNameReserved,
+		"t-1a2b3":    "t-1a2b3",
+		"t-xyzw":     "t-xyzw",
 		"c":          ErrNameLetter,
 		"Ｃ":          ErrNameLetter, // full width, narrowed first
 		" Z ":        ErrNameLetter,

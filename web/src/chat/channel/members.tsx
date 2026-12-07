@@ -434,7 +434,7 @@ function Items({ channel, a, s, may, call, record, ask }: Parameters<typeof Memb
     // The session the channel is stays in it: shown, not offered.
     remove: (i) => item(i, <UserMinus size={15} />, t("channel.remove"), later(() => ask("remove")), { tone: "text-err" }),
   };
-  const list = memberMenu({ may: may && full, call: !!call && !!a.nick, models: m.models.length, modes: s.iridium ? 0 : mode.modes.length, busy: BUSY.has(s.status), session: !!view });
+  const list = memberMenu({ may: may && full, call: !!call && !!a.nick, models: m.models.length, modes: s.node ? 0 : mode.modes.length, busy: BUSY.has(s.status), session: !!view });
   return <>{list.map((x, i) => draw[x.key](i, x.disabled))}</>;
 }
 

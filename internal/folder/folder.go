@@ -46,6 +46,8 @@ type Folder interface {
 	Write(ctx context.Context, path string, r io.Reader, size int64) error
 	// WriteMax is the largest file Write takes there (0: any), for an answer before it begins.
 	WriteMax() int64
+	// Mkdir makes the directory at path, its parent there already; one there is an error.
+	Mkdir(ctx context.Context, path string) error
 }
 
 // File is a file open at a place: an *os.File here.

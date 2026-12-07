@@ -527,6 +527,40 @@ func Text(lines []string, dropped, max int, all string) string {
 	return sb.String()
 }
 
+// Whole is the most of a command's output an ended one gives at once (ir sh <computer> --
+// <line>, kumo 2026-12-07); past it, its first quarter and last three, and a line saying how
+// many lines are left out and how to read them all.
+const Whole = 64 << 10
+
+// TextBytes is Text cut by size, not lines: past most bytes, whole lines from the start up to a
+// quarter of it and from the end up to the rest, with a line between that says how many are left
+// out and how to read them all (all).
+func TextBytes(lines []string, dropped, most int, all string) string {
+	text := Text(lines, dropped, 0, "")
+	if most <= 0 || len(text) <= most {
+		return text
+	}
+	out := strings.Split(text, "\n")
+	var head, tail, size int
+	for head < len(out) && size+len(out[head])+1 <= most/4 {
+		size += len(out[head]) + 1
+		head++
+	}
+	for tail < len(out)-head && size+len(out[len(out)-1-tail])+1 <= most {
+		size += len(out[len(out)-1-tail]) + 1
+		tail++
+	}
+	limit := strconv.Itoa(most) + " bytes"
+	if most%1024 == 0 {
+		limit = strconv.Itoa(most>>10) + " KB"
+	}
+	note := "[" + strconv.Itoa(len(out)-head-tail) + " lines left out, past " + limit
+	if all != "" {
+		note += ": `" + all + "` shows them"
+	}
+	return strings.Join(append(append(append([]string(nil), out[:head]...), note+"]"), out[len(out)-tail:]...), "\n")
+}
+
 // Keys are the keys an agent types by name (ir sh <terminal> --keys …).
 var Keys = map[string]string{
 	"enter": "\r", "tab": "\t", "esc": "\x1b", "space": " ", "backspace": "\x7f",

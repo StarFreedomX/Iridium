@@ -224,7 +224,7 @@ describe("the list", () => {
     expect(buildTree([list[0]!, { ...list[1]!, spawned: undefined }, list[2]!], [], "未归类", 100).member.get("m")).toBe("c");
   });
   test("已有的会话: this Iridium's sessions not in the channel, one in no channel among them, the latest first (kumo, 2026-12-06)", () => {
-    const more = [...list, s("p", { in: ["d"], own: true, updatedAt: 5 }), s("gone", { archived: true, own: true }), s("sub", { subagent: true, parent: "o" }), s("far", { machine: "m1", updatedAt: 9 })];
+    const more = [...list, s("p", { in: ["d"], own: true, updatedAt: 5 }), s("gone", { archived: true, own: true }), s("sub", { subagent: true, parent: "o" }), s("far", { computer: "m1", updatedAt: 9 })];
     expect(invitable(more, [], "c").map((x) => x.id)).toEqual(["p", "o"]);
     expect(invitable(more, [], "d").map((x) => x.id)).toEqual(["m", "o"]);
   });

@@ -116,7 +116,7 @@ func TestUsage(t *testing.T) {
 		t.Fatal(err)
 	}
 	l.want(200, "socket", "GET", "/v1/internal/usage?machine=bot", nil, &at)
-	if len(at.Rows) != 1 || at.Rows[0].Machine != botID || at.Rows[0].Input != 3 || at.Terminals[botID].Name != "bot" {
+	if len(at.Rows) != 1 || at.Rows[0].Node != botID || at.Rows[0].Input != 3 || at.Terminals[botID].Name != "bot" {
 		t.Fatalf("at bot's computer: %+v", at)
 	}
 	var here api.Usage
@@ -125,7 +125,7 @@ func TestUsage(t *testing.T) {
 		t.Fatalf("at this computer: %+v", here.Rows)
 	}
 	for _, r := range here.Rows {
-		if r.Machine != "" {
+		if r.Node != "" {
 			t.Fatalf("at this computer, another's: %+v", r)
 		}
 	}

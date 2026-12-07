@@ -258,14 +258,22 @@ func TestExecPair(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	// A place written 名字:路径 (by its ID too), answered by its name (docs/node.md "名字").
+	there := l.s.nodeName(m.ID) + ":"
 	var fl api.Folders
-	l.want(200, "socket", "GET", "/v1/internal/folders?machine="+m.ID+"&path="+url.QueryEscape(work), nil, &fl)
-	if fl.Path != work || !slices.Equal(fl.Folders, []string{"proj"}) || fl.Parent != filepath.Dir(work) {
+	l.want(200, "socket", "GET", "/v1/internal/folders?path="+url.QueryEscape(m.ID+":"+work), nil, &fl)
+	if fl.Path != there+work || !slices.Equal(fl.Folders, []string{"proj"}) || fl.Parent != there+filepath.Dir(work) {
 		t.Fatalf("folders there: %+v", fl)
 	}
+	// machine=, before 0.3, still taken.
+	fl = api.Folders{}
+	l.want(200, "socket", "GET", "/v1/internal/folders?machine="+m.ID+"&path="+url.QueryEscape(work), nil, &fl)
+	if fl.Path != there+work {
+		t.Fatalf("folders there by machine=: %+v", fl)
+	}
 	var made api.FolderReply
-	l.want(200, "socket", "POST", "/v1/internal/folders", api.NewFolder{Machine: m.ID, Path: work, Name: "new"}, &made)
-	if st, err := os.Stat(filepath.Join(work, "new")); err != nil || !st.IsDir() || made.Path != filepath.Join(work, "new") {
+	l.want(200, "socket", "POST", "/v1/internal/folders", api.NewFolder{Path: there + work, Name: "new"}, &made)
+	if st, err := os.Stat(filepath.Join(work, "new")); err != nil || !st.IsDir() || made.Path != there+filepath.Join(work, "new") {
 		t.Fatalf("made there: %+v %v", made, err)
 	}
 	// What fails there said as here: one there (已存在), one the system refuses (无权限), a hidden
@@ -295,7 +303,7 @@ func TestExecPair(t *testing.T) {
 	machine(false)
 	l.want(409, "socket", "GET", "/v1/internal/folders?machine="+m.ID+"&path=~", nil, nil)
 	// Claude at the machine as any agent (away now: not a refusal).
-	if code := l.sat("socket", "channel.create", createBody(api.NewSession{Agent: api.AgentClaude, Machine: "home-pc-2", Cwd: "/"}), nil); code == 403 {
+	if code := l.sat("socket", "channel.create", createBody(api.NewSession{Agent: api.AgentClaude, Cwd: "home-pc-2:/"}), nil); code == 403 {
 		t.Fatal("claude refused at the machine")
 	}
 

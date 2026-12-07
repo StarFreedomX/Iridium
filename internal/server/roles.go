@@ -391,7 +391,7 @@ func (s *Server) carded(c caller, id string, req api.NewSession) error {
 		}
 		prof.Persona = v
 	}
-	if _, err := s.setFace(c, key, &prof, strp(req.Avatar), place.Place{App: req.Machine, Path: req.Cwd}, ""); err != nil {
+	if _, err := s.setFace(c, key, &prof, strp(req.Avatar), place.Place{App: req.Computer, Path: req.Cwd}, ""); err != nil {
 		return err
 	}
 	return s.st.SetProfile(key, prof)

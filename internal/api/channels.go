@@ -21,14 +21,15 @@ type ChannelMember struct {
 	Nick    string `json:"nick,omitempty"`
 	// Shown: an agent's, what it is shown as: Nick, else its model's name, else its kind's
 	// (docs/channels.md "称呼").
-	Shown   string    `json:"shown,omitempty"`
-	On      []Trigger `json:"on,omitempty"`
-	Seen    int64     `json:"seen,omitempty"`
-	Status  Status    `json:"status,omitempty"`
-	Cwd     string    `json:"cwd,omitempty"`
-	Machine string    `json:"machine,omitempty"`
-	// Iridium: another Iridium runs it (an app here): Cwd is a folder there.
-	Iridium string `json:"iridium,omitempty"`
+	Shown  string    `json:"shown,omitempty"`
+	On     []Trigger `json:"on,omitempty"`
+	Seen   int64     `json:"seen,omitempty"`
+	Status Status    `json:"status,omitempty"`
+	Cwd    string    `json:"cwd,omitempty"`
+	// Computer: the computer Cwd is at ("" this node's); Node: the Iridium it runs on ("" this
+	// one; another: an app here, Cwd a folder there). As Session's.
+	Computer string `json:"computer,omitempty"`
+	Node     string `json:"node,omitempty"`
 	// Its card (Profile): Avatar where it is an emoji or a colour.
 	Avatar string `json:"avatar,omitempty"`
 }
@@ -50,15 +51,17 @@ type ChannelMembers struct {
 
 // NewMember adds an agent to a channel: Session, a session there is; else a new session of
 // Agent (Model, Mode, Effort, Preset as NewSession's) started in Cwd (none: the channel's
-// folder), listed there as any session. Machine "host": here, in Iridium's scratch folder
-// (~/Iridium, made if not there) when no Cwd is said, which a channel whose folder is at another
-// computer needs; another computer: refused (an agent runs on Iridium's own computer; kumo,
-// 2026-12-04). Nick: what it is called by ("": the one it has, else one made); On: what wakes it
-// beside what names it (none: nothing).
+// folder; at this node, in its scratch folder, ~/Iridium, when the channel's folder is at a
+// computer), listed there as any session. Node: the Iridium that runs it, by name or ID (GET
+// internal/nodes; "" this one): another, linked here, runs its Agent (one it offers) there, its
+// session made there (docs/link.md "会话接口"). Nick: what it is called by ("": the one it has,
+// else one made); On: what wakes it beside what names it (none: nothing).
 type NewMember struct {
-	Session string    `json:"session,omitempty"`
-	Agent   Agent     `json:"agent,omitempty"`
-	Cwd     string    `json:"cwd,omitempty"`
+	Session string `json:"session,omitempty"`
+	Agent   Agent  `json:"agent,omitempty"`
+	Cwd     string `json:"cwd,omitempty"`
+	Node    string `json:"node,omitempty"`
+	// Machine: deprecated (before 0.3): "host" was this node.
 	Machine string    `json:"machine,omitempty"`
 	Model   string    `json:"model,omitempty"`
 	Mode    string    `json:"mode,omitempty"`
@@ -67,8 +70,8 @@ type NewMember struct {
 	Attach  string    `json:"attach,omitempty"`
 	Nick    string    `json:"nick,omitempty"`
 	On      []Trigger `json:"on,omitempty"`
-	// App, Login: with agent "link", an agent another Iridium runs (docs/link.md "无转发"): that
-	// Iridium as an app here, and the login it shares.
+	// App, Login: deprecated (before 0.3; Node and Agent): with agent "link", an agent another
+	// Iridium runs (docs/link.md "无转发"): that Iridium as an app here, and the login it shares.
 	App   string `json:"app,omitempty"`
 	Login string `json:"login,omitempty"`
 	// Role: start it as this role (its id or name): the role's agent, model, preset and card,

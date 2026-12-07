@@ -2,6 +2,7 @@
 // here, typed by internal/api's generated types.
 import { QueryClient } from "@tanstack/react-query";
 import { blockOf, type SatoriMessage } from "../satori";
+import { placeArg, placePath } from "../places";
 import type {
   ComputerAgentConfig,
   ComputerAgentState,
@@ -43,7 +44,7 @@ import type {
   NewApp,
   GuestState,
   SetGuest,
-  MachineGrant,
+  ComputerGrant,
   SetOwner,
   Computer,
   Apps,
@@ -369,8 +370,8 @@ export const api = {
   injections: (id: string) => get<Injection[]>(`${S(id)}/injections`),
   /** What a new agent of a kind may start with (channel: asked by one who sees that channel).
    *  probe: on intent (one about to be added), the agent is asked if nothing is known; else only
-   *  what is known. Agent "link" with app and login: another Iridium's, asked of it. */
-  agentChoices: (agent: string, at: { channel?: string; app?: string; login?: string }, probe?: boolean) =>
+   *  what is known. node: another Iridium's (agent: the login it shares), asked of it. */
+  agentChoices: (agent: string, at: { channel?: string; node?: string }, probe?: boolean) =>
     get<AgentChoices>(`/v1/internal/agents/${encodeURIComponent(agent)}/choices?${new URLSearchParams([...(Object.entries(at).filter(([, v]) => v) as [string, string][]), ...(probe ? [["probe", "1"] as [string, string]] : [])])}`),
   /** A block's whole text: internal/block.get, untruncated. */
   block: async (id: string, at: string): Promise<{ text: string }> => ({ text: blockOf(await sat<SatoriMessage>("internal/block.get", { channel_id: id, message_id: at })).text ?? "" }),
@@ -457,9 +458,16 @@ export const api = {
   patchGuild: (id: number, p: GuildPatch) => writeAgain<{ ok: boolean }>("PATCH", `/v1/internal/guilds/${id}`, p),
   /** A folder marked: its colour tag ("" off), pinned, where it was dragged (reorder.ts): channel.update of its channel. */
   markFolder: (path: string, p: FolderPatch) => sat<object>("channel.update", { channel_id: folderChannel(path), _data: p }, true),
-  /** machine: another machine's executor; its paths '/'-separated. */
-  folders: (path: string, machine?: string) => get<Folders>(`/v1/internal/folders?path=${enc(path)}${machine ? `&machine=${enc(machine)}` : ""}`),
-  mkdir: (f: NewFolder) => write<FolderReply>("POST", "/v1/internal/folders", f),
+  /** machine: a computer (its ID); its paths '/'-separated. Asked and answered as places
+   *  ("<computer>:<path>", docs/node.md "名字"); given back as paths there. */
+  folders: async (path: string, machine?: string) => {
+    const f = await get<Folders>(`/v1/internal/folders?path=${enc(placeArg(machine, path))}`);
+    return machine ? { ...f, path: placePath(f.path), ...(f.parent ? { parent: placePath(f.parent) } : {}) } : f;
+  },
+  mkdir: async (f: NewFolder, machine?: string) => {
+    const r = await write<FolderReply>("POST", "/v1/internal/folders", { ...f, path: placeArg(machine, f.path) });
+    return machine ? { path: placePath(r.path) } : r;
+  },
   /** Per-computer agent settings (sync new sessions toggle, host manual path fallback). */
   putAgentConfig: (agent: string, p: ComputerAgentConfig) => write<ComputerAgentState>("PUT", `/v1/internal/computers/local/${enc(agent)}/config`, p),
   /** On-demand search of unsynced sessions held by external host apps (DSH Desktop). */
@@ -481,10 +489,13 @@ export const api = {
 
   // --- file browser ---
   /** One level of a folder at a computer; an empty path asks for the login's starting folder. */
-  browseFiles: (path: string, machine: string, signal: AbortSignal) => get<DirListing>(`/v1/internal/web/files?${new URLSearchParams({ path, machine })}`, { signal }),
+  browseFiles: async (path: string, machine: string, signal: AbortSignal) => {
+    const l = await get<DirListing>(`/v1/internal/web/files?${new URLSearchParams({ path: placeArg(machine, path) })}`, { signal });
+    return machine ? { ...l, path: placePath(l.path) } : l;
+  },
   /** A file's content URL for the file browser; v (mtime-size) busts the browser cache on rewrite. */
   browseFileURL: (path: string, machine: string, download = false, v?: string) => {
-    const q = new URLSearchParams({ path, machine });
+    const q = new URLSearchParams({ path: placeArg(machine, path) });
     if (download) q.set("download", "1");
     if (v) q.set("v", v);
     return `/v1/internal/web/files/content?${q}`;
@@ -576,7 +587,7 @@ export const api = {
   removeLogin: (app: string, login: string) => write<{ ok: boolean }>("DELETE", `/v1/internal/apps/${enc(app)}/logins/${enc(login)}`),
   /** PUT /v1/internal/apps/{id}/agents: the agents an app carries turned off there. */
   /** Command lines on or off, more folders, at computer id: anything more is confirmed at its terminal (403 declined). */
-  grantMachine: (id: string, g: MachineGrant) => write<Computer>("POST", `/v1/internal/computers/${enc(id)}/grant`, g satisfies MachineGrant),
+  grantMachine: (id: string, g: ComputerGrant) => write<Computer>("POST", `/v1/internal/computers/${enc(id)}/grant`, g satisfies ComputerGrant),
   /** PUT /v1/internal/apps/{id}/owner: computer id is the caller's (or o.login's), or nobody's (o.clear). */
   setOwner: (id: string, o: SetOwner) => write<{ ok: boolean }>("PUT", `/v1/internal/apps/${enc(id)}/owner`, o satisfies SetOwner),
   /** A login of 网页's passkeys, one per device (docs/web.md "通行密钥"). */
@@ -601,8 +612,8 @@ export const api = {
     write<{ ok: boolean }>("PUT", `/v1/internal/apps/ir_web/logins/${enc(login)}/passkeys/${enc(id)}/device`, { device: device as Device } satisfies PasskeyDevice),
   removePasskey: (login: string, id: string) => write<{ ok: boolean }>("DELETE", `/v1/internal/apps/ir_web/logins/${enc(login)}/passkeys/${enc(id)}`),
 
-  /** GET /v1/internal/usage: the last days' tokens by day, app, agent and model; terminal: one app only; by hour: the last 24 hours'; by weekhour: by weekday and hour; machine: only the sessions at that computer (an executor's app ID); session: where that session runs (another Iridium's, asked of it). */
-  usage: (days: number, terminal?: string, by?: "hour" | "weekhour", machine?: string, session?: string) => get<Usage>(`/v1/internal/usage?days=${days}${terminal ? `&app=${enc(terminal)}` : ""}${by ? `&by=${by}` : ""}${machine ? `&machine=${enc(machine)}` : ""}${session ? `&session=${enc(session)}` : ""}`),
+  /** GET /v1/internal/usage: the last days' tokens by day, app, agent and model; terminal: one app only; by hour: the last 24 hours'; by weekhour: by weekday and hour; node: only the turns run there (an Iridium's ID; a computer's, for sessions of before 2026-12-04); session: where that session runs (another Iridium's, asked of it). */
+  usage: (days: number, terminal?: string, by?: "hour" | "weekhour", node?: string, session?: string) => get<Usage>(`/v1/internal/usage?days=${days}${terminal ? `&app=${enc(terminal)}` : ""}${by ? `&by=${by}` : ""}${node ? `&node=${enc(node)}` : ""}${session ? `&session=${enc(session)}` : ""}`),
   /** GET /v1/internal/quota: each agent's account as last read, its quota windows or its balance. */
   quota: () => get<Quota>("/v1/internal/quota"),
   /** GET /v1/internal/sessions/{id}/quota: the account session id's agent runs under where it runs (another Iridium's, asked of it); refresh: read now first. */

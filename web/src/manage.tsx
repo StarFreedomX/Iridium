@@ -48,7 +48,7 @@ import { useConfirms } from "./store";
 import { errText, nameError, toast } from "./toast";
 import { agentName, AGENTS, ago, Avatar, AvatarKey, cn, CopyKey, FaceChangeOver, fine, IconKey, Logo, PeerFace, ServerFace, SureKey, Switch, Tip } from "./ui";
 import { useQuery } from "./api/query";
-import { BotWarning, FolderPicker, GuestField, GuestLines, NOTHING, sendable, useGuest, type Given } from "./guest";
+import { FolderPicker, GuestField, GuestLines, NOTHING, sendable, useGuest, type Given } from "./guest";
 import { Row as ListRow } from "./sidebar";
 
 /** Where a secret made here (an invite's link) shows. */
@@ -447,7 +447,6 @@ function PairDetail({ c }: { c: Need }) {
             <span className="min-w-0 truncate">{m.logins.map((l) => l.name || l.id).join("  ")}</span>
           </Field>
         )}
-        {!m?.os && !back && <BotWarning here={!!m?.hostHome} className="pb-2" />}
       </Block>
       {back && (
         <Block title={t("manage.shared")}>
@@ -1188,11 +1187,6 @@ export function AppDetail({ a, logins }: { a: App; logins: Login[] }) {
       />
       {face.crop}
       {face.input}
-      {a.hostHome && (
-        <Block>
-          <BotWarning here className="pb-2" />
-        </Block>
-      )}
       <AppToken a={a} />
       {/* One login: the app is one bot, its face and name the head's (kumo, 2026-12-02). Several
           (an app that brought them): each a row, its face changed by pressing it, removed by its
@@ -1236,12 +1230,10 @@ function AppLoginRow({ a, l }: { a: App; l: Login }) {
 
 // --- 电脑 ---
 
-/** The computers, the host first, those on one machine next to each other. */
+/** The computers, the host first: each pairing one of its own (docs/node.md "名字"). */
 function useComputers(): App[] {
   const apps = useApps().data?.apps ?? [];
-  const host = apps.filter((a) => a.host);
-  const tops = apps.filter((a) => !a.host && isComputer(a) && !a.computer?.under);
-  return [...host, ...tops.flatMap((c) => [c, ...apps.filter((a) => a.computer?.under === c.id)])];
+  return [...apps.filter((a) => a.host), ...apps.filter((a) => !a.host && isComputer(a))];
 }
 
 const osName = (m?: Computer) => (m?.os ? (systems[m.os] ?? m.os) : "");

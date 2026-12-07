@@ -137,7 +137,7 @@ export default function FileBrowser({ machine: initialMachine, path: initialPath
     if (!canCreate || !name || name === "." || name === ".." || /[/\\\0]/.test(name) || making) return;
     setMaking(true);
     void api
-      .mkdir({ path: dir, name, ...(machine ? { machine } : {}) })
+      .mkdir({ path: dir, name }, machine || undefined)
       .then(
         () => (void queryClient.invalidateQueries({ queryKey: ["browse-files", machine] }), visit(join(dir, name))),
         (e) => toast(t("err.mkdir"), { error: true, description: mkdirWhy(e) }),

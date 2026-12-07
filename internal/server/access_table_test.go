@@ -178,7 +178,7 @@ var accessTable = map[string]accessRow{
 	"GET internal/web/files/content":     {who: "T"},
 	"GET internal/folders":               {who: "HT"},
 	"POST internal/folders":              {who: "HT", body: `{"path":"$WORK","name":"made"}`},
-	"POST internal/computers/{id}/shell": {who: "H", body: `{"line":"true"}`},
+	"POST internal/computers/{id}/shell": {who: "HTBAP", body: `{"line":"true"}`}, // 410 gone for all
 	"GET internal/shell/{run}":           {who: "HT"},
 	// Terminals: of a computer's, who may run command lines there (terms_test.go); one not there
 	// is a 422 of its own, to those who may have terminals at all.
@@ -235,6 +235,7 @@ var accessTable = map[string]accessRow{
 	"PUT internal/me/logins/{login}/avatar":           {who: "P"},
 	"POST internal/pair/back":                         {who: ""},
 	"GET internal/apps":                               {who: "HTBAP"},
+	"GET internal/nodes":                              {who: "HTBAP"},
 	"GET internal/usage":                              {who: "HTBAP"},
 	"POST internal/quota/refresh":                     {who: "HT", body: `{"agent":"pi"}`},
 	"POST internal/usage/reassign":                    {who: "HT", body: `{"from":["gone"],"to":"$KUMO"}`},

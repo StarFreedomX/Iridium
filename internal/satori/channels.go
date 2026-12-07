@@ -53,10 +53,10 @@ func channelOf(ss api.Session) *Channel {
 // groupPath is the folder session ss is in as the list groups it: its cwd, "<machine>:<cwd>" at
 // another machine.
 func groupPath(ss api.Session) string {
-	if ss.Machine == "" {
+	if ss.Computer == "" {
 		return ss.Cwd
 	}
-	return ss.Machine + ":" + strings.ReplaceAll(ss.Cwd, `\`, "/")
+	return ss.Computer + ":" + strings.ReplaceAll(ss.Cwd, `\`, "/")
 }
 
 // folders are the folders sessions l are in, as category channels, by first seen; their marks

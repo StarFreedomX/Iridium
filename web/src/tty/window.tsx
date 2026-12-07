@@ -70,7 +70,7 @@ function TermPage({ x }: { x: Term }) {
           <span className={cn("min-w-0 truncate", x.line && "font-mono text-[length:calc(13px*var(--s))] font-normal")}>{termName(x)}</span>
         </Dialog.Title>
         <span className="flex shrink-0 items-center gap-3 px-2 text-xs text-ink-3 tabular-nums">
-          <span>{x.computer === "local" ? "Iridium" : (m?.name ?? "")}</span>
+          <span>{!x.computer ? "Iridium" : (m?.name ?? "")}</span>
           <span>{down && !x.ended ? t("tty.offline") : termState(x)}</span>
         </span>
         {!x.ended && (
