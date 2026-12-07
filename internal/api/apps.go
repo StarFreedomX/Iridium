@@ -45,11 +45,6 @@ type App struct {
 	// runs agents or command lines (an executor: ir join, a dsh plugin) last said in its hello;
 	// nil for any other app.
 	Computer *Computer `json:"computer,omitempty"`
-	// OnHost, HostHome: a computer whose executor says (in its hello) it is on Iridium's own
-	// machine; and that its home is Iridium's home folder, so it runs as Iridium's OS user (or one
-	// sharing that home). As it says them: not proof. Not known of an app that is no computer.
-	OnHost   bool `json:"onHost,omitempty"`
-	HostHome bool `json:"hostHome,omitempty"`
 	// Owner: whose computer it is, the login of ir_web that allowed its pairing (or set it later,
 	// PUT /v1/internal/apps/{id}/owner); one there before 2026-11-30, the first login's; nil for one
 	// paired at the host since, and for any app not a computer.
@@ -67,6 +62,17 @@ type AppOwner struct {
 type SetOwner struct {
 	Login string `json:"login,omitempty"`
 	Clear bool   `json:"clear,omitempty"`
+}
+
+// Node is an Iridium as GET /v1/internal/nodes lists it (docs/node.md "接口"): this one (Kind
+// self, ID "") or one linked to it (Kind link, its app's ID here). Aliases: the names it had, which
+// still find it (this one's: its reserved names, host, 主机…); Online: reached now.
+type Node struct {
+	ID      string   `json:"id"`
+	Name    string   `json:"name"`
+	Kind    string   `json:"kind"` // self | link
+	Online  bool     `json:"online"`
+	Aliases []string `json:"aliases,omitempty"`
 }
 
 // Computer is a computer: the host's, or an app's as its executor last said of itself
@@ -100,9 +106,6 @@ type Computer struct {
 	// Stale: its executor's release (Program's) when older than this Iridium's, which it follows
 	// as what runs there ends; "" not older, or not one of Iridium's (the dsh plugin).
 	Stale string `json:"stale,omitempty"`
-	// Under: the same computer as app Under's, the first paired there (HostID for one on the host):
-	// listed next to it; "" the first or only one. By the machine its hello said.
-	Under string `json:"under,omitempty"`
 }
 
 // TypeComputer is the type of an app that paired as a computer (PairRequest.OS said).
@@ -408,9 +411,10 @@ const (
 	// Need.Secrets[0], never shown to it (kumo, 2026-12-02). Need.App: app_token's app.
 	NeedAppMake  NeedKind = "app_make"
 	NeedAppToken NeedKind = "app_token"
-	// NeedMachineGrant: a computer turned down an agent's request (command lines off there, a
-	// path outside its folders): allowed, the computer asks the person at its terminal.
-	NeedMachineGrant NeedKind = "machine_grant"
+	// NeedComputerGrant: a computer turned down an agent's request (command lines off there, a
+	// path outside its folders): allowed, the computer asks the person at its terminal. (Before
+	// 0.3: machine_grant.)
+	NeedComputerGrant NeedKind = "computer_grant"
 	// NeedComputerJoin, NeedComputerLeave: an agent asks that this computer join another Iridium
 	// as a computer there (Name: its address), or leave it (POST, DELETE /v1/internal/joined).
 	NeedComputerJoin  NeedKind = "computer_join"
@@ -445,11 +449,11 @@ type Need struct {
 	// app_join: the code both sides show, and what the app says of itself.
 	Code string       `json:"code,omitempty"`
 	Pair *PairRequest `json:"pair,omitempty"`
-	// machine_grant: the computer (its app's ID; Name its name), and what it would give: command
+	// computer_grant: the computer (its app's ID; Name its name), and what it would give: command
 	// lines (Shell), or the folder Path (its own path).
-	Machine string `json:"machine,omitempty"`
-	Shell   bool   `json:"shell,omitempty"`
-	Path    string `json:"path,omitempty"`
+	Computer string `json:"computer,omitempty"`
+	Shell    bool   `json:"shell,omitempty"`
+	Path     string `json:"path,omitempty"`
 	// App: login_join, app_token: the app asking, the app whose TOKEN.
 	App *App `json:"app,omitempty"`
 	// Login: login_join, the login's ID within App.
@@ -470,10 +474,10 @@ type Needs struct {
 	Pending []Need `json:"pending"`
 }
 
-// MachineGrant is POST /v1/internal/machines/{id}/grant: command lines on (asked at that
+// ComputerGrant is POST /v1/internal/computers/{id}/grant: command lines on (asked at that
 // computer) or off (Shell; nil: as they are), and more folders it serves files under (Roots, its
 // own whole paths; asked there).
-type MachineGrant struct {
+type ComputerGrant struct {
 	Shell *bool    `json:"shell,omitempty"`
 	Roots []string `json:"roots,omitempty"`
 }
@@ -498,8 +502,9 @@ type NeedAnswer struct {
 // what it is shown as, and what it wants. An executor (ir join) says its machine too. Shell is
 // what it means to say in its hello (Computer's), so the card tells whether command lines would run
 // there; the dsh plugin says NoShell and AgentShell instead (shell: AgentShell without NoShell),
-// which the Iridium turns into Shell. Home and MachineID, as its hello will say them: one on the
-// host (its MachineID the host's) carries no agents.
+// which the Iridium turns into Shell. Home, as its hello will say it. MachineID: said by those
+// before 0.3, not kept: each pairing is a new app, never told apart as on one machine
+// (docs/node.md "名字").
 type PairRequest struct {
 	Name       string      `json:"name"`
 	Type       string      `json:"type,omitempty"` // bot, script…: what an app is shown as; one that says OS is a computer
@@ -525,11 +530,6 @@ type PairRequest struct {
 	// Back: another Iridium's own address, where the one that allows it may link back to it
 	// (docs/link.md "双向"); "" it has none others reach.
 	Back string `json:"back,omitempty"`
-	// OnHost, HostHome: what Iridium makes of what it says (never what it sends): its MachineID is
-	// Iridium's own machine's; and its Home Iridium's home folder there too, so it runs as
-	// Iridium's OS user (or one sharing that home). Both as the app says them: not proof.
-	OnHost   bool `json:"onHost,omitempty"`
-	HostHome bool `json:"hostHome,omitempty"`
 }
 
 // PairLogin is the login a pairing app speaks as. Name: ID when not given.

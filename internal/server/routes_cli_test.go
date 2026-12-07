@@ -66,8 +66,9 @@ func TestCLIAtMachine(t *testing.T) {
 	if _, out, errs, exit := run(tok, "api", "GET", "internal/apps", "--pick", "apps.id,apps.online"); exit != 0 || !strings.Contains(out, botID) || !strings.Contains(out, "false") {
 		t.Errorf("apps from there: %d %q %q", exit, out, errs)
 	}
-	if _, out, errs, exit := run(tok, "api", "POST", "internal/machines/host/shell", "line=echo from-$((40+2))", "cwd="+l.work, "--wait"); exit != 0 || !strings.Contains(out, "from-42") {
-		t.Errorf("a command line at the host from there: %d %q %q", exit, out, errs)
+	// The old way to a command line (computers/{id}/shell) is gone: ir sh (kumo, 2026-12-07).
+	if _, out, errs, exit := run(tok, "api", "POST", "internal/computers/host/shell", "line=echo hi", "cwd="+l.work); exit == 0 || !strings.Contains(out+errs, "ir sh") {
+		t.Errorf("the old command line route from there: %d %q %q", exit, out, errs)
 	}
 	if _, _, errs, exit := run(tok, "run", "--", "id"); exit != 1 || !strings.Contains(errs, "runs on the host") {
 		t.Errorf("run from there: %d %q", exit, errs)
@@ -82,7 +83,11 @@ func TestCLIAtMachine(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(l.work, "a.txt"), []byte("copied"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, out, errs, exit := run(tok, "cp", filepath.Join(l.work, "a.txt"), filepath.Join(l.work, "b.txt")); exit != 0 {
+	// No prefix is the caller's own place, here its session's computer: host: names this one.
+	if _, _, errs, exit := run(tok, "cp", filepath.Join(l.work, "a.txt"), filepath.Join(l.work, "b.txt")); exit == 0 || !strings.Contains(errs, "pc") {
+		t.Errorf("ir cp from there, no prefix: at its own computer, not here: %d %q", exit, errs)
+	}
+	if _, out, errs, exit := run(tok, "cp", "host:"+filepath.Join(l.work, "a.txt"), "host:"+filepath.Join(l.work, "b.txt")); exit != 0 {
 		t.Errorf("ir cp from there: %d %q %q", exit, out, errs)
 	} else if b, _ := os.ReadFile(filepath.Join(l.work, "b.txt")); string(b) != "copied" {
 		t.Errorf("ir cp from there wrote %q", b)

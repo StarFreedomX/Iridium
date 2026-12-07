@@ -29,7 +29,6 @@ import (
 	hdsh "github.com/kumoSleeping/iridium/internal/harness/dsh"
 	"github.com/kumoSleeping/iridium/internal/hold"
 	"github.com/kumoSleeping/iridium/internal/hub"
-	"github.com/kumoSleeping/iridium/internal/machineid"
 	"github.com/kumoSleeping/iridium/internal/platform"
 	"github.com/kumoSleeping/iridium/internal/pricing"
 	"github.com/kumoSleeping/iridium/internal/public"
@@ -186,7 +185,7 @@ func serveOnce(cfgPath string) (code int, socks []handoff.Socket) {
 	// Closed once srv is made: the sessions are taken up first (m.Start), their turns going on
 	// meanwhile; a turn's usage waits for it (session.Options.Wired).
 	wired := make(chan struct{})
-	executors := &remote.Hub{Logf: log.Printf, Self: machineid.Hash(), LocalProcessStart: discover.ProcessStart}
+	executors := &remote.Hub{Logf: log.Printf, LocalProcessStart: discover.ProcessStart}
 	// The harnesses' own channels (internal/harness): only here is an agent's own code wired in.
 	dshChannel := hdsh.New(hdsh.Options{
 		Remote:   executors,

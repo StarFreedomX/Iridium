@@ -151,13 +151,15 @@ type Session struct {
 	UpdatedAt int64            `json:"updatedAt"` // ms since the epoch
 	// CreatedAt: when Iridium started it (ms), for one it hosts.
 	CreatedAt int64 `json:"createdAt,omitempty"`
-	// Machine: the executor it runs at (its terminal ID; docs/exec.md), empty for this machine.
-	// Offline: that executor is not connected now.
-	Machine string `json:"machine,omitempty"`
-	Offline bool   `json:"offline,omitempty"`
-	// Iridium: another Iridium runs it (that one, an app here; docs/link.md "会话接口"): its Cwd is
-	// a folder there, none here; Offline, that Iridium is not connected now.
-	Iridium string `json:"iridium,omitempty"`
+	// Node: the Iridium it is on (docs/node.md "接口"): "" this one; another, linked here (its app's
+	// ID; docs/link.md "会话接口"): its Cwd is a folder there, none here, and Offline: that
+	// Iridium is not connected now.
+	Node string `json:"node,omitempty"`
+	// Computer: the computer its folder is at (an app's ID; docs/node.md "接口"), "" this node's:
+	// a channel made in a folder there, or a session of before 2026-12-04 run at that computer's
+	// executor (docs/exec.md). Offline: that computer is not connected now.
+	Computer string `json:"computer,omitempty"`
+	Offline  bool   `json:"offline,omitempty"`
 	// Loose: a dsh session at another machine in none of DSH Desktop's workspaces there (its 未分组):
 	// in no group, and not listed unless Own or hung under its launcher.
 	Loose bool `json:"loose,omitempty"`
@@ -484,9 +486,15 @@ type NewSession struct {
 	// Caller is the session that ran ir new (from IRIDIUM_SESSION, CLAUDE_CODE_SESSION_ID,
 	// CODEX_THREAD_ID…): the new session's Launcher, which it hangs under on the page.
 	Caller string `json:"caller,omitempty"`
-	// Machine: the computer the folder of a channel with no agent is at (a terminal ID or name;
-	// docs/exec.md); empty, or "host": here. Cwd is then a path there. With an agent: refused,
-	// agents run on Iridium's own computer.
+	// Node: the Iridium that runs it, by its name or ID (GET internal/nodes): "" this one. Only
+	// this one starts a session here; another's agent joins a channel (NewMember.Node).
+	Node string `json:"node,omitempty"`
+	// Computer: the computer Cwd is at, as where resolves Cwd's prefix (名字:路径, docs/node.md
+	// "名字"): an app's ID, "" this node's. Only a channel with no agent is made at another
+	// computer; agents run on this node's own.
+	Computer string `json:"-"`
+	// Machine: deprecated (before 0.3), the computer Cwd is at apart from it; write Cwd as
+	// 名字:路径.
 	Machine string `json:"machine,omitempty"`
 	// Members: the channel it begins as has more than itself and everyone (docs/channels.md):
 	// more agents, started in the same folder; its people chosen.

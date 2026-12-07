@@ -35,7 +35,7 @@ func (m *Manager) ref(id string) (harness.Ref, bool) {
 	if !ok {
 		return harness.Ref{}, false
 	}
-	return harness.Ref{ID: id, As: id, Agent: s.Agent, Machine: s.Machine, Cwd: s.Cwd, Found: true, Status: s.Status}, true
+	return harness.Ref{ID: id, As: id, Agent: s.Agent, Machine: s.Computer, Cwd: s.Cwd, Found: true, Status: s.Status}, true
 }
 
 // LocalCodexThread is the native thread id for a Codex session on this computer.
@@ -124,7 +124,7 @@ func (x host) Sessions(a api.Agent) []string {
 	if d := m.o.Discovery; d != nil {
 		if l, err := d.Sessions(m.ctx); err == nil {
 			for _, s := range l {
-				if s.Agent == a && s.Machine == "" {
+				if s.Agent == a && s.Computer == "" {
 					ids = append(ids, s.ID)
 				}
 			}

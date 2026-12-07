@@ -85,10 +85,15 @@ func startHolder(t *testing.T, hub *remote.Hub, caps []string) *fakeHolder {
 	return startHolderAs(t, hub, caps, "")
 }
 
-// startHolderAs is startHolder saying machineID.
+// startHolderAs is startHolder saying machineID; one with a machineID is this computer's own
+// (ServeLocal: by the local credential; no machine is told this one by what it says).
 func startHolderAs(t *testing.T, hub *remote.Hub, caps []string, machineID string) *fakeHolder {
 	t.Helper()
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) { hub.Serve(w, req, "m1", "pc") }))
+	serve := hub.Serve
+	if machineID != "" {
+		serve = hub.ServeLocal
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) { serve(w, req, "m1", "pc") }))
 	t.Cleanup(srv.Close)
 	ws, _, err := websocket.Dial(bg, "ws"+strings.TrimPrefix(srv.URL, "http"), nil)
 	if err != nil {

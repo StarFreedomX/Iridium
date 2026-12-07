@@ -34,7 +34,7 @@ func (s *Service) agentOf(session string) *User {
 		KnownModels(api.Agent, string) []api.Model
 	}); ok && len(st.Models) == 0 {
 		n := *st
-		n.Models = k.KnownModels(st.Agent, st.Machine)
+		n.Models = k.KnownModels(st.Agent, st.Computer)
 		st = &n
 	}
 	u.Name = s.log.Name(session)
@@ -251,11 +251,11 @@ func (s *Service) placed(m channel.Message) *activity.Activity {
 		return a
 	}
 	st, err := s.b.Session(m.D.Session)
-	if err != nil || st.Machine == "" {
+	if err != nil || st.Computer == "" {
 		return a
 	}
-	place := st.Machine
-	if u, ok := s.b.User(st.Machine); ok && u.Name != "" {
+	place := st.Computer
+	if u, ok := s.b.User(st.Computer); ok && u.Name != "" {
 		place = u.Name
 	}
 	at := a.At(place)

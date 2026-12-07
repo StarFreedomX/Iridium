@@ -21,8 +21,8 @@ import (
 // without a prefix, the computer the caller's own session runs at (here, if none). There, ~ and
 // ~/x are the home; ".", "" and a relative path go from the caller's session's folder, when it
 // runs at that computer. No folder at all ("") and no session of the caller's there: that
-// computer's scratch folder (scratchAt; kumo, 2026-12-03). Machine "host" (place.HostNames) is
-// here, whatever computer the caller's session runs at.
+// computer's scratch folder (scratchAt; kumo, 2026-12-03). host: (place.HostNames) and this node's
+// own name are here, whatever computer the caller's session runs at.
 
 // errWhole: a relative folder with no session of the caller's at that computer to go from.
 func errWhole(p string) error {
@@ -38,13 +38,25 @@ func (s *Server) base(c caller) (machine, cwd string, ok bool) {
 	if err != nil {
 		return "", "", false
 	}
-	return st.Machine, st.Cwd, true
+	return st.Computer, st.Cwd, true
 }
 
-// where makes req's folder whole: req.Machine the app's ID ("" here), req.Cwd a whole path there.
+// where makes req's folder whole: req.Computer the app's ID ("" here), req.Cwd a whole path
+// there; req.Node this one's ("" only: another's agent joins a channel, addAgent).
 func (s *Server) where(ctx context.Context, c caller, req *api.NewSession) error {
-	dir, machine := req.Cwd, req.Machine
-	host := place.IsHost(machine)
+	if req.Node != "" {
+		node, err := s.nodeRef(req.Node)
+		if err != nil {
+			return err
+		}
+		if node != "" {
+			return fmt.Errorf("%w: %s's agents join a channel here (POST internal/channels/{id}/members {node, agent}); a session is started here, or there", session.ErrBadRequest, s.nodeName(node))
+		}
+		req.Node = ""
+	}
+	dir, machine := req.Cwd, cmp.Or(req.Computer, req.Machine) // Machine: deprecated, before 0.3
+	req.Machine = ""
+	host := machine != "" && s.isSelf(machine)
 	if host {
 		machine = ""
 	}
@@ -52,7 +64,7 @@ func (s *Server) where(ctx context.Context, c caller, req *api.NewSession) error
 	if machine == "" {
 		if name, path, ok := place.Split(dir); ok {
 			dir = path
-			if !place.IsHost(name) {
+			if !s.isSelf(name) {
 				machine = name
 			}
 		} else if hasBase && !host {
@@ -60,11 +72,11 @@ func (s *Server) where(ctx context.Context, c caller, req *api.NewSession) error
 		}
 	}
 	if machine != "" {
-		info, ok := s.gate().Find(machine)
-		if !ok {
-			return fmt.Errorf("%w: no computer %s (ir api internal/apps lists them)", session.ErrBadRequest, machine)
+		id, err := s.computerRef(machine)
+		if err != nil {
+			return err
 		}
-		machine = info.ID
+		machine = id
 	}
 	// An agent is driven by the Iridium of its own computer alone (kumo, 2026-12-04): none is
 	// started at another one from here.
@@ -79,7 +91,7 @@ func (s *Server) where(ctx context.Context, c caller, req *api.NewSession) error
 	}
 	if machine == "" && dir == "" && !own {
 		p, err := s.scratchAt(ctx, "")
-		req.Machine, req.Cwd = "", p
+		req.Computer, req.Cwd = "", p
 		return err
 	}
 	if machine == "" {
@@ -87,12 +99,12 @@ func (s *Server) where(ctx context.Context, c caller, req *api.NewSession) error
 		if err != nil {
 			return err
 		}
-		req.Machine, req.Cwd = "", p
+		req.Computer, req.Cwd = "", p
 		return nil
 	}
 	m := s.computerOf(machine)
 	if m == nil { // never seen: its folder as given, for the checks after to judge
-		req.Machine, req.Cwd = machine, dir
+		req.Computer, req.Cwd = machine, dir
 		return nil
 	}
 	switch {
@@ -114,7 +126,7 @@ func (s *Server) where(ctx context.Context, c caller, req *api.NewSession) error
 	default:
 		return errWhole(dir)
 	}
-	req.Machine, req.Cwd = machine, dir
+	req.Computer, req.Cwd = machine, dir
 	return nil
 }
 

@@ -31,9 +31,6 @@ type Hub struct {
 	// Denied is called when an executor turns down a file request (fs.*) for path: ctx is the
 	// request's.
 	Denied func(ctx context.Context, machine, method, path string)
-	// Self is the host's own machine hash (machineid.Hash()): an executor whose hello says the
-	// same is an app on the host, whose agents are not taken (they are the host's); "": none.
-	Self string
 	// NameOf is an app's name now, by its ID, for Find; nil: the name it connected with.
 	NameOf func(id string) string
 	// LocalProcessStart identifies a loopback executor's process by its OS start time.
@@ -162,7 +159,9 @@ func (h *Hub) Serve(w http.ResponseWriter, r *http.Request, id, name string) {
 }
 
 // ServeLocal takes a local-credential executor connection on this computer (zero pairing): its
-// agents are always treated as the host's own (m.local = true), even if Hub.Self is unset.
+// agents are always treated as the host's own (m.local = true). An executor with a TOKEN is
+// another computer, whatever machine it says it is on (docs/node.md "名字": no same-machine
+// detection).
 func (h *Hub) ServeLocal(w http.ResponseWriter, r *http.Request, id, name string) {
 	h.serve(w, r, id, name, true)
 }
@@ -339,7 +338,7 @@ type Machine struct {
 	runs   map[string]*Run     // command lines running there (run), by ID
 	terms  map[string]TermSink // who hears of each terminal there, by its ID
 	change chan struct{}       // closed and replaced when the connection comes or goes
-	// local: it said it is on this computer (Hub.Self or ServeLocal); localExec: connected via
+	// local: it is on this computer (ServeLocal); localExec: connected via
 	// the local loopback credential file; hostAgents: its agents then.
 	local      bool
 	localExec  bool
@@ -424,7 +423,7 @@ func (h *Hub) LocalPIDs() map[int]bool {
 	return out
 }
 
-// IsLocal: the executor said it is on this computer (Hub.Self).
+// IsLocal: the executor is this computer's own (ServeLocal).
 func (m *Machine) IsLocal() bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -510,7 +509,7 @@ func (m *Machine) Agent(a string) (wire.AgentInfo, bool) {
 }
 
 func (m *Machine) connect(c *wire.Conn, hi *wire.Hello, states map[string]wire.HoldState, name string, localExec bool, process localProcess, ready chan<- struct{}) {
-	local := localExec || (m.hub.Self != "" && hi.MachineID == m.hub.Self)
+	local := localExec
 	var hostAgents []wire.AgentInfo
 	if local {
 		// The host already discovers its own agents, but also needs them for local launches.

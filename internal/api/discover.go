@@ -83,12 +83,12 @@ type Folders struct {
 	Folders []string `json:"folders"`
 }
 
-// NewFolder makes folder Name in Path.
+// NewFolder makes folder Name in Path, a place (名字:路径; no prefix: the caller's own place). A
+// computer's paths are '/'-separated, as GET /v1/internal/folders gives them.
 type NewFolder struct {
 	Path string `json:"path"`
 	Name string `json:"name"`
-	// Machine: at another machine's executor (its terminal ID); its paths '/'-separated, as
-	// GET /v1/internal/folders?machine= gives them.
+	// Machine: deprecated (before 0.3), Path's computer apart; write Path as 名字:路径.
 	Machine string `json:"machine,omitempty"`
 }
 

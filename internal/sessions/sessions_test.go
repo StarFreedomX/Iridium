@@ -183,7 +183,7 @@ func TestRemote(t *testing.T) {
 		t.Fatal(err)
 	}
 	st, err := r.State(id)
-	if err != nil || st.Effort != "high" || st.Iridium != "appA" {
+	if err != nil || st.Effort != "high" || st.Node != "appA" {
 		t.Fatalf("state: %+v %v", st, err)
 	}
 	// Its account's quota is where it runs.
@@ -256,7 +256,7 @@ func TestRemote(t *testing.T) {
 	}
 	var pushed api.SessionState
 	json.Unmarshal(states["session:"+id], &pushed)
-	if pushed.Effort != "max" || pushed.Iridium != "appA" {
+	if pushed.Effort != "max" || pushed.Node != "appA" {
 		t.Fatalf("pushed: %+v", pushed)
 	}
 	if drafts[0].Text != "hel" {

@@ -167,16 +167,16 @@ func TestListed(t *testing.T) {
 	t.Parallel()
 	l := []api.Session{
 		{ID: "here", Workspace: 1},
-		{ID: "desk", Machine: "m", Workspace: 2},                // DSH Desktop's, in a group no one opened
-		{ID: "agent", Machine: "m", Workspace: 2, Hosted: true}, // an agent's ir send took it up
-		{ID: "sub", Machine: "m", Workspace: 2, Subagent: true, Parent: "agent", Launcher: "agent"},
-		{ID: "mine", Machine: "m", Workspace: 3, Own: true, Hosted: true},
-		{ID: "beside", Machine: "m", Workspace: 3},
-		{ID: "hung", Machine: "m", Workspace: 4, Launcher: "here"},
-		{ID: "orphan", Machine: "m", Workspace: 5, Launcher: "gone"},
-		{ID: "near", Machine: "m", Workspace: 5},
-		{ID: "old", Machine: "m", Workspace: 6, Own: true, Archived: true},
-		{ID: "by", Machine: "m", Workspace: 6},
+		{ID: "desk", Computer: "m", Workspace: 2},                // DSH Desktop's, in a group no one opened
+		{ID: "agent", Computer: "m", Workspace: 2, Hosted: true}, // an agent's ir send took it up
+		{ID: "sub", Computer: "m", Workspace: 2, Subagent: true, Parent: "agent", Launcher: "agent"},
+		{ID: "mine", Computer: "m", Workspace: 3, Own: true, Hosted: true},
+		{ID: "beside", Computer: "m", Workspace: 3},
+		{ID: "hung", Computer: "m", Workspace: 4, Launcher: "here"},
+		{ID: "orphan", Computer: "m", Workspace: 5, Launcher: "gone"},
+		{ID: "near", Computer: "m", Workspace: 5},
+		{ID: "old", Computer: "m", Workspace: 6, Own: true, Archived: true},
+		{ID: "by", Computer: "m", Workspace: 6},
 	}
 	want := map[string]bool{"here": true, "desk": false, "agent": false, "sub": false, "mine": true, "beside": true,
 		"hung": true, "orphan": true, "near": true, "old": true, "by": false, "unknown": true}
@@ -229,7 +229,7 @@ func TestStanding(t *testing.T) {
 			}
 		}
 		for _, s := range c.Sessions {
-			if got, want := listed(c.Sessions, roots, s.ID), s.Archived && (s.Machine == "" || s.Own) || st.rows[s.ID] || hung[s.ID] || s.Subagent && listed(c.Sessions, roots, s.Parent); got != want {
+			if got, want := listed(c.Sessions, roots, s.ID), s.Archived && (s.Computer == "" || s.Own) || st.rows[s.ID] || hung[s.ID] || s.Subagent && listed(c.Sessions, roots, s.Parent); got != want {
 				t.Errorf("%s: %s listed %v, want %v", c.Name, s.ID, got, want)
 			}
 		}

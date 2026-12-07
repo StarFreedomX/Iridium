@@ -7,8 +7,6 @@ import (
 	"net"
 	"net/http"
 	"net/url"
-	"os"
-	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -42,6 +40,7 @@ func (s *Server) appRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("PUT /v1/internal/apps/{id}/device", func(w http.ResponseWriter, r *http.Request) { s.setDevice(w, r, r.PathValue("id")) })
 	// The list is public (draft 二「消息」); what manages them only to one that manages (apps).
 	mux.HandleFunc("GET /v1/internal/apps", s.apps)
+	mux.HandleFunc("GET /v1/internal/nodes", s.nodes)
 	s.passkeyRoutes(mux)
 	mux.HandleFunc("DELETE /v1/internal/apps/{id}", s.approverOr(s.owns("id"), s.revoke))
 	mux.HandleFunc("DELETE /v1/internal/apps/{id}/logins/{login}", s.approver(s.removeLogin))
@@ -259,7 +258,6 @@ func (s *Server) apps(w http.ResponseWriter, r *http.Request) {
 	a := s.gate().Access()
 	out := api.Apps{Apps: []api.App{}, Logins: []api.Login{}, Invites: []api.PendingInvite{}, Full: true}
 	computers := s.computers()
-	hostHome, _ := os.UserHomeDir()
 	host, _ := s.gate().Endpoint(gate.HostID)
 	h := s.appOf(host)
 	h.Computer = s.hostComputer()
@@ -281,9 +279,6 @@ func (s *Server) apps(w http.ResponseWriter, r *http.Request) {
 		app := s.appOf(e)
 		if m := computers[e.ID]; m != nil {
 			app.Computer, app.Online = m, m.Online
-			// On Iridium's machine (its hello said Iridium's machine id), as Iridium's user.
-			app.OnHost = m.Under == api.HostID
-			app.HostHome = app.OnHost && m.Home != "" && filepath.Clean(m.Home) == filepath.Clean(hostHome)
 			// One paired before its type was said is a computer all the same: one word for it.
 			if app.Type == "" {
 				app.Type = api.TypeComputer
@@ -657,7 +652,7 @@ func (s *Server) answerNeed(w http.ResponseWriter, r *http.Request) {
 		}
 	case cf.Kind == api.NeedComputerJoin, cf.Kind == api.NeedComputerLeave:
 		err = s.joinedAllowed(cf, c)
-	case cf.Kind == api.NeedMachineGrant:
+	case cf.Kind == api.NeedComputerGrant:
 		err = s.grantNeed(r.Context(), cf, c.Name)
 		if errors.Is(err, errGrantDeclined) {
 			st.State, err = "denied", nil

@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"os"
 	"slices"
@@ -19,11 +20,11 @@ import (
 	"github.com/kumoSleeping/iridium/internal/remote/wire"
 )
 
-// Folders at another machine's executor (docs/exec.md), for the folder picker: the page sees its
-// paths '/'-separated (C:/Users/kumo), the executor gets its own separator. "" and "~" are its home.
+// Folders at a computer's executor (docs/exec.md), for the folder picker: the page sees its paths
+// '/'-separated (C:/Users/kumo), the executor gets its own separator. "" and "~" are its home.
 
-// machineAt is executor mid, connected, for the request's caller to use (usesComputer); it has
-// answered when nil.
+// machineAt is computer mid (its app's ID), connected, for the request's caller to use
+// (usesComputer); it has answered when nil.
 func (s *Server) machineAt(w http.ResponseWriter, r *http.Request, mid string) (*remote.Machine, *wire.Hello) {
 	if err := s.usesComputer(callerOf(r), mid); err != nil {
 		s.error(w, err)
@@ -35,12 +36,12 @@ func (s *Server) machineAt(w http.ResponseWriter, r *http.Request, mid string) (
 	}
 	mc := s.Remote.Find(mid)
 	if mc == nil {
-		refuse(w, http.StatusUnprocessableEntity, "no_such_app", "no such computer")
+		s.error(w, fmt.Errorf("%w: %s", errNoComputer, mid))
 		return nil, nil
 	}
 	hi, ok := mc.Hello()
 	if !ok {
-		fail(w, http.StatusConflict, "machine not connected")
+		s.error(w, fmt.Errorf("%w: %s", errOffline, s.offlineText(mid)))
 		return nil, nil
 	}
 	return mc, hi
@@ -88,7 +89,8 @@ func (s *Server) remoteFolders(w http.ResponseWriter, r *http.Request, mid, path
 		s.remoteError(w, err)
 		return
 	}
-	out := api.Folders{Path: folder.PagePath(hi, dir), Folders: []string{}}
+	c := callerOf(r)
+	out := api.Folders{Path: s.placeOut(c, mid, folder.PagePath(hi, dir)), Folders: []string{}}
 	for _, e := range ents {
 		if e.Type == "dir" && !strings.HasPrefix(e.Name, ".") {
 			out.Folders = append(out.Folders, e.Name)
@@ -101,13 +103,13 @@ func (s *Server) remoteFolders(w http.ResponseWriter, r *http.Request, mid, path
 		return strings.Compare(a, b)
 	})
 	if p := parentPath(hi, dir); p != "" {
-		out.Parent = folder.PagePath(hi, p)
+		out.Parent = s.placeOut(c, mid, folder.PagePath(hi, p))
 	}
 	reply(w, http.StatusOK, out)
 }
 
-func (s *Server) remoteMkdir(w http.ResponseWriter, r *http.Request, req api.NewFolder) {
-	mc, hi := s.machineAt(w, r, req.Machine)
+func (s *Server) remoteMkdir(w http.ResponseWriter, r *http.Request, mid string, req api.NewFolder) {
+	mc, hi := s.machineAt(w, r, mid)
 	if mc == nil {
 		return
 	}
@@ -140,7 +142,7 @@ func (s *Server) remoteMkdir(w http.ResponseWriter, r *http.Request, req api.New
 		}
 		return
 	}
-	reply(w, http.StatusOK, api.FolderReply{Path: folder.PagePath(hi, p)})
+	reply(w, http.StatusOK, api.FolderReply{Path: s.placeOut(callerOf(r), mid, folder.PagePath(hi, p))})
 }
 
 // refusedThere: err is a computer's system refusing a folder by its permissions, as an executor

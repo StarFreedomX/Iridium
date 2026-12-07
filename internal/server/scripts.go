@@ -295,7 +295,7 @@ func (s *Server) scriptHere(ch string) error {
 	if err != nil {
 		return err
 	}
-	if st.Machine != "" {
+	if st.Computer != "" {
 		return errScriptAway
 	}
 	return nil
@@ -507,7 +507,7 @@ func (s *Server) runScript(x store.Script, j scriptJob) store.ScriptRun {
 		run.Code, run.Err = -1, err.Error()
 		return keep()
 	}
-	if st.Machine != "" {
+	if st.Computer != "" {
 		run.Code, run.Err = -1, errScriptAway.Error()
 		return keep()
 	}

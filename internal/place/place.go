@@ -115,7 +115,8 @@ func FromKey(k string) Place {
 	return Place{Path: k}
 }
 
-// isDrive: s begins with a Windows drive, a single ASCII letter and a colon.
+// isDrive: s begins with a Windows drive: a single ASCII letter, a colon, then a slash, a
+// backslash or nothing (C:\x, c:/x, C:); "m:C:/x" is a place at m.
 func isDrive(s string) bool {
-	return len(s) >= 2 && s[1] == ':' && (s[0]|0x20 >= 'a' && s[0]|0x20 <= 'z')
+	return len(s) >= 2 && s[1] == ':' && (s[0]|0x20 >= 'a' && s[0]|0x20 <= 'z') && (len(s) == 2 || s[2] == '/' || s[2] == '\\')
 }

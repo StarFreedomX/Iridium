@@ -138,7 +138,7 @@ func (f desktopFinder) Found(id string) (api.Session, *transcript.File, bool) {
 	if f.here {
 		machine = ""
 	}
-	return api.Session{ID: id, Agent: api.AgentDsh, Machine: machine, Status: api.StatusElsewhere, Live: true, Cwd: cwd}, nil, true
+	return api.Session{ID: id, Agent: api.AgentDsh, Computer: machine, Status: api.StatusElsewhere, Live: true, Cwd: cwd}, nil, true
 }
 
 // A dsh session of this computer's DSH Desktop, whose plugin is connected by this computer's own

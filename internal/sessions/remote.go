@@ -207,7 +207,7 @@ func (r *Remote) here(st *api.SessionState) {
 	if r.Here != nil {
 		r.Here(st)
 	}
-	st.Machine, st.Iridium, st.Offline = "", r.App, false
+	st.Computer, st.Node, st.Offline = "", r.App, false
 }
 
 // Seed is session st.ID's last state as kept from before (this Iridium restarted): what it says
@@ -349,7 +349,7 @@ func (r *Remote) State(id string) (*api.SessionState, error) {
 			if r.Here != nil {
 				r.Here(&cp)
 			}
-			cp.Machine, cp.Iridium, cp.Offline = "", r.App, true
+			cp.Computer, cp.Node, cp.Offline = "", r.App, true
 			return &cp, nil
 		}
 		return nil, err

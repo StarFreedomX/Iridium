@@ -17,7 +17,6 @@ import (
 
 	"github.com/kumoSleeping/iridium/internal/access"
 	"github.com/kumoSleeping/iridium/internal/api"
-	"github.com/kumoSleeping/iridium/internal/gate"
 	"github.com/kumoSleeping/iridium/internal/pty"
 	"github.com/kumoSleeping/iridium/internal/remote"
 	"github.com/kumoSleeping/iridium/internal/remote/wire"
@@ -65,46 +64,17 @@ func termUser(c caller) bool { return c.Host() || c.Web() }
 
 var errTermUser = &access.Denied{Reason: "terminals are the host's and ir_web's logins' (and their agents')"}
 
-// termComputer is the computer ref names: "" for Iridium's own ("", host, its ID), else the ID
-// of a computer there is.
-func (s *Server) termComputer(ref string) (string, error) {
-	if ref == "" || ref == "host" || ref == gate.HostID {
-		return "", nil
-	}
-	if s.Remote != nil {
-		if mc := s.Remote.Find(ref); mc != nil {
-			return mc.ID(), nil
-		}
-	}
-	if info, ok := s.gate().Find(ref); ok && s.isComputer(info) {
-		return info.ID, nil
-	}
-	return "", errNoComputer
-}
-
-var errNoComputer = errors.New("no such computer")
+// termComputer is the computer ref names (computerRef): "" for this node's own, else a
+// computer's ID.
+func (s *Server) termComputer(ref string) (string, error) { return s.computerRef(ref) }
 
 func termInfo(t *term.Terminal) api.Term {
 	cols, rows := t.Size()
 	out := api.Term{ID: t.ID, Computer: t.Computer, Line: t.Line, Cwd: t.Cwd, By: t.By, Session: t.Session, Cols: cols, Rows: rows, Started: t.Started.UnixMilli()}
-	if out.Computer == "" {
-		out.Computer = api.HostID
-	}
 	if ended, x, at := t.Ended(); ended {
 		out.Ended, out.Exit, out.Signal = at.UnixMilli(), x.Code, x.Signal
 	}
 	return out
-}
-
-// termAt is computer ("": Iridium's own) as ir sh names it: host, or its name.
-func (s *Server) termAt(computer string) string {
-	if computer == "" {
-		return "host"
-	}
-	if info, ok := s.gate().Endpoint(computer); ok && info.Name != "" {
-		return info.Name
-	}
-	return computer
 }
 
 // termsChanged tells the pages the terminals changed (one opened, one ended): they fetch
@@ -149,9 +119,7 @@ func (s *Server) termList(w http.ResponseWriter, r *http.Request) {
 			may[t.Computer] = ok
 		}
 		if ok {
-			info := termInfo(t)
-			info.At = s.termAt(t.Computer)
-			out = append(out, info)
+			out = append(out, termInfo(t))
 		}
 	}
 	reply(w, http.StatusOK, out)
@@ -216,7 +184,11 @@ func (s *Server) termRun(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, "no command")
 		return
 	}
-	computer, err := s.termComputer(req.Computer)
+	// No computer: the caller's own place (ownPlace; ir sh C:\x, a folder there).
+	computer, err := s.ownPlace(c), error(nil)
+	if req.Computer != "" {
+		computer, err = s.termComputer(req.Computer)
+	}
 	if err == nil {
 		err = s.termsAt(c, computer)
 	}
@@ -375,11 +347,11 @@ func (s *Server) termStop(w http.ResponseWriter, r *http.Request, t *term.Termin
 func (s *Server) termError(w http.ResponseWriter, r *http.Request, computer string, err error) {
 	switch {
 	case errors.Is(err, errNoComputer):
-		refuse(w, http.StatusUnprocessableEntity, "no_such_machine", "no such computer. "+s.termPlaces(callerOf(r)))
+		refuse(w, http.StatusUnprocessableEntity, "no_such_computer", err.Error()+". "+s.termPlaces(callerOf(r)))
 	case errors.Is(err, errNoTerm):
 		refuse(w, http.StatusUnprocessableEntity, "no_terminal", "no terminal opens at that computer (its Iridium is older, or it is Windows): only a command line run to its end, ir sh <computer> -- <command line>")
-	case errors.Is(err, session.ErrOffline), errors.Is(err, wire.ErrOffline):
-		fail(w, http.StatusConflict, s.offlineText(computer))
+	case errors.Is(err, session.ErrOffline), errors.Is(err, wire.ErrOffline), errors.Is(err, errOffline):
+		refuse(w, http.StatusConflict, "offline", s.offlineText(computer))
 	case errors.Is(err, session.ErrNoShell), wire.IsCode(err, wire.CodeDenied):
 		name := computer
 		if info, ok := s.gate().Endpoint(computer); ok {

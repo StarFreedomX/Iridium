@@ -82,7 +82,7 @@ func TestScratchFolder(t *testing.T) {
 		t.Fatal("made here before it was wanted")
 	}
 	none := l.create(200, "web", api.NewSession{})
-	if st, err := l.s.m.State(none); err != nil || st.Cwd != here || st.Machine != "" || !isDir(here) {
+	if st, err := l.s.m.State(none); err != nil || st.Cwd != here || st.Computer != "" || !isDir(here) {
 		t.Fatalf("a channel with no folder: %+v %v", st, err)
 	}
 	// A folder said is the folder.

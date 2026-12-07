@@ -5,10 +5,12 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 
 	"github.com/kumoSleeping/iridium/internal/api"
+	"github.com/kumoSleeping/iridium/internal/place"
 	"github.com/kumoSleeping/iridium/internal/term"
 )
 
@@ -17,8 +19,8 @@ import (
 // terminal (docs/term.md; kumo, 2026-12-04) and is told its screen as text.
 
 const shUsage = `usage: ir sh <computer>[:<dir>] [--] <command line>
-  the command line in a terminal of its own at that computer (host: Iridium's own; its name or
-  id), in dir (else its home): what it wrote, as a person would see it, and its exit code as ir's.
+  the command line in a terminal of its own at that computer (host: this Iridium's own; its name,
+  an old name of it, or its id), in dir (else its home): what it wrote, as a person would see it, and its exit code as ir's.
   Still running when it goes quiet (it waits to be typed to, or takes long): its screen, a last
   line with the terminal's ID, and exit code 75; it runs on, read and typed to by that ID:
        ir sh <computer>[:<dir>]           no command line: a shell there, left running (75)
@@ -43,7 +45,8 @@ const shUsage = `usage: ir sh <computer>[:<dir>] [--] <command line>
 `
 
 const cpUsage = `usage: ir cp <from> <to>
-  a file copied: each a path at Iridium's own computer, or <computer>:<path> (POST internal/files/copy);
+  a file copied: each <computer>:<path> (host: this Iridium's own), or a path at your own place
+  (the computer your session works at: this Iridium's own for an agent here) (POST internal/files/copy);
   run again to resume
 `
 
@@ -151,8 +154,16 @@ func cmdSh(e *env, args []string) int {
 		fmt.Fprint(e.err, shUsage)
 		return exitError
 	}
-	machine, dir, _ := strings.Cut(at, ":")
-	if machine == "" {
+	// <computer>[:<dir>] as a place is written (place.Split): a Windows path alone (C:\x) is a
+	// folder at the caller's own computer, never a computer named C.
+	machine, dir, ok := place.Split(at)
+	switch {
+	case !ok && strings.Contains(at, ":") && !strings.HasPrefix(at, ":"):
+		machine, dir = "", at
+	case !ok:
+		machine, dir = at, ""
+	}
+	if machine == "" && dir == "" {
 		fmt.Fprint(e.err, shUsage)
 		return exitError
 	}
@@ -207,6 +218,16 @@ func shList(e *env, mine bool) int {
 	if err := e.do("GET", path, nil, &ts); err != nil {
 		return e.fail(err)
 	}
+	// A computer by its name now (the list keeps its ID); this node's own as host.
+	names := map[string]string{"": "host"}
+	if slices.ContainsFunc(ts, func(t api.Term) bool { return t.Computer != "" }) {
+		var apps api.Apps
+		if e.do("GET", "/v1/internal/apps", nil, &apps) == nil {
+			for _, a := range apps.Apps {
+				names[a.ID] = a.Name
+			}
+		}
+	}
 	running := 0
 	for _, t := range ts {
 		state := "running"
@@ -222,7 +243,7 @@ func shList(e *env, mine bool) int {
 		if what == "" {
 			what = "(a shell)"
 		}
-		fmt.Fprintf(e.out, "%s\t%s\t%s\t%s\t%s\n", t.ID, cmp.Or(t.At, t.Computer), state, t.By, what)
+		fmt.Fprintf(e.out, "%s\t%s\t%s\t%s\t%s\n", t.ID, cmp.Or(names[t.Computer], t.Computer), state, t.By, what)
 		if t.Ended == 0 {
 			running++
 		}

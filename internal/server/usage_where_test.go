@@ -31,8 +31,8 @@ func TestFarUsageWhere(t *testing.T) {
 	b.waitReply("web", ch, "ok: first")
 	own := b.agentOf(ch)
 	var ms api.ChannelMembers
-	b.want(200, "web", "POST", "/v1/internal/channels/"+ch+"/members", api.NewMember{Agent: "link", App: rm.App, Login: "claude", Nick: "helper"}, &ms)
-	i := slices.IndexFunc(ms.Members, func(m api.ChannelMember) bool { return m.Iridium == rm.App })
+	b.want(200, "web", "POST", "/v1/internal/channels/"+ch+"/members", api.NewMember{Node: rm.App, Agent: "claude", Nick: "helper"}, &ms)
+	i := slices.IndexFunc(ms.Members, func(m api.ChannelMember) bool { return m.Node == rm.App })
 	if i < 0 {
 		t.Fatalf("members: %+v", ms.Members)
 	}
@@ -85,7 +85,7 @@ func TestComputerSessionUsage(t *testing.T) {
 		holdDir(t, o.Config.StatePath(), id, `{"id":"`+id+`","agent":"claude","cwd":"/x","created":1,"machine":"pc-1"}`, map[string]string{})
 	})
 	l := serveLive(t, s, cfg, work, nil)
-	if at, ok := l.s.ss.Where(id); !ok || at.Machine != "pc-1" {
+	if at, ok := l.s.ss.Where(id); !ok || at.Computer != "pc-1" {
 		t.Fatalf("not at pc-1: %+v %v", at, ok)
 	}
 	now := time.Now().UnixMilli()

@@ -88,13 +88,14 @@ type DirListing struct {
 	ReadOnly bool `json:"readOnly,omitempty"`
 }
 
-// Copy copies a file (local ir only): POST /v1/internal/files/copy streams CopyProgress lines.
+// Copy copies a file: POST /v1/internal/files/copy streams CopyProgress lines. From and To are
+// places (名字:路径 at that computer, docs/node.md "名字"; no prefix: the caller's own place). At a
+// computer it is written in pieces; to an executor from before that (no wire.CapWritePart),
+// whole, at most 4 MB.
 type Copy struct {
 	From string `json:"from"`
 	To   string `json:"to"`
-	// FromMachine, ToMachine: that side is at another machine's executor (a Bot's ID or name),
-	// its path as that machine writes it; "": this one. Written there in pieces; to an executor
-	// from before that (no wire.CapWritePart), whole, at most 4 MB.
+	// FromMachine, ToMachine: deprecated (before 0.3), that side's computer apart.
 	FromMachine string `json:"fromMachine,omitempty"`
 	ToMachine   string `json:"toMachine,omitempty"`
 }

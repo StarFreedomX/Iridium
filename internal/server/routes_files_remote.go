@@ -51,11 +51,12 @@ func (s *Server) copyAcross(w http.ResponseWriter, r *http.Request, req api.Copy
 		if fold == nil {
 			return
 		}
-		if !fold.IsAbs(sd.path) {
-			fail(w, http.StatusBadRequest, "a path there is a whole path: "+sd.path)
+		p, err := s.pathAt(callerOf(r), fold, sd.path)
+		if err != nil {
+			s.error(w, err)
 			return
 		}
-		*sd.end = copyEnd{fold, sd.path}
+		*sd.end = copyEnd{fold, p}
 	}
 	// The source: a file.
 	src, err := from.fold.Stat(ctx, from.path)

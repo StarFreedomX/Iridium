@@ -29,7 +29,7 @@ func TestShCp(t *testing.T) {
 	if r := ir("sh", "host", "--stop"); r.code != 1 || !strings.Contains(r.err, "usage: ir sh") {
 		t.Errorf("ir sh with a flag and no terminal: %+v", r)
 	}
-	if r := ir("sh", "nowhere", "--", "true"); r.code == 0 || !strings.Contains(r.err, "no such computer. Yours to use: host") {
+	if r := ir("sh", "nowhere", "--", "true"); r.code == 0 || !strings.Contains(r.err, "no such computer: nowhere. Yours to use: host") {
 		t.Errorf("ir sh at no computer: %+v", r)
 	}
 	// No command line: a shell there, left running; typed to and ended as any.

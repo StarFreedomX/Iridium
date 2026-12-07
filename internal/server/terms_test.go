@@ -125,7 +125,7 @@ func TestTerminalAtTheHost(t *testing.T) {
 	id := sc.Term
 	var ts []api.Term
 	l.want(200, "socket", "GET", "/v1/internal/terms", nil, &ts)
-	if len(ts) != 1 || ts[0].ID != id || ts[0].Computer != api.HostID || ts[0].Session != "one" || ts[0].Ended != 0 {
+	if len(ts) != 1 || ts[0].ID != id || ts[0].Computer != "" || ts[0].Session != "one" || ts[0].Ended != 0 {
 		t.Fatalf("listed %+v", ts)
 	}
 	// Another agent has not read it: nothing is typed, and it is shown the screen.
@@ -187,7 +187,7 @@ func TestTerminalShellAndStop(t *testing.T) {
 	l := start(t)
 	var tm api.Term
 	l.want(200, "web", "POST", "/v1/internal/terms", api.NewTerm{Cwd: l.work, Cols: 100, Rows: 30}, &tm)
-	if tm.Line != "" || tm.Cols != 100 || tm.Computer != api.HostID {
+	if tm.Line != "" || tm.Cols != 100 || tm.Computer != "" {
 		t.Fatalf("opened %+v", tm)
 	}
 	l.want(403, "agent", "POST", "/v1/internal/terms", api.NewTerm{}, nil)
@@ -264,7 +264,7 @@ func TestTerminalsOfAgents(t *testing.T) {
 	}
 	var ts []api.Term
 	l.want(200, as, "GET", "/v1/internal/terms", nil, &ts)
-	if len(ts) != 3 || ts[0].At != "host" {
+	if len(ts) != 3 || ts[0].Computer != "" {
 		t.Fatalf("listed %+v", ts)
 	}
 	ts = nil
@@ -451,7 +451,7 @@ func TestTerminalAtAComputer(t *testing.T) {
 	if st := l.do("socket", "POST", "/v1/internal/terms/run", api.TermRun{Computer: "closed", Line: "id"}, &raw); st != 403 || !strings.Contains(raw, "no_shell") {
 		t.Fatalf("command lines off: %d %s", st, raw)
 	}
-	if st := l.do("socket", "POST", "/v1/internal/terms/run", api.TermRun{Computer: "nowhere", Line: "id"}, &raw); st != 422 || !strings.Contains(raw, "no_such_machine") {
+	if st := l.do("socket", "POST", "/v1/internal/terms/run", api.TermRun{Computer: "nowhere", Line: "id"}, &raw); st != 422 || !strings.Contains(raw, "no_such_computer") {
 		t.Fatalf("nowhere: %d %s", st, raw)
 	}
 }

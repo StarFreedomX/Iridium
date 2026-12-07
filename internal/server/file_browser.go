@@ -31,7 +31,12 @@ type browserLocation struct {
 func (s *Server) browserAt(w http.ResponseWriter, r *http.Request) *browserLocation {
 	q := r.URL.Query()
 	c := callerOf(r)
-	fold := s.folderAt(w, r, q.Get("machine"))
+	computer, path, err := s.placeQuery(c, q.Get("path"), q.Get("machine"))
+	if err != nil {
+		s.error(w, err)
+		return nil
+	}
+	fold := s.folderAt(w, r, computer)
 	if fold == nil {
 		return nil
 	}
@@ -40,7 +45,6 @@ func (s *Server) browserAt(w http.ResponseWriter, r *http.Request) *browserLocat
 		s.error(w, err)
 		return nil
 	}
-	path := q.Get("path")
 	if path == "" {
 		path = "~"
 		if len(scope) > 0 {
@@ -73,6 +77,7 @@ func (s *Server) browseFiles(w http.ResponseWriter, r *http.Request) {
 		s.browserError(w, err)
 		return
 	}
+	out.Path = s.placeOut(callerOf(r), at.fold.App(), out.Path)
 	reply(w, http.StatusOK, out)
 }
 

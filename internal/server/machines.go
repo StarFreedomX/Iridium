@@ -174,7 +174,9 @@ func (s *Server) appLoggedIn(login, machine string) {
 }
 
 // keptComputer is what the store keeps of an executor: the API's Computer and the machine its
-// hello said (a hash, never listed), by which apps on one computer are told (Computer.Under).
+// hello said (a hash, never listed), by which the desktop app's login owns the computer it joins
+// as (ownByApp). Never to tell apps on one machine apart: each pairing is a computer of its own
+// (docs/node.md "名字").
 type keptComputer struct {
 	api.Computer
 	MachineID string `json:"machineId,omitempty"`
@@ -182,8 +184,6 @@ type keptComputer struct {
 
 // computers is the computer of each app that has one, by its ID: as it last said, the agents
 // turned off there marked, whether it is connected.
-// Apps on one computer (one machine) are its connections: the host's own under the host, others
-// under the one that paired first (Under).
 func (s *Server) computers() map[string]*api.Computer {
 	out := map[string]*api.Computer{}
 	if s.st == nil {
@@ -194,36 +194,12 @@ func (s *Server) computers() map[string]*api.Computer {
 		s.logf("server: machines: %v", err)
 		return out
 	}
-	self := ""
-	if s.Remote != nil {
-		self = s.Remote.Self
-	}
-	first := map[string]string{} // machine: the app that paired first there
-	machineOf := map[string]string{}
-	for _, r := range rows {
-		var k keptComputer
-		if json.Unmarshal(r.Info, &k) != nil || k.MachineID == "" {
-			continue
-		}
-		machineOf[r.Terminal] = k.MachineID
-		if was, ok := first[k.MachineID]; !ok || s.pairedBefore(r.Terminal, was) {
-			first[k.MachineID] = r.Terminal
-		}
-	}
 	for _, r := range rows {
 		var k keptComputer
 		if json.Unmarshal(r.Info, &k) != nil {
 			continue
 		}
 		m := k.Computer
-		if id := machineOf[r.Terminal]; id != "" {
-			switch {
-			case id == self:
-				m.Under = api.HostID
-			case first[id] != r.Terminal:
-				m.Under = first[id]
-			}
-		}
 		m.SeenAt = r.At
 		m.Stale = staleExecutor(m.Program, version.Version)
 		// Its agents are its own Iridium's (what one kept before said of them is not shown).
@@ -312,13 +288,6 @@ func (s *Server) machineRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("PUT /v1/internal/computers/local/{agent}/config", s.approver(s.putAgentConfig)) // local: api.HostID
 	mux.HandleFunc("GET /v1/internal/external/sessions", s.panelOnly(s.searchExternal))
 	mux.HandleFunc("POST /v1/internal/external/adopt", s.panelOnly(s.adoptExternal))
-	// The routes' names before 0.2.60 (machines/{id}/…), answered as computers/{id}/… still.
-	mux.Handle("/v1/internal/machines/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		r2 := r.Clone(r.Context())
-		r2.URL.Path = "/v1/internal/computers/" + strings.TrimPrefix(r.URL.Path, "/v1/internal/machines/")
-		r2.URL.RawPath = ""
-		mux.ServeHTTP(w, r2)
-	}))
 }
 
 // putOwner is PUT /v1/internal/apps/{id}/owner: whose computer app {id} is (api.SetOwner).

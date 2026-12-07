@@ -156,6 +156,7 @@ func (s *Server) openGate() error {
 		OnProfile:      s.botChanged,
 		Open:           openPath,
 		LoginNameTaken: func(name string) bool { w := s.web(); return w != nil && w.NameTaken(name) },
+		NodeName:       s.ownName,
 		Host:           hostStore{s},
 		Manager:        func(id gate.Identity) bool { return s.manager(caller{Identity: id}) },
 		Logger:         s.gateLog(),

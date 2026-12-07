@@ -8,6 +8,7 @@
     {"in": "host:~/ir", "name": "host", "path": "~/ir"},
     {"in": "C:\\Users\\k", "path": "C:\\Users\\k"},
     {"in": "c:/x", "path": "c:/x"},
+    {"in": "m:C:/x", "name": "m", "path": "C:/x"},
     {"in": "/abs:path", "path": "/abs:path"},
     {"in": "./a:b", "path": "./a:b"},
     {"in": "~/a:b", "path": "~/a:b"},
@@ -41,6 +42,7 @@
     {"app": "a2", "path": "C:\\Users\\k", "key": "a2:C:/Users/k", "back": "C:/Users/k"},
     {"app": "", "path": "/home/k", "key": "/home/k"},
     {"app": "", "path": "C:/Users/k", "key": "C:/Users/k"},
-    {"app": "", "path": "d:\\x", "key": "d:\\x"}
+    {"app": "", "path": "d:\\x", "key": "d:\\x"},
+    {"app": "m", "path": "C:/x", "key": "m:C:/x"}
   ]
 }

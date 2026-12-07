@@ -83,7 +83,7 @@ func TestLinkSessions(t *testing.T) {
 	}
 	b.s.far.Put(id, rm.App)
 	st, err := b.s.ss.State(id)
-	if err != nil || st.Iridium != rm.App || st.Agent != api.AgentClaude || st.Effort != "low" {
+	if err != nil || st.Node != rm.App || st.Agent != api.AgentClaude || st.Effort != "low" {
 		t.Fatalf("B's state of it: %+v %v", st, err)
 	}
 	if err := b.s.ss.SetEffort(ctx, id, "high"); err != nil {
@@ -109,7 +109,7 @@ func TestLinkSessions(t *testing.T) {
 	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
 		var got api.SessionState
 		b.want(200, "socket", "GET", "/v1/internal/sessions/"+id, nil, &got)
-		if got.Effort == "high" && got.Iridium == rm.App {
+		if got.Effort == "high" && got.Node == rm.App {
 			break
 		}
 		if time.Now().After(deadline) {
@@ -135,7 +135,7 @@ func TestFarMember(t *testing.T) {
 		t.Fatalf("members: %+v", ms.Members)
 	}
 	far, nick := ms.Members[i].Session, ms.Members[i].Shown
-	if ms.Members[i].Iridium != rm.App {
+	if ms.Members[i].Node != rm.App {
 		t.Fatalf("not at A: %+v", ms.Members[i])
 	}
 	if _, err := b.s.m.State(far); err == nil {
@@ -283,8 +283,8 @@ func TestFarAgentIr(t *testing.T) {
 	b.waitReply("web", ch, "ok: first")
 	own := b.agentOf(ch)
 	var ms api.ChannelMembers
-	b.want(200, "web", "POST", "/v1/internal/channels/"+ch+"/members", api.NewMember{Agent: "link", App: rm.App, Login: "claude", Nick: "helper"}, &ms)
-	i := slices.IndexFunc(ms.Members, func(m api.ChannelMember) bool { return m.Iridium == rm.App })
+	b.want(200, "web", "POST", "/v1/internal/channels/"+ch+"/members", api.NewMember{Node: rm.App, Agent: "claude", Nick: "helper"}, &ms)
+	i := slices.IndexFunc(ms.Members, func(m api.ChannelMember) bool { return m.Node == rm.App })
 	if i < 0 {
 		t.Fatalf("members: %+v", ms.Members)
 	}
@@ -358,7 +358,7 @@ func TestFarUsageCounted(t *testing.T) {
 	b.waitReply("web", ch, "ok: first")
 	var ms api.ChannelMembers
 	b.want(200, "web", "POST", "/v1/internal/channels/"+ch+"/members", api.NewMember{Agent: "link", App: rm.App, Login: "claude", Nick: "helper"}, &ms)
-	i := slices.IndexFunc(ms.Members, func(m api.ChannelMember) bool { return m.Iridium == rm.App })
+	i := slices.IndexFunc(ms.Members, func(m api.ChannelMember) bool { return m.Node == rm.App })
 	if i < 0 {
 		t.Fatalf("members: %+v", ms.Members)
 	}

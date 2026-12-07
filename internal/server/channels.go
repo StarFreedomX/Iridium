@@ -21,7 +21,6 @@ import (
 	"github.com/kumoSleeping/iridium/internal/channel"
 	"github.com/kumoSleeping/iridium/internal/deliver"
 	"github.com/kumoSleeping/iridium/internal/gate"
-	"github.com/kumoSleeping/iridium/internal/place"
 	"github.com/kumoSleeping/iridium/internal/relay"
 	"github.com/kumoSleeping/iridium/internal/satori"
 	"github.com/kumoSleeping/iridium/internal/session"
@@ -252,7 +251,7 @@ func (s *Server) membersOf(c caller, ch string) (api.ChannelMembers, error) {
 		if m.Agent() {
 			am.On, am.Shown = m.On(), m.Shown()
 			if st, err := s.ss.State(m.Session); err == nil {
-				am.Agent, am.Status, am.Cwd, am.Machine, am.Iridium = st.Agent, st.Status, st.Cwd, st.Machine, st.Iridium
+				am.Agent, am.Status, am.Cwd, am.Computer, am.Node = st.Agent, st.Status, st.Cwd, st.Computer, st.Node
 				s.keepChoices(st)
 				am.Name = s.sessionName(st)
 				am.Model, am.Effort = satori.ModelID(*st), cmp.Or(st.Effort, st.EffortNow)
@@ -320,8 +319,12 @@ func (s *Server) memberAdd(w http.ResponseWriter, r *http.Request) {
 	if !readJSON(w, r, &req) {
 		return
 	}
-	// A guest: only its turn's agent, a new one into the channel it works for (guest.go).
-	if !s.nonGuest(c) && (req.Session != "" || req.Cwd != "" || !s.launchIn(c, ch, req.Machine)) {
+	if err := s.memberNode(&req); err != nil {
+		s.memberFault(w, err)
+		return
+	}
+	// A guest: only its turn's agent, a new one into the channel it works for (guest.go), here.
+	if !s.nonGuest(c) && (req.Session != "" || req.Cwd != "" || req.Node != "" || !s.launchIn(c, ch)) {
 		s.error(w, errGuest)
 		return
 	}
@@ -360,8 +363,9 @@ func (s *Server) memberAdd(w http.ResponseWriter, r *http.Request) {
 }
 
 // addAgent puts an agent in channel ch (st: the channel's state) as c: session req.Session,
-// which c may use, else a new session of req.Agent, started in req.Cwd at req.Machine (none:
-// the channel's folder) as any session is: listed in its folder.
+// which c may use, else a new session of req.Agent, started in req.Cwd (as written, 名字:路径; none:
+// the channel's folder, or this node's scratch folder where that is at a computer) as any session
+// is: listed in its folder; at another node (req.Node, memberNode), its session made there.
 // Where it was started and by whom is kept (Spawned). The session it is.
 func (s *Server) addAgent(ctx context.Context, c caller, ch string, st *api.SessionState, req api.NewMember) (string, error) {
 	if req.Nick != "" && !deliver.ValidNick(req.Nick) {
@@ -370,6 +374,9 @@ func (s *Server) addAgent(ctx context.Context, c caller, ch string, st *api.Sess
 	// A session is no channel: no agent joins one.
 	if _, is := s.ch.Channel(ch); !is {
 		return "", fmt.Errorf("%w: %s is a session, not a channel: an agent joins a channel", session.ErrBadRequest, ch)
+	}
+	if err := s.memberNode(&req); err != nil {
+		return "", err
 	}
 	id, started := req.Session, false
 	if id != "" {
@@ -388,16 +395,15 @@ func (s *Server) addAgent(ctx context.Context, c caller, ch string, st *api.Sess
 			return "", fmt.Errorf("%w: %s is a channel, not an agent's session", session.ErrBadRequest, id)
 		}
 	} else {
-		ns := api.NewSession{Agent: req.Agent, Cwd: cmp.Or(req.Cwd, st.Cwd), Machine: st.Machine, Model: req.Model, Mode: req.Mode,
+		ns := api.NewSession{Agent: req.Agent, Cwd: cmp.Or(req.Cwd, st.Cwd), Computer: st.Computer, Model: req.Model, Mode: req.Mode,
 			Effort: req.Effort, Preset: req.Preset, Attach: req.Attach, Role: req.Role, Persona: req.Persona, Avatar: req.Avatar, ForChannel: true}
-		if req.Cwd != "" {
-			ns.Machine = req.Machine
-		} else if req.Machine != "" && req.Machine != st.Machine && !(place.IsHost(req.Machine) && st.Machine == "") {
-			// At another computer than the channel's (host: here), no folder said: its scratch
-			// folder there (where; kumo, 2026-12-03; its home before). The channel's folder is a
-			// path of the channel's computer, and the computer asked for was let go with it: the
-			// agent started here, with this computer's agent and model.
-			ns.Machine, ns.Cwd = req.Machine, ""
+		switch {
+		case req.Cwd != "":
+			ns.Computer = "" // as written: its prefix, or the caller's own place (where)
+		case st.Computer != "":
+			// The channel's folder is at a computer, and an agent runs on this node's own (kumo,
+			// 2026-12-04): its scratch folder here (where; kumo, 2026-12-03).
+			ns.Computer, ns.Cwd = "", ""
 		}
 		ns.JoinTo = ch
 		var err error
@@ -488,7 +494,7 @@ func (s *Server) channelRow(id string) (api.Session, bool) {
 }
 
 func (s *Server) rowOf(c store.Channel) api.Session {
-	row := api.Session{ID: c.ID, Cwd: c.Cwd, Machine: c.Machine, Title: c.Name, Status: api.StatusIdle, Channel: true,
+	row := api.Session{ID: c.ID, Cwd: c.Cwd, Computer: c.Machine, Title: c.Name, Status: api.StatusIdle, Channel: true,
 		UpdatedAt: max(c.Created, s.st.ChannelTouched(c.ID))}
 	row.Grantable = s.grantable(c.ID) // the guest route's own test (guest.go)
 	// Its last words under its name in the list, as a session's are (kumo, 2026-11-16: an
@@ -620,15 +626,15 @@ func (s *Server) createChannelAs(ctx context.Context, c caller, req api.NewSessi
 			return false, &createError{fmt.Errorf("%w: %w", session.ErrBadRequest, channel.ErrNick)}
 		}
 	}
-	if err := s.ch.Create(store.Channel{ID: id, Name: req.Name, Cwd: req.Cwd, Machine: req.Machine, Creator: c.ID()}); err != nil {
+	if err := s.ch.Create(store.Channel{ID: id, Name: req.Name, Cwd: req.Cwd, Machine: req.Computer, Creator: c.ID()}); err != nil {
 		return false, &createError{err}
 	}
-	if req.Machine != "" && !c.byAgent() {
+	if req.Computer != "" && !c.byAgent() {
 		if err := s.st.SetOpener(id, c.ID()); err != nil {
 			s.logf("server: opener of %s: %v", id, err)
 		}
 	}
-	if err := s.m.ListChannel(id, req.Machine, req.Cwd, req.Caller); err != nil {
+	if err := s.m.ListChannel(id, req.Computer, req.Cwd, req.Caller); err != nil {
 		s.logf("server: channel %s: listing it: %v", id, err)
 	}
 	if req.Workspace != 0 {
@@ -771,8 +777,8 @@ const choicesTried = 30
 // its sessions said them.
 const probeWait = 20 * time.Second
 
-// agentChoices is what a new agent of kind {agent} may be started with, on this computer (an
-// agent runs nowhere else). No harness lists its models before it runs, so they are those the
+// agentChoices is what a new agent of kind {agent} may be started with, on this node (?node=
+// another, linked here: that one says). No harness lists its models before it runs, so they are those the
 // latest hosted session of the kind has; none (kumo, 2026-12-01: a Claude added had no model to
 // pick), with ?probe=1 (on intent only) the agent's own, its process started and asked
 // (session.ProbeModels), kept as a session's would be. One that cannot be asked: none, and the
@@ -787,13 +793,16 @@ func (s *Server) agentChoices(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	var out api.AgentChoices
-	var err error
-	if kind == agents.Link { // another Iridium's agent: that Iridium says (docs/link.md "会话接口")
-		q := r.URL.Query()
-		if err = s.linkMember(api.NewMember{App: q.Get("app"), Login: q.Get("login")}); err == nil {
-			out, err = s.far.Remote(q.Get("app")).Choices(r.Context(), q.Get("login"))
+	q := r.URL.Query()
+	// ?node=: another Iridium's agent of kind, that Iridium says (docs/link.md "会话接口"); before
+	// 0.3, agent link with ?app=&login=.
+	m := api.NewMember{Agent: kind, Node: q.Get("node"), App: q.Get("app"), Login: q.Get("login")}
+	err := s.memberNode(&m)
+	if err == nil && m.Node != "" {
+		if err = s.linkMember(m); err == nil {
+			out, err = s.far.Remote(m.App).Choices(r.Context(), m.Login)
 		}
-	} else {
+	} else if err == nil {
 		out, err = s.choicesOf(r.Context(), c, kind, r.URL.Query().Get("probe") == "1")
 	}
 	if err != nil {
@@ -969,7 +978,7 @@ func (s *Server) askChoices(ctx context.Context, c caller, kind api.Agent, machi
 	var lastAt time.Time
 	tried := 0
 	for _, ss := range list {
-		if ss.Agent != kind || !ss.Hosted || ss.Machine != machine || !s.seenBy(c, ss) {
+		if ss.Agent != kind || !ss.Hosted || ss.Computer != machine || !s.seenBy(c, ss) {
 			continue
 		}
 		if tried++; tried > choicesTried {
@@ -1005,7 +1014,7 @@ func (s *Server) askChoices(ctx context.Context, c caller, kind api.Agent, machi
 // (""), not the one now, where a login is known; where none is ("": an agent whose login is not
 // read, no LoginHome), each one's count.
 func (s *Server) saidNow(st *api.SessionState) bool {
-	if st.Machine != "" {
+	if st.Computer != "" {
 		return true
 	}
 	_, mark := s.m.ModelsSaid(st.ID)
@@ -1045,7 +1054,7 @@ func (s *Server) knownModels(a api.Agent, machine string) []api.Model {
 func (s *Server) sessionName(st *api.SessionState) string {
 	n := *st
 	if len(n.Models) == 0 {
-		n.Models = s.knownModels(n.Agent, n.Machine)
+		n.Models = s.knownModels(n.Agent, n.Computer)
 	}
 	return satori.SessionName(n)
 }
@@ -1068,10 +1077,10 @@ func (s *Server) keepChoices(st *api.SessionState) {
 		return
 	}
 	_, mark := s.m.ModelsSaid(st.ID)
-	if st.Machine != "" {
+	if st.Computer != "" {
 		mark = ""
 	}
-	s.keepChoicesOf(st.Agent, st.Machine, mark, api.AgentChoices{Models: append([]api.Model{}, st.Models...), Efforts: append([]string{}, st.Efforts...)})
+	s.keepChoicesOf(st.Agent, st.Computer, mark, api.AgentChoices{Models: append([]api.Model{}, st.Models...), Efforts: append([]string{}, st.Efforts...)})
 }
 
 // keepChoicesOf keeps c as kind's choices at machine, said under login mark.
@@ -1777,7 +1786,7 @@ func (s *Server) archivedOf(ch string) []api.ChannelMember {
 		if err != nil || !st.Archived {
 			continue
 		}
-		am := api.ChannelMember{Member: member, Session: id, Nick: a.Nick, On: a.On, Agent: st.Agent, Status: st.Status, Cwd: st.Cwd, Machine: st.Machine, Iridium: st.Iridium, Name: s.sessionName(st)}
+		am := api.ChannelMember{Member: member, Session: id, Nick: a.Nick, On: a.On, Agent: st.Agent, Status: st.Status, Cwd: st.Cwd, Computer: st.Computer, Node: st.Node, Name: s.sessionName(st)}
 		p := s.agentProfile(id)
 		am.Avatar = p.Avatar
 		all = append(all, one{a.At, am})

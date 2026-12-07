@@ -815,9 +815,11 @@ func TestChannelDraggedTillWords(t *testing.T) {
 func TestRemoteBareChannelOwn(t *testing.T) {
 	t.Parallel()
 	l := start(t)
-	machine := l.newApp("remote-pc").App.ID
+	if _, _, err := l.s.gate().CreateApp("remote-pc", api.TypeComputer); err != nil {
+		t.Fatal(err)
+	}
 	agent := l.agentOf(l.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: l.work}))
-	body := createBody(api.NewSession{Machine: machine, Cwd: l.work})
+	body := createBody(api.NewSession{Cwd: "remote-pc:" + l.work})
 	for _, c := range []struct {
 		as  string
 		own bool

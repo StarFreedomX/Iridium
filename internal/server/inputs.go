@@ -84,7 +84,7 @@ func (f relayFacts) Guild(ch string) (assemble.Guild, bool) {
 	id := s.st.Overlay(ch).Workspace
 	if id == 0 && ok && row.Cwd != "" && s.Discover != nil {
 		// Put in none by hand: the group the list has it under, by its folder.
-		id = s.Discover.HolderOf(remote.GroupPath(row.Machine, row.Cwd))
+		id = s.Discover.HolderOf(remote.GroupPath(row.Computer, row.Cwd))
 	}
 	if id != 0 {
 		if w, err := s.st.Workspace(id); err == nil {
@@ -94,7 +94,7 @@ func (f relayFacts) Guild(ch string) (assemble.Guild, bool) {
 	if !ok || row.Cwd == "" {
 		return assemble.Guild{}, false
 	}
-	return assemble.Guild{Folder: place.Format(place.Place{App: row.Machine, Path: row.Cwd}, name)}, true
+	return assemble.Guild{Folder: place.Format(place.Place{App: row.Computer, Path: row.Cwd}, name)}, true
 }
 
 // nameOfMember is the name member goes by: an agent's own (channel.Service.Shown); this
@@ -153,9 +153,9 @@ func (s *Server) selfText(id string) assemble.Self {
 	p := s.st.Profile(store.ChannelProfileKey(id))
 	out := assemble.Self{Session: id, Name: s.ch.Name(id), Ir: s.ownName(),
 		Machine: hostName, Persona: p.Persona, IR: s.m.HasIR(id), Zone: time.Local}
-	if st, err := s.m.State(id); err == nil && st.Machine != "" {
+	if st, err := s.m.State(id); err == nil && st.Computer != "" {
 		out.Remote = true
-		out.Machine = cmp.Or(relayHost{s}.EndpointName(st.Machine), st.Machine)
+		out.Machine = cmp.Or(relayHost{s}.EndpointName(st.Computer), st.Computer)
 		out.OS = ""
 	}
 	const memories = 10

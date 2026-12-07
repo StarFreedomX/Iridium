@@ -500,7 +500,7 @@ func TestAgentCommands(t *testing.T) {
 		t.Errorf("machine/id: %+v", r)
 	}
 	// A place at an app not there; the host's by its name.
-	if r := ir("api", "channel.create", "_data.agent=claude", "_data.cwd=mac:~/dir", "_data.text=x"); r.code != 1 || !strings.Contains(r.err, "no computer mac") {
+	if r := ir("api", "channel.create", "_data.agent=claude", "_data.cwd=mac:~/dir", "_data.text=x"); r.code != 1 || !strings.Contains(r.err, "no such computer: mac") {
 		t.Errorf("place at mac: %+v", r)
 	}
 	if r := ir("api", "channel.create", "_data.agent=claude", "_data.cwd=host:"+work); r.code != 0 {
@@ -526,8 +526,8 @@ func TestFileCommands(t *testing.T) {
 	if r := cp(src, dst); r.code != 1 || !strings.Contains(r.err, "never overwritten") {
 		t.Errorf("cp over: %+v", r)
 	}
-	// machine:path goes to that machine's executor (none here).
-	if r := cp("mac:~/a", dst); r.code != 1 || !strings.Contains(r.err, "no executors here") {
+	// name:path goes to that computer (none here by that name).
+	if r := cp("mac:~/a", dst); r.code != 1 || !strings.Contains(r.err, "no such computer: mac") {
 		t.Errorf("cp from another machine: %+v", r)
 	}
 	r := ir("api", "internal/files", "path=="+work)

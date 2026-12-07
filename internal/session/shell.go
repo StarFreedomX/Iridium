@@ -71,7 +71,7 @@ func (m *Manager) Shell(ctx context.Context, id, line, cwd string) (api.ShellSta
 	if cwd == "" {
 		cwd = st.Session.Cwd
 	}
-	machine := st.Session.Machine
+	machine := st.Session.Computer
 	launcher, env, osName, home, err := m.shellAt(machine)
 	if err != nil {
 		return api.ShellStarted{}, err
