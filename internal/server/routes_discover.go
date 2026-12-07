@@ -161,6 +161,10 @@ func (s *Server) folders(w http.ResponseWriter, r *http.Request) {
 		s.error(w, err)
 		return
 	}
+	if computer != "" && s.isNodeApp(computer) {
+		s.nodeFolders(w, r, computer, path)
+		return
+	}
 	if computer != "" {
 		s.remoteFolders(w, r, computer, path) // its owner's (machineAt)
 		return
@@ -194,6 +198,10 @@ func (s *Server) makeFolder(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	req.Path, req.Machine = path, ""
+	if computer != "" && s.isNodeApp(computer) {
+		refuse(w, http.StatusForbidden, "outside", "another Iridium's folders are read only")
+		return
+	}
 	if computer != "" {
 		s.remoteMkdir(w, r, computer, req)
 		return

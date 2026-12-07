@@ -48,11 +48,13 @@
 ### 会话连接
 只管对方替这边跑的会话（已有），加：开会话带目录（在共享组的文件夹里）、文件（列目录、读、在不在，范围同上）。
 
+已做（2026-12-08）：`sessions.PeerFolders`（`Folders`、`FolderList`、`FolderStat`、`FolderRead`，每次至多 4 MB）在 `PeerCalls` 里；`Open.Cwd`。答的一边按这条 Link 当下的 `groups` 查一次（`Server.linkFolder`），问的一边当一个只读的地方（`folder.Node`，见 `docs/node.md`“目标”）。对方是旧版（没有这些方法）就当断开。
+
 ### 模块和依赖注入
 - `internal/link`：连接（配对、拨号、事件流、按登录调对方的 HTTP）。给 server 一个 `Client`：按登录调对方的 Satori 方法、收事件、注册登录。
 - `internal/satori`：可选后端 `Forwarder`（取代 `Sharer`），`<节点>/<ID>` 交给它；server 实现：节点 → 那条 Link 的 `Client`。
 - server：`linkPeer`（会话连接上对方调这边）只管会话、开会话、文件；权限表加“Link 应用的登录 = 共享的组”。
-- `place`：名字查到节点时，文件调用走会话连接。
+- `place`：名字查到节点时，文件调用走会话连接（`placeRef`、`Server.folder`）。
 
 ### 对外接口
 - Satori：`channel_id`、`guild_id` 可以是 `<节点>/<ID>`；用户 ID 照上面改写，`_data.node`。

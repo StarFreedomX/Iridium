@@ -188,7 +188,8 @@ func (p linkPeer) Alias(id string) string {
 	return id
 }
 
-// Open makes a session of what B is shared as o.Login, in no channel here, or finds again the
+// Open makes a session of what B is shared as o.Login, in no channel here, in the folder o.Cwd
+// (within one shared with B: linkCwd) or the one the login was shared with, or finds again the
 // one it asks to carry on: one driven for it before (by B's own ID for it, before 0.2.108), or
 // one that ran at this computer's executor for it (revive).
 func (p linkPeer) Open(ctx context.Context, o sessions.Open) (string, error) {
@@ -219,8 +220,17 @@ func (p linkPeer) Open(ctx context.Context, o sessions.Open) (string, error) {
 		return "", fmt.Errorf("%w: %s is no session run for it here", session.ErrNotFound, o.Resume)
 	}
 	if here == "" {
+		// In the folder B asks, if it is in one shared with B (linkFolder); else the offer's.
+		cwd := off.Cwd
+		if o.Cwd != "" {
+			dir, err := p.linkCwd(ctx, o.Cwd)
+			if err != nil {
+				return "", err
+			}
+			cwd = dir
+		}
 		host := caller{Identity: gate.HostIdentity}
-		id, err := s.create(ctx, host, api.NewSession{Agent: api.Agent(off.Agent), Cwd: off.Cwd, ForChannel: true})
+		id, err := s.create(ctx, host, api.NewSession{Agent: api.Agent(off.Agent), Cwd: cwd, ForChannel: true})
 		if id == "" {
 			return "", err
 		}
