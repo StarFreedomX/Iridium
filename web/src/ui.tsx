@@ -500,6 +500,16 @@ export const tokens = (n: number) => (n >= 1e9 ? `${(n / 1e9).toFixed(2)}B` : n 
 export const agentName = (a: Agent) => AGENT_NAME[a] ?? ((a as string) === "link" ? "Iridium" : a);
 export const AGENTS: Agent[] = ["claude", "codex", "pi", "dsh", "agy"];
 
+/** Three bars: the key to the sessions' list on a phone (kumo, 2026-12-08), a little bolder than
+ *  a line icon, its ends round. */
+export function Bars({ size = 16, className }: { size?: number; className?: string }) {
+  return (
+    <svg viewBox="0 0 24 24" width={size} height={size} fill="none" stroke="currentColor" strokeWidth={2.2} strokeLinecap="round" className={cn("shrink-0", className)} aria-hidden>
+      <path d="M4.5 6.5h15M4.5 12h15M4.5 17.5h15" />
+    </svg>
+  );
+}
+
 /** An agent's mark, the only coloured thing in a row. */
 export function Logo({ agent, size = 16, className }: { agent: Agent; size?: number; className?: string }) {
   const style: CSSProperties = { width: size, height: size };

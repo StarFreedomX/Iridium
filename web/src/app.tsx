@@ -12,7 +12,7 @@ import { Dialog } from "@base-ui/react/dialog";
 import { Menu } from "@base-ui/react/menu";
 import { Toast } from "@base-ui/react/toast";
 import { Tooltip } from "@base-ui/react/tooltip";
-import { BarChart3, Ellipsis, Gamepad2, Gauge, ListTree, Settings } from "lucide-react";
+import { BarChart3, Ellipsis, Gamepad2, Gauge, Settings } from "lucide-react";
 import { lazy, memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentType, type CSSProperties } from "react";
 import { api, queryClient } from "./api/client";
 import type { Workspace } from "./api/types.gen";
@@ -44,7 +44,7 @@ import { usePlaces } from "./reorder";
 import { SESSION_DROP } from "./chat/refs";
 import { welcomeDue } from "./welcomedue";
 import { reloadAgain } from "./upgrade";
-import { cn, IconKey, IrMark, kept, keep, params, PHONE, useEver, useMedia, useMinute, DialogPortal, MenuPortal } from "./ui";
+import { Bars, cn, IconKey, IrMark, kept, keep, params, PHONE, useEver, useMedia, useMinute, DialogPortal, MenuPortal } from "./ui";
 import { loadTermWindow, termsQ, useShownTerm } from "./tty/open";
 import { watchUnread } from "./unread";
 import { tellRail } from "./railstatus";
@@ -605,7 +605,7 @@ export function App() {
  *  band, no box), under the bar a chat has. */
 function Empty({ onSheet, onMe, onSide }: { onSheet?: () => void; onMe?: () => void; onSide?: () => void }) {
   // What ⋯ has with no chat open (kumo, 2026-11-25): the list, the settings, the usage.
-  const lead = [...(onSheet ? [{ icon: <ListTree size={15} />, label: t("nav.sidebar"), run: onSheet }] : []), ...(onMe ? [{ icon: <Settings size={15} />, label: t("nav.me"), run: onMe }] : []), { icon: <BarChart3 size={15} />, label: t("usage.title"), run: () => openUsage() }, { icon: <Gauge size={15} />, label: t("quota.title"), run: openQuotaBoard }, allReadItem(), { icon: <Gamepad2 size={15} />, label: t("game.open"), run: openGame }];
+  const lead = [...(onSheet ? [{ icon: <Bars size={15} />, label: t("nav.sidebar"), run: onSheet }] : []), ...(onMe ? [{ icon: <Settings size={15} />, label: t("nav.me"), run: onMe }] : []), { icon: <BarChart3 size={15} />, label: t("usage.title"), run: () => openUsage() }, { icon: <Gauge size={15} />, label: t("quota.title"), run: openQuotaBoard }, allReadItem(), { icon: <Gamepad2 size={15} />, label: t("game.open"), run: openGame }];
   return (
     // The phone's sheet comes over the home page, which stays where it is (kumo, 2026-12-08: it was
     // shoved up as the list came); the sheet's foot key at the home's foot (home.tsx onList).

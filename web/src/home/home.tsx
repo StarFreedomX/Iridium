@@ -29,12 +29,12 @@ import { openQuotaBoard, quotaBoardAhead, useQuota } from "../quota";
 import { openUsage } from "../route";
 import { useCarried, useList } from "../store";
 import { useRoles } from "../roles";
-import { agentName, AGENTS, Avatar, cn, keep, kept, PopSurface, Tip, SHELL, SHELL_LINE, Logo, PHONE, tokens, useMedia } from "../ui";
+import { agentName, AGENTS, Avatar, Bars, cn, keep, kept, PopSurface, Tip, SHELL, SHELL_LINE, Logo, PHONE, tokens, useMedia } from "../ui";
 import { usageQ } from "../usage";
 import { Face } from "../chat/channel/face";
 import { MiniBars } from "../chat/meters";
 import { mayShell, openTermAt, termAhead } from "../tty/open";
-import { ArrowUp, ListTree, SquareTerminal } from "lucide-react";
+import { ArrowUp, SquareTerminal } from "lucide-react";
 import { PULL } from "../sheet";
 import { useMe } from "../data";
 import { openGame } from "../game/open";
@@ -450,14 +450,8 @@ export function Home({ onList }: { onList?: () => void } = {}) {
   const tight = phone || narrow;
   // A computer's capsule full, a size up.
   const big = !portrait && !tight;
-  const bar = (
-    // Portrait: the pane's foot, where and as large as a chat's composer, its keys spread evenly,
-    // each a finger's size. A computer: a capsule floating under the line (kumo, 2026-12-08: the
-    // composer's place there 完全不行).
-    <div ref={cap} className={cn("no-bar flex max-w-full items-center overflow-x-auto", portrait ? cn("w-full justify-evenly px-1 [&>button]:min-h-11 [&>button]:min-w-11 [&>button]:justify-center [&>button]:before:hidden!", SHELL, SHELL_LINE, "rest") : cn("rounded-full bg-paper shadow-[0_1px_2px_rgba(0,0,0,0.04),0_12px_36px_rgba(0,0,0,0.09),0_0_0_0.5px_var(--edge)]", tight ? "p-1" : "p-2"))}>
-      {/* Portrait: the sessions' sheet, from the bar's left end (kumo, 2026-12-08); the keys spread
-          evenly across the bar, each a finger's size, no gap left at one end. */}
-      {onList && <Seg phone bare open={onList} name={t("nav.sidebar")} pic={<ListTree size={19} strokeWidth={1.7} className="text-ink" aria-hidden />} />}
+  const keys = (
+    <>
       {/* 进行中 not drawn for now (kumo, 2026-12-07); its panel (show("run")) stays. */}
       <Seg phone={tight} big={big} open={openQuotaBoard} ahead={quotaBoardAhead} name={t("home.quota")} pic={<QuotaGroups wins={sums?.quota} small={tight} big={big} />} />
       {/* 电脑 and 在线 not drawn (kumo, 2026-12-07, 12-08: the people online walk the line); their
@@ -467,6 +461,23 @@ export function Home({ onList }: { onList?: () => void } = {}) {
       <Seg phone={tight} big={big} bare open={openGame} name={t("game.open")} pic={<Pad small={tight} big={big} />} />
       {/* The version last, the game before it (kumo, 2026-12-08). */}
       <VersionKey version={version} phone={tight} big={big} newer={!!up?.available} history={() => show("log")} />
+    </>
+  );
+  const bar = portrait ? (
+    // Portrait: the pane's foot, where and as large as a chat's composer. At its left, cut out of
+    // it, an inverse block with three bars: the sessions' sheet (kumo, 2026-12-08), plainly a key;
+    // the others spread evenly over the rest, each a finger's size, no gap left at one end.
+    <div ref={cap} className={cn("flex w-full max-w-full items-stretch overflow-hidden", SHELL, SHELL_LINE, "rest")}>
+      <button type="button" aria-label={t("nav.sidebar")} title={t("nav.sidebar")} onClick={onList} className="g-press grid w-14 shrink-0 place-items-center rounded-l-[calc(20px*var(--s))] bg-ink text-paper outline-none focus-visible:ring-2 focus-visible:ring-ink/30 focus-visible:ring-inset">
+        <Bars size={20} />
+      </button>
+      <div className="no-bar flex min-w-0 flex-1 items-center justify-evenly overflow-x-auto px-1 [&>button]:min-h-11 [&>button]:min-w-11 [&>button]:justify-center [&>button]:before:hidden!">{keys}</div>
+    </div>
+  ) : (
+    // A computer: a capsule floating under the line (kumo, 2026-12-08: the composer's place there
+    // 完全不行).
+    <div ref={cap} className={cn("no-bar flex max-w-full items-center overflow-x-auto rounded-full bg-paper shadow-[0_1px_2px_rgba(0,0,0,0.04),0_12px_36px_rgba(0,0,0,0.09),0_0_0_0.5px_var(--edge)]", tight ? "p-1" : "p-2")}>
+      {keys}
     </div>
   );
 
