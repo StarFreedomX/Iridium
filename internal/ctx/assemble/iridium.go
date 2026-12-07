@@ -5,6 +5,8 @@ import (
 	"strings"
 	"unicode"
 
+	"github.com/mozillazg/go-pinyin"
+
 	"github.com/kumoSleeping/iridium/internal/prompts"
 )
 
@@ -123,14 +125,17 @@ func ChangedSince(s Self, n int) []Changed { return PromptChanged(s, prompts.Sin
 // NameStarts are the first two letters of the recent names (the latest 25 chosen here), each
 // once, sorted: what a name to be chosen does not begin with. Told a letter to begin with, agents
 // took its most common name, Mio for M, again and again (kumo, 2026-12-07); kept from a whole
-// beginning, its variants go too (Mio, Mika, Miku). A name not beginning with a Latin letter
-// (克劳德) is none.
+// beginning, its variants go too (Mio, Mika, Miku). A Chinese name is its pinyin (克劳德: Ke;
+// kumo, 2026-12-07); one beginning with neither (a digit, kana) is none.
 func NameStarts(recent []string) []string {
 	latin := func(r rune) bool { return r < unicode.MaxASCII && unicode.IsLetter(r) }
 	seen := map[string]bool{}
 	var out []string
 	for _, n := range recent {
 		rs := []rune(n)
+		if len(rs) > 0 && unicode.Is(unicode.Han, rs[0]) {
+			rs = []rune(strings.Join(pinyin.LazyPinyin(string(rs[:min(2, len(rs))]), pinyin.NewArgs()), ""))
+		}
 		if len(rs) == 0 || !latin(rs[0]) {
 			continue
 		}

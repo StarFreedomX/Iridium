@@ -209,13 +209,13 @@ func TestMessage(t *testing.T) {
 }
 
 // A name is asked not to begin as the recent ones do: their first two letters, each once, sorted;
-// none for a name not beginning with a Latin letter.
+// a Chinese name by its pinyin; none for one beginning with neither.
 func TestNameStarts(t *testing.T) {
-	got := NameStarts([]string{"Rin", "rio", "Haku", "Mio", "mika", "克劳德", "X", "K2", ""})
-	if want := []string{"Ha", "K", "Mi", "Ri", "X"}; !slices.Equal(got, want) {
+	got := NameStarts([]string{"Rin", "rio", "Haku", "Mio", "mika", "克劳德", "X", "K2", "", "阿狸", "大肥鱼派", "7z"})
+	if want := []string{"Al", "Da", "Ha", "K", "Ke", "Mi", "Ri", "X"}; !slices.Equal(got, want) {
 		t.Errorf("%v, want %v", got, want)
 	}
-	if got := NameStarts([]string{"克劳德大小姐"}); got != nil {
-		t.Errorf("none Latin: %v", got)
+	if got := NameStarts([]string{"ミオ", "1"}); got != nil {
+		t.Errorf("neither Latin nor Chinese: %v", got)
 	}
 }
