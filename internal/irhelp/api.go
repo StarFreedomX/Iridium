@@ -2,6 +2,7 @@ package irhelp
 
 import (
 	_ "embed"
+	"fmt"
 	"slices"
 	"strings"
 )
@@ -21,18 +22,26 @@ const Usage = `ir api [METHOD] <path|satori.method> [k=v | k:=json | k==query]..
   exit: 0 done, 2 needs the user (a question, an approval), 1 error
 `
 
-// Layers is how ir api help is read, a layer at a time, as ir api help prints it (the system
-// prompt says it in its own words: internal/prompts/templates/ir.tmpl).
+// Layers is how ir api help is read, a layer at a time, as ir api help prints it, with its
+// topics and how many routes each has (the system prompt lists the routes by name:
+// internal/prompts/templates/ir.tmpl).
 func Layers() string {
+	es, heads := entries()
 	var ts []string
-	for _, t := range Topics() {
-		t, _, _ = strings.Cut(t, " (")
-		ts = append(ts, t)
+	for _, h := range heads {
+		n := 0
+		for _, e := range es {
+			if e.head == "# "+h {
+				n++
+			}
+		}
+		h, _, _ = strings.Cut(h, " (")
+		ts = append(ts, fmt.Sprintf("%s %d", h, n))
 	}
-	return `ir api help, a layer at a time: read only what the next call needs, no more.
-  1. The route known: ir api help <METHOD path | satori.method> (channel.create, GET internal/sessions/{id}; METHOD and internal/ may be left out: every method of it; several split by commas: message.list, sessions/<id>, terms/run): its line and notes; one marked ` + More + ` in a list has notes on its fields: read them before its first call.
-  2. Not known: ir api help <topic> (` + strings.Join(ts, ", ") + `), a line a route; or ir api help <words>, the routes and notes they are in.
-  Agents: another in this chat, invite it (POST internal/channels/<its id>/members), then <at name="<call>"/> (members.call); one apart, channel.create; join another channel you see, session=<your session>. ir api help alone: how ir api is written, the common routes; all: every route.
+	return `ir api help, a layer at a time: read only what the next call needs.
+  ir api help <route>[, <route>…] (message.list, sessions/<id>, GET internal/self; METHOD and internal/ may be left out): its line and notes; ` + More + ` on a line in a list: notes on its fields, read them before its first call.
+  ir api help <topic>: its routes, a line each; ir api help <words>: the routes and notes they are in; ir api help all: every route.
+  Topics: ` + strings.Join(ts, ", ") + `.
 `
 }
 
@@ -89,9 +98,10 @@ func preamble() string {
 	return pre + "\n"
 }
 
-// Overview is ir api help: Usage, Layers, API's notes, its common routes.
+// Overview is ir api help: Usage, Layers with the topics, API's notes; the routes under a topic
+// only as it is asked for (ir api help common).
 func Overview() string {
-	return Usage + Layers() + preamble() + Section("common")
+	return Usage + Layers() + preamble()
 }
 
 // Topics are API's headings past its notes.

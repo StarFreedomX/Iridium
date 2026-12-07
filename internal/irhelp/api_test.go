@@ -72,7 +72,7 @@ func TestFindAndCommon(t *testing.T) {
 		t.Errorf("Match channel.list: %+v %v", r, ok)
 	}
 	o := Find(nil)
-	if !strings.HasPrefix(o, Usage) || !strings.Contains(o, "(common, satori, sessions") || !strings.Contains(o, "# common\nchannel.create {") || strings.Contains(o, "internal/secrets/use") {
+	if !strings.HasPrefix(o, Usage) || !strings.Contains(o, "Topics: common ") || strings.Contains(o, "# common\nchannel.create {") || strings.Contains(o, "internal/secrets/use") || len(o) > 2500 {
 		t.Errorf("overview: %q", o)
 	}
 	if f := Find([]string{"secrets"}); !strings.HasPrefix(f, "# secrets\nGET internal/secrets ") || !strings.Contains(f, "# also\nPUT internal/secrets/{name}") || strings.Contains(f, "# common") {
