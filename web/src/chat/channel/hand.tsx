@@ -9,7 +9,7 @@
 // pi, dsh), its default model, laid out only, kept nowhere, till there are three (kumo, 2026-12-07:
 // two too few, the cards too small, no "·" on them).
 import { useQuery } from "../../api/query";
-import { Check, Plus } from "lucide-react";
+import { Check, Pencil, Plus } from "lucide-react";
 import { useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties } from "react";
 import { api } from "../../api/client";
 import type { Agent, ChannelMembers, NewMember, Role } from "../../api/types.gen";
@@ -130,6 +130,8 @@ export function Hand({ channel, show: blank, bottom }: { channel: string; show: 
   const [there, setThere] = useState(show);
   if (show && !there) setThere(true);
   const hues = useHueNumbers(cards.map((c) => [c.key, c.avatar]));
+  // The card last pointed at or pressed: the + card's foot is it, small, to edit (kumo, 2026-12-07).
+  const [near, setNear] = useState<Card | null>(null);
   // The fan's room: the pane's width, read as it changes (the cards closer as it narrows).
   const box = useRef<HTMLDivElement>(null);
   const [w, setW] = useState(0);
@@ -157,7 +159,7 @@ export function Hand({ channel, show: blank, bottom }: { channel: string; show: 
     <div
       ref={box}
       onTransitionEnd={(e) => e.target === e.currentTarget && !show && setThere(false)}
-      className={cn("pointer-events-none absolute inset-x-0 top-0 z-1 flex flex-col items-center justify-center pb-[8vh] transition-opacity duration-(--dur-3) ease-(--ease-out)", !show && "opacity-0")}
+      className={cn("pointer-events-none absolute inset-x-0 top-0 z-1 flex flex-col items-center justify-center pb-[2vh] transition-opacity duration-(--dur-3) ease-(--ease-out)", !show && "opacity-0")}
       style={{ bottom }}
     >
       {/* Only the I and the r in the page's ink (kumo, 2026-12-07: in every language as written). */}
@@ -166,9 +168,9 @@ export function Hand({ channel, show: blank, bottom }: { channel: string; show: 
       </p>
       <div className={cn("pointer-events-auto flex w-full items-end", phone ? "no-bar justify-start gap-2 overflow-x-auto px-4 pt-7 pb-6" : "justify-center pt-9 pb-8")} style={{ minHeight: phone ? 230 : 290 }}>
         {cards.map((c, i) => (
-          <CardKey key={c.key} c={c} hue={hues.get(c.key) ?? 250} on={picked.some((x) => x.key === c.key)} style={at(i)} phone={phone} press={() => show && toggle(channel, c)} />
+          <CardKey key={c.key} c={c} hue={hues.get(c.key) ?? 250} on={picked.some((x) => x.key === c.key)} style={at(i)} phone={phone} near={() => setNear(c)} press={() => show && (setNear(c), toggle(channel, c))} />
         ))}
-        <MoreCard style={at(n)} phone={phone} channel={channel} />
+        <MoreCard style={at(n)} phone={phone} channel={channel} near={near && cards.some((c) => c.key === near.key) ? near : null} hue={near ? (hues.get(near.key) ?? 250) : 250} />
       </div>
     </div>
   );
@@ -181,7 +183,7 @@ const FANNED = "[transform:rotate(var(--r,0deg))_translateY(calc(var(--y,0px)-va
  *  under a band of its colour. Picked: the band deepens (its colour whole, gone over to it as an
  *  animation, no gradient once there), raised a little, ticked; the rest as it was (kumo,
  *  2026-12-07). */
-function CardKey({ c, hue, on, style, phone, press }: { c: Card; hue: number; on: boolean; style: CSSProperties; phone: boolean; press: () => void }) {
+function CardKey({ c, hue, on, style, phone, near, press }: { c: Card; hue: number; on: boolean; style: CSSProperties; phone: boolean; near: () => void; press: () => void }) {
   const models = useQuery(choicesQ(c.agent, HERE)).data;
   // What runs it, a line each: the agent, its model; no "·" between (kumo, 2026-12-07).
   const model = c.role ? roleModel(c.role, models?.models) : (draftDefault(models).def?.name ?? "");
@@ -192,6 +194,8 @@ function CardKey({ c, hue, on, style, phone, press }: { c: Card; hue: number; on
     <button
       type="button"
       aria-pressed={on}
+      onPointerEnter={near}
+      onFocus={near}
       onClick={press}
       style={style}
       className={cn(
@@ -220,15 +224,27 @@ function CardKey({ c, hue, on, style, phone, press }: { c: Card; hue: number; on
 }
 
 /** The last card: most of it the + panel's key (as the bar's +), washed in the green of an agent
- *  at work; its foot the roles' page. */
-function MoreCard({ style, phone, channel }: { style: CSSProperties; phone: boolean; channel: string }) {
+ *  at work; its foot the roles' page: 编辑角色卡, or, once a card was pointed at or pressed, that
+ *  card small (its face and name in its colour), to edit (kumo, 2026-12-07). */
+function MoreCard({ style, phone, channel, near, hue }: { style: CSSProperties; phone: boolean; channel: string; near: Card | null; hue: number }) {
   return (
     <div style={style} className={cn("relative flex shrink-0 flex-col overflow-hidden rounded-[16px] bg-paper text-ink-3 shadow-[0_3px_10px_rgba(0,0,0,0.12),0_0_0_0.5px_var(--edge)]", phone ? "h-42 w-30" : "h-52 w-38", FANNED)}>
       <button type="button" aria-label={t("hand.add")} onClick={() => pressAdd(channel)} className="g-press grid flex-1 place-items-center bg-[color-mix(in_srgb,var(--run)_16%,var(--paper))] text-[color-mix(in_srgb,var(--run)_80%,var(--ink))] outline-none transition-[background-color] duration-(--dur-2) hover:bg-[color-mix(in_srgb,var(--run)_26%,var(--paper))]">
-        <Plus size={34} strokeWidth={1.4} />
+        <Plus size={phone ? 44 : 56} strokeWidth={1.2} />
       </button>
-      <button type="button" onClick={() => openManage("roles")} className="g-press h-9 shrink-0 border-t border-edge text-[12px] whitespace-nowrap outline-none hover:text-ink">
-        {t("hand.edit")}
+      <button type="button" aria-label={t("hand.edit")} onClick={() => openManage("roles")} className="g-press relative h-11 shrink-0 border-t border-edge text-[12px] whitespace-nowrap outline-none hover:text-ink">
+        <span className={cn("absolute inset-0 grid place-items-center transition-opacity duration-(--dur-2)", near ? "opacity-0" : "opacity-100")}>{t("hand.edit")}</span>
+        <span className={cn("absolute inset-1.5 flex items-center gap-1.5 overflow-hidden rounded-[9px] px-1.5 text-ink transition-[opacity,background-color] duration-(--dur-2)", near ? "opacity-100" : "opacity-0")} style={{ backgroundColor: `color-mix(in srgb, oklch(0.62 0.14 ${hue}) 22%, var(--paper))` }}>
+          {near && (
+            <>
+              <span className="grid size-5 shrink-0 place-items-center overflow-hidden rounded-full bg-paper shadow-[0_0_0_0.5px_var(--edge)]">
+                {near.avatar ? <img src={near.avatar} alt="" draggable={false} className="size-full object-cover" /> : <Logo agent={near.agent} size={11} />}
+              </span>
+              <span className="min-w-0 flex-1 truncate text-left text-[11.5px] font-semibold">{near.name}</span>
+              <Pencil size={11} className="shrink-0 text-ink-3" />
+            </>
+          )}
+        </span>
       </button>
     </div>
   );

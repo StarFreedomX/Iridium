@@ -1,17 +1,17 @@
 // The home page (kumo, 2026-12-07; docs/前端设计规范.md "主页"): what the pane with no channel open
-// shows. One small card in the middle, never scrolled: 进行中 (asks first, three rows), 状态 (six
-// numbers), 额度 beside 近 7 天用量, Tips with the game's key beside 更新日志. A first install (no
-// channel, no session yet) has the agents detected in place of 进行中, and no usage. Too short a
-// window drops 更新日志, then Tips, then the usage, from the foot up. In the portrait layout one
-// column, 状态 and 额度 a row of small keys each. Each block pressed opens its panel (panel.tsx);
-// the usage its own window.
+// shows, never scrolled. At its top right 状态 in a white strip, 更新日志 a small card left of it;
+// in the middle the file browser (filebrowser.tsx, embedded); at the foot 额度 and 近 7 天用量 side
+// by side. All white, on the paper, no grey fills (kumo: 先进简约, 不要用灰色). A first install (no
+// channel, no session yet) has the agents detected in place of 额度. In the portrait layout one
+// column: 状态 a row of small keys, the browser, 额度 a row of keys. A card pressed opens its
+// panel (panel.tsx); the usage its own window.
 import { Dialog } from "@base-ui/react/dialog";
 import { useQuery } from "../api/query";
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { lazy, Suspense, useState, type ReactNode } from "react";
 import type { Release } from "../api/types.gen";
 import { agentsQ, useManages } from "../data";
 import { FileWindow } from "../file-window";
-import { openGame } from "../game/open";
+import { loadFileBrowser } from "../filebrowser-trigger";
 import { t, tIn, useLang, type Lang } from "../i18n";
 import { quotaRead, useQuota, windowName } from "../quota";
 import { openUsage } from "../route";
@@ -19,70 +19,51 @@ import { useList } from "../store";
 import { agentName, cn, Logo, PHONE, tokens, useMedia } from "../ui";
 import { usageQ } from "../usage";
 import { Face } from "../chat/channel/face";
-import { daysOf, TIPS, useChangelog, useRunning, useStats, type Running } from "./data";
+import { daysOf, useChangelog, useStats, type Running } from "./data";
 import { HomePanel, type Kind } from "./panel";
 
-/** A block: its head (name, and what is at its right), pressed its panel. */
-function Block({ name, right, open, wide, className, children }: { name: string; right?: ReactNode; open: () => void; wide?: boolean; className?: string; children: ReactNode }) {
+const FileBrowser = lazy(() => loadFileBrowser().then((m) => ({ default: m.default })));
+
+/** A white card on the paper: a hairline and a soft shadow, no fill of grey. */
+const CARD = "rounded-2xl bg-paper shadow-[0_1px_2px_rgba(0,0,0,0.04),0_6px_24px_rgba(0,0,0,0.06),0_0_0_0.5px_var(--edge)]";
+
+/** A card's head: its name small and spaced, what is at its right. */
+function Head({ name, right }: { name: string; right?: ReactNode }) {
   return (
-    <button type="button" onClick={open} className={cn("g-press flex min-w-0 flex-col rounded-xl bg-fill px-3 py-2.5 text-left outline-none hover:g-picked focus-visible:g-picked", wide && "col-span-2", className)}>
-      <span className="mb-1.5 flex w-full items-center justify-between gap-2 text-[11px] leading-4 text-ink-3">
-        <span>{name}</span>
-        {right !== undefined && <span className="tabular-nums">{right}</span>}
-      </span>
+    <span className="mb-2 flex w-full items-center justify-between gap-2 text-[11px] leading-4 font-semibold tracking-[0.06em] text-ink-4">
+      <span>{name}</span>
+      {right !== undefined && <span className="font-medium tracking-normal tabular-nums">{right}</span>}
+    </span>
+  );
+}
+
+/** A card pressed opens its panel. */
+function Card({ open, className, children }: { open: () => void; className?: string; children: ReactNode }) {
+  return (
+    <button type="button" onClick={open} className={cn(CARD, "g-press flex min-w-0 flex-col px-4 py-3 text-left outline-none focus-visible:ring-2 focus-visible:ring-ink/20", className)}>
       {children}
     </button>
   );
 }
 
 /** A small key of a row (the portrait layout's 状态 and 额度). */
-const CHIP = "g-press flex shrink-0 items-center gap-1.5 rounded-lg bg-fill px-2.5 py-1.5 text-xs whitespace-nowrap outline-none hover:g-picked";
-
-/** How much is dropped, from the foot up, for the card to fit: 0 none; 1 the changelog; 2 the
- *  tips too; 3 the usage too. */
-const DROPS = 3;
+const CHIP = cn(CARD, "g-press flex shrink-0 items-center gap-1.5 rounded-xl px-3 py-2 text-xs whitespace-nowrap outline-none");
 
 export function Home() {
   useLang();
   const phone = useMedia(PHONE);
   const full = useManages();
   const [open, setOpen] = useState<Kind | null>(null);
-  const [kind, setKind] = useState<Kind>("run");
+  const [kind, setKind] = useState<Kind>("status");
   const show = (k: Kind) => (setKind(k), setOpen(k));
   const list = useList();
   const first = list !== undefined && list.length === 0;
-  const running = useRunning();
   const stats = useStats();
   const quota = useQuota();
   const usage = useQuery({ ...usageQ(7), enabled: full }).data;
   const days = daysOf(usage);
   const logs = useChangelog();
   const agents = useQuery(agentsQ).data ?? [];
-  // The tip shown, a new one now and then.
-  const [tip, setTip] = useState(0);
-  useEffect(() => {
-    const id = setInterval(() => setTip((n) => (n + 1) % TIPS.length), 8000);
-    return () => clearInterval(id);
-  }, []);
-  // From the foot up, what does not fit goes (never a scroll): measured before each paint.
-  const outer = useRef<HTMLDivElement>(null);
-  const inner = useRef<HTMLDivElement>(null);
-  const [drop, setDrop] = useState(0);
-  const roomAt = useRef(0);
-  useLayoutEffect(() => {
-    const o = outer.current, i = inner.current;
-    if (!o || !i) return;
-    const fit = () => {
-      const room = o.clientHeight;
-      // Taller than when it last dropped one: all back, measured again.
-      if (room > roomAt.current + 1 && drop > 0) return void ((roomAt.current = room), setDrop(0));
-      if (i.scrollHeight > room + 1 && drop < DROPS) return void ((roomAt.current = room), setDrop((d) => d + 1));
-    };
-    fit();
-    const ro = new ResizeObserver(fit);
-    ro.observe(o);
-    return () => ro.disconnect();
-  });
   const quotas: { key: string; name: string; short: string; pct: number; money?: string }[] = quotaRead(quota).flatMap((q) => [
     ...q.windows.map((w) => ({ key: `${q.agent}:${q.account ?? ""}:${w.group}:${w.model ?? ""}`, name: windowName(q.agent, w), short: agentName(q.agent), pct: Math.round(w.percent) })),
     ...(q.balance ?? []).map((b) => ({ key: `${q.agent}:${b.currency}`, name: `${agentName(q.agent)} ${t("home.balance")}`, short: agentName(q.agent), pct: -1, money: `${b.currency === "CNY" ? "¥" : "$"}${b.total.toFixed(2)}` })),
@@ -90,20 +71,32 @@ export function Home() {
   const today = days.at(-1)?.n ?? 0;
   const most = Math.max(1, ...days.map((d) => d.n));
   const latest = logs[0];
-  const usageShown = full && !first && drop < 3;
-  const tipsShown = drop < 2;
-  const logShown = drop < 1 && !!latest;
+  const usageShown = full && !first;
 
-  const runBlock =
-    running.length > 0 ? (
-      <Block wide name={t("home.running")} right={running.length > 3 ? t("home.all", { n: running.length }) : undefined} open={() => show("run")}>
-        {running.slice(0, 3).map((r) => (
-          <RunRow key={r.need?.id ?? r.s?.id} r={r} />
+  const status = (
+    <Card open={() => show("status")} className="min-w-0 flex-1 basis-[440px]">
+      <Head name={t("home.status")} />
+      <span className="grid grid-cols-6 gap-3">
+        {stats.map((s) => (
+          <span key={s.key} className="flex min-w-0 flex-col">
+            <small className="truncate text-[11px] leading-4 text-ink-3">{t(`home.stat.${s.key}`)}</small>
+            <b className={cn("truncate leading-6 font-semibold tabular-nums", s.n.length > 5 ? "text-sm" : "text-base")}>{s.n}</b>
+            <small className="truncate text-[11px] leading-4 text-ink-4">{s.sub || " "}</small>
+          </span>
         ))}
-      </Block>
-    ) : null;
-  const agentBlock = (
-    <Block wide name="Agent" right={t("home.ready", { n: agents.filter((a) => !a.missing).length, all: agents.length })} open={() => show("status")}>
+      </span>
+    </Card>
+  );
+  const log = latest && (
+    <Card open={() => show("log")} className="w-52 shrink-0">
+      <Head name={t("home.changelog")} right={t("home.entries", { n: latest.zh.length })} />
+      <span className="text-base leading-6 font-semibold tabular-nums">{latest.version}</span>
+      <LogLines r={latest} n={1} one />
+    </Card>
+  );
+  const quotaCard = first ? (
+    <Card open={() => show("status")}>
+      <Head name="Agent" right={t("home.ready", { n: agents.filter((a) => !a.missing).length, all: agents.length })} />
       {agents.map((a) => (
         <span key={a.agent} className="flex min-w-0 items-center gap-2 py-0.5 text-sm">
           <Logo agent={a.agent} size={16} className={cn(a.missing && "opacity-40 grayscale")} />
@@ -111,122 +104,90 @@ export function Home() {
           <span className="shrink-0 text-xs text-ink-3">{a.missing ? t("home.notInstalled") : t("home.installed")}</span>
         </span>
       ))}
-    </Block>
+    </Card>
+  ) : (
+    full && quotas.length > 0 && (
+      <Card open={() => show("quota")}>
+        <Head name={t("home.quota")} />
+        {quotas.slice(0, 3).map((q) => (
+          <span key={q.key} className="my-0.5 block">
+            <span className="flex justify-between gap-2 text-xs">
+              <span className="min-w-0 truncate">{q.name}</span>
+              <span className="shrink-0 text-ink-3 tabular-nums">{q.pct >= 0 ? `${q.pct}%` : q.money}</span>
+            </span>
+            {q.pct >= 0 && (
+              <span className="mt-1 block h-[3px] overflow-hidden rounded-full bg-[color-mix(in_srgb,var(--ink)_8%,transparent)]">
+                <span className="block h-full rounded-full bg-ink" style={{ width: `${Math.max(1, q.pct)}%` }} />
+              </span>
+            )}
+          </span>
+        ))}
+      </Card>
+    )
   );
-  const quotaRows = quotas.slice(0, 3).map((q) => (
-    <span key={q.key} className="my-0.5 block">
-      <span className="flex justify-between gap-2 text-xs">
-        <span className="min-w-0 truncate">{q.name}</span>
-        <span className="shrink-0 text-ink-3 tabular-nums">{q.pct >= 0 ? `${q.pct}%` : q.money}</span>
+  const usageCard = usageShown && (
+    <Card open={() => openUsage()}>
+      <Head name={t("home.usage")} right={t("home.todayN", { n: tokens(today) })} />
+      <span className="mt-1 flex h-14 items-end gap-1.5">
+        {days.map((d, i) => (
+          <span key={d.day} className={cn("flex-1 rounded-[4px]", i === days.length - 1 ? "bg-(--run)" : "bg-[color-mix(in_srgb,var(--run)_24%,var(--paper))]")} style={{ height: `${Math.max(5, (d.n / most) * 100)}%` }} />
+        ))}
       </span>
-      {q.pct >= 0 && (
-        <span className="mt-1 block h-[3px] overflow-hidden rounded-full bg-edge">
-          <span className="block h-full rounded-full bg-ink" style={{ width: `${Math.max(1, q.pct)}%` }} />
-        </span>
-      )}
-    </span>
-  ));
-  const tipBlock = tipsShown && (
-    <Block name="Tips" right={`${tip + 1} / ${TIPS.length}`} open={() => show("tips")} wide={!logShown}>
-      <span key={tip} className="g-fade line-clamp-2 min-h-10 text-sm leading-5">{t(TIPS[tip]!)}</span>
-      <span className="mt-1.5 flex items-center justify-between">
-        <span className="flex gap-1">
-          {TIPS.map((k, i) => (
-            <span key={k} className={cn("size-1.5 rounded-full", i === tip ? "bg-ink" : "bg-edge")} />
-          ))}
-        </span>
-        <span
-          role="button"
-          tabIndex={0}
-          onClick={(e) => (e.stopPropagation(), openGame())}
-          onKeyDown={(e) => e.key === "Enter" && (e.stopPropagation(), openGame())}
-          className="g-press rounded-md bg-paper px-2 py-0.5 text-xs hover:g-picked"
-        >
-          Game
-        </span>
-      </span>
-    </Block>
+    </Card>
   );
-  const logBlock = logShown && latest && (
-    <Block name={t("home.changelog")} right={t("home.entries", { n: latest.zh.length })} open={() => show("log")} wide={!tipsShown}>
-      <span className="text-sm font-semibold tabular-nums">{latest.version}</span>
-      <LogLines r={latest} n={2} one />
-    </Block>
+  const browser = full && (
+    <div className={cn(CARD, "@container relative flex min-h-0 flex-1 flex-col overflow-hidden")}>
+      <Suspense fallback={null}>
+        <FileBrowser machine="" path="" embedded />
+      </Suspense>
+    </div>
   );
 
   return (
-    <div ref={outer} className="flex h-full min-h-0 w-full items-center justify-center overflow-hidden px-4">
-      <div ref={inner} className={cn("w-full", phone ? "max-w-md" : "max-w-[460px]")}>
-        {phone ? (
-          <div className="flex flex-col gap-2.5">
-            {first ? agentBlock : runBlock}
-            <div className="no-bar -mx-4 flex gap-2 overflow-x-auto px-4">
-              {stats.slice(0, 5).map((s) => (
-                <button key={s.key} type="button" onClick={() => show("status")} className={CHIP}>
-                  <span className="text-ink-3">{t(`home.stat.${s.key}`)}</span>
-                  <span className="font-medium tabular-nums">{s.n}</span>
+    <div className="flex h-full min-h-0 w-full flex-col gap-3 overflow-hidden px-4 pt-2 pb-4 sm:px-6">
+      {phone ? (
+        <>
+          <div className="no-bar -mx-4 flex shrink-0 gap-2 overflow-x-auto px-4 py-1">
+            {stats.map((s) => (
+              <button key={s.key} type="button" onClick={() => show("status")} className={CHIP}>
+                <span className="text-ink-3">{t(`home.stat.${s.key}`)}</span>
+                <span className="font-semibold tabular-nums">{s.n}</span>
+              </button>
+            ))}
+          </div>
+          {browser || <div className="flex-1" />}
+          {full && (quotas.length > 0 || (usageShown && today > 0)) && (
+            <div className="no-bar -mx-4 flex shrink-0 gap-2 overflow-x-auto px-4 py-1">
+              {quotas.map((q) => (
+                <button key={q.key} type="button" onClick={() => show("quota")} className={CHIP}>
+                  <span className="text-ink-3">{q.short}</span>
+                  <span className="font-semibold tabular-nums">{q.pct >= 0 ? `${q.pct}%` : q.money}</span>
                 </button>
               ))}
+              {usageShown && (
+                <button type="button" onClick={() => openUsage()} className={CHIP}>
+                  <span className="text-ink-3">{t("home.today")}</span>
+                  <span className="font-semibold tabular-nums">{tokens(today)}</span>
+                </button>
+              )}
             </div>
-            {full && (quotas.length > 0 || (usageShown && today > 0)) && (
-              <div className="no-bar -mx-4 flex gap-2 overflow-x-auto px-4">
-                {quotas.map((q) => (
-                  <button key={q.key} type="button" onClick={() => show("quota")} className={CHIP}>
-                    <span className="text-ink-3">{q.short}</span>
-                    <span className="font-medium tabular-nums">{q.pct >= 0 ? `${q.pct}%` : q.money}</span>
-                  </button>
-                ))}
-                {usageShown && (
-                  <button type="button" onClick={() => openUsage()} className={CHIP}>
-                    <span className="text-ink-3">{t("home.today")}</span>
-                    <span className="font-medium tabular-nums">{tokens(today)}</span>
-                  </button>
-                )}
-              </div>
-            )}
-            {tipsShown && <div className="grid">{tipBlock}</div>}
-            {logShown && latest && (
-              <button type="button" onClick={() => show("log")} className="g-press flex items-center gap-2 rounded-xl bg-fill px-3 py-2.5 text-left text-sm outline-none hover:g-picked">
-                <span className="font-medium">{t("home.changelog")}</span>
-                <span className="min-w-0 flex-1 truncate text-ink-3 tabular-nums">
-                  {latest.version} {t("home.entries", { n: latest.zh.length })}
-                </span>
-              </button>
-            )}
+          )}
+        </>
+      ) : (
+        <>
+          <div className="flex shrink-0 items-stretch justify-end gap-3">
+            {log}
+            {status}
           </div>
-        ) : (
-          <div className="grid grid-cols-2 gap-2">
-            {first ? agentBlock : runBlock}
-            <Block wide name={t("home.status")} open={() => show("status")}>
-              <span className="grid grid-cols-6 gap-1.5">
-                {stats.map((s) => (
-                  <span key={s.key} className="flex min-w-0 flex-col rounded-lg bg-paper px-1.5 py-1.5">
-                    <small className="truncate text-[10px] leading-3.5 text-ink-3">{t(`home.stat.${s.key}`)}</small>
-                    <b className={cn("truncate leading-5 font-semibold tabular-nums", s.n.length > 5 ? "text-xs" : "text-sm")}>{s.n}</b>
-                    <small className="truncate text-[10px] leading-3.5 text-ink-3">{s.sub || " "}</small>
-                  </span>
-                ))}
-              </span>
-            </Block>
-            {full && quotas.length > 0 && (
-              <Block name={t("home.quota")} open={() => show("quota")} wide={!usageShown}>
-                {quotaRows}
-              </Block>
-            )}
-            {usageShown && (
-              <Block name={t("home.usage")} right={t("home.todayN", { n: tokens(today) })} open={() => openUsage()} wide={quotas.length === 0}>
-                <span className="mt-1 flex h-10 items-end gap-1">
-                  {days.map((d, i) => (
-                    <span key={d.day} className={cn("flex-1 rounded-[3px]", i === days.length - 1 ? "bg-ink" : "bg-edge")} style={{ height: `${Math.max(4, (d.n / most) * 100)}%` }} />
-                  ))}
-                </span>
-              </Block>
-            )}
-            {tipBlock}
-            {logBlock}
-          </div>
-        )}
-      </div>
+          {browser || <div className="flex-1" />}
+          {(quotaCard || usageCard) && (
+            <div className="grid shrink-0 grid-cols-2 gap-3">
+              {quotaCard || <span />}
+              {usageCard || <span />}
+            </div>
+          )}
+        </>
+      )}
       <Dialog.Root open={open !== null} onOpenChange={(o) => !o && setOpen(null)}>
         <FileWindow className={cn("@container", phone ? "h-[min(calc(640px*var(--s)),86dvh)]" : "h-[min(calc(720px*var(--s)),90dvh)] w-[min(calc(560px*var(--s)),94vw)]")}>
           <HomePanel kind={kind} done={() => setOpen(null)} />

@@ -4,7 +4,6 @@
 import { useState, type ReactNode } from "react";
 import { useQuery } from "../api/query";
 import { agentsQ, useApps, useMachines, useUpdate, isComputer } from "../data";
-import { openGame } from "../game/open";
 import { t, useLang, type Lang } from "../i18n";
 import { QuotaDetail } from "../chat/meters";
 import { quotaRead, useQuota } from "../quota";
@@ -12,18 +11,16 @@ import { openChat, openManage, needTab } from "../route";
 import { PublicLine } from "../publicaccess";
 import { agentName, Avatar, cn, Logo } from "../ui";
 import { MachineFace } from "../machines";
-import { openBand } from "./band";
-import { TIPS, useChangelog, useRunning } from "./data";
+import { useChangelog, useRunning } from "./data";
 import { LogLines, RunRow } from "./home";
 
-export type Kind = "run" | "status" | "quota" | "tips" | "log";
+export type Kind = "run" | "status" | "quota" | "log";
 
 const NAME = { run: "home.running", status: "home.status", quota: "home.quota", log: "home.changelog" } as const;
 
 /** A row of a panel: pressed, where it leads. */
 const ROW = "g-press flex w-full min-w-0 items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm outline-none hover:g-picked";
 const HEAD = "mt-3 mb-1 flex items-center justify-between px-2 text-xs text-ink-3 first:mt-0";
-const KEY = "g-press shrink-0 rounded-md bg-fill px-2.5 py-1 text-xs hover:g-picked";
 
 export function HomePanel({ kind, done }: { kind: Kind; done: () => void }) {
   const ui = useLang();
@@ -33,7 +30,7 @@ export function HomePanel({ kind, done }: { kind: Kind; done: () => void }) {
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="flex items-center gap-2 px-4 pt-3.5 pb-2">
-        <span className="min-w-0 flex-1 truncate font-semibold">{kind === "tips" ? "Tips" : t(NAME[kind])}</span>
+        <span className="min-w-0 flex-1 truncate font-semibold">{t(NAME[kind])}</span>
         {kind === "log" &&
           (["zh", "en"] as const).map((l) => (
             <button key={l} type="button" aria-pressed={lang === l} onClick={() => setLang(l)} className={cn("g-press rounded-md px-2 py-0.5 text-xs text-ink-3 hover:g-picked aria-pressed:text-ink aria-pressed:g-picked")}>
@@ -46,7 +43,6 @@ export function HomePanel({ kind, done }: { kind: Kind; done: () => void }) {
         {kind === "run" && <Runs has={has} done={done} />}
         {kind === "status" && <Status has={has} done={done} />}
         {kind === "quota" && <Quotas has={has} />}
-        {kind === "tips" && <Tips has={has} done={done} />}
         {kind === "log" && <Logs has={has} lang={lang} />}
       </div>
     </div>
@@ -151,32 +147,6 @@ function Quotas({ has }: { has: Has }) {
     </>
   ) : (
     <None />
-  );
-}
-
-function Tips({ has, done }: { has: Has; done: () => void }) {
-  const tips = TIPS.map((k) => t(k)).filter((x) => has(x));
-  return (
-    <>
-      {tips.map((x) => (
-        <div key={x} className="px-2 py-1.5 text-sm leading-5">
-          {x}
-        </div>
-      ))}
-      <div className={HEAD}>Game</div>
-      <div className="flex items-center gap-2 px-2 py-1.5 text-sm">
-        <span className="min-w-0 flex-1">{t("game.open")}</span>
-        <button type="button" className={KEY} onClick={() => (done(), openGame())}>
-          {t("home.start")}
-        </button>
-      </div>
-      <div className="flex items-center gap-2 px-2 py-1.5 text-sm">
-        <span className="min-w-0 flex-1">{t("home.band")}</span>
-        <button type="button" className={KEY} onClick={() => (done(), openBand())}>
-          {t("home.fullscreen")}
-        </button>
-      </div>
-    </>
   );
 }
 

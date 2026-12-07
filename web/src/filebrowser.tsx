@@ -77,8 +77,11 @@ function pathTrail(dir: string) {
 /** Split-pane folder list and file preview; below 620px only one pane shows at a time. */
 /** within: the folder it does not leave (no computer to change, nothing above it in the trail,
  *  no ..), opened to make a subfolder: its 新建文件夹 row open; workspace: the group a channel
- *  made by 在此新建 goes in. */
-export default function FileBrowser({ machine: initialMachine, path: initialPath, within, workspace }: { machine: string; path: string; within?: string; workspace?: number }) {
+ *  made by 在此新建 goes in; embedded: in a page (the home page's middle), not its window: its
+ *  title and the keys that closed the window plain. */
+export default function FileBrowser({ machine: initialMachine, path: initialPath, within, workspace, embedded }: { machine: string; path: string; within?: string; workspace?: number; embedded?: boolean }) {
+  const Title = embedded ? "h2" : Dialog.Title;
+  const Close = embedded ? "button" : Dialog.Close;
   const machines = useMachines(true);
   const [machine, setMachine] = useState(initialMachine);
   const [path, setPath] = useState(initialPath);
@@ -177,9 +180,9 @@ export default function FileBrowser({ machine: initialMachine, path: initialPath
       <header className="flex h-12 shrink-0 items-center gap-2 border-b border-edge px-3 pointer-coarse:h-13">
         {file && <IconKey label={t("browse.toFolder")} className="@min-[620px]:hidden" onClick={() => setSelected(null)}><ArrowLeft size={17} /></IconKey>}
         {/* Its name an icon, the one of the key that opens it (kumo, 2026-11-25); said to a reader. */}
-        <Dialog.Title className="flex min-w-0 flex-1 items-center text-sm font-semibold">
+        <Title className="m-0 flex min-w-0 flex-1 items-center text-sm font-semibold">
           {within ? t("new.subFolder") : <span className="sr-only">{t("browse.title")}</span>}
-        </Dialog.Title>
+        </Title>
         {!within && <Choose
           label={t("device.computer")}
           options={computers}
@@ -235,7 +238,8 @@ export default function FileBrowser({ machine: initialMachine, path: initialPath
           <div className="absolute right-3 bottom-3 flex items-center gap-2">
             {shell && (
               <Tip label={t("tty.new")}>
-                <Dialog.Close
+                <Close
+                  type="button"
                   aria-label={t("tty.new")}
                   disabled={!folders.data?.path}
                   onPointerEnter={termAhead}
@@ -245,17 +249,18 @@ export default function FileBrowser({ machine: initialMachine, path: initialPath
                   className="g-press grid size-9 place-items-center rounded-full border border-edge bg-paper text-ink-2 shadow-lg hover:text-ink disabled:opacity-40 pointer-coarse:size-11"
                 >
                   <SquareTerminal size={16} />
-                </Dialog.Close>
+                </Close>
               </Tip>
             )}
-            <Dialog.Close
+            <Close
+                  type="button"
               disabled={!canCreate || (!!machine && !computer?.online)}
               onClick={() => void newChannelAt(nativeAt(computer, dir), machine || undefined, workspace).then((id) => id && openChat(id))}
               className="g-press flex h-9 items-center gap-1.5 rounded-full bg-ink pr-3.5 pl-2.5 text-sm font-medium text-on-ink shadow-lg disabled:opacity-40 pointer-coarse:h-11"
             >
               <Plus size={16} />
               {t("browse.newHere")}
-            </Dialog.Close>
+            </Close>
           </div>
         )}
       </div>

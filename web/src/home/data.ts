@@ -58,5 +58,3 @@ export function daysOf(u: Usage | undefined): { day: string; n: number }[] {
   return u.days.map((day) => ({ day, n: sum.get(day) ?? 0 }));
 }
 
-/** The tips, in the page's language (i18n home.tip.*). */
-export const TIPS = ["home.tip.1", "home.tip.2", "home.tip.3", "home.tip.4", "home.tip.5", "home.tip.6"] as const;
