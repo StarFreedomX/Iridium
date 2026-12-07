@@ -1,7 +1,8 @@
-/* Math (chat/math.tsx), after Temml's own style: the system's math face; the words' colour and size. */
+/* Math (chat/math.tsx), after Temml's own style: in our math face (math-render.ts ready), the
+   system's till it loads or if it cannot; the words' colour and size. */
 .ir-math math,
 .ir-math-block math {
-  font-family: "STIX Two Math", "Cambria Math", "Noto Sans Math", "Latin Modern Math", "STIXTwoMath-Regular", "NotoSansMath-Regular", math;
+  font-family: "Iridium Math", math;
   overflow-wrap: normal;
 }
 /* In a line, no padding of its own: the line is as high as the words'. */

@@ -1,7 +1,7 @@
 // The build's sizes (plan "弱网"): the first screen's and the chat's (loaded only when opened, its libraries apart from the first
 // screen's) and the math renderer's (loaded only for math), said as they are, with no mark to be past (kumo, 2026-11-23: the mark taken away; the sizes as text, no warning); a
 // brotli and a gzip beside each script and style; the later files listed for idle prefetch.
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { gzipSync } from "node:zlib";
@@ -90,6 +90,13 @@ test("the math renderer only loads for math; its size", () => {
   expect(text(chat)).not.toContain("application/x-tex");
   const html = readFileSync(join(out, "index.html"), "utf8");
   for (const f of math) expect(html).not.toContain(f);
+  // Its math face, named only by the renderer (woff2: compressed in itself).
+  const face = readdirSync(join(out, "assets")).find((f) => /^noto-sans-math.*\.woff2$/.test(f))!;
+  expect(face).toBeDefined();
+  process.stderr.write(`math face ${(statSync(join(out, "assets", face)).size / 1024).toFixed(1)}KB woff2\n`);
+  expect(text(math)).toContain(face);
+  expect(text(initial)).not.toContain(face);
+  expect(text(chat)).not.toContain(face);
 });
 
 test("the settings and the jump box are fetched ahead too, after the chat", () => {
