@@ -34,7 +34,7 @@ import { usageQ } from "../usage";
 import { Face } from "../chat/channel/face";
 import { MiniBars } from "../chat/meters";
 import { mayShell, openTermAt, termAhead } from "../tty/open";
-import { ListTree, SquareTerminal, UserRound, UsersRound } from "lucide-react";
+import { ArrowUp, ListTree, SquareTerminal } from "lucide-react";
 import { PULL } from "../sheet";
 import { useMe } from "../data";
 import { openGame } from "../game/open";
@@ -45,35 +45,23 @@ import { HomePanel, type Kind } from "./panel";
 /** The line's height, and how far its top and foot keep from the edge. */
 // The foot leaves room under a day of none: the stroke, today's dot and its glow whole (kumo,
 // 2026-12-08: a zero day's line sat on the box's edge, half cut).
-const H = 214, TOP = 22, FOOT = 26;
+const BOX_H = 214, TOP = 22, FOOT = 26;
 
 /** Whose usage the line shows, and where the choice is kept in this browser. */
 type Who = "all" | "me";
 const WHO_KEY = "ir:homeWho";
 
-/** A small capsule's look: paper, a hairline edge, a faint shadow; the version badge's and the
- *  switch's, as high and as round as each other (kumo, 2026-12-08). */
-const CAPSULE = "h-6 rounded-full bg-paper shadow-[0_0_0_0.5px_var(--edge),0_1px_2px_rgba(0,0,0,0.05)]";
-
-/** The line's switch, at the page's top right: everyone's (a people mark) or mine (my own face,
- *  else a person mark), no words in it; its knob slides under the one chosen (kumo, 2026-12-08). */
+/** The line's switch, at the page's top right (kumo, 2026-12-08): a plain toggle, nothing in it,
+ *  as high as the version badge; off everyone's, on (its knob right, in the line's colour) the
+ *  caller's own. 只看我 its label. That the line is one's own is said by one's face beside 今日. */
 function WhoSwitch({ who, pick }: { who: Who; pick: (w: Who) => void }) {
-  const me = useMe().data;
-  const items: [Who, string, React.ReactNode][] = [
-    ["all", t("home.who.all"), <UsersRound key="all" size={13} strokeWidth={1.9} aria-hidden />],
-    ["me", t("home.who.me"), me?.avatar ? <Avatar key="me" src={me.avatar} name={me.name} size={16} /> : <UserRound key="me" size={13} strokeWidth={1.9} aria-hidden />],
-  ];
+  const on = who === "me";
   return (
-    <div role="radiogroup" aria-label={t("home.who")} className={cn(CAPSULE, "absolute top-2 right-3 z-1 grid grid-cols-2 p-0.5")}>
-      <span aria-hidden className={cn("absolute inset-y-0.5 left-0.5 w-[calc(50%-2px)] rounded-full bg-[color-mix(in_srgb,var(--ink)_10%,transparent)] transition-transform duration-(--dur-3) ease-(--ease-out)", who === "me" && "translate-x-full")} />
-      {items.map(([w, label, pic]) => (
-        <Tip key={w} label={label}>
-          <button type="button" role="radio" aria-checked={who === w} aria-label={label} onClick={() => pick(w)} className={cn("g-press relative z-1 grid h-5 w-7 place-items-center rounded-full transition-[color,opacity] duration-(--dur-3) outline-none focus-visible:ring-2 focus-visible:ring-ink/20", who === w ? "text-ink" : "text-ink-4 opacity-70 hover:text-ink hover:opacity-100")}>
-            {pic}
-          </button>
-        </Tip>
-      ))}
-    </div>
+    <Tip label={t("home.onlyMe")}>
+      <button type="button" role="switch" aria-checked={on} aria-label={t("home.onlyMe")} onClick={() => pick(on ? "all" : "me")} className={cn("g-press absolute top-2 right-3 z-1 h-6 w-10 rounded-full transition-colors duration-(--dur-2) ease-(--ease-out) outline-none focus-visible:ring-2 focus-visible:ring-ink/20", on ? "bg-ink" : "bg-fill-2")}>
+        <span aria-hidden className={cn("absolute top-0.5 left-0.5 size-5 rounded-full shadow-[0_1px_2px_oklch(0_0_0/0.2)] transition-[transform,background-color] duration-(--dur-2) ease-(--ease-spring)", on ? "translate-x-4 bg-(--wave-a)" : "bg-paper")} />
+      </button>
+    </Tip>
   );
 }
 
@@ -132,7 +120,9 @@ const dayLetter = (day: string, lang: Lang) => {
 
 /** The last seven days as one smooth line (Catmull-Rom as cubic Béziers) the box's width: the
  *  days under the middle (at most 720 px), the line running on flat past both ends; today a dot. */
-function Wave({ days, busy, walkers }: { days: { day: string; n: number }[]; busy: boolean; walkers?: Walker[] }) {
+function Wave({ days, busy, walkers, tall }: { days: { day: string; n: number }[]; busy: boolean; walkers?: Walker[]; tall?: boolean }) {
+  // On a phone a touch taller (kumo, 2026-12-08: more room between the line and its days).
+  const H = tall ? BOX_H + 26 : BOX_H;
   const lang = useLang();
   const vals = useTween(days.map((d) => d.n), 900);
   const [hover, setHover] = useState<number | null>(null);
@@ -242,7 +232,7 @@ function Wave({ days, busy, walkers }: { days: { day: string; n: number }[]; bus
         )}
         </div>
       )}
-      <div className="relative mx-auto mt-1.5 h-5" style={{ width: span || undefined }}>
+      <div className={cn("relative mx-auto h-5", tall ? "mt-3" : "mt-1.5")} style={{ width: span || undefined }}>
         {days.map((x, i) => {
           const today = i === days.length - 1;
           return (
@@ -264,19 +254,20 @@ function Wave({ days, busy, walkers }: { days: { day: string; n: number }[]; bus
 /** A segment's look: a key in the capsule, a hairline between it and the one before. */
 const SEG_LOOK = "group g-press relative flex shrink-0 items-center rounded-full py-2 text-[13px] whitespace-nowrap outline-none hover:bg-[color-mix(in_srgb,var(--ink)_5%,transparent)] focus-visible:ring-2 focus-visible:ring-ink/20 [&+&]:before:absolute [&+&]:before:inset-y-[25%] [&+&]:before:-left-px [&+&]:before:w-px [&+&]:before:bg-edge [&+&]:before:content-['']";
 
-function Seg({ open, pic, n, nw, name, phone, bare, ahead }: { open: () => void; pic: React.ReactNode; n?: string; nw?: string; name: string; phone?: boolean; bare?: boolean; ahead?: () => void }) {
+function Seg({ open, pic, n, nw, name, phone, bare, ahead, big }: { open: () => void; pic: React.ReactNode; n?: string; nw?: string; name: string; phone?: boolean; bare?: boolean; ahead?: () => void; big?: boolean }) {
   const num = n !== undefined && <b className={cn("text-center font-semibold tabular-nums", nw)}>{n}</b>;
   const keys = { type: "button" as const, onClick: open, onPointerEnter: ahead, onFocus: ahead, onPointerDown: ahead, title: name };
-  const look = SEG_LOOK;
+  // big: the computer's floating capsule, a size up (kumo, 2026-12-08: it looked too small).
+  const look = cn(SEG_LOOK, big && "py-2.5 text-[14px]");
   if (phone || bare)
     return (
-      <button {...keys} aria-label={n === undefined ? name : `${n} ${name}`} className={cn(look, phone ? "gap-1 px-1.5" : "gap-2.5 px-2.5")}>
+      <button {...keys} aria-label={n === undefined ? name : `${n} ${name}`} className={cn(look, phone ? "gap-1 px-1.5" : big ? "gap-3 px-3" : "gap-2.5 px-2.5")}>
         {pic}
         {num}
       </button>
     );
   return (
-    <button {...keys} className={cn(look, "gap-2.5 pr-4 pl-2.5")}>
+    <button {...keys} className={cn(look, big ? "gap-3 pr-5 pl-3" : "gap-2.5 pr-4 pl-2.5")}>
       {pic}
       {num}
       <span className="text-ink-3">{name}</span>
@@ -287,18 +278,19 @@ function Seg({ open, pic, n, nw, name, phone, bare, ahead }: { open: () => void;
 /** The version badge's segment, the capsule's last (kumo, 2026-12-08): pressed, a small popover
  *  out of it with this version's changes (the page's language), whole as it opens (the changelog is
  *  built in, asked for as the page opens); at its foot 历史, the big window with every version. */
-function VersionKey({ version, phone, newer, history }: { version: string; phone?: boolean; newer?: boolean; history: () => void }) {
+function VersionKey({ version, phone, big, newer, history }: { version: string; phone?: boolean; big?: boolean; newer?: boolean; history: () => void }) {
   const logs = useChangelog();
   const r = logs.find((x) => x.version === version) ?? logs[0];
   const [open, setOpen] = useState(false);
   return (
     <Popover.Root open={open} onOpenChange={setOpen}>
-      <Popover.Trigger aria-label={`${t("home.changelog")} ${version}`} title={t("home.changelog")} render={<button type="button" className={cn(SEG_LOOK, phone ? "gap-1 px-1.5" : "gap-2.5 px-2.5")} />}>
-        {/* A calm capsule (kumo, 2026-12-08: not black); a newer release known, a small dot of the
-            me key's colour for one. */}
-        <b className={cn(CAPSULE, "relative flex min-w-[48px] items-center justify-center px-2 text-[11px] font-semibold text-ink tabular-nums")}>
+      <Popover.Trigger aria-label={`${t("home.changelog")} ${version}`} title={t("home.changelog")} render={<button type="button" className={cn(SEG_LOOK, big && "py-2.5", phone ? "gap-1 px-1.5" : big ? "gap-3 px-3" : "gap-2.5 px-2.5")} />}>
+        {/* A small piece as the sidebar's chosen row is drawn (g-picked: its paper, edge and soft
+            shadow; kumo, 2026-12-08), no dot; a newer release known, a small arrow up before the
+            number, in the changes' blue. */}
+        <b className={cn("g-picked flex min-w-[48px] items-center justify-center gap-0.5 rounded-md font-semibold text-ink tabular-nums", big ? "h-7 px-2.5 text-[12px]" : "h-6 px-2 text-[11px]")}>
+          {newer && <ArrowUp aria-hidden size={big ? 12 : 11} strokeWidth={2.4} className="-ml-0.5 shrink-0 text-[oklch(0.58_0.12_255)] dark:text-[oklch(0.74_0.1_255)]" />}
           {version || "—"}
-          {newer && <i aria-hidden className="g-pop absolute -top-0.5 -right-0.5 size-2 rounded-full bg-err shadow-[0_0_0_1.5px_var(--paper)]" />}
         </b>
       </Popover.Trigger>
       <PopSurface side="top" align="end" sideOffset={10} className="flex w-[min(calc(340px*var(--s)),calc(100vw-16px))] flex-col p-1.5">
@@ -316,7 +308,7 @@ function VersionKey({ version, phone, newer, history }: { version: string; phone
  *  member's row, a little larger), every agent at once, no percent. A group as wide whatever its
  *  values; none read yet: "—" as wide as one group. Of an agent's windows of one span and model,
  *  the newest read account's alone (the home route's order). */
-function QuotaGroups({ wins, small }: { wins: HomeWindow[] | undefined; small?: boolean }) {
+function QuotaGroups({ wins, small, big }: { wins: HomeWindow[] | undefined; small?: boolean; big?: boolean }) {
   const by = new Map<Agent, HomeWindow[]>();
   for (const w of wins ?? []) {
     const l = by.get(w.agent) ?? [];
@@ -324,7 +316,7 @@ function QuotaGroups({ wins, small }: { wins: HomeWindow[] | undefined; small?: 
     by.set(w.agent, l);
   }
   const agents = [...by.keys()].sort((a, b) => AGENTS.indexOf(a) - AGENTS.indexOf(b));
-  const logo = small ? 13 : 15, width = small ? 22 : 40, bar = small ? 3 : 4;
+  const logo = small ? 13 : big ? 17 : 15, width = small ? 22 : big ? 46 : 40, bar = small ? 3 : 4;
   if (!agents.length) return <span className="text-center font-semibold text-ink-3" style={{ minWidth: logo + width + 6 }}>—</span>;
   return (
     <span className={cn("flex items-center", small ? "gap-1.5" : "gap-3")}>
@@ -341,8 +333,8 @@ function QuotaGroups({ wins, small }: { wins: HomeWindow[] | undefined; small?: 
 /** The game's segment's picture: a small handheld pad drawn in ink, a cross on the left and two
  *  round buttons on the right; pointed at, its buttons light softly in the line's colour. As wide
  *  whatever happens, so the capsule keeps its length. */
-function Pad({ small }: { small?: boolean }) {
-  const w = small ? 22 : 26;
+function Pad({ small, big }: { small?: boolean; big?: boolean }) {
+  const w = small ? 22 : big ? 30 : 26;
   return (
     <svg viewBox="0 0 26 16" width={w} height={(w * 16) / 26} className="shrink-0" aria-hidden>
       <path d="M7 1.5h12a6 6 0 0 1 5.6 8.2l-1 2.6a2.8 2.8 0 0 1-4.6.9L16.6 11H9.4l-2.4 2.2a2.8 2.8 0 0 1-4.6-.9l-1-2.6A6 6 0 0 1 7 1.5z" fill="none" stroke="var(--ink)" strokeWidth={1.4} strokeLinejoin="round" />
@@ -354,8 +346,8 @@ function Pad({ small }: { small?: boolean }) {
   );
 }
 
-const FOLDER = (
-  <svg viewBox="0 0 24 24" className="size-[18px] fill-none stroke-ink" strokeWidth={1.6} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+const Folder = ({ big }: { big?: boolean }) => (
+  <svg viewBox="0 0 24 24" className={cn("fill-none stroke-ink", big ? "size-[21px]" : "size-[18px]")} strokeWidth={1.6} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
     <path d="M4 7h6l2 2h8v9a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z" />
   </svg>
 );
@@ -438,13 +430,15 @@ export function Home({ onList }: { onList?: () => void } = {}) {
   // keys' width is taken while they are drawn, kept while the short ones are.
   const cap = useRef<HTMLDivElement>(null);
   const [narrow, setNarrow] = useState(false);
-  const fullW = useRef(0), isNarrow = useRef(false);
+  const fullW = useRef(0), isNarrow = useRef(false), upright = useRef(portrait);
+  upright.current = portrait;
   useLayoutEffect(() => {
     const p = root.current, c = cap.current;
     if (!p || !c) return;
     const check = () => {
       if (!isNarrow.current) fullW.current = [...c.children].reduce((n, e) => n + (e as HTMLElement).offsetWidth, 0) + 16;
-      const n = fullW.current > c.clientWidth;
+      // Portrait: the bar's own width; a computer's floating capsule: the pane's, less its margins.
+      const n = fullW.current > (upright.current ? c.clientWidth : p.clientWidth - 32);
       if (n !== isNarrow.current) ((isNarrow.current = n), setNarrow(n));
     };
     const ro = new ResizeObserver(check);
@@ -454,22 +448,25 @@ export function Home({ onList }: { onList?: () => void } = {}) {
     return () => ro.disconnect();
   }, []);
   const tight = phone || narrow;
+  // A computer's capsule full, a size up.
+  const big = !portrait && !tight;
   const bar = (
-    // The pane's foot, where and as large as a chat's composer, on a computer too (kumo, 2026-12-08:
-    // not floating under the line); its keys spread evenly across it, each a finger's size.
-    <div ref={cap} className={cn("no-bar flex w-full max-w-full items-center justify-evenly overflow-x-auto px-1 [&>button]:min-h-11 [&>button]:min-w-11 [&>button]:justify-center [&>button]:before:hidden!", SHELL, SHELL_LINE, "rest")}>
+    // Portrait: the pane's foot, where and as large as a chat's composer, its keys spread evenly,
+    // each a finger's size. A computer: a capsule floating under the line (kumo, 2026-12-08: the
+    // composer's place there 完全不行).
+    <div ref={cap} className={cn("no-bar flex max-w-full items-center overflow-x-auto", portrait ? cn("w-full justify-evenly px-1 [&>button]:min-h-11 [&>button]:min-w-11 [&>button]:justify-center [&>button]:before:hidden!", SHELL, SHELL_LINE, "rest") : cn("rounded-full bg-paper shadow-[0_1px_2px_rgba(0,0,0,0.04),0_12px_36px_rgba(0,0,0,0.09),0_0_0_0.5px_var(--edge)]", tight ? "p-1" : "p-2"))}>
       {/* Portrait: the sessions' sheet, from the bar's left end (kumo, 2026-12-08); the keys spread
           evenly across the bar, each a finger's size, no gap left at one end. */}
       {onList && <Seg phone bare open={onList} name={t("nav.sidebar")} pic={<ListTree size={19} strokeWidth={1.7} className="text-ink" aria-hidden />} />}
       {/* 进行中 not drawn for now (kumo, 2026-12-07); its panel (show("run")) stays. */}
-      <Seg phone={tight} open={openQuotaBoard} ahead={quotaBoardAhead} name={t("home.quota")} pic={<QuotaGroups wins={sums?.quota} small={tight} />} />
+      <Seg phone={tight} big={big} open={openQuotaBoard} ahead={quotaBoardAhead} name={t("home.quota")} pic={<QuotaGroups wins={sums?.quota} small={tight} big={big} />} />
       {/* 电脑 and 在线 not drawn (kumo, 2026-12-07, 12-08: the people online walk the line); their
           panel (show("status")) stays. */}
-      {!shut && <Seg phone={tight} open={() => createAt({ path: "" })} name={t("home.files")} pic={FOLDER} />}
-      {shell && <Seg phone={tight} bare open={() => void openTermAt("")} ahead={termAhead} name={t("tty.title")} pic={<SquareTerminal size={18} strokeWidth={1.6} className="text-ink" aria-hidden />} />}
-      <Seg phone={tight} bare open={openGame} name={t("game.open")} pic={<Pad small={tight} />} />
+      {!shut && <Seg phone={tight} big={big} open={() => createAt({ path: "" })} name={t("home.files")} pic={<Folder big={big} />} />}
+      {shell && <Seg phone={tight} big={big} bare open={() => void openTermAt("")} ahead={termAhead} name={t("tty.title")} pic={<SquareTerminal size={big ? 21 : 18} strokeWidth={1.6} className="text-ink" aria-hidden />} />}
+      <Seg phone={tight} big={big} bare open={openGame} name={t("game.open")} pic={<Pad small={tight} big={big} />} />
       {/* The version last, the game before it (kumo, 2026-12-08). */}
-      <VersionKey version={version} phone={tight} newer={!!up?.available} history={() => show("log")} />
+      <VersionKey version={version} phone={tight} big={big} newer={!!up?.available} history={() => show("log")} />
     </div>
   );
 
@@ -479,23 +476,38 @@ export function Home({ onList }: { onList?: () => void } = {}) {
         <button type="button" onClick={() => openUsage()} className="g-press text-left outline-none">
           <b className={cn("font-light tracking-[-0.035em] tabular-nums", phone ? "text-4xl" : "text-5xl")}>{tokens(Math.round(shownToday ?? 0))}</b>
           <small className="ml-2.5 text-[13px] text-ink-4">{t("home.tokensToday")}</small>
+          {/* 只看我 on: one's own face beside it, come in softly, gone as softly (kumo, 2026-12-08). */}
+          <span aria-hidden={who !== "me"} className={cn("ml-1.5 inline-block align-[-3px] transition-[opacity,translate] duration-(--dur-3) ease-(--ease-out)", who === "me" ? "translate-x-0 opacity-100" : "pointer-events-none -translate-x-1 opacity-0")}>
+            <Avatar src={meNow?.avatar} name={meNow?.name} size={16} />
+          </span>
         </button>
         <small className="text-xs text-ink-4 tabular-nums">{t("home.week", { n: tokens(week) })}</small>
       </div>
-      <Wave days={days} busy={busyN > 0} walkers={walkers} />
+      <Wave days={days} busy={busyN > 0} walkers={walkers} tall={portrait} />
     </div>
   );
 
   return (
-    <div ref={root} style={{ "--wave-h": waveHue(Date.now() / 1000).toFixed(2) } as React.CSSProperties} className={cn("relative flex h-full min-h-0 w-full flex-col items-center overflow-hidden [--wave-a:oklch(0.76_0.08_var(--wave-h))] [--wave-b:oklch(0.82_0.065_calc(var(--wave-h)_+_28))] dark:[--wave-a:oklch(0.78_0.08_var(--wave-h))] dark:[--wave-b:oklch(0.84_0.065_calc(var(--wave-h)_+_28))]")}>
+    <div ref={root} style={{ "--wave-h": waveHue(Date.now() / 1000).toFixed(2) } as React.CSSProperties} className={cn("relative flex h-full min-h-0 w-full flex-col items-center overflow-hidden [--wave-a:oklch(0.76_0.08_var(--wave-h))] [--wave-b:oklch(0.82_0.065_calc(var(--wave-h)_+_28))] dark:[--wave-a:oklch(0.78_0.08_var(--wave-h))] dark:[--wave-b:oklch(0.84_0.065_calc(var(--wave-h)_+_28))]", !portrait && "justify-center gap-10")}>
       {waveShown && <WhoSwitch who={who} pick={pickWho} />}
-      {/* The line and the number in the room above the foot. */}
-      <div className="flex min-h-0 w-full flex-1 flex-col justify-center">{top}</div>
-      {/* The foot as a chat's composer stands: its inset, its box (chat/channel/page.tsx). In
-          portrait a swipe up on it brings the sessions' sheet, as on a composer (sheet.tsx PULL). */}
-      <div {...(portrait ? { [PULL]: "" } : {})} className="w-full shrink-0 px-2.5 pb-[max(14px,calc(env(safe-area-inset-bottom)+6px))] sm:px-5">
-        <div className="chat-scope mx-auto max-w-(--chat-w)">{bar}</div>
-      </div>
+      {portrait ? (
+        <>
+          {/* The line and the number in the room above the foot, a little below its middle, nearer
+              the bar (kumo, 2026-12-08). */}
+          <div className="flex min-h-0 w-full flex-1 flex-col justify-center pt-[12dvh]">{top}</div>
+          {/* The foot as a chat's composer stands: its inset, its box (chat/channel/page.tsx); a
+              swipe up on it brings the sessions' sheet, as on a composer (sheet.tsx PULL). */}
+          <div {...{ [PULL]: "" }} className="w-full shrink-0 px-2.5 pb-[max(14px,calc(env(safe-area-inset-bottom)+6px))] sm:px-5">
+            <div className="chat-scope mx-auto max-w-(--chat-w)">{bar}</div>
+          </div>
+        </>
+      ) : (
+        <>
+          {top}
+          {/* Room round it for its shadow. */}
+          <div className="-my-4 flex w-full min-w-0 justify-center px-4 py-4">{bar}</div>
+        </>
+      )}
       <Dialog.Root open={open !== null} onOpenChange={(o) => !o && setOpen(null)}>
         <FileWindow className={cn("@container", phone ? "h-[min(calc(640px*var(--s)),86dvh)]" : "h-[min(calc(720px*var(--s)),90dvh)] w-[min(calc(560px*var(--s)),94vw)]")}>
           <HomePanel kind={kind} done={() => setOpen(null)} />
