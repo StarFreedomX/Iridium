@@ -108,9 +108,6 @@ type Config struct {
 	// ClientIPHeader carries the client address for rate limiting (as gate.Config's).
 	ClientIPHeader string
 
-	// Owner is the owner's login (docs/node.md "所有者"), which the setup link gives a first
-	// device to; nil or "": none, the setup link makes a login.
-	Owner func() string
 	// OnJoin runs after a new login registered, before its browser hears so.
 	OnJoin func(Joined)
 	// OnPasskey runs after a passkey or an authenticator was bound to a login, or its devices
@@ -453,7 +450,7 @@ func (w *Web) Handler(core, app http.Handler) http.Handler {
 		if !w.public { // ir_web off: the browser on this machine is the host's page
 			switch {
 			case !crossSite:
-				w.forward(rw, gate.AsHost(stripped(r)), "", "", time.Time{}, site)
+				w.localForward(rw, r, site)
 			case open:
 				site(rw, stripped(r))
 			default:
@@ -559,7 +556,7 @@ func (w *Web) serveLocal(rw http.ResponseWriter, r *http.Request, site http.Hand
 		writeJSON(rw, http.StatusForbidden, apiError{"bad_origin"})
 		return
 	}
-	w.forward(rw, gate.AsHost(stripped(r)), "", "", time.Time{}, site)
+	w.localForward(rw, r, site)
 }
 
 // stripped is r without ir_web's cookie: the core never sees one. (Satori-Platform and
@@ -569,7 +566,7 @@ func stripped(r *http.Request) *http.Request {
 	cookies := r.Cookies()
 	r.Header.Del("Cookie")
 	for _, c := range cookies {
-		if c.Name != CookieName {
+		if c.Name != CookieName && c.Name != LocalLoginCookie {
 			r.AddCookie(c)
 		}
 	}
@@ -801,7 +798,7 @@ func (w *Web) hasPasskeyLocked() bool {
 }
 
 // needsSetupLocked: with a public origin, no login can be reached from a browser yet (none has a
-// passkey or a browser logged in): the owner's login, made with the install, has neither.
+// passkey or a device logged in; not a local login, which is this machine's alone).
 func (w *Web) needsSetupLocked() bool {
 	if !w.public {
 		return false
@@ -812,19 +809,27 @@ func (w *Web) needsSetupLocked() bool {
 		}
 	}
 	for _, s := range w.st.sessions {
-		if _, ok := w.core.Endpoint(s.Login); ok {
+		if _, ok := w.core.Endpoint(s.Login); ok && s.Via != ViaLocal {
 			return false
 		}
 	}
 	return true
 }
 
-// ownerLogin is the owner's login, "" none.
-func (w *Web) ownerLogin() string {
-	if w.cfg.Owner == nil {
-		return ""
+// onlyLogin is ir_web's one approved login, when there is one alone (a setup link is for it: the
+// person this machine's window or ir logged in as, docs/node.md "本机"); "" none or several.
+func (w *Web) onlyLogin() string {
+	one := ""
+	for _, e := range w.core.Access().Endpoints {
+		if e.Kind != gate.KindPanel || e.ApprovedAt.IsZero() {
+			continue
+		}
+		if one != "" {
+			return ""
+		}
+		one = e.ID
 	}
-	return w.cfg.Owner()
+	return one
 }
 
 func (w *Web) joinURL(token string) string { return w.origin + "/_ir/join#" + token }
@@ -850,7 +855,7 @@ func (w *Web) ensureSetup() error {
 	var token string
 	if need {
 		token = gate.NewSecret()
-		ch.Invites = []Invite{{ID: "setup", Hash: gate.HashSecret(token), Setup: true, Login: w.ownerLogin(), CreatedAt: w.now()}}
+		ch.Invites = []Invite{{ID: "setup", Hash: gate.HashSecret(token), Setup: true, Login: w.onlyLogin(), CreatedAt: w.now()}}
 	}
 	err := w.commitLocked(ch)
 	w.mu.Unlock()

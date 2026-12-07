@@ -254,7 +254,7 @@ func (r *Relay) Deliver(ctx context.Context, d Delivery) (bool, error) {
 		r.logf("relay: channel %s: keeping the call of %s: %v", ch, to, err)
 	}
 	// Iridium's own words: counted to the newest person's message it is given, else (payerOf)
-	// the one it says it is for, its opener, the owner.
+	// the one it says it is for, its opener, else Iridium's own (system).
 	payer := d.Origin
 	if iridiums(d.From) && d.React == nil {
 		person := d.Origin

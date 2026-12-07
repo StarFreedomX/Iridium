@@ -352,7 +352,7 @@ func (r *Relay) passOn(m channel.Message, sender string) {
 	// Its turn goes on for whom the sender's turn it was said in was for.
 	o, ok := r.host.SaidOrigin(sender)
 	if !ok {
-		o = r.host.Owner()
+		o = gate.HostIdentity
 	}
 	go func() {
 		for _, t := range wake {
@@ -369,22 +369,24 @@ func (r *Relay) passOn(m channel.Message, sender string) {
 }
 
 // askCalls: ask a of an agent was made message seq of channel ch. One for manual mode calls the
-// person as an @ does (Host.Names): the one who last spoke there before it, else the owner.
+// person as an @ does (Host.Names): the one who last spoke there before it; none, no one.
 func (r *Relay) askCalls(ch string, seq int64, a api.Ask) {
 	if a.Kind != session.AskManual {
 		return
 	}
-	who := r.host.Owner().ID()
+	who := ""
 	if ms, err := r.log.List(ch, seq, -1, 50); err == nil {
 		for i := len(ms) - 1; i >= 0; i-- {
 			m := ms[i]
-			if _, agent := store.SessionOfMember(m.Author); m.Kind == channel.KindUser && !agent && m.Author != "" {
+			if m.Kind == channel.KindUser && m.Author != "" && !strings.Contains(m.Author, ":") {
 				who = m.Author
 				break
 			}
 		}
 	}
-	r.host.Names(ch, seq, fmt.Sprintf(`<at id="%s"/>`, who), "")
+	if who != "" {
+		r.host.Names(ch, seq, fmt.Sprintf(`<at id="%s"/>`, who), "")
+	}
 }
 
 // RelayOf is what block b of session's record was given as by a channel (satori.Relayer): the

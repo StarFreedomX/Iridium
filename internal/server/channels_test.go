@@ -252,8 +252,8 @@ func TestChannelOfSeveral(t *testing.T) {
 	}
 	got := p.Blocks[0].Text
 	for _, want := range []string{`<channel id="` + ch + `">`, `<member name="claude2" id="agent:` + second + `"/>`, `<member name="claude" id="agent:` + first + `"/>`,
-		`<message id="1"><author name="` + ownerName + `"/>first</message>`, `<author name="claude"/>ok: #1: first</message>`, `>plain words</message>`,
-		fmt.Sprintf(`<message id="%d"><author name="`+ownerName+`"/>now <at name="claude2"/> look</message>`+"\n</channel>", r.Seq)} {
+		`<message id="1"><author name="` + meName + `"/>first</message>`, `<author name="claude"/>ok: #1: first</message>`, `>plain words</message>`,
+		fmt.Sprintf(`<message id="%d"><author name="`+meName+`"/>now <at name="claude2"/> look</message>`+"\n</channel>", r.Seq)} {
 		if !strings.Contains(got, want) {
 			t.Errorf("given without %q:\n%s", want, got)
 		}
@@ -293,7 +293,7 @@ func TestChannelOfSeveral(t *testing.T) {
 	l.want(200, "web", "POST", "/v1/internal/channels/"+ch+"/read", api.Read{Seq: 3}, &reads)
 	reads = api.ChannelReads{}
 	l.want(200, "web", "POST", "/v1/internal/channels/"+ch+"/read", api.Read{Seq: 1 << 40}, &reads)
-	if len(reads.Readers) != 3 || !slices.ContainsFunc(reads.Readers, func(r api.Reader) bool { return r.Member == "ir_web/"+l.s.ownerID() && r.Name == ownerName }) {
+	if len(reads.Readers) != 3 || !slices.ContainsFunc(reads.Readers, func(r api.Reader) bool { return r.Member == "ir_web/"+l.s.meID() && r.Name == meName }) {
 		t.Errorf("the owner among the readers: %+v", reads)
 	}
 	// The channel's first agent taking only what names it has read what it said, not what came
@@ -658,7 +658,7 @@ func TestChannelBare(t *testing.T) {
 	l.wantSat(200, bot, "message.create", map[string]any{"channel_id": ch, "content": `<at id="agent:` + agent + `"/> look at this`}, &sent)
 	l.waitSaid("web", agent, `<at name="`+nick+`"/> look at this`)
 	got := l.page("web", agent).Blocks[0].Text
-	for _, want := range []string{`<channel id="` + ch + `" name="room">`, `<member name="bot" id="` + tok.App.ID + `/`, `<author name="` + ownerName + `"/>anyone here</message>`} {
+	for _, want := range []string{`<channel id="` + ch + `" name="room">`, `<member name="bot" id="` + tok.App.ID + `/`, `<author name="` + meName + `"/>anyone here</message>`} {
 		if !strings.Contains(got, want) {
 			t.Errorf("given without %q:\n%s", want, got)
 		}
@@ -868,7 +868,7 @@ func TestChannelSendCheckAndRecv(t *testing.T) {
 
 	// A little behind: sent, and what it had not seen comes back; then nothing more to see.
 	code, r, raw := say("agent-in:"+guest, ch, "hello all")
-	if code != 200 || !r.Said || !strings.HasPrefix(r.Unseen, `<channel id="`+ch+`">`) || !strings.Contains(r.Unseen, `<author name="`+ownerName+`"/>first</message>`) ||
+	if code != 200 || !r.Said || !strings.HasPrefix(r.Unseen, `<channel id="`+ch+`">`) || !strings.Contains(r.Unseen, `<author name="`+meName+`"/>first</message>`) ||
 		strings.Contains(r.Unseen, "channel_id=self") {
 		t.Fatalf("the first send: %d %+v %s", code, r, raw)
 	}
@@ -1124,7 +1124,7 @@ func TestChannelQuoteAndAll(t *testing.T) {
 	// The first is the turn in the channel made for it, the next the first in this one.
 	if len(fwds) < 3 || !strings.Contains(fwds[0], `<iridium:relay channel="`+other+`"`) || !strings.Contains(fwds[1], `<iridium:relay channel="`+ch+`"`) ||
 		strings.Contains(fwds[0]+fwds[1], "<members>") || strings.Contains(fwds[0]+fwds[1], "<todo>") ||
-		!strings.Contains(fwds[1], `<author id="`+l.s.ownerID()+`" name="`+ownerName+`"/>@claude2 tell me more</message></message>`) ||
+		!strings.Contains(fwds[1], `<author id="`+l.s.meID()+`" name="`+meName+`"/>@claude2 tell me more</message></message>`) ||
 		again == "" || !strings.HasSuffix(again, `@全体Agent roll call</message></message>`) {
 		t.Errorf("forwards:\n%s", strings.Join(fwds, "\n"))
 	}
@@ -1881,7 +1881,7 @@ func TestNoNameTillChosen(t *testing.T) {
 		t.Errorf("another's name there: %d %v", code, refused)
 	}
 	// Nor one a person goes by: the owner's name.
-	if code := l.do("agent-in:"+b.Session, "PATCH", "/v1/internal/channels/"+ch+"/members/self", api.MemberPatch{Nick: strp(ownerName)}, &refused); code != 409 {
+	if code := l.do("agent-in:"+b.Session, "PATCH", "/v1/internal/channels/"+ch+"/members/self", api.MemberPatch{Nick: strp(meName)}, &refused); code != 409 {
 		t.Errorf("a person's name: %d %v", code, refused)
 	}
 	l.want(200, "agent-in:"+b.Session, "PATCH", "/v1/internal/channels/"+ch+"/members/self", api.MemberPatch{Nick: strp("Kai")}, nil)

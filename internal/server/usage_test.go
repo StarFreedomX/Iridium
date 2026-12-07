@@ -22,7 +22,7 @@ func TestUsage(t *testing.T) {
 	tok = l.newApp("bot")
 	bot, botID := tok.Token, tok.App.ID
 	st := l.s.st
-	owner := l.s.ownerID()
+	owner := l.s.meID()
 	now := time.Now()
 	yesterday := now.AddDate(0, 0, -1)
 	cost := 0.5
@@ -54,7 +54,7 @@ func TestUsage(t *testing.T) {
 	if mine == nil || mine.Turns != 2 || mine.Input != 11 || mine.Output != 22 || mine.CacheRead != 30 || mine.CostUSD != 1 || mine.Agent != api.AgentClaude || mine.Day != all.Days[6] {
 		t.Fatalf("本机's row: %+v", mine)
 	}
-	if all.Terminals[botID].Name != "bot" || all.Terminals[owner].App != gate.WebApp || all.Terminals[owner].Name != ownerName {
+	if all.Terminals[botID].Name != "bot" || all.Terminals[owner].App != gate.WebApp || all.Terminals[owner].Name != meName {
 		t.Fatalf("terminals: %+v", all.Terminals)
 	}
 	var long api.Usage

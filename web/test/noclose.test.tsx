@@ -18,8 +18,8 @@ import { SettingsPage } from "../src/settings";
 import { PHONE } from "../src/ui";
 import { UsagePage } from "../src/usage";
 
-/** This machine's own page: the owner's login (docs/node.md "所有者"). */
-const OWNER_ME = { id: "o1", name: "kumo", app: "ir_web", login: "o1", owner: true, local: true, public: false, usedToday: 0 };
+/** This machine's own page, logged in as a person (docs/node.md "本机"). */
+const LOCAL_ME = { id: "o1", name: "kumo", app: "ir_web", login: "o1", local: true, public: false, usedToday: 0 };
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -71,7 +71,7 @@ function Window({ children, shut }: { children: ReactNode; shut: () => void }) {
 
 beforeEach(() => {
   queryClient.clear();
-  queryClient.setQueryData(["me"], OWNER_ME);
+  queryClient.setQueryData(["me"], LOCAL_ME);
   // Nothing served: the usage says so in its window; 管理 draws what the page had before it opened.
   vi.stubGlobal("fetch", async () => new Response("{}", { status: 404, headers: { "content-type": "application/json" } }));
 });

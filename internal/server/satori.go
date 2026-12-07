@@ -44,8 +44,8 @@ func (s *Server) withSatori(next http.Handler) http.Handler {
 		if callerSelf(r) && s.toCaller(w, r) {
 			return
 		}
-		// This machine's own ways in named the host "local" before 0.2.115 (an older ir, a page
-		// still open): its owner's login now, an alias.
+		// This machine's own ways in logged in as a person may still name themselves "local" (an
+		// older ir, a page open from before): that login, an alias.
 		if id, ok := gate.FromContext(r.Context()); ok && id.Host() && id.Login != "" {
 			if r.Header.Get(satori.HeaderPlatform) == gate.HostID {
 				r.Header.Set(satori.HeaderPlatform, gate.WebApp)
@@ -101,26 +101,28 @@ func callerAs(c satori.Caller) caller {
 	return caller{Identity: gate.Identity{App: c.App, Login: c.Login, Name: c.AppName}}
 }
 
-// irCaller is ir's caller in Satori: the host's ir on the socket, an agent's (as the login its
-// session's turn is for, socketHandler), or an agent's at another machine (its session's TOKEN:
-// as that turn's login too, within its machine's permissions). What it may do is cl's own
-// (Self), the same as on /v1/internal; it speaks as that login. ok false: not ir.
+// irCaller is ir's caller in Satori: the host's ir on the socket (as no one, or the person of
+// its local login), an agent's (as the login its session's turn is for, socketHandler), or an
+// agent's at another machine (its session's TOKEN: as that turn's login too, within its
+// machine's permissions). What it may do is cl's own (Self), the same as on /v1/internal; it
+// speaks as that login. ok false: not ir.
 func (b satoriBackend) irCaller(cl caller) (satori.Caller, bool) {
 	if !cl.socket && cl.session == "" {
 		return satori.Caller{}, false
 	}
 	id := cl.Identity
 	if !cl.socket {
-		// Its turn's login; none known, the owner's. Either way only the name it speaks by:
+		// Its turn's login; none known, the host's. Either way only the name it speaks by:
 		// what it may do is its machine's (Self).
-		id = b.s.ownerIdentity()
+		id = gate.HostIdentity
 		if o, ok := b.s.originOf(cl.session); ok {
 			id = o
 		}
 	}
-	id = b.s.asOwner(id)
 	sc := satori.Caller{App: id.App, AppName: b.s.Tag(id.App), Login: id.Login, LoginName: id.Name, Only: true, Self: cl}
 	switch {
+	case id.App == gate.HostID:
+		sc.AppName, sc.Login, sc.LoginName = b.s.Tag(gate.HostID), gate.HostID, b.s.Tag(gate.HostID)
 	case id.Web():
 		sc.AppName = gate.WebApp
 	case id.Login == "":
@@ -130,9 +132,9 @@ func (b satoriBackend) irCaller(cl caller) (satori.Caller, bool) {
 }
 
 // Who: an app by its TOKEN (and the login it named); a login of ir_web likewise, by ir_web's
-// TOKEN (package webapp forwards a browser so); the host (its own page, with no public origin) as
-// the owner's login of ir_web, the host's rights kept (Self). Every app alike (draft 一): ir_web speaks Satori as
-// any other, one login a connection.
+// TOKEN (package webapp forwards a browser so); this machine's own page as the person of its local
+// login, the host's rights kept (Self), else as the host, no one ("local"). Every app alike (draft
+// 一): ir_web speaks Satori as any other, one login a connection.
 func (b satoriBackend) Who(r *http.Request) (satori.Caller, bool) {
 	if cl, ok := r.Context().Value(callerKey{}).(caller); ok && (cl.socket || cl.session != "") {
 		return b.irCaller(cl)
@@ -141,9 +143,11 @@ func (b satoriBackend) Who(r *http.Request) (satori.Caller, bool) {
 	switch {
 	case !ok || id.Session != "":
 		return satori.Caller{}, false
+	case id.App == gate.HostID:
+		name := b.s.Tag(gate.HostID)
+		return satori.Caller{App: gate.HostID, AppName: name, Login: gate.HostID, LoginName: name, Only: true, Self: caller{Identity: id}}, true
 	case id.Host():
-		id = b.s.asOwner(id)
-		return satori.Caller{App: gate.WebApp, AppName: gate.WebApp, Login: id.Login, LoginName: id.Name, Only: true, Self: caller{Identity: id}}, true
+		return satori.Caller{App: gate.WebApp, AppName: gate.WebApp, Login: id.Login, LoginName: id.Name, Only: true, Self: callerOf(r)}, true
 	case id.Web():
 		return satori.Caller{App: gate.WebApp, AppName: gate.WebApp, Login: id.Login, LoginName: id.Name, Only: true}, true
 	case id.App == "" || id.App == gate.WebApp:
@@ -162,6 +166,8 @@ func (b satoriBackend) AppByToken(r *http.Request, tok string) (satori.Caller, b
 
 func (b satoriBackend) Logins(app string) []satori.LoginInfo {
 	switch app {
+	case gate.HostID:
+		return []satori.LoginInfo{{ID: gate.HostID, Name: b.s.Tag(gate.HostID)}}
 	case gate.WebApp:
 		var out []satori.LoginInfo
 		for _, e := range b.s.gate().Access().Endpoints {
@@ -501,6 +507,8 @@ func (b satoriBackend) Fault(err error) (int, string) {
 		return http.StatusBadRequest, "bad_request"
 	case errors.Is(err, context.DeadlineExceeded):
 		return http.StatusGatewayTimeout, "timeout"
+	case errors.Is(err, errLoginNeeded):
+		return http.StatusForbidden, "login_needed"
 	case access.IsDenied(err):
 		return http.StatusForbidden, "no_permission"
 	case errors.Is(err, pathsafe.ErrDenied), errors.Is(err, pathsafe.ErrOutside):

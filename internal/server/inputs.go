@@ -111,7 +111,7 @@ func (s *Server) nameOfAuthor(m channel.Message) string {
 }
 
 // nameOfMember is the name member goes by: an agent's own (channel.Service.Shown); Iridium's
-// own words, Iridium; the host before 0.2.115, the owner's; an app's login, as shownNames has it,
+// own words, Iridium; the host, this machine's tag; an app's login, as shownNames has it,
 // else its own.
 func (s *Server) nameOfMember(member string) string {
 	if id, ok := store.SessionOfMember(member); ok {
@@ -121,7 +121,7 @@ func (s *Server) nameOfMember(member string) string {
 		return gate.HostName
 	}
 	if member == gate.HostID {
-		member = s.ownerID()
+		return s.Tag(gate.HostID)
 	}
 	if e, ok := s.gate().Endpoint(member); ok && e.Kind == gate.KindPanel && e.Name != "" {
 		return e.Name

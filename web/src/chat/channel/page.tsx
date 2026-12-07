@@ -317,7 +317,7 @@ export function ChannelPage({ id, sheet = 0, bar, record }: { id: string; sheet?
   const who = personWho(self, terminals, list ?? [], workspaces ?? [], s);
   const whoNow = useRef(who);
   whoNow.current = who;
-  const mine = useMemo(() => (a: Person) => whoNow.current(a).mine, [self.id, self.owner, terminals]);
+  const mine = useMemo(() => (a: Person) => whoNow.current(a).mine, [self.id, terminals]);
   // The conversation, as the log gives it (log.ts, rows.ts): its rows in order, under their heads.
   const groups = log.groups(mine);
   const hidden = useMemo(() => doneBefore(log.msgs), [log.msgs]);
@@ -732,8 +732,8 @@ export function personWho(self: Parameters<typeof sourceOf>[2], terminals: Param
     const src = withDevice(sourceOf(m.name, m.id, self, terminals, list, workspaces, of), m.device);
     // A letter (from another session's ir, or a plugin/peer) is never yours.
     if (src.kind === "letter") return { who: src, mine: false };
-    // By the login's id; the machine's own before the owner (2026-12-06, "local") are the owner's.
-    const mine = !!self.id && (m.id === self.id || (!!self.owner && m.id === "local"));
+    // By the login's id.
+    const mine = !!self.id && m.id === self.id;
     if (src.kind === "you") return { who: src, mine };
     const known = terminals.find((x) => x.id === m.id);
     return { who: yours(known ? { ...known, name: m.name || known.name, ...(m.device ? { device: m.device } : {}) } : { id: m.id, name: m.name, device: m.device ?? "none" }), mine };

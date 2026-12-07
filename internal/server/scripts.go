@@ -609,7 +609,7 @@ func (s *Server) scriptCaller(x store.Script) caller {
 		if o, ok := s.originOf(by.Session); ok {
 			return caller{Identity: o, agent: true}
 		}
-		return caller{Identity: s.ownerIdentity(), agent: true}
+		return caller{Identity: gate.HostIdentity, agent: true}
 	}
 	if app, login, ok := strings.Cut(by.Member, "/"); ok && app != gate.HostID {
 		if login == "*" {
@@ -617,7 +617,7 @@ func (s *Server) scriptCaller(x store.Script) caller {
 		}
 		return caller{Identity: gate.Identity{App: app, Login: login, Name: by.Name}}
 	}
-	return caller{Identity: s.ownerIdentity()} // the host before 0.2.115 ("local/*"): the owner
+	return caller{Identity: gate.HostIdentity} // the host before 0.2.115 ("local/*")
 }
 
 // scriptSay says text in x's channel as x, on the run at lk, answering quote (0: none), and

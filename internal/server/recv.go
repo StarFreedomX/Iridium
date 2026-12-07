@@ -27,7 +27,7 @@ func (s *Server) senderWords(e string, zh bool) string {
 	case e == channel.AppMember(api.WebApp):
 		return "Ir-Web"
 	case e == channel.AppMember(gate.HostID) || e == channel.PersonMember(gate.HostID, gate.HostID):
-		e = s.ownerMember() // the host before 0.2.115: the owner
+		return s.Tag(gate.HostID) // the host's, before 0.2.115
 	case strings.HasSuffix(e, "/*"):
 		app := strings.TrimSuffix(e, "/*")
 		return cmpOr(s.Tag(app), app)

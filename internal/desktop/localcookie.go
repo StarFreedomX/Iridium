@@ -73,9 +73,15 @@ var localCookies struct {
 	set map[string]string
 }
 
-// localCookie sets the local window's cookie for address if it is this computer's Iridium's;
-// changed: it was not set so till now (its pages are to load again).
+// localCookie sets this computer's window's cookies for address if it is this computer's
+// Iridium's: the local window's, and its login's the first time (hostname.go); changed: one was
+// not set so till now (its pages are to load again).
 func localCookie(address string, logf func(string, ...any)) (changed bool) {
+	return windowCookie(address, logf) || windowLogin(address, logf)
+}
+
+// windowCookie sets the local window's cookie for address if it is this computer's Iridium's.
+func windowCookie(address string, logf func(string, ...any)) (changed bool) {
 	c, _ := loadConfig()
 	if s := c.local(); s == nil || s.URL != address {
 		return false

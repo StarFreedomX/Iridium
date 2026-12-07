@@ -238,9 +238,6 @@ func (h *fakeHost) Opener(id string) (gate.Identity, bool) {
 	return o, ok
 }
 func (h *fakeHost) SaidOrigin(string) (gate.Identity, bool) { return gate.Identity{}, false }
-func (h *fakeHost) Owner() gate.Identity {
-	return gate.Identity{App: gate.WebApp, Login: "owner", Name: "owner", Local: true}
-}
 func (h *fakeHost) Unnames(string, int64, []string) {}
 func (h *fakeHost) NamesPerson(text string) bool {
 	return slices.ContainsFunc(h.people, func(n string) bool { return strings.Contains(text, "@"+n) })

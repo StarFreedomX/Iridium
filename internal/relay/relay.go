@@ -122,9 +122,7 @@ type Host interface {
 	NoteInput(session, input string, o gate.Identity)
 	UnnoteInput(input string)
 	SaidOrigin(session string) (gate.Identity, bool)
-	// Owner is the owner's login (docs/node.md "所有者"), whose a turn no one else is known for is;
-	// Opener, the person who opened session (or whose agent started it), if known.
-	Owner() gate.Identity
+	// Opener is the person who opened session (or whose agent started it), if known.
 	Opener(session string) (gate.Identity, bool)
 	// Person is the person a message's author is (its ID as the log has it); not one for
 	// Iridium's own lines, a script's, an agent's.

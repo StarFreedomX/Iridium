@@ -7,11 +7,12 @@ import (
 	"strings"
 )
 
-// The host's "local" split by what it meant (docs/node.md "升级", 0.2.115): a person, the
-// owner's login; Iridium's own words, "system"; both, where the rows cannot tell, the owner.
+// The host's "local" split by what it meant (docs/node.md "升级", 0.2.115): a person, one login
+// of ir_web's (the person, 0.2.116 till 2026-12-07; now the first person there, or one made for
+// it); Iridium's own words, "system"; both, where the rows cannot tell, that person.
 // A place keeps none ("" is this node already: channels.machine, usage.machine). What another
 // Iridium or a computer said is theirs and stays (inputs.login, "usagename:<app>/local"): read as
-// that side's owner (an alias).
+// that side's (an alias).
 
 // hostID and systemID are the stored IDs (gate.HostID, api.SystemID; not imported: the store is
 // below them). noteUser is Iridium's lines' author before 0.2.115 (satori.NoteUser then).
@@ -30,9 +31,9 @@ var hostMembers = []string{hostID + "/*", hostID + "/" + hostID}
 
 // MergeReport is what MergeLocal changed, by "table.column (to)", and what it left.
 type MergeReport struct {
-	Owner   string
+	Person   string
 	Changed map[string]int64
-	// Dropped: host rows whose owner's row was there already, or that the channel's people
+	// Dropped: host rows whose person's row was there already, or that the channel's people
 	// covered (everyone, all of ir_web) with nothing of their own; by table.
 	Dropped map[string]int64
 }
@@ -51,7 +52,7 @@ func (r *MergeReport) Total() int64 {
 
 func (r *MergeReport) String() string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "local split, owner %s:", r.Owner)
+	fmt.Fprintf(&b, "local split into %s:", r.Person)
 	for _, part := range []struct {
 		what string
 		m    map[string]int64
@@ -71,22 +72,22 @@ func (r *MergeReport) String() string {
 }
 
 // MergeLocal splits the host's "local" in the stored rows (docs/node.md "升级"): the person into
-// the owner's login (owner, its ID), Iridium's own words into "system". One transaction; run
-// again, it changes nothing. ownerName is the owner's name now, for the rows that keep a name.
-func (s *Store) MergeLocal(owner, ownerName string) (*MergeReport, error) {
-	if owner == "" || owner == hostID {
-		return nil, fmt.Errorf("merge local: no owner")
+// the person's login (into, its ID), Iridium's own words into "system". One transaction; run
+// again, it changes nothing. intoName is the person's name now, for the rows that keep a name.
+func (s *Store) MergeLocal(into, intoName string) (*MergeReport, error) {
+	if into == "" || into == hostID {
+		return nil, fmt.Errorf("merge local: no one to merge into")
 	}
-	rep := &MergeReport{Owner: owner, Changed: map[string]int64{}, Dropped: map[string]int64{}}
-	err := s.Tx(func(tx *sql.Tx) error { return mergeLocal(tx, rep, owner, ownerName) })
+	rep := &MergeReport{Person: into, Changed: map[string]int64{}, Dropped: map[string]int64{}}
+	err := s.Tx(func(tx *sql.Tx) error { return mergeLocal(tx, rep, into, intoName) })
 	if err != nil {
 		return nil, err
 	}
 	return rep, nil
 }
 
-func mergeLocal(tx *sql.Tx, rep *MergeReport, owner, ownerName string) error {
-	member := webApp + "/" + owner
+func mergeLocal(tx *sql.Tx, rep *MergeReport, into, intoName string) error {
+	member := webApp + "/" + into
 	exec := func(key string, dropped bool, q string, args ...any) error {
 		res, err := tx.Exec(q, args...)
 		if err != nil {
@@ -102,9 +103,9 @@ func mergeLocal(tx *sql.Tx, rep *MergeReport, owner, ownerName string) error {
 	}
 	hm := "('" + hostMembers[0] + "', '" + hostMembers[1] + "')"
 
-	// A channel's people: the host's row goes where the owner is one already (its own row, or
+	// A channel's people: the host's row goes where the person is one already (its own row, or
 	// everyone, or all of ir_web) and it has nothing of its own (what wakes it is a person's
-	// default, no nick); else it becomes the owner's.
+	// default, no nick); else it becomes the person's.
 	if err := exec("channel_members", true, `DELETE FROM channel_members WHERE member IN `+hm+` AND (
 			EXISTS (SELECT 1 FROM channel_members o WHERE o.channel = channel_members.channel AND o.member = ?)
 			OR (triggers IN ('', 'all') AND nick = '' AND EXISTS (SELECT 1 FROM channel_members o
@@ -118,20 +119,20 @@ func mergeLocal(tx *sql.Tx, rep *MergeReport, owner, ownerName string) error {
 		hostMembers[1], hostMembers[0]); err != nil {
 		return err
 	}
-	if err := exec("channel_members.member (owner)", false, `UPDATE channel_members SET member = ? WHERE member IN `+hm, member); err != nil {
+	if err := exec("channel_members.member (person)", false, `UPDATE channel_members SET member = ? WHERE member IN `+hm, member); err != nil {
 		return err
 	}
-	// What wakes an agent, from whom: the host's entries are the owner's.
+	// What wakes an agent, from whom: the host's entries are the person's.
 	for _, m := range hostMembers {
-		if err := exec("channel_members.triggers (owner)", false, `UPDATE channel_members SET triggers = replace(triggers, ?, ?) WHERE instr(triggers, ?) > 0`,
+		if err := exec("channel_members.triggers (person)", false, `UPDATE channel_members SET triggers = replace(triggers, ?, ?) WHERE instr(triggers, ?) > 0`,
 			`"`+m+`"`, `"`+member+`"`, `"`+m+`"`); err != nil {
 			return err
 		}
 	}
 
-	// How far it read, its @ marks: the farther of the owner's and the host's.
+	// How far it read, its @ marks: the farther of the person's and the host's.
 	for _, t := range []struct{ table, col string }{{"channel_reads", "reader"}, {"channel_ats", "reader"}} {
-		if err := exec(t.table+"."+t.col+" (owner)", false, `UPDATE `+t.table+` SET seq = MAX(seq, (SELECT MAX(h.seq) FROM `+t.table+` h
+		if err := exec(t.table+"."+t.col+" (person)", false, `UPDATE `+t.table+` SET seq = MAX(seq, (SELECT MAX(h.seq) FROM `+t.table+` h
 				WHERE h.channel = `+t.table+`.channel AND h.`+t.col+` IN `+hm+`))
 			WHERE `+t.col+` = ? AND EXISTS (SELECT 1 FROM `+t.table+` h WHERE h.channel = `+t.table+`.channel AND h.`+t.col+` IN `+hm+`)`,
 			member); err != nil {
@@ -145,17 +146,17 @@ func mergeLocal(tx *sql.Tx, rep *MergeReport, owner, ownerName string) error {
 				SELECT 1 FROM `+t.table+` o WHERE o.channel = `+t.table+`.channel AND o.`+t.col+` = ?)`, hostMembers[1], hostMembers[0]); err != nil {
 			return err
 		}
-		if err := exec(t.table+"."+t.col+" (owner)", false, `UPDATE `+t.table+` SET `+t.col+` = ? WHERE `+t.col+` IN `+hm, member); err != nil {
+		if err := exec(t.table+"."+t.col+" (person)", false, `UPDATE `+t.table+` SET `+t.col+` = ? WHERE `+t.col+` IN `+hm, member); err != nil {
 			return err
 		}
 	}
-	if err := exec("channel_reads.name (owner)", false, `UPDATE channel_reads SET name = ? WHERE reader = ? AND name IN ('Iridium', '主机', '本机')`, ownerName, member); err != nil {
+	if err := exec("channel_reads.name (person)", false, `UPDATE channel_reads SET name = ? WHERE reader = ? AND name IN ('Iridium', '主机', '本机')`, intoName, member); err != nil {
 		return err
 	}
 
-	// Favorites and reactions are the owner's; one it has already, the host's goes.
+	// Favorites and reactions are the person's; one it has already, the host's goes.
 	for _, t := range []struct{ table, col string }{{"favorites", "member"}, {"channel_reactions", "member"}} {
-		if err := exec(t.table+"."+t.col+" (owner)", false, `UPDATE OR IGNORE `+t.table+` SET `+t.col+` = ? WHERE `+t.col+` IN `+hm, member); err != nil {
+		if err := exec(t.table+"."+t.col+" (person)", false, `UPDATE OR IGNORE `+t.table+` SET `+t.col+` = ? WHERE `+t.col+` IN `+hm, member); err != nil {
 			return err
 		}
 		if err := exec(t.table, true, `DELETE FROM `+t.table+` WHERE `+t.col+` IN `+hm); err != nil {
@@ -163,70 +164,70 @@ func mergeLocal(tx *sql.Tx, rep *MergeReport, owner, ownerName string) error {
 		}
 	}
 
-	// Messages: the host's are a person's (its window, its ir, its page), the owner's; Iridium's
+	// Messages: the host's are a person's (its window, its ir, its page), the person's; Iridium's
 	// own lines (the author "iridium"; migration 75 made them events by no one) none's. A turn's
 	// origin likewise.
-	if err := exec("channel_messages.author (owner)", false, `UPDATE channel_messages SET author = ?,
-			name = CASE WHEN name IN ('Iridium', '主机', '本机', '') THEN ? ELSE name END WHERE author = ?`, owner, ownerName, hostID); err != nil {
+	if err := exec("channel_messages.author (person)", false, `UPDATE channel_messages SET author = ?,
+			name = CASE WHEN name IN ('Iridium', '主机', '本机', '') THEN ? ELSE name END WHERE author = ?`, into, intoName, hostID); err != nil {
 		return err
 	}
 	if err := exec("channel_messages.author (system)", false, `UPDATE channel_messages SET author = '' WHERE author IN (?, ?)`, systemID, noteUser); err != nil {
 		return err
 	}
-	if err := exec("channel_messages.origin (owner)", false, `UPDATE channel_messages SET origin = ? WHERE origin = ?`, owner, hostID); err != nil {
+	if err := exec("channel_messages.origin (person)", false, `UPDATE channel_messages SET origin = ? WHERE origin = ?`, into, hostID); err != nil {
 		return err
 	}
-	if err := exec("channel_recalls.by (owner)", false, `UPDATE channel_recalls SET by = ? WHERE by IN (?, ?, ?)`, owner, hostID, hostMembers[0], hostMembers[1]); err != nil {
+	if err := exec("channel_recalls.by (person)", false, `UPDATE channel_recalls SET by = ? WHERE by IN (?, ?, ?)`, into, hostID, hostMembers[0], hostMembers[1]); err != nil {
 		return err
 	}
 	for _, col := range []string{"creator", "named_by"} {
-		if err := exec("channels."+col+" (owner)", false, `UPDATE channels SET `+col+` = ? WHERE `+col+` = ?`, owner, hostID); err != nil {
+		if err := exec("channels."+col+" (person)", false, `UPDATE channels SET `+col+` = ? WHERE `+col+` = ?`, into, hostID); err != nil {
 			return err
 		}
 	}
 
 	// What was given to the agents: Iridium's relays and lines (the tag Iridium, "@<agent>", a
-	// turn resumed; the terminal Iridium) are system's; the rest the host gave, the owner's.
+	// turn resumed; the terminal Iridium) are system's; the rest the host gave, the person's.
 	if err := exec("inputs.terminal (system)", false, `UPDATE inputs SET terminal = ? WHERE terminal = ?
 			OR (terminal = ? AND (tag IN ('Iridium', 'quota-resume') OR substr(tag, 1, 1) = '@'))`, systemID, oldIridium, hostID); err != nil {
 		return err
 	}
-	if err := exec("inputs.terminal (owner)", false, `UPDATE inputs SET terminal = ? WHERE terminal = ?`, owner, hostID); err != nil {
+	if err := exec("inputs.terminal (person)", false, `UPDATE inputs SET terminal = ? WHERE terminal = ?`, into, hostID); err != nil {
 		return err
 	}
 	// Usage: a turn Iridium began is a person's (kumo, 2026-12-07), as repayIridium finds it; the
-	// rest the host began, the owner's.
-	if err := repayIridium(tx, rep, owner); err != nil {
+	// rest the host began, the person's.
+	if err := repayIridium(tx, rep, into); err != nil {
 		return err
 	}
 	for _, t := range []string{"usage", "openers", "secret_uses"} {
-		if err := exec(t+".terminal (owner)", false, `UPDATE `+t+` SET terminal = ? WHERE terminal = ?`, owner, hostID); err != nil {
+		if err := exec(t+".terminal (person)", false, `UPDATE `+t+` SET terminal = ? WHERE terminal = ?`, into, hostID); err != nil {
 			return err
 		}
 	}
 
-	// The host's rules: the owner's where it has none of its own. Who set Claude's owner.
-	if err := exec("permissions.terminal (owner)", false, `UPDATE OR IGNORE permissions SET terminal = ? WHERE terminal = ?`, owner, hostID); err != nil {
+	// The host's rules: the person's where it has none of its own. Who set Claude's rules: that person.
+	if err := exec("permissions.terminal (person)", false, `UPDATE OR IGNORE permissions SET terminal = ? WHERE terminal = ?`, into, hostID); err != nil {
 		return err
 	}
 	if err := exec("permissions", true, `DELETE FROM permissions WHERE terminal = ?`, hostID); err != nil {
 		return err
 	}
-	if err := exec("permissions.rules (owner)", false, `UPDATE permissions SET rules = replace(rules, '"by":"local"', ?) WHERE instr(rules, '"by":"local"') > 0`, `"by":"`+owner+`"`); err != nil {
+	if err := exec("permissions.rules (person)", false, `UPDATE permissions SET rules = replace(rules, '"by":"local"', ?) WHERE instr(rules, '"by":"local"') > 0`, `"by":"`+into+`"`); err != nil {
 		return err
 	}
 
-	// The host's GitHub, the owner's where it has none.
-	if err := exec("meta github (owner)", false, `UPDATE OR IGNORE meta SET key = ? WHERE key = ?`, "github:"+owner, "github:"+hostID); err != nil {
+	// The host's GitHub, the person's where it has none.
+	if err := exec("meta github (person)", false, `UPDATE OR IGNORE meta SET key = ? WHERE key = ?`, "github:"+into, "github:"+hostID); err != nil {
 		return err
 	}
 	if err := exec("meta", true, `DELETE FROM meta WHERE key = ?`, "github:"+hostID); err != nil {
 		return err
 	}
-	// A script last changed by the host: by the owner.
+	// A script last changed by the host: by the person.
 	for _, col := range []string{"made", "changed"} {
 		for _, m := range hostMembers {
-			if err := exec("channel_scripts."+col+" (owner)", false, `UPDATE channel_scripts SET `+col+` = replace(`+col+`, ?, ?) WHERE instr(`+col+`, ?) > 0`,
+			if err := exec("channel_scripts."+col+" (person)", false, `UPDATE channel_scripts SET `+col+` = replace(`+col+`, ?, ?) WHERE instr(`+col+`, ?) > 0`,
 				`"member":"`+m+`"`, `"member":"`+member+`"`, `"member":"`+m+`"`); err != nil {
 				return err
 			}
@@ -270,9 +271,9 @@ func (s *Store) LocalLeft() (map[string]int64, error) {
 // one who invited it before 0.2.115). Such a row is counted to: for an agent's words passed on,
 // the person whose run it was (the message's origin); the newest person's message of that channel
 // after what the session was given there before; else, as it was, a person's row; else its
-// session's opener; else the owner. A row of the host's whose turn a person's input began is left
-// (the owner's).
-func repayIridium(tx *sql.Tx, rep *MergeReport, owner string) error {
+// session's opener; else the person. A row of the host's whose turn a person's input began is left
+// (the person's).
+func repayIridium(tx *sql.Tx, rep *MergeReport, into string) error {
 	type row struct {
 		id       int64
 		terminal string
@@ -334,12 +335,12 @@ func repayIridium(tx *sql.Tx, rep *MergeReport, owner string) error {
 		}
 		return g
 	}
-	// person is who author (a message's) is, as usage counts: the host's, the owner; none for
+	// person is who author (a message's) is, as usage counts: the host's, the person; none for
 	// Iridium's, an agent's, a script's.
 	person := func(author string) string {
 		switch {
 		case author == hostID:
-			return owner
+			return into
 		case author == "" || author == systemID || author == noteUser || author == oldIridium || strings.Contains(author, ":"):
 			return ""
 		}
@@ -365,7 +366,7 @@ func repayIridium(tx *sql.Tx, rep *MergeReport, owner string) error {
 		}
 		called := ch != "" && person(author) == "" && !strings.HasPrefix(author, "agent:")
 		if !own && !called && (!hosts || r.terminal == hostID && input != "") {
-			continue // a person's turn: theirs (the host's, the owner's)
+			continue // a person's turn: theirs (the host's, the person's)
 		}
 		who := ""
 		if ch != "" {
@@ -398,7 +399,7 @@ func repayIridium(tx *sql.Tx, rep *MergeReport, owner string) error {
 			who = person(op)
 		}
 		if who == "" {
-			who = owner
+			who = into
 		}
 		if who == r.terminal {
 			continue

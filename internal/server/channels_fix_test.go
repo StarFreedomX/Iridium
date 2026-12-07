@@ -811,7 +811,7 @@ func TestReadsOfOneAgent(t *testing.T) {
 	// Given with what names it next.
 	_, and := l.send("web", ch, api.Send{Text: "@claude and"})
 	l.waitSaid("web", ch, fmt.Sprintf("ok: #%d: <at name=\"claude\"/> and", and.Seq))
-	l.waitSaid("web", agent, fmt.Sprintf(`<message id="%d"><author name="`+ownerName+`"/>more</message>`, more.Seq))
+	l.waitSaid("web", agent, fmt.Sprintf(`<message id="%d"><author name="`+meName+`"/>more</message>`, more.Seq))
 	var reads api.ChannelReads
 	l.want(200, "web", "GET", "/v1/internal/channels/"+ch+"/reads", nil, &reads)
 	if len(reads.Readers) != 1 || reads.Readers[0].Seq != reads.End || reads.End < 4 {
@@ -824,8 +824,8 @@ func TestReadsOfOneAgent(t *testing.T) {
 func TestViewersOwner(t *testing.T) {
 	t.Parallel()
 	l := start(t)
-	done := l.s.viewing(caller{Identity: l.s.ownerIdentity()}, "ch")
-	if v := l.s.viewersOf("ch"); len(v) != 1 || v[0].Member != "ir_web/"+l.s.ownerID() || v[0].Name != ownerName {
+	done := l.s.viewing(caller{Identity: l.s.meIdentity()}, "ch")
+	if v := l.s.viewersOf("ch"); len(v) != 1 || v[0].Member != "ir_web/"+l.s.meID() || v[0].Name != meName {
 		t.Errorf("the owner looking: %+v", v)
 	}
 	done()

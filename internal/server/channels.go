@@ -141,7 +141,8 @@ func (s *Server) managesChannel(c caller, ch string) error {
 	return err
 }
 
-// inChannel checks that c may act in channel ch (docs/channels.md "人"): the host always; an
+// inChannel checks that c may act in channel ch (docs/channels.md "人"): the host logged in as a
+// person always, as no one never (errLoginNeeded); an
 // agent's ir only where its session is a member (agent:<session>), whoever it acts for; else
 // the caller's login, as the channel's people name it. Whoever is not may still read.
 func (s *Server) inChannel(c caller, ch string) error {
@@ -167,6 +168,9 @@ func (s *Server) inChannel(c caller, ch string) error {
 			return nil
 		}
 		return s.notInChannel(c, ch)
+	case c.bare():
+		// This machine's own way in, as no one (docs/node.md "本机"): reads, speaks nowhere.
+		return errLoginNeeded
 	case c.Host():
 		return nil
 	case s.ch.Has(ch, c.App, c.Login):
@@ -1179,7 +1183,7 @@ func (s *Server) greet(c caller, ch, id string, seq int64) {
 }
 
 // DefaultPeople are a new channel's people when its maker names none (the user, 2026-11-13):
-// the logins of ir_web (the owner's among them: this machine's window and ir), no Bot's; the
+// the logins of ir_web (this machine's window and ir among them, logged in), no Bot's; the
 // one that makes it is one too (setPeople).
 var DefaultPeople = []string{channel.AppMember(api.WebApp)}
 
@@ -1426,9 +1430,12 @@ type viewers struct {
 }
 
 // viewing: c has channel ch open on a page, until the func it gives is called. The pages are
-// told who is looking (the carried state "viewers:<ch>"); this machine's own page is its owner
-// looking (docs/node.md "所有者").
+// told who is looking (the carried state "viewers:<ch>"); this machine's own page as the person
+// it is logged in as (docs/node.md "本机"), as no one not at all.
 func (s *Server) viewing(c caller, ch string) func() {
+	if c.bare() {
+		return func() {}
+	}
 	me, name := memberOf(c), s.satoriUser(c).Name
 	change := func(by int) {
 		s.viewers.mu.Lock()
@@ -1474,8 +1481,8 @@ func (s *Server) viewersOf(ch string) []api.Viewer {
 
 // readsOf is how far each member has read channel ch: the people that opened it, as they said
 // (readPost); its agents, as far as each was given (what named another was not given to it,
-// though it receives all that names nobody). This machine's own page reads as the owner's login
-// (docs/node.md "所有者"); a row of the host's before 0.2.115 is left out.
+// though it receives all that names nobody). This machine's own page reads as the person it is
+// logged in as (docs/node.md "本机"); a row of the host's (before 0.2.115, or as no one) is left out.
 func (s *Server) readsOf(ch string) api.ChannelReads {
 	out := api.ChannelReads{Channel: ch, End: s.ch.End(ch), Readers: []api.Reader{}}
 	rows, err := s.st.ChannelReads(ch)

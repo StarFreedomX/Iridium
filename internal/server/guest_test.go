@@ -413,7 +413,7 @@ func TestUnknownOriginFailsClosed(t *testing.T) {
 	if s.st.Kept(originKey(w.helperA)) != "" {
 		t.Fatal("kept for a turn not going on")
 	}
-	if o, _ := s.originOf(w.helperC); o.Login != s.ownerID() {
+	if o, _ := s.originOf(w.helperC); o.Login != s.meID() {
 		t.Fatalf("C's agent: %+v", o)
 	}
 	if code := w.l.do("agent-in:"+w.helperA, "GET", "/v1/internal/secrets", nil, nil); code != 403 {

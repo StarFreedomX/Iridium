@@ -136,8 +136,9 @@ export function UpdateItem({ manages, shown }: { manages: boolean; shown: boolea
 }
 
 /** 退出此终端: a quiet key at the list's foot, on the right (the user, 2026-11-08); never red; the
- *  first press only asks, the second signs out; left alone it asks no more. */
-export function SignOut() {
+ *  first press only asks, the second signs out; left alone it asks no more. local: this machine's
+ *  own page, logged in as a person (本机登录): its login ends, and the page asks who again. */
+export function SignOut({ local }: { local?: boolean }) {
   const [sure, setSure] = useState(false);
   useEffect(() => {
     if (!sure) return;
@@ -145,7 +146,8 @@ export function SignOut() {
     return () => clearTimeout(t);
   }, [sure]);
   const out = () =>
-    void api.logout().then(
+    void (local ? api.localLogout() : api.logout()).then(
+      local ? () => location.reload() :
       () => void Promise.all([import("./device/forget").then((m) => m.forget()), import("./devicekey").then((m) => m.forgetKey())]).finally(() => location.assign("/_ir/login")),
       (e) => toast(t("me.logout"), { error: true, description: errText(e) }),
     );

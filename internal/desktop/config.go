@@ -79,8 +79,12 @@ type Config struct {
 	// NoServer: no Iridium of this computer's own (ir server off, ir start --no-server).
 	NoServer bool `json:"noServer,omitempty"`
 	// Me: who the person at the window says they are on the app's first page (kumo, 2026-11-22):
-	// this computer's Iridium's host is given it, and an invite registers under the name.
+	// this computer's window logs in at its Iridium so (hostname.go), and an invite registers
+	// under the name.
 	Me Me `json:"me,omitzero"`
+	// WindowLogin: this computer's window was logged in at its Iridium once (hostname.go); logged
+	// out since, its page asks who.
+	WindowLogin bool `json:"windowLogin,omitempty"`
 }
 
 // Away is an Iridium in a window of its own, where and as large as that window was last.

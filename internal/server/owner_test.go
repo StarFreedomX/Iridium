@@ -91,7 +91,7 @@ func TestComputerOwner(t *testing.T) {
 	l.want(422, "socket", "PUT", "/v1/internal/apps/mac/owner", api.SetOwner{Login: "nobody"}, nil)
 	// The host's ir is the owner's login: none named, its own.
 	l.want(200, "socket", "PUT", "/v1/internal/apps/mac/owner", api.SetOwner{}, nil)
-	if a := listed(pc.ID); a.Owner == nil || a.Owner.ID != l.s.ownerID() {
+	if a := listed(pc.ID); a.Owner == nil || a.Owner.ID != l.s.meID() {
 		t.Fatalf("the owner's: %+v", a.Owner)
 	}
 }

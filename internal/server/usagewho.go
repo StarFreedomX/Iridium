@@ -25,8 +25,8 @@ func (s *Server) usageWho(id string) (api.UsageWho, bool) {
 	if id == api.SystemID || id == "Iridium" {
 		return api.UsageWho{Name: gate.HostName, App: api.SystemID}, true
 	}
-	if id == gate.HostID { // the host before 0.2.115: its owner
-		id = s.ownerID()
+	if id == gate.HostID { // this machine's own way in as no one: Iridium's own
+		return api.UsageWho{Name: gate.HostName, App: api.SystemID}, true
 	}
 	if info, ok := s.gate().Endpoint(id); ok && !info.Host() {
 		return api.UsageWho{Name: info.Name, App: info.Identity().App, Avatar: info.Avatar, Type: info.Type}, true

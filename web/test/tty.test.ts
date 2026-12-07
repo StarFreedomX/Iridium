@@ -25,7 +25,7 @@ test("who may open a shell where", () => {
   const pc = (os: string, more: Partial<App> = {}) => ({ id: "pc", name: "pc", online: true, owner: { id: "kumo" }, computer: { os, shell: true }, ...more }) as unknown as App;
   const host = { id: "local", name: "Iridium", host: true, online: true, computer: { os: "linux" } } as unknown as App;
   // Iridium's own: one who manages, never a guest.
-  expect(mayShell(host, me({ local: true, owner: true, login: "o1" }))).toBe(true);
+  expect(mayShell(host, me({ local: true, login: "o1" }))).toBe(true);
   expect(mayShell(host, me({ web: true, login: "kumo" }))).toBe(true);
   expect(mayShell(host, me({ web: true, login: "g", guest: true }))).toBe(false);
   expect(mayShell(host, undefined)).toBe(false);

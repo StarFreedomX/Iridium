@@ -18,7 +18,7 @@ import (
 
 // PeerMay are the calls another Iridium may make of a session this one runs for it: what a
 // person in its channel does with the agent there. Its mode, its rules, a command line in its
-// folder, an approval asked: this Iridium's owner's alone (kumo, 2026-12-05).
+// folder, an approval asked: this Iridium's own people's alone (kumo, 2026-12-05).
 var PeerMay = map[string]bool{
 	"State": true, "Where": true, "Messages": true, "Raw": true, "Full": true, "Image": true,
 	"InTurn": true, "AskKind": true, "IsCommand": true, "RunsItself": true, "SessionPresets": true, "File": true, "Quota": true, "Usage": true,

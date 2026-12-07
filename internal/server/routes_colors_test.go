@@ -34,7 +34,7 @@ func TestColors(t *testing.T) {
 	s.Discover, s.Folders = d, discover.DefaultFolders(filepath.Dir(work))
 	srv := httptest.NewServer(s.Handler(false))
 	defer srv.Close()
-	c, base := srv.Client(), srv.URL
+	c, base := logged(s, srv.Client()), srv.URL
 
 	created, code := createAt(t, c, base, api.NewSession{Agent: api.AgentClaude, Cwd: work})
 	if code != 200 {

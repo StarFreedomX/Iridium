@@ -56,7 +56,7 @@ export function useUpdate(): { data: UpdateState | null | undefined } {
 export const useHome = () => useQuery({ queryKey: ["folders", "~"], queryFn: () => api.folders("~"), staleTime: 60_000, enabled: manages(useMe().data), select: (f) => (setHome(f.path), f.path) });
 
 /** No one: while /v1/internal/me has not answered, or it refused. It manages nothing and is drawn
- *  as a blank face; this machine's own way in is the owner's login (Me.local), told by /me. */
+ *  as a blank face; this machine's own way in is the person it logged in as (Me.local), told by /me. */
 export const NO_ME: Me = { id: "", name: "", app: "", public: false, usedToday: 0 };
 
 /** What this browser kept from the page before, for its first draw: who this is, whose faces the
@@ -91,11 +91,11 @@ export function keptQuery<T>(name: string, fn: () => Promise<T>) {
   };
 }
 // 3: Me.guest (2026-12-02, in place of Me.non-guest); one kept before has none, and a guest's page
-// would draw as one not a guest's till the answer came. 4: the owner (2026-12-06): the host's
-// "local" me is gone, this machine speaks as the owner's login.
-const ME_KEY = "ir:me4";
-// who2: Who.owner (2026-12-06); one kept before has none, the owner's words drawn as Iridium's.
-const WHO_KEY = "ir:who2";
+// would draw as one not a guest's till the answer came. 5: no owner (2026-12-07): this machine's
+// own page is a person by its local login, else no one ("local", no login), who logs in first.
+const ME_KEY = "ir:me5";
+// who3: no Who.owner (2026-12-07).
+const WHO_KEY = "ir:who3";
 
 /** Who this page is: GET /v1/internal/me, else the gate's session (a login of ir_web), else no one. */
 export const useMe = () =>
@@ -127,7 +127,7 @@ export const useMe = () =>
     },
   });
 
-/** Not a guest (docs/api.md "身份"): this machine's own way in (the owner's login, Me.local), or a
+/** Not a guest (docs/api.md "身份"): this machine's own way in (Me.local, logged in or not), or a
  *  login of ir_web not in 访客模式; it manages and makes. A guest is shown only what it may do: its channels, speaking there, its own
  *  computers (kumo, 2026-11-30: hidden, not greyed). Not known yet: a guest. */
 export const manages = (me?: Me | null) => !!me && (!!me.local || !!me.web) && !me.guest;
@@ -221,13 +221,13 @@ export function useWhoList(): Who[] {
   // Not come yet: the one kept from the page before.
   const was = useMemo(() => kept<Who[]>(WHO_KEY) ?? NO_WHO, []);
   // The same list while the apps are the same: what is drawn from it is not drawn again each time.
-  const now = useMemo(() => (d ? [...d.apps.filter((a) => !a.web).map((a) => ({ id: a.id, name: a.name, avatar: a.avatar, device: a.device, host: a.host, type: a.type })), ...d.logins.map((l) => ({ id: loginUser(l), name: l.name, avatar: l.avatar, device: l.device, web: true, ...(l.owner ? { owner: true } : {}) }))] : undefined), [d]);
+  const now = useMemo(() => (d ? [...d.apps.filter((a) => !a.web).map((a) => ({ id: a.id, name: a.name, avatar: a.avatar, device: a.device, host: a.host, type: a.type })), ...d.logins.map((l) => ({ id: loginUser(l), name: l.name, avatar: l.avatar, device: l.device, web: true }))] : undefined), [d]);
   useEffect(() => void (now && keep(WHO_KEY, now)), [now]);
   return now ?? was;
 }
 
 /** The last thing said, on one line: yours after 你：, another's after its name. Yours: this
- *  login's; one none tagged (but in a subagent) is the owner's. An agent's (a subagent's prompt, another session's
+ *  login's; one none tagged (but in a subagent) is the machine's, no one's. An agent's (a subagent's prompt, another session's
  *  ir) goes by that session's name, as the chat's letter does (sourceOf). of: the session it is in. */
 export function useSaidLine() {
   const terminals = useWhoList();
@@ -235,13 +235,13 @@ export function useSaidLine() {
   const me = useMe().data ?? NO_ME;
   // By the sender's ID where the transcript has it: a name is unique only among the apps, or among
   // ir_web's logins. Yours: this login's; the machine's own words (no tag, the node's row, old
-  // rows' "local", 主机, 本机) are the owner's (kumo, 2026-11-16: every login's was 你).
+  // rows' "local", 主机, 本机) no one's (kumo, 2026-11-16: every login's was 你).
   const mine = (x: Who) => !!me.id && x.id === me.id;
   const yours = (l: LastSaid) => {
     const e = l.fromTerminal && terminals.find((x) => x.id === l.fromTerminal);
-    if (e) return e.host ? !!me.owner : mine(e);
+    if (e) return !e.host && mine(e);
     if (!!me.id && l.fromTerminal === me.id) return true;
-    if (!l.from || l.fromTerminal === "local" || l.from === "Iridium" || l.from === "主机" || l.from === "本机") return !!me.owner;
+    if (!l.from || l.fromTerminal === "local" || l.from === "Iridium" || l.from === "主机" || l.from === "本机") return false;
     return !l.fromTerminal && terminals.some((x) => x.name === l.from && mine(x));
   };
   const by = (l: LastSaid, of?: Pick<Session, "subagent" | "parent" | "workflow">) => {

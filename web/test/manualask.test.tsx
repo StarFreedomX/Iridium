@@ -9,8 +9,8 @@ import { Asks } from "../src/chat/asks";
 import { t } from "../src/i18n";
 import { queryClient } from "../src/api/client";
 
-/** This machine's own page: the owner's login (docs/node.md "所有者"). */
-const OWNER_ME = { id: "o1", name: "kumo", app: "ir_web", login: "o1", owner: true, local: true, public: false, usedToday: 0 };
+/** This machine's own page, logged in as a person (docs/node.md "本机"). */
+const LOCAL_ME = { id: "o1", name: "kumo", app: "ir_web", login: "o1", local: true, public: false, usedToday: 0 };
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -18,7 +18,7 @@ function draw(node: ReactNode): HTMLDivElement {
   const host = document.createElement("div");
   document.body.append(host);
   // The host: non-guest, its keys (a guest's are tested in guest.test.tsx).
-  queryClient.setQueryData(["me"], OWNER_ME);
+  queryClient.setQueryData(["me"], LOCAL_ME);
   act(() => createRoot(host).render(<QueryClientProvider client={queryClient}>{node}</QueryClientProvider>));
   return host;
 }

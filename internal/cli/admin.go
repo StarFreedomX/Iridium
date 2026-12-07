@@ -107,6 +107,9 @@ func (e adminEnv) call(method, path string, body any, out any) (int, error) {
 			req.Header.Set(headerSession, e.session)
 		}
 	}
+	if l, ok := keptLocal(e.cfg.SocketPath()); ok { // as ir login made it here (locallogin.go)
+		req.Header.Set(headerLocalLogin, l.Token)
+	}
 	resp, err := e.client.Do(req)
 	if err != nil {
 		return 0, fmt.Errorf("Iridium 没在运行（%s）：%w", e.cfg.SocketPath(), err)
