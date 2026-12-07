@@ -578,6 +578,39 @@ func (c *chat) listen() {
 	go c.events(ctx, *c.e.hc)
 }
 
+// maxWait is the longest the event stream waits to connect again: on this computer's socket a
+// moment (a busy daemon answers soon), elsewhere longer.
+func (c *chat) maxWait() time.Duration {
+	if c.e.server == "" {
+		return 2 * time.Second
+	}
+	return 30 * time.Second
+}
+
+// catchUp reads the open channel's latest messages again: the event stream (re)connected, and
+// what was said meanwhile came by no event.
+func (c *chat) catchUp() {
+	id := c.ch
+	if id == "" {
+		return
+	}
+	c.async(func() error {
+		ms, err := c.latestMessages(id)
+		if err != nil {
+			return err
+		}
+		c.later(func() {
+			if c.ch != id {
+				return
+			}
+			for _, m := range ms {
+				c.upsert(m)
+			}
+		})
+		return nil
+	}, func(error) {})
+}
+
 // pickServer points the chat at Iridium s: its login read, then its channels.
 func (c *chat) pickServer(s chatServer) {
 	ne := *c.e
@@ -628,7 +661,7 @@ func (c *chat) events(ctx context.Context, hc http.Client) {
 			case <-ctx.Done():
 				return
 			}
-			wait = min(wait*2, 30*time.Second)
+			wait = min(wait*2, c.maxWait())
 			continue
 		}
 		ws.SetReadLimit(16 << 20)
@@ -643,6 +676,9 @@ func (c *chat) events(ctx context.Context, hc http.Client) {
 		}
 		if sendSignal(ctx, ws, satori.OpIdentify, satori.Identify{SN: sn, Live: true, Watch: keys}) == nil {
 			wait = time.Second
+			// What was said while it was not connected (before its first connection too, the
+			// channel read by then): read again.
+			c.later(c.catchUp)
 			pctx, pcancel := context.WithCancel(ctx)
 			go func() {
 				for t := time.NewTicker(10 * time.Second); ; {
