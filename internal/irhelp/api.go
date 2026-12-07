@@ -14,9 +14,10 @@ import (
 var API string
 
 // Usage is how ir api is written, what it shows, how --wait waits: the head of ir api help.
-const Usage = `ir api [METHOD] <path|satori.method> [k=v | k:=json | k==query]... [@file|@-] [--pick a,b] [--grep word] [--all] [--clip N] [--json] [--wait]
+const Usage = `ir api [METHOD] <path|satori.method> [k=v | k:=json | k@=file | k==query]... [@file|@-] [--pick a,b] [--grep word] [--all] [--clip N] [--json] [--wait]
   path: internal/x is /v1/internal/x (GET without a body, POST with one, else as METHOD says); a bare name is a Satori method, POST /v1/<name>
   k=v a string, k:=json any JSON, k==v the query; a.b=... sets a's b; @file, @- the body as it is
+  k@=file a string, that file's words (k@=- the standard input); k:=@file the JSON it holds. k=@file reads nothing and is refused
   shown: a line an item, the route's view= fields, values cut to 200 (--clip 0: whole); --pick other fields, --grep words, --all every page, --json as it came
   --wait: message.create, channel.create (the agent it started) and GET internal/sessions/{id} hold your turn till that session's turn ends and print its reply (for a session apart from your channel; never for an agent in it, whose words the channel already has); a command line for its output; a 202 {need} for a person to decide
   exit: 0 done, 2 needs the user (a question, an approval), 1 error

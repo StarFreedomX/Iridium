@@ -160,6 +160,30 @@ func TestParseAPI(t *testing.T) {
 	if c, err = parseAPI([]string{"channel.list", "--all"}); err != nil || !c.satori || c.method != "POST" || c.path != "/v1/channel.list" {
 		t.Errorf("satori: %+v %v", c, err)
 	}
+	// A file's words as a string (k@=file), the JSON it holds (k:=@file); k=v reads none: a name
+	// after an @ is said as it is, and httpie's k=@/a/path is refused, not said in the file's place.
+	dir := t.TempDir()
+	words, obj := filepath.Join(dir, "report.md"), filepath.Join(dir, "on.json")
+	os.WriteFile(words, []byte("line one\nline two\n"), 0o600)
+	os.WriteFile(obj, []byte(`[{"event":["join"]}]`), 0o600)
+	c, err = parseAPI([]string{"message.create", "channel_id=ch", "content@=" + words, "_data.on:=@" + obj, "_data.text=@Iori look"})
+	if err != nil || c.body["content"] != "line one\nline two" || c.body["_data"].(map[string]any)["text"] != "@Iori look" ||
+		!reflect.DeepEqual(c.body["_data"].(map[string]any)["on"], []any{map[string]any{"event": []any{"join"}}}) {
+		t.Errorf("files: %+v %v", c, err)
+	}
+	if c, err = parseAPI([]string{"message.create", "channel_id=ch", `content:="@/tmp/x"`}); err != nil || c.body["content"] != "@/tmp/x" {
+		t.Errorf("the words themselves: %+v %v", c, err)
+	}
+	for _, v := range []string{"content=@" + words, "content=@-", "content=@./x", "content=@../x", "content=@~/x"} {
+		if _, err := parseAPI([]string{"message.create", "channel_id=ch", v}); err == nil || !strings.Contains(err.Error(), "@=") {
+			t.Errorf("%s: %v, want it refused, naming k@=file", v, err)
+		}
+	}
+	for _, bad := range [][]string{{"x/y", "k@=" + filepath.Join(dir, "none")}, {"x/y", "k:=@" + words}, {"x/y", "@=" + words}} {
+		if _, err := parseAPI(bad); err == nil {
+			t.Errorf("%q: no error", bad)
+		}
+	}
 	for _, bad := range [][]string{{"GET", "internal/x", "k=v"}, {"PUT", "channel.list"}, {"internal/x", "--all"}, {"x/y", "nokey"}, {}} {
 		if _, err := parseAPI(bad); err == nil {
 			t.Errorf("%q: no error", bad)

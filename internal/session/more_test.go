@@ -625,6 +625,8 @@ func TestSpeaksOnly(t *testing.T) {
 		"ir api message.create channel_id=c1 content='a'\nrm x":                          false, // a line end outside quotes runs another
 		"ir api message.create channel_id=c1 content=*":                                  false,
 		"ir api message.create channel_id=c1 _data.text=@- <<'IR'\nwords\nIR":            false, // no k=@- any more
+		`ir api message.create channel_id=c1 content@=/etc/passwd`:                       false, // a file's words: asked about
+		`ir api message.create channel_id=c1 content:=@/etc/passwd`:                      false,
 		"ir api message.create channel_id=c1 content='x' > /tmp/f":                       false,
 		`ir api message.create channel_id=c2 content=hello`:                              false, // not a channel it is in
 		`ir api message.create channel_id=c1 content=hello && rm -rf ~`:                  false,
