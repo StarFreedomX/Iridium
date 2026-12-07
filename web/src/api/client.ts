@@ -229,6 +229,8 @@ function whoKnown(): Promise<void> {
   ));
 }
 const S = (id: string) => `/v1/internal/sessions/${enc(id)}`;
+/** Where the files of id are: a session's, or a shared channel's path (sharedAt) itself. */
+const filesOf = (id: string) => (id.startsWith("/") ? id : S(id));
 
 /** A Satori method (docs/satori.md), as the page's login: POST /v1/<method>. */
 export async function sat<T>(method: string, body: unknown = {}, again = false): Promise<T> {
@@ -506,11 +508,12 @@ export const api = {
   // --- files in messages, uploads ---
   // v: the file's version (its mtime): a file written again at its path is another address, not
   // the picture the browser has of it (the user, 2026-11-09: a shot redone showed the old one).
+  // id: a session, or a shared channel's path (sharedAt), whose messages' files are read there.
   fileURL: (id: string, ref: string, download = false, v?: number) => {
     const q = [download ? "download" : "", v ? `v=${v}` : ""].filter(Boolean).join("&");
-    return `${S(id)}/files/${enc(ref)}${q ? `?${q}` : ""}`;
+    return `${filesOf(id)}/files/${enc(ref)}${q ? `?${q}` : ""}`;
   },
-  thumbURL: (id: string, ref: string, size = 1024, v?: number) => `${S(id)}/files/${enc(ref)}/thumb?size=${size}${v ? `&v=${v}` : ""}`,
+  thumbURL: (id: string, ref: string, size = 1024, v?: number) => `${filesOf(id)}/files/${enc(ref)}/thumb?size=${size}${v ? `&v=${v}` : ""}`,
   /** Picture n of the tool result at (Result.images), as the model was given it. */
   imageURL: (id: string, at: string, n: number) => `${S(id)}/image?at=${enc(at)}&n=${n}`,
   upload: (id: string, u: NewUpload) => write<Upload>("POST", `${S(id)}/uploads`, u),
@@ -584,6 +587,8 @@ export const api = {
   shared: () => get<Shared[]>("/v1/internal/shared"),
   /** GET /v1/internal/shared/{app}/{id}: a page of a channel another Iridium shares, read only,
    *  before message before (none: the newest). */
+  /** Channel id that Iridium app shares, as a path: where its messages' files are (fileURL). */
+  sharedAt: (app: string, id: string) => `/v1/internal/shared/${enc(app)}/${enc(id)}`,
   sharedPage: (app: string, id: string, before?: number) => get<SharedPage>(`/v1/internal/shared/${enc(app)}/${enc(id)}${before ? `?before=${before}` : ""}`),
   /** POST /v1/internal/apps/{id}/token: a new TOKEN, once; the old one void. */
   renewAppToken: (id: string) => write<AppToken>("POST", `/v1/internal/apps/${enc(id)}/token`),

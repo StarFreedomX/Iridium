@@ -1,11 +1,13 @@
 package server
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -13,6 +15,7 @@ import (
 
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/channel"
+	"github.com/kumoSleeping/iridium/internal/files"
 	"github.com/kumoSleeping/iridium/internal/gate"
 	serverlink "github.com/kumoSleeping/iridium/internal/link"
 	"github.com/kumoSleeping/iridium/internal/satori"
@@ -94,28 +97,61 @@ func (p linkPeer) Shared(ctx context.Context) (api.Shared, error) {
 // ReadShared: a page of channel id (its ID, or the unique start of one shared), if B's link
 // shares its group; else as if there were none.
 func (p linkPeer) ReadShared(ctx context.Context, id string, before int64) (api.SharedPage, error) {
-	s := p.s
-	rows, err := s.sharedRows(ctx, p.sharedLink())
+	found, err := p.sharedChannel(ctx, id)
 	if err != nil {
 		return api.SharedPage{}, err
+	}
+	return p.s.sharedPage(found, before)
+}
+
+// sharedChannel is channel id (its ID, or the unique start of one) if B's link shares its group;
+// else session.ErrNotFound, as for one not there.
+func (p linkPeer) sharedChannel(ctx context.Context, id string) (string, error) {
+	rows, err := p.s.sharedRows(ctx, p.sharedLink())
+	if err != nil {
+		return "", err
 	}
 	found := ""
 	for _, x := range rows {
 		if x.ID == id {
-			found = id
-			break
+			return id, nil
 		}
 		if id != "" && strings.HasPrefix(x.ID, id) {
 			if found != "" {
-				return api.SharedPage{}, session.ErrNotFound // not one
+				return "", session.ErrNotFound // not one
 			}
 			found = x.ID
 		}
 	}
 	if found == "" {
-		return api.SharedPage{}, session.ErrNotFound
+		return "", session.ErrNotFound
 	}
-	return s.sharedPage(found, before)
+	return found, nil
+}
+
+// SharedFile: file link ref, if channel id is shared with B and what was said there (as B reads
+// it, sharedPage) names it; else as if there were none. No other file here is B's to read.
+func (p linkPeer) SharedFile(ctx context.Context, id, ref string) (api.FileRef, []byte, error) {
+	s := p.s
+	found, err := p.sharedChannel(ctx, id)
+	if err != nil || !files.IsLink(ref) || !s.namedIn(found, ref) {
+		return api.FileRef{}, nil, cmp.Or(err, session.ErrNotFound)
+	}
+	return localSessions{s: s}.File(ctx, found, ref)
+}
+
+// namedIn: a message of channel ch as B reads it (sharedShown) names file link ref.
+func (s *Server) namedIn(ch, ref string) bool {
+	ms, err := s.ch.Search(ch, ref, 50)
+	if err != nil {
+		return false
+	}
+	return slices.ContainsFunc(ms, func(m channel.Message) bool { return sharedShown(m) && slices.Contains(files.Links(m.Text), ref) })
+}
+
+// sharedShown: m is one B reads: what a person or an agent said, whole, not taken back.
+func sharedShown(m channel.Message) bool {
+	return (m.Kind == channel.KindUser || m.Kind == channel.KindSaid) && !m.D.Writing && !m.Gone
 }
 
 // sharedPage is a page of channel id's log as another Iridium reads it: what people and agents
@@ -132,10 +168,10 @@ func (s *Server) sharedPage(id string, before int64) (api.SharedPage, error) {
 	}
 	kinds := map[string]api.Agent{}
 	for _, m := range ms {
-		if m.Kind != channel.KindUser && m.Kind != channel.KindSaid || m.D.Writing || m.Gone {
+		if !sharedShown(m) {
 			continue
 		}
-		sm := api.SharedMessage{Seq: m.Seq, Who: s.MaskText(m.Name), Text: s.MaskText(plainAts(m.Text)), At: m.At}
+		sm := api.SharedMessage{Seq: m.Seq, Who: s.MaskText(m.Name), Text: s.MaskText(plainAts(m.Text)), At: m.At, Files: s.files.LinkFiles(m.Text)}
 		if sid, ok := store.SessionOfMember(m.Author); ok {
 			k, seen := kinds[sid]
 			if !seen {
@@ -197,6 +233,33 @@ func (s *Server) sharedRoutes(mux *http.ServeMux) {
 		}
 		reply(w, http.StatusOK, pg)
 	}))
+	// A file a message of it names (SharedMessage.Files), as that Iridium gives it; thumb, the
+	// same picture whole (none made here, as farFile).
+	mux.HandleFunc("GET /v1/internal/shared/{node}/{id}/files/{ref}", s.sharedReader(s.sharedFile))
+	mux.HandleFunc("GET /v1/internal/shared/{node}/{id}/files/{ref}/thumb", s.sharedReader(s.sharedFile))
+}
+
+// sharedFile serves file link {ref} that channel {id} of Iridium {node} names.
+func (s *Server) sharedFile(w http.ResponseWriter, r *http.Request) {
+	node, err := s.nodeRef(r.PathValue("node"))
+	if err == nil && node == "" {
+		err = fmt.Errorf("%w: %s is this one, which shares nothing with itself (GET internal/shared)", errNoNode, r.PathValue("node"))
+	}
+	if placeError(w, err) {
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), time.Minute)
+	defer cancel()
+	f, b, err := s.far.Remote(node).SharedFile(ctx, r.PathValue("id"), r.PathValue("ref"))
+	if err != nil {
+		s.fileError(w, err)
+		return
+	}
+	if files.HTMLPreview(r) {
+		files.ServeHTMLPreview(w, r, f.Name, bytes.NewReader(b))
+		return
+	}
+	files.ServeGiven(w, r, f.Name, time.UnixMilli(f.Mtime), b)
 }
 
 // errSharedReader answers one that may not read what other Iridiums share.

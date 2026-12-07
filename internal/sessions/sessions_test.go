@@ -137,6 +137,12 @@ func (p peer) ReadShared(ctx context.Context, id string, before int64) (api.Shar
 	}
 	return api.SharedPage{Messages: []api.SharedMessage{{Seq: before + 1, Who: "Ann", Text: "hi"}}}, nil
 }
+func (p peer) SharedFile(ctx context.Context, id, ref string) (api.FileRef, []byte, error) {
+	if id != "c1" || ref != "aaaaaaaaaa" {
+		return api.FileRef{}, nil, session.ErrNotFound
+	}
+	return api.FileRef{Ref: ref, Name: "a.png"}, []byte("png"), nil
+}
 
 func TestRemote(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
@@ -227,6 +233,12 @@ func TestRemote(t *testing.T) {
 	if _, err := rm.ReadShared(ctx, "s1", 0); !errors.Is(err, session.ErrNotFound) {
 		t.Fatalf("read not shared: %v", err)
 	}
+	if f, b, err := rm.SharedFile(ctx, "c1", "aaaaaaaaaa"); err != nil || f.Name != "a.png" || string(b) != "png" {
+		t.Fatalf("shared file: %+v %q %v", f, b, err)
+	}
+	if _, _, err := rm.SharedFile(ctx, "c1", "bbbbbbbbbb"); !errors.Is(err, session.ErrNotFound) {
+		t.Fatalf("shared file not named: %v", err)
+	}
 	// Errors are of their kind again.
 	if err := r.Interrupt(ctx, id); !access.IsDenied(err) {
 		t.Fatalf("denied: %v", err)
@@ -299,7 +311,7 @@ func TestRemote(t *testing.T) {
 // Every method of Sessions crosses: the reflection finds it, and the list A says has it.
 func TestMethods(t *testing.T) {
 	ms := Methods()
-	for _, m := range []string{"State", "SendAs", "AnswerCard", "SetUltracode", "Open", "Close", "Choices", "Shared", "ReadShared"} {
+	for _, m := range []string{"State", "SendAs", "AnswerCard", "SetUltracode", "Open", "Close", "Choices", "Shared", "ReadShared", "SharedFile"} {
 		found := false
 		for _, x := range ms {
 			found = found || x == m

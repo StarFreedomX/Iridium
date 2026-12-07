@@ -91,4 +91,7 @@ type SharedMessage struct {
 	Agent Agent  `json:"agent,omitempty"`
 	Text  string `json:"text"`
 	At    int64  `json:"at"`
+	// Files: the file links its words name (ir:<id>), each as a reply's Files has it; read at
+	// GET internal/shared/{node}/{channel}/files/{ref}.
+	Files []FileRef `json:"files,omitempty"`
 }

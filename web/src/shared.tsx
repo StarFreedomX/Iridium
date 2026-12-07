@@ -13,6 +13,7 @@ import { useQuery } from "./api/query";
 import type { Session, Shared, SharedMessage } from "./api/types.gen";
 import { FileWindow } from "./file-window";
 import { t, useLang } from "./i18n";
+import { Files } from "./chat/files";
 import { Markdown } from "./chat/markdown";
 import { MsgRow, Run, YouBubble } from "./chat/said";
 import { chatLogoSize, useChatFace } from "./chat/size";
@@ -112,7 +113,7 @@ function SharedReader({ r }: { r: Reading }) {
               {t("shared.older")}
             </button>
           )}
-          {q.error ? <p className="m-0 pt-24 text-center text-sm text-ink-3">{errText(q.error)}</p> : msgs.map((m) => <SharedMsg key={m.seq} m={m} />)}
+          {q.error ? <p className="m-0 pt-24 text-center text-sm text-ink-3">{errText(q.error)}</p> : msgs.map((m) => <SharedMsg key={m.seq} m={m} at={api.sharedAt(r.app, r.id)} />)}
         </div>
       </div>
     </div>
@@ -120,13 +121,16 @@ function SharedReader({ r }: { r: Reading }) {
 }
 
 /** One message, as a forward draws one (forwardpage.tsx ForwardMsg): an agent's its kind's mark,
- *  its name over its words; a person's its bubble, on the left. */
-function SharedMsg({ m }: { m: SharedMessage }) {
+ *  its name over its words; a person's its bubble, on the left. The files its words name are read
+ *  at at (api.sharedAt): an agent's where its words put them, a person's under the bubble. */
+function SharedMsg({ m, at }: { m: SharedMessage; at: string }) {
   const size = useChatFace();
   if (!m.agent) {
     return (
       <Run>
-        <YouBubble text={m.text} who={{ kind: "you", name: m.who || "?", device: "none" }} left />
+        <YouBubble text={m.text} who={{ kind: "you", name: m.who || "?", device: "none" }} left>
+          {m.files?.length ? <Files session={at} files={m.files} /> : undefined}
+        </YouBubble>
       </Run>
     );
   }
@@ -139,7 +143,7 @@ function SharedMsg({ m }: { m: SharedMessage }) {
         <div className="flex min-h-(--text-xs--line-height) min-w-0 items-center">
           <span className="chat-sender-name truncate font-medium text-ink-2">{m.who || "?"}</span>
         </div>
-        {m.text && <Markdown text={m.text} className="chat-body-text w-full" />}
+        {m.text && <Markdown text={m.text} session={at} files={m.files ?? []} className="chat-body-text w-full" />}
       </Run>
     </MsgRow>
   );

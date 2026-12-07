@@ -352,6 +352,12 @@ func (r *Remote) ReadShared(ctx context.Context, id string, before int64) (api.S
 	return pg, err
 }
 
+// SharedFile is file link ref that channel id there names, shared with this one.
+func (r *Remote) SharedFile(ctx context.Context, id, ref string) (f api.FileRef, b []byte, err error) {
+	err = r.call(ctx, "SharedFile", []any{&f, &b}, id, ref)
+	return
+}
+
 // The calls of Sessions, each made there.
 
 func (r *Remote) State(id string) (*api.SessionState, error) {

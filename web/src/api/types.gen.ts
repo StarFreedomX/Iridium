@@ -2725,6 +2725,11 @@ export interface SharedMessage {
   agent?: Agent;
   text: string;
   at: number /* int64 */;
+  /**
+   * Files: the file links its words name (ir:<id>), each as a reply's Files has it; read at
+   * GET internal/shared/{node}/{channel}/files/{ref}.
+   */
+  files?: FileRef[];
 }
 
 //////////

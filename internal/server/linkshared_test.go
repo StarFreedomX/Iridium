@@ -3,6 +3,8 @@ package server
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -136,4 +138,59 @@ func TestLinkSharedGroups(t *testing.T) {
 		t.Fatalf("taken back: %+v %+v", got, v.Groups)
 	}
 	b.want(422, "socket", "GET", "/v1/internal/shared/"+rm.App+"/"+inA, nil, nil)
+}
+
+// A file a shared channel's message names (ir:<id>) is read at B by that channel's path, as A
+// gives it; a link no message there names, or one of a channel not shared, is none.
+func TestLinkSharedFiles(t *testing.T) {
+	t.Parallel()
+	b, a := start(t), start(t)
+	rm := pairLink(t, a, b)
+	g, err := a.s.st.CreateWorkspace("g", a.work+"/g")
+	if err != nil {
+		t.Fatal(err)
+	}
+	in := a.create(200, "socket", api.NewSession{Cwd: a.work})
+	out := a.create(200, "socket", api.NewSession{Cwd: a.work})
+	a.s.st.Assign(in, g, true)
+	link := a.s.links.List()[0].ID
+	a.want(200, "socket", "PATCH", "/v1/internal/serverlinks/"+link, api.ServerLinkPatch{Groups: &[]int64{g}}, nil)
+	file := func(name, body string) string {
+		t.Helper()
+		p := filepath.Join(a.work, name)
+		if err := os.WriteFile(p, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		l, err := a.s.files.Link("", p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return strings.TrimPrefix(l.Link, "ir:")
+	}
+	pic, other, apart := file("pic.txt", "the picture"), file("other.txt", "not named"), file("apart.txt", "elsewhere")
+	a.wantSat(200, "socket", "message.create", map[string]any{"channel_id": in, "content": "see ![a pic](ir:" + pic + ")"}, nil)
+	a.wantSat(200, "socket", "message.create", map[string]any{"channel_id": out, "content": "![](ir:" + apart + ")"}, nil)
+
+	var pg api.SharedPage
+	b.want(200, "socket", "GET", "/v1/internal/shared/"+rm.App+"/"+in, nil, &pg)
+	i := slices.IndexFunc(pg.Messages, func(m api.SharedMessage) bool { return strings.Contains(m.Text, pic) })
+	if i < 0 || len(pg.Messages[i].Files) != 1 || pg.Messages[i].Files[0].Ref != pic || pg.Messages[i].Files[0].Name != "pic.txt" {
+		t.Fatalf("the message's files: %+v", pg.Messages)
+	}
+	base := "/v1/internal/shared/" + rm.App + "/" + in + "/files/"
+	for _, p := range []string{base + pic, base + pic + "/thumb"} {
+		var got string
+		if code := b.do("socket", "GET", p, nil, &got); code != 200 || got != "the picture" {
+			t.Fatalf("%s: %d %q", p, code, got)
+		}
+	}
+	// An agent of B's people reads it too.
+	agentB := "agent-in:" + b.create(200, "socket", api.NewSession{Cwd: b.work})
+	b.want(200, agentB, "GET", base+pic, nil, nil)
+	// Not named there; named only in a channel not shared; no link at all.
+	for _, p := range []string{base + other, base + apart, "/v1/internal/shared/" + rm.App + "/" + out + "/files/" + apart, base + "notalink"} {
+		if code := b.do("socket", "GET", p, nil, nil); code == 200 {
+			t.Fatalf("%s read", p)
+		}
+	}
 }

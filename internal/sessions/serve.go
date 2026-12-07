@@ -72,6 +72,9 @@ type Peer interface {
 	// ReadShared is a page of channel id, read only, before message before (0: the newest):
 	// session.ErrNotFound for one not in a group shared with it, as for one not there.
 	ReadShared(ctx context.Context, id string, before int64) (api.SharedPage, error)
+	// SharedFile is file link ref (ir:<ref>) that channel id's messages name, read whole (at most
+	// MaxFile): session.ErrNotFound unless id is shared with it and a message there names ref.
+	SharedFile(ctx context.Context, id, ref string) (api.FileRef, []byte, error)
 }
 
 var (
@@ -88,7 +91,7 @@ func Methods() []string {
 			out = append(out, n)
 		}
 	}
-	return append(out, "Open", "Close", "Choices", "Shared", "ReadShared")
+	return append(out, "Open", "Close", "Choices", "Shared", "ReadShared", "SharedFile")
 }
 
 // Feed is the notices of this Iridium's sessions, for each connection that watches some.
@@ -273,6 +276,18 @@ func answer(ctx context.Context, local Sessions, p Peer, m Msg) ([]json.RawMessa
 		}
 		b, _ := json.Marshal(pg)
 		return []json.RawMessage{b}, nil
+	case "SharedFile":
+		var id, ref string
+		if len(m.A) != 2 || json.Unmarshal(m.A[0], &id) != nil || json.Unmarshal(m.A[1], &ref) != nil || id == "" || ref == "" {
+			return nil, fmt.Errorf("%w: SharedFile takes a channel and a file link", session.ErrBadRequest)
+		}
+		f, b, err := p.SharedFile(ctx, id, ref)
+		if err != nil {
+			return nil, err
+		}
+		fb, _ := json.Marshal(f)
+		bb, _ := json.Marshal(b)
+		return []json.RawMessage{fb, bb}, nil
 	case "Close":
 		var id string
 		if len(m.A) != 1 || json.Unmarshal(m.A[0], &id) != nil {
