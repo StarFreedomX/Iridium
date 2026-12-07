@@ -36,6 +36,9 @@ func (s *Server) linkRoutes(mux *http.ServeMux) {
 		if err == nil {
 			err = s.checkOffers(l.Offered)
 		}
+		if err == nil {
+			err = s.checkGroups(l.Groups)
+		}
 		if err != nil {
 			refuse(w, http.StatusBadRequest, "bad_request", err.Error())
 			return
@@ -69,6 +72,39 @@ func (s *Server) linkRoutes(mux *http.ServeMux) {
 		}
 		s.logf("server: %s linked this Iridium to %s (%s)", callerOf(r).Name, l.URL, l.ID)
 		reply(w, http.StatusOK, v)
+	}))
+	// What a link shares, changed: its folder groups (linkshared.go).
+	mux.HandleFunc("PATCH /v1/internal/serverlinks/{id}", s.admin(func(w http.ResponseWriter, r *http.Request) {
+		var req api.ServerLinkPatch
+		if !readJSON(w, r, &req) {
+			return
+		}
+		id := r.PathValue("id")
+		if req.Groups != nil {
+			gs, err := serverlink.CheckGroups(*req.Groups)
+			if err == nil {
+				err = s.checkGroups(gs)
+			}
+			if err != nil {
+				refuse(w, http.StatusBadRequest, "bad_request", err.Error())
+				return
+			}
+			if err := s.links.SetGroups(id, gs); err != nil {
+				if errors.Is(err, serverlink.ErrNoLink) {
+					refuse(w, http.StatusUnprocessableEntity, "no_such_link", err.Error())
+					return
+				}
+				s.error(w, err)
+				return
+			}
+			s.logf("server: %s shares %d folder groups over link %s", callerOf(r).Name, len(gs), id)
+		}
+		i := slices.IndexFunc(s.linkViews(), func(v serverlink.View) bool { return v.ID == id })
+		if i < 0 {
+			refuse(w, http.StatusUnprocessableEntity, "no_such_link", serverlink.ErrNoLink.Error())
+			return
+		}
+		reply(w, http.StatusOK, s.linkViews()[i])
 	}))
 	// A pairing that ended (denied, expired, refused) asked of B again: by the name given (as),
 	// else the one it asked by.

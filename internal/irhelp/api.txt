@@ -202,6 +202,8 @@ GET internal/github/pull/{owner}/{repo}/{number} - -> GitHubPull  a pull request
 # apps (admin)
 GET internal/me - -> Me  the caller: app, login, host, web, guest
 PUT internal/me/profile {name?, avatar?, removeAvatar?} -> EndpointInfo  own name, avatar (base64); the host's too: unset it is Iridium
+GET internal/shared - -> Shared[]  what each Iridium linked here (connected) shares with this one: its folder groups shared, the channels in them; one that shares nothing is not listed; a person only  view=name,groups.name,sessions.name
+GET internal/shared/{app}/{id}?before - -> SharedPage  a page of channel id of Iridium app (an app here), read only, before message number before (none: the newest); one not shared: 422 no_such_session; a person only
 GET internal/link/sessions - -> WebSocket  an Iridium linked serves the sessions it runs for this one (members of channels here, agent link): this one's calls of them, what happens in them; another Iridium's own TOKEN only
 PUT internal/me/device {device} -> {device}  own device: computer|laptop|phone|none
 PUT internal/apps/{id}/profile {name?, avatar?, removeAvatar?} -> EndpointInfo  an app's name, avatar; not a guest (a computer's: its owner too)
@@ -230,7 +232,7 @@ PUT internal/apps/ir_web/logins/{login}/authenticator {code} -> {ok}  bind it wi
 DELETE internal/apps/ir_web/logins/{login}/authenticator - -> {ok}  remove it; it or a person not a guest
 GET internal/needs - -> Needs  waiting for a person; person only  view=pending.id,pending.kind,pending.name
 GET internal/needs/{id}?wait - -> NeedState  how a need went; wait up to 60 s
-POST internal/needs/{id} {allow, value?, forSession?, offered?, guest?, channels?} -> NeedReply  allow or deny; person only (a guest: a new computer's pairing, its own then)
+POST internal/needs/{id} {allow, value?, forSession?, offered?, groups?, guest?, channels?} -> NeedReply  allow or deny; person only (a guest: a new computer's pairing, its own then)
 POST internal/pair {name, type?, os?, arch?, program?, agents?, shell?, noShell?, agentShell?, home?, machineId?} -> {code, request}  ask to pair, by a name no app here has (taken: 409 name_taken at once, nothing asked: ask by another)
 POST internal/pair/back {token} -> {ok}  another Iridium, allowed here with something offered to it in turn, hands over the TOKEN this one links back to it with; that Iridium's own TOKEN only
 GET internal/pair/{request} - -> {status, token?}  pairing outcome; token given once
@@ -249,7 +251,8 @@ DELETE internal/public - -> PublicState  turn it off: origin cleared; the Cloudf
 POST internal/public/local - -> LocalWindow  this machine's window with the public address on: a one-time local link (2 minutes, once) and the cookie; the host's own ir, person only
 POST internal/public/tunnel - -> {ok}  start or stop the tunnel to match what ir public set up; the host's own ir
 GET internal/serverlinks - -> ServerLink[]  the Links out: this Iridium dialed out to another (B), an app there, its agents offered as logins of that app (docs/link.md); each one's state (connected, its pairing and code), never its TOKEN; a person only  view=id,name,url,connected,pairing,code
-POST internal/serverlinks {url, offered, name?, as?, token?} -> ServerLink  link to B: url its address; offered [{login, agent, cwd?}]: each a login of the app at B, answered here by a session of that kind of agent (never a role) in a channel kept for each of B's channels it is named in. No token: it pairs at B as `as` (default this Iridium's name): the code in the list is the one a person at B sees and allows, once, the logins with it. token: the TOKEN of an app made at B by hand (each login approved there once); a person only
+POST internal/serverlinks {url, offered, groups?, name?, as?, token?} -> ServerLink  link to B: url its address; offered [{login, agent, cwd?}]: each a login of the app at B, answered here by a session of that kind of agent (never a role) in a channel kept for each of B's channels it is named in; groups: the folder groups shared with B (read only; none at first). No token: it pairs at B as `as` (default this Iridium's name): the code in the list is the one a person at B sees and allows, once, the logins with it. token: the TOKEN of an app made at B by hand (each login approved there once); a person only
+PATCH internal/serverlinks/{id} {groups?} -> ServerLink  what a link shares with B: groups, the folder groups whose channels B may list and read, read only (none: nothing); a person only
 POST internal/serverlinks/{id}/pair {as?} -> {ok}  ask B to pair again, one whose pairing ended (denied, expired, refused; refusal name_taken: as is another's there): a new code, by the name as if given; a person only
 DELETE internal/serverlinks/{id} - -> {ok}  stop and forget one, its TOKEN with it, and B's app here (B's link back ends) unless another link is B's; the channels it made here stay; a person only
 GET internal/update - -> UpdateState  versions and update progress  view=current,latest,available,phase,error

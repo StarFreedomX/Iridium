@@ -11,11 +11,11 @@
 // a line that makes one. Changed is saved at once.
 import { Dialog } from "@base-ui/react/dialog";
 import { useQueryClient } from "@tanstack/react-query";
-import { ChevronLeft, FolderOpen, Link2, PencilLine, Plus, RefreshCw, Server, Trash2, Share2 } from "lucide-react";
+import { ChevronLeft, FolderOpen, Hash, Link2, PencilLine, Plus, RefreshCw, Server, Trash2, Share2 } from "lucide-react";
 import { createContext, useContext, useEffect, useLayoutEffect, useState, type ReactNode } from "react";
 import { useWindowBack } from "./file-window";
 import { api } from "./api/client";
-import type { Agent, App, Computer, ExecAgent, Joined, Login, Need, PendingInvite, Role, ServerLink } from "./api/types.gen";
+import type { Agent, App, Computer, ExecAgent, Joined, Login, Need, PendingInvite, Role, ServerLink, Session } from "./api/types.gen";
 import { AddComputer, joinCodeAhead, clock, ofWeb, OpenFolder, PasskeyList, passkeysQ, Rename, usePasskeys, revoke, setOwner, systems, useFacePick, useGrant } from "./apps";
 import { MainKey, SecondKey } from "./card";
 import { ConfirmCard, ConfirmIcon, confirmName, confirmTitle } from "./confirms";
@@ -46,9 +46,10 @@ import { type ManageTab } from "./route";
 import { showSecret, useSecret } from "./secrets";
 import { useConfirms } from "./store";
 import { errText, nameError, toast } from "./toast";
-import { agentName, AGENTS, ago, Avatar, AvatarKey, cn, CopyKey, FaceChangeOver, fine, IconKey, Logo, PeerFace, ServerFace, SureKey, Switch, Tip } from "./ui";
+import { agentName, AGENTS, ago, Avatar, AvatarKey, cn, CopyKey, FaceChangeOver, fine, IconKey, Logo, PeerFace, ServerFace, SureKey, Switch, Tip, titleOf } from "./ui";
 import { useQuery } from "./api/query";
-import { BotWarning, FolderPicker, GuestField, GuestLines, NOTHING, sendable, useGuest, type Given } from "./guest";
+import { BotWarning, FolderPicker, GroupPicker, GuestField, GuestLines, NOTHING, sendable, useGuest, type Given } from "./guest";
+import { inGroup, pageAhead, SharedWindow, sharedAhead, useReading, useShared } from "./shared";
 import { Row as ListRow } from "./sidebar";
 
 /** Where a secret made here (an invite's link) shows. */
@@ -171,10 +172,10 @@ export function ManagePage({ tab }: { tab: ManageTab }) {
       {manages && (
         <Group title={t("manage.apps")}>
           {links.map((l) => (
-            <Row key={l.id} id={`k:${l.id}`} face={<PeerFace src={peerOf(l, data?.apps)?.avatar} size={FACE} />} name={l.name} line={<LinkState l={l} />} on={lit === `k:${l.id}`} onClick={() => choose(`k:${l.id}`)} />
+            <Row key={l.id} id={`k:${l.id}`} face={<PeerFace src={peerOf(l, data?.apps)?.avatar} size={FACE} />} name={l.name} line={<LinkState l={l} />} on={lit === `k:${l.id}`} onClick={() => choose(`k:${l.id}`)} extra={ahead(sharedAhead)} />
           ))}
           {peers.map((a) => (
-            <Row key={a.id} id={`p:${a.id}`} face={<PeerFace src={a.avatar} size={FACE} />} name={a.name} line={<Seen online={a.online} at={a.lastSeenAt || a.createdAt || 0} />} on={lit === `p:${a.id}`} onClick={() => choose(`p:${a.id}`)} />
+            <Row key={a.id} id={`p:${a.id}`} face={<PeerFace src={a.avatar} size={FACE} />} name={a.name} line={<Seen online={a.online} at={a.lastSeenAt || a.createdAt || 0} />} on={lit === `p:${a.id}`} onClick={() => choose(`p:${a.id}`)} extra={ahead(sharedAhead)} />
           ))}
           <AddRow id={NEW_LINK} label={t("manage.new")} on={at === NEW_LINK} onClick={() => choose(NEW_LINK)} />
         </Group>
@@ -327,8 +328,8 @@ function AgentFace({ a, size }: { a: Agent; size: number }) {
 /** A row of a list here: the sidebar's session row (sidebar.tsx Row; kumo, 2026-12-02), its face,
  *  its name, one faint line under it (its state); chosen, raised as the sidebar's open row, and
  *  the one under the pointer beside it a card of its own. line undefined: one line (a group's +). */
-function Row({ id, face, name, line, on, onClick, faint }: { id: string; face: ReactNode; name: ReactNode; line?: ReactNode; on: boolean; onClick: () => void; faint?: boolean }) {
-  return <ListRow depth={0} bare flip={`manage:${id}`} face icon={face} label={<span className={cn("min-w-0 truncate", faint && "text-ink-3")}>{name}</span>} sub={line === undefined ? undefined : <Line>{line}</Line>} selected={on} onClick={onClick} />;
+function Row({ id, face, name, line, on, onClick, faint, extra }: { id: string; face: ReactNode; name: ReactNode; line?: ReactNode; on: boolean; onClick: () => void; faint?: boolean; extra?: Record<string, unknown> }) {
+  return <ListRow depth={0} bare flip={`manage:${id}`} face icon={face} label={<span className={cn("min-w-0 truncate", faint && "text-ink-3")}>{name}</span>} sub={line === undefined ? undefined : <Line>{line}</Line>} selected={on} onClick={onClick} extra={extra} />;
 }
 
 /** A row's faint line: its parts spaced, never "·"; its height kept with nothing in it. */
@@ -411,11 +412,11 @@ function PairDetail({ c }: { c: Need }) {
   // Another Iridium that said where it is: allowed, this one links back to it (docs/link.md
   // "双向"), offering the kinds of agent chosen here; none chosen, linked all the same.
   const back = m?.type === "iridium" && !!m.back;
-  const { chosen, rows: offerRows } = useOffers();
+  const { chosen, groups, rows: offerRows, picker } = useOffers();
   const answer = async (allow: boolean) => {
     setBusy(allow ? "allow" : "deny");
     try {
-      const r = await api.answerConfirm(c.id, allow, allow && back ? { offered: chosen } : undefined);
+      const r = await api.answerConfirm(c.id, allow, allow && back ? { offered: chosen, groups } : undefined);
       if (r.state === "failed") toast(t("err.confirm"), { error: true, description: r.error });
       else toast(allow ? t("confirm.pairDone", { name: r.name ?? c.name ?? "" }) : t("toast.denied"));
     } catch (e) {
@@ -452,6 +453,7 @@ function PairDetail({ c }: { c: Need }) {
       {back && (
         <Block title={t("manage.shared")}>
           <div className="px-2">{offerRows}</div>
+          {picker}
         </Block>
       )}
       <div className="flex justify-end gap-2 pt-3">
@@ -931,7 +933,7 @@ function NewLink({ done }: { done: (row?: string) => void }) {
   const qc = useQueryClient();
   const [url, setUrl] = useState("");
   const [busy, setBusy] = useState(false);
-  const { chosen, rows: offerRows } = useOffers();
+  const { chosen, groups, rows: offerRows, picker } = useOffers();
   // What that Iridium is called here; none, its own name once paired.
   const named = useLinkName(t("link.ownName"), FIELD_BOX);
   // What this one asks by there; none, its own name (taken there: changed on its page, 重试).
@@ -942,7 +944,7 @@ function NewLink({ done }: { done: (row?: string) => void }) {
     if (!ready) return;
     setBusy(true);
     try {
-      const l = await api.newLink({ url: address(url), offered: chosen, ...(named.name ? { name: named.name } : {}), ...(as.trim() ? { as: as.trim() } : {}) });
+      const l = await api.newLink({ url: address(url), offered: chosen, groups, ...(named.name ? { name: named.name } : {}), ...(as.trim() ? { as: as.trim() } : {}) });
       await qc.invalidateQueries({ queryKey: ["apps"] });
       done(`k:${l.id}`);
     } catch (e) {
@@ -971,6 +973,7 @@ function NewLink({ done }: { done: (row?: string) => void }) {
       </Block>
       <Block title={t("manage.shared")}>
         <div className="px-2">{offerRows}</div>
+        {picker}
       </Block>
       <div className="flex justify-end gap-2 pt-3">
         <SecondKey onClick={() => done()}>{t("me.cancel")}</SecondKey>
@@ -1021,7 +1024,7 @@ function LinkState({ l }: { l: ServerLink }) {
 /** A Link out to another Iridium: its address; while it pairs, the code to read to who allows it
  *  there, and once that ended without a TOKEN, 重试; the agents offered there, each as its login
  *  stands there; its removal at the foot (the channels kept here stay). */
-function LinkDetail({ l, peer, theirs }: { l: ServerLink; peer?: App; theirs: Login[] }) {
+export function LinkDetail({ l, peer, theirs }: { l: ServerLink; peer?: App; theirs: Login[] }) {
   const qc = useQueryClient();
   // The name it asks by there, changed before it asks again (taken there, say).
   const [as, setAs] = useState(l.as ?? "");
@@ -1037,6 +1040,20 @@ function LinkDetail({ l, peer, theirs }: { l: ServerLink; peer?: App; theirs: Lo
     );
   const ended = !!l.pairing && l.pairing !== "pending" && l.pairing !== "asking";
   const [shared, setShared] = useState(false);
+  // The folder groups shared there (docs/link.md "共享"), changed at once: drawn as picked, put
+  // back if refused; changed elsewhere (another page), taken as the list says.
+  const said = (l.groups ?? []).join(",");
+  const [seen, setSeen] = useState(said);
+  const [groups, setGroups] = useState<number[]>(l.groups ?? []);
+  if (said !== seen) (setSeen(said), setGroups(l.groups ?? []));
+  const putGroups = (gs: number[]) => {
+    const before = groups;
+    setGroups(gs);
+    void api.patchLink(l.id, { groups: gs }).then(
+      (v) => (setGroups(v.groups ?? gs), void qc.invalidateQueries({ queryKey: ["apps"] })),
+      (e) => (setGroups(before), toast(t("guest.failed"), { error: true, description: errText(e) })),
+    );
+  };
   const offered = l.offered ?? [];
   // A kind of agent shared by its name, not its login's letters.
   const kinds = new Map<Agent, typeof offered>();
@@ -1092,32 +1109,72 @@ function LinkDetail({ l, peer, theirs }: { l: ServerLink; peer?: App; theirs: Lo
           })}
         </Block>
       )}
+      {/* What it shares with this one (docs/link.md "共享"): its folder groups, each a block of
+          its channels, read only. */}
+      <SharedFrom app={l.app} peer={peer?.name ?? l.name} face={peer?.avatar} />
       {/* What this Iridium shares there, folded away under 共享: the kinds of agent (never a role:
-          kumo, 2026-12-06), each as its login stands there. */}
-      {offered.length > 0 && (
-        <Block>
-          {/* Its own key, after a folder's of the sidebar in this alone (kumo, 2026-12-05): a small
-              mark and the word, shut or open by the mark (its dots filled, the word in full ink);
-              no chevron, no line under it. */}
-          <button type="button" aria-expanded={shared} onClick={() => setShared(!shared)} className="no-ring flex h-8 items-center gap-2 self-start rounded-md px-2 text-sm pointer-coarse:h-10">
-            <Share2 size={14} className={cn("transition-colors duration-(--dur-2)", shared ? "fill-current text-ink" : "text-ink-3")} />
-            <span className={cn("transition-colors duration-(--dur-2)", shared ? "text-ink" : "text-ink-3")}>{t("manage.shared")}</span>
-          </button>
-          <Unfold open={shared}>
-            {[...kinds].map(([agent, os]) => {
-              // One row a kind (docs/node.md: what is offered is kinds of agent): logins of before
-              // under other names (a role's, kumo 2026-12-07: Claude twice, Fable with Claude's
-              // mark) folded into their kind's. Said only when not yet usable there.
-              const pending = os.some((o) => o.state === "pending");
-              const other = os.find((o) => o.state && o.state !== "ok" && o.state !== "pending")?.state;
-              return <ItemRow key={agent} id={`${l.id}/${agent}`} face={<AgentFace a={agent} size={FACE} />} name={<span className="truncate">{agentName(agent)}</span>} line={pending ? t("apps.pending") : other} />;
-            })}
-          </Unfold>
-        </Block>
-      )}
+          kumo, 2026-12-06), each as its login stands there; under them the folder groups (none
+          at first). */}
+      <Block>
+        {/* Its own key, after a folder's of the sidebar in this alone (kumo, 2026-12-05): a small
+            mark and the word, shut or open by the mark (its dots filled, the word in full ink);
+            no chevron, no line under it. */}
+        <button type="button" aria-expanded={shared} onClick={() => setShared(!shared)} className="no-ring flex h-8 items-center gap-2 self-start rounded-md px-2 text-sm pointer-coarse:h-10">
+          <Share2 size={14} className={cn("transition-colors duration-(--dur-2)", shared ? "fill-current text-ink" : "text-ink-3")} />
+          <span className={cn("transition-colors duration-(--dur-2)", shared ? "text-ink" : "text-ink-3")}>{t("manage.shared")}</span>
+        </button>
+        <Unfold open={shared}>
+          {[...kinds].map(([agent, os]) => {
+            // One row a kind (docs/node.md: what is offered is kinds of agent): logins of before
+            // under other names (a role's, kumo 2026-12-07: Claude twice, Fable with Claude's
+            // mark) folded into their kind's. Said only when not yet usable there.
+            const pending = os.some((o) => o.state === "pending");
+            const other = os.find((o) => o.state && o.state !== "ok" && o.state !== "pending")?.state;
+            return <ItemRow key={agent} id={`${l.id}/${agent}`} face={<AgentFace a={agent} size={FACE} />} name={<span className="truncate">{agentName(agent)}</span>} line={pending ? t("apps.pending") : other} />;
+          })}
+          <GroupPicker picked={groups} set={putGroups} />
+        </Unfold>
+      </Block>
       <SureFoot label={t("apps.delete")} sure={t("term.revokeSure")} run={remove} />
     </div>
   );
+}
+
+/** What another Iridium (app, an app here) shares with this one over a Link (docs/link.md
+ *  "共享"): a block a folder group, titled by its name, its channels in it; one pressed opens its
+ *  messages, read only, in a window over this one (shared.tsx). Nothing shared, nothing drawn. */
+function SharedFrom({ app, peer, face }: { app?: string; peer: string; face?: string }) {
+  const sh = useShared(app);
+  const reading = useReading();
+  if (!sh || !app) return null;
+  return (
+    <>
+      {sh.groups.map((g) => {
+        const rows = inGroup(sh, g.id);
+        return (
+          <Block key={g.id} title={g.name}>
+            {rows.length ? rows.map((s) => <SharedRow key={s.id} app={app} s={s} open={() => reading.open({ app, peer, face, id: s.id, name: titleOf(s) })} />) : <p className="m-0 flex h-9 items-center px-2 text-sm text-ink-3">{t("shared.none")}</p>}
+          </Block>
+        );
+      })}
+      <SharedWindow at={reading.at} shut={reading.shut} />
+    </>
+  );
+}
+
+/** A channel shared here: its agent's mark (none: a channel's), its name, when it last changed;
+ *  its newest page fetched as it is drawn (idle), pointed at and pressed. */
+function SharedRow({ app, s, open }: { app: string; s: Session; open: () => void }) {
+  const kind = (s.agents?.[0]?.agent || s.agent || undefined) as Agent | undefined;
+  const get = useAhead(() => void pageAhead(app, s.id), [app, s.id]);
+  const face = kind ? (
+    <AgentFace a={kind} size={FACE} />
+  ) : (
+    <Disc>
+      <Hash size={16} />
+    </Disc>
+  );
+  return <ItemRow id={`shared/${app}/${s.id}`} face={face} name={<span className="truncate">{titleOf(s)}</span>} line={ago(s.updatedAt)} onClick={open} extra={get} />;
 }
 
 /** One line to copy: its name and copy key, the text under it on one line (sideways when long),
@@ -1194,6 +1251,7 @@ export function AppDetail({ a, logins }: { a: App; logins: Login[] }) {
         </Block>
       )}
       <AppToken a={a} />
+      {a.type === "iridium" && <SharedFrom app={a.id} peer={a.name} face={a.avatar} />}
       {/* One login: the app is one bot, its face and name the head's (kumo, 2026-12-02). Several
           (an app that brought them): each a row, its face changed by pressing it, removed by its
           trash key. */}

@@ -2,7 +2,8 @@
 // a row checked as pressed (kumo, 2026-12-05: a check, not a switch), none at first. No role is
 // offered (kumo, 2026-12-06: a role is a card to start sessions from, nobody). The same rows where a Link
 // is made (manage.tsx NewLink) and where another Iridium's asking is allowed, which links back
-// (manage.tsx PairDetail, confirms.tsx PairCard). The other Iridium's name there too (useLinkName).
+// (manage.tsx PairDetail, confirms.tsx PairCard), and with them the folder groups shared (the
+// guest's picker, none at first; docs/link.md "共享"). The other Iridium's name there too (useLinkName).
 import { useState } from "react";
 import type { Agent, ServerLinkOffer } from "./api/types.gen";
 import { useAgents } from "./data";
@@ -11,6 +12,7 @@ import { Unfold } from "./rows";
 import { badName } from "./toast";
 import { Check } from "lucide-react";
 import { agentName, cn, Logo } from "./ui";
+import { GroupPicker } from "./guest";
 
 /** What the other Iridium of a Link is called here, typed as the Link is made or another
  *  Iridium's asking is allowed (docs/link.md "名字"): none typed, hint (what it is called then).
@@ -48,8 +50,10 @@ export function useLinkName(hint: string, box: string) {
   return { name: name.trim(), input, said, refused };
 }
 
-/** The kinds of agent here that may be offered, those chosen as a Link's offers, and the rows. */
+/** The kinds of agent here that may be offered, those chosen as a Link's offers, and their rows;
+ *  the folder groups chosen to share, and their picker (a field's line of its own). */
 export function useOffers() {
+  const [groups, setGroups] = useState<number[]>([]);
   const kinds = (useAgents().data ?? []).filter((x) => !x.missing).map((x) => x.agent);
   const [on, setOn] = useState<Agent[]>([]);
   const flip = (a: Agent) => setOn((v) => (v.includes(a) ? v.filter((x) => x !== a) : [...v, a]));
@@ -70,5 +74,6 @@ export function useOffers() {
       })}
     </div>
   );
-  return { chosen, rows };
+  const picker = <GroupPicker picked={groups} set={setGroups} />;
+  return { chosen, groups, rows, picker };
 }

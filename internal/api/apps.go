@@ -489,6 +489,8 @@ type NeedAnswer struct {
 	// what this Iridium offers there in turn (docs/link.md "双向"); none: nothing offered, linked
 	// back all the same.
 	Offered []ServerLinkOffer `json:"offered,omitempty"`
+	// Groups: the same Iridium's: the folder groups shared there in turn (ServerLink.Groups).
+	Groups []int64 `json:"groups,omitempty"`
 	// Guest, Channels: invite, the login it makes (Guest not said: a guest, with Need.Channels).
 	Guest    *bool    `json:"guest,omitempty"`
 	Channels []string `json:"channels,omitempty"`

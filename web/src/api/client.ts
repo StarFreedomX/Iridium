@@ -58,7 +58,7 @@ import type {
 } from "./types.gen";
 import type { AuthenticatorCode, AuthenticatorSetup, BindPasskey, Device, Devices, PasskeyCeremony, Passkeys, PasskeyDevice, ShellOutput, ShellRun, ShellStarted } from "./types.gen";
 import type { Agent, AgentQuota, Quota, QuotaRefresh, SecretInfo, Secrets, SetSecret, Usage } from "./types.gen";
-import type { JoinCode, NewServerLink, ServerLink } from "./types.gen";
+import type { JoinCode, NewServerLink, ServerLink, ServerLinkPatch, Shared, SharedPage } from "./types.gen";
 import type { NewTerm, Term, TermScreen } from "./types.gen";
 import type { AgentChoices, Block, ChannelMembers, ChannelReads, Injection, ReadsDone, MemberPatch, NewMember } from "./types.gen";
 import type { Favorites, FavoritesPatch, MemberCard, Memory, Profile as Card, ProfilePatch, Recall, RecallHit, Self } from "./types.gen";
@@ -565,6 +565,13 @@ export const api = {
    *  name as (none: the one it asked by). */
   pairLink: (id: string, as?: string) => write<{ ok: boolean }>("POST", `/v1/internal/serverlinks/${enc(id)}/pair`, as ? { as } : {}),
   removeLink: (id: string) => write<{ ok: boolean }>("DELETE", `/v1/internal/serverlinks/${enc(id)}`),
+  /** PATCH …/serverlinks/{id}: what a Link shares there (its folder groups). */
+  patchLink: (id: string, p: ServerLinkPatch) => write<ServerLink>("PATCH", `/v1/internal/serverlinks/${enc(id)}`, p),
+  /** GET /v1/internal/shared: what each Iridium linked here shares with this one (docs/link.md "共享"). */
+  shared: () => get<Shared[]>("/v1/internal/shared"),
+  /** GET /v1/internal/shared/{app}/{id}: a page of a channel another Iridium shares, read only,
+   *  before message before (none: the newest). */
+  sharedPage: (app: string, id: string, before?: number) => get<SharedPage>(`/v1/internal/shared/${enc(app)}/${enc(id)}${before ? `?before=${before}` : ""}`),
   /** POST /v1/internal/apps/{id}/token: a new TOKEN, once; the old one void. */
   renewAppToken: (id: string) => write<AppToken>("POST", `/v1/internal/apps/${enc(id)}/token`),
   revoke: (id: string) => write<{ ok: boolean }>("DELETE", `/v1/internal/apps/${enc(id)}`),

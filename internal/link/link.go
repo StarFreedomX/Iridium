@@ -242,13 +242,34 @@ func (m *Manager) Tokens() map[string]string {
 	return out
 }
 
+// Get is link id as kept now (its TOKEN with it: never given out).
+func (m *Manager) Get(id string) (Link, bool) { return m.get(id) }
+
+// SetGroups makes gs (CheckGroups') the folder groups link id shares with B.
+func (m *Manager) SetGroups(id string, gs []int64) error {
+	var err error
+	if !m.change(id, false, func(l *Link) {
+		was := l.Groups
+		l.Groups = slices.Clone(gs)
+		if err = save(m.path, m.links); err != nil {
+			l.Groups = was
+		}
+	}) {
+		return ErrNoLink
+	}
+	if err == nil {
+		m.changed()
+	}
+	return err
+}
+
 // get is link id as kept now.
 func (m *Manager) get(id string) (Link, bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	for _, l := range m.links {
 		if l.ID == id {
-			l.Offered = slices.Clone(l.Offered)
+			l.Offered, l.Groups = slices.Clone(l.Offered), slices.Clone(l.Groups)
 			return l, true
 		}
 	}

@@ -70,6 +70,9 @@ type Link struct {
 	// Named: Name was given as the link was made (what B is called here), not B's host: pairing
 	// keeps it.
 	Named bool `json:"named,omitempty"`
+	// Groups: the folder groups shared with B (docs/link.md "共享"): B may list the channels in
+	// them and read them, nothing more; none at first. Held to here (the server's linkPeer).
+	Groups []int64 `json:"groups,omitempty"`
 }
 
 // View is a link as a route gives it: never its TOKEN. OfferState, an offer and how its login
@@ -127,7 +130,26 @@ func Check(n NewLink) (Link, error) {
 	if !named {
 		name = u.Hostname()
 	}
-	return Link{ID: newID(), Name: name, Named: named, URL: u.String(), Token: tok, As: strings.TrimSpace(n.As), Offered: offered}, nil
+	groups, err := CheckGroups(n.Groups)
+	if err != nil {
+		return Link{}, err
+	}
+	return Link{ID: newID(), Name: name, Named: named, URL: u.String(), Token: tok, As: strings.TrimSpace(n.As), Offered: offered, Groups: groups}, nil
+}
+
+// CheckGroups are folder groups gs as a link keeps them: each once, in order. Whether each is
+// there is the caller's to check.
+func CheckGroups(gs []int64) ([]int64, error) {
+	var out []int64
+	for _, g := range gs {
+		if g <= 0 {
+			return nil, bad("groups: %d is no folder group", g)
+		}
+		if !slices.Contains(out, g) {
+			out = append(out, g)
+		}
+	}
+	return out, nil
 }
 
 // ValidLogin: id may be a login's ID at B (as B's own check).
@@ -210,7 +232,7 @@ func save(path string, ls []Link) error {
 func (l Link) view() View {
 	// Offered is a list where nothing is offered too: never null to a page (v0.2.98: a link with
 	// none drew its page blank).
-	v := View{ID: l.ID, Name: l.Name, URL: l.URL, App: l.App, As: l.As, Offered: []OfferState{}}
+	v := View{ID: l.ID, Name: l.Name, URL: l.URL, App: l.App, As: l.As, Offered: []OfferState{}, Groups: append([]int64{}, l.Groups...)}
 	if l.Token == "" {
 		v.Pairing = "asking"
 		if p := l.Pair; p != nil {
@@ -225,6 +247,9 @@ func (l Link) view() View {
 	}
 	return v
 }
+
+// Shares: l shares folder group g with B.
+func (l Link) Shares(g int64) bool { return g != 0 && slices.Contains(l.Groups, g) }
 
 // offer is l's offer of login, if any.
 func (l Link) offer(login string) (Offer, bool) {

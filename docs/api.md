@@ -363,6 +363,16 @@ agent 在频道里（`docs/channels.md`）。`{id}` 是频道的 ID；给会话�
 | `POST /v1/internal/pair/back` | `{token}` → `{ok}` | 另一个 Iridium（类型 `iridium` 的应用，用它自己的 TOKEN）把“这台连回去用的 TOKEN”交过来：这台建好回连的连接（`link.md`“双向”）。没有欠它回连 422 `no_link_back`；别的调用者 403 |
 | `PUT /v1/internal/me/logins/{login}/avatar` | 图片或 `{avatar}` → `{ok}` | 应用用自己的 TOKEN 给自己的一个登录头像；不是应用 403，没有这个登录 422 `no_such_login` |
 
+### Link 共享的文件夹组（`docs/link.md`“共享”）
+
+| 请求 | 正文 → 回答 | 说明 |
+|---|---|---|
+| `PATCH /v1/internal/serverlinks/{id}` | `ServerLinkPatch {groups?}` → `ServerLink` | 改这条 Link 共享给对方的文件夹组（`[]` 是不共享）；没有的组 400，没有这条 Link 422 `no_such_link`。建 Link（`POST …/serverlinks`）、允许对方的配对（`POST …/needs/{id}`）时也可带 `groups` |
+| `GET /v1/internal/shared` | → `Shared[]` | 连着的每个 Iridium 共享给这台的：组（`id`、`name`）和组里的频道（只有名字、种类、时间，不带目录）。什么都没共享的不列 |
+| `GET /v1/internal/shared/{app}/{id}?before=<号>` | → `SharedPage` | 那个 Iridium（这里的应用 ID）共享的一个频道的一页消息，只读：人和 agent 说的话，从旧到新，`more` 是还有更早的。不在共享的组里的和没有的一样：422 `no_such_session`；不是连着的 Iridium 422 `no_such_app` |
+
+都只给人（主机、非访客的网页登录），agent 的 `ir` 不行。
+
 旧应用申请里的 `wants` 照收不用。申请里报的 agent 不收（kumo，2026-12-04）。`machineId` 和主机的一样，需要里的 `pair.onHost` 为真；`home` 还和 Iridium 的家目录一样时 `pair.hostHome` 也为真（多半是同一个系统用户，能读 Iridium 的库和密钥）。两者都按申请方自己说的，不是证明；申请里带的这两项不算。已配对的电脑同样带 `onHost`、`hostHome`（按它 hello 说的），别的应用不知道。每次允许都是一个新应用，名字就是申请时的名字：没有按名字更新旧应用（以前的 `app_update`），允许时也不改名（kumo，2026-12-06）。
 
 ## 身份
@@ -403,7 +413,7 @@ agent 在频道里（`docs/channels.md`）。`{id}` 是频道的 ID；给会话�
 | 请求 | 正文 → 回答 | 说明 |
 |---|---|---|
 | `GET /v1/internal/needs` | → `Needs` | 按调用方过滤（见上）；agent 的 `ir` 403。hub 键 `needs` 每条流也按它的调用方过滤 |
-| `POST /v1/internal/needs/{id}` | `NeedAnswer` → `NeedReply` | 允许或拒绝。只有能批的：主机上的人，或非访客的网页登录本人；agent 的 `ir` 一律 403。`name`：配对时改名；`value`、`forSession`：凭据用 |
+| `POST /v1/internal/needs/{id}` | `NeedAnswer` → `NeedReply` | 允许或拒绝。只有能批的：主机上的人，或非访客的网页登录本人；agent 的 `ir` 一律 403。`name`：配对时改名；`value`、`forSession`：凭据用；`offered`、`groups`：另一个 Iridium 配对时，回连提供的 agent 和共享的文件夹组 |
 | `GET /v1/internal/needs/{id}?wait=<秒>` | → `NeedState` | 结果，从不带秘密 |
 
 agent 调 `ir invite`、`ir secret set` 时秘密不进它的对话：变成一条需要，允许后链接只给点允许的那一处，agent 只拿到结果。
