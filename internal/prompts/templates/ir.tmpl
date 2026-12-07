@@ -10,7 +10,7 @@ Files: POST internal/links path=<path>, then embed ![caption](ir:<id>); a self-c
 {{- end}}
 Other machines: ir sh <machine>[:dir] -- <cmd>; ir cp <from> <to>.
 {{- if .Auto}}
-Auto mode denies a step you need: POST internal/sessions/{{.Session}}/approval reason='<why>', then run the step again.
+Auto mode denies a step you need: don't stop to explain; have the person confirm it: POST internal/sessions/{{.Session}}/confirm reason='<why>', then run the step again; they decide on its card. A step a person stopped is not this: stop.
 {{- end}}
 </ir>
 {{- end}}

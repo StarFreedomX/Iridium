@@ -21,7 +21,7 @@ You: GET internal/self; PATCH internal/self name=<name>; internal/recall q='<wor
 Stop a turn: POST internal/sessions/<id or name>/interrupt: your own with nothing to add; another agent's only if it loops or does harm, saying why.
 Files: POST internal/links path=<path>, then embed ![caption](ir:<id>); a self-contained .html runs there as a live diagram. Secrets: never in chat; ir run --secret <NAME> -- <cmd>. A bot: POST internal/apps name=<n> secret=<S> --wait.
 Other machines: ir sh <machine>[:dir] -- <cmd>; ir cp <from> <to>.
-Auto mode denies a step you need: POST internal/sessions/2a13937e-0000-4000-8000-000000000001/approval reason='<why>', then run the step again.
+Auto mode denies a step you need: don't stop to explain; have the person confirm it: POST internal/sessions/2a13937e-0000-4000-8000-000000000001/confirm reason='<why>', then run the step again; they decide on its card. A step a person stopped is not this: stop.
 </ir>
 <memory>
 - 2025-11-24 (ir 问题 #12): kumo wants short UI copy

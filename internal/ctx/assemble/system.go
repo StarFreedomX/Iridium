@@ -8,8 +8,9 @@ import (
 )
 
 // SystemMax is the most characters a system prompt has (docs/inputs.md): past it, the oldest
-// memories give way first, then the role's words.
-const SystemMax = 3000
+// memories give way first, then the role's words. 3100, was 3000 till the <ir> line on a step
+// auto mode denies grew by a hundred (2026-12-07): the memories keep the room they had.
+const SystemMax = 3100
 
 // Self is what a hosted agent's system prompt is made of (docs/inputs.md "三种话"): who it is,
 // where its driver runs, what it has, its role's words and what it chose to remember.

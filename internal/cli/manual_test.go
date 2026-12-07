@@ -29,7 +29,7 @@ func TestManualWait(t *testing.T) {
 	}
 	sid := agentOf(t, ch)
 	prompt, err := os.ReadFile(filepath.Join(cfg.StatePath(), "hold", sid, "system-prompt.md"))
-	if err != nil || !strings.Contains(string(prompt), "internal/sessions/"+sid+"/approval") {
+	if err != nil || !strings.Contains(string(prompt), "internal/sessions/"+sid+"/confirm") {
 		t.Errorf("system prompt %q %v", prompt, err)
 	}
 	t.Setenv("IRIDIUM_SESSION", sid)

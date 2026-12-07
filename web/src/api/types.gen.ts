@@ -693,7 +693,7 @@ export interface ManualAsk {
   steps?: number /* int */;
 }
 /**
- * ApprovalAsk is POST internal/sessions/{id}/approval: Claude, a step its auto mode denied, is
+ * ApprovalAsk is POST internal/sessions/{id}/confirm: Claude, a step its auto mode denied, is
  * put in manual mode for that step alone, Reason shown with it to the person asked.
  */
 export interface ApprovalAsk {
@@ -801,7 +801,7 @@ export interface DraftTool {
  * 2026-12-01): what the desktop app pops up, one at a time, in the corner where the system's
  * notifications are, and a page lists. Kind says what it is and how it is answered:
  *   - "step": a session's agent asks to run a step (Ask, kind permission: in manual mode, or the
- *     one step of POST internal/sessions/<id>/approval, its reason in Ask.Description), or to be
+ *     one step of POST internal/sessions/<id>/confirm, its reason in Ask.Description), or to be
  *     put in manual mode (Ask kind manual, the route kept one version). Answered as the session's
  *     ask is, by its card (POST internal/button {id: Ask.Card.id, option}).
  * Later kinds (an agent asking to use another person's computer, or credential) are what a
