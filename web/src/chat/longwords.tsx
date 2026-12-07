@@ -1,8 +1,8 @@
-// Words between agents, long (kumo, 2026-11-15: 给人的话不折，agent 之间的话、子代理交回的结果
-// 折起): their first lines, fading out at the foot, and a quiet line under them, 还有 N 行, as the
-// sidebar's 还有 N 个; pressed, the rest opens in place, its height gliding, and 收起 folds it
-// again. Only the words fold: the head over them stays. Any message folds the same way by hand
-// (its menu's 折叠), and old ones read already of themselves (kumo, 2026-11-21: foldstate.ts).
+// Long words folded: their first lines, fading out at the foot, and a quiet line under them,
+// 还有 N 行, as the sidebar's 还有 N 个; pressed, the rest opens in place, its height gliding, and
+// 收起 folds it again. Only the words fold: the head over them stays. A subagent's result and a
+// long tool result fold of themselves; a channel's message only by hand, its menu's 折叠 (kumo,
+// 2026-12-07: 去掉自动折叠; foldstate.ts).
 import { Ellipsis } from "lucide-react";
 import { useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { flushSync } from "react-dom";
@@ -27,7 +27,7 @@ type Prev = { h: number; mine: boolean; el: HTMLElement | null };
 
 /** fold: these are words that fold when long; lines: how many lines their text has, what they are
  *  taken as where nothing is laid out (tests, a hidden pane). ctl: the message's fold, set by hand
- *  or of itself (foldstate.ts), in place of fold: folded, its first lines (FOLD_SHOW of long words,
+ *  (foldstate.ts), in place of fold: folded, its first lines (FOLD_SHOW of long words,
  *  else one), the rest a line saying how many. Long is by the lines drawn, not the text's: more
  *  than FOLD_AT of them (kumo, 2026-12-01: two sentences folded), measured as it first folds,
  *  before it is painted, and kept, so nothing folds under the eyes as a picture comes. onLong: told
@@ -108,13 +108,10 @@ export function LongWords({ fold, lines, children, ctl, onOpen, onLong, prev, qu
 }
 
 /** A message that folds (foldstate.ts): 折叠 / 展开 in the menu of what copies it (FoldMenu), its
- *  words folded where they are drawn (wrap them: LongWords). auto: folded of itself till set by
- *  hand, when it draws long; lines: how many lines its text has. */
-export function Foldable({ scope, id, auto, lines, children }: { scope: string; id: string; auto: boolean; lines: number; children: (wrap: (words: ReactNode) => ReactNode) => ReactNode }) {
+ *  words folded where they are drawn (wrap them: LongWords); lines: how many lines its text has. */
+export function Foldable({ scope, id, lines, children }: { scope: string; id: string; lines: number; children: (wrap: (words: ReactNode) => ReactNode) => ReactNode }) {
   const layout = useChatSizes();
-  // Measured short (LongWords): not folded of itself, its menu's 折叠 still folds it.
-  const [shortAt, setShortAt] = useState<typeof layout>();
-  const base = useFold(scope, id, auto && shortAt !== layout);
+  const base = useFold(scope, id);
   const prev = useRef<Prev>({ h: 0, mine: false, el: null });
   const ctl: Fold = {
     folded: base.folded,
@@ -128,7 +125,7 @@ export function Foldable({ scope, id, auto, lines, children }: { scope: string; 
   return (
     <FoldMenu.Provider value={ctl}>
       {children((words) => (
-        <LongWords fold lines={lines} ctl={ctl} prev={prev} lineHeight={chatBodyLine(layout)} layout={layout} onLong={(long) => setShortAt(long ? undefined : layout)}>
+        <LongWords fold lines={lines} ctl={ctl} prev={prev} lineHeight={chatBodyLine(layout)} layout={layout}>
           {words}
         </LongWords>
       ))}

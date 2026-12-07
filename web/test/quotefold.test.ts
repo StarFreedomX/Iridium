@@ -5,7 +5,6 @@ import { describe, expect, test } from "vitest";
 import type { ChannelMessage, ChannelPage } from "../src/api/client";
 import { boxed, edited, outOf, wordsAt } from "../src/chat/boxed";
 import { insertNick, insertWords, msgOf, quoteAt, startsAt, type Msg } from "../src/chat/channel/lib";
-import { oldRead, recentFrom } from "../src/chat/channel/folds";
 import { around } from "../src/chat/channel/jump";
 import { ChannelLog } from "../src/chat/channel/log";
 import { forwardContent, forwardPlain, msgWords, splitForwards, withForwards } from "../src/chat/forward";
@@ -113,25 +112,6 @@ describe("merged forwards", () => {
     expect(w.words).toBe("thanks");
     expect(w.forwards[0]!.msgs.map((x) => x.who)).toEqual(["Ann", "Bob"]);
     expect(msgWords(m)).toBe(w);
-  });
-});
-
-describe("old words folded of themselves", () => {
-  const long = "1\n2\n3\n4\n5\n6\n7";
-  const msg = (n: number, kind: "person" | "agent", text = "short"): Msg => ({ n, text, files: [], author: kind === "person" ? { kind, id: "u", name: "Ann" } : { kind, session: "s", nick: "pi", name: "Pi" } });
-  test("the latest rounds begin at the rounds-th last person's message", () => {
-    expect(recentFrom([true, false, true, false, true], 2)).toBe(2);
-    expect(recentFrom([true, false, true], 5)).toBe(0);
-    expect(recentFrom([], 5)).toBe(0);
-  });
-  test("read, and before the latest five rounds (long or not is by the lines drawn)", () => {
-    const ms: Msg[] = [msg(1, "person", long), msg(2, "agent", long), msg(3, "agent")];
-    for (let r = 0; r < 5; r++) ms.push(msg(4 + 2 * r, "person"), msg(5 + 2 * r, "agent", long));
-    expect([...oldRead(ms, 100)]).toEqual([1, 2, 3]);
-    // Not read yet: not folded.
-    expect([...oldRead(ms, 1)]).toEqual([1]);
-    // Fewer rounds than five: none old.
-    expect([...oldRead(ms.slice(0, 9), 100)]).toEqual([]);
   });
 });
 
