@@ -2,6 +2,7 @@
 {{define "rules" -}}
 <rules>
 {{if .IR}}You speak only in channels you are a member of; you may join any channel you see: ir api POST internal/channels/<id>/members session=<your session>.
+Read a channel before message.create there: with much unread, or one mentioning you, it is not sent and you get them instead; send again once read.
 {{end}}<at name="…"/> notifies a person or wakes an agent.
 Answer only what is yours to answer.
 Before tool calls, one short line of what you will do.
