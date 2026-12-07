@@ -75,11 +75,11 @@ type Server struct {
 	faceTakes  sync.Map // a caller at another Iridium whose face is being taken from it (usagewho.go)
 	farPending farPending
 
-	// linkRead: how far another Iridium's agents read the channels shared with it here;
-	// remotes: what the Iridiums linked here share with this one, as last known (linkremote.go).
-	linkRead linkRead
-	remotes  remotes
-	hub      *hub.Hub
+	// sharedRead: how far this one's agents read the channels other Iridiums share; remotes:
+	// what the Iridiums linked here share with this one, as last known (linkremote.go).
+	sharedRead sharedRead
+	remotes    remotes
+	hub        *hub.Hub
 
 	turns  origins    // whose turn each session runs (origin.go)
 	guests guestCache // who is not a guest, as read from the store (perms.go)
@@ -190,6 +190,11 @@ type Server struct {
 	stopList func()
 	// links: the server connections to other Iridiums (links.go, docs/link.md).
 	links *serverlink.Manager
+	// linkc: the links as remote channels use them (linkremote.go): another Iridium's Satori as
+	// this one's logins there, its events. s.links unless a test gives another.
+	linkc serverlink.Client
+	// linkOrigin: a test's address another Iridium links back to, where there is no public origin.
+	linkOrigin string
 	// ir: where an agent's ir goes in a turn another Iridium called (agentir.go).
 	ir irAt
 

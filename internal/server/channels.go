@@ -156,7 +156,7 @@ func (s *Server) inChannel(c caller, ch string) error {
 		return nil
 	}
 	switch {
-	case c.link != "":
+	case s.isLinkCaller(c):
 		// Another Iridium's people and agents: in a channel shared with it (linkremote.go).
 		if s.entersHere(c, ch) {
 			return nil

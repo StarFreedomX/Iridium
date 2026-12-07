@@ -75,42 +75,6 @@ type Peer interface {
 	// SharedFile is file link ref (ir:<ref>) that channel id's messages name, read whole (at most
 	// MaxFile): session.ErrNotFound unless id is shared with it and a message there names ref.
 	SharedFile(ctx context.Context, id, ref string) (api.FileRef, []byte, error)
-	// SayShared says say in channel id, shared with it, as one of its people or agents:
-	// session.ErrNotFound unless id is shared with it; an agent behind is refused in the answer
-	// (SharedSaid.Behind), not by an error.
-	SayShared(ctx context.Context, id string, say api.SharedSay) (api.SharedSaid, error)
-	// Satori is a call of this Iridium's Satori by one of its people or agents (docs/link.md
-	// "共享"): in a group shared with it, a method of the list there; its answer as Satori's.
-	Satori(ctx context.Context, call SatoriCall) (SatoriReply, error)
-	// Follow sends it the Satori events of the channels shared with it after sn (0: from now),
-	// each as SatoriEvent, till ctx ends or send fails.
-	Follow(ctx context.Context, after int64, send func(json.RawMessage) error) error
-}
-
-// SatoriCall is a Satori call another Iridium makes of this one for one of its people or agents
-// (docs/node.md "身份一对一"): the method, its body, whose it is there (Login: a login's ID, or
-// "agent:<session>"; Who, the name it goes by; Face, its face there, an address with its
-// version), the person there its turn is for (For, ForName: whose use it is; none known, none).
-type SatoriCall struct {
-	Method  string          `json:"method"`
-	Body    json.RawMessage `json:"body,omitempty"`
-	Login   string          `json:"login"`
-	Who     string          `json:"who"`
-	Face    string          `json:"face,omitempty"`
-	For     string          `json:"for,omitempty"`
-	ForName string          `json:"forName,omitempty"`
-}
-
-// SatoriReply is a Satori call's answer: Status 200 and Body, or a refusal (Status, Code,
-// Message) as Satori's HTTP answer has it. Member, Name: who the caller is there (its user's ID,
-// the name it goes by).
-type SatoriReply struct {
-	Member  string          `json:"member,omitempty"`
-	Name    string          `json:"name,omitempty"`
-	Status  int             `json:"status"`
-	Code    string          `json:"code,omitempty"`
-	Message string          `json:"message,omitempty"`
-	Body    json.RawMessage `json:"body,omitempty"`
 }
 
 // PeerCalls are the calls of Peer another Iridium may make, made by their names as those of
@@ -119,8 +83,9 @@ type SatoriReply struct {
 // with it.
 var PeerCalls = map[string]bool{
 	"Open": true, "Close": true, "Choices": true,
-	"Shared": true, "ReadShared": true, "SharedFile": true, "SayShared": true,
-	"Satori": true,
+	// Shared, ReadShared, SharedFile: for the web's shared window alone, till it reads remote
+	// channels through Satori (docs/link.md "重新设计"); to be removed with it.
+	"Shared": true, "ReadShared": true, "SharedFile": true,
 }
 
 var (
@@ -190,7 +155,7 @@ func (f *Feed) tap(t func(session.Notice)) (stop func()) {
 func Serve(ctx context.Context, c Conn, local Sessions, feed *Feed, h *hub.Hub, p Peer, version string, logf func(string, ...any)) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	if err := c.Write(ctx, Msg{Hello: &Hello{Methods: Methods(), Version: version, Gives: []string{TakesIr, GivesEvents}}}); err != nil {
+	if err := c.Write(ctx, Msg{Hello: &Hello{Methods: Methods(), Version: version, Gives: []string{TakesIr}}}); err != nil {
 		return err
 	}
 	p.Greeted(Hello{}) // till it says what it takes
@@ -260,8 +225,6 @@ func Serve(ctx context.Context, c Conn, local Sessions, feed *Feed, h *hub.Hub, 
 			}, func() error { return nil }, func() {})
 		}()
 	}
-	stopEvents := func() {}
-	defer func() { stopEvents() }()
 	for {
 		m, err := c.Read(ctx)
 		if err != nil {
@@ -272,18 +235,6 @@ func Serve(ctx context.Context, c Conn, local Sessions, feed *Feed, h *hub.Hub, 
 			p.Greeted(*m.Hello)
 		case m.Sub != nil:
 			watch(*m.Sub)
-		case m.Events != nil:
-			// The Satori events it follows, after the sn it says: one stream, the last replaced.
-			stopEvents()
-			ectx, ecancel := context.WithCancel(ctx)
-			stopEvents = ecancel
-			after := *m.Events
-			go func() {
-				err := p.Follow(ectx, after, func(ev json.RawMessage) error { return c.Write(ectx, Msg{Event: ev}) })
-				if err != nil && ectx.Err() == nil {
-					logf("sessions: satori events: %v", err)
-				}
-			}()
 		case m.M != "":
 			go func() {
 				r, err := answer(ctx, local, p, m)

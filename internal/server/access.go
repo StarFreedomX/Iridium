@@ -38,10 +38,6 @@ type caller struct {
 	far string
 	// web: the browser's session of ir_web (webapp.SessionOf) the request came in.
 	web string
-	// link: another Iridium's Satori call over this link, for one of its people or agents
-	// (linkremote.go): its app here and that one's login ("agent:<session>" an agent's), the
-	// name "<who> · <that Iridium>". It sees what the link shares, no more (enters).
-	link string
 }
 
 // person reports whether a person sent it, on a login of ir_web or at the host (ir, or the page
@@ -172,7 +168,10 @@ func (s *Server) openGate() error {
 		NodeName:       s.ownName,
 		Host:           hostStore{s},
 		Manager:        func(id gate.Identity) bool { return s.manager(caller{Identity: id}) },
-		Logger:         s.gateLog(),
+		// Another Iridium linked here: its new logins (its agents and people, as they first
+		// speak here) asked of no one (docs/link.md "重新设计").
+		LoginApproved: func(app string) bool { info, ok := s.gate().Endpoint(app); return ok && isNode(info) },
+		Logger:        s.gateLog(),
 	})
 	if err != nil {
 		return err

@@ -55,6 +55,9 @@ func (s *Server) appRoutes(mux *http.ServeMux) {
 	// An app's own login's face, given by the app itself with its TOKEN (another Iridium's, for
 	// the roles it offers here: internal/link showFaces).
 	mux.HandleFunc("PUT /v1/internal/me/logins/{login}/avatar", s.ownLoginAvatarPut)
+	// An app's own login's name and face, by its TOKEN (another Iridium's agents and people as
+	// they first speak here: linkremote.go).
+	mux.HandleFunc("PUT /v1/internal/me/logins/{login}/profile", s.ownLoginProfilePut)
 	// A login of ir_web in 访客模式 or not, a guest's channels: one not a guest sets them (guest.go).
 	mux.HandleFunc("PUT /v1/internal/apps/ir_web/logins/{login}/guest", s.approver(s.putGuest))
 	// Not s.manage: 签发 for itself is every login's in person (issueFor); a new login is who

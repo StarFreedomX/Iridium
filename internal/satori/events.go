@@ -141,13 +141,13 @@ func (s *Service) render(e entry, app, login string) Event {
 		m := *ev.Message
 		m.Content = s.forApp(app, e.session, m.Content)
 		m.Content += fileElements(app, login, cmp.Or(e.of, e.session), e.files)
-		m.User = ownUser(app, m.User)
+		m.User = s.ownUser(app, m.User)
 		ev.Message = &m
 	}
-	ev.User, ev.Operator = ownUser(app, ev.User), ownUser(app, ev.Operator)
+	ev.User, ev.Operator = s.ownUser(app, ev.User), s.ownUser(app, ev.Operator)
 	if d := ev.XData; d != nil && (d.User != nil || d.Operator != nil) {
 		x := *d
-		x.User, x.Operator = ownUser(app, d.User), ownUser(app, d.Operator)
+		x.User, x.Operator = s.ownUser(app, d.User), s.ownUser(app, d.Operator)
 		ev.XData = &x
 	}
 	return ev
@@ -313,6 +313,9 @@ type conn struct {
 	live bool   // Identify.Live
 	// own: one of Iridium's own (Service.own): told events as messages, not member events.
 	own bool
+	// peer: another Iridium linked here (Peers): each event once, as the app, not once a login
+	// (its logins are its agents and people, docs/link.md "重新设计"); its users' IDs whole.
+	peer bool
 	sns  map[string]int64
 	next int64
 }
@@ -426,6 +429,9 @@ func (s *Service) serveEvents(w http.ResponseWriter, r *http.Request) {
 	cn.app = c.App
 	cn.live = id.Live
 	cn.own = s.own(c)
+	if p, ok := s.b.(Peers); ok && !c.Only {
+		cn.peer = p.Peer(c.App)
+	}
 	if c.Only {
 		cn.only = c.Login
 	}
@@ -542,6 +548,24 @@ func (s *Service) deliver(ctx context.Context, cancel func(), cn *conn, done int
 						ev.Login = &lg
 						if !send(l, ev) {
 							return
+						}
+					}
+				case cn.peer:
+					// Another Iridium: once, as its app, where it sees the channel.
+					if e.app == "" {
+						var l LoginInfo
+						if len(logins) > 0 {
+							l = logins[0]
+						}
+						if c := (Caller{App: cn.app, Login: l.ID, LoginName: l.Name}); s.b.Sees(c, e.session) && s.hears(c, e) {
+							ev := s.render(e, cn.app, l.ID)
+							if l.ID != "" {
+								lg := loginOf(cn.app, l, cn.sn(l.ID), false)
+								ev.Login = &lg
+							}
+							if !send(l, ev) {
+								return
+							}
 						}
 					}
 				default:

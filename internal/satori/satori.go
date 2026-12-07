@@ -74,6 +74,9 @@ type SendOpts struct {
 	ID string `json:"id,omitempty"`
 	// Quote: the message it answers, from its <quote id="…"/> (api.Send's).
 	Quote int64 `json:"-"`
+	// Seen: another Iridium's agent's words (docs/link.md "重新设计"): the newest message of the
+	// channel it has read there, which it is held to (docs/channels.md "发送检查").
+	Seen int64 `json:"seen,omitempty"`
 }
 
 // Resolver is a Backend that takes a session's id as a caller may write it: whole or the start

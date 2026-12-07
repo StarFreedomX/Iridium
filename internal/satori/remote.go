@@ -3,17 +3,14 @@ package satori
 import (
 	"context"
 	"encoding/json"
-	"errors"
-	"net/http"
 	"strings"
 	"time"
 )
 
-// Channels another Iridium shares (docs/node.md "目标", docs/link.md "共享"): their ids here are
-// "<node>/<id>" (channel_id, guild_id). A call that names one goes to that Iridium (Forwarder),
-// which answers it as its own Satori does (Call) for the link; the lists here have its channels
-// and groups after this one's own (Remotes); its events come over the link (Follow there, Put
-// here).
+// Channels another Iridium shares (docs/link.md "重新设计"): their ids here are "<node>/<id>"
+// (channel_id, guild_id). A call that names one goes to that Iridium (Forwarder), which answers it
+// by its own Satori over this one's link there; the lists here have its channels and groups after
+// this one's own (Remotes); its events come by the link's event stream (Put here).
 
 // Forwarder is a Backend that sends a call naming another Iridium's channel or group there: the
 // call's body with the node taken off its ids, the answer with the node put on them.
@@ -26,16 +23,6 @@ type Forwarder interface {
 type Remotes interface {
 	RemoteChannels(ctx context.Context, c Caller, all bool) []Channel
 	RemoteGuilds(ctx context.Context, c Caller) []Guild
-}
-
-// Forwarded is an event as it crosses to another Iridium (Follow): its sn here, the channel it
-// is of, to whom of the connections (toAll, toLive, toWhole), whether only of use till the next.
-type Forwarded struct {
-	SN      int64  `json:"sn"`
-	Session string `json:"session"`
-	To      int    `json:"to,omitempty"`
-	Passing bool   `json:"passing,omitempty"`
-	Event   Event  `json:"event"`
 }
 
 // remoteOf is the node a call's body names (channel_id or guild_id "<node>/<id>"), and the body
@@ -84,56 +71,9 @@ func (s *Service) forward(ctx context.Context, c Caller, method string, body []b
 	return out, true, err
 }
 
-// Call is method of c with body, as POST /v1/{method} makes it past its headers: what it answers,
-// or its refusal (Refusal).
-func (s *Service) Call(ctx context.Context, c Caller, method string, body []byte) (any, error) {
-	m := methods[method]
-	if m == nil {
-		return nil, refuse(http.StatusNotFound, "no_such_api", "no API "+method)
-	}
-	return m(s, ctx, c, body)
-}
-
-// Refusal is err as Satori answers it: its status, code and words.
-func (s *Service) Refusal(err error) (status int, code, message string) {
-	var e *Error
-	if errors.As(err, &e) {
-		return e.Status, e.Code, e.Message
-	}
-	status, code = s.b.Fault(err)
-	return status, code, err.Error()
-}
-
-// Follow sends the events of the outbox after sn (0: from now) that c sees (Backend.Sees), as c
-// is told them, till ctx ends or send fails: each one's once, not per login (an event for one
-// login alone, or of a member's change, is none of these).
-func (s *Service) Follow(ctx context.Context, c Caller, after int64, send func(Forwarded) error) error {
-	if after <= 0 || after > s.out.last() {
-		after = s.out.last()
-	}
-	for {
-		es, wake := s.out.after(after)
-		for _, e := range es {
-			after = max(after, e.sn)
-			if e.app != "" || e.about || e.ev.Type == "internal" || !s.b.Sees(c, e.session) {
-				continue
-			}
-			if err := send(Forwarded{SN: e.sn, Session: e.session, To: e.to, Passing: e.passing, Event: s.render(e, c.App, c.Login)}); err != nil {
-				return err
-			}
-		}
-		select {
-		case <-ctx.Done():
-			return nil
-		case <-wake:
-		}
-	}
-}
-
-// Put keeps f, an event of another Iridium's channel (its ids made this one's), in the outbox,
-// for the connections that see that channel.
-func (s *Service) Put(f Forwarded) {
-	ev := f.Event
+// Put keeps ev, an event of another Iridium's channel (session: its id here, "<node>/<id>"; its
+// ids made this one's), in the outbox, for the connections that see that channel (Sees).
+func (s *Service) Put(session string, ev Event) {
 	ev.SN = 0
-	s.out.add(entry{at: time.Now(), session: f.Session, ev: ev, to: f.To, passing: f.Passing})
+	s.out.add(entry{at: time.Now(), session: session, ev: ev})
 }

@@ -26,10 +26,10 @@ import (
 )
 
 // Folder groups shared over a Link (docs/link.md "共享"): the Iridium that shares them (A) keeps
-// them with its link to the other (B) and holds B to them here, as it answers B over the
-// sessions connection (linkPeer.Shared, ReadShared, SayShared); B asks for them for its pages
-// (sharedRoutes). A group not shared is not there for B: not listed, and a channel of it read is
-// one not found.
+// them with its link to the other (B) and holds B to them here. The web's shared window still
+// reads them over the sessions connection (linkPeer.Shared, ReadShared, SharedFile; sharedRoutes):
+// to be removed once it reads remote channels through Satori (linkremote.go), as B's agents and
+// people already speak there (POST internal/shared is message.create on "<node>/<id>").
 
 // sharedPage is how many messages a page of a shared channel has at most.
 const sharedPage = 50
@@ -143,50 +143,6 @@ func (p linkPeer) SharedFile(ctx context.Context, id, ref string) (api.FileRef, 
 		return api.FileRef{}, nil, cmp.Or(err, session.ErrNotFound)
 	}
 	return localSessions{s: s}.File(ctx, found, ref)
-}
-
-// SayShared: say, of one of B's people or agents, said in channel id if B's link shares its
-// group (else session.ErrNotFound), as an app's login says it here: its author "<B>/<login>"
-// (B the app it is here, whose), named "<who> · <B's name here>"; its @ wake the channel's
-// agents as a person's words do, its turns counted to that login under B. Its words are kept as
-// given. An agent is held to what it has read of the channel there (say.Seen, unseenShared).
-func (p linkPeer) SayShared(ctx context.Context, id string, say api.SharedSay) (api.SharedSaid, error) {
-	s := p.s
-	found, err := p.sharedChannel(ctx, id)
-	if err != nil {
-		return api.SharedSaid{}, err
-	}
-	who := []rune(strings.TrimSpace(say.Who))
-	switch {
-	case strings.TrimSpace(say.Text) == "":
-		return api.SharedSaid{}, fmt.Errorf("%w: an empty message", session.ErrBadRequest)
-	case len(say.Text) > maxSharedSay:
-		return api.SharedSaid{}, fmt.Errorf("%w: a message of at most %d bytes", session.ErrBadRequest, maxSharedSay)
-	case say.Login == "" || len(say.Login) > 128 || strings.ContainsAny(say.Login, "/\x1f") || len(who) == 0:
-		return api.SharedSaid{}, fmt.Errorf("%w: who says it: a login and a name", session.ErrBadRequest)
-	}
-	name := string(who[:min(len(who), 64)])
-	whose := p.whose()
-	author := whose + "/" + say.Login
-	var missed []api.SharedMessage
-	if say.Agent != "" {
-		var behind bool
-		missed, behind, err = s.unseenShared(found, author, name, say.Seen)
-		if err != nil || behind {
-			return api.SharedSaid{Behind: behind, Missed: missed}, err
-		}
-	}
-	node := p.nodeName()
-	u := satori.User{ID: author, Name: name + " · " + node}
-	s.keepUsageName(api.Sender(whose, say.Login), name)
-	r, err := s.relay.Post(ctx, relay.Post{Channel: found, Text: say.Text, Given: say.Text, Quote: say.Quote,
-		From: session.FromLogin(whose, say.Login, sourceTag(satori.Caller{AppName: node, LoginName: name})), User: u, Member: author,
-		By: whose, Origin: gate.Identity{App: whose, Login: say.Login, Name: u.Name},
-		May: func(string) error { return nil }}) // shared with B: its people and agents may wake those there
-	if err != nil {
-		return api.SharedSaid{}, err
-	}
-	return api.SharedSaid{Seq: r.Seq, Missed: missed}, nil
 }
 
 // maxSharedSay is the most a message said from another Iridium may hold.
@@ -321,13 +277,10 @@ func (s *Server) sharedRoutes(mux *http.ServeMux) {
 			s.error(w, err) // not shared: no_such_session, as for none there
 			return
 		}
-		// An agent has read it to the newest message: held to that there as it speaks
-		// (linkSay), told so by the newest message read through Satori.
+		// An agent has read it to the newest message: held to that as it speaks there
+		// (forwardTo's _data.seen).
 		if c := callerOf(r); c.session != "" && before == 0 && len(pg.Messages) > 0 {
-			body, _ := json.Marshal(map[string]any{"channel_id": cmp.Or(pg.ID, r.PathValue("id")), "limit": 1})
-			if _, err := (satoriBackend{s}).Forward(ctx, s.satoriOf(c), node, "message.list", body); err != nil {
-				s.logf("server: shared channel %s/%s read by %s: %v", node, r.PathValue("id"), c.session, err)
-			}
+			s.sharedRead.note(c.session, node, cmp.Or(pg.ID, r.PathValue("id")), pg.Messages[len(pg.Messages)-1].Seq)
 		}
 		reply(w, http.StatusOK, pg)
 	}))

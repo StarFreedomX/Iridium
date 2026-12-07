@@ -4,9 +4,14 @@ import (
 	"bytes"
 	"cmp"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"net/http"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -18,157 +23,91 @@ import (
 	"github.com/kumoSleeping/iridium/internal/channel"
 	"github.com/kumoSleeping/iridium/internal/files"
 	"github.com/kumoSleeping/iridium/internal/gate"
+	serverlink "github.com/kumoSleeping/iridium/internal/link"
 	"github.com/kumoSleeping/iridium/internal/relay"
 	"github.com/kumoSleeping/iridium/internal/satori"
 	"github.com/kumoSleeping/iridium/internal/session"
-	"github.com/kumoSleeping/iridium/internal/sessions"
 	"github.com/kumoSleeping/iridium/internal/store"
 )
 
-// Channels across a Link (docs/node.md "目标", docs/link.md "共享"): the Iridium that shares
-// folder groups (A) answers the other's (B's) Satori calls of them over the link's sessions
-// connection, and sends it their events; at B their ids are "<node>/<id>" (node: A's app ID
-// there), its lists have them after its own, and it keeps their rows and its people's read
-// places.
+// Channels across a Link (docs/link.md "重新设计"): each Iridium is an app at the other, its
+// agents and people logins of that app there, one each, made as they first speak and approved at
+// once (gate.ApprovesLogin). The side that shares folder groups (A) holds such a login to the
+// groups its link to the other shares, at its entry (linkOf); the other (B) calls A's Satori over
+// its own link to A as the login of the one who asks (Forward, link.Client), and has A's events
+// by that link's event stream (remoteEvent). At B, A's channels and groups are "<node>/<id>" (node:
+// A's app ID at B); B keeps their rows and its people's read places.
 
-// ---- A: what another Iridium asks of what is shared with it ----
+// ---- A: another Iridium's logins here ----
 
-// linkSatoriMay are the Satori methods another Iridium may call here: reading the channels and
-// groups shared with it, words and reactions in them. No channel made, changed or taken away, no
-// member's change. Every other is refused.
+// linkSatoriMay are the Satori methods another Iridium's logins may call here: reading the
+// channels and groups shared with it, words and reactions in them, their own login. No channel
+// made, changed or taken away, no file sent. Every other is refused at the entry.
 var linkSatoriMay = map[string]bool{
 	"channel.get": true, "channel.list": true, "guild.get": true, "guild.list": true,
 	"guild.member.get": true, "guild.member.list": true,
 	"message.create": true, "message.get": true, "message.list": true, "message.update": true, "message.delete": true,
 	"reaction.create": true, "reaction.delete": true, "reaction.clear": true, "reaction.list": true,
+	"login.get": true,
 }
 
-// linkWrites are those of them that say or change something: the first makes its caller's row
-// (linkUser); reading makes none.
-var linkWrites = map[string]bool{
-	"message.create": true, "message.update": true, "message.delete": true,
-	"reaction.create": true, "reaction.delete": true, "reaction.clear": true,
+// linkOf is the link whose Iridium c is (its app's TOKEN, or a login of it), if any: what that
+// link shares is all c enters here.
+func (s *Server) linkOf(c caller) (serverlink.Link, bool) {
+	if s.links == nil || c.App == "" || c.Host() || c.App == gate.WebApp || c.agent || c.session != "" || c.socket {
+		return serverlink.Link{}, false
+	}
+	return s.links.ByApp(c.App)
 }
 
-// linkShares: link shares the folder group guild says (caller.link's one check, enters).
-func (s *Server) linkShares(link string, guild func() (int64, bool)) bool {
-	if s.links == nil {
+// isLinkCaller: c is another Iridium's app or one of its logins (linkOf).
+func (s *Server) isLinkCaller(c caller) bool {
+	_, ok := s.linkOf(c)
+	return ok
+}
+
+// linkEntry checks a Satori call of method by another Iridium's login at the entry: a method of
+// linkSatoriMay, else refused; the person there it is for (_data.for) kept (keepLinkFor). False:
+// it was answered.
+func (s *Server) linkEntry(w http.ResponseWriter, r *http.Request, method string) bool {
+	if !strings.Contains(method, ".") || strings.Contains(method, "/") {
+		return true // the event stream, meta: as any app's
+	}
+	c := callerOf(r)
+	if _, ok := s.linkOf(c); !ok {
+		return true
+	}
+	if !linkSatoriMay[method] {
+		refuse(w, http.StatusForbidden, "no_permission", method+": not for another Iridium")
 		return false
 	}
-	l, ok := s.links.Get(link)
-	if !ok {
+	if c.Login == "" || r.Body == nil {
+		return true
+	}
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 1<<20))
+	if err != nil {
+		refuse(w, http.StatusBadRequest, "bad_request", "the body: "+err.Error())
 		return false
 	}
-	g, ok := guild()
-	return ok && l.Shares(g)
-}
-
-// Satori answers call as this Iridium's Satori would, for the link: its one check at the entry
-// (a channel or group it names is in a group shared with B), then the method as any caller's,
-// that caller one who sees only what the link shares (caller.link). Refused, as Satori refuses.
-func (p linkPeer) Satori(ctx context.Context, call sessions.SatoriCall) (sessions.SatoriReply, error) {
-	if p.s.sat == nil {
-		return sessions.SatoriReply{}, fmt.Errorf("%w: no Satori here", session.ErrNotLive)
+	r.Body = io.NopCloser(bytes.NewReader(body))
+	var req struct {
+		ChannelID string `json:"channel_id"`
+		MessageID string `json:"message_id"`
+		Data      struct {
+			For *linkFor `json:"for"`
+		} `json:"_data"`
 	}
-	r, err := p.satori(ctx, call)
-	if err != nil {
-		r.Status, r.Code, r.Message = p.s.sat.Refusal(err)
-		r.Body = nil
+	_ = json.Unmarshal(body, &req)
+	member := botUser(c.App, c.Login)
+	// Only its own words changed or taken back.
+	if (method == "message.update" || method == "message.delete") && !s.wrote(req.ChannelID, req.MessageID, member) {
+		refuse(w, http.StatusForbidden, "no_permission", "another Iridium changes or takes back only its own words")
+		return false
 	}
-	return r, nil
-}
-
-func (p linkPeer) satori(ctx context.Context, call sessions.SatoriCall) (sessions.SatoriReply, error) {
-	s := p.s
-	var out sessions.SatoriReply
-	if !linkSatoriMay[call.Method] {
-		return out, &satori.Error{Status: http.StatusForbidden, Code: "no_permission", Message: call.Method + ": not for another Iridium"}
+	if req.Data.For != nil {
+		s.keepLinkFor(member, *req.Data.For)
 	}
-	if !linkLogin(call.Login) || strings.TrimSpace(call.Who) == "" {
-		return out, fmt.Errorf("%w: who calls: a login and a name", session.ErrBadRequest)
-	}
-	body := map[string]json.RawMessage{}
-	if len(bytes.TrimSpace(call.Body)) > 0 && json.Unmarshal(call.Body, &body) != nil {
-		return out, fmt.Errorf("%w: the body: a JSON object", session.ErrBadRequest)
-	}
-	str := func(k string) (string, bool) {
-		raw, ok := body[k]
-		var v string
-		return v, ok && json.Unmarshal(raw, &v) == nil
-	}
-	ch := ""
-	if id, ok := str("channel_id"); ok {
-		found, err := p.sharedChannel(ctx, id)
-		if err != nil {
-			return out, err
-		}
-		ch = found
-		body["channel_id"], _ = json.Marshal(found)
-	}
-	if id, ok := str("guild_id"); ok {
-		g, err := strconv.ParseInt(id, 10, 64)
-		if err != nil || !p.sharedLink().Shares(g) {
-			return out, &satori.Error{Status: http.StatusUnprocessableEntity, Code: "no_such_guild", Message: "no guild " + id}
-		}
-	}
-	u, err := p.linkUser(call, linkWrites[call.Method])
-	if err != nil {
-		return out, err
-	}
-	c := p.caller(u, ch)
-	out.Member, out.Name = u.Member, c.Name
-	// Only its own words, changed or taken back: its member's.
-	if call.Method == "message.update" || call.Method == "message.delete" {
-		if id, _ := str("message_id"); !s.wrote(ch, id, u.Member) {
-			return out, &access.Denied{Reason: "another Iridium changes or takes back only its own words"}
-		}
-	}
-	b, _ := json.Marshal(body)
-	res, err := s.sat.Call(ctx, p.satoriCaller(c), call.Method, b)
-	if err != nil {
-		return out, err
-	}
-	raw, err := json.Marshal(res)
-	if err != nil {
-		return out, err
-	}
-	out.Status, out.Body = http.StatusOK, s.maskJSON(raw)
-	// An agent there has read the channel to the newest message of the newest page.
-	if _, paged := body["next"]; call.Method == "message.list" && u.agent() && !paged {
-		var pg struct {
-			Data []struct {
-				ID string `json:"id"`
-			} `json:"data"`
-		}
-		_ = json.Unmarshal(raw, &pg)
-		var seq int64
-		for _, m := range pg.Data {
-			n, _ := strconv.ParseInt(m.ID, 10, 64)
-			seq = max(seq, n)
-		}
-		s.linkRead.note(p.l.ID, ch, u.Member, seq)
-	}
-	return out, nil
-}
-
-// linkLogin: login is one another Iridium may name its person or agent by.
-func linkLogin(login string) bool {
-	return login != "" && len(login) <= 128 && !strings.ContainsAny(login, "/\x1f")
-}
-
-// caller is u as a caller here: B's app, u's ID there, the name it goes by in channel ch (its
-// own, "-2" where one there goes by it: channel.Free), seeing what the link shares (enters).
-func (p linkPeer) caller(u linkUser, ch string) caller {
-	name := u.Name
-	if ch != "" && p.s.ch != nil {
-		name = p.s.ch.Free(ch, name)
-	}
-	return caller{Identity: gate.Identity{App: p.whose(), Login: u.ID, Name: name}, link: p.l.ID}
-}
-
-// satoriCaller is c as Satori's caller: its own (Self).
-func (p linkPeer) satoriCaller(c caller) satori.Caller {
-	return satori.Caller{App: c.App, AppName: p.nodeName(), Login: c.Login, LoginName: c.Name, Self: c}
+	return true
 }
 
 // wrote: message id of channel ch (its number, or the input it was sent as) was said by member.
@@ -183,42 +122,47 @@ func (s *Server) wrote(ch, id, member string) bool {
 	return ok && m.Author == member
 }
 
-// maskJSON is b with the credentials' values masked, where that leaves it JSON.
-func (s *Server) maskJSON(b []byte) []byte {
-	if m := s.MaskText(string(b)); json.Valid([]byte(m)) {
-		return []byte(m)
-	}
-	return b
+// linkFor is the person at another Iridium a call of its login was for (_data.for): its ID and
+// name there. Kept by login (linkForKey), the latest, with the time.
+type linkFor struct {
+	ID   string `json:"id"`
+	Name string `json:"name,omitempty"`
+	At   int64  `json:"at,omitempty"`
 }
 
-// Follow sends B the Satori events of the channels shared with it (enters), masked, after sn.
-func (p linkPeer) Follow(ctx context.Context, after int64, send func(json.RawMessage) error) error {
-	s := p.s
-	if s.sat == nil {
-		<-ctx.Done()
-		return nil
+func linkForKey(member string) string { return "linkfor:" + member }
+
+// keepLinkFor keeps f as whom member's (a login of another Iridium's) calls are for now.
+func (s *Server) keepLinkFor(member string, f linkFor) {
+	if f.ID == "" || len(f.ID) > 128 || s.st == nil {
+		return
 	}
-	c := caller{Identity: gate.Identity{App: p.whose(), Login: "link"}, link: p.l.ID}
-	return s.sat.Follow(ctx, p.satoriCaller(c), after, func(f satori.Forwarded) error {
-		b, err := json.Marshal(f)
-		if err != nil {
-			return nil
-		}
-		return send(s.maskJSON(b))
-	})
+	if r := []rune(f.Name); len(r) > 64 {
+		f.Name = string(r[:64])
+	}
+	was, _ := s.linkForOf(member)
+	now := time.Now().UnixMilli()
+	if was.ID == f.ID && was.Name == f.Name && now-was.At < time.Minute.Milliseconds() {
+		return
+	}
+	f.At = now
+	b, _ := json.Marshal(f)
+	if err := s.st.Keep(linkForKey(member), string(b)); err != nil {
+		s.logf("server: whom %s calls for: %v", member, err)
+	}
 }
 
-// linkSay says text in channel ch, shared with c's Iridium, as c, one of its people or agents
-// (message.create, satoriBackend.Post): its author c's member there ("<app>/<its ID there>"), its
-// name c's; its @ wake the channel's agents as a person's words do, their turns counted to the
-// person there it is for (linkUser.For). An agent is held to what it has read of the channel
-// (linkRead): with more than relay.BehindMax unread, or one naming it, refused with them.
-func (s *Server) linkSay(ctx context.Context, c caller, ch, text string, refs []string, o satori.SendOpts) (api.SendReply, error) {
-	l, ok := s.links.Get(c.link)
-	if !ok {
-		return api.SendReply{}, errNoSession
-	}
-	p := linkPeer{s: s, l: l}
+// linkForOf is whom member's calls were last for (keepLinkFor).
+func (s *Server) linkForOf(member string) (linkFor, bool) {
+	var f linkFor
+	return f, s.st != nil && json.Unmarshal([]byte(s.st.Kept(linkForKey(member))), &f) == nil && f.ID != ""
+}
+
+// linkPost says text in channel ch, shared with c's Iridium (link l), as c, one of its logins
+// (message.create): its author c's member here ("<app>/<login>"), named as the login is, "-2"
+// where one in ch goes by that name (channel.Free); its @ wake the channel's agents as a
+// person's words do. Its agent ("agent:<session>") is held to what it has read (o.Seen).
+func (s *Server) linkPost(ctx context.Context, c caller, l serverlink.Link, ch, text string, refs []string, o satori.SendOpts) (api.SendReply, error) {
 	switch {
 	case len(refs) > 0:
 		return api.SendReply{}, fmt.Errorf("%w: files are not sent from another Iridium", session.ErrBadRequest)
@@ -226,156 +170,92 @@ func (s *Server) linkSay(ctx context.Context, c caller, ch, text string, refs []
 		return api.SendReply{}, fmt.Errorf("%w: an empty message", session.ErrBadRequest)
 	case len(text) > maxSharedSay:
 		return api.SendReply{}, fmt.Errorf("%w: a message of at most %d bytes", session.ErrBadRequest, maxSharedSay)
+	case c.Login == "":
+		return api.SendReply{}, fmt.Errorf("%w: another Iridium speaks as a login", session.ErrBadRequest)
+	}
+	name := c.Login
+	if row, found, _ := s.st.Login(c.App, c.Login); found && row.Name != "" {
+		name = row.Name
+	}
+	if s.ch != nil {
+		name = s.ch.Free(ch, name)
 	}
 	member := botUser(c.App, c.Login)
-	u, _ := s.linkUserOf(member)
+	agent := strings.HasPrefix(c.Login, "agent:")
 	var missed []api.SharedMessage
-	if u.agent() {
+	if agent {
 		var behind bool
 		var err error
-		missed, behind, err = s.unseenShared(ch, member, c.Name, s.linkRead.of(c.link, ch, member))
+		missed, behind, err = s.unseenShared(ch, member, name, o.Seen)
 		if err != nil {
 			return api.SendReply{}, err
 		}
 		if behind {
-			s.linkRead.note(c.link, ch, member, lastShared(missed))
 			return api.SendReply{}, &relay.BehindError{Text: behindText(missed) + "\n" + sharedLines(missed)}
 		}
 	}
-	payer := cmp.Or(u.For, c.Login) // none there: its own row's (SelfPaid)
+	node := cmp.Or(s.Tag(c.App), l.Name)
 	r, err := s.relay.Post(ctx, relay.Post{Channel: ch, Text: text, Given: text, ID: o.ID, Quote: o.Quote,
-		From: session.FromLogin(c.App, payer, sourceTag(satori.Caller{AppName: p.nodeName(), LoginName: u.Name})),
-		User: s.satoriUser(c), Member: member, By: c.App, Origin: gate.Identity{App: c.App, Login: c.Login, Name: c.Name},
-		May: func(string) error { return nil }}) // shared with B: its people and agents wake those there
-	if err != nil {
-		return r, err
-	}
-	if u.agent() {
-		s.linkRead.note(c.link, ch, member, max(r.Seq, lastShared(missed)))
+		From: session.FromLogin(c.App, c.Login, sourceTag(satori.Caller{AppName: node, LoginName: name})),
+		User: satori.User{ID: member, Name: name}, Member: member, By: c.App,
+		Origin: gate.Identity{App: c.App, Login: c.Login, Name: name},
+		May:    func(string) error { return nil }}) // shared with it: its people and agents wake those here
+	if err == nil && agent {
 		r.Unseen = sharedLines(missed)
 	}
-	return r, nil
+	return r, err
 }
 
-// lastShared is the number of the last of ms, 0 none.
-func lastShared(ms []api.SharedMessage) int64 {
-	var n int64
-	for _, m := range ms {
-		n = max(n, m.Seq)
-	}
-	return n
-}
-
-// linkRead is how far each agent of another Iridium has read each channel shared with it here
-// (by link, channel and its member): the newest message of the newest page it read, or of what it
-// was given as it spoke. Kept in memory: after a restart it reads again first.
-type linkRead struct {
-	mu sync.Mutex
-	m  map[[3]string]int64
-}
-
-// maxLinkRead is how many places linkRead keeps; past it, it starts again.
-const maxLinkRead = 4096
-
-func (r *linkRead) note(link, ch, member string, seq int64) {
-	if seq <= 0 {
+// ownLoginProfilePut is PUT /v1/internal/me/logins/{login}/profile {name, avatar?}: an app names
+// one of its own logins and gives it a face (base64), by its TOKEN (another Iridium, its agents
+// and people as they first speak here: link.Client.Register).
+func (s *Server) ownLoginProfilePut(w http.ResponseWriter, r *http.Request) {
+	c := callerOf(r)
+	info, ok := s.gate().Endpoint(c.App)
+	if c.agent || c.App == "" || c.Host() || c.App == gate.WebApp || !ok || info.Kind != gate.KindChannel || s.isComputer(info) {
+		forbid(w, errors.New("an app's own TOKEN only"))
 		return
 	}
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	if r.m == nil || len(r.m) >= maxLinkRead {
-		r.m = map[[3]string]int64{}
-	}
-	k := [3]string{link, ch, member}
-	r.m[k] = max(r.m[k], seq)
-}
-
-func (r *linkRead) of(link, ch, member string) int64 {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	return r.m[[3]string{link, ch, member}]
-}
-
-// linkUser is one of another Iridium's agents or people as this one knows it (docs/node.md
-// "身份一对一"): a row, no login (no passkey, device or cookie; nothing in the access table).
-// Kept under "linkuser:<member>".
-type linkUser struct {
-	// ID: its ID there ("agent:<session>", or a login); Member: here, "<B's app>/<ID>", the
-	// author of its words.
-	ID     string `json:"id"`
-	Member string `json:"member"`
-	// Name, Avatar: its own name and face there (the face an address there with its version).
-	Name   string `json:"name"`
-	Avatar string `json:"avatar,omitempty"`
-	// For, ForName: the person there its turn is for (whose use what it wakes here is); none
-	// said: SelfPaid, what it wakes counted to itself (its row), no person there known.
-	For      string `json:"for,omitempty"`
-	ForName  string `json:"forName,omitempty"`
-	SelfPaid bool   `json:"selfPaid,omitempty"`
-	// Joined: it has spoken here (a row made by its first words). A row not joined is a name
-	// kept for the usage page alone (keepUsageName).
-	Joined bool  `json:"joined,omitempty"`
-	Seen   int64 `json:"seen,omitempty"`
-}
-
-func (u linkUser) agent() bool { return strings.HasPrefix(u.ID, "agent:") }
-
-func linkUserKey(member string) string { return "linkuser:" + member }
-
-// linkUserOf is the row of member ("<B's app>/<ID there>").
-func (s *Server) linkUserOf(member string) (linkUser, bool) {
-	if s.st == nil {
-		return linkUser{}, false
-	}
-	var u linkUser
-	v := s.st.Kept(linkUserKey(member))
-	return u, v != "" && json.Unmarshal([]byte(v), &u) == nil
-}
-
-func (s *Server) keepLinkUser(u linkUser) {
-	b, _ := json.Marshal(u)
-	if err := s.st.Keep(linkUserKey(u.Member), string(b)); err != nil {
-		s.logf("server: another Iridium's %s: %v", u.Member, err)
-	}
-}
-
-// linkUser is the row of call's caller, an agent or a person there alike: made by its first
-// words (write), brought up to date at each call after; before, as it says, kept nowhere.
-func (p linkPeer) linkUser(call sessions.SatoriCall, write bool) (linkUser, error) {
-	s := p.s
-	whose := p.whose()
-	member := whose + "/" + call.Login
-	was, _ := s.linkUserOf(member)
-	clip := func(t string, n int) string {
-		r := []rune(strings.TrimSpace(t))
-		return string(r[:min(len(r), n)])
-	}
-	u := was
-	u.ID, u.Member, u.Name = call.Login, member, clip(call.Who, 64)
-	if !was.Joined && !write {
-		return u, nil // reads as itself, kept nowhere
-	}
-	u.Joined = true
-	if call.Face != "" {
-		u.Avatar = call.Face
-	}
-	u.For, u.ForName, u.SelfPaid = "", "", true
-	if linkLogin(call.For) {
-		u.For, u.ForName, u.SelfPaid = call.For, clip(cmp.Or(call.ForName, call.For), 64), false
-	}
-	now := time.Now().UnixMilli()
-	u.Seen = was.Seen
-	if u != was || now-was.Seen > time.Minute.Milliseconds() {
-		u.Seen = now
-		s.keepLinkUser(u)
-		if u.Avatar != "" {
-			s.keepCallerFace(p.l.ID, whose, call.Login, u.Avatar)
+	login := r.PathValue("login")
+	if _, there, err := s.st.Login(c.App, login); err != nil || !there {
+		if err != nil {
+			s.error(w, err)
+		} else {
+			refuse(w, http.StatusUnprocessableEntity, "no_such_login", "no such login: "+login)
 		}
-		if u.For != "" {
-			s.keepUsageName(api.Sender(whose, u.For), u.ForName)
+		return
+	}
+	var req struct {
+		Name   string `json:"name"`
+		Avatar []byte `json:"avatar,omitempty"`
+	}
+	if !readJSON(w, r, &req) {
+		return
+	}
+	name := strings.Join(strings.Fields(req.Name), " ")
+	if n := []rune(name); len(n) > 64 {
+		name = string(n[:64])
+	}
+	if name != "" {
+		if _, err := s.st.RenameLogin(c.App, login, name); err != nil {
+			s.error(w, err)
+			return
 		}
 	}
-	return u, nil
+	if len(req.Avatar) > 0 {
+		if len(req.Avatar) > 4<<20 {
+			refuse(w, http.StatusRequestEntityTooLarge, "too_large", "avatar: at most 4 MB")
+			return
+		}
+		sum := sha256.Sum256(req.Avatar)
+		if err := s.st.PutAvatar(loginAvatarKey(c.App, login), req.Avatar, hex.EncodeToString(sum[:6])); err != nil {
+			s.fault(w, err)
+			return
+		}
+	}
+	s.terminalsChanged()
+	go s.botChanged(c.App)
+	reply(w, http.StatusOK, map[string]any{"ok": true})
 }
 
 // ---- B: what the Iridiums linked here share with this one ----
@@ -394,13 +274,17 @@ func (s *Server) remoteID(id string) (app, rest string, ok bool) {
 	return app, rest, found && isNode(info)
 }
 
-// Forward makes call method of c with body, of a channel or group of Iridium node, there
-// (satori.Forwarder): c one of this Iridium's people not guests, or an agent of one's turn
-// (manager); its answer with node put on its ids (fromNode).
+// errSharedGuest: what other Iridiums share is not for this one's guests (docs/node.md "目标").
+var errSharedGuest = &access.Denied{Reason: "only the host and ir_web's logins not guests, and agents of their turns, read what linked Iridiums share"}
+
+// Forward makes call method of c with body, of a channel or group of Iridium node (its name, an
+// old name or its app ID), there (satori.Forwarder): c one of this Iridium's people not guests,
+// or an agent of one's turn (manager), as its own login there (linkLogin); the answer with the
+// node put on its ids (fromNode).
 func (b satoriBackend) Forward(ctx context.Context, c satori.Caller, node, method string, body []byte) (json.RawMessage, error) {
 	s, cl := b.s, callerAs(c)
 	if !s.manager(cl) {
-		return nil, &access.Denied{Reason: errSharedReader.Error()}
+		return nil, errSharedGuest
 	}
 	app, err := s.nodeRef(node)
 	if err == nil && app == "" {
@@ -409,52 +293,137 @@ func (b satoriBackend) Forward(ctx context.Context, c satori.Caller, node, metho
 	if err != nil {
 		return nil, err
 	}
-	r, err := s.far.Remote(app).Satori(ctx, s.satoriCall(cl, method, body))
+	return s.forwardTo(ctx, cl, app, method, body)
+}
+
+// forwardTo is Forward to Iridium app (an app ID here), c past its check.
+func (s *Server) forwardTo(ctx context.Context, c caller, app, method string, body []byte) (json.RawMessage, error) {
+	if s.linkc == nil {
+		return nil, fmt.Errorf("%w: %s", errNoNode, app)
+	}
+	id, ok := s.linkc.Of(app)
+	if !ok {
+		return nil, fmt.Errorf("%w: %s has no link back here: no channels of its", errNoNode, app)
+	}
+	var ch struct {
+		ChannelID string `json:"channel_id"`
+		Next      any    `json:"next"`
+	}
+	_ = json.Unmarshal(body, &ch)
+	// An agent says only what it has read up to (docs/channels.md "发送检查"): told there.
+	if c.session != "" && method == "message.create" {
+		body = withData(body, "seen", s.sharedRead.of(c.session, app, ch.ChannelID))
+	}
+	raw, err := s.linkc.Call(ctx, id, s.linkLogin(c), method, body)
+	if errors.Is(err, serverlink.ErrOffline) {
+		return nil, fmt.Errorf("%w: %s", errOffline, s.Tag(app))
+	}
+	if c.session != "" {
+		var e *satori.Error
+		switch {
+		case errors.As(err, &e) && e.Code == "behind":
+			// Refused, what it missed told it: read now.
+			s.sharedRead.note(c.session, app, ch.ChannelID, maxSeq(e.Message))
+		case err == nil && (method == "message.list" && ch.Next == nil || method == "message.create"):
+			s.sharedRead.note(c.session, app, ch.ChannelID, newestOf(raw))
+		}
+	}
 	if err != nil {
 		return nil, err
 	}
-	if r.Status != http.StatusOK {
-		return nil, &satori.Error{Status: r.Status, Code: r.Code, Message: r.Message}
-	}
-	return s.fromNode(app, method, r.Body), nil
+	return s.fromNode(app, s.linkc.Self(id), method, raw), nil
 }
 
-// satoriCall is a call of method with body by c, as it goes to another Iridium: a person by its
-// ID and name, an agent (its session's) by "agent:<session>" and the name it goes by, with whose
-// its turn is (c's identity), each with its face here.
-func (s *Server) satoriCall(c caller, method string, body []byte) sessions.SatoriCall {
-	who := cmp.Or(c.Name, c.Login, gate.HostName)
-	call := sessions.SatoriCall{Method: method, Body: body, Login: c.ID(), Who: who}
-	// Whose use it is: the person its turn is for; this machine as no one is none.
-	if c.ID() != gate.HostID {
-		call.For, call.ForName = c.ID(), who
+// withData is body with _data.k set to v.
+func withData(body []byte, k string, v any) []byte {
+	var obj map[string]json.RawMessage
+	if json.Unmarshal(body, &obj) != nil || obj == nil {
+		obj = map[string]json.RawMessage{}
 	}
-	if w, ok := s.usageWho(c.ID()); ok {
-		call.Face = w.Avatar
+	var d map[string]json.RawMessage
+	if json.Unmarshal(obj["_data"], &d) != nil || d == nil {
+		d = map[string]json.RawMessage{}
+	}
+	d[k], _ = json.Marshal(v)
+	obj["_data"], _ = json.Marshal(d)
+	out, _ := json.Marshal(obj)
+	return out
+}
+
+var seqLine = regexp.MustCompile(`(?m)^#(\d+) `)
+
+// maxSeq is the newest "#<seq> " line of text (sharedLines'), 0 none.
+func maxSeq(text string) int64 {
+	var n int64
+	for _, m := range seqLine.FindAllStringSubmatch(text, -1) {
+		v, _ := strconv.ParseInt(m[1], 10, 64)
+		n = max(n, v)
+	}
+	return n
+}
+
+// newestOf is the newest message's number in raw, message.list's page or message.create's list.
+func newestOf(raw json.RawMessage) int64 {
+	var page struct {
+		Data []satori.Message `json:"data"`
+	}
+	if json.Unmarshal(raw, &page) != nil || page.Data == nil {
+		_ = json.Unmarshal(raw, &page.Data)
+	}
+	var n int64
+	for _, m := range page.Data {
+		v, _ := strconv.ParseInt(m.ID, 10, 64)
+		n = max(n, v)
+	}
+	return n
+}
+
+// linkLogin is c as one of this Iridium's logins at another (link.Login): an agent (its
+// session's) by "agent:<session>", its own name and face, its kind of agent beside; a person by
+// its login's ID, name and face; each with the person its turn is for (c's identity).
+func (s *Server) linkLogin(c caller) serverlink.Login {
+	id := c.ID()
+	if c.Host() && c.Login != "" {
+		id = c.Login
+	}
+	name := cmp.Or(c.Name, s.Tag(id), id)
+	as := serverlink.Login{ID: id, Name: name, For: id, ForName: name}
+	if id != gate.HostID {
+		if img, v := s.gate().AvatarOf(id); len(img) > 0 {
+			as.FaceVersion, as.Face = v, func() []byte { return img }
+		}
 	}
 	if c.session != "" {
-		call.Login = store.AgentMember(c.session)
-		call.Who = cmp.Or(s.ch.Name(c.session), s.ch.Display(c.session), "agent")
-		call.Face = s.AgentAvatar(c.session)
+		as.ID = store.AgentMember(c.session)
+		as.Name = cmp.Or(s.ch.Name(c.session), s.ch.Display(c.session), "agent")
+		as.FaceVersion, as.Face = "", nil
+		if st, err := s.ss.State(c.session); err == nil {
+			as.Agent = st.Agent
+			if img, v, ok := s.avatarOf(c.session, st); ok {
+				as.FaceVersion, as.Face = v, func() []byte { return img }
+			}
+		}
 	}
-	return call
+	return as
 }
 
-// fromNode is raw, what Iridium app answered to method (or an event of its, "event"), with app
-// put on the ids of its channels and groups and on its file links ("<app>/<id>", "ir:<app>/<id>");
+// fromNode is raw, what Iridium app answered to method (or an event of its, "event"), its ids
+// made this one's (docs/link.md "重新设计"): its channels and groups "<app>/<id>", its users
+// "<app>/<id>" but this one's own (self/<login>: <login>), its file links "ir:<app>/<id>";
 // folders, and the group of what is in none, left out.
-func (s *Server) fromNode(app, method string, raw json.RawMessage) json.RawMessage {
+func (s *Server) fromNode(app, self, method string, raw json.RawMessage) json.RawMessage {
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.UseNumber()
 	var v any
 	if dec.Decode(&v) != nil {
 		return raw
 	}
+	n := nodeIDs{app: app, self: self}
 	switch method {
 	case "channel.get":
-		v = remoteChannel(app, v)
+		v = n.channel(v)
 	case "guild.get":
-		v = remoteGuild(app, v)
+		v = n.guild(v)
 	case "channel.list", "guild.list":
 		if m, ok := v.(map[string]any); ok {
 			l, _ := m["data"].([]any)
@@ -465,15 +434,15 @@ func (s *Server) fromNode(app, method string, raw json.RawMessage) json.RawMessa
 				case method == "channel.list" && fmt.Sprint(xm["type"]) == strconv.Itoa(satori.ChannelCategory):
 				case method == "guild.list" && xm["id"] == satori.Loose:
 				case method == "channel.list":
-					keep = append(keep, remoteChannel(app, x))
+					keep = append(keep, n.channel(x))
 				default:
-					keep = append(keep, remoteGuild(app, x))
+					keep = append(keep, n.guild(x))
 				}
 			}
 			m["data"] = keep
 		}
 	default:
-		v = remoteWalk(app, v)
+		v = n.walk(v)
 	}
 	out, err := json.Marshal(v)
 	if err != nil {
@@ -482,92 +451,153 @@ func (s *Server) fromNode(app, method string, raw json.RawMessage) json.RawMessa
 	return out
 }
 
-// remoteWalk puts app on the ids in v (fromNode): of a channel, a group, channel_id, guild_id,
-// and on the file links of words (content).
-func remoteWalk(app string, v any) any {
+// nodeIDs makes ids of Iridium app this one's (fromNode); self: this one's app there.
+type nodeIDs struct{ app, self string }
+
+// user is user id there as it is here: this one's own login back as it is here (own), else
+// "<app>/<id>".
+func (n nodeIDs) user(id string) (here string, own bool) {
+	if n.self != "" {
+		if mine, ok := strings.CutPrefix(id, n.self+"/"); ok {
+			return mine, true
+		}
+	}
+	return n.app + "/" + id, false
+}
+
+// walk puts app on the ids in v: of a channel, a group, a user, channel_id, guild_id, and on the
+// file links and <at> of words (content).
+func (n nodeIDs) walk(v any) any {
 	switch x := v.(type) {
 	case []any:
 		for i := range x {
-			x[i] = remoteWalk(app, x[i])
+			x[i] = n.walk(x[i])
 		}
 	case map[string]any:
 		for k, e := range x {
 			switch k {
 			case "channel":
-				x[k] = remoteChannel(app, e)
+				x[k] = n.channel(e)
 			case "guild":
-				x[k] = remoteGuild(app, e)
+				x[k] = n.guild(e)
+			case "user", "operator":
+				x[k] = n.userObj(e)
 			case "channel_id", "guild_id":
 				if id, ok := e.(string); ok && id != "" {
-					x[k] = app + "/" + id
+					x[k] = n.app + "/" + id
 				}
 			case "content":
 				if t, ok := e.(string); ok {
-					x[k] = remoteLinks(app, t)
+					x[k] = n.words(t)
 				}
+			case "login":
+				delete(x, k) // this one's app there: nothing here
 			default:
-				x[k] = remoteWalk(app, e)
+				x[k] = n.walk(e)
 			}
 		}
 	}
 	return v
 }
 
-// remoteChannel is channel v of Iridium app as it is here: "<app>/<id>", in no folder, its row
-// (_data) at app.
-func remoteChannel(app string, v any) any {
+// userObj is user v as it is here (user): one not this one's own says its node (_data.node).
+func (n nodeIDs) userObj(v any) any {
 	m, ok := v.(map[string]any)
 	if !ok {
 		return v
 	}
 	if id, ok := m["id"].(string); ok && id != "" {
-		m["id"] = app + "/" + id
+		here, own := n.user(id)
+		m["id"] = here
+		if !own {
+			d, _ := m["_data"].(map[string]any)
+			if d == nil {
+				d = map[string]any{}
+			}
+			d["node"] = n.app
+			m["_data"] = d
+		}
+	}
+	return m
+}
+
+// words is text with its file links made those of Iridium app ("ir:<app>/<id>") and the users
+// its <at id/> name as they are here.
+func (n nodeIDs) words(text string) string {
+	for _, ref := range files.Links(text) {
+		text = strings.ReplaceAll(text, "ir:"+ref, "ir:"+n.app+"/"+ref)
+	}
+	if strings.Contains(text, "<at ") {
+		text = satori.MapAts(text, func(e satori.Element) string {
+			for i := range e.Attrs {
+				if e.Attrs[i].Key == "id" && e.Attrs[i].Value != "" {
+					e.Attrs[i].Value, _ = n.user(e.Attrs[i].Value)
+				}
+			}
+			return satori.String([]satori.Element{e})
+		})
+	}
+	return text
+}
+
+// channel is channel v of Iridium app as it is here: "<app>/<id>", in no folder, its row (_data)
+// at app (node).
+func (n nodeIDs) channel(v any) any {
+	m, ok := v.(map[string]any)
+	if !ok {
+		return v
+	}
+	if id, ok := m["id"].(string); ok && id != "" {
+		m["id"] = n.app + "/" + id
 	}
 	delete(m, "parent_id")
 	if d, ok := m["_data"].(map[string]any); ok {
-		d["id"], d["node"], d["cwd"] = m["id"], app, ""
+		d["id"], d["node"], d["cwd"] = m["id"], n.app, ""
 		if last, ok := d["last"].(map[string]any); ok {
 			if t, ok := last["text"].(string); ok {
-				last["text"] = remoteLinks(app, t)
+				last["text"] = n.words(t)
 			}
 		}
 	}
 	return m
 }
 
-// remoteGuild is group v of Iridium app as it is here: "<app>/<id>", its folder not told.
-func remoteGuild(app string, v any) any {
+// guild is group v of Iridium app as it is here: "<app>/<id>", its folder not told, its node said
+// (_data.node).
+func (n nodeIDs) guild(v any) any {
 	m, ok := v.(map[string]any)
 	if !ok {
 		return v
 	}
 	if id, ok := m["id"].(string); ok && id != "" {
-		m["id"] = app + "/" + id
+		m["id"] = n.app + "/" + id
 	}
-	delete(m, "_data")
+	d := map[string]any{"node": n.app, "path": "", "name": m["name"], "id": 0}
+	if was, ok := m["_data"].(map[string]any); ok {
+		d["id"] = was["id"]
+	}
+	m["_data"] = d
 	return m
 }
 
-// remoteLinks is text with its file links made those of Iridium app ("ir:<app>/<id>").
-func remoteLinks(app, text string) string {
-	for _, ref := range files.Links(text) {
-		text = strings.ReplaceAll(text, "ir:"+ref, "ir:"+app+"/"+ref)
-	}
-	return text
-}
-
-// nodeApps are the Iridiums linked here, by their apps' IDs.
+// nodeApps are the Iridiums linked here with a link to them (remote channels), by their apps' IDs.
 func (s *Server) nodeApps() []string {
-	var out []string
-	if s.gate() == nil {
+	if s.gate() == nil || s.linkc == nil {
 		return nil
 	}
+	var out []string
 	for _, info := range s.gate().Access().Endpoints {
-		if isNode(info) {
+		if _, ok := s.linkc.Of(info.ID); ok && isNode(info) {
 			out = append(out, info.ID)
 		}
 	}
 	return out
+}
+
+// nodeOnline: Iridium app's link is up.
+func (s *Server) nodeOnline(app string) bool {
+	id, ok := s.linkc.Of(app)
+	return ok && s.linkc.Online(id)
 }
 
 // RemoteChannels are the channels the Iridiums linked here share, for c (satori.Remotes): each
@@ -579,7 +609,7 @@ func (b satoriBackend) RemoteChannels(ctx context.Context, c satori.Caller, all 
 		if online {
 			cctx, cancel := context.WithTimeout(ctx, remoteWait)
 			defer cancel()
-			raw, err := b.Forward(cctx, c, app, "channel.list", body)
+			raw, err := s.forwardTo(cctx, callerAs(c), app, "channel.list", body)
 			var l satori.List[satori.Channel]
 			if err == nil && json.Unmarshal(raw, &l) == nil {
 				if !all {
@@ -609,7 +639,7 @@ func (b satoriBackend) RemoteGuilds(ctx context.Context, c satori.Caller) []sato
 		if online {
 			cctx, cancel := context.WithTimeout(ctx, remoteWait)
 			defer cancel()
-			raw, err := b.Forward(cctx, c, app, "guild.list", nil)
+			raw, err := s.forwardTo(cctx, callerAs(c), app, "guild.list", nil)
 			var l satori.List[satori.Guild]
 			if err == nil && json.Unmarshal(raw, &l) == nil {
 				s.remotes.update(s, app, func(n *remoteNode) { n.Guilds = l.Data })
@@ -618,6 +648,13 @@ func (b satoriBackend) RemoteGuilds(ctx context.Context, c satori.Caller) []sato
 		}
 		var out []satori.Guild
 		s.remotes.update(s, app, func(n *remoteNode) { out = slices.Clone(n.Guilds) })
+		for i := range out {
+			if out[i].Data != nil {
+				d := *out[i].Data
+				d.Offline = true
+				out[i].Data = &d
+			}
+		}
 		return out
 	})
 }
@@ -625,14 +662,14 @@ func (b satoriBackend) RemoteGuilds(ctx context.Context, c satori.Caller) []sato
 // remoteLists is what of returns of each Iridium linked here, asked at once, in their order: for
 // one who reads what they share (manager) alone.
 func remoteLists[T any](s *Server, ctx context.Context, c satori.Caller, of func(app string, online bool) []T) []T {
-	if s.far == nil || !s.manager(callerAs(c)) {
+	if s.linkc == nil || !s.manager(callerAs(c)) {
 		return nil
 	}
 	apps := s.nodeApps()
 	got := make([][]T, len(apps))
 	var wg sync.WaitGroup
 	for i, app := range apps {
-		wg.Go(func() { got[i] = of(app, s.far.Remote(app).Online()) })
+		wg.Go(func() { got[i] = of(app, s.nodeOnline(app)) })
 	}
 	wg.Wait()
 	var out []T
@@ -650,12 +687,11 @@ type remotes struct {
 }
 
 // remoteNode is what one Iridium linked here shares, as last known: its channels and groups as
-// listed (ids here), the sn of its last event had, and of each channel (by its id here) the words
-// said there since (for unread), the latest maxRemoteSaid.
+// listed (ids here), and of each channel (by its id here) the words said there since (for
+// unread), the latest maxRemoteSaid.
 type remoteNode struct {
 	Channels []satori.Channel         `json:"channels,omitempty"`
 	Guilds   []satori.Guild           `json:"guilds,omitempty"`
-	SN       int64                    `json:"sn,omitempty"`
 	Said     map[string][]remoteWords `json:"said,omitempty"`
 }
 
@@ -697,33 +733,32 @@ func (r *remotes) node(s *Server, app string) *remoteNode {
 	return n
 }
 
-// remoteSN is the sn of the last event had of app's.
-func (s *Server) remoteSN(app string) int64 {
-	var sn int64
-	s.remotes.update(s, app, func(n *remoteNode) { sn = n.SN })
-	return sn
-}
-
-// remoteEvent takes event raw (satori.Forwarded) of Iridium app: its ids made this one's, kept in
-// this one's outbox for the connections that see it (Sees: those who read what is shared), the
-// channel's row and words brought up to date, unread and marks told.
-func (s *Server) remoteEvent(app string, raw json.RawMessage) {
-	var f satori.Forwarded
-	if json.Unmarshal(raw, &f) != nil || f.Session == "" || s.sat == nil {
+// remoteEvent takes event ev of Iridium app (its link's event stream, link.Client.OnEvent): its
+// ids made this one's, kept in this one's outbox for the connections that see it (Sees: those
+// who read what is shared), the channel's row and words brought up to date, unread and marks
+// told.
+func (s *Server) remoteEvent(app string, ev satori.Event) {
+	if s.sat == nil || ev.Channel == nil || ev.Channel.ID == "" {
 		return
 	}
-	evRaw, _ := json.Marshal(f.Event)
-	var ev satori.Event
-	if json.Unmarshal(s.fromNode(app, "event", evRaw), &ev) != nil {
+	self := ""
+	if id, ok := s.linkc.Of(app); ok {
+		self = s.linkc.Self(id)
+	}
+	raw, err := json.Marshal(ev)
+	if err != nil {
 		return
 	}
-	f.Event, f.Session = ev, app+"/"+f.Session
+	var here satori.Event
+	if json.Unmarshal(s.fromNode(app, self, "event", raw), &here) != nil || here.Channel == nil {
+		return
+	}
+	ch := here.Channel.ID
 	words := false
 	var seq int64
+	m := here.Message
 	s.remotes.update(s, app, func(n *remoteNode) {
-		n.SN = max(n.SN, f.SN)
-		m := ev.Message
-		if ev.Type != "message-created" || m == nil || ev.XData == nil || (ev.XData.Kind != channel.KindUser && ev.XData.Kind != channel.KindSaid) {
+		if here.Type != "message-created" || m == nil || here.XData == nil || (here.XData.Kind != channel.KindUser && here.XData.Kind != channel.KindSaid) {
 			return
 		}
 		var err error
@@ -733,7 +768,7 @@ func (s *Server) remoteEvent(app string, raw json.RawMessage) {
 		if n.Said == nil {
 			n.Said = map[string][]remoteWords{}
 		}
-		l := n.Said[f.Session]
+		l := n.Said[ch]
 		if slices.ContainsFunc(l, func(w remoteWords) bool { return w.Seq == seq }) {
 			return // told again (live, whole)
 		}
@@ -742,14 +777,17 @@ func (s *Server) remoteEvent(app string, raw json.RawMessage) {
 			author = m.User.ID
 		}
 		l = append(l, remoteWords{Seq: seq, Author: author})
-		n.Said[f.Session] = l[max(0, len(l)-maxRemoteSaid):]
+		n.Said[ch] = l[max(0, len(l)-maxRemoteSaid):]
 		words = true
 		// Its row: the last words, when.
 		for i, c := range n.Channels {
-			if c.ID == f.Session && c.Data != nil {
+			if c.ID == ch && c.Data != nil {
 				d := *c.Data
 				d.Last = &api.LastSaid{Role: "user", Text: satori.Plain(satori.Parse(m.Content), nil), At: m.CreatedAt, Nick: author}
-				if ev.XData.Kind == channel.KindSaid {
+				if m.User != nil && m.User.Name != "" {
+					d.Last.Nick = m.User.Name
+				}
+				if here.XData.Kind == channel.KindSaid {
 					d.Last.Role = "assistant"
 				}
 				d.UpdatedAt = max(d.UpdatedAt, m.CreatedAt)
@@ -757,9 +795,9 @@ func (s *Server) remoteEvent(app string, raw json.RawMessage) {
 			}
 		}
 	})
-	s.sat.Put(f)
+	s.sat.Put(ch, here)
 	if words {
-		s.remoteAts(f.Session, seq, ev.Message)
+		s.remoteAts(ch, seq, m)
 		s.unreadSoon()
 	}
 }
@@ -808,7 +846,7 @@ func (s *Server) remoteUnread(app, ch string, read int64, mine []string) (api.Ch
 func (s *Server) remoteReadPost(w http.ResponseWriter, r *http.Request, app, id string) {
 	c := callerOf(r)
 	if c.byAgent() || !s.manager(c) {
-		forbid(w, errSharedReader)
+		forbid(w, errSharedGuest)
 		return
 	}
 	var req api.Read
@@ -834,6 +872,40 @@ func (s *Server) remoteReadPost(w http.ResponseWriter, r *http.Request, app, id 
 		s.atsChanged()
 	}
 	reply(w, http.StatusOK, api.ChannelReads{Channel: id, End: end.End, Readers: []api.Reader{}})
+}
+
+// sharedRead is how far each agent here has read each channel another Iridium shares (by
+// session, node and channel there): the newest message of the last newest page it read there,
+// or of what it was given as it spoke. Kept in memory: after a restart it reads again first.
+type sharedRead struct {
+	mu sync.Mutex
+	m  map[sharedSpot]int64
+}
+
+type sharedSpot struct{ session, node, ch string }
+
+// maxSharedRead is how many places sharedRead keeps; past it, it starts again.
+const maxSharedRead = 4096
+
+// note: session has read channel ch of node up to message seq.
+func (r *sharedRead) note(session, node, ch string, seq int64) {
+	if seq <= 0 || session == "" || ch == "" {
+		return
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.m == nil || len(r.m) >= maxSharedRead {
+		r.m = map[sharedSpot]int64{}
+	}
+	k := sharedSpot{session, node, ch}
+	r.m[k] = max(r.m[k], seq)
+}
+
+// of is how far session has read channel ch of node: 0, nothing.
+func (r *sharedRead) of(session, node, ch string) int64 {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.m[sharedSpot{session, node, ch}]
 }
 
 var (

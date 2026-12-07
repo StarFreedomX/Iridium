@@ -33,9 +33,6 @@ func (s *Server) wireSessions() {
 		rm.Caller = s.farCaller                                    // usagewho.go
 		rm.Takes = []string{sessions.TakesIr, sessions.TakesLinks} // withAgent, linkAgent; linkThere
 		rm.OnConnect = func() { s.openPending(rm) }
-		// What it shares: its Satori events (linkremote.go).
-		rm.OnEvent = func(ev json.RawMessage) { s.remoteEvent(rm.App, ev) }
-		rm.EventsAfter = func() int64 { return s.remoteSN(rm.App) }
 		rm.OnState = func(key string, v json.RawMessage) {
 			s.hub.Set(key, v)
 			var st api.SessionState

@@ -36,18 +36,14 @@ func (s *Server) usageWho(id string) (api.UsageWho, bool) {
 	// the login's (keepCallerFace takes the caller's there).
 	if app, login, ok := strings.Cut(id, "/"); ok {
 		if l, found, _ := s.st.Login(app, login); found {
-			return api.UsageWho{Name: cmpOr(l.Name, login), App: app, Avatar: s.loginAvatarURL(app, login)}, true
-		}
-		// One of another Iridium's people or agents (linkUser; before, usageNameKey alone): its
-		// name there, and that Iridium's.
-		n := s.st.Kept(usageNameKey(id))
-		if u, ok := s.linkUserOf(id); ok {
-			n = u.Name
-		}
-		if n != "" {
-			if node := s.linkName(app); node != "" {
-				n += " · " + node
+			name := cmpOr(l.Name, login)
+			// Another Iridium's agent or person (docs/link.md "重新设计"): "<its name> · <that one>".
+			if info, ok := s.gate().Endpoint(app); ok && isNode(info) && info.Name != "" {
+				name += " · " + info.Name
 			}
+			return api.UsageWho{Name: name, App: app, Avatar: s.loginAvatarURL(app, login)}, true
+		}
+		if n := s.st.Kept(usageNameKey(id)); n != "" {
 			return api.UsageWho{Name: n, App: app, Avatar: s.loginAvatarURL(app, login)}, true
 		}
 		return api.UsageWho{}, false
@@ -86,39 +82,18 @@ func (s *Server) farCaller(id string, c session.Call) session.Call {
 	return c
 }
 
-// usageNameKey kept the name of a caller at another Iridium linked (id: "<whose>/<who>") before
-// its row (linkUser): read still where there is none.
+// usageNameKey keeps the name of a caller at another Iridium linked (id: "<whose>/<who>",
+// linkPeer.From), as that Iridium gave it, for the usage page.
 func usageNameKey(id string) string { return "usagename:" + id }
 
-// keepUsageName keeps name as that of id ("<whose>/<who>"), one who called at another Iridium
-// linked (linkPeer.From, linkUser.For), in its row (linkUser), if it is new: a row not joined
-// where there is none.
+// keepUsageName keeps name as caller id's (usageNameKey), if it is new.
 func (s *Server) keepUsageName(id, name string) {
-	if name == "" || s.st == nil {
+	if name == "" || s.st == nil || s.st.Kept(usageNameKey(id)) == name {
 		return
 	}
-	u, _ := s.linkUserOf(id)
-	if u.Name == name {
-		return
+	if err := s.st.Keep(usageNameKey(id), name); err != nil {
+		s.logf("server: usage: the name of %s: %v", id, err)
 	}
-	_, who, _ := strings.Cut(id, "/")
-	u.ID, u.Member, u.Name = who, id, name
-	s.keepLinkUser(u)
-}
-
-// linkName is the name of the Iridium linked here that whose is (linkPeer.whose: its app here,
-// or "link:<ID>"), "" none.
-func (s *Server) linkName(whose string) string {
-	if lid, ok := strings.CutPrefix(whose, "link:"); ok && s.links != nil {
-		if l, ok := s.links.Get(lid); ok {
-			return l.Name
-		}
-		return ""
-	}
-	if info, ok := s.gate().Endpoint(whose); ok && isNode(info) {
-		return info.Name
-	}
-	return ""
 }
 
 // usageFaceKey keeps where at another Iridium the face of caller id ("<whose>/<who>") was last
