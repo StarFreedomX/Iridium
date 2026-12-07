@@ -1,0 +1,114 @@
+package server
+
+import (
+	"context"
+	"errors"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/kumoSleeping/iridium/internal/api"
+	"github.com/kumoSleeping/iridium/internal/session"
+)
+
+// A shares folder groups with B over its link (docs/link.md "共享"): none at first; one shared,
+// B lists the channels in it and reads them; a group not shared is not there for B, its
+// channels neither listed nor read, as if there were none; taken back, none again.
+func TestLinkSharedGroups(t *testing.T) {
+	t.Parallel()
+	b, a := start(t), start(t)
+	rm := pairLink(t, a, b)
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+
+	// At A: two channels, each in a folder group of its own, words said in each.
+	ga, err := a.s.st.CreateWorkspace("ga", a.work+"/ga")
+	if err != nil {
+		t.Fatal(err)
+	}
+	gb, err := a.s.st.CreateWorkspace("gb", a.work+"/gb")
+	if err != nil {
+		t.Fatal(err)
+	}
+	inA := a.create(200, "socket", api.NewSession{Cwd: a.work})
+	inB := a.create(200, "socket", api.NewSession{Cwd: a.work})
+	a.s.st.Assign(inA, ga, true)
+	a.s.st.Assign(inB, gb, true)
+	a.wantSat(200, "socket", "message.create", map[string]any{"channel_id": inA, "content": "words in ga"}, nil)
+	a.wantSat(200, "socket", "message.create", map[string]any{"channel_id": inB, "content": "words in gb"}, nil)
+	links := a.s.links.List()
+	if len(links) != 1 || len(links[0].Groups) != 0 {
+		t.Fatalf("A's links: %+v", links)
+	}
+	link := links[0].ID
+
+	shared := func() []api.Shared {
+		t.Helper()
+		var out []api.Shared
+		b.want(200, "socket", "GET", "/v1/internal/shared", nil, &out)
+		return out
+	}
+	// Nothing shared by default: nothing listed, nothing read.
+	if got := shared(); len(got) != 0 {
+		t.Fatalf("shared by default: %+v", got)
+	}
+	if _, err := rm.ReadShared(ctx, inA, 0); !errors.Is(err, session.ErrNotFound) {
+		t.Fatalf("read with nothing shared: %v", err)
+	}
+	b.want(422, "socket", "GET", "/v1/internal/shared/"+rm.App+"/"+inA, nil, nil)
+
+	// A group not there is refused; one there is kept.
+	a.want(400, "socket", "PATCH", "/v1/internal/serverlinks/"+link, api.ServerLinkPatch{Groups: &[]int64{gb + 100}}, nil)
+	a.want(422, "socket", "PATCH", "/v1/internal/serverlinks/nolink", api.ServerLinkPatch{Groups: &[]int64{ga}}, nil)
+	var v api.ServerLink
+	a.want(200, "socket", "PATCH", "/v1/internal/serverlinks/"+link, api.ServerLinkPatch{Groups: &[]int64{ga, ga}}, &v)
+	if !slices.Equal(v.Groups, []int64{ga}) {
+		t.Fatalf("kept: %+v", v.Groups)
+	}
+
+	// B: ga and its channel; gb and its channel, nowhere.
+	got := shared()
+	if len(got) != 1 || got[0].App != rm.App || !got[0].Online || len(got[0].Groups) != 1 || got[0].Groups[0].ID != ga || got[0].Groups[0].Name != "ga" {
+		t.Fatalf("shared: %+v", got)
+	}
+	if len(got[0].Sessions) != 1 || got[0].Sessions[0].ID != inA || got[0].Sessions[0].Cwd != "" {
+		t.Fatalf("shared channels: %+v", got[0].Sessions)
+	}
+	var pg api.SharedPage
+	b.want(200, "socket", "GET", "/v1/internal/shared/"+rm.App+"/"+inA, nil, &pg)
+	if !slices.ContainsFunc(pg.Messages, func(m api.SharedMessage) bool { return m.Text == "words in ga" }) {
+		t.Fatalf("read: %+v", pg)
+	}
+	for _, m := range pg.Messages {
+		if strings.Contains(m.Text, "gb") {
+			t.Fatalf("another group's words: %+v", m)
+		}
+	}
+	// Outside the groups shared: refused as one not there, by the route and by the call.
+	b.want(422, "socket", "GET", "/v1/internal/shared/"+rm.App+"/"+inB, nil, nil)
+	if _, err := rm.ReadShared(ctx, inB, 0); !errors.Is(err, session.ErrNotFound) {
+		t.Fatalf("read outside: %v", err)
+	}
+	if _, err := rm.ReadShared(ctx, "nothing-there", 0); !errors.Is(err, session.ErrNotFound) {
+		t.Fatalf("read of none: %v", err)
+	}
+	// An archived one is shared no more.
+	a.s.st.Assign(inB, ga, true)
+	archived := true
+	a.wantSat(200, "socket", "channel.update", patchBody(inB, api.SessionPatch{Archived: &archived}), nil)
+	if got := shared(); len(got) != 1 || len(got[0].Sessions) != 1 {
+		t.Fatalf("archived listed: %+v", got)
+	}
+	// Only a person in person asks: never an agent.
+	b.want(403, "agent", "GET", "/v1/internal/shared", nil, nil)
+	// No such Iridium.
+	b.want(422, "socket", "GET", "/v1/internal/shared/nobody/"+inA, nil, nil)
+
+	// Taken back: none again.
+	a.want(200, "socket", "PATCH", "/v1/internal/serverlinks/"+link, api.ServerLinkPatch{Groups: &[]int64{}}, &v)
+	if got := shared(); len(got) != 0 || len(v.Groups) != 0 {
+		t.Fatalf("taken back: %+v %+v", got, v.Groups)
+	}
+	b.want(422, "socket", "GET", "/v1/internal/shared/"+rm.App+"/"+inA, nil, nil)
+}

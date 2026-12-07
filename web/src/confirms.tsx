@@ -492,11 +492,11 @@ function PairCard({ c }: { c: Need }) {
   // Another Iridium that said where it is: allowed, this one links back to it, offering what is
   // chosen here (docs/link.md "双向"); nothing chosen, linked all the same.
   const back = c.pair?.type === "iridium" && !!c.pair.back;
-  const { chosen, rows: offerRows } = useOffers();
+  const { chosen, groups, rows: offerRows, picker } = useOffers();
   const answer = async (allow: boolean) => {
     setBusy(allow ? "allow" : "deny");
     try {
-      const r = await api.answerConfirm(c.id, allow, allow && back ? { offered: chosen } : undefined);
+      const r = await api.answerConfirm(c.id, allow, allow && back ? { offered: chosen, groups } : undefined);
       setLeaving(true);
       if (r.state === "failed") toast(t("err.confirm"), { error: true, description: r.error });
       else toast(allow ? t("confirm.pairDone", { name: r.name ?? c.name ?? "" }) : t("toast.denied"));
@@ -533,6 +533,7 @@ function PairCard({ c }: { c: Need }) {
               <>
                 <span className="text-[length:calc(11px*var(--s))] leading-4 text-ink-4">{t("manage.shared")}</span>
                 {offerRows}
+                <div className="-mx-2">{picker}</div>
               </>
             )}
           </>

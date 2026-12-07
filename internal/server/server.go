@@ -364,6 +364,7 @@ func (s *Server) Handler(local bool) http.Handler {
 	s.channelRoutes(mux)  // channels.go
 	s.linkRoutes(mux)     // links.go
 	s.sessionsRoutes(mux) // linksessions.go
+	s.sharedRoutes(mux)   // linkshared.go
 	s.joinedRoutes(mux)   // joined.go
 	s.voiceRoutes(mux)
 	s.termRoutes(mux) // terms.go

@@ -1432,6 +1432,10 @@ export interface NeedAnswer {
    */
   offered?: ServerLinkOffer[];
   /**
+   * Groups: the same Iridium's: the folder groups shared there in turn (ServerLink.Groups).
+   */
+  groups?: number /* int64 */[];
+  /**
    * Guest, Channels: invite, the login it makes (Guest not said: a guest, with Need.Channels).
    */
   guest?: boolean;
@@ -2601,6 +2605,11 @@ export interface ServerLink {
    * never taken over; that app renamed or removed, B is made at the next dial.
    */
   taken?: boolean;
+  /**
+   * Groups: the folder groups shared with B (docs/link.md "共享"): B lists the channels in
+   * them and reads them, read only; none at first.
+   */
+  groups: number /* int64 */[];
 }
 /**
  * ServerLinkOffer is an agent offered to B: a login of this Iridium's app there (Login: its ID
@@ -2625,6 +2634,56 @@ export interface NewServerLink {
   token?: string;
   as?: string;
   offered: ServerLinkOffer[];
+  /**
+   * Groups: the folder groups shared with B (ServerLink.Groups).
+   */
+  groups?: number /* int64 */[];
+}
+/**
+ * ServerLinkPatch is PATCH /v1/internal/serverlinks/{id}: what is changed of a link (absent:
+ * as it is).
+ */
+export interface ServerLinkPatch {
+  groups?: number /* int64 */[];
+}
+/**
+ * SharedGroup is a folder group another Iridium shares here: its ID there, its name.
+ */
+export interface SharedGroup {
+  id: number /* int64 */;
+  name: string;
+}
+/**
+ * Shared is what an Iridium shares with another over a Link (docs/link.md "共享"): the folder
+ * groups shared, and the channels in them (rows of its list, as much as a reader needs: never a
+ * folder of its own). App, Name, Online: which Iridium (GET internal/shared): as an app here.
+ */
+export interface Shared {
+  app?: string;
+  name?: string;
+  online?: boolean;
+  groups: SharedGroup[];
+  sessions: Session[];
+}
+/**
+ * SharedPage is a page of a channel another Iridium shares, read only (GET
+ * internal/shared/{app}/{id}): its messages in order, oldest first; More, older ones there
+ * (asked for by before: the Seq of the oldest here).
+ */
+export interface SharedPage {
+  messages: SharedMessage[];
+  more: boolean;
+}
+/**
+ * SharedMessage is one message of a shared channel: who said it (Agent the kind of agent, if one
+ * did; none, a person), its words, when (ms).
+ */
+export interface SharedMessage {
+  seq: number /* int64 */;
+  who: string;
+  agent?: Agent;
+  text: string;
+  at: number /* int64 */;
 }
 
 //////////

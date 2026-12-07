@@ -52,6 +52,7 @@ type pairs struct {
 type pairBack struct {
 	url     string
 	offered []api.ServerLinkOffer
+	groups  []int64
 	at      time.Time
 }
 
@@ -241,9 +242,12 @@ func (s *Server) backOffer(nd api.Need, a api.NeedAnswer) (serverlink.Link, bool
 	if nd.Pair == nil || nd.Pair.Type != linkAppType || nd.Pair.Back == "" {
 		return serverlink.Link{}, false, nil
 	}
-	l, err := serverlink.Check(serverlink.NewLink{URL: nd.Pair.Back, Token: "-", Offered: a.Offered})
+	l, err := serverlink.Check(serverlink.NewLink{URL: nd.Pair.Back, Token: "-", Offered: a.Offered, Groups: a.Groups})
 	if err == nil {
 		err = s.checkOffers(l.Offered)
+	}
+	if err == nil {
+		err = s.checkGroups(l.Groups)
 	}
 	return l, err == nil, err
 }
@@ -255,7 +259,7 @@ func (s *Server) pairBacked(nd api.Need, a api.NeedAnswer, app, by string) {
 	if !ok {
 		return
 	}
-	b := pairBack{url: l.URL, at: time.Now()}
+	b := pairBack{url: l.URL, groups: l.Groups, at: time.Now()}
 	var logins []api.PairLogin
 	for _, o := range l.Offered {
 		b.offered = append(b.offered, api.ServerLinkOffer{Login: o.Login, Agent: o.Agent, Cwd: o.Cwd})
@@ -298,7 +302,7 @@ func (s *Server) pairBack(w http.ResponseWriter, r *http.Request) {
 		refuse(w, http.StatusUnprocessableEntity, "no_link_back", "no link back is owed this Iridium (or not any more)")
 		return
 	}
-	l, err := serverlink.Check(serverlink.NewLink{Name: info.Name, URL: b.url, Token: req.Token, Offered: b.offered})
+	l, err := serverlink.Check(serverlink.NewLink{Name: info.Name, URL: b.url, Token: req.Token, Offered: b.offered, Groups: b.groups})
 	if err != nil {
 		refuse(w, http.StatusBadRequest, "bad_request", err.Error())
 		return

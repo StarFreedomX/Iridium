@@ -414,7 +414,7 @@ func Closest(name string) string {
 				continue
 			}
 			d := min(pathDistance(path, r.Path), pathDistance("internal/"+path, r.Path))
-			if d <= max(3, len(path)/3) {
+			if d <= max(3, min(len(path), literal(r.Path))/3) {
 				hits = append(hits, hit{i, d})
 			}
 		}
@@ -441,6 +441,18 @@ func gone(r Route) bool { return strings.Contains(r.Line, " -> -  gone:") }
 
 // pathDistance is how far path is from a route's: segment by segment when they have as many (a
 // {name} takes any one), else the edit distance of the whole and one more.
+// literal is how many bytes of route are its own words, its {placeholders} left out: what a
+// distance to it is measured against (any word stands for a placeholder).
+func literal(route string) int {
+	n := 0
+	for _, seg := range strings.Split(route, "/") {
+		if !strings.HasPrefix(seg, "{") {
+			n += len(seg)
+		}
+	}
+	return n
+}
+
 func pathDistance(path, route string) int {
 	ps, rs := strings.Split(path, "/"), strings.Split(route, "/")
 	if len(ps) != len(rs) {

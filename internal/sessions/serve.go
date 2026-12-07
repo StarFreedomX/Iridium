@@ -66,6 +66,12 @@ type Peer interface {
 	// Alias is the session here that id, as it names it, is: id, or, for one it named by an ID
 	// of its own before 0.2.108, the one this Iridium made for it.
 	Alias(id string) string
+	// Shared is what this Iridium shares with it (docs/link.md "共享"): the folder groups, the
+	// channels in them; nothing shared, none.
+	Shared(ctx context.Context) (api.Shared, error)
+	// ReadShared is a page of channel id, read only, before message before (0: the newest):
+	// session.ErrNotFound for one not in a group shared with it, as for one not there.
+	ReadShared(ctx context.Context, id string, before int64) (api.SharedPage, error)
 }
 
 var (
@@ -82,7 +88,7 @@ func Methods() []string {
 			out = append(out, n)
 		}
 	}
-	return append(out, "Open", "Close", "Choices")
+	return append(out, "Open", "Close", "Choices", "Shared", "ReadShared")
 }
 
 // Feed is the notices of this Iridium's sessions, for each connection that watches some.
@@ -247,6 +253,25 @@ func answer(ctx context.Context, local Sessions, p Peer, m Msg) ([]json.RawMessa
 			return nil, err
 		}
 		b, _ := json.Marshal(c)
+		return []json.RawMessage{b}, nil
+	case "Shared":
+		sh, err := p.Shared(ctx)
+		if err != nil {
+			return nil, err
+		}
+		b, _ := json.Marshal(sh)
+		return []json.RawMessage{b}, nil
+	case "ReadShared":
+		var id string
+		var before int64
+		if len(m.A) != 2 || json.Unmarshal(m.A[0], &id) != nil || json.Unmarshal(m.A[1], &before) != nil || id == "" || before < 0 {
+			return nil, fmt.Errorf("%w: ReadShared takes a channel and where before", session.ErrBadRequest)
+		}
+		pg, err := p.ReadShared(ctx, id, before)
+		if err != nil {
+			return nil, err
+		}
+		b, _ := json.Marshal(pg)
 		return []json.RawMessage{b}, nil
 	case "Close":
 		var id string

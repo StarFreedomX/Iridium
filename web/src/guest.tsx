@@ -102,6 +102,14 @@ export function FolderPicker({ given, set }: { given: Given; set: (g: Given) => 
   return <GrantPicker label={t("guest.folders")} none={t("guest.noFolders")} options={folderGrants(groups, list, given)} picked={idsOf(given)} set={(ids) => set(givenOf(ids))} />;
 }
 
+/** The folder groups a Link shares with the other Iridium (docs/link.md "共享"): the guest's
+ *  picker (FolderPicker), its groups alone, none at first. */
+export function GroupPicker({ picked, set }: { picked: readonly number[]; set: (gs: number[]) => void }) {
+  const list = useList() ?? [];
+  const groups = useWorkspaces().data ?? [];
+  return <GrantPicker label={t("guest.folders")} none={t("guest.noFolders")} options={folderGrants(groups, list, { guilds: [...picked], channels: [] })} picked={picked.map((g) => `g:${g}`)} set={(ids) => set(givenOf(ids).guilds)} />;
+}
+
 /** The channels offered (offered), as the picker's rows. */
 export const channelGrants = (list: Session[], picked: readonly string[]): Grant[] => offered(list, picked).map((s) => ({ id: s.id, name: titleOf(s), face: <ChannelMark s={s} size={18} />, gone: !grantable(s) || !!s.archived }));
 

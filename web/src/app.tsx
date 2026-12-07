@@ -28,6 +28,7 @@ import { applyTheme, initialTheme, keepTheme, keepThemeHere, MeKey, useTellLang,
 import { movesAhead, pageTurn, usePaced } from "./motion";
 import { ahead, prefetch, settled } from "./prefetch";
 import { prefetchRoles } from "./roles";
+import { sharedAhead } from "./sharedq";
 import { quotaQ } from "./quota";
 import { back as stepBack, close, go, onTurn, needTab, openChat, openManage, openUsage, over, quietDialog, route, useRoute, type ManageTab, type Route } from "./route";
 import { atLeft, GRIP, PULL, Sheet } from "./sheet";
@@ -156,7 +157,7 @@ if (typeof document !== "undefined") document.addEventListener("visibilitychange
 opened.add(() => void queryClient.invalidateQueries({ queryKey: quotaQ.queryKey }));
 // The roles and the quota: a non-guest's (docs/api.md "身份"), not asked for a guest.
 const fullNow = () => manages(queryClient.getQueryData<Me>(["me"]));
-void settled().then(() => (fullNow() && (prefetchRoles(), void queryClient.prefetchQuery(quotaQ)), movesAhead(), void queryClient.prefetchQuery(agentsQ), void SettingsPage.load().catch(() => {}), void queryClient.prefetchQuery({ ...selfQ, staleTime: 30_000 }), void queryClient.prefetchQuery(termsQ)));
+void settled().then(() => (fullNow() && (prefetchRoles(), void queryClient.prefetchQuery(quotaQ), sharedAhead()), movesAhead(), void queryClient.prefetchQuery(agentsQ), void SettingsPage.load().catch(() => {}), void queryClient.prefetchQuery({ ...selfQ, staleTime: 30_000 }), void queryClient.prefetchQuery(termsQ)));
 // This device's cookie kept fresh by its key (devicekey.ts), from the start: it lasts minutes.
 void import("./devicekey").then((m) => m.keepFresh());
 // The device's own cache: its worker, its sweeps (device/boot.ts), after the first screen.

@@ -23,6 +23,9 @@ type ServerLink struct {
 	// Taken: B is no app here yet, Name being another app's here (one a link removed left, say):
 	// never taken over; that app renamed or removed, B is made at the next dial.
 	Taken bool `json:"taken,omitempty"`
+	// Groups: the folder groups shared with B (docs/link.md "共享"): B lists the channels in
+	// them and reads them, read only; none at first.
+	Groups []int64 `json:"groups"`
 }
 
 // ServerLinkOffer is an agent offered to B: a login of this Iridium's app there (Login: its ID
@@ -45,4 +48,47 @@ type NewServerLink struct {
 	Token   string            `json:"token,omitempty"`
 	As      string            `json:"as,omitempty"`
 	Offered []ServerLinkOffer `json:"offered"`
+	// Groups: the folder groups shared with B (ServerLink.Groups).
+	Groups []int64 `json:"groups,omitempty"`
+}
+
+// ServerLinkPatch is PATCH /v1/internal/serverlinks/{id}: what is changed of a link (absent:
+// as it is).
+type ServerLinkPatch struct {
+	Groups *[]int64 `json:"groups,omitempty"`
+}
+
+// SharedGroup is a folder group another Iridium shares here: its ID there, its name.
+type SharedGroup struct {
+	ID   int64  `json:"id"`
+	Name string `json:"name"`
+}
+
+// Shared is what an Iridium shares with another over a Link (docs/link.md "共享"): the folder
+// groups shared, and the channels in them (rows of its list, as much as a reader needs: never a
+// folder of its own). App, Name, Online: which Iridium (GET internal/shared): as an app here.
+type Shared struct {
+	App      string        `json:"app,omitempty"`
+	Name     string        `json:"name,omitempty"`
+	Online   bool          `json:"online,omitempty"`
+	Groups   []SharedGroup `json:"groups"`
+	Sessions []Session     `json:"sessions"`
+}
+
+// SharedPage is a page of a channel another Iridium shares, read only (GET
+// internal/shared/{app}/{id}): its messages in order, oldest first; More, older ones there
+// (asked for by before: the Seq of the oldest here).
+type SharedPage struct {
+	Messages []SharedMessage `json:"messages"`
+	More     bool            `json:"more"`
+}
+
+// SharedMessage is one message of a shared channel: who said it (Agent the kind of agent, if one
+// did; none, a person), its words, when (ms).
+type SharedMessage struct {
+	Seq   int64  `json:"seq"`
+	Who   string `json:"who"`
+	Agent Agent  `json:"agent,omitempty"`
+	Text  string `json:"text"`
+	At    int64  `json:"at"`
 }
