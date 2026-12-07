@@ -12,8 +12,8 @@ import { usageAt } from "../src/chat/channel/page";
 import { QuotaBars } from "../src/chat/meters";
 import { close, setUsageAt, useUsageAt } from "../src/route";
 
-/** This machine's own page: the owner's login (docs/node.md "所有者"). */
-const OWNER_ME = { id: "o1", name: "kumo", app: "ir_web", login: "o1", owner: true, local: true, public: false, usedToday: 0 };
+/** This machine's own page, logged in as a person (docs/node.md "本机"). */
+const LOCAL_ME = { id: "o1", name: "kumo", app: "ir_web", login: "o1", local: true, public: false, usedToday: 0 };
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -49,7 +49,7 @@ function At() {
 
 beforeEach(() => {
   queryClient.clear();
-  queryClient.setQueryData(["me"], OWNER_ME);
+  queryClient.setQueryData(["me"], LOCAL_ME);
   queryClient.setQueryData(["quota"], here);
   setUsageAt();
 });

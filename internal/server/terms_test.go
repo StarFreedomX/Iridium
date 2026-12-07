@@ -155,7 +155,7 @@ func TestTerminalAtTheHost(t *testing.T) {
 	if sc.Refused || sc.Running || sc.Exit == nil || *sc.Exit != 5 || !strings.HasSuffix(sc.Text, "hi kumo") {
 		t.Fatalf("typed and ended: %+v", sc)
 	}
-	if w, ok := l.s.terms.Get(id).WhoTyped(time.Now()); !ok || !w.Agent || w.Who != l.s.ownerID() {
+	if w, ok := l.s.terms.Get(id).WhoTyped(time.Now()); !ok || !w.Agent || w.Who != l.s.meID() { // in no session Iridium hosts: as this terminal's login
 		t.Fatalf("the agent's Enter: %+v %v", w, ok)
 	}
 	p.until("hi kumo")
@@ -192,16 +192,16 @@ func TestTerminalShellAndStop(t *testing.T) {
 		t.Fatalf("opened %+v", tm)
 	}
 	l.want(403, "agent", "POST", "/v1/internal/terms", api.NewTerm{}, nil)
-	p, _ := dialTerm(t, l.base, tm.ID, nil)
+	p, _ := dialTerm(t, l.base, tm.ID, &websocket.DialOptions{HTTPHeader: http.Header{"Cookie": {pageCookie(l.s)}}})
 	p.told("hello")
 	p.typeIn("stty size; echo done-$((6*7)) in-$IRIDIUM_TERM\r")
 	p.until("30 100")
 	p.until("done-42 in-" + tm.ID)
 	// Who pressed Enter there (CLI 补发统计): the page's login, by hand; its process is the shell's.
-	if w, ok := l.s.terms.Get(tm.ID).WhoTyped(time.Now()); !ok || w.Who != l.s.ownerID() || w.Agent {
+	if w, ok := l.s.terms.Get(tm.ID).WhoTyped(time.Now()); !ok || w.Who != l.s.meID() || w.Agent {
 		t.Fatalf("typed by %+v %v", w, ok)
 	}
-	if who := l.s.cliWho(tm.ID, time.Now()); who != l.s.ownerID() {
+	if who := l.s.cliWho(tm.ID, time.Now()); who != l.s.meID() {
 		t.Fatalf("counted to %q", who)
 	}
 	if pids := l.s.termPIDs(); len(pids) != 1 || pids[l.s.terms.Get(tm.ID).Pid()] != tm.ID {

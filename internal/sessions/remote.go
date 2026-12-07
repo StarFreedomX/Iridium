@@ -532,7 +532,7 @@ func (r *Remote) ManualState(ctx context.Context, id string, wait time.Duration)
 func (r *Remote) Watch(f func(session.Notice)) {}
 
 func errOwners(m string) error {
-	return fmt.Errorf("%w: %s is the owner's of the Iridium it runs at", session.ErrBadRequest, m)
+	return fmt.Errorf("%w: %s is for the people of the Iridium it runs at", session.ErrBadRequest, m)
 }
 
 var _ Sessions = (*Remote)(nil)

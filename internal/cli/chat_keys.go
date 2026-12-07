@@ -1224,7 +1224,7 @@ func (c *chat) record(session, nick string) {
 			lines = lines[len(lines)-30:]
 		}
 		c.later(func() {
-			c.msgs = append(c.msgs, &cmsg{id: fmt.Sprintf("record:%d", time.Now().UnixNano()), kind: "note", at: time.Now().UnixMilli(),
+			c.msgs = append(c.msgs, &cmsg{id: fmt.Sprintf("record:%d", time.Now().UnixNano()), kind: "event", at: time.Now().UnixMilli(),
 				text: nick + " 的记录\n" + strings.Join(lines, "\n")})
 		})
 		return nil

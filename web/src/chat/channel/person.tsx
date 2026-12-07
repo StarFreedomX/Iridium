@@ -12,13 +12,13 @@ import { Avatar, cn, usePointAnchor, ROOM_SIDE, MenuPortal } from "../../ui";
 import { ITEM, POPUP } from "./invite";
 import { SelfEdit } from "./edit";
 import { AgentCard } from "./members";
-import { isSystem, userOf, type AgentRow } from "./lib";
+import { userOf, type AgentRow } from "./lib";
 import { lendActs } from "./menu";
 import { namesOf, type Named } from "./nick";
 import { ProfileCard, useCard, type CardKey } from "./profilecard";
 import { hasApp, hasLogin, peopleOf } from "./setup";
 
-/** user: their Satori user id (a login's; "system" Iridium's own); app: the app they came by. The one card (profilecard.tsx): their
+/** user: their Satori user id (a login's, an app's login's); app: the app they came by. The one card (profilecard.tsx): their
  *  background, face, name, signature; 编辑资料 on one's own, this panel's profile in place
  *  (edit.tsx SelfEdit). */
 export function PersonCard({ user, name, avatar, app, call }: { user: string; name: string; avatar?: string; app?: string; call?: (name: string) => void }) {
@@ -30,7 +30,7 @@ export function PersonCard({ user, name, avatar, app, call }: { user: string; na
   if (call) keys.push({ icon: <AtSign size={14} />, label: t("channel.call"), run: () => call(name) });
   if (card?.mine) keys.push({ icon: <PencilLine size={14} />, label: t("profile.edit"), run: () => setEdit(true), ahead: () => void qc.prefetchQuery({ ...selfQ, staleTime: 30_000 }) });
   if (edit) return <SelfEdit back={() => setEdit(false)} />;
-  return <ProfileCard face={<Avatar src={avatar ?? card?.avatar} name={name} size={56} host={isSystem(user)} />} name={name} sub={app} keys={keys} />;
+  return <ProfileCard face={<Avatar src={avatar ?? card?.avatar} name={name} size={56} />} name={name} sub={app} keys={keys} />;
 }
 
 /** What may be done to a person from a menu (their face's, the members' list): 提及, as their

@@ -50,3 +50,22 @@ func TestTypicalGolden(t *testing.T) {
 	golden(t, "typical.next", next.String())
 	t.Logf("system %d, first %d, next %d characters", Chars(System(typicalSelf).String()), Chars(first.String()), Chars(next.String()))
 }
+
+// An agent invited by kumo (testdata/greet.golden): asked to greet in its <iridium>, its join
+// among the channel's words; and the next time, who joined, left and was renamed meanwhile
+// among the messages (testdata/events.golden), for reviewers to read whole.
+func TestEventsGolden(t *testing.T) {
+	t.Parallel()
+	const ch = "88baf9d5-0000-4000-8000-000000000002"
+	greet := Of(IridiumPart(Iridium{Events: []string{Greet("kumo")}}), ChannelPart(Channel{ID: ch, Name: "ir 问题", Pull: true,
+		Members: []Member{{Name: "kumo", ID: "kumo"}, {Name: "Haku", ID: "agent:5f3c0000-0000-4000-8000-000000000003"}, {Name: "Mio", ID: "agent:2a13937e-0000-4000-8000-000000000001"}},
+		Msgs: []Msg{{Seq: 2, Author: "kumo", Body: "CI is red since this morning"}, {Seq: 3, Event: &Event{Type: "join", By: "kumo", Nick: "Mio"}}}}))
+	golden(t, "greet", greet.String())
+	next := Of(IridiumPart(Iridium{}), ChannelPart(Channel{ID: ch, Pull: true,
+		Msgs: []Msg{{Seq: 5, Event: &Event{Type: "join", By: "kumo", Nick: "Rin"}}, {Seq: 6, Event: &Event{Type: "rename", By: "Rin", Nick: "Rina", From: "Rin"}},
+			{Seq: 7, Event: &Event{Type: "leave", By: "kumo", Nick: "Haku"}}, {Seq: 8, Author: "kumo", Body: `<at name="Mio"/> and the lint?`}}}))
+	golden(t, "events", next.String())
+	if Greet("") != "You were added to this channel: greet everyone in a sentence or two, saying who you are." {
+		t.Errorf("no inviter: %q", Greet(""))
+	}
+}

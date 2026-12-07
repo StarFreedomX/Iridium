@@ -374,14 +374,12 @@ func (s *Server) profileNote(c caller, ch, member, nick string, what []string) {
 	if member != "" {
 		text = fmt.Sprintf("@%s 的资料已更新：%s", nick, strings.Join(parts, "、"))
 	}
-	ev := channel.Event{Type: "profile", Member: member, Nick: nick, What: what, By: s.satoriUser(c).Name}
-	if c.session != "" {
-		ev.By = cmp.Or(s.ch.Shown(c.session), ev.By)
-	}
+	ev := channel.Event{Type: "profile", Member: member, Nick: nick, What: what}
+	by := s.actorOf(c)
 	// The line before, if it is of the same card by the same one and nothing came after: one line.
 	if end := s.ch.End(ch); end > 0 {
-		if last, ok := s.ch.Get(ch, end); ok && last.Kind == channel.KindNote && last.D.Event != nil && last.D.Event.Type == "profile" &&
-			last.D.Event.Member == member && last.D.Event.By == ev.By {
+		if last, ok := s.ch.Get(ch, end); ok && last.Kind == channel.KindEvent && last.D.Event != nil && last.D.Event.Type == "profile" &&
+			last.D.Event.Member == member && last.Author == by.ID {
 			for _, w := range last.D.Event.What {
 				if !slices.Contains(what, w) {
 					what = append(what, w)
@@ -395,7 +393,7 @@ func (s *Server) profileNote(c caller, ch, member, nick string, what []string) {
 			return
 		}
 	}
-	s.sat.Note(ch, text, c.ID(), &ev)
+	s.sat.Happened(ch, by, text, c.ID(), &ev)
 }
 
 // cardsChanged tells the pages cards changed: the cards again ("cards"), the members again; the

@@ -148,13 +148,26 @@ var errLoginGone = errors.New("登录已失效")
 // loginCmd is ir login <address>: this terminal logged in to that Iridium, allowed on a device
 // logged in there. For a person at a terminal: an agent's ir does not log in for anyone.
 func loginCmd(args []string, stdout, stderr io.Writer) int {
-	if len(args) != 1 || strings.HasPrefix(args[0], "-") {
-		fmt.Fprint(stderr, "usage: ir login <address>\n")
+	as := ""
+	if len(args) >= 2 && args[len(args)-2] == "--as" {
+		as, args = args[len(args)-1], args[:len(args)-2]
+	} else if len(args) >= 1 && strings.HasPrefix(args[len(args)-1], "--as=") {
+		as, args = strings.TrimPrefix(args[len(args)-1], "--as="), args[:len(args)-1]
+	}
+	if len(args) > 1 || len(args) == 1 && strings.HasPrefix(args[0], "-") {
+		fmt.Fprint(stderr, "usage: ir login [<address>] [--as <name>]\n")
 		return 2
 	}
 	if runByAgent() {
 		fmt.Fprint(stderr, "ir login 要人在终端里运行\n")
 		return 1
+	}
+	if len(args) == 0 || ownAddress(args[0]) {
+		return localLoginCmd(as, stdout, stderr)
+	}
+	if as != "" {
+		fmt.Fprint(stderr, "ir login: --as 只用于本机\n")
+		return 2
 	}
 	address, err := irjoin.Address(args[0])
 	if err != nil {
@@ -250,9 +263,12 @@ func askLogin(ctx context.Context, address string, said func(at, code string)) (
 
 // logoutCmd is ir logout <address>: this terminal's login there ended, its file gone.
 func logoutCmd(args []string, stdout, stderr io.Writer) int {
-	if len(args) != 1 || strings.HasPrefix(args[0], "-") {
-		fmt.Fprint(stderr, "usage: ir logout <address>\n")
+	if len(args) > 1 || len(args) == 1 && strings.HasPrefix(args[0], "-") {
+		fmt.Fprint(stderr, "usage: ir logout [<address>]\n")
 		return 2
+	}
+	if len(args) == 0 || ownAddress(args[0]) {
+		return localLogoutCmd(stdout, stderr)
 	}
 	for _, k := range keptLogins() {
 		if !loginNamed(k, args[0]) {

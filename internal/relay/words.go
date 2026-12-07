@@ -387,7 +387,15 @@ func (r *Relay) channelWords(ch string, me channel.Member, by map[string]channel
 			break
 		}
 		upTo = max(upTo, m.Seq)
-		if m.Author == me.Member || (m.Kind != channel.KindUser && m.Kind != channel.KindSaid) {
+		if m.Author == me.Member {
+			continue
+		}
+		// Who joined, left or was renamed: among the messages, in order (docs/inputs.md "事件").
+		if ev := m.D.Event; m.Kind == channel.KindEvent && ev != nil && assemble.EventGiven[ev.Type] {
+			msgs = append(msgs, assemble.Msg{Seq: m.Seq, Event: r.eventOf(m, t, by)})
+			continue
+		}
+		if m.Kind != channel.KindUser && m.Kind != channel.KindSaid {
 			continue
 		}
 		// An ask of an agent of another Iridium, carried here before 0.2.108: a card, not words.
@@ -404,7 +412,11 @@ func (r *Relay) channelWords(ch string, me channel.Member, by map[string]channel
 			named = true
 		}
 	}
-	count = len(msgs)
+	for _, m := range msgs {
+		if m.Event == nil {
+			count++
+		}
+	}
 	if o.Calling != nil {
 		call := *o.Calling
 		if n := t.byID[call.From]; n != "" {
@@ -478,6 +490,23 @@ func (r *Relay) channelWords(ch string, me channel.Member, by map[string]channel
 		c.TodoTitle, cl.TitleAt = true, cl.Calls
 	}
 	return c, cl, upTo, count, named, nil
+}
+
+// eventOf is event m (of ch, its members table t, its agents by) as an agent is given it: who
+// did it by the name the table has (added to it, as an author is), the member it is of by the
+// name it went by then; one joined by the name it goes by now, to be called by.
+func (r *Relay) eventOf(m channel.Message, t *table, by map[string]channel.Member) *assemble.Event {
+	ev := m.D.Event
+	e := &assemble.Event{Type: ev.Type, Nick: ev.Nick, From: ev.From}
+	if m.Author != "" {
+		who := WhoOf(m, by)
+		t.add(assemble.Member{Name: who, ID: m.Author})
+		e.By = cmp.Or(t.byID[m.Author], who)
+	}
+	if ev.Type == "join" {
+		e.Nick = cmp.Or(t.byID[ev.Member], ev.Nick)
+	}
+	return e
 }
 
 // hashMembers names a members table as given.

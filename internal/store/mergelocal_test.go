@@ -24,7 +24,7 @@ func TestMergeLocal(t *testing.T) {
 	for _, ch := range []string{"c1", "c2"} {
 		x(`INSERT INTO channels (id, creator, created_at) VALUES (?, 'local', ?)`, ch, at)
 	}
-	// c1: the host one of all ir_web's (dropped); c2: the host alone, a nick of its own (kept, the owner's).
+	// c1: the host one of all ir_web's (dropped); c2: the host alone, a nick of its own (kept, the person's).
 	x(`INSERT INTO channel_members (channel, member, joined_at) VALUES ('c1', 'local/*', ?), ('c1', 'ir_web/*', ?), ('c1', 'agent:s1', ?)`, at, at, at)
 	x(`INSERT INTO channel_members (channel, member, nick, joined_at) VALUES ('c2', 'local/*', 'boss', ?), ('c2', 'agent:s2', '', ?)`, at, at)
 	msg := func(ch string, seq int64, author, kind, origin string) {
@@ -57,7 +57,7 @@ func TestMergeLocal(t *testing.T) {
 	use(owner, "s1", at+30) // the greeting's turn, counted to kumo (who joined it)
 	in("k2", "s1", owner, "kumo", at+40)
 	use(owner, "s1", at+50) // kumo's own: stays
-	// s2: the host's own words (the owner's); a relay of Iridium's with no channel (its opener's).
+	// s2: the host's own words (the person's); a relay of Iridium's with no channel (its opener's).
 	in("h1", "s2", "local", "本机", at+10)
 	use("local", "s2", at+20)
 	in("i1", "s2", "Iridium", "", at+30)
@@ -96,7 +96,7 @@ func TestMergeLocal(t *testing.T) {
 	if a := one(`SELECT author || ' ' || origin FROM channel_messages WHERE channel = 'c2' AND seq = 1`); a != owner+" "+owner {
 		t.Errorf("the host's words: %q", a)
 	}
-	if a := one(`SELECT author FROM channel_messages WHERE channel = 'c1' AND seq = 2`); a != "system" {
+	if a := one(`SELECT author FROM channel_messages WHERE channel = 'c1' AND seq = 2`); a != "" {
 		t.Errorf("Iridium's line: %q", a)
 	}
 	for id, want := range map[string]string{"g1": "system", "i1": "system", "h1": owner, "k1": owner} {

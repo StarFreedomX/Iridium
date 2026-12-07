@@ -31,7 +31,18 @@ type Msg struct {
 	Quote  int64
 	Body   string
 	Left   int
+	// Event: not words but something that happened (an <event>; Author, Body, Quote none).
+	Event *Event
 }
+
+// Event is something that happened in a channel as an agent is given it among the messages
+// (docs/inputs.md "事件"): its Type (join, leave, rename: those alone are given), who did it (By,
+// by name; "" no one), whom it is of (Nick; From: a rename's old name).
+type Event struct{ Type, By, Nick, From string }
+
+// EventGiven: events of these types are given an agent among a channel's messages; the rest
+// are not.
+var EventGiven = map[string]bool{"join": true, "leave": true, "rename": true}
 
 // Guild is the folder group a channel is in as an agent is given it: its id and name ("" in
 // none) and its folder, written as a place is ("host:~/x", "mac:/Users/k/x").
@@ -70,6 +81,11 @@ func ChannelPart(c Channel) Part {
 	}
 	var msgs []string
 	for _, m := range c.Msgs {
+		if e := m.Event; e != nil {
+			body := prompts.Must("event-"+e.Type, e)
+			msgs = append(msgs, prompts.Must("event", map[string]any{"Seq": m.Seq, "Type": e.Type, "By": e.By, "Body": body}))
+			continue
+		}
 		body := m.Body
 		if m.Left > 0 {
 			body += prompts.Must("cut", map[string]any{"Left": m.Left, "Pull": c.Pull, "Channel": c.ID, "Seq": m.Seq})

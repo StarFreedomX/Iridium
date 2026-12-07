@@ -9,12 +9,15 @@ import { blockOf } from "../../satori";
 import { seeMath } from "../mathload";
 import { onOf, recvOf, scriptOfUser } from "./scripts";
 
-/** Who said a message: an agent of the channel (its session, the nick it is called by, what it
- *  ran as), a person (their tag), a script of the channel's IR (its name), or Iridium itself. */
-export type Author = { kind: "agent"; session: string; nick: string; name: string } | { kind: "person"; id: string; name: string; device?: Device } | { kind: "script"; name: string } | { kind: "iridium" };
+/** Who said a message, or did what an event tells of: an agent of the channel (its session, the
+ *  nick it is called by, what it ran as), a person (their tag), a script of the channel's IR (its
+ *  name), or no one (an event a timer or Iridium itself made; Iridium is no member: docs/channels.md
+ *  "事件"). */
+export type Author = { kind: "agent"; session: string; nick: string; name: string } | { kind: "person"; id: string; name: string; device?: Device } | { kind: "script"; name: string } | { kind: "none" };
 
 /** A message of a channel: n, its number there. kind: as its event said it (user, progress, reply,
- *  ask, error, note); the log itself does not say. */
+ *  ask, error, event: something that happened, drawn as a line by its kind, never by its author;
+ *  "note" before 0.2.118, read as event); the log itself does not say. */
 /** Where an agent's message is from in its own record (docs/channels.md "指向"): said straight
  *  out, the block; with ir, the lines from (where it was called) to to (where it spoke). */
 export type Src = { session: string; block?: string; from?: number; to?: number };
@@ -34,7 +37,8 @@ export type Msg = { n: number; text: string; files: FileRef[]; time?: number; au
  *  agent's own record it spans (to: none while it runs). */
 export type Work = { steps: number; running: boolean; tool?: string; at?: number; ms?: number; from: number; to?: number; agents?: number };
 
-/** Something that happened to a channel, a line of Iridium's own in it (internal/channel Event):
+/** Something that happened to a channel, an event of it (internal/channel Event), its doer the
+ *  message's author:
  *  join, leave (nick), rename (from, nick), on (nick, on: its subscriptions now), recv (before
  *  2026-11-23: nick, recv: its receive set; before 2026-11-17 "all" or "at"), script (name, what: add, remove, enabled, disabled or the fields changed;
  *  from: its old name), people (added, removed: member
@@ -42,12 +46,13 @@ export type Work = { steps: number; running: boolean; tool?: string; at?: number
  *  it said nothing in the channel; reason: why, its turn ending in an error), profile (a card
  *  changed: member's, by nick, or the channel's own with no member; what: the fields, "name",
  *  "nick", "persona", "avatar"; older lines "intro", "background" too, not drawn). by: who did it, by
- *  name (the host's as Iridium, however it was kept: 主机 before 2026-11-15). */
+ *  name, in lines before 0.2.118 alone (the host's as Iridium, however it was kept: 主机 before
+ *  2026-11-15); now the message's author. */
 export type ChEvent = { type: string; member?: string; nick?: string; name?: string; from?: string; recv?: string[] | string; on?: Trigger[]; added?: string[]; removed?: string[]; everyone?: boolean; seq?: number; count?: number; reason?: string; by?: string; what?: string[] };
 
-/** A piece of an event's line: words, an agent by its nick, people by their member strings, a
- *  receive set (named as the page names its entries). */
-export type EventPart = string | { nick: string } | { people: string[] } | { recv: string[] } | { on: Trigger[] };
+/** A piece of an event's line: words, an agent by its nick, who did it (by name), people by their
+ *  member strings, a receive set (named as the page names its entries). */
+export type EventPart = string | { nick: string } | { by: string } | { people: string[] } | { recv: string[] } | { on: Trigger[] };
 
 /** What a script's line says, by what was done to it (ChEvent what; renamed: from is set). */
 export type ScriptDone = "add" | "remove" | "enabled" | "disabled" | "changed" | "renamed";
@@ -68,9 +73,14 @@ export type EventWords = Record<"join" | "leave" | "rename" | "recv" | "on" | "w
   whatSep?: string;
 };
 
+/** Who did event e, by name: by (its message's author's), else what a line before 0.2.118 said
+ *  (the host's as Iridium); "" no one. */
+export const eventBy = (e: ChEvent, by?: string) => by || (e.by === "主机" || e.by === "本机" ? "Iridium" : (e.by ?? ""));
+
 /** An event as the pieces of its line, in the page's words; none for one not known (its message's
- *  own text is shown then). */
-export function eventParts(e: ChEvent, w: EventWords): EventPart[] | undefined {
+ *  own text is shown then). by: who did it (its message's author), by name. */
+export function eventParts(e: ChEvent, w: EventWords, by?: string): EventPart[] | undefined {
+  const who = eventBy(e, by);
   const fill = (tpl: string): EventPart[] =>
     tpl
       .split(/(\{[a-z]+\})/)
@@ -92,7 +102,7 @@ export function eventParts(e: ChEvent, w: EventWords): EventPart[] | undefined {
           case "{seq}":
             return String(e.seq ?? "");
           case "{by}":
-            return e.by === "主机" || e.by === "本机" ? "Iridium" : (e.by ?? "");
+            return who ? { by: who } : "";
           case "{reason}":
             return w.reasons?.[e.reason ?? ""] ?? e.reason ?? "";
           case "{added}":
@@ -136,7 +146,7 @@ export function eventParts(e: ChEvent, w: EventWords): EventPart[] | undefined {
       // older line; one of nothing else, not drawn.
       if (w.what) e = { ...e, what: (e.what ?? []).filter((x) => x in w.what!) };
       // Who did it is in the line's own words, not after it.
-      const tpl = e.member ? (e.by ? w.profile : w.profileNoBy) : e.by ? w.profileChannel : w.profileChannelNoBy;
+      const tpl = e.member ? (who ? w.profile : w.profileNoBy) : who ? w.profileChannel : w.profileChannelNoBy;
       if (!tpl || !e.what?.length) return undefined;
       out = fill(tpl);
       break;
@@ -144,7 +154,7 @@ export function eventParts(e: ChEvent, w: EventWords): EventPart[] | undefined {
     default:
       return undefined;
   }
-  if (e.by && e.type !== "profile" && e.type !== "script" && e.reason !== "stopped") out.push(...fill(w.by));
+  if (who && e.type !== "profile" && e.type !== "script" && e.reason !== "stopped") out.push(...fill(w.by));
   // Words side by side are one piece; none by whom, no space before the rest.
   const one = out.reduce<EventPart[]>((all, p) => (typeof p === "string" && typeof all.at(-1) === "string" ? [...all.slice(0, -1), (all.at(-1) as string) + p] : [...all, p]), []);
   if (typeof one[0] === "string") one[0] = one[0].trimStart();
@@ -205,9 +215,13 @@ export function workIn(content: string): Work | undefined {
 
 const AGENT = "agent:";
 
-/** Whether a Satori user id is Iridium's own (docs/node.md "系统"): SystemID; "iridium" before
- *  2026-12-06. */
+/** Whether a Satori user id is Iridium's own (SystemID; "iridium" before 2026-12-06): read in
+ *  what was kept before 0.2.118 alone (a forward's, a command's run); no channel's author is. */
 export const isSystem = (id: string) => id === SystemID || id === "iridium";
+
+/** Whether m is an event of its channel (kind event; "note" before 0.2.118): drawn as a line in
+ *  the middle by its kind, whoever did it. */
+export const isEvent = (m: Pick<Msg, "kind">) => m.kind === "event";
 
 /** m of the log as the page draws it; none for one without a number. */
 export function msgOf(m: ChannelMessage): Msg | undefined {
@@ -218,13 +232,16 @@ export function msgOf(m: ChannelMessage): Msg | undefined {
   if (b.text) seeMath(b.text);
   const u = m.user;
   const script = scriptOfUser(u?.id, m._data?.script);
-  const author: Author = script ? { kind: "script", name: script } : u?.id.startsWith(AGENT) ? { kind: "agent", session: u.id.slice(AGENT.length), nick: m.member?.nick || u.name || "", name: u._data?.runs ?? u.name ?? "" } : !u || isSystem(u.id) ? { kind: "iridium" } : { kind: "person", id: u.id, name: u.name ?? "", ...(m._data?.device ? { device: m._data.device } : {}) };
+  // An event (a "note" before 0.2.118): by its kind; its author who did it, none for no one (a
+  // line of Iridium's of before, "system" or "iridium").
+  const kind = m._data?.kind === "note" ? "event" : m._data?.kind;
+  const author: Author = script ? { kind: "script", name: script } : u?.id.startsWith(AGENT) ? { kind: "agent", session: u.id.slice(AGENT.length), nick: m.member?.nick || u.name || "", name: u._data?.runs ?? u.name ?? "" } : !u?.id || isSystem(u.id) ? { kind: "none" } : { kind: "person", id: u.id, name: u.name ?? "", ...(m._data?.device ? { device: m._data.device } : {}) };
   // The message it answers: Satori's <quote id/> at its start.
   const q = /^<quote id="(\d+)"\s*\/>/.exec(m.content);
   const did = author.kind === "agent" ? didOf(m.content) : undefined;
   const far = author.kind === "person" && !!m._data?.far;
   const work = author.kind === "agent" || far ? workIn(m.content) : undefined;
-  return { n, text: b.text ?? "", files: b.files ?? [], author, ...(q ? { quote: Number(q[1]) } : {}), ...(m.created_at ? { time: m.created_at } : {}), ...(m._data?.kind ? { kind: m._data.kind } : {}), ...(m._data?.input ? { input: m._data.input } : {}), ...(m._data?.ask ? { ask: m._data.ask as Ask } : {}), ...(m._data?.card ? { card: m._data.card } : {}), ...(m._data?.answer ? { answer: m._data.answer } : {}), ...(m._data?.asked ? { asked: m._data.asked } : {}), ...(did ? { did } : {}), ...(work ? { work } : {}), ...(m._data?.writing ? { writing: true } : {}), ...(far ? { far: true } : {}), ...(far && m._data?.for ? { askFor: m._data.for } : {}), ...(m._data?.edited ? { edited: m._data.edited } : {}), ...(m._data?.event && typeof m._data.event === "object" ? { event: m._data.event as ChEvent } : {}), ...(author.kind === "agent" && m._data?.session ? { src: { session: m._data.session, ...(m._data.block ? { block: m._data.block } : {}), ...(typeof m._data.from === "number" ? { from: m._data.from } : {}), ...(m._data.to ? { to: m._data.to } : {}) } } : {}) };
+  return { n, text: b.text ?? "", files: b.files ?? [], author, ...(q ? { quote: Number(q[1]) } : {}), ...(m.created_at ? { time: m.created_at } : {}), ...(kind ? { kind } : {}), ...(m._data?.input ? { input: m._data.input } : {}), ...(m._data?.ask ? { ask: m._data.ask as Ask } : {}), ...(m._data?.card ? { card: m._data.card } : {}), ...(m._data?.answer ? { answer: m._data.answer } : {}), ...(m._data?.asked ? { asked: m._data.asked } : {}), ...(did ? { did } : {}), ...(work ? { work } : {}), ...(m._data?.writing ? { writing: true } : {}), ...(far ? { far: true } : {}), ...(far && m._data?.for ? { askFor: m._data.for } : {}), ...(m._data?.edited ? { edited: m._data.edited } : {}), ...(m._data?.event && typeof m._data.event === "object" ? { event: m._data.event as ChEvent } : {}), ...(author.kind === "agent" && m._data?.session ? { src: { session: m._data.session, ...(m._data.block ? { block: m._data.block } : {}), ...(typeof m._data.from === "number" ? { from: m._data.from } : {}), ...(m._data.to ? { to: m._data.to } : {}) } } : {}) };
 }
 
 const NICK_RUNE = /[\p{L}\p{N}_-]/u;

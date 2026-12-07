@@ -202,8 +202,7 @@ function ReactorFace({ u }: { u: Reactor }) {
       </span>
     );
   }
-  // Before the owner (2026-12-06) this machine's were "local": the owner's.
-  const login = d?.logins.find((l) => loginUser(l) === u.id || (u.id === "local" && !!l.owner));
+  const login = d?.logins.find((l) => loginUser(l) === u.id);
   return <Avatar src={login?.avatar} name={u.name || login?.name || u.id} size={20} />;
 }
 

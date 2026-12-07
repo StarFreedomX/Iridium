@@ -210,7 +210,6 @@ var accessTable = map[string]accessRow{
 	"POST internal/secrets/use":                        {who: "HA", body: `{"names":["NOSUCH"],"command":"x"}`},
 	"GET internal/github":                              {who: "HTBAP"},
 	"PUT internal/github":                              {who: "HTB"},
-	"PUT internal/owner":                               {who: "H", body: `{"login":"nobody"}`},
 	"POST internal/github/device":                      {who: "HTB", skip: true},
 	"POST internal/github/device/{id}":                 {who: "HTB", nf: true},
 	"DELETE internal/github":                           {who: "HTB"},
@@ -220,6 +219,9 @@ var accessTable = map[string]accessRow{
 
 	// Apps, logins, needs.
 	"GET internal/me":                                 {who: "HTBAP"},
+	"POST internal/local/login":                       {who: "H", body: `{"login":"nobody"}`}, // this machine's own way in, in person
+	"GET internal/local/login":                        {who: "H"},
+	"DELETE internal/local/login":                     {who: "H", skip: true}, // it would log the socket out
 	"PUT internal/me/profile":                         {who: "HTBAP", body: `{"name":""}`},
 	"PUT internal/me/device":                          {who: "HTBAP", body: `{"device":"phone"}`}, // an app: a 422 of its own
 	"PUT internal/apps/{id}/profile":                  {who: "HT", body: `{"name":""}`, id: "$KUMO"},

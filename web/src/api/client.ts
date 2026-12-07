@@ -46,7 +46,8 @@ import type {
   SetGuest,
   ComputerGrant,
   SetOwner,
-  SetOwnerLogin,
+  LocalLogin,
+  LocalLoginReply,
   Computer,
   Apps,
   UpdateState,
@@ -598,8 +599,10 @@ export const api = {
   grantMachine: (id: string, g: ComputerGrant) => write<Computer>("POST", `/v1/internal/computers/${enc(id)}/grant`, g satisfies ComputerGrant),
   /** PUT /v1/internal/apps/{id}/owner: computer id is the caller's (or o.login's), or nobody's (o.clear). */
   setOwner: (id: string, o: SetOwner) => write<{ ok: boolean }>("PUT", `/v1/internal/apps/${enc(id)}/owner`, o satisfies SetOwner),
-  /** PUT /v1/internal/owner: the owner is login from now on (docs/node.md "所有者"); only the owner. */
-  setOwnerLogin: (login: string) => write<SetOwnerLogin>("PUT", "/v1/internal/owner", { login } satisfies SetOwnerLogin),
+  /** POST /v1/internal/local/login: this machine's own page logs in as a person (docs/node.md "本机"): login, else name (a new one so named); its cookie set. */
+  localLogin: (l: LocalLogin) => write<LocalLoginReply>("POST", "/v1/internal/local/login", l satisfies LocalLogin),
+  /** DELETE /v1/internal/local/login: this machine's own page logs out (its device's login removed). */
+  localLogout: () => write<{ ok: boolean }>("DELETE", "/v1/internal/local/login"),
   /** A login of 网页's passkeys, one per device (docs/web.md "通行密钥"). */
   passkeys: (login: string) => get<Passkeys>(`/v1/internal/apps/ir_web/logins/${enc(login)}/passkeys`),
   /** Binding a passkey on this device: navigator.credentials.create's options, then its answer. */

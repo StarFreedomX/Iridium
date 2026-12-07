@@ -8,8 +8,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/kumoSleeping/iridium/internal/channel"
 	"github.com/kumoSleeping/iridium/internal/ctx/assemble"
 	"github.com/kumoSleeping/iridium/internal/route"
+	"github.com/kumoSleeping/iridium/internal/satori"
 	"github.com/kumoSleeping/iridium/internal/session"
 )
 
@@ -335,5 +337,46 @@ func TestResumedAfterRestart(t *testing.T) {
 	}
 	if len(g.ss.given("b")) != 0 {
 		t.Errorf("b woken: %+v", g.ss.given("b"))
+	}
+}
+
+// Who joined, left or was renamed comes among a channel's messages as <event>, by its doer; the
+// rest of the events are not given; none is a message to be behind by (docs/inputs.md "事件").
+// A greeting (Delivery.Greet) is asked in <iridium>, no message calling it, the join last.
+func TestEventsGiven(t *testing.T) {
+	g := newRig(t)
+	g.channel("c1", 0, "a", "b")
+	g.call("c1", "a", "one")
+	g.ev.Happened("c1", satori.User{ID: "u1", Name: "Alice"}, "Alice 邀请 @c 加入了频道", "u1", &channel.Event{Type: "join", Member: "agent:c", Nick: "c"})
+	g.ev.Happened("c1", satori.User{ID: "agent:b"}, "@b 改名为 @bee", "", &channel.Event{Type: "rename", Member: "agent:b", Nick: "bee", From: "b"})
+	g.ev.Happened("c1", satori.User{}, "定时 09:00 → @b", "", &channel.Event{Type: "cron", Member: "agent:b", Nick: "b"})
+	g.ev.Happened("c1", satori.User{ID: "u1", Name: "Alice"}, "Alice 将 @c 移出了频道", "u1", &channel.Event{Type: "leave", Member: "agent:c", Nick: "c"})
+	got := g.call("c1", "a", "two")
+	for _, want := range []string{
+		`<event id="2" type="join" by="Alice"><at name="c"/> joined</event>`,
+		`<event id="3" type="rename" by="b">b is now <at name="bee"/></event>`,
+		`<event id="5" type="leave" by="Alice">c left</event>`,
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("without %q:\n%s", want, got)
+		}
+	}
+	if strings.Contains(got, `id="4"`) || strings.Contains(got, "定时") {
+		t.Errorf("a time's line given:\n%s", got)
+	}
+	// The greeting: in <iridium>, by whom; the join last of the channel's words.
+	g.session("d", 0)
+	if _, err := g.log.Join("c1", "d", nil, "d"); err != nil {
+		t.Fatal(err)
+	}
+	seq := g.ev.Happened("c1", satori.User{ID: "u1", Name: "Alice"}, "Alice 邀请 @d 加入了频道", "u1", &channel.Event{Type: "join", Member: "agent:d", Nick: "d"})
+	if _, err := g.r.Deliver(context.Background(), Delivery{Channel: "c1", To: "d", Seq: seq, Greet: true, By: "Alice", From: FromIridium}); err != nil {
+		t.Fatal(err)
+	}
+	given := g.last("d")
+	if !strings.HasPrefix(given, "<iridium>\nAlice invited you to this channel: greet everyone in a sentence or two, saying who you are.\n</iridium>") ||
+		!strings.HasSuffix(given, fmt.Sprintf(`<event id="%d" type="join" by="Alice"><at name="d"/> joined</event>`+"\n</channel>", seq)) ||
+		strings.Contains(strings.ToLower(given), `name="iridium"`) || strings.Contains(given, "<todo>name this channel") {
+		t.Errorf("the greeting:\n%s", given)
 	}
 }

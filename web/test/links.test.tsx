@@ -8,8 +8,8 @@ import type { FileRef } from "../src/api/types.gen";
 import { cellMin, Markdown } from "../src/chat/markdown";
 import { onOpenPlace, type Place } from "../src/places";
 
-/** This machine's own page: the owner's login (docs/node.md "所有者"). */
-const OWNER_ME = { id: "o1", name: "kumo", app: "ir_web", login: "o1", owner: true, local: true, public: false, usedToday: 0 };
+/** This machine's own page, logged in as a person (docs/node.md "本机"). */
+const LOCAL_ME = { id: "o1", name: "kumo", app: "ir_web", login: "o1", local: true, public: false, usedToday: 0 };
 
 const png: FileRef = { ref: "abcdefghij", name: "chart.png", path: "ir:abcdefghij", size: 3926, mime: "image/png", kind: "image", thumb: true, mtime: 1, w: 640, h: 420 };
 const csv: FileRef = { ref: "bcdefghijk", name: "data.csv", path: "ir:bcdefghijk", size: 52, mime: "text/csv", kind: "file", mtime: 2 };
@@ -39,7 +39,7 @@ describe("file links", () => {
 
 test("Markdown folder links open their literal paths", () => {
   const client = new QueryClient();
-  client.setQueryData(["me"], OWNER_ME);
+  client.setQueryData(["me"], LOCAL_ME);
   client.setQueryData(["apps"], { apps: [], logins: [], invites: [] });
   const host = document.createElement("div");
   const root = createRoot(host);

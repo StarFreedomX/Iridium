@@ -108,7 +108,7 @@ func TestLiveNothing(t *testing.T) {
 	}
 	g.wait("its silence told", func() bool {
 		ms, _ := g.log.List("c1", 0, -1, 10)
-		return len(ms) == 3 && ms[2].Kind == channel.KindNote && strings.Contains(ms[2].Text, "@s1 无回复（#2）")
+		return len(ms) == 3 && ms[2].Kind == channel.KindEvent && strings.Contains(ms[2].Text, "@s1 无回复（#2）")
 	})
 }
 
@@ -183,7 +183,7 @@ func TestLiveNoCall(t *testing.T) {
 }
 
 // An ask is told in each channel its agent is in, an error too; a manual one calls the person
-// who last spoke there, the owner where none did.
+// who last spoke there; none where no one did.
 func TestAsksAndErrors(t *testing.T) {
 	g := newRig(t)
 	g.channel("c1", 1, "s1")
@@ -201,7 +201,7 @@ func TestAsksAndErrors(t *testing.T) {
 	g.h.mu.Lock()
 	names := strings.Join(g.h.names, "|")
 	g.h.mu.Unlock()
-	if !strings.Contains(names, `c1 2 <at id="u1"/>`) || !strings.Contains(names, `c2 1 <at id="owner"/>`) {
+	if !strings.Contains(names, `c1 2 <at id="u1"/>`) || strings.Contains(names, "c2 ") {
 		t.Errorf("who a manual ask calls: %s", names)
 	}
 	n := g.ev.count()

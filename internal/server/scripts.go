@@ -609,7 +609,7 @@ func (s *Server) scriptCaller(x store.Script) caller {
 		if o, ok := s.originOf(by.Session); ok {
 			return caller{Identity: o, agent: true}
 		}
-		return caller{Identity: s.ownerIdentity(), agent: true}
+		return caller{Identity: gate.HostIdentity, agent: true}
 	}
 	if app, login, ok := strings.Cut(by.Member, "/"); ok && app != gate.HostID {
 		if login == "*" {
@@ -617,7 +617,7 @@ func (s *Server) scriptCaller(x store.Script) caller {
 		}
 		return caller{Identity: gate.Identity{App: app, Login: login, Name: by.Name}}
 	}
-	return caller{Identity: s.ownerIdentity()} // the host before 0.2.115 ("local/*"): the owner
+	return caller{Identity: gate.HostIdentity} // the host before 0.2.115 ("local/*")
 }
 
 // scriptSay says text in x's channel as x, on the run at lk, answering quote (0: none), and
@@ -629,9 +629,10 @@ func (s *Server) scriptSay(x store.Script, text string, lk relay.Link, quote int
 	if err != nil {
 		return 0, err
 	}
-	// Said as IR, Iridium itself (kumo, 2026-11-24: a command has no face or name of its own); which
-	// command said it is kept with it (Data.Script), and what it wakes is counted as the command's.
-	u := satori.User{ID: satori.NoteUser, Name: "Iridium"}
+	// Said as the command ("script:<name>"; kumo, 2026-12-07: Iridium is no member of a channel);
+	// which command said it is kept with it (Data.Script) too, and what it wakes is counted as the
+	// command's.
+	u := satori.User{ID: scriptMember(x.Name), Name: x.Name}
 	id := session.NewInputID()
 	seq := s.sat.Input(st.ID, id, text, u, lk.Origin, channel.Data{Script: x.Name, Quote: quote})
 	if seq == 0 {
@@ -654,7 +655,7 @@ func (s *Server) scriptSay(x store.Script, text string, lk relay.Link, quote int
 	for _, t := range wake {
 		if _, err := s.using(c, t); err != nil {
 			nick := s.ch.Shown(t)
-			s.sat.Note(ch, fmt.Sprintf("未送达 #%d → @%s：命令「%s」无权叫起它", seq, nick, x.Name), lk.Origin, &channel.Event{Type: "undelivered", Seq: seq, Nick: nick})
+			s.sat.Happened(ch, satori.User{}, fmt.Sprintf("未送达 #%d → @%s：命令「%s」无权叫起它", seq, nick, x.Name), lk.Origin, &channel.Event{Type: "undelivered", Seq: seq, Nick: nick})
 			continue
 		}
 		go func(t string) {
@@ -791,9 +792,10 @@ func (s *Server) scriptCommandOf(ch, body string) (store.Script, bool) {
 	return store.Script{}, false
 }
 
-// eventHeard: a line of channel ch (number seq, words text) told of ev: the scripts that wait
-// for it run, the agents subscribed to it are woken.
-func (s *Server) eventHeard(ch string, seq int64, ev *channel.Event, text string) {
+// eventHeard: event m of its channel was written: the scripts that wait for it run (from its
+// doer, none for no one), the agents subscribed to it are woken.
+func (s *Server) eventHeard(m channel.Message) {
+	ch, seq, ev, text := m.Channel, m.Seq, m.D.Event, m.Text
 	kinds := eventKinds(ev)
 	if len(kinds) == 0 {
 		return
@@ -811,7 +813,7 @@ func (s *Server) eventHeard(ch string, seq int64, ev *channel.Event, text string
 			continue
 		}
 		if _, ok := eventFires(triggersOf(x), kinds); ok {
-			s.fire(x, scriptJob{trigger: "event", seq: seq, text: text, member: satori.NoteUser, name: "Iridium", event: ev, lk: s.relay.Chain.Of(ch, "")})
+			s.fire(x, scriptJob{trigger: "event", seq: seq, text: text, member: m.Author, name: s.nameOfAuthor(m), event: ev, lk: s.relay.Chain.Of(ch, "")})
 		}
 	}
 }
@@ -893,7 +895,7 @@ func (s *Server) cronTick(at time.Time) {
 			if st, err := s.ss.State(x.Channel); err != nil || st.Archived {
 				break
 			}
-			s.fire(x, scriptJob{trigger: "cron", lk: s.relay.Chain.Person(x.Channel, satori.NoteUser)})
+			s.fire(x, scriptJob{trigger: "cron", lk: s.relay.Chain.Person(x.Channel, api.SystemID)})
 			break
 		}
 	}

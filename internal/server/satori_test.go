@@ -138,13 +138,13 @@ func TestSatori(t *testing.T) {
 	hreq.Header.Set("Content-Type", "application/json")
 	hreq.Header.Set(satori.HeaderPlatform, "local")
 	hreq.Header.Set(satori.HeaderUser, "local")
-	if resp, err := http.DefaultClient.Do(hreq); err != nil || resp.StatusCode != 200 {
+	if resp, err := l.web.Do(hreq); err != nil || resp.StatusCode != 200 {
 		t.Errorf("the host as local/local: %v %v", resp, err)
 	} else {
 		var hl satori.Login
 		json.NewDecoder(resp.Body).Decode(&hl)
 		resp.Body.Close()
-		if hl.Platform != satori.Platform || hl.User == nil || hl.User.ID != l.s.ownerID() {
+		if hl.Platform != satori.Platform || hl.User == nil || hl.User.ID != l.s.meID() {
 			t.Errorf("the host's login: %+v", hl)
 		}
 	}

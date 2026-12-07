@@ -83,6 +83,8 @@ func setupWith(t *testing.T, edit func(*session.Options)) (*Server, config.Confi
 	// The tests call agents by numbered names (claude2): Iridium gives none (testNames).
 	srv.ch.GiveName = testNames(srv)
 	t.Cleanup(srv.Close)
+	// This machine's own ways in logged in as a person, as ir login and the page's 登录 do.
+	logInHere(t, srv)
 	return srv, cfg, work
 }
 
@@ -146,7 +148,7 @@ func TestTurnOverHTTP(t *testing.T) {
 	served := make(chan error, 1)
 	go func() { served <- s.Serve(ctx, tcp, unix) }()
 	base := "http://" + tcp.Addr().String()
-	c := &http.Client{Timeout: 10 * time.Second}
+	c := pageClient(s)
 
 	created, code := createAt(t, c, base, api.NewSession{Agent: "claude", Cwd: work})
 	if code != 200 || created == "" {
@@ -212,7 +214,7 @@ func TestTurnOverHTTP(t *testing.T) {
 	// What the agent was given is a channel's words (docs/inputs.md), the message under its
 	// number. The fake agent answers "ok: #<n>: " and its words.
 	page := pageAt(t, c, base, id)
-	if len(page.Blocks) != 2 || page.Blocks[0].From != ownerName || !strings.Contains(page.Blocks[0].Text, "<channel id=") || !strings.HasSuffix(page.Blocks[0].Text, `<message id="1"><author name="`+ownerName+`"/>hello</message>`+"\n</channel>") || page.End != last.End {
+	if len(page.Blocks) != 2 || page.Blocks[0].From != meName || !strings.Contains(page.Blocks[0].Text, "<channel id=") || !strings.HasSuffix(page.Blocks[0].Text, `<message id="1"><author name="`+meName+`"/>hello</message>`+"\n</channel>") || page.End != last.End {
 		t.Fatalf("page: %+v", page)
 	}
 	reply := "ok: #1: hello"
@@ -238,9 +240,9 @@ func TestTurnOverHTTP(t *testing.T) {
 	if err != nil || st.Mode().Perm() != 0o600 {
 		t.Fatalf("socket: %v %v", st.Mode(), err)
 	}
-	uc := &http.Client{Timeout: 10 * time.Second, Transport: &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+	uc := &http.Client{Timeout: 10 * time.Second, Transport: loggedIn{state: cfg.StatePath(), socket: true, rt: &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
 		return (&net.Dialer{}).DialContext(ctx, "unix", cfg.SocketPath())
-	}}}
+	}}}}
 	if code, _ := sendAt(t, uc, "http://ir", ch, api.Send{Text: "again"}); code != 200 {
 		t.Fatalf("send over the socket: %d", code)
 	}
@@ -273,7 +275,7 @@ func TestTurnOverHTTP(t *testing.T) {
 	if n == "" || n == "1" {
 		t.Fatalf("\"again\" in the channel under %q: %+v", n, said.Data)
 	}
-	if after.Blocks[0].From != ownerName || !strings.HasSuffix(after.Blocks[0].Text, `<message id="`+n+`"><author name="`+ownerName+`"/>again</message>`+"\n</channel>") || after.Blocks[1].Text != "ok: #"+n+": again" {
+	if after.Blocks[0].From != meName || !strings.HasSuffix(after.Blocks[0].Text, `<message id="`+n+`"><author name="`+meName+`"/>again</message>`+"\n</channel>") || after.Blocks[1].Text != "ok: #"+n+": again" {
 		t.Errorf("after, \"again\" being #%s: %+v", n, after.Blocks)
 	}
 	// An agent's ir in another session: its session is not in this channel, and it does not

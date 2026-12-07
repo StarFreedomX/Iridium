@@ -16,8 +16,8 @@ export type Source =
   | { kind: "iridium" };
 
 /** What sourceOf needs to know of who sent a message: an app (host: the node's row, this Iridium),
- *  or a login of ir_web (web; owner: the owner's, docs/node.md "所有者"). */
-export type Who = { id: string; name: string; avatar?: string; device?: Device; host?: boolean; owner?: boolean; web?: boolean; type?: string };
+ *  or a login of ir_web (web). */
+export type Who = { id: string; name: string; avatar?: string; device?: Device; host?: boolean; web?: boolean; type?: string };
 
 /** Your words from terminal x. */
 export const yours = (x: Who): Extract<Source, { kind: "you" }> => ({ kind: "you", name: x.name, avatar: x.avatar, device: x.device ?? "computer" });
@@ -27,9 +27,9 @@ const relay = (name: string): Extract<Source, { kind: "you" }> => ({ kind: "you"
 /** Who wrote a message: from, the tag Iridium wrote it with, and terminal, the sending terminal's ID
  *  (Block.from, fromTerminal). me: the one looking. An agent's ir from another session is tagged
  *  "ir:<session>"; Iridium's own (SourceIridium) has its relays tagged (Iridium, "@<agent>"), its
- *  own line none; a block with no tag was typed in the agent's own terminal, on the machine: the
- *  owner's (docs/node.md "所有者") — except in a subagent, where it is its parent's prompt (of: the
- *  session shown, whose workspace a sender's name leaves out). */
+ *  own line none; a block with no tag was typed in the agent's own terminal, on the machine: this
+ *  computer's (its row: no one's, docs/node.md "本机") — except in a subagent, where it is its
+ *  parent's prompt (of: the session shown, whose workspace a sender's name leaves out). */
 export function sourceOf(from: string | undefined, terminal: string | undefined, me: Who, terminals: Who[], sessions: Session[], workspaces: { id: number; name: string }[] = [], of?: Pick<Session, "subagent" | "parent" | "workflow" | "workspace">): Source {
   const here = of ? (of.workspace ?? 0) : undefined; // 0: 未归类 (the field left out)
   // Iridium's own: its line, or a relay under its tag. Before 0.2.115 its line was "Iridium" twice.
@@ -50,21 +50,22 @@ export function sourceOf(from: string | undefined, terminal: string | undefined,
     if (!s) return { kind: "letter", name: id.slice(0, 8), channel: false };
     return { kind: "letter", name: senderName(s, workspaces, here), channel: false, ...(s.agent ? { agent: s.agent } : {}), session: s.id, where: s.cwd };
   }
-  // The machine's own: the owner's login; not known (a guest's page), Iridium's mark.
-  const owner = terminals.find((x) => x.owner) ?? (me.owner ? me : undefined);
-  const owners = () => (owner ? yours(owner.id === me.id ? me : owner) : relay("Iridium"));
-  if (!from) return owners();
+  // The machine's own: this computer's (its row, its name and face; no one's); not known (a
+  // guest's page), Iridium's mark.
+  const host = terminals.find((x) => x.host);
+  const machine = () => (host ? yours(host) : relay("Iridium"));
+  if (!from) return machine();
   if (me.id && (terminal ?? "") === me.id) return yours(me);
   // Old rows: the host's terminal "local", its relays tagged Iridium or "@<agent>".
-  if (terminal === "local") return from === "Iridium" || from.startsWith("@") ? relay(from) : owners();
+  if (terminal === "local") return from === "Iridium" || from.startsWith("@") ? relay(from) : machine();
   // By ID; by name only without one (a name is unique only in its scope: ir_web's logins first).
   const named = terminals.filter((x) => x.name.toLowerCase() === from.toLowerCase());
   const e = terminal ? terminals.find((x) => x.id === terminal) : (named.find((x) => x.web) ?? named.find((x) => x.host) ?? named[0]);
   if (me.id && e?.id === me.id) return yours(me);
-  // The node's row (this machine's ir) is the owner's; another login of ir_web, your words too.
-  if (e?.host) return owners();
+  // The node's row (this machine's ir): the machine's; another login of ir_web, its words.
+  if (e?.host) return machine();
   if (e?.web) return yours(e);
-  if (!e && (from === "Iridium" || from === "主机" || from === "本机")) return owners();
+  if (!e && (from === "Iridium" || from === "主机" || from === "本机")) return machine();
   // A plugin writes "[name·sender]": the plugin's avatar, the whole tag as the name.
   return { kind: "letter", name: from, avatar: e?.avatar, channel: true, ...(e?.type ? { type: e.type } : {}) };
 }

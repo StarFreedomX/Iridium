@@ -3,7 +3,6 @@ package server
 import (
 	"cmp"
 	"encoding/json"
-	"errors"
 	"os"
 	"regexp"
 	"strings"
@@ -348,23 +347,33 @@ func (s *Server) upgradeLinkLogins() error {
 }
 
 // upgradeOwner splits the host's "local" by what it meant (docs/node.md "升级"): a person (its
-// window, its ir, its page) is the owner's login (ensureOwner settled it); Iridium's own words
-// are system's (store.MergeLocal). The face the host had of its own (the desktop app's user)
-// becomes the owner's, where it has none.
+// window, its ir, its page) is a login of ir_web: the first not a guest, else one made, named as
+// this machine's person was (the host's own name), else after the system account; Iridium's own
+// words are system's (store.MergeLocal). The face the host had of its own (the desktop app's user)
+// becomes that login's, where it has none. Run once, as 0.2.116 did; no mark is kept on the login
+// (no owner since, kumo 2026-12-07), and on a fresh install, with nothing of the host's, no one is
+// made.
 func (s *Server) upgradeOwner() error {
-	owner := s.ownerID()
-	info, ok := s.gate().Endpoint(owner)
-	if owner == "" || !ok {
-		return errors.New("no owner")
+	var info gate.EndpointInfo
+	if ps := s.people(true); len(ps) > 0 {
+		info = ps[0]
+	} else if left, err := s.st.LocalLeft(); err != nil || len(left) == 0 {
+		return err // a fresh install: nothing of the host's, no one made
+	} else {
+		var err error
+		if info, err = s.newPerson(s.st.Kept("host:name")); err != nil {
+			return err
+		}
+		s.logf("server: upgrade: the host's person made: %s", info.Name)
 	}
-	rep, err := s.st.MergeLocal(owner, info.Name)
+	rep, err := s.st.MergeLocal(info.ID, info.Name)
 	if err != nil {
 		return err
 	}
 	s.logf("server: upgrade: %s", rep)
 	if img, _, ok, err := s.st.Avatar("host:face"); err == nil && ok && info.Avatar == "" {
-		if _, err := s.gate().UpdateProfile(owner, gate.Profile{Avatar: img}); err != nil {
-			s.logf("server: upgrade: the host's face to the owner: %v", err)
+		if _, err := s.gate().UpdateProfile(info.ID, gate.Profile{Avatar: img}); err != nil {
+			s.logf("server: upgrade: the host's face to %s: %v", info.Name, err)
 		}
 	}
 	if left, err := s.st.LocalLeft(); err == nil && len(left) > 0 {

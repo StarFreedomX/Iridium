@@ -4,6 +4,8 @@ import { lazy, StrictMode, Suspense } from "react";
 import { createRoot } from "react-dom/client";
 import { queryClient } from "./api/client";
 import { App } from "./app";
+import { useMe } from "./data";
+import { LocalLogin } from "./locallogin";
 import { applyChatSizes } from "./chat/size";
 import { restore, watch } from "./device/first";
 import { restoreFun } from "./fun";
@@ -29,6 +31,12 @@ const keepFile = (e: DragEvent) => e.dataTransfer?.types.includes("Files") && e.
 addEventListener("dragover", keepFile);
 addEventListener("drop", keepFile);
 
+/** The page, or, this machine's own page logged in as no one, who it is first (locallogin.tsx). */
+function Page() {
+  const me = useMe().data;
+  return me?.local && !me.login ? <LocalLogin /> : <App />;
+}
+
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <QueryClientProvider client={queryClient}>
@@ -38,7 +46,7 @@ createRoot(document.getElementById("root")!).render(
           <ApprovePage />
         </Suspense>
       ) : (
-        <App />
+        <Page />
       )}
     </QueryClientProvider>
   </StrictMode>,

@@ -3,7 +3,6 @@ package server
 import (
 	"context"
 	"encoding/json"
-	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
@@ -44,6 +43,7 @@ func runDaemon(t *testing.T, cfg config.Config, st *store.Store, l *platform.Dir
 	}
 	srv = New(cfg, m, h, t.Logf)
 	srv.Home = filepath.Join(cfg.StateDir, "home") // the scratch folder made there
+	logInHere(t, srv)
 	tcp, unix, err := srv.Listen()
 	if err != nil {
 		t.Fatal(err)
@@ -80,7 +80,7 @@ func TestRestartOverHTTP(t *testing.T) {
 	defer st.Close()
 	l := &platform.Direct{}
 	t.Cleanup(func() { testagent.KillAll(l, "iridium-test-") })
-	c := &http.Client{Timeout: 10 * time.Second}
+	c := stateClient(cfg.StatePath())
 	state := func(base, id string) api.SessionState {
 		var s api.SessionState
 		if code := call(t, c, "GET", base+"/v1/internal/sessions/"+id, nil, &s); code != 200 {

@@ -49,7 +49,7 @@ func TestRecallSearch(t *testing.T) {
 	add(a, channel.KindSaid, store.AgentMember("s1"), "looking at the passkey store first", `{"session":"s1"}`)
 	add(a, channel.KindSaid, store.AgentMember("s1"), strings.Repeat("words before it ", 30)+"the passkey works now", `{"session":"s1","final":true}`)
 	add(b, channel.KindError, store.AgentMember("s2"), "passkey: 余额不足", "")
-	add(b, channel.KindNote, "", "passkey joined", "")
+	add(b, channel.KindEvent, "", "passkey joined", "")
 	l.toldList(a, b)
 
 	var hits []api.RecallHit

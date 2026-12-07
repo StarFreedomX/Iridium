@@ -3,7 +3,10 @@ package satori
 import (
 	"context"
 	"net/http"
+	"strings"
+	"time"
 
+	channel_ "github.com/kumoSleeping/iridium/internal/channel"
 	"github.com/kumoSleeping/iridium/internal/store"
 )
 
@@ -132,4 +135,79 @@ func (s *Service) guildOfRequest(c Caller, guild, channel string) (string, error
 		return "", refuse(http.StatusUnprocessableEntity, "no_such_guild", "no guild "+g)
 	}
 	return g, nil
+}
+
+// memberEvent tells the apps not Iridium's own (Service.own) of event m, a channel's member's
+// change, as Satori's internal event (_type "iridium"): an agent joined (channel-member-added),
+// left (channel-member-removed), was renamed or its card changed (channel-member-updated); a
+// person or an app made one of its people, or no longer (added, removed). _data: the event's
+// type, the channel, who did it (operator; none for no one) and the member (user). The
+// channel's own card changed: channel-updated, to all. Iridium's own are told the event itself
+// as a message.
+func (s *Service) memberEvent(m channel_.Message) {
+	ev := m.D.Event
+	if ev == nil {
+		return
+	}
+	ss := s.channelSession(m.Channel)
+	tell := func(typ string, u *User) {
+		if u == nil {
+			return
+		}
+		e := Event{Type: "internal", Timestamp: time.Now().UnixMilli(), Channel: s.channelMasked(ss), Guild: s.guildOf(ss), XType: "iridium",
+			XData: &EventData{Type: typ, Channel: s.channelMasked(ss), Operator: s.authorOf(m, nil), User: u}}
+		s.add(ss, entry{at: time.Now(), session: ss.ID, ev: e})
+	}
+	switch ev.Type {
+	case "join":
+		tell("channel-member-added", s.memberUser(ev.Member))
+	case "leave":
+		tell("channel-member-removed", s.memberUser(ev.Member))
+	case "rename":
+		tell("channel-member-updated", s.memberUser(ev.Member))
+	case "profile":
+		if ev.Member != "" {
+			tell("channel-member-updated", s.memberUser(ev.Member))
+		} else {
+			s.emit(ss, Event{Type: "channel-updated"}, nil, "")
+		}
+	case "people":
+		for _, p := range ev.Added {
+			tell("channel-member-added", s.memberUser(p))
+		}
+		for _, p := range ev.Removed {
+			tell("channel-member-removed", s.memberUser(p))
+		}
+	}
+}
+
+// memberUser is a channel's member as a user: an agent ("agent:<session>") as agentOf; a person
+// by their member string, a login of the page by its id, another app's ("<app>/<login>") as it
+// is, an app's all by the app's id; nil for everyone ("*"), or none.
+func (s *Service) memberUser(member string) *User {
+	if id, ok := store.SessionOfMember(member); ok {
+		return s.agentOf(id)
+	}
+	app, login, cut := strings.Cut(member, "/")
+	id := member
+	switch {
+	case member == "" || member == channel_.Everyone:
+		return nil
+	case cut && login == "*":
+		id = app
+	case cut && person(app):
+		id = login
+	}
+	u := &User{ID: id, Name: id}
+	if n, ok := s.b.(UserNamer); ok && strings.Contains(id, "/") {
+		if name, ok := n.UserName(id); ok {
+			u.Name = name
+		}
+	}
+	for _, l := range s.b.Logins(app) {
+		if cut && l.ID == login {
+			u.Name = l.Name
+		}
+	}
+	return u
 }

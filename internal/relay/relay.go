@@ -60,8 +60,8 @@ type Log interface {
 // Events are the channels' writes told out (Satori's events; package satori's Service): each
 // writes into the log as it says and tells those who see the channel.
 type Events interface {
-	// Note writes a line of Iridium's own into channel ch.
-	Note(ch, text, origin string, ev *channel.Event) int64
+	// Happened writes an event into channel ch, done by by (ID "": no one).
+	Happened(ch string, by satori.User, text, origin string, ev *channel.Event) int64
 	// Input writes what someone wrote in channel ch (an agent's ir words: of's Sent).
 	Input(ch, id, text string, from satori.User, origin string, of ...channel.Data) int64
 	// Said writes session's agent's words whole in channel ch (a reply written while nobody
@@ -122,9 +122,7 @@ type Host interface {
 	NoteInput(session, input string, o gate.Identity)
 	UnnoteInput(input string)
 	SaidOrigin(session string) (gate.Identity, bool)
-	// Owner is the owner's login (docs/node.md "所有者"), whose a turn no one else is known for is;
-	// Opener, the person who opened session (or whose agent started it), if known.
-	Owner() gate.Identity
+	// Opener is the person who opened session (or whose agent started it), if known.
 	Opener(session string) (gate.Identity, bool)
 	// Person is the person a message's author is (its ID as the log has it); not one for
 	// Iridium's own lines, a script's, an agent's.
@@ -169,7 +167,7 @@ type Relay struct {
 	goneOn  goOns
 	halts   halts
 	backs   backs
-	// stoppedBy: who stopped each session's turn, by name, till its calls are closed (closeCalls).
+	// stoppedBy: who stopped each session's turn (a satori.User), till its calls are closed (closeCalls).
 	stoppedBy sync.Map
 
 	notices notices
@@ -234,8 +232,9 @@ func (r *Relay) Close() {
 // them, the agent at rest: that turn begins as the last one ends, when it comes at all.
 var HeldGrace = 30 * time.Second
 
-// MarkStopped keeps who stops session id's turn (by name), for the lines its calls get.
-func (r *Relay) MarkStopped(id, by string) { r.stoppedBy.Store(id, by) }
+// MarkStopped keeps who stops session id's turn (a member, by the name its lines say), for the
+// lines its calls get.
+func (r *Relay) MarkStopped(id string, by satori.User) { r.stoppedBy.Store(id, by) }
 
 // Unmark forgets who stopped session id's turn (the stop failed).
 func (r *Relay) Unmark(id string) { r.stoppedBy.Delete(id) }

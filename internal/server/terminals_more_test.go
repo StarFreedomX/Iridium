@@ -104,7 +104,7 @@ func TestAppSessionsAndAgents(t *testing.T) {
 		t.Fatalf("本机's session's agent's message: %d %+v", code, sent)
 	}
 	l.waitSaid("web", mine, "@mate ok: #", "again")
-	if who, via := l.s.Owner(other); who != l.s.ownerID() || via != "" {
+	if who, via := l.s.Owner(other); who != l.s.meID() || via != "" {
 		t.Errorf("本机's session's agent: %q by %q", who, via)
 	}
 	l.want(200, "agent-in:"+its, "GET", "/v1/internal/apps", nil, nil)

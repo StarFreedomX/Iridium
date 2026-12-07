@@ -2,6 +2,7 @@ package store
 
 import (
 	"encoding/json"
+	"fmt"
 	"path/filepath"
 	"testing"
 )
@@ -135,7 +136,7 @@ func TestMigrateOnTrimmed(t *testing.T) {
 	}
 	lines := func(ch string) []ChannelMessage {
 		var out []ChannelMessage
-		rows, err := s.db.Query(`SELECT `+messageCols+` FROM channel_messages WHERE channel = ? AND kind = 'note' ORDER BY seq`, ch)
+		rows, err := s.db.Query(`SELECT `+messageCols+` FROM channel_messages WHERE channel = ? AND kind = 'event' ORDER BY seq`, ch)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -150,7 +151,7 @@ func TestMigrateOnTrimmed(t *testing.T) {
 		return out
 	}
 	c := lines("c")
-	if len(c) != 1 || c[0].Seq != 5 || c[0].Author != "iridium" || c[0].Data != `{"event":{"type":"on-trim"}}` ||
+	if len(c) != 1 || c[0].Seq != 5 || c[0].Author != "" || c[0].Kind != "event" || c[0].Data != `{"event":{"type":"on-trim"}}` ||
 		c[0].Text != "已去掉不再支持的唤醒：@Nagi 成员移出时、提问时、发送 /go 时、出错时；@Oto 改名时；命令「watch」唤醒变更时" {
 		t.Errorf("c: %+v", c)
 	}
@@ -163,5 +164,64 @@ func TestMigrateOnTrimmed(t *testing.T) {
 	var n int
 	if s.db.QueryRow(`SELECT COUNT(*) FROM channel_fts WHERE channel_fts MATCH ?`, "watch").Scan(&n); n != 1 {
 		t.Errorf("the line is found by its words: %d", n)
+	}
+}
+
+// 75: Iridium is no member of a channel (kumo, 2026-12-07): its lines (kind note, author
+// "system", "iridium" before 0.2.115) are events by no one, their data kept; a command's words,
+// said as Iridium, are the command's; everyone else's stay as they were.
+func TestMigrateEvents(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "iridium.db")
+	db := openAt(t, path, 74)
+	rows := []struct {
+		seq          int64
+		author, kind string
+		data         string
+	}{
+		{1, "system", "note", `{"event":{"type":"join","member":"agent:s1","nick":"Mio","by":"kumo"}}`},
+		{2, "iridium", "note", ``},
+		{3, "system", "user", `{"script":"watch"}`},
+		{4, "kumo", "user", ``},
+		{5, "agent:s1", "said", ``},
+		{6, "system", "user", ``},
+	}
+	for _, r := range rows {
+		if _, err := db.Exec(`INSERT INTO channel_messages (channel, seq, author, name, kind, text, data, ref, origin, hop, at, edited_at, gone) VALUES ('c', ?, ?, 'Iridium', ?, 'x', ?, '', '', 0, 1, 0, 0)`,
+			r.seq, r.author, r.kind, r.data); err != nil {
+			t.Fatal(err)
+		}
+	}
+	db.Close()
+	s, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	want := []string{
+		`1 "" event {"event":{"type":"join","member":"agent:s1","nick":"Mio","by":"kumo"}}`,
+		`2 "" event `,
+		`3 "script:watch" user {"script":"watch"}`,
+		`4 "kumo" user `,
+		`5 "agent:s1" said `,
+		`6 "" user `,
+	}
+	got, err := s.db.Query(`SELECT seq, author, kind, data FROM channel_messages WHERE channel = 'c' ORDER BY seq`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer got.Close()
+	i := 0
+	for ; got.Next(); i++ {
+		var seq int64
+		var author, kind, data string
+		if err := got.Scan(&seq, &author, &kind, &data); err != nil {
+			t.Fatal(err)
+		}
+		if line := fmt.Sprintf("%d %q %s %s", seq, author, kind, data); i >= len(want) || line != want[i] {
+			t.Errorf("row %d: %s", i, line)
+		}
+	}
+	if i != len(want) {
+		t.Errorf("%d rows", i)
 	}
 }

@@ -558,6 +558,14 @@ var schema = []string{
 	// Iridium's own keeps whom the turn it begins is counted to (payer; kumo, 2026-12-07: a
 	// person, never Iridium).
 	`ALTER TABLE inputs ADD COLUMN payer TEXT NOT NULL DEFAULT '';`,
+	// 75: Iridium is no member of a channel (kumo, 2026-12-07): its lines there (kind note,
+	// author "system", "iridium" before 0.2.115) are events (kind event) by no one; what they
+	// said of who did it stays in their data (event.by), for a page to read. A command's words,
+	// said as Iridium before, are its own ("script:<name>").
+	`UPDATE channel_messages SET kind = 'event', author = '' WHERE kind = 'note';
+	UPDATE channel_messages SET author = 'script:' || CASE WHEN json_valid(data) THEN json_extract(data, '$.script') END
+		WHERE author IN ('system', 'iridium') AND CASE WHEN json_valid(data) THEN COALESCE(json_extract(data, '$.script'), '') ELSE '' END != '';
+	UPDATE channel_messages SET author = '' WHERE author IN ('system', 'iridium');`,
 }
 
 // idleConns is how many connections to the database are kept open while unused.

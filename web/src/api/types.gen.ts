@@ -921,11 +921,30 @@ export interface SetOwner {
   clear?: boolean;
 }
 /**
- * SetOwnerLogin is PUT /v1/internal/owner: the owner is Login (a login of ir_web not a guest, by
- * its ID or name) from now on; the answer names it by ID.
+ * LocalLogin is POST /v1/internal/local/login (docs/node.md "本机"): this machine's own window or
+ * ir logs in as a person, a local login of theirs (本机登录). Login: an approved login of ir_web,
+ * by its ID or name; else Name: the login of that name, or a new one so named (Avatar its face);
+ * neither: the one login not a guest there is, or a new one named after the system account.
  */
-export interface SetOwnerLogin {
+export interface LocalLogin {
+  login?: string;
+  name?: string;
+  avatar?: string;
+  /**
+   * Window: the desktop app asks for its window, over the socket (its device is this computer,
+   * not its ir).
+   */
+  window?: boolean;
+}
+/**
+ * LocalLoginReply is the local login made, or the one asked about (GET): its login, the
+ * device's login it is (Device), and to ir on the socket alone, its token (the page gets a cookie).
+ */
+export interface LocalLoginReply {
   login: string;
+  name: string;
+  device: string;
+  token?: string;
 }
 /**
  * Node is an Iridium as GET /v1/internal/nodes lists it (docs/node.md "接口"): this one (Kind
@@ -1000,10 +1019,6 @@ export interface Login {
   avatar?: string;
   passkeys?: number /* int */;
   sessions?: number /* int */; // browsers logged in
-  /**
-   * Owner: the owner's login (docs/node.md "所有者"): this machine's window and ir speak as it.
-   */
-  owner?: boolean;
   /**
    * Online: open in some browser now, Connections of them; false written out too.
    */
@@ -1228,8 +1243,8 @@ export interface Apps {
 }
 /**
  * Me is GET /v1/internal/me: who calls. App: the app (WebApp for a browser and for this machine's
- * own window, ir and page, which speak as the owner's login); Login: the login of it. ID is the one
- * its usage and rules are kept by.
+ * own window, ir and page logged in as a person; HostID for them as no one); Login: the login of
+ * it. ID is the one its usage and rules are kept by.
  */
 export interface Me {
   id: string;
@@ -1238,12 +1253,8 @@ export interface Me {
   login?: string;
   avatar?: string;
   /**
-   * Owner: the owner's login (docs/node.md "所有者"), here or by a passkey elsewhere.
-   */
-  owner?: boolean;
-  /**
    * Local: by this machine's own way in (its window, ir, the page with no public origin): the
-   * host's rights, and no browser's session to log out of.
+   * host's rights; a person by its local login (Login set), else no one, who speaks nowhere.
    */
   local?: boolean;
   web?: boolean; // a login of ir_web

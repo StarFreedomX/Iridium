@@ -22,15 +22,15 @@ import (
 // of its words is not (kumo, 2026-11-21). The pages carry their own marks (the state "ats").
 
 // person is a login as words may name it. member: what its place in a channel is kept under
-// (readerOf: "<app>/<login>", the owner's "ir_web/<login>"); id: its Satori user id, a message's author.
+// (readerOf: "<app>/<login>", ir_web's "ir_web/<login>"); id: its Satori user id, a message's author.
 type person struct {
 	member, app, login, id, name string
 }
 
-// readerOf is the member c's marks are kept under: memberOf (the owner's login however it came).
+// readerOf is the member c's marks are kept under: memberOf (a login however it came: this machine's way in as its local login's).
 func readerOf(c caller) string { return memberOf(c) }
 
-// persons are the logins there are: ir_web's (the owner's among them), the other apps' approved ones.
+// persons are the logins there are: ir_web's, the other apps' approved ones.
 func (s *Server) persons() []person {
 	var out []person
 	g := s.gate()

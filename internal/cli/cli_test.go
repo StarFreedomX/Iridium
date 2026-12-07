@@ -220,10 +220,23 @@ func rig(t *testing.T) (config.Config, string) {
 		testagent.KillAll(l, "iridium-test-")
 	})
 	t.Setenv("IRIDIUM_SOCKET", cfg.SocketPath())
+	logInHere(t)
 	t.Setenv("IRIDIUM_SESSION", "caller-session")
 	work := filepath.Join(root, "work")
 	os.MkdirAll(work, 0o700)
 	return cfg, work
+}
+
+// logInHere logs this terminal's ir in at the rig's Iridium (ir login, as a person there), kept
+// in a temp dir: the socket's ir speaks as no one else (docs/node.md "本机").
+func logInHere(t *testing.T) {
+	t.Helper()
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	t.Setenv("LOCALAPPDATA", os.Getenv("XDG_STATE_HOME"))
+	var out, errs bytes.Buffer
+	if code := localLoginCmd("", &out, &errs); code != 0 {
+		t.Fatalf("ir login: %d %s", code, errs.String())
+	}
 }
 
 type result struct {
@@ -627,5 +640,62 @@ func TestAPIUnknownRoute(t *testing.T) {
 	}
 	if r := ir("api", "help", "message.list,", "terms/run"); r.code != 0 || !strings.Contains(r.out, "message.list {") || !strings.Contains(r.out, "POST internal/terms/run {") {
 		t.Errorf("help, several: %+v", r)
+	}
+}
+
+// ir on this machine's socket, logged in nowhere, runs the machine but speaks as no one; ir
+// login with no address makes it the person there is (a device's login of theirs), and ir logout
+// ends that (kumo, 2026-12-07: no owner).
+func TestLocalLogin(t *testing.T) {
+	cfg, _ := rig(t)
+	for _, k := range agents.SessionVars() {
+		t.Setenv(k, "")
+	}
+	was := runByAgent
+	runByAgent = func() bool { return false } // a person at a terminal
+	t.Cleanup(func() { runByAgent = was })
+	l, ok := keptLocal(cfg.SocketPath())
+	if !ok {
+		t.Fatal("no local login kept")
+	}
+	var out, errs bytes.Buffer
+	if code := logoutCmd(nil, &out, &errs); code != 0 || !strings.Contains(out.String(), l.Name) {
+		t.Fatalf("ir logout: %d %q %q", code, out.String(), errs.String())
+	}
+	if _, ok := keptLocal(cfg.SocketPath()); ok {
+		t.Fatal("ir logout kept the login")
+	}
+	if r := ir("api", "internal/me", "--json"); r.code != 0 || !strings.Contains(r.out, `"local":true`) || strings.Contains(r.out, `"login"`) {
+		t.Errorf("me, as no one: %+v", r)
+	}
+	if r := ir("api", "PUT", "internal/settings", "idleReap=2h"); r.code != 0 {
+		t.Errorf("a machine's setting, as no one: %+v", r)
+	}
+	if r := ir("api", "channel.create", "data.name=room", "_data.text=hello"); r.code == 0 || !strings.Contains(r.err, "ir login") {
+		t.Errorf("speaking as no one: %+v", r)
+	}
+	out.Reset()
+	if code := loginCmd([]string{"local", "--as", l.Name}, &out, &errs); code != 0 || !strings.Contains(out.String(), "已登录 本机："+l.Name) {
+		t.Fatalf("ir login local: %d %q %q", code, out.String(), errs.String())
+	}
+	again, ok := keptLocal(cfg.SocketPath())
+	if !ok || again.Login != l.Login || again.Device == l.Device {
+		t.Fatalf("logged in again: %+v (before %+v)", again, l)
+	}
+	r := ir("api", "internal/me", "--json")
+	if r.code != 0 || !strings.Contains(r.out, `"login":"`+l.Login+`"`) || !strings.Contains(r.out, `"local":true`) {
+		t.Errorf("me, logged in: %+v", r)
+	}
+	r = ir("api", "channel.create", "data.name=room", "_data.text=hello")
+	ch := strings.TrimSpace(r.out)
+	if r.code != 0 || len(ch) != 36 {
+		t.Fatalf("speaking as %s: %+v", l.Name, r)
+	}
+	if r := ir("api", "message.list", "channel_id="+ch, "--json"); !strings.Contains(r.out, `"id":"`+l.Login+`"`) {
+		t.Errorf("hello's author: %+v", r)
+	}
+	// Its device among the person's, as any other.
+	if r := ir("api", "internal/apps/ir_web/logins/"+l.Login+"/devices", "--json"); !strings.Contains(r.out, again.Device) || strings.Contains(r.out, l.Device) {
+		t.Errorf("devices: %+v", r)
 	}
 }

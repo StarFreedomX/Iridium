@@ -14,6 +14,7 @@ import (
 	"github.com/kumoSleeping/iridium/internal/channel"
 	"github.com/kumoSleeping/iridium/internal/ctx/assemble"
 	"github.com/kumoSleeping/iridium/internal/route"
+	"github.com/kumoSleeping/iridium/internal/satori"
 	"github.com/kumoSleeping/iridium/internal/session"
 	"github.com/kumoSleeping/iridium/internal/store"
 )
@@ -165,18 +166,20 @@ func (r *Relay) closeCalls(id string, over []route.Call) {
 			continue
 		}
 		ev := channel.Event{Type: "silent", Member: store.AgentMember(id), Nick: nick, Seq: c.Seq, Reason: why}
+		var stopper satori.User
 		switch {
 		case stopped:
-			ev.Reason, ev.By = "stopped", by.(string)
-			words = fmt.Sprintf("已被 %s 停止（#%d）", ev.By, c.Seq)
+			stopper, _ = by.(satori.User)
+			ev.Reason = "stopped"
+			words = fmt.Sprintf("已被 %s 停止（#%d）", stopper.Name, c.Seq)
 		case why != "":
 			words = fmt.Sprintf("出错：%s（#%d）", why, c.Seq)
 		default:
 			words = fmt.Sprintf("无回复（#%d）", c.Seq)
 		}
-		r.out.Note(c.Channel, "@"+nick+" "+words, "", &ev)
+		r.out.Happened(c.Channel, stopper, "@"+nick+" "+words, "", &ev)
 		// Started by another agent for this channel: that one is told too, unless it stopped it.
-		if sp := r.host.Spawned(id); sp != nil && sp.By != "" && sp.By != id && sp.Channel == c.Channel && !(stopped && ev.By == "@"+r.log.Shown(sp.By)) {
+		if sp := r.host.Spawned(id); sp != nil && sp.By != "" && sp.By != id && sp.Channel == c.Channel && !(stopped && stopper.ID == store.AgentMember(sp.By)) {
 			r.tellSilent(sp.By, id, nick, c)
 		}
 	}
@@ -217,7 +220,7 @@ func (r *Relay) tell(ctx context.Context, to string, c *route.Call, after string
 	}
 	from := session.FromTag(FromIridium)
 	if c == nil {
-		p := r.payerOf(to, nil) // no channel's words: its opener's, else the owner's
+		p := r.payerOf(to, nil) // no channel's words: its opener's, else Iridium's own
 		from = r.host.CallBy(from, &p)
 	}
 	var made route.Call

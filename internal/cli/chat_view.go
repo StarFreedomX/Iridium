@@ -204,7 +204,7 @@ func (c *chat) rows(live bool) []string {
 // words, its work in a faint line (its steps under it, unfolded).
 func (c *chat) message(i int, m *cmsg, w int, now int64) (lines []tui.Line, workAt int) {
 	pad := tui.S(strings.Repeat(" ", gutter), 0)
-	if m.kind == "note" {
+	if m.kind == "event" {
 		out := []tui.Line{nil}
 		for _, p := range strings.Split(m.text, "\n") {
 			for _, l := range tui.Wrap(tui.Line{tui.S(p, tui.Faint)}, w-gutter-1) {
@@ -316,7 +316,7 @@ func (c *chat) goesOn(i int) bool {
 		return false
 	}
 	a, b := c.msgs[i-1], c.msgs[i]
-	return a.uid == b.uid && a.kind != "note" && a.kind != "ask" && b.kind != "ask" && b.kind != "error" && b.at-a.at < 5*60*1000
+	return a.uid == b.uid && a.kind != "event" && a.kind != "ask" && b.kind != "ask" && b.kind != "error" && b.at-a.at < 5*60*1000
 }
 
 func (c *chat) askKind(m *cmsg) string {

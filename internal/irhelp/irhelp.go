@@ -12,7 +12,7 @@ const Help = `ir: the host's Iridium on the command line (over its unix socket).
   ir cp <from>... <to>   a file or a folder copied, or several into a folder: a path here or <computer>:<path> (ir api's files/copy)
   ir run [--secret name,…] -- command …   a command line with secrets in it ({{name}}, {{file:name}}, env vars); their values masked in its output
 Admin, a person at a terminal:
-  ir cli [-c <channel>] [--agent <agent>]...   experimental, at a terminal: a channel's chat; that one; a new one with that agent (ir help cli)
+  ir cli [-c <channel>] [--agent <agent>]... | login [<address>] [--as <name>] | logout [<address>]   experimental: a channel's chat (ir help cli) | this terminal logged in, here as a person (till then ir here speaks as no one), or at another Iridium
   ir start [--headless] [--no-server] [--join <address>]... | stop | status   ir as this computer's service (at login too), its window unless --headless | stopped and taken away | what runs here
   ir server on|off | join <address> [--no-shell] [--agents a,b] [--roots d,…] [--proxy] | leave <address>   this computer's own Iridium on or off | joined to another Iridium, kept | not any more
   ir serve [--no-server] [--join <address>]...   the same in this terminal, till it closes

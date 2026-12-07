@@ -19,6 +19,19 @@
 {{define "message" -}}
 <message{{if .Seq}} id="{{.Seq}}"{{end}}><author name="{{attr .Author}}"/>{{if .Quote}}<quote id="{{.Quote}}"/>{{end}}{{.Body}}</message>
 {{- end}}
+{{- /* An event among the messages (docs/inputs.md "事件"): join, leave, rename; By: who did it. */ -}}
+{{define "event" -}}
+<event id="{{.Seq}}" type="{{.Type}}"{{if .By}} by="{{attr .By}}"{{end}}>{{.Body}}</event>
+{{- end}}
+{{define "event-join" -}}
+<at name="{{attr .Nick}}"/> joined
+{{- end}}
+{{define "event-leave" -}}
+{{body .Nick}} left
+{{- end}}
+{{define "event-rename" -}}
+{{body .From}} is now <at name="{{attr .Nick}}"/>
+{{- end}}
 {{define "cut" -}}
 [{{.Left}} more characters{{if .Pull}}: ir api message.get channel_id={{.Channel}} message_id={{.Seq}}{{end}}]
 {{- end}}

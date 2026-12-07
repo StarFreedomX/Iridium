@@ -136,7 +136,7 @@ func (s *Service) recall(c Caller, st *api.SessionState, m channel_.Message, act
 	if name == "" {
 		name = who.ID
 	}
-	s.Note(st.ID, name+" 撤回了一条消息", "", &channel_.Event{Type: channel_.EventRecall, Seq: was.Seq, Member: who.ID, By: name})
+	s.Happened(st.ID, User{ID: who.ID, Name: name}, name+" 撤回了一条消息", "", &channel_.Event{Type: channel_.EventRecall, Seq: was.Seq, Member: who.ID})
 	acts.Recalled(c, was)
 	return nil
 }

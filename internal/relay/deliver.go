@@ -93,7 +93,7 @@ func (r *Relay) Stopped(ch string, seq int64, limit int, origin string) {
 	if limit < 0 {
 		text, ev.Count, ev.Reason = fmt.Sprintf("已连续 %d 轮只有对话，已暂停 #%d", -limit, seq), -limit, "idle"
 	}
-	r.out.Note(ch, text, origin, ev)
+	r.out.Happened(ch, satori.User{}, text, origin, ev)
 }
 
 // irGiven keeps what session's ir was answered with in channel ch (what was said there since it
@@ -115,9 +115,6 @@ func (r *Relay) titleFor(ch, said string, person bool, list []deliver.Agent, me 
 	if at := r.named(said, person, list); len(at) > 0 && at[0] != me.Session {
 		return false
 	}
-	if strings.HasSuffix(said, GreetAsk) {
-		return false
-	}
 	o := r.st.Overlay(ch)
 	if o.Name != "" {
 		return false
@@ -126,12 +123,9 @@ func (r *Relay) titleFor(ch, said string, person bool, list []deliver.Agent, me 
 	return t == "" || t == ch
 }
 
-// GreetAsk is how a greeting's words end, after who invited the agent: a greeting is no work to
-// title the channel by.
-const GreetAsk = " 邀请你加入了这个频道。用一两句话跟大家打个招呼，说说你是谁。"
-
 // WhoOf is the name a message's author is given by (docs/inputs.md): an agent's, its name in the
-// channel (unique in it); a person's, their name.
+// channel (unique in it); a command's, its name; a person's, their name; "" none (an event by no
+// one).
 func WhoOf(m channel.Message, by map[string]channel.Member) string {
 	if id, ok := store.SessionOfMember(m.Author); ok {
 		if a, ok := by[id]; ok {
@@ -139,7 +133,10 @@ func WhoOf(m channel.Message, by map[string]channel.Member) string {
 		}
 		return "agent"
 	}
-	return cmp.Or(m.Name, m.Author, "Iridium")
+	if name, ok := strings.CutPrefix(m.Author, "script:"); ok {
+		return cmp.Or(m.D.Script, name)
+	}
+	return cmp.Or(m.Name, m.Author)
 }
 
 // Reaction is an emoji put on message Seq (its words Text) by Who: what an agent that receives
@@ -167,6 +164,15 @@ type Delivery struct {
 	Link        Link
 	React       *Reaction
 	Origin      *gate.Identity
+	// Greet: the agent was just added to the channel (Seq: its join), by By (the inviter's
+	// name; "" none): asked in its <iridium> to greet those there (assemble.Greet), no message
+	// calling it; a greeting is no work to title the channel by (kumo, 2026-12-07: Iridium
+	// writes no message in a channel).
+	Greet bool
+	By    string
+	// Own: Said is Iridium's own words (a subscription's wake, a time's): given in its <iridium>
+	// as an event's line, the channel's words up to Seq with no message calling it.
+	Own bool
 }
 
 // Deliver gives d to its agent (docs/inputs.md, timing 2): Iridium's words of its session where
@@ -183,7 +189,7 @@ func (r *Relay) Deliver(ctx context.Context, d Delivery) (bool, error) {
 	}
 	// The message that calls it: by whom, the words as it gets them, what it answers.
 	t := r.tableOfCh(ch)
-	call := assemble.Msg{Seq: seq, Author: "Iridium"}
+	call := assemble.Msg{Seq: seq}
 	person := true
 	if m, ok := r.log.Get(ch, seq); ok {
 		call.Author, call.From, person = WhoOf(m, by), m.Author, isPerson(m.Author)
@@ -200,14 +206,23 @@ func (r *Relay) Deliver(ctx context.Context, d Delivery) (bool, error) {
 		before = 0
 	}
 	o := wordsOf{Before: before, Calling: &call}
-	if d.React == nil {
+	// Iridium's own words: in its <iridium>; the channel's up to Seq (a join, a time's line) with
+	// no message calling it.
+	var evs []string
+	switch {
+	case d.Greet:
+		o, evs = wordsOf{Before: seq + 1}, []string{assemble.Greet(d.By)}
+	case d.Own:
+		o, evs = wordsOf{Before: seq + 1}, []string{d.Said}
+	}
+	if d.React == nil && !d.Greet {
 		o.Title = r.titleFor(ch, d.Said, person, list, me)
 	}
 	cw, cl, upTo, _, _, err := r.channelWords(ch, me, by, list, o)
 	if err != nil {
 		return false, err
 	}
-	iw, keep := r.iridiumWords(to, true)
+	iw, keep := r.iridiumWords(to, true, evs...)
 	in := assemble.Of(r.compose.Iridium(iw), r.compose.Channel(cw))
 	id := session.NewInputID()
 	var givenAt int64
@@ -239,7 +254,7 @@ func (r *Relay) Deliver(ctx context.Context, d Delivery) (bool, error) {
 		r.logf("relay: channel %s: keeping the call of %s: %v", ch, to, err)
 	}
 	// Iridium's own words: counted to the newest person's message it is given, else (payerOf)
-	// the one it says it is for, its opener, the owner.
+	// the one it says it is for, its opener, else Iridium's own (system).
 	payer := d.Origin
 	if iridiums(d.From) && d.React == nil {
 		person := d.Origin

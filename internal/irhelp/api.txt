@@ -50,7 +50,7 @@ POST internal/block.get {channel_id, message_id} -> Message  one block, untrunca
 POST internal/block.outline {channel_id, from?, to?, limit?} -> Outline  a session's record by turn: who asked and their first words, what the agent did (counts, files), its last words; at, end: the turn's blocks, to read whole with block.list (next=<the number before the dot>); from, to: lines of the record  view=turns.at,turns.from,turns.asked,turns.said
 message.update {channel_id, message_id, content?, _data.text?} -> {}  change a message said in a channel (message_id its number): a person's own words, for everyone (marked edited); else its copies still waiting in agents' queues. A session id: 422 no_such_channel
 message.delete {channel_id, message_id} -> {}  take back a message said in a channel (message_id its number) for everyone; a command said there ("@nick /compact") still waiting for its agent, by the id message.create gave it: out of the queue, nothing said. A session id: 422 no_such_channel
-  Whoever may speak in the channel may take back any message said there, a person's or an agent's words (not an ask, not Iridium's own lines), with no time limit: its words and reactions go for everyone, the channel says who took it back, copies still queued for agents are withdrawn, and an agent that was given it is told its number the next time it is called there.
+  Whoever may speak in the channel may take back any message said there, a person's or an agent's words (not an ask, not an event), with no time limit: its words and reactions go for everyone, the channel says who took it back, copies still queued for agents are withdrawn, and an agent that was given it is told its number the next time it is called there.
 reaction.create {channel_id, message_id, emoji} -> {}  put an emoji (one Unicode emoji, also emoji_id) on a message of the channel: the agents your words wake get "#n [you reacted 👍 to: …]"
 reaction.delete {channel_id, message_id, emoji, user_id?} -> {}  take an emoji off a message: yours, or user_id's
 reaction.list {channel_id, message_id, emoji} -> List<User>  who put that emoji on the message; message.list and message.get give each message's in _data.reactions  view=id,name
@@ -201,8 +201,11 @@ GET internal/github/token?user - -> GitHubToken  the token your git and gh use (
 GET internal/github/pull/{owner}/{repo}/{number} - -> GitHubPull  a pull request as the caller's own bound account sees it (its card on the page); person only; 204 none bound
 
 # apps (admin)
-GET internal/me - -> Me  the caller: app, login, owner (the owner's login), local (this machine's window, ir, page), web, guest
-PUT internal/me/profile {name?, avatar?, removeAvatar?} -> EndpointInfo  own name, avatar (base64); at this machine, the owner's
+GET internal/me - -> Me  the caller: app, login, local (this machine's window, ir, page; login: the person it is logged in as, none: it speaks nowhere), web, guest
+POST internal/local/login {login?, name?, avatar?, window?} -> {login, name, device, token?}  this machine's own ir or page logs in as a person (a device's login of theirs, listed and removed among theirs): login (id or name), else the one named name (a new one so named if none), else the one not a guest there is (409 several: name one); ir gets the token (ir login keeps it; window: the desktop app's, for its window), the page a cookie; this machine's own, in person only
+GET internal/local/login - -> {login, name, device}  the login this machine's own ir or page came by; 404 none
+DELETE internal/local/login - -> {ok}  that login goes (ir logout)
+PUT internal/me/profile {name?, avatar?, removeAvatar?} -> EndpointInfo  own name, avatar (base64); at this machine, its login's; logged in as no one, this Iridium's own
 GET internal/link/sessions - -> WebSocket  an Iridium linked serves the sessions it runs for this one (members of channels here, agent link): this one's calls of them, what happens in them; another Iridium's own TOKEN only
 PUT internal/me/device {device} -> {device}  own device: computer|laptop|phone|none
 PUT internal/apps/{id}/profile {name?, avatar?, removeAvatar?} -> EndpointInfo  an app's name, avatar; not a guest (a computer's: its owner too)
@@ -213,7 +216,6 @@ POST internal/joined {address} -> Joined  join this computer to the Iridium at a
 DELETE internal/joined/{host} - -> {ok}  take this computer out of that Iridium (its host, as GET internal/joined says it); an agent gets 202 {need}: --wait
 POST internal/computers/code - -> JoinCode  a join code (one use, 10 minutes): a computer that pairs with it (POST internal/pair joinCode) is its maker's own at once, nobody asked; the line 管理 › 添加电脑 gives carries one; a person in person only (a guest too), never an agent or an app
 POST internal/computers/{id}/grant {shell?, roots?} -> Computer  command lines on (or off: shell false), more folders served (whole paths there); anything more is confirmed at that computer's terminal (403 declined); person only (a guest: its own computer)
-PUT internal/owner {login} -> {login}  the owner gives the owner to another login not a guest (409 guest); the owner's login is not removed nor made a guest (409 owner); the owner only, person only
 PUT internal/apps/ir_web/logins/{login}/guest {guest, guilds?, channels?} -> {guest, guilds, channels, warn?: [{channel, name, agent, nick, mode}]}  a login in 访客模式, entering only the channels of these folder groups (and those kept), or not; person only
 POST internal/apps {name, secret?} -> {app, token}  make an app (a Bot connecting by Satori; its login bot comes with it); a person: its TOKEN shown this once; an agent: 202 {need}, a person allows it, then (--wait) {app, secret, endpoint}: the TOKEN stored as the credential secret (default NAME_TOKEN), never shown to you. An app sees and speaks only in the channels whose people name it (PUT internal/channels/{id}/people), and makes none
 POST internal/apps/{id}/token {secret?} -> {token}  a new TOKEN for an app (not a computer): the old one void, its connections closed; a person: shown once; an agent: as above, the credential replaced

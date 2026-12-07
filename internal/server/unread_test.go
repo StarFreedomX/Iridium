@@ -51,7 +51,8 @@ func TestUnreadAcrossDevices(t *testing.T) {
 	}
 	// Two pages of the host's own (two devices of one login), which has read it too.
 	l.want(200, "web", "POST", "/v1/internal/channels/"+ch+"/read", api.Read{Seq: 1 << 40}, nil)
-	one, two := watchStates(t, l.base, nil, "unread"), watchStates(t, l.base, nil, "unread")
+	page := http.Header{"Cookie": {pageCookie(l.s)}}
+	one, two := watchStates(t, l.base, page, "unread"), watchStates(t, l.base, page, "unread")
 	// Said meanwhile: two words not theirs (the person's, the agent's), unread by both.
 	if code, _ := l.send("web", ch, api.Send{Text: "more"}); code != 200 {
 		t.Fatal(code)

@@ -78,7 +78,7 @@ describe("a message taken back", () => {
     expect(log.msgs.map((m) => m.n)).toEqual([3, 4]);
   });
   test("its line: an event of its own", () => {
-    expect(msgOf(recallNote(4, 1))).toMatchObject({ n: 4, author: { kind: "iridium" }, event: { type: "recall", seq: 1, by: "kumo" } });
+    expect(msgOf(recallNote(4, 1))).toMatchObject({ n: 4, kind: "event", author: { kind: "none" }, event: { type: "recall", seq: 1, by: "kumo" } });
   });
 });
 

@@ -616,7 +616,12 @@ func (c *chat) pickServer(s chatServer) {
 func (c *chat) events(ctx context.Context, hc http.Client) {
 	var sn int64
 	for wait := time.Second; ctx.Err() == nil; {
-		ws, _, err := websocket.Dial(ctx, "ws://ir/v1/events", &websocket.DialOptions{HTTPClient: &hc})
+		// On this computer's socket, as the login ir login made here (locallogin.go).
+		hdr := http.Header{}
+		if l, ok := keptLocal(c.e.sock); ok && c.e.server == "" {
+			hdr.Set(headerLocalLogin, l.Token)
+		}
+		ws, _, err := websocket.Dial(ctx, "ws://ir/v1/events", &websocket.DialOptions{HTTPClient: &hc, HTTPHeader: hdr})
 		if err != nil {
 			select {
 			case <-time.After(wait):

@@ -11,9 +11,10 @@ import (
 
 // Whose a turn Iridium begins on its own is counted to (kumo, 2026-12-07): a person, never
 // Iridium. The author of the newest person's message among the channel's words it is given (ones
-// its agent had not seen); else the person who opened its session (or whose agent started it);
-// else the owner. Only the count: its words stay Iridium's (From), and what its agent's ir may do
-// in it stays as the turn's origin has it.
+// its agent had not seen); else the one it is for (who invited it, whose word woke it); else the
+// person who opened its session (or whose agent started it); else no one: Iridium's own row
+// (system). Only the count: its words stay Iridium's (From), and what its agent's ir may do in it
+// stays as the turn's origin has it.
 
 // iridiums: from (SendAs') is Iridium's own words: not an agent's it passes on ("@<nick>"), whose
 // turn is the run's (Link.Origin).
@@ -43,14 +44,20 @@ func (r *Relay) newestPerson(ch string, seen, seq int64) (gate.Identity, bool) {
 	return gate.Identity{}, false
 }
 
-// payerOf is whom a turn of session to that Iridium begins is counted to: person if known, else
-// its opener, else the owner.
+// payerOf is whom a turn of session to that Iridium begins is counted to: person if one, else
+// its opener if one, else Iridium's own (system). This machine's own way in as no one (the host)
+// is no one.
 func (r *Relay) payerOf(to string, person *gate.Identity) gate.Identity {
-	if person != nil {
+	if person != nil && payable(*person) {
 		return *person
 	}
-	if o, ok := r.host.Opener(to); ok {
+	if o, ok := r.host.Opener(to); ok && payable(o) {
 		return o
 	}
-	return r.host.Owner()
+	return gate.Identity{App: api.SystemID, Name: gate.HostName}
+}
+
+// payable: o is someone a turn's usage is counted to.
+func payable(o gate.Identity) bool {
+	return o.App != "" && o.App != gate.HostID && o.App != api.SystemID
 }

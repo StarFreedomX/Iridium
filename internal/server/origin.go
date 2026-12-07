@@ -62,7 +62,7 @@ type keptOrigin struct {
 	App   string `json:"app"`
 	Login string `json:"login,omitempty"`
 	Name  string `json:"name,omitempty"`
-	// Local: the owner by this machine's own way in (gate.Identity.Local).
+	// Local: by this machine's own way in, logged in as the login (gate.Identity.Local).
 	Local bool `json:"local,omitempty"`
 }
 
@@ -97,8 +97,8 @@ func (s *Server) keptOriginOf(key string) (gate.Identity, bool) {
 	if v := s.st.Kept(key); v == "" || json.Unmarshal([]byte(v), &k) != nil || k.App == "" {
 		return gate.Identity{}, false
 	}
-	if k.App == gate.HostID { // the host, before 0.2.115: the owner
-		return s.ownerIdentity(), true
+	if k.App == gate.HostID { // this machine's own way in, as no one
+		return gate.HostIdentity, true
 	}
 	return gate.Identity{App: k.App, Login: k.Login, Name: k.Name, Local: k.Local}, true
 }
@@ -349,7 +349,7 @@ func (s *Server) selfBegun(id string) (gate.Identity, bool) {
 	}
 	op := s.st.Opener(id)
 	if op == "" || op == gate.HostID {
-		return s.ownerIdentity(), op != ""
+		return gate.HostIdentity, op != ""
 	}
 	if info, ok := s.gate().Endpoint(op); ok {
 		return info.Identity(), true
@@ -366,7 +366,7 @@ func (s *Server) openerOf(id string) (gate.Identity, bool) {
 	for range 8 {
 		if op := s.st.Opener(id); op != "" {
 			if op == gate.HostID {
-				return s.ownerIdentity(), true
+				return gate.HostIdentity, true
 			}
 			info, ok := s.gate().Endpoint(op)
 			return info.Identity(), ok
