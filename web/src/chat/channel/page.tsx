@@ -49,8 +49,9 @@ import { doneBefore, openAsks, readMarks, type Group, type Person } from "./rows
 import { lendActs } from "./menu";
 import { onOf } from "./scripts";
 import { useRecvLabel } from "./recv";
-import { linesOf } from "./folds";
+import { betweenAgents, linesOf, oldRead } from "./folds";
 import { Foldable } from "../longwords";
+import { foldsOnce, useReadTo } from "../foldstate";
 import { around, goTo, seqEl } from "./jump";
 import { onSeek, takeSeek } from "./seek";
 import { LazyRows } from "./lazyrows";
@@ -320,6 +321,9 @@ export function ChannelPage({ id, sheet = 0, bar, record }: { id: string; sheet?
   // The conversation, as the log gives it (log.ts, rows.ts): its rows in order, under their heads.
   const groups = log.groups(mine);
   const hidden = useMemo(() => doneBefore(log.msgs), [log.msgs]);
+  // Words between agents fold when long (folds.ts betweenAgents).
+  const nickSet = new Set(agents.map((a) => a.nick.toLowerCase()).filter(Boolean));
+  const fold = (m: Msg) => betweenAgents(m, log.msgs, nickSet);
   // Each agent's usage after its model's name, a strip of its own as small as a phone's.
   const stateAt = (session: string) => {
     const i = sessions.indexOf(session);
@@ -524,6 +528,11 @@ export function ChannelPage({ id, sheet = 0, bar, record }: { id: string; sheet?
     if (end) void import("../../device/chats").then((m) => m.saveSoon(id)).catch(() => {});
   }, [id, end]);
   const marks = useMemo(() => readMarks(groups, reads?.readers ?? [], members?.me), [groups, reads, members?.me]);
+  // Long words read before the latest rounds fold of themselves (channel/folds.ts), as each is
+  // first drawn once the place read to is known.
+  const readTo = useReadTo(id, reads?.readers, members?.me, log.loaded ? log.end : undefined);
+  const olds = useMemo(() => (readTo === undefined ? undefined : oldRead(log.msgs, readTo)), [log.msgs, readTo]);
+  const old = (m: Msg) => foldsOnce(id, `m${m.n}`, olds?.has(m.n));
   const secretAt = useSecret()?.at;
   const secretHere = secretAt === id || (!!solo && secretAt === solo.session);
   // The asks open, as the channel's messages say (an ask's message carries it while it is open).
@@ -560,8 +569,8 @@ export function ChannelPage({ id, sheet = 0, bar, record }: { id: string; sheet?
   const waitSig = waitingSeqs(id, agents.map((a) => stateAt(a.session)?.queue));
   const waits = useMemo(() => new Set(waitSig.split(",").filter(Boolean).map(Number)), [waitSig]);
   const withdraw = (n: number) => api.takeBack(id, String(n));
-  const latest = useRef({ who, call, quoting, editingMsg, quoted, bars, jump, pending, withdraw });
-  latest.current = { who, call, quoting, editingMsg, quoted, bars, jump, pending, withdraw };
+  const latest = useRef({ who, call, quoting, editingMsg, quoted, bars, fold, old, jump, pending, withdraw });
+  latest.current = { who, call, quoting, editingMsg, quoted, bars, fold, old, jump, pending, withdraw };
   const fx = useMemo(() => {
     const l = () => latest.current;
     return {
@@ -571,6 +580,8 @@ export function ChannelPage({ id, sheet = 0, bar, record }: { id: string; sheet?
       editing: (m: Msg) => l().editingMsg(m),
       quoted: (n: number) => l().quoted(n),
       bars: (session: string) => l().bars(session),
+      fold: (m: Msg) => l().fold(m),
+      old: (m: Msg) => l().old(m),
       jump: (n: number) => l().jump(n),
       pending: (x: Sent, bare: boolean) => l().pending(x, bare),
       withdraw: (n: number) => l().withdraw(n),
@@ -612,7 +623,7 @@ export function ChannelPage({ id, sheet = 0, bar, record }: { id: string; sheet?
                 {(g) => (
                  <>
                   {g.mark !== undefined && <TimeMark at={g.mark} />}
-                  <GroupView g={g} channel={id} agents={rowAgents} who={fx.who} record={record} call={fx.call} may={may} quote={may ? fx.quoting : undefined} edit={may ? fx.editing : undefined} quoted={fx.quoted} bars={fx.bars} barsSig={barsSig} jump={fx.jump} wrote={log.wrote} born={log.born} hidden={hidden} pending={fx.pending} waits={may ? waits : undefined} withdraw={fx.withdraw} />
+                  <GroupView g={g} channel={id} agents={rowAgents} who={fx.who} record={record} call={fx.call} may={may} quote={may ? fx.quoting : undefined} edit={may ? fx.editing : undefined} quoted={fx.quoted} bars={fx.bars} barsSig={barsSig} fold={fx.fold} old={fx.old} olds={olds} jump={fx.jump} wrote={log.wrote} born={log.born} hidden={hidden} pending={fx.pending} waits={may ? waits : undefined} withdraw={fx.withdraw} />
                   {/* In the gap under it, over nothing: coming late, it moves nothing (docs/前端设计规范.md). */}
                   {SHOW_READS && marks.has(g.key) && <ReadMarks readers={marks.get(g.key)!} agents={agents} />}
                  </>
@@ -871,10 +882,11 @@ function blockFor(m: Msg, agents: AgentRow[]): Block {
 /** One speaker's rows (rows.ts Group): a person's bubbles, the first under its face and name, a
  *  bubble of what was sent from here not yet its message among them (pending); an agent's words
  *  under its head, each with its work's line; Iridium's lines. Each message by its number
- *  (data-seq, where a quote goes: jump), folded by hand. wrote: the messages this page saw
- *  written, drawn so to their end. hidden: those whose count of what was done before them is the line of the one
+ *  (data-seq, where a quote goes: jump), folding by hand or of itself (old; fold: words between
+ *  agents). wrote: the messages this page saw written, drawn so to their end and never folded of
+ *  themselves. hidden: those whose count of what was done before them is the line of the one
  *  before (rows.ts doneBefore). */
-type GroupProps = { born?: Set<number>; jump?: (n: number) => void; g: Group<Sent>; channel: string; agents: AgentRow[]; who: Who; record: (session: string, name?: string) => void; call: (nick: string) => void; may: boolean; quote?: (m: Msg) => void; edit?: (m: Msg) => void; quoted: (n: number) => { who: string; text: string } | undefined; bars: (session: string) => ReactNode; barsSig?: string; wrote?: ReadonlySet<number>; hidden?: ReadonlySet<number>; pending?: (x: Sent, bare: boolean) => ReactNode; waits?: ReadonlySet<number>; withdraw?: (n: number) => Promise<unknown> };
+type GroupProps = { born?: Set<number>; fold?: (m: Msg) => boolean; old?: (m: Msg) => boolean; olds?: ReadonlySet<number>; jump?: (n: number) => void; g: Group<Sent>; channel: string; agents: AgentRow[]; who: Who; record: (session: string, name?: string) => void; call: (nick: string) => void; may: boolean; quote?: (m: Msg) => void; edit?: (m: Msg) => void; quoted: (n: number) => { who: string; text: string } | undefined; bars: (session: string) => ReactNode; barsSig?: string; wrote?: ReadonlySet<number>; hidden?: ReadonlySet<number>; pending?: (x: Sent, bare: boolean) => ReactNode; waits?: ReadonlySet<number>; withdraw?: (n: number) => Promise<unknown> };
 
 /** Whether a group draws the same: its rows the same messages (the log keeps a message not changed
  *  the same object), the sets it reads saying the same of its messages, the rest the same values.
@@ -882,7 +894,7 @@ type GroupProps = { born?: Set<number>; jump?: (n: number) => void; g: Group<Sen
 function sameGroup(a: GroupProps, b: GroupProps): boolean {
   if (b.g.lines.some((l) => l.sent)) return false;
   for (const k of Object.keys(b) as (keyof GroupProps)[]) {
-    if (k === "g" || k === "hidden" || k === "waits" || a[k] === b[k]) continue;
+    if (k === "g" || k === "hidden" || k === "olds" || k === "waits" || a[k] === b[k]) continue;
     return false;
   }
   if (a.g !== b.g) {
@@ -892,7 +904,8 @@ function sameGroup(a: GroupProps, b: GroupProps): boolean {
       if (x.key !== y.key || x.m !== y.m || x.sent !== y.sent) return false;
     }
   }
-  for (const l of b.g.lines) if (l.m && (a.hidden?.has(l.m.n) !== b.hidden?.has(l.m.n) || !!a.waits?.has(l.m.n) !== !!b.waits?.has(l.m.n))) return false;
+  if (!a.olds !== !b.olds) return false;
+  for (const l of b.g.lines) if (l.m && (a.hidden?.has(l.m.n) !== b.hidden?.has(l.m.n) || a.olds?.has(l.m.n) !== b.olds?.has(l.m.n) || !!a.waits?.has(l.m.n) !== !!b.waits?.has(l.m.n))) return false;
   return true;
 }
 
@@ -903,7 +916,7 @@ const goes = (g: Group<Sent>) => g.lines.length > 0 && g.lines.every((l) => !!l.
  *  same ones, under the same head and time. */
 const sameRow = (a: Group<Sent>, b: Group<Sent>) => a.key === b.key && a.author === b.author && a.bare === b.bare && a.mark === b.mark && a.lines.length === b.lines.length && a.lines.every((x, i) => x.key === b.lines[i]!.key && x.m === b.lines[i]!.m && x.sent === b.lines[i]!.sent);
 
-export const GroupView = memo(function GroupView({ g, channel, agents, who, record, call, may, quote, edit, quoted, bars, jump, wrote, born, hidden, pending, waits, withdraw }: GroupProps) {
+export const GroupView = memo(function GroupView({ g, channel, agents, who, record, call, may, quote, edit, quoted, bars, fold, old, jump, wrote, born, hidden, pending, waits, withdraw }: GroupProps) {
   const a = g.author;
   const size = useChatFace();
   // Its own row of the list alone: not drawn again as any other session changes.
@@ -913,7 +926,7 @@ export const GroupView = memo(function GroupView({ g, channel, agents, who, reco
   if (!a || a.kind === "person")
     return (
       <Run className="flex flex-col gap-1.5">
-        {g.lines.map((l, i) => (l.m && l.m.author.kind === "person" ? <PersonLine key={l.key} m={l.m} a={l.m.author} bare={i > 0 || !!g.bare} channel={channel} who={who} call={call} may={may} quote={quote} edit={edit} quoted={quoted} jump={jump} waits={!!waits?.has(l.m.n)} withdraw={withdraw} /> : l.sent ? (
+        {g.lines.map((l, i) => (l.m && l.m.author.kind === "person" ? <PersonLine key={l.key} m={l.m} a={l.m.author} bare={i > 0 || !!g.bare} channel={channel} who={who} call={call} may={may} quote={quote} edit={edit} quoted={quoted} old={old} jump={jump} waits={!!waits?.has(l.m.n)} withdraw={withdraw} /> : l.sent ? (
             // Going (a command done with, or taken back): it fades where it stood, its room and the
             // gap over it given up at once; the whole row does where it is all that goes (goes).
             <div key={l.key} aria-hidden={(l.sent.leaving && !goes(g)) || undefined} className={l.sent.leaving && !goes(g) ? "g-depart [--depart-gap:0.375rem]" : undefined}>
@@ -922,7 +935,7 @@ export const GroupView = memo(function GroupView({ g, channel, agents, who, reco
           ) : null))}
       </Run>
     );
-  if (a.kind === "script") return <ScriptGroup msgs={msgs} bare={g.bare} channel={channel} agents={agents} quote={quote} quoted={quoted} jump={jump} />;
+  if (a.kind === "script") return <ScriptGroup msgs={msgs} bare={g.bare} channel={channel} agents={agents} quote={quote} quoted={quoted} old={old} jump={jump} />;
   const now = agents.find((x) => x.session === a.session);
   // One no longer in the channel, or an outsider writing via ir: its harness as the list has it.
   const agent = now?.agent ?? listed?.agent;
@@ -981,7 +994,7 @@ export const GroupView = memo(function GroupView({ g, channel, agents, who, reco
                 </div>
               )}
               {said && m.kind !== "error" && m.kind !== "ask" && (
-                <Foldable scope={channel} id={`m${m.n}`} lines={linesOf(w.words)}>
+                <Foldable scope={channel} id={`m${m.n}`} auto={!seen && ((fold?.(m) ?? false) || (old?.(m) ?? false))} lines={linesOf(w.words)}>
                   {(wrap) => (
                     <Copyable copy={withForwards(w.words, w.forwards)} who={now?.nick || a.nick || a.name} quote={quote && (() => quote(m))} act={m.kind === "error" || m.kind === "ask" ? undefined : { channel, seq: m.n, may }}>
                       {wrap(
@@ -1006,7 +1019,7 @@ export const GroupView = memo(function GroupView({ g, channel, agents, who, reco
 /** A person's message: a bubble, or a letter (another session's ir, a plugin, a peer); bare: under
  *  the head of the one before it from the same sender. */
 /** waits: it waits in its agents' queues still, none has taken it: yours may be taken back (withdraw). */
-function PersonLine({ m, a, bare, channel, who, call, may, quote, edit, quoted, jump, waits, withdraw }: { m: Msg; a: Extract<Msg["author"], { kind: "person" }>; bare: boolean; channel: string; who: Who; call: (nick: string) => void; may: boolean; quote?: (m: Msg) => void; edit?: (m: Msg) => void; quoted: (n: number) => { who: string; text: string } | undefined; jump?: (n: number) => void; waits?: boolean; withdraw?: (n: number) => Promise<unknown> }) {
+function PersonLine({ m, a, bare, channel, who, call, may, quote, edit, quoted, old, jump, waits, withdraw }: { m: Msg; a: Extract<Msg["author"], { kind: "person" }>; bare: boolean; channel: string; who: Who; call: (nick: string) => void; may: boolean; quote?: (m: Msg) => void; edit?: (m: Msg) => void; quoted: (n: number) => { who: string; text: string } | undefined; old?: (m: Msg) => boolean; jump?: (n: number) => void; waits?: boolean; withdraw?: (n: number) => Promise<unknown> }) {
   const by = who(a);
   const w = msgWords(m);
   // Its files; those its forwards' messages carry are drawn in the forward, not under it.
@@ -1026,7 +1039,7 @@ function PersonLine({ m, a, bare, channel, who, call, may, quote, edit, quoted, 
   const foot = far && (m.work || m.writing) ? <FarWork work={m.work} writing={m.writing} channel={channel} n={m.n} may={may} /> : undefined;
   return (
     <div data-seq={m.n}>
-      <Foldable scope={channel} id={`m${m.n}`} lines={linesOf(w.words)}>
+      <Foldable scope={channel} id={`m${m.n}`} auto={old?.(m) ?? false} lines={linesOf(w.words)}>
         {(wrap) => (
           <Copyable copy={withForwards(w.words, w.forwards)} who={by.who.name} quote={quote && (() => quote(m))} edit={edit && by.mine && w.words.trim() ? () => edit(m) : undefined} act={{ channel, seq: m.n, may, side: by.mine ? "right" : "left" }}>
             {by.who.kind === "letter" ? (
@@ -1084,7 +1097,7 @@ function PersonLine({ m, a, bare, channel, who, call, may, quote, edit, quoted, 
 
 /** A command's messages (docs/channels.md "命令"): said as Iridium, its face and name over what
  *  it printed, as an agent's words are drawn (kumo, 2026-11-24: no face or name of its own). */
-function ScriptGroup({ msgs, bare, channel, agents, quote, quoted, jump }: { msgs: Msg[]; bare?: boolean; channel: string; agents: AgentRow[]; quote?: (m: Msg) => void; quoted: (n: number) => { who: string; text: string } | undefined; jump?: (n: number) => void }) {
+function ScriptGroup({ msgs, bare, channel, agents, quote, quoted, old, jump }: { msgs: Msg[]; bare?: boolean; channel: string; agents: AgentRow[]; quote?: (m: Msg) => void; quoted: (n: number) => { who: string; text: string } | undefined; old?: (m: Msg) => boolean; jump?: (n: number) => void }) {
   const size = useChatFace();
   return (
     <MsgRow className="flex min-w-0 items-start gap-2.5">
@@ -1103,7 +1116,7 @@ function ScriptGroup({ msgs, bare, channel, agents, quote, quoted, jump }: { msg
                   <Quoted n={m.quote} q={quoted(m.quote)} channel={channel} jump={jump} />
                 </div>
               )}
-              <Foldable scope={channel} id={`m${m.n}`} lines={linesOf(w.words)}>
+              <Foldable scope={channel} id={`m${m.n}`} auto={old?.(m) ?? false} lines={linesOf(w.words)}>
                 {(wrap) => (
                   <Copyable copy={withForwards(w.words, w.forwards)} who="Iridium" quote={quote && (() => quote(m))} act={{ channel, seq: m.n, may: !!quote }}>
                     {wrap(
