@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"strings"
 	"sync"
 	"time"
@@ -21,6 +22,7 @@ import (
 // The app's login (docs/app.md "登录", internal/webapp/applogin.go): its web view has no passkey,
 // so the person allows it from the system's browser, where theirs is. The app holds a secret the
 // browser never sees; only with it does the Iridium hand over the ticket that logs the web view in.
+// An issued link needs no passkey: the app's own window opens it (joinInApp), no browser.
 
 var httpc = &http.Client{Timeout: 15 * time.Second}
 
@@ -28,6 +30,9 @@ type loginStart struct {
 	ID   string `json:"id"`
 	Code string `json:"code"`
 	URL  string `json:"url"`
+	// Join: an issued link the app's own window opens logs in by this request too (joinInApp);
+	// an Iridium from before 2026-12-07 says nothing: the browser's way.
+	Join bool `json:"join"`
 }
 
 // logins: one at a time; a new one, to any Iridium, ends the one before. The picker shows one
@@ -37,6 +42,16 @@ var logins = struct {
 	at   string
 	stop context.CancelFunc
 }{}
+
+// stopLogins ends the wait for any login (one at a time: another is begun).
+func stopLogins() {
+	logins.mu.Lock()
+	defer logins.mu.Unlock()
+	if logins.stop != nil {
+		logins.stop()
+		logins.at, logins.stop = "", nil
+	}
+}
 
 // stopLogin ends the wait for server's login, if one waits (its Iridium removed from the list).
 func stopLogin(server string) {
@@ -71,8 +86,9 @@ func browserLogin(server, name string, open func(string) error, said func(map[st
 	}()
 }
 
-// loginFlow is the ticket, and the name of the login that allowed it.
-func loginFlow(ctx context.Context, server, name string, open func(string) error, said func(map[string]string)) (string, string, error) {
+// startLogin asks server for the app's login (app/start) as the computer name: the request, and
+// the secret only the app holds.
+func startLogin(ctx context.Context, server, name string) (loginStart, string, error) {
 	raw := make([]byte, 32)
 	_, _ = rand.Read(raw)
 	secret := base64.RawURLEncoding.EncodeToString(raw)
@@ -82,10 +98,54 @@ func loginFlow(ctx context.Context, server, name string, open func(string) error
 	// the login's that allows this (kumo, 2026-12-02).
 	start := map[string]string{"name": name, "verifier": base64.RawURLEncoding.EncodeToString(sum[:]), "machine": machineid.Hash()}
 	if err := post(ctx, server+"/_ir/api/app/start", start, &st); err != nil {
-		return "", "", fmt.Errorf("无法登录：%v", err)
+		return st, "", fmt.Errorf("无法登录：%v", err)
 	}
-	if !strings.HasPrefix(st.URL, server+"/") {
-		return "", "", errors.New("无法登录：服务器给的地址不对")
+	if !strings.HasPrefix(st.URL, server+"/") || st.ID == "" {
+		return st, "", errors.New("无法登录：服务器给的地址不对")
+	}
+	return st, secret, nil
+}
+
+// joinInApp is where the app's own window logs in to server by an issued link (invite, its
+// /_ir/join#…) with no browser (docs/app.md "登录", kumo, 2026-12-07): its request asked for
+// (app/start, as the browser's way: name the computer's, its machine), the link carrying it.
+// The window makes its key there and enters; the device is the app's, its computer the login's.
+// asked: the name a new login is offered. ok false: server knows no such way (one from before),
+// or the link has no token: the browser's way then.
+func joinInApp(ctx context.Context, server, invite, name, asked string) (link string, ok bool, err error) {
+	if _, tok, _ := strings.Cut(invite, "#"); tok == "" {
+		return "", false, nil
+	}
+	st, secret, err := startLogin(ctx, server, name)
+	if err != nil || !st.Join {
+		return "", false, err
+	}
+	link, ok = appJoinLink(server, invite, st.ID, secret, asked)
+	return link, ok, nil
+}
+
+// appJoinLink is invite as the app's window opens it at server: the request id and its secret
+// after the token in the fragment (never sent, never in a log; the page takes it out of the
+// address bar), the name offered in the query.
+func appJoinLink(server, invite, id, secret, asked string) (string, bool) {
+	_, tok, _ := strings.Cut(invite, "#")
+	tok, _, _ = strings.Cut(tok, "&")
+	if tok == "" || id == "" || secret == "" {
+		return "", false
+	}
+	q := ""
+	if asked = strings.TrimSpace(asked); asked != "" {
+		q = "?" + url.Values{"name": {asked}}.Encode()
+	}
+	frag := tok + "&" + url.Values{"app": {id}, "secret": {secret}}.Encode()
+	return server + "/_ir/join" + q + "#" + frag, true
+}
+
+// loginFlow is the ticket, and the name of the login that allowed it.
+func loginFlow(ctx context.Context, server, name string, open func(string) error, said func(map[string]string)) (string, string, error) {
+	st, secret, err := startLogin(ctx, server, name)
+	if err != nil {
+		return "", "", err
 	}
 	said(map[string]string{"code": st.Code})
 	if err := open(st.URL); err != nil {

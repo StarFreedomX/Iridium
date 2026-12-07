@@ -54,7 +54,9 @@ func (s *Server) appRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("PUT /v1/internal/me/logins/{login}/avatar", s.ownLoginAvatarPut)
 	// A login of ir_web in 访客模式 or not, a guest's channels: one not a guest sets them (guest.go).
 	mux.HandleFunc("PUT /v1/internal/apps/ir_web/logins/{login}/guest", s.approver(s.putGuest))
-	mux.HandleFunc("POST /v1/internal/invites", s.manage(s.invite))
+	// Not s.manage: 签发 for itself is every login's in person (issueFor); a new login is who
+	// manages' (invite).
+	mux.HandleFunc("POST /v1/internal/invites", s.invite)
 	mux.HandleFunc("GET /v1/internal/needs", s.listNeeds) // needs_more.go
 	mux.HandleFunc("POST /v1/internal/needs/{id}", s.approverOr(s.pairsOwn, s.answerNeed))
 	// How one went, never a secret: for whoever manages, and any ir on the socket (an agent's in a
@@ -492,11 +494,15 @@ func (s *Server) invite(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	c := callerOf(r)
+	if req.Login == "" && !s.manager(c) {
+		forbid(w, errManageApps)
+		return
+	}
 	if !s.web().Public() {
 		refuse(w, http.StatusForbidden, "not_public", "no public origin: ir_web needs one for its passkeys (ir public)")
 		return
 	}
-	if req.Login != "" { // 签发 again, for a login there (routes_devices.go)
+	if req.Login != "" { // 签发 again, for a login there or for itself (routes_devices.go)
 		s.issueFor(w, r, req)
 		return
 	}

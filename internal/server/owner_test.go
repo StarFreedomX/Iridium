@@ -215,6 +215,34 @@ func TestDesktopComputerOwner(t *testing.T) {
 	if o := owner(tab.App.ID, true); o != padMe.Login {
 		t.Fatalf("a guest's: %q", o)
 	}
+
+	// A link the guest issued for itself, opened in the app's own window (no browser; kumo,
+	// 2026-12-07): the app asks as before, its window enters with the request; the computer the
+	// app joined from is the guest's too.
+	tv := pair("tv", "tv-hash")
+	run(tv, "ir-app 0.2.99", "tv-hash")
+	if code := pad.do("POST", "/v1/internal/invites", api.NewInvite{Login: padMe.Login}, &inv); code != 200 {
+		t.Fatalf("pad issues for itself: %d", code)
+	}
+	app := &browser{l: l}
+	sum := sha256.Sum256([]byte("tv secret"))
+	var st struct {
+		ID   string
+		Join bool
+	}
+	if code := app.do("POST", "/_ir/api/app/start", map[string]string{"name": "tv", "verifier": base64.RawURLEncoding.EncodeToString(sum[:]), "machine": "tv-hash"}, &st); code != 200 || !st.Join {
+		t.Fatalf("app/start: %d %+v", code, st)
+	}
+	_, token, _ := strings.Cut(inv.URL, "#")
+	k, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	der, _ := x509.MarshalPKIXPublicKey(&k.PublicKey)
+	if code := app.do("POST", "/_ir/api/join/enter", map[string]any{"token": token, "key": base64.RawURLEncoding.EncodeToString(der),
+		"app": map[string]string{"id": st.ID, "secret": "tv secret"}}, nil); code != 200 {
+		t.Fatalf("join/enter in the app: %d", code)
+	}
+	if o := owner(tv.App.ID, true); o != padMe.Login {
+		t.Fatalf("joined in the app's window: %q, want %q", o, padMe.Login)
+	}
 }
 
 // A guest has computers of its own (kumo, 2026-12-02): pairing always open, it sees

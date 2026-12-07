@@ -3,7 +3,8 @@ package server
 // A login of ir_web's devices and what renews them (docs/api.md "身份", docs/web.md "设备"):
 //
 //   - 签发 again for a login there (POST internal/invites {login}): one not a guest in person or
-//     the host; the link logs in one more device of it.
+//     the host; or the login itself in person, guest or not, from a device not added by 添加设备
+//     (kumo, 2026-12-07); the link logs in one more device of it.
 //   - Its devices' logins (设备登录): listed to it and to who manages; 锁定 one (its row goes, its
 //     cookie is refused, its open streams end now): it, or who manages; a device's renewal locked
 //     by wrong codes unlocked: one not a guest in person or the host.
@@ -166,19 +167,42 @@ func (s *Server) removeAuthenticator(w http.ResponseWriter, r *http.Request, log
 }
 
 // issueFor is POST internal/invites {login}: 签发 again for a login there, by one not a guest in
-// person or the host.
+// person or the host; or by a person on that login for itself (kumo, 2026-12-07: a guest too),
+// from a device that may let others in (not one by 添加设备), a few unused at once.
 func (s *Server) issueFor(w http.ResponseWriter, r *http.Request, req api.NewInvite) {
 	c := callerOf(r)
-	if c.byAgent() || !s.mayApprove(c) {
+	if c.byAgent() {
 		forbid(w, errApprove)
 		return
 	}
 	info, ok := s.gate().Find(req.Login)
+	own := ok && info.Kind == gate.KindPanel && c.Web() && c.ID() == info.ID
+	if !own && !s.mayApprove(c) {
+		forbid(w, errApprove)
+		return
+	}
 	if !ok || info.Kind != gate.KindPanel {
 		refuse(w, http.StatusUnprocessableEntity, "no_such_login", "no such login of ir_web")
 		return
 	}
-	link, err := s.web().IssueLink(info.ID)
+	if own {
+		s.issued(w, c, info, func() (webapp.InviteLink, error) { return s.web().IssueOwnLink(info.ID, c.web) })
+		return
+	}
+	s.issued(w, c, info, func() (webapp.InviteLink, error) { return s.web().IssueLink(info.ID) })
+}
+
+// issued answers a link issue makes for login.
+func (s *Server) issued(w http.ResponseWriter, c caller, info gate.EndpointInfo, issue func() (webapp.InviteLink, error)) {
+	link, err := issue()
+	switch {
+	case errors.Is(err, webapp.ErrAddedDevice), errors.Is(err, webapp.ErrNoDevice):
+		refuse(w, http.StatusForbidden, "added_device", err.Error())
+		return
+	case errors.Is(err, webapp.ErrTooManyLinks):
+		refuse(w, http.StatusTooManyRequests, "too_many_links", err.Error())
+		return
+	}
 	if err != nil {
 		s.gateDone(w, err)
 		return

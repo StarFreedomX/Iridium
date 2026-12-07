@@ -241,7 +241,7 @@ var accessTable = map[string]accessRow{
 	"POST internal/usage/reassign":                    {who: "HT", body: `{"from":["gone"],"to":"$KUMO"}`},
 	"GET internal/quota":                              {who: "HT"},
 	"GET internal/sessions/{id}/quota":                {who: "HT", nf: true},
-	"POST internal/invites":                           {who: "HT"},
+	"POST internal/invites":                           {who: "HT"}, // a new login; {login} its own: every login in person (TestIssueOwnLink)
 	"GET internal/needs":                              {who: "HTBP"},
 	"GET internal/needs/{id}":                         {who: "HTA"},
 	"POST internal/needs/{id}":                        {who: "HT", body: `{"allow":false}`},
