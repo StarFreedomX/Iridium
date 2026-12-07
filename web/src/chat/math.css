@@ -1,0 +1,23 @@
+/* Math (chat/math.tsx), after Temml's own style: in our math face (math-render.ts ready), the
+   system's till it loads or if it cannot; the words' colour and size. */
+.ir-math math,
+.ir-math-block math {
+  font-family: "Iridium Math", math;
+  overflow-wrap: normal;
+}
+/* In a line, no padding of its own: the line is as high as the words'. */
+.ir-math math > mrow {
+  padding: 0;
+}
+/* A block from the left as the words are (Temml's own display:block math, inline, would center
+   it), wider ones scrolled across. */
+.ir-math-block {
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding: calc(2px * var(--s)) 0;
+}
+.ir-math-block math.tml-display {
+  display: inline-flex !important;
+  width: auto;
+  math-style: normal;
+}

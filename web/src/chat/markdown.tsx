@@ -1,7 +1,8 @@
 // An agent's words as Markdown (Streamdown, with the CJK fixes): quiet, no buttons of its own, code
 // blocks in their language's colours (hl.tsx) with a copy key, links only to http(s), the reply's
 // file links (ir:<id>, files.tsx Linked) and what it names (ir:session/…, ir:folder/…, mention.tsx
-// NamedLink); Iridium's Satori elements are read as those (refs.ts fromSatori). Raw HTML
+// NamedLink); Iridium's Satori elements are read as those (refs.ts fromSatori); LaTeX math
+// (math-syntax.ts) drawn as math (math.tsx). Raw HTML
 // shows as written: rehype-raw is not even bundled (vite.config.ts). One options object, so a
 // message is not drawn again for each piece of a draft (Streamdown's memo).
 import { cjk } from "@streamdown/cjk";
@@ -14,6 +15,8 @@ import { cn } from "../ui";
 import { Diagram, wantDiagrams } from "./diagram";
 import { Linked, LinkFiles } from "./files";
 import { Code } from "./hl";
+import { MathTex } from "./math";
+import { remarkMath, type MathMode } from "./math-syntax";
 import { NamedLink } from "./mention";
 import { nickOfURL, seqOfURL } from "./channel/lib";
 import { PullLink, pullOfURL } from "./pull";
@@ -103,8 +106,13 @@ export const MARKDOWN: Partial<StreamdownProps> = {
   plugins: { cjk },
   controls: false,
   components: {
-    // Streamdown's own pre marks the code inside as a block (data-block): that one is ours.
-    code: (p) => ("data-block" in p ? <CodeBlock {...p} /> : <defaultComponents.code {...p} />),
+    // Math (math-syntax.ts: a code of its own, data-math) first; Streamdown's own pre marks the
+    // code inside as a block (data-block): that one is ours.
+    code: (p) => {
+      const math = (p as { "data-math"?: MathMode; "data-tex"?: string });
+      if (math["data-math"]) return <MathTex mode={math["data-math"]} tex={math["data-tex"] ?? ""} source={textOf(p.children)} />;
+      return "data-block" in p ? <CodeBlock {...p} /> : <defaultComponents.code {...p} />;
+    },
     th: (p) => <defaultComponents.th {...p} style={{ ...p.style, minWidth: cellMin(textOf(p.children)) }} />,
     td: (p) => <defaultComponents.td {...p} style={{ ...p.style, minWidth: cellMin(textOf(p.children)) }} />,
     img: (p) => (linkID(p.src) ? <Linked id={linkID(p.src)!} label={p.alt ?? ""} inline={false} /> : <defaultComponents.img {...p} />),
@@ -126,7 +134,9 @@ export const MARKDOWN: Partial<StreamdownProps> = {
   lineNumbers: false,
   linkSafety: { enabled: false },
   className: "prose-ir min-w-0",
-  remarkPlugins: [...Object.values(defaultRemarkPlugins), literalFolderPaths],
+  remarkPlugins: [...Object.values(defaultRemarkPlugins), literalFolderPaths, remarkMath],
+  // A $$ still being written stays words till it is closed, not math drawn anew at each piece.
+  remend: { katex: false },
   rehypePlugins: [],
   tableMaxHeight: 0,
   urlTransform: (url, key, node) => (linkID(url) || markdownRef(url, "") || nickOfURL(url) || seqOfURL(url) ? url : defaultUrlTransform(url, key, node)),

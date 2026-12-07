@@ -1,7 +1,7 @@
 // The build's sizes (plan "弱网"): the first screen's and the chat's (loaded only when opened, its libraries apart from the first
-// screen's), said as they are, with no mark to be past (kumo, 2026-11-23: the mark taken away; the sizes as text, no warning); a
+// screen's) and the math renderer's (loaded only for math), said as they are, with no mark to be past (kumo, 2026-11-23: the mark taken away; the sizes as text, no warning); a
 // brotli and a gzip beside each script and style; the later files listed for idle prefetch.
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { gzipSync } from "node:zlib";
@@ -78,6 +78,27 @@ test("the diagram renderer only loads for a diagram", () => {
   }
 });
 
+test("the math renderer only loads for math; its size", () => {
+  const key = "src/chat/math-render.ts";
+  expect(manifest[key]!.isDynamicEntry).toBe(true);
+  const initial = files("index.html");
+  const chat = files("src/chat/chat.tsx");
+  const math = [...files(key)].filter((f) => !initial.has(f) && !chat.has(f));
+  say("math", kb(math));
+  expect(text(math)).toContain("application/x-tex");
+  expect(text(initial)).not.toContain("application/x-tex");
+  expect(text(chat)).not.toContain("application/x-tex");
+  const html = readFileSync(join(out, "index.html"), "utf8");
+  for (const f of math) expect(html).not.toContain(f);
+  // Its math face, named only by the renderer (woff2: compressed in itself).
+  const face = readdirSync(join(out, "assets")).find((f) => /^noto-sans-math.*\.woff2$/.test(f))!;
+  expect(face).toBeDefined();
+  process.stderr.write(`math face ${(statSync(join(out, "assets", face)).size / 1024).toFixed(1)}KB woff2\n`);
+  expect(text(math)).toContain(face);
+  expect(text(initial)).not.toContain(face);
+  expect(text(chat)).not.toContain(face);
+});
+
 test("the settings and the jump box are fetched ahead too, after the chat", () => {
   const first = files("index.html");
   const later = /<meta name="later" content="([^"]*)"/.exec(readFileSync(join(out, "index.html"), "utf8"))![1]!.split(" ");
@@ -89,7 +110,8 @@ test("the settings and the jump box are fetched ahead too, after the chat", () =
 });
 
 test("each script and style has a brotli and a gzip twin; the libraries apart from our code", () => {
-  for (const c of Object.values(manifest)) for (const f of [c.file, ...(c.css ?? [])]) for (const ext of [".br", ".gz"]) expect([f + ext, existsSync(join(out, f + ext))]).toEqual([f + ext, true]);
+  // A font (the math's, woff2) is compressed in itself: no twins.
+  for (const c of Object.values(manifest)) for (const f of [c.file, ...(c.css ?? [])].filter((f) => /\.(js|css)$/.test(f))) for (const ext of [".br", ".gz"]) expect([f + ext, existsSync(join(out, f + ext))]).toEqual([f + ext, true]);
   const names = Object.values(manifest).map((c) => c.file);
   expect(names.some((f) => /^assets\/lib-/.test(f))).toBe(true);
 });

@@ -6,6 +6,7 @@
 import type { Asked, AskAnswer, ChannelMessage } from "../../api/client";
 import type { Agent, Device, FileRef, Queued as QueuedInput, Session, Status, Trigger, Ask } from "../../api/types.gen";
 import { blockOf } from "../../satori";
+import { seeMath } from "../mathload";
 import { onOf, recvOf, scriptOfUser } from "./scripts";
 
 /** Who said a message: an agent of the channel (its session, the nick it is called by, what it
@@ -209,6 +210,8 @@ export function msgOf(m: ChannelMessage): Msg | undefined {
   const n = Number(m.id);
   if (!Number.isInteger(n) || n <= 0) return undefined;
   const b = blockOf({ id: m.id, content: m.content, created_at: m.created_at });
+  // The math renderer fetched as math comes, before its row is drawn (mathload.ts).
+  if (b.text) seeMath(b.text);
   const u = m.user;
   const script = scriptOfUser(u?.id, m._data?.script);
   const author: Author = script ? { kind: "script", name: script } : u?.id.startsWith(AGENT) ? { kind: "agent", session: u.id.slice(AGENT.length), nick: m.member?.nick || u.name || "", name: u._data?.runs ?? u.name ?? "" } : !u || u.id === "iridium" ? { kind: "iridium" } : { kind: "person", id: u.id, name: u.name ?? "", ...(m._data?.device ? { device: m._data.device } : {}) };
