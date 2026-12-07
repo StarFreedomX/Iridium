@@ -1,26 +1,27 @@
 // 设置 (kumo, 2026-12-07: the settings and 管理 one window, one column as a phone's settings are;
-// no list at the side): one window over the page, drawn as the usage is (usage.tsx), the same on a
-// phone and a computer, its column centred, at most 600px wide. At its top one's face, name and
-// class, a card pushing 你 (devices, passkeys, authenticator, GitHub); then groups under small
-// headings: 外观 and 这个浏览器, changed right in their lines; for one who manages, Iridium (the
-// update, 公网访问, 请求 while one waits, 电脑, 凭据), Agent (a line a kind, then 角色), 连接
-// (Link, 应用, 成员); 退出登录 at the foot. A line with a count pushes its page, titled with its
-// name, a back key at its left; what a page lists pushes its detail. A guest's: the card, 外观,
-// 这个浏览器, 退出登录. Changed is saved at once.
+// no list at the side, no page pushed): one window over the page, drawn as the usage is
+// (usage.tsx), the same on a phone and a computer, its column centred, at most 600px wide. At its
+// top one's face, name and class, a card with 你 under it (devices, passkeys, authenticator,
+// GitHub); then groups under small headings: 外观 and 这个浏览器, changed right in their lines; for
+// one who manages, Iridium (the update, 公网访问, 请求 while one waits, 电脑, 凭据) and 连接 (Link,
+// 应用, 成员); 退出登录 at the foot. No agent's settings, no roles, no quota here (kumo,
+// 2026-12-08: nothing of an agent to set for now; the roles a page of their own). A line with a
+// count unfolds what it holds under it, what a list holds under its own row (FLAT: all drawn
+// open). A guest's: the card, 外观, 这个浏览器, 退出登录. Changed is saved at once.
 import { Dialog } from "@base-ui/react/dialog";
 import { useQueryClient } from "@tanstack/react-query";
 import { ChevronRight, FolderOpen, Hash, Link2, PencilLine, Plus, RefreshCw, Server, Trash2, Share2, Ellipsis } from "lucide-react";
 import { FOLD_STEP, foldMore } from "./tree";
 import { useEffect, useLayoutEffect, useState, type ReactNode } from "react";
 import { api } from "./api/client";
-import type { Agent, App, Computer, ExecAgent, Joined, Login, Need, PendingInvite, Role, ServerLink, Session } from "./api/types.gen";
+import type { Agent, App, Computer, Joined, Login, Need, PendingInvite, ServerLink, Session } from "./api/types.gen";
 import { AddComputer, joinCodeAhead, clock, ofWeb, OpenFolder, PasskeyList, passkeysQ, Rename, usePasskeys, revoke, setOwner, systems, useFacePick, useGrant } from "./apps";
 import { MainKey, SecondKey } from "./card";
 import { ConfirmCard } from "./confirms";
 import { useLinkName, useOffers } from "./offers";
 import { SecretsPane, secretsQ } from "./credentials";
 import { isSeat } from "./chat/channel/setup";
-import { isComputer, manages as managesApps, NO_ME, useAgents, useApps, useMe, useSettings } from "./data";
+import { isComputer, manages as managesApps, NO_ME, useApps, useMe } from "./data";
 import { mayShell } from "./tty/open";
 import { TermRows } from "./tty/rows";
 import { AuthenticatorFold, AuthenticatorState, DevicesCount, DevicesFold, devicesQ } from "./devices";
@@ -28,16 +29,9 @@ import { AddItemRow, Disc, ItemRow } from "./itemrow";
 import { InstallItem, SignOut, UpdateItem } from "./system";
 import { GitHubFold, GitHubWho, githubQ } from "./github";
 import { t, useLang } from "./i18n";
-import { modeName } from "./modes";
-import { Pills } from "./pills";
 import { PublicLine, usePublic } from "./publicaccess";
-import { RoleFace, RoleLine, useRoles } from "./roles";
-import { NewRoleFold, RoleFold } from "./rolespage";
-import { HERE as ASKED_HERE } from "./chat/choices";
 import { Field, SureFoot, Unfold } from "./rows";
-import { AccountsQuota } from "./chat/meters";
 import { ahead, useAhead } from "./prefetch";
-import { quotaRead, useQuota, useRefreshQuota } from "./quota";
 import { type SettingsTab } from "./route";
 import { showSecret, useSecret } from "./secrets";
 import { SecretHere } from "./secret";
@@ -61,10 +55,7 @@ const HERE = "manage";
 
 /** What the window's lines open (kumo, 2026-12-07: no page pushed; each line unfolds what it holds
  *  under it, several at once). What a list holds unfolds under its own row the same way. */
-type Top = "me" | "cache" | "ir" | "requests" | "computers" | AgentRow | "roles" | "secrets" | "links" | "apps" | "members";
-/** A kind of agent's line. */
-type AgentRow = `agent-${Agent}`;
-const agentRow = (a: Agent): AgentRow => `agent-${a}`;
+type Top = "me" | "cache" | "ir" | "requests" | "computers" | "secrets" | "links" | "apps" | "members";
 
 /** Everything drawn open, nothing to fold, no chevrons (kumo, 2026-12-08: the whole of 设置 laid
  *  out flat to be looked over). false: each line and item unfolds as it is pressed, as before. The
@@ -123,8 +114,6 @@ export function SettingsWindow({ tab, theme, setTheme }: { tab?: SettingsTab; th
   const me = useMe().data;
   const manages = managesApps(me);
   const fun = useFun();
-  // Every kind the agents list has, installed or not (kumo, 2026-12-07).
-  const kinds = useAgents().data ?? [];
   const needs = useConfirms();
   const all = useComputers();
   // A guest's: its own alone (kumo, 2026-12-02: a guest has computers of its own too).
@@ -148,15 +137,9 @@ export function SettingsWindow({ tab, theme, setTheme }: { tab?: SettingsTab; th
   // The credentials: this machine's own way in alone (docs/api.md "身份": GET secrets).
   const local = manages && !!me?.local;
   const secrets = useQuery({ ...secretsQ, enabled: local }).data?.secrets;
-  const roles = useRoles();
-  // The kinds' versions and quota where they run: Iridium's own computer (kumo, 2026-12-04).
-  const hostAgents = all.find((a) => a.host)?.computer?.agents;
-  const hostVersion = (a: Agent) => hostAgents?.find((x) => x.agent === a)?.version;
-  const refreshHost = useRefreshQuota(hostAgents);
-  // The kinds whose quota was read: a line with nothing else to show unfolds for it.
-  const quotaKinds = quotaRead(useQuota()).map((q) => q.agent);
-  // The line a route's tab stands for (the agents: the first kind's).
-  const lineOf = (x?: SettingsTab): Top | "" => (!x ? "" : x === "agents" ? (kinds[0] ? agentRow(kinds[0].agent) : "") : x);
+  // The line a route's tab stands for. The agents and the roles are not here (kumo, 2026-12-08:
+  // nothing of an agent to set for now; the roles a page of their own): the column's top.
+  const lineOf = (x?: SettingsTab): Top | "" => (!x || x === "agents" || x === "roles" ? "" : x);
   const open = useOpen(lineOf(tab) && tab !== "ir" ? [lineOf(tab)] : []);
   const [was, setWas] = useState(tab);
   if (tab !== was) {
@@ -252,35 +235,6 @@ export function SettingsWindow({ tab, theme, setTheme }: { tab?: SettingsTab; th
             </div>
           )}
           {manages && (
-            <Block title={t("manage.agents")}>
-              {kinds.map((x) => {
-                const host = hostAgents?.find((y) => y.agent === x.agent);
-                const label = (
-                  <span className="flex min-w-0 items-center gap-2">
-                    <Logo agent={x.agent} size={16} />
-                    <span className="truncate">{agentName(x.agent)}</span>
-                  </span>
-                );
-                const state = (
-                  <span className="truncate text-ink-3">
-                    <AgentState x={x} version={hostVersion(x.agent)} />
-                  </span>
-                );
-                // Nothing of it to show here (审批 and 空闲停止 are this machine's own way in's; no
-                // sync, path or quota): a line that does not unfold (kumo, 2026-12-08).
-                const has = local || (!!host && (host.sync !== undefined || !!host.pathNeeded)) || quotaKinds.includes(x.agent);
-                if (!has)
-                  return (
-                    <div key={x.agent} data-line={agentRow(x.agent)} className="flex flex-col">
-                      <Field label={label}>{state}</Field>
-                    </div>
-                  );
-                return line(agentRow(x.agent), label, state, <AgentDetail a={x.agent} host={host} />, refreshHost);
-              })}
-              {line("roles", t("manage.roles"), count(roles.length), <RolesList kinds={kinds.filter((x) => !x.missing || roles.some((r) => r.agent === x.agent)).map((x) => x.agent)} />)}
-            </Block>
-          )}
-          {manages && (
             <Block title={t("settings.connections")}>
               {line("links", "Link", count(links.length + peers.length), <LinksList links={links} peers={peers} apps={data?.apps} appLogins={appLogins} />, sharedAhead)}
               {line("apps", t("settings.apps"), count(apps.length), <AppsList apps={apps} appLogins={appLogins} />)}
@@ -300,15 +254,6 @@ export function SettingsWindow({ tab, theme, setTheme }: { tab?: SettingsTab; th
 
 /** A row's face here: as tall as its two lines, as a session's in the sidebar. */
 const FACE = 36;
-
-/** A row being made: a plus in a faint circle. */
-function Draft({ size = 24 }: { size?: number }) {
-  return (
-    <span className="grid place-items-center rounded-full g-disc text-ink-3" style={{ width: size, height: size }}>
-      <Plus size={Math.round(size * 0.55)} />
-    </span>
-  );
-}
 
 function AgentFace({ a, size }: { a: Agent; size: number }) {
   return (
@@ -353,9 +298,8 @@ function Head({ face, name, figures, keys }: { face: ReactNode; name: ReactNode;
  *  the list's (Row), its chevron at the left as a folder's there; pressed, what it holds unfolds
  *  under it. onClick none: nothing under it, the chevron's column empty. line undefined: one line
  *  (the + of a list). */
-// plain: no chevron, as the other rows that add one (新建, 添加电脑) have none.
-function FoldRow({ id, face, name, line, open, onClick, plain, extra }: { id: string; face: ReactNode; name: ReactNode; line?: ReactNode; open?: boolean; onClick?: () => void; plain?: boolean; extra?: Record<string, unknown> }) {
-  return <ListRow depth={0} bare={!onClick} flip={`fold:${id}`} chevron={onClick && !plain ? (open ? "open" : "closed") : undefined} face icon={face} label={<span className="min-w-0 truncate">{name}</span>} sub={line === undefined ? undefined : <Line>{line}</Line>} onClick={onClick} extra={extra} />;
+function FoldRow({ id, face, name, line, open, onClick, extra }: { id: string; face: ReactNode; name: ReactNode; line?: ReactNode; open?: boolean; onClick?: () => void; extra?: Record<string, unknown> }) {
+  return <ListRow depth={0} bare={!onClick} flip={`fold:${id}`} chevron={onClick ? (open ? "open" : "closed") : undefined} face icon={face} label={<span className="min-w-0 truncate">{name}</span>} sub={line === undefined ? undefined : <Line>{line}</Line>} onClick={onClick} extra={extra} />;
 }
 
 /** A block of fields: apart from the next by its room alone, no line between (kumo, 2026-12-05). */
@@ -367,9 +311,6 @@ function Block({ title, children }: { title?: string; children: ReactNode }) {
     </section>
   );
 }
-
-/** An agent's row making a new role for it, among its roles. */
-const NEW_ROLE_HERE = "\u0000new";
 
 // --- the rows' details ---
 
@@ -426,92 +367,6 @@ function AddComputerFold({ id }: { id: string }) {
     <AddFold id={id} label={t("manage.addComputer")} open={open} flip={() => setOpen(!open)} extra={codeAhead}>
       <AddComputer />
     </AddFold>
-  );
-}
-
-/** How long an idle agent is kept before it is stopped ("0" never). */
-const IDLE = ["0", "30m", "1h", "4h"] as const;
-const idleName = (v: string) => (v === "0" ? t("manage.off") : v === "30m" ? t("manage.minutes", { n: 30 }) : v.endsWith("h") ? t("manage.hours", { n: Number(v.slice(0, -1)) }) : v);
-
-/** A kind of agent's state in its row: not installed, else its version where it runs. */
-function AgentState({ x, version }: { x: { missing?: boolean }; version?: string }) {
-  return <span>{x.missing ? t("home.notInstalled") : version || t("home.installed")}</span>;
-}
-
-/** A kind of agent (kumo, 2026-12-07: all of its settings in one place): installed or not and its
- *  version, the approval a new session starts in, the idle stop (one for all kinds, the same line
- *  in each), at Iridium's computer syncing new sessions and its program's path; its quota is the
- *  额度 board's (quotaboard.tsx, kumo, 2026-12-08), not here. host: the kind as Iridium's computer
- *  has it. */
-function AgentDetail({ a, host }: { a: Agent; host?: ExecAgent }) {
-  const qc = useQueryClient();
-  const me = useMe().data;
-  const s = useSettings().data;
-  const info = useAgents().data?.find((x) => x.agent === a);
-  const mode = s?.modes?.[a] ?? "";
-  const setMode = (v: string) =>
-    void api.putSettings({ modes: { [a]: v } }).then(
-      (got) => qc.setQueryData(["settings"], got),
-      (e) => toast(t("manage.approval"), { error: true, description: errText(e) }),
-    );
-  const idle = s?.idleReap ?? "1h";
-  const setIdle = (v: string) =>
-    void api.putSettings({ idleReap: v }).then(
-      (got) => qc.setQueryData(["settings"], got),
-      (e) => toast(t("manage.idle"), { error: true, description: errText(e) }),
-    );
-  return (
-    <div className="flex flex-col">
-      <Block>
-        {me?.local && s && info && info.modes.length > 1 && (
-          <Field label={t("manage.approval")}>
-            <span className="no-bar -my-1 min-w-0 overflow-x-auto overflow-y-hidden py-1 [&_button]:whitespace-nowrap">
-              <Pills label={t("manage.approval")} value={mode} onChange={setMode} options={[{ value: "", label: t("manage.default") }, ...info.modes.map((m) => ({ value: m, label: modeName({ id: m }) }))]} />
-            </span>
-          </Field>
-        )}
-        {me?.local && s && (
-          <Field label={t("manage.idle")}>
-            <Pills label={t("manage.idle")} value={idle} onChange={setIdle} options={[...new Set([...IDLE, idle])].map((v) => ({ value: v, label: idleName(v) }))} />
-          </Field>
-        )}
-        {host && (host.sync !== undefined || !!host.pathNeeded) && <AgentComputerFold agent={a} info={host} />}
-      </Block>
-    </div>
-  );
-}
-
-/** 角色 (kumo, 2026-12-07: a row of its own): a block a kind of agent, its roles (each unfolding
- *  what it is) and the line making a new one of it. kinds: those installed, or with roles. */
-function RolesList({ kinds }: { kinds: Agent[] }) {
-  const roles = useRoles();
-  const [role, setRole] = useState("");
-  return (
-    <div className="flex flex-col">
-      {kinds.map((a) => {
-        const fresh = `${NEW_ROLE_HERE}:${a}`;
-        return (
-          <Block key={a} title={agentName(a)}>
-            {roles
-              .filter((r) => r.agent === a)
-              .map((r) => (
-                <div key={r.id} className="flex flex-col">
-                  <FoldRow id={r.id} face={<RoleFace role={r} size={FACE} />} name={r.name} line={<RoleLine role={r} at={ASKED_HERE} className="truncate" />} open={FLAT || role === r.id} onClick={FLAT ? undefined : () => setRole(role === r.id ? "" : r.id)} />
-                  <Unfold open={FLAT || role === r.id}>
-                    <RoleFold role={r} gone={() => setRole("")} />
-                  </Unfold>
-                </div>
-              ))}
-            <div className="flex flex-col">
-              <FoldRow id={fresh} plain face={<Draft size={FACE} />} name={<span className="text-ink-3">{t("role.new")}</span>} open={role === fresh} onClick={() => setRole(role === fresh ? "" : fresh)} />
-              <Unfold open={role === fresh}>
-                <NewRoleFold key={String(role === fresh)} agent={a} made={(r: Role) => setRole(r.id)} />
-              </Unfold>
-            </div>
-          </Block>
-        );
-      })}
-    </div>
   );
 }
 
@@ -1385,12 +1240,9 @@ function ComputerRows({ computers, owners }: { computers: App[]; owners?: boolea
   return computers.map((a) => <ComputerRow key={a.id} a={a} open={open.is(a.id)} flip={() => open.flip(a.id)} owner={owners} />);
 }
 
-/** A computer's row; pressed, its detail unfolds under it. Iridium's: pointed at or pressed, its
- *  quota read again for its detail (useRefreshQuota). owner: whose it is in its line (the 电脑
- *  line's list, everyone's). */
+/** A computer's row; pressed, its detail unfolds under it. owner: whose it is in its line (the
+ *  电脑 line's list, everyone's). */
 function ComputerRow({ a, open, flip, owner }: { a: App; open: boolean; flip: () => void; owner?: boolean }) {
-  const refreshQuota = useRefreshQuota(a.computer?.agents);
-  const refresh = () => a.host && refreshQuota();
   return (
     <FoldItem
       id={`computer:${a.id}`}
@@ -1405,7 +1257,6 @@ function ComputerRow({ a, open, flip, owner }: { a: App; open: boolean; flip: ()
       }
       open={open}
       flip={flip}
-      extra={ahead(refresh)}
     >
       <ComputerDetail a={a} />
     </FoldItem>
@@ -1427,10 +1278,6 @@ function ComputerDetail({ a }: { a: App }) {
   const hostFace = useFacePick((b) => api.serverFace(b), t("apps.serverFace"));
   const m = a.computer;
   const may = !a.host && !!m?.grant && a.online;
-  // Iridium's accounts' quota (kumo, 2026-12-04): what was read, read again as it opens.
-  const quota = quotaRead(useQuota()).length > 0 && !!a.host;
-  const refresh = useRefreshQuota(m?.agents);
-  useEffect(() => void (a.host && refresh()), [a.id]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <div className="flex flex-1 flex-col">
       <Head
@@ -1491,15 +1338,6 @@ function ComputerDetail({ a }: { a: App }) {
         )}
         {folders && m && <OpenFolder a={a} m={m} grant={grant} done={() => setFolders(false)} />}
       </Block>
-      {/* Read for the first time as it opens: slides open, pushing nothing at once. */}
-      <div className={cn("grid transition-[grid-template-rows,opacity] duration-(--dur-3) ease-(--ease-out)", quota ? "grid-rows-[1fr]" : "grid-rows-[0fr] opacity-0")}>
-        <div className="min-h-0 overflow-hidden">
-          <section className="flex flex-col py-2">
-            <span className="pt-1 text-[length:calc(11px*var(--s))] leading-4 text-ink-4">{t("quota.title")}</span>
-            {a.host && <AccountsQuota className="px-2 pt-2 pb-1" />}
-          </section>
-        </div>
-      </div>
       {/* Its terminals (docs/term.md): a shell opened where command lines run, by who may. */}
       <TermRows computer={a.id} may={mayShell(a, me)} />
       <Block>
@@ -1521,96 +1359,4 @@ function ComputerDetail({ a }: { a: App }) {
 
 // --- Agent ---
 
-/** An agent's settings at Iridium's computer, in its kind's detail: "sync new sessions" toggle
- *  (bidirectional with the host app) and, only when the local host app is neither connected nor
- *  auto-discovered, the manual install path fallback. */
-function AgentComputerFold({ agent, info }: { agent: Agent; info: ExecAgent }) {
-  const qc = useQueryClient();
-  const [syncOn, setSyncOn] = useState(!!info.sync);
-  const [savingSync, setSavingSync] = useState(false);
-  const [pathVal, setPathVal] = useState(info.path ?? "");
-  const [savingPath, setSavingPath] = useState(false);
-
-  // Follow live updates from the host app (e.g. toggled on Desktop).
-  const [seenSync, setSeenSync] = useState(info.sync);
-  if (info.sync !== seenSync) {
-    setSeenSync(info.sync);
-    setSyncOn(!!info.sync);
-  }
-  const [seenPath, setSeenPath] = useState(info.path);
-  if (info.path !== seenPath) {
-    setSeenPath(info.path);
-    setPathVal(info.path ?? "");
-  }
-
-  const toggleSync = async (next: boolean) => {
-    setSyncOn(next);
-    setSavingSync(true);
-    try {
-      const got = await api.putAgentConfig(agent, { sync: next });
-      if (got.sync !== undefined) setSyncOn(got.sync);
-      void qc.invalidateQueries({ queryKey: ["apps"] });
-    } catch (e) {
-      setSyncOn(!next);
-      toast(t("err.config"), { error: true, description: errText(e) });
-    } finally {
-      setSavingSync(false);
-    }
-  };
-
-  const dirty = pathVal.trim() !== (info.path ?? "").trim();
-  const savePath = async () => {
-    if (!dirty || savingPath) return;
-    setSavingPath(true);
-    try {
-      const got = await api.putAgentConfig(agent, { path: pathVal.trim() });
-      setPathVal(got.path ?? "");
-      void qc.invalidateQueries({ queryKey: ["apps"] });
-      toast(t("manage.saved"));
-    } catch (e) {
-      toast(t("err.config"), { error: true, description: errText(e) });
-    } finally {
-      setSavingPath(false);
-    }
-  };
-
-  return (
-    <>
-      {info.sync !== undefined && (
-        <Field label={t("manage.syncNew")}>
-          <Switch on={syncOn} disabled={savingSync} onChange={(v) => void toggleSync(v)} label={t("manage.syncNew")} />
-        </Field>
-      )}
-      {info.pathNeeded && (
-        <div className="flex flex-col gap-1.5 px-2 py-2 sm:flex-row sm:items-center sm:gap-3">
-          <label htmlFor={`path-${agent}`} className="shrink-0 text-sm whitespace-nowrap">
-            {t("manage.desktopPath")}
-          </label>
-          <div className="flex min-w-0 flex-1 items-center gap-1.5 sm:justify-end">
-            <input
-              id={`path-${agent}`}
-              type="text"
-              value={pathVal}
-              disabled={savingPath}
-              placeholder={t("manage.desktopPathPlaceholder")}
-              onChange={(e) => setPathVal(e.target.value)}
-              onKeyDown={(e) => e.key === "Enter" && void savePath()}
-              className="h-8 min-w-0 flex-1 rounded-md bg-fill px-2.5 font-mono text-xs text-ink placeholder:text-ink-3 sm:max-w-77.5"
-            />
-            {dirty && (
-              <button
-                type="button"
-                disabled={savingPath}
-                onClick={() => void savePath()}
-                className="g-press h-8 shrink-0 rounded-md bg-ink px-2.5 text-xs font-medium text-paper disabled:opacity-50"
-              >
-                {t("manage.save")}
-              </button>
-            )}
-          </div>
-        </div>
-      )}
-    </>
-  );
-}
 

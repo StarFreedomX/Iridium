@@ -237,7 +237,6 @@ const ENTRIES = (full: boolean): Entry[] => [
   { name: "an agent card's 编辑资料", draw: () => draw(<AgentCard channel="c1" a={agent} may done={() => {}} />), present: has(t("profile.edit")) },
   { name: "a plan's approve key", draw: () => draw(<Asks session="a1" asks={[plan]} cwd="/w" />), present: has(t("ask.approve")) },
   { name: "设置's Iridium: 公网访问 (read only)", draw: () => draw(<Dialog.Root open><SettingsWindow theme="auto" setTheme={() => {}} /></Dialog.Root>), present: has(t("public.title")) },
-  { name: "设置 › a kind of agent's line (Agent asked for by its address)", draw: () => (queryClient.setQueryData(["agents"], [{ agent: "claude", modes: [] }]), draw(<Dialog.Root open><SettingsWindow tab="agents" theme="auto" setTheme={() => {}} /></Dialog.Root>)), present: () => !!document.querySelector('[data-line="agent-claude"]') },
   { name: "设置's 连接 (Link, 应用, 成员)", draw: () => draw(<Dialog.Root open><SettingsWindow theme="auto" setTheme={() => {}} /></Dialog.Root>), present: has(t("settings.connections")) },
   { name: "a login's 访客模式 and removal in 设置", draw: () => draw(<LoginDetail l={{ app: "ir_web", id: "m1", name: "mika", online: false, usedToday: 0, guest: true }} />), present: (el) => !!toggle(el) },
 ];
@@ -280,14 +279,13 @@ describe("a guest of a channel acts there as a member", () => {
     });
 });
 
-describe("设置 › a kind of agent with nothing to show here (kumo, 2026-12-08: no empty unfold)", () => {
-  test("off this machine's own page, no sync, path or quota: its line does not unfold", async () => {
+describe("设置 has no agent's settings and no roles (kumo, 2026-12-08)", () => {
+  test("asked for the agents or the roles: the column, no line of theirs", async () => {
     as(FULL);
     queryClient.setQueryData(["agents"], [{ agent: "claude", modes: [] }]);
-    await draw(<Dialog.Root open><SettingsWindow tab="agents" theme="auto" setTheme={() => {}} /></Dialog.Root>);
-    const line = document.querySelector('[data-line="agent-claude"]');
-    expect(line).not.toBeNull();
-    expect(line!.querySelector("[aria-expanded]")).toBeNull();
+    const el = await draw(<Dialog.Root open><SettingsWindow tab="agents" theme="auto" setTheme={() => {}} /></Dialog.Root>);
+    expect(document.querySelector('[data-line^="agent-"], [data-line="roles"]')).toBeNull();
+    expect(el.textContent ?? "").not.toContain(t("manage.roles"));
   });
 });
 
