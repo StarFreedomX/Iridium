@@ -965,6 +965,7 @@ export const en: Dict = {
   "apps.loginRemoved": "Removed {name}",
   "apps.serverFace": "Server picture",
   "apps.delete": "Delete Link",
+  "apps.deleteApp": "Delete app",
   "welcome.title": "Welcome",
   "welcome.skip": "Skip",
   "welcome.next": "Continue",

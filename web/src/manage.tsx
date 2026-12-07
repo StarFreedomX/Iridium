@@ -16,9 +16,8 @@ import { api } from "./api/client";
 import type { Agent, App, Computer, ExecAgent, Joined, Login, Need, PendingInvite, Role, ServerLink, Session } from "./api/types.gen";
 import { AddComputer, joinCodeAhead, clock, ofWeb, OpenFolder, PasskeyList, passkeysQ, Rename, usePasskeys, revoke, setOwner, systems, useFacePick, useGrant } from "./apps";
 import { MainKey, SecondKey } from "./card";
-import { ConfirmCard, ConfirmIcon, confirmName, confirmTitle } from "./confirms";
+import { ConfirmCard } from "./confirms";
 import { useLinkName, useOffers } from "./offers";
-import { isPair } from "./confirmname";
 import { SecretsPane, secretsQ } from "./credentials";
 import { isSeat } from "./chat/channel/setup";
 import { isComputer, manages as managesApps, NO_ME, useAgents, useApps, useMe, useSettings } from "./data";
@@ -41,6 +40,7 @@ import { ahead, useAhead } from "./prefetch";
 import { quotaRead, useQuota, useRefreshQuota } from "./quota";
 import { type SettingsTab } from "./route";
 import { showSecret, useSecret } from "./secrets";
+import { SecretHere } from "./secret";
 import { useConfirms } from "./store";
 import { errText, nameError, toast } from "./toast";
 import { agentName, AGENTS, ago, Avatar, AvatarKey, cn, CopyKey, FaceChangeOver, fine, IconKey, Logo, PeerFace, ServerFace, SureKey, Switch, Tip, titleOf } from "./ui";
@@ -148,6 +148,8 @@ export function SettingsWindow({ tab, theme, setTheme }: { tab?: SettingsTab; th
   const hostAgents = all.find((a) => a.host)?.computer?.agents;
   const hostVersion = (a: Agent) => hostAgents?.find((x) => x.agent === a)?.version;
   const refreshHost = useRefreshQuota(hostAgents);
+  // The kinds whose quota was read: a line with nothing else to show unfolds for it.
+  const quotaKinds = quotaRead(useQuota()).map((q) => q.agent);
   // The line a route's tab stands for (the agents: the first kind's).
   const lineOf = (x?: SettingsTab): Top | "" => (!x ? "" : x === "agents" ? (kinds[0] ? agentRow(kinds[0].agent) : "") : x);
   const open = useOpen(lineOf(tab) && tab !== "ir" ? [lineOf(tab)] : []);
@@ -199,10 +201,10 @@ export function SettingsWindow({ tab, theme, setTheme }: { tab?: SettingsTab; th
             <Field label={t("me.fun")}>
               <Switch on={fun} onChange={setFun} label={t("me.fun")} />
             </Field>
-            <SizeRows Row={Field} />
             <Field label={t("me.lang")}>
               <LangSwitch lang={lang} />
             </Field>
+            <SizeRows Row={Field} />
           </Block>
           <Block title={t("settings.browser")}>
             {line(
@@ -238,6 +240,7 @@ export function SettingsWindow({ tab, theme, setTheme }: { tab?: SettingsTab; th
                     </>,
                     <RequestsList needs={needs} />,
                   )}
+                <SecretHere at={NEED_HERE} />
                 {line("computers", t("manage.computers"), count(computers.length), <ComputersList computers={computers.filter((a) => a.host || !!a.owner)} unowned={unowned} joined={data?.joined ?? []} />, joinCodeAhead)}
                 {local && line("secrets", t("manage.secrets"), secrets ? count(secrets.length) : null, <SecretsList />)}
               </Block>
@@ -245,20 +248,30 @@ export function SettingsWindow({ tab, theme, setTheme }: { tab?: SettingsTab; th
           )}
           {manages && (
             <Block title={t("manage.agents")}>
-              {kinds.map((x) =>
-                line(
-                  agentRow(x.agent),
+              {kinds.map((x) => {
+                const host = hostAgents?.find((y) => y.agent === x.agent);
+                const label = (
                   <span className="flex min-w-0 items-center gap-2">
                     <Logo agent={x.agent} size={16} />
                     <span className="truncate">{agentName(x.agent)}</span>
-                  </span>,
+                  </span>
+                );
+                const state = (
                   <span className="truncate text-ink-3">
                     <AgentState x={x} version={hostVersion(x.agent)} />
-                  </span>,
-                  <AgentDetail a={x.agent} host={hostAgents?.find((y) => y.agent === x.agent)} />,
-                  refreshHost,
-                ),
-              )}
+                  </span>
+                );
+                // Nothing of it to show here (审批 and 空闲停止 are this machine's own way in's; no
+                // sync, path or quota): a line that does not unfold (kumo, 2026-12-08).
+                const has = local || (!!host && (host.sync !== undefined || !!host.pathNeeded)) || quotaKinds.includes(x.agent);
+                if (!has)
+                  return (
+                    <div key={x.agent} data-line={agentRow(x.agent)} className="flex flex-col">
+                      <Field label={label}>{state}</Field>
+                    </div>
+                  );
+                return line(agentRow(x.agent), label, state, <AgentDetail a={x.agent} host={host} />, refreshHost);
+              })}
               {line("roles", t("manage.roles"), count(roles.length), <RolesList kinds={kinds.filter((x) => !x.missing || roles.some((r) => r.agent === x.agent)).map((x) => x.agent)} />)}
             </Block>
           )}
@@ -350,89 +363,6 @@ function Block({ title, children }: { title?: string; children: ReactNode }) {
   );
 }
 
-/** A need's face: its icon on a round ground. */
-function NeedFace({ c, size }: { c: Need; size: number }) {
-  return (
-    <span className="g-disc grid shrink-0 place-items-center rounded-full text-ink-2" style={{ width: size, height: size }}>
-      <ConfirmIcon c={c} size={Math.round(size * 0.55)} />
-    </span>
-  );
-}
-
-/** A request chosen: an app asking to join drawn as the window draws the rest; another kind, its
- *  card as the chat has it. */
-function NeedDetail({ c }: { c: Need }) {
-  if (c.kind === "app_join") return <PairDetail c={c} />;
-  return (
-    <div className="@container pt-2">
-      <ConfirmCard c={c} at="terminals" />
-    </div>
-  );
-}
-
-/** An app or a computer asking to join: its code to check against the one it shows; 拒绝 or 允许
- *  at the foot. The TOKEN goes to it, never here. */
-function PairDetail({ c }: { c: Need }) {
-  const m = c.pair;
-  const [busy, setBusy] = useState<"" | "allow" | "deny">("");
-  // Another Iridium that said where it is: allowed, this one links back to it (docs/link.md
-  // "双向"), offering the kinds of agent chosen here; none chosen, linked all the same.
-  const back = m?.type === "iridium" && !!m.back;
-  const { chosen, groups, rows: offerRows, picker } = useOffers();
-  const answer = async (allow: boolean) => {
-    setBusy(allow ? "allow" : "deny");
-    try {
-      const r = await api.answerConfirm(c.id, allow, allow && back ? { offered: chosen, groups } : undefined);
-      if (r.state === "failed") toast(t("err.confirm"), { error: true, description: r.error });
-      else toast(allow ? t("confirm.pairDone", { name: r.name ?? c.name ?? "" }) : t("toast.denied"));
-    } catch (e) {
-      toast(t("err.confirm"), { error: true, description: errText(e) });
-    } finally {
-      setBusy("");
-    }
-  };
-  return (
-    <div className="flex flex-col">
-      <Head
-        face={<NeedFace c={c} size={40} />}
-        name={c.name}
-        figures={
-          <>
-            <span>{m?.os ? (systems[m.os] ?? m.os) : m?.program || m?.type || t("term.channel")}</span>
-            {c.expiresAt ? <span>{t("term.until", { time: clock(c.expiresAt) })}</span> : null}
-          </>
-        }
-      />
-      <Block>
-        <Field label={t("manage.pairCode")}>
-          <span className="font-mono text-2xl font-semibold tracking-[0.3em] text-ink tabular-nums">{c.code}</span>
-        </Field>
-        {m?.login && <Field label={t("manage.logins")}>{m.login.name || m.login.id}</Field>}
-        {/* What another Iridium offers (docs/link.md): its logins, approved with it. */}
-        {!!m?.logins?.length && (
-          <Field label={t("manage.logins")}>
-            <span className="min-w-0 truncate">{m.logins.map((l) => l.name || l.id).join("  ")}</span>
-          </Field>
-        )}
-      </Block>
-      {back && (
-        <Block title={t("manage.shared")}>
-          <div className="px-2">{offerRows}</div>
-          {picker}
-        </Block>
-      )}
-      <div className="flex justify-end gap-2 pt-3">
-        <SecondKey disabled={!!busy} onClick={() => void answer(false)}>
-          {t("ask.deny")}
-        </SecondKey>
-        <MainKey busy={busy === "allow"} disabled={!!busy} onClick={() => void answer(true)}>
-          {t("confirm.allow")}
-        </MainKey>
-      </div>
-    </div>
-  );
-}
-
 /** An agent's row making a new role for it, among its roles. */
 const NEW_ROLE_HERE = "\u0000new";
 
@@ -447,19 +377,22 @@ function MeDetail({ own, computers, add }: { own?: Login; computers: App[]; add:
   return <Head face={<Avatar src={me.avatar} name={me.name} size={40} pattern={me.id} />} name={me.name} />;
 }
 
-/** 请求: what waits on a person, a row each; pressed, its detail unfolds. */
+/** 请求: what waits on a person, each its card as the chat and the sidebar's 需要你 draw it (kumo,
+ *  2026-12-08: one family, an app asking to join too: icon, title, what it waits on, 拒绝 and 允许,
+ *  its details folded the same way). */
 function RequestsList({ needs }: { needs: Need[] }) {
-  const open = useOpen();
   return (
-    <div className="flex flex-col">
+    <div className="@container flex flex-col gap-2 pb-2">
       {needs.map((c) => (
-        <FoldItem key={c.id} id={`q:${c.id}`} face={<NeedFace c={c} size={FACE} />} name={confirmTitle(c)} line={isPair(c) && c.code ? t("confirm.pairCode", { code: c.code }) : confirmName(c)} open={open.is(c.id)} flip={() => open.flip(c.id)}>
-          <NeedDetail c={c} />
-        </FoldItem>
+        <ConfirmCard key={c.id} c={c} at={NEED_HERE} />
       ))}
     </div>
   );
 }
+
+/** Where a request allowed here shows the link it gives (an invite's): under 请求's line, there
+ *  still as the last request goes and the line with it. */
+const NEED_HERE = "settings:requests";
 
 /** 电脑: Iridium's own and each person's (kumo, 2026-12-02), 添加电脑, the Iridiums this one is a
  *  computer of, and those of nobody (paired before computers were a person's: 归属 and removal in
@@ -1398,7 +1331,8 @@ export function AppDetail({ a, logins }: { a: App; logins: Login[] }) {
           ))}
         </Block>
       )}
-      <SureFoot label={t("apps.delete")} sure={t("term.revokeSure")} run={() => void revoke(qc, a.id, a.name)} />
+      {/* An Iridium that is an app here is a Link; a Bot is an app (kumo, 2026-12-08). */}
+      <SureFoot label={t(a.type === "iridium" ? "apps.delete" : "apps.deleteApp")} sure={t("term.revokeSure")} run={() => void revoke(qc, a.id, a.name)} />
     </div>
   );
 }

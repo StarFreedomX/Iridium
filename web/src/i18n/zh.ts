@@ -965,6 +965,7 @@ export const zh = {
   "apps.loginRemoved": "已移除 {name}",
   "apps.serverFace": "服务器头像",
   "apps.delete": "删除 Link",
+  "apps.deleteApp": "删除应用",
   "welcome.title": "欢迎",
   "welcome.skip": "跳过",
   "welcome.next": "继续",

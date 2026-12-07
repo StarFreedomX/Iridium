@@ -402,7 +402,9 @@ export function App() {
   const onSelect = useCallback((id: string) => (openChat(id), phoneNow.current && setSheetOut(false)), []);
   const chatCode = useCallback(() => void loadChat().catch(() => {}), []);
 
-  const me = <MeKey open={panel} onOpen={() => setPanel((p) => !p)} dot={!!update.data?.available || confirms.length > 0} code={loadPanels} settings={phone ? undefined : () => openSettings()} />;
+  // The me key: on a computer the small panel rising from it; a phone has none, the window at once
+  // (kumo, 2026-12-07).
+  const me = <MeKey open={panel} onOpen={phone ? () => openSettings() : () => setPanel((p) => !p)} dot={!!update.data?.available || confirms.length > 0} code={loadPanels} settings={phone ? undefined : () => openSettings()} />;
   const session = open ? list?.find((s) => s.id === open) : undefined;
   // Sidebar key and chat folder links share one dialog; bumping filesRound remounts a fresh
   // browser on each open, even if reopened mid-exit.

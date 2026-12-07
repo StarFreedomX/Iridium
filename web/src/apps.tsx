@@ -34,7 +34,6 @@ import { Code } from "./chat/hl";
 import { Segmented } from "./me";
 import { Crop } from "./profile";
 import { ItemRow } from "./itemrow";
-import { SecretHere } from "./secret";
 import { Group, Item } from "./rows";
 import { errText, nameError, toast, toasts } from "./toast";
 import { AGENTS as AGENT_MARKS, ago, CopyKey, IconKey, own, Switch, Tip, useLongPress, useMenuAt, usePointAnchor, intoView, SureKey, MenuPortal, MENU_ROW } from "./ui";
@@ -486,7 +485,6 @@ export const passkeysQ = (id: string) => ({ queryKey: ["passkeys", id], queryFn:
 export function usePasskeys(login: Login) {
   const qc = useQueryClient();
   const q = useQuery(passkeysQ(login.id));
-  const at = `passkeys:${login.id}`;
   const changed = () => {
     void qc.invalidateQueries({ queryKey: ["passkeys", login.id] });
     void qc.invalidateQueries({ queryKey: ["apps"] });
@@ -501,17 +499,16 @@ export function usePasskeys(login: Login) {
       toast(t("passkey.add"), { error: true, description: errText(e) });
     }
   };
-  return { q, at, changed, add };
+  return { q, changed, add };
 }
 
-/** The rows of a login's passkeys, a new device's link shown once above them. */
+/** The rows of a login's passkeys (a new device's link is the devices', devices.tsx). */
 export function PasskeyList({ login }: { login: Login }) {
   useLang();
-  const { q, at, changed } = usePasskeys(login);
+  const { q, changed } = usePasskeys(login);
   const keys = q.data?.passkeys ?? [];
   return (
     <>
-      <SecretHere at={at} />
       {q.isError && <p className="m-0 text-sm text-ink-3">{errText(q.error)}</p>}
       <section className="flex flex-col">
         {keys.map((k) => (
