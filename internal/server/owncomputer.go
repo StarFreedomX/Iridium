@@ -4,6 +4,7 @@ import (
 	"net/http"
 
 	"github.com/kumoSleeping/iridium/internal/access"
+	"github.com/kumoSleeping/iridium/internal/gate"
 
 	"github.com/kumoSleeping/iridium/internal/api"
 )
@@ -31,19 +32,21 @@ var errNotOwner = &access.Denied{Reason: "a computer is used by its owner only (
 
 // usesComputer: c may use computer ref (its ID or name): its files and folders, a command line
 // there (kumo, 2026-12-04: a computer is a person's own, handed over as the system user it runs
-// as, and nobody else's). Its owner: a person on that login, or, the login no guest, an agent of
-// a turn of its. The host, which runs this Iridium, any. One nobody owns (paired at the host, or
-// before computers had owners): who is no guest, as before, till a login takes it (PUT
+// as, and nobody else's). Its owner: a person on that login, or an agent of a turn of its, a
+// guest's too (kumo, 2026-12-07: a guest's agent on the guest's own Mac). The host, which runs
+// this Iridium, any; and an agent this Iridium runs, whoever's turn, as it runs there already
+// (its shell reaches it; not one another Iridium runs, c.far). One nobody owns (paired at the
+// host, or before computers had owners): who is no guest, as before, till a login takes it (PUT
 // internal/apps/{id}/owner); so what ref names that is no computer, for what comes after to say.
 func (s *Server) usesComputer(c caller, ref string) error {
-	if c.Host() {
+	if c.Host() || ref == gate.HostID && c.byAgent() && c.far == "" {
 		return nil
 	}
 	info, ok := s.gate().Find(ref)
 	if !ok || !s.isComputer(info) || info.Owner == "" {
 		return s.needNonGuest(c)
 	}
-	if c.Web() && c.Login == info.Owner && (!c.byAgent() || s.nonGuest(c)) {
+	if c.Web() && c.Login == info.Owner {
 		return nil
 	}
 	return errNotOwner

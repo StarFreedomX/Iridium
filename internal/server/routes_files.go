@@ -69,7 +69,9 @@ func (s *Server) fileRoutes(mux *http.ServeMux, local bool) {
 		mux.HandleFunc("POST /v1/internal/sessions/{id}/attach", s.use(s.attachPath))
 		mux.HandleFunc("POST /v1/internal/links", s.linkPath)
 		mux.HandleFunc("GET /v1/internal/files", s.nonGuestOnly(s.listDir))
-		mux.HandleFunc("POST /v1/internal/files/copy", s.nonGuestOnly(s.copyFile))
+		// An agent of a guest's turn too: between the host it runs at and the guest's own
+		// computers (usesComputer, each side; kumo, 2026-12-07).
+		mux.HandleFunc("POST /v1/internal/files/copy", s.nonGuestOr(agentHere, s.copyFile))
 	} else {
 		// ir cp of an agent at another computer (kumo, 2026-12-03): as its ir sh host reaches the
 		// host's files already, one not a guest; no one else on HTTP.
@@ -522,3 +524,6 @@ func (s *Server) farAgentOnly(h http.HandlerFunc) http.HandlerFunc {
 		h(w, r)
 	}
 }
+
+// agentHere: c is an agent this Iridium runs (in a turn of anyone's), not one another runs.
+func agentHere(c caller, _ *http.Request) bool { return c.byAgent() && c.far == "" }

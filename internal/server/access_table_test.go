@@ -173,7 +173,7 @@ var accessTable = map[string]accessRow{
 	// Files, command lines, computers.
 	"POST internal/links":                {who: "HA", body: `{"path":"/nonexistent"}`},
 	"GET internal/files":                 {who: "H"},
-	"POST internal/files/copy":           {who: "H", body: `{"from":"/nonexistent","to":"/nonexistent2"}`},
+	"POST internal/files/copy":           {who: "HA", body: `{"from":"/nonexistent","to":"/nonexistent2"}`},
 	"GET internal/web/files":             {who: "T"},
 	"GET internal/web/files/content":     {who: "T"},
 	"GET internal/folders":               {who: "HT"},
