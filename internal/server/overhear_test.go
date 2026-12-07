@@ -24,127 +24,11 @@ func waitSessionStatus(t *testing.T, l *live, id string, want api.Status) {
 	}
 }
 
-// A running agent in a multi-agent channel is given what is said there meanwhile into its turn
-// (docs/inputs.md, timing 3): the channel's words with the messages alone, a file by its name
-// only; an idle agent is never woken, and one the message wakes is given it once, as its call.
-func TestChannelRunningOverhear(t *testing.T) {
-	t.Parallel()
-	l := start(t)
-
-	ch := l.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: l.work, Text: "hello"})
-	l.waitReply("web", ch, "ok: hello")
-	direct := l.agentOf(ch)
-
-	var ms api.ChannelMembers
-	l.want(200, "web", "POST", "/v1/internal/channels/"+ch+"/members", api.NewMember{Agent: api.AgentClaude, Nick: "worker"}, &ms)
-	l.want(200, "web", "POST", "/v1/internal/channels/"+ch+"/members", api.NewMember{Agent: api.AgentClaude, Nick: "sleeper"}, &ms)
-	var worker, sleeper string
-	for _, m := range ms.Members {
-		switch m.Nick {
-		case "worker":
-			worker = m.Session
-		case "sleeper":
-			sleeper = m.Session
-		}
-	}
-	if worker == "" || sleeper == "" {
-		t.Fatalf("missing sessions: %+v", ms.Members)
-	}
-
-	// Start worker on a HOLD turn so it stays in agent.Running until a steered message arrives.
-	if code, r := l.send("web", ch, api.Send{Text: "@worker HOLD"}); code != 200 || r.Seq == 0 {
-		t.Fatalf("start worker: %d %+v", code, r)
-	}
-	waitSessionStatus(t, l, worker, api.StatusRunning)
-
-	// Human sends an unmentioned message with an attachment path: worker is given it into its
-	// turn (the file by its name); idle sleeper stays idle and gets nothing; the channel's first
-	// agent, which it wakes, is given it as its call alone.
-	code, r := l.send("web", ch, api.Send{Text: "also fix hover\n[附件] `/tmp/secret/shot.png`"})
-	if code != 200 || r.Seq == 0 {
-		t.Fatalf("send unmentioned: %d %+v", code, r)
-	}
-
-	var given *store.Injection
-	for d := time.Now().Add(5 * time.Second); given == nil && time.Now().Before(d); time.Sleep(20 * time.Millisecond) {
-		injs, err := l.s.st.Injections(worker, 10)
-		if err != nil {
-			t.Fatal(err)
-		}
-		for i, in := range injs {
-			if in.Seq == r.Seq && in.Channel == ch {
-				given = &injs[i]
-			}
-		}
-	}
-	if given == nil {
-		t.Fatalf("worker was not given seq %d at work", r.Seq)
-	}
-	// The messages alone: no members, no Iridium's words; the file by its name.
-	if rec := given.Record; !strings.Contains(rec, `"kind":"channel"`) || strings.Contains(rec, `"name":"members"`) || strings.Contains(rec, `"kind":"iridium"`) ||
-		!strings.Contains(rec, "（附件：shot.png）") || strings.Contains(rec, "/tmp/secret") {
-		t.Errorf("given at work: %s", rec)
-	}
-
-	// What it was given, it has read.
-	var reads api.ChannelReads
-	l.want(200, "web", "GET", "/v1/internal/channels/"+ch+"/reads", nil, &reads)
-	var workerSeen int64
-	for _, rd := range reads.Readers {
-		if rd.Member == store.AgentMember(worker) {
-			workerSeen = rd.Seq
-		}
-	}
-	if workerSeen < r.Seq {
-		t.Errorf("worker seen=%d, want >= %d", workerSeen, r.Seq)
-	}
-
-	// Idle sleeper must NOT be woken and must get no injection for r.Seq.
-	var sleeperSt api.SessionState
-	l.want(200, "web", "GET", "/v1/internal/sessions/"+sleeper, nil, &sleeperSt)
-	if sleeperSt.Status == api.StatusRunning {
-		t.Fatalf("idle sleeper was unexpectedly woken: %+v", sleeperSt)
-	}
-	sinjs, err := l.s.st.Injections(sleeper, 10)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, in := range sinjs {
-		if in.Seq == r.Seq {
-			t.Fatalf("idle sleeper unexpectedly got injection for seq %d: %+v", r.Seq, in)
-		}
-	}
-
-	// The agent the message woke is given it once: its call.
-	l.waitSaid("web", ch, "@claude ", "ok: #", "also fix hover")
-	directInjs, err := l.s.st.Injections(direct, 10)
-	if err != nil {
-		t.Fatal(err)
-	}
-	n := 0
-	for _, in := range directInjs {
-		if in.Seq == r.Seq {
-			n++
-		}
-	}
-	if n != 1 {
-		t.Errorf("the woken agent was given seq %d %d times, want once", r.Seq, n)
-	}
-
-	// What worker said back (the fake agent echoes what it is given): the file's name, never
-	// its path.
-	msgs := l.waitSaid("web", ch, "@worker", "also fix hover", "shot.png")
-	for _, m := range msgs {
-		if strings.Contains(m, "@worker") && strings.Contains(m, "/tmp/secret/shot.png") {
-			t.Errorf("leaked raw attachment path: %s", m)
-		}
-	}
-}
-
-// A message calling another agent is given to one at work for the channel all the same, as what
-// was said there (docs/inputs.md "旁听": messages that do not mention it are background): into
-// its turn, the messages alone, no call of its own; the agent it calls is called.
-func TestChannelRunningHearsOthersCalls(t *testing.T) {
+// What is said while an agent works for a channel is put into its turn only if it would wake it
+// (kumo, 2026-12-07: no overhearing; a running Nova took "@Nagi …" as hers): a message calling
+// another, or calling no one where it wakes on @ alone, is not given then; it is given as unread,
+// a file by its name alone, the next time it is called.
+func TestChannelRunningHearsOnlyWhatWakesIt(t *testing.T) {
 	t.Parallel()
 	l := start(t)
 
@@ -167,36 +51,49 @@ func TestChannelRunningHearsOthersCalls(t *testing.T) {
 		t.Fatalf("missing sessions: %+v", ms.Members)
 	}
 
+	// worker on a HOLD turn: it stays running till a message is put into its turn.
 	if code, r := l.send("web", ch, api.Send{Text: "@worker HOLD"}); code != 200 || r.Seq == 0 {
 		t.Fatalf("start worker: %d %+v", code, r)
 	}
 	waitSessionStatus(t, l, worker, api.StatusRunning)
 
-	code, r := l.send("web", ch, api.Send{Text: "@other do something else"})
+	code, r := l.send("web", ch, api.Send{Text: "@other do something else\n[附件] `/tmp/secret/shot.png`"})
 	if code != 200 || r.Seq == 0 {
 		t.Fatalf("send @other: %d %+v", code, r)
 	}
 	l.waitSaid("web", ch, "@other ", "ok: #", "do something else")
-	var at *store.Injection
-	for d := time.Now().Add(5 * time.Second); at == nil && time.Now().Before(d); time.Sleep(20 * time.Millisecond) {
+	gave := func(seq int64) *store.Injection {
 		injs, err := l.s.st.Injections(worker, 10)
 		if err != nil {
 			t.Fatal(err)
 		}
 		for i, in := range injs {
-			if in.Seq == r.Seq {
-				at = &injs[i]
+			if in.Seq == seq {
+				return &injs[i]
 			}
 		}
+		return nil
+	}
+	time.Sleep(300 * time.Millisecond)
+	if in := gave(r.Seq); in != nil {
+		t.Fatalf("worker was given a message calling another at work: %+v", in)
+	}
+	waitSessionStatus(t, l, worker, api.StatusRunning)
+
+	// Called: into its turn, the message it did not get before among what it has not read.
+	code, r2 := l.send("web", ch, api.Send{Text: "@worker go on"})
+	if code != 200 || r2.Seq == 0 {
+		t.Fatalf("call worker: %d %+v", code, r2)
+	}
+	var at *store.Injection
+	for d := time.Now().Add(5 * time.Second); at == nil && time.Now().Before(d); time.Sleep(20 * time.Millisecond) {
+		at = gave(r2.Seq)
 	}
 	if at == nil {
-		t.Fatalf("worker was not given what was said at work, seq %d", r.Seq)
+		t.Fatalf("worker was not given its call, seq %d", r2.Seq)
 	}
-	if rec := at.Record; strings.Contains(rec, `"name":"members"`) || strings.Contains(rec, `"kind":"iridium"`) || !strings.Contains(rec, `\u003cat name=\"other\"/\u003e do something else`) {
-		t.Errorf("given at work: %s", rec)
-	}
-	if calls, _ := l.s.st.OpenCalls(); slices.ContainsFunc(calls, func(c store.Call) bool { return c.Session == worker && c.Seq == r.Seq }) {
-		t.Errorf("a call of worker's for a message calling another: %+v", calls)
+	if rec := at.Record; !strings.Contains(rec, "do something else") || !strings.Contains(rec, "go on") || !strings.Contains(rec, "shot.png") || strings.Contains(rec, "/tmp/secret") {
+		t.Errorf("given with its call: %s", rec)
 	}
 	oinjs, err := l.s.st.Injections(other, 10)
 	if err != nil {

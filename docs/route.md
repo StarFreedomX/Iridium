@@ -21,7 +21,7 @@
 4. 存注入单（`injections`，每个会话留最近 200 份）：每段每节的字数、全文、来自哪个频道、哪条消息、输入的 ID。
 5. 开叫起（`route.Router.Add`），交给 agent（`SendAs`）。
 
-只有 `relay.Deliver` 开叫起。回合中工作频道的新消息（时机 3，`relay.midTurn`）和 `ir` 发话的回执（时机 4）只存注入单，不开叫起。在为别的频道干活时被叫：排队，不插进那个回合（`WorkChannel`）。agent 只在它是成员的频道发话，不在的回 403 并写明怎么加入；看得见的频道它能自己加入、改名、归档（访客的回合里不行，`channels.md`“发话”）。带 agent 的 `channel.create` 是“建频道＋加成员”（`createWith`）。
+只有 `relay.Deliver` 开叫起。回合中工作频道叫它的新消息（时机 3）也经 `Deliver`，插进那个回合；不叫它的不给（不旁听）。`ir` 发话的回执（时机 4）只存注入单，不开叫起。在为别的频道干活时被叫：排队，不插进那个回合（`WorkChannel`）。agent 只在它是成员的频道发话，不在的回 403 并写明怎么加入；看得见的频道它能自己加入、改名、归档（访客的回合里不行，`channels.md`“发话”）。带 agent 的 `channel.create` 是“建频道＋加成员”（`createWith`）。
 
 ## 出：agent → 频道
 
@@ -193,7 +193,7 @@ type Deps struct {
 	Logf     func(string, ...any)
 }
 func New(d Deps) *Relay
-func (r *Relay) Post(ctx, p Post) (api.SendReply, error)      // 写下、点名、叫醒（Deliver）、旁听
+func (r *Relay) Post(ctx, p Post) (api.SendReply, error)      // 写下、点名、叫醒（Deliver）
 func (r *Relay) Deliver(ctx, d Delivery) (bool, error)        // route.Add → assemble → SendAs(Call)
 func (r *Relay) Notice(n session.Notice)                      // 回来的路：route.Watch → 队列 → 写进频道
 func (r *Relay) Settled(wait time.Duration)

@@ -194,8 +194,6 @@ func (r *Relay) Post(ctx context.Context, p Post) (api.SendReply, error) {
 		r.host.Unnames(ch, seq, marked)
 		return api.SendReply{}, firstErr
 	}
-	// Those at work for the channel that it does not wake get it in their turn (timing 3).
-	r.midTurn(ctx, ch, seq, u.ID, wake, list)
 	if sender != "" {
 		// Sent: it has what came back with the answer, and its own words where they follow.
 		if seq == given+1 {
@@ -343,8 +341,6 @@ func (r *Relay) passOn(m channel.Message, sender string) {
 		r.Stopped(m.Channel, m.Seq, limit, lk.Origin)
 		return
 	}
-	// Those at work for the channel that it does not wake get it in their turn (timing 3).
-	go r.midTurn(context.Background(), m.Channel, m.Seq, m.Author, wake, list)
 	if len(wake) == 0 {
 		return
 	}
