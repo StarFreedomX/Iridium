@@ -459,7 +459,7 @@ func TestComputerUsedByItsOwnerAlone(t *testing.T) {
 		t.Fatal("another places a session there")
 	}
 
-	// A guest's own: the guest in person, not an agent of its turn.
+	// A guest's own: the guest in person, and an agent of its turn (kumo, 2026-12-07).
 	l.want(200, "socket", "PUT", "/v1/internal/apps/"+mac+"/owner", api.SetOwner{Login: guest.Login}, nil)
 	if code := pad.do("GET", "/v1/internal/folders?machine="+mac, nil, nil); code != 200 {
 		t.Fatalf("a guest's own, by the guest: %d", code)
@@ -467,8 +467,11 @@ func TestComputerUsedByItsOwnerAlone(t *testing.T) {
 	if code := kumo.do("GET", "/v1/internal/folders?machine="+mac, nil, nil); code != 403 {
 		t.Fatalf("a guest's own, by another: %d", code)
 	}
-	if err := l.s.usesComputer(web(guest.Login, true), mac); err == nil {
-		t.Fatal("an agent of a guest's turn uses the guest's computer")
+	if err := l.s.usesComputer(web(guest.Login, true), mac); err != nil {
+		t.Fatalf("an agent of a guest's turn, at the guest's computer: %v", err)
+	}
+	if err := l.s.usesComputer(web(me.Login, true), mac); err == nil {
+		t.Fatal("an agent of another's turn uses a guest's computer")
 	}
 
 	// Nobody's: who is no guest, as before.

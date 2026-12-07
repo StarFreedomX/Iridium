@@ -234,6 +234,11 @@ func New(cfg config.Config, m *session.Manager, h *hub.Hub, logf func(string, ..
 	// (kumo, 2026-12-06).
 	s.ch.PeopleNames = s.peopleNames
 	m.SetNamed(s.ch.Name)
+	// Whom each agent works for now: that channel's lamp alone is lit by it (sidebar).
+	m.SetWorking(func(id string) string {
+		c, _ := s.route.WorkChannel(id)
+		return c.Channel
+	})
 	// An agent given "<name>-2" in a channel is told once, at its next input (docs/channels.md "称呼").
 	s.ch.OnTaken = func(t channel.Taken) {
 		if s.relay != nil {
@@ -278,6 +283,12 @@ func New(cfg config.Config, m *session.Manager, h *hub.Hub, logf func(string, ..
 	s.ss.Watch(s.handed.notice)
 	// Whose turn each runs, kept across a restart while it goes on (origin.go).
 	s.ss.Watch(s.originNotice)
+	// An input taken may bind the turn to a channel: the list says it (api.Session.WorkChannel).
+	s.ss.Watch(func(n session.Notice) {
+		if n.Kind == session.NoticeTaken {
+			s.m.PublishList()
+		}
+	})
 	lctx, lstop := context.WithCancel(context.Background())
 	s.stopList = lstop
 	go s.watchList(lctx)

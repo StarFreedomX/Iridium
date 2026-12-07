@@ -528,6 +528,10 @@ const WORKING = new Set<Status>(["running", "compacting", "starting"]);
 
 /** A channel's lamp, from its agents': amber while one waits on you, else green while one works,
  *  else its own session's. */
+/** Whether a member's work is for channel: its turn took no call (began itself), or took that
+ *  channel's. An agent at work for another channel lights only that one (kumo, 2026-12-07). */
+export const worksFor = (m: { workChannel?: string }, channel: string) => !m.workChannel || m.workChannel === channel;
+
 export function channelLamp(own: Status, members: Status[]): Status {
   if (members.includes("waiting")) return "waiting";
   if (WORKING.has(own)) return own;

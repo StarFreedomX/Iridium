@@ -98,6 +98,9 @@ type Session struct {
 	Name   string `json:"name,omitempty"`
 	Title  string `json:"title,omitempty"`
 	Status Status `json:"status"`
+	// WorkChannel: while its agent works, the channel its turn is for (the call it took); empty at
+	// rest or in a turn it began itself. Only that channel's lamp is lit by it (docs/channels.md).
+	WorkChannel string `json:"workChannel,omitempty"`
 	// CompactingSince: while it compacts, when that began (ms): every page counts from it.
 	CompactingSince int64 `json:"compactingSince,omitempty"`
 	// Hosted: Iridium runs (or ran) it through a holder. Live: an agent process runs now.

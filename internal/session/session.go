@@ -163,6 +163,7 @@ type Manager struct {
 	chanOf   atomic.Pointer[func(string) ([]api.ChannelAgent, []string)]
 	spawned  atomic.Pointer[func(string) *api.Spawned]
 	named    atomic.Pointer[func(string) string] // SetNamed
+	working  atomic.Pointer[func(string) string] // SetWorking
 	cleared  atomic.Pointer[func(old, next string)]
 	created  atomic.Pointer[func(ctx context.Context, id string, req api.NewSession) error]
 	selfOf   atomic.Pointer[func(id string) assemble.Self]
@@ -736,8 +737,12 @@ func (m *Manager) List(ctx context.Context) ([]api.Session, error) {
 			out = append(out, s)
 		}
 	}
+	work := m.working.Load()
 	for i := range out {
 		m.channelLast(&out[i])
+		if work != nil && out[i].Status != api.StatusIdle {
+			out[i].WorkChannel = (*work)(out[i].ID)
+		}
 	}
 	slices.SortFunc(out, listOrder)
 	m.markChannels(out)
