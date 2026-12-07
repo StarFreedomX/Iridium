@@ -134,6 +134,8 @@ type Host interface {
 	// marks back.
 	Names(ch string, seq int64, text, author string) []string
 	Unnames(ch string, seq int64, members []string)
+	// NamesPerson: text names a person by "@name" or <at> (not @全体成员), one Iridium knows.
+	NamesPerson(text string) bool
 	// Heard: message seq of ch was said, the scripts listening there hear it (lk: where its turn
 	// stands in the channel's run).
 	Heard(ch string, seq int64, text, member, name string, lk Link)

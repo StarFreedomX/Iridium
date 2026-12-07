@@ -193,6 +193,39 @@ func (s *Server) names(ch string, seq int64, text string, author string) []strin
 	return out
 }
 
+// namesPerson: text names a person Iridium knows, by "@name" or by <at> (id or name); @全体成员
+// is none.
+func (s *Server) namesPerson(text string) bool {
+	if !strings.Contains(text, "@") && !strings.Contains(text, "<at") {
+		return false
+	}
+	people := s.persons()
+	ids, called := map[string]bool{}, []string{}
+	for _, e := range satori.Ats(text) {
+		switch {
+		case e.Attr("id") != "":
+			ids[e.Attr("id")] = true
+		case e.Attr("name") != "":
+			called = append(called, e.Attr("name"))
+		}
+	}
+	words := satori.AtWords(satori.ForwardCalls(text), s.ch.Name)
+	for _, n := range called {
+		words += "\n@" + n
+	}
+	var names []string
+	for _, p := range people {
+		names = append(names, p.name)
+	}
+	said := namedIn(words, names)
+	for _, p := range people {
+		if ids[p.id] || ids[p.member] || p.login != "" && ids[p.login] || (p.name != "" && said[strings.ToLower(p.name)]) {
+			return true
+		}
+	}
+	return false
+}
+
 // unnames takes back what names noted for message seq of channel ch: it was not said after
 // all (not sent). A mark of an earlier message stays.
 func (s *Server) unnames(ch string, seq int64, members []string) {

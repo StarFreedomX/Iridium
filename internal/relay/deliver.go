@@ -56,12 +56,18 @@ var ErrNoMention = errors.New("no such member")
 
 // Wakes are the agents of ch a message with words text wakes (deliver.Route), said by from,
 // whose turn (an agent's, a script's) stands at l in the channel's run. Whom it names is read from
-// its mentions (named: an agent's <at> elements alone, a person's plain "@name" too). A person's
+// its mentions (named: an agent's <at> elements alone, a person's plain "@name" too); a person's
+// that names people and no agent wakes none. A person's
 // begins a run and wakes whom the rules give it; past MaxHops in a row, or MaxIdle of words
 // alone, nobody is woken. limit: someone was to be woken and nobody is, for the limit reached (0:
 // none was).
 func (r *Relay) Wakes(text string, from deliver.From, l Link, list []deliver.Agent) (wake, named []string, texts map[string][]api.Trigger, limit int) {
 	d := deliver.Route(text, r.named(text, from.Session == "", list), from, list)
+	// A person's words that name a person and no agent are said to that person: no agent's
+	// subscription wakes it (kumo, 2026-12-07: "@麻婆豆腐 …" woke the agent that hears kumo).
+	if from.Session == "" && !from.Quiet && len(d.Named) == 0 && len(d.Wake) > 0 && r.host.NamesPerson(text) {
+		return nil, nil, nil, 0
+	}
 	if !Passes(from) || len(d.Wake) == 0 || (l.Hop < deliver.MaxHops && l.Idle < deliver.MaxIdle) {
 		return d.Wake, d.Named, d.Texts, 0
 	}

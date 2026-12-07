@@ -108,8 +108,9 @@ func TestChannelAts(t *testing.T) {
 		return n
 	}
 
-	// By name: hers, not the author's.
-	code, r := l.send("web", ch, api.Send{Text: "ping @ann, here"})
+	// By name: hers, not the author's. The agent named too: words naming a person alone are hers,
+	// and wake no agent.
+	code, r := l.send("web", ch, api.Send{Text: `<at id="agent:` + first + `"/> ping @ann, here`})
 	if code != 200 || r.Seq == 0 {
 		t.Fatalf("send: %d %+v", code, r)
 	}
@@ -168,7 +169,7 @@ func TestChannelAts(t *testing.T) {
 	if a := ats("web"); a.Seq != all || a.Everyone {
 		t.Errorf("named after all were: %+v", a)
 	}
-	l.waitReply("web", ch, "ok: and @"+host+" above all")
+	// Hers to the owner alone: no agent is woken by it.
 	settle("web", "ann")
 
 	// An answer to her message does not name her (kumo, 2026-11-21: a quote is no @); <at id>

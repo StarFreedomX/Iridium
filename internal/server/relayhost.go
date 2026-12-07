@@ -59,6 +59,8 @@ func (h relayHost) Names(ch string, seq int64, text, author string) []string {
 	return h.s.names(ch, seq, text, author)
 }
 
+func (h relayHost) NamesPerson(text string) bool { return h.s.namesPerson(text) }
+
 func (h relayHost) Unnames(ch string, seq int64, members []string) { h.s.unnames(ch, seq, members) }
 
 func (h relayHost) Heard(ch string, seq int64, text, member, name string, lk relay.Link) {

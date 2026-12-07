@@ -198,6 +198,8 @@ type fakeHost struct {
 	heard []string        // "<ch> <seq> <member>" each Heard
 	// openers: who opened each session (Opener); none, not known.
 	openers map[string]gate.Identity
+	// people: the persons' names "@name" calls (NamesPerson).
+	people []string
 }
 
 func (h *fakeHost) HasIR(string) bool                 { return true }
@@ -240,6 +242,9 @@ func (h *fakeHost) Owner() gate.Identity {
 	return gate.Identity{App: gate.WebApp, Login: "owner", Name: "owner", Local: true}
 }
 func (h *fakeHost) Unnames(string, int64, []string) {}
+func (h *fakeHost) NamesPerson(text string) bool {
+	return slices.ContainsFunc(h.people, func(n string) bool { return strings.Contains(text, "@"+n) })
+}
 func (h *fakeHost) Spawned(string) *api.Spawned     { return nil }
 func (h *fakeHost) TellIn(string, string) bool      { return true }
 func (h *fakeHost) ReadsChanged(string)             {}

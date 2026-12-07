@@ -159,3 +159,35 @@ func TestCommand(t *testing.T) {
 		}
 	}
 }
+
+// A person's words that name a person and no agent are that person's: an agent that hears every
+// person is not woken by them; by words naming none, or naming it too, it is (kumo, 2026-12-07).
+func TestPostToPersonWakesNone(t *testing.T) {
+	g := newRig(t)
+	g.h.people = []string{"mapo"}
+	if err := g.log.Create(store.Channel{ID: "c1", Cwd: "/w/c1"}); err != nil {
+		t.Fatal(err)
+	}
+	g.session("a", 0)
+	if _, err := g.log.Join("c1", "a", channel.EveryoneOn, "a"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := g.r.Post(context.Background(), person("c1", "@mapo the GitHub page")); err != nil {
+		t.Fatal(err)
+	}
+	if got := g.ss.given("a"); len(got) != 0 {
+		t.Fatalf("a woken by words to mapo: %+v", got)
+	}
+	if _, err := g.r.Post(context.Background(), person("c1", "hello")); err != nil {
+		t.Fatal(err)
+	}
+	if got := g.ss.given("a"); len(got) != 1 {
+		t.Fatalf("a not woken by words to no one: %+v", got)
+	}
+	if _, err := g.r.Post(context.Background(), person("c1", "@mapo @a look")); err != nil {
+		t.Fatal(err)
+	}
+	if got := g.ss.given("a"); len(got) != 2 {
+		t.Fatalf("a not woken when named too: %+v", got)
+	}
+}
