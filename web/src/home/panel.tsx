@@ -25,25 +25,27 @@ const HEAD = "mt-3 mb-1 flex items-center justify-between px-2 text-xs text-ink-
 export function HomePanel({ kind, done }: { kind: Kind; done: () => void }) {
   const ui = useLang();
   const [q, setQ] = useState("");
-  const [lang, setLang] = useState<Lang>(ui);
   const has = (...s: (string | undefined)[]) => !q.trim() || s.join(" ").toLowerCase().includes(q.trim().toLowerCase());
+  // The history (kumo, 2026-12-08): no search, no language keys; the page's language, large.
+  if (kind === "log")
+    return (
+      <div className="flex min-h-0 flex-1 flex-col">
+        <div className="px-6 pt-5 pb-1 text-lg font-semibold">{t("home.history")}</div>
+        <div className="min-h-0 flex-1 overflow-y-auto px-6 pb-8">
+          <Logs lang={ui} />
+        </div>
+      </div>
+    );
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="flex items-center gap-2 px-4 pt-3.5 pb-2">
         <span className="min-w-0 flex-1 truncate font-semibold">{t(NAME[kind])}</span>
-        {kind === "log" &&
-          (["zh", "en"] as const).map((l) => (
-            <button key={l} type="button" aria-pressed={lang === l} onClick={() => setLang(l)} className={cn("g-press rounded-md px-2 py-0.5 text-xs text-ink-3 hover:g-picked aria-pressed:text-ink aria-pressed:g-picked")}>
-              {l === "zh" ? "中文" : "English"}
-            </button>
-          ))}
       </div>
       <input aria-label={t("home.search")} value={q} onChange={(e) => setQ(e.target.value)} className="no-ring mx-4 mb-2 h-8 rounded-lg bg-fill px-3 text-sm outline-none" />
       <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-4">
         {kind === "run" && <Runs has={has} done={done} />}
         {kind === "status" && <Status has={has} done={done} />}
         {kind === "quota" && <Quotas has={has} />}
-        {kind === "log" && <Logs has={has} lang={lang} />}
       </div>
     </div>
   );
@@ -150,21 +152,16 @@ function Quotas({ has }: { has: Has }) {
   );
 }
 
-function Logs({ has, lang }: { has: Has; lang: Lang }) {
+/** Every version, the latest first: its number a heading, its changes a calm list under it. */
+function Logs({ lang }: { lang: Lang }) {
   const all = useChangelog();
-  const shown = all
-    .map((r) => {
-      const keep = r.zh.map((_, i) => has(r.version, r.zh[i]!.text, r.en[i]!.text));
-      return { ...r, zh: r.zh.filter((_, i) => keep[i]), en: r.en.filter((_, i) => keep[i]) };
-    })
-    .filter((r) => r.zh.length > 0);
-  return shown.length ? (
+  return all.length ? (
     <>
-      {shown.map((r) => (
-        <div key={r.version} className="mb-2 px-2">
-          <div className={cn(HEAD, "px-0 font-semibold text-ink tabular-nums")}>{r.version}</div>
-          <LogLines r={r} l={lang} />
-        </div>
+      {all.map((r) => (
+        <section key={r.version} className="mt-7 first:mt-4">
+          <h3 className="m-0 mb-3 text-md font-semibold tabular-nums">{r.version}</h3>
+          <LogLines r={r} l={lang} big />
+        </section>
       ))}
     </>
   ) : (

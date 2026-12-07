@@ -343,6 +343,7 @@ export const zh = {
   "home.today": "今日",
   "home.todayN": "今日 {n}",
   "home.changelog": "更新日志",
+  "home.history": "历史",
   "home.entries": "{n} 项",
   "home.online": "{n} 在线",
   "home.none": "未设置",

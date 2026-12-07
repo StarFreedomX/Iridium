@@ -15,6 +15,7 @@
 // point going over to the new value; pointed at, the line shows that day's tokens. The capsule
 // itself keeps still: no segment turns or changes its length (kumo, 2026-12-07).
 import { Dialog } from "@base-ui/react/dialog";
+import { Popover } from "@base-ui/react/popover";
 import { useQuery } from "../api/query";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { queryClient } from "../api/client";
@@ -28,7 +29,7 @@ import { openQuotaBoard, quotaBoardAhead, useQuota } from "../quota";
 import { openUsage } from "../route";
 import { useCarried, useList } from "../store";
 import { useRoles } from "../roles";
-import { agentName, AGENTS, cn, keep, kept, SHELL, SHELL_LINE, Logo, PHONE, tokens, useMedia } from "../ui";
+import { agentName, AGENTS, cn, keep, kept, PopSurface, SHELL, SHELL_LINE, Logo, PHONE, tokens, useMedia } from "../ui";
 import { usageQ } from "../usage";
 import { Face } from "../chat/channel/face";
 import { MiniBars } from "../chat/meters";
@@ -221,10 +222,13 @@ function Wave({ days, busy, walkers }: { days: { day: string; n: number }[]; bus
  *  its picture alone, its name in its label (the terminal, the version). nw: the number's width,
  *  room to spare, so the capsule keeps its length as it changes. ahead: what it opens, fetched as
  *  it is pointed at or pressed. */
+/** A segment's look: a key in the capsule, a hairline between it and the one before. */
+const SEG_LOOK = "group g-press relative flex shrink-0 items-center rounded-full py-2 text-[13px] whitespace-nowrap outline-none hover:bg-[color-mix(in_srgb,var(--ink)_5%,transparent)] focus-visible:ring-2 focus-visible:ring-ink/20 [&+&]:before:absolute [&+&]:before:inset-y-[25%] [&+&]:before:-left-px [&+&]:before:w-px [&+&]:before:bg-edge [&+&]:before:content-['']";
+
 function Seg({ open, pic, n, nw, name, phone, bare, ahead }: { open: () => void; pic: React.ReactNode; n?: string; nw?: string; name: string; phone?: boolean; bare?: boolean; ahead?: () => void }) {
   const num = n !== undefined && <b className={cn("text-center font-semibold tabular-nums", nw)}>{n}</b>;
   const keys = { type: "button" as const, onClick: open, onPointerEnter: ahead, onFocus: ahead, onPointerDown: ahead, title: name };
-  const look = "group g-press relative flex shrink-0 items-center rounded-full py-2 text-[13px] whitespace-nowrap outline-none hover:bg-[color-mix(in_srgb,var(--ink)_5%,transparent)] focus-visible:ring-2 focus-visible:ring-ink/20 [&+&]:before:absolute [&+&]:before:inset-y-[25%] [&+&]:before:-left-px [&+&]:before:w-px [&+&]:before:bg-edge [&+&]:before:content-['']";
+  const look = SEG_LOOK;
   if (phone || bare)
     return (
       <button {...keys} aria-label={n === undefined ? name : `${n} ${name}`} className={cn(look, phone ? "gap-1 px-1.5" : "gap-2.5 px-2.5")}>
@@ -238,6 +242,29 @@ function Seg({ open, pic, n, nw, name, phone, bare, ahead }: { open: () => void;
       {num}
       <span className="text-ink-3">{name}</span>
     </button>
+  );
+}
+
+/** The version badge's segment, the capsule's last (kumo, 2026-12-08): pressed, a small popover
+ *  out of it with this version's changes (the page's language), whole as it opens (the changelog is
+ *  built in, asked for as the page opens); at its foot 历史, the big window with every version. */
+function VersionKey({ version, phone, history }: { version: string; phone?: boolean; history: () => void }) {
+  const logs = useChangelog();
+  const r = logs.find((x) => x.version === version) ?? logs[0];
+  const [open, setOpen] = useState(false);
+  return (
+    <Popover.Root open={open} onOpenChange={setOpen}>
+      <Popover.Trigger aria-label={`${t("home.changelog")} ${version}`} title={t("home.changelog")} render={<button type="button" className={cn(SEG_LOOK, phone ? "gap-1 px-1.5" : "gap-2.5 px-2.5")} />}>
+        <b className="min-w-[46px] rounded-md bg-ink px-1.5 py-0.5 text-center text-[11px] leading-4 font-semibold text-paper tabular-nums">{version || "—"}</b>
+      </Popover.Trigger>
+      <PopSurface side="top" align="end" sideOffset={10} className="flex w-[min(calc(340px*var(--s)),calc(100vw-16px))] flex-col p-1.5">
+        <div className="px-2.5 pt-1.5 pb-1 text-xs text-ink-3 tabular-nums">{r ? r.version : version}</div>
+        <div className="max-h-[min(calc(320px*var(--s)),50dvh)] overflow-y-auto px-2.5 pb-1.5">{r ? <LogLines r={r} /> : <p className="m-0 py-3 text-sm text-ink-3">{t("home.nothing")}</p>}</div>
+        <button type="button" onClick={() => (setOpen(false), history())} className="g-press mt-0.5 rounded-md px-2.5 py-1.5 text-left text-sm text-ink-2 outline-none hover:g-picked hover:text-ink">
+          {t("home.history")}
+        </button>
+      </PopSurface>
+    </Popover.Root>
   );
 }
 
@@ -394,8 +421,9 @@ export function Home({ onList }: { onList?: () => void } = {}) {
           panel (show("status")) stays. */}
       {!shut && <Seg phone={tight} open={() => createAt({ path: "" })} name={t("home.files")} pic={FOLDER} />}
       {shell && <Seg phone={tight} bare open={() => void openTermAt("")} ahead={termAhead} name={t("tty.title")} pic={<SquareTerminal size={18} strokeWidth={1.6} className="text-ink" aria-hidden />} />}
-      <Seg phone={tight} bare open={() => show("log")} name={t("home.changelog")} pic={<b className="min-w-[46px] rounded-md bg-ink px-1.5 py-0.5 text-center text-[11px] leading-4 font-semibold text-paper tabular-nums">{version || "—"}</b>} />
       <Seg phone={tight} bare open={openGame} name={t("game.open")} pic={<Pad small={tight} />} />
+      {/* The version last, the game before it (kumo, 2026-12-08). */}
+      <VersionKey version={version} phone={tight} history={() => show("log")} />
     </div>
   );
 
@@ -506,19 +534,23 @@ export function RunRow({ r, onOpen }: { r: Running; onOpen?: () => void }) {
   );
 }
 
-/** A version's first n entries, each with its kind. */
-export function LogLines({ r, n, l, one }: { r: Release; n?: number; l?: Lang; one?: boolean }) {
+/** A kind of change, its word's colour: added green, changed blue, fixed amber, removed red. */
+const KIND_TONE: Record<string, string> = { added: "text-(--run)", changed: "text-[oklch(0.58_0.12_255)] dark:text-[oklch(0.74_0.1_255)]", fixed: "text-need", removed: "text-err" };
+
+/** A version's first n entries, each with its kind as a small coloured word; big: as large as a
+ *  chat's words, spaced wider (the history's window). */
+export function LogLines({ r, n, l, one, big }: { r: Release; n?: number; l?: Lang; one?: boolean; big?: boolean }) {
   const ui = useLang();
   const lang = l ?? ui;
   const list = (lang === "en" ? r.en : r.zh).slice(0, n);
   return (
-    <>
+    <ul className={cn("m-0 flex list-none flex-col p-0", big ? "chat-body-text gap-2.5 text-md" : "gap-1.5 text-sm")}>
       {list.map((e, i) => (
-        <span key={i} className="flex min-w-0 items-start gap-2 py-0.5 text-sm">
-          <span className="mt-0.5 shrink-0 rounded-md bg-edge px-1.5 text-[10px] leading-4 text-ink-3">{tIn(lang, `home.kind.${e.kind}` as "home.kind.added")}</span>
+        <li key={i} className="flex min-w-0 items-baseline gap-2.5">
+          <span className={cn("shrink-0 font-medium", big ? "text-sm" : "text-xs", lang === "en" ? (big ? "w-17" : "w-14") : big ? "w-8" : "w-7", KIND_TONE[e.kind] ?? "text-ink-3")}>{tIn(lang, `home.kind.${e.kind}` as "home.kind.added")}</span>
           <span className={cn("min-w-0 flex-1", one && "truncate")}>{e.text}</span>
-        </span>
+        </li>
       ))}
-    </>
+    </ul>
   );
 }
