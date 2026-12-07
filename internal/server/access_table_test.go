@@ -262,8 +262,8 @@ var accessTable = map[string]accessRow{
 	"DELETE internal/serverlinks/{id}":                {who: "HT"}, // a 422 of its own: none there
 	"POST internal/serverlinks/{id}/pair":             {who: "HT"}, // a 422 of its own: none there
 	"PATCH internal/serverlinks/{id}":                 {who: "HT"}, // a 422 of its own: none there
-	"GET internal/shared":                             {who: "HT"},
-	"GET internal/shared/{app}/{id}":                  {who: "HT"}, // a 422 of its own: no Iridium linked
+	"GET internal/shared":                             {who: "HT"}, // an agent of a non-guest's turn too (TestLinkSharedGroups); of a guest's, no
+	"GET internal/shared/{node}/{id}":                 {who: "HT"}, // as GET internal/shared; a 422 of its own: no such node
 	"GET internal/update":                             {who: "HTBAP"},
 	"POST internal/update/check":                      {who: "HT", skip: true},
 	"POST internal/update":                            {who: "HT", skip: true},

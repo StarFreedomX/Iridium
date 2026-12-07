@@ -100,10 +100,35 @@ func TestLinkSharedGroups(t *testing.T) {
 	if got := shared(); len(got) != 1 || len(got[0].Sessions) != 1 {
 		t.Fatalf("archived listed: %+v", got)
 	}
-	// Only a person in person asks: never an agent.
-	b.want(403, "agent", "GET", "/v1/internal/shared", nil, nil)
-	// No such Iridium.
+	// An agent of B (its turn the host's) reads what B's people do, by the node's ID or name
+	// (kumo, 2026-12-07); never a channel not shared; it writes nothing there.
+	agentB := "agent-in:" + b.create(200, "socket", api.NewSession{Cwd: b.work})
+	var byAgent []api.Shared
+	b.want(200, agentB, "GET", "/v1/internal/shared", nil, &byAgent)
+	if len(byAgent) != 1 || byAgent[0].App != rm.App || len(byAgent[0].Sessions) != 1 || byAgent[0].Sessions[0].ID != inA {
+		t.Fatalf("shared, to an agent: %+v", byAgent)
+	}
+	node, ok := b.s.gate().Endpoint(rm.App)
+	if !ok || node.Name == "" {
+		t.Fatalf("A as a node at B: %+v", node)
+	}
+	for _, ref := range []string{rm.App + "/" + inA, node.Name + "/" + inA[:8]} {
+		pg = api.SharedPage{}
+		b.want(200, agentB, "GET", "/v1/internal/shared/"+ref, nil, &pg)
+		if !slices.ContainsFunc(pg.Messages, func(m api.SharedMessage) bool { return m.Text == "words in ga" }) {
+			t.Fatalf("read by %s, to an agent: %+v", ref, pg)
+		}
+	}
+	b.want(422, agentB, "GET", "/v1/internal/shared/"+node.Name+"/"+inB, nil, nil)
+	if code := b.do(agentB, "POST", "/v1/internal/shared/"+rm.App+"/"+inA, map[string]any{"text": "x"}, nil); code != 405 {
+		t.Fatalf("written to by an agent: %d", code)
+	}
+	if code := b.sat(agentB, "message.create", map[string]any{"channel_id": inA, "content": "x"}, nil); code == 200 {
+		t.Fatal("A's channel spoken in at B")
+	}
+	// No such Iridium; this one is none.
 	b.want(422, "socket", "GET", "/v1/internal/shared/nobody/"+inA, nil, nil)
+	b.want(422, agentB, "GET", "/v1/internal/shared/host/"+inA, nil, nil)
 
 	// Taken back: none again.
 	a.want(200, "socket", "PATCH", "/v1/internal/serverlinks/"+link, api.ServerLinkPatch{Groups: &[]int64{}}, &v)

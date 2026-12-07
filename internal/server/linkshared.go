@@ -3,9 +3,9 @@ package server
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
-	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -91,17 +91,31 @@ func (p linkPeer) Shared(ctx context.Context) (api.Shared, error) {
 	return out, nil
 }
 
-// ReadShared: a page of channel id, if B's link shares its group; else as if there were none.
+// ReadShared: a page of channel id (its ID, or the unique start of one shared), if B's link
+// shares its group; else as if there were none.
 func (p linkPeer) ReadShared(ctx context.Context, id string, before int64) (api.SharedPage, error) {
 	s := p.s
 	rows, err := s.sharedRows(ctx, p.sharedLink())
 	if err != nil {
 		return api.SharedPage{}, err
 	}
-	if !slices.ContainsFunc(rows, func(x api.Session) bool { return x.ID == id }) {
+	found := ""
+	for _, x := range rows {
+		if x.ID == id {
+			found = id
+			break
+		}
+		if id != "" && strings.HasPrefix(x.ID, id) {
+			if found != "" {
+				return api.SharedPage{}, session.ErrNotFound // not one
+			}
+			found = x.ID
+		}
+	}
+	if found == "" {
 		return api.SharedPage{}, session.ErrNotFound
 	}
-	return s.sharedPage(id, before)
+	return s.sharedPage(found, before)
 }
 
 // sharedPage is a page of channel id's log as another Iridium reads it: what people and agents
@@ -149,17 +163,20 @@ func plainAts(text string) string {
 // The reading side (B): what the Iridiums linked here share with it, for its pages.
 
 // sharedRoutes: GET internal/shared, the Iridiums linked here that share any folder group with
-// this one, each with what it shares; GET internal/shared/{app}/{id}, a page of one of their
-// channels, read only. A person not a guest, in person.
+// this one, each with what it shares; GET internal/shared/{node}/{id}, a page of one of their
+// channels, read only. Who reads them (sharedReader): the people not guests, and their agents
+// (kumo, 2026-12-07), which read only: they speak there only once A's people add them.
 func (s *Server) sharedRoutes(mux *http.ServeMux) {
-	mux.HandleFunc("GET /v1/internal/shared", s.admin(func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("GET /v1/internal/shared", s.sharedReader(func(w http.ResponseWriter, r *http.Request) {
 		reply(w, http.StatusOK, s.sharedHere(r.Context()))
 	}))
-	// node: {app} is the Iridium as an app here (its node's ID); step 2 may name it otherwise.
-	mux.HandleFunc("GET /v1/internal/shared/{app}/{id}", s.admin(func(w http.ResponseWriter, r *http.Request) {
-		app := r.PathValue("app")
-		if !s.linkedApp(app) {
-			refuse(w, http.StatusUnprocessableEntity, "no_such_app", "no Iridium linked here is "+app) // node: no_such_node
+	// {node}: the Iridium by its name, an old name of it or its app ID (GET internal/nodes).
+	mux.HandleFunc("GET /v1/internal/shared/{node}/{id}", s.sharedReader(func(w http.ResponseWriter, r *http.Request) {
+		node, err := s.nodeRef(r.PathValue("node"))
+		if err == nil && node == "" {
+			err = fmt.Errorf("%w: %s is this one, which shares nothing with itself (GET internal/shared)", errNoNode, r.PathValue("node"))
+		}
+		if placeError(w, err) {
 			return
 		}
 		var before int64
@@ -173,7 +190,7 @@ func (s *Server) sharedRoutes(mux *http.ServeMux) {
 		}
 		ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
 		defer cancel()
-		pg, err := s.far.Remote(app).ReadShared(ctx, r.PathValue("id"), before)
+		pg, err := s.far.Remote(node).ReadShared(ctx, r.PathValue("id"), before)
 		if err != nil {
 			s.error(w, err) // not shared: no_such_session, as for none there
 			return
@@ -182,10 +199,20 @@ func (s *Server) sharedRoutes(mux *http.ServeMux) {
 	}))
 }
 
-// linkedApp: app is another Iridium, an app here.
-func (s *Server) linkedApp(app string) bool {
-	info, ok := s.gate().Endpoint(app)
-	return app != "" && ok && info.Kind == gate.KindChannel && info.Type == linkAppType
+// errSharedReader answers one that may not read what other Iridiums share.
+var errSharedReader = errors.New("only the host and ir_web's logins not guests, and agents of their turns, read what linked Iridiums share")
+
+// sharedReader lets through who reads what other Iridiums share with this one: what its people
+// not guests see, they and their agents' ir (manager: an agent of a turn of theirs). Not a
+// guest, an app, nor an agent of their turns.
+func (s *Server) sharedReader(h http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if !s.manager(callerOf(r)) {
+			forbid(w, errSharedReader)
+			return
+		}
+		h(w, r)
+	}
 }
 
 // sharedHere is what each Iridium linked here (connected now) shares with this one, those that
@@ -193,7 +220,7 @@ func (s *Server) linkedApp(app string) bool {
 func (s *Server) sharedHere(ctx context.Context) []api.Shared {
 	var apps []gate.EndpointInfo
 	for _, info := range s.gate().Access().Endpoints {
-		if info.Kind == gate.KindChannel && info.Type == linkAppType {
+		if isNode(info) {
 			apps = append(apps, info)
 		}
 	}

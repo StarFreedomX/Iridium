@@ -203,8 +203,6 @@ GET internal/github/pull/{owner}/{repo}/{number} - -> GitHubPull  a pull request
 # apps (admin)
 GET internal/me - -> Me  the caller: app, login, host, web, guest
 PUT internal/me/profile {name?, avatar?, removeAvatar?} -> EndpointInfo  own name, avatar (base64); the host's too: unset it is Iridium
-GET internal/shared - -> Shared[]  what each Iridium linked here (connected) shares with this one: its folder groups shared, the channels in them; one that shares nothing is not listed; a person only  view=name,groups.name,sessions.name
-GET internal/shared/{app}/{id}?before - -> SharedPage  a page of channel id of Iridium app (an app here), read only, before message number before (none: the newest); one not shared: 422 no_such_session; a person only
 GET internal/link/sessions - -> WebSocket  an Iridium linked serves the sessions it runs for this one (members of channels here, agent link): this one's calls of them, what happens in them; another Iridium's own TOKEN only
 PUT internal/me/device {device} -> {device}  own device: computer|laptop|phone|none
 PUT internal/apps/{id}/profile {name?, avatar?, removeAvatar?} -> EndpointInfo  an app's name, avatar; not a guest (a computer's: its owner too)
@@ -239,6 +237,11 @@ POST internal/pair/back {token} -> {ok}  another Iridium, allowed here with some
 GET internal/pair/{request} - -> {status, token?}  pairing outcome; token given once
 GET internal/exec - -> ws  an executor's connection; its app TOKEN only
 PUT internal/exec/name {name} -> {name}  a computer renames itself here, by its own TOKEN only; taken 409 name_taken, not a name 422 bad_name
+
+# shared (read only)
+GET internal/shared - -> Shared[]  what each Iridium linked here (a node, connected) shares with this one: its folder groups shared, the channels in them (name, kind of agent, workspace: its group, updatedAt); never a folder or a session's record; one that shares nothing is not listed. Yours to read as the people here not guests read it (an agent of a guest's turn: 403)  view=name,app,groups.id,groups.name,sessions.id,sessions.name,sessions.workspace
+  Read only: you cannot speak there, change anything there, or be woken by it. To speak in one, a person of that Iridium must add an agent of this one to the channel; you cannot join it from here.
+GET internal/shared/{node}/{id}?before - -> SharedPage  a page of channel id (its id or unique start) of node (its name, an old name or its app id; GET internal/nodes), at most 50 messages, oldest first: who, agent (its kind; none: a person), text; more: older ones, asked for by before=<the first seq>. Not shared, or none: 422 no_such_session; no such node: 422 no_such_node  view=messages.seq,messages.who,messages.agent,messages.text,more
 
 # settings (admin)
 GET internal/settings - -> Settings  idle reaping, default modes, language; host or web
