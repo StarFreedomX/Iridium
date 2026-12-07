@@ -70,6 +70,8 @@ import { PersonCard, PersonMenu, useNamed } from "./person";
 import { ActorLink, NickLink, Nicks, NickWords, SeqRefs, type Seqs } from "./nick";
 import { useRecalled } from "../reactions";
 import { lendWork, unlendWork } from "./workkey";
+import { nodeOf } from "../../node";
+import { WithNode } from "../../nodebadge";
 
 // At work: in a turn. Not "starting" (its harness coming up, no turn yet: an invited agent's face
 // flashed up as if to speak and went; kumo, 2026-11-16).
@@ -141,7 +143,8 @@ export function ChannelPage({ id, sheet = 0, bar, record }: { id: string; sheet?
     const m = members?.members.find((x) => x.session === a.session);
     const of = states[i] ?? list?.find((x) => x.id === a.session);
     const agent = of?.agent ?? m?.agent ?? a.agent ?? "claude";
-    return { session: a.session, member: `agent:${a.session}`, agent, nick: m?.shown || m?.nick || a.nick || "", call: m?.nick || (m ? `agent:${a.session}` : undefined), name: m?.name ?? agentName(agent), status: of ? lampOf(of) : (m?.status ?? "idle"), on: onOf(m?.on) };
+    const node = nodeOf(m) || nodeOf(of);
+    return { session: a.session, member: `agent:${a.session}`, agent, nick: m?.shown || m?.nick || a.nick || "", call: m?.nick || (m ? `agent:${a.session}` : undefined), name: m?.name ?? agentName(agent), status: of ? lampOf(of) : (m?.status ?? "idle"), on: onOf(m?.on), ...(node ? { node } : {}) };
   });
   // When the channel has exactly one agent, keyboard shortcuts and /commands target it directly.
   const solo = agents.length === 1 ? agents[0] : undefined;
@@ -948,9 +951,11 @@ export const GroupView = memo(function GroupView({ g, channel, agents, who, reco
       ) : now ? (
         <AgentFace channel={channel} a={now} call={may ? call : undefined} record={record} may={may} size={size} />
       ) : (
-        <span className="grid shrink-0 place-items-center rounded-full bg-fill" style={{ width: size, height: size }}>
-          {agent ? <ChannelFace id={a.session} agent={agent} size={size} logo={chatLogoSize(size)} /> : <ChannelFace id={a.session} agent={"claude"} size={size} none={<span />} />}
-        </span>
+        <WithNode of={listed} size={size}>
+          <span className="grid shrink-0 place-items-center rounded-full bg-fill" style={{ width: size, height: size }}>
+            {agent ? <ChannelFace id={a.session} agent={agent} size={size} logo={chatLogoSize(size)} /> : <ChannelFace id={a.session} agent={"claude"} size={size} none={<span />} />}
+          </span>
+        </WithNode>
       )}
       <Run className="flex min-w-0 flex-1 flex-col gap-1.5">
         <div data-lead="" className={cn("flex min-h-(--text-xs--line-height) min-w-0 items-center gap-1.5", g.bare && "hidden")}>
@@ -1021,7 +1026,11 @@ export const GroupView = memo(function GroupView({ g, channel, agents, who, reco
  *  the head of the one before it from the same sender. */
 /** waits: it waits in its agents' queues still, none has taken it: yours may be taken back (withdraw). */
 function PersonLine({ m, a, bare, channel, who, call, may, quote, edit, quoted, old, jump, waits, withdraw }: { m: Msg; a: Extract<Msg["author"], { kind: "person" }>; bare: boolean; channel: string; who: Who; call: (nick: string) => void; may: boolean; quote?: (m: Msg) => void; edit?: (m: Msg) => void; quoted: (n: number) => { who: string; text: string } | undefined; old?: (m: Msg) => boolean; jump?: (n: number) => void; waits?: boolean; withdraw?: (n: number) => Promise<unknown> }) {
-  const by = who(a);
+  const apps = useApps().data?.apps;
+  const was = who(a);
+  // Of another Iridium (docs/node.md "目标"): its node's badge on its face.
+  const node = nodeOf(a, apps);
+  const by = node ? { ...was, who: { ...was.who, node } } : was;
   const w = msgWords(m);
   // Its files; those its forwards' messages carry are drawn in the forward, not under it.
   const inside = w.forwards.length ? fwdFileRefs(w.forwards) : undefined;

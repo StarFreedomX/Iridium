@@ -6,6 +6,7 @@ import type { Agent } from "../../api/types.gen";
 import { useApps } from "../../data";
 import { useCarried } from "../../store";
 import { opened } from "../../stream";
+import { WithNode } from "../../nodebadge";
 import { Avatar, cn, Logo } from "../../ui";
 
 // The pictures that have come to this page: a face drawn anew (a
@@ -138,9 +139,18 @@ export function Face({ id, agent, size, logo, className, none: instead, low, cha
   );
 }
 
-/** A member's own face, small (a read mark, one who is looking): an agent's ("agent:<session>":
- *  its Face), a login's avatar ("<app>/<login>"), an app's for one that names no login. */
+/** A member's own face, small (a read mark, one who is looking, the work key's): an agent's
+ *  ("agent:<session>": its Face), a login's avatar ("<app>/<login>"), an app's for one that names
+ *  no login; one of another Iridium with its node's badge (nodebadge.tsx). */
 export function MemberFace({ member, name, agent, size }: { member: string; name?: string; agent?: Agent; size: number }) {
+  return (
+    <WithNode of={member} size={size}>
+      <OwnFace member={member} name={name} agent={agent} size={size} />
+    </WithNode>
+  );
+}
+
+function OwnFace({ member, name, agent, size }: { member: string; name?: string; agent?: Agent; size: number }) {
   const d = useApps().data;
   if (member.startsWith("agent:") && agent)
     return (

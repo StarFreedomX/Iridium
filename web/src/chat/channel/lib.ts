@@ -8,12 +8,13 @@ import { type Agent, type Device, type FileRef, type Queued as QueuedInput, type
 import { blockOf } from "../../satori";
 import { seeMath } from "../mathload";
 import { onOf, recvOf, scriptOfUser } from "./scripts";
+import { nodeOf } from "../../node";
 
 /** Who said a message, or did what an event tells of: an agent of the channel (its session, the
  *  nick it is called by, what it ran as), a person (their tag), a script of the channel's IR (its
  *  name), or no one (an event a timer or Iridium itself made; Iridium is no member: docs/channels.md
  *  "事件"). */
-export type Author = { kind: "agent"; session: string; nick: string; name: string } | { kind: "person"; id: string; name: string; device?: Device } | { kind: "script"; name: string } | { kind: "none" };
+export type Author = { kind: "agent"; session: string; nick: string; name: string } | { kind: "person"; id: string; name: string; device?: Device; node?: string } | { kind: "script"; name: string } | { kind: "none" };
 
 /** A message of a channel: n, its number there. kind: as its event said it (user, progress, reply,
  *  ask, error, event: something that happened, drawn as a line by its kind, never by its author;
@@ -238,7 +239,7 @@ export function msgOf(m: ChannelMessage): Msg | undefined {
   // An event (a "note" before 0.2.118): by its kind; its author who did it, none for no one (a
   // line of Iridium's of before, "system" or "iridium").
   const kind = m._data?.kind === "note" ? "event" : m._data?.kind;
-  const author: Author = script ? { kind: "script", name: script } : u?.id.startsWith(AGENT) ? { kind: "agent", session: u.id.slice(AGENT.length), nick: m.member?.nick || u.name || "", name: u._data?.runs ?? u.name ?? "" } : !u?.id || isSystem(u.id) ? { kind: "none" } : { kind: "person", id: u.id, name: u.name ?? "", ...(m._data?.device ? { device: m._data.device } : {}) };
+  const author: Author = script ? { kind: "script", name: script } : u?.id.startsWith(AGENT) ? { kind: "agent", session: u.id.slice(AGENT.length), nick: m.member?.nick || u.name || "", name: u._data?.runs ?? u.name ?? "" } : !u?.id || isSystem(u.id) ? { kind: "none" } : { kind: "person", id: u.id, name: u.name ?? "", ...(m._data?.device ? { device: m._data.device } : {}), ...(nodeOf(u) ? { node: nodeOf(u) } : {}) };
   // The message it answers: Satori's <quote id/> at its start.
   const q = /^<quote id="(\d+)"\s*\/>/.exec(m.content);
   const did = author.kind === "agent" ? didOf(m.content) : undefined;
@@ -470,8 +471,9 @@ export function quoteAt(m: Pick<Msg, "author">, mine: boolean, agents: Pick<Agen
 
 /** A member as the @ list and the words that name it show it: an agent (nick: what it is shown
  *  as, its name in the channel else its model's; call: what calls it there, callOf); or
- *  (person) a login or an app, its name as nick, its app (or 应用) as name, its avatar. */
-export type AgentRow = { session: string; member: string; agent: Agent; nick: string; call?: string; name: string; status: Status; on: Trigger[]; avatar?: string; person?: boolean };
+ *  (person) a login or an app, its name as nick, its app (or 应用) as name, its avatar. node: the
+ *  node it is on (node.ts nodeOf), none for this Iridium's. */
+export type AgentRow = { session: string; member: string; agent: Agent; nick: string; call?: string; name: string; status: Status; on: Trigger[]; avatar?: string; person?: boolean; node?: string };
 
 /** The Satori user id of a person's member string: a login of ir_web's own id, another app's
  *  login the member itself ("<app>/<login>": kumo #270, bots were all "bot"), an app's for all of

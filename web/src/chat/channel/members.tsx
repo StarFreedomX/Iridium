@@ -23,6 +23,8 @@ import { agentName, cn, Lamp, own, PopSurface, sessionStatusText, useEver, useLo
 import { levelName } from "../effort";
 import { MODEL_POPUP, SessionModels, useModelMenu, useMode } from "../meters";
 import { EditBody } from "./edit";
+import { badgeSize } from "../../node";
+import { NodeBadge, NodeLine, useNode } from "../../nodebadge";
 import { Face } from "./face";
 import { prefetchEdit } from "./gate";
 import { useAhead } from "../../prefetch";
@@ -67,6 +69,7 @@ export function AgentFace({ channel, a, call, record, may, size = 28 }: { channe
     const r = face.current?.getBoundingClientRect();
     setMenuAt(r ? { x: r.left, y: r.bottom + 4 } : { x: 40, y: 80 });
   });
+  const node = useNode(a);
   const label = [a.nick, a.name, a.status !== "idle" && sessionStatusText(a)].filter(Boolean).join(" · ");
   return (
     <>
@@ -91,10 +94,13 @@ export function AgentFace({ channel, a, call, record, may, size = 28 }: { channe
             smaller than the face); compacting, face and lamp dance together (g-wine). */}
         <span className={cn("relative grid size-full place-items-center", a.status === "compacting" && "g-wine")}>
           <Face id={a.session} agent={a.agent} size={size} logo={Math.round(size * 0.57)} />
+          {/* Of another Iridium: its node's badge on the lower right (kumo, 2026-12-08). */}
+          {node && <NodeBadge node={node} size={badgeSize(size)} />}
           {/* At work or waiting only: no red for a process that ended badly (its message says so,
-              and the next one starts it again; kumo, 2026-12-03). */}
+              and the next one starts it again; kumo, 2026-12-03). The node's badge there: at the
+              upper right. */}
           {a.status !== "idle" && a.status !== "error" && (
-            <span className="absolute right-0 bottom-0 grid rounded-full bg-paper p-px">
+            <span className={cn("absolute right-0 grid rounded-full bg-paper p-px", node ? "top-0" : "bottom-0")}>
               <Lamp status={a.status} />
             </span>
           )}
@@ -125,6 +131,7 @@ export function AgentCard({ channel, a, call, record, may, done }: { channel: st
 
 function CardOf({ channel, a, call, record, may, done, edit }: Parameters<typeof AgentCard>[0] & { edit: () => void }) {
   const qc = useQueryClient();
+  const node = useNode(a);
   // A guest sees no agent's own session or record and changes no agent (docs/api.md "身份"):
   // its card keeps 提及.
   const full = useManages();
@@ -150,6 +157,7 @@ function CardOf({ channel, a, call, record, may, done, edit }: Parameters<typeof
           {sessionStatusText(a)}
         </>
       }
+      more={<NodeLine node={node} />}
       keys={keys}
     />
   );

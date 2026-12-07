@@ -43,6 +43,7 @@ import { partialInput } from "./partial";
 import { machineNamed, MentionCard, NamedCards, Worded } from "./mention";
 import { draftWords, fromSatori, type Mention, sessionOf, type Source, withoutFiles, withoutNameLines } from "./refs";
 import { MachineFace } from "../machines";
+import { WithNode } from "../nodebadge";
 import { useList, useListRow } from "../store";
 import type { Agent } from "../api/types.gen";
 
@@ -222,6 +223,15 @@ const deviceOf = (who: You) => (who.device === "none" ? undefined : (DEVICES[who
  *  mark alone); a session's agent logo alone, no disc, no badge (the user, 2026-11-06); a plugin's
  *  or peer's avatar with its plug. */
 function Face({ who, size }: { who: You | From; size: number }) {
+  // Of another Iridium: its node's badge on the corner, not its device's nor its type's (kumo,
+  // 2026-12-08).
+  if ((who.kind === "you" && !who.system) || (who.kind === "letter" && who.channel))
+    if (who.node)
+      return (
+        <WithNode of={who} size={size}>
+          <Avatar src={who.avatar} name={who.name} size={size} />
+        </WithNode>
+      );
   if (who.kind === "you") {
     if (who.system) return <SystemMark size={size} />;
     const d = deviceOf(who);
