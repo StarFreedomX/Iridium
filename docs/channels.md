@@ -54,7 +54,7 @@
 
 ## 撤回（kumo，2026-11-21）
 
-- 能在频道里发话的成员（人、应用、agent 一样）都能撤回频道里任何一条话（人的、agent 的、脚本的），不限时间：Satori 的 `message.delete`，`message_id` 是编号。提问和 Iridium 自己的行不能撤。
+- 能在频道里发话的成员（人、应用、agent 一样）都能撤回频道里任何一条话（人的、agent 的、脚本的），不限时间：Satori 的 `message.delete`，`message_id` 是编号。提问和事件不能撤。
 - 撤回后所有人那里都没有了：内容、表情、指向它的“有人 @ 我”标记一起去掉，搜索不到，`block.list` 里它那一块也不给（agent 自己的记录还在）；编号和出处（`ref`）留着，记录再读进来时不会重新出现。存在 `channel_recalls`（迁移 45）。
 - 频道记一行 Iridium 自己的话“X 撤回了一条消息”（`event` 是 `recall`，`seq`、`member`、`by`），不算未读、不给 agent。发 `message-deleted`。侧栏那一行的最后一句重算；引用它的消息，引用框写“#n（已撤回）”。
 - 还在 agent 队列里的副本撤下。已经给过的 agent，下次在这个频道被叫起时，频道上下文里有一行“这些编号撤回了”（`channel.context.recalled`）。只告诉 agent 用法：`ir api help message.delete`，系统提示里不提。
@@ -80,9 +80,13 @@
 - 给 agent 的频道说明里有一句怎么贴（`ir api reaction.create channel_id=… message_id=N emoji=👍`），这条命令手动审批下也不弹审批（`session.reactsOnly`）。
 - 网页：每条消息下面一排表情（表情和人数，自己贴过的是选中的样子；和菜单里的表情键、谁贴的列表同一套菜单项样式，不铺灰底，kumo，2026-12-01）；按表情是贴上或撤下自己的，按人数（或长按、右键）弹出谁贴的。消息右键菜单最下面一行是最近用过的 5 个表情（记在本浏览器，开始是一组常用的），行尾一个笑脸加号的图标是“更多”，二级菜单里是内置的常用表情表，分组（kumo，2026-11-25：原来最上面两行加一行“更多”，并成最下面一行）。
 
-## 频道里的事
+## 频道里的事（事件）
 
-成员变了，频道里记一行 Iridium 自己的话（`kind` 是 `note`），文字给只认字的应用看，消息的 `_data.event` 给页面按自己的语言说：`recall`（`seq` 被 `by` 撤回，见“撤回”）、`join`（agent 加入：`member`、`nick`、`name`）、`leave`、`rename`（`from` 旧名、`nick` 新名）、`on`（`on` 是新的唤醒；2026-11-23 前是 `recv`，`recv` 是接收集）、`on-trim`（迁移 73 去掉了不再支持的唤醒，文字写谁去掉了哪些）、`people`（`added`、`removed`、`everyone`）、`script`（`name`；`what`：`add`、`remove`、`enabled`、`disabled`，或改了的字段；改名时 `from` 旧名）、`undelivered`（`seq` 没送到 `nick`）、`stopped`（`seq` 没转交）、`silent`（`nick` 被 `seq` 叫起，回合结束时没在频道发话；回合因出错结束时 `reason` 写原因：余额不足、认证失败、请求太频繁，或错误的第一行，文字里接在“未在频道发话：”后面，kumo，2026-11-15；原因 Claude 取自它的记录，Codex、pi、dsh、agy 由驱动在回合结束时报（`agent.TurnFailed`），otae-c，2026-11-29）；`by` 是谁做的。建会话时一并配好的成员不记。这些行不进给 agent 的上下文。
+Iridium 不是频道的成员，不在频道里说话（kumo，2026-12-07）。成员变了这类事，频道里记一条事件（`kind` 是 `event`，0.2.117 前是 `note`，迁移 75 改过来）：作者是做这件事的成员（登录、`agent:<会话>`、`script:<名字>`），没人做的（定时、超时、Iridium 自己判的：没转交、没送达、无回复）作者为空。名字读的时候按作者取，`event.by` 不再写（旧行留着，只给页面显示）。文字是给只认字的看的一句（“kumo 邀请 @Mio 加入了频道”），消息的 `_data.event` 给页面按自己的语言说：`recall`（`seq` 被撤回，见“撤回”）、`join`（agent 加入：`member`、`nick`、`name`）、`leave`、`rename`（`from` 旧名、`nick` 新名）、`on`（`on` 是新的唤醒；2026-11-23 前是 `recv`，`recv` 是接收集）、`on-trim`（迁移 73 去掉了不再支持的唤醒，文字写谁去掉了哪些）、`people`（`added`、`removed`、`everyone`）、`script`（`name`；`what`：`add`、`remove`、`enabled`、`disabled`，或改了的字段；改名时 `from` 旧名）、`undelivered`（`seq` 没送到 `nick`）、`stopped`（`seq` 没转交）、`silent`（`nick` 被 `seq` 叫起，回合结束时没在频道发话；回合因出错结束时 `reason` 写原因：余额不足、认证失败、请求太频繁，或错误的第一行，文字里接在“未在频道发话：”后面，kumo，2026-11-15；原因 Claude 取自它的记录，Codex、pi、dsh、agy 由驱动在回合结束时报（`agent.TurnFailed`），otae-c，2026-11-29）。建会话时一并配好的成员不记。
+
+- 网页按 `kind` 画成居中的一行，不按作者；做的人的名字点了弹它的卡片。旧的（`note`、作者 `system`/`iridium`/空）照样读。
+- 给 agent：只有 `join`、`leave`、`rename` 三种，按顺序夹在消息里（`<event>`，`inputs.md`“事件”），不算没看的消息；别的不给。
+- Satori：Iridium 自己的客户端（网页、`ir`、agent 的 `ir`、Link 的 Iridium）收 `message-created`，`_data.kind` 是 `event`，`user` 是做的人（没有就不带）；别的应用（Bot）收不到也列不出事件，改收成员变化的 `internal` 事件（`satori.md`“事件”）。
 
 ## 叫起谁（两个以上 agent，或无 agent 的频道）
 
@@ -137,7 +141,7 @@
 
 跨频道（kumo，2026-12-06）：网页的搜索和 agent 的 `ir api internal/recall` 是同一个接口（`POST /v1/internal/recall`，网页带 `all`），结果一样。
 
-- 搜什么：调用方看得见的频道里每一种消息：人的话、agent 边做边说的和最后一句、提问、报错；不搜 Iridium 自己的行（加入、撤回这类）和撤回了的。最后一个词按前缀算，边打边搜。
+- 搜什么：调用方看得见的频道里每一种消息：人的话、agent 边做边说的和最后一句、提问、报错；不搜事件（加入、撤回这类）和撤回了的。最后一个词按前缀算，边打边搜。
 - 怎么搜：一条 SQL 走索引（`channel_fts`，按 rowid 从新到旧），频道表用 `json_each` 传进去，不按频道一个个查（`store.FindMessages`）。看得见的频道取推给网页的那份列表（hub 的 `list`），不每次重建。写入、改字、撤回、变成说话时索引随之更新，不扫全表。
 - 返回：从新到旧，`limit` 至多 50；每条带 `key`，下一页传 `before=<最后一条的 key>`。`head` 是找到的词前后的一段，被截处写“…”。
 - 实测（300 个频道、18000 条消息，`IR_SEARCH_SCALE=1 go test -run TestSearchScale ./internal/server`）：之前每个频道查一次、每个频道读一次状态，一次 0.6–5 秒；现在 2–13 毫秒。
@@ -313,7 +317,7 @@ Iridium 不做私聊（kumo，2026-12-06）：没有两个人的频道，谁的�
 
 ## 命令（原“脚本”，kumo，2026-11-17）
 
-- 每个频道的 IR（Iridium 自己，频道里本来就有的成员）挂着这个频道的命令：一个名字（同称呼的规则）、一条命令行和 `on`。命令没有自己的头像和名字（kumo，2026-11-24）：它要么不说话，说话就以 Iridium 的名义（作者 `system`，`_data.script` 记是哪个命令），网页画成 Iridium 的头像。命令由 Bot 或 `ir` 在外面建，网页上不新建，只看、改、停、删。
+- 每个频道挂着这个频道的命令：一个名字（同称呼的规则）、一条命令行和 `on`。命令没有自己的头像（kumo，2026-11-24）：说话时作者是它自己（`script:<名字>`，`_data.script` 也记着；0.2.117 前作者是 `system`，迁移 75 改过来），网页画成 Iridium 的头像。命令由 Bot 或 `ir` 在外面建，网页上不新建，只看、改、停、删。
 - 触发（`on`，一个列表，每项一种）：
   - `message {from, words}`：频道里一条消息，发话者在 `from` 里（写法同“唤醒”；不写是谁都算，agent 只算回合最后一句），并含 `words` 之一（不分大小写；不写是任何话）。脚本说的话不触发脚本。`agent:*` 是任何 agent 回合的最后一句：例如一个命令看每个 agent 的回复，`IR_TEXT` 里英文过半时打印 `@Nagi [watch] 翻译 #N`。
   - `command`：人发的 `/名字 参数`：说进频道，只交给这个脚本，不给 agent。
