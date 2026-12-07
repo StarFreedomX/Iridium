@@ -303,16 +303,17 @@ export function barRows<W extends { group: string; model?: string }>(windows: W[
 }
 
 /** The small bars of windows, one over another as barRows puts them (the phone's, a computer's row
- *  in the usage): each window's fill gliding to its new percent; faded when stale. */
-export function MiniBars({ q, windows, stale, className }: { q: AgentQuota; windows: QuotaWindow[]; stale: boolean; className?: string }) {
+ *  in the usage, the home page's capsule): each window's fill gliding to its new percent; faded
+ *  when stale. width, bar: their width and each bar's height (px), larger on the home page. */
+export function MiniBars({ q, windows, stale, className, width = 36, bar = 3 }: { q: { agent: Agent; account?: string }; windows: QuotaWindow[]; stale: boolean; className?: string; width?: number; bar?: number }) {
   return (
-    <span className={cn("flex w-9 flex-col gap-0.75 transition-opacity", stale && "opacity-50", className)}>
+    <span className={cn("flex flex-col transition-opacity", stale && "opacity-50", className)} style={{ width, gap: bar }}>
       {barRows(windows).map((row) => (
-        <span key={row.map((w) => quotaKey(q, w)).join()} className="flex gap-0.75">
+        <span key={row.map((w) => quotaKey(q, w)).join()} className="flex" style={{ gap: bar }}>
           {row.map((w) => {
             const pct = Math.round(w.percent);
             return (
-              <span key={quotaKey(q, w)} className="relative block h-0.75 min-w-0 flex-1 overflow-hidden rounded-full bg-fill-2">
+              <span key={quotaKey(q, w)} className="relative block min-w-0 flex-1 overflow-hidden rounded-full bg-fill-2" style={{ height: bar }}>
                 <span className={cn("absolute inset-y-0 left-0 w-full origin-left rounded-full transition-transform duration-(--dur-3)", quotaTone(pct)[0])} style={{ transform: `scaleX(${Math.min(100, pct) / 100})` }} />
               </span>
             );

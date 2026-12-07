@@ -1,35 +1,39 @@
 // The home page (kumo, 2026-12-07; docs/前端设计规范.md "主页"): what the pane with no channel open
 // shows, never scrolled. Its body: today's tokens large, and the last seven days drawn as one
 // smooth line the pane's width, its ends and foot fading into the paper. Under it one floating
-// capsule, a segment each with its own small picture: 进行中 (the faces at work, ringed green, or
-// amber for a confirm), 额度 (a ring a window, nested), 电脑 (a dot each, green online), 文件 (the
-// file browser), 在线 (logins online), the version (its changelog). A segment pressed opens its
-// panel (panel.tsx), 文件 the file browser's window.
+// capsule, a segment each with its own small picture: 额度 (each agent's logo and its small quota
+// bars, as on an agent member's row, all at once), 电脑 (a dot each, green online), 文件 (the file
+// browser), a terminal at this computer, 在线 (logins online), the version (its changelog). A
+// segment pressed opens its panel (panel.tsx), 文件 the file browser's window. 进行中 is not drawn
+// for now (kumo, 2026-12-07); its panel stays.
 //
 // It is never still, but moves only as it means something (kumo, 2026-12-07: 不要做那么多无意义的
 // 动向): one line, no shadows, no light running; it only breathes slowly, its colour turning
 // through soft hues (waveHue: held a while, then over to the next; never green), today's dot
 // breathing (quicker while an agent works). And it answers: opened, the line draws itself left to
 // right and the number counts up; as a turn ends the usage is asked again, the number and today's
-// point going over to the new value; the quota segment turns through its windows a few seconds
-// each; pointed at, the line shows that day's tokens.
+// point going over to the new value; pointed at, the line shows that day's tokens. The capsule
+// itself keeps still: no segment turns or changes its length (kumo, 2026-12-07).
 import { Dialog } from "@base-ui/react/dialog";
 import { useQuery } from "../api/query";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { queryClient } from "../api/client";
 import { reduced } from "../motion";
-import type { Login, Me, Release, Role, Session } from "../api/types.gen";
+import type { Agent, HomeWindow, Login, Me, Release, Role, Session } from "../api/types.gen";
 import { useApps, useManages, useUpdate } from "../data";
 import { FileWindow } from "../file-window";
 import { t, tIn, useLang, type Lang } from "../i18n";
 import { createAt } from "../places";
-import { useQuota, windowName } from "../quota";
+import { useQuota } from "../quota";
 import { openUsage } from "../route";
 import { useCarried, useList } from "../store";
 import { useRoles } from "../roles";
-import { agentName, AGENTS, cn, PHONE, tokens, useMedia } from "../ui";
+import { agentName, AGENTS, cn, Logo, PHONE, tokens, useMedia } from "../ui";
 import { usageQ } from "../usage";
 import { Face } from "../chat/channel/face";
+import { MiniBars } from "../chat/meters";
+import { mayShell, openShell, termAhead } from "../tty/open";
+import { SquareTerminal } from "lucide-react";
 import { useFun } from "../fun";
 import { useMe } from "../data";
 import { Climbers, type Walker } from "./climbers";
@@ -187,38 +191,55 @@ function Wave({ days, busy, walkers }: { days: { day: string; n: number }[]; bus
 }
 
 /** A segment of the capsule: its picture, its number, its name; pressed, what it opens. On a
- *  phone its picture and number alone, its name in its label, so the capsule fits one row. */
-function Seg({ open, pic, n, name, sub, phone }: { open: () => void; pic: React.ReactNode; n?: string; name: string; sub?: React.ReactNode; phone?: boolean }) {
-  if (phone)
+ *  phone its picture and number alone, its name in its label, so the capsule fits one row. bare:
+ *  its picture alone, its name in its label (the terminal, the version). nw: the number's width,
+ *  room to spare, so the capsule keeps its length as it changes. ahead: what it opens, fetched as
+ *  it is pointed at or pressed. */
+function Seg({ open, pic, n, nw, name, phone, bare, ahead }: { open: () => void; pic: React.ReactNode; n?: string; nw?: string; name: string; phone?: boolean; bare?: boolean; ahead?: () => void }) {
+  const num = n !== undefined && <b className={cn("text-center font-semibold tabular-nums", nw)}>{n}</b>;
+  const keys = { type: "button" as const, onClick: open, onPointerEnter: ahead, onFocus: ahead, onPointerDown: ahead, title: name };
+  const look = "g-press relative flex shrink-0 items-center rounded-full py-2 text-[13px] whitespace-nowrap outline-none hover:bg-[color-mix(in_srgb,var(--ink)_5%,transparent)] focus-visible:ring-2 focus-visible:ring-ink/20 [&+&]:before:absolute [&+&]:before:inset-y-[25%] [&+&]:before:-left-px [&+&]:before:w-px [&+&]:before:bg-edge [&+&]:before:content-['']";
+  if (phone || bare)
     return (
-      <button type="button" onClick={open} aria-label={n === undefined ? name : `${n} ${name}`} title={name} className="g-press relative flex shrink-0 items-center gap-1 rounded-full px-1.5 py-2 text-[13px] whitespace-nowrap outline-none hover:bg-[color-mix(in_srgb,var(--ink)_5%,transparent)] focus-visible:ring-2 focus-visible:ring-ink/20 [&+&]:before:absolute [&+&]:before:inset-y-[25%] [&+&]:before:-left-px [&+&]:before:w-px [&+&]:before:bg-edge [&+&]:before:content-['']">
+      <button {...keys} aria-label={n === undefined ? name : `${n} ${name}`} className={cn(look, phone ? "gap-1 px-1.5" : "gap-2.5 px-2.5")}>
         {pic}
-        {n !== undefined && <b className="font-semibold tabular-nums">{n}</b>}
+        {num}
       </button>
     );
   return (
-    <button type="button" onClick={open} className="g-press relative flex shrink-0 items-center gap-2.5 rounded-full py-2 pr-4 pl-2.5 text-[13px] whitespace-nowrap outline-none hover:bg-[color-mix(in_srgb,var(--ink)_5%,transparent)] focus-visible:ring-2 focus-visible:ring-ink/20 [&+&]:before:absolute [&+&]:before:inset-y-[25%] [&+&]:before:-left-px [&+&]:before:w-px [&+&]:before:bg-edge [&+&]:before:content-['']">
+    <button {...keys} className={cn(look, "gap-2.5 pr-4 pl-2.5")}>
       {pic}
-      {n !== undefined && <b className="font-semibold tabular-nums">{n}</b>}
+      {num}
       <span className="text-ink-3">{name}</span>
-      {sub}
     </button>
   );
 }
 
-/** One quota window's ring, drawn as far as it is used; it turns to a new value. */
-function Ring({ pct, small }: { pct: number; small?: boolean }) {
-  const r = 9, c = 2 * Math.PI * r;
+/** The quota windows read, an agent's each: its logo and its small bars (MiniBars, as on an agent
+ *  member's row, a little larger), every agent at once, no percent. A group as wide whatever its
+ *  values; none read yet: "—" as wide as one group. Of an agent's windows of one span and model,
+ *  the newest read account's alone (the home route's order). */
+function QuotaGroups({ wins, small }: { wins: HomeWindow[] | undefined; small?: boolean }) {
+  const by = new Map<Agent, HomeWindow[]>();
+  for (const w of wins ?? []) {
+    const l = by.get(w.agent) ?? [];
+    if (!l.some((x) => x.group === w.group && (x.model ?? "") === (w.model ?? ""))) l.push(w);
+    by.set(w.agent, l);
+  }
+  const agents = [...by.keys()].sort((a, b) => AGENTS.indexOf(a) - AGENTS.indexOf(b));
+  const logo = small ? 13 : 15, width = small ? 22 : 40, bar = small ? 3 : 4;
+  if (!agents.length) return <span className="text-center font-semibold text-ink-3" style={{ minWidth: logo + width + 6 }}>—</span>;
   return (
-    <svg viewBox="0 0 24 24" className={cn("-rotate-90", small ? "size-[20px]" : "size-[24px]")} aria-hidden>
-      <circle cx="12" cy="12" r={r} fill="none" stroke="var(--edge)" strokeWidth={3} />
-      <circle cx="12" cy="12" r={r} fill="none" stroke="var(--ink)" strokeWidth={3} strokeLinecap="round" strokeDasharray={`${(c * Math.max(0.5, Math.min(100, pct))) / 100} ${c}`} className="transition-[stroke-dasharray] duration-700 ease-out" />
-    </svg>
+    <span className={cn("flex items-center", small ? "gap-1.5" : "gap-3")}>
+      {agents.map((a) => (
+        <span key={a} className="flex items-center gap-1.5">
+          <Logo agent={a} size={logo} />
+          <MiniBars q={{ agent: a }} windows={by.get(a)!} stale={false} width={width} bar={bar} className="shrink-0" />
+        </span>
+      ))}
+    </span>
   );
 }
-
-/** How long each quota window is shown before the next. */
-const TURN = 4000;
 
 const FOLDER = (
   <svg viewBox="0 0 24 24" className="size-[18px] fill-none stroke-ink" strokeWidth={1.6} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
@@ -249,15 +270,9 @@ export function Home() {
   const days = (sums?.days ?? []).map((d) => ({ day: d.day, n: d.tokens }));
   const logs = useChangelog();
   const up = useUpdate().data;
-  const wins = [...(sums?.quota ?? [])].sort((a, b) => AGENTS.indexOf(a.agent) - AGENTS.indexOf(b.agent)).map((w) => ({ name: windowName(w.agent, w), pct: Math.round(w.percent) }));
-  // The quota segment turns through its windows.
-  const [turn, setTurn] = useState(0);
-  useEffect(() => {
-    if (wins.length < 2 || reduced()) return;
-    const id = setInterval(() => setTurn((n) => n + 1), TURN);
-    return () => clearInterval(id);
-  }, [wins.length]);
-  const win = wins.length ? wins[turn % wins.length]! : undefined;
+  // A shell at this computer, for one who may open it (as the file browser's key, filebrowser.tsx).
+  const host = useApps().data?.apps.find((a) => a.host);
+  const shell = !!host && mayShell(host, meNow);
   // A turn ended (fewer at work): the usage asked again, its new values gone over to.
   const busyN = running.filter((r) => r.s && r.s.status !== "waiting").length;
   const was = useRef(busyN);
@@ -300,24 +315,13 @@ export function Home() {
 
   const bar = (
     <div className={cn("flex items-center rounded-full bg-paper shadow-[0_1px_2px_rgba(0,0,0,0.04),0_12px_36px_rgba(0,0,0,0.09),0_0_0_0.5px_var(--edge)]", phone ? "no-bar max-w-full overflow-x-auto p-1" : "p-1.5")}>
-      <Seg phone={phone} open={() => show("run")} n={String(running.length)} name={t("home.running")} pic={<Faces rows={running} small={phone} />} />
-      <Seg
-        phone={phone}
-        open={() => show("quota")}
-        n={win ? `${win.pct}%` : "—"}
-        name={t("home.quota")}
-        pic={<Ring pct={win?.pct ?? 0} small={phone} />}
-        sub={
-          // As wide whichever window is shown: the capsule keeps its length as they turn.
-          <span key={win?.name} className="w-28 truncate text-[11px] text-ink-4 motion-safe:animate-[home-in_400ms_ease-out]">
-            {win?.name}
-          </span>
-        }
-      />
+      {/* 进行中 not drawn for now (kumo, 2026-12-07); its panel (show("run")) stays. */}
+      <Seg phone={phone} open={() => show("quota")} name={t("home.quota")} pic={<QuotaGroups wins={sums?.quota} small={phone} />} />
       <Seg
         phone={phone}
         open={() => show("status")}
         n={sums ? `${online}/${computers}` : "—"}
+        nw="min-w-[5ch]"
         name={t("home.stat.computers")}
         pic={
           <span className="grid grid-flow-col grid-rows-1 gap-[3px]">
@@ -328,8 +332,9 @@ export function Home() {
         }
       />
       {!shut && <Seg phone={phone} open={() => createAt({ path: "" })} name={t("home.files")} pic={FOLDER} />}
-      <Seg phone={phone} open={() => show("status")} n={sums ? String(sums.loginsOnline) : "—"} name={t("home.isOnline")} pic={<i className="mx-0.5 size-2 rounded-full bg-(--run) shadow-[0_0_0_4px_color-mix(in_srgb,var(--run)_20%,transparent)]" />} />
-      <Seg phone={phone} open={() => show("log")} name={t("home.changelog")} pic={<b className="min-w-[46px] rounded-md bg-ink px-1.5 py-0.5 text-center text-[11px] leading-4 font-semibold text-paper tabular-nums">{version || "—"}</b>} />
+      {shell && <Seg phone={phone} bare open={() => void openShell("")} ahead={termAhead} name={t("tty.new")} pic={<SquareTerminal size={18} strokeWidth={1.6} className="text-ink" aria-hidden />} />}
+      <Seg phone={phone} open={() => show("status")} n={sums ? String(sums.loginsOnline) : "—"} nw="min-w-[3ch]" name={t("home.isOnline")} pic={<i className="mx-0.5 size-2 rounded-full bg-(--run)" />} />
+      <Seg phone={phone} bare open={() => show("log")} name={t("home.changelog")} pic={<b className="min-w-[46px] rounded-md bg-ink px-1.5 py-0.5 text-center text-[11px] leading-4 font-semibold text-paper tabular-nums">{version || "—"}</b>} />
     </div>
   );
 
@@ -399,26 +404,6 @@ export function walkersOf(list: Session[], faces: Record<string, string> | undef
   by(custom, (w) => w.key).forEach(add);
   for (const x of agents) if (!own(x)) add({ key: "logo:" + x.agent, pic: "logo:" + x.agent, custom: false, agent: x.agent });
   return out;
-}
-
-/** The faces at work, overlapped: ringed green, or amber for one that waits on a confirm. */
-function Faces({ rows, small }: { rows: Running[]; small?: boolean }) {
-  const shown = rows.filter((r) => r.s).slice(0, 3);
-  // As wide as three faces however many: the capsule keeps its length as they come and go.
-  const wide = small ? "w-[42px]" : "w-[52px]";
-  if (!shown.length) return <span className={cn("flex justify-center", wide)}><i className="size-2 rounded-full bg-edge" /></span>;
-  return (
-    <span className={cn("flex", wide)}>
-      {shown.map((r, i) => {
-        const waits = !!r.need || r.s?.status === "waiting";
-        return (
-          <span key={r.s!.id} className={cn("rounded-full motion-safe:animate-[home-in_350ms_ease-out]", i > 0 && (small ? "-ml-[6px]" : "-ml-[7px]"), waits ? "shadow-[0_0_0_2px_var(--paper),0_0_0_3.5px_var(--need)]" : "shadow-[0_0_0_2px_var(--paper),0_0_0_3.5px_var(--run)]")}>
-            <Face id={r.s!.id} agent={r.s!.agent} size={small ? 18 : 22} />
-          </span>
-        );
-      })}
-    </span>
-  );
 }
 
 /** One at work: its face, its name, where and what; at the right how long, or 确认. */
