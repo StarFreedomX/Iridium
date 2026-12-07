@@ -62,7 +62,7 @@ func TestGuestRoute(t *testing.T) {
 	l.s.st.Assign(w.b, g, true)
 	var st api.GuestState
 	l.want(200, "socket", "PUT", path, api.SetGuest{Guest: true, Guilds: []int64{g, g}, Channels: []string{w.a, w.a}}, &st)
-	if len(st.Channels) != 1 || len(st.Guilds) != 1 || len(st.Warn) != 2 || st.Warn[0].Mode != "auto" || st.Warn[0].Agent != api.AgentClaude || st.Warn[0].Channel != w.a || st.Warn[0].Nick != l.s.ch.Name(w.helperA) || st.Warn[1].Channel != w.b {
+	if len(st.Channels) != 1 || len(st.Guilds) != 1 || len(st.Warn) != 3 || st.Warn[0].Mode != "auto" || st.Warn[0].Agent != api.AgentClaude || st.Warn[0].Channel != w.a || st.Warn[0].Nick != l.s.ch.Name(w.helperA) || st.Warn[1].Channel != w.a || st.Warn[2].Channel != w.b {
 		t.Fatalf("A by itself and B's group, their agents unattended (Claude's auto): %+v", st)
 	}
 	for _, bad := range [][]string{{w.helperA}, {"nosuch"}, {w.otherAgent}, {w.b}, {w.c}} {
@@ -572,8 +572,13 @@ func TestGuestLists(t *testing.T) {
 			t.Errorf("GET apps lists a computer: %+v", a)
 		}
 	}
-	if code := w.get('B', "/v1/internal/sessions/"+w.helperA, nil); code != 422 {
-		t.Errorf("A's agent's session: %d", code)
+	// A's agent: what a guest sees of it (guestView), not its record; B's not at all.
+	var seen api.SessionState
+	if code := w.get('B', "/v1/internal/sessions/"+w.helperA, &seen); code != 200 || seen.Cwd != "" || seen.Tail != nil || seen.Mode != "auto" || slices.Contains(seen.Modes, "bypassPermissions") {
+		t.Errorf("A's agent's session: %d %+v", code, seen)
+	}
+	if code := w.get('B', "/v1/internal/sessions/"+w.helperB, nil); code != 422 {
+		t.Errorf("B's agent's session: %d", code)
 	}
 	w.sat('H', "message.create", map[string]any{"channel_id": w.b, "content": "secret words"}, nil)
 	var found []api.RecallHit
@@ -616,7 +621,7 @@ func TestGuestStream(t *testing.T) {
 	w := newAccessWorld(t)
 	s := w.l.s
 	c := w.guestCaller()
-	keys := []string{"list", "session:" + w.a, "session:" + w.b, "session:" + w.helperA, "context:" + w.helperA, "reads:" + w.b, "viewers:" + w.b, "needs", "faces", "ats", "unread", "public", "session:nosuch"}
+	keys := []string{"list", "session:" + w.a, "session:" + w.b, "session:" + w.helperA, "session:" + w.helperB, "context:" + w.helperA, "reads:" + w.b, "viewers:" + w.b, "needs", "faces", "ats", "unread", "public", "session:nosuch"}
 	// Its place in A and in B (as before it lost B), and the non-guest's in B.
 	for _, ch := range []string{w.a, w.b} {
 		if code := w.sat('H', "message.create", map[string]any{"channel_id": ch, "content": "one"}, nil); code != 200 {
@@ -665,7 +670,12 @@ func TestGuestStream(t *testing.T) {
 	if len(l) != 1 || l[0].ID != w.a {
 		t.Errorf("list: %s", got["list"])
 	}
-	for _, k := range []string{"session:" + w.b, "session:" + w.helperA, "context:" + w.helperA, "reads:" + w.b, "session:nosuch"} {
+	// A's agent: what a guest sees of it (guestView), no more.
+	var agent api.SessionState
+	if err := json.Unmarshal([]byte(got["session:"+w.helperA]), &agent); err != nil || agent.ID != w.helperA || agent.Cwd != "" || len(agent.Asks) != 0 {
+		t.Errorf("session:%s: %s", w.helperA, got["session:"+w.helperA])
+	}
+	for _, k := range []string{"session:" + w.b, "session:" + w.helperB, "context:" + w.helperA, "reads:" + w.b, "session:nosuch"} {
 		if got[k] != "null" {
 			t.Errorf("%s: %s", k, got[k])
 		}
@@ -1078,8 +1088,9 @@ func TestFolderGrants(t *testing.T) {
 	if s.inChannel(c, e) != nil || slices.Contains(s.ch.People(e), "ir_web/"+w.guest) {
 		t.Fatal("one of E's people by its group, worked out: not, or written in")
 	}
-	// An agent's own session in the group: not.
-	if sees(w.helperA) || listed(w.helperA) {
+	// An agent's own session in the group: not listed, nor seen as a channel (s.seenBy); what a
+	// guest sees of an agent of A (guestView) alone.
+	if st, _ := s.ss.State(w.helperA); listed(w.helperA) || s.seenBy(c, st.Session) {
 		t.Fatal("A's agent's own session, in the group: seen")
 	}
 	// Moved out: gone; back: there.

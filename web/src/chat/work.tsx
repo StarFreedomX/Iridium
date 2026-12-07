@@ -161,8 +161,9 @@ export function WorkLine({ channel, n, session, work, did, span, may, esc }: { c
   const to = work ? work.to : span?.to;
   const running = !!work?.running;
   const steps = work?.steps ?? 0;
-  // Its steps are read from the agent's own record, and a turn is stopped: a non-guest's
-  // (docs/api.md "身份"); a guest's line only says what it did, not opened.
+  // Its steps are read from the agent's own record: a non-guest's (docs/api.md "身份"); a guest's
+  // line says what it did, not opened. Its turn is stopped by one of the channel's people (may),
+  // a guest too.
   const full = useManages();
   // Nothing to open till it has done a step: before that it only says it is being reached (kumo, 2026-11-24).
   const opens = full && from !== undefined && (steps > 0 || !!span);
@@ -365,7 +366,7 @@ export function WorkLine({ channel, n, session, work, did, span, may, esc }: { c
         {!running && !!work?.ms && <span className="ml-auto shrink-0 pl-2 text-xs text-ink-4 tabular-nums">{tookWords(work.ms)}</span>}
         {/* How long it has been at it, a second at a time (kumo, 2026-11-25). */}
         {running && !!steps && !!work?.at && <Elapsed since={work.at} />}
-        {running && may && full && <StopKey session={session} esc={esc} />}
+        {running && may && <StopKey session={session} esc={esc} />}
       </div>
       {opens && <StepList reveal={reveal} session={session} steps={all} only={only} open={open} card={card} setCard={setCard} wasOn={wasOn} clearWasOn={() => clearTimeout(wasOnTimer.current)} shut={() => toggle()} />}
     </div>

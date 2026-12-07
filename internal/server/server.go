@@ -340,8 +340,8 @@ func (s *Server) Handler(local bool) http.Handler {
 	mux.HandleFunc("GET /v1/internal/sessions/{id}/first", s.first)
 	mux.HandleFunc("GET /v1/internal/sessions/{id}/image", s.image)
 	mux.HandleFunc("POST /v1/internal/sessions/{id}/interrupt", s.stopping(s.interrupt))
-	mux.HandleFunc("POST /v1/internal/sessions/{id}/tasks/{task}/stop", s.use(s.stopTask))
-	mux.HandleFunc("POST /v1/internal/sessions/{id}/stop", s.use(s.stop))
+	mux.HandleFunc("POST /v1/internal/sessions/{id}/tasks/{task}/stop", s.steers(s.stopTask))
+	mux.HandleFunc("POST /v1/internal/sessions/{id}/stop", s.steers(s.stop))
 	mux.HandleFunc("POST /v1/internal/sessions/{id}/manual", s.use(s.askManual)) // manual.go
 	mux.HandleFunc("GET /v1/internal/sessions/{id}/manual", s.use(s.manualState))
 	// The session's agent's own commands (an app sets its menu from them).
@@ -560,6 +560,13 @@ func (s *Server) create(ctx context.Context, c caller, req api.NewSession) (stri
 	if req.Caller == "" {
 		req.Caller = c.session
 	}
+	// A guest's new channel: in a folder group given to it, in its folder (guestcan.go).
+	guest := !s.nonGuest(c)
+	if guest && !req.ForChannel {
+		if err := s.guestChannel(c, &req); err != nil {
+			return "", err
+		}
+	}
 	// Its folder as written: a place, ~, a path from the caller's own session's (places.go).
 	if err := s.where(ctx, c, &req); err != nil {
 		return "", err
@@ -567,6 +574,14 @@ func (s *Server) create(ctx context.Context, c caller, req api.NewSession) (stri
 	// As a role: its agent, model and card, where the request says nothing (roles.go).
 	if _, err := s.asRole(&req); err != nil {
 		return "", err
+	}
+	// An agent a guest starts: in a mode that asks (guestMode).
+	if guest && req.ForChannel {
+		mode, err := guestMode(req.Agent, req.Mode)
+		if err != nil {
+			return "", err
+		}
+		req.Mode = mode
 	}
 	ctx = context.WithValue(ctx, cardCaller{}, c)
 	if req.Agent == "" {
@@ -648,6 +663,11 @@ func (s *Server) get(w http.ResponseWriter, r *http.Request) {
 		s.error(w, err)
 		return
 	}
+	// An agent of a channel a guest is in: what it sees of it (guestcan.go).
+	if c := callerOf(r); !c.Host() && !s.seenBy(c, st.Session) {
+		reply(w, http.StatusOK, s.guestView(c, st))
+		return
+	}
 	reply(w, http.StatusOK, st)
 }
 
@@ -698,7 +718,8 @@ func (s *Server) sendAs(ctx context.Context, c caller, from, id string, req api.
 // in the channel. /clear replaces the session in place: the channel keeps its member and its
 // history, and the answer names the channel.
 func (s *Server) command(ctx context.Context, c caller, from, ch, to string, req api.Send) (api.SendReply, error) {
-	if err := s.checkSend(c, to); err != nil {
+	// One that may use its session; a guest of the channel, of its agent there (guestcan.go).
+	if err := s.usesAgent(c, ch, to); err != nil {
 		return api.SendReply{}, err
 	}
 	if err := s.inChannel(c, ch); err != nil {
@@ -939,6 +960,8 @@ func (s *Server) error(w http.ResponseWriter, err error) {
 		fail(w, http.StatusConflict, err.Error())
 	case errors.Is(err, context.DeadlineExceeded):
 		fail(w, http.StatusGatewayTimeout, "the agent did not answer in time")
+	case errors.Is(err, errBypassMode):
+		refuse(w, http.StatusForbidden, "bypass_mode", err.Error())
 	case access.IsDenied(err):
 		refuse(w, http.StatusForbidden, "no_permission", err.Error())
 	case errors.Is(err, session.ErrBadRequest):

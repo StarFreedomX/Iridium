@@ -112,15 +112,16 @@ export function TopRight({ id }: { id: string }) {
   const local = (useQuery(agentsQ).data ?? []).filter((a) => !a.missing).map((a) => a.agent);
   const kinds = local;
   const members = useMembers(id);
-  // Its agents' own model menus too (members.tsx MemberItems).
-  // A guest adds no agent and no one, and sets no agent's model (docs/api.md "身份"):
-  // nothing of that asked ahead, no + (hidden, not greyed).
+  // Its agents' own model menus too (members.tsx MemberItems). A guest of the channel adds
+  // agents of this Iridium and sets theirs as a member does (docs/api.md "身份"); no Bot, no
+  // Iridium linked: those not asked ahead for it.
   const full = useManages();
   const apps = useApps().data;
   const ahead = () => {
-    if (!full) return;
     prefetchRoles();
     prefetchChoices(qc, kinds, { channel: id });
+    for (const m of members?.members ?? []) if (m.session && m.agent) prefetchChoices(qc, [m.agent as Agent], HERE);
+    if (!full) return;
     // What each Iridium linked shares here, its models asked of it (InviteBody's tabs).
     for (const a of apps?.apps ?? [])
       if (a.type === "iridium" && a.far)
@@ -130,7 +131,6 @@ export function TopRight({ id }: { id: string }) {
           // kept by this device (public/sw.js), drawn at once as the tab opens.
           if (l.avatar) new Image().src = l.avatar;
         }
-    for (const m of members?.members ?? []) if (m.session && m.agent) prefetchChoices(qc, [m.agent as Agent], HERE);
   };
   // Again as a computer comes (kumo, 2026-12-01: its agents' models are asked of it the first time,
   // a while; asked once the page is idle, they are there as the + opens).
@@ -153,8 +153,8 @@ export function TopRight({ id }: { id: string }) {
   // A script's card, or a new one, out of the members' key (script.tsx): its pages in one popover.
   const [script, setScript] = useState<ScriptPage | null>(null);
   // The + open by itself on a channel just made with no agent (create.tsx), once it may be
-  // pressed (its members known).
-  const may = mayAct(members) && full;
+  // pressed (its members known). A guest too, of a channel it is in.
+  const may = mayAct(members);
   const [adding, setAdding] = useState(false);
   // In the phone's layout no + of its own (kumo + Neon, 2026-11-26): the members' list has it at
   // its first row's end, pushing 邀请 as its next page; opened by itself, the list opens on it.
@@ -248,12 +248,12 @@ export function TopRight({ id }: { id: string }) {
  *  each pressed its card (script), and 新建脚本; who is looking under the agents; then 邀请. */
 function MemberList({ id, intend, viewers, ask, script, inviteFirst, done }: { id: string; intend: () => void; viewers: Viewer[]; ask: (a: Ask) => void; script: (p: ScriptPage) => void; inviteFirst?: boolean; done: () => void }) {
   const list = useList();
-  // A guest: the members to see and @, nothing to change, no scripts (docs/api.md "身份").
+  // A guest: its agents as a member has them; no record, no scripts (docs/api.md "身份").
   const full = useManages();
   const scripts = useScripts(id) ?? [];
   const members = useMembers(id);
   const speaks = mayAct(members);
-  const may = speaks && full;
+  const may = speaks;
   const agents = (members?.members ?? []).filter((m) => m.session);
   const { groups } = useAppGroups(members);
   // What the channel's page lends: its composer's @, its way to a session's record.
@@ -401,6 +401,9 @@ function InviteBody({ id, done }: { id: string; done: () => void }) {
   const set = (ms: ChannelMembers) => void qc.setQueryData<ChannelMembers>(["members", id], ms);
   const run = (f: () => Promise<ChannelMembers>) => void f().then(set, (e) => toast(memberError(e), { error: true }));
   const people = peopleOf(members);
+  // A guest adds this Iridium's agents alone: no Bot, no session there is, no Iridium linked
+  // (docs/api.md "身份").
+  const full = useManages();
   // No computers: they are not invited (the owner, 2026-11-14).
   const apps = (d?.apps ?? []).filter((a) => !isComputer(a));
   const ids = apps.map((a) => a.id);
@@ -456,7 +459,7 @@ function InviteBody({ id, done }: { id: string; done: () => void }) {
       wake={wake}
       setWake={setWake}
       done={done}
-      tabs={[
+      tabs={!full ? [] : [
         ...(bots.length > 0
           ? [
               {
@@ -487,8 +490,7 @@ function InviteBody({ id, done }: { id: string; done: () => void }) {
 export default function ChannelMenu({ id, from = 0, face }: { id: string; from?: number; face?: boolean }) {
   useLang();
   const members = useMembers(id);
-  const full = useManages();
-  const may = mayAct(members) && full;
+  const may = mayAct(members);
   if (!may || !face) return null;
   return (
     <Menu.Item onClick={() => requestAnimationFrame(() => openEdit({ channel: id }))} style={{ "--i": from } as CSSProperties} className={ITEM}>

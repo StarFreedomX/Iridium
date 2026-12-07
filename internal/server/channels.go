@@ -52,22 +52,23 @@ func (s *Server) homeOf(id string) string {
 func (s *Server) channelRoutes(mux *http.ServeMux) {
 	s.scriptRoutes(mux)
 	mux.HandleFunc("GET /v1/internal/channels/{id}/members", s.membersGet)
-	mux.HandleFunc("POST /v1/internal/channels/{id}/members", s.nonGuestOr(s.launching, s.memberAdd))
-	mux.HandleFunc("PATCH /v1/internal/channels/{id}/members/{member}", s.nonGuestOr(s.itself("member"), s.memberPatch))
-	mux.HandleFunc("DELETE /v1/internal/channels/{id}/members/{member}", s.nonGuestOnly(s.memberRemove))
-	mux.HandleFunc("POST /v1/internal/channels/{id}/archived/{member}", s.nonGuestOnly(s.memberRestore))
+	// A guest acting in the channel as a member: its agents (guestcan.go).
+	mux.HandleFunc("POST /v1/internal/channels/{id}/members", s.nonGuestOr(s.guestHereOr(s.launching), s.memberAdd))
+	mux.HandleFunc("PATCH /v1/internal/channels/{id}/members/{member}", s.nonGuestOr(s.guestHereOr(s.itself("member")), s.memberPatch))
+	mux.HandleFunc("DELETE /v1/internal/channels/{id}/members/{member}", s.nonGuestOr(s.guestHere, s.memberRemove))
+	mux.HandleFunc("POST /v1/internal/channels/{id}/archived/{member}", s.nonGuestOr(s.guestHere, s.memberRestore))
 	mux.HandleFunc("PUT /v1/internal/channels/{id}/people", s.nonGuestOnly(s.peoplePut))
 	mux.HandleFunc("GET /v1/internal/channels/{id}/avatar", s.avatarGet)
-	mux.HandleFunc("PUT /v1/internal/channels/{id}/avatar", s.nonGuestOnly(s.avatarPut))
-	mux.HandleFunc("DELETE /v1/internal/channels/{id}/avatar", s.nonGuestOnly(s.avatarPut))
+	mux.HandleFunc("PUT /v1/internal/channels/{id}/avatar", s.nonGuestOr(s.guestHere, s.avatarPut))
+	mux.HandleFunc("DELETE /v1/internal/channels/{id}/avatar", s.nonGuestOr(s.guestHere, s.avatarPut))
 	mux.HandleFunc("GET /v1/internal/channels/{id}/reads", s.readsGet)
 	mux.HandleFunc("POST /v1/internal/channels/{id}/read", s.readPost)
 	mux.HandleFunc("POST /v1/internal/reads", s.readsPost)
 	mux.HandleFunc("GET /v1/internal/unread", s.unreadGet)
 	mux.HandleFunc("POST /v1/internal/channels/{id}/continue", s.goOn)
 	mux.HandleFunc("GET /v1/internal/ats", s.atsGet)
-	mux.HandleFunc("GET /v1/internal/agents/{agent}/choices", s.nonGuestOnly(s.agentChoices))
-	mux.HandleFunc("GET /v1/internal/sessions/{id}/injections", s.use(s.injections))
+	mux.HandleFunc("GET /v1/internal/agents/{agent}/choices", s.nonGuestOr(s.webGuest, s.agentChoices))
+	mux.HandleFunc("GET /v1/internal/sessions/{id}/injections", s.steers(s.injections))
 	s.profileRoutes(mux)
 }
 
@@ -323,10 +324,17 @@ func (s *Server) memberAdd(w http.ResponseWriter, r *http.Request) {
 		s.memberFault(w, err)
 		return
 	}
-	// A guest: only its turn's agent, a new one into the channel it works for (guest.go), here.
-	if !s.nonGuest(c) && (req.Session != "" || req.Cwd != "" || req.Node != "" || !s.launchIn(c, ch)) {
-		s.error(w, errGuest)
-		return
+	// A guest acting in the channel (guestcan.go), or an app's agent into the channel it works
+	// for (launchIn): a new agent of this node, in the channel's folder.
+	if !s.nonGuest(c) {
+		if !s.guestActs(c, ch) && !s.launchIn(c, ch) {
+			s.error(w, errGuest)
+			return
+		}
+		if err := guestMember(req); err != nil {
+			s.error(w, err)
+			return
+		}
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 60*time.Second)
 	defer cancel()
@@ -385,7 +393,7 @@ func (s *Server) addAgent(ctx context.Context, c caller, ch string, st *api.Sess
 			return "", err
 		}
 		id = full
-		if _, err := s.using(c, id); err != nil {
+		if err := s.usesAgent(c, ch, id); err != nil {
 			return "", err
 		}
 		if s.ch.In(ch, id) {
@@ -610,7 +618,8 @@ func (s *Server) createChannel(ctx context.Context, c caller, req api.NewSession
 // createChannelAs is createChannel under the id given; made: the channel is there, whatever
 // came of setting it up.
 func (s *Server) createChannelAs(ctx context.Context, c caller, req api.NewSession, id string) (made bool, err error) {
-	if err := s.needNonGuest(c); err != nil {
+	// A guest: in a folder group given to it, in its folder (guestcan.go).
+	if err := s.guestUnder(c, &req); err != nil {
 		return false, err
 	}
 	setup := api.ChannelSetup{}
@@ -1209,13 +1218,18 @@ func (s *Server) memberPatch(w http.ResponseWriter, r *http.Request) {
 		defer s.toldNow(c.session, member, "nick")
 	} else if p.Nick != nil {
 		if id, ok := store.SessionOfMember(member); ok {
-			if _, err := s.using(c, id); err != nil {
+			if err := s.usesAgent(c, ch, id); err != nil {
 				s.error(w, err)
 				return
 			}
 		}
 	}
 	was, _ := s.memberRow(ch, member)
+	// A guest: an agent's nick and wake-up alone; the people stay as they are.
+	if _, agent := store.SessionOfMember(member); !s.nonGuest(c) && !agent {
+		s.error(w, errGuest)
+		return
+	}
 	if p.On != nil && was.Agent() {
 		if err := s.ring(ch, was.Member, *p.On); err != nil {
 			s.memberFault(w, err)
@@ -1559,8 +1573,13 @@ func (s *Server) memberRemove(w http.ResponseWriter, r *http.Request) {
 	// its folder a moment, then gone).
 	if r.URL.Query().Get("archive") == "1" {
 		id, _ := store.SessionOfMember(member)
-		if _, err := s.using(c, id); err != nil {
+		if err := s.usesAgent(c, ch, id); err != nil {
 			s.error(w, err)
+			return
+		}
+		// A guest archives an agent started for this channel and in no other.
+		if !s.nonGuest(c) && !c.byAgent() && (s.homeOf(id) != ch) {
+			forbid(w, errors.New("a guest archives only an agent started for this channel and in no other; without archive it is only taken out"))
 			return
 		}
 		if _, far := s.farOf(id); !far { // another Iridium's: done with once in no channel (farLeft)
@@ -1606,7 +1625,12 @@ func (s *Server) injections(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	out := []api.Injection{}
+	c := callerOf(r)
 	for _, in := range rows {
+		// A guest: what it was given in the channels the guest acts in (guestcan.go).
+		if !s.nonGuest(c) && c.session != r.PathValue("id") && !s.guestActs(c, in.Channel) {
+			continue
+		}
 		out = append(out, api.Injection{ID: in.ID, Channel: in.Channel, Seq: in.Seq, Input: in.Input, At: in.At, Record: json.RawMessage(in.Record)})
 	}
 	reply(w, http.StatusOK, out)
@@ -1819,7 +1843,7 @@ func (s *Server) memberRestore(w http.ResponseWriter, r *http.Request) {
 		refuse(w, http.StatusUnprocessableEntity, "no_such_member", "not an agent this channel archived")
 		return
 	}
-	if _, err := s.using(c, id); err != nil {
+	if err := s.usesAgent(c, ch, id); err != nil {
 		s.error(w, err)
 		return
 	}

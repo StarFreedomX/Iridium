@@ -56,11 +56,11 @@ type accessRow struct {
 
 var accessTable = map[string]accessRow{
 	// Satori.
-	"POST channel.create":         {who: "HT", body: `{"_data":{"cwd":"$WORK"}}`},
+	"POST channel.create":         {who: "HT", body: `{"_data":{"cwd":"$WORK"}}`}, // a guest: in a folder group given to it alone (TestGuestMakesChannelInGroup)
 	"POST channel.list":           {who: "HTBAP"},
 	"POST channel.get":            {who: "HTBAP", body: `{"channel_id":"$CH"}`},
-	"POST channel.update":         {who: "HT", body: `{"channel_id":"$CH","data":{"name":"x"}}`}, // A, a guest's: none; one of a non-guest's turn any it sees (TestAgentManagesWhatItSees)
-	"POST channel.delete":         {who: "HT", body: `{"channel_id":"$DEL"}`},                    // as channel.update
+	"POST channel.update":         {who: "HTBA", body: `{"channel_id":"$CH","data":{"name":"x"}}`}, // a guest's agent: one it is in; one of a non-guest's turn any it sees (TestAgentManagesWhatItSees)
+	"POST channel.delete":         {who: "HT", body: `{"channel_id":"$DEL"}`},                      // a guest: where none but guests are (A has the host: TestGuestArchivesItsChannel)
 	"POST guild.list":             {who: "HTBAP"},
 	"POST guild.get":              {who: "HTBAP", body: `{"guild_id":"loose"}`},
 	"POST guild.member.list":      {who: "HTBAP", body: `{"_data":{"channel_id":"$CH"}}`},
@@ -85,15 +85,15 @@ var accessTable = map[string]accessRow{
 
 	// Channels.
 	"GET internal/channels/{id}/members":             {who: "HTBAP"},
-	"POST internal/channels/{id}/members":            {who: "HT", body: `{"session":"$OTHER"}`}, // as channel.update: an agent of a non-guest's turn joins any it sees
-	"PATCH internal/channels/{id}/members/{member}":  {who: "HTA", body: `{"nick":"renamed"}`},  // an agent: itself
-	"DELETE internal/channels/{id}/members/{member}": {who: "HT"},
-	"POST internal/channels/{id}/archived/{member}":  {who: "HT"},
+	"POST internal/channels/{id}/members":            {who: "HTBA", body: `{"agent":"claude"}`}, // a guest: a new agent in the channel's folder (TestGuestAddsAndRemovesAgent)
+	"PATCH internal/channels/{id}/members/{member}":  {who: "HTBA", body: `{"nick":"renamed"}`}, // a guest: an agent's
+	"DELETE internal/channels/{id}/members/{member}": {who: "HTBA"},                             // none there: a 422 of its own
+	"POST internal/channels/{id}/archived/{member}":  {who: "HTB"},                              // none archived: a 422 of its own; an agent's ir brings none back
 	"PUT internal/channels/{id}/people":              {who: "HT", body: `{"people":["*"]}`},
 	"GET internal/link/sessions":                     {who: ""},                               // another Iridium's own TOKEN only
 	"GET internal/channels/{id}/avatar":              {who: "HTBAP", nf: true, agents: "BAP"}, // an agent of A: its face
-	"PUT internal/channels/{id}/avatar":              {who: "HT"},
-	"DELETE internal/channels/{id}/avatar":           {who: "HT"},
+	"PUT internal/channels/{id}/avatar":              {who: "HTBA"},
+	"DELETE internal/channels/{id}/avatar":           {who: "HTBA"},
 	"GET internal/channels/{id}/reads":               {who: "HTBAP"},
 	"POST internal/channels/{id}/read":               {who: "HTBP", body: `{"seq":1}`},
 	"POST internal/channels/{id}/continue":           {who: "HTBP", body: `{"seq":1}`},
@@ -101,14 +101,14 @@ var accessTable = map[string]accessRow{
 	"GET internal/unread":                            {who: "HTBAP"},
 	"POST internal/reads":                            {who: "HTBP"},
 	"GET internal/channels/{id}/profile":             {who: "HTBAP"},
-	"PATCH internal/channels/{id}":                   {who: "HT", body: `{"intro":"x"}`},
-	"GET internal/channels/{id}/scripts":             {who: "HT"},
+	"PATCH internal/channels/{id}":                   {who: "HTBA", body: `{"intro":"x"}`},
+	"GET internal/channels/{id}/scripts":             {who: "HTBA"},
 	"POST internal/channels/{id}/scripts":            {who: "HT", body: `{"name":"","run":""}`},
 	"PATCH internal/channels/{id}/scripts/{name}":    {who: "HT"},
 	"DELETE internal/channels/{id}/scripts/{name}":   {who: "HT"},
-	"GET internal/channels/{id}/scripts/{name}/runs": {who: "HT"},
+	"GET internal/channels/{id}/scripts/{name}/runs": {who: "HTBA"},
 	"POST internal/channels/{id}/scripts/{name}/run": {who: "HT"},
-	"GET internal/agents/{agent}/choices":            {who: "HT"},
+	"GET internal/agents/{agent}/choices":            {who: "HTBA"},
 	"GET internal/agents":                            {who: "HTBAP"},
 	"GET internal/members/{who}":                     {who: "HTBAP"},
 	"PATCH internal/members/{who}":                   {who: "HTA", body: `{"intro":"x"}`}, // an agent: itself
@@ -121,44 +121,44 @@ var accessTable = map[string]accessRow{
 	"GET internal/favorites":                         {who: "HTBAP"},
 	"PUT internal/favorites":                         {who: "HTBAP", body: `{"channels":[]}`},
 	"PATCH internal/favorites":                       {who: "HTBAP", body: `{}`},
-	"GET internal/roles":                             {who: "HT"},
+	"GET internal/roles":                             {who: "HTBA"},
 	"POST internal/roles":                            {who: "HT"},
 	"PATCH internal/roles/{id}":                      {who: "HT", nf: true},
 	"DELETE internal/roles/{id}":                     {who: "HT", nf: true},
 	"GET internal/roles/{id}/avatar":                 {who: "HTBAP", nf: true},
-	"GET internal/personas":                          {who: "HT"},
+	"GET internal/personas":                          {who: "HTBA"},
 	"PATCH internal/guilds/{id}":                     {who: "HT", skip: true}, // not there without folder discovery (tests): manages() refuses the rest
 	"GET internal/guilds/{id}/voice":                 {who: "HT", skip: true}, // no folder group here to see
 	"GET internal/guilds/{id}/voice/members":         {who: "HT", skip: true},
 
 	// Sessions, by a channel's id: a guest reads the channel it enters and adds a file.
 	"GET internal/sessions":                           {who: "HTBAP"},
-	"GET internal/sessions/{id}":                      {who: "HTBAP"},
+	"GET internal/sessions/{id}":                      {who: "HTBAP", agents: "BA"}, // an agent of A: what a guest sees of it (guestView)
 	"GET internal/sessions/{id}/first":                {who: "HTBAP"},
 	"GET internal/sessions/{id}/image":                {who: "HTBAP"},
 	"GET internal/sessions/{id}/commands":             {who: "HTBAP"},
-	"GET internal/sessions/{id}/injections":           {who: "HT"},
+	"GET internal/sessions/{id}/injections":           {who: "HTBA", agents: "BA"},
 	"GET internal/sessions/{id}/manual":               {who: "HT", skip: true}, // no manual ask to see here
 	"POST internal/sessions/{id}/manual":              {who: ""},
 	"POST internal/sessions/{id}/confirm":             {who: ""},
 	"POST internal/sessions/{id}/approval":            {who: ""}, // deprecated alias of …/confirm
 	"GET internal/approvals":                          {who: "HTB"},
-	"GET internal/sessions/{id}/presets":              {who: "HT"},
+	"GET internal/sessions/{id}/presets":              {who: "HTBA", agents: "BA"},
 	"GET internal/sessions/{id}/rules":                {who: "HT"},
 	"DELETE internal/sessions/{id}/rules":             {who: "HT"},
-	"PATCH internal/sessions/{id}":                    {who: "HT", body: `{"archived":false}`},
-	"POST internal/sessions/{id}/interrupt":           {who: "HT"},
-	"POST internal/sessions/{id}/tasks/{task}/stop":   {who: "HT", skip: true}, // the agent's own 500 for a task not there
-	"POST internal/sessions/{id}/stop":                {who: "HT", skip: true}, // stops C's agent: the next one's 500, no process
-	"PUT internal/sessions/{id}/model":                {who: "HT", body: `{"model":"x"}`},
-	"PUT internal/sessions/{id}/mode":                 {who: "HT", body: `{"mode":"x"}`},
-	"PUT internal/sessions/{id}/effort":               {who: "HT", body: `{"effort":"x"}`},
-	"PUT internal/sessions/{id}/ultracode":            {who: "HT"},
-	"PUT internal/sessions/{id}/preset":               {who: "HT"},
+	"PATCH internal/sessions/{id}":                    {who: "HT", agents: "BA"}, // a channel's is channel.update; a guest, an agent's name alone (TestGuestAgentSettings)
+	"POST internal/sessions/{id}/interrupt":           {who: "HT", agents: "BA"},
+	"POST internal/sessions/{id}/tasks/{task}/stop":   {who: "HTBA", skip: true}, // the agent's own 500 for a task not there
+	"POST internal/sessions/{id}/stop":                {who: "HTBA", skip: true}, // stops C's agent: the next one's 500, no process
+	"PUT internal/sessions/{id}/model":                {who: "HT", body: `{"model":"x"}`, agents: "BA"},
+	"PUT internal/sessions/{id}/mode":                 {who: "HT", body: `{"mode":"x"}`, agents: "BA"}, // of a channel, no such session: its agents'; a guest none that asks nobody (TestGuestAgentSettings)
+	"PUT internal/sessions/{id}/effort":               {who: "HT", body: `{"effort":"x"}`, agents: "BA"},
+	"PUT internal/sessions/{id}/ultracode":            {who: "HT", agents: "BA"},
+	"PUT internal/sessions/{id}/preset":               {who: "HT", agents: "BA"},
 	"PUT internal/sessions/{id}/attach/{place}":       {who: ""}, // an app's alone, and every app is a guest (sessionRoute): no one
 	"DELETE internal/sessions/{id}/attach/{place}":    {who: ""},
-	"POST internal/sessions/{id}/queue/{input}/steer": {who: "HT"},
-	"POST internal/sessions/{id}/continue":            {who: "HT"},
+	"POST internal/sessions/{id}/queue/{input}/steer": {who: "HT", agents: "BA"},
+	"POST internal/sessions/{id}/continue":            {who: "HT", agents: "BA"},
 	"POST internal/sessions/{id}/shell":               {who: "HT", body: `{"line":"true"}`},
 	"GET internal/sessions/{id}/files/{ref}":          {who: "HTBAP"},
 	"GET internal/sessions/{id}/files/{ref}/thumb":    {who: "HTBAP"},
@@ -240,7 +240,7 @@ var accessTable = map[string]accessRow{
 	"POST internal/quota/refresh":                     {who: "HT", body: `{"agent":"pi"}`},
 	"POST internal/usage/reassign":                    {who: "HT", body: `{"from":["gone"],"to":"$KUMO"}`},
 	"GET internal/quota":                              {who: "HT"},
-	"GET internal/sessions/{id}/quota":                {who: "HT", nf: true},
+	"GET internal/sessions/{id}/quota":                {who: "HTBA", nf: true, agents: "BA"},
 	"POST internal/invites":                           {who: "HT"}, // a new login; {login} its own: every login in person (TestIssueOwnLink)
 	"GET internal/needs":                              {who: "HTBP"},
 	"GET internal/needs/{id}":                         {who: "HTA"},
@@ -304,6 +304,7 @@ type accessWorld struct {
 	l                   *live
 	a, b, c             string // channels: A (B's), B (a guest's), C (the non-guest callers')
 	helperA, helperB    string // an agent of A, of B
+	helperA2            string // another agent of A: what A, the guest's agent, asks of
 	helperC, otherAgent string
 	delH, delT          string // channels the non-guest callers archive (channel.delete)
 	kumo, guest         string // a login not a guest, the guest
@@ -320,7 +321,18 @@ func newAccessWorld(t *testing.T) *accessWorld { return newAccessWorldAs(t, fals
 // with folders given A's folder group, A and its agent in it, B and its in another, and A's people
 // not naming it (it speaks there as given the group: worked out, not written in).
 func newAccessWorldAs(t *testing.T, folders bool) *accessWorld {
-	l := startWith(t, func(s *Server, _ config.Config, _ string) { s.Remote = &remote.Hub{}; s.WatchMachines() })
+	return newAccessWorldWith(t, folders, nil)
+}
+
+// newAccessWorldWith is newAccessWorldAs, ready run on the server before it serves.
+func newAccessWorldWith(t *testing.T, folders bool, ready func(*Server, config.Config)) *accessWorld {
+	l := startWith(t, func(s *Server, cfg config.Config, _ string) {
+		s.Remote = &remote.Hub{}
+		s.WatchMachines()
+		if ready != nil {
+			ready(s, cfg)
+		}
+	})
 	w := &accessWorld{l: l, meta: map[string]http.Header{}}
 	own := func() (string, string) {
 		ch := l.create(200, "socket", api.NewSession{Cwd: l.work})
@@ -338,6 +350,13 @@ func newAccessWorldAs(t *testing.T, folders bool) *accessWorld {
 		return ch, agent
 	}
 	w.a, w.helperA = own()
+	var ms api.ChannelMembers
+	l.want(200, "socket", "POST", "/v1/internal/channels/"+w.a+"/members", api.NewMember{Agent: api.AgentClaude, Nick: "second"}, &ms)
+	for _, m := range ms.Members {
+		if m.Session != "" && m.Session != w.helperA {
+			w.helperA2 = m.Session
+		}
+	}
 	w.b, w.helperB = own()
 	w.c, w.helperC = own()
 	w.delH = l.create(200, "socket", api.NewSession{Cwd: l.work})
@@ -366,7 +385,7 @@ func newAccessWorldAs(t *testing.T, folders bool) *accessWorld {
 			at       *int64
 			path     string
 			sessions []string
-		}{{&w.groupA, l.work + "/ga", []string{w.a, w.helperA}}, {&w.groupB, l.work + "/gb", []string{w.b, w.helperB}}} {
+		}{{&w.groupA, l.work + "/ga", []string{w.a, w.helperA, w.helperA2}}, {&w.groupB, l.work + "/gb", []string{w.b, w.helperB}}} {
 			id, err := l.s.st.CreateWorkspace(filepath.Base(g.path), g.path)
 			if err != nil {
 				t.Fatal(err)
@@ -522,13 +541,18 @@ func (w *accessWorld) targets(k byte, p string, r accessRow) []target {
 	out := []target{{id: w.a, ch: w.a, agent: w.helperA, name: "A"}}
 	if strings.Contains(p, "{id}") && (session || strings.HasPrefix(p, "internal/channels/")) || strings.Contains(r.body, "$CH") || strings.Contains(r.body, "$AGENT") || r.body == "multipart" {
 		out = append(out, target{id: w.b, ch: w.b, agent: w.helperB, name: "B"})
-		if session && k != 'A' {
+		if session && k != 'A' && r.agents == "" {
 			out = append(out, target{id: w.helperA, ch: w.a, agent: w.helperA, name: "A's agent"})
 		}
 	}
 	if r.agents != "" {
-		out = append(out, target{id: w.helperA, ch: w.a, agent: w.helperA, name: "A's agent", agentOK: strings.IndexByte(r.agents, k) >= 0},
-			target{id: w.helperB, ch: w.b, agent: w.helperB, name: "B's agent"})
+		// Of a session's route, A asks of A's other agent: the first is its own session.
+		agent := w.helperA
+		if session && k == 'A' {
+			agent = w.helperA2
+		}
+		out = append(out, target{id: agent, ch: w.a, agent: agent, name: "A's agent", agentOK: strings.IndexByte(r.agents, k) >= 0})
+		out = append(out, target{id: w.helperB, ch: w.b, agent: w.helperB, name: "B's agent"})
 	}
 	return out
 }
@@ -553,8 +577,8 @@ func (w *accessWorld) fill(k byte, method, p string, t target, r accessRow) stri
 			if strings.HasPrefix(p, "internal/github/") {
 				return "local"
 			}
-			if strings.Contains("HT", string(k)) && method != "PATCH" {
-				return "agent:nobody" // not to take C's agent out
+			if strings.Contains("HT", string(k)) && method != "PATCH" || method == "DELETE" {
+				return "agent:nobody" // not to take C's agent, or A's, out
 			}
 			return "agent:" + t.agent
 		case "{who}":

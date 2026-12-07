@@ -16,6 +16,7 @@ import { AgentCard } from "../src/chat/channel/members";
 import { memberMenu } from "../src/chat/channel/menu";
 import { TopRight } from "../src/chat/channel/top";
 import { WorkLine } from "../src/chat/work";
+import { useMode } from "../src/chat/meters";
 import { ConfirmCard } from "../src/confirms";
 import { t } from "../src/i18n";
 import { LoginDetail, ManagePage, NewInvite } from "../src/manage";
@@ -233,20 +234,51 @@ const listOf = (items: { label: string }[]) => {
 };
 const ENTRIES = (full: boolean): Entry[] => [
   { name: "a row's and ⋯'s 归档", draw: () => listOf(sessionActions(LIST[1]!, () => {}, full)), present: has(t("menu.archive")) },
-  { name: "a row's and ⋯'s 置顶", draw: () => listOf(sessionActions(LIST[1]!, () => {}, full)), present: has(t("menu.pin")) },
-  { name: "a row's and ⋯'s 重命名", draw: () => listOf(sessionActions(LIST[1]!, () => {}, full)), present: has(t("menu.rename")) },
-  { name: "a row's colour tags", draw: () => listOf(sessionTags(LIST[1]!, full) ? [{ label: "tags" }] : []), present: has("tags") },
-  { name: "an agent's menu beyond 提及", draw: () => listOf(memberMenu({ may: full, call: true, models: 2, modes: 2, busy: true, session: true }).map((x) => ({ label: x.key }))), present: has("model") },
-  { name: "the sidebar's groups and their +", draw: () => sidebar(full), present: label(t("nav.newHere", { ws: "proj" })) },
-  { name: "the channel's 邀请 key", draw: () => draw(<TopRight id="c1" />), present: label(t("channel.invite")) },
+  { name: "an agent's menu's 编辑资料", draw: () => listOf(memberMenu({ may: true, full, call: true, models: 2, modes: 2, busy: true, session: true }).map((x) => ({ label: x.key }))), present: has("edit") },
   { name: "an agent card's 编辑资料", draw: () => draw(<AgentCard channel="c1" a={agent} may done={() => {}} />), present: has(t("profile.edit")) },
-  { name: "the channel card's 编辑资料", draw: () => draw(<ChannelCard id="c1" agent={"" as never} done={() => {}} />), present: has(t("profile.edit")) },
-  { name: "a running work line's stop key", draw: () => draw(<WorkLine channel="c1" n={1} session="a1" work={{ steps: 2, running: true, tool: "Bash", from: 1 }} may />), present: (el) => el.querySelectorAll("button").length > 1 },
   { name: "a plan's approve key", draw: () => draw(<Asks session="a1" asks={[plan]} cwd="/w" />), present: has(t("ask.approve")) },
   { name: "设置's 公网访问 (read only)", draw: () => draw(<SettingsPage theme="auto" setTheme={() => {}} />), present: has(t("public.title")) },
   { name: "管理 › Iridium's agents (asked for by their address)", draw: () => (queryClient.setQueryData(["agents"], [{ agent: "claude", modes: [] }]), draw(<Dialog.Root open><ManagePage tab="agents" /></Dialog.Root>)), present: has(t("manage.agents")) },
   { name: "a login's 访客模式 and removal in 管理", draw: () => draw(<LoginDetail l={{ app: "ir_web", id: "m1", name: "mika", online: false, usedToday: 0, guest: true }} />), present: (el) => !!toggle(el) },
 ];
+
+// What a guest of a channel does as a member (kumo, 2026-12-07; docs/api.md "身份"): there for it
+// as for one not a guest.
+const MEMBER_ENTRIES = (full: boolean): Entry[] => [
+  { name: "a row's and ⋯'s 置顶", draw: () => listOf(sessionActions(LIST[1]!, () => {}, full)), present: has(t("menu.pin")) },
+  { name: "a row's and ⋯'s 重命名", draw: () => listOf(sessionActions(LIST[1]!, () => {}, full)), present: has(t("menu.rename")) },
+  { name: "a row's colour tags", draw: () => listOf(sessionTags(LIST[1]!, full) ? [{ label: "tags" }] : []), present: has("tags") },
+  { name: "an agent's menu: model, stop, 移出", draw: () => listOf(memberMenu({ may: true, full, call: true, models: 2, modes: 2, busy: true, session: true }).map((x) => ({ label: x.key }))), present: (el) => ["model", "stop", "remove"].every((k) => has(k)(el)) },
+  { name: "the sidebar's group's +", draw: () => sidebar(full), present: label(t("nav.newHere", { ws: "proj" })) },
+  { name: "the channel's 邀请 key", draw: () => draw(<TopRight id="c1" />), present: label(t("channel.invite")) },
+  { name: "the channel card's 编辑资料", draw: () => draw(<ChannelCard id="c1" agent={"" as never} done={() => {}} />), present: has(t("profile.edit")) },
+  { name: "a running work line's stop key", draw: () => draw(<WorkLine channel="c1" n={1} session="a1" work={{ steps: 2, running: true, tool: "Bash", from: 1 }} may />), present: (el) => el.querySelectorAll("button").length > 1 },
+];
+
+describe("a guest of a channel acts there as a member", () => {
+  beforeEach(() => queryClient.setQueryData(["members", "c1"], { channel: "c1", multi: false, members: [], joined: true }));
+  for (const full of [false, true])
+    for (const e of MEMBER_ENTRIES(full))
+      test(`${full ? "not a guest" : "guest"}: ${e.name}`, async () => {
+        as(full ? FULL : GUEST);
+        expect(e.present(await e.draw())).toBe(true);
+      });
+  // Its mode menu: no mode that asks nobody, unless the agent is in one already.
+  const MODES = ["manual", "plan", "auto", "dontAsk", "bypassPermissions"];
+  const Modes = ({ mode }: { mode: string }) => {
+    const m = useMode({ id: "a1", agent: "claude", modes: MODES, mode } as unknown as Parameters<typeof useMode>[0]);
+    return <span>{m.modes.map((x) => x.id).join("|")}</span>;
+  };
+  for (const [me, mode, want] of [
+    [GUEST, "auto", "manual|plan|auto"],
+    [GUEST, "bypassPermissions", "manual|plan|auto|bypassPermissions"],
+    [FULL, "auto", MODES.join("|")],
+  ] as const)
+    test(`${me.guest ? "guest" : "not a guest"}, in ${mode}: ${want}`, async () => {
+      as(me);
+      expect((await draw(<Modes mode={mode} />)).textContent).toBe(want);
+    });
+});
 
 describe("a guest's page: what it may not do is not there", () => {
   beforeEach(() => queryClient.setQueryData(["members", "c1"], { channel: "c1", multi: false, members: [], joined: true }));
@@ -271,8 +303,9 @@ describe("a guest's page: what it may not do is not there", () => {
     expect(el.querySelector('[data-flip="f:w1/sub"]')?.textContent).toContain("sub");
     const rows = [...el.querySelectorAll('[role="treeitem"]')].map((r) => r.textContent ?? "");
     expect(rows.some((r) => r.includes("Alpha")) && rows.some((r) => r.includes("Beta"))).toBe(true);
-    expect(el.querySelector(`[aria-label="${t("nav.newHere", { ws: "kumo OC" })}"]`)).toBeNull();
-    expect(el.querySelector(`[aria-label="${t("nav.newHere", { ws: "sub" })}"]`)).toBeNull();
+    // A channel made in it, or in its folder (kumo, 2026-12-07).
+    expect(el.querySelector(`[aria-label="${t("nav.newHere", { ws: "kumo OC" })}"]`)).not.toBeNull();
+    expect(el.querySelector(`[aria-label="${t("nav.newHere", { ws: "sub" })}"]`)).not.toBeNull();
   });
   test("guest: a channel given by itself, its group not given, flat under its groups", async () => {
     as(GUEST);

@@ -465,9 +465,8 @@ export function ChannelPage({ id, sheet = 0, bar, record }: { id: string; sheet?
     return onSeek(go);
   }, [id, hold, log.loaded]);
   // Who works, lent to the top bar's work key (workkey.tsx) at each draw, once the conversation is.
-  // Stopping a turn is a non-guest's (docs/api.md "身份").
-  const full = useManages();
-  useEffect(() => void (!hold && lendWork(id, { agents, stateAt, msgs: log.msgs, jump, may: may && full, solo: !!solo })));
+  // Stopping a turn is one of the channel's people's, a guest's too (docs/api.md "身份").
+  useEffect(() => void (!hold && lendWork(id, { agents, stateAt, msgs: log.msgs, jump, may, solo: !!solo })));
   useEffect(() => () => unlendWork(id), [id]);
   // A bubble of what was sent from here, not yet its message. A command ("@nick /compact": no
   // message of the channel) its agent keeps for the turn's end may be taken back while it waits.
@@ -691,9 +690,9 @@ export function ChannelPage({ id, sheet = 0, bar, record }: { id: string; sheet?
 /** The channel's composer, wired to the sole agent's /mode, /model, /usage, Shift+Tab and Esc when
  *  the channel has exactly one agent. */
 function ChannelComposer({ composer, s, solo: sole, agents, people, quote, unquote, onEdit, onSent, onSentDone, modelOpen, setModelOpen, modeOpen, setModeOpen }: { composer: React.RefObject<ComposerHandle | null>; s: LiveSession; solo?: LiveSession; agents: AgentRow[]; people: AgentRow[]; quote?: { n: number; who: string; text: string; edit?: boolean }; unquote: () => void; onEdit: (n: number, words: string) => Promise<void>; onSent: (x: Sent) => void; onSentDone: (x: Sent) => void; modelOpen: boolean; setModelOpen: (o: boolean) => void; modeOpen: boolean; setModeOpen: (o: boolean) => void }) {
-  // The sole agent's own commands, keys and model, mode and effort are a non-guest's (docs/
-  // api.md "身份"): a guest's composer speaks in the channel, as with several agents.
-  const solo = useManages() ? sole : undefined;
+  // The sole agent's own commands, keys and model, mode and effort: one of the channel's people's,
+  // a guest's too, from what it is shown of the agent (docs/api.md "身份"; its modes no bypass).
+  const solo = sole;
   const mode = useMode(solo ?? s);
   return (
     <Composer

@@ -1,0 +1,316 @@
+package server
+
+import (
+	"cmp"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"path/filepath"
+	"slices"
+	"strings"
+
+	"github.com/kumoSleeping/iridium/internal/access"
+	"github.com/kumoSleeping/iridium/internal/agents"
+	"github.com/kumoSleeping/iridium/internal/api"
+	"github.com/kumoSleeping/iridium/internal/gate"
+	"github.com/kumoSleeping/iridium/internal/place"
+	"github.com/kumoSleeping/iridium/internal/session"
+	"github.com/kumoSleeping/iridium/internal/store"
+)
+
+// Inside the channels and folder groups given to it, a guest acts as a member (kumo,
+// 2026-12-07): it stops and steers the agents' turns, adds and takes out agents, sets their
+// model, effort, preset and a mode that asks, renames, pins, colours and archives the channel,
+// makes a channel in a folder group given to it, reads the channel's commands. What runs on or
+// reaches the host beyond the agents themselves (terminals, files, scripts run, secrets,
+// computers, approvals) stays with those not guests (guest.go). A guest login of ir_web, in
+// person or an agent of a turn it started; never an app's (its own fixed rule, kumo 2026-12-04).
+
+// bypassModes are the approval modes that ask nobody about anything: a guest puts no agent in one
+// (an agent in one already stays).
+var bypassModes = []string{"bypassPermissions", "dontAsk", "danger-full-access"}
+
+// errBypassMode: a guest asked for a mode that asks nobody.
+var errBypassMode = &access.Denied{Reason: "a guest sets only a mode that asks or is stricter, not bypassPermissions, dontAsk or danger-full-access"}
+
+// errNonGuestHere: a guest would archive a channel someone not a guest is in.
+var errNonGuestHere = &access.Denied{Reason: "someone not a guest is in this channel: one not a guest archives it"}
+
+// guestActs: c, a guest login of ir_web in person or an agent of a turn it started, acts in
+// channel ch as one of its members: ch is a channel it enters; for an agent, one its session is
+// in too.
+func (s *Server) guestActs(c caller, ch string) bool {
+	if !c.Web() || c.script != "" || s.ch == nil || s.nonGuest(c) {
+		return false
+	}
+	if _, is := s.ch.Channel(ch); !is {
+		return false
+	}
+	if c.byAgent() && (c.session == "" || !s.ch.In(ch, c.session)) {
+		return false
+	}
+	return s.entersHere(c, ch)
+}
+
+// guestSteers: c acts (guestActs) in channel id, or in a channel session id's agent is a member of.
+func (s *Server) guestSteers(c caller, id string) bool {
+	if s.guestActs(c, id) {
+		return true
+	}
+	return s.ch != nil && slices.ContainsFunc(s.ch.Of(id), func(ch string) bool { return s.guestActs(c, ch) })
+}
+
+// guestSub: what a guest may do at /v1/internal/sessions/{id}/sub of an agent in its channel
+// (guestSteers): stop its turn, its tasks, go on with or steer its queue; set its model, mode,
+// effort, preset, ultracode, name; read its state (guestView), presets, quota, what it was given
+// there.
+func guestSub(method, sub string) bool {
+	first, rest, _ := strings.Cut(sub, "/")
+	switch method {
+	case http.MethodGet, http.MethodHead:
+		return slices.Contains([]string{"", "presets", "quota", "injections"}, sub)
+	case http.MethodPost:
+		return slices.Contains([]string{"interrupt", "stop", "continue"}, sub) ||
+			first == "tasks" && strings.HasSuffix(rest, "/stop") && strings.Count(rest, "/") == 1 ||
+			first == "queue" && strings.HasSuffix(rest, "/steer") && strings.Count(rest, "/") == 1
+	case http.MethodPut:
+		return slices.Contains([]string{"model", "mode", "effort", "preset", "ultracode"}, sub)
+	case http.MethodPatch:
+		return sub == ""
+	}
+	return false
+}
+
+// guestOnSession: c, a guest, may do method sub of session id (guestSub, guestSteers).
+func (s *Server) guestOnSession(c caller, method, id, sub string) bool {
+	return guestSub(method, sub) && s.guestSteers(c, id)
+}
+
+// steers lets h act on session {id} for a caller that may use it, or for a guest of a channel
+// it is in (guestSteers).
+func (s *Server) steers(h http.HandlerFunc) http.HandlerFunc {
+	use := s.use(h)
+	return func(w http.ResponseWriter, r *http.Request) {
+		if c := callerOf(r); !s.nonGuest(c) && s.guestSteers(c, r.PathValue("id")) {
+			h(w, r)
+			return
+		}
+		use(w, r)
+	}
+}
+
+// guestHere: c is a guest acting in the channel the request's {id} names (guestActs).
+func (s *Server) guestHere(c caller, r *http.Request) bool {
+	ch, _, err := s.seeingChannel(c, r.PathValue("id"))
+	return err == nil && s.guestActs(c, ch)
+}
+
+// guestHereOr is guestHere, or ok says c may.
+func (s *Server) guestHereOr(ok func(c caller, r *http.Request) bool) func(c caller, r *http.Request) bool {
+	return func(c caller, r *http.Request) bool { return s.guestHere(c, r) || ok(c, r) }
+}
+
+// webGuest: c is a guest login of ir_web or an agent of a turn it started (not an app): it reads
+// what it picks an agent to add from (choices, roles, personas).
+func (s *Server) webGuest(c caller, r *http.Request) bool {
+	return c.Web() && c.script == "" && r.URL.Query().Get("node") == "" && r.URL.Query().Get("app") == ""
+}
+
+// usesAgent: c may act on agent session id as a member of channel ch: it may use the session,
+// or it is a guest acting in ch (guestActs) and the agent is in ch or was archived from it.
+func (s *Server) usesAgent(c caller, ch, id string) error {
+	_, err := s.using(c, id)
+	if err != nil && s.guestActs(c, ch) && (s.ch.In(ch, id) || s.st.Kept(archivedKey(ch, store.AgentMember(id))) != "") {
+		return nil
+	}
+	return err
+}
+
+// guestMember checks a new member a guest adds to channel ch (memberAdd, a new channel's): a new
+// agent of this node, started in the channel's folder; no session there is, no other folder, no
+// other Iridium's.
+func guestMember(req api.NewMember) error {
+	if req.Session != "" || req.Cwd != "" || req.Node != "" || req.Machine != "" || req.App != "" || req.Login != "" || req.Agent == agents.Link {
+		return &access.Denied{Reason: "a guest adds a new agent of this Iridium, started in the channel's folder"}
+	}
+	return nil
+}
+
+// guestMode checks the mode a guest starts or sets an agent of kind in: none of bypassModes; none
+// given, the agent's own default unless it is one of them, then the first of its modes that is
+// neither one nor read-only nor plan (dsh: workspace-write).
+func guestMode(kind api.Agent, mode string) (string, error) {
+	if slices.Contains(bypassModes, mode) {
+		return "", errBypassMode
+	}
+	if mode != "" {
+		return mode, nil
+	}
+	info, ok := agents.Get(kind)
+	if !ok || !slices.Contains(bypassModes, info.Caps.DefaultMode) {
+		return "", nil
+	}
+	for _, m := range info.Caps.Modes {
+		if !slices.Contains(bypassModes, m) && m != "read-only" && m != "plan" {
+			return m, nil
+		}
+	}
+	return "", errBypassMode
+}
+
+// guestSetMode checks mode, which guest c sets for session id (PUT …/mode).
+func (s *Server) guestSetMode(id, mode string) error {
+	st, err := s.ss.State(id)
+	if err != nil {
+		return err
+	}
+	if slices.Contains(bypassModes, mode) {
+		return errBypassMode
+	}
+	if mode == "" {
+		if info, ok := agents.Get(st.Agent); ok && slices.Contains(bypassModes, info.Caps.DefaultMode) {
+			return errBypassMode
+		}
+	}
+	return nil
+}
+
+// guestPatch checks what a guest changes of channel or agent id (patchAs): of a channel it acts
+// in, its name, pin, colour, place in the list, and archiving it where none but guests are
+// (nonGuestsIn); not its folder group. Of an agent of one, its name.
+func (s *Server) guestPatch(c caller, id string, p api.SessionPatch) error {
+	if s.guestActs(c, id) {
+		if p.Workspace != nil || p.Detach != nil {
+			return errGuest
+		}
+		if p.Archived != nil && s.nonGuestsIn(id) {
+			return errNonGuestHere
+		}
+		return nil
+	}
+	if s.guestSteers(c, id) && (p == api.SessionPatch{Name: p.Name}) {
+		return nil
+	}
+	return errGuest
+}
+
+// nonGuestsIn: someone not a guest is in channel ch: it made it, is named among its people by
+// its own name (everyone, an app's all do not count), or said something there. The host, or a
+// login of ir_web not a guest.
+func (s *Server) nonGuestsIn(ch string) bool {
+	nonGuest := func(id string) bool {
+		if id == gate.HostID {
+			return true
+		}
+		info, ok := s.gate().Endpoint(id)
+		return ok && (info.Host() || info.Kind == gate.KindPanel && s.loginAccessOf(id).nonGuest)
+	}
+	if c, ok := s.ch.Channel(ch); ok && c.Creator != "" && nonGuest(c.Creator) {
+		return true
+	}
+	for _, p := range s.ch.People(ch) {
+		app, login, ok := strings.Cut(p, "/")
+		if ok && login != "*" && (app == gate.WebApp || app == gate.HostID) && nonGuest(login) {
+			return true
+		}
+	}
+	authors, err := s.st.ChannelAuthors(ch)
+	if err != nil {
+		s.logf("server: who spoke in %s: %v", ch, err)
+		return true
+	}
+	return slices.ContainsFunc(authors, nonGuest)
+}
+
+// guestChannel checks a channel guest c makes (channel.create): in a folder group given to it
+// (req.Workspace), of this computer, its folder that group's or one under it (none: the
+// group's). People are the default ones; its agents as a guest adds them (guestMember).
+func (s *Server) guestChannel(c caller, req *api.NewSession) error {
+	t := s.loginAccessOf(c.Login)
+	if !c.Web() || req.Workspace == 0 || !slices.Contains(t.guilds, req.Workspace) {
+		return &access.Denied{Reason: "a guest makes a channel in a folder group given to it (guild_id)"}
+	}
+	g, err := s.st.Workspace(req.Workspace)
+	if err != nil {
+		return fmt.Errorf("%w: %d: no such folder group", session.ErrBadRequest, req.Workspace)
+	}
+	if name, _, ok := place.Split(g.Path); ok && !s.isSelf(name) {
+		return &access.Denied{Reason: "a guest makes a channel in a folder group of this computer"}
+	}
+	if cmp.Or(req.Computer, req.Machine) != "" || req.Node != "" {
+		return &access.Denied{Reason: "a guest makes a channel in its folder group's folder"}
+	}
+	if req.Cwd == "" {
+		req.Cwd = g.Path
+	}
+	if req.Members != nil {
+		if len(req.Members.People) > 0 {
+			return &access.Denied{Reason: "a guest does not set who speaks in a channel"}
+		}
+		for _, a := range req.Members.Agents {
+			if err := guestMember(a); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// guestUnder checks, after where, that guest c's new channel's folder is folder group g's or
+// one under it.
+func (s *Server) guestUnder(c caller, req *api.NewSession) error {
+	if s.nonGuest(c) {
+		return nil
+	}
+	g, err := s.st.Workspace(req.Workspace)
+	if req.Cwd != "" {
+		req.Cwd = filepath.Clean(req.Cwd) // no "..": under it as written
+	}
+	if err != nil || req.Computer != "" || !underPath(filepath.Clean(g.Path), req.Cwd) {
+		return &access.Denied{Reason: "a guest makes a channel in its folder group's folder or one under it"}
+	}
+	return nil
+}
+
+// underPath: p is folder root or one under it.
+func underPath(root, p string) bool {
+	if root == "" || p == "" {
+		return false
+	}
+	root = strings.TrimRight(root, `/\`)
+	return p == root || strings.HasPrefix(p, root+"/") || strings.HasPrefix(p, root+`\`)
+}
+
+// guestView is agent session st as a guest of a channel it is in sees it (guestSteers): what it
+// is and runs with, to stop it and pick its model, effort and mode; its queue only of the
+// channels the guest acts in; nothing of its record, its asks, its tasks or its work elsewhere.
+func (s *Server) guestView(c caller, st *api.SessionState) *api.SessionState {
+	out := &api.SessionState{
+		Session: api.Session{ID: st.ID, Agent: st.Agent, Name: st.Name, Status: st.Status, CompactingSince: st.CompactingSince,
+			Hosted: st.Hosted, Live: st.Live, Archived: st.Archived, Node: st.Node, UpdatedAt: st.UpdatedAt},
+		Asks: []api.Ask{}, Tasks: []api.Task{}, Queue: []api.Queued{},
+		Model: st.Model, Mode: st.Mode, Proc: st.Proc, Pick: st.Pick, Effort: st.Effort, EffortNow: st.EffortNow,
+		Models: st.Models, Efforts: st.Efforts, Preset: st.Preset, Ultracode: st.Ultracode, AgentName: st.AgentName, Nick: st.Nick,
+	}
+	for _, m := range st.Modes {
+		if !slices.Contains(bypassModes, m) || m == st.Mode {
+			out.Modes = append(out.Modes, m)
+		}
+	}
+	for _, q := range st.Queue {
+		if q.Channel != "" && s.guestActs(c, q.Channel) {
+			out.Queue = append(out.Queue, q)
+		}
+	}
+	return out
+}
+
+// guestViewJSON is state v (a session's, JSON) as guestView has it; "null" if it is not one.
+func (s *Server) guestViewJSON(c caller, v []byte) []byte {
+	var st api.SessionState
+	if json.Unmarshal(v, &st) != nil || st.ID == "" {
+		return []byte("null")
+	}
+	b, _ := json.Marshal(s.guestView(c, &st))
+	return b
+}

@@ -56,11 +56,13 @@ const (
 )
 
 func (s *Server) scriptRoutes(mux *http.ServeMux) {
-	mux.HandleFunc("GET /v1/internal/channels/{id}/scripts", s.nonGuestOnly(s.scriptsGet))
+	// A guest of the channel reads its commands and their runs; it adds, changes and runs none
+	// (they run on the host).
+	mux.HandleFunc("GET /v1/internal/channels/{id}/scripts", s.nonGuestOr(s.guestHere, s.scriptsGet))
 	mux.HandleFunc("POST /v1/internal/channels/{id}/scripts", s.nonGuestOnly(s.scriptAdd))
 	mux.HandleFunc("PATCH /v1/internal/channels/{id}/scripts/{name}", s.nonGuestOnly(s.scriptPatch))
 	mux.HandleFunc("DELETE /v1/internal/channels/{id}/scripts/{name}", s.nonGuestOnly(s.scriptRemove))
-	mux.HandleFunc("GET /v1/internal/channels/{id}/scripts/{name}/runs", s.nonGuestOnly(s.scriptRunsGet))
+	mux.HandleFunc("GET /v1/internal/channels/{id}/scripts/{name}/runs", s.nonGuestOr(s.guestHere, s.scriptRunsGet))
 	mux.HandleFunc("POST /v1/internal/channels/{id}/scripts/{name}/run", s.nonGuestOnly(s.scriptTry))
 }
 
@@ -94,7 +96,12 @@ func (s *Server) scriptsGet(w http.ResponseWriter, r *http.Request) {
 	}
 	out := []api.Script{}
 	for _, x := range xs {
-		out = append(out, s.scriptOut(x))
+		o := s.scriptOut(x)
+		o.Run = s.MaskText(o.Run) // a secret written in it shown to none
+		if o.Last != nil {
+			o.Last.Out, o.Last.Err = s.MaskText(o.Last.Out), s.MaskText(o.Last.Err)
+		}
+		out = append(out, o)
 	}
 	reply(w, http.StatusOK, out)
 }
@@ -115,7 +122,9 @@ func (s *Server) scriptRunsGet(w http.ResponseWriter, r *http.Request) {
 	}
 	out := []api.ScriptRun{}
 	for _, run := range runs {
-		out = append(out, runOut(run))
+		o := runOut(run)
+		o.Out, o.Err = s.MaskText(o.Out), s.MaskText(o.Err)
+		out = append(out, o)
 	}
 	reply(w, http.StatusOK, out)
 }

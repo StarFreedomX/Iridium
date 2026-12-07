@@ -15,17 +15,17 @@ import (
 // page, its queue and its "always allow" rules (docs/api.md "会话设置", "待发队列").
 func (s *Server) sessionRoutes(mux *http.ServeMux) {
 	// What a caller may use: what it sees (perms.go).
-	mux.HandleFunc("PATCH /v1/internal/sessions/{id}", s.use(s.sessionPatch))
-	mux.HandleFunc("PUT /v1/internal/sessions/{id}/model", s.use(s.setModel))
-	mux.HandleFunc("PUT /v1/internal/sessions/{id}/mode", s.use(s.setMode))
-	mux.HandleFunc("PUT /v1/internal/sessions/{id}/effort", s.use(s.setEffort))
-	mux.HandleFunc("PUT /v1/internal/sessions/{id}/ultracode", s.use(s.setUltracode))
-	mux.HandleFunc("PUT /v1/internal/sessions/{id}/preset", s.use(s.setPreset))
+	mux.HandleFunc("PATCH /v1/internal/sessions/{id}", s.steers(s.sessionPatch))
+	mux.HandleFunc("PUT /v1/internal/sessions/{id}/model", s.steers(s.setModel))
+	mux.HandleFunc("PUT /v1/internal/sessions/{id}/mode", s.steers(s.setMode))
+	mux.HandleFunc("PUT /v1/internal/sessions/{id}/effort", s.steers(s.setEffort))
+	mux.HandleFunc("PUT /v1/internal/sessions/{id}/ultracode", s.steers(s.setUltracode))
+	mux.HandleFunc("PUT /v1/internal/sessions/{id}/preset", s.steers(s.setPreset))
 	mux.HandleFunc("GET /v1/internal/sessions/{id}/presets", s.presets)
 	mux.HandleFunc("PUT /v1/internal/sessions/{id}/attach/{place}", s.use(s.attach))
 	mux.HandleFunc("DELETE /v1/internal/sessions/{id}/attach/{place}", s.use(s.attach))
-	mux.HandleFunc("POST /v1/internal/sessions/{id}/continue", s.use(s.continueQueue))
-	mux.HandleFunc("POST /v1/internal/sessions/{id}/queue/{input}/steer", s.use(s.steer))
+	mux.HandleFunc("POST /v1/internal/sessions/{id}/continue", s.steers(s.continueQueue))
+	mux.HandleFunc("POST /v1/internal/sessions/{id}/queue/{input}/steer", s.steers(s.steer))
 	mux.HandleFunc("GET /v1/internal/sessions/{id}/rules", s.rules)
 	mux.HandleFunc("DELETE /v1/internal/sessions/{id}/rules", s.use(s.clearRules))
 	s.shellRoutes(mux)
@@ -88,6 +88,13 @@ func (s *Server) setMode(w http.ResponseWriter, r *http.Request) {
 	var req api.SetMode
 	if !readJSON(w, r, &req) {
 		return
+	}
+	// A guest: a mode that asks or is stricter (guestcan.go).
+	if !s.nonGuest(callerOf(r)) {
+		if err := s.guestSetMode(r.PathValue("id"), req.Mode); err != nil {
+			s.error(w, err)
+			return
+		}
 	}
 	ctx, cancel := agentCtx(r)
 	defer cancel()

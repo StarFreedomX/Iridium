@@ -24,12 +24,13 @@ import (
 // a session's onto a new card or one chosen.
 
 func (s *Server) roleRoutes(mux *http.ServeMux) {
-	mux.HandleFunc("GET /v1/internal/roles", s.nonGuestOnly(s.rolesGet))
+	// A guest reads the roles and personas to pick an agent to add from; makes and changes none.
+	mux.HandleFunc("GET /v1/internal/roles", s.nonGuestOr(s.webGuest, s.rolesGet))
 	mux.HandleFunc("POST /v1/internal/roles", s.nonGuestOnly(s.rolePost))
 	mux.HandleFunc("PATCH /v1/internal/roles/{id}", s.nonGuestOnly(s.rolePatch))
 	mux.HandleFunc("DELETE /v1/internal/roles/{id}", s.nonGuestOnly(s.roleDelete))
 	mux.HandleFunc("GET /v1/internal/roles/{id}/avatar", s.roleFace)
-	mux.HandleFunc("GET /v1/internal/personas", s.nonGuestOnly(s.personasGet))
+	mux.HandleFunc("GET /v1/internal/personas", s.nonGuestOr(s.webGuest, s.personasGet))
 	mux.HandleFunc("GET /v1/internal/favorites", s.favoritesGet)
 	mux.HandleFunc("PUT /v1/internal/favorites", s.favoritesPut)
 	mux.HandleFunc("PATCH /v1/internal/favorites", s.favoritesPatch)

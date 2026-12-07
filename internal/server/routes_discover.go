@@ -77,17 +77,23 @@ func (e managerErr) Is(target error) bool { return target == errPatchManager }
 // patchAs changes session or channel id as p says, for cl (channel.update, channel.delete,
 // PATCH internal/sessions/{id}).
 func (s *Server) patchAs(ctx context.Context, cl caller, id string, p api.SessionPatch) error {
+	// A guest: of a channel it acts in, or an agent there, what a member changes (guestPatch);
+	// an agent of its turn names its own session.
+	guest := !s.nonGuest(cl) && (cl.session == "" || cl.session != id)
+	if !guest || !s.guestSteers(cl, id) {
+		if _, err := s.using(cl, id); err != nil {
+			return err
+		}
+	}
+	if guest {
+		if err := s.guestPatch(cl, id, p); err != nil {
+			return err
+		}
+	}
 	// A channel named as it is already (channel.create's data.name, given as it was made):
 	// nothing to change.
 	if ch, is := s.ch.Channel(id); is && p.Name != nil && *p.Name == ch.Name && (p == api.SessionPatch{Name: p.Name}) {
 		return nil
-	}
-	if _, err := s.using(cl, id); err != nil {
-		return err
-	}
-	// A guest changes no channel; an agent of its turn names its own session.
-	if !s.nonGuest(cl) && (cl.session == "" || cl.session != id) {
-		return errGuest
 	}
 	// A channel: whoever manages it, an agent not in it too (managesChannel); a session: inChannel.
 	if err := s.managesChannel(cl, id); err != nil {

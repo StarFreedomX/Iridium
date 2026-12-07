@@ -315,7 +315,7 @@ func (s *Server) use(h http.HandlerFunc) http.HandlerFunc {
 // session in a channel with it: one agent here stops another going round or off track (kumo,
 // 2026-11-26), what it may not otherwise touch.
 func (s *Server) stopping(h http.HandlerFunc) http.HandlerFunc {
-	use := s.use(h)
+	use := s.steers(h)
 	return func(w http.ResponseWriter, r *http.Request) {
 		if c := callerOf(r); s.peers(c.session, r.PathValue("id")) {
 			h(w, r)
