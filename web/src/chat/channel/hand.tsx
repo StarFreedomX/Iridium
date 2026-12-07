@@ -10,8 +10,9 @@
 // pointed at, or while any is picked the one picked last). The cards (kumo, 2026-12-07): the
 // roles, the one this person used last first (Role.used, their own), then one for each kind of
 // agent detected, the one they started last first, its default model, laid out only, kept
-// nowhere; at most eight, the rest in the + panel. Fewer than three: a kind shown again with
-// another model till there are three (handOf). Each says its model and the effort it starts at.
+// nowhere; at most eight (five on a phone), the rest in the + panel. Fewer than three: a kind
+// shown again with another model till there are three (handOf). Each says its model and the
+// effort it starts at.
 // A card's colour is its face's, else one its key gives (hues.ts spread), kept apart from the
 // others'. Pressed with a pointer, the composer keeps the keys: Enter sends the cards picked.
 import { useQuery } from "../../api/query";
@@ -108,8 +109,10 @@ export function sentWith(ch: string, cards: Card[], sent: Promise<unknown>) {
 
 /** The fewest cards a hand has, as far as the agents and their models go. */
 const LEAST = 3;
-/** The most a hand has on a computer (kumo, 2026-12-07; the phone's row the same), the + card besides. */
+/** The most a hand has on a computer (kumo, 2026-12-07) and on a phone (kumo, 2026-12-08), the +
+ *  card besides; the rest in the + panel. */
 export const MOST = 8;
+export const MOST_PHONE = 5;
 
 /** Whether m names a model: not a placeholder an agent says while it knows none (pi's
  *  "unknown/unknown"; api.KnownModel). */
@@ -146,9 +149,9 @@ function othersOf(asked: AgentChoices | undefined, taken: Set<string>): Model[] 
 
 /** The hand: the roles, the most recently used first, then a card for each kind detected (kinds,
  *  in the kinds' order; named by name); fewer than LEAST, a kind again with another of its models
- *  (othersOf; asked: a kind's choices), each kind in turn, till there are LEAST; at most MOST.
- *  Exported for its test. */
-export function handOf(roles: Role[], kinds: Agent[], asked: (k: Agent) => AgentChoices | undefined, name: (k: Agent) => string): Card[] {
+ *  (othersOf; asked: a kind's choices), each kind in turn, till there are LEAST; at most most
+ *  (MOST, a phone's MOST_PHONE). Exported for its test. */
+export function handOf(roles: Role[], kinds: Agent[], asked: (k: Agent) => AgentChoices | undefined, name: (k: Agent) => string, most = MOST): Card[] {
   const recent = [...roles].sort((a, b) => (b.used ?? 0) - (a.used ?? 0));
   const out: Card[] = recent.map((r) => ({ key: `role:${r.id}`, name: r.name, agent: r.agent, avatar: r.avatar, role: r, body: { role: r.id } }));
   for (const k of kinds) out.push({ key: `kind:${k}`, name: name(k), agent: k, body: { agent: k } });
@@ -158,11 +161,11 @@ export function handOf(roles: Role[], kinds: Agent[], asked: (k: Agent) => Agent
       const m = more[n]![i];
       if (m && out.length < LEAST) out.push({ key: `kind:${k}:${m.value}`, name: name(k), agent: k, model: m.name, body: { agent: k, model: m.value } });
     });
-  return out.slice(0, MOST);
+  return out.slice(0, most);
 }
 
-/** The cards (handOf): the kinds' choices asked for only while they may be wanted. */
-function useCards(): Card[] {
+/** The cards (handOf), fewer on a phone: the kinds' choices asked for only while they may be wanted. */
+function useCards(phone: boolean): Card[] {
   const roles = useRoles();
   const info = useQuery(agentsQ).data;
   // The kinds detected, the one this person started last first.
@@ -171,7 +174,7 @@ function useCards(): Card[] {
   const few = roles.length + kinds.length < LEAST;
   // One query a kind, the kinds a fixed list: as many hooks at each draw.
   const asked = AGENTS.map((k) => useQuery({ ...choicesQ(k, HERE), enabled: few && kinds.includes(k) }).data);
-  return handOf(roles, kinds, (k) => (few ? asked[AGENTS.indexOf(k)] : undefined), (k) => (info ?? []).find((a) => a.agent === k)?.name || agentName(k));
+  return handOf(roles, kinds, (k) => (few ? asked[AGENTS.indexOf(k)] : undefined), (k) => (info ?? []).find((a) => a.agent === k)?.name || agentName(k), phone ? MOST_PHONE : MOST);
 }
 
 /** The phone's deck of all cards (the + card the last), cw wide each, on a strip at least w wide
@@ -213,11 +216,11 @@ export function deck(all: number, w: number, cw: number, front: number | null) {
 /** The hand, over the composer (bottom: its height), while show; it fades as it goes. */
 export function Hand({ channel, show: blank, bottom }: { channel: string; show: boolean; bottom: number }) {
   useLang();
-  const cards = useCards();
+  const phone = useMedia(PHONE);
+  const cards = useCards(phone);
   const picked = usePicks(channel);
   const dealtHere = useDealt(channel);
   const show = blank && !dealtHere;
-  const phone = useMedia(PHONE);
   const [there, setThere] = useState(show);
   if (show && !there) setThere(true);
   const hues = useHueNumbers(cards.map((c) => [c.key, c.avatar]));

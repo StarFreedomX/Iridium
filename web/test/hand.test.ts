@@ -3,7 +3,7 @@
 // than three, a kind again with another of its models.
 import { expect, test } from "vitest";
 import type { Agent, AgentChoices, Role, Session } from "../src/api/types.gen";
-import { deck, handOf, kindsUsed, knownModel, MOST } from "../src/chat/channel/hand";
+import { deck, handOf, kindsUsed, knownModel, MOST, MOST_PHONE } from "../src/chat/channel/hand";
 
 const role = (id: string, agent: Agent, used?: number, model?: string): Role => ({ id, name: id, agent, used, model });
 const name = (k: Agent) => k;
@@ -21,6 +21,8 @@ test("at most eight, the roles first", () => {
   expect(hand).toHaveLength(MOST);
   expect(hand[0]!.key).toBe("role:r9");
   expect(hand.every((c) => c.role)).toBe(true);
+  // A phone's: five, the same first.
+  expect(keys(handOf(roles, ["claude", "pi"], none, name, MOST_PHONE))).toEqual(keys(hand).slice(0, 5));
   expect(handOf(roles.slice(0, 7), ["claude", "pi"], none, name).map((c) => c.key).slice(-1)).toEqual(["kind:claude"]);
 });
 
