@@ -45,6 +45,15 @@ func TestHomeSums(t *testing.T) {
 	if len(h.Days) != 7 || h.Days[6].Day != all.Days[6] || h.Days[6].Tokens != want {
 		t.Fatalf("days: %+v, want today %d", h.Days, want)
 	}
+	// Mine: the caller's own days, the guest none, kumo its 21 tokens today.
+	if len(h.Mine) != 7 || h.Mine[6].Day != all.Days[6] || h.Mine[6].Tokens != 0 {
+		t.Fatalf("the guest's own: %+v", h.Mine)
+	}
+	var hk api.Home
+	w.get('T', "/v1/internal/home", &hk)
+	if len(hk.Mine) != 7 || hk.Mine[6].Tokens != 21 || hk.Days[6].Tokens != want {
+		t.Fatalf("kumo's own: %+v (all %+v)", hk.Mine, hk.Days)
+	}
 	if h.Computers < 1 || h.ComputersOnline < 1 || h.Version == "" || h.Quota == nil {
 		t.Fatalf("home: %+v", h)
 	}

@@ -28,7 +28,7 @@ import { openQuotaBoard, quotaBoardAhead, useQuota } from "../quota";
 import { openUsage } from "../route";
 import { useCarried, useList } from "../store";
 import { useRoles } from "../roles";
-import { agentName, AGENTS, cn, SHELL, SHELL_LINE, Logo, PHONE, tokens, useMedia } from "../ui";
+import { agentName, AGENTS, cn, keep, kept, SHELL, SHELL_LINE, Logo, PHONE, tokens, useMedia } from "../ui";
 import { usageQ } from "../usage";
 import { Face } from "../chat/channel/face";
 import { MiniBars } from "../chat/meters";
@@ -43,10 +43,30 @@ import { HomePanel, type Kind } from "./panel";
 /** The line's height, and how far its top and foot keep from the edge. */
 const H = 200, TOP = 22, FOOT = 8;
 
-/** Values that go over to new ones (ease-out, ms long) rather than jump; from 0 the first time.
- *  Reduced motion: at once. */
-function useTween(to: number[], ms = 700): number[] {
-  const [now, setNow] = useState<number[]>(() => (reduced() ? to : to.map(() => 0)));
+/** Whose usage the line shows, and where the choice is kept in this browser. */
+type Who = "all" | "me";
+const WHO_KEY = "ir:homeWho";
+
+/** The line's switch, at the page's top right: 所有人 or 我, a small capsule of paper, a hairline
+ *  edge and a soft shadow, its knob sliding to the one chosen (kumo, 2026-12-08). */
+function WhoSwitch({ who, pick }: { who: Who; pick: (w: Who) => void }) {
+  const items: [Who, string][] = [["all", t("home.who.all")], ["me", t("home.who.me")]];
+  return (
+    <div role="radiogroup" aria-label={t("home.who")} className="absolute top-2 right-3 z-1 grid grid-cols-2 rounded-full bg-paper p-0.5 shadow-[0_0_0_0.5px_var(--edge),0_1px_2px_rgba(0,0,0,0.04),0_4px_12px_rgba(0,0,0,0.06)]">
+      <span aria-hidden className={cn("absolute inset-y-0.5 left-0.5 w-[calc(50%-2px)] rounded-full bg-ink transition-transform duration-(--dur-3) ease-(--ease-out)", who === "me" && "translate-x-full")} />
+      {items.map(([w, label]) => (
+        <button key={w} type="button" role="radio" aria-checked={who === w} onClick={() => pick(w)} className={cn("g-press relative z-1 h-6 min-w-12 rounded-full px-2.5 text-[12px] whitespace-nowrap transition-colors duration-(--dur-3) outline-none focus-visible:ring-2 focus-visible:ring-ink/20 pointer-coarse:h-8", who === w ? "font-medium text-paper" : "text-ink-3 hover:text-ink")}>
+          {label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** Values that go over to new ones (ease-out, ms long) rather than jump; from 0 the first time
+ *  (there: where they are). Reduced motion: at once. */
+function useTween(to: number[], ms = 700, there = false): number[] {
+  const [now, setNow] = useState<number[]>(() => (reduced() || there ? to : to.map(() => 0)));
   const from = useRef(now);
   const key = to.join(",");
   useEffect(() => {
@@ -90,7 +110,8 @@ function Wave({ days, busy, walkers }: { days: { day: string; n: number }[]; bus
     return () => ro.disconnect();
   }, []);
   const span = Math.min(720, w * 0.8), x0 = (w - span) / 2;
-  const most = Math.max(1, ...days.map((d) => d.n));
+  // The scale goes over too, so a switch to other values glides, never jumps (kumo, 2026-12-08).
+  const [most = 1] = useTween([Math.max(1, ...days.map((d) => d.n))], 900, true);
   const v = (i: number) => vals[i] ?? 0;
   // With faces walking, the top kept lower: a hop at the highest peak stays under the number.
   const top = walkers ? TOP + 18 : TOP;
@@ -291,7 +312,11 @@ export function Home({ onList }: { onList?: () => void } = {}) {
   const sums = useHomeSums();
   useQuota();
   useQuery({ ...usageQ(7), enabled: full });
-  const days = (sums?.days ?? []).map((d) => ({ day: d.day, n: d.tokens }));
+  // Whose tokens the line shows: everyone's or the caller's own (kumo, 2026-12-08), kept here.
+  const [who, setWho] = useState<Who>(() => (kept(WHO_KEY) === "me" ? "me" : "all"));
+  const pickWho = (w: Who) => (setWho(w), keep(WHO_KEY, w));
+  const daysAll = (sums?.days ?? []).map((d) => ({ day: d.day, n: d.tokens }));
+  const days = who === "me" && sums?.mine?.length ? sums.mine.map((d) => ({ day: d.day, n: d.tokens })) : daysAll;
   const logs = useChangelog();
   const up = useUpdate().data;
   // A shell at this computer, for one who may open it (as the file browser's key, filebrowser.tsx).
@@ -310,8 +335,8 @@ export function Home({ onList }: { onList?: () => void } = {}) {
   const today = days.at(-1)?.n ?? 0;
   const [shownToday] = useTween([today]);
   const week = days.reduce((n, d) => n + d.n, 0);
-  // Installed just now, no usage yet: the capsule alone.
-  const first = list !== undefined && list.length === 0 && week === 0;
+  // Installed just now, no usage yet: the capsule alone (everyone's, whichever is shown).
+  const first = list !== undefined && list.length === 0 && daysAll.reduce((n, d) => n + d.n, 0) === 0;
   const waveShown = !first && days.length > 1;
   const version = (up?.current ?? sums?.version ?? logs[0]?.version ?? "").replace(/^v/, "").replace(/[-+].*$/, "");
   // The people online walk the line, then faces of agents and roles (climbers.tsx, walkersOf),
@@ -359,10 +384,10 @@ export function Home({ onList }: { onList?: () => void } = {}) {
   }, []);
   const tight = phone || narrow;
   const bar = (
-    <div ref={cap} className={cn("no-bar flex max-w-full items-center overflow-x-auto", portrait ? cn(SHELL, SHELL_LINE, "rest w-full px-1.5") : cn("rounded-full bg-paper shadow-[0_1px_2px_rgba(0,0,0,0.04),0_12px_36px_rgba(0,0,0,0.09),0_0_0_0.5px_var(--edge)]", tight ? "p-1" : "p-1.5"))}>
-      {/* Portrait: the sessions' sheet, from the bar's left end (kumo, 2026-12-08), the rest at its right. */}
+    <div ref={cap} className={cn("no-bar flex max-w-full items-center overflow-x-auto", portrait ? cn(SHELL, SHELL_LINE, "rest w-full justify-evenly px-1 [&>button]:min-h-11 [&>button]:min-w-11 [&>button]:justify-center [&>button]:before:hidden!") : cn("rounded-full bg-paper shadow-[0_1px_2px_rgba(0,0,0,0.04),0_12px_36px_rgba(0,0,0,0.09),0_0_0_0.5px_var(--edge)]", tight ? "p-1" : "p-1.5"))}>
+      {/* Portrait: the sessions' sheet, from the bar's left end (kumo, 2026-12-08); the keys spread
+          evenly across the bar, each a finger's size, no gap left at one end. */}
       {onList && <Seg phone bare open={onList} name={t("nav.sidebar")} pic={<ListTree size={19} strokeWidth={1.7} className="text-ink" aria-hidden />} />}
-      {onList && <span className="flex-1" />}
       {/* 进行中 not drawn for now (kumo, 2026-12-07); its panel (show("run")) stays. */}
       <Seg phone={tight} open={openQuotaBoard} ahead={quotaBoardAhead} name={t("home.quota")} pic={<QuotaGroups wins={sums?.quota} small={tight} />} />
       {/* 电脑 and 在线 not drawn (kumo, 2026-12-07, 12-08: the people online walk the line); their
@@ -388,7 +413,8 @@ export function Home({ onList }: { onList?: () => void } = {}) {
   );
 
   return (
-    <div ref={root} style={{ "--wave-h": waveHue(Date.now() / 1000).toFixed(2) } as React.CSSProperties} className={cn("flex h-full min-h-0 w-full flex-col items-center overflow-hidden [--wave-a:oklch(0.76_0.08_var(--wave-h))] [--wave-b:oklch(0.82_0.065_calc(var(--wave-h)_+_28))] dark:[--wave-a:oklch(0.78_0.08_var(--wave-h))] dark:[--wave-b:oklch(0.84_0.065_calc(var(--wave-h)_+_28))]", !portrait && "justify-center gap-10")}>
+    <div ref={root} style={{ "--wave-h": waveHue(Date.now() / 1000).toFixed(2) } as React.CSSProperties} className={cn("relative flex h-full min-h-0 w-full flex-col items-center overflow-hidden [--wave-a:oklch(0.76_0.08_var(--wave-h))] [--wave-b:oklch(0.82_0.065_calc(var(--wave-h)_+_28))] dark:[--wave-a:oklch(0.78_0.08_var(--wave-h))] dark:[--wave-b:oklch(0.84_0.065_calc(var(--wave-h)_+_28))]", !portrait && "justify-center gap-10")}>
+      {waveShown && <WhoSwitch who={who} pick={pickWho} />}
       {portrait ? (
         <>
           {/* The line and the number in the room above the foot. */}

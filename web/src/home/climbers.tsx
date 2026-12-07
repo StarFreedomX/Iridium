@@ -21,7 +21,7 @@ export type Walker = { key: string; pic: string; custom: boolean; person?: boole
 /** Before whom one is preferred: a person, a face of its own, a logo. */
 const rank = (w: Walker) => (w.person ? 0 : w.custom ? 1 : 2);
 type Mode = "walk" | "in" | "out";
-type State = { w: Walker; x: number; dir: 1 | -1; speed: number; rest: number; hopAt: number; hopMs: number; hopH: number; with?: string; lastTurn: number; mode: Mode };
+type State = { w: Walker; x: number; dir: 1 | -1; speed: number; rest: number; hopAt: number; hopMs: number; hopH: number; with?: string; lastTurn: number; mode: Mode; up: number; upV: number };
 
 const SIZE = 22;
 /** Room above the line's box for a hop at its highest peak (px). */
@@ -56,8 +56,11 @@ export function Climbers({ pool, y, width, from, to, peaks, valleys }: { pool: W
     let goAt = t0 + rnd(STAY) * 1000, comeAt = t0;
     // When each was last on the line: the one longest away comes in first.
     const seen = new Map<string, number>();
-    const make = (w: Walker, x: number, dir: 1 | -1, mode: Mode): State => ({ w, x, dir, speed: 0.6 + Math.random() * 0.5, rest: 0, hopAt: 0, hopMs: 0, hopH: 0, lastTurn: 0, mode });
+    const make = (w: Walker, x: number, dir: 1 | -1, mode: Mode): State => ({ w, x, dir, speed: 0.6 + Math.random() * 0.5, rest: 0, hopAt: 0, hopMs: 0, hopH: 0, lastTurn: 0, mode, up: 0, upV: 0 });
     let raf = 0, last = t0;
+    // The line as it was the frame before: the ground moving under a face (the line going over to
+    // other values) is told from the face walking along it.
+    let before: ((x: number) => number) | undefined;
     const step = (t: number) => {
       const dt = Math.min(0.05, (t - last) / 1000);
       last = t;
@@ -107,6 +110,18 @@ export function Climbers({ pool, y, width, from, to, peaks, valleys }: { pool: W
         goAt = t + rnd(STAY) * 1000;
       }
       for (const s of now) {
+        // The ground moved under it (kumo, 2026-12-08): rising, it carries the face up and gives it
+        // a little lift; dropping away, the face is left above it and comes down onto it with a
+        // small soft bounce. A spring, not gravity; up: px above the line.
+        const moved = before ? f(s.x) - before(s.x) : 0; // + is down
+        s.up += moved;
+        if (s.up < 0) ((s.upV = Math.max(s.upV, Math.min(150, (-moved / Math.max(dt, 0.008)) * 0.4))), (s.up = 0));
+        if (s.up > 0 || s.upV !== 0) {
+          s.upV += (-60 * s.up - 9 * s.upV) * dt;
+          s.up += s.upV * dt;
+          if (s.up < 0) ((s.up = 0), (s.upV = s.upV < -25 ? -s.upV * 0.35 : 0));
+          if (s.up < 0.2 && Math.abs(s.upV) < 4) ((s.up = 0), (s.upV = 0));
+        }
         if (s.mode !== "walk") {
           // Coming in or going: on at an even pace, past the line's faded end.
           s.x += s.dir * 42 * s.speed * dt;
@@ -158,6 +173,7 @@ export function Climbers({ pool, y, width, from, to, peaks, valleys }: { pool: W
         return !gone;
       });
       for (const s of st.current) seen.set(s.w.key, t);
+      before = f;
       draw((n) => n + 1);
       raf = requestAnimationFrame(step);
     };
@@ -172,7 +188,7 @@ export function Climbers({ pool, y, width, from, to, peaks, valleys }: { pool: W
       {st.current.map((s) => {
         const w = s.w;
         // Standing on the line: its foot at the line's height there.
-        const yy = HEAD + y(s.x) - SIZE + 0.5 - hopAt(t - s.hopAt, s.hopMs, s.hopH);
+        const yy = HEAD + y(s.x) - SIZE + 0.5 - hopAt(t - s.hopAt, s.hopMs, s.hopH) - s.up;
         const logo = !w.person && !w.session && !w.avatar && !!w.agent;
         // A glyph face (an emoji on a pale ground, its version "g…") drawn larger, so the emoji
         // fills the circle and no pale ground rims it (kumo, 2026-12-08: like a plate).
