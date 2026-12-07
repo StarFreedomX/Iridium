@@ -31,7 +31,12 @@ export function setLang(l: Lang) {
 }
 
 export function t(key: Key, vars?: Record<string, string | number>): string {
-  let s: string = dicts[lang][key];
+  return tIn(lang, key, vars);
+}
+
+/** t in language l, whatever the page's is (the changelog's panel shows either). */
+export function tIn(l: Lang, key: Key, vars?: Record<string, string | number>): string {
+  let s: string = dicts[l][key];
   if (vars) for (const [k, v] of Object.entries(vars)) s = s.replace(`{${k}}`, String(v));
   return s;
 }

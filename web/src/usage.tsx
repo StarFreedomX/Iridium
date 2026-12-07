@@ -43,7 +43,7 @@ export const dollars = (n: number) => (n >= 1000 ? `$${Math.round(n).toLocaleStr
 const RANGES = [1, 7, 30] as const;
 
 /** The last days' usage. The last answer stays while another range loads. */
-const usageQ = (days: number, at: UsageAt = {}) => ({ queryKey: ["usage", days, at.node ?? "", at.session ?? ""], staleTime: 30_000, ...keptQuery(`usage:${days}:${at.node ?? ""}${at.session ? `:${at.session}` : ""}`, () => api.usage(days, undefined, days === 1 ? "hour" : undefined, at.node, at.session)) });
+export const usageQ = (days: number, at: UsageAt = {}) => ({ queryKey: ["usage", days, at.node ?? "", at.session ?? ""], staleTime: 30_000, ...keptQuery(`usage:${days}:${at.node ?? ""}${at.session ? `:${at.session}` : ""}`, () => api.usage(days, undefined, days === 1 ? "hour" : undefined, at.node, at.session)) });
 const useUsage = (days: number, at: UsageAt) => useQuery({ ...usageQ(days, at), placeholderData: keepPreviousData });
 /** The range the page opens on, days. */
 const FIRST_RANGE = 7;

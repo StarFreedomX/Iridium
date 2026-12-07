@@ -116,7 +116,8 @@ export function Hand({ channel, show: blank, bottom }: { channel: string; show: 
   useLang();
   const cards = useCards();
   const picked = usePicks(channel);
-  const show = blank && !useDealt(channel);
+  const dealtHere = useDealt(channel);
+  const show = blank && !dealtHere;
   const phone = useMedia(PHONE);
   const [there, setThere] = useState(show);
   if (show && !there) setThere(true);
@@ -174,30 +175,31 @@ function CardKey({ c, hue, on, style, phone, press }: { c: Card; hue: number; on
   const models = useQuery(choicesQ(c.agent, HERE)).data;
   const line = c.role ? roleLine(c.role, models?.models) : [agentName(c.agent), draftDefault(models).def?.name].filter(Boolean).join(" · ");
   const intro = c.role?.persona?.split("\n").find((l) => l.trim())?.replace(/^#+\s*/, "") ?? "";
-  const tint = `oklch(0.7 0.13 ${hue})`;
+  // Mixed in sRGB: in OKLCH the paper's hue (0) would pull the wash toward red.
+  const tint = `oklch(0.62 0.14 ${hue})`;
   return (
     <button
       type="button"
       aria-pressed={on}
       onClick={press}
-      style={{ ...style, ...(on ? { backgroundImage: `linear-gradient(160deg, oklch(0.62 0.14 ${hue}), oklch(0.44 0.12 ${hue}))` } : { backgroundImage: `linear-gradient(180deg, color-mix(in oklch, ${tint} 30%, var(--paper)) 0 42%, var(--paper) 42%)` }) }}
+      style={{ ...style, ...(on ? { backgroundImage: `linear-gradient(160deg, oklch(0.62 0.14 ${hue}), oklch(0.44 0.12 ${hue}))` } : { backgroundImage: `linear-gradient(180deg, color-mix(in srgb, ${tint} 22%, var(--paper)) 0 42%, var(--paper) 42%)` }) }}
       className={cn(
         "relative flex shrink-0 flex-col rounded-[13px] p-2.5 text-left outline-none select-none focus-visible:ring-2 focus-visible:ring-ink/30",
         phone ? "h-31 w-22" : "h-34 w-26",
         FANNED,
-        on ? "text-white shadow-[0_10px_22px_rgba(0,0,0,0.28)] [--lift:16px]" : "bg-paper text-ink shadow-[0_3px_10px_rgba(0,0,0,0.12),0_0_0_0.5px_var(--edge)] [--lift:0px] hover:[--lift:8px]",
+        on ? "text-[#fff] shadow-[0_10px_22px_rgba(0,0,0,0.28)] [--lift:16px]" : "bg-paper text-ink shadow-[0_3px_10px_rgba(0,0,0,0.12),0_0_0_0.5px_var(--edge)] [--lift:0px] hover:[--lift:8px]",
         on ? "z-3" : "hover:z-2",
       )}
     >
-      <span className={cn("absolute top-2 right-2 grid size-4 place-items-center rounded-full bg-white text-[#111] transition-opacity duration-(--dur-1)", on ? "opacity-100" : "opacity-0")}>
+      <span className={cn("absolute top-2 right-2 grid size-4 place-items-center rounded-full bg-[#fff] text-[#111] transition-opacity duration-(--dur-1)", on ? "opacity-100" : "opacity-0")}>
         <Check size={10} strokeWidth={3} />
       </span>
-      <span className="mb-auto grid size-9 place-items-center overflow-hidden rounded-full bg-white/90 shadow-[0_0_0_0.5px_var(--edge)]">
+      <span className="mb-auto grid size-9 place-items-center overflow-hidden rounded-full bg-paper text-ink shadow-[0_0_0_0.5px_var(--edge)]">
         {c.avatar ? <img src={c.avatar} alt="" draggable={false} className="size-full object-cover" /> : <Logo agent={c.agent} size={20} />}
       </span>
-      <b className="block truncate text-[12.5px] leading-4 font-semibold">{c.name}</b>
-      <small className={cn("block truncate text-[10px] leading-3.5", on ? "text-white/85" : "text-ink-3")}>{line}</small>
-      <small className={cn("block truncate text-[10px] leading-3.5", on ? "text-white/70" : "text-ink-4")}>{intro || " "}</small>
+      <span className={cn("block truncate text-[12.5px] leading-4 font-semibold", on ? "text-[#fff]" : "text-ink")}>{c.name}</span>
+      <small className={cn("block truncate text-[10px] leading-3.5", on ? "text-[#ffffffd9]" : "text-ink-3")}>{line}</small>
+      <small className={cn("block truncate text-[10px] leading-3.5", on ? "text-[#ffffffb3]" : "text-ink-4")}>{intro || " "}</small>
     </button>
   );
 }

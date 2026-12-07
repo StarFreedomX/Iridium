@@ -61,7 +61,7 @@ import type {
 import type { AuthenticatorCode, AuthenticatorSetup, BindPasskey, Device, Devices, PasskeyCeremony, Passkeys, PasskeyDevice, ShellOutput, ShellRun, ShellStarted } from "./types.gen";
 import type { Agent, AgentQuota, Quota, QuotaRefresh, SecretInfo, Secrets, SetSecret, Usage } from "./types.gen";
 import type { JoinCode, NewServerLink, ServerLink, ServerLinkPatch, Shared, SharedPage } from "./types.gen";
-import type { NewTerm, Term, TermScreen } from "./types.gen";
+import type { NewTerm, Release, Term, TermScreen } from "./types.gen";
 import type { AgentChoices, Block, ChannelMembers, ChannelReads, Injection, ReadsDone, MemberPatch, NewMember } from "./types.gen";
 import type { Favorites, FavoritesPatch, MemberCard, Memory, Profile as Card, ProfilePatch, Recall, RecallHit, Self } from "./types.gen";
 import type { NewScript, Script, ScriptPatch, ScriptRun } from "./types.gen";
@@ -440,6 +440,8 @@ export const api = {
   /** Satori's meta (advanced/meta.md): the page asks it only for its status, a 401 taking it to the login. */
   meta: () => request("/v1/meta", { method: "POST" }),
   agents: () => get<AgentInfo[]>("/v1/internal/agents"),
+  /** What each release changed, built in (docs/changelog.md), the latest first. */
+  changelog: () => get<Release[]>("/v1/internal/changelog"),
 
   // --- workspaces, folders, the session overlay ---
   /** The folder groups: Satori's guild.list, each guild's own in its _data (Loose has none). */

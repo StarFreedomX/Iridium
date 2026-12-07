@@ -266,6 +266,7 @@ var accessTable = map[string]accessRow{
 	"GET internal/shared":                             {who: "HT"}, // an agent of a non-guest's turn too (TestLinkSharedGroups); of a guest's, no
 	"GET internal/shared/{node}/{id}":                 {who: "HT"}, // as GET internal/shared; a 422 of its own: no such node
 	"GET internal/update":                             {who: "HTBAP"},
+	"GET internal/changelog":                          {who: "HTBAP"},
 	"POST internal/update/check":                      {who: "HT", skip: true},
 	"POST internal/update":                            {who: "HT", skip: true},
 	"GET internal/face":                               {who: "HTBAP", nf: true},

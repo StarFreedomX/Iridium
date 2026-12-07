@@ -6,12 +6,13 @@
 // the chat staying under it; on a phone a window as the usage's. The jump box
 // (⌘K) opens in the sidebar, not over the page. The chat, the settings and the jump box come only as
 // they are opened, or the page is idle: the first screen stays light.
+import { BandMount } from "./home/band";
 import { AppKey, AppName, AppTell, WinKeys } from "./appkey";
 import { Dialog } from "@base-ui/react/dialog";
 import { Menu } from "@base-ui/react/menu";
 import { Toast } from "@base-ui/react/toast";
 import { Tooltip } from "@base-ui/react/tooltip";
-import { BarChart3, Ellipsis, FolderOpen, Gamepad2, ListTree, Settings } from "lucide-react";
+import { BarChart3, Ellipsis, Gamepad2, ListTree, Settings } from "lucide-react";
 import { lazy, memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentType, type CSSProperties, type ReactNode } from "react";
 import { api, queryClient } from "./api/client";
 import type { Workspace } from "./api/types.gen";
@@ -21,7 +22,7 @@ import { onCreateAt, type BrowseAt } from "./places";
 import { listFromDevice } from "./device/first";
 import { agentsQ, manages, NO_ME, type Me, selfQ, useApps, useGuestFollow, useHome, useMe, useSettings, useUpdate, useWorkspaces } from "./data";
 import { FileWindow } from "./file-window";
-import { FileBrowserHandle, FileBrowserTrigger, loadFileBrowser } from "./filebrowser-trigger";
+import { FileBrowserHandle, loadFileBrowser } from "./filebrowser-trigger";
 import { t, useLang } from "./i18n";
 import { onAppTheme } from "./irapp";
 import { applyTheme, initialTheme, keepTheme, keepThemeHere, MeKey, useTellLang, type ThemePref } from "./me";
@@ -31,7 +32,7 @@ import { prefetchRoles } from "./roles";
 import { sharedAhead } from "./sharedq";
 import { quotaQ } from "./quota";
 import { back as stepBack, close, go, onTurn, needTab, openChat, openManage, openUsage, over, quietDialog, route, useRoute, type ManageTab, type Route } from "./route";
-import { atLeft, GRIP, PULL, Sheet } from "./sheet";
+import { atLeft, GRIP, Sheet } from "./sheet";
 import { LinkDot } from "./link";
 import { allReadItem, HeadKeys, MenuItems, SideKey, Sidebar } from "./sidebar";
 import { keepShut, shutKept } from "./sideshut";
@@ -90,6 +91,8 @@ const CachePage = part(() => import("./device/page").then((m) => m.CachePage));
 const UsagePage = part(() => import("./usage").then((m) => m.UsagePage));
 // The ⋯ menu's Game, over the pane (game/overlay.tsx): loaded as it is first opened.
 const GameLayer = lazy(() => import("./game/overlay"));
+// The home page (home/home.tsx): its own part of the code, asked for as the pane with nothing open is drawn.
+const Home = lazy(() => import("./home/home").then((m) => ({ default: m.Home })));
 function GameMount() {
   return useGameOpen() && (
     <Suspense fallback={null}>
@@ -456,11 +459,12 @@ export function App() {
           {under.name === "chat" ? (
             <ChatPage key={`${under.id}:${under.record ? "r" : "c"}`} id={under.id} record={under.record} sheet={below} onSheet={phone ? onSheet : undefined} onMe={phone || shut ? onMe : undefined} onSide={shut ? onUnshut : undefined} />
           ) : (
-            <Empty below={below} onSheet={phone ? onSheet : undefined} onMe={phone || shut ? onMe : undefined} onSide={shut ? onUnshut : undefined} browse={full} />
+            <Empty below={below} onSheet={phone ? onSheet : undefined} onMe={phone || shut ? onMe : undefined} onSide={shut ? onUnshut : undefined} />
           )}
         </Suspense>
       </FileBrowserHandle.Provider>
       <GameMount />
+      <BandMount />
       <TermMount />
       <Suspense fallback={null}>
         <RecordWindow />
@@ -620,50 +624,16 @@ function SetsPages({ page, children }: { page: SetsPage; children: (slide: strin
 /** Back a step in the settings' dialog. */
 const back = () => (history.state?.depth > 1 ? history.back() : go({ name: "settings" }, true));
 
-// The box at the empty pane's foot: the composer's own container (chat/composer.tsx: its glass,
-// its corners, its row and padding, a key where its attach key is, its words' line), so the two
-// are one thing from the pane to a chat (kumo, 2026-11-25); its words fainter than a placeholder's.
-const PICK = "glass float rest relative flex w-full min-w-0 cursor-text items-end gap-0.5 rounded-[calc(20px*var(--s))] p-2 text-left";
-const PICK_KEY = "grid size-8 shrink-0 place-items-center text-ink-3 pointer-coarse:size-10";
-const PICK_WORDS = "min-w-0 flex-1 self-center truncate px-0.5 py-1 text-md leading-5.25 text-ink-4";
-
-/** The main pane with nothing open: the splash in its middle, a box where a chat's composer is. */
-/** browse: the box opens the file browser (a non-guest's); else a phone's is the sheet's alone
- *  and a computer has none. */
-function Empty({ below, onSheet, onMe, onSide, browse }: { below: number; onSheet?: () => void; onMe?: () => void; onSide?: () => void; browse: boolean }) {
+/** The main pane with nothing open: the home page (home/home.tsx; kumo, 2026-12-07: no code
+ *  band, no box), under the bar a chat has. */
+function Empty({ below, onSheet, onMe, onSide }: { below: number; onSheet?: () => void; onMe?: () => void; onSide?: () => void }) {
   // What ⋯ has with no chat open (kumo, 2026-11-25): the list, the settings, the usage.
   const lead = [...(onSheet ? [{ icon: <ListTree size={15} />, label: t("nav.sidebar"), run: onSheet }] : []), ...(onMe ? [{ icon: <Settings size={15} />, label: t("nav.me"), run: onMe }] : []), { icon: <BarChart3 size={15} />, label: t("usage.title"), run: () => openUsage() }, allReadItem(), { icon: <Gamepad2 size={15} />, label: t("game.open"), run: openGame }];
   return (
-    <div className="relative grid h-full place-items-center transition-[padding] duration-(--dur-3) ease-(--ease-out)" style={{ paddingBottom: below }}>
-      {/* Where a chat's composer is, its look: pressed, the file browser, a channel made in the
-          folder chosen there (kumo, 2026-11-25: the first screen, a phone's too). */}
-      {/* As a chat's composer is (kumo, 2026-11-25: it stood over the sheet): where it is, covered by
-          the sheet as it comes and gone once it is out (g-sink); a swipe up from it brings the sheet. */}
-      <div {...{ [PULL]: "" }} data-covered={below > 0 || undefined} className="g-sink absolute inset-x-0 bottom-0 z-2 px-2.5 pb-[max(14px,calc(env(safe-area-inset-bottom)+6px))] sm:px-5">
-        {/* A phone's: what a swipe up from here brings, the sheet of the groups; pressed, the same. */}
-        <div className="chat-scope relative mx-auto max-w-(--chat-w)">
-        {onSheet ? (
-          <div className={PICK}>
-            {/* Where the attach key is: the file browser (kumo, 2026-11-25). The words: the sheet. */}
-            {browse && (
-              <FileBrowserTrigger place={{ machine: "", path: "" }} aria-label={t("browse.title")} className={cn(PICK_KEY, "g-press rounded-md hover:g-picked hover:text-ink")}>
-                <FolderOpen size={17} />
-              </FileBrowserTrigger>
-            )}
-            <button type="button" onClick={onSheet} className={cn(PICK_WORDS, "cursor-text text-left")}>
-              {t("empty.swipe")}
-            </button>
-          </div>
-        ) : (
-          browse && <FileBrowserTrigger place={{ machine: "", path: "" }} className={PICK}>
-            <span className={PICK_KEY}>
-              <FolderOpen size={17} />
-            </span>
-            <span className={PICK_WORDS}>{t("empty.pick")}</span>
-          </FileBrowserTrigger>
-        )}
-        </div>
-      </div>
+    <div className="relative flex h-full flex-col pt-12 transition-[padding] duration-(--dur-3) ease-(--ease-out) pointer-coarse:pt-13" style={{ paddingBottom: below }}>
+      <Suspense fallback={null}>
+        <Home />
+      </Suspense>
       {/* The desktop app's keys where a chat's top bar has them (appkey.tsx); nothing in a browser.
           The strip they are in drags the window. */}
       <div data-app-drag className="absolute inset-x-0 top-0 z-2 flex h-12 items-center justify-end pr-2 pointer-coarse:h-13">
