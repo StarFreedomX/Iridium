@@ -293,6 +293,19 @@
 .g-depart > * {
   animation: g-fade-out var(--fade) var(--ease-out) both;
 }
+/* The same along a row (the terminal window's tabs, tty/window.tsx): its width given up at once,
+   the ones after it gliding over (motion.ts useGlide) as it fades where it stood. One child. */
+.g-depart-x {
+  pointer-events: none;
+  width: 0;
+  min-width: 0;
+  flex-shrink: 0;
+  overflow: visible;
+}
+.g-depart-x > * {
+  width: max-content;
+  animation: g-fade-out var(--fade) var(--ease-out) both;
+}
 @keyframes g-fade-out {
   to {
     opacity: 0;

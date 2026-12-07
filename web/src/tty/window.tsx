@@ -1,8 +1,11 @@
-// A terminal in a window over the page (docs/term.md; kumo, 2026-12-04: a page of its own for one
-// terminal by its ID, of the kind of the settings, the usage and a session's record): the file
-// browser's window (file-window.tsx), as tall. Its head: what runs in it, where, how it stands,
-// the key that ends it. Its body: xterm.js drawing the program's bytes as they come over the
-// terminal's socket, what is typed going back the same way. A person's shell takes the window's
+// The terminals in a window over the page (docs/term.md; kumo, 2026-12-04: a page of its own for
+// one terminal by its ID, of the kind of the settings, the usage and a session's record): the file
+// browser's window (file-window.tsx), as tall. Its head (kumo, 2026-12-07): a row of tabs as a
+// browser's, every terminal still there and not taken out of the row, the one shown marked; the +
+// after them opens a shell where the one shown is; at the right how the one shown stands and the
+// key that ends it. Its body: xterm.js drawing the program's bytes as they come over the
+// terminal's socket, what is typed going back the same way; each terminal once shown kept drawn
+// (hidden) while its tab is, so going back to it is at once. A person's shell takes the window's
 // size; an agent's command line keeps its own (it is read at that size) and scrolls sideways.
 // Under a finger (kumo, 2026-12-05): a drag scrolls it, no scrollbar is drawn, and a row of the
 // keys a phone's keyboard has not (Esc, Tab, Ctrl, the arrows) stands under it.
@@ -12,28 +15,38 @@
 import { Dialog } from "@base-ui/react/dialog";
 import { Terminal, type ITheme } from "@xterm/xterm";
 import "@xterm/xterm/css/xterm.css";
-import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Square, SquareTerminal } from "lucide-react";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Plus, Square, X } from "lucide-react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { api } from "../api/client";
 import type { Term } from "../api/types.gen";
-import { useMachines } from "../data";
+import { useApps, useMachines, useMe } from "../data";
 import { FileWindow } from "../file-window";
 import { t, useLang } from "../i18n";
+import { reduced, useGlide } from "../motion";
+import { useLeaving } from "../moves";
 import { errText, toast } from "../toast";
-import { cn, fine, PHONE, SureKey, useMedia } from "../ui";
-import { hideTerm, termName, termState, useShownTerm, useTerms } from "./open";
+import { cn, fine, IconKey, PHONE, SureKey, useMedia } from "../ui";
+import { dropTab, hideTerm, mayShell, openShell, pickTerm, termName, termState, useShownTerm, useTabsOut, useTerms } from "./open";
 
 const stop = (e: { stopPropagation: () => void }) => e.stopPropagation();
+
+const byStart = (a: Term, b: Term) => a.started - b.started || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 
 /** The window, shut till a terminal is shown; what it showed kept as it shuts. */
 export default function TermWindow() {
   const id = useShownTerm();
   const terms = useTerms();
+  const out = useTabsOut();
   const now = id ? terms.find((x) => x.id === id) : undefined;
   const last = useRef(now);
   if (now) last.current = now;
   const phone = useMedia(PHONE);
   const at = last.current;
+  // The row: every terminal there and not taken out of it, and the one shown always (one cleared
+  // from the list, ten minutes after it ended, stays while it is shown).
+  const tabs = terms.filter((x) => !out.has(x.id) || x.id === at?.id);
+  if (at && !tabs.some((x) => x.id === at.id)) tabs.push(at);
+  tabs.sort(byStart);
   return (
     <Dialog.Root
       open={!!id}
@@ -48,38 +61,174 @@ export default function TermWindow() {
       <FileWindow className={phone ? "h-[min(calc(640px*var(--s)),86svh)]" : "h-[min(calc(720px*var(--s)),90dvh)]"}>
         {/* Presses in it are its own: not the page's under it in React's tree. */}
         <div className="contents" onClick={stop} onDoubleClick={stop} onContextMenu={stop} onPointerDown={stop} onMouseDown={stop} onTouchStart={stop}>
-          {at && <TermPage key={at.id} x={at} />}
+          {at && <TermPage tabs={tabs} x={at} phone={phone} />}
         </div>
       </FileWindow>
     </Dialog.Root>
   );
 }
 
-/** Its body: the head, the terminal. */
-function TermPage({ x }: { x: Term }) {
+/** Its body: the row of tabs with the head of the one shown, the terminals. */
+function TermPage({ tabs, x, phone }: { tabs: Term[]; x: Term; phone: boolean }) {
   useLang();
-  const ms = useMachines(true);
-  const m = ms.find((c) => c.id === x.computer);
-  const [down, setDown] = useState(false);
+  const me = useMe().data;
+  const app = useApps().data?.apps.find((a) => (x.computer ? a.id === x.computer && !a.host : a.host));
+  const may = !!app && mayShell(app, me);
+  // The terminals drawn: each once shown, while its tab is there.
+  const [kept, setKept] = useState<string[]>([x.id]);
+  const ready = useRef(new Set<string>());
+  if (!kept.includes(x.id)) setKept([...kept, x.id]);
+  const drawn = kept.map((id) => tabs.find((v) => v.id === id)).filter((v): v is Term => !!v);
+  // One whose tab went is drawn anew if it comes back.
+  for (const id of kept) if (!drawn.some((v) => v.id === id)) ready.current.delete(id);
+  // The one seen: the one picked once it has drawn (or a moment after), the one before till then,
+  // so that no blank comes between.
+  const [face, setFace] = useState(x.id);
+  const picked = useRef(x.id);
+  picked.current = x.id;
+  useEffect(() => {
+    if (face === x.id) return;
+    if (ready.current.has(x.id)) return setFace(x.id);
+    const t = setTimeout(() => setFace(x.id), 400);
+    return () => clearTimeout(t);
+  }, [x.id, face]);
+  const drew = useCallback((id: string) => {
+    ready.current.add(id);
+    if (id === picked.current) setFace(id);
+  }, []);
+  const seen = drawn.some((v) => v.id === face) ? face : x.id;
+  const [down, setDown] = useState<Record<string, boolean>>({});
+  const onDown = useCallback((id: string, d: boolean) => setDown((m) => (m[id] === d ? m : { ...m, [id]: d })), []);
   const end = () => void api.termStop(x.id).catch((e) => toast(t("tty.stop"), { error: true, description: errText(e) }));
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <header className="flex h-12 shrink-0 items-center gap-1 px-3 pointer-coarse:h-13">
-        <Dialog.Title className="flex min-w-0 flex-1 items-center gap-2 px-1 text-sm font-medium text-ink-2">
-          <SquareTerminal size={17} aria-hidden className="shrink-0" />
-          <span className={cn("min-w-0 truncate", x.line && "font-mono text-[length:calc(13px*var(--s))] font-normal")}>{termName(x)}</span>
-        </Dialog.Title>
-        <span className="flex shrink-0 items-center gap-3 px-2 text-xs text-ink-3 tabular-nums">
-          <span>{!x.computer ? "Iridium" : (m?.name ?? "")}</span>
-          <span>{down && !x.ended ? t("tty.offline") : termState(x)}</span>
-        </span>
+      <header className={cn("flex shrink-0 items-center gap-1 pr-3", phone ? "h-11 pl-1" : "h-12 pl-2 pointer-coarse:h-13")}>
+        <Dialog.Title className="sr-only">{termName(x)}</Dialog.Title>
+        <TermTabs tabs={tabs} at={x.id} phone={phone} />
+        <IconKey label={t("tty.new")} disabled={!may} onClick={() => void openShell(x.computer ?? "", x.cwd || undefined)} className="size-7 pointer-coarse:size-8">
+          <Plus size={14} />
+        </IconKey>
+        <span className="min-w-1 flex-1" />
+        {/* On a phone's narrow row, only what the dot does not say (ended, cut off). */}
+        {(!phone || x.ended || down[x.id]) && <span className="shrink-0 px-1 text-xs whitespace-nowrap text-ink-3 tabular-nums">{down[x.id] && !x.ended ? t("tty.offline") : termState(x)}</span>}
         {!x.ended && (
           <SureKey label={t("tty.stop")} sure={t("tty.stopSure")} run={end}>
             <Square size={13} fill="currentColor" />
           </SureKey>
         )}
       </header>
-      <TermView x={x} onDown={setDown} />
+      <div className="relative min-h-0 flex-1">
+        {drawn.map((v) => (
+          <div key={v.id} aria-hidden={v.id !== seen || undefined} className={cn("absolute inset-0 flex flex-col", v.id !== seen && "pointer-events-none invisible")}>
+            <TermView x={v} on={v.id === seen} onDown={onDown} onDrew={drew} />
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/** The row of tabs, a terminal each: its name, a dot (green while it runs), its computer's name
+ *  when not Iridium's own; the one shown on paper. Too many: the row scrolls sideways, no bar. A
+ *  tab that comes fades in, one that goes fades where it stood, the others glide over. */
+function TermTabs({ tabs, at, phone }: { tabs: Term[]; at: string; phone: boolean }) {
+  const ms = useMachines(true);
+  const row = useRef<HTMLDivElement>(null);
+  useGlide(row);
+  // In the row's order (by when each was opened), one going kept where it stood.
+  const went = useLeaving(tabs, (v) => v.id);
+  const list = tabs.map((item) => ({ item, leaving: false }));
+  went.forEach((w, i) => {
+    if (!w.leaving) return;
+    const before = went.slice(0, i).findLast((o) => !o.leaving);
+    list.splice(before ? list.findIndex((o) => o.item.id === before.item.id) + 1 : 0, 0, w);
+  });
+  // An end with more past it fades out.
+  const [ends, setEnds] = useState({ back: false, on: false });
+  const edges = useCallback(() => {
+    const r = row.current;
+    if (!r) return;
+    const back = r.scrollLeft > 1;
+    const on = r.scrollLeft < r.scrollWidth - r.clientWidth - 1;
+    setEnds((e) => (e.back === back && e.on === on ? e : { back, on }));
+  }, []);
+  useLayoutEffect(() => {
+    const r = row.current;
+    if (!r) return;
+    edges();
+    const ro = new ResizeObserver(edges);
+    ro.observe(r);
+    for (const c of r.children) ro.observe(c);
+    return () => ro.disconnect();
+  }, [edges, list.length]);
+  const fade = (side: string, on: boolean) => (on ? `linear-gradient(to ${side}, transparent, #000 calc(24px*var(--s)))` : "linear-gradient(#000,#000)");
+  // The one shown brought into view: at once as the window opens, gliding after.
+  const first = useRef(true);
+  useLayoutEffect(() => {
+    const r = row.current;
+    const el = r?.querySelector<HTMLElement>(`[data-tab="${at}"]`);
+    if (!r || !el) return;
+    let to = r.scrollLeft;
+    if (el.offsetLeft < to) to = el.offsetLeft;
+    else if (el.offsetLeft + el.offsetWidth > to + r.clientWidth) to = el.offsetLeft + el.offsetWidth - r.clientWidth;
+    if (Math.abs(to - r.scrollLeft) >= 1) r.scrollTo({ left: to, behavior: first.current || reduced() ? "instant" : "smooth" });
+    first.current = false;
+  }, [at, tabs.length]);
+  // Its × on the one shown: the one after it (or before) shown, none left, the window shut.
+  const close = (id: string) => {
+    if (id === at) {
+      const i = tabs.findIndex((v) => v.id === id);
+      const next = tabs[i + 1] ?? tabs[i - 1];
+      if (next) pickTerm(next.id);
+      else hideTerm();
+    }
+    dropTab(id);
+  };
+  return (
+    <div
+      ref={row}
+      role="tablist"
+      aria-label={t("tty.title")}
+      onWheel={(e) => {
+        // A mouse's wheel goes along the row.
+        if (row.current && Math.abs(e.deltaY) > Math.abs(e.deltaX)) row.current.scrollLeft += e.deltaY;
+      }}
+      onScroll={edges}
+      style={{ maskImage: `${fade("right", ends.back)}, ${fade("left", ends.on)}`, maskComposite: "intersect" }}
+      className="no-bar relative flex min-w-0 shrink items-center overflow-x-auto overflow-y-hidden px-1 py-1"
+    >
+      {list.map(({ item: v, leaving }) => {
+        const on = v.id === at && !leaving;
+        const where = v.computer ? (ms.find((c) => c.id === v.computer)?.name ?? "") : "";
+        return (
+          <div key={v.id} data-tab={leaving ? undefined : v.id} aria-hidden={leaving || undefined} className={leaving ? "g-depart-x" : "shrink-0 pr-0.5"}>
+            <div className={cn("group flex items-center rounded-md transition-colors duration-(--dur-1)", phone ? "h-8 max-w-44" : "h-8 max-w-64 pointer-coarse:h-9", on ? "g-picked text-ink" : "text-ink-3 hover:bg-wash hover:text-ink-2")}>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={on}
+                title={termName(v) + (where ? " · " + where : "")}
+                onClick={() => pickTerm(v.id)}
+                onAuxClick={(e) => e.button === 1 && close(v.id)}
+                className={cn("no-ring flex h-full min-w-0 items-center gap-1.5 rounded-md outline-none focus-visible:ring-1 focus-visible:ring-ink-4", phone ? "pl-2" : "pl-2.5")}
+              >
+                <i aria-hidden className={cn("size-1.5 shrink-0 rounded-full transition-colors duration-(--dur-2)", v.ended ? "bg-ink-4" : "bg-run")} />
+                <span className={cn("min-w-0 truncate text-[length:calc(13px*var(--s))]", v.line && "font-mono text-[length:calc(12px*var(--s))]")}>{termName(v)}</span>
+                {where && <span className={cn("min-w-0 shrink-[2] truncate text-xs text-ink-3", phone ? "max-w-16" : "max-w-28")}>{where}</span>}
+              </button>
+              <button
+                type="button"
+                aria-label={t("tty.untab")}
+                title={t("tty.untab")}
+                onClick={() => close(v.id)}
+                className={cn("no-ring mx-0.5 grid size-5 shrink-0 place-items-center rounded text-ink-3 outline-none hover:bg-wash hover:text-ink pointer-coarse:size-6", !on && "text-ink-4 group-hover:text-ink-3")}
+              >
+                <X size={12} />
+              </button>
+            </div>
+          </div>
+        );
+      })}
     </div>
   );
 }
@@ -184,8 +333,9 @@ function RowKey({ label, on, off, down, repeat, children }: { label: string; on?
   );
 }
 
-/** The terminal drawn: xterm.js on the terminal's socket, for as long as the window shows it. */
-function TermView({ x, onDown }: { x: Term; onDown: (down: boolean) => void }) {
+/** The terminal drawn: xterm.js on the terminal's socket, for as long as the window keeps it. on:
+ *  it is the one seen (typed to). onDrew: once, as it has first drawn what it was sent. */
+function TermView({ x, on, onDown, onDrew }: { x: Term; on: boolean; onDown: (id: string, down: boolean) => void; onDrew: (id: string) => void }) {
   useLang();
   const box = useRef<HTMLDivElement>(null);
   // A person's shell is as large as its window; a command line keeps the size it was opened at.
@@ -196,18 +346,28 @@ function TermView({ x, onDown }: { x: Term; onDown: (down: boolean) => void }) {
   const [ctrl, setCtrl] = useState(false);
   const ctrlNow = useRef(false);
   ctrlNow.current = ctrl;
+  const live = useRef<Terminal | null>(null);
   useEffect(() => {
     const el = box.current;
     if (!el) return;
     const term = new Terminal({ cols: x.cols, rows: x.rows, fontFamily: MONO, fontSize: 13, lineHeight: 1.25, cursorBlink: true, scrollback: 10000, macOptionIsMeta: true, theme: theme() });
     term.open(el);
     mute(term);
+    live.current = term;
     let ws: WebSocket | null = null;
     let at = 0; // where the next byte to come is, in all the program wrote
     let over = false; // the program ended
     let gone = false; // the window put it away
     let again: ReturnType<typeof setTimeout> | undefined;
     const enc = new TextEncoder();
+    // Drawn: what came first written and painted, or a moment after hello with nothing to come.
+    let told = false;
+    let wait: ReturnType<typeof setTimeout> | undefined;
+    const drew = () => {
+      if (told || gone) return;
+      told = true;
+      requestAnimationFrame(() => requestAnimationFrame(() => !gone && onDrew(x.id)));
+    };
     const up = () => ws?.readyState === WebSocket.OPEN;
     const say = (m: object) => up() && ws!.send(JSON.stringify(m));
     const sized = () => say({ t: "resize", cols: term.cols, rows: term.rows });
@@ -319,7 +479,7 @@ function TermView({ x, onDown }: { x: Term; onDown: (down: boolean) => void }) {
         if (typeof e.data !== "string") {
           const b = new Uint8Array(e.data as ArrayBuffer);
           at += b.length;
-          return term.write(b);
+          return term.write(b, drew);
         }
         let m: { t?: string; cols?: number; rows?: number; at?: number };
         try {
@@ -329,7 +489,9 @@ function TermView({ x, onDown }: { x: Term; onDown: (down: boolean) => void }) {
         }
         switch (m.t) {
           case "hello":
-            onDown(false);
+            onDown(x.id, false);
+            clearTimeout(wait);
+            wait = setTimeout(drew, 150);
             // Its bytes do not go on from what is drawn: drawn anew from where they start.
             if (m.at !== at) (term.reset(), (at = m.at ?? 0));
             if (own) (size(), sized());
@@ -352,7 +514,7 @@ function TermView({ x, onDown }: { x: Term; onDown: (down: boolean) => void }) {
       };
       sock.onclose = () => {
         if (gone || over || sock !== ws) return;
-        onDown(true);
+        onDown(x.id, true);
         again = setTimeout(connect, 1500);
       };
     };
@@ -361,10 +523,12 @@ function TermView({ x, onDown }: { x: Term; onDown: (down: boolean) => void }) {
     ro.observe(el);
     const mo = new MutationObserver(() => (term.options.theme = theme()));
     mo.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
-    term.focus();
+    if (on) term.focus();
     return () => {
       gone = true;
+      live.current = null;
       clearTimeout(again);
+      clearTimeout(wait);
       clearTimeout(resting);
       cancelAnimationFrame(glide);
       type.current = () => {};
@@ -379,6 +543,10 @@ function TermView({ x, onDown }: { x: Term; onDown: (down: boolean) => void }) {
       term.dispose();
     };
   }, [x.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Seen again (its tab pressed): typed to.
+  useEffect(() => {
+    if (on) live.current?.focus();
+  }, [on]);
   const key = (k: Typed) => () => type.current(k);
   return (
     <>

@@ -1,7 +1,7 @@
-// The terminal an ir sh step names, and how a terminal stands in a word (tty/open.ts).
+// The terminal an ir sh step names, how a terminal stands in a word, the window's row of tabs (tty/open.ts).
 import { expect, test } from "vitest";
 import type { App, Me } from "../src/api/types.gen";
-import { mayShell, termNamed, termState } from "../src/tty/open";
+import { dropTab, hideTerm, mayShell, pickTerm, termNamed, termState } from "../src/tty/open";
 
 test("an ir sh step names the terminal it reads, types into, or left running", () => {
   expect(termNamed("ir sh t-3f9a")).toBe("t-3f9a");
@@ -35,4 +35,16 @@ test("who may open a shell where", () => {
   expect(mayShell(pc("darwin", { online: false }), me({ web: true, login: "kumo" }))).toBe(false);
   expect(mayShell(pc("windows"), me({ web: true, login: "kumo" }))).toBe(false);
   expect(mayShell(pc("linux", { computer: { os: "linux", shell: false } } as Partial<App>), me({ web: true, login: "kumo" }))).toBe(false);
+});
+
+test("a tab taken out of the window's row comes back as its terminal is shown", () => {
+  const out = () => JSON.parse(localStorage.getItem("tty:out") ?? "[]") as string[];
+  dropTab("t-aa01");
+  dropTab("t-aa02");
+  expect(out()).toEqual(["t-aa01", "t-aa02"]);
+  pickTerm("t-aa01");
+  expect(out()).toEqual(["t-aa02"]);
+  pickTerm("t-aa02");
+  expect(localStorage.getItem("tty:out")).toBeNull();
+  hideTerm();
 });

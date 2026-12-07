@@ -1,7 +1,8 @@
-// The terminals (docs/term.md): the list of them, and the one window that draws one
+// The terminals (docs/term.md): the list of them, and the one window that draws them, a tab each
 // (tty/window.tsx, loaded as it is first wanted: xterm.js is in it alone). One function opens it
 // from every key (docs/前端设计规范.md "入口可以有几处，实现只有一个"): a computer's list in its
-// detail, an ir sh step's card, the file browser's key beside 在此新建 (a shell in the folder shown). What it draws is here before it opens: the list (kept fresh by the
+// detail, an ir sh step's card, the file browser's key beside 在此新建 (a shell in the folder
+// shown), the home's capsule. What it draws is here before it opens: the list (kept fresh by the
 // stream's count "terms") and the window's code.
 import { useEffect, useSyncExternalStore } from "react";
 import { api, queryClient } from "../api/client";
@@ -13,7 +14,7 @@ import { errText, toast } from "../toast";
 
 const NONE: Term[] = [];
 // A daemon from before terminals answers no list: none.
-export const termsQ = { queryKey: ["terms"], queryFn: () => api.terms().then((l) => (Array.isArray(l) ? l : NONE), () => NONE), staleTime: 30_000 };
+export const termsQ = { queryKey: ["terms"], queryFn: () => api.terms().then((l) => (Array.isArray(l) ? (keepOut(l), l) : NONE), () => NONE), staleTime: 30_000 };
 
 /** The count of terminal changes last acted on, once for all the hook's users. */
 let seen: number | undefined;
@@ -43,6 +44,43 @@ const heard = new Set<() => void>();
 const tell = () => heard.forEach((f) => f());
 const hear = (f: () => void) => (heard.add(f), () => void heard.delete(f));
 
+/** The terminals taken out of the window's row by their tab's × (they run on), in this browser,
+ *  till one is shown again from anywhere. */
+const OUT = "tty:out";
+let out: ReadonlySet<string> = (() => {
+  try {
+    const v: unknown = JSON.parse(localStorage.getItem(OUT) ?? "[]");
+    return new Set(Array.isArray(v) ? v.filter((s): s is string => typeof s === "string") : []);
+  } catch {
+    return new Set<string>();
+  }
+})();
+function setOut(next: Set<string>) {
+  out = next;
+  try {
+    if (next.size) localStorage.setItem(OUT, JSON.stringify([...next]));
+    else localStorage.removeItem(OUT);
+  } catch {
+    /* a browser that keeps nothing: this page's alone */
+  }
+  tell();
+}
+/** Those gone from the list are forgotten: an ID comes again for another terminal. */
+function keepOut(list: Term[]) {
+  if (![...out].some((id) => !list.some((x) => x.id === id))) return;
+  setOut(new Set([...out].filter((id) => list.some((x) => x.id === id))));
+}
+/** A terminal back in the row, as it is shown. */
+function backIn(id: string) {
+  if (out.has(id)) setOut(new Set([...out].filter((x) => x !== id)));
+}
+/** Takes terminal id out of the window's row; it runs on. */
+export function dropTab(id: string): void {
+  setOut(new Set([...out, id]));
+}
+/** The terminals out of the row. */
+export const useTabsOut = () => useSyncExternalStore(hear, () => out);
+
 /** Opens terminal id in the window, once its code and the list are here. One not there any more
  *  (it ended ten minutes ago) is said so, and nothing opens. */
 export function showTerm(id: string): void {
@@ -52,10 +90,19 @@ export function showTerm(id: string): void {
       if (n !== asked) return;
       if (!list.some((x) => x.id === id)) return void toast(t("tty.gone"));
       shown = id;
+      backIn(id);
       tell();
     },
     (e) => toast(t("tty.failed"), { error: true, description: errText(e) }),
   );
+}
+
+/** Shows terminal id, one of the window's tabs, at once. */
+export function pickTerm(id: string): void {
+  asked++;
+  shown = id;
+  backIn(id);
+  tell();
 }
 
 /** Puts the window away; the terminal runs on. */
@@ -78,13 +125,14 @@ export function mayShell(a: App, me?: Me | null): boolean {
   return !!m?.shell && a.online && m.os !== "windows" && (!!me?.local || (!!me?.login && a.owner?.id === me.login));
 }
 
-/** A new shell at computer ("": Iridium's own), opened in the window, in folder cwd (none: the
- *  home there). A terminal is of its computer and who opened it, never of a channel. */
+/** A new shell at computer ("": Iridium's own), opened in the window (its tab picked), in folder
+ *  cwd (none: the home there). A terminal is of its computer and who opened it, never of a channel. */
 export async function openShell(computer: string, cwd?: string): Promise<void> {
   try {
     await loadTermWindow();
     // A usual window's size till the page says its own, as it draws.
-    const made = await api.termNew({ ...(computer ? { computer } : {}), ...(cwd ? { cwd } : {}), cols: 100, rows: 30 });
+    // The list asked again with it: the window's other tabs as they are now.
+    const [made] = await Promise.all([api.termNew({ ...(computer ? { computer } : {}), ...(cwd ? { cwd } : {}), cols: 100, rows: 30 }), queryClient.fetchQuery({ ...termsQ, staleTime: 0 }).catch(() => {})]);
     queryClient.setQueryData<Term[]>(["terms"], (l) => [...(l ?? []).filter((x) => x.id !== made.id), made]);
     shown = made.id;
     asked++;

@@ -319,6 +319,7 @@ export const en: Dict = {
   "tty.failed": "The terminal did not open",
   "tty.gone": "The terminal has ended",
   "tty.offline": "Disconnected",
+  "tty.untab": "Close tab",
   "tty.left": "Left",
   "tty.down": "Down",
   "tty.up": "Up",

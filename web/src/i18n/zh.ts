@@ -319,6 +319,7 @@ export const zh = {
   "tty.failed": "终端未打开",
   "tty.gone": "终端已结束",
   "tty.offline": "已断开",
+  "tty.untab": "关闭标签",
   "tty.left": "左",
   "tty.down": "下",
   "tty.up": "上",
