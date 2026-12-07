@@ -6,26 +6,27 @@
 // file browser), 在线 (logins online), the version (its changelog). A segment pressed opens its
 // panel (panel.tsx), 文件 the file browser's window.
 //
-// It is never still (kumo, 2026-12-07: 一直在动，好看、灵动): the line swells and settles like
-// water, two faint lines behind it moving out of step, a light running along it, today's dot
-// breathing. And it answers: opened, the line draws itself left to right and the number
-// counts up; as a turn ends the usage is asked again, the number and today's point going over to
-// the new value; today's dot breathes while an agent works; the quota segment turns through its
-// windows a few seconds each; pointed at, the line shows that day's tokens. Reduced motion: none
-// of it moves, the values are simply set.
+// It is never still, but moves only as it means something (kumo, 2026-12-07: 不要做那么多无意义的
+// 动向): one line, no shadows, no light running; it only breathes slowly, its colour turning
+// through soft hues (waveHue: held a while, then over to the next; never green), today's dot
+// breathing (quicker while an agent works). And it answers: opened, the line draws itself left to
+// right and the number counts up; as a turn ends the usage is asked again, the number and today's
+// point going over to the new value; the quota segment turns through its windows a few seconds
+// each; pointed at, the line shows that day's tokens.
 import { Dialog } from "@base-ui/react/dialog";
 import { useQuery } from "../api/query";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { queryClient } from "../api/client";
 import { reduced } from "../motion";
-import type { Release } from "../api/types.gen";
-import { useManages, useUpdate } from "../data";
+import type { Login, Me, Release, Role, Session } from "../api/types.gen";
+import { useApps, useManages, useUpdate } from "../data";
 import { FileWindow } from "../file-window";
 import { t, tIn, useLang, type Lang } from "../i18n";
 import { createAt } from "../places";
 import { useQuota, windowName } from "../quota";
 import { openUsage } from "../route";
-import { useList } from "../store";
+import { useCarried, useList } from "../store";
+import { useRoles } from "../roles";
 import { agentName, AGENTS, cn, PHONE, tokens, useMedia } from "../ui";
 import { usageQ } from "../usage";
 import { Face } from "../chat/channel/face";
@@ -74,19 +75,6 @@ function Wave({ days, busy, walkers }: { days: { day: string; n: number }[]; bus
   const lang = useLang();
   const vals = useTween(days.map((d) => d.n), 900);
   const [hover, setHover] = useState<number | null>(null);
-  // The water's time, in seconds: the line and its shadows move with it, some 30 frames a second.
-  const [tick, setTick] = useState(0);
-  useEffect(() => {
-    if (reduced()) return;
-    let raf = 0, last = 0;
-    const t0 = performance.now();
-    const step = (t: number) => {
-      if (t - last > 33) ((last = t), setTick((t - t0) / 1000));
-      raf = requestAnimationFrame(step);
-    };
-    raf = requestAnimationFrame(step);
-    return () => cancelAnimationFrame(raf);
-  }, []);
   const box = useRef<HTMLDivElement>(null);
   const [w, setW] = useState(0);
   useLayoutEffect(() => {
@@ -102,24 +90,21 @@ function Wave({ days, busy, walkers }: { days: { day: string; n: number }[]; bus
   const v = (i: number) => vals[i] ?? 0;
   const y = (n: number) => H - FOOT - (n / most) * (H - TOP - FOOT);
   const at = days.map((_, i) => [x0 + (i * span) / Math.max(1, days.length - 1), y(v(i))] as const);
-  // A smooth line (Catmull-Rom as cubic Béziers) through the days, run on flat past both ends,
-  // each point lifted by a slow swell: amp px, at speed, out of phase by its place.
+  // A smooth line (Catmull-Rom as cubic Béziers) through the days, run on flat past both ends.
   type Seg4 = [readonly [number, number], readonly [number, number], readonly [number, number], readonly [number, number]];
-  const line = (amp: number, speed: number, phase: number, segs?: Seg4[]) => {
-    const sw = (x: number, i: number) => Math.sin(tick * speed + phase + i * 0.9 + x * 0.004) * amp;
-    const base = at.length ? [[0, y(v(0) * 0.6)] as const, ...at, [w, at.at(-1)![1]] as const] : [];
-    const pts = base.map(([x, yy], i) => [x, yy + sw(x, i)] as const);
+  const line = (segs: Seg4[]) => {
+    const pts = at.length ? [[0, y(v(0) * 0.6)] as const, ...at, [w, at.at(-1)![1]] as const] : [];
     let d = pts.length ? `M${pts[0]![0]},${pts[0]![1]}` : "";
     for (let i = 0; i < pts.length - 1; i++) {
       const p0 = pts[i - 1] ?? pts[i]!, p1 = pts[i]!, p2 = pts[i + 1]!, p3 = pts[i + 2] ?? p2, k = 0.17;
       const c1 = [p1[0] + (p2[0] - p0[0]) * k, p1[1] + (p2[1] - p0[1]) * k] as const, c2 = [p2[0] - (p3[0] - p1[0]) * k, p2[1] - (p3[1] - p1[1]) * k] as const;
-      segs?.push([p1, c1, c2, p2]);
+      segs.push([p1, c1, c2, p2]);
       d += ` C${c1[0]},${c1[1]} ${c2[0]},${c2[1]} ${p2[0]},${p2[1]}`;
     }
     return d;
   };
   const segs: Seg4[] = [];
-  const d = line(3, 0.9, 0, segs);
+  const d = line(segs);
   // The line's height at x: its segment's t found by halving (x grows with t along each).
   const yAt = (x: number) => {
     const sg = segs.find((g) => x >= g[0][0] && x <= g[3][0]) ?? (x < (segs[0]?.[0][0] ?? 0) ? segs[0] : segs.at(-1));
@@ -135,11 +120,7 @@ function Wave({ days, busy, walkers }: { days: { day: string; n: number }[]; bus
   };
   const peaks = at.filter((_, i) => i > 0 && i < at.length - 1 && v(i) > v(i - 1) && v(i) > v(i + 1)).map((p) => p[0]);
   const valleys = at.filter((_, i) => i > 0 && i < at.length - 1 && v(i) < v(i - 1) && v(i) < v(i + 1)).map((p) => p[0]);
-  const shadowA = line(9, 0.55, 1.7);
-  const shadowB = line(14, 0.37, 3.9);
-  const lift = at.length ? Math.sin(tick * 0.9 + (at.length) * 0.9 + (at.at(-1)![0]) * 0.004) * 3 : 0;
-  const last = at.at(-1);
-  const now = last && ([last[0], last[1] + lift] as const);
+  const now = at.at(-1);
   const fade = "linear-gradient(90deg, transparent, #000 18%, #000 82%, transparent)";
   return (
     <div ref={box} className="w-full">
@@ -173,12 +154,11 @@ function Wave({ days, busy, walkers }: { days: { day: string; n: number }[]; bus
               <stop offset="1" stopColor="var(--wave-b)" stopOpacity="0" />
             </radialGradient>
           </defs>
-          <path d={shadowB} fill="none" stroke="var(--wave-a)" strokeOpacity={0.14} strokeWidth={1.5} className="motion-safe:animate-[home-in_1200ms_ease-out_500ms_backwards]" />
-          <path d={shadowA} fill="none" stroke="var(--wave-b)" strokeOpacity={0.22} strokeWidth={1.5} className="motion-safe:animate-[home-in_1200ms_ease-out_400ms_backwards]" />
-          <path d={`${d} L${w},${H} L0,${H} Z`} fill="url(#home-f)" className="motion-safe:animate-[home-in_700ms_ease-out_300ms_backwards]" />
-          <path d={d} fill="none" stroke="url(#home-s)" strokeWidth={2.5} strokeLinecap="round" pathLength={1} strokeDasharray="1 0" className="motion-safe:animate-[home-draw_1100ms_cubic-bezier(.4,0,.2,1)_backwards]" />
-          {/* A light running along the line, left to right, again and again. */}
-          <path d={d} fill="none" stroke="#fff" strokeOpacity={0.85} strokeWidth={3.5} strokeLinecap="round" pathLength={1} strokeDasharray="0.05 0.95" className="hidden motion-safe:inline motion-safe:animate-[home-run_5s_linear_1.2s_infinite_backwards]" />
+          {/* One line, breathing slowly (its light alone; kumo, 2026-12-07: 不要做那么多无意义的动向). */}
+          <g className="motion-safe:animate-[home-glow_6s_ease-in-out_1.2s_infinite]">
+            <path d={`${d} L${w},${H} L0,${H} Z`} fill="url(#home-f)" className="motion-safe:animate-[home-in_700ms_ease-out_300ms_backwards]" />
+            <path d={d} fill="none" stroke="url(#home-s)" strokeWidth={2.5} strokeLinecap="round" pathLength={1} strokeDasharray="1 0" className="motion-safe:animate-[home-draw_1100ms_cubic-bezier(.4,0,.2,1)_backwards]" />
+          </g>
           {hover !== null && at[hover] && (
             <g className="pointer-events-none">
               <line x1={at[hover][0]} x2={at[hover][0]} y1={at[hover][1] + 8} y2={H} stroke="var(--ink)" strokeOpacity={0.15} />
@@ -186,10 +166,10 @@ function Wave({ days, busy, walkers }: { days: { day: string; n: number }[]; bus
               <text x={at[hover][0]} y={at[hover][1] - 12} textAnchor="middle" className="fill-ink text-[12px] font-semibold tabular-nums">{tokens(days[hover]!.n)}</text>
             </g>
           )}
-          <circle cx={now[0]} cy={now[1]} r={22} fill="url(#home-g)" className={cn("origin-center [transform-box:fill-box]", busy ? "motion-safe:animate-[home-breathe_1.6s_ease-in-out_infinite]" : "motion-safe:animate-[home-breathe_3.2s_ease-in-out_infinite]")} />
+          <circle cx={now[0]} cy={now[1]} r={22} fill="url(#home-g)" className={cn("origin-center [transform-box:fill-box]", busy ? "motion-safe:animate-[home-breathe_3s_ease-in-out_infinite]" : "motion-safe:animate-[home-breathe_6s_ease-in-out_infinite]")} />
           <circle cx={now[0]} cy={now[1]} r={5} fill="var(--paper)" stroke="var(--wave-b)" strokeWidth={2.5} className="motion-safe:animate-[home-in_400ms_ease-out_900ms_backwards]" />
         </svg>
-        {walkers && walkers.length > 0 && <Climbers walkers={walkers} y={yAt} from={x0} to={x0 + span} peaks={peaks} valleys={valleys} />}
+        {walkers && <Climbers pool={walkers} y={yAt} width={w} from={x0} to={x0 + span} peaks={peaks} valleys={valleys} />}
         </div>
       )}
       <div className="relative mx-auto mt-1.5 h-5" style={{ width: span || undefined }}>
@@ -296,17 +276,27 @@ export function Home() {
   const waveShown = !first && days.length > 1;
   const version = (up?.current ?? sums?.version ?? logs[0]?.version ?? "").replace(/^v/, "").replace(/[-+].*$/, "");
   const computers = sums?.computers ?? 0, online = Math.min(computers, sums?.computersOnline ?? 0);
-  // 风味装饰: you and up to three agents walk the line (climbers.tsx), the agents picked at random once.
+  // 风味装饰: a few faces walk the line (climbers.tsx), who may walk known here (walkersOf).
   const fun = useFun();
-  const me = meNow;
-  const pool = (list ?? []).filter((x) => !x.archived && !x.channel && x.agent);
-  const [pick] = useState(() => Math.random());
-  const walkers: Walker[] | undefined = fun && !reduced()
-    ? [
-        ...(me?.avatar ? [{ key: "me", avatar: me.avatar }] : []),
-        ...[...pool].sort((a, b) => ((a.id.charCodeAt(0) * 31 + pick * 97) % 7) - ((b.id.charCodeAt(0) * 31 + pick * 97) % 7)).slice(0, 3).map((x) => ({ key: x.id, session: x.id, agent: x.agent })),
-      ]
-    : undefined;
+  const faces = useCarried<Record<string, string>>("faces");
+  const people = useApps().data?.logins;
+  const roles = useRoles();
+  const [seed] = useState(() => Math.random());
+  // Asked anew as the list changes; the faces walking are not set back by it (Climbers keeps them).
+  const walkers = useMemo(() => (fun ? walkersOf(list ?? [], faces, roles, meNow, people ?? [], seed) : []), [fun, list, faces, roles, meNow, people, seed]);
+  // The line's colour, turning slowly through soft hues (waveHue).
+  const root = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = root.current;
+    if (!el) return;
+    let raf = 0, last = -1e9;
+    const step = (t: number) => {
+      if (t - last > 100) ((last = t), el.style.setProperty("--wave-h", waveHue(Date.now() / 1000).toFixed(2)));
+      raf = requestAnimationFrame(step);
+    };
+    raf = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(raf);
+  }, []);
 
   const bar = (
     <div className={cn("flex items-center rounded-full bg-paper shadow-[0_1px_2px_rgba(0,0,0,0.04),0_12px_36px_rgba(0,0,0,0.09),0_0_0_0.5px_var(--edge)]", phone ? "no-bar max-w-full overflow-x-auto p-1" : "p-1.5")}>
@@ -344,7 +334,7 @@ export function Home() {
   );
 
   return (
-    <div className="flex h-full min-h-0 w-full flex-col items-center justify-center gap-10 overflow-hidden [--wave-a:oklch(0.68_0.13_220)] [--wave-b:oklch(0.72_0.15_160)] dark:[--wave-a:oklch(0.74_0.12_220)] dark:[--wave-b:oklch(0.78_0.15_160)]">
+    <div ref={root} style={{ "--wave-h": waveHue(Date.now() / 1000).toFixed(2) } as React.CSSProperties} className="flex h-full min-h-0 w-full flex-col items-center justify-center gap-10 overflow-hidden [--wave-a:oklch(0.76_0.08_var(--wave-h))] [--wave-b:oklch(0.82_0.065_calc(var(--wave-h)_+_28))] dark:[--wave-a:oklch(0.78_0.08_var(--wave-h))] dark:[--wave-b:oklch(0.84_0.065_calc(var(--wave-h)_+_28))]">
       {waveShown && (
         <div className="w-full">
           <div className={cn("mx-auto mb-1 flex items-baseline justify-between", phone ? "w-[88%]" : "w-[min(720px,80%)]")}>
@@ -354,7 +344,7 @@ export function Home() {
             </button>
             <small className="text-xs text-ink-4 tabular-nums">{t("home.week", { n: tokens(week) })}</small>
           </div>
-          <Wave days={days} busy={busyN > 0} walkers={walkers} />
+          <Wave days={days} busy={busyN > 0} walkers={fun ? walkers : undefined} />
         </div>
       )}
       <div className={cn("flex justify-center", phone && "w-full px-3")}>{bar}</div>
@@ -365,6 +355,50 @@ export function Home() {
       </Dialog.Root>
     </div>
   );
+}
+
+/** The line's soft hues (oklch), in the order it turns through them: there and back along the
+ *  arc teal, blue, lavender, rose, peach, so no step passes through green (kumo, 2026-12-07: 不要绿). */
+const HUES = [200, 238, 285, 335, 410];
+const ROUND = [...HUES, ...HUES.slice(1, -1).reverse()];
+/** Each hue held this long (s), drifting a little, then over to the next in MOVE (s). */
+const HOLD = 16, MOVE = 7;
+/** The line's hue at time t (s): held a while, drifting slowly (a tenth of the way), then going
+ *  over a little quicker to the next, eased in and out. Hues past 360 are turned round by oklch. */
+export function waveHue(t: number): number {
+  const all = HOLD + MOVE, n = Math.floor(t / all), u = t / all - n, i = ((n % ROUND.length) + ROUND.length) % ROUND.length;
+  const a = ROUND[i]!, b = ROUND[(i + 1) % ROUND.length]!;
+  const k = Math.max(0, Math.min(1, (u * all - HOLD) / MOVE)), e = k * k * (3 - 2 * k);
+  return a + (b - a) * (0.1 * u + 0.9 * e);
+}
+
+/** Who may walk the line, in the order they are preferred, never two of one picture: the faces of
+ *  their own first (an agent's session's or its model's, by the carried faces; a role's; a login's,
+ *  yours first), then an agent's logo, one a kind (a session whose face is its logo). seed: their
+ *  order among themselves, the same while the page is open. */
+export function walkersOf(list: Session[], faces: Record<string, string> | undefined, roles: Role[], me: Me | undefined, logins: Login[], seed: number): Walker[] {
+  const out: Walker[] = [];
+  const had = new Set<string>();
+  // A picture's version: the same picture is the same version, wherever it is kept.
+  const pic = (url: string) => "p:" + (/[?&]v=([^&]+)/.exec(url)?.[1] ?? url);
+  const add = (w: Walker) => !had.has(w.pic) && (had.add(w.pic), out.push(w));
+  const mix = (id: string) => {
+    let h = Math.floor(seed * 1e9);
+    for (const c of id) h = (Math.imul(h ^ c.charCodeAt(0), 2654435761) >>> 0);
+    return h;
+  };
+  const by = <T,>(xs: T[], id: (x: T) => string) => [...xs].sort((p, q) => mix(id(p)) - mix(id(q)));
+  const agents = by(list.filter((x) => !x.archived && !x.channel && x.agent), (x) => x.id);
+  const own = (x: Session) => !!faces?.[x.id];
+  const custom: Walker[] = [];
+  for (const x of agents) if (own(x)) custom.push({ key: x.id, pic: "p:" + faces![x.id], custom: true, session: x.id, agent: x.agent });
+  for (const r of roles) if (r.avatar) custom.push({ key: "role:" + r.id, pic: pic(r.avatar), custom: true, avatar: r.avatar });
+  const people = logins.filter((l) => l.avatar && !(me && l.app === me.app && l.id === me.login));
+  for (const l of people) custom.push({ key: `login:${l.app}/${l.id}`, pic: pic(l.avatar!), custom: true, avatar: l.avatar });
+  if (me?.avatar) add({ key: "me", pic: pic(me.avatar), custom: true, avatar: me.avatar });
+  by(custom, (w) => w.key).forEach(add);
+  for (const x of agents) if (!own(x)) add({ key: "logo:" + x.agent, pic: "logo:" + x.agent, custom: false, agent: x.agent });
+  return out;
 }
 
 /** The faces at work, overlapped: ringed green, or amber for one that waits on a confirm. */

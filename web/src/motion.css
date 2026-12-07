@@ -653,9 +653,8 @@ html[data-turn] .vt-drawer {
 }
 
 
-/* The home page's line (home/home.tsx; kumo, 2026-12-07: 一直在动): it fades in, draws itself
-   left to right, a light runs along it again and again, today's dot breathes. Each is
-   motion-safe in the page: with reduced motion none of them runs. */
+/* The home page's line (home/home.tsx; kumo, 2026-12-07): it fades in, draws itself left to
+   right, then only breathes slowly, its light a little less and back; today's dot breathes. */
 @keyframes home-in {
   from {
     opacity: 0;
@@ -666,12 +665,9 @@ html[data-turn] .vt-drawer {
     stroke-dasharray: 0 1;
   }
 }
-@keyframes home-run {
-  from {
-    stroke-dashoffset: 0.05;
-  }
-  to {
-    stroke-dashoffset: -1;
+@keyframes home-glow {
+  50% {
+    opacity: 0.72;
   }
 }
 @keyframes home-breathe {

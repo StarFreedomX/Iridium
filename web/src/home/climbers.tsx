@@ -1,50 +1,118 @@
-// 风味装饰 on the home page's line (kumo, 2026-12-07): a few faces, yours and some agents', walk
-// the line: slower uphill, quicker down; at a peak a pause and a hop, then on or back; in a valley a
-// little bounce; now and then two keep together, one behind the other. Off (or reduced motion),
-// none. Only transform moves.
+// 风味装饰 on the home page's line (kumo, 2026-12-07): a few faces walk the line: slower uphill,
+// quicker down; at a peak a pause and a hop, then on or back; in a valley a little bounce; now and
+// then two keep together, one behind the other. Off, none. Only transform moves.
+//
+// Each face once at a time, never two the same (kumo, 2026-12-07); their own pictures before an
+// agent's logo (the pool is in that order: walkersOf). Three or four, steady: now and then one walks
+// off past the line's faded end and, a while later, another walks in from an edge; none appears or
+// vanishes where it is. A face is never mirrored or turned: going back it is the same face.
 import { useEffect, useRef, useState } from "react";
 import type { Agent } from "../api/types.gen";
 import { Face } from "../chat/channel/face";
+import { Logo } from "../ui";
 
-/** One who walks: a face (an agent's session, or a person's picture), and where it is. */
-export type Walker = { key: string; session?: string; agent?: Agent; avatar?: string };
-type State = { x: number; dir: 1 | -1; speed: number; rest: number; hop: number; hopV: number; with?: number; lastTurn: number };
+/** One who may walk: a face (an agent's session, or a picture), the picture it is (pic: two with
+ *  the same are one), and whether it is its own (custom) or an agent's logo. */
+export type Walker = { key: string; pic: string; custom: boolean; session?: string; agent?: Agent; avatar?: string };
+type Mode = "walk" | "in" | "out";
+type State = { w: Walker; x: number; dir: 1 | -1; speed: number; rest: number; hop: number; hopV: number; with?: string; lastTurn: number; mode: Mode };
 
 const SIZE = 22;
+/** How long one walks before one of them may go (s, at random between), and how long till the
+ *  next comes in after (s). Sooner when a face of its own waits while a logo walks. */
+const STAY = [24, 40] as const, GAP = [3, 7] as const, BETTER = [4, 7] as const;
+const rnd = ([a, b]: readonly [number, number]) => a + Math.random() * (b - a);
 
-/** walkers on the line y(x) between from and to; turns: the x of its peaks (up) and valleys. */
-export function Climbers({ walkers, y, from, to, peaks, valleys }: { walkers: Walker[]; y: (x: number) => number; from: number; to: number; peaks: number[]; valleys: number[] }) {
+/** walkers on the line y(x), the box `width` wide, between from and to; peaks and valleys: the x of its
+ *  turns. pool: who may walk, in the order they are preferred. */
+export function Climbers({ pool, y, width, from, to, peaks, valleys }: { pool: Walker[]; y: (x: number) => number; width: number; from: number; to: number; peaks: number[]; valleys: number[] }) {
   const yRef = useRef(y);
   yRef.current = y;
-  const marks = useRef({ from, to, peaks, valleys });
-  marks.current = { from, to, peaks, valleys };
+  const marks = useRef({ from, to, peaks, valleys, width, pool });
+  marks.current = { from, to, peaks, valleys, width, pool };
   const st = useRef<State[]>([]);
   const [, draw] = useState(0);
   useEffect(() => {
-    const { from: a, to: b } = marks.current;
-    st.current = walkers.map((_, i) => ({ x: a + ((b - a) * (i + 0.5)) / walkers.length, dir: Math.random() < 0.5 ? 1 : -1, speed: 0.6 + Math.random() * 0.5, rest: 0, hop: 0, hopV: 0, lastTurn: 0 }));
-    let raf = 0, last = performance.now();
+    const t0 = performance.now();
+    // When one may go next, and when the next may come in.
+    let goAt = t0 + rnd(STAY) * 1000, comeAt = t0;
+    // When each was last on the line: the one longest away comes in first.
+    const seen = new Map<string, number>();
+    const make = (w: Walker, x: number, dir: 1 | -1, mode: Mode): State => ({ w, x, dir, speed: 0.6 + Math.random() * 0.5, rest: 0, hop: 0, hopV: 0, lastTurn: 0, mode });
+    let raf = 0, last = t0;
     const step = (t: number) => {
       const dt = Math.min(0.05, (t - last) / 1000);
       last = t;
-      const { from: a, to: b, peaks: ps, valleys: vs } = marks.current;
+      const { from: a, to: b, peaks: ps, valleys: vs, width: wide, pool: all } = marks.current;
       const f = yRef.current;
-      st.current.forEach((s, i) => {
+      const now = st.current;
+      const on = new Set(now.map((s) => s.w.key));
+      const inPool = new Map(all.map((w) => [w.key, w]));
+      // The same one anew (its picture changed): as it is now. Who is no longer to be had walks off.
+      for (const s of now) s.w = inPool.get(s.w.key) ?? s.w;
+      for (const s of now) if (!inPool.has(s.w.key) && s.mode !== "out") ((s.mode = "out"), (s.dir = s.x < (a + b) / 2 ? -1 : 1), (s.with = undefined));
+      const customs = all.filter((w) => w.custom).length;
+      const want = Math.min(all.length, customs >= 4 ? 4 : 3);
+      const staying = now.filter((s) => s.mode !== "out");
+      const waiting = all.filter((w) => !on.has(w.key));
+      // Who comes in next: a face of its own before a logo, the one longest away first.
+      const away = (w: Walker) => seen.get(w.key) ?? 0;
+      const next = [...waiting].sort((p, q) => Number(q.custom) - Number(p.custom) || away(p) - away(q));
+      // A face of its own waits while a logo walks: the logo goes soon.
+      const better = waiting.some((w) => w.custom) && staying.some((s) => !s.w.custom);
+      if (better) goAt = Math.min(goAt, t + rnd(BETTER) * 1000);
+      const moving = now.some((s) => s.mode !== "walk");
+      if (staying.length < want && t >= comeAt) {
+        if (t - t0 < 2500 && !now.length) {
+          // The page just opened: the first ones are there at once, spread along the line.
+          const first = next.slice(0, want);
+          first.forEach((o, i) => now.push(make(o, a + ((b - a) * (i + 0.5)) / first.length, Math.random() < 0.5 ? 1 : -1, "walk")));
+        } else if (next[0]) {
+          const left = Math.random() < 0.5;
+          now.push(make(next[0], left ? -SIZE : wide + SIZE, left ? 1 : -1, "in"));
+          comeAt = t + 1500;
+        }
+      } else if (!moving && (staying.length > want || t >= goAt)) {
+        // One goes: one too many, or another waits to take its place (a logo before a face of
+        // its own; a face of its own only for another).
+        const logos = staying.filter((s) => !s.w.custom);
+        const can = staying.length > want ? (logos.length ? logos : staying) : waiting.some((w) => w.custom) ? (logos.length ? logos : staying) : waiting.length ? logos : [];
+        const who = can[Math.floor(Math.random() * can.length)];
+        if (who) {
+          who.mode = "out";
+          who.dir = who.x < (a + b) / 2 ? -1 : 1;
+          who.with = undefined;
+          who.rest = 0;
+          comeAt = t + rnd(GAP) * 1000;
+        }
+        goAt = t + rnd(STAY) * 1000;
+      }
+      for (const s of now) {
         // A hop: up and down again, on its own.
         if (s.hop > 0 || s.hopV > 0) {
           s.hopV -= 900 * dt;
           s.hop = Math.max(0, s.hop + s.hopV * dt);
           if (s.hop === 0) s.hopV = 0;
         }
-        if (s.rest > 0) return void (s.rest -= dt);
+        if (s.mode !== "walk") {
+          // Coming in or going: on at an even pace, past the line's faded end.
+          s.x += s.dir * 42 * s.speed * dt;
+          if (s.mode === "in" && s.x >= a && s.x <= b) s.mode = "walk";
+          continue;
+        }
+        if (s.rest > 0) {
+          s.rest -= dt;
+          continue;
+        }
         // Keeping with another: a step behind it, its way.
-        const mate = s.with !== undefined ? st.current[s.with] : undefined;
+        const mate = s.with !== undefined ? now.find((o) => o.w.key === s.with && o.mode === "walk") : undefined;
+        if (s.with !== undefined && !mate) s.with = undefined;
         if (mate) {
           s.dir = mate.dir;
-          const want = mate.x - mate.dir * 26;
+          const want = Math.max(a, Math.min(b, mate.x - mate.dir * 26));
           s.x += Math.max(-1, Math.min(1, (want - s.x) / 8)) * 60 * dt;
           if (Math.random() < 0.002) s.with = undefined;
-          return;
+          continue;
         }
         // Uphill slower, downhill quicker: by the slope under it.
         const slope = (f(s.x + s.dir * 4) - f(s.x)) / 4; // + is down on the page
@@ -66,25 +134,33 @@ export function Climbers({ walkers, y, from, to, peaks, valleys }: { walkers: Wa
         if (s.x > b) ((s.x = b), (s.dir = -1));
         // Now and then it falls in with one near it.
         if (Math.random() < 0.0015) {
-          const j = st.current.findIndex((o, k) => k !== i && o.with !== i && Math.abs(o.x - s.x) < 120);
-          if (j >= 0) s.with = j;
+          const o = now.find((o) => o !== s && o.mode === "walk" && o.with !== s.w.key && Math.abs(o.x - s.x) < 120);
+          if (o) s.with = o.w.key;
         }
+      }
+      // Gone past the edge: off the line.
+      st.current = now.filter((s) => {
+        const gone = s.mode === "out" && (s.x < -SIZE * 1.5 || s.x > wide + SIZE * 1.5);
+        if (gone) seen.set(s.w.key, t);
+        return !gone;
       });
+      for (const s of st.current) seen.set(s.w.key, t);
       draw((n) => n + 1);
       raf = requestAnimationFrame(step);
     };
     raf = requestAnimationFrame(step);
     return () => cancelAnimationFrame(raf);
-  }, [walkers]);
+  }, []);
+  // They fade as they pass the line's ends, as the line does.
+  const fade = "linear-gradient(90deg, transparent, #000 9%, #000 91%, transparent)";
   return (
-    <div aria-hidden className="pointer-events-none absolute inset-0">
-      {walkers.map((w, i) => {
-        const s = st.current[i];
-        if (!s) return null;
+    <div aria-hidden className="pointer-events-none absolute inset-0" style={{ maskImage: fade, WebkitMaskImage: fade }}>
+      {st.current.map((s) => {
+        const w = s.w;
         const yy = y(s.x) - SIZE / 2 - 3 - s.hop;
         return (
-          <span key={w.key} className="absolute top-0 left-0 rounded-full shadow-[0_0_0_2px_var(--paper),0_2px_6px_rgba(0,0,0,0.18)] will-change-transform" style={{ transform: `translate(${s.x - SIZE / 2}px, ${yy}px) scaleX(${s.dir})` }}>
-            {w.session && w.agent ? <Face id={w.session} agent={w.agent} size={SIZE} /> : <img src={w.avatar} alt="" draggable={false} className="block rounded-full object-cover" style={{ width: SIZE, height: SIZE }} />}
+          <span key={w.key} className="absolute top-0 left-0 rounded-full shadow-[0_0_0_2px_var(--paper),0_2px_6px_rgba(0,0,0,0.18)] will-change-transform motion-safe:animate-[home-in_600ms_ease-out]" style={{ transform: `translate(${s.x - SIZE / 2}px, ${yy}px)` }}>
+            {w.session && w.agent ? <Face id={w.session} agent={w.agent} size={SIZE} /> : w.avatar ? <img src={w.avatar} alt="" draggable={false} className="block rounded-full object-cover" style={{ width: SIZE, height: SIZE }} /> : w.agent ? <Logo agent={w.agent} size={SIZE} /> : null}
           </span>
         );
       })}
