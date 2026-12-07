@@ -35,7 +35,7 @@ describe("a mention put in", () => {
     expect(quoteAt(person, false)).toBe("Ann");
     expect(quoteAt(person, true)).toBeUndefined();
     expect(quoteAt({ author: { kind: "script", name: "x" } }, false)).toBeUndefined();
-    expect(quoteAt({ author: { kind: "iridium" } }, false)).toBeUndefined();
+    expect(quoteAt({ author: { kind: "none" } }, false)).toBeUndefined();
     expect(quoteAt({ author: { kind: "agent", session: "s", nick: "", name: "Pi" } }, false)).toBeUndefined();
   });
   test("an agent with no nick, its name another's too: called by its user id, as <at id/> (docs/channels.md 称呼)", () => {

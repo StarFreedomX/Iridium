@@ -63,14 +63,15 @@ describe("the range picked, stepped a message at a time", () => {
     const r = stepPick(order, new Set([3, 6]), { start: 6, end: 6 }, "end", 1)!;
     expect([...r.picked].sort()).toEqual([3, 6, 7]);
   });
-  test("what may be picked: not Iridium's lines, errors or asks, nor an agent's with nothing said", () => {
+  test("what may be picked: not events (whoever did them), errors or asks, nor an agent's with nothing said", () => {
     const m = (author: Msg["author"], text = "hi", kind?: string): Msg => ({ n: 1, text, files: [], author, ...(kind ? { kind } : {}) });
     expect(pickable(m({ kind: "person", id: "u", name: "Ann" }))).toBe(true);
     expect(pickable(m({ kind: "script", name: "echo" }))).toBe(true);
     expect(pickable(m({ kind: "agent", session: "s", nick: "cc", name: "Claude" }))).toBe(true);
     expect(pickable(m({ kind: "agent", session: "s", nick: "cc", name: "Claude" }, " "))).toBe(false);
     expect(pickable(m({ kind: "agent", session: "s", nick: "cc", name: "Claude" }, "x", "error"))).toBe(false);
-    expect(pickable(m({ kind: "iridium" }))).toBe(false);
+    expect(pickable(m({ kind: "none" }, "x", "event"))).toBe(false);
+    expect(pickable(m({ kind: "person", id: "u", name: "Ann" }, "x", "event"))).toBe(false);
   });
 });
 

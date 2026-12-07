@@ -3,7 +3,7 @@
 // what was sent from this page till each is a message; their order; and the runs of one sender
 // under one head. The table that holds them is log.ts ChannelLog; the page only draws what it gives.
 import type { Ask } from "../../api/types.gen";
-import type { Author, Msg } from "./lib";
+import { isEvent, type Author, type Msg } from "./lib";
 
 /** A message as compared: one read again the same changes nothing. */
 const sig = (m: Msg) => JSON.stringify([m.n, m.text, m.files, m.time, m.author, m.kind, m.did, m.work, m.writing, m.event, m.src, m.quote, m.input, m.card, m.ask, m.answer, m.asked]);
@@ -64,16 +64,18 @@ export function ordered<S extends Bubble & { made?: number }>(msgs: readonly Msg
 
 export type Person = Extract<Author, { kind: "person" }>;
 
-/** Who a message is from, as heads are shared: an agent by its session, a script by its name,
- *  Iridium's lines all one, a person by its id; the one looking (mine) is "me", as its bubbles are. */
+/** Who a message is from, as heads are shared: the events all one, whoever did them; an agent by
+ *  its session, a script by its name, a person by its id; the one looking (mine) is "me", as its
+ *  bubbles are. */
 export function senderOf(m: Msg, mine: (a: Person) => boolean): string {
+  if (isEvent(m)) return "i";
   const a = m.author;
   switch (a.kind) {
     case "agent":
       return `a:${a.session}`;
     case "script":
       return `s:${a.name}`;
-    case "iridium":
+    case "none":
       return "i";
     case "person":
       return mine(a) ? "me" : `p:${a.id}`;
@@ -95,7 +97,7 @@ const dayOf = (t: number) => new Date(t).toDateString();
  *  lines between (an agent joined): no head again. What a row gets is its own and the row
  *  before's alone: one coming later changes none drawn (kumo, 2026-11-26). start: the first row
  *  given is the channel's first. */
-export type Group<S> = { key: string; author?: Author; lines: Line<S>[]; mark?: number; bare?: boolean };
+export type Group<S> = { key: string; author?: Author; lines: Line<S>[]; mark?: number; bare?: boolean; events?: boolean };
 
 export function grouped<S>(lines: readonly Line<S>[], mine: (a: Person) => boolean, start = false): Group<S>[] {
   const out: Group<S>[] = [];
@@ -110,7 +112,7 @@ export function grouped<S>(lines: readonly Line<S>[], mine: (a: Person) => boole
     if (g && who === last && !apart) g.lines.push(l);
     else {
       const bare = who !== "i" && last === "i" && who === run && mark === undefined && t !== undefined && runT !== undefined && t - runT <= RUN_GAP;
-      out.push({ key: l.key, ...(l.m ? { author: l.m.author } : {}), lines: [l], ...(mark !== undefined ? { mark } : {}), ...(bare ? { bare } : {}) });
+      out.push({ key: l.key, ...(l.m ? { author: l.m.author } : {}), lines: [l], ...(mark !== undefined ? { mark } : {}), ...(bare ? { bare } : {}), ...(who === "i" ? { events: true } : {}) });
     }
     last = who;
     if (t !== undefined) lastT = t;

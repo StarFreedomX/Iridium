@@ -43,7 +43,7 @@ import { Stick, toEnd } from "../stick";
 import { justMade } from "./adding";
 import { ChannelSplash } from "../../splash/splash";
 import { FarWork, WorkLine } from "../work";
-import { askQueue, atWords, quoteAt, waitingSeqs, watchExtra, type AgentRow, type Did, type Msg, type Work, eventParts, personName, type EventWords } from "./lib";
+import { askQueue, atWords, quoteAt, waitingSeqs, watchExtra, type AgentRow, type Did, type Msg, type Work, eventParts, eventBy, isEvent, personName, type EventWords } from "./lib";
 import { channelLog } from "./log";
 import { doneBefore, openAsks, readMarks, type Group, type Person } from "./rows";
 import { lendActs } from "./menu";
@@ -67,7 +67,7 @@ import { NotJoined } from "./key";
 import { Face as ChannelFace, MemberFace } from "./face";
 import { AgentFace } from "./members";
 import { PersonCard, PersonMenu, useNamed } from "./person";
-import { NickLink, Nicks, NickWords, SeqRefs, type Seqs } from "./nick";
+import { ActorLink, NickLink, Nicks, NickWords, SeqRefs, type Seqs } from "./nick";
 import { useRecalled } from "../reactions";
 import { lendWork, unlendWork } from "./workkey";
 
@@ -859,7 +859,7 @@ const blocks = new WeakMap<Msg, { sig: string; b: Block }>();
  *  an agent's by its session, unless it answers an input of the channel's; any other's by the
  *  channel. None for Iridium's lines and a crash. */
 function saidOf(m: Msg, channel: string): Said[] {
-  if (!m.files.length || m.kind === "error" || m.author.kind === "iridium") return [];
+  if (!m.files.length || m.kind === "error" || isEvent(m)) return [];
   if (m.author.kind === "person") return [{ words: "", files: m.files, session: channel, person: true }];
   const session = m.author.kind === "agent" && !m.input ? m.author.session : channel;
   return [{ words: fromSatori(msgWords(m).words), files: m.files, session, person: false }];
@@ -922,7 +922,8 @@ export const GroupView = memo(function GroupView({ g, channel, agents, who, reco
   // Its own row of the list alone: not drawn again as any other session changes.
   const listed = useListRow(a?.kind === "agent" ? a.session : undefined);
   const msgs = g.lines.flatMap((l) => (l.m ? [l.m] : []));
-  if (a?.kind === "iridium") return <EventLines msgs={msgs} channel={channel} may={may} />;
+  // The channel's events (and a line of no one's), drawn by their kind, whoever did them.
+  if (g.events || a?.kind === "none") return <EventLines msgs={msgs} channel={channel} may={may} />;
   if (!a || a.kind === "person")
     return (
       <Run className="flex flex-col gap-1.5">
@@ -1172,7 +1173,26 @@ function TimeMark({ at }: { at: number }) {
 
 /** The kinds of Iridium's lines that, one after another, are said as one: "A, B joined". */
 const MERGED = new Set(["join", "leave"]);
-/** How many of Iridium's lines in a row are shown before the rest are folded under one. */
+/** Who did event m, by name ("" no one): its author's, else what a line before 0.2.117 said. */
+function actorName(m: Msg): string {
+  const a = m.author;
+  const name = a.kind === "agent" ? a.nick || a.name : a.kind === "person" || a.kind === "script" ? a.name : "";
+  return m.event ? eventBy(m.event, name) : name;
+}
+
+/** An event's line in the page's words (key), who did it in its {by} drawn as ActorLink. */
+function byWords(m: Msg, key: "channel.event.resumed" | "channel.event.recall", vars: Record<string, string | number> = {}) {
+  const [before, after = ""] = t(key, { ...vars, by: "\u0000" }).split("\u0000");
+  return (
+    <>
+      {before}
+      <ActorLink a={m.author} name={actorName(m)} />
+      {after}
+    </>
+  );
+}
+
+/** How many events in a row are shown before the rest are folded under one. */
 const EVENTS_SHOWN = 3;
 
 /** Iridium's lines one after another: those of one kind (joined, removed) as one line; more than
@@ -1183,10 +1203,10 @@ function EventLines({ msgs, channel, may }: { msgs: Msg[]; channel: string; may?
   const runs: Msg[][] = [];
   for (const m of msgs) {
     const r = runs.at(-1), k = m.event?.type;
-    if (r && k && MERGED.has(k) && r[0]!.event?.type === k && m.event?.nick) r.push(m);
+    if (r && k && MERGED.has(k) && r[0]!.event?.type === k && m.event?.nick && actorName(r[0]!) === actorName(m)) r.push(m);
     else runs.push([m]);
   }
-  const line = (r: Msg[]) => (r[0]!.event?.type === "stopped" && r[0]!.event.count ? <PausedLine key={r[0]!.n} m={r[0]!} channel={channel} may={may} /> : r[0]!.event?.type === "resumed" ? <Line key={r[0]!.n}>{t("channel.event.resumed", { by: r[0]!.event.by ?? "", seq: r[0]!.event.seq ?? "" })}</Line> : <EventLine key={r[0]!.n} m={r[0]!} also={r.slice(1)} channel={channel} />);
+  const line = (r: Msg[]) => (r[0]!.event?.type === "stopped" && r[0]!.event.count ? <PausedLine key={r[0]!.n} m={r[0]!} channel={channel} may={may} /> : r[0]!.event?.type === "resumed" ? <Line key={r[0]!.n}>{byWords(r[0]!, "channel.event.resumed", { seq: r[0]!.event.seq ?? "" })}</Line> : <EventLine key={r[0]!.n} m={r[0]!} also={r.slice(1)} channel={channel} />);
   if (runs.length <= EVENTS_SHOWN) return <div className="flex flex-col">{runs.map(line)}</div>;
   const hid = runs.slice(0, runs.length - (EVENTS_SHOWN - 1));
   // Opened: its height not glided (docs/动画.md 4: the conversation's scroll keeps what is seen).
@@ -1237,13 +1257,13 @@ function EventLine({ m, also = [], channel }: { m: Msg; also?: Msg[]; channel: s
   const { whole, onWhole } = useRecvLabel(channel);
   const words = { ...Object.fromEntries(EVENT_KEYS.map((k) => [k, t(`channel.event.${k}`)])), script: Object.fromEntries(Object.entries(SCRIPT_KEYS).map(([k, v]) => [k, t(`channel.event.${v}`)])), what: Object.fromEntries(WHAT_KEYS.map((k) => [k, t(`channel.what.${k}`)])), whatSep: t("channel.what.sep"), reasons: { 余额不足: t("channel.reason.balance"), 认证失败: t("channel.reason.auth"), 请求太频繁: t("channel.reason.rate") } } as unknown as EventWords;
   // A message taken back: who did it (docs/channels.md "撤回").
-  if (m.event?.type === "recall") return <Line>{t("channel.event.recall", { by: m.event.by === "主机" ? "Iridium" : (m.event.by ?? "") })}</Line>;
-  const parts = m.event && eventParts(m.event, words);
+  if (m.event?.type === "recall") return <Line>{byWords(m, "channel.event.recall")}</Line>;
+  const parts = m.event && eventParts(m.event, words, actorName(m));
   if (!parts) return <Line>{m.text}</Line>;
   const apps = (d?.apps ?? []).map((a) => (a.web ? { ...a, name: t("term.panel") } : a));
   return (
     <Line>
-      {parts.map((p, i) => (typeof p === "string" ? p : "nick" in p ? [p.nick, ...also.map((x) => x.event?.nick ?? "")].map((nick, j) => (j ? [t("channel.event.sep"), <NickLink key={`${i}.${j}`} nick={nick} />] : <NickLink key={i} nick={nick} />)) : "recv" in p ? whole(p.recv) : "on" in p ? onWhole(p.on) : p.people.map((x) => personName(x, apps, d?.logins ?? [])).join(t("channel.event.sep"))))}
+      {parts.map((p, i) => (typeof p === "string" ? p : "by" in p ? <ActorLink key={i} a={m.author} name={p.by} /> : "nick" in p ? [p.nick, ...also.map((x) => x.event?.nick ?? "")].map((nick, j) => (j ? [t("channel.event.sep"), <NickLink key={`${i}.${j}`} nick={nick} />] : <NickLink key={i} nick={nick} />)) : "recv" in p ? whole(p.recv) : "on" in p ? onWhole(p.on) : p.people.map((x) => personName(x, apps, d?.logins ?? [])).join(t("channel.event.sep"))))}
     </Line>
   );
 }

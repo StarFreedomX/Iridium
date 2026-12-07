@@ -72,11 +72,11 @@ describe("a changed card's line", () => {
     whatSep: "、",
   } as unknown as EventWords;
   test("a member's: who, whose, what", () => {
-    expect(eventParts({ type: "profile", member: "agent:s", nick: "pi2", what: ["persona", "avatar"], by: "kumo" }, w)).toEqual(["kumo 更新了 ", { nick: "pi2" }, " 的资料：设定、头像"]);
-    expect(eventParts({ type: "profile", member: "agent:s", nick: "pi2", what: ["avatar"], by: "主机" }, w)).toEqual(["Iridium 更新了 ", { nick: "pi2" }, " 的资料：头像"]);
+    expect(eventParts({ type: "profile", member: "agent:s", nick: "pi2", what: ["persona", "avatar"], by: "kumo" }, w)).toEqual([{ by: "kumo" }, " 更新了 ", { nick: "pi2" }, " 的资料：设定、头像"]);
+    expect(eventParts({ type: "profile", member: "agent:s", nick: "pi2", what: ["avatar"], by: "主机" }, w)).toEqual([{ by: "Iridium" }, " 更新了 ", { nick: "pi2" }, " 的资料：头像"]);
   });
   test("the channel's own", () => {
-    expect(eventParts({ type: "profile", what: ["name"], by: "kumo" }, w)).toEqual(["kumo 更新了频道资料：名称"]);
+    expect(eventParts({ type: "profile", what: ["name"], by: "kumo" }, w)).toEqual([{ by: "kumo" }, " 更新了频道资料：名称"]);
   });
   test("by no one known: the same without", () => {
     expect(eventParts({ type: "profile", member: "agent:s", nick: "pi2", what: ["persona"] }, w)).toEqual([{ nick: "pi2" }, " 的资料已更新：设定"]);
