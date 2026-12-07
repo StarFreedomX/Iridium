@@ -165,17 +165,20 @@ function Wave({ days, busy, walkers }: { days: { day: string; n: number }[]; bus
             <path d={`${d} L${w},${H} L0,${H} Z`} fill="url(#home-f)" className="motion-safe:animate-[home-in_700ms_ease-out_300ms_backwards]" />
             <path d={d} fill="none" stroke="url(#home-s)" strokeWidth={2.5} strokeLinecap="round" pathLength={1} strokeDasharray="1 0" className="motion-safe:animate-[home-draw_1100ms_cubic-bezier(.4,0,.2,1)_backwards]" />
           </g>
-          {hover !== null && at[hover] && (
-            <g className="pointer-events-none">
-              <line x1={at[hover][0]} x2={at[hover][0]} y1={at[hover][1] + 8} y2={H} stroke="var(--ink)" strokeOpacity={0.15} />
-              <circle cx={at[hover][0]} cy={at[hover][1]} r={3.5} fill="var(--ink)" />
-              <text x={at[hover][0]} y={at[hover][1] - 12} textAnchor="middle" className="fill-ink text-[12px] font-semibold tabular-nums">{tokens(days[hover]!.n)}</text>
-            </g>
-          )}
           <circle cx={now[0]} cy={now[1]} r={22} fill="url(#home-g)" className={cn("origin-center [transform-box:fill-box]", busy ? "motion-safe:animate-[home-breathe_3s_ease-in-out_infinite]" : "motion-safe:animate-[home-breathe_6s_ease-in-out_infinite]")} />
           <circle cx={now[0]} cy={now[1]} r={5} fill="var(--paper)" stroke="var(--wave-b)" strokeWidth={2.5} className="motion-safe:animate-[home-in_400ms_ease-out_900ms_backwards]" />
         </svg>
         {walkers && <Climbers pool={walkers} y={yAt} width={w} from={x0} to={x0 + span} peaks={peaks} valleys={valleys} />}
+        {/* The day pointed at: over the faces walking (kumo, 2026-12-08: one passing hid it), its
+            number on a little paper. */}
+        {hover !== null && at[hover] && (
+          <svg viewBox={`0 0 ${w} ${H}`} width={w} height={H} aria-hidden className="pointer-events-none absolute inset-0 overflow-visible">
+            <line x1={at[hover][0]} x2={at[hover][0]} y1={at[hover][1] + 8} y2={H} stroke="var(--ink)" strokeOpacity={0.15} />
+            <circle cx={at[hover][0]} cy={at[hover][1]} r={3.5} fill="var(--ink)" stroke="var(--paper)" strokeWidth={1.5} />
+            <rect x={at[hover][0] - (tokens(days[hover]!.n).length * 7.4 + 12) / 2} y={at[hover][1] - 29} width={tokens(days[hover]!.n).length * 7.4 + 12} height={19} rx={9.5} fill="var(--paper)" fillOpacity={0.92} />
+            <text x={at[hover][0]} y={at[hover][1] - 15.5} textAnchor="middle" className="fill-ink text-[12px] font-semibold tabular-nums">{tokens(days[hover]!.n)}</text>
+          </svg>
+        )}
         </div>
       )}
       <div className="relative mx-auto mt-1.5 h-5" style={{ width: span || undefined }}>

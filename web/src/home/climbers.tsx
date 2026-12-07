@@ -171,10 +171,24 @@ export function Climbers({ pool, y, width, from, to, peaks, valleys }: { pool: W
     <div aria-hidden className="pointer-events-none absolute inset-x-0 bottom-0" style={{ top: -HEAD, maskImage: fade, WebkitMaskImage: fade }}>
       {st.current.map((s) => {
         const w = s.w;
-        const yy = HEAD + y(s.x) - SIZE / 2 - 3 - hopAt(t - s.hopAt, s.hopMs, s.hopH);
+        // Standing on the line: its foot at the line's height there.
+        const yy = HEAD + y(s.x) - SIZE + 0.5 - hopAt(t - s.hopAt, s.hopMs, s.hopH);
+        const logo = !w.person && !w.session && !w.avatar && !!w.agent;
+        // A glyph face (an emoji on a pale ground, its version "g…") drawn larger, so the emoji
+        // fills the circle and no pale ground rims it (kumo, 2026-12-08: like a plate).
+        const glyph = /^p:g/.test(w.pic);
+        const face = w.person ? <Avatar src={w.avatar} name={w.name} pattern={w.pattern} size={SIZE} /> : w.session && w.agent ? <Face id={w.session} agent={w.agent} size={SIZE} /> : w.avatar ? <img src={w.avatar} alt="" draggable={false} className="block size-full object-cover" /> : null;
         return (
-          <span key={w.key} className="absolute top-0 left-0 rounded-full shadow-[0_0_0_2px_var(--paper),0_2px_6px_rgba(0,0,0,0.18)] will-change-transform motion-safe:animate-[home-in_600ms_ease-out]" style={{ transform: `translate(${s.x - SIZE / 2}px, ${yy}px)` }}>
-            {w.person ? <Avatar src={w.avatar} name={w.name} pattern={w.pattern} size={SIZE} /> : w.session && w.agent ? <Face id={w.session} agent={w.agent} size={SIZE} /> : w.avatar ? <img src={w.avatar} alt="" draggable={false} className="block rounded-full object-cover" style={{ width: SIZE, height: SIZE }} /> : w.agent ? <Logo agent={w.agent} size={SIZE} /> : null}
+          <span key={w.key} className="absolute top-0 left-0 block will-change-transform motion-safe:animate-[home-in_600ms_ease-out]" style={{ transform: `translate(${s.x - SIZE / 2}px, ${yy}px)`, width: SIZE, height: SIZE }}>
+            {logo ? (
+              // An agent's mark alone, no disc under it.
+              <span className="block leading-none drop-shadow-[0_1px_1.5px_rgba(0,0,0,0.18)] [&>*]:block"><Logo agent={w.agent!} size={SIZE} /></span>
+            ) : (
+              // Its picture filling the circle; a hairline of paper and a small soft shadow.
+              <span className="block size-full overflow-hidden rounded-full shadow-[0_0_0_1.5px_var(--paper),0_1px_3px_rgba(0,0,0,0.16)]">
+                <span className="block size-full [&>*]:block" style={glyph ? { transform: "scale(1.55)" } : undefined}>{face}</span>
+              </span>
+            )}
           </span>
         );
       })}
