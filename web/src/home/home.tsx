@@ -29,12 +29,13 @@ import { openQuotaBoard, quotaBoardAhead, useQuota } from "../quota";
 import { openUsage } from "../route";
 import { useCarried, useList } from "../store";
 import { useRoles } from "../roles";
-import { agentName, AGENTS, cn, keep, kept, PopSurface, SHELL, SHELL_LINE, Logo, PHONE, tokens, useMedia } from "../ui";
+import { agentName, AGENTS, Avatar, cn, keep, kept, PopSurface, Tip, SHELL, SHELL_LINE, Logo, PHONE, tokens, useMedia } from "../ui";
 import { usageQ } from "../usage";
 import { Face } from "../chat/channel/face";
 import { MiniBars } from "../chat/meters";
 import { mayShell, openTermAt, termAhead } from "../tty/open";
-import { ListTree, SquareTerminal } from "lucide-react";
+import { ListTree, SquareTerminal, UserRound, UsersRound } from "lucide-react";
+import { PULL } from "../sheet";
 import { useMe } from "../data";
 import { openGame } from "../game/open";
 import { Climbers, type Walker } from "./climbers";
@@ -48,17 +49,27 @@ const H = 200, TOP = 22, FOOT = 8;
 type Who = "all" | "me";
 const WHO_KEY = "ir:homeWho";
 
-/** The line's switch, at the page's top right: 所有人 or 我, a small capsule of paper, a hairline
- *  edge and a soft shadow, its knob sliding to the one chosen (kumo, 2026-12-08). */
+/** A small capsule's look: paper, a hairline edge, a faint shadow; the version badge's and the
+ *  switch's, as high and as round as each other (kumo, 2026-12-08). */
+const CAPSULE = "h-6 rounded-full bg-paper shadow-[0_0_0_0.5px_var(--edge),0_1px_2px_rgba(0,0,0,0.05)]";
+
+/** The line's switch, at the page's top right: everyone's (a people mark) or mine (my own face,
+ *  else a person mark), no words in it; its knob slides under the one chosen (kumo, 2026-12-08). */
 function WhoSwitch({ who, pick }: { who: Who; pick: (w: Who) => void }) {
-  const items: [Who, string][] = [["all", t("home.who.all")], ["me", t("home.who.me")]];
+  const me = useMe().data;
+  const items: [Who, string, React.ReactNode][] = [
+    ["all", t("home.who.all"), <UsersRound key="all" size={13} strokeWidth={1.9} aria-hidden />],
+    ["me", t("home.who.me"), me?.avatar ? <Avatar key="me" src={me.avatar} name={me.name} size={16} /> : <UserRound key="me" size={13} strokeWidth={1.9} aria-hidden />],
+  ];
   return (
-    <div role="radiogroup" aria-label={t("home.who")} className="absolute top-2 right-3 z-1 grid grid-cols-2 rounded-full bg-paper p-0.5 shadow-[0_0_0_0.5px_var(--edge),0_1px_2px_rgba(0,0,0,0.04),0_4px_12px_rgba(0,0,0,0.06)]">
-      <span aria-hidden className={cn("absolute inset-y-0.5 left-0.5 w-[calc(50%-2px)] rounded-full bg-ink transition-transform duration-(--dur-3) ease-(--ease-out)", who === "me" && "translate-x-full")} />
-      {items.map(([w, label]) => (
-        <button key={w} type="button" role="radio" aria-checked={who === w} onClick={() => pick(w)} className={cn("g-press relative z-1 h-6 min-w-12 rounded-full px-2.5 text-[12px] whitespace-nowrap transition-colors duration-(--dur-3) outline-none focus-visible:ring-2 focus-visible:ring-ink/20 pointer-coarse:h-8", who === w ? "font-medium text-paper" : "text-ink-3 hover:text-ink")}>
-          {label}
-        </button>
+    <div role="radiogroup" aria-label={t("home.who")} className={cn(CAPSULE, "absolute top-2 right-3 z-1 grid grid-cols-2 p-0.5")}>
+      <span aria-hidden className={cn("absolute inset-y-0.5 left-0.5 w-[calc(50%-2px)] rounded-full bg-[color-mix(in_srgb,var(--ink)_10%,transparent)] transition-transform duration-(--dur-3) ease-(--ease-out)", who === "me" && "translate-x-full")} />
+      {items.map(([w, label, pic]) => (
+        <Tip key={w} label={label}>
+          <button type="button" role="radio" aria-checked={who === w} aria-label={label} onClick={() => pick(w)} className={cn("g-press relative z-1 grid h-5 w-7 place-items-center rounded-full transition-[color,opacity] duration-(--dur-3) outline-none focus-visible:ring-2 focus-visible:ring-ink/20", who === w ? "text-ink" : "text-ink-4 opacity-70 hover:text-ink hover:opacity-100")}>
+            {pic}
+          </button>
+        </Tip>
       ))}
     </div>
   );
@@ -248,14 +259,19 @@ function Seg({ open, pic, n, nw, name, phone, bare, ahead }: { open: () => void;
 /** The version badge's segment, the capsule's last (kumo, 2026-12-08): pressed, a small popover
  *  out of it with this version's changes (the page's language), whole as it opens (the changelog is
  *  built in, asked for as the page opens); at its foot 历史, the big window with every version. */
-function VersionKey({ version, phone, history }: { version: string; phone?: boolean; history: () => void }) {
+function VersionKey({ version, phone, newer, history }: { version: string; phone?: boolean; newer?: boolean; history: () => void }) {
   const logs = useChangelog();
   const r = logs.find((x) => x.version === version) ?? logs[0];
   const [open, setOpen] = useState(false);
   return (
     <Popover.Root open={open} onOpenChange={setOpen}>
       <Popover.Trigger aria-label={`${t("home.changelog")} ${version}`} title={t("home.changelog")} render={<button type="button" className={cn(SEG_LOOK, phone ? "gap-1 px-1.5" : "gap-2.5 px-2.5")} />}>
-        <b className="min-w-[46px] rounded-md bg-ink px-1.5 py-0.5 text-center text-[11px] leading-4 font-semibold text-paper tabular-nums">{version || "—"}</b>
+        {/* A calm capsule (kumo, 2026-12-08: not black); a newer release known, a small dot of the
+            me key's colour for one. */}
+        <b className={cn(CAPSULE, "relative flex min-w-[48px] items-center justify-center px-2 text-[11px] font-semibold text-ink tabular-nums")}>
+          {version || "—"}
+          {newer && <i aria-hidden className="g-pop absolute -top-0.5 -right-0.5 size-2 rounded-full bg-err shadow-[0_0_0_1.5px_var(--paper)]" />}
+        </b>
       </Popover.Trigger>
       <PopSurface side="top" align="end" sideOffset={10} className="flex w-[min(calc(340px*var(--s)),calc(100vw-16px))] flex-col p-1.5">
         <div className="px-2.5 pt-1.5 pb-1 text-xs text-ink-3 tabular-nums">{r ? r.version : version}</div>
@@ -316,8 +332,8 @@ const FOLDER = (
   </svg>
 );
 
-/** onList: the portrait layout's (a phone's, a narrow window's): its sessions' sheet brought out;
- *  given, the capsule is the pane's foot, where a chat's composer is, that key at its left. */
+/** onList: the portrait layout's (a phone's, a narrow window's): its sessions' sheet brought out,
+ *  by a key at the foot's left and a swipe up on the foot. */
 export function Home({ onList }: { onList?: () => void } = {}) {
   const portrait = !!onList;
   useLang();
@@ -388,10 +404,10 @@ export function Home({ onList }: { onList?: () => void } = {}) {
     return () => cancelAnimationFrame(raf);
   }, []);
 
-  // The capsule's form by the room it has, not the screen's (kumo, 2026-12-07: a narrow pane cut
-  // it at both ends): the full one when it fits the pane, else pictures and numbers alone, as on
+  // The bar's form by the room it has, not the screen's (kumo, 2026-12-07: a narrow pane cut it
+  // at both ends): the full one when its keys fit the bar, else pictures and numbers alone, as on
   // a phone; never wider than the pane (scrolled sideways inside itself at the least). The full
-  // one's width is taken while it is drawn, kept while the short one is.
+  // keys' width is taken while they are drawn, kept while the short ones are.
   const cap = useRef<HTMLDivElement>(null);
   const [narrow, setNarrow] = useState(false);
   const fullW = useRef(0), isNarrow = useRef(false);
@@ -399,8 +415,8 @@ export function Home({ onList }: { onList?: () => void } = {}) {
     const p = root.current, c = cap.current;
     if (!p || !c) return;
     const check = () => {
-      if (!isNarrow.current) fullW.current = c.scrollWidth;
-      const n = fullW.current > p.clientWidth - 32;
+      if (!isNarrow.current) fullW.current = [...c.children].reduce((n, e) => n + (e as HTMLElement).offsetWidth, 0) + 16;
+      const n = fullW.current > c.clientWidth;
       if (n !== isNarrow.current) ((isNarrow.current = n), setNarrow(n));
     };
     const ro = new ResizeObserver(check);
@@ -411,7 +427,9 @@ export function Home({ onList }: { onList?: () => void } = {}) {
   }, []);
   const tight = phone || narrow;
   const bar = (
-    <div ref={cap} className={cn("no-bar flex max-w-full items-center overflow-x-auto", portrait ? cn(SHELL, SHELL_LINE, "rest w-full justify-evenly px-1 [&>button]:min-h-11 [&>button]:min-w-11 [&>button]:justify-center [&>button]:before:hidden!") : cn("rounded-full bg-paper shadow-[0_1px_2px_rgba(0,0,0,0.04),0_12px_36px_rgba(0,0,0,0.09),0_0_0_0.5px_var(--edge)]", tight ? "p-1" : "p-1.5"))}>
+    // The pane's foot, where and as large as a chat's composer, on a computer too (kumo, 2026-12-08:
+    // not floating under the line); its keys spread evenly across it, each a finger's size.
+    <div ref={cap} className={cn("no-bar flex w-full max-w-full items-center justify-evenly overflow-x-auto px-1 [&>button]:min-h-11 [&>button]:min-w-11 [&>button]:justify-center [&>button]:before:hidden!", SHELL, SHELL_LINE, "rest")}>
       {/* Portrait: the sessions' sheet, from the bar's left end (kumo, 2026-12-08); the keys spread
           evenly across the bar, each a finger's size, no gap left at one end. */}
       {onList && <Seg phone bare open={onList} name={t("nav.sidebar")} pic={<ListTree size={19} strokeWidth={1.7} className="text-ink" aria-hidden />} />}
@@ -423,7 +441,7 @@ export function Home({ onList }: { onList?: () => void } = {}) {
       {shell && <Seg phone={tight} bare open={() => void openTermAt("")} ahead={termAhead} name={t("tty.title")} pic={<SquareTerminal size={18} strokeWidth={1.6} className="text-ink" aria-hidden />} />}
       <Seg phone={tight} bare open={openGame} name={t("game.open")} pic={<Pad small={tight} />} />
       {/* The version last, the game before it (kumo, 2026-12-08). */}
-      <VersionKey version={version} phone={tight} history={() => show("log")} />
+      <VersionKey version={version} phone={tight} newer={!!up?.available} history={() => show("log")} />
     </div>
   );
 
@@ -441,24 +459,15 @@ export function Home({ onList }: { onList?: () => void } = {}) {
   );
 
   return (
-    <div ref={root} style={{ "--wave-h": waveHue(Date.now() / 1000).toFixed(2) } as React.CSSProperties} className={cn("relative flex h-full min-h-0 w-full flex-col items-center overflow-hidden [--wave-a:oklch(0.76_0.08_var(--wave-h))] [--wave-b:oklch(0.82_0.065_calc(var(--wave-h)_+_28))] dark:[--wave-a:oklch(0.78_0.08_var(--wave-h))] dark:[--wave-b:oklch(0.84_0.065_calc(var(--wave-h)_+_28))]", !portrait && "justify-center gap-10")}>
+    <div ref={root} style={{ "--wave-h": waveHue(Date.now() / 1000).toFixed(2) } as React.CSSProperties} className={cn("relative flex h-full min-h-0 w-full flex-col items-center overflow-hidden [--wave-a:oklch(0.76_0.08_var(--wave-h))] [--wave-b:oklch(0.82_0.065_calc(var(--wave-h)_+_28))] dark:[--wave-a:oklch(0.78_0.08_var(--wave-h))] dark:[--wave-b:oklch(0.84_0.065_calc(var(--wave-h)_+_28))]")}>
       {waveShown && <WhoSwitch who={who} pick={pickWho} />}
-      {portrait ? (
-        <>
-          {/* The line and the number in the room above the foot. */}
-          <div className="flex min-h-0 w-full flex-1 flex-col justify-center">{top}</div>
-          {/* The foot as a chat's composer stands: its inset, its box (chat/channel/page.tsx). */}
-          <div className="w-full shrink-0 px-2.5 pb-[max(14px,calc(env(safe-area-inset-bottom)+6px))] sm:px-5">
-            <div className="chat-scope mx-auto max-w-(--chat-w)">{bar}</div>
-          </div>
-        </>
-      ) : (
-        <>
-          {top}
-          {/* Room round it for its shadow. */}
-          <div className="-my-4 flex w-full min-w-0 justify-center px-4 py-4">{bar}</div>
-        </>
-      )}
+      {/* The line and the number in the room above the foot. */}
+      <div className="flex min-h-0 w-full flex-1 flex-col justify-center">{top}</div>
+      {/* The foot as a chat's composer stands: its inset, its box (chat/channel/page.tsx). In
+          portrait a swipe up on it brings the sessions' sheet, as on a composer (sheet.tsx PULL). */}
+      <div {...(portrait ? { [PULL]: "" } : {})} className="w-full shrink-0 px-2.5 pb-[max(14px,calc(env(safe-area-inset-bottom)+6px))] sm:px-5">
+        <div className="chat-scope mx-auto max-w-(--chat-w)">{bar}</div>
+      </div>
       <Dialog.Root open={open !== null} onOpenChange={(o) => !o && setOpen(null)}>
         <FileWindow className={cn("@container", phone ? "h-[min(calc(640px*var(--s)),86dvh)]" : "h-[min(calc(720px*var(--s)),90dvh)] w-[min(calc(560px*var(--s)),94vw)]")}>
           <HomePanel kind={kind} done={() => setOpen(null)} />
