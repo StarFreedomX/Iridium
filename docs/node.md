@@ -56,6 +56,6 @@
 ## 顺序
 
 1. computer（子代理在 `computer` 分支）。
-2. 节点名和参数统一，修顺手的 bug（Windows 路径被当成电脑、`ir cp` 默认、像终端 ID 的名字、网页命令只认 ASCII、`folders?machine=host`）。
+2. （已做，2026-12-07）节点名和参数统一，修顺手的 bug（Windows 路径被当成电脑、`ir cp` 默认、像终端 ID 的名字、网页命令只认 ASCII、`folders?machine=host`）。
 3. 身份合并（所有者、`system`），先拿主实例数据库的副本在测试实例上升级核对。
 4. 跨节点列会话、Link 共享的组。

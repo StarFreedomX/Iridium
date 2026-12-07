@@ -68,7 +68,7 @@
 起因：Mac 上 `curl …/join | sh` 不带参数，家目录外的路径和命令行都被拒，只有 agent 看到一行 `denied`，人哪里都看不到，网页上也改不了（用户，2026-11-17）。
 
 - 执行端拒绝时在自己终端打一行（同一件事一分钟一次）：`已拒绝访问 /Applications/…：不在可访问的文件夹内`、`已拒绝执行命令（会话「…」）：命令行未开`；第一次再打一行怎么放开。连上时打一行现状：`可访问 ~；命令行未开`。
-- agent 的请求被拒（`fs.*` 返回 `denied`，或命令行关着的 `no_shell`），它的会话里出一张卡（需要 `machine_grant`：`machine`、`shell` 或 `path`；`path` 是被拒路径所在的文件夹，`fs.list`、`fs.mkdir` 是它本身）。同一会话同一件事只出一张。命令行被拒时这边还发事件 `denied` `{what: "shell", by}` 给执行端，让它在终端里打出来。
+- agent 的请求被拒（`fs.*` 返回 `denied`，或命令行关着的 `no_shell`），它的会话里出一张卡（需要 `computer_grant`，2026-12-07 前叫 `machine_grant`：`computer`、`shell` 或 `path`；`path` 是被拒路径所在的文件夹，`fs.list`、`fs.mkdir` 是它本身）。同一会话同一件事只出一张。命令行被拒时这边还发事件 `denied` `{what: "shell", by}` 给执行端，让它在终端里打出来。
 - 卡上点“放开”，或应用管理里电脑行的菜单（开启/关闭命令行、开放文件夹，`POST /v1/internal/computers/{id}/grant {shell?, roots?}`），这边调执行端的 `grant` `{shell?, roots?, by}`。比现有更宽的，执行端在终端里问 `<by> 请求开启命令行，访问 /x。允许？[y/N]`（读 `/dev/tty`，Windows `CONIN$`；80 秒没回答算拒绝），y 才生效；关命令行不问。回 `{shell, roots}`，这边据此改记下的握手，网页随之更新。拒绝回 `denied`，卡片结果为 denied，路由回 403 `declined`；没有 `grant` 能力的旧执行端回 422 `no_grant`。
 - 默认已全开，只有带了 `--roots`、`--no-shell` 的执行端才有可放开的。放开只在这次运行中有效，不写盘；重新运行按命令行参数来。主人定的规矩不变：这边只能请求，确认在那台电脑上。
 
@@ -118,7 +118,7 @@ agent 的 `ir sh`：每条命令一个新进程，不经托管进程，不写文
 
 - 连接断了，执行端结束这条连接要的全部命令；这边告诉 `ir sh` 连接断了、命令已停。
 - 进程退出后它留在后台、还占着输出的（`x &`），2 秒后一起结束。
-- 这边：`POST /v1/internal/computers/{id}/shell` 带 `Accept: application/x-ndjson`，执行端有 `run` 时回 NDJSON 流（`api.ShellEvent`：`out`、`err`，最后一行 `done` 带 `exit`、`signal` 或 `error`）；没有 `run` 时回 `ShellStarted`，照旧轮询 `GET /v1/internal/shell/{run}`。`ir sh` 断开（`--timeout` 到了）就 `run.stop`。
+- 这边：开不了终端的电脑（Windows、没有 `term` 的旧执行端），`POST /v1/internal/terms/run` 经 `run` 跑到结束再回（`runPlain`）；调用者断开就 `run.stop`。`POST /v1/internal/computers/{id}/shell` 2026-12-07 起回 410 `gone`。
 
 ## 终端（可选，`term`，2026-12-04）
 
@@ -285,7 +285,7 @@ agent 的 `ir sh`：每条命令一个新进程，不经托管进程，不写文
 7. 一个 Go 写的参考执行端（`internal/remote/executor`），测试用；回放录制的假 dsh 在 `internal/testagent/dsh.go`。
 8. （已做）Claude 在执行端：驱动的 `Spawn` 按 `Remote` 走（系统提示文件写到那边），记录在那边的 `~/.claude/projects/` 用 `FindRemote` 找。只读那边的 `~/.claude`。项目目录名照 Claude 的规则（每个不是 ASCII 字母数字的 UTF-16 单元换成 `-`）；超过 200 的 Claude 会截断加哈希，这种找不到记录。
 9. （已做，`internal/computer/join`）二进制的执行端模式（当时叫 `ir join <地址>`，2026-12-04 换成接入码），复用 `internal/remote/executor`，配对、存 TOKEN、常驻（见“平台差异”）、找 agent（npm 的 `.cmd` 垫片解析成 `node` + 入口 js）。
-10. （已做）`ir cp`、列目录（`GET /v1/internal/files?machine=`）认执行端的 `机器:路径`（`fs.read`/`fs.write`/`fs.list`），只给本机的 `ir`：读按 `MaxRead` 分块不限大小；写到那边按 `MaxRead` 分块（`fs.write.part`，2026-11-30），不限大小；没报 `fs.write.part` 的旧执行端仍是一次 `fs.write`，限 4MB。`ir sh` 已做。
+10. （已做）`ir cp`、列目录（`GET /v1/internal/files?path=名字:路径`，2026-12-07 前是 `?machine=`）认执行端的 `名字:路径`（`fs.read`/`fs.write`/`fs.list`），只给本机的 `ir`：读按 `MaxRead` 分块不限大小；写到那边按 `MaxRead` 分块（`fs.write.part`，2026-11-30），不限大小；没报 `fs.write.part` 的旧执行端仍是一次 `fs.write`，限 4MB。`ir sh` 已做。
 11. （已做）执行端上的会话里 agent 调 `ir`，见“远端的 ir”。
 12. 任何 agent 都能在执行端跑（2026-11-08）：驱动不分本机和那边，程序取 `SpawnOptions.Command`（那边是握手的 `argv`），启动文件经 `LaunchFile`、系统提示经 `PromptFile`（那边写进 scratch）；agent 的不同只在注册表一行（`internal/agents`）：`FindRemote`（那边的记录在哪）、`HomeEnv`（握手给的家目录放进哪个变量）、`MinRemote`（最低版本）。已接：Claude、dsh、pi（已做，用 `scripts/dev/exec-mini.py` 在测试实例上实测：开会话、工具调用、记录镜像、执行端重启后续跑、停止）、Codex（2026-11-09，只有测试，实机待跑）。Codex 的家目录是那边的 `CODEX_HOME`，没有就 `~/.codex`；记录是 `sessions/YYYY/MM/DD/rollout-<那边本地时间>-<线程>.jsonl`，日期按那边的本地时间。线程 id 是 UUIDv7，前 48 位是毫秒时间：取它的 UTC 日期和前后各一天（任何时区的本地日期都在其中）三个目录，再看 `archived_sessions/`；不是 v7 的（旧版）从最新的日目录往回找，最多 400 个。没有线程（第一回合前）就没有记录；停了再开按线程 `thread/resume`。系统提示在这边读、经协议发过去，那边不写文件。测试：`internal/agents` 的 `TestCodexFindRemote`（三个日期、归档、旧 id、上限），`internal/session` 的 `TestRemoteCodex`（Go 参考执行端：用握手的 `argv` 和那边的 `CODEX_HOME` 启动、按线程找到记录并镜像；没有假的 Codex app-server，agent 是一个记下启动参数的 shell，回合没测）。
 13. 发现那边自己开的会话：dsh 的已做（见“远端 DSH”），不用执行端新增请求；Claude、pi 还没做。

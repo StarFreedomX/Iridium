@@ -7,7 +7,7 @@
 - 会话不是频道（kumo，2026-12-05；2026-12-06 起会话 ID 在 Satori 和 `ir` 里一律不当频道，`route.md`）：agent 的会话是频道的成员，在哪说话只看它是哪些频道的成员。往会话 ID 发话、改撤会话队列里的输入（`message.*`）都 422 `no_such_channel`；给 agent 的命令在频道里说：`@<叫它的> /compact`（见“叫起谁”）。它只在它所在的频道说话；看得见的频道它能自己加入、拉别的 agent 进来、改名、归档，不用先是成员（kumo，2026-12-06，取代“要频道里的人加它”；访客的回合里的 agent 不行，见“发话”）。
 - 会话可以订阅别的频道（`channel_members` 一行：收、发、已读位置）。在那里它只看到说出来的话。agent 写的话发到最近一次叫它的频道，和聊天一样：谁在哪里叫它，就在哪里回（kumo，2026-11-17，取代回合结束时替它补说最后一句）。工具调用挂在它在频道里的那条话上（`work`），输出只在它的记录里。`ir api message.create` 用来去别的频道说话。
 - 频道是 `channels` 表的一行，会话列表里是 `Session.channel` 为真的那行，列在它的文件夹里；里面的 agent 都是成员。`channel.create` 不带 `_data.agent` 是一个空的频道。
-- 临时文件夹（kumo，2026-12-03）：没选文件夹就开的（`channel.create`、`NewSession` 不带 `cwd`，调用者自己的会话也不在那台电脑；邀请时 `machine` 是别的电脑、不带 `cwd`，`host` 指 Iridium 这台）一律在那台电脑的 `~/Iridium`（Windows `%USERPROFILE%\Iridium`），第一次用时建（本机 mkdir，别的电脑经执行端 `fs.mkdir`）。它的组带 `scratch`，侧栏叫“临时”，不自动清理。
+- 临时文件夹（kumo，2026-12-03）：没选文件夹就开的（`channel.create`、`NewSession` 不带 `cwd`，调用者自己的会话也不在那台电脑；邀请时不带 `cwd`、频道的文件夹在别的电脑上时开在本节点）一律在那台电脑的 `~/Iridium`（Windows `%USERPROFILE%\Iridium`），第一次用时建（本机 mkdir，别的电脑经执行端 `fs.mkdir`）。它的组带 `scratch`，侧栏叫“临时”，不自动清理。
 - 侧栏每个频道一行；会话没有行（kumo，2026-12-06：删掉最下面那组“会话”）。不在任何频道里的会话从搜索找到，从“上下文”看记录，从频道的“邀请 → 已有的会话”拉进频道。
 
 ## 记录
