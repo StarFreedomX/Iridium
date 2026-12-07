@@ -293,33 +293,30 @@ const quotaTone = (pct: number) => (pct >= 95 ? ["bg-err", "text-err"] : pct >= 
 /** using: what the session names the model it uses (chat.tsx): a window of one model shows only
  *  where that model is in use. machine: one that ran at another computer (before 2026-12-04):
  *  no account's bars are its own. */
-/** The small bars' rows: one each; more than two, the agent's own windows side by side in the
- *  first (Claude's 5 小时 and 7 天) and each model's in a row of its own after (kumo, 2026-11-17:
- *  three stacked looked crowded). */
-export function barRows<W extends { group: string; model?: string }>(windows: W[]): W[][] {
-  if (windows.length <= 2) return windows.map((w) => [w]);
-  const all = windows.filter((w) => !w.model);
-  return [...(all.length ? [all] : []), ...windows.filter((w) => w.model).map((w) => [w])];
+/** The small bars' two windows: the shorter (the five hours') and the longer (the week's, and any
+ *  other), each the fullest of its kind across the accounts, groups and models given, so a bar
+ *  shows what is nearest running out (kumo, 2026-12-08: one shape for every agent, never a grid;
+ *  the detail is the popover's and the 额度 board's). undefined: none of that kind read. */
+export function twoBars<W extends { group: string; percent: number }>(windows: W[]): [W | undefined, W | undefined] {
+  const most = (ws: W[]) => ws.reduce<W | undefined>((a, w) => (!a || w.percent > a.percent ? w : a), undefined);
+  return [most(windows.filter((w) => w.group === "session")), most(windows.filter((w) => w.group !== "session"))];
 }
 
-/** The small bars of windows, one over another as barRows puts them (the phone's, a computer's row
- *  in the usage, the home page's capsule): each window's fill gliding to its new percent; faded
- *  when stale. width, bar: their width and each bar's height (px), larger on the home page. */
-export function MiniBars({ q, windows, stale, className, width = 36, bar = 3 }: { q: { agent: Agent; account?: string }; windows: QuotaWindow[]; stale: boolean; className?: string; width?: number; bar?: number }) {
+/** The small bars of windows (the phone's row under the composer, a computer's row in the usage,
+ *  the home page's capsule): always two, the shorter window's over the longer's (twoBars), as
+ *  wide and as high for every agent; each fill gliding to its new percent, an empty track for a
+ *  kind not read; faded when stale. width, bar: their width and each bar's height (px). */
+export function MiniBars({ windows, stale, className, width = 36, bar = 3 }: { q: { agent: Agent; account?: string }; windows: QuotaWindow[]; stale: boolean; className?: string; width?: number; bar?: number }) {
   return (
-    <span className={cn("flex flex-col transition-opacity", stale && "opacity-50", className)} style={{ width, gap: bar }}>
-      {barRows(windows).map((row) => (
-        <span key={row.map((w) => quotaKey(q, w)).join()} className="flex" style={{ gap: bar }}>
-          {row.map((w) => {
-            const pct = Math.round(w.percent);
-            return (
-              <span key={quotaKey(q, w)} className="relative block min-w-0 flex-1 overflow-hidden rounded-full bg-fill-2" style={{ height: bar }}>
-                <span className={cn("absolute inset-y-0 left-0 w-full origin-left rounded-full transition-transform duration-(--dur-3)", quotaTone(pct)[0])} style={{ transform: `scaleX(${Math.min(100, pct) / 100})` }} />
-              </span>
-            );
-          })}
-        </span>
-      ))}
+    <span className={cn("flex flex-col justify-center transition-opacity", stale && "opacity-50", className)} style={{ width, gap: bar }}>
+      {twoBars(windows).map((w, i) => {
+        const pct = w ? Math.round(w.percent) : 0;
+        return (
+          <span key={i} className="relative block overflow-hidden rounded-full bg-fill-2" style={{ height: bar }}>
+            {w && <span className={cn("absolute inset-y-0 left-0 w-full origin-left rounded-full transition-transform duration-(--dur-3)", quotaTone(pct)[0])} style={{ transform: `scaleX(${Math.min(100, pct) / 100})` }} />}
+          </span>
+        );
+      })}
     </span>
   );
 }

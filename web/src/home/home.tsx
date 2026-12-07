@@ -312,16 +312,14 @@ function VersionKey({ version, phone, big, newer, history }: { version: string; 
   );
 }
 
-/** The quota windows read, an agent's each: its logo and its small bars (MiniBars, as on an agent
- *  member's row, a little larger), every agent at once, no percent. A group as wide whatever its
- *  values; none read yet: "—" as wide as one group. Of an agent's windows of one span and model,
- *  the newest read account's alone (the home route's order). */
+/** The quota windows read, an agent's each: its logo and its two small bars (MiniBars: the
+ *  fullest five hours' over the fullest of the rest, across its accounts and groups), every agent
+ *  at once, no percent. A group as wide whatever its values; none read yet: "—" as wide as one. */
 function QuotaGroups({ wins, small, big }: { wins: HomeWindow[] | undefined; small?: boolean; big?: boolean }) {
   const by = new Map<Agent, HomeWindow[]>();
   for (const w of wins ?? []) {
-    const l = by.get(w.agent) ?? [];
-    if (!l.some((x) => x.group === w.group && (x.model ?? "") === (w.model ?? ""))) l.push(w);
-    by.set(w.agent, l);
+    // Every account's and group's: the two bars take the fullest of each kind (MiniBars).
+    by.set(w.agent, [...(by.get(w.agent) ?? []), w]);
   }
   const agents = [...by.keys()].sort((a, b) => AGENTS.indexOf(a) - AGENTS.indexOf(b));
   const logo = small ? 13 : big ? 17 : 15, width = small ? 22 : big ? 46 : 40, bar = small ? 3 : 4;
@@ -472,11 +470,11 @@ export function Home({ onList }: { onList?: () => void } = {}) {
     </>
   );
   const bar = portrait ? (
-    // Portrait: the pane's foot, where and as large as a chat's composer. At its left, cut out of
-    // it, an inverse block with three bars: the sessions' sheet (kumo, 2026-12-08), plainly a key;
-    // the others spread evenly over the rest, each a finger's size, no gap left at one end.
+    // Portrait: the pane's foot, where and as large as a chat's composer. At its left, a block of
+    // the bar's own paper set off by a hairline, three bars in ink: the sessions' sheet (kumo,
+    // 2026-12-08); the others spread evenly over the rest, each a finger's size, no gap left at one end.
     <div ref={cap} className={cn("flex w-full max-w-full items-stretch overflow-hidden", SHELL, SHELL_LINE, "rest")}>
-      <button type="button" aria-label={t("nav.sidebar")} title={t("nav.sidebar")} onClick={onList} className="g-press grid w-14 shrink-0 place-items-center rounded-l-[calc(20px*var(--s))] bg-(--wave-soft) text-ink outline-none focus-visible:ring-2 focus-visible:ring-ink/30 focus-visible:ring-inset">
+      <button type="button" aria-label={t("nav.sidebar")} title={t("nav.sidebar")} onClick={onList} className="g-press grid w-14 shrink-0 place-items-center rounded-l-[calc(20px*var(--s))] text-ink shadow-[inset_-0.5px_0_0_var(--edge)] outline-none focus-visible:ring-2 focus-visible:ring-ink/30 focus-visible:ring-inset">
         <Bars size={20} />
       </button>
       <div className="no-bar flex min-w-0 flex-1 items-center justify-evenly overflow-x-auto px-1 [&>button]:min-h-11 [&>button]:min-w-11 [&>button]:justify-center [&>button]:before:hidden!">{keys}</div>

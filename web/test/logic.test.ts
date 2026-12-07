@@ -11,7 +11,7 @@ import { parse as parseRoute } from "../src/route";
 import { shellLine } from "../src/chat/shell";
 import { crashParts } from "../src/chat/crash";
 import { levelName, restAt } from "../src/chat/effort";
-import { barRows, ctxParts, hitRate, modelView } from "../src/chat/meters";
+import { ctxParts, hitRate, modelView, twoBars } from "../src/chat/meters";
 import { atSessions, attachedOf, atWord, fromSatori, mentions, sessionLink, SID, sessionIds, shortId, sourceOf, type Who, withDevice, withoutFiles, withoutNameLines, draftWords } from "../src/chat/refs";
 import { boxAt, boxed, edited, MARK, outOf, wordsAt } from "../src/chat/boxed";
 import { t } from "../src/i18n";
@@ -552,12 +552,13 @@ describe("composer", () => {
   });
 });
 
-describe("quota bar rows", () => {
-  test("two or fewer stacked; three: the agent's own side by side, then each model's", () => {
-    const five = { group: "session", percent: 1 }, week = { group: "weekly", percent: 2 }, fable = { group: "weekly", model: "Fable", percent: 3 };
-    expect(barRows([five, week])).toEqual([[five], [week]]);
-    expect(barRows([five, week, fable])).toEqual([[five, week], [fable]]);
-    expect(barRows([fable, five, week])).toEqual([[five, week], [fable]]);
+describe("quota bars", () => {
+  test("always two: the fullest five hours' and the fullest of the rest, across accounts and groups", () => {
+    const five = { group: "session", percent: 10 }, five2 = { group: "session", percent: 40 }, week = { group: "weekly", percent: 2 }, fable = { group: "weekly", model: "Fable", percent: 30 };
+    expect(twoBars([five, week])).toEqual([five, week]);
+    expect(twoBars([five, week, fable, five2])).toEqual([five2, fable]);
+    expect(twoBars([week])).toEqual([undefined, week]);
+    expect(twoBars([])).toEqual([undefined, undefined]);
   });
 });
 
