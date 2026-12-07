@@ -11,8 +11,6 @@ import (
 	"log"
 	"net"
 	"net/http"
-	"os"
-	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -30,7 +28,6 @@ import (
 	"github.com/kumoSleeping/iridium/internal/discover"
 	"github.com/kumoSleeping/iridium/internal/files"
 	"github.com/kumoSleeping/iridium/internal/gate"
-	"github.com/kumoSleeping/iridium/internal/handoff"
 	"github.com/kumoSleeping/iridium/internal/hub"
 	"github.com/kumoSleeping/iridium/internal/joinscript"
 	serverlink "github.com/kumoSleeping/iridium/internal/link"
@@ -395,75 +392,48 @@ func (s *Server) Handler(local bool) http.Handler {
 	return s.webHandler(s.sessionGuard(mux))
 }
 
-// Listen opens the TCP address and the unix socket, or takes those the previous daemon handed
-// over across a restart (internal/handoff). A socket file left by a daemon that is gone is
-// replaced; one a running daemon answers on is an error.
+// Listen opens the TCP address and the unix socket, or takes those handed over (package Listen).
 func (s *Server) Listen() (tcp, unix net.Listener, err error) {
 	if s.initErr != nil {
 		return nil, nil, s.initErr
 	}
-	if tcp = handoff.Take("tcp"); tcp == nil {
-		if tcp, err = net.Listen("tcp", s.cfg.Listen); err != nil {
-			return nil, nil, err
-		}
+	return Listen(s.cfg)
+}
+
+// Serve serves both until ctx ends (ServeOn), the API from the first request: none answered as
+// starting.
+func (s *Server) Serve(ctx context.Context, tcp, unix net.Listener) error {
+	if s.initErr != nil {
+		return s.initErr
 	}
-	path := s.cfg.SocketPath()
-	if unix = handoff.Take("unix"); unix == nil {
-		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-			tcp.Close()
-			return nil, nil, err
-		}
-		if c, err := net.Dial("unix", path); err == nil {
-			c.Close()
-			tcp.Close()
-			return nil, nil, fmt.Errorf("another daemon serves %s", path)
-		}
-		_ = os.Remove(path)
-		unix, err = net.Listen("unix", path)
-		if err == nil {
-			err = os.Chmod(path, 0o600)
-		}
-		if err != nil {
-			tcp.Close()
-			return nil, nil, err
-		}
+	return s.ServeOn(ctx, newFront(tcp, unix, s.Handler(false), s.Handler(true)))
+}
+
+// ServeOn puts the API on f, served from before s was made (starting), until ctx ends; then f is
+// closed.
+func (s *Server) ServeOn(ctx context.Context, f *Front) error {
+	if s.initErr != nil {
+		return s.initErr
 	}
-	handoff.Drop()
-	if ws := remote.LocalExecWSURL(tcp.Addr().String()); ws != "" && s.cfg.StatePath() != "" {
+	if ws := remote.LocalExecWSURL(f.Addr().String()); ws != "" && s.cfg.StatePath() != "" {
 		if a, lerr := remote.WriteLocalExec(s.cfg.StatePath(), ws); lerr == nil {
 			s.localExec.Store(a)
 		} else {
 			s.logf("server: local-exec credential file: %v", lerr)
 		}
 	}
-	return tcp, unix, nil
-}
-
-// Serve serves both until ctx ends. Requests' contexts end with it, so event streams close at
-// once rather than hold the shutdown.
-func (s *Server) Serve(ctx context.Context, tcp, unix net.Listener) error {
-	base := func(net.Listener) context.Context { return ctx }
-	servers := []*http.Server{
-		{Handler: s.Handler(false), ReadHeaderTimeout: 10 * time.Second, BaseContext: base},
-		{Handler: s.Handler(true), ReadHeaderTimeout: 10 * time.Second, BaseContext: base},
-	}
 	go s.files.Janitor(ctx)
 	s.startCLIUsage(ctx)
-	errs := make(chan error, 2)
-	for i, l := range []net.Listener{tcp, unix} {
-		go func() { errs <- servers[i].Serve(l) }()
+	if f.h[0].Load() == nil {
+		f.Use(s.Handler(false), s.Handler(true))
 	}
+	defer f.Close()
 	select {
 	case <-ctx.Done():
-	case err := <-errs:
+	case err := <-f.errs:
 		if !errors.Is(err, http.ErrServerClosed) {
 			return err
 		}
-	}
-	shut, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-	defer cancel()
-	for _, srv := range servers {
-		_ = srv.Shutdown(shut)
 	}
 	return nil
 }

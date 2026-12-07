@@ -1,7 +1,7 @@
 // The top bar's dot against a fake WebSocket (Satori's /v1/events): the round trip a PING's PONG,
 // measured as the stream opens and again at each beat; a drop that clears it and asks /v1/meta (a
 // login that ran out); a PONG that never comes, the stream opened again; a stream that hangs while
-// opening, opened again. The tests follow on from each other, as the stream module is one per page.
+// opening, opened again; a drop as the daemon starts again (an update), drawn as such. The tests follow on from each other, as the stream module is one per page.
 import { describe, expect, test, vi } from "vitest";
 import { getCarried, type Link } from "../src/store";
 
@@ -54,13 +54,15 @@ class FakeWS {
 
 /** Every request the page made: method and path. */
 const asked: string[] = [];
+/** How the daemon answers one. */
+let answer = () => new Response('{"logins":[]}', { status: 200 });
 
 // Before the module loads, so its beat runs on these clocks.
 vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "performance", "Date"] });
 vi.stubGlobal("WebSocket", FakeWS);
 vi.stubGlobal("fetch", (url: string, init: RequestInit = {}) => {
   asked.push(`${init.method ?? "GET"} ${url}`);
-  return Promise.resolve(new Response('{"logins":[]}', { status: 200 }));
+  return Promise.resolve(answer());
 });
 const { EVERY, WAIT, follow, pongWait } = await import("../src/stream");
 
@@ -164,5 +166,25 @@ describe("link", () => {
     expect(last()).toBe(slow);
     await wait(30);
     expect(last()).not.toBe(slow);
+  });
+
+  test("dropped as the daemon starts again (503 starting): updating till the stream is back", async () => {
+    pong = { ms: 8 };
+    last().open();
+    await wait(20);
+    expect(link()).toEqual({ live: true, rtt: 8 });
+    answer = () => new Response('{"code":"starting"}', { status: 503 });
+    last().drop();
+    await wait(0);
+    expect(link()).toEqual({ live: false, rtt: null, starting: true });
+    await wait(3000);
+    last().open();
+    await wait(20);
+    expect(link()).toEqual({ live: true, rtt: 8 });
+
+    answer = () => new Response("", { status: 502 }); // a tunnel's: down
+    last().drop();
+    await wait(0);
+    expect(link()).toEqual({ live: false, rtt: null });
   });
 });

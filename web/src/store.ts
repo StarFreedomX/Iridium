@@ -133,6 +133,7 @@ export const useConfirms = () => useCarried<Needs>("needs")?.pending ?? NONE;
 const NONE: Needs["pending"] = [];
 /** Pairing: whether apps may ask to pair (on till turned off). */
 
-/** The stream: null before it first opens, then whether it is open; rtt, the last round trip in ms. */
-export type Link = { live: boolean | null; rtt: number | null };
+/** The stream: null before it first opens, then whether it is open; rtt, the last round trip in ms;
+ *  starting, down while the daemon answers as starting (an update: 503 "starting"). */
+export type Link = { live: boolean | null; rtt: number | null; starting?: boolean };
 export const useLink = () => useCarried<Link>("link") ?? { live: null, rtt: null };

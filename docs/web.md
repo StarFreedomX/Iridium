@@ -91,7 +91,7 @@
 |---|---|---|
 | GET | `/_ir/login`、`/_ir/join`、`/_ir/app`、`/_ir/app/finish` | 页面，网页关着时跳回 `/` |
 | GET | `/_ir/gate.js`、`/_ir/gate.css` | 页面资源 |
-| GET | `/_ir/health` | `{"ok":true}`，`ir public` 测通用 |
+| GET | `/_ir/health` | `{"ok":true}`，`ir public` 测通用；启动中 503 `{"ok":false,"starting":true}`（`docs/public.md`“更新不断连”） |
 | GET | `/_ir/api/session` | `{authenticated, name, local, setup, passkey, device?: {id, bound, legacy, until}}` |
 | GET | `/_ir/avatar/<id>` | 头像（核心答） |
 | POST | `/_ir/api/join/check` | `{token, name?}` → `{name?, nameError?, add?}` |

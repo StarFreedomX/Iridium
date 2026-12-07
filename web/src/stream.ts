@@ -163,7 +163,7 @@ function connect() {
     } else if (sig.op === OP.ready) {
       readyAt = performance.now();
       clearTimeout(dark);
-      link({ live: true });
+      link({ live: true, starting: undefined });
       opened.forEach((f) => f());
       ping();
     } else if (sig.op === OP.state && sig.body) {
@@ -187,10 +187,17 @@ function connect() {
       return;
     }
     link({ live: false, rtt: null }); // back, it is measured afresh
-    // A browser does not say why an upgrade failed: one request finds a login that ran out (401).
-    void api.meta().catch(() => {});
+    // A browser does not say why an upgrade failed: one request finds a login that ran out (401),
+    // or the daemon starting (503 "starting": an update, drawn as such, not as down).
+    void api.meta().then(starting, () => link({ starting: undefined }));
     retry = setTimeout(connect, 3000);
   };
+}
+
+/** Whether r is the daemon's answer while it starts (server.Front), the stream still down. */
+async function starting(r: Response) {
+  const b = r.status === 503 ? ((await r.json().catch(() => null)) as { code?: string } | null) : null;
+  if (getCarried<Link>("link")?.live === false) link({ starting: b?.code === "starting" || undefined });
 }
 
 /** Says on the open stream what it carries now; opens one if there is none. */

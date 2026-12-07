@@ -1,0 +1,186 @@
+package server
+
+import (
+	"context"
+	"crypto/sha256"
+	_ "embed"
+	"encoding/base64"
+	"fmt"
+	"net"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/kumoSleeping/iridium/internal/config"
+	"github.com/kumoSleeping/iridium/internal/handoff"
+)
+
+// Front serves the daemon's two sockets from the moment they are open, before the store is opened
+// and the upgrade steps run (docs/public.md "更新不断连"). Till the server is in place (Use) the TCP
+// address answers as starting: a page navigation gets a page that waits and loads again, the rest
+// 503 {"code":"starting"}; the unix socket (the local ir) holds each request till the server is
+// there. One http.Server per socket for the whole run: the handler is swapped, nothing listens
+// twice.
+type Front struct {
+	tcp, unix net.Listener
+	h         [2]atomic.Pointer[http.Handler] // tcp, unix; nil: starting
+	ready     chan struct{}                   // closed by Use
+	gone      chan struct{}                   // closed by Close
+	servers   [2]*http.Server
+	cancel    context.CancelFunc
+	errs      chan error
+	useOnce   sync.Once
+	closeOnce sync.Once
+}
+
+// NewFront serves tcp and unix, starting till Use.
+func NewFront(tcp, unix net.Listener) *Front { return newFront(tcp, unix, nil, nil) }
+
+// newFront is NewFront, Use(tcpH, unixH) from the first request when they are given.
+func newFront(tcp, unix net.Listener, tcpH, unixH http.Handler) *Front {
+	base, cancel := context.WithCancel(context.Background())
+	f := &Front{tcp: tcp, unix: unix, ready: make(chan struct{}), gone: make(chan struct{}), cancel: cancel, errs: make(chan error, 2)}
+	if tcpH != nil {
+		f.Use(tcpH, unixH)
+	}
+	for i, l := range []net.Listener{tcp, unix} {
+		// Requests' contexts end with the run (Close), so event streams close at once rather than
+		// hold the shutdown.
+		f.servers[i] = &http.Server{Handler: f.handler(i), ReadHeaderTimeout: 10 * time.Second, BaseContext: func(net.Listener) context.Context { return base }}
+		go func() { f.errs <- f.servers[i].Serve(l) }()
+	}
+	return f
+}
+
+// Addr is the TCP address.
+func (f *Front) Addr() net.Addr { return f.tcp.Addr() }
+
+// Use puts the server's handlers in place of starting's, at once for every request after.
+func (f *Front) Use(tcp, unix http.Handler) {
+	f.h[0].Store(&tcp)
+	f.h[1].Store(&unix)
+	f.useOnce.Do(func() { close(f.ready) })
+}
+
+// Close ends the requests and stops accepting on both; the sockets themselves are closed as their
+// listeners' Close does (a handoff.Kept leaves them open to hand over).
+func (f *Front) Close() {
+	f.closeOnce.Do(func() {
+		close(f.gone)
+		f.cancel()
+		shut, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+		for _, srv := range f.servers {
+			_ = srv.Shutdown(shut)
+		}
+	})
+}
+
+func (f *Front) handler(i int) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if h := f.h[i].Load(); h != nil {
+			(*h).ServeHTTP(w, r)
+			return
+		}
+		if i == 0 {
+			serveStarting(w, r)
+			return
+		}
+		// The local ir waits, as it did in the kernel's queue before.
+		select {
+		case <-f.ready:
+			(*f.h[i].Load()).ServeHTTP(w, r)
+		case <-f.gone:
+			startingJSON(w)
+		case <-r.Context().Done():
+		}
+	})
+}
+
+// serveStarting answers on the TCP address while the daemon starts. It holds nothing of this
+// Iridium: the same page and answers for anyone, whatever the Host.
+func serveStarting(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Retry-After", "1")
+	get := r.Method == http.MethodGet || r.Method == http.MethodHead
+	switch {
+	case r.URL.Path == "/_ir/health" && get:
+		reply(w, http.StatusServiceUnavailable, map[string]bool{"ok": false, "starting": true})
+	case get && r.Header.Get("Upgrade") == "" && r.Header.Get("Authorization") == "" && strings.Contains(r.Header.Get("Accept"), "text/html"):
+		h := w.Header()
+		h.Set("Content-Type", "text/html; charset=utf-8")
+		h.Set("Cache-Control", "no-store")
+		h.Set("Content-Security-Policy", startingCSP)
+		h.Set("X-Content-Type-Options", "nosniff")
+		h.Set("Referrer-Policy", "no-referrer")
+		w.WriteHeader(http.StatusServiceUnavailable)
+		if r.Method == http.MethodGet {
+			_, _ = w.Write(startingPage)
+		}
+	default:
+		startingJSON(w)
+	}
+}
+
+func startingJSON(w http.ResponseWriter) {
+	w.Header().Set("Retry-After", "1")
+	reply(w, http.StatusServiceUnavailable, map[string]string{"code": "starting"})
+}
+
+// startingPage is the page a browser loading any path gets while the daemon starts: the mark, one
+// word, and a wait on /_ir/health; its inline style and script are the only things its CSP allows.
+//
+//go:embed starting.html
+var startingPage []byte
+
+var startingCSP = func() string {
+	hash := func(open, close string) string {
+		s := string(startingPage)
+		a := strings.Index(s, open)
+		b := strings.Index(s, close)
+		if a < 0 || b < a {
+			panic("starting.html: no " + open)
+		}
+		sum := sha256.Sum256([]byte(s[a+len(open) : b]))
+		return "'sha256-" + base64.StdEncoding.EncodeToString(sum[:]) + "'"
+	}
+	return fmt.Sprintf("default-src 'none'; style-src %s; script-src %s; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+		hash("<style>", "</style>"), hash("<script>", "</script>"))
+}()
+
+// Listen opens cfg's TCP address and unix socket, or takes those the previous daemon handed over
+// across a restart (internal/handoff). A socket file left by a daemon that is gone is replaced;
+// one a running daemon answers on is an error.
+func Listen(cfg config.Config) (tcp, unix net.Listener, err error) {
+	if tcp = handoff.Take("tcp"); tcp == nil {
+		if tcp, err = net.Listen("tcp", cfg.Listen); err != nil {
+			return nil, nil, err
+		}
+	}
+	path := cfg.SocketPath()
+	if unix = handoff.Take("unix"); unix == nil {
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			tcp.Close()
+			return nil, nil, err
+		}
+		if c, err := net.Dial("unix", path); err == nil {
+			c.Close()
+			tcp.Close()
+			return nil, nil, fmt.Errorf("another daemon serves %s", path)
+		}
+		_ = os.Remove(path)
+		unix, err = net.Listen("unix", path)
+		if err == nil {
+			err = os.Chmod(path, 0o600)
+		}
+		if err != nil {
+			tcp.Close()
+			return nil, nil, err
+		}
+	}
+	handoff.Drop()
+	return tcp, unix, nil
+}

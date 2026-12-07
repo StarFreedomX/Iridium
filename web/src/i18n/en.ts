@@ -44,6 +44,7 @@ export const en: Dict = {
   "top.reload": "Reload",
   "top.reloadHint": "A newer version of this page is available. Click to reload.",
   "top.offlineShort": "Offline",
+  "top.updating": "Updating",
   "top.more": "More",
   "voice.join": "Voice",
   "voice.in": "In voice",

@@ -165,6 +165,24 @@ func serveOnce(cfgPath string) (code int, socks []handoff.Socket) {
 		return 1, nil
 	}
 	defer unlock()
+	// The sockets served at once, before the store opens and the upgrade steps run: a browser
+	// loading the page meanwhile gets one that waits for it, not a tunnel's error after a
+	// while in the kernel's queue (docs/public.md "更新不断连").
+	tcp, sock, err := server.Listen(cfg)
+	if err != nil {
+		log.Print(err)
+		return 1, nil
+	}
+	kt, ku := handoff.Keep(tcp), handoff.Keep(sock)
+	front := server.NewFront(kt, ku)
+	defer func() {
+		if socks == nil {
+			front.Close()
+			kt.Release()
+			ku.Release()
+		}
+	}()
+	log.Printf("iridium %s: starting on http://%s and %s", version.Version, tcp.Addr(), cfg.SocketPath())
 
 	st, err := store.Open(filepath.Join(state, "iridium.db"))
 	if err != nil {
@@ -258,19 +276,7 @@ func serveOnce(cfgPath string) (code int, socks []handoff.Socket) {
 	if len(cfg.FolderRoots) > 0 {
 		srv.Folders.Roots = cfg.FolderRoots
 	}
-	tcp, sock, err := srv.Listen()
-	if err != nil {
-		log.Print(err)
-		return 1, nil
-	}
-	kt, ku := handoff.Keep(tcp), handoff.Keep(sock)
 	var restarting atomic.Bool
-	defer func() {
-		if socks == nil {
-			kt.Release()
-			ku.Release()
-		}
-	}()
 	log.Printf("iridium %s: serving http://%s and %s", version.Version, tcp.Addr(), cfg.SocketPath())
 	dumpStacksOn(state)
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
@@ -298,7 +304,7 @@ func serveOnce(cfgPath string) (code int, socks []handoff.Socket) {
 		srv.Flow.Load(cfg.Public.Origin)
 		h.Set("public", srv.PublicState(ctx))
 	}
-	if err := srv.Serve(ctx, kt, ku); err != nil {
+	if err := srv.ServeOn(ctx, front); err != nil {
 		log.Print(err)
 		return 1, nil
 	}

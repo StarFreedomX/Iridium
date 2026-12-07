@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#fdfdfd" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#121212" media="(prefers-color-scheme: dark)">
+<title>Iridium</title>
+<style>
+:root { color-scheme: light; --bg: #fdfdfd; --fg: #18181b; --muted: #71717a; --track: rgb(0 0 0 / .07); }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme=light]) { color-scheme: dark; --bg: #121212; --fg: #f4f4f5; --muted: #a1a1aa; --track: rgb(255 255 255 / .08); }
+}
+:root[data-theme=dark] { color-scheme: dark; --bg: #121212; --fg: #f4f4f5; --muted: #a1a1aa; --track: rgb(255 255 255 / .08); }
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+html { font-family: system-ui, -apple-system, "PingFang SC", "Noto Sans CJK SC", sans-serif; -webkit-text-size-adjust: 100%; }
+body { min-height: 100dvh; display: grid; place-items: center; background: var(--bg); color: var(--fg); overflow: hidden; }
+main { display: flex; flex-direction: column; align-items: center; gap: 22px; animation: in .5s cubic-bezier(.2, .7, .2, 1) .12s backwards; transition: opacity .25s ease; }
+.out main { opacity: 0; }
+.mark { width: 52px; height: 52px; animation: breathe 2.8s ease-in-out infinite; }
+.bar { position: relative; width: 64px; height: 2px; border-radius: 1px; background: var(--track); overflow: hidden; }
+.bar::after { content: ""; position: absolute; inset: 0; width: 40%; border-radius: 1px; background: var(--fg); opacity: .55; animation: run 1.6s cubic-bezier(.45, 0, .25, 1) infinite; }
+.word { font-size: 13px; letter-spacing: .04em; color: var(--muted); }
+html:not([data-zh]) .zh, html[data-zh] .en { display: none; }
+@keyframes in { from { opacity: 0; transform: translateY(4px); } }
+@keyframes breathe { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: .62; transform: scale(.965); } }
+@keyframes run { from { transform: translateX(-100%); } to { transform: translateX(250%); } }
+@keyframes fade { 0%, 100% { opacity: 1; } 50% { opacity: .55; } }
+@media (prefers-reduced-motion: reduce) {
+  main { animation-name: fadein; }
+  .mark { animation-name: fade; }
+  .bar::after { width: 100%; animation: fade 2.8s ease-in-out infinite; opacity: .3; }
+}
+@keyframes fadein { from { opacity: 0; } }
+</style>
+<script>
+'use strict';
+// The theme the web app saved wins over the system's, as on the gate pages (gate.js).
+try {
+  const t = localStorage.getItem('theme');
+  if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t;
+} catch { /* storage unavailable */ }
+if (/^zh\b/i.test(navigator.language || '')) {
+  document.documentElement.dataset.zh = '';
+  document.documentElement.lang = 'zh-CN';
+}
+// The daemon is starting: /_ir/health is asked every half second; once anything but "starting"
+// answers (a 5xx a tunnel gives is not an answer), the same address is loaded again, its hash kept.
+const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+async function poll() {
+  const ac = new AbortController();
+  const late = setTimeout(() => ac.abort(), 4000);
+  try {
+    const r = await fetch('/_ir/health', { cache: 'no-store', signal: ac.signal });
+    let starting = false;
+    if (r.status === 503) starting = await r.json().then((b) => !!(b && b.starting), () => false);
+    if (!starting && r.status < 500) {
+      document.documentElement.classList.add('out');
+      setTimeout(() => location.reload(), reduced ? 120 : 260);
+      return;
+    }
+  } catch { /* not there yet */ } finally {
+    clearTimeout(late);
+  }
+  setTimeout(poll, 500);
+}
+setTimeout(poll, 500);
+</script>
+</head>
+<body>
+<main>
+<svg class="mark" viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="14" fill="currentColor"/><path d="M20 18h6v28h-6zM32 28h5.6v3.2c1.4-2.4 3.6-3.6 6.4-3.6v5.8c-3.8 0-6.2 1.6-6.2 6V46H32z" fill="var(--bg)"/></svg>
+<div class="bar" aria-hidden="true"></div>
+<p class="word" role="status"><span class="zh">更新中</span><span class="en">Updating</span></p>
+</main>
+</body>
+</html>

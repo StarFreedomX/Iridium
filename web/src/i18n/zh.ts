@@ -44,6 +44,7 @@ export const zh = {
   "top.reload": "刷新",
   "top.reloadHint": "页面有新版本，点击刷新",
   "top.offlineShort": "断开",
+  "top.updating": "更新中",
   "top.more": "更多",
   "voice.join": "语音",
   "voice.in": "语音中",

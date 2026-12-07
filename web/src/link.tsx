@@ -3,7 +3,8 @@
 // 2026-11-08); on a phone, in the chat's top bar left of ⋯ (2026-11-06). The daemon serving a
 // newer build than the page's (and the page not loading it by itself yet), in its place ↻ 刷新,
 // which loads it (2026-11-08). In the desktop app, with its own update downloaded, in its place
-// 更新, which restarts the app on it (selfupdate.go, 2026-11-26).
+// 更新, which restarts the app on it (selfupdate.go, 2026-11-26). Down while the daemon starts
+// again after an update, 更新中 in place of 断开.
 import { CircleArrowUp, RotateCw } from "lucide-react";
 import { t } from "./i18n";
 import { ask, useApp } from "./irapp";
@@ -33,8 +34,10 @@ export function LinkDot({ className, side = "bottom" }: { className?: string; si
         </button>
       </Tip>
     );
-  const label = link.live === false ? t("top.offline") : link.rtt !== null ? t("top.online", { ms: link.rtt }) : t("top.connecting");
-  const tone = link.live === false ? "bg-err" : link.rtt === null ? "bg-ink-4" : link.rtt < 500 ? "bg-run" : link.rtt <= 2000 ? "bg-need" : "bg-err";
+  // Down while the daemon starts again (an update): 更新中, a grey dot, not 断开.
+  const updating = link.live === false && !!link.starting;
+  const label = updating ? t("top.updating") : link.live === false ? t("top.offline") : link.rtt !== null ? t("top.online", { ms: link.rtt }) : t("top.connecting");
+  const tone = updating ? "bg-ink-4" : link.live === false ? "bg-err" : link.rtt === null ? "bg-ink-4" : link.rtt < 500 ? "bg-run" : link.rtt <= 2000 ? "bg-need" : "bg-err";
   // Close after the name, little room (kumo, 2026-11-26): the number, its ms smaller in the same
   // colour on its baseline, then the dot (kumo, 2026-11-26: the dot behind), as big as ms's
   // letters (1ex of its size) and on the same baseline (otae, 2026-11-30).
@@ -42,7 +45,7 @@ export function LinkDot({ className, side = "bottom" }: { className?: string; si
     <Tip label={label} side={side} tap>
       <span className={cn("-ml-1 flex items-baseline gap-1 text-[length:calc(11px*var(--s))] leading-none text-ink-3 tabular-nums", className)} role="status" aria-label={label}>
         {link.live === false ? (
-          t("top.offlineShort")
+          updating ? t("top.updating") : t("top.offlineShort")
         ) : link.rtt !== null ? (
           <span className="flex items-baseline">
             {link.rtt}
