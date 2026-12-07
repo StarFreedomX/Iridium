@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/kumoSleeping/iridium/internal/ctx/assemble"
+	"html"
 	"io"
 	"os"
 	"path/filepath"
@@ -863,7 +864,34 @@ func oneLine(s string) string {
 	if strings.Contains(s, "](") {
 		s = irLink.ReplaceAllString(s, "$1")
 	}
+	if strings.Contains(s, "<at") {
+		s = atEl.ReplaceAllStringFunc(s, atWord)
+	}
 	return strings.TrimSpace(space.ReplaceAllString(s, " "))
+}
+
+// atEl is a Satori <at> element as an agent writes one in its words.
+var atEl = regexp.MustCompile(`<at(\s[^<>]*?)?\s*/>`)
+
+// atAttr is one of an element's attributes.
+var atAttr = regexp.MustCompile(`(\w+)="([^"]*)"`)
+
+// atWord is <at> el in a line as the words that call it (satori.AtWords, which this package is
+// under): "@name", "@全体成员", "@全体Agent"; one with no name, nothing.
+func atWord(el string) string {
+	attrs := map[string]string{}
+	for _, m := range atAttr.FindAllStringSubmatch(el, -1) {
+		attrs[m[1]] = html.UnescapeString(m[2])
+	}
+	switch {
+	case attrs["type"] == "all":
+		return "@全体成员"
+	case attrs["role"] == "agent":
+		return "@全体Agent"
+	case attrs["name"] != "":
+		return "@" + attrs["name"]
+	}
+	return ""
 }
 
 // irLink is a Markdown link (or picture) to one of Iridium's: its words in the first group.
