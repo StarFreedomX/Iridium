@@ -2,7 +2,7 @@
 
 给人看的每版改了什么（kumo，2026-12-07）。和 GitHub release 的说明（提交列表）不是一回事，那个暂时不动。
 
-- 每版一个文件 `changelog/<版本>.md`（`0.2.118.md`，不带 `v`），编进二进制，`GET /v1/internal/changelog` 给网页（新的在前），首页的“更新日志”读它。
+- 每版一个文件 `changelog/<版本>.md`（`0.2.119.md`，不带 `v`），编进二进制，`GET /v1/internal/changelog` 给网页（新的在前），首页的“更新日志”读它。
 - 文件只有两段 `## zh`、`## en`，每段是 `- ` 开头的条目，别的行不收：
 
   ```
@@ -16,6 +16,16 @@
   ```
 
 - 每条以类别开头，后面空一格：新增 / 改进 / 修复 / 移除（Added / Changed / Fixed / Removed）。类别后的字中文至多 30 字、英文至多 60 字符，不带句号。两种语言条数相同、类别逐条对应；每版至多 8 条。
-- 历史从 0.2.118 起，不补旧版。
-- 检查是 `go test ./changelog`：平时只查格式；发版时要发的那一版必须有文件，没有或格式不对测试不过。release.yml 由标签触发（`GITHUB_REF_TYPE=tag`，查那个标签）；`scripts/preflight.sh` 带 `IRIDIUM_RELEASE=next`（HEAD 上有标签查它，否则要有一个比最新标签新的文件）；也可以 `IRIDIUM_RELEASE=0.2.119 go test ./changelog` 单查一版。
+- 历史从 0.2.119 起（v0.2.118 之后的改动），不补旧版。
+- 检查是 `changelog.Parse`，测试和脚本共用：平时 `go test ./changelog` 只查格式；发版时要发的那一版必须有文件，没有或格式不对测试不过。release.yml 由标签触发（`GITHUB_REF_TYPE=tag`，查那个标签）；`scripts/preflight.sh` 带 `IRIDIUM_RELEASE=next`（HEAD 上有标签查它，否则查比最新标签新的文件，没有就是下一个补丁版）；`IRIDIUM_RELEASE=0.3.0` 指定一版。
 - 改了用户看得见的东西，就在下一版的文件里加一条；还没有文件就新建。
+
+## 发版时
+
+1. `scripts/changelog.sh draft`：要发的版本、规则、模板和上一版以来的提交（只打印，不写文件）。
+2. 按提交写 `changelog/<版本>.md`：用户看得见的变化，不是一条提交一条；版本内来回改的不写。
+3. `scripts/changelog.sh check`：所有文件的格式，和这一版有文件；错处逐行列出。preflight 先跑它。
+4. 提交，`scripts/preflight.sh`，打标签推送。
+
+- 失败的版本（发布前 CI 失败）修好后标签移到新提交（`git tag -f vX.Y.Z`），版本和文件不变；修复用户看得见就改这个文件。先移标签再跑 check / preflight，它们按 HEAD 上的标签查。
+- 只有内部改动的版本也要一条：`- 改进 内部修复与维护` / `- Changed Internal fixes and upkeep`。

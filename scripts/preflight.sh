@@ -31,14 +31,24 @@ fi
 src=$dir/src
 [ -d "$src/.git" ] || git clone -q --no-checkout "$repo" "$src"
 cd "$src"
-# Its tags too: the changelog test reads the latest (changelog/, IRIDIUM_RELEASE=next below).
-git fetch -q --tags "$repo" HEAD
+# Its tags too: the changelog check reads them (changelog/, IRIDIUM_RELEASE below); forced, so a
+# failed release's tag moved to a later commit (git tag -f) is seen there.
+git fetch -q -f --tags "$repo" HEAD
 git checkout -q -f --detach FETCH_HEAD
 # Everything not in HEAD goes, but web/node_modules (kept for npm ci below to skip).
 git clean -q -ffdx -e /web/node_modules/
 
 logs=$(mktemp -d)
 trap 'rm -rf "$logs"' EXIT
+# A release follows: the version it will be (HEAD's tag, else the next patch; IRIDIUM_RELEASE=0.3.0
+# names another) has its changelog, in form (docs/changelog.md). First: a second, the rest minutes.
+export IRIDIUM_RELEASE=${IRIDIUM_RELEASE:-next}
+GO="$GO" scripts/changelog.sh check >"$logs/changelog" 2>&1 || {
+	echo "preflight: changelog, as committed at HEAD:"
+	cat "$logs/changelog"
+	echo "preflight: scripts/changelog.sh draft (what to write), write it, scripts/changelog.sh check, commit it"
+	exit 1
+}
 lock=$(git hash-object web/package-lock.json)
 # Before the Go checks: ./... walks web/node_modules, and npm ci rewriting it meanwhile failed them
 # ("open web/node_modules/…: no such file", 2026-12-06).
@@ -57,8 +67,7 @@ GOOS=darwin GOARCH=arm64 "$GO" vet ./... >"$logs/vet-darwin" 2>&1 &
 vd=$!
 GOOS=windows GOARCH=amd64 "$GO" vet ./... >"$logs/vet-windows" 2>&1 &
 vw=$!
-# A release follows: the version it will be has its changelog (docs/changelog.md).
-IRIDIUM_RELEASE=next "$GO" test ./... >"$logs/test" 2>&1 &
+"$GO" test ./... >"$logs/test" 2>&1 &
 test=$!
 
 failed=0

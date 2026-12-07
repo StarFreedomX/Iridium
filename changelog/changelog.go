@@ -8,6 +8,7 @@ package changelog
 import (
 	"cmp"
 	"embed"
+	"errors"
 	"fmt"
 	"slices"
 	"strconv"
@@ -62,13 +63,17 @@ func All() ([]api.Release, error) {
 }
 
 // Parse reads version's file, holding it to its form: both parts, at most MaxEntries entries,
-// as many in each, the same kinds in the same order, each text short and with no full stop.
+// as many in each, the same kinds in the same order, each text short and with no full stop. Every
+// fault is told at once (errors.Join, one a line), each line's by its number.
 func Parse(version, text string) (api.Release, error) {
 	r := api.Release{Version: version}
+	var errs []error
+	bad := func(format string, a ...any) { errs = append(errs, fmt.Errorf(format, a...)) }
 	if _, ok := numbers(version); !ok {
-		return r, fmt.Errorf("%q is no version (0.2.118)", version)
+		bad("%q is no version (0.2.118)", version)
 	}
 	var part *[]api.Entry
+	junk := &[]api.Entry{}
 	seen := map[string]bool{}
 	for i, line := range strings.Split(strings.ReplaceAll(text, "\r\n", "\n"), "\n") {
 		line = strings.TrimSpace(line)
@@ -77,7 +82,9 @@ func Parse(version, text string) (api.Release, error) {
 		case strings.HasPrefix(line, "## "):
 			lang := strings.TrimSpace(line[3:])
 			if lang != "zh" && lang != "en" || seen[lang] {
-				return r, fmt.Errorf("line %d: %q: a part is ## zh or ## en, once each", i+1, line)
+				bad("line %d: %q: a part is ## zh or ## en, once each", i+1, line)
+				part = junk // its entries go unread, not each told
+				continue
 			}
 			seen[lang] = true
 			part = &r.Zh
@@ -86,31 +93,36 @@ func Parse(version, text string) (api.Release, error) {
 			}
 		case strings.HasPrefix(line, "- "):
 			if part == nil {
-				return r, fmt.Errorf("line %d: an entry before ## zh or ## en", i+1)
+				bad("line %d: an entry before ## zh or ## en", i+1)
+				continue
 			}
 			e, err := entry(strings.TrimSpace(line[2:]), part == &r.En)
 			if err != nil {
-				return r, fmt.Errorf("line %d: %w", i+1, err)
+				bad("line %d: %w", i+1, err)
+				continue
 			}
 			*part = append(*part, e)
 		default:
-			return r, fmt.Errorf("line %d: %q: only ## zh, ## en and entries (- 新增 …)", i+1, line)
+			bad("line %d: %q: only ## zh, ## en and entries (- 新增 …); no comments", i+1, line)
 		}
+	}
+	if len(errs) > 0 { // the counts below would be off by the lines not taken
+		return r, errors.Join(errs...)
 	}
 	switch {
 	case len(r.Zh) == 0 || len(r.En) == 0:
-		return r, fmt.Errorf("both ## zh and ## en, each with its entries")
+		bad("both ## zh and ## en, each with its entries (one at least)")
 	case len(r.Zh) != len(r.En):
-		return r, fmt.Errorf("%d entries in zh, %d in en: one of each for each change", len(r.Zh), len(r.En))
+		bad("%d entries in zh, %d in en: one of each for each change", len(r.Zh), len(r.En))
 	case len(r.Zh) > MaxEntries:
-		return r, fmt.Errorf("%d entries; at most %d", len(r.Zh), MaxEntries)
+		bad("%d entries; at most %d", len(r.Zh), MaxEntries)
 	}
-	for i := range r.Zh {
+	for i := range min(len(r.Zh), len(r.En)) {
 		if r.Zh[i].Kind != r.En[i].Kind {
-			return r, fmt.Errorf("entry %d: %s in zh, %s in en: the same change in the same place", i+1, r.Zh[i].Kind, r.En[i].Kind)
+			bad("entry %d: %s in zh, %s in en: the same change in the same place", i+1, r.Zh[i].Kind, r.En[i].Kind)
 		}
 	}
-	return r, nil
+	return r, errors.Join(errs...)
 }
 
 // entry is one line's entry (its "- " gone): its kind's word, a space, its text.
@@ -139,7 +151,7 @@ func entry(line string, en bool) (api.Entry, error) {
 	case text == "":
 		return api.Entry{}, fmt.Errorf("%q says nothing after its kind", line)
 	case utf8.RuneCountInString(text) > most:
-		return api.Entry{}, fmt.Errorf("%q: %d characters; at most %d", text, utf8.RuneCountInString(text), most)
+		return api.Entry{}, fmt.Errorf("%q: %d characters after the kind; at most %d", text, utf8.RuneCountInString(text), most)
 	case strings.HasSuffix(text, "。") || strings.HasSuffix(text, ".") || strings.HasSuffix(text, "．"):
 		return api.Entry{}, fmt.Errorf("%q ends with a full stop", text)
 	}
@@ -179,4 +191,52 @@ func Compare(a, b string) int {
 func Next(v string) string {
 	n, _ := numbers(v)
 	return fmt.Sprintf("%d.%d.%d", n[0], n[1], n[2]+1)
+}
+
+// Upcoming is the version a release from HEAD is (scripts/changelog.sh, the release test): the
+// tag at HEAD if it has one (a release tagged, or a failed one's tag moved here); else the newest
+// of have (the files' versions) past the newest tag under HEAD, as when a minor version is next
+// (0.3.0); else that tag's Next. atHead and merged are git's tags (git tag --points-at HEAD,
+// git tag --merged HEAD), "" when there is none.
+func Upcoming(atHead, merged, have []string) string {
+	for _, t := range atHead {
+		if _, ok := numbers(t); ok {
+			return strings.TrimPrefix(t, "v")
+		}
+	}
+	last := Previous(merged, "")
+	if last == "" {
+		return ""
+	}
+	var newest string
+	for _, v := range have {
+		if Compare(v, last) > 0 && (newest == "" || Compare(v, newest) > 0) {
+			newest = v
+		}
+	}
+	if newest != "" {
+		return newest
+	}
+	return Next(last)
+}
+
+// Previous is the newest of tags (v0.2.118) before version, "" for none; with version "", the
+// newest of all. Tags that are no version (v0.3.0-rc.1) are passed over.
+func Previous(tags []string, version string) string {
+	var prev string
+	for _, t := range tags {
+		if _, ok := numbers(t); !ok || version != "" && Compare(t, version) >= 0 {
+			continue
+		}
+		if prev == "" || Compare(t, prev) > 0 {
+			prev = t
+		}
+	}
+	return prev
+}
+
+// Valid says whether v is a version (0.2.118 or v0.2.118).
+func Valid(v string) bool {
+	_, ok := numbers(v)
+	return ok
 }

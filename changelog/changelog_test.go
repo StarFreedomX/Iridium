@@ -54,9 +54,9 @@ func TestForm(t *testing.T) {
 }
 
 // The version to be released has its changelog (kumo, 2026-12-07): in release.yml (a tag pushed,
-// GITHUB_REF_TYPE=tag) that tag's; under scripts/preflight.sh (IRIDIUM_RELEASE=next) the tag at
-// HEAD's, or with none there one after the latest tag; IRIDIUM_RELEASE=<version> that one. Day to
-// day (none of these) only the form is held to.
+// GITHUB_REF_TYPE=tag) that tag's; under scripts/preflight.sh (IRIDIUM_RELEASE=next) Upcoming's
+// (the tag at HEAD's, or with none there one after the latest tag); IRIDIUM_RELEASE=<version> that
+// one. Day to day (none of these) only the form is held to.
 func TestReleaseHasOne(t *testing.T) {
 	want := os.Getenv("IRIDIUM_RELEASE")
 	if want == "" && os.Getenv("GITHUB_REF_TYPE") == "tag" {
@@ -73,27 +73,66 @@ func TestReleaseHasOne(t *testing.T) {
 	for _, r := range all {
 		have = append(have, r.Version)
 	}
-	if want != "next" {
-		if !slices.Contains(have, strings.TrimPrefix(want, "v")) {
-			t.Fatalf("no changelog/%s.md for the release (docs/changelog.md)", strings.TrimPrefix(want, "v"))
+	if want == "next" {
+		git := func(args ...string) []string {
+			out, err := exec.Command("git", args...).Output()
+			if err != nil {
+				t.Fatalf("git %s: %v", strings.Join(args, " "), err)
+			}
+			return strings.Fields(string(out))
 		}
-		return
-	}
-	git := func(args ...string) string {
-		out, err := exec.Command("git", args...).Output()
-		if err != nil {
-			t.Fatalf("git %s: %v", strings.Join(args, " "), err)
+		want = Upcoming(git("tag", "--points-at", "HEAD", "v*"), git("tag", "--merged", "HEAD", "v*"), have)
+		if want == "" {
+			t.Skip("no tag v* under HEAD")
 		}
-		return strings.TrimSpace(string(out))
 	}
-	for _, tag := range strings.Fields(git("tag", "--points-at", "HEAD", "v*")) {
-		if !slices.Contains(have, strings.TrimPrefix(tag, "v")) {
-			t.Fatalf("HEAD is %s: no changelog/%s.md (docs/changelog.md)", tag, strings.TrimPrefix(tag, "v"))
+	want = strings.TrimPrefix(want, "v")
+	if !slices.Contains(have, want) {
+		t.Fatalf("no changelog/%s.md for the release: scripts/changelog.sh draft, then check (docs/changelog.md)", want)
+	}
+}
+
+// Every fault at once, each by its line.
+func TestFaults(t *testing.T) {
+	_, err := Parse("0.2.119", "## zh\n- 新增 一。\n- 增 二\n# note\n## en\n- Added One\n- Added Two\n")
+	if err == nil {
+		t.Fatal("taken")
+	}
+	for _, want := range []string{"line 2:", "line 3:", "line 4:"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("%q not told: %v", want, err)
 		}
-		return
 	}
-	last := git("describe", "--tags", "--abbrev=0", "--match", "v*")
-	if Compare(have[0], last) <= 0 {
-		t.Fatalf("the latest changelog is %s, the latest release %s: write changelog/%s.md for the next (docs/changelog.md)", have[0], last, Next(last))
+	_, err = Parse("0.2.119", "## zh\n- 新增 一\n- 修复 二\n## en\n- Fixed One\n- Added Two\n")
+	if err == nil || !strings.Contains(err.Error(), "entry 1:") || !strings.Contains(err.Error(), "entry 2:") {
+		t.Errorf("both kinds' faults: %v", err)
+	}
+}
+
+// Which version a release from HEAD is, and the one before.
+func TestUpcoming(t *testing.T) {
+	merged := []string{"v0.2.9", "v0.2.117", "v0.2.118", "v0.3.0-rc.1"}
+	for _, c := range []struct {
+		atHead, have []string
+		want         string
+	}{
+		{nil, []string{"0.2.118"}, "0.2.119"},                     // the next patch
+		{nil, []string{"0.2.118", "0.2.119"}, "0.2.119"},          // its file written
+		{nil, []string{"0.2.118", "0.3.0"}, "0.3.0"},              // a minor version, by hand
+		{[]string{"v0.2.118"}, []string{"0.2.118"}, "0.2.118"},    // tagged: a failed release's tag moved here
+		{[]string{"v0.3.0-rc.1"}, []string{"0.2.118"}, "0.2.119"}, // a tag that is no version
+	} {
+		if got := Upcoming(c.atHead, merged, c.have); got != c.want {
+			t.Errorf("%v %v: %s, want %s", c.atHead, c.have, got, c.want)
+		}
+	}
+	if got := Upcoming(nil, nil, []string{"0.2.118"}); got != "" {
+		t.Errorf("no tags: %s", got)
+	}
+	if got := Previous(merged, "0.2.118"); got != "v0.2.117" {
+		t.Errorf("before 0.2.118: %s", got)
+	}
+	if got := Previous(merged, "0.2.119"); got != "v0.2.118" {
+		t.Errorf("before 0.2.119: %s", got)
 	}
 }
