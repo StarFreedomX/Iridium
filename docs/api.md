@@ -502,6 +502,8 @@ agent 调 `ir invite`、`ir secret set` 时秘密不进它的对话：变成一�
 
 ## 更新
 
+`GET /v1/internal/changelog` → `Release[] {version, zh, en}`（新的在前，每条 `{kind, text}`，`kind` 是 `added`/`changed`/`fixed`/`removed`）：编进二进制的更新日志（`docs/changelog.md`）。
+
 | 请求 | 正文 → 回答 | 说明 |
 |---|---|---|
 | `GET /v1/internal/update` | → `UpdateState` | 现在的版本、最新版本和说明、`size`（下载多大）、`available`、`phase`（`idle`、`checking`、`downloading`（`got` 是下了多少）、`restarting`、`failed`）。携带状态 `update` 是同一份 |

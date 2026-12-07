@@ -31,7 +31,8 @@ fi
 src=$dir/src
 [ -d "$src/.git" ] || git clone -q --no-checkout "$repo" "$src"
 cd "$src"
-git fetch -q "$repo" HEAD
+# Its tags too: the changelog test reads the latest (changelog/, IRIDIUM_RELEASE=next below).
+git fetch -q --tags "$repo" HEAD
 git checkout -q -f --detach FETCH_HEAD
 # Everything not in HEAD goes, but web/node_modules (kept for npm ci below to skip).
 git clean -q -ffdx -e /web/node_modules/
@@ -56,7 +57,8 @@ GOOS=darwin GOARCH=arm64 "$GO" vet ./... >"$logs/vet-darwin" 2>&1 &
 vd=$!
 GOOS=windows GOARCH=amd64 "$GO" vet ./... >"$logs/vet-windows" 2>&1 &
 vw=$!
-"$GO" test ./... >"$logs/test" 2>&1 &
+# A release follows: the version it will be has its changelog (docs/changelog.md).
+IRIDIUM_RELEASE=next "$GO" test ./... >"$logs/test" 2>&1 &
 test=$!
 
 failed=0

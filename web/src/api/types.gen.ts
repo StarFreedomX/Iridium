@@ -1736,6 +1736,26 @@ export interface PublicAnswer {
 }
 
 //////////
+// source: changelog.go
+
+/**
+ * Release is one version's changelog (changelog/<version>.md, docs/changelog.md): what changed,
+ * in each language, one entry of each for each change, in the same order.
+ */
+export interface Release {
+  version: string;
+  zh: Entry[];
+  en: Entry[];
+}
+/**
+ * Entry is one change: Kind one of "added", "changed", "fixed", "removed"; Text what changed.
+ */
+export interface Entry {
+  kind: string;
+  text: string;
+}
+
+//////////
 // source: channels.go
 
 /**

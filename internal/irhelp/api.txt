@@ -260,6 +260,7 @@ POST internal/serverlinks {url, offered, groups?, name?, as?, token?} -> ServerL
 PATCH internal/serverlinks/{id} {groups?} -> ServerLink  what a link shares with B: groups, the folder groups whose channels B may list and read, read only (none: nothing); a person only
 POST internal/serverlinks/{id}/pair {as?} -> {ok}  ask B to pair again, one whose pairing ended (denied, expired, refused; refusal name_taken: as is another's there): a new code, by the name as if given; a person only
 DELETE internal/serverlinks/{id} - -> {ok}  stop and forget one, its TOKEN with it, and B's app here (B's link back ends) unless another link is B's; the channels it made here stay; a person only
+GET internal/changelog - -> Release[]  what each release changed, the latest first (docs/changelog.md)  view=version
 GET internal/update - -> UpdateState  versions and update progress  view=current,latest,available,phase,error
 POST internal/update/check - -> UpdateState  check for a release now (downloads nothing); person only
 POST internal/update {force?} -> UpdateState  install the update and restart; person only
