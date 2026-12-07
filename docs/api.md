@@ -152,7 +152,7 @@ Iridium 自己的接口都在 `/v1/internal/` 下：Satori 规范的 internal �
 | 请求 | 正文 → 回答 | 说明 |
 |---|---|---|
 | `POST /v1/internal/sessions/{id}/attach` | `{path}` → `FileRef` | 把本机文件当这个会话的附件（`ir api message.create -a`），不复制 |
-| `POST /v1/internal/links` | `{path}` → `FileLink` | 给本机文件一个文件链接（`ir attach`），见“文件链接” |
+| `POST /v1/internal/links` | `{path}` → `FileLink` | 给文件一个文件链接（`ir attach`），见“文件链接”；`path` 是位置（`名字:路径`，不带前缀是调用者会话所在的电脑）；HTTP 上只给别的电脑上 agent 的 `ir`（会话 TOKEN）和别的 Iridium 转来的 agent（`{ref}`，`docs/link.md`“文件链接”） |
 | `GET /v1/internal/files?path=<位置>` | → `DirListing` | 列一层；`path` 是 `名字:路径`（电脑上的路径是它自己的写法，空是家目录） |
 | `POST /v1/internal/files/copy` | `{from 或 sources, to}` → NDJSON | 拷文件或文件夹（`ir cp`），两边都是位置（`名字:路径`，不带前缀是调用者自己的位置）。文件夹在那边一层层列出、这边逐个建目录写文件，链接不拷，目标已有东西 409，不覆盖；`sources` 是几个，一起放进 `to` 这个文件夹（没有就建），重名 409；最后一行带 `files`（几个文件）、`skipped`（略过的链接等）（kumo，2026-12-07）。单个文件：每 250ms 一行 `CopyProgress`，最后一行带 `path`、`sha256` 或 `error`。由 Iridium 拷，`ir` 断了也接着拷；同样的请求再来就接上。一边在别的电脑时：不接续；写到那边的分块写进目标旁的分片，完了核对 sha256 再放到目标（不覆盖），中途断了不留任何文件在目标名下（执行端 `fs.write.part`）；没有这个能力的旧执行端仍限 4MB（413）；目标已有文件 409 |
 | `POST /v1/internal/cli` | `CLIRun{args, cwd}` → NDJSON `CLIOutput` | 执行端上的会话里 agent 的 `ir`（只认会话 TOKEN，见 `docs/exec.md`“远端的 ir”）：这边照常跑这条 `ir`，算那台机器的 Bot、代表这个会话；输出按行流回（`out`、`err`），最后一行 `exit` |
@@ -160,7 +160,7 @@ Iridium 自己的接口都在 `/v1/internal/` 下：Satori 规范的 internal �
 规则：
 
 - **引用**：`ref` 只对这个会话有效，同一路径每次一样（状态目录 `files.key` 做的 HMAC），看不出路径。只有会话记录里出现过的路径、它的上传和附件才有引用；服务器取不到就从上次读到的地方往后读记录。
-- **文件链接**：`ir attach <路径>` 给文件一个 id（10 位小写 base32，状态目录 `files.key` 对会话、路径、大小、修改时间做的 HMAC），打印 `![名字](ir:id)`（图片、音视频）或 `[名字](ir:id)`（其余）；回复把它写在正文里该放的位置。64MB 以内复制到状态目录 `links/<id>/<名字>`（原文件改了、删了照样显示）；更大的不复制，原文件变了就不再给（410）。记录在 `links/<id>.json`，同一会话同一文件没变时给同一个 id，重启后也一样，不再复制。id 不认会话：`/v1/internal/sessions/<任一会话>/files/<id>` 都能取，知道 id 才取得到。路径照样过 `pathsafe`。`Block.files` 里它的 `ref` 是 id、`path` 是 `ir:<id>`；网页在链接处显示（图片缩略图、音视频播放、其余卡片或行内下载），取不到的划掉，标“文件不可用”。只认 agent 的话，围栏代码块里的不算。执行端上的会话没有 `ir attach`。
+- **文件链接**：`ir attach <路径>` 给文件一个 id（10 位小写 base32，状态目录 `files.key` 对会话、路径、大小、修改时间做的 HMAC），打印 `![名字](ir:id)`（图片、音视频）或 `[名字](ir:id)`（其余）；回复把它写在正文里该放的位置。64MB 以内复制到状态目录 `links/<id>/<名字>`（原文件改了、删了照样显示）；更大的不复制，原文件变了就不再给（410）。记录在 `links/<id>.json`，同一会话同一文件没变时给同一个 id，重启后也一样，不再复制。id 不认会话：`/v1/internal/sessions/<任一会话>/files/<id>` 都能取，知道 id 才取得到。路径照样过 `pathsafe`。`Block.files` 里它的 `ref` 是 id、`path` 是 `ir:<id>`；网页在链接处显示（图片缩略图、音视频播放、其余卡片或行内下载），取不到的划掉，标“文件不可用”。只认 agent 的话，围栏代码块里的不算。别的电脑上的文件（`名字:路径`，或会话在那台电脑上时不带前缀的路径）经执行端读来复制一份（最多 64MB，更大的 413），之后那边改了、删了照样显示；不在、读不了在建链接时就报错（422 等），不等到显示时。别的 Iridium 跑的 agent 见 `docs/link.md`“文件链接”。
 - **交互图**：`.html`、`.htm` 用 `[说明](ir:id)` 打开预览，用 `![说明](ir:id)` 在消息内显示。预览最多 8 MB，网页在隔离框内运行，下载仍取原文件。Codex 官方图表运行库按原文件指定的版本加载。本机 Codex 消息的 `visualize` 引用只接受该线程自己的 `visualizations` 导出文件，读时换成 `![说明](ir:id)`：第一次读到时照文件链接复制一份，`links/visualizations/` 记着会话、路径最后一份；原文件删了给这一份。给不出的是划掉的“文件不可用”，引用的原文和路径不显示。
 - **认文件**（`Block.files`）：只认单独一行的 `` [文件] `路径` ``（绝对路径或 `~/`），你的话里另认 `` [附件] `路径` ``；`Write` 调用的 `file_path` 只给引用、不显示。行内的路径、链接、`![]()`、围栏代码块里的都不算。只认存在的普通文件。
 - **类型**：先看扩展名，没有再嗅前 512 字节。图片、音视频、PDF、纯文本内联显示，其余下载。所有文件都带 `Content-Security-Policy: …; sandbox` 和 `nosniff`（别的 Iridium 给的文件也一样，类型在这里按名字和前 512 字节定，不用对方说的），SVG 里的脚本不会跑；HTML 的脚本只在交互图预览（`?preview=html`）里跑：`sandbox allow-scripts`，独立的源，取不到 Iridium 的页面、Cookie 和接口，只能连 Codex 图表运行库。

@@ -52,7 +52,7 @@ type Msg struct {
 type Hello struct {
 	Methods []string `json:"methods"`
 	Version string   `json:"version,omitempty"`
-	// Takes (B's): what B takes of A beyond the calls: TakesIr.
+	// Takes (B's): what B takes of A beyond the calls: TakesIr, TakesLinks.
 	Takes []string `json:"takes,omitempty"`
 	// Gives (A's): what A sends B beyond the calls, where B takes it: TakesIr (an agent's ir in a
 	// turn B called goes to B). One before 0.2.111 says none.
@@ -62,6 +62,11 @@ type Hello struct {
 // TakesIr: B takes the ir of an agent A runs for it in a turn B called (route.Call.Ir), sent
 // on by A with A's TOKEN for B and the session B's (docs/route.md "接缝").
 const TakesIr = "ir"
+
+// TakesLinks: B makes the file links of an agent A runs for it in a turn B called (POST
+// internal/links with the ref of A's link), reading the file from A by File: the channel's
+// Iridium resolves them (docs/link.md "文件链接").
+const TakesLinks = "links"
 
 // Err is a call's error, by kind, that B makes its own of again (the same status on its pages as
 // for a session of its own).

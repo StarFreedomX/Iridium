@@ -2,12 +2,16 @@ package server
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"io"
 	"net/http"
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/kumoSleeping/iridium/internal/api"
@@ -70,6 +74,9 @@ func (s *Server) fileRoutes(mux *http.ServeMux, local bool) {
 		// ir cp of an agent at another computer (kumo, 2026-12-03): as its ir sh host reaches the
 		// host's files already, one not a guest; no one else on HTTP.
 		mux.HandleFunc("POST /v1/internal/files/copy", s.farAgentOnly(s.nonGuestOnly(s.copyFile)))
+		// An agent's ir at another computer (its session's TOKEN), or one another Iridium runs
+		// for this one, sent on from there: its file links are made here, where its channels are.
+		mux.HandleFunc("POST /v1/internal/links", s.agentIrOnly(s.linkPath))
 		mux.HandleFunc("GET /v1/internal/web/files", s.panelOnly(s.browseFiles))
 		mux.HandleFunc("GET /v1/internal/web/files/content", s.panelOnly(s.browseFile))
 	}
@@ -90,6 +97,12 @@ func (s *Server) farFile(w http.ResponseWriter, r *http.Request, info bool) bool
 	id, ref := r.PathValue("id"), r.PathValue("ref")
 	if s.far.Far(id) == "" {
 		return false
+	}
+	// A link made here (linkFar) is served here, whatever session's.
+	if files.IsLink(ref) {
+		if _, err := s.files.Linked(ref); err == nil {
+			return false
+		}
 	}
 	f, b, err := s.ss.File(r.Context(), id, ref)
 	if err != nil {
@@ -249,18 +262,130 @@ func (s *Server) attachPath(w http.ResponseWriter, r *http.Request) {
 	reply(w, http.StatusOK, info)
 }
 
-// linkPath gives a local file a link (ir attach), in the session ir runs in if it runs in one.
+// linkPath gives a file a link (POST internal/links), in the session ir runs in if it runs in
+// one: path a place as files/copy takes it (places.go), a bare one at the computer the caller's
+// session runs at; a file at another computer is copied here (files.LinkFrom). An agent another
+// Iridium runs for this one gives ref, its link there, sent on from there (linkThere, linkFar).
+// What is not there or not read is told now, not as a picture that never shows.
 func (s *Server) linkPath(w http.ResponseWriter, r *http.Request) {
 	var req api.AttachPath
 	if !readJSON(w, r, &req) {
 		return
 	}
-	p, err := s.hostPath(callerOf(r), req.Path)
-	if err != nil {
-		s.error(w, err)
+	c := callerOf(r)
+	if req.Ref != "" || (!c.socket && s.farRuns(c.session)) {
+		s.linkFar(w, r, c, req.Ref)
 		return
 	}
-	l, err := s.files.Link(r.Header.Get(HeaderSession), p)
+	l, err := s.linkPlace(r.Context(), c, req.Path)
+	if err != nil {
+		s.linkFault(w, err)
+		return
+	}
+	if s.linkThere(w, r, c, l) {
+		return
+	}
+	reply(w, http.StatusOK, l)
+}
+
+// farRuns: session id is one another Iridium runs for this one.
+func (s *Server) farRuns(id string) bool {
+	return id != "" && s.far != nil && s.far.Far(id) != ""
+}
+
+// linkPlace links the file at place p (名字:路径, a bare path at c's own place: placeOf) for c:
+// here, or read from the computer it is at.
+func (s *Server) linkPlace(ctx context.Context, c caller, p string) (api.FileLink, error) {
+	computer, path, err := s.placeOf(c, p)
+	if err != nil {
+		return api.FileLink{}, err
+	}
+	if computer == "" {
+		hp, err := s.hostPath(c, path)
+		if err != nil {
+			return api.FileLink{}, err
+		}
+		return s.files.Link(c.session, hp)
+	}
+	// Its own place it uses already (where does the same).
+	if computer != s.ownPlace(c) {
+		if err := s.usesComputer(c, computer); err != nil {
+			return api.FileLink{}, err
+		}
+	}
+	fold, err := s.folder(ctx, computer)
+	if err != nil {
+		return api.FileLink{}, err
+	}
+	at, err := s.pathAt(c, fold, path)
+	if err != nil {
+		return api.FileLink{}, err
+	}
+	st, err := fold.Stat(ctx, at)
+	if err == nil && st.Type != "file" {
+		err = fmt.Errorf("%w: %s", files.ErrNotFile, at)
+	}
+	if err != nil {
+		return api.FileLink{}, err
+	}
+	f, err := fold.Open(ctx, at)
+	if err != nil {
+		return api.FileLink{}, err
+	}
+	defer f.Close()
+	return s.files.LinkFrom(c.session, computer+":"+at, st.Name, st.Size, time.UnixMilli(st.Mtime), f)
+}
+
+// linkFault answers linkPlace's error: a place's as placeError, a computer's or a file's as
+// folderError.
+func (s *Server) linkFault(w http.ResponseWriter, err error) {
+	switch {
+	case placeError(w, err):
+	case errors.Is(err, errNoExecutors):
+		refuse(w, http.StatusUnprocessableEntity, "not_here", err.Error())
+	default:
+		s.folderError(w, err)
+	}
+}
+
+// linkThere: in a turn another Iridium (B) called (agentir.go), link l, made here, is made at B,
+// where the channel shows it: B reads it from here by File (sessions.TakesLinks) and B's answer
+// (its link) is the caller's. False: none such, or B takes none (before this): l is the answer.
+func (s *Server) linkThere(w http.ResponseWriter, r *http.Request, c caller, l api.FileLink) bool {
+	if c.session == "" || s.ir == nil {
+		return false
+	}
+	call, ok := s.route.WorkChannel(c.session)
+	if !ok || call.Ir == "" || !s.ir.Takes(call.Ir, sessions.TakesLinks) {
+		return false
+	}
+	body, _ := json.Marshal(api.AttachPath{Ref: strings.TrimPrefix(l.Link, "ir:")})
+	r2 := r.Clone(r.Context())
+	r2.Body, r2.ContentLength = io.NopCloser(bytes.NewReader(body)), int64(len(body))
+	r2.Header.Set("Content-Type", "application/json")
+	return s.ir.Serve(w, r2, call.Ir, c.session)
+}
+
+// linkFar: the agent of a session another Iridium (A) runs for this one, its ir sent on from A
+// (linkThere): the file of A's link ref, read from A (sessions.File, at most sessions.MaxFile),
+// given a link here, where its channels are.
+func (s *Server) linkFar(w http.ResponseWriter, r *http.Request, c caller, ref string) {
+	if !s.farRuns(c.session) || !c.byAgent() {
+		fail(w, http.StatusBadRequest, "ref: for an agent another Iridium runs, sent on from there")
+		return
+	}
+	if !files.IsLink(ref) {
+		fail(w, http.StatusBadRequest, "ref: a file link of the Iridium that runs this session; a path there is linked by its own ir")
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Minute)
+	defer cancel()
+	f, b, err := s.ss.File(ctx, c.session, ref)
+	if err != nil {
+		s.fileError(w, err)
+		return
+	}
+	l, err := s.files.LinkFrom(c.session, s.far.Far(c.session)+":ir:"+ref, f.Name, int64(len(b)), time.UnixMilli(f.Mtime), bytes.NewReader(b))
 	if err != nil {
 		s.fileError(w, err)
 		return
@@ -372,6 +497,18 @@ func (s *Server) fileError(w http.ResponseWriter, err error) {
 		fail(w, http.StatusBadRequest, err.Error())
 	default:
 		s.error(w, err)
+	}
+}
+
+// agentIrOnly lets h through for an agent's ir on HTTP alone: at another computer (its session's
+// TOKEN), or sent on by the Iridium that runs it (linkAgent).
+func (s *Server) agentIrOnly(h http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if c := callerOf(r); c.session == "" || !c.byAgent() || (c.far == "" && !s.farRuns(c.session)) {
+			refuse(w, http.StatusForbidden, "no_permission", "internal/links: ir on the host, or an agent's ir at another computer or Iridium")
+			return
+		}
+		h(w, r)
 	}
 }
 

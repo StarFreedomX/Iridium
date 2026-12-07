@@ -121,3 +121,29 @@ func TestLinksAndDropLinks(t *testing.T) {
 		t.Errorf("drop:\n got %q\nwant %q", got, want)
 	}
 }
+
+// A link of a file elsewhere (LinkFrom): copied whole, the same again while it is the same; not
+// one of fewer bytes than it said, nor one past linkCopyMax.
+func TestLinkFrom(t *testing.T) {
+	r := newRig(t)
+	at := time.UnixMilli(1_700_000_000_000)
+	l, err := r.s.LinkFrom("s1", "pc:/home/k/plot.png", "plot.png", 5, at, strings.NewReader("12345"))
+	if err != nil || !strings.HasPrefix(l.Markdown, "![plot.png](ir:") || l.File.Size != 5 {
+		t.Fatalf("link: %+v %v", l, err)
+	}
+	again, err := r.s.LinkFrom("s1", "pc:/home/k/plot.png", "plot.png", 5, at, strings.NewReader("other"))
+	if err != nil || again.Link != l.Link {
+		t.Fatalf("again: %+v %v", again, err)
+	}
+	if p, err := r.s.Linked(strings.TrimPrefix(l.Link, "ir:")); err != nil {
+		t.Fatal(err)
+	} else if b, _ := os.ReadFile(p); string(b) != "12345" {
+		t.Fatalf("given: %q", b)
+	}
+	if _, err := r.s.LinkFrom("s1", "pc:/home/k/short.png", "short.png", 9, at, strings.NewReader("123")); !errors.Is(err, ErrChanged) {
+		t.Fatalf("short: %v", err)
+	}
+	if _, err := r.s.LinkFrom("s1", "pc:/big", "big.bin", linkCopyMax+1, at, strings.NewReader("")); !errors.Is(err, ErrTooLarge) {
+		t.Fatalf("too large: %v", err)
+	}
+}
