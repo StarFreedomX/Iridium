@@ -77,6 +77,7 @@ within the release are not told. The form (docs/changelog.md; the tests refuse a
 - kinds: 新增 改进 修复 移除 in zh, Added Changed Fixed Removed in en
 - text after the kind: zh at most %d characters, en at most %d, no full stop
 - the same count in both parts, the same change (and kind) in the same place; 1 to %d entries
+- each kind's entries together, in the order 新增 改进 修复 移除 (Added Changed Fixed Removed)
 - written register as the UI (AGENTS.md, UI copy): a feature or a state, short, never chatty
 - only internal changes: one entry, "- 改进 内部修复与维护" / "- Changed Internal fixes and upkeep"
 Then: scripts/changelog.sh check

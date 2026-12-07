@@ -63,7 +63,8 @@ func All() ([]api.Release, error) {
 }
 
 // Parse reads version's file, holding it to its form: both parts, at most MaxEntries entries,
-// as many in each, the same kinds in the same order, each text short and with no full stop. Every
+// as many in each, the same kinds in the same order, a kind's entries together in Kinds' order
+// (新增, 改进, 修复, 移除; kumo, 2026-12-08), each text short and with no full stop. Every
 // fault is told at once (errors.Join, one a line), each line's by its number.
 func Parse(version, text string) (api.Release, error) {
 	r := api.Release{Version: version}
@@ -101,6 +102,11 @@ func Parse(version, text string) (api.Release, error) {
 				bad("line %d: %w", i+1, err)
 				continue
 			}
+			if n := len(*part); n > 0 && rank(e.Kind) < rank((*part)[n-1].Kind) {
+				en := part == &r.En
+				bad("line %d: %s after %s: each kind's entries together, in the order %s", i+1,
+					word(e.Kind, en), word((*part)[n-1].Kind, en), order(en))
+			}
 			*part = append(*part, e)
 		default:
 			bad("line %d: %q: only ## zh, ## en and entries (- 新增 …); no comments", i+1, line)
@@ -123,6 +129,29 @@ func Parse(version, text string) (api.Release, error) {
 		}
 	}
 	return r, errors.Join(errs...)
+}
+
+// rank is kind's place in Kinds.
+func rank(kind string) int {
+	return slices.IndexFunc(Kinds, func(k struct{ Kind, Zh, En string }) bool { return k.Kind == kind })
+}
+
+// word is kind's word, in en or zh.
+func word(kind string, en bool) string {
+	k := Kinds[rank(kind)]
+	if en {
+		return k.En
+	}
+	return k.Zh
+}
+
+// order is the kinds' words in their order: "新增, 改进, 修复, 移除".
+func order(en bool) string {
+	var w []string
+	for _, k := range Kinds {
+		w = append(w, word(k.Kind, en))
+	}
+	return strings.Join(w, ", ")
 }
 
 // entry is one line's entry (its "- " gone): its kind's word, a space, its text.

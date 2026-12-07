@@ -15,7 +15,7 @@
   - Added Pick role cards in an empty channel, invited as you send
   ```
 
-- 每条以类别开头，后面空一格：新增 / 改进 / 修复 / 移除（Added / Changed / Fixed / Removed）。类别后的字中文至多 30 字、英文至多 60 字符，不带句号。两种语言条数相同、类别逐条对应；每版至多 8 条。
+- 每条以类别开头，后面空一格：新增 / 改进 / 修复 / 移除（Added / Changed / Fixed / Removed）。类别后的字中文至多 30 字、英文至多 60 字符，不带句号。两种语言条数相同、类别逐条对应；同类的条目挨在一起，按新增、改进、修复、移除排（kumo，2026-12-08）；每版至多 8 条。
 - 历史从 0.2.119 起（v0.2.118 之后的改动），不补旧版。
 - 检查是 `changelog.Parse`，测试和脚本共用：平时 `go test ./changelog` 只查格式；发版时要发的那一版必须有文件，没有或格式不对测试不过。release.yml 由标签触发（`GITHUB_REF_TYPE=tag`，查那个标签）；`scripts/preflight.sh` 带 `IRIDIUM_RELEASE=next`（HEAD 上有标签查它，否则查比最新标签新的文件，没有就是下一个补丁版）；`IRIDIUM_RELEASE=0.3.0` 指定一版。
 - 改了用户看得见的东西，就在下一版的文件里加一条；还没有文件就新建。

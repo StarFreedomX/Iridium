@@ -103,9 +103,29 @@ func TestFaults(t *testing.T) {
 			t.Errorf("%q not told: %v", want, err)
 		}
 	}
-	_, err = Parse("0.2.119", "## zh\n- 新增 一\n- 修复 二\n## en\n- Fixed One\n- Added Two\n")
+	_, err = Parse("0.2.119", "## zh\n- 新增 一\n- 修复 二\n## en\n- Changed One\n- Removed Two\n")
 	if err == nil || !strings.Contains(err.Error(), "entry 1:") || !strings.Contains(err.Error(), "entry 2:") {
 		t.Errorf("both kinds' faults: %v", err)
+	}
+}
+
+// A kind's entries together, 新增 改进 修复 移除 in turn (kumo, 2026-12-08).
+func TestKindOrder(t *testing.T) {
+	ok := "## zh\n- 新增 一\n- 新增 二\n- 修复 三\n- 移除 四\n## en\n- Added One\n- Added Two\n- Fixed Three\n- Removed Four\n"
+	if _, err := Parse("0.2.119", ok); err != nil {
+		t.Fatal(err)
+	}
+	_, err := Parse("0.2.119", "## zh\n- 新增 一\n- 修复 二\n- 改进 三\n## en\n- Added One\n- Fixed Two\n- Changed Three\n")
+	if err == nil {
+		t.Fatal("改进 after 修复: taken")
+	}
+	for _, want := range []string{"line 4: 改进 after 修复", "line 8: Changed after Fixed"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("%q not told: %v", want, err)
+		}
+	}
+	if _, err := Parse("0.2.119", "## zh\n- 新增 一\n- 修复 二\n- 新增 三\n## en\n- Added One\n- Fixed Two\n- Added Three\n"); err == nil {
+		t.Error("新增 apart: taken")
 	}
 }
 
