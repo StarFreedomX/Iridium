@@ -21,17 +21,25 @@ type irAt interface {
 	// Serve serves r at Iridium ir (a link's ID here) as the agent of session (its ID here).
 	// False: that Iridium takes none (before 0.2.111, or not linked now); nothing written.
 	Serve(w http.ResponseWriter, r *http.Request, ir, session string) bool
+	// Takes: Iridium ir takes what (sessions.TakesIr, TakesLinks), as its hello said.
+	Takes(ir, what string) bool
 }
 
 // linkIr is irAt over the links: B's answer, sent on with this Iridium's TOKEN for B.
 type linkIr struct {
 	s *Server
-	// takes: by link ID, B takes its agents' ir (its hello, linkPeer.Greeted).
+	// takes: by link ID, what B takes of this Iridium ([]string; its hello, linkPeer.Greeted).
 	takes *sync.Map
 }
 
+func (x linkIr) Takes(ir, what string) bool {
+	t, _ := x.takes.Load(ir)
+	l, _ := t.([]string)
+	return slices.Contains(l, what)
+}
+
 func (x linkIr) Serve(w http.ResponseWriter, r *http.Request, ir, id string) bool {
-	if t, _ := x.takes.Load(ir); t != true || x.s.links == nil {
+	if !x.Takes(ir, sessions.TakesIr) || x.s.links == nil {
 		return false
 	}
 	// B's ID for it: "<whose>/<B's ID>" (session.DrivenKey).
@@ -45,7 +53,7 @@ func (x linkIr) Serve(w http.ResponseWriter, r *http.Request, ir, id string) boo
 // Greeted: B's hello, what it takes of this Iridium (sessions.Peer).
 func (p linkPeer) Greeted(h sessions.Hello) {
 	if x, ok := p.s.ir.(linkIr); ok {
-		x.takes.Store(p.l.ID, slices.Contains(h.Takes, sessions.TakesIr))
+		x.takes.Store(p.l.ID, slices.Clone(h.Takes))
 	}
 }
 

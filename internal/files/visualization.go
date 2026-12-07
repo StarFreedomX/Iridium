@@ -176,7 +176,7 @@ func openVisualization(root, rel string) (*os.File, os.FileInfo, error) {
 // snapshot is the link of the file at path as info has it, read from f: the one taken already, or
 // taken now, under no lock; only those who want the same snapshot wait for it.
 func (s *Service) snapshot(session, path string, info os.FileInfo, f io.Reader) (link, error) {
-	if l, ok := s.sameLink(session, path, info); ok {
+	if l, ok := s.sameLink(session, path, info.Size(), info.ModTime().UnixNano()); ok {
 		return l, nil
 	}
 	id := s.linkIDOf(session, path, info.Size(), info.ModTime().UnixNano())
@@ -189,7 +189,7 @@ func (s *Service) snapshot(session, path string, info os.FileInfo, f io.Reader) 
 	j := &snapshotJob{done: make(chan struct{})}
 	s.snapshots[id] = j
 	s.mu.Unlock()
-	j.l, j.err = s.newLink(session, path, info, io.LimitReader(f, info.Size()))
+	j.l, j.err = s.newLink(session, path, filepath.Base(path), info.Size(), info.ModTime().UnixNano(), io.LimitReader(f, info.Size()))
 	if j.err == nil {
 		j.err = s.keepVisualization(session, path, j.l.ID)
 	}

@@ -335,7 +335,7 @@ func (b satoriBackend) Post(ctx context.Context, c satori.Caller, id, text strin
 	s, cl := b.s, callerAs(c)
 	// Files by their path here: ir on the socket only, as POST …/attach is.
 	if len(o.Paths) > 0 && !cl.socket {
-		return satori.SendResult{}, fmt.Errorf("%w: _data.paths is for ir on the host's socket", session.ErrBadRequest)
+		return satori.SendResult{}, fmt.Errorf("%w: _data.paths is for ir on the host's socket; a file elsewhere: POST internal/links path=<path>, then ![caption](ir:<id>) in the words", session.ErrBadRequest)
 	}
 	for _, p := range o.Paths {
 		p, err := s.hostPath(cl, p)

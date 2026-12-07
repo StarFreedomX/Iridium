@@ -30,8 +30,8 @@ func (s *Server) wireSessions() {
 	s.far = sessions.NewRouter(local)
 	s.far.OnRemote = func(rm *sessions.Remote) {
 		rm.Here = s.farHere
-		rm.Caller = s.farCaller // usagewho.go
-		rm.Takes = []string{sessions.TakesIr} // withAgent, linkAgent
+		rm.Caller = s.farCaller                                    // usagewho.go
+		rm.Takes = []string{sessions.TakesIr, sessions.TakesLinks} // withAgent, linkAgent; linkThere
 		rm.OnConnect = func() { s.openPending(rm) }
 		rm.OnState = func(key string, v json.RawMessage) {
 			s.hub.Set(key, v)

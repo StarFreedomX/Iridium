@@ -113,9 +113,30 @@ func (s *Service) Link(session, path string) (api.FileLink, error) {
 	if !st.Mode().IsRegular() {
 		return api.FileLink{}, ErrNotFile
 	}
-	l, ok := s.sameLink(session, path, st)
+	l, ok := s.sameLink(session, path, st.Size(), st.ModTime().UnixNano())
 	if !ok {
-		if l, err = s.newLink(session, path, st, nil); err != nil {
+		if l, err = s.newLink(session, path, filepath.Base(path), st.Size(), st.ModTime().UnixNano(), nil); err != nil {
+			return api.FileLink{}, err
+		}
+	}
+	return s.linkInfo(l)
+}
+
+// LinkFrom gives a file not on this computer a link, attached in session: at origin (a place,
+// "<computer>:<path>", or another Iridium's link), named name, of size and mtime, its bytes read
+// from src. It is copied whole (at most linkCopyMax): nothing here reads origin again.
+func (s *Service) LinkFrom(session, origin, name string, size int64, mtime time.Time, src io.Reader) (api.FileLink, error) {
+	name = filepath.Base(filepath.Clean("/" + strings.ReplaceAll(name, `\`, "/")))
+	if origin == "" || name == "/" || name == "." || size < 0 {
+		return api.FileLink{}, fmt.Errorf("%w: a file's place, name and size", ErrBad)
+	}
+	if size > linkCopyMax {
+		return api.FileLink{}, fmt.Errorf("%w: %s is %d MB, a link from another computer at most %d MB", ErrTooLarge, name, size>>20, linkCopyMax>>20)
+	}
+	l, ok := s.sameLink(session, origin, size, mtime.UnixNano())
+	if !ok {
+		var err error
+		if l, err = s.newLink(session, origin, name, size, mtime.UnixNano(), src); err != nil {
 			return api.FileLink{}, err
 		}
 	}
@@ -129,9 +150,9 @@ func (s *Service) linkIDOf(session, path string, size, mtime int64) string {
 	return refEncoding.EncodeToString(m.Sum(nil))[:10]
 }
 
-// sameLink is the link session already gave the file at path, as it is now: its record on disk.
-func (s *Service) sameLink(session, path string, st os.FileInfo) (link, bool) {
-	size, mtime := st.Size(), st.ModTime().UnixNano()
+// sameLink is the link session already gave the file at path, as it is now (size, mtime in ns):
+// its record on disk.
+func (s *Service) sameLink(session, path string, size, mtime int64) (link, bool) {
 	l, err := s.linkOf(s.linkIDOf(session, path, size, mtime))
 	if err != nil || l.Session != session || l.Path != path || l.Size != size || l.Mtime != mtime {
 		return link{}, false
@@ -142,15 +163,18 @@ func (s *Service) sameLink(session, path string, st os.FileInfo) (link, bool) {
 	return l, true
 }
 
-func (s *Service) newLink(session, path string, st os.FileInfo, src io.Reader) (link, error) {
+// newLink makes the link of the file at path (here, or a place elsewhere when src is given: then
+// copied whatever its size, src's bytes being size).
+func (s *Service) newLink(session, path, name string, size, mtime int64, src io.Reader) (link, error) {
 	l := link{
-		ID: s.linkIDOf(session, path, st.Size(), st.ModTime().UnixNano()), Session: session, Path: path,
-		Name: filepath.Base(path), Size: st.Size(), Mtime: st.ModTime().UnixNano(), At: time.Now().UnixMilli(),
+		ID: s.linkIDOf(session, path, size, mtime), Session: session, Path: path,
+		Name: name, Size: size, Mtime: mtime, At: time.Now().UnixMilli(),
 	}
 	if err := os.MkdirAll(s.linkDir(), 0o700); err != nil {
 		return link{}, err
 	}
-	if st.Size() <= linkCopyMax {
+	far := src != nil
+	if size <= linkCopyMax || far {
 		if src == nil {
 			f, err := os.Open(path)
 			if err != nil {
@@ -160,6 +184,13 @@ func (s *Service) newLink(session, path string, st os.FileInfo, src io.Reader) (
 			src = f
 		}
 		sum, err := s.copyLink(l, src)
+		if err == nil && far {
+			// Elsewhere, the bytes given are the file's whole: one shorter or longer is not it.
+			if st, serr := os.Stat(filepath.Join(s.linkDir(), l.ID, l.Name)); serr != nil || st.Size() != size {
+				os.RemoveAll(filepath.Join(s.linkDir(), l.ID))
+				err = fmt.Errorf("%w: %s: %d bytes read of %d", ErrChanged, name, statSize(st), size)
+			}
+		}
 		if err != nil {
 			return link{}, err
 		}
@@ -333,4 +364,11 @@ func (s *Service) LinkSession(id string) (session string, ok bool) {
 		return "", false
 	}
 	return l.Session, true
+}
+
+func statSize(st os.FileInfo) int64 {
+	if st == nil {
+		return 0
+	}
+	return st.Size()
 }

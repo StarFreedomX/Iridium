@@ -58,6 +58,9 @@ type CompleteUpload struct {
 // AttachPath makes a local file an attachment of the session (local ir only).
 type AttachPath struct {
 	Path string `json:"path"`
+	// Ref (POST internal/links alone): the link, at the Iridium that runs the caller's session,
+	// of the file to link here instead (that Iridium sends it on: docs/link.md "文件链接").
+	Ref string `json:"ref,omitempty"`
 }
 
 // FileLink is POST /v1/internal/links' answer (local ir only, ir attach <path>): the file, kept by
