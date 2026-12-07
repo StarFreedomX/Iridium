@@ -25,7 +25,8 @@ const S = {
   namePh: ['名字', 'Name'],
   enter: ['进入', 'Enter'],
   addTo: ['以 {name} 登录', 'Sign in as {name}'],
-  addsNote: ['只登录这台设备', 'Signs in this device only'],
+  // A login is this browser's: its key kept here (devicekey.go), so the line says where it stays.
+  addsNote: ['登录保存在这个浏览器', 'The login is kept in this browser'],
   badLink: ['链接无效或已过期', 'This link is invalid or expired'],
   name_taken: ['已被占用', 'Already taken'],
   name_reserved: ['这个名字保留给系统', 'Reserved name'],
@@ -42,7 +43,7 @@ const S = {
   cancelled: ['已取消，或超时', 'Cancelled, or timed out'],
   provider: ['系统通行密钥服务出错', 'The system passkey service failed'],
   browser: ['浏览器拒绝了', 'The browser refused'],
-  renewWho: ['{name} 在这台设备上的登录已过期', "{name}'s login on this device has expired"],
+  renewWho: ['{name} 在这个浏览器的登录已过期', "{name}'s login in this browser has expired"],
   renewHint: ['身份验证器中的 6 位代码', 'The 6-digit code from the authenticator'],
   codePh: ['6 位代码', '6-digit code'],
   renewBtn: ['续期', 'Renew'],
@@ -54,7 +55,7 @@ const S = {
   appAsk: ['「{name}」上的 Iridium 应用请求以你的身份登录 {server}', 'The Iridium app on "{name}" asks to sign in to {server} as you'],
   deviceAsk: ['新设备请求登录 {server}', 'A new device asks to sign in to {server}'],
   appCheck: ['核对对方显示的代码', 'Check it against the code it shows'],
-  addedDevice: ['这台设备由其他设备添加，不能再添加设备', 'This device was added by another and cannot add one'],
+  addedDevice: ['这个浏览器由其他设备添加，不能再添加设备', 'This browser was added by another device and cannot add one'],
   allow: ['允许', 'Allow'],
   deny: ['拒绝', 'Deny'],
   appAllowed: ['已登录', 'Signed in'],
@@ -347,12 +348,16 @@ async function initJoin() {
     e.preventDefault();
     if (!$('join').disabled) busy($('join'), () => join(add));
   };
+  // Above the key: the login's name when issued for one, and where the login is kept (this
+  // browser; not said in the desktop app's own window, whose login is the app's).
+  const adds = $('adds');
+  const lines = [];
+  if (add) lines.push(Object.assign(document.createElement('strong'), { textContent: t('addTo').replace('{name}', r.data.name) }));
+  if (!appJoin) lines.push(Object.assign(document.createElement('span'), { textContent: t('addsNote') }));
+  adds.replaceChildren(...lines);
+  adds.hidden = !lines.length;
   if (add) {
     // Issued for a login there: no name to choose, the login's.
-    const adds = $('adds');
-    adds.replaceChildren(Object.assign(document.createElement('strong'), { textContent: t('addTo').replace('{name}', r.data.name) }),
-      Object.assign(document.createElement('span'), { textContent: t('addsNote') }));
-    adds.hidden = false;
     input.hidden = true;
     $('join').disabled = false;
     return;
