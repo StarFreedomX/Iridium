@@ -112,7 +112,7 @@ func (s *Server) newPerson(names ...string) (gate.EndpointInfo, error) {
 	for i := 2; ; i++ {
 		info, err := s.gate().CreateWebLogin(name)
 		if errors.Is(err, gate.ErrNameTaken) && i <= 50 {
-			name = base + "-" + strconv.Itoa(i)
+			name = numbered(base, i)
 			continue
 		}
 		if err != nil {
@@ -125,6 +125,27 @@ func (s *Server) newPerson(names ...string) (gate.EndpointInfo, error) {
 		}
 		return info, nil
 	}
+}
+
+// numbered is base with -i after it, base cut short so that the whole is a name still (gate.
+// MaxNameLen: an 11-letter host name with -2 after it was too long, and the upgrade stopped,
+// 2026-12-08).
+func numbered(base string, i int) string {
+	suf, r := "-"+strconv.Itoa(i), []rune(base)
+	if over := len(r) + len(suf) - gate.MaxNameLen; over > 0 {
+		r = r[:len(r)-over]
+	}
+	return strings.TrimSpace(string(r)) + suf
+}
+
+// madeFrom: name is one newPerson makes for want where another has it (numbered).
+func madeFrom(name, want string) bool {
+	i := strings.LastIndexByte(name, '-')
+	if i < 0 {
+		return false
+	}
+	n, err := strconv.Atoi(name[i+1:])
+	return err == nil && n >= 2 && strings.EqualFold(name, numbered(want, n))
 }
 
 // people are the approved logins of ir_web; not guests only, if so said.
@@ -170,6 +191,13 @@ func (s *Server) localPerson(req api.LocalLogin) (gate.EndpointInfo, error) {
 	}
 	for _, e := range all {
 		if strings.EqualFold(e.Name, n) {
+			return e, nil
+		}
+	}
+	// One made for that name before where another had it (newPerson: Tory-2 where this machine
+	// is Tory): that one again, not one more each time the page logs in afresh (kumo, 2026-12-08).
+	for _, e := range all {
+		if madeFrom(e.Name, n) {
 			return e, nil
 		}
 	}
