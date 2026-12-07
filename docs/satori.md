@@ -15,7 +15,7 @@
 | `user` | 频道里的 agent（`agent:<会话ID>`，`is_bot`，`name` 是它自己起的名字（可重名，没起时空；Iridium 不放角色名、模型名），`nick` 不用（kumo，2026-12-06，`channels.md`“称呼”）；它在一个频道里的名字是成员的 `nick`：`guild.member.*` 带 `_data.channel_id` 时给，频道消息的 `member.nick` 也是；它现在用什么跑的在 `_data.runs`），以及说话的应用、登录、主机；`user.get` 也认 `claude`、`codex`… |
 | `message` | 频道里说的一句话（`docs/channels.md`），`id` 是它在频道里的编号；提问的卡片是 `ask:<会话>:<请求>` |
 
-鉴权：应用用 `Authorization: Bearer <应用 TOKEN>`（过 gate）。网页也是应用（一视同仁）：浏览器凭 cookie，`Satori-Platform: ir_web`、`Satori-User-ID: <登录 ID>`；本机的路子（窗口、socket、没开公网时的本机页面）是所有者的登录；旧写法 `Satori-Platform: local`、`Satori-User-ID: local` 照认成它。这两种连接只代表这一个登录。会话 TOKEN 403 `no_login`。`Satori-Platform` 不是本应用 ID、没有 `Satori-User-ID`：403 `no_such_login`。新登录第一次说话：403 `login_pending`，产生“登录加入”需要（和 `/v1/internal/*` 一样）；配对时带上的登录（`ir pair --login <名字>`，默认同应用的名字）随应用一并批准，READY 里一开始就有，它的 ID 随 TOKEN 一起交还（`PairState.login`）。再配对一次（更新）时，应用已有 ID 或名字同它报的那个的登录照旧，不另建。之前建的登录（`bot`）不改 ID。
+鉴权：应用用 `Authorization: Bearer <应用 TOKEN>`（过 gate）。网页也是应用（一视同仁）：浏览器凭 cookie，`Satori-Platform: ir_web`、`Satori-User-ID: <登录 ID>`；本机的路子（窗口、socket、没开公网时的本机页面）登录了是那个人（`ir_web` 的登录），没登录是 `local`（只读，不在频道说话，`docs/node.md`“本机”）。这两种连接只代表这一个登录。会话 TOKEN 403 `no_login`。`Satori-Platform` 不是本应用 ID、没有 `Satori-User-ID`：403 `no_such_login`。新登录第一次说话：403 `login_pending`，产生“登录加入”需要（和 `/v1/internal/*` 一样）；配对时带上的登录（`ir pair --login <名字>`，默认同应用的名字）随应用一并批准，READY 里一开始就有，它的 ID 随 TOKEN 一起交还（`PairState.login`）。再配对一次（更新）时，应用已有 ID 或名字同它报的那个的登录照旧，不另建。之前建的登录（`bot`）不改 ID。
 
 ## HTTP `POST /v1/{资源}.{方法}`
 
