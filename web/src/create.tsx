@@ -22,7 +22,7 @@ export const foldersQ = (path: string, machine?: string) => ({ queryKey: ["folde
 
 /** Its children's height, glided to as it changes (a folder of more or fewer folders): the popover
  *  grows and shrinks instead of jumping (the user, 2026-11-06). */
-const GLIDE = typeof matchMedia !== "undefined" && matchMedia("(prefers-reduced-motion: reduce)").matches ? "none" : "height var(--dur-3) var(--ease-out), opacity var(--dur-2) var(--ease-out), transform var(--dur-2) var(--ease-out)";
+const GLIDE = "height var(--dur-3) var(--ease-out), opacity var(--dur-2) var(--ease-out), transform var(--dur-2) var(--ease-out)";
 
 export function Tall({ children, className }: { children: ReactNode; className?: string }) {
   const inner = useRef<HTMLDivElement>(null);

@@ -10,16 +10,13 @@ import { getCarried } from "./store";
 import type { Turn } from "./route";
 import { moveLog } from "./motionlog";
 
-/** Reduced motion asked for, kept as it changes: asked each frame of a move, a query each time
- *  cost more than the move. */
-const reduce = typeof window !== "undefined" ? matchMedia("(prefers-reduced-motion: reduce)") : undefined;
-export const reduced = () => !!reduce?.matches;
+/** Reduced motion: never. The system's 减弱动态效果 is not followed; everything moves as it is
+ *  made to (kumo, 2026-12-07). Kept as a function: the moves ask it. */
+export const reduced = () => false;
 
 /** The tokens as read, kept: each read of the root's style is a style pass of the whole page,
- *  forced in the middle of whatever is moving (a page turned in the phone's sheet stuttered). Read
- *  again only as reduced motion is turned on or off, which changes them (motion.css). */
+ *  forced in the middle of whatever is moving (a page turned in the phone's sheet stuttered). */
 const tokens = new Map<string, string>();
-if (typeof window !== "undefined") matchMedia("(prefers-reduced-motion: reduce)").addEventListener?.("change", () => tokens.clear());
 function token(name: string, fallback: string) {
   let v = tokens.get(name);
   if (v === undefined) {

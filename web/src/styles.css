@@ -5,6 +5,10 @@
    the quota bars' near-full states; nothing else is tinted. Frosted glass only on floating layers. */
 
 @custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
+/* The system's 减弱动态效果 is not followed (kumo, 2026-12-07): motion-safe always holds,
+   motion-reduce never does. */
+@custom-variant motion-safe (&);
+@custom-variant motion-reduce (&:where(.never-reduced-motion));
 
 :root {
   color-scheme: light;
@@ -452,11 +456,6 @@ body {
 .tag-mark[data-on]::before {
   clip-path: inset(0 0 0 0);
 }
-@media (prefers-reduced-motion: reduce) {
-  .tag-mark::before {
-    transition: none;
-  }
-}
 
 /* ---- status lamps on the logo's corner ---- */
 .lamp {
@@ -664,14 +663,6 @@ body {
     transform: scale(1.2);
   }
 }
-@media (prefers-reduced-motion: reduce) {
-  .ring-spell::before,
-  .ring-ebb,
-  .ring-orbit,
-  .ring-dust {
-    animation: none;
-  }
-}
 
 /* A sender's name (text-xs where it is) and the message words: 15px on 23px lines at level 0,
    the line rounded as chat/size.ts chatBodyLine is. */
@@ -823,11 +814,6 @@ body {
     transform: scale(0.75);
   }
 }
-@media (prefers-reduced-motion: reduce) {
-  .send-ring {
-    animation-name: wait-fade;
-  }
-}
 
 /* Three dots at the conversation's end while a turn has gone quiet: they breathe in turn. */
 .wait-dot {
@@ -849,20 +835,6 @@ body {
     transform: scale(1);
   }
 }
-@media (prefers-reduced-motion: reduce) {
-  .wait-dot {
-    animation-name: wait-fade;
-  }
-  @keyframes wait-fade {
-    0%,
-    100% {
-      opacity: 0.3;
-    }
-    40% {
-      opacity: 0.9;
-    }
-  }
-}
 
 /* A light sweeping across a tool call still running. */
 .shine {
@@ -878,12 +850,6 @@ body {
   }
   to {
     background-position: 0 0;
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .shine {
-    animation: none;
-    color: var(--ink-3);
   }
 }
 
@@ -1015,12 +981,6 @@ html[data-gaming="0"] main [data-sheet-pull] {
 html[data-gaming="1"],
 html[data-gaming="1"] body {
   overscroll-behavior: none;
-}
-@media (prefers-reduced-motion: reduce) {
-  html[data-gaming] main [data-app-drag],
-  html[data-gaming] main [data-sheet-pull] {
-    animation-duration: 1ms;
-  }
 }
 
 /* The desktop app's two pages side by side (crossfav.ts, internal/desktop/assemble.go): this one's

@@ -105,7 +105,7 @@ export function EffortSlider({ levels, value, set, aside, tag, bare }: { levels:
     const el = canvas.current;
     const box = root.current;
     if (!el || !box) return;
-    const still = matchMedia("(prefers-reduced-motion: reduce)").matches || !!document.querySelector("[data-still]");
+    const still = !!document.querySelector("[data-still]");
     // Where the finger is along the track while it holds the knob (0..1), else null: the knob is
     // drawn there, not at the stop the slider has it at.
     let held: number | null = null;

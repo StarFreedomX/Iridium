@@ -154,10 +154,6 @@ input[aria-invalid=true] { color: var(--danger); }
 .status { font-size: .8125rem; text-align: center; color: var(--muted); }
 .status.error { color: var(--danger); }
 
-@media (prefers-reduced-motion: reduce) {
-  .view { animation: none; }
-  .btn[aria-busy=true]::before, .spinner { animation-duration: 2s; }
-}
 
 /* The desktop app's login (/_ir/app). */
 #app-ask { text-align: center; }
