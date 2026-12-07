@@ -291,8 +291,8 @@ type PagerItem = { k: string; el: React.ReactNode; last?: boolean };
 /** The portrait bar's keys right of its list key (kumo, 2026-12-08): page one the key marked last
  *  at its right end (the version) and, before it, as many of the others in their order as fit
  *  (the quota's groups first); the rest, in order, on the next pages. A sideways swipe turns the
- *  page with a snap (the list key stays); small dots centred low under the keys say there is
- *  more. A swipe up still brings the sessions' sheet (sheet.tsx): the pages pan sideways only. */
+ *  page with a snap (the list key stays); a thin line along the bar's foot, its lit part the
+ *  share seen and where, says there is more. A swipe up still brings the sessions' sheet (sheet.tsx): the pages pan sideways only. */
 export function pagesOf(widths: number[], last: number, room: number): number[][] {
   const order = widths.map((_, i) => i).filter((i) => i !== last);
   const first: number[] = [];
@@ -319,7 +319,16 @@ function Pager({ items }: { items: PagerItem[] }) {
   // The gap between keys: page one's, spread to fill it; every page uses it, laid from the left
   // (kumo, 2026-12-08: later pages neither spread nor centred).
   const [gap, setGap] = useState(8);
-  const [at, setAt] = useState(0);
+  // The line under the keys: its lit part as long as the share seen, where the scroll is, moved
+  // with the finger (set on the element, no draw each frame).
+  const thumb = useRef<HTMLElement>(null);
+  const follow = () => {
+    const el = box.current, th = thumb.current;
+    if (!el || !th || !el.scrollWidth) return;
+    th.style.width = `${(el.clientWidth / el.scrollWidth) * 100}%`;
+    th.style.left = `${(el.scrollLeft / el.scrollWidth) * 100}%`;
+  };
+  useLayoutEffect(follow);
   const names = items.map((x) => x.k).join();
   const itemsNow = useRef(items);
   itemsNow.current = items;
@@ -338,6 +347,7 @@ function Pager({ items }: { items: PagerItem[] }) {
       const one = out[0] ?? [];
       setGap(Math.max(MIN_GAP, Math.floor((room - one.reduce((n, i) => n + ws[i]!, 0)) / (one.length + 1))));
       setPages((was) => (JSON.stringify(was) === JSON.stringify(out) ? was : out));
+      follow();
     };
     const ro = new ResizeObserver(fit);
     ro.observe(el);
@@ -351,7 +361,7 @@ function Pager({ items }: { items: PagerItem[] }) {
   if (loose.length) shown.length ? shown[shown.length - 1]!.push(...loose) : shown.push(loose);
   return (
     <div className="relative flex min-w-0 flex-1">
-      <div ref={box} onScroll={(e) => setAt(Math.round(e.currentTarget.scrollLeft / Math.max(1, e.currentTarget.clientWidth)))} className="no-bar flex min-w-0 flex-1 touch-pan-x snap-x snap-mandatory overflow-x-auto overscroll-x-contain">
+      <div ref={box} onScroll={follow} className="no-bar flex min-w-0 flex-1 touch-pan-x snap-x snap-mandatory overflow-x-auto overscroll-x-contain">
         {shown.map((pg, p) => (
           <div key={p} className="flex w-full shrink-0 snap-start items-center" style={{ gap, paddingLeft: gap }}>
             {pg.map((i) => (
@@ -362,11 +372,11 @@ function Pager({ items }: { items: PagerItem[] }) {
           </div>
         ))}
       </div>
+      {/* More than a page: a thin line along the bar's foot under the keys, a faint track and its
+          lit part in the line's colour (kumo, 2026-12-08: B). */}
       {shown.length > 1 && (
-        <span aria-hidden className="pointer-events-none absolute bottom-0.5 left-1/2 flex -translate-x-1/2 gap-1">
-          {shown.map((_, p) => (
-            <i key={p} className={cn("size-1 rounded-full transition-colors duration-(--dur-2)", p === at ? "bg-ink-3" : "bg-edge")} />
-          ))}
+        <span aria-hidden className="pointer-events-none absolute right-2 bottom-1 left-2 h-0.5 rounded-full bg-[color-mix(in_srgb,var(--ink)_6%,transparent)]">
+          <i ref={thumb} className="absolute inset-y-0 rounded-full bg-(--wave-a)" />
         </span>
       )}
     </div>
