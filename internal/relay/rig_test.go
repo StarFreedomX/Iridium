@@ -245,9 +245,9 @@ func (h *fakeHost) Unnames(string, int64, []string) {}
 func (h *fakeHost) NamesPerson(text string) bool {
 	return slices.ContainsFunc(h.people, func(n string) bool { return strings.Contains(text, "@"+n) })
 }
-func (h *fakeHost) Spawned(string) *api.Spawned     { return nil }
-func (h *fakeHost) TellIn(string, string) bool      { return true }
-func (h *fakeHost) ReadsChanged(string)             {}
+func (h *fakeHost) Spawned(string) *api.Spawned { return nil }
+func (h *fakeHost) TellIn(string, string) bool  { return true }
+func (h *fakeHost) ReadsChanged(string)         {}
 func (h *fakeHost) Heard(ch string, seq int64, _, member, _ string, _ Link) {
 	h.mu.Lock()
 	h.heard = append(h.heard, fmt.Sprintf("%s %d %s", ch, seq, member))
