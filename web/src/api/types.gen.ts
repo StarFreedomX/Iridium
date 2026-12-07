@@ -3481,6 +3481,24 @@ export interface Home {
   computersOnline: number /* int */;
   loginsOnline: number /* int */; // the logins with a page open
   version: string; // this Iridium's
+  /**
+   * Online: those logins, the most lately seen first, at most HomeOnlineMax: who they are and
+   * their faces alone (kumo, 2026-12-08: the home page's line walked by the people online).
+   */
+  online: HomeLogin[];
+}
+/**
+ * HomeOnlineMax is how many of the logins online the home summary names.
+ */
+export const HomeOnlineMax = 8;
+/**
+ * HomeLogin is a login online as the home page shows it: "<app>/<login>", its name, its face
+ * (its address with its version; "" none).
+ */
+export interface HomeLogin {
+  id: string;
+  name: string;
+  avatar?: string;
 }
 /**
  * HomeDay is a day's tokens, everyone's: input, output and cache read and written.

@@ -88,6 +88,20 @@ type Home struct {
 	ComputersOnline int    `json:"computersOnline"`
 	LoginsOnline    int    `json:"loginsOnline"` // the logins with a page open
 	Version         string `json:"version"`      // this Iridium's
+	// Online: those logins, the most lately seen first, at most HomeOnlineMax: who they are and
+	// their faces alone (kumo, 2026-12-08: the home page's line walked by the people online).
+	Online []HomeLogin `json:"online"`
+}
+
+// HomeOnlineMax is how many of the logins online the home summary names.
+const HomeOnlineMax = 8
+
+// HomeLogin is a login online as the home page shows it: "<app>/<login>", its name, its face
+// (its address with its version; "" none).
+type HomeLogin struct {
+	ID     string `json:"id"`
+	Name   string `json:"name"`
+	Avatar string `json:"avatar,omitempty"`
 }
 
 // HomeDay is a day's tokens, everyone's: input, output and cache read and written.

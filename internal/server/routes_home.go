@@ -12,8 +12,8 @@ import (
 
 // home is GET /v1/internal/home (api.Home): the home page's numbers for every caller, whatever
 // it may see else (kumo, 2026-12-07: 这些东西没什么不能看的): the last 7 days' tokens, the
-// quota windows' use, how many computers and logins are online, the version. Sums only, as the
-// usage, quota, apps and update routes have them.
+// quota windows' use, how many computers and logins are online, the version; sums only, as the
+// usage, quota, apps and update routes have them. And the logins online, by name and face alone.
 func (s *Server) home(w http.ResponseWriter, r *http.Request) {
 	out := api.Home{Days: []api.HomeDay{}, Quota: []api.HomeWindow{}, Version: s.updateState().Current}
 	u, err := s.usageOf(7, "", store.UsageOf{})
@@ -48,10 +48,17 @@ func (s *Server) home(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
+	out.Online = []api.HomeLogin{}
+	var on []api.Login
 	for _, l := range all.Logins {
 		if l.Online && (l.ApprovedAt != 0 || l.App == gate.WebApp) {
 			out.LoginsOnline++
+			on = append(on, l)
 		}
+	}
+	slices.SortStableFunc(on, func(a, b api.Login) int { return cmp.Compare(b.LastSeenAt, a.LastSeenAt) })
+	for _, l := range on[:min(len(on), api.HomeOnlineMax)] {
+		out.Online = append(out.Online, api.HomeLogin{ID: l.App + "/" + l.ID, Name: l.Name, Avatar: l.Avatar})
 	}
 	reply(w, http.StatusOK, out)
 }

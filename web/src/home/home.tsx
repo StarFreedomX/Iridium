@@ -3,9 +3,9 @@
 // smooth line the pane's width, its ends and foot fading into the paper. Under it one floating
 // capsule, a segment each with its own small picture: 额度 (each agent's logo and its small quota
 // bars, as on an agent member's row, all at once), 文件 (the file browser), a terminal at
-// this computer, 在线 (logins online), the version (its changelog). A segment pressed opens its
-// panel (panel.tsx), 文件 the file browser's window. 进行中 and 电脑 are not drawn for now (kumo,
-// 2026-12-07); their panels stay.
+// this computer, the version (its changelog). A segment pressed opens its panel (panel.tsx), 文件
+// the file browser's window. 进行中, 电脑 and 在线 are not drawn (kumo, 2026-12-07, 12-08); their
+// panels stay. Who is online walks the line (climbers.tsx).
 //
 // It is never still, but moves only as it means something (kumo, 2026-12-07: 不要做那么多无意义的
 // 动向): one line, no shadows, no light running; it only breathes slowly, its colour turning
@@ -19,7 +19,7 @@ import { useQuery } from "../api/query";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { queryClient } from "../api/client";
 import { reduced } from "../motion";
-import type { Agent, HomeWindow, Login, Me, Release, Role, Session } from "../api/types.gen";
+import { HomeOnlineMax, WebApp, type Agent, type HomeLogin, type HomeWindow, type Release, type Role, type Session } from "../api/types.gen";
 import { useApps, useManages, useUpdate } from "../data";
 import { FileWindow } from "../file-window";
 import { t, tIn, useLang, type Lang } from "../i18n";
@@ -34,8 +34,8 @@ import { Face } from "../chat/channel/face";
 import { MiniBars } from "../chat/meters";
 import { mayShell, openShell, termAhead } from "../tty/open";
 import { SquareTerminal } from "lucide-react";
-import { useFun } from "../fun";
 import { useMe } from "../data";
+import { openGame } from "../game/open";
 import { Climbers, type Walker } from "./climbers";
 import { homeQ, useChangelog, useHomeSums, useRunning, type Running } from "./data";
 import { HomePanel, type Kind } from "./panel";
@@ -200,7 +200,7 @@ function Wave({ days, busy, walkers }: { days: { day: string; n: number }[]; bus
 function Seg({ open, pic, n, nw, name, phone, bare, ahead }: { open: () => void; pic: React.ReactNode; n?: string; nw?: string; name: string; phone?: boolean; bare?: boolean; ahead?: () => void }) {
   const num = n !== undefined && <b className={cn("text-center font-semibold tabular-nums", nw)}>{n}</b>;
   const keys = { type: "button" as const, onClick: open, onPointerEnter: ahead, onFocus: ahead, onPointerDown: ahead, title: name };
-  const look = "g-press relative flex shrink-0 items-center rounded-full py-2 text-[13px] whitespace-nowrap outline-none hover:bg-[color-mix(in_srgb,var(--ink)_5%,transparent)] focus-visible:ring-2 focus-visible:ring-ink/20 [&+&]:before:absolute [&+&]:before:inset-y-[25%] [&+&]:before:-left-px [&+&]:before:w-px [&+&]:before:bg-edge [&+&]:before:content-['']";
+  const look = "group g-press relative flex shrink-0 items-center rounded-full py-2 text-[13px] whitespace-nowrap outline-none hover:bg-[color-mix(in_srgb,var(--ink)_5%,transparent)] focus-visible:ring-2 focus-visible:ring-ink/20 [&+&]:before:absolute [&+&]:before:inset-y-[25%] [&+&]:before:-left-px [&+&]:before:w-px [&+&]:before:bg-edge [&+&]:before:content-['']";
   if (phone || bare)
     return (
       <button {...keys} aria-label={n === undefined ? name : `${n} ${name}`} className={cn(look, phone ? "gap-1 px-1.5" : "gap-2.5 px-2.5")}>
@@ -240,6 +240,22 @@ function QuotaGroups({ wins, small }: { wins: HomeWindow[] | undefined; small?: 
         </span>
       ))}
     </span>
+  );
+}
+
+/** The game's segment's picture: a small handheld pad drawn in ink, a cross on the left and two
+ *  round buttons on the right; pointed at, its buttons light softly in the line's colour. As wide
+ *  whatever happens, so the capsule keeps its length. */
+function Pad({ small }: { small?: boolean }) {
+  const w = small ? 22 : 26;
+  return (
+    <svg viewBox="0 0 26 16" width={w} height={(w * 16) / 26} className="shrink-0" aria-hidden>
+      <path d="M7 1.5h12a6 6 0 0 1 5.6 8.2l-1 2.6a2.8 2.8 0 0 1-4.6.9L16.6 11H9.4l-2.4 2.2a2.8 2.8 0 0 1-4.6-.9l-1-2.6A6 6 0 0 1 7 1.5z" fill="none" stroke="var(--ink)" strokeWidth={1.4} strokeLinejoin="round" />
+      <path d="M7 4.8v4.4M4.8 7h4.4" stroke="var(--ink)" strokeWidth={1.4} strokeLinecap="round" />
+      {[[17.6, 7.8], [20.2, 5.4]].map(([cx, cy]) => (
+        <circle key={cx} cx={cx} cy={cy} r={1.25} className="fill-ink transition-[fill,opacity] duration-300 ease-out group-hover:fill-(--wave-a) group-focus-visible:fill-(--wave-a)" />
+      ))}
+    </svg>
   );
 }
 
@@ -292,14 +308,14 @@ export function Home() {
   const first = list !== undefined && list.length === 0 && week === 0;
   const waveShown = !first && days.length > 1;
   const version = (up?.current ?? sums?.version ?? logs[0]?.version ?? "").replace(/^v/, "").replace(/[-+].*$/, "");
-  // 风味装饰: a few faces walk the line (climbers.tsx), who may walk known here (walkersOf).
-  const fun = useFun();
+  // The people online walk the line, then faces of agents and roles (climbers.tsx, walkersOf),
+  // 风味装饰 or not: they stand for who is online (kumo, 2026-12-08).
   const faces = useCarried<Record<string, string>>("faces");
-  const people = useApps().data?.logins;
   const roles = useRoles();
   const [seed] = useState(() => Math.random());
   // Asked anew as the list changes; the faces walking are not set back by it (Climbers keeps them).
-  const walkers = useMemo(() => (fun ? walkersOf(list ?? [], faces, roles, meNow, people ?? [], seed) : []), [fun, list, faces, roles, meNow, people, seed]);
+  const online = sums?.online;
+  const walkers = useMemo(() => walkersOf(list ?? [], faces, roles, online ?? [], seed), [list, faces, roles, online, seed]);
   // The line's colour, turning slowly through soft hues (waveHue).
   const root = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -340,11 +356,12 @@ export function Home() {
     <div ref={cap} className={cn("no-bar flex max-w-full items-center overflow-x-auto rounded-full bg-paper shadow-[0_1px_2px_rgba(0,0,0,0.04),0_12px_36px_rgba(0,0,0,0.09),0_0_0_0.5px_var(--edge)]", tight ? "p-1" : "p-1.5")}>
       {/* 进行中 not drawn for now (kumo, 2026-12-07); its panel (show("run")) stays. */}
       <Seg phone={tight} open={() => show("quota")} name={t("home.quota")} pic={<QuotaGroups wins={sums?.quota} small={tight} />} />
-      {/* 电脑 not drawn (kumo, 2026-12-07); its panel (show("status")) stays, 在线 opens it. */}
+      {/* 电脑 and 在线 not drawn (kumo, 2026-12-07, 12-08: the people online walk the line); their
+          panel (show("status")) stays. */}
       {!shut && <Seg phone={tight} open={() => createAt({ path: "" })} name={t("home.files")} pic={FOLDER} />}
       {shell && <Seg phone={tight} bare open={() => void openShell("")} ahead={termAhead} name={t("tty.new")} pic={<SquareTerminal size={18} strokeWidth={1.6} className="text-ink" aria-hidden />} />}
-      <Seg phone={tight} open={() => show("status")} n={sums ? String(sums.loginsOnline) : "—"} nw="min-w-[3ch]" name={t("home.isOnline")} pic={<i className="mx-0.5 size-2 rounded-full bg-(--run)" />} />
       <Seg phone={tight} bare open={() => show("log")} name={t("home.changelog")} pic={<b className="min-w-[46px] rounded-md bg-ink px-1.5 py-0.5 text-center text-[11px] leading-4 font-semibold text-paper tabular-nums">{version || "—"}</b>} />
+      <Seg phone={tight} bare open={openGame} name={t("game.open")} pic={<Pad small={tight} />} />
     </div>
   );
 
@@ -359,7 +376,7 @@ export function Home() {
             </button>
             <small className="text-xs text-ink-4 tabular-nums">{t("home.week", { n: tokens(week) })}</small>
           </div>
-          <Wave days={days} busy={busyN > 0} walkers={fun ? walkers : undefined} />
+          <Wave days={days} busy={busyN > 0} walkers={walkers} />
         </div>
       )}
       {/* Room round it for its shadow. */}
@@ -388,11 +405,14 @@ export function waveHue(t: number): number {
   return a + (b - a) * (0.1 * u + 0.9 * e);
 }
 
-/** Who may walk the line, in the order they are preferred, never two of one picture: the faces of
- *  their own first (an agent's session's or its model's, by the carried faces; a role's; a login's,
- *  yours first), then an agent's logo, one a kind (a session whose face is its logo). seed: their
- *  order among themselves, the same while the page is open. */
-export function walkersOf(list: Session[], faces: Record<string, string> | undefined, roles: Role[], me: Me | undefined, logins: Login[], seed: number): Walker[] {
+/** Who may walk the line, in the order they are preferred, never two of one picture (kumo,
+ *  2026-12-08): the logins online first (the home summary's, the most lately seen first, at most
+ *  8), each its own picture, or with none its letter (an ir_web login's pattern face, as the page
+ *  draws one elsewhere); then the faces of their own (an agent's session's or its model's, by the
+ *  carried faces; a role's); then an agent's logo, one a kind (a session whose face is its logo).
+ *  seed: the order of those that are not people among themselves, the same while the page is
+ *  open. */
+export function walkersOf(list: Session[], faces: Record<string, string> | undefined, roles: Role[], online: HomeLogin[], seed: number): Walker[] {
   const out: Walker[] = [];
   const had = new Set<string>();
   // A picture's version: the same picture is the same version, wherever it is kept.
@@ -406,14 +426,15 @@ export function walkersOf(list: Session[], faces: Record<string, string> | undef
     return h;
   };
   const by = <T,>(xs: T[], id: (x: T) => string) => [...xs].sort((p, q) => mix(id(p)) - mix(id(q)));
+  for (const l of online.slice(0, HomeOnlineMax)) {
+    const cut = l.id.indexOf("/");
+    add({ key: l.id, pic: l.avatar ? pic(l.avatar) : "u:" + l.id, custom: true, person: true, avatar: l.avatar, name: l.name, pattern: l.id.slice(0, cut) === WebApp ? l.id.slice(cut + 1) : undefined });
+  }
   const agents = by(list.filter((x) => !x.archived && !x.channel && x.agent), (x) => x.id);
   const own = (x: Session) => !!faces?.[x.id];
   const custom: Walker[] = [];
   for (const x of agents) if (own(x)) custom.push({ key: x.id, pic: "p:" + faces![x.id], custom: true, session: x.id, agent: x.agent });
   for (const r of roles) if (r.avatar) custom.push({ key: "role:" + r.id, pic: pic(r.avatar), custom: true, avatar: r.avatar });
-  const people = logins.filter((l) => l.avatar && !(me && l.app === me.app && l.id === me.login));
-  for (const l of people) custom.push({ key: `login:${l.app}/${l.id}`, pic: pic(l.avatar!), custom: true, avatar: l.avatar });
-  if (me?.avatar) add({ key: "me", pic: pic(me.avatar), custom: true, avatar: me.avatar });
   by(custom, (w) => w.key).forEach(add);
   for (const x of agents) if (!own(x)) add({ key: "logo:" + x.agent, pic: "logo:" + x.agent, custom: false, agent: x.agent });
   return out;

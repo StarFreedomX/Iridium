@@ -1,15 +1,20 @@
 package server
 
 import (
+	"context"
+	"encoding/json"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
 	"github.com/kumoSleeping/iridium/internal/api"
+	"github.com/kumoSleeping/iridium/internal/gate"
 	"github.com/kumoSleeping/iridium/internal/store"
 )
 
 // The home page's numbers are every caller's, a guest's too: everyone's tokens by day, though
-// the usage it may read is its own; sums only, no login named.
+// the usage it may read is its own; sums only, and the logins online by id, name and face alone
+// (no path, no session; one not online not named).
 func TestHomeSums(t *testing.T) {
 	t.Parallel()
 	w := newAccessWorld(t)
@@ -44,6 +49,39 @@ func TestHomeSums(t *testing.T) {
 		t.Fatalf("home: %+v", h)
 	}
 	if strings.Contains(raw, w.kumo) || strings.Contains(raw, w.guest) || strings.Contains(raw, w.l.work) {
-		t.Fatalf("names a login or a path: %s", raw)
+		t.Fatalf("names a login not online, or a path: %s", raw)
+	}
+	if h.Online == nil || len(h.Online) != h.LoginsOnline {
+		t.Fatalf("online: %+v", h)
+	}
+
+	// kumo opens a page: named to the guest, by its id, name and face alone.
+	r := httptest.NewRequest("GET", "/", nil).WithContext(gate.NewContext(context.Background(), gate.Identity{App: gate.WebApp, Login: w.kumo, Name: "kumo"}))
+	untrack := w.l.s.gate().Track(r, func() {})
+	defer untrack()
+	code, raw = w.do('B', "GET", "/v1/internal/home", nil, "")
+	if code != 200 {
+		t.Fatalf("home: %d %s", code, raw)
+	}
+	h = api.Home{}
+	if err := json.Unmarshal([]byte(raw), &h); err != nil {
+		t.Fatal(err)
+	}
+	if len(h.Online) != h.LoginsOnline || len(h.Online) < 1 || h.Online[0].ID != gate.WebApp+"/"+w.kumo || h.Online[0].Name != "kumo" {
+		t.Fatalf("online: %+v", h.Online)
+	}
+	var fields struct {
+		Online []map[string]any `json:"online"`
+	}
+	json.Unmarshal([]byte(raw), &fields)
+	for _, o := range fields.Online {
+		for k := range o {
+			if k != "id" && k != "name" && k != "avatar" {
+				t.Fatalf("online has %q: %s", k, raw)
+			}
+		}
+	}
+	if strings.Contains(raw, w.guest) || strings.Contains(raw, w.l.work) || strings.Contains(raw, w.a) {
+		t.Fatalf("names the guest, a path or a session: %s", raw)
 	}
 }

@@ -1,21 +1,25 @@
-// 风味装饰 on the home page's line (kumo, 2026-12-07): a few faces walk the line: slower uphill,
-// quicker down; at a peak a pause and a hop, then on or back; in a valley a little bounce; now and
-// then two keep together, one behind the other. Off, none. Only transform moves.
+// Faces walk the home page's line (kumo, 2026-12-07): slower uphill, quicker down; at a peak a
+// pause and a hop, then on or back; in a valley a little bounce; now and then two keep together,
+// one behind the other. Only transform moves. 风味装饰 or not (kumo, 2026-12-08): the people online
+// are the first of them, so they say who is online.
 //
-// Each face once at a time, never two the same (kumo, 2026-12-07); their own pictures before an
-// agent's logo (the pool is in that order: walkersOf), a walker keyed by its picture. Three, up to
-// six when there are as many faces of their own; steady: now and then one walks off past the
-// line's faded end and, a while later, another walks in from an edge; none appears or vanishes
-// where it is. A face is never mirrored or turned: going back it is the same face. A hop is a soft
+// Each face once at a time, never two the same (kumo, 2026-12-07), a walker keyed by its picture.
+// The people online all walk (at most 8), never sent off; then faces of their own, then an agent's
+// logo (the pool is in that order: walkersOf). Three at least, up to six with as many faces of
+// their own, eight at most; steady: now and then one that is not a person walks off past the
+// line's faded end and, a while later, another walks in from an edge; one going offline walks off,
+// one coming online walks in. None appears or vanishes where it is. A face is never mirrored or turned: going back it is the same face. A hop is a soft
 // eased arc, not a fall (kumo, 2026-12-07).
 import { useEffect, useRef, useState } from "react";
 import type { Agent } from "../api/types.gen";
 import { Face } from "../chat/channel/face";
-import { Logo } from "../ui";
+import { Avatar, Logo } from "../ui";
 
 /** One who may walk: a face (an agent's session, or a picture), the picture it is (pic: two with
  *  the same are one), and whether it is its own (custom) or an agent's logo. */
-export type Walker = { key: string; pic: string; custom: boolean; session?: string; agent?: Agent; avatar?: string };
+export type Walker = { key: string; pic: string; custom: boolean; person?: boolean; session?: string; agent?: Agent; avatar?: string; name?: string; pattern?: string };
+/** Before whom one is preferred: a person, a face of its own, a logo. */
+const rank = (w: Walker) => (w.person ? 0 : w.custom ? 1 : 2);
 type Mode = "walk" | "in" | "out";
 type State = { w: Walker; x: number; dir: 1 | -1; speed: number; rest: number; hopAt: number; hopMs: number; hopH: number; with?: string; lastTurn: number; mode: Mode };
 
@@ -65,15 +69,16 @@ export function Climbers({ pool, y, width, from, to, peaks, valleys }: { pool: W
       const inPool = new Set(all.map((w) => w.key));
       // Who is no longer to be had walks off.
       for (const s of now) if (!inPool.has(s.w.key) && s.mode !== "out") ((s.mode = "out"), (s.dir = s.x < (a + b) / 2 ? -1 : 1), (s.with = undefined));
-      const customs = all.filter((w) => w.custom).length;
-      const want = Math.min(all.length, Math.max(3, Math.min(6, customs)));
+      const customs = all.filter((w) => w.custom).length, people = all.filter((w) => w.person).length;
+      const want = Math.min(all.length, 8, Math.max(people, 3, Math.min(6, customs)));
       const staying = now.filter((s) => s.mode !== "out");
       const waiting = all.filter((w) => !on.has(w.key) && !on.has(w.pic));
-      // Who comes in next: a face of its own before a logo, the one longest away first.
+      // Who comes in next: a person, then a face of its own, then a logo; the one longest away first.
       const away = (w: Walker) => seen.get(w.key) ?? 0;
-      const next = [...waiting].sort((p, q) => Number(q.custom) - Number(p.custom) || away(p) - away(q));
-      // A face of its own waits while a logo walks: the logo goes soon.
-      const better = waiting.some((w) => w.custom) && staying.some((s) => !s.w.custom);
+      const next = [...waiting].sort((p, q) => rank(p) - rank(q) || away(p) - away(q));
+      // One preferred waits while one less so walks: that one goes soon.
+      const best = next[0] ? rank(next[0]) : 3;
+      const better = staying.some((s) => rank(s.w) > best);
       if (better) goAt = Math.min(goAt, t + rnd(BETTER) * 1000);
       const moving = now.some((s) => s.mode !== "walk");
       if (staying.length < want && t >= comeAt) {
@@ -87,10 +92,10 @@ export function Climbers({ pool, y, width, from, to, peaks, valleys }: { pool: W
           comeAt = t + 1500;
         }
       } else if (!moving && (staying.length > want || t >= goAt)) {
-        // One goes: one too many, or another waits to take its place (a logo before a face of
-        // its own; a face of its own only for another).
-        const logos = staying.filter((s) => !s.w.custom);
-        const can = staying.length > want ? (logos.length ? logos : staying) : waiting.some((w) => w.custom) ? (logos.length ? logos : staying) : waiting.length ? logos : [];
+        // One goes: one too many, or another waits to take its place, as preferred or more so;
+        // the least preferred first. A person is never sent off.
+        const worst = Math.max(-1, ...staying.filter((s) => !s.w.person).map((s) => rank(s.w)));
+        const can = worst >= 1 && (staying.length > want || best <= worst) ? staying.filter((s) => !s.w.person && rank(s.w) === worst) : [];
         const who = can[Math.floor(Math.random() * can.length)];
         if (who) {
           who.mode = "out";
@@ -169,7 +174,7 @@ export function Climbers({ pool, y, width, from, to, peaks, valleys }: { pool: W
         const yy = HEAD + y(s.x) - SIZE / 2 - 3 - hopAt(t - s.hopAt, s.hopMs, s.hopH);
         return (
           <span key={w.key} className="absolute top-0 left-0 rounded-full shadow-[0_0_0_2px_var(--paper),0_2px_6px_rgba(0,0,0,0.18)] will-change-transform motion-safe:animate-[home-in_600ms_ease-out]" style={{ transform: `translate(${s.x - SIZE / 2}px, ${yy}px)` }}>
-            {w.session && w.agent ? <Face id={w.session} agent={w.agent} size={SIZE} /> : w.avatar ? <img src={w.avatar} alt="" draggable={false} className="block rounded-full object-cover" style={{ width: SIZE, height: SIZE }} /> : w.agent ? <Logo agent={w.agent} size={SIZE} /> : null}
+            {w.person ? <Avatar src={w.avatar} name={w.name} pattern={w.pattern} size={SIZE} /> : w.session && w.agent ? <Face id={w.session} agent={w.agent} size={SIZE} /> : w.avatar ? <img src={w.avatar} alt="" draggable={false} className="block rounded-full object-cover" style={{ width: SIZE, height: SIZE }} /> : w.agent ? <Logo agent={w.agent} size={SIZE} /> : null}
           </span>
         );
       })}

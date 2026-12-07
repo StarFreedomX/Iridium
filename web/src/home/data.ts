@@ -15,10 +15,11 @@ import { isComputer } from "../data";
 export const changelogQ = { queryKey: ["changelog"], queryFn: () => api.changelog(), staleTime: Infinity, retry: false } as const;
 export const useChangelog = (): Release[] => useQuery(changelogQ).data ?? [];
 
-/** The home page's numbers (GET /v1/internal/home): sums only, every login's, a guest's too
- *  (kumo, 2026-12-07). Asked again each minute, as a computer or login comes or goes (the carried
- *  "terminals"), and as a turn ends (home.tsx). */
-export const homeQ = { queryKey: ["home"], staleTime: 30_000, refetchInterval: 60_000, ...keptQuery("home", api.home) } as const;
+/** The home page's numbers (GET /v1/internal/home): sums, and who is online, a guest's too
+ *  (kumo, 2026-12-07). Asked again every 20 s (one coming online walks in on the line soon; no
+ *  state carries who is online), as a computer or login comes or goes (the carried "terminals"),
+ *  and as a turn ends (home.tsx). */
+export const homeQ = { queryKey: ["home"], staleTime: 15_000, refetchInterval: 20_000, ...keptQuery("home", api.home) } as const;
 /** The terminals' count of changes last acted on (useHomeSums). */
 let homeSeen: number | undefined;
 export function useHomeSums(): Home | undefined {
