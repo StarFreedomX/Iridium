@@ -72,8 +72,8 @@ test("the phone's deck: at rest stacked and centred, a strip wider than the scre
   for (const all of [2, 4, 9, 14]) {
     const rest = deck(all, w, cw, null);
     const xs = Array.from({ length: all }, (_, i) => rest.at(i));
-    // Each a slice of the one after, never closer than 55% of a card (its name read); centred on the strip.
-    xs.slice(1).forEach((p, i) => (expect(p.x - xs[i]!.x).toBeGreaterThanOrEqual(cw * 0.55 - 0.001), expect(p.z).toBeGreaterThan(xs[i]!.z)));
+    // Each a slice of the one after, never closer than 45% of a card (its name's start); centred on the strip.
+    xs.slice(1).forEach((p, i) => (expect(p.x - xs[i]!.x).toBeGreaterThanOrEqual(cw * 0.45 - 0.001), expect(p.z).toBeGreaterThan(xs[i]!.z)));
     expect(xs[0]!.x - 0).toBeCloseTo(rest.track - (xs[all - 1]!.x + cw));
     expect(rest.track).toBeGreaterThanOrEqual(w);
     expect(rest.to).toBe(rest.rest);
@@ -82,11 +82,13 @@ test("the phone's deck: at rest stacked and centred, a strip wider than the scre
     for (let f = 0; f < all; f++) {
       const d = deck(all, w, cw, f);
       expect(d.track).toBe(rest.track);
+      // Close: one in front widens the deck by half a card at most.
+      expect(d.at(all - 1).x - d.at(0).x - (rest.at(all - 1).x - rest.at(0).x)).toBeLessThanOrEqual(cw / 2);
       const me = d.at(f);
       expect(Math.max(...Array.from({ length: all }, (_, i) => d.at(i).z))).toBe(me.z);
-      if (f > 0) expect(me.x - d.at(f - 1).x).toBeGreaterThanOrEqual(cw * 0.66 - 0.001);
-      // The one after clear of it, its name never under it; after it the later over the earlier.
-      if (f < all - 1) expect(d.at(f + 1).x - me.x).toBeGreaterThanOrEqual(cw);
+      if (f > 0) expect(me.x - d.at(f - 1).x).toBeGreaterThanOrEqual(cw * 0.45 - 0.001);
+      // The one after under it by its edge alone, its name clear; after it the later over the earlier.
+      if (f < all - 1) expect(d.at(f + 1).x - me.x).toBeGreaterThanOrEqual(cw * 0.9);
       if (f < all - 2) expect(d.at(f + 2).z).toBeGreaterThan(d.at(f + 1).z);
       if (f > 1) expect(d.at(f - 1).z).toBeGreaterThan(d.at(f - 2).z);
       for (let i = 0; i < all; i++) expect(d.at(i).x).toBeGreaterThanOrEqual(0), expect(d.at(i).x + cw).toBeLessThanOrEqual(d.track);

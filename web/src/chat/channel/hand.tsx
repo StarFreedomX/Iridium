@@ -178,21 +178,22 @@ function useCards(phone: boolean): Card[] {
 /** The phone's deck of all cards (the + card the last), cw wide each, on a strip at least w wide
  *  (kumo, 2026-12-08): track, the strip's width; rest, where it is scrolled to at rest; at(i), card
  *  i's place: x its left, r its turn, y its rise, z its stacking. At rest (front null): stacked,
- *  each a slice of the one after, as far apart as fits the width but never closer than 55% of a
- *  card, its name read (more cards: a strip wider than the screen, scrolled), centred. One in
- *  front: it whole, over the rest, raised; its neighbours pushed aside, their names clear of it,
+ *  each a slice of the one after, as far apart as fits the width but never closer than 45% of a
+ *  card, its name's start read (more cards: a strip wider than the screen, scrolled), centred. One in
+ *  front: it whole, over the rest, raised; its neighbours a little aside, their names clear of it,
  *  the rest as at rest
  *  behind them, the whole centred again; to, where to scroll to bring it toward the middle. The
  *  strip is as wide whatever is in front, so a change moves only the cards. Every card its full
  *  size. Exported for its test. */
 export function deck(all: number, w: number, cw: number, front: number | null) {
   const pad = 16;
-  const step = all > 1 ? Math.min(cw * 0.6, Math.max(cw * 0.55, (w - 2 * pad - cw) / (all - 1))) : 0;
-  // The neighbours of the one in front, their names never under it (kumo, 2026-12-08): the one
-  // before it, most of it seen (the one in front over its right); the one after, clear of it.
-  // Every other a slice of its left, its name's start, as at rest.
-  const before = Math.max(step, cw * 0.66);
-  const after = cw + 6;
+  const step = all > 1 ? Math.min(cw * 0.6, Math.max(cw * 0.45, (w - 2 * pad - cw) / (all - 1))) : 0;
+  // The neighbours of the one in front, a little aside, the deck still close (kumo, 2026-12-08:
+  // a little overlap looks better): the one before it, a little under half seen (the one in
+  // front over its right); the one after, under it only by its edge, its name clear. Every other
+  // a slice of its left, its name's start, as at rest.
+  const before = Math.max(step, cw * 0.45);
+  const after = cw * 0.94;
   const span = (f: number | null) => {
     if (f === null || all < 2) return step * (all - 1) + cw;
     const l = f, r = all - 1 - f;
