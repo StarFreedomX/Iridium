@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"net"
 	"net/http"
 	"os"
@@ -20,6 +21,7 @@ import (
 	"github.com/kumoSleeping/iridium/internal/config"
 	"github.com/kumoSleeping/iridium/internal/discover"
 	"github.com/kumoSleeping/iridium/internal/hub"
+	"github.com/kumoSleeping/iridium/internal/irhelp"
 	"github.com/kumoSleeping/iridium/internal/platform"
 	"github.com/kumoSleeping/iridium/internal/server"
 	"github.com/kumoSleeping/iridium/internal/session"
@@ -109,6 +111,37 @@ func TestShown(t *testing.T) {
 	}
 	if got := show(mcClip, `{"content":"line 1\nline 2"}`); got != "content: line 1…(+7)\n" {
 		t.Errorf("message.get clipped: %q", got)
+	}
+}
+
+// ir api message.list (kumo, 2026-12-07): 20 messages unless a limit is given; a value cut ends
+// with … and one line after all says how to read it whole.
+func TestMessageListView(t *testing.T) {
+	c, err := parseAPI([]string{"message.list", "channel_id=ch"})
+	if err != nil || c.body["limit"] != listLimit || !c.mark || c.clip != 200 {
+		t.Fatalf("message.list: %+v %v", c, err)
+	}
+	if c, err := parseAPI([]string{"message.list", "channel_id=ch", "limit:=5"}); err != nil || fmt.Sprint(c.body["limit"]) != "5" {
+		t.Fatalf("its own limit: %+v %v", c, err)
+	}
+	if c, err := parseAPI([]string{"channel.list"}); err != nil || c.body["limit"] != nil || c.mark {
+		t.Fatalf("another list: %+v %v", c, err)
+	}
+	c.clip, c.pick = 5, []string{"id", "content"}
+	var out bytes.Buffer
+	(&env{out: &out}).view(c, []byte(`{"data":[{"id":"1","content":"one two three"},{"id":"2","content":"four five six"},{"id":"3","content":"ok"}]}`))
+	want := "id\tcontent\n1\tone t…\n2\tfour …\n3\tok\n(cut at 5: message.get for one whole, --clip 0 for all, --json for raw)\n"
+	if out.String() != want {
+		t.Fatalf("view: %q", out.String())
+	}
+	out.Reset()
+	short := &apiCall{method: "POST", path: "/v1/message.list", clip: 200, mark: true, pick: []string{"id"}}
+	(&env{out: &out}).view(short, []byte(`{"data":[{"id":"1"}]}`))
+	if out.String() != "id\n1\n" {
+		t.Fatalf("nothing cut, nothing said: %q", out.String())
+	}
+	if h := irhelp.Find([]string{"message.list"}); !strings.Contains(h, "--json") {
+		t.Fatalf("ir api help message.list: %s", h)
 	}
 }
 

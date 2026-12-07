@@ -49,7 +49,14 @@ type apiCall struct {
 	wait         bool
 	clip         int
 	status       int // the answer's
+	// mark: a value cut ends with … alone, and a line after the output says once how to read it
+	// whole (message.list, kumo 2026-12-07); cut: one was.
+	mark, cut bool
 }
+
+// listLimit is how many messages ir api message.list asks for when no limit is given (kumo,
+// 2026-12-07: the server's 50 is a lot to read).
+const listLimit = 20
 
 func cmdAPI(e *env, args []string) int {
 	if len(args) == 0 || args[0] == "help" || args[0] == "--help" || args[0] == "-h" {
@@ -91,8 +98,17 @@ func cmdAPI(e *env, args []string) int {
 		fmt.Fprintln(e.out, strings.TrimSpace(string(raw)))
 		return exitDone
 	}
-	e.render(c, raw)
+	e.view(c, raw)
 	return exitDone
+}
+
+// view is the answer rendered, and once after it, if c.mark and a value was cut, how to read
+// it whole.
+func (e *env) view(c *apiCall, raw []byte) {
+	e.render(c, raw)
+	if c.cut {
+		fmt.Fprintf(e.out, "(cut at %d: message.get for one whole, --clip 0 for all, --json for raw)\n", c.clip)
+	}
 }
 
 func parseAPI(args []string) (*apiCall, error) {
@@ -203,6 +219,12 @@ func parseAPI(args []string) (*apiCall, error) {
 	// Fetching one message or block in full defaults to no clipping unless --clip was given.
 	if !clipSet && isWholeMessage(c.path) {
 		c.clip = 0
+	}
+	if c.path == "/v1/message.list" {
+		if _, ok := c.body["limit"]; !ok && c.raw == nil {
+			c.body["limit"] = listLimit
+		}
+		c.mark = true
 	}
 	if c.all && (!c.satori || button) {
 		return nil, errors.New("--all is for Satori's lists (their next)")
@@ -912,6 +934,10 @@ func (c *apiCall) show(x kv) string {
 	}
 	t := strings.Join(strings.Fields(x.text()), " ")
 	if r := []rune(t); c.clip > 0 && len(r) > c.clip {
+		if c.mark {
+			c.cut = true
+			return string(r[:c.clip]) + "…"
+		}
 		return string(r[:c.clip]) + fmt.Sprintf("…(+%d)", len(r)-c.clip)
 	}
 	return t
