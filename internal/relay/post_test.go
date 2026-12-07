@@ -87,6 +87,40 @@ func TestPostBehind(t *testing.T) {
 	}
 }
 
+// Another agent's lines on its way do not weigh toward BehindMax: many of them do not refuse an
+// agent's ir; as many replies do. They are given to it either way.
+func TestPostBehindProgress(t *testing.T) {
+	g := newRig(t)
+	g.channel("c1", 0, "a", "b")
+	say := func(final bool, i int) {
+		t.Helper()
+		m := channel.Message{ChannelMessage: store.ChannelMessage{Channel: "c1", Author: store.AgentMember("b"), Kind: channel.KindSaid, Text: fmt.Sprintf("w%d", i)}}
+		m.D.Session, m.D.Final = "b", final
+		if _, _, err := g.log.Say(m); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for i := range 3 * BehindMax {
+		say(false, i)
+	}
+	p := person("c1", "hello")
+	p.Session = "a"
+	out, err := g.r.Post(context.Background(), p)
+	if err != nil {
+		t.Fatalf("refused for lines on the way: %v", err)
+	}
+	if !strings.Contains(out.Unseen, fmt.Sprintf("w%d<", 3*BehindMax-1)) {
+		t.Errorf("not given them: %q", out.Unseen)
+	}
+	for i := range BehindMax + 1 {
+		say(true, i)
+	}
+	var be *BehindError
+	if _, err := g.r.Post(context.Background(), p); !errors.As(err, &be) {
+		t.Fatalf("not refused for replies: %v", err)
+	}
+}
+
 // An agent's last words in its turn are given to the agent they name (passOn; <at name/>, docs/
 // inputs.md "@"), under the sender's nick; past MaxHops in a row nobody is, and the channel says it is paused.
 func TestSaidPassesOn(t *testing.T) {

@@ -42,8 +42,12 @@ func (r *Relay) Agents(ch string) ([]deliver.Agent, map[string]channel.Member) {
 }
 
 // BehindMax is how many messages an agent may not have seen of a channel and still speak in it
-// with ir; with more, or with one that names it, it is told to read them first.
-const BehindMax = 12
+// with ir; with more, or with one that names it, it is told to read them first. Only people's
+// words and agents' replies count (weighs), not the lines an agent writes on its way (kumo,
+// 2026-12-07: 97 unseen, most of them two agents' progress, refused a message). A backstop: an
+// agent is told to read a channel before it speaks there (<rules>); ten, so two quick speakers
+// do not trip it.
+const BehindMax = 10
 
 // BehindError refuses an agent's ir: what it has not seen of the channel, as it is told.
 type BehindError struct{ Text string }

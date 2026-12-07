@@ -23,7 +23,7 @@
 [{{.Left}} more characters{{if .Pull}}: ir api message.get channel_id={{.Channel}} message_id={{.Seq}}{{end}}]
 {{- end}}
 {{define "behind" -}}
-Not sent: {{.Count}} messages were said in the channel since you last read it{{if .Named}}, and one mentions you{{end}}. Read them, then send again if it still holds.
+Not sent: {{.Count}} messages (people's words, agents' replies) were said in the channel since you last read it{{if .Named}}, and one mentions you{{end}}. Read them, then send again if it still holds.
 {{- end}}
 {{define "channel-close" -}}
 </channel>
