@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"image"
 	"image/png"
+	"net/http/httptest"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -299,6 +300,15 @@ func TestLinkRemoteChannels(t *testing.T) {
 	ctx := context.Background()
 	if _, err := (satoriBackend{b.s}).Forward(ctx, satori.Caller{App: gate.WebApp, Login: guest.ID}, node, "message.list", []byte(`{"channel_id":"`+room+`"}`)); !access.IsDenied(err) {
 		t.Fatalf("a guest: %v", err)
+	}
+	gc := caller{Identity: gate.Identity{App: gate.WebApp, Login: guest.ID}}
+	req := httptest.NewRequest("GET", "/v1/internal/nodes", nil)
+	req = req.WithContext(context.WithValue(gate.NewContext(req.Context(), gc.Identity), callerKey{}, gc))
+	rec := httptest.NewRecorder()
+	b.s.nodes(rec, req)
+	var nl []api.Node
+	if json.Unmarshal(rec.Body.Bytes(), &nl); len(nl) != 1 || nl[0].ID != "" {
+		t.Fatalf("nodes listed to a guest: %s", rec.Body)
 	}
 
 	// A gone: its rows as last known, offline.
