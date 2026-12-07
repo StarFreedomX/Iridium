@@ -283,6 +283,8 @@ func (s *Server) watchList(ctx context.Context) {
 // satoriUser is the caller as Satori's user of a message it wrote.
 func (s *Server) satoriUser(c caller) satori.User {
 	switch {
+	case c.link != "":
+		return satori.User{ID: botUser(c.App, c.Login), Name: c.Name}
 	case c.Login != "" && !c.Web():
 		return satori.User{ID: botUser(c.App, c.Login), Name: s.shownName(c.App, c.Login, c.Name)}
 	case c.Login != "":
@@ -311,6 +313,10 @@ func (b satoriBackend) Peer(app string) bool {
 
 // Sees: the caller sees the session (seenBy).
 func (b satoriBackend) Sees(c satori.Caller, id string) bool {
+	// Another Iridium's channel (linkremote.go): one who reads what it shares.
+	if _, _, ok := b.s.remoteID(id); ok {
+		return b.s.manager(callerAs(c))
+	}
 	// Where it is alone, not its whole state: asked for every event of every connection.
 	at, ok := b.s.ss.Where(id)
 	return ok && b.s.seenBy(callerAs(c), at)
@@ -365,6 +371,10 @@ func (b satoriBackend) Post(ctx context.Context, c satori.Caller, id, text strin
 		}
 		refs = append(refs, f.Ref)
 	}
+	// Another Iridium's person or agent, in a channel shared with it (linkremote.go).
+	if cl.link != "" {
+		return s.linkSay(ctx, cl, id, text, refs, o)
+	}
 	req := api.Send{Text: text, Attachments: refs, Caller: o.Caller, ID: o.ID, Quote: o.Quote}
 	if _, ok := c.Self.(caller); ok {
 		return s.sendAs(ctx, cl, s.fromOf(cl, o.Caller), id, req)
@@ -374,24 +384,6 @@ func (b satoriBackend) Post(ctx context.Context, c satori.Caller, id, text strin
 		from = s.fromOf(cl, o.Caller)
 	}
 	return s.sendAs(ctx, cl, from, id, req)
-}
-
-// SayShared: message.create in "<node>/<channel>", a channel another Iridium shares with this
-// one, by one who reads it (sharedReader), as POST internal/shared/{node}/{id} says it (sayAt).
-// An agent behind is refused (409 behind), told what it missed, which it has read then.
-func (b satoriBackend) SayShared(ctx context.Context, c satori.Caller, node, ch, text string, quote int64) (satori.SendResult, error) {
-	cl := callerAs(c)
-	if !b.s.manager(cl) {
-		return satori.SendResult{}, &access.Denied{Reason: errSharedReader.Error()}
-	}
-	said, err := b.s.sayAt(ctx, cl, node, ch, api.SharedSend{Text: text, Quote: quote})
-	if err != nil {
-		return satori.SendResult{}, err
-	}
-	if said.Behind {
-		return satori.SendResult{}, &relay.BehindError{Text: behindText(said.Missed) + "\n" + sharedLines(said.Missed)}
-	}
-	return satori.SendResult{Seq: said.Seq, Said: true, Unseen: sharedLines(said.Missed)}, nil
 }
 
 func (b satoriBackend) Answer(ctx context.Context, c satori.Caller, a api.CardAnswer) error {

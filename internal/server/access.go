@@ -38,6 +38,10 @@ type caller struct {
 	far string
 	// web: the browser's session of ir_web (webapp.SessionOf) the request came in.
 	web string
+	// link: another Iridium's Satori call over this link, for one of its people or agents
+	// (linkremote.go): its app here and that one's login ("agent:<session>" an agent's), the
+	// name "<who> · <that Iridium>". It sees what the link shares, no more (enters).
+	link string
 }
 
 // person reports whether a person sent it, on a login of ir_web or at the host (ir, or the page

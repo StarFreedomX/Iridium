@@ -30,6 +30,10 @@ type Remote struct {
 	Notify  func(session.Notice)
 	OnState func(key string, value json.RawMessage)
 	OnDraft func(api.DraftEvent)
+	// OnEvent is told each Satori event of what that Iridium shares (Peer.Follow); EventsAfter,
+	// as it connects, the sn of the last had (0: from now). Set before Attach.
+	OnEvent     func(json.RawMessage)
+	EventsAfter func() int64
 	// OnConnect is told each time that Iridium connects, its hello had.
 	OnConnect func()
 	// Takes is what this Iridium takes of that one beyond the calls (Hello.Takes), told it as it
@@ -103,6 +107,15 @@ func (r *Remote) Attach(ctx context.Context, c Conn) error {
 			return err
 		}
 	}
+	if r.OnEvent != nil && slices.Contains(m.Hello.Gives, GivesEvents) {
+		var after int64
+		if r.EventsAfter != nil {
+			after = r.EventsAfter()
+		}
+		if err := c.Write(ctx, Msg{Events: &after}); err != nil {
+			return err
+		}
+	}
 	if r.OnConnect != nil {
 		go r.OnConnect()
 	}
@@ -130,6 +143,10 @@ func (r *Remote) Attach(ctx context.Context, c Conn) error {
 		case m.Draft != nil:
 			if r.OnDraft != nil {
 				r.OnDraft(*m.Draft)
+			}
+		case m.Event != nil:
+			if r.OnEvent != nil {
+				r.OnEvent(m.Event)
 			}
 		}
 	}
@@ -363,6 +380,13 @@ func (r *Remote) SayShared(ctx context.Context, id string, say api.SharedSay) (a
 	var said api.SharedSaid
 	err := r.call(ctx, "SayShared", []any{&said}, id, say)
 	return said, err
+}
+
+// Satori makes call there, for one of this Iridium's people or agents (Peer.Satori).
+func (r *Remote) Satori(ctx context.Context, call SatoriCall) (SatoriReply, error) {
+	var out SatoriReply
+	err := r.call(ctx, "Satori", []any{&out}, call)
+	return out, err
 }
 
 // The calls of Sessions, each made there.

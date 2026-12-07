@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -119,7 +120,7 @@ func (p peer) Choices(ctx context.Context, login string) (api.AgentChoices, erro
 	return api.AgentChoices{Models: []api.Model{{Value: "opus"}}, Efforts: []string{"high"}}, nil
 }
 func (p peer) From(_ string, c session.Call) string { return session.FromLogin("app", c.Who, "link") }
-func (p peer) Ir() string                 { return "l1" }
+func (p peer) Ir() string                           { return "l1" }
 func (p peer) Greeted(h Hello) {
 	if p.greeted != nil {
 		p.greeted <- h
@@ -155,6 +156,31 @@ func (p peer) SayShared(ctx context.Context, id string, say api.SharedSay) (api.
 	return api.SharedSaid{Seq: 11}, nil
 }
 
+// Satori: a call of a channel shared (c1) answered as Satori would, its login kept; else 422.
+func (p peer) Satori(ctx context.Context, c SatoriCall) (SatoriReply, error) {
+	var body struct {
+		ChannelID string `json:"channel_id"`
+	}
+	_ = json.Unmarshal(c.Body, &body)
+	if body.ChannelID != "c1" {
+		return SatoriReply{Status: 422, Code: "no_such_session", Message: "no such session"}, nil
+	}
+	b, _ := json.Marshal(map[string]string{"method": c.Method, "login": c.Login})
+	return SatoriReply{Status: 200, Body: b}, nil
+}
+
+// Follow: two events after sn, numbered on from it.
+func (p peer) Follow(ctx context.Context, after int64, send func(json.RawMessage) error) error {
+	for i := range int64(2) {
+		b, _ := json.Marshal(map[string]int64{"sn": after + i + 1})
+		if err := send(b); err != nil {
+			return err
+		}
+	}
+	<-ctx.Done()
+	return nil
+}
+
 func TestRemote(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -175,6 +201,15 @@ func TestRemote(t *testing.T) {
 	r.Watch(func(n session.Notice) { mu.Lock(); notices = append(notices, n); mu.Unlock() })
 	rm.OnState = func(k string, v json.RawMessage) { mu.Lock(); states[k] = v; mu.Unlock() }
 	rm.OnDraft = func(d api.DraftEvent) { mu.Lock(); drafts = append(drafts, d); mu.Unlock() }
+	var events []int64
+	rm.EventsAfter = func() int64 { return 40 }
+	rm.OnEvent = func(b json.RawMessage) {
+		var ev struct{ SN int64 }
+		_ = json.Unmarshal(b, &ev)
+		mu.Lock()
+		events = append(events, ev.SN)
+		mu.Unlock()
+	}
 	done := make(chan error, 1)
 	go func() { done <- rm.Attach(ctx, b) }()
 	for !rm.Online() {
@@ -259,6 +294,37 @@ func TestRemote(t *testing.T) {
 	if _, err := rm.SayShared(ctx, "s1", api.SharedSay{Text: "yo"}); !errors.Is(err, session.ErrNotFound) {
 		t.Fatalf("say not shared: %v", err)
 	}
+	// A Satori call crosses whole; refused there as Satori refuses.
+	if r, err := rm.Satori(ctx, SatoriCall{Method: "message.list", Body: json.RawMessage(`{"channel_id":"c1"}`), Login: "bo"}); err != nil || r.Status != 200 || string(r.Body) != `{"login":"bo","method":"message.list"}` {
+		t.Fatalf("satori: %+v %v", r, err)
+	}
+	if r, err := rm.Satori(ctx, SatoriCall{Method: "message.list", Body: json.RawMessage(`{"channel_id":"s1"}`)}); err != nil || r.Status != 422 {
+		t.Fatalf("satori, not shared: %+v %v", r, err)
+	}
+	// Peer's other methods are no calls: not on the list, refused there (asked as if they were).
+	notCalls := []string{"Follow", "Owns", "Alias", "From", "Greeted", "Nothing"}
+	rm.mu.Lock()
+	rm.hello.Methods = append(slices.Clone(rm.hello.Methods), notCalls...)
+	rm.mu.Unlock()
+	for _, m := range notCalls {
+		if err := rm.call(ctx, m, nil, "s1"); !errors.Is(err, session.ErrBadRequest) {
+			t.Fatalf("%s called", m)
+		}
+	}
+	// Its Satori events, after the sn B had.
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(5 * time.Millisecond) {
+		mu.Lock()
+		n := len(events)
+		mu.Unlock()
+		if n == 2 || time.Now().After(deadline) {
+			break
+		}
+	}
+	mu.Lock()
+	if len(events) != 2 || events[0] != 41 || events[1] != 42 {
+		t.Fatalf("events: %v", events)
+	}
+	mu.Unlock()
 	// Errors are of their kind again.
 	if err := r.Interrupt(ctx, id); !access.IsDenied(err) {
 		t.Fatalf("denied: %v", err)
@@ -331,7 +397,7 @@ func TestRemote(t *testing.T) {
 // Every method of Sessions crosses: the reflection finds it, and the list A says has it.
 func TestMethods(t *testing.T) {
 	ms := Methods()
-	for _, m := range []string{"State", "SendAs", "AnswerCard", "SetUltracode", "Open", "Close", "Choices", "Shared", "ReadShared", "SharedFile", "SayShared"} {
+	for _, m := range []string{"State", "SendAs", "AnswerCard", "SetUltracode", "Open", "Close", "Choices", "Shared", "ReadShared", "SharedFile", "SayShared", "Satori"} {
 		found := false
 		for _, x := range ms {
 			found = found || x == m
@@ -344,6 +410,14 @@ func TestMethods(t *testing.T) {
 		if _, ok := sessionsType.MethodByName(m); !ok {
 			t.Fatalf("PeerMay names %s, no method of Sessions", m)
 		}
+	}
+	for m := range PeerCalls {
+		if _, ok := peerType.MethodByName(m); !ok {
+			t.Fatalf("PeerCalls names %s, no method of Peer", m)
+		}
+	}
+	if slices.Contains(ms, "Follow") || slices.Contains(ms, "Owns") || slices.Contains(ms, "Watch") {
+		t.Fatalf("not calls: %v", ms)
 	}
 	if len(missing(Hello{Methods: ms})) != 0 {
 		t.Fatal("missing from its own")

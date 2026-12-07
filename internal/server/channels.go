@@ -156,6 +156,12 @@ func (s *Server) inChannel(c caller, ch string) error {
 		return nil
 	}
 	switch {
+	case c.link != "":
+		// Another Iridium's people and agents: in a channel shared with it (linkremote.go).
+		if s.entersHere(c, ch) {
+			return nil
+		}
+		return errNotMember
 	case c.script != "":
 		// A channel's script acts in its channel ("<channel>/<name>").
 		if strings.HasPrefix(c.script, ch+"/") {
@@ -1530,6 +1536,10 @@ func (s *Server) readsGet(w http.ResponseWriter, r *http.Request) {
 // readPost: the person who calls has read the channel up to a message. A login's own; an
 // agent's place is what it was given.
 func (s *Server) readPost(w http.ResponseWriter, r *http.Request) {
+	if app, _, ok := s.remoteID(r.PathValue("id")); ok {
+		s.remoteReadPost(w, r, app, r.PathValue("id"))
+		return
+	}
 	c := callerOf(r)
 	ch, _, err := s.seeingChannel(c, r.PathValue("id"))
 	if err != nil {

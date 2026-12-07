@@ -46,6 +46,10 @@ type Msg struct {
 	Notice *session.Notice `json:"notice,omitempty"`
 	State  json.RawMessage `json:"state,omitempty"`
 	Draft  *api.DraftEvent `json:"draft,omitempty"`
+	// Events (B to A): B follows A's Satori events of what A shares with it, after this sn (0:
+	// from now); Event (A to B), one of them (Peer.Follow).
+	Events *int64          `json:"events,omitempty"`
+	Event  json.RawMessage `json:"event,omitempty"`
 }
 
 // Hello is what A says first: the methods it answers, its version.
@@ -62,6 +66,10 @@ type Hello struct {
 // TakesIr: B takes the ir of an agent A runs for it in a turn B called (route.Call.Ir), sent
 // on by A with A's TOKEN for B and the session B's (docs/route.md "接缝").
 const TakesIr = "ir"
+
+// GivesEvents: A sends B the Satori events of the channels it shares with B, as B follows them
+// (Msg.Events).
+const GivesEvents = "events"
 
 // TakesLinks: B makes the file links of an agent A runs for it in a turn B called (POST
 // internal/links with the ref of A's link), reading the file from A by File: the channel's

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"cmp"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -98,6 +99,9 @@ func (p linkPeer) Shared(ctx context.Context) (api.Shared, error) {
 // ReadShared: a page of channel id (its ID, or the unique start of one shared), if B's link
 // shares its group; else as if there were none.
 func (p linkPeer) ReadShared(ctx context.Context, id string, before int64) (api.SharedPage, error) {
+	if before < 0 {
+		return api.SharedPage{}, fmt.Errorf("%w: before: a message's number", session.ErrBadRequest)
+	}
 	found, err := p.sharedChannel(ctx, id)
 	if err != nil {
 		return api.SharedPage{}, err
@@ -174,7 +178,7 @@ func (p linkPeer) SayShared(ctx context.Context, id string, say api.SharedSay) (
 	}
 	node := p.nodeName()
 	u := satori.User{ID: author, Name: name + " · " + node}
-	s.keepUsageName(api.Sender(whose, say.Login), u.Name)
+	s.keepUsageName(api.Sender(whose, say.Login), name)
 	r, err := s.relay.Post(ctx, relay.Post{Channel: found, Text: say.Text, Given: say.Text, Quote: say.Quote,
 		From: session.FromLogin(whose, say.Login, sourceTag(satori.Caller{AppName: node, LoginName: name})), User: u, Member: author,
 		By: whose, Origin: gate.Identity{App: whose, Login: say.Login, Name: u.Name},
@@ -317,9 +321,13 @@ func (s *Server) sharedRoutes(mux *http.ServeMux) {
 			s.error(w, err) // not shared: no_such_session, as for none there
 			return
 		}
-		// An agent has read it to the newest message: held to that as it speaks there.
+		// An agent has read it to the newest message: held to that there as it speaks
+		// (linkSay), told so by the newest message read through Satori.
 		if c := callerOf(r); c.session != "" && before == 0 && len(pg.Messages) > 0 {
-			s.sharedRead.note(c.session, node, cmp.Or(pg.ID, r.PathValue("id")), pg.Messages[len(pg.Messages)-1].Seq)
+			body, _ := json.Marshal(map[string]any{"channel_id": cmp.Or(pg.ID, r.PathValue("id")), "limit": 1})
+			if _, err := (satoriBackend{s}).Forward(ctx, s.satoriOf(c), node, "message.list", body); err != nil {
+				s.logf("server: shared channel %s/%s read by %s: %v", node, r.PathValue("id"), c.session, err)
+			}
 		}
 		reply(w, http.StatusOK, pg)
 	}))
@@ -331,66 +339,46 @@ func (s *Server) sharedRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /v1/internal/shared/{node}/{id}/files/{ref}/thumb", s.sharedReader(s.sharedFile))
 }
 
-// sayShared says {text, quote} in channel {id} of Iridium {node} (sayAt): an agent behind is
-// refused 409 behind with what it missed (missed), which it has read then.
+// sayShared says {text, quote} in channel {id} of Iridium {node} as the caller, through Satori's
+// message.create there (satoriBackend.Forward): an agent behind is
+// refused 409 behind, told what it missed. To go with internal/shared (the web's shared window).
 func (s *Server) sayShared(w http.ResponseWriter, r *http.Request) {
 	var req api.SharedSend
 	if !readJSON(w, r, &req) {
 		return
 	}
-	said, err := s.sayAt(r.Context(), callerOf(r), r.PathValue("node"), r.PathValue("id"), req)
-	if err != nil {
-		s.error(w, err) // not shared: no_such_session, as for none there
+	if strings.TrimSpace(req.Text) == "" {
+		refuse(w, http.StatusBadRequest, "bad_request", "text: the words to say")
 		return
 	}
-	if said.Behind {
-		reply(w, http.StatusConflict, struct {
-			api.Error
-			Missed []api.SharedMessage `json:"missed"`
-		}{api.Error{Code: "behind", Message: behindText(said.Missed)}, said.Missed})
+	content := satori.Escape(req.Text)
+	if req.Quote > 0 {
+		content = `<quote id="` + strconv.FormatInt(req.Quote, 10) + `"/>` + content
+	}
+	body, _ := json.Marshal(map[string]any{"channel_id": r.PathValue("id"), "content": content})
+	c := callerOf(r)
+	raw, err := (satoriBackend{s}).Forward(r.Context(), s.satoriOf(c), r.PathValue("node"), "message.create", body)
+	var e *satori.Error
+	if errors.As(err, &e) {
+		refuse(w, e.Status, e.Code, e.Message)
 		return
+	}
+	if err != nil {
+		s.error(w, err)
+		return
+	}
+	var sent []satori.Message
+	_ = json.Unmarshal(raw, &sent)
+	said := api.SharedSaid{}
+	if len(sent) > 0 {
+		said.Seq, _ = strconv.ParseInt(sent[0].ID, 10, 64)
 	}
 	reply(w, http.StatusOK, said)
 }
 
-// sayAt says req in channel id of Iridium ref (its name, an old name or its app ID) as c, one who
-// reads what it shares (sharedReader): a person by its login and name; an agent (its session's)
-// by "agent:<session>" and the name it goes by, held to what it has read there (sharedRead),
-// which then counts all it was given with the answer as read.
-func (s *Server) sayAt(ctx context.Context, c caller, ref, id string, req api.SharedSend) (api.SharedSaid, error) {
-	node, err := s.nodeRef(ref)
-	if err == nil && node == "" {
-		err = fmt.Errorf("%w: %s is this one, which shares nothing with itself (GET internal/shared)", errNoNode, ref)
-	}
-	if err != nil {
-		return api.SharedSaid{}, err
-	}
-	if strings.TrimSpace(req.Text) == "" {
-		return api.SharedSaid{}, fmt.Errorf("%w: text: the words to say", session.ErrBadRequest)
-	}
-	say := api.SharedSay{Text: req.Text, Quote: req.Quote, Who: cmp.Or(c.Name, c.Login, gate.HostName), Login: c.ID()}
-	if c.session != "" {
-		say.Login, say.Agent = store.AgentMember(c.session), api.AgentClaude
-		if row, ok := s.ss.Where(c.session); ok {
-			say.Agent = cmp.Or(row.Agent, api.AgentClaude)
-		}
-		say.Who = cmp.Or(s.ch.Name(c.session), s.ch.Display(c.session), string(say.Agent))
-		say.Seen = s.sharedRead.of(c.session, node, id)
-	}
-	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
-	defer cancel()
-	said, err := s.far.Remote(node).SayShared(ctx, id, say)
-	if err != nil {
-		return said, err
-	}
-	if c.session != "" {
-		upTo := said.Seq
-		for _, m := range said.Missed {
-			upTo = max(upTo, m.Seq)
-		}
-		s.sharedRead.note(c.session, node, id, upTo)
-	}
-	return said, nil
+// satoriOf is c as Satori's caller, its own kept (callerAs gives it back).
+func (s *Server) satoriOf(c caller) satori.Caller {
+	return satori.Caller{App: c.App, Login: c.Login, LoginName: c.Name, Self: c}
 }
 
 // behindText tells an agent refused for what it has not read (missed) what to do.
@@ -405,57 +393,6 @@ func sharedLines(ms []api.SharedMessage) string {
 		fmt.Fprintf(&b, "#%d %s: %s\n", m.Seq, m.Who, m.Text)
 	}
 	return b.String()
-}
-
-// sharedRead is how far each agent here has read each channel another Iridium shares (by
-// session, node and channel): the newest message of the last newest page it read there, or of
-// what it was given as it spoke. Kept in memory: after a restart it reads again first.
-type sharedRead struct {
-	mu sync.Mutex
-	m  map[sharedSpot]int64
-}
-
-type sharedSpot struct{ session, node, ch string }
-
-// maxSharedRead is how many places sharedRead keeps; past it, it starts again.
-const maxSharedRead = 4096
-
-// note: session has read channel ch of node (as of) up to message seq.
-func (r *sharedRead) note(session, node, ch string, seq int64) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	if r.m == nil || len(r.m) >= maxSharedRead {
-		r.m = map[sharedSpot]int64{}
-	}
-	k := r.spot(session, node, ch)
-	r.m[k] = max(r.m[k], seq)
-}
-
-// of is how far session has read channel ch of node (ch its ID, or the unique start of one it
-// read): 0, nothing.
-func (r *sharedRead) of(session, node, ch string) int64 {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	return r.m[r.spot(session, node, ch)]
-}
-
-// spot is where session's reading of channel ch of node is kept: ch's own, else the one channel
-// it read that ch is the start of.
-func (r *sharedRead) spot(session, node, ch string) sharedSpot {
-	k := sharedSpot{session, node, ch}
-	if _, ok := r.m[k]; ok {
-		return k
-	}
-	var found []sharedSpot
-	for x := range r.m {
-		if x.session == session && x.node == node && strings.HasPrefix(x.ch, ch) {
-			found = append(found, x)
-		}
-	}
-	if len(found) == 1 {
-		return found[0]
-	}
-	return k
 }
 
 // sharedFile serves file link {ref} that channel {id} of Iridium {node} names.

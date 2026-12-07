@@ -260,6 +260,9 @@ func (s *Server) entersHere(c caller, id string) bool {
 // enters is entersHere, guild the folder group channel id is in (asked only of a guest given
 // some, guildOf: a channel listed in one).
 func (s *Server) enters(c caller, id string, guild func() (int64, bool)) bool {
+	if c.link != "" {
+		return s.linkShares(c.link, guild)
+	}
 	if !c.Web() {
 		return s.named(c, id)
 	}
@@ -292,6 +295,9 @@ func (s *Server) named(c caller, id string) bool {
 // guildSeen: c sees folder group w: one not a guest every one; a guest login those it was given;
 // an app one that holds a channel it sees.
 func (s *Server) guildSeen(c caller, w api.Workspace) bool {
+	if c.link != "" {
+		return s.linkShares(c.link, func() (int64, bool) { return w.ID, true })
+	}
 	if s.nonGuest(c) {
 		return true
 	}

@@ -33,6 +33,9 @@ func (s *Server) wireSessions() {
 		rm.Caller = s.farCaller                                    // usagewho.go
 		rm.Takes = []string{sessions.TakesIr, sessions.TakesLinks} // withAgent, linkAgent; linkThere
 		rm.OnConnect = func() { s.openPending(rm) }
+		// What it shares: its Satori events (linkremote.go).
+		rm.OnEvent = func(ev json.RawMessage) { s.remoteEvent(rm.App, ev) }
+		rm.EventsAfter = func() int64 { return s.remoteSN(rm.App) }
 		rm.OnState = func(key string, v json.RawMessage) {
 			s.hub.Set(key, v)
 			var st api.SessionState
@@ -249,8 +252,12 @@ func (p linkPeer) Open(ctx context.Context, o sessions.Open) (string, error) {
 	return here, nil
 }
 
-// Close: B has done with session id: its agent stops; the session stays, B's no more.
+// Close: B has done with session id, one run for it: its agent stops; the session stays, B's no
+// more.
 func (p linkPeer) Close(ctx context.Context, id string) error {
+	if !p.Owns(id) {
+		return session.ErrNotFound
+	}
 	if err := p.s.ss.Stop(ctx, id); err != nil && !errors.Is(err, session.ErrNotLive) {
 		return err
 	}

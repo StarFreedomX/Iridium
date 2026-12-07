@@ -58,6 +58,15 @@ func (s *Server) unreadIn(p person, rows map[string]api.Session) api.ChannelUnre
 	}
 	c := caller{Identity: gate.Identity{App: p.app, Login: p.login, Name: p.name}}
 	for _, r := range reads {
+		// Another Iridium's channel: as its words have come here (linkremote.go).
+		if app, _, remote := s.remoteID(r.Channel); remote {
+			if s.manager(c) {
+				if u, ok := s.remoteUnread(app, r.Channel, r.Read, append(mine, p.member)); ok {
+					out[r.Channel] = u
+				}
+			}
+			continue
+		}
 		st, ok := rows[r.Channel]
 		if !ok {
 			st, ok = s.ss.Where(r.Channel)
