@@ -2421,14 +2421,20 @@ export interface DirListing {
   readOnly?: boolean;
 }
 /**
- * Copy copies a file: POST /v1/internal/files/copy streams CopyProgress lines. From and To are
- * places (名字:路径 at that computer, docs/node.md "名字"; no prefix: the caller's own place). At a
- * computer it is written in pieces; to an executor from before that (no wire.CapWritePart),
- * whole, at most 4 MB.
+ * Copy copies a file or a folder, or several: POST /v1/internal/files/copy streams CopyProgress
+ * lines. From, To and each of Sources are places (名字:路径 at that computer, docs/node.md "名字";
+ * no prefix: the caller's own place), either way between this node and its computers. A folder is
+ * walked where it is and made again where it goes, file by file, never over anything there (a
+ * link left out). At a computer a file is written in pieces; to an executor from before that (no
+ * wire.CapWritePart), whole, at most 4 MB.
  */
 export interface Copy {
   from: string;
   to: string;
+  /**
+   * Sources: several, each into To, a folder (made if not there); From then empty.
+   */
+  sources?: string[];
   /**
    * FromMachine, ToMachine: deprecated (before 0.3), that side's computer apart.
    */
@@ -2444,6 +2450,12 @@ export interface CopyProgress {
   size: number /* int64 */;
   path?: string;
   sha256?: string;
+  /**
+   * Files: of a folder or several, how many files were written; Skipped, how many things
+   * (links, others) were left out.
+   */
+  files?: number /* int */;
+  skipped?: number /* int */;
   error?: string;
 }
 /**

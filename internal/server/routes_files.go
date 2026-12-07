@@ -297,6 +297,14 @@ func (s *Server) copyFile(w http.ResponseWriter, r *http.Request) {
 	// caller's own place (its session's computer, a computer's ir its own, else here);
 	// fromMachine, toMachine (before 0.3) its computer apart.
 	c := callerOf(r)
+	if len(req.Sources) > 0 {
+		if req.From != "" || req.FromMachine != "" {
+			fail(w, http.StatusBadRequest, "from or sources, not both")
+			return
+		}
+		s.copySeveral(w, r, req)
+		return
+	}
 	for _, side := range []struct{ machine, path *string }{{&req.FromMachine, &req.From}, {&req.ToMachine, &req.To}} {
 		computer, p, err := s.placeQuery(c, *side.path, *side.machine)
 		if err == nil && computer == "" {
@@ -308,7 +316,7 @@ func (s *Server) copyFile(w http.ResponseWriter, r *http.Request) {
 		}
 		*side.machine, *side.path = computer, p
 	}
-	if req.FromMachine != "" || req.ToMachine != "" {
+	if req.FromMachine != "" || req.ToMachine != "" || s.isFolder(r.Context(), req.From) {
 		s.copyAcross(w, r, req)
 		return
 	}

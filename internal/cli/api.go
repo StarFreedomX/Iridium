@@ -375,6 +375,13 @@ func (e *env) stream(body io.Reader) int {
 			p.clear()
 			size, _ := num("size")
 			sum, _ := m["sha256"].(string)
+			if files, ok := num("files"); ok && sum == "" {
+				// A folder, or several: how many files, and what was left out.
+				sum = fmt.Sprintf("%d files", files)
+				if n, _ := num("skipped"); n > 0 {
+					sum += fmt.Sprintf(", %d links and others left out", n)
+				}
+			}
 			fmt.Fprintf(e.out, "%s\t%d\t%s\n", path, size, sum)
 			return exitDone
 		}

@@ -58,10 +58,14 @@ func (s *Server) copyAcross(w http.ResponseWriter, r *http.Request, req api.Copy
 		}
 		*sd.end = copyEnd{fold, p}
 	}
-	// The source: a file.
+	// The source: a file; a folder is copyTree's.
 	src, err := from.fold.Stat(ctx, from.path)
+	if err == nil && src.Type == "dir" {
+		s.copyTree(w, r, []copyEnd{from}, to, false)
+		return
+	}
 	if err == nil && src.Type != "file" {
-		err = fmt.Errorf("%w: %s (directories come later)", files.ErrNotFile, from.path)
+		err = fmt.Errorf("%w: %s", files.ErrNotFile, from.path)
 	}
 	if err != nil {
 		s.folderError(w, err)
@@ -97,6 +101,50 @@ func (s *Server) copyAcross(w http.ResponseWriter, r *http.Request, req api.Copy
 		res = api.CopyProgress{Error: err.Error()}
 	}
 	_ = enc.Encode(res)
+}
+
+// copySeveral is POST /v1/internal/files/copy with Sources: each place resolved as copyFile does
+// its sides, then copyTree, each into To.
+func (s *Server) copySeveral(w http.ResponseWriter, r *http.Request, req api.Copy) {
+	c := callerOf(r)
+	end := func(p, machine string) (copyEnd, bool) {
+		computer, path, err := s.placeQuery(c, p, machine)
+		if err == nil && computer == "" {
+			path, err = s.hostPath(c, path)
+		}
+		if err != nil {
+			s.error(w, err)
+			return copyEnd{}, false
+		}
+		fold := s.folderAt(w, r, computer)
+		if fold == nil {
+			return copyEnd{}, false
+		}
+		if path, err = s.pathAt(c, fold, path); err != nil {
+			s.error(w, err)
+			return copyEnd{}, false
+		}
+		return copyEnd{fold, path}, true
+	}
+	var froms []copyEnd
+	for _, p := range req.Sources {
+		f, ok := end(p, "")
+		if !ok {
+			return
+		}
+		froms = append(froms, f)
+	}
+	to, ok := end(req.To, req.ToMachine)
+	if !ok {
+		return
+	}
+	s.copyTree(w, r, froms, to, true)
+}
+
+// isFolder: path here is a folder (copyFile: a folder is walked, not copied as one file).
+func (s *Server) isFolder(ctx context.Context, path string) bool {
+	st, err := folder.Host(s.files).Stat(ctx, path)
+	return err == nil && st.Type == "dir"
 }
 
 // copyPieces writes size bytes of from to to (Folder.Write: in wire.MaxRead pieces), telling

@@ -88,13 +88,17 @@ type DirListing struct {
 	ReadOnly bool `json:"readOnly,omitempty"`
 }
 
-// Copy copies a file: POST /v1/internal/files/copy streams CopyProgress lines. From and To are
-// places (名字:路径 at that computer, docs/node.md "名字"; no prefix: the caller's own place). At a
-// computer it is written in pieces; to an executor from before that (no wire.CapWritePart),
-// whole, at most 4 MB.
+// Copy copies a file or a folder, or several: POST /v1/internal/files/copy streams CopyProgress
+// lines. From, To and each of Sources are places (名字:路径 at that computer, docs/node.md "名字";
+// no prefix: the caller's own place), either way between this node and its computers. A folder is
+// walked where it is and made again where it goes, file by file, never over anything there (a
+// link left out). At a computer a file is written in pieces; to an executor from before that (no
+// wire.CapWritePart), whole, at most 4 MB.
 type Copy struct {
 	From string `json:"from"`
 	To   string `json:"to"`
+	// Sources: several, each into To, a folder (made if not there); From then empty.
+	Sources []string `json:"sources,omitempty"`
 	// FromMachine, ToMachine: deprecated (before 0.3), that side's computer apart.
 	FromMachine string `json:"fromMachine,omitempty"`
 	ToMachine   string `json:"toMachine,omitempty"`
@@ -107,7 +111,11 @@ type CopyProgress struct {
 	Size   int64  `json:"size"`
 	Path   string `json:"path,omitempty"`
 	Sha256 string `json:"sha256,omitempty"`
-	Error  string `json:"error,omitempty"`
+	// Files: of a folder or several, how many files were written; Skipped, how many things
+	// (links, others) were left out.
+	Files   int    `json:"files,omitempty"`
+	Skipped int    `json:"skipped,omitempty"`
+	Error   string `json:"error,omitempty"`
 }
 
 // CLIRun is POST /v1/internal/cli: ir at another machine, run by an agent hosted there (its session's own

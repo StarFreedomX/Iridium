@@ -46,10 +46,12 @@ const shUsage = `usage: ir sh <computer>[:<dir>] [--] <command line>
   cmd.exe /c, to its end (PowerShell: powershell -Command "..."), nothing typed into it.
 `
 
-const cpUsage = `usage: ir cp <from> <to>
-  a file copied: each <computer>:<path> (host: this Iridium's own), or a path at your own place
-  (the computer your session works at: this Iridium's own for an agent here) (POST internal/files/copy);
-  run again to resume
+const cpUsage = `usage: ir cp <from>... <to>
+  a file or a folder copied, or several into the folder <to> (made if not there): each
+  <computer>:<path> (host: this Iridium's own), or a path at your own place (the computer your
+  session works at: this Iridium's own for an agent here), either way between computers
+  (POST internal/files/copy). A folder is made again file by file, links left out; nothing there
+  is written over. One file here to here: run again to resume
 `
 
 // What ir sh exits with beside the command line's own code: it still runs; nothing was typed.
@@ -266,7 +268,7 @@ func shList(e *env, mine bool) int {
 
 // cmdCp is ir cp.
 func cmdCp(e *env, args []string) int {
-	if len(args) != 2 {
+	if len(args) < 2 {
 		w, code := e.err, exitError
 		if len(args) == 1 && (args[0] == "-h" || args[0] == "--help") {
 			w, code = e.out, exitDone
@@ -274,7 +276,12 @@ func cmdCp(e *env, args []string) int {
 		fmt.Fprint(w, cpUsage)
 		return code
 	}
-	return cmdAPI(e, []string{"POST", "internal/files/copy", "from:=" + jsonString(args[0]), "to:=" + jsonString(args[1])})
+	to := args[len(args)-1]
+	if len(args) == 2 {
+		return cmdAPI(e, []string{"POST", "internal/files/copy", "from:=" + jsonString(args[0]), "to:=" + jsonString(to)})
+	}
+	b, _ := json.Marshal(args[:len(args)-1])
+	return cmdAPI(e, []string{"POST", "internal/files/copy", "sources:=" + string(b), "to:=" + jsonString(to)})
 }
 
 func jsonString(s string) string {

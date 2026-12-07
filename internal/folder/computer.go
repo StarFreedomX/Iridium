@@ -48,6 +48,13 @@ func (c *computer) WriteMax() int64 {
 	return WriteWhole
 }
 
+func (c *computer) Mkdir(ctx context.Context, path string) error {
+	if c.browser {
+		return errReadOnly
+	}
+	return c.call(ctx, "fs.mkdir", wire.PathParams{Path: path}, nil)
+}
+
 // call is method there (its .browser form for a Browser folder, within BrowseTimeout).
 func (c *computer) call(ctx context.Context, method string, params, out any) error {
 	if c.browser {

@@ -194,3 +194,81 @@ func TestCopyAcrossInPieces(t *testing.T) {
 		t.Error("a file at the place of a copy cut off")
 	}
 }
+
+// ir cp of folders and of several (kumo, 2026-12-07): a folder here to a computer and back,
+// made again file by file; several into a folder made for them; nothing written over; a link
+// left out. Places as name:path.
+func TestCopyFolders(t *testing.T) {
+	t.Parallel()
+	l, there, copyLast, _ := acrossRig(t, false, nil)
+	tree := filepath.Join(l.work, "tree")
+	os.MkdirAll(filepath.Join(tree, "sub", "deeper"), 0o700)
+	os.MkdirAll(filepath.Join(tree, "empty"), 0o700)
+	files := map[string]string{"a.txt": "alpha", "sub/b.txt": "bravo!", "sub/deeper/c.bin": strings.Repeat("c", 3*wire.MaxRead+7)}
+	var total int64
+	for p, body := range files {
+		os.WriteFile(filepath.Join(tree, p), []byte(body), 0o600)
+		total += int64(len(body))
+	}
+	os.Symlink(filepath.Join(tree, "a.txt"), filepath.Join(tree, "link"))
+	same := func(dir string) {
+		t.Helper()
+		for p, body := range files {
+			if b, err := os.ReadFile(filepath.Join(dir, p)); err != nil || string(b) != body {
+				t.Fatalf("%s/%s: %v (%d bytes)", dir, p, err, len(b))
+			}
+		}
+		if st, err := os.Stat(filepath.Join(dir, "empty")); err != nil || !st.IsDir() {
+			t.Fatalf("%s/empty: %v", dir, err)
+		}
+		if _, err := os.Lstat(filepath.Join(dir, "link")); err == nil {
+			t.Fatalf("%s/link: a link copied", dir)
+		}
+	}
+
+	// Here to a folder there: it goes in under its own name.
+	box := filepath.Join(there, "box")
+	os.MkdirAll(box, 0o700)
+	code, res := copyLast(api.Copy{From: tree, To: "pc:" + box})
+	if code != 200 || res.Error != "" || res.Path != filepath.Join(box, "tree") || res.Size != total || res.Files != 3 || res.Skipped != 1 {
+		t.Fatalf("a folder to pc: %d %+v", code, res)
+	}
+	same(filepath.Join(box, "tree"))
+	// Again: there already, nothing written.
+	if code, _ := copyLast(api.Copy{From: tree, To: "pc:" + box}); code != http.StatusConflict {
+		t.Fatalf("again: %d", code)
+	}
+	// Back here, to a new name.
+	back := filepath.Join(l.work, "back")
+	if code, res := copyLast(api.Copy{From: "pc:" + filepath.Join(box, "tree"), To: back}); code != 200 || res.Error != "" || res.Path != back || res.Files != 3 {
+		t.Fatalf("a folder from pc: %d %+v", code, res)
+	}
+	same(back)
+	// Here to here.
+	local := filepath.Join(l.work, "local")
+	if code, res := copyLast(api.Copy{From: tree, To: local}); code != 200 || res.Error != "" || res.Path != local {
+		t.Fatalf("a folder here: %d %+v", code, res)
+	}
+	same(local)
+	// Several, from both places, into a folder made for them there.
+	into := filepath.Join(there, "into")
+	code, res = copyLast(api.Copy{Sources: []string{filepath.Join(tree, "a.txt"), filepath.Join(tree, "sub"), "pc:" + filepath.Join(box, "tree", "sub", "b.txt")}, To: "pc:" + into})
+	if code != 200 || res.Error != "" || res.Path != into || res.Files != 4 {
+		t.Fatalf("several: %d %+v", code, res)
+	}
+	for p, body := range map[string]string{"a.txt": "alpha", "b.txt": "bravo!", "sub/b.txt": "bravo!"} {
+		if b, err := os.ReadFile(filepath.Join(into, p)); err != nil || string(b) != body {
+			t.Fatalf("into/%s: %v %q", p, err, b)
+		}
+	}
+	// Two of one name, or one there already: nothing written.
+	if code, _ := copyLast(api.Copy{Sources: []string{filepath.Join(tree, "a.txt"), filepath.Join(local, "a.txt")}, To: filepath.Join(l.work, "two")}); code != http.StatusConflict {
+		t.Fatalf("two of one name: %d", code)
+	}
+	if _, err := os.Stat(filepath.Join(l.work, "two")); err == nil {
+		t.Fatal("two: made")
+	}
+	if code, _ := copyLast(api.Copy{Sources: []string{filepath.Join(tree, "a.txt")}, To: "pc:" + into}); code != http.StatusConflict {
+		t.Fatalf("one there already: %d", code)
+	}
+}
