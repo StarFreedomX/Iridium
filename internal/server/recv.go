@@ -2,6 +2,7 @@ package server
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/kumoSleeping/iridium/internal/api"
@@ -16,6 +17,8 @@ func (s *Server) senderWords(e string, zh bool) string {
 	switch {
 	case e == channel.Everyone:
 		return cond(zh, "全体成员", "any member")
+	case e == api.AnyAgent:
+		return cond(zh, "任何 agent", "any agent")
 	case strings.HasPrefix(e, "agent:"):
 		id, _ := store.SessionOfMember(e)
 		return "@" + s.ch.Shown(id)
@@ -47,7 +50,7 @@ func cmpOr(a, b string) string {
 // onWords says subscriptions as a line of the channel says them, a sentence each, as the page
 // does (web/src/chat/channel/scripts.ts triggerLine): 被 @ 时；全体成员说话时；成员加入时 → 欢迎新人.
 func (s *Server) onWords(on []api.Trigger) string {
-	events := map[string]string{"join": "成员加入", "leave": "成员移出", "rename": "改名", "wake": "唤醒变更", "error": "出错", "ask": "提问"}
+	events := map[string]string{"join": "成员加入"}
 	out := []string{"被 @ 时"}
 	for _, t := range on {
 		var w string
@@ -69,6 +72,8 @@ func (s *Server) onWords(on []api.Trigger) string {
 			}
 			who := strings.Join(from, "、")
 			switch {
+			case len(t.Message.Words) == 0 && slices.Equal(t.Message.From, []string{api.AnyAgent}):
+				w = "任何 agent 说完话时"
 			case len(t.Message.Words) > 0:
 				w = who + "说到「" + strings.Join(t.Message.Words, "」或「") + "」时"
 			case who != "":
@@ -86,7 +91,7 @@ func (s *Server) onWords(on []api.Trigger) string {
 }
 
 // eventWords are the events as the agents are told them.
-var eventWords = map[string]string{"join": "a member joins", "leave": "a member leaves", "rename": "an agent is renamed", "wake": "wake rules change", "error": "an agent fails", "ask": "an agent asks"}
+var eventWords = map[string]string{"join": "a member joins"}
 
 // ruleWords says one entry of an on as the agents are told it, without its words:
 // any member saying "小克", what the panel or Iridium says, a member joins, at "0 9 * * *", /standup.

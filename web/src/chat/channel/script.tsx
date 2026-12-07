@@ -7,7 +7,7 @@
 import { Popover } from "@base-ui/react/popover";
 import { useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { useQuery } from "../../api/query";
-import { ChevronLeft, ChevronRight, CircleOff, CirclePlay, LoaderCircle, PencilLine, Play, Plus, SquareTerminal, Trash2 } from "lucide-react";
+import { Bot, ChevronLeft, ChevronRight, CircleOff, CirclePlay, LoaderCircle, PencilLine, Play, Plus, SquareTerminal, Trash2 } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { api, ApiError } from "../../api/client";
 import type { Agent, NewScript, Script, ScriptBy, ScriptRun } from "../../api/types.gen";
@@ -24,7 +24,7 @@ import { mayAct, useMembers } from "./gate";
 import { validNick } from "./lib";
 import { CARD_POP, ProfileCard, type CardKey } from "./profilecard";
 import { cronWords, triggerWords, useRecvName, useRecvOptions } from "./recv";
-import { blankTrigger, cronReading, draftOf, EVENTS, scriptRefusal, toggle, triggerLine, triggerOf, type TriggerDraft, type TriggerKind } from "./scripts";
+import { ANY_AGENT, blankTrigger, cronReading, draftOf, EVENTS, scriptRefusal, toggle, triggerLine, triggerOf, type TriggerDraft, type TriggerKind } from "./scripts";
 
 const scriptsKey = (channel: string) => ["scripts", channel];
 const runsKey = (channel: string, name: string) => ["scriptRuns", channel, name];
@@ -444,9 +444,10 @@ function TriggerEdit({ channel, d, set, remove }: { channel: string; d: TriggerD
   );
 }
 
-/** Whose messages a message trigger takes: the entries a receive set may have; none, anyone. */
+/** Whose messages a message trigger takes: the entries a receive set may have, and any agent's
+ *  last words; none, anyone. */
 function Senders({ channel, from, set }: { channel: string; from: string[]; set: (f: string[]) => void }) {
-  const options = useRecvOptions(channel);
+  const options = [...useRecvOptions(channel), { entry: ANY_AGENT, label: t("on.anyAgentName"), face: <Bot size={16} className="shrink-0 text-ink-2" /> }];
   return (
     <div className={LABEL}>
       <span className="flex items-baseline gap-2">

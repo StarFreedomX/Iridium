@@ -14,7 +14,7 @@ import { cn, IconKey, MenuPortal, MENU_ITEM } from "../../ui";
 import { useMembers } from "./gate";
 import { memberError } from "./key";
 import { triggerWords, useRecvName, useRecvOptions } from "./recv";
-import { dailyCron, EVENTS, triggerLine } from "./scripts";
+import { dailyCron, triggerLine } from "./scripts";
 
 const POPUP = "g-unfold glass thick float rounded-lg p-1.5 text-ink outline-none";
 const ITEM = MENU_ITEM;
@@ -61,7 +61,7 @@ export function OnSection({ channel, session }: { channel: string; session: stri
   );
 }
 
-/** ＋: who speaks (a submenu of the senders), a word, a time, an event (a submenu). */
+/** ＋: who speaks (a submenu of the senders), a word, a time, a member joining. */
 function AddMenu({ channel, session, add, type }: { channel: string; session: string; add: (tr: Trigger) => void; type: (k: "words" | "cron") => void }) {
   const senders = useRecvOptions(channel, session);
   const sub = (label: string, i: number, items: { key: string; label: string; face?: ReactNode; tr: Trigger }[]) => (
@@ -102,7 +102,9 @@ function AddMenu({ channel, session, add, type }: { channel: string; session: st
               <Menu.Item onClick={() => requestAnimationFrame(() => type("cron"))} style={{ "--i": 2 } as CSSProperties} className={ITEM}>
                 {t("on.addCron")}
               </Menu.Item>
-              {sub(t("on.addEvent"), 3, EVENTS.map((e) => ({ key: e, label: t(`on.ev.${e}`), tr: { event: [e] } })))}
+              <Menu.Item onClick={() => add({ event: ["join"] })} style={{ "--i": 3 } as CSSProperties} className={ITEM}>
+                {t("on.ev.join")}
+              </Menu.Item>
             </div>
           </Menu.Popup>
         </Menu.Positioner>

@@ -92,13 +92,28 @@ func TestRoute(t *testing.T) {
 	if ValidNick("全体成员") || ValidNick("全体AGENT") {
 		t.Error("a reserved name taken as a nick")
 	}
-	for set, want := range map[string]bool{"*": true, "web/*": true, "web/kumo": true, "qq/*": false, "agent:s1": false} {
+	for set, want := range map[string]bool{"*": true, "web/*": true, "web/kumo": true, "qq/*": false, "agent:s1": false, "agent:*": false} {
 		if Receives([]string{set}, "web/kumo") != want {
 			t.Errorf("Receives(%q, web/kumo) != %v", set, want)
 		}
 	}
 	if Receives([]string{"*", "web/*"}, "agent:s1") || !Receives([]string{"agent:s1"}, "agent:s1") {
 		t.Error("an agent's words: only an entry of its own")
+	}
+	// "agent:*": every agent's turn's last words, a script's none; never the agent's own.
+	if !Receives([]string{"agent:*"}, "agent:s1") || Receives([]string{"agent:*"}, "script:x") {
+		t.Error("agent:*")
+	}
+	anyAgent := []api.Trigger{{Message: &api.MessageTrigger{From: []string{"agent:*"}}}}
+	watchers := []Agent{{"a", "a", anyAgent}, {"b", "b", of("*")}}
+	if d := Route("done", nil, From{Member: "agent:c", Session: "c"}, watchers); strings.Join(d.Wake, " ") != "a" {
+		t.Errorf("another agent's words: %+v", d)
+	}
+	if d := Route("done", nil, From{Member: "agent:a", Session: "a"}, watchers); len(d.Wake) != 0 {
+		t.Errorf("its own words: %+v", d)
+	}
+	if d := Route("hi", nil, From{Member: "web/kumo"}, watchers); strings.Join(d.Wake, " ") != "b" {
+		t.Errorf("a person's words: %+v", d)
 	}
 }
 

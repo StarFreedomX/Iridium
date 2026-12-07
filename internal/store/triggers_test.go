@@ -8,7 +8,7 @@ import (
 
 // 63: Web Push's tables, the public links and the members' send are gone; 64: every agent's
 // subscriptions a list of them, with the events named as now, the scripts' and the archived
-// agents' too.
+// agents' too; 73 then drops the events but join, and an agent's command (TestMigrateOnTrimmed).
 func TestMigrateTriggersNow(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "iridium.db")
 	db := openAt(t, path, 61)
@@ -49,8 +49,8 @@ func TestMigrateTriggersNow(t *testing.T) {
 		"agent:old":    `[{"message":{"from":["*","agent:x"]}}]`,
 		"agent:at":     "[]",
 		"agent:none":   "[]",
-		"agent:events": `[{"event":["wake","join"],"text":"hi"},{"command":"go"}]`,
-		"agent:now":    `[{"event":["wake"]}]`,
+		"agent:events": `[{"event":["join"],"text":"hi"}]`,
+		"agent:now":    `[]`,
 	} {
 		if got[member] != want {
 			t.Errorf("%s: %s, not %s", member, got[member], want)
@@ -63,7 +63,7 @@ func TestMigrateTriggersNow(t *testing.T) {
 		Nick string
 		On   json.RawMessage
 	}
-	if json.Unmarshal([]byte(s.Kept("archived:c/agent:gone")), &a) != nil || a.Nick != "gone" || string(a.On) != `[{"event":["wake"]}]` {
+	if json.Unmarshal([]byte(s.Kept("archived:c/agent:gone")), &a) != nil || a.Nick != "gone" || string(a.On) != `[]` {
 		t.Errorf("archived: %s", s.Kept("archived:c/agent:gone"))
 	}
 	var n int
@@ -72,5 +72,96 @@ func TestMigrateTriggersNow(t *testing.T) {
 	}
 	if s.db.QueryRow(`SELECT COUNT(*) FROM pragma_table_info('channel_members') WHERE name = 'send'`).Scan(&n); n != 0 {
 		t.Error("send left")
+	}
+}
+
+// 73: what an on may have is fewer (kumo, 2026-12-07): the events but join go, and an agent's
+// command; a script keeps its command. Each channel that lost some has one line saying what;
+// one that lost nothing, none.
+func TestMigrateOnTrimmed(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "iridium.db")
+	db := openAt(t, path, 72)
+	for _, q := range []string{
+		`INSERT INTO agent_names (session, name) VALUES ('nagi', 'Nagi'), ('kept', 'Kept')`,
+		`INSERT INTO channel_members (channel, member, triggers, seen, joined_at, nick) VALUES
+			('c', 'agent:nagi', '[{"message":{"from":["*"]}},{"event":["join","leave","ask"],"text":"hi"},{"command":"go"},{"event":["error"]}]', 0, 1, ''),
+			('c', 'agent:other', '[{"event":["rename"]}]', 0, 2, 'Oto'),
+			('c', 'agent:kept', '[{"message":{"from":["agent:*"],"words":["x"]}},{"cron":"0 9 * * *"},{"event":["join"]}]', 0, 3, ''),
+			('d', 'agent:kept', '[{"message":{"from":["*"]}}]', 0, 1, '')`,
+		`INSERT INTO channel_scripts (channel, name, run, triggers, enabled, made, changed, created_at, changed_at) VALUES
+			('c', 'watch', 'true', '[{"command":"w"},{"event":["wake","join"]}]', 1, '{}', '{}', 1, 1),
+			('d', 'ok', 'true', '[{"command":"w"},{"cron":"0 9 * * *"}]', 1, '{}', '{}', 1, 1)`,
+		`INSERT INTO meta (key, value) VALUES ('archived:e/agent:gone', '{"at":1,"nick":"gone","on":[{"event":["ask"]},{"cron":"1 * * * *"}]}')`,
+		`INSERT INTO channel_messages (channel, seq, author, name, kind, text, data, ref, origin, hop, at, edited_at, gone) VALUES ('c', 4, 'u', '', 'user', 'hi', '', '', '', 0, 1, 0, 0)`,
+	} {
+		if _, err := db.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	db.Close()
+	s, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	got := map[string]string{}
+	for _, ch := range []string{"c", "d"} {
+		ms, err := s.ChannelMembers(ch)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, m := range ms {
+			got[ch+" "+m.Member] = m.Triggers
+		}
+	}
+	for k, want := range map[string]string{
+		"c agent:nagi":  `[{"message":{"from":["*"]}},{"event":["join"],"text":"hi"}]`,
+		"c agent:other": `[]`,
+		"c agent:kept":  `[{"message":{"from":["agent:*"],"words":["x"]}},{"cron":"0 9 * * *"},{"event":["join"]}]`,
+		"d agent:kept":  `[{"message":{"from":["*"]}}]`,
+	} {
+		if got[k] != want {
+			t.Errorf("%s: %s, not %s", k, got[k], want)
+		}
+	}
+	if x, _, err := s.Script("c", "watch"); err != nil || x.Triggers != `[{"command":"w"},{"event":["join"]}]` {
+		t.Errorf("script: %+v %v", x, err)
+	}
+	if x, _, err := s.Script("d", "ok"); err != nil || x.Triggers != `[{"command":"w"},{"cron":"0 9 * * *"}]` {
+		t.Errorf("script kept: %+v %v", x, err)
+	}
+	if v := s.Kept("archived:e/agent:gone"); v != `{"at":1,"nick":"gone","on":[{"cron":"1 * * * *"}]}` {
+		t.Errorf("archived: %s", v)
+	}
+	lines := func(ch string) []ChannelMessage {
+		var out []ChannelMessage
+		rows, err := s.db.Query(`SELECT `+messageCols+` FROM channel_messages WHERE channel = ? AND kind = 'note' ORDER BY seq`, ch)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer rows.Close()
+		for rows.Next() {
+			m, err := scanMessage(rows)
+			if err != nil {
+				t.Fatal(err)
+			}
+			out = append(out, m)
+		}
+		return out
+	}
+	c := lines("c")
+	if len(c) != 1 || c[0].Seq != 5 || c[0].Author != "iridium" || c[0].Data != `{"event":{"type":"on-trim"}}` ||
+		c[0].Text != "已去掉不再支持的唤醒：@Nagi 成员移出时、提问时、发送 /go 时、出错时；@Oto 改名时；命令「watch」唤醒变更时" {
+		t.Errorf("c: %+v", c)
+	}
+	if d := lines("d"); len(d) != 0 {
+		t.Errorf("d lost nothing: %+v", d)
+	}
+	if e := lines("e"); len(e) != 1 || e[0].Seq != 1 || e[0].Text != "已去掉不再支持的唤醒：@gone 提问时" {
+		t.Errorf("e: %+v", e)
+	}
+	var n int
+	if s.db.QueryRow(`SELECT COUNT(*) FROM channel_fts WHERE channel_fts MATCH ?`, "watch").Scan(&n); n != 1 {
+		t.Errorf("the line is found by its words: %d", n)
 	}
 }
