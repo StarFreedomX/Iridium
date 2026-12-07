@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Session } from "../src/api/types.gen";
 import { hopAt } from "../src/home/climbers";
-import { walkersOf, waveHue } from "../src/home/home";
+import { monotone, walkersOf, waveHue } from "../src/home/home";
 
 describe("home line", () => {
   it("turns through soft hues, never green", () => {
@@ -68,5 +68,22 @@ describe("hop", () => {
       prev = hopAt(ms, 850, 12);
     }
     for (let ms = 0; ms <= 850; ms += 5) expect(hopAt(ms, 850, 12)).toBeLessThanOrEqual(12.0001);
+  });
+});
+
+describe("the line's curve", () => {
+  it("never goes past its days, a day of none its floor", () => {
+    const pts = [[0, 190], [100, 20], [200, 190], [300, 190], [400, 60], [500, 189], [600, 30], [700, 30]] as const;
+    const m = monotone(pts);
+    const bz = (a: number, b: number, c: number, d: number, u: number) => (1 - u) ** 3 * a + 3 * (1 - u) ** 2 * u * b + 3 * (1 - u) * u * u * c + u ** 3 * d;
+    for (let i = 0; i < pts.length - 1; i++) {
+      const [x1, y1] = pts[i]!, [x2, y2] = pts[i + 1]!, h = (x2 - x1) / 3;
+      const lo = Math.min(y1, y2) - 1e-9, hi = Math.max(y1, y2) + 1e-9;
+      for (let u = 0; u <= 1; u += 0.02) {
+        const yy = bz(y1, y1 + m[i]! * h, y2 - m[i + 1]! * h, y2, u);
+        expect(yy).toBeGreaterThanOrEqual(lo);
+        expect(yy).toBeLessThanOrEqual(hi);
+      }
+    }
   });
 });

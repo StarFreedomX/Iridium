@@ -43,7 +43,9 @@ import { homeQ, useChangelog, useHomeSums, useRunning, type Running } from "./da
 import { HomePanel, type Kind } from "./panel";
 
 /** The line's height, and how far its top and foot keep from the edge. */
-const H = 200, TOP = 22, FOOT = 8;
+// The foot leaves room under a day of none: the stroke, today's dot and its glow whole (kumo,
+// 2026-12-08: a zero day's line sat on the box's edge, half cut).
+const H = 214, TOP = 22, FOOT = 26;
 
 /** Whose usage the line shows, and where the choice is kept in this browser. */
 type Who = "all" | "me";
@@ -99,6 +101,29 @@ function useTween(to: number[], ms = 700, there = false): number[] {
   return now;
 }
 
+/** The slopes of a monotone cubic through pts (x growing): each the weighted mean of the slopes
+ *  either side, none where the line turns, held to three times the lesser (Fritsch–Carlson). */
+export function monotone(pts: readonly (readonly [number, number])[]): number[] {
+  const n = pts.length;
+  if (n < 2) return pts.map(() => 0);
+  const h = (i: number) => pts[i + 1]![0] - pts[i]![0];
+  const s = (i: number) => (h(i) ? (pts[i + 1]![1] - pts[i]![1]) / h(i) : 0);
+  const out = pts.map((_, i) => {
+    if (i === 0 || i === n - 1) return 0;
+    const s0 = s(i - 1), s1 = s(i), h0 = h(i - 1), h1 = h(i);
+    if (s0 * s1 <= 0) return 0;
+    const p = (s0 * h1 + s1 * h0) / (h0 + h1);
+    return Math.sign(s0) * Math.min(Math.abs(s0), Math.abs(s1), 0.5 * Math.abs(p)) * 2;
+  });
+  // The ends: as d3's, half way from the slope next to them to the chord's.
+  out[0] = h(0) ? (3 * s(0) - out[1]!) / 2 : 0;
+  out[n - 1] = h(n - 2) ? (3 * s(n - 2) - out[n - 2]!) / 2 : 0;
+  // Held so the ends turn no further than their chords.
+  if (out[0]! * s(0) < 0) out[0] = 0;
+  if (out[n - 1]! * s(n - 2) < 0) out[n - 1] = 0;
+  return out;
+}
+
 /** A day's one letter (一 … 日; M … S), from its date (YYYY-MM-DD). */
 const dayLetter = (day: string, lang: Lang) => {
   const d = new Date(`${day}T12:00:00`);
@@ -134,9 +159,12 @@ function Wave({ days, busy, walkers }: { days: { day: string; n: number }[]; bus
   const line = (segs: Seg4[]) => {
     const pts = at.length ? [[0, y(v(0) * 0.6)] as const, ...at, [w, at.at(-1)![1]] as const] : [];
     let d = pts.length ? `M${pts[0]![0]},${pts[0]![1]}` : "";
+    // A monotone cubic (as d3's monotoneX, Fritsch–Carlson): between two days it never goes
+    // past either, so a day of none is the line's floor, never under it (kumo, 2026-12-08).
+    const m = monotone(pts);
     for (let i = 0; i < pts.length - 1; i++) {
-      const p0 = pts[i - 1] ?? pts[i]!, p1 = pts[i]!, p2 = pts[i + 1]!, p3 = pts[i + 2] ?? p2, k = 0.17;
-      const c1 = [p1[0] + (p2[0] - p0[0]) * k, p1[1] + (p2[1] - p0[1]) * k] as const, c2 = [p2[0] - (p3[0] - p1[0]) * k, p2[1] - (p3[1] - p1[1]) * k] as const;
+      const p1 = pts[i]!, p2 = pts[i + 1]!, h = (p2[0] - p1[0]) / 3;
+      const c1 = [p1[0] + h, p1[1] + m[i]! * h] as const, c2 = [p2[0] - h, p2[1] - m[i + 1]! * h] as const;
       segs.push([p1, c1, c2, p2]);
       d += ` C${c1[0]},${c1[1]} ${c2[0]},${c2[1]} ${p2[0]},${p2[1]}`;
     }
