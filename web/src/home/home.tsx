@@ -63,8 +63,10 @@ function WhoSwitch({ who, pick }: { who: Who; pick: (w: Who) => void }) {
         <span aria-hidden className="text-[11px] text-ink-3 group-hover:text-ink">Me</span>
         {/* Its track paper with a hairline whichever way (kumo, 2026-12-08); only the knob moves,
             faint off, the line's colour on. */}
-        <span aria-hidden className="relative h-6 w-10 rounded-full bg-paper shadow-[inset_0_0_0_0.5px_var(--edge),0_0_0_0.5px_var(--edge)]">
-          <span className={cn("absolute top-0.5 left-0.5 size-5 rounded-full transition-[transform,background-color,box-shadow] duration-(--dur-2) ease-(--ease-spring)", on ? "translate-x-4 bg-(--wave-a) shadow-[0_1px_2px_oklch(0_0_0/0.18)]" : "bg-[color-mix(in_srgb,var(--ink)_14%,transparent)]")} />
+        {/* Sized in px, the knob inside the track by 3 px every side, on and off (kumo, 2026-12-08:
+            it stood out of the track on a phone). */}
+        <span aria-hidden className="relative block shrink-0 rounded-full bg-paper shadow-[inset_0_0_0_0.5px_var(--edge),0_0_0_0.5px_var(--edge)]" style={{ width: 40, height: 24 }}>
+          <span className={cn("absolute block rounded-full transition-[transform,background-color,box-shadow] duration-(--dur-2) ease-(--ease-spring)", on ? "bg-(--wave-a) shadow-[0_1px_2px_oklch(0_0_0/0.18)]" : "bg-[color-mix(in_srgb,var(--ink)_14%,transparent)]")} style={{ top: 3, left: 3, width: 18, height: 18, transform: on ? "translateX(16px)" : undefined }} />
         </span>
       </button>
     </Tip>

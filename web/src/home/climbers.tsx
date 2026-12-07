@@ -24,6 +24,8 @@ type Mode = "walk" | "in" | "out";
 type State = { w: Walker; x: number; dir: 1 | -1; speed: number; rest: number; hopAt: number; hopMs: number; hopH: number; with?: string; lastTurn: number; mode: Mode; up: number; upV: number };
 
 const SIZE = 22;
+/** The least air between two faces (px). */
+const GAP_PX = 6;
 /** Room above the line's box for a hop at its highest peak (px). */
 export const HEAD = 28;
 /** A hop's height at ms into it, of ms long and h high: up eased out, down eased in and out, then
@@ -137,9 +139,21 @@ export function Climbers({ pool, y, width, from, to, peaks, valleys }: { pool: W
         if (s.with !== undefined && !mate) s.with = undefined;
         if (mate) {
           s.dir = mate.dir;
-          const want = Math.max(a, Math.min(b, mate.x - mate.dir * 26));
+          const want = Math.max(a, Math.min(b, mate.x - mate.dir * (SIZE + GAP_PX)));
           s.x += Math.max(-1, Math.min(1, (want - s.x) / 8)) * 60 * dt;
           if (Math.random() < 0.002) s.with = undefined;
+          continue;
+        }
+        // Never into another (kumo, 2026-12-08: two overlapped in a valley): one walking near
+        // another ahead of it, closer than a face and a little, waits a moment or turns back; one
+        // already over another steps off it. Two keeping together keep that apart too.
+        const close = now.find((o) => o !== s && o.mode === "walk" && o.with !== s.w.key && Math.abs(o.x - s.x) < SIZE + GAP_PX && (o.x - s.x) * s.dir >= 0);
+        if (close) {
+          if (Math.abs(close.x - s.x) < SIZE * 0.8) s.x -= s.dir * 30 * dt;
+          if (Math.random() < 0.5) s.dir = (s.dir * -1) as 1 | -1;
+          else s.rest = 0.3 + Math.random() * 0.5;
+          if (s.x < a) s.x = a;
+          if (s.x > b) s.x = b;
           continue;
         }
         // Uphill slower, downhill quicker: by the slope under it.
