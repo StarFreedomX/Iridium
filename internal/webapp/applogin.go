@@ -173,7 +173,40 @@ func (w *Web) apiAppStart(rw http.ResponseWriter, r *http.Request, key string) {
 	w.apps.mu.Unlock()
 	w.log.Info("webapp: device login asked", "name", name, "platform", l.platform, "client", key)
 	url := w.origin + "/_ir/app?id=" + id
-	writeJSON(rw, http.StatusOK, map[string]any{"id": id, "code": l.code, "url": url, "expires": l.expires})
+	// join: an issued link the app's own window opens logs it in by this request too (join/enter
+	// {app}), no browser (docs/app.md "登录"); an app that does not see it goes by the browser.
+	writeJSON(rw, http.StatusOK, map[string]any{"id": id, "code": l.code, "url": url, "expires": l.expires, "join": l.app})
+}
+
+// takeAppJoin is the desktop app's request j names, taken (it admits one device), if j's secret is
+// the one it was asked with and nobody has answered it; nil otherwise.
+func (w *Web) takeAppJoin(j appJoin, now time.Time) *appLogin {
+	sum := sha256.Sum256([]byte(j.Secret))
+	w.apps.mu.Lock()
+	defer w.apps.mu.Unlock()
+	w.apps.pruneLocked(now)
+	l, ok := w.apps.m[j.ID]
+	if !ok || !l.app || l.answered || subtle.ConstantTimeCompare(sum[:], l.verifier) != 1 {
+		return nil
+	}
+	delete(w.apps.m, j.ID)
+	return l
+}
+
+// mark makes s the desktop app's that asked by l (none: as it is), as app/finish does.
+func (l *appLogin) mark(s *Session) {
+	if l == nil {
+		return
+	}
+	s.App, s.Platform, s.Device, s.Machine = true, l.platform, l.device, l.machine
+}
+
+// appDevice tells the app's computer is login's now (docs/app.md "登录" 归属) when s is the
+// desktop app's on one.
+func (w *Web) appDevice(login string, s Session) {
+	if s.App && s.Machine != "" && w.cfg.OnAppDevice != nil {
+		w.cfg.OnAppDevice(login, s.Machine)
+	}
 }
 
 type appPollRequest struct {
@@ -282,9 +315,7 @@ func (w *Web) apiAppFinish(rw http.ResponseWriter, r *http.Request, key string) 
 	if w.cfg.OnPasskey != nil {
 		w.cfg.OnPasskey(found.login)
 	}
-	if found.machine != "" && w.cfg.OnAppDevice != nil {
-		w.cfg.OnAppDevice(found.login, found.machine)
-	}
+	w.appDevice(found.login, s)
 	w.setCookie(rw, token, s, now)
 	writeJSON(rw, http.StatusOK, map[string]any{"ok": true, "name": info.Name, "device": s.ID})
 }

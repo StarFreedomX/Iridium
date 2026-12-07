@@ -52,6 +52,7 @@ type harness struct {
 	revoked   []string
 	shown     atomic.Int32 // OnTerminals calls
 	joined    []Joined
+	owned     []string // OnAppDevice's "login machine", as told
 }
 
 type appReply struct {
@@ -159,6 +160,7 @@ func (h *harness) open(origin string) {
 		Logger:       log,
 		Now:          h.clock.Now,
 		OnJoin:       func(j Joined) { h.joined = append(h.joined, j) },
+		OnAppDevice:  func(login, machine string) { h.owned = append(h.owned, login+" "+machine) },
 		Probe:        func(t string) bool { return h.probe != "" && t == h.probe },
 	})
 	if err != nil {

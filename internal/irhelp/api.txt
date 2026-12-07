@@ -222,7 +222,7 @@ GET internal/apps/{id}/logins/{login}/avatar - -> image  the face of an app's lo
 PUT internal/apps/{id}/logins/{login}/avatar {avatar} -> {ok}  give it one: a PNG, JPEG or WebP image in base64 (or the image itself as the body), at most 2 MB; person only
 DELETE internal/apps/{id}/logins/{login}/avatar - -> {ok}  take it away; person only
 PUT internal/me/logins/{login}/avatar {avatar} -> {ok}  an app gives a login of its own a face (as above); the app's own TOKEN only
-POST internal/invites {name?, guest?, guilds?, login?} -> Invite  签发: a one-time ir_web link (10 min) that logs in the one device that opens it: a new login, a guest in these folder groups or not; login: one more device of that login there (lost devices, expired with nothing bound); an agent gets 202 {need} (not for login)
+POST internal/invites {name?, guest?, guilds?, login?} -> Invite  签发: a one-time ir_web link (10 min) that logs in the one device that opens it: a new login, a guest in these folder groups or not; login: one more device of that login there (lost devices, expired with nothing bound), by who manages, or by the login itself in person (a guest too; not from a device added by 添加设备: 403 added_device; 5 unused at most: 429 too_many_links); an agent gets 202 {need} (not for login)
 GET internal/apps/ir_web/logins/{login}/devices - -> Devices  its devices' logins (30 days each), issued links not used yet, its authenticator; it or a person not a guest
 DELETE internal/apps/ir_web/logins/{login}/devices/{device} - -> {ok}  锁定: that device's login ends now, its open streams too; it or a person not a guest
 POST internal/apps/ir_web/logins/{login}/devices/{device}/unlock - -> {ok}  let a device renew again before its hour (locked by wrong codes); person only

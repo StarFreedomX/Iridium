@@ -355,7 +355,7 @@ agent 在频道里（`docs/channels.md`）。`{id}` 是频道的 ID；给会话�
 | `PUT /v1/internal/apps/ir_web/logins/{login}/passkeys/{id}/device` | `PasskeyDevice` | 设备，`""` 是自动 |
 | `DELETE /v1/internal/apps/ir_web/logins/{login}/passkeys/{id}` | → `{ok}` | 删一个，用它登录的浏览器退出；最后一个 409 `last_passkey` |
 | `DELETE /v1/internal/apps/ir_web/logins/{login}/passkeys/links/{id}` | → `{ok}` | 撤掉没用的加设备链接 |
-| `POST /v1/internal/invites` | `NewInvite` → `Invite` | 网页的一次性邀请（10 分钟），进来的是非访客登录；先要公网地址。只有能批的人；agent 调的回 202 `Pending` |
+| `POST /v1/internal/invites` | `NewInvite` → `Invite` | 网页的一次性邀请（10 分钟），进来的是非访客登录；先要公网地址。只有能批的人；agent 调的回 202 `Pending`。带 `login` 是签发给已有的登录：能批的人，或那个登录本人（访客也行），见“身份” |
 | `GET /v1/internal/usage?days=N&terminal=<ID、名字或 me>` | → `Usage` | 按日期、应用或登录、agent、模型合计的用量（`by=hour`、`by=weekhour` 同前）；`node=<名字或 ID>`（之前叫 `machine`）只算在那里的会话（页面从别的电脑上的会话打开用量时用）。子代理花的算进开它的回合和会话（会话的 `tokens` 同样），记在主线程的模型下（Claude 按 `modelUsage` 分模型）；回合结束后才花的另记一笔（Codex：子代理回合结束时；dsh：子代理结束或下个回合开始时；Claude 算进下一回合）。上下文只算主线程（kumo，2026-12-03）。行带 `via`：经哪个应用来的（kumo，2026-12-03）——电脑用自己的 TOKEN 代主人说话时是那台电脑，记在主人的登录上；应用（Bot）的某个登录说的是那个应用，记成 `<应用>/<登录>`，`terminals` 里有它的名字；网页登录和主机自己的为空。按应用查（`app=`）也包括经它来的。看别人的要管理权。一轮算给谁：每一轮记给起它的人（kumo，2026-12-06：每行都要有来源，“来源不明”只说明有 bug）：输入起的是发这条输入的人（应用的登录记 `<应用>/<登录>`；Iridium 自己的转达、提示算给这一轮为之而起的人，`Owner`）；一轮里单独跑的消息从那里起算给它的人；agent 自己起的一轮：后台任务结束起的算给开这个任务的那一轮的人，别的算给最后一条输入的人。重启不丢：最后一条输入从库里读回（`inputs`），进行中的那一轮记在 `turnsource:<会话>`，从开始到结束；服务端还没起来时结束的一轮等它起来再记（`session.Options.Wired`）。这样仍会“来源不明”的只有从没收到过任何输入、也没有记下谁开的会话 |
 | `GET /v1/internal/usage?channel=<ID>`、`?by=channel` | → `Usage` | 回合记下了在哪里跑的（`rows.node`，空是本节点）和替哪个频道干的（2026-12-04 起）。`channel=`：只算替这个频道干的回合；`by=channel`：每行的 `day` 是频道 ID（空是之前没记的），名字在 `channels` |
 | `POST /v1/internal/quota/refresh` | `{agent}` → `Quota` | 现在读一次这个 agent 的额度，至多等 20 秒，答的是读完后的 `Quota`。管理权 |
@@ -403,7 +403,7 @@ agent 在频道里（`docs/channels.md`）。`{id}` 是频道的 ID；给会话�
 - 自己的电脑（kumo，2026-12-02）：访客也有、也能用自己的电脑。它看见并批准新电脑的配对（`app_join` 且有 `os`；不含更新已有应用的和 Bot 的），批了就是它的；自己的电脑能放开命令行和文件夹（`grant`）、浏览和新建那边的文件夹、改名字头像、改成没有归属（不能给别人）、删除。别人的不行，agent 都不行。`GET /v1/internal/apps` 里自己的电脑带 `computer`。
 - 管理（批申请、开配对、邀请、看所有用量、改别人的资料和通行密钥）：主机或非访客的网页登录，批申请要本人在场，agent 的 `ir` 不能批。
 - 登录和设备（kumo，2026-12-02；`docs/web.md`“设备登录”）：
-  - **签发**（`POST internal/invites`，新登录；带 `login` 是给已有登录再签发一台设备）：主机或非访客的网页登录本人；agent 要新登录走需要，给已有登录签发一律 403。
+  - **签发**（`POST internal/invites`，新登录；带 `login` 是给已有登录再签发一台设备）：主机或非访客的网页登录本人；给自己（`login` 是自己）每个网页登录本人都行，访客也行（kumo，2026-12-07），由添加设备、命令行进来的设备不行（403 `added_device`），自己发的没用的最多 5 个（429 `too_many_links`）；agent 要新登录走需要，给已有登录签发一律 403。
   - **设备列表**（`GET …/logins/{login}/devices`）、**锁定设备**（`DELETE …/devices/{device}`）、删通行密钥、移除身份验证器：登录本人（任何一台设备）或非访客、主机；agent 不行。
   - **绑定**通行密钥和身份验证器（`POST …/passkeys/options`、`POST …/passkeys`、`POST`/`PUT …/authenticator`）：只有登录本人在这台设备上（kumo，2026-12-02：没有“允许自行绑定”）；别人（非访客、主机）不能替它绑。
   - **解锁续期**（`POST …/devices/{device}/unlock`）：非访客本人或主机。

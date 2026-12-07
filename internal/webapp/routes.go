@@ -245,6 +245,15 @@ type joinRequest struct {
 	Name  *string `json:"name"`
 	// Key: the device's key's public half (devicekey.go); "" none, 未绑定.
 	Key string `json:"key,omitempty"`
+	// App: the desktop app's own window opened the link (docs/app.md "登录"): the request it
+	// asked by (app/start) and its secret. The device is the app's then (its computer's name,
+	// its machine), as one app/finish logs in.
+	App *appJoin `json:"app,omitempty"`
+}
+
+type appJoin struct {
+	ID     string `json:"id"`
+	Secret string `json:"secret"`
 }
 
 type joinReply struct {
@@ -313,6 +322,13 @@ func (w *Web) apiJoinEnter(rw http.ResponseWriter, r *http.Request, key string) 
 		return
 	}
 	now := w.now()
+	var app *appLogin
+	if req.App != nil {
+		if app = w.takeAppJoin(*req.App, now); app == nil {
+			w.failed(rw, key, "device login", http.StatusForbidden, "app_expired", errors.New("no such request of the app's"))
+			return
+		}
+	}
 	w.mu.Lock()
 	inv, ok := w.inviteLocked(req.Token, now)
 	if !ok {
@@ -328,6 +344,7 @@ func (w *Web) apiJoinEnter(rw http.ResponseWriter, r *http.Request, key string) 
 			return
 		}
 		token, s := w.newSessionLocked(info.ID, ViaIssue, nil, pub, r, now)
+		app.mark(&s)
 		err := w.commitLocked(Change{DeleteInvites: []string{inv.ID}, Sessions: []Session{s}})
 		w.mu.Unlock()
 		if err != nil {
@@ -335,10 +352,11 @@ func (w *Web) apiJoinEnter(rw http.ResponseWriter, r *http.Request, key string) 
 			return
 		}
 		w.core.Seen(info.ID)
-		w.log.Info("webapp: device issued", "endpoint", info.ID, "name", info.Name, "device", s.ID, "bound", len(pub) > 0, "client", key)
+		w.log.Info("webapp: device issued", "endpoint", info.ID, "name", info.Name, "device", s.ID, "bound", len(pub) > 0, "app", s.App, "client", key)
 		if w.cfg.OnPasskey != nil {
 			w.cfg.OnPasskey(info.ID)
 		}
+		w.appDevice(info.ID, s)
 		w.setCookie(rw, token, s, now)
 		writeJSON(rw, http.StatusOK, map[string]any{"ok": true, "name": info.Name, "device": s.ID})
 		return
@@ -364,6 +382,7 @@ func (w *Web) apiJoinEnter(rw http.ResponseWriter, r *http.Request, key string) 
 		return
 	}
 	token, s := w.newSessionLocked(info.ID, ViaIssue, nil, pub, r, now)
+	app.mark(&s)
 	// With a login there, the first-run link has done its part, whichever invite was used.
 	del := append(w.setupInvitesLocked(), inv.ID)
 	err = w.commitLocked(Change{DeleteInvites: del, Creds: []Cred{{Login: info.ID}}, Sessions: []Session{s}})
@@ -375,10 +394,11 @@ func (w *Web) apiJoinEnter(rw http.ResponseWriter, r *http.Request, key string) 
 	}
 	w.removeSetupFile()
 	w.log.Info("webapp: login joined", "endpoint", info.ID, "name", info.Name, "client", key, "setup", inv.Setup,
-		"perms", len(inv.Perms) > 0, "device", s.ID, "bound", len(pub) > 0)
+		"perms", len(inv.Perms) > 0, "device", s.ID, "bound", len(pub) > 0, "app", s.App)
 	if w.cfg.OnJoin != nil {
 		w.cfg.OnJoin(Joined{Endpoint: info, Perms: inv.Perms, Setup: inv.Setup})
 	}
+	w.appDevice(info.ID, s)
 	w.setCookie(rw, token, s, now)
 	writeJSON(rw, http.StatusOK, map[string]any{"ok": true, "name": info.Name, "device": s.ID})
 }

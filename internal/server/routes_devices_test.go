@@ -223,9 +223,9 @@ func TestDevicesAndBind(t *testing.T) {
 			t.Fatalf("%s, for another: %d", p, code)
 		}
 	}
-	// It may not issue a link for itself.
-	if code := pad.do("POST", "/v1/internal/invites", api.NewInvite{Login: "pad"}, nil); code != 403 {
-		t.Fatalf("issued by itself: %d", code)
+	// It issues for itself (kumo, 2026-12-07), not for another (TestIssueOwnLink).
+	if code := pad.do("POST", "/v1/internal/invites", api.NewInvite{Login: "kumo"}, nil); code != 403 {
+		t.Fatalf("issued by a guest for another: %d", code)
 	}
 	if code := l.do("agent", "POST", "/v1/internal/invites", api.NewInvite{Login: "pad"}, nil); code != 403 {
 		t.Fatalf("issued by an agent: %d", code)

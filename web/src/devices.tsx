@@ -1,6 +1,7 @@
 // A login's devices (设备登录) and its authenticator (身份验证器), on its identity page
 // (manage.tsx LoginDetail): docs/web.md "设备". Each device a row as the sidebar's: what it is,
-// how it came, when, where; 锁定 ends it at once. 签发链接 (a non-guest) logs in one more.
+// how it came, when, where; 锁定 ends it at once. 签发链接 logs in one more: the login itself
+// (a guest too), or one not a guest for another.
 // The authenticator bound here by the login itself: a QR code and its key, shown once, confirmed by
 // one code.
 import { useQueryClient } from "@tanstack/react-query";
@@ -49,7 +50,7 @@ export function DevicesCount({ login }: { login: Login }) {
   return <>{t("devices.count", { n })}</>;
 }
 
-/** Its devices, newest first; the links issued for it not used yet; 签发链接 for a non-guest. */
+/** Its devices, newest first; the links issued for it not used yet; 签发链接 (mayIssue). */
 export function DevicesFold({ login }: { login: Login }) {
   useLang();
   const me = useMe().data;
@@ -58,6 +59,7 @@ export function DevicesFold({ login }: { login: Login }) {
   const changed = useChanged(login.id);
   const qc = useQueryClient();
   const at = `devices:${login.id}`;
+  const issues = mayIssue(login.id === me?.login, full, q.data?.devices);
   // The link just issued, kept in this page alone (the server keeps none): its row's copy key.
   const secret = useSecret();
   const just = secret && "invite" in secret && secret.at === at ? secret.invite : null;
@@ -95,9 +97,18 @@ export function DevicesFold({ login }: { login: Login }) {
       {/* 添加设备: the new device's code typed on the gate's page (/_ir/app), not a QR code scanned
           (kumo, 2026-12-02: a computer's browser cannot scan). One's own login alone. */}
       {login.id === me?.login && <AddItemRow id={`add:${login.id}`} label={t("devices.add")} onClick={() => location.assign("/_ir/app")} />}
-      {full && <AddItemRow id={`issue:${login.id}`} label={t("devices.issue")} onClick={() => void issue()} />}
+      {issues && <AddItemRow id={`issue:${login.id}`} label={t("devices.issue")} onClick={() => void issue()} />}
     </div>
   );
+}
+
+/** 签发链接 is offered: for its own login (a guest too; kumo, 2026-12-07) from this device when it
+ *  may let others in (not one let in by 添加设备 or the terminal, nor the app's from before: the
+ *  server says added_device); for another login, to one that manages. */
+export function mayIssue(mine: boolean, full: boolean, devices?: DeviceLogin[]) {
+  if (!mine) return full;
+  const cur = devices?.find((d) => d.current);
+  return !!cur && cur.via !== "device" && cur.via !== "cli" && !(!cur.via && cur.app);
 }
 
 function DeviceRow({ login, d, full, changed }: { login: string; d: DeviceLogin; full: boolean; changed: () => void }) {

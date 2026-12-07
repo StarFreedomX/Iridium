@@ -745,7 +745,8 @@ func (u *ui) local(p *mygo.Page, verb, arg string) {
 
 // login logs the window in to arg (an address, or an invite link) from the system's browser: arg
 // put in the list first if it is not there, w (the picker) told the code to check and, once the
-// person allows it, that it is done; the Iridium is then opened.
+// person allows it, that it is done; the Iridium is then opened. An issued link is opened in the
+// window itself (joinInApp), no browser.
 func (u *ui) login(p *mygo.Page, arg string) {
 	state := u.pageState
 	// An invite link (…/_ir/join…): its Iridium's address, the invite registered in the
@@ -798,6 +799,24 @@ func (u *ui) login(p *mygo.Page, arg string) {
 		if me == "" {
 			cu, _ := user.Current()
 			me = ownName(cu)
+		}
+		// An issued link needs no passkey (since 2026-12-02): the window opens it itself, no
+		// browser (kumo, 2026-12-07); an Iridium from before that does not offer it, the browser.
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		link, ok, err := joinInApp(ctx, a, invite, name, me)
+		cancel()
+		if err != nil {
+			reply(p, map[string]string{"error": err.Error(), "server": a})
+			return
+		}
+		if ok {
+			stopLogins()
+			c, _ := loadConfig()
+			st := state(c)
+			st["done"] = a
+			reply(p, st)
+			u.openIn(a, link) // logged in, the page says who it is ("me")
+			return
 		}
 		open = func(appURL string) error { return mygo.Shell.OpenExternal(inviteFor(invite, appURL, me)) }
 	}

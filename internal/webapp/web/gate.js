@@ -65,6 +65,7 @@ const t = (k) => (S[k] || [k, k])[ZH ? 0 : 1];
 const $ = (id) => document.getElementById(id);
 const TOKEN_KEY = 'ir-join';
 const APP_KEY = 'ir-join-app';
+const IN_APP_KEY = 'ir-join-in-app';
 
 function b64uToBuf(s) {
   const b = atob(s.replace(/-/g, '+').replace(/_/g, '/').padEnd(Math.ceil(s.length / 4) * 4, '='));
@@ -251,6 +252,10 @@ let token = '';
 // The desktop app opens the invite with app=<its login request> and name=<its name> (docs/app.md
 // "登录"): the name is filled in, and once in the page goes on to that request.
 let appId = '';
+// The desktop app's own window opens the link itself (docs/app.md "登录", 2026-12-07): its
+// request and secret after the token, #<token>&app=<id>&secret=<secret>; entered with them, the
+// device is the app's, and on to the home page.
+let appJoin = null;
 let checkSeq = 0;
 let checkTimer = 0;
 
@@ -283,12 +288,13 @@ function badLink() {
 async function join(add) {
   status('');
   const k = await newKey();
-  const v = await api('/_ir/api/join/enter', { token, name: add ? undefined : $('name').value, key: k ? k.pub : undefined });
+  const v = await api('/_ir/api/join/enter', { token, name: add ? undefined : $('name').value, key: k ? k.pub : undefined, app: appJoin || undefined });
   if (v.status === 200) {
     await keyNamed(k, v.data.device);
-    try { sessionStorage.removeItem(TOKEN_KEY); sessionStorage.removeItem(APP_KEY); } catch { /* ignore */ }
-    location.replace(appId ? '/_ir/app?id=' + encodeURIComponent(appId) : '/');
-  } else if (v.status === 403) badLink();
+    try { sessionStorage.removeItem(TOKEN_KEY); sessionStorage.removeItem(APP_KEY); sessionStorage.removeItem(IN_APP_KEY); } catch { /* ignore */ }
+    location.replace(appId && !appJoin ? '/_ir/app?id=' + encodeURIComponent(appId) : '/');
+  } else if (v.status === 403 && v.data.code === 'app_expired') status(t('appExpired'), true);
+  else if (v.status === 403) badLink();
   else if (v.status === 409 && v.data.nameError) nameNote(v.data.nameError);
   else status(requestError(v), true);
 }
@@ -296,7 +302,13 @@ async function join(add) {
 async function initJoin() {
   // The token is in the fragment, which never reaches the server. Take it out of the
   // address bar (and history); keep it for this tab in case the page reloads.
-  token = location.hash.slice(1);
+  const hash = location.hash.slice(1);
+  const cut = hash.indexOf('&');
+  token = cut < 0 ? hash : hash.slice(0, cut);
+  if (cut >= 0) {
+    const f = new URLSearchParams(hash.slice(cut + 1));
+    if (f.get('app') && f.get('secret')) appJoin = { id: f.get('app'), secret: f.get('secret') };
+  }
   const q = new URLSearchParams(location.search);
   appId = q.get('app') || '';
   const asked = (q.get('name') || '').trim();
@@ -305,6 +317,9 @@ async function initJoin() {
     else token = sessionStorage.getItem(TOKEN_KEY) || '';
     if (appId) sessionStorage.setItem(APP_KEY, appId);
     else appId = sessionStorage.getItem(APP_KEY) || '';
+    if (appJoin) sessionStorage.setItem(IN_APP_KEY, JSON.stringify(appJoin));
+    else if (hash) sessionStorage.removeItem(IN_APP_KEY);
+    else appJoin = JSON.parse(sessionStorage.getItem(IN_APP_KEY) || 'null');
   } catch { /* storage unavailable */ }
   if (location.hash) history.replaceState(null, '', location.pathname);
   if (!token) return badLink();
