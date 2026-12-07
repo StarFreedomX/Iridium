@@ -559,7 +559,7 @@ func (r *Relay) iridiumWords(to string, call bool, evs ...string) (w assemble.Ir
 		l.Calls++
 		if f.Self.Name == "" && f.Self.IR {
 			if ledger.Due(l.NameAt, l.Calls) {
-				w.TodoName, w.Letters, l.NameAt = true, assemble.NameLetters(r.facts.RecentNames(20)), l.Calls
+				w.TodoName, w.Avoid, l.NameAt = true, assemble.NameStarts(r.facts.RecentNames(25)), l.Calls
 			}
 		} else {
 			l.NameAt = 0

@@ -1,7 +1,7 @@
 package assemble
 
 import (
-	"math/rand/v2"
+	"slices"
 	"strings"
 	"unicode"
 
@@ -13,10 +13,10 @@ import (
 // chooses them (the ledger); here they are written.
 type Iridium struct {
 	Changed []Changed
-	// TodoName: it has no name and is asked to choose one; Letters, what it might begin with
-	// (NameLetters).
+	// TodoName: it has no name and is asked to choose one; Avoid, what it is not to begin with
+	// (NameStarts).
 	TodoName bool
-	Letters  []string
+	Avoid    []string
 	// Events: lines of what happened (Event), in order.
 	Events []string
 }
@@ -43,7 +43,7 @@ func IridiumPart(w Iridium) Part {
 	}
 	p.Sections = append(p.Sections, Section{Name: "changed", Text: strings.Join(changed, "\n")})
 	if w.TodoName {
-		p.Sections = append(p.Sections, Section{Name: "todo", Text: prompts.Must("todo-name", w.Letters)})
+		p.Sections = append(p.Sections, Section{Name: "todo", Text: prompts.Must("todo-name", w.Avoid)})
 	}
 	p.Sections = append(p.Sections, Section{Name: "events", Text: strings.Join(w.Events, "\n")})
 	return p
@@ -120,31 +120,29 @@ func Latest() int { return prompts.Latest() }
 // ChangedSince are the changes of the system prompt of s after change n, its sections it has.
 func ChangedSince(s Self, n int) []Changed { return PromptChanged(s, prompts.Since(n, s.Has)) }
 
-// nameStarts are the letters a name is asked to begin with.
-const nameStarts = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
-
-// NameLetters are three letters, at random, a name to be chosen might begin with: of those the
-// recent names (the latest 20 chosen here) begin with least, none if it can. Told only to be
-// distinctive, agents took the same famous characters' names, session after session (kumo,
-// 2026-12-07: keep the anime style, but each time a letter the latest names left free).
-func NameLetters(recent []string) []string {
-	used := map[rune]int{}
-	for _, n := range recent {
-		for _, r := range n {
-			if unicode.IsLetter(r) || unicode.IsDigit(r) {
-				used[unicode.ToUpper(r)]++
-				break
-			}
-		}
-	}
+// NameStarts are the first two letters of the recent names (the latest 25 chosen here), each
+// once, sorted: what a name to be chosen does not begin with. Told a letter to begin with, agents
+// took its most common name, Mio for M, again and again (kumo, 2026-12-07); kept from a whole
+// beginning, its variants go too (Mio, Mika, Miku). A name not beginning with a Latin letter
+// (克劳德) is none.
+func NameStarts(recent []string) []string {
+	latin := func(r rune) bool { return r < unicode.MaxASCII && unicode.IsLetter(r) }
+	seen := map[string]bool{}
 	var out []string
-	for least := 0; len(out) == 0; least++ {
-		for _, r := range nameStarts {
-			if used[r] == least {
-				out = append(out, string(r))
-			}
+	for _, n := range recent {
+		rs := []rune(n)
+		if len(rs) == 0 || !latin(rs[0]) {
+			continue
+		}
+		start := string(unicode.ToUpper(rs[0]))
+		if len(rs) > 1 && latin(rs[1]) {
+			start += string(unicode.ToLower(rs[1]))
+		}
+		if !seen[start] {
+			seen[start] = true
+			out = append(out, start)
 		}
 	}
-	rand.Shuffle(len(out), func(i, j int) { out[i], out[j] = out[j], out[i] })
-	return out[:min(3, len(out))]
+	slices.Sort(out)
+	return out
 }

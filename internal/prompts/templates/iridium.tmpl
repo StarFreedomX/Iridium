@@ -14,7 +14,7 @@
 
 {{define "todo-name" -}}
 <todo>choose your name: ir api PATCH internal/self name=<name>
-(a name as anime characters have: an everyday given name, or a thing whose meaning fits; short, easy to call{{if .}}; begin it with one of {{join . ", "}}: the names chosen here lately begin with other letters{{end}})</todo>
+(a name as anime characters have: an everyday given name, or a thing whose meaning fits; short, easy to call{{if .}}; to keep names apart, not beginning with {{join . ", "}}{{end}})</todo>
 {{- end}}
 
 {{- /* Events: one line each. */ -}}
