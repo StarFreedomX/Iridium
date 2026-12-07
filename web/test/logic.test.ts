@@ -20,7 +20,7 @@ import { zh } from "../src/i18n/zh";
 import { jumpList } from "../src/jump";
 import { buildTree, commonDir, flat, foldersHolding, groupHolding, groupPath, hungUnder, isOwn, listedRemote, remotePath, standing, type Folder } from "../src/tree";
 import * as machines from "../src/machines";
-import { entryOf, reloadNow } from "../src/upgrade";
+import { entryOf, reloadNow, WRITES } from "../src/upgrade";
 import { workspaceOf } from "../src/warm";
 import { tilde, titleOf, tokens } from "../src/ui";
 import { dollars, hitOf, prettyModel } from "../src/usage";
@@ -584,18 +584,23 @@ describe("context parts", () => {
 
 describe("upgrade", () => {
   const last = { at: 0, build: null };
-  const you = { busy: false };
-  test("loads again for another build as it is served, not busy, at most twice for one build, not within 10 s", () => {
-    expect(reloadNow("/a.js", "/b.js", you, last, 20_000)).toBe(true);
-    expect(reloadNow("/a.js", "/a.js", you, last, 20_000)).toBe(false);
-    expect(reloadNow("/a.js", null, you, last, 20_000)).toBe(false);
-    expect(reloadNow("/a.js", "/b.js", { busy: true }, last, 20_000)).toBe(false);
-    expect(reloadNow("/a.js", "/b.js", you, { at: 15_000, build: null }, 20_000)).toBe(false);
+  test("loads again for another build as it is served, at most twice for one build, not within 10 s", () => {
+    expect(reloadNow("/a.js", "/b.js", 0, 0, last, 20_000)).toBe(true);
+    expect(reloadNow("/a.js", "/a.js", 0, 0, last, 20_000)).toBe(false);
+    expect(reloadNow("/a.js", null, 0, 0, last, 20_000)).toBe(false);
+    expect(reloadNow("/a.js", "/b.js", 0, 0, { at: 15_000, build: null }, 20_000)).toBe(false);
     // Once for /b.js already: once more; twice: no more (刷新 is left to the person).
-    expect(reloadNow("/a.js", "/b.js", you, { at: 0, build: "/b.js", times: 1 }, 20_000)).toBe(true);
-    expect(reloadNow("/a.js", "/b.js", you, { at: 0, build: "/b.js", times: 2 }, 20_000)).toBe(false);
+    expect(reloadNow("/a.js", "/b.js", 0, 0, { at: 0, build: "/b.js", times: 1 }, 20_000)).toBe(true);
+    expect(reloadNow("/a.js", "/b.js", 0, 0, { at: 0, build: "/b.js", times: 2 }, 20_000)).toBe(false);
     // An earlier build's count does not hold back a newer one.
-    expect(reloadNow("/a.js", "/c.js", you, { at: 0, build: "/b.js", times: 2 }, 20_000)).toBe(true);
+    expect(reloadNow("/a.js", "/c.js", 0, 0, { at: 0, build: "/b.js", times: 2 }, 20_000)).toBe(true);
+  });
+  test("a write under way is waited for, a few seconds at most; nothing else holds it", () => {
+    expect(reloadNow("/a.js", "/b.js", 1, 0, last, 20_000)).toBe(false);
+    expect(reloadNow("/a.js", "/b.js", 2, WRITES - 1, last, 20_000)).toBe(false);
+    expect(reloadNow("/a.js", "/b.js", 1, WRITES, last, 20_000)).toBe(true);
+    // Not past the loop's guards for it.
+    expect(reloadNow("/a.js", "/b.js", 0, WRITES, { at: 15_000, build: null }, 20_000)).toBe(false);
   });
   test("the build is the HTML's first module script", () => {
     expect(entryOf('<script src="/theme.js"></script><script type="module" crossorigin src="/assets/index-x.js"></script>')).toBe("/assets/index-x.js");

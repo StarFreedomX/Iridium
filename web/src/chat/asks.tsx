@@ -20,6 +20,7 @@ import { useManages } from "../data";
 import { useCarried } from "../store";
 import { argOf, inputOf, kindOf } from "./fold";
 import { Markdown } from "./markdown";
+import { useOver } from "../keepover";
 
 type Q = { question: string; header?: string; options: { label: string; description?: string }[]; multiSelect?: boolean };
 
@@ -179,7 +180,7 @@ function titleOf(a: Ask): string {
 /** wait: no keys, what it waits on in their place, if anything (useWait). */
 function Decide({ a, cwd, busy, wait, send }: { a: Ask; cwd: string; busy: boolean; wait?: string; send: (r: Reply) => void }) {
   const [open, setOpen] = useState(false);
-  const [why, setWhy] = useState("");
+  const [why, setWhy] = useOver(`ask:${a.requestId}:why`, "");
   const input = JSON.stringify(a.input ?? {});
   const plan = a.kind === "plan" ? String(inputOf(input).plan ?? "") : "";
   const manual = a.kind === "manual";
@@ -300,8 +301,9 @@ function Mark({ n, on, square }: { n: number; on: boolean; square: boolean }) {
  *  (useWait). */
 function Question({ a, busy, wait, send }: { a: Ask; busy: boolean; wait?: string; send: (r: Reply) => void }) {
   const qs = ((a.input as { questions?: Q[] } | null)?.questions ?? []).filter((q) => q?.question);
-  const [picked, setPicked] = useState<number[][]>(() => qs.map(() => []));
-  const [own, setOwn] = useState<string[]>(() => qs.map(() => ""));
+  // Kept over a load for a new build (keepover.ts).
+  const [picked, setPicked] = useOver<number[][]>(`ask:${a.requestId}:picked`, () => qs.map(() => []));
+  const [own, setOwn] = useOver<string[]>(`ask:${a.requestId}:own`, () => qs.map(() => ""));
   const reply = (p = picked, w = own): Reply => ({
     choices: p.flatMap((js, i) => (w[i]!.trim() ? [] : js.map((j) => `${i}.${j}`))),
     words: w.some((x) => x.trim()) ? w.map((x) => x.trim()) : undefined,

@@ -13,8 +13,11 @@ import "./styles.css";
 /** The desktop app's window of what waits on you (approve.tsx): its code alone, loaded for it. */
 const ApprovePage = lazy(() => import("./approve").then((m) => ({ default: m.ApprovePage })));
 import { watchUpgrade } from "./upgrade";
+import { watchOver } from "./keepover";
 
 watchUpgrade();
+// What the page had before a load for a new build, put back as it is drawn (keepover.ts).
+watchOver();
 restoreFun();
 watchInstall();
 applyChatSizes();
