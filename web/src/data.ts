@@ -94,7 +94,8 @@ export function keptQuery<T>(name: string, fn: () => Promise<T>) {
 // would draw as one not a guest's till the answer came. 4: the owner (2026-12-06): the host's
 // "local" me is gone, this machine speaks as the owner's login.
 const ME_KEY = "ir:me4";
-const WHO_KEY = "ir:who1";
+// who2: Who.owner (2026-12-06); one kept before has none, the owner's words drawn as Iridium's.
+const WHO_KEY = "ir:who2";
 
 /** Who this page is: GET /v1/internal/me, else the gate's session (a login of ir_web), else no one. */
 export const useMe = () =>
