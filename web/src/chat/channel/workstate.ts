@@ -54,14 +54,14 @@ export const settling = (l: Shown[]) => l.some((t) => t.ended !== undefined);
 export type Worker<A> = { a: A; phase: Phase; tasks: Shown[]; running: number };
 
 /** The agents to show, in the channel's order: those at work (a turn, a task running or just
- *  ended). solo: a chat of one agent, shown only for its tasks (its turn has its own line). */
-export function workers<A extends { session: string }>(agents: A[], phase: (a: A) => Phase, tasks: (a: A) => Shown[], solo: boolean): Worker<A>[] {
+ *  ended); a chat of one agent alike (kumo, 2026-12-07: its turn showed no lamp in the bar). */
+export function workers<A extends { session: string }>(agents: A[], phase: (a: A) => Phase, tasks: (a: A) => Shown[]): Worker<A>[] {
   const out: Worker<A>[] = [];
   for (const a of agents) {
     const p = phase(a);
     const ts = tasks(a);
     const running = ts.filter((t) => t.ended === undefined).length;
-    if (solo ? !ts.length : p === "idle" && !ts.length) continue;
+    if (p === "idle" && !ts.length) continue;
     out.push({ a, phase: p === "idle" && ts.length ? "back" : p, tasks: ts, running });
   }
   return out;

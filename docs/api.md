@@ -103,6 +103,8 @@ Iridium 自己的接口都在 `/v1/internal/` 下：Satori 规范的 internal �
 
 `idle` 无灯，`starting` 启动中，`running` 运行中，`compacting` 压缩中，`waiting` 需要你（有提问），`error` 上次进程出错退出（原因在 `SessionState.error`），`elsewhere` 在别处运行（只读）。`live` 说 agent 进程在不在跑。
 
+`workChannel`：agent 在干活时，这一轮接的是哪个频道的呼叫（路由 `WorkChannel`，server 经 `SetWorking` 注入）；空是在歇着，或这一轮是它自己起的。频道的灯（侧栏、顶栏工作键）只在这个频道算它在干活，别的频道不亮（kumo，2026-12-07）。
+
 ## 文件夹组和目录（自动发现）
 
 会话列表以磁盘为准（`internal/discover`），启动时建索引放内存，inotify 加定时扫（目录每分钟、`/proc` 每 3 秒）跟上：

@@ -65,7 +65,7 @@ describe("workers", () => {
   const of = (p: Record<string, Phase>, t: Record<string, Shown[]>) => [(a: { session: string }) => p[a.session] ?? "idle", (a: { session: string }) => t[a.session] ?? []] as const;
   test("a channel: those in a turn or with tasks, in its order", () => {
     const [p, t] = of({ x: "back", z: "reply" }, { x: [{ id: "1" }, { id: "2", ended: 1 }] });
-    const ws = workers(agents, p, t, false);
+    const ws = workers(agents, p, t);
     expect(ws.map((w) => [w.a.session, w.phase, w.running])).toEqual([
       ["x", "back", 1],
       ["z", "reply", 0],
@@ -73,13 +73,12 @@ describe("workers", () => {
   });
   test("one whose last task just ended is still shown, as background", () => {
     const [p, t] = of({}, { y: [{ id: "1", ended: 1 }] });
-    expect(workers(agents, p, t, false).map((w) => [w.a.session, w.phase, w.running])).toEqual([["y", "back", 0]]);
+    expect(workers(agents, p, t).map((w) => [w.a.session, w.phase, w.running])).toEqual([["y", "back", 0]]);
   });
-  test("a chat of one agent: shown only for its tasks", () => {
+  test("a chat of one agent: shown at work too", () => {
     const one = [{ session: "x" }];
-    expect(workers(one, ...of({ x: "reply" }, {}), true)).toEqual([]);
-    expect(workers(one, ...of({ x: "reply" }, { x: [{ id: "1" }] }), true).map((w) => w.phase)).toEqual(["reply"]);
-    expect(workers(one, ...of({ x: "back" }, { x: [{ id: "1" }] }), true).map((w) => w.phase)).toEqual(["back"]);
+    expect(workers(one, ...of({ x: "reply" }, {})).map((w) => w.phase)).toEqual(["reply"]);
+    expect(workers(one, ...of({ x: "idle" }, {}))).toEqual([]);
   });
   test("three faces on a computer, two on a phone, the rest only counted", () => {
     expect(folded([1, 2])).toEqual({ shown: [1, 2], more: 0 });
@@ -111,7 +110,7 @@ describe("looseSubs: the subagents at work no task stands for", () => {
   });
   test("with workers: an agent idle but a sub at work counts as background", () => {
     const loose = looseSubs([sub("s1", "y")], ["x", "y"], () => [], all);
-    const ws = workers([{ session: "x" }, { session: "y" }], () => "idle", (a) => loose.get(a.session) ?? [], false);
+    const ws = workers([{ session: "x" }, { session: "y" }], () => "idle", (a) => loose.get(a.session) ?? []);
     expect(ws.map((w) => [w.a.session, w.phase, w.running])).toEqual([["y", "back", 1]]);
   });
 });

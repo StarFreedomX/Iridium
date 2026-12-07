@@ -102,6 +102,11 @@ export interface Session {
   title?: string;
   status: Status;
   /**
+   * WorkChannel: while its agent works, the channel its turn is for (the call it took); empty at
+   * rest or in a turn it began itself. Only that channel's lamp is lit by it (docs/channels.md).
+   */
+  workChannel?: string;
+  /**
    * CompactingSince: while it compacts, when that began (ms): every page counts from it.
    */
   compactingSince?: number /* int64 */;

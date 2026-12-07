@@ -8,8 +8,8 @@
 // it writes; ■ stops the turn), its
 // tasks under it (sort, what, steps, how long; ■ where the agent stops one alone; a subagent's
 // pressed, its record in a window over the page, recordwindow.tsx). The members' old 在干活的子代理 are its tasks too. A task ended stays a
-// moment, marked done. A stop key asks once (确认停止) before it stops. In a chat of one agent the
-// key is there only for its tasks: its turn has the message's own line.
+// moment, marked done. A stop key asks once (确认停止) before it stops. A chat of one agent has it
+// too, its turn at work (kumo, 2026-12-07).
 import { Menu } from "@base-ui/react/menu";
 import { Bot, ChevronRight, ListChecks, LocateFixed, Square, SquareTerminal } from "lucide-react";
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
@@ -27,6 +27,7 @@ import { subName } from "../subwork";
 import { MemberFace } from "./face";
 import { ITEM, POPUP } from "./invite";
 import type { AgentRow, Msg } from "./lib";
+import { worksFor } from "./lib";
 import { clockOf, DONE_FOR, folded, looseSubs, phaseOf, settle, settling, stageOf, subOf, taskKind, workers, writingOf, type Stage, type Shown, type Worker } from "./workstate";
 
 /** What the channel's page lends the key while its conversation is drawn: its agents and their
@@ -59,8 +60,11 @@ function useNow(on: boolean): number {
   return now;
 }
 
+/** A state at work elsewhere, as it stands here: its tasks alone. */
+const idleHere = (st: SessionState | undefined) => st && { status: "idle", tasks: st.tasks };
+
 /** Those at work in the channel and their tasks, those just ended kept DONE_FOR. */
-function useWorkers(l: WorkLent | undefined, list: Session[] | undefined) {
+function useWorkers(id: string, l: WorkLent | undefined, list: Session[] | undefined) {
   const [, redraw] = useState(0);
   // The tasks listed, by session, those just ended with them; when each was first seen, for one
   // that does not say when it began, and when each turn was.
@@ -79,7 +83,12 @@ function useWorkers(l: WorkLent | undefined, list: Session[] | undefined) {
     kept.current.set(a.session, ls);
     return ls.map((x) => (x.since ? x : { ...x, since: first(`${a.session} ${x.id}`) }));
   };
-  const ws = l ? workers(agents, (a) => phaseOf(stateAt(a.session)), tasksOf, l.solo) : [];
+  // One at work for another channel shows here by its background tasks alone (worksFor).
+  const here = (a: AgentRow) => {
+    const r = list?.find((x) => x.id === a.session);
+    return !r || worksFor(r, id);
+  };
+  const ws = l ? workers(agents, (a) => phaseOf(here(a) ? stateAt(a.session) : idleHere(stateAt(a.session))), tasksOf) : [];
   // One just ended goes DONE_FOR after: drawn again then.
   const ending = ws.some((w) => settling(w.tasks));
   useEffect(() => {
@@ -99,7 +108,7 @@ export function WorkKey({ id }: { id: string }) {
   const l = useLent(id);
   const list = useList();
   const phone = useMedia(PHONE);
-  const { ws, since } = useWorkers(l, list);
+  const { ws, since } = useWorkers(id, l, list);
   const [open, setOpen] = useState(false);
   const on = ws.length > 0;
   if (open && !on) setOpen(false);

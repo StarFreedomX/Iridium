@@ -86,6 +86,10 @@ func (m *Manager) channelState(r harness.Ref, s *api.SessionState) {
 // (api.SessionState.AgentName): the server's, which keeps it.
 func (m *Manager) SetNamed(f func(id string) string) { m.named.Store(&f) }
 
+// SetWorking has f say the channel a session's running turn is for (api.Session.WorkChannel):
+// the server's, from its calls (route.WorkChannel).
+func (m *Manager) SetWorking(f func(id string) string) { m.working.Store(&f) }
+
 // host is the manager as its channels' Host.
 type host struct{ m *Manager }
 

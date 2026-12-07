@@ -41,7 +41,7 @@ import { atOf, badge, isQuiet, markAllRead, markRead, onUnread, setQuiet, unread
 import { Face, FaceStack } from "./chat/channel/face";
 import { CloudBadge, MachineFace, shownPath, useLate, useMachine, type Machine } from "./machines";
 import { getCarried, setCarried, useCarried, useLink, useList, useListed } from "./store";
-import { channelLamp, isMulti } from "./chat/channel/lib";
+import { channelLamp, isMulti, worksFor } from "./chat/channel/lib";
 import { useVoiceItem, VoiceDock, VoiceMark } from "./voice/dock";
 import { ANY, dropMark, dropTarget, endDrag, listDrop, pinFolder, placeFolder, placeGroup as placeGroupKey, placeSession, startDrag, touchDrag, useDragged, useOver, type Dragged, type Edge, type Over } from "./reorder";
 import { usePx } from "./chat/size";
@@ -1403,8 +1403,8 @@ export const SessionRow = memo(function SessionRow({ s, where, depth, flip, sele
   const oneAgent = oneRow ? (allMembers?.[0]?.agent ?? oneRow.agent ?? s.agent) : undefined;
   const one = oneRow && oneAgent ? { id: oneRow.session, agent: oneAgent } : undefined;
   // A channel's agents at work, or a session's subagents (no rows of their own, kumo 2026-11-15):
-  // its lamp says so.
-  const base = channelLamp(lampOf(s), [...(allMembers ?? []).flatMap((m) => (m ? [lampOf(m)] : [])), ...(kidsAt ? (["running"] as const) : [])]);
+  // its lamp says so: each agent only where its turn is for (worksFor).
+  const base = channelLamp(lampOf(s), [...(allMembers ?? []).flatMap((m) => (m && worksFor(m, s.id) ? [lampOf(m)] : [])), ...(kidsAt ? (["running"] as const) : [])]);
   const status = asked && !BUSY.has(base) ? "waiting" : base;
   const told = status !== base ? statusText("waiting") : base !== lampOf(s) ? statusText(base) : sessionStatusText(s);
   // How long ago it was last active (its turn ended, it was last written to), but in a turn. Unread,

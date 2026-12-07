@@ -30,6 +30,40 @@ func TestCommandWaitsForTurn(t *testing.T) {
 	r.waitState(id, "the compaction's end", func(s *api.SessionState) bool { return s.Status == api.StatusIdle })
 }
 
+// A row at work says the channel its turn is for (SetWorking); at rest, none.
+func TestListWorkChannel(t *testing.T) {
+	t.Parallel()
+	r := newRig(t, nil)
+	r.m.SetWorking(func(string) string { return "ch1" })
+	id, _ := r.m.Create(bg, api.NewSession{Cwd: r.cwd, Text: "one WAIT"}, "网页")
+	r.waitState(id, "the turn", func(s *api.SessionState) bool { return s.Status == api.StatusRunning })
+	row := func() api.Session {
+		l, err := r.m.List(bg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, s := range l {
+			if s.ID == id {
+				return s
+			}
+		}
+		t.Fatal("not listed")
+		return api.Session{}
+	}
+	if s := row(); s.Status != api.StatusRunning || s.WorkChannel != "ch1" {
+		t.Fatalf("at work: %s %q", s.Status, s.WorkChannel)
+	}
+	r.m.Interrupt(bg, id)
+	r.waitState(id, "rest", func(s *api.SessionState) bool { return s.Status == api.StatusIdle })
+	deadline := time.Now().Add(5 * time.Second)
+	for s := row(); s.WorkChannel != ""; s = row() {
+		if time.Now().After(deadline) {
+			t.Fatalf("at rest: %s %q", s.Status, s.WorkChannel)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}
+
 // /clear goes on in a new session in the same place with the same settings; the old one, idle,
 // is archived. One that said nothing yet is clear already.
 func TestClear(t *testing.T) {

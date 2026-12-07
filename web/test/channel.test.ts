@@ -2,7 +2,7 @@
 import { describe, expect, test } from "vitest";
 import type { ChannelMessage, ChannelPage } from "../src/api/client";
 import type { Session } from "../src/api/types.gen";
-import { askQueue, eventParts, personName, type EventWords, channelLamp, givenTurn, insertNick, iridiumLines, isMulti, linkNicks, matchAgents, msgOf, nickOfURL, nickParts, nickSpans, userOf, validNick, watchExtra, type Msg } from "../src/chat/channel/lib";
+import { askQueue, eventParts, personName, type EventWords, channelLamp, givenTurn, insertNick, iridiumLines, isMulti, linkNicks, matchAgents, msgOf, nickOfURL, nickParts, nickSpans, userOf, validNick, watchExtra, worksFor, type Msg } from "../src/chat/channel/lib";
 import { ChannelLog } from "../src/chat/channel/log";
 import { grouped, ordered, readMarks, upsert } from "../src/chat/channel/rows";
 import { buildTree, flat, standing } from "../src/tree";
@@ -230,6 +230,10 @@ describe("the list", () => {
     expect(channelLamp("starting", ["idle"])).toBe("starting");
     expect(channelLamp("error", ["idle"])).toBe("error");
     expect(channelLamp("idle", [])).toBe("idle");
+    // An agent at work for another channel lights that one alone; one in a turn of its own, each.
+    expect(worksFor({ workChannel: "a" }, "a")).toBe(true);
+    expect(worksFor({ workChannel: "a" }, "b")).toBe(false);
+    expect(worksFor({}, "b")).toBe(true);
   });
   test("the states asked of the stream: the other agents' sessions, then their contexts", () => {
     expect(watchExtra("c", ["c", "m", "n"])).toEqual(["session:m", "session:n", "context:m", "context:n"]);
