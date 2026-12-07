@@ -563,7 +563,7 @@ export function Sidebar(p: Props) {
           it stood (its words and hits as they were), and comes back from where its fading is if
           opened again meanwhile (SearchBox). */}
       {searchShown && <SearchBox open={p.searching}>{p.search}</SearchBox>}
-      <div ref={list} {...listDrop()} hidden={p.searching} onScroll={(e) => void (scrolled.current = e.currentTarget.scrollTop)} className="relative min-h-0 flex-1 no-bar overflow-y-auto px-2 pb-3" role="tree" aria-label={t("nav.sessions")}>
+      <div ref={list} {...listDrop()} hidden={p.searching} data-keep-scroll="sidebar" onScroll={(e) => void (scrolled.current = e.currentTarget.scrollTop)} className="relative min-h-0 flex-1 no-bar overflow-y-auto px-2 pb-3" role="tree" aria-label={t("nav.sessions")}>
         <DropLine list={list} />
         {/* 需要你's confirmations, first of all (kumo, 2026-12-05: over the favourites, not under
             them): lined up with the groups' folders, apart from the list as a group is. */}

@@ -44,6 +44,7 @@ import { NickList } from "./channel/nicklist";
 import { SaveSecret } from "./savesecret";
 import { clipFrom, FWD_TYPE, sendForm } from "./fwdclip";
 import { fwdLink, hasFwd } from "./fwdlink";
+import { filesOver, focusOver, keepFilesOver, keepOver, over, takeOver } from "../keepover";
 
 /** The words' box, as MentionMarks draws them under it too. */
 const BOX = "px-0.5 py-1 text-md leading-5.25";
@@ -118,6 +119,30 @@ function begin(id: string, key: string, again = false) {
   );
 }
 
+/** Files attached to chat id: each its upload begun, a still picture made smaller first. */
+function attachTo(id: string, files: File[]) {
+  const add = files.map((file): Att => ({ key: crypto.randomUUID(), orig: file, file, small: squeezable(file) ? undefined : null, sent: 0, url: file.type.startsWith("image/") ? URL.createObjectURL(file) : undefined }));
+  setUnsent(id, (a) => [...a, ...add]);
+  for (const a of add) {
+    begin(id, a.key);
+    if (a.small === null) continue;
+    squeeze(a.orig).catch(() => null).then((small) => {
+      setUnsent(id, (all) => all.map((x) => (x.key === a.key ? { ...x, small } : x)));
+      begin(id, a.key);
+    });
+  }
+}
+
+// The files waiting in each composer, kept over a load for a new build (keepover.ts): their
+// originals saved, attached again as they were (an upload goes on where it stopped, upload.ts).
+keepFilesOver(() => [...unsent].map(([chat, atts]) => ({ chat, files: atts.map((a) => a.orig), whole: whole.has(chat) })));
+void filesOver().then((all) => {
+  for (const x of all) {
+    if (x.whole) setWhole(x.chat, true);
+    attachTo(x.chat, x.files);
+  }
+});
+
 /** insert: words at the caret, a space either side; atStart: @name at the words' start, unless
  *  they begin with it (a quote's, as QQ does; kumo, 2026-11-21), the caret at their end; name:
  *  a session (its ID) or a place named, a link where the caret is (a row dropped here, chat.tsx). */
@@ -170,7 +195,8 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer({ s,
   if (quote) lastQuote.current = quote;
   const shownQuote = quote ?? lastQuote.current;
   // The draft there was as a message's words came in to be changed: back once they went or not.
-  const beforeEdit = useRef<string | null>(null);
+  const beforeEdit = useRef<string | null>(over<string>(`before:${s.id}`) ?? null);
+  useEffect(() => (takeOver(`before:${s.id}`), keepOver(`before:${s.id}`, () => beforeEdit.current)), [s.id]);
   const [text, setText] = useState(() => kept(draftKey(s.id)) ?? "");
   const atts = useSyncExternalStore(subscribeUnsent, () => unsent.get(s.id) ?? NO_ATTS);
   // The attachment a Backspace in the empty box marked (bsattach.ts): a second takes it; it goes
@@ -193,6 +219,7 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer({ s,
   // an @word there lists the sessions to name.
   const [caret, setCaret] = useState<number | null>(null);
   const box = useRef<HTMLTextAreaElement>(null);
+  const boxKey = `composer:${s.id}`;
   const picker = useRef<HTMLInputElement>(null);
   // The system's chooser asked for once: not again within a moment of its being asked for, nor of
   // its answer (kumo, 2026-11-25: on Android two of them came up, one over the other).
@@ -266,26 +293,15 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer({ s,
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   // On a computer the caret is here as a chat opens; a phone would bring up its keyboard.
-  useEffect(() => void (fine() && box.current?.focus({ preventScroll: true })), [s.id]);
+  // Not over the field that had it before a load for a new build (keepover.ts), given it back.
+  useEffect(() => void (fine() && (focusOver() ?? boxKey) === boxKey && box.current?.focus({ preventScroll: true })), [s.id]);
 
   // Every chat takes files, a channel with no agent too (kumo, 2026-11-16: uploaded to the
   // channel, kept with its message).
   const noFiles = false;
   // A still picture is made smaller first (squeeze.ts) and goes so, unless 原图 is on: then its
   // original goes at once, the smaller one made all the same for if it is turned off.
-  const attach = (files: File[]) => {
-    if (noFiles) return;
-    const add = files.map((file): Att => ({ key: crypto.randomUUID(), orig: file, file, small: squeezable(file) ? undefined : null, sent: 0, url: file.type.startsWith("image/") ? URL.createObjectURL(file) : undefined }));
-    setAtts((a) => [...a, ...add]);
-    for (const a of add) {
-      begin(sid, a.key);
-      if (a.small === null) continue;
-      squeeze(a.orig).catch(() => null).then((small) => {
-        setUnsent(sid, (all) => all.map((x) => (x.key === a.key ? { ...x, small } : x)));
-        begin(sid, a.key);
-      });
-    }
-  };
+  const attach = (files: File[]) => void (!noFiles && attachTo(sid, files));
   /** The upload of what att does not send (its original, or its smaller copy) let go. */
   const other = (a: Att) => {
     const no = a.file === a.orig ? a.small : a.orig;
@@ -670,6 +686,7 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer({ s,
           rows={1}
           value={shownBox.value}
           data-draft="1"
+          data-keep={boxKey}
           // Its letters clear over what it names: the browser's spelling marks would lie under the
           // marks' names (a title is no misspelling).
           spellCheck={marked ? false : undefined}

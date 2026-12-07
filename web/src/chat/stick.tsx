@@ -32,6 +32,12 @@ const HAND = 160;
 const NEAR = 96;
 /** How far above the end before the scroll-to-bottom button appears without new messages. */
 const AWAY = 48;
+/** Opened where it was left, what is over its row is held off it this long, unless the reader
+ *  scrolls first: the first screen from this device's copy, then the server's with the page
+ *  before it, the composer's height as its quote and files come back: the browser's anchoring
+ *  did not keep it (kumo, 2026-12-07: loaded again, 28px off, then ten messages up). */
+const HOLD = 5_000;
+type Hold = { seq: string; off: number; until: number };
 /** How near the top the page before is put in: two screens, at least 600px. */
 const near = (el: HTMLElement) => Math.max(600, el.clientHeight * 2);
 /** Whether the browser keeps what is seen in place as what is over it changes (CSS scroll
@@ -66,6 +72,10 @@ export function keepLeft(key: string, left: Left | null) {
     // A full or closed store: not kept.
   }
 }
+
+/** Where a chat was left in this page (log.ts Kept): the scroll's place, null at its end; the row
+ *  at the top of what was seen, by its number, and how far under the pane's top it was. */
+export type Place = { top: number | null; opened?: boolean; row?: { seq: string; off: number } };
 
 type Chat = { toEnd(): void; letGo(): void; rests(): boolean; down(by: number): void };
 const chats = new WeakMap<HTMLElement, Chat>();
@@ -145,7 +155,7 @@ export const overFoot = (was: Foot | null, at: number | null) => (was && at !== 
 /** tail: changes as the conversation grows at its end. quiet: no key to go down (an ask under
  *  it). draw: draws the page now (the page before, once older brought it). keep: where it is
  *  left is kept in this browser under it, and opened at again as the page is loaded anew. */
-export function Stick({ tail, older, draw, place, style, children, scroller, bottom, quiet, openAt, late, onFollow, keep: keepKey }: { keep?: string; tail: unknown; older: () => Promise<boolean>; draw: () => void; place: { top: number | null; opened?: boolean }; openAt?: number; late?: number; onFollow?: (on: boolean) => void; style?: CSSProperties; children: ReactNode; scroller?: RefObject<HTMLDivElement | null>; bottom: number; quiet?: boolean }) {
+export function Stick({ tail, older, draw, place, style, children, scroller, bottom, quiet, openAt, late, onFollow, keep: keepKey }: { keep?: string; tail: unknown; older: () => Promise<boolean>; draw: () => void; place: Place; openAt?: number; late?: number; onFollow?: (on: boolean) => void; style?: CSSProperties; children: ReactNode; scroller?: RefObject<HTMLDivElement | null>; bottom: number; quiet?: boolean }) {
   const own = useRef<HTMLDivElement>(null);
   const list = scroller ?? own;
   const [fresh, setFresh] = useState(false);
@@ -155,7 +165,7 @@ export function Stick({ tail, older, draw, place, style, children, scroller, bot
   // scroll (to the part of a px); mark: without the browser's anchoring, the top row and its place.
   // Loaded anew (nothing held for it in this page yet): where this browser had it left.
   const [stored] = useState(() => (keepKey && place.top === null && !place.opened ? leftAt(keepKey) : undefined));
-  const s = useRef({ following: place.top === null && !stored, frame: 0, last: 0, ours: -1, left: 0, pane: 0, drawn: false, tail: undefined as unknown, paging: false, drag: false, native: true, mark: null as Mark | null, foot: null as Foot | null, hand: -Infinity, sentAt: -Infinity }).current;
+  const s = useRef({ following: place.top === null && !stored, frame: 0, last: 0, ours: -1, left: 0, pane: 0, drawn: false, tail: undefined as unknown, paging: false, drag: false, native: true, mark: null as Mark | null, foot: null as Foot | null, hand: -Infinity, sentAt: -Infinity, hold: null as Hold | null }).current;
 
   const maxOf = (el: HTMLElement) => el.scrollHeight - el.clientHeight;
   const hands = () => s.drag || performance.now() - s.hand < HAND;
@@ -184,6 +194,18 @@ export function Stick({ tail, older, draw, place, style, children, scroller, bot
     moveLog("stick.keep", "over", { dy: 0, note: `${Math.round(now - m.off)}px over the top row` });
     put(el, el.scrollTop + now - m.off);
     m.off = now;
+  };
+  /** Opened where it was left: its row held where it was put while what is over it settles. */
+  const holdAt = (el: HTMLElement, row: HTMLElement) => void (s.hold = row.dataset.seq ? { seq: row.dataset.seq, off: row.getBoundingClientRect().top - el.getBoundingClientRect().top, until: performance.now() + HOLD } : null);
+  const held = (el: HTMLElement) => {
+    const h = s.hold;
+    if (!h) return;
+    if (s.following || hands() || performance.now() > h.until) return void (s.hold = null);
+    const row = el.querySelector(`[data-seq="${h.seq}"]`);
+    const d = row ? row.getBoundingClientRect().top - el.getBoundingClientRect().top - h.off : 0;
+    if (Math.abs(d) < 0.5) return;
+    moveLog("stick.keep", "opened", { dy: 0, note: `${Math.round(d)}px over the row it was left at` });
+    put(el, el.scrollTop + d);
   };
   const stop = () => (cancelAnimationFrame(s.frame), (s.frame = s.left = 0));
   const pin = (el: HTMLElement, why: string) => (Math.abs(leftOf(el)) > 0.5 && moveLog("stick.pin", why, { dy: -Math.round(leftOf(el)) }), stop(), put(el, maxOf(el)));
@@ -216,13 +238,14 @@ export function Stick({ tail, older, draw, place, style, children, scroller, bot
   told.current = onFollow;
   const syncAway = (el: HTMLElement) => setAway(!s.following && maxOf(el) - el.scrollTop > AWAY);
   const leave = () => {
+    s.hold = null;
     if (s.following) moveLog("stick.leave", "reader");
     s.following = false;
     stop();
     told.current?.(false);
     if (list.current) syncAway(list.current);
   };
-  const follow = () => ((s.following = true), setFresh(false), setAway(false), told.current?.(true));
+  const follow = () => ((s.hold = null), (s.following = true), setFresh(false), setAway(false), told.current?.(true));
   /** What came is not gone down to (kumo, 2026-11-26: said while the reader was away, it is theirs
    *  to go to): the view stays, the key to go down shown. */
   const stay = (why: string) => (moveLog("stick.stay", why), (s.following = false), stop(), setFresh(true), told.current?.(false));
@@ -279,6 +302,8 @@ export function Stick({ tail, older, draw, place, style, children, scroller, bot
     const el = list.current!;
     const was = s.tail;
     s.tail = tail;
+    // Drawn anew over the row it was opened at: that row where it was put (holdAt).
+    if (s.drawn) held(el);
     if (!s.drawn) {
       // Opened: drawn at its newest, or where it was left, in the first frame. With nothing in it
       // yet (its rows read late), the frame they come in is that first one: not followed down to
@@ -296,14 +321,23 @@ export function Stick({ tail, older, draw, place, style, children, scroller, bot
         // Where it was left, its row as far under the pane's top as it was; the reader's to scroll.
         put(el, Math.min(maxOf(el), Math.max(0, el.scrollTop + kept.getBoundingClientRect().top - el.getBoundingClientRect().top - stored!.off)));
         if (atFoot(el)) follow();
-        else ((s.following = false), told.current?.(false), syncAway(el));
+        else ((s.following = false), told.current?.(false), syncAway(el), holdAt(el, kept));
       } else if (first && stored) {
         // Its row not here (gone, or older than the page has): at the end, as any.
         if (!s.following) follow();
         put(el, maxOf(el));
       } else if (row && to < maxOf(el) - 48) (put(el, Math.max(0, to)), stay("unread"));
       else if (s.following) put(el, maxOf(el));
-      else ((el.scrollTop = place.top!), syncAway(el));
+      else {
+        // Where it was left in this page: its row as far under the pane's top as it was, found by
+        // its number; the place alone only where the row is not drawn. What is over it may have
+        // changed since (kumo, 2026-12-07: loaded again, its first screen from this device's
+        // copy, then the server's with the page before it: the same place, ten messages up).
+        const at = place.row && el.querySelector<HTMLElement>(`[data-seq="${place.row.seq}"]`);
+        el.scrollTop = at ? Math.max(0, el.scrollTop + at.getBoundingClientRect().top - el.getBoundingClientRect().top - place.row!.off) : place.top!;
+        if (at) holdAt(el, at);
+        syncAway(el);
+      }
     } else if (s.following && late !== lateWas.current) stay("late");
     // Late is looked at first: a message written on in this device's copy brings its steps alone,
     // the tail the same, and it was followed down to (kumo, 2026-11-26).
@@ -325,6 +359,7 @@ export function Stick({ tail, older, draw, place, style, children, scroller, bot
     // What changed height, after the layout, before it is drawn: kept in place, or followed; the
     // pane itself another height (the keyboard, the window): at the end at once.
     const ro = new ResizeObserver(() => {
+      held(el);
       keep(el);
       under(el);
       const pane = el.clientHeight !== s.pane;
@@ -357,9 +392,12 @@ export function Stick({ tail, older, draw, place, style, children, scroller, bot
       else if (e.type === "touchmove" && y - p.clientY > 2 && !s.following && atFoot(el)) follow();
       y = p.clientY;
     };
-    const key = (e: KeyboardEvent) => !(e.target as Element).closest?.("textarea, input") && (["PageUp", "ArrowUp", "Home"].includes(e.key) || (e.key === " " && e.shiftKey)) && leave();
+    const key = (e: KeyboardEvent) => {
+      s.hold = null;
+      if (!(e.target as Element).closest?.("textarea, input") && (["PageUp", "ArrowUp", "Home"].includes(e.key) || (e.key === " " && e.shiftKey))) leave();
+    };
     // The scrollbar: pressed on the list itself, not on what is in it.
-    const press = (e: Event) => void (s.drag = e.target === el);
+    const press = (e: Event) => void ((s.drag = e.target === el), (s.hold = null));
     const lift = () => void (s.drag = false);
     const on: [EventTarget, string, (e: never) => void][] = [[el, "wheel", wheel], [el, "touchstart", touch], [el, "touchmove", touch], [el, "keydown", key], [el, "pointerdown", press], [window, "pointerup", lift], [window, "pointercancel", lift]];
     for (const [at, k, f] of on) at.addEventListener(k, f as EventListener, { passive: true, capture: at === window });
@@ -383,6 +421,8 @@ export function Stick({ tail, older, draw, place, style, children, scroller, bot
       for (const [at, k, f] of on) at.removeEventListener(k, f as EventListener, { capture: at === window });
       chats.delete(el);
       place.top = s.following || atFoot(el) ? null : el.scrollTop;
+      const m = place.top !== null && el.firstElementChild ? topRow(el, el.firstElementChild) : null;
+      place.row = m?.seq ? { seq: m.seq, off: m.el.getBoundingClientRect().top - el.getBoundingClientRect().top } : undefined;
     };
   }, []);
 

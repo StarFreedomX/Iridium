@@ -70,6 +70,7 @@ import { PersonCard, PersonMenu, useNamed } from "./person";
 import { NickLink, Nicks, NickWords, SeqRefs, type Seqs } from "./nick";
 import { useRecalled } from "../reactions";
 import { lendWork, unlendWork } from "./workkey";
+import { useOver } from "../../keepover";
 
 // At work: in a turn. Not "starting" (its harness coming up, no turn yet: an invited agent's face
 // flashed up as if to speak and went; kumo, 2026-11-16).
@@ -349,10 +350,11 @@ export function ChannelPage({ id, sheet = 0, bar, record }: { id: string; sheet?
   };
   // The message being answered (<quote>), over the composer till it is sent; its author named
   // at the composer's start, as QQ does (kumo, 2026-11-21): the @, not the quote, calls.
-  const [quote, setQuote] = useState<Msg | null>(null);
+  // Kept over a load for a new build (keepover.ts), as the composer's words are.
+  const [quote, setQuote] = useOver<Msg | null>(`quote:${id}`, null);
   // The quote's row says the message is being changed (编辑): its words in the composer, sent as
   // its new words (message.update), not as a new message.
-  const [editing, setEditing] = useState(false);
+  const [editing, setEditing] = useOver(`editing:${id}`, false);
   const nameOf = (m: Msg) => {
     const a = m.author;
     // An agent with no name: as its row shows it (its model's), else what it runs as.

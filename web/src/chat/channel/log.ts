@@ -6,6 +6,8 @@
 // Order and heads are rows.ts's.
 import { api, type ChannelMessage, type ChannelPage } from "../../api/client";
 import type { Sent } from "../../chats";
+import { keepOver, takeOver } from "../../keepover";
+import type { Place } from "../stick";
 import { msgOf, type Msg } from "./lib";
 import { bubbleKey, bubbleMsg, grouped, ordered, upsert, type Group, type Person, type Placed } from "./rows";
 
@@ -287,7 +289,7 @@ export class ChannelLog {
 }
 
 /** A channel as kept: its log, its scroll place as it was left. */
-export type Kept = { log: ChannelLog; place: { top: number | null } };
+export type Kept = { log: ChannelLog; place: Place };
 
 /** The channels seen lately, so going back to one draws it at once. */
 const kept = new Map<string, Kept>();
@@ -301,9 +303,29 @@ export const heldLog = (id: string) => (kept.get(id)?.log.loaded ? kept.get(id)!
 export const keptChannelIds = () => [...kept.keys()];
 export const anyUnsentChannel = () => [...kept.values()].some((c) => c.log.sent.some((s) => s.failed !== undefined));
 
+/** Your messages that did not go (failed, or still going as the page was loaded for a new build:
+ *  they may have, and are sent again by their input's id), each by its chat, kept over the load
+ *  (keepover.ts) with no picture's copy of this page (gone with it): back in their logs, to be sent
+ *  again. */
+export function unsentOf(logs: Iterable<[string, { log: { sent: Sent[] } }]>): Record<string, Sent[]> | undefined {
+  const all: Record<string, Sent[]> = {};
+  for (const [id, c] of logs) {
+    const left = c.log.sent.filter((s) => !s.leaving && (s.failed !== undefined || s.at === undefined));
+    if (left.length) all[id] = left.map(({ leaving: _, queued: __, ...s }) => ({ ...s, failed: s.failed ?? "", files: s.files.map(({ url: ___, ...f }) => f) }));
+  }
+  return Object.keys(all).length ? all : undefined;
+}
+keepOver("unsent", () => unsentOf(kept));
+const unsentBack = takeOver<Record<string, Sent[]>>("unsent") ?? {};
+
 export function channelLog(id: string): Kept {
   let it = kept.get(id);
-  it ??= { log: new ChannelLog(id), place: { top: null } };
+  if (!it) {
+    it = { log: new ChannelLog(id), place: { top: null } };
+    const back = unsentBack[id];
+    delete unsentBack[id];
+    if (back) it.log.sent.push(...back);
+  }
   kept.delete(id);
   kept.set(id, it);
   for (const [k, c] of kept) {

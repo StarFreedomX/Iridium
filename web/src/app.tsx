@@ -48,6 +48,7 @@ import { watchUnread } from "./unread";
 import { tellRail } from "./railstatus";
 import { usePart } from "./crossfav";
 import { warmUp } from "./warm";
+import { useOver } from "./keepover";
 import { openGame, useGameOpen } from "./game/open";
 
 /** A part that comes only as it is opened, or the page is idle. Once its code came it is drawn
@@ -339,7 +340,7 @@ export function App() {
 
   // The jump box, in the sidebar (the user, 2026-11-06); on a phone ⌘K brings the sheet out too, and
   // ⌘\ brings it out or puts it away; on a computer with the sidebar shut, it opens it.
-  const [jumping, setJumping] = useState(params.get("open") === "jump");
+  const [jumping, setJumping] = useOver("jumping", params.get("open") === "jump");
   const jumpingNow = useRef(jumping);
   jumpingNow.current = jumping;
   useEffect(() => {

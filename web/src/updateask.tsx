@@ -10,7 +10,6 @@ import { MainKey, SecondKey } from "./card";
 import { t } from "./i18n";
 import { errText, toast } from "./toast";
 import { PopSurface } from "./ui";
-import { expectUpgrade } from "./upgrade";
 
 /** A download's size: "9.8 MB". */
 export const mb = (n: number) => (n >= 1 << 20 ? `${(n / (1 << 20)).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
@@ -26,10 +25,9 @@ export function UpdateAsk({ u, anchor, open, close, may, side = "top", align = "
   const failed = u.phase === "failed" && u.error;
   const apply = () => {
     setBusy(true);
-    expectUpgrade();
     void api.applyUpdate().then(
       () => (setBusy(false), close()),
-      (e) => (setBusy(false), expectUpgrade(false), close(), !(e instanceof ApiError) && toast(t("err.update"), { error: true, description: errText(e) })),
+      (e) => (setBusy(false), close(), !(e instanceof ApiError) && toast(t("err.update"), { error: true, description: errText(e) })),
     );
   };
   const shown = open && !!anchor && u.available && u.phase !== "downloading" && u.phase !== "restarting";

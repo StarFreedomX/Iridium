@@ -35,6 +35,7 @@ import { errText, toast } from "./toast";
 import { Row, SessionRow } from "./sidebar";
 import { flat, type Tree } from "./tree";
 import { cn, Logo, MENU_LABEL, tilde, titleOf, untitled } from "./ui";
+import { useOver } from "./keepover";
 
 /** The sessions for what was typed: names that start with it, then names or folders that have it,
  *  then those whose last words do; archived last. Nothing typed: none. */
@@ -215,7 +216,7 @@ type Item = { key: string } & ({ is: "session"; at: number; s: Session } | { is:
 /** tree: the sidebar's order (none: the list's own). */
 export function Jump({ close, tree, open, chatCode }: { close: () => void; tree?: Tree; open: string | null; chatCode: () => void }) {
   const all = useList();
-  const [typed, setTyped] = useState("");
+  const [typed, setTyped] = useOver("jump", "");
   const [pick, setPick] = useState(0);
   const [adopting, setAdopting] = useState("");
   const asked = useRested(typed);
@@ -362,6 +363,7 @@ export function Jump({ close, tree, open, chatCode }: { close: () => void; tree?
           aria-controls="jump-list"
           aria-activedescendant={picked}
           aria-label={t("nav.search")}
+          data-keep="jump"
           value={typed}
           onChange={(e) => (setTyped(e.target.value), setPick(0))}
           onKeyDown={(e) => {

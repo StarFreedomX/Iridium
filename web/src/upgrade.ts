@@ -1,11 +1,14 @@
 // A page left open over an upgrade (plan "弱网", Rhodium architecture §2): it loads itself again for
-// the new build as soon as it is served, with nothing you would lose, at most twice for one build
-// and never twice within 10 s (kumo, 2026-12-03: it waited for the tab to come back in front, and
-// sat on the old build with 刷新 in the corner). The build is the HTML's first module script, whose name has its hash;
-// the served one is read from the HTML each time the stream opens.
+// the new build as soon as it is served, at most twice for one build and never twice within 10 s
+// (kumo, 2026-12-03: it waited for the tab to come back in front, and sat on the old build with
+// 刷新 in the corner). Nothing holds it back but a write under way, a few seconds at most: what
+// would be lost is saved first and drawn again in place (keepover.ts; kumo, 2026-12-07: it waited
+// while anything was typed or open, and sat on the old build). The build is the HTML's first
+// module script, whose name has its hash; the served one is read from the HTML each time the
+// stream opens.
 import { useSyncExternalStore } from "react";
-import { anyUnsent } from "./chats";
 import { posting, request } from "./api/client";
+import { saveOver } from "./keepover";
 import { opened } from "./stream";
 
 /** When the page last loaded itself again, and for which build, as this tab keeps it; null for
@@ -31,19 +34,26 @@ export function reload(build: string | null) {
   }
   location.reload();
 }
+/** Saves what is kept over a load (keepover.ts), then loads the page; files that could not be
+ *  saved: only if press (刷新 pressed: the person's to choose). */
+async function saveAndReload(build: string | null, press = false) {
+  if ((await saveOver()) || press) reload(build);
+}
 /** Loads the page again unless it did within 10 s, for whatever reason. */
 export function reloadAgain() {
   const last = lastReload();
-  if (last && Date.now() - last.at >= 10_000) reload(null);
+  if (last && Date.now() - last.at >= 10_000) void saveAndReload(null);
 }
 
 /** Whether to load the page again now: mine and served, the entry scripts of this page's build and
- *  of the daemon's; you are busy with nothing; not within 10 s of the last time, nor a third time
- *  for one build (one that did not take, a cache: once more; then 刷新 is left to you). */
+ *  of the daemon's; writing, the writes under way, waited for no longer than WRITES since the
+ *  served build was first seen (waited); not within 10 s of the last time, nor a third time for one
+ *  build (one that did not take, a cache: once more; then 刷新 is left to you). */
 export const RELOADS = 2;
-export function reloadNow(mine: string | null, served: string | null, you: { busy: boolean }, last: { at: number; build: string | null; times?: number }, now: number): boolean {
+export const WRITES = 5_000;
+export function reloadNow(mine: string | null, served: string | null, writing: number, waited: number, last: { at: number; build: string | null; times?: number }, now: number): boolean {
   const times = last.build === served ? (last.times ?? 1) : 0;
-  return mine !== null && served !== null && served !== mine && times < RELOADS && now - last.at >= 10_000 && !you.busy;
+  return mine !== null && served !== null && served !== mine && times < RELOADS && now - last.at >= 10_000 && (writing === 0 || waited >= WRITES);
 }
 
 /** The first module script an HTML loads. */
@@ -51,16 +61,8 @@ export const entryOf = (html: string) => /<script[^>]*type="module"[^>]*src="([^
 
 const MINE = document.querySelector('script[type="module"][src]')?.getAttribute("src") ?? null;
 let served: string | null = null;
-/** An update pressed on this page: the settings' dialog it was pressed in counts as nothing to lose. */
-let asked = false;
 const seen = new Set<() => void>();
 const tell = () => seen.forEach((f) => f());
-
-/** An update pressed here (settings, the update key): the new build is loaded as soon as it is
- *  served, unless that would lose something. */
-export function expectUpgrade(on = true) {
-  asked = on;
-}
 
 /** Whether the daemon serves another build than this page's, as last read (kept while the stream
  *  reopens, so the link dot does not flicker): the link dot offers 刷新. */
@@ -71,22 +73,26 @@ export const useStale = () =>
     () => stale,
   );
 /** 刷新 pressed: load the served build now. */
-export const reloadServed = () => reload(served);
+export const reloadServed = () => void saveAndReload(served, true);
 
-/** What loading again would lose: a write going, a message that failed, words in a field (the
- *  composer's only while you type in it: its draft is kept), files attached, a popup open. */
-function busy() {
-  const e = document.activeElement;
-  const typed = [...document.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("input, textarea")].some((f) => f.value !== "" && f.type !== "file" && (f === e || !f.dataset.draft));
-  // The settings' dialog, where 更新 was pressed, holds nothing to lose (words typed in it are
-  // counted above): kept open over the restart it held the old build there, drawn against the new
-  // daemon, till it was put away and the page loaded again under it.
-  const popups = '[data-attachments], [role="dialog"]:not([data-settings-dialog]), [role="alertdialog"], [role="menu"]';
-  return posting.count > 0 || anyUnsent() || typed || !!document.querySelector(asked ? popups : '[data-attachments], [role="dialog"], [role="alertdialog"], [role="menu"]');
-}
+/** When the served build was first seen other than mine; whether it is being saved for, or could
+ *  not be (files that did not fit: then 刷新 is left to you). */
+let since = 0;
+let going = false;
+let failedFor: string | null = null;
 function mayReload() {
   const last = lastReload();
-  if (last && reloadNow(MINE, served, { busy: busy() }, last, Date.now())) reload(served);
+  if (!stale || served === null) return void (since = 0);
+  const now = Date.now();
+  since ||= now;
+  if (!last || going || failedFor === served || !reloadNow(MINE, served, posting.count, now - since, last, now)) return;
+  const build = served;
+  going = true;
+  void saveOver().then((ok) => {
+    going = false;
+    if (ok) reload(build);
+    else failedFor = build;
+  });
 }
 
 export function watchUpgrade() {
