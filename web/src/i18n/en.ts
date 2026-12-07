@@ -325,7 +325,10 @@ export const en: Dict = {
 
   "channel.agents": "Agents",
   "channel.event.join": "{nick} joined",
+  "channel.event.joinBy": "{by} invited {nick}",
   "channel.event.inviting": "Inviting {nick}",
+  "hand.add": "Add",
+  "hand.edit": "Edit role cards",
   "channel.event.leave": "{nick} removed",
   "channel.event.rename": "{from} renamed {nick}",
   "channel.event.recv": "{nick} receives: {recv}",

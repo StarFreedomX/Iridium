@@ -41,7 +41,7 @@ import { ShellRuns } from "../shell";
 import { chatLogoSize, useChatFace } from "../size";
 import { Stick, toEnd } from "../stick";
 import { justMade } from "./adding";
-import { ChannelSplash } from "../../splash/splash";
+import { Hand } from "./hand";
 import { FarWork, WorkLine } from "../work";
 import { askQueue, atWords, quoteAt, waitingSeqs, watchExtra, type AgentRow, type Did, type Msg, type Work, eventParts, personName, type EventWords } from "./lib";
 import { channelLog } from "./log";
@@ -248,7 +248,7 @@ export function ChannelPage({ id, sheet = 0, bar, record }: { id: string; sheet?
     log.resend(x);
     changed();
     try {
-      const r = await api.send(id, x.text, x.files.map((f) => f.ref), x.input, x.quote, x.content);
+      const r = await api.send(id, x.text, x.files.map((f) => f.ref), x.input, x.quote, x.content, x.members);
       x.seq = r.seq;
     } catch (e) {
       x.failed = errText(e);
@@ -612,8 +612,8 @@ export function ChannelPage({ id, sheet = 0, bar, record }: { id: string; sheet?
      <Gallery shots={() => shotsOf(log.msgs.flatMap((m) => saidOf(m, id)), (session, f) => api.fileURL(session, f.ref, false, f.mtime), shownAs)}>
       <div ref={pane} className="relative h-full" onDragOver={(e) => files(e) || session(e) || place(e)} onDrop={drop}>
        {/* A forward pressed opens as a page over all of it (forwardcard.tsx). */}
-        {/* Nothing said yet: the pane's splash is told so (splash/splash.tsx). */}
-        <ChannelSplash id={id} show={!hold && !sent.length && (log.loaded ? !log.msgs.length : justMade(id))} last={agents.at(-1)} agents={agents.length} />
+        {/* No agent and nothing said yet: the hand of roles to invite, over the composer (hand.tsx). */}
+        <Hand channel={id} show={!hold && !sent.length && !agents.length && (log.loaded ? !log.msgs.length : justMade(id))} bottom={stackH} />
         <Stick key={hold ? "hold" : "whole"} scroller={scroller} tail={grew} older={() => log.older()} draw={changed} place={entry.place} keep={id} openAt={openAt} late={log.late} onFollow={setAtEnd} bottom={stackH} quiet={asking} style={{ paddingTop: padTop, paddingBottom: stackH + 20 }}>
           <div data-column className="chat-scope relative isolate mx-auto flex max-w-(--chat-w) flex-col gap-5 px-4 [--depart-gap:1.25rem] sm:px-6">
             {/* What is picked: a plate under each run of it (pickplates.tsx). */}
@@ -1156,7 +1156,7 @@ function Quoted({ n, q, channel, jump }: { n: number; q?: { who: string; text: s
   );
 }
 
-const EVENT_KEYS = ["join", "leave", "rename", "recv", "on", "wake", "everyone", "added", "removed", "undelivered", "stopped", "silent", "silentWhy", "silentStopped", "by", "sep", "profile", "profileChannel", "profileNoBy", "profileChannelNoBy"] as const;
+const EVENT_KEYS = ["join", "joinBy", "leave", "rename", "recv", "on", "wake", "everyone", "added", "removed", "undelivered", "stopped", "silent", "silentWhy", "silentStopped", "by", "sep", "profile", "profileChannel", "profileNoBy", "profileChannelNoBy"] as const;
 const SCRIPT_KEYS = { add: "scriptAdd", remove: "scriptRemove", enabled: "scriptEnabled", disabled: "scriptDisabled", changed: "scriptChanged", renamed: "scriptRenamed" } as const;
 const WHAT_KEYS = ["name", "nick", "persona", "avatar"] as const;
 

@@ -88,7 +88,6 @@ const SettingsPage = part(() => import("./settings").then((m) => m.SettingsPage)
 const ManagePage = part(() => import("./manage").then((m) => m.ManagePage));
 const CachePage = part(() => import("./device/page").then((m) => m.CachePage));
 const UsagePage = part(() => import("./usage").then((m) => m.UsagePage));
-const PaneSplash = lazy(() => import("./splash/splash").then((m) => ({ default: m.PaneSplash })));
 // The ⋯ menu's Game, over the pane (game/overlay.tsx): loaded as it is first opened.
 const GameLayer = lazy(() => import("./game/overlay"));
 function GameMount() {
@@ -452,11 +451,6 @@ export function App() {
     // On a phone a tap on the chat puts the sheet away, the composer back (the user, 2026-11-06);
     // not one on its top bar: its ⋯ opens over the sheet (the user, 2026-11-06).
     <main className={cn("relative h-full min-w-0 flex-1 bg-paper", !phone && "g-turn")} onClickCapture={phone && sheetOut ? (e) => !(e.target as Element).closest?.("header") && setSheet(false) : undefined}>
-      {/* The pane's one splash, under whichever page is in it: not drawn anew from the empty pane
-          to a channel made there (kumo, 2026-11-25). */}
-      <Suspense fallback={null}>
-        <PaneSplash open={under.name === "chat" ? under.id : undefined} off={under.name === "chat" && !!under.record} />
-      </Suspense>
       <FileBrowserHandle.Provider value={filesAllowed ? filesHandle : null}>
         <Suspense fallback={<Waiting />}>
           {under.name === "chat" ? (

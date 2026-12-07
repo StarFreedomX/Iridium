@@ -55,6 +55,8 @@ export type ScriptDone = "add" | "remove" | "enabled" | "disabled" | "changed" |
 /** The line's words by event (i18n: channel.event.*), their slots in braces: {nick} {from}
  *  {recv} {people} {seq} {reason} {by} {script} {old}; reasons: the server's usual reasons (余额不足…) in them. */
 export type EventWords = Record<"join" | "leave" | "rename" | "recv" | "on" | "wake" | "everyone" | "added" | "removed" | "undelivered" | "stopped" | "silent" | "silentWhy" | "silentStopped" | "by" | "sep", string> & {
+  /** One joined, said with who brought it in ({by}). */
+  joinBy?: string;
   /** A script added, removed, turned on or off, changed, renamed: each with who did it in its words. */
   script?: Record<ScriptDone, string>;
   reasons?: Record<string, string>;
@@ -107,6 +109,9 @@ export function eventParts(e: ChEvent, w: EventWords): EventPart[] | undefined {
   let out: EventPart[];
   switch (e.type) {
     case "join":
+      // Who brought it in, where known (kumo, 2026-12-07: "kumo 邀请 Sora、Luna 加入").
+      out = fill(e.by && w.joinBy ? w.joinBy : w.join);
+      break;
     case "leave":
     case "rename":
     case "recv":
