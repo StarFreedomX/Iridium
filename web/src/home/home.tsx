@@ -258,7 +258,9 @@ function Wave({ days, busy, walkers, tall }: { days: { day: string; n: number }[
  *  room to spare, so the capsule keeps its length as it changes. ahead: what it opens, fetched as
  *  it is pointed at or pressed. */
 /** A segment's look: a key in the capsule, a hairline between it and the one before. */
-const SEG_LOOK = "group g-press relative flex shrink-0 items-center rounded-full py-2 text-[13px] whitespace-nowrap outline-none hover:bg-[color-mix(in_srgb,var(--ink)_5%,transparent)] focus-visible:ring-2 focus-visible:ring-ink/20 [&+&]:before:absolute [&+&]:before:inset-y-[25%] [&+&]:before:-left-px [&+&]:before:w-px [&+&]:before:bg-edge [&+&]:before:content-['']";
+// No grey pill under a key pointed at (kumo, 2026-12-08: a frame round a frame, 外面这一圈好丑): its
+// name and picture go from faint to ink instead; a focus ring for the keyboard alone.
+const SEG_LOOK = "group g-press relative flex shrink-0 items-center rounded-full py-2 text-[13px] whitespace-nowrap outline-none focus-visible:ring-2 focus-visible:ring-ink/20 [&+&]:before:absolute [&+&]:before:inset-y-[25%] [&+&]:before:-left-px [&+&]:before:w-px [&+&]:before:bg-edge [&+&]:before:content-['']";
 
 function Seg({ open, pic, n, nw, name, phone, bare, ahead, big }: { open: () => void; pic: React.ReactNode; n?: string; nw?: string; name: string; phone?: boolean; bare?: boolean; ahead?: () => void; big?: boolean }) {
   const num = n !== undefined && <b className={cn("text-center font-semibold tabular-nums", nw)}>{n}</b>;
@@ -276,7 +278,7 @@ function Seg({ open, pic, n, nw, name, phone, bare, ahead, big }: { open: () => 
     <button {...keys} className={cn(look, big ? "gap-3 pr-5 pl-3" : "gap-2.5 pr-4 pl-2.5")}>
       {pic}
       {num}
-      <span className="text-ink-3">{name}</span>
+      <span className="text-ink-3 transition-colors duration-(--dur-1) group-hover:text-ink">{name}</span>
     </button>
   );
 }
@@ -294,7 +296,7 @@ function VersionKey({ version, phone, big, newer, history }: { version: string; 
         {/* A small piece as the sidebar's chosen row is drawn (g-picked: its paper, edge and soft
             shadow; kumo, 2026-12-08), no dot; a newer release known, a small arrow up before the
             number, in the changes' blue. */}
-        <b className={cn("g-picked flex min-w-[48px] items-center justify-center gap-0.5 rounded-md font-semibold text-ink tabular-nums", big ? "h-7 px-2.5 text-[12px]" : "h-6 px-2 text-[11px]")}>
+        <b className={cn("g-picked flex min-w-[48px] items-center justify-center gap-0.5 rounded-md font-semibold text-ink tabular-nums transition-[translate,box-shadow] duration-(--dur-2) ease-(--ease-out) group-hover:-translate-y-px group-hover:shadow-[0_0_0_0.5px_var(--edge),0_3px_8px_rgba(0,0,0,0.1)] group-data-popup-open:-translate-y-px", big ? "h-7 px-2.5 text-[12px]" : "h-6 px-2 text-[11px]")}>
           {newer && <ArrowUp aria-hidden size={big ? 12 : 11} strokeWidth={2.4} className="-ml-0.5 shrink-0 text-[oklch(0.58_0.12_255)] dark:text-[oklch(0.74_0.1_255)]" />}
           {version || "—"}
         </b>
@@ -353,7 +355,7 @@ function Pad({ small, big }: { small?: boolean; big?: boolean }) {
 }
 
 const Folder = ({ big }: { big?: boolean }) => (
-  <svg viewBox="0 0 24 24" className={cn("fill-none stroke-ink", big ? "size-[21px]" : "size-[18px]")} strokeWidth={1.6} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+  <svg viewBox="0 0 24 24" className={cn("fill-none stroke-ink-2 transition-[stroke] duration-(--dur-1) group-hover:stroke-ink", big ? "size-[21px]" : "size-[18px]")} strokeWidth={1.6} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
     <path d="M4 7h6l2 2h8v9a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z" />
   </svg>
 );
@@ -463,7 +465,7 @@ export function Home({ onList }: { onList?: () => void } = {}) {
       {/* 电脑 and 在线 not drawn (kumo, 2026-12-07, 12-08: the people online walk the line); their
           panel (show("status")) stays. */}
       {!shut && <Seg phone={tight} big={big} open={() => createAt({ path: "" })} name={t("home.files")} pic={<Folder big={big} />} />}
-      {shell && <Seg phone={tight} big={big} bare open={() => void openTermAt("")} ahead={termAhead} name={t("tty.title")} pic={<SquareTerminal size={big ? 21 : 18} strokeWidth={1.6} className="text-ink" aria-hidden />} />}
+      {shell && <Seg phone={tight} big={big} bare open={() => void openTermAt("")} ahead={termAhead} name={t("tty.title")} pic={<SquareTerminal size={big ? 21 : 18} strokeWidth={1.6} className="text-ink-2 transition-colors duration-(--dur-1) group-hover:text-ink" aria-hidden />} />}
       <Seg phone={tight} big={big} bare open={openGame} name={t("game.open")} pic={<Pad small={tight} big={big} />} />
       {/* The version last, the game before it (kumo, 2026-12-08). */}
       <VersionKey version={version} phone={tight} big={big} newer={!!up?.available} history={() => show("log")} />
