@@ -130,9 +130,11 @@ func startingJSON(w http.ResponseWriter) {
 	reply(w, http.StatusServiceUnavailable, map[string]string{"code": "starting"})
 }
 
-// startingPage is the page a browser loading any path gets while the daemon starts: a large ring,
-// its green arc turning, three chevrons lit from the bottom up in it, its one word for screen
-// readers alone (kumo, 2026-12-07: a big animation, less text), and a wait on /_ir/health; its inline style and script are the only things its CSP allows.
+// startingPage is the page a browser loading any path gets while the daemon starts: the mark and
+// Iridium at its top left (no name of this one: it is anyone's), a large ring, its green arc
+// turning, three chevrons lit from the bottom up in it, its one word for screen readers alone
+// (kumo, 2026-12-07: a big animation, less text), and a wait on /_ir/health; its inline style
+// and script are the only things its CSP allows.
 //
 //go:embed starting.html
 var startingPage []byte
