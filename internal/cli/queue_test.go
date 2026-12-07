@@ -76,8 +76,12 @@ func TestSendJoinsTurn(t *testing.T) {
 	if r := person(t, "api", "message.create", "channel_id="+ch, "_data.text=@"+nick+" seven HOLD"); r.code != 0 {
 		t.Fatalf("a person's: %+v", r)
 	}
-	// Said in the channel: what it had not read of it is printed, with no wait.
-	if r := ir("api", "message.create", "channel_id="+ch, `_data.text=<at name="`+nick+`"/> eight`); r.code != 0 || !strings.Contains(r.out, "one HOLD") {
+	// Said in the channel: with more of it unread than one person's words and one reply, it is
+	// refused and what it had not read is printed; said again, it goes, with no wait.
+	if r := ir("api", "message.create", "channel_id="+ch, `_data.text=<at name="`+nick+`"/> eight`); r.code == 0 || !strings.Contains(r.out+r.err, "one HOLD") {
+		t.Errorf("an agent's, behind: %+v", r)
+	}
+	if r := ir("api", "message.create", "channel_id="+ch, `_data.text=<at name="`+nick+`"/> eight`); r.code != 0 {
 		t.Errorf("an agent's: %+v", r)
 	}
 	if q := queue(); len(q) != 0 {

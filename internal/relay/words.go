@@ -355,11 +355,22 @@ func isPerson(author string) bool {
 
 // ---- a channel's words ----
 
-// weighs is whether message m counts toward BehindMax: a person's words, an agent's reply (its
-// turn's last) or what it sent with ir; not the lines it writes on its way.
-func weighs(m channel.Message) bool {
-	return m.Kind == channel.KindUser || (m.Kind == channel.KindSaid && (m.D.Final || m.D.Sent))
+// unseen is what an agent has not seen of a channel that weighs toward BehindMax: people's
+// words, and agents' replies (a turn's last) or what they sent with ir; not the lines an agent
+// writes on its way.
+type unseen struct{ People, Agents int }
+
+func (u *unseen) add(m channel.Message) {
+	switch {
+	case m.Kind == channel.KindUser:
+		u.People++
+	case m.Kind == channel.KindSaid && (m.D.Final || m.D.Sent):
+		u.Agents++
+	}
 }
+
+// over: more than BehindMax of people's words, or of agents' replies.
+func (u unseen) over() bool { return u.People > BehindMax || u.Agents > BehindMax }
 
 // wordsOf is what composing a channel's words asks for. Before: the messages before this number
 // (0: all there are); Calling: the message that calls the agent, last (nil: none, timings 3 and
@@ -374,12 +385,12 @@ type wordsOf struct {
 
 // channelWords are what channel ch gives agent me (of by, list) now, its ledger as it is once
 // given (to keep after it was given), upTo: the number of the last message looked at (me's place
-// if none), count: how many it had not seen that weigh, named: one of them mentions it.
-func (r *Relay) channelWords(ch string, me channel.Member, by map[string]channel.Member, list []deliver.Agent, o wordsOf) (c assemble.Channel, cl ledger.Channel, upTo int64, count int, named bool, err error) {
+// if none), count: what it had not seen that weighs, named: one of them mentions it.
+func (r *Relay) channelWords(ch string, me channel.Member, by map[string]channel.Member, list []deliver.Agent, o wordsOf) (c assemble.Channel, cl ledger.Channel, upTo int64, count unseen, named bool, err error) {
 	to := me.Session
 	rows, err := r.log.Between(ch, me.Seen, o.Before, 2000)
 	if err != nil {
-		return c, cl, 0, 0, false, err
+		return c, cl, 0, unseen{}, false, err
 	}
 	t := r.tableOfCh(ch)
 	base := len(t.rows) // the facts' rows; after them, authors the facts have not
@@ -409,9 +420,7 @@ func (r *Relay) channelWords(ch string, me channel.Member, by map[string]channel
 		if slices.Contains(r.named(m.Text, person, self), to) {
 			named = true
 		}
-		if weighs(m) {
-			count++
-		}
+		count.add(m)
 	}
 	if o.Calling != nil {
 		call := *o.Calling

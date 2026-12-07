@@ -87,8 +87,9 @@ func TestPostBehind(t *testing.T) {
 	}
 }
 
-// Another agent's lines on its way do not weigh toward BehindMax: many of them do not refuse an
-// agent's ir; as many replies do. They are given to it either way.
+// What weighs toward BehindMax is people's words and agents' replies, each apart; another agent's
+// lines on its way do not: many of them do not refuse an agent's ir, one person's words and one
+// reply do not either; a second reply does. All of them are given to it either way.
 func TestPostBehindProgress(t *testing.T) {
 	g := newRig(t)
 	g.channel("c1", 0, "a", "b")
@@ -100,24 +101,35 @@ func TestPostBehindProgress(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	for i := range 3 * BehindMax {
-		say(false, i)
-	}
 	p := person("c1", "hello")
 	p.Session = "a"
+	post := func() error {
+		t.Helper()
+		_, err := g.r.Post(context.Background(), p)
+		return err
+	}
+	if _, _, err := g.log.Say(channel.Message{ChannelMessage: store.ChannelMessage{Channel: "c1", Author: "u1", Kind: channel.KindUser, Text: "ask"}}); err != nil {
+		t.Fatal(err)
+	}
+	for i := range 10 {
+		say(false, i)
+	}
+	say(true, 10)
 	out, err := g.r.Post(context.Background(), p)
 	if err != nil {
-		t.Fatalf("refused for lines on the way: %v", err)
+		t.Fatalf("refused for a person's words, a reply and lines on the way: %v", err)
 	}
-	if !strings.Contains(out.Unseen, "w0") {
+	if !strings.Contains(out.Unseen, "w0") || !strings.Contains(out.Unseen, "ask") {
 		t.Errorf("not given them: %q", out.Unseen)
 	}
-	for i := range BehindMax + 1 {
-		say(true, i)
-	}
+	say(true, 11)
+	say(true, 12)
 	var be *BehindError
-	if _, err := g.r.Post(context.Background(), p); !errors.As(err, &be) {
-		t.Fatalf("not refused for replies: %v", err)
+	if err := post(); !errors.As(err, &be) {
+		t.Fatalf("not refused for two replies: %v", err)
+	}
+	if err := post(); err != nil {
+		t.Fatalf("after reading: %v", err)
 	}
 }
 
