@@ -8,8 +8,10 @@ import type { Session } from "../src/api/types.gen";
 import { Jump } from "../src/jump";
 import { setCarried } from "../src/store";
 import { buildTree } from "../src/tree";
-import { LOCAL_ME } from "../src/data";
 import { t } from "../src/i18n";
+
+/** This machine's own page: the owner's login (docs/node.md "所有者"). */
+const OWNER_ME = { id: "o1", name: "kumo", app: "ir_web", login: "o1", owner: true, local: true, public: false, usedToday: 0 };
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -20,7 +22,7 @@ describe("Jump external Desktop session search", () => {
   beforeEach(() => {
     queryClient.clear();
     // The host: non-guest, external sessions to adopt (docs/api.md "身份").
-    queryClient.setQueryData(["me"], LOCAL_ME);
+    queryClient.setQueryData(["me"], OWNER_ME);
     vi.spyOn(api, "apps").mockResolvedValue({
       apps: [{ id: "m1", name: "otae", type: "computer", online: true, usedToday: 0, computer: { os: "windows", home: "C:\\Users\\otae", sep: "\\", agents: [{ agent: "dsh" }], seenAt: 1 } }],
       logins: [],

@@ -64,7 +64,9 @@ type Server struct {
 	probeWait time.Duration
 
 	cfg config.Config
-	m   *session.Manager // this Iridium's own: its list, its agents, what is no one session's
+	// owner: the owner's login (owner.go).
+	owner ownerOf
+	m     *session.Manager // this Iridium's own: its list, its agents, what is no one session's
 	// ss: every operation on one session, wherever it is (internal/sessions): far, which says
 	// where; feed, this Iridium's sessions' notices for the Iridiums it runs sessions for.
 	ss         sessions.Sessions
@@ -286,6 +288,10 @@ func New(cfg config.Config, m *session.Manager, h *hub.Hub, logf func(string, ..
 	go s.relay.Missed(lctx)
 	s.wireNeeds()
 	if err := s.openGate(); err != nil {
+		s.initErr = err
+		return s
+	}
+	if err := s.ensureOwner(); err != nil {
 		s.initErr = err
 		return s
 	}

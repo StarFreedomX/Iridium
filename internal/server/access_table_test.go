@@ -64,7 +64,7 @@ var accessTable = map[string]accessRow{
 	"POST guild.list":             {who: "HTBAP"},
 	"POST guild.get":              {who: "HTBAP", body: `{"guild_id":"loose"}`},
 	"POST guild.member.list":      {who: "HTBAP", body: `{"_data":{"channel_id":"$CH"}}`},
-	"POST guild.member.get":       {who: "TBA", body: `{"user_id":"$KUMO","_data":{"channel_id":"$CH"}}`}, // the host and an app: their own app's logins
+	"POST guild.member.get":       {who: "HTBA", body: `{"user_id":"$KUMO","_data":{"channel_id":"$CH"}}`}, // an app: its own app's logins; the host is a login of ir_web
 	"POST message.list":           {who: "HTBAP", body: `{"channel_id":"$CH"}`},
 	"POST message.get":            {who: "HTBAP", body: `{"channel_id":"$CH","message_id":"1"}`},
 	"POST message.update":         {who: "HTBAP", body: `{"channel_id":"$CH","message_id":"999","content":"x"}`},
@@ -210,6 +210,7 @@ var accessTable = map[string]accessRow{
 	"POST internal/secrets/use":                        {who: "HA", body: `{"names":["NOSUCH"],"command":"x"}`},
 	"GET internal/github":                              {who: "HTBAP"},
 	"PUT internal/github":                              {who: "HTB"},
+	"PUT internal/owner":                               {who: "H", body: `{"login":"nobody"}`},
 	"POST internal/github/device":                      {who: "HTB", skip: true},
 	"POST internal/github/device/{id}":                 {who: "HTB", nf: true},
 	"DELETE internal/github":                           {who: "HTB"},

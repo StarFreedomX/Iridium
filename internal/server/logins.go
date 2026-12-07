@@ -36,7 +36,7 @@ func (s *Server) withLogin(next http.Handler) http.Handler {
 			refuse(w, http.StatusForbidden, "no_permission", "a computer's TOKEN is its executor's alone ("+execPath+"): a person's ir there logs in (ir login)")
 			return
 		}
-		if ok && id.App == gate.WebApp && id.Session == "" {
+		if ok && id.App == gate.WebApp && id.Session == "" && !id.Local {
 			// ir_web speaks only for its logins, which joined by invites (approved as they did).
 			info, there := s.gate().Seen(login)
 			if login == "" || !there {

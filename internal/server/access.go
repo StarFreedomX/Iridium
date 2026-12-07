@@ -67,8 +67,6 @@ func callerOf(r *http.Request) caller {
 	return c
 }
 
-var localIdentity = gate.HostIdentity
-
 // withAgent makes a session's own TOKEN (its agent's ir at another computer, docs/exec.md "远端的
 // ir") the caller an agent's ir on the host's socket is: the host, or the login its session's
 // turn is for (kumo, 2026-11-18: not its computer's app, whose rights kept it from the host, the
@@ -89,7 +87,7 @@ func (s *Server) withAgent(next http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 			return
 		}
-		c := caller{Identity: localIdentity, agent: true, session: id.Session, far: id.App}
+		c := caller{Identity: s.ownerIdentity(), agent: true, session: id.Session, far: id.App}
 		if o, ok := s.originOf(c.session); ok && !o.Host() {
 			c.Identity = o
 		}
@@ -103,11 +101,11 @@ func (s *Server) withAgent(next http.Handler) http.Handler {
 // through ir is its session's opener's doing: its permissions, its usage.
 func (s *Server) socketHandler(mux http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		c := caller{Identity: localIdentity, socket: true, agent: r.Header.Get(HeaderAgent) != "", session: r.Header.Get(HeaderSession)}
+		c := caller{Identity: s.ownerIdentity(), socket: true, agent: r.Header.Get(HeaderAgent) != "", session: r.Header.Get(HeaderSession)}
 		// A script's ir: no agent's session, whatever the environment it was run in said.
 		if sc := r.Header.Get(HeaderScript); sc != "" {
 			if x, ok := s.scriptOfCaller(caller{script: sc}); ok {
-				c = caller{Identity: localIdentity, socket: true, agent: true, script: x.Channel + "/" + x.Name}
+				c = caller{Identity: s.ownerIdentity(), socket: true, agent: true, script: x.Channel + "/" + x.Name}
 			}
 		}
 		// An agent's ir acts for its session's turn: as the login that turn is for (origin.go).
@@ -131,7 +129,7 @@ func (s *Server) webHandler(mux http.Handler) http.Handler {
 	if app == nil {
 		app = webui.Handler()
 	}
-	core := s.gate().Wrap(s.withLogin(s.withAgent(s.withSatori(webui.Gzip(mux)))))
+	core := s.gate().Wrap(s.withOwner(s.withLogin(s.withAgent(s.withSatori(webui.Gzip(mux))))))
 	return legacy(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		s.web().Handler(core, app).ServeHTTP(w, r)
 	}))
@@ -173,6 +171,7 @@ func (s *Server) openGate() error {
 func (s *Server) newWeb(origin string) (*webapp.Web, error) {
 	return webapp.New(webapp.Config{
 		PublicOrigin: origin,
+		Owner:        s.ownerID,
 		Core:         s.g,
 		Token:        s.webToken,
 		Store:        s.st.Web(),
@@ -394,7 +393,6 @@ func (s *Server) appOf(info gate.EndpointInfo) api.App {
 	}
 	if info.Host() {
 		a.Host, a.Device = true, s.deviceOf(info.ID)
-		a.Named = s.gate().HostNamed()
 	}
 	return a
 }
@@ -407,7 +405,7 @@ func (s *Server) loginOf(info gate.EndpointInfo) api.Login {
 		Sessions: sessions, Online: info.Online > 0, Connections: info.Online, CreatedAt: ms(info.CreatedAt), LastSeenAt: ms(info.LastSeenAt),
 		ApprovedAt: ms(info.ApprovedAt), UsedToday: s.usedToday(info.ID), Device: s.deviceOf(info.ID),
 		Guest: s.guestLogin(info.ID), Guilds: s.loginAccessOf(info.ID).guilds, Channels: s.loginAccessOf(info.ID).channels,
-		RenewLocked: s.web().RenewLocked(info.ID),
+		RenewLocked: s.web().RenewLocked(info.ID), Owner: info.ID == s.ownerID(),
 	}
 	l.Authenticator, _ = s.web().Authenticator(info.ID)
 	return l
@@ -416,12 +414,11 @@ func (s *Server) loginOf(info gate.EndpointInfo) api.Login {
 // meOf is the caller as GET /v1/internal/me has it.
 func (s *Server) meOf(c caller, info gate.EndpointInfo) api.Me {
 	id := c.Identity
-	m := api.Me{ID: info.ID, Name: info.Name, App: id.App, Login: id.Login, Avatar: info.Avatar, Host: id.Host(), Web: id.Web(),
-		UsedToday: s.usedToday(info.ID), Public: s.web().Public()}
+	m := api.Me{ID: info.ID, Name: info.Name, App: id.App, Login: id.Login, Avatar: info.Avatar, Owner: s.isOwner(id),
+		Local: id.Host(), Web: id.Web() && !id.Host(), UsedToday: s.usedToday(info.ID), Public: s.web().Public()}
 	if id.Host() || id.Web() {
 		m.Device = s.deviceOf(info.ID) // an app has none (k_glossary "电脑")
 	}
-	m.Named = id.Host() && s.gate().HostNamed()
 	m.Guest = !s.nonGuest(c)
 	return m
 }

@@ -278,7 +278,7 @@ func TestChannelRelayStopped(t *testing.T) {
 		t.Fatalf("send: %d %+v", code, r)
 	}
 	l.want(200, "web", "PATCH", "/v1/internal/channels/"+ch+"/members/agent:"+first, api.MemberPatch{Nick: &helper}, nil)
-	all := l.waitSaid("web", ch, "iridium", "已暂停 #")
+	all := l.waitSaid("web", ch, "system", "已暂停 #")
 	time.Sleep(300 * time.Millisecond)
 	all = l.said("web", ch)
 	var stoppedAt string
@@ -306,7 +306,7 @@ func TestChannelRelayStopped(t *testing.T) {
 	fmt.Sscan(stoppedAt, &seq)
 	l.want(403, "agent-in:"+second, "POST", "/v1/internal/channels/"+ch+"/continue", api.Read{Seq: seq}, nil)
 	l.want(200, "web", "POST", "/v1/internal/channels/"+ch+"/continue", api.Read{Seq: seq}, nil)
-	l.waitSaid("web", ch, "iridium", fmt.Sprintf("已继续 #%d", seq))
+	l.waitSaid("web", ch, "system", fmt.Sprintf("已继续 #%d", seq))
 	l.want(409, "web", "POST", "/v1/internal/channels/"+ch+"/continue", api.Read{Seq: seq}, nil)
 }
 
@@ -811,7 +811,7 @@ func TestReadsOfOneAgent(t *testing.T) {
 	// Given with what names it next.
 	_, and := l.send("web", ch, api.Send{Text: "@claude and"})
 	l.waitSaid("web", ch, fmt.Sprintf("ok: #%d: <at name=\"claude\"/> and", and.Seq))
-	l.waitSaid("web", agent, fmt.Sprintf(`<message id="%d"><author name="Iridium"/>more</message>`, more.Seq))
+	l.waitSaid("web", agent, fmt.Sprintf(`<message id="%d"><author name="`+ownerName+`"/>more</message>`, more.Seq))
 	var reads api.ChannelReads
 	l.want(200, "web", "GET", "/v1/internal/channels/"+ch+"/reads", nil, &reads)
 	if len(reads.Readers) != 1 || reads.Readers[0].Seq != reads.End || reads.End < 4 {
@@ -819,14 +819,14 @@ func TestReadsOfOneAgent(t *testing.T) {
 	}
 }
 
-// A page at the host (the local page, a tool through the socket) is Iridium itself: not among
-// who is looking at a channel, as it is not among its readers; a person on ir_web is.
-func TestViewersNotHost(t *testing.T) {
+// A page at the host (the local page, the desktop window) is the owner's login: among who is
+// looking at a channel as any person on ir_web is.
+func TestViewersOwner(t *testing.T) {
 	t.Parallel()
 	l := start(t)
-	done := l.s.viewing(caller{Identity: localIdentity}, "ch")
-	if v := l.s.viewersOf("ch"); len(v) != 0 {
-		t.Errorf("the host looking: %+v", v)
+	done := l.s.viewing(caller{Identity: l.s.ownerIdentity()}, "ch")
+	if v := l.s.viewersOf("ch"); len(v) != 1 || v[0].Member != "ir_web/"+l.s.ownerID() || v[0].Name != ownerName {
+		t.Errorf("the owner looking: %+v", v)
 	}
 	done()
 	web := l.s.viewing(caller{Identity: gate.Identity{App: gate.WebApp, Login: "u1", Name: "u1"}}, "ch")
@@ -849,13 +849,13 @@ func TestChannelStoppedNotSilent(t *testing.T) {
 	}
 	l.running(second)
 	l.want(200, "web", "POST", "/v1/internal/sessions/"+second+"/interrupt", nil, nil)
-	l.waitSaid("web", ch, "iridium", "@claude2 已被 Iridium 停止")
+	l.waitSaid("web", ch, "system", "@claude2 已被 Iridium 停止")
 	if n := l.count(ch, "无回复"); n != 0 {
 		t.Errorf("stopped told as said nothing %d times", n)
 	}
 	// Its next turn, not stopped and silent: said nothing, as before.
 	l.send("web", ch, api.Send{Text: "@claude2 again (say nothing)"})
-	l.waitSaid("web", ch, "iridium", "@claude2 无回复")
+	l.waitSaid("web", ch, "system", "@claude2 无回复")
 }
 
 // One called in a channel whose turn failed, as its agent told it (every agent but Claude, whose
@@ -876,7 +876,7 @@ func TestChannelTurnFailedTold(t *testing.T) {
 		}
 	}
 	l.s.relay.Notice(session.Notice{Session: second, Turn: c.Turn, Kind: session.NoticeTurnEnd, Failed: "401 Unauthorized: invalid api key"})
-	l.waitSaid("web", ch, "iridium", "@claude2 出错：认证失败")
+	l.waitSaid("web", ch, "system", "@claude2 出错：认证失败")
 }
 
 // People spelled another way are not news: one login gathered into everyone (or its app's all)

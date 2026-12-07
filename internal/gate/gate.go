@@ -125,10 +125,15 @@ type Identity struct {
 	// Session: the request came with a session's own TOKEN (Config.SessionToken): the ir of an
 	// agent hosted at that app's machine. It acts as that app, for that session.
 	Session string
+	// Local: it came by this machine's own trust edge (the local ir, this machine's window, the
+	// page with no public origin): the server speaks it as its owner's login (docs/node.md
+	// "所有者"), with the host's full rights.
+	Local bool
 }
 
-// Host: the host (the local ir, or the page with no public origin); full rights.
-func (id Identity) Host() bool { return id.App == HostID }
+// Host: the host (the local ir, or the page with no public origin); full rights. The gate gives
+// it as HostIdentity; the server makes it its owner's login, Local kept.
+func (id Identity) Host() bool { return id.Local || id.App == HostID }
 
 // Web: a login of ir_web, a browser with a passkey.
 func (id Identity) Web() bool { return id.App == WebApp && id.Login != "" }

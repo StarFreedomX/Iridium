@@ -238,7 +238,7 @@ func (s *Service) Note(ch, text, origin string, ev *channel.Event) int64 {
 }
 
 // NoteUser is the author of Iridium's own lines in a channel.
-const NoteUser = "iridium"
+const NoteUser = api.SystemID
 
 // Channels gives the service the channels' log: what message.list reads and the events are of.
 func (s *Service) Channels(l *channel.Service) { s.log = l }
@@ -486,7 +486,7 @@ func (s *Service) logins(app string, sns map[string]int64) []Login {
 const Platform = "iridium"
 
 // person: app's logins are people (the page's, the host's), not a bot of an app.
-func person(app string) bool { return app == "ir_web" || app == "local" }
+func person(app string) bool { return app == "ir_web" }
 
 // samePlatform: what Satori-Platform says names app.
 func samePlatform(p, app string) bool { return p == app || p == Platform }

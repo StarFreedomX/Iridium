@@ -10,11 +10,13 @@ import { act, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { queryClient } from "../src/api/client";
-import { LOCAL_ME } from "../src/data";
 import { t } from "../src/i18n";
 import { hideRecord, recordAhead, showRecord } from "../src/chat/recordopen";
 import { RecordWindow } from "../src/chat/recordwindow";
 import { SubCard } from "../src/chat/subwork";
+
+/** This machine's own page: the owner's login (docs/node.md "所有者"). */
+const OWNER_ME = { id: "o1", name: "kumo", app: "ir_web", login: "o1", owner: true, local: true, public: false, usedToday: 0 };
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -54,7 +56,7 @@ const flush = () => act(async () => void (await new Promise((r) => setTimeout(r,
 
 // What the page has from its start (app.tsx, the sidebar ask for them): who this is, the
 // workspaces, the home folder.
-beforeEach(() => (queryClient.setQueryData(["me"], LOCAL_ME), queryClient.setQueryData(["workspaces"], []), queryClient.setQueryData(["folders", "~"], { path: "/home/u" })));
+beforeEach(() => (queryClient.setQueryData(["me"], OWNER_ME), queryClient.setQueryData(["workspaces"], []), queryClient.setQueryData(["folders", "~"], { path: "/home/u" })));
 afterEach(() => {
   act(() => hideRecord());
   for (const r of roots.splice(0)) act(() => r.unmount());

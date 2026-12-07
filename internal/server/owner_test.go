@@ -89,8 +89,11 @@ func TestComputerOwner(t *testing.T) {
 	}
 	l.want(422, "socket", "PUT", "/v1/internal/apps/qq/owner", api.SetOwner{Login: "kumo"}, nil)
 	l.want(422, "socket", "PUT", "/v1/internal/apps/mac/owner", api.SetOwner{Login: "nobody"}, nil)
-	// The host's ir names no login of its own.
-	l.want(422, "socket", "PUT", "/v1/internal/apps/mac/owner", api.SetOwner{}, nil)
+	// The host's ir is the owner's login: none named, its own.
+	l.want(200, "socket", "PUT", "/v1/internal/apps/mac/owner", api.SetOwner{}, nil)
+	if a := listed(pc.ID); a.Owner == nil || a.Owner.ID != l.s.ownerID() {
+		t.Fatalf("the owner's: %+v", a.Owner)
+	}
 }
 
 // The desktop app's computer is the login the app is logged in as (kumo, 2026-12-02): whoever

@@ -85,7 +85,7 @@ describe("a trigger in words", () => {
 describe("scripts", () => {
   test("a message's script, by its user or its _data", () => {
     expect(scriptOfUser("script:echo")).toBe("echo");
-    expect(scriptOfUser("iridium", "echo")).toBe("echo");
+    expect(scriptOfUser("system", "echo")).toBe("echo");
     expect(scriptOfUser("agent:s1")).toBeUndefined();
     expect(scriptOfUser(undefined)).toBeUndefined();
   });

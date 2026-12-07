@@ -136,7 +136,7 @@ func dshBlocks(off int64, raw []byte, max int, sources Sources) []api.Block {
 			}
 		}
 		// Iridium's own line by its terminal; the tag alone is the host's too (gate.HostName).
-		if b.FromTerminal == api.SourceIridium {
+		if api.OwnLine(b.FromTerminal, b.From) {
 			b = api.Block{Kind: api.BlockKindSystem, Event: api.SystemEventIridium, Text: b.Text, From: b.From, ID: b.ID}
 		}
 		add(b)

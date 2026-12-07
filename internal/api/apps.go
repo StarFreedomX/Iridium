@@ -7,8 +7,14 @@ import "encoding/json"
 // passkey, and the host is the machine Iridium runs on: listed with them, never managed. See
 // docs/api.md.
 
-// HostID is the host's storage ID; it is shown as 主机 (host).
+// HostID is the host's ID as the gate gives it (gate.HostID): never stored, the server speaks it as
+// the owner's login (docs/node.md "所有者"); read in old rows as the owner. The node row of the
+// apps' list (App.Host) has it too.
 const HostID = "local"
+
+// SystemID is Iridium's own as an author and a source (docs/node.md "系统"): its notes in a
+// channel, its words to an agent (relays, reminders, a turn resumed); shown as Iridium.
+const SystemID = "system"
 
 // WebApp is the built-in app ir_web's ID: there only with a public origin.
 const WebApp = "ir_web"
@@ -20,9 +26,7 @@ type App struct {
 	Type   string `json:"type,omitempty"`   // computer (it paired as one, saying its system), else what it is shown as (bot…)
 	Avatar string `json:"avatar,omitempty"` // URL for <img src>
 	// Host: the host, listed with the apps but not managed. Web: ir_web, the built-in app.
-	Host bool `json:"host,omitempty"`
-	// Named: the host has a name and face of its own (Me.Named), drawn instead of Iridium's.
-	Named  bool `json:"named,omitempty"`
+	Host   bool `json:"host,omitempty"`
 	Web    bool `json:"web,omitempty"`
 	Logins int  `json:"logins,omitempty"` // ir_web: its logins
 	// Online: it can be used now, one meaning for every app: a computer's executor connected, a
@@ -62,6 +66,12 @@ type AppOwner struct {
 type SetOwner struct {
 	Login string `json:"login,omitempty"`
 	Clear bool   `json:"clear,omitempty"`
+}
+
+// SetOwnerLogin is PUT /v1/internal/owner: the owner is Login (a login of ir_web not a guest, by
+// its ID or name) from now on; the answer names it by ID.
+type SetOwnerLogin struct {
+	Login string `json:"login"`
 }
 
 // Node is an Iridium as GET /v1/internal/nodes lists it (docs/node.md "接口"): this one (Kind
@@ -120,6 +130,8 @@ type Login struct {
 	Avatar   string `json:"avatar,omitempty"`
 	Passkeys int    `json:"passkeys,omitempty"`
 	Sessions int    `json:"sessions,omitempty"` // browsers logged in
+	// Owner: the owner's login (docs/node.md "所有者"): this machine's window and ir speak as it.
+	Owner bool `json:"owner,omitempty"`
 	// Online: open in some browser now, Connections of them; false written out too.
 	Online      bool   `json:"online"`
 	Connections int    `json:"connections,omitempty"`
@@ -324,18 +336,20 @@ type Apps struct {
 	OwnName string `json:"ownName,omitempty"`
 }
 
-// Me is GET /v1/internal/me: who calls. App: the app (HostID for the host, WebApp for a browser); Login:
-// the login of it, for ir_web the browser's. ID is the one its usage and rules are kept by.
+// Me is GET /v1/internal/me: who calls. App: the app (WebApp for a browser and for this machine's
+// own window, ir and page, which speak as the owner's login); Login: the login of it. ID is the one
+// its usage and rules are kept by.
 type Me struct {
 	ID     string `json:"id"`
 	Name   string `json:"name"`
 	App    string `json:"app"`
 	Login  string `json:"login,omitempty"`
 	Avatar string `json:"avatar,omitempty"`
-	Host   bool   `json:"host,omitempty"`
-	// Named: the host has a name and face of its own (the desktop app's user), shown instead of
-	// Iridium's.
-	Named bool `json:"named,omitempty"`
+	// Owner: the owner's login (docs/node.md "所有者"), here or by a passkey elsewhere.
+	Owner bool `json:"owner,omitempty"`
+	// Local: by this machine's own way in (its window, ir, the page with no public origin): the
+	// host's rights, and no browser's session to log out of.
+	Local bool `json:"local,omitempty"`
 	Web   bool `json:"web,omitempty"` // a login of ir_web
 	// Guest: it sees only the channels it is given (an app, every one: those whose people name it)
 	// and manages nothing (docs/api.md "身份"); the host never.

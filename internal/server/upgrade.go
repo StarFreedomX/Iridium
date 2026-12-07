@@ -3,11 +3,14 @@ package server
 import (
 	"cmp"
 	"encoding/json"
+	"errors"
+	"os"
 	"regexp"
 	"strings"
 
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/channel"
+	"github.com/kumoSleeping/iridium/internal/discover"
 	"github.com/kumoSleeping/iridium/internal/gate"
 	serverlink "github.com/kumoSleeping/iridium/internal/link"
 	"github.com/kumoSleeping/iridium/internal/upgrade"
@@ -41,6 +44,9 @@ var gatedUpgrades = []upgradeStep{
 	{"0.2.113-names", (*Server).upgradeNames},
 	{"0.2.114-role-names", (*Server).upgradeRoleNames},
 	{"0.2.114-link-logins", (*Server).upgradeLinkLogins},
+	{"0.2.115-owner", (*Server).upgradeOwner},
+	{"0.2.115-dsh-plugin", (*Server).upgradeDshPlugin},
+	{"0.2.115-node-name", (*Server).upgradeNodeName},
 }
 
 // upgrade runs each step of list not yet done, in order.
@@ -339,4 +345,87 @@ func (s *Server) upgradeLinkLogins() error {
 	})
 	s.logf("server: upgrade: %d logins of other Iridiums not a kind of agent removed; %d channel rows of ones gone", n, left)
 	return nil
+}
+
+// upgradeOwner splits the host's "local" by what it meant (docs/node.md "升级"): a person (its
+// window, its ir, its page) is the owner's login (ensureOwner settled it); Iridium's own words
+// are system's (store.MergeLocal). The face the host had of its own (the desktop app's user)
+// becomes the owner's, where it has none.
+func (s *Server) upgradeOwner() error {
+	owner := s.ownerID()
+	info, ok := s.gate().Endpoint(owner)
+	if owner == "" || !ok {
+		return errors.New("no owner")
+	}
+	rep, err := s.st.MergeLocal(owner, info.Name)
+	if err != nil {
+		return err
+	}
+	s.logf("server: upgrade: %s", rep)
+	if img, _, ok, err := s.st.Avatar("host:face"); err == nil && ok && info.Avatar == "" {
+		if _, err := s.gate().UpdateProfile(owner, gate.Profile{Avatar: img}); err != nil {
+			s.logf("server: upgrade: the host's face to the owner: %v", err)
+		}
+	}
+	if left, err := s.st.LocalLeft(); err == nil && len(left) > 0 {
+		s.logf("server: upgrade: rows naming local left: %v", left)
+	}
+	return nil
+}
+
+// upgradeDshPlugin archives the sessions the dsh plugin told of at other machines (docs/node.md
+// "升级"): a computer runs no agent since 2026-12-04, and they filled the list.
+func (s *Server) upgradeDshPlugin() error {
+	dir := s.cfg.StatePath()
+	if dir == "" {
+		return nil
+	}
+	ids, err := discover.RemoteSessionsIn(dir)
+	if err != nil {
+		return err
+	}
+	n := 0
+	for id, size := range ids {
+		if row, ok, err := s.st.ShownRow(string(discover.RemoteAgent), id); err == nil && ok && !row.Shown {
+			continue
+		}
+		if err := s.st.Hide(string(discover.RemoteAgent), id, size, 0); err != nil {
+			return err
+		}
+		n++
+	}
+	s.logf("server: upgrade: %d of the dsh plugin's %d sessions archived", n, len(ids))
+	return nil
+}
+
+// upgradeNodeName gives this node the name it had by default (docs/node.md "名字": the system's
+// host name, its first label), kept, where it has none of its own and no app has that name.
+func (s *Server) upgradeNodeName() error {
+	if s.st.Kept(serverNameKey) != "" {
+		return nil
+	}
+	n := defaultNodeName()
+	if n == "" {
+		return nil
+	}
+	// Not CheckName: this node's own name, unset, is the host name already (ownName).
+	for _, e := range s.gate().Access().Endpoints {
+		if gate.NameKey(e.Name) == gate.NameKey(n) {
+			s.logf("server: upgrade: node name %q: %s has it", n, e.ID)
+			return nil
+		}
+	}
+	return s.st.Keep(serverNameKey, n)
+}
+
+// defaultNodeName is this machine's host name as a node's name: its first label (kumo-mac.local:
+// kumo-mac), as names are written (gate.NormalizeName); "" none such.
+func defaultNodeName() string {
+	h, _ := os.Hostname()
+	h, _, _ = strings.Cut(strings.TrimSpace(h), ".")
+	n, err := gate.NormalizeName(h)
+	if err != nil {
+		return ""
+	}
+	return n
 }

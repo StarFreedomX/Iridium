@@ -7,9 +7,11 @@ import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { queryClient, speakAs } from "../src/api/client";
 import { t } from "../src/i18n";
-import { LOCAL_ME } from "../src/data";
 import { isOpen, WorkLine } from "../src/chat/work";
 import { collectSpans, resetSpans, restoreSpans, seedSpans } from "../src/chat/spans";
+
+/** This machine's own page: the owner's login (docs/node.md "所有者"). */
+const OWNER_ME = { id: "o1", name: "kumo", app: "ir_web", login: "o1", owner: true, local: true, public: false, usedToday: 0 };
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -25,7 +27,7 @@ function draw(node: ReactNode): HTMLDivElement {
 /** The line: the one row of a fixed height. */
 const lineOf = (el: HTMLElement) => el.firstElementChild!.firstElementChild as HTMLElement;
 // The host: non-guest, its agents' records read (a guest's line does not open).
-beforeEach(() => void queryClient.setQueryData(["me"], LOCAL_ME));
+beforeEach(() => void queryClient.setQueryData(["me"], OWNER_ME));
 afterEach(() => {
   for (const r of roots.splice(0)) act(() => r.unmount());
   vi.unstubAllGlobals();

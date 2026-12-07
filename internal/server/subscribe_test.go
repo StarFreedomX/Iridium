@@ -33,7 +33,7 @@ func TestSubscriptions(t *testing.T) {
 	l.want(200, "web", "PATCH", "/v1/internal/channels/"+ch+"/members/agent:"+greeter, api.MemberPatch{On: &tick}, nil)
 	l.idle(greeter)
 	l.s.cronAgents(time.Now().Truncate(time.Minute))
-	l.waitSaid("web", ch, "iridium", "定时", "@greeter")
+	l.waitSaid("web", ch, "system", "定时", "@greeter")
 	l.waitSaid("web", ch, "@greeter ", "[woken: at ", "] tick")
 
 	// A ring: the first wakes on the greeter's last words, the greeter on the first's.
@@ -73,7 +73,7 @@ func TestSubscriptions(t *testing.T) {
 	// A person's words beside: no ring.
 	people := onFrom("*")
 	l.want(200, "web", "PATCH", "/v1/internal/channels/"+ch+"/members/agent:"+first, api.MemberPatch{On: &people}, &ms)
-	l.waitSaid("web", ch, "iridium", "唤醒：")
+	l.waitSaid("web", ch, "system", "唤醒：")
 }
 
 // What an on may have (kumo, 2026-12-07): an agent's message, cron and join; a command's command
@@ -108,7 +108,7 @@ func TestOnTrimmed(t *testing.T) {
 		t.Errorf("no loop: %v", x.Warn)
 	}
 	_, sr := l.send("web", ch, api.Send{Text: "go"})
-	l.waitSaid("web", ch, "iridium", fmt.Sprintf("seen: ok: #%d: go", sr.Seq))
+	l.waitSaid("web", ch, "system", fmt.Sprintf("seen: ok: #%d: go", sr.Seq))
 	var runs []api.ScriptRun
 	l.want(200, "web", "GET", scripts+"/watch/runs", nil, &runs)
 	if len(runs) != 1 {

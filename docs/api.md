@@ -2,8 +2,8 @@
 
 Iridium 自己的接口都在 `/v1/internal/` 下：Satori 规范的 internal 路由（advanced/internal.md），Satori 的标准方法、事件和对应关系见 `docs/satori.md`。带了 `Satori-Platform`、`Satori-User-ID` 就必须是调用者自己的（否则 403 `no_such_login`）。两个入口，路径相同：
 
-- HTTP：`127.0.0.1:7810`（配置 `listen`），给网页和应用，前面是 Passkey 门（`docs/gate.md`）。没配 `public.origin` 时只认本机的主机名（`localhost`、回环地址和配置 `hosts`），非 GET 请求带了别的 `Origin` 就拒绝，请求都算主机（带 TOKEN 的算那个应用）。配了以后每个请求都要网页登录或 TOKEN。
-- unix socket：`$XDG_RUNTIME_DIR/iridium/ir.sock`（0600），给主机上的 `ir`，不经过门，算主机。`ir` 认出是 agent 在调（环境里有 `CLAUDECODE`、`CODEX_THREAD_ID`、`IRIDIUM_SESSION`，或者没有终端）时带头 `X-Iridium-Agent: 1`，这时不回任何秘密（见“需要”）。`ir` 还带 `X-Iridium-Session`（它所在的会话：`IRIDIUM_SESSION` 或 agent 自己的会话变量）；那个会话是别的终端经 Iridium 开的，这个请求就算那个终端的：信任与否照它，记它的用量和来源（agent 在某个应用开的会话里调 `ir`，等于那个应用自己做）。
+- HTTP：`127.0.0.1:7810`（配置 `listen`），给网页和应用，前面是 Passkey 门（`docs/gate.md`）。没配 `public.origin` 时只认本机的主机名（`localhost`、回环地址和配置 `hosts`），非 GET 请求带了别的 `Origin` 就拒绝，请求都算所有者的登录（带 TOKEN 的算那个应用）。配了以后每个请求都要网页登录或 TOKEN。
+- unix socket：`$XDG_RUNTIME_DIR/iridium/ir.sock`（0600），给本机的 `ir`，不经过门，算所有者的登录。`ir` 认出是 agent 在调（环境里有 `CLAUDECODE`、`CODEX_THREAD_ID`、`IRIDIUM_SESSION`，或者没有终端）时带头 `X-Iridium-Agent: 1`，这时不回任何秘密（见“需要”）。`ir` 还带 `X-Iridium-Session`（它所在的会话：`IRIDIUM_SESSION` 或 agent 自己的会话变量）；那个会话是别的终端经 Iridium 开的，这个请求就算那个终端的：信任与否照它，记它的用量和来源（agent 在某个应用开的会话里调 `ir`，等于那个应用自己做）。
 
 来源：每条交给 agent 的消息开头是 `[终端名] `（`/` 开头的命令除外），名字取发送时终端的名字。库里记下这条输入是哪个终端（ID）发的、用的什么名字；读记录时服务端按 Iridium 自己写进去的输入认（Claude：发消息时给的 uuid；没有 ID 的 agent：`store.SourceByText` 比对输入记录），去掉前缀，消息块带 `from`（名字）和 `fromTerminal`（终端 ID，取头像用）。用量行按终端 ID 记，改名不丢。经 unix socket 的 `ir api message.create`、`ir new` 只要带着它所在的会话（`X-Iridium-Session` 头，取自 `IRIDIUM_SESSION`、`CLAUDE_CODE_SESSION_ID` 等环境变量，或正文的 `caller`），前缀就是 `[ir:<会话 ID>] `，`from` 也是它，页面画成那个会话的来信（名字：会话改过的名字，否则“Claude · 工作区名或文件夹名”）；有没有 `X-Iridium-Agent` 都一样。终端（`fromTerminal`，记用量的）照旧：开那个会话的终端，否则本机。网页和 TOKEN 来的请求不认 `caller`。
 
@@ -335,14 +335,15 @@ agent 在频道里（`docs/channels.md`）。`{id}` 是频道的 ID；给会话�
 
 ## 应用和登录
 
-主机（ID `local`，显示“主机”）不在表里，不可被管理。别的都是应用（表 `apps`，`type` 只用来显示），应用下面是登录（表 `logins`，主键 `(app, id)`，`approved_at` 为空即待批）。网页（`ir_web`）是内置应用：每个人是它的一个登录，一台设备一个 Passkey（`docs/web.md`），只在设了公网地址或已有登录时列出。设备 `device`（`computer`、`laptop`、`phone`、`none`）仅网页的登录和主机有；为应用设置返回 422 `no_device`。网页登录的 `device` 是它最近活跃的浏览器的；它自己 `PUT /v1/internal/me/device` 设的是当前这个 Passkey 的。人发的消息带 `fromDevice`（块、排队的消息；Satori 消息的 `device` 属性，频道消息的 `_data.device`）：发它的浏览器的设备。
+本机的路子（窗口、socket、本机页面）算所有者的网页登录（`docs/node.md`“所有者”）；节点自己（ID `local`）只是一行，不可被管理。别的都是应用（表 `apps`，`type` 只用来显示），应用下面是登录（表 `logins`，主键 `(app, id)`，`approved_at` 为空即待批）。网页（`ir_web`）是内置应用：每个人是它的一个登录，一台设备一个 Passkey（`docs/web.md`），只在设了公网地址或已有登录时列出。设备 `device`（`computer`、`laptop`、`phone`、`none`）仅网页的登录有；为应用设置返回 422 `no_device`。网页登录的 `device` 是它最近活跃的浏览器的；它自己 `PUT /v1/internal/me/device` 设的是当前这个 Passkey 的。人发的消息带 `fromDevice`（块、排队的消息；Satori 消息的 `device` 属性，频道消息的 `_data.device`）：发它的浏览器的设备。
 
 别的应用说话时用头 `Satori-User-ID`（或 `X-Iridium-Login`）指明登录；新的登录第一次说话回 403 `login_pending`，产生一条 `login_join` 需要；每个应用最多 20 个待批。
 
 | 请求 | 正文 → 回答 | 说明 |
 |---|---|---|
-| `GET /v1/internal/me` | → `Me` | 调用者：`app`、`login`、`host`、`web`、`guest`（访客模式）、`public` |
-| `PUT /v1/internal/me/profile`、`PUT /v1/internal/apps/{id}/profile` | 资料 → `EndpointInfo` | 改名字、头像（见 `docs/gate.md`）。本机登录（`local`）也能改（2026-11-22）：没设时叫 Iridium、用 Iridium 的标；设了以后 `Me.named`、`App.named` 为真，网页照普通登录画它。名字不合法 422 `bad_name`，带 `nameError`（`empty`、`too_long`、`invalid`、`reserved`、`letter`、`taken`）。应用的改了，它的 bot 收到 `login-updated`（kumo，2026-12-02） |
+| `GET /v1/internal/me` | → `Me` | 调用者：`app`、`login`、`owner`（所有者的登录）、`local`（本机的路子）、`web`、`guest`（访客模式）、`public` |
+| `PUT /v1/internal/owner` | `{login}` → `{login}` | 把所有者转给另一个已批准的非访客网页登录；只有所有者，agent 的 `ir` 不行。对方是访客 409 `guest` |
+| `PUT /v1/internal/me/profile`、`PUT /v1/internal/apps/{id}/profile` | 资料 → `EndpointInfo` | 改名字、头像（见 `docs/gate.md`）。本机的路子改的是所有者登录的。名字不合法 422 `bad_name`，带 `nameError`（`empty`、`too_long`、`invalid`、`reserved`、`letter`、`taken`）。应用的改了，它的 bot 收到 `login-updated`（kumo，2026-12-02） |
 | `PUT /v1/internal/me/device`、`PUT /v1/internal/apps/{id}/device` | `SetDevice` | 设备 |
 | `GET /v1/internal/apps` | → `Apps` | 应用（主机在最前、网页、其余）、登录（网页的访客带 `guest`；应用只有一个登录时，它的 `name`、没有自己头像时的 `avatar` 是应用的，kumo #270，2026-12-02）、未用的邀请。没有秘密。谁都能调：不能管理的只拿公开部分（名字、类型、头像、在线、电脑，已批准的登录；不带 `guest`、用量、待批的登录和邀请），能管理的 `full: true`。电脑带 `computer`。主机：系统、家目录、本机可用的 agent、`shell: true`。执行端连接：系统、家目录、`sep`、上报的 agent（关闭的为 `off: true`）、`shell`、`latency`、`seenAt`、`program`，那台自己跑着 Iridium、角色可列时 `roles: true`。`online` 在应用上，所有应用一个意思：现在能用（电脑：执行端连着；Bot：有连接，连接数是 `connections`；网页：有登录开着；主机：总是），假也写出。电脑的 `type` 一律 `computer`；`owner` 是这台电脑属于谁（网页的一个登录，`{id, name}`）：配对时是批准它的那个登录（主机批的没有）；桌面应用接入的那台是应用登录的那个登录的（它握手时报的机器和应用登录时报的相同，应用登录在后也补上；kumo，2026-12-02）；之后可改（`PUT /v1/internal/apps/{id}/owner {login?, clear?}`，不给 login 就是自己）；配对后就带，不等执行端连上；存在库里（2026-11-30 前只在内存，重启就丢；升级时已有的电脑都归第一个网页登录）。非访客照旧都能用；访客也能用自己的（见“身份”）。电脑的路由是 `/v1/internal/computers/{id}/…`（`machines/{id}/…` 2026-12-07 删掉）。每次配对一台电脑，不按机器归并。取代 `GET /v1/internal/machines` 和 hub 键 `machines`；电脑连上、断开、延迟变了都推 `terminals` |
 | `POST /v1/internal/apps` | `NewApp {name}` → `Token {app, token}` | 手建应用（kumo，2026-12-02：Bot 按 Satori 标准接法手填 TOKEN）：TOKEN 只给这一次；带一个已批准的登录（ID 由 Iridium 生成，`Token.login`；一个 bot：它的名字、头像是应用的，人看到的也是，见 `docs/satori.md`）；不是访客（同配对批准的）。名字不合法 422 `bad_name`，已占用 409 `name_taken`。非访客本人或主机；访客 403。agent 调的（`{name, secret?}`）回 202 `Pending`（需要 `app_make`），非访客本人允许后才建，TOKEN 存成凭据 `secret`（不给就是 `<名字>_TOKEN`，存的人算允许的那个人），`--wait` 拿到 `{app, secret, endpoint}`，从不给 agent TOKEN（kumo，2026-12-02） |
@@ -359,7 +360,7 @@ agent 在频道里（`docs/channels.md`）。`{id}` 是频道的 ID；给会话�
 | `GET /v1/internal/usage?days=N&terminal=<ID、名字或 me>` | → `Usage` | 按日期、应用或登录、agent、模型合计的用量（`by=hour`、`by=weekhour` 同前）；`node=<名字或 ID>`（之前叫 `machine`）只算在那里的会话（页面从别的电脑上的会话打开用量时用）。子代理花的算进开它的回合和会话（会话的 `tokens` 同样），记在主线程的模型下（Claude 按 `modelUsage` 分模型）；回合结束后才花的另记一笔（Codex：子代理回合结束时；dsh：子代理结束或下个回合开始时；Claude 算进下一回合）。上下文只算主线程（kumo，2026-12-03）。行带 `via`：经哪个应用来的（kumo，2026-12-03）——电脑用自己的 TOKEN 代主人说话时是那台电脑，记在主人的登录上；应用（Bot）的某个登录说的是那个应用，记成 `<应用>/<登录>`，`terminals` 里有它的名字；网页登录和主机自己的为空。按应用查（`app=`）也包括经它来的。看别人的要管理权。一轮算给谁：每一轮记给起它的人（kumo，2026-12-06：每行都要有来源，“来源不明”只说明有 bug）：输入起的是发这条输入的人（应用的登录记 `<应用>/<登录>`；Iridium 自己的转达、提示算给这一轮为之而起的人，`Owner`）；一轮里单独跑的消息从那里起算给它的人；agent 自己起的一轮：后台任务结束起的算给开这个任务的那一轮的人，别的算给最后一条输入的人。重启不丢：最后一条输入从库里读回（`inputs`），进行中的那一轮记在 `turnsource:<会话>`，从开始到结束；服务端还没起来时结束的一轮等它起来再记（`session.Options.Wired`）。这样仍会“来源不明”的只有从没收到过任何输入、也没有记下谁开的会话 |
 | `GET /v1/internal/usage?channel=<ID>`、`?by=channel` | → `Usage` | 回合记下了在哪里跑的（`rows.node`，空是本节点）和替哪个频道干的（2026-12-04 起）。`channel=`：只算替这个频道干的回合；`by=channel`：每行的 `day` 是频道 ID（空是之前没记的），名字在 `channels` |
 | `POST /v1/internal/quota/refresh` | `{agent}` → `Quota` | 现在读一次这个 agent 的额度，至多等 20 秒，答的是读完后的 `Quota`。管理权 |
-| `POST /v1/internal/usage/reassign` | `{from: [ID], to, opener?}` → `{moved}` | 把记在 `from`（记录里的 ID：`local` 本机、`""` 来源不明、`Iridium`、已删除的）名下的用量改记到 `to`（ID、名字或 `me`）；`opener`：会话是某个登录开的，记给那个登录。只有管理的人，agent 的 `ir` 不行；不能撤回 |
+| `POST /v1/internal/usage/reassign` | `{from: [ID], to, opener?}` → `{moved}` | 把记在 `from`（记录里的 ID：`""` 来源不明、已删除的；0.2.115 前的 `local`、`Iridium` 升级时已改记给人）名下的用量改记到 `to`（ID、名字或 `me`）；`opener`：会话是某个登录开的，记给那个登录。只有管理的人，agent 的 `ir` 不行；不能撤回 |
 | `GET /v1/internal/quota` | → `Quota` | 按 agent + 账号（Claude：邮箱和套餐）的额度窗口或余额（dsh）、读到的时间 `at`、`live`（有进程在跑）。能读到的：Claude 5 小时、7 天和单个模型的窗口；Codex 各窗口；agy 按模型组；dsh 余额；pi 没有。每个窗口有读到的时间 `at`；Claude 一次只读到部分窗口时（应答没有 `limits`），缺的沿用上次的，标 `cached`，过了重置时间 `percent` 为 0；套餐（`planType`，即 `get_usage` 的 `subscription_type`，没有时比 `plan`）变了就不沿用；套餐不知道时只沿用到重置时间或读到后 6 小时。不推送：网页每分钟取一次，取不到就显示上次读到是多久前（kumo，2026-11-24）。管理权 |
 
 ## 配对

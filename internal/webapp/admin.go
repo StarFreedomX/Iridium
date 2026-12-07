@@ -91,15 +91,15 @@ func (w *Web) CreateInvite(name string, perms []byte) (InviteLink, error) {
 // not the links issued for a login there (IssuedLinks).
 func (w *Web) Invites() []InviteInfo {
 	now := w.now()
-	login := w.core.HasWebLogin()
 	w.mu.Lock()
 	defer w.mu.Unlock()
+	setup := w.needsSetupLocked()
 	out := []InviteInfo{}
 	for _, inv := range w.st.state().Invites {
-		if inv.Login != "" {
+		if inv.Login != "" && !inv.Setup {
 			continue
 		}
-		if (inv.Setup && !login) || (!inv.Setup && now.Before(inv.ExpiresAt)) {
+		if (inv.Setup && setup) || (!inv.Setup && now.Before(inv.ExpiresAt)) {
 			out = append(out, InviteInfo{ID: inv.ID, Name: inv.Name, Setup: inv.Setup, Perms: inv.Perms,
 				CreatedAt: inv.CreatedAt, ExpiresAt: inv.ExpiresAt})
 		}

@@ -710,8 +710,6 @@ export const zh = {
   "jump.adopting": "拉入中",
   "err.adopt": "拉入失败",
 
-  "me.local": "Iridium",
-  "me.localHint": "只在 Iridium 这台用，没开公网",
   "me.localOnly": "Iridium 没有可改的资料",
   "me.avatar": "换头像",
   "me.rename": "改名",
@@ -1131,6 +1129,9 @@ export const zh = {
   "manage.joined": "已接入",
   "manage.leave": "移除",
   "manage.leaveSure": "确认移除",
+  "manage.ownerMark": "所有者",
+  "manage.makeOwner": "设为所有者",
+  "manage.makeOwnerSure": "确认设为所有者",
   "need.appToken": "{name} 的新 TOKEN",
   "need.appSecret": "TOKEN 存为凭据",
   "manage.endpoint": "地址",

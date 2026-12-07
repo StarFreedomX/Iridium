@@ -7,6 +7,7 @@ import { api } from "../../api/client";
 import type { ChannelMembers, Memory, Profile } from "../../api/types.gen";
 import { hostPersonasQ } from "../../persona";
 import { useCarried } from "../../store";
+import { useMe } from "../../data";
 import { userOf } from "./lib";
 
 /** A channel's members (GET …/members), asked again whenever any channel's members change (the
@@ -22,12 +23,13 @@ export function useMembers(id: string, sig = "") {
     if (first.current) return void (first.current = false);
     void qc.invalidateQueries({ queryKey: ["members", id] });
   }, [seq, sig, id, qc]);
-  // Its members' cards asked ahead, its agents' and its people's (and this Iridium's own, the
+  // Its members' cards asked ahead, its agents' and its people's (and the one looking's, the
   // face of what is said from here): a card pressed open at a face is drawn whole, its intro,
   // background and keys not come a moment after, the card grown (docs/前端设计规范.md "弹窗、页面
   // 打开时就是完整的").
   const data = q.data as ChannelMembers | undefined;
-  const who = data ? ["local", ...data.members.map((m) => (m.session ? m.member : userOf(m.member)))].join(" ") : "";
+  const self = useMe().data?.id;
+  const who = data ? [...(self ? [self] : []), ...data.members.map((m) => (m.session ? m.member : userOf(m.member)))].join(" ") : "";
   useEffect(() => {
     for (const w of who ? new Set(who.split(" ")) : []) void qc.prefetchQuery({ queryKey: ["card", w], queryFn: () => api.memberCard(w), staleTime: 30_000, retry: false });
   }, [who, qc]);

@@ -216,6 +216,10 @@ func (r *Relay) tell(ctx context.Context, to string, c *route.Call, after string
 		}
 	}
 	from := session.FromTag(FromIridium)
+	if c == nil {
+		p := r.payerOf(to, nil) // no channel's words: its opener's, else the owner's
+		from = r.host.CallBy(from, &p)
+	}
 	var made route.Call
 	if c != nil {
 		c.Session, c.Input, c.Line = to, id, r.endOf(to)

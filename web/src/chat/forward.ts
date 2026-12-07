@@ -1,6 +1,7 @@
 // Merged forwards in what is said (Satori's <message forward>, docs/channels.md "元素"): a channel
 // keeps one as written; the page draws it as a card (forwardcard.tsx), pure here for tests. Each message of it: who said it, its words, and the
 // forwards inside it, opened level by level.
+import { SystemID } from "../api/types.gen";
 import { parse, type El } from "../satori";
 import type { Msg } from "./channel/lib";
 
@@ -171,7 +172,7 @@ export function fwdMsgOf(m: Msg, who?: string, owners?: Map<string, string>): Fw
   const a = m.author;
   const w = msgWords(m);
   const name = who ?? (a.kind === "agent" ? a.nick || a.name : a.kind === "person" || a.kind === "script" ? a.name : "Iridium");
-  const user = a.kind === "agent" ? `agent:${a.session}` : a.kind === "person" ? a.id : a.kind === "script" ? `script:${a.name}` : "iridium";
+  const user = a.kind === "agent" ? `agent:${a.session}` : a.kind === "person" ? a.id : a.kind === "script" ? `script:${a.name}` : SystemID;
   // Its own: not those its forwards' messages carry (they are its files too).
   const inside = fwdFileRefs(w.forwards);
   const own = m.files.filter((f) => !inside.has(f.ref));

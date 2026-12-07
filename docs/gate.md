@@ -16,12 +16,12 @@ TCP 上的请求先过网页层（`internal/webapp`），再到核心的 `gate.W
 
 ## 唯一的信任边
 
-`gate.AsHost(r)`：只能在进程内调用，请求里的任何东西都设不了它。网页层在没设公网地址（网页关着）时，把本机浏览器的请求在查过 Host（回环名字，防 DNS rebinding）和 Origin（防 CSRF）之后经它交给核心，算主机。别处不用。
+`gate.AsHost(r)`：只能在进程内调用，请求里的任何东西都设不了它。网页层在没设公网地址（网页关着）时，把本机浏览器的请求在查过 Host（回环名字，防 DNS rebinding）和 Origin（防 CSRF）之后经它交给核心，核心再换成所有者的登录（`withOwner`）。别处不用。
 
 ## 应用和登录
 
-- 一张表：`Kind` 为 `channel` 的是应用（`apps`），`panel` 的是 ir_web 的登录（`logins` 里 `app = 'ir_web'`）。主机 ID `local`，显示“主机”。
-- `Identity{App, Login, Name, Session}`：`Host()` 主机，`Web()` 网页的登录，`ID()` 存访客模式、用量的 ID。
+- 一张表：`Kind` 为 `channel` 的是应用（`apps`），`panel` 的是 ir_web 的登录（`logins` 里 `app = 'ir_web'`）。`local`（`HostID`）只剩进程内的身份和旧数据的别名：本机的路子在 `withOwner` 换成所有者的登录（`Identity.Local` 为真，`docs/node.md`“所有者”）。
+- `Identity{App, Login, Name, Session, Local}`：`Host()` 本机的路子（`Local`，或还没换成所有者的主机身份），`Web()` 网页的登录，`ID()` 存访客模式、用量的 ID。
 - ir_web 自己是一行应用（ID `ir_web`，有 TOKEN 哈希），不列出、不能按名字找、不能改名或删除；TOKEN 每次启动重新生成（网页和核心在同一个进程，旧的没人用），写进状态目录 `web-token`（0600）（`webapp.AppToken` → `SetAppToken`）。Satori 的 IDENTIFY 不收它。
 - 应用只经配对进来：`CreateApp`、`RenewToken`（更新配对，旧连接断开）。ir_web 的登录只经邀请：`CreateWebLogin`（网页层调）。
 - 名字：1–12 个字，字母、数字、空格和 `- _ .`；全角转半角，空格合并；不分大小写查重，应用之间、网页的登录之间各自不重名（登录改名时也避开邀请占着的名字，`Config.LoginNameTaken`）。保留 `host`、`主机`、`本机`、`ir_web`、`local`、`未知`、`unknown`，单个 ASCII 字母不能用。`[ ] / : ·` 不收。
@@ -43,7 +43,7 @@ tok, _ := webapp.AppToken(g, stateDir)
 w, _ := webapp.New(webapp.Config{PublicOrigin: origin, Core: g, Token: tok, Store: st.Web(), …})
 core := g.Wrap(withLogin(withSatori(mux)))
 http.Serve(tcp, w.Handler(core, webui.Handler()))
-// unix socket 不经过这两层：handler 外层用 gate.NewContext(ctx, 主机身份)
+// unix socket 不经过这两层：handler 外层用 gate.NewContext(ctx, 所有者的登录)
 ```
 
 - `PUT /v1/internal/public` 只换网页层（新开一个 `webapp.Web`，旧的 `CloseAll()` 结束它转发的浏览器请求）；核心和应用的连接不动。

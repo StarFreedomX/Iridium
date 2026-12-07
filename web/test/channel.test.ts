@@ -8,8 +8,8 @@ import { grouped, ordered, readMarks, upsert } from "../src/chat/channel/rows";
 import { buildTree, flat, standing } from "../src/tree";
 
 const agent = (n: number, session: string, text = "hi"): ChannelMessage => ({ id: String(n), content: text, user: { id: `agent:${session}`, name: session, is_bot: true, _data: { runs: "pi Low" } }, created_at: n });
-const person = (n: number, text = "hi"): ChannelMessage => ({ id: String(n), content: text, user: { id: "local", name: "主机" }, created_at: n });
-const note = (n: number, text = "x"): ChannelMessage => ({ id: String(n), content: text, user: { id: "iridium", name: "Iridium", is_bot: true } });
+const person = (n: number, text = "hi"): ChannelMessage => ({ id: String(n), content: text, user: { id: "o1", name: "kumo" }, created_at: n });
+const note = (n: number, text = "x"): ChannelMessage => ({ id: String(n), content: text, user: { id: "system", name: "Iridium", is_bot: true } });
 const msgs = (...ms: ChannelMessage[]) => ms.map((m) => msgOf(m)!);
 /** Groups of messages alone, none of them the one looking's. */
 const groupMessages = (ms: Msg[]) => grouped(ordered(ms, new Map(), []), () => false).map((g) => ({ key: g.key, msgs: g.lines.map((l) => l.m!) }));
@@ -19,10 +19,12 @@ describe("a channel's messages", () => {
     const m = msgOf({ id: "12", content: 'a &lt;b&gt; <img src="internal:x/y/ref1" title="p.png" path="/tmp/p.png"/>', user: { id: "agent:s1", name: "Rin", is_bot: true, _data: { runs: "Claude Opus" } }, member: { nick: "cc" }, created_at: 5, _data: { kind: "reply" } })!;
     expect(m).toMatchObject({ n: 12, text: "a <b> ", time: 5, kind: "reply", author: { kind: "agent", session: "s1", nick: "cc", name: "Claude Opus" } });
     expect(m.files.map((f) => f.ref)).toEqual(["ref1"]);
-    expect(msgOf(person(1))!.author).toEqual({ kind: "person", id: "local", name: "主机" });
+    expect(msgOf(person(1))!.author).toEqual({ kind: "person", id: "o1", name: "kumo" });
     expect(msgOf(note(2))!.author).toEqual({ kind: "iridium" });
+    // Before 2026-12-06 Iridium's notes were by "iridium": its own all the same.
+    expect(msgOf({ id: "5", content: "x", user: { id: "iridium", name: "Iridium" } })!.author).toEqual({ kind: "iridium" });
     expect(msgOf({ id: "3", content: "hi", user: { id: "script:echo", name: "echo", is_bot: true } })!.author).toEqual({ kind: "script", name: "echo" });
-    expect(msgOf({ id: "4", content: "hi", user: { id: "iridium", name: "echo" }, _data: { script: "echo" } })!.author).toEqual({ kind: "script", name: "echo" });
+    expect(msgOf({ id: "4", content: "hi", user: { id: "system", name: "echo" }, _data: { script: "echo" } })!.author).toEqual({ kind: "script", name: "echo" });
     expect(msgOf({ id: "ask:s1:r", content: "" })).toBeUndefined();
   });
   test("grouped: one sender's in a row share a head, nobody else's between; Iridium's lines together", () => {
@@ -111,7 +113,6 @@ describe("@nick", () => {
     expect(userOf("bot/*")).toBe("bot");
     // Another app's login: the member itself (kumo #270: two bots were both "bot").
     expect(userOf("koishi/bot")).toBe("koishi/bot");
-    expect(userOf("local/*")).toBe("local");
   });
   test("cut into parts, and linked in Markdown", () => {
     expect(nickParts("@pi2 回一个字，@nobody", nicks)).toEqual([{ nick: "pi2" }, " 回一个字，@nobody"]);
@@ -285,7 +286,7 @@ describe("a channel's events", () => {
     expect(eventParts({ type: "later" }, w)).toBeUndefined();
   });
   test("read from a message, and Iridium's lines in a row grouped", () => {
-    const line = (n: number): ChannelMessage => ({ id: String(n), content: "x", user: { id: "iridium" }, _data: { kind: "note", event: { type: "join", nick: "pi2" } } });
+    const line = (n: number): ChannelMessage => ({ id: String(n), content: "x", user: { id: "system" }, _data: { kind: "note", event: { type: "join", nick: "pi2" } } });
     expect(msgOf(line(3))!.event).toEqual({ type: "join", nick: "pi2" });
     expect(groupMessages(msgs(person(1), line(2), line(3), agent(4, "a"), line(5))).map((g) => g.msgs.map((m) => m.n))).toEqual([[1], [2, 3], [4], [5]]);
   });

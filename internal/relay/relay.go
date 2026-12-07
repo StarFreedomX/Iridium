@@ -89,9 +89,10 @@ type Store interface {
 	Overlay(id string) store.Overlay
 	Scripts(ch string) ([]store.Script, error)
 	// Source is who sent input id (its terminal, login, tag); LastSource, the last input given to
-	// session's agent.
+	// session's agent; Payer, whom the turn an input of Iridium's own began is counted to.
 	Source(id string) (terminal, login, tag string, ok bool)
 	LastSource(session string) (terminal, login, tag string, ok bool)
+	Payer(id string) string
 }
 
 // Host is the rest of Iridium the relay asks (the server): an agent's own (its ir, hints, the
@@ -121,6 +122,13 @@ type Host interface {
 	NoteInput(session, input string, o gate.Identity)
 	UnnoteInput(input string)
 	SaidOrigin(session string) (gate.Identity, bool)
+	// Owner is the owner's login (docs/node.md "所有者"), whose a turn no one else is known for is;
+	// Opener, the person who opened session (or whose agent started it), if known.
+	Owner() gate.Identity
+	Opener(session string) (gate.Identity, bool)
+	// Person is the person a message's author is (its ID as the log has it); not one for
+	// Iridium's own lines, a script's, an agent's.
+	Person(author string) (gate.Identity, bool)
 	CallBy(c session.Call, o *gate.Identity) session.Call
 	// Names marks the logins message seq of ch names (author: who wrote it); Unnames takes the
 	// marks back.
@@ -235,4 +243,4 @@ func (r *Relay) Unmark(id string) { r.stoppedBy.Delete(id) }
 func (r *Relay) Lock(session string) func() { return r.Chain.lock(session) }
 
 // FromIridium is who Iridium's own lines to an agent are from.
-var FromIridium = session.From(gate.HostID, "Iridium")
+var FromIridium = session.From(api.SystemID, "Iridium")

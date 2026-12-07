@@ -232,7 +232,18 @@ func (r *Relay) Deliver(ctx context.Context, d Delivery) (bool, error) {
 	if err != nil {
 		r.logf("relay: channel %s: keeping the call of %s: %v", ch, to, err)
 	}
-	_, queued, err := r.ss.SendAs(ctx, to, id, in.String(), r.host.CallBy(session.Call{Channel: ch, Seq: seq, From: d.From}, d.Origin), steer, d.Images...)
+	// Iridium's own words: counted to the newest person's message it is given, else (payerOf)
+	// the one it says it is for, its opener, the owner.
+	payer := d.Origin
+	if iridiums(d.From) && d.React == nil {
+		person := d.Origin
+		if p, ok := r.newestPerson(ch, me.Seen, seq); ok {
+			person = &p
+		}
+		p := r.payerOf(to, person)
+		payer = &p
+	}
+	_, queued, err := r.ss.SendAs(ctx, to, id, in.String(), r.host.CallBy(session.Call{Channel: ch, Seq: seq, From: d.From}, payer), steer, d.Images...)
 	if err != nil {
 		r.route.Drop(c)
 		r.host.UnnoteInput(id)

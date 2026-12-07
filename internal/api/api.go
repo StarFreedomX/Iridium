@@ -416,9 +416,16 @@ type SessionWorkflow struct {
 	Phase string `json:"phase,omitempty"`
 }
 
-// SourceIridium is the source of what Iridium itself writes to an agent (recovery prompts,
-// "继续"): the page shows those as a faint line of its own, not as your words.
-const SourceIridium = "Iridium"
+// SourceIridium is the source (terminal) of what Iridium itself writes to an agent: SystemID
+// (docs/node.md "系统"). Its relays carry a tag (Iridium, "@<agent>"); one with none is its own line
+// (a recovery prompt, "继续"), which the page shows as a faint line, not as anyone's words
+// (OwnLine). Before 0.2.115 its own lines were the terminal "Iridium", its relays the host's.
+const SourceIridium = "system" // SystemID
+
+// OwnLine: an input from terminal with tag is Iridium's own line (SourceIridium).
+func OwnLine(terminal, tag string) bool {
+	return terminal == SourceIridium && tag == "" || terminal == "Iridium"
+}
 
 // Result is a tool call's result: its text, and the pictures it gave the model.
 type Result struct {

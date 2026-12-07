@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/channel"
 	"github.com/kumoSleeping/iridium/internal/session"
 	"github.com/kumoSleeping/iridium/internal/store"
@@ -97,7 +98,7 @@ func TestSaidPassesOn(t *testing.T) {
 	g.notice("a", "t1", session.Notice{Kind: session.NoticeTurnEnd})
 	g.wait("b given a's words", func() bool { return len(g.ss.given("b")) == 1 })
 	got := g.ss.given("b")[0]
-	if got.call.Channel != "c1" || !strings.Contains(got.text, `<author name="a"/><at name="b"/> your turn</message>`) || got.call.From != session.From("local", "@a") {
+	if got.call.Channel != "c1" || !strings.Contains(got.text, `<author name="a"/><at name="b"/> your turn</message>`) || got.call.From != session.From(api.SystemID, "@a") {
 		t.Fatalf("given to b: %+v", got)
 	}
 	// The run counts it: what b passes on now stands one further.

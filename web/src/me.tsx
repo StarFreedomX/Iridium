@@ -1,13 +1,13 @@
 // This panel's identity at the sidebar's bottom-left (plan "网页"): a terminal, not a person, shown
 // like a signed-in account: its avatar and name, a key to the 终端 panel (settings.tsx), which holds
-// its profile and every setting, one panel for both (the user, 2026-11-07). Local-only with no
-// Passkey, it is 本机. Also the bits the panel and the pages share: the theme, the language, the
-// segmented control, 本机's mark.
+// its profile and every setting, one panel for both (the user, 2026-11-07). This machine's own page
+// is the owner's login (docs/node.md "所有者"). Also the bits the panel and the pages share: the
+// theme, the language, the segmented control, Iridium's own mark.
 import { LayoutGrid, Monitor, Moon, Sun } from "lucide-react";
 import { useEffect, type ReactNode } from "react";
 import type { Me } from "./api/types.gen";
 import { api, queryClient } from "./api/client";
-import { LOCAL_ME, useMe, useSettings } from "./data";
+import { NO_ME, useMe, useSettings } from "./data";
 import { setLang, t, useLang, type Lang } from "./i18n";
 import { tellTheme } from "./irapp";
 import { useConfirms } from "./store";
@@ -26,9 +26,8 @@ export function initialTheme(): ThemePref {
  *  a dot on the avatar while a newer release is out; no version (the panel's 检查更新 says it, the user,
  *  2026-11-12). code: the panel's code fetched, as a pointer comes near. */
 export function MeKey({ open, onOpen, dot, code, manage }: { open: boolean; onOpen: () => void; dot?: boolean; code?: () => void; manage?: () => void }) {
-  const me: Me = useMe().data ?? LOCAL_ME;
-  const local = me.host && !me.named; // the host as Iridium; named, as its own (Me.named)
-  const name = local ? t("me.local") : me.name;
+  const me: Me = useMe().data ?? NO_ME;
+  const name = me.name;
   // The dot: a request waiting (管理's 请求, kumo 2026-11-27), else a newer release.
   const needs = useConfirms().length > 0;
   // 管理's key at the pill's right end, over it (kumo, 2026-11-27): a key of its own, not in the
@@ -47,7 +46,7 @@ export function MeKey({ open, onOpen, dot, code, manage }: { open: boolean; onOp
       >
         {/* A grid, not inline: no line's descent under the face, which sits centred in the key. */}
         <span className="relative grid shrink-0">
-          {local ? <LocalMark size={32} /> : <Avatar src={me.avatar} name={name} size={32} pattern={me.id} />}
+          <Avatar src={me.avatar} name={name} size={32} pattern={me.id} />
           {dot && <span className="g-pop absolute -top-0.5 -right-0.5 size-2.5 rounded-full bg-err shadow-[0_0_0_1.5px_var(--paper)]" aria-hidden />}
         </span>
         <span className="min-w-0 truncate text-md text-ink">{name}</span>
@@ -62,9 +61,9 @@ export function MeKey({ open, onOpen, dot, code, manage }: { open: boolean; onOp
   );
 }
 
-/** The host's mark in place of an avatar: Iridium's own (kumo, 2026-11-16: one mark for the host
- *  everywhere, the one the computers list has). */
-export function LocalMark({ size, tint }: { size: number; tint?: string }) {
+/** Iridium's own mark in place of an avatar, for what Iridium itself says (docs/node.md "系统"; kumo,
+ *  2026-11-16: one mark everywhere, the one the computers list has). */
+export function SystemMark({ size, tint }: { size: number; tint?: string }) {
   return <IrMark size={size} ground={tint ?? "var(--ink)"} />;
 }
 

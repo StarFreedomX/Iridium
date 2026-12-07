@@ -30,7 +30,7 @@ import { t } from "../i18n";
 import type { Key } from "../i18n/zh";
 import { agentName, Avatar, Badge, cn, IconKey, Logo, own, PHONE, PopSurface, tilde, Tip, titleOf, useEver, useLongPress, useMedia, useMenuAt, PopoverPortal } from "../ui";
 import { useHome, useMachines } from "../data";
-import { LocalMark } from "../me";
+import { SystemMark } from "../me";
 import { go } from "../route";
 import { Files, isLink, Picture, previews, SentFile, shownAs } from "./files";
 import { Pictures } from "./pictures";
@@ -217,21 +217,15 @@ const BADGE = 12;
 const DEVICES: Record<Exclude<You["device"], "none">, [LucideIcon, Parameters<typeof t>[0]]> = { computer: [Monitor, "device.computer"], laptop: [Laptop, "device.laptop"], phone: [Smartphone, "device.phone"] };
 /** A sender's device mark and its name; none for a terminal that shows none. */
 const deviceOf = (who: You) => (who.device === "none" ? undefined : (DEVICES[who.device] ?? DEVICES.computer));
-const youName = (who: You) => (who.local ? t("me.local") : who.name);
 
-/** A sender's face: a terminal's avatar (本机 its mark) with its device on the corner; a session's
- *  agent logo alone, no disc, no badge (the user, 2026-11-06); a plugin's or peer's avatar with its
- *  plug. */
+/** A sender's face: a terminal's avatar with its device on the corner (a relay of Iridium's: its
+ *  mark alone); a session's agent logo alone, no disc, no badge (the user, 2026-11-06); a plugin's
+ *  or peer's avatar with its plug. */
 function Face({ who, size }: { who: You | From; size: number }) {
   if (who.kind === "you") {
+    if (who.system) return <SystemMark size={size} />;
     const d = deviceOf(who);
-    if (!who.local) return <Avatar src={who.avatar} name={who.name} size={size} badge={d?.[0]} badgeSize={BADGE} badgeLabel={d && t(d[1])} />;
-    return (
-      <span className="relative inline-block shrink-0" style={{ width: size, height: size }}>
-        <LocalMark size={size} />
-        {d && <Badge icon={d[0]} size={BADGE} label={t(d[1])} />}
-      </span>
-    );
+    return <Avatar src={who.avatar} name={who.name} size={size} badge={d?.[0]} badgeSize={BADGE} badgeLabel={d && t(d[1])} />;
   }
   const badge = who.workflow ? <Badge icon={WorkflowIcon} size={BADGE} label={t("msg.workflow")} /> : <Badge icon={Bot} size={BADGE} label={t("msg.agent")} />;
   if (who.agent) {
@@ -292,7 +286,7 @@ const Sender = forwardRef<HTMLDivElement, { who: You | From; time?: number; n?: 
       }
     : {};
   const mine = who.kind === "you";
-  const name = mine ? youName(who) : who.name;
+  const name = mine ? who.name : who.name;
   // A session's letter: its folder too, in the tip; the name is its title alone.
   const whole = !mine && who.where ? `${name} · ${tilde(who.where)}` : name;
   const tip = mine ? t("msg.fromPanel", { name: deviceOf(who) ? `${name} · ${t(deviceOf(who)![1])}` : name }) : jump ? t("msg.jump", { name: whole }) : who.channel ? t("msg.viaChannel", { name }) : whole;
@@ -779,7 +773,7 @@ export function Said({ b, session, cwd, source, onJump, card, menu, left, given:
         </YouBubble>
       );
       return here && !given ? (
-        <Copyable copy={words} who={youName(src)} act={{ channel: session, key: { at: b.at, ...(b.id ? { input: b.id } : {}) }, may: !!named.may, side: left?.(b) ? "left" : "right" }}>
+        <Copyable copy={words} who={src.name} act={{ channel: session, key: { at: b.at, ...(b.id ? { input: b.id } : {}) }, may: !!named.may, side: left?.(b) ? "left" : "right" }}>
           {bubble}
         </Copyable>
       ) : (

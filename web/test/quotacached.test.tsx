@@ -9,8 +9,10 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { queryClient } from "../src/api/client";
 import type { Quota, QuotaWindow } from "../src/api/types.gen";
 import { AccountsQuota, QuotaBars, windowNote } from "../src/chat/meters";
-import { LOCAL_ME } from "../src/data";
 import { setLang, t } from "../src/i18n";
+
+/** This machine's own page: the owner's login (docs/node.md "所有者"). */
+const OWNER_ME = { id: "o1", name: "kumo", app: "ir_web", login: "o1", owner: true, local: true, public: false, usedToday: 0 };
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -43,7 +45,7 @@ const quota: Quota = { agents: [{ agent: "claude", account: "a@example.com", pla
 beforeEach(() => {
   setLang("zh");
   queryClient.clear();
-  queryClient.setQueryData(["me"], LOCAL_ME);
+  queryClient.setQueryData(["me"], OWNER_ME);
   queryClient.setQueryData(["quota"], quota);
 });
 afterEach(() => {

@@ -144,7 +144,7 @@ func TestSatori(t *testing.T) {
 		var hl satori.Login
 		json.NewDecoder(resp.Body).Decode(&hl)
 		resp.Body.Close()
-		if hl.Platform != satori.Platform || hl.User == nil || hl.User.ID != "local" {
+		if hl.Platform != satori.Platform || hl.User == nil || hl.User.ID != l.s.ownerID() {
 			t.Errorf("the host's login: %+v", hl)
 		}
 	}

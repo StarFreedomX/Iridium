@@ -8,10 +8,12 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, test, vi } from "vitest";
 import { api, queryClient } from "../src/api/client";
 import type { DirEntry, DirListing } from "../src/api/types.gen";
-import { LOCAL_ME } from "../src/data";
 import FileBrowser from "../src/filebrowser";
 import { FileWindow } from "../src/file-window";
 import { t } from "../src/i18n";
+
+/** This machine's own page: the owner's login (docs/node.md "所有者"). */
+const OWNER_ME = { id: "o1", name: "kumo", app: "ir_web", login: "o1", owner: true, local: true, public: false, usedToday: 0 };
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -28,7 +30,7 @@ function draw(path: string, directories: Record<string, DirEntry[]>, apps: unkno
   const listing = (path: string): DirListing => ({ path, open: true, entries: directories[path] ?? [] });
   vi.spyOn(api, "browseFiles").mockImplementation(async (path) => listing(path));
   vi.spyOn(api, "browseFileURL").mockReturnValue("data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7");
-  queryClient.setQueryData(["me"], LOCAL_ME);
+  queryClient.setQueryData(["me"], OWNER_ME);
   queryClient.setQueryData(["apps"], { apps });
   for (const dir of Object.keys(directories)) queryClient.setQueryData(folderKey(dir), listing(dir));
   host = document.createElement("div");

@@ -212,7 +212,7 @@ func TestTurnOverHTTP(t *testing.T) {
 	// What the agent was given is a channel's words (docs/inputs.md), the message under its
 	// number. The fake agent answers "ok: #<n>: " and its words.
 	page := pageAt(t, c, base, id)
-	if len(page.Blocks) != 2 || page.Blocks[0].From != "Iridium" || !strings.Contains(page.Blocks[0].Text, "<channel id=") || !strings.HasSuffix(page.Blocks[0].Text, `<message id="1"><author name="Iridium"/>hello</message>`+"\n</channel>") || page.End != last.End {
+	if len(page.Blocks) != 2 || page.Blocks[0].From != ownerName || !strings.Contains(page.Blocks[0].Text, "<channel id=") || !strings.HasSuffix(page.Blocks[0].Text, `<message id="1"><author name="`+ownerName+`"/>hello</message>`+"\n</channel>") || page.End != last.End {
 		t.Fatalf("page: %+v", page)
 	}
 	reply := "ok: #1: hello"
@@ -273,7 +273,7 @@ func TestTurnOverHTTP(t *testing.T) {
 	if n == "" || n == "1" {
 		t.Fatalf("\"again\" in the channel under %q: %+v", n, said.Data)
 	}
-	if after.Blocks[0].From != "Iridium" || !strings.HasSuffix(after.Blocks[0].Text, `<message id="`+n+`"><author name="Iridium"/>again</message>`+"\n</channel>") || after.Blocks[1].Text != "ok: #"+n+": again" {
+	if after.Blocks[0].From != ownerName || !strings.HasSuffix(after.Blocks[0].Text, `<message id="`+n+`"><author name="`+ownerName+`"/>again</message>`+"\n</channel>") || after.Blocks[1].Text != "ok: #"+n+": again" {
 		t.Errorf("after, \"again\" being #%s: %+v", n, after.Blocks)
 	}
 	// An agent's ir in another session: its session is not in this channel, and it does not

@@ -6,7 +6,7 @@ import type { ReactNode } from "react";
 import type { App, Login, Trigger } from "../../api/types.gen";
 import { isComputer, useApps } from "../../data";
 import { t } from "../../i18n";
-import { agentName, Avatar, isHost } from "../../ui";
+import { agentName, Avatar } from "../../ui";
 import { Face, MemberFace } from "./face";
 import { useMembers } from "./gate";
 import { personName } from "./lib";
@@ -36,7 +36,7 @@ export function splitRecvPeople(ps: string[], apps: App[], logins: Login[]): Rec
     }
     const all = hasApp(ps, a.id);
     if (!all && appLogins.length === 0) continue;
-    const name = a.host && !a.named ? "Iridium" : a.name;
+    const name = a.host ? "Iridium" : a.name;
     if (appLogins.length <= 1) {
       const direct = all ? appAll(a.id) : loginOf(a.id, appLogins[0]!.id);
       outApps.push({ id: a.id, name, host: a.host, avatar: a.avatar, type: a.type, direct, logins: [] });
@@ -103,7 +103,7 @@ export function useRecvOptions(channel: string, skip?: string): RecvOption[] {
     if (p.member.endsWith("/*") && webIds.has(app)) continue;
     // A login of an app listed whole that has no other: the app's row is it.
     if (!p.member.endsWith("/*") && people.some((x) => x.member === `${app}/*`) && logins.filter((l) => l.app === app).length <= 1) continue;
-    out.push({ entry: p.member, label: isHost(p.member) && p.member.endsWith("/*") ? "Iridium" : p.nick, face: <MemberFace member={p.member} name={p.nick} size={16} /> });
+    out.push({ entry: p.member, label: p.nick, face: <MemberFace member={p.member} name={p.nick} size={16} /> });
   }
   for (const m of members?.members ?? []) {
     if (!m.session || m.session === skip) continue;
@@ -125,7 +125,7 @@ export function useRecvOptions(channel: string, skip?: string): RecvOption[] {
 export function useRecvName(channel: string): (entry: string) => string {
   const members = useMembers(channel);
   const d = useApps().data;
-  const apps = (d?.apps ?? []).map((a) => (a.web ? { ...a, name: t("term.panel") } : a.host && !a.named ? { ...a, name: "Iridium" } : a));
+  const apps = (d?.apps ?? []).map((a) => (a.web ? { ...a, name: t("term.panel") } : a.host ? { ...a, name: "Iridium" } : a));
   return (entry) => {
     if (entry === "*") return t("channel.recvEveryone");
     if (entry === ANY_AGENT) return t("on.anyAgentName");

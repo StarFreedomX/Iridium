@@ -4,7 +4,7 @@
 // (internal/deliver Mentions) and put into the composer; the agents listed under a channel's row;
 // a channel's lamp.
 import type { Asked, AskAnswer, ChannelMessage } from "../../api/client";
-import type { Agent, Device, FileRef, Queued as QueuedInput, Session, Status, Trigger, Ask } from "../../api/types.gen";
+import { type Agent, type Device, type FileRef, type Queued as QueuedInput, type Session, type Status, SystemID, type Trigger, type Ask } from "../../api/types.gen";
 import { blockOf } from "../../satori";
 import { seeMath } from "../mathload";
 import { onOf, recvOf, scriptOfUser } from "./scripts";
@@ -205,6 +205,10 @@ export function workIn(content: string): Work | undefined {
 
 const AGENT = "agent:";
 
+/** Whether a Satori user id is Iridium's own (docs/node.md "系统"): SystemID; "iridium" before
+ *  2026-12-06. */
+export const isSystem = (id: string) => id === SystemID || id === "iridium";
+
 /** m of the log as the page draws it; none for one without a number. */
 export function msgOf(m: ChannelMessage): Msg | undefined {
   const n = Number(m.id);
@@ -214,7 +218,7 @@ export function msgOf(m: ChannelMessage): Msg | undefined {
   if (b.text) seeMath(b.text);
   const u = m.user;
   const script = scriptOfUser(u?.id, m._data?.script);
-  const author: Author = script ? { kind: "script", name: script } : u?.id.startsWith(AGENT) ? { kind: "agent", session: u.id.slice(AGENT.length), nick: m.member?.nick || u.name || "", name: u._data?.runs ?? u.name ?? "" } : !u || u.id === "iridium" ? { kind: "iridium" } : { kind: "person", id: u.id, name: u.name ?? "", ...(m._data?.device ? { device: m._data.device } : {}) };
+  const author: Author = script ? { kind: "script", name: script } : u?.id.startsWith(AGENT) ? { kind: "agent", session: u.id.slice(AGENT.length), nick: m.member?.nick || u.name || "", name: u._data?.runs ?? u.name ?? "" } : !u || isSystem(u.id) ? { kind: "iridium" } : { kind: "person", id: u.id, name: u.name ?? "", ...(m._data?.device ? { device: m._data.device } : {}) };
   // The message it answers: Satori's <quote id/> at its start.
   const q = /^<quote id="(\d+)"\s*\/>/.exec(m.content);
   const did = author.kind === "agent" ? didOf(m.content) : undefined;
@@ -458,7 +462,7 @@ export function userOf(member: string): string {
   const app = member.slice(0, i);
   const login = member.slice(i + 1);
   if (login === "*") return app;
-  return app === "ir_web" || app === "local" ? login : member;
+  return app === "ir_web" ? login : member;
 }
 
 /** The agents an @q may call: nicks that start with it first, then nicks and names that have it. */

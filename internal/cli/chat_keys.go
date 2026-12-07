@@ -443,7 +443,7 @@ func (c *chat) menuRun() {
 }
 
 // own: m was said by the chat's own login: its user is the login (Me "<app>/<login>"), or the
-// app for one of no login (the host, "local/*").
+// app for one of no login.
 func (c *chat) own(m *cmsg) bool {
 	me := c.members.Me
 	return m.uid != "" && (m.uid == me || strings.HasSuffix(me, "/"+m.uid) || me == m.uid+"/*")

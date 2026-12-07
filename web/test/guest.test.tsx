@@ -180,6 +180,31 @@ describe("a login's 访客模式 in 管理", () => {
     const other = await draw(<LoginDetail l={mika} />);
     expect(toggle(other)).not.toBeNull();
   });
+
+  test("the owner's login: 所有者, no 访客模式, no removal; the owner hands it over to another in two presses", async () => {
+    const owner: Login = { ...mika, id: "k1", name: "kumo", owner: true };
+    queryClient.setQueryData(["apps"], { apps: [], logins: [owner, mika], invites: [] });
+    // Another one who manages, looking at the owner's: marked, nothing to change or remove.
+    as({ ...FULL, id: "z1", login: "z1" });
+    const its = await draw(<LoginDetail l={owner} />);
+    expect(its.textContent).toContain(t("manage.ownerMark"));
+    expect(toggle(its)).toBeNull();
+    expect(keyOf(its, t("apps.removeLogin"))).toBeUndefined();
+    // Not the owner: no key making another the owner.
+    const notOwner = await draw(<LoginDetail l={mika} />);
+    expect(keyOf(notOwner, t("manage.makeOwner"))).toBeUndefined();
+    // The owner at this machine's own window: another's has the key; the first press asks, the second does it.
+    as({ ...FULL, owner: true, local: true, web: false });
+    const set = vi.spyOn(api, "setOwnerLogin").mockResolvedValue({ login: "m1" });
+    const el = await draw(<LoginDetail l={mika} />);
+    await click(keyOf(el, t("manage.makeOwner")));
+    expect(set).not.toHaveBeenCalled();
+    await click(keyOf(el, t("manage.makeOwnerSure")));
+    expect(set).toHaveBeenCalledWith("m1");
+    // A guest is never made the owner.
+    const guest = await draw(<LoginDetail l={{ ...mika, guest: true }} />);
+    expect(keyOf(guest, t("manage.makeOwner"))).toBeUndefined();
+  });
 });
 
 describe("an agent's invite need", () => {

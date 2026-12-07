@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/channel"
 	"github.com/kumoSleeping/iridium/internal/ctx/assemble"
 	"github.com/kumoSleeping/iridium/internal/gate"
@@ -97,17 +98,21 @@ func (f relayFacts) Guild(ch string) (assemble.Guild, bool) {
 	return assemble.Guild{Folder: place.Format(place.Place{App: row.Computer, Path: row.Cwd}, name)}, true
 }
 
-// nameOfMember is the name member goes by: an agent's own (channel.Service.Shown); this
-// computer's person, the host's; an app's login, as shownNames has it, else its own.
+// nameOfMember is the name member goes by: an agent's own (channel.Service.Shown); Iridium's
+// own words, Iridium; the host before 0.2.115, the owner's; an app's login, as shownNames has it,
+// else its own.
 func (s *Server) nameOfMember(member string) string {
 	if id, ok := store.SessionOfMember(member); ok {
 		return cmp.Or(s.ch.Shown(id), member)
 	}
+	if member == api.SystemID {
+		return gate.HostName
+	}
 	if member == gate.HostID {
-		if e, ok := s.gate().Endpoint(gate.HostID); ok && e.Name != "" {
-			return e.Name
-		}
-		return member
+		member = s.ownerID()
+	}
+	if e, ok := s.gate().Endpoint(member); ok && e.Kind == gate.KindPanel && e.Name != "" {
+		return e.Name
 	}
 	if n, ok := s.shownNames()[member]; ok {
 		return n

@@ -228,7 +228,7 @@ describe("work", () => {
 describe("runs in time", () => {
   const MIN = 60_000, T0 = new Date(2026, 10, 25, 22, 0).getTime();
   const at = (m: ChannelMessage, t: number): ChannelMessage => ({ ...m, created_at: t });
-  const iri = (n: number, nick: string): ChannelMessage => ({ id: String(n), content: "", user: { id: "iridium" }, _data: { event: { type: "join", nick } } });
+  const iri = (n: number, nick: string): ChannelMessage => ({ id: String(n), content: "", user: { id: "system" }, _data: { event: { type: "join", nick } } });
   const runs = (ms: ChannelMessage[], start = false) => grouped(ordered(ms.map((m) => msgOf(m)!), new Map(), []), mine, start);
   test("one sender's apart more than a while: a head again; an hour or a day apart: the time said over it", () => {
     const g = runs([at(person(1), T0), at(person(2), T0 + 4 * MIN), at(person(3), T0 + 10 * MIN), at(person(4), T0 + 80 * MIN), at(person(5), T0 + 12 * 60 * MIN)], true);

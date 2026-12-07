@@ -528,10 +528,12 @@ export interface SessionWorkflow {
   phase?: string;
 }
 /**
- * SourceIridium is the source of what Iridium itself writes to an agent (recovery prompts,
- * "继续"): the page shows those as a faint line of its own, not as your words.
+ * SourceIridium is the source (terminal) of what Iridium itself writes to an agent: SystemID
+ * (docs/node.md "系统"). Its relays carry a tag (Iridium, "@<agent>"); one with none is its own line
+ * (a recovery prompt, "继续"), which the page shows as a faint line, not as anyone's words
+ * (OwnLine). Before 0.2.115 its own lines were the terminal "Iridium", its relays the host's.
  */
-export const SourceIridium = "Iridium";
+export const SourceIridium = "system"; // SystemID
 /**
  * Result is a tool call's result: its text, and the pictures it gave the model.
  */
@@ -840,9 +842,16 @@ export interface Approvals {
 // source: apps.go
 
 /**
- * HostID is the host's storage ID; it is shown as 主机 (host).
+ * HostID is the host's ID as the gate gives it (gate.HostID): never stored, the server speaks it as
+ * the owner's login (docs/node.md "所有者"); read in old rows as the owner. The node row of the
+ * apps' list (App.Host) has it too.
  */
 export const HostID = "local";
+/**
+ * SystemID is Iridium's own as an author and a source (docs/node.md "系统"): its notes in a
+ * channel, its words to an agent (relays, reminders, a turn resumed); shown as Iridium.
+ */
+export const SystemID = "system";
 /**
  * WebApp is the built-in app ir_web's ID: there only with a public origin.
  */
@@ -859,10 +868,6 @@ export interface App {
    * Host: the host, listed with the apps but not managed. Web: ir_web, the built-in app.
    */
   host?: boolean;
-  /**
-   * Named: the host has a name and face of its own (Me.Named), drawn instead of Iridium's.
-   */
-  named?: boolean;
   web?: boolean;
   logins?: number /* int */; // ir_web: its logins
   /**
@@ -914,6 +919,13 @@ export interface AppOwner {
 export interface SetOwner {
   login?: string;
   clear?: boolean;
+}
+/**
+ * SetOwnerLogin is PUT /v1/internal/owner: the owner is Login (a login of ir_web not a guest, by
+ * its ID or name) from now on; the answer names it by ID.
+ */
+export interface SetOwnerLogin {
+  login: string;
 }
 /**
  * Node is an Iridium as GET /v1/internal/nodes lists it (docs/node.md "接口"): this one (Kind
@@ -988,6 +1000,10 @@ export interface Login {
   avatar?: string;
   passkeys?: number /* int */;
   sessions?: number /* int */; // browsers logged in
+  /**
+   * Owner: the owner's login (docs/node.md "所有者"): this machine's window and ir speak as it.
+   */
+  owner?: boolean;
   /**
    * Online: open in some browser now, Connections of them; false written out too.
    */
@@ -1211,8 +1227,9 @@ export interface Apps {
   ownName?: string;
 }
 /**
- * Me is GET /v1/internal/me: who calls. App: the app (HostID for the host, WebApp for a browser); Login:
- * the login of it, for ir_web the browser's. ID is the one its usage and rules are kept by.
+ * Me is GET /v1/internal/me: who calls. App: the app (WebApp for a browser and for this machine's
+ * own window, ir and page, which speak as the owner's login); Login: the login of it. ID is the one
+ * its usage and rules are kept by.
  */
 export interface Me {
   id: string;
@@ -1220,12 +1237,15 @@ export interface Me {
   app: string;
   login?: string;
   avatar?: string;
-  host?: boolean;
   /**
-   * Named: the host has a name and face of its own (the desktop app's user), shown instead of
-   * Iridium's.
+   * Owner: the owner's login (docs/node.md "所有者"), here or by a passkey elsewhere.
    */
-  named?: boolean;
+  owner?: boolean;
+  /**
+   * Local: by this machine's own way in (its window, ir, the page with no public origin): the
+   * host's rights, and no browser's session to log out of.
+   */
+  local?: boolean;
   web?: boolean; // a login of ir_web
   /**
    * Guest: it sees only the channels it is given (an app, every one: those whose people name it)
@@ -3376,10 +3396,8 @@ export interface UsageRow {
  */
 export interface UsageWho {
   name: string;
-  app: string; // the app's ID; WebApp for a login of ir_web; HostID for the host
+  app: string; // the app's ID; WebApp for a login of ir_web; SystemID for Iridium's own
   avatar?: string;
-  host?: boolean;
-  named?: boolean; // the host with a name and face of its own (Me.Named)
   /**
    * Type: an app's type (App.Type): "iridium" another Iridium linked here, its face Iridium's
    * mark where it gave none.

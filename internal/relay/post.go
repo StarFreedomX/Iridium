@@ -169,7 +169,7 @@ func (r *Relay) Post(ctx context.Context, p Post) (api.SendReply, error) {
 	} else {
 		// An agent's words reach the others under the name it goes by, as routeSaid gives them,
 		// not its ir's tag (a session's id: kumo, 2026-11-16).
-		from = session.From(gate.HostID, "@"+r.log.ShownIn(ch, sender))
+		from = session.From(api.SystemID, "@"+r.log.ShownIn(ch, sender))
 	}
 	out := api.SendReply{Input: id, Seq: seq, Said: true, Unseen: unseen}
 	var firstErr error
@@ -348,11 +348,11 @@ func (r *Relay) passOn(m channel.Message, sender string) {
 	if len(wake) == 0 {
 		return
 	}
-	from := session.From(gate.HostID, "@"+by[sender].Shown())
+	from := session.From(api.SystemID, "@"+by[sender].Shown())
 	// Its turn goes on for whom the sender's turn it was said in was for.
 	o, ok := r.host.SaidOrigin(sender)
 	if !ok {
-		o = gate.HostIdentity
+		o = r.host.Owner()
 	}
 	go func() {
 		for _, t := range wake {
@@ -369,12 +369,12 @@ func (r *Relay) passOn(m channel.Message, sender string) {
 }
 
 // askCalls: ask a of an agent was made message seq of channel ch. One for manual mode calls the
-// person as an @ does (Host.Names): the one who last spoke there before it, else the host.
+// person as an @ does (Host.Names): the one who last spoke there before it, else the owner.
 func (r *Relay) askCalls(ch string, seq int64, a api.Ask) {
 	if a.Kind != session.AskManual {
 		return
 	}
-	who := gate.HostID
+	who := r.host.Owner().ID()
 	if ms, err := r.log.List(ch, seq, -1, 50); err == nil {
 		for i := len(ms) - 1; i >= 0; i-- {
 			m := ms[i]

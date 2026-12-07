@@ -278,7 +278,7 @@ func (s *Server) botChanged(id string) {
 // (Satori's self_id); an app's one login goes by the app's name and face.
 
 // botUser is the Satori user id of login of app: "<app>/<login>" for another app's login; a
-// login of ir_web's own id; the host's, "local".
+// login of ir_web's own id (the owner's too).
 func botUser(app, login string) string {
 	if login == "" || app == gate.WebApp || app == gate.HostID {
 		return login

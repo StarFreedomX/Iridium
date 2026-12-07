@@ -15,7 +15,7 @@ describe("a channel's people", () => {
     expect(peopleCount(["ir_web/*"], logins)).toBe(2);
     expect(peopleCount(["ir_web/a", "ir_web/*"], logins)).toBe(2);
     expect(peopleCount(["ir_web/a", "bot/x"], logins)).toBe(2);
-    expect(peopleCount(["ir_web/a", "local/*", "ir_web/gone"], logins)).toBe(3);
+    expect(peopleCount(["ir_web/a", "bot/*", "ir_web/gone"], logins)).toBe(3);
   });
   test("everyone: none named, or * among them", () => {
     expect(everyone([])).toBe(true);
@@ -100,7 +100,7 @@ describe("a login apart (a guest)", () => {
     expect(hasLogin(["ir_web/*"], "ir_web", "kumo", apart)).toBe(true);
   });
   test("pressed: its own name in or out, 全部 kept", () => {
-    expect(pressLogin(["ir_web/*", "local/*"], ["ir_web", "local"], loginsOf, "ir_web", "mika", undefined, apart)).toEqual(["ir_web/*", "local/*", "ir_web/mika"]);
+    expect(pressLogin(["ir_web/*", "bot/*"], ["ir_web", "bot"], loginsOf, "ir_web", "mika", undefined, apart)).toEqual(["ir_web/*", "bot/*", "ir_web/mika"]);
     expect(pressLogin(["ir_web/*", "ir_web/mika"], ["ir_web"], loginsOf, "ir_web", "mika", undefined, apart)).toEqual(["ir_web/*"]);
   });
   test("everyone else named: gathered into 全部, its name kept apart", () => {

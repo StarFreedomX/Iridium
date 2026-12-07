@@ -15,9 +15,9 @@ import (
 	"github.com/kumoSleeping/iridium/internal/gate"
 )
 
-// The person at the window is this computer's Iridium's host (gate.HostID), Iridium by name till
-// given one (kumo, 2026-11-22: being called the program's name clashed). Once it runs, a host
-// with no name of its own is given the system account's: never one it already has.
+// The person at the window is this computer's Iridium's owner (docs/node.md "所有者"): a login the
+// server makes as it first starts, named after the system account. The name and face chosen on
+// the app's first page are given to it once, while it still has the name it was made with.
 
 // ownName is the system account's name to give the host: its full name, else the login name;
 // each only as a name Iridium takes (gate.NormalizeName). "": none.
@@ -33,9 +33,8 @@ func ownName(u *user.User) string {
 	return ""
 }
 
-// nameHost gives this computer's Iridium's host the name and face chosen on the app's first page,
-// else the system account's name, if it has none, over
-// its socket (the host's own way in).
+// nameHost gives this computer's Iridium's owner the name and face chosen on the app's first page,
+// over its socket (the owner's own way in), while the owner has the system account's name still.
 func nameHost(logf func(string, ...any)) {
 	cfg, err := config.Load(localPath())
 	if err != nil {
@@ -53,28 +52,26 @@ func nameHost(logf func(string, ...any)) {
 		return
 	}
 	var me struct {
-		Host  bool `json:"host"`
-		Named bool `json:"named"`
+		Name   string `json:"name"`
+		Avatar string `json:"avatar"`
+		Owner  bool   `json:"owner"`
 	}
 	err = json.NewDecoder(res.Body).Decode(&me)
 	res.Body.Close()
-	if err != nil || !me.Host || me.Named {
+	u, _ := user.Current()
+	if err != nil || !me.Owner || me.Name != ownName(u) {
 		return
 	}
 	c, _ := loadConfig()
 	n := ""
-	if v, err := gate.NormalizeName(c.Me.Name); err == nil && c.Me.Name != "" {
+	if v, err := gate.NormalizeName(c.Me.Name); err == nil && c.Me.Name != "" && v != me.Name {
 		n = v
-	}
-	if n == "" {
-		u, _ := user.Current()
-		n = ownName(u)
 	}
 	if n == "" {
 		return
 	}
 	p := map[string]string{"name": n}
-	if strings.HasPrefix(c.Me.Avatar, "data:image/") {
+	if strings.HasPrefix(c.Me.Avatar, "data:image/") && me.Avatar == "" {
 		p["avatar"] = c.Me.Avatar
 	}
 	body, _ := json.Marshal(p)

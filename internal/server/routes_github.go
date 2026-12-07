@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"github.com/kumoSleeping/iridium/internal/api"
-	"github.com/kumoSleeping/iridium/internal/gate"
 )
 
 // GitHub (docs/api.md "GitHub", kumo 2026-11-27): a person binds their own GitHub account to their
@@ -39,13 +38,14 @@ func (s *Server) githubRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /v1/internal/github/pull/{owner}/{repo}/{number}", s.githubPull)
 }
 
-// githubMember is the binding a caller's own is kept under: its login's ID, the host's "local".
+// githubMember is the binding a caller's own is kept under: its login's ID (the owner's for this
+// machine's own ways in; "local" was the host's before 0.2.115).
 func githubMember(c caller) string { return c.ID() }
 
 // turnMember is whose GitHub session id's turn now runs as: the person its turn is for.
 func (s *Server) turnMember(session string) string {
 	if session == "" {
-		return gate.HostID
+		return s.ownerID()
 	}
 	o, ok := s.originOf(session)
 	if !ok {

@@ -8,11 +8,13 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { api, queryClient } from "../src/api/client";
 import type { RecallHit, Session } from "../src/api/types.gen";
 import { takeSeek } from "../src/chat/channel/seek";
-import { LOCAL_ME } from "../src/data";
 import { t } from "../src/i18n";
 import { Jump, Marked, PAGE, useSaid } from "../src/jump";
 import { setCarried } from "../src/store";
 import { buildTree } from "../src/tree";
+
+/** This machine's own page: the owner's login (docs/node.md "所有者"). */
+const OWNER_ME = { id: "o1", name: "kumo", app: "ir_web", login: "o1", owner: true, local: true, public: false, usedToday: 0 };
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -30,7 +32,7 @@ describe("Jump: empty till typed, the words said found", () => {
 
   beforeEach(async () => {
     queryClient.clear();
-    queryClient.setQueryData(["me"], LOCAL_ME);
+    queryClient.setQueryData(["me"], OWNER_ME);
     vi.spyOn(api, "apps").mockResolvedValue({ apps: [], logins: [], invites: [] });
     vi.spyOn(api, "searchExternal").mockResolvedValue([]);
     setCarried("list", many);

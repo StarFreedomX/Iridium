@@ -8,7 +8,9 @@ import { api, queryClient } from "../src/api/client";
 import type { Session } from "../src/api/types.gen";
 import { Sidebar } from "../src/sidebar";
 import { buildTree } from "../src/tree";
-import { LOCAL_ME } from "../src/data";
+
+/** This machine's own page: the owner's login (docs/node.md "所有者"). */
+const OWNER_ME = { id: "o1", name: "kumo", app: "ir_web", login: "o1", owner: true, local: true, public: false, usedToday: 0 };
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -19,9 +21,9 @@ describe("sidebar fold resets expanded sessions", () => {
   beforeEach(() => {
     vi.spyOn(api, "favorites").mockResolvedValue({ channels: [] });
     vi.spyOn(api, "apps").mockResolvedValue({ apps: [], logins: [], invites: [] });
-    vi.spyOn(api, "me").mockResolvedValue({ id: "me", host: true } as never);
+    vi.spyOn(api, "me").mockResolvedValue({ id: "me", app: "ir_web", login: "me", owner: true, local: true } as never);
     // Non-guest from the first draw: its groups and folders (a guest's list is flat).
-    queryClient.setQueryData(["me"], LOCAL_ME);
+    queryClient.setQueryData(["me"], OWNER_ME);
     vi.spyOn(api, "workspaces").mockResolvedValue([]);
     vi.spyOn(api, "settings").mockResolvedValue({} as never);
   });

@@ -709,14 +709,15 @@ func (s *Server) peoplePut(w http.ResponseWriter, r *http.Request) {
 	ev := channel.Event{Type: "people", Everyone: slices.Contains(after, channel.Everyone)}
 	// Added, removed: those who came in or went out, not an entry spelled another way (one login
 	// gathered into everyone or its app's all is still in).
+	self := memberOf(c)
 	for _, p := range after {
-		// The host is one always: its own entry (it chose the people) is not news.
-		if !s.coveredBy(before, p) && p != channel.Everyone && !strings.HasPrefix(p, gate.HostID+"/") {
+		// Its own entry (it chose the people) is not news.
+		if !s.coveredBy(before, p) && p != channel.Everyone && p != self {
 			ev.Added = append(ev.Added, p)
 		}
 	}
 	for _, p := range before {
-		if !s.coveredBy(after, p) && p != channel.Everyone && !strings.HasPrefix(p, gate.HostID+"/") {
+		if !s.coveredBy(after, p) && p != channel.Everyone && p != self {
 			ev.Removed = append(ev.Removed, p)
 		}
 	}
@@ -1149,16 +1150,16 @@ func (s *Server) greet(c caller, ch, id string, seq int64) {
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 		defer cancel()
-		if _, err := s.relay.Deliver(ctx, relay.Delivery{Channel: ch, To: id, Seq: seq, Said: words, From: session.From(gate.HostID, ""), Link: lk, Origin: &o}); err != nil {
+		if _, err := s.relay.Deliver(ctx, relay.Delivery{Channel: ch, To: id, Seq: seq, Said: words, From: session.From(api.SystemID, ""), Link: lk, Origin: &o}); err != nil {
 			s.logf("server: channel %s: greeting from %s: %v", ch, id, err)
 		}
 	}()
 }
 
 // DefaultPeople are a new channel's people when its maker names none (the user, 2026-11-13):
-// the panel's logins and the host's own (its terminal, its ir), no Bot's; the one that makes it
-// is one too (setPeople).
-var DefaultPeople = []string{channel.AppMember(api.WebApp), channel.AppMember(gate.HostID)}
+// the logins of ir_web (the owner's among them: this machine's window and ir), no Bot's; the
+// one that makes it is one too (setPeople).
+var DefaultPeople = []string{channel.AppMember(api.WebApp)}
 
 // setPeople makes people channel ch's, c with them (the host is one always). Not an app's login
 // (an agent's ir in a turn an app began): an app is among a channel's people only as one not a
@@ -1403,14 +1404,10 @@ type viewers struct {
 }
 
 // viewing: c has channel ch open on a page, until the func it gives is called. The pages are
-// told who is looking (the carried state "viewers:<ch>"). Not the host's login, as among the
-// readers (readsOf): a page at the host (the local page, a tool through the socket) is Iridium
-// itself, no one looking.
+// told who is looking (the carried state "viewers:<ch>"); this machine's own page is its owner
+// looking (docs/node.md "所有者").
 func (s *Server) viewing(c caller, ch string) func() {
 	me, name := memberOf(c), s.satoriUser(c).Name
-	if strings.HasPrefix(me, gate.HostID+"/") {
-		return func() {}
-	}
 	change := func(by int) {
 		s.viewers.mu.Lock()
 		if s.viewers.of == nil {
@@ -1455,8 +1452,8 @@ func (s *Server) viewersOf(ch string) []api.Viewer {
 
 // readsOf is how far each member has read channel ch: the people that opened it, as they said
 // (readPost); its agents, as far as each was given (what named another was not given to it,
-// though it receives all that names nobody). Not the host's login:
-// it is Iridium itself on the page, no reader among the people (the owner, 2026-11-15).
+// though it receives all that names nobody). This machine's own page reads as the owner's login
+// (docs/node.md "所有者"); a row of the host's before 0.2.115 is left out.
 func (s *Server) readsOf(ch string) api.ChannelReads {
 	out := api.ChannelReads{Channel: ch, End: s.ch.End(ch), Readers: []api.Reader{}}
 	rows, err := s.st.ChannelReads(ch)

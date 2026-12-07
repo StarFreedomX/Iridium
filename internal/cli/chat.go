@@ -417,7 +417,7 @@ func (c *chat) create(o chatOpts) (string, error) {
 		}
 	}
 	if len(o.bots) > 0 {
-		people := []string{"ir_web/*", "local/*"}
+		people := []string{"ir_web/*"}
 		for _, b := range o.bots {
 			id, err := c.botMember(b)
 			if err != nil {

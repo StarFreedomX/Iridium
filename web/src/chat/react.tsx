@@ -9,7 +9,7 @@ import { Popover } from "@base-ui/react/popover";
 import { SmilePlus, Undo2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { sat } from "../api/client";
-import { LOCAL_ME, loginUser, useApps, useMe } from "../data";
+import { loginUser, useApps, useMe } from "../data";
 import { t } from "../i18n";
 import { useList } from "../store";
 import { errText, toast } from "../toast";
@@ -37,10 +37,10 @@ function useTarget(act: Act): { seq?: number; id: string } {
   return { seq, id: seq ? String(seq) : act.key ? refOf(act.channel, act.key) : "" };
 }
 
-/** Whether user is the one looking (its login; the host's page, Iridium). */
+/** Whether user is the one looking: its login (this machine's page is the owner's). */
 function useMine(): (u: Reactor) => boolean {
-  const me = useMe().data ?? LOCAL_ME;
-  return (u) => u.id === me.id || (!!me.host && u.id === "local");
+  const me = useMe().data;
+  return (u) => !!me?.id && u.id === me.id;
 }
 
 /** Puts the one looking's emoji on message id of channel (its number, or what it is from: an
@@ -202,8 +202,9 @@ function ReactorFace({ u }: { u: Reactor }) {
       </span>
     );
   }
-  const login = d?.logins.find((l) => loginUser(l) === u.id);
-  return <Avatar src={login?.avatar} name={u.name || u.id} size={20} host={u.id === "local"} />;
+  // Before the owner (2026-12-06) this machine's were "local": the owner's.
+  const login = d?.logins.find((l) => loginUser(l) === u.id || (u.id === "local" && !!l.owner));
+  return <Avatar src={login?.avatar} name={u.name || login?.name || u.id} size={20} />;
 }
 
 acts.Top = ReactRows;

@@ -17,11 +17,11 @@ import { openChat } from "../../route";
 import { useManages } from "../../data";
 import { useCarried, useList } from "../../store";
 import { errText, toast } from "../../toast";
-import { ago, cn, CopyKey, IconKey, isHost, PopSurface, titleOf, useMinute } from "../../ui";
+import { ago, cn, CopyKey, IconKey, PopSurface, titleOf, useMinute } from "../../ui";
 import { Frame } from "./edit";
 import { Face, MemberFace } from "./face";
 import { mayAct, useMembers } from "./gate";
-import { validNick } from "./lib";
+import { isSystem, validNick } from "./lib";
 import { CARD_POP, ProfileCard, type CardKey } from "./profilecard";
 import { cronWords, triggerWords, useRecvName, useRecvOptions } from "./recv";
 import { ANY_AGENT, blankTrigger, cronReading, draftOf, EVENTS, scriptRefusal, toggle, triggerLine, triggerOf, type TriggerDraft, type TriggerKind } from "./scripts";
@@ -115,8 +115,8 @@ const HEAD = "m-0 mt-3.5 mb-1 flex h-5 items-center gap-2 text-xs font-medium te
 const day = (ms: number, lang: string) => new Date(ms).toLocaleDateString(lang === "zh" ? "zh-CN" : "en", { year: "numeric", month: "short", day: "numeric" });
 const clock = (ms: number, lang: string) => new Date(ms).toLocaleString(lang === "zh" ? "zh-CN" : "en", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" });
 const firstLine = (r: ScriptRun) => ((r.code === 0 ? r.out : r.err || r.out) ?? "").trim().split("\n")[0] ?? "";
-/** Who made or changed it, by name: an agent "@nick", the host's login Iridium (docs/前端设计规范.md "称呼"). */
-const byName = (by: ScriptBy) => (by.nick ? `@${by.nick}` : by.member && isHost(by.member) ? "Iridium" : by.name || "—");
+/** Who made or changed it, by name: an agent "@nick", Iridium's own Iridium (docs/前端设计规范.md "称呼"). */
+const byName = (by: ScriptBy) => (by.nick ? `@${by.nick}` : by.member && isSystem(by.member) ? "Iridium" : by.name || "—");
 const outcome = (r: ScriptRun) => (r.code === 0 ? t("script.ok") : r.code === -1 ? t("script.unfinished") : t("script.code", { code: r.code }));
 
 /** What opens and shuts under something, its height gliding; the last of it drawn while it shuts. */
