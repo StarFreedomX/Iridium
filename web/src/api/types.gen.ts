@@ -2927,8 +2927,8 @@ export interface MemberCard extends Profile {
  * Role is a card kept to start sessions from (docs/channels.md "角色"): its name (its own, never
  * its sessions'), what it runs (Agent, its default Model and dsh's Preset), its card (Persona, Avatar as
  * Profile's; no intro: what it does each of its sessions writes, otae, 2026-11-23). ModelName: the model as shown. No effort and no mode: they are the
- * task's, chosen as a session starts (otae, 2026-11-21). Used: when a session was last started
- * as it (ms), 0 never.
+ * task's, chosen as a session starts (otae, 2026-11-21). Used: when the caller last started a
+ * session as it (ms; its own, kumo, 2026-12-07), 0 never.
  */
 export interface Role {
   id: string;

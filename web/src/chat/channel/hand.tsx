@@ -4,26 +4,29 @@
 // raised a little where it lies in the fan, drawn in its full colour, ticked; several may be. The
 // composer's send takes them (takePicks): with words, one message.create that brings them in first
 // (docs/satori.md "_data.members"); with none, each invited as the + panel does (inviteOnly). The
-// last card is the + panel's (its top, pressAdd) and the roles' page (its foot). The cards (kumo,
-// 2026-12-07): the roles, the most recently used first (Role.used), then one for each kind of agent
-// detected, its default model, laid out only, kept nowhere; at most eight, the rest in the +
-// panel. Fewer than three: a kind shown again with another model till there are three (handOf).
+// last card is the + panel's (its top, pressAdd) and the roles' page (its foot: the card last
+// pointed at, or while any is picked the one picked last). The cards (kumo, 2026-12-07): the
+// roles, the one this person used last first (Role.used, their own), then one for each kind of
+// agent detected, the one they started last first, its default model, laid out only, kept
+// nowhere; at most eight, the rest in the + panel. Fewer than three: a kind shown again with
+// another model till there are three (handOf). Each says its model and the effort it starts at.
 // A card's colour is its face's, else one its key gives (hues.ts spread), kept apart from the
-// others'.
+// others'. Pressed with a pointer, the composer keeps the keys: Enter sends the cards picked.
 import { useQuery } from "../../api/query";
 import { Check, Pencil, Plus } from "lucide-react";
 import { useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties } from "react";
 import { api } from "../../api/client";
-import type { Agent, AgentChoices, ChannelMembers, Model, NewMember, Role } from "../../api/types.gen";
+import type { Agent, AgentChoices, ChannelMembers, Model, NewMember, Role, Session } from "../../api/types.gen";
 import { queryClient } from "../../api/client";
-import { agentsQ } from "../../data";
+import { agentsQ, useMe } from "../../data";
 import { useHueNumbers } from "../../hues";
 import { t, useLang } from "../../i18n";
-import { roleModel, useRoles } from "../../roles";
+import { effortName, roleModel, useRoles } from "../../roles";
 import { openSettings } from "../../route";
 import { errText, toast } from "../../toast";
-import { agentName, AGENTS, cn, Logo, PHONE, useMedia } from "../../ui";
-import { choicesQ, draftDefault, HERE } from "../choices";
+import { useList } from "../../store";
+import { agentName, AGENTS, cn, fine, Logo, PHONE, useMedia } from "../../ui";
+import { choicesQ, draftDefault, draftEffort, HERE, pickedEffort } from "../choices";
 import { pressAdd } from "./adding";
 import { wakeOn } from "./invite";
 import { joining } from "./joining";
@@ -106,6 +109,23 @@ const LEAST = 3;
 /** The most a hand has on a computer (kumo, 2026-12-07; the phone's row the same), the + card besides. */
 export const MOST = 8;
 
+/** Whether m names a model: not a placeholder an agent says while it knows none (pi's
+ *  "unknown/unknown"; api.KnownModel). */
+export const knownModel = (m?: string) => !!m && m !== "default" && m.split("/").some((p) => p && p !== "unknown");
+
+/** When me last started a session of each kind (ms): those it opened (Session.opener), no
+ *  channel, no subagent. Exported for its test. */
+export function kindsUsed(list: readonly Session[] | undefined, me: string | undefined): Map<Agent, number> {
+  const out = new Map<Agent, number>();
+  if (!me) return out;
+  for (const x of list ?? []) {
+    if (x.opener !== me || x.channel || x.subagent) continue;
+    const at = x.createdAt || x.updatedAt;
+    if (at > (out.get(x.agent) ?? 0)) out.set(x.agent, at);
+  }
+  return out;
+}
+
 /** The models a kind may be shown again with, the likeliest first: those it ran or was given an
  *  effort for, then as its agent lists them (its newest, strongest first); not its default, nor
  *  one a role of it runs (taken: those values). */
@@ -116,7 +136,7 @@ function othersOf(asked: AgentChoices | undefined, taken: Set<string>): Model[] 
   const used = [asked.ran ?? "", ...Object.keys(asked.picked ?? {})].map((v) => (v ? find(v) : undefined));
   const out: Model[] = [];
   for (const m of [...used, ...asked.models]) {
-    if (!m || m === def || taken.has(m.value) || out.includes(m)) continue;
+    if (!m || m === def || !knownModel(m.value) || taken.has(m.value) || out.includes(m)) continue;
     out.push(m);
   }
   return out;
@@ -143,7 +163,9 @@ export function handOf(roles: Role[], kinds: Agent[], asked: (k: Agent) => Agent
 function useCards(): Card[] {
   const roles = useRoles();
   const info = useQuery(agentsQ).data;
-  const kinds = AGENTS.filter((k) => (info ?? []).some((a) => a.agent === k && !a.missing));
+  // The kinds detected, the one this person started last first.
+  const used = kindsUsed(useList(), useMe().data?.id);
+  const kinds = AGENTS.filter((k) => (info ?? []).some((a) => a.agent === k && !a.missing)).sort((a, b) => (used.get(b) ?? 0) - (used.get(a) ?? 0));
   const few = roles.length + kinds.length < LEAST;
   // One query a kind, the kinds a fixed list: as many hooks at each draw.
   const asked = AGENTS.map((k) => useQuery({ ...choicesQ(k, HERE), enabled: few && kinds.includes(k) }).data);
@@ -161,8 +183,10 @@ export function Hand({ channel, show: blank, bottom }: { channel: string; show: 
   const [there, setThere] = useState(show);
   if (show && !there) setThere(true);
   const hues = useHueNumbers(cards.map((c) => [c.key, c.avatar]));
-  // The card last pointed at or pressed: the + card's foot is it, small, to edit (kumo, 2026-12-07).
-  const [near, setNear] = useState<Card | null>(null);
+  // The card last pointed at or pressed: the + card's foot is it, small, to edit; while any is
+  // picked, the one picked last, whatever is pointed at (kumo, 2026-12-07).
+  const [pointed, setNear] = useState<Card | null>(null);
+  const near = picked.length ? picked[picked.length - 1]! : pointed;
   // The fan's room: the pane's width, read as it changes (the cards closer as it narrows).
   const box = useRef<HTMLDivElement>(null);
   const [w, setW] = useState(0);
@@ -199,12 +223,19 @@ export function Hand({ channel, show: blank, bottom }: { channel: string; show: 
       </p>
       <div className={cn("pointer-events-auto flex w-full items-end", phone ? "no-bar justify-start gap-2 overflow-x-auto px-4 pt-7 pb-6" : "justify-center pt-9 pb-8")} style={{ minHeight: phone ? 230 : 290 }}>
         {cards.map((c, i) => (
-          <CardKey key={c.key} c={c} hue={hues.get(c.key) ?? 250} on={picked.some((x) => x.key === c.key)} style={at(i)} phone={phone} near={() => setNear(c)} press={() => show && (setNear(c), toggle(channel, c))} />
+          <CardKey key={c.key} c={c} hue={hues.get(c.key) ?? 250} on={picked.some((x) => x.key === c.key)} style={at(i)} phone={phone} near={() => setNear(c)} press={(as, pointer) => show && (setNear(c), toggle(channel, as), pointer && keysToComposer(channel))} />
         ))}
         <MoreCard style={at(n)} phone={phone} channel={channel} near={near && cards.some((c) => c.key === near.key) ? near : null} hue={near ? (hues.get(near.key) ?? 250) : 250} />
       </div>
     </div>
   );
+}
+
+/** After a pointer's press on a card (computer): the keys the composer's of channel ch if they
+ *  were nowhere, so Enter sends the cards picked. */
+function keysToComposer(ch: string) {
+  if (!fine() || (document.activeElement && document.activeElement !== document.body)) return;
+  document.querySelector<HTMLElement>(`[data-keep="composer:${CSS.escape(ch)}"]`)?.focus({ preventScroll: true });
 }
 
 /** The tilt and drop a card has in the fan, raised a little more as it is pointed at or picked. */
@@ -214,10 +245,17 @@ const FANNED = "[transform:rotate(var(--r,0deg))_translateY(calc(var(--y,0px)-va
  *  under a band of its colour. Picked: the band deepens (its colour whole, gone over to it as an
  *  animation, no gradient once there), raised a little, ticked; the rest as it was (kumo,
  *  2026-12-07). */
-function CardKey({ c, hue, on, style, phone, near, press }: { c: Card; hue: number; on: boolean; style: CSSProperties; phone: boolean; near: () => void; press: () => void }) {
+function CardKey({ c, hue, on, style, phone, near, press }: { c: Card; hue: number; on: boolean; style: CSSProperties; phone: boolean; near: () => void; press: (as: Card, pointer: boolean) => void }) {
   const models = useQuery(choicesQ(c.agent, HERE)).data;
-  // What runs it, a line each: the agent, its model; no "·" between (kumo, 2026-12-07).
-  const model = c.role ? roleModel(c.role, models?.models) : (c.model ?? draftDefault(models).def?.name ?? "");
+  // What runs it, a line each: the agent, its model, its effort; no "·" between (kumo,
+  // 2026-12-07). A model not known (pi's "unknown/unknown"): none said.
+  const def = draftDefault(models).def;
+  const value = c.role?.model ?? c.body.model ?? "";
+  const model = c.role ? roleModel(c.role, models?.models) : (c.model ?? (def && knownModel(def.value) ? def.name : ""));
+  // The effort it starts at, as the + panel's: the level last picked for its model (a role keeps
+  // none); none, the agent's own, not said.
+  const effort = draftEffort(models, value, pickedEffort(models, value));
+  const entry = value ? models?.models.find((m) => m.value === value || m.resolved === value) : def;
   const intro = c.role?.persona?.split("\n").find((l) => l.trim())?.replace(/^#+\s*/, "") ?? "";
   // Mixed in sRGB: in OKLCH the paper's hue (0) would pull the wash toward red.
   const tint = `oklch(0.62 0.14 ${hue})`;
@@ -227,7 +265,10 @@ function CardKey({ c, hue, on, style, phone, near, press }: { c: Card; hue: numb
       aria-pressed={on}
       onPointerEnter={near}
       onFocus={near}
-      onClick={press}
+      // A pointer's press leaves the keys where they were (the composer: Enter sends the cards),
+      // and gives them to the composer if they were nowhere; a key's (Space, Enter) picks.
+      onMouseDown={(e) => fine() && e.preventDefault()}
+      onClick={(e) => press(effort ? { ...c, body: { ...c.body, effort } } : c, e.detail > 0)}
       style={style}
       className={cn(
         "relative flex shrink-0 flex-col overflow-hidden rounded-[16px] bg-paper p-3.5 text-left text-ink outline-none select-none focus-visible:ring-2 focus-visible:ring-ink/30",
@@ -248,7 +289,8 @@ function CardKey({ c, hue, on, style, phone, near, press }: { c: Card; hue: numb
         <Logo agent={c.agent} size={11} className="shrink-0" />
         <span className="truncate">{agentName(c.agent)}</span>
       </small>
-      <small className="relative block min-h-4 truncate text-[11.5px] leading-4 text-ink-3">{model}</small>
+      <small className="relative block min-h-4 truncate text-[11.5px] leading-4 text-ink-3">{model && knownModel(model) ? model : ""}</small>
+      <small className="relative block min-h-4 truncate text-[11.5px] leading-4 text-ink-3">{effort ? `${t("composer.effort")} ${effortName(effort, entry)}` : ""}</small>
       <small className="relative mt-1 block min-h-4 truncate text-[11px] leading-4 text-ink-4">{intro}</small>
     </button>
   );

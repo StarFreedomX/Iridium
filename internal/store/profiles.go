@@ -231,8 +231,7 @@ func (s *Store) SetProfileTold(session, channel, told string) error {
 
 // Role is a card kept to start sessions from: Name is the card's own; its intro, persona, face and
 // background are the profile under RoleProfileKey(ID). Model and Preset (dsh's) are what its
-// sessions start with unless told otherwise; no effort, no mode: those are the task's. Used: when
-// a session was last started as it (ms), 0 never.
+// sessions start with unless told otherwise; no effort, no mode: those are the task's.
 type Role struct {
 	ID      string
 	Name    string
@@ -241,7 +240,6 @@ type Role struct {
 	Preset  string
 	Sort    float64
 	Created int64
-	Used    int64
 }
 
 // ErrRoleName: another role has the name.
@@ -264,7 +262,7 @@ func (s *Store) PutRole(r Role) error {
 
 // Roles are the roles, in their order.
 func (s *Store) Roles() ([]Role, error) {
-	rows, err := s.db.Query(`SELECT id, name, agent, model, preset, sort, created_at, used_at FROM roles ORDER BY sort, created_at, id`)
+	rows, err := s.db.Query(`SELECT id, name, agent, model, preset, sort, created_at FROM roles ORDER BY sort, created_at, id`)
 	if err != nil {
 		return nil, err
 	}
@@ -272,7 +270,7 @@ func (s *Store) Roles() ([]Role, error) {
 	var out []Role
 	for rows.Next() {
 		var r Role
-		if err := rows.Scan(&r.ID, &r.Name, &r.Agent, &r.Model, &r.Preset, &r.Sort, &r.Created, &r.Used); err != nil {
+		if err := rows.Scan(&r.ID, &r.Name, &r.Agent, &r.Model, &r.Preset, &r.Sort, &r.Created); err != nil {
 			return nil, err
 		}
 		out = append(out, r)
@@ -280,10 +278,31 @@ func (s *Store) Roles() ([]Role, error) {
 	return out, rows.Err()
 }
 
-// RoleUsed notes that a session was started as role id now.
-func (s *Store) RoleUsed(id string) error {
-	_, err := s.db.Exec(`UPDATE roles SET used_at = ? WHERE id = ?`, now(), id)
+// RoleUsed notes that login (a member: channel.PersonMember, AppMember) started a session as role
+// id now.
+func (s *Store) RoleUsed(login, id string) error {
+	_, err := s.db.Exec(`INSERT INTO role_uses (login, role, at) VALUES (?, ?, ?)
+		ON CONFLICT (login, role) DO UPDATE SET at = excluded.at`, login, id, now())
 	return err
+}
+
+// RoleUses is when login last started a session as each role (ms), by the role's id.
+func (s *Store) RoleUses(login string) (map[string]int64, error) {
+	rows, err := s.db.Query(`SELECT role, at FROM role_uses WHERE login = ?`, login)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]int64{}
+	for rows.Next() {
+		var id string
+		var at int64
+		if err := rows.Scan(&id, &at); err != nil {
+			return nil, err
+		}
+		out[id] = at
+	}
+	return out, rows.Err()
 }
 
 // DeleteRole takes role id away, with its profile and its memory (the sessions started from it
@@ -294,6 +313,9 @@ func (s *Store) DeleteRole(id string) error {
 	}
 	return s.Tx(func(tx *sql.Tx) error {
 		if _, err := tx.Exec(`DELETE FROM roles WHERE id = ?`, id); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(`DELETE FROM role_uses WHERE role = ?`, id); err != nil {
 			return err
 		}
 		_, err := tx.Exec(`DELETE FROM memories WHERE owner = ?`, RoleProfileKey(id))

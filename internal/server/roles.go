@@ -39,7 +39,7 @@ func (s *Server) roleRoutes(mux *http.ServeMux) {
 // roleOut is role r as the API gives it.
 func (s *Server) roleOut(r store.Role) api.Role {
 	key := store.RoleProfileKey(r.ID)
-	out := api.Role{ID: r.ID, Name: r.Name, Agent: api.Agent(r.Agent), Model: r.Model, Preset: r.Preset, Used: r.Used}
+	out := api.Role{ID: r.ID, Name: r.Name, Agent: api.Agent(r.Agent), Model: r.Model, Preset: r.Preset}
 	out.Persona = s.st.Profile(key).Persona
 	info, _ := agents.Get(out.Agent)
 	out.ModelName = strings.TrimSpace(cmp.Or(info.Name, r.Agent) + " " + r.Model)
@@ -74,9 +74,17 @@ func (s *Server) rolesGet(w http.ResponseWriter, r *http.Request) {
 		s.fault(w, err)
 		return
 	}
+	// Each with the caller's own last use of it (the empty channel's hand: the one used last first).
+	uses, err := s.st.RoleUses(memberOf(callerOf(r)))
+	if err != nil {
+		s.fault(w, err)
+		return
+	}
 	out := make([]api.Role, 0, len(rs))
 	for _, x := range rs {
-		out = append(out, s.roleOut(x))
+		o := s.roleOut(x)
+		o.Used = uses[x.ID]
+		out = append(out, o)
 	}
 	reply(w, http.StatusOK, out)
 }
@@ -359,6 +367,20 @@ func (s *Server) asRole(req *api.NewSession) (*store.Role, error) {
 	return &role, nil
 }
 
+// userOf is the member (memberOf) that starts something c asks for: c, or for an agent's ir (via:
+// the session it runs in) the one whose turn it runs; false: that is not known.
+func (s *Server) userOf(c caller, via string) (string, bool) {
+	via = cmp.Or(via, c.session)
+	if c.byAgent() || (c.socket && via != "") {
+		o, ok := s.originOf(via)
+		if !ok {
+			return "", false
+		}
+		return memberOf(caller{Identity: o}), true
+	}
+	return memberOf(c), true
+}
+
 // carded gives session id, just made and not yet started, the card req asks for: its role's
 // card and memory (copies; the role's name is not its name, docs/channels.md "角色"), then what
 // req itself gives. Its agent's first system prompt has it.
@@ -373,11 +395,14 @@ func (s *Server) carded(c caller, id string, req api.NewSession) error {
 			if err := s.st.SetMemories(key, store.RoleProfileKey(role.ID)); err != nil {
 				return err
 			}
-			// Its last use, for the empty channel's hand (most recent first); the roles asked again.
-			if err := s.st.RoleUsed(role.ID); err != nil {
-				s.logf("server: role %s used: %v", role.ID, err)
-			} else {
-				s.hub.Set("roles", s.rolesSeq.Add(1))
+			// Its last use by whoever started it, for their empty channel's hand (the one used
+			// last first); the roles asked again.
+			if who, ok := s.userOf(c, req.Caller); ok {
+				if err := s.st.RoleUsed(who, role.ID); err != nil {
+					s.logf("server: role %s used: %v", role.ID, err)
+				} else {
+					s.hub.Set("roles", s.rolesSeq.Add(1))
+				}
 			}
 		}
 	}

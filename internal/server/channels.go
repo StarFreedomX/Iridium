@@ -915,7 +915,7 @@ func (s *Server) nameChoices(out *api.AgentChoices, kind api.Agent, machine stri
 		return
 	}
 	ran := s.st.Kept(session.RanKey(kind, machine))
-	if ran == "" {
+	if !api.KnownModel(ran) {
 		return
 	}
 	for _, m := range out.Models {

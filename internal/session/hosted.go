@@ -1561,7 +1561,7 @@ func (h *Hosted) ranLocked() func() {
 		pick, h.effortPick = h.effortPick, ""
 	}
 	return func() {
-		if st == nil || model == "" || model == "default" {
+		if st == nil || !api.KnownModel(model) {
 			return
 		}
 		if key := RanKey(kind, machine); st.Kept(key) != model {

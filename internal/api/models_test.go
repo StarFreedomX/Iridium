@@ -27,6 +27,20 @@ func TestNamedModels(t *testing.T) {
 	if len(got) != 1 || got[0].Value != "haiku" {
 		t.Errorf("not named: %+v", got)
 	}
+	// Claude Code against another provider: no id, its description a sentence with the model in it.
+	got = NamedModels([]Model{{Value: "default", Name: "Default (recommended)", Description: "Use the default model (currently deepseek-v4-flash)"}, claude[2]})
+	if len(got) != 2 || got[0].Name != "deepseek-v4-flash" || !got[0].Default {
+		t.Errorf("currently: %+v", got)
+	}
+	got = NamedModels([]Model{{Value: "default", Description: "Use the default model"}, claude[2]})
+	if len(got) != 1 {
+		t.Errorf("a sentence alone: %+v", got)
+	}
+	for m, want := range map[string]bool{"": false, "default": false, "unknown/unknown": false, "unknown": false, "deepseek/flash": true} {
+		if KnownModel(m) != want {
+			t.Errorf("KnownModel(%q) != %v", m, want)
+		}
+	}
 	// None called default (Codex, dsh: they mark theirs): as it is.
 	codex := []Model{{Value: "a", Name: "A"}, {Value: "b", Name: "B", Default: true}}
 	if got = NamedModels(codex); len(got) != 2 || !got[1].Default {

@@ -1,9 +1,9 @@
 // The empty channel's hand (src/chat/channel/hand.tsx handOf; docs/前端设计规范.md "空频道"): the
-// roles, the most recently used first, then a card for each kind detected; at most eight; fewer
+// roles, the one this person used last first, then a card for each kind detected; at most eight; fewer
 // than three, a kind again with another of its models.
 import { expect, test } from "vitest";
-import type { Agent, AgentChoices, Role } from "../src/api/types.gen";
-import { handOf, MOST } from "../src/chat/channel/hand";
+import type { Agent, AgentChoices, Role, Session } from "../src/api/types.gen";
+import { handOf, kindsUsed, knownModel, MOST } from "../src/chat/channel/hand";
 
 const role = (id: string, agent: Agent, used?: number, model?: string): Role => ({ id, name: id, agent, used, model });
 const name = (k: Agent) => k;
@@ -42,4 +42,16 @@ test("fewer than three: a kind again with another model, the ones used first", (
   expect(keys(handOf([role("r", "claude", 0, "haiku")], ["claude"], asked, name))).toEqual(["role:r", "kind:claude", "kind:claude:sonnet"]);
   // No model known besides: as many as there are, never two alike.
   expect(keys(handOf([], ["pi"], asked, name))).toEqual(["kind:pi"]);
+});
+
+test("the kinds this person started, the last first; none of a channel, a subagent or another's", () => {
+  const row = (id: string, agent: Agent, at: number, more: Partial<Session> = {}): Session => ({ id, agent, cwd: "/", status: "idle", hosted: true, live: false, updatedAt: at, opener: "me", ...more });
+  const used = kindsUsed([row("a", "claude", 5), row("b", "codex", 9), row("c", "claude", 7, { createdAt: 3 }), row("d", "pi", 99, { opener: "you" }), row("e", "dsh", 99, { subagent: true }), row("f", "claude", 99, { channel: true })], "me");
+  expect([...used]).toEqual([["claude", 5], ["codex", 9]]);
+  expect(kindsUsed([row("a", "claude", 5)], undefined).size).toBe(0);
+});
+
+test("a placeholder is no model", () => {
+  expect(["", "default", "unknown/unknown", "unknown"].map(knownModel)).toEqual([false, false, false, false]);
+  expect(["opus", "deepseek/flash", "Opus 5.5"].map(knownModel)).toEqual([true, true, true]);
 });

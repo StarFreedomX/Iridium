@@ -11,7 +11,8 @@ import (
 
 // NamedModels is models without an entry of its own for "default" (Claude's): the model it
 // resolves to is marked Default instead; one not listed takes its place under its real name (the
-// head of its description, "Opus 5.5 · …", else the id); one that cannot be named is left out.
+// head of its description, "Opus 5.5 · …", or what it says it is now, "Use the default model
+// (currently deepseek-v4)", never the sentence; else the id); one that cannot be named is left out.
 func NamedModels(models []Model) []Model {
 	i := slices.IndexFunc(models, func(m Model) bool { return m.Value == "default" })
 	if i < 0 {
@@ -28,13 +29,35 @@ func NamedModels(models []Model) []Model {
 		}
 	}
 	head, _, _ := strings.Cut(def.Description, " · ")
+	if _, now, ok := strings.Cut(head, "(currently "); ok {
+		head, _, _ = strings.Cut(now, ")")
+	} else if strings.HasPrefix(head, "Use ") {
+		head = ""
+	}
 	name := cmp.Or(strings.TrimSpace(head), def.Resolved)
+	if !KnownModel(name) {
+		name = ""
+	}
 	if name == "" {
 		return out
 	}
 	// Without the id it resolves to, it is still picked as "default".
 	def.Value, def.Name, def.Default = cmp.Or(def.Resolved, "default"), name, true
 	return slices.Insert(out, i, def)
+}
+
+// KnownModel reports whether m names a model: not "", "default", nor a placeholder an agent
+// says while it knows none (pi's "unknown/unknown").
+func KnownModel(m string) bool {
+	if m == "" || m == "default" {
+		return false
+	}
+	for p := range strings.SplitSeq(m, "/") {
+		if p != "unknown" && p != "" {
+			return true
+		}
+	}
+	return false
 }
 
 // DefaultModel is the one of models marked Default; false with none.

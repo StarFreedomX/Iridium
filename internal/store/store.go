@@ -569,6 +569,15 @@ var schema = []string{
 	// 76: when a session was last started as each role (ms, 0 never): the empty channel's hand
 	// shows the most recently used first (kumo, 2026-12-07).
 	`ALTER TABLE roles ADD COLUMN used_at INTEGER NOT NULL DEFAULT 0;`,
+	// 77: the last use is each person's own (kumo, 2026-12-07: the one they used last first): when
+	// each login (a member) last started a session as each role; roles.used_at, everyone's, goes.
+	`CREATE TABLE role_uses (
+		login TEXT NOT NULL,
+		role  TEXT NOT NULL,
+		at    INTEGER NOT NULL,
+		PRIMARY KEY (login, role)
+	);
+	ALTER TABLE roles DROP COLUMN used_at;`,
 }
 
 // idleConns is how many connections to the database are kept open while unused.

@@ -225,7 +225,7 @@ func TestRolePersona(t *testing.T) {
 	// Started as it: its card, the effort given for this once, else none of the role's.
 	one := l.agentOf(l.create(200, "web", api.NewSession{Role: "reviewer", Cwd: l.work, Effort: "high"}))
 	two := l.agentOf(l.create(200, "web", api.NewSession{Role: "reviewer", Cwd: l.work}))
-	// Its last use noted (the empty channel's hand: the most recent first).
+	// Its last use noted, the caller's own (the empty channel's hand: the one used last first).
 	var rs []api.Role
 	l.want(200, "web", "GET", "/v1/internal/roles", nil, &rs)
 	if len(rs) != 1 || rs[0].Used == 0 {
