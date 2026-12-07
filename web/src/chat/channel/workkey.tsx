@@ -127,8 +127,9 @@ export function WorkKey({ id }: { id: string }) {
                   <span key={w.a.session} className="relative grid rounded-full ring-2 ring-paper" style={{ marginLeft: i ? -5 : 0, zIndex: 3 - i }}>
                     <MemberFace member={w.a.member} agent={w.a.agent} size={18} />
                     {/* Its lamp on the face's lower right, as a face's anywhere (kumo, 2026-11-26: not
-                        after the count, not grey): its turn's status; only background, at work. */}
-                    <span className="absolute -right-0.5 -bottom-0.5 grid scale-75 rounded-full bg-paper p-px">
+                        after the count, not grey): its turn's status; only background, at work.
+                        One of another Iridium's has its node's badge there: the lamp at its upper right. */}
+                    <span className={cn("absolute -right-0.5 grid scale-75 rounded-full bg-paper p-px", w.a.node ? "-top-0.5" : "-bottom-0.5")}>
                       <Lamp status={w.phase === "reply" ? (w.a.status as Status) : "running"} />
                     </span>
                   </span>

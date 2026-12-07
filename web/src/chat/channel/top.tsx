@@ -36,7 +36,9 @@ import { onOf, ruleLine } from "./scripts";
 import { triggerWords, useRecvName } from "./recv";
 import { WorkKey } from "./workkey";
 import { actsOf } from "./menu";
-import { appAll, hasApp, hasLogin, loginOf, peopleOf, pressApp, pressLogin } from "./setup";
+import { appAll, hasApp, hasLogin, isSeat, loginOf, peopleOf, pressApp, pressLogin } from "./setup";
+import { NODE_TYPE, nodeOf } from "../../node";
+import { WithNode } from "../../nodebadge";
 import { PersonItems, usePersonActs } from "./person";
 
 const HEAD = "truncate px-2.5 pt-2 pb-0.5 text-xs text-ink-3 select-none first:pt-1";
@@ -94,10 +96,15 @@ function useAppGroups(members?: ChannelMembers) {
     if (a.web || a.host || isComputer(a)) continue;
     const whole = people.includes(appAll(a.id));
     const logins = (d?.logins ?? []).filter((l) => l.app === a.id && (l.approvedAt || 0) > 0);
-    if (a.type === "iridium") {
-      continue; // its agents here are members as any agent is
+    // Another Iridium's (a node): its agents here are members as any agent is; its logins named
+    // (its users, its agents speaking as themselves, docs/link.md "重新设计") listed as any app's,
+    // never all of it.
+    const node = a.type === NODE_TYPE;
+    const rows = logins.filter((l) => (node ? !isSeat(l.id) && people.includes(loginOf(a.id, l.id)) : whole || people.includes(loginOf(a.id, l.id)))).map((l) => ({ member: loginOf(a.id, l.id), name: l.name, avatar: l.avatar }));
+    if (node) {
+      if (rows.length) out.push({ app: a.id, name: a.name, rows });
+      continue;
     }
-    const rows = logins.filter((l) => whole || people.includes(loginOf(a.id, l.id))).map((l) => ({ member: loginOf(a.id, l.id), name: l.name, avatar: l.avatar }));
     if (whole && !rows.length) rows.push({ member: appAll(a.id), name: a.name, avatar: a.avatar });
     if (rows.length) out.push({ app: a.id, name: a.name, rows });
   }
@@ -302,9 +309,16 @@ function MemberList({ id, intend, viewers, ask, script, inviteFirst, done }: { i
       {agents.map((m) => {
         const row = list?.find((x) => x.id === m.session);
         const agent = m.agent ?? row?.agent ?? "claude";
-        const a: AgentRow = { session: m.session!, member: m.member, agent, nick: m.shown || m.nick || "", call: m.nick || `agent:${m.session}`, name: m.name ?? agentName(agent), status: m.status ?? row?.status ?? "idle", on: onOf(m.on) };
+        const node = nodeOf(m) || nodeOf(row);
+        const a: AgentRow = { session: m.session!, member: m.member, agent, nick: m.shown || m.nick || "", call: m.nick || `agent:${m.session}`, name: m.name ?? agentName(agent), status: m.status ?? row?.status ?? "idle", on: onOf(m.on), ...(node ? { node } : {}) };
         return (
-          <Sub key={m.member} icon={<Face id={m.session!} agent={agent} size={16} />} lead={<ContextMark session={m.session!} />} label={m.shown || m.nick || agentName(agent)} i={0}>
+          <Sub
+            key={m.member}
+            icon={
+              <WithNode of={a} size={16}>
+                <Face id={m.session!} agent={agent} size={16} />
+              </WithNode>
+            } lead={<ContextMark session={m.session!} />} label={m.shown || m.nick || agentName(agent)} i={0}>
             <MemberItems channel={id} a={a} may={may} call={lent.call} record={full ? lent.record : undefined} ask={(kind) => ask({ kind, a })} />
           </Sub>
         );
@@ -316,7 +330,16 @@ function MemberList({ id, intend, viewers, ask, script, inviteFirst, done }: { i
         <div key={g.app} className="contents">
           {head(g.name)}
           {g.rows.map((r) => (
-            <PersonSub key={r.member} name={r.name} face={<Avatar src={r.avatar} name={r.name} size={16} />} call={speaks ? lent.call : undefined} />
+            <PersonSub
+              key={r.member}
+              name={r.name}
+              face={
+                <WithNode of={r.member} size={16}>
+                  <Avatar src={r.avatar} name={r.name} size={16} />
+                </WithNode>
+              }
+              call={speaks ? lent.call : undefined}
+            />
           ))}
         </div>
       ))}

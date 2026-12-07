@@ -70,7 +70,8 @@ import type { Approvals, GitHubBinding, GitHubDevice, GitHubDeviceState, GitHubL
 
 /** A user as Satori says it: an agent's name is the one it chose ("" none yet), what it runs as
  *  (the model) in _data.runs (docs/satori.md); its name in a channel is the message's member.nick. */
-export type SatoriUser = { id: string; name?: string; nick?: string; is_bot?: boolean; _data?: { runs?: string } };
+/** _data.node: the node (another Iridium linked here) one of there is on (docs/link.md "对外接口"). */
+export type SatoriUser = { id: string; name?: string; nick?: string; is_bot?: boolean; _data?: { runs?: string; node?: string } };
 /** A message of a channel's log (Satori's message.list): id its number there. */
 export type ChannelMessage = { id: string; content: string; created_at?: number; user?: SatoriUser; member?: { nick?: string }; _data?: { kind?: string; ask?: unknown; card?: string; event?: unknown; session?: string; block?: string; from?: number; to?: number; input?: string; device?: Device; script?: string; reactions?: ReactionSum[]; writing?: boolean; far?: boolean; for?: string; answer?: AskAnswer; asked?: Asked; edited?: number } };
 /** How an ask was answered (channel.Answer): who, the option's id, what was chosen in words. */

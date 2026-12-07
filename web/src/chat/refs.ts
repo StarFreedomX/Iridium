@@ -10,9 +10,10 @@ import { titleOf } from "../ui";
  *  device), a letter (from another session's ir: its agent and session; from a plugin or peer), or
  *  Iridium's own line. system: a relay of Iridium's (docs/node.md "系统"), its mark under its tag,
  *  no device. */
+/** node (you, letter): the node one of another Iridium's is on (node.ts nodeOf), its badge on the face. */
 export type Source =
-  | { kind: "you"; name: string; avatar?: string; device: Device; system?: boolean }
-  | { kind: "letter"; name: string; avatar?: string; channel: boolean; type?: string; agent?: Agent; session?: string; workflow?: boolean; where?: string }
+  | { kind: "you"; name: string; avatar?: string; device: Device; system?: boolean; node?: string }
+  | { kind: "letter"; name: string; avatar?: string; channel: boolean; type?: string; agent?: Agent; session?: string; workflow?: boolean; where?: string; node?: string }
   | { kind: "iridium" };
 
 /** What sourceOf needs to know of who sent a message: an app (host: the node's row, this Iridium),

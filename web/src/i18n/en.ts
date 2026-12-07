@@ -1063,6 +1063,7 @@ export const en: Dict = {
   "manage.unowned": "Unowned computers",
   "manage.agents": "Agents",
   "far.old": "Older version",
+  "node.field": "Node: {name}",
   "manage.shared": "Shared",
   "shared.older": "Earlier messages",
   "shared.none": "No channels",
