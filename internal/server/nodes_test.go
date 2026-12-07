@@ -22,6 +22,10 @@ func TestNodes(t *testing.T) {
 		s.Discover = discover.New(discover.Options{ClaudeDir: cfg.ClaudeHome, CodexHome: empty, PiSessions: empty, DshHome: empty, Store: s.st, Hub: s.hub, Procs: discover.ProcFS{Root: empty}, Logf: t.Logf})
 		s.Folders = discover.DefaultFolders("/")
 	})
+	// A name of its own: the host's may be longer than an app's may be (CI's runners).
+	if err := l.s.st.Keep(serverNameKey, "here-node"); err != nil {
+		t.Fatal(err)
+	}
 	east, _, err := l.s.gate().CreateApp("east", linkAppType)
 	if err != nil {
 		t.Fatal(err)
