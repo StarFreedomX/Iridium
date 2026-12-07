@@ -196,3 +196,15 @@ input[aria-invalid=true] { color: var(--danger); }
 .link { text-decoration: none; margin-top: .875rem; align-self: center; font: inherit; font-size: .8125rem; color: var(--muted); background: none; border: 0; cursor: pointer; }
 .link:hover { color: var(--fg); }
 .adds span { white-space: pre-line; }
+
+/* The invite link's field on the login page, as the desktop app's 添加服务器 field: its ticket at the
+   left, the field, a key at the right; as high and round as the keys above it. */
+.linkfield { flex-direction: row; align-items: center; gap: .5rem; height: 2.5rem; padding: 0 .25rem 0 .75rem; border-radius: .75rem; box-shadow: inset 0 0 0 1px var(--line, color-mix(in oklch, var(--fg) 18%, transparent)); color: var(--muted); transition: box-shadow .15s; }
+.linkfield:focus-within { box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--fg) 40%, transparent); }
+.linkfield svg { flex: none; }
+.linkfield input { flex: 1; min-width: 0; height: 100%; padding: 0; background: transparent; border-radius: 0; color: var(--fg); font-size: .9375rem; }
+@supports (-webkit-touch-callout: none) { .linkfield input { font-size: 1rem; } }
+#link-go { display: grid; place-items: center; flex: none; width: 2rem; height: 2rem; border: 0; border-radius: .5rem; background: var(--fg); color: var(--bg); cursor: pointer; transition: opacity .15s; }
+#link-go:disabled { opacity: .25; cursor: default; }
+#link-go:focus { outline: none; }
+#link-go:focus-visible { box-shadow: 0 0 0 3px var(--ring); }

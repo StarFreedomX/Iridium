@@ -64,15 +64,14 @@ export function GitHubFold({ member, mine }: { member: string; mine: boolean }) 
   return <Bind done={() => setAgain(false)} cancel={b ? () => setAgain(false) : undefined} />;
 }
 
-/** Binding, by GitHub's link first; cancel: back to the account bound. */
-function Bind({ done, cancel }: { done: () => void; cancel?: () => void }) {
+/** Binding one's own GitHub account (GitHub's device flow, or a token pasted): its state and its
+ *  steps, for the line here and the welcome's page (welcome.tsx). done: bound. */
+export function useGitHubBind(done: () => void) {
   const qc = useQueryClient();
-  const [paste, setPaste] = useState(false);
   const [flow, setFlow] = useState<GitHubDevice | null>(null);
   const [state, setState] = useState<"" | "waiting" | "expired" | "denied">("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
-  const [token, setToken] = useState("");
   const bound = () => (qc.invalidateQueries({ queryKey: ["github"] }), done());
   const begin = () => {
     setBusy(true);
@@ -82,7 +81,7 @@ function Bind({ done, cancel }: { done: () => void; cancel?: () => void }) {
       (e) => (setErr(errOf(e)), setBusy(false)),
     );
   };
-  const put = () => {
+  const put = (token: string) => {
     if (!token.trim() || busy) return;
     setBusy(true);
     setErr("");
@@ -108,6 +107,17 @@ function Bind({ done, cancel }: { done: () => void; cancel?: () => void }) {
       clearTimeout(timer);
     };
   }, [flow, state]); // eslint-disable-line react-hooks/exhaustive-deps
+  /** What went wrong, or how the last link ended. */
+  const said = err || (state === "denied" ? t("github.denied") : state === "expired" ? t("github.expired") : "");
+  return { flow: state === "waiting" ? flow : null, busy, said, failed: !!err, begin, put, clear: () => setErr("") };
+}
+
+/** Binding, by GitHub's link first; cancel: back to the account bound. */
+function Bind({ done, cancel }: { done: () => void; cancel?: () => void }) {
+  const [paste, setPaste] = useState(false);
+  const [token, setToken] = useState("");
+  const { flow, busy, said, failed, begin, put: putToken, clear } = useGitHubBind(done);
+  const put = () => putToken(token);
   if (paste)
     return (
       <form
@@ -118,7 +128,7 @@ function Bind({ done, cancel }: { done: () => void; cancel?: () => void }) {
         }}
       >
         <input autoFocus type="password" autoComplete="off" value={token} placeholder={t("github.token")} aria-label={t("github.token")} onChange={(e) => setToken(e.target.value)} className="no-ring h-8 min-w-0 flex-1 rounded-md bg-fill px-2.5 font-mono text-[length:calc(13px*var(--s))] select-text" />
-        <button type="button" onClick={() => (setPaste(false), setErr(""))} className={TEXT_KEY}>
+        <button type="button" onClick={() => (setPaste(false), clear())} className={TEXT_KEY}>
           {t("me.cancel")}
         </button>
         <MainKey type="submit" busy={busy} disabled={!token.trim()}>
@@ -126,7 +136,7 @@ function Bind({ done, cancel }: { done: () => void; cancel?: () => void }) {
         </MainKey>
       </form>
     );
-  if (flow && state === "waiting")
+  if (flow)
     return (
       <div className={LINE}>
         <code className="font-mono text-lg font-semibold tracking-widest select-all">{flow.code}</code>
@@ -143,13 +153,13 @@ function Bind({ done, cancel }: { done: () => void; cancel?: () => void }) {
     );
   return (
     <div className={LINE}>
-      <span className={err ? "min-w-0 flex-1 truncate text-sm text-err" : "min-w-0 flex-1 truncate text-sm text-ink-3"}>{err || (state === "denied" ? t("github.denied") : state === "expired" ? t("github.expired") : "")}</span>
+      <span className={failed ? "min-w-0 flex-1 truncate text-sm text-err" : "min-w-0 flex-1 truncate text-sm text-ink-3"}>{said}</span>
       {cancel && (
         <button type="button" onClick={cancel} className={TEXT_KEY}>
           {t("me.cancel")}
         </button>
       )}
-      <button type="button" onClick={() => (setPaste(true), setErr(""))} className={TEXT_KEY}>
+      <button type="button" onClick={() => (setPaste(true), clear())} className={TEXT_KEY}>
         {t("github.usePaste")}
       </button>
       <MainKey busy={busy} onClick={begin}>

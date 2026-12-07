@@ -43,6 +43,16 @@
           <div id="ways" class="ways">
             <button id="login" class="btn" type="button" data-t="signIn" hidden></button>
             <button id="add-open" class="btn ghost" type="button" data-t="addTitle"></button>
+            <!-- An invite link pasted, as the desktop app's 添加服务器 field takes one (kumo,
+                 2026-12-07): its ticket, the field, the key at its right; a paste goes at once. -->
+            <form id="link-form" class="linkfield" novalidate>
+              <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 9a3 3 0 0 1 0 6v2a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-2a3 3 0 0 1 0-6V7a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2Z"/><path d="M13 5v2"/><path d="M13 17v2"/><path d="M13 11v2"/></svg>
+              <input id="link" name="link" type="url" autocomplete="off" spellcheck="false" autocapitalize="off"
+                     enterkeyhint="go" data-tp="linkPh">
+              <button id="link-go" type="submit" disabled data-ta="linkGo">
+                <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg>
+              </button>
+            </form>
           </div>
           <div id="add" class="add off" aria-hidden="true">
             <!-- Its code alone, typed on a logged-in device; no QR code (kumo, 2026-12-02). -->

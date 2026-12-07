@@ -12,6 +12,9 @@ const S = {
   wait: ['正在检查', 'Checking'],
   signIn: ['用通行密钥登录', 'Sign in with a passkey'],
   addTitle: ['用已登录的设备添加', 'Add from a signed-in device'],
+  linkPh: ['邀请链接', 'Invite link'],
+  linkGo: ['打开', 'Open'],
+  notLink: ['不是邀请链接', 'Not an invite link'],
   addHint: ['在已登录的设备上打开 {url} 输入', 'On a signed-in device, open {url} and enter it'],
   codeTitle: ['新设备上显示的代码', 'The code the new device shows'],
   devCodePh: ['代码', 'Code'],
@@ -292,6 +295,8 @@ async function join(add) {
   if (v.status === 200) {
     await keyNamed(k, v.data.device);
     try { sessionStorage.removeItem(TOKEN_KEY); sessionStorage.removeItem(APP_KEY); sessionStorage.removeItem(IN_APP_KEY); } catch { /* ignore */ }
+    // The web app's welcome (web/src/welcome.tsx) on this device next: a passkey, GitHub, the app.
+    if (!(appId && !appJoin)) try { localStorage.setItem('ir-welcome', '1'); } catch { /* ignore */ }
     location.replace(appId && !appJoin ? '/_ir/app?id=' + encodeURIComponent(appId) : '/');
   } else if (v.status === 403 && v.data.code === 'app_expired') status(t('appExpired'), true);
   else if (v.status === 403) badLink();
@@ -484,6 +489,48 @@ async function startAdd(then) {
   addTimer = setTimeout(poll, 2000);
 }
 
+/** An invite link as pasted or typed: its join page (another Iridium's too), or null. A bare
+ *  token is this Iridium's. */
+function inviteUrl(v) {
+  v = v.trim();
+  if (/^[A-Za-z0-9_-]{20,}$/.test(v)) return location.origin + '/_ir/join#' + v;
+  let u;
+  try { u = new URL(v); } catch { return null; }
+  const local = /^(localhost|127\.0\.0\.1|\[::1\])$/.test(u.hostname);
+  if (!(u.protocol === 'https:' || (u.protocol === 'http:' && local))) return null;
+  if (u.pathname !== '/_ir/join' || u.hash.length < 2) return null;
+  return u.href;
+}
+
+/** The invite link's field: Enter, its key or a paste opens the link's join page. */
+function linkField() {
+  const input = $('link');
+  const go = (v) => {
+    const u = inviteUrl(v);
+    if (!u) return status(t('notLink'), true), input.setAttribute('aria-invalid', 'true');
+    location.assign(u);
+  };
+  input.value = '';
+  $('link-go').disabled = true;
+  input.oninput = () => {
+    $('link-go').disabled = !input.value.trim();
+    input.removeAttribute('aria-invalid');
+    status('');
+  };
+  input.onpaste = (e) => {
+    const v = (e.clipboardData && e.clipboardData.getData('text') || '').trim();
+    if (!v) return;
+    e.preventDefault();
+    input.value = v;
+    $('link-go').disabled = false;
+    go(v);
+  };
+  $('link-form').onsubmit = (e) => {
+    e.preventDefault();
+    if (input.value.trim()) go(input.value);
+  };
+}
+
 function showLogin(s, then) {
   view('login');
   clearTimeout(addTimer);
@@ -491,8 +538,10 @@ function showLogin(s, then) {
   $('setup').hidden = !s.setup;
   $('pick').hidden = !!s.setup;
   $('add-open').hidden = false;
+  $('link-form').hidden = false;
   $('add').hidden = false;
   showAdd(false);
+  linkField();
   $('login').onclick = () => busy($('login'), () => login(then));
   if (!s.setup && !added) askAdd().then((a) => { if (!a.error) (added = a), drawAdd(a); }, () => {});
   $('add-open').onclick = () => {
@@ -535,6 +584,7 @@ async function initApp() {
   showAdd(false);
   $('add').hidden = true; // a passkey alone here: no cell kept for 添加设备
   $('add-open').hidden = true;
+  $('link-form').hidden = true;
   $('login').hidden = false;
   $('login').onclick = () => busy($('login'), () => login(then));
 }
@@ -654,6 +704,7 @@ async function init() {
   showFace();
   document.documentElement.lang = ZH ? 'zh-CN' : 'en';
   for (const el of document.querySelectorAll('[data-t]')) el.textContent = t(el.dataset.t);
+  for (const el of document.querySelectorAll('[data-ta]')) el.setAttribute('aria-label', t(el.dataset.ta));
   for (const el of document.querySelectorAll('[data-tp]')) {
     el.placeholder = t(el.dataset.tp);
     el.setAttribute('aria-label', t(el.dataset.tp));

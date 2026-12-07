@@ -104,10 +104,10 @@ export function Unfold({ open, bleed, children }: { open: boolean; bleed?: boole
 /** What takes a detail's thing away (删除电脑, 移除, 撤销), at its foot's right, the usual place
  *  (kumo, 2026-12-03): a key in the error's colour; pressed, it is raised and asks (as SureKey and
  *  the work key's stop: g-picked, the error's colour, no red slab), counting down
- *  5 s before a press does it; at the bottom of the pane however short the detail (mt-auto) (aria-disabled till then, so it keeps its focus); left (blur) or 10 s
+ *  1 s before a press does it (kumo, 2026-12-07: 5 s was too long); at the bottom of the pane however short the detail (mt-auto) (aria-disabled till then, so it keeps its focus); left (blur) or 10 s
  *  after, it asks no more. */
 export function SureFoot({ label, sure, run }: { label: string; sure: string; run: () => void }) {
-  const [left, setLeft] = useState(-1); // -1 not asking; 5…1 counting; 0 a press does it
+  const [left, setLeft] = useState(-1); // -1 not asking; 1 counting; 0 a press does it
   useEffect(() => {
     if (left < 0) return;
     const t = setTimeout(() => setLeft(left > 0 ? left - 1 : -1), left > 0 ? 1000 : 10000);
@@ -119,7 +119,7 @@ export function SureFoot({ label, sure, run }: { label: string; sure: string; ru
       <button
         type="button"
         aria-disabled={left > 0 || undefined}
-        onClick={() => (left === 0 ? (setLeft(-1), run()) : left < 0 && setLeft(5))}
+        onClick={() => (left === 0 ? (setLeft(-1), run()) : left < 0 && setLeft(1))}
         onBlur={() => setLeft(-1)}
         className={cn("g-press flex h-8 items-center gap-1.5 rounded-md px-3 text-sm text-err tabular-nums pointer-coarse:h-10", asking ? "g-picked" : "hover:g-picked", left > 0 && "cursor-default")}
       >

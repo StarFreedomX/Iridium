@@ -41,6 +41,7 @@ import { ToastList, toasts } from "./toast";
 import { buildTree, flat, guestTree, FOLD_STEP, scratchKeys } from "./tree";
 import { usePlaces } from "./reorder";
 import { SESSION_DROP } from "./chat/refs";
+import { welcomeDue } from "./welcomedue";
 import { reloadAgain } from "./upgrade";
 import { cn, IconKey, IrMark, kept, keep, params, PHONE, useEver, useMedia, useMinute, DialogPortal, MenuPortal } from "./ui";
 import { loadTermWindow, termsQ, useShownTerm } from "./tty/open";
@@ -92,6 +93,17 @@ const UsagePage = part(() => import("./usage").then((m) => m.UsagePage));
 const PaneSplash = lazy(() => import("./splash/splash").then((m) => ({ default: m.PaneSplash })));
 // The ⋯ menu's Game, over the pane (game/overlay.tsx): loaded as it is first opened.
 const GameLayer = lazy(() => import("./game/overlay"));
+// The welcome (welcome.tsx): a login just made on this device, over the whole window, its code
+// fetched only then.
+const Welcome = lazy(() => import("./welcome"));
+function WelcomeMount() {
+  const [on, setOn] = useState(welcomeDue);
+  return on && (
+    <Suspense fallback={<div className="fixed inset-0 z-[60] bg-paper" />}>
+      <Welcome gone={() => setOn(false)} />
+    </Suspense>
+  );
+}
 function GameMount() {
   return useGameOpen() && (
     <Suspense fallback={null}>
@@ -468,6 +480,7 @@ export function App() {
         </Suspense>
       </FileBrowserHandle.Provider>
       <GameMount />
+      <WelcomeMount />
       <TermMount />
       <Suspense fallback={null}>
         <RecordWindow />
