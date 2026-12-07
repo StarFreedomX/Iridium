@@ -377,7 +377,7 @@ func publicApps(in api.Apps) api.Apps {
 			continue
 		}
 		out.Logins = append(out.Logins, api.Login{App: l.App, ID: l.ID, Name: l.Name, Avatar: l.Avatar, Online: l.Online, Connections: l.Connections,
-			LastSeenAt: l.LastSeenAt, ApprovedAt: l.ApprovedAt, Device: l.Device})
+			LastSeenAt: l.LastSeenAt, ApprovedAt: l.ApprovedAt, Device: l.Device, Owner: l.Owner})
 	}
 	return out
 }
