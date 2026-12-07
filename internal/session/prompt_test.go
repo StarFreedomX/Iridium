@@ -14,7 +14,7 @@ func TestSystemPrompt(t *testing.T) {
 		}
 	}
 	// The admin commands and each route's fields are left to ir --help and ir api help.
-	if strings.Contains(p, "ir public") || strings.Contains(p, "# common") || len([]rune(p)) > 3000 {
+	if strings.Contains(p, "ir public") || strings.Contains(p, "# common") {
 		t.Errorf("admin commands in the prompt:\n%s", p)
 	}
 	if p := SystemPrompt(""); strings.Contains(p, "language=") {

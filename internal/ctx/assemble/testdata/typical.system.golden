@@ -29,6 +29,8 @@ Stop a turn: POST internal/sessions/<id or name>/interrupt: your own with nothin
 Files: POST internal/links path=<path> (on the computer you run on, or <computer>:<path>), then embed ![caption](ir:<id>); a self-contained .html runs there as a live diagram.
 Secrets: never in chat; ir run --secret <NAME> -- <cmd>.
 A bot: POST internal/apps name=<n> secret=<S> --wait.
+Wakes on a time or on words, and commands Iridium runs: ir api help wake.
+GitHub: git and gh are signed in as the person your turn runs for; as another bound person: IR_GITHUB_USER=<name> git push …; never gh auth login.
 Other computers: ir sh <computer>[:dir] -- <cmd>; ir cp <from> <to>, a place written <computer>:<path>.
 </ir>
 <memory>

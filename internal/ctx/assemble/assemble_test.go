@@ -113,8 +113,7 @@ func TestRecord(t *testing.T) {
 	}
 }
 
-// The system prompt: its sections as they are; its memory at most MemoryMax characters, the
-// oldest given way to first, counted as more; the rest at most SystemMax.
+// The system prompt: its sections as they are, whole; more memories than given counted as more.
 func TestSystem(t *testing.T) {
 	t.Parallel()
 	s := typicalSelf
@@ -132,30 +131,20 @@ func TestSystem(t *testing.T) {
 	if txt := System(bare).String(); strings.Contains(txt, "<ir>") || strings.Contains(txt, "ir api") {
 		t.Fatal(txt)
 	}
-	// Many memories: the newest kept, the rest as more.
+	// Many memories: all given, those past them counted as more.
 	s.Memory = nil
 	for i := 0; i < 10; i++ {
 		s.Memory = append(s.Memory, Memory{At: 1764000000000, Text: fmt.Sprintf("memory %d %s", i, strings.Repeat("x", 150))})
 	}
 	s.More, s.Persona = 2, "I review Go code."
-	in := System(s)
-	txt := in.String()
-	mem := 0
-	for _, x := range in.Record().Parts[0].Sections {
-		if x.Name == "memory" {
-			mem = x.Chars
-		}
-	}
-	if n := Chars(txt); mem > MemoryMax || n-mem > SystemMax {
-		t.Fatalf("%d characters, memory %d", n, mem)
-	}
-	if !strings.Contains(txt, "memory 0 ") || strings.Contains(txt, "memory 9 ") || !strings.Contains(txt, "more: ir api GET internal/self") || !strings.Contains(txt, "<role>\nI review Go code.\n</role>") {
+	txt := System(s).String()
+	if !strings.Contains(txt, "memory 0 ") || !strings.Contains(txt, "memory 9 ") || !strings.Contains(txt, "more: ir api GET internal/self") || !strings.Contains(txt, "<role>\nI review Go code.\n</role>") {
 		t.Fatal(txt)
 	}
-	// A role's words past all of it: cut.
+	// A role's words, however long: whole.
 	s.Memory, s.Persona = nil, strings.Repeat("r", 5000)
-	if n := Chars(System(s).String()); n > SystemMax {
-		t.Fatalf("persona: %d characters", n)
+	if !strings.Contains(System(s).String(), s.Persona) {
+		t.Fatal("persona cut")
 	}
 }
 

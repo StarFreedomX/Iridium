@@ -36,13 +36,13 @@ kumo 2026-12-06 批准，0.2.112 起实现。
 | Ir 的话 | `<iridium>` | 属于这个人的：`<changed>`（改名、改角色模型模式记忆、版本更新）、`<todo>`（起名字）、事件（存了凭据、它开的 agent 没说话、纯文本 @、频道里撞了名、额度恢复、重启后接着做、auto 拦下一步时可请人确认（每回合一次，插进当前回合，不在跑时随下一份输入）） | 这个会话 |
 | 频道的话 | `<channel id name named-by ir>` | 属于这个频道的：`<members>`、`<todo>`（起标题）、`<more>`、消息 | 一个频道 |
 
-系统提示（除记忆外上限 3000 字，记忆另有 1000 字，`assemble.SystemMax`、`MemoryMax`；kumo，2026-12-07 定稿）：
+系统提示（不设字数上限，只统计各段字数，`assemble.Record`；记忆按条数给最新 10 条；kumo，2026-12-07 定稿）：
 
 ```
 <self id="agent:2a13937e-…" name="Mio" ir="Kumo" os="Linux" driver-workspace="/home/iridium/kumo/Iridium" language="Chinese"/>
 <glossary>work channel（唤醒时给出；默认发到这里；同一回合发到别的频道用 message.create）/ driver workspace / #123</glossary>
 <rules>只在自己是成员的频道说话，看得到的都能加入；<at name="…"/> 提醒人或唤醒 agent；只回答该你回答的；调用工具前一句话说要做什么</rules>
-<ir>ir api 的写法；全部路由的名字（字段看 ir api help <路由>）；记忆（recall、remember）；停回合；文件、凭据、Bot、别的电脑</ir>
+<ir>ir api 的写法；全部路由的名字（字段看 ir api help <路由>）；记忆（recall、remember）；停回合；文件、凭据、Bot；唤醒和命令只指到 ir api help wake；GitHub；别的电脑</ir>
 <role>…</role> <memory>…</memory>
 ```
 

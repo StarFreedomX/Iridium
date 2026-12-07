@@ -7,15 +7,6 @@ import (
 	"github.com/kumoSleeping/iridium/internal/prompts"
 )
 
-// SystemMax is the most characters a system prompt has without its memory (docs/inputs.md):
-// past it, the role's words are cut. MemoryMax is the memory's own room: past it, the oldest
-// memories give way (told as more). Apart since 2026-12-07 (kumo: remember is a tool; at most a
-// note had room left under 3000 with the rest).
-const (
-	SystemMax = 3000
-	MemoryMax = 1000
-)
-
 // Self is what a hosted agent's system prompt is made of (docs/inputs.md "三种话"): who it is,
 // where its driver runs, what it has, its role's words and what it chose to remember.
 type Self struct {
@@ -97,29 +88,9 @@ func (s Self) Section(name string) string {
 	return prompts.Must(name, s.view())
 }
 
-// System is the system prompt of s, made at each start of its agent's process: its memory at
-// most MemoryMax characters, the oldest left out first (told as more); the rest at most
-// SystemMax, the role's words cut.
+// System is the system prompt of s, made at each start of its agent's process, whole: no limit
+// on its length, only its sections' sizes counted (Record; kumo, 2026-12-07).
 func System(s Self) Injection {
-	for len(s.Memory) > 0 && Chars(s.Section("memory")) > MemoryMax {
-		s.Memory = s.Memory[:len(s.Memory)-1]
-		s.More++
-	}
-	for {
-		in := systemOf(s)
-		n := Chars(in.String()) - Chars(s.Section("memory"))
-		if n <= SystemMax || s.Persona == "" {
-			return in
-		}
-		r := []rune(s.Persona)
-		s.Persona = string(r[:max(0, len(r)-(n-SystemMax)-1)]) + "…"
-		if len(r) <= 1 {
-			s.Persona = ""
-		}
-	}
-}
-
-func systemOf(s Self) Injection {
 	p := Part{Kind: KindSystem}
 	for _, name := range SystemSections {
 		p.Sections = append(p.Sections, Section{Name: name, Text: s.Section(name)})

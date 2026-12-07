@@ -48,14 +48,5 @@ func TestTypicalGolden(t *testing.T) {
 	next := Of(IridiumPart(Iridium{}), ChannelPart(Channel{ID: "88baf9d5-0000-4000-8000-000000000002", Pull: true,
 		Msgs: []Msg{{Seq: 7, Author: "kumo", Body: `<at name="Opus 5.5"/> and the lint?`}}}))
 	golden(t, "typical.next", next.String())
-	// SystemMax is without its memory, which has MemoryMax of its own (docs/inputs.md).
-	bare := typicalSelf
-	bare.Memory = nil
-	if n := Chars(System(bare).String()); n > SystemMax {
-		t.Errorf("the system prompt without its memory: %d characters", n)
-	}
-	if n := Chars(System(typicalSelf).String()); n > SystemMax+MemoryMax {
-		t.Errorf("the system prompt: %d characters", n)
-	}
 	t.Logf("system %d, first %d, next %d characters", Chars(System(typicalSelf).String()), Chars(first.String()), Chars(next.String()))
 }
