@@ -17,7 +17,7 @@ import { Markdown } from "./chat/markdown";
 import { MsgRow, Run, YouBubble } from "./chat/said";
 import { chatLogoSize, useChatFace } from "./chat/size";
 import { errText } from "./toast";
-import { Logo, PeerFace, PHONE, titleOf, useMedia } from "./ui";
+import { Logo, PeerFace, PHONE, useMedia } from "./ui";
 import { pageAhead, sharedPageQ, sharedQ } from "./sharedq";
 
 export { pageAhead, sharedAhead } from "./sharedq";
@@ -28,8 +28,9 @@ export function useShared(app: string | undefined): Shared | undefined {
   return app ? all?.find((x) => x.app === app) : undefined;
 }
 
-/** The channels of a shared folder group, by name. */
-export const inGroup = (sh: Shared, group: number): Session[] => sh.sessions.filter((s) => s.workspace === group).sort((a, b) => titleOf(a).localeCompare(titleOf(b)));
+/** The channels of a shared folder group as the sidebar lists them: the latest first (kumo,
+ *  2026-12-07: by name, old ones of weeks ago came first). */
+export const inGroup = (sh: Shared, group: number): Session[] => sh.sessions.filter((s) => s.workspace === group).sort((a, b) => b.updatedAt - a.updatedAt);
 
 /** How long a press waits for a page still coming before the window opens without it. */
 const WAIT = 1_000;

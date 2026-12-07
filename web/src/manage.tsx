@@ -11,7 +11,8 @@
 // a line that makes one. Changed is saved at once.
 import { Dialog } from "@base-ui/react/dialog";
 import { useQueryClient } from "@tanstack/react-query";
-import { ChevronLeft, FolderOpen, Hash, Link2, PencilLine, Plus, RefreshCw, Server, Trash2, Share2 } from "lucide-react";
+import { ChevronLeft, FolderOpen, Hash, Link2, PencilLine, Plus, RefreshCw, Server, Trash2, Share2, Ellipsis } from "lucide-react";
+import { FOLD_STEP, foldMore } from "./tree";
 import { createContext, useContext, useEffect, useLayoutEffect, useState, type ReactNode } from "react";
 import { useWindowBack } from "./file-window";
 import { api } from "./api/client";
@@ -1190,14 +1191,30 @@ export function LinkDetail({ l, peer, theirs }: { l: ServerLink; peer?: App; the
 function SharedFrom({ app, peer, face }: { app?: string; peer: string; face?: string }) {
   const sh = useShared(app);
   const reading = useReading();
+  // How many more each group shows, opened by hand (FOLD_STEP a press).
+  const [more, setMore] = useState<Record<number, number>>({});
   if (!sh || !app) return null;
   return (
     <>
       {sh.groups.map((g) => {
         const rows = inGroup(sh, g.id);
+        // As a folder of the sidebar: the latest few, the rest under "还有 N 个" (foldMore).
+        const f = foldMore(rows, () => false, more[g.id] ?? 0);
         return (
           <Block key={g.id} title={g.name}>
-            {rows.length ? rows.map((s) => <SharedRow key={s.id} app={app} s={s} open={() => reading.open({ app, peer, face, id: s.id, name: titleOf(s) })} />) : <p className="m-0 flex h-9 items-center px-2 text-sm text-ink-3">{t("shared.none")}</p>}
+            {rows.length ? f.shown.map((s) => <SharedRow key={s.id} app={app} s={s} open={() => reading.open({ app, peer, face, id: s.id, name: titleOf(s) })} />) : <p className="m-0 flex h-9 items-center px-2 text-sm text-ink-3">{t("shared.none")}</p>}
+            {(f.rest > 0 || f.less) && (
+              <ItemRow
+                id={`shared/${app}/${g.id}/more`}
+                face={
+                  <Disc>
+                    <Ellipsis size={16} className="text-ink-3" />
+                  </Disc>
+                }
+                name={<span className="text-ink-3">{f.rest ? t("nav.more", { n: f.rest }) : t("nav.less")}</span>}
+                onClick={() => setMore({ ...more, [g.id]: f.rest ? (more[g.id] ?? 0) + FOLD_STEP : 0 })}
+              />
+            )}
           </Block>
         );
       })}
