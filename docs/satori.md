@@ -72,6 +72,8 @@
 
 `message.create` 多收一个 `_data`：`{attachments?, caller?, id?, text?, paths?}`（上传好的引用、代替 `content` 的纯文字、主机上的文件；引用哪条写在内容里：`<quote id="编号"/>`；`id` 是发送方自己定的消息 ID，小写 UUID，同一个 `id` 再发不会写第二遍，回答它当时的结果，丢了回答可以放心重发，网页每条都带），回答的 Message 也带 `_data`，是发送的结果（`api.SendReply`：`input`、`queued`、`seq` 频道里的编号、`said` 说进了多 agent 或无 agent 的频道、`unseen` agent 用 `ir` 发话时它没读过的消息、`session`、`to` 命令交给的 agent 会话、`command`、`desktop`）。回合在跑时发的一律插进这一回合（`_data.steer` 2026-11-19 去掉，带了也不看）；`queued` 只在发的是命令或 agent 在等额度时为真。
 
+`message.create` 的 `_data.members`（kumo，2026-12-07，空频道的角色卡）：形状同 `channel.create` 的 `ChannelSetup`，只收 `agents`（带 `people`、`nick`、`on` 400，改人用 `PUT …/people`）。先把这些 agent 一个个加进频道，同 `POST …/members`：各发一次 `guild-member-added`、写一行“@X 加入了频道”，起不来的写“X 未加入：原因”；都加完了再说这句话，按各自的唤醒叫起。没给 `on` 的同添加面板：频道里原来没有 agent 时，第一个请来的听请它的人说话（同建频道的第一个）；其余只听 @，这句话前面点到它们。同一个 `_data.id` 再发不会再加。只邀请不说话照旧走 `POST …/members`。没有 `guild.member.add` 这类方法：Satori 标准里没有，扩展只放在 `_data`。
+
 ## WebSocket `/v1/events`
 
 另有两个 Iridium 自己的信令（不是 EVENT，不存、没有 `sn`）：客户端发 `op 6` WATCH `{keys}`（或在 IDENTIFY 里带 `_watch`），说要哪些携带状态（会话列表、某个会话的整份状态、上下文…，键同 `docs/api.md`“事件流”）；服务端用 `op 7` STATE `{type: "state"|"draft", data}` 推这些状态和草稿。每次 WATCH 取代上一次。只给网页和主机的连接。
@@ -127,7 +129,7 @@
 
 - 资源不存在回 422 而不是 404（`/v1/internal` 也一样）。
 - 按钮反过来：`interaction/button` 是登录按了 Iridium 发的按钮之后发出的；按下本身走 `/v1/internal/button`。
-- 没有 `guild-added`、`guild-updated`、`guild-removed` 事件；有 `guild-member-added`、`guild-member-removed`（kumo，2026-12-02）：应用的登录进出一个频道的人（写了它或它的应用，`*` 全体成员不算）时发给它，`guild` 是频道所在的组，`channel` 是那个频道，`user`、`member.user` 是这个登录。`channel.update` 只改名字、位置和 Iridium 自己的（`_data`），`channel.delete` 是归档（不删记录）；文件夹（分类频道）由会话所在的目录生出，不能建也不能删。没有 `guild.update`：组的改名、顺序、拆开是 `PATCH /v1/internal/guilds/{id}`。
+- 没有 `guild-added`、`guild-updated`、`guild-removed` 事件；有 `guild-member-added`、`guild-member-removed`。agent 进频道（邀请、`channel.create`、`message.create` 的 `_data.members`、找回）时发 `guild-member-added` 给看得见这个频道的所有连接（kumo，2026-12-07），`user`、`member.user` 是 `agent:<会话>`，`member.nick` 是它在这个频道里的名字，先于它进来后的任何消息；agent 离开暂不发。应用的登录（kumo，2026-12-02）：应用的登录进出一个频道的人（写了它或它的应用，`*` 全体成员不算）时发给它，`guild` 是频道所在的组，`channel` 是那个频道，`user`、`member.user` 是这个登录。`channel.update` 只改名字、位置和 Iridium 自己的（`_data`），`channel.delete` 是归档（不删记录）；文件夹（分类频道）由会话所在的目录生出，不能建也不能删。没有 `guild.update`：组的改名、顺序、拆开是 `PATCH /v1/internal/guilds/{id}`。
 - 没有 META 信令、webhook、`proxy_urls`。
 - 自定义 op：6 WATCH、7 STATE（见上），只给网页和主机的连接。
 - 发起登录不叫 `referrer`，放在 `_data.origin`，目前是应用 ID。服务端已按回合记下发起的登录（agent 的 `ir` 按它算），事件里还没带出来。

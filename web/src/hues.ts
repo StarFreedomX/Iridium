@@ -167,6 +167,13 @@ export function spread(want: { id: string; hue: number | null }[]): Map<string, 
 /** The logins' colours (id → its avatar's address, if it has one): at first from what is kept, and
  *  again as each avatar's colour is read. */
 export function useHues(who: [id: string, avatar: string | undefined][]): Map<string, string> {
+  const hues = useHueNumbers(who);
+  return useMemo(() => new Map([...hues].map(([id, h]) => [id, hueColor(h)])), [hues]);
+}
+
+/** useHues's hues themselves (OKLCH degrees), for one that draws its own shades of them (a role's
+ *  card, chat/channel/hand.tsx). */
+export function useHueNumbers(who: [id: string, avatar: string | undefined][]): Map<string, number> {
   const key = who.map(([id, a]) => `${id}\u0001${a ?? ""}`).join("\u0000");
   const [, setRead] = useState(0);
   useEffect(() => {
@@ -178,8 +185,5 @@ export function useHues(who: [id: string, avatar: string | undefined][]): Map<st
   }, [key]);
   const k = known();
   const sig = who.map(([, a]) => (a && k.has(a) ? String(k.get(a)) : "?")).join(",");
-  return useMemo(() => {
-    const hues = spread(who.map(([id, a]) => ({ id, hue: a ? (k.get(a) ?? null) : null })));
-    return new Map([...hues].map(([id, h]) => [id, hueColor(h)]));
-  }, [key, sig]);
+  return useMemo(() => spread(who.map(([id, a]) => ({ id, hue: a ? (k.get(a) ?? null) : null }))), [key, sig]);
 }

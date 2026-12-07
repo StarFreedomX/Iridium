@@ -324,6 +324,7 @@ agent 在频道里（`docs/channels.md`）。`{id}` 是频道的 ID；给会话�
 - 发消息的回答多一个 `seq`：这条消息在频道里的编号。几个 agent 的频道里还有 `said: true`（没有可等的输入）；agent 用 `ir` 发的带 `unseen`（它没读过的消息，文字）。落后太多回 409 `behind`。
 - `ChannelMembers.joined`：调用者在不在群里；`me`：调用者作为成员的写法。不在群里的只能读，写的接口回 403。
 - `channel.create` 的 `_data.members`：`ChannelSetup {agents, people, nick, on}`，建的同时配好成员。
+- `message.create` 的 `_data.members`：同一个 `ChannelSetup`，只收 `agents`：先加这些 agent（同 `POST …/members`），再说这句话（`docs/satori.md`）。
 
 ## 公开链接
 
@@ -500,6 +501,8 @@ agent 调 `ir invite`、`ir secret set` 时秘密不进它的对话：变成一�
 `ir public off`：停掉并删掉单元，清 `public.origin`，删隧道和它的文件（登录凭证留着，下次不用再登录）。DNS 记录 `cloudflared` 删不了，提示去控制台删。
 
 ## 更新
+
+`GET /v1/internal/changelog` → `Release[] {version, zh, en}`（新的在前，每条 `{kind, text}`，`kind` 是 `added`/`changed`/`fixed`/`removed`）：编进二进制的更新日志（`docs/changelog.md`）。
 
 | 请求 | 正文 → 回答 | 说明 |
 |---|---|---|

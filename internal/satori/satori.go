@@ -74,6 +74,11 @@ type SendOpts struct {
 	ID string `json:"id,omitempty"`
 	// Quote: the message it answers, from its <quote id="…"/> (api.Send's).
 	Quote int64 `json:"-"`
+	// Members: who to bring into the channel before the words are said there (kumo, 2026-12-07:
+	// the empty channel's cards, invited with the words sent): channel.create's own _data.members,
+	// its agents each joining as POST …/members has them, each told as guild-member-added; then
+	// the words, calling them.
+	Members *api.ChannelSetup `json:"members,omitempty"`
 }
 
 // Resolver is a Backend that takes a session's id as a caller may write it: whole or the start

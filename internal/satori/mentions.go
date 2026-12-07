@@ -233,3 +233,23 @@ func (s *Service) PeopleChanged(ch string, before, after []string) {
 		}
 	}
 }
+
+// AgentJoined tells whoever sees channel ch that session's agent became one of its members:
+// guild-member-added, as PeopleChanged tells a login (docs/satori.md "和规范不一样的地方"), the
+// user the agent ("agent:<session>"), the member's nick its name there. Told as it joins, before
+// anything it is called by is said: a client that knows no _data sees who came in by the standard
+// event (kumo, 2026-12-07).
+func (s *Service) AgentJoined(ch, session string) {
+	ss := s.channelSession(ch)
+	u := s.agentOf(session)
+	m := &GuildMember{User: u}
+	if s.log != nil {
+		ms, _ := s.log.Members(ch)
+		for _, x := range ms {
+			if x.Session == session && x.Called() != "" {
+				m.Nick = x.Called()
+			}
+		}
+	}
+	s.emit(ss, Event{Type: "guild-member-added", User: u, Member: m}, nil, "")
+}

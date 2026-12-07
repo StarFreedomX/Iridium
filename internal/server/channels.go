@@ -338,14 +338,13 @@ func (s *Server) memberAdd(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 60*time.Second)
 	defer cancel()
-	id, err := s.addAgent(ctx, c, ch, st, req)
+	id, seq, err := s.inviteAgent(ctx, c, ch, st, req)
 	if err != nil {
 		s.memberFault(w, err)
 		return
 	}
-	if m, ok := s.memberRow(ch, store.AgentMember(id)); ok {
+	if seq >= 0 {
 		shown := s.ch.ShownIn(ch, id)
-		seq := s.tellMembers(c, ch, fmt.Sprintf("@%s 加入了频道", shown), channel.Event{Type: "join", Member: m.Member, Nick: shown, Name: s.agentName(id)})
 		switch {
 		case strings.TrimSpace(req.Text) != "":
 			// Invited with words (an agent bringing one in to work with: kumo, 2026-11-16): said
@@ -368,6 +367,22 @@ func (s *Server) memberAdd(w http.ResponseWriter, r *http.Request) {
 	}
 	s.membersChanged()
 	reply(w, http.StatusOK, out)
+}
+
+// inviteAgent puts an agent in channel ch as addAgent does, and says so there: a line of Iridium's,
+// who brought it in (the join event; the page draws "kumo 邀请 X 加入"). seq: that line's
+// number; -1, it is not to be found among the members.
+func (s *Server) inviteAgent(ctx context.Context, c caller, ch string, st *api.SessionState, req api.NewMember) (id string, seq int64, err error) {
+	id, err = s.addAgent(ctx, c, ch, st, req)
+	if err != nil {
+		return "", 0, err
+	}
+	m, ok := s.memberRow(ch, store.AgentMember(id))
+	if !ok {
+		return id, -1, nil
+	}
+	shown := s.ch.ShownIn(ch, id)
+	return id, s.tellMembers(c, ch, fmt.Sprintf("@%s 加入了频道", shown), channel.Event{Type: "join", Member: m.Member, Nick: shown, Name: s.agentName(id)}), nil
 }
 
 // addAgent puts an agent in channel ch (st: the channel's state) as c: session req.Session,
@@ -459,6 +474,7 @@ func (s *Server) addAgent(ctx context.Context, c caller, ch string, st *api.Sess
 	}
 	s.logf("server: channel %s: %s joined as @%s (%s)", ch, id, s.ch.ShownIn(ch, id), m.Triggers)
 	s.m.Refresh([]string{ch, id})
+	s.sat.AgentJoined(ch, id)
 	return id, nil
 }
 
@@ -764,16 +780,21 @@ func (s *Server) setUp(ctx context.Context, c caller, id string, setup api.Chann
 func (s *Server) addOthers(ctx context.Context, c caller, id string, st *api.SessionState, agents []api.NewMember) error {
 	for _, a := range agents {
 		if _, err := s.addAgent(ctx, c, id, st, a); err != nil {
-			s.logf("server: channel %s: adding %s: %v", id, a.Agent, err)
-			who := cmp.Or(a.Nick, string(a.Agent), a.Role, a.Session)
-			if a.Machine != "" {
-				info, _ := s.gate().Endpoint(a.Machine)
-				who += "（" + cmp.Or(info.Name, a.Machine) + "）"
-			}
-			s.sat.Note(id, fmt.Sprintf("%s 未加入：%s", who, s.MaskText(err.Error())), c.ID(), nil)
+			s.notIn(c, id, a, err)
 		}
 	}
 	return nil
+}
+
+// notIn says in channel id that agent a, asked for by c, could not be brought in, and why.
+func (s *Server) notIn(c caller, id string, a api.NewMember, err error) {
+	s.logf("server: channel %s: adding %s: %v", id, a.Agent, err)
+	who := cmp.Or(a.Nick, string(a.Agent), a.Role, a.Session)
+	if a.Machine != "" {
+		info, _ := s.gate().Endpoint(a.Machine)
+		who += "（" + cmp.Or(info.Name, a.Machine) + "）"
+	}
+	s.sat.Note(id, fmt.Sprintf("%s 未加入：%s", who, s.MaskText(err.Error())), c.ID(), nil)
 }
 
 // choicesTried is how many sessions of a kind are asked for their models, the latest first.

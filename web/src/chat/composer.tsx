@@ -12,6 +12,7 @@
 // granted. Shift+Tab cycles the approval mode; Esc stops the turn. The draft is kept on
 // this device; files pasted, dropped or attached go up in chunks while you type, a picture in its
 // own shape under a veil drawn back as it goes; nothing is sent till all are up.
+import { inviteOnly, sentWith, takePicks, usePicks } from "./channel/hand";
 import { ArrowUp, Box, Brain, ChartPie, Circle, CircleCheck, Eraser, FileCode2, FileText, FoldVertical, Gauge, LoaderCircle, Paperclip, PencilLine, RotateCw, ShieldCheck, X, type LucideIcon } from "lucide-react";
 import { QUOTE_LINE, QuoteLine } from "./said";
 import { useQuery } from "../api/query";
@@ -457,7 +458,9 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer({ s,
   const [notSecret, setNotSecret] = useState<ReadonlySet<string>>(new Set());
   const secretish = shown || atOpen || !full ? null : findSecretish(text, notSecret);
   const uploading = atts.some((a) => !a.ref && !a.error);
-  const empty = !text.trim() && !atts.length;
+  // The empty channel's cards picked (channel/hand.tsx): sent with the words, or alone.
+  const hand = usePicks(s.id);
+  const empty = !text.trim() && !atts.length && !hand.length;
   // $ and a command line: a non-guest's (docs/api.md "身份").
   const shellable = useShellable(s) && full;
 
@@ -511,6 +514,8 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer({ s,
     }
     const typed = text.trim();
     if (hasSolo && !atts.length && own(typed)) return;
+    // Cards picked and nothing said: each invited, no message (hand.tsx).
+    if (!typed && !atts.length) return void inviteOnly(s.id, takePicks(s.id));
     // The words as they are, the links in them what the agent reads; a forward pasted in them
     // (fwdclip.ts) its messages, read from the server now, as the merged forward 转发 sends.
     let words = typed;
@@ -531,7 +536,8 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer({ s,
     // A picture's size goes with it: its bubble keeps its place before it is drawn.
     const files = atts.map((a) => ({ ref: a.ref!, name: a.file.name, type: a.file.type, size: a.file.size, url: a.url, ...(a.w && a.h ? { w: a.w, h: a.h } : {}) }));
     // Its id chosen here: the transcript's block is found by it as it comes, whenever the answer does.
-    const sent: Sent = { key: crypto.randomUUID(), made: Date.now(), text: words, ...(content ? { content } : {}), files, from: 0, input: crypto.randomUUID(), ...(quote ? { quote: quote.n } : {}) };
+    const cards = takePicks(s.id);
+    const sent: Sent = { key: crypto.randomUUID(), made: Date.now(), text: words, ...(content ? { content } : {}), files, from: 0, input: crypto.randomUUID(), ...(quote ? { quote: quote.n } : {}), ...(cards.length ? { members: cards.map((c) => c.body) } : {}) };
     for (const a of atts) other(a);
     // The rows over the box (the answered, the attachments) shut at once as it goes, with the
     // bubble's coming: one move of the conversation, not the bubble's up and theirs down after.
@@ -544,7 +550,9 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer({ s,
     // quota stays your bubble, a clock by it (chats.ts waiting).
     onSent(sent);
     try {
-      const r = await api.send(s.id, words, files.map((f) => f.ref), sent.input, sent.quote, content);
+      const going = api.send(s.id, words, files.map((f) => f.ref), sent.input, sent.quote, content, sent.members);
+      sentWith(s.id, cards, going);
+      const r = await going;
       sent.input = r.input || sent.input;
       sent.queued = r.queued;
       // A command the agent runs itself (Codex's /compact) never comes in the transcript: the

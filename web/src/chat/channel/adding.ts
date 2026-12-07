@@ -33,6 +33,9 @@ export const listKept = (id: string) => still.has(id);
 // there from its first draw, the empty pane's own going on in it: splash/).
 const made = new Set<string>();
 export const justMade = (id: string) => made.has(id);
+/** Channel id made in this page with no agent: its hand of cards shows from its first draw
+ *  (hand.tsx), the + not opened by itself over it (kumo, 2026-12-07). */
+export const madeHere = (id: string) => void made.add(id);
 
 // The phone's ⋯ 添加 Agent (kumo, 2026-11-26): the panel the computer's + opens, at the bar's right.
 const pressed = new Set<(id: string) => void>();

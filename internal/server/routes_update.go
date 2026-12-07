@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/kumoSleeping/iridium/changelog"
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/update"
 	"github.com/kumoSleeping/iridium/internal/version"
@@ -14,6 +15,15 @@ import (
 // updateRoutes are the update's (docs/api.md "更新"): the state, looking now, installing.
 func (s *Server) updateRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /v1/internal/update", func(w http.ResponseWriter, r *http.Request) { reply(w, http.StatusOK, s.updateState()) })
+	// What each release changed, as built in (changelog/; docs/changelog.md): the home page's 更新日志.
+	mux.HandleFunc("GET /v1/internal/changelog", func(w http.ResponseWriter, r *http.Request) {
+		all, err := changelog.All()
+		if err != nil {
+			s.fault(w, err)
+			return
+		}
+		reply(w, http.StatusOK, all)
+	})
 	mux.HandleFunc("POST /v1/internal/update/check", s.admin(func(w http.ResponseWriter, r *http.Request) {
 		if s.Updater == nil {
 			fail(w, http.StatusConflict, "no updater")
