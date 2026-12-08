@@ -1,29 +1,21 @@
 // Roles (docs/channels.md "角色"; kumo, 2026-11-16): a card (name, persona, face, its colour) kept
 // with an agent, a model, an effort, dsh's mode and a start key (UltraCode; kumo, 2026-12-08), to
-// start sessions as; each start may
-// pick another. What every place that shows them shares: the list,
-// one's face, its line ("DeepSeek · Flash · 高"), its card, the menu that picks the model and the
-// effort for one start, and what a start as one sends. Shown on the
-// "+" (create.tsx), first in a channel's 邀请 (chat/channel/invite.tsx), the empty channel's hand
-// (chat/channel/hand.tsx), kept on their own page (roleboard.tsx).
+// start sessions as; each start may pick another. What every place that shows them shares: the
+// list, one's face, its line ("DeepSeek · Flash · 高"), its card, and what a start as one sends.
+// Shown on the "+" (create.tsx), first in a channel's 邀请 (chat/channel/invite.tsx), the empty
+// channel's hand (chat/channel/hand.tsx), kept on their own page (roleboard.tsx).
 import { keepPreviousData } from "@tanstack/react-query";
 import { useQuery } from "./api/query";
-import { LoaderCircle } from "lucide-react";
-import { Suspense, useState } from "react";
-import { lazyAhead } from "./prefetch";
+import { useState } from "react";
 import { api, missing, queryClient } from "./api/client";
 import type { AgentInfo, Me, Model, Role } from "./api/types.gen";
-import { choicesQ, draftDefault, HERE, type At } from "./chat/choices";
+import { choicesQ, HERE, type At } from "./chat/choices";
 import { t } from "./i18n";
 import { zh, type Key } from "./i18n/zh";
 import { getCarried, useCarried } from "./store";
 import { agentsQ, keptQuery, manages, useManages } from "./data";
 import { hostPersonasQ } from "./persona";
 import { agentName, cn, Logo } from "./ui";
-
-/** The model and effort menu an agent not yet started has (the invite menu's): fetched when a
- *  role's menu first opens, so the first screen does not carry it. */
-export const DraftModels = lazyAhead(() => import("./chat/channel/pick").then((m) => m.DraftModels));
 
 /** The roles, in their order; none on a daemon that has no such route. Asked again as any role
  *  changes: the carried "roles", a count (internal/server rolesChanged). */
@@ -63,9 +55,9 @@ export function rolesBoardAhead() {
   );
 }
 
-/** What a start as a role takes for that one session: its model, preset and the key it starts
- *  with pressed (attach: a button's id) ("" or none: the role's), its effort ("" or none: the
- *  agent's own). */
+/** What a start as a role takes for that one session: its model ("" or none: the role's), preset
+ *  and the key it starts with pressed (attach: a button's id) (none: the role's; "": the agent's
+ *  own, no key), its effort ("" or none: the role's while its model is kept). */
 export type RolePick = { model?: string; effort?: string; preset?: string; attach?: string };
 
 /** A role as it would start: the role, and the effort of that start. */
@@ -73,7 +65,7 @@ export type RoleNow = Role & { effort?: string };
 
 /** The role as it would start with pick: its own effort while its model is kept (the server's
  *  asRole), another model's the agent's own. */
-export const picked = (role: Role, pick: RolePick = {}): RoleNow => ({ ...role, model: pick.model || role.model, effort: pick.effort || (!pick.model || pick.model === role.model ? role.effort : undefined) || undefined, preset: pick.preset || role.preset, attach: pick.attach || role.attach });
+export const picked = (role: Role, pick: RolePick = {}): RoleNow => ({ ...role, model: pick.model || role.model, effort: pick.effort || (!pick.model || pick.model === role.model ? role.effort : undefined) || undefined, preset: pick.preset ?? role.preset, attach: pick.attach ?? role.attach });
 
 /** The entry of models the role's model is: by its value, else the id it resolves to. */
 const modelOf = (role: Role, models?: Model[]) => (role.model ? (models?.find((m) => m.value === role.model) ?? models?.find((m) => m.resolved === role.model)) : undefined);
@@ -89,17 +81,22 @@ export const effortName = (level: string, m?: Model) => (`effort.${level}` in zh
  *  what is not set is left out. agent false: its agent is shown beside it (its logo), not named. */
 export const roleLine = (role: RoleNow, models?: Model[], agent = true) => [agent ? agentName(role.agent) : "", roleModel(role, models), role.effort ? effortName(role.effort, modelOf(role, models)) : ""].filter(Boolean).join(" · ");
 
+/** A start's model, effort, preset or key that is none of its role's (the server's api.NoneOfRole). */
+const NONE_OF_ROLE = "-";
+
 /** What a start as a role sends: the role, and what pick changes of it. */
 export type RoleAs = { role?: string; model?: string; effort?: string; preset?: string; attach?: string };
 
 /** What starting as role sends, in a new session (NewSession) or an invite (NewMember): the
- *  role, and only what pick changes of it. */
+ *  role, and only what pick changes of it; a preset or key of the role's let go of, "-" (none of
+ *  the role's: api.NoneOfRole). */
 export function roleStart(role: Role, pick: RolePick = {}): { role: string; model?: string; effort?: string; preset?: string; attach?: string } {
   const differs = (v: string | undefined, own: string | undefined) => (v && v !== (own ?? "") ? v : undefined);
+  const unless = (v: string | undefined, own: string | undefined) => (v === undefined || v === (own ?? "") ? undefined : v || NONE_OF_ROLE);
   const model = differs(pick.model, role.model);
   const effort = pick.effort || undefined;
-  const preset = differs(pick.preset, role.preset);
-  const attach = differs(pick.attach, role.attach);
+  const preset = unless(pick.preset, role.preset);
+  const attach = unless(pick.attach, role.attach);
   return { role: role.id, ...(model && { model }), ...(effort && { effort }), ...(preset && { preset }), ...(attach && { attach }) };
 }
 
@@ -126,18 +123,3 @@ export function RoleLine({ role, at, logo, className }: { role: RoleNow; at: At;
     </span>
   );
 }
-
-/** The model, effort and start key a start as role takes, in a menu's popup: the role's model ticked till
- *  changed, the agent's own effort till one is picked, as for any agent. A model picked or a
- *  level let go of is told (set), nothing is started. */
-export function RoleModels({ role, at, pick, set }: { role: Role; at: At; pick: RolePick; set: (p: RolePick) => void }) {
-  const asked = useQuery(choicesQ(role.agent, at)).data;
-  const now = picked(role, pick);
-  return (
-    <Suspense fallback={<LoaderCircle size={15} className="mx-auto my-2.5 animate-spin text-ink-4" />}>
-      {/* The agent's own default comes as "": named here, the role's model being another. */}
-      <DraftModels agent={role.agent} at={at} model={now.model ?? ""} effort={now.effort ?? ""} preset={now.preset} attach={now.attach ?? ""} set={(x) => set({ ...pick, ...x, ...(x.model === "" ? { model: draftDefault(asked).def?.value ?? "" } : {}) })} />
-    </Suspense>
-  );
-}
-

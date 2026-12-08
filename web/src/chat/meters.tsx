@@ -1000,13 +1000,13 @@ export function ModelList({ models, value, pickModel, levels, level, setEffort, 
 /** The effort under a model list (ModelList's foot), and a role's own line of it (roleboard.tsx):
  *  the model's own levels on the slider, drawn anew for another model; UltraCode a switch at the
  *  track's right, not a row of its own (the user, 2026-11-06). A model with one level or none:
- *  the key alone, by its name. bare: EffortSlider's. */
-export function EffortFoot({ levels, level, setEffort, featKey, featTag, name, bare }: { levels: string[]; level: string; setEffort: (e: string) => Promise<boolean>; featKey?: ReactNode; featTag?: ReactNode; name?: string; bare?: boolean }) {
+ *  the key alone, by its name. bare, page, loose: EffortSlider's. */
+export function EffortFoot({ levels, level, setEffort, featKey, featTag, name, bare, page, loose }: { levels: string[]; level: string; setEffort: (e: string) => Promise<boolean>; featKey?: ReactNode; featTag?: ReactNode; name?: string; bare?: boolean; page?: boolean; loose?: boolean }) {
   return levels.length > 1 ? (
-    <EffortSlider key={levels.join(" ")} levels={levels} value={level || undefined} set={setEffort} aside={featKey} tag={featTag} bare={bare} />
+    <EffortSlider key={levels.join(" ")} levels={levels} value={level || undefined} set={setEffort} aside={featKey} tag={featTag} bare={bare} page={page} loose={loose} />
   ) : (
-    <div className="flex h-10 items-center justify-between gap-3 px-2.5">
-      <span className="text-xs text-ink-3">{name}</span>
+    <div className={cn("flex items-center justify-between gap-3 px-2.5", page ? "h-12" : "h-10")}>
+      <span className={page ? "text-[15px]" : "text-xs text-ink-3"}>{name}</span>
       {featKey}
     </div>
   );

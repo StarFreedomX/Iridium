@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/kumoSleeping/iridium/internal/api"
+	"github.com/kumoSleeping/iridium/internal/store"
 )
 
 // A role keeps a thinking effort (kumo, 2026-12-08: a quick preset for starting an agent): given as
@@ -33,6 +34,8 @@ func TestRoleEffort(t *testing.T) {
 		{api.NewSession{Role: role.ID, Model: "haiku"}, "high"},
 		{api.NewSession{Role: role.ID, Effort: "low"}, "low"},
 		{api.NewSession{Role: role.ID, Model: "opus"}, ""},
+		{api.NewSession{Role: role.ID, Effort: api.NoneOfRole}, ""},
+		{api.NewSession{Role: role.ID, Model: api.NoneOfRole}, ""},
 	} {
 		req := c.req
 		if _, err := l.s.asRole(&req); err != nil {
@@ -41,6 +44,30 @@ func TestRoleEffort(t *testing.T) {
 		if req.Effort != c.want || req.Agent != api.AgentClaude {
 			t.Errorf("%+v: effort %q, want %q", c.req, req.Effort, c.want)
 		}
+	}
+	// What a start as it may not take is not kept: a level its agent has not, a preset of an agent
+	// with none.
+	odd, plan := "odd", "plan"
+	l.want(400, "web", "PATCH", "/v1/internal/roles/"+role.ID, api.RolePatch{Effort: &odd}, nil)
+	l.want(400, "web", "PATCH", "/v1/internal/roles/"+role.ID, api.RolePatch{Preset: &plan}, nil)
+	l.want(400, "web", "POST", "/v1/internal/roles", api.NewRole{Role: api.Role{Name: "Planner", Agent: api.AgentClaude, Preset: "plan"}}, nil)
+}
+
+// A start as a role may say none of the role's model, effort, preset or key ("-"): the agent's
+// own (the key: TestRoleAttach).
+func TestRoleNone(t *testing.T) {
+	t.Parallel()
+	l := start(t)
+	if err := l.s.st.PutRole(store.Role{ID: "r-none", Name: "Deep", Agent: string(api.AgentDsh), Model: "p/m", Effort: "high", Preset: "plan", Attach: "omd.ultra", Sort: 1}); err != nil {
+		t.Fatal(err)
+	}
+	req := api.NewSession{Role: "r-none"}
+	if _, err := l.s.asRole(&req); err != nil || req.Model != "p/m" || req.Effort != "high" || req.Preset != "plan" {
+		t.Fatalf("as the role: %+v %v", req, err)
+	}
+	req = api.NewSession{Role: "r-none", Model: "-", Preset: "-", Attach: "-"}
+	if _, err := l.s.asRole(&req); err != nil || req.Model != "" || req.Effort != "" || req.Preset != "" || req.Attach != "" {
+		t.Fatalf("none of the role's: %+v %v", req, err)
 	}
 }
 
@@ -62,6 +89,10 @@ func TestRoleAttach(t *testing.T) {
 	req := api.NewSession{Role: role.ID}
 	if _, err := l.s.asRole(&req); err != nil || req.Attach != "claude.ultracode" {
 		t.Fatalf("as the role: %+v %v", req, err)
+	}
+	req = api.NewSession{Role: role.ID, Attach: api.NoneOfRole}
+	if _, err := l.s.asRole(&req); err != nil || req.Attach != "" {
+		t.Fatalf("as the role, no key: %+v %v", req, err)
 	}
 	id := l.agentOf(l.create(200, "web", api.NewSession{Role: role.ID, Cwd: l.work, Text: "hello"}))
 	if st, err := l.s.st.Settings(id); err != nil || st.Ultracode == nil || !*st.Ultracode {

@@ -125,7 +125,7 @@ func (s *Server) roleFault(w http.ResponseWriter, err error) {
 }
 
 // roleFrom fills r with what session id runs as now: its agent, model, effort, preset and the key
-// it started with pressed (UltraCode while on).
+// it runs with pressed (session.StartPick).
 func (s *Server) roleFrom(r *store.Role, id string) error {
 	st, err := s.ss.State(id)
 	if err != nil {
@@ -142,8 +142,23 @@ func (s *Server) roleFrom(r *store.Role, id string) error {
 		model = "" // a placeholder (pi's "unknown/unknown"): its default
 	}
 	r.Agent, r.Model, r.Effort, r.Preset = string(st.Agent), model, st.Effort, st.Preset
-	r.Attach = s.m.StartPick(id, st.Agent)
+	r.Attach = s.m.StartPick(st)
 	return nil
+}
+
+// roleRuns says whether role r may keep what it starts with, as a start would take it (session
+// create): an effort its agent has (any where it names none: dsh's are its models'), a preset only
+// for an agent with presets (dsh's own list is asked at the start), a key of its start keys
+// (Manager.CheckPick).
+func (s *Server) roleRuns(r store.Role) error {
+	info, _ := agents.Get(api.Agent(r.Agent))
+	if r.Effort != "" && len(info.Caps.Efforts) > 0 && !slices.Contains(info.Caps.Efforts, r.Effort) {
+		return fmt.Errorf("%w: %s has no effort %q (%s)", session.ErrBadRequest, info.Name, r.Effort, strings.Join(info.Caps.Efforts, ", "))
+	}
+	if r.Preset != "" && !info.Presets {
+		return fmt.Errorf("%w: %s has no presets", session.ErrBadRequest, cmp.Or(info.Name, r.Agent))
+	}
+	return s.m.CheckPick(api.Agent(r.Agent), r.Attach)
 }
 
 // rolePost keeps a role: from a session (copies of its card, its memory and what it runs, as they
@@ -202,7 +217,7 @@ func (s *Server) rolePost(w http.ResponseWriter, r *http.Request) {
 		refuse(w, http.StatusBadRequest, "bad_request", "name: letters, digits, _ and -, at most 32; agent: which agent it is")
 		return
 	}
-	if err := s.m.CheckPick(api.Agent(role.Agent), role.Attach); err != nil && req.Session == "" {
+	if err := s.roleRuns(role); err != nil && req.Session == "" {
 		s.error(w, err)
 		return
 	}
@@ -340,11 +355,20 @@ func (s *Server) rolePatch(w http.ResponseWriter, r *http.Request) {
 			*f.to = *f.from
 		}
 	}
-	if p.Attach != nil {
-		if err := s.m.CheckPick(api.Agent(role.Agent), role.Attach); err != nil {
-			s.error(w, err)
-			return
+	// What is changed of what it starts with, checked; what is not is left as it is.
+	chk := store.Role{Agent: role.Agent}
+	for _, f := range []struct {
+		given bool
+		to    *string
+		from  string
+	}{{p.Effort != nil, &chk.Effort, role.Effort}, {p.Preset != nil, &chk.Preset, role.Preset}, {p.Attach != nil, &chk.Attach, role.Attach}} {
+		if f.given {
+			*f.to = f.from
 		}
+	}
+	if err := s.roleRuns(chk); err != nil {
+		s.error(w, err)
+		return
 	}
 	if p.Sort != nil {
 		role.Sort = *p.Sort
@@ -397,8 +421,15 @@ func (s *Server) roleDelete(w http.ResponseWriter, r *http.Request) {
 // other levels), else the agent's own. Its start key (Attach): req's, else the role's while the
 // agent still has it (a plugin's keys come and go), given as the + panel gives one (create's
 // startPick: Claude's ultracode setting, a dsh pick kept for its launch, dropped there where not
-// for its preset). Its mode: req's or the agent's own (a role keeps none).
+// for its preset). Its mode: req's or the agent's own (a role keeps none). A model, effort, preset
+// or key given as "-" (api.NoneOfRole): none of the role's, the agent's own (no key).
 func (s *Server) asRole(req *api.NewSession) (*store.Role, error) {
+	none := map[*string]bool{}
+	for _, f := range []*string{&req.Model, &req.Effort, &req.Preset, &req.Attach} {
+		if *f == api.NoneOfRole {
+			*f, none[f] = "", true
+		}
+	}
 	if req.Role == "" {
 		return nil, nil
 	}
@@ -410,11 +441,16 @@ func (s *Server) asRole(req *api.NewSession) (*store.Role, error) {
 		return nil, fmt.Errorf("%w: role %s is %s, not %s", session.ErrBadRequest, role.Name, role.Agent, req.Agent)
 	}
 	req.Agent = api.Agent(role.Agent)
-	if req.Effort == "" && (req.Model == "" || req.Model == role.Model) {
+	if req.Effort == "" && !none[&req.Effort] && !none[&req.Model] && (req.Model == "" || req.Model == role.Model) {
 		req.Effort = role.Effort
 	}
-	req.Model, req.Preset = cmp.Or(req.Model, role.Model), cmp.Or(req.Preset, role.Preset)
-	if req.Attach == "" && s.m.CheckPick(req.Agent, role.Attach) == nil {
+	if req.Model == "" && !none[&req.Model] {
+		req.Model = role.Model
+	}
+	if req.Preset == "" && !none[&req.Preset] {
+		req.Preset = role.Preset
+	}
+	if req.Attach == "" && !none[&req.Attach] && s.m.CheckPick(req.Agent, role.Attach) == nil {
 		req.Attach = role.Attach
 	}
 	return &role, nil

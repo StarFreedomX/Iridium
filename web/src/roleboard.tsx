@@ -274,20 +274,21 @@ function NameIn({ value, save, enter, autoFocus, placeholder, onChange }: { valu
  *  panel's and 邀请's menu has them) a line each: its model in a menu of its kind's models (none
  *  set: the agent's default ticked); under it the effort slider, the key it starts with at its
  *  right (UltraCode), where the model has levels or the agent a key; dsh's modes, where it has
- *  more than one. Each folds away (slides) where the agent or the model has none. set: as
- *  useDraft's. */
-function Picks({ agent, model, effort, preset, attach, set }: { agent: Agent; model: string; effort: string; preset: string; attach: string; set: (p: Draft) => void }) {
+ *  more than one. Each folds away (slides) where the agent or the model has none; their words as
+ *  the page's rows'. set: as useDraft's. loose: effort is the level a start would run at, none set
+ *  (EffortSlider's). */
+function Picks({ agent, model, effort, loose, preset, attach, set }: { agent: Agent; model: string; effort: string; loose: boolean; preset: string; attach: string; set: (p: Draft) => void | Promise<boolean> }) {
   const d = useDraft({ agent, at: HERE, model, effort, preset, attach, set });
   return (
     <>
       <ModelPick d={d} />
       <Unfold open={d.v.levels.length > 1 || !!d.feat}>
-        <div className="-mx-2">
-          <EffortFoot levels={d.v.levels} level={d.v.level} setEffort={d.setEffort} featKey={d.featKey} featTag={d.featTag} name={d.name} />
+        <div className="-mx-2.5">
+          <EffortFoot page loose={loose} levels={d.v.levels} level={d.v.level} setEffort={d.setEffort} featKey={d.featKey} featTag={d.featTag} name={d.name} />
         </div>
       </Unfold>
       <Unfold open={d.presets.length > 1}>
-        <PresetList presets={d.presets} now={d.now} set={d.setPreset} className="-mx-2 pt-2" />
+        <PresetList page presets={d.presets} now={d.now} set={d.setPreset} className="-mx-2.5" />
       </Unfold>
     </>
   );
@@ -374,7 +375,7 @@ function Editor({ role, hue }: { role: Role; hue: number }) {
   };
   const asked = useQuery(choicesQ(role.agent, HERE)).data;
   // Another model: its effort let go of where that model has no such level.
-  const pick = ({ model, ...p }: Draft) => void patch(model === undefined ? p : { ...p, model, ...(role.effort && !draftEffort(asked, model, role.effort) ? { effort: "" } : {}) });
+  const pick = ({ model, ...p }: Draft) => patch(model === undefined ? p : { ...p, model, ...(role.effort && !draftEffort(asked, model, role.effort) ? { effort: "" } : {}) });
   const drop = () => setPicture((old) => (old && URL.revokeObjectURL(old), null));
   const upload = (f: File) => setPicture((old) => (old && URL.revokeObjectURL(old), URL.createObjectURL(f)));
   return (
@@ -402,7 +403,7 @@ function Editor({ role, hue }: { role: Role; hue: number }) {
         {agentName(role.agent)}
       </span>
       {/* Its effort as a start of it runs at (useRuns): its own, else the level last picked for its model. */}
-      <Picks agent={role.agent} model={role.model ?? ""} effort={role.effort || pickedEffort(asked, role.model ?? "")} preset={role.preset ?? ""} attach={role.attach ?? ""} set={pick} />
+      <Picks agent={role.agent} model={role.model ?? ""} effort={role.effort || pickedEffort(asked, role.model ?? "")} loose={!role.effort} preset={role.preset ?? ""} attach={role.attach ?? ""} set={pick} />
       <ColourPick value={role.color ?? ""} auto={cardTint(hue)} set={(color) => void patch({ color })} />
       <FacePick big label={t("profile.avatar")} preview={<span className="grid size-7 place-items-center overflow-hidden rounded-full bg-paper shadow-[0_0_0_0.5px_var(--edge)]">{role.avatar ? <img src={role.avatar} alt="" className="size-full object-cover" /> : <Logo agent={role.agent} size={16} />}</span>} set={(avatar) => patch({ avatar })} upload={upload} />
       <Unfold open={!!picture}>
@@ -492,7 +493,7 @@ function Maker({ first, roles, kinds, kindName }: { first: Agent; roles: Role[];
         <Choose label={t("role.agent")} value={agent} onChange={(a) => (setAgent(a as Agent), setDraft({}))} options={kinds.map((k) => ({ value: k, label: kindName(k) }))} className="h-9 max-w-64 text-[15px]" />
       </Line>
       {/* The effort shown as a start of it would run at: the one picked, else the level last picked for its model. */}
-      <Picks agent={agent} model={model} effort={effort || pickedEffort(asked, model)} preset={preset} attach={attach} set={(p) => setDraft((d) => ({ ...d, ...p, ...(p.model !== undefined ? { effort: draftEffort(asked, p.model, d.effort ?? "") } : {}) }))} />
+      <Picks agent={agent} model={model} effort={effort || pickedEffort(asked, model)} loose={!effort} preset={preset} attach={attach} set={(p) => setDraft((d) => ({ ...d, ...p, ...(p.model !== undefined ? { effort: draftEffort(asked, p.model, d.effort ?? "") } : {}) }))} />
       <ColourPick value={color} auto={auto} set={setColor} />
       <h3 className="m-0 mt-7 mb-2 flex items-baseline gap-2 text-[15px] font-medium">
         {t("profile.persona")}

@@ -29,8 +29,9 @@ export type Draft = { model?: string; effort?: string; preset?: string; attach?:
  *  (pickModel: set, the agent's own default as ""); the effort's levels and the level (v); dsh's
  *  presets and the one in use (now; setPreset: the default as "", a pick not for the new one let
  *  go); at the effort track's right the key it may start with (Claude's UltraCode, OMD's Ultra), as
- *  a session's: a press the next of its modes (attach). */
-export function useDraft({ agent, at, model, effort, preset, attach, set }: { agent: Agent; at: At; model: string; effort: string; preset?: string; attach: string; set: (p: Draft) => void }) {
+ *  a session's: a press the next of its modes (attach). set may say whether a change was taken
+ *  (a role's page saves each, roleboard.tsx): a level not taken, the slider goes back. */
+export function useDraft({ agent, at, model, effort, preset, attach, set }: { agent: Agent; at: At; model: string; effort: string; preset?: string; attach: string; set: (p: Draft) => void | Promise<boolean> }) {
   const lang = useLang();
   const asked = useQuery(choicesQ(agent, at)).data;
   const known = asked?.models.length ? asked.models : undefined;
@@ -42,16 +43,16 @@ export function useDraft({ agent, at, model, effort, preset, attach, set }: { ag
   const { keys } = start(preset || asked?.presets?.default || "");
   const { feat, name, featKey, featTag } = featKeys(keys, () => {
     const next = nextPick(keys);
-    if (next !== undefined) set({ attach: next });
+    if (next !== undefined) void set({ attach: next });
   });
   // A preset its pick is not for: the pick goes with it.
-  const setPreset = (p: string) => set({ preset: p === asked?.presets?.default ? "" : p, ...(attach && !start(p).fits ? { attach: "" } : {}) });
+  const setPreset = (p: string) => void set({ preset: p === asked?.presets?.default ? "" : p, ...(attach && !start(p).fits ? { attach: "" } : {}) });
   return {
     asked,
     v,
     models: defaultFirst(v.models, v.def),
-    pickModel: (x: string) => set({ model: v.def?.default && x === v.def.value ? "" : x }),
-    setEffort: async (e: string) => (set({ effort: e }), true),
+    pickModel: (x: string) => void set({ model: v.def?.default && x === v.def.value ? "" : x }),
+    setEffort: async (e: string) => (await set({ effort: e })) !== false,
     presets,
     now,
     setPreset,
@@ -63,13 +64,13 @@ export function useDraft({ agent, at, model, effort, preset, attach, set }: { ag
 }
 
 /** dsh's presets, a row each, the one in use (now) ticked; picked in place (set). Under the
- *  models in DraftModels; a role's own block on its page. */
-export function PresetList({ presets, now, set, className }: { presets: Preset[]; now: string; set: (id: string) => void; className?: string }) {
+ *  models in DraftModels; a role's own block on its page (page: its words as that page's rows'). */
+export function PresetList({ presets, now, set, page, className }: { presets: Preset[]; now: string; set: (id: string) => void; page?: boolean; className?: string }) {
   return (
     <div className={cn("flex shrink-0 flex-col", className)}>
-      <div className="truncate px-2.5 pb-0.5 text-xs text-ink-3 select-none">{t("composer.preset")}</div>
+      <div className={cn("truncate px-2.5 select-none", page ? "flex h-12 items-center text-[15px]" : "pb-0.5 text-xs text-ink-3")}>{t("composer.preset")}</div>
       {presets.map((p) => (
-        <button key={p.id} type="button" aria-pressed={p.id === now} onClick={() => set(p.id)} className="flex h-8 w-full cursor-default items-center gap-2.5 rounded-md px-2.5 text-left text-base outline-none select-none hover:g-picked focus-visible:g-picked pointer-coarse:h-9">
+        <button key={p.id} type="button" aria-pressed={p.id === now} onClick={() => set(p.id)} className={cn("flex w-full cursor-default items-center gap-2.5 rounded-md px-2.5 text-left outline-none select-none hover:g-picked focus-visible:g-picked", page ? "h-9 text-[15px] text-ink-2 aria-pressed:text-ink pointer-coarse:h-10" : "h-8 text-base pointer-coarse:h-9")}>
           <span className="min-w-0 flex-1 truncate">{presetName(p.id, p)}</span>
           {p.id === now && <Check size={14} className="text-ink" />}
         </button>

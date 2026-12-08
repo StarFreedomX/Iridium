@@ -3,6 +3,7 @@ package session
 import (
 	"cmp"
 	"fmt"
+	"maps"
 	"regexp"
 	"slices"
 	"strings"
@@ -58,17 +59,71 @@ func (m *Manager) CheckPick(a api.Agent, pick string) error {
 	return nil
 }
 
-// StartPick is the key session id was started with pressed, as it would be given again
-// (NewSession.Attach): Claude's UltraCode while its setting is on, else the pick kept for it;
-// "" none.
-func (m *Manager) StartPick(id string, a api.Agent) string {
-	if info, _ := agents.Get(a); info.Caps.Ultracode {
-		if st, err := m.o.Store.Settings(id); err == nil && st.Ultracode != nil && *st.Ultracode {
+// StartPick is the key session st runs with pressed, as a new session would be given it
+// (NewSession.Attach), read off its page as it shows now: Claude's UltraCode while on (as its CLI
+// says, once it has), else the button of a start key its agent's attachment of that key has
+// pressed (or, before its launch, Iridium's showing of its pick); "" none. Keys not told yet: the
+// pick kept for it.
+func (m *Manager) StartPick(st *api.SessionState) string {
+	if info, _ := agents.Get(st.Agent); info.Caps.Ultracode {
+		if st.Ultracode != nil && st.Ultracode.On {
 			return ultracodeButton
 		}
 		return ""
 	}
-	return m.o.Store.Kept(pickKey(id))
+	keys := m.StartKeys(st.Agent)
+	if keys == nil {
+		return m.o.Store.Kept(pickKey(st.ID))
+	}
+	for _, k := range keys {
+		ids := keyButtons(k)
+		if len(ids) == 0 {
+			continue
+		}
+		for _, a := range st.Attached {
+			if a.Place != k.Place || !keyHas(a, ids[0]) {
+				continue
+			}
+			on := keyPressed(a)
+			if !slices.Contains(on, ids[0]) {
+				break // this key off
+			}
+			for _, id := range ids[1:] {
+				if slices.Contains(on, id) {
+					return id
+				}
+			}
+			return ids[0]
+		}
+	}
+	return ""
+}
+
+// keyPressed are the ids of key k's buttons pressed, as one of its languages has them.
+func keyPressed(k api.Attached) []string {
+	langs := slices.Sorted(maps.Keys(k.Content))
+	for _, l := range langs {
+		var on []string
+		tags := buttonTag.FindAllStringSubmatch(k.Content[l], -1)
+		for _, b := range tags {
+			id, pressed := "", false
+			for _, a := range tagAttr.FindAllStringSubmatch(b[1], -1) {
+				switch a[1] {
+				case "id":
+					id = cmp.Or(a[2], a[3])
+				case "pressed":
+					pressed = true
+				}
+			}
+			if pressed && id != "" {
+				on = append(on, id)
+			}
+		}
+		if len(tags) > 0 {
+			return on
+		}
+	}
+	return nil
 }
 
 // startPick is what create does with req.Attach for session id, before its agent starts.

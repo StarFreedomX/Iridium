@@ -198,3 +198,21 @@ test("a new role: what its parts pick is what it is made with", async () => {
   await act(async () => create.click());
   expect(made).toHaveBeenCalledWith(expect.objectContaining({ agent: "claude", attach: "claude.ultracode" }));
 });
+
+// The role's effort, saved as the slider is let go of: one refused, the slider back where the role
+// is.
+const thumb = (host: Element) => host.querySelector<HTMLInputElement>('.effort-slider input[type="range"]')!;
+const key = (el: Element, k: string) => act(() => void el.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true })));
+
+test("a role's effort refused: the slider back at the role's", async () => {
+  choices();
+  queryClient.setQueryData(["roles", 0], [{ ...roles[0]!, effort: "low" }, ...roles.slice(1)]);
+  const patched = vi.spyOn(api, "patchRole").mockRejectedValue(new Error("no"));
+  const host = draw(<RoleBoard />);
+  act(() => showRole("r1"));
+  expect(thumb(host).getAttribute("aria-valuetext")).toBe(t("effort.low"));
+  key(thumb(host), "ArrowRight");
+  await act(async () => {});
+  expect(patched).toHaveBeenCalledWith("r1", { effort: "medium" });
+  expect(thumb(host).getAttribute("aria-valuetext")).toBe(t("effort.low"));
+});

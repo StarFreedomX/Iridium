@@ -113,6 +113,18 @@ func TestStartKeys(t *testing.T) {
 	if g := k.given(); !slices.Equal(g, []string{"o.u.w"}) {
 		t.Fatalf("given at launch: %q", g)
 	}
+	// What it runs with, as a role would keep it (StartPick): its pick, shown by Iridium.
+	pickNow := func() string {
+		t.Helper()
+		s, err := r.m.State(id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r.m.StartPick(s)
+	}
+	if p := pickNow(); p != "o.u.w" {
+		t.Errorf("its pick before a turn: %q", p)
+	}
 	shown := func(place string) string {
 		t.Helper()
 		s, err := r.m.State(id)
@@ -227,6 +239,23 @@ func TestStartKeys(t *testing.T) {
 	if _, err := r.m.Press(bg, id, FromIR, "o.u", PressUser{}); !errors.Is(err, ErrBadRequest) {
 		t.Errorf("a press after a turn: %v", err)
 	}
+	// Its agent's own key from then on: what it has pressed (kumo's 存为角色 after a turn).
+	if p := pickNow(); p != "" {
+		t.Errorf("its pick after a turn, with no key of its agent's: %q", p)
+	}
+	for _, c := range []struct{ shown, want string }{
+		{`<button id="o.u" pressed>Ultra</button><button id="o.u.w"/><button id="o.u.t" pressed/>`, "o.u.t"},
+		{`<button id="o.u" pressed>Ultra</button><button id="o.u.w"/><button id="o.u.t"/>`, "o.u"},
+		{`<button id="o.u">Ultra</button><button id="o.u.w" pressed/>`, ""},
+	} {
+		if err := r.m.Attach(id, FromMachine("x"), "effort", map[string]string{"": c.shown}); err != nil {
+			t.Fatal(err)
+		}
+		if p := pickNow(); p != c.want {
+			t.Errorf("its agent's key %s: %q, want %q", c.shown, p, c.want)
+		}
+	}
+	_ = r.m.Attach(id, FromMachine("x"), "effort", nil)
 	if err := r.m.Stop(bg, id); err != nil {
 		t.Fatal(err)
 	}

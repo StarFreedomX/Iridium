@@ -74,9 +74,8 @@ type NewMember struct {
 	// Iridium runs (docs/link.md "无转发"): that Iridium as an app here, and the login it shares.
 	App   string `json:"app,omitempty"`
 	Login string `json:"login,omitempty"`
-	// Role: start it as this role (its id or name): the role's agent, model, preset and card,
-	// where the fields above say nothing; its effort and mode are these fields' or the agent's
-	// own. Persona, Avatar: its card (ProfilePatch).
+	// Role: start it as this role (its id or name), as NewSession.Role. Persona, Avatar: its card
+	// (ProfilePatch).
 	Role    string `json:"role,omitempty"`
 	Persona string `json:"persona,omitempty"`
 	Avatar  string `json:"avatar,omitempty"`

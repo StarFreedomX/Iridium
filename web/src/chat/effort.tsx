@@ -83,8 +83,10 @@ const SLIDER_KEY = /^(Arrow|Page|Home$|End$)/;
  *  aside: what sits at the track's right (UltraCode's switch); tag: words before the level's name
  *  (UltraCode, when on). */
 /** bare: no line of words over the track (the phone's layout under a list of models: a rule over
- *  it says what it is, kumo 2026-11-25). */
-export function EffortSlider({ levels, value, set, aside, tag, bare }: { levels: string[]; value?: string; set: (level: string) => Promise<boolean>; aside?: ReactNode; tag?: ReactNode; bare?: boolean }) {
+ *  it says what it is, kumo 2026-11-25). page: a line of a page of rows (a role's, roleboard.tsx),
+ *  its words as the rows' are, the splash behind not moved by it. loose: value is the level a
+ *  start would run at, not one set: let go of there, it is set. */
+export function EffortSlider({ levels, value, set, aside, tag, bare, page, loose }: { levels: string[]; value?: string; set: (level: string) => Promise<boolean>; aside?: ReactNode; tag?: ReactNode; bare?: boolean; page?: boolean; loose?: boolean }) {
   useLang();
   const [want, setWant] = useState<string | null>(null);
   const [drag, setDrag] = useState<number | null>(null);
@@ -97,7 +99,7 @@ export function EffortSlider({ levels, value, set, aside, tag, bare }: { levels:
   const fracNow = useRef(frac);
   fracNow.current = frac;
   // The splash behind, where there is one, goes with the level (splash/).
-  useEffect(() => void (known && effortAt(levels[i] ?? "", frac)), [i, known]);
+  useEffect(() => void (known && !page && effortAt(levels[i] ?? "", frac)), [i, known]);
   const canvas = useRef<HTMLCanvasElement>(null);
   const root = useRef<HTMLDivElement>(null);
   const goo = `goo${useId().replace(/\W/g, "")}`;
@@ -127,12 +129,12 @@ export function EffortSlider({ levels, value, set, aside, tag, bare }: { levels:
   const commit = (k: number) => {
     setDrag(null);
     const level = levels[k];
-    if (!level || level === (want ?? value)) return;
+    if (!level || (level === (want ?? value) && !(loose && want === null))) return;
     setWant(level);
     void set(level).then((ok) => ok || setWant(null));
   };
   const name = (
-    <span key={known ? levels[i] : ""} className={cn("g-fade text-sm font-medium whitespace-nowrap", !!aside && "justify-self-center", known ? "text-ink-2" : "text-ink-3")}>
+    <span key={known ? levels[i] : ""} className={cn("g-fade whitespace-nowrap", page ? "text-[15px]" : "text-sm font-medium", !!aside && "justify-self-center", known ? "text-ink-2" : "text-ink-3")}>
       {known ? levelName(levels[i]!) : ""}
     </span>
   );
@@ -142,8 +144,8 @@ export function EffortSlider({ levels, value, set, aside, tag, bare }: { levels:
           the key, centred on it (the user, 2026-11-06). Without one, the track the whole width, the
           name at the end of the line over it: nothing left empty at its right (the user, 2026-11-06). */}
       <div className={cn("grid items-center gap-x-3", aside ? "grid-cols-[minmax(0,1fr)_auto]" : "grid-cols-1")}>
-        <div className={cn("flex h-6 min-w-0 items-center justify-between gap-2 text-xs", bare && !tag && "hidden")}>
-          <span className="text-ink-3">{t("composer.effort")}</span>
+        <div className={cn("flex min-w-0 items-center justify-between gap-2", page ? "h-12 text-[15px]" : "h-6 text-xs", bare && !tag && "hidden")}>
+          <span className={page ? undefined : "text-ink-3"}>{t("composer.effort")}</span>
           <span className="flex min-w-0 items-center gap-2">
             {tag}
             {!aside && name}

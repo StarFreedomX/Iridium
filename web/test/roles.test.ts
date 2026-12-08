@@ -48,6 +48,13 @@ describe("starting as a role", () => {
     expect(roleStart(fish, { effort: "max" })).toEqual({ role: "r1", effort: "max" });
     expect(roleStart(fish, { model: "deepseek/pro", preset: "plan" })).toEqual({ role: "r1", model: "deepseek/pro", preset: "plan" });
   });
+  test("a preset or key of the role's let go of: none of the role's (\"-\")", () => {
+    const keyed = { ...fish, preset: "plan", attach: "omd.ultra" };
+    expect(roleStart(keyed, { preset: "", attach: "" })).toEqual({ role: "r1", preset: "-", attach: "-" });
+    expect(roleStart(keyed, { preset: "plan", attach: "omd.ultra" })).toEqual({ role: "r1" });
+    expect(roleStart(fish, { attach: "" })).toEqual({ role: "r1" });
+    expect(picked(keyed, { attach: "" })).toMatchObject({ preset: "plan", attach: "" });
+  });
   test("the role as it would start", () => {
     expect(picked(fish, { effort: "max", model: "" })).toMatchObject({ model: "deepseek/flash", effort: "max" });
   });
