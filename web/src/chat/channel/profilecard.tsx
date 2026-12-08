@@ -6,7 +6,7 @@
 import { FaceGlow } from "../../glow";
 import { useQueryClient } from "@tanstack/react-query";
 import { useQuery } from "../../api/query";
-import { useEffect, useRef, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { api } from "../../api/client";
 import { ahead, useAhead } from "../../prefetch";
 import { useCarried } from "../../store";
@@ -68,19 +68,39 @@ export function ProfileCard({ face, name, sub, state, note, keys, more, after }:
         </div>
         {more}
         {after}
-        {keys.length > 0 && (
-          // One row, however many (kumo, 2026-12-05: four in two rows on a phone, not liked): more
-          // than three, their marks alone, named to a reader.
-          <div className="mt-3.5 flex gap-1.5">
-            {keys.map((k) => (
-              <button key={k.key ?? k.label} type="button" disabled={k.disabled} onClick={k.run} {...(k.ahead ? ahead(k.ahead) : {})} className={cn("g-press flex h-8 min-w-0 flex-1 items-center justify-center gap-1.5 rounded-md px-2 text-sm disabled:opacity-50 pointer-coarse:h-10", k.solid ? "bg-ink text-paper hover:bg-ink/85" : cn("g-picked", k.tone ?? "text-ink"))}>
-                <span className={cn("shrink-0", k.solid ? "text-paper" : (k.tone ?? "text-ink-2"))}>{k.icon}</span>
-                <span className={cn("truncate", keys.length > 3 && "sr-only")}>{k.label}</span>
-              </button>
-            ))}
-          </div>
-        )}
+        {keys.length > 0 && <Keys keys={keys} />}
       </div>
+    </div>
+  );
+}
+
+/** A card's keys, one row, however many (kumo, 2026-12-05: four in two rows on a phone, not
+ *  liked; more than three, their marks alone, named to a reader). Flat on the card, no ground, as wide as
+ *  their words, from the left: lit (g-picked), a key's paper edge is the card's column, its words
+ *  inset as the lines above them; the one pointed at is lit, none pointed at, the first (kumo,
+ *  2026-12-08). */
+function Keys({ keys }: { keys: CardKey[] }) {
+  const [lit, setLit] = useState(0);
+  return (
+    <div className="mt-3.5 flex flex-wrap gap-1" onPointerLeave={() => setLit(0)}>
+      {keys.map((k, i) => (
+        <button
+          key={k.key ?? k.label}
+          type="button"
+          disabled={k.disabled}
+          onClick={k.run}
+          onPointerEnter={() => setLit(i)}
+          onFocus={() => setLit(i)}
+          {...(k.ahead ? ahead(k.ahead) : {})}
+          className={cn(
+            "g-press flex h-8 min-w-0 items-center gap-1.5 rounded-md px-2 text-sm transition-[background-color,box-shadow] duration-(--dur-2) outline-none disabled:opacity-50 pointer-coarse:h-10",
+            k.solid ? "bg-ink text-paper hover:bg-ink/85" : cn(i === lit && "g-picked", k.tone ?? "text-ink"),
+          )}
+        >
+          <span className={cn("shrink-0", k.solid ? "text-paper" : (k.tone ?? "text-ink-2"))}>{k.icon}</span>
+          <span className={cn("truncate", keys.length > 3 && "sr-only")}>{k.label}</span>
+        </button>
+      ))}
     </div>
   );
 }

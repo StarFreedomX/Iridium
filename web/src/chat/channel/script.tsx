@@ -242,7 +242,7 @@ function Card({ channel, name, runNow, dir, back, edit, done }: { channel: strin
           <div className="mt-2.5 flex flex-col">
             <Meta channel={channel} x={x} lang={lang} done={done} />
             {x.on.map((tr, i) => (
-              <div key={i} className={cn(ROW, "hover:text-ink-3")}>
+              <div key={i} className={cn(ROW, "rounded-md px-2 hover:text-ink-3")}>
                 <TriggerIcon tr={tr} />
                 <span className="min-w-0 truncate text-xs">{triggerLine(tr, nameOf, w)}</span>
               </div>
@@ -253,7 +253,7 @@ function Card({ channel, name, runNow, dir, back, edit, done }: { channel: strin
         after={
           <>
             <Slide open={!!ran}>{ran && <RunOut r={ran} />}</Slide>
-            <button type="button" aria-expanded={list} onClick={() => setList(!list)} className="g-press mt-3 flex h-8 items-center gap-1 rounded-md text-sm text-ink-2 hover:text-ink pointer-coarse:h-10">
+            <button type="button" aria-expanded={list} onClick={() => setList(!list)} className="g-press mt-2 flex h-8 items-center gap-1 rounded-md px-2 text-sm text-ink-2 transition-[background-color,box-shadow] duration-(--dur-2) hover:g-picked hover:text-ink pointer-coarse:h-10">
               <span className="flex-1 text-left">{t("script.runs")}</span>
               <ChevronRight size={14} className={cn("text-ink-4 transition-transform duration-(--dur-2)", list && "rotate-90")} />
             </button>
@@ -291,7 +291,7 @@ function Meta({ channel, x, lang, done }: { channel: string; x: Script; lang: st
     <span className="min-w-0 truncate">{byName(by)}</span>
   );
   // A line each, as its rules and its command are: a mark, named when pointed at, and what it is.
-  const line = cn(ROW, "hover:text-ink-3");
+  const line = cn(ROW, "rounded-md px-2 hover:text-ink-3");
   const mark = (Icon: typeof PencilLine, label: string) => (
     <Tip label={label}>
       <Icon size={14} className="shrink-0 text-ink-3" aria-label={label} />
@@ -339,7 +339,7 @@ function CommandLine({ run }: { run: string }) {
   const [open, setOpen] = useState(false);
   return (
     <Popover.Root open={open} onOpenChange={setOpen}>
-      <Popover.Trigger ref={key} className={cn(ROW, "w-full text-left outline-none focus-visible:text-ink-2", open && "text-ink-2")}>
+      <Popover.Trigger ref={key} className={cn(ROW, "w-full rounded-md px-2 text-left outline-none transition-[background-color,box-shadow] duration-(--dur-2) hover:g-picked focus-visible:g-picked", open && "g-picked text-ink-2")}>
         <Terminal size={14} className="shrink-0 text-ink-3" aria-hidden />
         <span className="min-w-0 truncate font-mono text-xs">{run}</span>
       </Popover.Trigger>
@@ -365,7 +365,7 @@ function RunOut({ r }: { r: ScriptRun }) {
       </div>
     );
   return (
-    <div className="pt-3">
+    <div className="px-2 pt-3">
       <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="flex h-6 w-full items-center gap-2 rounded-sm text-sm">
         <span className={cn("shrink-0", r.code !== 0 && "text-err")}>{outcome(r)}</span>
         <span className="flex-1 text-left text-xs text-ink-3 tabular-nums">{r.ms} ms</span>
@@ -381,9 +381,9 @@ function RunOut({ r }: { r: ScriptRun }) {
 
 /** Its latest runs, a line each: when, what ran it, how it ended, the first line it printed. */
 function Runs({ runs, lang }: { runs?: ScriptRun[]; lang: string }) {
-  if (runs && !runs.length) return <p className="m-0 py-2 text-sm text-ink-3">{t("script.runsNone")}</p>;
+  if (runs && !runs.length) return <p className="m-0 px-2 py-2 text-sm text-ink-3">{t("script.runsNone")}</p>;
   return (
-    <ul className="m-0 flex list-none flex-col p-0 pb-1">
+    <ul className="m-0 flex list-none flex-col px-2 pb-1">
       {(runs ?? []).slice(0, 20).map((r) => (
         <li key={r.id} className="no-bar flex h-7 items-center gap-2.5 overflow-x-auto text-xs whitespace-nowrap pointer-coarse:h-9">
           <span className="shrink-0 text-ink-3 tabular-nums">{clock(r.at, lang)}</span>
