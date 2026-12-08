@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { describe, expect, test } from "vitest";
 import type { Block } from "../src/api/types.gen";
 import { DB, DB_VERSION, DEFAULTS, IMAGES, plan, STORES, usageOf, type Entry } from "../src/device/store";
+import { KEY_DB } from "../src/devicekey";
 
 const DAY = 86_400_000;
 const MB = 1024 * 1024;
@@ -138,4 +139,17 @@ describe("a chat's copy", async () => {
     same.take({ data: [msg(1, "a"), msg(2, "b")], start: 1, end: 2, more: false } as never);
     expect(same.late).toBe(0);
   });
+});
+
+// The device's key had the cache's database too (2026-12-03..08): whichever page made "ir-device"
+// first had its stores alone, and where the web app had run the login page kept no key: every
+// login there unbound, the desktop app's gone at each restart. Each has its own now.
+test("the device's key is kept apart from the cache", () => {
+  const gate = readFileSync(join(__dirname, "../../internal/webapp/web/gate.js"), "utf8");
+  const key = readFileSync(join(__dirname, "../src/devicekey.ts"), "utf8");
+  expect(gate.match(/const KEY_DB = '([^']+)'/)?.[1]).toBe(KEY_DB);
+  expect(KEY_DB).not.toBe(DB);
+  expect(DB_VERSION).toBeGreaterThan(1); // the cache's stores made where only the key's were
+  // "ir-device" opened by the key's code only without a version (the old key read): never made there.
+  for (const src of [gate, key]) expect(src).not.toMatch(/indexedDB\.open\(["']ir-device["'],/);
 });

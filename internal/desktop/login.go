@@ -27,16 +27,22 @@ import (
 
 var httpc = &http.Client{Timeout: 15 * time.Second}
 
+// pollEvery: how often the app asks whether its login is allowed.
+var pollEvery = 2 * time.Second
+
 type loginStart struct {
 	ID   string `json:"id"`
 	Code string `json:"code"`
 	// Number: the one to pick in the browser (number matching, 2026-12-08); 0 from an Iridium
 	// from before, which shows its code instead.
-	Number int `json:"number"`
-	URL  string `json:"url"`
+	Number int    `json:"number"`
+	URL    string `json:"url"`
 	// Join: an issued link the app's own window opens logs in by this request too (joinInApp);
 	// an Iridium from before 2026-12-07 says nothing: the browser's way.
 	Join bool `json:"join"`
+	// OneKey: allowed by one key in a browser on this network (kumo, 2026-12-08): no number shown
+	// till the poll says seen (the page offers numbers: a browser elsewhere), then Number.
+	OneKey bool `json:"oneKey"`
 }
 
 // logins: one at a time; a new one, to any Iridium, ends the one before. The picker shows one
@@ -151,24 +157,35 @@ func loginFlow(ctx context.Context, server, name string, open func(string) error
 	if err != nil {
 		return "", "", err
 	}
-	if st.Number > 0 {
-		said(map[string]string{"number": strconv.Itoa(st.Number)})
-	} else {
+	number := func() { said(map[string]string{"number": strconv.Itoa(st.Number)}) }
+	switch {
+	case st.OneKey:
+		said(map[string]string{"allow": "1"})
+	case st.Number > 0:
+		number()
+	default:
 		said(map[string]string{"code": st.Code})
 	}
 	if err := open(st.URL); err != nil {
 		return "", "", fmt.Errorf("无法打开浏览器：%v", err)
 	}
+	told := !st.OneKey || st.Number == 0
 	for {
 		select {
 		case <-ctx.Done():
 			return "", "", ctx.Err()
-		case <-time.After(2 * time.Second):
+		case <-time.After(pollEvery):
 		}
-		var p struct{ Status, Ticket, Name string }
+		var p struct {
+			Status, Ticket, Name string
+			Seen                 bool
+		}
 		err := post(ctx, server+"/_ir/api/app/poll", map[string]string{"id": st.ID, "secret": secret}, &p)
 		var se statusError
 		switch {
+		case err == nil && p.Status == "pending" && p.Seen && !told:
+			told = true
+			number() // a browser elsewhere offers numbers: this one to pick
 		case errors.As(err, &se) && se == http.StatusNotFound:
 			return "", "", errors.New("已过期，请重新登录")
 		case err != nil:

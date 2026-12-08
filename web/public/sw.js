@@ -11,7 +11,9 @@
 
 const IMAGES = "ir-images-1";
 const DB = "ir-device";
-const DB_VERSION = 1;
+// 2: its stores made where the login page had made the database first (its device key was kept
+// in it till 2026-12-08, the only store then; now in "ir-key").
+const DB_VERSION = 2;
 const STORES = ["entries", "conf", "chats"];
 
 /** The kind of picture a path is ("face", "image"), or null: not kept. */

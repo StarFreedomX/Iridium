@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"slices"
 	"testing"
+	"time"
 )
 
 // An issued link the desktop app's own window opens (docs/app.md "登录", kumo, 2026-12-07): no
@@ -94,6 +95,18 @@ func TestAppJoin(t *testing.T) {
 	link, _ = h.w.IssueLink(me.Login)
 	if r := enter(tokenOf(t, link.URL), nil, &appJoin{ID: b["id"].(string), Secret: "browser"}); r.StatusCode != http.StatusForbidden || b["join"] != false {
 		t.Fatalf("a browser's request: %d %v", r.StatusCode, b["join"])
+	}
+
+	// A window that could keep no key (未绑定, as ir-test's app on 2026-12-08): its cookie still
+	// outlives the app (a session cookie went with each restart: logged in again), for as long as
+	// the login holds.
+	id = start("keyless secret")
+	link, _ = h.w.IssueLink(me.Login)
+	h.cookie = ""
+	w = h.do(req{method: "POST", path: "/_ir/api/join/enter", body: joinRequest{Token: tokenOf(t, link.URL), App: &appJoin{ID: id, Secret: "keyless secret"}}})
+	wantStatus(t, w, http.StatusOK)
+	if c := w.Result().Cookies()[0]; c.MaxAge != int(UnboundTTL/time.Second) || c.SameSite != http.SameSiteLaxMode {
+		t.Fatalf("the keyless app's cookie lasts %ds, SameSite %v", c.MaxAge, c.SameSite)
 	}
 	h.noSecretsLogged()
 }

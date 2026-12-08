@@ -1,9 +1,12 @@
 // This device's key (内置验证器, docs/web.md "设备的钥匙"): the login's cookie lasts minutes; the
 // next one is had by signing a challenge with a key made in this browser (ECDSA P-256, not
-// extractable, kept in IndexedDB: database "ir-device", store "key", record "self" {id, key}, the
+// extractable, kept in IndexedDB: database "ir-key", store "key", record "self" {id, key}, the
 // same the login page keeps, internal/webapp/web/gate.js). Renewed ahead of its end, as the page
 // comes back to the front, and once when a request finds it over (api/client.ts): nobody sees a
 // login page for it. A device logged in before keys binds one here, its long cookie let go.
+// Not "ir-device" (before 2026-12-08): the device cache's (device/store.ts) too, whichever made it
+// first had its stores alone and no key was kept where the web app had run. One kept there is
+// still read and moved over.
 
 type Rec = { id: string; key: CryptoKey };
 type Reply = { ok?: boolean; code?: string; device?: string; until?: number };
@@ -15,23 +18,68 @@ const b64u = (buf: ArrayBuffer) => {
   return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 };
 
+export const KEY_DB = "ir-key";
+
 function db(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
-    const r = indexedDB.open("ir-device", 1);
+    const r = indexedDB.open(KEY_DB, 1);
     r.onupgradeneeded = () => r.result.createObjectStore("key");
-    r.onsuccess = () => resolve(r.result);
+    r.onsuccess = () => {
+      r.result.onversionchange = () => r.result.close();
+      resolve(r.result);
+    };
     r.onerror = () => reject(r.error);
   });
+}
+
+/** "ir-device" with its "key" store, where a key was kept before; null: none (not made here). */
+function legacy(): Promise<IDBDatabase | null> {
+  return new Promise((resolve) => {
+    let r: IDBOpenDBRequest;
+    try {
+      r = indexedDB.open("ir-device");
+    } catch {
+      return resolve(null);
+    }
+    r.onupgradeneeded = () => r.transaction?.abort(); // not there: not made either
+    r.onerror = () => resolve(null);
+    r.onblocked = () => resolve(null);
+    r.onsuccess = () => {
+      if (r.result.objectStoreNames.contains("key")) return resolve(r.result);
+      r.result.close();
+      resolve(null);
+    };
+  });
+}
+
+async function legacyGet(name: string): Promise<Rec | null> {
+  const d = await legacy();
+  if (!d) return null;
+  try {
+    return await new Promise<Rec | null>((resolve, reject) => {
+      const q = d.transaction("key").objectStore("key").get(name);
+      q.onsuccess = () => resolve((q.result as Rec | undefined) ?? null);
+      q.onerror = () => reject(q.error);
+    });
+  } catch {
+    return null;
+  } finally {
+    d.close();
+  }
 }
 
 async function get(name = "self"): Promise<Rec | null> {
   try {
     const d = await db();
-    return await new Promise((resolve, reject) => {
+    const got = await new Promise<Rec | null>((resolve, reject) => {
       const q = d.transaction("key").objectStore("key").get(name);
       q.onsuccess = () => resolve((q.result as Rec | undefined) ?? null);
       q.onerror = () => reject(q.error);
     });
+    if (got || name !== "self") return got;
+    const old = await legacyGet(name);
+    if (old?.id && old.key) await put(old).catch(() => {});
+    return old;
   } catch {
     return null;
   }
@@ -129,4 +177,12 @@ export async function keepFresh() {
 export async function forgetKey() {
   clearTimeout(timer);
   await put(null).catch(() => {});
+  const d = await legacy();
+  if (!d) return;
+  await new Promise<void>((resolve) => {
+    const tx = d.transaction("key", "readwrite");
+    tx.objectStore("key").delete("self");
+    tx.oncomplete = tx.onerror = tx.onabort = () => resolve();
+  }).catch(() => {});
+  d.close();
 }
