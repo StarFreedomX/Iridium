@@ -169,6 +169,9 @@ func (r *Router) SessionPresets(ctx context.Context, id string) (api.Presets, er
 func (r *Router) File(ctx context.Context, id, ref string) (api.FileRef, []byte, error) {
 	return r.at(id).File(ctx, id, ref)
 }
+func (r *Router) Upload(ctx context.Context, id, name string, data []byte) (api.FileRef, error) {
+	return r.at(id).Upload(ctx, id, name, data)
+}
 func (r *Router) SendAs(ctx context.Context, id, want, text string, call session.Call, steer bool, images ...agent.Image) (string, bool, error) {
 	return r.at(id).SendAs(ctx, id, want, text, call, steer, images...)
 }

@@ -1,8 +1,11 @@
 package server
 
 import (
+	"bytes"
 	"cmp"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"io"
 	"os"
@@ -56,6 +59,36 @@ func (l localSessions) File(ctx context.Context, id, ref string) (api.FileRef, [
 	}
 	info.Ref = ref
 	return info, b, nil
+}
+
+// Upload puts data, a file named name, into session id's uploads as its page's upload does
+// (CreateUpload, Put, Complete): what it is here, its path here.
+func (l localSessions) Upload(ctx context.Context, id, name string, data []byte) (api.FileRef, error) {
+	if len(data) > sessions.MaxFile {
+		return api.FileRef{}, fmt.Errorf("%w: %d bytes, at most %d MB", files.ErrTooLarge, len(data), sessions.MaxFile>>20)
+	}
+	if _, ok := l.Where(id); !ok {
+		return api.FileRef{}, session.ErrNotFound
+	}
+	fs := l.s.files
+	u, err := fs.CreateUpload(id, api.NewUpload{Name: name, Size: int64(len(data))})
+	if err != nil {
+		return api.FileRef{}, err
+	}
+	if _, err := fs.Put(u.ID, 0, bytes.NewReader(data), int64(len(data))); err != nil {
+		_ = fs.Cancel(u.ID)
+		return api.FileRef{}, err
+	}
+	sum := sha256.Sum256(data)
+	u, err = fs.Complete(u.ID, hex.EncodeToString(sum[:]))
+	if err != nil {
+		_ = fs.Cancel(u.ID)
+		return api.FileRef{}, err
+	}
+	if u.File == nil {
+		return api.FileRef{}, fmt.Errorf("upload %s: no file", u.ID)
+	}
+	return *u.File, nil
 }
 
 var _ sessions.Sessions = localSessions{}

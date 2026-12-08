@@ -427,6 +427,10 @@ func (r *Remote) File(ctx context.Context, id, ref string) (f api.FileRef, b []b
 	err = r.call(ctx, "File", []any{&f, &b}, id, ref)
 	return
 }
+func (r *Remote) Upload(ctx context.Context, id, name string, data []byte) (f api.FileRef, err error) {
+	err = r.call(ctx, "Upload", []any{&f}, id, name, data)
+	return
+}
 func (r *Remote) SendAs(ctx context.Context, id, want, text string, call session.Call, steer bool, images ...agent.Image) (input string, queued bool, err error) {
 	// The Iridium it runs at names this one itself (Peer.Ir); an Iridium before 0.2.111 takes
 	// the call's place as its from, which it sets anew anyway.

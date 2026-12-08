@@ -40,6 +40,12 @@ type fakeSessions struct {
 	blocks            map[string][]api.Block
 	sent              []sent
 	fail              map[string]error // a session SendAs refuses
+	// upload: what Upload does (a far session's files put where it runs).
+	upload func(id, name string, data []byte) (api.FileRef, error)
+}
+
+func (f *fakeSessions) Upload(_ context.Context, id, name string, data []byte) (api.FileRef, error) {
+	return f.upload(id, name, data)
 }
 
 func (f *fakeSessions) State(id string) (*api.SessionState, error) {
