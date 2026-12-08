@@ -68,14 +68,20 @@
 - 这边（问的一边）：`satori.Forwarder`，`<节点>/<ID>` 交给它，访客拒绝；对方断开回 409 `offline`。事件经 `Service.Put` 进事件流（不带对方的序号，这边自己编）。远端的用户、频道、组带 `_data.node`（节点应用 ID）；断开时列记着的行，频道、组的 `_data.offline` 为真。
 
 ### 第二步（已做，2026-12-08）
-- 共享窗口删了：`GET/POST internal/shared…`、会话连接上的 `Shared`/`ReadShared`/`SharedFile`、`api.Shared*`、网页的 `shared.tsx`。远端频道在侧栏（`guild.list`、`channel.list` 里带 `_data.node` 的行，空闲时先取、远端事件后再取），点开是普通的频道页，ID `<节点>/<ID>`；消息、发送、表情、成员都走转发的 Satori。附件、加成员、脚本这些本机才有的不显示。
+- 共享窗口删了：`GET/POST internal/shared…`、会话连接上的 `Shared`/`ReadShared`/`SharedFile`、`api.Shared*`、网页的 `shared.tsx`。远端频道在侧栏（`guild.list`、`channel.list` 里带 `_data.node` 的行，空闲时先取、远端事件后再取），点开是普通的频道页，ID `<节点>/<ID>`；消息、发送、表情、成员都走转发的 Satori。加成员、脚本这些本机才有的不显示（附件见“附件”）。
 - 头像：对方给的头像地址（它自己的路径）改写成 `GET internal/nodes/{节点}/avatar?src=<路径>&v=<版本>`，经 Link 取（`link.Client.Image`，只取头像的路径），存在这边（`nodeface:` 头像），版本变了再取；断开时给存着的。远端频道、agent 的头像走原来的 `GET internal/channels/{<节点>/<ID>}/avatar`，同样经节点取。
 - 文件：远端话里的 `ir:<ID>` 改写成 `ir:<节点>/<ID>`；`GET internal/sessions/{<节点>/<频道>}/files/{<节点>/<ID>}`（`/thumb`、`/info`）经 Link 原样取（`link.Client.Fetch`，带 Range）。对方那边：另一个 Iridium 的登录读文件，只给共享频道里读得到的话写到的链接（`lookupAs` 的 `namedIn`），别的一律“找不到”。
 - 已读：这边的人的已读本来就在 `channel_reads`（按 `<节点>/<ID>`）；agent 读到哪也记在那里（成员 `agent:<会话>`，原来只在内存），重启后发送检查照旧。
 - 表情：另一个 Iridium 的登录只能删自己的表情（`user_id` 不给或是自己），`reaction.clear` 不行。
 - 叫醒：远端频道里人的话 `<at>` 这边的 agent（对方给的是这边应用的登录 `<应用>/agent:<会话>`，改写回 `agent:<会话>`），这边照本地 @ 叫醒它（`relay.DeliverThere`）：给的是那一条话，`<channel id="<节点>/<ID>" ir="<节点名>">`；不在干活就开一个回合，工作频道是远端频道，回合里说的话经 `message.create` 以它的登录发到那边（`relay.Remoter.SayThere`），这边不写；在干活就插进去，带 `event-joined-from`，用 `message.create` 回。它往远端的工作频道 `message.create` 时回执同样加 `posted-in-work`。只有人的话叫醒，agent 的不算：两个 Iridium 之间不数 agent 传话的轮数。经事件叫醒的只有对方自己的人（作者 `<节点>/<登录>`）；回合是那个人的，这个 agent 也能读写那个节点的频道（`Forward`），用量谁用记谁（kumo，2026-12-08）：记在对方那个人在这边的登录名下（`<节点>/<登录>`，`via` 是节点），和对方驱动的会话记 `<B>/<Who>` 一样，不记到这边的人头上。这边的人在远端频道 @ 这边的 agent，发出成功时就在这边叫醒（`wakeSent`），回合是这个人的；事件回来的那一条（作者是这边的人）不再叫醒，对方写成这边的人的话一律不叫醒（对方能冒名）。
 - 往对方去的调用里，话中的 `<at id>`、`user_id` 改成对方的写法（`<节点>/<ID>` → `<ID>`，这边的 → `<这边的应用>/<ID>`）；对方给另一个 Iridium 的 `<at>` 不再去掉应用前缀（同用户 ID）。
-- 还没做：远端频道里发附件（上传不转发）；上传的附件（不是 `ir:` 链接）在这边打不开；列表要翻完本机的频道才到远端的，远端未读不进标签页标题的数。
+- 还没做：列表要翻完本机的频道才到远端的，远端未读不进标签页标题的数。
+
+### 附件（2026-12-08）
+- 发：远端频道的输入框照常能附文件（选、贴、拖）。网页照本地的分块上传：`POST internal/sessions/{<节点>/<频道>}/uploads`、`PUT/GET/DELETE internal/uploads/{<节点>/<ID>}`、`…/complete`，这边经 Link（`link.Client.Send`，以这个人的登录）原样转到对方，任务和文件都在对方，大小上限是对方的；回答里的 ID、频道、文件的 `ref` 加 `<节点>/`，对方的路径不给（链接的照旧 `ir:<节点>/<ID>`）。`message.create` 的 `_data.attachments` 里 `<节点>/<ref>` 去掉节点再转过去。
+- 这边的文件写进远端的话里（`server/linkuploads.go`）：话里这边的 `ir:` 链接、这边会话的 `_data.attachments`、`_data.paths`（只有本机 socket 上的 `ir`）先各传到对方那个频道，换成对方的附件随话发出；Markdown 图片从字里去掉，链接留字，光秃秃的链接写成文件名。
+- 对方（答的一边）：另一个 Iridium 的登录发的话可以带附件，只认这个频道里上传的（`ref`），不认文件链接；可以只有附件没有字。
+- 读：对方的话带的附件（Satori `<img|video|audio|file src="internal:…">`）这边加上 `node="<节点>"`、去掉对方的路径；网页按 `<节点>/<ref>` 走 `GET internal/sessions/{<节点>/<频道>}/files/{<节点>/<ref>}`（`/thumb`、`/info`），和 `ir:` 链接一样经节点取。对方只给共享频道里看得到的话带着的附件（`carriedIn`：按那条话的文件归属的会话找），没发出去的上传、别的频道的一律“找不到”。
 
 ### 谁（kumo，2026-12-08：对方的 Kaede 在这边画成了人）
 - 网页读一个 ID 是谁只在一处（`web/src/who.ts`）：哪个节点看这一行自己说的（Satori 用户的 `_data.node`，成员行的 `node`），不按斜杠猜（应用的登录在本机也是 `<应用>/<登录>`）；去掉节点后的 ID 是 agent（`agent:<会话>`）、人、应用的登录、命令或 Iridium。

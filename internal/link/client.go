@@ -59,6 +59,10 @@ type Client interface {
 	// a part or a version (Range, If-*) carried: its answer whatever its status, the body the
 	// caller's to close; not reached, ErrOffline.
 	Fetch(ctx context.Context, id, path string, h http.Header) (*http.Response, error)
+	// Send makes req (its URL a path of link id's Iridium, with its query) there with the TOKEN,
+	// as login as there (made first, as Call's) where as is given: its answer whatever its status,
+	// the body the caller's to close; not reached, ErrOffline.
+	Send(ctx context.Context, id string, as *Login, req *http.Request) (*http.Response, error)
 }
 
 var _ Client = (*Manager)(nil)
@@ -267,14 +271,7 @@ func (m *Manager) whoAmI(ctx context.Context, l Link) (string, error) {
 var carried = []string{"Range", "If-Range", "If-None-Match", "If-Modified-Since"}
 
 func (m *Manager) Fetch(ctx context.Context, id, path string, h http.Header) (*http.Response, error) {
-	l, ok := m.get(id)
-	if !ok || l.Token == "" {
-		return nil, ErrNoLink
-	}
-	if !strings.HasPrefix(path, "/") || strings.HasPrefix(path, "//") {
-		return nil, errors.New("not an address of B's own")
-	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, l.URL+path, nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, path, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -283,9 +280,42 @@ func (m *Manager) Fetch(ctx context.Context, id, path string, h http.Header) (*h
 			req.Header.Set(k, v)
 		}
 	}
-	req.Header.Set("Authorization", "Bearer "+l.Token)
+	return m.Send(ctx, id, nil, req)
+}
+
+func (m *Manager) Send(ctx context.Context, id string, as *Login, req *http.Request) (*http.Response, error) {
+	l, ok := m.get(id)
+	if !ok || l.Token == "" {
+		return nil, ErrNoLink
+	}
+	path := req.URL.RequestURI()
+	if req.URL.IsAbs() || req.URL.Host != "" || !strings.HasPrefix(path, "/") || strings.HasPrefix(path, "//") {
+		return nil, errors.New("not an address of B's own")
+	}
+	u, err := url.Parse(l.URL + path)
+	if err != nil {
+		return nil, err
+	}
+	if as != nil {
+		m.mu.Lock()
+		st := m.status[id]
+		known := st != nil && st.made[as.ID] == loginSig(*as)
+		m.mu.Unlock()
+		if !known {
+			if err := m.Register(ctx, id, *as); err != nil {
+				return nil, err
+			}
+		}
+	}
+	out := req.Clone(ctx)
+	out.URL, out.Host, out.RequestURI = u, "", ""
+	out.Header.Set("Authorization", "Bearer "+l.Token)
+	if as != nil {
+		out.Header.Set(satori.HeaderPlatform, satori.Platform)
+		out.Header.Set(satori.HeaderUser, as.ID)
+	}
 	// No timeout of its own (a file may take long): ctx's.
-	resp, err := (&http.Client{Transport: m.hc.Transport}).Do(req)
+	resp, err := (&http.Client{Transport: m.hc.Transport}).Do(out)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrOffline, err)
 	}

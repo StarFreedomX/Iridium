@@ -177,12 +177,16 @@ func (s *Server) linkForOf(member string) (linkFor, bool) {
 // linkPost says text in channel ch, shared with c's Iridium (link l), as c, one of its logins
 // (message.create): its author c's member here ("<app>/<login>"), named as the login is, "-2"
 // where one in ch goes by that name (channel.Free); its @ wake the channel's agents as a
-// person's words do. Its agent ("agent:<session>") is held to what it has read (o.Seen).
+// person's words do. Its agent ("agent:<session>") is held to what it has read (o.Seen). Its
+// files (refs): uploaded into ch (by that Iridium: linkuploads.go), no file link.
 func (s *Server) linkPost(ctx context.Context, c caller, l serverlink.Link, ch, text string, refs []string, o satori.SendOpts) (api.SendReply, error) {
+	for _, r := range refs {
+		if files.IsLink(r) {
+			return api.SendReply{}, fmt.Errorf("%w: attachment %s: a file link is not sent from another Iridium; upload the file into the channel", session.ErrBadRequest, r)
+		}
+	}
 	switch {
-	case len(refs) > 0:
-		return api.SendReply{}, fmt.Errorf("%w: files are not sent from another Iridium", session.ErrBadRequest)
-	case strings.TrimSpace(text) == "":
+	case strings.TrimSpace(text) == "" && len(refs) == 0:
 		return api.SendReply{}, fmt.Errorf("%w: an empty message", session.ErrBadRequest)
 	case len(text) > maxSharedSay:
 		return api.SendReply{}, fmt.Errorf("%w: a message of at most %d bytes", session.ErrBadRequest, maxSharedSay)
@@ -210,8 +214,12 @@ func (s *Server) linkPost(ctx context.Context, c caller, l serverlink.Link, ch, 
 			return api.SendReply{}, &relay.BehindError{Text: behindText(missed) + "\n" + sharedLines(missed)}
 		}
 	}
+	given, images, err := s.files.Message(ch, text, refs)
+	if err != nil {
+		return api.SendReply{}, fileErr{err}
+	}
 	node := cmp.Or(s.Tag(c.App), l.Name)
-	r, err := s.relay.Post(ctx, relay.Post{Channel: ch, Text: text, Given: text, ID: o.ID, Quote: o.Quote,
+	r, err := s.relay.Post(ctx, relay.Post{Channel: ch, Text: text, Given: given, Images: images, Files: s.files.Refs(ch, refs), ID: o.ID, Quote: o.Quote,
 		From: session.FromLogin(c.App, c.Login, sourceTag(satori.Caller{AppName: node, LoginName: name})),
 		User: satori.User{ID: member, Name: name}, Member: member, By: c.App,
 		Origin: gate.Identity{App: c.App, Login: c.Login, Name: name},
@@ -333,6 +341,13 @@ func (s *Server) forwardTo(ctx context.Context, c caller, app, method string, bo
 		body = withData(body, "seen", s.remoteRead(c.session, app, ch.ChannelID))
 	}
 	as := s.linkLogin(c)
+	// The files of this one's it names, sent there first (linkuploads.go).
+	if method == "message.create" {
+		var err error
+		if body, err = s.filesThere(ctx, c, id, as, app, ch.ChannelID, body); err != nil {
+			return nil, err
+		}
+	}
 	n := nodeIDs{app: app, self: s.linkc.Self(id), me: as.ID}
 	if as.ID == gate.HostID {
 		n.me = "" // that Iridium's own host is "local" too
@@ -695,7 +710,29 @@ func (n nodeIDs) words(text string) string {
 			return satori.String([]satori.Element{e})
 		})
 	}
+	if strings.Contains(text, `src="internal:`) {
+		text = fileTags.ReplaceAllStringFunc(text, n.fileTag)
+	}
 	return text
+}
+
+// fileTags are the files a message carries as Satori writes them (fileElements): by internal: URLs.
+var fileTags = regexp.MustCompile(`<(?:img|image|video|audio|file)\s[^<>]*\bsrc="internal:[^"]*"[^<>]*/>`)
+
+// fileTag is file tag of Iridium app's words as it is here: said to be app's (node: the web reads
+// it there by "<app>/<ref>", linknode.go nodeFile); its path there left out but a link's
+// (ir:<app>/<id>, made so by words).
+func (n nodeIDs) fileTag(tag string) string {
+	els := satori.Parse(tag)
+	if len(els) != 1 || len(els[0].Children) > 0 {
+		return tag
+	}
+	e := els[0]
+	e.Attrs = slices.DeleteFunc(e.Attrs, func(a satori.Attr) bool {
+		return a.Key == "node" || a.Key == "path" && !strings.HasPrefix(a.Value, "ir:"+n.app+"/")
+	})
+	e.Attrs = append(e.Attrs, satori.Attr{Key: "node", Value: n.app})
+	return satori.String([]satori.Element{e})
 }
 
 // channel is channel v of Iridium app as it is here: "<app>/<id>", in no folder, its row (_data)
