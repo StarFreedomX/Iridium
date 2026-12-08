@@ -38,6 +38,7 @@ var upgrades = []upgradeStep{
 	{"0.2.112-no-dm", (*Server).upgradeNoDM},
 	{"0.2.120-wake-web", (*Server).upgradeWakeWeb},
 	{"0.2.121-link-kinds", (*Server).upgradeLinkKinds},
+	{"0.2.121-link-offers", (*Server).upgradeLinkOffers},
 }
 
 // gatedUpgrades run once the gate is open: they need the people (persons, Tag). 0.2.113's names
@@ -485,6 +486,20 @@ func (s *Server) upgradeLinkKinds() error {
 	}
 	_, err = s.st.ForgetKeptUnder(prefix)
 	return err
+}
+
+// upgradeLinkOffers: a link's offers kept before 0.2.114 (a role's, a login named apart from its
+// kind) were made over as each read of links.json read them; now once, and kept so.
+func (s *Server) upgradeLinkOffers() error {
+	if s.links == nil {
+		return nil
+	}
+	n, err := s.links.UpgradeOffers()
+	if err != nil {
+		return err
+	}
+	s.logf("server: upgrade: the offers of %d links made one login a kind of agent", n)
+	return nil
 }
 
 // upgradeComputerGroups: before 0.2.121 a folder group was made of each folder at another

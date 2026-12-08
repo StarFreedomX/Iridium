@@ -82,8 +82,17 @@ func TestOffersNoRole(t *testing.T) {
 	if _, err := Check(asked); !errors.Is(err, ErrBad) {
 		t.Errorf("a role offered: %v", err)
 	}
+	m := upgradedOffers(t, `{"links": [{"id": "l1", "url": "http://127.0.0.1:1", "offered": [{"login": "fish", "role": "r1"}, {"login": "claude", "agent": "claude"}]}]}`)
+	if got := m.List(); len(got) != 1 || len(got[0].Offered) != 1 || got[0].Offered[0].Login != "claude" {
+		t.Errorf("kept before: %+v", got)
+	}
+}
+
+// upgradedOffers are the links kept as kept (from before 0.2.114), read as they are, then made over
+// once by UpgradeOffers (server upgrade 0.2.121-link-offers) and kept so.
+func upgradedOffers(t *testing.T, kept string) *Manager {
+	t.Helper()
 	path := filepath.Join(t.TempDir(), FileName)
-	kept := `{"links": [{"id": "l1", "url": "http://127.0.0.1:1", "offered": [{"login": "fish", "role": "r1"}, {"login": "claude", "agent": "claude"}]}]}`
 	if err := os.WriteFile(path, []byte(kept), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -91,9 +100,27 @@ func TestOffersNoRole(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := m.List(); len(got) != 1 || len(got[0].Offered) != 1 || got[0].Offered[0].Login != "claude" {
-		t.Errorf("kept before: %+v", got)
+	var was file
+	if err := json.Unmarshal([]byte(kept), &was); err != nil {
+		t.Fatal(err)
 	}
+	if got := m.List(); len(got) != 1 || len(got[0].Offered) != len(was.Links[0].Offered) {
+		t.Fatalf("read as kept: %+v", got)
+	}
+	if n, err := m.UpgradeOffers(); n != 1 || err != nil {
+		t.Fatalf("upgrade: %d %v", n, err)
+	}
+	if n, err := m.UpgradeOffers(); n != 0 || err != nil {
+		t.Fatalf("again: %d %v", n, err)
+	}
+	again, err := New(path, fakeLocal{}, t.Logf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a, b := again.List(), m.List(); len(a) != len(b) || len(a[0].Offered) != len(b[0].Offered) {
+		t.Fatalf("not kept: %+v, %+v", a, b)
+	}
+	return again
 }
 
 // An offer's login is its kind, one each: one named apart (a role's name, Fable) is its kind, kept
@@ -106,15 +133,7 @@ func TestOffersByKind(t *testing.T) {
 	if _, err := Check(NewLink{URL: "http://127.0.0.1:1", Offered: []OfferState{{Agent: api.AgentClaude}, {Login: "Fable", Agent: api.AgentClaude}}}); !errors.Is(err, ErrBad) {
 		t.Errorf("claude twice: %v", err)
 	}
-	path := filepath.Join(t.TempDir(), FileName)
-	kept := `{"links": [{"id": "l1", "url": "http://127.0.0.1:1", "offered": [{"login": "claude", "agent": "claude"}, {"login": "克劳德大小姐", "agent": "claude"}, {"login": "Fable", "agent": "claude", "cwd": "/x"}, {"login": "色色肥鱼", "agent": "pi", "cwd": "/y"}]}]}`
-	if err := os.WriteFile(path, []byte(kept), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	m, err := New(path, fakeLocal{}, t.Logf)
-	if err != nil {
-		t.Fatal(err)
-	}
+	m := upgradedOffers(t, `{"links": [{"id": "l1", "url": "http://127.0.0.1:1", "offered": [{"login": "claude", "agent": "claude"}, {"login": "克劳德大小姐", "agent": "claude"}, {"login": "Fable", "agent": "claude", "cwd": "/x"}, {"login": "色色肥鱼", "agent": "pi", "cwd": "/y"}]}]}`)
 	got := m.List()
 	if len(got) != 1 || len(got[0].Offered) != 2 || got[0].Offered[0].Login != "claude" || got[0].Offered[1].Login != "pi" || got[0].Offered[1].Cwd != "/y" {
 		t.Errorf("kept before: %+v", got)
