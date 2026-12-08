@@ -1027,7 +1027,7 @@ function WsRow({ flip, id, name, root, sessions, hung, machine, remote, node, sc
         reveal
         icon={
           <NodeGroupMark node={node}>
-            <WsMark open={open} remote={!!remote} color={color} />
+            <WsMark open={open} color={color} />
           </NodeGroupMark>
         }
         // Its node not connected: greyed, 已断开 after its name (NodeGroupState).
@@ -1078,8 +1078,10 @@ function FolderLabel({ path }: { path: string }) {
   return <span className={jeb(path)}>{sp.m ? sp.label : tilde(path)}</span>;
 }
 
-function WsMark({ open, remote, color }: { open: boolean; remote: boolean; color?: Color }) {
-  return <FolderMark open={open} remote={remote} color={color} className="text-ink-2" />;
+// No cloud on it at another machine (kumo, 2026-12-08: it read as a server or a cloud drive): the
+// machine's face after the group's name says where.
+function WsMark({ open, color }: { open: boolean; color?: Color }) {
+  return <FolderMark open={open} color={color} className="text-ink-2" />;
 }
 
 /** My favorites' row (favorites.ts): open or folded; a session dropped on it goes first among
