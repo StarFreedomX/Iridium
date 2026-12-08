@@ -12,7 +12,6 @@ import (
 	"encoding/base32"
 	"encoding/hex"
 	"errors"
-	"fmt"
 	"io"
 	"log"
 	"mime"
@@ -273,24 +272,54 @@ func (s *Service) AnnotateBlocks(session, _ string, blocks []api.Block) {
 	}
 }
 
-// Attach makes a local file (the local ir's -a) an attachment of session.
+// Attach makes a local file (ir's -a, message.create's _data.paths, POST …/attach) an attachment
+// of session: a file link of the session (Link), kept in the state directory, so that the message
+// it goes with shows it after a restart too (a ref only in memory did not: a channel has no
+// record to find it in again). The FileRef is the file where it was attached, its Ref the link's.
 func (s *Service) Attach(session, path string) (api.FileRef, error) {
 	if _, err := s.o.Sessions.Cwd(session); err != nil {
 		return api.FileRef{}, err
 	}
-	if !filepath.IsAbs(path) {
-		return api.FileRef{}, fmt.Errorf("%w: the path must be absolute", ErrBad)
-	}
-	path = filepath.Clean(path)
-	if _, err := s.o.Guard.Check(path); err != nil {
-		return api.FileRef{}, err
-	}
-	info, err := s.Info(path)
+	l, err := s.Link(session, path)
 	if err != nil {
 		return api.FileRef{}, err
 	}
-	info.Ref = s.register(session, path)
+	info, err := s.Info(filepath.Clean(path))
+	if err != nil {
+		return api.FileRef{}, err
+	}
+	info.Ref, info.Sha256 = l.File.Ref, l.File.Sha256
 	return info, nil
+}
+
+// Relink is the link (Link) of the file at path, attached in session before 0.2.121 by ref, a
+// ref kept in memory alone and lost at a restart: ref must be the one session gave path.
+func (s *Service) Relink(session, ref, path string) (string, error) {
+	if !filepath.IsAbs(path) || s.ref(session, path) != ref {
+		return "", ErrNoRef
+	}
+	l, err := s.Link(session, path)
+	if err != nil {
+		return "", err
+	}
+	return l.File.Ref, nil
+}
+
+// attached is the path of attachment ref of session as the agent is given it and the message
+// keeps it: a link's file where it was attached while it is as it was then (else its copy), any
+// other's as Lookup has it.
+func (s *Service) attached(session, ref string) (string, error) {
+	if !IsLink(ref) {
+		return s.Lookup(session, ref)
+	}
+	l, err := s.linkOf(ref)
+	if err != nil {
+		return "", err
+	}
+	if filepath.IsAbs(l.Path) && s.asAttached(l) == nil {
+		return l.Path, nil
+	}
+	return s.given(l)
 }
 
 // Refs are the attachments refs of session as the page draws them (a channel's message keeps
@@ -298,7 +327,7 @@ func (s *Service) Attach(session, path string) (api.FileRef, error) {
 func (s *Service) Refs(session string, refs []string) []api.FileRef {
 	var out []api.FileRef
 	for _, r := range refs {
-		p, err := s.Lookup(session, r)
+		p, err := s.attached(session, r)
 		if err != nil {
 			continue
 		}

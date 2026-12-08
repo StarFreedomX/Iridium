@@ -11,6 +11,7 @@ import (
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/channel"
 	"github.com/kumoSleeping/iridium/internal/discover"
+	"github.com/kumoSleeping/iridium/internal/files"
 	"github.com/kumoSleeping/iridium/internal/gate"
 	serverlink "github.com/kumoSleeping/iridium/internal/link"
 	"github.com/kumoSleeping/iridium/internal/place"
@@ -39,6 +40,7 @@ var upgrades = []upgradeStep{
 	{"0.2.120-wake-web", (*Server).upgradeWakeWeb},
 	{"0.2.121-link-kinds", (*Server).upgradeLinkKinds},
 	{"0.2.121-link-offers", (*Server).upgradeLinkOffers},
+	{"0.2.121-attached-links", (*Server).upgradeAttachedLinks},
 }
 
 // gatedUpgrades run once the gate is open: they need the people (persons, Tag). 0.2.113's names
@@ -114,6 +116,59 @@ func (s *Server) upgradeFileRefs() error {
 		fixed++
 	}
 	s.logf("server: upgrade: %d messages' files named anew, %d files found nowhere (left as they are)", fixed, lost)
+	return nil
+}
+
+// upgradeAttachedLinks: a file attached by its path (ir's -a, message.create's _data.paths, POST
+// …/attach) was given a ref kept in memory alone before 0.2.121: after a restart a message of a
+// channel (no record to find it in again) showed nothing where it was. The message keeps the
+// file's path; each such file still there is given a link (files.Relink, of the session the ref
+// was given in: the message's owner or its channel), and the message names it by that. One gone
+// is lost: nothing kept its bytes.
+func (s *Server) upgradeAttachedLinks() error {
+	ms, err := s.st.MessagesWithFiles()
+	if err != nil {
+		return err
+	}
+	fixed, lost := 0, 0
+	for _, row := range ms {
+		var d channel.Data
+		if json.Unmarshal([]byte(row.Data), &d) != nil || len(d.Files) == 0 {
+			continue
+		}
+		owner := row.Channel
+		if !d.Sent {
+			owner = cmp.Or(d.Session, row.Channel)
+		}
+		changed := false
+		for i, f := range d.Files {
+			if f.Ref == "" || files.IsLink(f.Ref) || s.knownRef(owner, f.Ref) {
+				continue
+			}
+			id, err := s.files.Relink(owner, f.Ref, f.Path)
+			if err != nil && owner != row.Channel {
+				id, err = s.files.Relink(row.Channel, f.Ref, f.Path)
+			}
+			if err != nil {
+				lost++
+				continue
+			}
+			d.Files[i].Ref = id
+			changed = true
+		}
+		if !changed {
+			continue
+		}
+		b, err := json.Marshal(d)
+		if err != nil {
+			return err
+		}
+		if err := s.st.SetChannelMessageData(row.Channel, row.Seq, string(b)); err != nil {
+			return err
+		}
+		fixed++
+	}
+	s.logf("server: upgrade: %d messages' attached files given links, %d files gone (left as they are)", fixed, lost)
 	return nil
 }
 

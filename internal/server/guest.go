@@ -582,7 +582,7 @@ func (s *Server) sharedApps(c caller, l api.Apps) api.Apps {
 // learned elsewhere does not reach a file through a channel c enters.
 func (s *Server) lookupAs(c caller, id, ref string) (string, error) {
 	// Another Iridium's people and agents: a file link a message of the channel shared with it
-	// names, as it reads them (docs/node.md "消息里的文件"); nothing else here.
+	// names or carries, as it reads them (docs/node.md "消息里的文件"); nothing else here.
 	if s.isLinkCaller(c) {
 		if !files.IsLink(ref) {
 			// A file such a message carries (uploaded with it): by the session it is of.
@@ -591,7 +591,8 @@ func (s *Server) lookupAs(c caller, id, ref string) (string, error) {
 			}
 			return "", files.ErrNoRef
 		}
-		if !s.namedIn(id, ref) {
+		// Named in its words (ir:<id>), or carried as its file (attached by path: a link too).
+		if _, carried := s.carriedIn(id, ref); !carried && !s.namedIn(id, ref) {
 			return "", files.ErrNoRef
 		}
 		return s.files.Lookup(id, ref)

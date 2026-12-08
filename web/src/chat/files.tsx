@@ -51,10 +51,49 @@ export const shownAs = (session: string, f: FileRef, url: string) => (f.thumb &&
 function Bare({ session, f }: { session: string; f: FileRef }) {
   const url = api.fileURL(session, f.ref, false, f.mtime);
   const name = f.name;
+  const [lost, onLost] = useLost(url);
   if (f.kind === "image") return <Picture src={shownAs(session, f, url)} full={url} name={name} w={f.w} h={f.h} />;
-  if (f.kind === "video") return <video controls preload="metadata" src={url} style={{ aspectRatio: f.w && f.h ? `${f.w} / ${f.h}` : "16 / 9" }} className="block w-full max-w-120 rounded-lg shadow-[0_0_0_0.5px_var(--edge)]" aria-label={name} />;
-  if (f.kind === "audio") return <audio controls preload="metadata" src={url} className="w-full max-w-85" aria-label={name} />;
+  if ((f.kind === "video" || f.kind === "audio") && lost) return <Missing name={name} why={lost} />;
+  if (f.kind === "video") return <video controls preload="metadata" src={url} onError={onLost} style={{ aspectRatio: f.w && f.h ? `${f.w} / ${f.h}` : "16 / 9" }} className="block w-full max-w-120 rounded-lg shadow-[0_0_0_0.5px_var(--edge)]" aria-label={name} />;
+  if (f.kind === "audio") return <audio controls preload="metadata" src={url} onError={onLost} className="w-full max-w-85" aria-label={name} />;
   return <FileCard name={name} detail={size(f.size)} href={api.fileURL(session, f.ref, true, f.mtime)} view={url} mime={f.mime} code={CODE.test(f.name)} />;
+}
+
+/** Why a file the server named does not come: its Iridium not connected (409), else not there
+ *  (a file gone, a reference no longer known). */
+export type Lost = "offline" | "gone";
+
+/** What became of a file that did not load from url: asked once more for why, as an element is
+ *  not told; given now (it came in between), loaded again once (again: its key, to load anew). */
+export function useLost(url: string): [Lost | undefined, () => void, number] {
+  const [lost, setLost] = useState<Lost>();
+  const [again, setAgain] = useState(0);
+  const onLost = useCallback(() => {
+    if (url.startsWith("blob:")) return setLost("gone");
+    void fetch(url, { cache: "no-store" }).then(
+      (r) => {
+        void r.body?.cancel();
+        if (r.ok && !again) return setAgain(1);
+        setLost(r.status === 409 ? "offline" : "gone");
+      },
+      () => setLost("offline"),
+    );
+  }, [url, again]);
+  return [lost, onLost, again];
+}
+
+/** A file that is not there in its place: its name, why, as small as a file's card, no empty box
+ *  the size it would have had. */
+export function Missing({ name, why }: { name: string; why: Lost }) {
+  return (
+    <span role="img" aria-label={`${name} · ${t(why === "offline" ? "status.offline" : "msg.fileGone")}`} className="flex h-11 w-44 max-w-full items-center gap-2 rounded-lg px-2.5 text-left shadow-[0_0_0_0.5px_var(--edge)]">
+      <FileX2 size={16} aria-hidden className="shrink-0 text-ink-4" />
+      <span className="min-w-0">
+        <span className="block truncate text-sm text-ink-3">{name}</span>
+        <span className="block truncate text-xs text-ink-4">{t(why === "offline" ? "status.offline" : "msg.fileGone")}</span>
+      </span>
+    </span>
+  );
 }
 
 /** The pictures sent from this page, by the path they were uploaded to: what the copy on this device
@@ -63,14 +102,14 @@ export const previews = new Map<string, string>();
 
 /** An image that fades in once it has loaded (at once if it already has), over under if given.
  *  style: its aspect ratio, when known, so its place is kept before it loads. */
-function Shown({ src, under, alt, className, style, onReady }: { src: string; under?: string; alt: string; className: string; style?: CSSProperties; onReady?: () => void }) {
+function Shown({ src, under, alt, className, style, onReady, onError }: { src: string; under?: string; alt: string; className: string; style?: CSSProperties; onReady?: () => void; onError?: () => void }) {
   const [ready, setOne] = useState(false);
   const setReady = useCallback((v: boolean) => (setOne(v), v && onReady?.()), [onReady]);
   const done = useCallback((el: HTMLImageElement | null) => void (el?.complete && el.naturalWidth && setReady(true)), [setReady]);
   return (
     <>
       {under && <img src={under} alt="" aria-hidden className={cn(className, "absolute inset-0 size-full")} />}
-      <img ref={done} src={src} alt={alt} decoding="async" onLoad={() => setReady(true)} style={style} className={cn(className, "relative transition-opacity duration-(--dur-2) ease-(--ease-out)", ready ? "opacity-100" : "opacity-0")} />
+      <img ref={done} src={src} alt={alt} decoding="async" onLoad={() => setReady(true)} onError={onError} style={style} className={cn(className, "relative transition-opacity duration-(--dur-2) ease-(--ease-out)", ready ? "opacity-100" : "opacity-0")} />
     </>
   );
 }
@@ -100,10 +139,13 @@ export function Picture({ src, full, name, under, w, h }: { src: string; full: s
   const box = pictureBox(w, h);
   const style: CSSProperties | undefined = box ? { width: box.w, aspectRatio: `${box.w} / ${box.h}` } : undefined;
   const pos = box?.crop === "top" ? "object-top" : "object-center";
+  // Not there (gone, or its reference no longer known): said so, not an empty box its size.
+  const [lost, onLost, again] = useLost(src);
+  if (lost) return <Missing name={name} why={lost} />;
   return (
     <Zoom full={full} name={name}>
       <button type="button" aria-label={`${name} · ${t("msg.openImage")}`} style={box ? { width: box.w } : undefined} className={cn("g-press relative block max-w-full overflow-hidden rounded-lg shadow-[0_0_0_0.5px_var(--edge)]", !box && "w-fit")}>
-        <Shown src={src} under={under} alt={name} style={style} className={cn("block max-w-full object-cover", pos, box ? "w-full" : "max-h-105 max-w-85 min-h-14 min-w-20 h-auto w-auto")} />
+        <Shown key={again} src={src} under={under} alt={name} style={style} onError={onLost} className={cn("block max-w-full object-cover", pos, box ? "w-full" : "max-h-105 max-w-85 min-h-14 min-w-20 h-auto w-auto")} />
       </button>
     </Zoom>
   );
