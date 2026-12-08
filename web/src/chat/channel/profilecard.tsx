@@ -39,16 +39,17 @@ export function useCard(who: string) {
  *  the card into draws, fetched as the card opens and as the key is pointed at (prefetch.ts). */
 export type CardKey = { icon: ReactNode; label: string; run: () => void; disabled?: boolean; tone?: string; key?: string; ahead?: () => void; solid?: boolean };
 
-/** face: 56 across, round. sub: the line under the name (what an agent runs as, a person's
+/** face: 56 across, round; glow: its colours blurred over the banner (false: a face of none, as a
+ *  command's, whose glow would be a grey haze: plain paper).  sub: the line under the name (what an agent runs as, a person's
  *  app); state: the line after it (an agent's lamp and state). more: what else it shows, before
  *  its keys; after: under that (a script's runs, script.tsx); its keys always last, at the bottom (kumo, 2026-12-08). */
-export function ProfileCard({ face, name, sub, state, note, keys, more, after }: { face: ReactNode; name: string; sub?: ReactNode; state?: ReactNode; note?: string; keys: CardKey[]; more?: ReactNode; after?: ReactNode }) {
+export function ProfileCard({ face, glow = true, name, sub, state, note, keys, more, after }: { face: ReactNode; glow?: boolean; name: string; sub?: ReactNode; state?: ReactNode; note?: string; keys: CardKey[]; more?: ReactNode; after?: ReactNode }) {
   const aheads = keys.flatMap((k) => (k.ahead ? [k.ahead] : []));
   useAhead(aheads.length ? () => aheads.forEach((f) => f()) : undefined, [aheads.length]);
   return (
     <div className="flex flex-col">
       <div className="relative h-19 shrink-0 overflow-hidden border-b border-edge">
-        <FaceGlow>{face}</FaceGlow>
+        {glow && <FaceGlow>{face}</FaceGlow>}
       </div>
       <div className="flex flex-col px-3.5 pb-3.5">
         {/* On the banner's lower edge, ringed in the card's ground. */}

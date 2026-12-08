@@ -236,6 +236,7 @@ function Card({ channel, name, runNow, dir, back, edit, done }: { channel: strin
       )}
       <ProfileCard
         face={<ScriptFace size={56} />}
+        glow={false}
         name={x.name}
         state={state && <span className={cn(x.enabled && "text-err")}>{state}</span>}
         keys={keys}
