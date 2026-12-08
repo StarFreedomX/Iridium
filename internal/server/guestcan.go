@@ -37,11 +37,11 @@ var errBypassMode = &access.Denied{Reason: "a guest sets only a mode that asks o
 // errNonGuestHere: a guest would archive a channel someone not a guest is in.
 var errNonGuestHere = &access.Denied{Reason: "someone not a guest is in this channel: one not a guest archives it"}
 
-// guestActs: c, a guest login of ir_web in person or an agent of a turn it started, acts in
-// channel ch as one of its members: ch is a channel it enters; for an agent, one its session is
-// in too.
+// guestActs: c, a guest login of ir_web in person or an agent of a turn it started, or a person
+// of another Iridium (linkPerson), acts in channel ch as one of its members: ch is a channel it
+// enters (another Iridium's person: one its link shares); for an agent, one its session is in too.
 func (s *Server) guestActs(c caller, ch string) bool {
-	if !c.Web() || c.script != "" || s.ch == nil || s.nonGuest(c) {
+	if !c.Web() && !s.linkPerson(c) || c.script != "" || s.ch == nil || s.nonGuest(c) {
 		return false
 	}
 	if _, is := s.ch.Channel(ch); !is {
@@ -115,6 +115,25 @@ func (s *Server) guestHereOr(ok func(c caller, r *http.Request) bool) func(c cal
 // what it picks an agent to add from (choices, roles, personas).
 func (s *Server) webGuest(c caller, r *http.Request) bool {
 	return c.Web() && c.script == "" && r.URL.Query().Get("node") == "" && r.URL.Query().Get("app") == ""
+}
+
+// readsChoices: c reads what an agent may run with (choices): a guest (webGuest), or a person of
+// another Iridium, whose model menu of an agent of a channel shared with it lists them (docs/link.md
+// "谁").
+func (s *Server) readsChoices(c caller, r *http.Request) bool {
+	return s.webGuest(c, r) || s.linkPerson(c) && r.URL.Query().Get("node") == "" && r.URL.Query().Get("app") == ""
+}
+
+// linkPerson: c is a person of another Iridium, a login of its app here (linkOf), not one of its
+// agents: a guest of the channels its link shares, acting there as a guest of them does (docs/link.md
+// "谁"; kumo, 2026-12-08: 远端和本地一样, what that one does to an agent of such a channel is
+// this one's to allow, as it allows a guest).
+func (s *Server) linkPerson(c caller) bool {
+	if c.Login == "" || strings.HasPrefix(c.Login, "agent:") {
+		return false
+	}
+	_, ok := s.linkOf(c)
+	return ok
 }
 
 // usesAgent: c may act on agent session id as a member of channel ch: it may use the session,

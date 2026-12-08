@@ -404,8 +404,13 @@ func (s *Server) sessionGuard(next http.Handler) http.Handler {
 		id, sub, _ := strings.Cut(rest, "/")
 		id, _ = url.PathUnescape(id)
 		sub, _ = url.PathUnescape(sub)
-		// Another Iridium's channel: its routes answer who reads what it shares (linknode.go).
-		if _, _, remote := s.remoteID(id); remote {
+		// Another Iridium's channel or agent: what a member does to it done there (linknode.go
+		// nodeSessionAct); the rest its routes answer for who reads what it shares.
+		if app, sid, remote := s.remoteID(id); remote {
+			if _, escSub, _ := strings.Cut(rest, "/"); nodeSessionAct(r.Method, sub) {
+				s.nodeSessionSend(w, r, app, sid, escSub)
+				return
+			}
 			next.ServeHTTP(w, r)
 			return
 		}

@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/url"
@@ -17,8 +18,12 @@ import (
 	"time"
 
 	"github.com/kumoSleeping/iridium/internal/api"
+	"github.com/kumoSleeping/iridium/internal/channel"
 	"github.com/kumoSleeping/iridium/internal/files"
+	"github.com/kumoSleeping/iridium/internal/gate"
 	serverlink "github.com/kumoSleeping/iridium/internal/link"
+	"github.com/kumoSleeping/iridium/internal/session"
+	"github.com/kumoSleeping/iridium/internal/store"
 )
 
 // What of another Iridium's channels is read here through its link (docs/link.md "重新设计"):
@@ -284,4 +289,348 @@ func (s *Server) nodeSession(w http.ResponseWriter, r *http.Request, sub string)
 	w.WriteHeader(resp.StatusCode)
 	_, _ = w.Write(body)
 	return true
+}
+
+// ---- what a person here does in another Iridium's channel ----
+
+// What one here does in a channel another Iridium shares, to it and its agents (docs/link.md
+// "谁"; kumo, 2026-12-08: 远端和本地一样): what a member of a channel does to its agents here
+// (stop, its model, its wake-up, out…), asked of that Iridium by this one's link as the login
+// there of the one who does it (linkLogin), that Iridium's to allow (it takes such a login for a
+// guest of the channels the link shares) and to refuse, its refusal the answer.
+
+// nodeSend makes r (its method, its query with this one's ids of app's made app's own, and its
+// body, made by body where given) at path of Iridium app as the login there of r's caller, one
+// here who reads what it shares (manager): app's answer, its status and its body, a 2xx JSON body
+// made as named here by fix (nil: as it is). Not linked, not connected: as placeError has them.
+func (s *Server) nodeSend(w http.ResponseWriter, r *http.Request, app, path string, body, fix func(n nodeIDs, raw []byte) []byte) {
+	c := callerOf(r)
+	if !s.manager(c) {
+		forbid(w, errSharedGuest)
+		return
+	}
+	if s.linkc == nil {
+		placeError(w, errNoNode)
+		return
+	}
+	id, linked := s.linkc.Of(app)
+	if !linked {
+		placeError(w, errNoNode)
+		return
+	}
+	as := s.linkLogin(c)
+	n := nodeIDs{app: app, self: s.linkc.Self(id), me: as.ID}
+	if as.ID == gate.HostID {
+		n.me = ""
+	}
+	if q := r.URL.Query(); len(q) > 0 {
+		for k, vs := range q {
+			for i, v := range vs {
+				if rest, ok := strings.CutPrefix(v, app+"/"); ok {
+					vs[i] = rest
+				}
+			}
+			q[k] = vs
+		}
+		path += "?" + q.Encode()
+	}
+	var in []byte
+	if r.Body != nil && r.Method != http.MethodGet && r.Method != http.MethodHead {
+		var err error
+		if in, err = io.ReadAll(http.MaxBytesReader(w, r.Body, 1<<20)); err != nil {
+			refuse(w, http.StatusBadRequest, "bad_request", "the body: "+err.Error())
+			return
+		}
+		if body != nil && len(bytes.TrimSpace(in)) > 0 {
+			in = body(n, in)
+		}
+	}
+	var rd io.Reader = http.NoBody
+	if in != nil {
+		rd = bytes.NewReader(in)
+	}
+	req, err := http.NewRequestWithContext(r.Context(), r.Method, path, rd)
+	if err != nil {
+		s.error(w, err)
+		return
+	}
+	if in != nil {
+		req.Header.Set("Content-Type", cmp.Or(r.Header.Get("Content-Type"), "application/json"))
+	}
+	resp, err := s.linkc.Send(r.Context(), id, &as, req)
+	if errors.Is(err, serverlink.ErrOffline) {
+		placeError(w, errOffline)
+		return
+	}
+	if err != nil {
+		s.error(w, err)
+		return
+	}
+	defer resp.Body.Close()
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
+	if err != nil {
+		placeError(w, errOffline)
+		return
+	}
+	ok := resp.StatusCode >= 200 && resp.StatusCode < 300
+	if ok && fix != nil && json.Valid(raw) {
+		raw = fix(n, raw)
+	}
+	// Its TOKEN there is this one's, not the page's: what it does not take is refused, not a
+	// login gone here.
+	status := resp.StatusCode
+	if status == http.StatusUnauthorized {
+		status = http.StatusForbidden
+	}
+	w.Header().Set("Content-Type", cmp.Or(resp.Header.Get("Content-Type"), "application/json"))
+	w.WriteHeader(status)
+	_, _ = w.Write(raw)
+}
+
+// nodeSessionAct: method sub (internal/sessions/{id}/<sub>) of an agent of another Iridium's
+// channel is done there (nodeSend): what a guest of a channel does to its agents (guestSub: stop
+// its turn and its tasks, go on with or steer its queue, set its model, mode, effort, preset and
+// UltraCode, read its presets and what it was given), but its state and quota (nodeSession) and its
+// rename.
+func nodeSessionAct(method, sub string) bool {
+	return guestSub(method, sub) && sub != "" && sub != "quota"
+}
+
+// nodeSessionSend is internal/sessions/{id}/<sub> (escaped: rest) of {id}, "<node>/<session>",
+// done there (nodeSessionAct): what was given it there (injections) by its channels as here.
+func (s *Server) nodeSessionSend(w http.ResponseWriter, r *http.Request, app, sid, rest string) {
+	s.nodeSend(w, r, app, "/v1/internal/sessions/"+url.PathEscape(sid)+"/"+rest, nil, func(n nodeIDs, raw []byte) []byte {
+		var l []map[string]any
+		if json.Unmarshal(raw, &l) != nil {
+			return raw
+		}
+		for _, x := range l {
+			if ch, ok := x["channel"].(string); ok && ch != "" {
+				x["channel"] = n.app + "/" + ch
+			}
+		}
+		out, _ := json.Marshal(l)
+		return out
+	})
+}
+
+// nodeMembers serves internal/channels/{id}/members (GET), …/members/{member} (PATCH, DELETE) of
+// {id}, another Iridium's channel ("<node>/<channel>"), done there (nodeSend): the member, and the
+// senders a wake-up names, as there (nodeIDs.memberThere); the answer, the channel's members, as
+// here (nodeIDs.members). False: {id} is none.
+func (s *Server) nodeMembers(w http.ResponseWriter, r *http.Request) bool {
+	app, ch, ok := s.remoteID(r.PathValue("id"))
+	if !ok {
+		return false
+	}
+	path := "/v1/internal/channels/" + url.PathEscape(ch) + "/members"
+	var body func(n nodeIDs, raw []byte) []byte
+	if m := r.PathValue("member"); m != "" {
+		n := nodeIDs{app: app}
+		if s.linkc != nil {
+			if id, linked := s.linkc.Of(app); linked {
+				n.self = s.linkc.Self(id)
+			}
+		}
+		path += "/" + url.PathEscape(n.memberThere(m))
+		body = func(n nodeIDs, raw []byte) []byte {
+			var p map[string]json.RawMessage
+			var on []api.Trigger
+			if json.Unmarshal(raw, &p) != nil || json.Unmarshal(p["on"], &on) != nil || on == nil {
+				return raw
+			}
+			p["on"], _ = json.Marshal(n.triggers(on, n.memberThere))
+			out, _ := json.Marshal(p)
+			return out
+		}
+	}
+	s.nodeSend(w, r, app, path, body, func(n nodeIDs, raw []byte) []byte {
+		var ms api.ChannelMembers
+		if json.Unmarshal(raw, &ms) != nil {
+			return raw
+		}
+		out, _ := json.Marshal(n.members(ms))
+		return out
+	})
+	return true
+}
+
+// members is ms, a channel's members as Iridium app gives them, as here: its id "<app>/<id>",
+// each member as a user of app's is here (memberHere; this one's own as they are, else their node
+// said), what wakes an agent by the same names; nothing of a place there, nothing archived.
+func (n nodeIDs) members(ms api.ChannelMembers) api.ChannelMembers {
+	ms.Channel = n.app + "/" + ms.Channel
+	if ms.Me != "" {
+		ms.Me, _ = n.memberHere(ms.Me)
+	}
+	for i := range ms.Members {
+		m := &ms.Members[i]
+		here, own := n.memberHere(m.Member)
+		m.Member, m.Cwd, m.Computer, m.Node = here, "", "", ""
+		if !own {
+			m.Node = n.app
+		}
+		if m.On != nil {
+			m.On = n.triggers(m.On, func(e string) string { x, _ := n.memberHere(e); return x })
+		}
+	}
+	ms.Archived = nil
+	return ms
+}
+
+// memberHere is member m of a channel of Iridium app (or a sender a wake-up names) as here: the
+// user it is there (an agent "agent:<session>", a person of its pages by its login, a login of an
+// app "<app>/<login>") as a user of app's is here (user: "<app>/<id>", this one's own as it is:
+// own); everyone and every agent as they are.
+func (n nodeIDs) memberHere(m string) (here string, own bool) {
+	if m == "" || m == channel.Everyone || m == api.AnyAgent {
+		return m, false
+	}
+	if login, ok := strings.CutPrefix(m, gate.WebApp+"/"); ok && login != "*" {
+		m = login
+	}
+	return n.user(m)
+}
+
+// memberThere is memberHere the other way: one of app's as a member there ("<app>/agent:<s>" as
+// "agent:<s>", a person of its pages "<app>/<login>" as "ir_web/<login>"), one of this one's as
+// its login there ("<self>/<id>").
+func (n nodeIDs) memberThere(m string) string {
+	if m == "" || m == channel.Everyone || m == api.AnyAgent {
+		return m
+	}
+	if rest, ok := strings.CutPrefix(m, n.app+"/"); ok {
+		if strings.HasPrefix(rest, "agent:") || strings.Contains(rest, "/") {
+			return rest
+		}
+		return gate.WebApp + "/" + rest
+	}
+	if login, ok := strings.CutPrefix(m, gate.WebApp+"/"); ok && login != "*" {
+		m = login
+	}
+	return n.self + "/" + m
+}
+
+// triggers is on with the senders its messages' wake-ups name made by f.
+func (n nodeIDs) triggers(on []api.Trigger, f func(string) string) []api.Trigger {
+	out := make([]api.Trigger, len(on))
+	for i, t := range on {
+		if t.Message != nil {
+			m := *t.Message
+			m.From = make([]string, len(t.Message.From))
+			for j, e := range t.Message.From {
+				m.From[j] = f(e)
+			}
+			t.Message = &m
+		}
+		out[i] = t
+	}
+	return out
+}
+
+// nodeAnswer is what another Iridium answered a call made there for one here (nodeGet) that it
+// did not do: its status and body, the answer here as they are.
+type nodeAnswer struct {
+	status int
+	body   []byte
+}
+
+func (e *nodeAnswer) Error() string { return fmt.Sprintf("%d %s", e.status, bytes.TrimSpace(e.body)) }
+
+// nodeGet reads path of Iridium app as the login there of c, one here who reads what it shares,
+// into out: a refusal there a *nodeAnswer.
+func (s *Server) nodeGet(ctx context.Context, c caller, app, path string, out any) error {
+	if !s.manager(c) {
+		return errSharedGuest
+	}
+	if s.linkc == nil {
+		return errNoNode
+	}
+	id, linked := s.linkc.Of(app)
+	if !linked {
+		return errNoNode
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, path, nil)
+	if err != nil {
+		return err
+	}
+	as := s.linkLogin(c)
+	resp, err := s.linkc.Send(ctx, id, &as, req)
+	if errors.Is(err, serverlink.ErrOffline) {
+		return errOffline
+	}
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
+	if err != nil {
+		return errOffline
+	}
+	if resp.StatusCode != http.StatusOK {
+		return &nodeAnswer{status: resp.StatusCode, body: raw}
+	}
+	return json.Unmarshal(raw, out)
+}
+
+// answerNode answers with err where another Iridium refused (nodeAnswer); false: it did not.
+func answerNode(w http.ResponseWriter, err error) bool {
+	var e *nodeAnswer
+	if !errors.As(err, &e) {
+		return false
+	}
+	status := e.status
+	if status == http.StatusUnauthorized {
+		status = http.StatusForbidden
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_, _ = w.Write(e.body)
+	return true
+}
+
+// nodeCard is what a role kept from an agent of another Iridium's channel takes of its card
+// there (roleFromNode): its name, its persona, its face (an image, v its version; or an emoji or
+// a colour).
+type nodeCard struct {
+	name, persona, avatar string
+	img                   []byte
+	v                     string
+}
+
+// roleFromNode makes r what agent sid of a channel Iridium app shares runs with, as its state
+// there says, and gives its card there (docs/link.md "谁": 存为角色 keeps a role here, of what
+// that one says of it), both read by this one's link as c's login there. Its memory is that
+// one's: none kept.
+func (s *Server) roleFromNode(ctx context.Context, c caller, app, sid string, r *store.Role) (nodeCard, error) {
+	var st api.SessionState
+	if err := s.nodeGet(ctx, c, app, "/v1/internal/sessions/"+url.PathEscape(sid), &st); err != nil {
+		return nodeCard{}, err
+	}
+	if st.Channel || st.Agent == "" {
+		return nodeCard{}, fmt.Errorf("%w: a channel with no agent of its own is no role", session.ErrBadRequest)
+	}
+	var card api.MemberCard
+	if err := s.nodeGet(ctx, c, app, "/v1/internal/members/"+url.PathEscape(store.AgentMember(sid)), &card); err != nil {
+		return nodeCard{}, err
+	}
+	model := cmp.Or(st.Pick, st.Model)
+	if model == "default" {
+		model = st.Model
+	}
+	if !api.KnownModel(model) {
+		model = ""
+	}
+	r.Agent, r.Model, r.Effort, r.Preset = string(st.Agent), model, st.Effort, st.Preset
+	out := nodeCard{name: cmp.Or(card.Name, st.Nick), persona: card.Persona}
+	switch {
+	case strings.HasPrefix(card.Avatar, "/"):
+		// Its face, a path there: read by the link (nodeFace).
+		if img, v, ok := s.nodeFace(ctx, app, card.Avatar); ok {
+			out.img, out.v = img, v
+		}
+	default:
+		out.avatar = card.Avatar
+	}
+	return out, nil
 }

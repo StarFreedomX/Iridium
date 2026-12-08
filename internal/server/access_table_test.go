@@ -30,7 +30,8 @@ import (
 // Who may do what (docs/api.md "身份"), every route and Satori method by every kind of caller:
 // H the host's socket, T a login of ir_web not a guest, B a guest in channel A (not B), A an
 // agent in a turn B started, P an app (its login) named in A, C a computer's own TOKEN, L a login
-// of another Iridium's app whose link shares A's folder group (docs/link.md "重新设计"). A row
+// of another Iridium's app whose link shares A's folder group (docs/link.md "重新设计"; a person's
+// login acts there as a guest of A does: docs/link.md "谁"). A row
 // says who gets past (its letters); one not there is refused (401, 403) or does not find what
 // it asks for (404, or 422 of a session, user or guild it does not see). Where a route names a
 // channel ({id}, $CH), the callers a guest ask of A, then of B, which none of them gets; the
@@ -87,15 +88,15 @@ var accessTable = map[string]accessRow{
 
 	// Channels.
 	"GET internal/channels/{id}/members":             {who: "HTBAPL"},
-	"POST internal/channels/{id}/members":            {who: "HTBA", body: `{"agent":"claude"}`}, // a guest: a new agent in the channel's folder (TestGuestAddsAndRemovesAgent)
-	"PATCH internal/channels/{id}/members/{member}":  {who: "HTBA", body: `{"nick":"renamed"}`}, // a guest: an agent's
-	"DELETE internal/channels/{id}/members/{member}": {who: "HTBA"},                             // none there: a 422 of its own
-	"POST internal/channels/{id}/archived/{member}":  {who: "HTB"},                              // none archived: a 422 of its own; an agent's ir brings none back
+	"POST internal/channels/{id}/members":            {who: "HTBAL", body: `{"agent":"claude"}`}, // a guest: a new agent in the channel's folder (TestGuestAddsAndRemovesAgent)
+	"PATCH internal/channels/{id}/members/{member}":  {who: "HTBAL", body: `{"nick":"renamed"}`}, // a guest: an agent's
+	"DELETE internal/channels/{id}/members/{member}": {who: "HTBAL"},                             // none there: a 422 of its own
+	"POST internal/channels/{id}/archived/{member}":  {who: "HTBL"},                              // none archived: a 422 of its own; an agent's ir brings none back
 	"PUT internal/channels/{id}/people":              {who: "HT", body: `{"people":["*"]}`},
 	"GET internal/link/sessions":                     {who: "L"},                                // another Iridium's own TOKEN only
 	"GET internal/channels/{id}/avatar":              {who: "HTBAPL", nf: true, agents: "BAPL"}, // an agent of A: its face
-	"PUT internal/channels/{id}/avatar":              {who: "HTBA"},
-	"DELETE internal/channels/{id}/avatar":           {who: "HTBA"},
+	"PUT internal/channels/{id}/avatar":              {who: "HTBAL"},
+	"DELETE internal/channels/{id}/avatar":           {who: "HTBAL"},
 	"GET internal/channels/{id}/reads":               {who: "HTBAPL"},
 	"POST internal/channels/{id}/read":               {who: "HTBPL", body: `{"seq":1}`},
 	"POST internal/channels/{id}/continue":           {who: "HTBPL", body: `{"seq":1}`},
@@ -103,14 +104,14 @@ var accessTable = map[string]accessRow{
 	"GET internal/unread":                            {who: "HTBAPL"},
 	"POST internal/reads":                            {who: "HTBPL"},
 	"GET internal/channels/{id}/profile":             {who: "HTBAPL"},
-	"PATCH internal/channels/{id}":                   {who: "HTBA", body: `{"intro":"x"}`},
-	"GET internal/channels/{id}/scripts":             {who: "HTBA"},
+	"PATCH internal/channels/{id}":                   {who: "HTBAL", body: `{"intro":"x"}`},
+	"GET internal/channels/{id}/scripts":             {who: "HTBAL"},
 	"POST internal/channels/{id}/scripts":            {who: "HT", body: `{"name":"","run":""}`},
 	"PATCH internal/channels/{id}/scripts/{name}":    {who: "HT"},
 	"DELETE internal/channels/{id}/scripts/{name}":   {who: "HT"},
-	"GET internal/channels/{id}/scripts/{name}/runs": {who: "HTBA"},
+	"GET internal/channels/{id}/scripts/{name}/runs": {who: "HTBAL"},
 	"POST internal/channels/{id}/scripts/{name}/run": {who: "HT"},
-	"GET internal/agents/{agent}/choices":            {who: "HTBA"},
+	"GET internal/agents/{agent}/choices":            {who: "HTBAL"},
 	"GET internal/agents":                            {who: "HTBAPL"},
 	"GET internal/members/{who}":                     {who: "HTBAPL"},
 	"PATCH internal/members/{who}":                   {who: "HTA", body: `{"intro":"x"}`}, // an agent: itself
@@ -140,29 +141,29 @@ var accessTable = map[string]accessRow{
 	"GET internal/sessions/{id}/first":                {who: "HTBAPL"},
 	"GET internal/sessions/{id}/image":                {who: "HTBAPL"},
 	"GET internal/sessions/{id}/commands":             {who: "HTBAPL"},
-	"GET internal/sessions/{id}/injections":           {who: "HTBA", agents: "BA"},
+	"GET internal/sessions/{id}/injections":           {who: "HTBAL", agents: "BAL"},
 	"GET internal/sessions/{id}/manual":               {who: "HT", skip: true}, // no manual ask to see here
 	"POST internal/sessions/{id}/manual":              {who: ""},
 	"POST internal/sessions/{id}/confirm":             {who: ""},
 	"POST internal/sessions/{id}/approval":            {who: ""}, // deprecated alias of …/confirm
 	"GET internal/approvals":                          {who: "HTB"},
-	"GET internal/sessions/{id}/presets":              {who: "HTBA", agents: "BA"},
+	"GET internal/sessions/{id}/presets":              {who: "HTBAL", agents: "BAL"},
 	"GET internal/sessions/{id}/rules":                {who: "HT"},
 	"DELETE internal/sessions/{id}/rules":             {who: "HT"},
-	"PATCH internal/sessions/{id}":                    {who: "HT", agents: "BA"}, // a channel's is channel.update; a guest, an agent's name alone (TestGuestAgentSettings)
-	"POST internal/sessions/{id}/interrupt":           {who: "HT", agents: "BA"},
-	"POST internal/sessions/{id}/tasks/{task}/stop":   {who: "HTBA", skip: true}, // the agent's own 500 for a task not there
-	"POST internal/sessions/{id}/stop":                {who: "HTBA", skip: true}, // stops C's agent: the next one's 500, no process
-	"POST internal/sessions/{id}/recheck":             {who: "HT"},               // a guest: looked at again within a minute anyway
-	"PUT internal/sessions/{id}/model":                {who: "HT", body: `{"model":"x"}`, agents: "BA"},
-	"PUT internal/sessions/{id}/mode":                 {who: "HT", body: `{"mode":"x"}`, agents: "BA"}, // of a channel, no such session: its agents'; a guest none that asks nobody (TestGuestAgentSettings)
-	"PUT internal/sessions/{id}/effort":               {who: "HT", body: `{"effort":"x"}`, agents: "BA"},
-	"PUT internal/sessions/{id}/ultracode":            {who: "HT", agents: "BA"},
-	"PUT internal/sessions/{id}/preset":               {who: "HT", agents: "BA"},
+	"PATCH internal/sessions/{id}":                    {who: "HT", agents: "BAL"}, // a channel's is channel.update; a guest, an agent's name alone (TestGuestAgentSettings)
+	"POST internal/sessions/{id}/interrupt":           {who: "HT", agents: "BAL"},
+	"POST internal/sessions/{id}/tasks/{task}/stop":   {who: "HTBAL", skip: true}, // the agent's own 500 for a task not there
+	"POST internal/sessions/{id}/stop":                {who: "HTBAL", skip: true}, // stops C's agent: the next one's 500, no process
+	"POST internal/sessions/{id}/recheck":             {who: "HT"},                // a guest: looked at again within a minute anyway
+	"PUT internal/sessions/{id}/model":                {who: "HT", body: `{"model":"x"}`, agents: "BAL"},
+	"PUT internal/sessions/{id}/mode":                 {who: "HT", body: `{"mode":"x"}`, agents: "BAL"}, // of a channel, no such session: its agents'; a guest none that asks nobody (TestGuestAgentSettings)
+	"PUT internal/sessions/{id}/effort":               {who: "HT", body: `{"effort":"x"}`, agents: "BAL"},
+	"PUT internal/sessions/{id}/ultracode":            {who: "HT", agents: "BAL"},
+	"PUT internal/sessions/{id}/preset":               {who: "HT", agents: "BAL"},
 	"PUT internal/sessions/{id}/attach/{place}":       {who: ""}, // an app's alone, and every app is a guest (sessionRoute): no one
 	"DELETE internal/sessions/{id}/attach/{place}":    {who: ""},
-	"POST internal/sessions/{id}/queue/{input}/steer": {who: "HT", agents: "BA"},
-	"POST internal/sessions/{id}/continue":            {who: "HT", agents: "BA"},
+	"POST internal/sessions/{id}/queue/{input}/steer": {who: "HT", agents: "BAL"},
+	"POST internal/sessions/{id}/continue":            {who: "HT", agents: "BAL"},
 	"POST internal/sessions/{id}/shell":               {who: "HT", body: `{"line":"true"}`},
 	"GET internal/sessions/{id}/files/{ref}":          {who: "HTBAPL"},
 	"GET internal/sessions/{id}/files/{ref}/thumb":    {who: "HTBAPL"},
@@ -249,7 +250,7 @@ var accessTable = map[string]accessRow{
 	"POST internal/quota/refresh":                     {who: "HT", body: `{"agent":"pi"}`},
 	"POST internal/usage/reassign":                    {who: "HT", body: `{"from":["gone"],"to":"$KUMO"}`},
 	"GET internal/quota":                              {who: "HT"},
-	"GET internal/sessions/{id}/quota":                {who: "HTBA", nf: true, agents: "BAL"},
+	"GET internal/sessions/{id}/quota":                {who: "HTBAL", nf: true, agents: "BAL"},
 	"POST internal/invites":                           {who: "HT"}, // a new login; {login} its own: every login in person (TestIssueOwnLink)
 	"GET internal/needs":                              {who: "HTBPL"},
 	"GET internal/needs/{id}":                         {who: "HTA"},

@@ -9,7 +9,7 @@ import { change } from "../../pending";
 import { Popover } from "@base-ui/react/popover";
 import { useQueryClient } from "@tanstack/react-query";
 import { AtSign, ChevronRight, LayoutGrid, Box, Check, CircleStop, Contact, FoldVertical, Mail, PencilLine, Plus, ScrollText, ShieldCheck, UserMinus } from "lucide-react";
-import { useEffect, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
+import { useRef, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
 import { api } from "../../api/client";
 import { stopTurn } from "../live";
 import type { ChannelMembers, SessionState as LiveSession, Session, Trigger } from "../../api/types.gen";
@@ -24,10 +24,10 @@ import { agentName, cn, Lamp, lampOf, own, PopSurface, sessionStatusText, useEve
 import { levelName } from "../effort";
 import { MODEL_POPUP, SessionModels, useModelMenu, useMode } from "../meters";
 import { EditBody } from "./edit";
-import { badgeSize } from "../../node";
+import { badgeSize, isFar } from "../../node";
 import { NodeBadge, NodeLine, useNode } from "../../nodebadge";
 import { AgentPic, Face } from "./face";
-import { prefetchEdit } from "./gate";
+import { prefetchEdit, useMembers } from "./gate";
 import { useAhead } from "../../prefetch";
 import { recordAhead, showRecord } from "../recordopen";
 import { memberError } from "./key";
@@ -36,7 +36,7 @@ import { canOf, localSession, recordID, type Can } from "../../who";
 import { nodeStateAhead } from "../../chats";
 import { memberMenu, type MenuKey } from "./menu";
 import { recvWords, useRecvGroups, useRecvName, type RecvApp } from "./recv";
-import { fromOf, hasMore, recvLabel, toggle, withFrom } from "./scripts";
+import { fromOf, hasMore, onOf, recvLabel, toggle, withFrom } from "./scripts";
 import { CARD_POP, ProfileCard, type CardKey } from "./profilecard";
 import { Deeper, Paged, usePages } from "./pages";
 
@@ -81,8 +81,8 @@ function useStatus(a: AgentRow): AgentRow["status"] {
  *  lamp on the corner. A press opens its card; the right button, or a finger held down, its menu.
  *  One of another Iridium's (who.ts; docs/link.md "谁") is drawn by the same face, can (what may be
  *  done with it here, CAN_NODE) as its node gives it: its own picture and its node's badge, its
- *  lamp as its state there says, its card; its menu 提及 alone (all else in it would change it
- *  there). Its state asked again as it is pointed at: its card whole as it opens. */
+ *  lamp as its state there says, its card, its menu (what is done to it done there). Its state
+ *  asked again as it is pointed at: its card and its menu whole as they open. */
 export function AgentFace({ channel, a, can = canOf(a), call, record, may, size = 28 }: { channel: string; a: AgentRow; can?: Can; call?: (nick: string) => void; record?: (session: string, name?: string) => void; may: boolean; size?: number }) {
   const face = useRef<HTMLButtonElement>(null);
   const [menuAt, setMenuAt] = useMenuAt();
@@ -140,8 +140,8 @@ export function AgentFace({ channel, a, can = canOf(a), call, record, may, size 
           <AgentCard channel={channel} a={a} can={can} call={call} record={record} may={may} done={() => setDetail(false)} />
         </At>
       )}
-      {/* A node's agent's menu is its 提及 alone (MemberItems): none without it. */}
-      {menuEver && (localSession(a) !== undefined || call) && <MemberMenu channel={channel} a={a} may={may} at={menuAt} close={() => setMenuAt(null)} call={call} record={record} ask={(kind) => setAsked({ kind, a })} />}
+      {/* A guest's menu of an agent not of this Iridium's is its 提及 alone (MemberItems): none without it. */}
+      {menuEver && (localSession(a) !== undefined || !!rec || call) && <MemberMenu channel={channel} a={a} may={may} at={menuAt} close={() => setMenuAt(null)} call={call} record={record} ask={(kind) => setAsked({ kind, a })} />}
       <MemberAsks channel={channel} anchor={face} asked={asked} done={() => setAsked(null)} />
     </>
   );
@@ -249,10 +249,13 @@ function Pick({ icon, label, now, value, options, set, i }: { icon: ReactNode; l
  *  (onedit.tsx). */
 function WakePick({ channel, a, set, i }: { channel: string; a: AgentRow; set: (on: Trigger[]) => void; i: number }) {
   const outer = usePages();
-  const { main, apps } = useRecvGroups(channel, a.session);
+  const { main, apps } = useRecvGroups(channel, a.member);
   const name = useRecvName(channel);
-  const from = fromOf(a.on);
-  const flip = (entry: string) => () => set(withFrom(a.on, toggle(from, entry)));
+  // As its channel's members have it now (a node's agent's row is drawn from its message).
+  const m = useMembers(channel)?.members.find((x) => x.member === a.member);
+  const on = m ? onOf(m.on) : a.on;
+  const from = fromOf(on);
+  const flip = (entry: string) => () => set(withFrom(on, toggle(from, entry)));
   const row = (key: string, on: boolean, face: ReactNode, label: string, run?: () => void, j = 0) => (
     <Menu.Item key={key} closeOnClick={false} disabled={!run} onClick={run} style={{ "--i": j } as CSSProperties} className={cn(ITEM, !run && "data-disabled:opacity-100!")}>
       <span className="grid size-3.5 shrink-0 place-items-center text-ink">{on && <Check size={14} />}</span>
@@ -326,7 +329,7 @@ function WakePick({ channel, a, set, i }: { channel: string; a: AgentRow; set: (
             <Mail size={15} />
           </span>
           <span className="flex-1">{t("channel.recv")}</span>
-          <span className="max-w-36 truncate text-xs text-ink-3">{hasMore(a.on) ? t("on.more", { label: recvLabel(from, name, recvWords()) }) : recvLabel(from, name, recvWords())}</span>
+          <span className="max-w-36 truncate text-xs text-ink-3">{hasMore(on) ? t("on.more", { label: recvLabel(from, name, recvWords()) }) : recvLabel(from, name, recvWords())}</span>
         </>
       }
       title={t("channel.recv")}
@@ -395,39 +398,24 @@ function MemberMenu({ at, close, ...items }: { at: { x: number; y: number } | nu
  *  "@nick" into the composer; record: its session's record, where the page has its own way
  *  there; ask: 移出, 编辑资料, opened by the one who draws the menu (MemberAsks). */
 export function MemberItems({ channel, a, may, call, record, ask }: { channel: string; a: AgentRow; may: boolean; call?: (nick: string) => void; record?: (session: string, name?: string) => void; ask: (kind: AskKind) => void }) {
-  // A node's agent (who.ts) has no session here: its 提及, and its record read through its node
-  // (nodeRec), as its card has them.
+  // Its session's state: this Iridium's, or a node's agent's as its node gave it (nodeRec: asked
+  // with its channel's first screen and as its face or row is pointed at, chats.ts nodeStateAhead),
+  // its menu the same (docs/link.md "谁"; kumo, 2026-12-08: 远端和本地一样).
   const id = localSession(a);
-  const real = useSession(id ?? null);
+  const real = useSession(id ?? nodeRec(a));
   const row = useList()?.find((x) => id !== undefined && x.id === id);
   const s = real ?? (row && ghostOf(row));
-  const full = useManages();
-  const rec = !s && full && canOf(a).record ? nodeRec(a) : null;
-  // Whole as it opens: the record fetched as the menu is drawn.
-  useEffect(() => void (rec && recordAhead(rec)), [rec]);
   // A guest of the channel: what its agents are set to as a member has it, from what it is shown
   // of each (docs/api.md "身份"); before that is there, 提及 alone.
   if (!s) {
-    return (
-      <>
-        {call && a.nick && (
-          <Menu.Item onClick={() => requestAnimationFrame(() => call(callOf(a)))} style={{ "--i": 0 } as CSSProperties} className={ITEM}>
-            <span className="text-ink-2">
-              <AtSign size={15} />
-            </span>
-            <span className="flex-1">{t("channel.call")}</span>
-          </Menu.Item>
-        )}
-        {rec && (
-          <Menu.Item onClick={() => requestAnimationFrame(() => (record ?? showRecord)(rec, a.nick))} style={{ "--i": 1 } as CSSProperties} className={ITEM}>
-            <span className="text-ink-2">
-              <ScrollText size={15} />
-            </span>
-            <span className="flex-1">{t("channel.session")}</span>
-          </Menu.Item>
-        )}
-      </>
-    );
+    return call && a.nick ? (
+      <Menu.Item onClick={() => requestAnimationFrame(() => call(callOf(a)))} style={{ "--i": 0 } as CSSProperties} className={ITEM}>
+        <span className="text-ink-2">
+          <AtSign size={15} />
+        </span>
+        <span className="flex-1">{t("channel.call")}</span>
+      </Menu.Item>
+    ) : null;
   }
   return <Items channel={channel} a={a} s={s} may={may} call={call} record={record} ask={ask} />;
 }
@@ -439,11 +427,22 @@ function Items({ channel, a, s, may, call, record, ask }: Parameters<typeof Memb
   const full = useManages();
   // 存为角色's: the roles there are, asked for ahead (roles.tsx prefetchRoles).
   const roles = useRoles();
+  // A node's agent (who.ts): its session there by "<node>/<session>" (nodeRec), what is done to it
+  // done there; what may be done, what its node gives (canOf, CAN_NODE: not its card).
+  const far = nodeRec(a);
+  const sid = far ?? a.session;
+  const can = canOf(a);
   // What its items open in the popover at its face, asked as the menu opens: 编辑资料.
-  useAhead(() => full && prefetchEdit(qc, channel, a.session, true), [a.session, channel, full]);
+  useAhead(() => full && can.edit && prefetchEdit(qc, channel, a.session, true), [a.session, channel, full, can.edit]);
+  // A node's agent's record (上下文), read through its node: whole as it opens.
+  useAhead(() => far && full && void recordAhead(far), [far, full]);
   // Another Iridium's agent: its approval mode its owner's there (docs/link.md "会话接口").
   const mode = useMode(s);
-  const m = useModelMenu(s);
+  // A node's agent's models, where it has said none, as its node says (its channel's).
+  const m = useModelMenu(s, far ? { channel } : undefined);
+  // The members as the answer has them; a node's channel's asked again (api.ts farMembers: its
+  // rows are its node's, drawn from Satori's).
+  const membersNow = (ms: ChannelMembers) => (isFar(channel) ? void qc.invalidateQueries({ queryKey: ["members", channel] }) : qc.setQueryData<ChannelMembers>(["members", channel], ms));
   const act = (f: () => Promise<unknown>, err: string) => () => void f().catch((e) => toast(err, { error: true, description: errText(e) }));
   // Whose words wake it, as each is pressed: shown at once, then as the server has it; a ring
   // it makes told.
@@ -451,14 +450,14 @@ function Items({ channel, a, s, may, call, record, ask }: Parameters<typeof Memb
     const was = qc.getQueryData<ChannelMembers>(["members", channel]);
     if (was) qc.setQueryData<ChannelMembers>(["members", channel], { ...was, members: was.members.map((m) => (m.member === a.member ? { ...m, on } : m)) });
     void api.patchMember(channel, a.member, { on }).then(
-      (ms) => (qc.setQueryData<ChannelMembers>(["members", channel], ms), ms.warn?.length && toast(t("on.loop"), { description: ms.warn.join("\n") })),
+      (ms) => (membersNow(ms), ms.warn?.length && toast(t("on.loop"), { description: ms.warn.join("\n") })),
       (e) => (was && qc.setQueryData<ChannelMembers>(["members", channel], was), toast(t("err.action"), { error: true, description: memberError(e) })),
     );
   };
   // Each after a frame: the menu shuts first, and what opens is not shut with it.
   const later = (f: () => void) => () => requestAnimationFrame(f);
   // Its record: by the page's own way there; with none, its window all the same (recordopen.ts).
-  const view = !full ? undefined : () => (record ?? showRecord)(a.session, a.nick);
+  const view = !full || !can.record ? undefined : () => (record ?? showRecord)(sid, a.nick);
   const item = (i: number, icon: ReactNode, label: string, run: () => void, o: { tone?: string; disabled?: boolean; note?: string; key?: string; keep?: boolean } = {}) => (
     <Menu.Item key={o.key ?? label} onClick={run} closeOnClick={!o.keep} disabled={o.disabled} style={{ "--i": i } as CSSProperties} className={cn(ITEM, o.tone, "data-disabled:text-ink-3")}>
       <span className={o.disabled ? "text-ink-4" : (o.tone ?? "text-ink-2")}>{icon}</span>
@@ -501,7 +500,7 @@ function Items({ channel, a, s, may, call, record, ask }: Parameters<typeof Memb
         i={i}
       />
     ),
-    stop: (i) => item(i, <CircleStop size={15} />, t("channel.stop"), () => void stopTurn(a.session)),
+    stop: (i) => item(i, <CircleStop size={15} />, t("channel.stop"), () => void stopTurn(sid)),
     recv: (i) => <WakePick key="recv" channel={channel} a={a} set={setOn} i={i} />,
     edit: (i) => item(i, <PencilLine size={15} />, t("profile.edit"), later(() => ask("edit"))),
     // 存为角色 (roles.tsx saveAsRole): a role of its agent by its name there already, kept over it or
@@ -509,7 +508,7 @@ function Items({ channel, a, s, may, call, record, ask }: Parameters<typeof Memb
     role: (i) => {
       // The name the server keeps it by: its own (its nick here, as it is called), else its agent's.
       const same = sameRole(roles, a.agent, a.call && !a.call.startsWith("agent:") ? a.call : a.agent);
-      if (!same) return item(i, <Contact size={15} />, t("profile.roleSave"), () => void saveAsRole(a.session), { key: "role" });
+      if (!same) return item(i, <Contact size={15} />, t("profile.roleSave"), () => void saveAsRole(sid), { key: "role" });
       return (
         <Deeper
           key="role"
@@ -526,8 +525,8 @@ function Items({ channel, a, s, may, call, record, ask }: Parameters<typeof Memb
           popup={cn(POPUP, "no-bar min-w-52 max-w-[calc(100vw-16px)] p-1.5")}
         >
           <div className="g-stagger flex flex-col">
-            {item(0, <Contact size={15} />, t("profile.roleOver", { name: same.name }), () => void saveAsRole(a.session, same.id), { key: "over" })}
-            {item(1, <Plus size={15} />, t("profile.roleAsNew"), () => void saveAsRole(a.session), { key: "new" })}
+            {item(0, <Contact size={15} />, t("profile.roleOver", { name: same.name }), () => void saveAsRole(sid, same.id), { key: "over" })}
+            {item(1, <Plus size={15} />, t("profile.roleAsNew"), () => void saveAsRole(sid), { key: "new" })}
           </div>
         </Deeper>
       );
@@ -536,7 +535,7 @@ function Items({ channel, a, s, may, call, record, ask }: Parameters<typeof Memb
     // The session the channel is stays in it: shown, not offered.
     remove: (i) => item(i, <UserMinus size={15} />, t("channel.remove"), later(() => ask("remove")), { tone: "text-err" }),
   };
-  const list = memberMenu({ may, full, call: !!call && !!a.nick, models: m.models.length, modes: s.node ? 0 : mode.modes.length, busy: BUSY.has(s.status), session: !!view, keep: !s.node && !a.person });
+  const list = memberMenu({ may, full, call: !!call && !!a.nick, models: can.model ? m.models.length : 0, modes: s.node ? 0 : mode.modes.length, busy: can.stop && BUSY.has(s.status), session: !!view, keep: (!s.node || !!far) && !a.person, edit: can.edit });
   return <>{list.map((x, i) => draw[x.key](i, x.disabled))}</>;
 }
 
@@ -567,7 +566,9 @@ export function RemoveAsk({ channel, member, nick, anchor, open, onOpenChange }:
       // 移出并归档 in the one request (the server archives it first, then takes it out): the list
       // never has it out and not yet archived, shown in its folder a moment (kumo, 2026-11-26).
       const ms = archive ? await change(id, { archived: true }, () => api.removeMember(channel, member, true)) : await api.removeMember(channel, member);
-      qc.setQueryData<ChannelMembers>(["members", channel], ms);
+      // A node's channel's asked again (its rows are its node's: api.ts farMembers).
+      if (isFar(channel)) void qc.invalidateQueries({ queryKey: ["members", channel] });
+      else qc.setQueryData<ChannelMembers>(["members", channel], ms);
       done();
     } catch (e) {
       toast(t("err.action"), { error: true, description: memberError(e) });

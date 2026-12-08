@@ -148,7 +148,11 @@ export function ChannelPage({ id, sheet = 0, bar, record }: { id: string; sheet?
   );
   // When the channel has exactly one agent, keyboard shortcuts and /commands target it directly.
   const solo = agents.length === 1 ? agents[0] : undefined;
-  const soloState = solo ? states[0] : undefined;
+  // A node's channel of one agent: that one, by its state as its node gave it (its session there,
+  // "<node>/<session>"), what is done to it done there (docs/link.md "谁": 远端和本地一样).
+  const farAgents = isFar(id) ? (members?.members ?? []).map((m) => whoIs(m)).filter((w) => w.kind === "agent" && !!w.node && !!w.session) : [];
+  const farSolo = useSession(farAgents.length === 1 ? recordID(farAgents[0]!.session!, farAgents[0]!.node) : null);
+  const soloState = solo ? states[0] : (farSolo ?? undefined);
 
   // The stream carries the agents' states too, as far as it has room; the rest are asked for as
   // the list says they changed.
@@ -721,13 +725,14 @@ function ChannelComposer({ composer, s, solo: sole, agents, people, quote, unquo
       cycleMode={solo ? mode.cycle : () => {}}
       openModel={() => solo && setModelOpen(true)}
       openMode={() => solo && setModeOpen(true)}
-      openUsage={() => openUsage(usageAt(solo ?? s))}
+      // A node's agent's usage is its node's (who.ts CAN_NODE): none opened here.
+      openUsage={() => !isFar(solo?.id) && openUsage(usageAt(solo ?? s))}
       openContext={() => false}
       tools={
         solo ? (
           <span aria-hidden className="invisible flex w-0 overflow-hidden">
             <ModeKey mode={mode} open={modeOpen} onOpenChange={setModeOpen} />
-            <ModelKey s={solo} open={modelOpen} onOpenChange={setModelOpen} />
+            <ModelKey s={solo} at={isFar(s.id) ? { channel: s.id } : undefined} open={modelOpen} onOpenChange={setModelOpen} />
           </span>
         ) : undefined
       }

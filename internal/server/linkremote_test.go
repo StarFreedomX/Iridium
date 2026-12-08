@@ -852,7 +852,7 @@ func TestLinkRemoteRecord(t *testing.T) {
 // An agent of a channel another Iridium shares, read here as one of this one's is (docs/link.md
 // "谁"; kumo, 2026-12-08: 远端和本地一样): its state at GET internal/sessions/{<node>/<session>},
 // what a guest of the channel sees of it (its model, effort, lamp, context; no asks, queue or
-// place), its quota at …/quota; any other session of that Iridium's none; nothing of it done.
+// place), its quota at …/quota; any other session of that Iridium's none.
 func TestLinkRemoteAgentState(t *testing.T) {
 	t.Parallel()
 	b, a := start(t), start(t)
@@ -883,11 +883,11 @@ func TestLinkRemoteAgentState(t *testing.T) {
 		t.Fatalf("its state at B says more than a guest sees: %+v", st)
 	}
 	b.want(200, "web", "GET", "/v1/internal/sessions/"+url.PathEscape(rec)+"/quota", nil, nil)
-	// None other of A's; no guest of B's reads it; nothing of it done.
+	// None other of A's; what is done to it, done there (TestLinkRemoteActs).
 	b.want(422, "web", "GET", "/v1/internal/sessions/"+url.PathEscape(node+"/"+lone), nil, nil)
 	b.want(422, "web", "GET", "/v1/internal/sessions/"+url.PathEscape(node+"/"+lone)+"/quota", nil, nil)
-	if code := b.do("web", "POST", "/v1/internal/sessions/"+url.PathEscape(rec)+"/stop", nil, nil); code < 400 {
-		t.Fatalf("its turn stopped from B: %d", code)
+	if code := b.do("web", "POST", "/v1/internal/sessions/"+url.PathEscape(node+"/"+lone)+"/stop", nil, nil); code < 400 {
+		t.Fatalf("an agent of no channel shared stopped from B: %d", code)
 	}
 	if code := a.do("web", "GET", "/v1/internal/sessions/"+worker, nil, nil); code != 200 {
 		t.Fatalf("A reads its own: %d", code)
