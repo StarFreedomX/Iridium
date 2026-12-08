@@ -147,7 +147,8 @@ export function SettingsWindow({ tab, theme, setTheme }: { tab?: SettingsTab; th
   const [was, setWas] = useState(tab);
   if (tab !== was) (setWas(tab), setPath(null));
   const asked = path ?? pathOf(tab);
-  const at = asked.length || !wide ? asked : ["me"];
+  // Nothing asked for on a wide window: the list's first line's page (one who manages: Iridium).
+  const at = asked.length || !wide ? asked : [manages ? "ir" : "me"];
   const cur = at[at.length - 1] ?? "";
   const lit = at[0] ?? "";
   const [k, id] = /^[a-z]:/.test(cur) ? [cur.slice(0, 1), cur.slice(2)] : [cur, ""];
@@ -192,33 +193,40 @@ export function SettingsWindow({ tab, theme, setTheme }: { tab?: SettingsTab; th
     />
   );
   const icon = (I: LucideIcon) => <I size={16} className="shrink-0 text-ink-2" />;
+  // One who manages: Iridium, 角色, 电脑 first of all (kumo, 2026-12-08), then oneself and the rest.
   const list = (
     <div className="flex flex-col pb-4">
-      {/* Oneself first, a two-line row: face, name, class. */}
-      <ListRow
-        depth={0}
-        bare
-        flip="settings:me"
-        face
-        icon={<Avatar src={me?.avatar} name={me?.name ?? ""} size={FACE} pattern={me?.id} />}
-        label={<span className="min-w-0 truncate">{me?.name}</span>}
-        sub={<Line>{t(me?.guest ? "guest.tag" : "settings.member")}</Line>}
-        end={!wide && <ChevronRight size={15} className="mr-1 shrink-0 text-ink-4" />}
-        selected={wide && lit === "me"}
-        onClick={() => pick("me")}
-      />
+      {manages && (
+        <Group first>
+          {row("ir", icon(Server), "Iridium", update?.available ? <span className="size-1.5 rounded-full bg-err" aria-label={t("settings.updateReady")} /> : undefined)}
+          {row("roles", icon(IdCard), t("role.title"), n(roles.length), rolesBoardAhead)}
+          {row("computers", icon(Monitor), t("manage.computers"), n(computers.length), joinCodeAhead)}
+        </Group>
+      )}
+      <Group first={!manages}>
+        {/* Oneself, a two-line row: face, name, class. */}
+        <ListRow
+          depth={0}
+          bare
+          flip="settings:me"
+          face
+          icon={<Avatar src={me?.avatar} name={me?.name ?? ""} size={FACE} pattern={me?.id} />}
+          label={<span className="min-w-0 truncate">{me?.name}</span>}
+          sub={<Line>{t(me?.guest ? "guest.tag" : "settings.member")}</Line>}
+          end={!wide && <ChevronRight size={15} className="mr-1 shrink-0 text-ink-4" />}
+          selected={wide && lit === "me"}
+          onClick={() => pick("me")}
+        />
+      </Group>
       <Group>
         {row("looks", icon(Palette), t("settings.looks"))}
         {row("cache", icon(HardDrive), t("cache.title"), <CacheTotal />, cacheAhead)}
         <InstallRow />
       </Group>
-      {manages && (
+      {manages && (needs.length > 0 || held || local) && (
         <Group>
-          {row("ir", icon(Server), "Iridium", update?.available ? <span className="size-1.5 rounded-full bg-err" aria-label={t("settings.updateReady")} /> : undefined)}
-          {row("roles", icon(IdCard), t("role.title"), n(roles.length), rolesBoardAhead)}
           {/* While something waits on a person: its count on the red the me key's dot is (kumo, 2026-11-27). */}
           {(needs.length > 0 || held) && row("requests", icon(Inbox), t("manage.requests"), needs.length > 0 && <span className="grid h-4.5 min-w-4.5 place-items-center rounded-full bg-need px-1 text-[11px] font-medium text-on-ink">{needs.length}</span>)}
-          {row("computers", icon(Monitor), t("manage.computers"), n(computers.length), joinCodeAhead)}
           {local && row("secrets", icon(KeyRound), t("manage.secrets"), n(secrets?.length ?? 0))}
         </Group>
       )}
@@ -313,9 +321,10 @@ export function SettingsWindow({ tab, theme, setTheme }: { tab?: SettingsTab; th
   );
 }
 
-/** A group of the list's lines: apart from the next by its room alone (no heading, no line). */
-function Group({ children }: { children: ReactNode }) {
-  return <section className="flex flex-col pt-4">{children}</section>;
+/** A group of the list's lines: apart from the next by its room alone (no heading, no line);
+ *  first: the list's top, no room over it. */
+function Group({ first, children }: { first?: boolean; children: ReactNode }) {
+  return <section className={cn("flex flex-col", !first && "pt-4")}>{children}</section>;
 }
 
 /** 外观: what this page looks like, kept on this device (the small panel's order). */
