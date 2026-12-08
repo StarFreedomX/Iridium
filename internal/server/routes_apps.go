@@ -65,7 +65,9 @@ func (s *Server) appRoutes(mux *http.ServeMux) {
 	// manages' (invite).
 	mux.HandleFunc("POST /v1/internal/invites", s.invite)
 	mux.HandleFunc("GET /v1/internal/needs", s.listNeeds) // needs_more.go
-	mux.HandleFunc("POST /v1/internal/needs/{id}", s.approverOr(s.pairsOwn, s.answerNeed))
+	mux.HandleFunc("POST /v1/internal/needs/{id}", s.approverOr(func(c caller, r *http.Request) bool {
+		return s.pairsOwn(c, r) || s.answersOwn(c, r)
+	}, s.answerNeed))
 	// How one went, never a secret: for whoever manages, and any ir on the socket (an agent's in a
 	// session an app opened waits for its ir run's too).
 	mux.HandleFunc("GET /v1/internal/needs/{id}", func(w http.ResponseWriter, r *http.Request) {
@@ -644,8 +646,12 @@ func (s *Server) answerNeed(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	c := callerOf(r)
 	// What a person may not give, or an answer that cannot stand, leaves the need waiting for one
-	// that may. Denying it is anyone's who answers.
+	// that may. Denying it is anyone's who answers, but what a computer turned down: its owner's.
 	cf, ok := s.asks.peek(id)
+	if ok && cf.Kind == api.NeedComputerGrant && !s.seesGrant(c, cf) {
+		forbid(w, errNotOwner) // a computer's owner's alone, either way
+		return
+	}
 	if ok && a.Allow {
 		switch {
 		case cf.Kind == api.NeedSecretSet && (a.Value == "" || len(a.Value) > secrets.MaxValue):
