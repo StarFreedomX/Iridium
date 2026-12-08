@@ -13,13 +13,13 @@ import { Toast } from "@base-ui/react/toast";
 import { Tooltip } from "@base-ui/react/tooltip";
 import { BarChart3, Ellipsis, Gamepad2, IdCard, Settings } from "lucide-react";
 import { lazy, memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentType, type CSSProperties } from "react";
-import { api, queryClient } from "./api/client";
+import { queryClient } from "./api/client";
 import type { Workspace } from "./api/types.gen";
 import { firstScreen, watchTurns } from "./chats";
 import { NewHere } from "./create";
 import { onCreateAt, type BrowseAt } from "./places";
 import { listFromDevice } from "./device/first";
-import { agentsQ, manages, NO_ME, type Me, selfQ, useApps, useGuestFollow, useHome, useManages, useMe, useSettings, useUpdate, useWorkspaces } from "./data";
+import { agentsQ, manages, NO_ME, type Me, secretsQ, selfQ, useApps, useGuestFollow, useHome, useManages, useMe, useSettings, useUpdate, useWorkspaces } from "./data";
 import { FileWindow } from "./file-window";
 import { FileBrowserHandle, loadFileBrowser } from "./filebrowser-trigger";
 import { t, useLang } from "./i18n";
@@ -173,7 +173,7 @@ const loadPanels = () => {
   void queryClient.prefetchQuery({ ...selfQ, staleTime: 30_000 });
   // The credentials' rows too: their page slid in empty and filled after. This machine's own way
   // in alone (docs/api.md "身份": GET secrets).
-  if (queryClient.getQueryData<Me>(["me"])?.local) void queryClient.prefetchQuery({ queryKey: ["secrets"], queryFn: api.secrets, staleTime: 30_000 });
+  if (queryClient.getQueryData<Me>(["me"])?.local) void queryClient.prefetchQuery(secretsQ);
 };
 /** The usage's key pointed at or pressed: its code, and the figures it first draws. */
 const usageAhead = () => (loadPanels(), void import("./usage").then((m) => m.usageAhead()).catch(() => {}));

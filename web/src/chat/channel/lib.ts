@@ -4,11 +4,13 @@
 // (internal/deliver Mentions) and put into the composer; the agents listed under a channel's row;
 // a channel's lamp.
 import type { Asked, AskAnswer, ChannelMessage } from "../../api/client";
-import { type Agent, type Device, type FileRef, type Queued as QueuedInput, type Session, type Status, SystemID, type Trigger, type Ask } from "../../api/types.gen";
+import { type Agent, type ChannelMember, type Device, type FileRef, type Queued as QueuedInput, type Session, type Status, SystemID, type Trigger, type Ask } from "../../api/types.gen";
 import { blockOf } from "../../satori";
 import { seeMath } from "../mathload";
 import { onOf, recvOf } from "./scripts";
 import { who } from "../../who";
+import { agentName, lampOf } from "../../ui";
+import { nodeOf } from "../../node";
 
 /** Who said a message, or did what an event tells of (who.ts): an agent of the channel (its
  *  session, the nick it is called by, what it ran as), a person (their tag), a script of the
@@ -493,6 +495,21 @@ export function quoteAt(m: Pick<Msg, "author">, mine: boolean, agents: Pick<Agen
  *  (person) a login or an app, its name as nick, its app (or 应用) as name, its avatar. node: the
  *  node it is on (node.ts nodeOf), none for this Iridium's. */
 export type AgentRow = { session: string; member: string; agent: Agent; nick: string; call?: string; name: string; status: Status; on: Trigger[]; avatar?: string; person?: boolean; node?: string };
+
+/** A channel's agent as every place that lists it draws it (the page's agents and header, the
+ *  members' list): one row, one light. m: its member row (none yet: the list row's seed, its kind
+ *  and nick); live: its carried state, else row, its list row. Its kind and node as it runs
+ *  (live, else row) first, then as the member says; its lamp as it runs (ui.tsx lampOf: elsewhere
+ *  and waiting there, amber), the member's status only when neither is known. */
+export function agentRow(session: string, m: ChannelMember | undefined, live?: Lit, row?: Lit, seed?: { agent?: string; nick?: string }): AgentRow {
+  const of = live ?? row;
+  const agent = (of?.agent || m?.agent || seed?.agent || "claude") as Agent;
+  const node = nodeOf(m) || nodeOf(of);
+  const member = m?.member ?? `agent:${session}`;
+  return { session, member, agent, nick: m?.shown || m?.nick || seed?.nick || "", call: m ? m.nick || member : undefined, name: m?.name ?? agentName(agent), status: of ? lampOf(of) : (m?.status ?? "idle"), on: onOf(m?.on), ...(node ? { node } : {}) };
+}
+/** What agentRow reads of a session's state or list row. */
+type Lit = { agent?: string; status: Status; needs?: string; node?: string | null };
 
 /** The Satori user id of a person's member string: a login of ir_web's own id, another app's
  *  login the member itself ("<app>/<login>": kumo #270, bots were all "bot"), an app's for all of

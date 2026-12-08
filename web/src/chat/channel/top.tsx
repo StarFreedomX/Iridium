@@ -22,22 +22,22 @@ import { agentName, Avatar, cn, PeerFace, Tip, MenuPortal } from "../../ui";
 import { Face, MemberFace, MemberPic } from "./face";
 import { who } from "../../who";
 import { ContextMark } from "../meters";
-import { mayAct, useMembers } from "./gate";
+import { mayAct, useMembers, useStates } from "./gate";
 import { memberError } from "./key";
 import { AddAgents, farAt, FarRows, farShared, ITEM, POPUP, type Wake } from "./invite";
 import { Deeper, PageOf, Paged, SUB, usePaged, usePages } from "./pages";
 import { onAskAdd, onPressAdd, takeAdd } from "./adding";
 import { intendChoices, prefetchChoices } from "./pick";
 import { ahead as prefetchAhead, useAhead } from "../../prefetch";
-import type { AgentRow } from "./lib";
+import { agentRow } from "./lib";
 import { MemberAsks, MemberItems, type Ask } from "./members";
 import { ScriptFace, ScriptPop, scriptState, useScripts, type ScriptPage } from "./script";
-import { onOf, ruleLine } from "./scripts";
+import { ruleLine } from "./scripts";
 import { triggerWords, useRecvName } from "./recv";
 import { WorkKey } from "./workkey";
 import { actsOf } from "./menu";
 import { appAll, hasApp, hasLogin, isSeat, loginOf, peopleOf, pressApp, pressLogin } from "./setup";
-import { isFar, NODE_TYPE, nodeOf } from "../../node";
+import { isFar, NODE_TYPE } from "../../node";
 import { WithNode } from "../../nodebadge";
 import { PersonItems, usePersonActs } from "./person";
 
@@ -265,6 +265,8 @@ function MemberList({ id, intend, viewers, ask, script, inviteFirst, done }: { i
   const speaks = mayAct(members);
   const may = speaks;
   const agents = (members?.members ?? []).filter((m) => m.session);
+  // Each one's light as the page's header has it (lib.ts agentRow): its carried state first.
+  const states = useStates(agents.map((m) => m.session!));
   const { groups } = useAppGroups(members);
   // What the channel's page lends: its composer's @, its way to a session's record.
   const lent = actsOf(id);
@@ -310,11 +312,9 @@ function MemberList({ id, intend, viewers, ask, script, inviteFirst, done }: { i
       )}
       {/* No agents, no head for them (kumo, 2026-11-25). */}
       {agents.length > 0 && head(t("channel.agents"))}
-      {agents.map((m) => {
-        const row = list?.find((x) => x.id === m.session);
-        const agent = m.agent ?? row?.agent ?? "claude";
-        const node = nodeOf(m) || nodeOf(row);
-        const a: AgentRow = { session: m.session!, member: m.member, agent, nick: m.shown || m.nick || "", call: m.nick || `agent:${m.session}`, name: m.name ?? agentName(agent), status: m.status ?? row?.status ?? "idle", on: onOf(m.on), ...(node ? { node } : {}) };
+      {agents.map((m, i) => {
+        const a = agentRow(m.session!, m, states[i], list?.find((x) => x.id === m.session));
+        const agent = a.agent;
         return (
           <Sub
             key={m.member}

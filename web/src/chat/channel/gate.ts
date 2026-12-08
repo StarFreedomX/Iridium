@@ -2,14 +2,34 @@
 // a chat needs them to know whether the one looking is of its people.
 import { useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { useQuery } from "../../api/query";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api } from "../../api/client";
-import type { ChannelMembers, Memory, Profile } from "../../api/types.gen";
+import type { ChannelMembers, Memory, Profile, SessionState } from "../../api/types.gen";
 import { hostPersonasQ } from "../../persona";
-import { useCarried } from "../../store";
-import { useMe } from "../../data";
+import { prefetchRoles } from "../../roles";
+import { getCarried, onCarried, useCarried } from "../../store";
+import { useApps, useMe } from "../../data";
 import { userOf } from "./lib";
-import { isFar } from "../../node";
+import { isFar, nodeOf, type Nodes } from "../../node";
+
+/** A member's card as the daemon has it (GET members/{who}), the one query of it for whoever
+ *  reads it or asks it ahead: who, an agent's "agent:<session>", a person's login or app id. None
+ *  for a node's user or agent (docs/node.md "目标"): its card is the node's, drawn from what the
+ *  channel gave (enabled false; cardAhead skips it). */
+export const cardQ = (who: string, apps?: Nodes) => ({ queryKey: ["card", who], queryFn: () => api.memberCard(who), staleTime: 5_000, retry: false, enabled: !!who && !nodeOf(who, apps) });
+/** who's card asked ahead, as cardQ says (not a node's member's). */
+export function cardAhead(qc: QueryClient, who: string, apps?: Nodes) {
+  const q = cardQ(who, apps);
+  if (q.enabled) void qc.prefetchQuery(q);
+}
+
+/** The states of these sessions, as carried; drawn again as any of them changes. */
+export function useStates(ids: string[]): (SessionState | undefined)[] {
+  const [, redraw] = useState(0);
+  const key = ids.join(" ");
+  useEffect(() => onCarried((k) => k.startsWith("session:") && ids.includes(k.slice(8)) && redraw((n) => n + 1)), [key]);
+  return ids.map((id) => getCarried<SessionState>(`session:${id}`));
+}
 
 /** A channel's members (GET …/members), asked again whenever any channel's members change (the
  *  carried "channels") or sig does (what its agents run as). */
@@ -30,11 +50,12 @@ export function useMembers(id: string, sig = "") {
   // 打开时就是完整的").
   const data = q.data as ChannelMembers | undefined;
   const self = useMe().data?.id;
+  const apps = useApps().data?.apps;
   // A node's channel: its members' cards are the node's, none asked here.
   const who = data ? [...(self ? [self] : []), ...(isFar(id) ? [] : data.members.map((m) => (m.session ? m.member : userOf(m.member))))].join(" ") : "";
   useEffect(() => {
-    for (const w of who ? new Set(who.split(" ")) : []) void qc.prefetchQuery({ queryKey: ["card", w], queryFn: () => api.memberCard(w), staleTime: 30_000, retry: false });
-  }, [who, qc]);
+    for (const w of who ? new Set(who.split(" ")) : []) cardAhead(qc, w, apps);
+  }, [who, apps, qc]);
   return q.data as ChannelMembers | undefined;
 }
 
@@ -55,10 +76,10 @@ export const memoryQ = (session: string) => ({ queryKey: ["memory", session], qu
  *  opens, and as that key is pointed at (prefetch.ts useAhead). session: the agent's, or the
  *  session the channel is. */
 export function prefetchEdit(qc: QueryClient, channel: string, session?: string, agent?: boolean) {
-  const card = agent && session ? qc.getQueryData<Profile>(["card", `agent:${session}`]) : undefined;
+  const card = agent && session ? qc.getQueryData<Profile>(cardQ(`agent:${session}`).queryKey) : undefined;
   if (card && !qc.getQueryData(profileQ(channel, session).queryKey)) qc.setQueryData(profileQ(channel, session).queryKey, card);
   void qc.prefetchQuery({ ...profileQ(channel, agent ? session : undefined), staleTime: 5_000 });
   if (session) void qc.prefetchQuery({ ...memoryQ(session), staleTime: 5_000 });
-  void qc.prefetchQuery({ queryKey: ["roles"], queryFn: api.roles, staleTime: 5_000, retry: false });
+  prefetchRoles();
   if (agent) void qc.prefetchQuery(hostPersonasQ);
 }

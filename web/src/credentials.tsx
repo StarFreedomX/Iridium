@@ -10,13 +10,13 @@ import { useRef, useState } from "react";
 import { api } from "./api/client";
 import type { SecretInfo, SecretScope } from "./api/types.gen";
 import { ConfirmCard } from "./confirms";
+import { secretsQ } from "./data";
 import { t, useLang } from "./i18n";
 import { MenuItems } from "./sidebar";
 import { useConfirms } from "./store";
 import { errText, toast } from "./toast";
 import { ago, cn, own, useLongPress, useMenuAt, usePointAnchor, MenuPortal } from "./ui";
 
-export const secretsQ = { queryKey: ["secrets"], queryFn: api.secrets, staleTime: 30_000 };
 const NAME = /^[A-Z][A-Z0-9_]{0,63}$/;
 const BOX = "h-9 w-full min-w-0 rounded-md g-field px-2.5 text-sm outline-none placeholder:text-ink-3 pointer-coarse:h-11";
 
@@ -63,7 +63,7 @@ function NewSecret({ done }: { done: () => void }) {
       await api.putSecret(name, { value, ...(note.trim() ? { note: note.trim() } : {}) });
       setValue("");
       toast(t("secrets.stored", { name }));
-      await qc.invalidateQueries({ queryKey: ["secrets"] });
+      await qc.invalidateQueries({ queryKey: secretsQ.queryKey });
       done();
     } catch (e) {
       toast(t("err.secret"), { error: true, description: errText(e) });
@@ -112,7 +112,7 @@ function SecretRow({ s }: { s: SecretInfo }) {
     } catch (e) {
       toast(t("err.secret"), { error: true, description: errText(e) });
     }
-    await qc.invalidateQueries({ queryKey: ["secrets"] });
+    await qc.invalidateQueries({ queryKey: secretsQ.queryKey });
     busy.current = false;
   };
   const scope = s.scope || "all";

@@ -14,6 +14,7 @@ import { t } from "../src/i18n";
 import { hideRecord, recordAhead, showRecord } from "../src/chat/recordopen";
 import { RecordWindow } from "../src/chat/recordwindow";
 import { SubCard } from "../src/chat/subwork";
+import { foldersQ } from "../src/data";
 
 /** This machine's own page, logged in as a person (docs/node.md "本机"). */
 const LOCAL_ME = { id: "o1", name: "kumo", app: "ir_web", login: "o1", local: true, public: false, usedToday: 0 };
@@ -56,7 +57,7 @@ const flush = () => act(async () => void (await new Promise((r) => setTimeout(r,
 
 // What the page has from its start (app.tsx, the sidebar ask for them): who this is, the
 // workspaces, the home folder.
-beforeEach(() => (queryClient.setQueryData(["me"], LOCAL_ME), queryClient.setQueryData(["workspaces"], []), queryClient.setQueryData(["folders", "~"], { path: "/home/u" })));
+beforeEach(() => (queryClient.setQueryData(["me"], LOCAL_ME), queryClient.setQueryData(["workspaces"], []), queryClient.setQueryData(foldersQ("~").queryKey, { path: "/home/u" })));
 afterEach(() => {
   act(() => hideRecord());
   for (const r of roots.splice(0)) act(() => r.unmount());
