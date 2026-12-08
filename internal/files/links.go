@@ -56,14 +56,22 @@ func (s *Service) given(l link) (string, error) {
 	if l.Copied {
 		return filepath.Join(s.linkDir(), l.ID, l.Name), nil
 	}
-	if _, err := s.o.Guard.Check(l.Path); err != nil {
+	if err := s.asAttached(l); err != nil {
 		return "", err
+	}
+	return l.Path, nil
+}
+
+// asAttached: the file link l was made of is still there as it was then.
+func (s *Service) asAttached(l link) error {
+	if _, err := s.o.Guard.Check(l.Path); err != nil {
+		return err
 	}
 	st, err := os.Stat(l.Path)
 	if err != nil || !st.Mode().IsRegular() || st.Size() != l.Size || st.ModTime().UnixNano() != l.Mtime {
-		return "", ErrChanged
+		return ErrChanged
 	}
-	return l.Path, nil
+	return nil
 }
 
 // linkOf is the record of id.

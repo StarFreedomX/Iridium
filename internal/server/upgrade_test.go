@@ -27,14 +27,7 @@ func TestUpgradeFileRefs(t *testing.T) {
 	ch := b.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: b.work, Text: "first"})
 	b.waitReply("web", ch, "ok: first")
 	agent := b.agentOf(ch)
-	p := filepath.Join(b.work, "pic.png")
-	if err := os.WriteFile(p, []byte("\x89PNG\r\n\x1a\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	f, err := b.s.files.Attach(agent, p)
-	if err != nil {
-		t.Fatal(err)
-	}
+	f := uploadInto(t, b, agent, "pic.png", []byte("\x89PNG\r\n\x1a\n"))
 	if b.s.knownRef(ch, f.Ref) {
 		t.Fatal("known under the channel before")
 	}

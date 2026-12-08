@@ -84,7 +84,7 @@
 - 给 A 跑的 agent 的附件：见“会话接口”的“附件”（经 `Upload` 传到 A）。
 - 这边的文件写进远端的话里（`server/linkuploads.go`）：话里这边的 `ir:` 链接、这边会话的 `_data.attachments`、`_data.paths`（只有本机 socket 上的 `ir`）先各传到对方那个频道，换成对方的附件随话发出；Markdown 图片从字里去掉，链接留字，光秃秃的链接写成文件名。
 - 对方（答的一边）：另一个 Iridium 的登录发的话可以带附件，只认这个频道里上传的（`ref`），不认文件链接；可以只有附件没有字。
-- 读：对方的话带的附件（Satori `<img|video|audio|file src="internal:…">`）这边加上 `node="<节点>"`、去掉对方的路径；网页按 `<节点>/<ref>` 走 `GET internal/sessions/{<节点>/<频道>}/files/{<节点>/<ref>}`（`/thumb`、`/info`），和 `ir:` 链接一样经节点取。对方只给共享频道里看得到的话带着的附件（`carriedIn`：按那条话的文件归属的会话找），没发出去的上传、别的频道的一律“找不到”。
+- 读：对方的话带的附件（Satori `<img|video|audio|file src="internal:…">`）这边加上 `node="<节点>"`、去掉对方的路径；网页按 `<节点>/<ref>` 走 `GET internal/sessions/{<节点>/<频道>}/files/{<节点>/<ref>}`（`/thumb`、`/info`），和 `ir:` 链接一样经节点取。对方只给共享频道里看得到的话带着的附件（`carriedIn`：按那条话的文件归属的会话找；按路径附的是文件链接，话带着它也认，不必写在字里），没发出去的上传、别的频道的一律“找不到”。
 
 ### 谁（kumo，2026-12-08：对方的 Kaede 在这边画成了人）
 - 网页读一个 ID 是谁只在一处（`web/src/who.ts`）：哪个节点看这一行自己说的（Satori 用户的 `_data.node`，成员行的 `node`），不按斜杠猜（应用的登录在本机也是 `<应用>/<登录>`）；去掉节点后的 ID 是 agent（`agent:<会话>`）、人、应用的登录、命令或 Iridium。

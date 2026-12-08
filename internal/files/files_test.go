@@ -522,11 +522,81 @@ func TestMessageAttachments(t *testing.T) {
 	if err != nil || text != "look\n\n[附件] `"+pic+"`\n[附件] `"+doc+"`" || len(images) != 1 || images[0].MediaType != "image/png" {
 		t.Errorf("message: %q %d %v", text, len(images), err)
 	}
-	if _, _, err := r.s.Message("s2", "x", []string{a.Ref}); !errors.Is(err, ErrNoRef) {
-		t.Errorf("another session's attachment: %v", err)
+	if _, _, err := r.s.Message("s2", "x", []string{"abcdefghijklmnop"}); !errors.Is(err, ErrNoRef) {
+		t.Errorf("a ref no one gave: %v", err)
 	}
 	if _, err := r.s.Attach("s1", "rel.txt"); !errors.Is(err, ErrBad) {
 		t.Errorf("relative: %v", err)
+	}
+	if _, err := r.s.Attach("nosuch", pic); err == nil {
+		t.Error("attached in no session")
+	}
+}
+
+// A file attached by its path is a link: after a restart (the service made again over the same
+// state) its ref still gives it, and its copy once the file there changed or went; given to the
+// agent by its own path while it is as it was.
+func TestAttachOutlivesRestart(t *testing.T) {
+	r := newRig(t)
+	pic := filepath.Join(r.work, "pic.png")
+	writePNG(t, pic, 10, 10)
+	a, err := r.s.Attach("s1", pic)
+	if err != nil || !IsLink(a.Ref) || a.Path != pic || a.Name != "pic.png" || a.Kind != api.FileKindImage || a.W != 10 {
+		t.Fatalf("attached: %+v %v", a, err)
+	}
+	if b, _ := r.s.Attach("s1", pic); b.Ref != a.Ref {
+		t.Errorf("attached again: %s, was %s", b.Ref, a.Ref)
+	}
+	again := New(Options{State: r.state, Sessions: r.fs, Guard: r.s.o.Guard})
+	if p, err := again.Lookup("s1", a.Ref); err != nil || !strings.HasSuffix(p, "pic.png") {
+		t.Fatalf("after a restart: %q %v", p, err)
+	}
+	if fs := again.Refs("s1", []string{a.Ref}); len(fs) != 1 || fs[0].Path != pic || fs[0].Ref != a.Ref {
+		t.Fatalf("refs after a restart: %+v", fs)
+	}
+	text, _, err := again.Message("s1", "", []string{a.Ref})
+	if err != nil || text != "[附件] `"+pic+"`" {
+		t.Errorf("given: %q %v", text, err)
+	}
+	// Gone where it was: its copy.
+	os.Remove(pic)
+	p, err := again.Lookup("s1", a.Ref)
+	if err != nil {
+		t.Fatalf("gone there: %v", err)
+	}
+	if b, err := os.ReadFile(p); err != nil || !bytes.HasPrefix(b, []byte("\x89PNG")) {
+		t.Errorf("its copy: %v", err)
+	}
+	if fs := again.Refs("s1", []string{a.Ref}); len(fs) != 1 || fs[0].Path != p {
+		t.Errorf("refs, gone there: %+v", fs)
+	}
+}
+
+// A file attached before 0.2.121 (its ref in memory alone, the path kept by the message) is given
+// its link: only by the ref its session gave that path.
+func TestRelink(t *testing.T) {
+	r := newRig(t)
+	doc := r.file("doc.html", "<p>hi</p>")
+	old := r.s.ref("s1", doc)
+	if _, err := r.s.Lookup("s1", old); !errors.Is(err, ErrNoRef) {
+		t.Fatalf("known before: %v", err)
+	}
+	if _, err := r.s.Relink("s2", old, doc); !errors.Is(err, ErrNoRef) {
+		t.Errorf("another session's: %v", err)
+	}
+	if _, err := r.s.Relink("s1", old, r.file("other.txt", "x")); !errors.Is(err, ErrNoRef) {
+		t.Errorf("another path: %v", err)
+	}
+	id, err := r.s.Relink("s1", old, doc)
+	if err != nil || !IsLink(id) {
+		t.Fatalf("relinked: %q %v", id, err)
+	}
+	if p, err := r.s.Lookup("s1", id); err != nil || filepath.Base(p) != "doc.html" {
+		t.Errorf("lookup: %q %v", p, err)
+	}
+	os.Remove(doc)
+	if _, err := r.s.Relink("s1", old, doc); err == nil {
+		t.Error("relinked a file gone")
 	}
 }
 

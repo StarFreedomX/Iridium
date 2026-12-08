@@ -28,7 +28,7 @@ func (s *Service) Message(session, text string, refs []string) (string, []agent.
 	var images []agent.Image
 	total := 0
 	for _, r := range refs {
-		p, err := s.Lookup(session, r)
+		p, err := s.attached(session, r)
 		if err != nil {
 			return "", nil, fmt.Errorf("attachment %s: %w", r, err)
 		}
