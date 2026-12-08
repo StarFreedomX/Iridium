@@ -11,7 +11,7 @@ import (
 const (
 	MaxAttachments = 20
 	// Images past this many bytes in one message go by path only (a request has a size cap).
-	maxImageBytes = 20 << 20
+	MaxImageBytes = 20 << 20
 )
 
 // Message is text with the attachments (refs of session) added: each one's path on a line of
@@ -43,7 +43,7 @@ func (s *Service) Message(session, text string, refs []string) (string, []agent.
 		if info.Kind != "image" {
 			continue
 		}
-		if img, ok := ForClaude(p); ok && total+len(img.Data) <= maxImageBytes {
+		if img, ok := ForClaude(p); ok && total+len(img.Data) <= MaxImageBytes {
 			images = append(images, img)
 			total += len(img.Data)
 		}

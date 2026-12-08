@@ -50,14 +50,15 @@ func TestChainsByChannel(t *testing.T) {
 	}
 }
 
-// What an agent is given of earlier messages names their files, no paths (kumo, 2026-11-16).
+// What an agent is given of earlier messages names their files, no paths (kumo, 2026-11-16), each
+// with its message's number (kumo, 2026-12-08).
 func TestFileNames(t *testing.T) {
 	t.Parallel()
-	got := fileNames("look at these\n\n[附件] `/home/u/a.png`\n[文件] `/w/report.pdf`", []api.FileRef{{Name: "a.png", Path: "/home/u/a.png"}, {Name: "c.txt", Path: "/x/c.txt"}})
-	if want := "look at these\n（附件：a.png、report.pdf、c.txt）"; got != want {
+	got := fileNames("look at these\n\n[附件] `/home/u/a.png`\n[文件] `/w/report.pdf`", []api.FileRef{{Name: "a.png", Path: "/home/u/a.png"}, {Name: "c.txt", Path: "/x/c.txt"}}, 12)
+	if want := "look at these\n（附件：a.png，#12、report.pdf，#12、c.txt，#12）"; got != want {
 		t.Errorf("got %q, want %q", got, want)
 	}
-	if got := fileNames("plain words", nil); got != "plain words" {
+	if got := fileNames("plain words", nil, 3); got != "plain words" {
 		t.Errorf("no files: %q", got)
 	}
 }
