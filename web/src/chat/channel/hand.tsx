@@ -2,8 +2,10 @@
 // agent in it and nothing said, one line over a hand of this Iridium's roles (roles.tsx), fanned
 // out (fanOf), on a strip that scrolls sideways where it does not fit (a phone's, a narrow pane's;
 // a phone's sways slowly at rest). A card pressed is picked: raised a little where it lies, drawn
-// in its full colour, ticked; several may be. No card ever leaves its place or its order (kumo,
-// 2026-12-08: no hop); on a strip, the one pressed scrolled toward the middle. The
+// in its full colour, ticked; several may be. A card never leaves its place (kumo, 2026-12-08:
+// no hop): a picked one is lifted off the deck where it lies, over the rest, whole (the one
+// picked last over the others picked), in one ease; on a strip, the one pressed scrolled toward
+// the middle. The
 // composer's send takes them (takePicks): with words, one message.create that brings them in first
 // (docs/satori.md "_data.members"); with none, each invited as the + panel does (inviteOnly). The
 // last card is the + panel's (its top, pressAdd) and the roles' page (its foot: the card last
@@ -236,10 +238,13 @@ export function Hand({ channel, show: blank, bottom }: { channel: string; show: 
   // under them.
   const low = Math.max(0, ...Array.from({ length: n + 1 }, (_, i) => fan.slot(i)).map((p) => p.y + (cw / 2) * Math.sin((Math.abs(p.r) * Math.PI) / 180)));
   const foot = (phone ? 12 : 20) + low;
-  // Each in its place and its order, always: a picked one raised a little where it lies (--lift).
+  // Each in its place, always; a picked one over the rest, the one picked last on top, the rest in
+  // their order (CardKey: lifted where it lies, over them from the start, back under at the end).
   const at = (i: number): CSSProperties => {
     const p = fan.slot(i);
-    return { position: "absolute", left: 0, bottom: foot, zIndex: i + 1, "--x": `${p.x}px`, "--r": `${p.r}deg`, "--y": `${p.y}px` } as CSSProperties;
+    const k = cards[i]?.key;
+    const order = k === undefined ? -1 : picked.findIndex((x) => x.key === k);
+    return { position: "absolute", left: 0, bottom: foot, zIndex: order < 0 ? i + 1 : n + 2 + order, "--x": `${p.x}px`, "--r": `${p.r}deg`, "--y": `${p.y}px` } as CSSProperties;
   };
   return (
     <div
@@ -278,9 +283,15 @@ function keysToComposer(ch: string) {
   document.querySelector<HTMLElement>(`[data-keep="composer:${CSS.escape(ch)}"]`)?.focus({ preventScroll: true });
 }
 
-/** A card's place along the fan, its turn, its drop, raised a little as it is pointed at or
- *  picked, in one ease. */
-const FANNED = "[transform:translateX(var(--x,0px))_rotate(var(--r,0deg))_translateY(calc(var(--y,0px)-var(--lift,0px)))] transition-[transform,box-shadow,color] duration-(--dur-3) ease-(--ease-out)";
+/** A card's place along the fan, its turn, its drop, raised (and a picked one a little larger) as
+ *  it is pointed at or picked, in one ease. */
+const FANNED = "[transform:translateX(var(--x,0px))_rotate(var(--r,0deg))_translateY(calc(var(--y,0px)-var(--lift,0px)))_scale(var(--k,1))]";
+/** Its moves in one ease; its stacking at once. */
+const MOVE = "[transition-property:transform,box-shadow,color,z-index] [transition-duration:var(--dur-3),var(--dur-3),var(--dur-3),0s] ease-(--ease-out)";
+/** A picked card goes over the rest as its lift begins; one let go goes back under them as it
+ *  lands. */
+const OVER = cn(MOVE, "[transition-delay:0s]");
+const UNDER = cn(MOVE, "[transition-delay:0s,0s,0s,var(--dur-3)]");
 
 /** A role's card (or a kind's): face, name, what runs it, its persona's first line, on the paper
  *  under a band of its colour. Picked: the band deepens (its colour whole, gone over to it as an
@@ -315,8 +326,9 @@ function CardKey({ c, hue, on, style, phone, near, press }: { c: Card; hue: numb
         "relative flex shrink-0 flex-col overflow-hidden rounded-[16px] bg-paper p-3.5 text-left text-ink outline-none select-none focus-visible:ring-2 focus-visible:ring-ink/30",
         phone ? "h-42 w-30" : "h-52 w-38",
         FANNED,
-        // Picked, raised where it lies, under the next as before: never over a name (kumo, 2026-12-08).
-        on ? "shadow-[0_12px_26px_rgba(0,0,0,0.22),0_0_0_0.5px_var(--edge)] [--lift:16px]" : "shadow-[0_3px_10px_rgba(0,0,0,0.12),0_0_0_0.5px_var(--edge)] [--lift:0px] hover:[--lift:8px]",
+        // Picked: lifted off the deck where it lies, larger a little, its shadow deeper, over the
+        // rest from the start; let go, down again, under them once it lands (kumo, 2026-12-08).
+        on ? cn(OVER, "shadow-[0_14px_30px_rgba(0,0,0,0.24),0_0_0_0.5px_var(--edge)] [--lift:18px] [--k:1.03]") : cn(UNDER, "shadow-[0_3px_10px_rgba(0,0,0,0.12),0_0_0_0.5px_var(--edge)] [--lift:0px] hover:[--lift:8px]"),
       )}
     >
       {/* The band ends above the name: the face may cross its edge, the words never (kumo, 2026-12-08). */}
@@ -344,7 +356,7 @@ function CardKey({ c, hue, on, style, phone, near, press }: { c: Card; hue: numb
  *  card small (its face and name in its colour), to edit (kumo, 2026-12-07). */
 function MoreCard({ style, phone, channel, near, hue }: { style: CSSProperties; phone: boolean; channel: string; near: Card | null; hue: number }) {
   return (
-    <div style={style} className={cn("relative flex shrink-0 flex-col overflow-hidden rounded-[16px] bg-paper text-ink-3 shadow-[0_3px_10px_rgba(0,0,0,0.12),0_0_0_0.5px_var(--edge)]", phone ? "h-42 w-30" : "h-52 w-38", FANNED)}>
+    <div style={style} className={cn("relative flex shrink-0 flex-col overflow-hidden rounded-[16px] bg-paper text-ink-3 shadow-[0_3px_10px_rgba(0,0,0,0.12),0_0_0_0.5px_var(--edge)]", phone ? "h-42 w-30" : "h-52 w-38", FANNED, MOVE)}>
       <button type="button" aria-label={t("hand.add")} onClick={() => pressAdd(channel)} className="g-press grid flex-1 place-items-center bg-[color-mix(in_srgb,var(--run)_16%,var(--paper))] text-[color-mix(in_srgb,var(--run)_80%,var(--ink))] outline-none transition-[background-color] duration-(--dur-2) hover:bg-[color-mix(in_srgb,var(--run)_26%,var(--paper))]">
         <Plus size={phone ? 44 : 56} strokeWidth={1.2} />
       </button>
