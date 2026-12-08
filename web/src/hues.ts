@@ -133,8 +133,8 @@ const fnv = (s: string) => {
  *  those with an avatar's colour take theirs first, by ID, so the same logins come out the same on
  *  every device; one too near a hue taken moves to the nearest one far enough from all, or, with
  *  too many for that, the one furthest from all. Exported for its test. */
-export function spread(want: { id: string; hue: number | null }[]): Map<string, number> {
-  const gap = Math.min(GAP, (360 / Math.max(1, want.length)) * 0.8);
+export function spread(want: { id: string; hue: number | null }[], most = GAP): Map<string, number> {
+  const gap = Math.min(most, (360 / Math.max(1, want.length)) * 0.8);
   const order = [...want].sort((a, b) => Number(a.hue === null) - Number(b.hue === null) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
   const taken: number[] = [];
   const out = new Map<string, number>();
@@ -171,10 +171,29 @@ export function useHues(who: [id: string, avatar: string | undefined][]): Map<st
   return useMemo(() => new Map([...hues].map(([id, h]) => [id, hueColor(h)])), [hues]);
 }
 
+/** The agents' own colours (OKLCH hues of their marks, logos.ts): Claude's orange, OpenAI's green
+ *  for Codex (its mark is drawn in ink), DeepSeek's blue for dsh, pi's coral, Antigravity's blue.
+ *  A role or a kind whose face is its agent's mark is drawn in it (kumo, 2026-12-08: a Claude role
+ *  was a pale cyan). */
+export const BRAND: Record<string, number> = { claude: 39, codex: 170, dsh: 270, pi: 29, agy: 258 };
+
+/** The colours a role's card may be given (kumo, 2026-12-08), soft as a card's band draws them:
+ *  oklch(0.62 0.14 h) at eight hues round the circle, as sRGB, the value a role keeps
+ *  (Role.color). None: its face's. */
+export const CARD_COLOURS = ["#cd605a", "#c26e12", "#a18400", "#479c4d", "#009f99", "#0a8fd1", "#7f78d6", "#b464ae"];
+
+/** A card's colour: its own (Role.color) if it has one, else its hue's (the hand's band, roleboard.tsx). */
+export const cardTint = (hue: number, own?: string) => own || `oklch(0.62 0.14 ${Math.round(hue)})`;
+
+/** Cards' hues are only nudged apart (two alike by less than this), never moved off their own
+ *  colour far (kumo, 2026-12-08). */
+export const CARD_GAP = 14;
+
 /** useHues's hues themselves (OKLCH degrees), for one that draws its own shades of them (a role's
- *  card, chat/channel/hand.tsx). */
-export function useHueNumbers(who: [id: string, avatar: string | undefined][]): Map<string, number> {
-  const key = who.map(([id, a]) => `${id}\u0001${a ?? ""}`).join("\u0000");
+ *  card, chat/channel/hand.tsx). Each its avatar's hue once read, else its own (own: an agent's
+ *  mark's, BRAND), else one its id hashes to; gap: how far apart (GAP; a card's, CARD_GAP). */
+export function useHueNumbers(who: [id: string, avatar: string | undefined, own?: number][], gap = GAP): Map<string, number> {
+  const key = who.map(([id, a, own]) => `${id}\u0001${a ?? ""}\u0001${own ?? ""}`).join("\u0000");
   const [, setRead] = useState(0);
   useEffect(() => {
     let live = true;
@@ -185,5 +204,5 @@ export function useHueNumbers(who: [id: string, avatar: string | undefined][]): 
   }, [key]);
   const k = known();
   const sig = who.map(([, a]) => (a && k.has(a) ? String(k.get(a)) : "?")).join(",");
-  return useMemo(() => spread(who.map(([id, a]) => ({ id, hue: a ? (k.get(a) ?? null) : null }))), [key, sig]);
+  return useMemo(() => spread(who.map(([id, a, own]) => ({ id, hue: (a ? k.get(a) : null) ?? own ?? null })), gap), [key, sig, gap]);
 }

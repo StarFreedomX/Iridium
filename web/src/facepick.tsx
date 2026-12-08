@@ -1,11 +1,9 @@
-// A face or a background, chosen (docs/next/group.md "改资料"): an image uploaded, one emoji, a
-// colour, or none. One row: what it is, what it looks like now, a key for each way; the emoji
-// and the colours open under the row, in place (no popover: docs/前端设计规范.md "设置").
+// A face, chosen (docs/next/group.md "改资料"): a picture uploaded, or none (kumo, 2026-12-08: no
+// emoji, no colour). One row: what it is, what it looks like now, a key for each way.
 // And a line of a card that is typed (Field: what it is called by, its intro).
 // Used by 编辑资料 (chat/channel/edit.tsx) and this panel's own profile (profile.tsx).
-import { ImagePlus, LoaderCircle, Palette, Smile, Trash2 } from "lucide-react";
+import { ImagePlus, LoaderCircle, Trash2 } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { COLOURS, EMOJI, emojiOf } from "./facevalue";
 import { t } from "./i18n";
 import { errText, toast } from "./toast";
 import { cn, IconKey } from "./ui";
@@ -39,17 +37,14 @@ export const asDataURL = (f: Blob) =>
     r.readAsDataURL(f);
   });
 
-/** label: what it is (头像, 背景); preview: how it looks now; set: the value given, as the
- *  daemon takes it (a data: URL, an emoji, a colour, "" for none), saved at once. upload: a
- *  picture chosen goes there instead (a face: cropped first, as the face itself does). big: its
- *  line as a large page's (roleboard.tsx), its words larger. */
-export function FacePick({ label, preview, set, disabled, upload, still, big }: { label: string; preview: ReactNode; set: (v: string) => Promise<unknown>; disabled?: boolean; upload?: (f: File) => void; still?: boolean; big?: boolean }) {
-  const [open, setOpen] = useState<"emoji" | "colour" | null>(null);
-  // What was open stays drawn while it folds away.
-  const [shown, setShown] = useState<"emoji" | "colour">("emoji");
+/** label: what it is (头像); preview: how it looks now; set: the value given, as the daemon takes
+ *  it (a data: URL, "" for none), saved at once. upload: a picture chosen goes there instead (a
+ *  face: cropped first, as the face itself does). big: its line as a large page's (roleboard.tsx),
+ *  its words larger. A picture or none (kumo, 2026-12-08: no emoji, no colour; one kept from
+ *  before is drawn as it is). */
+export function FacePick({ label, preview, set, disabled, upload, big }: { label: string; preview: ReactNode; set: (v: string) => Promise<unknown>; disabled?: boolean; upload?: (f: File) => void; big?: boolean }) {
   const [busy, setBusy] = useState(false);
   const file = useRef<HTMLInputElement>(null);
-  const other = useRef<HTMLInputElement>(null);
   const give = async (v: string) => {
     if (busy) return;
     setBusy(true);
@@ -61,101 +56,40 @@ export function FacePick({ label, preview, set, disabled, upload, still, big }: 
       setBusy(false);
     }
   };
-  const giveNow = useRef(give);
-  giveNow.current = give;
-  // The colour chosen in the browser's own picker: given once it is put away, not at each move.
-  useEffect(() => {
-    const el = other.current;
-    if (!el) return;
-    const done = () => void giveNow.current(el.value);
-    el.addEventListener("change", done);
-    return () => el.removeEventListener("change", done);
-  }, []);
-  const toggle = (k: "emoji" | "colour") => (setShown(k), setOpen(open === k ? null : k));
   const off = disabled || busy;
   return (
-    <div className="flex flex-col">
-      <div className={cn("flex items-center gap-2 py-1", big ? "min-h-12" : "min-h-10")}>
-        <span className={cn("min-w-0 flex-1 truncate", big ? "text-[15px]" : "text-sm")}>{label}</span>
-        <span className="relative mr-1 grid shrink-0 place-items-center">
-          {preview}
-          {busy && (
-            <span className="g-fade absolute inset-0 grid place-items-center rounded-[inherit] bg-paper/70">
-              <LoaderCircle size={14} className="animate-spin text-ink-2" />
-            </span>
-          )}
-        </span>
-        <input
-          ref={file}
-          type="file"
-          accept="image/png,image/jpeg,image/webp"
-          hidden
-          onChange={(e) => {
-            const f = e.target.files?.[0];
-            e.target.value = "";
-            if (!f) return;
-            if (upload) return upload(f);
-            void shrink(f)
-              .then(asDataURL).then(give, (err) => toast(t("err.action"), { error: true, description: errText(err) }));
-          }}
-        />
-        <span className="flex shrink-0 items-center gap-0.5">
-          {/* still: no picture, only an emoji or a colour (a script's face). */}
-          {!still && (
-            <IconKey label={t("profile.upload")} disabled={off} onClick={() => file.current?.click()} className="size-7">
-              <ImagePlus size={15} />
-            </IconKey>
-          )}
-          <IconKey label={t("profile.emoji")} disabled={off} aria-expanded={open === "emoji"} onClick={() => toggle("emoji")} className={cn("size-7", open === "emoji" && "g-picked text-ink")}>
-            <Smile size={15} />
-          </IconKey>
-          <IconKey label={t("profile.colour")} disabled={off} aria-expanded={open === "colour"} onClick={() => toggle("colour")} className={cn("size-7", open === "colour" && "g-picked text-ink")}>
-            <Palette size={15} />
-          </IconKey>
-          <IconKey label={t("profile.remove")} disabled={off} onClick={() => void give("")} className="size-7">
-            <Trash2 size={15} />
-          </IconKey>
-        </span>
-      </div>
-      <div aria-hidden={!open || undefined} inert={!open || undefined} className="g-reveal" data-open={open ? "" : undefined}>
-        <div className="min-h-0 overflow-hidden">
-          <div className="flex flex-wrap items-center justify-end gap-1 pt-0.5 pb-2">
-            {shown === "emoji" ? (
-              <>
-                {EMOJI.map((e) => (
-                  <button key={e} type="button" disabled={off} onClick={() => void give(e)} className="g-press grid size-8 place-items-center rounded-md text-[length:calc(18px*var(--s))] leading-none hover:g-picked pointer-coarse:size-10">
-                    {e}
-                  </button>
-                ))}
-                {/* Any other: typed (the system's emoji keyboard); the one typed last is taken. */}
-                <input
-                  aria-label={t("profile.emojiType")}
-                  placeholder={t("profile.emojiType")}
-                  disabled={off}
-                  value=""
-                  onChange={(e) => {
-                    const v = emojiOf(e.target.value);
-                    if (v) void give(v);
-                  }}
-                  className="no-ring h-8 w-32 min-w-0 rounded-md bg-fill px-2.5 text-sm placeholder:text-ink-3 pointer-coarse:h-10"
-                />
-              </>
-            ) : (
-              <>
-                {COLOURS.map((c) => (
-                  <button key={c} type="button" disabled={off} aria-label={c} onClick={() => void give(c)} className="g-press grid size-8 place-items-center rounded-md hover:g-picked pointer-coarse:size-10">
-                    <span className="size-5 rounded-full shadow-[inset_0_0_0_0.5px_var(--edge)]" style={{ background: c }} />
-                  </button>
-                ))}
-                <label className={cn("g-press relative grid size-8 cursor-pointer place-items-center rounded-md text-ink-2 hover:g-picked hover:text-ink pointer-coarse:size-10", off && "pointer-events-none opacity-40")} aria-label={t("profile.colourOther")}>
-                  <span className="size-5 rounded-full shadow-[inset_0_0_0_0.5px_var(--edge)]" style={{ background: "conic-gradient(#e5484d, #f5d90a, #46a758, #0090ff, #8e4ec6, #e5484d)" }} />
-                  <input ref={other} type="color" defaultValue="#2f4f6f" disabled={off} className="absolute inset-0 size-full cursor-pointer opacity-0" />
-                </label>
-              </>
-            )}
-          </div>
-        </div>
-      </div>
+    <div className={cn("flex items-center gap-2 py-1", big ? "min-h-12" : "min-h-10")}>
+      <span className={cn("min-w-0 flex-1 truncate", big ? "text-[15px]" : "text-sm")}>{label}</span>
+      <span className="relative mr-1 grid shrink-0 place-items-center">
+        {preview}
+        {busy && (
+          <span className="g-fade absolute inset-0 grid place-items-center rounded-[inherit] bg-paper/70">
+            <LoaderCircle size={14} className="animate-spin text-ink-2" />
+          </span>
+        )}
+      </span>
+      <input
+        ref={file}
+        type="file"
+        accept="image/png,image/jpeg,image/webp"
+        hidden
+        onChange={(e) => {
+          const f = e.target.files?.[0];
+          e.target.value = "";
+          if (!f) return;
+          if (upload) return upload(f);
+          void shrink(f)
+            .then(asDataURL).then(give, (err) => toast(t("err.action"), { error: true, description: errText(err) }));
+        }}
+      />
+      <span className="flex shrink-0 items-center gap-0.5">
+        <IconKey label={t("profile.upload")} disabled={off} onClick={() => file.current?.click()} className="size-7">
+          <ImagePlus size={15} />
+        </IconKey>
+        <IconKey label={t("profile.remove")} disabled={off} onClick={() => void give("")} className="size-7">
+          <Trash2 size={15} />
+        </IconKey>
+      </span>
     </div>
   );
 }

@@ -578,6 +578,11 @@ var schema = []string{
 		PRIMARY KEY (login, role)
 	);
 	ALTER TABLE roles DROP COLUMN used_at;`,
+	// 78: a role keeps a thinking effort again (kumo, 2026-12-08: a role is a quick preset for
+	// starting an agent, its model and its effort both): what its sessions start at unless told
+	// otherwise, '' the agent's own; and its card's colour ("#rrggbb"; '' its face's).
+	`ALTER TABLE roles ADD COLUMN effort TEXT NOT NULL DEFAULT '';
+	ALTER TABLE roles ADD COLUMN color TEXT NOT NULL DEFAULT '';`,
 }
 
 // idleConns is how many connections to the database are kept open while unused.

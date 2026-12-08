@@ -230,14 +230,17 @@ func (s *Store) SetProfileTold(session, channel, told string) error {
 // ---- roles ----
 
 // Role is a card kept to start sessions from: Name is the card's own; its intro, persona, face and
-// background are the profile under RoleProfileKey(ID). Model and Preset (dsh's) are what its
-// sessions start with unless told otherwise; no effort, no mode: those are the task's.
+// background are the profile under RoleProfileKey(ID). Model, Effort and Preset (dsh's) are what
+// its sessions start with unless told otherwise (kumo, 2026-12-08: the effort too); no mode.
+// Color: its card's colour ("#rrggbb"; "" its face's).
 type Role struct {
 	ID      string
 	Name    string
 	Agent   string
 	Model   string
+	Effort  string
 	Preset  string
+	Color   string
 	Sort    float64
 	Created int64
 }
@@ -250,10 +253,10 @@ func (s *Store) PutRole(r Role) error {
 	if r.Created == 0 {
 		r.Created = now()
 	}
-	_, err := s.db.Exec(`INSERT INTO roles (id, name, agent, model, preset, sort, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)
+	_, err := s.db.Exec(`INSERT INTO roles (id, name, agent, model, effort, preset, color, sort, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT (id) DO UPDATE SET name = excluded.name, agent = excluded.agent, model = excluded.model,
-			preset = excluded.preset, sort = excluded.sort`,
-		r.ID, r.Name, r.Agent, r.Model, r.Preset, r.Sort, r.Created)
+			effort = excluded.effort, preset = excluded.preset, color = excluded.color, sort = excluded.sort`,
+		r.ID, r.Name, r.Agent, r.Model, r.Effort, r.Preset, r.Color, r.Sort, r.Created)
 	if err != nil && strings.Contains(err.Error(), "UNIQUE") {
 		return ErrRoleName
 	}
@@ -262,7 +265,7 @@ func (s *Store) PutRole(r Role) error {
 
 // Roles are the roles, in their order.
 func (s *Store) Roles() ([]Role, error) {
-	rows, err := s.db.Query(`SELECT id, name, agent, model, preset, sort, created_at FROM roles ORDER BY sort, created_at, id`)
+	rows, err := s.db.Query(`SELECT id, name, agent, model, effort, preset, color, sort, created_at FROM roles ORDER BY sort, created_at, id`)
 	if err != nil {
 		return nil, err
 	}
@@ -270,7 +273,7 @@ func (s *Store) Roles() ([]Role, error) {
 	var out []Role
 	for rows.Next() {
 		var r Role
-		if err := rows.Scan(&r.ID, &r.Name, &r.Agent, &r.Model, &r.Preset, &r.Sort, &r.Created); err != nil {
+		if err := rows.Scan(&r.ID, &r.Name, &r.Agent, &r.Model, &r.Effort, &r.Preset, &r.Color, &r.Sort, &r.Created); err != nil {
 			return nil, err
 		}
 		out = append(out, r)

@@ -156,17 +156,21 @@ type MemberCard struct {
 }
 
 // Role is a card kept to start sessions from (docs/channels.md "角色"): its name (its own, never
-// its sessions'), what it runs (Agent, its default Model and dsh's Preset), its card (Persona, Avatar as
-// Profile's; no intro: what it does each of its sessions writes, otae, 2026-11-23). ModelName: the model as shown. No effort and no mode: they are the
-// task's, chosen as a session starts (otae, 2026-11-21). Used: when the caller last started a
-// session as it (ms; its own, kumo, 2026-12-07), 0 never.
+// its sessions'), what it runs (Agent, its default Model, Effort and dsh's Preset), its card (Persona, Avatar as
+// Profile's; no intro: what it does each of its sessions writes, otae, 2026-11-23). ModelName: the
+// model as shown. Effort: the thinking effort its sessions start at unless the start picks one
+// ("": the agent's own; kumo, 2026-12-08: a role is a quick preset, its effort with it). No mode.
+// Color: its card's colour, "#rrggbb" ("": its face's, kumo, 2026-12-08). Used: when the caller
+// last started a session as it (ms; its own, kumo, 2026-12-07), 0 never.
 type Role struct {
 	ID        string `json:"id"`
 	Name      string `json:"name"`
 	Agent     Agent  `json:"agent"`
 	Model     string `json:"model,omitempty"`
 	ModelName string `json:"modelName,omitempty"`
+	Effort    string `json:"effort,omitempty"`
 	Preset    string `json:"preset,omitempty"`
+	Color     string `json:"color,omitempty"`
 	Persona   string `json:"persona,omitempty"`
 	Avatar    string `json:"avatar,omitempty"`
 	Memories  int    `json:"memories,omitempty"`
@@ -188,7 +192,7 @@ type HostPersona struct {
 	From        string `json:"from,omitempty"`
 }
 
-// NewRole keeps a role (存为角色): from Session (its agent, model, preset, card and memory as they
+// NewRole keeps a role (存为角色): from Session (its agent, model, effort, preset, card and memory as they
 // are now: copies; the session is none of the role's), else from the fields given (Name and
 // Agent at least). Over: the role (its ID or name) the session is kept as in place of what it
 // was (its name kept unless Name is given); "" a new one.
@@ -202,7 +206,9 @@ type NewRole struct {
 type RolePatch struct {
 	Name    *string  `json:"name,omitempty"`
 	Model   *string  `json:"model,omitempty"`
+	Effort  *string  `json:"effort,omitempty"`
 	Preset  *string  `json:"preset,omitempty"`
+	Color   *string  `json:"color,omitempty"`
 	Persona *string  `json:"persona,omitempty"`
 	Avatar  *string  `json:"avatar,omitempty"`
 	Sort    *float64 `json:"sort,omitempty"`

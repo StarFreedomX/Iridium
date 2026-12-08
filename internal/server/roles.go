@@ -39,7 +39,7 @@ func (s *Server) roleRoutes(mux *http.ServeMux) {
 // roleOut is role r as the API gives it.
 func (s *Server) roleOut(r store.Role) api.Role {
 	key := store.RoleProfileKey(r.ID)
-	out := api.Role{ID: r.ID, Name: r.Name, Agent: api.Agent(r.Agent), Model: r.Model, Preset: r.Preset}
+	out := api.Role{ID: r.ID, Name: r.Name, Agent: api.Agent(r.Agent), Model: r.Model, Effort: r.Effort, Preset: r.Preset, Color: r.Color}
 	out.Persona = s.st.Profile(key).Persona
 	info, _ := agents.Get(out.Agent)
 	out.ModelName = cmp.Or(info.Name, r.Agent)
@@ -123,7 +123,7 @@ func (s *Server) roleFault(w http.ResponseWriter, err error) {
 	s.error(w, err)
 }
 
-// roleFrom fills r with what session id runs as now: its agent, model and preset.
+// roleFrom fills r with what session id runs as now: its agent, model, effort and preset.
 func (s *Server) roleFrom(r *store.Role, id string) error {
 	st, err := s.ss.State(id)
 	if err != nil {
@@ -139,7 +139,7 @@ func (s *Server) roleFrom(r *store.Role, id string) error {
 	if !api.KnownModel(model) {
 		model = "" // a placeholder (pi's "unknown/unknown"): its default
 	}
-	r.Agent, r.Model, r.Preset = string(st.Agent), model, st.Preset
+	r.Agent, r.Model, r.Effort, r.Preset = string(st.Agent), model, st.Effort, st.Preset
 	return nil
 }
 
@@ -155,7 +155,7 @@ func (s *Server) rolePost(w http.ResponseWriter, r *http.Request) {
 	if !readJSON(w, r, &req) {
 		return
 	}
-	role := store.Role{ID: session.NewChannelID(), Name: strings.TrimSpace(req.Name), Agent: string(req.Agent), Model: req.Model, Preset: req.Preset,
+	role := store.Role{ID: session.NewChannelID(), Name: strings.TrimSpace(req.Name), Agent: string(req.Agent), Model: req.Model, Effort: req.Effort, Preset: req.Preset, Color: req.Color,
 		Sort: float64(s.rolesSeq.Add(1))}
 	if rs, err := s.st.Roles(); err == nil && len(rs) > 0 {
 		role.Sort = rs[len(rs)-1].Sort + 1
@@ -189,6 +189,10 @@ func (s *Server) rolePost(w http.ResponseWriter, r *http.Request) {
 		}
 	} else if req.Over != "" {
 		refuse(w, http.StatusBadRequest, "bad_request", "over: with session alone")
+		return
+	}
+	if !cardColor(role.Color) {
+		refuse(w, http.StatusBadRequest, "bad_request", "color: #rrggbb, or none")
 		return
 	}
 	if !deliver.ValidNick(role.Name) || role.Agent == "" {
@@ -252,6 +256,22 @@ func (s *Server) keepCard(id, key string) error {
 	return s.st.PutAvatar(key, img, v)
 }
 
+// cardColor is whether v may be a role card's colour: "#rgb", "#rrggbb", or "" (its face's).
+func cardColor(v string) bool {
+	if v == "" {
+		return true
+	}
+	if len(v) != 4 && len(v) != 7 || v[0] != '#' {
+		return false
+	}
+	for _, c := range v[1:] {
+		if !strings.ContainsRune("0123456789abcdefABCDEF", c) {
+			return false
+		}
+	}
+	return true
+}
+
 // freeRoleName is name, or name-2 (-3…) where a role has it (any case).
 func (s *Server) freeRoleName(name string) string {
 	rs, _ := s.st.Roles()
@@ -301,10 +321,14 @@ func (s *Server) rolePatch(w http.ResponseWriter, r *http.Request) {
 		}
 		role.Name = strings.TrimSpace(*p.Name)
 	}
+	if p.Color != nil && !cardColor(*p.Color) {
+		refuse(w, http.StatusBadRequest, "bad_request", "color: #rrggbb, or none")
+		return
+	}
 	for _, f := range []struct {
 		to   *string
 		from *string
-	}{{&role.Model, p.Model}, {&role.Preset, p.Preset}} {
+	}{{&role.Model, p.Model}, {&role.Effort, p.Effort}, {&role.Preset, p.Preset}, {&role.Color, p.Color}} {
 		if f.from != nil {
 			*f.to = *f.from
 		}
@@ -356,7 +380,8 @@ func (s *Server) roleDelete(w http.ResponseWriter, r *http.Request) {
 }
 
 // asRole fills what req leaves unsaid from the role it names; the role, if it names one. Its
-// effort and mode are req's or the agent's own: a role keeps none.
+// effort: req's, else the role's while the start keeps the role's model (another model may have
+// other levels), else the agent's own. Its mode: req's or the agent's own (a role keeps none).
 func (s *Server) asRole(req *api.NewSession) (*store.Role, error) {
 	if req.Role == "" {
 		return nil, nil
@@ -369,6 +394,9 @@ func (s *Server) asRole(req *api.NewSession) (*store.Role, error) {
 		return nil, fmt.Errorf("%w: role %s is %s, not %s", session.ErrBadRequest, role.Name, role.Agent, req.Agent)
 	}
 	req.Agent = api.Agent(role.Agent)
+	if req.Effort == "" && (req.Model == "" || req.Model == role.Model) {
+		req.Effort = role.Effort
+	}
 	req.Model, req.Preset = cmp.Or(req.Model, role.Model), cmp.Or(req.Preset, role.Preset)
 	return &role, nil
 }

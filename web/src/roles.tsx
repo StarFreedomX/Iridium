@@ -1,6 +1,6 @@
-// Roles (docs/channels.md "角色"; kumo, 2026-11-16): a card (name, intro, persona, face,
-// background) kept with an agent and a model, to start sessions as; no effort, chosen at each
-// start as for any agent (otae, 2026-11-21). What every place that shows them shares: the list,
+// Roles (docs/channels.md "角色"; kumo, 2026-11-16): a card (name, persona, face, its colour) kept
+// with an agent, a model and an effort (kumo, 2026-12-08), to start sessions as; each start may
+// pick another. What every place that shows them shares: the list,
 // one's face, its line ("DeepSeek · Flash · 高"), its card, the menu that picks the model and the
 // effort for one start, and what a start as one sends. Shown on the
 // "+" (create.tsx), first in a channel's 邀请 (chat/channel/invite.tsx), the empty channel's hand
@@ -70,8 +70,9 @@ export type RolePick = { model?: string; effort?: string; preset?: string; attac
 /** A role as it would start: the role, and the effort of that start. */
 export type RoleNow = Role & { effort?: string };
 
-/** The role as it would start with pick. */
-export const picked = (role: Role, pick: RolePick = {}): RoleNow => ({ ...role, model: pick.model || role.model, effort: pick.effort || undefined, preset: pick.preset || role.preset });
+/** The role as it would start with pick: its own effort while its model is kept (the server's
+ *  asRole), another model's the agent's own. */
+export const picked = (role: Role, pick: RolePick = {}): RoleNow => ({ ...role, model: pick.model || role.model, effort: pick.effort || (!pick.model || pick.model === role.model ? role.effort : undefined) || undefined, preset: pick.preset || role.preset });
 
 /** The entry of models the role's model is: by its value, else the id it resolves to. */
 const modelOf = (role: Role, models?: Model[]) => (role.model ? (models?.find((m) => m.value === role.model) ?? models?.find((m) => m.resolved === role.model)) : undefined);

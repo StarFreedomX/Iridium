@@ -14,8 +14,9 @@
 // nowhere; at most eight (five on a phone), the rest in the + panel. Fewer than three: a kind
 // shown again with another model till there are three (handOf). Each says its model and the
 // effort it starts at.
-// A card's colour is its face's, else one its key gives (hues.ts spread), kept apart from the
-// others'. Pressed with a pointer, the composer keeps the keys: Enter sends the cards picked.
+// A card's colour is a role's own (Role.color), else its face's: a picture's main colour, an
+// agent's mark's (hues.ts BRAND), else one its key gives; only nudged apart from one alike
+// (CARD_GAP; kumo, 2026-12-08). Pressed with a pointer, the composer keeps the keys: Enter sends the cards picked.
 import { useQuery } from "../../api/query";
 import { Check, Pencil, Plus } from "lucide-react";
 import { useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties } from "react";
@@ -23,7 +24,7 @@ import { api } from "../../api/client";
 import type { Agent, AgentChoices, ChannelMembers, Model, NewMember, Role, Session } from "../../api/types.gen";
 import { queryClient } from "../../api/client";
 import { agentsQ, useMe } from "../../data";
-import { useHueNumbers } from "../../hues";
+import { BRAND, CARD_GAP, cardTint, useHueNumbers } from "../../hues";
 import { t, useLang } from "../../i18n";
 import { effortName, roleModel, rolesBoardAhead, useRoles } from "../../roles";
 import { openRoles } from "../../rolesopen";
@@ -204,7 +205,8 @@ export function Hand({ channel, show: blank, bottom }: { channel: string; show: 
   const show = blank && !dealtHere;
   const [there, setThere] = useState(show);
   if (show && !there) setThere(true);
-  const hues = useHueNumbers(cards.map((c) => [c.key, c.avatar]));
+  // Each card its face's colour, a mark's its agent's (BRAND), only nudged apart from one alike.
+  const hues = useHueNumbers(cards.map((c) => [c.key, c.avatar, BRAND[c.agent]]), CARD_GAP);
   // The card last pointed at or pressed: the + card's foot is it, small, to edit; while any is
   // picked, the one picked last, whatever is pointed at (kumo, 2026-12-07).
   const [pointed, setNear] = useState<Card | null>(null);
@@ -303,13 +305,14 @@ function CardKey({ c, hue, on, style, phone, near, press }: { c: Card; hue: numb
   const def = draftDefault(models).def;
   const value = c.role?.model ?? c.body.model ?? "";
   const model = c.role ? roleModel(c.role, models?.models) : (c.model ?? (def && knownModel(def.value) ? def.name : ""));
-  // The effort it starts at, as the + panel's: the level last picked for its model (a role keeps
-  // none); none, the agent's own, not said.
-  const effort = draftEffort(models, value, pickedEffort(models, value));
+  // The effort it starts at: a role's own (kumo, 2026-12-08), else as the + panel's, the level
+  // last picked for its model; none, the agent's own, not said.
+  const effort = draftEffort(models, value, c.role?.effort || pickedEffort(models, value));
   const entry = value ? models?.models.find((m) => m.value === value || m.resolved === value) : def;
   const intro = c.role?.persona?.split("\n").find((l) => l.trim())?.replace(/^#+\s*/, "") ?? "";
-  // Mixed in sRGB: in OKLCH the paper's hue (0) would pull the wash toward red.
-  const tint = `oklch(0.62 0.14 ${hue})`;
+  // Its own colour (Role.color), else its hue's. Mixed in sRGB: in OKLCH the paper's hue (0)
+  // would pull the wash toward red.
+  const tint = cardTint(hue, c.role?.color);
   return (
     <button
       type="button"
@@ -362,7 +365,7 @@ function MoreCard({ style, phone, channel, near, hue }: { style: CSSProperties; 
       </button>
       <button type="button" aria-label={t("hand.edit")} onPointerEnter={rolesBoardAhead} onPointerDown={rolesBoardAhead} onFocus={rolesBoardAhead} onClick={() => openRoles(near?.role?.id)} className="g-press relative h-11 shrink-0 border-t border-edge text-[12px] whitespace-nowrap outline-none hover:text-ink">
         <span className={cn("absolute inset-0 grid place-items-center transition-opacity duration-(--dur-2)", near ? "opacity-0" : "opacity-100")}>{t("hand.edit")}</span>
-        <span className={cn("absolute inset-1.5 flex items-center gap-1.5 overflow-hidden rounded-[9px] px-1.5 text-ink transition-[opacity,background-color] duration-(--dur-2)", near ? "opacity-100" : "opacity-0")} style={{ backgroundColor: `color-mix(in srgb, oklch(0.62 0.14 ${hue}) 22%, var(--paper))` }}>
+        <span className={cn("absolute inset-1.5 flex items-center gap-1.5 overflow-hidden rounded-[9px] px-1.5 text-ink transition-[opacity,background-color] duration-(--dur-2)", near ? "opacity-100" : "opacity-0")} style={{ backgroundColor: `color-mix(in srgb, ${cardTint(hue, near?.role?.color)} 22%, var(--paper))` }}>
           {near && (
             <>
               <span className="grid size-5 shrink-0 place-items-center overflow-hidden rounded-full bg-paper shadow-[0_0_0_0.5px_var(--edge)]">

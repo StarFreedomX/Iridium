@@ -1,5 +1,6 @@
 // The roles' page (src/roleboard.tsx; docs/前端设计规范.md "角色页"): a block a kind of agent, its
-// roles' cards and a + card; a card pressed, the role whole; openSettings("roles") opens it.
+// roles' cards and a + card; a card pressed, the role whole (its model, effort, colour); a new
+// one's name filled in; openSettings("roles") opens it.
 import { QueryClientProvider } from "@tanstack/react-query";
 import { act, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
@@ -7,7 +8,8 @@ import { afterEach, beforeEach, expect, test } from "vitest";
 import { queryClient } from "../src/api/client";
 import type { AgentInfo, Role } from "../src/api/types.gen";
 import { setLang, t } from "../src/i18n";
-import { RoleBoard } from "../src/roleboard";
+import { freeName, RoleBoard } from "../src/roleboard";
+import { picked } from "../src/roles";
 import { closeRoles, roleShown, showRole, useRolesOpen } from "../src/rolesopen";
 import { openSettings } from "../src/route";
 
@@ -70,6 +72,10 @@ test("a card pressed: the role whole, its name typed in place, its memory, 删�
   expect(host.querySelector<HTMLInputElement>(`input[aria-label="${t("profile.name")}"]`)!.value).toBe("Tester");
   expect(host.textContent).toContain(t("profile.memory"));
   expect(host.textContent).toContain(t("role.delete"));
+  expect(host.textContent).toContain(t("role.colourAuto"));
+  // A face is a picture or none (kumo, 2026-12-08): no emoji, no colour for it.
+  expect(host.querySelector(`[aria-label="${t("profile.upload")}"]`)).not.toBeNull();
+  expect(host.textContent).not.toContain("🙂");
   expect(host.querySelector("section")).toBeNull();
   act(() => showRole(""));
   expect(host.querySelectorAll("section")).toHaveLength(2);
@@ -93,4 +99,17 @@ test("openSettings(\"roles\") opens the roles' page, not the settings", () => {
   act(() => openSettings("roles"));
   expect(open).toBe(true);
   expect(location.hash).not.toContain("settings");
+});
+
+test("a new role's name: its agent's, then -2, -3, whatever the case", () => {
+  expect(freeName("claude", [])).toBe("Claude");
+  expect(freeName("claude", [{ name: "claude" }, { name: "Claude-2" }])).toBe("Claude-3");
+  expect(freeName("dsh", [])).toMatch(/^[A-Za-z0-9_-]+$/);
+});
+
+test("a start as a role: its own effort, unless another is picked or another model", () => {
+  const r: Role = { id: "r", name: "Q", agent: "claude", model: "haiku", effort: "low" };
+  expect(picked(r).effort).toBe("low");
+  expect(picked(r, { effort: "high" }).effort).toBe("high");
+  expect(picked(r, { model: "opus" }).effort).toBeUndefined();
 });

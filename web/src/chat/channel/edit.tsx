@@ -158,7 +158,7 @@ export function EditBody({ editing, back, done }: { editing: Editing; back?: () 
             explain={memberError}
           />
           {agent && <PersonaRow value={p.persona} open={() => setPersona(true)} />}
-          {/* The face's other ways (an emoji, a colour, none); its picture cropped as the face's. */}
+          {/* The face: a picture, cropped as the face's, or none. */}
           <FacePick
             label={t("profile.avatar")}
             preview={
