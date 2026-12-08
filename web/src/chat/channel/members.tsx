@@ -12,14 +12,14 @@ import { AtSign, ChevronRight, LayoutGrid, Box, Check, CircleStop, Contact, Fold
 import { useRef, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
 import { api } from "../../api/client";
 import { stopTurn } from "../live";
-import type { ChannelMembers, SessionState as LiveSession, Session, Trigger } from "../../api/types.gen";
+import type { ChannelMembers, Color, SessionState as LiveSession, Session, Trigger } from "../../api/types.gen";
 import { CardHead, MainKey, SecondKey } from "../../card";
 import { t, useLang } from "../../i18n";
 import { ModeMark, modeName } from "../../modes";
-import { useList, useListRow, useSession } from "../../store";
+import { getCarried, setCarried, useList, useListRow, useSession } from "../../store";
 import { errText, toast } from "../../toast";
 import { useManages } from "../../data";
-import { Marked, sessionTags, TagDots, useAgentColor } from "../../colors";
+import { Marked, sessionTags, TagDots, useAgentColor, type Tags } from "../../colors";
 import { sameRole, saveAsRole, useRoles } from "../../roles";
 import { agentName, cn, Lamp, lampOf, own, PopSurface, sessionStatusText, useEver, useLongPress, useMenuAt, usePointAnchor, ROOM_SIDE, MenuPortal, MENU_ITEM, MENU_PICK_ROW } from "../../ui";
 import { levelName } from "../effort";
@@ -545,16 +545,37 @@ function Items({ channel, a, s, may, call, record, ask }: Parameters<typeof Memb
   };
   const list = memberMenu({ may, full, call: !!call && !!a.nick, models: can.model ? m.models.length : 0, modes: s.node ? 0 : mode.modes.length, busy: can.stop && BUSY.has(s.status), session: !!view, keep: (!s.node || !!far) && !a.person, edit: can.edit });
   // Its colour at the foot (kumo, 2026-12-08): its session's tag, the dots of its row's menu
-  // (colors.tsx), for one who may set it (not a guest); one another Iridium runs (a node's agent,
-  // one run there for this one) has its colour there, as its name.
+  // (colors.tsx), for one of the channel's people, a guest too (guestPatch); a node's agent's set
+  // there, its node deciding (agentTags). One run elsewhere for this one has its colour there.
   const listed = useListRow(far || s.node ? undefined : localSession(a));
-  const tags = full && listed ? sessionTags(listed) : undefined;
+  const tags = !may ? undefined : far ? agentTags(far, s) : listed ? sessionTags(listed) : !s.node ? agentTags(a.session, s) : undefined;
   return (
     <>
       {list.map((x, i) => draw[x.key](i, x.disabled))}
       {tags && <TagDots tags={tags} i={list.length} />}
     </>
   );
+}
+
+/** The colour tag of an agent the list has no row of (a node's agent, "<node>/<session>"; one a
+ *  guest is shown): set on its session (PATCH), done there for a node's; its state drawn with it
+ *  at once, as it was again where it is refused. */
+function agentTags(id: string, s: LiveSession): Tags {
+  const key = `session:${id}`;
+  return {
+    value: s.color,
+    set: (c) => {
+      const was = getCarried<LiveSession>(key);
+      if (was) setCarried(key, { ...was, color: (c || undefined) as Color | undefined });
+      void api
+        .patch(id, { color: c as Color }, false)
+        .then(() => isFar(id) && nodeStateAhead(id, true))
+        .catch((e) => {
+          if (was) setCarried(key, was);
+          toast(t("err.action"), { error: true, description: errText(e) });
+        });
+    },
+  };
 }
 
 /** The sessions archiving session id archives too: those it started that hang under it (its ir

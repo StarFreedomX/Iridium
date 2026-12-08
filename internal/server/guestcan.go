@@ -197,7 +197,7 @@ func (s *Server) guestSetMode(id, mode string) error {
 
 // guestPatch checks what a guest changes of channel or agent id (patchAs): of a channel it acts
 // in, its name, pin, colour, place in the list, and archiving it where none but guests are
-// (nonGuestsIn); not its folder group. Of an agent of one, its name.
+// (nonGuestsIn); not its folder group. Of an agent of one, its name and colour.
 func (s *Server) guestPatch(c caller, id string, p api.SessionPatch) error {
 	if s.guestActs(c, id) {
 		if p.Workspace != nil || p.Detach != nil {
@@ -208,7 +208,7 @@ func (s *Server) guestPatch(c caller, id string, p api.SessionPatch) error {
 		}
 		return nil
 	}
-	if s.guestSteers(c, id) && (p == api.SessionPatch{Name: p.Name}) {
+	if s.guestSteers(c, id) && (p == api.SessionPatch{Name: p.Name, Color: p.Color}) {
 		return nil
 	}
 	return errGuest

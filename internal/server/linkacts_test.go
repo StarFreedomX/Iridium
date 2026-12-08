@@ -227,6 +227,9 @@ func TestLinkRemoteChannelActs(t *testing.T) {
 	if code := b.do("web", "PATCH", "/v1/internal/sessions/"+rec, api.SessionPatch{Name: strp("Mira")}, nil); code == 403 || code == 404 {
 		t.Fatalf("its name from B: %d", code)
 	}
+	if code := b.do("web", "PATCH", "/v1/internal/sessions/"+rec, api.SessionPatch{Color: new(api.ColorGreen)}, nil); code == 403 || code == 404 {
+		t.Fatalf("its colour from B: %d", code)
+	}
 	if code := b.do("web", "PUT", "/v1/internal/sessions/"+rec+"/ultracode", map[string]any{"on": false}, nil); code >= 500 || code == 403 {
 		t.Fatalf("its UltraCode from B: %d", code)
 	}

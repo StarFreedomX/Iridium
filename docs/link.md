@@ -101,7 +101,7 @@
 ### 对方 agent 的操作（kumo，2026-12-08：远端和本地一样）
 - 远端频道和它的 agent 上做的事，就是这个人在对方以自己的登录做的，权限由对方定：对方把 Link 上人的登录（不是 `agent:`）当共享的组里频道的访客（`linkPerson`，`guestActs`），给的和访客一样多，不多。对方拒绝时这边原样回对方的错误（401 改 403），网页照本地报错。
 - 这边转发（`nodeSend`，以 `linkLogin`，查询和正文里的 ID 经 `nodeIDs` 改写，头像经 `nodeFaceURL`）：
-  - `internal/sessions/{<节点>/<会话>}` 的 PATCH（名字）和 `/…` 里访客能做的（停、模型、effort、预设、UltraCode、不绕过审批的模式、注入等，`nodeSessionAct`）；
+  - `internal/sessions/{<节点>/<会话>}` 的 PATCH（名字、颜色）和 `/…` 里访客能做的（停、模型、effort、预设、UltraCode、不绕过审批的模式、注入等，`nodeSessionAct`）；
   - `internal/channels/{<节点>/<频道>}`：`members`（读、加 agent、`on` 叫醒、移出、`?archive=1` 移出并归档）、`archived/{成员}`（找回）、`profile` 和 PATCH（频道资料）、`avatar`（PUT、DELETE）、`scripts`（读；改、跑照转，对方不给访客）；
   - `agents`、`roles`、`personas`、`agents/{种类}/choices` 带 `?channel=<节点>/<频道>`：对方有的种类、角色、模型，加 agent 从这里挑，会话在对方建。
 - Satori：`channel.update`（改名、置顶、颜色、归档、列表里的位置 `order`）本来就按 `channel_id` 转发，对方现在让 Link 上的人调（`linkPersonMay`），按访客判（`guestPatch`：有非访客在的频道不能归档，不能挪到别的组）。`channel.create` 带 `guild_id: <节点>/<组>` 同样转发，对方按访客建（`guestChannel`：只在这条 Link 共享的组里，目录是组的目录或其下），回来的 ID 是 `<节点>/<ID>`。`message.create` 带 `_data.members`（空频道的卡片）对方照访客拉人（`bringIn`）。
