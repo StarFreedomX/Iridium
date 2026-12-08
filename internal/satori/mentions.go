@@ -141,12 +141,6 @@ func ownUser(app string, u *User) *User {
 	return u
 }
 
-// UserNamer is a Backend that says the name a user (an app's login, "<app>/<login>") goes by
-// now: a message's author as the app is renamed.
-type UserNamer interface {
-	UserName(id string) (string, bool)
-}
-
 // WithAts writes each "@name" of content (a message's, its words escaped, elements in it) that
 // names one of ms, or 全体成员 / 全体Agent, as an <at> element: a word by itself (not after a
 // letter, digit, _, -, @, / or .; ending where no word goes on), outside elements, code (`…`,

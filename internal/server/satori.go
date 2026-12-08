@@ -1,6 +1,7 @@
 package server
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -104,7 +105,7 @@ func callerAs(c satori.Caller) caller {
 	if cl, ok := c.Self.(caller); ok {
 		return cl
 	}
-	return caller{Identity: gate.Identity{App: c.App, Login: c.Login, Name: c.AppName}}
+	return caller{Identity: gate.Identity{App: c.App, Login: c.Login, Name: cmp.Or(c.LoginName, c.AppName)}}
 }
 
 // irCaller is ir's caller in Satori: the host's ir on the socket (as no one, or the person of
@@ -323,9 +324,6 @@ func (b satoriBackend) Peer(app string) bool {
 	info, ok := b.s.gate().Endpoint(app)
 	return ok && isNode(info)
 }
-
-// PeerAgent is the kind of another Iridium's agent here, its login id (satori.PeerAgents).
-func (b satoriBackend) PeerAgent(id string) string { return b.s.linkAgentKind(id) }
 
 // Sees: the caller sees the session (seenBy).
 func (b satoriBackend) Sees(c satori.Caller, id string) bool {
@@ -621,10 +619,33 @@ func (b satoriBackend) Named(id string) []satori.Mention {
 	return out
 }
 
-// UserName is the name an app's one login ("<app>/<login>") goes by now: its app's (satori.UserNamer).
-func (b satoriBackend) UserName(id string) (string, bool) {
-	n, ok := b.s.shownNames()[id]
-	return n, ok
+// UserOf is who an app's login ("<app>/<login>") is now (satori.Users): an app's one login by its
+// app's name; another Iridium's (a node's app) as it told with its profile (link.Client.Register):
+// its name and face, its node, an agent of its a bot of the kind and model it said. ir_web's
+// logins and agents here are not asked for.
+func (b satoriBackend) UserOf(id string) (satori.User, bool) {
+	app, login, ok := strings.Cut(id, "/")
+	if !ok || login == "" || app == gate.WebApp || b.s.gate() == nil {
+		return satori.User{}, false
+	}
+	info, found := b.s.gate().Endpoint(app)
+	if !found || info.Kind != gate.KindChannel {
+		return satori.User{}, false
+	}
+	if !isNode(info) {
+		n, ok := b.s.shownNames()[id]
+		return satori.User{ID: id, Name: n}, ok
+	}
+	u := satori.User{ID: id, XData: &satori.UserData{Node: app}}
+	l, there, err := b.s.st.Login(app, login)
+	if err == nil && there {
+		u.Name, u.Avatar = l.Name, b.s.loginAvatarURL(app, login)
+	}
+	if strings.HasPrefix(login, "agent:") {
+		u.IsBot = true
+		u.XData.Agent, u.XData.Runs = l.Agent, l.Runs
+	}
+	return u, true
 }
 
 // bringIn puts setup's agents in channel ch before words sent with them are said there

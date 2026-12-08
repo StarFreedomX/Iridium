@@ -54,6 +54,8 @@
 ### 模块和依赖注入
 - `internal/link`：连接（配对、拨号、事件流、按登录调对方的 HTTP）。给 server 一个 `Client`：按登录调对方的 Satori 方法、收事件、注册登录。
 - `internal/satori`：可选后端 `Forwarder`（取代 `Sharer`），`<节点>/<ID>` 交给它；server 实现：节点 → 那条 Link 的 `Client`。
+- 一个用户是谁只问一个口：`satori.Users.UserOf(id)`（名字、头像、`is_bot`、`_data {node, agent, runs}`），server 实现（应用唯一的登录按应用名；节点应用的登录按它的资料）。Satori 不认 Link 的 ID 写法；`Peers.Peer(应用)` 只管对方 Iridium 这个应用怎么收事件、读自己登录的 ID。
+- 网页同理：对方的 agent 走这边的组件，传能做什么（见“谁”）。
 - server：`linkPeer`（会话连接上对方调这边）只管会话、开会话、文件；权限表加“Link 应用的登录 = 共享的组”。
 - `place`：名字查到节点时，文件调用走会话连接（`placeRef`、`Server.folder`）。
 
@@ -63,7 +65,7 @@
 
 ### 第一步（已做，2026-12-08）
 - 审批：`gate.Config.LoginApproved(应用)`，server 注入，是 Link 节点的应用就答是；`withLogin` 见到这样的新登录直接加上、放行（照常发 `login-added`）。别的审批不变。
-- `internal/link.Client`（`*Manager` 实现，server 里是 `Server.linkc`，测试可换）：`Of(应用)`、`Online`、`Self`（这边在对方的应用 ID，读 `GET me`）、`Call(节点, 登录, 方法, body)`、`Register`、`OnEvent`。`Call` 前先注册：登录名、头像、种类变了才再注册（`login.get` 带 `_data.agent`，再 `PUT /v1/internal/me/logins/{登录}/profile {name, avatar}`）；body 加 `_data.for {id, name}`。
+- `internal/link.Client`（`*Manager` 实现，server 里是 `Server.linkc`，测试可换）：`Of(应用)`、`Online`、`Self`（这边在对方的应用 ID，读 `GET me`）、`Call(节点, 登录, 方法, body)`、`Register`、`OnEvent`。`Call` 前先注册：资料（名字、头像、agent 的种类和跑的是什么）变了才再注册（`login.get`，再 `PUT /v1/internal/me/logins/{登录}/profile {name, avatar, agent, runs}`）；body 加 `_data.for {id, name}`。
 - 对方（答的一边）：入口一处查（`linkEntry`）：方法在白名单里（频道、组、成员的读，消息的增读改删，表情，`login.get`），改删只限自己的话；`_data.for` 记在 `linkfor:<成员>`（最新一条）。说话照外来应用的登录记，名字撞了 `Free` 加 -2，agent 的登录（`agent:…`）带 `_data.seen` 做发送检查。用量里只写登录名，节点由头像角标标出。
 - 这边（问的一边）：`satori.Forwarder`，`<节点>/<ID>` 交给它，访客拒绝；对方断开回 409 `offline`。事件经 `Service.Put` 进事件流（不带对方的序号，这边自己编）。远端的用户、频道、组带 `_data.node`（节点应用 ID）；断开时列记着的行，频道、组的 `_data.offline` 为真。
 
@@ -80,7 +82,10 @@
 ### 谁（kumo，2026-12-08：对方的 Kaede 在这边画成了人）
 - 网页读一个 ID 是谁只在一处（`web/src/who.ts`）：哪个节点看这一行自己说的（Satori 用户的 `_data.node`，成员行的 `node`），不按斜杠猜（应用的登录在本机也是 `<应用>/<登录>`）；去掉节点后的 ID 是 agent（`agent:<会话>`）、人、应用的登录、命令或 Iridium。
 - 对方的 agent 和这边的一样画：自己的头像和名字、一个回合的几条在一个头下、每条带它的工作行。头像是对方给的（`_data.agent` 是种类，没有头像时画种类的标志），带节点角标；按下是它的卡（名字、跑的是什么、节点、提及）。会话在对方：不开记录、不停、不改模型、不存为角色、不编辑资料，提问不在这边答，工作行不展开，不请求这边任何以它的会话 ID 为参数的接口。
-- 服务端：这边节点应用的登录做作者、放表情的人、事件的成员时（对方的人，对方的 agent `<应用>/agent:<会话>`）也带 `_data.node`；agent 的用户带 `_data.agent`。对方的 agent 在这边是 bot（`is_bot`），种类是对方建它的登录时 `login.get` 带的 `_data.agent`，这边记下（没说过的没有种类）。
+- 网页里不另写一套（kumo，2026-12-08：依赖注入，复用驱动器）：对方的 agent 和这边的是同一个 `AgentFace`、`AgentCard`、`WorkLine`，传入能做什么（`who.ts` `Can`，`canOf` 按 `localSession` 判断），对方的全关。远端频道的成员里对方的 agent 是 agent 的行，人是人的行（`usePeople`）。对方的人带对方给的名字和头像，和这边的人一样画。
+- 服务端：这边节点应用的登录做作者、放表情的人、成员时（对方的人，对方的 agent `<应用>/agent:<会话>`），名字、头像是登录的（对方注册时给的资料），带 `_data.node`；对方的 agent 是 bot（`is_bot`），`_data.agent` 是种类、`_data.runs` 是跑的是什么（`Opus 5.5 High`），都是登录的资料，存在登录上（`logins.agent`、`runs`；0.2.121 之前记在旁边 `linkagent:`，升级 `0.2.121-link-kinds` 挪过来），变了对方再注册。
+- 对方的人以自己的名字注册（`Tag`），不是来的应用的名字（以前网页的登录在对方叫 `ir_web`）；名字改了再注册，那边的登录跟着改名，旧消息照登录现在的名字显示。
+- 事件是谁做的看那条消息的作者（ID，照用户改写）；事件里的 `by` 只有 0.2.118 之前的行有，是名字。`linkfor:`（这一调用替谁干）每次调用都变，是用量的事，不是登录的资料，不挪。
 - 事件的话（`@Claude 加入了频道`、`@Claude 改名为 @Kaede`）给应用时，里面的名字是事件的成员（`member`），按 ID 写成 `<at>`，不按名字找（对方提供的登录也叫 claude）。对方的回答里，表情的人、事件说到的成员（`member`、`added`、`removed`）同样改写；这边自己的登录回来不带 `_data.node`。
 
 ### 边写边显示（kumo，2026-12-08：远端和本地一样）

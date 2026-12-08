@@ -138,29 +138,26 @@ func (s *Service) authorOf(m channel.Message, agentsSeen map[string]*User) *User
 		return &User{ID: m.Author, Name: m.D.Script, IsBot: true}
 	}
 	u := &User{ID: m.Author, Name: m.Name}
-	if n, ok := s.b.(UserNamer); ok && strings.Contains(m.Author, "/") {
-		if name, ok := n.UserName(m.Author); ok {
-			u.Name = name
-		}
-	}
-	s.nodeUser(u)
+	s.known(u)
 	return u
 }
 
-// nodeUser marks u, a login of another Iridium's app here (its person, its agent
-// "<app>/agent:<session>"), as that Iridium's: its node said, as a node's channel says its users'
-// (UserData.Node); its agent a bot, of the kind that Iridium told (PeerAgents).
-func (s *Service) nodeUser(u *User) {
-	app, login, ok := strings.Cut(u.ID, "/")
-	if p, isPeers := s.b.(Peers); !ok || !isPeers || !p.Peer(app) {
+// known makes u, a user as kept (its id, the name it had), who the Backend says it is now
+// (Users): its name, face, whether a bot, whose.
+func (s *Service) known(u *User) {
+	b, ok := s.b.(Users)
+	if !ok || u == nil || u.ID == "" {
 		return
 	}
-	u.XData = &UserData{Node: app}
-	if strings.HasPrefix(login, "agent:") {
-		u.IsBot = true
-		if pa, ok := s.b.(PeerAgents); ok {
-			u.XData.Agent = pa.PeerAgent(u.ID)
-		}
+	k, ok := b.UserOf(u.ID)
+	if !ok {
+		return
+	}
+	u.Name = cmp.Or(k.Name, u.Name)
+	u.Avatar = cmp.Or(k.Avatar, u.Avatar)
+	u.IsBot = u.IsBot || k.IsBot
+	if k.XData != nil {
+		u.XData = k.XData
 	}
 }
 

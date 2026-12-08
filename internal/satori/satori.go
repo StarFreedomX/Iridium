@@ -513,16 +513,17 @@ const Platform = "iridium"
 // person: app's logins are people (the page's, the host's), not a bot of an app.
 func person(app string) bool { return app == "ir_web" }
 
-// Peers is a Backend that knows which apps are other Iridiums (docs/link.md).
+// Peers is a Backend that knows which apps are other Iridiums (docs/link.md): each is told a
+// channel's events once, as the app, and reads its own logins' ids whole.
 type Peers interface {
 	Peer(app string) bool
 }
 
-// PeerAgents is a Backend that knows the kind of another Iridium's agent here (its login
-// "<app>/agent:<session>"), as that Iridium told it when it made the login (login.get's
-// _data.agent): "" not told.
-type PeerAgents interface {
-	PeerAgent(id string) string
+// Users is a Backend that says who a user is that is no agent of this Iridium's (an app's login,
+// "<app>/<login>", another Iridium's person or agent among them): its name now, its face, a bot
+// or not, and whose it is (_data: node, agent, runs). Not known: false, the user as kept.
+type Users interface {
+	UserOf(id string) (User, bool)
 }
 
 // own: c is one of Iridium's own: a page (ir_web), ir and an agent's ir (Self), another Iridium.

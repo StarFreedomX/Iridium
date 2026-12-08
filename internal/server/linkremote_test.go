@@ -274,11 +274,21 @@ func TestLinkRemoteChannels(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if u := author(a, room, "Ren from B"); u.ID != whose+"/agent:"+agent2 || !u.IsBot || u.XData == nil || u.XData.Node != whose || u.XData.Agent != string(ren.Agent) || ren.Agent == "" {
+	// Its kind and what it runs as on its login at A, with its name (its profile), not beside.
+	runs := satori.SessionName(*ren)
+	if l, _, _ := a.s.st.Login(whose, "agent:"+agent2); l.Agent != string(ren.Agent) || l.Runs != runs || runs == "" {
+		t.Fatalf("Ren's login at A: %+v, runs %q", l, runs)
+	}
+	if u := author(a, room, "Ren from B"); u.ID != whose+"/agent:"+agent2 || u.Name != "Ren" || !u.IsBot || u.XData == nil || u.XData.Node != whose || u.XData.Agent != string(ren.Agent) || u.XData.Runs != runs || ren.Agent == "" {
 		t.Fatalf("Ren at A: %+v %+v", u, u.XData)
 	}
-	if u := author(a, room, "hi from B, again"); u.IsBot || u.XData == nil || u.XData.Node != whose || u.XData.Agent != "" {
+	if u := author(a, room, "hi from B, again"); u.IsBot || u.Name != me.Name || u.XData == nil || u.XData.Node != whose || u.XData.Agent != "" {
 		t.Fatalf("B's person at A: %+v %+v", u, u.XData)
+	}
+	// One of B's pages' logins by its own name at A, not its app's (ir_web): a caller of Satori
+	// with no name of its login's.
+	if as := b.s.linkLogin(callerAs(satori.Caller{App: gate.WebApp, AppName: gate.WebApp, Login: me.ID})); as.Name != me.Name || as.ID != me.ID {
+		t.Fatalf("B's person as a login of B: %+v, want %q", as, me.Name)
 	}
 	if u := author(b, here, "Ren from B"); u.ID != "agent:"+agent2 || u.XData != nil && u.XData.Node != "" {
 		t.Fatalf("Ren at B: %+v %+v", u, u.XData)

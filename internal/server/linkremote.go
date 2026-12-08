@@ -97,20 +97,11 @@ func (s *Server) linkEntry(w http.ResponseWriter, r *http.Request, method string
 		MessageID string `json:"message_id"`
 		UserID    string `json:"user_id"`
 		Data      struct {
-			For   *linkFor  `json:"for"`
-			Agent api.Agent `json:"agent"`
+			For *linkFor `json:"for"`
 		} `json:"_data"`
 	}
 	_ = json.Unmarshal(body, &req)
 	member := botUser(c.App, c.Login)
-	// Its agent's kind, told as it makes the login (link.Client.Register): kept, for its words
-	// and reactions here to say it (satori.PeerAgents).
-	if method == "login.get" && strings.HasPrefix(c.Login, "agent:") && req.Data.Agent.Known() && s.st != nil &&
-		s.st.Kept(linkAgentKey(member)) != string(req.Data.Agent) {
-		if err := s.st.Keep(linkAgentKey(member), string(req.Data.Agent)); err != nil {
-			s.logf("server: the kind of %s: %v", member, err)
-		}
-	}
 	// Only its own words changed or taken back.
 	if (method == "message.update" || method == "message.delete") && !s.wrote(req.ChannelID, req.MessageID, member) {
 		refuse(w, http.StatusForbidden, "no_permission", "another Iridium changes or takes back only its own words")
@@ -156,18 +147,6 @@ type linkFor struct {
 }
 
 func linkForKey(member string) string { return "linkfor:" + member }
-
-// linkAgentKey keeps the kind of agent member is, another Iridium's agent's login here.
-func linkAgentKey(member string) string { return "linkagent:" + member }
-
-// linkAgentKind is the kind of agent member ("<app>/agent:<session>") is, as its Iridium told:
-// "" not told.
-func (s *Server) linkAgentKind(member string) string {
-	if s.st == nil || !strings.Contains(member, "/agent:") {
-		return ""
-	}
-	return s.st.Kept(linkAgentKey(member))
-}
 
 // keepLinkFor keeps f as whom member's (a login of another Iridium's) calls are for now.
 func (s *Server) keepLinkFor(member string, f linkFor) {
@@ -243,9 +222,10 @@ func (s *Server) linkPost(ctx context.Context, c caller, l serverlink.Link, ch, 
 	return r, err
 }
 
-// ownLoginProfilePut is PUT /v1/internal/me/logins/{login}/profile {name, avatar?}: an app names
-// one of its own logins and gives it a face (base64), by its TOKEN (another Iridium, its agents
-// and people as they first speak here: link.Client.Register).
+// ownLoginProfilePut is PUT /v1/internal/me/logins/{login}/profile {name, avatar?, agent?,
+// runs?}: an app names one of its own logins and gives it a face (base64), by its TOKEN (another
+// Iridium, its agents and people as they first speak here: link.Client.Register); another
+// Iridium's agent's login ("agent:<session>") its kind and what it runs as too, kept with it.
 func (s *Server) ownLoginProfilePut(w http.ResponseWriter, r *http.Request) {
 	c := callerOf(r)
 	info, ok := s.gate().Endpoint(c.App)
@@ -263,18 +243,27 @@ func (s *Server) ownLoginProfilePut(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req struct {
-		Name   string `json:"name"`
-		Avatar []byte `json:"avatar,omitempty"`
+		Name   string    `json:"name"`
+		Avatar []byte    `json:"avatar,omitempty"`
+		Agent  api.Agent `json:"agent,omitempty"`
+		Runs   string    `json:"runs,omitempty"`
 	}
 	if !readJSON(w, r, &req) {
 		return
 	}
-	name := strings.Join(strings.Fields(req.Name), " ")
-	if n := []rune(name); len(n) > 64 {
-		name = string(n[:64])
-	}
+	name := oneLine(req.Name, 64)
 	if name != "" {
 		if _, err := s.st.RenameLogin(c.App, login, name); err != nil {
+			s.error(w, err)
+			return
+		}
+	}
+	if isNode(info) && strings.HasPrefix(login, "agent:") {
+		kind := req.Agent
+		if !kind.Known() {
+			kind = ""
+		}
+		if _, err := s.st.SetLoginAgent(c.App, login, string(kind), oneLine(req.Runs, 64)); err != nil {
 			s.error(w, err)
 			return
 		}
@@ -293,6 +282,15 @@ func (s *Server) ownLoginProfilePut(w http.ResponseWriter, r *http.Request) {
 	s.terminalsChanged()
 	go s.botChanged(c.App)
 	reply(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+// oneLine is v on one line, its spaces one, at most n runes.
+func oneLine(v string, n int) string {
+	v = strings.Join(strings.Fields(v), " ")
+	if r := []rune(v); len(r) > n {
+		v = string(r[:n])
+	}
+	return v
 }
 
 // ---- B: what the Iridiums linked here share with this one ----
@@ -466,7 +464,9 @@ func (s *Server) linkLogin(c caller) serverlink.Login {
 	if c.Host() && c.Login != "" {
 		id = c.Login
 	}
-	name := cmp.Or(c.Name, s.Tag(id), id)
+	// A person by their own name, not the app's they came by (a login of the pages has ir_web's
+	// as its caller's name where Satori had none of the login's).
+	name := cmp.Or(s.Tag(id), c.Name, id)
 	as := serverlink.Login{ID: id, Name: name, For: id, ForName: name}
 	if id != gate.HostID {
 		if img, v := s.gate().AvatarOf(id); len(img) > 0 {
@@ -478,7 +478,7 @@ func (s *Server) linkLogin(c caller) serverlink.Login {
 		as.Name = s.linkAgentName(c.session)
 		as.FaceVersion, as.Face = "", nil
 		if st, err := s.ss.State(c.session); err == nil {
-			as.Agent = st.Agent
+			as.Agent, as.Runs = st.Agent, satori.SessionName(*st)
 			if img, v, ok := s.avatarOf(c.session, st); ok {
 				as.FaceVersion, as.Face = v, func() []byte { return img }
 			}
@@ -673,7 +673,8 @@ func (n nodeIDs) userObj(v any) any {
 }
 
 // eventIDs is event v (channel.Event) with the members it names (member, added, removed) as they
-// are here (user); everyone ("*") as it is. Its by is a name, not an id.
+// are here (user); everyone ("*") as it is. Who did it is its message's author, mapped as any
+// user; its by, a name in lines before 0.2.118 alone, is no id.
 func (n nodeIDs) eventIDs(v any) any {
 	m, ok := v.(map[string]any)
 	if !ok {

@@ -26,11 +26,13 @@ import (
 
 // Login is one of this Iridium's agents or people as a login of its app at B: its ID there (an
 // agent's "agent:<session>", a person's login ID here), its own name and face (FaceVersion says
-// when Face, called only then, is new), its kind of agent (an attribute only, in login.get's
-// _data); For, ForName: the person here the call is made for, told B with each call (_data.for).
+// when Face, called only then, is new); an agent's kind and what it runs as ("Opus 5.5 High"):
+// its profile there, with its name and face. For, ForName: the person here the call is made for,
+// told B with each call (_data.for).
 type Login struct {
 	ID, Name    string
 	Agent       api.Agent
+	Runs        string
 	FaceVersion string
 	Face        func() []byte
 	For         string
@@ -48,7 +50,8 @@ type Client interface {
 	// Call makes Satori call method with body at link id's Iridium as login as, made there first
 	// (Register) where it is not yet or changed: B's answer, or its refusal (*satori.Error).
 	Call(ctx context.Context, id string, as Login, method string, body []byte) (json.RawMessage, error)
-	// Register makes as a login of this Iridium's app at link id's Iridium, its name and face.
+	// Register makes as a login of this Iridium's app at link id's Iridium, its profile (name,
+	// face, an agent's kind and what it runs as).
 	Register(ctx context.Context, id string, as Login) error
 	// OnEvent: f is told each event of each link's stream (B as an app here, the event).
 	OnEvent(f func(app string, ev satori.Event))
@@ -128,9 +131,9 @@ func (m *Manager) event(id string, ev satori.Event) {
 	}
 }
 
-// loginSig is what of as was last carried to B: its name and face's version.
+// loginSig is what of as was last carried to B: its profile, its face by its version.
 func loginSig(as Login) string {
-	sum := sha256.Sum256([]byte(as.Name + "\x00" + as.FaceVersion + "\x00" + string(as.Agent)))
+	sum := sha256.Sum256([]byte(as.Name + "\x00" + as.FaceVersion + "\x00" + string(as.Agent) + "\x00" + as.Runs))
 	return hex.EncodeToString(sum[:8])
 }
 
@@ -179,11 +182,13 @@ func (m *Manager) Register(ctx context.Context, id string, as Login) error {
 		return &satori.Error{Status: http.StatusBadRequest, Code: "bad_login", Message: "no login for " + as.ID + " at the other Iridium"}
 	}
 	// Spoken as the first time: a login there, approved at once (B's gate.ApprovesLogin).
-	data, _ := json.Marshal(map[string]any{"_data": map[string]any{"agent": as.Agent}})
-	if _, err := m.satori(ctx, l, as.ID, "login.get", data); err != nil {
+	if _, err := m.satori(ctx, l, as.ID, "login.get", []byte("{}")); err != nil {
 		return err
 	}
 	prof := map[string]string{"name": as.Name}
+	if as.Agent != "" {
+		prof["agent"], prof["runs"] = string(as.Agent), as.Runs
+	}
 	if as.Face != nil {
 		if img := as.Face(); len(img) > 0 {
 			prof["avatar"] = base64.StdEncoding.EncodeToString(img)

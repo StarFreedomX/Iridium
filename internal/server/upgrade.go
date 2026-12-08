@@ -35,6 +35,7 @@ var upgrades = []upgradeStep{
 	{"0.2.111-nicks", (*Server).upgradeNicks},
 	{"0.2.112-no-dm", (*Server).upgradeNoDM},
 	{"0.2.120-wake-web", (*Server).upgradeWakeWeb},
+	{"0.2.121-link-kinds", (*Server).upgradeLinkKinds},
 }
 
 // gatedUpgrades run once the gate is open: they need the people (persons, Tag). 0.2.113's names
@@ -452,4 +453,33 @@ func defaultNodeName() string {
 		return ""
 	}
 	return n
+}
+
+// upgradeLinkKinds: another Iridium's agent's kind was kept beside its login here
+// ("linkagent:<app>/agent:<session>" in meta) before 0.2.121; now with the login (logins.agent,
+// told with its profile, docs/link.md "谁"). Each is moved onto its login; what it runs as is had
+// as its Iridium next registers it. The meta keys go.
+func (s *Server) upgradeLinkKinds() error {
+	const prefix = "linkagent:"
+	kept, err := s.st.KeptUnder(prefix)
+	if err != nil {
+		return err
+	}
+	for k, kind := range kept {
+		app, login, ok := strings.Cut(strings.TrimPrefix(k, prefix), "/")
+		if !ok || !api.Agent(kind).Known() {
+			continue
+		}
+		l, there, err := s.st.Login(app, login)
+		if err != nil {
+			return err
+		}
+		if there && l.Agent == "" {
+			if _, err := s.st.SetLoginAgent(app, login, kind, l.Runs); err != nil {
+				return err
+			}
+		}
+	}
+	_, err = s.st.ForgetKeptUnder(prefix)
+	return err
 }

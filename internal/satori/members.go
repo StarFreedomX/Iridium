@@ -213,16 +213,11 @@ func (s *Service) memberUser(member string) *User {
 	}
 	app, login, cut := strings.Cut(member, "/")
 	u := &User{ID: id, Name: id}
-	if n, ok := s.b.(UserNamer); ok && strings.Contains(id, "/") {
-		if name, ok := n.UserName(id); ok {
-			u.Name = name
-		}
-	}
+	s.known(u)
 	for _, l := range s.b.Logins(app) {
 		if cut && l.ID == login {
 			u.Name = l.Name
 		}
 	}
-	s.nodeUser(u)
 	return u
 }

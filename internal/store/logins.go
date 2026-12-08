@@ -20,6 +20,9 @@ type AppLogin struct {
 	CreatedAt  time.Time
 	ApprovedAt time.Time // zero: waiting
 	LastActive time.Time
+	// Agent, Runs: another Iridium's agent's login, its kind (claude, codex…) and what it runs as
+	// ("Opus 5.5 High"), as its Iridium told (SetLoginAgent); "" not told, or not an agent.
+	Agent, Runs string
 }
 
 // Login is login id of app, if there is one.
@@ -27,8 +30,8 @@ func (s *Store) Login(app, id string) (AppLogin, bool, error) {
 	l := AppLogin{App: app, ID: id}
 	var created, active int64
 	var approved sql.NullInt64
-	err := s.db.QueryRow(`SELECT name, created_at, approved_at, last_active FROM logins WHERE app = ? AND id = ?`, app, id).
-		Scan(&l.Name, &created, &approved, &active)
+	err := s.db.QueryRow(`SELECT name, created_at, approved_at, last_active, agent, runs FROM logins WHERE app = ? AND id = ?`, app, id).
+		Scan(&l.Name, &created, &approved, &active, &l.Agent, &l.Runs)
 	if errors.Is(err, sql.ErrNoRows) {
 		return l, false, nil
 	}
@@ -44,7 +47,7 @@ func (s *Store) Login(app, id string) (AppLogin, bool, error) {
 
 // Logins lists the logins of the apps other than ir_web, waiting ones too, oldest first.
 func (s *Store) Logins() ([]AppLogin, error) {
-	rows, err := s.db.Query(`SELECT app, id, name, created_at, IFNULL(approved_at, 0), last_active FROM logins
+	rows, err := s.db.Query(`SELECT app, id, name, created_at, IFNULL(approved_at, 0), last_active, agent, runs FROM logins
 		WHERE app <> ? ORDER BY created_at, app, id`, gate.WebApp)
 	if err != nil {
 		return nil, err
@@ -54,7 +57,7 @@ func (s *Store) Logins() ([]AppLogin, error) {
 	for rows.Next() {
 		var l AppLogin
 		var created, approved, active int64
-		if err := rows.Scan(&l.App, &l.ID, &l.Name, &created, &approved, &active); err != nil {
+		if err := rows.Scan(&l.App, &l.ID, &l.Name, &created, &approved, &active, &l.Agent, &l.Runs); err != nil {
 			return nil, err
 		}
 		l.CreatedAt, l.ApprovedAt, l.LastActive = fromNanos(created), fromNanos(approved), fromNanos(active)
@@ -262,6 +265,17 @@ func (s *Store) GuestChannels() (map[string]bool, error) {
 		out[ch] = true
 	}
 	return out, rows.Err()
+}
+
+// SetLoginAgent says the kind of agent login id of app (not ir_web's) is and what it runs as:
+// false if there is none.
+func (s *Store) SetLoginAgent(app, id, agent, runs string) (bool, error) {
+	res, err := s.db.Exec(`UPDATE logins SET agent = ?, runs = ? WHERE app = ? AND id = ? AND app <> ?`, agent, runs, app, id, gate.WebApp)
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	return n > 0, err
 }
 
 // RenameLogin names login id of app (not ir_web's): false if there is none.

@@ -385,3 +385,27 @@ func TestUpgradeWakeWeb(t *testing.T) {
 		t.Fatalf("after the upgrade: %s, want %s", got, want)
 	}
 }
+
+// 0.2.121-link-kinds: the kind of another Iridium's agent kept beside its login moves onto it;
+// what was kept beside goes.
+func TestUpgradeLinkKinds(t *testing.T) {
+	t.Parallel()
+	s, _, _ := setup(t)
+	info, _, err := s.gate().CreateApp("east", linkAppType)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.st.AddApprovedLogin(info.ID, "agent:s1", "Kaede", time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	_ = s.st.Keep("linkagent:"+info.ID+"/agent:s1", "codex")
+	_ = s.st.Keep("linkagent:"+info.ID+"/agent:gone", "pi")
+	_ = s.st.Keep(upgradePrefix+"0.2.121-link-kinds", "")
+	s.upgrade(upgrades)
+	if l, _, _ := s.st.Login(info.ID, "agent:s1"); l.Agent != "codex" || l.Name != "Kaede" {
+		t.Errorf("its login: %+v", l)
+	}
+	if left, _ := s.st.KeptUnder("linkagent:"); len(left) != 0 {
+		t.Errorf("left beside: %v", left)
+	}
+}

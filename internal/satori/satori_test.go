@@ -31,7 +31,7 @@ var errGone = errors.New("gone")
 type fake struct {
 	mu       sync.Mutex
 	peers    map[string]bool      // apps that are other Iridiums (Peers)
-	kinds    map[string]string    // another Iridium's agents' kinds, by login id (PeerAgents)
+	users    map[string]User      // who an app's login is (Users), by its id
 	named    map[string][]Mention // the names words may call in a channel (Namer)
 	tokens   map[string]string    // TOKEN: app
 	logins   map[string][]LoginInfo
@@ -108,10 +108,11 @@ func (f *fake) Peer(app string) bool {
 	return f.peers[app]
 }
 
-func (f *fake) PeerAgent(id string) string {
+func (f *fake) UserOf(id string) (User, bool) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	return f.kinds[id]
+	u, ok := f.users[id]
+	return u, ok
 }
 
 func (f *fake) Named(session string) []Mention {
@@ -1196,18 +1197,22 @@ func TestBlockGetPairedResult(t *testing.T) {
 	}
 }
 
-// A login of another Iridium's app (docs/link.md "重新设计") is said to be of that node
-// (_data.node), its agents' ("<app>/agent:<session>") as its people's, an agent a bot of the kind
-// its Iridium told; another app's login is not.
+// Who an author, a reactor, a member is that is no agent here, the Backend says (Users): a login
+// of another Iridium's app (docs/link.md "谁") its node (_data.node), its own name and face (not
+// the name kept with its words: "ir_web" once), its agent a bot of the kind and model its Iridium
+// told; Satori reads none of it from the id. Another app's login, not known, is as kept.
 func TestAuthorNode(t *testing.T) {
 	r := newRig(t)
 	r.f.mu.Lock()
 	r.f.peers = map[string]bool{"node1": true}
-	r.f.kinds = map[string]string{"node1/agent:far": "codex"}
+	r.f.users = map[string]User{
+		"node1/agent:far": {ID: "node1/agent:far", Name: "Kaede", Avatar: "/face/k", IsBot: true, XData: &UserData{Node: "node1", Agent: "codex", Runs: "Codex Luna"}},
+		"node1/kumo":      {ID: "node1/kumo", Name: "Kumo", Avatar: "/face/u", XData: &UserData{Node: "node1"}},
+	}
 	r.f.mu.Unlock()
 	r.called("s1", "c1", 0)
-	for _, author := range []string{"node1/agent:far", "node1/ir_web/kumo", "app2/u9"} {
-		r.s.log.Say(channel.Message{ChannelMessage: store.ChannelMessage{Channel: "c1", Author: author, Kind: channel.KindUser, Text: author}})
+	for _, author := range []string{"node1/agent:far", "node1/kumo", "app2/u9"} {
+		r.s.log.Say(channel.Message{ChannelMessage: store.ChannelMessage{Channel: "c1", Author: author, Name: "ir_web", Kind: channel.KindUser, Text: author}})
 	}
 	var page BidiList[Message]
 	r.as("u1", "message.list", map[string]string{"channel_id": "c1"}, &page)
@@ -1226,8 +1231,11 @@ func TestAuthorNode(t *testing.T) {
 		if got != want {
 			t.Errorf("%s: node %q, want %q", u.ID, got, want)
 		}
-		if agent := i == 0; u.IsBot != agent || agent && u.XData.Agent != "codex" || !agent && u.XData != nil && u.XData.Agent != "" {
+		if agent := i == 0; u.IsBot != agent || agent && (u.XData.Agent != "codex" || u.XData.Runs != "Codex Luna") || !agent && u.XData != nil && u.XData.Agent != "" {
 			t.Errorf("%s: bot %v, kind %+v", u.ID, u.IsBot, u.XData)
+		}
+		if name, face := []string{"Kaede", "Kumo", "ir_web"}[i], []string{"/face/k", "/face/u", ""}[i]; u.Name != name || u.Avatar != face {
+			t.Errorf("%s: name %q face %q, want %q %q", u.ID, u.Name, u.Avatar, name, face)
 		}
 	}
 	// Its agent as who put a reaction on, and as an event's member: so too.
