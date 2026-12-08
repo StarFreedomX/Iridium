@@ -587,7 +587,11 @@ var schema = []string{
 	// UltraCode, a dsh plugin's): one button's id of the agent's start keys
 	// (api.NewSession.Attach), '' none.
 	`ALTER TABLE roles ADD COLUMN attach TEXT NOT NULL DEFAULT '';`,
-	// 80: the folders whose group was removed (otae, kumo, 2026-12-08): discovery groups nothing
+	// 80: taken on another branch (node-authors: logins.agent, logins.runs); filled at its merge.
+	`SELECT 1;`,
+	// 81: taken on another branch (folder-gone: gone_folders); filled at its merge.
+	`SELECT 1;`,
+	// 82: the folders whose group was removed (otae, kumo, 2026-12-08): discovery groups nothing
 	// there any more, nor below unless only (a group of / or a home held only its own), till a
 	// group is made there by hand.
 	`CREATE TABLE ungrouped (
