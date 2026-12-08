@@ -534,7 +534,7 @@ export function PasskeysPage({ login, onBack }: { login: Login; onBack: () => vo
     <Page
       title={t("passkey.title", { name: login.name })}
       onBack={onBack}
-      backLabel={t("term.panel")}
+      backLabel={t("manage.members")}
       busy={q.isFetching}
       right={
         <IconKey label={t("passkey.add")} onClick={() => void add()} tipSide="bottom" className="size-7">

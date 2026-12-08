@@ -983,7 +983,6 @@ export const en: Dict = {
   "apps.save": "Save",
   "apps.reset": "Revert",
   "apps.saved": "Saved",
-  "term.panel": "Ir-Web",
   "term.channel": "Link",
   "term.local": "Iridium",
   "term.this": "current",
