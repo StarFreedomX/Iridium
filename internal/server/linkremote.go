@@ -595,6 +595,16 @@ func (n nodeIDs) walk(v any) any {
 				x[k] = n.guild(e)
 			case "user", "operator":
 				x[k] = n.userObj(e)
+			case "users":
+				// A message's reactions, each with who put it on.
+				if l, ok := e.([]any); ok {
+					for i := range l {
+						l[i] = n.userObj(l[i])
+					}
+				}
+			case "event":
+				// What an event tells of (channel.Event: member, added, removed), by ids there.
+				x[k] = n.eventIDs(e)
 			case "channel_id", "guild_id":
 				if id, ok := e.(string); ok && id != "" {
 					x[k] = n.app + "/" + id
@@ -613,7 +623,8 @@ func (n nodeIDs) walk(v any) any {
 	return v
 }
 
-// userObj is user v as it is here (user): one not this one's own says its node (_data.node).
+// userObj is user v as it is here (user): one not this one's own says its node (_data.node),
+// this one's own none (that Iridium says the node its login here is of: this one).
 func (n nodeIDs) userObj(v any) any {
 	m, ok := v.(map[string]any)
 	if !ok {
@@ -622,13 +633,47 @@ func (n nodeIDs) userObj(v any) any {
 	if id, ok := m["id"].(string); ok && id != "" {
 		here, own := n.user(id)
 		m["id"] = here
-		if !own {
-			d, _ := m["_data"].(map[string]any)
+		d, _ := m["_data"].(map[string]any)
+		switch {
+		case !own:
 			if d == nil {
 				d = map[string]any{}
 			}
 			d["node"] = n.app
 			m["_data"] = d
+		case d != nil:
+			delete(d, "node")
+			if len(d) == 0 {
+				delete(m, "_data")
+			}
+		}
+	}
+	return m
+}
+
+// eventIDs is event v (channel.Event) with the members it names (member, added, removed) as they
+// are here (user); everyone ("*") as it is. Its by is a name, not an id.
+func (n nodeIDs) eventIDs(v any) any {
+	m, ok := v.(map[string]any)
+	if !ok {
+		return v
+	}
+	one := func(x any) any {
+		if id, ok := x.(string); ok && id != "" && id != "*" {
+			x, _ = n.user(id)
+		}
+		return x
+	}
+	for k, e := range m {
+		switch k {
+		case "member":
+			m[k] = one(e)
+		case "added", "removed":
+			if l, ok := e.([]any); ok {
+				for i := range l {
+					l[i] = one(l[i])
+				}
+			}
 		}
 	}
 	return m

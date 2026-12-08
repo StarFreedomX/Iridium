@@ -562,7 +562,7 @@ func TestResources(t *testing.T) {
 	if len(page.Data) != 7 || page.Data[0].ID != "1" || page.Data[6].ID != "7" || page.Prev != "" || page.XData.Start != 1 || page.XData.End != 7 {
 		t.Fatalf("latest: %+v", page)
 	}
-	if u := page.Data[1].User; u == nil || u.ID != "agent:s1" || !u.IsBot || u.XData == nil || u.XData.Runs == "" {
+	if u := page.Data[1].User; u == nil || u.ID != "agent:s1" || !u.IsBot || u.XData == nil || u.XData.Runs == "" || u.XData.Agent != "claude" || u.XData.Node != "" {
 		t.Errorf("the agent's: %+v", page.Data[1].User)
 	}
 	page = BidiList[Message]{}
@@ -1179,5 +1179,36 @@ func TestBlockGetPairedResult(t *testing.T) {
 	}
 	if code, _ := r.as("u1", "internal/block.get", map[string]string{"channel_id": "s1", "message_id": "20.2"}, nil); code != 422 {
 		t.Errorf("block.get of nothing: %d", code)
+	}
+}
+
+// A login of another Iridium's app (docs/link.md "重新设计") is said to be of that node
+// (_data.node), its agents' ("<app>/agent:<session>") as its people's; another app's login is not.
+func TestAuthorNode(t *testing.T) {
+	r := newRig(t)
+	r.f.mu.Lock()
+	r.f.peers = map[string]bool{"node1": true}
+	r.f.mu.Unlock()
+	r.called("s1", "c1", 0)
+	for _, author := range []string{"node1/agent:far", "node1/ir_web/kumo", "app2/u9"} {
+		r.s.log.Say(channel.Message{ChannelMessage: store.ChannelMessage{Channel: "c1", Author: author, Kind: channel.KindUser, Text: author}})
+	}
+	var page BidiList[Message]
+	r.as("u1", "message.list", map[string]string{"channel_id": "c1"}, &page)
+	if len(page.Data) != 3 {
+		t.Fatalf("messages: %+v", page.Data)
+	}
+	for i, want := range []string{"node1", "node1", ""} {
+		u := page.Data[i].User
+		if u == nil || u.ID != page.Data[i].Content {
+			t.Fatalf("author %d: %+v", i, u)
+		}
+		got := ""
+		if u.XData != nil {
+			got = u.XData.Node
+		}
+		if got != want {
+			t.Errorf("%s: node %q, want %q", u.ID, got, want)
+		}
 	}
 }

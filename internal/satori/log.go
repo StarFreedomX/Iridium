@@ -38,7 +38,7 @@ func (s *Service) agentOf(session string) *User {
 		st = &n
 	}
 	u.Name = s.log.Name(session)
-	u.XData = &UserData{Runs: SessionName(*st)}
+	u.XData = &UserData{Runs: SessionName(*st), Agent: string(st.Agent)}
 	// Its face, where it was given one (the backend's to say).
 	if a, ok := s.b.(interface{ AgentAvatar(session string) string }); ok {
 		u.Avatar = a.AgentAvatar(session)
@@ -141,6 +141,13 @@ func (s *Service) authorOf(m channel.Message, agentsSeen map[string]*User) *User
 	if n, ok := s.b.(UserNamer); ok && strings.Contains(m.Author, "/") {
 		if name, ok := n.UserName(m.Author); ok {
 			u.Name = name
+		}
+	}
+	// A login of another Iridium's app (its person, its agent "<app>/agent:<session>"): its node
+	// said, as a node's channel says its users' (UserData.Node).
+	if app, _, ok := strings.Cut(m.Author, "/"); ok {
+		if p, ok := s.b.(Peers); ok && p.Peer(app) {
+			u.XData = &UserData{Node: app}
 		}
 	}
 	return u

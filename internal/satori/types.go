@@ -100,8 +100,12 @@ type User struct {
 type UserData struct {
 	Runs string `json:"runs,omitempty"`
 	// Node: another Iridium's user (its people, its agents), by that node's app ID here
-	// (docs/link.md "重新设计").
+	// (docs/link.md "重新设计"): one a node's channel brings, and a login here of a node's app.
+	// The one word a page reads to know a user is not this Iridium's: never guessed from its id.
 	Node string `json:"node,omitempty"`
+	// Agent: an agent's, its kind (claude, codex…): the logo its face is drawn with where it has
+	// none of its own, at another Iridium too.
+	Agent string `json:"agent,omitempty"`
 }
 
 // GuildMember is a member of a guild: an agent (its session's user, its nick), or a login of the

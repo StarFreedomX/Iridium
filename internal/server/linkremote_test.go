@@ -250,6 +250,24 @@ func TestLinkRemoteChannels(t *testing.T) {
 	if l, found, _ := a.s.st.Login(whose, "agent:"+agent1); !found || l.Name != "Mio" {
 		t.Fatalf("Mio's login at A: %+v", l)
 	}
+	// Who said it, as each reads it: at A, B's login, of B (_data.node); at B, its own agent,
+	// of no node.
+	author := func(l *live, ch, text string) *satori.User {
+		t.Helper()
+		var ml satori.BidiList[satori.Message]
+		l.wantSat(200, "web", "message.list", map[string]any{"channel_id": ch}, &ml)
+		k := slices.IndexFunc(ml.Data, func(m satori.Message) bool { return m.Content == text })
+		if k < 0 || ml.Data[k].User == nil {
+			t.Fatalf("%q in %s: %+v", text, ch, ml.Data)
+		}
+		return ml.Data[k].User
+	}
+	if u := author(a, room, "Ren from B"); u.ID != whose+"/agent:"+agent2 || u.XData == nil || u.XData.Node != whose {
+		t.Fatalf("Ren at A: %+v %+v", u, u.XData)
+	}
+	if u := author(b, here, "Ren from B"); u.ID != "agent:"+agent2 || u.XData != nil {
+		t.Fatalf("Ren at B: %+v %+v", u, u.XData)
+	}
 
 	// Said at A: in B's outbox, its ids B's; B's own person's back as its own.
 	a.wantSat(200, "socket", "message.create", map[string]any{"channel_id": room, "content": "news from A"}, nil)
@@ -695,5 +713,50 @@ func TestWithUnseen(t *testing.T) {
 	}
 	if got := string(withUnseen(json.RawMessage(`{"not":"a list"}`), line)); got != `{"not":"a list"}` {
 		t.Fatalf("not a list: %s", got)
+	}
+}
+
+// What a node answers is made this one's whole (docs/link.md "重新设计"): an agent's message keeps
+// its _data (kind, session, block: what draws it as an agent's, its work); its author, the
+// members an event names and who put a reaction on are "<node>/<id>", each user of that node
+// saying so (_data.node, its kind beside); this one's own logins come back as they are here,
+// with no node.
+func TestNodeIDsWhole(t *testing.T) {
+	t.Parallel()
+	n := nodeIDs{app: "a1", self: "b1"}
+	raw := `{"id":"5","content":"x<iridium:work steps=\"2\" from=\"10\"/>","user":{"id":"agent:s1","is_bot":true,"_data":{"runs":"Claude","agent":"claude"}},` +
+		`"_data":{"kind":"reply","session":"s1","block":"10.0","from":3,"to":9,` +
+		`"event":{"type":"people","member":"agent:s2","by":"Kumo","added":["ir_web/kumo","*","b1/ir_web/me"]},` +
+		`"reactions":[{"emoji":"+1","count":2,"users":[{"id":"agent:s1"},{"id":"b1/agent:mine","_data":{"node":"b1"}}]}]}}`
+	var m struct {
+		Content string      `json:"content"`
+		User    satori.User `json:"user"`
+		Data    struct {
+			Kind      string               `json:"kind"`
+			Session   string               `json:"session"`
+			Block     string               `json:"block"`
+			From      int64                `json:"from"`
+			To        int64                `json:"to"`
+			Event     channel.Event        `json:"event"`
+			Reactions []satori.ReactionSum `json:"reactions"`
+		} `json:"_data"`
+	}
+	if err := json.Unmarshal((&Server{}).fromNode(n, "message.get", json.RawMessage(raw)), &m); err != nil {
+		t.Fatal(err)
+	}
+	if m.User.ID != "a1/agent:s1" || !m.User.IsBot || m.User.XData == nil || m.User.XData.Node != "a1" || m.User.XData.Agent != "claude" || m.User.XData.Runs != "Claude" {
+		t.Errorf("author: %+v %+v", m.User, m.User.XData)
+	}
+	if d := m.Data; d.Kind != "reply" || d.Session != "s1" || d.Block != "10.0" || d.From != 3 || d.To != 9 || !strings.Contains(m.Content, "<iridium:work") {
+		t.Errorf("its own: %+v %q", d, m.Content)
+	}
+	if e := m.Data.Event; e.Member != "a1/agent:s2" || e.By != "Kumo" || !slices.Equal(e.Added, []string{"a1/ir_web/kumo", "*", "ir_web/me"}) {
+		t.Errorf("event: %+v", e)
+	}
+	if len(m.Data.Reactions) != 1 || len(m.Data.Reactions[0].Users) != 2 {
+		t.Fatalf("reactions: %+v", m.Data.Reactions)
+	}
+	if u := m.Data.Reactions[0].Users; u[0].ID != "a1/agent:s1" || u[0].XData == nil || u[0].XData.Node != "a1" || u[1].ID != "agent:mine" || u[1].XData != nil {
+		t.Errorf("who reacted: %+v %+v", u[0], u[1])
 	}
 }
