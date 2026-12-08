@@ -41,14 +41,15 @@ func main() {
 	}
 	version = strings.TrimPrefix(version, "v")
 	have := versions()
-	merged := git("tag", "--merged", "HEAD", "v*")
+	// Every tag, not only those under HEAD: a patch may be released from another branch.
+	tags := git("tag", "--list", "v*")
 	if version == "" {
-		version = changelog.Upcoming(git("tag", "--points-at", "HEAD", "v*"), merged, have)
+		version = changelog.Upcoming(git("tag", "--points-at", "HEAD", "v*"), tags, have)
 		if version == "" {
-			fail("no tag v* under HEAD: name the version (scripts/changelog.sh %s 0.1.0)", os.Args[1])
+			fail("no tag v*: name the version (scripts/changelog.sh %s 0.1.0)", os.Args[1])
 		}
 	}
-	prev := changelog.Previous(merged, version)
+	prev := changelog.Previous(tags, version)
 	if os.Args[1] == "draft" {
 		draft(version, prev, have)
 		return

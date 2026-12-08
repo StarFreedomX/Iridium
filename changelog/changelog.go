@@ -224,16 +224,17 @@ func Next(v string) string {
 
 // Upcoming is the version a release from HEAD is (scripts/changelog.sh, the release test): the
 // tag at HEAD if it has one (a release tagged, or a failed one's tag moved here); else the newest
-// of have (the files' versions) past the newest tag under HEAD, as when a minor version is next
-// (0.3.0); else that tag's Next. atHead and merged are git's tags (git tag --points-at HEAD,
-// git tag --merged HEAD), "" when there is none.
-func Upcoming(atHead, merged, have []string) string {
+// of have (the files' versions) past the newest tag, as when a minor version is next (0.3.0); else
+// that tag's Next. atHead and tags are git's (git tag --points-at HEAD, git tag): every tag, not
+// only those under HEAD, since a patch may be released from another branch (v0.2.119 from main
+// while integrate went on). "" when there is no tag.
+func Upcoming(atHead, tags, have []string) string {
 	for _, t := range atHead {
 		if _, ok := numbers(t); ok {
 			return strings.TrimPrefix(t, "v")
 		}
 	}
-	last := Previous(merged, "")
+	last := Previous(tags, "")
 	if last == "" {
 		return ""
 	}

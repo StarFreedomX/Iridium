@@ -81,9 +81,9 @@ func TestReleaseHasOne(t *testing.T) {
 			}
 			return strings.Fields(string(out))
 		}
-		want = Upcoming(git("tag", "--points-at", "HEAD", "v*"), git("tag", "--merged", "HEAD", "v*"), have)
+		want = Upcoming(git("tag", "--points-at", "HEAD", "v*"), git("tag", "--list", "v*"), have)
 		if want == "" {
-			t.Skip("no tag v* under HEAD")
+			t.Skip("no tag v*")
 		}
 	}
 	want = strings.TrimPrefix(want, "v")
@@ -131,7 +131,7 @@ func TestKindOrder(t *testing.T) {
 
 // Which version a release from HEAD is, and the one before.
 func TestUpcoming(t *testing.T) {
-	merged := []string{"v0.2.9", "v0.2.117", "v0.2.118", "v0.3.0-rc.1"}
+	tags := []string{"v0.2.9", "v0.2.117", "v0.2.118", "v0.3.0-rc.1"}
 	for _, c := range []struct {
 		atHead, have []string
 		want         string
@@ -142,17 +142,17 @@ func TestUpcoming(t *testing.T) {
 		{[]string{"v0.2.118"}, []string{"0.2.118"}, "0.2.118"},    // tagged: a failed release's tag moved here
 		{[]string{"v0.3.0-rc.1"}, []string{"0.2.118"}, "0.2.119"}, // a tag that is no version
 	} {
-		if got := Upcoming(c.atHead, merged, c.have); got != c.want {
+		if got := Upcoming(c.atHead, tags, c.have); got != c.want {
 			t.Errorf("%v %v: %s, want %s", c.atHead, c.have, got, c.want)
 		}
 	}
 	if got := Upcoming(nil, nil, []string{"0.2.118"}); got != "" {
 		t.Errorf("no tags: %s", got)
 	}
-	if got := Previous(merged, "0.2.118"); got != "v0.2.117" {
+	if got := Previous(tags, "0.2.118"); got != "v0.2.117" {
 		t.Errorf("before 0.2.118: %s", got)
 	}
-	if got := Previous(merged, "0.2.119"); got != "v0.2.118" {
+	if got := Previous(tags, "0.2.119"); got != "v0.2.118" {
 		t.Errorf("before 0.2.119: %s", got)
 	}
 }
