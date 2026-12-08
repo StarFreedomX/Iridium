@@ -226,11 +226,22 @@
 .settings-scope {
   --s: calc(var(--s-ui) * 15 / 13);
 }
+/* A settings page's head (manage.tsx Head): kept at the pane's top, the page scrolling under it;
+   its foot, the room under its line, fades the page out (kumo, 2026-12-08: no line). */
+.page-head {
+  background: linear-gradient(var(--paper) calc(100% - 1.25rem), transparent);
+}
+/* The page's own size again within another (the role cards in the settings' 角色: a card's
+   measures are the roles' page's, its insides must not grow with the settings). */
+.ui-scope {
+  --s: var(--s-ui);
+}
 :root,
 .chat-scope,
 .chat-body-text,
 .chat-input,
-.settings-scope {
+.settings-scope,
+.ui-scope {
   --spacing: calc(4px * var(--s));
   --text-xs: calc(11.5px * var(--s));
   --text-xs--line-height: round(calc(16px * var(--s)), 1px);

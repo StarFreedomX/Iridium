@@ -291,7 +291,7 @@ export function SettingsWindow({ tab, theme, setTheme }: { tab?: SettingsTab; th
   const pane = (
     <div key={at.join(" ")} className={cn("flex min-h-0 flex-1 flex-col", (at.length > 1 || back) && "g-slide")} data-dir={back ? "back" : undefined}>
       <Nav.Provider value={nav}>
-        <div className="no-bar flex min-h-0 flex-1 flex-col overflow-y-auto px-4 pt-1 pb-6">
+        <div className="no-bar flex min-h-0 flex-1 flex-col overflow-y-auto px-4 pb-6">
           <div className="mx-auto flex w-full max-w-150 flex-1 flex-col">{page}</div>
         </div>
       </Nav.Provider>
@@ -381,19 +381,23 @@ function LooksPage({ theme, setTheme }: { theme: ThemePref; setTheme: (v: ThemeP
   );
 }
 
-/** 角色 (kumo, 2026-12-08): the roles' cards read only, by kind of agent; 管理角色 at the head's
- *  right shuts the settings and opens the roles' own page, where they are made and changed. */
+/** 角色 (kumo, 2026-12-08): the roles' cards, small, a kind's overlapped as the roles' page lays
+ *  them; 管理角色 at the head's right (kumo, 2026-12-08: not at the page's foot, scrolled to) and a
+ *  card pressed shut the settings and open the roles' own page (at that role), where they are
+ *  made and changed. */
 function RolesPage() {
+  const to = (id = "") => (stepBack(), openRoles(id));
   return (
     <div className="flex flex-1 flex-col">
-      <Head name={t("role.title")} />
-      <RolesPreview />
-      {/* 管理角色 at the page's foot, at its right (kumo, 2026-12-08: not in the head). */}
-      <div className="mt-auto flex justify-end pt-6">
-        <button type="button" onClick={() => (stepBack(), openRoles())} {...ahead(rolesBoardAhead)} className="g-press g-picked flex h-9 items-center rounded-md px-3.5 text-sm pointer-coarse:h-10">
-          {t("role.manage")}
-        </button>
-      </div>
+      <Head
+        name={t("role.title")}
+        keys={
+          <button type="button" onClick={() => to()} {...ahead(rolesBoardAhead)} className="g-press -mr-2 flex h-8 shrink-0 items-center rounded-md px-2 text-sm text-ink-3 hover:text-ink pointer-coarse:h-10">
+            {t("role.manage")}
+          </button>
+        }
+      />
+      <RolesPreview open={to} more={ahead(rolesBoardAhead)} />
     </div>
   );
 }
@@ -652,13 +656,14 @@ function Seen({ online, at }: { online: boolean; at: number }) {
 
 /** A page's head: its back key where there is a way back (Nav) and its name large (with its
  *  rename key where it is renamed here), its figures and keys after it; no face at its right (kumo,
- *  2026-12-08). avatar: a face changed here (a key: pressed, a picture chosen), a line of its own
- *  under the head. */
+ *  2026-12-08). It stays at the pane's top, the page scrolling under it, its foot fading the page
+ *  out (kumo, 2026-12-08: no line; styles.css .page-head). avatar: a face changed here (a key:
+ *  pressed, a picture chosen), a line of its own under the head, scrolled with the page. */
 function Head({ name, figures, keys, avatar }: { name: ReactNode; figures?: ReactNode; keys?: ReactNode; avatar?: ReactNode }) {
   const nav = useContext(Nav);
   return (
     <>
-      <div className="flex min-h-16 items-center gap-3 pb-3">
+      <div className="page-head sticky top-0 z-10 -mx-4 flex min-h-17 items-center gap-3 px-4 pt-1 pb-3">
         {nav.back && (
           <IconKey label={t("nav.back")} onClick={nav.back} className="-ml-1.5 size-8 shrink-0">
             <ChevronLeft size={17} />
