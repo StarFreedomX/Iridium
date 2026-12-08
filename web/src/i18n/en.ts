@@ -837,7 +837,6 @@ export const en: Dict = {
   "settings.updateFailed": "Update failed: {e}",
 
   "confirm.invite": "Web invite",
-  "confirm.token": "Link token",
   "need.ask.permission": "Approval",
   "need.ask.plan": "Confirm the plan",
   "need.ask.question": "Question",
@@ -975,7 +974,6 @@ export const en: Dict = {
   "welcome.appKey": "Download for {os}",
   "welcome.home": "Add to Home Screen",
   "welcome.homeIos": "Share menu › Add to Home Screen",
-  "welcome.homeMac": "File menu › Add to Dock",
   "welcome.homeDone": "Added",
   "github.bindKey": "Bind",
   "github.token": "GitHub token",

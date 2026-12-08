@@ -32,6 +32,7 @@ const S = {
   name_reserved: ['这个名字保留给系统', 'Reserved name'],
   name_invalid: ['只能用文字、数字、空格和 - _ .', 'Letters, digits, spaces and - _ . only'],
   name_too_long: ['最多 12 个字', '12 characters at most'],
+  name_letter: ['不能是单个字母', 'Not a single letter'],
   offline: ['连不上，请检查网络', "Can't connect. Check the network."],
   tooMany: ['尝试太多次，请稍后再试', 'Too many attempts. Try again later.'],
   failed: ['出错了，请再试一次', 'Something went wrong. Try again.'],

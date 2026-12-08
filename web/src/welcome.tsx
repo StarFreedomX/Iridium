@@ -18,7 +18,7 @@ import { inApp } from "./irapp";
 import { errText } from "./toast";
 import { motion } from "./motion";
 import { Choice, StepLine, type ChoiceKey } from "./choice";
-import { cn, CopyKey, keep, PHONE } from "./ui";
+import { cn, CopyKey, keep } from "./ui";
 import { WELCOME } from "./welcomedue";
 
 
@@ -36,7 +36,9 @@ function appDownload(): { url: string; os: string } | null {
   return null;
 }
 
-const phone = () => matchMedia(PHONE).matches || /Android|iPhone|iPad|iPod/.test(navigator.userAgent);
+/** A phone or a tablet, by what its browser says (an iPad's Safari says Macintosh, with touch); a
+ *  computer's window however narrow is a computer's: the app's download, not the home screen. */
+const phone = () => /Android|iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
 
 /** gone: it has faded out (the mount takes it away). */
 export default function Welcome({ gone }: { gone: () => void }) {
@@ -212,9 +214,9 @@ function AppPage({ next }: { next: () => void }) {
   if (phone())
     return (
       <>
-        <Head mark={<Smartphone size={30} strokeWidth={1.6} />} title={t("welcome.home")} line={installs === "ios" ? t("welcome.homeIos") : installs === "mac" ? t("welcome.homeMac") : undefined} />
+        <Head mark={<Smartphone size={30} strokeWidth={1.6} />} title={t("welcome.home")} line={installs === "ios" ? t("welcome.homeIos") : undefined} />
         <Said ok={done ? t("welcome.homeDone") : undefined} />
-        <Keys next={next} done={done || installs === "ios" || installs === "mac"} go={{ children: t("welcome.homeKey"), onClick: () => void install().then(() => setDone(true)) }} />
+        <Keys next={next} done={done || installs === "ios"} go={{ children: t("welcome.homeKey"), onClick: () => void install().then(() => setDone(true)) }} />
       </>
     );
   const d = appDownload();

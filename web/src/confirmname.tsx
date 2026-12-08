@@ -34,7 +34,7 @@ export const confirmTitle = (c: Need) => {
     case "ask":
       return t(c.card?.kind === "plan" ? "need.ask.plan" : c.card?.kind === "question" ? "need.ask.question" : "need.ask.permission");
   }
-  return t("confirm.token");
+  return c.kind;
 };
 
 /** What a need names: the invite's or secret's name, the secrets a use wants, a pairing's code. */

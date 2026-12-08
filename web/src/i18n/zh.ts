@@ -837,7 +837,6 @@ export const zh = {
   "settings.updateFailed": "更新失败：{e}",
 
   "confirm.invite": "网页的邀请",
-  "confirm.token": "Link TOKEN",
   "need.ask.permission": "审批",
   "need.ask.plan": "确认计划",
   "need.ask.question": "提问",
@@ -975,7 +974,6 @@ export const zh = {
   "welcome.appKey": "下载 {os} 版",
   "welcome.home": "添加到主屏幕",
   "welcome.homeIos": "分享菜单 › 添加到主屏幕",
-  "welcome.homeMac": "文件菜单 › 添加到程序坞",
   "welcome.homeDone": "已添加",
   "github.bindKey": "绑定",
   "github.token": "GitHub 令牌",
