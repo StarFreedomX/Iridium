@@ -87,7 +87,7 @@ test("another Iridium's agent: its bars pressed ask for the usage there; held, t
   expect(JSON.parse(host.querySelector("i")!.dataset.at!)).toEqual({ session: "far1" });
 });
 
-test("this Iridium's agent: everyone's usage here, as before", async () => {
+test("this Iridium's agent: everyone's usage here, and the last hours' its 额度 is split by", async () => {
   const asked = serve();
   const host = draw(
     <>
@@ -98,7 +98,7 @@ test("this Iridium's agent: everyone's usage here, as before", async () => {
   await flush();
   const key = host.querySelector<HTMLButtonElement>("button[aria-label]")!;
   act(() => key.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, button: 2 })));
-  await vi.waitFor(() => expect(asked.filter((u) => u.includes("/v1/internal/usage?"))).toEqual(["/v1/internal/usage?days=7"]), { timeout: 5000 });
+  await vi.waitFor(() => expect(asked.filter((u) => u.includes("/v1/internal/usage?"))).toEqual(["/v1/internal/usage?days=7", "/v1/internal/usage?days=1&by=hour"]), { timeout: 5000 });
   act(() => key.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true })));
   expect(JSON.parse(host.querySelector("i")!.dataset.at!)).toEqual({});
 });

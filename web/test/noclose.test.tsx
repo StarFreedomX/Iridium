@@ -73,6 +73,8 @@ function Window({ children, shut }: { children: ReactNode; shut: () => void }) {
 beforeEach(() => {
   queryClient.clear();
   queryClient.setQueryData(["me"], LOCAL_ME);
+  // The quota the usage's 额度 draws, asked for ahead as the page does (usage.tsx usageAhead).
+  queryClient.setQueryData(["quota"], { agents: [] });
   // Nothing served: the usage says so in its window; 管理 draws what the page had before it opened.
   vi.stubGlobal("fetch", async () => new Response("{}", { status: 404, headers: { "content-type": "application/json" } }));
 });

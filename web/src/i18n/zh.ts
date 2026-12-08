@@ -1080,6 +1080,7 @@ export const zh = {
   "usage.more": "多",
   "usage.heatCell": "{w} {h}–{h2} 时",
   "usage.model": "模型",
+  "usage.other": "其他",
   "usage.modelsOf": "{name} 的模型",
   "usage.colHit": "命中",
   "usage.cli": "终端",

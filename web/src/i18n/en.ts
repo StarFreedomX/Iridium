@@ -1080,6 +1080,7 @@ export const en: Dict = {
   "usage.more": "More",
   "usage.heatCell": "{w} {h}:00–{h2}:00",
   "usage.model": "Model",
+  "usage.other": "Other",
   "usage.modelsOf": "{name}'s models",
   "usage.colHit": "Hits",
   "usage.cli": "Terminal",

@@ -23,19 +23,21 @@ import { useQuery } from "./api/query";
 import { ChevronRight, CircleHelp, LoaderCircle, SquareTerminal, UserX, X } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent, type PointerEvent, type ReactNode } from "react";
 import { api, queryClient } from "./api/client";
-import { type Agent, SystemID, type Usage, type UsageRow } from "./api/types.gen";
+import { type Agent, type Me, SystemID, type Usage, type UsageRow } from "./api/types.gen";
 import { hitRate } from "./chat/meters";
 import { t, useLang } from "./i18n";
 import { SystemMark } from "./me";
 import { motion, reduced } from "./motion";
 import { errText } from "./toast";
 import { hueColor, useHues } from "./hues";
-import { keptQuery, useApps } from "./data";
+import { keptQuery, manages, useApps } from "./data";
 import { useUsageAt, type UsageAt } from "./route";
 import { useList } from "./store";
 import { agentName, AGENTS, Avatar, cn, keep, kept, Logo, PeerFace, PopSurface, ServerFace, Tip, tokens } from "./ui";
 import { byVia, grouped, groupOf, IRIDIUM } from "./usagevia";
 import { Pills } from "./pills";
+import { quotaQ, quotaRead, useQuota } from "./quota";
+import { UsageQuota } from "./usagequota";
 
 export const dollars = (n: number) => (n >= 1000 ? `$${Math.round(n).toLocaleString("en-US")}` : n >= 100 ? `$${Math.round(n)}` : `$${n.toFixed(2)}`);
 
@@ -49,7 +51,13 @@ const useUsage = (days: number, at: UsageAt) => useQuery({ ...usageQ(days, at), 
 const FIRST_RANGE = 7;
 /** What the page first draws, asked for ahead of it as a key to it is pointed at or pressed
  *  (docs/前端设计规范.md "弹窗、页面打开时就是完整的"): everyone's, as that key asks. */
-export const usageAhead = (at?: UsageAt) => void queryClient.prefetchQuery(usageQ(FIRST_RANGE, at));
+export const usageAhead = (at?: UsageAt) => {
+  void queryClient.prefetchQuery(usageQ(FIRST_RANGE, at));
+  // Everyone's here: its 额度 too, and the last hours' usage its 5 小时 windows are split by.
+  if (at?.node || at?.session || !manages(queryClient.getQueryData<Me>(["me"]))) return;
+  void queryClient.prefetchQuery(usageQ(1));
+  void queryClient.prefetchQuery(quotaQ);
+};
 /** The last days' usage by weekday and hour: the heat map's. */
 const heatQ = (days: number, at: UsageAt = {}) => ({ queryKey: ["usage", days, at.node ?? "", at.session ?? "", "weekhour"], queryFn: () => api.usage(days, undefined, "weekhour", at.node, at.session), staleTime: 30_000 });
 /** The name of where the usage was asked for (route.ts UsageAt): the computer, or the Iridium
@@ -373,10 +381,22 @@ export function UsagePage() {
     return () => clearTimeout(id);
   }, [came, qc, view, where]);
   const rows = useMemo(() => (u?.rows ?? []).filter((r) => !hidden.has(r.agent)), [u, hidden]);
+  // The quota of this Iridium's accounts (everyone's here alone), each window's used part split by
+  // who used it in its span: the last 24 hours by hour (5 小时), the last 7 days (7 天).
+  const here = !where.node && !where.session;
+  const quota = quotaRead(useQuota());
+  const hourQ = useQuery({ ...usageQ(1), enabled: here && quota.length > 0 }).data;
+  const weekQ = useQuery({ ...usageQ(7), enabled: here && quota.length > 0 }).data;
+  const hourU = useMemo(() => byVia(hourQ), [hourQ]);
+  const weekU = useMemo(() => byVia(weekQ), [weekQ]);
   const s = useMemo(() => summarize(rows, day, m.value), [rows, day, m]);
   // Colours from every login in the range, so a harness taken out recolours no one: each its
   // avatar's, apart from the others' (hues.ts).
-  const ids = useMemo(() => [...new Set((u?.rows ?? []).map((r) => r.terminal))].map((id) => [id, u?.terminals[id]?.avatar] as [string, string | undefined]), [u]);
+  // The 额度's sources of the last 7 days too, in the same colours as the list's.
+  const ids = useMemo(() => {
+    const terms = { ...weekU?.terminals, ...u?.terminals };
+    return [...new Set([...(u?.rows ?? []), ...(weekU?.rows ?? [])].map((r) => r.terminal))].map((id) => [id, terms[id]?.avatar] as [string, string | undefined]);
+  }, [u, weekU]);
   // The rows in the measure's order: reordered, each slides from where it was to where it is.
   const listRef = useRef<HTMLElement>(null);
   const spots = useRef(new Map<string, number>());
@@ -523,6 +543,10 @@ export function UsagePage() {
     day && chip("day", dayLabel(day), () => setDay(null), undefined, "shrink-0"),
     !all && chip("who", solo !== undefined ? who(u, solo).name : t("usage.picked", { n: shown.length }), everyone, solo !== undefined && <Dot color={colors.get(solo)!} on />, "shrink-0"),
   ];
+  // Its sources named and coloured as the list names and colours them.
+  const quotaShares = here && (
+    <UsageQuota qs={quota} hour={hourU} week={weekU} hidden={hidden} order={s.order} color={(id) => colors.get(id)} name={(id) => who(u?.terminals[id] ? u : weekU, id).name} />
+  );
   const figure = u && <Figure text={metric === "cost" ? dollars(total) : tokens(Math.round(total))} k={metric} />;
   const chart = !u ? (
     <StacksWaiting days={days} h={chartH} />
@@ -651,7 +675,10 @@ export function UsagePage() {
                   <span className="text-[length:calc(11px*var(--s))] leading-4 text-ink-4">{t("usage.sources")}</span>
                   {list}
                 </div>
-                {u && s.order.length > 0 && <ModelTable logins={s.byLogin.filter((x) => on(x.id))} />}
+                <div className="flex min-w-0 flex-col gap-6">
+                  {u && s.order.length > 0 && <ModelTable logins={s.byLogin.filter((x) => on(x.id))} />}
+                  {quotaShares}
+                </div>
               </div>
             </>
           ) : (
@@ -698,6 +725,7 @@ export function UsagePage() {
                 <div className="flex flex-col gap-1">{chart}</div>
               </section>
               {list}
+              {quotaShares}
             </>
           )}
         </div>
