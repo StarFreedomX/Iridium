@@ -424,7 +424,8 @@ func (s *Server) removeRef(ref string) error {
 	return s.gate().Revoke(info.ID)
 }
 
-// removeLogin removes login {login} of app {id}: for another app's, it asks again as it next speaks.
+// removeLogin removes login {login} of app {id}: for another app's, it asks again as it next speaks;
+// a linked Iridium's, never (dropLogin).
 func (s *Server) removeLogin(w http.ResponseWriter, r *http.Request) {
 	app, login := r.PathValue("id"), r.PathValue("login")
 	if app == gate.WebApp {
@@ -438,6 +439,12 @@ func (s *Server) dropLogin(w http.ResponseWriter, appRef, login string) {
 	info, ok := s.gate().Find(appRef)
 	if !ok || info.Kind != gate.KindChannel || info.Host() {
 		refuse(w, http.StatusUnprocessableEntity, "no_such_app", "no such app: "+appRef)
+		return
+	}
+	// Another Iridium's logins are approved with its link, all of them (kumo, 2026-12-08): the link
+	// is removed, not one of them; one not wanted in a channel is taken out of that channel.
+	if isNode(info) {
+		refuse(w, http.StatusUnprocessableEntity, "node_login", "a linked Iridium's logins go with its link: remove the link")
 		return
 	}
 	gone, err := s.st.DeleteLogin(info.ID, login)

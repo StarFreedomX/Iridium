@@ -205,6 +205,12 @@ func TestLinkRemoteChannels(t *testing.T) {
 	if l, found, _ := a.s.st.Login(whose, me.ID); !found || l.ApprovedAt.IsZero() || l.Name != me.Name {
 		t.Fatalf("its login at A: %+v %v", l, found)
 	}
+	// Not removed alone: it goes with the link (kumo, 2026-12-08), by either route.
+	a.want(422, "socket", "DELETE", "/v1/internal/apps/"+whose+"/logins/"+me.ID, nil, nil)
+	a.want(422, "socket", "DELETE", "/v1/internal/apps/"+whose+"%2F"+me.ID, nil, nil)
+	if _, found, _ := a.s.st.Login(whose, me.ID); !found {
+		t.Fatal("its login at A removed")
+	}
 	var ns api.Needs
 	a.want(200, "socket", "GET", "/v1/internal/needs", nil, &ns)
 	if slices.ContainsFunc(ns.Pending, func(n api.Need) bool { return n.Kind == api.NeedLoginJoin }) {

@@ -1242,9 +1242,12 @@ function AppLoginRow({ a, l }: { a: App; l: Login }) {
         name={<span className="truncate">{l.name}</span>}
         line={<Seen online={l.online} at={l.lastSeenAt || l.createdAt || 0} />}
         end={
-          <SureKey label={t("apps.removeLogin")} sure={t("term.revokeSure")} run={() => void revoke(qc, `${a.id}/${l.id}`, l.name)} className="size-8">
-            <Trash2 size={15} />
-          </SureKey>
+          // A linked Iridium's logins go with its link (kumo, 2026-12-08): none removed alone.
+          a.type !== "iridium" && (
+            <SureKey label={t("apps.removeLogin")} sure={t("term.revokeSure")} run={() => void revoke(qc, `${a.id}/${l.id}`, l.name)} className="size-8">
+              <Trash2 size={15} />
+            </SureKey>
+          )
         }
       />
       {face.crop}
