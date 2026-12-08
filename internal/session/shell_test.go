@@ -2,6 +2,9 @@ package session
 
 import (
 	"context"
+	"errors"
+	"net/http"
+	"net/http/httptest"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -9,6 +12,11 @@ import (
 	"time"
 
 	"github.com/kumoSleeping/iridium/internal/api"
+	"github.com/kumoSleeping/iridium/internal/config"
+	"github.com/kumoSleeping/iridium/internal/remote"
+	"github.com/kumoSleeping/iridium/internal/remote/executor"
+	"github.com/kumoSleeping/iridium/internal/remote/wire"
+	"github.com/kumoSleeping/iridium/internal/transcript"
 )
 
 // shellAll reads run until it is done: all its output and its end.
@@ -93,7 +101,97 @@ func TestShell(t *testing.T) {
 	}
 	r.waitState(id, "started", func(s *api.SessionState) bool { return s.Live })
 	testShell(t, r.m, id, r.cwd)
-	if _, _, err := r.m.MachineShell(bg, "", "true", "", true); err == nil {
-		t.Error("ir sh ran with no machine")
+	if _, err := r.m.RunLine(bg, "nowhere", "true", ""); !errors.Is(err, ErrOffline) {
+		t.Errorf("ir sh at no computer: %v", err)
+	}
+}
+
+// runAll reads run to its end: all it wrote, and how it ended.
+func runAll(t *testing.T, run Run) (string, *wire.RunExit) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(bg, 10*time.Second)
+	defer cancel()
+	var b strings.Builder
+	for {
+		ev, err := run.Next(ctx)
+		if err != nil {
+			t.Fatalf("%s: %v (so far %q)", run.ID(), err, b.String())
+		}
+		b.WriteString(ev.Data)
+		if ev.Gone {
+			t.Fatalf("%s: its connection ended", run.ID())
+		}
+		if ev.Exit != nil {
+			return b.String(), ev.Exit
+		}
+	}
+}
+
+// foundAt is a discovery that found one session.
+type foundAt api.Session
+
+func (f foundAt) Sessions(context.Context) ([]api.Session, error) {
+	return []api.Session{api.Session(f)}, nil
+}
+func (f foundAt) Free(string) error { return nil }
+func (f foundAt) Found(id string) (api.Session, *transcript.File, bool) {
+	return api.Session(f), nil, id == f.ID
+}
+
+// A command line at a computer: its $ waits for one just gone to come back (as ir sh and a
+// terminal do); ir sh's run to its end reads the same here, at an executor that speaks run, and
+// at one that does not (a holder there).
+func TestShellAtAComputer(t *testing.T) {
+	t.Parallel()
+	if runtime.GOOS == "windows" {
+		t.Skip("sh")
+	}
+	hub := &remote.Hub{Logf: t.Logf}
+	far := t.TempDir()
+	r := newRig(t, func(_ *config.Config, o *Options) {
+		o.Remote = hub
+		o.Discovery = foundAt{ID: "far", Agent: api.AgentClaude, Computer: "m", Cwd: far}
+	})
+	join := func(id string, o executor.Options) *executor.Executor {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) { hub.Serve(w, req, id, id) }))
+		t.Cleanup(srv.Close)
+		o.URL, o.Token, o.State, o.Logf, o.Shell = "ws"+strings.TrimPrefix(srv.URL, "http"), "tok", t.TempDir(), t.Logf, true
+		exe, err := executor.New(o)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ctx, cancel := context.WithCancel(bg)
+		done := make(chan struct{})
+		go func() { _ = exe.Run(ctx); close(done) }()
+		t.Cleanup(func() { cancel(); <-done; exe.Close() })
+		waitFor(t, id+" connected", func() bool { _, ok := hub.Machine(id).Hello(); return ok })
+		return exe
+	}
+	m := join("m", executor.Options{})
+	join("old", executor.Options{NoRun: true})
+
+	was, _ := hub.Machine("m").Conn()
+	m.Drop()
+	<-was.Done()
+	waitFor(t, "m gone", func() bool { _, ok := hub.Machine("m").Hello(); return !ok })
+	st, err := r.m.Shell(bg, "far", "echo back", "")
+	if err != nil {
+		t.Fatalf("$ at a computer coming back: %v", err)
+	}
+	if out, end := shellAll(t, r.m, st.Run); out != "back\n" || end.Code == nil || *end.Code != 0 {
+		t.Errorf("$ there: %q %+v", out, end)
+	}
+
+	for _, at := range []string{"", "m", "old"} {
+		run, err := r.m.RunLine(bg, at, "echo plain; exit 4", far)
+		if err != nil {
+			t.Fatalf("at %q: %v", at, err)
+		}
+		if _, held := run.(*heldRun); held != (at != "m") {
+			t.Errorf("at %q: run %T", at, run)
+		}
+		if out, end := runAll(t, run); out != "plain\n" || end.Code == nil || *end.Code != 4 {
+			t.Errorf("at %q: %q %+v", at, out, end)
+		}
 	}
 }

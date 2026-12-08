@@ -420,9 +420,6 @@ func (s *Server) offlineText(id string) string {
 	return name + " is not connected"
 }
 
-// termWait: how long opening a terminal waits for a computer not connected to come back.
-var termWait = 10 * time.Second
-
 // termOpen opens a terminal of cols by rows at computer ("" Iridium's own) for c, running line
 // ("": a shell) in cwd ("": the home there). errNoTerm where none opens.
 func (s *Server) termOpen(ctx context.Context, c caller, computer, line, cwd string, cols, rows int) (*term.Terminal, error) {
@@ -448,24 +445,11 @@ func (s *Server) termOpen(ctx context.Context, c caller, computer, line, cwd str
 		s.termOpened(t, c)
 		return t, nil
 	}
-	if s.Remote == nil {
-		return nil, session.ErrOffline
+	mc, _, err := session.ShellComputer(ctx, s.Remote, computer)
+	if err != nil {
+		return nil, err
 	}
-	mc := s.Remote.Find(computer)
-	if mc == nil {
-		return nil, session.ErrOffline
-	}
-	// Just gone, it may be back in a moment (a proxy's cut, a Mac waking): wait a little for it.
-	hi, ok := mc.Hello()
-	for wait := time.Now().Add(termWait); !ok && time.Now().Before(wait) && ctx.Err() == nil; hi, ok = mc.Hello() {
-		time.Sleep(250 * time.Millisecond)
-	}
-	switch {
-	case !ok:
-		return nil, session.ErrOffline
-	case !hi.ShellOn():
-		return nil, session.ErrNoShell
-	case !mc.Has(wire.CapTerm):
+	if !mc.Has(wire.CapTerm) {
 		return nil, errNoTerm
 	}
 	meta, _ := json.Marshal(termMeta{By: in.By, Opener: in.Opener, Session: in.Session})
@@ -679,79 +663,39 @@ func (s *Server) runPlain(w http.ResponseWriter, r *http.Request, computer strin
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), total)
 	defer cancel()
-	var st api.ShellStarted
-	var run *remote.Run
-	var err error
-	if computer == "" {
-		st, err = s.m.HostShell(ctx, req.Line, req.Cwd)
-	} else {
-		st, run, err = s.m.MachineShell(ctx, computer, req.Line, req.Cwd, true)
-	}
+	run, err := s.m.RunLine(ctx, computer, req.Line, req.Cwd)
 	if err != nil {
 		s.termError(w, r, computer, err)
 		return
 	}
 	out := api.TermScreen{}
 	var text strings.Builder
-	cut := func() {
-		out.Error = "it had not ended after " + roughly(total) + ": it was stopped (no terminal opens at that computer to leave it running in)"
-	}
-	if run != nil {
-		for {
-			ev, err := run.Next(ctx)
-			if err != nil {
-				sctx, scancel := context.WithTimeout(context.Background(), 10*time.Second)
-				_ = run.Stop(sctx)
-				scancel()
-				if r.Context().Err() != nil {
-					return
-				}
-				cut()
-				break
-			}
-			text.WriteString(ev.Data)
-			if ev.Gone {
-				out.Error = "the computer's connection ended: the command line was stopped"
-				break
-			}
-			if ev.Exit != nil {
-				out.Exit, out.Error = ev.Exit.Code, ev.Exit.Error
-				if ev.Exit.Signal != nil {
-					out.Signal = *ev.Exit.Signal
-				}
-				break
-			}
+	for {
+		ev, err := run.Next(ctx)
+		if err != nil && ctx.Err() == nil {
+			s.shellError(w, err)
+			return
 		}
-	} else {
-		var from int64
-		for wait := 100 * time.Millisecond; ; wait = min(wait*3/2, time.Second) {
-			o, err := s.m.ShellRead(st.Run, from)
-			if err != nil {
-				s.shellError(w, err)
-				return
-			}
-			text.WriteString(o.Data)
-			from = o.Next
-			if o.Done {
-				out.Exit, out.Signal, out.Error = o.Code, o.Signal, o.Err
-				break
-			}
-			if o.Data != "" {
-				wait = 100 * time.Millisecond
-				continue
-			}
-			select {
-			case <-time.After(wait):
-				continue
-			case <-ctx.Done():
-			}
+		if err != nil {
 			sctx, scancel := context.WithTimeout(context.Background(), 10*time.Second)
-			_ = s.m.ShellStop(sctx, st.Run)
+			_ = run.Stop(sctx)
 			scancel()
 			if r.Context().Err() != nil {
 				return
 			}
-			cut()
+			out.Error = "it had not ended after " + roughly(total) + ": it was stopped (no terminal opens at that computer to leave it running in)"
+			break
+		}
+		text.WriteString(ev.Data)
+		if ev.Gone {
+			out.Error = "the computer's connection ended: the command line was stopped"
+			break
+		}
+		if ev.Exit != nil {
+			out.Exit, out.Error = ev.Exit.Code, ev.Exit.Error
+			if ev.Exit.Signal != nil {
+				out.Signal = *ev.Exit.Signal
+			}
 			break
 		}
 	}

@@ -27,8 +27,8 @@ import (
 // A command line run at a session's machine and folder, without its agent (docs/api.md "命令"):
 // one holder each, in a hold directory "sh-<id>", started by the machine's launcher like an
 // agent's, so an executor runs it the same way and its output comes back the same way. An agent's
-// ir sh at an executor that speaks run (wire.CapRun) runs through that instead, its output
-// streamed (MachineShell).
+// ir sh where no terminal opens runs to its end as a Run (RunLine): through run at an executor
+// that speaks it (wire.CapRun), else such a holder.
 
 var (
 	ErrNoShell = errors.New("command lines do not run on that machine")
@@ -38,8 +38,9 @@ var (
 // shellKeep: how long an ended run's output stays to be read.
 const shellKeep = 10 * time.Minute
 
-// shellWait: how long ir sh waits for a machine not connected to come back.
-var shellWait = 10 * time.Second
+// ShellWait: how long a command line or a terminal at a computer not connected waits for it to
+// come back.
+var ShellWait = 10 * time.Second
 
 // shellRead: the most of a run's output one read gives.
 const shellRead = 64 << 10
@@ -57,6 +58,50 @@ type shells struct {
 
 var cdLine = regexp.MustCompile(`^cd(?:\s+(.*))?$`)
 
+// ShellComputer is computer id at hub, connected and letting command lines run there, and what it
+// said when it connected. Just gone, it may be back in a moment (a proxy's cut, a Mac waking): it
+// is waited for, ShellWait at most. ErrOffline: not there, or not back; ErrNoShell: its owner keeps
+// command lines off it. Every command line and terminal at a computer finds it so.
+func ShellComputer(ctx context.Context, hub *remote.Hub, id string) (*remote.Machine, *wire.Hello, error) {
+	if id == "" || hub == nil {
+		return nil, nil, ErrOffline
+	}
+	mc := hub.Find(id)
+	if mc == nil {
+		return nil, nil, ErrOffline
+	}
+	hi, ok := mc.Await(ctx, ShellWait)
+	if !ok {
+		return nil, nil, ErrOffline
+	}
+	if !hi.ShellOn() {
+		return nil, nil, ErrNoShell
+	}
+	return mc, hi, nil
+}
+
+// shellPlace is how a command line runs at a machine: its connection (nil: this one), launcher,
+// environment, OS and home.
+type shellPlace struct {
+	mc       *remote.Machine
+	launcher platform.Launcher
+	env      []string
+	os, home string
+}
+
+// shellAt is how a command line runs at machine ("" this one).
+func (m *Manager) shellAt(ctx context.Context, machine string) (shellPlace, error) {
+	if machine == "" {
+		home, _ := os.UserHomeDir()
+		return shellPlace{launcher: m.o.Launcher, env: m.agentEnv(), os: runtime.GOOS, home: home}, nil
+	}
+	mc, hi, err := ShellComputer(ctx, m.o.Remote, machine)
+	if err != nil {
+		return shellPlace{}, err
+	}
+	return shellPlace{mc: mc, launcher: mc.Launcher(), env: hi.Env, os: hi.OS, home: hi.Home}, nil
+}
+
 // Shell runs line at session id's machine, in cwd ("" the session's folder); "cd <dir>" runs
 // nothing and answers the folder, once it is one there.
 func (m *Manager) Shell(ctx context.Context, id, line, cwd string) (api.ShellStarted, error) {
@@ -71,74 +116,103 @@ func (m *Manager) Shell(ctx context.Context, id, line, cwd string) (api.ShellSta
 	if cwd == "" {
 		cwd = st.Session.Cwd
 	}
-	machine := st.Session.Computer
-	launcher, env, osName, home, err := m.shellAt(machine)
+	p, err := m.shellAt(ctx, st.Session.Computer)
 	if err != nil {
 		return api.ShellStarted{}, err
 	}
 	if c := cdLine.FindStringSubmatch(line); c != nil {
-		dir := shellJoin(osName, home, cwd, strings.Trim(strings.TrimSpace(c[1]), `"'`))
-		if err := m.isDir(ctx, machine, dir); err != nil {
+		dir := shellJoin(p.os, p.home, cwd, strings.Trim(strings.TrimSpace(c[1]), `"'`))
+		if err := p.isDir(ctx, dir); err != nil {
 			return api.ShellStarted{}, err
 		}
 		return api.ShellStarted{Cwd: dir}, nil
 	}
-	return m.startShell(ctx, launcher, env, osName, cwd, line)
+	return m.startShell(ctx, p.launcher, p.env, p.os, cwd, line)
 }
 
-// MachineShell runs line at machine, in cwd ("" its home), for an agent (ir sh): only at a
-// machine whose owner lets command lines run there (Shell). With stream, at an executor that speaks
-// run (wire.CapRun) it runs so, and its Run is given (read it till it ends); else it runs as a
-// holder, read with ShellRead.
-func (m *Manager) MachineShell(ctx context.Context, machine, line, cwd string, stream bool) (api.ShellStarted, *remote.Run, error) {
+// Run is a command line running, read to its end: what it writes as it writes it, then how it
+// ended (Next); Stop ends it. *remote.Run at an executor that speaks run, a holder's run else.
+type Run interface {
+	ID() string
+	Next(ctx context.Context) (remote.RunEvent, error)
+	Stop(ctx context.Context) error
+}
+
+var _ Run = (*remote.Run)(nil)
+
+// RunLine runs line at machine ("" this one), in cwd ("" its home), to be read to its end (ir sh
+// where no terminal opens).
+func (m *Manager) RunLine(ctx context.Context, machine, line, cwd string) (Run, error) {
 	line = strings.TrimSpace(line)
 	if line == "" {
-		return api.ShellStarted{}, nil, errors.New("no command")
+		return nil, errors.New("no command")
 	}
-	if machine == "" || m.o.Remote == nil {
-		return api.ShellStarted{}, nil, ErrOffline
+	p, err := m.shellAt(ctx, machine)
+	if err != nil {
+		return nil, err
 	}
-	mc := m.o.Remote.Find(machine)
-	if mc == nil {
-		return api.ShellStarted{}, nil, ErrOffline
-	}
-	// Just gone, it may be back in a moment (a proxy's cut, a Mac waking): wait a little for it.
-	hi, ok := mc.Hello()
-	for wait := time.Now().Add(shellWait); !ok && time.Now().Before(wait) && ctx.Err() == nil; hi, ok = mc.Hello() {
-		time.Sleep(250 * time.Millisecond)
-	}
-	if !ok {
-		return api.ShellStarted{}, nil, ErrOffline
-	}
-	if !hi.ShellOn() {
-		return api.ShellStarted{}, nil, ErrNoShell
-	}
-	cwd = cmp.Or(cwd, hi.Home)
-	if stream && mc.Has(wire.CapRun) {
-		r, err := mc.Run(ctx, line, cwd, nil)
+	cwd = cmp.Or(cwd, p.home)
+	if p.mc != nil && p.mc.Has(wire.CapRun) {
+		r, err := p.mc.Run(ctx, line, cwd, nil)
 		if err != nil {
-			return api.ShellStarted{}, nil, err
+			return nil, err
 		}
 		m.o.Logf("shell: running a command line at %s (%s)", machine, r.ID())
-		return api.ShellStarted{Run: r.ID(), Cwd: cwd}, r, nil
+		return r, nil
 	}
-	st, err := m.startShell(ctx, mc.Launcher(), hi.Env, hi.OS, cwd, line)
-	return st, nil, err
+	st, err := m.startShell(ctx, p.launcher, p.env, p.os, cwd, line)
+	if err != nil {
+		return nil, err
+	}
+	return &heldRun{m: m, id: st.Run}, nil
 }
 
-// HostShell runs line at the host, in cwd ("" its home), for an agent that is not there (ir sh at
-// "host"): a holder, read with ShellRead.
-func (m *Manager) HostShell(ctx context.Context, line, cwd string) (api.ShellStarted, error) {
-	line = strings.TrimSpace(line)
-	if line == "" {
-		return api.ShellStarted{}, errors.New("no command")
-	}
-	launcher, env, osName, home, err := m.shellAt("")
-	if err != nil {
-		return api.ShellStarted{}, err
-	}
-	return m.startShell(ctx, launcher, env, osName, cmp.Or(cwd, home), line)
+// heldRun is a holder's run (startShell) read as a Run: its output as ShellRead gives it.
+type heldRun struct {
+	m    *Manager
+	id   string
+	from int64
+	exit *wire.RunExit // its end, once seen: given after its last output
+	over bool          // its end was given
 }
+
+func (r *heldRun) ID() string { return r.id }
+
+func (r *heldRun) Next(ctx context.Context) (remote.RunEvent, error) {
+	for wait := 100 * time.Millisecond; ; wait = min(wait*3/2, time.Second) {
+		switch {
+		case r.over:
+			return remote.RunEvent{}, io.EOF
+		case r.exit != nil:
+			r.over = true
+			return remote.RunEvent{Exit: r.exit}, nil
+		}
+		o, err := r.m.ShellRead(r.id, r.from)
+		if err != nil {
+			return remote.RunEvent{}, err
+		}
+		r.from = o.Next
+		if o.Done {
+			r.exit = &wire.RunExit{Run: r.id, Code: o.Code, Error: o.Err}
+			if o.Signal != "" {
+				r.exit.Signal = &o.Signal
+			}
+		}
+		if o.Data != "" {
+			return remote.RunEvent{Data: o.Data}, nil
+		}
+		if r.exit != nil {
+			continue
+		}
+		select {
+		case <-time.After(wait):
+		case <-ctx.Done():
+			return remote.RunEvent{}, ctx.Err()
+		}
+	}
+}
+
+func (r *heldRun) Stop(ctx context.Context) error { return r.m.ShellStop(ctx, r.id) }
 
 // startShell starts line in cwd with launcher: a holder of its own.
 func (m *Manager) startShell(ctx context.Context, launcher platform.Launcher, env []string, osName, cwd, line string) (api.ShellStarted, error) {
@@ -175,32 +249,9 @@ func (m *Manager) startShell(ctx context.Context, launcher platform.Launcher, en
 	return api.ShellStarted{Run: run, Cwd: cwd}, nil
 }
 
-// shellAt is how a command line runs at machine ("" this one): its launcher, environment, OS
-// and home.
-func (m *Manager) shellAt(machine string) (platform.Launcher, []string, string, string, error) {
-	if machine == "" {
-		home, _ := os.UserHomeDir()
-		return m.o.Launcher, m.agentEnv(), runtime.GOOS, home, nil
-	}
-	if m.o.Remote == nil {
-		return nil, nil, "", "", ErrOffline
-	}
-	mc := m.o.Remote.Find(machine)
-	if mc == nil {
-		return nil, nil, "", "", ErrOffline
-	}
-	hi, ok := mc.Hello()
-	if !ok {
-		return nil, nil, "", "", ErrOffline
-	}
-	if !hi.ShellOn() {
-		return nil, nil, "", "", ErrNoShell
-	}
-	return mc.Launcher(), hi.Env, hi.OS, hi.Home, nil
-}
-
-func (m *Manager) isDir(ctx context.Context, machine, dir string) error {
-	if machine == "" {
+// isDir: dir is a folder at p.
+func (p shellPlace) isDir(ctx context.Context, dir string) error {
+	if p.mc == nil {
 		fi, err := os.Stat(dir)
 		if err != nil {
 			return err
@@ -210,11 +261,7 @@ func (m *Manager) isDir(ctx context.Context, machine, dir string) error {
 		}
 		return nil
 	}
-	mc := m.o.Remote.Find(machine)
-	if mc == nil {
-		return ErrOffline
-	}
-	st, err := mc.Stat(ctx, dir)
+	st, err := p.mc.Stat(ctx, dir)
 	if err != nil {
 		return err
 	}
