@@ -9,7 +9,7 @@
 // settings, no roles, no quota (kumo, 2026-12-08). Changed is saved at once.
 import { Dialog } from "@base-ui/react/dialog";
 import { useQueryClient } from "@tanstack/react-query";
-import { Bot, ChevronLeft, ChevronRight, Ellipsis, FolderOpen, HardDrive, Hash, Inbox, KeyRound, Link2, Monitor, MonitorDown, Network, Palette, PencilLine, Plus, RefreshCw, Server, Share2, SquarePlus, Trash2, Users, type LucideIcon } from "lucide-react";
+import { Bot, ChevronLeft, ChevronRight, Ellipsis, FolderOpen, HardDrive, Hash, IdCard, Inbox, KeyRound, Link2, Monitor, MonitorDown, Network, Palette, PencilLine, Plus, RefreshCw, Server, Share2, SquarePlus, Trash2, Users, type LucideIcon } from "lucide-react";
 import { FOLD_STEP, foldMore } from "./tree";
 import { createContext, useContext, useEffect, useLayoutEffect, useState, type ReactNode } from "react";
 import { useWindowBack } from "./file-window";
@@ -33,7 +33,9 @@ import { t, useLang } from "./i18n";
 import { PublicLine, usePublic } from "./publicaccess";
 import { Field, SureFoot, Unfold } from "./rows";
 import { ahead, useAhead } from "./prefetch";
-import { type SettingsTab } from "./route";
+import { back as stepBack, type SettingsTab } from "./route";
+import { rolesBoardAhead, useRoles } from "./roles";
+import { openRoles } from "./rolesopen";
 import { secretNow, showSecret, useSecret } from "./secrets";
 import { SecretHere } from "./secret";
 import { useConfirms } from "./store";
@@ -127,6 +129,7 @@ export function SettingsWindow({ tab, theme, setTheme }: { tab?: SettingsTab; th
   // The credentials: this machine's own way in alone (docs/api.md "身份": GET secrets).
   const local = manages && !!me?.local;
   const secrets = useQuery({ ...secretsQ, enabled: local }).data?.secrets;
+  const roles = useRoles();
   // A link the last request answered here gave (an invite's): 请求 stays, its page showing it, till
   // the page is left (kumo, 2026-12-08); leaving lets the link go.
   const held = useSecret()?.at === NEED_HERE;
@@ -211,6 +214,23 @@ export function SettingsWindow({ tab, theme, setTheme }: { tab?: SettingsTab; th
       {manages && (
         <Group>
           {row("ir", icon(Server), "Iridium", update?.available ? <span className="size-1.5 rounded-full bg-err" aria-label={t("settings.updateReady")} /> : undefined)}
+          {/* 角色: its own large page, not one of these (kumo, 2026-12-08): pressed, the settings
+              shut and the roles' page opens; its code and cards asked for as it is pointed at. */}
+          <ListRow
+            depth={0}
+            bare
+            flip="settings:roles"
+            icon={icon(IdCard)}
+            label={<span className="min-w-0 truncate">{t("role.title")}</span>}
+            end={
+              <span className="flex shrink-0 items-center gap-1.5 pr-1 text-xs text-ink-3 tabular-nums">
+                {n(roles.length)}
+                {!wide && <ChevronRight size={15} className="text-ink-4" />}
+              </span>
+            }
+            onClick={() => (stepBack(), openRoles())}
+            extra={ahead(rolesBoardAhead)}
+          />
           {/* While something waits on a person: its count on the red the me key's dot is (kumo, 2026-11-27). */}
           {(needs.length > 0 || held) && row("requests", icon(Inbox), t("manage.requests"), needs.length > 0 && <span className="grid h-4.5 min-w-4.5 place-items-center rounded-full bg-need px-1 text-[11px] font-medium text-on-ink">{needs.length}</span>)}
           {row("computers", icon(Monitor), t("manage.computers"), n(computers.length), joinCodeAhead)}
