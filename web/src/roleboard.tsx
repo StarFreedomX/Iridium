@@ -145,7 +145,7 @@ function Cards({ roles, kinds, hueOf, kindName }: { roles: Role[]; kinds: Agent[
         ref={box}
         onScroll={(e) => void (stripLeft = e.currentTarget.scrollLeft)}
         onWheel={(e) => Math.abs(e.deltaY) > Math.abs(e.deltaX) && (e.currentTarget.scrollLeft += e.deltaY)}
-        className={cn("flex min-h-0 flex-1 overflow-x-auto overflow-y-hidden overscroll-x-contain", phone ? "no-bar items-start pt-6" : "items-center")}
+        className={cn("no-bar flex min-h-0 flex-1 overflow-x-auto overflow-y-hidden overscroll-x-contain", phone ? "items-start pt-6" : "items-center")}
       >
         <div className="relative shrink-0" style={{ width: lay.width, height: lay.height }}>
           {kinds.map((k, g) => {
@@ -258,7 +258,7 @@ function Page({ card, head, children }: { card: ReactNode; head: ReactNode; chil
   const phone = useMedia(PHONE);
   if (phone)
     return (
-      <div className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto">
+      <div className="no-bar min-h-0 flex-1 overflow-x-hidden overflow-y-auto">
         <div className="flex flex-col px-5 pt-5 pb-8">
           {head}
           {children}
@@ -266,7 +266,7 @@ function Page({ card, head, children }: { card: ReactNode; head: ReactNode; chil
       </div>
     );
   return (
-    <div className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto">
+    <div className="no-bar min-h-0 flex-1 overflow-x-hidden overflow-y-auto">
       <div className="sticky top-0 z-2 flex h-12 items-center px-4">
         <button type="button" onClick={() => showRole("")} className="g-press flex h-8 items-center gap-0.5 rounded-md pr-2.5 pl-1 text-[14px] text-ink-3 hover:g-picked hover:text-ink">
           <ChevronLeft size={17} />

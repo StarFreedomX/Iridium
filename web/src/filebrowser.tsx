@@ -564,7 +564,7 @@ function FolderContents({ machine, dir, top, folders, selected, onFolder, onFile
   return (
     <>
       {/* overflow-anchor:none stops scroll anchoring from jumping as virtual rows mount/unmount. */}
-      <div ref={scroll} onScroll={onScroll} className="relative min-h-0 flex-1 overflow-auto overscroll-contain p-1.5 [overflow-anchor:none]">
+      <div ref={scroll} onScroll={onScroll} className="no-bar relative min-h-0 flex-1 overflow-auto overscroll-contain p-1.5 [overflow-anchor:none]">
         {/* New folder takes up room before the list, outside the virtual rows. */}
         <div ref={naming} className={cn("grid transition-[grid-template-rows] duration-(--dur-3) ease-(--ease-out) motion-reduce:transition-none", children ? "grid-rows-[1fr]" : "grid-rows-[0fr]")}>
           <div className="min-h-0 overflow-hidden">{children}</div>
@@ -710,7 +710,7 @@ function FilePreview({ file, dir, machine, title }: {
           </a>
         </Tip>
       </div>
-      <div className="min-h-0 flex-1 overflow-auto overscroll-contain" key={url}>
+      <div className="no-bar min-h-0 flex-1 overflow-auto overscroll-contain" key={url}>
         {image ? <ImagePreview url={url} name={file.name} /> : kind === "pdf" ? (
           <div className="grid h-full place-items-center">
             <a href={url} target="_blank" rel="noreferrer" className="g-press inline-flex items-center gap-2 rounded-md px-3 py-2 text-sm hover:g-picked">

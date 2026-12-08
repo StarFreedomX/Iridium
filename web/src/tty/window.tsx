@@ -261,7 +261,8 @@ function theme(): ITheme {
   const dark = document.documentElement.dataset.theme === "dark";
   const paper = pageColor("--paper", dark ? "#1c1c1c" : "#fdfdfd");
   const ink = pageColor("--ink", dark ? "#eeeeee" : "#222222");
-  return { ...(dark ? DARK : LIGHT), background: paper, foreground: ink, cursor: ink, cursorAccent: paper, selectionBackground: dark ? "#3a5f8f" : "#b6d6ff", scrollbarSliderBackground: pageColor("--ink-4", "#888888") + "66" };
+  return { ...(dark ? DARK : LIGHT), background: paper, foreground: ink, cursor: ink, cursorAccent: paper, selectionBackground: dark ? "#3a5f8f" : "#b6d6ff", // No scrollbar drawn (kumo, 2026-12-08: scroll areas show none); the wheel and a finger scroll.
+    scrollbarSliderBackground: "#00000000", scrollbarSliderHoverBackground: "#00000000", scrollbarSliderActiveBackground: "#00000000" };
 }
 
 /** What a program asks its terminal (where the cursor is, what it is, a colour) is answered by
@@ -553,7 +554,7 @@ function TermView({ x, on, onDown, onDrew }: { x: Term; on: boolean; onDown: (id
       {/* Its box by the window's edges, not by what is in it: what it holds never sizes it.
           xterm.js paints its scroller black under the page's paper, which showed as a hairline
           round it where the window's width is no whole pixel: none. No scrollbar under a finger. */}
-      <div className={cn("relative min-h-0 flex-1", own ? "overflow-hidden" : "mx-3 mb-3 overflow-auto")}>
+      <div className={cn("relative min-h-0 flex-1", own ? "overflow-hidden" : "no-bar mx-3 mb-3 overflow-auto")}>
         <div ref={box} className={cn("[&_.xterm-viewport]:bg-transparent! pointer-coarse:[&_.scrollbar]:hidden!", own ? "absolute inset-x-3 top-0 bottom-3 touch-none" : "h-max min-h-full w-max min-w-full touch-pan-x")} />
       </div>
       {touch && (

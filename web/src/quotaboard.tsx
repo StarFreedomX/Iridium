@@ -224,7 +224,7 @@ export function QuotaBoard() {
   // Those that report a quota where they are installed, with none read (not signed in, never run).
   const none = full ? AGENTS.filter((a) => !kinds.includes(a) && infos?.some((i) => i.agent === a && i.quota && !i.missing)) : [];
   return (
-    <div className="min-h-0 flex-1 overflow-y-auto">
+    <div className="no-bar min-h-0 flex-1 overflow-y-auto">
       <div className={cn("flex flex-col", phone ? "gap-8 px-5 pt-5 pb-8" : "gap-10 px-9 pt-8 pb-10")}>
         <h2 className="m-0 text-[22px] leading-8 font-semibold tracking-[0.01em]">{t("quota.title")}</h2>
         {kinds.length === 0 && none.length === 0 && <p className="m-0 text-[15px] text-ink-3">{t("quota.none")}</p>}
