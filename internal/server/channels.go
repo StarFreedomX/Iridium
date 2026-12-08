@@ -68,7 +68,7 @@ func (s *Server) channelRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /v1/internal/unread", s.unreadGet)
 	mux.HandleFunc("POST /v1/internal/channels/{id}/continue", s.goOn)
 	mux.HandleFunc("GET /v1/internal/ats", s.atsGet)
-	mux.HandleFunc("GET /v1/internal/agents/{agent}/choices", s.nonGuestOr(s.webGuest, s.agentChoices))
+	mux.HandleFunc("GET /v1/internal/agents/{agent}/choices", s.nonGuestOr(s.readsChoices, s.agentChoices))
 	mux.HandleFunc("GET /v1/internal/sessions/{id}/injections", s.steers(s.injections))
 	s.profileRoutes(mux)
 }
@@ -278,6 +278,10 @@ func (s *Server) membersOf(c caller, ch string) (api.ChannelMembers, error) {
 }
 
 func (s *Server) membersGet(w http.ResponseWriter, r *http.Request) {
+	// Another Iridium's channel: done there (linknode.go).
+	if s.nodeMembers(w, r) {
+		return
+	}
 	c := callerOf(r)
 	ch, _, err := s.seeingChannel(c, r.PathValue("id"))
 	if err != nil {
@@ -824,6 +828,12 @@ const probeWait = 20 * time.Second
 func (s *Server) agentChoices(w http.ResponseWriter, r *http.Request) {
 	c := callerOf(r)
 	kind := api.Agent(r.PathValue("agent"))
+	// ?channel= another Iridium's: what an agent of kind runs with there, that one says (the model
+	// menu of an agent of its channel; linknode.go).
+	if app, _, ok := s.remoteID(r.URL.Query().Get("channel")); ok {
+		s.nodeSend(w, r, app, "/v1/internal/agents/"+url.PathEscape(string(kind))+"/choices", nil, nil)
+		return
+	}
 	if ch := r.URL.Query().Get("channel"); ch != "" {
 		if _, _, err := s.seeingChannel(c, ch); err != nil {
 			s.error(w, err)
@@ -1246,6 +1256,10 @@ func (s *Server) setNewPeople(c caller, ch string, people []string) error {
 }
 
 func (s *Server) memberPatch(w http.ResponseWriter, r *http.Request) {
+	// Another Iridium's channel: done there (linknode.go).
+	if s.nodeMembers(w, r) {
+		return
+	}
 	c := callerOf(r)
 	ch, _, err := s.seeingChannel(c, r.PathValue("id"))
 	if err != nil {
@@ -1605,6 +1619,10 @@ func (s *Server) readPost(w http.ResponseWriter, r *http.Request) {
 
 // memberRemove takes a member out; an agent's session stays, as any session.
 func (s *Server) memberRemove(w http.ResponseWriter, r *http.Request) {
+	// Another Iridium's channel: done there (linknode.go).
+	if s.nodeMembers(w, r) {
+		return
+	}
 	c := callerOf(r)
 	ch, _, err := s.seeingChannel(c, r.PathValue("id"))
 	if err != nil {

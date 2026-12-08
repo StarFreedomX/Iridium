@@ -1,0 +1,143 @@
+package server
+
+import (
+	"net/http"
+	"net/url"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/kumoSleeping/iridium/internal/api"
+	"github.com/kumoSleeping/iridium/internal/satori"
+)
+
+// What a person here does to an agent of a channel another Iridium shares (docs/link.md "谁";
+// kumo, 2026-12-08: 远端和本地一样): its model, effort, stop, its command (/compact), its
+// wake-up, its model menu's list, out of the channel, done there as that person's login there,
+// which that Iridium takes for a guest of the channels the link shares: what it lets such a guest
+// do goes, what it does not comes back as its refusal. 存为角色 keeps a role here, of what that
+// one says of the agent. A guest here does none of it.
+func TestLinkRemoteActs(t *testing.T) {
+	t.Parallel()
+	b, a := start(t), start(t)
+	node, room, whose := remoteRoom(t, a, b)
+	a.want(200, "web", "POST", "/v1/internal/channels/"+room+"/members", api.NewMember{Agent: api.AgentClaude, Nick: "Mio"}, nil)
+	a.want(200, "web", "POST", "/v1/internal/channels/"+room+"/members", api.NewMember{Agent: api.AgentClaude, Nick: "Kai"}, nil)
+	worker, kai := "", ""
+	var ms api.ChannelMembers
+	a.want(200, "web", "GET", "/v1/internal/channels/"+room+"/members", nil, &ms)
+	for _, m := range ms.Members {
+		switch {
+		case m.Session != "" && m.Nick == "Kai":
+			kai = m.Session
+		case m.Session != "":
+			worker = m.Session
+		}
+	}
+	if worker == "" || kai == "" {
+		t.Fatalf("no agent in room: %+v", ms)
+	}
+	ch := url.PathEscape(node + "/" + room)
+	rec := url.PathEscape(node + "/" + worker)
+	member := url.PathEscape(node + "/agent:" + worker)
+
+	// Its model and effort, set from B.
+	b.want(200, "web", "PUT", "/v1/internal/sessions/"+rec+"/model", api.SetModel{Model: "haiku"}, nil)
+	b.want(200, "web", "PUT", "/v1/internal/sessions/"+rec+"/effort", api.SetEffort{Effort: "high"}, nil)
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		var st api.SessionState
+		a.want(200, "web", "GET", "/v1/internal/sessions/"+worker, nil, &st)
+		if st.Pick == "haiku" && st.Effort == "high" {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("its model and effort at A: %q %q", st.Pick, st.Effort)
+		}
+	}
+	// Its turn stopped, as a guest of the channel stops it.
+	b.want(200, "web", "POST", "/v1/internal/sessions/"+rec+"/interrupt", nil, nil)
+	// What it may run with, as A says.
+	var choices api.AgentChoices
+	b.want(200, "web", "GET", "/v1/internal/agents/claude/choices?channel="+ch, nil, &choices)
+
+	// Its wake-up: senders named as here (B's own login, an agent of A's), as there at A.
+	me := b.s.meID()
+	on := []api.Trigger{{Message: &api.MessageTrigger{From: []string{"*", me, node + "/agent:" + kai}}}}
+	var got api.ChannelMembers
+	b.want(200, "web", "PATCH", "/v1/internal/channels/"+ch+"/members/"+member, api.MemberPatch{On: &on}, &got)
+	a.want(200, "web", "GET", "/v1/internal/channels/"+room+"/members", nil, &ms)
+	at := slices.IndexFunc(ms.Members, func(m api.ChannelMember) bool { return m.Session == worker })
+	if at < 0 || len(ms.Members[at].On) == 0 || ms.Members[at].On[0].Message == nil ||
+		!slices.Equal(ms.Members[at].On[0].Message.From, []string{"*", whose + "/" + me, "agent:" + kai}) {
+		t.Fatalf("its wake-up at A: %+v", ms.Members)
+	}
+	// The members as B has them: its ids, the wake-up's senders as here.
+	b.want(200, "web", "GET", "/v1/internal/channels/"+ch+"/members", nil, &got)
+	at = slices.IndexFunc(got.Members, func(m api.ChannelMember) bool { return m.Member == node+"/agent:"+worker })
+	if got.Channel != node+"/"+room || at < 0 || got.Members[at].Node != node || got.Members[at].Cwd != "" ||
+		!slices.Equal(got.Members[at].On[0].Message.From, []string{"*", me, node + "/agent:" + kai}) {
+		t.Fatalf("its members at B: %+v", got)
+	}
+
+	// A command to it: its alone, not said in the channel.
+	var sent []satori.Message
+	b.wantSat(200, "web", "message.create", map[string]any{"channel_id": node + "/" + room, "content": `<at id="` + node + `/agent:` + worker + `"/> /compact again`}, &sent)
+	a.waitSaid("web", worker, " user /compact again")
+	var page satori.BidiList[satori.Message]
+	a.wantSat(200, "web", "message.list", map[string]any{"channel_id": room}, &page)
+	for _, m := range page.Data {
+		if strings.Contains(m.Content, "/compact") {
+			t.Fatalf("a command said in the channel: %+v", m)
+		}
+	}
+
+	// 存为角色: a role here, of what A says of it.
+	var role api.Role
+	b.want(200, "web", "POST", "/v1/internal/roles", api.NewRole{Session: node + "/" + worker}, &role)
+	if role.Agent != api.AgentClaude || role.Name != "Mio" || role.Model != "haiku" || role.Effort != "high" {
+		t.Fatalf("its role at B: %+v", role)
+	}
+
+	// What A does not let a guest do: a mode that asks nobody; an agent of a channel not shared.
+	if code := b.do("web", "PUT", "/v1/internal/sessions/"+rec+"/mode", api.SetMode{Mode: "bypassPermissions"}, nil); code != 403 {
+		t.Fatalf("a bypass mode from B: %d", code)
+	}
+	var made satori.Channel
+	a.wantSat(200, "web", "channel.create", map[string]any{"data": map[string]any{"name": "hall"}, "_data": map[string]any{"cwd": a.work}}, &made)
+	a.want(200, "web", "POST", "/v1/internal/channels/"+made.ID+"/members", api.NewMember{Agent: api.AgentClaude, Nick: "Rio"}, nil)
+	hidden := ""
+	a.want(200, "web", "GET", "/v1/internal/channels/"+made.ID+"/members", nil, &ms)
+	for _, m := range ms.Members {
+		if m.Session != "" {
+			hidden = m.Session
+		}
+	}
+	if code := b.do("web", "PUT", "/v1/internal/sessions/"+url.PathEscape(node+"/"+hidden)+"/model", api.SetModel{Model: "haiku"}, nil); code < 400 {
+		t.Fatalf("an agent of a channel not shared, from B: %d", code)
+	}
+	if code := b.do("web", "DELETE", "/v1/internal/channels/"+url.PathEscape(node+"/"+made.ID)+"/members/"+url.PathEscape(node+"/agent:"+hidden), nil, nil); code < 400 {
+		t.Fatalf("a channel not shared, from B: %d", code)
+	}
+
+	// A guest of B's does none of it.
+	guest := b.addGuest("visitor")
+	as := http.Header{"Satori-Platform": {"ir_web"}, "Satori-User-ID": {guest}}
+	for _, x := range []struct{ method, path string }{
+		{"PUT", "/v1/internal/sessions/" + rec + "/model"},
+		{"POST", "/v1/internal/sessions/" + rec + "/interrupt"},
+		{"PATCH", "/v1/internal/channels/" + ch + "/members/" + member},
+		{"DELETE", "/v1/internal/channels/" + ch + "/members/" + member},
+	} {
+		if code := b.doWith(b.s.webToken, x.method, x.path, map[string]any{}, nil, as); code != 403 {
+			t.Fatalf("%s %s by a guest of B: %d", x.method, x.path, code)
+		}
+	}
+
+	// Out of the channel.
+	b.want(200, "web", "DELETE", "/v1/internal/channels/"+ch+"/members/"+member, nil, &got)
+	a.want(200, "web", "GET", "/v1/internal/channels/"+room+"/members", nil, &ms)
+	if slices.ContainsFunc(ms.Members, func(m api.ChannelMember) bool { return m.Session == worker }) {
+		t.Fatalf("still in the channel at A: %+v", ms.Members)
+	}
+}

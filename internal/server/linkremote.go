@@ -292,13 +292,21 @@ func (s *Server) linkPost(ctx context.Context, c caller, l serverlink.Link, ch, 
 			return api.SendReply{}, &relay.BehindError{Text: behindText(missed) + "\n" + sharedLines(missed)}
 		}
 	}
+	node := cmp.Or(s.Tag(c.App), l.Name)
+	from := session.FromLogin(c.App, c.Login, sourceTag(satori.Caller{AppName: node, LoginName: name}))
+	// A person's command to an agent here ("@nick /compact"): its agent's alone, as one of this
+	// one's people gives it (sendAs; docs/link.md "谁"), allowed as it is to a guest of the channel.
+	if !agent {
+		if to, cmd, ok := s.relay.Command(ch, text, true); ok {
+			return s.command(ctx, c, from, ch, to, api.Send{Text: cmd, Attachments: refs, ID: o.ID})
+		}
+	}
 	given, images, err := s.files.Message(ch, text, refs)
 	if err != nil {
 		return api.SendReply{}, fileErr{err}
 	}
-	node := cmp.Or(s.Tag(c.App), l.Name)
 	r, err := s.relay.Post(ctx, relay.Post{Channel: ch, Text: text, Given: given, Images: images, Files: s.files.Refs(ch, refs), ID: o.ID, Quote: o.Quote,
-		From: session.FromLogin(c.App, c.Login, sourceTag(satori.Caller{AppName: node, LoginName: name})),
+		From: from,
 		User: satori.User{ID: member, Name: name}, Member: member, By: c.App,
 		Origin: gate.Identity{App: c.App, Login: c.Login, Name: name},
 		May:    func(string) error { return nil }}) // shared with it: its people and agents wake those here

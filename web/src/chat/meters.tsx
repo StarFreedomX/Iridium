@@ -18,9 +18,10 @@ import { t, useLang } from "../i18n";
 import { useCarriedPick, useContextState } from "../store";
 import { errText, toast } from "../toast";
 import { agentName, ago, cn, Logo, PHONE, PopSurface, Tip, tokens as tok, useLongPress, useMedia, useMinute, MenuPortal, MENU_LABEL, MENU_PICK, MENU_PICK_ROW } from "../ui";
-import { choicesQ, HERE, notePicked } from "./choices";
+import { choicesQ, HERE, notePicked, type At } from "./choices";
 import { recordAhead, showRecord } from "./recordopen";
-import { sessionQuotaQ } from "../chats";
+import { nodeStateAhead, sessionQuotaQ } from "../chats";
+import { isFar } from "../node";
 import { EffortSlider, levelName, noteLevelNames } from "./effort";
 import { hasMark, ModeMark, modeName } from "../modes";
 import { openUsage } from "../route";
@@ -837,7 +838,9 @@ export function featKeys(keys: AttachedKey[], press: (next: AttachedKey, want: R
  *  kumo, 2026-11-16, one menu, the same in both): its models (those a session of its kind said
  *  last, before its own agent says), the effort track, its features (UltraCode). What a pick
  *  wants is shown at once, till the session says it is so. */
-export function useModelMenu(s: LiveSession) {
+/** at: where its kind's models are asked where it has said none: a node's agent's, its channel there
+ *  (its node says them, docs/link.md "谁"); its state asked of its node again as a pick is made. */
+export function useModelMenu(s: LiveSession, at: At = HERE) {
   const lang = useLang();
   const qc = useQueryClient();
   // A model just picked: the row shown, and what was sent for it ("": the agent's own).
@@ -848,12 +851,15 @@ export function useModelMenu(s: LiveSession) {
   // Its agent has not said its models yet (not started): those a session of its kind there said
   // last, the one it will run among them.
   const said = !!s.models?.length;
-  const asked = useQuery({ ...choicesQ(s.agent, HERE), enabled: !said }).data;
+  const asked = useQuery({ ...choicesQ(s.agent, at), enabled: !said }).data;
+  // A node's agent's state is its node's (chats.ts nodeStateAhead): asked again once it is set.
+  const again = () => void (isFar(s.id) && nodeStateAhead(s.id, true));
   const info = useAgent(s.agent);
   const own = attachedKeys(s, "effort", lang);
   // Before its agent runs (none attached yet), Claude's UltraCode, off: a press goes to Iridium's
   // own ("ir"). Another agent's start keys are the session's own state's (the server's, with its pick).
-  const base = own.length || !info?.ultracode ? own : startKeys(asked?.attached, "effort", lang, "", s.preset || asked?.presets?.default || "", (id) => `att:${s.id}:ir:${id}`).keys;
+  // A node's agent: no key of a start here (its node's; not a guest's there).
+  const base = own.length || !info?.ultracode || isFar(s.id) ? own : startKeys(asked?.attached, "effort", lang, "", s.preset || asked?.presets?.default || "", (id) => `att:${s.id}:ir:${id}`).keys;
   const keys = base.map((x) => (x.press in pressWant ? { ...x, pressed: pressWant[x.press] } : x));
   const reached = Object.keys(pressWant).filter((p) => {
     const x = base.find((y) => y.press === p);
@@ -870,6 +876,7 @@ export function useModelMenu(s: LiveSession) {
     setWant({ value: model, sent });
     try {
       await api.model(s.id, sent);
+      again();
     } catch (e) {
       setWant(null);
       toast(t("err.model"), { error: true, description: errText(e) });
@@ -878,6 +885,7 @@ export function useModelMenu(s: LiveSession) {
   const setEffort = async (effort: string) => {
     try {
       await api.effort(s.id, effort);
+      again();
       // The next of its model started with it too (kumo, 2026-11-27: set high here, a new Claude
       // came at medium): not only one picked as it was added; its model's alone (otae, 2026-11-30).
       notePicked(qc, s.agent, s.model || s.pick || "", effort);
@@ -914,8 +922,8 @@ export const MODEL_POPUP = "g-unfold glass thick float flex max-h-[min(calc(640p
 /** The model, its thinking level and its features (UltraCode), under the composer, each in use at
  *  once. A model picked closes the menu; the level and a feature at its foot are tuned in place, it
  *  stays. */
-export function ModelKey({ s, open, onOpenChange }: { s: LiveSession; open?: boolean; onOpenChange?: (o: boolean) => void }) {
-  const m = useModelMenu(s);
+export function ModelKey({ s, at, open, onOpenChange }: { s: LiveSession; at?: At; open?: boolean; onOpenChange?: (o: boolean) => void }) {
+  const m = useModelMenu(s, at);
   const { models, levels, level, label, name, feat, cur, on } = m;
   if (!models.length && !m.v.name) return null;
   return (

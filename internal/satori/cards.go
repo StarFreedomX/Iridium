@@ -375,6 +375,16 @@ func (s *Service) serveInternal(w http.ResponseWriter, r *http.Request, name str
 		s.fail(w, bad("the body: "+err.Error()))
 		return
 	}
+	// An ask of an agent of another Iridium's channel (channel_id "<node>/<id>"): answered there,
+	// as the one here is there (docs/link.md "谁"); that one says who may.
+	if raw, done, err := s.forward(r.Context(), c, "internal/"+name, b); done {
+		if err != nil {
+			s.fail(w, err)
+			return
+		}
+		reply(w, http.StatusOK, raw)
+		return
+	}
 	if err := decode(b, &req); err != nil {
 		s.fail(w, err)
 		return

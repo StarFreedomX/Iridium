@@ -1,7 +1,8 @@
 // An agent of another Iridium drawn by the same code as one of this one's (who.ts; docs/link.md
 // "谁"; kumo, 2026-12-08: "依赖注入 … 复用驱动器"): one AgentFace, one AgentCard, one WorkLine,
-// what may be done with it here (canOf) all off but its work line opened, its record read through
-// its node ("otae/k1"): nothing asked here by its session as this one's. A node's
+// what may be done with it here (canOf) what its node lets a guest of its channel do, done there by
+// "otae/k1", "otae/c1" (its line opened, its record read, its turn stopped, its model set, its menu
+// the same but 编辑资料): nothing asked here by its session as this one's. A node's
 // channel's members: its agents agents, its people people (person.tsx usePeople). A person of
 // another Iridium carries the face it gave (lib.ts msgOf).
 import { Tooltip } from "@base-ui/react/tooltip";
@@ -83,7 +84,9 @@ describe("what may be done with an agent here", () => {
     expect(canOf({ member: "agent:s1", node: "otae" })).toEqual(CAN_ALL);
     expect(canOf(kaede)).toEqual(CAN_NODE);
     expect(canOf({ id: "otae/agent:k1", _data: { node: "otae" } })).toEqual(CAN_NODE);
-    expect(CAN_NODE).toEqual({ ...CAN_NONE, open: true, lamp: true, record: true });
+    // What its node lets a guest of its channel do there: stop it, set its model, answer its asks;
+    // not its card, not its usage.
+    expect(CAN_NODE).toEqual({ ...CAN_NONE, open: true, lamp: true, record: true, stop: true, model: true, ask: true });
     // A person of a node's, an app's login: none.
     expect(canOf({ id: "otae/mio", _data: { node: "otae" } })).toEqual(CAN_NONE);
   });
@@ -104,7 +107,7 @@ describe("a node's agent by this one's face and card", () => {
     expect(card).toContain("otae");
     expect(card).toContain(t("channel.call"));
     expect(card).not.toContain(t("profile.edit"));
-    // Its menu: 提及 alone.
+    // Its menu, before its state came from otae: 提及 alone.
     await act(async () => face.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, clientX: 10, clientY: 10 })));
     await act(async () => new Promise((r) => setTimeout(r, 50)));
     expect(byK1()).toEqual([]);
@@ -171,7 +174,7 @@ describe("a node's agent's line opened (CAN_NODE)", () => {
     return bodies;
   };
 
-  test("its steps read from its record through its node, by otae/k1; no stop key; nothing asked by k1 as this one's", async () => {
+  test("its steps read from its record through its node, by otae/k1; its stop key stops it there; nothing asked by k1 as this one's", async () => {
     const bodies = record();
     const box = await draw(<WorkLine channel="otae/c1" n={7} session="otae/k1" work={{ steps: 2, running: false, tool: "Read", from: 10, to: 20, ms: 900 }} may can={CAN_NODE} />);
     const key = box.querySelector<HTMLButtonElement>("button[aria-expanded]")!;
@@ -185,8 +188,11 @@ describe("a node's agent's line opened (CAN_NODE)", () => {
     expect(rows).toHaveLength(2);
     expect(rows[0]).toContain("go test");
     const running = await draw(<WorkLine channel="otae/c1" n={8} session="otae/k1" work={{ steps: 1, running: true, tool: "Bash", from: 10, at: Date.now() }} may can={CAN_NODE} />);
-    expect(running.querySelector(`button[aria-label="${t("channel.stop")}"]`)).toBeNull();
-    expect(running.querySelectorAll("button")).toHaveLength(1); // the line alone
+    // Its stop key: its turn stopped at otae, by otae/k1 (docs/link.md "谁").
+    const stop = running.querySelector<HTMLButtonElement>(`button[aria-label="${t("channel.stop")}"]`)!;
+    expect(stop).not.toBeNull();
+    await act(async () => stop.click());
+    expect(asked.filter((u) => /\/interrupt$/.test(u))).toEqual(["/v1/internal/sessions/otae%2Fk1/interrupt"]);
     expect(byK1()).toEqual([]);
   });
 
@@ -348,5 +354,115 @@ describe("a node's agent's record's window (上下文)", () => {
     expect(asked.filter((u) => /\/first|injections/.test(u))).toEqual([]);
     expect(byK1()).toEqual([]);
     setCarried("session:otae/k1", undefined);
+  });
+});
+
+describe("a node's agent's menu (docs/link.md \"谁\"; kumo, 2026-12-08: 远端和本地一样)", () => {
+  const MODELS = [
+    { value: "opus", name: "Opus", efforts: ["low", "high"] },
+    { value: "haiku", name: "Haiku", efforts: ["low", "high"] },
+  ];
+  const state = (id: string, more: object = {}) => ({ id, agent: "claude", status: "running", hosted: true, live: true, updatedAt: 1, asks: [], tasks: [], queue: [], end: 0, proc: 1, model: "opus", models: MODELS, efforts: ["low", "high"], ...more }) as unknown as SessionState;
+  let sent: { method: string; url: string; body?: unknown }[];
+  beforeEach(() => {
+    speakAs("ir_web", "o1");
+    sent = [];
+    globalThis.fetch = (async (u: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(u);
+      asked.push(url);
+      sent.push({ method: init?.method ?? "GET", url, ...(init?.body ? { body: JSON.parse(String(init.body)) } : {}) });
+      if (/\/roles$/.test(url) && (init?.method ?? "GET") === "GET") return new Response("[]", { headers: { "content-type": "application/json" } });
+      if (url.endsWith("/v1/internal/sessions/otae%2Fk1")) return new Response(JSON.stringify(state("otae/k1", { node: "otae" })), { headers: { "content-type": "application/json" } });
+      if (/\/members(\/|$)/.test(url)) return new Response(JSON.stringify({ channel: "otae/c1", joined: true, members: [] }), { headers: { "content-type": "application/json" } });
+      return new Response("{}", { headers: { "content-type": "application/json" } });
+    }) as typeof fetch;
+    setCarried("session:otae/k1", state("otae/k1", { node: "otae" }));
+    setCarried("session:s1", state("s1"));
+    client.setQueryData(["members", "otae/c1"], { channel: "otae/c1", joined: true, members: [{ member: "otae/agent:k1", name: "Kaede", node: "otae", agent: "claude", on: [] }] });
+    client.setQueryData(["members", "c1"], { channel: "c1", joined: true, members: [{ member: "agent:s1", session: "s1", agent: "claude", nick: "Mio", on: [] }] });
+    client.setQueryData(["agents"], []);
+    client.setQueryData(["roles", 0], []);
+  });
+  afterEach(() => {
+    setCarried("session:otae/k1", undefined);
+    setCarried("session:s1", undefined);
+  });
+  /** The menu of a's face, opened by the right button: its items' labels. */
+  const menuOf = async (channel: string, a: AgentRow) => {
+    const box = await draw(<AgentFace channel={channel} a={a} call={() => {}} record={() => {}} may size={28} />);
+    const face = box.querySelector<HTMLButtonElement>(`button[aria-label^='${a.nick}']`)!;
+    await act(async () => face.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, clientX: 10, clientY: 10 })));
+    await act(async () => new Promise((r) => setTimeout(r, 30)));
+    const items = [...document.querySelectorAll<HTMLElement>("[role=menuitem]")];
+    return { items, labels: items.map((i) => i.textContent ?? "") };
+  };
+  const item = (items: HTMLElement[], label: string) => items.find((i) => (i.textContent ?? "").startsWith(label))!;
+  const name = (l: string) => [t("channel.call"), t("channel.compact"), t("composer.model"), t("channel.stop"), t("channel.recv"), t("profile.edit"), t("profile.roleSave"), t("channel.session"), t("channel.remove")].find((x) => l.startsWith(x));
+
+  test("its items those of one of this Iridium's, but 编辑资料 (not a guest's there)", async () => {
+    const local = (await menuOf("c1", mine)).labels.map(name);
+    for (const r of roots.splice(0)) await act(async () => r.unmount());
+    document.body.innerHTML = "";
+    const far = (await menuOf("otae/c1", kaede)).labels.map(name);
+    // No 上下文 in either (its card's key: menu.ts memberMenu).
+    expect(local).toEqual([t("channel.call"), t("channel.compact"), t("composer.model"), t("channel.stop"), t("channel.recv"), t("profile.edit"), t("profile.roleSave"), t("channel.remove")]);
+    expect(far).toEqual(local.filter((x) => x !== t("profile.edit")));
+  });
+
+  test("each done there, by otae/k1, otae/agent:k1, otae/c1; nothing asked by k1 as this one's", async () => {
+    const box = await draw(<AgentFace channel="otae/c1" a={kaede} call={() => {}} record={() => {}} may size={28} />);
+    const face = box.querySelector<HTMLButtonElement>("button[aria-label^='Kaede']")!;
+    const open = async () => {
+      await act(async () => face.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, clientX: 10, clientY: 10 })));
+      await act(async () => new Promise((r) => setTimeout(r, 30)));
+      return [...document.querySelectorAll<HTMLElement>("[role=menuitem]")];
+    };
+    const press = async (label: string) => {
+      const items = await open();
+      if (!item(items, label)) throw new Error(`${label} not in ${items.map((i) => i.textContent).join("|")}`);
+      await act(async () => item(items, label).click());
+      await act(async () => new Promise((r) => setTimeout(r, 30)));
+    };
+    await press(t("channel.compact"));
+    const compact = sent.find((x) => x.url.endsWith("/message.create"));
+    expect(compact?.body).toMatchObject({ channel_id: "otae/c1" });
+    expect(JSON.stringify(compact?.body)).toContain('<at id=\\"otae/agent:k1\\"/> /compact');
+    await press(t("channel.stop"));
+    expect(sent.filter((x) => x.url.endsWith("/interrupt")).map((x) => x.url)).toEqual(["/v1/internal/sessions/otae%2Fk1/interrupt"]);
+    await press(t("profile.roleSave"));
+    expect(sent.find((x) => x.method === "POST" && x.url.endsWith("/v1/internal/roles"))?.body).toEqual({ session: "otae/k1" });
+    // Its model, from the model menu its state there gives.
+    const items = await open();
+    await act(async () => item(items, t("composer.model")).click());
+    await act(async () => new Promise((r) => setTimeout(r, 30)));
+    const haiku = [...document.querySelectorAll<HTMLElement>("[role=menuitemradio]")].find((x) => x.textContent?.includes("Haiku"));
+    expect(haiku).toBeTruthy();
+    await act(async () => haiku!.click());
+    await act(async () => new Promise((r) => setTimeout(r, 30)));
+    expect(sent.find((x) => x.url.endsWith("/model"))).toMatchObject({ method: "PUT", url: "/v1/internal/sessions/otae%2Fk1/model", body: { model: "haiku" } });
+    // What wakes it: every person's words, set there.
+    document.body.querySelectorAll("[role=menu]").forEach((m) => m.remove());
+    const again = await open();
+    await act(async () => item(again, t("channel.recv")).click());
+    await act(async () => new Promise((r) => setTimeout(r, 30)));
+    const all = [...document.querySelectorAll<HTMLElement>("[role=menuitem]")].find((x) => x.textContent === t("channel.recvEveryone"));
+    expect(all).toBeTruthy();
+    await act(async () => all!.click());
+    await act(async () => new Promise((r) => setTimeout(r, 30)));
+    const patch = sent.find((x) => x.method === "PATCH");
+    expect(patch?.url).toBe("/v1/internal/channels/otae%2Fc1/members/otae%2Fagent%3Ak1");
+    expect(JSON.stringify(patch?.body)).toContain('"from":["*"]');
+    // Out: asked first, then done there.
+    await act(async () => void document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
+    await act(async () => void (document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
+    await act(async () => new Promise((r) => setTimeout(r, 30)));
+    await press(t("channel.remove"));
+    const out = [...document.querySelectorAll<HTMLButtonElement>("[role=alertdialog] button")].find((b) => b.textContent === t("channel.remove"));
+    expect(out).toBeTruthy();
+    await act(async () => out!.click());
+    await act(async () => new Promise((r) => setTimeout(r, 30)));
+    expect(sent.find((x) => x.method === "DELETE")).toMatchObject({ url: "/v1/internal/channels/otae%2Fc1/members/otae%2Fagent%3Ak1" });
+    // (otae/agent:k1 in its member's route is its node's, not this one's agent:k1.)
+    expect(byK1().filter((u) => !u.includes("otae%2Fagent%3Ak1"))).toEqual([]);
   });
 });

@@ -180,13 +180,25 @@ func (s *Server) rolePost(w http.ResponseWriter, r *http.Request) {
 	}
 	id := ""
 	var was *store.Role
+	// An agent of another Iridium's channel: what it runs with and its card as that one says
+	// (linknode.go roleFromNode); nothing of it kept here by its session.
+	var far *nodeCard
 	if req.Session != "" {
 		var err error
-		if id, err = s.sessionArg(r.Context(), c, req.Session); err != nil {
+		if app, sid, ok := s.remoteID(req.Session); ok {
+			card, e := s.roleFromNode(r.Context(), c, app, sid, &role)
+			if answerNode(w, e) {
+				return
+			}
+			if e != nil {
+				s.error(w, e)
+				return
+			}
+			far = &card
+		} else if id, err = s.sessionArg(r.Context(), c, req.Session); err != nil {
 			s.error(w, err)
 			return
-		}
-		if _, err := s.using(c, id); err != nil {
+		} else if _, err := s.using(c, id); err != nil {
 			s.error(w, err)
 			return
 		}
@@ -200,9 +212,11 @@ func (s *Server) rolePost(w http.ResponseWriter, r *http.Request) {
 			role.ID, role.Sort, role.Created = old.ID, old.Sort, old.Created
 			role.Name = cmp.Or(role.Name, old.Name)
 		}
-		if err := s.roleFrom(&role, id); err != nil {
-			s.error(w, err)
-			return
+		if far == nil {
+			if err := s.roleFrom(&role, id); err != nil {
+				s.error(w, err)
+				return
+			}
 		}
 		// Over a role: what the session does not say stays the role's (kumo, 2026-12-08): its
 		// colour, a model the session names none of, the effort and preset where the session has
@@ -221,6 +235,9 @@ func (s *Server) rolePost(w http.ResponseWriter, r *http.Request) {
 			}
 			role.Preset = cmp.Or(role.Preset, was.Preset)
 			role.Attach = cmp.Or(role.Attach, was.Attach)
+		}
+		if role.Name == "" && far != nil {
+			role.Name = s.freeRoleName(cmp.Or(roleName(far.name), string(role.Agent)))
 		}
 		if role.Name == "" {
 			role.Name = s.freeRoleName(cmp.Or(s.ch.Name(id), string(role.Agent)))
@@ -246,7 +263,12 @@ func (s *Server) rolePost(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	key := store.RoleProfileKey(role.ID)
-	if id != "" {
+	if far != nil {
+		if err := s.keepNodeCard(key, *far, was != nil); err != nil {
+			s.fault(w, err)
+			return
+		}
+	} else if id != "" {
 		if err := s.keepCard(id, key, was != nil); err != nil {
 			s.fault(w, err)
 			return
@@ -272,6 +294,33 @@ func (s *Server) rolePost(w http.ResponseWriter, r *http.Request) {
 	}
 	s.rolesChanged()
 	reply(w, http.StatusOK, s.roleOut(role))
+}
+
+// keepNodeCard keeps card, of an agent of another Iridium's channel (roleFromNode), under key (a
+// role's): its persona and its face; over a role, what the card has none of stays the role's.
+func (s *Server) keepNodeCard(key string, card nodeCard, over bool) error {
+	prof := s.st.Profile(key)
+	if card.persona != "" || !over {
+		prof.Persona = card.persona
+	}
+	switch {
+	case len(card.img) > 0:
+		if err := s.st.PutAvatar(key, card.img, card.v); err != nil {
+			return err
+		}
+		prof.Avatar = ""
+	case card.avatar != "":
+		prof.Avatar = card.avatar
+	}
+	return s.st.SetProfile(key, prof)
+}
+
+// roleName is name as a role may go by (deliver.ValidNick), "" where it may not.
+func roleName(name string) string {
+	if deliver.ValidNick(name) {
+		return name
+	}
+	return ""
 }
 
 // keepCard makes session id's card the one kept under key (a role's): its persona and the face it is drawn with, its own or, with none, its model's (kumo, 2026-11-17: a role

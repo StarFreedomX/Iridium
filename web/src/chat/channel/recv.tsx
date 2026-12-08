@@ -11,7 +11,8 @@ import { Face, MemberFace } from "./face";
 import { useMembers } from "./gate";
 import { personName } from "./lib";
 import { usePeople } from "./person";
-import { localSession } from "../../who";
+import { localSession, who } from "../../who";
+import { isFar } from "../../node";
 import { ANY_AGENT, EVENTS, recvWhole, triggerLine, type CronWords, type RecvWords, type TriggerWords } from "./scripts";
 import { appAll, hasApp, hasLogin, loginOf, peopleOf } from "./setup";
 
@@ -59,15 +60,26 @@ export function splitRecvPeople(ps: string[], apps: App[], logins: Login[]): Rec
 export const recvWords = (): RecvWords => ({ at: t("channel.recvAt"), all: t("channel.recvEveryone"), sep: t("channel.what.sep"), n: t("channel.recvCount") });
 
 /** What a receive set of channel may name, split into main (everyone, web logins, other agents)
- *  and apps (non-web apps for the bottom 应用 page in WakePick). */
+ *  and apps (non-web apps for the bottom 应用 page in WakePick). skip: the agent whose set it is
+ *  (its member). A node's channel (docs/link.md "谁"): its people and its other agents as its
+ *  members are (api.ts farMembers), each by its id here (the server names them as its node does). */
 export function useRecvGroups(channel: string, skip?: string): RecvGroups {
   const members = useMembers(channel);
   const d = useApps().data;
+  if (isFar(channel)) {
+    const main: RecvOption[] = [{ entry: "*", label: t("channel.recvEveryone"), face: <UsersRound size={16} className="shrink-0 text-ink-2" /> }];
+    for (const m of members?.members ?? []) {
+      if (m.member === skip) continue;
+      const name = m.name || m.member;
+      main.push({ entry: m.member, label: who(m).kind === "agent" ? `@${name}` : name, face: <MemberFace member={m.member} name={name} avatar={m.avatar} agent={m.agent} node={m.node} size={16} /> });
+    }
+    return { main, apps: [] };
+  }
   const split = splitRecvPeople(peopleOf(members), d?.apps ?? [], d?.logins ?? []);
   const main: RecvOption[] = [{ entry: "*", label: t("channel.recvEveryone"), face: <UsersRound size={16} className="shrink-0 text-ink-2" /> }];
   for (const l of split.webLogins) main.push({ entry: l.entry, label: l.name, face: <MemberFace member={l.entry} name={l.name} size={16} /> });
   for (const m of members?.members ?? []) {
-    if (!m.session || m.session === skip) continue;
+    if (!m.session || m.member === skip) continue;
     const agent = m.agent ?? "claude";
     main.push({
       entry: m.member,
@@ -134,6 +146,12 @@ export function useRecvName(channel: string): (entry: string) => string {
   return (entry) => {
     if (entry === "*") return t("channel.recvEveryone");
     if (entry === ANY_AGENT) return t("on.anyAgentName");
+    // A node's channel: as its members are named (api.ts farMembers).
+    if (isFar(channel)) {
+      const m = members?.members.find((x) => x.member === entry);
+      const name = m?.name || entry;
+      return m && who(m).kind === "agent" ? `@${name}` : name;
+    }
     const session = localSession(entry);
     if (session !== undefined) {
       const m = members?.members.find((x) => x.member === entry);

@@ -59,11 +59,14 @@ export type Can = { record: boolean; stop: boolean; model: boolean; edit: boolea
 export const CAN_ALL: Can = { record: true, stop: true, model: true, edit: true, ask: true, open: true, lamp: true, usage: true };
 /** None of it. */
 export const CAN_NONE: Can = { record: false, stop: false, model: false, edit: false, ask: false, open: false, lamp: false, usage: false };
-/** An agent of a node's (its session there), what its node gives another Iridium of it, by
- *  "<node>/<session>" (recordID; docs/link.md "谁"): its work's line opened and its record's
- *  window (上下文), both read from its record; its state read (its lamp, context ring, quota bars:
- *  chats.ts nodeStateAhead). What would change it there, and its usage, are its node's. */
-export const CAN_NODE: Can = { ...CAN_NONE, open: true, lamp: true, record: true };
+/** An agent of a node's (its session there), what its node gives one of this Iridium's people of
+ *  it, by "<node>/<session>" (recordID; docs/link.md "谁"; kumo, 2026-12-08: 远端和本地一样): its
+ *  work's line opened and its record's window (上下文), read from its record; its state read (its
+ *  lamp, context ring, quota bars: chats.ts nodeStateAhead); what a guest of its channel does to
+ *  it there, done there as this one's login (the node takes it for such a guest): its turn
+ *  stopped, its model and effort set, its asks of one's own turns answered. Its card is not a
+ *  guest's to edit there, and its usage is its node's. */
+export const CAN_NODE: Can = { ...CAN_NONE, open: true, lamp: true, record: true, stop: true, model: true, ask: true };
 /** What may be done here with the agent x names: all of it where its session is this Iridium's
  *  (localSession), a node's agent's line opened (CAN_NODE), none else. */
 export const canOf = (x: Placed, at?: Nodes): Can => {

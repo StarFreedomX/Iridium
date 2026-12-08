@@ -237,8 +237,12 @@ const S = (id: string) => `/v1/internal/sessions/${enc(id)}`;
 
 /** A node's channel's members (docs/node.md "目标"): Satori's guild.member.list of it, every page,
  *  each a member by its user's ID as the server gives it ("<node>/<login>", "<node>/agent:…", this
- *  one's own logins as they are here), its node said; none a session of this Iridium's. */
+ *  one's own logins as they are here), its node said; none a session of this Iridium's. What wakes
+ *  each agent beside, and whether the one looking is of its people, as the node has them (GET
+ *  …/members done there, its senders as here: docs/link.md "谁"); an older node that does not
+ *  answer it, none. */
 async function farMembers(id: string): Promise<ChannelMembers> {
+  const there = get<ChannelMembers>(`/v1/internal/channels/${enc(id)}/members`).catch(() => undefined);
   const members: ChannelMembers["members"] = [];
   let next: string | undefined;
   do {
@@ -251,8 +255,13 @@ async function farMembers(id: string): Promise<ChannelMembers> {
     }
     next = l.next || undefined;
   } while (next);
+  const full = await there;
+  for (const m of members) {
+    const x = full?.members.find((y) => y.member === m.member);
+    if (x?.on?.length) m.on = x.on;
+  }
   // The one looking: its own login, its ID as it is here.
-  return { channel: id, members, joined: true, ...(who.user ? { me: who.user } : {}) };
+  return { channel: id, members, joined: full?.joined ?? true, ...(who.user ? { me: who.user } : {}) };
 }
 
 /** A Satori method (docs/satori.md), as the page's login: POST /v1/<method>. */
@@ -464,7 +473,8 @@ export const api = {
   /** A terminal's program ended. */
   termStop: (id: string) => write<TermScreen>("DELETE", `/v1/internal/terms/${enc(id)}`),
   /** One of session id's asks answered by its card (docs/api.md "卡片"): an option, a choice per question, own words. */
-  answer: (_id: string, a: CardAnswer) => sat<object>("internal/button", { id: a.card, option: a.option, choices: a.choices, words: a.words, message: a.message }),
+  /** id: a node's channel ("<node>/<id>"), where it is one of its agents' (answered there: docs/link.md "谁"). */
+  answer: (id: string, a: CardAnswer) => sat<object>("internal/button", { id: a.card, option: a.option, choices: a.choices, words: a.words, message: a.message, ...(isFar(id) ? { channel_id: id } : {}) }),
   /** A button attached to a session's page pressed (its id "att:<session>:<from>:<id>"). */
   button: (id: string) => sat<object>("internal/button", { id }),
   /** Satori's meta (advanced/meta.md): the page asks it only for its status, a 401 taking it to the login. */
