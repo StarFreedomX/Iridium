@@ -48,6 +48,8 @@ type saying struct {
 	// began where it was not known yet where it was called: pre is made once that is known.
 	pre   int64
 	greet bool
+	// input: the input that began its turn (session.Notice.Input), "" none told.
+	input string
 	// from: how far its record went when the message that carries the work began (or its turn,
 	// for one of no words): where that work's steps begin, whatever of them the record has by
 	// the time the first is told. hasFrom: whether from has been set (0 is valid for a new record).
@@ -220,16 +222,19 @@ func (r *Relay) closeOpen(id string, before int64, origin string) {
 	}
 }
 
-// userRecorded: id's agent genuinely accepted a user message into its transcript at [before, after).
-// When the agent already had an active carrier in this turn, settle that carrier strictly before
-// the user block and open a fresh pre-message starting at after so subsequent work/words appear
-// directly below the user's message in the channel it was called in (kumo, 2026-11-25).
-func (r *Relay) userRecorded(id string, st *saying, before, after int64, origin string) {
+// userRecorded: id's agent genuinely accepted a user message (input, its block's id) into its
+// transcript at [before, after). When the agent already had an active carrier in this turn,
+// settle that carrier strictly before the user block and open a fresh pre-message starting at
+// after so subsequent work/words appear directly below the user's message in the channel it was
+// called in (kumo, 2026-11-25). The input that began the turn is no such message: its record read
+// only after the agent began to answer (a turn's first words and call come fast), it split the
+// turn's work in two (kumo, 2026-12-08: "1 步" / "1 步" where one line said "2 步").
+func (r *Relay) userRecorded(id string, st *saying, input string, before, after int64, origin string) {
 	if r.log == nil {
 		return
 	}
 	ch := r.where(id, st)
-	if st.carrier == 0 || st.seq != 0 {
+	if st.carrier == 0 || st.seq != 0 || input != "" && input == st.input {
 		if after > 0 {
 			st.from, st.hasFrom = after, true
 			if st.carrier == 0 && st.pre != 0 {

@@ -159,6 +159,29 @@ func TestLiveUserRecordedSplitsCarrier(t *testing.T) {
 	}
 }
 
+// The input that began the turn, its record read only after the agent's first words and call
+// (a session's later turns, its record tailed late): no steer; its work stays on one message
+// (kumo, 2026-12-08: "1 步" / "1 步" where one line said "2 步").
+func TestLiveOwnInputRecordedLate(t *testing.T) {
+	g := newRig(t)
+	g.session("s1", 10)
+	g.channel("c1", 2, "s1")
+	g.called("s1", "t1", "c1", 2)
+	g.notice("s1", "t1", session.Notice{Kind: session.NoticeTurnStart, Input: "in-1"})
+	g.notice("s1", "t1", session.Notice{Kind: session.NoticeWriting, Text: "Looking first."})
+	g.notice("s1", "t1", session.Notice{Kind: session.NoticeMessage, Text: "Looking first."})
+	g.notice("s1", "t1", session.Notice{Kind: session.NoticeTool, Tool: "Bash"})
+	n := g.ev.count()
+	g.notice("s1", "t1", session.Notice{Kind: session.NoticeUserRecorded, Text: "in-1", Before: 100, After: 160})
+	if l := g.ev.since(n); len(l) != 0 {
+		t.Fatalf("its own input split its work: %s", whats(l))
+	}
+	g.notice("s1", "t1", session.Notice{Kind: session.NoticeTool, Tool: "Read"})
+	if m, _ := g.log.Get("c1", 3); m.D.Work == nil || m.D.Work.Steps != 2 || !m.D.Work.Running {
+		t.Fatalf("one work of two steps: %+v", m.D.Work)
+	}
+}
+
 // A turn no call woke (words typed in the agent's own terminal): written in no channel, nothing
 // told; its record alone has it.
 func TestLiveNoCall(t *testing.T) {

@@ -136,8 +136,10 @@ func (r *Relay) handle(n session.Notice) {
 		// closed before this turn's first message is made.
 		id := n.Session
 		r.answers.add(id, func() { r.turnBegan(id) })
+		st := r.turnOf(n.Session, n.Turn, n.From)
+		st.input = n.Input
 		if r.log != nil {
-			r.greet(n.Session, r.turnOf(n.Session, n.Turn, n.From), n.From)
+			r.greet(n.Session, st, n.From)
 		}
 	case session.NoticeTaken:
 		// Where it was called is known now, if it was not as its turn began.
@@ -149,7 +151,7 @@ func (r *Relay) handle(n session.Notice) {
 		}
 	case session.NoticeUserRecorded:
 		r.closeOpen(n.Session, n.Before, origin)
-		r.userRecorded(n.Session, r.turnOf(n.Session, n.Turn, origin), n.Before, n.After, origin)
+		r.userRecorded(n.Session, r.turnOf(n.Session, n.Turn, origin), n.Text, n.Before, n.After, origin)
 	case session.NoticeWriting:
 		r.writing(n.Session, r.turnOf(n.Session, n.Turn, origin), n.Text, origin)
 	case noticeWritten:
