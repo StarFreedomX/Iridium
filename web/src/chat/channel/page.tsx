@@ -13,7 +13,7 @@ import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useStat
 import { Popover } from "@base-ui/react/popover";
 import { api, ApiError, sat } from "../../api/client";
 import type { Ask, Block, ChannelReads, Reader, SessionState as LiveSession, Session } from "../../api/types.gen";
-import { commandDone, firstScreen, fresh, freshState, isWhole, QUEUE_LAG, stateAhead, type Sent } from "../../chats";
+import { commandDone, firstScreen, fresh, freshState, isWhole, nodeStateSoon, QUEUE_LAG, stateAhead, type Sent } from "../../chats";
 import { NO_ME, useApps, useMe, useManages, useWhoList, useWorkspaces } from "../../data";
 import { t, useLang } from "../../i18n";
 import { motion, pushIn, pushing } from "../../motion";
@@ -73,7 +73,7 @@ import { lendWork, unlendWork } from "./workkey";
 import { useOver } from "../../keepover";
 import { ScriptMenu, ScriptPop, useScripts, type ScriptPage } from "./script";
 import { farNode, isFar, nodeOf } from "../../node";
-import { agentID, CAN_NONE, canOf, localSession, recordID, who as whoIs, type Can } from "../../who";
+import { agentID, CAN_ALL, CAN_NONE, canOf, localSession, recordID, who as whoIs, type Can } from "../../who";
 import { nodeRowsRead, useNodeRow } from "../../noderows";
 import { WithNode } from "../../nodebadge";
 
@@ -194,6 +194,9 @@ export function ChannelPage({ id, sheet = 0, bar, record }: { id: string; sheet?
     const hear = (e: SatoriEvent) => {
       if ((e.type !== "message-created" && e.type !== "message-updated" && e.type !== "message-deleted") || e.channel?.id !== id || !e.message) return;
       log.heard({ ...e.message, _data: { ...e._data, ...e.message._data } }, e.type);
+      // Another Iridium's agent said something: its state as its node has it, again (its lamp).
+      const by = e.message.user && whoIs(e.message.user);
+      if (by?.kind === "agent" && by.node && by.session) nodeStateSoon(recordID(by.session, by.node));
       changed();
     };
     events.add(hear);
@@ -761,13 +764,15 @@ export function personWho(self: Parameters<typeof sourceOf>[2], terminals: Param
 export const usageAt = (st: { id: string; node?: string; computer?: string }): UsageAt => (st.node ? { session: st.id } : { node: st.computer });
 
 /** An agent's usage after its model's name, a strip of its own as small as a phone's (the user,
- *  2026-11-13): its context's ring, its quota's bars; each pressed, its popover. */
-export function AgentBars({ a, st }: { a: AgentRow; st?: LiveSession }) {
+ *  2026-11-13): its context's ring, its quota's bars; each pressed, its popover. One of a node's
+ *  (who.ts CAN_NODE) the same, by its state as its node gave it (st, its id "<node>/<session>"):
+ *  its record's window read through its node, its usage not opened from them (its node's). */
+export function AgentBars({ a, st, can = CAN_ALL }: { a: AgentRow; st?: LiveSession; can?: Can }) {
   const at = st ? usageAt(st) : {};
   return (
     <span className="flex shrink-0 items-center">
-      <ContextRing session={a.session} summary={st?.context} tokens={st?.tokens} compact />
-      <QuotaBars agent={a.agent} machine={at.node} session={at.session} live={st?.live ?? false} using={st ? [st.model, st.pick, modelView(st).name] : []} compact />
+      <ContextRing session={st?.id ?? a.session} summary={st?.context} tokens={st?.tokens} compact />
+      <QuotaBars agent={a.agent} machine={at.node} session={at.session} live={st?.live ?? false} using={st ? [st.model, st.pick, modelView(st).name] : []} compact usage={can.usage} />
     </span>
   );
 }
@@ -940,6 +945,9 @@ export const GroupView = memo(function GroupView({ g, channel, agents, who, reco
   const here = a?.kind === "agent" ? localSession(agentID(a)) : undefined;
   const far = a?.kind === "agent" && here === undefined;
   const listed = useListRow(here);
+  // Another Iridium's: its state as its node gives it (chats.ts nodeStateAhead, asked with the
+  // channel's first screen), carried as this one's are.
+  const nodeSt = useSession(far && a.node ? recordID(a.session, a.node) : null);
   const msgs = g.lines.flatMap((l) => (l.m ? [l.m] : []));
   // The channel's events (and a line of no one's), drawn by their kind, whoever did them.
   if (g.events || a?.kind === "none") return <EventLines msgs={msgs} channel={channel} may={may} />;
@@ -958,8 +966,8 @@ export const GroupView = memo(function GroupView({ g, channel, agents, who, reco
   if (a.kind === "script") return <ScriptGroup msgs={msgs} bare={g.bare} channel={channel} agents={agents} quote={quote} quoted={quoted} old={old} jump={jump} />;
   const now = far ? undefined : agents.find((x) => x.session === a.session);
   // Another Iridium's: its row as its message says it, drawn by the same face, card and line as
-  // this one's, what may be done with it here none (who.ts canOf).
-  const row: AgentRow | undefined = now ?? (far ? { session: a.session, member: agentID(a), agent: a.agent ?? ("" as AgentRow["agent"]), nick: a.nick, name: a.name, status: "idle", on: [], ...(a.avatar ? { avatar: a.avatar } : {}), ...(a.node ? { node: a.node } : {}) } : undefined);
+  // this one's, what may be done with it here what its node gives (who.ts canOf, CAN_NODE).
+  const row: AgentRow | undefined = now ?? (far ? { session: a.session, member: agentID(a), agent: a.agent ?? nodeSt?.agent ?? ("" as AgentRow["agent"]), nick: a.nick, name: a.name, status: nodeSt ? lampOf(nodeSt) : "idle", on: [], ...(a.avatar ? { avatar: a.avatar } : {}), ...(a.node ? { node: a.node } : {}) } : undefined);
   const can = canOf({ member: agentID(a), node: a.node });
   // One no longer in the channel, or an outsider writing via ir: its harness as the list has it.
   const agent = now?.agent ?? listed?.agent;
@@ -987,7 +995,7 @@ export const GroupView = memo(function GroupView({ g, channel, agents, who, reco
               two turns, a limit hit), what its message says it ran as, not the bare kind: the
               line shortened and the row jumped (kumo, 2026-11-25). */}
             {now?.name && !(a.name && a.name.length > now.name.length && now.name === agentName(now.agent)) ? now.name : a.name}</span>
-          {now && bars(now.session)}
+          {now ? bars(now.session) : far && row && nodeSt && can.lamp && <AgentBars a={row} st={nodeSt} can={can} />}
           <When time={msgs[0]?.time} n={msgs[0]?.n} lead />
         </div>
         {msgs.map((m) => {

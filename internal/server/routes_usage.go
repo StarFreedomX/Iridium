@@ -219,6 +219,10 @@ func (s *Server) seesUsageOf(c caller, ch string) bool { return s.seesID(c, ch) 
 // where it runs (another Iridium's, for a session that one runs: docs/link.md "会话接口"); none
 // read, null.
 func (s *Server) sessionQuota(w http.ResponseWriter, r *http.Request) {
+	// An agent of another Iridium's channel ("<node>/<session>"): its quota there (linknode.go).
+	if s.nodeSession(w, r, "quota") {
+		return
+	}
 	q, err := s.ss.Quota(r.Context(), r.PathValue("id"), r.URL.Query().Get("refresh") == "1")
 	if err != nil {
 		s.error(w, err)

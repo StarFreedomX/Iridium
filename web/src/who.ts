@@ -53,15 +53,17 @@ export function localSession(x: Placed, at?: Nodes): string | undefined {
 /** What may be done here with an agent (kumo, 2026-12-08: a node's agent is drawn by the same code
  *  as one of this Iridium's, these off): its record opened, its turn stopped, its model and mode
  *  set, its profile edited or kept as a role, its asks answered, its work's line opened (its steps
- *  read from its record), its lamp. */
-export type Can = { record: boolean; stop: boolean; model: boolean; edit: boolean; ask: boolean; open: boolean; lamp: boolean };
+ *  read from its record), its lamp, context and quota (its state read), its usage opened. */
+export type Can = { record: boolean; stop: boolean; model: boolean; edit: boolean; ask: boolean; open: boolean; lamp: boolean; usage: boolean };
 /** All of it: a session of this Iridium's. */
-export const CAN_ALL: Can = { record: true, stop: true, model: true, edit: true, ask: true, open: true, lamp: true };
+export const CAN_ALL: Can = { record: true, stop: true, model: true, edit: true, ask: true, open: true, lamp: true, usage: true };
 /** None of it. */
-export const CAN_NONE: Can = { record: false, stop: false, model: false, edit: false, ask: false, open: false, lamp: false };
-/** An agent of a node's (its session there): its work's line opened, its steps read from its
- *  record through the node ("<node>/<session>", recordID; docs/link.md "谁"); nothing else. */
-export const CAN_NODE: Can = { ...CAN_NONE, open: true };
+export const CAN_NONE: Can = { record: false, stop: false, model: false, edit: false, ask: false, open: false, lamp: false, usage: false };
+/** An agent of a node's (its session there), what its node gives another Iridium of it, by
+ *  "<node>/<session>" (recordID; docs/link.md "谁"): its work's line opened and its record's
+ *  window (上下文), both read from its record; its state read (its lamp, context ring, quota bars:
+ *  chats.ts nodeStateAhead). What would change it there, and its usage, are its node's. */
+export const CAN_NODE: Can = { ...CAN_NONE, open: true, lamp: true, record: true };
 /** What may be done here with the agent x names: all of it where its session is this Iridium's
  *  (localSession), a node's agent's line opened (CAN_NODE), none else. */
 export const canOf = (x: Placed, at?: Nodes): Can => {

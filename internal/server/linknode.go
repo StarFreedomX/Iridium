@@ -225,3 +225,63 @@ func (s *Server) nodeFile(w http.ResponseWriter, r *http.Request, sub string) bo
 	_, _ = io.Copy(w, resp.Body)
 	return true
 }
+
+// ---- an agent's state ----
+
+// nodeSession serves GET internal/sessions/{id} (sub "") or …/{id}/quota (sub "quota") of {id},
+// "<node>/<session>": an agent of a channel another Iridium shares with this one, as that one gives
+// it to another Iridium (linkReads: its state as a guest of the channel sees it, the quota of
+// the account it runs under), read there by this one's link, to one who reads what it shares;
+// a state's id and node as named here. False: {id} is of no node.
+func (s *Server) nodeSession(w http.ResponseWriter, r *http.Request, sub string) bool {
+	app, sid, ok := s.remoteID(r.PathValue("id"))
+	if !ok {
+		return false
+	}
+	if !s.manager(callerOf(r)) {
+		forbid(w, errSharedGuest)
+		return true
+	}
+	id, linked := s.linkc.Of(app)
+	if !linked {
+		placeError(w, errNoNode)
+		return true
+	}
+	path := "/v1/internal/sessions/" + url.PathEscape(sid)
+	if sub != "" {
+		path += "/" + sub
+	}
+	if r.URL.RawQuery != "" {
+		path += "?" + r.URL.RawQuery
+	}
+	resp, err := s.linkc.Fetch(r.Context(), id, path, nil)
+	if errors.Is(err, serverlink.ErrOffline) {
+		placeError(w, errOffline)
+		return true
+	}
+	if err != nil {
+		s.error(w, err)
+		return true
+	}
+	defer resp.Body.Close()
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
+	if err != nil {
+		s.error(w, err)
+		return true
+	}
+	if sub == "" && resp.StatusCode == http.StatusOK {
+		var st api.SessionState
+		if err := json.Unmarshal(body, &st); err != nil {
+			s.error(w, err)
+			return true
+		}
+		// As named here: its id, the node it is on; nothing of a place there.
+		st.ID, st.Node, st.Computer, st.Cwd, st.WorkChannel = r.PathValue("id"), app, "", "", ""
+		reply(w, http.StatusOK, st)
+		return true
+	}
+	w.Header().Set("Content-Type", cmp.Or(resp.Header.Get("Content-Type"), "application/json"))
+	w.WriteHeader(resp.StatusCode)
+	_, _ = w.Write(body)
+	return true
+}

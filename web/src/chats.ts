@@ -9,6 +9,7 @@ import { anyUnsentChannel, channelLog, heldLog } from "./chat/channel/log";
 import { seedSpans } from "./chat/spans";
 import { getCarried, setCarried } from "./store";
 import { isFar } from "./node";
+import { recordID, who } from "./who";
 
 /** Whether what came at at (ms) is of just now: a page that opens right after a first screen (or
  *  a read ahead of its turn) asks for none of it again. */
@@ -438,6 +439,57 @@ export function stateAhead(id: string, low = false): Promise<boolean> {
   return p;
 }
 
+/** An agent of a node's channel, by its id there ("<node>/<session>", who.ts recordID): its state
+ *  as its node gives it to this one (what a guest of its channel sees: its model, effort, lamp,
+ *  context; GET internal/sessions/{id}), carried as this one's are ("session:<id>"), so that what
+ *  draws one of this one's draws it (docs/link.md "谁"). Asked ahead: with its channel's first
+ *  screen, as its face is pointed at; again a moment after it says something (nodeStateSoon).
+ *  again: though it came just now. Says whether it is here. */
+const nodeAsking = new Map<string, Promise<boolean>>();
+const nodeCame = new Map<string, number>();
+export function nodeStateAhead(id: string, again = false): Promise<boolean> {
+  const key = `session:${id}`;
+  const was = nodeAsking.get(id);
+  if (was) return was;
+  if (!again && fresh(nodeCame.get(id) ?? 0)) return Promise.resolve(!!getCarried(key));
+  const p = api
+    .session(id, { priority: "low" } as RequestInit)
+    .then(
+      (st) => (nodeCame.set(id, Date.now()), setCarried(key, st), true),
+      () => !!getCarried(key),
+    )
+    .finally(() => nodeAsking.delete(id));
+  nodeAsking.set(id, p);
+  return p;
+}
+/** A node's agent said something (its words, its work): its state asked again a moment after,
+ *  once for all it says meanwhile, so that its lamp goes out as its turn ends. */
+const nodeSoon = new Map<string, ReturnType<typeof setTimeout>>();
+export function nodeStateSoon(id: string): void {
+  if (nodeSoon.has(id)) return;
+  nodeSoon.set(
+    id,
+    setTimeout(() => {
+      nodeSoon.delete(id);
+      void nodeStateAhead(id, true);
+    }, 1_500),
+  );
+}
+/** The quota of the account a session another Iridium runs is under, asked of that one
+ *  (meters.tsx QuotaBars): one it runs for this one, or an agent of its channel (nodeStateAhead). */
+export const sessionQuotaQ = (session: string) => ({ queryKey: ["quota", "session", session], queryFn: () => api.sessionQuota(session), staleTime: 30_000 });
+
+/** A node's channel's agents (its members, who.ts), their states and quotas asked ahead. */
+const nodeAgentsAhead = (members: { member: string; node?: string }[]) =>
+  Promise.all(
+    members.flatMap((m) => {
+      const w = who(m);
+      if (w.kind !== "agent" || !w.node || !w.session) return [];
+      const id = recordID(w.session, w.node);
+      return [nodeStateAhead(id), queryClient.prefetchQuery(sessionQuotaQ(id)).catch(() => {})];
+    }),
+  ).then(() => {});
+
 /** Fetches session id's newest page ahead of its visit, as the mouse rests on its row (plan "弱网"),
  *  unless kept already or coming. One at a time: the one before, still coming, stops. pressed: the
  *  row is pressed, or the turn ended; it is not stopped till it came. */
@@ -526,8 +578,10 @@ export function firstScreen(id: string, it: Chat = chatOf(id), init?: RequestIni
   if (isFar(id)) {
     p = Promise.all([
       channelLog(id).log.newer().catch(() => {}),
+      // Its agents' states and quotas with them: their faces' lamps, the bars after their names,
+      // drawn with the rest.
       api.members(id).then(
-        (m) => void queryClient.setQueryData(["members", id], m),
+        (m) => (queryClient.setQueryData(["members", id], m), nodeAgentsAhead(m.members)),
         () => {},
       ),
     ]).then(() => void (init?.signal?.aborted || whole.add(id)));

@@ -189,6 +189,21 @@ func (s *Server) linkRecord(l serverlink.Link, id string) bool {
 	return false
 }
 
+// linkReadSubs are what another Iridium reads of an agent of a channel its link shares, at
+// GET /v1/internal/sessions/{id}/<sub> (docs/link.md "谁"): its state, as a guest of the channel
+// sees it (guestView), and the quota of the account it runs under. Nothing of it is done.
+var linkReadSubs = []string{"", "quota"}
+
+// linkReads: c is another Iridium's app or login (linkOf), reading (method) sub of session id, an
+// agent of a channel its link shares (linkRecord).
+func (s *Server) linkReads(c caller, method, id, sub string) bool {
+	if method != http.MethodGet && method != http.MethodHead || !slices.Contains(linkReadSubs, sub) {
+		return false
+	}
+	l, ok := s.linkOf(c)
+	return ok && s.linkRecord(l, id)
+}
+
 // wrote: message id of channel ch (its number, or the input it was sent as) was said by member.
 func (s *Server) wrote(ch, id, member string) bool {
 	if ch == "" || id == "" || s.ch == nil {

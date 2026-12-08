@@ -6,9 +6,10 @@ import { keepPreviousData } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "../api/query";
 import type { Device, Session, SessionState as LiveSession } from "../api/types.gen";
-import { firstScreen, fresh, stateAhead, type Chat, type Draft as Drafted } from "../chats";
+import { firstScreen, fresh, nodeStateAhead, stateAhead, type Chat, type Draft as Drafted } from "../chats";
 import { NO_ME, useMe, useWhoList, useWorkspaces } from "../data";
 import { useList, useSession } from "../store";
+import { isFar } from "../node";
 import { drafts, opened } from "../stream";
 import { Activity } from "./atwork";
 import { renameOnly } from "./cmd";
@@ -38,7 +39,7 @@ export function useRecord(id: string, chat: Chat, asGiven = false) {
   const s = real ?? ghost;
   const [lost, setLost] = useState(false);
   useEffect(() => {
-    if (!real) void stateAhead(id).then((there) => !there && setLost(true));
+    if (!real) void (isFar(id) ? nodeStateAhead(id) : stateAhead(id)).then((there) => !there && setLost(true));
   }, [id]);
   const had = useRef(false);
   if (real) had.current = true;
@@ -50,7 +51,8 @@ export function useRecord(id: string, chat: Chat, asGiven = false) {
 
   useEffect(() => {
     let live = true;
-    const more = () => void (log.loaded ? log.newer() : firstScreen(id, chat, undefined, true).then(() => (log.loaded ? undefined : log.newer()))).then(() => live && changed(), () => {});
+    // A node's agent's record (recordopen.ts): read through its node alone, no first screen here.
+    const more = () => void (log.loaded || isFar(id) ? log.newer() : firstScreen(id, chat, undefined, true).then(() => (log.loaded ? undefined : log.newer()))).then(() => live && changed(), () => {});
     if (!fresh(log.came)) more();
     const hear = (d: { session: string }) => d.session === id && (log.wrote(d as never), changed());
     const back = () => (log.dropDrafts(), more());
@@ -82,7 +84,7 @@ export function useRecord(id: string, chat: Chat, asGiven = false) {
   }, [busy]);
 
   // What its agent was given, kept (given.ts).
-  const injections = useQuery({ ...injectionsQ(id, lastIn(log.blocks)), enabled: asGiven, placeholderData: keepPreviousData, meta: { inside: true } });
+  const injections = useQuery({ ...injectionsQ(id, lastIn(log.blocks)), enabled: asGiven && !isFar(id), placeholderData: keepPreviousData, meta: { inside: true } });
   const given = useMemo(() => givenOf(injections.data), [injections.data]);
   return { s, row, list, lost, chat, log, changed, busy, given };
 }

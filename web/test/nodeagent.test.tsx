@@ -20,6 +20,11 @@ import { WorkLine } from "../src/chat/work";
 import { collectSpans, resetSpans } from "../src/chat/spans";
 import { t } from "../src/i18n";
 import { CAN_ALL, CAN_NODE, CAN_NONE, canOf, localSession } from "../src/who";
+import { setCarried } from "../src/store";
+import { Dialog } from "@base-ui/react/dialog";
+import { RecordPage } from "../src/chat/recordwindow";
+import { route } from "../src/route";
+import type { AgentQuota, SessionState } from "../src/api/types.gen";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -78,19 +83,19 @@ describe("what may be done with an agent here", () => {
     expect(canOf({ member: "agent:s1", node: "otae" })).toEqual(CAN_ALL);
     expect(canOf(kaede)).toEqual(CAN_NODE);
     expect(canOf({ id: "otae/agent:k1", _data: { node: "otae" } })).toEqual(CAN_NODE);
-    expect(CAN_NODE).toEqual({ ...CAN_NONE, open: true });
+    expect(CAN_NODE).toEqual({ ...CAN_NONE, open: true, lamp: true, record: true });
     // A person of a node's, an app's login: none.
     expect(canOf({ id: "otae/mio", _data: { node: "otae" } })).toEqual(CAN_NONE);
   });
 });
 
 describe("a node's agent by this one's face and card", () => {
-  test("its face: its picture as otae gave it, otae's badge, no lamp; pressed, its card: name, runs, node, 提及; no record, no 编辑资料; nothing asked by k1", async () => {
-    const box = await draw(<AgentFace channel="otae/c1" a={{ ...kaede, status: "running" }} call={() => {}} record={() => {}} may size={28} />);
+  test("its face: its picture as otae gave it, otae's badge, no lamp before its state came; pressed, its card: name, runs, node, 提及; no 编辑资料; nothing asked by k1", async () => {
+    const box = await draw(<AgentFace channel="otae/c1" a={kaede} call={() => {}} record={() => {}} may size={28} />);
     const face = box.querySelector<HTMLButtonElement>("button[aria-label^='Kaede']")!;
     expect(face.querySelector("img")?.getAttribute("src")).toBe(AVATAR);
     expect(face.querySelector("[data-node]")?.getAttribute("data-node")).toBe("otae");
-    // Its state is its own Iridium's: no lamp.
+    // Its state not come from otae: no lamp.
     expect(face.querySelectorAll(".rounded-full.bg-paper").length).toBe(0);
     await act(async () => face.click());
     const card = document.body.textContent ?? "";
@@ -99,7 +104,6 @@ describe("a node's agent by this one's face and card", () => {
     expect(card).toContain("otae");
     expect(card).toContain(t("channel.call"));
     expect(card).not.toContain(t("profile.edit"));
-    expect(card).not.toContain(t("channel.session"));
     // Its menu: 提及 alone.
     await act(async () => face.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, clientX: 10, clientY: 10 })));
     await act(async () => new Promise((r) => setTimeout(r, 50)));
@@ -245,5 +249,104 @@ describe("a node's person", () => {
     const img = [...box.querySelectorAll("img")].find((i) => i.getAttribute("src") === FACE);
     expect(img).toBeTruthy();
     expect(box.querySelector("[data-node]")?.getAttribute("data-node")).toBe("otae");
+  });
+});
+
+describe("a node's agent's state, as its node gives it (GET internal/sessions/{otae/k1})", () => {
+  // What otae gives this one of Kaede (a guest's view), carried as one of this one's is.
+  const ST = { id: "otae/k1", node: "otae", agent: "claude", status: "running", hosted: true, live: true, updatedAt: 1, asks: [], tasks: [], queue: [], end: 0, proc: 1, model: "opus", context: { used: 50_000, max: 200_000, at: 1 } } as unknown as SessionState;
+  const Q: AgentQuota = { agent: "claude", windows: [{ group: "session", percent: 40 }, { group: "weekly", percent: 10 }], at: Date.now(), live: true };
+  beforeEach(() => {
+    setCarried("session:otae/k1", ST);
+    client.setQueryData(["quota"], { agents: [] });
+    client.setQueryData(["quota", "session", "otae/k1"], Q);
+  });
+  afterEach(() => setCarried("session:otae/k1", undefined));
+
+  test("its face's lamp and its card's state as there; its card's keys 提及 and 上下文 (its record through otae, by otae/k1)", async () => {
+    const opened: string[] = [];
+    const box = await draw(<AgentFace channel="otae/c1" a={kaede} call={() => {}} record={(id) => void opened.push(id)} may size={28} />);
+    const face = box.querySelector<HTMLButtonElement>("button[aria-label^='Kaede']")!;
+    expect(face.getAttribute("aria-label")).toContain(t("status.running"));
+    expect(face.querySelector(".row-lamp")?.getAttribute("data-s")).toBe("running");
+    await act(async () => face.click());
+    const card = document.body.textContent ?? "";
+    expect(card).toContain("Kaede");
+    expect(card).toContain("otae");
+    expect(card).toContain(t("status.running"));
+    expect(card).toContain(t("channel.call"));
+    expect(card).not.toContain(t("profile.edit"));
+    const key = [...document.querySelectorAll("button")].find((b) => b.textContent === t("channel.session"))!;
+    await act(async () => key.click());
+    expect(opened).toEqual(["otae/k1"]);
+    await act(async () => new Promise((r) => setTimeout(r, 50)));
+    expect(byK1()).toEqual([]);
+  });
+
+  test("the bars after its name: its context's ring and its quota's bars as there; no usage opened from them", async () => {
+    const user = { id: "otae/agent:k1", name: "Kaede", avatar: AVATAR, is_bot: true, _data: { node: "otae", agent: "claude", runs: "Opus 5.5 High" } };
+    const said = msgOf({ id: "7", content: "Here is what I found.", user, created_at: 2, _data: { kind: "reply", session: "k1" } } as never)!;
+    const g = grouped(ordered([said], new Map(), []), () => false)[0]!;
+    const who = personWho({ id: "o1", name: "kumo" } as never, [], [], []);
+    const box = await draw(<GroupView g={g} channel="otae/c1" agents={[]} who={who} record={() => {}} call={() => {}} may quoted={() => undefined} bars={() => null} />);
+    const lead = box.querySelector("[data-lead]")!;
+    expect(lead.textContent).toContain("Opus 5.5 High");
+    const ring = lead.querySelector<HTMLButtonElement>(`button[aria-label^="${t("ctx.title")}"]`);
+    expect(ring).not.toBeNull();
+    expect(ring!.getAttribute("aria-label")).toContain("50");
+    const bars = lead.querySelector<HTMLButtonElement>(`button[aria-label^="${t("quota.title")}"]`);
+    expect(bars).not.toBeNull();
+    expect(bars!.querySelectorAll(".bg-fill-2")).toHaveLength(2);
+    // Its face's lamp, as there.
+    expect(box.querySelector(".row-lamp")?.getAttribute("data-s")).toBe("running");
+    // The ring's popover: its context, the key to its record (read through otae).
+    await act(async () => ring!.click());
+    expect(document.body.textContent).toContain("200k");
+    expect([...document.querySelectorAll("button")].filter((b) => b.textContent === t("channel.session"))).toHaveLength(1);
+    // The bars held or right-pressed: not this one's usage of it.
+    const was = route().name;
+    await act(async () => bars!.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true })));
+    expect(route().name).toBe(was);
+    await act(async () => new Promise((r) => setTimeout(r, 50)));
+    expect(byK1()).toEqual([]);
+    expect(asked.some((u) => /usage/.test(u))).toBe(false);
+  });
+
+  test("not come: no bars, nothing in their room", async () => {
+    setCarried("session:otae/k1", undefined);
+    const user = { id: "otae/agent:k1", name: "Kaede", is_bot: true, _data: { node: "otae", agent: "claude", runs: "Opus 5.5 High" } };
+    const said = msgOf({ id: "8", content: "Done.", user, created_at: 2, _data: { kind: "reply", session: "k1" } } as never)!;
+    const g = grouped(ordered([said], new Map(), []), () => false)[0]!;
+    const who = personWho({ id: "o1", name: "kumo" } as never, [], [], []);
+    const box = await draw(<GroupView g={g} channel="otae/c1" agents={[]} who={who} record={() => {}} call={() => {}} may quoted={() => undefined} bars={() => null} />);
+    const lead = box.querySelector("[data-lead]")!;
+    expect(lead.querySelector(`button[aria-label^="${t("ctx.title")}"]`)).toBeNull();
+    expect(lead.querySelector(`button[aria-label^="${t("quota.title")}"]`)).toBeNull();
+  });
+});
+
+describe("a node's agent's record's window (上下文)", () => {
+  test("its record read through otae by otae/k1, nothing of a first screen or what it was given asked", async () => {
+    speakAs("ir_web", "o1");
+    setCarried("session:otae/k1", { id: "otae/k1", node: "otae", agent: "claude", status: "idle", hosted: true, live: true, updatedAt: 1, asks: [], tasks: [], queue: [], end: 0, proc: 1 } as unknown as SessionState);
+    const bodies: { channel_id?: string }[] = [];
+    globalThis.fetch = (async (u: RequestInfo | URL, init?: RequestInit) => {
+      asked.push(String(u));
+      if (!String(u).endsWith("/block.list")) return new Response("{}", { status: 404 });
+      bodies.push(JSON.parse(String(init?.body)));
+      return new Response(JSON.stringify({ data: [{ id: "10.0", content: "Found it in a.go." }], _data: { start: 10, end: 11, more: false } }), { headers: { "content-type": "application/json" } });
+    }) as typeof fetch;
+    await draw(
+      <Dialog.Root open>
+        <RecordPage at={{ id: "otae/k1", name: "Kaede" }} />
+      </Dialog.Root>,
+    );
+    await act(async () => new Promise((r) => setTimeout(r, 50)));
+    expect(document.body.textContent).toContain("Kaede");
+    expect(bodies.length).toBeGreaterThan(0);
+    expect(bodies.every((b) => b.channel_id === "otae/k1")).toBe(true);
+    expect(asked.filter((u) => /\/first|injections/.test(u))).toEqual([]);
+    expect(byK1()).toEqual([]);
+    setCarried("session:otae/k1", undefined);
   });
 });

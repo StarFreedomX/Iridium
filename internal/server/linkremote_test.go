@@ -848,3 +848,48 @@ func TestLinkRemoteRecord(t *testing.T) {
 	}
 	b.wantSat(403, "web", "internal/block.outline", map[string]any{"channel_id": rec}, nil)
 }
+
+// An agent of a channel another Iridium shares, read here as one of this one's is (docs/link.md
+// "谁"; kumo, 2026-12-08: 远端和本地一样): its state at GET internal/sessions/{<node>/<session>},
+// what a guest of the channel sees of it (its model, effort, lamp, context; no asks, queue or
+// place), its quota at …/quota; any other session of that Iridium's none; nothing of it done.
+func TestLinkRemoteAgentState(t *testing.T) {
+	t.Parallel()
+	b, a := start(t), start(t)
+	node, room, _ := remoteRoom(t, a, b)
+	a.want(200, "web", "POST", "/v1/internal/channels/"+room+"/members", api.NewMember{Agent: api.AgentClaude, Nick: "Mio"}, nil)
+	worker := ""
+	var ms api.ChannelMembers
+	a.want(200, "web", "GET", "/v1/internal/channels/"+room+"/members", nil, &ms)
+	for _, m := range ms.Members {
+		if m.Session != "" {
+			worker = m.Session
+		}
+	}
+	if worker == "" {
+		t.Fatalf("no agent in room: %+v", ms)
+	}
+	var there api.SessionState
+	a.want(200, "web", "GET", "/v1/internal/sessions/"+worker, nil, &there)
+	lone := a.create(200, "socket", api.NewSession{Cwd: a.work})
+
+	rec := node + "/" + worker
+	var st api.SessionState
+	b.want(200, "web", "GET", "/v1/internal/sessions/"+url.PathEscape(rec), nil, &st)
+	if st.ID != rec || st.Node != node || st.Agent != there.Agent || st.Nick != "Mio" || st.Status == "" || len(st.Efforts) == 0 || st.Cwd != "" || st.Computer != "" {
+		t.Fatalf("its state at B: %+v\nthere: %+v", st, there)
+	}
+	if len(st.Asks) != 0 || len(st.Queue) != 0 || len(st.Tasks) != 0 || st.Tail != nil {
+		t.Fatalf("its state at B says more than a guest sees: %+v", st)
+	}
+	b.want(200, "web", "GET", "/v1/internal/sessions/"+url.PathEscape(rec)+"/quota", nil, nil)
+	// None other of A's; no guest of B's reads it; nothing of it done.
+	b.want(422, "web", "GET", "/v1/internal/sessions/"+url.PathEscape(node+"/"+lone), nil, nil)
+	b.want(422, "web", "GET", "/v1/internal/sessions/"+url.PathEscape(node+"/"+lone)+"/quota", nil, nil)
+	if code := b.do("web", "POST", "/v1/internal/sessions/"+url.PathEscape(rec)+"/stop", nil, nil); code < 400 {
+		t.Fatalf("its turn stopped from B: %d", code)
+	}
+	if code := a.do("web", "GET", "/v1/internal/sessions/"+worker, nil, nil); code != 200 {
+		t.Fatalf("A reads its own: %d", code)
+	}
+}
