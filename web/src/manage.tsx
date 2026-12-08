@@ -182,7 +182,9 @@ export function SettingsWindow({ tab, theme, setTheme }: { tab?: SettingsTab; th
       extra={more ? ahead(more) : undefined}
     />
   );
-  const icon = (I: LucideIcon) => <I size={16} className="shrink-0 text-ink-2" />;
+  // Each line's icon in its own soft colour, the same in the list and on the rail (kumo,
+  // 2026-12-08: still our line icons, no tiles).
+  const icon = (I: LucideIcon, x: Exclude<Top, "me">) => <I size={16} className="shrink-0" style={{ color: TONES[x] }} />;
   // Oneself first, then, for one who manages, Iridium, 角色, 电脑, Agent (kumo, 2026-12-08), then
   // the rest.
   const list = (
@@ -206,29 +208,29 @@ export function SettingsWindow({ tab, theme, setTheme }: { tab?: SettingsTab; th
       </Group>
       {manages && (
         <Group>
-          {row("ir", icon(Server), "Iridium", update?.available ? <span className="size-1.5 rounded-full bg-err" aria-label={t("settings.updateReady")} /> : undefined, undefined, !!update?.available)}
-          {row("roles", icon(IdCard), t("role.title"), n(roles.length), rolesBoardAhead)}
-          {row("computers", icon(Monitor), t("manage.computers"), n(computers.length), joinCodeAhead)}
-          {row("agents", icon(Cpu), "Agent", n(kinds.filter((x) => !x.missing).length))}
+          {row("ir", icon(Server, "ir"), "Iridium", update?.available ? <span className="size-1.5 rounded-full bg-err" aria-label={t("settings.updateReady")} /> : undefined, undefined, !!update?.available)}
+          {row("roles", icon(IdCard, "roles"), t("role.title"), n(roles.length), rolesBoardAhead)}
+          {row("computers", icon(Monitor, "computers"), t("manage.computers"), n(computers.length), joinCodeAhead)}
+          {row("agents", icon(Cpu, "agents"), "Agent", n(kinds.filter((x) => !x.missing).length))}
         </Group>
       )}
       <Group>
-        {row("looks", icon(Palette), t("settings.looks"))}
-        {row("cache", icon(HardDrive), t("cache.title"), <CacheTotal />, cacheAhead)}
+        {row("looks", icon(Palette, "looks"), t("settings.looks"))}
+        {row("cache", icon(HardDrive, "cache"), t("cache.title"), <CacheTotal />, cacheAhead)}
         <InstallRow rail={!wide} />
       </Group>
       {manages && (needs.length > 0 || held || local) && (
         <Group>
           {/* While something waits on a person: its count on the red the me key's dot is (kumo, 2026-11-27). */}
-          {(needs.length > 0 || held) && row("requests", icon(Inbox), t("manage.requests"), needs.length > 0 && <span className="grid h-4.5 min-w-4.5 place-items-center rounded-full bg-need px-1 text-[11px] font-medium text-on-ink">{needs.length}</span>, undefined, needs.length > 0)}
-          {local && row("secrets", icon(KeyRound), t("manage.secrets"), n(secrets?.length ?? 0))}
+          {(needs.length > 0 || held) && row("requests", icon(Inbox, "requests"), t("manage.requests"), needs.length > 0 && <span className="grid h-4.5 min-w-4.5 place-items-center rounded-full bg-need px-1 text-[11px] font-medium text-on-ink">{needs.length}</span>, undefined, needs.length > 0)}
+          {local && row("secrets", icon(KeyRound, "secrets"), t("manage.secrets"), n(secrets?.length ?? 0))}
         </Group>
       )}
       {manages && (
         <Group>
-          {row("members", icon(Users), t("manage.members"), n(logins.length))}
-          {row("apps", icon(Bot), t("settings.apps"), n(apps.length))}
-          {row("links", icon(Network), "Link", n(links.length + peers.length), sharedAhead)}
+          {row("members", icon(Users, "members"), t("manage.members"), n(logins.length))}
+          {row("apps", icon(Bot, "apps"), t("settings.apps"), n(apps.length))}
+          {row("links", icon(Network, "links"), "Link", n(links.length + peers.length), sharedAhead)}
         </Group>
       )}
     </div>
@@ -310,6 +312,23 @@ export function SettingsWindow({ tab, theme, setTheme }: { tab?: SettingsTab; th
     </div>
   );
 }
+
+/** The lines' icons' colours: calm, apart from each other, as readable on paper as on the dark
+ *  theme's (OKLCH at a middle lightness, little chroma; Iridium's a greyed slate-blue). */
+const tone = (h: number, c = 0.12) => `oklch(0.66 ${c} ${h})`;
+const TONES: Record<Exclude<Top, "me">, string> = {
+  ir: tone(255, 0.06),
+  roles: tone(10),
+  computers: tone(230),
+  agents: tone(295),
+  looks: tone(75),
+  cache: tone(190),
+  requests: tone(35, 0.15),
+  secrets: tone(115, 0.09),
+  members: tone(150),
+  apps: tone(275),
+  links: tone(210),
+};
 
 /** A line of the list as a narrow window's rail draws it: its icon (oneself's face) alone, its name
  *  in its tip and for a reader; chosen, raised as the sidebar's chosen row; mark: a red dot (a
