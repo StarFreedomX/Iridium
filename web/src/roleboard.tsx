@@ -191,7 +191,7 @@ function useRuns({ agent, model = "", effort = "", preset = "", attach = "" }: {
   const level = draftEffort(asked, model, effort || pickedEffort(asked, model));
   const mode = preset ? presetName(preset, asked?.presets?.presets.find((p) => p.id === preset)) : "";
   const key = pickedKey(asked?.attached, lang, attach, preset || asked?.presets?.default || "");
-  return { model: name, mode, effort: level ? `${t("composer.effort")} ${effortName(level, entry)}` : "", key };
+  return { model: name, mode, effort: level ? effortName(level, entry) : "", key };
 }
 
 /** A persona's first line, as a card shows it (a heading's # gone). */
