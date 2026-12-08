@@ -52,7 +52,7 @@ function Bare({ session, f }: { session: string; f: FileRef }) {
   const url = api.fileURL(session, f.ref, false, f.mtime);
   const name = f.name;
   if (f.kind === "image") return <Picture src={shownAs(session, f, url)} full={url} name={name} w={f.w} h={f.h} />;
-  if (f.kind === "video") return <video controls preload="metadata" src={url} style={{ aspectRatio: f.w && f.h ? `${f.w} / ${f.h}` : "16 / 9" }} className="block w-full max-w-120 rounded-lg bg-fill shadow-[0_0_0_0.5px_var(--edge)]" aria-label={name} />;
+  if (f.kind === "video") return <video controls preload="metadata" src={url} style={{ aspectRatio: f.w && f.h ? `${f.w} / ${f.h}` : "16 / 9" }} className="block w-full max-w-120 rounded-lg shadow-[0_0_0_0.5px_var(--edge)]" aria-label={name} />;
   if (f.kind === "audio") return <audio controls preload="metadata" src={url} className="w-full max-w-85" aria-label={name} />;
   return <FileCard name={name} detail={size(f.size)} href={api.fileURL(session, f.ref, true, f.mtime)} view={url} mime={f.mime} code={CODE.test(f.name)} />;
 }
@@ -100,14 +100,10 @@ export function Picture({ src, full, name, under, w, h }: { src: string; full: s
   const box = pictureBox(w, h);
   const style: CSSProperties | undefined = box ? { width: box.w, aspectRatio: `${box.w} / ${box.h}` } : undefined;
   const pos = box?.crop === "top" ? "object-top" : "object-center";
-  // Its grey ground only till it has come: under a picture that lets the page through (a
-  // translucent window's screenshot) it greyed it, darker than the picture opened (kumo, 2026-11-25).
-  const [ready, setReady] = useState(false);
-  const shown = useCallback(() => setReady(true), []);
   return (
     <Zoom full={full} name={name}>
-      <button type="button" aria-label={`${name} · ${t("msg.openImage")}`} style={box ? { width: box.w } : undefined} className={cn("g-press relative block max-w-full overflow-hidden rounded-lg shadow-[0_0_0_0.5px_var(--edge)]", !ready && !under && "bg-fill", !box && "w-fit")}>
-        <Shown src={src} under={under} alt={name} style={style} onReady={shown} className={cn("block max-w-full object-cover", pos, box ? "w-full" : "max-h-105 max-w-85 min-h-14 min-w-20 h-auto w-auto")} />
+      <button type="button" aria-label={`${name} · ${t("msg.openImage")}`} style={box ? { width: box.w } : undefined} className={cn("g-press relative block max-w-full overflow-hidden rounded-lg shadow-[0_0_0_0.5px_var(--edge)]", !box && "w-fit")}>
+        <Shown src={src} under={under} alt={name} style={style} className={cn("block max-w-full object-cover", pos, box ? "w-full" : "max-h-105 max-w-85 min-h-14 min-w-20 h-auto w-auto")} />
       </button>
     </Zoom>
   );

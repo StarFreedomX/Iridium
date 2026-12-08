@@ -131,7 +131,7 @@ export function EditBody({ editing, back, done }: { editing: Editing; back?: () 
         <>
           {/* As its card shows it: the banner its face's colours, the face on its lower edge; the
               face is the key that changes it. */}
-          <div className="relative mb-9 h-20 rounded-lg bg-fill-2">
+          <div className="relative mb-9 h-20 rounded-lg shadow-[0_0_0_1px_var(--edge)]">
             <span className="absolute inset-0 overflow-hidden rounded-lg">
               <FaceGlow>
                 <Face id={face} agent={kind} size={56} logo={30} channel={!agent} />
@@ -139,7 +139,7 @@ export function EditBody({ editing, back, done }: { editing: Editing; back?: () 
             </span>
             <Tip label={t("profile.avatarChange")}>
               <button type="button" aria-label={t("profile.avatarChange")} onClick={() => file.current?.click()} className="group g-press absolute -bottom-7 left-3.5 grid size-15.5 place-items-center rounded-full bg-paper">
-                <span className="relative grid size-14 place-items-center overflow-hidden rounded-full bg-fill">
+                <span className="relative grid size-14 place-items-center overflow-hidden rounded-full g-disc">
                   <Face id={face} agent={kind} size={56} logo={30} channel={!agent} />
                   <FaceChangeOver size={56} />
                 </span>
@@ -162,7 +162,7 @@ export function EditBody({ editing, back, done }: { editing: Editing; back?: () 
           <FacePick
             label={t("profile.avatar")}
             preview={
-              <span className="grid size-7 place-items-center overflow-hidden rounded-full bg-fill">
+              <span className="g-disc grid size-7 place-items-center overflow-hidden rounded-full">
                 <Face id={face} agent={kind} size={28} logo={16} channel={!agent} />
               </span>
             }
@@ -196,7 +196,7 @@ export function SelfEdit({ back }: { back?: () => void }) {
   );
 }
 
-const KEY = "g-press flex h-7 shrink-0 items-center gap-1.5 rounded-md bg-fill px-2.5 text-sm hover:g-picked disabled:opacity-50 pointer-coarse:h-9";
+const KEY = "g-press flex h-7 shrink-0 items-center gap-1.5 rounded-md px-2.5 text-sm hover:g-picked disabled:opacity-50 pointer-coarse:h-9";
 
 /** 存为角色 (docs/channels.md "角色"; kumo, 2026-12-06: a role is a card to start sessions from,
  *  no session is one's): the session's card, memory and what it runs copied onto a new role, or

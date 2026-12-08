@@ -19,7 +19,7 @@ import { dailyCron, triggerLine } from "./scripts";
 const POPUP = "g-unfold glass thick float rounded-lg p-1.5 text-ink outline-none";
 const ITEM = MENU_ITEM;
 const ROW = "flex min-h-7 items-center gap-1 text-sm leading-5";
-const INPUT = "no-ring h-7 min-w-0 flex-1 rounded-md bg-fill px-2 text-sm placeholder:text-ink-3";
+const INPUT = "no-ring h-7 min-w-0 flex-1 rounded-md g-field px-2 text-sm placeholder:text-ink-3";
 
 /** The section, in 编辑资料 (only one of the channel's people gets there). */
 export function OnSection({ channel, session }: { channel: string; session: string }) {

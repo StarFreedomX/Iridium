@@ -222,7 +222,7 @@ export default function FileBrowser({ machine: initialMachine, path: initialPath
         <div ref={list} tabIndex={-1} className={cn("min-w-0 flex-1 flex-col focus-visible:-outline-offset-6 @min-[620px]:flex @min-[620px]:w-72 @min-[620px]:flex-none @min-[620px]:border-r @min-[620px]:border-edge", file ? "hidden" : "flex")}>
           <FolderContents machine={machine} dir={dir} top={dir === root} folders={folders} selected={file?.name} onFolder={openFolder} onFile={openFile} copyActions={copyActions}>
             {showNaming && (
-              <form className={cn(folderRowClass, "bg-fill")} onSubmit={(e) => (e.preventDefault(), make())}>
+              <form className={cn(folderRowClass, "g-field")} onSubmit={(e) => (e.preventDefault(), make())}>
                 {making ? <LoaderCircle size={17} className="shrink-0 animate-spin text-ink-3" /> : <FolderPlus size={17} className="shrink-0 text-ink-2" />}
                 <input
                   autoFocus
@@ -299,7 +299,7 @@ function PathBar({ dir, machine, typed, onType, onVisit, inside }: {
   const editKey = useRef<HTMLButtonElement>(null);
   const returnToEdit = useRef(false);
   const editing = typed !== null;
-  const bar = "h-8 min-w-0 flex-1 rounded-md bg-fill pointer-coarse:h-10";
+  const bar = "g-field h-8 min-w-0 flex-1 rounded-md pointer-coarse:h-10";
 
   useLayoutEffect(() => {
     if (editing) return;
@@ -708,7 +708,7 @@ function FilePreview({ file, dir, machine, title }: {
       <div className="min-h-0 flex-1 overflow-auto overscroll-contain" key={url}>
         {image ? <ImagePreview url={url} name={file.name} /> : kind === "pdf" ? (
           <div className="grid h-full place-items-center">
-            <a href={url} target="_blank" rel="noreferrer" className="g-press inline-flex items-center gap-2 rounded-md bg-fill px-3 py-2 text-sm hover:g-picked">
+            <a href={url} target="_blank" rel="noreferrer" className="g-press inline-flex items-center gap-2 rounded-md px-3 py-2 text-sm hover:g-picked">
               <ExternalLink size={15} />{t("msg.openTab")}
             </a>
           </div>

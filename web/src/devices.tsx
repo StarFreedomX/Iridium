@@ -242,7 +242,7 @@ export function AuthenticatorFold({ login }: { login: Login }) {
           <div className="flex flex-col items-start gap-3 @sm:flex-row">
             {setup.qr && <img src={setup.qr} alt={t("auth.title")} width={132} height={132} className="shrink-0 rounded-md bg-white p-1.5 [image-rendering:pixelated]" />}
             <div className="flex w-full min-w-0 flex-col gap-2">
-              <div className="flex items-center gap-1.5 rounded-md bg-fill px-2.5 py-2">
+              <div className="flex items-center gap-1.5 shadow-[inset_1px_0_0_var(--edge)] px-2.5 py-2">
                 <code data-secret className="no-bar min-w-0 flex-1 overflow-x-auto font-mono text-xs leading-5 whitespace-nowrap text-ink select-all">
                   {setup.secret.replace(/(.{4})/g, "$1 ").trim()}
                 </code>
@@ -259,7 +259,7 @@ export function AuthenticatorFold({ login }: { login: Login }) {
                   autoComplete="one-time-code"
                   placeholder={t("auth.codePh")}
                   aria-label={t("auth.codePh")}
-                  className="no-ring h-9 w-32 min-w-0 rounded-md bg-fill px-2.5 text-center font-mono text-sm tracking-widest placeholder:font-sans placeholder:tracking-normal placeholder:text-ink-3"
+                  className="no-ring h-9 w-32 min-w-0 rounded-md g-field px-2.5 text-center font-mono text-sm tracking-widest placeholder:font-sans placeholder:tracking-normal placeholder:text-ink-3"
                 />
                 <MainKey type="submit" busy={busy} disabled={!/^\d{6}$/.test(code)}>
                   {t("auth.confirm")}

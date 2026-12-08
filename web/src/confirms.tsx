@@ -239,7 +239,7 @@ function SecretSetCard({ c }: { c: Need }) {
           name={`secret-${c.name}`}
           placeholder={t("secrets.valueOf", { name: c.name ?? "" })}
           aria-label={t("secrets.valueOf", { name: c.name ?? "" })}
-          className="h-9 w-full rounded-md bg-fill px-2.5 font-mono text-sm outline-none placeholder:font-sans placeholder:text-ink-3 focus:bg-fill-2 pointer-coarse:h-11"
+          className="h-9 w-full rounded-md g-field px-2.5 font-mono text-sm outline-none placeholder:font-sans placeholder:text-ink-3 pointer-coarse:h-11"
         />
       </form>
       {open && (

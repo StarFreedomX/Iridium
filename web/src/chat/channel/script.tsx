@@ -66,7 +66,7 @@ export function ScriptFace({ size }: { size: number }) {
     </span>
   );
 }
-export const IrTag = () => <span className="shrink-0 rounded-sm bg-fill-2 px-1 text-[length:calc(10px*var(--s))] leading-4 font-semibold text-ink-3">IR</span>;
+export const IrTag = () => <span className="g-tag shrink-0 rounded-sm px-1 text-[length:calc(10px*var(--s))] leading-4 font-semibold text-ink-3">IR</span>;
 
 /** A script's state in a word: 已停用, 出错 (its last run did not end well); else none. */
 export const scriptState = (x: Script) => (!x.enabled ? t("script.off") : x.last && x.last.code !== 0 ? t("script.failed") : "");
@@ -396,13 +396,13 @@ function Runs({ runs, lang }: { runs?: ScriptRun[]; lang: string }) {
   );
 }
 
-const INPUT = "no-ring w-full min-w-0 rounded-md bg-fill px-2.5 text-base placeholder:text-ink-3";
+const INPUT = "no-ring w-full min-w-0 rounded-md g-field px-2.5 text-base placeholder:text-ink-3";
 const LABEL = "flex flex-col gap-1.5 py-1.5 text-sm";
 
 /** A chip that is pressed in or out (an agent called, a sender, an event). */
 function Chip({ on, onClick, children }: { on: boolean; onClick: () => void; children: ReactNode }) {
   return (
-    <button type="button" aria-pressed={on} onClick={onClick} className={cn("g-press flex h-7 max-w-full min-w-0 items-center gap-1.5 rounded-full px-2.5 text-sm pointer-coarse:h-9", on ? "bg-ink text-on-ink" : "bg-fill text-ink-2 hover:g-picked")}>
+    <button type="button" aria-pressed={on} onClick={onClick} className={cn("g-press flex h-7 max-w-full min-w-0 items-center gap-1.5 rounded-full px-2.5 text-sm pointer-coarse:h-9", on ? "bg-ink text-on-ink" : "text-ink-2 hover:g-picked")}>
       {children}
     </button>
   );

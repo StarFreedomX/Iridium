@@ -41,7 +41,7 @@ function CodeBlock({ className, children }: ComponentProps<"code"> & ExtraProps)
     </pre>
   );
   return (
-    <div className="group/code relative my-1 rounded-md bg-fill">
+    <div className="group/code relative my-1 shadow-[inset_1px_0_0_var(--edge)]">
       <button
         type="button"
         aria-label={copied ? t("msg.copied") : t("msg.copy")}

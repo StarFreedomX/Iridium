@@ -62,7 +62,7 @@ export function Profile({ onPicture }: { onPicture: (url: string) => void }) {
     <div className="flex flex-col">
       {/* A band over it, the face blurred and spread across, as a member's card has (kumo,
           2026-11-27); the face on its lower edge, ringed in the panel's ground. */}
-      <div className="relative -mx-3 -mt-2.5 h-16 shrink-0 overflow-hidden bg-fill-2">
+      <div className="relative -mx-3 -mt-2.5 h-16 shrink-0 overflow-hidden border-b border-edge">
         <FaceGlow>{glow}</FaceGlow>
       </div>
       <input
@@ -99,7 +99,7 @@ export function Profile({ onPicture }: { onPicture: (url: string) => void }) {
               setEditing(false);
             }
           }}
-          className="no-ring h-8 min-w-0 flex-1 rounded-md bg-fill px-2 text-base font-semibold"
+          className="no-ring h-8 min-w-0 flex-1 rounded-md g-field px-2 text-base font-semibold"
         />
       ) : (
         <span className="min-w-0 flex-1">
@@ -145,7 +145,7 @@ function DeviceKey() {
         type="button"
         aria-label={`${t("me.device")} · ${t(`device.${device}`)}`}
         onClick={() => void set(next)}
-        className="g-press absolute -right-0.75 -bottom-0.75 grid size-5 place-items-center rounded-full bg-fill-2 text-ink-2 shadow-[0_0_0_1.5px_var(--paper)] before:absolute before:-inset-2 before:content-[''] hover:bg-ink hover:text-on-ink focus-visible:bg-ink focus-visible:text-on-ink"
+        className="g-press absolute -right-0.75 -bottom-0.75 grid size-5 place-items-center rounded-full bg-disc text-ink-2 shadow-[inset_0_0_0_0.5px_var(--disc-edge),0_0_0_1.5px_var(--paper)] before:absolute before:-inset-2 before:content-[''] hover:bg-ink hover:text-on-ink focus-visible:bg-ink focus-visible:text-on-ink"
       >
         <span key={device} className="g-pop grid place-items-center">
           {DEVICE_ICON[device](12)}
@@ -210,7 +210,7 @@ export function Crop({ src, onCancel, onDone, take }: { src: string; onCancel: (
   return (
     <div className="flex flex-col items-center gap-3 p-3">
       <div
-        className={cn("relative cursor-grab touch-none overflow-hidden bg-fill active:cursor-grabbing", "rounded-full")}
+        className={cn("relative cursor-grab touch-none overflow-hidden g-disc active:cursor-grabbing", "rounded-full")}
         style={{ width: W, height: H }}
         onPointerDown={(e) => {
           (e.target as HTMLElement).setPointerCapture(e.pointerId);
@@ -238,7 +238,7 @@ export function Crop({ src, onCancel, onDone, take }: { src: string; onCancel: (
         </Slider.Control>
       </Slider.Root>
       <div className="flex w-full justify-end gap-2">
-        <button type="button" onClick={onCancel} className="g-press h-8 rounded-md bg-fill px-3 text-sm">
+        <button type="button" onClick={onCancel} className="g-press h-8 rounded-md px-3 text-sm hover:g-picked">
           {t("me.cancel")}
         </button>
         <button type="button" onClick={done} className="g-press h-8 rounded-md bg-ink px-3 text-sm font-medium text-on-ink">

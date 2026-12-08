@@ -88,7 +88,7 @@ export function AgentFace({ channel, a, call, record, may, size = 28 }: { channe
           setMenuAt({ x: e.clientX, y: e.clientY });
         }}
         style={{ width: size, height: size }}
-        className="g-press grid shrink-0 place-items-center rounded-full bg-fill select-none hover:g-picked [-webkit-touch-callout:none]"
+        className="g-press grid shrink-0 place-items-center rounded-full g-disc select-none hover:g-picked [-webkit-touch-callout:none]"
       >
         {/* The lamp on the round face's own lower right edge, whatever is drawn in it (a logo is
             smaller than the face); compacting, face and lamp dance together (g-wine). */}
@@ -145,7 +145,7 @@ function CardOf({ channel, a, call, record, may, done, edit }: Parameters<typeof
   return (
     <ProfileCard
       face={
-        <span className="grid size-14 place-items-center rounded-full bg-fill">
+        <span className="g-disc grid size-14 place-items-center rounded-full">
           <Face id={a.session} agent={a.agent} size={56} logo={30} />
         </span>
       }

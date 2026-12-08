@@ -176,7 +176,7 @@ export function Joystick(props: JoystickProps) {
         {/* A stick, as a game's (kumo, 2026-12-03: no words on it): a round well, a knob in it
             pushed with the finger, springing back as let go; nothing else on it, no words, dot or
             arrow (kumo, 2026-12-03, said again). A tap on its upper or lower half still steps. */}
-        <span className="relative grid size-8 place-items-center rounded-full bg-fill shadow-[inset_0_0_0_0.5px_var(--edge)] pointer-coarse:size-10">
+        <span className="relative grid size-8 place-items-center rounded-full shadow-[inset_0_0_0_0.5px_var(--edge)] pointer-coarse:size-10">
           <span
             style={{ translate: `0 ${(dy / REACH) * 7}px` }}
             className={cn("size-4.5 rounded-full bg-ink shadow-[0_1px_3px_oklch(0_0_0/0.3)] pointer-coarse:size-5.5", !dy && "transition-[translate] duration-(--dur-2) ease-(--ease-spring)")}

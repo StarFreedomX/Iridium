@@ -80,7 +80,7 @@ export function AskPanel() {
           <button
             type="button"
             onClick={() => answer(req.items.map(() => false))}
-            className="g-press h-9 flex-1 rounded-lg bg-fill text-sm"
+            className="g-press h-9 flex-1 rounded-lg text-sm hover:g-picked"
           >
             拒绝
           </button>

@@ -47,7 +47,7 @@ export function ProfileCard({ face, name, sub, state, note, keys, more, after }:
   useAhead(aheads.length ? () => aheads.forEach((f) => f()) : undefined, [aheads.length]);
   return (
     <div className="flex flex-col">
-      <div className="relative h-19 shrink-0 overflow-hidden bg-fill-2">
+      <div className="relative h-19 shrink-0 overflow-hidden border-b border-edge">
         <FaceGlow>{face}</FaceGlow>
       </div>
       <div className="flex flex-col px-3.5 pb-3.5">

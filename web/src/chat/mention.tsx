@@ -161,7 +161,7 @@ export function SessionFace({ s, list, size }: { s: Session; list: Session[]; si
   const oneAgent = oneRow ? (list.find((x) => x.id === oneRow.session)?.agent ?? oneRow.agent ?? s.agent) : s.agent;
   const logo = group ? <FaceStack members={group} size={size} /> : oneRow ? <Face id={oneRow.session} agent={oneAgent} size={size} logo={Math.round(size * 0.86)} /> : <Logo agent={s.agent} size={Math.round(size * 0.86)} />;
   return (
-    <span className={cn("grid shrink-0 place-items-center rounded-full", !group && "bg-fill")} style={{ width: size, height: size }}>
+    <span className={cn("grid shrink-0 place-items-center rounded-full", !group && "g-disc")} style={{ width: size, height: size }}>
       <Face id={s.id} agent={oneAgent} size={size} none={logo} className="place-items-center" channel={!!s.channel} />
     </span>
   );
