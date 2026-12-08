@@ -216,9 +216,6 @@ export function splash(cv: HTMLCanvasElement, still: boolean, fine = false, apar
   // (so before anything is painted too: no code shown about nothing as the page loads; kumo,
   // 2026-11-26: grey code each time the page was loaded)
   let rainbow = true;
-  // Whether the ring is to be there: as soon as a figure is asked for, not as its pictures have
-  // come (kumo, 2026-11-26: the ring stood on while a face loaded, then was gone at once).
-  let ringAsk = false;
   let fig: Fig | null = null, photo = false, drawnKey = "", asked = 0;
   let t0 = -1e9, flowTo = 0, last = 0, raf = 0, first = true, dead = false;
 
@@ -434,117 +431,13 @@ export function splash(cv: HTMLCanvasElement, still: boolean, fine = false, apar
   };
 
 
-  // The figure (kumo, 2026-11-26): where no agent is to be drawn, a band of the code's own
-  // characters in the pane's middle: the track of something going round a ball, as Iridium's
-  // satellites go round theirs (named for the element's 77 electrons): only the part of it lately
-  // gone over is drawn, thick at its head and thin to its tail, the rest empty. Its place on the
-  // ball: up and down by an angle that goes on evenly, round the ball by `turn` times as much.
-  // With turn 1 the track is a figure of eight (Viviani's curve), gone over again and again; turn
-  // drifts away from 1 of itself now and then, and the track no longer closes: each round falls
-  // beside the last, and it draws stars of five and seven points; drifting back, the eight again.
-  // One line, one rule, nothing staged. The ball turns to the left and the right; the rainbow
-  // flows along the band; the code flows through it. Laid down each frame as points of the band
-  // (RN along it, a few across), each on the cell it falls in, the nearest kept; no cell asked
-  // anything. A star over a part of it (draw) stirs that part (stir): another run of colours
-  // there, wider, going out along the band both ways and dying away.
-  const RN = 640;
-  const PX = new Float32Array(RN + 1), PY = new Float32Array(RN + 1), PZ = new Float32Array(RN + 1);
-  // Where its head is: the angle up and down, and round the ball.
-  let headU = 0, headL = 0;
-  // Its flare (Iridium's satellites were known for theirs: sunlight off a panel, a point brighter
-  // than any star for a second): when the last one was, when the next is due; and how far each
-  // cell is that light, not the rainbow, for it and for the satellite itself at the head.
-  let flareAt = -1e9, flareNext = 0, rw = new Float32Array(0);
-  let ra = new Float32Array(0), rh = new Float32Array(0), rz = new Float32Array(0), ru = new Int16Array(0), rowRing = new Uint8Array(0), ringCells = new Int32Array(0), nRing = 0;
-  let stir = new Float32Array(RN), stir2 = new Float32Array(RN);
-  let ringK = 0, ringAt = 0;
-  const ringLay = (now: number) => {
-    for (let j = 0; j < nRing; j++) (ra[ringCells[j]!] = 0), (rw[ringCells[j]!] = 0);
-    nRing = 0;
-    rowRing.fill(0);
-    const dt = Math.min(50, now - ringAt);
-    ringAt = now;
-    if (ringK < 0.01 || !rows) return;
-    const ringIn = ringK * ringK * (3 - 2 * ringK);
-    // What is stirred goes on to its neighbours, less each time, and dies away.
-    const dec = Math.exp(-dt / 700);
-    for (let j = 0; j < RN; j++) stir2[j] = Math.max(stir[j]!, (stir[(j + 1) % RN]! + stir[(j + RN - 1) % RN]!) * 0.49) * dec;
-    [stir, stir2] = [stir2, stir];
-    const top = footT >= 0 ? footT : H, t = still ? 5000 : now;
-    const R = Math.min(W * 0.34, top * 0.3, 220), wv = Math.max(7, R * 0.085), xc = W / 2, yc = cy >= 0 ? cy : top * 0.5;
-    // How many times round for once up and down: 1 most of the time, away from it (as far as 7/4,
-    // sevenfold) for a while now and then, there and back smoothly.
-    const far = Math.max(0, Math.sin(t / 8300) * Math.sin(t / 19700 + 1.3)) ** 2, turn = 1 + 0.75 * far;
-    const du = still ? 0 : (dt / 1000) * 0.6;
-    headU += du;
-    headL += du * turn;
-    // At rest (turn 1) the eight is brought round to face the eye again, slowly: its crossing in
-    // front, or behind.
-    if (far < 0.02) {
-      const d = headL - headU, to = Math.round(d / Math.PI) * Math.PI;
-      headL += (to - d) * (1 - Math.exp(-dt / 1500));
-    }
-    // The part drawn: so far back from its head, a little short of the whole eight.
-    const span = 6.2832 * 0.84;
-    for (let j = 0; j <= RN; j++) {
-      const sb = (j / RN) * span, u = headU - sb, l = headL - sb * turn, cu = Math.cos(u);
-      (PX[j] = Math.sin(u)), (PY[j] = cu * Math.sin(l)), (PZ[j] = cu * Math.cos(l));
-    }
-    // The ball turns about its upright, to the left and back to the right, nods a little, and lies
-    // aslant in the pane.
-    const a1 = 0.9 * Math.sin(t / 2600), a2 = 0.3 + 0.12 * Math.sin(t / 3700), a3 = 0.46;
-    const c1 = Math.cos(a1), s1 = Math.sin(a1), c2 = Math.cos(a2), s2 = Math.sin(a2), c3 = Math.cos(a3), s3 = Math.sin(a3);
-    const flow = t * 0.09;
-    if (!flareNext) flareNext = now + 6000;
-    if (!still && now > flareNext) (flareAt = now), (flareNext = now + 9000 + Math.random() * 12000);
-    // Up at once, gone in a second.
-    const fl = now - flareAt < 90 ? (now - flareAt) / 90 : Math.exp(-(now - flareAt - 90) / 380);
-    for (let iu = 0; iu < RN; iu++) {
-      const q = iu / RN, e = stir[iu]!;
-      // The satellite itself at the very head; the flare on it and a little way back.
-      const white = Math.max(q < 0.012 ? 1 : 0, fl > 0.02 && q < 0.14 ? fl * (1 - q / 0.14) : 0);
-      // Thick just behind its head, thinner all the way to its tail.
-      const wide = wv * (q < 0.03 ? 0.3 + (q / 0.03) * 0.7 : Math.pow(1 - q, 0.6) * 0.92 + 0.08) * (1 + 0.6 * e) * (1 + 0.8 * white);
-      const hue0 = q * 620 - flow + e * 150, mx = PX[iu]!, my = PY[iu]!, mz = PZ[iu]!;
-      // Across it: along the ball, square to its way.
-      const tx = PX[iu + 1]! - mx, ty = PY[iu + 1]! - my, tz = PZ[iu + 1]! - mz;
-      let ax = ty * mz - tz * my, ay = tz * mx - tx * mz, az = tx * my - ty * mx;
-      const al = Math.hypot(ax, ay, az) || 1;
-      (ax /= al), (ay /= al), (az /= al);
-      const RM = Math.max(2, Math.ceil((wide * 2.6) / cw) + 1), lum = 1 - 0.35 * q;
-      for (let iv = 0; iv < RM; iv++) {
-        const vn = (iv / (RM - 1)) * 2 - 1, v = vn * wide;
-        const x = mx * R + ax * v, y = my * R + ay * v, z = mz * R + az * v;
-        const x1 = x * c1 + z * s1, z1 = z * c1 - x * s1;
-        const y2 = y * c2 - z1 * s2, z2 = y * s2 + z1 * c2;
-        const k = 1 + z2 / (R * 3);
-        const row = ((yc + (x1 * s3 + y2 * c3) * k) / ROW) | 0;
-        if (row < 0 || row >= rows) continue;
-        const col = Math.round((xc + (x1 * c3 - y2 * s3) * k) / cw - 0.5 + off[row]! - Math.floor(off[row]!));
-        if (col < 0 || col >= cols) continue;
-        const i = row * cols + col;
-        if (ra[i]! > 0 && rz[i]! >= z2) continue;
-        if (ra[i] === 0) ringCells[nRing++] = i;
-        rowRing[row] = 1;
-        rz[i] = z2;
-        ru[i] = iu;
-        // In front, strong; behind, faint.
-        // Coming and going, all of it by as much: not its strongest cells full till the last.
-        ra[i] = Math.min(1, (0.62 + 0.38 * (z2 / R)) * lum + e * 0.4 + white) * ringIn;
-        rw[i] = white;
-        rh[i] = hue0 + vn * 30;
-      }
-    }
-  };
-
   // The little game (slice.ts; kumo, 2026-11-26): its faces are cells in colours of their own,
   // laid over the code each frame (sp, 0xAABBGGRR a cell; 0: none) and put back to none the next.
   let sp = new Uint32Array(0), spCells = new Int32Array(0), nSp = 0;
   // The page told as the game begins and is over: its bars go for it and come back (splash.tsx).
   let told: ((on: boolean) => void) | null = null, playing = false, done: (() => void) | null = null;
-  // ended: told as the count comes (the ⋯ menu's Game); played: begun by play(), its ring of the
-  // pane's middle not to come back after (kumo, 2026-11-26: over a chat, no band going round).
-  let ended: (() => void) | null = null, played = false;
+  // ended: told as the count comes (the ⋯ menu's Game).
+  let ended: (() => void) | null = null;
   const tell = (on: boolean) => void (on !== playing && ((playing = on), told?.(on)));
   const sl = slicer({
     W: () => W,
@@ -653,7 +546,6 @@ export function splash(cv: HTMLCanvasElement, still: boolean, fine = false, apar
     for (let j = 0; j < nSp; j++) sp[spCells[j]!] = 0;
     nSp = 0;
     let heavy = 0;
-    ringLay(now);
     for (const q of shapes(now)) (q.ring ? ringOf : starOf)(q, now);
     const rs = rocketNow(now);
     if (rs) rocketOf(rs, now);
@@ -663,8 +555,7 @@ export function splash(cv: HTMLCanvasElement, still: boolean, fine = false, apar
     for (let r = 0; r < rows; r++) {
       const o = Math.floor(off[r]!), f = off[r]! - o, row = text[r]!, y = r * ROW + 0.5, ym = y + ROW / 2;
       const env = seen(ym);
-      const rr = rowRing[r] === 1;
-      const lr = rowLit[r] === 1 || rr;
+      const lr = rowLit[r] === 1;
       if (!lr && (env < 0.01 && fr[r]! < 0.01)) continue;
       if (!lr && rim && Math.abs(ym - py) > rim) continue;
       const k0 = rim && !lr ? Math.max(0, Math.floor((px - rim) / cw)) : 0;
@@ -682,24 +573,7 @@ export function splash(cv: HTMLCanvasElement, still: boolean, fine = false, apar
         let cr = cur.r[i]!, cg = cur.g[i]!, cb = cur.b[i]!;
         // A star, ring or the rocket over this cell: the cell's own character in its colour.
         let lv = lr ? lit[i]! : 0;
-        const rv = rr ? ra[i]! : 0;
         let ca = clamp(cur.a[i]!) * (env + (1 - env) * (fm[i] ?? 0)) * dim;
-        if (rv > 0) {
-          // The ring's cell: in the ring's colour; a star over it stirs the ring there, and is not
-          // drawn over it.
-          if (lv > 0.3 && ru[i]! >= 0) stir[ru[i]!] = 1;
-          lv = 0;
-          const h3 = hueAt3(rh[i]!), wq = rw[i]!;
-          // (white on a dark page; on a light one the sun's own gold: black there was ugly, kumo 2026-11-26)
-          const g0 = dark ? 255 : 255, g1 = dark ? 255 : 160, g2 = dark ? 255 : 0;
-          const qr = HUES[h3]! + (g0 - HUES[h3]!) * wq, qg = HUES[h3 + 1]! + (g1 - HUES[h3 + 1]!) * wq, qb = HUES[h3 + 2]! + (g2 - HUES[h3 + 2]!) * wq;
-          // Over what is there (a face coming or going), by its own strength: the cell's own
-          // opacity was its before, and the ring stood full on a face till it was gone, and came
-          // full at once (kumo, 2026-11-26).
-          const a = rv + ca * (1 - rv), u = rv / (a || 1);
-          (cr = cr + (qr - cr) * u), (cg = cg + (qg - cg) * u), (cb = cb + (qb - cb) * u);
-          ca = a;
-        }
         // One of the game's faces over this cell: its colour, and nothing else's.
         const sv = lr ? sp[i]! : 0;
         if (sv) (cr = sv & 255), (cg = (sv >> 8) & 255), (cb = (sv >> 16) & 255), (lv = lv > 0 && litHue[i] === GLINT ? lv : 0);
@@ -921,12 +795,8 @@ export function splash(cv: HTMLCanvasElement, still: boolean, fine = false, apar
       }
     }
     wasTurning = turning;
-    // The ring there where Iridium's letters would be (no agent to draw), coming and going.
-    const ringOn = ringAsk && !played && !leaving && !left && (!sl.on() || sl.going()) ? 1 : 0;
-    ringK += (ringOn - ringK) * (1 - Math.exp(-dt / (sl.on() ? 0.9 : 0.4)));
-    if (Math.abs(ringOn - ringK) < 0.005) ringK = ringOn;
     draw();
-    calm = ringK < 0.01 && !sl.on() && !burst && !turning && !gliding && !pops.length && !lensOn && !rk && !held && Math.abs(vel - want) < 0.02;
+    calm = !sl.on() && !burst && !turning && !gliding && !pops.length && !lensOn && !rk && !held && Math.abs(vel - want) < 0.02;
     if (flow > 0 || want || turning || gliding || pops.length || rk || held || sl.on()) kick();
   };
   const kick = () => {
@@ -957,12 +827,10 @@ export function splash(cv: HTMLCanvasElement, still: boolean, fine = false, apar
 
   const show = (f: Fig | null, snap: boolean) => {
     const n = ++asked;
-    ringAsk = !f?.src && !f?.alt && !(f?.agent && ["claude", "codex", "pi", "dsh", "agy"].includes(f.agent));
     kick();
     void load(f).then(({ face, img }) => {
       if (n !== asked || dead || leaving || left) return;
       photo = paint(f, face, img);
-      ringAsk = rainbow;
       drawnKey = f?.key ?? "";
       turn(snap);
     });
@@ -1013,14 +881,6 @@ export function splash(cv: HTMLCanvasElement, still: boolean, fine = false, apar
     sp = new Uint32Array(n);
     spCells = new Int32Array(n);
     nSp = 0;
-    ra = new Float32Array(n);
-    rw = new Float32Array(n);
-    rh = new Float32Array(n);
-    rz = new Float32Array(n);
-    ru = new Int16Array(n);
-    ringCells = new Int32Array(n);
-    nRing = 0;
-    rowRing = new Uint8Array(rows);
     busy = new Uint8Array(n);
     off = new Float32Array(rows);
     speed = new Float32Array(rows);
@@ -1184,7 +1044,6 @@ export function splash(cv: HTMLCanvasElement, still: boolean, fine = false, apar
       if (still || !W || !rainbow || leaving || left) return false;
       done = then;
       ended = end ?? null;
-      played = true;
       sl.start();
       tell(true);
       kick();
