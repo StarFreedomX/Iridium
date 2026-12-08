@@ -160,6 +160,8 @@ type MemberCard struct {
 // Profile's; no intro: what it does each of its sessions writes, otae, 2026-11-23). ModelName: the
 // model as shown. Effort: the thinking effort its sessions start at unless the start picks one
 // ("": the agent's own; kumo, 2026-12-08: a role is a quick preset, its effort with it). No mode.
+// Attach: the key its sessions start with pressed, as NewSession.Attach (one button's id of the
+// agent's AgentChoices.attached: Claude's "claude.ultracode", a dsh plugin's; "": none).
 // Color: its card's colour, "#rrggbb" ("": its face's, kumo, 2026-12-08). Used: when the caller
 // last started a session as it (ms; its own, kumo, 2026-12-07), 0 never.
 type Role struct {
@@ -170,6 +172,7 @@ type Role struct {
 	ModelName string `json:"modelName,omitempty"`
 	Effort    string `json:"effort,omitempty"`
 	Preset    string `json:"preset,omitempty"`
+	Attach    string `json:"attach,omitempty"`
 	Color     string `json:"color,omitempty"`
 	Persona   string `json:"persona,omitempty"`
 	Avatar    string `json:"avatar,omitempty"`
@@ -192,7 +195,7 @@ type HostPersona struct {
 	From        string `json:"from,omitempty"`
 }
 
-// NewRole keeps a role (存为角色): from Session (its agent, model, effort, preset, card and memory as they
+// NewRole keeps a role (存为角色): from Session (its agent, model, effort, preset, start key, card and memory as they
 // are now: copies; the session is none of the role's), else from the fields given (Name and
 // Agent at least). Over: the role (its ID or name) the session is kept as in place of what it
 // was (its name kept unless Name is given); "" a new one.
@@ -208,6 +211,7 @@ type RolePatch struct {
 	Model   *string  `json:"model,omitempty"`
 	Effort  *string  `json:"effort,omitempty"`
 	Preset  *string  `json:"preset,omitempty"`
+	Attach  *string  `json:"attach,omitempty"`
 	Color   *string  `json:"color,omitempty"`
 	Persona *string  `json:"persona,omitempty"`
 	Avatar  *string  `json:"avatar,omitempty"`

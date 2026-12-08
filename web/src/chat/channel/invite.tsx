@@ -210,7 +210,9 @@ function RoleRow({ role, at, i, off, busy, add, wake, setWake }: { role: Role; a
   const pages = usePages();
   const held = useHeld();
   const asked = useQuery(choicesQ(role.agent, at)).data;
-  const effort = draftEffort(asked, role.model ?? "", pickedEffort(asked, role.model ?? ""));
+  // Its own effort (kumo, 2026-12-08), else as the + panel's: the level last picked for its model
+  // (as the empty channel's hand starts it). Its mode and key: the role's, filled in by the server.
+  const effort = draftEffort(asked, role.model ?? "", role.effort || pickedEffort(asked, role.model ?? ""));
   const shown = effort ? picked(role, { effort }) : role;
   const addRole = () => add(effort);
   const style = { "--i": i } as CSSProperties;

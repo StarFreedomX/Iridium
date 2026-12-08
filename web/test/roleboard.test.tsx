@@ -4,9 +4,9 @@
 import { QueryClientProvider } from "@tanstack/react-query";
 import { act, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
-import { afterEach, beforeEach, expect, test } from "vitest";
-import { queryClient } from "../src/api/client";
-import type { AgentInfo, Role } from "../src/api/types.gen";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { api, queryClient } from "../src/api/client";
+import type { AgentChoices, AgentInfo, Role } from "../src/api/types.gen";
 import { setLang, t } from "../src/i18n";
 import { freeName, RoleBoard } from "../src/roleboard";
 import { picked } from "../src/roles";
@@ -48,6 +48,7 @@ beforeEach(() => {
   showRole("");
 });
 afterEach(() => {
+  vi.restoreAllMocks();
   for (const r of roots.splice(0)) act(() => r.unmount());
   document.body.innerHTML = "";
   closeRoles();
@@ -112,4 +113,88 @@ test("a start as a role: its own effort, unless another is picked or another mod
   expect(picked(r).effort).toBe("low");
   expect(picked(r, { effort: "high" }).effort).toBe("high");
   expect(picked(r, { model: "opus" }).effort).toBeUndefined();
+});
+
+// The start picker's parts (chat/channel/pick.tsx useDraft), each on the role's page: the model
+// menu, the effort slider with the key it starts with at its right (UltraCode), dsh's modes; each
+// only where the agent or its model has it.
+const claudeChoices: AgentChoices = {
+  models: [
+    { value: "opus", name: "Opus", default: true, efforts: ["low", "medium", "high"] },
+    { value: "haiku", name: "Haiku", noEffort: true },
+  ],
+  efforts: ["low", "medium", "high"],
+  attached: [{ place: "effort", from: "ir", content: { "": '<button id="claude.ultracode" type="action">UltraCode</button>' } }],
+};
+const dshChoices: AgentChoices = {
+  models: [{ value: "flash", name: "Flash", default: true }],
+  efforts: [],
+  presets: { presets: [{ id: "standard" }, { id: "ptc" }], default: "standard" },
+};
+function choices() {
+  queryClient.setQueryData(["agent-choices", "claude", ""], claudeChoices);
+  queryClient.setQueryData(["agent-choices", "dsh", ""], dshChoices);
+  vi.spyOn(api, "agentChoices").mockImplementation(async (a) => (a === "dsh" ? dshChoices : claudeChoices) as never);
+}
+const press = (el: Element) => act(() => el.dispatchEvent(new MouseEvent("click", { bubbles: true })));
+const shown = (el: Element | null) => !!el && !el.closest("[inert]");
+
+test("a role's page: the start picker's parts, its key pressed saved as the role's", async () => {
+  choices();
+  const patched = vi.spyOn(api, "patchRole").mockImplementation(async (id, p) => ({ ...roles[0]!, ...p, id }) as Role);
+  const host = draw(<RoleBoard />);
+  act(() => showRole("r1"));
+  expect(host.querySelector(`button[aria-label="${t("composer.model")}"]`)!.textContent).toContain("Opus");
+  expect(shown(host.querySelector(".effort-slider"))).toBe(true);
+  const key = host.querySelector<HTMLButtonElement>('button[aria-label="UltraCode"]')!;
+  expect(key.getAttribute("aria-pressed")).toBe("false");
+  // No modes: not dsh.
+  expect(host.textContent).not.toContain(t("composer.preset"));
+  await act(async () => key.click());
+  expect(patched).toHaveBeenCalledWith("r1", { attach: "claude.ultracode" });
+});
+
+test("a role with its key on: pressed, and its mark on its card", () => {
+  choices();
+  queryClient.setQueryData(["roles", 0], [{ ...roles[0]!, attach: "claude.ultracode", effort: "high" }, ...roles.slice(1)]);
+  const host = draw(<RoleBoard />);
+  expect(host.querySelector("section button [title=UltraCode]")).not.toBeNull();
+  act(() => showRole("r1"));
+  expect(host.querySelector('button[aria-label="UltraCode"]')!.getAttribute("aria-pressed")).toBe("true");
+});
+
+test("a model with no levels: no slider, the key alone", () => {
+  choices();
+  queryClient.setQueryData(["roles", 0], [{ ...roles[0]!, model: "haiku" }]);
+  const host = draw(<RoleBoard />);
+  act(() => showRole("r1"));
+  expect(host.querySelector(".effort-slider")).toBeNull();
+  expect(shown(host.querySelector('button[aria-label="UltraCode"]'))).toBe(true);
+});
+
+test("a dsh role: its modes, the default saved as none; no slider, no key", async () => {
+  choices();
+  queryClient.setQueryData(["roles", 0], [{ id: "d1", name: "Fish", agent: "dsh", preset: "ptc" }]);
+  queryClient.setQueryData(["agents"], [{ agent: "dsh", name: "DeepSeek" }]);
+  const patched = vi.spyOn(api, "patchRole").mockImplementation(async (id, p) => ({ id, name: "Fish", agent: "dsh", ...p }) as Role);
+  const host = draw(<RoleBoard />);
+  act(() => showRole("d1"));
+  expect(host.querySelector(".effort-slider")).toBeNull();
+  expect(host.querySelector('button[aria-label="UltraCode"]')).toBeNull();
+  const modes = [...host.querySelectorAll<HTMLButtonElement>("button[aria-pressed]")].filter((b) => /标准|PTC|standard|ptc/i.test(b.textContent ?? ""));
+  expect(modes).toHaveLength(2);
+  expect(modes[1]!.getAttribute("aria-pressed")).toBe("true");
+  await act(async () => modes[0]!.click());
+  expect(patched).toHaveBeenCalledWith("d1", { preset: "" });
+});
+
+test("a new role: what its parts pick is what it is made with", async () => {
+  choices();
+  const made = vi.spyOn(api, "newRole").mockImplementation(async (r) => ({ ...r, id: "n1" }) as Role);
+  const host = draw(<RoleBoard />);
+  act(() => showRole("new:claude"));
+  press(host.querySelector('button[aria-label="UltraCode"]')!);
+  const create = [...host.querySelectorAll("button")].find((b) => b.textContent === t("role.create"))!;
+  await act(async () => create.click());
+  expect(made).toHaveBeenCalledWith(expect.objectContaining({ agent: "claude", attach: "claude.ultracode" }));
 });

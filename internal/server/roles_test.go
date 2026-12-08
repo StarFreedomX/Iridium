@@ -43,3 +43,43 @@ func TestRoleEffort(t *testing.T) {
 		}
 	}
 }
+
+// A role keeps the key its sessions start with pressed (kumo, 2026-12-08: UltraCode): one of its
+// agent's start keys or none, another refused; a start as it gets it as the + panel's start does
+// (create's startPick: Claude's ultracode setting on), unless the start picks one of its own; 存为角色
+// copies it back from the session.
+func TestRoleAttach(t *testing.T) {
+	t.Parallel()
+	l := start(t)
+	var role api.Role
+	l.want(400, "web", "POST", "/v1/internal/roles", api.NewRole{Role: api.Role{Name: "Ultra", Agent: api.AgentClaude, Attach: "omd.ultra"}}, nil)
+	l.want(200, "web", "POST", "/v1/internal/roles", api.NewRole{Role: api.Role{Name: "Ultra", Agent: api.AgentClaude, Attach: "claude.ultracode"}}, &role)
+	if role.Attach != "claude.ultracode" {
+		t.Fatalf("made: %+v", role)
+	}
+	bad, none := "nope", ""
+	l.want(400, "web", "PATCH", "/v1/internal/roles/"+role.ID, api.RolePatch{Attach: &bad}, nil)
+	req := api.NewSession{Role: role.ID}
+	if _, err := l.s.asRole(&req); err != nil || req.Attach != "claude.ultracode" {
+		t.Fatalf("as the role: %+v %v", req, err)
+	}
+	id := l.agentOf(l.create(200, "web", api.NewSession{Role: role.ID, Cwd: l.work, Text: "hello"}))
+	if st, err := l.s.st.Settings(id); err != nil || st.Ultracode == nil || !*st.Ultracode {
+		t.Errorf("a session of the role: %+v %v", st, err)
+	}
+	// Kept from that session: its key with it.
+	var kept api.Role
+	l.want(200, "web", "POST", "/v1/internal/roles", api.NewRole{Session: id, Role: api.Role{Name: "Kept"}}, &kept)
+	if kept.Attach != "claude.ultracode" {
+		t.Errorf("kept from a session: %+v", kept)
+	}
+	var let api.Role
+	l.want(200, "web", "PATCH", "/v1/internal/roles/"+role.ID, api.RolePatch{Attach: &none}, &let)
+	if let.Attach != "" || let.ID != role.ID {
+		t.Fatalf("let go: %+v", let)
+	}
+	other := l.agentOf(l.create(200, "web", api.NewSession{Role: role.ID, Cwd: l.work, Text: "hello"}))
+	if st, _ := l.s.st.Settings(other); st.Ultracode != nil {
+		t.Errorf("a session of the role with none: %+v", st)
+	}
+}

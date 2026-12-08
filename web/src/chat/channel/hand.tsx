@@ -32,6 +32,7 @@ import { errText, toast } from "../../toast";
 import { useList } from "../../store";
 import { agentName, AGENTS, cn, fine, Logo, PHONE, useMedia } from "../../ui";
 import { choicesQ, draftDefault, draftEffort, HERE, knownModel, pickedEffort } from "../choices";
+import { CardRunsLine, pickedKey, presetName } from "../meters";
 import { pressAdd } from "./adding";
 import { wakeOn } from "./invite";
 import { joining } from "./joining";
@@ -299,6 +300,7 @@ const MOVE = "transition-[transform,box-shadow,color] duration-(--dur-3) ease-(-
  *  animation, no gradient once there), raised a little, ticked; the rest as it was (kumo,
  *  2026-12-07). */
 function CardKey({ c, hue, on, style, phone, near, press }: { c: Card; hue: number; on: boolean; style: CSSProperties; phone: boolean; near: () => void; press: (as: Card, pointer: boolean) => void }) {
+  const lang = useLang();
   const models = useQuery(choicesQ(c.agent, HERE)).data;
   // What runs it, a line each: the agent, its model, its effort; no "·" between (kumo,
   // 2026-12-07). A model not known (pi's "unknown/unknown"): none said.
@@ -309,6 +311,10 @@ function CardKey({ c, hue, on, style, phone, near, press }: { c: Card; hue: numb
   // last picked for its model; none, the agent's own, not said.
   const effort = draftEffort(models, value, c.role?.effort || pickedEffort(models, value));
   const entry = value ? models?.models.find((m) => m.value === value || m.resolved === value) : def;
+  // A role's dsh mode and the key it starts with (UltraCode), beside its model and its effort.
+  const preset = c.role?.preset ?? "";
+  const mode = preset ? presetName(preset, models?.presets?.presets.find((p) => p.id === preset)) : "";
+  const key = pickedKey(models?.attached, lang, c.role?.attach ?? "", preset || models?.presets?.default || "");
   const intro = c.role?.persona?.split("\n").find((l) => l.trim())?.replace(/^#+\s*/, "") ?? "";
   // Its own colour (Role.color), else its hue's. Mixed in sRGB: in OKLCH the paper's hue (0)
   // would pull the wash toward red.
@@ -347,8 +353,8 @@ function CardKey({ c, hue, on, style, phone, near, press }: { c: Card; hue: numb
         <Logo agent={c.agent} size={11} className="shrink-0" />
         <span className="truncate">{agentName(c.agent)}</span>
       </small>
-      <small className="relative block min-h-4 truncate text-[11.5px] leading-4 text-ink-3">{model && knownModel(model) ? model : ""}</small>
-      <small className="relative block min-h-4 truncate text-[11.5px] leading-4 text-ink-3">{effort ? `${t("composer.effort")} ${effortName(effort, entry)}` : ""}</small>
+      <CardRunsLine text={model && knownModel(model) ? model : ""} more={mode} className="min-h-4 text-[11.5px] leading-4 text-ink-3" />
+      <CardRunsLine text={effort ? `${t("composer.effort")} ${effortName(effort, entry)}` : ""} mark={key} className="min-h-4 text-[11.5px] leading-4 text-ink-3" />
       <small className="relative mt-1 block min-h-4 truncate text-[11px] leading-4 text-ink-4">{intro}</small>
     </button>
   );

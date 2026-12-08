@@ -377,8 +377,11 @@ func TestMoveAgentProfile(t *testing.T) {
 	}
 	// Kept as a role: a copy of what it remembered goes onto the card, and a copy of the card's
 	// into a session started from it; each its own from then on.
-	if err := s.PutRole(Role{ID: "r1", Name: "fish", Agent: "dsh"}); err != nil {
+	if err := s.PutRole(Role{ID: "r1", Name: "fish", Agent: "dsh", Model: "flash", Effort: "high", Preset: "ptc", Attach: "omd.ultra.workflow"}); err != nil {
 		t.Fatal(err)
+	}
+	if rs, _ := s.Roles(); len(rs) != 1 || rs[0].Model != "flash" || rs[0].Effort != "high" || rs[0].Preset != "ptc" || rs[0].Attach != "omd.ultra.workflow" {
+		t.Errorf("the role as kept: %+v", rs)
 	}
 	if err := s.PutRole(Role{ID: "r2", Name: "Fish", Agent: "dsh"}); err != ErrRoleName {
 		t.Errorf("two roles of one name: %v", err)

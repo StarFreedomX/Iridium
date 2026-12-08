@@ -583,6 +583,10 @@ var schema = []string{
 	// otherwise, '' the agent's own; and its card's colour ("#rrggbb"; '' its face's).
 	`ALTER TABLE roles ADD COLUMN effort TEXT NOT NULL DEFAULT '';
 	ALTER TABLE roles ADD COLUMN color TEXT NOT NULL DEFAULT '';`,
+	// 79: a role keeps the key its sessions start with pressed (kumo, 2026-12-08: Claude's
+	// UltraCode, a dsh plugin's): one button's id of the agent's start keys
+	// (api.NewSession.Attach), '' none.
+	`ALTER TABLE roles ADD COLUMN attach TEXT NOT NULL DEFAULT '';`,
 }
 
 // idleConns is how many connections to the database are kept open while unused.

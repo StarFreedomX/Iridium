@@ -17,8 +17,9 @@ import (
 	"github.com/kumoSleeping/iridium/internal/store"
 )
 
-// Roles (docs/channels.md "角色"): an agent, a model and a card kept to start sessions from; no
-// effort and no mode, which are the task's (otae, 2026-11-21). A role is only that shortcut
+// Roles (docs/channels.md "角色"): an agent, a model, an effort, dsh's preset, a start key
+// (UltraCode) and a card kept to start sessions from (kumo, 2026-12-08: a quick preset for starting
+// an agent); no mode, which is the task's (otae, 2026-11-21). A role is only that shortcut
 // (kumo, 2026-12-06): a session started from one takes copies of its card and its memory, and is
 // none of the role's from then on (no name from it either: it chooses its own); 存为角色 copies
 // a session's onto a new card or one chosen.
@@ -39,7 +40,7 @@ func (s *Server) roleRoutes(mux *http.ServeMux) {
 // roleOut is role r as the API gives it.
 func (s *Server) roleOut(r store.Role) api.Role {
 	key := store.RoleProfileKey(r.ID)
-	out := api.Role{ID: r.ID, Name: r.Name, Agent: api.Agent(r.Agent), Model: r.Model, Effort: r.Effort, Preset: r.Preset, Color: r.Color}
+	out := api.Role{ID: r.ID, Name: r.Name, Agent: api.Agent(r.Agent), Model: r.Model, Effort: r.Effort, Preset: r.Preset, Attach: r.Attach, Color: r.Color}
 	out.Persona = s.st.Profile(key).Persona
 	info, _ := agents.Get(out.Agent)
 	out.ModelName = cmp.Or(info.Name, r.Agent)
@@ -123,7 +124,8 @@ func (s *Server) roleFault(w http.ResponseWriter, err error) {
 	s.error(w, err)
 }
 
-// roleFrom fills r with what session id runs as now: its agent, model, effort and preset.
+// roleFrom fills r with what session id runs as now: its agent, model, effort, preset and the key
+// it started with pressed (UltraCode while on).
 func (s *Server) roleFrom(r *store.Role, id string) error {
 	st, err := s.ss.State(id)
 	if err != nil {
@@ -140,6 +142,7 @@ func (s *Server) roleFrom(r *store.Role, id string) error {
 		model = "" // a placeholder (pi's "unknown/unknown"): its default
 	}
 	r.Agent, r.Model, r.Effort, r.Preset = string(st.Agent), model, st.Effort, st.Preset
+	r.Attach = s.m.StartPick(id, st.Agent)
 	return nil
 }
 
@@ -155,7 +158,7 @@ func (s *Server) rolePost(w http.ResponseWriter, r *http.Request) {
 	if !readJSON(w, r, &req) {
 		return
 	}
-	role := store.Role{ID: session.NewChannelID(), Name: strings.TrimSpace(req.Name), Agent: string(req.Agent), Model: req.Model, Effort: req.Effort, Preset: req.Preset, Color: req.Color,
+	role := store.Role{ID: session.NewChannelID(), Name: strings.TrimSpace(req.Name), Agent: string(req.Agent), Model: req.Model, Effort: req.Effort, Preset: req.Preset, Attach: req.Attach, Color: req.Color,
 		Sort: float64(s.rolesSeq.Add(1))}
 	if rs, err := s.st.Roles(); err == nil && len(rs) > 0 {
 		role.Sort = rs[len(rs)-1].Sort + 1
@@ -197,6 +200,10 @@ func (s *Server) rolePost(w http.ResponseWriter, r *http.Request) {
 	}
 	if !deliver.ValidNick(role.Name) || role.Agent == "" {
 		refuse(w, http.StatusBadRequest, "bad_request", "name: letters, digits, _ and -, at most 32; agent: which agent it is")
+		return
+	}
+	if err := s.m.CheckPick(api.Agent(role.Agent), role.Attach); err != nil && req.Session == "" {
+		s.error(w, err)
 		return
 	}
 	if err := s.st.PutRole(role); err != nil {
@@ -328,9 +335,15 @@ func (s *Server) rolePatch(w http.ResponseWriter, r *http.Request) {
 	for _, f := range []struct {
 		to   *string
 		from *string
-	}{{&role.Model, p.Model}, {&role.Effort, p.Effort}, {&role.Preset, p.Preset}, {&role.Color, p.Color}} {
+	}{{&role.Model, p.Model}, {&role.Effort, p.Effort}, {&role.Preset, p.Preset}, {&role.Attach, p.Attach}, {&role.Color, p.Color}} {
 		if f.from != nil {
 			*f.to = *f.from
+		}
+	}
+	if p.Attach != nil {
+		if err := s.m.CheckPick(api.Agent(role.Agent), role.Attach); err != nil {
+			s.error(w, err)
+			return
 		}
 	}
 	if p.Sort != nil {
@@ -381,7 +394,10 @@ func (s *Server) roleDelete(w http.ResponseWriter, r *http.Request) {
 
 // asRole fills what req leaves unsaid from the role it names; the role, if it names one. Its
 // effort: req's, else the role's while the start keeps the role's model (another model may have
-// other levels), else the agent's own. Its mode: req's or the agent's own (a role keeps none).
+// other levels), else the agent's own. Its start key (Attach): req's, else the role's while the
+// agent still has it (a plugin's keys come and go), given as the + panel gives one (create's
+// startPick: Claude's ultracode setting, a dsh pick kept for its launch, dropped there where not
+// for its preset). Its mode: req's or the agent's own (a role keeps none).
 func (s *Server) asRole(req *api.NewSession) (*store.Role, error) {
 	if req.Role == "" {
 		return nil, nil
@@ -398,6 +414,9 @@ func (s *Server) asRole(req *api.NewSession) (*store.Role, error) {
 		req.Effort = role.Effort
 	}
 	req.Model, req.Preset = cmp.Or(req.Model, role.Model), cmp.Or(req.Preset, role.Preset)
+	if req.Attach == "" && s.m.CheckPick(req.Agent, role.Attach) == nil {
+		req.Attach = role.Attach
+	}
 	return &role, nil
 }
 

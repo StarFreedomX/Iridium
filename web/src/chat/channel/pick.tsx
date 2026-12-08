@@ -4,8 +4,9 @@
 // the server answers with what it kept (../choices.ts).
 import { useQuery } from "../../api/query";
 import { Check } from "lucide-react";
-import type { Agent, Model } from "../../api/types.gen";
+import type { Agent, Model, Preset } from "../../api/types.gen";
 import { t, useLang } from "../../i18n";
+import { cn } from "../../ui";
 import { choicesQ, type At } from "../choices";
 import { featKeys, ModelList, modelView, nextPick, presetName, startKeys } from "../meters";
 
@@ -22,12 +23,14 @@ export function defaultFirst(models: Model[], def?: Model): Model[] {
  *  (attach: one button's id of AgentChoices.attached, "" none). */
 export type Draft = { model?: string; effort?: string; preset?: string; attach?: string };
 
-/** The model menu for an agent not yet started: its kind's models where it would run, else those
- *  the page knows; the one it runs when given none first, ticked while model is "". Picking one
- *  adds it (set; the agent's own default as ""). dsh: its presets at the foot, picked in place.
- *  At the effort track's right the key it may start with (Claude's UltraCode, OMD's Ultra), as a
- *  session's: a press the next of its modes (attach). */
-export function DraftModels({ agent, at, model, effort, preset, attach, set }: { agent: Agent; at: At; model: string; effort: string; preset?: string; attach: string; set: (p: Draft) => void }) {
+/** The start picker's parts for an agent not yet started, apart (kumo, 2026-12-08: a role's page
+ *  puts each on a line of its own, DraftModels all in one menu): its kind's models where it would
+ *  run, else those the page knows, the one it runs when given none first, ticked while model is ""
+ *  (pickModel: set, the agent's own default as ""); the effort's levels and the level (v); dsh's
+ *  presets and the one in use (now; setPreset: the default as "", a pick not for the new one let
+ *  go); at the effort track's right the key it may start with (Claude's UltraCode, OMD's Ultra), as
+ *  a session's: a press the next of its modes (attach). */
+export function useDraft({ agent, at, model, effort, preset, attach, set }: { agent: Agent; at: At; model: string; effort: string; preset?: string; attach: string; set: (p: Draft) => void }) {
   const lang = useLang();
   const asked = useQuery(choicesQ(agent, at)).data;
   const known = asked?.models.length ? asked.models : undefined;
@@ -41,26 +44,50 @@ export function DraftModels({ agent, at, model, effort, preset, attach, set }: {
     const next = nextPick(keys);
     if (next !== undefined) set({ attach: next });
   });
-  if (!v.models.length) return null;
   // A preset its pick is not for: the pick goes with it.
   const setPreset = (p: string) => set({ preset: p === asked?.presets?.default ? "" : p, ...(attach && !start(p).fits ? { attach: "" } : {}) });
-  // Under the models, its own block (ModelList's foot is the effort's).
-  const foot =
-    presets.length > 1 ? (
-      <div className="mt-1 flex shrink-0 flex-col border-t border-(--edge) pt-1">
-        <div className="truncate px-2.5 pb-0.5 text-xs text-ink-3 select-none">{t("composer.preset")}</div>
-        {presets.map((p) => (
-          <button key={p.id} type="button" onClick={() => setPreset(p.id)} className="flex h-8 w-full cursor-default items-center gap-2.5 rounded-md px-2.5 text-left text-base outline-none select-none hover:g-picked focus-visible:g-picked pointer-coarse:h-9">
-            <span className="min-w-0 flex-1 truncate">{presetName(p.id, p)}</span>
-            {p.id === now && <Check size={14} className="text-ink" />}
-          </button>
-        ))}
-      </div>
-    ) : undefined;
+  return {
+    asked,
+    v,
+    models: defaultFirst(v.models, v.def),
+    pickModel: (x: string) => set({ model: v.def?.default && x === v.def.value ? "" : x }),
+    setEffort: async (e: string) => (set({ effort: e }), true),
+    presets,
+    now,
+    setPreset,
+    feat,
+    name,
+    featKey,
+    featTag,
+  };
+}
+
+/** dsh's presets, a row each, the one in use (now) ticked; picked in place (set). Under the
+ *  models in DraftModels; a role's own block on its page. */
+export function PresetList({ presets, now, set, className }: { presets: Preset[]; now: string; set: (id: string) => void; className?: string }) {
+  return (
+    <div className={cn("flex shrink-0 flex-col", className)}>
+      <div className="truncate px-2.5 pb-0.5 text-xs text-ink-3 select-none">{t("composer.preset")}</div>
+      {presets.map((p) => (
+        <button key={p.id} type="button" aria-pressed={p.id === now} onClick={() => set(p.id)} className="flex h-8 w-full cursor-default items-center gap-2.5 rounded-md px-2.5 text-left text-base outline-none select-none hover:g-picked focus-visible:g-picked pointer-coarse:h-9">
+          <span className="min-w-0 flex-1 truncate">{presetName(p.id, p)}</span>
+          {p.id === now && <Check size={14} className="text-ink" />}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** The model menu for an agent not yet started (invite.tsx): useDraft's parts in one menu, the
+ *  models, the effort at their foot, dsh's presets under it when there is more than one. */
+export function DraftModels(props: { agent: Agent; at: At; model: string; effort: string; preset?: string; attach: string; set: (p: Draft) => void }) {
+  const d = useDraft(props);
+  if (!d.v.models.length) return null;
   return (
     <>
-      <ModelList models={defaultFirst(v.models, v.def)} value={v.value} pickModel={(x) => set({ model: v.def?.default && x === v.def.value ? "" : x })} levels={v.levels} level={v.level} setEffort={async (e) => (set({ effort: e }), true)} featKey={featKey} featTag={featTag} foot={!!feat} name={name} />
-      {foot}
+      <ModelList models={d.models} value={d.v.value} pickModel={d.pickModel} levels={d.v.levels} level={d.v.level} setEffort={d.setEffort} featKey={d.featKey} featTag={d.featTag} foot={!!d.feat} name={d.name} />
+      {/* Under the models, its own block (ModelList's foot is the effort's). */}
+      {d.presets.length > 1 && <PresetList presets={d.presets} now={d.now} set={d.setPreset} className="mt-1 border-t border-(--edge) pt-1" />}
     </>
   );
 }

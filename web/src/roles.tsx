@@ -1,5 +1,6 @@
 // Roles (docs/channels.md "角色"; kumo, 2026-11-16): a card (name, persona, face, its colour) kept
-// with an agent, a model and an effort (kumo, 2026-12-08), to start sessions as; each start may
+// with an agent, a model, an effort, dsh's mode and a start key (UltraCode; kumo, 2026-12-08), to
+// start sessions as; each start may
 // pick another. What every place that shows them shares: the list,
 // one's face, its line ("DeepSeek · Flash · 高"), its card, the menu that picks the model and the
 // effort for one start, and what a start as one sends. Shown on the
@@ -62,9 +63,9 @@ export function rolesBoardAhead() {
   );
 }
 
-/** What a start as a role takes for that one session: its model and preset ("" or none: the
- *  role's), its effort ("" or none: the agent's own), the key it starts with pressed (attach: a
- *  button's id; "" or none, none). */
+/** What a start as a role takes for that one session: its model, preset and the key it starts
+ *  with pressed (attach: a button's id) ("" or none: the role's), its effort ("" or none: the
+ *  agent's own). */
 export type RolePick = { model?: string; effort?: string; preset?: string; attach?: string };
 
 /** A role as it would start: the role, and the effort of that start. */
@@ -72,7 +73,7 @@ export type RoleNow = Role & { effort?: string };
 
 /** The role as it would start with pick: its own effort while its model is kept (the server's
  *  asRole), another model's the agent's own. */
-export const picked = (role: Role, pick: RolePick = {}): RoleNow => ({ ...role, model: pick.model || role.model, effort: pick.effort || (!pick.model || pick.model === role.model ? role.effort : undefined) || undefined, preset: pick.preset || role.preset });
+export const picked = (role: Role, pick: RolePick = {}): RoleNow => ({ ...role, model: pick.model || role.model, effort: pick.effort || (!pick.model || pick.model === role.model ? role.effort : undefined) || undefined, preset: pick.preset || role.preset, attach: pick.attach || role.attach });
 
 /** The entry of models the role's model is: by its value, else the id it resolves to. */
 const modelOf = (role: Role, models?: Model[]) => (role.model ? (models?.find((m) => m.value === role.model) ?? models?.find((m) => m.resolved === role.model)) : undefined);
@@ -98,7 +99,7 @@ export function roleStart(role: Role, pick: RolePick = {}): { role: string; mode
   const model = differs(pick.model, role.model);
   const effort = pick.effort || undefined;
   const preset = differs(pick.preset, role.preset);
-  const attach = pick.attach || undefined;
+  const attach = differs(pick.attach, role.attach);
   return { role: role.id, ...(model && { model }), ...(effort && { effort }), ...(preset && { preset }), ...(attach && { attach }) };
 }
 
@@ -135,7 +136,7 @@ export function RoleModels({ role, at, pick, set }: { role: Role; at: At; pick: 
   return (
     <Suspense fallback={<LoaderCircle size={15} className="mx-auto my-2.5 animate-spin text-ink-4" />}>
       {/* The agent's own default comes as "": named here, the role's model being another. */}
-      <DraftModels agent={role.agent} at={at} model={now.model ?? ""} effort={now.effort ?? ""} preset={now.preset} attach={pick.attach ?? ""} set={(x) => set({ ...pick, ...x, ...(x.model === "" ? { model: draftDefault(asked).def?.value ?? "" } : {}) })} />
+      <DraftModels agent={role.agent} at={at} model={now.model ?? ""} effort={now.effort ?? ""} preset={now.preset} attach={now.attach ?? ""} set={(x) => set({ ...pick, ...x, ...(x.model === "" ? { model: draftDefault(asked).def?.value ?? "" } : {}) })} />
     </Suspense>
   );
 }

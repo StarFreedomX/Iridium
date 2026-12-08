@@ -960,17 +960,9 @@ export function ModelList({ models, value, pickModel, levels, level, setEffort, 
   const effort = (
     <>
       {(levels.length > 1 || foot) && (
-        // The foot: tuned in place, never closing the menu; the model's own levels drawn anew.
-        // UltraCode a switch at the track's right, not a row of its own (the user, 2026-11-06).
+        // The foot: tuned in place, never closing the menu.
         <div className="mt-1 shrink-0 border-t border-(--edge) pt-0.5">
-          {levels.length > 1 ? (
-            <EffortSlider key={levels.join(" ")} levels={levels} value={level || undefined} set={setEffort} aside={featKey} tag={featTag} bare={phone} />
-          ) : (
-            <div className="flex h-10 items-center justify-between gap-3 px-2.5">
-              <span className="text-xs text-ink-3">{name}</span>
-              {featKey}
-            </div>
-          )}
+          <EffortFoot levels={levels} level={level} setEffort={setEffort} featKey={featKey} featTag={featTag} name={name} bare={phone} />
         </div>
       )}
     </>
@@ -1002,6 +994,49 @@ export function ModelList({ models, value, pickModel, levels, level, setEffort, 
       </Scrolled>
       {effort}
     </>
+  );
+}
+
+/** The effort under a model list (ModelList's foot), and a role's own line of it (roleboard.tsx):
+ *  the model's own levels on the slider, drawn anew for another model; UltraCode a switch at the
+ *  track's right, not a row of its own (the user, 2026-11-06). A model with one level or none:
+ *  the key alone, by its name. bare: EffortSlider's. */
+export function EffortFoot({ levels, level, setEffort, featKey, featTag, name, bare }: { levels: string[]; level: string; setEffort: (e: string) => Promise<boolean>; featKey?: ReactNode; featTag?: ReactNode; name?: string; bare?: boolean }) {
+  return levels.length > 1 ? (
+    <EffortSlider key={levels.join(" ")} levels={levels} value={level || undefined} set={setEffort} aside={featKey} tag={featTag} bare={bare} />
+  ) : (
+    <div className="flex h-10 items-center justify-between gap-3 px-2.5">
+      <span className="text-xs text-ink-3">{name}</span>
+      {featKey}
+    </div>
+  );
+}
+
+/** What pick turns on of the start keys in attached: its name (featKeys': "UltraCode", "Ultra ·
+ *  Workflow") and its mark; none for none, or a key not for preset. A role's card's (roleboard.tsx,
+ *  hand.tsx: its mark after the effort, its name its tip). */
+export function pickedKey(attached: Attached[] | undefined, lang: string, pick: string, preset: string): { name: string; icon?: string } | undefined {
+  if (!pick) return undefined;
+  const { keys } = startKeys(attached, "effort", lang, pick, preset, (id) => id);
+  const head = keys[0];
+  const cur = keyCycle(keys)?.cur;
+  return head?.pressed ? { name: [head.label, cur?.label].filter(Boolean).join(" · "), icon: cur?.icon ?? head.icon } : undefined;
+}
+
+/** A role's card's line of what it starts at (roleboard.tsx, hand.tsx): what it says, then a word
+ *  fainter (dsh's mode) or a key's mark (pickedKey), at the line's end. */
+export function CardRunsLine({ text, more, mark, className }: { text: string; more?: string; mark?: { name: string; icon?: string }; className?: string }) {
+  return (
+    <small className={cn("relative flex min-w-0 items-center gap-1.5", className)}>
+      {text && <span className="min-w-0 truncate">{text}</span>}
+      {more && <span className="min-w-0 truncate text-ink-4">{more}</span>}
+      {mark && (
+        <span title={mark.name} className="flex shrink-0 items-center text-[#ff4a17]">
+          <KeyMark icon={mark.icon} size={11} />
+          <span className="sr-only">{mark.name}</span>
+        </span>
+      )}
+    </small>
   );
 }
 

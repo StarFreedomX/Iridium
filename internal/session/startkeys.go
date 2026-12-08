@@ -35,8 +35,10 @@ func (m *Manager) StartKeys(a api.Agent) []api.Attached {
 	return nil
 }
 
-// startPick is what create does with req.Attach for session id, before its agent starts.
-func (m *Manager) startPick(id string, a api.Agent, pick string) error {
+// CheckPick says whether a new session of agent a may start with pick pressed (NewSession.Attach;
+// "" none, always): one of its start keys' buttons. Keys not told yet (its computer's channel not
+// there yet): taken as given, the agent's to refuse.
+func (m *Manager) CheckPick(a api.Agent, pick string) error {
 	if pick == "" {
 		return nil
 	}
@@ -44,16 +46,39 @@ func (m *Manager) startPick(id string, a api.Agent, pick string) error {
 		if pick != ultracodeButton {
 			return fmt.Errorf("%w: no key %q for %s", ErrBadRequest, pick, info.Name)
 		}
-		on := true
-		return m.o.Store.UpdateSettings(id, func(s *store.Settings) { s.Ultracode = &on })
+		return nil
 	}
 	sk, ok := channelOf[harness.StartKeyer](m, a)
 	if !ok {
 		return fmt.Errorf("%w: %s has no keys to start with", ErrBadRequest, a)
 	}
-	// Keys not told yet: taken as given, the agent's to refuse.
 	if keys := sk.StartKeys(); keys != nil && !slices.ContainsFunc(keys, func(k api.Attached) bool { return keyHas(k, pick) }) {
 		return fmt.Errorf("%w: no key %q for %s", ErrBadRequest, pick, a)
+	}
+	return nil
+}
+
+// StartPick is the key session id was started with pressed, as it would be given again
+// (NewSession.Attach): Claude's UltraCode while its setting is on, else the pick kept for it;
+// "" none.
+func (m *Manager) StartPick(id string, a api.Agent) string {
+	if info, _ := agents.Get(a); info.Caps.Ultracode {
+		if st, err := m.o.Store.Settings(id); err == nil && st.Ultracode != nil && *st.Ultracode {
+			return ultracodeButton
+		}
+		return ""
+	}
+	return m.o.Store.Kept(pickKey(id))
+}
+
+// startPick is what create does with req.Attach for session id, before its agent starts.
+func (m *Manager) startPick(id string, a api.Agent, pick string) error {
+	if err := m.CheckPick(a, pick); err != nil || pick == "" {
+		return err
+	}
+	if info, _ := agents.Get(a); info.Caps.Ultracode {
+		on := true
+		return m.o.Store.UpdateSettings(id, func(s *store.Settings) { s.Ultracode = &on })
 	}
 	return m.o.Store.Keep(pickKey(id), pick)
 }

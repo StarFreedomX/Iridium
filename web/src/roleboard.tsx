@@ -5,8 +5,9 @@
 // hand draws them (face, a band of its colour, name, agent, model, effort, persona's first line), a
 // block a kind of agent in a calm grid, a + card last in each making a new one of it. A card
 // pressed: the page slides to it whole, the card large at the left (over the rest on a phone), what
-// it is at the right: its name typed in place, its model and its thinking effort (kumo,
-// 2026-12-08: a role is a quick preset for starting an agent; dsh: preset), its card's colour (a
+// it is at the right: its name typed in place, its model, its thinking effort, dsh's mode and the
+// key it starts with (UltraCode), each the start picker's own part (chat/channel/pick.tsx useDraft;
+// kumo, 2026-12-08: a role is a quick preset for starting an agent), its card's colour (a
 // few soft ones, or its face's), its face (a picture or none), what it remembers, when this person
 // last used it, its 设定 written whole with the hosts' to take; 删除角色 at the foot, pressed twice.
 // Each saved as it is changed (PATCH /v1/internal/roles/{id}). A new one: the same, its name
@@ -21,10 +22,10 @@ import { api, ApiError } from "./api/client";
 import { useQuery } from "./api/query";
 import { PersonaMax, type Agent, type HostPersona, type Role, type RolePatch } from "./api/types.gen";
 import { MainKey } from "./card";
-import { defaultFirst } from "./chat/channel/pick";
+import { PresetList, useDraft, type Draft } from "./chat/channel/pick";
 import { validNick } from "./chat/channel/lib";
 import { choicesQ, draftDefault, draftEffort, HERE, knownModel, pickedEffort } from "./chat/choices";
-import { ModelList, modelView, presetName } from "./chat/meters";
+import { CardRunsLine, EffortFoot, ModelList, pickedKey, presetName } from "./chat/meters";
 import { Choose } from "./choose";
 import { agentsQ } from "./data";
 import { asDataURL, FacePick } from "./facepick";
@@ -127,24 +128,28 @@ function Cards({ roles, kinds, hueOf, kindName }: { roles: Role[]; kinds: Agent[
 }
 
 /** What a card says of what runs it: its model by its kind's name (none set: the agent's
- *  default; none where not known), and the effort a start of it is at (its own, else the level
- *  last picked for that model; none, the agent's own, not said), as the hand's cards say it. */
-function useRuns(agent: Agent, model = "", effort = "") {
+ *  default; none where not known), dsh's mode beside it where one is set; the effort a start of
+ *  it is at (its own, else the level last picked for that model; none, the agent's own, not
+ *  said), the key it starts with beside it (UltraCode), as the hand's cards say it. */
+function useRuns({ agent, model = "", effort = "", preset = "", attach = "" }: { agent: Agent; model?: string; effort?: string; preset?: string; attach?: string }) {
+  const lang = useLang();
   const asked = useQuery(choicesQ(agent, HERE)).data;
   const entry = model ? asked?.models.find((m) => m.value === model || m.resolved === model) : draftDefault(asked).def;
   const name = entry ? (knownModel(entry.value) ? entry.name : "") : knownModel(model) ? model : "";
   const level = draftEffort(asked, model, effort || pickedEffort(asked, model));
-  return { model: name, effort: level ? `${t("composer.effort")} ${effortName(level, entry)}` : "" };
+  const mode = preset ? presetName(preset, asked?.presets?.presets.find((p) => p.id === preset)) : "";
+  const key = pickedKey(asked?.attached, lang, attach, preset || asked?.presets?.default || "");
+  return { model: name, mode, effort: level ? `${t("composer.effort")} ${effortName(level, entry)}` : "", key };
 }
 
 /** A persona's first line, as a card shows it (a heading's # gone). */
 const introOf = (persona?: string) => persona?.split("\n").find((l) => l.trim())?.replace(/^#+\s*/, "") ?? "";
 
 /** A role's card as the empty channel's hand draws it (chat/channel/hand.tsx CardKey): a band of
- *  its colour over the paper, the face crossing its edge, the name, the agent, its model, its
- *  effort, its persona's first line, a line each, kept as tall when empty. big: the editor's, larger;
+ *  its colour over the paper, the face crossing its edge, the name, the agent, its model (dsh's
+ *  mode after it), its effort (the mark of the key it starts with after it), its persona's first line, a line each, kept as tall when empty. big: the editor's, larger;
  *  face: its face a key (pressed, a picture chosen for it). */
-function RoleCard({ name, faint, agent, avatar, tint, model, effort, intro, big, face }: { name: string; faint?: boolean; agent: Agent; avatar?: string; tint: string; model: string; effort: string; intro: string; big?: boolean; face?: { label: string; run: () => void } }) {
+function RoleCard({ name, faint, agent, avatar, tint, runs, intro, big, face }: { name: string; faint?: boolean; agent: Agent; avatar?: string; tint: string; runs: ReturnType<typeof useRuns>; intro: string; big?: boolean; face?: { label: string; run: () => void } }) {
   const disc = cn("relative mb-auto grid shrink-0 place-items-center overflow-hidden rounded-full bg-paper text-ink shadow-[0_0_0_0.5px_var(--edge)]", big ? "size-20" : "size-14");
   const pic = avatar ? <img src={avatar} alt="" draggable={false} className="size-full object-cover" /> : <Logo agent={agent} size={big ? 42 : 30} />;
   const small = big ? "text-[13px] leading-5" : "text-[11.5px] leading-4";
@@ -163,8 +168,8 @@ function RoleCard({ name, faint, agent, avatar, tint, model, effort, intro, big,
         <Logo agent={agent} size={big ? 13 : 11} className="shrink-0" />
         <span className="truncate">{agentName(agent)}</span>
       </small>
-      <small className={cn("relative block truncate text-ink-3", small, big ? "min-h-5" : "min-h-4")}>{model}</small>
-      <small className={cn("relative block truncate text-ink-3", small, big ? "min-h-5" : "min-h-4")}>{effort}</small>
+      <CardRunsLine text={runs.model} more={runs.mode} className={cn("text-ink-3", small, big ? "min-h-5" : "min-h-4")} />
+      <CardRunsLine text={runs.effort} mark={runs.key} className={cn("text-ink-3", small, big ? "min-h-5" : "min-h-4")} />
       <small className={cn("relative mt-1 block truncate text-ink-4", big ? "min-h-5 text-[12.5px] leading-5" : "min-h-4 text-[11px] leading-4")}>{intro}</small>
     </>
   );
@@ -176,10 +181,10 @@ const LIFT = "g-press outline-none select-none transition-[transform,box-shadow]
 
 /** A role's card in the grid: pressed, the role whole. */
 function RoleCardKey({ role, hue }: { role: Role; hue: number }) {
-  const runs = useRuns(role.agent, role.model, role.effort);
+  const runs = useRuns(role);
   return (
     <button type="button" onClick={() => showRole(role.id)} className={cn(PAPER, LIFT, "p-3.5")}>
-      <RoleCard name={role.name} agent={role.agent} avatar={role.avatar} tint={cardTint(hue, role.color)} model={runs.model} effort={runs.effort} intro={introOf(role.persona)} />
+      <RoleCard name={role.name} agent={role.agent} avatar={role.avatar} tint={cardTint(hue, role.color)} runs={runs} intro={introOf(role.persona)} />
     </button>
   );
 }
@@ -265,15 +270,35 @@ function NameIn({ value, save, enter, autoFocus, placeholder, onChange }: { valu
   );
 }
 
-/** The model a role runs, in a menu of its kind's models (none set: the agent's default ticked);
- *  the models alone, the effort its own line. */
-function ModelPick({ agent, value, set }: { agent: Agent; value: string; set: (model: string) => void }) {
-  const asked = useQuery(choicesQ(agent, HERE)).data;
-  const v = modelView({ agent, models: asked?.models.length ? asked.models : undefined, efforts: asked?.efforts, pick: value, model: value, ran: asked?.ran, effort: "" });
+/** What a role starts with, the start picker's parts (chat/channel/pick.tsx useDraft, as the +
+ *  panel's and 邀请's menu has them) a line each: its model in a menu of its kind's models (none
+ *  set: the agent's default ticked); under it the effort slider, the key it starts with at its
+ *  right (UltraCode), where the model has levels or the agent a key; dsh's modes, where it has
+ *  more than one. Each folds away (slides) where the agent or the model has none. set: as
+ *  useDraft's. */
+function Picks({ agent, model, effort, preset, attach, set }: { agent: Agent; model: string; effort: string; preset: string; attach: string; set: (p: Draft) => void }) {
+  const d = useDraft({ agent, at: HERE, model, effort, preset, attach, set });
+  return (
+    <>
+      <ModelPick d={d} />
+      <Unfold open={d.v.levels.length > 1 || !!d.feat}>
+        <div className="-mx-2">
+          <EffortFoot levels={d.v.levels} level={d.v.level} setEffort={d.setEffort} featKey={d.featKey} featTag={d.featTag} name={d.name} />
+        </div>
+      </Unfold>
+      <Unfold open={d.presets.length > 1}>
+        <PresetList presets={d.presets} now={d.now} set={d.setPreset} className="-mx-2 pt-2" />
+      </Unfold>
+    </>
+  );
+}
+
+/** The model a role runs, in a menu of its kind's models (ModelList, the models alone). */
+function ModelPick({ d }: { d: ReturnType<typeof useDraft> }) {
   // The menu opens to the side with more room.
   const key = useRef<HTMLButtonElement>(null);
   const [up, setUp] = useState(false);
-  if (!v.models.length) return null;
+  if (!d.v.models.length) return null;
   return (
     <Line label={t("composer.model")}>
       <Menu.Root
@@ -283,39 +308,18 @@ function ModelPick({ agent, value, set }: { agent: Agent; value: string; set: (m
         }}
       >
         <Menu.Trigger ref={key} aria-label={t("composer.model")} className="g-press -mr-1.5 flex h-9 min-w-0 cursor-default items-center gap-1 rounded-md px-2.5 text-[15px] text-ink-2 outline-none hover:g-picked data-popup-open:g-picked">
-          <span className="min-w-0 truncate">{v.name || v.def?.name}</span>
+          <span className="min-w-0 truncate">{d.v.name || d.v.def?.name}</span>
           <ChevronDown size={15} className="shrink-0 text-ink-4" />
         </Menu.Trigger>
         <MenuPortal>
           <Menu.Positioner side={up ? "top" : "bottom"} align="end" sideOffset={6} collisionPadding={8} className="z-50">
             <Menu.Popup finalFocus={false} className={cn(POPUP, "flex max-h-[min(calc(560px*var(--s)),var(--available-height))] w-[min(calc(280px*var(--s)),calc(100vw-16px))] flex-col")}>
-              <ModelList models={defaultFirst(v.models, v.def)} value={v.value} pickModel={set} levels={[]} level="" setEffort={async () => false} />
+              <ModelList models={d.models} value={d.v.value} pickModel={d.pickModel} levels={[]} level="" setEffort={async () => false} />
             </Menu.Popup>
           </Menu.Positioner>
         </MenuPortal>
       </Menu.Root>
     </Line>
-  );
-}
-
-/** The thinking effort a role starts at: its model's levels, a key each, the one set raised;
- *  pressed again, none (the agent's own). A model with one level or none: no line (it slides). */
-function EffortPick({ agent, model, value, set }: { agent: Agent; model: string; value: string; set: (effort: string) => void }) {
-  const asked = useQuery(choicesQ(agent, HERE)).data;
-  const v = modelView({ agent, models: asked?.models.length ? asked.models : undefined, efforts: asked?.efforts, pick: model, model, ran: asked?.ran, effort: "" });
-  const now = draftEffort(asked, model, value);
-  return (
-    <Unfold open={v.levels.length > 1}>
-      <Line label={t("composer.effort")}>
-        <span className="flex flex-wrap justify-end gap-1">
-          {v.levels.map((l) => (
-            <button key={l} type="button" aria-pressed={now === l} onClick={() => set(now === l ? "" : l)} className={cn("g-press h-8 rounded-md px-2.5 text-[14px] pointer-coarse:h-10", now === l ? "g-picked text-ink" : "text-ink-3 hover:g-picked hover:text-ink")}>
-              {effortName(l, v.cur)}
-            </button>
-          ))}
-        </span>
-      </Line>
-    </Unfold>
   );
 }
 
@@ -344,7 +348,7 @@ function ColourPick({ value, auto, set }: { value: string; auto: string; set: (c
 function Editor({ role, hue }: { role: Role; hue: number }) {
   const qc = useQueryClient();
   const now = useMinute();
-  const runs = useRuns(role.agent, role.model, role.effort);
+  const runs = useRuns(role);
   // A picture chosen for the face, cropped round under its line as 编辑资料's is.
   const [picture, setPicture] = useState<string | null>(null);
   const file = useRef<HTMLInputElement>(null);
@@ -369,16 +373,15 @@ function Editor({ role, hue }: { role: Role; hue: number }) {
     }
   };
   const asked = useQuery(choicesQ(role.agent, HERE)).data;
-  const presets = asked?.presets?.presets ?? [];
   // Another model: its effort let go of where that model has no such level.
-  const setModel = (model: string) => void patch({ model, ...(role.effort && !draftEffort(asked, model, role.effort) ? { effort: "" } : {}) });
+  const pick = ({ model, ...p }: Draft) => void patch(model === undefined ? p : { ...p, model, ...(role.effort && !draftEffort(asked, model, role.effort) ? { effort: "" } : {}) });
   const drop = () => setPicture((old) => (old && URL.revokeObjectURL(old), null));
-  const pick = (f: File) => setPicture((old) => (old && URL.revokeObjectURL(old), URL.createObjectURL(f)));
+  const upload = (f: File) => setPicture((old) => (old && URL.revokeObjectURL(old), URL.createObjectURL(f)));
   return (
     <Page
       card={
         <div className={cn(PAPER, "p-4")}>
-          <RoleCard big name={role.name} agent={role.agent} avatar={role.avatar} tint={cardTint(hue, role.color)} model={runs.model} effort={runs.effort} intro={introOf(role.persona)} face={{ label: t("profile.upload"), run: () => file.current?.click() }} />
+          <RoleCard big name={role.name} agent={role.agent} avatar={role.avatar} tint={cardTint(hue, role.color)} runs={runs} intro={introOf(role.persona)} face={{ label: t("profile.upload"), run: () => file.current?.click() }} />
           <input
             ref={file}
             type="file"
@@ -387,7 +390,7 @@ function Editor({ role, hue }: { role: Role; hue: number }) {
             onChange={(e) => {
               const f = e.target.files?.[0];
               e.target.value = "";
-              if (f) pick(f);
+              if (f) upload(f);
             }}
           />
         </div>
@@ -398,15 +401,10 @@ function Editor({ role, hue }: { role: Role; hue: number }) {
         <Logo agent={role.agent} size={14} className="shrink-0" />
         {agentName(role.agent)}
       </span>
-      <ModelPick agent={role.agent} value={role.model ?? ""} set={setModel} />
-      <EffortPick agent={role.agent} model={role.model ?? ""} value={role.effort ?? ""} set={(effort) => void patch({ effort })} />
-      {role.agent === "dsh" && presets.length > 1 && (
-        <Line label={t("composer.preset")}>
-          <Choose label={t("composer.preset")} value={role.preset || asked?.presets?.default || presets[0]!.id} onChange={(preset) => void patch({ preset })} options={presets.map((p) => ({ value: p.id, label: presetName(p.id, p) }))} className="h-9 max-w-64 text-[15px]" />
-        </Line>
-      )}
+      {/* Its effort as a start of it runs at (useRuns): its own, else the level last picked for its model. */}
+      <Picks agent={role.agent} model={role.model ?? ""} effort={role.effort || pickedEffort(asked, role.model ?? "")} preset={role.preset ?? ""} attach={role.attach ?? ""} set={pick} />
       <ColourPick value={role.color ?? ""} auto={cardTint(hue)} set={(color) => void patch({ color })} />
-      <FacePick big label={t("profile.avatar")} preview={<span className="grid size-7 place-items-center overflow-hidden rounded-full bg-paper shadow-[0_0_0_0.5px_var(--edge)]">{role.avatar ? <img src={role.avatar} alt="" className="size-full object-cover" /> : <Logo agent={role.agent} size={16} />}</span>} set={(avatar) => patch({ avatar })} upload={pick} />
+      <FacePick big label={t("profile.avatar")} preview={<span className="grid size-7 place-items-center overflow-hidden rounded-full bg-paper shadow-[0_0_0_0.5px_var(--edge)]">{role.avatar ? <img src={role.avatar} alt="" className="size-full object-cover" /> : <Logo agent={role.agent} size={16} />}</span>} set={(avatar) => patch({ avatar })} upload={upload} />
       <Unfold open={!!picture}>
         {picture && (
           <div className="flex justify-center py-2">
@@ -456,13 +454,14 @@ function Maker({ first, roles, kinds, kindName }: { first: Agent; roles: Role[];
   // The name filled in till one is typed: another kind's as the kind changes.
   const [typed, setTyped] = useState<string | null>(null);
   const name = typed ?? freeName(agent, roles);
-  const [model, setModel] = useState("");
-  const [effort, setEffort] = useState("");
+  // What it starts with (useDraft's Draft): the agent's own till one is picked.
+  const [draft, setDraft] = useState<Draft>({});
+  const { model = "", effort = "", preset = "", attach = "" } = draft;
   const [color, setColor] = useState("");
   const [persona, setPersona] = useState("");
   const [busy, setBusy] = useState(false);
   const asked = useQuery(choicesQ(agent, HERE)).data;
-  const runs = useRuns(agent, model, effort);
+  const runs = useRuns({ agent, model, effort, preset, attach });
   const bad = name.trim() !== "" && !validNick(name.trim());
   const ok = kinds.includes(agent) && name.trim() !== "" && !bad && !busy;
   const take = (p: HostPersona) => {
@@ -474,7 +473,7 @@ function Maker({ first, roles, kinds, kindName }: { first: Agent; roles: Role[];
     setBusy(true);
     try {
       const level = draftEffort(asked, model, effort);
-      const r = await api.newRole({ name: name.trim(), agent, ...(model && { model }), ...(level && { effort: level }), ...(color && { color }), ...(persona.trim() ? { persona: persona.trim() } : {}) });
+      const r = await api.newRole({ name: name.trim(), agent, ...(model && { model }), ...(level && { effort: level }), ...(preset && { preset }), ...(attach && { attach }), ...(color && { color }), ...(persona.trim() ? { persona: persona.trim() } : {}) });
       qc.setQueriesData<Role[]>({ queryKey: ["roles"] }, (old) => (old ? [...old.filter((x) => x.id !== r.id), r] : old));
       showRole(r.id);
     } catch (e) {
@@ -485,15 +484,15 @@ function Maker({ first, roles, kinds, kindName }: { first: Agent; roles: Role[];
   // Its face is its agent's mark till one is given: its colour the mark's.
   const auto = cardTint(BRAND[agent] ?? 250);
   return (
-    <Page card={<div className={cn(PAPER, "p-4")}><RoleCard big name={name.trim() || t("role.new")} faint={!name.trim()} agent={agent} tint={color || auto} model={runs.model} effort={runs.effort} intro={introOf(persona)} /></div>}>
+    <Page card={<div className={cn(PAPER, "p-4")}><RoleCard big name={name.trim() || t("role.new")} faint={!name.trim()} agent={agent} tint={color || auto} runs={runs} intro={introOf(persona)} /></div>}>
       {/* Typed into at once with a keyboard; a touch screen's keyboard not brought up (docs/前端设计规范.md "打开表单不弹输入法"). */}
       <NameIn value={name} onChange={setTyped} enter={() => void create()} autoFocus={fine()} placeholder={t("profile.name")} />
       <div className="mb-4 h-5" />
       <Line label={t("role.agent")}>
-        <Choose label={t("role.agent")} value={agent} onChange={(a) => (setAgent(a as Agent), setModel(""), setEffort(""))} options={kinds.map((k) => ({ value: k, label: kindName(k) }))} className="h-9 max-w-64 text-[15px]" />
+        <Choose label={t("role.agent")} value={agent} onChange={(a) => (setAgent(a as Agent), setDraft({}))} options={kinds.map((k) => ({ value: k, label: kindName(k) }))} className="h-9 max-w-64 text-[15px]" />
       </Line>
-      <ModelPick agent={agent} value={model} set={(m) => (setModel(m), setEffort((e) => draftEffort(asked, m, e)))} />
-      <EffortPick agent={agent} model={model} value={effort} set={setEffort} />
+      {/* The effort shown as a start of it would run at: the one picked, else the level last picked for its model. */}
+      <Picks agent={agent} model={model} effort={effort || pickedEffort(asked, model)} preset={preset} attach={attach} set={(p) => setDraft((d) => ({ ...d, ...p, ...(p.model !== undefined ? { effort: draftEffort(asked, p.model, d.effort ?? "") } : {}) }))} />
       <ColourPick value={color} auto={auto} set={setColor} />
       <h3 className="m-0 mt-7 mb-2 flex items-baseline gap-2 text-[15px] font-medium">
         {t("profile.persona")}
@@ -550,10 +549,10 @@ export function RolesPreview() {
 }
 
 function StillCard({ role, hue }: { role: Role; hue: number }) {
-  const runs = useRuns(role.agent, role.model, role.effort);
+  const runs = useRuns(role);
   return (
     <div className={cn(PAPER, "p-3.5")}>
-      <RoleCard name={role.name} agent={role.agent} avatar={role.avatar} tint={cardTint(hue, role.color)} model={runs.model} effort={runs.effort} intro={introOf(role.persona)} />
+      <RoleCard name={role.name} agent={role.agent} avatar={role.avatar} tint={cardTint(hue, role.color)} runs={runs} intro={introOf(role.persona)} />
     </div>
   );
 }
