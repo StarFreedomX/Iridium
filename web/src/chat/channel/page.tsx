@@ -73,7 +73,7 @@ import { useOver } from "../../keepover";
 import { ScriptMenu, ScriptPop, useScripts, type ScriptPage } from "./script";
 import { farNode, isFar, nodeOf } from "../../node";
 import { agentID, CAN_ALL, CAN_NONE, canOf, localSession, recordID, who as whoIs, type Can } from "../../who";
-import { nodeRowsRead, useNodeRow } from "../../noderows";
+import { nodeRowOf, nodeRowsRead, useNodeRow } from "../../noderows";
 import { WithNode } from "../../nodebadge";
 
 // At work: in a turn. Not "starting" (its harness coming up, no turn yet: an invited agent's face
@@ -304,10 +304,11 @@ export function ChannelPage({ id, sheet = 0, bar, record }: { id: string; sheet?
     }
     if (session(e)) named(e.dataTransfer.getData(SESSION_DRAG));
   };
-  // A session dropped here, by a mouse (drop) or a finger (reorder.ts touchDrag, SESSION_DROP):
-  // named in the composer, the same link either way; whether it was.
+  // A session or a channel dropped here, by a mouse (drop) or a finger (reorder.ts touchDrag,
+  // SESSION_DROP): named in the composer, the same link either way; another Iridium's channel as a
+  // channel here is (its ID "<node>/<id>"); whether it was. This one's own: nothing.
   const named = (sid: string) => {
-    const to = list?.find((x) => x.id === sid);
+    const to = list?.find((x) => x.id === sid) ?? nodeRowOf(sid);
     if (!to || to.id === id) return false;
     composer.current?.name(to.id);
     return true;

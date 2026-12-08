@@ -81,6 +81,11 @@ export function useNodeRow(id: string | null | undefined): Session | undefined {
   return full && isFar(id) ? q.data?.channels.find((c) => c.id === id) : undefined;
 }
 
+/** A node's channel's row as last read, at the time asked (a row dropped on a chat); none for this
+ *  one's own, nor for a guest (no node's rows are read for it). */
+export const nodeRowOf = (id: string | null | undefined): Session | undefined =>
+  isFar(id) ? queryClient.getQueryData<NodeRows>(nodeRowsQ.queryKey)?.channels.find((c) => c.id === id) : undefined;
+
 /** Whether the rows were read from the server here once (not only kept from before). */
 export const nodeRowsRead = () => (queryClient.getQueryState(nodeRowsQ.queryKey)?.dataUpdatedAt ?? 0) > 0;
 

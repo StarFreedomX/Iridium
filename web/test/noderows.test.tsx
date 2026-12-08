@@ -202,7 +202,8 @@ describe("in the sidebar", () => {
     expect(host.querySelectorAll(`[aria-label="${t("nav.newHere", { ws: "proj" })}"]`).length).toBe(1);
     const row = host.querySelector<HTMLElement>('[data-flip="s:bee/c2"]')!;
     expect(row.querySelector('[data-node="bee"]')).toBeTruthy();
-    expect(row.getAttribute("draggable")).not.toBe("true");
+    // Dragged only to a chat, to be named there (dragchannel.test.tsx), not among the rows here.
+    expect(row.getAttribute("draggable")).toBe("true");
     // The group's menu: nothing to archive, rename or copy there, so none opens; this one's has them.
     const menuAt = async (el: HTMLElement) => {
       await act(async () => void el.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 10, clientY: 10 })));

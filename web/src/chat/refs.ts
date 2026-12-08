@@ -87,7 +87,8 @@ export function senderName(s: Pick<Session, "id" | "name" | "title" | "cwd" | "w
   return where ? `${name} · ${where}` : name;
 }
 
-/** The type a session's row is dragged with (sidebar.tsx), its id the data. */
+/** The type a session's or a channel's row is dragged with (sidebar.tsx), its id the data: another
+ *  Iridium's channel's its ID here, "<node>/<id>". */
 export const SESSION_DRAG = "application/x-iridium-session";
 /** The event a session's row dragged by a finger is let go with where it is not a row's drop
  *  (reorder.ts touchDrag): on the element under the finger, bubbling, its id the detail. Taken
@@ -104,6 +105,12 @@ export function shortId(id: string, ids: string[]): string {
   return id;
 }
 
+/** A session's or a channel's id as a link names it: this Iridium's (its id, or the start of one), or
+ *  another Iridium's channel by its ID here, "<node>/<id>" (node.ts isFar). */
+const LINK_SID = String.raw`(?:[0-9A-Za-z_.-]{1,64}\/)?[0-9A-Za-z_-]{4,64}`;
+const SESSION_URL = new RegExp(String.raw`^ir:session\/(${LINK_SID})$`);
+const SID_ONLY = new RegExp(`^${LINK_SID}$`);
+
 /** A session or a place named in words (docs/plan.md "@", 2026-11-12): a link of Iridium's in the
  *  words where it was put, the same written by you and by an agent. A session [title](ir:session/<id>),
  *  its id or the start of one; a place [name](ir:folder/<where>), where a path here
@@ -118,7 +125,7 @@ const REF = /\[([^[\]\n]{0,200})\]\((?:<(ir:(?:session|folder)\/[^<>\n]+)>|(ir:(
 
 /** What an ir:session/… or ir:folder/… link names, its words label; none if it is not one. */
 export function refOf(url: string, label: string, text = ""): Mention | undefined {
-  const sid = /^ir:session\/([0-9A-Za-z_-]{4,64})$/.exec(url)?.[1];
+  const sid = SESSION_URL.exec(url)?.[1];
   if (sid) return { kind: "session", title: label, id: sid, text };
   const where = /^ir:folder\/(.+)$/.exec(url)?.[1];
   if (!where) return undefined;
@@ -204,7 +211,8 @@ function moreSatori(part: string, nick?: (id: string) => string | undefined): st
 
 /** A reply's Satori elements of Iridium's as the Markdown they stand for (the system prompt lets an
  *  agent write either): <img src="ir:id"/> (image, video, audio) a picture's link, <file
- *  src="ir:id" title/> a file's, <sharp id name/> a session's, <a href="ir:…"> the link; then
+ *  src="ir:id" title/> a file's, <sharp id name/> a session's or a channel's (another Iridium's by
+ *  "<node>/<id>"), <a href="ir:…"> the link; then
  *  the rest Markdown has a way for (moreSatori). Any in code stay as written. nick: a member's
  *  nick by the id an <at id/> names it by (an agent's "agent:<session>", another Iridium's
  *  "<node>/…": who.ts), none for one not known. */
@@ -225,7 +233,7 @@ export function fromSatori(text: string, nick?: (id: string) => string | undefin
             }
             if (sa !== undefined) {
               const a = attrs(sa);
-              return a.id && /^[0-9A-Za-z_-]{4,64}$/.test(a.id) ? sessionLink(a.name || unescape(sk ?? "") || a.id, a.id) : all;
+              return a.id && SID_ONLY.test(a.id) ? sessionLink(a.name || unescape(sk ?? "") || a.id, a.id) : all;
             }
             const href = attrs(aa ?? "").href ?? "";
             if (!/^ir:/.test(href)) return all;
