@@ -191,7 +191,7 @@ export function SettingsWindow({ tab, theme, setTheme }: { tab?: SettingsTab; th
         {/* Oneself: face and name alone, no class written (kumo, 2026-12-08); on the rail its face, its
             name under it. */}
         {!wide ? (
-          <RailKey label={me?.name ?? ""} tip={me?.name ?? ""} icon={<Avatar src={me?.avatar} name={me?.name ?? ""} size={28} pattern={me?.id} />} on={lit === "me"} onClick={() => pick("me")} />
+          <RailKey bare label={me?.name ?? ""} tip={me?.name ?? ""} icon={<Avatar src={me?.avatar} name={me?.name ?? ""} size={32} pattern={me?.id} />} on={lit === "me"} onClick={() => pick("me")} />
         ) : (
         <ListRow
           depth={0}
@@ -330,17 +330,17 @@ const TONES: Record<Exclude<Top, "me">, string> = {
 };
 
 /** A line of the list as a narrow window's rail draws it: its icon (oneself's face) over its name,
- *  centred (kumo, 2026-12-08), a long name on two short lines a step smaller, a person's on one,
+ *  centred (kumo, 2026-12-08; bare: oneself's face alone, no name under it, kumo, 2026-12-08), a long name on two short lines a step smaller, a person's on one,
  *  cut with an ellipsis; tip: more than the name says (the browser's menu), in its tip and for a reader;
  *  chosen, raised as the sidebar's chosen row; mark: a red dot (a request waiting, a newer release). */
-function RailKey({ label, tip, icon, on, onClick, extra, mark }: { label: string; tip?: string; icon: ReactNode; on: boolean; onClick?: () => void; extra?: Record<string, unknown>; mark?: boolean }) {
+function RailKey({ label, tip, icon, on, onClick, extra, mark, bare }: { label: string; tip?: string; icon: ReactNode; on: boolean; onClick?: () => void; extra?: Record<string, unknown>; mark?: boolean; bare?: boolean }) {
   const key = (
     <button type="button" aria-label={tip ?? label} aria-current={on || undefined} onClick={onClick} {...extra} className={cn("g-press my-px flex w-full flex-col items-center gap-1 rounded-md py-1.5", on ? "g-picked" : "hover:g-picked")}>
       <span className="relative grid min-h-5 place-items-center">
         {icon}
         {mark && <span className="absolute -top-0.5 -right-1.5 size-2 rounded-full bg-err shadow-[0_0_0_1.5px_var(--rail)]" aria-hidden />}
       </span>
-      <span className={cn("w-full text-center leading-[1.2]", label.length > 12 ? "text-[calc(8.5px*var(--s))]" : "text-[calc(9.5px*var(--s))]", on ? "text-ink" : "text-ink-2", tip === label ? "truncate px-1" : "line-clamp-2 text-balance break-words")}>{label}</span>
+      {!bare && <span className={cn("w-full text-center leading-[1.2]", label.length > 12 ? "text-[calc(8.5px*var(--s))]" : "text-[calc(9.5px*var(--s))]", on ? "text-ink" : "text-ink-2", tip === label ? "truncate px-1" : "line-clamp-2 text-balance break-words")}>{label}</span>}
     </button>
   );
   return tip ? (
