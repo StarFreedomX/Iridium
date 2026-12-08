@@ -36,6 +36,7 @@ import { useList } from "./store";
 import { agentName, AGENTS, Avatar, cn, keep, kept, Logo, PeerFace, PopSurface, ServerFace, Tip, tokens } from "./ui";
 import { byVia, grouped, groupOf, IRIDIUM } from "./usagevia";
 import { Pills } from "./pills";
+import { WithNode } from "./nodebadge";
 
 export const dollars = (n: number) => (n >= 1000 ? `$${Math.round(n).toLocaleString("en-US")}` : n >= 100 ? `$${Math.round(n)}` : `$${n.toFixed(2)}`);
 
@@ -253,7 +254,11 @@ function who(u: Usage | undefined, id: string): { name: string; mark: (size: num
   if (x)
     return {
       name: x.name,
-      mark: (n, tint) => (x.app === SystemID ? <SystemMark size={n} tint={tint} /> : x.type === "iridium" ? <PeerFace src={x.avatar} size={n} /> : <Avatar src={x.avatar} name={x.name} size={n} tint={tint} />),
+      mark: (n, tint) => (x.app === SystemID ? <SystemMark size={n} tint={tint} /> : x.type === "iridium" ? <PeerFace src={x.avatar} size={n} /> : (
+          <WithNode of={id} size={n}>
+            <Avatar src={x.avatar} name={x.name} size={n} tint={tint} />
+          </WithNode>
+        )),
     };
   const Icon = id ? UserX : CircleHelp;
   return {

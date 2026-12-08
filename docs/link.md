@@ -39,7 +39,7 @@
 - 不用审批：Link 应用的登录，对方直接放行（Link 是互相信任）。旧的按种类的登录照旧，留着。
 - 名字在频道里撞了，照昵称规矩在那个频道加 -2；名字、头像别的时候和原来一致。
 - 范围：Link 应用的登录，在这条 Link 共享的组里的频道能读、能说、能改删自己的；别处照应用的登录（权限表加这一类）。
-- 用量：记在这个登录名下（“Mio · Kumo-2”）；每次调用带上这一轮替这边哪个真人用户干（`_data.for`），对方记下。
+- 用量：记在这个登录名下（名字照搬，节点用头像角标标出）；每次调用带上这一轮替这边哪个真人用户干（`_data.for`），对方记下。
 
 ### 远端频道
 - 走这边连到对方的那条 Link（这边是对方的应用）：读、说、改、表情就是对方的 Satori HTTP，带 TOKEN 和这个登录；事件就是已有的 `/v1/events` 流。不经会话连接。只单向配对（没有回连）的没有远端频道。
@@ -63,7 +63,7 @@
 ### 第一步（已做，2026-12-08）
 - 审批：`gate.Config.LoginApproved(应用)`，server 注入，是 Link 节点的应用就答是；`withLogin` 见到这样的新登录直接加上、放行（照常发 `login-added`）。别的审批不变。
 - `internal/link.Client`（`*Manager` 实现，server 里是 `Server.linkc`，测试可换）：`Of(应用)`、`Online`、`Self`（这边在对方的应用 ID，读 `GET me`）、`Call(节点, 登录, 方法, body)`、`Register`、`OnEvent`。`Call` 前先注册：登录名、头像、种类变了才再注册（`login.get` 带 `_data.agent`，再 `PUT /v1/internal/me/logins/{登录}/profile {name, avatar}`）；body 加 `_data.for {id, name}`。
-- 对方（答的一边）：入口一处查（`linkEntry`）：方法在白名单里（频道、组、成员的读，消息的增读改删，表情，`login.get`），改删只限自己的话；`_data.for` 记在 `linkfor:<成员>`（最新一条）。说话照外来应用的登录记，名字撞了 `Free` 加 -2，agent 的登录（`agent:…`）带 `_data.seen` 做发送检查。用量里登录名后加“ · <节点>”。
+- 对方（答的一边）：入口一处查（`linkEntry`）：方法在白名单里（频道、组、成员的读，消息的增读改删，表情，`login.get`），改删只限自己的话；`_data.for` 记在 `linkfor:<成员>`（最新一条）。说话照外来应用的登录记，名字撞了 `Free` 加 -2，agent 的登录（`agent:…`）带 `_data.seen` 做发送检查。用量里只写登录名，节点由头像角标标出。
 - 这边（问的一边）：`satori.Forwarder`，`<节点>/<ID>` 交给它，访客拒绝；对方断开回 409 `offline`。事件经 `Service.Put` 进事件流（不带对方的序号，这边自己编）。远端的用户、频道、组带 `_data.node`（节点应用 ID）；断开时列记着的行，频道、组的 `_data.offline` 为真。
 
 ### 第二步（已做，2026-12-08）

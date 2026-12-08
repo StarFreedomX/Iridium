@@ -214,7 +214,7 @@ func TestLinkRemoteChannels(t *testing.T) {
 	if f, ok := a.s.linkForOf(m.Author); !ok || f.ID != me.ID {
 		t.Fatalf("for, at A: %+v %v", f, ok)
 	}
-	if w, ok := a.s.usageWho(m.Author); !ok || !strings.HasSuffix(w.Name, " · "+a.s.Tag(whose)) || !strings.HasPrefix(w.Name, me.Name) {
+	if w, ok := a.s.usageWho(m.Author); !ok || w.Name != me.Name {
 		t.Fatalf("its usage name at A: %+v", w)
 	}
 	// Its own words changed; A's not.
