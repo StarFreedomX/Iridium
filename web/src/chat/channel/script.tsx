@@ -4,11 +4,12 @@
 // 停用/启用, 编辑, 删除 asked again in place; what a run gave; its latest runs, sliding open); the
 // editor (名称, 介绍, 头像, 命令, 触发), a new one from a template first (唤醒词, 定时提醒, 空白).
 // Opened from a script's face beside what it said, and from the members' list (top.tsx).
+import { Menu } from "@base-ui/react/menu";
 import { Popover } from "@base-ui/react/popover";
 import { useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { useQuery } from "../../api/query";
 import { Bot, ChevronLeft, ChevronRight, CircleOff, CirclePlay, LoaderCircle, PencilLine, Play, Plus, SquareTerminal, Trash2 } from "lucide-react";
-import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
 import { api, ApiError } from "../../api/client";
 import type { Agent, NewScript, Script, ScriptBy, ScriptRun } from "../../api/types.gen";
 import { t, useLang } from "../../i18n";
@@ -17,9 +18,11 @@ import { openChat } from "../../route";
 import { useManages } from "../../data";
 import { useCarried, useList } from "../../store";
 import { errText, toast } from "../../toast";
-import { ago, cn, CopyKey, IconKey, PopSurface, titleOf, useMinute } from "../../ui";
+import { ago, cn, CopyKey, IconKey, MENU_ITEM, MenuPortal, PopSurface, ROOM_SIDE, titleOf, useMinute, usePointAnchor } from "../../ui";
+import { POPUP } from "./invite";
 import { Frame } from "./edit";
 import { Face, MemberFace } from "./face";
+import { Facts } from "../../card";
 import { mayAct, useMembers } from "./gate";
 import { isSystem, validNick } from "./lib";
 import { CARD_POP, ProfileCard, type CardKey } from "./profilecard";
@@ -68,7 +71,7 @@ export const IrTag = () => <span className="shrink-0 rounded-sm bg-fill-2 px-1 t
 export const scriptState = (x: Script) => (!x.enabled ? t("script.off") : x.last && x.last.code !== 0 ? t("script.failed") : "");
 
 /** A page of the popover: a command's card, its editor, a new one's draft. */
-export type ScriptPage = { k: "card"; name: string } | { k: "edit"; name: string };
+export type ScriptPage = { k: "card"; name: string; run?: boolean } | { k: "edit"; name: string };
 
 /** The popover at anchor, open while page is (a press elsewhere or Esc: done). still: out of a
  *  face in a conversation, where it opened. */
@@ -86,6 +89,53 @@ export function ScriptPop({ channel, anchor, page, done, still, align }: { chann
   );
 }
 
+/** A command's face's menu, the right button or a finger held down, as an agent's face has one:
+ *  运行, 停用/启用, 编辑, and 删除 last, in red, asked again in place. */
+export function ScriptMenu({ channel, name, at, close, open }: { channel: string; name: string; at: { x: number; y: number } | null; close: () => void; open: (p: ScriptPage) => void }) {
+  const anchor = usePointAnchor(at);
+  const qc = useQueryClient();
+  const x = useScripts(channel)?.find((s) => s.name === name);
+  const may = mayAct(useMembers(channel));
+  const [sure, setSure] = useState(false);
+  useEffect(() => {
+    if (!sure) return;
+    const id = setTimeout(() => setSure(false), 3000);
+    return () => clearTimeout(id);
+  }, [sure, at]);
+  if (!x || !may) return null;
+  const fail = (e: unknown) => toast(t("err.action"), { error: true, description: why(e) });
+  const put = (s: Script) => qc.setQueryData<Script[]>(scriptsKey(channel), (all) => all?.map((y) => (y.name === name ? s : y)));
+  const later = (f: () => void) => () => requestAnimationFrame(f);
+  const item = (i: number, icon: ReactNode, label: string, run: () => void, o: { tone?: string; keep?: boolean } = {}) => (
+    <Menu.Item key={i} onClick={run} closeOnClick={!o.keep} style={{ "--i": i } as CSSProperties} className={cn(MENU_ITEM, o.tone)}>
+      <span className={o.tone ?? "text-ink-2"}>{icon}</span>
+      <span className="flex-1">{label}</span>
+    </Menu.Item>
+  );
+  return (
+    <Menu.Root open={at !== null} onOpenChange={(o) => !o && (setSure(false), close())}>
+      <MenuPortal>
+        <Menu.Positioner anchor={anchor} {...ROOM_SIDE} align="start" collisionPadding={8} className="z-50">
+          <Menu.Popup finalFocus={false} className={cn(POPUP, "no-bar max-h-(--available-height) min-w-52 overflow-y-auto p-1.5")}>
+            <div className="g-stagger flex flex-col">
+              {item(0, <Play size={15} />, t("script.run"), later(() => open({ k: "card", name, run: true })))}
+              {item(1, x.enabled ? <CircleOff size={15} /> : <CirclePlay size={15} />, t(x.enabled ? "script.disable" : "script.enable"), () => void api.patchScript(channel, name, { enabled: !x.enabled }).then(put, fail))}
+              {item(2, <PencilLine size={15} />, t("script.change"), later(() => open({ k: "edit", name })))}
+              {item(
+                3,
+                <Trash2 size={15} />,
+                t(sure ? "script.removeSure" : "script.remove"),
+                sure ? () => void api.removeScript(channel, name).then(() => qc.setQueryData<Script[]>(scriptsKey(channel), (all) => all?.filter((y) => y.name !== name)), fail) : () => setSure(true),
+                { tone: "text-err", keep: !sure },
+              )}
+            </div>
+          </Menu.Popup>
+        </Menu.Positioner>
+      </MenuPortal>
+    </Menu.Root>
+  );
+}
+
 /** The popover's pages, one after another: forward slides in from the right, back from the left. */
 function ScriptPages({ channel, start, done }: { channel: string; start: ScriptPage; done: () => void }) {
   useLang();
@@ -99,7 +149,7 @@ function ScriptPages({ channel, start, done }: { channel: string; start: ScriptP
   const key = `${stack.length}`;
   switch (page.k) {
     case "card":
-      return <Card key={key} channel={channel} name={page.name} dir={dir} back={back} edit={() => go({ k: "edit", name: page.name })} done={done} />;
+      return <Card key={key} channel={channel} name={page.name} runNow={page.run} dir={dir} back={back} edit={() => go({ k: "edit", name: page.name })} done={done} />;
     case "edit":
       return <Editor key={key} channel={channel} name={page.name} dir={dir} back={back} saved={saved} />;
   }
@@ -132,7 +182,7 @@ function Slide({ open, children }: { open: boolean; children: ReactNode }) {
 }
 
 /** A script's card. */
-function Card({ channel, name, dir, back, edit, done }: { channel: string; name: string; dir?: "back"; back?: () => void; edit: () => void; done: () => void }) {
+function Card({ channel, name, runNow, dir, back, edit, done }: { channel: string; name: string; runNow?: boolean; dir?: "back"; back?: () => void; edit: () => void; done: () => void }) {
   const lang = useLang();
   const qc = useQueryClient();
   const x = useScripts(channel)?.find((s) => s.name === name);
@@ -142,14 +192,15 @@ function Card({ channel, name, dir, back, edit, done }: { channel: string; name:
   const runs = useQuery({ queryKey: runsKey(channel, name), queryFn: () => api.scriptRuns(channel, name), staleTime: 0, retry: false, enabled: !!x });
   const [ran, setRan] = useState<ScriptRun | null>(null);
   const [running, setRunning] = useState(false);
-  const [sure, setSure] = useState(false);
   const [busy, setBusy] = useState(false);
   const [list, setList] = useState(false);
+  // Opened by its menu's 运行: run as it opens.
+  const started = useRef(false);
   useEffect(() => {
-    if (!sure) return;
-    const id = setTimeout(() => setSure(false), 3000);
-    return () => clearTimeout(id);
-  }, [sure]);
+    if (!runNow || !x || started.current) return;
+    started.current = true;
+    run();
+  });
   if (!x) return null;
   const put = (s: Script) => qc.setQueryData<Script[]>(scriptsKey(channel), (all) => all?.map((y) => (y.name === name ? s : y)));
   const run = () => {
@@ -173,15 +224,6 @@ function Card({ channel, name, dir, back, edit, done }: { channel: string; name:
     keys.push({ key: "run", icon: running ? <LoaderCircle size={14} className="animate-spin" /> : <Play size={14} />, label: t("script.run"), run, disabled: running });
     keys.push({ key: "on", icon: x.enabled ? <CircleOff size={14} /> : <CirclePlay size={14} />, label: t(x.enabled ? "script.disable" : "script.enable"), run: act(() => api.patchScript(channel, name, { enabled: !x.enabled }).then(put)), disabled: busy });
     keys.push({ key: "edit", icon: <PencilLine size={14} />, label: t("script.change"), run: edit });
-    // 删除 asked again in its own place (docs/前端设计规范.md "确认在原处").
-    keys.push({
-      key: "remove",
-      icon: <Trash2 size={14} />,
-      label: t(sure ? "script.removeSure" : "script.remove"),
-      tone: sure ? "text-err" : undefined,
-      disabled: busy,
-      run: sure ? act(() => api.removeScript(channel, name).then(() => (qc.setQueryData<Script[]>(scriptsKey(channel), (all) => all?.filter((y) => y.name !== name)), done()))) : () => setSure(true),
-    });
   }
   const w = triggerWords();
   const state = scriptState(x);
@@ -200,8 +242,15 @@ function Card({ channel, name, dir, back, edit, done }: { channel: string; name:
         keys={keys}
         more={
           <>
-            <Changed channel={channel} by={x.changed} done={done} />
-            <p className="m-0 mt-1 truncate text-xs leading-5 text-ink-3">{t("script.made", { name: byName(x.made), date: day(x.made.at, lang) })}</p>
+            <div className="mt-3.5 text-sm">
+              <Facts
+                rows={[
+                  [t("script.fChanged"), <Changed channel={channel} by={x.changed} done={done} />],
+                  [t("script.fMade"), `${byName(x.made)} · ${day(x.made.at, lang)}`],
+                  [t("script.fUsage"), x.changed.session ? t("script.usageTurn") : t("script.usageTo", { name: byName(x.changed) })],
+                ]}
+              />
+            </div>
             <h3 className={HEAD}>{t("script.triggers")}</h3>
             <ul className="m-0 flex list-none flex-col p-0">
               {x.on.map((tr, i) => (
@@ -242,31 +291,24 @@ function Changed({ channel, by, done }: { channel: string; by: ScriptBy; done: (
   const members = useMembers(channel);
   const row = by.session ? list?.find((s) => s.id === by.session) : undefined;
   const kind = (row?.agent ?? members?.members.find((m) => m.session === by.session)?.agent ?? "") as Agent;
-  const chip = (s?: string) => s && <span className="shrink-0 rounded-sm bg-fill px-1.5 text-xs leading-5 text-ink-2">{s}</span>;
   return (
-    <>
-      <h3 className={HEAD}>{t("script.changedBy")}</h3>
-      <div className="no-bar flex h-7 items-center gap-2 overflow-x-auto whitespace-nowrap">
-        {by.session ? (
-          <span className="grid size-5 shrink-0 place-items-center rounded-full bg-fill">
-            <Face id={by.session} agent={kind} size={20} logo={12} />
-          </span>
-        ) : (
-          <MemberFace member={by.member ?? ""} name={by.name} size={20} />
-        )}
-        <span className="shrink-0 text-sm">{byName(by)}</span>
-        {chip(by.model)}
-      </div>
-      <div className="no-bar flex h-5 items-center gap-2 overflow-x-auto text-xs whitespace-nowrap text-ink-3">
-        <span className="shrink-0">{ago(by.at)}</span>
-        {by.session && (
-          <button type="button" onClick={() => (done(), openChat(by.session!))} className="shrink-0 rounded-sm underline decoration-ink-4 underline-offset-2 hover:text-ink hover:decoration-ink-2">
-            {t("script.via", { name: row ? titleOf(row) : by.session.slice(0, 8) })}
-          </button>
-        )}
-      </div>
-      <p className="m-0 text-xs leading-5 text-ink-3">{t("script.pays")}</p>
-    </>
+    <span className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5">
+      {by.session ? (
+        <span className="grid size-4 shrink-0 place-items-center rounded-full bg-fill">
+          <Face id={by.session} agent={kind} size={16} logo={10} />
+        </span>
+      ) : (
+        <MemberFace member={by.member ?? ""} name={by.name} size={16} />
+      )}
+      <span className="min-w-0 truncate text-ink">{byName(by)}</span>
+      {by.model && <span className="shrink-0 rounded-sm bg-fill px-1 text-xs leading-4 text-ink-2">{by.model}</span>}
+      <span className="shrink-0 text-ink-3">· {ago(by.at)}</span>
+      {by.session && (
+        <button type="button" onClick={() => (done(), openChat(by.session!))} className="shrink-0 rounded-sm text-ink-3 underline decoration-ink-4 underline-offset-2 hover:text-ink hover:decoration-ink-2">
+          {t("script.via", { name: row ? titleOf(row) : by.session.slice(0, 8) })}
+        </button>
+      )}
+    </span>
   );
 }
 

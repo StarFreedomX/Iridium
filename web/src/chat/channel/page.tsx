@@ -24,7 +24,7 @@ import { PULL } from "../../sheet";
 import { getCarried, onCarried, setCarried, useCarried, useConfirms, useList, useListRow, useSession } from "../../store";
 import { also, carries, events, opened, type SatoriEvent } from "../../stream";
 import { errText, toast } from "../../toast";
-import { agentName, cn, lampOf, PopSurface, ServerFace, useEver } from "../../ui";
+import { agentName, cn, lampOf, PopSurface, ServerFace, useEver, useLongPress, useMenuAt } from "../../ui";
 import { useSecret } from "../../secrets";
 import { AskLine, Asks } from "../asks";
 import { placeDropped } from "../at";
@@ -70,7 +70,7 @@ import { PersonCard, PersonMenu, useNamed } from "./person";
 import { ActorLink, NickLink, Nicks, NickWords, SeqRefs, type Seqs } from "./nick";
 import { useRecalled } from "../reactions";
 import { lendWork, unlendWork } from "./workkey";
-import { ScriptPop, useScripts, type ScriptPage } from "./script";
+import { ScriptMenu, ScriptPop, useScripts, type ScriptPage } from "./script";
 import { isFar, nodeOf } from "../../node";
 import { nodeRowsRead, useNodeRow } from "../../noderows";
 import { WithNode } from "../../nodebadge";
@@ -1123,16 +1123,27 @@ function ScriptGroup({ msgs, bare, channel, agents, quote, quoted, old, jump }: 
   const known = !!useScripts(channel)?.some((x) => x.name === name);
   const faceKey = useRef<HTMLButtonElement>(null);
   const [card, setCard] = useState<ScriptPage | null>(null);
+  const [menuAt, setMenuAt] = useMenuAt();
+  const hold = useLongPress(setMenuAt, { suppressTouchClick: true });
   return (
     <MsgRow className="flex min-w-0 items-start gap-2.5">
       {bare ? (
         <span className="shrink-0" style={{ width: size }} />
       ) : known ? (
         <>
-          <button ref={faceKey} type="button" aria-label={name} onClick={() => setCard({ k: "card", name })} className="g-press shrink-0 cursor-pointer rounded-full">
+          <button
+            ref={faceKey}
+            type="button"
+            aria-label={name}
+            {...hold}
+            onClick={() => setCard({ k: "card", name })}
+            onContextMenu={(e) => (e.preventDefault(), setMenuAt({ x: e.clientX, y: e.clientY }))}
+            className="g-press shrink-0 cursor-pointer rounded-full"
+          >
             <ServerFace size={size} />
           </button>
           <ScriptPop channel={channel} anchor={faceKey} page={card} done={() => setCard(null)} still />
+          <ScriptMenu channel={channel} name={name} at={menuAt} close={() => setMenuAt(null)} open={setCard} />
         </>
       ) : (
         <ServerFace size={size} />
