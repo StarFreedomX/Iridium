@@ -70,7 +70,7 @@ func (s *Server) mayUse(c caller, st api.Session) bool {
 }
 
 // needsFor is what of l caller c sees: applications for a person on ir_web or at the host, asks of
-// the sessions it may use.
+// the sessions it may use, what a computer turned down for its owner.
 func (s *Server) needsFor(c caller, l []api.Need) []api.Need {
 	out := make([]api.Need, 0, len(l))
 	for _, n := range l {
@@ -88,6 +88,11 @@ func (s *Server) needsFor(c caller, l []api.Need) []api.Need {
 				continue
 			}
 			if st, err := s.ss.State(n.Session); err == nil && s.mayUse(c, st.Session) {
+				out = append(out, n)
+			}
+		case api.NeedComputerGrant:
+			// What a computer turned down: its owner's alone (seesGrant).
+			if s.seesGrant(c, n) {
 				out = append(out, n)
 			}
 		default:

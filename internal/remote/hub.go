@@ -29,8 +29,8 @@ type Hub struct {
 	// Changed is called when a machine comes or goes.
 	Changed func(id string)
 	// Denied is called when an executor turns down a file request (fs.*) for path: ctx is the
-	// request's.
-	Denied func(ctx context.Context, machine, method, path string)
+	// request's. What it returns is the error the request gets instead (nil: the executor's).
+	Denied func(ctx context.Context, machine, method, path string) error
 	// NameOf is an app's name now, by its ID, for Find; nil: the name it connected with.
 	NameOf func(id string) string
 	// LocalProcessStart identifies a loopback executor's process by its OS start time.
@@ -650,7 +650,9 @@ func (m *Machine) Call(ctx context.Context, method string, params, out any) erro
 	if err != nil && m.hub.Denied != nil && strings.HasPrefix(method, "fs.") && wire.IsCode(err, wire.CodeDenied) {
 		var p struct{ Path string }
 		if b, merr := json.Marshal(params); merr == nil && json.Unmarshal(b, &p) == nil && p.Path != "" {
-			m.hub.Denied(ctx, m.id, method, p.Path)
+			if e := m.hub.Denied(ctx, m.id, method, p.Path); e != nil {
+				err = e
+			}
 		}
 	}
 	return err

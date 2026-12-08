@@ -38,17 +38,21 @@ func callerAt(ctx context.Context) caller {
 	return c
 }
 
-// watchDenials: what the executors turn down (remote.Hub.Denied) is told as machineDenied does.
+// watchDenials: what the executors turn down (remote.Hub.Denied) is told as machineDenied does;
+// an agent's request no card is made for (a turn not the computer's owner's) reads why.
 func (s *Server) watchDenials() {
 	if s.Remote == nil {
 		return
 	}
-	s.Remote.Denied = func(ctx context.Context, machine, method, p string) {
+	s.Remote.Denied = func(ctx context.Context, machine, method, p string) error {
 		dir := p
 		if method != "fs.list" && method != "fs.mkdir" {
 			dir = parentOf(p)
 		}
-		s.machineDenied(ctx, machine, false, dir)
+		if s.machineDenied(ctx, machine, false, dir) || callerAt(ctx).session == "" {
+			return nil
+		}
+		return &wire.Error{Code: wire.CodeDenied, Message: notOwnersText(s.computerName(machine), p)}
 	}
 }
 
@@ -67,19 +71,18 @@ func parentOf(p string) string {
 }
 
 // machineDenied: machine turned down an agent's request in a session, for command lines (shell)
-// or for folder dir: its session gets a card to allow it, unless one waits already. Command lines
-// are told at the computer's terminal too (paths it tells by itself).
+// or for folder dir: its session gets a card to allow it, unless one waits already. A computer is
+// its owner's (kumo, 2026-12-08: 谁叫的给谁): the card is made in a turn of its owner's alone, for
+// its owner alone (seesGrant); another's turn, the host's too, makes none. Command lines are told
+// at the computer's terminal too (paths it tells by itself).
 func (s *Server) machineDenied(ctx context.Context, machine string, shell bool, dir string) bool {
 	c := callerAt(ctx)
-	name := machine
-	if info, ok := s.gate().Endpoint(machine); ok {
-		name = info.Name
-	}
+	name := s.computerName(machine)
 	if shell && s.Remote != nil {
 		if mc := s.Remote.Find(machine); mc != nil && mc.Has(wire.CapGrant) {
 			by := c.Name
 			if c.session != "" {
-				by = "会话「" + s.sessionTitle(c.session) + "」"
+				by = "agent「" + s.agentShown(c.session) + "」"
 			}
 			nctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 			_ = mc.Notify(nctx, wire.EventDenied, wire.DeniedEvent{What: "shell", By: by})
@@ -87,6 +90,10 @@ func (s *Server) machineDenied(ctx context.Context, machine string, shell bool, 
 		}
 	}
 	if c.session == "" || (!shell && dir == "") {
+		return false
+	}
+	if owner := s.computerOwner(machine); owner != "" && (!c.Web() || c.Login != owner) {
+		s.logf("server: %s was turned down at %s (shell %v, %q): not its owner's turn, no card", c.Name, name, shell, dir)
 		return false
 	}
 	for _, n := range s.asks.pending().Pending {
@@ -99,15 +106,43 @@ func (s *Server) machineDenied(ctx context.Context, machine string, shell bool, 
 	return true
 }
 
-// sessionTitle is session id's name as a person reads it; its id's start if none.
-func (s *Server) sessionTitle(id string) string {
-	if st, err := s.ss.State(id); err == nil && st != nil {
-		if st.Name != "" {
-			return st.Name
-		}
-		if st.Title != "" {
-			return st.Title
-		}
+// computerName is computer id's name, its id if none.
+func (s *Server) computerName(id string) string {
+	if info, ok := s.gate().Endpoint(id); ok && info.Name != "" {
+		return info.Name
+	}
+	return id
+}
+
+// computerOwner is computer id's owner (a login of ir_web), "" none.
+func (s *Server) computerOwner(id string) string {
+	if info, ok := s.gate().Endpoint(id); ok && s.isComputer(info) {
+		return info.Owner
+	}
+	return ""
+}
+
+// seesGrant: c sees and answers computer_grant need n: its computer's owner in person; for one
+// nobody owns, one who manages (panel), as before computers had owners.
+func (s *Server) seesGrant(c caller, n api.Need) bool {
+	if owner := s.computerOwner(n.Computer); owner != "" {
+		return webPerson(c) && c.Login == owner
+	}
+	return s.panel(c)
+}
+
+// answersOwn: the need the request names is a computer_grant c sees (seesGrant): its owner
+// answers it, a guest too.
+func (s *Server) answersOwn(c caller, r *http.Request) bool {
+	n, ok := s.asks.peek(r.PathValue("id"))
+	return ok && n.Kind == api.NeedComputerGrant && s.seesGrant(c, n)
+}
+
+// agentShown is session id's agent as a person reads it (channel.Service.Shown): its name, else
+// its model's; its id's start without channels.
+func (s *Server) agentShown(id string) string {
+	if s.ch != nil {
+		return s.ch.Shown(id)
 	}
 	return id[:min(8, len(id))]
 }
@@ -233,6 +268,12 @@ func sepOf(p string) string {
 		return "/"
 	}
 	return `\`
+}
+
+// notOwnersText is what an agent reads when computer name turned down path in a turn not its
+// owner's: no card, no one asked.
+func notOwnersText(name, path string) string {
+	return fmt.Sprintf("%s: not under the folders %s serves; only its owner widens them, in a turn of the owner's, and this turn is not: no one is asked", path, name)
 }
 
 // noShellText is what an agent reads when command lines are off at machine (name): a card in its
