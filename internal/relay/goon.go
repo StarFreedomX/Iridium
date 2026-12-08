@@ -41,14 +41,12 @@ func (r *Relay) goOn(id, ch string, seq int64, after, ev string) {
 	}
 }
 
-// quotaNotice: session n.Session's agent was refused for its quota till n.Resets, or (-1) let go
-// on. Refused in a turn of a call here, the call is kept in its ledger and it is woken to go on
-// there once the quota is back (QuotaMargin after); let go on, nothing waits.
+// quotaNotice: session n.Session's agent, one this Iridium runs (ownHome), was refused for its
+// quota till n.Resets, or (-1) let go on. Refused in a turn of a call here, the call is kept in
+// its ledger and it is woken to go on there once the quota is back (QuotaMargin after); let go
+// on, nothing waits. One another Iridium runs waits there.
 func (r *Relay) quotaNotice(n session.Notice) {
 	id := n.Session
-	if _, far := r.host.Far(id); far {
-		return
-	}
 	r.lmu.Lock()
 	defer r.lmu.Unlock()
 	l, had := r.ledger.SessionLedger(id)

@@ -216,7 +216,7 @@ func (r *Relay) tell(ctx context.Context, to string, c *route.Call, after string
 	if c != nil {
 		work = workAt{Channel: c.Channel, New: true}
 	}
-	w, keep := r.iridiumWords(to, false, work, evs...)
+	w, keep := r.home(to).words(to, false, work, evs)
 	in := assemble.Of(r.compose.Iridium(w))
 	if in.Empty() {
 		return nil

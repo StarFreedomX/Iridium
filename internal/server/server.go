@@ -231,13 +231,7 @@ func New(cfg config.Config, m *session.Manager, h *hub.Hub, logf func(string, ..
 	m.SetAnnotate(s.files.AnnotateBlocks) // a page of messages and a state's tail name files
 	s.ch = channel.New(s.st, s.ss, logf)
 	// One another Iridium runs: its name is that one's, as its last state said it (docs/link.md).
-	s.ch.Far = func(id string) (*api.SessionState, bool) {
-		app := s.far.Far(id)
-		if app == "" {
-			return nil, false
-		}
-		return s.far.Remote(app).Last(id), true
-	}
+	s.ch.Far = s.far.FarLast
 	// An agent's name in a channel none of its people goes by: "@kumo" calls one, never both
 	// (kumo, 2026-12-06).
 	s.ch.PeopleNames = s.peopleNames
@@ -749,8 +743,8 @@ func (s *Server) command(ctx context.Context, c caller, from, ch, to string, req
 	if err != nil {
 		return api.SendReply{}, fileErr{err}
 	}
-	// One another Iridium runs: its files put there, named by their paths there.
-	s.relay.FarFiles(ctx, to, s.files.Refs(ch, req.Attachments), &text)
+	// Where it runs: one another Iridium runs, its files put there, named by their paths there.
+	s.relay.GiveFiles(ctx, to, s.files.Refs(ch, req.Attachments), &text)
 	if req.ID == "" {
 		req.ID = session.NewInputID()
 	}

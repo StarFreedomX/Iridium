@@ -162,13 +162,15 @@ Link 共享的除了 agent 种类，还有文件夹组（kumo，2026-12-06，`do
 接在 `sessions.Sessions` 这一层（`internal/sessions`）：B 的服务端、频道、页面、Satori 只认这个接口。
 
 - `sessions.Router` 是唯一判断本地还是远端的地方：按会话 ID，记在 B 的 `far:<ID>`（哪个应用、哪个登录）里的交给那个应用的 `Remote`，其余交给本机 `session.Manager`。
+- 调用方不再各自问“是不是远端”，差别放在两个实现里（依赖注入，kumo，2026-12-08）：relay 按 Router 的回答给每个会话一个 `home`（`relay/home.go`）：`ownHome` 记账、说 Iridium 的话、记提示、给文件夹组、文件照这边的路径；`farHome` 这些都由 A 做，B 只给事件，频道的话写明是哪个 Iridium，文件传到 A（`relay.GiveFiles`）。服务端要远端的最后状态、对方给不给 ir 也问 Router（`FarLast`、`Gives`）。
+- 仍按会话问的：身份和权限（文件链接、`ir cp`、Link 应用的 agent 是不是这个会话的、提问算谁的）、远端文件的读法（经 `File` 取整个文件，不做缩略图，也不在 B 的磁盘上按 A 的路径找）、远端会话进出频道（A 那边 `Close`，本机归档）、频道里 agent 的名字（`channel.Service.Far`，名字在 A）、升级步骤。
 - `Remote` 每个方法一行，转成一次调用；A 那边 `sessions.Serve` 按方法名（反射）调自己的 `Sessions`。新加一个方法不用改两边的转发代码。
 - 连接：A 在 Link 连上后拨 B 的 `GET /v1/internal/link/sessions`（应用 TOKEN、`X-Iridium-Machine`），一条 WebSocket，每 30 秒 ping 一次。A 先说 `hello`（它答哪些方法、版本）；B 发 `sub`（它在看的会话）；之后 B→A 是调用 `{id, m, a}`，A→B 是回答 `{id, r|e}` 和推送 `{s, notice|state|draft}`。错误按种类（找不到、不在线、拒绝……）在 B 还原成同样的错误。
 - A 只答它替 B 跑的会话（`driven:` 记录），别的一律“找不到”。B 能调的是频道里的人对 agent 做的事：读、发、停、答、选模型和思考强度、文件；审批模式、规则、命令行、审批请求是 A 的主人的，B 调不了（`sessions.PeerMay`）。B 发来的话在 A 记作来自 B（下面“用量”），agent 看到的标签仍是 `[link]`。
 - 新建：B 加成员时调 `Open{login, model, effort, channel, nick}`，A 按共享的登录新建一个会话（不进侧边栏），给了 `nick` 就在 A 设成它的名字；移出频道调 `Close`。
 - B 上的状态：A 推来的状态叠上 B 自己的名字、分组、颜色、所在频道；`Machine` 是那个应用。A 不在线时用最后一次存下的状态（`far-state:<ID>`，10 秒最多存一次），标 `Offline`，调用直接报“不在线”。
 - 文件：B 的页面打开这个会话里的文件时经 `File` 从 A 取（最多 32 MB）。
-- 附件（kumo，2026-12-08）：B 把带附件的话交给 A 跑的 agent 时（整条给的附件：叫它的那条和它之前同一人的几条；`relay.FarFiles`，命令也走这里），先经 `Upload` 把每个文件传进 A 上这个会话的上传目录（同 A 页面上的上传：`.iridium/uploads`），话里写 A 的路径。B 的路径从不给 A 的 agent。传不过去的（大于 32 MB、A 不在线、A 太旧没有 `Upload`、失败）写成 `[附件] 名字（未传到本机：原因）`。
+- 附件（kumo，2026-12-08）：B 把带附件的话交给 A 跑的 agent 时（整条给的附件：叫它的那条和它之前同一人的几条；`relay.GiveFiles`，命令也走这里），先经 `Upload` 把每个文件传进 A 上这个会话的上传目录（同 A 页面上的上传：`.iridium/uploads`），话里写 A 的路径。B 的路径从不给 A 的 agent。传不过去的（大于 32 MB、A 不在线、A 太旧没有 `Upload`、失败）写成 `[附件] 名字（未传到本机：原因）`。
 - 文件链接（2026-12-07）：链接由频道所在的 B 给。A 跑的 agent 在 B 叫起的一轮里 `POST internal/links path=<A 上的路径>`：A 先照常建自己的链接（路径不对、读不了当场报错），再把 `{ref: A 的链接 id}` 经 Link 转给 B（同 `TakesIr` 的转发）；B 经 `File` 从 A 取来复制一份，给出 B 的 `ir:<id>`，agent 拿到的是这个，写进 B 的频道就显示。B 的握手要带 `TakesLinks`，旧的 B 不带：仍是 A 的链接，B 上显示不出。不在 B 的一轮里（自己起的）是 A 的链接。B 不替 A 的 agent 读路径（400），`ref` 只认 A 转来的。B 上这个会话的文件 id 是 B 自己的链接时在 B 取，不问 A。
 - 额度、用量：B 页面上这个 agent 的额度条经 `Quota`、按住或右键打开的用量经 `Usage`（`GET usage?session=<ID>`）都向 A 要；A 答它替 B 跑的那些会话的用量，不含 A 自己的（kumo，2026-12-06：用量原先总是 B 这台的）。
 

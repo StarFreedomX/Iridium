@@ -322,12 +322,10 @@ func (r *Relay) routeSaid(m channel.Message) {
 	if m.D.Final {
 		go r.host.Heard(m.Channel, m.Seq, m.Text, m.Author, r.log.Shown(sender), r.Chain.Of(m.Channel, sender))
 		// A plain "@name" of a member calls no one: it is told so with its next input
-		// (docs/inputs.md "@"), where it runs here.
-		if _, far := r.host.Far(sender); !far {
-			if names := plainAts(m.Text, r.tableOfCh(m.Channel)); len(names) > 0 {
-				name, _ := r.facts.ChannelName(m.Channel)
-				r.noteFor(sender, assemble.PlainAt(cmp.Or(name, m.Channel), names))
-			}
+		// (docs/inputs.md "@"), by the Iridium that runs it.
+		if names := plainAts(m.Text, r.tableOfCh(m.Channel)); len(names) > 0 {
+			name, _ := r.facts.ChannelName(m.Channel)
+			r.home(sender).note(sender, assemble.PlainAt(cmp.Or(name, m.Channel), names))
 		}
 	}
 	r.passOn(m, sender)

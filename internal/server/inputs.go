@@ -137,13 +137,10 @@ func (s *Server) nameOfMember(member string) string {
 	return member
 }
 
-// Session is what session id's agent knows of itself: its system prompt's facts, its role,
-// model and mode. False for one another Iridium runs.
+// Session is what session id's agent, one this Iridium runs, knows of itself: its system
+// prompt's facts, its role, model and mode (asked by the relay of its own alone: relay.ownHome).
 func (f relayFacts) Session(id string) (relay.SessionFacts, bool) {
 	s := f.s
-	if _, far := s.farOf(id); far {
-		return relay.SessionFacts{}, false
-	}
 	st, err := s.m.State(id)
 	if err != nil {
 		return relay.SessionFacts{}, false

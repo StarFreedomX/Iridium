@@ -63,7 +63,7 @@ func (r *Relay) DeliverThere(ctx context.Context, d There) (bool, error) {
 			evs = append(evs, assemble.JoinedFrom(cmp.Or(d.Name, d.Channel), d.Channel, r.channelName(now)))
 		}
 	}
-	iw, keep := r.iridiumWords(to, true, work, evs...)
+	iw, keep := r.home(to).words(to, true, work, evs)
 	msgs, _ := assemble.Fit([]assemble.Msg{call}, true)
 	cw := assemble.Channel{ID: d.Channel, Name: d.Name, Ir: d.Ir, Msgs: msgs, Pull: r.host.HasIR(to)}
 	in := assemble.Of(r.compose.Iridium(iw), r.compose.Channel(cw))

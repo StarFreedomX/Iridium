@@ -69,11 +69,7 @@ func (h relayHost) SayThere(session, ch, text string) {
 // HasIR: session id's agent has an ir that reaches this Iridium: one hosted here, or one another
 // Iridium runs that sends its ir on here in the turns this one calls (sessions.TakesIr).
 func (h relayHost) HasIR(id string) bool {
-	if h.s.m.HasIR(id) {
-		return true
-	}
-	app := h.s.far.Far(id)
-	return app != "" && h.s.far.Remote(app).Gives(sessions.TakesIr)
+	return h.s.m.HasIR(id) || h.s.far.Gives(id, sessions.TakesIr)
 }
 
 func (h relayHost) EndpointName(id string) string {
@@ -81,9 +77,10 @@ func (h relayHost) EndpointName(id string) string {
 	return info.Name
 }
 
+// Far is the router's (sessions.Router.Far): the relay's home of each session (relay.home).
 func (h relayHost) Far(id string) (string, bool) {
-	r, ok := h.s.farOf(id)
-	return r.App, ok
+	app := h.s.far.Far(id)
+	return app, app != ""
 }
 
 func (h relayHost) NoteInput(id, input string, o gate.Identity)          { h.s.noteInput(id, input, o) }

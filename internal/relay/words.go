@@ -469,11 +469,9 @@ func (r *Relay) channelWords(ch string, me channel.Member, by map[string]channel
 		}
 		msgs = append(msgs, call)
 	}
-	c = assemble.Channel{ID: ch, Pull: r.host.HasIR(to)}
+	at := r.home(to)
+	c = assemble.Channel{ID: ch, Pull: r.host.HasIR(to), Ir: at.ir()}
 	c.Msgs, c.More = assemble.Fit(msgs, o.Calling != nil)
-	if _, far := r.host.Far(to); far {
-		c.Ir = r.host.OwnName()
-	}
 	cl, had := r.ledger.ChannelLedger(to, ch)
 	// Its process started since it was given this channel: what it was given is gone with it.
 	if proc := r.procOf(to); had && cl.Proc != proc {
@@ -522,15 +520,7 @@ func (r *Relay) channelWords(ch string, me channel.Member, by map[string]channel
 		// Who named it, as the members table names them.
 		c.Name, c.NamedBy, cl.Name = name, cmp.Or(t.byID[by.ID], by.Name), name
 	}
-	// Its folder group, as the members table: where the ledger lacks it or it changed. Not to an
-	// agent another Iridium runs: the folder is on this one, not where it runs.
-	if _, far := r.host.Far(to); !far {
-		if g, ok := r.facts.Guild(ch); ok {
-			if k := g.ID + "\x00" + g.Name + "\x00" + g.Folder; !had || cl.Guild != k {
-				c.Guild, cl.Guild = &g, k
-			}
-		}
-	}
+	at.folder(&c, ch, &cl, had)
 	if o.Title && c.Pull && ledger.Due(cl.TitleAt, cl.Calls) {
 		c.TodoTitle, cl.TitleAt = true, cl.Calls
 	}
@@ -552,6 +542,16 @@ func (r *Relay) eventOf(m channel.Message, t *table, by map[string]channel.Membe
 		e.Nick = cmp.Or(t.byID[ev.Member], ev.Nick)
 	}
 	return e
+}
+
+// folder gives c, channel ch's words to an agent this Iridium runs, its folder group, as the
+// members table: where the ledger cl lacks it or it changed (ownHome).
+func (r *Relay) folder(c *assemble.Channel, ch string, cl *ledger.Channel, had bool) {
+	if g, ok := r.facts.Guild(ch); ok {
+		if k := g.ID + "\x00" + g.Name + "\x00" + g.Folder; !had || cl.Guild != k {
+			c.Guild, cl.Guild = &g, k
+		}
+	}
 }
 
 // hashMembers names a members table as given.
@@ -579,16 +579,13 @@ type workAt struct {
 	New     bool
 }
 
-// iridiumWords are Iridium's words for session to now (docs/inputs.md): what changed since its
-// ledger, a name to choose (call: it is called; asked again every ledger.TodoEvery calls), and
-// events (those waiting for it, what its work channel is where it was compacted or the channel
-// is another than its last turn's (work), then evs); keep keeps its ledger once they were given.
-// None for a session another Iridium runs: that one says them.
-func (r *Relay) iridiumWords(to string, call bool, work workAt, evs ...string) (w assemble.Iridium, keep func()) {
+// ownWords are Iridium's words for session to, one this Iridium runs, now (docs/inputs.md): what
+// changed since its ledger, a name to choose (call: it is called; asked again every
+// ledger.TodoEvery calls), and events (those waiting for it, what its work channel is where it
+// was compacted or the channel is another than its last turn's (work), then evs); keep keeps its
+// ledger once they were given. One another Iridium runs is told them by that one (farHome).
+func (r *Relay) ownWords(to string, call bool, work workAt, evs ...string) (w assemble.Iridium, keep func()) {
 	keep = func() {}
-	if _, far := r.host.Far(to); far {
-		return assemble.Iridium{Events: evs}, keep
-	}
 	f, ok := r.facts.Session(to)
 	if hs, ok := r.host.TakeHints(to); ok {
 		evs = append(hs, evs...)
@@ -706,15 +703,10 @@ func (r *Relay) procOf(id string) int {
 const namesSince = 5
 
 // Note keeps line, an event, for session id's next Iridium's words (a name it was given in a
-// channel: docs/channels.md "称呼").
-func (r *Relay) Note(id, line string) {
-	if _, far := r.host.Far(id); far {
-		return
-	}
-	r.noteFor(id, line)
-}
+// channel: docs/channels.md "称呼"), where it runs.
+func (r *Relay) Note(id, line string) { r.home(id).note(id, line) }
 
-// noteFor keeps line for session's next Iridium's words (a plain @ that called no one).
+// noteFor keeps line for session's next Iridium's words, one this Iridium runs (ownHome).
 func (r *Relay) noteFor(id, line string) {
 	r.lmu.Lock()
 	defer r.lmu.Unlock()
@@ -729,8 +721,11 @@ func (r *Relay) noteFor(id, line string) {
 }
 
 // Own: session id's agent changed what of itself ("nick", "name", "persona", "memory"): what it
-// knows already, kept in its ledger so that it is not told it back.
-func (r *Relay) Own(id string, what ...string) {
+// knows already, kept in its ledger so that it is not told it back, where it runs.
+func (r *Relay) Own(id string, what ...string) { r.home(id).self(id, what) }
+
+// own is Own of a session this Iridium runs (ownHome).
+func (r *Relay) own(id string, what ...string) {
 	f, ok := r.facts.Session(id)
 	if !ok {
 		return
@@ -776,20 +771,24 @@ func (r *Relay) OwnChannel(id, ch string) {
 // lifeNotice keeps the ledgers to what session n is of lost (docs/inputs.md "账"): compacted, its
 // channels' words given again; started, its system prompt given anew (unless it was kept), the
 // channels' too. Told for a session another Iridium runs as well (it forwards its notices): the
-// channels here are this Iridium's.
+// channels here are this Iridium's, its own ledger that one's (home).
 func (r *Relay) lifeNotice(n session.Notice) {
+	h := r.home(n.Session)
 	if n.Kind == session.NoticeCompacted {
 		if err := r.ledger.ResetChannels(n.Session); err != nil {
 			r.logf("relay: clearing the channels' ledgers of %s: %v", n.Session, err)
 		}
-		r.compacted(n.Session)
+		h.compacted(n.Session)
 		return
 	}
 	// Started: the channels' ledgers hold the process they were given to (procOf), so a channel's
 	// words are given again whole however late this is told.
-	if _, far := r.host.Far(n.Session); far {
-		return
-	}
+	h.started(n)
+}
+
+// started: session n.Session, one this Iridium runs, started (ownHome): its ledger takes its
+// system prompt as given anew.
+func (r *Relay) started(n session.Notice) {
 	f, ok := r.facts.Session(n.Session)
 	if !ok {
 		return
@@ -798,7 +797,7 @@ func (r *Relay) lifeNotice(n session.Notice) {
 	defer r.lmu.Unlock()
 	l, had := r.ledger.SessionLedger(n.Session)
 	if !had {
-		return // a new one: its first call takes its ledger, as it is then (iridiumWords)
+		return // a new one: its first call takes its ledger, as it is then (ownWords)
 	}
 	if n.Kept {
 		return // its first system prompt holds: told what changed since, at its next call
@@ -809,13 +808,9 @@ func (r *Relay) lifeNotice(n session.Notice) {
 	}
 }
 
-// compacted: session id's context was compacted: its next input says where its output goes
-// (iridiumWords). One with no ledger yet was never told anything; one another Iridium runs is
-// told by that one.
+// compacted: session id's context was compacted, one this Iridium runs (ownHome): its next input
+// says where its output goes (ownWords). One with no ledger yet was never told anything.
 func (r *Relay) compacted(id string) {
-	if _, far := r.host.Far(id); far {
-		return
-	}
 	r.lmu.Lock()
 	defer r.lmu.Unlock()
 	l, had := r.ledger.SessionLedger(id)
@@ -844,6 +839,6 @@ func (r *Relay) workNow(id string) string {
 // "跨 Ir": that Iridium writes its channel's words, this one, which runs the agent, its own of
 // the session): this Iridium's words, "" none; keep keeps the ledger once it was given.
 func (r *Relay) IridiumFor(id string, call bool) (string, func()) {
-	w, keep := r.iridiumWords(id, call, workAt{})
+	w, keep := r.home(id).words(id, call, workAt{}, nil)
 	return assemble.Of(r.compose.Iridium(w)).String(), keep
 }

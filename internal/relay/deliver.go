@@ -247,7 +247,7 @@ func (r *Relay) Deliver(ctx context.Context, d Delivery) (bool, error) {
 	for i := range cw.Msgs {
 		bodies[i] = &cw.Msgs[i].Body
 	}
-	r.FarFiles(ctx, to, slices.Concat(callFiles, runFiles), bodies...)
+	r.GiveFiles(ctx, to, slices.Concat(callFiles, runFiles), bodies...)
 	// At work for another channel: it joins that turn, whose words stay there (route.Of); the
 	// line before this channel's words says so, and how to answer here.
 	work := workAt{Channel: ch, New: true}
@@ -257,7 +257,7 @@ func (r *Relay) Deliver(ctx context.Context, d Delivery) (bool, error) {
 			evs = append(evs, assemble.JoinedFrom(r.channelName(ch), ch, r.channelName(now)))
 		}
 	}
-	iw, keep := r.iridiumWords(to, true, work, evs...)
+	iw, keep := r.home(to).words(to, true, work, evs)
 	in := assemble.Of(r.compose.Iridium(iw), r.compose.Channel(cw))
 	id := session.NewInputID()
 	var givenAt int64
@@ -325,15 +325,18 @@ func (r *Relay) Deliver(ctx context.Context, d Delivery) (bool, error) {
 	return queued, nil
 }
 
-// FarFiles makes the files of fs named in texts by their paths here (the lines of files given
-// whole) those of the agent of session to, where another Iridium runs it (docs/link.md
-// "会话接口"/"附件"): each put into its uploads there (Sessions.Upload, as a file uploaded on its
+// GiveFiles makes the files of fs named in texts by their paths here (the lines of files given
+// whole) those the agent of session to reads where it runs (home): here, as they are; at another
+// Iridium, put there (putFiles).
+func (r *Relay) GiveFiles(ctx context.Context, to string, fs []api.FileRef, texts ...*string) {
+	r.home(to).files(ctx, to, fs, texts)
+}
+
+// putFiles is GiveFiles for an agent another Iridium runs (docs/link.md "会话接口"/"附件";
+// farHome): each file put into its uploads there (Sessions.Upload, as a file uploaded on its
 // page there), its line naming its path there. One that does not go there is named with why: a
-// path here never goes to an agent there. Nothing for a session of this one's.
-func (r *Relay) FarFiles(ctx context.Context, to string, fs []api.FileRef, texts ...*string) {
-	if _, far := r.host.Far(to); !far {
-		return
-	}
+// path here never goes to an agent there.
+func (r *Relay) putFiles(ctx context.Context, to string, fs []api.FileRef, texts []*string) {
 	done := map[string]bool{}
 	for _, f := range fs {
 		if f.Path == "" || done[f.Path] {

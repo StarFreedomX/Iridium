@@ -462,11 +462,7 @@ func (s *Server) farAskOrigin(id, request string) (gate.Identity, bool) {
 	if s.far == nil {
 		return gate.Identity{}, false
 	}
-	app := s.far.Far(id)
-	if app == "" {
-		return gate.Identity{}, false
-	}
-	st := s.far.Remote(app).Last(id)
+	st, _ := s.far.FarLast(id)
 	if st == nil {
 		return gate.Identity{}, false
 	}

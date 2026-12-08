@@ -93,12 +93,33 @@ func (r *Router) follow(rm *Remote) {
 
 // Far is the app whose Iridium runs session id; "" this one.
 func (r *Router) Far(id string) string {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	if rm := r.far[id]; rm != nil {
+	if rm := r.remoteOf(id); rm != nil {
 		return rm.App
 	}
 	return ""
+}
+
+// Gives: the Iridium that runs session id sends what on here (Remote.Gives, Hello.Gives); false
+// for this one's own.
+func (r *Router) Gives(id, what string) bool {
+	rm := r.remoteOf(id)
+	return rm != nil && rm.Gives(what)
+}
+
+// FarLast is session id's last state as the Iridium that runs it said it (Remote.Last; nil, none
+// said yet), ok where another one runs it.
+func (r *Router) FarLast(id string) (*api.SessionState, bool) {
+	rm := r.remoteOf(id)
+	if rm == nil {
+		return nil, false
+	}
+	return rm.Last(id), true
+}
+
+func (r *Router) remoteOf(id string) *Remote {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.far[id]
 }
 
 // FarStates are the last states of the sessions other Iridiums run, as each said them last
@@ -121,9 +142,7 @@ func (r *Router) FarStates() []api.SessionState {
 }
 
 func (r *Router) at(id string) Sessions {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	if rm := r.far[id]; rm != nil {
+	if rm := r.remoteOf(id); rm != nil {
 		return rm
 	}
 	return r.Local

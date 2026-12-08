@@ -109,7 +109,8 @@ type Host interface {
 	Title(ch string) string
 	Mask(text string) string
 	// EndpointName is what an app or a computer goes by now; Far, the app of the other Iridium
-	// that runs session, if one does; OwnName, this Iridium's name.
+	// that runs session, if one does (sessions.Router's answer, asked by home alone); OwnName,
+	// this Iridium's name.
 	EndpointName(id string) string
 	Far(session string) (app string, ok bool)
 	OwnName() string
