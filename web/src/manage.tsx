@@ -9,7 +9,7 @@
 // settings, no roles, no quota (kumo, 2026-12-08). Changed is saved at once.
 import { Dialog } from "@base-ui/react/dialog";
 import { useQueryClient } from "@tanstack/react-query";
-import { Bot, ChevronLeft, ChevronRight, Cpu, Ellipsis, FolderOpen, HardDrive, Hash, IdCard, Inbox, KeyRound, Link2, Monitor, MonitorDown, Network, Palette, PencilLine, Plus, RefreshCw, Server, Share2, SquarePlus, Trash2, Users, type LucideIcon } from "lucide-react";
+import { Bot, ChevronLeft, Cpu, Ellipsis, FolderOpen, HardDrive, Hash, IdCard, Inbox, KeyRound, Link2, Monitor, MonitorDown, Network, Palette, PencilLine, Plus, RefreshCw, Server, Share2, SquarePlus, Trash2, Users, type LucideIcon } from "lucide-react";
 import { FOLD_STEP, foldMore } from "./tree";
 import { createContext, useContext, useEffect, useLayoutEffect, useState, type ReactNode } from "react";
 import { useWindowBack } from "./file-window";
@@ -140,8 +140,9 @@ export function SettingsWindow({ tab, theme, setTheme }: { tab?: SettingsTab; th
   const [was, setWas] = useState(tab);
   if (tab !== was) (setWas(tab), setPath(null));
   const asked = path ?? pathOf(tab);
-  // Nothing asked for on a wide window: the list's first line's page (oneself's).
-  const at = asked.length || !wide ? asked : ["me"];
+  // Nothing asked for: the list's first line's page (oneself's), on a phone too (kumo, 2026-12-08:
+  // the list a rail of icons beside the page, nothing pushed over it).
+  const at = asked.length ? asked : ["me"];
   const cur = at[at.length - 1] ?? "";
   const lit = at[0] ?? "";
   const [k, id] = /^[a-z]:/.test(cur) ? [cur.slice(0, 1), cur.slice(2)] : [cur, ""];
@@ -164,7 +165,10 @@ export function SettingsWindow({ tab, theme, setTheme }: { tab?: SettingsTab; th
 
   // A line of the list: our sidebar's row, its line icon, its name; at the right a quiet value and,
   // in the phone's layout, a chevron. Pointed at, its page's data asked for (more).
-  const row = (x: Top, icon: ReactNode, label: ReactNode, value?: ReactNode, more?: () => void) => (
+  const row = (x: Top, icon: ReactNode, label: string, value?: ReactNode, more?: () => void, mark?: boolean) =>
+    !wide ? (
+      <RailKey key={x} label={label} icon={icon} on={lit === x} onClick={() => pick(x)} extra={more ? ahead(more) : undefined} mark={mark} />
+    ) : (
     <ListRow
       key={x}
       depth={0}
@@ -172,15 +176,8 @@ export function SettingsWindow({ tab, theme, setTheme }: { tab?: SettingsTab; th
       flip={`settings:${x}`}
       icon={icon}
       label={<span className="min-w-0 truncate">{label}</span>}
-      end={
-        (value || !wide) && (
-          <span className="flex shrink-0 items-center gap-1.5 pr-1 text-xs text-ink-3 tabular-nums">
-            {value}
-            {!wide && <ChevronRight size={15} className="text-ink-4" />}
-          </span>
-        )
-      }
-      selected={wide && lit === x}
+      end={value && <span className="flex shrink-0 items-center gap-1.5 pr-1 text-xs text-ink-3 tabular-nums">{value}</span>}
+      selected={lit === x}
       onClick={() => pick(x)}
       extra={more ? ahead(more) : undefined}
     />
@@ -191,7 +188,10 @@ export function SettingsWindow({ tab, theme, setTheme }: { tab?: SettingsTab; th
   const list = (
     <div className="flex flex-col pb-4">
       <Group first>
-        {/* Oneself: face and name alone, no class written (kumo, 2026-12-08). */}
+        {/* Oneself: face and name alone, no class written (kumo, 2026-12-08); on the rail its face. */}
+        {!wide ? (
+          <RailKey label={me?.name ?? ""} icon={<Avatar src={me?.avatar} name={me?.name ?? ""} size={28} pattern={me?.id} />} on={lit === "me"} onClick={() => pick("me")} />
+        ) : (
         <ListRow
           depth={0}
           bare
@@ -199,14 +199,14 @@ export function SettingsWindow({ tab, theme, setTheme }: { tab?: SettingsTab; th
           face
           icon={<Avatar src={me?.avatar} name={me?.name ?? ""} size={FACE} pattern={me?.id} />}
           label={<span className="min-w-0 truncate">{me?.name}</span>}
-          end={!wide && <ChevronRight size={15} className="mr-1 shrink-0 text-ink-4" />}
-          selected={wide && lit === "me"}
+          selected={lit === "me"}
           onClick={() => pick("me")}
         />
+        )}
       </Group>
       {manages && (
         <Group>
-          {row("ir", icon(Server), "Iridium", update?.available ? <span className="size-1.5 rounded-full bg-err" aria-label={t("settings.updateReady")} /> : undefined)}
+          {row("ir", icon(Server), "Iridium", update?.available ? <span className="size-1.5 rounded-full bg-err" aria-label={t("settings.updateReady")} /> : undefined, undefined, !!update?.available)}
           {row("roles", icon(IdCard), t("role.title"), n(roles.length), rolesBoardAhead)}
           {row("computers", icon(Monitor), t("manage.computers"), n(computers.length), joinCodeAhead)}
           {row("agents", icon(Cpu), "Agent", n(kinds.filter((x) => !x.missing).length))}
@@ -215,12 +215,12 @@ export function SettingsWindow({ tab, theme, setTheme }: { tab?: SettingsTab; th
       <Group>
         {row("looks", icon(Palette), t("settings.looks"))}
         {row("cache", icon(HardDrive), t("cache.title"), <CacheTotal />, cacheAhead)}
-        <InstallRow />
+        <InstallRow rail={!wide} />
       </Group>
       {manages && (needs.length > 0 || held || local) && (
         <Group>
           {/* While something waits on a person: its count on the red the me key's dot is (kumo, 2026-11-27). */}
-          {(needs.length > 0 || held) && row("requests", icon(Inbox), t("manage.requests"), needs.length > 0 && <span className="grid h-4.5 min-w-4.5 place-items-center rounded-full bg-need px-1 text-[11px] font-medium text-on-ink">{needs.length}</span>)}
+          {(needs.length > 0 || held) && row("requests", icon(Inbox), t("manage.requests"), needs.length > 0 && <span className="grid h-4.5 min-w-4.5 place-items-center rounded-full bg-need px-1 text-[11px] font-medium text-on-ink">{needs.length}</span>, undefined, needs.length > 0)}
           {local && row("secrets", icon(KeyRound), t("manage.secrets"), n(secrets?.length ?? 0))}
         </Group>
       )}
@@ -284,11 +284,11 @@ export function SettingsWindow({ tab, theme, setTheme }: { tab?: SettingsTab; th
   useEffect(() => () => void (secretNow()?.at === NEED_HERE && showSecret(null)), []);
   // A press beside the window shuts it too; in the phone's layout the blank over the window is a
   // way back while a page is pushed (file-window.tsx).
-  useWindowBack(!wide && at.length ? goBack : undefined);
-  // The back key in a page's head: the phone's always; a wide window's below the sidebar's level.
-  const nav = { open, back: !wide || at.length > 1 ? goBack : undefined };
+  useWindowBack(at.length > 1 ? goBack : undefined);
+  // The back key in a page's head: below the list's level alone.
+  const nav = { open, back: at.length > 1 ? goBack : undefined };
   const pane = (
-    <div key={at.join(" ")} className={cn("flex min-h-0 flex-1 flex-col", (!wide || at.length > 1 || back) && "g-slide")} data-dir={back ? "back" : undefined}>
+    <div key={at.join(" ")} className={cn("flex min-h-0 flex-1 flex-col", (at.length > 1 || back) && "g-slide")} data-dir={back ? "back" : undefined}>
       <Nav.Provider value={nav}>
         <div className="no-bar flex min-h-0 flex-1 flex-col overflow-y-auto px-4 pt-1 pb-6">
           <div className="mx-auto flex w-full max-w-150 flex-1 flex-col">{page}</div>
@@ -301,19 +301,27 @@ export function SettingsWindow({ tab, theme, setTheme }: { tab?: SettingsTab; th
       {/* No title at its top left (kumo, 2026-11-27); no close key and no row of keys over it
           (kumo, 2026-12-06: a press beside it shuts it). One size up (styles.css .settings-scope). */}
       <Dialog.Title className="sr-only">{t("nav.me")}</Dialog.Title>
-      {wide ? (
-        <div className="grid min-h-0 flex-1 grid-cols-[calc(208px*var(--s))_minmax(0,1fr)]">
-          <div className="no-bar flex min-h-0 flex-col overflow-y-auto border-r border-rail-edge bg-rail px-2 pt-3">{list}</div>
-          {pane}
-        </div>
-      ) : at.length ? (
-        pane
-      ) : (
-        <div className="no-bar min-h-0 flex-1 overflow-y-auto px-3 pt-2" data-dir="back">
-          {list}
-        </div>
-      )}
+      {/* The list at the left, the page at the right (macOS); a narrow window's list a rail of
+          icons alone, their names in their tips (kumo, 2026-12-08). */}
+      <div className={cn("grid min-h-0 flex-1", wide ? "grid-cols-[calc(176px*var(--s))_minmax(0,1fr)]" : "grid-cols-[auto_minmax(0,1fr)]")}>
+        <div className={cn("no-bar flex min-h-0 flex-col overflow-y-auto border-r border-rail-edge bg-rail pt-3", wide ? "px-2" : "items-center px-1.5")}>{list}</div>
+        {pane}
+      </div>
     </div>
+  );
+}
+
+/** A line of the list as a narrow window's rail draws it: its icon (oneself's face) alone, its name
+ *  in its tip and for a reader; chosen, raised as the sidebar's chosen row; mark: a red dot (a
+ *  request waiting, a newer release). */
+function RailKey({ label, icon, on, onClick, extra, mark }: { label: string; icon: ReactNode; on: boolean; onClick?: () => void; extra?: Record<string, unknown>; mark?: boolean }) {
+  return (
+    <Tip label={label} side="right">
+      <button type="button" aria-label={label} aria-current={on || undefined} onClick={onClick} {...extra} className={cn("g-press relative my-0.5 grid size-11 place-items-center rounded-md", on ? "g-picked" : "hover:g-picked")}>
+        {icon}
+        {mark && <span className="absolute top-1.5 right-1.5 size-2 rounded-full bg-err shadow-[0_0_0_1.5px_var(--rail)]" aria-hidden />}
+      </button>
+    </Tip>
   );
 }
 
@@ -541,17 +549,20 @@ function CachePage() {
 /** 安装为应用 (install.ts), a line of the list where the page may be installed, doing it at once:
  *  the browser's own prompt; where the browser keeps it in its own menu (iOS, Safari on a Mac),
  *  that menu's name at its right, nothing to press. */
-function InstallRow() {
+function InstallRow({ rail }: { rail?: boolean }) {
   const how = useInstall();
   if (!how) return null;
   const phone = matchMedia("(pointer: coarse)").matches;
   const label = t(how === "key" ? (phone ? "settings.install" : "settings.installApp") : how === "ios" ? "settings.install" : "settings.installDock");
+  const glyph = phone ? <SquarePlus size={16} className="shrink-0 text-ink-2" /> : <MonitorDown size={16} className="shrink-0 text-ink-2" />;
+  // On the rail: its key, the browser's menu's name in its tip where it is kept there.
+  if (rail) return <RailKey label={how === "key" ? label : `${label} · ${t(how === "ios" ? "settings.installIos" : "settings.installMac")}`} icon={glyph} on={false} onClick={how === "key" ? () => void install() : undefined} />;
   return (
     <ListRow
       depth={0}
       bare
       flip="settings:install"
-      icon={phone ? <SquarePlus size={16} className="shrink-0 text-ink-2" /> : <MonitorDown size={16} className="shrink-0 text-ink-2" />}
+      icon={glyph}
       label={<span className="min-w-0 truncate">{label}</span>}
       end={how !== "key" && <span className="shrink-0 pr-1 text-xs text-ink-3">{t(how === "ios" ? "settings.installIos" : "settings.installMac")}</span>}
       onClick={how === "key" ? () => void install() : undefined}

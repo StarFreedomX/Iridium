@@ -238,8 +238,8 @@ const ENTRIES = (full: boolean): Entry[] => [
   { name: "an agent's menu's 编辑资料", draw: () => listOf(memberMenu({ may: true, full, call: true, models: 2, modes: 2, busy: true, session: true }).map((x) => ({ label: x.key }))), present: has("edit") },
   { name: "an agent card's 编辑资料", draw: () => draw(<AgentCard channel="c1" a={agent} may done={() => {}} />), present: has(t("profile.edit")) },
   { name: "a plan's approve key", draw: () => draw(<Asks session="a1" asks={[plan]} cwd="/w" />), present: has(t("ask.approve")) },
-  { name: "设置's Iridium line (its update, 公网访问)", draw: () => draw(<Dialog.Root open><SettingsWindow theme="auto" setTheme={() => {}} /></Dialog.Root>), present: has("Iridium") },
-  { name: "设置's 成员, Bot, Link", draw: () => draw(<Dialog.Root open><SettingsWindow theme="auto" setTheme={() => {}} /></Dialog.Root>), present: (el) => has(t("manage.members"))(el) && has(t("settings.apps"))(el) && has("Link")(el) },
+  { name: "设置's Iridium line (its update, 公网访问)", draw: () => draw(<Dialog.Root open><SettingsWindow theme="auto" setTheme={() => {}} /></Dialog.Root>), present: label("Iridium") },
+  { name: "设置's 成员, Bot, Link", draw: () => draw(<Dialog.Root open><SettingsWindow theme="auto" setTheme={() => {}} /></Dialog.Root>), present: (el) => label(t("manage.members"))(el) && label(t("settings.apps"))(el) && label("Link")(el) },
   { name: "a login's 访客模式 and removal in 设置", draw: () => draw(<LoginDetail l={{ app: "ir_web", id: "m1", name: "mika", online: false, usedToday: 0, guest: true }} />), present: (el) => !!toggle(el) },
 ];
 
@@ -292,15 +292,16 @@ describe("设置's Agent page; 角色 a page of the cards read only (kumo, 2026-
   test("a guest: no Agent line", async () => {
     as(GUEST);
     await draw(<Dialog.Root open><SettingsWindow theme="auto" setTheme={() => {}} /></Dialog.Root>);
-    expect(document.querySelector('[data-flip="settings:agents"]')).toBeNull();
+    expect(document.querySelector('button[aria-label="Agent"]')).toBeNull();
   });
   test("角色 pressed: its page, the cards read only; 管理角色 there opens the roles' page", async () => {
     as(FULL);
     queryClient.setQueryData(["agents"], [{ agent: "claude", modes: [] }]);
     queryClient.setQueryData(["roles", 0], [{ id: "r1", name: "builder", agent: "claude" }]);
     await draw(<Dialog.Root open><SettingsWindow theme="auto" setTheme={() => {}} /></Dialog.Root>);
-    const row = document.querySelector<HTMLElement>('[data-flip="settings:roles"]');
-    expect(row?.textContent).toContain(t("role.title"));
+    // A narrow window's: the rail's key (its name its label).
+    const row = document.querySelector<HTMLElement>(`button[aria-label="${t("role.title")}"]`);
+    expect(row).not.toBeNull();
     const Lamp = () => <i data-roles-open={String(useRolesOpen())} />;
     const lamp = await draw(<Lamp />);
     await click(row);
@@ -314,7 +315,7 @@ describe("设置's Agent page; 角色 a page of the cards read only (kumo, 2026-
   test("a guest: no 角色", async () => {
     as(GUEST);
     await draw(<Dialog.Root open><SettingsWindow theme="auto" setTheme={() => {}} /></Dialog.Root>);
-    expect(document.querySelector('[data-flip="settings:roles"]')).toBeNull();
+    expect(document.querySelector(`button[aria-label="${t("role.title")}"]`)).toBeNull();
   });
 });
 

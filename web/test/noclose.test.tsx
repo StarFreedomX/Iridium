@@ -150,20 +150,21 @@ const HAD: [unknown[], unknown][] = [
   [["public"], {}],
   [["secrets"], { secrets: [] }],
   [["quota"], []],
+  [["joincode"], { code: "ABCD", expiresAt: Date.now() + 600_000 }],
 ];
 
-describe("设置 in the phone's layout (kumo, 2026-12-08: Apple's Settings' levels, our parts)", () => {
+describe("设置 in the phone's layout (kumo, 2026-12-08: a rail of icons beside the page)", () => {
   beforeEach(() => (layout(true), had()));
 
-  /** A line of the list, by its name. */
-  const row = (name: string) => [...document.querySelectorAll<HTMLElement>('[role="treeitem"]')].find((r) => r.textContent?.startsWith(name));
+  /** A key of the rail, by its name. */
+  const rail = (name: string) => document.querySelector<HTMLElement>(`button[aria-label="${name}"]`);
   const key = () => document.querySelector<HTMLElement>(`[aria-label="${t("nav.back")}"]:not([data-window-top])`);
-  const open = async (name: string) => {
-    await act(async () => row(name)!.click());
+  const open = async (el: HTMLElement | null) => {
+    await act(async () => el!.click());
     await flush();
   };
 
-  test("the list alone at first; a line pushes its page, its back key and the blank over the window go back, then the blank shuts it", async () => {
+  test("oneself's page beside the rail at first; a rail key shows its page, no back key; what a page lists is a page with one; the blank goes back, then shuts", async () => {
     const shut = vi.fn();
     draw(
       <Window shut={shut}>
@@ -174,41 +175,40 @@ describe("设置 in the phone's layout (kumo, 2026-12-08: Apple's Settings' leve
     expect(anyClose()).toBe(false);
     expect(key()).toBeNull();
     expect(band()?.getAttribute("aria-label")).toBe(t("nav.close"));
-    // Nothing of a page on the list.
-    expect(popup()!.querySelector(`[role="switch"]`)).toBeNull();
-    await open(t("manage.computers"));
-    expect(row(t("settings.looks"))).toBeUndefined();
+    // The rail: icons alone, no names written.
+    expect(rail(t("manage.computers"))?.textContent).toBe("");
+    expect(popup()!.textContent ?? "").toContain(t("me.logout"));
+    await open(rail(t("manage.computers")));
     expect(popup()!.textContent ?? "").toContain(t("manage.addComputer"));
-    expect(band()?.getAttribute("aria-label")).toBe(t("nav.back"));
+    expect(rail(t("manage.computers"))?.getAttribute("aria-current")).toBe("true");
+    expect(key()).toBeNull();
+    // 添加电脑: a page under 电脑's, its back key and the blank its way back.
+    await open([...document.querySelectorAll<HTMLElement>('[role="treeitem"]')].find((r) => r.textContent?.includes(t("manage.addComputer"))) ?? null);
     expect(key()).not.toBeNull();
+    expect(band()?.getAttribute("aria-label")).toBe(t("nav.back"));
     await press(key()!);
-    expect(row(t("settings.looks"))).toBeTruthy();
-    await open(t("manage.computers"));
+    expect(key()).toBeNull();
+    await open([...document.querySelectorAll<HTMLElement>('[role="treeitem"]')].find((r) => r.textContent?.includes(t("manage.addComputer"))) ?? null);
     await press(band()!);
     expect(shut).not.toHaveBeenCalled();
-    expect(row(t("settings.looks"))).toBeTruthy();
     expect(band()?.getAttribute("aria-label")).toBe(t("nav.close"));
     await press(band()!);
     expect(shut).toHaveBeenCalledTimes(1);
   });
 
-  test("外观's page: its keys; Iridium's: 公网访问 read only; 你's: 退出登录 at its foot", async () => {
+  test("外观's page: its keys; Iridium's: 公网访问 read only", async () => {
     draw(
       <Window shut={() => {}}>
         <SettingsWindow theme="auto" setTheme={() => {}} />
       </Window>,
     );
     await flush();
-    await open(t("settings.looks"));
+    await open(rail(t("settings.looks")));
     expect(popup()!.textContent ?? "").toContain(t("settings.theme"));
     expect(popup()!.querySelector(`[aria-label="${t("me.sizeUp")} · ${t("me.sizeStandard")}"]`)).not.toBeNull();
     expect(popup()!.querySelector(`[role="switch"][aria-label="${t("me.fun")}"]`)).not.toBeNull();
-    await press(key()!);
-    await open("Iridium");
+    await open(rail("Iridium"));
     expect(popup()!.textContent ?? "").toContain(t("public.title"));
-    await press(key()!);
-    await open("kumo");
-    expect(popup()!.textContent ?? "").toContain(t("me.logout"));
   });
 
   test("the last request answered with an invite's link: 请求 stays, the link shown, till its page is left", async () => {
@@ -221,25 +221,23 @@ describe("设置 in the phone's layout (kumo, 2026-12-08: Apple's Settings' leve
     // Nothing waits now; the request answered here gave a link.
     await act(async () => showSecret({ invite: { id: "inv1", url: "https://ir.example/_ir/join/abc", expiresAt: Date.now() + 600_000 }, at: "settings:requests" }));
     await flush();
-    expect(key()).not.toBeNull();
+    expect(rail(t("manage.requests"))).not.toBeNull();
     expect(popup()!.textContent ?? "").toContain("https://ir.example/_ir/join/abc");
     expect(popup()!.querySelector(`[aria-label="${t("msg.copy")}"]`)).not.toBeNull();
-    await press(key()!);
-    await flush();
+    await open(rail(t("settings.looks")));
     expect(secretNow()).toBeNull();
-    expect(row(t("manage.requests"))).toBeUndefined();
+    expect(rail(t("manage.requests"))).toBeNull();
   });
 
-  test("asked for by its address: that page pushed", async () => {
+  test("asked for by its address: that page shown, its rail key lit", async () => {
     draw(
       <Window shut={() => {}}>
         <SettingsWindow tab="members" theme="auto" setTheme={() => {}} />
       </Window>,
     );
     await flush();
-    expect(key()).not.toBeNull();
-    expect(popup()!.textContent ?? "").toContain(t("manage.members"));
-    expect(row(t("settings.looks"))).toBeUndefined();
+    expect(rail(t("manage.members"))?.getAttribute("aria-current")).toBe("true");
+    expect(key()).toBeNull();
   });
 });
 
