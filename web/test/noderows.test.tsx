@@ -17,6 +17,7 @@ import { hashOf, parse } from "../src/route";
 import { blockOf } from "../src/satori";
 import { LINK, placed } from "../src/chat/gallery-lib";
 import { Sidebar, sessionActions } from "../src/sidebar";
+import { newChannelThere } from "../src/create";
 import { buildTree, flat, nodeGroupKey, withNodes } from "../src/tree";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -176,9 +177,11 @@ describe("in the sidebar", () => {
     queryClient.setQueryData(["apps"], { apps: [BEE_APP], logins: [], invites: [] });
     vi.spyOn(api, "workspaces").mockResolvedValue([]);
     vi.spyOn(api, "settings").mockResolvedValue({} as never);
+    // The sidebar's update key asks this too: none here (no daemon to ask).
+    vi.spyOn(api, "update").mockResolvedValue(null as never);
   });
 
-  test("its group with its node's badge, 已断开, no +; its rows greyed, badged; its menu without what changes it", async () => {
+  test("its group with its node's badge, 已断开, its + not pressed; its rows greyed, badged, moved as one here; its menu without what changes it", async () => {
     const tree = withNodes(buildTree([S("a", 1)], [ws[0]!], "未归类", 0, new Map()), BEE.guilds, BEE.channels);
     const host = document.createElement("div");
     document.body.append(host);
@@ -197,12 +200,15 @@ describe("in the sidebar", () => {
     expect(group.textContent).toContain("theirs");
     expect(group.textContent).toContain(t("status.offline"));
     expect(group.querySelector('[data-node="bee"]')).toBeTruthy();
-    // Only this one's group has its +.
-    expect([...host.querySelectorAll(`[aria-label="${t("nav.newHere", { ws: "theirs" })}"]`)]).toEqual([]);
+    // Its + as this one's group's (a channel made there: create.tsx newChannelThere), not pressed
+    // while its node is not connected.
+    const plus = [...host.querySelectorAll<HTMLButtonElement>(`[aria-label="${t("nav.newHere", { ws: "theirs" })}"]`)];
+    expect(plus.length).toBe(1);
+    expect(plus[0]!.disabled).toBe(true);
     expect(host.querySelectorAll(`[aria-label="${t("nav.newHere", { ws: "proj" })}"]`).length).toBe(1);
     const row = host.querySelector<HTMLElement>('[data-flip="s:bee/c2"]')!;
     expect(row.querySelector('[data-node="bee"]')).toBeTruthy();
-    expect(row.getAttribute("draggable")).not.toBe("true");
+    expect(row.getAttribute("draggable")).toBe(host.querySelector<HTMLElement>('[data-flip="s:a"]')!.getAttribute("draggable"));
     // The group's menu: nothing to archive, rename or copy there, so none opens; this one's has them.
     const menuAt = async (el: HTMLElement) => {
       await act(async () => void el.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 10, clientY: 10 })));
@@ -212,5 +218,34 @@ describe("in the sidebar", () => {
     expect(document.body.querySelector('[role="menu"]')).toBeNull();
     expect(await menuAt(host.querySelector<HTMLElement>('[data-flip="w:w1"]')!)).toContain(t("menu.rename"));
     await act(async () => root.unmount());
+  });
+});
+
+describe("made and moved there (docs/link.md \"对方 agent 的操作\")", () => {
+  test("a channel made in its group: channel.create of bee/1, its id bee/…, its rows read again", async () => {
+    speakAs("ir_web", "me");
+    const sent: { url: string; body?: unknown }[] = [];
+    const was = globalThis.fetch;
+    globalThis.fetch = (async (u: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(u);
+      sent.push({ url, ...(init?.body ? { body: JSON.parse(String(init.body)) } : {}) });
+      const out = url.endsWith("/channel.create") ? { id: "bee/c9", name: "", type: 0 } : { data: [] };
+      return new Response(JSON.stringify(out), { headers: { "content-type": "application/json" } });
+    }) as typeof fetch;
+    try {
+      expect(await newChannelThere("bee", 1)).toBe("bee/c9");
+    } finally {
+      globalThis.fetch = was;
+    }
+    expect(sent.find((x) => x.url.endsWith("/channel.create"))?.body).toEqual({ guild_id: "bee/1" });
+    expect(sent.some((x) => x.url.endsWith("/channel.list"))).toBe(true);
+  });
+
+  test("its rows in the order they were moved to, the pinned first", () => {
+    const g = { id: 1, name: "theirs", path: "", node: "bee" } as Workspace;
+    const rows = [S("bee/c1", 1, { node: "bee", updatedAt: 50 }), S("bee/c2", 1, { node: "bee", updatedAt: 10, order: 90 }), S("bee/c3", 1, { node: "bee", updatedAt: 5, pinned: true })];
+    const tree = withNodes(buildTree([], [], "未归类", 0, new Map()), [g], rows);
+    const w = tree.workspaces.find((x) => x.node === "bee")!;
+    expect(w.rows.map((r) => (r.kind === "session" ? r.s.id : ""))).toEqual(["bee/c3", "bee/c2", "bee/c1"]);
   });
 });

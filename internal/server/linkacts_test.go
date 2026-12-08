@@ -3,6 +3,7 @@ package server
 import (
 	"bytes"
 	"encoding/base64"
+	"fmt"
 	"image"
 	"image/png"
 	"net/http"
@@ -14,6 +15,7 @@ import (
 
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/satori"
+	"github.com/kumoSleeping/iridium/internal/store"
 )
 
 // What a person here does to an agent of a channel another Iridium shares (docs/link.md "谁";
@@ -280,5 +282,63 @@ func TestLinkRemoteChannelActs(t *testing.T) {
 	a.want(200, "web", "GET", "/v1/internal/channels/"+room+"/members", nil, &ms)
 	if len(ms.Members) != was+1 || !slices.ContainsFunc(ms.Members, func(m api.ChannelMember) bool { return m.Nick == "Rin" }) {
 		t.Fatalf("not brought in at A: %+v", ms.Members)
+	}
+}
+
+// A channel made in a group a link shares, by a person of the other Iridium, as a guest of it
+// makes one (docs/link.md "对方 agent 的操作"): in the group's folder, its id here "<node>/<id>";
+// moved in the list, pinned, coloured there as such a guest does; not in another folder, not in
+// a group not shared, not moved out of its group.
+func TestLinkRemoteChannelCreate(t *testing.T) {
+	t.Parallel()
+	// Folder groups listed (Satori's guilds): folder discovery at A.
+	b, a := start(t), startWith(t, withStartedDiscover(t))
+	node, _, _ := remoteRoom(t, a, b)
+	ws, err := a.s.st.Workspaces()
+	if err != nil {
+		t.Fatal(err)
+	}
+	g := slices.IndexFunc(ws, func(w store.Workspace) bool { return w.Name == "g" })
+	if g < 0 {
+		t.Fatalf("no group g: %+v", ws)
+	}
+	guild := fmt.Sprint(node, "/", ws[g].ID)
+	var made satori.Channel
+	b.wantSat(200, "web", "channel.create", map[string]any{"guild_id": guild, "data": map[string]any{"name": "new"}}, &made)
+	id, ok := strings.CutPrefix(made.ID, node+"/")
+	if !ok {
+		t.Fatalf("its id at B: %q", made.ID)
+	}
+	c, is := a.s.ch.Channel(id)
+	if !is || c.Name != "new" {
+		t.Fatalf("not made at A: %+v", c)
+	}
+	var st api.SessionState
+	a.want(200, "web", "GET", "/v1/internal/sessions/"+id, nil, &st)
+	if st.Cwd != ws[g].Path || st.Workspace != ws[g].ID {
+		t.Fatalf("its folder and group at A: %q %d", st.Cwd, st.Workspace)
+	}
+	// Moved in its group's list (dragged there), pinned, coloured: as a guest of it moves it.
+	b.wantSat(200, "web", "channel.update", map[string]any{"channel_id": made.ID, "_data": map[string]any{"order": 12345, "pinned": true, "color": "blue"}}, nil)
+	var rows []api.Session
+	a.want(200, "web", "GET", "/v1/internal/sessions", nil, &rows)
+	at := slices.IndexFunc(rows, func(r api.Session) bool { return r.ID == id })
+	if at < 0 || rows[at].Order != 12345 || !rows[at].Pinned || rows[at].Color != "blue" {
+		t.Fatalf("its place, pin and colour at A: %+v", rows)
+	}
+	// Not into another group.
+	if code := b.sat("web", "channel.update", map[string]any{"channel_id": made.ID, "_data": map[string]any{"workspace": 0}}, nil); code < 400 {
+		t.Fatalf("moved out of its group from B: %d", code)
+	}
+	// Another folder; a group not shared.
+	if code := b.sat("web", "channel.create", map[string]any{"guild_id": guild, "_data": map[string]any{"cwd": a.work}}, nil); code < 400 {
+		t.Fatalf("a channel in another folder from B: %d", code)
+	}
+	h, err := a.s.st.CreateWorkspace("h", a.work+"/h")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if code := b.sat("web", "channel.create", map[string]any{"guild_id": fmt.Sprint(node, "/", h)}, nil); code < 400 {
+		t.Fatalf("a channel in a group not shared from B: %d", code)
 	}
 }

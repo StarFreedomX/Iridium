@@ -427,13 +427,13 @@ export const nodeGroupKey = (node: string, id: number) => `w${node}/${id}`;
 
 /** t with the groups the nodes share (noderows.ts) after this Iridium's own, before the scratch
  *  folders' and 未归类 (docs/node.md "目标"): a group a node's, its channels in it, the pinned first,
- *  then the latest; no folders (a node tells none). A channel of no group listed is not drawn. */
+ *  then where dragged to, else the latest (reorder.ts sortKey); no folders (a node tells none). A channel of no group listed is not drawn. */
 export function withNodes(t: Tree, guilds: readonly Workspace[], channels: readonly Session[]): Tree {
   if (!guilds.length) return t;
   const groups: WsNode[] = guilds.flatMap((g) => {
     const node = g.node;
     if (!node) return [];
-    const ss = channels.filter((s) => (s.node || s.id.slice(0, s.id.indexOf("/"))) === node && s.workspace === g.id && !s.archived && !s.subagent).sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned) || b.updatedAt - a.updatedAt);
+    const ss = channels.filter((s) => (s.node || s.id.slice(0, s.id.indexOf("/"))) === node && s.workspace === g.id && !s.archived && !s.subagent).sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned) || (b.order || b.updatedAt) - (a.order || a.updatedAt));
     if (!ss.length) return [];
     return [{ key: nodeGroupKey(node, g.id), id: g.id, name: g.name, root: "", rows: ss.map((s): Row => ({ kind: "session", s })), count: ss.length, node, ...(g.offline ? { offline: true } : {}) }];
   });

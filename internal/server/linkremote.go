@@ -54,9 +54,10 @@ var linkSatoriMay = map[string]bool{
 }
 
 // linkPersonMay are the Satori methods a person of another Iridium (linkPerson) calls here beside
-// linkSatoriMay: a channel's name, pin, colour, archiving, as a guest of it changes them
-// (guestPatch; docs/link.md "对方 agent 的操作").
-var linkPersonMay = map[string]bool{"channel.update": true}
+// linkSatoriMay: a channel's name, pin, colour, archiving, place in the list, as a guest of it
+// changes them (guestPatch); a channel made in a group the link shares, in its folder, as a
+// guest makes one (guestChannel; docs/link.md "对方 agent 的操作").
+var linkPersonMay = map[string]bool{"channel.update": true, "channel.create": true}
 
 // linkOf is the link whose Iridium c is (its app's TOKEN, or a login of it), if any: what that
 // link shares is all c enters here.
@@ -611,7 +612,7 @@ func (s *Server) fromNode(n nodeIDs, method string, raw json.RawMessage) json.Ra
 		return raw
 	}
 	switch method {
-	case "channel.get":
+	case "channel.get", "channel.create":
 		v = n.channel(v)
 	case "guild.get":
 		v = n.guild(v)

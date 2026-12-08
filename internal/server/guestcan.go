@@ -246,8 +246,14 @@ func (s *Server) nonGuestsIn(ch string) bool {
 // (req.Workspace), of this computer, its folder that group's or one under it (none: the
 // group's). People are the default ones; its agents as a guest adds them (guestMember).
 func (s *Server) guestChannel(c caller, req *api.NewSession) error {
-	t := s.loginAccessOf(c.Login)
-	if !c.Web() || req.Workspace == 0 || !slices.Contains(t.guilds, req.Workspace) {
+	// A person of another Iridium: in a folder group its link shares (linkPerson).
+	given := func(g int64) bool {
+		if l, ok := s.linkOf(c); ok && s.linkPerson(c) {
+			return l.Shares(g)
+		}
+		return c.Web() && slices.Contains(s.loginAccessOf(c.Login).guilds, g)
+	}
+	if req.Workspace == 0 || !given(req.Workspace) {
 		return &access.Denied{Reason: "a guest makes a channel in a folder group given to it (guild_id)"}
 	}
 	g, err := s.st.Workspace(req.Workspace)

@@ -14,6 +14,7 @@ import { ConfirmIcon, confirmName, confirmTitle } from "./confirmname";
 import { Fragment, lazy, memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactElement, type ReactNode, type RefObject } from "react";
 import { api } from "./api/client";
 import { openChat } from "./route";
+import { newChannelThere } from "./create";
 import { recordAhead, showRecord } from "./chat/recordopen";
 import type { Agent, Color, Guilds, Need, Session } from "./api/types.gen";
 import { freshTaken, NO_GUILDS, placesOf, useFresh, withGroupOrder, withMark, type Places } from "./guilds";
@@ -166,10 +167,11 @@ export function Sidebar(p: Props) {
   // "+" makes a channel in a group given to it, of this computer (makes).
   const full = useManages();
   // Nothing made in a node's group (docs/node.md "目标"): its channels are made there.
-  const makes = (w: WsNode) => !w.node && (full || (w.id > 0 && !w.machine));
+  // A node's group: a channel made there as its guest makes one (create.tsx newChannelThere).
+  const makes = (w: WsNode) => (w.node ? full && w.id > 0 : full || (w.id > 0 && !w.machine));
   // Another Iridium's groups (noderows.ts, tree.ts withNodes): their node, its badge on the
-  // group's mark; not connected, the group greyed, 已断开 after its name. Nothing made or moved
-  // there: no "+", no lane to be dragged in (a channel's own menu: sessionActions).
+  // group's mark; not connected, the group greyed, 已断开 after its name. What is made, moved or
+  // changed there is done there (docs/link.md "对方 agent 的操作").
   const apps = useApps().data?.apps;
   saidNow = useSaidLine();
   const list = useRef<HTMLDivElement>(null);
@@ -453,6 +455,11 @@ export function Sidebar(p: Props) {
         <button type="button" disabled onClick={(e) => e.stopPropagation()} aria-label={t("nav.newHere", { ws: name })} className={cn(plusKey(shown), "disabled:opacity-40")}>
           <Plus size={15} />
         </button>
+      ) : target.node ? (
+        // A node's group: a channel made there and opened (create.tsx newChannelThere).
+        <button type="button" onClick={(e) => (e.stopPropagation(), void newChannelThere(target.node!, target.id).then((id) => id && openChat(id)))} aria-label={t("nav.newHere", { ws: name })} className={plusKey(shown)}>
+          <Plus size={15} />
+        </button>
       ) : (
         p.wsPlus(
           target,
@@ -463,8 +470,8 @@ export function Sidebar(p: Props) {
           (o) => setPlusOpen(o ? key : null),
         )
       );
-    // A guest's rows stay where they are (no lane to be dragged in), a node's too.
-    const laneOf = (key: string) => (full && !w.node ? key : undefined);
+    // A guest's rows stay where they are (no lane to be dragged in); a node's move among its own.
+    const laneOf = (key: string) => (full ? key : undefined);
     // Its rows under its folder at the far left.
     const base = 0;
     // A folder of the group and its sessions; pinned ones above the sessions at the root.
@@ -543,7 +550,7 @@ export function Sidebar(p: Props) {
           }
         />
         {open && w.rows.flatMap((r) => (r.kind === "folder" && r.f.pinned ? [folderEl(r.f, w.key, base)] : []))}
-        {open && folded(roots(w), w.key, base, (s) => row(s, base, !!w.machine || !!w.node, undefined, laneOf(w.key), full && !w.node && firstRoot ? dropMark({ kind: "s", id: firstRoot.id, lane: w.key }) : undefined))}
+        {open && folded(roots(w), w.key, base, (s) => row(s, base, !!w.machine || !!w.node, undefined, laneOf(w.key), full && firstRoot ? dropMark({ kind: "s", id: firstRoot.id, lane: w.key }) : undefined))}
         {open && w.rows.flatMap((r) => (r.kind === "folder" && !r.f.pinned ? [folderEl(r.f, w.key, base)] : []))}
       </>
     );
@@ -1497,9 +1504,10 @@ export const SessionRow = memo(function SessionRow({ s, where, depth, flip, sele
   // long press is the menu. Nothing changes as it is dragged (the user, 2026-11-06), but the line
   // where it goes among those beside it (reorder.ts).
   const dim = useDragged("s", s.id);
-  // A node's channel: its place is the node's; not dragged anywhere here.
+  // A node's channel: moved among its group's as one here, its place told its node (channel.update,
+  // the node's to allow: docs/link.md "对方 agent 的操作").
   const farNode = useNode(far ? s : undefined);
-  const drag = !renaming && !far
+  const drag = !renaming
     ? {
         draggable: fine(),
         onDragStart: (e: React.DragEvent) => {

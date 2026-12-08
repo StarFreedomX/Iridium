@@ -7,7 +7,8 @@
 import { cloneElement, useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type ReactElement, type ReactNode } from "react";
 import type { Agent, Session, Workspace } from "./api/types.gen";
 import { making } from "./pending";
-import { api } from "./api/client";
+import { api, queryClient, sat } from "./api/client";
+import { nodeRowsQ } from "./noderows";
 import { askAdd, keepList, madeHere, type AddAt } from "./chat/channel/adding";
 import { useMachines } from "./data";
 import { t } from "./i18n";
@@ -53,6 +54,22 @@ export async function newChannelAt(cwd: string, machine?: string, workspace?: nu
     if (at) askAdd(id, at);
     else madeHere(id);
     return id;
+  } catch (e) {
+    toast(t("err.newSession"), { error: true, description: errText(e) });
+    return null;
+  }
+}
+
+/** A channel made in group guild of node (another Iridium's, noderows.ts) with no agent yet, as
+ *  its guest makes one there: in the group's folder, its id "<node>/<id>" (docs/link.md "对方 agent
+ *  的操作"); the node's rows read again so it is there as it opens. null (and said): not made. */
+export async function newChannelThere(node: string, guild: number): Promise<string | null> {
+  try {
+    const ch = await sat<{ id: string }>("channel.create", { guild_id: `${node}/${guild}` });
+    keepList(ch.id);
+    madeHere(ch.id);
+    await queryClient.fetchQuery({ ...nodeRowsQ, staleTime: 0 }).catch(() => {});
+    return ch.id;
   } catch (e) {
     toast(t("err.newSession"), { error: true, description: errText(e) });
     return null;

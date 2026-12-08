@@ -104,12 +104,12 @@
   - `internal/sessions/{<节点>/<会话>}` 的 PATCH（名字）和 `/…` 里访客能做的（停、模型、effort、预设、UltraCode、不绕过审批的模式、注入等，`nodeSessionAct`）；
   - `internal/channels/{<节点>/<频道>}`：`members`（读、加 agent、`on` 叫醒、移出、`?archive=1` 移出并归档）、`archived/{成员}`（找回）、`profile` 和 PATCH（频道资料）、`avatar`（PUT、DELETE）、`scripts`（读；改、跑照转，对方不给访客）；
   - `agents`、`roles`、`personas`、`agents/{种类}/choices` 带 `?channel=<节点>/<频道>`：对方有的种类、角色、模型，加 agent 从这里挑，会话在对方建。
-- Satori：`channel.update`（改名、置顶、颜色、归档）本来就按 `channel_id` 转发，对方现在让 Link 上的人调（`linkPersonMay`），按访客判（`guestPatch`：有非访客在的频道不能归档）。`message.create` 带 `_data.members`（空频道的卡片）对方照访客拉人（`bringIn`）。
+- Satori：`channel.update`（改名、置顶、颜色、归档、列表里的位置 `order`）本来就按 `channel_id` 转发，对方现在让 Link 上的人调（`linkPersonMay`），按访客判（`guestPatch`：有非访客在的频道不能归档，不能挪到别的组）。`channel.create` 带 `guild_id: <节点>/<组>` 同样转发，对方按访客建（`guestChannel`：只在这条 Link 共享的组里，目录是组的目录或其下），回来的 ID 是 `<节点>/<ID>`。`message.create` 带 `_data.members`（空频道的卡片）对方照访客拉人（`bringIn`）。
 - 命令（`/compact` 等）：远端频道里人的 `message.create` 在对方照本地命令给 agent（`relay.Command`），不写成消息。
 - 提问、按钮（`internal/button`，含 UltraCode 这类附加键 `att:`）：正文带 `channel_id: <节点>/<频道>` 时经节点在对方按，ID 是对方的。
 - 存为角色在这边：读对方的状态和成员卡（名字、人设、头像），存成这边的角色。
 - 不给：编辑 agent 资料（`PATCH internal/members/{who}`，对方的访客只能改自己）。上下文在卡上，菜单里没有（同本地）。
-- 网页：和本地同一套组件。频道行菜单（归档、收藏、置顶、免打扰、改名、颜色）、顶栏 + 和 ⋯ 的添加 Agent、标题双击改名、频道卡的编辑资料、成员列表（+、已归档的找回、命令）、空频道的卡片（对方的角色和种类，不给编辑角色卡）、唤醒里的应用页（按成员行的应用分组）、上下文窗口的“给了它什么”。数据先取（指到、空闲时），对方的种类、角色、频道资料同样。
+- 网页：和本地同一套组件。远端组的 +（建频道，`newChannelThere`，建完再读一次远端的行；节点断开时按不下）、远端频道行在组里拖动排序（`order`，组里按 `order` 排，同本地）、频道行菜单（归档、收藏、置顶、免打扰、改名、颜色）、顶栏 + 和 ⋯ 的添加 Agent、标题双击改名、频道卡的编辑资料、成员列表（+、已归档的找回、命令）、空频道的卡片（对方的角色和种类，不给编辑角色卡）、唤醒里的应用页（按成员行的应用分组）、上下文窗口的“给了它什么”。数据先取（指到、空闲时），对方的种类、角色、频道资料同样。
 
 ### 边写边显示（kumo，2026-12-08：远端和本地一样）
 - 这边连对方的 `/v1/events` 要 `_live`：对方 agent 的回合在这边和本地频道一样边写边显示（`_data.writing`、进行中的工作行），事件照样经 `nodeIDs` 改写。网页不分本地远端，同一套代码画。
@@ -162,7 +162,6 @@ Link 共享的除了 agent 种类，还有文件夹组（kumo，2026-12-06，`do
 
 - 界面上改一条连接提供的 agent（现在删了重建）。共享的文件夹组可以改。
 - 共享的频道只给消息，不给里面 agent 的会话记录；A 的人 @ B 的人还不提醒（@ B 的 agent 叫醒它，见“第二步”）。
-- 远端的组里建频道、远端频道在列表里拖动排序：对方给访客，这边还没转发（`channel.create` 不在 `linkSatoriMay`）。
 
 ## v0.2.98（kumo，2026-12-05）
 
