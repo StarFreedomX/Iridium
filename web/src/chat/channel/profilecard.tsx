@@ -72,7 +72,7 @@ export function ProfileCard({ face, name, sub, state, note, keys, more, after }:
           // than three, their marks alone, named to a reader.
           <div className="mt-3 flex gap-1.5">
             {keys.map((k) => (
-              <button key={k.key ?? k.label} type="button" disabled={k.disabled} onClick={k.run} {...(k.ahead ? ahead(k.ahead) : {})} className={cn("g-press flex h-8 min-w-0 flex-1 items-center justify-center gap-1.5 rounded-md px-2 text-sm disabled:opacity-50 pointer-coarse:h-10", k.solid ? "bg-ink text-paper hover:bg-ink/85" : cn("bg-fill hover:g-picked", k.tone ?? "text-ink"))}>
+              <button key={k.key ?? k.label} type="button" disabled={k.disabled} onClick={k.run} {...(k.ahead ? ahead(k.ahead) : {})} className={cn("g-press flex h-8 min-w-0 flex-1 items-center justify-center gap-1.5 rounded-md px-2 text-sm disabled:opacity-50 pointer-coarse:h-10", k.solid ? "bg-ink text-paper hover:bg-ink/85" : cn("g-picked", k.tone ?? "text-ink"))}>
                 <span className={cn("shrink-0", k.solid ? "text-paper" : (k.tone ?? "text-ink-2"))}>{k.icon}</span>
                 <span className={cn("truncate", keys.length > 3 && "sr-only")}>{k.label}</span>
               </button>

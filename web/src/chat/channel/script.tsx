@@ -8,21 +8,21 @@ import { Menu } from "@base-ui/react/menu";
 import { Popover } from "@base-ui/react/popover";
 import { useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { useQuery } from "../../api/query";
-import { Bot, ChevronLeft, ChevronRight, CircleOff, CirclePlay, LoaderCircle, PencilLine, Play, Plus, SquareTerminal, Trash2 } from "lucide-react";
+import { Activity, BarChart3, Bot, CalendarPlus, ChevronLeft, ChevronRight, CircleOff, CirclePlay, Clock, LoaderCircle, MessageSquare, PencilLine, Play, Plus, SquareSlash, SquareTerminal, Terminal, Trash2 } from "lucide-react";
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
 import { api, ApiError } from "../../api/client";
-import type { Agent, NewScript, Script, ScriptBy, ScriptRun } from "../../api/types.gen";
+import type { Agent, NewScript, Script, ScriptBy, ScriptRun, Trigger } from "../../api/types.gen";
 import { t, useLang } from "../../i18n";
 import { Segmented } from "../../me";
 import { openChat } from "../../route";
 import { useManages } from "../../data";
 import { useCarried, useList } from "../../store";
 import { errText, toast } from "../../toast";
-import { ago, cn, CopyKey, IconKey, MENU_ITEM, MenuPortal, PopSurface, ROOM_SIDE, titleOf, useMinute, usePointAnchor } from "../../ui";
+import { ago, cn, CopyKey, IconKey, Tip, MENU_ITEM, MenuPortal, PopSurface, ROOM_SIDE, useMinute, usePointAnchor } from "../../ui";
 import { POPUP } from "./invite";
 import { Frame } from "./edit";
 import { Face, MemberFace } from "./face";
-import { Facts } from "../../card";
+import { ROW } from "../said";
 import { mayAct, useMembers } from "./gate";
 import { isSystem, validNick } from "./lib";
 import { CARD_POP, ProfileCard, type CardKey } from "./profilecard";
@@ -60,7 +60,7 @@ export const prefetchScripts = (qc: QueryClient, channel: string) => void qc.pre
  *  says, it says as Iridium). */
 export function ScriptFace({ size }: { size: number }) {
   return (
-    <span className="grid shrink-0 place-items-center rounded-full bg-fill-2 text-ink-2" style={{ width: size, height: size }}>
+    <span className="g-disc grid shrink-0 place-items-center rounded-full text-ink-2" style={{ width: size, height: size }}>
       <SquareTerminal size={Math.round(size * 0.58)} strokeWidth={1.75} />
     </span>
   );
@@ -164,7 +164,6 @@ function why(e: unknown): string {
   return errText(e);
 }
 
-const HEAD = "m-0 mt-3.5 mb-1 flex h-5 items-center gap-2 text-xs font-medium text-ink-3";
 const day = (ms: number, lang: string) => new Date(ms).toLocaleDateString(lang === "zh" ? "zh-CN" : "en", { year: "numeric", month: "short", day: "numeric" });
 const clock = (ms: number, lang: string) => new Date(ms).toLocaleString(lang === "zh" ? "zh-CN" : "en", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" });
 const firstLine = (r: ScriptRun) => ((r.code === 0 ? r.out : r.err || r.out) ?? "").trim().split("\n")[0] ?? "";
@@ -237,34 +236,19 @@ function Card({ channel, name, runNow, dir, back, edit, done }: { channel: strin
       <ProfileCard
         face={<ScriptFace size={56} />}
         name={x.name}
-        sub={t("script.group")}
+        sub={<Meta channel={channel} x={x} lang={lang} done={done} />}
         state={state && <span className={cn(x.enabled && "text-err")}>{state}</span>}
         keys={keys}
         more={
-          <>
-            <div className="mt-3.5 text-sm">
-              <Facts
-                rows={[
-                  [t("script.fChanged"), <Changed channel={channel} by={x.changed} done={done} />],
-                  [t("script.fMade"), `${byName(x.made)} · ${day(x.made.at, lang)}`],
-                  [t("script.fUsage"), x.changed.session ? t("script.usageTurn") : t("script.usageTo", { name: byName(x.changed) })],
-                ]}
-              />
-            </div>
-            <h3 className={HEAD}>{t("script.triggers")}</h3>
-            <ul className="m-0 flex list-none flex-col p-0">
-              {x.on.map((tr, i) => (
-                <li key={i} className="no-bar overflow-x-auto text-sm leading-6 whitespace-nowrap">
-                  {triggerLine(tr, nameOf, w)}
-                </li>
-              ))}
-            </ul>
-            <h3 className={HEAD}>
-              <span className="flex-1">{t("script.command")}</span>
-              <CopyKey text={x.run} />
-            </h3>
-            <pre className="no-bar m-0 overflow-x-auto rounded-md bg-fill px-2.5 py-1.5 font-mono text-xs leading-5 whitespace-pre">{x.run}</pre>
-          </>
+          <div className="mt-2.5 flex flex-col">
+            {x.on.map((tr, i) => (
+              <div key={i} className={cn(ROW, "hover:text-ink-3")}>
+                <TriggerIcon tr={tr} />
+                <span className="min-w-0 truncate text-xs">{triggerLine(tr, nameOf, w)}</span>
+              </div>
+            ))}
+            <CommandLine run={x.run} />
+          </div>
         }
         after={
           <>
@@ -283,32 +267,80 @@ function Card({ channel, name, runNow, dir, back, edit, done }: { channel: strin
   );
 }
 
-/** Who changed it last: their face (an agent's, a person's), name, model and role; when; the
- *  session it was changed from (an agent's), pressed: that session. */
-function Changed({ channel, by, done }: { channel: string; by: ScriptBy; done: () => void }) {
+/** Who changed it last, when it was made, whose its usage is: a mark each, named when pointed at;
+ *  the line under its name. An agent's change: its face, pressed, its session. */
+function Meta({ channel, x, lang, done }: { channel: string; x: Script; lang: string; done: () => void }) {
   useMinute();
   const list = useList();
   const members = useMembers(channel);
+  const by = x.changed;
   const row = by.session ? list?.find((s) => s.id === by.session) : undefined;
   const kind = (row?.agent ?? members?.members.find((m) => m.session === by.session)?.agent ?? "") as Agent;
-  return (
-    <span className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5">
-      {by.session ? (
-        <span className="grid size-4 shrink-0 place-items-center rounded-full bg-fill">
-          <Face id={by.session} agent={kind} size={16} logo={10} />
-        </span>
-      ) : (
-        <MemberFace member={by.member ?? ""} name={by.name} size={16} />
-      )}
-      <span className="min-w-0 truncate text-ink">{byName(by)}</span>
-      {by.model && <span className="shrink-0 rounded-sm bg-fill px-1 text-xs leading-4 text-ink-2">{by.model}</span>}
-      <span className="shrink-0 text-ink-3">· {ago(by.at)}</span>
-      {by.session && (
-        <button type="button" onClick={() => (done(), openChat(by.session!))} className="shrink-0 rounded-sm text-ink-3 underline decoration-ink-4 underline-offset-2 hover:text-ink hover:decoration-ink-2">
-          {t("script.via", { name: row ? titleOf(row) : by.session.slice(0, 8) })}
-        </button>
-      )}
+  const face = by.session ? (
+    <span className="grid size-3.5 shrink-0 place-items-center rounded-full g-disc">
+      <Face id={by.session} agent={kind} size={14} logo={9} />
     </span>
+  ) : (
+    <MemberFace member={by.member ?? ""} name={by.name} size={14} />
+  );
+  const who = by.session ? (
+    <button type="button" onClick={() => (done(), openChat(by.session!))} className="min-w-0 truncate hover:text-ink">
+      {byName(by)}
+    </button>
+  ) : (
+    <span className="min-w-0 truncate">{byName(by)}</span>
+  );
+  const bit = "flex min-w-0 items-center gap-1";
+  return (
+    <span className="flex min-w-0 flex-wrap items-center gap-x-2.5">
+      <Tip label={t("script.fChanged")}>
+        <span className={bit}>
+          <PencilLine size={12} className="shrink-0" />
+          {face}
+          {who}
+          <span className="shrink-0">{ago(by.at)}</span>
+        </span>
+      </Tip>
+      <Tip label={t("script.fMade") + " · " + byName(x.made)}>
+        <span className={bit}>
+          <CalendarPlus size={12} className="shrink-0" />
+          <span className="shrink-0">{day(x.made.at, lang)}</span>
+        </span>
+      </Tip>
+      <Tip label={by.session ? t("script.usageTurn") : t("script.usageTo", { name: byName(by) })}>
+        <span className={bit}>
+          <BarChart3 size={12} className="shrink-0" />
+          {face}
+        </span>
+      </Tip>
+    </span>
+  );
+}
+
+/** What runs it, a line each as a step's: its kind's mark, the rule in words. */
+function TriggerIcon({ tr }: { tr: Trigger }) {
+  const Icon = tr.cron ? Clock : tr.command ? SquareSlash : tr.event ? Activity : MessageSquare;
+  return <Icon size={14} className="shrink-0 text-ink-3" aria-hidden />;
+}
+
+/** Its command line as a tool call's step: a terminal's mark and the line, one line; pressed, the
+ *  whole in a popover, to be copied (said.tsx StepCall). */
+function CommandLine({ run }: { run: string }) {
+  const key = useRef<HTMLButtonElement>(null);
+  const [open, setOpen] = useState(false);
+  return (
+    <Popover.Root open={open} onOpenChange={setOpen}>
+      <Popover.Trigger ref={key} className={cn(ROW, "w-full text-left outline-none focus-visible:text-ink-2", open && "text-ink-2")}>
+        <Terminal size={14} className="shrink-0 text-ink-3" aria-hidden />
+        <span className="min-w-0 truncate font-mono text-xs">{run}</span>
+      </Popover.Trigger>
+      <PopSurface anchor={key.current} className="w-[min(calc(420px*var(--s)),calc(100vw-16px))] p-0">
+        <div className="flex items-start gap-1 py-1.5 pr-1.5 pl-3">
+          <pre className="no-bar m-0 max-h-80 min-w-0 flex-1 overflow-auto py-1 font-mono text-xs leading-4.5 break-words whitespace-pre-wrap text-ink-2">{run}</pre>
+          <CopyKey text={run} />
+        </div>
+      </PopSurface>
+    </Popover.Root>
   );
 }
 
@@ -320,7 +352,7 @@ function RunOut({ r }: { r: ScriptRun }) {
     s?.trim() && (
       <div className="mt-1.5">
         <div className="text-xs text-ink-3">{label}</div>
-        <pre className="no-bar m-0 mt-0.5 max-h-40 overflow-auto rounded-md bg-fill px-2.5 py-1.5 font-mono text-xs leading-5 break-words whitespace-pre-wrap">{s}</pre>
+        <pre className="no-bar m-0 mt-0.5 max-h-40 overflow-auto py-0.5 pl-2.5 shadow-[inset_1px_0_0_var(--edge)] font-mono text-xs leading-5 break-words whitespace-pre-wrap">{s}</pre>
       </div>
     );
   return (
@@ -414,7 +446,7 @@ function Editor({ channel, name, draft, dir, back, saved }: { channel: string; n
       </div>
       <ul className="m-0 flex list-none flex-col gap-2 p-0 pt-1">
         {on.map((d, i) => (
-          <li key={i} className="g-fade rounded-md bg-fill p-2">
+          <li key={i} className="g-fade py-1.5 pl-2.5 shadow-[inset_1px_0_0_var(--edge)]">
             <TriggerEdit channel={channel} d={d} set={(p) => setAt(i, p)} remove={on.length > 1 ? () => setOn(on.filter((_, j) => j !== i)) : undefined} />
           </li>
         ))}
