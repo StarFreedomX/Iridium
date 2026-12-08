@@ -8,13 +8,10 @@ package pi
 import (
 	"cmp"
 	"context"
-	"crypto/rand"
 	_ "embed"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log"
 	"slices"
 	"strings"
 	"sync"
@@ -101,15 +98,11 @@ type response struct {
 // Driver is one session's pi driver. See agent.Driver.
 type Driver struct {
 	agent.Base
-
-	emitFn func(agent.Event)
-	prefix string
-	logf   func(string, ...any)
+	agent.Emitter
 
 	mu       sync.Mutex
 	w        agent.Writer
 	proc     int
-	seq      int
 	pending  map[string]chan response
 	spawned  bool   // the process attaching next was just spawned: say Hello
 	mode     string // the mode it was spawned in
@@ -132,23 +125,11 @@ type Driver struct {
 	priced  bool
 	context int
 	compact bool // a compaction began while idle: it is the turn
-	queue   []agent.Event
-	unknown map[string]int
 }
 
 func New(o Options) *Driver {
-	if o.IDPrefix == "" {
-		b := make([]byte, 3)
-		_, _ = rand.Read(b)
-		o.IDPrefix = "ir-" + hex.EncodeToString(b) + "-"
-	}
-	if o.Logf == nil {
-		o.Logf = log.Printf
-	}
-	if o.Emit == nil {
-		o.Emit = func(agent.Event) {}
-	}
-	d := &Driver{emitFn: o.Emit, prefix: o.IDPrefix, logf: o.Logf, unknown: map[string]int{}, mode: DefaultMode}
+	d := &Driver{mode: DefaultMode}
+	d.Init(&d.mu, "pi", o.Emit, o.IDPrefix, o.Logf)
 	d.reset()
 	return d
 }
@@ -270,11 +251,9 @@ func (d *Driver) hello(proc int, spawned bool) {
 		d.effort = st.Thinking
 	}
 	if d.model != "" || d.session != "" {
-		d.emitLocked(agent.Started{Session: d.session, Model: d.model, Effort: d.effort})
+		d.EmitLocked(agent.Started{Session: d.session, Model: d.model, Effort: d.effort})
 	}
-	evs := d.take()
-	d.mu.Unlock()
-	d.flush(evs)
+	d.DrainLocked()
 	if !spawned {
 		return
 	}
@@ -291,11 +270,10 @@ func (d *Driver) hello(proc int, spawned bool) {
 		}
 	}
 	d.mu.Lock()
-	same := d.proc == proc
-	d.mu.Unlock()
-	if same {
-		d.emit(h)
+	if d.proc == proc {
+		d.EmitLocked(h)
 	}
+	d.DrainLocked()
 }
 
 func (d *Driver) modeNow() string {
@@ -308,9 +286,7 @@ func (d *Driver) Detach() {
 	d.mu.Lock()
 	d.resetLocked()
 	d.w = nil
-	evs := d.take()
-	d.mu.Unlock()
-	d.flush(evs)
+	d.DrainLocked()
 }
 
 func (d *Driver) resetLocked() {
@@ -404,7 +380,7 @@ func (d *Driver) Send(ctx context.Context, m agent.Message) error {
 		return err
 	}
 	if compact {
-		d.emit(agent.Taken{InputID: m.ID})
+		d.Emit(agent.Taken{InputID: m.ID})
 	}
 	return nil
 }
@@ -457,10 +433,8 @@ func (d *Driver) Answer(ctx context.Context, a api.Answer) error {
 	if len(d.asks) == 0 && d.state == agent.Waiting {
 		d.move(agent.Running, "")
 	}
-	d.emitLocked(agent.AskCancel{RequestID: a.RequestID})
-	evs := d.take()
-	d.mu.Unlock()
-	d.flush(evs)
+	d.EmitLocked(agent.AskCancel{RequestID: a.RequestID})
+	d.DrainLocked()
 	return nil
 }
 
@@ -481,10 +455,8 @@ func (d *Driver) SetModel(ctx context.Context, model string) error {
 		level = d.effort
 	}
 	d.model = name
-	d.emitLocked(agent.Started{Session: d.session, Model: name, Effort: level})
-	evs := d.take()
-	d.mu.Unlock()
-	d.flush(evs)
+	d.EmitLocked(agent.Started{Session: d.session, Model: name, Effort: level})
+	d.DrainLocked()
 	if level == "" {
 		return nil
 	}
@@ -593,11 +565,6 @@ func (d *Driver) Quota(ctx context.Context) (*agent.Usage, error) {
 
 // ---- requests ----
 
-func (d *Driver) nextID() string {
-	d.seq++
-	return fmt.Sprintf("%s%d", d.prefix, d.seq)
-}
-
 // rpc sends one command and waits for its data; pi's error is an error.
 func (d *Driver) rpc(ctx context.Context, typ string, fields map[string]any) (json.RawMessage, error) {
 	d.mu.Lock()
@@ -605,7 +572,7 @@ func (d *Driver) rpc(ctx context.Context, typ string, fields map[string]any) (js
 		d.mu.Unlock()
 		return nil, ErrNotAttached
 	}
-	id := d.nextID()
+	id := d.NextID()
 	ch := make(chan response, 1)
 	d.pending[id] = ch
 	d.mu.Unlock()
@@ -625,7 +592,7 @@ func (d *Driver) rpc(ctx context.Context, typ string, fields map[string]any) (js
 	select {
 	case r := <-ch:
 		if !r.Success {
-			return nil, errors.New(cmpOr(r.Error, "pi: "+typ+" failed"))
+			return nil, errors.New(cmp.Or(r.Error, "pi: "+typ+" failed"))
 		}
 		return r.Data, nil
 	case <-ctx.Done():
@@ -714,9 +681,7 @@ func (d *Driver) Feed(line []byte, replay bool) {
 	d.mu.Lock()
 	answer := d.feed(line, replay)
 	w := d.w
-	evs := d.take()
-	d.mu.Unlock()
-	d.flush(evs)
+	d.DrainLocked()
 	if answer != nil && w != nil {
 		go func() { _ = w(answer) }()
 	}
@@ -724,13 +689,13 @@ func (d *Driver) Feed(line []byte, replay bool) {
 
 func (d *Driver) feed(line []byte, replay bool) []byte {
 	if len(line) > MaxLine {
-		d.emitLocked(agent.ProtocolError{Reason: "line_too_long", Detail: fmt.Sprintf("%d bytes, skipped", len(line))})
+		d.EmitLocked(agent.ProtocolError{Reason: "line_too_long", Detail: fmt.Sprintf("%d bytes, skipped", len(line))})
 		return nil
 	}
 	// pi keeps stdout for protocol records: anything else is a broken line.
 	var m record
 	if len(line) == 0 || line[0] != '{' || json.Unmarshal(line, &m) != nil {
-		d.emitLocked(agent.ProtocolError{Reason: "bad_line", Detail: string(line[:min(len(line), 200)])})
+		d.EmitLocked(agent.ProtocolError{Reason: "bad_line", Detail: string(line[:min(len(line), 200)])})
 		return nil
 	}
 	switch m.Type {
@@ -755,17 +720,17 @@ func (d *Driver) feed(line []byte, replay bool) []byte {
 		}
 	case "message_update":
 		if m.Event != nil && m.Event.Type == "text_delta" {
-			d.emitLocked(agent.TextDelta{Text: m.Event.Delta})
+			d.EmitLocked(agent.TextDelta{Text: m.Event.Delta})
 		}
 	case "message_end":
 		d.message(&m)
 	case "tool_execution_start":
 		// Out before the approval is asked: no sign the tool runs.
 		d.tools[m.ToolCallID] = m.ToolName
-		d.emitLocked(agent.ToolStart{ID: m.ToolCallID, Name: m.ToolName, Input: m.Args, ParentID: m.ParentToolCallID})
+		d.EmitLocked(agent.ToolStart{ID: m.ToolCallID, Name: m.ToolName, Input: m.Args, ParentID: m.ParentToolCallID})
 	case "tool_execution_end":
 		delete(d.tools, m.ToolCallID)
-		d.emitLocked(agent.ToolDone{ID: m.ToolCallID, Name: m.ToolName})
+		d.EmitLocked(agent.ToolDone{ID: m.ToolCallID, Name: m.ToolName})
 	case "agent_settled":
 		d.settled()
 	case "compaction_start":
@@ -779,7 +744,7 @@ func (d *Driver) feed(line []byte, replay bool) []byte {
 			c.Before, c.After = m.Result.Before, m.Result.After
 			d.context = m.Result.After
 		}
-		d.emitLocked(c)
+		d.EmitLocked(c)
 		if d.compact {
 			d.compact = false
 			d.end(true)
@@ -788,10 +753,10 @@ func (d *Driver) feed(line []byte, replay bool) []byte {
 		}
 	case "extension_error":
 		// The approval extension threw: the tool call may have gone ahead unasked.
-		d.emitLocked(agent.ProtocolError{Reason: "extension_error", Detail: "pi extension " + m.ExtensionPath + ": " + string(m.Error)})
+		d.EmitLocked(agent.ProtocolError{Reason: "extension_error", Detail: "pi extension " + m.ExtensionPath + ": " + string(m.Error)})
 	default:
 		if !ignored[m.Type] {
-			d.note(m.Type)
+			d.Note(m.Type)
 		}
 	}
 	return nil
@@ -801,7 +766,7 @@ func (d *Driver) feed(line []byte, replay bool) []byte {
 // joins the conversation; no run follows it.
 func (d *Driver) response(m *record) {
 	if m.ID == nil {
-		d.emitLocked(agent.ProtocolError{Reason: "unexpected", Detail: "pi: " + m.Command + ": " + string(m.Error)})
+		d.EmitLocked(agent.ProtocolError{Reason: "unexpected", Detail: "pi: " + m.Command + ": " + string(m.Error)})
 		return
 	}
 	id := *m.ID
@@ -813,7 +778,7 @@ func (d *Driver) response(m *record) {
 		switch {
 		case !m.Success || data.Disposition == "handled":
 			if !m.Success {
-				d.emitLocked(agent.ProtocolError{Reason: "unexpected", Detail: "pi refused a message: " + errText(m.Error)})
+				d.EmitLocked(agent.ProtocolError{Reason: "unexpected", Detail: "pi refused a message: " + errText(m.Error)})
 			}
 			d.take1(id)
 			if d.starting && d.state == agent.Idle {
@@ -844,7 +809,7 @@ func (d *Driver) take1(id string) {
 		return
 	}
 	d.waiting = slices.Delete(d.waiting, i, i+1)
-	d.emitLocked(agent.Taken{InputID: id})
+	d.EmitLocked(agent.Taken{InputID: id})
 }
 
 // dialog: an extension asks. Only the approval extension's is put to you; any other dialog is
@@ -862,13 +827,13 @@ func (d *Driver) dialog(m *record, replay bool) []byte {
 	if m.Method == "select" && json.Unmarshal([]byte(m.Title), &title) == nil && title.Iridium == "approval" {
 		ask := api.Ask{RequestID: *m.ID, Kind: "permission", Tool: title.ToolName, Input: title.Input, ToolUseID: title.ToolCallID}
 		d.asks = append(d.asks, ask)
-		d.emitLocked(agent.AskOpen{Ask: ask})
+		d.EmitLocked(agent.AskOpen{Ask: ask})
 		if d.state == agent.Running {
 			d.move(agent.Waiting, "")
 		}
 		return nil
 	}
-	d.note("extension_ui_request/" + m.Method)
+	d.Note("extension_ui_request/" + m.Method)
 	if replay {
 		return nil
 	}
@@ -893,7 +858,7 @@ func (d *Driver) message(m *record) {
 	if msg.Provider != "" && msg.Model != "" {
 		if model := msg.Provider + "/" + msg.Model; model != d.model {
 			d.model = model
-			d.emitLocked(agent.Started{Session: d.session, Model: model})
+			d.EmitLocked(agent.Started{Session: d.session, Model: model})
 		}
 	}
 	if u := msg.Usage; u != nil {
@@ -917,7 +882,7 @@ func (d *Driver) message(m *record) {
 	}
 	if text.Len() > 0 {
 		d.reply = text.String()
-		d.emitLocked(agent.MessageDone{Text: d.reply})
+		d.EmitLocked(agent.MessageDone{Text: d.reply})
 	}
 }
 
@@ -925,11 +890,11 @@ func (d *Driver) message(m *record) {
 // asks is void.
 func (d *Driver) settled() {
 	for _, a := range d.asks {
-		d.emitLocked(agent.AskCancel{RequestID: a.RequestID})
+		d.EmitLocked(agent.AskCancel{RequestID: a.RequestID})
 	}
 	d.asks = nil
 	for id, name := range d.tools {
-		d.emitLocked(agent.ToolDone{ID: id, Name: name})
+		d.EmitLocked(agent.ToolDone{ID: id, Name: name})
 	}
 	d.tools = map[string]string{}
 	d.starting = false
@@ -939,7 +904,7 @@ func (d *Driver) settled() {
 			c := d.cost
 			u.CostUSD = &c
 		}
-		d.emitLocked(u)
+		d.EmitLocked(u)
 	}
 	d.run, d.cost, d.priced = agent.Tokens{}, 0, false
 	d.end(false)
@@ -950,12 +915,12 @@ func (d *Driver) end(compactOnly bool) {
 		return
 	}
 	d.state = agent.Idle
-	d.emitLocked(agent.StateChange{State: agent.Idle})
+	d.EmitLocked(agent.StateChange{State: agent.Idle})
 	if d.turnErr != "" {
-		d.emitLocked(agent.TurnFailed{Why: d.turnErr})
+		d.EmitLocked(agent.TurnFailed{Why: d.turnErr})
 		d.turnErr = ""
 	}
-	d.emitLocked(agent.TurnEnd{Reply: d.reply, CompactOnly: compactOnly})
+	d.EmitLocked(agent.TurnEnd{Reply: d.reply, CompactOnly: compactOnly})
 	d.reply = ""
 }
 
@@ -968,50 +933,9 @@ func (d *Driver) move(s agent.State, input string) {
 	if was == agent.Idle {
 		d.turnErr = ""
 		d.reply = ""
-		d.emitLocked(agent.TurnStart{Input: input})
+		d.EmitLocked(agent.TurnStart{Input: input})
 	}
-	d.emitLocked(agent.StateChange{State: s})
-}
-
-func (d *Driver) note(kind string) {
-	d.unknown[kind]++
-	if d.unknown[kind] == 1 {
-		d.logf("pi: skipping unknown %s", kind)
-	}
-}
-
-// Unknown is how often each unknown kind of output came.
-func (d *Driver) Unknown() map[string]int {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	out := map[string]int{}
-	for k, v := range d.unknown {
-		out[k] = v
-	}
-	return out
-}
-
-func (d *Driver) emitLocked(e agent.Event) { d.queue = append(d.queue, e) }
-
-func (d *Driver) take() []agent.Event {
-	q := d.queue
-	d.queue = nil
-	return q
-}
-
-func (d *Driver) flush(evs []agent.Event) {
-	for _, e := range evs {
-		d.emitFn(e)
-	}
-}
-
-func (d *Driver) emit(e agent.Event) { d.emitFn(e) }
-
-func cmpOr(a, b string) string {
-	if a != "" {
-		return a
-	}
-	return b
+	d.EmitLocked(agent.StateChange{State: s})
 }
 
 // RunsItself: /compact compacts the thread; the record keeps no line of it.

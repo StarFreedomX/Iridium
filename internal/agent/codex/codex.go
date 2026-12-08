@@ -7,12 +7,9 @@ package codex
 import (
 	"cmp"
 	"context"
-	"crypto/rand"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log"
 	"os"
 	"path/filepath"
 	"slices"
@@ -157,15 +154,11 @@ func (m modelInfo) takes(effort string) bool {
 // Driver is one session's Codex driver. See agent.Driver.
 type Driver struct {
 	agent.Base
-
-	emitFn func(agent.Event)
-	prefix string
-	logf   func(string, ...any)
+	agent.Emitter
 
 	mu       sync.Mutex
 	w        agent.Writer
 	proc     int
-	seq      int
 	pending  map[string]chan reply
 	want     *open
 	ready    chan struct{} // closed once the thread is open, or failed to (readyErr)
@@ -197,24 +190,11 @@ type Driver struct {
 	compactTurn string
 	compactDone chan struct{}
 	compactAt   int // the context before a compaction item
-	queue       []agent.Event
-	draining    bool // drainLocked: a goroutine is delivering the queue
-	unknown     map[string]int
 }
 
 func New(o Options) *Driver {
-	if o.IDPrefix == "" {
-		b := make([]byte, 3)
-		_, _ = rand.Read(b)
-		o.IDPrefix = "ir-" + hex.EncodeToString(b) + "-"
-	}
-	if o.Logf == nil {
-		o.Logf = log.Printf
-	}
-	if o.Emit == nil {
-		o.Emit = func(agent.Event) {}
-	}
-	d := &Driver{emitFn: o.Emit, prefix: o.IDPrefix, logf: o.Logf, unknown: map[string]int{}, mode: DefaultMode}
+	d := &Driver{mode: DefaultMode}
+	d.Init(&d.mu, "codex", o.Emit, o.IDPrefix, o.Logf)
 	d.reset()
 	return d
 }
@@ -320,13 +300,13 @@ func (d *Driver) open(proc int, w *open, ready chan struct{}) {
 		// thread keeps the model it had.
 		models, err := d.listModels(ctx)
 		if err != nil {
-			d.logf("codex: model/list: %v", err)
+			d.Logf("codex: model/list: %v", err)
 		}
 		d.mu.Lock()
 		if want != "" && len(models) > 0 {
 			m, ok := findModel(models, want)
 			if !ok {
-				d.logf("codex: model %s is gone, using Codex's default", want)
+				d.Logf("codex: model %s is gone, using Codex's default", want)
 				m, _ = findModel(models, "default")
 			}
 			d.pick.model = m.ID
@@ -349,7 +329,7 @@ func (d *Driver) open(proc int, w *open, ready chan struct{}) {
 				return err
 			}
 			// A thread that never ran a turn has no rollout: a new one then.
-			d.logf("codex: thread %s has no rollout; starting a new one", w.thread)
+			d.Logf("codex: thread %s has no rollout; starting a new one", w.thread)
 		}
 		_, err = d.call(ctx, "thread/start", params)
 		return err
@@ -371,17 +351,17 @@ func (d *Driver) open(proc int, w *open, ready chan struct{}) {
 			h.Models = append(h.Models, mm)
 		}
 	}
-	d.emitLocked(h)
+	d.EmitLocked(h)
 	if err != nil {
 		// Nothing to do with a process without its thread: it goes, saying why.
 		why := "Codex did not open the thread: " + err.Error()
 		if strings.Contains(err.Error(), "already has an active writer") {
 			why = "Codex says another program has the thread open (your own codex, or the app-server it left it loaded in): " + err.Error()
 		}
-		d.emitLocked(agent.GiveUp{Why: why})
+		d.EmitLocked(agent.GiveUp{Why: why})
 	}
 	close(ready)
-	d.drainLocked()
+	d.DrainLocked()
 }
 
 func agentVersion(ua string) string {
@@ -434,7 +414,7 @@ func (d *Driver) Detach() {
 	d.mu.Lock()
 	d.resetLocked()
 	d.w = nil
-	d.drainLocked()
+	d.DrainLocked()
 }
 
 func (d *Driver) reset() {
@@ -593,8 +573,8 @@ func (d *Driver) startCompact(ctx context.Context, input string) error {
 	d.compact, d.starting = true, true
 	d.compactDone = make(chan struct{})
 	thread := d.thread
-	d.emitLocked(agent.Taken{InputID: input})
-	d.drainLocked()
+	d.EmitLocked(agent.Taken{InputID: input})
+	d.DrainLocked()
 	if _, err := d.call(ctx, "thread/compact/start", map[string]any{"threadId": thread}); err != nil {
 		d.mu.Lock()
 		d.endCompactLocked()
@@ -666,8 +646,8 @@ func (d *Driver) Answer(ctx context.Context, a api.Answer) error {
 	if len(d.asks) == 0 && d.state == agent.Waiting {
 		d.move(agent.Running, "")
 	}
-	d.emitLocked(agent.AskCancel{RequestID: a.RequestID})
-	d.drainLocked()
+	d.EmitLocked(agent.AskCancel{RequestID: a.RequestID})
+	d.DrainLocked()
 	if p.ask.Kind == "permission" && !a.Allow && a.Message != "" && thread != "" {
 		expected, _ := p.params["turnId"].(string)
 		if expected == "" {
@@ -678,7 +658,7 @@ func (d *Driver) Answer(ctx context.Context, a api.Answer) error {
 			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 			defer cancel()
 			if _, err := d.call(ctx, "turn/steer", map[string]any{"threadId": thread, "input": input, "expectedTurnId": expected}); err != nil {
-				d.emit(agent.ProtocolError{Reason: "unexpected", Detail: "Codex did not take the words that came with the no: " + err.Error()})
+				d.Emit(agent.ProtocolError{Reason: "unexpected", Detail: "Codex did not take the words that came with the no: " + err.Error()})
 			}
 		}()
 	}
@@ -755,8 +735,8 @@ func (d *Driver) SetModel(ctx context.Context, model string) error {
 	}
 	d.pick.model, d.pick.effort = m.ID, effort
 	d.model = m.ID
-	d.emitLocked(agent.Started{Session: d.thread, Model: m.ID, Effort: cmp.Or(effort, m.DefaultEffort)})
-	d.drainLocked()
+	d.EmitLocked(agent.Started{Session: d.thread, Model: m.ID, Effort: cmp.Or(effort, m.DefaultEffort)})
+	d.DrainLocked()
 	return nil
 }
 
@@ -933,11 +913,6 @@ func (d *Driver) windows(ctx context.Context, raw json.RawMessage) []api.QuotaWi
 
 // ---- requests ----
 
-func (d *Driver) nextID() string {
-	d.seq++
-	return fmt.Sprintf("%s%d", d.prefix, d.seq)
-}
-
 // call writes a request and waits for its answer; an error answer is an error with Codex's words.
 func (d *Driver) call(ctx context.Context, method string, params any) (json.RawMessage, error) {
 	d.mu.Lock()
@@ -945,7 +920,7 @@ func (d *Driver) call(ctx context.Context, method string, params any) (json.RawM
 		d.mu.Unlock()
 		return nil, ErrNotAttached
 	}
-	id := d.nextID()
+	id := d.NextID()
 	ch := make(chan reply, 1)
 	d.pending[id] = ch
 	d.mu.Unlock()
@@ -1018,7 +993,7 @@ func (d *Driver) Feed(line []byte, replay bool) {
 	d.mu.Lock()
 	answer := d.feed(line, replay)
 	w := d.w
-	d.drainLocked()
+	d.DrainLocked()
 	if answer != nil && w != nil {
 		go func() { _ = w(answer) }()
 	}
@@ -1026,16 +1001,16 @@ func (d *Driver) Feed(line []byte, replay bool) {
 
 func (d *Driver) feed(line []byte, replay bool) []byte {
 	if len(line) > MaxLine {
-		d.emitLocked(agent.ProtocolError{Reason: "line_too_long", Detail: fmt.Sprintf("%d bytes, skipped", len(line))})
+		d.EmitLocked(agent.ProtocolError{Reason: "line_too_long", Detail: fmt.Sprintf("%d bytes, skipped", len(line))})
 		return nil
 	}
 	if len(line) == 0 || line[0] != '{' {
-		d.note("non_json")
+		d.Note("non_json")
 		return nil
 	}
 	var m message
 	if err := json.Unmarshal(line, &m); err != nil {
-		d.emitLocked(agent.ProtocolError{Reason: "bad_line", Detail: err.Error()})
+		d.EmitLocked(agent.ProtocolError{Reason: "bad_line", Detail: err.Error()})
 		return nil
 	}
 	if m.Method == "" {
@@ -1085,7 +1060,7 @@ func (d *Driver) feed(line []byte, replay bool) []byte {
 		case "userMessage":
 			// Your message joins the conversation under the id it was sent with.
 			if it.ClientID != nil && *it.ClientID != "" && !replay {
-				d.emitLocked(agent.Taken{InputID: *it.ClientID})
+				d.EmitLocked(agent.Taken{InputID: *it.ClientID})
 			}
 		case "subAgentActivity":
 			d.subAgent(it)
@@ -1097,7 +1072,7 @@ func (d *Driver) feed(line []byte, replay bool) []byte {
 		default:
 			if name, input, ok := toolOf(it); ok {
 				d.tools[it.ID] = tool{it.ID, name, input}
-				d.emitLocked(agent.ToolStart{ID: it.ID, Name: name, Input: input})
+				d.EmitLocked(agent.ToolStart{ID: it.ID, Name: name, Input: input})
 			}
 		}
 	case "item/completed":
@@ -1110,7 +1085,7 @@ func (d *Driver) feed(line []byte, replay bool) []byte {
 				if it.Phase == "final_answer" {
 					d.reply.final = it.Text
 				}
-				d.emitLocked(agent.MessageDone{Text: it.Text})
+				d.EmitLocked(agent.MessageDone{Text: it.Text})
 			}
 		case "subAgentActivity":
 			d.subAgent(it)
@@ -1119,20 +1094,20 @@ func (d *Driver) feed(line []byte, replay bool) []byte {
 			if d.usage != nil {
 				c.After = d.usage.Last.Total
 			}
-			d.emitLocked(c)
+			d.EmitLocked(c)
 			if d.state == agent.Compacting {
 				d.move(agent.Running, "")
 			}
 		default:
 			if t, ok := d.tools[it.ID]; ok {
 				delete(d.tools, it.ID)
-				d.emitLocked(agent.ToolDone{ID: t.id, Name: t.name})
+				d.EmitLocked(agent.ToolDone{ID: t.id, Name: t.name})
 			} else if name, _, ok := toolOf(it); ok {
-				d.emitLocked(agent.ToolDone{ID: it.ID, Name: name})
+				d.EmitLocked(agent.ToolDone{ID: it.ID, Name: name})
 			}
 		}
 	case "item/agentMessage/delta":
-		d.emitLocked(agent.TextDelta{Text: p.Delta})
+		d.EmitLocked(agent.TextDelta{Text: p.Delta})
 	case "thread/tokenUsage/updated":
 		if p.TokenUsage == nil {
 			return nil
@@ -1147,7 +1122,7 @@ func (d *Driver) feed(line []byte, replay bool) []byte {
 		id := rawID(p.RequestID)
 		if i := slices.IndexFunc(d.asks, func(a pendingAsk) bool { return a.ask.RequestID == id }); i >= 0 {
 			d.asks = slices.Delete(d.asks, i, i+1)
-			d.emitLocked(agent.AskCancel{RequestID: id})
+			d.EmitLocked(agent.AskCancel{RequestID: id})
 			if len(d.asks) == 0 && d.state == agent.Waiting {
 				d.move(agent.Running, "")
 			}
@@ -1161,7 +1136,7 @@ func (d *Driver) feed(line []byte, replay bool) []byte {
 		"hook/started", "hook/completed", "thread/settings/updated", "turn/diff/updated", "thread/queue/changed",
 		"thread/name/updated", "skills/changed", "turn/plan/updated", "thread/compacted", "item/reasoning/summaryTextDelta":
 	default:
-		d.note(m.Method)
+		d.Note(m.Method)
 	}
 	return nil
 }
@@ -1208,7 +1183,7 @@ func (d *Driver) response(m *message) {
 		if d.pick.model != "" {
 			d.model = d.pick.model
 		}
-		d.emitLocked(agent.Started{Session: d.thread, Model: d.model, Effort: cmp.Or(d.pick.effort, d.effort)})
+		d.EmitLocked(agent.Started{Session: d.thread, Model: d.model, Effort: cmp.Or(d.pick.effort, d.effort)})
 	}
 	// A turn/start's id is its input's (never the driver's own prefix "ir-"): the turn it starts
 	// begins with it; one that joins the running turn names that one. One refused never joins.
@@ -1220,8 +1195,8 @@ func (d *Driver) response(m *message) {
 		d.startedBy[r.Turn.ID] = input
 	}
 	if input != "" && m.Error != nil {
-		d.emitLocked(agent.Taken{InputID: input})
-		d.emitLocked(agent.ProtocolError{Reason: "unexpected", Detail: "Codex refused a message: " + m.Error.Message})
+		d.EmitLocked(agent.Taken{InputID: input})
+		d.EmitLocked(agent.ProtocolError{Reason: "unexpected", Detail: "Codex refused a message: " + m.Error.Message})
 		if d.state == agent.Idle {
 			d.starting = false
 		}
@@ -1239,13 +1214,13 @@ func (d *Driver) asked(m *message, replay bool) []byte {
 	_ = json.Unmarshal(m.Params, &params)
 	if ask, ok := d.toAsk(m, params); ok {
 		d.asks = append(d.asks, pendingAsk{id: m.ID, method: m.Method, params: params, ask: ask})
-		d.emitLocked(agent.AskOpen{Ask: ask})
+		d.EmitLocked(agent.AskOpen{Ask: ask})
 		if d.state == agent.Running {
 			d.move(agent.Waiting, "")
 		}
 		return nil
 	}
-	d.note("request/" + m.Method)
+	d.Note("request/" + m.Method)
 	if replay {
 		return nil
 	}
@@ -1317,7 +1292,7 @@ func (d *Driver) subAgent(it item) {
 		if _, ok := d.subagents[it.AgentID]; ok {
 			return
 		}
-		d.subagents[it.AgentID] = api.Task{ID: it.AgentID, Type: "subagent", Description: cmpOr(it.AgentPath, it.AgentID), Since: time.Now().UnixMilli()}
+		d.subagents[it.AgentID] = api.Task{ID: it.AgentID, Type: "subagent", Description: cmp.Or(it.AgentPath, it.AgentID), Since: time.Now().UnixMilli()}
 	case "completed", "interrupted":
 		if _, ok := d.subagents[it.AgentID]; !ok {
 			return
@@ -1331,7 +1306,7 @@ func (d *Driver) subAgent(it item) {
 		tasks = append(tasks, t)
 	}
 	slices.SortFunc(tasks, func(a, b api.Task) int { return strings.Compare(a.ID, b.ID) })
-	d.emitLocked(agent.Tasks{Tasks: tasks})
+	d.EmitLocked(agent.Tasks{Tasks: tasks})
 }
 
 // subThread: what a thread other than the conversation's said. A subagent's tokens (one model
@@ -1353,7 +1328,7 @@ func (d *Driver) subThread(thread, method string, raw json.RawMessage, usage *to
 			if d.usage != nil {
 				u.Context = d.usage.Last.Total
 			}
-			d.emitLocked(u)
+			d.EmitLocked(u)
 			d.run = agent.Tokens{}
 		}
 	case "item/started":
@@ -1425,24 +1400,24 @@ func (d *Driver) completed(raw json.RawMessage) {
 	}
 	_ = json.Unmarshal(raw, &t)
 	for _, a := range d.asks {
-		d.emitLocked(agent.AskCancel{RequestID: a.ask.RequestID})
+		d.EmitLocked(agent.AskCancel{RequestID: a.ask.RequestID})
 	}
 	d.asks = nil
 	for _, tl := range d.tools {
-		d.emitLocked(agent.ToolDone{ID: tl.id, Name: tl.name})
+		d.EmitLocked(agent.ToolDone{ID: tl.id, Name: tl.name})
 	}
 	d.tools = map[string]tool{}
 	compact := d.compact && (d.compactTurn == "" || d.compactTurn == t.ID)
-	reply := cmpOr(d.reply.final, d.reply.last)
+	reply := cmp.Or(d.reply.final, d.reply.last)
 	if t.Error != nil {
 		if info, _ := t.Error.Info.(string); info == "usageLimitExceeded" {
-			d.emitLocked(agent.QuotaHit{Exhausted: true, ResetsAt: d.resetAt()})
+			d.EmitLocked(agent.QuotaHit{Exhausted: true, ResetsAt: d.resetAt()})
 			reply = t.Error.Message
 		} else if t.Status == "failed" {
-			d.emitLocked(agent.ProtocolError{Reason: "turn_failed", Detail: "Codex: " + t.Error.Message})
+			d.EmitLocked(agent.ProtocolError{Reason: "turn_failed", Detail: "Codex: " + t.Error.Message})
 		}
 		if compact {
-			d.emitLocked(agent.Compacted{Failed: true})
+			d.EmitLocked(agent.Compacted{Failed: true})
 		}
 	}
 	u := agent.TurnUsage{Tokens: d.run}
@@ -1450,7 +1425,7 @@ func (d *Driver) completed(raw json.RawMessage) {
 		u.Context = d.usage.Last.Total
 	}
 	if u.Tokens != (agent.Tokens{}) {
-		d.emitLocked(u)
+		d.EmitLocked(u)
 	}
 	d.run = agent.Tokens{}
 	d.turn, d.starting = "", false
@@ -1458,11 +1433,11 @@ func (d *Driver) completed(raw json.RawMessage) {
 		d.endCompactLocked()
 	}
 	d.state = agent.Idle
-	d.emitLocked(agent.StateChange{State: agent.Idle})
+	d.EmitLocked(agent.StateChange{State: agent.Idle})
 	if t.Error != nil && t.Error.Message != "" && (t.Status == "failed" || reply == t.Error.Message) {
-		d.emitLocked(agent.TurnFailed{Why: t.Error.Message})
+		d.EmitLocked(agent.TurnFailed{Why: t.Error.Message})
 	}
-	d.emitLocked(agent.TurnEnd{Reply: reply, Background: len(d.subagents) > 0, CompactOnly: compact})
+	d.EmitLocked(agent.TurnEnd{Reply: reply, Background: len(d.subagents) > 0, CompactOnly: compact})
 	d.reply.final, d.reply.last = "", ""
 }
 
@@ -1475,27 +1450,9 @@ func (d *Driver) move(s agent.State, input string) {
 	d.state = s
 	if was == agent.Idle {
 		d.reply.final, d.reply.last = "", ""
-		d.emitLocked(agent.TurnStart{Input: input})
+		d.EmitLocked(agent.TurnStart{Input: input})
 	}
-	d.emitLocked(agent.StateChange{State: s})
-}
-
-func (d *Driver) note(kind string) {
-	d.unknown[kind]++
-	if d.unknown[kind] == 1 {
-		d.logf("codex: skipping unknown %s", kind)
-	}
-}
-
-// Unknown is how often each unknown kind of output came.
-func (d *Driver) Unknown() map[string]int {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	out := map[string]int{}
-	for k, v := range d.unknown {
-		out[k] = v
-	}
-	return out
+	d.EmitLocked(agent.StateChange{State: s})
 }
 
 // Thread is the thread open on the process, "" before.
@@ -1503,48 +1460,6 @@ func (d *Driver) Thread() string {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	return d.thread
-}
-
-func (d *Driver) emitLocked(e agent.Event) { d.queue = append(d.queue, e) }
-
-func (d *Driver) take() []agent.Event {
-	q := d.queue
-	d.queue = nil
-	return q
-}
-
-// drainLocked delivers what is queued, in order, and lets go of d.mu (held as it is called). One
-// goroutine delivers at a time (as agy's): the opening's Hello and a fed thread/start's Started,
-// each delivered by its own, came out the wrong way round (TestTurn, TestCompact on CI).
-func (d *Driver) drainLocked() {
-	if d.draining {
-		d.mu.Unlock()
-		return
-	}
-	d.draining = true
-	for len(d.queue) > 0 {
-		evs := d.take()
-		d.mu.Unlock()
-		d.flush(evs)
-		d.mu.Lock()
-	}
-	d.draining = false
-	d.mu.Unlock()
-}
-
-func (d *Driver) flush(evs []agent.Event) {
-	for _, e := range evs {
-		d.emitFn(e)
-	}
-}
-
-func (d *Driver) emit(e agent.Event) { d.emitFn(e) }
-
-func cmpOr(a, b string) string {
-	if a != "" {
-		return a
-	}
-	return b
 }
 
 // toolOf is a tool-like item as a call, by the name Codex's model calls the tool (Rhodium §6.4's

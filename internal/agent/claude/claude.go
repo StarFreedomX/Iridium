@@ -9,12 +9,9 @@ package claude
 import (
 	"cmp"
 	"context"
-	"crypto/rand"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log"
 	"regexp"
 	"slices"
 	"strings"
@@ -48,15 +45,11 @@ type Options struct {
 // Driver is one session's Claude driver. See agent.Driver.
 type Driver struct {
 	agent.Base
-
-	emitFn func(agent.Event)
-	prefix string
-	logf   func(string, ...any)
+	agent.Emitter
 
 	mu      sync.Mutex
 	w       agent.Writer
 	proc    int
-	seq     int
 	pending map[string]chan ctlResponse
 	helloID string
 	state   agent.State
@@ -76,23 +69,12 @@ type Driver struct {
 	session  string
 	caps     map[string]bool
 	context  int
-	queue    []agent.Event
-	unknown  map[string]int
 }
 
 func New(o Options) *Driver {
-	if o.IDPrefix == "" {
-		b := make([]byte, 3)
-		_, _ = rand.Read(b)
-		o.IDPrefix = "ir-" + hex.EncodeToString(b) + "-"
-	}
-	if o.Logf == nil {
-		o.Logf = log.Printf
-	}
-	if o.Emit == nil {
-		o.Emit = func(agent.Event) {}
-	}
-	return &Driver{emitFn: o.Emit, prefix: o.IDPrefix, logf: o.Logf, pending: map[string]chan ctlResponse{}, state: agent.Idle, caps: map[string]bool{}, unknown: map[string]int{}}
+	d := &Driver{pending: map[string]chan ctlResponse{}, state: agent.Idle, caps: map[string]bool{}}
+	d.Init(&d.mu, "claude", o.Emit, o.IDPrefix, o.Logf)
+	return d
 }
 
 // titleRule lets hosted session id name itself, and nothing else of the channel.
@@ -163,12 +145,12 @@ func (d *Driver) Attach(w agent.Writer, proc int) {
 		d.reset()
 	}
 	d.w, d.proc = w, proc
-	d.helloID = d.nextID()
+	d.helloID = d.NextID()
 	id := d.helloID
 	d.mu.Unlock()
 	line, _ := json.Marshal(controlRequest{Type: "control_request", RequestID: id, Request: map[string]any{"subtype": "initialize", "perTaskStopAffordance": true}})
 	if err := w(line); err != nil {
-		d.logf("claude: writing initialize: %v", err)
+		d.Logf("claude: writing initialize: %v", err)
 	}
 }
 
@@ -177,9 +159,7 @@ func (d *Driver) Detach() {
 	d.mu.Lock()
 	d.reset()
 	d.w = nil
-	evs := d.take()
-	d.mu.Unlock()
-	d.flush(evs)
+	d.DrainLocked()
 }
 
 // reset forgets the process: its requests fail, its asks and tasks are gone, the turn is over.
@@ -303,7 +283,7 @@ func (d *Driver) Answer(ctx context.Context, a api.Answer) error {
 		d.mu.Unlock()
 		return err
 	}
-	d.emit(agent.AskCancel{RequestID: a.RequestID})
+	d.Emit(agent.AskCancel{RequestID: a.RequestID})
 	return nil
 }
 
@@ -444,7 +424,7 @@ func (d *Driver) request(ctx context.Context, subtype string, fields map[string]
 		d.mu.Unlock()
 		return ctlResponse{}, ErrNotAttached
 	}
-	id := d.nextID()
+	id := d.NextID()
 	ch := make(chan ctlResponse, 1)
 	if wait {
 		d.pending[id] = ch
@@ -479,11 +459,6 @@ func (d *Driver) request(ctx context.Context, subtype string, fields map[string]
 	}
 }
 
-func (d *Driver) nextID() string {
-	d.seq++
-	return fmt.Sprintf("%s%d", d.prefix, d.seq)
-}
-
 // ---- output ----
 
 // Feed handles one line of output. Lines not starting with '{' are skipped: some CLI versions
@@ -492,9 +467,7 @@ func (d *Driver) Feed(line []byte, replay bool) {
 	d.mu.Lock()
 	reply := d.feed(line, replay)
 	w := d.w
-	evs := d.take()
-	d.mu.Unlock()
-	d.flush(evs)
+	d.DrainLocked()
 	if reply != nil && w != nil {
 		go func() { _ = w(reply) }()
 	}
@@ -503,16 +476,16 @@ func (d *Driver) Feed(line []byte, replay bool) {
 // feed handles a line with the lock held; it returns a line to write back, if any.
 func (d *Driver) feed(line []byte, replay bool) []byte {
 	if len(line) > MaxLine {
-		d.emitLocked(agent.ProtocolError{Reason: "line_too_long", Detail: fmt.Sprintf("%d bytes, skipped", len(line))})
+		d.EmitLocked(agent.ProtocolError{Reason: "line_too_long", Detail: fmt.Sprintf("%d bytes, skipped", len(line))})
 		return nil
 	}
 	if len(line) == 0 || line[0] != '{' {
-		d.note("non_json")
+		d.Note("non_json")
 		return nil
 	}
 	var f frame
 	if err := json.Unmarshal(line, &f); err != nil {
-		d.emitLocked(agent.ProtocolError{Reason: "bad_line", Detail: err.Error()})
+		d.EmitLocked(agent.ProtocolError{Reason: "bad_line", Detail: err.Error()})
 		return nil
 	}
 	switch f.Type {
@@ -524,14 +497,14 @@ func (d *Driver) feed(line []byte, replay bool) []byte {
 	case "control_request":
 		if ask, ok := askOf(f.RequestID, f.Request); ok {
 			d.asks = append(d.asks, ask)
-			d.emitLocked(agent.AskOpen{Ask: ask})
+			d.EmitLocked(agent.AskOpen{Ask: ask})
 			return nil
 		}
 		var req struct {
 			Subtype string `json:"subtype"`
 		}
 		_ = json.Unmarshal(f.Request, &req)
-		d.note("control_request/" + req.Subtype)
+		d.Note("control_request/" + req.Subtype)
 		if replay {
 			return nil // answered by the daemon that saw it
 		}
@@ -542,7 +515,7 @@ func (d *Driver) feed(line []byte, replay bool) []byte {
 		// The CLI gave up on this ask (the turn was interrupted): withdraw it, never answer it.
 		if i := slices.IndexFunc(d.asks, func(a api.Ask) bool { return a.RequestID == f.RequestID }); i >= 0 {
 			d.asks = slices.Delete(d.asks, i, i+1)
-			d.emitLocked(agent.AskCancel{RequestID: f.RequestID})
+			d.EmitLocked(agent.AskCancel{RequestID: f.RequestID})
 		}
 	case "system":
 		d.system(&f, line)
@@ -569,21 +542,21 @@ func (d *Driver) feed(line []byte, replay bool) []byte {
 		switch ev.Type {
 		case "content_block_start":
 			if main && ev.Block.Type == "tool_use" && ev.Block.ID != "" {
-				d.emitLocked(agent.ToolDraft{ID: ev.Block.ID, Name: ev.Block.Name})
+				d.EmitLocked(agent.ToolDraft{ID: ev.Block.ID, Name: ev.Block.Name})
 			}
 			return nil
 		case "content_block_delta":
 		case "message_start", "message_delta", "message_stop", "content_block_stop":
 			return nil
 		default:
-			d.note("stream_event/" + ev.Type)
+			d.Note("stream_event/" + ev.Type)
 			return nil
 		}
 		switch {
 		case main && ev.Delta.Type == "text_delta":
-			d.emitLocked(agent.TextDelta{Text: ev.Delta.Text})
+			d.EmitLocked(agent.TextDelta{Text: ev.Delta.Text})
 		case main && ev.Delta.Type == "input_json_delta" && ev.Delta.PartialJSON != "":
-			d.emitLocked(agent.ToolDraftDelta{JSON: ev.Delta.PartialJSON})
+			d.EmitLocked(agent.ToolDraftDelta{JSON: ev.Delta.PartialJSON})
 		}
 	case "assistant":
 		d.assistant(&f)
@@ -591,7 +564,7 @@ func (d *Driver) feed(line []byte, replay bool) []byte {
 		d.user(&f)
 	case "rate_limit_event":
 		if f.RateLimit != nil {
-			d.emitLocked(agent.QuotaHit{Exhausted: f.RateLimit.Status == "rejected", ResetsAt: int64(f.RateLimit.ResetsAt * 1000)})
+			d.EmitLocked(agent.QuotaHit{Exhausted: f.RateLimit.Status == "rejected", ResetsAt: int64(f.RateLimit.ResetsAt * 1000)})
 		}
 	case "command_lifecycle":
 		// Taken into a turn (started, completed) or never to be (cancelled). Only queued, it still
@@ -611,11 +584,11 @@ func (d *Driver) feed(line []byte, replay bool) []byte {
 			d.move(agent.Running, f.CommandUUID)
 		}
 		d.waiting = slices.Delete(d.waiting, i, i+1)
-		d.emitLocked(agent.Taken{InputID: f.CommandUUID, Runs: runs})
+		d.EmitLocked(agent.Taken{InputID: f.CommandUUID, Runs: runs})
 	case "result":
 		d.result(&f)
 	default:
-		d.note(f.Type)
+		d.Note(f.Type)
 	}
 	return nil
 }
@@ -676,7 +649,7 @@ func (d *Driver) hello(r ctlResponse) {
 	for _, c := range body.Commands {
 		h.Commands = append(h.Commands, agent.Command{Name: c.Name, Description: c.Description, ArgumentHint: c.ArgumentHint})
 	}
-	d.emitLocked(h)
+	d.EmitLocked(h)
 	var list []struct {
 		RequestID string          `json:"request_id"`
 		Request   json.RawMessage `json:"request"`
@@ -689,7 +662,7 @@ func (d *Driver) hello(r ctlResponse) {
 			d.asks = append(d.asks, a)
 		}
 	}
-	d.emitLocked(agent.PendingAsks{Asks: slices.Clone(d.asks), Known: known})
+	d.EmitLocked(agent.PendingAsks{Asks: slices.Clone(d.asks), Known: known})
 }
 
 func (d *Driver) system(f *frame, line []byte) {
@@ -709,9 +682,9 @@ func (d *Driver) system(f *frame, line []byte) {
 			// began a conversation of that id.
 			moved := d.session != "" && f.SessionID != "" && f.SessionID != d.session
 			d.model, d.session = f.Model, f.SessionID
-			d.emitLocked(agent.Started{Session: f.SessionID, Model: f.Model})
+			d.EmitLocked(agent.Started{Session: f.SessionID, Model: f.Model})
 			if moved {
-				d.emitLocked(agent.Cleared{Session: f.SessionID})
+				d.EmitLocked(agent.Cleared{Session: f.SessionID})
 			}
 		}
 	case "session_state_changed":
@@ -724,7 +697,7 @@ func (d *Driver) system(f *frame, line []byte) {
 		case "requires_action":
 			s = agent.Waiting
 		default:
-			d.note("session_state/" + f.State)
+			d.Note("session_state/" + f.State)
 			return
 		}
 		input := ""
@@ -740,7 +713,7 @@ func (d *Driver) system(f *frame, line []byte) {
 			d.move(agent.Running, "")
 		}
 		if f.CompactResult == "failed" {
-			d.emitLocked(agent.Compacted{Failed: true})
+			d.EmitLocked(agent.Compacted{Failed: true})
 		}
 	case "compact_boundary":
 		c := agent.Compacted{}
@@ -748,19 +721,19 @@ func (d *Driver) system(f *frame, line []byte) {
 			c.Before, c.After = m.PreTokens, m.PostTokens
 			d.context = m.PostTokens
 		}
-		d.emitLocked(c)
+		d.EmitLocked(c)
 	case "background_tasks_changed":
 		d.tasks, d.agents = nil, false
 		for _, t := range f.Tasks {
 			d.tasks = append(d.tasks, d.withTold(api.Task{ID: t.TaskID, Type: t.TaskType, Description: t.Description}))
 			d.agents = d.agents || t.TaskType != "local_bash"
 		}
-		d.emitLocked(agent.Tasks{Tasks: slices.Clone(d.tasks)})
+		d.EmitLocked(agent.Tasks{Tasks: slices.Clone(d.tasks)})
 	case "task_started", "task_progress", "task_notification":
 		d.taskTold(f.Subtype, line)
 	case "hook_started", "hook_response", "task_updated", "thinking_tokens":
 	default:
-		d.note("system/" + f.Subtype)
+		d.Note("system/" + f.Subtype)
 	}
 }
 
@@ -811,7 +784,7 @@ func (d *Driver) taskTold(subtype string, line []byte) {
 	}
 	if was := d.tasks[i]; d.withTold(was) != was {
 		d.tasks[i] = d.withTold(was)
-		d.emitLocked(agent.Tasks{Tasks: slices.Clone(d.tasks)})
+		d.EmitLocked(agent.Tasks{Tasks: slices.Clone(d.tasks)})
 	}
 }
 
@@ -875,12 +848,12 @@ func (d *Driver) assistant(f *frame) {
 	}
 	if text.Len() > 0 {
 		d.reply = text.String()
-		d.emitLocked(agent.MessageDone{Text: d.reply})
+		d.EmitLocked(agent.MessageDone{Text: d.reply})
 	}
 	// What it said comes before the tool calls it makes.
 	for _, b := range m.Content {
 		if b.Type == "tool_use" {
-			d.emitLocked(agent.ToolStart{ID: b.ID, Name: b.Name, Input: b.Input})
+			d.EmitLocked(agent.ToolStart{ID: b.ID, Name: b.Name, Input: b.Input})
 		}
 	}
 }
@@ -906,7 +879,7 @@ func (d *Driver) user(f *frame) {
 			if b.IsError {
 				denied = autoDenied(b.Content)
 			}
-			d.emitLocked(agent.ToolDone{ID: b.ToolUseID, Denied: denied})
+			d.EmitLocked(agent.ToolDone{ID: b.ToolUseID, Denied: denied})
 		}
 	}
 }
@@ -928,7 +901,7 @@ func (d *Driver) result(f *frame) {
 		}
 		u.Total = total
 	}
-	d.emitLocked(u)
+	d.EmitLocked(u)
 	d.resulted = true
 	// A subagent in the background holds back idle though the turn waits for you: the turn ends
 	// on its result, unless a queued message runs next (Rhodium §6.1).
@@ -947,51 +920,16 @@ func (d *Driver) move(s agent.State, input string) {
 	d.state = s
 	if was == agent.Idle {
 		d.reply = ""
-		d.emitLocked(agent.TurnStart{Input: input})
+		d.EmitLocked(agent.TurnStart{Input: input})
 	}
-	d.emitLocked(agent.StateChange{State: s})
+	d.EmitLocked(agent.StateChange{State: s})
 	if s != agent.Idle {
 		return
 	}
 	end := agent.TurnEnd{Reply: d.reply, Background: len(d.tasks) > 0, CompactOnly: d.sent == "compact"}
 	d.sent = ""
-	d.emitLocked(end)
+	d.EmitLocked(end)
 }
-
-// note counts a kind of output the driver does not know, logged once.
-func (d *Driver) note(kind string) {
-	d.unknown[kind]++
-	if d.unknown[kind] == 1 {
-		d.logf("claude: skipping unknown %s", kind)
-	}
-}
-
-// Unknown is how often each unknown kind of output came.
-func (d *Driver) Unknown() map[string]int {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	out := map[string]int{}
-	for k, v := range d.unknown {
-		out[k] = v
-	}
-	return out
-}
-
-func (d *Driver) emitLocked(e agent.Event) { d.queue = append(d.queue, e) }
-
-func (d *Driver) take() []agent.Event {
-	q := d.queue
-	d.queue = nil
-	return q
-}
-
-func (d *Driver) flush(evs []agent.Event) {
-	for _, e := range evs {
-		d.emitFn(e)
-	}
-}
-
-func (d *Driver) emit(e agent.Event) { d.emitFn(e) }
 
 // askOf is the ask a can_use_tool request makes. AskUserQuestion is a question, ExitPlanMode a
 // plan to confirm, anything else a tool to approve, whose Pattern is the CLI's own suggested

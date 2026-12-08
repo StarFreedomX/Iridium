@@ -19,7 +19,7 @@ func TestTurnFailed(t *testing.T) {
 			d.event(&event{Type: "turn/end", Data: json.RawMessage(`{"turn":1,"reason":` + r + `}`)})
 		}
 		d.settled()
-		return d.take()
+		return d.Take()
 	}
 	failedOf := func(evs []agent.Event) (string, bool) {
 		for i, ev := range evs {

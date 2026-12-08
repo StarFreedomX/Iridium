@@ -17,7 +17,7 @@ func TestTurnFailed(t *testing.T) {
 		for _, l := range lines {
 			d.feed([]byte(l), false)
 		}
-		return d.take()
+		return d.Take()
 	}
 	failed := `{"type":"message_end","message":{"role":"assistant","content":[],"stopReason":"error","errorMessage":"429: rate limit"}}`
 	answered := `{"type":"message_end","message":{"role":"assistant","content":[{"type":"text","text":"ok"}],"stopReason":"stop"}}`

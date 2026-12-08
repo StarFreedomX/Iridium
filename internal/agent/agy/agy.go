@@ -24,14 +24,10 @@ import (
 	"bytes"
 	"cmp"
 	"context"
-	"crypto/rand"
 	"encoding/base64"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log"
-	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -124,16 +120,13 @@ type pendingAsk struct {
 // Driver is one session's agy driver. See agent.Driver.
 type Driver struct {
 	agent.Base
+	agent.Emitter
 
-	emitFn func(agent.Event)
-	prefix string
-	logf   func(string, ...any)
-	home   string
+	home string
 
 	mu       sync.Mutex
 	w        agent.Writer
 	proc     int
-	seq      int
 	pending  map[string]chan reply
 	want     *open
 	ready    chan struct{} // closed once the session is open, or failed to (readyErr)
@@ -179,18 +172,15 @@ type Driver struct {
 	// sent: a prompt that begins a turn, being written: agy says nothing of a turn before it has
 	// it, so whatever it says next finds it in the conversation first (its answer may come before
 	// Send has the lock again).
-	sent     struct{ id, text string }
-	draining bool // drainLocked: a goroutine is delivering the queue
-	asks     []pendingAsk
-	tools    map[string]tool
-	text     strings.Builder // the message being written
-	thought  strings.Builder // the thought being written
-	reply    string
-	title    string
-	context  int
-	window   int
-	queue    []agent.Event
-	unknown  map[string]int
+	sent    struct{ id, text string }
+	asks    []pendingAsk
+	tools   map[string]tool
+	text    strings.Builder // the message being written
+	thought strings.Builder // the thought being written
+	reply   string
+	title   string
+	context int
+	window  int
 	// compacting: the /compact sent (its id), from when and the context then: agy says nothing
 	// of a compaction but the prompt's answer (agy 1.5.10), so the turn is one until that.
 	compacting struct {
@@ -211,23 +201,13 @@ type inflightPrompt struct {
 }
 
 func New(o Options) *Driver {
-	if o.IDPrefix == "" {
-		b := make([]byte, 3)
-		_, _ = rand.Read(b)
-		o.IDPrefix = "ir-" + hex.EncodeToString(b) + "-"
-	}
-	if o.Logf == nil {
-		o.Logf = log.Printf
-	}
-	if o.Emit == nil {
-		o.Emit = func(agent.Event) {}
-	}
 	if o.Home == "" {
 		if h, err := os.UserHomeDir(); err == nil {
 			o.Home = filepath.Join(h, ".gemini", "antigravity-cli")
 		}
 	}
-	d := &Driver{emitFn: o.Emit, prefix: o.IDPrefix, logf: o.Logf, home: o.Home, unknown: map[string]int{}, mode: DefaultMode}
+	d := &Driver{home: o.Home, mode: DefaultMode}
+	d.Init(&d.mu, "agy", o.Emit, o.IDPrefix, o.Logf)
 	d.reset()
 	return d
 }
@@ -475,12 +455,12 @@ func (d *Driver) open(proc int, w *open, ready chan struct{}) {
 		// agy goes back to its own default model, level and mode at every start.
 		if model != "" && model != d.modelNow() {
 			if err := d.setOption(ctx, "model", model); err != nil {
-				d.logf("agy: model %s: %v", model, err)
+				d.Logf("agy: model %s: %v", model, err)
 			}
 		}
 		if effort != "" {
 			if err := d.SetEffort(ctx, effort); err != nil {
-				d.logf("agy: level %s: %v", effort, err)
+				d.Logf("agy: level %s: %v", effort, err)
 			}
 		}
 		return d.setOption(ctx, "mode", agyMode(mode))
@@ -494,19 +474,19 @@ func (d *Driver) open(proc int, w *open, ready chan struct{}) {
 	}
 	d.readyErr = err
 	if d.session != "" {
-		d.emitLocked(agent.Started{Session: d.session, Model: d.model, Effort: d.effort})
+		d.EmitLocked(agent.Started{Session: d.session, Model: d.model, Effort: d.effort})
 	}
-	d.emitLocked(agent.Hello{Version: d.version, Mode: d.mode, Models: d.models, Commands: d.commands, Account: d.account(), Plan: d.plan})
+	d.EmitLocked(agent.Hello{Version: d.version, Mode: d.mode, Models: d.models, Commands: d.commands, Account: d.account(), Plan: d.plan})
 	if err != nil {
 		why := "agy did not open the session: " + err.Error()
 		var re *rpcError
 		if errors.As(err, &re) && re.Code == -32000 && strings.Contains(strings.ToLower(re.Message), "auth") {
 			why = ErrSignedOut.Error()
 		}
-		d.emitLocked(agent.GiveUp{Why: why})
+		d.EmitLocked(agent.GiveUp{Why: why})
 	}
 	close(ready)
-	d.drainLocked()
+	d.DrainLocked()
 }
 
 // learnLocked takes in what opening the session said.
@@ -560,7 +540,7 @@ func (d *Driver) Detach() {
 	d.mu.Lock()
 	d.resetLocked()
 	d.w = nil
-	d.drainLocked()
+	d.DrainLocked()
 }
 
 func (d *Driver) State() agent.State {
@@ -669,7 +649,7 @@ func (d *Driver) Send(ctx context.Context, m agent.Message) error {
 	if slices.Contains(d.waiting, m.ID) { // not already taken by its echo, or what came after it
 		d.tookLocked(m.ID, text)
 	}
-	d.drainLocked()
+	d.DrainLocked()
 	return nil
 }
 
@@ -689,7 +669,7 @@ func (d *Driver) tookLocked(id, text string) {
 		}
 		d.move(agent.Running, id)
 		if text != "" {
-			d.emitLocked(agent.Record{Entry: transcript.Entry{Kind: string(api.BlockKindUser), Text: text, ID: id}, Sent: true})
+			d.EmitLocked(agent.Record{Entry: transcript.Entry{Kind: string(api.BlockKindUser), Text: text, ID: id}, Sent: true})
 			d.echoes = append(d.echoes, text)
 		}
 		return
@@ -716,7 +696,7 @@ func (d *Driver) flushJoinedLocked(text string) {
 	}
 	j := d.joined[i]
 	d.joined = slices.Delete(d.joined, i, i+1)
-	d.emitLocked(agent.Record{Entry: transcript.Entry{Kind: string(api.BlockKindUser), Text: j.text, ID: j.id}, Sent: true})
+	d.EmitLocked(agent.Record{Entry: transcript.Entry{Kind: string(api.BlockKindUser), Text: j.text, ID: j.id}, Sent: true})
 }
 
 // Interrupt cancels the turn: agy answers the prompt "cancelled". What it still asks is void.
@@ -729,9 +709,9 @@ func (d *Driver) Interrupt(ctx context.Context) error {
 	d.asks = nil
 	session := d.session
 	for _, a := range asks {
-		d.emitLocked(agent.AskCancel{RequestID: a.ask.RequestID})
+		d.EmitLocked(agent.AskCancel{RequestID: a.ask.RequestID})
 	}
-	d.drainLocked()
+	d.DrainLocked()
 	for _, a := range asks {
 		_ = d.write(map[string]any{"jsonrpc": "2.0", "id": a.id, "result": map[string]any{"outcome": map[string]string{"outcome": "cancelled"}}})
 	}
@@ -774,8 +754,8 @@ func (d *Driver) Answer(ctx context.Context, a api.Answer) error {
 	if len(d.asks) == 0 && d.state == agent.Waiting {
 		d.move(agent.Running, "")
 	}
-	d.emitLocked(agent.AskCancel{RequestID: a.RequestID})
-	d.drainLocked()
+	d.EmitLocked(agent.AskCancel{RequestID: a.RequestID})
+	d.DrainLocked()
 	return nil
 }
 
@@ -800,8 +780,8 @@ func (d *Driver) SetModel(ctx context.Context, model string) error {
 	d.mu.Lock()
 	d.pick.model = name
 	level = cmp.Or(level, d.pick.effort)
-	d.emitLocked(agent.Started{Session: d.session, Model: d.model, Effort: d.effort})
-	d.drainLocked()
+	d.EmitLocked(agent.Started{Session: d.session, Model: d.model, Effort: d.effort})
+	d.DrainLocked()
 	if level == "" || !d.takes(name, level) {
 		return nil
 	}
@@ -833,8 +813,8 @@ func (d *Driver) SetEffort(ctx context.Context, level string) error {
 	}
 	d.mu.Lock()
 	d.pick.effort = level
-	d.emitLocked(agent.Started{Session: d.session, Model: d.model, Effort: d.effort})
-	d.drainLocked()
+	d.EmitLocked(agent.Started{Session: d.session, Model: d.model, Effort: d.effort})
+	d.DrainLocked()
 	return nil
 }
 
@@ -940,10 +920,10 @@ func (d *Driver) Quota(ctx context.Context) (*agent.Usage, error) {
 	ws, err := Usage(ctx, argv, env)
 	if err != nil || len(ws) == 0 {
 		if err != nil {
-			d.logf("agy: quota: %v", err)
+			d.Logf("agy: quota: %v", err)
 		}
 		if ws, err = Windows(ctx, d.home, version); err != nil {
-			d.logf("agy: quota: %v", err)
+			d.Logf("agy: quota: %v", err)
 			return u, nil
 		}
 	}
@@ -952,11 +932,6 @@ func (d *Driver) Quota(ctx context.Context) (*agent.Usage, error) {
 }
 
 // ---- requests ----
-
-func (d *Driver) nextID() string {
-	d.seq++
-	return fmt.Sprintf("%s%d", d.prefix, d.seq)
-}
 
 func request(id, method string, params any) map[string]any {
 	return map[string]any{"jsonrpc": "2.0", "id": id, "method": method, "params": params}
@@ -969,7 +944,7 @@ func (d *Driver) call(ctx context.Context, method string, params any) (json.RawM
 		d.mu.Unlock()
 		return nil, ErrNotAttached
 	}
-	id := d.nextID()
+	id := d.NextID()
 	ch := make(chan reply, 1)
 	d.pending[id] = ch
 	d.mu.Unlock()
@@ -1033,7 +1008,7 @@ func (d *Driver) Feed(line []byte, replay bool) {
 		done = make(chan struct{})
 		d.autoAllow = append(d.autoAllow, done)
 	}
-	d.drainLocked()
+	d.DrainLocked()
 	if answer != nil && w != nil {
 		go func() {
 			defer func() {
@@ -1049,13 +1024,13 @@ func (d *Driver) Feed(line []byte, replay bool) {
 
 func (d *Driver) feed(line []byte, replay bool) []byte {
 	if len(line) > MaxLine {
-		d.emitLocked(agent.ProtocolError{Reason: "line_too_long", Detail: fmt.Sprintf("%d bytes, skipped", len(line))})
+		d.EmitLocked(agent.ProtocolError{Reason: "line_too_long", Detail: fmt.Sprintf("%d bytes, skipped", len(line))})
 		return nil
 	}
 	line = bytes.TrimSpace(line)
 	var f frame
 	if len(line) == 0 || line[0] != '{' || json.Unmarshal(line, &f) != nil {
-		d.emitLocked(agent.ProtocolError{Reason: "bad_line", Detail: string(line[:min(len(line), 200)])})
+		d.EmitLocked(agent.ProtocolError{Reason: "bad_line", Detail: string(line[:min(len(line), 200)])})
 		return nil
 	}
 	// What agy says now comes after the prompt that begins a turn, still being written by Send.
@@ -1073,7 +1048,7 @@ func (d *Driver) feed(line []byte, replay bool) []byte {
 		if f.Method == "session/update" {
 			d.update(f.Params, replay)
 		} else {
-			d.note(f.Method)
+			d.Note(f.Method)
 		}
 	case len(f.ID) > 0:
 		d.response(&f, replay)
@@ -1133,7 +1108,7 @@ func (d *Driver) response(f *frame, replay bool) {
 			// A prompt refused: it never joins the conversation.
 			d.outstanding = slices.Delete(d.outstanding, i, i+1)
 			d.take1(id)
-			d.emitLocked(agent.ProtocolError{Reason: "unexpected", Detail: "agy refused a message: " + f.Error.Message})
+			d.EmitLocked(agent.ProtocolError{Reason: "unexpected", Detail: "agy refused a message: " + f.Error.Message})
 			if len(d.outstanding) == 0 && d.starting && d.state == agent.Idle {
 				d.starting = false
 			}
@@ -1141,7 +1116,7 @@ func (d *Driver) response(f *frame, replay bool) {
 			// is told (it stayed running before, its words only in the log).
 			if !replay && len(d.outstanding) == 0 && d.state != agent.Idle {
 				d.sealLocked()
-				d.emitLocked(agent.TurnFailed{Why: f.Error.Message})
+				d.EmitLocked(agent.TurnFailed{Why: f.Error.Message})
 				d.settled()
 			}
 		}
@@ -1155,8 +1130,8 @@ func (d *Driver) response(f *frame, replay bool) {
 			var o opened
 			if json.Unmarshal(f.Result, &o) == nil && o.SessionID != "" && o.Config != nil {
 				d.learnLocked(&o)
-				d.emitLocked(agent.Started{Session: d.session, Model: d.model, Effort: d.effort})
-				d.emitLocked(agent.Hello{Version: d.version, Mode: d.mode, Models: d.models, Account: d.account(), Plan: d.plan})
+				d.EmitLocked(agent.Started{Session: d.session, Model: d.model, Effort: d.effort})
+				d.EmitLocked(agent.Hello{Version: d.version, Mode: d.mode, Models: d.models, Account: d.account(), Plan: d.plan})
 			}
 		}
 		return
@@ -1186,7 +1161,7 @@ func (d *Driver) response(f *frame, replay bool) {
 	}
 	d.sealLocked()
 	if u := s.Usage; u != nil {
-		d.emitLocked(agent.TurnUsage{Tokens: agent.Tokens{Input: u.Input, Output: u.Output, CacheRead: u.CacheRead, CacheWrite: u.CacheWrite}, Context: d.context})
+		d.EmitLocked(agent.TurnUsage{Tokens: agent.Tokens{Input: u.Input, Output: u.Output, CacheRead: u.CacheRead, CacheWrite: u.CacheWrite}, Context: d.context})
 	}
 	if s.StopReason == "cancelled" {
 		d.record(transcript.Entry{Kind: string(api.BlockKindSystem), Event: string(api.SystemEventInterrupted), Text: "Interrupted"})
@@ -1200,11 +1175,11 @@ func (d *Driver) response(f *frame, replay bool) {
 // settled: the turn is over. What is still asked or running is void.
 func (d *Driver) settled() {
 	for _, a := range d.asks {
-		d.emitLocked(agent.AskCancel{RequestID: a.ask.RequestID})
+		d.EmitLocked(agent.AskCancel{RequestID: a.ask.RequestID})
 	}
 	d.asks = nil
 	for id, t := range d.tools {
-		d.emitLocked(agent.ToolDone{ID: id, Name: t.name})
+		d.EmitLocked(agent.ToolDone{ID: id, Name: t.name})
 	}
 	d.tools = map[string]tool{}
 	for len(d.joined) > 0 {
@@ -1216,8 +1191,8 @@ func (d *Driver) settled() {
 	}
 	only := d.state == agent.Compacting
 	d.state = agent.Idle
-	d.emitLocked(agent.StateChange{State: agent.Idle})
-	d.emitLocked(agent.TurnEnd{Reply: d.reply, CompactOnly: only})
+	d.EmitLocked(agent.StateChange{State: agent.Idle})
+	d.EmitLocked(agent.TurnEnd{Reply: d.reply, CompactOnly: only})
 	d.reply = ""
 }
 
@@ -1227,12 +1202,12 @@ func (d *Driver) compactedLocked(stop string) {
 	c := d.compacting
 	d.compacting.id = ""
 	if stop != "end_turn" {
-		d.emitLocked(agent.Compacted{Failed: true})
+		d.EmitLocked(agent.Compacted{Failed: true})
 		return
 	}
 	d.record(transcript.Entry{Kind: string(api.BlockKindSystem), Event: string(api.SystemEventCompact),
 		Compact: &api.Compaction{Before: c.before, Ms: time.Since(c.since).Milliseconds()}})
-	d.emitLocked(agent.Compacted{Before: c.before})
+	d.EmitLocked(agent.Compacted{Before: c.before})
 	d.context = 0 // known again with the next answer
 }
 
@@ -1241,7 +1216,7 @@ func (d *Driver) compactedLocked(stop string) {
 // Anything else agy may ask (files, terminals) Iridium said it does not do.
 func (d *Driver) serverRequest(f *frame, replay bool) []byte {
 	if f.Method != "session/request_permission" {
-		d.note("request/" + f.Method)
+		d.Note("request/" + f.Method)
 		if replay {
 			return nil
 		}
@@ -1275,7 +1250,7 @@ func (d *Driver) serverRequest(f *frame, replay bool) []byte {
 		return nil // answered by the daemon that saw it
 	}
 	d.asks = append(d.asks, pa)
-	d.emitLocked(agent.AskOpen{Ask: pa.ask})
+	d.EmitLocked(agent.AskOpen{Ask: pa.ask})
 	if d.state == agent.Running {
 		d.move(agent.Waiting, "")
 	}
@@ -1372,7 +1347,7 @@ func (d *Driver) update(raw json.RawMessage, replay bool) {
 		d.started()
 		d.text.WriteString(c.Text)
 		if live {
-			d.emitLocked(agent.TextDelta{Text: c.Text})
+			d.EmitLocked(agent.TextDelta{Text: c.Text})
 		}
 	case "agent_thought_chunk":
 		if d.text.Len() > 0 {
@@ -1409,7 +1384,7 @@ func (d *Driver) update(raw json.RawMessage, replay bool) {
 			}
 			d.record(transcript.Entry{Kind: string(api.BlockKindResult), ID: u.ToolCallID, Text: text, Error: u.Status == "failed", Content: pic})
 			if !d.loading {
-				d.emitLocked(agent.ToolDone{ID: u.ToolCallID, Name: t.name})
+				d.EmitLocked(agent.ToolDone{ID: u.ToolCallID, Name: t.name})
 			}
 		case "in_progress":
 			d.withdrawFor(u.ToolCallID) // allowed: no longer asked
@@ -1430,7 +1405,7 @@ func (d *Driver) update(raw json.RawMessage, replay bool) {
 		model, effort := d.model, d.effort
 		d.configLocked(u.Config)
 		if d.model != model || d.effort != effort {
-			d.emitLocked(agent.Started{Session: d.session, Model: d.model, Effort: d.effort})
+			d.EmitLocked(agent.Started{Session: d.session, Model: d.model, Effort: d.effort})
 		}
 	case "current_mode_update":
 		// agy's own: auto is its default, kept as Iridium's.
@@ -1438,7 +1413,7 @@ func (d *Driver) update(raw json.RawMessage, replay bool) {
 			d.mode = u.Mode
 		}
 	default:
-		d.note("update/" + u.Kind)
+		d.Note("update/" + u.Kind)
 	}
 }
 
@@ -1456,7 +1431,7 @@ func (d *Driver) toolBegun(u *update, live bool) {
 	in, _ := json.Marshal(input)
 	d.record(transcript.Entry{Kind: string(api.BlockKindTool), ID: u.ToolCallID, Name: name, Input: in})
 	if live {
-		d.emitLocked(agent.ToolStart{ID: u.ToolCallID, Name: name, Input: input})
+		d.EmitLocked(agent.ToolStart{ID: u.ToolCallID, Name: name, Input: input})
 	}
 }
 
@@ -1466,7 +1441,7 @@ func (d *Driver) withdrawFor(id string) {
 		if a.ask.ToolUseID != id {
 			return false
 		}
-		d.emitLocked(agent.AskCancel{RequestID: a.ask.RequestID})
+		d.EmitLocked(agent.AskCancel{RequestID: a.ask.RequestID})
 		return true
 	})
 	if len(d.asks) == 0 && d.state == agent.Waiting {
@@ -1486,7 +1461,7 @@ func (d *Driver) sealLocked() {
 		d.record(transcript.Entry{Kind: string(api.BlockKindAssistant), Text: text})
 		if !d.loading {
 			d.reply = text
-			d.emitLocked(agent.MessageDone{Text: text})
+			d.EmitLocked(agent.MessageDone{Text: text})
 		}
 	}
 	for ; d.due > 0 && len(d.joined) > 0; d.due-- {
@@ -1495,7 +1470,7 @@ func (d *Driver) sealLocked() {
 	d.due = 0
 }
 
-func (d *Driver) record(e transcript.Entry) { d.emitLocked(agent.Record{Entry: e}) }
+func (d *Driver) record(e transcript.Entry) { d.EmitLocked(agent.Record{Entry: e}) }
 
 // take1: the input is out of agy's queue: in the conversation, or turned down.
 func (d *Driver) take1(id string) {
@@ -1503,7 +1478,7 @@ func (d *Driver) take1(id string) {
 		d.waiting = slices.Delete(d.waiting, i, i+1)
 	}
 	if id != "" {
-		d.emitLocked(agent.Taken{InputID: id})
+		d.EmitLocked(agent.Taken{InputID: id})
 	}
 	if d.state == agent.Idle {
 		d.starting = len(d.waiting) > 0
@@ -1518,55 +1493,7 @@ func (d *Driver) move(s agent.State, input string) {
 	d.state = s
 	if was == agent.Idle {
 		d.starting = false
-		d.emitLocked(agent.TurnStart{Input: input})
+		d.EmitLocked(agent.TurnStart{Input: input})
 	}
-	d.emitLocked(agent.StateChange{State: s})
-}
-
-func (d *Driver) note(kind string) {
-	d.unknown[kind]++
-	if d.unknown[kind] == 1 {
-		d.logf("agy: skipping unknown %s", kind)
-	}
-}
-
-// Unknown is how often each unknown kind of output came.
-func (d *Driver) Unknown() map[string]int {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	return maps.Clone(d.unknown)
-}
-
-func (d *Driver) emitLocked(e agent.Event) { d.queue = append(d.queue, e) }
-
-func (d *Driver) take() []agent.Event {
-	q := d.queue
-	d.queue = nil
-	return q
-}
-
-// drainLocked delivers what is queued, in order, and lets go of d.mu (held as it is called). One
-// goroutine delivers at a time: one that finds another delivering leaves its events to it, which
-// goes on till none is left. Two delivering side by side (Send's and the feed's) put a prompt's
-// record after the answer to it.
-func (d *Driver) drainLocked() {
-	if d.draining {
-		d.mu.Unlock()
-		return
-	}
-	d.draining = true
-	for len(d.queue) > 0 {
-		evs := d.take()
-		d.mu.Unlock()
-		d.flush(evs)
-		d.mu.Lock()
-	}
-	d.draining = false
-	d.mu.Unlock()
-}
-
-func (d *Driver) flush(evs []agent.Event) {
-	for _, e := range evs {
-		d.emitFn(e)
-	}
+	d.EmitLocked(agent.StateChange{State: s})
 }
