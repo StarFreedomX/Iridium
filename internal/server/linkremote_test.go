@@ -166,7 +166,11 @@ func TestLinkRemoteChannels(t *testing.T) {
 	b.wantSat(422, "web", "message.list", map[string]any{"channel_id": there}, nil)
 	b.wantSat(422, "web", "guild.get", map[string]any{"guild_id": fmt.Sprint(node, "/", h)}, nil)
 	b.wantSat(422, "web", "message.create", map[string]any{"channel_id": there, "content": "x"}, nil)
-	b.wantSat(403, "web", "channel.update", map[string]any{"channel_id": here, "data": map[string]any{"name": "x"}}, nil)
+	// Renamed as a guest of it renames it (linkPersonMay); not one not shared.
+	b.wantSat(200, "web", "channel.update", map[string]any{"channel_id": here, "data": map[string]any{"name": "room"}}, nil)
+	if code := b.sat("web", "channel.update", map[string]any{"channel_id": there, "data": map[string]any{"name": "x"}}, nil); code < 400 {
+		t.Fatalf("a channel not shared renamed from B: %d", code)
+	}
 	b.wantSat(403, "web", "channel.delete", map[string]any{"channel_id": here}, nil)
 
 	// Read: its words, the channel by its id here, A's people by "<node>/<id>".

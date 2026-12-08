@@ -26,12 +26,12 @@ import (
 
 func (s *Server) roleRoutes(mux *http.ServeMux) {
 	// A guest reads the roles and personas to pick an agent to add from; makes and changes none.
-	mux.HandleFunc("GET /v1/internal/roles", s.nonGuestOr(s.webGuest, s.rolesGet))
+	mux.HandleFunc("GET /v1/internal/roles", s.nonGuestOr(s.readsChoices, s.rolesGet))
 	mux.HandleFunc("POST /v1/internal/roles", s.nonGuestOnly(s.rolePost))
 	mux.HandleFunc("PATCH /v1/internal/roles/{id}", s.nonGuestOnly(s.rolePatch))
 	mux.HandleFunc("DELETE /v1/internal/roles/{id}", s.nonGuestOnly(s.roleDelete))
 	mux.HandleFunc("GET /v1/internal/roles/{id}/avatar", s.roleFace)
-	mux.HandleFunc("GET /v1/internal/personas", s.nonGuestOr(s.webGuest, s.personasGet))
+	mux.HandleFunc("GET /v1/internal/personas", s.nonGuestOr(s.readsChoices, s.personasGet))
 	mux.HandleFunc("GET /v1/internal/favorites", s.favoritesGet)
 	mux.HandleFunc("PUT /v1/internal/favorites", s.favoritesPut)
 	mux.HandleFunc("PATCH /v1/internal/favorites", s.favoritesPatch)
@@ -73,6 +73,10 @@ func (s *Server) roleBy(ref string) (store.Role, bool) {
 }
 
 func (s *Server) rolesGet(w http.ResponseWriter, r *http.Request) {
+	// Another Iridium's channel's (?channel=): its roles, to add one there.
+	if s.nodeAsk(w, r, "/v1/internal/roles") {
+		return
+	}
 	rs, err := s.st.Roles()
 	if err != nil {
 		s.fault(w, err)

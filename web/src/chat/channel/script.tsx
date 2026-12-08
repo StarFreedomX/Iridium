@@ -30,7 +30,6 @@ import { CARD_POP, ProfileCard, type CardKey } from "./profilecard";
 import { cronWords, triggerWords, useRecvName, useRecvOptions } from "./recv";
 import { ANY_AGENT, blankTrigger, cronReading, draftOf, EVENTS, scriptRefusal, toggle, triggerLine, triggerOf, type TriggerDraft, type TriggerKind } from "./scripts";
 
-import { isFar } from "../../node";
 
 const scriptsKey = (channel: string) => ["scripts", channel];
 const runsKey = (channel: string, name: string) => ["scriptRuns", channel, name];
@@ -42,15 +41,16 @@ export function useScripts(channel: string): Script[] | undefined {
   const qc = useQueryClient();
   // A non-guest's (docs/api.md "身份"): none asked for a guest.
   const full = useManages();
-  const q = useQuery({ queryKey: scriptsKey(channel), queryFn: () => api.scripts(channel), staleTime: 5_000, retry: false, enabled: !!channel && full && !isFar(channel) });
+  const q = useQuery({ queryKey: scriptsKey(channel), queryFn: () => api.scripts(channel), staleTime: 5_000, retry: false, enabled: !!channel && full });
   const first = useRef(true);
   useEffect(() => {
     if (first.current) return void (first.current = false);
     void qc.invalidateQueries({ queryKey: scriptsKey(channel) });
     void qc.invalidateQueries({ queryKey: ["scriptRuns", channel] });
   }, [seq, channel, qc]);
-  // A node's channel: none here (its scripts are the node's).
-  return full && !isFar(channel) ? q.data : undefined;
+  // A node's channel: its scripts as its node gives them, read there (what else is done to them
+  // is the node's to allow).
+  return full ? q.data : undefined;
 }
 
 /** A channel's scripts asked for ahead (the members' key pointed at): its list and their cards

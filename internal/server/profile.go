@@ -674,6 +674,9 @@ func (s *Server) channelArg(c caller, id string) (string, error) {
 }
 
 func (s *Server) channelProfileGet(w http.ResponseWriter, r *http.Request) {
+	if s.nodeChannel(w, r, "profile") {
+		return
+	}
 	c := callerOf(r)
 	ch, err := s.channelArg(c, r.PathValue("id"))
 	if err != nil {
@@ -686,6 +689,9 @@ func (s *Server) channelProfileGet(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) channelProfilePatch(w http.ResponseWriter, r *http.Request) {
+	if s.nodeChannel(w, r, "") {
+		return
+	}
 	c := callerOf(r)
 	ch, err := s.channelArg(c, r.PathValue("id"))
 	if err != nil {

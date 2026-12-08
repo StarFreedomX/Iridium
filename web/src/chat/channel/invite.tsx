@@ -16,7 +16,7 @@ import { LoaderCircle, Mail, Plus } from "lucide-react";
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { api } from "../../api/client";
 import type { Agent, AgentChoices, App, ChannelMembers, Login, NewMember, Role, Trigger } from "../../api/types.gen";
-import { agentsQ, useMachines } from "../../data";
+import { agentsAt, useMachines } from "../../data";
 import { t, useLang } from "../../i18n";
 import { MachineFace, type Machine } from "../../machines";
 import { picked, RoleFace, RoleLine, roleStart, useRoles, type RoleAs, type RoleNow } from "../../roles";
@@ -135,11 +135,13 @@ export function AddAgents({ id, wake, setWake, done, tabs = [] }: { id: string; 
   const m = machines.find((x) => x.id === (tab ? "" : picked));
   const host = machines.find((x) => !x.id);
   const waking = { wake, setWake };
-  const info = useQuery(agentsQ).data;
+  // A node's channel: what that node has, its kinds and its roles, added there as a guest of it
+  // adds them (docs/link.md "对方 agent 的操作").
+  const info = useQuery(agentsAt(id)).data;
   const has = info?.filter((a) => !a.missing).map((a) => a.agent) ?? [];
   // The rows: the kinds it has, in the kinds' own order.
   const kinds = AGENTS.filter((k) => has.includes(k));
-  const roles = useRoles();
+  const roles = useRoles(id);
   const shown = roles;
   const { busy, add } = useAdd(id, wake, done);
   // The server holds the limit (agents an agent started don't count); its 409 says agent 已满.

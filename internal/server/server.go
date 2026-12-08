@@ -348,6 +348,10 @@ func (s *Server) Close() {
 func (s *Server) Handler(local bool) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /v1/internal/agents", func(w http.ResponseWriter, r *http.Request) {
+		// Another Iridium's channel's (?channel=): the kinds it has, to add one there.
+		if s.nodeAsk(w, r, "/v1/internal/agents") {
+			return
+		}
 		l := agents.Describe()
 		for i := range l {
 			l[i].Missing = s.m.Missing(l[i].Agent)

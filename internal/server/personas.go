@@ -38,6 +38,9 @@ type personasCache struct {
 }
 
 func (s *Server) personasGet(w http.ResponseWriter, r *http.Request) {
+	if s.nodeAsk(w, r, "/v1/internal/personas") {
+		return
+	}
 	reply(w, http.StatusOK, s.hostPersonas(r.Context()))
 }
 

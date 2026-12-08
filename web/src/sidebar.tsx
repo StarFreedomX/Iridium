@@ -48,6 +48,7 @@ import { useVoiceItem, VoiceDock, VoiceMark } from "./voice/dock";
 import { ANY, dropMark, dropTarget, endDrag, listDrop, pinFolder, placeFolder, placeGroup as placeGroupKey, placeSession, startDrag, touchDrag, useDragged, useOver, type Dragged, type Edge, type Over } from "./reorder";
 import { usePx } from "./chat/size";
 import { badgeSize, isFar, nodeIn, nodeOf, type NodeInfo } from "./node";
+import { useNodeRows } from "./noderows";
 import { NodeGroupMark, NodeGroupState, NodeOn, useNode } from "./nodebadge";
 
 const STEP = 18;
@@ -167,8 +168,8 @@ export function Sidebar(p: Props) {
   // Nothing made in a node's group (docs/node.md "目标"): its channels are made there.
   const makes = (w: WsNode) => !w.node && (full || (w.id > 0 && !w.machine));
   // Another Iridium's groups (noderows.ts, tree.ts withNodes): their node, its badge on the
-  // group's mark; not connected, the group greyed, 已断开 after its name. Nothing made, moved,
-  // archived or pinned there: no "+", no lane to be dragged in, no such items in the menus.
+  // group's mark; not connected, the group greyed, 已断开 after its name. Nothing made or moved
+  // there: no "+", no lane to be dragged in (a channel's own menu: sessionActions).
   const apps = useApps().data?.apps;
   saidNow = useSaidLine();
   const list = useRef<HTMLDivElement>(null);
@@ -217,8 +218,10 @@ export function Sidebar(p: Props) {
   // My favorites (favorites.ts): those listed, not archived, in my order; none, no block.
   const favIds = useFavorites();
   const everyone = useList();
+  // A node's channel too (noderows.ts), as last read.
+  const farRows = useNodeRows().channels;
   const favs = favIds.flatMap((id) => {
-    const s = everyone?.find((x) => x.id === id);
+    const s = everyone?.find((x) => x.id === id) ?? farRows.find((x) => x.id === id);
     return s && !s.archived && !s.subagent ? [s] : [];
   });
   // In the desktop app, every Iridium's favorites in one order (crossfav.ts): this one's told to
@@ -1647,12 +1650,17 @@ export function sessionActions(s: Session, rename: () => void, full = true): { i
       () => done && toast(done),
       (e) => toast(t("err.action"), { error: true, description: errText(e) }),
     );
-  // A node's channel (noderows.ts): its own there, nothing of it changed here but what is this
-  // login's own (标为已读, 免打扰); its ID.
+  // A node's channel (noderows.ts): as one here, what is changed of it changed there as this
+  // login's there, a guest of it (docs/link.md "对方 agent 的操作"), its refusal told: archived,
+  // 收藏 (this login's own), pinned, 标为已读, 免打扰, renamed, its ID.
   if (isFar(s.id))
     return [
+      { icon: <Archive size={15} />, label: t("menu.archive"), run: run(() => patchSessions(s.id, { archived: true }), t("toast.archived")) },
+      isFavorite(s.id) ? { icon: <BookmarkMinus size={15} />, label: t("menu.unfavorite"), run: () => setFavorite(s.id, false) } : { icon: <Bookmark size={15} />, label: t("menu.favorite"), run: () => setFavorite(s.id, true) },
+      s.pinned ? { icon: <PinOff size={15} />, label: t("menu.unpin"), run: run(() => patchSessions(s.id, { pinned: false })) } : { icon: <Pin size={15} />, label: t("menu.pin"), run: run(() => patchSessions(s.id, { pinned: true })) },
       ...(unreadOf(s.id) > 0 || atOf(s.id) ? [{ icon: <CheckCheck size={15} />, label: t("menu.markRead"), run: run(() => markRead(s.id)) }] : []),
       { icon: <Moon size={15} />, label: t(isQuiet(s.id) ? "menu.unquiet" : "menu.quiet"), run: () => setQuiet(s.id, !isQuiet(s.id)) },
+      { icon: <Pencil size={15} />, label: t("menu.rename"), run: rename },
       { icon: <Copy size={15} />, label: t("menu.copyId"), run: run(() => navigator.clipboard.writeText(s.id), t("toast.copied")) },
     ];
   // A guest, of a channel it is in (docs/api.md "身份"): its own 收藏, 标为已读 and 免打扰, the
@@ -1715,7 +1723,7 @@ export function allReadItem(): MenuItem {
 /** A session's colour tag, set from its menu; a guest's of a channel it is in (an archived one's
  *  none). */
 export function sessionTags(s: Session, full = true): Tags | undefined {
-  if ((!full && s.archived) || isFar(s.id)) return undefined;
+  if (!full && s.archived) return undefined;
   return { value: s.color, set: (c) => void patchSessions(s.id, { color: c as Color }).catch((e) => toast(t("err.action"), { error: true, description: errText(e) })) };
 }
 

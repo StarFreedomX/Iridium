@@ -6,6 +6,7 @@
 import { api } from "./api/client";
 import type { Session, SessionPatch } from "./api/types.gen";
 import { sortList } from "./reorder";
+import { isFar } from "./node";
 import { getCarried, setCarried } from "./store";
 
 type Change = {
@@ -101,7 +102,8 @@ export async function change<T>(ids: string | string[], patch: Partial<Session>,
 export const patchSessions = (ids: string | string[], patch: SessionPatch & Partial<Session>) =>
   change(ids, patch as Partial<Session>, () => {
     const rows = server ?? getCarried<Session[]>("list") ?? [];
-    return Promise.all([ids].flat().map((id) => api.patch(id, patch, !!rows.find((s) => s.id === id)?.channel)));
+    // A node's channel (node.ts isFar): channel.update, done there.
+    return Promise.all([ids].flat().map((id) => api.patch(id, patch, isFar(id) || !!rows.find((s) => s.id === id)?.channel)));
   });
 
 let made = 0;

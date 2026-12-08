@@ -369,7 +369,8 @@ export const api = {
   /** Runs it now, by hand, and waits for it (a minute at most). */
   runScript: (id: string, name: string, text?: string) => write<ScriptRun>("POST", `/v1/internal/channels/${enc(id)}/scripts/${enc(name)}/run`, text ? { text } : {}, { signal: AbortSignal.timeout(SEND_WAIT) }),
   // --- roles (docs/channels.md "角色"): cards kept to start sessions as ---
-  roles: () => get<Role[]>("/v1/internal/roles"),
+  /** channel: another Iridium's ("<node>/<id>"): its roles, to add one there. */
+  roles: (channel?: string) => get<Role[]>(`/v1/internal/roles${channel ? `?channel=${enc(channel)}` : ""}`),
   patchRole: (id: string, p: RolePatch) => write<Role>("PATCH", `/v1/internal/roles/${enc(id)}`, p),
   /** A role made from what is given (the roles page's + card, roleboard.tsx): its name and agent at least. */
   newRole: (p: Omit<NewRole, "id" | "session" | "over">) => write<Role>("POST", "/v1/internal/roles", p),
@@ -477,10 +478,12 @@ export const api = {
   /** id: a node's channel ("<node>/<id>"), where it is one of its agents' (answered there: docs/link.md "谁"). */
   answer: (id: string, a: CardAnswer) => sat<object>("internal/button", { id: a.card, option: a.option, choices: a.choices, words: a.words, message: a.message, ...(isFar(id) ? { channel_id: id } : {}) }),
   /** A button attached to a session's page pressed (its id "att:<session>:<from>:<id>"). */
-  button: (id: string) => sat<object>("internal/button", { id }),
+  /** channel: a node's channel ("<node>/<id>"; id then as there): pressed there. */
+  button: (id: string, channel?: string) => sat<object>("internal/button", { id, ...(channel && isFar(channel) ? { channel_id: channel } : {}) }),
   /** Satori's meta (advanced/meta.md): the page asks it only for its status, a 401 taking it to the login. */
   meta: () => request("/v1/meta", { method: "POST" }),
-  agents: () => get<AgentInfo[]>("/v1/internal/agents"),
+  /** channel: another Iridium's ("<node>/<id>"): the kinds it has, to add one there. */
+  agents: (channel?: string) => get<AgentInfo[]>(`/v1/internal/agents${channel ? `?channel=${enc(channel)}` : ""}`),
   /** What each release changed, built in (docs/changelog.md), the latest first. */
   changelog: () => get<Release[]>("/v1/internal/changelog"),
   /** GET /v1/internal/home: the home page's sums, every caller's (a guest's too). */

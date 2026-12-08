@@ -4,6 +4,7 @@
 import { UsersRound } from "lucide-react";
 import type { ReactNode } from "react";
 import type { App, Login, Trigger } from "../../api/types.gen";
+import { WebApp } from "../../api/types.gen";
 import { isComputer, useApps } from "../../data";
 import { t } from "../../i18n";
 import { agentName, Avatar } from "../../ui";
@@ -68,12 +69,30 @@ export function useRecvGroups(channel: string, skip?: string): RecvGroups {
   const d = useApps().data;
   if (isFar(channel)) {
     const main: RecvOption[] = [{ entry: "*", label: t("channel.recvEveryone"), face: <UsersRound size={16} className="shrink-0 text-ink-2" /> }];
+    // Its apps' logins under 应用, an app each as here (splitRecvPeople): one login or the whole
+    // app, its row alone; more, a list. Its pages' all ("ir_web/*") is 全体成员.
+    const byApp = new Map<string, { all?: RecvOption; logins: RecvOption[] }>();
     for (const m of members?.members ?? []) {
       if (m.member === skip) continue;
+      const w = who(m);
       const name = m.name || m.member;
-      main.push({ entry: m.member, label: who(m).kind === "agent" ? `@${name}` : name, face: <MemberFace member={m.member} name={name} avatar={m.avatar} agent={m.agent} node={m.node} size={16} /> });
+      const o = { entry: m.member, label: w.kind === "agent" ? `@${name}` : name, face: <MemberFace member={m.member} name={name} avatar={m.avatar} agent={m.agent} node={m.node} size={16} /> };
+      if (w.kind !== "app" || !w.app) {
+        main.push(o);
+        continue;
+      }
+      if (w.app === WebApp) continue;
+      const key = `${w.node ?? ""}/${w.app}`;
+      const g = byApp.get(key) ?? { logins: [] };
+      if (w.login === "*") g.all = o;
+      else g.logins.push(o);
+      byApp.set(key, g);
     }
-    return { main, apps: [] };
+    const apps: RecvApp[] = [...byApp].map(([id, g]) => {
+      const head = g.all ?? g.logins[0]!;
+      return g.logins.length <= 1 && !(g.all && g.logins.length) ? { id, name: head.label, face: head.face, direct: head.entry, logins: [] } : { id, name: head.label, face: head.face, all: g.all?.entry, logins: g.logins };
+    });
+    return { main, apps };
   }
   const split = splitRecvPeople(peopleOf(members), d?.apps ?? [], d?.logins ?? []);
   const main: RecvOption[] = [{ entry: "*", label: t("channel.recvEveryone"), face: <UsersRound size={16} className="shrink-0 text-ink-2" /> }];

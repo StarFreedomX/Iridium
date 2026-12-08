@@ -321,6 +321,9 @@ func (s *Server) memberFault(w http.ResponseWriter, err error) {
 // channel, an agent that is a member of it, or one that joins any it sees (joinsAny): itself,
 // as one joins a group (kumo, 2026-12-06), or another.
 func (s *Server) memberAdd(w http.ResponseWriter, r *http.Request) {
+	if s.nodeMembers(w, r) {
+		return
+	}
 	c := callerOf(r)
 	ch, st, err := s.seeingChannel(c, r.PathValue("id"))
 	if err != nil {
@@ -1430,6 +1433,9 @@ func (s *Server) avatarGet(w http.ResponseWriter, r *http.Request) {
 // too (kumo, 2026-11-17: an agent asked to change a face was refused here, though its card's
 // PATCH let it).
 func (s *Server) avatarPut(w http.ResponseWriter, r *http.Request) {
+	if s.nodeChannel(w, r, "avatar") {
+		return
+	}
 	c := callerOf(r)
 	ch, st, err := s.seeingChannel(c, r.PathValue("id"))
 	if err != nil {
@@ -1910,6 +1916,9 @@ func (s *Server) archivedOf(ch string) []api.ChannelMember {
 // memberRestore brings an archived agent of the channel back: its session out of the archive,
 // in the channel again under its nick, woken as it was.
 func (s *Server) memberRestore(w http.ResponseWriter, r *http.Request) {
+	if s.nodeMembersAt(w, r, "archived") {
+		return
+	}
 	c := callerOf(r)
 	ch, st, err := s.seeingChannel(c, r.PathValue("id"))
 	if err != nil {

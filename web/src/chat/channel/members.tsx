@@ -558,14 +558,15 @@ export function RemoveAsk({ channel, member, nick, anchor, open, onOpenChange }:
   const done = () => onOpenChange(false);
   const id = localSession(member) ?? "";
   const s = id ? list?.find((x) => x.id === id) : undefined;
-  const forHere = !!s && s.spawned?.channel === channel;
+  // A node's channel's agent: whether it was started for it is the node's to say (its refusal told).
+  const forHere = isFar(channel) || (!!s && s.spawned?.channel === channel);
   const hung = forHere && list ? hungUnder(id, list) : 0;
   const out = async (archive: boolean) => {
     setBusy(archive ? "archive" : "out");
     try {
       // 移出并归档 in the one request (the server archives it first, then takes it out): the list
       // never has it out and not yet archived, shown in its folder a moment (kumo, 2026-11-26).
-      const ms = archive ? await change(id, { archived: true }, () => api.removeMember(channel, member, true)) : await api.removeMember(channel, member);
+      const ms = archive && id ? await change(id, { archived: true }, () => api.removeMember(channel, member, true)) : await api.removeMember(channel, member, archive);
       // A node's channel's asked again (its rows are its node's: api.ts farMembers).
       if (isFar(channel)) void qc.invalidateQueries({ queryKey: ["members", channel] });
       else qc.setQueryData<ChannelMembers>(["members", channel], ms);

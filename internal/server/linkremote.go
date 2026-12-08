@@ -43,8 +43,8 @@ import (
 
 // linkSatoriMay are the Satori methods another Iridium's logins may call here: reading the
 // channels and groups shared with it, words and reactions in them, their own login. No channel
-// made, changed or taken away, no file sent, no message's reactions cleared. Every other is
-// refused at the entry.
+// made or taken away (changed: its people, linkPersonMay), no file sent, no message's reactions
+// cleared. Every other is refused at the entry.
 var linkSatoriMay = map[string]bool{
 	"channel.get": true, "channel.list": true, "guild.get": true, "guild.list": true,
 	"guild.member.get": true, "guild.member.list": true,
@@ -52,6 +52,11 @@ var linkSatoriMay = map[string]bool{
 	"reaction.create": true, "reaction.delete": true, "reaction.list": true,
 	"login.get": true,
 }
+
+// linkPersonMay are the Satori methods a person of another Iridium (linkPerson) calls here beside
+// linkSatoriMay: a channel's name, pin, colour, archiving, as a guest of it changes them
+// (guestPatch; docs/link.md "对方 agent 的操作").
+var linkPersonMay = map[string]bool{"channel.update": true}
 
 // linkOf is the link whose Iridium c is (its app's TOKEN, or a login of it), if any: what that
 // link shares is all c enters here.
@@ -91,7 +96,7 @@ func (s *Server) linkEntry(w http.ResponseWriter, r *http.Request, method string
 	if _, ok := s.linkOf(c); !ok {
 		return r, true
 	}
-	if !linkSatoriMay[method] {
+	if !linkSatoriMay[method] && !(linkPersonMay[method] && s.linkPerson(c)) {
 		refuse(w, http.StatusForbidden, "no_permission", method+": not for another Iridium")
 		return r, false
 	}

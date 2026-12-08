@@ -84,7 +84,7 @@ export function useRecord(id: string, chat: Chat, asGiven = false) {
   }, [busy]);
 
   // What its agent was given, kept (given.ts).
-  const injections = useQuery({ ...injectionsQ(id, lastIn(log.blocks)), enabled: asGiven && !isFar(id), placeholderData: keepPreviousData, meta: { inside: true } });
+  const injections = useQuery({ ...injectionsQ(id, lastIn(log.blocks)), enabled: asGiven, placeholderData: keepPreviousData, meta: { inside: true } });
   const given = useMemo(() => givenOf(injections.data), [injections.data]);
   return { s, row, list, lost, chat, log, changed, busy, given };
 }
