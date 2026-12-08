@@ -79,7 +79,8 @@ export function ActorLink({ a, name }: { a: Author; name: string }) {
   const ch = useContext(Nicks);
   if (!ch || !name) return <>{name}</>;
   if (a.kind === "agent") {
-    // Another Iridium's: a member of its channel by its id (a person's row of it: who.ts).
+    // Another Iridium's: a member of its channel by its id (its row among the people, an agent's:
+    // person.tsx usePeople).
     const m = a.node ? ch.people.find((x) => x.member === agentID(a)) : ch.agents.find((x) => x.session === a.session);
     return m ? <MemberLink m={m} /> : <>{name}</>;
   }
@@ -102,7 +103,7 @@ function MemberLink({ m, at }: { m: AgentRow; at?: boolean }) {
           <button ref={key} type="button" className={`${LINK} underline decoration-ink-4 underline-offset-2 hover:decoration-ink-2`}>
             {at && <span className="-mr-0.5 text-ink-3">@</span>}
             <span className="min-w-0 [overflow-wrap:anywhere]">{m.nick}</span>
-            <span className="self-center">{m.person ? <MemberPic member={m.member} name={m.nick} avatar={m.avatar} agent={m.agent || undefined} node={m.node} size={14} /> : <Face id={m.session} agent={m.agent} size={14} />}</span>
+            <span className="self-center">{localSession(m) === undefined ? <MemberPic member={m.member} name={m.nick} avatar={m.avatar} agent={m.agent || undefined} node={m.node} size={14} /> : <Face id={m.session} agent={m.agent} size={14} />}</span>
           </button>
         }
       />

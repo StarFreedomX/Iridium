@@ -41,12 +41,27 @@ function kindOf(local: string): Pick<Who, "kind" | "session" | "app" | "login" |
   return { kind: app === WebApp && login !== "*" ? "person" : "app", app, login };
 }
 
-/** The session of this Iridium's that x names: an agent's here; none for anyone else, an agent of
- *  a node's among them (its session is there: no route here takes it). */
+/** The session of this Iridium's that x names: an agent's here (one a node runs for this one too:
+ *  its id is this one's, "agent:<session>", its row's node only where it runs); none for anyone
+ *  else, an agent of a node's among them ("<node>/agent:<session>": its session is there, no route
+ *  here takes it). */
 export function localSession(x: Placed, at?: Nodes): string | undefined {
   const w = who(x, at);
-  return w.kind === "agent" && !w.node ? w.session : undefined;
+  return w.kind === "agent" && (!w.node || w.id === w.local) ? w.session : undefined;
 }
+
+/** What may be done here with an agent (kumo, 2026-12-08: a node's agent is drawn by the same code
+ *  as one of this Iridium's, these off): its record opened, its turn stopped, its model and mode
+ *  set, its profile edited or kept as a role, its asks answered, its work's line opened (its steps
+ *  read from its record), its lamp. */
+export type Can = { record: boolean; stop: boolean; model: boolean; edit: boolean; ask: boolean; open: boolean; lamp: boolean };
+/** All of it: a session of this Iridium's. */
+export const CAN_ALL: Can = { record: true, stop: true, model: true, edit: true, ask: true, open: true, lamp: true };
+/** None of it: an agent whose session is at its own Iridium. */
+export const CAN_NONE: Can = { record: false, stop: false, model: false, edit: false, ask: false, open: false, lamp: false };
+/** What may be done here with the agent x names: all of it where its session is this Iridium's
+ *  (localSession), none else. */
+export const canOf = (x: Placed, at?: Nodes): Can => (localSession(x, at) !== undefined ? CAN_ALL : CAN_NONE);
 
 /** An agent's member id as it is here, of its session and node: "agent:<session>", a node's
  *  "<node>/agent:<session>". */

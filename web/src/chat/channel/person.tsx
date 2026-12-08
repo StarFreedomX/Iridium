@@ -7,22 +7,19 @@ import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react"
 import { t } from "../../i18n";
 import { isComputer, selfQ, useApps } from "../../data";
 import { useQueryClient } from "@tanstack/react-query";
-import { Popover } from "@base-ui/react/popover";
-import type { Agent, ChannelMembers } from "../../api/types.gen";
-import { agentName, Avatar, cn, own, PopSurface, usePointAnchor, useEver, useLongPress, useMenuAt, ROOM_SIDE, MenuPortal } from "../../ui";
-import { badgeSize } from "../../node";
+import type { ChannelMembers } from "../../api/types.gen";
+import { Avatar, cn, usePointAnchor, ROOM_SIDE, MenuPortal } from "../../ui";
 import { who } from "../../who";
-import { AgentPic } from "./face";
 import { ITEM, POPUP } from "./invite";
 import { SelfEdit } from "./edit";
 import { AgentCard } from "./members";
 import { userOf, type AgentRow } from "./lib";
 import { lendActs } from "./menu";
 import { namesOf, type Named } from "./nick";
-import { CARD_POP, ProfileCard, useCard, type CardKey } from "./profilecard";
+import { ProfileCard, useCard, type CardKey } from "./profilecard";
 import { hasApp, hasLogin, peopleOf } from "./setup";
 import { isFar, nodeOf } from "../../node";
-import { NodeBadge, NodeLine, useNode } from "../../nodebadge";
+import { NodeLine, useNode } from "../../nodebadge";
 
 /** user: their Satori user id (a login's, an app's login's); app: the app they came by. The one card (profilecard.tsx): their
  *  background, face, name, signature; 编辑资料 on one's own, this panel's profile in place
@@ -38,78 +35,6 @@ export function PersonCard({ user, name, avatar, app, call }: { user: string; na
   const node = useNode(user);
   if (edit) return <SelfEdit back={() => setEdit(false)} />;
   return <ProfileCard face={<Avatar src={avatar ?? card?.avatar} name={name} size={56} />} name={name} sub={node ? undefined : app} more={<NodeLine node={node} />} keys={keys} />;
-}
-
-/** An agent of another Iridium's (who.ts; docs/link.md): member its id here, nick what calls it,
- *  name what it runs as there, its face as that Iridium gave it (avatar; agent its kind). */
-export type NodeAgent = { member: string; nick: string; name?: string; avatar?: string; agent?: Agent };
-
-/** Its card, as an agent's here is (members.tsx AgentCard) but for what is its own Iridium's: no
- *  record, no 编辑资料 (its session, its card are there); its node said; 提及. */
-export function NodeAgentCard({ a, call }: { a: NodeAgent; call?: (name: string) => void }) {
-  const node = useNode(a.member);
-  const keys: CardKey[] = call && a.nick ? [{ icon: <AtSign size={14} />, label: t("channel.call"), run: () => call(a.nick) }] : [];
-  return (
-    <ProfileCard
-      face={
-        <span className="g-disc grid size-14 place-items-center rounded-full">
-          <AgentPic member={a.member} avatar={a.avatar} agent={a.agent} size={56} logo={30} />
-        </span>
-      }
-      name={a.nick || a.name || (a.agent ? agentName(a.agent) : a.member)}
-      sub={a.name && a.name !== a.nick ? a.name : a.agent ? agentName(a.agent) : undefined}
-      more={<NodeLine node={node} />}
-      keys={keys}
-    />
-  );
-}
-
-/** Its face at the head of its words, as an agent's here is (members.tsx AgentFace): pressed, its
- *  card; the right button or a finger held down, 提及; its node's badge. No lamp, no model, no
- *  stop: its state is its own Iridium's. */
-export function NodeAgentFace({ a, call, size }: { a: NodeAgent; call?: (name: string) => void; size: number }) {
-  const face = useRef<HTMLButtonElement>(null);
-  const [card, setCard] = useState(false);
-  const cardEver = useEver(card);
-  const [menuAt, setMenuAt] = useMenuAt();
-  const lp = useLongPress(() => {
-    const r = face.current?.getBoundingClientRect();
-    setMenuAt(r ? { x: r.left, y: r.bottom + 4 } : { x: 40, y: 80 });
-  });
-  const node = useNode(a.member);
-  const done = (f?: (name: string) => void) => f && ((n: string) => (setCard(false), f(n)));
-  return (
-    <>
-      <button
-        ref={face}
-        type="button"
-        aria-label={[a.nick, a.name].filter(Boolean).join(" · ")}
-        onClick={() => setCard(!card)}
-        {...lp}
-        onContextMenu={(e) => {
-          if (lp.onContextMenu(e) || !own(e)) return;
-          e.preventDefault();
-          setCard(false);
-          setMenuAt({ x: e.clientX, y: e.clientY });
-        }}
-        style={{ width: size, height: size }}
-        className="g-press grid shrink-0 place-items-center rounded-full g-disc select-none hover:g-picked [-webkit-touch-callout:none]"
-      >
-        <span className="relative grid size-full place-items-center">
-          <AgentPic member={a.member} avatar={a.avatar} agent={a.agent} size={size} logo={Math.round(size * 0.57)} />
-          {node && <NodeBadge node={node} size={badgeSize(size)} />}
-        </span>
-      </button>
-      {cardEver && (
-        <Popover.Root open={card} onOpenChange={setCard}>
-          <PopSurface anchor={face.current} still className={CARD_POP}>
-            <NodeAgentCard a={a} call={done(call)} />
-          </PopSurface>
-        </Popover.Root>
-      )}
-      <PersonMenu name={a.nick} call={call} at={menuAt} close={() => setMenuAt(null)} />
-    </>
-  );
 }
 
 /** What may be done to a person from a menu (their face's, the members' list): 提及, as their
@@ -158,28 +83,36 @@ export function PersonMenu({ name, call, at, close }: { name: string; call?: (na
   );
 }
 
+/** A member of a channel's people and apps as a row: an agent of a node's (who.ts) an agent, as
+ *  this one's are (its session there: AgentFace, AgentCard, nothing of it done here), its kind
+ *  where said; anyone else a person's row. */
+function rowOf({ member, agent, nick, name, avatar, node }: { member: string; agent?: AgentRow["agent"]; nick: string; name: string; avatar?: string; node?: string }): AgentRow {
+  const w = who({ member, node });
+  const row: AgentRow = { session: "", member, agent: agent ?? ("" as AgentRow["agent"]), nick, name, status: "idle", on: [], ...(avatar ? { avatar } : {}), ...(node ? { node } : {}) };
+  return w.kind === "agent" && w.node ? { ...row, session: w.session! } : { ...row, person: true };
+}
+
 /** A channel's people and apps as an @ names them (peers of its agents): each login among its
  *  people, each app whose all are; no computer (not invited, the owner, 2026-11-14). A login of
- *  this page's own app has no app named beside it (kumo, 2026-12-07: Ir-Web on every row). */
+ *  this page's own app has no app named beside it (kumo, 2026-12-07: Ir-Web on every row). A
+ *  node's agents among them are agents' rows (rowOf; kumo, 2026-12-08: Kaede was a person). */
 export function usePeople(members?: ChannelMembers): AgentRow[] {
   const apps = useApps().data;
   return useMemo(() => {
-    // A node's channel (api.ts farMembers): its members as they are, a person each (its agents
-    // too: no session of this Iridium's), its node said.
-    if (members && isFar(members.channel))
-      return members.members.map((m): AgentRow => ({ session: "", member: m.member, agent: m.agent ?? ("" as AgentRow["agent"]), nick: m.name || m.member, name: "", status: "idle", on: [], avatar: m.avatar, person: true, ...(m.node ? { node: m.node } : {}) }));
+    // A node's channel (api.ts farMembers): its members as they are, its node said.
+    if (members && isFar(members.channel)) return members.members.map((m) => rowOf({ member: m.member, agent: m.agent, nick: m.name || m.member, name: "", avatar: m.avatar, node: m.node }));
     const ps = peopleOf(members);
     const out: AgentRow[] = [];
     for (const a of apps?.apps ?? []) {
       if (isComputer(a)) continue;
       // All of this page's logins are no one to name: each of them is here (kumo, 2026-12-08:
       // never Ir-Web).
-      if (hasApp(ps, a.id) && !a.web) out.push({ session: "", member: `${a.id}/*`, agent: "" as AgentRow["agent"], nick: a.name, name: t("channel.app"), status: "idle", on: [], avatar: a.avatar, person: true });
+      if (hasApp(ps, a.id) && !a.web) out.push(rowOf({ member: `${a.id}/*`, nick: a.name, name: t("channel.app"), avatar: a.avatar }));
       for (const l of (apps?.logins ?? []).filter((x) => x.app === a.id)) {
         const member = `${a.id}/${l.id}`;
         // Of another Iridium (its app's login): its node's badge says so, not its app's name.
         const node = nodeOf(member, apps?.apps);
-        if (hasLogin(ps, a.id, l.id)) out.push({ session: "", member, agent: "" as AgentRow["agent"], nick: l.name, name: a.web || node ? "" : a.name, status: "idle", on: [], avatar: l.avatar, person: true, ...(node ? { node } : {}) });
+        if (hasLogin(ps, a.id, l.id)) out.push(rowOf({ member, nick: l.name, name: a.web || node ? "" : a.name, avatar: l.avatar, node }));
       }
     }
     return out;
@@ -209,8 +142,6 @@ export function useNamed({ channel, agents, members, may, call, record }: { chan
       names: namesOf(agents, people),
       card: (m, done) => {
         const name = (n: string) => (done(), fns.current.call(n));
-        // An agent of a node's (a node's channel's members are its rows, who.ts): its own card.
-        if (m.person && who(m).kind === "agent") return <NodeAgentCard a={{ member: m.member, nick: m.nick, avatar: m.avatar, agent: m.agent || undefined }} call={may ? name : undefined} />;
         if (m.person) return <PersonCard user={userOf(m.member)} name={m.nick} avatar={m.avatar} app={m.name} call={may ? name : undefined} />;
         return <AgentCard channel={channel} a={m} call={may ? name : undefined} record={fns.current.record && ((x, n) => fns.current.record?.(x, n))} may={may} done={done} />;
       },

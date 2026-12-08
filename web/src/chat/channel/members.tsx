@@ -26,13 +26,13 @@ import { MODEL_POPUP, SessionModels, useModelMenu, useMode } from "../meters";
 import { EditBody } from "./edit";
 import { badgeSize } from "../../node";
 import { NodeBadge, NodeLine, useNode } from "../../nodebadge";
-import { Face } from "./face";
+import { AgentPic, Face } from "./face";
 import { prefetchEdit } from "./gate";
 import { useAhead } from "../../prefetch";
 import { recordAhead, showRecord } from "../recordopen";
 import { memberError } from "./key";
 import { callOf, type AgentRow } from "./lib";
-import { localSession } from "../../who";
+import { canOf, localSession, type Can } from "../../who";
 import { memberMenu, type MenuKey } from "./menu";
 import { recvWords, useRecvGroups, useRecvName, type RecvApp } from "./recv";
 import { fromOf, hasMore, recvLabel, toggle, withFrom } from "./scripts";
@@ -58,9 +58,19 @@ function At({ anchor, open, onOpenChange, children, className }: { anchor: RefOb
   );
 }
 
+/** An agent's picture: its session's face here; a node's agent's (who.ts), as its Iridium gave it,
+ *  its kind's logo where none (face.tsx AgentPic): nothing asked here by its session there. */
+function Pic({ a, size, logo }: { a: AgentRow; size: number; logo: number }) {
+  const s = localSession(a);
+  return s !== undefined ? <Face id={s} agent={a.agent} size={size} logo={logo} /> : <AgentPic member={a.member} avatar={a.avatar} agent={a.agent || undefined} size={size} logo={logo} />;
+}
+
 /** An agent's face beside what it said (the user, 2026-11-13): its harness's logo on a disc, its
- *  lamp on the corner. A press opens its card; the right button, or a finger held down, its menu. */
-export function AgentFace({ channel, a, call, record, may, size = 28 }: { channel: string; a: AgentRow; call?: (nick: string) => void; record?: (session: string, name?: string) => void; may: boolean; size?: number }) {
+ *  lamp on the corner. A press opens its card; the right button, or a finger held down, its menu.
+ *  One of another Iridium's (who.ts; docs/link.md "谁") is drawn by the same face, can (what may be
+ *  done with it here) all off: its own picture and its node's badge, no lamp, its card and menu 提及
+ *  alone. */
+export function AgentFace({ channel, a, can = canOf(a), call, record, may, size = 28 }: { channel: string; a: AgentRow; can?: Can; call?: (nick: string) => void; record?: (session: string, name?: string) => void; may: boolean; size?: number }) {
   const face = useRef<HTMLButtonElement>(null);
   const [menuAt, setMenuAt] = useMenuAt();
   const [detail, setDetail] = useState(false);
@@ -95,13 +105,13 @@ export function AgentFace({ channel, a, call, record, may, size = 28 }: { channe
         {/* The lamp on the round face's own lower right edge, whatever is drawn in it (a logo is
             smaller than the face); compacting, face and lamp dance together (g-wine). */}
         <span className={cn("relative grid size-full place-items-center", a.status === "compacting" && "g-wine")}>
-          <Face id={a.session} agent={a.agent} size={size} logo={Math.round(size * 0.57)} />
+          <Pic a={a} size={size} logo={Math.round(size * 0.57)} />
           {/* Of another Iridium: its node's badge on the lower right (kumo, 2026-12-08). */}
           {node && <NodeBadge node={node} size={badgeSize(size)} />}
           {/* At work or waiting only: no red for a process that ended badly (its message says so,
               and the next one starts it again; kumo, 2026-12-03). The node's badge there: at the
               upper right. */}
-          {a.status !== "idle" && a.status !== "error" && (
+          {can.lamp && a.status !== "idle" && a.status !== "error" && (
             <span className={cn("absolute right-0 grid rounded-full bg-paper p-px", node ? "top-0" : "bottom-0")}>
               <Lamp status={a.status} />
             </span>
@@ -110,10 +120,11 @@ export function AgentFace({ channel, a, call, record, may, size = 28 }: { channe
       </button>
       {detailEver && (
         <At anchor={face} open={detail} onOpenChange={setDetail} className={CARD_POP}>
-          <AgentCard channel={channel} a={a} call={call} record={record} may={may} done={() => setDetail(false)} />
+          <AgentCard channel={channel} a={a} can={can} call={call} record={record} may={may} done={() => setDetail(false)} />
         </At>
       )}
-      {menuEver && <MemberMenu channel={channel} a={a} may={may} at={menuAt} close={() => setMenuAt(null)} call={call} record={record} ask={(kind) => setAsked({ kind, a })} />}
+      {/* A node's agent's menu is its 提及 alone (MemberItems): none without it. */}
+      {menuEver && (localSession(a) !== undefined || call) && <MemberMenu channel={channel} a={a} may={may} at={menuAt} close={() => setMenuAt(null)} call={call} record={record} ask={(kind) => setAsked({ kind, a })} />}
       <MemberAsks channel={channel} anchor={face} asked={asked} done={() => setAsked(null)} />
     </>
   );
@@ -123,15 +134,17 @@ export function AgentFace({ channel, a, call, record, may, size = 28 }: { channe
 /** An agent's card (the user, 2026-11-13, as QQ's; the one card, profilecard.tsx): its
  *  background, its face, nick, what it runs as, its state, its intro; not its context or usage,
  *  which have their own keys after its model's name (docs/前端设计规范.md "一样东西一个地方").
- *  Keys to call it here (@nick), 编辑资料 for one of the channel's people, to see its record (its window). */
-export function AgentCard({ channel, a, call, record, may, done }: { channel: string; a: AgentRow; call?: (nick: string) => void; record?: (session: string, name?: string) => void; may: boolean; done: () => void }) {
+ *  Keys to call it here (@nick), 编辑资料 for one of the channel's people, to see its record (its window).
+ *  can: what may be done with it here; a node's agent's, none (its session and card are there):
+ *  its name, what it runs as, its node, 提及. */
+export function AgentCard({ channel, a, can = canOf(a), call, record, may, done }: { channel: string; a: AgentRow; can?: Can; call?: (nick: string) => void; record?: (session: string, name?: string) => void; may: boolean; done: () => void }) {
   // 编辑资料: the card turns into it, in its own popover (kumo, 2026-11-16: never a page).
   const [edit, setEdit] = useState(false);
-  if (edit) return <EditBody editing={{ channel, agent: a.session }} back={() => setEdit(false)} done={done} />;
-  return <CardOf channel={channel} a={a} call={call} record={record} may={may} done={done} edit={() => setEdit(true)} />;
+  if (edit && can.edit) return <EditBody editing={{ channel, agent: a.session }} back={() => setEdit(false)} done={done} />;
+  return <CardOf channel={channel} a={a} can={can} call={call} record={record} may={may} done={done} edit={() => setEdit(true)} />;
 }
 
-function CardOf({ channel, a, call, record, may, done, edit }: Parameters<typeof AgentCard>[0] & { edit: () => void }) {
+function CardOf({ channel, a, can, call, record, may, done, edit }: Parameters<typeof AgentCard>[0] & { can: Can; edit: () => void }) {
   const qc = useQueryClient();
   const node = useNode(a);
   // A guest sees no agent's own session or record and changes no agent (docs/api.md "身份"):
@@ -140,24 +153,31 @@ function CardOf({ channel, a, call, record, may, done, edit }: Parameters<typeof
   const keys: CardKey[] = [];
   // No 发消息 (kumo, 2026-12-05: no private chat with an agent either).
   if (call && a.nick) keys.push({ icon: <AtSign size={14} />, label: t("channel.call"), run: () => (done(), call(callOf(a))) });
-  if (may && full) keys.push({ icon: <PencilLine size={14} />, label: t("profile.edit"), run: edit, ahead: () => prefetchEdit(qc, channel, a.session, true) });
+  if (may && full && can.edit) keys.push({ icon: <PencilLine size={14} />, label: t("profile.edit"), run: edit, ahead: () => prefetchEdit(qc, channel, a.session, true) });
   // Its record, what it was given and did, in a window over the page (recordopen.ts): every
   // agent's, a member's of a channel of several too (docs/route.md).
-  if (record && full) keys.push({ icon: <ScrollText size={14} />, label: t("channel.session"), run: () => (done(), record(a.session, a.nick)), ahead: () => void recordAhead(a.session) });
+  if (record && full && can.record) keys.push({ icon: <ScrollText size={14} />, label: t("channel.session"), run: () => (done(), record(a.session, a.nick)), ahead: () => void recordAhead(a.session) });
+  // Its kind's name; a node's agent's may not be said (none: its id).
+  const kind = a.agent ? agentName(a.agent) : undefined;
+  const here = localSession(a) !== undefined;
   return (
     <ProfileCard
       face={
         <span className="g-disc grid size-14 place-items-center rounded-full">
-          <Face id={a.session} agent={a.agent} size={56} logo={30} />
+          <Pic a={a} size={56} logo={30} />
         </span>
       }
-      name={a.nick || agentName(a.agent)}
-      sub={a.name || agentName(a.agent)}
+      // A node's agent: what it runs as there where it has no nick; under it, that where it is
+      // not its nick, else its kind.
+      name={a.nick || (here ? agentName(a.agent) : a.name || kind || a.member)}
+      sub={here ? a.name || agentName(a.agent) : a.name && a.name !== a.nick ? a.name : kind}
       state={
-        <>
-          <Lamp status={a.status} />
-          {sessionStatusText(a)}
-        </>
+        can.lamp ? (
+          <>
+            <Lamp status={a.status} />
+            {sessionStatusText(a)}
+          </>
+        ) : undefined
       }
       more={<NodeLine node={node} />}
       keys={keys}
@@ -352,8 +372,10 @@ function MemberMenu({ at, close, ...items }: { at: { x: number; y: number } | nu
  *  "@nick" into the composer; record: its session's record, where the page has its own way
  *  there; ask: 移出, 编辑资料, opened by the one who draws the menu (MemberAsks). */
 export function MemberItems({ channel, a, may, call, record, ask }: { channel: string; a: AgentRow; may: boolean; call?: (nick: string) => void; record?: (session: string, name?: string) => void; ask: (kind: AskKind) => void }) {
-  const real = useSession(a.session);
-  const row = useList()?.find((x) => x.id === a.session);
+  // A node's agent (who.ts) has no session here: its 提及 alone.
+  const id = localSession(a);
+  const real = useSession(id ?? null);
+  const row = useList()?.find((x) => id !== undefined && x.id === id);
   const s = real ?? (row && ghostOf(row));
   // A guest of the channel: what its agents are set to as a member has it, from what it is shown
   // of each (docs/api.md "身份"); before that is there, 提及 alone.

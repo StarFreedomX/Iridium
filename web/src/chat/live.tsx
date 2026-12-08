@@ -73,7 +73,8 @@ export const stopTurn = (session: string): Promise<void> =>
  *  Esc in the composer does the same (the session's own agent). */
 const stopGone = new Map<string, number>();
 /** stop: what stops it, where it is not a session of this Iridium (a message of an agent of
- *  another one, work.tsx FarWork): session is then only what tells its keys apart. */
+ *  another one carried before 0.2.108, work.tsx WorkLine): session is then only what tells its keys
+ *  apart. */
 export function StopKey({ session, esc, stop }: { session: string; esc?: boolean; stop?: () => Promise<unknown> }) {
   const [stopping, setStopping] = useState(false);
   // Put in again at once (the turn's row moved under its first words): there already, no fading

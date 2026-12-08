@@ -15,8 +15,8 @@ import { who } from "../../who";
  *  channel's IR (its name), or no one (an event a timer or Iridium itself made; Iridium is no
  *  member: docs/channels.md "事件"). node: one of another Iridium's (docs/link.md), an agent's
  *  session there (no route here takes it), its face as that Iridium gave it (avatar, none: its
- *  kind's logo, agent). */
-export type Author = { kind: "agent"; session: string; nick: string; name: string; node?: string; avatar?: string; agent?: Agent } | { kind: "person"; id: string; name: string; device?: Device; node?: string } | { kind: "script"; name: string } | { kind: "none" };
+ *  kind's logo, agent); a person's too, as their Iridium gave it (avatar: docs/link.md "谁"). */
+export type Author = { kind: "agent"; session: string; nick: string; name: string; node?: string; avatar?: string; agent?: Agent } | { kind: "person"; id: string; name: string; device?: Device; node?: string; avatar?: string } | { kind: "script"; name: string } | { kind: "none" };
 
 /** A message of a channel: n, its number there. kind: as its event said it (user, progress, reply,
  *  ask, error, event: something that happened, drawn as a line by its kind, never by its author;
@@ -256,7 +256,7 @@ export function msgOf(m: ChannelMessage): Msg | undefined {
       ? { kind: "agent", session: w.session!, nick: m.member?.nick || u.name || "", name: u._data?.runs ?? (w.node ? "" : (u.name ?? "")), ...(w.node ? { node: w.node, ...(u.avatar ? { avatar: u.avatar } : {}), ...(u._data?.agent ? { agent: u._data.agent as Agent } : {}) } : {}) }
       : !u || !w || w.kind === "system"
         ? { kind: "none" }
-        : { kind: "person", id: u.id, name: u.name ?? "", ...(m._data?.device ? { device: m._data.device } : {}), ...(w.node ? { node: w.node } : {}) };
+        : { kind: "person", id: u.id, name: u.name ?? "", ...(m._data?.device ? { device: m._data.device } : {}), ...(w.node ? { node: w.node, ...(u.avatar ? { avatar: u.avatar } : {}) } : {}) };
   // The message it answers: Satori's <quote id/> at its start.
   const q = /^<quote id="(\d+)"\s*\/>/.exec(m.content);
   const did = author.kind === "agent" ? didOf(m.content) : undefined;

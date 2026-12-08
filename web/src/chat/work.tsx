@@ -9,8 +9,8 @@ import { Popover } from "@base-ui/react/popover";
 import { ChevronRight, FoldVertical, Plug } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode, type RefObject } from "react";
 import type { Block, SessionState } from "../api/types.gen";
-import { api } from "../api/client";
 import { useManages } from "../data";
+import { CAN_ALL, type Can } from "../who";
 import { useCarriedPick } from "../store";
 import { t, useLang } from "../i18n";
 import { cn, keep, kept, PHONE, PopSurface, useEver } from "../ui";
@@ -63,7 +63,7 @@ export type Only = { name: string; cmd?: Cmd; failed?: boolean; sorted?: boolean
 const sameOnly = (a: Only | null, b: Only | null) => !!a && !!b && a.name === b.name && a.cmd === b.cmd && a.failed === b.failed && a.sorted === b.sorted;
 const isOnly = (s: Step, o: Only | null) => !o || (o.name === "" ? s.kind === "thinking" : s.kind === "tool" && s.name === o.name && (!o.sorted || (cmdOfCall(s) === o.cmd && !!s.result?.error === !!o.failed)));
 
-const useSpan = (session: string, from: number | undefined): Block[] | undefined => useSyncExternalStore(spanSub, () => (from === undefined ? undefined : spanBlocks(session, from)));
+const useSpan = (session: string | null, from: number | undefined): Block[] | undefined => useSyncExternalStore(spanSub, () => (from === undefined || !session ? undefined : spanBlocks(session, from)));
 
 // --- which lines are open, kept in this browser ---
 
@@ -153,10 +153,17 @@ function overRow(el: HTMLElement): Over | undefined {
 /** An agent's work on a message of channel (n, its number): work, as the message carries it; or
  *  did, what an older message says was done before it, and span: where that is in the record, if
  *  it says. session: the agent's, whose record it is. may: the one looking may stop it. esc: Esc
- *  in the composer stops it too (the channel's one agent). */
-export function WorkLine({ channel, n, session, work, did, span, may, esc }: { channel: string; n: number; session: string; work?: Work; did?: Did; span?: { from: number; to: number }; may: boolean; esc?: boolean }) {
+ *  in the composer stops it too (the channel's one agent). can: what may be done with its agent
+ *  here (who.ts canOf). An agent of another Iridium's (docs/link.md "谁"), its record there: can
+ *  none, its line what its message says alone (writing: its words still being written), nothing
+ *  opened, nothing asked here by its session; an agent's words carried as a login's before 0.2.108
+ *  (lib.ts far) the same, its turn stopped by stop where can says (session: what tells its keys
+ *  apart). */
+export function WorkLine({ channel, n, session, work, did, span, may, esc, writing, can = CAN_ALL, stop }: { channel: string; n: number; session: string; work?: Work; did?: Did; span?: { from: number; to: number }; may: boolean; esc?: boolean; writing?: boolean; can?: Can; stop?: () => Promise<unknown> }) {
   useLang();
-  const away = useAway(channel, session);
+  // Its session where its record is here; none else (nothing read or kept by it).
+  const rec = can.open ? session : null;
+  const away = useAway(channel, rec);
   const from = work ? work.from : span?.from;
   const to = work ? work.to : span?.to;
   const running = !!work?.running;
@@ -166,9 +173,9 @@ export function WorkLine({ channel, n, session, work, did, span, may, esc }: { c
   // a guest too.
   const full = useManages();
   // Nothing to open till it has done a step: before that it only says it is being reached (kumo, 2026-11-24).
-  const opens = full && from !== undefined && (steps > 0 || !!span);
+  const opens = !!rec && full && from !== undefined && (steps > 0 || !!span);
   const open = useOpen(channel, n) && opens;
-  const blocks = useSpan(session, from);
+  const blocks = useSpan(rec, from);
   const [card, setCard] = useState<Card | null>(null);
   const [only, setOnly] = useState<Only | null>(null);
   // Before its first step: being reached for its first REACH ms, thinking after (kumo, 2026-11-24).
@@ -183,7 +190,7 @@ export function WorkLine({ channel, n, session, work, did, span, may, esc }: { c
   // Once the record's end is known, use it instead of the live tool count, which can differ
   // from what was recorded. This also bounds steps already cached while the work was live.
   const end = !running && to !== undefined && from !== undefined && to > from ? to : undefined;
-  const read = () => full && from !== undefined && void readSteps(session, from, end, work && end === undefined ? steps : undefined).catch(() => {});
+  const read = () => !!rec && full && from !== undefined && void readSteps(rec, from, end, work && end === undefined ? steps : undefined).catch(() => {});
   // When brief summary blocks are already seeded (from /first or device cache) and the line is
   // collapsed and done, avoid firing block.list on mount; full blocks load on hover/focus/press/open.
   const hasSpan = !!blocks?.length;
@@ -236,10 +243,11 @@ export function WorkLine({ channel, n, session, work, did, span, may, esc }: { c
   // Its compactions: the one going on now (the agent's own state), and those in what it did.
   // Only whether it compacts, and since when; only while it runs: a line of work done is not
   // drawn again at each thing its agent's state says (its tokens, as it writes).
-  const since = useCarriedPick<SessionState, number>(running ? `session:${session}` : null, (st) => (st?.status === "compacting" ? (st.compactingSince ?? 0) : -1));
+  const since = useCarriedPick<SessionState, number>(running && rec ? `session:${rec}` : null, (st) => (st?.status === "compacting" ? (st.compactingSince ?? 0) : -1));
   const compacting = running && since >= 0;
   const compacted = useMemo(() => (recorded ?? []).filter((b) => b.kind === "system" && b.event === "compact"), [recorded]);
   const parts = did && !work ? didParts(did) : [];
+  if (!rec) return <Told work={work} parts={parts} did={!!did} writing={writing} reached={reached} stopKey={may && can.stop && <StopKey session={session} esc={esc} stop={stop} />} />;
   // An older message's span read and nothing in it: no line.
   if (!work && !parts.length && !runs.length) return null;
   /** Opened or put away; to: narrowed to that sort (pressed again while it is: put away; another
@@ -373,14 +381,12 @@ export function WorkLine({ channel, n, session, work, did, span, may, esc }: { c
   );
 }
 
-/** The work a message of an agent of another Iridium carries (docs/link.md): what it is at now,
- *  as WorkLine says it; done, how many steps and how long; or did, what an older message (or one
- *  told whole) says was done before it, as WorkLine says that. Its steps are in that Iridium's
- *  record, not here: nothing opens. may: its stop key (an agent's words carried before 0.2.108). */
-export function FarWork({ work: given, did, writing, channel, n, may }: { work?: Work; did?: Did; writing?: boolean; channel: string; n: number; may: boolean }) {
-  useLang();
+/** A line whose steps are not in a record here (WorkLine, can none): what its message says. Its
+ *  work: what it is at now, as WorkLine says it; done, its last call's icon, how many steps and how
+ *  long. did (parts): what an older message (or one told whole) says was done before it, as
+ *  WorkLine says that. Being written with no work yet: the line is only where its stop key is. */
+function Told({ work: given, parts, did, writing, reached, stopKey }: { work?: Work; parts: string[]; did: boolean; writing?: boolean; reached: boolean; stopKey: ReactNode }) {
   if (!given && did) {
-    const parts = didParts(did);
     if (!parts.length) return null;
     return (
       <div className="flex h-7 min-w-0 items-center gap-2 overflow-hidden text-sm whitespace-nowrap text-ink-3 tabular-nums select-none pointer-coarse:h-9">
@@ -392,19 +398,7 @@ export function FarWork({ work: given, did, writing, channel, n, may }: { work?:
       </div>
     );
   }
-  return <FarSteps work={given} writing={writing} channel={channel} n={n} may={may} />;
-}
-
-function FarSteps({ work: given, writing, channel, n, may }: { work?: Work; writing?: boolean; channel: string; n: number; may: boolean }) {
-  // Being written with no work yet: the line is only where its stop key is.
   const work: Work = given ?? { steps: 0, running: false, from: 0 };
-  const began = work.at ?? 0;
-  const [reached, setReached] = useState(() => !began || Date.now() - began >= REACH);
-  useEffect(() => {
-    if (reached || !work.running || work.steps) return;
-    const id = setTimeout(() => setReached(true), Math.max(0, REACH - (Date.now() - began)));
-    return () => clearTimeout(id);
-  }, [reached, began, work.running, work.steps]);
   const going = work.running || !!writing;
   if (!going && !work.steps) return null;
   const idle = going && !work.steps;
@@ -426,7 +420,7 @@ function FarSteps({ work: given, writing, channel, n, may }: { work?: Work; writ
       {!!work.agents && <span className="shrink-0 text-xs tabular-nums">{t("work.agents", { n: work.agents })}</span>}
       {!work.running && !!work.ms && <span className="ml-auto shrink-0 pl-2 text-xs text-ink-4 tabular-nums">{tookWords(work.ms)}</span>}
       {work.running && !!work.steps && !!work.at && <Elapsed since={work.at} />}
-      {going && may && <StopKey session={`far:${channel}:${n}`} stop={() => api.button(`far:${channel}:${n}:stop`)} />}
+      {going && stopKey}
     </div>
   );
 }

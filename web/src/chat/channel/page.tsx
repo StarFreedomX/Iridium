@@ -42,7 +42,7 @@ import { chatLogoSize, useChatFace } from "../size";
 import { Stick, toEnd } from "../stick";
 import { justMade } from "./adding";
 import { Hand } from "./hand";
-import { FarWork, WorkLine } from "../work";
+import { WorkLine } from "../work";
 import { askQueue, atWords, quoteAt, waitingSeqs, watchExtra, type AgentRow, type Did, type Msg, type Work, eventParts, eventBy, isEvent, personName, type EventWords } from "./lib";
 import { channelLog } from "./log";
 import { doneBefore, openAsks, readMarks, type Group, type Person } from "./rows";
@@ -66,14 +66,14 @@ import { mayAct, useMembers } from "./gate";
 import { NotJoined } from "./key";
 import { Face as ChannelFace, MemberFace } from "./face";
 import { AgentFace } from "./members";
-import { NodeAgentFace, PersonCard, PersonMenu, useNamed } from "./person";
+import { PersonCard, PersonMenu, useNamed } from "./person";
 import { ActorLink, nickBy, NickLink, Nicks, NickWords, SeqRefs, type Seqs } from "./nick";
 import { useRecalled } from "../reactions";
 import { lendWork, unlendWork } from "./workkey";
 import { useOver } from "../../keepover";
 import { ScriptMenu, ScriptPop, useScripts, type ScriptPage } from "./script";
 import { farNode, isFar, nodeOf } from "../../node";
-import { agentID, who as whoIs } from "../../who";
+import { agentID, CAN_NONE, canOf, localSession, who as whoIs, type Can } from "../../who";
 import { nodeRowsRead, useNodeRow } from "../../noderows";
 import { WithNode } from "../../nodebadge";
 
@@ -743,8 +743,9 @@ export type Who = (a: Extract<Msg["author"], { kind: "person" }>) => { who: Extr
 export function personWho(self: Parameters<typeof sourceOf>[2], terminals: Parameters<typeof sourceOf>[3], list: Session[], workspaces: { id: number; name: string }[], of?: Parameters<typeof sourceOf>[6]): Who {
   return (m) => {
     const src = withDevice(sourceOf(m.name, m.id, self, terminals, list, workspaces, of), m.device);
-    // A letter (from another session's ir, or a plugin/peer) is never yours.
-    if (src.kind === "letter") return { who: src, mine: false };
+    // A letter (from another session's ir, or a plugin/peer) is never yours. A person of another
+    // Iridium's: their face as it gave it (lib.ts msgOf), as a login's here is drawn.
+    if (src.kind === "letter") return { who: src.channel && m.avatar ? { ...src, avatar: m.avatar } : src, mine: false };
     // By the login's id.
     const mine = !!self.id && m.id === self.id;
     if (src.kind === "you") return { who: src, mine };
@@ -933,9 +934,10 @@ export const GroupView = memo(function GroupView({ g, channel, agents, who, reco
   const a = g.author;
   const size = useChatFace();
   // Its own row of the list alone: not drawn again as any other session changes. An agent of
-  // another Iridium's (a.node) has none here: its session is there.
-  const far = a?.kind === "agent" && !!a.node;
-  const listed = useListRow(a?.kind === "agent" && !far ? a.session : undefined);
+  // another Iridium's (who.ts) has none here: its session is there.
+  const here = a?.kind === "agent" ? localSession(agentID(a)) : undefined;
+  const far = a?.kind === "agent" && here === undefined;
+  const listed = useListRow(here);
   const msgs = g.lines.flatMap((l) => (l.m ? [l.m] : []));
   // The channel's events (and a line of no one's), drawn by their kind, whoever did them.
   if (g.events || a?.kind === "none") return <EventLines msgs={msgs} channel={channel} may={may} />;
@@ -953,6 +955,10 @@ export const GroupView = memo(function GroupView({ g, channel, agents, who, reco
     );
   if (a.kind === "script") return <ScriptGroup msgs={msgs} bare={g.bare} channel={channel} agents={agents} quote={quote} quoted={quoted} old={old} jump={jump} />;
   const now = far ? undefined : agents.find((x) => x.session === a.session);
+  // Another Iridium's: its row as its message says it, drawn by the same face, card and line as
+  // this one's, what may be done with it here none (who.ts canOf).
+  const row: AgentRow | undefined = now ?? (far ? { session: a.session, member: agentID(a), agent: a.agent ?? ("" as AgentRow["agent"]), nick: a.nick, name: a.name, status: "idle", on: [], ...(a.avatar ? { avatar: a.avatar } : {}), ...(a.node ? { node: a.node } : {}) } : undefined);
+  const can = canOf(agentID(a));
   // One no longer in the channel, or an outsider writing via ir: its harness as the list has it.
   const agent = now?.agent ?? listed?.agent;
   // Where its words' files and its record are: its session's, here; another Iridium's, the
@@ -963,10 +969,8 @@ export const GroupView = memo(function GroupView({ g, channel, agents, who, reco
       {g.bare ? (
         // Its run going on past an event's line: under no head again, where its words were.
         <span className="shrink-0" style={{ width: size }} />
-      ) : now ? (
-        <AgentFace channel={channel} a={now} call={may ? call : undefined} record={record} may={may} size={size} />
-      ) : far ? (
-        <NodeAgentFace a={{ member: agentID(a), nick: a.nick, name: a.name, avatar: a.avatar, agent: a.agent }} call={may ? call : undefined} size={size} />
+      ) : row ? (
+        <AgentFace channel={channel} a={row} can={can} call={may ? call : undefined} record={record} may={may} size={size} />
       ) : (
         <WithNode of={listed} size={size}>
           <span className="grid shrink-0 place-items-center rounded-full g-disc" style={{ width: size, height: size }}>
@@ -990,9 +994,8 @@ export const GroupView = memo(function GroupView({ g, channel, agents, who, reco
           const seen = !!wrote?.has(m.n);
           const session = m.src?.session ?? a.session;
           // Another Iridium's agent: what it did as its message says it, nothing of its record
-          // opened or its turn stopped here (FarWork).
-          const line = (props: { work?: Work; did?: Did; span?: { from: number; to: number } }) =>
-            far ? <FarWork work={props.work} did={props.did} writing={!!m.writing} channel={channel} n={m.n} may={false} /> : <WorkLine channel={channel} n={m.n} session={session} may={may} esc={agents.length === 1} {...props} />;
+          // opened or its turn stopped here (can none).
+          const line = (props: { work?: Work; did?: Did; span?: { from: number; to: number } }) => <WorkLine channel={channel} n={m.n} session={session} may={may} esc={agents.length === 1} can={can} writing={!!m.writing} {...props} />;
           return (
             <RunLine
               key={m.n}
@@ -1007,7 +1010,7 @@ export const GroupView = memo(function GroupView({ g, channel, agents, who, reco
               ref={(el) => void (el && born?.delete(m.n) && pushIn(m === msgs[0] ? (el.closest<HTMLElement>("[data-row]") ?? el) : el))}
             >
               {/* An ask: its card while open, a line once over, who answered it there. */}
-              {m.kind === "ask" && <AskLine session={own} m={m} cwd={listed?.cwd ?? ""} off={!may || far} />}
+              {m.kind === "ask" && <AskLine session={own} m={m} cwd={listed?.cwd ?? ""} off={!may || !can.ask} />}
               {/* What an older message says was done before it, where the one before has no line of its own for it. */}
               {/* No work of its own (said before messages carried it, or a twin where it was called): its steps from its record, by the span it says, as before. */}
               {!m.work && !hidden?.has(m.n) && (m.did || (m.src?.from !== undefined && !!m.src.to)) && line({ ...(m.did ? { did: m.did } : {}), ...(m.src?.from !== undefined && m.src.to ? { span: { from: m.src.from, to: m.src.to } } : {}) })}
@@ -1042,6 +1045,10 @@ export const GroupView = memo(function GroupView({ g, channel, agents, who, reco
   );
 }, sameGroup);
 
+/** An agent's words of another Iridium carried as a login's (lib.ts far): its line what its message
+ *  says, its turn stopped through Iridium's button (a far line's stop), nothing else of it here. */
+const FAR_LINE: Can = { ...CAN_NONE, stop: true };
+
 /** A person's message: a bubble, or a letter (another session's ir, a plugin, a peer); bare: under
  *  the head of the one before it from the same sender. */
 /** waits: it waits in its agents' queues still, none has taken it: yours may be taken back (withdraw). */
@@ -1066,7 +1073,7 @@ function PersonLine({ m, a, bare, channel, who, call, may, quote, edit, quoted, 
   // Its ask, carried here: its card while open, a line once over, as an agent's own here.
   const asks = far && !!(m.ask || m.asked);
   const flow = asks ? <AskLine session={channel} m={m} cwd="" off={!may} far={{ mine: !!m.askFor && who({ kind: "person", id: m.askFor, name: "" }).mine }} /> : far ? (said ? <Assistant b={blockFor(m, NO_AGENTS)} session={channel} draft={wrote.current ? { live: !!m.writing } : undefined} /> : null) : undefined;
-  const foot = far && (m.work || m.writing) ? <FarWork work={m.work} writing={m.writing} channel={channel} n={m.n} may={may} /> : undefined;
+  const foot = far && (m.work || m.writing) ? <WorkLine channel={channel} n={m.n} session={`far:${channel}:${m.n}`} work={m.work} writing={m.writing} may={may} can={FAR_LINE} stop={() => api.button(`far:${channel}:${m.n}:stop`)} /> : undefined;
   return (
     <div data-seq={m.n}>
       <Foldable scope={channel} id={`m${m.n}`} auto={old?.(m) ?? false} lines={linesOf(w.words)}>
