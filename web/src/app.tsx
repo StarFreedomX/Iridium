@@ -544,7 +544,8 @@ export function App() {
   // The settings: the usage's window, as tall (kumo, 2026-11-27; one with 管理, 2026-12-07).
   const settingsWindow = (
     <Dialog.Root open={r.name === "settings"} onOpenChange={(o) => !o && route().name === "settings" && stepBack()}>
-      <FileWindow className={cn("@container", phone ? "h-[min(calc(640px*var(--s)),86dvh)]" : "h-[min(calc(720px*var(--s)),90dvh)]")}>
+      {/* A little larger than the usage's on a computer (kumo, 2026-12-08). */}
+      <FileWindow className={cn("@container", phone ? "h-[min(calc(640px*var(--s)),86dvh)]" : "h-[min(calc(800px*var(--s)),90dvh)] w-[min(calc(1080px*var(--s)),94vw)]")}>
         <Suspense fallback={<Waiting />}>
           <SettingsWindow tab={r.name === "settings" ? r.tab : tabWas.current} theme={theme} setTheme={setThemeKept} />
         </Suspense>

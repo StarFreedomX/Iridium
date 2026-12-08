@@ -221,10 +221,16 @@
 .chat-input {
   --s: var(--s-body);
 }
+/* The settings window (manage.tsx; kumo, 2026-12-08: one size up): its lines, icons and pages a
+   step larger than the page's, its words (13px at 1) the size of the message words (15px). */
+.settings-scope {
+  --s: calc(var(--s-ui) * 15 / 13);
+}
 :root,
 .chat-scope,
 .chat-body-text,
-.chat-input {
+.chat-input,
+.settings-scope {
   --spacing: calc(4px * var(--s));
   --text-xs: calc(11.5px * var(--s));
   --text-xs--line-height: round(calc(16px * var(--s)), 1px);

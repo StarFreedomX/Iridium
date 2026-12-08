@@ -286,12 +286,12 @@ export function SettingsWindow({ tab, theme, setTheme }: { tab?: SettingsTab; th
     </div>
   );
   return (
-    <div ref={root} className="relative flex min-h-0 flex-1 flex-col">
+    <div ref={root} className="settings-scope relative flex min-h-0 flex-1 flex-col">
       {/* No title at its top left (kumo, 2026-11-27); no close key and no row of keys over it
-          (kumo, 2026-12-06: a press beside it shuts it). */}
+          (kumo, 2026-12-06: a press beside it shuts it). One size up (styles.css .settings-scope). */}
       <Dialog.Title className="sr-only">{t("nav.me")}</Dialog.Title>
       {wide ? (
-        <div className="grid min-h-0 flex-1 grid-cols-[15rem_minmax(0,1fr)]">
+        <div className="grid min-h-0 flex-1 grid-cols-[calc(240px*var(--s))_minmax(0,1fr)]">
           <div className="no-bar flex min-h-0 flex-col overflow-y-auto border-r border-rail-edge bg-rail px-2 pt-3">{list}</div>
           {pane}
         </div>
@@ -439,7 +439,7 @@ function Head({ face, name, figures, keys }: { face: ReactNode; name: ReactNode;
           <ChevronLeft size={17} />
         </IconKey>
       )}
-      <span className="min-w-0 flex-1 truncate text-2xl font-semibold">{name}</span>
+      <span className="min-w-0 flex-1 truncate text-[length:calc(24px*var(--s))] leading-tight font-semibold">{name}</span>
       {figures && <span className="flex shrink-0 items-center gap-3 text-xs text-ink-3 tabular-nums">{figures}</span>}
       {keys}
       <span className="grid shrink-0 place-items-center">{face}</span>
