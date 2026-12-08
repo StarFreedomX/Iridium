@@ -17,6 +17,8 @@ import type { Agent, Session } from "../api/types.gen";
 import { openChat } from "../route";
 import { useList } from "../store";
 import { useMachines } from "../data";
+import { isFar } from "../node";
+import { useNodeRow } from "../noderows";
 import { FileBrowserTrigger } from "../filebrowser-trigger";
 import { t } from "../i18n";
 import { Folder, MessageSquare, MessagesSquare } from "lucide-react";
@@ -30,8 +32,19 @@ import { boxed, MARK, type Name } from "./boxed";
 import type { FwdRef } from "./fwdlink";
 import { usePx } from "./size";
 
-/** How the composer names session to, among list: what a row dropped or picked after @ puts in. */
-export const mentionOf = (to: Session, list: Session[]) => sessionLink(titleOf(to) || tilde(to.cwd), shortId(to.id, list.map((x) => x.id)));
+/** How the composer names session to, among list: what a row dropped or picked after @ puts in.
+ *  Another Iridium's channel by its whole ID here ("<node>/<id>"), not the start of it. */
+export const mentionOf = (to: Session, list: Session[]) => sessionLink(titleOf(to) || tilde(to.cwd), isFar(to.id) ? to.id : shortId(to.id, list.map((x) => x.id)));
+
+/** The row a named session is: this one's, by its id or the start of it; another Iridium's channel
+ *  (its whole ID here), as the node shares it, its agents left out (they are sessions there, none
+ *  here: the sidebar draws its row so). */
+function useNamedRow(id: string | undefined): { s?: Session; list?: Session[] } {
+  const list = useList();
+  const far = useNodeRow(id);
+  const farRow = useMemo(() => far && { ...far, agents: undefined }, [far]);
+  return { s: (id && !isFar(id) ? list?.find((x) => x.id.startsWith(id)) : undefined) ?? farRow, list };
+}
 
 /** The machine a mention names: by its ID, else its name in any case. */
 export const machineNamed = (name: string, ms: Machine[]) => ms.find((m) => m.id === name) ?? ms.find((m) => m.name.toLowerCase() === name.toLowerCase());
@@ -145,11 +158,10 @@ export function MentionMarks({ text, box, className, names }: { text: string; bo
  *  its picture, else its agents' faces, else its agent's logo); one not in the list, its agent's
  *  logo; a place's folder. */
 function Mark({ m, size }: { m: Mention | FwdRef; size: number }) {
-  const list = useList();
+  const { s, list } = useNamedRow(m.kind === "session" ? m.id : undefined);
   // A forward pasted (fwdclip.ts): the mark of a forward's card.
   if (m.kind === "forward") return <MessagesSquare size={size} className="shrink-0 text-ink-3" />;
   if (m.kind === "place") return <PlaceIcon machine={m.machine} size={size} />;
-  const s = list?.find((x) => x.id.startsWith(m.id));
   if (s) return <SessionFace s={s} list={list ?? []} size={size} />;
   const agents: Agent[] = m.agent ? AGENTS.filter((a) => a === m.agent || agentName(a) === m.agent) : [];
   if (!agents.length) return <MessageSquare size={size} className="shrink-0 text-ink-3" />;
@@ -173,12 +185,11 @@ export function SessionFace({ s, list, size }: { s: Session; list: Session[]; si
  *  pressed, it goes there. A session's name is the sidebar's now; one gone, or a place at a machine
  *  not known, is its words faint. */
 export function NamedLink({ m }: { m: Mention }) {
-  const list = useList();
+  const { s, list } = useNamedRow(m.kind === "session" ? m.id : undefined);
   const ms = useMachines();
-  const s = m.kind === "session" ? list?.find((x) => x.id.startsWith(m.id)) : undefined;
   const at = m.kind === "place" ? placeOf(m, ms) : undefined;
   const name = m.kind === "place" ? m.name : (s && (titleOf(s) || tilde(s.cwd))) || m.title || m.id;
-  const tip = m.kind === "place" ? `${m.machine ?? t("new.local")} · ${m.path}` : s ? `${agentName(s.agent)} · ${shortId(s.id, (list ?? []).map((x) => x.id))}` : t("composer.goneSession");
+  const tip = m.kind === "place" ? `${m.machine ?? t("new.local")} · ${m.path}` : s ? `${agentName(s.agent)} · ${isFar(s.id) ? s.id : shortId(s.id, (list ?? []).map((x) => x.id))}` : t("composer.goneSession");
   const button = {
     className: "inline-flex max-w-full items-baseline gap-1 rounded-sm align-baseline text-ink underline decoration-ink-4 underline-offset-2 enabled:hover:decoration-ink-2 disabled:text-ink-3 disabled:no-underline",
     children: (
@@ -230,8 +241,7 @@ function PlaceCard({ m }: { m: Extract<Mention, { kind: "place" }> }) {
 
 function SessionCard({ m }: { m: Extract<Mention, { kind: "session" }> }) {
   const px = usePx("chat");
-  const list = useList();
-  const s = list?.find((x) => x.id.startsWith(m.id));
+  const { s, list } = useNamedRow(m.id);
   const agent: Agent | undefined = s?.agent ?? AGENTS.find((a) => a === m.agent || agentName(a) === m.agent);
   const title = (s && (titleOf(s) || tilde(s.cwd))) || m.title;
   return (

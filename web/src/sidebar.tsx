@@ -46,7 +46,7 @@ import { FolderMark, GroupKey } from "./groupcard";
 import { getCarried, setCarried, useCarried, useLink, useList, useListed } from "./store";
 import { channelLamp, isMulti, worksFor } from "./chat/channel/lib";
 import { useVoiceItem, VoiceDock, VoiceMark } from "./voice/dock";
-import { ANY, dropMark, dropTarget, endDrag, listDrop, pinFolder, placeFolder, placeGroup as placeGroupKey, placeSession, startDrag, touchDrag, useDragged, useOver, type Dragged, type Edge, type Over } from "./reorder";
+import { ANY, AWAY, dropMark, dropTarget, endDrag, listDrop, pinFolder, placeFolder, placeGroup as placeGroupKey, placeSession, startDrag, touchDrag, useDragged, useOver, type Dragged, type Edge, type Over } from "./reorder";
 import { usePx } from "./chat/size";
 import { badgeSize, isFar, nodeIn, nodeOf, type NodeInfo } from "./node";
 import { useNodeRows } from "./noderows";
@@ -1474,8 +1474,9 @@ export const SessionRow = memo(function SessionRow({ s, where, depth, flip, sele
   const menuEver = useEver(menuAt !== null);
   const [renaming, setRenaming] = useState(false);
   const rest = useRef<number | undefined>(undefined);
-  // Held and moved: dragged among those beside it, as with a mouse (reorder.ts touchDrag).
-  const lp = useLongPress((p) => setMenuAt({ x: p.x, y: p.y }), { onHeldMove: lane && place && !renaming ? (row, from, pid) => (setMenuAt(null), touchDrag({ kind: "s", id: s.id, lane }, row, from, pid)) : undefined });
+  // Held and moved: dragged among those beside it, as with a mouse (reorder.ts touchDrag); one out
+  // of its place (a search's, another Iridium's channel) only to a chat, to be named there.
+  const lp = useLongPress((p) => setMenuAt({ x: p.x, y: p.y }), { onHeldMove: !renaming ? (row, from, pid) => (setMenuAt(null), touchDrag({ kind: "s", id: s.id, lane: lane && place && !far ? lane : AWAY }, row, from, pid)) : undefined });
   // A session is no chat (kumo, 2026-12-06): pressed, its record in the window over the page
   // (上下文, recordopen.ts), fetched ahead as a channel's chat is.
   const record = !s.channel && !s.subagent;

@@ -27,6 +27,9 @@ export type Over = { at: string; line: string; edge: Edge };
 export type Also = { kind: Dragged["kind"]; lane: string; drop: (d: Dragged) => void; line: string; edge?: Edge };
 /** An Also's lane: what is dragged from any lane. */
 export const ANY = "*";
+/** The lane of a row dragged only to a chat, to be named there (a search's row, another Iridium's
+ *  channel): no row takes it, not one taking any lane's (a favourite's). */
+export const AWAY = "→";
 
 let dragged: Dragged | null = null;
 let over: Over | null = null;
@@ -92,8 +95,8 @@ export function dropTarget(kind: Dragged["kind"], id: string, lane: string, drop
   const t: Target = {
     pick: () => {
       const d = dragged;
-      if (d?.kind === kind && (d.lane === lane || anyLane) && d.id !== id) return "own";
-      if (also && d?.kind === also.kind && (d.lane === also.lane || also.lane === ANY)) return "also";
+      if (d?.kind === kind && (d.lane === lane || (anyLane && d.lane !== AWAY)) && d.id !== id) return "own";
+      if (also && d?.kind === also.kind && (d.lane === also.lane || (also.lane === ANY && d.lane !== AWAY))) return "also";
       return null;
     },
     aim: (how, r, y) => (how === "also" ? { at, line: also!.line, edge: also!.edge ?? "top" } : { at, line: at, edge: y < r.top + r.height / 2 ? "top" : "bottom" }),
@@ -220,8 +223,8 @@ export function touchDrag(d: Dragged, row: HTMLElement, from: { x: number; y: nu
     const how = e.type === "pointerup" ? t?.pick() : null;
     endDrag();
     if (o && t && how) t.land(how, d, o.edge);
-    // A session let go elsewhere (onto the chat, kumo, 2026-12-01): told to what is under the
-    // finger, as a mouse's drop of it is (SESSION_DRAG), named in that chat's composer.
+    // A session or a channel let go elsewhere (onto the chat, kumo, 2026-12-01): told to what is
+    // under the finger, as a mouse's drop of it is (SESSION_DRAG), named in that chat's composer.
     else if (d.kind === "s" && e.type === "pointerup") document.elementFromPoint(x, y)?.dispatchEvent(new CustomEvent(SESSION_DROP, { bubbles: true, cancelable: true, detail: d.id }));
   };
   addEventListener("pointermove", move);

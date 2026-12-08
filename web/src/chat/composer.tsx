@@ -28,6 +28,7 @@ import { errText, toast } from "../toast";
 import { stopTurn } from "./live";
 import { useList } from "../store";
 import { foldersQ, useHome, useMachines, useManages, useWorkspaces } from "../data";
+import { nodeRowOf } from "../noderows";
 import { ago, agentName, cn, fine, IconKey, keep, kept, OwnPopup, SHELL, SHELL_LINE, tilde, Tip, titleOf, useMinute } from "../ui";
 import { MentionMarks, mentionOf, PlaceIcon, SessionFace } from "./mention";
 import { atWord } from "./refs";
@@ -349,10 +350,11 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer({ s,
     if (next !== v) type(next);
     caretAt(next, next.length);
   };
-  /** How words name session id: its link; none for this one or one not listed. */
+  /** How words name session or channel id: its link; none for this one or one not listed (here,
+   *  or another Iridium's channel as its node shares it). */
   const sessionWords = (id: string) => {
-    const to = id !== s.id ? sessions?.find((x) => x.id === id) : undefined;
-    return to && sessions ? mentionOf(to, sessions) : "";
+    const to = id !== s.id ? (sessions?.find((x) => x.id === id) ?? nodeRowOf(id)) : undefined;
+    return to ? mentionOf(to, sessions ?? []) : "";
   };
   useImperativeHandle(ref, () => ({
     focus: () => box.current?.focus(),
