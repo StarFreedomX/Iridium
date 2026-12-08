@@ -91,3 +91,16 @@ func (s *Service) Put(session string, ev Event) {
 	ev.SN = 0
 	s.out.add(entry{at: time.Now(), session: session, ev: ev})
 }
+
+// PutLive is Put for the connections that take messages live (Identify.Live) alone: a message of
+// that Iridium's as it is written (docs/link.md "边写边显示"); passing as Live's.
+func (s *Service) PutLive(session string, ev Event, passing bool) {
+	ev.SN = 0
+	s.out.add(entry{at: time.Now(), session: session, ev: ev, to: toLive, passing: passing})
+}
+
+// PutWhole is Put for the connections that take messages whole alone: such a message once it is.
+func (s *Service) PutWhole(session string, ev Event) {
+	ev.SN = 0
+	s.out.add(entry{at: time.Now(), session: session, ev: ev, to: toWhole})
+}

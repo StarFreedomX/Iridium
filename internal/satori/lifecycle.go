@@ -140,6 +140,62 @@ func (s *Service) Sessions(l []api.Session) {
 	s.ch.seen, s.ch.ready = now, true
 }
 
+// ---- guilds ----
+
+// guilds are the folder groups as last told (Guilds): each by its id, with its place among them.
+type guilds struct {
+	mu    sync.Mutex
+	seen  map[int64]guildSeen
+	ready bool
+}
+
+type guildSeen struct {
+	w   api.Workspace
+	pos int
+}
+
+// Guilds takes the folder groups as they are now (the hub's "guilds"): one that came, changed
+// (its name, folder, place among them) or went since the last goes out as guild-added,
+// guild-updated, guild-removed, the guild as guild.get gives it, to those who may see that group
+// (SeesGuild). The first only sets where it starts.
+func (s *Service) Guilds(g api.Guilds) {
+	s.gs.mu.Lock()
+	defer s.gs.mu.Unlock()
+	now := make(map[int64]guildSeen, len(g.Guilds))
+	for i, w := range g.Guilds {
+		now[w.ID] = guildSeen{w: w, pos: i}
+	}
+	if s.gs.ready {
+		tell := func(typ string, w api.Workspace) {
+			s.add(api.Session{}, entry{at: time.Now(), ev: Event{Type: typ, Timestamp: time.Now().UnixMilli(),
+				Guild: &Guild{ID: strconv.FormatInt(w.ID, 10), Name: w.Name, Data: &w}}})
+		}
+		for _, w := range g.Guilds {
+			was, had := s.gs.seen[w.ID]
+			switch n := now[w.ID]; {
+			case !had:
+				tell("guild-added", w)
+			case was.w != n.w || was.pos != n.pos:
+				tell("guild-updated", w)
+			}
+		}
+		for id, was := range s.gs.seen {
+			if _, ok := now[id]; !ok {
+				tell("guild-removed", was.w)
+			}
+		}
+	}
+	s.gs.seen, s.gs.ready = now, true
+}
+
+// guildEvent is the group event e tells of (Guilds), if it is one.
+func guildEvent(e entry) (api.Workspace, bool) {
+	if !strings.HasPrefix(e.ev.Type, "guild-") || strings.HasPrefix(e.ev.Type, "guild-member-") || e.ev.Guild == nil || e.ev.Guild.Data == nil {
+		return api.Workspace{}, false
+	}
+	return *e.ev.Guild.Data, true
+}
+
 // ---- a message sent ----
 
 // Input is what someone wrote to channel ch (its input id, its text): said in the channel, under

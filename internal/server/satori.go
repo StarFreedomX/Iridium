@@ -265,22 +265,31 @@ func (k satoriKeeper) Kept(since time.Time) ([][]byte, error) {
 
 func (k satoriKeeper) Drop(before time.Time) error { return k.st.PruneOutbox(time.Since(before)) }
 
-// watchList gives Satori the session list as it changes, for its channel events, till ctx ends.
+// watchList gives Satori the session list and the folder groups as they change, for its channel
+// and guild events, till ctx ends.
 func (s *Server) watchList(ctx context.Context) {
-	sub := s.hub.Subscribe([]string{"list"})
+	sub := s.hub.Subscribe([]string{"list", "guilds"})
 	defer sub.Close()
 	_ = sub.Run(ctx, func(event string, data []byte) error {
 		var st struct {
 			Key   string          `json:"key"`
 			Value json.RawMessage `json:"value"`
 		}
-		if event != "state" || json.Unmarshal(data, &st) != nil || st.Key != "list" {
+		if event != "state" || json.Unmarshal(data, &st) != nil {
 			return nil
 		}
-		var l []api.Session
-		if json.Unmarshal(st.Value, &l) == nil {
-			s.sat.Sessions(l)
-			s.facesOnList(l)
+		switch st.Key {
+		case "list":
+			var l []api.Session
+			if json.Unmarshal(st.Value, &l) == nil {
+				s.sat.Sessions(l)
+				s.facesOnList(l)
+			}
+		case "guilds":
+			var g api.Guilds
+			if json.Unmarshal(st.Value, &g) == nil {
+				s.sat.Guilds(g)
+			}
 		}
 		return nil
 	}, func() error { return nil }, func() {})

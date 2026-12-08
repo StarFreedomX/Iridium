@@ -915,8 +915,14 @@ func (r *remotes) node(s *Server, app string) *remoteNode {
 // remoteEvent takes event ev of Iridium app (its link's event stream, link.Client.OnEvent): its
 // ids made this one's, kept in this one's outbox for the connections that see it (Sees: those
 // who read what is shared), the channel's row and words brought up to date, unread and marks
-// told.
+// told. Its link takes messages live (docs/link.md "边写边显示"): an agent's message as it is
+// written goes to the connections here that take them so, and once it is whole (or as it comes
+// whole, from an Iridium before that) it is counted, once, and told whole to the others.
 func (s *Server) remoteEvent(app string, ev satori.Event) {
+	if s.sat != nil && ev.Channel == nil && ev.Guild != nil && strings.HasPrefix(ev.Type, "guild-") {
+		s.remoteGuildEvent(app, ev)
+		return
+	}
 	if s.sat == nil || ev.Channel == nil || ev.Channel.ID == "" {
 		return
 	}
@@ -933,11 +939,14 @@ func (s *Server) remoteEvent(app string, ev satori.Event) {
 		return
 	}
 	ch := here.Channel.ID
+	m := here.Message
+	kind, writing, live := remoteKind(&here)
+	// Words, whole: a person's, an agent's (said, as it is told: progress, its turn's last reply).
+	said := m != nil && here.Type != "message-deleted" && !writing && slices.Contains([]string{channel.KindUser, channel.KindSaid, "progress", "reply"}, kind)
 	words := false
 	var seq int64
-	m := here.Message
 	s.remotes.update(s, app, func(n *remoteNode) {
-		if here.Type != "message-created" || m == nil || here.XData == nil || (here.XData.Kind != channel.KindUser && here.XData.Kind != channel.KindSaid) {
+		if !said {
 			return
 		}
 		var err error
@@ -948,25 +957,33 @@ func (s *Server) remoteEvent(app string, ev satori.Event) {
 			n.Said = map[string][]remoteWords{}
 		}
 		l := n.Said[ch]
-		if slices.ContainsFunc(l, func(w remoteWords) bool { return w.Seq == seq }) {
-			return // told again (live, whole)
+		// Told again (each change of it, live; whole after live): counted once, its row's words
+		// those it has now where it is the newest.
+		seen := slices.ContainsFunc(l, func(w remoteWords) bool { return w.Seq == seq })
+		if !seen {
+			if len(l) >= maxRemoteSaid && seq < slices.MinFunc(l, func(a, b remoteWords) int { return cmp.Compare(a.Seq, b.Seq) }).Seq {
+				return // older than all kept: long counted
+			}
+			author := ""
+			if m.User != nil {
+				author = m.User.ID
+			}
+			l = append(l, remoteWords{Seq: seq, Author: author})
+			n.Said[ch] = l[max(0, len(l)-maxRemoteSaid):]
+			words = true
 		}
-		author := ""
-		if m.User != nil {
-			author = m.User.ID
+		if slices.ContainsFunc(l, func(w remoteWords) bool { return w.Seq > seq }) {
+			return
 		}
-		l = append(l, remoteWords{Seq: seq, Author: author})
-		n.Said[ch] = l[max(0, len(l)-maxRemoteSaid):]
-		words = true
 		// Its row: the last words, when.
 		for i, c := range n.Channels {
 			if c.ID == ch && c.Data != nil {
 				d := *c.Data
-				d.Last = &api.LastSaid{Role: "user", Text: satori.Plain(satori.Parse(m.Content), nil), At: m.CreatedAt, Nick: author}
-				if m.User != nil && m.User.Name != "" {
-					d.Last.Nick = m.User.Name
+				d.Last = &api.LastSaid{Role: "user", Text: satori.Plain(satori.Parse(m.Content), nil), At: m.CreatedAt}
+				if m.User != nil {
+					d.Last.Nick = cmp.Or(m.User.Name, m.User.ID)
 				}
-				if here.XData.Kind == channel.KindSaid {
+				if kind != channel.KindUser {
 					d.Last.Role = "assistant"
 				}
 				d.UpdatedAt = max(d.UpdatedAt, m.CreatedAt)
@@ -974,14 +991,91 @@ func (s *Server) remoteEvent(app string, ev satori.Event) {
 			}
 		}
 	})
-	s.sat.Put(ch, here)
+	if live {
+		s.sat.PutLive(ch, here, here.Type == "message-updated")
+		if words {
+			s.sat.PutWhole(ch, wholeOf(here))
+		}
+	} else {
+		s.sat.Put(ch, here)
+	}
 	if words {
 		s.remoteAts(ch, seq, m)
 		s.unreadSoon()
-		if here.XData.Kind == channel.KindUser {
+		if kind == channel.KindUser {
 			go s.remoteWake(app, here.Channel, seq, m)
 		}
 	}
+}
+
+// remoteGuildEvent takes guild-added, guild-updated or guild-removed of Iridium app (a group it
+// shares here, made, renamed, moved, gone: satori.Service.Guilds): its ids made this one's, what is
+// known of its groups brought up to date, kept in the outbox for those who read what it shares.
+func (s *Server) remoteGuildEvent(app string, ev satori.Event) {
+	self := ""
+	if id, ok := s.linkc.Of(app); ok {
+		self = s.linkc.Self(id)
+	}
+	raw, err := json.Marshal(ev)
+	if err != nil {
+		return
+	}
+	var here satori.Event
+	if json.Unmarshal(s.fromNode(nodeIDs{app: app, self: self}, "event", raw), &here) != nil || here.Guild == nil || here.Guild.Data == nil {
+		return
+	}
+	g := *here.Guild
+	s.remotes.update(s, app, func(n *remoteNode) {
+		i := slices.IndexFunc(n.Guilds, func(x satori.Guild) bool { return x.ID == g.ID })
+		switch {
+		case here.Type == "guild-removed":
+			if i >= 0 {
+				n.Guilds = slices.Delete(n.Guilds, i, i+1)
+			}
+		case i >= 0:
+			n.Guilds[i] = g
+		default:
+			n.Guilds = append(n.Guilds, g)
+		}
+	})
+	s.sat.Put(g.ID, here)
+}
+
+// remoteKind is the kind of the message event ev tells of (its _data.kind; the event's where it
+// has none), whether it is being written, and whether ev is one an Iridium tells the connections
+// that take messages live alone (internal/satori live.go): of an agent's turn (its work, its
+// words, an ask) or one being written; a message of that turn taken away (one of no words).
+func remoteKind(ev *satori.Event) (kind string, writing, live bool) {
+	if ev.Message == nil || !strings.HasPrefix(ev.Type, "message-") {
+		return "", false, false
+	}
+	d, _ := ev.Message.Data.(map[string]any)
+	own, _ := d["kind"].(string)
+	writing, _ = d["writing"].(bool)
+	kind = own
+	if kind == "" && ev.XData != nil {
+		kind = ev.XData.Kind
+	}
+	switch {
+	case ev.Type == "message-deleted":
+		live = own == channel.KindWork
+	default:
+		live = writing || slices.Contains([]string{channel.KindWork, channel.KindSaid, "progress", "reply", channel.KindAsk}, own)
+	}
+	return kind, writing, live
+}
+
+// workElem is a message's work as it carries it live (satori live.go workElement).
+var workElem = regexp.MustCompile(`<` + satori.Adapter + `:work\b[^>]*/>`)
+
+// wholeOf is live event ev of a message now whole as the connections that take messages whole
+// are told it: made, its work left out.
+func wholeOf(ev satori.Event) satori.Event {
+	m := *ev.Message
+	m.Content = workElem.ReplaceAllString(m.Content, "")
+	m.UpdatedAt = 0
+	ev.Type, ev.Message = "message-created", &m
+	return ev
 }
 
 // remoteWake wakes each agent here that message m, number seq of channel ch of Iridium app (its

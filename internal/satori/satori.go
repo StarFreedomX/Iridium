@@ -228,6 +228,7 @@ type Service struct {
 	out   *outbox
 
 	ch  channels
+	gs  guilds
 	log *channel.Service // what was said in the channels (Channels)
 
 	mu    sync.Mutex
