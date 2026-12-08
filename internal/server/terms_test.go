@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"net/http/httptest"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -447,6 +448,15 @@ func TestTerminalAtAComputer(t *testing.T) {
 	l.want(200, "socket", "POST", "/v1/internal/terms/run", api.TermRun{Computer: "old", Line: `echo plain; exit 4`}, &sc)
 	if sc.Running || sc.Term != "" || sc.Text != "plain" || sc.Exit == nil || *sc.Exit != 4 {
 		t.Fatalf("at an older executor: %+v", sc)
+	}
+	// Where no terminal opens here (Windows) the same way: one way to its end, here and there.
+	for _, at := range []string{"", "old"} {
+		w := httptest.NewRecorder()
+		l.s.runPlain(w, httptest.NewRequest("POST", "/v1/internal/terms/run", nil), at, api.TermRun{Line: `echo plain; exit 4`})
+		sc = api.TermScreen{}
+		if err := json.Unmarshal(w.Body.Bytes(), &sc); err != nil || w.Code != 200 || sc.Text != "plain" || sc.Exit == nil || *sc.Exit != 4 {
+			t.Fatalf("run to its end at %q: %d %s", at, w.Code, w.Body)
+		}
 	}
 	var raw string
 	if st := l.do("socket", "POST", "/v1/internal/terms/run", api.TermRun{Computer: "closed", Line: "id"}, &raw); st != 403 || !strings.Contains(raw, "no_shell") {

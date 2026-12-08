@@ -481,6 +481,25 @@ func (m *Machine) Hello() (*wire.Hello, bool) {
 	return m.hello, m.conn != nil
 }
 
+// Await is Hello, waiting up to wait (or till ctx ends) for the machine to connect if it is not.
+func (m *Machine) Await(ctx context.Context, wait time.Duration) (*wire.Hello, bool) {
+	t := time.NewTimer(wait)
+	defer t.Stop()
+	for {
+		change := m.changed()
+		if hi, ok := m.Hello(); ok {
+			return hi, true
+		}
+		select {
+		case <-change:
+		case <-t.C:
+			return m.Hello()
+		case <-ctx.Done():
+			return m.Hello()
+		}
+	}
+}
+
 // Caps are the optional parts of the protocol the executor said it speaks; nil while it is not
 // connected.
 func (m *Machine) Caps() []string {
