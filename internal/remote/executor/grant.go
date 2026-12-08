@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/kumoSleeping/iridium/internal/pathsafe"
 	"github.com/kumoSleeping/iridium/internal/remote/wire"
 )
 
@@ -267,19 +268,15 @@ func (e *Executor) ask(ctx context.Context, q string) bool {
 
 // covered: path is under one of roots (as given and with their links resolved).
 func covered(roots []string, path string) bool {
-	in := func(root, p string) bool {
-		rel, err := filepath.Rel(root, p)
-		return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
-	}
 	real := path
 	if r, err := filepath.EvalSymlinks(path); err == nil {
 		real = r
 	}
 	for _, r := range roots {
-		if in(r, path) {
+		if pathsafe.Within(path, r) {
 			return true
 		}
-		if rr, err := filepath.EvalSymlinks(r); err == nil && in(rr, real) {
+		if rr, err := filepath.EvalSymlinks(r); err == nil && pathsafe.Within(real, rr) {
 			return true
 		}
 	}

@@ -9,11 +9,14 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 
 	"github.com/kumoSleeping/iridium/internal/agents"
+	"github.com/kumoSleeping/iridium/internal/place"
 )
 
 var (
@@ -247,10 +250,58 @@ func (g *Guard) denied(p string) bool {
 	return false
 }
 
-// Within: p is dir or inside it. Both clean and absolute.
+// Within: p is dir or inside it, both as this computer or another writes them, cleaned first. The
+// one test of it (here, at an executor, a group's folder, a guest's). A Windows path (any path
+// on Windows; elsewhere one with a drive, C:\ or C:/, or a share, \\server\share) takes either
+// separator and its names in any case, as filepath.Rel there; any other, / alone and its case. A
+// path of one form is never in one of the other, nor a rooted one in a relative one.
 func Within(p, dir string) bool {
-	if dir == "/" {
-		return true
+	if p == "" || dir == "" {
+		return false
 	}
-	return p == dir || strings.HasPrefix(p, dir+string(filepath.Separator))
+	pv, pn, pw := names(p)
+	dv, dn, dw := names(dir)
+	if pw != dw || len(pn) < len(dn) || !same(pw, pv, dv) {
+		return false
+	}
+	for i, d := range dn {
+		if !same(pw, pn[i], d) {
+			return false
+		}
+	}
+	return len(pn) == len(dn) || pn[len(dn)] != ".." // a relative one's .. leads out
+}
+
+// names is p's volume ("/" rooted, "C:/" a drive's, "//server/share/" a share's, "" relative, "C:"
+// a drive's relative), its names cleaned, and whether it is a Windows path.
+func names(p string) (vol string, ns []string, win bool) {
+	win = runtime.GOOS == "windows" || place.IsDrive(p) || strings.HasPrefix(p, `\\`)
+	if win {
+		p = strings.ReplaceAll(p, `\`, "/")
+		switch {
+		case len(p) >= 2 && p[1] == ':':
+			vol, p = p[:2], p[2:]
+		case strings.HasPrefix(p, "//"):
+			server, rest, _ := strings.Cut(p[2:], "/")
+			share, rest, _ := strings.Cut(rest, "/")
+			vol, p = "//"+server+"/"+share, "/"+rest
+		}
+	}
+	if strings.HasPrefix(p, "/") {
+		vol += "/"
+	}
+	for _, n := range strings.Split(path.Clean(p), "/") {
+		if n != "" && n != "." {
+			ns = append(ns, n)
+		}
+	}
+	return vol, ns, win
+}
+
+// same: names a and b are one, in any case on Windows.
+func same(win bool, a, b string) bool {
+	if win {
+		return strings.EqualFold(a, b)
+	}
+	return a == b
 }

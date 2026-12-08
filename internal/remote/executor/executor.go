@@ -941,10 +941,7 @@ func (e *Executor) checkAllowed(path string, more []string) (string, error) {
 		rest = filepath.Join(filepath.Base(dir), rest)
 		dir = parent
 	}
-	under := func(root string) bool {
-		rel, err := filepath.Rel(root, real)
-		return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
-	}
+	under := func(root string) bool { return pathsafe.Within(real, root) }
 	for _, d := range e.denied() {
 		if under(d) {
 			return "", &fileDenial{

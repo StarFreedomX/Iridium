@@ -9,6 +9,7 @@ import (
 
 	"github.com/kumoSleeping/iridium/internal/agents"
 	"github.com/kumoSleeping/iridium/internal/api"
+	"github.com/kumoSleeping/iridium/internal/pathsafe"
 )
 
 // ErrOutside: a path the folder picker may not show.
@@ -68,7 +69,7 @@ func (f Folders) allowed(path string) bool {
 		if real, err := filepath.EvalSymlinks(d); err == nil {
 			d = real
 		}
-		if within(path, d) {
+		if pathsafe.Within(path, d) {
 			return false
 		}
 	}
@@ -76,7 +77,7 @@ func (f Folders) allowed(path string) bool {
 		if real, err := filepath.EvalSymlinks(r); err == nil {
 			r = real
 		}
-		if within(path, r) {
+		if pathsafe.Within(path, r) {
 			return true
 		}
 	}

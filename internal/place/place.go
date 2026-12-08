@@ -10,6 +10,8 @@ package place
 import (
 	"errors"
 	"fmt"
+	"path"
+	"path/filepath"
 	"strings"
 )
 
@@ -42,7 +44,7 @@ func Split(s string) (name, path string, ok bool) {
 		return "", s, false
 	}
 	name = s[:i]
-	if isDrive(s) {
+	if IsDrive(s) {
 		return "", s, false
 	}
 	if strings.ContainsAny(name, `/\`) || strings.HasPrefix(name, "~") {
@@ -94,19 +96,38 @@ func Format(p Place, nameOf func(id string) string) string {
 	return name + ":" + p.Path
 }
 
-// Key is p as stored (a group's path, a layout's key): "<app ID>:<path with />", the host's its
-// path alone.
+// Key is p as stored (a group's path, a layout's key, the folder its sessions are grouped by),
+// cleaned: the host's its path alone, as this computer writes it; an app's "<app ID>:<path with
+// />" (a drive's root C:/, \\server\share as //server/share). The one way a folder is keyed.
 func Key(p Place) string {
-	if p.App == "" {
-		return p.Path
+	switch {
+	case p.Path == "" && p.App == "":
+		return ""
+	case p.Path == "":
+		return p.App + ":"
+	case p.App == "":
+		return filepath.Clean(p.Path)
 	}
-	return p.App + ":" + strings.ReplaceAll(p.Path, `\`, "/")
+	return p.App + ":" + slashClean(p.Path)
+}
+
+// slashClean is path (another computer's) with / alone, cleaned as there: a drive's root and a
+// share's // are kept.
+func slashClean(s string) string {
+	s = strings.ReplaceAll(s, `\`, "/")
+	switch {
+	case IsDrive(s):
+		return s[:2] + path.Clean("/"+s[2:])
+	case strings.HasPrefix(s, "//"):
+		return "/" + path.Clean(s)
+	}
+	return path.Clean(s)
 }
 
 // FromKey is the place stored as k (Key's form). A Windows path here (C:/x, C:\x) is a path: a
 // drive's letter is no app's ID.
 func FromKey(k string) Place {
-	if strings.HasPrefix(k, "/") || strings.HasPrefix(k, "~") || isDrive(k) {
+	if strings.HasPrefix(k, "/") || strings.HasPrefix(k, "~") || IsDrive(k) {
 		return Place{Path: k}
 	}
 	if id, path, ok := strings.Cut(k, ":"); ok && id != "" {
@@ -115,8 +136,8 @@ func FromKey(k string) Place {
 	return Place{Path: k}
 }
 
-// isDrive: s begins with a Windows drive: a single ASCII letter, a colon, then a slash, a
+// IsDrive: s begins with a Windows drive: a single ASCII letter, a colon, then a slash, a
 // backslash or nothing (C:\x, c:/x, C:); "m:C:/x" is a place at m.
-func isDrive(s string) bool {
+func IsDrive(s string) bool {
 	return len(s) >= 2 && s[1] == ':' && (s[0]|0x20 >= 'a' && s[0]|0x20 <= 'z') && (len(s) == 2 || s[2] == '/' || s[2] == '\\')
 }

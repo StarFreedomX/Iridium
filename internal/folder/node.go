@@ -78,10 +78,8 @@ func (n *node) in(path string) error {
 	if len(n.scope) == 0 {
 		return nil
 	}
-	p := strings.ReplaceAll(path, `\`, "/")
 	for _, s := range n.scope {
-		s = strings.TrimRight(strings.ReplaceAll(s, `\`, "/"), "/")
-		if p == s || strings.HasPrefix(p, s+"/") {
+		if pathsafe.Within(path, s) {
 			return nil
 		}
 	}
