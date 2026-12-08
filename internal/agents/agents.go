@@ -67,6 +67,12 @@ type Info struct {
 	// SessionEnv are the variables it sets in the processes it starts, naming its session
 	// (SessionVars).
 	SessionEnv []string
+	// Proc: how a process of it here is known, and the sessions it runs (discovery).
+	Proc Proc
+	// Visualizations is where it keeps its sessions' visualizations, its home found in env
+	// (Codex's <home>/visualizations/<date>/<its thread>/<name>.html, named in a reply by a
+	// marker: files.VisualizationText); nil: it makes none.
+	Visualizations func(env []string) string
 }
 
 var all = []Info{
@@ -86,6 +92,7 @@ var all = []Info{
 		Find:    func(w Where) (string, error) { return transcript.Find(w.ClaudeHome, w.ID) },
 		Format:  transcript.Claude,
 		HomeDir: ".claude", HomeVars: []string{"CLAUDE_CONFIG_DIR"}, SessionEnv: []string{"CLAUDE_CODE_SESSION_ID"},
+		Proc: Proc{Programs: []string{"claude"}, ExeIn: "/claude/versions/", Flags: []string{"--resume", "-r", "--session-id"}},
 	},
 	{
 		Agent: api.AgentCodex, Name: "Codex",
@@ -105,6 +112,8 @@ var all = []Info{
 		},
 		Format:  transcript.Codex,
 		HomeDir: ".codex", HomeVars: []string{"CODEX_HOME"}, SessionEnv: []string{"CODEX_THREAD_ID", "CODEX_SESSION_ID"},
+		Proc:           Proc{Programs: []string{"codex"}, Open: codexOpen, After: "resume"},
+		Visualizations: func(env []string) string { return filepath.Join(transcript.CodexHome(env), "visualizations") },
 	},
 	{
 		Agent: api.AgentPi, Name: "pi",
@@ -118,6 +127,7 @@ var all = []Info{
 		Find:    func(w Where) (string, error) { return transcript.FindPi(transcript.PiSessions(w.Env, w.Cwd), w.ID) },
 		Format:  transcript.Pi,
 		HomeDir: ".pi", HomeVars: []string{"PI_CODING_AGENT_DIR", "PI_CODING_AGENT_SESSION_DIR"}, SessionEnv: []string{"PI_SESSION_ID"},
+		Proc: Proc{Programs: []string{"pi"}, Open: piOpen, Flags: []string{"--session-id", "--session"}, Newest: true},
 	},
 	{
 		// dsh --profile sdk (0.2.2-rc.1): mode at once (/permission, /plan); model, effort and
@@ -134,6 +144,7 @@ var all = []Info{
 		Find:    func(w Where) (string, error) { return transcript.FindDsh(transcript.DshHome(w.Env), w.ID) },
 		Format:  transcript.Dsh,
 		HomeDir: ".dsh", HomeVars: []string{"DSH_HOME"}, SessionEnv: []string{"DSH_IRIDIUM_SESSION", "DSH_SESSION_ID"},
+		Proc: Proc{Programs: []string{"dsh"}, Open: dshOpen, Flags: []string{"--session", "--resume"}},
 	},
 	{
 		// agy acp (1.5.9): the Agent Client Protocol; model, level and mode at once
@@ -158,6 +169,7 @@ var all = []Info{
 		},
 		Format:  transcript.Own,
 		HomeDir: ".gemini", SessionEnv: []string{"ANTIGRAVITY_CONVERSATION_ID"},
+		Proc: Proc{Programs: []string{"agy"}, Open: agyOpen, Flags: []string{"--conversation"}},
 	},
 }
 

@@ -70,6 +70,54 @@ func TestStartKeys(t *testing.T) {
 	far.Close()
 }
 
+// desktop.config is taken once, here: its switch reaches discovery (SetSync) in the order told,
+// from this computer's executor alone; a config without it leaves it as it is.
+func TestDesktopConfigSync(t *testing.T) {
+	hub := &remote.Hub{}
+	got := make(chan bool, 8)
+	ch := New(Options{Remote: hub, Logf: t.Logf, SetSync: func(on bool) { got <- on }})
+	defer ch.Close()
+	none := func(string, json.RawMessage) (any, error) {
+		return nil, &wire.Error{Code: wire.CodeUnsupported, Message: "no"}
+	}
+	local := dialFakeInproc(t, hub, true, remote.LocalExecID, none)
+	far := dialFakeInproc(t, hub, false, "far", none)
+	defer far.Close()
+	ctx := context.Background()
+	on, off := true, false
+	for _, c := range []struct {
+		conn *wire.Conn
+		cfg  DesktopConfigEvent
+	}{
+		{far, DesktopConfigEvent{SyncNewSessions: &on}},
+		{local, DesktopConfigEvent{SyncNewSessions: &on}},
+		{local, DesktopConfigEvent{DesktopPath: "/x"}},
+		{local, DesktopConfigEvent{SyncNewSessions: &off}},
+		{local, DesktopConfigEvent{SyncNewSessions: &on}},
+	} {
+		if err := c.conn.Notify(ctx, eventDesktopConfig, c.cfg); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var seen []bool
+	for len(seen) < 3 {
+		select {
+		case v := <-got:
+			seen = append(seen, v)
+		case <-time.After(2 * time.Second):
+			t.Fatalf("SetSync calls %v, want [true false true]", seen)
+		}
+	}
+	if seen[0] != true || seen[1] != false || seen[2] != true {
+		t.Fatalf("SetSync calls %v, want [true false true]", seen)
+	}
+	select {
+	case v := <-got:
+		t.Fatalf("one SetSync more (%v): another computer's config taken", v)
+	case <-time.After(50 * time.Millisecond):
+	}
+}
+
 func TestDefaultPresetFromCache(t *testing.T) {
 	ch := New(Options{})
 	defer ch.Close()

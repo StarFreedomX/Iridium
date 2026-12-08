@@ -160,10 +160,6 @@ type Index struct {
 	scanLocks map[string]*sync.Mutex // by machine
 	fetchMu   sync.Mutex
 	fetched   map[string]time.Time // by session
-	// queue: what each machine's events asked for, done in their order (enqueue); working: by
-	// whom; remoteMu.
-	queue   map[string][]func()
-	working map[string]bool
 	// open: the sessions open in each machine's own dsh (DSH Desktop), as it last said; x.mu.
 	open map[string]map[string]bool
 	// busy: of those, the ones whose agent there runs now; x.mu.
@@ -227,7 +223,6 @@ func New(o Options) *Index {
 		files: map[string]*transcript.File{}, changed: map[string]bool{},
 		dshKeys: map[string]string{},
 		remotes: map[string]*dshAt{}, scanLocks: map[string]*sync.Mutex{}, fetched: map[string]time.Time{},
-		queue: map[string][]func(){}, working: map[string]bool{},
 		open: map[string]map[string]bool{}, busy: map[string]map[string]bool{}, filed: map[string]map[string]bool{},
 	}
 }

@@ -18,63 +18,13 @@ import (
 	"github.com/kumoSleeping/iridium/internal/transcript"
 )
 
-// dsh's sessions at other machines (docs/exec.md "远端 DSH"). Nothing there is looked for: the
-// dsh plugin in DSH Desktop tells of its sessions as they change (ToldSessions: the ones followed,
-// and with its "sync new sessions" on the ones active since), of its workspaces (ToldWorkspaces)
-// and of that switch (SetSync); one picked in a search is taken in (Adopt). A session told of is
-// looked at once there (one directory: its transcript's name and size), its transcript fetched
-// only when it is opened (Fetch). What is known is kept in the state directory, so a restart or a
-// machine away lists them still.
-
-// The executor's events discovery takes itself (SetRemote), and what they carry.
-const (
-	EventSessions   = "desktop.sessions.changed"
-	EventWorkspaces = "desktop.workspaces.changed"
-	EventConfig     = "desktop.config"
-)
-
-// DesktopSession is one session as its machine's dsh tells of it (unified schema with harness/dsh).
-type DesktopSession struct {
-	ID          string `json:"id"`
-	WorkspaceID string `json:"workspaceId,omitempty"`
-	Cwd         string `json:"cwd,omitempty"`
-	Title       string `json:"title,omitempty"`
-	Last        int64  `json:"last,omitempty"` // ms, its last message
-	UpdatedAt   int64  `json:"updatedAt,omitempty"`
-	Sub         bool   `json:"sub,omitempty"`
-	Parent      string `json:"parent,omitempty"`
-	Ended       bool   `json:"ended,omitempty"` // its last turn ended
-	// Open: loaded in DSH Desktop; Running: its agent at work.
-	Open     bool `json:"open,omitempty"`
-	Running  bool `json:"running,omitempty"`
-	Archived bool `json:"archived,omitempty"`
-}
-
-// DesktopSessions is EventSessions: the sessions that changed, and those deleted there. Full: it
-// names every session open there, so one it does not name is open no more.
-type DesktopSessions struct {
-	Full     bool             `json:"full,omitempty"`
-	Sessions []DesktopSession `json:"sessions"`
-	Gone     []string         `json:"gone,omitempty"`
-}
-
-// DesktopWorkspaces is EventWorkspaces: DSH Desktop's workspaces in its order, and the sessions
-// archived there.
-type DesktopWorkspaces struct {
-	Workspaces []struct {
-		ID        string   `json:"id"`
-		Title     string   `json:"title"`
-		Path      string   `json:"path"`
-		Sessions  []string `json:"sessions"`
-		UpdatedAt int64    `json:"updatedAt,omitempty"`
-	} `json:"workspaces"`
-	Archived []string `json:"archived,omitempty"`
-}
-
-// DesktopConfig is EventConfig, what of it is discovery's: the "sync new sessions" switch.
-type DesktopConfig struct {
-	Sync *bool `json:"syncNewSessions,omitempty"`
-}
+// dsh's sessions at other machines (docs/exec.md "远端 DSH"). Nothing there is looked for: one
+// picked in a search is taken in (Adopt), and what was known of them before is listed still. An
+// event from another computer is not taken (remote.Hub hands an agent's host's events from this
+// computer alone: dsh is driven here alone, kumo 2026-12-04). A session taken in is looked at once
+// there (one directory: its transcript's name and size), its transcript fetched only when it is
+// opened (Fetch). What is known is kept in the state directory, so a restart or a machine away
+// lists them still.
 
 // dshAt is what is known of dsh at one machine; kept as JSON (State/remote-dsh/<id>.json).
 type dshAt struct {
@@ -117,70 +67,10 @@ const (
 	remoteAway    = 5 * time.Second // how often machines gone away are noticed (nothing is asked of them)
 )
 
-// SetRemote gives the executors whose dsh sessions are listed, and takes their events of them;
-// before Start, and before they connect.
-func (x *Index) SetRemote(h *remote.Hub) {
-	x.hub = h
-	h.Handle(EventSessions, func(machine string, params json.RawMessage) {
-		var p DesktopSessions
-		if json.Unmarshal(params, &p) == nil && !x.here(machine) {
-			x.enqueue(machine, func() { x.ToldSessions(x.ctx, machine, p) })
-		}
-	})
-	h.Handle(EventWorkspaces, func(machine string, params json.RawMessage) {
-		var p DesktopWorkspaces
-		if json.Unmarshal(params, &p) == nil && !x.here(machine) {
-			x.enqueue(machine, func() { x.ToldWorkspaces(machine, p) })
-		}
-	})
-	h.Handle(EventConfig, func(machine string, params json.RawMessage) {
-		var p DesktopConfig
-		if json.Unmarshal(params, &p) != nil || p.Sync == nil {
-			return
-		}
-		if x.here(machine) {
-			machine = ""
-		}
-		x.enqueue(machine, func() { x.SetSync(machine, *p.Sync) })
-	})
-}
-
-// here: machine is an executor on this computer (DSH Desktop here): its sessions are this disk's.
-func (x *Index) here(machine string) bool {
-	return x.hub != nil && x.hub.Machine(machine).IsLocal()
-}
-
-// enqueue runs f after what machine's events before it asked for, off the connection's reader.
-func (x *Index) enqueue(machine string, f func()) {
-	x.remoteMu.Lock()
-	x.queue[machine] = append(x.queue[machine], f)
-	run := !x.working[machine] && x.ctx.Err() == nil
-	if run {
-		x.working[machine] = true
-		x.wg.Add(1)
-	}
-	x.remoteMu.Unlock()
-	if !run {
-		return
-	}
-	go func() {
-		defer x.wg.Done()
-		for {
-			x.remoteMu.Lock()
-			q := x.queue[machine]
-			if len(q) == 0 || x.ctx.Err() != nil {
-				delete(x.working, machine)
-				delete(x.queue, machine)
-				x.remoteMu.Unlock()
-				return
-			}
-			f := q[0]
-			x.queue[machine] = q[1:]
-			x.remoteMu.Unlock()
-			f()
-		}
-	}()
-}
+// SetRemote gives the executors whose dsh sessions are listed; before Start. Their events are
+// not taken here: DSH Desktop's are dsh's channel's (internal/harness/dsh), which hands this
+// computer's "sync new sessions" to SetSync and a session picked in a search to Adopt.
+func (x *Index) SetRemote(h *remote.Hub) { x.hub = h }
 
 func (x *Index) remoteDir() string { return filepath.Join(x.o.State, "remote-dsh") }
 
@@ -396,20 +286,9 @@ func (x *Index) at(machine string) *dshAt {
 	return d
 }
 
-// ToldSessions takes what machine's dsh said of its sessions: each is looked at there (its
-// transcript's name and size, at most every remoteFetchIn), listed, and shown if it may be
-// (remoteShown).
-func (x *Index) ToldSessions(ctx context.Context, machine string, p DesktopSessions) {
-	if x.hub == nil {
-		return
-	}
-	defer x.lockMachine(machine)()
-	x.told(ctx, machine, p, false)
-}
-
 // Adopt takes in a session of machine's ("": this computer's) picked in a search: told of, and
 // shown whatever the switch says. An error if its transcript is not found there.
-func (x *Index) Adopt(ctx context.Context, machine string, s DesktopSession) error {
+func (x *Index) Adopt(ctx context.Context, machine string, s dshhome.Session) error {
 	if machine == "" {
 		return x.adoptLocal(s.ID)
 	}
@@ -424,16 +303,16 @@ func (x *Index) Adopt(ctx context.Context, machine string, s DesktopSession) err
 		return fmt.Errorf("%w: %s", wire.ErrOffline, machine)
 	}
 	defer x.lockMachine(mc.ID())()
-	d := x.told(ctx, mc.ID(), DesktopSessions{Sessions: []DesktopSession{s}}, true)
+	d := x.told(ctx, mc.ID(), []dshhome.Session{s}, true)
 	if d == nil || d.Sessions[s.ID] == nil || d.Sessions[s.ID].File == "" {
 		return fmt.Errorf("%w: session %s at %s", os.ErrNotExist, s.ID, machine)
 	}
 	return nil
 }
 
-// told is ToldSessions and Adopt (adopt: its sessions are shown whatever the switch says);
+// told takes sessions of machine's dsh as told of (adopt: shown whatever the switch says);
 // machine's lock held.
-func (x *Index) told(ctx context.Context, machine string, p DesktopSessions, adopt bool) *dshAt {
+func (x *Index) told(ctx context.Context, machine string, sessions []dshhome.Session, adopt bool) *dshAt {
 	d := x.at(machine)
 	if d == nil {
 		return nil
@@ -441,20 +320,13 @@ func (x *Index) told(ctx context.Context, machine string, p DesktopSessions, ado
 	mc := x.hub.Machine(machine)
 	x.mu.Lock()
 	open, busy := map[string]bool{}, map[string]bool{}
-	if !p.Full {
-		for id := range x.open[machine] {
-			open[id] = true
-		}
-		for id := range x.busy[machine] {
-			busy[id] = true
-		}
+	for id := range x.open[machine] {
+		open[id] = true
+	}
+	for id := range x.busy[machine] {
+		busy[id] = true
 	}
 	x.mu.Unlock()
-	for _, id := range p.Gone {
-		delete(d.Sessions, id)
-		delete(open, id)
-		delete(busy, id)
-	}
 	type one struct {
 		id       string
 		s        *remoteSession
@@ -463,7 +335,7 @@ func (x *Index) told(ctx context.Context, machine string, p DesktopSessions, ado
 	}
 	var all []one
 	run := limiter(remoteCalls)
-	for _, t := range p.Sessions {
+	for _, t := range sessions {
 		if !validID(t.ID) {
 			continue
 		}
@@ -521,30 +393,6 @@ func (x *Index) follow(ctx context.Context, mc *remote.Machine, machine string, 
 // there is session id's transcript at its machine.
 func (d *dshAt) there(id string, s *remoteSession) string {
 	return remote.Join(d.Sep, append(append([]string{d.Home}, dshhome.SessionsDir...), s.Project, id, s.File)...)
-}
-
-// ToldWorkspaces takes DSH Desktop's workspaces at machine as it said them: a session archived
-// there since is archived here, the ones in none of them are its loose ones.
-func (x *Index) ToldWorkspaces(machine string, p DesktopWorkspaces) {
-	if x.hub == nil {
-		return
-	}
-	defer x.lockMachine(machine)()
-	d := x.at(machine)
-	if d == nil {
-		return
-	}
-	r := dshhome.Registry{Archived: map[string]bool{}}
-	for _, w := range p.Workspaces {
-		if w.ID != "" && w.Path != "" {
-			r.Workspaces = append(r.Workspaces, dshhome.Workspace{ID: w.ID, Title: w.Title, Path: w.Path, Sessions: w.Sessions, UpdatedAt: w.UpdatedAt})
-		}
-	}
-	for _, id := range p.Archived {
-		r.Archived[id] = true
-	}
-	x.setRegistry(machine, d, &r, 0)
-	x.saveRemote(machine, d)
 }
 
 // setRegistry makes r machine's registry (at: its file's mtime, 0 if told): the list follows, and

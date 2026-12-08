@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/kumoSleeping/iridium/internal/api"
+	"github.com/kumoSleeping/iridium/internal/dshhome"
 	"github.com/kumoSleeping/iridium/internal/harness"
 )
 
@@ -141,7 +142,7 @@ func (c *Channel) AdoptExternal(ctx context.Context, s api.ExternalSession) erro
 	if s.ID == "" {
 		return fmt.Errorf("%w: session id required", harness.ErrBadRequest)
 	}
-	return c.o.Adopt(ctx, DesktopSession{
+	return c.o.Adopt(ctx, dshhome.Session{
 		ID:        s.ID,
 		Cwd:       s.Cwd,
 		Title:     s.Title,

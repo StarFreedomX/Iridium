@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/kumoSleeping/iridium/internal/api"
+	"github.com/kumoSleeping/iridium/internal/dshhome"
 	"github.com/kumoSleeping/iridium/internal/harness"
 )
 
@@ -77,7 +78,7 @@ func TestComputerStateAndManualPath(t *testing.T) {
 	// AdoptExternal delegates to Options.Adopt.
 	var adopted api.ExternalSession
 	ch2 := New(Options{
-		Adopt: func(_ context.Context, s DesktopSession) error {
+		Adopt: func(_ context.Context, s dshhome.Session) error {
 			adopted = api.ExternalSession{ID: s.ID, Cwd: s.Cwd, Title: s.Title}
 			return nil
 		},

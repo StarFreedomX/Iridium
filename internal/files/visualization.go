@@ -94,14 +94,13 @@ func (s *Service) visualizationLines(session, prose string, last bool) string {
 
 // visualization is the id of the snapshot of the file at path, a marker's in session; "" none.
 func (s *Service) visualization(session, path string) string {
-	if s.o.CodexThread == nil || !filepath.IsAbs(path) {
+	if s.o.Visualizations == nil || !filepath.IsAbs(path) {
 		return ""
 	}
-	home, thread := s.o.CodexThread(session)
-	if home == "" || thread == "" {
+	root, thread := s.o.Visualizations(session)
+	if root == "" || thread == "" {
 		return ""
 	}
-	root := filepath.Join(home, "visualizations")
 	path = filepath.Clean(path)
 	rel, err := filepath.Rel(root, path)
 	if err != nil {

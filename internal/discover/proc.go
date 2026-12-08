@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/kumoSleeping/iridium/internal/agents"
+	"github.com/kumoSleeping/iridium/internal/api"
 )
 
 // Procs is what discovery reads of the processes: /proc on Linux, sysctl on macOS, a fake in tests.
@@ -204,10 +205,10 @@ func launchEnv(env []string) map[string]string {
 	return out
 }
 
-// agentOf is the kind of agent a process runs, by its command line or program; "" if none. pi
-// sets its process title to "pi", Claude's background hosts to "claude bg-…", so the first word
-// of the first argument counts; a script under node or bun counts by the script's name.
-func agentOf(argv []string, exe string) string {
+// agentOf is the agent a process runs, by its command line or program (agents.Program); "" if
+// none. pi sets its process title to "pi", Claude's background hosts to "claude bg-…", so the
+// first word of the first argument counts; a script under node or bun counts by the script's name.
+func agentOf(argv []string, exe string) api.Agent {
 	names := []string{filepath.Base(exe)}
 	if len(argv) > 0 {
 		first, _, _ := strings.Cut(strings.TrimSpace(argv[0]), " ")
@@ -222,24 +223,7 @@ func agentOf(argv []string, exe string) string {
 			}
 		}
 	}
-	for _, n := range names {
-		switch n {
-		case "claude":
-			return "claude"
-		case "codex":
-			return "codex"
-		case "pi":
-			return "pi"
-		case "dsh":
-			return "dsh"
-		case "agy":
-			return "agy"
-		}
-	}
-	if strings.Contains(exe, "/claude/versions/") {
-		return "claude"
-	}
-	return ""
+	return agents.Program(names, exe).Agent
 }
 
 // flagValue is what follows one of the flags in argv ("--resume id" or "--resume=id").
@@ -257,10 +241,10 @@ func flagValue(argv []string, flags ...string) string {
 	return ""
 }
 
-// codexResumed is the thread of `codex resume <id>`.
-func codexResumed(argv []string) string {
+// argAfter is the word after word in argv ("codex resume <id>").
+func argAfter(argv []string, word string) string {
 	for i, a := range argv {
-		if a == "resume" && i+1 < len(argv) && validID(argv[i+1]) {
+		if a == word && i+1 < len(argv) && validID(argv[i+1]) {
 			return argv[i+1]
 		}
 	}

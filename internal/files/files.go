@@ -56,11 +56,12 @@ type Options struct {
 	State    string // Iridium's state directory: the key, upload records, thumbnails, the uploads fallback
 	Guard    *pathsafe.Guard
 	Sessions Sessions
-	// CodexThread returns the artifact root and native thread of a local Codex session.
-	CodexThread func(session string) (home, thread string)
-	Keep        time.Duration // uploads older are removed; 0 keeps them
-	MaxFile     int64         // the largest upload; 0 is 2 GB
-	Logf        func(string, ...any)
+	// Visualizations is where session's agent keeps its visualizations on this computer, and the
+	// agent's own id of the session they go by (agents.Info.Visualizations); "" none.
+	Visualizations func(session string) (root, as string)
+	Keep           time.Duration // uploads older are removed; 0 keeps them
+	MaxFile        int64         // the largest upload; 0 is 2 GB
+	Logf           func(string, ...any)
 }
 
 type Service struct {

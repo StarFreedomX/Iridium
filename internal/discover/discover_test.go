@@ -723,11 +723,51 @@ func TestDshFolder(t *testing.T) {
 	}
 }
 
+// A process's sessions are read as its agent's row says (agents.Proc): the files it has open
+// below its store, else its command line, else its folder's newest.
+func TestSessionsOf(t *testing.T) {
+	const a, b = "00000000-0000-4000-8000-00000000000a", "00000000-0000-4000-8000-00000000000b"
+	home := t.TempDir()
+	procs := &fakeProcs{}
+	x := New(Options{
+		CodexHome: filepath.Join(home, ".codex"), DshHome: filepath.Join(home, ".dsh"),
+		PiSessions: filepath.Join(home, "pi"), AgyHome: filepath.Join(home, "agy"), Procs: procs,
+	})
+	for i, c := range []struct {
+		agent api.Agent
+		argv  []string
+		files []string
+		want  []string
+	}{
+		{api.AgentClaude, []string{"claude", "--resume", a}, nil, []string{a}},
+		{api.AgentClaude, []string{"claude", "--session-id=" + a}, nil, []string{a}},
+		{api.AgentCodex, []string{"codex", "app-server"}, []string{
+			filepath.Join(home, ".codex", "sessions", "2026", "01", "02", "rollout-2026-01-02T00-00-00-"+a+".jsonl"),
+			filepath.Join(home, ".codex", "sessions", "2026", "01", "02", "rollout-2026-01-02T00-00-00-"+b+".jsonl"),
+			filepath.Join(home, ".codex", "log", a+".jsonl"),
+		}, []string{a, b}},
+		{api.AgentCodex, []string{"codex", "resume", a}, nil, []string{a}},
+		{api.AgentDsh, []string{"dsh"}, []string{filepath.Join(home, ".dsh", "sessions", "--w--", a, "session.jsonl")}, []string{a}},
+		{api.AgentDsh, []string{"dsh", "--session", b}, []string{filepath.Join(home, ".dsh", "sessions", "--w--", "x")}, []string{b}},
+		{api.AgentPi, []string{"pi"}, []string{filepath.Join(home, "pi", "--w--", "2026_"+a+".jsonl")}, []string{a}},
+		{api.AgentPi, []string{"pi", "--session", b}, nil, []string{b}},
+		{api.AgentAgy, []string{"agy", "acp"}, []string{filepath.Join(home, "agy", "conversations", a+".db")}, []string{a}},
+		{api.AgentAgy, []string{"agy", "acp", "--conversation", b}, []string{filepath.Join(home, "agy", "conversations", "x", a+".db")}, []string{b}},
+	} {
+		pid := 100 + i
+		procs.set(pid, &fakeProc{argv: c.argv, files: c.files})
+		p := &proc{agent: c.agent}
+		if got := x.sessionsOf(pid, p, c.argv); !slices.Equal(got, c.want) {
+			t.Errorf("%d %s %q: %q, want %q", i, c.agent, c.argv, got, c.want)
+		}
+	}
+}
+
 func TestAgentOf(t *testing.T) {
 	for _, c := range []struct {
 		argv []string
 		exe  string
-		want string
+		want api.Agent
 	}{
 		{[]string{"claude", "-p"}, "/x/claude/versions/2.1.318", "claude"},
 		{[]string{"claude bg-pty-host --bg-pty-host /tmp/x"}, "", "claude"},
