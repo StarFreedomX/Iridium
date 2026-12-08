@@ -342,9 +342,9 @@ body {
 }
 /* A large window (file-window.tsx FileWindow; kumo, 2026-12-08: never against the screen's edges):
    centred in what the safe areas leave, a gap kept round it at every size, its rounded corners
-   always seen. Its size one of four kinds, set here only (data-win): s the boards and the home
-   panels; m the file browser, usage, terminal, records; l the settings and roles; fit, m's width,
-   as tall as what is in it. A component layer: a caller's utility (the terminal's --win-vh) is
+   always seen. Its size one of five kinds, set here only (data-win): s the boards and the home
+   panels; m the file browser, usage, terminal, records; l the roles; n the settings, l's height
+   and slimmer (kumo, 2026-12-08); fit, m's width, as tall as what is in it. A component layer: a caller's utility (the terminal's --win-vh) is
    over it. */
 @layer components {
   .win {
@@ -371,6 +371,10 @@ body {
   }
   .win[data-win="l"] {
     --win-w: calc(1000px * var(--s));
+    --win-h: calc(760px * var(--s));
+  }
+  .win[data-win="n"] {
+    --win-w: calc(840px * var(--s));
     --win-h: calc(760px * var(--s));
   }
   .win[data-win="fit"] {

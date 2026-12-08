@@ -19,6 +19,7 @@ import { WorkLine } from "../src/chat/work";
 import { useMode } from "../src/chat/meters";
 import { ConfirmCard } from "../src/confirms";
 import { t } from "../src/i18n";
+import { agentName } from "../src/ui";
 import { LoginDetail, NewInvite, SettingsWindow } from "../src/manage";
 import { sessionActions, sessionTags, Sidebar } from "../src/sidebar";
 import { setCarried } from "../src/store";
@@ -280,12 +281,18 @@ describe("a guest of a channel acts there as a member", () => {
     });
 });
 
-describe("设置 has no agent's settings; 角色 a page of the cards read only (kumo, 2026-12-08)", () => {
-  test("asked for the agents: the list, no line of an agent's", async () => {
+describe("设置's Agent page; 角色 a page of the cards read only (kumo, 2026-12-08)", () => {
+  test("asked for the agents: the Agent page, a line a kind, no quota", async () => {
     as(FULL);
     queryClient.setQueryData(["agents"], [{ agent: "claude", modes: [] }]);
     await draw(<Dialog.Root open><SettingsWindow tab="agents" theme="auto" setTheme={() => {}} /></Dialog.Root>);
-    expect(document.querySelector('[data-line^="agent-"], [data-flip^="settings:agent"]')).toBeNull();
+    expect(document.body.textContent).toContain(agentName("claude"));
+    expect(document.body.textContent).not.toContain(t("quota.title"));
+  });
+  test("a guest: no Agent line", async () => {
+    as(GUEST);
+    await draw(<Dialog.Root open><SettingsWindow theme="auto" setTheme={() => {}} /></Dialog.Root>);
+    expect(document.querySelector('[data-flip="settings:agents"]')).toBeNull();
   });
   test("角色 pressed: its page, the cards read only; 管理角色 there opens the roles' page", async () => {
     as(FULL);

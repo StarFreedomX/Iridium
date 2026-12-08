@@ -540,8 +540,8 @@ export function App() {
   // The settings: the usage's window, as tall (kumo, 2026-11-27; one with 管理, 2026-12-07).
   const settingsWindow = (
     <Dialog.Root open={r.name === "settings"} onOpenChange={(o) => !o && route().name === "settings" && stepBack()}>
-      {/* A little larger than the usage's on a computer (kumo, 2026-12-08). */}
-      <FileWindow size="l" className="@container">
+      {/* As tall as the roles', slimmer (kumo, 2026-12-08). */}
+      <FileWindow size="n" className="@container">
         <Suspense fallback={<Waiting />}>
           <SettingsWindow tab={r.name === "settings" ? r.tab : tabWas.current} theme={theme} setTheme={setThemeKept} />
         </Suspense>

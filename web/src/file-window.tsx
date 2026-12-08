@@ -29,10 +29,10 @@ export function useWindowBack(run: (() => void) | undefined) {
 }
 
 /** A large window's size, its kind (styles.css .win): s a board or home panel, m (the default) the
- *  file browser and the windows like it, l the settings and roles, fit m's width as tall as its
- *  content. Width and height are the kind's alone, never a caller's: every one keeps its gap to the
+ *  file browser and the windows like it, l the roles, n the settings (l's height, narrower), fit
+ *  m's width as tall as its content. Width and height are the kind's alone, never a caller's: every one keeps its gap to the
  *  screen's edges and the safe areas (docs/前端设计规范.md 大窗口). */
-export type WindowSize = "s" | "m" | "l" | "fit";
+export type WindowSize = "s" | "m" | "l" | "n" | "fit";
 
 /** Centered dialog shell for a file preview, the file browser and the windows like it; callers set
  *  its kind and layout. Its box (rounded, clipping) inside the popup, so the band can stand over it. */

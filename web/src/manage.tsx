@@ -9,20 +9,22 @@
 // settings, no roles, no quota (kumo, 2026-12-08). Changed is saved at once.
 import { Dialog } from "@base-ui/react/dialog";
 import { useQueryClient } from "@tanstack/react-query";
-import { Bot, ChevronLeft, ChevronRight, Ellipsis, FolderOpen, HardDrive, Hash, IdCard, Inbox, KeyRound, Link2, Monitor, MonitorDown, Network, Palette, PencilLine, Plus, RefreshCw, Server, Share2, SquarePlus, Trash2, Users, type LucideIcon } from "lucide-react";
+import { Bot, ChevronLeft, ChevronRight, Cpu, Ellipsis, FolderOpen, HardDrive, Hash, IdCard, Inbox, KeyRound, Link2, Monitor, MonitorDown, Network, Palette, PencilLine, Plus, RefreshCw, Server, Share2, SquarePlus, Trash2, Users, type LucideIcon } from "lucide-react";
 import { FOLD_STEP, foldMore } from "./tree";
 import { createContext, useContext, useEffect, useLayoutEffect, useState, type ReactNode } from "react";
 import { useWindowBack } from "./file-window";
 import { install, useInstall } from "./install";
 import { api } from "./api/client";
-import type { Agent, App, Computer, Joined, Login, Need, PendingInvite, ServerLink, Session } from "./api/types.gen";
+import type { Agent, App, Computer, ExecAgent, Joined, Login, Need, PendingInvite, ServerLink, Session } from "./api/types.gen";
 import { AddComputer, joinCodeAhead, clock, ofWeb, OpenFolder, PasskeyList, passkeysQ, Rename, usePasskeys, revoke, setOwner, systems, useFacePick, useGrant } from "./apps";
 import { MainKey, SecondKey } from "./card";
 import { ConfirmCard } from "./confirms";
 import { useLinkName, useOffers } from "./offers";
 import { SecretsPane, secretsQ } from "./credentials";
 import { isSeat } from "./chat/channel/setup";
-import { isComputer, manages as managesApps, NO_ME, useApps, useMe, useUpdate } from "./data";
+import { isComputer, manages as managesApps, NO_ME, useAgents, useApps, useMe, useSettings, useUpdate } from "./data";
+import { modeName } from "./modes";
+import { Pills } from "./pills";
 import { mayShell } from "./tty/open";
 import { TermRows } from "./tty/rows";
 import { AuthenticatorFold, AuthenticatorState, DevicesCount, DevicesFold, devicesQ } from "./devices";
@@ -61,7 +63,7 @@ const HERE = "manage";
  *  you; 外观, 缓存, 安装为应用 (kumo, 2026-12-08: nothing described as "this browser"); for one who manages, Iridium, 请求, 电脑, 凭据; then 成员, Bot, Link.
  *  What a page lists, opened, is a page of its own: "l:" a login, "i:" an invite, "p:" an app,
  *  "k:" a Link out to another Iridium, "c:" a computer, or a form making one (NEW_*). */
-type Top = "me" | "looks" | "cache" | "ir" | "roles" | "requests" | "computers" | "secrets" | "members" | "apps" | "links";
+type Top = "me" | "looks" | "cache" | "ir" | "roles" | "agents" | "requests" | "computers" | "secrets" | "members" | "apps" | "links";
 const NEW_INVITE = "new:invite";
 const NEW_COMPUTER = "new:computer";
 const NEW_APP = "new:app";
@@ -86,17 +88,6 @@ function useWide() {
 /** How a page opens another (a list's item, a form) and goes back: its back key in its head (Head);
  *  none on a page the sidebar shows at its first level. */
 const Nav = createContext<{ open: (x: string) => void; back?: () => void }>({ open: () => {} });
-
-/** A page's own icon at the head's right, where it has no face: the list's line icon on our disc. */
-const ICONS: Record<Exclude<Top, "me">, LucideIcon> = { looks: Palette, cache: HardDrive, roles: IdCard, ir: Server, requests: Inbox, computers: Monitor, secrets: KeyRound, members: Users, apps: Bot, links: Network };
-function Mark({ of, size = 40 }: { of: Exclude<Top, "me">; size?: number }) {
-  const M = ICONS[of];
-  return (
-    <span className="g-disc grid shrink-0 place-items-center rounded-full text-ink-2" style={{ width: size, height: size }}>
-      <M size={Math.round(size * 0.45)} />
-    </span>
-  );
-}
 
 /** tab: the page the route asks for (none: the list; on a wide window, 你). */
 export function SettingsWindow({ tab, theme, setTheme }: { tab?: SettingsTab; theme: ThemePref; setTheme: (v: ThemePref) => void }) {
@@ -131,14 +122,16 @@ export function SettingsWindow({ tab, theme, setTheme }: { tab?: SettingsTab; th
   const local = manages && !!me?.local;
   const secrets = useQuery({ ...secretsQ, enabled: local }).data?.secrets;
   const roles = useRoles();
+  // Every kind the agents list has, installed or not (the Agent page).
+  const kinds = useAgents().data ?? [];
   // A link the last request answered here gave (an invite's): 请求 stays, its page showing it, till
   // the page is left (kumo, 2026-12-08); leaving lets the link go.
   const held = useSecret()?.at === NEED_HERE;
-  const tops: Top[] = ["me", "looks", "cache", ...(manages ? ([...["ir", "roles"], ...(needs.length || held ? ["requests"] : []), "computers", ...(local ? ["secrets"] : []), "members", "apps", "links"] as Top[]) : [])];
+  const tops: Top[] = ["me", "looks", "cache", ...(manages ? ([...["ir", "roles", "computers", "agents"], ...(needs.length || held ? ["requests"] : []), "computers", ...(local ? ["secrets"] : []), "members", "apps", "links"] as Top[]) : [])];
   // The page a route's tab stands for (the agents and the roles are not here, kumo 2026-12-08: the
   // list); one not there, the list.
   const pathOf = (x?: SettingsTab): string[] => {
-    const top = x === "agents" || !x ? "" : x;
+    const top = x ?? "";
     return top && tops.includes(top as Top) ? [top] : [];
   };
   // path: the page the list's line opened, then what was opened from it; none chosen by hand yet,
@@ -147,8 +140,8 @@ export function SettingsWindow({ tab, theme, setTheme }: { tab?: SettingsTab; th
   const [was, setWas] = useState(tab);
   if (tab !== was) (setWas(tab), setPath(null));
   const asked = path ?? pathOf(tab);
-  // Nothing asked for on a wide window: the list's first line's page (one who manages: Iridium).
-  const at = asked.length || !wide ? asked : [manages ? "ir" : "me"];
+  // Nothing asked for on a wide window: the list's first line's page (oneself's).
+  const at = asked.length || !wide ? asked : ["me"];
   const cur = at[at.length - 1] ?? "";
   const lit = at[0] ?? "";
   const [k, id] = /^[a-z]:/.test(cur) ? [cur.slice(0, 1), cur.slice(2)] : [cur, ""];
@@ -193,18 +186,12 @@ export function SettingsWindow({ tab, theme, setTheme }: { tab?: SettingsTab; th
     />
   );
   const icon = (I: LucideIcon) => <I size={16} className="shrink-0 text-ink-2" />;
-  // One who manages: Iridium, 角色, 电脑 first of all (kumo, 2026-12-08), then oneself and the rest.
+  // Oneself first, then, for one who manages, Iridium, 角色, 电脑, Agent (kumo, 2026-12-08), then
+  // the rest.
   const list = (
     <div className="flex flex-col pb-4">
-      {manages && (
-        <Group first>
-          {row("ir", icon(Server), "Iridium", update?.available ? <span className="size-1.5 rounded-full bg-err" aria-label={t("settings.updateReady")} /> : undefined)}
-          {row("roles", icon(IdCard), t("role.title"), n(roles.length), rolesBoardAhead)}
-          {row("computers", icon(Monitor), t("manage.computers"), n(computers.length), joinCodeAhead)}
-        </Group>
-      )}
-      <Group first={!manages}>
-        {/* Oneself, a two-line row: face, name, class. */}
+      <Group first>
+        {/* Oneself: face and name alone, no class written (kumo, 2026-12-08). */}
         <ListRow
           depth={0}
           bare
@@ -212,12 +199,19 @@ export function SettingsWindow({ tab, theme, setTheme }: { tab?: SettingsTab; th
           face
           icon={<Avatar src={me?.avatar} name={me?.name ?? ""} size={FACE} pattern={me?.id} />}
           label={<span className="min-w-0 truncate">{me?.name}</span>}
-          sub={<Line>{t(me?.guest ? "guest.tag" : "settings.member")}</Line>}
           end={!wide && <ChevronRight size={15} className="mr-1 shrink-0 text-ink-4" />}
           selected={wide && lit === "me"}
           onClick={() => pick("me")}
         />
       </Group>
+      {manages && (
+        <Group>
+          {row("ir", icon(Server), "Iridium", update?.available ? <span className="size-1.5 rounded-full bg-err" aria-label={t("settings.updateReady")} /> : undefined)}
+          {row("roles", icon(IdCard), t("role.title"), n(roles.length), rolesBoardAhead)}
+          {row("computers", icon(Monitor), t("manage.computers"), n(computers.length), joinCodeAhead)}
+          {row("agents", icon(Cpu), "Agent", n(kinds.filter((x) => !x.missing).length))}
+        </Group>
+      )}
       <Group>
         {row("looks", icon(Palette), t("settings.looks"))}
         {row("cache", icon(HardDrive), t("cache.title"), <CacheTotal />, cacheAhead)}
@@ -251,6 +245,8 @@ export function SettingsWindow({ tab, theme, setTheme }: { tab?: SettingsTab; th
       <IrPage />
     ) : cur === "roles" ? (
       <RolesPage />
+    ) : cur === "agents" ? (
+      <AgentsPage computers={all} />
     ) : cur === "requests" ? (
       <RequestsList needs={needs} />
     ) : cur === "computers" ? (
@@ -306,7 +302,7 @@ export function SettingsWindow({ tab, theme, setTheme }: { tab?: SettingsTab; th
           (kumo, 2026-12-06: a press beside it shuts it). One size up (styles.css .settings-scope). */}
       <Dialog.Title className="sr-only">{t("nav.me")}</Dialog.Title>
       {wide ? (
-        <div className="grid min-h-0 flex-1 grid-cols-[calc(240px*var(--s))_minmax(0,1fr)]">
+        <div className="grid min-h-0 flex-1 grid-cols-[calc(208px*var(--s))_minmax(0,1fr)]">
           <div className="no-bar flex min-h-0 flex-col overflow-y-auto border-r border-rail-edge bg-rail px-2 pt-3">{list}</div>
           {pane}
         </div>
@@ -333,7 +329,7 @@ function LooksPage({ theme, setTheme }: { theme: ThemePref; setTheme: (v: ThemeP
   const fun = useFun();
   return (
     <div className="flex flex-col">
-      <Head face={<Mark of="looks" />} name={t("settings.looks")} />
+      <Head name={t("settings.looks")} />
       <Block>
         <Field label={t("settings.theme")}>
           <ThemeSwitch theme={theme} setTheme={setTheme} />
@@ -354,18 +350,177 @@ function LooksPage({ theme, setTheme }: { theme: ThemePref; setTheme: (v: ThemeP
  *  right shuts the settings and opens the roles' own page, where they are made and changed. */
 function RolesPage() {
   return (
-    <div className="flex flex-col">
-      <Head
-        face={<Mark of="roles" />}
-        name={t("role.title")}
-        keys={
-          <SecondKey onClick={() => (stepBack(), openRoles())} {...ahead(rolesBoardAhead)}>
-            {t("role.manage")}
-          </SecondKey>
-        }
-      />
+    <div className="flex flex-1 flex-col">
+      <Head name={t("role.title")} />
       <RolesPreview />
+      {/* 管理角色 at the page's foot, at its right (kumo, 2026-12-08: not in the head). */}
+      <div className="mt-auto flex justify-end pt-6">
+        <button type="button" onClick={() => (stepBack(), openRoles())} {...ahead(rolesBoardAhead)} className="g-press g-picked flex h-9 items-center rounded-md px-3.5 text-sm pointer-coarse:h-10">
+          {t("role.manage")}
+        </button>
+      </div>
     </div>
+  );
+}
+
+/** How long an idle agent is kept before it is stopped ("0" never). */
+const IDLE = ["0", "30m", "1h", "4h"] as const;
+const idleName = (v: string) => (v === "0" ? t("manage.off") : v === "30m" ? t("manage.minutes", { n: 30 }) : v.endsWith("h") ? t("manage.hours", { n: Number(v.slice(0, -1)) }) : v);
+
+/** Agent (kumo, 2026-12-08: back, what can be set today, no quota): the idle stop, one for every
+ *  kind (this machine's own way in), then a block a kind: its mark, its name, its version or
+ *  未安装, and under it what is set of it here: the approval a new session starts in (this
+ *  machine's own way in), at Iridium's computer syncing new sessions and its install folder. A kind
+ *  with nothing to set is its line alone. */
+function AgentsPage({ computers }: { computers: App[] }) {
+  const qc = useQueryClient();
+  const me = useMe().data;
+  const s = useSettings().data;
+  const kinds = useAgents().data ?? [];
+  const host = computers.find((a) => a.host)?.computer?.agents;
+  const idle = s?.idleReap ?? "1h";
+  const setIdle = (v: string) =>
+    void api.putSettings({ idleReap: v }).then(
+      (got) => qc.setQueryData(["settings"], got),
+      (e) => toast(t("manage.idle"), { error: true, description: errText(e) }),
+    );
+  return (
+    <div className="flex flex-col">
+      <Head name="Agent" />
+      {me?.local && s && (
+        <Block>
+          <Field label={t("manage.idle")}>
+            <Pills label={t("manage.idle")} value={idle} onChange={setIdle} options={[...new Set([...IDLE, idle])].map((v) => ({ value: v, label: idleName(v) }))} />
+          </Field>
+        </Block>
+      )}
+      {kinds.map((x) => (
+        <AgentKind key={x.agent} a={x.agent} missing={x.missing} modes={x.modes} at={host?.find((y) => y.agent === x.agent)} />
+      ))}
+    </div>
+  );
+}
+
+/** A kind of agent on the Agent page: its line, then what is set of it here. */
+function AgentKind({ a, missing, modes, at }: { a: Agent; missing?: boolean; modes: string[]; at?: ExecAgent }) {
+  const qc = useQueryClient();
+  const me = useMe().data;
+  const s = useSettings().data;
+  const mode = s?.modes?.[a] ?? "";
+  const setMode = (v: string) =>
+    void api.putSettings({ modes: { [a]: v } }).then(
+      (got) => qc.setQueryData(["settings"], got),
+      (e) => toast(t("manage.approval"), { error: true, description: errText(e) }),
+    );
+  return (
+    <Block>
+      <div className="flex min-h-11 min-w-0 items-center gap-2 px-2 text-sm font-medium">
+        <Logo agent={a} size={16} className="shrink-0" />
+        <span className="min-w-0 flex-1 truncate">{agentName(a)}</span>
+        <span className="shrink-0 text-xs font-normal text-ink-3 tabular-nums">{missing ? t("home.notInstalled") : at?.version || t("home.installed")}</span>
+      </div>
+      {me?.local && s && modes.length > 1 && (
+        <Field label={t("manage.approval")}>
+          <span className="no-bar -my-1 min-w-0 overflow-x-auto overflow-y-hidden py-1 [&_button]:whitespace-nowrap">
+            <Pills label={t("manage.approval")} value={mode} onChange={setMode} options={[{ value: "", label: t("manage.default") }, ...modes.map((m) => ({ value: m, label: modeName({ id: m }) }))]} />
+          </span>
+        </Field>
+      )}
+      {at && (at.sync !== undefined || !!at.pathNeeded) && <AgentComputerFold agent={a} info={at} />}
+    </Block>
+  );
+}
+
+/** A kind's settings at Iridium's computer, under it on the Agent page: "sync new sessions" toggle
+ *  (bidirectional with the host app) and, only when the local host app is neither connected nor
+ *  auto-discovered, the manual install path fallback. */
+function AgentComputerFold({ agent, info }: { agent: Agent; info: ExecAgent }) {
+  const qc = useQueryClient();
+  const [syncOn, setSyncOn] = useState(!!info.sync);
+  const [savingSync, setSavingSync] = useState(false);
+  const [pathVal, setPathVal] = useState(info.path ?? "");
+  const [savingPath, setSavingPath] = useState(false);
+
+  // Follow live updates from the host app (e.g. toggled on Desktop).
+  const [seenSync, setSeenSync] = useState(info.sync);
+  if (info.sync !== seenSync) {
+    setSeenSync(info.sync);
+    setSyncOn(!!info.sync);
+  }
+  const [seenPath, setSeenPath] = useState(info.path);
+  if (info.path !== seenPath) {
+    setSeenPath(info.path);
+    setPathVal(info.path ?? "");
+  }
+
+  const toggleSync = async (next: boolean) => {
+    setSyncOn(next);
+    setSavingSync(true);
+    try {
+      const got = await api.putAgentConfig(agent, { sync: next });
+      if (got.sync !== undefined) setSyncOn(got.sync);
+      void qc.invalidateQueries({ queryKey: ["apps"] });
+    } catch (e) {
+      setSyncOn(!next);
+      toast(t("err.config"), { error: true, description: errText(e) });
+    } finally {
+      setSavingSync(false);
+    }
+  };
+
+  const dirty = pathVal.trim() !== (info.path ?? "").trim();
+  const savePath = async () => {
+    if (!dirty || savingPath) return;
+    setSavingPath(true);
+    try {
+      const got = await api.putAgentConfig(agent, { path: pathVal.trim() });
+      setPathVal(got.path ?? "");
+      void qc.invalidateQueries({ queryKey: ["apps"] });
+      toast(t("manage.saved"));
+    } catch (e) {
+      toast(t("err.config"), { error: true, description: errText(e) });
+    } finally {
+      setSavingPath(false);
+    }
+  };
+
+  return (
+    <>
+      {info.sync !== undefined && (
+        <Field label={t("manage.syncNew")}>
+          <Switch on={syncOn} disabled={savingSync} onChange={(v) => void toggleSync(v)} label={t("manage.syncNew")} />
+        </Field>
+      )}
+      {info.pathNeeded && (
+        <div className="flex flex-col gap-1.5 px-2 py-2 sm:flex-row sm:items-center sm:gap-3">
+          <label htmlFor={`path-${agent}`} className="shrink-0 text-sm whitespace-nowrap">
+            {t("manage.desktopPath")}
+          </label>
+          <div className="flex min-w-0 flex-1 items-center gap-1.5 sm:justify-end">
+            <input
+              id={`path-${agent}`}
+              type="text"
+              value={pathVal}
+              disabled={savingPath}
+              placeholder={t("manage.desktopPathPlaceholder")}
+              onChange={(e) => setPathVal(e.target.value)}
+              onKeyDown={(e) => e.key === "Enter" && void savePath()}
+              className="h-8 min-w-0 flex-1 rounded-md bg-fill px-2.5 font-mono text-xs text-ink placeholder:text-ink-3 sm:max-w-77.5"
+            />
+            {dirty && (
+              <button
+                type="button"
+                disabled={savingPath}
+                onClick={() => void savePath()}
+                className="g-press h-8 shrink-0 rounded-md bg-ink px-2.5 text-xs font-medium text-paper disabled:opacity-50"
+              >
+                {t("manage.save")}
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+    </>
   );
 }
 
@@ -373,7 +528,7 @@ function RolesPage() {
 function CachePage() {
   return (
     <div className="flex flex-col">
-      <Head face={<Mark of="cache" />} name={t("cache.title")} />
+      <Head name={t("cache.title")} />
       <Block>
         <div className="flex flex-col px-2">
           <CacheRows />
@@ -411,7 +566,7 @@ function IrPage() {
   return (
     <div className="flex flex-col">
       <Head
-        face={
+        avatar={
           <Tip label={t("apps.serverFace")}>
             <button type="button" aria-label={t("apps.serverFace")} onClick={irFace.open} className="group g-press grid shrink-0 rounded-full">
               <ServerFace size={40} over={<FaceChangeOver size={40} />} />
@@ -445,11 +600,6 @@ function AgentFace({ a, size }: { a: Agent; size: number }) {
   );
 }
 
-/** A row's faint line: its parts spaced, never "·"; its height kept with nothing in it. */
-function Line({ children }: { children: ReactNode }) {
-  return <span className="inline-flex max-w-full items-center gap-1.5 align-top tabular-nums">{children}</span>;
-}
-
 /** Online, or when last seen. */
 function Seen({ online, at }: { online: boolean; at: number }) {
   return online ? (
@@ -462,23 +612,31 @@ function Seen({ online, at }: { online: boolean; at: number }) {
   );
 }
 
-/** A page's head: its back key where there is a way back (Nav), its name large (with its rename key
- *  where it is renamed here), its figures, its keys, the face at its right end (kumo, 2026-12-06;
- *  pressed, it is changed). */
-function Head({ face, name, figures, keys }: { face: ReactNode; name: ReactNode; figures?: ReactNode; keys?: ReactNode }) {
+/** A page's head: its back key where there is a way back (Nav) and its name large (with its
+ *  rename key where it is renamed here), its figures and keys after it; no face at its right (kumo,
+ *  2026-12-08). avatar: a face changed here (a key: pressed, a picture chosen), a line of its own
+ *  under the head. */
+function Head({ name, figures, keys, avatar }: { name: ReactNode; figures?: ReactNode; keys?: ReactNode; avatar?: ReactNode }) {
   const nav = useContext(Nav);
   return (
-    <div className="flex min-h-16 items-center gap-3 pb-3">
-      {nav.back && (
-        <IconKey label={t("nav.back")} onClick={nav.back} className="-ml-1.5 size-8 shrink-0">
-          <ChevronLeft size={17} />
-        </IconKey>
+    <>
+      <div className="flex min-h-16 items-center gap-3 pb-3">
+        {nav.back && (
+          <IconKey label={t("nav.back")} onClick={nav.back} className="-ml-1.5 size-8 shrink-0">
+            <ChevronLeft size={17} />
+          </IconKey>
+        )}
+        <span className="min-w-0 flex-1 truncate text-[length:calc(24px*var(--s))] leading-tight font-semibold">{name}</span>
+        {figures && <span className="flex shrink-0 items-center gap-3 text-xs text-ink-3 tabular-nums">{figures}</span>}
+        {keys}
+      </div>
+      {avatar && (
+        <div className="flex min-h-14 items-center gap-3 px-2">
+          <span className="min-w-0 flex-1 truncate text-sm">{t("settings.avatar")}</span>
+          <span className="grid shrink-0 place-items-center">{avatar}</span>
+        </div>
       )}
-      <span className="min-w-0 flex-1 truncate text-[length:calc(24px*var(--s))] leading-tight font-semibold">{name}</span>
-      {figures && <span className="flex shrink-0 items-center gap-3 text-xs text-ink-3 tabular-nums">{figures}</span>}
-      {keys}
-      <span className="grid shrink-0 place-items-center">{face}</span>
-    </div>
+    </>
   );
 }
 
@@ -502,7 +660,7 @@ function MeDetail({ own, computers, add }: { own?: Login; computers: App[]; add:
   const me = got ?? NO_ME;
   return (
     <div className="flex flex-1 flex-col">
-      {own ? <LoginDetail key={own.id} l={own} computers={computers} add={add} /> : <Head face={<Avatar src={me.avatar} name={me.name} size={40} pattern={me.id} />} name={me.name} />}
+      {own ? <LoginDetail key={own.id} l={own} computers={computers} add={add} /> : <Head name={me.name} />}
       {/* 退出登录 at its foot, as an account's sign out is (kumo, 2026-12-08). */}
       {got && (!got.local || !!got.login) && (
         <div className="mt-auto flex flex-col pt-6">
@@ -519,7 +677,7 @@ function MeDetail({ own, computers, add }: { own?: Login; computers: App[]; add:
 function RequestsList({ needs }: { needs: Need[] }) {
   return (
     <div className="flex flex-col">
-      <Head face={<Mark of="requests" />} name={t("manage.requests")} />
+      <Head name={t("manage.requests")} />
       <SecretHere at={NEED_HERE} />
       <div className="@container flex flex-col gap-2 pb-2">
         {needs.map((c) => (
@@ -540,7 +698,7 @@ const NEED_HERE = "settings:requests";
 function ComputersList({ computers, unowned, joined }: { computers: App[]; unowned: App[]; joined: Joined[] }) {
   return (
     <div className="flex flex-col">
-      <Head face={<Mark of="computers" />} name={t("manage.computers")} />
+      <Head name={t("manage.computers")} />
       <Block>
         <ComputerRows computers={computers} owners />
         <AddComputerRow id="computer-add" />
@@ -567,7 +725,7 @@ function AddComputerRow({ id }: { id: string }) {
 function AddComputerPage() {
   return (
     <div className="flex flex-col">
-      <Head face={<Mark of="computers" />} name={t("manage.addComputer")} />
+      <Head name={t("manage.addComputer")} />
       <div className="-mx-2">
         <AddComputer />
       </div>
@@ -581,7 +739,7 @@ function SecretsList() {
   const [adding, setAdding] = useState(false);
   return (
     <div className="flex flex-col">
-      <Head face={<Mark of="secrets" />} name={t("manage.secrets")} />
+      <Head name={t("manage.secrets")} />
       <div className="flex flex-col gap-2 py-2">
         <SecretsPane adding={adding} done={() => setAdding(false)} />
         {!adding && (
@@ -600,7 +758,7 @@ function LinksList({ links, peers, apps }: { links: ServerLink[]; peers: App[]; 
   const nav = useContext(Nav);
   return (
     <div className="flex flex-col">
-      <Head face={<Mark of="links" />} name="Link" />
+      <Head name="Link" />
       <Block>
         {links.map((l) => (
           <ItemRow key={l.id} id={`k:${l.id}`} face={<PeerFace src={peerOf(l, apps)?.avatar} size={FACE} />} name={<span className="truncate">{l.name}</span>} line={<LinkState l={l} />} onClick={() => nav.open(`k:${l.id}`)} extra={ahead(sharedAhead)} />
@@ -620,7 +778,7 @@ function AppsList({ apps, appLogins }: { apps: App[]; appLogins: (id: string) =>
   const nav = useContext(Nav);
   return (
     <div className="flex flex-col">
-      <Head face={<Mark of="apps" />} name={t("settings.apps")} />
+      <Head name={t("settings.apps")} />
       <Block>
         {apps.map((a) => {
           const n = appLogins(a.id).length;
@@ -638,7 +796,7 @@ function MembersList({ logins, invites, invite }: { logins: Login[]; invites: Pe
   const nav = useContext(Nav);
   return (
     <div className="flex flex-col">
-      <Head face={<Mark of="members" />} name={t("manage.members")} />
+      <Head name={t("manage.members")} />
       <Block>
         {logins.map((l) => (
           <ItemRow key={l.id} id={`l:${l.id}`} face={<Avatar src={l.avatar} name={l.name} size={FACE} />} name={<span className="truncate">{l.name}</span>} line={<><Seen online={l.online} at={l.lastSeenAt || l.createdAt || 0} />{l.guest && <span>{t("guest.tag")}</span>}{!l.approvedAt && <span>{t("apps.pending")}</span>}</>} onClick={() => nav.open(`l:${l.id}`)} />
@@ -789,7 +947,7 @@ export function NewInvite({ done }: { done: (id?: string) => void }) {
         void make();
       }}
     >
-      <Head face={<Pending />} name={t("manage.newInvite")} />
+      <Head name={t("manage.newInvite")} />
       <Block>
         <Field label={t("term.name")}>
           <input autoFocus={fine()} value={name} maxLength={12} onChange={(e) => setName(e.target.value)} aria-label={t("term.name")} className="no-ring h-9 w-full min-w-0 rounded-md bg-fill px-2.5 text-sm placeholder:text-ink-3" />
@@ -815,7 +973,6 @@ function InviteDetail({ i, gone }: { i: PendingInvite; gone: () => void }) {
   return (
     <div className="flex flex-1 flex-col">
       <Head
-        face={<Pending />}
         name={name}
         figures={i.expiresAt ? <span>{t("term.until", { time: clock(i.expiresAt) })}</span> : undefined}
       />
@@ -873,7 +1030,7 @@ export function LoginDetail({ l, computers = [], add }: { l: Login; computers?: 
   return (
     <div className="flex flex-1 flex-col">
       <Head
-        face={
+        avatar={
           mine ? (
             // One's own: on its corner the device this page runs on, its messages' badge (profile.tsx).
             <span className="relative grid">
@@ -1014,7 +1171,7 @@ function NewApp({ done }: { done: (row?: string) => void }) {
         void make();
       }}
     >
-      <Head face={<AvatarKey label={t("term.avatar")} onClick={pick.open} src={face?.url} name={name.trim() || "?"} size={40} />} name="Satori Bot" />
+      <Head avatar={<AvatarKey label={t("term.avatar")} onClick={pick.open} src={face?.url} name={name.trim() || "?"} size={40} />} name="Satori Bot" />
       {pick.crop}
       {pick.input}
       <Block>
@@ -1070,7 +1227,7 @@ function NewLink({ done }: { done: (row?: string) => void }) {
         void make();
       }}
     >
-      <Head face={<PeerFace size={40} />} name={t("manage.new")} />
+      <Head name={t("manage.new")} />
       <Block>
         <Field label={t("manage.endpoint")}>
           <input autoFocus={fine()} value={url} onChange={(e) => setUrl(e.target.value)} aria-label={t("manage.endpoint")} placeholder="https://" inputMode="url" autoCapitalize="none" autoCorrect="off" spellCheck={false} className={FIELD_BOX} />
@@ -1179,7 +1336,6 @@ export function LinkDetail({ l, peer, theirs }: { l: ServerLink; peer?: App; the
       {/* Its name here is its app's, this side's to choose (docs/link.md "名字"): renamed as any
           app is, once it is one. */}
       <Head
-        face={<PeerFace src={peer?.avatar} size={40} />}
         name={peer ? <Name id={peer.id} name={peer.name} /> : l.name}
         figures={
           <span className="flex items-center gap-1.5">
@@ -1361,7 +1517,7 @@ export function AppDetail({ a, logins }: { a: App; logins: Login[] }) {
   return (
     <div className="flex flex-1 flex-col">
       <Head
-        face={<AvatarKey label={t("term.avatar")} onClick={face.open} src={a.avatar} name={a.name} size={40} />}
+        avatar={<AvatarKey label={t("term.avatar")} onClick={face.open} src={a.avatar} name={a.name} size={40} />}
         name={<Name id={a.id} name={a.name} />}
         figures={
           <span className="flex items-center gap-1.5">
@@ -1468,7 +1624,7 @@ function ComputerDetail({ a }: { a: App }) {
   return (
     <div className="flex flex-1 flex-col">
       <Head
-        face={
+        avatar={
           a.host ? (
             <Tip label={t("apps.serverFace")}>
               <button type="button" aria-label={t("apps.serverFace")} onClick={hostFace.open} className="group g-press grid shrink-0 rounded-full">
