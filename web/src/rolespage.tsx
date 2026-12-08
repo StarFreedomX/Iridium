@@ -29,7 +29,7 @@ import { errText, toast } from "./toast";
 import { cn, MenuPortal } from "./ui";
 
 /** A value typed in a line's right: no box till pointed at or typed in. */
-const TYPE_IN = "no-ring h-8 w-44 min-w-0 rounded-md bg-transparent px-2 text-right text-sm outline-none placeholder:text-ink-3 hover:g-picked focus:bg-fill";
+const TYPE_IN = "no-ring h-8 w-44 min-w-0 rounded-md bg-transparent px-2 text-right text-sm outline-none placeholder:text-ink-3 hover:g-picked focus:g-field";
 const POPUP = "g-unfold glass thick float rounded-lg p-1.5 text-ink outline-none";
 
 /** The agents a role may be: those Iridium's computer has. */
@@ -76,7 +76,7 @@ export function NewRoleFold({ agent, made }: { agent: Agent; made: (r: Role) => 
           placeholder={took?.name}
           onChange={(e) => setName(e.target.value)}
           onKeyDown={(e) => !e.nativeEvent.isComposing && e.keyCode !== 229 && e.key === "Enter" && void create()}
-          className={cn(TYPE_IN, "bg-fill", bad && "text-err")}
+          className={cn(TYPE_IN, "g-field", bad && "text-err")}
         />
       </Field>
       {took && (

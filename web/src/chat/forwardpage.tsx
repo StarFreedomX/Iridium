@@ -85,7 +85,7 @@ function ForwardMsg({ m, open, at }: { m: FwdMsg; open: (f: Fwd) => void; at?: F
   return (
     <MsgRow className="flex min-w-0 items-start gap-2.5">
       {session ? (
-        <span className="grid shrink-0 place-items-center rounded-full bg-fill" style={{ width: size, height: size }}>
+        <span className="grid shrink-0 place-items-center rounded-full g-disc" style={{ width: size, height: size }}>
           {listed ? <ChannelFace id={session} agent={listed.agent} size={size} logo={chatLogoSize(size)} /> : <MemberFace member={m.user} name={m.who} size={size} />}
         </span>
       ) : (

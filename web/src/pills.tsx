@@ -6,7 +6,7 @@ import { cn, Tip } from "./ui";
  *  inside a soft one. */
 export function Pills<T extends string>({ label, value, onChange, options }: { label: string; value: T; onChange: (v: T) => void; options: { value: T; label: string; icon?: ReactNode }[] }) {
   return (
-    <div role="radiogroup" aria-label={label} className="flex shrink-0 rounded-full bg-fill p-0.5">
+    <div role="radiogroup" aria-label={label} className="flex shrink-0 rounded-full p-0.5">
       {options.map((o) => {
         const key = (
           <button

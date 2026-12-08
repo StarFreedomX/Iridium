@@ -154,7 +154,7 @@ function OwnFace({ member, name, agent, size }: { member: string; name?: string;
   const d = useApps().data;
   if (member.startsWith("agent:") && agent)
     return (
-      <span className="grid shrink-0 place-items-center rounded-full bg-fill" style={{ width: size, height: size }}>
+      <span className="g-disc grid shrink-0 place-items-center rounded-full" style={{ width: size, height: size }}>
         <Face id={member.slice(6)} agent={agent} size={size} logo={Math.round(size * 0.64)} />
       </span>
     );
@@ -173,7 +173,7 @@ export function FaceStack({ members, size }: { members: { id: string; agent: Age
   if (!b) return <Face id={a.id} agent={a.agent} size={size} logo={Math.round(size * 0.57)} />;
   const each = Math.round(size * 0.66);
   const disc = (m: typeof a, at: string) => (
-    <span className={cn("absolute grid place-items-center rounded-full bg-fill", at)} style={{ width: each, height: each, boxShadow: "0 0 0 1.5px var(--row-bg, var(--paper))" }}>
+    <span className={cn("absolute grid place-items-center rounded-full bg-disc", at)} style={{ width: each, height: each, boxShadow: "inset 0 0 0 0.5px var(--disc-edge), 0 0 0 1.5px var(--row-bg, var(--paper))" }}>
       <Face id={m.id} agent={m.agent} size={each} logo={Math.round(each * 0.62)} />
     </span>
   );

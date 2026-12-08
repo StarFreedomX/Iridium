@@ -22,7 +22,7 @@ const whole = (n: Numbers) => (n.net === null ? null : n.net + (n.buffer ?? 0) +
 /** One of a few, in a row: the one chosen raised. */
 function Choice<T extends string>({ label, values, value, name, onChange }: { label: string; values: readonly T[]; value: T; name: (v: T) => string; onChange: (v: T) => void }) {
   return (
-    <div role="radiogroup" aria-label={label} className="flex rounded-md bg-fill p-0.5">
+    <div role="radiogroup" aria-label={label} className="flex rounded-md p-0.5">
       {values.map((x) => (
         <button key={x} type="button" role="radio" aria-checked={value === x} onClick={() => onChange(x)} className={cn("g-press h-7 flex-1 rounded-[calc(5px*var(--s))] text-xs pointer-coarse:h-9", value === x ? "bg-paper font-medium text-ink shadow-[0_0_0_0.5px_var(--edge)]" : "text-ink-3 hover:text-ink-2")}>
           {name(x)}
@@ -126,7 +126,7 @@ export function VoiceDock({ side = "top", className }: { side?: "top" | "bottom"
               </li>
             ))}
           </ul>
-          <button type="button" onClick={() => (leave(), setOpen(false))} className="g-press mt-2 flex h-8 w-full items-center justify-center gap-1.5 rounded-md bg-fill text-sm text-err hover:g-picked pointer-coarse:h-10">
+          <button type="button" onClick={() => (leave(), setOpen(false))} className="g-press mt-2 flex h-8 w-full items-center justify-center gap-1.5 rounded-md text-sm text-err hover:g-picked pointer-coarse:h-10">
             <PhoneOff size={15} />
             {t("voice.leave")}
           </button>

@@ -74,7 +74,7 @@ function One({ url, p, name }: { url: string; p: Picture; name: string }) {
           onClick={() => (setFate("coming"), setTries(0), setLater(0), setReloaded(false), setAsked(asked + 1))}
           aria-label={`${why} · ${t("msg.retry")}`}
           style={sized}
-          className={cn("g-press flex max-w-full flex-col items-center justify-center gap-1.5 rounded-lg bg-fill text-xs text-ink-4 shadow-[inset_0_0_0_0.5px_var(--edge)] hover:text-ink-3", !sized && "h-24 w-40")}
+          className={cn("g-press flex max-w-full flex-col items-center justify-center gap-1.5 rounded-lg text-xs text-ink-4 shadow-[inset_0_0_0_0.5px_var(--edge)] hover:text-ink-3", !sized && "h-24 w-40")}
         >
           <ImageOff size={16} aria-hidden />
           {why}
@@ -85,7 +85,7 @@ function One({ url, p, name }: { url: string; p: Picture; name: string }) {
   return (
     <figure className="grid max-w-full gap-1">
       <Zoom full={url} name={name}>
-        <button type="button" aria-label={`${name} · ${t("msg.openImage")}`} className={cn("g-press block max-w-full overflow-hidden rounded-lg shadow-[0_0_0_0.5px_var(--edge)]", fate === "coming" && "bg-fill", !sized && fate === "coming" && "h-24 w-40")}>
+        <button type="button" aria-label={`${name} · ${t("msg.openImage")}`} className={cn("g-press block max-w-full overflow-hidden rounded-lg shadow-[0_0_0_0.5px_var(--edge)]", !sized && fate === "coming" && "h-24 w-40")}>
           <img
             key={`${asked}.${tries}`}
             src={asked || tries ? `${url}&try=${asked}.${tries}` : url}

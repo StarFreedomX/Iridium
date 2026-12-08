@@ -18,7 +18,7 @@ import { ago, cn, own, useLongPress, useMenuAt, usePointAnchor, MenuPortal } fro
 
 export const secretsQ = { queryKey: ["secrets"], queryFn: api.secrets, staleTime: 30_000 };
 const NAME = /^[A-Z][A-Z0-9_]{0,63}$/;
-const BOX = "h-9 w-full min-w-0 rounded-md bg-fill px-2.5 text-sm outline-none placeholder:text-ink-3 focus:bg-fill-2 pointer-coarse:h-11";
+const BOX = "h-9 w-full min-w-0 rounded-md g-field px-2.5 text-sm outline-none placeholder:text-ink-3 pointer-coarse:h-11";
 
 /** The credentials, in 管理 (manage.tsx): what waits on top, a new one being stored (its 新建),
  *  then each by name. */

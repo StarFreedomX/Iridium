@@ -264,7 +264,7 @@ function who(u: Usage | undefined, id: string): { name: string; mark: (size: num
   return {
     name: id ? t("usage.removed") : t("usage.unknown"),
     mark: (n) => (
-      <span className="grid shrink-0 place-items-center rounded-full bg-fill-2 text-ink-3" style={{ width: n, height: n }} aria-hidden>
+      <span className="grid shrink-0 place-items-center rounded-full g-disc text-ink-3" style={{ width: n, height: n }} aria-hidden>
         <Icon size={Math.round(n * 0.55)} strokeWidth={1.75} />
       </span>
     ),
@@ -480,7 +480,7 @@ export function UsagePage() {
   const total = useGlide(m.value(sum), !!u, metric);
   const hit = hitRate(sum);
   const chip = (key: string, label: ReactNode, clear: () => void, mark?: ReactNode, className?: string) => (
-    <button key={key} type="button" onClick={clear} className={cn("g-pop g-press flex h-5 min-w-0 items-center gap-1 rounded-full bg-fill px-2 text-ink-2 hover:g-picked", className)}>
+    <button key={key} type="button" onClick={clear} className={cn("g-pop g-press flex h-5 min-w-0 items-center gap-1 rounded-full px-2 text-ink-2 hover:g-picked", className)}>
       {mark}
       <span className="truncate">{label}</span>
       <X size={11} className="shrink-0" />
@@ -763,7 +763,7 @@ function Ranges({ value, onChange }: { value: number; onChange: (n: number) => v
   const at = Math.max(0, RANGES.indexOf(value as (typeof RANGES)[number]));
   return (
     <div role="radiogroup" aria-label={t("usage.range")} className="relative -ml-1 grid grid-cols-3">
-      <span aria-hidden className="absolute inset-y-0 left-0 w-1/3 rounded-full bg-fill transition-transform duration-(--dur-3) ease-(--ease-out)" style={{ transform: `translateX(${at * 100}%)` }} />
+      <span aria-hidden className="absolute inset-y-0 left-0 w-1/3 rounded-full g-picked transition-transform duration-(--dur-3) ease-(--ease-out)" style={{ transform: `translateX(${at * 100}%)` }} />
       {RANGES.map((n) => (
         <button
           key={n}

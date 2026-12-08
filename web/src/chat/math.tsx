@@ -16,7 +16,7 @@ export function MathTex({ tex, mode, source }: { tex: string; mode: MathMode; so
   const html = r.render(tex, mode);
   if (html === null)
     return mode === "block" ? (
-      <pre className="overflow-x-auto rounded-md bg-fill px-3 py-2.5 whitespace-pre" data-math-bad="">
+      <pre className="overflow-x-auto shadow-[inset_1px_0_0_var(--edge)] px-3 py-2.5 whitespace-pre" data-math-bad="">
         <code>{source}</code>
       </pre>
     ) : (

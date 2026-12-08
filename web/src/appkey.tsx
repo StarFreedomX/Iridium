@@ -112,7 +112,7 @@ export function AppName() {
           else if (e.key === "Escape") end();
         }}
         onBlur={(e) => end(e.currentTarget.value)}
-        className="no-ring h-7 w-full min-w-0 rounded-sm bg-fill px-1.5 text-base font-semibold tracking-[-0.01em] placeholder:text-ink-4"
+        className="no-ring h-7 w-full min-w-0 rounded-sm g-field px-1.5 text-base font-semibold tracking-[-0.01em] placeholder:text-ink-4"
       />
     );
   }

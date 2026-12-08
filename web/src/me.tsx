@@ -127,7 +127,7 @@ export function ThemeSwitch({ theme, setTheme }: { theme: ThemePref; setTheme: (
 }
 
 /** Segmented's look, for keys drawn as its (looks.tsx): the pill, a key, a key chosen. */
-export const SEG_BOX = "flex rounded-md bg-fill p-0.5";
+export const SEG_BOX = "flex rounded-md p-0.5";
 export const SEG_KEY = "g-press grid h-7 min-w-8 place-items-center rounded-[calc(5px*var(--s))] px-1.5 pointer-coarse:h-9";
 export const SEG_ON = "bg-paper text-ink shadow-[0_0_0_0.5px_var(--edge),0_1px_2px_var(--edge)]";
 

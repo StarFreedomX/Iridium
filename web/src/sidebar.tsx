@@ -1161,7 +1161,7 @@ function FavRename({ name, done }: { name: string; done: () => void }) {
         else if (e.key === "Escape") end();
       }}
       onBlur={(e) => end(e.currentTarget.value)}
-      className="no-ring h-6 w-full min-w-0 rounded-sm bg-fill px-1.5 text-md font-medium"
+      className="no-ring h-6 w-full min-w-0 rounded-sm g-field px-1.5 text-md font-medium"
     />
   );
 }
@@ -1191,7 +1191,7 @@ function WsRename({ id, name, done }: { id: number; name: string; done: () => vo
         else if (e.key === "Escape") void end();
       }}
       onBlur={(e) => void end(e.currentTarget.value)}
-      className="no-ring h-6 w-full min-w-0 rounded-sm bg-fill px-1.5 text-md font-medium"
+      className="no-ring h-6 w-full min-w-0 rounded-sm g-field px-1.5 text-md font-medium"
     />
   );
 }
@@ -1316,7 +1316,7 @@ function ServerFace({ srv, size = 14, className }: { srv: FavServer; size?: numb
   return srv.face ? (
     <img src={srv.face} alt="" width={size} height={size} className={cn("shrink-0 rounded-full object-cover", className)} />
   ) : (
-    <span className={cn("grid shrink-0 place-items-center rounded-full bg-fill-2 text-[length:calc(9px*var(--s))] leading-none font-semibold text-ink-2", className)} style={{ width: size, height: size }}>
+    <span className={cn("grid shrink-0 place-items-center rounded-full g-disc text-[length:calc(9px*var(--s))] leading-none font-semibold text-ink-2", className)} style={{ width: size, height: size }}>
       {srv.local ? "Ir" : [...srv.title][0]?.toUpperCase()}
     </span>
   );
@@ -1626,7 +1626,7 @@ export function Rename({ s, done, className }: { s: Session; done: () => void; c
         else if (e.key === "Escape") void end();
       }}
       onBlur={(e) => void end(e.currentTarget.value)}
-      className={cn("no-ring h-6 w-full min-w-0 rounded-sm bg-fill px-1.5 text-base", className)}
+      className={cn("no-ring h-6 w-full min-w-0 rounded-sm g-field px-1.5 text-base", className)}
     />
   );
 }
@@ -1911,7 +1911,7 @@ function Empty() {
       {t(listed ? "nav.empty" : "nav.offline")}
       {/* No row to press a "+" on: the file browser, 在此新建 in it (kumo, 2026-11-25). */}
       {listed && full && (
-        <FileBrowserTrigger place={{ path: "" }} className="g-press flex h-8 items-center gap-1.5 rounded-md bg-fill px-3 text-sm text-ink-2 hover:g-picked hover:text-ink pointer-coarse:h-10">
+        <FileBrowserTrigger place={{ path: "" }} className="g-press flex h-8 items-center gap-1.5 rounded-md px-3 text-sm text-ink-2 hover:g-picked hover:text-ink pointer-coarse:h-10">
           <FolderPlus size={15} />
           {t("browse.title")}
         </FileBrowserTrigger>

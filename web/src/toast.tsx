@@ -49,7 +49,7 @@ export const badName = (e: unknown) => {
 /** A name refused: why; another error: its words. */
 export const nameError = (e: unknown) => badName(e) || errText(e);
 
-const toastKey = "g-press ml-1 h-7 shrink-0 rounded-full bg-fill px-3 text-xs font-medium hover:g-picked";
+const toastKey = "g-press ml-1 h-7 shrink-0 rounded-full px-3 text-xs font-medium hover:g-picked";
 
 /** Progress ring with the percentage inset (spins while the total size is unknown); a visually
  *  hidden <progress> carries the semantics for assistive technology. */

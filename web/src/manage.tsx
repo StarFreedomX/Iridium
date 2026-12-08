@@ -700,7 +700,7 @@ export function NewInvite({ done }: { done: (id?: string) => void }) {
       <Head face={<Pending />} name={t("manage.newInvite")} />
       <Block>
         <Field label={t("term.name")}>
-          <input autoFocus={fine()} value={name} maxLength={12} onChange={(e) => setName(e.target.value)} aria-label={t("term.name")} className="no-ring h-9 w-full min-w-0 rounded-md bg-fill px-2.5 text-sm placeholder:text-ink-3" />
+          <input autoFocus={fine()} value={name} maxLength={12} onChange={(e) => setName(e.target.value)} aria-label={t("term.name")} className="no-ring h-9 w-full min-w-0 rounded-md g-field px-2.5 text-sm placeholder:text-ink-3" />
         </Field>
         <GuestField on={guest} onChange={setGuest} />
         <Unfold open={guest} bleed>
@@ -752,7 +752,7 @@ function InviteLink({ id }: { id: string }) {
       <Field label={t("manage.link")}>
         <CopyKey text={inv.url} />
       </Field>
-      <code data-secret className="no-bar block overflow-x-auto rounded-md bg-fill px-3 py-2 font-mono text-xs leading-5 whitespace-nowrap text-ink select-all">
+      <code data-secret className="no-bar block overflow-x-auto shadow-[inset_1px_0_0_var(--edge)] px-3 py-2 font-mono text-xs leading-5 whitespace-nowrap text-ink select-all">
         {inv.url}
       </code>
     </Block>
@@ -916,7 +916,7 @@ function NewApp({ done }: { done: (row?: string) => void }) {
       {pick.input}
       <Block>
         <Field label={t("term.name")}>
-          <input autoFocus={fine()} value={name} maxLength={32} onChange={(e) => setName(e.target.value)} aria-label={t("term.name")} className="no-ring h-9 w-full min-w-0 rounded-md bg-fill px-2.5 text-sm" />
+          <input autoFocus={fine()} value={name} maxLength={32} onChange={(e) => setName(e.target.value)} aria-label={t("term.name")} className="no-ring h-9 w-full min-w-0 rounded-md g-field px-2.5 text-sm" />
         </Field>
       </Block>
       <div className="flex justify-end gap-2 pt-3">
@@ -930,7 +930,7 @@ function NewApp({ done }: { done: (row?: string) => void }) {
 }
 
 /** A box typed in on a field's line (新建's address and name). */
-const FIELD_BOX = "no-ring h-9 w-full min-w-0 rounded-md bg-fill px-2.5 text-sm placeholder:text-ink-3";
+const FIELD_BOX = "no-ring h-9 w-full min-w-0 rounded-md g-field px-2.5 text-sm placeholder:text-ink-3";
 
 /** 新建 of Link: a Link to another Iridium: its address, and the kinds of agent of this one
  *  offered there (none: linked all the same, kumo, 2026-12-05). It pairs there by a code, no
@@ -1154,7 +1154,7 @@ function CopyLine({ label, text, secret, keys }: { label: string; text: string; 
         <CopyKey text={text} />
         {keys}
       </Field>
-      <code data-secret={secret ? "" : undefined} className="no-bar block overflow-x-auto rounded-md bg-fill px-3 py-2 font-mono text-xs leading-5 whitespace-nowrap text-ink select-all">
+      <code data-secret={secret ? "" : undefined} className="no-bar block overflow-x-auto shadow-[inset_1px_0_0_var(--edge)] px-3 py-2 font-mono text-xs leading-5 whitespace-nowrap text-ink select-all">
         {text}
       </code>
     </>
@@ -1597,7 +1597,7 @@ function AgentComputerFold({ agent, info }: { agent: Agent; info: ExecAgent }) {
               placeholder={t("manage.desktopPathPlaceholder")}
               onChange={(e) => setPathVal(e.target.value)}
               onKeyDown={(e) => e.key === "Enter" && void savePath()}
-              className="h-8 min-w-0 flex-1 rounded-md bg-fill px-2.5 font-mono text-xs text-ink placeholder:text-ink-3 sm:max-w-77.5"
+              className="h-8 min-w-0 flex-1 rounded-md g-field px-2.5 font-mono text-xs text-ink placeholder:text-ink-3 sm:max-w-77.5"
             />
             {dirty && (
               <button

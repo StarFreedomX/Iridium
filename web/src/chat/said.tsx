@@ -241,7 +241,7 @@ function Face({ who, size }: { who: You | From; size: number }) {
   if (who.agent) {
     const faceId = who.session;
     return (
-      <span className="grid shrink-0 place-items-center rounded-full bg-fill" style={{ width: size, height: size }} aria-label={t(who.workflow ? "msg.workflow" : "msg.agent")}>
+      <span className="g-disc grid shrink-0 place-items-center rounded-full" style={{ width: size, height: size }} aria-label={t(who.workflow ? "msg.workflow" : "msg.agent")}>
         {faceId ? <ChannelFace id={faceId} agent={who.agent} size={size} logo={chatLogoSize(size)} /> : <Logo agent={who.agent} size={chatLogoSize(size)} />}
       </span>
     );
@@ -249,7 +249,7 @@ function Face({ who, size }: { who: You | From; size: number }) {
   if (!who.channel) {
     // A session not in the list: try its custom face if its id is known, else a terminal-like mark and the bot.
     const fallback = (
-      <span className="relative grid shrink-0 place-items-center rounded-full bg-fill-2 text-ink-2" style={{ width: size, height: size }}>
+      <span className="relative grid shrink-0 place-items-center rounded-full g-disc text-ink-2" style={{ width: size, height: size }}>
         <SquareTerminal size={size / 2} strokeWidth={2} aria-hidden />
         {badge}
       </span>
@@ -691,7 +691,7 @@ export const Assistant = memo(function Assistant({ b, session, draft }: { b: Blo
  *  what was given is kept (rec). */
 function GivenText({ text, rec, files, session }: { text: string; rec?: GivenRec; files?: FileRef[] | null; session: string }) {
   return (
-    <div className="flex min-w-0 flex-col gap-2 rounded-xl bg-fill px-3.5 py-2.5">
+    <div className="flex min-w-0 flex-col gap-2 shadow-[inset_1px_0_0_var(--edge)] px-3.5 py-2.5">
       {text && <p className="m-0 text-sm leading-6 whitespace-pre-wrap text-ink-2 [overflow-wrap:anywhere]">{text}</p>}
       {files?.map((f) => <Attached key={f.ref} session={session} f={f} />)}
       {rec && <GivenSize rec={rec} />}

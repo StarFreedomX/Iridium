@@ -593,7 +593,7 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer({ s,
                       </button>
                     </Zoom>
                   ) : (
-                    <span className="flex h-14 w-44 items-center gap-2 bg-fill px-2.5">
+                    <span className="flex h-14 w-44 items-center gap-2 px-2.5">
                       {a.error ? <RotateCw size={16} className="shrink-0 text-err" /> : CODE.test(a.file.name) ? <FileCode2 size={16} className="shrink-0 text-ink-3" /> : <FileText size={16} className="shrink-0 text-ink-3" />}
                       <span className="min-w-0">
                         <span className="block truncate text-sm">{a.file.name}</span>

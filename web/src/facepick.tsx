@@ -136,7 +136,7 @@ export function FacePick({ label, preview, set, disabled, upload, still }: { lab
                     const v = emojiOf(e.target.value);
                     if (v) void give(v);
                   }}
-                  className="no-ring h-8 w-32 min-w-0 rounded-md bg-fill px-2.5 text-sm placeholder:text-ink-3 pointer-coarse:h-10"
+                  className="no-ring h-8 w-32 min-w-0 rounded-md g-field px-2.5 text-sm placeholder:text-ink-3 pointer-coarse:h-10"
                 />
               </>
             ) : (
@@ -159,7 +159,7 @@ export function FacePick({ label, preview, set, disabled, upload, still }: { lab
   );
 }
 
-const INPUT = "no-ring w-full min-w-0 rounded-md bg-fill px-2.5 text-base placeholder:text-ink-3";
+const INPUT = "no-ring w-full min-w-0 rounded-md g-field px-2.5 text-base placeholder:text-ink-3";
 
 /** A line of the card, typed: saved as it is left (Enter leaves it), Esc puts back what it was.
  *  bad: why what is typed cannot be saved ("": it can; blank: it cannot, and nothing is said);

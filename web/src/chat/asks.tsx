@@ -248,7 +248,7 @@ function Decide({ a, cwd, busy, wait, send }: { a: Ask; cwd: string; busy: boole
       {open && (
         <CardDetails>
           {plan ? (
-            <div className="rounded-md bg-fill/60 px-3 py-2">
+            <div className="shadow-[inset_1px_0_0_var(--edge)] px-3 py-2">
               <Markdown text={plan} className="text-base" />
             </div>
           ) : (
@@ -269,7 +269,7 @@ function Decide({ a, cwd, busy, wait, send }: { a: Ask; cwd: string; busy: boole
               )}
             </dl>
           )}
-          {!manual && wait === undefined && <input value={why} onChange={(e) => setWhy(e.target.value)} placeholder={t("ask.reason")} aria-label={t("ask.reason")} disabled={busy} className="no-ring h-8 rounded-md bg-fill px-2.5 text-sm placeholder:text-ink-3" />}
+          {!manual && wait === undefined && <input value={why} onChange={(e) => setWhy(e.target.value)} placeholder={t("ask.reason")} aria-label={t("ask.reason")} disabled={busy} className="no-ring h-8 rounded-md g-field px-2.5 text-sm placeholder:text-ink-3" />}
         </CardDetails>
       )}
     </>
@@ -285,7 +285,7 @@ function Mark({ n, on, square }: { n: number; on: boolean; square: boolean }) {
       className={cn(
         "grid size-5 shrink-0 place-items-center text-[length:calc(11px*var(--s))] font-semibold tabular-nums transition-[background-color,color,transform] duration-(--dur-2) ease-(--ease-out)",
         square ? "rounded-[calc(6px*var(--s))]" : "rounded-full",
-        on ? "scale-105 bg-ink text-on-ink" : "bg-ink/10 text-ink-2 group-hover:text-ink-2",
+        on ? "scale-105 bg-ink text-on-ink" : "g-disc text-ink-2 group-hover:text-ink-2",
       )}
     >
       {on ? <Check size={12} strokeWidth={3} /> : n}
@@ -378,7 +378,7 @@ function Question({ a, busy, wait, send }: { a: Ask; busy: boolean; wait?: strin
                 );
               })}
               {wait === undefined && (
-                <label className="flex items-center gap-2.5 rounded-md py-0.5 pr-0.5 pl-2.5 focus-within:bg-fill/70">
+                <label className="flex items-center gap-2.5 rounded-md py-0.5 pr-0.5 pl-2.5 focus-within:g-picked-in">
                   <PenLine size={13} className="shrink-0 text-ink-4" />
                   <input
                     value={own[i]}

@@ -54,8 +54,8 @@ export function LocalLogin() {
             if (typed) void go({ name: typed });
           }}
         >
-          <input value={name} placeholder={t("local.name")} aria-label={t("local.name")} autoFocus={logins.length === 0} onChange={(e) => setName(e.target.value)} className="no-ring h-9 min-w-0 flex-1 rounded-md bg-fill px-2.5 text-sm select-text" />
-          <button type="submit" disabled={!typed || busy} className={cn("g-press h-9 shrink-0 rounded-md px-3 text-sm", typed ? "bg-ink font-medium text-on-ink" : "bg-fill text-ink-3")}>
+          <input value={name} placeholder={t("local.name")} aria-label={t("local.name")} autoFocus={logins.length === 0} onChange={(e) => setName(e.target.value)} className="no-ring h-9 min-w-0 flex-1 rounded-md g-field px-2.5 text-sm select-text" />
+          <button type="submit" disabled={!typed || busy} className={cn("g-press h-9 shrink-0 rounded-md px-3 text-sm", typed ? "bg-ink font-medium text-on-ink" : "text-ink-3")}>
             {t("local.enter")}
           </button>
         </form>

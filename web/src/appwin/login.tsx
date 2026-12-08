@@ -369,7 +369,7 @@ function Who({
           type="button"
           aria-label="头像"
           onClick={() => file.current?.click()}
-          className="group g-press relative grid size-22 place-items-center overflow-hidden rounded-full bg-fill text-ink-3"
+          className="group g-press relative grid size-22 place-items-center overflow-hidden rounded-full g-disc text-ink-3"
         >
           {me.avatar ? (
             <img
@@ -431,7 +431,7 @@ function Who({
             aria-label="名字"
             spellCheck={false}
             autoComplete="name"
-            className="h-10 rounded-lg bg-fill px-3 text-center text-sm outline-none select-text placeholder:text-ink-3"
+            className="h-10 rounded-lg g-field px-3 text-center text-sm outline-none select-text placeholder:text-ink-3"
           />
           <button
             type="submit"
@@ -570,7 +570,7 @@ function Face({ s, size = 36 }: { s: Server; size?: number }) {
   if (!s.face)
     return (
       <span
-        className="grid shrink-0 place-items-center rounded-full bg-fill-2 font-semibold text-ink-2"
+        className="grid shrink-0 place-items-center rounded-full g-disc font-semibold text-ink-2"
         style={{ width: size, height: size, fontSize: size * 0.4 }}
       >
         {[...(s.title || s.host)][0]?.toUpperCase()}
@@ -656,7 +656,7 @@ function Servers({
           closing the public address, are pressed twice (docs/前端设计规范.md "确认在原处"). */}
         <Row
           icon={
-            <span className="grid size-9 place-items-center rounded-full bg-fill text-ink-2">
+            <span className="grid size-9 place-items-center rounded-full g-disc text-ink-2">
               <Monitor size={16} />
             </span>
           }
@@ -1091,7 +1091,7 @@ function NameField({
         else clipboardKeys(e, setV);
       }}
       className={cn(
-        "h-7 w-full min-w-0 rounded-md bg-fill px-1.5 text-sm font-medium outline-none select-text placeholder:text-ink-3",
+        "h-7 w-full min-w-0 rounded-md g-field px-1.5 text-sm font-medium outline-none select-text placeholder:text-ink-3",
         className,
       )}
     />

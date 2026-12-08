@@ -43,7 +43,7 @@ export function ChannelCard({ id, agent, done }: { id: string; agent: Agent; don
   return (
     <ProfileCard
       face={
-        <span className={cn("grid size-14 place-items-center rounded-full", !several && "bg-fill")}>
+        <span className={cn("grid size-14 place-items-center rounded-full", !several && "g-disc")}>
           <Face id={id} agent={sole?.agent ?? agent} size={56} logo={30} channel none={several ? <FaceStack members={group} size={56} /> : sole ? <Face id={sole.id} agent={sole.agent} size={56} logo={30} /> : undefined} />
         </span>
       }
