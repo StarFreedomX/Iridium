@@ -92,15 +92,18 @@ export function RoleBoard() {
 }
 
 /** A card's size and the strip's measures (px): a computer's as the hand's cards, a phone's
- *  smaller, both rows within the window (kumo, 2026-12-08). label: a kind's name over its run;
- *  apart: between two runs in a row; between: between the rows. */
-const DESK = { w: 152, h: 208, gap: 14, apart: 48, label: 34, between: 22, pad: 40 };
-const PHONE_SIZE = { w: 112, h: 154, gap: 10, apart: 28, label: 30, between: 16, pad: 20 };
+ *  smaller, both rows within the window (kumo, 2026-12-08). over: how much of a card the next of
+ *  its kind lies on (a loose hand, kumo, 2026-12-08: about a fifth; a phone's less, so a model's
+ *  name as "deepseek-flash" is whole beside it); label: a kind's name over its
+ *  run; apart: between two runs in a row; between: between the rows. */
+const DESK = { w: 152, h: 208, over: 34, apart: 48, label: 34, between: 22, pad: 40 };
+const PHONE_SIZE = { w: 112, h: 154, over: 14, apart: 28, label: 30, between: 16, pad: 20 };
 type Measures = typeof DESK;
 
 /** Where everything on the strip lies (counts: each kind's cards, its + card the last): the kinds
  *  take the two rows in turn, kind 0 on top, 1 under it, 2 on top after 0's run, 3 under after 1's
- *  (kumo, 2026-12-08: "上下两排" are kinds, each a line of its cards); a run its cards side by side.
+ *  (kumo, 2026-12-08: "上下两排" are kinds, each a line of its cards); a run its cards each a
+ *  little over the one before (over).
  *  run(g): kind g's row, its left and width; card(g, i): its card i's place from the strip's top
  *  left. width, height: the strip's. Exported for its test. */
 export function board(counts: number[], m: Measures) {
@@ -108,13 +111,13 @@ export function board(counts: number[], m: Measures) {
   const runs = counts.map((n, g) => {
     const row = g % 2;
     const x = ends[row]!;
-    const w = n * (m.w + m.gap) - m.gap;
+    const w = n * (m.w - m.over) + m.over;
     ends[row] = x + w + m.apart;
     return { row, x, w, y: row * (m.label + m.h + m.between) };
   });
   const width = Math.max(...ends.map((e) => e - m.apart + m.pad), 2 * m.pad);
   const height = 2 * (m.label + m.h) + m.between;
-  const card = (g: number, i: number) => ({ x: runs[g]!.x + i * (m.w + m.gap), y: runs[g]!.y + m.label });
+  const card = (g: number, i: number) => ({ x: runs[g]!.x + i * (m.w - m.over), y: runs[g]!.y + m.label });
   return { width, height, run: (g: number) => runs[g]!, card };
 }
 
@@ -132,7 +135,8 @@ function Cards({ roles, kinds, hueOf, kindName }: { roles: Role[]; kinds: Agent[
   useLayoutEffect(() => {
     if (box.current) box.current.scrollLeft = stripLeft;
   }, []);
-  // A card come or gone: the rest glide to their places.
+  // A card come or gone: the rest glide to their places. Each lies over the one before it (the
+  // later in the page above), none brought up over another as it is pointed at.
   const glide = "absolute top-0 left-0 transition-transform duration-(--dur-4) ease-(--ease-spring)";
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -162,7 +166,7 @@ function Cards({ roles, kinds, hueOf, kindName }: { roles: Role[]; kinds: Agent[
                   const c = lay.card(g, i);
                   return (
                     <div key={r?.id ?? "new"} className={glide} style={{ width: m.w, height: m.h, transform: `translate(${c.x}px,${c.y}px)` }}>
-                      {r ? <RoleCardKey role={r} hue={hueOf(`role:${r.id}`)} small={phone} /> : <NewCard agent={k} small={phone} />}
+                      {r ? <RoleCardKey role={r} hue={hueOf(`role:${r.id}`)} small={phone} under={m.over} /> : <NewCard agent={k} small={phone} />}
                     </div>
                   );
                 })}
@@ -223,15 +227,19 @@ function RoleCard({ name, faint, agent, avatar, tint, runs, intro, big, little, 
   );
 }
 
-/** A card's paper: the hand's, its shadow; raised a little as it is pointed at. */
-const PAPER = "relative flex aspect-[152/208] min-w-0 flex-col overflow-hidden rounded-[16px] bg-paper text-left text-ink shadow-[0_3px_10px_rgba(0,0,0,0.12),0_0_0_0.5px_var(--edge)]";
-const LIFT = "g-press outline-none select-none transition-[transform,box-shadow] duration-(--dur-2) ease-(--ease-out) hover:-translate-y-1 hover:shadow-[0_10px_24px_rgba(0,0,0,0.16),0_0_0_0.5px_var(--edge)] focus-visible:ring-2 focus-visible:ring-ink/30";
+/** A card's paper: the hand's, its shadow. */
+const SHEET = "relative flex aspect-[152/208] min-w-0 flex-col overflow-hidden rounded-[16px] bg-paper text-left text-ink";
+const PAPER = `${SHEET} shadow-[0_3px_10px_rgba(0,0,0,0.12),0_0_0_0.5px_var(--edge)]`;
+/** A card on the strip: a soft shade off its left edge onto the card it lies on; raised a little
+ *  as it is pointed at or focused, in place (transform only, still under the card after it). */
+const LIFT = `${SHEET} outline-none select-none transition-[transform,box-shadow] duration-(--dur-2) ease-(--ease-out) shadow-[-5px_0_12px_-4px_rgba(0,0,0,0.14),0_3px_10px_rgba(0,0,0,0.1),0_0_0_0.5px_var(--edge)] hover:-translate-y-1 hover:shadow-[-6px_0_14px_-4px_rgba(0,0,0,0.16),0_10px_24px_rgba(0,0,0,0.16),0_0_0_0.5px_var(--edge)] focus-visible:-translate-y-1 focus-visible:ring-2 focus-visible:ring-ink/30`;
 
-/** A role's card on the strip, filling its place: pressed, the role whole. small: a phone's. */
-function RoleCardKey({ role, hue, small }: { role: Role; hue: number; small?: boolean }) {
+/** A role's card on the strip, filling its place: pressed, the role whole. small: a phone's.
+ *  under: the strip at its right the next card lies on, its words kept out of it. */
+function RoleCardKey({ role, hue, small, under }: { role: Role; hue: number; small?: boolean; under: number }) {
   const runs = useRuns(role);
   return (
-    <button type="button" onClick={() => showRole(role.id)} className={cn(PAPER, LIFT, "size-full", small ? "p-3" : "p-3.5")}>
+    <button type="button" onClick={() => showRole(role.id)} className={cn(LIFT, "size-full", small ? "p-3" : "p-3.5")} style={{ paddingRight: under + (small ? 0 : 8) }}>
       <RoleCard name={role.name} agent={role.agent} avatar={role.avatar} tint={cardTint(hue, role.color)} runs={runs} intro={introOf(role.persona)} little={small} />
     </button>
   );
@@ -241,7 +249,7 @@ function RoleCardKey({ role, hue, small }: { role: Role; hue: number; small?: bo
  *  agent at work, as the hand's last card; its foot 新建角色. */
 function NewCard({ agent, small }: { agent: Agent; small?: boolean }) {
   return (
-    <button type="button" onClick={() => showRole(`new:${agent}`)} className={cn(PAPER, LIFT, "size-full text-ink-3")}>
+    <button type="button" onClick={() => showRole(`new:${agent}`)} className={cn(LIFT, "size-full text-ink-3")}>
       <span className="grid flex-1 place-items-center bg-[color-mix(in_srgb,var(--run)_12%,var(--paper))] text-[color-mix(in_srgb,var(--run)_80%,var(--ink))]">
         <Plus size={small ? 36 : 48} strokeWidth={1.2} />
       </span>

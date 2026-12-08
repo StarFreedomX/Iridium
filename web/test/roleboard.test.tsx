@@ -217,20 +217,22 @@ test("a role's effort refused: the slider back at the role's", async () => {
   expect(thumb(host).getAttribute("aria-valuetext")).toBe(t("effort.low"));
 });
 
-test("the strip: two rows, the kinds taking them in turn, each a run of its cards left to right", () => {
-  const m = { w: 100, h: 140, gap: 10, apart: 40, label: 30, between: 20, pad: 20 };
+test("the strip: two rows, the kinds taking them in turn, each a run of its cards left to right, each over the one before", () => {
+  const m = { w: 100, h: 140, over: 20, apart: 40, label: 30, between: 20, pad: 20 };
   const a = board([3, 2, 1, 4], m);
-  // Kind 0 on top, its cards side by side; kind 1 under it.
+  // Kind 0 on top, each card 80 on from the one before (20 of it under the next); kind 1 under it.
   expect([a.card(0, 0), a.card(0, 1), a.card(0, 2)].map((c) => [c.x, c.y])).toEqual([
     [20, 30],
-    [130, 30],
-    [240, 30],
+    [100, 30],
+    [180, 30],
   ]);
   expect([a.card(1, 0).x, a.card(1, 0).y]).toEqual([20, 30 + 140 + 20 + 30]);
+  // A run as wide as its cards less what lies under: 3 cards 260, 2 cards 180, 1 card 100, 4 cards 340.
+  expect(a.run(0).w).toBe(260);
   // Kind 2 on top after kind 0's run; kind 3 under after kind 1's.
-  expect(a.run(2)).toMatchObject({ row: 0, x: 20 + 320 + 40 });
-  expect(a.run(3)).toMatchObject({ row: 1, x: 20 + 210 + 40 });
+  expect(a.run(2)).toMatchObject({ row: 0, x: 20 + 260 + 40 });
+  expect(a.run(3)).toMatchObject({ row: 1, x: 20 + 180 + 40 });
   // As wide as the longer row, as tall as two.
-  expect(a.width).toBe(Math.max(380 + 100, 270 + 430) + 20);
+  expect(a.width).toBe(Math.max(320 + 100, 240 + 340) + 20);
   expect(a.height).toBe(2 * (30 + 140) + 20);
 });
