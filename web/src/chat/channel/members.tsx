@@ -9,7 +9,7 @@ import { change } from "../../pending";
 import { Popover } from "@base-ui/react/popover";
 import { useQueryClient } from "@tanstack/react-query";
 import { AtSign, ChevronRight, LayoutGrid, Box, Check, CircleStop, Contact, FoldVertical, Mail, PencilLine, Plus, ScrollText, ShieldCheck, UserMinus } from "lucide-react";
-import { useRef, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
 import { api } from "../../api/client";
 import { stopTurn } from "../live";
 import type { ChannelMembers, SessionState as LiveSession, Session, Trigger } from "../../api/types.gen";
@@ -395,22 +395,40 @@ function MemberMenu({ at, close, ...items }: { at: { x: number; y: number } | nu
  *  "@nick" into the composer; record: its session's record, where the page has its own way
  *  there; ask: 移出, 编辑资料, opened by the one who draws the menu (MemberAsks). */
 export function MemberItems({ channel, a, may, call, record, ask }: { channel: string; a: AgentRow; may: boolean; call?: (nick: string) => void; record?: (session: string, name?: string) => void; ask: (kind: AskKind) => void }) {
-  // A node's agent (who.ts) has no session here: its 提及 alone.
+  // A node's agent (who.ts) has no session here: its 提及, and its record read through its node
+  // (nodeRec), as its card has them.
   const id = localSession(a);
   const real = useSession(id ?? null);
   const row = useList()?.find((x) => id !== undefined && x.id === id);
   const s = real ?? (row && ghostOf(row));
+  const full = useManages();
+  const rec = !s && full && canOf(a).record ? nodeRec(a) : null;
+  // Whole as it opens: the record fetched as the menu is drawn.
+  useEffect(() => void (rec && recordAhead(rec)), [rec]);
   // A guest of the channel: what its agents are set to as a member has it, from what it is shown
   // of each (docs/api.md "身份"); before that is there, 提及 alone.
-  if (!s)
-    return call && a.nick ? (
-      <Menu.Item onClick={() => requestAnimationFrame(() => call(callOf(a)))} style={{ "--i": 0 } as CSSProperties} className={ITEM}>
-        <span className="text-ink-2">
-          <AtSign size={15} />
-        </span>
-        <span className="flex-1">{t("channel.call")}</span>
-      </Menu.Item>
-    ) : null;
+  if (!s) {
+    return (
+      <>
+        {call && a.nick && (
+          <Menu.Item onClick={() => requestAnimationFrame(() => call(callOf(a)))} style={{ "--i": 0 } as CSSProperties} className={ITEM}>
+            <span className="text-ink-2">
+              <AtSign size={15} />
+            </span>
+            <span className="flex-1">{t("channel.call")}</span>
+          </Menu.Item>
+        )}
+        {rec && (
+          <Menu.Item onClick={() => requestAnimationFrame(() => (record ?? showRecord)(rec, a.nick))} style={{ "--i": 1 } as CSSProperties} className={ITEM}>
+            <span className="text-ink-2">
+              <ScrollText size={15} />
+            </span>
+            <span className="flex-1">{t("channel.session")}</span>
+          </Menu.Item>
+        )}
+      </>
+    );
+  }
   return <Items channel={channel} a={a} s={s} may={may} call={call} record={record} ask={ask} />;
 }
 
