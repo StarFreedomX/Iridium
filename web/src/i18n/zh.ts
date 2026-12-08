@@ -643,6 +643,7 @@ export const zh = {
   "quota.onDay": "{date}重置",
   "quota.readOn": "读取于 {time}",
   "quota.refresh": "刷新",
+  "quota.account": "账号 {n}",
 
   "mode.default": "每次询问",
   "mode.acceptEdits": "自动接受编辑",
