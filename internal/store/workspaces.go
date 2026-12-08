@@ -67,21 +67,6 @@ func (s *Store) AssignAuto(session string, workspace int64) (bool, error) {
 	return n == 1, err
 }
 
-// Regroup moves session from workspace from to workspace to (0: none) by discovery, if discovery
-// put it there and you did not move it since. False if it was not moved.
-func (s *Store) Regroup(session string, from, to int64) (bool, error) {
-	var ws any
-	if to != 0 {
-		ws = to
-	}
-	r, err := s.db.Exec(`UPDATE assignments SET workspace = ?, at = ? WHERE session = ? AND workspace = ? AND manual = 0`, ws, now(), session, from)
-	if err != nil {
-		return false, err
-	}
-	n, err := r.RowsAffected()
-	return n == 1, err
-}
-
 // Move is the user moving a session to a workspace (0: none). It sticks: discovery never moves
 // the session again.
 func (s *Store) Move(session string, workspace int64) error {
@@ -123,27 +108,88 @@ func (s *Store) RenameWorkspace(id int64, name string) error {
 	return nil
 }
 
-// DeleteWorkspace drops a workspace; its sessions are left with none (未归类), still seen, so
-// they are not classified again.
-func (s *Store) DeleteWorkspace(id int64) error {
+// DeleteWorkspace drops a workspace, removed by you: its sessions are put in none by hand (未分组),
+// so discovery leaves them there, and its folder is marked ungrouped (only: that folder alone, not
+// those below it), so discovery makes no group there again.
+func (s *Store) DeleteWorkspace(id int64, only bool) error {
 	return s.Tx(func(tx *sql.Tx) error {
-		// Its sessions grouped again by discovery, those you moved there too.
-		if _, err := tx.Exec(`UPDATE assignments SET workspace = NULL, manual = 0 WHERE workspace = ?`, id); err != nil {
+		var path string
+		err := tx.QueryRow(`SELECT path FROM workspaces WHERE id = ?`, id).Scan(&path)
+		if errors.Is(err, sql.ErrNoRows) {
+			return ErrNoWorkspace
+		}
+		if err != nil {
+			return err
+		}
+		if _, err := tx.Exec(`UPDATE assignments SET workspace = NULL, manual = 1, at = ? WHERE workspace = ?`, now(), id); err != nil {
 			return err
 		}
 		// A basic login given it is given it no more (docs/api.md "身份").
 		if _, err := tx.Exec(`DELETE FROM login_guilds WHERE guild = ?`, id); err != nil {
 			return err
 		}
-		r, err := tx.Exec(`DELETE FROM workspaces WHERE id = ?`, id)
-		if err != nil {
+		if _, err := tx.Exec(`DELETE FROM workspaces WHERE id = ?`, id); err != nil {
 			return err
 		}
-		if n, _ := r.RowsAffected(); n == 0 {
+		_, err = tx.Exec(`INSERT INTO ungrouped (path, only, at) VALUES (?, ?, ?)
+			ON CONFLICT (path) DO UPDATE SET only = excluded.only, at = excluded.at`, path, only, now())
+		return err
+	})
+}
+
+// DropWorkspace removes workspace id as discovery would never have made it (upgrade
+// 0.2.121-computer-groups): its sessions to none as discovery's, so a group made there by hand
+// later takes them; its folder not marked. ErrNoWorkspace if there is none.
+func (s *Store) DropWorkspace(id int64) error {
+	return s.Tx(func(tx *sql.Tx) error {
+		var n int
+		if err := tx.QueryRow(`SELECT COUNT(*) FROM workspaces WHERE id = ?`, id).Scan(&n); err != nil {
+			return err
+		}
+		if n == 0 {
 			return ErrNoWorkspace
 		}
-		return nil
+		// Before the group goes: its assignments go with it (ON DELETE CASCADE).
+		if _, err := tx.Exec(`UPDATE assignments SET workspace = NULL, manual = 0, at = ? WHERE workspace = ?`, now(), id); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(`DELETE FROM login_guilds WHERE guild = ?`, id); err != nil {
+			return err
+		}
+		_, err := tx.Exec(`DELETE FROM workspaces WHERE id = ?`, id)
+		return err
 	})
+}
+
+// Ungrouped is a folder whose group was removed (DeleteWorkspace): discovery groups no session
+// there, nor below it unless Only.
+type Ungrouped struct {
+	Path string
+	Only bool
+}
+
+// Ungrouped is every folder whose group was removed and not made again by hand.
+func (s *Store) Ungrouped() ([]Ungrouped, error) {
+	rows, err := s.db.Query(`SELECT path, only FROM ungrouped ORDER BY path`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Ungrouped
+	for rows.Next() {
+		var u Ungrouped
+		if err := rows.Scan(&u.Path, &u.Only); err != nil {
+			return nil, err
+		}
+		out = append(out, u)
+	}
+	return out, rows.Err()
+}
+
+// Regrouped takes the mark off folder path: a group was made there by hand.
+func (s *Store) Regrouped(path string) error {
+	_, err := s.db.Exec(`DELETE FROM ungrouped WHERE path = ?`, path)
+	return err
 }
 
 // Adopt puts the given sessions in workspace, those that are in none and were never moved by

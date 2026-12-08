@@ -385,3 +385,86 @@ func TestUpgradeWakeWeb(t *testing.T) {
 		t.Fatalf("after the upgrade: %s, want %s", got, want)
 	}
 }
+
+// 0.2.121-link-kinds: the kind of another Iridium's agent kept beside its login moves onto it;
+// what was kept beside goes.
+func TestUpgradeLinkKinds(t *testing.T) {
+	t.Parallel()
+	s, _, _ := setup(t)
+	info, _, err := s.gate().CreateApp("east", linkAppType)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.st.AddApprovedLogin(info.ID, "agent:s1", "Kaede", time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	_ = s.st.Keep("linkagent:"+info.ID+"/agent:s1", "codex")
+	_ = s.st.Keep("linkagent:"+info.ID+"/agent:gone", "pi")
+	_ = s.st.Keep(upgradePrefix+"0.2.121-link-kinds", "")
+	s.upgrade(upgrades)
+	if l, _, _ := s.st.Login(info.ID, "agent:s1"); l.Agent != "codex" || l.Name != "Kaede" {
+		t.Errorf("its login: %+v", l)
+	}
+	if left, _ := s.st.KeptUnder("linkagent:"); len(left) != 0 {
+		t.Errorf("left beside: %v", left)
+	}
+}
+
+// Before 0.2.121 a group was made of each folder at another computer a session was in; one is
+// made there by hand alone now (kumo, 2026-12-08). A group there holding a channel a person
+// opened, not archived, is kept; one holding only an archived one, or one no person opened, or
+// nothing, goes, its rows to none (as discovery's: a group made there later takes them). Groups
+// here stay.
+func TestUpgradeComputerGroups(t *testing.T) {
+	t.Parallel()
+	b := start(t)
+	st := b.s.st
+	group := func(path string) int64 {
+		id, err := st.CreateWorkspace(filepath.Base(path), path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	kept, archived, agents, empty, here := group("pc:/w/kept"), group("pc:/w/archived"), group("pc:/w/agents"), group("pc:C:/w/empty"), group(b.work)
+	channel := func(id, cwd string, ws int64, opened, hidden bool) {
+		if err := b.s.ch.Create(store.Channel{ID: id, Cwd: cwd, Machine: "pc"}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := st.Show("", id); err != nil {
+			t.Fatal(err)
+		}
+		if err := st.Assign(id, ws, false); err != nil {
+			t.Fatal(err)
+		}
+		if opened {
+			if err := st.SetOpener(id, "ir_web"); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if hidden {
+			if err := st.Hide("", id, 0, 0); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	channel(session.NewChannelID(), "/w/kept", kept, true, false)
+	channel(session.NewChannelID(), "/w/kept", kept, false, false)
+	old := session.NewChannelID()
+	channel(old, "/w/archived", archived, true, true)
+	byAgent := session.NewChannelID()
+	channel(byAgent, "/w/agents", agents, false, false)
+
+	_ = st.Keep(upgradePrefix+"0.2.121-computer-groups", "")
+	b.s.upgrade(gatedUpgrades)
+	for id, want := range map[int64]bool{kept: true, archived: false, agents: false, empty: false, here: true} {
+		if _, err := st.Workspace(id); (err == nil) != want {
+			t.Errorf("group %d: %v, want kept %v", id, err, want)
+		}
+	}
+	for _, id := range []string{old, byAgent} {
+		if o := st.Overlay(id); o.Workspace != 0 || o.Manual {
+			t.Errorf("%s: %+v, want in none as discovery's", id, o)
+		}
+	}
+}

@@ -264,6 +264,10 @@ func (s *Server) botFace(app, login string) string {
 // changed (gate OnProfile, a login's face given or taken).
 func (s *Server) botChanged(id string) {
 	info, ok := s.gate().Endpoint(id)
+	// A computer renamed: its folder groups say its name (api.Workspace.ComputerName).
+	if ok && s.isComputer(info) && s.Discover != nil {
+		s.Discover.Changed()
+	}
 	if !ok || info.Kind != gate.KindChannel || info.Host() || s.isComputer(info) || s.sat == nil {
 		return
 	}

@@ -7,8 +7,9 @@
 import { Popover } from "@base-ui/react/popover";
 import { Bot, Users } from "lucide-react";
 import { createContext, useContext, useRef, useState, type ReactNode } from "react";
-import { Avatar, PopSurface } from "../../ui";
-import { Face } from "./face";
+import { PopSurface } from "../../ui";
+import { Face, MemberPic } from "./face";
+import { agentID, localSession } from "../../who";
 import { Worded } from "../mention";
 import { fromSatori } from "../refs";
 import { ALL_AGENTS, ALL_MEMBERS, nickParts, userOf, type AgentRow, type Author } from "./lib";
@@ -20,6 +21,13 @@ import { CARD_POP } from "./profilecard";
  *  its people (it may react to a message there and take one back: react.tsx). */
 export type Named = { agents: AgentRow[]; people: AgentRow[]; names: string[]; card: (m: AgentRow, done: () => void) => ReactNode; channel?: string; may?: boolean };
 export const Nicks = createContext<Named | null>(null);
+
+/** The nick of the member an <at id/> names (who.ts): an agent of this Iridium's by its session,
+ *  anyone else (an agent of another's among them) by its id among the people. */
+export function nickBy(ch: Pick<Named, "agents" | "people">, id: string): string | undefined {
+  const s = localSession(id);
+  return s ? ch.agents.find((a) => a.session === s)?.nick : ch.people.find((p) => p.member === id)?.nick;
+}
 
 /** The channel's message numbers as words name them ("#462": lib.ts refSpans): end, the newest
  *  now (read as the words are drawn); jump, to one (channel/jump.ts, as a quote pressed). One
@@ -71,7 +79,9 @@ export function ActorLink({ a, name }: { a: Author; name: string }) {
   const ch = useContext(Nicks);
   if (!ch || !name) return <>{name}</>;
   if (a.kind === "agent") {
-    const m = ch.agents.find((x) => x.session === a.session);
+    // Another Iridium's: a member of its channel by its id (its row among the people, an agent's:
+    // person.tsx usePeople).
+    const m = a.node ? ch.people.find((x) => x.member === agentID(a)) : ch.agents.find((x) => x.session === a.session);
     return m ? <MemberLink m={m} /> : <>{name}</>;
   }
   if (a.kind !== "person") return <>{name}</>;
@@ -93,7 +103,7 @@ function MemberLink({ m, at }: { m: AgentRow; at?: boolean }) {
           <button ref={key} type="button" className={`${LINK} underline decoration-ink-4 underline-offset-2 hover:decoration-ink-2`}>
             {at && <span className="-mr-0.5 text-ink-3">@</span>}
             <span className="min-w-0 [overflow-wrap:anywhere]">{m.nick}</span>
-            <span className="self-center">{m.person ? <Avatar src={m.avatar} name={m.nick} size={14} /> : <Face id={m.session} agent={m.agent} size={14} />}</span>
+            <span className="self-center">{localSession(m) === undefined ? <MemberPic member={m.member} name={m.nick} avatar={m.avatar} agent={m.agent || undefined} node={m.node} size={14} /> : <Face id={m.session} agent={m.agent} size={14} />}</span>
           </button>
         }
       />
@@ -109,7 +119,7 @@ export function NickWords({ text, n }: { text: string; n?: number }) {
   const seqs = useContext(SeqRefs);
   if (!ch) return <Worded text={text} />;
   // An <at> written in them reads as "@nick" (Satori's elements and Markdown mixed).
-  const words = fromSatori(text, (session) => ch.agents.find((a) => a.session === session)?.nick);
+  const words = fromSatori(text, (id) => nickBy(ch, id));
   const parts = nickParts(words, ch.names, seqs ? Math.max(seqs.end, n ?? 0) : 0);
   return <>{parts.map((p, i) => (typeof p === "string" ? <Worded key={i} text={p} /> : "nick" in p ? <NickLink key={i} nick={p.nick} /> : <SeqLink key={i} n={p.seq} />))}</>;
 }

@@ -109,9 +109,10 @@ export function readSoon(wait = READ_EVERY) {
 }
 
 /** An event of a node's channel: its row (last words, time) read again; not each piece of a reply
- *  still being written. */
-function heard(e: SatoriEvent) {
-  if (isFar(e.channel?.id) && !(e.type === "message-updated" && e.message?._data?.writing)) readSoon();
+ *  still being written. One of a node's group (guild-added, -updated: renamed, moved; -removed):
+ *  the groups read again. */
+export function heard(e: SatoriEvent) {
+  if (isFar(e.channel?.id) ? !(e.type === "message-updated" && e.message?._data?.writing) : !e.channel && isFar(e.guild?.id) && e.type.startsWith("guild-")) readSoon();
 }
 
 /** Read once the page is idle (useNodeRows), a non-guest's. */

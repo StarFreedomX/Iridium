@@ -100,6 +100,9 @@ type Options struct {
 	// QuotaEvery: how often running agents' quota windows are read, on their own, not with a turn
 	// (the user, 2026-11-06); 0 is a minute.
 	QuotaEvery time.Duration
+	// GoneEvery: how often the rows' folders are looked at for being gone (gone.go); 0 is a
+	// minute.
+	GoneEvery time.Duration
 
 	beforeEndedRead func(*Hosted) // tests': readEnded comes to it
 }
@@ -170,6 +173,9 @@ type Manager struct {
 	chans    atomic.Pointer[channelRows]
 	chanLast atomic.Pointer[func(string, *api.LastSaid) (*api.LastSaid, bool)]
 	memberOf atomic.Pointer[func(session, channel string) bool]
+	titled   atomic.Pointer[func(string) (string, bool)] // SetMemberTitle
+
+	gone goneState // the folders found gone (gone.go)
 }
 
 func New(o Options) (*Manager, error) {
@@ -272,10 +278,11 @@ func (m *Manager) Start() error {
 		}
 	}
 	m.releaseList()
-	m.wg.Add(3)
+	m.wg.Add(4)
 	go m.reap()
 	go m.quotaLoop()
 	go m.readEnded()
+	go m.goneLoop()
 	m.SettleList() // the list is there before anything is served
 	return nil
 }
@@ -579,6 +586,15 @@ func FromLogin(terminal, login, tag string) string {
 	return terminal + fromSep + tag + fromSep + login
 }
 
+// FromParts is from (From's, FromLogin's, FromDevice's) split: the terminal's ID, the tag the
+// agent sees, the login of the app it came by ("" none).
+func FromParts(from string) (terminal, tag, login string) {
+	terminal, rest, _ := strings.Cut(from, fromSep)
+	tag, login, _ = strings.Cut(rest, fromSep)
+	login, _, _ = strings.Cut(login, fromSep)
+	return terminal, tag, login
+}
+
 // viaOf is the session a message's tag says its agent sent it from ("ir:<session>"), else "".
 func viaOf(tag string) string {
 	id, _ := strings.CutPrefix(tag, "ir:")
@@ -744,6 +760,8 @@ func (m *Manager) List(ctx context.Context) ([]api.Session, error) {
 			out[i].WorkChannel = (*work)(out[i].ID)
 		}
 	}
+	// Those whose folder is gone, archived for it (gone.go).
+	m.markGoneList(out)
 	slices.SortFunc(out, listOrder)
 	m.markChannels(out)
 	// Who opened each (store "openers"): none recorded, none said.

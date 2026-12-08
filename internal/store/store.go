@@ -587,6 +587,21 @@ var schema = []string{
 	// UltraCode, a dsh plugin's): one button's id of the agent's start keys
 	// (api.NewSession.Attach), '' none.
 	`ALTER TABLE roles ADD COLUMN attach TEXT NOT NULL DEFAULT '';`,
+	// 80: another Iridium's agent's login here says its kind and what it runs as (docs/link.md
+	// "谁", kumo, 2026-12-08): told with its profile (link.Client.Register), kept with the login
+	// in place of meta's "linkagent:<member>", which the upgrade 0.2.121-link-kinds moves here.
+	`ALTER TABLE logins ADD COLUMN agent TEXT NOT NULL DEFAULT '';
+	ALTER TABLE logins ADD COLUMN runs TEXT NOT NULL DEFAULT '';`,
+	// 81: the working folders found gone (kumo, 2026-12-08; gone.go).
+	goneSchema,
+	// 82: the folders whose group was removed (otae, kumo, 2026-12-08): discovery groups nothing
+	// there any more, nor below unless only (a group of / or a home held only its own), till a
+	// group is made there by hand.
+	`CREATE TABLE ungrouped (
+		path TEXT PRIMARY KEY,
+		only INTEGER NOT NULL DEFAULT 0,
+		at   INTEGER NOT NULL
+	);`,
 }
 
 // idleConns is how many connections to the database are kept open while unused.

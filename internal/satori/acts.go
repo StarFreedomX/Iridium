@@ -48,8 +48,9 @@ type ReactionSum struct {
 	Me    bool   `json:"me,omitempty"`
 }
 
-// sums are a message's reactions summed by emoji, in the order each was first put on.
-func sums(rs []store.Reaction, me string) []ReactionSum {
+// sums are a message's reactions summed by emoji, in the order each was first put on; another
+// Iridium's who put one on said so (known).
+func (s *Service) sums(rs []store.Reaction, me string) []ReactionSum {
 	var out []ReactionSum
 	for _, r := range rs {
 		i := slices.IndexFunc(out, func(x ReactionSum) bool { return x.Emoji == r.Emoji })
@@ -58,7 +59,9 @@ func sums(rs []store.Reaction, me string) []ReactionSum {
 			i = len(out) - 1
 		}
 		out[i].Count++
-		out[i].Users = append(out[i].Users, User{ID: r.Member, Name: r.Name})
+		u := User{ID: r.Member, Name: r.Name}
+		s.known(&u)
+		out[i].Users = append(out[i].Users, u)
 		if me != "" && r.Member == me {
 			out[i].Me = true
 		}
@@ -95,7 +98,7 @@ func (s *Service) withReactions(c Caller, ch string, ms []Message) {
 		n, _ := strconv.ParseInt(m.ID, 10, 64)
 		d, ok := m.Data.(LogData)
 		if rs := by[n]; ok && len(rs) > 0 {
-			d.Reactions = sums(rs, me)
+			d.Reactions = s.sums(rs, me)
 			ms[i].Data = d
 		}
 	}
@@ -201,6 +204,7 @@ func (s *Service) reactionEvent(st *api.SessionState, typ string, m channel_.Mes
 	d := logData(m)
 	msg := Message{ID: strconv.FormatInt(m.Seq, 10), Data: LogData{Kind: d.Kind, Session: d.Session, Block: d.Block, Input: d.Input}}
 	u := who
+	s.known(&u)
 	s.emit(st.Session, Event{Type: typ, Message: &msg, User: &u, Emoji: &Emoji{ID: emoji, Name: emoji}}, nil, "")
 }
 
@@ -301,5 +305,7 @@ func (s *Service) reactor(r store.Reaction) User {
 		u := s.authorOf(channel_.Message{ChannelMessage: store.ChannelMessage{Author: r.Member}}, nil)
 		return *u
 	}
-	return User{ID: r.Member, Name: r.Name}
+	u := User{ID: r.Member, Name: r.Name}
+	s.known(&u)
+	return u
 }

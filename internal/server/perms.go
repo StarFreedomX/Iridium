@@ -302,6 +302,10 @@ func (s *Server) named(c caller, id string) bool {
 // guildSeen: c sees folder group w: one not a guest every one; a guest login those it was given;
 // an app one that holds a channel it sees.
 func (s *Server) guildSeen(c caller, w api.Workspace) bool {
+	// Another Iridium's (its guild-* events, remoteGuildEvent): as its channels (Sees).
+	if w.Node != "" {
+		return s.manager(c)
+	}
 	if l, ok := s.linkOf(c); ok {
 		return l.Shares(w.ID)
 	}

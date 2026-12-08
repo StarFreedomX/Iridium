@@ -14,7 +14,6 @@
 // own shape under a veil drawn back as it goes; nothing is sent till all are up.
 import { inviteOnly, sentWith, takePicks, usePicks } from "./channel/hand";
 import { ArrowUp, Box, Brain, ChartPie, Circle, CircleCheck, Eraser, FileCode2, FileText, FoldVertical, Gauge, LoaderCircle, Paperclip, PencilLine, RotateCw, ShieldCheck, X, type LucideIcon } from "lucide-react";
-import { isFar } from "../node";
 import { QUOTE_LINE, QuoteLine } from "./said";
 import { useQuery } from "../api/query";
 import { forwardRef, Fragment, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from "react";
@@ -299,12 +298,11 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer({ s,
   useEffect(() => void (fine() && (focusOver() ?? boxKey) === boxKey && box.current?.focus({ preventScroll: true })), [s.id]);
 
   // Every chat takes files, a channel with no agent too (kumo, 2026-11-16: uploaded to the
-  // channel, kept with its message); not a node's yet (docs/node.md "目标": an upload is this
-  // Iridium's, not sent on to the node).
-  const noFiles = isFar(s.id);
+  // channel, kept with its message); another Iridium's too, uploaded there through this one
+  // (docs/link.md "附件").
   // A still picture is made smaller first (squeeze.ts) and goes so, unless 原图 is on: then its
   // original goes at once, the smaller one made all the same for if it is turned off.
-  const attach = (files: File[]) => void (!noFiles && attachTo(sid, files));
+  const attach = (files: File[]) => void attachTo(sid, files);
   /** The upload of what att does not send (its original, or its smaller copy) let go. */
   const other = (a: Att) => {
     const no = a.file === a.orig ? a.small : a.orig;
@@ -681,11 +679,9 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer({ s,
             e.target.value = "";
           }}
         />
-        {!noFiles && (
-          <IconKey label={t("composer.attach")} onClick={pickFiles}>
-            <Paperclip size={17} />
-          </IconKey>
-        )}
+        <IconKey label={t("composer.attach")} onClick={pickFiles}>
+          <Paperclip size={17} />
+        </IconKey>
         {/* What is named lies on a soft mark, its logo or folder in the slot before its name: the
             box's own letters clear over it. */}
         <div className="min-w-0 flex-1 py-[1.5px] pointer-coarse:py-[5.5px]">

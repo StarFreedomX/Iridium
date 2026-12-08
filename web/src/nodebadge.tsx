@@ -9,17 +9,13 @@ import { t } from "./i18n";
 import { badgeSize, nodeIn, nodeOf, type NodeInfo, type Placed } from "./node";
 import { useListRow, useSession } from "./store";
 import { cn, PeerFace, Tip } from "./ui";
+import { localSession } from "./who";
 
-/** The session an agent's member ID ("agent:<session>") names, of an ID or a row's member. */
-const agentOf = (x: Placed) => {
-  const m = typeof x === "string" ? x : x?.member;
-  return m?.startsWith("agent:") ? m.slice(6) : undefined;
-};
-
-/** The node x is on (node.ts nodeOf), an agent's by its session's row; undefined: this Iridium. */
+/** The node x is on (node.ts nodeOf), an agent's of this Iridium (who.ts) by its session's row (a
+ *  session a node runs for this one); undefined: this Iridium. */
 export function useNode(x: Placed): NodeInfo | undefined {
   const apps = useApps().data?.apps;
-  const agent = agentOf(x);
+  const agent = localSession(typeof x === "string" ? x : x && { member: x.member, node: x.node, _data: x._data }, apps);
   const st = useSession(agent ?? null);
   const row = useListRow(agent);
   const id = nodeOf(x, apps) || st?.node || row?.node;

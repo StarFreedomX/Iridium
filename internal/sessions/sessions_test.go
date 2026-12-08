@@ -127,6 +127,12 @@ func (p peer) Greeted(h Hello) {
 	}
 }
 func (p peer) Alias(id string) string { return id }
+func (p peer) AskFor(id, request string) string {
+	if request == "r-theirs" {
+		return "otae"
+	}
+	return ""
+}
 
 func TestRemote(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())

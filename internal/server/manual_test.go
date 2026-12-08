@@ -1,6 +1,7 @@
 package server
 
 import (
+	"slices"
 	"testing"
 	"time"
 
@@ -126,6 +127,13 @@ func TestApprovalStep(t *testing.T) {
 	a := ap.Pending[0]
 	if a.Kind != "step" || a.Session != id || a.Ask == nil || a.Ask.Kind != "permission" || a.Ask.Description != "npx is needed" || a.Ask.Card == nil || a.ID != "step:"+id+":"+a.Ask.RequestID {
 		t.Fatalf("the approval: %+v %+v", a, a.Ask)
+	}
+	// Named by its agent's name, never by its first input ("hi"; kumo, 2026-12-08); its row too.
+	if a.Name != l.s.ch.Shown(id) || a.Name == "hi" || a.Name == "" {
+		t.Fatalf("named %q, its agent %q", a.Name, l.s.ch.Shown(id))
+	}
+	if i := slices.IndexFunc(l.sessions("web"), func(ss api.Session) bool { return ss.ID == id }); i < 0 || l.sessions("web")[i].Title != a.Name {
+		t.Fatalf("its row: %d", i)
 	}
 	l.want(403, "agent-in:"+id, "GET", "/v1/internal/approvals", nil, nil)
 	// Another person, who may answer it too, is not told: it is of the turn's own asker.

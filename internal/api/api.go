@@ -94,7 +94,8 @@ type Session struct {
 	ID    string `json:"id"`
 	Agent Agent  `json:"agent"`
 	Cwd   string `json:"cwd"`
-	// Name: what it was renamed to, else empty. Title: the opening of its first message.
+	// Name: what it was renamed to, else empty. Title: the opening of its first message; of a
+	// session whose agent is a channel's member, its agent's name (never the channel's words).
 	Name   string `json:"name,omitempty"`
 	Title  string `json:"title,omitempty"`
 	Status Status `json:"status"`
@@ -104,10 +105,14 @@ type Session struct {
 	// CompactingSince: while it compacts, when that began (ms): every page counts from it.
 	CompactingSince int64 `json:"compactingSince,omitempty"`
 	// Hosted: Iridium runs (or ran) it through a holder. Live: an agent process runs now.
-	Hosted    bool  `json:"hosted"`
-	Live      bool  `json:"live"`
-	Pinned    bool  `json:"pinned,omitempty"`
-	Archived  bool  `json:"archived,omitempty"`
+	Hosted   bool `json:"hosted"`
+	Live     bool `json:"live"`
+	Pinned   bool `json:"pinned,omitempty"`
+	Archived bool `json:"archived,omitempty"`
+	// Gone: its folder (Cwd, at Computer) is not on disk (docs/channels.md "路径不存在"): it is
+	// archived for that (Archived too) till the folder is back, unless archived by hand as well.
+	// Never of one whose computer is not connected, nor while its agent works.
+	Gone      bool  `json:"gone,omitempty"`
 	Workspace int64 `json:"workspace,omitempty"` // 0: none
 	// Color: the colour tag it was given in its menu, if any.
 	Color Color `json:"color,omitempty"`
@@ -260,6 +265,9 @@ type Ask struct {
 	Pattern string `json:"pattern,omitempty"`
 	// Card: the ask as the confirmation panel and plugins show it.
 	Card *Card `json:"card,omitempty"`
+	// For: of a session another Iridium runs for this one, whose turn raised it, as this one
+	// named its caller (session.Call's Who; docs/link.md "会话接口"); "" none of this one's.
+	For string `json:"for,omitempty"`
 }
 
 // Task is a background task of the agent's. While one runs the session is not reaped.

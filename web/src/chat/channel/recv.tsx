@@ -11,6 +11,7 @@ import { Face, MemberFace } from "./face";
 import { useMembers } from "./gate";
 import { personName } from "./lib";
 import { usePeople } from "./person";
+import { localSession } from "../../who";
 import { ANY_AGENT, EVENTS, recvWhole, triggerLine, type CronWords, type RecvWords, type TriggerWords } from "./scripts";
 import { appAll, hasApp, hasLogin, loginOf, peopleOf } from "./setup";
 
@@ -133,9 +134,10 @@ export function useRecvName(channel: string): (entry: string) => string {
   return (entry) => {
     if (entry === "*") return t("channel.recvEveryone");
     if (entry === ANY_AGENT) return t("on.anyAgentName");
-    if (entry.startsWith("agent:")) {
+    const session = localSession(entry);
+    if (session !== undefined) {
       const m = members?.members.find((x) => x.member === entry);
-      return `@${m?.shown || m?.nick || (m?.agent ? agentName(m.agent) : entry.slice(6, 14))}`;
+      return `@${m?.shown || m?.nick || (m?.agent ? agentName(m.agent) : session.slice(0, 8))}`;
     }
     return personName(entry, apps, d?.logins ?? []);
   };

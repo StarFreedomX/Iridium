@@ -30,8 +30,10 @@ var errGone = errors.New("gone")
 // transcript of one block a line (offsets 10 apart), pages of 3.
 type fake struct {
 	mu       sync.Mutex
-	peers    map[string]bool // apps that are other Iridiums (Peers)
-	tokens   map[string]string // TOKEN: app
+	peers    map[string]bool      // apps that are other Iridiums (Peers)
+	users    map[string]User      // who an app's login is (Users), by its id
+	named    map[string][]Mention // the names words may call in a channel (Namer)
+	tokens   map[string]string    // TOKEN: app
 	logins   map[string][]LoginInfo
 	sessions map[string]*api.SessionState
 	blocks   map[string][]api.Block
@@ -104,6 +106,19 @@ func (f *fake) Peer(app string) bool {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return f.peers[app]
+}
+
+func (f *fake) UserOf(id string) (User, bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	u, ok := f.users[id]
+	return u, ok
+}
+
+func (f *fake) Named(session string) []Mention {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.named[session]
 }
 
 func (f *fake) AppByToken(_ *http.Request, tok string) (Caller, bool) {
@@ -562,7 +577,7 @@ func TestResources(t *testing.T) {
 	if len(page.Data) != 7 || page.Data[0].ID != "1" || page.Data[6].ID != "7" || page.Prev != "" || page.XData.Start != 1 || page.XData.End != 7 {
 		t.Fatalf("latest: %+v", page)
 	}
-	if u := page.Data[1].User; u == nil || u.ID != "agent:s1" || !u.IsBot || u.XData == nil || u.XData.Runs == "" {
+	if u := page.Data[1].User; u == nil || u.ID != "agent:s1" || !u.IsBot || u.XData == nil || u.XData.Runs == "" || u.XData.Agent != "claude" || u.XData.Node != "" {
 		t.Errorf("the agent's: %+v", page.Data[1].User)
 	}
 	page = BidiList[Message]{}
@@ -966,6 +981,25 @@ func TestCreateSplitAndDataURL(t *testing.T) {
 	}
 }
 
+// A folder group removed: its channels, in none now, go out as channel-updated in loose.
+func TestGroupRemovedChannelsLoose(t *testing.T) {
+	r := newRig(t)
+	r.f.addSession("s1", 0)
+	s1 := r.f.sessions["s1"].Session
+	s1.Workspace = 7
+	r.s.Sessions([]api.Session{s1})
+	w := r.dial(nil)
+	w.send(OpIdentify, Identify{Token: "ir_good"})
+	w.want(OpReady, nil)
+	s1.Workspace = 0
+	r.s.Sessions([]api.Session{s1})
+	var ev Event
+	w.want(OpEvent, &ev)
+	if ev.Type != "channel-updated" || ev.Channel == nil || ev.Channel.ID != "s1" || ev.Guild == nil || ev.Guild.ID != Loose {
+		t.Fatalf("event: %+v", ev)
+	}
+}
+
 // Sessions coming, renamed and archived go out as channel events; a login approved, as
 // login-added to its app; what was kept, kept across a restart.
 func TestChannelLoginEventsKept(t *testing.T) {
@@ -1179,5 +1213,103 @@ func TestBlockGetPairedResult(t *testing.T) {
 	}
 	if code, _ := r.as("u1", "internal/block.get", map[string]string{"channel_id": "s1", "message_id": "20.2"}, nil); code != 422 {
 		t.Errorf("block.get of nothing: %d", code)
+	}
+}
+
+// Who an author, a reactor, a member is that is no agent here, the Backend says (Users): a login
+// of another Iridium's app (docs/link.md "谁") its node (_data.node), its own name and face (not
+// the name kept with its words: "ir_web" once), its agent a bot of the kind and model its Iridium
+// told; Satori reads none of it from the id. Another app's login, not known, is as kept.
+func TestAuthorNode(t *testing.T) {
+	r := newRig(t)
+	r.f.mu.Lock()
+	r.f.peers = map[string]bool{"node1": true}
+	r.f.users = map[string]User{
+		"node1/agent:far": {ID: "node1/agent:far", Name: "Kaede", Avatar: "/face/k", IsBot: true, XData: &UserData{Node: "node1", Agent: "codex", Runs: "Codex Luna"}},
+		"node1/kumo":      {ID: "node1/kumo", Name: "Kumo", Avatar: "/face/u", XData: &UserData{Node: "node1"}},
+	}
+	r.f.mu.Unlock()
+	r.called("s1", "c1", 0)
+	for _, author := range []string{"node1/agent:far", "node1/kumo", "app2/u9"} {
+		r.s.log.Say(channel.Message{ChannelMessage: store.ChannelMessage{Channel: "c1", Author: author, Name: "ir_web", Kind: channel.KindUser, Text: author}})
+	}
+	var page BidiList[Message]
+	r.as("u1", "message.list", map[string]string{"channel_id": "c1"}, &page)
+	if len(page.Data) != 3 {
+		t.Fatalf("messages: %+v", page.Data)
+	}
+	for i, want := range []string{"node1", "node1", ""} {
+		u := page.Data[i].User
+		if u == nil || u.ID != page.Data[i].Content {
+			t.Fatalf("author %d: %+v", i, u)
+		}
+		got := ""
+		if u.XData != nil {
+			got = u.XData.Node
+		}
+		if got != want {
+			t.Errorf("%s: node %q, want %q", u.ID, got, want)
+		}
+		if agent := i == 0; u.IsBot != agent || agent && (u.XData.Agent != "codex" || u.XData.Runs != "Codex Luna") || !agent && u.XData != nil && u.XData.Agent != "" {
+			t.Errorf("%s: bot %v, kind %+v", u.ID, u.IsBot, u.XData)
+		}
+		if name, face := []string{"Kaede", "Kumo", "ir_web"}[i], []string{"/face/k", "/face/u", ""}[i]; u.Name != name || u.Avatar != face {
+			t.Errorf("%s: name %q face %q, want %q %q", u.ID, u.Name, u.Avatar, name, face)
+		}
+	}
+	// Its agent as who put a reaction on, and as an event's member: so too.
+	if _, err := r.s.log.React("c1", 1, "👍", "node1/agent:far", "Kaede"); err != nil {
+		t.Fatal(err)
+	}
+	var m Message
+	r.as("u1", "message.get", map[string]any{"channel_id": "c1", "message_id": "1"}, &m)
+	raw, _ := json.Marshal(m.Data)
+	var d LogData
+	_ = json.Unmarshal(raw, &d)
+	if len(d.Reactions) != 1 || len(d.Reactions[0].Users) != 1 {
+		t.Fatalf("reactions: %s", raw)
+	}
+	if u := d.Reactions[0].Users[0]; u.ID != "node1/agent:far" || !u.IsBot || u.XData == nil || u.XData.Node != "node1" || u.XData.Agent != "codex" {
+		t.Errorf("who reacted: %s", raw)
+	}
+	if u := r.s.reactor(store.Reaction{Member: "node1/agent:far", Name: "Kaede"}); !u.IsBot || u.XData == nil || u.XData.Agent != "codex" {
+		t.Errorf("reaction.list's: %+v", u)
+	}
+	if u := r.s.memberUser("node1/agent:far"); u == nil || !u.IsBot || u.XData == nil || u.XData.Node != "node1" || u.XData.Agent != "codex" {
+		t.Errorf("as a member: %+v", u)
+	}
+}
+
+// A channel whose folder is gone (api.Session.Gone, archived for it) goes out as channel-removed,
+// and channel-added when it is back; channel.get still gives it, its _data saying gone.
+func TestGoneChannelEvents(t *testing.T) {
+	r := newRig(t)
+	r.channel("s1")
+	s1 := r.f.sessions["s1"].Session
+	r.s.Sessions([]api.Session{s1})
+	w := r.dial(nil)
+	w.send(OpIdentify, Identify{Token: "ir_good"})
+	w.want(OpReady, nil)
+	gone := s1
+	gone.Gone, gone.Archived = true, true
+	r.f.mu.Lock()
+	r.f.sessions["s1"].Session = gone
+	r.f.mu.Unlock()
+	r.s.Sessions([]api.Session{gone})
+	r.s.Sessions([]api.Session{s1})
+	var types []string
+	for range 4 { // each to two logins
+		var ev Event
+		w.want(OpEvent, &ev)
+		types = append(types, ev.Type+":"+ev.Channel.ID)
+	}
+	if want := []string{"channel-removed:s1", "channel-removed:s1", "channel-added:s1", "channel-added:s1"}; !slices.Equal(types, want) {
+		t.Fatalf("channel events: %v", types)
+	}
+	var c struct {
+		Data api.Session `json:"_data"`
+	}
+	if status, e := r.as("u1", "channel.get", map[string]string{"channel_id": "s1"}, &c); status != 200 || !c.Data.Gone || !c.Data.Archived {
+		t.Fatalf("channel.get, gone: %d %+v %+v", status, e, c.Data)
 	}
 }

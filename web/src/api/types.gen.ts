@@ -96,7 +96,8 @@ export interface Session {
   agent: Agent;
   cwd: string;
   /**
-   * Name: what it was renamed to, else empty. Title: the opening of its first message.
+   * Name: what it was renamed to, else empty. Title: the opening of its first message; of a
+   * session whose agent is a channel's member, its agent's name (never the channel's words).
    */
   name?: string;
   title?: string;
@@ -117,6 +118,12 @@ export interface Session {
   live: boolean;
   pinned?: boolean;
   archived?: boolean;
+  /**
+   * Gone: its folder (Cwd, at Computer) is not on disk (docs/channels.md "路径不存在"): it is
+   * archived for that (Archived too) till the folder is back, unless archived by hand as well.
+   * Never of one whose computer is not connected, nor while its agent works.
+   */
+  gone?: boolean;
   workspace?: number /* int64 */; // 0: none
   /**
    * Color: the colour tag it was given in its menu, if any.
@@ -343,6 +350,11 @@ export interface Ask {
    * Card: the ask as the confirmation panel and plugins show it.
    */
   card?: Card;
+  /**
+   * For: of a session another Iridium runs for this one, whose turn raised it, as this one
+   * named its caller (session.Call's Who; docs/link.md "会话接口"); "" none of this one's.
+   */
+  for?: string;
 }
 /**
  * Task is a background task of the agent's. While one runs the session is not reaped.
@@ -2279,13 +2291,25 @@ export interface CardAnswer {
 
 /**
  * Workspace is a folder group (Satori's guild): the folder sessions are in, made as the first goes
- * there (the user, 2026-11-08: no workspaces made by hand); a session's Workspace 0 is none (未归类:
- * one with no folder).
+ * there, or by hand (POST internal/guilds); a session's Workspace 0 is none (未归类: one with no
+ * folder). A group of a folder at another computer joined here is made by hand only (kumo,
+ * 2026-12-08).
  */
 export interface Workspace {
   id: number /* int64 */;
   name: string;
+  /**
+   * Path: its folder as stored: a path here, "<computer's app ID>:<path with />" at a computer.
+   */
   path: string;
+  /**
+   * Computer, ComputerName: of a group at another computer joined here, that computer's app ID
+   * and its name now ("" if it has none known); Folder, its folder there, without the prefix
+   * ('/'-separated, as Path). The page writes it "<ComputerName>:<Folder>".
+   */
+  computer?: string;
+  computerName?: string;
+  folder?: string;
   /**
    * Only: it holds only the sessions right in its folder (/, a home, a drive's root at another
    * machine, one split before splitting went, 2026-12-01: kept so), none in a folder under it.
@@ -2303,6 +2327,11 @@ export interface Workspace {
    */
   node?: string;
   offline?: boolean;
+  /**
+   * Gone: its folder is not on disk (its computer connected): the group stays, its channels are
+   * archived one by one (Session.Gone).
+   */
+  gone?: boolean;
 }
 /**
  * ScratchDir is the scratch folder's name in a computer's home: ~/Iridium, %USERPROFILE%\Iridium.
@@ -2338,6 +2367,14 @@ export interface FolderPatch {
   color?: Color;
   pinned?: boolean;
   order?: number /* float64 */;
+}
+/**
+ * NewGuild makes a folder group by hand (POST /v1/internal/guilds): Path its folder, a place
+ * (名字:路径; no prefix, this node's), there now; Name "" the folder's name.
+ */
+export interface NewGuild {
+  path: string;
+  name?: string;
 }
 /**
  * GuildPatch changes a folder group (PATCH /v1/internal/guilds/{id}); a field left out stays.

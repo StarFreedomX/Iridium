@@ -65,7 +65,7 @@ func (m *Manager) Called(id string) string {
 	var title string
 	if h, err := m.get(id); err == nil {
 		h.mu.Lock()
-		title = h.said.title
+		title = h.titleLocked()
 		h.mu.Unlock()
 	} else if s, _, ok := m.found(id); ok {
 		title = s.Title
@@ -274,6 +274,7 @@ func (m *Manager) foreignState(id string, over map[string]store.Overlay) (*api.S
 	// Its own marker alone, as a hosted one's is read (shown): not every marker for one session.
 	r, ok, _ := m.o.Store.ShownRow(string(s.Agent), s.ID)
 	s.Archived = !(ok && r.Shown)
+	m.markGone(&s, s.Channel && m.channelBusy(s.ID))
 	m.parentOf(&s)
 	s.Own = ownOf(s, o)
 	st := &api.SessionState{Session: s, Asks: []api.Ask{}, Tasks: []api.Task{}}

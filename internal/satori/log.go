@@ -38,7 +38,7 @@ func (s *Service) agentOf(session string) *User {
 		st = &n
 	}
 	u.Name = s.log.Name(session)
-	u.XData = &UserData{Runs: SessionName(*st)}
+	u.XData = &UserData{Runs: SessionName(*st), Agent: string(st.Agent)}
 	// Its face, where it was given one (the backend's to say).
 	if a, ok := s.b.(interface{ AgentAvatar(session string) string }); ok {
 		u.Avatar = a.AgentAvatar(session)
@@ -138,12 +138,27 @@ func (s *Service) authorOf(m channel.Message, agentsSeen map[string]*User) *User
 		return &User{ID: m.Author, Name: m.D.Script, IsBot: true}
 	}
 	u := &User{ID: m.Author, Name: m.Name}
-	if n, ok := s.b.(UserNamer); ok && strings.Contains(m.Author, "/") {
-		if name, ok := n.UserName(m.Author); ok {
-			u.Name = name
-		}
-	}
+	s.known(u)
 	return u
+}
+
+// known makes u, a user as kept (its id, the name it had), who the Backend says it is now
+// (Users): its name, face, whether a bot, whose.
+func (s *Service) known(u *User) {
+	b, ok := s.b.(Users)
+	if !ok || u == nil || u.ID == "" {
+		return
+	}
+	k, ok := b.UserOf(u.ID)
+	if !ok {
+		return
+	}
+	u.Name = cmp.Or(k.Name, u.Name)
+	u.Avatar = cmp.Or(k.Avatar, u.Avatar)
+	u.IsBot = u.IsBot || k.IsBot
+	if k.XData != nil {
+		u.XData = k.XData
+	}
 }
 
 // memberOf is the author of m, an agent, as a member of m's channel: its name there
@@ -231,7 +246,7 @@ func (s *Service) withVisualizations(m channel.Message) channel.Message {
 // logMessage is m as c reads it: its files as c's login may fetch them.
 func (s *Service) logMessage(c Caller, m channel.Message, ch *Channel, guild *Guild, seen map[string]*User) Message {
 	m = s.withVisualizations(m)
-	out := Message{ID: strconv.FormatInt(m.Seq, 10), Content: s.forApp(c.App, m.Channel, s.logContent(m)), Channel: ch, Guild: guild,
+	out := Message{ID: strconv.FormatInt(m.Seq, 10), Content: s.forApp(c.App, m.Channel, s.logContent(m), eventOf(m)), Channel: ch, Guild: guild,
 		User: s.authorOf(m, seen), Member: s.memberOf(m), CreatedAt: m.At, UpdatedAt: m.Edited, Data: logData(m)}
 	out.Content += fileElements(c.App, c.Login, fileOwner(m), s.logFiles(m))
 	out.User = s.ownUser(c.App, out.User)
@@ -368,6 +383,14 @@ func logData(m channel.Message) LogData {
 		}
 	}
 	return d
+}
+
+// eventOf is m's event, where m is one (what its words say of: forApp).
+func eventOf(m channel.Message) *channel.Event {
+	if !isEvent(m) {
+		return nil
+	}
+	return m.D.Event
 }
 
 // isEvent: m is something that happened, not words (kind event; "note" before 0.2.118).

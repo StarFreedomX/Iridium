@@ -2,6 +2,7 @@
 // (docs/channels.md), pure for tests: member strings ("*" everyone, "<app>/*" all of an app's
 // logins, "<app>/<login>").
 import type { ChannelMembers } from "../../api/types.gen";
+import { who } from "../../who";
 
 export const EVERYONE = "*";
 export const appAll = (app: string) => `${app}/*`;
@@ -10,8 +11,9 @@ export const loginOf = (app: string, login: string) => `${app}/${login}`;
 /** Whether the people are everyone: none named, or "*" among them. */
 export const everyone = (people: string[]) => !people.length || people.includes(EVERYONE);
 
-/** A channel's people as its members say them: those that are no agent's. */
-export const peopleOf = (m?: Pick<ChannelMembers, "members">) => (m?.members ?? []).filter((x) => !x.session && !x.member.startsWith("agent:")).map((x) => x.member);
+/** A channel's people as its members say them: those that are no agent's (who.ts: a node's agent
+ *  neither). */
+export const peopleOf = (m?: Pick<ChannelMembers, "members">) => (m?.members ?? []).filter((x) => !x.session && who(x).kind !== "agent").map((x) => x.member);
 
 /** A member brought in by its own name alone (a guest: docs/api.md "身份", its name among a
  *  channel's people gives it the channel; everyone or its app's all do not). None: no such one. */

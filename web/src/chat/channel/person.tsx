@@ -4,11 +4,12 @@
 import { Menu } from "@base-ui/react/menu";
 import { AtSign, PencilLine } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
-import type { ChannelMembers } from "../../api/types.gen";
 import { t } from "../../i18n";
 import { isComputer, selfQ, useApps } from "../../data";
 import { useQueryClient } from "@tanstack/react-query";
+import type { ChannelMembers } from "../../api/types.gen";
 import { Avatar, cn, usePointAnchor, ROOM_SIDE, MenuPortal } from "../../ui";
+import { who } from "../../who";
 import { ITEM, POPUP } from "./invite";
 import { SelfEdit } from "./edit";
 import { AgentCard } from "./members";
@@ -82,28 +83,36 @@ export function PersonMenu({ name, call, at, close }: { name: string; call?: (na
   );
 }
 
+/** A member of a channel's people and apps as a row: an agent of a node's (who.ts) an agent, as
+ *  this one's are (its session there: AgentFace, AgentCard, nothing of it done here), its kind
+ *  where said; anyone else a person's row. */
+function rowOf({ member, agent, nick, name, avatar, node }: { member: string; agent?: AgentRow["agent"]; nick: string; name: string; avatar?: string; node?: string }): AgentRow {
+  const w = who({ member, node });
+  const row: AgentRow = { session: "", member, agent: agent ?? ("" as AgentRow["agent"]), nick, name, status: "idle", on: [], ...(avatar ? { avatar } : {}), ...(node ? { node } : {}) };
+  return w.kind === "agent" && w.node ? { ...row, session: w.session! } : { ...row, person: true };
+}
+
 /** A channel's people and apps as an @ names them (peers of its agents): each login among its
  *  people, each app whose all are; no computer (not invited, the owner, 2026-11-14). A login of
- *  this page's own app has no app named beside it (kumo, 2026-12-07: Ir-Web on every row). */
+ *  this page's own app has no app named beside it (kumo, 2026-12-07: Ir-Web on every row). A
+ *  node's agents among them are agents' rows (rowOf; kumo, 2026-12-08: Kaede was a person). */
 export function usePeople(members?: ChannelMembers): AgentRow[] {
   const apps = useApps().data;
   return useMemo(() => {
-    // A node's channel (api.ts farMembers): its members as they are, a person each (its agents
-    // too: no session of this Iridium's), its node said.
-    if (members && isFar(members.channel))
-      return members.members.map((m): AgentRow => ({ session: "", member: m.member, agent: "" as AgentRow["agent"], nick: m.name || m.member, name: "", status: "idle", on: [], avatar: m.avatar, person: true, ...(m.node ? { node: m.node } : {}) }));
+    // A node's channel (api.ts farMembers): its members as they are, its node said.
+    if (members && isFar(members.channel)) return members.members.map((m) => rowOf({ member: m.member, agent: m.agent, nick: m.name || m.member, name: "", avatar: m.avatar, node: m.node }));
     const ps = peopleOf(members);
     const out: AgentRow[] = [];
     for (const a of apps?.apps ?? []) {
       if (isComputer(a)) continue;
       // All of this page's logins are no one to name: each of them is here (kumo, 2026-12-08:
       // never Ir-Web).
-      if (hasApp(ps, a.id) && !a.web) out.push({ session: "", member: `${a.id}/*`, agent: "" as AgentRow["agent"], nick: a.name, name: t("channel.app"), status: "idle", on: [], avatar: a.avatar, person: true });
+      if (hasApp(ps, a.id) && !a.web) out.push(rowOf({ member: `${a.id}/*`, nick: a.name, name: t("channel.app"), avatar: a.avatar }));
       for (const l of (apps?.logins ?? []).filter((x) => x.app === a.id)) {
         const member = `${a.id}/${l.id}`;
         // Of another Iridium (its app's login): its node's badge says so, not its app's name.
         const node = nodeOf(member, apps?.apps);
-        if (hasLogin(ps, a.id, l.id)) out.push({ session: "", member, agent: "" as AgentRow["agent"], nick: l.name, name: a.web || node ? "" : a.name, status: "idle", on: [], avatar: l.avatar, person: true, ...(node ? { node } : {}) });
+        if (hasLogin(ps, a.id, l.id)) out.push(rowOf({ member, nick: l.name, name: a.web || node ? "" : a.name, avatar: l.avatar, node }));
       }
     }
     return out;

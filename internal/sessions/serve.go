@@ -69,6 +69,10 @@ type Peer interface {
 	// Alias is the session here that id, as it names it, is: id, or, for one it named by an ID
 	// of its own before 0.2.108, the one this Iridium made for it.
 	Alias(id string) string
+	// AskFor is whose turn raised ask request of session id, as it names its caller (its
+	// session.Call's Who): told it with the ask (api.Ask.For), so that the ask goes to that one
+	// there; "" none of its.
+	AskFor(id, request string) string
 	// The files of the folders shared with it (PeerFolders).
 	PeerFolders
 }
@@ -161,6 +165,11 @@ func Serve(ctx context.Context, c Conn, local Sessions, feed *Feed, h *hub.Hub, 
 		mu.Unlock()
 		if w && n.Kind != session.NoticeWriting { // the words as they come go as drafts
 			n := n
+			if n.Ask != nil {
+				a := *n.Ask
+				a.For = p.AskFor(n.Session, a.RequestID)
+				n.Ask = &a
+			}
 			n.Session = as
 			if err := c.Write(ctx, Msg{S: as, Notice: &n}); err != nil {
 				cancel()
@@ -206,6 +215,9 @@ func Serve(ctx context.Context, c Conn, local Sessions, feed *Feed, h *hub.Hub, 
 					}
 					_, here, _ := strings.Cut(st.Key, ":")
 					id := as(here)
+					if strings.HasPrefix(st.Key, "session:") {
+						data = withAskFor(p, here, data)
+					}
 					return c.Write(ctx, Msg{S: id, State: renamed(data, here, id)})
 				case "draft":
 					var d api.DraftEvent
@@ -274,10 +286,57 @@ func answer(ctx context.Context, local Sessions, p Peer, m Msg) ([]json.RawMessa
 		m.A[3], _ = json.Marshal(call)
 	}
 	r, err := Call(ctx, local, m.M, m.A)
+	if m.M == "State" && len(r) > 0 {
+		r[0] = stateAskFor(p, here, r[0])
+	}
 	for i := range r {
 		r[i] = renamed(r[i], here, id)
 	}
 	return r, err
+}
+
+// withAskFor is ev, a state event of session here (api.StateEvent), with each of its asks' For
+// (Peer.AskFor); as it is where it has none.
+func withAskFor(p Peer, here string, ev []byte) []byte {
+	if !bytes.Contains(ev, []byte(`"requestId"`)) {
+		return ev
+	}
+	var e struct {
+		Key   string          `json:"key"`
+		Value json.RawMessage `json:"value"`
+	}
+	if json.Unmarshal(ev, &e) != nil {
+		return ev
+	}
+	v := stateAskFor(p, here, e.Value)
+	if bytes.Equal(v, e.Value) {
+		return ev
+	}
+	e.Value = v
+	b, err := json.Marshal(e)
+	if err != nil {
+		return ev
+	}
+	return b
+}
+
+// stateAskFor is st, a state of session here (api.SessionState), with each of its asks' For.
+func stateAskFor(p Peer, here string, st json.RawMessage) json.RawMessage {
+	if !bytes.Contains(st, []byte(`"requestId"`)) {
+		return st
+	}
+	var x api.SessionState
+	if json.Unmarshal(st, &x) != nil || len(x.Asks) == 0 {
+		return st
+	}
+	for i := range x.Asks {
+		x.Asks[i].For = p.AskFor(here, x.Asks[i].RequestID)
+	}
+	b, err := json.Marshal(x)
+	if err != nil {
+		return st
+	}
+	return b
 }
 
 // renamed is JSON b with session from named to (an ID is no other's: each of its places is it).

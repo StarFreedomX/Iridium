@@ -12,9 +12,10 @@ import { awayOf, folderName } from "./awayof";
 import { usePx } from "./size";
 
 /** Where session works when that is not channel's folder: both as the list has them. */
-export function useAway(channel: string, session: string): Place | undefined {
-  // Its two rows alone: a message's line is not drawn again as any other session changes.
-  const own = channel === session;
+export function useAway(channel: string, session: string | null): Place | undefined {
+  // Its two rows alone: a message's line is not drawn again as any other session changes. No
+  // session (its record not here: work.tsx WorkLine): nowhere told.
+  const own = !session || channel === session;
   const home = useListRow(own ? undefined : channel);
   const at = useListRow(own ? undefined : session);
   if (own) return undefined;

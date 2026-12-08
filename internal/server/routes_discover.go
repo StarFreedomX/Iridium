@@ -7,13 +7,18 @@ import (
 	"io/fs"
 	"net/http"
 	"os"
+	"path"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 
+	"github.com/kumoSleeping/iridium/internal/access"
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/discover"
+	"github.com/kumoSleeping/iridium/internal/folder"
 	"github.com/kumoSleeping/iridium/internal/pathsafe"
+	"github.com/kumoSleeping/iridium/internal/remote"
 	"github.com/kumoSleeping/iridium/internal/store"
 	"github.com/kumoSleeping/iridium/internal/transcript"
 )
@@ -27,10 +32,132 @@ func (s *Server) discoverRoutes(mux *http.ServeMux) {
 	if s.Discover == nil {
 		return
 	}
-	// Folder groups are made as sessions go in them, never by hand (the user, 2026-11-08): their
-	// names, order, splitting the panels' and 本机's. A session's place (Satori's channel.update),
-	// a folder's marks (channel.update of folder:<path>) are Satori's.
+	// Folder groups here are made as sessions go in them, or by hand; one of a folder at a
+	// computer joined here by hand alone (kumo, 2026-12-08). Their names, order: the panels'. A
+	// session's place (Satori's channel.update), a folder's marks (channel.update of
+	// folder:<path>) are Satori's.
+	mux.HandleFunc("POST /v1/internal/guilds", s.createGuild)
 	mux.HandleFunc("PATCH /v1/internal/guilds/{id}", s.manages(s.patchGuild))
+}
+
+// createGuild is POST /v1/internal/guilds {path, name?}: the folder group of a folder there now,
+// made by hand; here by a manager, at a computer joined here by the host or that computer's owner
+// (usesComputer: a computer is used by its owner only), each in person, not by an agent. The rows
+// in none whose folder it is the deepest group of go in it (none put there by hand). It answers
+// the group (api.Workspace).
+func (s *Server) createGuild(w http.ResponseWriter, r *http.Request) {
+	c := callerOf(r)
+	var req api.NewGuild
+	if !readJSON(w, r, &req) {
+		return
+	}
+	if strings.TrimSpace(req.Path) == "" {
+		fail(w, http.StatusBadRequest, "no folder path")
+		return
+	}
+	computer, _, err := s.placeOf(c, req.Path)
+	if err == nil && computer != "" {
+		if s.isNodeApp(computer) {
+			refuse(w, http.StatusForbidden, "outside", "another Iridium's folders are grouped there")
+			return
+		}
+		computer, err = s.computerRef(computer)
+	}
+	if err == nil {
+		err = s.groupsAt(c, computer)
+	}
+	if err != nil {
+		s.error(w, err)
+		return
+	}
+	fold, err := s.folder(r.Context(), computer)
+	if err != nil {
+		s.error(w, err)
+		return
+	}
+	p, err := s.pathAt(c, fold, req.Path)
+	if err != nil {
+		s.error(w, err)
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
+	defer cancel()
+	st, err := fold.Stat(ctx, p)
+	switch {
+	case err != nil && folder.IsComputer(err):
+		s.remoteError(w, err)
+		return
+	case errors.Is(err, fs.ErrNotExist):
+		refuse(w, http.StatusUnprocessableEntity, "no_such_path", err.Error())
+		return
+	case err != nil:
+		s.fileError(w, err)
+		return
+	case st.Type != "dir":
+		fail(w, http.StatusBadRequest, "not a folder: "+p)
+		return
+	}
+	g, err := s.Discover.CreateWorkspace(guildKey(computer, p), req.Name)
+	if err != nil {
+		s.discoverError(w, err)
+		return
+	}
+	s.adoptInto(r.Context(), g.ID)
+	reply(w, http.StatusOK, g)
+}
+
+// groupsAt: c may make a folder group at computer ("" here) by hand (createGuild).
+func (s *Server) groupsAt(c caller, computer string) error {
+	if c.byAgent() {
+		return &access.Denied{Reason: "a folder group is made by hand, not by an agent"}
+	}
+	if computer == "" {
+		if !s.manager(c) {
+			return access.ErrManage
+		}
+		return nil
+	}
+	return s.usesComputer(c, computer)
+}
+
+// guildKey is folder p at computer ("" here; p as it writes it) as a group's path is stored:
+// cleaned; at a computer "<app ID>:<path with />" (remote.GroupPath, as its sessions are grouped).
+func guildKey(computer, p string) string {
+	if computer == "" {
+		return filepath.Clean(p)
+	}
+	k := path.Clean(strings.ReplaceAll(p, `\`, "/"))
+	if len(k) == 2 && k[1] == ':' {
+		k += "/" // a drive's root
+	}
+	return remote.GroupPath(computer, k)
+}
+
+// adoptInto puts in group ws the rows in none, not put there by hand, whose folder it is the
+// deepest group of: those made there before it (a channel at a computer, which no group took).
+func (s *Server) adoptInto(ctx context.Context, ws int64) {
+	l, err := s.m.List(ctx)
+	if err != nil {
+		s.logf("server: group %d: %v", ws, err)
+		return
+	}
+	var ids []string
+	for _, row := range l {
+		if row.Workspace != 0 || row.Cwd == "" || row.Subagent || s.Discover.HolderOf(remote.GroupPath(row.Computer, row.Cwd)) != ws {
+			continue
+		}
+		ok, err := s.st.AssignAuto(row.ID, ws)
+		if err != nil {
+			s.logf("server: group %d: %v", ws, err)
+			return
+		}
+		if ok {
+			ids = append(ids, row.ID)
+		}
+	}
+	if len(ids) > 0 {
+		s.m.Refresh(ids)
+	}
 }
 
 func workspaceID(w http.ResponseWriter, r *http.Request) (int64, bool) {

@@ -1,8 +1,10 @@
 package server
 
 import (
+	"cmp"
 	"encoding/json"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -222,8 +224,12 @@ func (s *Server) keepTurn(id string) {
 	}
 }
 
-// askOriginOf is whose turn raised ask request of session id: as kept, else whose turn it runs.
+// askOriginOf is whose turn raised ask request of session id: as the other Iridium that runs it
+// says (farAskOrigin), else as kept, else whose turn it runs.
 func (s *Server) askOriginOf(id, request string) (gate.Identity, bool) {
+	if o, ok := s.farAskOrigin(id, request); ok {
+		return o, true
+	}
 	if o, ok := s.keptOriginOf(askOriginKey(id, request)); ok {
 		return o, true
 	}
@@ -347,6 +353,12 @@ func (s *Server) selfBegun(id string) (gate.Identity, bool) {
 	if s.st == nil {
 		return gate.Identity{}, false
 	}
+	// One run for another Iridium (linkOrigin), since a restart: its person whose input was
+	// given it last, as Owner counts it; never this one's host, who opened it for that one.
+	if whose := s.drivenFor(id); whose != "" {
+		login := s.st.LastLogin(id, whose)
+		return gate.Identity{App: whose, Login: login, Name: cmp.Or(s.st.Kept(usageNameKey(api.Sender(whose, login))), login)}, true
+	}
 	op := s.st.Opener(id)
 	if op == "" || op == gate.HostID {
 		return gate.HostIdentity, op != ""
@@ -442,3 +454,41 @@ func (s *Server) Owner(id string) (who, via string) {
 
 // usageLogin is how usage names a login of an app other than ir_web: "<app>/<login>".
 func usageLogin(app, login string) string { return app + "/" + login }
+
+// farAskOrigin is whose turn here raised ask request of session id, one another Iridium runs for
+// this one: as that one says with the ask (api.Ask.For, its last state), this one's caller it
+// was given by (callBy's Who). False: it runs here, or that one says none (one before 0.2.121).
+func (s *Server) farAskOrigin(id, request string) (gate.Identity, bool) {
+	if s.far == nil {
+		return gate.Identity{}, false
+	}
+	app := s.far.Far(id)
+	if app == "" {
+		return gate.Identity{}, false
+	}
+	st := s.far.Remote(app).Last(id)
+	if st == nil {
+		return gate.Identity{}, false
+	}
+	for _, a := range st.Asks {
+		if a.RequestID == request && a.For != "" {
+			return s.whoIdentity(a.For), true
+		}
+	}
+	return gate.Identity{}, false
+}
+
+// whoIdentity is the caller callBy names who (its Who): the host, an app's login
+// ("<app>/<login>"), or a login of ir_web or an app, by its ID.
+func (s *Server) whoIdentity(who string) gate.Identity {
+	if who == gate.HostID {
+		return gate.HostIdentity
+	}
+	if app, login, ok := strings.Cut(who, "/"); ok {
+		return gate.Identity{App: app, Login: login}
+	}
+	if info, ok := s.gate().Endpoint(who); ok {
+		return info.Identity()
+	}
+	return gate.Identity{App: gate.WebApp, Login: who}
+}

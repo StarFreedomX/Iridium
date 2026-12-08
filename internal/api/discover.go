@@ -1,12 +1,20 @@
 package api
 
 // Workspace is a folder group (Satori's guild): the folder sessions are in, made as the first goes
-// there (the user, 2026-11-08: no workspaces made by hand); a session's Workspace 0 is none (未归类:
-// one with no folder).
+// there, or by hand (POST internal/guilds); a session's Workspace 0 is none (未归类: one with no
+// folder). A group of a folder at another computer joined here is made by hand only (kumo,
+// 2026-12-08).
 type Workspace struct {
 	ID   int64  `json:"id"`
 	Name string `json:"name"`
+	// Path: its folder as stored: a path here, "<computer's app ID>:<path with />" at a computer.
 	Path string `json:"path"`
+	// Computer, ComputerName: of a group at another computer joined here, that computer's app ID
+	// and its name now ("" if it has none known); Folder, its folder there, without the prefix
+	// ('/'-separated, as Path). The page writes it "<ComputerName>:<Folder>".
+	Computer     string `json:"computer,omitempty"`
+	ComputerName string `json:"computerName,omitempty"`
+	Folder       string `json:"folder,omitempty"`
 	// Only: it holds only the sessions right in its folder (/, a home, a drive's root at another
 	// machine, one split before splitting went, 2026-12-01: kept so), none in a folder under it.
 	Only bool `json:"only,omitempty"`
@@ -18,6 +26,9 @@ type Workspace struct {
 	// "重新设计"): that node's app ID here; as last known, that node not connected now.
 	Node    string `json:"node,omitempty"`
 	Offline bool   `json:"offline,omitempty"`
+	// Gone: its folder is not on disk (its computer connected): the group stays, its channels are
+	// archived one by one (Session.Gone).
+	Gone bool `json:"gone,omitempty"`
 }
 
 // ScratchDir is the scratch folder's name in a computer's home: ~/Iridium, %USERPROFILE%\Iridium.
@@ -51,6 +62,13 @@ type FolderPatch struct {
 	Order  *float64 `json:"order,omitempty"`
 }
 
+// NewGuild makes a folder group by hand (POST /v1/internal/guilds): Path its folder, a place
+// (名字:路径; no prefix, this node's), there now; Name "" the folder's name.
+type NewGuild struct {
+	Path string `json:"path"`
+	Name string `json:"name,omitempty"`
+}
+
 // GuildPatch changes a folder group (PATCH /v1/internal/guilds/{id}); a field left out stays.
 // Position: its place among the groups, 0 first (as the carried "guilds" lists them).
 type GuildPatch struct {
@@ -66,11 +84,11 @@ type GuildPatch struct {
 // back) the sessions hung under it too, all the way down. Detach takes it out from under its
 // launcher: it goes in its own folder's group, put there by hand, so it is Own from now on.
 type SessionPatch struct {
-	Name      *string  `json:"name,omitempty"`
-	ByAgent   bool     `json:"byAgent,omitempty"`
+	Name    *string `json:"name,omitempty"`
+	ByAgent bool    `json:"byAgent,omitempty"`
 	// By: who asks it (agent:<session>, or a person's ID), set by the server, never read from a
 	// request: a channel keeps who named it.
-	By string `json:"-"`
+	By        string   `json:"-"`
 	Pinned    *bool    `json:"pinned,omitempty"`
 	Archived  *bool    `json:"archived,omitempty"`
 	Workspace *int64   `json:"workspace,omitempty"`

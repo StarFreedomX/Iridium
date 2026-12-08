@@ -1,6 +1,7 @@
 package server
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -104,7 +105,7 @@ func callerAs(c satori.Caller) caller {
 	if cl, ok := c.Self.(caller); ok {
 		return cl
 	}
-	return caller{Identity: gate.Identity{App: c.App, Login: c.Login, Name: c.AppName}}
+	return caller{Identity: gate.Identity{App: c.App, Login: c.Login, Name: cmp.Or(c.LoginName, c.AppName)}}
 }
 
 // irCaller is ir's caller in Satori: the host's ir on the socket (as no one, or the person of
@@ -265,22 +266,31 @@ func (k satoriKeeper) Kept(since time.Time) ([][]byte, error) {
 
 func (k satoriKeeper) Drop(before time.Time) error { return k.st.PruneOutbox(time.Since(before)) }
 
-// watchList gives Satori the session list as it changes, for its channel events, till ctx ends.
+// watchList gives Satori the session list and the folder groups as they change, for its channel
+// and guild events, till ctx ends.
 func (s *Server) watchList(ctx context.Context) {
-	sub := s.hub.Subscribe([]string{"list"})
+	sub := s.hub.Subscribe([]string{"list", "guilds"})
 	defer sub.Close()
 	_ = sub.Run(ctx, func(event string, data []byte) error {
 		var st struct {
 			Key   string          `json:"key"`
 			Value json.RawMessage `json:"value"`
 		}
-		if event != "state" || json.Unmarshal(data, &st) != nil || st.Key != "list" {
+		if event != "state" || json.Unmarshal(data, &st) != nil {
 			return nil
 		}
-		var l []api.Session
-		if json.Unmarshal(st.Value, &l) == nil {
-			s.sat.Sessions(l)
-			s.facesOnList(l)
+		switch st.Key {
+		case "list":
+			var l []api.Session
+			if json.Unmarshal(st.Value, &l) == nil {
+				s.sat.Sessions(l)
+				s.facesOnList(l)
+			}
+		case "guilds":
+			var g api.Guilds
+			if json.Unmarshal(st.Value, &g) == nil {
+				s.sat.Guilds(g)
+			}
 		}
 		return nil
 	}, func() error { return nil }, func() {})
@@ -609,10 +619,33 @@ func (b satoriBackend) Named(id string) []satori.Mention {
 	return out
 }
 
-// UserName is the name an app's one login ("<app>/<login>") goes by now: its app's (satori.UserNamer).
-func (b satoriBackend) UserName(id string) (string, bool) {
-	n, ok := b.s.shownNames()[id]
-	return n, ok
+// UserOf is who an app's login ("<app>/<login>") is now (satori.Users): an app's one login by its
+// app's name; another Iridium's (a node's app) as it told with its profile (link.Client.Register):
+// its name and face, its node, an agent of its a bot of the kind and model it said. ir_web's
+// logins and agents here are not asked for.
+func (b satoriBackend) UserOf(id string) (satori.User, bool) {
+	app, login, ok := strings.Cut(id, "/")
+	if !ok || login == "" || app == gate.WebApp || b.s.gate() == nil {
+		return satori.User{}, false
+	}
+	info, found := b.s.gate().Endpoint(app)
+	if !found || info.Kind != gate.KindChannel {
+		return satori.User{}, false
+	}
+	if !isNode(info) {
+		n, ok := b.s.shownNames()[id]
+		return satori.User{ID: id, Name: n}, ok
+	}
+	u := satori.User{ID: id, XData: &satori.UserData{Node: app}}
+	l, there, err := b.s.st.Login(app, login)
+	if err == nil && there {
+		u.Name, u.Avatar = l.Name, b.s.loginAvatarURL(app, login)
+	}
+	if strings.HasPrefix(login, "agent:") {
+		u.IsBot = true
+		u.XData.Agent, u.XData.Runs = l.Agent, l.Runs
+	}
+	return u, true
 }
 
 // bringIn puts setup's agents in channel ch before words sent with them are said there

@@ -95,10 +95,12 @@ function fileOf(e: El): FileRef | undefined {
   const src = str(e.attrs.src);
   if (!(e.type in FILES) || !src?.startsWith("internal:")) return;
   // A file link's (path ir:<id>) ref is its id: a node's, "<node>/<id>" (docs/node.md "目标": the
-  // server puts the node on the links of its words), is read through the node.
+  // server puts the node on the links of its words), is read through the node; so is a file
+  // uploaded there, which the server says is the node's (node: "<node>/<ref>", docs/link.md "附件").
   const path = str(e.attrs.path) ?? "";
+  const node = str(e.attrs.node);
   const f: FileRef = {
-    ref: path.startsWith("ir:") ? path.slice(3) : src.slice(src.lastIndexOf("/") + 1),
+    ref: path.startsWith("ir:") ? path.slice(3) : (node ? `${node}/` : "") + src.slice(src.lastIndexOf("/") + 1),
     name: str(e.attrs.title) ?? "",
     path,
     size: int(e.attrs.size) ?? 0,

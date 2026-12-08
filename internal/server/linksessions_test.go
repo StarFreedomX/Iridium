@@ -437,3 +437,89 @@ func testFace(t *testing.T) string {
 	}
 	return base64.StdEncoding.EncodeToString(b.Bytes())
 }
+
+// An ask of a turn another Iridium's person woke goes to that person there, never to this one's
+// host (kumo, 2026-12-08): A takes the input as B's person's (linkOrigin) and tells B whose the
+// ask is (Ask.For); B lists it for that person alone; at A it needs no one. Named by its agent's
+// name, never by the channel's words it was first given.
+func TestFarAskOrigin(t *testing.T) {
+	t.Parallel()
+	b, a := start(t), start(t)
+	rm := pairLink(t, a, b)
+	ch := b.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: b.work, Text: "first"})
+	b.waitReply("web", ch, "ok: first")
+	own := b.agentOf(ch)
+	var ms api.ChannelMembers
+	b.want(200, "web", "POST", "/v1/internal/channels/"+ch+"/members", api.NewMember{Agent: "link", App: rm.App, Login: "claude", Nick: "helper"}, &ms)
+	i := slices.IndexFunc(ms.Members, func(m api.ChannelMember) bool { return m.Session != "" && m.Session != own })
+	if i < 0 {
+		t.Fatalf("members: %+v", ms.Members)
+	}
+	far, nick := ms.Members[i].Session, ms.Members[i].Shown
+	b.send("web", ch, api.Send{Text: "@" + nick + " please ASK"})
+	var ap api.Approvals
+	for end := time.Now().Add(15 * time.Second); len(ap.Pending) == 0; time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatal("no approval at B")
+		}
+		b.want(200, "web", "GET", "/v1/internal/approvals", nil, &ap)
+	}
+	got := ap.Pending[0]
+	if got.Session != far || got.Ask == nil || got.Ask.Kind != "permission" || got.Ask.Card == nil || got.Name != "helper" {
+		t.Fatalf("B's approval: %+v %+v", got, got.Ask)
+	}
+	// At A: B's person's, as B's app here names them; none of A's own.
+	ls := a.s.links.List()
+	if len(ls) != 1 {
+		t.Fatalf("links: %+v", ls)
+	}
+	whose := linkPeer{s: a.s, l: serverlink.Link{ID: ls[0].ID, App: ls[0].App}}.whose()
+	o, ok := a.s.askOriginOf(far, got.Ask.RequestID)
+	if !ok || o.App != whose || o.Login == "" || o.Host() {
+		t.Fatalf("whose at A: %+v %v", o, ok)
+	}
+	if got.Ask.For != o.Login {
+		t.Fatalf("told B %q, A has %q", got.Ask.For, o.Login)
+	}
+	for _, as := range []string{"socket", "web"} {
+		var mine api.Approvals
+		a.want(200, as, "GET", "/v1/internal/approvals", nil, &mine)
+		if len(mine.Pending) != 0 {
+			t.Fatalf("A's %s told: %+v", as, mine.Pending)
+		}
+		var ns api.Needs
+		a.want(200, as, "GET", "/v1/internal/needs", nil, &ns)
+		if slices.ContainsFunc(ns.Pending, func(n api.Need) bool { return n.Session == far }) {
+			t.Fatalf("A's %s needs it: %+v", as, ns.Pending)
+		}
+	}
+	// Not another person's there, who may answer it too.
+	other := b.addPanel("other")
+	var theirs api.Approvals
+	if code := b.asLogin(b.s.webToken, other, "GET", "/v1/internal/approvals", nil, &theirs); code != 200 || len(theirs.Pending) != 0 {
+		t.Fatalf("another told at B: %d %+v", code, theirs.Pending)
+	}
+	// Answered at B: gone at A.
+	if code := b.answer("web", api.CardAnswer{Card: got.Ask.Card.ID, Option: session.OptionDeny}); code != 200 {
+		t.Fatalf("answered: %d", code)
+	}
+	for end := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		if st, err := a.s.ss.State(far); err == nil && len(st.Asks) == 0 {
+			break
+		}
+		if time.Now().After(end) {
+			t.Fatal("still asked at A")
+		}
+	}
+	// A turn its agent begins itself after a restart (no input seen): still B's person's.
+	a.s.turns.mu.Lock()
+	delete(a.s.turns.last, far)
+	a.s.turns.mu.Unlock()
+	if o, ok := a.s.selfBegun(far); !ok || o.App != whose || o.Host() {
+		t.Fatalf("its own turn at A: %+v %v", o, ok)
+	}
+	// Its title at A is its agent's name, not "please ASK".
+	if st, err := a.s.ss.State(far); err != nil || st.Title != "helper" {
+		t.Fatalf("its title at A: %q %v", st.Title, err)
+	}
+}

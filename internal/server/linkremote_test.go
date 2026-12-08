@@ -55,8 +55,15 @@ func withDiscover(t *testing.T) func(*Server, config.Config, string) {
 	}
 }
 
-// followEvents is b's events as its page has them, from now: each event as it comes.
+// followEvents is b's events as an app that takes messages whole has them, from now: each event
+// as it comes.
 func followEvents(t *testing.T, l *live) <-chan satori.Event {
+	t.Helper()
+	return follow(t, l, false)
+}
+
+// follow is followEvents; asLive: as its page has them, messages as they are written.
+func follow(t *testing.T, l *live, asLive bool) <-chan satori.Event {
 	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
@@ -67,7 +74,7 @@ func followEvents(t *testing.T, l *live) <-chan satori.Event {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { c.CloseNow() })
-	b, _ := json.Marshal(map[string]any{"op": satori.OpIdentify, "body": satori.Identify{}})
+	b, _ := json.Marshal(map[string]any{"op": satori.OpIdentify, "body": satori.Identify{Live: asLive}})
 	if err := c.Write(dctx, websocket.MessageText, b); err != nil {
 		t.Fatal(err)
 	}
@@ -231,7 +238,7 @@ func TestLinkRemoteChannels(t *testing.T) {
 
 	// Two agents of B: a login each, by their own names; Mio is -2 in room alone.
 	agent1 := b.create(200, "socket", api.NewSession{Cwd: b.work})
-	agent2 := b.create(200, "socket", api.NewSession{Cwd: b.work})
+	agent2 := b.agentOf(b.create(200, "socket", api.NewSession{Agent: api.AgentClaude, Cwd: b.work})) // an agent of its kind
 	if err := b.s.ch.SetName(agent1, "Mio"); err != nil {
 		t.Fatal(err)
 	}
@@ -249,6 +256,42 @@ func TestLinkRemoteChannels(t *testing.T) {
 	}
 	if l, found, _ := a.s.st.Login(whose, "agent:"+agent1); !found || l.Name != "Mio" {
 		t.Fatalf("Mio's login at A: %+v", l)
+	}
+	// Who said it, as each reads it: at A, B's login, of B (_data.node); at B, its own agent,
+	// of no node.
+	author := func(l *live, ch, text string) *satori.User {
+		t.Helper()
+		var ml satori.BidiList[satori.Message]
+		l.wantSat(200, "web", "message.list", map[string]any{"channel_id": ch}, &ml)
+		k := slices.IndexFunc(ml.Data, func(m satori.Message) bool { return m.Content == text })
+		if k < 0 || ml.Data[k].User == nil {
+			t.Fatalf("%q in %s: %+v", text, ch, ml.Data)
+		}
+		return ml.Data[k].User
+	}
+	// An agent a bot at A too, of the kind B told as it made its login.
+	ren, err := b.s.ss.State(agent2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Its kind and what it runs as on its login at A, with its name (its profile), not beside.
+	runs := satori.SessionName(*ren)
+	if l, _, _ := a.s.st.Login(whose, "agent:"+agent2); l.Agent != string(ren.Agent) || l.Runs != runs || runs == "" {
+		t.Fatalf("Ren's login at A: %+v, runs %q", l, runs)
+	}
+	if u := author(a, room, "Ren from B"); u.ID != whose+"/agent:"+agent2 || u.Name != "Ren" || !u.IsBot || u.XData == nil || u.XData.Node != whose || u.XData.Agent != string(ren.Agent) || u.XData.Runs != runs || ren.Agent == "" {
+		t.Fatalf("Ren at A: %+v %+v", u, u.XData)
+	}
+	if u := author(a, room, "hi from B, again"); u.IsBot || u.Name != me.Name || u.XData == nil || u.XData.Node != whose || u.XData.Agent != "" {
+		t.Fatalf("B's person at A: %+v %+v", u, u.XData)
+	}
+	// One of B's pages' logins by its own name at A, not its app's (ir_web): a caller of Satori
+	// with no name of its login's.
+	if as := b.s.linkLogin(callerAs(satori.Caller{App: gate.WebApp, AppName: gate.WebApp, Login: me.ID})); as.Name != me.Name || as.ID != me.ID {
+		t.Fatalf("B's person as a login of B: %+v, want %q", as, me.Name)
+	}
+	if u := author(b, here, "Ren from B"); u.ID != "agent:"+agent2 || u.XData != nil && u.XData.Node != "" {
+		t.Fatalf("Ren at B: %+v %+v", u, u.XData)
 	}
 
 	// Said at A: in B's outbox, its ids B's; B's own person's back as its own.
@@ -695,5 +738,50 @@ func TestWithUnseen(t *testing.T) {
 	}
 	if got := string(withUnseen(json.RawMessage(`{"not":"a list"}`), line)); got != `{"not":"a list"}` {
 		t.Fatalf("not a list: %s", got)
+	}
+}
+
+// What a node answers is made this one's whole (docs/link.md "重新设计"): an agent's message keeps
+// its _data (kind, session, block: what draws it as an agent's, its work); its author, the
+// members an event names and who put a reaction on are "<node>/<id>", each user of that node
+// saying so (_data.node, its kind beside); this one's own logins come back as they are here,
+// with no node.
+func TestNodeIDsWhole(t *testing.T) {
+	t.Parallel()
+	n := nodeIDs{app: "a1", self: "b1"}
+	raw := `{"id":"5","content":"x<iridium:work steps=\"2\" from=\"10\"/>","user":{"id":"agent:s1","is_bot":true,"_data":{"runs":"Claude","agent":"claude"}},` +
+		`"_data":{"kind":"reply","session":"s1","block":"10.0","from":3,"to":9,` +
+		`"event":{"type":"people","member":"agent:s2","by":"Kumo","added":["ir_web/kumo","*","b1/ir_web/me"]},` +
+		`"reactions":[{"emoji":"+1","count":2,"users":[{"id":"agent:s1"},{"id":"b1/agent:mine","_data":{"node":"b1"}}]}]}}`
+	var m struct {
+		Content string      `json:"content"`
+		User    satori.User `json:"user"`
+		Data    struct {
+			Kind      string               `json:"kind"`
+			Session   string               `json:"session"`
+			Block     string               `json:"block"`
+			From      int64                `json:"from"`
+			To        int64                `json:"to"`
+			Event     channel.Event        `json:"event"`
+			Reactions []satori.ReactionSum `json:"reactions"`
+		} `json:"_data"`
+	}
+	if err := json.Unmarshal((&Server{}).fromNode(n, "message.get", json.RawMessage(raw)), &m); err != nil {
+		t.Fatal(err)
+	}
+	if m.User.ID != "a1/agent:s1" || !m.User.IsBot || m.User.XData == nil || m.User.XData.Node != "a1" || m.User.XData.Agent != "claude" || m.User.XData.Runs != "Claude" {
+		t.Errorf("author: %+v %+v", m.User, m.User.XData)
+	}
+	if d := m.Data; d.Kind != "reply" || d.Session != "s1" || d.Block != "10.0" || d.From != 3 || d.To != 9 || !strings.Contains(m.Content, "<iridium:work") {
+		t.Errorf("its own: %+v %q", d, m.Content)
+	}
+	if e := m.Data.Event; e.Member != "a1/agent:s2" || e.By != "Kumo" || !slices.Equal(e.Added, []string{"a1/ir_web/kumo", "*", "ir_web/me"}) {
+		t.Errorf("event: %+v", e)
+	}
+	if len(m.Data.Reactions) != 1 || len(m.Data.Reactions[0].Users) != 2 {
+		t.Fatalf("reactions: %+v", m.Data.Reactions)
+	}
+	if u := m.Data.Reactions[0].Users; u[0].ID != "a1/agent:s1" || u[0].XData == nil || u[0].XData.Node != "a1" || u[1].ID != "agent:mine" || u[1].XData != nil {
+		t.Errorf("who reacted: %+v %+v", u[0], u[1])
 	}
 }

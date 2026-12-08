@@ -36,7 +36,7 @@ export type Row = { kind: "session"; s: Session } | { kind: "folder"; f: Folder 
  *  top, one whose folder is in another's too (kumo, 2026-12-01: no 显示方式, no group in a group).
  *  scratch: a computer's scratch folder's (Workspace.scratch): 临时, last, folded at first.
  *  node: another Iridium's (a remote workspace, docs/node.md "Link 共享"), its app's ID (node.ts nodeOf). */
-export type WsNode = { key: string; id: number; name: string; root: string; rows: Row[]; count: number; machine?: string; only?: boolean; scratch?: boolean; node?: string; offline?: boolean };
+export type WsNode = { key: string; id: number; name: string; root: string; rows: Row[]; count: number; machine?: string; only?: boolean; scratch?: boolean; node?: string; offline?: boolean; gone?: boolean };
 
 /** The groups as the page names them: a computer's scratch folder's (~/Iridium, where an agent
  *  started with no folder chosen works; Workspace.scratch) is scratch ("临时"), at another computer
@@ -263,7 +263,7 @@ export function buildTree(all: Session[], workspaces: Workspace[], unsorted: str
     const ws = workspaces.some((w) => w.id === s.workspace) ? s.workspace! : 0;
     byWs.set(ws, [...(byWs.get(ws) ?? []), s]);
   }
-  const node = (key: string, id: number, name: string, root: string, sessions: Session[], only?: boolean, scratch?: boolean, at?: string): WsNode => {
+  const node = (key: string, id: number, name: string, root: string, sessions: Session[], only?: boolean, scratch?: boolean, at?: string, gone?: boolean): WsNode => {
     const machine = id ? machineOf(root) : undefined;
     const folders = new Map<string, Folder>();
     const rows: Row[] = [];
@@ -300,11 +300,11 @@ export function buildTree(all: Session[], workspaces: Workspace[], unsorted: str
     const sub = arrange(top);
     const folder = (f: Folder): Row => ({ kind: "folder", f });
     // Pinned folders above the sessions at the root, the rest under them.
-    return { key, id, name, root, rows: [...sub.filter((f) => f.pinned).map(folder), ...rows, ...sub.filter((f) => !f.pinned).map(folder)], count: sessions.length, ...(machine ? { machine } : {}), ...(only ? { only } : {}), ...(scratch ? { scratch } : {}), ...(at ? { node: at } : {}) };
+    return { key, id, name, root, rows: [...sub.filter((f) => f.pinned).map(folder), ...rows, ...sub.filter((f) => !f.pinned).map(folder)], count: sessions.length, ...(machine ? { machine } : {}), ...(only ? { only } : {}), ...(scratch ? { scratch } : {}), ...(at ? { node: at } : {}), ...(gone ? { gone } : {}) };
   };
   // A group is a folder sessions are in (the user, 2026-11-08): one with none shown is not listed.
   // One row a group, wherever its sessions run (2026-11-10: no group listed at two machines).
-  const nodes = workspaces.filter((w) => byWs.get(w.id)?.length).map((w) => node(`w${w.id}`, w.id, w.name, w.path, byWs.get(w.id)!, w.only, w.scratch, nodeOf(w)));
+  const nodes = workspaces.filter((w) => byWs.get(w.id)?.length).map((w) => node(`w${w.id}`, w.id, w.name, w.path, byWs.get(w.id)!, w.only, w.scratch, nodeOf(w), w.gone));
   // 未归类 has no root: its folders are grouped under the directory all its sessions share, and shown
   // by their whole path (~ for the home directory, not its bare name). One, this machine's: one of
   // another machine's in it only as a person opened it (2026-11-10).

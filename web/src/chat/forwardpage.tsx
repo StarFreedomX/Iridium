@@ -13,7 +13,7 @@ import { t, useLang } from "../i18n";
 import { useListRow } from "../store";
 import { IconKey, ServerFace } from "../ui";
 import { Face as ChannelFace, MemberFace } from "./channel/face";
-import { isSystem } from "./channel/lib";
+import { who } from "../who";
 import type { FileRef } from "../api/types.gen";
 import { ForwardCard, ForwardHead, type FwdAt } from "./forwardcard";
 import { forwardCount, type Fwd, type FwdMsg } from "./forward";
@@ -57,19 +57,23 @@ export default function ForwardPage({ f, at }: { f: Fwd; at?: FwdAt }) {
 function ForwardMsg({ m, open, at }: { m: FwdMsg; open: (f: Fwd) => void; at?: FwdAt }) {
   const d = useApps().data;
   const size = useChatFace();
-  const session = m.user.startsWith("agent:") ? m.user.slice(6) : undefined;
+  // Who said it (who.ts): an agent's, this Iridium's by its session, another's by its id alone.
+  const w = who(m.user, d?.apps);
+  const agent = w.kind === "agent";
+  const session = agent && !w.node ? w.session : undefined;
   const listed = useListRow(session);
   const inner = m.forwards.map((g, j) => <ForwardCard key={j} f={g} open={open} />);
   // Its files (kumo, 2026-12-04: a picture forwarded was only its name): those of the message
   // the forward is in, by their refs; one not there (gone, or no place given), its name.
   const files = (m.files ?? []).map((x) => ({ x, f: at?.files.find((f) => f.ref === x.ref) }));
   // An agent's, shown in its words by a file link: drawn there, as its reply had it.
-  const linked: FileRef[] = session ? files.flatMap(({ x, f }) => (f && x.link ? [{ ...f, path: `ir:${x.link}` }] : [])) : [];
+  const linked: FileRef[] = agent ? files.flatMap(({ x, f }) => (f && x.link ? [{ ...f, path: `ir:${x.link}` }] : [])) : [];
   const under = files
-    .filter(({ x, f }) => !(session && f && x.link))
+    .filter(({ x, f }) => !(agent && f && x.link))
     .map(({ x, f }) => (f && at ? <Attached key={x.ref} session={at.session} f={f} /> : <span key={x.ref} className="text-sm text-ink-3">[{x.name}]</span>));
   // A person's: its face and its bubble, its files' names in its words.
-  if (!session && !isSystem(m.user) && !m.user.startsWith("script:")) {
+  // A person's (one with no id among them, as forwards before wrote it), not Iridium's or a command's.
+  if (!agent && w.kind !== "script" && !(m.user && w.kind === "system")) {
     const i = m.user.indexOf("/");
     const login = d?.logins.find((l) => (i < 0 ? l.id === m.user : l.app === m.user.slice(0, i) && l.id === m.user.slice(i + 1)));
     return (
@@ -84,9 +88,9 @@ function ForwardMsg({ m, open, at }: { m: FwdMsg; open: (f: Fwd) => void; at?: F
   // An agent's (Iridium's, a command's: Iridium's face): its face, its nick over its words.
   return (
     <MsgRow className="flex min-w-0 items-start gap-2.5">
-      {session ? (
+      {agent ? (
         <span className="grid shrink-0 place-items-center rounded-full g-disc" style={{ width: size, height: size }}>
-          {listed ? <ChannelFace id={session} agent={listed.agent} size={size} logo={chatLogoSize(size)} /> : <MemberFace member={m.user} name={m.who} size={size} />}
+          {listed && session ? <ChannelFace id={session} agent={listed.agent} size={size} logo={chatLogoSize(size)} /> : <MemberFace member={m.user} name={m.who} size={size} />}
         </span>
       ) : (
         <ServerFace size={size} />

@@ -2,6 +2,7 @@ package server
 
 import (
 	"cmp"
+	"context"
 	"encoding/json"
 	"os"
 	"regexp"
@@ -12,6 +13,7 @@ import (
 	"github.com/kumoSleeping/iridium/internal/discover"
 	"github.com/kumoSleeping/iridium/internal/gate"
 	serverlink "github.com/kumoSleeping/iridium/internal/link"
+	"github.com/kumoSleeping/iridium/internal/place"
 	"github.com/kumoSleeping/iridium/internal/upgrade"
 )
 
@@ -35,6 +37,7 @@ var upgrades = []upgradeStep{
 	{"0.2.111-nicks", (*Server).upgradeNicks},
 	{"0.2.112-no-dm", (*Server).upgradeNoDM},
 	{"0.2.120-wake-web", (*Server).upgradeWakeWeb},
+	{"0.2.121-link-kinds", (*Server).upgradeLinkKinds},
 }
 
 // gatedUpgrades run once the gate is open: they need the people (persons, Tag). 0.2.113's names
@@ -47,6 +50,7 @@ var gatedUpgrades = []upgradeStep{
 	{"0.2.115-owner", (*Server).upgradeOwner},
 	{"0.2.115-dsh-plugin", (*Server).upgradeDshPlugin},
 	{"0.2.115-node-name", (*Server).upgradeNodeName},
+	{"0.2.121-computer-groups", (*Server).upgradeComputerGroups},
 }
 
 // upgrade runs each step of list not yet done, in order.
@@ -452,4 +456,85 @@ func defaultNodeName() string {
 		return ""
 	}
 	return n
+}
+
+// upgradeLinkKinds: another Iridium's agent's kind was kept beside its login here
+// ("linkagent:<app>/agent:<session>" in meta) before 0.2.121; now with the login (logins.agent,
+// told with its profile, docs/link.md "谁"). Each is moved onto its login; what it runs as is had
+// as its Iridium next registers it. The meta keys go.
+func (s *Server) upgradeLinkKinds() error {
+	const prefix = "linkagent:"
+	kept, err := s.st.KeptUnder(prefix)
+	if err != nil {
+		return err
+	}
+	for k, kind := range kept {
+		app, login, ok := strings.Cut(strings.TrimPrefix(k, prefix), "/")
+		if !ok || !api.Agent(kind).Known() {
+			continue
+		}
+		l, there, err := s.st.Login(app, login)
+		if err != nil {
+			return err
+		}
+		if there && l.Agent == "" {
+			if _, err := s.st.SetLoginAgent(app, login, kind, l.Runs); err != nil {
+				return err
+			}
+		}
+	}
+	_, err = s.st.ForgetKeptUnder(prefix)
+	return err
+}
+
+// upgradeComputerGroups: before 0.2.121 a folder group was made of each folder at another
+// computer a session was found or made in; one is made there by hand alone now (kumo,
+// 2026-12-08). A group there holding a row a person opened, not archived (api.Session.Own), is
+// kept, as made by hand; the others go, their rows to none as discovery's (a group made there by
+// hand later takes them).
+func (s *Server) upgradeComputerGroups() error {
+	ws, err := s.st.Workspaces()
+	if err != nil {
+		return err
+	}
+	at := map[int64]bool{}
+	for _, w := range ws {
+		if place.FromKey(w.Path).App != "" {
+			at[w.ID] = true
+		}
+	}
+	if len(at) == 0 {
+		return nil
+	}
+	l, err := s.m.List(context.Background())
+	if err != nil {
+		return err
+	}
+	keep, in := map[int64]bool{}, map[int64][]string{}
+	for _, row := range l {
+		if !at[row.Workspace] {
+			continue
+		}
+		in[row.Workspace] = append(in[row.Workspace], row.ID)
+		if row.Own && !row.Archived {
+			keep[row.Workspace] = true
+		}
+	}
+	var moved []string
+	dropped := 0
+	for id := range at {
+		if keep[id] {
+			continue
+		}
+		if err := s.st.DropWorkspace(id); err != nil {
+			return err
+		}
+		dropped++
+		moved = append(moved, in[id]...)
+	}
+	if len(moved) > 0 {
+		s.m.Refresh(moved)
+	}
+	s.logf("server: upgrade: %d folder groups at other computers removed, %d kept", dropped, len(at)-dropped)
+	return nil
 }

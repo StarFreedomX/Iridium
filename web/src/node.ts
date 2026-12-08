@@ -16,17 +16,21 @@ export type NodeInfo = { id: string; name: string; face?: string; online: boolea
  *  (a session, a channel's member, a Satori user, channel or guild) or with its ID. */
 export type Placed = string | { node?: string | null; _data?: { node?: string } | null; member?: string; id?: string | number } | null | undefined;
 
+/** What says which node an ID with no word of its own is of: the apps here (an ID "<app>/…" whose
+ *  app is a node's), or one node (in a node's channel, "<it>/…" is its: the ids in its words). */
+export type Nodes = readonly Pick<App, "id" | "type">[] | string;
+
 /** The node x is on, by its app's ID; undefined: this Iridium. A row's own word first (_data.node,
- *  node), else its ID "<app>/…" whose app is a node (its logins, its channels and groups). An
- *  agent's member ID ("agent:<session>") says nothing by itself: its session's row does
- *  (nodebadge.tsx useNode). */
-export function nodeOf(x: Placed, apps?: readonly Pick<App, "id" | "type">[]): string | undefined {
+ *  node), else its ID "<app>/…" whose app is a node (its logins, its channels and groups) by at.
+ *  An agent's member ID ("agent:<session>") says nothing by itself: its session's row does
+ *  (nodebadge.tsx useNode). Who x is besides: who.ts. */
+export function nodeOf(x: Placed, at?: Nodes): string | undefined {
   if (!x) return undefined;
-  if (typeof x === "object") return x._data?.node || x.node || nodeOf(x.member ?? (typeof x.id === "string" ? x.id : undefined), apps);
+  if (typeof x === "object") return x._data?.node || x.node || nodeOf(x.member ?? (typeof x.id === "string" ? x.id : undefined), at);
   const i = x.indexOf("/");
-  if (i <= 0) return undefined;
+  if (i <= 0 || !at) return undefined;
   const app = x.slice(0, i);
-  return apps?.some((a) => a.id === app && a.type === NODE_TYPE) ? app : undefined;
+  return (typeof at === "string" ? at === app : at.some((a) => a.id === app && a.type === NODE_TYPE)) ? app : undefined;
 }
 
 /** Node id as the apps have it; one not among them (gone, not listed yet): its ID as its name,
@@ -39,6 +43,9 @@ export function nodeIn(id: string, apps?: readonly Pick<App, "id" | "name" | "av
 /** A channel or group of a node, by its ID here ("<node>/<ID>", docs/node.md "目标"); this
  *  Iridium's own channels have no slash in theirs. */
 export const isFar = (id: string | null | undefined) => !!id && id.indexOf("/") > 0;
+
+/** The node a channel or group is of, by its ID here; none for this Iridium's own. */
+export const farNode = (id: string | null | undefined) => (id && isFar(id) ? id.slice(0, id.indexOf("/")) : undefined);
 
 /** A node's badge across, on a face size across. */
 export const badgeSize = (face: number) => Math.max(8, Math.round(face * 0.45));

@@ -16,6 +16,7 @@ import (
 	"github.com/kumoSleeping/iridium/internal/channel"
 	"github.com/kumoSleeping/iridium/internal/ctx/assemble"
 	"github.com/kumoSleeping/iridium/internal/deliver"
+	"github.com/kumoSleeping/iridium/internal/files"
 	"github.com/kumoSleeping/iridium/internal/gate"
 	"github.com/kumoSleeping/iridium/internal/route"
 	"github.com/kumoSleeping/iridium/internal/satori"
@@ -191,6 +192,12 @@ func (r *Relay) Deliver(ctx context.Context, d Delivery) (bool, error) {
 	if !ok {
 		return false, channel.ErrNoMember
 	}
+	// Its folder gone (docs/channels.md "路径不存在"): not woken; said in the channel as its error,
+	// not to whoever called it.
+	if st, err := r.ss.State(to); err == nil && st.Gone {
+		r.folderGone(ch, to, st.Cwd, d.Link.Origin)
+		return false, nil
+	}
 	// The message that calls it: by whom, the words as it gets them, what it answers.
 	t := r.tableOfCh(ch)
 	call := assemble.Msg{Seq: seq}
@@ -209,7 +216,13 @@ func (r *Relay) Deliver(ctx context.Context, d Delivery) (bool, error) {
 		call = assemble.Msg{Author: cmp.Or(t.byID[d.React.By], d.React.Who), From: d.React.By, Quote: d.React.Seq, Body: assemble.Escape(d.React.Emoji)}
 		before = 0
 	}
-	o := wordsOf{Before: before, Calling: &call}
+	// Its author's words right before it, no one else's between, are part of the call: their
+	// files given whole, their images with its own (kumo, 2026-12-08).
+	var runFiles []api.FileRef
+	o := wordsOf{Before: before, Calling: &call, Files: &runFiles}
+	if d.React == nil {
+		o.Run = call.From
+	}
 	// Iridium's own words: in its <iridium>; the channel's up to Seq (a join, a time's line) with
 	// no message calling it.
 	var evs []string
@@ -276,13 +289,17 @@ func (r *Relay) Deliver(ctx context.Context, d Delivery) (bool, error) {
 		p := r.payerOf(to, person)
 		payer = &p
 	}
-	_, queued, err := r.ss.SendAs(ctx, to, id, in.String(), r.host.CallBy(session.Call{Channel: ch, Seq: seq, From: d.From}, payer), steer, d.Images...)
+	_, queued, err := r.ss.SendAs(ctx, to, id, in.String(), r.host.CallBy(session.Call{Channel: ch, Seq: seq, From: d.From}, payer), steer, imagesOf(runFiles, d.Images)...)
 	if err != nil {
 		r.route.Drop(c)
 		r.host.UnnoteInput(id)
 		// Not given: not kept as given.
 		if err := r.st.RemoveInjection(to, id); err != nil {
 			r.logf("relay: channel %s: forgetting what %s was not given: %v", ch, to, err)
+		}
+		if gone := (*session.FolderGoneError)(nil); errors.As(err, &gone) {
+			r.folderGone(ch, to, gone.Path, d.Link.Origin)
+			return false, nil
 		}
 		return false, err
 	}
@@ -302,11 +319,12 @@ func (r *Relay) Deliver(ctx context.Context, d Delivery) (bool, error) {
 // fileLine is a line that names a file by its path ("[附件] `path`", an agent's "[文件] `path`").
 var fileLine = regexp.MustCompile("^\\[(?:附件|文件|file|attachment)\\] `([^`]+)`$")
 
-// fileNames is text, said earlier, as an agent is given it among what it has not read (kumo,
-// 2026-11-16): its files by their names alone, not their paths, so that one it was not
-// called by does not go and read them; message.get has them whole. The message that calls an
-// agent keeps them (deliverTo's said).
-func fileNames(text string, files []api.FileRef) string {
+// fileNames is text, said earlier as message seq, as an agent is given it among what it has not
+// read (kumo, 2026-11-16): its files by their names alone, not their paths, so that one it was
+// not called by does not go and read them; each name says its message, where message.get has
+// it whole (kumo, 2026-12-08). The message that calls an agent keeps them (Deliver's said), and
+// so do its author's right before it (wordsOf.Run, filesWhole).
+func fileNames(text string, files []api.FileRef, seq int64) string {
 	var names []string
 	var kept []string
 	for _, l := range strings.Split(text, "\n") {
@@ -325,14 +343,60 @@ func fileNames(text string, files []api.FileRef) string {
 	if len(names) == 0 {
 		return out
 	}
+	at := fmt.Sprintf("，#%d", seq)
+	for i := range names {
+		names[i] += at
+	}
 	return strings.TrimSpace(out + "\n（附件：" + strings.Join(names, "、") + "）")
 }
 
+// filesWhole is text as the message that calls an agent gives it: each of its files' path on a
+// line of its own after the words (files.Service.Message), those it names already left as they
+// are.
+func filesWhole(text string, files []api.FileRef) string {
+	var lines []string
+	for _, f := range files {
+		if f.Path == "" || strings.Contains(text, "`"+f.Path+"`") {
+			continue
+		}
+		lines = append(lines, assemble.Attachment(f.Path))
+	}
+	if len(lines) == 0 {
+		return text
+	}
+	att := strings.Join(lines, "\n")
+	if strings.TrimSpace(text) == "" {
+		return att
+	}
+	return text + "\n\n" + att
+}
+
+// imagesOf are the images of files Claude can see, before those it has (the call's own), all of
+// them within the bytes one message carries.
+func imagesOf(fs []api.FileRef, have []agent.Image) []agent.Image {
+	total := 0
+	for _, img := range have {
+		total += len(img.Data)
+	}
+	var out []agent.Image
+	for _, f := range fs {
+		if f.Kind != api.FileKindImage || f.Path == "" {
+			continue
+		}
+		if img, ok := files.ForClaude(f.Path); ok && total+len(img.Data) <= files.MaxImageBytes {
+			out = append(out, img)
+			total += len(img.Data)
+		}
+	}
+	return append(out, have...)
+}
+
 // Counts: session's agent, a member of a channel, is one it gives messages to: unless its
-// session is in the archive (it is passed over until it is shown again) or gone.
+// session is in the archive (it is passed over until it is shown again) or gone. One archived
+// for its folder gone counts: woken, the channel says why it is not (Deliver).
 func (r *Relay) Counts(session string) bool {
 	st, err := r.ss.State(session)
-	return err == nil && !st.Archived
+	return err == nil && (!st.Archived || st.Gone)
 }
 
 // seen: session's agent was given channel ch up to message seq; the pages are told.
@@ -349,4 +413,10 @@ func ScriptTriggers(x store.Script) []api.Trigger {
 		on = []api.Trigger{}
 	}
 	return on
+}
+
+// folderGone says in channel ch that agent to's folder is gone, as its error line.
+func (r *Relay) folderGone(ch, to, path, origin string) {
+	r.logf("relay: channel %s: %s not woken: its folder %s is gone", ch, to, path)
+	r.out.Failed([]string{ch}, to, (&session.FolderGoneError{Path: path}).Error(), origin)
 }
