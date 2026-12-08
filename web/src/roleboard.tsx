@@ -2,10 +2,13 @@
 // "角色页"): the role cards out of the settings, in a large window of their own (file-window.tsx,
 // the 额度 board's), opened from the ⋯ menus' 角色 (under 额度), the empty channel's + card's foot
 // (chat/channel/hand.tsx: at the card last pointed at) and openSettings("roles"). The cards as the
-// hand draws them (face, a band of its colour, name, agent, model, effort, persona's first line), a
-// block a kind of agent in a calm grid, a + card last in each making a new one of it. A card
-// pressed: the page slides to it whole, the card large at the left (over the rest on a phone), what
-// it is at the right: its name typed in place, its model, its thinking effort, dsh's mode and the
+// hand draws them (face, a band of its colour, name, agent, model, effort, persona's first line),
+// on a strip that scrolls sideways, never down (kumo, 2026-12-08): a group a kind of agent side by
+// side, one open (its cards in two rows, flowing sideways, a + card last making a new one of it),
+// the others each a small deck (its top card, a slight fan, its name and count); a deck pressed
+// spreads into the two rows as the open one gathers back into its deck, every card gliding there
+// (board). A card pressed: the page slides to it whole, the card large at the left (on a phone a
+// small face beside its name over the rows), what it is at the right: its name typed in place, its model, its thinking effort, dsh's mode and the
 // key it starts with (UltraCode), each the start picker's own part (chat/channel/pick.tsx useDraft;
 // kumo, 2026-12-08: a role is a quick preset for starting an agent), its card's colour (a
 // few soft ones, or its face's), its face (a picture or none), what it remembers, when this person
@@ -41,8 +44,10 @@ import { errText, toast } from "./toast";
 import { agentName, AGENTS, ago, cn, fine, Logo, MenuPortal, PHONE, useMedia, useMinute } from "./ui";
 
 const POPUP = "g-unfold glass thick float rounded-lg p-1.5 text-ink outline-none";
-/** Where the cards' list was scrolled to as a card was opened: back there as it is come back to. */
-let gridTop = 0;
+/** Where the strip was scrolled to as a card was opened, and the group open: as they were when it is
+ *  come back to. */
+let stripLeft = 0;
+let openKind = "";
 
 /** What a refused change says: a name taken or not one, else the server's words. */
 const refused = (e: unknown) => (e instanceof ApiError && e.status === 409 ? t("channel.nickTaken") : e instanceof ApiError && e.status === 400 && /^name:/.test(e.message) ? t("channel.nickBad") : errText(e));
@@ -50,7 +55,7 @@ const refused = (e: unknown) => (e instanceof ApiError && e.status === 409 ? t("
 /** The page: the cards, or one of them whole (rolesopen.ts showRole), sliding from one to the other. */
 export function RoleBoard() {
   useLang();
-  useState(() => (gridTop = 0));
+  useState(() => (stripLeft = 0));
   const at = useRoleShown();
   const roles = useRoles();
   const infos = useQuery(agentsQ).data ?? [];
@@ -67,6 +72,8 @@ export function RoleBoard() {
     setWas(view);
   }
   useWindowBack(view ? () => showRole("") : undefined);
+  // Back from a role: its group the open one.
+  if (role) openKind = role.agent;
   // The kinds: those this Iridium has, and any a role is of; in the agents' order.
   const kinds = AGENTS.filter((k) => infos.some((a) => a.agent === k && !a.missing) || roles.some((r) => r.agent === k));
   // Each its face's colour, a mark's its agent's, only nudged apart from one alike (the hand's).
@@ -89,39 +96,124 @@ export function RoleBoard() {
   );
 }
 
-/** The cards: a block a kind of agent, its name over its roles' cards and a + card last. */
+/** A card's size and the strip's measures (px): a computer's as the hand's cards, a phone's
+ *  smaller, two rows within the window (kumo, 2026-12-08). label: the groups' names over them; fan:
+ *  how far a deck's cards under the top one peek out. */
+const DESK = { w: 152, h: 208, gap: 16, apart: 44, label: 36, fan: 10, pad: 40 };
+const PHONE_SIZE = { w: 112, h: 154, gap: 12, apart: 28, label: 34, fan: 8, pad: 20 };
+type Measures = typeof DESK;
+
+/** Where each card of the strip lies (counts: each group's cards, its + card the last; open: the
+ *  group open, -1 none): the open group's in two rows, top then bottom, column after column; each
+ *  other group a deck (its first three, a slight fan, the top one first; the rest and its + card
+ *  under them, not seen; a group with no role its + card alone on top), between the rows. x, y:
+ *  from the strip's top left; r: its turn; z: over the others; hidden: not seen. at(g): group g's
+ *  left and width. width: the widest the strip is whichever group is open, so a change moves only
+ *  the cards. Exported for its test. */
+export function board(counts: number[], open: number, m: Measures) {
+  const widthOf = (n: number, isOpen: boolean) => (isOpen ? Math.ceil(n / 2) * (m.w + m.gap) - m.gap : m.w + 2 * m.fan);
+  const lefts = (o: number) => {
+    const out: number[] = [];
+    let x = m.pad;
+    counts.forEach((n, g) => {
+      out.push(x);
+      x += widthOf(n, g === o) + m.apart;
+    });
+    return { out, end: x - m.apart + m.pad };
+  };
+  const now = lefts(open);
+  let width = now.end;
+  for (let o = 0; o < counts.length; o++) width = Math.max(width, lefts(o).end);
+  const height = m.label + 2 * m.h + m.gap;
+  const card = (g: number, i: number) => {
+    const x0 = now.out[g]!;
+    const n = counts[g]!;
+    if (g === open) return { x: x0 + Math.floor(i / 2) * (m.w + m.gap), y: m.label + (i % 2) * (m.h + m.gap), r: 0, z: 1, hidden: false };
+    // A deck: the + card seen only with no role; the rest under the third.
+    const k = n === 1 ? 0 : i === n - 1 ? 3 : i;
+    const d = Math.min(k, 2);
+    return { x: x0 + d * m.fan, y: m.label + (m.h + m.gap) / 2, r: d * 3.5, z: 10 - k, hidden: k > 2 };
+  };
+  return { width, height, at: (g: number) => ({ x: now.out[g]!, w: widthOf(counts[g]!, g === open) }), card };
+}
+
+/** The strip of the cards (board): a group a kind of agent, one open; a deck pressed, open. */
 function Cards({ roles, kinds, hueOf, kindName }: { roles: Role[]; kinds: Agent[]; hueOf: (key: string) => number; kindName: (k: Agent) => string }) {
   const phone = useMedia(PHONE);
+  const m = phone ? PHONE_SIZE : DESK;
   const box = useRef<HTMLDivElement>(null);
+  const mine = (k: Agent) => roles.filter((r) => r.agent === k);
+  // The group open: the one last open, else the first with roles.
+  const [open, setOpen] = useState<string>(() => (kinds.includes(openKind as Agent) ? openKind : (kinds.find((k) => mine(k).length) ?? kinds[0] ?? "")));
+  openKind = open;
+  const g0 = kinds.indexOf(open as Agent);
+  const lay = board(
+    kinds.map((k) => mine(k).length + 1),
+    g0,
+    m,
+  );
+  // Where it was as it is come back to; a group opened, scrolled to it (its own strip).
+  const first = useRef(true);
   useLayoutEffect(() => {
-    if (box.current) box.current.scrollTop = gridTop;
-  }, []);
+    const el = box.current;
+    if (!el) return;
+    if (first.current) {
+      first.current = false;
+      el.scrollLeft = stripLeft;
+      return;
+    }
+    if (g0 >= 0) el.scrollTo({ left: Math.max(0, lay.at(g0).x - m.pad), behavior: "smooth" });
+  }, [g0]); // eslint-disable-line react-hooks/exhaustive-deps
+  const glide = "absolute top-0 left-0 transition-[transform,opacity] duration-(--dur-4) ease-(--ease-spring)";
   return (
-    <div ref={box} onScroll={(e) => void (gridTop = e.currentTarget.scrollTop)} className="min-h-0 flex-1 overflow-y-auto">
-      <div className={cn("mx-auto flex max-w-[1040px] flex-col", phone ? "gap-8 px-5 pt-5 pb-8" : "gap-11 px-10 pt-9 pb-12")}>
-        <h2 className="m-0 flex items-baseline gap-3 text-[24px] leading-8 font-semibold tracking-[0.01em]">
-          {t("role.title")}
-          <span className="text-[15px] font-normal text-ink-3 tabular-nums">{roles.length || ""}</span>
-        </h2>
-        {kinds.length === 0 && <p className="m-0 text-[15px] text-ink-3">{t("manage.none")}</p>}
-        {kinds.map((k) => {
-          const mine = roles.filter((r) => r.agent === k);
-          return (
-            <section key={k} aria-label={kindName(k)} className="flex flex-col gap-4">
-              <h3 className="m-0 flex items-center gap-2 text-[15px] leading-6 font-medium">
+    <div className="flex min-h-0 flex-1 flex-col">
+      <h2 className={cn("m-0 flex shrink-0 items-baseline gap-3 leading-8 font-semibold tracking-[0.01em]", phone ? "px-5 pt-5 text-[22px]" : "px-10 pt-9 text-[24px]")}>
+        {t("role.title")}
+        <span className="text-[15px] font-normal text-ink-3 tabular-nums">{roles.length || ""}</span>
+      </h2>
+      {kinds.length === 0 && <p className={cn("m-0 text-[15px] text-ink-3", phone ? "px-5 pt-4" : "px-10 pt-6")}>{t("manage.none")}</p>}
+      {/* Sideways only: a wheel turned down moves it along too. */}
+      <div
+        ref={box}
+        onScroll={(e) => void (stripLeft = e.currentTarget.scrollLeft)}
+        onWheel={(e) => Math.abs(e.deltaY) > Math.abs(e.deltaX) && (e.currentTarget.scrollLeft += e.deltaY)}
+        className={cn("flex min-h-0 flex-1 items-center overflow-x-auto overflow-y-hidden overscroll-x-contain", phone && "no-bar")}
+      >
+        <div className="relative shrink-0" style={{ width: lay.width, height: lay.height }}>
+          {kinds.map((k, g) => {
+            const isOpen = g === g0;
+            const cards = mine(k);
+            const at = lay.at(g);
+            const label = (
+              <>
                 <Logo agent={k} size={16} className="shrink-0" />
-                <span className="truncate">{kindName(k)}</span>
-                <span className="font-normal text-ink-3 tabular-nums">{mine.length || ""}</span>
-              </h3>
-              <div className={cn("grid", phone ? "grid-cols-2 gap-3.5" : "grid-cols-[repeat(auto-fill,minmax(156px,1fr))] gap-5")}>
-                {mine.map((r) => (
-                  <RoleCardKey key={r.id} role={r} hue={hueOf(`role:${r.id}`)} />
-                ))}
-                <NewCard agent={k} />
-              </div>
-            </section>
-          );
-        })}
+                <span className="min-w-0 truncate">{kindName(k)}</span>
+                <span className="font-normal text-ink-3 tabular-nums">{cards.length || ""}</span>
+              </>
+            );
+            return (
+              <section key={k} aria-label={kindName(k)} className="contents">
+                {isOpen ? (
+                  <h3 className={cn(glide, "m-0 flex h-7 items-center gap-2 text-[15px] font-medium")} style={{ width: Math.max(at.w, 160), transform: `translate(${at.x}px,0)` }}>
+                    {label}
+                  </h3>
+                ) : (
+                  <button type="button" aria-expanded={false} onClick={() => setOpen(k)} className={cn(glide, "g-press -ml-1.5 flex h-7 items-center gap-2 rounded-md px-1.5 text-[15px] font-medium text-ink-2 hover:g-picked hover:text-ink")} style={{ maxWidth: at.w + 12, transform: `translate(${at.x}px,0)` }}>
+                    {label}
+                  </button>
+                )}
+                {[...cards, null].map((r, i) => {
+                  const c = lay.card(g, i);
+                  return (
+                    <div key={r?.id ?? "new"} aria-hidden={c.hidden || undefined} className={glide} style={{ width: m.w, height: m.h, zIndex: c.z, opacity: c.hidden ? 0 : 1, transform: `translate(${c.x}px,${c.y}px) rotate(${c.r}deg)`, pointerEvents: c.hidden ? "none" : undefined }}>
+                      {r ? <RoleCardKey role={r} hue={hueOf(`role:${r.id}`)} small={phone} press={isOpen ? () => showRole(r.id) : () => setOpen(k)} still={!isOpen} hidden={c.hidden} /> : <NewCard agent={k} small={phone} press={isOpen ? undefined : () => setOpen(k)} hidden={c.hidden} />}
+                    </div>
+                  );
+                })}
+              </section>
+            );
+          })}
+        </div>
       </div>
     </div>
   );
@@ -149,13 +241,13 @@ const introOf = (persona?: string) => persona?.split("\n").find((l) => l.trim())
  *  its colour over the paper, the face crossing its edge, the name, the agent, its model (dsh's
  *  mode after it), its effort (the mark of the key it starts with after it), its persona's first line, a line each, kept as tall when empty. big: the editor's, larger;
  *  face: its face a key (pressed, a picture chosen for it). */
-function RoleCard({ name, faint, agent, avatar, tint, runs, intro, big, face }: { name: string; faint?: boolean; agent: Agent; avatar?: string; tint: string; runs: ReturnType<typeof useRuns>; intro: string; big?: boolean; face?: { label: string; run: () => void } }) {
-  const disc = cn("relative mb-auto grid shrink-0 place-items-center overflow-hidden rounded-full bg-paper text-ink shadow-[0_0_0_0.5px_var(--edge)]", big ? "size-20" : "size-14");
-  const pic = avatar ? <img src={avatar} alt="" draggable={false} className="size-full object-cover" /> : <Logo agent={agent} size={big ? 42 : 30} />;
-  const small = big ? "text-[13px] leading-5" : "text-[11.5px] leading-4";
+function RoleCard({ name, faint, agent, avatar, tint, runs, intro, big, little, face }: { name: string; faint?: boolean; agent: Agent; avatar?: string; tint: string; runs: ReturnType<typeof useRuns>; intro: string; big?: boolean; little?: boolean; face?: { label: string; run: () => void } }) {
+  const disc = cn("relative mb-auto grid shrink-0 place-items-center overflow-hidden rounded-full bg-paper text-ink shadow-[0_0_0_0.5px_var(--edge)]", big ? "size-20" : little ? "size-11" : "size-14");
+  const pic = avatar ? <img src={avatar} alt="" draggable={false} className="size-full object-cover" /> : <Logo agent={agent} size={big ? 42 : little ? 24 : 30} />;
+  const small = big ? "text-[13px] leading-5" : little ? "text-[11px] leading-4" : "text-[11.5px] leading-4";
   return (
     <>
-      <span aria-hidden className="absolute inset-x-0 top-0 h-[42%] transition-[background-color] duration-(--dur-3) ease-(--ease-out)" style={{ backgroundColor: `color-mix(in srgb, ${tint} 22%, var(--paper))` }} />
+      <span aria-hidden className={cn("absolute inset-x-0 top-0 transition-[background-color] duration-(--dur-3) ease-(--ease-out)", little ? "h-12" : "h-[42%]")} style={{ backgroundColor: `color-mix(in srgb, ${tint} 22%, var(--paper))` }} />
       {face ? (
         <button type="button" aria-label={face.label} title={face.label} onClick={face.run} className={cn(disc, "g-press cursor-pointer outline-none hover:shadow-[0_0_0_0.5px_var(--edge),0_4px_14px_rgba(0,0,0,0.14)] focus-visible:ring-2 focus-visible:ring-ink/30")}>
           {pic}
@@ -163,14 +255,14 @@ function RoleCard({ name, faint, agent, avatar, tint, runs, intro, big, face }: 
       ) : (
         <span className={disc}>{pic}</span>
       )}
-      <span className={cn("relative block truncate font-semibold", big ? "text-[20px] leading-7" : "text-[15px] leading-5", faint && "text-ink-4")}>{name}</span>
+      <span className={cn("relative block truncate font-semibold", big ? "text-[20px] leading-7" : little ? "text-[13.5px] leading-5" : "text-[15px] leading-5", faint && "text-ink-4")}>{name}</span>
       <small className={cn("relative mt-0.5 flex min-w-0 items-center gap-1 text-ink-3", small)}>
         <Logo agent={agent} size={big ? 13 : 11} className="shrink-0" />
         <span className="truncate">{agentName(agent)}</span>
       </small>
       <CardRunsLine text={runs.model} more={runs.mode} className={cn("text-ink-3", small, big ? "min-h-5" : "min-h-4")} />
       <CardRunsLine text={runs.effort} mark={runs.key} className={cn("text-ink-3", small, big ? "min-h-5" : "min-h-4")} />
-      <small className={cn("relative mt-1 block truncate text-ink-4", big ? "min-h-5 text-[12.5px] leading-5" : "min-h-4 text-[11px] leading-4")}>{intro}</small>
+      <small className={cn("relative mt-1 block truncate text-ink-4", big ? "min-h-5 text-[12.5px] leading-5" : little ? "min-h-4 text-[10.5px] leading-4" : "min-h-4 text-[11px] leading-4")}>{intro}</small>
     </>
   );
 }
@@ -179,53 +271,83 @@ function RoleCard({ name, faint, agent, avatar, tint, runs, intro, big, face }: 
 const PAPER = "relative flex aspect-[152/208] min-w-0 flex-col overflow-hidden rounded-[16px] bg-paper text-left text-ink shadow-[0_3px_10px_rgba(0,0,0,0.12),0_0_0_0.5px_var(--edge)]";
 const LIFT = "g-press outline-none select-none transition-[transform,box-shadow] duration-(--dur-2) ease-(--ease-out) hover:-translate-y-1 hover:shadow-[0_10px_24px_rgba(0,0,0,0.16),0_0_0_0.5px_var(--edge)] focus-visible:ring-2 focus-visible:ring-ink/30";
 
-/** A role's card in the grid: pressed, the role whole. */
-function RoleCardKey({ role, hue }: { role: Role; hue: number }) {
+/** A role's card on the strip, filling its place: pressed, the role whole, or, in a deck, its group
+ *  open (still: not raised as it is pointed at). small: a phone's. hidden: under a deck, no key. */
+function RoleCardKey({ role, hue, small, press, still, hidden }: { role: Role; hue: number; small?: boolean; press: () => void; still?: boolean; hidden?: boolean }) {
   const runs = useRuns(role);
   return (
-    <button type="button" onClick={() => showRole(role.id)} className={cn(PAPER, LIFT, "p-3.5")}>
-      <RoleCard name={role.name} agent={role.agent} avatar={role.avatar} tint={cardTint(hue, role.color)} runs={runs} intro={introOf(role.persona)} />
+    <button type="button" tabIndex={hidden ? -1 : undefined} onClick={press} className={cn(PAPER, "size-full", still ? "g-press outline-none select-none focus-visible:ring-2 focus-visible:ring-ink/30" : LIFT, small ? "p-3" : "p-3.5")}>
+      <RoleCard name={role.name} agent={role.agent} avatar={role.avatar} tint={cardTint(hue, role.color)} runs={runs} intro={introOf(role.persona)} little={small} />
     </button>
   );
 }
 
 /** The + card of a kind: most of it a large +, washed in the green of an agent at work, as the
- *  hand's last card; its foot 新建角色. */
-function NewCard({ agent }: { agent: Agent }) {
+ *  hand's last card; its foot 新建角色. press: in a deck, its group open. */
+function NewCard({ agent, small, press, hidden }: { agent: Agent; small?: boolean; press?: () => void; hidden?: boolean }) {
   return (
-    <button type="button" onClick={() => showRole(`new:${agent}`)} className={cn(PAPER, LIFT, "text-ink-3")}>
+    <button type="button" tabIndex={hidden ? -1 : undefined} onClick={press ?? (() => showRole(`new:${agent}`))} className={cn(PAPER, LIFT, "size-full text-ink-3")}>
       <span className="grid flex-1 place-items-center bg-[color-mix(in_srgb,var(--run)_12%,var(--paper))] text-[color-mix(in_srgb,var(--run)_80%,var(--ink))]">
-        <Plus size={48} strokeWidth={1.2} />
+        <Plus size={small ? 36 : 48} strokeWidth={1.2} />
       </span>
-      <span className="grid h-11 shrink-0 place-items-center border-t border-edge text-[13px]">{t("role.new")}</span>
+      <span className={cn("grid shrink-0 place-items-center border-t border-edge", small ? "h-9 text-[12px]" : "h-11 text-[13px]")}>{t("role.new")}</span>
     </button>
   );
 }
 
-/** The page of one role, or of one being made: back at the top left (a computer's; the phone's
- *  band over the window is it there), the large card, what it is at its right (under it on a
- *  phone). */
-function Page({ card, children }: { card: ReactNode; children: ReactNode }) {
+/** The page of one role, or of one being made. A computer's: back at the top left, the large card
+ *  at the left, what it is at its right, the name its first line. A phone's (kumo, 2026-12-08: the
+ *  large card took half the screen, the name twice): head (a small face and the name as a title)
+ *  over one column of the lines; the phone's band over the window is back. */
+function Page({ card, head, children }: { card: ReactNode; head: ReactNode; children: ReactNode }) {
   const phone = useMedia(PHONE);
-  return (
-    <div className="min-h-0 flex-1 overflow-y-auto">
-      {!phone && (
-        <div className="sticky top-0 z-2 flex h-12 items-center px-4">
-          <button type="button" onClick={() => showRole("")} className="g-press flex h-8 items-center gap-0.5 rounded-md pr-2.5 pl-1 text-[14px] text-ink-3 hover:g-picked hover:text-ink">
-            <ChevronLeft size={17} />
-            {t("role.title")}
-          </button>
+  if (phone)
+    return (
+      <div className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto">
+        <div className="flex flex-col px-5 pt-5 pb-8">
+          {head}
+          {children}
         </div>
-      )}
-      <div className={cn("mx-auto flex max-w-[960px]", phone ? "flex-col gap-7 px-5 pt-5 pb-8" : "items-start gap-12 px-12 pt-2 pb-10")}>
-        <div className={cn("shrink-0", phone ? "mx-auto w-44" : "sticky top-14 w-60")}>{card}</div>
+      </div>
+    );
+  return (
+    <div className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto">
+      <div className="sticky top-0 z-2 flex h-12 items-center px-4">
+        <button type="button" onClick={() => showRole("")} className="g-press flex h-8 items-center gap-0.5 rounded-md pr-2.5 pl-1 text-[14px] text-ink-3 hover:g-picked hover:text-ink">
+          <ChevronLeft size={17} />
+          {t("role.title")}
+        </button>
+      </div>
+      <div className="mx-auto flex max-w-[960px] items-start gap-12 px-12 pt-2 pb-10">
+        <div className="sticky top-14 w-60 shrink-0">{card}</div>
         <div className="flex min-w-0 flex-1 flex-col">{children}</div>
       </div>
     </div>
   );
 }
 
-/** A line of the page: its name at the left, its value or control at the right. */
+/** A phone's head of the page: the face on a square of the card's colour (face: a key that
+ *  changes it), and beside it the name (a title, typed in place) over its agent. */
+function Head({ tint, agent, avatar, face, children }: { tint: string; agent: Agent; avatar?: string; face?: { label: string; run: () => void }; children: ReactNode }) {
+  const disc = "grid size-13 place-items-center overflow-hidden rounded-full bg-paper shadow-[0_0_0_0.5px_var(--edge)]";
+  const pic = avatar ? <img src={avatar} alt="" draggable={false} className="size-full object-cover" /> : <Logo agent={agent} size={26} />;
+  return (
+    <div className="flex items-center gap-4 pb-3">
+      <span className="grid size-18 shrink-0 place-items-center rounded-[18px] transition-[background-color] duration-(--dur-3)" style={{ backgroundColor: `color-mix(in srgb, ${tint} 22%, var(--paper))` }}>
+        {face ? (
+          <button type="button" aria-label={face.label} onClick={face.run} className={cn(disc, "g-press outline-none focus-visible:ring-2 focus-visible:ring-ink/30")}>
+            {pic}
+          </button>
+        ) : (
+          <span className={disc}>{pic}</span>
+        )}
+      </span>
+      <div className="flex min-w-0 flex-1 flex-col">{children}</div>
+    </div>
+  );
+}
+
+/** A line of the page: its name at the left, its value or control at the right; one height. */
 function Line({ label, children }: { label: string; children: ReactNode }) {
   return (
     <div className="flex min-h-12 min-w-0 items-center gap-4">
@@ -235,9 +357,10 @@ function Line({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
-/** The name, large, typed in place: saved as it is left or Enter is pressed, if changed; Esc puts
- *  back what it was. One refused goes back too. */
-function NameIn({ value, save, enter, autoFocus, placeholder, onChange }: { value: string; save?: (v: string) => Promise<boolean>; enter?: () => void; autoFocus?: boolean; placeholder?: string; onChange?: (v: string) => void }) {
+/** The name typed in place, no box (a line under it while it is typed in): saved as it is left or
+ *  Enter is pressed, if changed; Esc puts back what it was. One refused goes back too. title: a
+ *  phone's head's, large; else a line's value, at its right. */
+function NameIn({ value, save, enter, autoFocus, placeholder, onChange, title }: { value: string; save?: (v: string) => Promise<boolean>; enter?: () => void; autoFocus?: boolean; placeholder?: string; onChange?: (v: string) => void; title?: boolean }) {
   const [v, setV] = useState(value);
   const [was, setWas] = useState(value);
   if (value !== was) {
@@ -265,9 +388,18 @@ function NameIn({ value, save, enter, autoFocus, placeholder, onChange }: { valu
         if (e.key === "Enter") (enter ? enter() : e.currentTarget.blur());
         if (e.key === "Escape" && save && v !== value) (e.preventDefault(), e.stopPropagation(), setV(value), e.currentTarget.blur());
       }}
-      className={cn("no-ring -mx-2 h-12 w-[calc(100%+16px)] min-w-0 rounded-lg bg-transparent px-2 text-[26px] font-semibold tracking-[0.005em] outline-none placeholder:text-ink-4 hover:g-picked focus:g-picked", bad && "text-err")}
+      className={cn(
+        "no-ring w-full min-w-0 rounded-none bg-transparent outline-none placeholder:text-ink-4 focus:shadow-[inset_0_-1.5px_0_var(--edge)]",
+        title ? "h-9 text-[22px] font-semibold tracking-[0.005em]" : "h-9 text-right text-[15px] text-ink-2 focus:text-ink",
+        bad && "text-err",
+      )}
     />
   );
+}
+
+/** The heading of a part of the page that is no line (设定): a line's height, its name alone. */
+function Part({ children }: { children: ReactNode }) {
+  return <div className="flex min-h-12 items-center gap-2 text-[15px]">{children}</div>;
 }
 
 /** What a role starts with, the start picker's parts (chat/channel/pick.tsx useDraft, as the +
@@ -324,22 +456,23 @@ function ModelPick({ d }: { d: ReturnType<typeof useDraft> }) {
   );
 }
 
-/** A card's colour (kumo, 2026-12-08): 跟随头像 (none: its face's, auto, shown as a dot of it), or
- *  one of a few soft ones (CARD_COLOURS), the one set raised. */
+/** A card's colour (kumo, 2026-12-08), one row of small swatches: the first 跟随头像 (none: its
+ *  face's, auto, a dot of it with the paper in its middle), then a few soft ones (CARD_COLOURS);
+ *  the one set ringed. */
 function ColourPick({ value, auto, set }: { value: string; auto: string; set: (color: string) => void }) {
   const own = value.toLowerCase();
+  const swatch = (on: boolean, label: string, bg: string, press: () => void, mid?: boolean) => (
+    <button key={label} type="button" aria-label={label} title={label} aria-pressed={on} onClick={press} className="g-press grid size-[30px] shrink-0 place-items-center rounded-full outline-none focus-visible:ring-2 focus-visible:ring-ink/30">
+      <span className={cn("grid size-5 place-items-center rounded-full transition-[box-shadow,background-color] duration-(--dur-2)", on ? "shadow-[0_0_0_2px_var(--paper),0_0_0_3.5px_var(--ink-3)]" : "shadow-[inset_0_0_0_0.5px_var(--edge)]")} style={{ background: bg }}>
+        {mid && <span className="size-2 rounded-full bg-paper" />}
+      </span>
+    </button>
+  );
   return (
     <Line label={t("role.colour")}>
-      <span className="flex flex-wrap items-center justify-end gap-0.5">
-        <button type="button" aria-pressed={!own} onClick={() => set("")} className={cn("g-press mr-1 flex h-8 items-center gap-1.5 rounded-full pr-2.5 pl-1.5 text-[13px] pointer-coarse:h-10", !own ? "g-picked text-ink" : "text-ink-3 hover:g-picked hover:text-ink")}>
-          <span className="size-4 rounded-full shadow-[inset_0_0_0_0.5px_var(--edge)] transition-[background-color] duration-(--dur-3)" style={{ background: auto }} />
-          {t("role.colourAuto")}
-        </button>
-        {CARD_COLOURS.map((c) => (
-          <button key={c} type="button" aria-label={c} aria-pressed={own === c} onClick={() => set(c)} className={cn("g-press grid size-8 place-items-center rounded-full pointer-coarse:size-10", own === c ? "g-picked" : "hover:g-picked")}>
-            <span className="size-5 rounded-full" style={{ background: c }} />
-          </button>
-        ))}
+      <span className="-mr-1 flex items-center">
+        {swatch(!own, t("role.colourAuto"), auto, () => set(""), true)}
+        {CARD_COLOURS.map((c) => swatch(own === c, c, c, () => set(c)))}
       </span>
     </Line>
   );
@@ -348,6 +481,7 @@ function ColourPick({ value, auto, set }: { value: string; auto: string; set: (c
 /** One role whole: each change saved as it is made. */
 function Editor({ role, hue }: { role: Role; hue: number }) {
   const qc = useQueryClient();
+  const phone = useMedia(PHONE);
   const now = useMinute();
   const runs = useRuns(role);
   // A picture chosen for the face, cropped round under its line as 编辑资料's is.
@@ -378,30 +512,41 @@ function Editor({ role, hue }: { role: Role; hue: number }) {
   const pick = ({ model, ...p }: Draft) => patch(model === undefined ? p : { ...p, model, ...(role.effort && !draftEffort(asked, model, role.effort) ? { effort: "" } : {}) });
   const drop = () => setPicture((old) => (old && URL.revokeObjectURL(old), null));
   const upload = (f: File) => setPicture((old) => (old && URL.revokeObjectURL(old), URL.createObjectURL(f)));
+  const face = { label: t("profile.upload"), run: () => file.current?.click() };
+  const tint = cardTint(hue, role.color);
   return (
     <Page
       card={
         <div className={cn(PAPER, "p-4")}>
-          <RoleCard big name={role.name} agent={role.agent} avatar={role.avatar} tint={cardTint(hue, role.color)} runs={runs} intro={introOf(role.persona)} face={{ label: t("profile.upload"), run: () => file.current?.click() }} />
-          <input
-            ref={file}
-            type="file"
-            accept="image/png,image/jpeg,image/webp"
-            hidden
-            onChange={(e) => {
-              const f = e.target.files?.[0];
-              e.target.value = "";
-              if (f) upload(f);
-            }}
-          />
+          <RoleCard big name={role.name} agent={role.agent} avatar={role.avatar} tint={tint} runs={runs} intro={introOf(role.persona)} face={face} />
         </div>
       }
+      head={
+        <Head tint={tint} agent={role.agent} avatar={role.avatar} face={face}>
+          <NameIn title key={role.id} value={role.name} save={(name) => patch({ name })} />
+          <span className="flex items-center gap-1.5 text-[13.5px] text-ink-3">
+            <Logo agent={role.agent} size={13} className="shrink-0" />
+            {agentName(role.agent)}
+          </span>
+        </Head>
+      }
     >
-      <NameIn key={role.id} value={role.name} save={(name) => patch({ name })} />
-      <span className="mb-4 flex items-center gap-1.5 text-[14px] text-ink-3">
-        <Logo agent={role.agent} size={14} className="shrink-0" />
-        {agentName(role.agent)}
-      </span>
+      <input
+        ref={file}
+        type="file"
+        accept="image/png,image/jpeg,image/webp"
+        hidden
+        onChange={(e) => {
+          const f = e.target.files?.[0];
+          e.target.value = "";
+          if (f) upload(f);
+        }}
+      />
+      {!phone && (
+        <Line label={t("profile.name")}>
+          <NameIn key={role.id} value={role.name} save={(name) => patch({ name })} />
+        </Line>
+      )}
       {/* Its effort as a start of it runs at (useRuns): its own, else the level last picked for its model. */}
       <Picks agent={role.agent} model={role.model ?? ""} effort={role.effort || pickedEffort(asked, role.model ?? "")} loose={!role.effort} preset={role.preset ?? ""} attach={role.attach ?? ""} set={pick} />
       <ColourPick value={role.color ?? ""} auto={cardTint(hue)} set={(color) => void patch({ color })} />
@@ -421,14 +566,15 @@ function Editor({ role, hue }: { role: Role; hue: number }) {
           </div>
         )}
       </Unfold>
+      <Part>{t("profile.persona")}</Part>
+      <PersonaEditor value={role.persona} save={(p) => patch({ persona: p }).then((ok) => ok || Promise.reject(new Error(t("err.action"))))} />
+      <div className="h-3" />
       <Line label={t("profile.memory")}>
         <span className="tabular-nums">{role.memories ?? 0}</span>
       </Line>
       <Line label={t("role.used")}>
         <span>{ago(role.used, now)}</span>
       </Line>
-      <h3 className="m-0 mt-7 mb-2 text-[15px] font-medium">{t("profile.persona")}</h3>
-      <PersonaEditor value={role.persona} save={(p) => patch({ persona: p }).then((ok) => ok || Promise.reject(new Error(t("err.action"))))} />
       <SureFoot label={t("role.delete")} sure={t("role.deleteSure")} run={() => void remove()} />
     </Page>
   );
@@ -451,6 +597,7 @@ export function freeName(agent: Agent, roles: Pick<Role, "name">[]): string {
  *  (its name where none is changed); 创建 makes it and opens it whole. */
 function Maker({ first, roles, kinds, kindName }: { first: Agent; roles: Role[]; kinds: Agent[]; kindName: (k: Agent) => string }) {
   const qc = useQueryClient();
+  const phone = useMedia(PHONE);
   const [agent, setAgent] = useState<Agent>(kinds.includes(first) ? first : (kinds[0] ?? first));
   // The name filled in till one is typed: another kind's as the kind changes.
   const [typed, setTyped] = useState<string | null>(null);
@@ -485,21 +632,36 @@ function Maker({ first, roles, kinds, kindName }: { first: Agent; roles: Role[];
   // Its face is its agent's mark till one is given: its colour the mark's.
   const auto = cardTint(BRAND[agent] ?? 250);
   return (
-    <Page card={<div className={cn(PAPER, "p-4")}><RoleCard big name={name.trim() || t("role.new")} faint={!name.trim()} agent={agent} tint={color || auto} runs={runs} intro={introOf(persona)} /></div>}>
+    <Page
+      card={
+        <div className={cn(PAPER, "p-4")}>
+          <RoleCard big name={name.trim() || t("role.new")} faint={!name.trim()} agent={agent} tint={color || auto} runs={runs} intro={introOf(persona)} />
+        </div>
+      }
+      head={
+        <Head tint={color || auto} agent={agent}>
+          {/* Its agent the line under it chooses. */}
+          <NameIn title value={name} onChange={setTyped} enter={() => void create()} placeholder={t("profile.name")} />
+        </Head>
+      }
+    >
       {/* Typed into at once with a keyboard; a touch screen's keyboard not brought up (docs/前端设计规范.md "打开表单不弹输入法"). */}
-      <NameIn value={name} onChange={setTyped} enter={() => void create()} autoFocus={fine()} placeholder={t("profile.name")} />
-      <div className="mb-4 h-5" />
+      {!phone && (
+        <Line label={t("profile.name")}>
+          <NameIn value={name} onChange={setTyped} enter={() => void create()} autoFocus={fine()} placeholder={t("profile.name")} />
+        </Line>
+      )}
       <Line label={t("role.agent")}>
         <Choose label={t("role.agent")} value={agent} onChange={(a) => (setAgent(a as Agent), setDraft({}))} options={kinds.map((k) => ({ value: k, label: kindName(k) }))} className="h-9 max-w-64 text-[15px]" />
       </Line>
       {/* The effort shown as a start of it would run at: the one picked, else the level last picked for its model. */}
       <Picks agent={agent} model={model} effort={effort || pickedEffort(asked, model)} loose={!effort} preset={preset} attach={attach} set={(p) => setDraft((d) => ({ ...d, ...p, ...(p.model !== undefined ? { effort: draftEffort(asked, p.model, d.effort ?? "") } : {}) }))} />
       <ColourPick value={color} auto={auto} set={setColor} />
-      <h3 className="m-0 mt-7 mb-2 flex items-baseline gap-2 text-[15px] font-medium">
+      <Part>
         {t("profile.persona")}
-        <span className="min-w-0 flex-1 truncate text-xs font-normal text-ink-3">{t("profile.personaHint")}</span>
-        <span className={cn("text-xs font-normal tabular-nums", [...persona].length > PersonaMax ? "text-err" : "text-ink-3")}>{`${[...persona].length}/${PersonaMax}`}</span>
-      </h3>
+        <span className="min-w-0 flex-1 truncate text-xs text-ink-3">{t("profile.personaHint")}</span>
+        <span className={cn("text-xs tabular-nums", [...persona].length > PersonaMax ? "text-err" : "text-ink-3")}>{`${[...persona].length}/${PersonaMax}`}</span>
+      </Part>
       <textarea
         aria-label={t("profile.persona")}
         value={persona}

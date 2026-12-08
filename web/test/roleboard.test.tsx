@@ -8,7 +8,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { api, queryClient } from "../src/api/client";
 import type { AgentChoices, AgentInfo, Role } from "../src/api/types.gen";
 import { setLang, t } from "../src/i18n";
-import { freeName, RoleBoard } from "../src/roleboard";
+import { board, freeName, RoleBoard } from "../src/roleboard";
 import { picked } from "../src/roles";
 import { closeRoles, roleShown, showRole, useRolesOpen } from "../src/rolesopen";
 import { openSettings } from "../src/route";
@@ -54,7 +54,7 @@ afterEach(() => {
   closeRoles();
 });
 
-test("a block a kind this Iridium has, its roles' cards and a + card last", () => {
+test("a group a kind this Iridium has, the first with roles open: its roles' cards and a + card last", () => {
   const host = draw(<RoleBoard />);
   const blocks = [...host.querySelectorAll("section")];
   expect(blocks.map((b) => b.getAttribute("aria-label"))).toEqual(["Claude", "Codex"]);
@@ -73,7 +73,7 @@ test("a card pressed: the role whole, its name typed in place, its memory, åˆ é™
   expect(host.querySelector<HTMLInputElement>(`input[aria-label="${t("profile.name")}"]`)!.value).toBe("Tester");
   expect(host.textContent).toContain(t("profile.memory"));
   expect(host.textContent).toContain(t("role.delete"));
-  expect(host.textContent).toContain(t("role.colourAuto"));
+  expect(host.querySelector(`[aria-label="${t("role.colourAuto")}"]`)).not.toBeNull();
   // A face is a picture or none (kumo, 2026-12-08): no emoji, no colour for it.
   expect(host.querySelector(`[aria-label="${t("profile.upload")}"]`)).not.toBeNull();
   expect(host.textContent).not.toContain("ðŸ™‚");
@@ -82,10 +82,16 @@ test("a card pressed: the role whole, its name typed in place, its memory, åˆ é™
   expect(host.querySelectorAll("section")).toHaveLength(2);
 });
 
-test("the + card: a new role of its kind", () => {
+test("a deck pressed opens its group; then its + card: a new role of its kind", () => {
   const host = draw(<RoleBoard />);
-  const plus = [...host.querySelectorAll("section")][1]!.querySelectorAll("button");
-  act(() => plus[plus.length - 1]!.dispatchEvent(new MouseEvent("click", { bubbles: true })));
+  const codex = () => [...host.querySelectorAll("section")][1]!;
+  const keys = () => codex().querySelectorAll("button");
+  // Stacked: its name a key, its cards open it rather than a role.
+  expect(codex().querySelector("button[aria-expanded]")).not.toBeNull();
+  act(() => keys()[keys().length - 1]!.dispatchEvent(new MouseEvent("click", { bubbles: true })));
+  expect(roleShown()).toBe("");
+  expect(codex().querySelector("button[aria-expanded]")).toBeNull();
+  act(() => keys()[keys().length - 1]!.dispatchEvent(new MouseEvent("click", { bubbles: true })));
   expect(roleShown()).toBe("new:codex");
   expect(host.textContent).toContain(t("role.create"));
 });
@@ -215,4 +221,23 @@ test("a role's effort refused: the slider back at the role's", async () => {
   await act(async () => {});
   expect(patched).toHaveBeenCalledWith("r1", { effort: "medium" });
   expect(thumb(host).getAttribute("aria-valuetext")).toBe(t("effort.low"));
+});
+
+test("the strip: the open group in two rows, the others decks; as wide whichever is open", () => {
+  const m = { w: 100, h: 140, gap: 10, apart: 40, label: 30, fan: 8, pad: 20 };
+  const a = board([5, 3, 1], 0, m);
+  // Open: top, bottom, then the next column.
+  expect([a.card(0, 0), a.card(0, 1), a.card(0, 2)].map((c) => [c.x, c.y])).toEqual([
+    [20, 30],
+    [20, 180],
+    [130, 30],
+  ]);
+  // A deck: its top card straight, the next under it a little out and turned, its + card not seen.
+  expect(a.card(1, 0)).toMatchObject({ r: 0, hidden: false });
+  expect(a.card(1, 1).x).toBeGreaterThan(a.card(1, 0).x);
+  expect(a.card(1, 2).hidden).toBe(true);
+  // A group with no role: its + card on top of its deck.
+  expect(a.card(2, 0)).toMatchObject({ hidden: false, r: 0 });
+  expect(board([5, 3, 1], 1, m).width).toBe(a.width);
+  expect(a.height).toBe(30 + 2 * 140 + 10);
 });
