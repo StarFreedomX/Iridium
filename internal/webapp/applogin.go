@@ -2,10 +2,10 @@ package webapp
 
 import (
 	"crypto/rand"
-	"encoding/binary"
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/base64"
+	"encoding/binary"
 	"errors"
 	"net/http"
 	"slices"
@@ -24,19 +24,25 @@ import (
 // found by its code, typed on the logged-in device (POST /_ir/api/app/code {code} → {id}).
 // Allowing is number matching (kumo, 2026-12-08), as an authenticator's prompt: the new device
 // shows a two-digit number (a browser's once its code has been typed), the logged-in device three
-// (it and two others, shuffled); the one picked must be it, else the request is turned down.
+// (it and two others, shuffled); the one picked must be it, else the request is turned down. The
+// desktop app's request is allowed by one key (kumo, 2026-12-08: the app is at hand) when the
+// browser allowing it is on the app's network (its client key, gate.ClientKey): the app opened
+// it there. From another network it is matched as any other (oneKey), and the app shows its
+// number once the page offers them (poll seen): one asking as an app from elsewhere gets no
+// one-key yes.
 //
 //  1. The new device asks: POST /_ir/api/app/start {name, verifier} (the desktop app, its
 //     computer's name) or {device: true, verifier} (a browser's login page) → {id, code, number, url};
 //     verifier is the SHA-256 (base64url) of a secret only the asking page or app holds.
 //  2. url (/_ir/app?id=…) is opened on a logged-in device (its code typed at /_ir/app, or the app
 //     opening the system's browser); there the person sees what asks and three numbers (info
-//     {choices}), and picks the one the new device shows (answer {id, allow: true, pick}) or turns
-//     it down ({id, allow: false}): POST /_ir/api/app/info, /_ir/api/app/answer, with the cookie. A
-//     wrong pick turns it down (403 wrong_number). A device that came in so itself does not allow
-//     another (ViaDevice).
+//     {choices}; none for the app's on its network: one key), and picks the one the new device
+//     shows (answer {id, allow: true, pick}) or turns it down ({id, allow: false}): POST
+//     /_ir/api/app/info, /_ir/api/app/answer, with the cookie. A wrong pick turns it down (403
+//     wrong_number). A device that came in so itself does not allow another (ViaDevice).
 //  3. The new device polls POST /_ir/api/app/poll {id, secret}: once allowed it gets a ticket, once;
-//     pending, seen says its code has been typed (a browser's page shows its number then).
+//     pending, seen says its code has been typed, or (the app's) numbers offered: its page or the
+//     app shows its number then.
 //  4. It posts POST /_ir/api/app/finish {ticket, key} (the desktop app's web view from the page at
 //     GET /_ir/app/finish?ticket=…): a device's login of the login that allowed it, its key bound,
 //     its cookie set.
@@ -64,7 +70,7 @@ type appLogin struct {
 	code     string // shown on the new device, typed on the logged-in one (a browser's)
 	number   int    // shown on the new device, picked on the logged-in one
 	choices  [3]int // number and two others, shuffled: what the logged-in device offers
-	seen     bool   // its code typed on a logged-in device
+	seen     bool   // its code typed on a logged-in device; the app's: numbers offered for it
 	expires  time.Time
 
 	answered bool
@@ -211,7 +217,14 @@ func (w *Web) apiAppStart(rw http.ResponseWriter, r *http.Request, key string) {
 	url := w.origin + "/_ir/app?id=" + id
 	// join: an issued link the app's own window opens logs it in by this request too (join/enter
 	// {app}), no browser (docs/app.md "登录"); an app that does not see it goes by the browser.
-	writeJSON(rw, http.StatusOK, map[string]any{"id": id, "code": l.code, "number": l.number, "url": url, "expires": l.expires, "join": l.app})
+	// oneKey: the app shows no number till poll says seen (its browser allows it by one key).
+	writeJSON(rw, http.StatusOK, map[string]any{"id": id, "code": l.code, "number": l.number, "url": url, "expires": l.expires, "join": l.app, "oneKey": l.app})
+}
+
+// matched: l is allowed by picking its number, as one from client (gate.ClientKey) answers it: all
+// but the desktop app's, which is allowed by one key from its own network (the browser it opened).
+func (l *appLogin) matched(client string) bool {
+	return !l.app || client != l.client
 }
 
 // takeAppJoin is the desktop app's request j names, taken (it admits one device), if j's secret is
@@ -443,20 +456,26 @@ func (w *Web) apiAppCode(rw http.ResponseWriter, r *http.Request, key string) {
 	writeJSON(rw, http.StatusOK, map[string]string{"id": id})
 }
 
-// apiAppInfo: what the browser shows before the person answers.
-func (w *Web) apiAppInfo(rw http.ResponseWriter, r *http.Request) {
+// apiAppInfo: what the browser shows before the person answers: three numbers to pick from, or
+// none (the app's, from its network: 允许 alone).
+func (w *Web) apiAppInfo(rw http.ResponseWriter, r *http.Request, key string) {
 	_, l, _, ok := w.appAsked(rw, r)
 	if !ok {
 		return
 	}
 	w.apps.mu.Lock()
-	reply := map[string]any{"name": l.name, "app": l.app, "cli": l.cli, "platform": l.platform, "place": l.place, "choices": l.choices, "answered": l.answered}
+	reply := map[string]any{"name": l.name, "app": l.app, "cli": l.cli, "platform": l.platform, "place": l.place, "answered": l.answered}
+	if l.matched(key) {
+		reply["choices"] = l.choices
+		l.seen = l.seen || l.app // the app shows its number now
+	}
 	w.apps.mu.Unlock()
 	writeJSON(rw, http.StatusOK, reply)
 }
 
-// apiAppAnswer: the person allows the app (as their login), picking the number it shows, or turns
-// it down; once. A wrong number picked turns it down too: the new device asks again.
+// apiAppAnswer: the person allows the app (as their login), picking the number it shows (not the
+// app's from its network: matched), or turns it down; once. A wrong number picked turns it down
+// too: the new device asks again.
 func (w *Web) apiAppAnswer(rw http.ResponseWriter, r *http.Request, key string) {
 	sess, l, req, ok := w.appAsked(rw, r)
 	if !ok {
@@ -468,7 +487,7 @@ func (w *Web) apiAppAnswer(rw http.ResponseWriter, r *http.Request, key string) 
 		writeJSON(rw, http.StatusConflict, apiError{"answered"})
 		return
 	}
-	wrong := req.Allow && req.Pick != l.number
+	wrong := req.Allow && l.matched(key) && req.Pick != l.number
 	allow := req.Allow && !wrong
 	l.answered, l.allowed, l.login = true, allow, sess.Login
 	w.apps.mu.Unlock()

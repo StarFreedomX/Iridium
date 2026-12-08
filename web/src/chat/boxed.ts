@@ -89,8 +89,11 @@ export function boxAt(b: Boxed, i: number): number {
 /** The words after the box was edited from what boxed(words) gave to value: a mention the edit
  *  touches goes whole (one Backspace takes it), letters typed inside one go after it. caret: where
  *  the box's caret then is. at: the box's caret after the edit, which settles where letters
- *  like their neighbours went (an a typed before an a). */
-export function edited(words: string, value: string, at?: number, names: readonly Name[] = []): { words: string; caret: number } {
+ *  like their neighbours went (an a typed before an a). ime: an input method's edit, which
+ *  rewrites the letters it is composing (a candidate over its letters, its letters taken out and
+ *  put back as it commits): a member named in the very letters it writes (@mio as mio is
+ *  composed) is those letters, each changed as it does, never taken whole. */
+export function edited(words: string, value: string, at?: number, names: readonly Name[] = [], ime = false): { words: string; caret: number } {
   const b = boxed(words, names);
   const was = b.value;
   // What follows the caret is what was there; then what precedes the change.
@@ -100,7 +103,10 @@ export function edited(words: string, value: string, at?: number, names: readonl
   while (p < was.length - s && p < value.length - s && was[p] === value[p]) p++;
   const typed = value.slice(p, value.length - s);
   let lo = p, hi = was.length - s;
+  // Its letters the words' own (@nick, not a link, nor an agent called by its id).
+  const letters = (r: Boxed["refs"][number]) => ime && r.m.kind === "nick" && words.slice(r.at, r.end) === was.slice(r.from, r.to);
   for (const r of b.refs) {
+    if (letters(r)) continue;
     if (lo === hi) {
       if (r.from < lo && lo < r.to) lo = hi = r.to;
     } else if (r.from < hi && r.to > lo) {
@@ -108,8 +114,18 @@ export function edited(words: string, value: string, at?: number, names: readonl
       hi = Math.max(hi, r.to);
     }
   }
-  const head = words.slice(0, wordsAt(b, lo)) + typed;
-  return { words: head + words.slice(wordsAt(b, hi)), caret: boxed(head, names).value.length };
+  // As wordsAt, but inside such letters where they are.
+  const into = (i: number) => {
+    let d = 0;
+    for (const r of b.refs) {
+      if (r.from >= i) break;
+      if (r.to > i && !letters(r)) return r.at;
+      d += r.end - r.at - (r.to - r.from);
+    }
+    return i + d;
+  };
+  const head = words.slice(0, into(lo)) + typed;
+  return { words: head + words.slice(into(hi)), caret: boxed(head, names).value.length };
 }
 
 /** The caret moved into a mention's name: from one of its edges (was: an arrow key stepping in),
