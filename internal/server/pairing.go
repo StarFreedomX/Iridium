@@ -346,7 +346,7 @@ func (s *Server) checkBackOffer(w http.ResponseWriter, nd api.Need, a api.NeedAn
 
 // pairAllowed makes what an allowed pairing need nd gives: a new app by the name it asked by.
 // pairer: the login of ir_web that allowed it ("" the host's ir), a computer's owner from now,
-// and another Iridium's (whom its people's turns here are counted to: nodePayer).
+// and another Iridium's.
 func (s *Server) pairAllowed(nd api.Need, pairer string) (*api.Token, error) {
 	computer := nd.Pair != nil && nd.Pair.OS != ""
 	typ := ""

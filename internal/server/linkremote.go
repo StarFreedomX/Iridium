@@ -938,8 +938,10 @@ func (s *Server) remoteWake(app string, ch *satori.Channel, seq int64, m *satori
 	name := cmp.Or(m.User.Name, m.User.Nick, login)
 	o := gate.Identity{App: app, Login: login, Name: name}
 	src := session.FromLogin(app, login, sourceTag(satori.Caller{AppName: s.Tag(app), LoginName: name}))
-	payer := s.nodePayer(app)
-	s.wakeThere(app, ch, seq, m.Content, m.User.ID, o, src, &payer)
+	// Counted to whoever used it, that Iridium's person, by its login here ("<app>/<login>", via
+	// app; kumo, 2026-12-08), as a session that Iridium drives counts to its caller there
+	// (docs/link.md "用量"), never to one of this one's people.
+	s.wakeThere(app, ch, seq, m.Content, m.User.ID, o, src, &o)
 }
 
 // wakeSent wakes each agent here that c's words (said: as c wrote them, its <at id/> as they are
@@ -961,28 +963,6 @@ func (s *Server) wakeSent(c caller, app, ch, said string, out json.RawMessage) {
 	o := c.Identity
 	o.Name = cmp.Or(o.Name, s.Tag(c.ID()))
 	go s.wakeThere(app, &satori.Channel{ID: app + "/" + ch, Name: s.remoteName(app, ch)}, seq, said, c.ID(), o, s.fromOf(c, ""), nil)
-}
-
-// nodePayer is whom here turns Iridium app's people begin are counted to (kumo: a person of this
-// one's, never that Iridium): the login of ir_web that allowed its pairing (its app's Owner), else
-// the one who made this one's link to it (link.Link.By); none known (the host's ir allowed or
-// made it, or before 2026-12-08), no one: the woken session's opener (relay.There.Payer).
-func (s *Server) nodePayer(app string) gate.Identity {
-	var whos []string
-	if info, ok := s.gate().Endpoint(app); ok {
-		whos = append(whos, info.Owner)
-	}
-	if s.links != nil {
-		if l, ok := s.links.ByApp(app); ok {
-			whos = append(whos, l.By)
-		}
-	}
-	for _, who := range whos {
-		if info, ok := s.gate().Endpoint(who); who != "" && ok && info.Kind == gate.KindPanel {
-			return gate.Identity{App: gate.WebApp, Login: who, Name: info.Name}
-		}
-	}
-	return gate.Identity{}
 }
 
 // wakeThere gives each agent here that said (message seq of channel ch of Iridium app, by from)

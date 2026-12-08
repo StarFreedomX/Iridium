@@ -591,7 +591,7 @@ func TestLinkRemoteWake(t *testing.T) {
 	t.Parallel()
 	b, a := start(t), start(t)
 	node, room, whose := remoteRoom(t, a, b)
-	// Who allowed A here: A's people's turns are counted to them (nodePayer).
+	// Who allowed A here: A's people's turns are still counted to them, not to this one.
 	otae, err := b.s.gate().CreateWebLogin("otae")
 	if err != nil {
 		t.Fatal(err)
@@ -631,14 +631,19 @@ func TestLinkRemoteWake(t *testing.T) {
 	if len(mt.Logins) != 1 || mt.Logins[0].User == nil || mt.Logins[0].User.ID != a.s.meID() {
 		t.Fatalf("meta of its ir: %+v", mt)
 	}
-	// Its use counted to a person here: the one who allowed A, never A's login.
+	// Its use counted to whoever used it (kumo, 2026-12-08): A's person, its login here; not the
+	// one who allowed A.
+	them := node + "/" + a.s.meID()
 	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(30 * time.Millisecond) {
 		us, _ := b.s.st.UsageSince(0)
 		if slices.ContainsFunc(us, func(u store.Usage) bool { return u.Session == agent && u.Terminal == otae.ID }) {
+			t.Fatalf("A's person's turn counted to %s: %+v", otae.ID, us)
+		}
+		if slices.ContainsFunc(us, func(u store.Usage) bool { return u.Session == agent && u.Terminal == them && u.Via == node }) {
 			break
 		}
 		if time.Now().After(deadline) {
-			t.Fatalf("A's person's turn not counted to %s: %+v", otae.ID, us)
+			t.Fatalf("A's person's turn not counted to %s: %+v", them, us)
 		}
 	}
 
