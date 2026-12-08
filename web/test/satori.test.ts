@@ -21,4 +21,11 @@ describe("blockOf", () => {
     ]);
     expect(blockOf({ id: "1.0", content: "<iridium:thinking>half" }).text).toBe("half");
   });
+  test("a file uploaded at another Iridium is its node's (docs/link.md 附件)", () => {
+    const b = blockOf({ id: "1.0", content: `a pic<img src="internal:app/kumo/files/ch1/abcd1234" title="pic.png" size="3" mime="image/png" mtime="1" node="east"/>` });
+    expect(b.files?.[0]).toMatchObject({ ref: "east/abcd1234", name: "pic.png", path: "" });
+    // A link of its keeps its id, the node on it already.
+    const l = blockOf({ id: "1.0", content: `<img src="internal:app/kumo/files/ch1/x" title="a" path="ir:east/aaaaaaaaaa" node="east"/>` });
+    expect(l.files?.[0]?.ref).toBe("east/aaaaaaaaaa");
+  });
 });

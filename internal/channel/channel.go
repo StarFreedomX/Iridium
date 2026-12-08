@@ -714,6 +714,21 @@ func (s *Service) Search(channel, words string, limit int) ([]Message, error) {
 	return out, nil
 }
 
+// WithFile are channel's messages that carry file ref (their data's files), the newest limit.
+func (s *Service) WithFile(channel, ref string, limit int) ([]Message, error) {
+	rows, err := s.st.ChannelMessagesWithFile(channel, ref, limit)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]Message, 0, len(rows))
+	for _, r := range rows {
+		if m := read(r); slices.ContainsFunc(m.D.Files, func(f api.FileRef) bool { return f.Ref == ref }) {
+			out = append(out, m)
+		}
+	}
+	return out, nil
+}
+
 // Get is message seq of channel.
 func (s *Service) Get(channel string, seq int64) (Message, bool) {
 	m, ok, err := s.st.ChannelMessage(channel, seq)

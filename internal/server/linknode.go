@@ -153,8 +153,13 @@ func isFace(img []byte) bool {
 
 // ---- files ----
 
-// nodeFile serves file {ref} ("<node>/<link>", the file link a message of another Iridium's
-// channel names, ir:<node>/<link>) of channel {id} ("<node>/<channel>") as that Iridium gives it
+// nodeRefOK is a file's ref another Iridium may name (a link's id, a file's ref there): nothing of
+// a path in it.
+var nodeRefOK = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
+
+// nodeFile serves file {ref} ("<node>/<ref>": a file link a message of another Iridium's channel
+// names, ir:<node>/<link>, or a file a message of it carries, uploaded there) of channel {id}
+// ("<node>/<channel>") as that Iridium gives it
 // (sub: "", the file; "thumb"; "info"): read there by this one's link, to one who reads what it
 // shares. False: {id} is no other Iridium's channel.
 func (s *Server) nodeFile(w http.ResponseWriter, r *http.Request, sub string) bool {
@@ -168,7 +173,7 @@ func (s *Server) nodeFile(w http.ResponseWriter, r *http.Request, sub string) bo
 	}
 	ref := r.PathValue("ref")
 	at, link, cut := strings.Cut(ref, "/")
-	if !cut || at != app || !files.IsLink(link) {
+	if !cut || at != app || !nodeRefOK.MatchString(link) {
 		s.fileError(w, files.ErrNoRef)
 		return true
 	}
@@ -201,7 +206,11 @@ func (s *Server) nodeFile(w http.ResponseWriter, r *http.Request, sub string) bo
 			return true
 		}
 		// As named here.
-		f.Ref, f.Path = ref, "ir:"+ref
+		f = nodeFileHere(app, f)
+		f.Ref = ref
+		if files.IsLink(link) {
+			f.Path = "ir:" + ref
+		}
 		reply(w, http.StatusOK, f)
 		return true
 	}

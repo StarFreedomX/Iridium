@@ -75,6 +75,26 @@ func (s *Server) namedIn(ch, ref string) bool {
 	return slices.ContainsFunc(ms, func(m channel.Message) bool { return sharedShown(m) && slices.Contains(files.Links(m.Text), ref) })
 }
 
+// carriedIn is the session file ref is of where a message of channel ch as B reads it
+// (sharedShown) carries it (its files: the channel's, or the agent's whose words it is).
+func (s *Server) carriedIn(ch, ref string) (string, bool) {
+	ms, err := s.ch.WithFile(ch, ref, 20)
+	if err != nil {
+		return "", false
+	}
+	for _, m := range slices.Backward(ms) {
+		if !sharedShown(m) {
+			continue
+		}
+		at := ch
+		if !m.D.Sent && m.D.Session != "" {
+			at = m.D.Session
+		}
+		return at, true
+	}
+	return "", false
+}
+
 // sharedShown: m is one B reads: what a person or an agent said, whole, not taken back.
 func sharedShown(m channel.Message) bool {
 	return (m.Kind == channel.KindUser || m.Kind == channel.KindSaid) && !m.D.Writing && !m.Gone

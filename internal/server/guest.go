@@ -584,7 +584,14 @@ func (s *Server) lookupAs(c caller, id, ref string) (string, error) {
 	// Another Iridium's people and agents: a file link a message of the channel shared with it
 	// names, as it reads them (docs/node.md "消息里的文件"); nothing else here.
 	if s.isLinkCaller(c) {
-		if !files.IsLink(ref) || !s.namedIn(id, ref) {
+		if !files.IsLink(ref) {
+			// A file such a message carries (uploaded with it): by the session it is of.
+			if at, ok := s.carriedIn(id, ref); ok {
+				return s.files.Lookup(at, ref)
+			}
+			return "", files.ErrNoRef
+		}
+		if !s.namedIn(id, ref) {
 			return "", files.ErrNoRef
 		}
 		return s.files.Lookup(id, ref)

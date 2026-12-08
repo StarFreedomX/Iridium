@@ -60,11 +60,12 @@ func (s *Server) fileRoutes(mux *http.ServeMux, local bool) {
 	mux.HandleFunc("GET /v1/internal/sessions/{id}/files/{ref}", s.fileGet)
 	mux.HandleFunc("GET /v1/internal/sessions/{id}/files/{ref}/thumb", s.fileThumb)
 	mux.HandleFunc("GET /v1/internal/sessions/{id}/files/{ref}/info", s.fileInfo)
-	mux.HandleFunc("POST /v1/internal/sessions/{id}/uploads", s.use(s.uploadCreate))
-	mux.HandleFunc("GET /v1/internal/uploads/{upload}", s.uploadGet)
-	mux.HandleFunc("PUT /v1/internal/uploads/{upload}", s.uploadPut)
-	mux.HandleFunc("POST /v1/internal/uploads/{upload}/complete", s.uploadComplete)
-	mux.HandleFunc("DELETE /v1/internal/uploads/{upload}", s.uploadCancel)
+	// Into another Iridium's channel: made there (linkuploads.go).
+	mux.HandleFunc("POST /v1/internal/sessions/{id}/uploads", nodeOr(s.nodeUploadNew, s.use(s.uploadCreate)))
+	mux.HandleFunc("GET /v1/internal/uploads/{upload}", nodeOr(s.nodeUpload, s.uploadGet))
+	mux.HandleFunc("PUT /v1/internal/uploads/{upload}", nodeOr(s.nodeUpload, s.uploadPut))
+	mux.HandleFunc("POST /v1/internal/uploads/{upload}/complete", nodeOr(s.nodeUpload, s.uploadComplete))
+	mux.HandleFunc("DELETE /v1/internal/uploads/{upload}", nodeOr(s.nodeUpload, s.uploadCancel))
 	if local {
 		mux.HandleFunc("POST /v1/internal/sessions/{id}/attach", s.use(s.attachPath))
 		mux.HandleFunc("POST /v1/internal/links", s.linkPath)

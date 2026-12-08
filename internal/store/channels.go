@@ -319,6 +319,30 @@ func (s *Store) MessagesWithFiles() ([]ChannelMessage, error) {
 	return out, rows.Err()
 }
 
+// ChannelMessagesWithFile are channel's messages, not gone, whose data names a file by ref
+// (data's files, "ref":"<ref>"), the newest limit of them, in order.
+func (s *Store) ChannelMessagesWithFile(channel, ref string, limit int) ([]ChannelMessage, error) {
+	if limit <= 0 {
+		limit = 50
+	}
+	esc := strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace
+	rows, err := s.db.Query(`SELECT * FROM (SELECT `+messageCols+` FROM channel_messages WHERE channel = ? AND gone = 0 AND data LIKE ? ESCAPE '\'
+		ORDER BY seq DESC LIMIT ?) ORDER BY seq`, channel, `%"ref":"`+esc(ref)+`"%`, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []ChannelMessage
+	for rows.Next() {
+		m, err := scanMessage(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, m)
+	}
+	return out, rows.Err()
+}
+
 // ChannelEnd is the number of channel's last message (gone or not); 0 if it has none.
 func (s *Store) ChannelEnd(channel string) (int64, error) {
 	var n int64
