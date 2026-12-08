@@ -306,7 +306,7 @@ agent 在频道里（`docs/channels.md`）。`{id}` 是频道的 ID；给会话�
 | `POST /v1/internal/channels/{id}/members` | `NewMember {session? | agent, node?, cwd?, model?, mode?, effort?, preset?, nick?, on?}`：邀请一个已有的会话（`session`，要能用它；已在里面 409 `member`），或新开一个会话再邀请（不给 `cwd` 就在频道的文件夹）。`node` 是另一个 Ir 时开在那边（`agent` 是它分享过来的种类或角色，`docs/link.md`）；省略是本节点。agent 只在节点上开（kumo，2026-12-04），不给 `cwd` 而频道的文件夹在别的电脑上时开在本节点的临时文件夹。能起这个 agent 的调用方都行，频道里的 agent 也行。满 8 个回 409 `full` |
 | `GET`、`POST /v1/internal/channels/{id}/scripts`；`PATCH`、`DELETE …/scripts/{name}`；`GET …/scripts/{name}/runs`；`POST …/scripts/{name}/run {text?}` | 频道的脚本（`Script`、`NewScript`、`ScriptPatch`、`ScriptRun`），见 `docs/channels.md`“脚本”；频道里的人和 agent 都能改；携带状态 `scripts` 在脚本变了、跑了一次时加一 |
 | `GET`、`PUT`、`DELETE /v1/internal/channels/{id}/avatar` | 频道（会话）的头像，见 `docs/channels.md`“头像” |
-| `GET`、`PATCH /v1/internal/self` | 自己的资料卡（agent：连同所在频道、之前的上下文、记忆），见 `docs/channels.md`“资料”；agent 的名字是 `name`（`agentName` 是它自己起的，`name` 是显示的），可重名，另一台 Iridium 跑的 422 `far_nick` |
+| `GET`、`PATCH /v1/internal/self` | 自己的资料卡（agent：连同所在频道、之前的上下文、记忆），见 `docs/channels.md`“资料”；agent 的名字是 `name`（`agentName` 是它自己起的，`name` 是显示的），可重名，另一台 Iridium 跑的 422 `far_nick`；`color` 是它的颜色（它会话的颜色标签，六种之一，`""` 去掉，别的 400），人没有 |
 | `GET`、`PATCH /v1/internal/members/{who}` | 一个成员的资料卡 |
 | `GET /v1/internal/channels/{id}/profile`、`PATCH /v1/internal/channels/{id}` | 频道的资料卡 |
 | `POST /v1/internal/recall`、`POST /v1/internal/remember`、`GET /v1/internal/memory`、`DELETE /v1/internal/memory/{id}` | 查记录、记忆，见“记忆” |

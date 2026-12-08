@@ -37,11 +37,11 @@ var typicalSelf = Self{Session: "2a13937e-0000-4000-8000-000000000001", Name: "O
 	Dir: "/home/k/ir", Lang: "zh", IR: true, Auto: true, Memory: []Memory{{At: 1764000000000, From: "ir 问题 #12", Text: "kumo wants short UI copy"}}}
 
 // A typical agent's first time, for reviewers to read whole (testdata/typical.*.golden), and its
-// next call in the same channel.
+// next call in the same channel. No name nor colour yet: Haku is blue.
 func TestTypicalGolden(t *testing.T) {
 	t.Parallel()
 	golden(t, "typical.system", System(typicalSelf).String())
-	first := Of(IridiumPart(Iridium{TodoName: true}), ChannelPart(Channel{ID: "88baf9d5-0000-4000-8000-000000000002", Name: "ir 问题", Pull: true, TodoTitle: false,
+	first := Of(IridiumPart(Iridium{TodoName: true, TodoColor: true, Free: []string{"red", "orange", "yellow", "green", "purple"}}), ChannelPart(Channel{ID: "88baf9d5-0000-4000-8000-000000000002", Name: "ir 问题", Pull: true, TodoTitle: false,
 		Members: []Member{{Name: "kumo", ID: "kumo"}, {Name: "Opus 5.5", ID: "agent:2a13937e-0000-4000-8000-000000000001"}, {Name: "Haku", ID: "agent:5f3c0000-0000-4000-8000-000000000003"}},
 		Msgs:    []Msg{{Seq: 2, Author: "kumo", Body: "CI is red since this morning"}, {Seq: 3, Author: "kumo", Body: `<at name="Opus 5.5"/> why does the build fail?`}}}))
 	golden(t, "typical.first", first.String())

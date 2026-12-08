@@ -19,6 +19,7 @@ import { carries } from "../../stream";
 import { errText, toast } from "../../toast";
 import { change } from "../../pending";
 import { agentName, Avatar, cn, PeerFace, Tip, MenuPortal } from "../../ui";
+import { Marked, useAgentColor } from "../../colors";
 import { Face, MemberFace, MemberPic } from "./face";
 import { localSession, recordID, who } from "../../who";
 import { nodeStateAhead } from "../../chats";
@@ -45,14 +46,15 @@ import { PersonItems, usePersonActs } from "./person";
 const HEAD = "truncate px-2.5 pt-2 pb-0.5 text-xs text-ink-3 select-none first:pt-1";
 
 /** bare: no mark at the row's end (the + panel's rows: kumo, 2026-11-25). */
-function Sub({ icon, label, lead, now, i, bare, children }: { icon: ReactNode; label: string; lead?: ReactNode; now?: string; i: number; bare?: boolean; children: ReactNode }) {
+function Sub({ icon, label, name, lead, now, i, bare, children }: { icon: ReactNode; label: string; name?: ReactNode; lead?: ReactNode; now?: string; i: number; bare?: boolean; children: ReactNode }) {
   return (
     <Deeper
       row={
         <>
           <span className="text-ink-2">{icon}</span>
           {lead}
-          <span className="min-w-0 flex-1 truncate">{label}</span>
+          {/* name: the label as drawn (an agent's under its colour's stroke). */}
+          {name ? <span className="flex min-w-0 flex-1">{name}</span> : <span className="min-w-0 flex-1 truncate">{label}</span>}
           {now && <span className="max-w-36 truncate text-xs text-ink-3">{now}</span>}
         </>
       }
@@ -382,17 +384,20 @@ function AgentSub({ id, a, may, call, record, ask }: { id: string; a: AgentRow; 
   const icon = <WithNode of={a} size={16}>{here ? <Face id={a.session} agent={a.agent} size={16} /> : <MemberPic member={a.member} name={a.nick} avatar={a.avatar} agent={a.agent || undefined} node={a.node} size={16} />}</WithNode>;
   const lead = <ContextMark session={st?.id ?? a.session} summary={st?.context} />;
   const label = a.nick || agentName(a.agent);
+  // Its colour, a stroke over its name (colors.tsx).
+  const color = useAgentColor(a);
+  const name = <Marked color={color}>{label}</Marked>;
   // A node's agent with nothing to do with it here (not of the channel's people): a plain row.
   if (!here && !call && !may)
     return (
       <div className="flex h-8 items-center gap-2.5 px-2.5 text-base pointer-coarse:h-9">
         <span className="grid">{icon}</span>
         {lead}
-        <span className="min-w-0 flex-1 truncate">{label}</span>
+        <span className="flex min-w-0 flex-1">{name}</span>
       </div>
     );
   return (
-    <Sub icon={icon} lead={lead} label={label} i={0}>
+    <Sub icon={icon} lead={lead} label={label} name={name} i={0}>
       <MemberItems channel={id} a={a} may={may} call={call} record={record} ask={(kind) => ask({ kind, a })} />
     </Sub>
   );

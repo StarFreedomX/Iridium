@@ -172,6 +172,38 @@ func TestIridium(t *testing.T) {
 	}
 }
 
+// A name and a colour to choose: together where both lack, each alone; the free colours said
+// where given; a colour's change told as a name's is.
+func TestTodoNameColor(t *testing.T) {
+	t.Parallel()
+	name := "a name as anime characters have: an everyday given name, or a thing whose meaning fits; short, easy to call"
+	for _, c := range []struct {
+		w    Iridium
+		want string
+	}{
+		{Iridium{TodoName: true, TodoColor: true, Avoid: []string{"Mi"}, Free: []string{"green", "purple"}},
+			"<todo>choose your name and colour: ir api PATCH internal/self name=<name> color=<colour>\n(" + name + "; to keep names apart, not beginning with Mi; colour one of red, orange, yellow, green, blue, purple; not yet taken in this channel: green, purple)</todo>"},
+		{Iridium{TodoName: true, TodoColor: true},
+			"<todo>choose your name and colour: ir api PATCH internal/self name=<name> color=<colour>\n(" + name + "; colour one of red, orange, yellow, green, blue, purple)</todo>"},
+		{Iridium{TodoColor: true, Avoid: []string{"Mi"}, Free: []string{"red"}},
+			"<todo>choose your colour: ir api PATCH internal/self color=<colour>\n(one of red, orange, yellow, green, blue, purple; not yet taken in this channel: red)</todo>"},
+		{Iridium{TodoName: true, Free: []string{"red"}},
+			"<todo>choose your name: ir api PATCH internal/self name=<name>\n(" + name + ")</todo>"},
+	} {
+		if got := Of(IridiumPart(c.w)).String(); got != "<iridium>\n"+c.want+"\n</iridium>" {
+			t.Errorf("%+v:\n%s\nwant\n%s", c.w, got, c.want)
+		}
+	}
+	if Of(IridiumPart(Iridium{TodoColor: true})).Empty() {
+		t.Error("a colour's to-do is nothing")
+	}
+	for c, want := range map[string]string{"green": "a person coloured you green", "": "a person took your colour; you have none"} {
+		if got := ChangedColor(c).Reason; got != want {
+			t.Errorf("%q: %q", c, got)
+		}
+	}
+}
+
 func sectionsOf(cs []prompts.Change) map[string]bool {
 	out := map[string]bool{}
 	for _, c := range cs {

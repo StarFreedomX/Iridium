@@ -33,7 +33,7 @@ kumo 2026-12-06 批准，0.2.112 起实现。
 | 种类 | 外壳 | 里面 | 范围 |
 | --- | --- | --- | --- |
 | 系统提示 | `<self>` `<glossary>` `<rules>` `<ir>` `<role>` `<memory>` | 自己是谁和驱动目录、术语、频道规则、`ir` 用法、角色、记忆 | 整个进程 |
-| Ir 的话 | `<iridium>` | 属于这个人的：`<changed>`（改名、改角色模型模式记忆、版本更新）、`<todo>`（起名字）、事件（刚被邀请进频道时请它打招呼、`on` 和定时唤醒它的那几行、存了凭据、它开的 agent 没说话、纯文本 @、频道里撞了名、额度恢复、重启后接着做、auto 拦下一步时可请人确认（每回合一次，插进当前回合，不在跑时随下一份输入）） | 这个会话 |
+| Ir 的话 | `<iridium>` | 属于这个人的：`<changed>`（改名、改颜色、改角色模型模式记忆、版本更新）、`<todo>`（起名字、选颜色）、事件（刚被邀请进频道时请它打招呼、`on` 和定时唤醒它的那几行、存了凭据、它开的 agent 没说话、纯文本 @、频道里撞了名、额度恢复、重启后接着做、auto 拦下一步时可请人确认（每回合一次，插进当前回合，不在跑时随下一份输入）） | 这个会话 |
 | 频道的话 | `<channel id name named-by ir>` | 属于这个频道的：`<members>`、`<todo>`（起标题）、`<more>`、消息和事件（`<event>`） | 一个频道 |
 
 系统提示（不设字数上限，只统计各段字数，`assemble.Record`；记忆按条数给最新 10 条；kumo，2026-12-07 定稿）：
@@ -51,8 +51,8 @@ kumo 2026-12-06 批准，0.2.112 起实现。
 ```
 <iridium>
 <changed reason="Iridium 0.2.113: your nick is now your name (PATCH internal/self name=); …">…</changed>
-<todo>choose your name: ir api PATCH internal/self name=<name>
-(a name as anime characters have: an everyday given name, or a thing whose meaning fits; short, easy to call)</todo>
+<todo>choose your name and colour: ir api PATCH internal/self name=<name> color=<colour>
+(a name as anime characters have: an everyday given name, or a thing whose meaning fits; short, easy to call; colour one of red, orange, yellow, green, blue, purple; not yet taken in this channel: green, purple)</todo>
 </iridium>
 <channel id="88baf9d5-…" name="computer 接入条件" named-by="kumo" ir="Otae">
 <members>
@@ -73,6 +73,7 @@ kumo 2026-12-06 批准，0.2.112 起实现。
 - 正文只转义 `<`、`&`（Satori）。
 - `<guild id name folder/>`（kumo，2026-12-06）：频道所在的文件夹组，和成员表一样账上没有或变了（换组、组改名、改路径）才给。没手动放进组的按侧栏的算法：包含它目录的最深的组；哪个组都不在只给 `folder`（它自己的目录）。`folder` 照位置的写法（`host:~/x`、`mac:/Users/k/x`）。另一台 Iridium 跑的 agent 不给（目录在这台）。术语表不加一行：系统提示固定部分已近上限，加一行就挤掉记忆。
 - `<members>`、频道名：账上没有或变了才给。成员表是频道自己的成员（agent、单独一行的人、`<应用>/*` 行里批准过的登录），加上说过话但不在表里的人（“所有人”那行里的人），给过的记在账上。频道名是新的时带 `named-by`：谁起的，按成员表里的名字（kumo，2026-12-06：agent 能改任何频道的名，人起的也能改）。`<todo>`：第一次给，隔 10 次叫起再提一次，做了不提。
+- 起名字和选颜色（kumo，2026-12-08）：名字或颜色缺一样就要，同一个节奏（第一次，之后每隔 10 次叫起）。都缺：`choose your name and colour`，括号里先是起名的规矩，再 `colour one of …`；只缺颜色：`choose your colour: ir api PATCH internal/self color=<colour>`，括号里 `one of …`；只缺名字照旧。颜色后面加 `; not yet taken in this channel: …`：六种减去工作频道里别的 agent 已有的；不知道工作频道（另一台 Iridium 的频道）或六种都占了就不加。模板 `iridium.tmpl` 的 `todo-name`。
 - 自己造的元素：`<iridium>` `<changed>` `<todo>` `<guild>` `<members>` `<member>` `<more>` `<event>`，`<channel>` 上的 `named-by`、`ir`。
 
 ### 事件
@@ -117,7 +118,7 @@ Iridium 不是频道成员，不在频道里写消息（kumo，2026-12-07）：`
 
 两层，和话的两层对应：
 
-- 会话的账：系统提示到哪次改动（`prompts/changes.json`）、名字、角色模型模式、角色说明和记忆的哈希、叫起次数、待办提过几次、等着下次说的提醒、等额度恢复接着做的那次叫起（`Back`）、上一个回合的工作频道（`Work`）、没说过的压缩（`Compacted`）。
+- 会话的账：系统提示到哪次改动（`prompts/changes.json`）、名字、颜色、角色模型模式、角色说明和记忆的哈希、叫起次数、待办提过几次、等着下次说的提醒、等额度恢复接着做的那次叫起（`Back`）、上一个回合的工作频道（`Work`）、没说过的压缩（`Compacted`）。
 - 频道的账（每个频道一份）：给到哪个进程、给过的成员表（哈希和表外的人）、频道名、文件夹组、叫起次数、待办提过几次。读到第几条是成员自己的（`channel_members.seen`），不在账上，压缩、重启也不动。
 
 存在库里（`ledgers` 表，迁移 69）。升级时已有的会话各记一份“系统提示是旧的”的账：第一次叫起收到全部 `<changed>`，成员表重给。之后新开的会话没有账，第一次叫起时记下，不说 `<changed>`。
@@ -132,10 +133,11 @@ Iridium 不是频道成员，不在频道里写消息（kumo，2026-12-07）：`
 | 系统 | 新回合的工作频道和上一个回合的不同 | `<iridium>` 里一行，带旧频道的 ID |
 | 人为 | 它的角色、模型、模式、记忆被人改了 | `<iridium><changed>` |
 | 人为 | 它的名字被人改了 | `<iridium><changed>` |
+| 人为 | 它的颜色被人改了（`a person coloured you green`，去掉是 `a person took your colour; you have none`） | `<iridium><changed>`；系统提示里没有颜色，进程重启过也说。加颜色之前记的账没有这一项（`Color` 为空指针）：不说，记下现在的 |
 | 人为 | 谁改了名字、频道里的名字；成员进出 | 那些频道的 `<members>` 重给 |
 | 系统 | 它进频道或改名后在那个频道撞了名，成了 `<名字>-2` | `<iridium>` 里一行事件，只说一次 |
 | 人为 | 频道改名 | `<channel name named-by>` 是新的 |
-| 自己 | 自己改名字、角色说明，自己记的记忆 | 记到账上，不再告诉它 |
+| 自己 | 自己改名字、颜色、角色说明，自己记的记忆 | 记到账上，不再告诉它 |
 
 压缩：四种 agent 压缩时 Ir 都收到 `NoticeCompacted`；Claude 的摘要在它的记录里读得到，只拿来统计压缩后还剩多少，不拿来判断。
 

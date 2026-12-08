@@ -16,7 +16,8 @@ const (
 // name, "" till it chooses one (docs/channels.md "称呼", kumo, 2026-12-06). Avatar: where the image is fetched ("/v1/…"), or an emoji,
 // or a colour ("#2f4f6f"); "" none. No background: its card's banner is its face's colours
 // (kumo, 2026-11-25). Persona: an agent's own words on how it works,
-// in its system prompt (otae, 2026-11-21). Model: what an agent runs as. No
+// in its system prompt (otae, 2026-11-21). Color: an agent's colour, its session's colour tag,
+// drawn over its name ("" none; kumo, 2026-12-08). Model: what an agent runs as. No
 // role: a role is a card to start sessions from, none's identity (kumo, 2026-12-06).
 type Profile struct {
 	ID        string `json:"id"`
@@ -25,6 +26,7 @@ type Profile struct {
 	AgentName string `json:"agentName,omitempty"`
 	Persona   string `json:"persona,omitempty"`
 	Avatar    string `json:"avatar,omitempty"`
+	Color     Color  `json:"color,omitempty"`
 	Session   string `json:"session,omitempty"`
 	Agent     Agent  `json:"agent,omitempty"`
 	Model     string `json:"model,omitempty"`
@@ -36,12 +38,14 @@ type Profile struct {
 // ProfilePatch changes a profile; a nil field stays. Name: an agent's own name, a channel's name;
 // Nick the same (an agent's name was its nick before 0.2.113). Avatar: an image (a data: URL or
 // base64; for the host's own ir, a file's path), an emoji, a colour ("#2f4f6f"), or "" for none.
-// Persona: an agent's alone.
+// Persona: an agent's alone. Color: an agent's colour, one of Colors, "" none: its session's
+// colour tag, set as the list's row sets it (SessionPatch.Color).
 type ProfilePatch struct {
 	Nick    *string `json:"nick,omitempty"`
 	Name    *string `json:"name,omitempty"`
 	Persona *string `json:"persona,omitempty"`
 	Avatar  *string `json:"avatar,omitempty"`
+	Color   *Color  `json:"color,omitempty"`
 }
 
 // PersonaMax is how many characters a persona may have; MemoryMax, a memory.

@@ -6,10 +6,10 @@
 // of a turn, it ends with how long ago it was. 归档 folded at the bottom, its bin where a group's
 // folder is. A group's row: its name a size up, a faint "+" at its end for a new session there. A
 // row's menu (right click, long-press): pin, rename, stop, archive, and at its foot the colour tags
-// (colors.ts); a group's: rename, its path. The mouse resting
+// (colors.tsx); a group's: rename, its path. The mouse resting
 // on a row fetches its chat ahead.
 import { Menu } from "@base-ui/react/menu";
-import { Archive, ArchiveRestore, RotateCw, Bookmark, BookmarkMinus, BookmarkX, Bot, Check, CheckCheck, ChevronRight, Contact, Copy, Ellipsis, ListCollapse, MessageSquarePlus, Moon, Pencil, Pin, PinOff, Plus, Search, Square, FolderPlus } from "lucide-react";
+import { Archive, ArchiveRestore, RotateCw, Bookmark, BookmarkMinus, BookmarkX, Bot, CheckCheck, ChevronRight, Contact, Copy, Ellipsis, ListCollapse, MessageSquarePlus, Moon, Pencil, Pin, PinOff, Plus, Search, Square, FolderPlus } from "lucide-react";
 import { ConfirmIcon, confirmName, confirmTitle } from "./confirmname";
 import { Fragment, lazy, memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactElement, type ReactNode, type RefObject } from "react";
 import { api } from "./api/client";
@@ -17,7 +17,7 @@ import { openChat } from "./route";
 import { recordAhead, showRecord } from "./chat/recordopen";
 import type { Agent, Color, Guilds, Need, Session } from "./api/types.gen";
 import { freshTaken, NO_GUILDS, placesOf, useFresh, withGroupOrder, withMark, type Places } from "./guilds";
-import { colorVar, COLORS, useFolderColors } from "./colors";
+import { colorVar, Marked, sessionTags, TagDots, useFolderColors, type Tags } from "./colors";
 import { ahead, behind } from "./chats";
 import { t, useLang } from "./i18n";
 import { motion, useMoves } from "./motion";
@@ -1712,13 +1712,6 @@ export function allReadItem(): MenuItem {
   return { icon: <CheckCheck size={15} />, label: t("menu.allRead"), sure: t("menu.allReadSure"), run: () => void markAllRead().catch((e) => toast(t("err.action"), { error: true, description: errText(e) })) };
 }
 
-/** A session's colour tag, set from its menu; a guest's of a channel it is in (an archived one's
- *  none). */
-export function sessionTags(s: Session, full = true): Tags | undefined {
-  if ((!full && s.archived) || isFar(s.id)) return undefined;
-  return { value: s.color, set: (c) => void patchSessions(s.id, { color: c as Color }).catch((e) => toast(t("err.action"), { error: true, description: errText(e) })) };
-}
-
 /** A folder's row in a workspace: its name, the "+" for a session in it; its menu (right click,
  *  long-press): a session here, its path copied, open or folded, its sessions archived, its colour
  *  tag. */
@@ -1810,9 +1803,6 @@ function SessionMenu({ s, at, close, rename }: { s: Session; at: { x: number; y:
   );
 }
 
-/** A colour tag and how to set it ("" takes it off). */
-export type Tags = { value?: Color; set: (c: Color | "") => void };
-
 /** One item of a menu: run, or a link (href, optional download). sure: what its words become once
  *  pressed, in red, the menu staying open: only a second press runs it (docs/前端设计规范.md
  *  "确认在原处"). No card is opened for it elsewhere: one under its row was out of sight below the
@@ -1874,51 +1864,6 @@ export function MenuItems({ lead = [], items, tags, children, foot, label, final
     <Menu.Popup aria-label={label} finalFocus={finalFocus} className={cn("g-unfold glass thick float no-bar max-h-(--available-height) max-w-[calc(100vw-16px)] min-w-48 overflow-y-auto rounded-lg p-1.5 text-ink outline-none", className)}>
       {paged ? <Paged>{list}</Paged> : list}
     </Menu.Popup>
-  );
-}
-
-/** The menu's foot: a hairline, then the seven colour dots in a row. One press tags it and shuts
- *  the menu; the dot of its own colour is ringed and checked, and a press on it takes the tag off. */
-function TagDots({ tags, i }: { tags: Tags; i: number }) {
-  return (
-    <div role="group" aria-label={t("color.tags")} style={{ "--i": i } as CSSProperties} className={cn("flex items-center justify-between gap-0.5 px-1", i > 0 ? "mt-1.5 border-t border-edge pt-1.5" : "py-0.5")}>
-      {COLORS.map((c) => {
-        const on = tags.value === c;
-        const name = t(`color.${c}`);
-        return (
-          <Menu.Item
-            key={c}
-            onClick={() => tags.set(on ? "" : c)}
-            aria-label={on ? t("color.off", { color: name }) : t("color.tagged", { color: name })}
-            className="group/tag grid size-7 cursor-default place-items-center rounded-full outline-none select-none data-highlighted:g-picked-in pointer-coarse:size-9"
-          >
-            <span
-              className={cn(
-                "grid size-3.5 place-items-center rounded-full transition-[scale,box-shadow] duration-(--dur-2) ease-(--ease-spring) group-active/tag:scale-90 motion-safe:group-data-highlighted/tag:scale-115 pointer-coarse:size-4.5",
-                on && "shadow-[0_0_0_1.5px_var(--paper),0_0_0_3px_currentColor]",
-              )}
-              style={{ background: colorVar(c), color: colorVar(c) }}
-            >
-              {on && <Check size={10} strokeWidth={3.5} className="g-pop text-on-ink" />}
-            </span>
-          </Menu.Item>
-        );
-      })}
-    </div>
-  );
-}
-
-/** A session's name, its colour tag a highlighter's stroke over it, the whole height of the
- *  letters, light (the user, 2026-11-06): drawn left to right as it is given, wiped back off in its
- *  colour as it is taken off (styles.css .tag-mark). */
-export function Marked({ color, children }: { color?: Color; children: ReactNode }) {
-  const last = useRef(color);
-  if (color) last.current = color;
-  const shown = color ?? last.current;
-  return (
-    <span data-on={color ? "" : undefined} className="tag-mark -mx-1 min-w-0 truncate px-1" style={shown ? ({ "--mark": `color-mix(in oklch,${colorVar(shown)} 32%,#0000)` } as CSSProperties) : undefined}>
-      {children}
-    </span>
   );
 }
 

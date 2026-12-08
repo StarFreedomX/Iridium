@@ -1,7 +1,7 @@
 // A channel's agents as faces (docs/channels.md): beside what each said, its harness's logo on a
 // disc, its lamp on the corner. A press opens its card (as QQ's: call it here, see its record); the right button, or a finger held down, its menu: call, compact, clear, model (the
 // composer's model menu, its effort track in it), approval mode, stop, 编辑资料, its own session, 注入记录 (what the
-// channel gave it), out. The same menu is its row's among the members (top.tsx): one
+// channel gave it), out, its colour at the foot (a row's six dots, colors.tsx). The same menu is its row's among the members (top.tsx): one
 // implementation (MemberItems; its list, menu.ts). Its context and usage are not here: they
 // have their keys after its model's name (docs/前端设计规范.md "一样东西一个地方").
 import { Menu } from "@base-ui/react/menu";
@@ -16,9 +16,10 @@ import type { ChannelMembers, SessionState as LiveSession, Session, Trigger } fr
 import { CardHead, MainKey, SecondKey } from "../../card";
 import { t, useLang } from "../../i18n";
 import { ModeMark, modeName } from "../../modes";
-import { useList, useSession } from "../../store";
+import { useList, useListRow, useSession } from "../../store";
 import { errText, toast } from "../../toast";
 import { useManages } from "../../data";
+import { Marked, sessionTags, TagDots, useAgentColor } from "../../colors";
 import { sameRole, saveAsRole, useRoles } from "../../roles";
 import { agentName, cn, Lamp, lampOf, own, PopSurface, sessionStatusText, useEver, useLongPress, useMenuAt, usePointAnchor, ROOM_SIDE, MenuPortal, MENU_ITEM, MENU_PICK_ROW } from "../../ui";
 import { levelName } from "../effort";
@@ -183,6 +184,10 @@ function CardOf({ channel, a, can, call, record, may, done, edit }: Parameters<t
   // is pointed at); else not said.
   const status = useStatus(a);
   const stated = here || !!useSession(nodeRec(a));
+  // A node's agent: what it runs as there where it has no nick; under it, that where it is not its
+  // nick, else its kind. Its colour a stroke over it (colors.tsx).
+  const name = a.nick || (here ? agentName(a.agent) : a.name || kind || a.member);
+  const color = useAgentColor(a);
   return (
     <ProfileCard
       face={
@@ -190,9 +195,12 @@ function CardOf({ channel, a, can, call, record, may, done, edit }: Parameters<t
           <Pic a={a} size={56} logo={30} />
         </span>
       }
-      // A node's agent: what it runs as there where it has no nick; under it, that where it is
-      // not its nick, else its kind.
-      name={a.nick || (here ? agentName(a.agent) : a.name || kind || a.member)}
+      name={name}
+      title={
+        <Marked color={color} wrap>
+          {name}
+        </Marked>
+      }
       sub={here ? a.name || agentName(a.agent) : a.name && a.name !== a.nick ? a.name : kind}
       state={
         can.lamp && stated ? (
@@ -536,7 +544,17 @@ function Items({ channel, a, s, may, call, record, ask }: Parameters<typeof Memb
     remove: (i) => item(i, <UserMinus size={15} />, t("channel.remove"), later(() => ask("remove")), { tone: "text-err" }),
   };
   const list = memberMenu({ may, full, call: !!call && !!a.nick, models: can.model ? m.models.length : 0, modes: s.node ? 0 : mode.modes.length, busy: can.stop && BUSY.has(s.status), session: !!view, keep: (!s.node || !!far) && !a.person, edit: can.edit });
-  return <>{list.map((x, i) => draw[x.key](i, x.disabled))}</>;
+  // Its colour at the foot (kumo, 2026-12-08): its session's tag, the dots of its row's menu
+  // (colors.tsx), for one who may set it (not a guest); one another Iridium runs (a node's agent,
+  // one run there for this one) has its colour there, as its name.
+  const listed = useListRow(far || s.node ? undefined : localSession(a));
+  const tags = full && listed ? sessionTags(listed) : undefined;
+  return (
+    <>
+      {list.map((x, i) => draw[x.key](i, x.disabled))}
+      {tags && <TagDots tags={tags} i={list.length} />}
+    </>
+  );
 }
 
 /** The sessions archiving session id archives too: those it started that hang under it (its ir

@@ -1921,14 +1921,19 @@ func TestNoNameTillChosen(t *testing.T) {
 		t.Fatalf("no names: %+v %+v", a, b)
 	}
 	// Called by its user id, as the page writes it: it is given the words, asked to choose a name
-	// and to name the channel.
+	// and a colour (one the other has not: b is red), and to name the channel.
+	if err := l.s.st.SetColor(b.Session, "red"); err != nil {
+		t.Fatal(err)
+	}
 	words := `<at id="agent:` + a.Session + `"/> hello`
 	if code, _ := l.send("web", ch, api.Send{Text: words}); code != 200 {
 		t.Fatalf("send: %d", code)
 	}
 	l.waitSaid("web", a.Session, "hello")
 	given := l.givenWith(a.Session, "hello")
-	if !strings.Contains(given, "<iridium>\n<todo>choose your name: ir api PATCH internal/self name=<name>\n(a name as anime characters have") || !strings.Contains(given, "<todo>name this channel: ") || !strings.Contains(given, `" id="agent:`+b.Session+`"/>`) {
+	if !strings.Contains(given, "<iridium>\n<todo>choose your name and colour: ir api PATCH internal/self name=<name> color=<colour>\n(a name as anime characters have") ||
+		!strings.Contains(given, "; colour one of red, orange, yellow, green, blue, purple; not yet taken in this channel: orange, yellow, green, blue, purple)</todo>") ||
+		!strings.Contains(given, "<todo>name this channel: ") || !strings.Contains(given, `" id="agent:`+b.Session+`"/>`) {
 		t.Errorf("given: %s", given)
 	}
 	// It chooses one; the other may have it too: in this channel it is rin-2, told so once.
