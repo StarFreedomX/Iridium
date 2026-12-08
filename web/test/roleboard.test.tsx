@@ -54,7 +54,7 @@ afterEach(() => {
   closeRoles();
 });
 
-test("a group a kind this Iridium has, the first with roles open: its roles' cards and a + card last", () => {
+test("a run a kind this Iridium has: its roles' cards and a + card last", () => {
   const host = draw(<RoleBoard />);
   const blocks = [...host.querySelectorAll("section")];
   expect(blocks.map((b) => b.getAttribute("aria-label"))).toEqual(["Claude", "Codex"]);
@@ -82,16 +82,10 @@ test("a card pressed: the role whole, its name typed in place, its memory, åˆ é™
   expect(host.querySelectorAll("section")).toHaveLength(2);
 });
 
-test("a deck pressed opens its group; then its + card: a new role of its kind", () => {
+test("a kind's + card: a new role of its kind", () => {
   const host = draw(<RoleBoard />);
-  const codex = () => [...host.querySelectorAll("section")][1]!;
-  const keys = () => codex().querySelectorAll("button");
-  // Stacked: its name a key, its cards open it rather than a role.
-  expect(codex().querySelector("button[aria-expanded]")).not.toBeNull();
-  act(() => keys()[keys().length - 1]!.dispatchEvent(new MouseEvent("click", { bubbles: true })));
-  expect(roleShown()).toBe("");
-  expect(codex().querySelector("button[aria-expanded]")).toBeNull();
-  act(() => keys()[keys().length - 1]!.dispatchEvent(new MouseEvent("click", { bubbles: true })));
+  const keys = [...host.querySelectorAll("section")][1]!.querySelectorAll("button");
+  act(() => keys[keys.length - 1]!.dispatchEvent(new MouseEvent("click", { bubbles: true })));
   expect(roleShown()).toBe("new:codex");
   expect(host.textContent).toContain(t("role.create"));
 });
@@ -223,21 +217,20 @@ test("a role's effort refused: the slider back at the role's", async () => {
   expect(thumb(host).getAttribute("aria-valuetext")).toBe(t("effort.low"));
 });
 
-test("the strip: the open group in two rows, the others decks; as wide whichever is open", () => {
-  const m = { w: 100, h: 140, gap: 10, apart: 40, label: 30, fan: 8, pad: 20 };
-  const a = board([5, 3, 1], 0, m);
-  // Open: top, bottom, then the next column.
+test("the strip: two rows, the kinds taking them in turn, each a run of its cards left to right", () => {
+  const m = { w: 100, h: 140, gap: 10, apart: 40, label: 30, between: 20, pad: 20 };
+  const a = board([3, 2, 1, 4], m);
+  // Kind 0 on top, its cards side by side; kind 1 under it.
   expect([a.card(0, 0), a.card(0, 1), a.card(0, 2)].map((c) => [c.x, c.y])).toEqual([
     [20, 30],
-    [20, 180],
     [130, 30],
+    [240, 30],
   ]);
-  // A deck: its top card straight, the next under it a little out and turned, its + card not seen.
-  expect(a.card(1, 0)).toMatchObject({ r: 0, hidden: false });
-  expect(a.card(1, 1).x).toBeGreaterThan(a.card(1, 0).x);
-  expect(a.card(1, 2).hidden).toBe(true);
-  // A group with no role: its + card on top of its deck.
-  expect(a.card(2, 0)).toMatchObject({ hidden: false, r: 0 });
-  expect(board([5, 3, 1], 1, m).width).toBe(a.width);
-  expect(a.height).toBe(30 + 2 * 140 + 10);
+  expect([a.card(1, 0).x, a.card(1, 0).y]).toEqual([20, 30 + 140 + 20 + 30]);
+  // Kind 2 on top after kind 0's run; kind 3 under after kind 1's.
+  expect(a.run(2)).toMatchObject({ row: 0, x: 20 + 320 + 40 });
+  expect(a.run(3)).toMatchObject({ row: 1, x: 20 + 210 + 40 });
+  // As wide as the longer row, as tall as two.
+  expect(a.width).toBe(Math.max(380 + 100, 270 + 430) + 20);
+  expect(a.height).toBe(2 * (30 + 140) + 20);
 });

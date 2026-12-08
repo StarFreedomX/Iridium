@@ -3,11 +3,10 @@
 // the 额度 board's), opened from the ⋯ menus' 角色 (under 额度), the empty channel's + card's foot
 // (chat/channel/hand.tsx: at the card last pointed at) and openSettings("roles"). The cards as the
 // hand draws them (face, a band of its colour, name, agent, model, effort, persona's first line),
-// on a strip that scrolls sideways, never down (kumo, 2026-12-08): a group a kind of agent side by
-// side, one open (its cards in two rows, flowing sideways, a + card last making a new one of it),
-// the others each a small deck (its top card, a slight fan, its name and count); a deck pressed
-// spreads into the two rows as the open one gathers back into its deck, every card gliding there
-// (board). A card pressed: the page slides to it whole, the card large at the left (on a phone a
+// on a strip that scrolls sideways, never down (kumo, 2026-12-08): two rows, the kinds of agent
+// taking them in turn (the first on top, the second under it, the third on top after the first,
+// …), each kind a run of its cards in a line, its name over its start and a + card at its end
+// making a new one of it (board). A card pressed: the page slides to it whole, the card large at the left (on a phone a
 // small face beside its name over the rows), what it is at the right: its name typed in place, its model, its thinking effort, dsh's mode and the
 // key it starts with (UltraCode), each the start picker's own part (chat/channel/pick.tsx useDraft;
 // kumo, 2026-12-08: a role is a quick preset for starting an agent), its card's colour (a
@@ -44,10 +43,8 @@ import { errText, toast } from "./toast";
 import { agentName, AGENTS, ago, cn, fine, Logo, MenuPortal, PHONE, useMedia, useMinute } from "./ui";
 
 const POPUP = "g-unfold glass thick float rounded-lg p-1.5 text-ink outline-none";
-/** Where the strip was scrolled to as a card was opened, and the group open: as they were when it is
- *  come back to. */
+/** Where the strip was scrolled to as a card was opened: there again when it is come back to. */
 let stripLeft = 0;
-let openKind = "";
 
 /** What a refused change says: a name taken or not one, else the server's words. */
 const refused = (e: unknown) => (e instanceof ApiError && e.status === 409 ? t("channel.nickTaken") : e instanceof ApiError && e.status === 400 && /^name:/.test(e.message) ? t("channel.nickBad") : errText(e));
@@ -72,8 +69,6 @@ export function RoleBoard() {
     setWas(view);
   }
   useWindowBack(view ? () => showRole("") : undefined);
-  // Back from a role: its group the open one.
-  if (role) openKind = role.agent;
   // The kinds: those this Iridium has, and any a role is of; in the agents' order.
   const kinds = AGENTS.filter((k) => infos.some((a) => a.agent === k && !a.missing) || roles.some((r) => r.agent === k));
   // Each its face's colour, a mark's its agent's, only nudged apart from one alike (the hand's).
@@ -97,74 +92,48 @@ export function RoleBoard() {
 }
 
 /** A card's size and the strip's measures (px): a computer's as the hand's cards, a phone's
- *  smaller, two rows within the window (kumo, 2026-12-08). label: the groups' names over them; fan:
- *  how far a deck's cards under the top one peek out. */
-const DESK = { w: 152, h: 208, gap: 16, apart: 44, label: 36, fan: 10, pad: 40 };
-const PHONE_SIZE = { w: 112, h: 154, gap: 12, apart: 28, label: 34, fan: 8, pad: 20 };
+ *  smaller, both rows within the window (kumo, 2026-12-08). label: a kind's name over its run;
+ *  apart: between two runs in a row; between: between the rows. */
+const DESK = { w: 152, h: 208, gap: 14, apart: 48, label: 34, between: 22, pad: 40 };
+const PHONE_SIZE = { w: 112, h: 154, gap: 10, apart: 28, label: 30, between: 16, pad: 20 };
 type Measures = typeof DESK;
 
-/** Where each card of the strip lies (counts: each group's cards, its + card the last; open: the
- *  group open, -1 none): the open group's in two rows, top then bottom, column after column; each
- *  other group a deck (its first three, a slight fan, the top one first; the rest and its + card
- *  under them, not seen; a group with no role its + card alone on top), between the rows. x, y:
- *  from the strip's top left; r: its turn; z: over the others; hidden: not seen. at(g): group g's
- *  left and width. width: the widest the strip is whichever group is open, so a change moves only
- *  the cards. Exported for its test. */
-export function board(counts: number[], open: number, m: Measures) {
-  const widthOf = (n: number, isOpen: boolean) => (isOpen ? Math.ceil(n / 2) * (m.w + m.gap) - m.gap : m.w + 2 * m.fan);
-  const lefts = (o: number) => {
-    const out: number[] = [];
-    let x = m.pad;
-    counts.forEach((n, g) => {
-      out.push(x);
-      x += widthOf(n, g === o) + m.apart;
-    });
-    return { out, end: x - m.apart + m.pad };
-  };
-  const now = lefts(open);
-  let width = now.end;
-  for (let o = 0; o < counts.length; o++) width = Math.max(width, lefts(o).end);
-  const height = m.label + 2 * m.h + m.gap;
-  const card = (g: number, i: number) => {
-    const x0 = now.out[g]!;
-    const n = counts[g]!;
-    if (g === open) return { x: x0 + Math.floor(i / 2) * (m.w + m.gap), y: m.label + (i % 2) * (m.h + m.gap), r: 0, z: 1, hidden: false };
-    // A deck: the + card seen only with no role; the rest under the third.
-    const k = n === 1 ? 0 : i === n - 1 ? 3 : i;
-    const d = Math.min(k, 2);
-    return { x: x0 + d * m.fan, y: m.label + (m.h + m.gap) / 2, r: d * 3.5, z: 10 - k, hidden: k > 2 };
-  };
-  return { width, height, at: (g: number) => ({ x: now.out[g]!, w: widthOf(counts[g]!, g === open) }), card };
+/** Where everything on the strip lies (counts: each kind's cards, its + card the last): the kinds
+ *  take the two rows in turn, kind 0 on top, 1 under it, 2 on top after 0's run, 3 under after 1's
+ *  (kumo, 2026-12-08: "上下两排" are kinds, each a line of its cards); a run its cards side by side.
+ *  run(g): kind g's row, its left and width; card(g, i): its card i's place from the strip's top
+ *  left. width, height: the strip's. Exported for its test. */
+export function board(counts: number[], m: Measures) {
+  const ends = [m.pad, m.pad];
+  const runs = counts.map((n, g) => {
+    const row = g % 2;
+    const x = ends[row]!;
+    const w = n * (m.w + m.gap) - m.gap;
+    ends[row] = x + w + m.apart;
+    return { row, x, w, y: row * (m.label + m.h + m.between) };
+  });
+  const width = Math.max(...ends.map((e) => e - m.apart + m.pad), 2 * m.pad);
+  const height = 2 * (m.label + m.h) + m.between;
+  const card = (g: number, i: number) => ({ x: runs[g]!.x + i * (m.w + m.gap), y: runs[g]!.y + m.label });
+  return { width, height, run: (g: number) => runs[g]!, card };
 }
 
-/** The strip of the cards (board): a group a kind of agent, one open; a deck pressed, open. */
+/** The strip of the cards (board), scrolled sideways (a wheel turned down too). */
 function Cards({ roles, kinds, hueOf, kindName }: { roles: Role[]; kinds: Agent[]; hueOf: (key: string) => number; kindName: (k: Agent) => string }) {
   const phone = useMedia(PHONE);
   const m = phone ? PHONE_SIZE : DESK;
   const box = useRef<HTMLDivElement>(null);
   const mine = (k: Agent) => roles.filter((r) => r.agent === k);
-  // The group open: the one last open, else the first with roles.
-  const [open, setOpen] = useState<string>(() => (kinds.includes(openKind as Agent) ? openKind : (kinds.find((k) => mine(k).length) ?? kinds[0] ?? "")));
-  openKind = open;
-  const g0 = kinds.indexOf(open as Agent);
   const lay = board(
     kinds.map((k) => mine(k).length + 1),
-    g0,
     m,
   );
-  // Where it was as it is come back to; a group opened, scrolled to it (its own strip).
-  const first = useRef(true);
+  // Where it was as it is come back to (its own strip).
   useLayoutEffect(() => {
-    const el = box.current;
-    if (!el) return;
-    if (first.current) {
-      first.current = false;
-      el.scrollLeft = stripLeft;
-      return;
-    }
-    if (g0 >= 0) el.scrollTo({ left: Math.max(0, lay.at(g0).x - m.pad), behavior: "smooth" });
-  }, [g0]); // eslint-disable-line react-hooks/exhaustive-deps
-  const glide = "absolute top-0 left-0 transition-[transform,opacity] duration-(--dur-4) ease-(--ease-spring)";
+    if (box.current) box.current.scrollLeft = stripLeft;
+  }, []);
+  // A card come or gone: the rest glide to their places.
+  const glide = "absolute top-0 left-0 transition-transform duration-(--dur-4) ease-(--ease-spring)";
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <h2 className={cn("m-0 flex shrink-0 items-baseline gap-3 leading-8 font-semibold tracking-[0.01em]", phone ? "px-5 pt-5 text-[22px]" : "px-10 pt-9 text-[24px]")}>
@@ -172,41 +141,28 @@ function Cards({ roles, kinds, hueOf, kindName }: { roles: Role[]; kinds: Agent[
         <span className="text-[15px] font-normal text-ink-3 tabular-nums">{roles.length || ""}</span>
       </h2>
       {kinds.length === 0 && <p className={cn("m-0 text-[15px] text-ink-3", phone ? "px-5 pt-4" : "px-10 pt-6")}>{t("manage.none")}</p>}
-      {/* Sideways only: a wheel turned down moves it along too. */}
       <div
         ref={box}
         onScroll={(e) => void (stripLeft = e.currentTarget.scrollLeft)}
         onWheel={(e) => Math.abs(e.deltaY) > Math.abs(e.deltaX) && (e.currentTarget.scrollLeft += e.deltaY)}
-        className={cn("flex min-h-0 flex-1 items-center overflow-x-auto overflow-y-hidden overscroll-x-contain", phone && "no-bar")}
+        className={cn("flex min-h-0 flex-1 overflow-x-auto overflow-y-hidden overscroll-x-contain", phone ? "no-bar items-start pt-6" : "items-center")}
       >
         <div className="relative shrink-0" style={{ width: lay.width, height: lay.height }}>
           {kinds.map((k, g) => {
-            const isOpen = g === g0;
             const cards = mine(k);
-            const at = lay.at(g);
-            const label = (
-              <>
-                <Logo agent={k} size={16} className="shrink-0" />
-                <span className="min-w-0 truncate">{kindName(k)}</span>
-                <span className="font-normal text-ink-3 tabular-nums">{cards.length || ""}</span>
-              </>
-            );
+            const run = lay.run(g);
             return (
               <section key={k} aria-label={kindName(k)} className="contents">
-                {isOpen ? (
-                  <h3 className={cn(glide, "m-0 flex h-7 items-center gap-2 text-[15px] font-medium")} style={{ width: Math.max(at.w, 160), transform: `translate(${at.x}px,0)` }}>
-                    {label}
-                  </h3>
-                ) : (
-                  <button type="button" aria-expanded={false} onClick={() => setOpen(k)} className={cn(glide, "g-press -ml-1.5 flex h-7 items-center gap-2 rounded-md px-1.5 text-[15px] font-medium text-ink-2 hover:g-picked hover:text-ink")} style={{ maxWidth: at.w + 12, transform: `translate(${at.x}px,0)` }}>
-                    {label}
-                  </button>
-                )}
+                <h3 className={cn(glide, "m-0 flex h-7 items-center gap-2 text-[15px] font-medium")} style={{ width: Math.max(run.w, m.w), transform: `translate(${run.x}px,${run.y}px)` }}>
+                  <Logo agent={k} size={16} className="shrink-0" />
+                  <span className="min-w-0 truncate">{kindName(k)}</span>
+                  <span className="font-normal text-ink-3 tabular-nums">{cards.length || ""}</span>
+                </h3>
                 {[...cards, null].map((r, i) => {
                   const c = lay.card(g, i);
                   return (
-                    <div key={r?.id ?? "new"} aria-hidden={c.hidden || undefined} className={glide} style={{ width: m.w, height: m.h, zIndex: c.z, opacity: c.hidden ? 0 : 1, transform: `translate(${c.x}px,${c.y}px) rotate(${c.r}deg)`, pointerEvents: c.hidden ? "none" : undefined }}>
-                      {r ? <RoleCardKey role={r} hue={hueOf(`role:${r.id}`)} small={phone} press={isOpen ? () => showRole(r.id) : () => setOpen(k)} still={!isOpen} hidden={c.hidden} /> : <NewCard agent={k} small={phone} press={isOpen ? undefined : () => setOpen(k)} hidden={c.hidden} />}
+                    <div key={r?.id ?? "new"} className={glide} style={{ width: m.w, height: m.h, transform: `translate(${c.x}px,${c.y}px)` }}>
+                      {r ? <RoleCardKey role={r} hue={hueOf(`role:${r.id}`)} small={phone} /> : <NewCard agent={k} small={phone} />}
                     </div>
                   );
                 })}
@@ -271,22 +227,21 @@ function RoleCard({ name, faint, agent, avatar, tint, runs, intro, big, little, 
 const PAPER = "relative flex aspect-[152/208] min-w-0 flex-col overflow-hidden rounded-[16px] bg-paper text-left text-ink shadow-[0_3px_10px_rgba(0,0,0,0.12),0_0_0_0.5px_var(--edge)]";
 const LIFT = "g-press outline-none select-none transition-[transform,box-shadow] duration-(--dur-2) ease-(--ease-out) hover:-translate-y-1 hover:shadow-[0_10px_24px_rgba(0,0,0,0.16),0_0_0_0.5px_var(--edge)] focus-visible:ring-2 focus-visible:ring-ink/30";
 
-/** A role's card on the strip, filling its place: pressed, the role whole, or, in a deck, its group
- *  open (still: not raised as it is pointed at). small: a phone's. hidden: under a deck, no key. */
-function RoleCardKey({ role, hue, small, press, still, hidden }: { role: Role; hue: number; small?: boolean; press: () => void; still?: boolean; hidden?: boolean }) {
+/** A role's card on the strip, filling its place: pressed, the role whole. small: a phone's. */
+function RoleCardKey({ role, hue, small }: { role: Role; hue: number; small?: boolean }) {
   const runs = useRuns(role);
   return (
-    <button type="button" tabIndex={hidden ? -1 : undefined} onClick={press} className={cn(PAPER, "size-full", still ? "g-press outline-none select-none focus-visible:ring-2 focus-visible:ring-ink/30" : LIFT, small ? "p-3" : "p-3.5")}>
+    <button type="button" onClick={() => showRole(role.id)} className={cn(PAPER, LIFT, "size-full", small ? "p-3" : "p-3.5")}>
       <RoleCard name={role.name} agent={role.agent} avatar={role.avatar} tint={cardTint(hue, role.color)} runs={runs} intro={introOf(role.persona)} little={small} />
     </button>
   );
 }
 
-/** The + card of a kind: most of it a large +, washed in the green of an agent at work, as the
- *  hand's last card; its foot 新建角色. press: in a deck, its group open. */
-function NewCard({ agent, small, press, hidden }: { agent: Agent; small?: boolean; press?: () => void; hidden?: boolean }) {
+/** The + card of a kind, at the end of its run: most of it a large +, washed in the green of an
+ *  agent at work, as the hand's last card; its foot 新建角色. */
+function NewCard({ agent, small }: { agent: Agent; small?: boolean }) {
   return (
-    <button type="button" tabIndex={hidden ? -1 : undefined} onClick={press ?? (() => showRole(`new:${agent}`))} className={cn(PAPER, LIFT, "size-full text-ink-3")}>
+    <button type="button" onClick={() => showRole(`new:${agent}`)} className={cn(PAPER, LIFT, "size-full text-ink-3")}>
       <span className="grid flex-1 place-items-center bg-[color-mix(in_srgb,var(--run)_12%,var(--paper))] text-[color-mix(in_srgb,var(--run)_80%,var(--ink))]">
         <Plus size={small ? 36 : 48} strokeWidth={1.2} />
       </span>
