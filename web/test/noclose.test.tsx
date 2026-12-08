@@ -15,6 +15,7 @@ import { Gallery } from "../src/chat/gallery";
 import { FileWindow } from "../src/file-window";
 import { t } from "../src/i18n";
 import { SettingsWindow } from "../src/manage";
+import { secretNow, showSecret } from "../src/secrets";
 import { PHONE } from "../src/ui";
 import { UsagePage } from "../src/usage";
 
@@ -206,6 +207,25 @@ describe("设置 in the phone's layout (kumo, 2026-12-08: Apple's Settings' leve
     await press(key()!);
     await open("kumo");
     expect(popup()!.textContent ?? "").toContain(t("me.logout"));
+  });
+
+  test("the last request answered with an invite's link: 请求 stays, the link shown, till its page is left", async () => {
+    draw(
+      <Window shut={() => {}}>
+        <SettingsWindow tab="requests" theme="auto" setTheme={() => {}} />
+      </Window>,
+    );
+    await flush();
+    // Nothing waits now; the request answered here gave a link.
+    await act(async () => showSecret({ invite: { id: "inv1", url: "https://ir.example/_ir/join/abc", expiresAt: Date.now() + 600_000 }, at: "settings:requests" }));
+    await flush();
+    expect(key()).not.toBeNull();
+    expect(popup()!.textContent ?? "").toContain("https://ir.example/_ir/join/abc");
+    expect(popup()!.querySelector(`[aria-label="${t("msg.copy")}"]`)).not.toBeNull();
+    await press(key()!);
+    await flush();
+    expect(secretNow()).toBeNull();
+    expect(row(t("manage.requests"))).toBeUndefined();
   });
 
   test("asked for by its address: that page pushed", async () => {

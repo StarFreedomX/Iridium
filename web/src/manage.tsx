@@ -34,7 +34,7 @@ import { PublicLine, usePublic } from "./publicaccess";
 import { Field, SureFoot, Unfold } from "./rows";
 import { ahead, useAhead } from "./prefetch";
 import { type SettingsTab } from "./route";
-import { showSecret, useSecret } from "./secrets";
+import { secretNow, showSecret, useSecret } from "./secrets";
 import { SecretHere } from "./secret";
 import { useConfirms } from "./store";
 import { errText, nameError, toast } from "./toast";
@@ -127,7 +127,10 @@ export function SettingsWindow({ tab, theme, setTheme }: { tab?: SettingsTab; th
   // The credentials: this machine's own way in alone (docs/api.md "身份": GET secrets).
   const local = manages && !!me?.local;
   const secrets = useQuery({ ...secretsQ, enabled: local }).data?.secrets;
-  const tops: Top[] = ["me", "looks", "cache", ...(manages ? ([...["ir"], ...(needs.length ? ["requests"] : []), "computers", ...(local ? ["secrets"] : []), "members", "apps", "links"] as Top[]) : [])];
+  // A link the last request answered here gave (an invite's): 请求 stays, its page showing it, till
+  // the page is left (kumo, 2026-12-08); leaving lets the link go.
+  const held = useSecret()?.at === NEED_HERE;
+  const tops: Top[] = ["me", "looks", "cache", ...(manages ? ([...["ir"], ...(needs.length || held ? ["requests"] : []), "computers", ...(local ? ["secrets"] : []), "members", "apps", "links"] as Top[]) : [])];
   // The page a route's tab stands for (the agents and the roles are not here, kumo 2026-12-08: the
   // list); one not there, the list.
   const pathOf = (x?: SettingsTab): string[] => {
@@ -209,7 +212,7 @@ export function SettingsWindow({ tab, theme, setTheme }: { tab?: SettingsTab; th
         <Group>
           {row("ir", icon(Server), "Iridium", update?.available ? <span className="size-1.5 rounded-full bg-err" aria-label={t("settings.updateReady")} /> : undefined)}
           {/* While something waits on a person: its count on the red the me key's dot is (kumo, 2026-11-27). */}
-          {needs.length > 0 && row("requests", icon(Inbox), t("manage.requests"), <span className="grid h-4.5 min-w-4.5 place-items-center rounded-full bg-need px-1 text-[11px] font-medium text-on-ink">{needs.length}</span>)}
+          {(needs.length > 0 || held) && row("requests", icon(Inbox), t("manage.requests"), needs.length > 0 && <span className="grid h-4.5 min-w-4.5 place-items-center rounded-full bg-need px-1 text-[11px] font-medium text-on-ink">{needs.length}</span>)}
           {row("computers", icon(Monitor), t("manage.computers"), n(computers.length), joinCodeAhead)}
           {local && row("secrets", icon(KeyRound), t("manage.secrets"), n(secrets?.length ?? 0))}
         </Group>
@@ -265,6 +268,9 @@ export function SettingsWindow({ tab, theme, setTheme }: { tab?: SettingsTab; th
       <ComputerDetail key={computer.id} a={computer} />
     ) : null;
 
+  // 请求's page left (another page, the window shut): the link it held goes, and 请求 with it.
+  useEffect(() => void (cur !== "requests" && secretNow()?.at === NEED_HERE && showSecret(null)), [cur]);
+  useEffect(() => () => void (secretNow()?.at === NEED_HERE && showSecret(null)), []);
   // A press beside the window shuts it too; in the phone's layout the blank over the window is a
   // way back while a page is pushed (file-window.tsx).
   useWindowBack(!wide && at.length ? goBack : undefined);
@@ -489,8 +495,8 @@ function RequestsList({ needs }: { needs: Need[] }) {
   );
 }
 
-/** Where a request allowed here shows the link it gives (an invite's): at the top of 请求's page
- *  (the last one answered, the page stays till it is left). */
+/** Where a request allowed here shows the link it gives (an invite's): at the top of 请求's page,
+ *  which stays, the last request answered, till it is left (SettingsWindow). */
 const NEED_HERE = "settings:requests";
 
 /** 电脑: Iridium's own and each person's (kumo, 2026-12-02), 添加电脑, the Iridiums this one is a

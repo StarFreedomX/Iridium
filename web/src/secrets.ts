@@ -18,6 +18,9 @@ export function showSecret(s: ({ invite: Invite; passkey?: boolean } | { token: 
   subs.forEach((f) => f());
 }
 
+/** The secret on screen now, outside a draw. */
+export const secretNow = () => current;
+
 export const useSecret = () =>
   useSyncExternalStore(
     (f) => (subs.add(f), () => void subs.delete(f)),
