@@ -170,6 +170,7 @@ type Manager struct {
 	chans    atomic.Pointer[channelRows]
 	chanLast atomic.Pointer[func(string, *api.LastSaid) (*api.LastSaid, bool)]
 	memberOf atomic.Pointer[func(session, channel string) bool]
+	titled   atomic.Pointer[func(string) (string, bool)] // SetMemberTitle
 }
 
 func New(o Options) (*Manager, error) {
@@ -577,6 +578,15 @@ func FromLogin(terminal, login, tag string) string {
 		return From(terminal, tag)
 	}
 	return terminal + fromSep + tag + fromSep + login
+}
+
+// FromParts is from (From's, FromLogin's, FromDevice's) split: the terminal's ID, the tag the
+// agent sees, the login of the app it came by ("" none).
+func FromParts(from string) (terminal, tag, login string) {
+	terminal, rest, _ := strings.Cut(from, fromSep)
+	tag, login, _ = strings.Cut(rest, fromSep)
+	login, _, _ = strings.Cut(login, fromSep)
+	return terminal, tag, login
 }
 
 // viaOf is the session a message's tag says its agent sent it from ("ir:<session>"), else "".

@@ -177,6 +177,16 @@ func (s *Server) drivenFor(id string) string {
 	return whose
 }
 
+// AskFor: B's person whose turn raised ask request of session id (askOriginOf: its input came
+// from B, linkOrigin), as B named them (session.Call's Who); "" one not B's.
+func (p linkPeer) AskFor(id, request string) string {
+	o, ok := p.s.askOriginOf(id, request)
+	if !ok || o.App != p.whose() {
+		return ""
+	}
+	return o.Login
+}
+
 // Ir: B as a call's Ir here (session.Call): the link's ID.
 func (p linkPeer) Ir() string { return p.l.ID }
 

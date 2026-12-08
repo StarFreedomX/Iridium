@@ -94,7 +94,8 @@ type Session struct {
 	ID    string `json:"id"`
 	Agent Agent  `json:"agent"`
 	Cwd   string `json:"cwd"`
-	// Name: what it was renamed to, else empty. Title: the opening of its first message.
+	// Name: what it was renamed to, else empty. Title: the opening of its first message; of a
+	// session whose agent is a channel's member, its agent's name (never the channel's words).
 	Name   string `json:"name,omitempty"`
 	Title  string `json:"title,omitempty"`
 	Status Status `json:"status"`
@@ -260,6 +261,9 @@ type Ask struct {
 	Pattern string `json:"pattern,omitempty"`
 	// Card: the ask as the confirmation panel and plugins show it.
 	Card *Card `json:"card,omitempty"`
+	// For: of a session another Iridium runs for this one, whose turn raised it, as this one
+	// named its caller (session.Call's Who; docs/link.md "会话接口"); "" none of this one's.
+	For string `json:"for,omitempty"`
 }
 
 // Task is a background task of the agent's. While one runs the session is not reaped.

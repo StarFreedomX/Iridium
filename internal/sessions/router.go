@@ -101,6 +101,25 @@ func (r *Router) Far(id string) string {
 	return ""
 }
 
+// FarStates are the last states of the sessions other Iridiums run, as each said them last
+// (Remote.Last); Offline while that one is not connected.
+func (r *Router) FarStates() []api.SessionState {
+	r.mu.Lock()
+	far := make(map[string]*Remote, len(r.far))
+	for id, rm := range r.far {
+		far[id] = rm
+	}
+	r.mu.Unlock()
+	out := make([]api.SessionState, 0, len(far))
+	for id, rm := range far {
+		if st := rm.Last(id); st != nil {
+			st.Offline = st.Offline || !rm.Online()
+			out = append(out, *st)
+		}
+	}
+	return out
+}
+
 func (r *Router) at(id string) Sessions {
 	r.mu.Lock()
 	defer r.mu.Unlock()

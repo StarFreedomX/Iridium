@@ -65,7 +65,7 @@ func (m *Manager) Called(id string) string {
 	var title string
 	if h, err := m.get(id); err == nil {
 		h.mu.Lock()
-		title = h.said.title
+		title = h.titleLocked()
 		h.mu.Unlock()
 	} else if s, _, ok := m.found(id); ok {
 		title = s.Title
