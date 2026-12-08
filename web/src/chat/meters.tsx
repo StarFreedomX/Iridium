@@ -1046,6 +1046,14 @@ export function CardRunsLine({ text, more, mark, lead, className }: { text: stri
 export function EffortBars({ level, levels }: { level: string; levels?: string[] }) {
   const all = levels?.length ? levels : [level];
   const f = all.length > 1 ? Math.max(0, all.indexOf(level)) / (all.length - 1) : 1;
+  // None set and none known (the agent's own default, which it does not tell): the track empty,
+  // the knob at its start (Mio, 2026-12-08).
+  if (!level)
+    return (
+      <span aria-hidden className="relative h-[9px] w-[30px] shrink-0 rounded-full bg-fill-2 shadow-[inset_0_1px_1.5px_oklch(0_0_0/0.14)]">
+        <span className="absolute top-1/2 left-[4.5px] size-[7px] -translate-1/2 rounded-full bg-white shadow-[0_0.5px_1.5px_oklch(0_0_0/0.3)]" />
+      </span>
+    );
   const at = `calc(4.5px + (100% - 9px) * ${f})`;
   return (
     <span aria-hidden className="relative h-[9px] w-[30px] shrink-0 rounded-full bg-fill-2 shadow-[inset_0_1px_1.5px_oklch(0_0_0/0.14)]">

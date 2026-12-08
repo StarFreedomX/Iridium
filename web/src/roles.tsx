@@ -102,7 +102,7 @@ export const effortName = (level: string, m?: Model) => (`effort.${level}` in zh
 
 /** A role's line: its agent, model and the effort picked for a start ("DeepSeek · Flash · 高");
  *  what is not set is left out. agent false: its agent is shown beside it (its logo), not named. */
-export const roleLine = (role: RoleNow, models?: Model[], agent = true) => [agent ? agentName(role.agent) : "", roleModel(role, models), role.effort ? effortName(role.effort, modelOf(role, models)) : ""].filter(Boolean).join(" · ");
+export const roleLine = (role: RoleNow, models?: Model[], agent = true) => [agent ? agentName(role.agent) : "", roleModel(role, models), role.effort ? effortName(role.effort, modelOf(role, models)) : modelOf(role, models)?.efforts?.length ? t("effort.default") : ""].filter(Boolean).join(" · ");
 
 /** A start's model, effort, preset or key that is none of its role's (the server's api.NoneOfRole). */
 const NONE_OF_ROLE = "-";

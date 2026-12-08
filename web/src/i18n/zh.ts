@@ -285,6 +285,7 @@ export const zh = {
   "effort.max": "最高",
   "effort.ultra": "Ultra",
   "effort.off": "关",
+  "effort.default": "默认",
   "composer.cmdCommon": "通用",
   "composer.commands": "命令",
 

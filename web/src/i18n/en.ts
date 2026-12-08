@@ -285,6 +285,7 @@ export const en: Dict = {
   "effort.max": "Max",
   "effort.ultra": "Ultra",
   "effort.off": "Off",
+  "effort.default": "Default",
   "composer.cmdCommon": "Common",
   "composer.commands": "Commands",
 
