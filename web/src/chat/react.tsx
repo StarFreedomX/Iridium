@@ -14,7 +14,8 @@ import { t } from "../i18n";
 import { useList } from "../store";
 import { errText, toast } from "../toast";
 import { Avatar, cn, own, PopSurface, useLongPress, MenuPortal, MENU_ITEM, MENU_KEY, MENU_LABEL } from "../ui";
-import { Face } from "./channel/face";
+import { AgentPic, Face } from "./channel/face";
+import { who } from "../who";
 import { acts } from "./copyable";
 import { EMOJI, recentEmoji, ROW, usedEmoji } from "./emoji";
 import { refOf, useBlockSeq, useReactions, type BlockOf, type ReactionSum, type Reactor } from "./reactions";
@@ -194,11 +195,12 @@ function Chip({ r, on, press }: { r: ReactionSum; on: boolean; press?: () => voi
 function ReactorFace({ u }: { u: Reactor }) {
   const list = useList();
   const d = useApps().data;
-  if (u.id.startsWith("agent:")) {
-    const s = list?.find((x) => x.id === u.id.slice(6));
+  const w = who(u, d?.apps);
+  if (w.kind === "agent") {
+    const s = w.node ? undefined : list?.find((x) => x.id === w.session);
     return (
       <span className="grid size-5 shrink-0 place-items-center rounded-full g-disc">
-        <Face id={u.id.slice(6)} agent={s?.agent ?? "claude"} size={20} logo={13} />
+        {w.node ? <AgentPic member={w.id} size={20} logo={13} /> : <Face id={w.session!} agent={s?.agent ?? "claude"} size={20} logo={13} />}
       </span>
     );
   }

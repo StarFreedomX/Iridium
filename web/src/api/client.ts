@@ -73,7 +73,9 @@ import type { Approvals, GitHubBinding, GitHubDevice, GitHubDeviceState, GitHubL
 /** A user as Satori says it: an agent's name is the one it chose ("" none yet), what it runs as
  *  (the model) in _data.runs (docs/satori.md); its name in a channel is the message's member.nick. */
 /** _data.node: the node (another Iridium linked here) one of there is on (docs/link.md "对外接口"). */
-export type SatoriUser = { id: string; name?: string; nick?: string; avatar?: string; is_bot?: boolean; _data?: { runs?: string; node?: string } };
+/** A Satori user: _data.node, another Iridium's (docs/link.md), its node's app ID here; an
+ *  agent's _data.agent, its kind; who it is, who.ts. */
+export type SatoriUser = { id: string; name?: string; nick?: string; avatar?: string; is_bot?: boolean; _data?: { runs?: string; node?: string; agent?: string } };
 /** A message of a channel's log (Satori's message.list): id its number there. */
 export type ChannelMessage = { id: string; content: string; created_at?: number; user?: SatoriUser; member?: { nick?: string }; _data?: { kind?: string; ask?: unknown; card?: string; event?: unknown; session?: string; block?: string; from?: number; to?: number; input?: string; device?: Device; script?: string; reactions?: ReactionSum[]; writing?: boolean; far?: boolean; for?: string; answer?: AskAnswer; asked?: Asked; edited?: number } };
 /** How an ask was answered (channel.Answer): who, the option's id, what was chosen in words. */
@@ -81,7 +83,7 @@ export type AskAnswer = { by?: string; name?: string; option?: string; label?: s
 /** What an ask asked, kept past its close (channel.Asked). */
 export type Asked = { kind?: string; tool?: string; summary?: string };
 /** One emoji on a message (docs/channels.md "表情"): who put it on, in that order. */
-export type ReactionSum = { emoji: string; count: number; users: { id: string; name?: string }[]; me?: boolean };
+export type ReactionSum = { emoji: string; count: number; users: { id: string; name?: string; _data?: { node?: string } }[]; me?: boolean };
 /** Told what the page reads of a channel's log and of a session's record (chat/reactions.ts:
  *  each message's reactions, which block is which message). */
 export const seenLog = new Set<(channel: string, ms: ChannelMessage[]) => void>();
@@ -245,7 +247,7 @@ async function farMembers(id: string): Promise<ChannelMembers> {
       const u = m.user;
       if (!u?.id) continue;
       const avatar = m.avatar || u.avatar;
-      members.push({ member: u.id, name: m.nick || u.nick || u.name || u.id, ...(avatar ? { avatar } : {}), ...(u._data?.node ? { node: u._data.node } : {}) });
+      members.push({ member: u.id, name: m.nick || u.nick || u.name || u.id, ...(avatar ? { avatar } : {}), ...(u._data?.node ? { node: u._data.node } : {}), ...(u._data?.agent ? { agent: u._data.agent as Agent } : {}) });
     }
     next = l.next || undefined;
   } while (next);

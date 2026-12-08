@@ -19,7 +19,8 @@ import { carries } from "../../stream";
 import { errText, toast } from "../../toast";
 import { change } from "../../pending";
 import { agentName, Avatar, cn, PeerFace, Tip, MenuPortal } from "../../ui";
-import { Face, MemberFace } from "./face";
+import { Face, MemberFace, MemberPic } from "./face";
+import { who } from "../../who";
 import { ContextMark } from "../meters";
 import { mayAct, useMembers } from "./gate";
 import { memberError } from "./key";
@@ -378,12 +379,12 @@ function MemberList({ id, intend, viewers, ask, script, inviteFirst, done }: { i
   );
 }
 
-/** A node's channel's members (api.ts farMembers): its agents, then the rest, each a person's row
- *  with its node's badge (an agent there is no session here: no record, no model, no removal);
- *  nothing added, nothing changed. */
+/** A node's channel's members (api.ts farMembers): its agents (who.ts), then the rest, each a
+ *  person's row with its face and its node's badge (an agent there is no session here: no record,
+ *  no model, no removal); nothing added, nothing changed. */
 function FarMembers({ members, call }: { members?: ChannelMembers; call?: (name: string) => void }) {
   const all = members?.members ?? [];
-  const agent = (m: ChannelMember) => /(?:^|\/)agent:/.test(m.member);
+  const agent = (m: ChannelMember) => who(m).kind === "agent";
   const part = (label: string, ms: ChannelMember[]) =>
     ms.length > 0 && (
       <>
@@ -394,7 +395,7 @@ function FarMembers({ members, call }: { members?: ChannelMembers; call?: (name:
             name={m.name || m.member}
             face={
               <WithNode of={m} size={16}>
-                <Avatar src={m.avatar} name={m.name || m.member} size={16} />
+                <MemberPic member={m.member} name={m.name || m.member} avatar={m.avatar} agent={m.agent} node={m.node} size={16} />
               </WithNode>
             }
             call={call}

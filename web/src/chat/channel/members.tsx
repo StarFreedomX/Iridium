@@ -32,6 +32,7 @@ import { useAhead } from "../../prefetch";
 import { recordAhead, showRecord } from "../recordopen";
 import { memberError } from "./key";
 import { callOf, type AgentRow } from "./lib";
+import { localSession } from "../../who";
 import { memberMenu, type MenuKey } from "./menu";
 import { recvWords, useRecvGroups, useRecvName, type RecvApp } from "./recv";
 import { fromOf, hasMore, recvLabel, toggle, withFrom } from "./scripts";
@@ -493,7 +494,7 @@ export function RemoveAsk({ channel, member, nick, anchor, open, onOpenChange }:
   const list = useList();
   const [busy, setBusy] = useState<"" | "out" | "archive">("");
   const done = () => onOpenChange(false);
-  const id = member.startsWith("agent:") ? member.slice("agent:".length) : "";
+  const id = localSession(member) ?? "";
   const s = id ? list?.find((x) => x.id === id) : undefined;
   const forHere = !!s && s.spawned?.channel === channel;
   const hung = forHere && list ? hungUnder(id, list) : 0;

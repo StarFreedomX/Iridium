@@ -3,6 +3,7 @@
 // what was sent from this page till each is a message; their order; and the runs of one sender
 // under one head. The table that holds them is log.ts ChannelLog; the page only draws what it gives.
 import type { Ask } from "../../api/types.gen";
+import { agentID } from "../../who";
 import { isEvent, type Author, type Msg } from "./lib";
 
 /** A message as compared: one read again the same changes nothing. */
@@ -72,7 +73,7 @@ export function senderOf(m: Msg, mine: (a: Person) => boolean): string {
   const a = m.author;
   switch (a.kind) {
     case "agent":
-      return `a:${a.session}`;
+      return `a:${agentID(a)}`;
     case "script":
       return `s:${a.name}`;
     case "none":
@@ -128,8 +129,9 @@ export function doneBefore(msgs: readonly Msg[]): Set<number> {
   const last = new Map<string, Msg>();
   for (const m of msgs) {
     if (m.author.kind !== "agent") continue;
-    if (last.get(m.author.session)?.work) out.add(m.n);
-    last.set(m.author.session, m);
+    const k = agentID(m.author);
+    if (last.get(k)?.work) out.add(m.n);
+    last.set(k, m);
   }
   return out;
 }
@@ -162,7 +164,8 @@ export function openAsks(msgs: readonly Msg[], state: readonly { session: string
   const cards = new Set<string>();
   for (const m of msgs) {
     if (m.card) cards.add(m.card);
-    if (m.ask && m.author.kind === "agent") out.set(m.author.session, [...(out.get(m.author.session) ?? []), m.ask]);
+    // An agent of another Iridium's asks there: not answered here.
+    if (m.ask && m.author.kind === "agent" && !m.author.node) out.set(m.author.session, [...(out.get(m.author.session) ?? []), m.ask]);
   }
   for (const s of state)
     for (const a of s.asks) {

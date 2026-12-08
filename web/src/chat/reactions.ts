@@ -9,7 +9,8 @@ import { peekChat } from "../chats";
 import { events, type SatoriEvent } from "../stream";
 
 export type { ReactionSum };
-export type Reactor = { id: string; name?: string };
+/** Who put an emoji on: a Satori user, its node where it is another Iridium's (who.ts). */
+export type Reactor = { id: string; name?: string; _data?: { node?: string } };
 
 /** list with user's emoji put on (add) or taken off: each emoji once, in the order first put on;
  *  one with nobody left goes. The same array when nothing changed. */
@@ -152,7 +153,7 @@ export function hear(e: SatoriEvent) {
       if (!emoji || !e.user) return;
       for (const k of keysOf(e.message?._data)) seqs.set(`${ch} ${k}`, n);
       const was = sums.get(at(ch, n)) ?? NONE;
-      const now = reacted(was, emoji, { id: e.user.id, ...(e.user.name ? { name: e.user.name } : {}) }, e.type === "reaction-added");
+      const now = reacted(was, emoji, { id: e.user.id, ...(e.user.name ? { name: e.user.name } : {}), ...(e.user._data?.node ? { _data: { node: e.user._data.node } } : {}) }, e.type === "reaction-added");
       if (now === was) return;
       if (now.length) sums.set(at(ch, n), now);
       else sums.delete(at(ch, n));

@@ -177,13 +177,13 @@ const SATORI = /<(img|image|video|audio|file)\b([^<>]*?)\/?>(?:<\/\1>)?|<sharp\b
 const MORE = /<at\b([^<>]*?)(?:\/>|>([^<>]*)<\/at>)|<img\b([^<>]*?)\/?>(?:<\/img>)?|<a\b([^<>]*?)>([^<>]*)<\/a>|<(b|strong|i|em|s|del|code|u|ins|spl)>([^<>]*)<\/\6>|<br\s*\/?>|<quote\b[^<>]*\/>|<quote>([^<>]*)<\/quote>/g;
 const WRAP: Record<string, string> = { b: "**", strong: "**", i: "*", em: "*", s: "~~", del: "~~", code: "`" };
 
-function moreSatori(part: string, nick?: (session: string) => string | undefined): string {
+function moreSatori(part: string, nick?: (id: string) => string | undefined): string {
   return part.replace(MORE, (all, at?: string, atWords?: string, img?: string, aa?: string, ak?: string, tag?: string, inner?: string, quote?: string) => {
     if (at !== undefined) {
       const a = attrs(at);
       if (a.type === "all") return "@全体成员";
       if (a.role === "agent") return "@全体Agent";
-      const n = a.id?.startsWith("agent:") ? nick?.(a.id.slice(6)) : undefined;
+      const n = a.id ? nick?.(a.id) : undefined;
       return `@${n || a.name || unescape(atWords ?? "") || a.id || ""}`;
     }
     if (img !== undefined) {
@@ -205,9 +205,10 @@ function moreSatori(part: string, nick?: (session: string) => string | undefined
 /** A reply's Satori elements of Iridium's as the Markdown they stand for (the system prompt lets an
  *  agent write either): <img src="ir:id"/> (image, video, audio) a picture's link, <file
  *  src="ir:id" title/> a file's, <sharp id name/> a session's, <a href="ir:…"> the link; then
- *  the rest Markdown has a way for (moreSatori). Any in code stay as written. nick: an agent's
- *  nick by its session, for <at id="agent:…"/>. */
-export function fromSatori(text: string, nick?: (session: string) => string | undefined): string {
+ *  the rest Markdown has a way for (moreSatori). Any in code stay as written. nick: a member's
+ *  nick by the id an <at id/> names it by (an agent's "agent:<session>", another Iridium's
+ *  "<node>/…": who.ts), none for one not known. */
+export function fromSatori(text: string, nick?: (id: string) => string | undefined): string {
   if (!text.includes("<")) return text;
   return text
     .split(/(```[\s\S]*?(?:```|$)|`[^`\n]*`)/)

@@ -66,13 +66,14 @@ import { mayAct, useMembers } from "./gate";
 import { NotJoined } from "./key";
 import { Face as ChannelFace, MemberFace } from "./face";
 import { AgentFace } from "./members";
-import { PersonCard, PersonMenu, useNamed } from "./person";
-import { ActorLink, NickLink, Nicks, NickWords, SeqRefs, type Seqs } from "./nick";
+import { NodeAgentFace, PersonCard, PersonMenu, useNamed } from "./person";
+import { ActorLink, nickBy, NickLink, Nicks, NickWords, SeqRefs, type Seqs } from "./nick";
 import { useRecalled } from "../reactions";
 import { lendWork, unlendWork } from "./workkey";
 import { useOver } from "../../keepover";
 import { ScriptMenu, ScriptPop, useScripts, type ScriptPage } from "./script";
-import { isFar, nodeOf } from "../../node";
+import { farNode, isFar, nodeOf } from "../../node";
+import { agentID, who as whoIs } from "../../who";
 import { nodeRowsRead, useNodeRow } from "../../noderows";
 import { WithNode } from "../../nodebadge";
 
@@ -331,8 +332,9 @@ export function ChannelPage({ id, sheet = 0, bar, record }: { id: string; sheet?
   const groups = log.groups(mine);
   const hidden = useMemo(() => doneBefore(log.msgs), [log.msgs]);
   // Words between agents fold when long (folds.ts betweenAgents).
-  const nickSet = new Set(agents.map((a) => a.nick.toLowerCase()).filter(Boolean));
-  const fold = (m: Msg) => betweenAgents(m, log.msgs, nickSet);
+  // A node's channel: its agents are its members that are agents there (who.ts), no session here.
+  const nickSet = new Set([...agents.map((a) => a.nick), ...(isFar(id) ? (members?.members ?? []).filter((m) => whoIs(m).kind === "agent").map((m) => m.name ?? "") : [])].map((n) => n.toLowerCase()).filter(Boolean));
+  const fold = (m: Msg) => betweenAgents(m, log.msgs, nickSet, farNode(id));
   // Each agent's usage after its model's name, a strip of its own as small as a phone's.
   const stateAt = (session: string) => {
     const i = sessions.indexOf(session);
@@ -872,7 +874,7 @@ const blocks = new WeakMap<Msg, { sig: string; b: Block }>();
 function saidOf(m: Msg, channel: string): Said[] {
   if (!m.files.length || m.kind === "error" || isEvent(m)) return [];
   if (m.author.kind === "person") return [{ words: "", files: m.files, session: channel, person: true }];
-  const session = m.author.kind === "agent" && !m.input ? m.author.session : channel;
+  const session = m.author.kind === "agent" && !m.author.node && !m.input ? m.author.session : channel;
   return [{ words: fromSatori(msgWords(m).words), files: m.files, session, person: false }];
 }
 
@@ -884,7 +886,7 @@ function blockFor(m: Msg, agents: AgentRow[]): Block {
   const had = blocks.get(m);
   if (had?.sig === sig) return had.b;
   // Satori's elements in the words (an <at>) as Markdown writes them.
-  const words = fromSatori(msgWords(m).words, (session) => agents.find((a) => a.session === session)?.nick);
+  const words = fromSatori(msgWords(m).words, (id) => nickBy({ agents, people: NO_AGENTS }, id));
   const b: Block = { at: String(m.n), kind: "assistant", text: words, ...(m.files.length ? { files: m.files } : {}), ...(m.time ? { time: m.time } : {}) };
   blocks.set(m, { sig, b });
   return b;
@@ -930,8 +932,10 @@ const sameRow = (a: Group<Sent>, b: Group<Sent>) => a.key === b.key && a.author 
 export const GroupView = memo(function GroupView({ g, channel, agents, who, record, call, may, quote, edit, quoted, bars, fold, old, jump, wrote, born, hidden, pending, waits, withdraw }: GroupProps) {
   const a = g.author;
   const size = useChatFace();
-  // Its own row of the list alone: not drawn again as any other session changes.
-  const listed = useListRow(a?.kind === "agent" ? a.session : undefined);
+  // Its own row of the list alone: not drawn again as any other session changes. An agent of
+  // another Iridium's (a.node) has none here: its session is there.
+  const far = a?.kind === "agent" && !!a.node;
+  const listed = useListRow(a?.kind === "agent" && !far ? a.session : undefined);
   const msgs = g.lines.flatMap((l) => (l.m ? [l.m] : []));
   // The channel's events (and a line of no one's), drawn by their kind, whoever did them.
   if (g.events || a?.kind === "none") return <EventLines msgs={msgs} channel={channel} may={may} />;
@@ -948,9 +952,12 @@ export const GroupView = memo(function GroupView({ g, channel, agents, who, reco
       </Run>
     );
   if (a.kind === "script") return <ScriptGroup msgs={msgs} bare={g.bare} channel={channel} agents={agents} quote={quote} quoted={quoted} old={old} jump={jump} />;
-  const now = agents.find((x) => x.session === a.session);
+  const now = far ? undefined : agents.find((x) => x.session === a.session);
   // One no longer in the channel, or an outsider writing via ir: its harness as the list has it.
   const agent = now?.agent ?? listed?.agent;
+  // Where its words' files and its record are: its session's, here; another Iridium's, the
+  // channel's (its files by the channel, through its node; its record not here).
+  const own = far ? channel : a.session;
   return (
     <MsgRow className="flex min-w-0 items-start gap-2.5">
       {g.bare ? (
@@ -958,6 +965,8 @@ export const GroupView = memo(function GroupView({ g, channel, agents, who, reco
         <span className="shrink-0" style={{ width: size }} />
       ) : now ? (
         <AgentFace channel={channel} a={now} call={may ? call : undefined} record={record} may={may} size={size} />
+      ) : far ? (
+        <NodeAgentFace a={{ member: agentID(a), nick: a.nick, name: a.name, avatar: a.avatar, agent: a.agent }} call={may ? call : undefined} size={size} />
       ) : (
         <WithNode of={listed} size={size}>
           <span className="grid shrink-0 place-items-center rounded-full g-disc" style={{ width: size, height: size }}>
@@ -980,7 +989,10 @@ export const GroupView = memo(function GroupView({ g, channel, agents, who, reco
           const said = !!w.words.trim() || m.files.length > 0 || w.forwards.length > 0;
           const seen = !!wrote?.has(m.n);
           const session = m.src?.session ?? a.session;
-          const line = (props: { work?: Work; did?: Did; span?: { from: number; to: number } }) => <WorkLine channel={channel} n={m.n} session={session} may={may} esc={agents.length === 1} {...props} />;
+          // Another Iridium's agent: what it did as its message says it, nothing of its record
+          // opened or its turn stopped here (FarWork).
+          const line = (props: { work?: Work; did?: Did; span?: { from: number; to: number } }) =>
+            far ? <FarWork work={props.work} did={props.did} writing={!!m.writing} channel={channel} n={m.n} may={false} /> : <WorkLine channel={channel} n={m.n} session={session} may={may} esc={agents.length === 1} {...props} />;
           return (
             <RunLine
               key={m.n}
@@ -995,7 +1007,7 @@ export const GroupView = memo(function GroupView({ g, channel, agents, who, reco
               ref={(el) => void (el && born?.delete(m.n) && pushIn(m === msgs[0] ? (el.closest<HTMLElement>("[data-row]") ?? el) : el))}
             >
               {/* An ask: its card while open, a line once over, who answered it there. */}
-              {m.kind === "ask" && <AskLine session={a.session} m={m} cwd={listed?.cwd ?? ""} off={!may} />}
+              {m.kind === "ask" && <AskLine session={own} m={m} cwd={listed?.cwd ?? ""} off={!may || far} />}
               {/* What an older message says was done before it, where the one before has no line of its own for it. */}
               {/* No work of its own (said before messages carried it, or a twin where it was called): its steps from its record, by the span it says, as before. */}
               {!m.work && !hidden?.has(m.n) && (m.did || (m.src?.from !== undefined && !!m.src.to)) && line({ ...(m.did ? { did: m.did } : {}), ...(m.src?.from !== undefined && m.src.to ? { span: { from: m.src.from, to: m.src.to } } : {}) })}
@@ -1013,7 +1025,7 @@ export const GroupView = memo(function GroupView({ g, channel, agents, who, reco
                     <Copyable copy={withForwards(w.words, w.forwards)} who={now?.nick || a.nick || a.name} quote={quote && (() => quote(m))} act={m.kind === "error" || m.kind === "ask" ? undefined : { channel, seq: m.n, may }}>
                       {wrap(
                         <>
-                          <Assistant b={blockFor(m, agents)} session={m.input ? channel : a.session} draft={seen ? { live: !!m.writing } : undefined} />
+                          <Assistant b={blockFor(m, agents)} session={m.input ? channel : own} draft={seen ? { live: !!m.writing } : undefined} />
                           <Forwards fs={w.forwards} />
                         </>,
                       )}

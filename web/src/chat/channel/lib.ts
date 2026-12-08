@@ -7,14 +7,16 @@ import type { Asked, AskAnswer, ChannelMessage } from "../../api/client";
 import { type Agent, type Device, type FileRef, type Queued as QueuedInput, type Session, type Status, SystemID, type Trigger, type Ask } from "../../api/types.gen";
 import { blockOf } from "../../satori";
 import { seeMath } from "../mathload";
-import { onOf, recvOf, scriptOfUser } from "./scripts";
-import { nodeOf } from "../../node";
+import { onOf, recvOf } from "./scripts";
+import { who } from "../../who";
 
-/** Who said a message, or did what an event tells of: an agent of the channel (its session, the
- *  nick it is called by, what it ran as), a person (their tag), a script of the channel's IR (its
- *  name), or no one (an event a timer or Iridium itself made; Iridium is no member: docs/channels.md
- *  "事件"). */
-export type Author = { kind: "agent"; session: string; nick: string; name: string } | { kind: "person"; id: string; name: string; device?: Device; node?: string } | { kind: "script"; name: string } | { kind: "none" };
+/** Who said a message, or did what an event tells of (who.ts): an agent of the channel (its
+ *  session, the nick it is called by, what it ran as), a person (their tag), a script of the
+ *  channel's IR (its name), or no one (an event a timer or Iridium itself made; Iridium is no
+ *  member: docs/channels.md "事件"). node: one of another Iridium's (docs/link.md), an agent's
+ *  session there (no route here takes it), its face as that Iridium gave it (avatar, none: its
+ *  kind's logo, agent). */
+export type Author = { kind: "agent"; session: string; nick: string; name: string; node?: string; avatar?: string; agent?: Agent } | { kind: "person"; id: string; name: string; device?: Device; node?: string } | { kind: "script"; name: string } | { kind: "none" };
 
 /** A message of a channel: n, its number there. kind: as its event said it (user, progress, reply,
  *  ask, error, event: something that happened, drawn as a line by its kind, never by its author;
@@ -240,17 +242,29 @@ export function msgOf(m: ChannelMessage): Msg | undefined {
   // The math renderer fetched as math comes, before its row is drawn (mathload.ts).
   if (b.text) seeMath(b.text);
   const u = m.user;
-  const script = scriptOfUser(u?.id, m._data?.script);
+  // Who it is (who.ts), of this Iridium or of another (its _data.node): an agent of another is
+  // one as this one's are.
+  const w = u?.id ? who(u) : undefined;
+  const script = m._data?.script || (w?.kind === "script" ? w.script : undefined);
   // An event (a "note" before 0.2.118): by its kind; its author who did it, none for no one (a
   // line of Iridium's of before, "system" or "iridium").
   const kind = m._data?.kind === "note" ? "event" : m._data?.kind;
-  const author: Author = script ? { kind: "script", name: script } : u?.id.startsWith(AGENT) ? { kind: "agent", session: u.id.slice(AGENT.length), nick: m.member?.nick || u.name || "", name: u._data?.runs ?? u.name ?? "" } : !u?.id || isSystem(u.id) ? { kind: "none" } : { kind: "person", id: u.id, name: u.name ?? "", ...(m._data?.device ? { device: m._data.device } : {}), ...(nodeOf(u) ? { node: nodeOf(u) } : {}) };
+  // An agent's words carried here as a login's before 0.2.108 (_data.far) are drawn as they were.
+  const author: Author = script
+    ? { kind: "script", name: script }
+    : u && w?.kind === "agent" && !m._data?.far
+      ? { kind: "agent", session: w.session!, nick: m.member?.nick || u.name || "", name: u._data?.runs ?? (w.node ? "" : (u.name ?? "")), ...(w.node ? { node: w.node, ...(u.avatar ? { avatar: u.avatar } : {}), ...(u._data?.agent ? { agent: u._data.agent as Agent } : {}) } : {}) }
+      : !u || !w || w.kind === "system"
+        ? { kind: "none" }
+        : { kind: "person", id: u.id, name: u.name ?? "", ...(m._data?.device ? { device: m._data.device } : {}), ...(w.node ? { node: w.node } : {}) };
   // The message it answers: Satori's <quote id/> at its start.
   const q = /^<quote id="(\d+)"\s*\/>/.exec(m.content);
   const did = author.kind === "agent" ? didOf(m.content) : undefined;
   const far = author.kind === "person" && !!m._data?.far;
+  // Where it is from in its agent's record: this Iridium's agents' alone (a node's is there).
+  const local = author.kind === "agent" && !author.node;
   const work = author.kind === "agent" || far ? workIn(m.content) : undefined;
-  return { n, text: b.text ?? "", files: b.files ?? [], author, ...(q ? { quote: Number(q[1]) } : {}), ...(m.created_at ? { time: m.created_at } : {}), ...(kind ? { kind } : {}), ...(m._data?.input ? { input: m._data.input } : {}), ...(m._data?.ask ? { ask: m._data.ask as Ask } : {}), ...(m._data?.card ? { card: m._data.card } : {}), ...(m._data?.answer ? { answer: m._data.answer } : {}), ...(m._data?.asked ? { asked: m._data.asked } : {}), ...(did ? { did } : {}), ...(work ? { work } : {}), ...(m._data?.writing ? { writing: true } : {}), ...(far ? { far: true } : {}), ...(far && m._data?.for ? { askFor: m._data.for } : {}), ...(m._data?.edited ? { edited: m._data.edited } : {}), ...(m._data?.event && typeof m._data.event === "object" ? { event: m._data.event as ChEvent } : {}), ...(author.kind === "agent" && m._data?.session ? { src: { session: m._data.session, ...(m._data.block ? { block: m._data.block } : {}), ...(typeof m._data.from === "number" ? { from: m._data.from } : {}), ...(m._data.to ? { to: m._data.to } : {}) } } : {}) };
+  return { n, text: b.text ?? "", files: b.files ?? [], author, ...(q ? { quote: Number(q[1]) } : {}), ...(m.created_at ? { time: m.created_at } : {}), ...(kind ? { kind } : {}), ...(m._data?.input ? { input: m._data.input } : {}), ...(m._data?.ask ? { ask: m._data.ask as Ask } : {}), ...(m._data?.card ? { card: m._data.card } : {}), ...(m._data?.answer ? { answer: m._data.answer } : {}), ...(m._data?.asked ? { asked: m._data.asked } : {}), ...(did ? { did } : {}), ...(work ? { work } : {}), ...(m._data?.writing ? { writing: true } : {}), ...(far ? { far: true } : {}), ...(far && m._data?.for ? { askFor: m._data.for } : {}), ...(m._data?.edited ? { edited: m._data.edited } : {}), ...(m._data?.event && typeof m._data.event === "object" ? { event: m._data.event as ChEvent } : {}), ...(local && m._data?.session ? { src: { session: m._data.session, ...(m._data.block ? { block: m._data.block } : {}), ...(typeof m._data.from === "number" ? { from: m._data.from } : {}), ...(m._data.to ? { to: m._data.to } : {}) } } : {}) };
 }
 
 const NICK_RUNE = /[\p{L}\p{N}_-]/u;
@@ -467,7 +481,7 @@ export const startsAt = (text: string, name: string) =>
 export function quoteAt(m: Pick<Msg, "author">, mine: boolean, agents: Pick<AgentRow, "session" | "nick" | "call">[] = []): string | undefined {
   const a = m.author;
   if (a.kind === "agent") {
-    const row = agents.find((x) => x.session === a.session);
+    const row = a.node ? undefined : agents.find((x) => x.session === a.session);
     return (row ? callOf(row) : a.nick) || undefined;
   }
   if (a.kind === "person" && !mine) return a.name || undefined;

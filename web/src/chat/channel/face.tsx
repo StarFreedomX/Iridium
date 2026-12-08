@@ -7,6 +7,7 @@ import { useApps } from "../../data";
 import { useCarried } from "../../store";
 import { opened } from "../../stream";
 import { WithNode } from "../../nodebadge";
+import { who } from "../../who";
 import { Avatar, cn, Logo } from "../../ui";
 
 // The pictures that have come to this page: a face drawn anew (a
@@ -96,9 +97,12 @@ function Kept({ b }: { b: ImageBitmap }) {
 }
 
 /** The face of session id's agent, or with channel of channel id as a channel; round, size
- *  across; none given: the agent's logo, as large as logo, or what else stands for it. */
-export function Face({ id, agent, size, logo, className, none: instead, low, channel }: { id: string; agent: Agent; size: number; logo?: number; className?: string; none?: ReactNode; low?: boolean; channel?: boolean }) {
-  const src = useFaceSrc(id, channel);
+ *  across; none given: the agent's logo, as large as logo, or what else stands for it. src: where
+ *  its picture is, where it is known otherwise ("" none: an agent of another Iridium's, as that
+ *  one gave it). */
+export function Face({ id, agent, size, logo, className, none: instead, low, channel, src: given }: { id: string; agent: Agent; size: number; logo?: number; className?: string; none?: ReactNode; low?: boolean; channel?: boolean; src?: string }) {
+  const own = useFaceSrc(id, channel);
+  const src = given ?? own;
   const at = useAgain();
   // The picture that did not come, and at which asking: given up on till it is asked again.
   const [none, setNone] = useState<{ src: string; at: number } | null>(null);
@@ -139,29 +143,51 @@ export function Face({ id, agent, size, logo, className, none: instead, low, cha
   );
 }
 
-/** A member's own face, small (a read mark, one who is looking, the work key's): an agent's
- *  ("agent:<session>": its Face), a login's avatar ("<app>/<login>"), an app's for one that names
- *  no login; one of another Iridium with its node's badge (nodebadge.tsx). */
-export function MemberFace({ member, name, agent, size }: { member: string; name?: string; agent?: Agent; size: number }) {
+/** A member's own face, small (a read mark, one who is looking, the work key's, a member named in
+ *  words): who it is (who.ts) as its face says it; one of another Iridium with its node's badge
+ *  (nodebadge.tsx). node, avatar, agent: as its row says them (a node's channel's members). */
+export function MemberFace({ size, ...m }: MemberOf & { size: number }) {
   return (
-    <WithNode of={member} size={size}>
-      <OwnFace member={member} name={name} agent={agent} size={size} />
+    <WithNode of={{ member: m.member, node: m.node }} size={size}>
+      <MemberPic {...m} size={size} />
     </WithNode>
   );
 }
 
-function OwnFace({ member, name, agent, size }: { member: string; name?: string; agent?: Agent; size: number }) {
+type MemberOf = { member: string; name?: string; agent?: Agent; node?: string; avatar?: string };
+
+/** MemberFace with no badge: an agent's ("agent:<session>": its Face; another Iridium's, its face
+ *  as that one gave it, AgentPic), a login's avatar ("<app>/<login>"), an app's for one that names
+ *  no login. */
+export function MemberPic({ member, name, agent, node, avatar, size }: MemberOf & { size: number }) {
   const d = useApps().data;
-  if (member.startsWith("agent:") && agent)
+  const w = who({ member, node }, d?.apps);
+  if (w.kind === "agent" && w.node)
     return (
       <span className="g-disc grid shrink-0 place-items-center rounded-full" style={{ width: size, height: size }}>
-        <Face id={member.slice(6)} agent={agent} size={size} logo={Math.round(size * 0.64)} />
+        <AgentPic member={w.id} avatar={avatar} agent={agent} size={size} logo={Math.round(size * 0.64)} />
+      </span>
+    );
+  if (w.kind === "agent" && agent)
+    return (
+      <span className="g-disc grid shrink-0 place-items-center rounded-full" style={{ width: size, height: size }}>
+        <Face id={w.session!} agent={agent} size={size} logo={Math.round(size * 0.64)} />
       </span>
     );
   const i = member.indexOf("/");
   const login = d?.logins.find((l) => l.app === member.slice(0, i) && l.id === member.slice(i + 1));
   const app = d?.apps.find((a) => a.id === member.slice(0, i));
-  return <Avatar src={login ? login.avatar : app?.avatar} name={name || login?.name || app?.name || member} size={size} host={!!app?.host} />;
+  return <Avatar src={avatar ?? (login ? login.avatar : app?.avatar)} name={name || login?.name || app?.name || member} size={size} host={!!app?.host} />;
+}
+
+/** The face of an agent of another Iridium's (who.ts), member its id here: as that Iridium gave
+ *  it (avatar, the user's; else its login's here, a node's app's login), none: its kind's logo
+ *  (agent; not said, an Iridium's mark). Nothing of it is asked of this Iridium's own faces. */
+export function AgentPic({ member, avatar, agent, size, logo }: { member: string; avatar?: string; agent?: Agent; size: number; logo?: number }) {
+  const d = useApps().data;
+  const i = member.indexOf("/");
+  const src = avatar ?? d?.logins.find((l) => l.app === member.slice(0, i) && l.id === member.slice(i + 1))?.avatar ?? "";
+  return <Face id={member} agent={agent ?? ("link" as Agent)} size={size} logo={logo} src={src} />;
 }
 
 /** A channel of several agents with no face of its own (kumo's channels: the user, 2026-11-16):

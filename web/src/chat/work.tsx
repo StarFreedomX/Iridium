@@ -374,10 +374,28 @@ export function WorkLine({ channel, n, session, work, did, span, may, esc }: { c
 }
 
 /** The work a message of an agent of another Iridium carries (docs/link.md): what it is at now,
- *  as WorkLine says it; done, how many steps and how long. Its steps are in that Iridium's
- *  record, not here: nothing opens. */
-export function FarWork({ work: given, writing, channel, n, may }: { work?: Work; writing?: boolean; channel: string; n: number; may: boolean }) {
+ *  as WorkLine says it; done, how many steps and how long; or did, what an older message (or one
+ *  told whole) says was done before it, as WorkLine says that. Its steps are in that Iridium's
+ *  record, not here: nothing opens. may: its stop key (an agent's words carried before 0.2.108). */
+export function FarWork({ work: given, did, writing, channel, n, may }: { work?: Work; did?: Did; writing?: boolean; channel: string; n: number; may: boolean }) {
   useLang();
+  if (!given && did) {
+    const parts = didParts(did);
+    if (!parts.length) return null;
+    return (
+      <div className="flex h-7 min-w-0 items-center gap-2 overflow-hidden text-sm whitespace-nowrap text-ink-3 tabular-nums select-none pointer-coarse:h-9">
+        {parts.map((p, i) => (
+          <span key={i} className={cn(i === parts.length - 1 ? "min-w-0 truncate" : "shrink-0")}>
+            {p}
+          </span>
+        ))}
+      </div>
+    );
+  }
+  return <FarSteps work={given} writing={writing} channel={channel} n={n} may={may} />;
+}
+
+function FarSteps({ work: given, writing, channel, n, may }: { work?: Work; writing?: boolean; channel: string; n: number; may: boolean }) {
   // Being written with no work yet: the line is only where its stop key is.
   const work: Work = given ?? { steps: 0, running: false, from: 0 };
   const began = work.at ?? 0;
