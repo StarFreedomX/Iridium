@@ -110,7 +110,7 @@ func TestHTMLPreviewPreservesFullDocument(t *testing.T) {
 		t.Fatalf("standalone preview: %d %s", w.Code, w.Header())
 	}
 	w = httptest.NewRecorder()
-	ServeHTMLPreview(w, r, "diagram.svg", strings.NewReader(html))
+	ServeHTMLPreview(w, r, "diagram.svg", "", strings.NewReader(html))
 	if w.Code != http.StatusUnsupportedMediaType {
 		t.Fatalf("non-HTML preview: %d", w.Code)
 	}

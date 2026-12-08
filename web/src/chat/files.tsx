@@ -286,7 +286,7 @@ export function Linked({ id, label, inline }: { id: string; label: string; inlin
             <Maximize2 size={14} />
           </Preview>
         </span>
-        <HTMLPreview url={view} name={label || f.name} />
+        <HTMLPreview url={view} name={label || f.name} embed />
       </span>
     );
   }
