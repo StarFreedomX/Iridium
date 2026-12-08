@@ -25,7 +25,7 @@ import { cn, FaceChangeOver, IconKey, MENU_ITEM, MenuPortal, Tip } from "../../u
 import type { Editing } from "./editing";
 import { OnSection } from "./onedit";
 import { Face } from "./face";
-import { memoryQ, profileQ } from "./gate";
+import { cardQ, memoryQ, profileQ } from "./gate";
 import { memberError } from "./key";
 import { validNick } from "./lib";
 
@@ -68,7 +68,7 @@ export function EditBody({ editing, back, done }: { editing: Editing; back?: () 
   const pq = profileQ(channel, agent);
   const key = pq.queryKey;
   // An agent's: its card, which its face opened, there from the first frame (gate.ts prefetchEdit).
-  const q = useQuery({ ...pq, staleTime: 0, initialData: agent ? () => qc.getQueryData<Profile>(["card", `agent:${agent}`]) : undefined, initialDataUpdatedAt: agent ? () => qc.getQueryState(["card", `agent:${agent}`])?.dataUpdatedAt : undefined });
+  const q = useQuery({ ...pq, staleTime: 0, initialData: agent ? () => qc.getQueryData<Profile>(cardQ(`agent:${agent}`).queryKey) : undefined, initialDataUpdatedAt: agent ? () => qc.getQueryState(cardQ(`agent:${agent}`).queryKey)?.dataUpdatedAt : undefined });
   useAgain("cards", key);
   const p = q.data;
   const row = useList()?.find((x) => x.id === (agent ?? channel));

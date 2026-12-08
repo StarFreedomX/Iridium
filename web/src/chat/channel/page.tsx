@@ -21,7 +21,7 @@ import { openUsage, type UsageAt } from "../../route";
 import { useAhead } from "../../prefetch";
 import { recordAhead, showRecord } from "../recordopen";
 import { PULL } from "../../sheet";
-import { getCarried, onCarried, setCarried, useCarried, useConfirms, useList, useListRow, useSession } from "../../store";
+import { getCarried, setCarried, useCarried, useConfirms, useList, useListRow, useSession } from "../../store";
 import { also, carries, events, opened, type SatoriEvent } from "../../stream";
 import { errText, toast } from "../../toast";
 import { agentName, cn, lampOf, PopSurface, ServerFace, useEver, useLongPress, useMenuAt } from "../../ui";
@@ -43,11 +43,10 @@ import { Stick, toEnd } from "../stick";
 import { justMade } from "./adding";
 import { Hand } from "./hand";
 import { WorkLine } from "../work";
-import { askQueue, atWords, quoteAt, waitingSeqs, watchExtra, type AgentRow, type Did, type Msg, type Work, eventParts, eventBy, isEvent, personName, type EventWords } from "./lib";
+import { agentRow, askQueue, atWords, quoteAt, waitingSeqs, watchExtra, type AgentRow, type Did, type Msg, type Work, eventParts, eventBy, isEvent, personName, type EventWords } from "./lib";
 import { channelLog } from "./log";
 import { doneBefore, openAsks, readMarks, type Group, type Person } from "./rows";
 import { lendActs } from "./menu";
-import { onOf } from "./scripts";
 import { appsNamed, useRecvLabel } from "./recv";
 import { betweenAgents, linesOf, oldRead } from "./folds";
 import { Foldable } from "../longwords";
@@ -62,7 +61,7 @@ import { clipOf, writeClip } from "../fwdclip";
 import { PickBar } from "./pickbar";
 import { pickable, stepPick, type Ends } from "./pickrange";
 import { pressPick } from "./pickblank";
-import { mayAct, useMembers } from "./gate";
+import { mayAct, useMembers, useStates } from "./gate";
 import { FolderGone, NotJoined } from "./key";
 import { Face as ChannelFace, MemberFace } from "./face";
 import { AgentFace } from "./members";
@@ -86,14 +85,6 @@ const turning = (s?: { status: string }) => !!s && BUSY.has(s.status);
 let lastStackH = 120;
 
 const ghostOf = (row: Session): LiveSession => ({ ...row, asks: [], tasks: [], queue: [], end: 0, proc: -1 });
-
-/** The states of these sessions, as carried; drawn again as any of them changes. */
-export function useStates(ids: string[]): (LiveSession | undefined)[] {
-  const [, redraw] = useState(0);
-  const key = ids.join(" ");
-  useEffect(() => onCarried((k) => k.startsWith("session:") && ids.includes(k.slice(8)) && redraw((n) => n + 1)), [key]);
-  return ids.map((id) => getCarried<LiveSession>(`session:${id}`));
-}
 
 /** bar: the chat's top bar (chat.tsx Bar). record: opens a session's read-only TranscriptView. */
 export function ChannelPage({ id, sheet = 0, bar, record }: { id: string; sheet?: number; bar: (s: Session | undefined) => ReactNode; record: (session: string, name?: string) => void }) {
@@ -146,13 +137,15 @@ export function ChannelPage({ id, sheet = 0, bar, record }: { id: string; sheet?
   useMembers(id, sig);
   // Not of its people: read, not spoken in (docs/channels.md).
   const may = mayAct(members);
-  const agents: AgentRow[] = seedAgents.map((a, i) => {
-    const m = members?.members.find((x) => x.session === a.session);
-    const of = states[i] ?? list?.find((x) => x.id === a.session);
-    const agent = of?.agent ?? m?.agent ?? a.agent ?? "claude";
-    const node = nodeOf(m) || nodeOf(of);
-    return { session: a.session, member: `agent:${a.session}`, agent, nick: m?.shown || m?.nick || a.nick || "", call: m?.nick || (m ? `agent:${a.session}` : undefined), name: m?.name ?? agentName(agent), status: of ? lampOf(of) : (m?.status ?? "idle"), on: onOf(m?.on), ...(node ? { node } : {}) };
-  });
+  const agents: AgentRow[] = seedAgents.map((a, i) =>
+    agentRow(
+      a.session,
+      members?.members.find((x) => x.session === a.session),
+      states[i],
+      list?.find((x) => x.id === a.session),
+      a,
+    ),
+  );
   // When the channel has exactly one agent, keyboard shortcuts and /commands target it directly.
   const solo = agents.length === 1 ? agents[0] : undefined;
   const soloState = solo ? states[0] : undefined;

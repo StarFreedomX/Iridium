@@ -19,9 +19,9 @@ import { AddComputer, ComputerFolders, joinCodeAhead, clock, ofWeb, PasskeyList,
 import { MainKey, SecondKey } from "./card";
 import { ConfirmCard } from "./confirms";
 import { useLinkName, useOffers } from "./offers";
-import { SecretsPane, secretsQ } from "./credentials";
+import { SecretsPane } from "./credentials";
 import { isSeat } from "./chat/channel/setup";
-import { isComputer, manages as managesApps, NO_ME, useAgents, useApps, useMe, useSettings, useUpdate } from "./data";
+import { isComputer, manages as managesApps, NO_ME, secretsQ, useAgents, useApps, useMe, useSettings, useUpdate } from "./data";
 import { modeName } from "./modes";
 import { Pills } from "./pills";
 import { mayShell } from "./tty/open";

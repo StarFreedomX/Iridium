@@ -16,9 +16,6 @@ import { placeArg, type BrowseAt } from "./places";
 import { errText, toast } from "./toast";
 import { cn } from "./ui";
 
-/** One folder's listing; prefetched before it is shown (the popover opening, a row hovered), so the
- *  picker opens and steps at its full height instead of a spinner springing open into the list. */
-export const foldersQ = (path: string, machine?: string) => ({ queryKey: ["folders", machine ?? "", path], queryFn: () => api.folders(path, machine), retry: false, staleTime: 10_000 });
 
 /** Its children's height, glided to as it changes (a folder of more or fewer folders): the popover
  *  grows and shrinks instead of jumping (the user, 2026-11-06). */

@@ -6,6 +6,7 @@ import { useQuery } from "../api/query";
 import { LoaderCircle, LockKeyhole } from "lucide-react";
 import { useState } from "react";
 import { api } from "../api/client";
+import { secretsQ } from "../data";
 import { t } from "../i18n";
 import { errText, toast } from "../toast";
 import type { Secretish } from "./secretish";
@@ -19,7 +20,7 @@ export const glimpse = (v: string) => (v.length > 10 ? `${v.slice(0, 4)}…${v.s
  *  name, the glimpse, how to use it; never the value: routes_secrets.go hintStored). */
 export function SaveSecret({ found, session, saved, skip }: { found: Secretish; session: string; saved: (name: string) => void; skip: () => void }) {
   const qc = useQueryClient();
-  const names = useQuery({ queryKey: ["secrets"], queryFn: api.secrets, staleTime: 30_000, select: (s) => s.secrets.map((x) => x.name) }).data ?? [];
+  const names = useQuery({ ...secretsQ, select: (s) => s.secrets.map((x) => x.name) }).data ?? [];
   const [name, setName] = useState(found.name);
   const [busy, setBusy] = useState(false);
   const taken = names.includes(name);
@@ -28,7 +29,7 @@ export function SaveSecret({ found, session, saved, skip }: { found: Secretish; 
     setBusy(true);
     try {
       await api.putSecret(name, { value: found.value, session });
-      void qc.invalidateQueries({ queryKey: ["secrets"] });
+      void qc.invalidateQueries({ queryKey: secretsQ.queryKey });
       toast(t("secrets.stored", { name }));
       saved(name);
     } catch (e) {

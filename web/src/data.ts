@@ -40,6 +40,14 @@ export function useWorkspaces(): { data: Workspace[] | null | undefined } {
   return { data };
 }
 export const agentsQ = { queryKey: ["agents"], staleTime: 3_600_000, ...keptQuery("agents", orNone(api.agents)) };
+/** The credentials (GET secrets): names, notes, never values; this machine's own way in alone
+ *  (docs/api.md "身份"). The settings' 凭据 (credentials.tsx), its count and the composer's 存为凭据
+ *  (chat/savesecret.tsx) read it; asked ahead with the settings (app.tsx loadPanels). */
+export const secretsQ = { queryKey: ["secrets"], queryFn: api.secrets, staleTime: 30_000 };
+/** One folder's listing (machine: "" this one); prefetched before it is shown (the popover
+ *  opening, a row hovered), so the picker opens and steps at its full height instead of a spinner
+ *  springing open into the list. "~": the home folder (useHome). */
+export const foldersQ = (path: string, machine?: string) => ({ queryKey: ["folders", machine ?? "", path], queryFn: () => api.folders(path, machine), retry: false, staleTime: 10_000 });
 /** One's own card: 编辑资料 of one's own card. */
 export const selfQ = { queryKey: ["self"], queryFn: () => api.self(), retry: false };
 export const useAgents = () => useQuery(agentsQ);
@@ -53,7 +61,7 @@ export function useUpdate(): { data: UpdateState | null | undefined } {
   return { data: carried ?? q.data };
 }
 /** The home folder, as the folder picker resolves ~: a non-guest's (folders are theirs alone). */
-export const useHome = () => useQuery({ queryKey: ["folders", "~"], queryFn: () => api.folders("~"), staleTime: 60_000, enabled: manages(useMe().data), select: (f) => (setHome(f.path), f.path) });
+export const useHome = () => useQuery({ ...foldersQ("~"), enabled: manages(useMe().data), select: (f) => (setHome(f.path), f.path) });
 
 /** No one: while /v1/internal/me has not answered, or it refused. It manages nothing and is drawn
  *  as a blank face; this machine's own way in is the person it logged in as (Me.local), told by /me. */
