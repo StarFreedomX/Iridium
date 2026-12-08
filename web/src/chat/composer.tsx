@@ -47,6 +47,10 @@ import { clipFrom, FWD_TYPE, sendForm } from "./fwdclip";
 import { fwdLink, hasFwd } from "./fwdlink";
 import { filesOver, focusOver, keepFilesOver, keepOver, over, takeOver } from "../keepover";
 
+/** How long after an input method's composing ended its own events may still come (ms): its
+ *  commit's input and keydown come at once, a key pressed after it never so soon. */
+const IME_END = 100;
+
 /** The words' box, as MentionMarks draws them under it too. */
 const BOX = "px-0.5 py-1 text-md leading-5.25";
 export const draftKey = (id: string) => `draft:${id}`;
@@ -216,6 +220,12 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer({ s,
   const [at, setAt] = useState<number | null>(null);
   const [shut, setShut] = useState<string | null>(null);
   const [composing, setComposing] = useState(false);
+  // When an input method last ended its composing (an event's timeStamp), till that key is let
+  // go: WebKit ends it before the input that commits its letters and the keydown of the key that
+  // committed them (Enter), neither then said to be composing (imeEnd).
+  const imeEnded = useRef<number | null>(null);
+  /** Whether an event at stamp is the composing's end's own (imeEnded). */
+  const imeEnd = (stamp: number) => imeEnded.current !== null && stamp - imeEnded.current < IME_END;
   // Where the caret is in the words (not the box: a link there is its name) while the box has it:
   // an @word there lists the sessions to name.
   const [caret, setCaret] = useState<number | null>(null);
@@ -700,7 +710,13 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer({ s,
           aria-label={t("composer.placeholder")}
           onChange={(e) => {
             const el = e.target;
-            const r = edited(text, el.value, el.selectionStart, names);
+            // An input method's letters (as it composes them, as it commits them): a name they
+            // make is theirs to change letter by letter (edited ime). Taken whole, the box was
+            // given other words than it holds mid-composing, which lost the composing: a candidate
+            // or a commit over @mio left mio, the Enter after it a new line (composing stuck).
+            const ne = e.nativeEvent as InputEvent;
+            const ime = composing || ne.isComposing || /Composition/.test(ne.inputType ?? "") || imeEnd(ne.timeStamp);
+            const r = edited(text, el.value, el.selectionStart, names, ime);
             const want = boxed(r.words, names).value;
             type(r.words);
             selWas.current = r.caret;
@@ -708,7 +724,7 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer({ s,
             // A link taken whole, or letters typed inside one: the box then differs from what it
             // was given, its caret put where the words say. Never while an input method composes
             // (its letters would be split), nor once the box has moved on (a later key's caret).
-            if (want !== el.value && !composing && !(e.nativeEvent as InputEvent).isComposing) requestAnimationFrame(() => {
+            if (want !== el.value && !ime) requestAnimationFrame(() => {
               const b = box.current;
               if (b && b.value === want) b.setSelectionRange(r.caret, r.caret);
             });
@@ -726,8 +742,9 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer({ s,
           onFocus={(e) => setCaret(wordsAt(shownBox, e.currentTarget.selectionStart))}
           onBlur={() => (setCaret(null), setPicked(null))}
           onPointerDown={() => setPicked(null)}
-          onCompositionStart={() => (setComposing(true), setPicked(null))}
-          onCompositionEnd={() => setComposing(false)}
+          onCompositionStart={() => (setComposing(true), setPicked(null), (imeEnded.current = null))}
+          onCompositionEnd={(e) => (setComposing(false), (imeEnded.current = e.nativeEvent.timeStamp))}
+          onKeyUp={() => void (imeEnded.current = null)}
           onPaste={(e) => {
             // A forward copied (fwdclip.ts): one piece in the words, 聊天记录 · N 条.
             const fwd = clipFrom({ custom: e.clipboardData.getData(FWD_TYPE), html: e.clipboardData.getData("text/html") });
@@ -741,7 +758,13 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer({ s,
             attach(pasted);
           }}
           onKeyDown={(e) => {
-            const composes = composing || e.nativeEvent.isComposing || e.keyCode === 229;
+            // An input method's key: while it composes (Chrome says so, WebKit with 229), and the
+            // key that ended it (WebKit's keydown comes after the end: 229 there, Enter too in
+            // some). Its Enter never sends nor picks a row; the next one does.
+            const composes = e.nativeEvent.isComposing || e.keyCode === 229 || imeEnd(e.nativeEvent.timeStamp);
+            // A key no input method has: none composing, whatever was last heard (a composing the
+            // box's words dropped ends with no compositionend).
+            if (composing && !composes) setComposing(false);
             // Backspace in the empty box: its attachments, two presses each (bsattach.ts); after the
             // message answered, which one press puts away first.
             const b = press(picked, { key: e.key, words: text, composing: composes, repeat: e.repeat, keys: quote ? [] : atts.map((a) => a.key) });
