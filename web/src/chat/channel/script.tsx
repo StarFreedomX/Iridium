@@ -58,6 +58,9 @@ export function useScripts(channel: string): Script[] | undefined {
  *  open whole. */
 export const prefetchScripts = (qc: QueryClient, channel: string) => void qc.prefetchQuery({ queryKey: scriptsKey(channel), queryFn: () => api.scripts(channel), staleTime: 5_000 });
 
+/** A command's runs asked for ahead (its face pointed at or pressed): its card opens whole. */
+export const runsAhead = (qc: QueryClient, channel: string, name: string) => void qc.prefetchQuery({ queryKey: runsKey(channel, name), queryFn: () => api.scriptRuns(channel, name), staleTime: 5_000 });
+
 /** A command's mark in a list (a command line's): no face of its own (kumo, 2026-11-24: what it
  *  says, it says as Iridium). */
 export function ScriptFace({ size }: { size: number }) {

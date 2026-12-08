@@ -28,7 +28,7 @@ import { errText, toast } from "../toast";
 import { showTerm, termAhead, termNamed, termState, useTerms } from "../tty/open";
 import { t } from "../i18n";
 import type { Key } from "../i18n/zh";
-import { agentName, Avatar, Badge, cn, IconKey, Logo, own, PHONE, PopSurface, tilde, Tip, titleOf, useEver, useLongPress, useMedia, useMenuAt, PopoverPortal } from "../ui";
+import { agentName, Avatar, Badge, cn, IconKey, Logo, PHONE, PopSurface, tilde, Tip, titleOf, useEver, useMedia, PopoverPortal } from "../ui";
 import { useHome, useMachines } from "../data";
 import { SystemMark } from "../me";
 import { openSettings } from "../route";
@@ -44,6 +44,7 @@ import { machineNamed, MentionCard, NamedCards, Worded } from "./mention";
 import { draftWords, fromSatori, type Mention, sessionOf, type Source, withoutFiles, withoutNameLines } from "./refs";
 import { MachineFace } from "../machines";
 import { WithNode } from "../nodebadge";
+import { useFacePop } from "./facepop";
 import { useList, useListRow } from "../store";
 import type { Agent } from "../api/types.gen";
 
@@ -271,30 +272,8 @@ function Face({ who, size }: { who: You | From; size: number }) {
  *  from the same sender (docs/next/ui.md §1.5): no face nor name, their room kept. */
 type FaceMenu = (at: { x: number; y: number } | null, close: () => void) => ReactNode;
 const Sender = forwardRef<HTMLDivElement, { who: You | From; time?: number; n?: number; jump?: () => void; left?: boolean; card?: ReactNode; menu?: FaceMenu; under?: ReactNode; bare?: boolean; wide?: boolean; children: ReactNode }>(function Sender({ who, time, n, jump, left, card, menu, under, bare, wide, children }, ref) {
-  const [menuAt, setMenuAt] = useMenuAt();
-  const menuEver = useEver(menuAt !== null);
-  // The face's card, made as it is first opened (useEver).
-  const [carded, setCarded] = useState(false);
-  const cardEver = useEver(carded);
-  // Whether it was open as the press on its face began: that press, outside it, has shut it by
-  // the time the click comes, and the click is not to open it again.
-  const cardWas = useRef<boolean | null>(null);
-  const cardShut = useRef(0);
-  const faceKey = useRef<HTMLButtonElement>(null);
-  const lp = useLongPress(() => {
-    const r = faceKey.current?.getBoundingClientRect();
-    setMenuAt(r ? { x: r.left, y: r.bottom + 4 } : { x: 40, y: 80 });
-  });
-  const menuKeys = menu
-    ? {
-        ...lp,
-        onContextMenu: (e: React.MouseEvent) => {
-          if (lp.onContextMenu(e) || !own(e)) return;
-          e.preventDefault();
-          setMenuAt({ x: e.clientX, y: e.clientY });
-        },
-      }
-    : {};
+  // The face's card, pressed, and its menu, one open at a time (facepop.ts).
+  const pop = useFacePop({ menu: !!menu });
   const mine = who.kind === "you";
   const name = mine ? who.name : who.name;
   // A session's letter: its folder too, in the tip; the name is its title alone.
@@ -314,19 +293,12 @@ const Sender = forwardRef<HTMLDivElement, { who: You | From; time?: number; n?: 
         <span className="shrink-0" style={{ width: size }} />
       ) : card ? (
         <>
-          <button ref={faceKey} type="button" aria-label={tip} aria-haspopup="dialog" aria-expanded={carded} {...menuKeys} onPointerDown={(e) => ((cardWas.current = carded), menu && lp.onPointerDown(e))} onClick={() => {
-              // A finger's press outside shuts the card before this key hears of it (the card's own
-              // dismissal, at the touch): shut by this very press, it is not opened again (kumo,
-              // 2026-12-05: on a phone the second press shut it and opened it anew).
-              if (performance.now() - cardShut.current < 500) return void (cardWas.current = null);
-              setCarded(!(cardWas.current ?? carded));
-              cardWas.current = null;
-            }} className="g-press grid shrink-0 rounded-full select-none [-webkit-touch-callout:none]">
+          <button type="button" aria-label={tip} aria-haspopup="dialog" aria-expanded={pop.card !== null} {...pop.keys} className="g-press grid shrink-0 rounded-full select-none [-webkit-touch-callout:none]">
             {face}
           </button>
-          {cardEver && (
-            <Popover.Root open={carded} onOpenChange={(o) => (o || (cardShut.current = performance.now()), setCarded(o))}>
-              <PopSurface anchor={faceKey.current} still align={left ? "start" : "end"} className={CARD_POP}>
+          {pop.cardEver && (
+            <Popover.Root open={pop.card !== null} onOpenChange={pop.cardChange}>
+              <PopSurface anchor={pop.face.current} still align={left ? "start" : "end"} className={CARD_POP}>
                 {card}
               </PopSurface>
             </Popover.Root>
@@ -363,7 +335,7 @@ const Sender = forwardRef<HTMLDivElement, { who: You | From; time?: number; n?: 
         {children}
         {under}
       </div>
-      {menuEver && menu?.(menuAt, () => setMenuAt(null))}
+      {pop.menuEver && menu?.(pop.menuAt, pop.closeMenu)}
     </div>
   );
 });

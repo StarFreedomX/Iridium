@@ -21,13 +21,14 @@ import { errText, toast } from "../../toast";
 import { useManages } from "../../data";
 import { Marked, sessionTags, TagDots, useAgentColor, type Tags } from "../../colors";
 import { sameRole, saveAsRole, useRoles } from "../../roles";
-import { agentName, cn, Lamp, lampOf, own, PopSurface, sessionStatusText, useEver, useLongPress, useMenuAt, usePointAnchor, ROOM_SIDE, MenuPortal, MENU_ITEM, MENU_PICK_ROW } from "../../ui";
+import { agentName, cn, Lamp, lampOf, PopSurface, sessionStatusText, usePointAnchor, ROOM_SIDE, MenuPortal, MENU_ITEM, MENU_PICK_ROW } from "../../ui";
 import { levelName } from "../effort";
 import { MODEL_POPUP, SessionModels, useModelMenu, useMode } from "../meters";
 import { EditBody } from "./edit";
 import { badgeSize, isFar } from "../../node";
 import { NodeBadge, NodeLine, useNode } from "../../nodebadge";
 import { AgentPic, Face } from "./face";
+import { useFacePop } from "../facepop";
 import { prefetchEdit, useMembers } from "./gate";
 import { useAhead } from "../../prefetch";
 import { recordAhead, showRecord } from "../recordopen";
@@ -85,38 +86,20 @@ function useStatus(a: AgentRow): AgentRow["status"] {
  *  lamp as its state there says, its card, its menu (what is done to it done there). Its state
  *  asked again as it is pointed at: its card and its menu whole as they open. */
 export function AgentFace({ channel, a, can = canOf(a), call, record, may, size = 28 }: { channel: string; a: AgentRow; can?: Can; call?: (nick: string) => void; record?: (session: string, name?: string) => void; may: boolean; size?: number }) {
-  const face = useRef<HTMLButtonElement>(null);
-  const [menuAt, setMenuAt] = useMenuAt();
-  const [detail, setDetail] = useState(false);
   const [asked, setAsked] = useState<Ask | null>(null);
-  const detailEver = useEver(detail);
-  const menuEver = useEver(menuAt !== null);
-  const lp = useLongPress(() => {
-    const r = face.current?.getBoundingClientRect();
-    setMenuAt(r ? { x: r.left, y: r.bottom + 4 } : { x: 40, y: 80 });
-  });
   const node = useNode(a);
   const status = useStatus(a);
   const rec = nodeRec(a);
   const seen = useAhead(rec ? () => void nodeStateAhead(rec) : undefined, [rec]);
+  // Its card and its menu, one open at a time (facepop.ts).
+  const pop = useFacePop({ ahead: seen });
   const label = [a.nick, a.name, status !== "idle" && sessionStatusText({ status })].filter(Boolean).join(" · ");
   return (
     <>
       <button
-        ref={face}
         type="button"
         aria-label={label}
-        onClick={() => setDetail(!detail)}
-        {...seen}
-        {...lp}
-        onContextMenu={(e) => {
-          if (lp.onContextMenu(e) || !own(e)) return;
-          e.preventDefault();
-          setDetail(false);
-          // At the pointer itself: below it, or above when it does not fit (ROOM_SIDE). It was moved up
-          // first to fit below, then opened above it too: up the window (kumo, 2026-12-03).
-          setMenuAt({ x: e.clientX, y: e.clientY });
-        }}
+        {...pop.keys}
         style={{ width: size, height: size }}
         className="g-press grid shrink-0 place-items-center rounded-full g-disc select-none hover:g-picked [-webkit-touch-callout:none]"
       >
@@ -136,14 +119,14 @@ export function AgentFace({ channel, a, can = canOf(a), call, record, may, size 
           )}
         </span>
       </button>
-      {detailEver && (
-        <At anchor={face} open={detail} onOpenChange={setDetail} className={CARD_POP}>
-          <AgentCard channel={channel} a={a} can={can} call={call} record={record} may={may} done={() => setDetail(false)} />
+      {pop.cardEver && (
+        <At anchor={pop.face} open={pop.card !== null} onOpenChange={pop.cardChange} className={CARD_POP}>
+          <AgentCard channel={channel} a={a} can={can} call={call} record={record} may={may} done={() => pop.setCard(null)} />
         </At>
       )}
       {/* A guest's menu of an agent not of this Iridium's is its 提及 alone (MemberItems): none without it. */}
-      {menuEver && (localSession(a) !== undefined || !!rec || call) && <MemberMenu channel={channel} a={a} may={may} at={menuAt} close={() => setMenuAt(null)} call={call} record={record} ask={(kind) => setAsked({ kind, a })} />}
-      <MemberAsks channel={channel} anchor={face} asked={asked} done={() => setAsked(null)} />
+      {pop.menuEver && (localSession(a) !== undefined || !!rec || call) && <MemberMenu channel={channel} a={a} may={may} at={pop.menuAt} close={pop.closeMenu} call={call} record={record} ask={(kind) => setAsked({ kind, a })} />}
+      <MemberAsks channel={channel} anchor={pop.face} asked={asked} done={() => setAsked(null)} />
     </>
   );
 }

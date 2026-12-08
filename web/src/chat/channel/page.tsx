@@ -19,12 +19,13 @@ import { t, useLang } from "../../i18n";
 import { motion, pushIn, pushing } from "../../motion";
 import { openUsage, type UsageAt } from "../../route";
 import { useAhead } from "../../prefetch";
+import { useQueryClient } from "@tanstack/react-query";
 import { recordAhead, showRecord } from "../recordopen";
 import { PULL } from "../../sheet";
 import { getCarried, setCarried, useCarried, useConfirms, useList, useListRow, useSession } from "../../store";
 import { also, carries, events, opened, type SatoriEvent } from "../../stream";
 import { errText, toast } from "../../toast";
-import { agentName, cn, lampOf, PopSurface, ServerFace, useEver, useLongPress, useMenuAt } from "../../ui";
+import { agentName, cn, lampOf, PopSurface, ServerFace, useEver } from "../../ui";
 import { Marked } from "../../colors";
 import { useSecret } from "../../secrets";
 import { AskLine, Asks } from "../asks";
@@ -71,7 +72,8 @@ import { ActorLink, nickBy, NickLink, Nicks, NickWords, SeqRefs, type Seqs } fro
 import { useRecalled } from "../reactions";
 import { lendWork, unlendWork } from "./workkey";
 import { useOver } from "../../keepover";
-import { ScriptMenu, ScriptPop, useScripts, type ScriptPage } from "./script";
+import { runsAhead, ScriptMenu, ScriptPop, useScripts, type ScriptPage } from "./script";
+import { useFacePop } from "../facepop";
 import { farNode, isFar, nodeOf } from "../../node";
 import { agentID, CAN_ALL, CAN_NONE, canOf, localSession, recordID, who as whoIs, type Can } from "../../who";
 import { nodeRowOf, nodeRowsRead, useNodeRow } from "../../noderows";
@@ -1154,29 +1156,23 @@ function ScriptGroup({ msgs, bare, channel, agents, quote, quoted, old, jump }: 
   const name = scriptName(msgs[0]);
   const script = useScripts(channel)?.find((x) => x.name === name);
   const known = !!script;
-  const faceKey = useRef<HTMLButtonElement>(null);
-  const [card, setCard] = useState<ScriptPage | null>(null);
-  const [menuAt, setMenuAt] = useMenuAt();
-  const hold = useLongPress(setMenuAt, { suppressTouchClick: true });
+  // Its card (paged: its menu's 运行 and 编辑 open it on theirs) and its menu, one open at a time
+  // (facepop.ts; kumo, 2026-12-08: both were open at once).
+  // Its runs fetched ahead, idle and as its face is pointed at or pressed: its card whole as it opens.
+  const qc = useQueryClient();
+  const seen = useAhead(known ? () => runsAhead(qc, channel, name) : undefined, [known, channel, name]);
+  const pop = useFacePop<ScriptPage>({ open: { k: "card", name }, ahead: seen });
   return (
     <MsgRow className="flex min-w-0 items-start gap-2.5">
       {bare ? (
         <span className="shrink-0" style={{ width: size }} />
       ) : known ? (
         <>
-          <button
-            ref={faceKey}
-            type="button"
-            aria-label={name}
-            {...hold}
-            onClick={() => setCard({ k: "card", name })}
-            onContextMenu={(e) => (e.preventDefault(), setMenuAt({ x: e.clientX, y: e.clientY }))}
-            className="g-press shrink-0 cursor-pointer rounded-full"
-          >
+          <button type="button" aria-label={name} {...pop.keys} className="g-press shrink-0 cursor-pointer rounded-full select-none [-webkit-touch-callout:none]">
             <ServerFace size={size} />
           </button>
-          <ScriptPop channel={channel} anchor={faceKey} page={card} done={() => setCard(null)} still />
-          <ScriptMenu channel={channel} name={name} at={menuAt} close={() => setMenuAt(null)} open={setCard} />
+          {pop.cardEver && <ScriptPop channel={channel} anchor={pop.face} page={pop.card} done={() => pop.cardChange(false)} still />}
+          {pop.menuEver && <ScriptMenu channel={channel} name={name} at={pop.menuAt} close={pop.closeMenu} open={pop.setCard} />}
         </>
       ) : (
         <ServerFace size={size} />
