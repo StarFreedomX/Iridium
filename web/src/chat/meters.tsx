@@ -1041,16 +1041,16 @@ export function CardRunsLine({ text, more, mark, lead, className }: { text: stri
   );
 }
 
-/** The effort's chip before its level on a card (kumo, 2026-12-08): a bar a level of the
- *  model's, rising, the ones up to the level lit; the level's name beside it says which. */
+/** The effort's chip before its level on a card (kumo, 2026-12-08: as the effort slider, small,
+ *  not signal bars): the slider's track, its liquid filled up to the level, the white knob there. */
 export function EffortBars({ level, levels }: { level: string; levels?: string[] }) {
   const all = levels?.length ? levels : [level];
-  const at = Math.max(0, all.indexOf(level));
+  const f = all.length > 1 ? Math.max(0, all.indexOf(level)) / (all.length - 1) : 1;
+  const at = `calc(4.5px + (100% - 9px) * ${f})`;
   return (
-    <span aria-hidden className="flex h-[10px] shrink-0 items-end gap-[1.5px]">
-      {all.map((l, i) => (
-        <span key={l} className={cn("w-[2.5px] rounded-full", i <= at ? "bg-current" : "bg-current opacity-25")} style={{ height: `${Math.round(35 + (65 * (i + 1)) / all.length)}%` }} />
-      ))}
+    <span aria-hidden className="relative h-[9px] w-[30px] shrink-0 rounded-full bg-fill-2 shadow-[inset_0_1px_1.5px_oklch(0_0_0/0.14)]">
+      <span className="absolute inset-0 rounded-full" style={{ background: "var(--liquid)", clipPath: `inset(0 calc((100% - 9px) * ${1 - f}) 0 0 round 999px)` }} />
+      <span className="absolute top-1/2 size-[7px] -translate-1/2 rounded-full bg-white shadow-[0_0.5px_1.5px_oklch(0_0_0/0.3)]" style={{ left: at }} />
     </span>
   );
 }
