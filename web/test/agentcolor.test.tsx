@@ -1,7 +1,8 @@
 // An agent's colour (kumo, 2026-12-08): its session's colour tag (colors.tsx), a highlighter's
 // stroke over its name wherever a channel shows it (its card here), the six dots of a row's menu at
-// the foot of its face's menu for one who may set it (not a guest), set as the sidebar sets a row's
-// (pending.ts: drawn at once); a person none; a node's agent's as its node gave its state, no dots.
+// the foot of its face's menu for one of the channel's people (a guest too), set as the sidebar
+// sets a row's (pending.ts: drawn at once); a person none; a node's agent's as its node gave its
+// state, set there (PATCH sessions/<node>/<session>), drawn at once.
 import { Tooltip } from "@base-ui/react/tooltip";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, type ReactNode } from "react";
@@ -107,19 +108,27 @@ describe("an agent's colour", () => {
     expect(stroke("Mio")).toBe("blue");
   });
 
-  test("a guest's menu has no dots", async () => {
+  test("a guest's menu has the dots too", async () => {
     const box = await draw(<AgentFace channel="c1" a={mio} call={() => {}} may size={28} />, GUEST);
     await menuOf(box, "Mio");
     expect(document.body.textContent).toContain(t("channel.call"));
-    expect(dots()).toBeNull();
+    expect(dots()).not.toBeNull();
   });
 
-  test("a node's agent: its colour as its node gave its state; no dots", async () => {
+  test("a node's agent: its colour as its node gave its state; its dots set it there, drawn at once", async () => {
     setCarried("session:otae/k1", { id: "k1", agent: "claude", cwd: "/w", status: "idle", updatedAt: 1, color: "purple", asks: [], tasks: [], queue: [], end: 0, proc: 1, node: "otae" } as unknown as SessionState);
     await draw(<AgentCard channel="otae/c1" a={kaede} may done={() => {}} />);
     expect(stroke("Kaede")).toBe("purple");
     const box = await draw(<AgentFace channel="otae/c1" a={kaede} call={() => {}} record={() => {}} may size={28} />);
     await menuOf(box, "Kaede");
-    expect(dots()).toBeNull();
+    const keys = [...dots()!.querySelectorAll<HTMLElement>("[role='menuitem']")];
+    expect(keys[5]!.getAttribute("aria-label")).toBe(t("color.off", { color: t("color.purple") }));
+    await act(async () => keys[1]!.click());
+    await settle();
+    const patch = sent.find((s) => s.method === "PATCH");
+    expect(patch?.url).toContain("/v1/internal/sessions/otae%2Fk1");
+    expect(JSON.parse(patch!.body)).toEqual({ color: "orange" });
+    await draw(<AgentCard channel="otae/c1" a={kaede} may done={() => {}} />);
+    expect(stroke("Kaede")).toBe("orange");
   });
 });

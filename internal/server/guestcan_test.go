@@ -148,6 +148,17 @@ func TestGuestAgentSettings(t *testing.T) {
 	if code, _ := w.do('B', "PATCH", "/v1/internal/sessions/"+w.helperA, []byte(`{"archived":true}`), ""); code != 403 {
 		t.Errorf("archived an agent by its row: %d", code)
 	}
+	// Its colour, as its name (kumo, 2026-12-08); not with anything else. (Tests have no sessions
+	// index to keep it: past the guest's check is enough.)
+	if code, raw := w.do('B', "PATCH", "/v1/internal/sessions/"+w.helperA, []byte(`{"color":"green"}`), ""); code == 403 || code == 404 {
+		t.Errorf("an agent's colour: %d %s", code, raw)
+	}
+	if code, _ := w.do('B', "PATCH", "/v1/internal/sessions/"+w.helperA, []byte(`{"color":"blue","archived":true}`), ""); code != 403 {
+		t.Errorf("an agent's colour and its archiving: %d", code)
+	}
+	if code, _ := w.do('B', "PATCH", "/v1/internal/sessions/"+w.helperB, []byte(`{"color":"blue"}`), ""); code < 400 {
+		t.Errorf("an agent elsewhere's colour: %d", code)
+	}
 	if code, _ := w.do('P', "PUT", "/v1/internal/sessions/"+w.helperA+"/model", []byte(`{"model":"haiku"}`), ""); code < 400 {
 		t.Errorf("an app set its model: %d", code)
 	}

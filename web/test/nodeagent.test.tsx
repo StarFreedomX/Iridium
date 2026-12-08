@@ -408,14 +408,18 @@ describe("a node's agent's menu (docs/link.md \"谁\"; kumo, 2026-12-08: 远端�
   const item = (items: HTMLElement[], label: string) => items.find((i) => (i.textContent ?? "").startsWith(label))!;
   const name = (l: string) => [t("channel.call"), t("channel.compact"), t("composer.model"), t("channel.stop"), t("channel.recv"), t("profile.edit"), t("profile.roleSave"), t("channel.session"), t("channel.remove")].find((x) => l.startsWith(x));
 
-  test("its items those of one of this Iridium's, but 编辑资料 (not a guest's there)", async () => {
-    const local = (await menuOf("c1", mine)).labels.map(name);
+  test("its items those of one of this Iridium's, but 编辑资料 (not a guest's there); the colour's six dots at the foot of both", async () => {
+    const tagged = (labels: string[]) => labels.filter((l) => !name(l)).length;
+    const mineMenu = (await menuOf("c1", mine)).labels;
     for (const r of roots.splice(0)) await act(async () => r.unmount());
     document.body.innerHTML = "";
-    const far = (await menuOf("otae/c1", kaede)).labels.map(name);
+    const farMenu = (await menuOf("otae/c1", kaede)).labels;
+    const local = mineMenu.map(name).filter(Boolean);
+    const far = farMenu.map(name).filter(Boolean);
     // No 上下文 in either (its card's key: menu.ts memberMenu).
     expect(local).toEqual([t("channel.call"), t("channel.compact"), t("composer.model"), t("channel.stop"), t("channel.recv"), t("profile.edit"), t("profile.roleSave"), t("channel.remove")]);
     expect(far).toEqual(local.filter((x) => x !== t("profile.edit")));
+    expect([tagged(mineMenu), tagged(farMenu)]).toEqual([6, 6]);
   });
 
   test("each done there, by otae/k1, otae/agent:k1, otae/c1; nothing asked by k1 as this one's", async () => {
