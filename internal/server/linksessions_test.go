@@ -3,13 +3,16 @@ package server
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"errors"
 	"image"
 	"image/png"
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -201,6 +204,56 @@ func TestFarMember(t *testing.T) {
 	}
 	if a.s.st.Kept("driven:"+far) != "" {
 		t.Fatal("A still runs it for B")
+	}
+}
+
+// A file said to an agent A runs for B is put into its uploads at A (Sessions.Upload) as it is
+// given: it names A's path, whose bytes are the file's; B's path never reaches it (docs/link.md
+// "会话接口").
+func TestFarMemberFiles(t *testing.T) {
+	t.Parallel()
+	b, a := start(t), start(t)
+	rm := pairLink(t, a, b)
+	ch := b.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: b.work, Text: "first"})
+	b.waitReply("web", ch, "ok: first")
+	var ms api.ChannelMembers
+	b.want(200, "web", "POST", "/v1/internal/channels/"+ch+"/members", api.NewMember{Node: rm.App, Agent: "claude", Nick: "helper"}, &ms)
+	i := slices.IndexFunc(ms.Members, func(m api.ChannelMember) bool { return m.Node == rm.App })
+	if i < 0 {
+		t.Fatalf("members: %+v", ms.Members)
+	}
+	far, nick := ms.Members[i].Session, ms.Members[i].Shown
+	data := []byte("%PDF-1.4\n% a file of B's\n")
+	var u api.Upload
+	b.want(200, "web", "POST", "/v1/internal/sessions/"+ch+"/uploads", api.NewUpload{Name: "X.pdf", Size: int64(len(data))}, &u)
+	put, err := b.s.files.Put(u.ID, 0, bytes.NewReader(data), int64(len(data)))
+	if err != nil || put.Received != int64(len(data)) {
+		t.Fatalf("put: %+v %v", put, err)
+	}
+	sum := sha256.Sum256(data)
+	b.want(200, "web", "POST", "/v1/internal/uploads/"+u.ID+"/complete", api.CompleteUpload{Sha256: hex.EncodeToString(sum[:])}, &u)
+	if u.File == nil || !strings.HasPrefix(u.File.Path, b.work) {
+		t.Fatalf("B's upload: %+v", u)
+	}
+	b.send("web", ch, api.Send{Text: "@" + nick + " read it", Attachments: []string{u.File.Ref}})
+	var given string
+	for deadline := time.Now().Add(10 * time.Second); given == "" && time.Now().Before(deadline); time.Sleep(30 * time.Millisecond) {
+		p, _ := a.s.ss.Messages(far, 0, 0)
+		for _, bl := range p.Blocks {
+			if bl.Kind == api.BlockKindUser && strings.Contains(bl.Text, "read it") {
+				given = bl.Text
+			}
+		}
+	}
+	m := regexp.MustCompile("\\[附件\\] `([^`]+)`").FindStringSubmatch(given)
+	if m == nil || strings.Contains(given, u.File.Path) || strings.Contains(given, b.work) {
+		t.Fatalf("given at A:\n%s", given)
+	}
+	if got, err := os.ReadFile(m[1]); err != nil || !bytes.Equal(got, data) {
+		t.Fatalf("A's file %s: %q %v", m[1], got, err)
+	}
+	if st, err := a.s.ss.State(far); err != nil || !strings.HasPrefix(m[1], filepath.Join(st.Cwd, ".iridium", "uploads")) {
+		t.Fatalf("not in its uploads at A: %s (%+v %v)", m[1], st, err)
 	}
 }
 

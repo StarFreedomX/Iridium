@@ -31,6 +31,10 @@ type Sessions interface {
 	// File is a file its record names (ref, as the page has it): what it is, and its bytes
 	// (at most MaxFile).
 	File(ctx context.Context, id, ref string) (api.FileRef, []byte, error)
+	// Upload puts a file, name and its bytes (at most MaxFile), into its uploads where it runs,
+	// as its page's upload does (files.Service.UploadDir): what it is there, its path there. A
+	// file of a channel's given to an agent another Iridium runs (docs/link.md "会话接口").
+	Upload(ctx context.Context, id, name string, data []byte) (api.FileRef, error)
 	// Quota is the account its agent runs under where it runs: its windows or balance as last
 	// read (refresh: read now first, at most 20 s); nil, none read.
 	Quota(ctx context.Context, id string, refresh bool) (*api.AgentQuota, error)

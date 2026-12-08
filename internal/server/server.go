@@ -749,6 +749,8 @@ func (s *Server) command(ctx context.Context, c caller, from, ch, to string, req
 	if err != nil {
 		return api.SendReply{}, fileErr{err}
 	}
+	// One another Iridium runs: its files put there, named by their paths there.
+	s.relay.FarFiles(ctx, to, s.files.Refs(ch, req.Attachments), &text)
 	if req.ID == "" {
 		req.ID = session.NewInputID()
 	}

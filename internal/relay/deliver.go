@@ -6,10 +6,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/kumoSleeping/iridium/internal/agent"
 	"github.com/kumoSleeping/iridium/internal/api"
@@ -21,6 +23,7 @@ import (
 	"github.com/kumoSleeping/iridium/internal/route"
 	"github.com/kumoSleeping/iridium/internal/satori"
 	"github.com/kumoSleeping/iridium/internal/session"
+	"github.com/kumoSleeping/iridium/internal/sessions"
 	"github.com/kumoSleeping/iridium/internal/store"
 )
 
@@ -202,10 +205,11 @@ func (r *Relay) Deliver(ctx context.Context, d Delivery) (bool, error) {
 	t := r.tableOfCh(ch)
 	call := assemble.Msg{Seq: seq}
 	person := true
+	var callFiles []api.FileRef
 	if m, ok := r.log.Get(ch, seq); ok {
 		call.Author, call.From, person = WhoOf(m, by), m.Author, isPerson(m.Author)
 		if d.React == nil {
-			call.Quote = m.D.Quote
+			call.Quote, callFiles = m.D.Quote, m.D.Files
 		}
 	}
 	said := satori.ForwardWords(d.Said)
@@ -239,6 +243,11 @@ func (r *Relay) Deliver(ctx context.Context, d Delivery) (bool, error) {
 	if err != nil {
 		return false, err
 	}
+	bodies := make([]*string, len(cw.Msgs))
+	for i := range cw.Msgs {
+		bodies[i] = &cw.Msgs[i].Body
+	}
+	r.FarFiles(ctx, to, slices.Concat(callFiles, runFiles), bodies...)
 	// At work for another channel: it joins that turn, whose words stay there (route.Of); the
 	// line before this channel's words says so, and how to answer here.
 	work := workAt{Channel: ch, New: true}
@@ -314,6 +323,86 @@ func (r *Relay) Deliver(ctx context.Context, d Delivery) (bool, error) {
 	}
 	r.Chain.pass(ch, to, d.Link)
 	return queued, nil
+}
+
+// FarFiles makes the files of fs named in texts by their paths here (the lines of files given
+// whole) those of the agent of session to, where another Iridium runs it (docs/link.md
+// "会话接口"/"附件"): each put into its uploads there (Sessions.Upload, as a file uploaded on its
+// page there), its line naming its path there. One that does not go there is named with why: a
+// path here never goes to an agent there. Nothing for a session of this one's.
+func (r *Relay) FarFiles(ctx context.Context, to string, fs []api.FileRef, texts ...*string) {
+	if _, far := r.host.Far(to); !far {
+		return
+	}
+	done := map[string]bool{}
+	for _, f := range fs {
+		if f.Path == "" || done[f.Path] {
+			continue
+		}
+		done[f.Path] = true
+		line := assemble.Attachment(f.Path)
+		if !slices.ContainsFunc(texts, func(t *string) bool { return strings.Contains(*t, line) }) {
+			continue
+		}
+		name := files.CleanName(cmp.Or(f.Name, filepath.Base(f.Path)))
+		there, err := r.putFar(ctx, to, name, f.Path)
+		as := assemble.Attachment(there)
+		if err != nil {
+			r.logf("relay: %s: file %s not put there: %v", to, name, err)
+			as = assemble.AttachmentNot(name, farWhy(err))
+		}
+		for _, t := range texts {
+			*t = strings.ReplaceAll(*t, line, as)
+		}
+	}
+}
+
+// errFarTooLarge: a file past what one call carries (sessions.MaxFile).
+var errFarTooLarge = fmt.Errorf("larger than %d MB", sessions.MaxFile>>20)
+
+// putFar puts file p here, as name, into the uploads of session to where it runs: its path there.
+func (r *Relay) putFar(ctx context.Context, to, name, p string) (string, error) {
+	st, err := os.Stat(p)
+	if err != nil {
+		return "", err
+	}
+	if !st.Mode().IsRegular() {
+		return "", files.ErrNotFile
+	}
+	if st.Size() > sessions.MaxFile {
+		return "", errFarTooLarge
+	}
+	b, err := os.ReadFile(p)
+	if err != nil {
+		return "", err
+	}
+	// Its own time: 32 MB over the link takes a while, past a call's.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Minute)
+	defer cancel()
+	f, err := r.ss.Upload(ctx, to, name, b)
+	if err != nil {
+		return "", err
+	}
+	if f.Path == "" {
+		return "", errors.New("no path there")
+	}
+	return f.Path, nil
+}
+
+// farWhy is why a file did not go to an agent another Iridium runs, as it is told: never an
+// error's words here, which may name the path here.
+func farWhy(err error) string {
+	switch {
+	case errors.Is(err, errFarTooLarge), errors.Is(err, files.ErrTooLarge):
+		return fmt.Sprintf("大于 %d MB", sessions.MaxFile>>20)
+	case errors.Is(err, sessions.ErrOlder):
+		return "本机 Iridium 版本过旧"
+	case errors.Is(err, sessions.ErrOffline):
+		return "本机 Iridium 未连接"
+	case errors.Is(err, os.ErrNotExist), errors.Is(err, files.ErrNotFile):
+		return "文件已不在"
+	}
+	return "上传失败"
 }
 
 // fileLine is a line that names a file by its path ("[附件] `path`", an agent's "[文件] `path`").

@@ -1,18 +1,23 @@
 package relay
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/channel"
 	"github.com/kumoSleeping/iridium/internal/ctx/assemble"
 	"github.com/kumoSleeping/iridium/internal/route"
 	"github.com/kumoSleeping/iridium/internal/satori"
 	"github.com/kumoSleeping/iridium/internal/session"
+	"github.com/kumoSleeping/iridium/internal/sessions"
 )
 
 // What the relay is given by docs/inputs.md: the channel's words and Iridium's, each only what
@@ -422,5 +427,51 @@ func TestWorkChannelLines(t *testing.T) {
 	}
 	if got := g.call("c2", "a", "seven"); strings.Contains(got, "compacted") {
 		t.Errorf("told twice:\n%s", got)
+	}
+}
+
+// A file given whole to an agent another Iridium runs is put where it runs (Sessions.Upload) and
+// named by its path there; one that does not go is named with why, never by its path here.
+func TestFarFiles(t *testing.T) {
+	g := newRig(t)
+	g.channel("c1", 0, "a")
+	g.h.far = map[string]bool{"a": true}
+	here, there := t.TempDir(), t.TempDir()
+	p := filepath.Join(here, "X.pdf")
+	data := []byte("%PDF-1.4 not really")
+	if err := os.WriteFile(p, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	g.ss.upload = func(id, name string, b []byte) (api.FileRef, error) {
+		at := filepath.Join(there, id+"-"+name)
+		return api.FileRef{Name: name, Path: at}, os.WriteFile(at, b, 0o600)
+	}
+	send := func(words string) string {
+		t.Helper()
+		n := len(g.ss.given("a"))
+		post := person("c1", "@a "+words)
+		post.Given += "\n\n" + assemble.Attachment(p)
+		post.Files = []api.FileRef{{Name: "X.pdf", Path: p}}
+		if _, err := g.r.Post(context.Background(), post); err != nil {
+			t.Fatal(err)
+		}
+		g.wait("given", func() bool { return len(g.ss.given("a")) > n })
+		return g.last("a")
+	}
+	got := send("read this")
+	at := filepath.Join(there, "a-X.pdf")
+	if b, err := os.ReadFile(at); err != nil || !bytes.Equal(b, data) {
+		t.Fatalf("there: %q %v", b, err)
+	}
+	if !strings.Contains(got, assemble.Attachment(at)) || strings.Contains(got, here) {
+		t.Errorf("given:\n%s", got)
+	}
+	// That Iridium too old to take it: its name, and why.
+	g.ss.upload = func(string, string, []byte) (api.FileRef, error) {
+		return api.FileRef{}, fmt.Errorf("%w (no Upload)", sessions.ErrOlder)
+	}
+	got = send("and again")
+	if !strings.Contains(got, assemble.AttachmentNot("X.pdf", "本机 Iridium 版本过旧")) || strings.Contains(got, here) {
+		t.Errorf("given, none put there:\n%s", got)
 	}
 }

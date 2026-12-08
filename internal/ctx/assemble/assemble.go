@@ -242,6 +242,13 @@ func Framed(text string) bool {
 // runs, in inline code.
 func Attachment(path string) string { return prompts.Must("attachment", path) }
 
+// AttachmentNot is the line for a file that came with a message and is not where the agent runs:
+// its name, and why it did not go there (a file of a channel of another Iridium's, too large, an
+// Iridium too old to take it).
+func AttachmentNot(name, why string) string {
+	return prompts.Must("attachment-not", struct{ Name, Why string }{name, why})
+}
+
 // Denied is what the agent's call is answered with after a no to an ask: the words that came with
 // it, or Iridium's for none.
 func Denied(message string) Injection {
