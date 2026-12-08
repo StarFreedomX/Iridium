@@ -1,11 +1,10 @@
 // The empty channel's hand of cards (kumo, 2026-12-07; docs/前端设计规范.md "空频道"): with no
 // agent in it and nothing said, one line over a hand of this Iridium's roles (roles.tsx), fanned
 // out (fanOf), on a strip that scrolls sideways where it does not fit (a phone's, a narrow pane's;
-// a phone's sways slowly at rest). A card pressed is picked: raised a little where it lies, drawn
-// in its full colour, ticked; several may be. A card never leaves its place (kumo, 2026-12-08:
-// no hop): a picked one is lifted off the deck where it lies, over the rest, whole (the one
-// picked last over the others picked), in one ease; on a strip, the one pressed scrolled toward
-// the middle. The
+// a phone's sways slowly at rest). A card pressed is picked: pulled straight up out of the hand
+// along its own tilt, in its place and its order (nothing ever stacked anew: kumo, 2026-12-08),
+// its top whole above its neighbours, drawn in its full colour, ticked; several may be; let go, it
+// slides back down the same way. On a strip, the one pressed is scrolled toward the middle. The
 // composer's send takes them (takePicks): with words, one message.create that brings them in first
 // (docs/satori.md "_data.members"); with none, each invited as the + panel does (inviteOnly). The
 // last card is the + panel's (its top, pressAdd) and the roles' page (its foot: the card last
@@ -19,7 +18,7 @@
 // others'. Pressed with a pointer, the composer keeps the keys: Enter sends the cards picked.
 import { useQuery } from "../../api/query";
 import { Check, Pencil, Plus } from "lucide-react";
-import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties } from "react";
+import { useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties } from "react";
 import { api } from "../../api/client";
 import type { Agent, AgentChoices, ChannelMembers, Model, NewMember, Role, Session } from "../../api/types.gen";
 import { queryClient } from "../../api/client";
@@ -210,37 +209,6 @@ export function Hand({ channel, show: blank, bottom }: { channel: string; show: 
   // picked, the one picked last, whatever is pointed at (kumo, 2026-12-07).
   const [pointed, setNear] = useState<Card | null>(null);
   const near = picked.length ? picked[picked.length - 1]! : pointed;
-  // The cards over the rest, each by how high (the later picked, the higher): a picked one, and
-  // one let go till it has tucked back in. Let go, it comes down over the rest, then tucks in
-  // (kumo, 2026-12-08: never covered at rest, and the hand always back as it was): a short dip,
-  // under its neighbours at the dip's foot, then up into its place.
-  const [over, setOver] = useState<ReadonlyMap<string, number>>(new Map());
-  const [tucking, setTucking] = useState<ReadonlySet<string>>(new Set());
-  const overs = useRef(0);
-  const timers = useRef(new Map<string, number[]>());
-  const pickedNow = useRef(picked);
-  pickedNow.current = picked;
-  useEffect(() => () => timers.current.forEach((ts) => ts.forEach(clearTimeout)), []);
-  const pressed = (key: string) => {
-    timers.current.get(key)?.forEach(clearTimeout);
-    timers.current.delete(key);
-    setTucking((t) => (t.has(key) ? new Set([...t].filter((k) => k !== key)) : t));
-    if (!picked.some((x) => x.key === key)) {
-      setOver((o) => new Map(o).set(key, ++overs.current));
-      return;
-    }
-    // Let go: down (LAND), the dip (TUCK), under the rest at its foot and back up into its place.
-    const still = () => !pickedNow.current.some((x) => x.key === key);
-    timers.current.set(key, [
-      window.setTimeout(() => still() && setTucking((t) => new Set(t).add(key)), LAND),
-      window.setTimeout(() => {
-        timers.current.delete(key);
-        if (!still()) return;
-        setTucking((t) => new Set([...t].filter((k) => k !== key)));
-        setOver((o) => new Map([...o].filter(([k]) => k !== key)));
-      }, LAND + TUCK),
-    ]);
-  };
   // The fan's room: the pane's width, read as it changes (the cards closer as it narrows).
   const box = useRef<HTMLDivElement>(null);
   const [w, setW] = useState(0);
@@ -269,19 +237,16 @@ export function Hand({ channel, show: blank, bottom }: { channel: string; show: 
   // under them.
   const low = Math.max(0, ...Array.from({ length: n + 1 }, (_, i) => fan.slot(i)).map((p) => p.y + (cw / 2) * Math.sin((Math.abs(p.r) * Math.PI) / 180)));
   const foot = (phone ? 12 : 20) + low;
-  // Each in its place, always; one over the rest (over: a picked one, the one picked last on top,
-  // and one let go since) as high as it went there, the rest in their order.
+  // Each in its place and its order, always (a picked one pulled up out of it: CardKey).
   const at = (i: number): CSSProperties => {
     const p = fan.slot(i);
-    const k = cards[i]?.key;
-    const up = k === undefined ? undefined : (over.get(k) ?? (picked.some((x) => x.key === k) ? 0 : undefined));
-    return { position: "absolute", left: 0, bottom: foot, zIndex: up === undefined ? i + 1 : n + 2 + up, "--x": `${p.x}px`, "--r": `${p.r}deg`, "--y": `${p.y}px` } as CSSProperties;
+    return { position: "absolute", left: 0, bottom: foot, zIndex: i + 1, "--x": `${p.x}px`, "--r": `${p.r}deg`, "--y": `${p.y}px` } as CSSProperties;
   };
   return (
     <div
       ref={box}
       onTransitionEnd={(e) => e.target === e.currentTarget && !show && setThere(false)}
-      className={cn("pointer-events-none absolute inset-x-0 top-0 z-1 flex flex-col items-center justify-center transition-opacity duration-(--dur-3) ease-(--ease-out)", phone ? "pt-[16vh]" : "pb-[2vh]", !show && "opacity-0")}
+      className={cn("pointer-events-none absolute inset-x-0 top-0 z-1 flex flex-col items-center justify-center transition-opacity duration-(--dur-3) ease-(--ease-out)", phone ? "pt-[30vh]" : "pt-[10vh]", !show && "opacity-0")}
       style={{ bottom }}
     >
       {/* Only the I and the r in the page's ink (kumo, 2026-12-07: in every language as written). */}
@@ -293,12 +258,12 @@ export function Hand({ channel, show: blank, bottom }: { channel: string; show: 
       <div
         ref={strip}
         className="no-bar pointer-events-auto w-full overflow-x-auto overflow-y-hidden overscroll-x-contain"
-        style={{ height: ch + foot + (phone ? 40 : 60) }}
+        style={{ height: ch + foot + pull(phone) + 20 }}
         onWheel={(e) => fan.track > w && Math.abs(e.deltaY) > Math.abs(e.deltaX) && e.currentTarget.scrollBy({ left: e.deltaY })}
       >
         <div className={cn("relative h-full", phone && "g-drift")} style={{ width: fan.track, "--drift-amp": "6px" } as CSSProperties}>
           {cards.map((c, i) => (
-            <CardKey key={c.key} c={c} hue={hues.get(c.key) ?? 250} on={picked.some((x) => x.key === c.key)} tuck={tucking.has(c.key)} style={at(i)} phone={phone} near={() => setNear(c)} press={(as, pointer) => show && (setNear(c), pressed(c.key), toggle(channel, as), toward(i), pointer && keysToComposer(channel))} />
+            <CardKey key={c.key} c={c} hue={hues.get(c.key) ?? 250} on={picked.some((x) => x.key === c.key)} style={at(i)} phone={phone} near={() => setNear(c)} press={(as, pointer) => show && (setNear(c), toggle(channel, as), toward(i), pointer && keysToComposer(channel))} />
           ))}
           <MoreCard style={at(n)} phone={phone} channel={channel} near={near && cards.some((c) => c.key === near.key) ? near : null} hue={near ? (hues.get(near.key) ?? 250) : 250} />
         </div>
@@ -316,20 +281,20 @@ function keysToComposer(ch: string) {
 
 /** A card's place along the fan, its turn, its drop, raised (and a picked one a little larger) as
  *  it is pointed at or picked, in one ease. */
-const FANNED = "[transform:translateX(var(--x,0px))_rotate(var(--r,0deg))_translateY(calc(var(--y,0px)-var(--lift,0px)))_scale(var(--k,1))]";
-/** A card let go: how long it takes to come down (motion.css --dur-3, MOVE's), and its tuck's dip. */
-const LAND = 220;
-const TUCK = 100;
+const FANNED = "[transform:translateX(var(--x,0px))_rotate(var(--r,0deg))_translateY(calc(var(--y,0px)-var(--lift,0px)))]";
+/** How far a picked card is pulled up out of the hand, along its tilt: a third of a card, a little
+ *  less on a phone. */
+const pull = (phone: boolean) => (phone ? 46 : 68);
 
-/** Its moves in one ease; its stacking at once. */
-const MOVE = "[transition-property:transform,box-shadow,color,z-index] [transition-duration:var(--dur-3),var(--dur-3),var(--dur-3),0s] ease-(--ease-out)";
+/** Its moves in one ease. */
+const MOVE = "transition-[transform,box-shadow,color] duration-(--dur-3) ease-(--ease-out)";
 
 
 /** A role's card (or a kind's): face, name, what runs it, its persona's first line, on the paper
  *  under a band of its colour. Picked: the band deepens (its colour whole, gone over to it as an
  *  animation, no gradient once there), raised a little, ticked; the rest as it was (kumo,
  *  2026-12-07). */
-function CardKey({ c, hue, on, tuck, style, phone, near, press }: { c: Card; hue: number; on: boolean; tuck: boolean; style: CSSProperties; phone: boolean; near: () => void; press: (as: Card, pointer: boolean) => void }) {
+function CardKey({ c, hue, on, style, phone, near, press }: { c: Card; hue: number; on: boolean; style: CSSProperties; phone: boolean; near: () => void; press: (as: Card, pointer: boolean) => void }) {
   const models = useQuery(choicesQ(c.agent, HERE)).data;
   // What runs it, a line each: the agent, its model, its effort; no "·" between (kumo,
   // 2026-12-07). A model not known (pi's "unknown/unknown"): none said.
@@ -353,20 +318,15 @@ function CardKey({ c, hue, on, tuck, style, phone, near, press }: { c: Card; hue
       // and gives them to the composer if they were nowhere; a key's (Space, Enter) picks.
       onMouseDown={(e) => fine() && e.preventDefault()}
       onClick={(e) => press(effort ? { ...c, body: { ...c.body, effort } } : c, e.detail > 0)}
-      style={tuck ? { ...style, transitionDuration: `${TUCK}ms,${TUCK}ms,${TUCK}ms,0s` } : style}
+      style={on ? { ...style, "--lift": `${pull(phone)}px` } as CSSProperties : style}
       className={cn(
         "relative flex shrink-0 flex-col overflow-hidden rounded-[16px] bg-paper p-3.5 text-left text-ink outline-none select-none focus-visible:ring-2 focus-visible:ring-ink/30",
         phone ? "h-42 w-30" : "h-52 w-38",
         FANNED,
-        // Picked: lifted off the deck where it lies, larger a little, its shadow deeper, over the
-        // rest from the start (Hand's over); let go, down again over them, then tucked in: a dip,
-        // smaller, its shadow faint, under them at its foot, and up into its place (kumo, 2026-12-08).
+        // Picked: pulled straight up out of the hand along its tilt (pull), in its place and its
+        // order, its shadow a little deeper; let go, back down the same way (kumo, 2026-12-08).
         MOVE,
-        on
-          ? "shadow-[0_14px_30px_rgba(0,0,0,0.24),0_0_0_0.5px_var(--edge)] [--lift:18px] [--k:1.03]"
-          : tuck
-            ? "shadow-[0_1px_3px_rgba(0,0,0,0.06),0_0_0_0.5px_var(--edge)] [--lift:-4px] [--k:0.98]"
-            : "shadow-[0_3px_10px_rgba(0,0,0,0.12),0_0_0_0.5px_var(--edge)] [--lift:0px] hover:[--lift:8px]",
+        on ? "shadow-[0_8px_20px_rgba(0,0,0,0.18),0_0_0_0.5px_var(--edge)]" : "shadow-[0_3px_10px_rgba(0,0,0,0.12),0_0_0_0.5px_var(--edge)] [--lift:0px] hover:[--lift:8px]",
       )}
     >
       {/* The band ends above the name: the face may cross its edge, the words never (kumo, 2026-12-08). */}
