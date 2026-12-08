@@ -1,18 +1,19 @@
-// 设置 (kumo, 2026-12-07: the settings and 管理 one window, one column as a phone's settings are;
-// no list at the side, no page pushed): one window over the page, drawn as the usage is
-// (usage.tsx), the same on a phone and a computer, its column centred, at most 600px wide. At its
-// top one's face, name and class, a card with 你 under it (devices, passkeys, authenticator,
-// GitHub); then groups under small headings: 外观 and 这个浏览器, changed right in their lines; for
-// one who manages, Iridium (the update, 公网访问, 请求 while one waits, 电脑, 凭据) and 连接 (Link,
-// 应用, 成员); 退出登录 at the foot. No agent's settings, no roles, no quota here (kumo,
-// 2026-12-08: nothing of an agent to set for now; the roles a page of their own). A line with a
-// count unfolds what it holds under it, what a list holds under its own row (FLAT: all drawn
-// open). A guest's: the card, 外观, 这个浏览器, 退出登录. Changed is saved at once.
+// 设置 (kumo, 2026-12-07: the settings and 管理 one window; 2026-12-08: Apple's Settings' order and
+// levels, our own parts): one window over the page, drawn as the usage is (usage.tsx). A list of
+// lines (our sidebar's rows, line icons in ink): oneself (face, name, class) first; 外观, 缓存,
+// 安装为应用; for one who manages, Iridium, 请求 while one waits, 电脑, 凭据; then 成员, Bot,
+// Link. A line opens its page, titled, its back key at the left of its head; what a page lists
+// opens a page of its own (成员 › a login, Bot › an app, Link › another Iridium, 电脑 › one), its
+// forms too. Wide (macOS): the list a sidebar at the left, the page at the right; narrow (iOS):
+// the list alone, a page pushed over it. A guest's: oneself, 外观, 缓存, 安装为应用. No agent's
+// settings, no roles, no quota (kumo, 2026-12-08). Changed is saved at once.
 import { Dialog } from "@base-ui/react/dialog";
 import { useQueryClient } from "@tanstack/react-query";
-import { ChevronRight, FolderOpen, Hash, Link2, PencilLine, Plus, RefreshCw, Server, Trash2, Share2, Ellipsis } from "lucide-react";
+import { Bot, ChevronLeft, ChevronRight, Ellipsis, FolderOpen, HardDrive, Hash, Inbox, KeyRound, Link2, Monitor, MonitorDown, Network, Palette, PencilLine, Plus, RefreshCw, Server, Share2, SquarePlus, Trash2, Users, type LucideIcon } from "lucide-react";
 import { FOLD_STEP, foldMore } from "./tree";
-import { useEffect, useLayoutEffect, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useLayoutEffect, useState, type ReactNode } from "react";
+import { useWindowBack } from "./file-window";
+import { install, useInstall } from "./install";
 import { api } from "./api/client";
 import type { Agent, App, Computer, Joined, Login, Need, PendingInvite, ServerLink, Session } from "./api/types.gen";
 import { AddComputer, joinCodeAhead, clock, ofWeb, OpenFolder, PasskeyList, passkeysQ, Rename, usePasskeys, revoke, setOwner, systems, useFacePick, useGrant } from "./apps";
@@ -21,12 +22,12 @@ import { ConfirmCard } from "./confirms";
 import { useLinkName, useOffers } from "./offers";
 import { SecretsPane, secretsQ } from "./credentials";
 import { isSeat } from "./chat/channel/setup";
-import { isComputer, manages as managesApps, NO_ME, useApps, useMe } from "./data";
+import { isComputer, manages as managesApps, NO_ME, useApps, useMe, useUpdate } from "./data";
 import { mayShell } from "./tty/open";
 import { TermRows } from "./tty/rows";
 import { AuthenticatorFold, AuthenticatorState, DevicesCount, DevicesFold, devicesQ } from "./devices";
 import { AddItemRow, Disc, ItemRow } from "./itemrow";
-import { InstallItem, SignOut, UpdateItem } from "./system";
+import { SignOut, UpdateItem } from "./system";
 import { GitHubFold, GitHubWho, githubQ } from "./github";
 import { t, useLang } from "./i18n";
 import { PublicLine, usePublic } from "./publicaccess";
@@ -53,68 +54,57 @@ import { setFun, useFun } from "./fun";
 /** Where a secret made here (an invite's link) shows. */
 const HERE = "manage";
 
-/** What the window's lines open (kumo, 2026-12-07: no page pushed; each line unfolds what it holds
- *  under it, several at once). What a list holds unfolds under its own row the same way. */
-type Top = "me" | "cache" | "ir" | "requests" | "computers" | "secrets" | "links" | "apps" | "members";
+/** The pages of the list (kumo, 2026-12-08: Apple's Settings' order and levels, our own parts):
+ *  you; 外观, 缓存, 安装为应用 (kumo, 2026-12-08: nothing described as "this browser"); for one who manages, Iridium, 请求, 电脑, 凭据; then 成员, Bot, Link.
+ *  What a page lists, opened, is a page of its own: "l:" a login, "i:" an invite, "p:" an app,
+ *  "k:" a Link out to another Iridium, "c:" a computer, or a form making one (NEW_*). */
+type Top = "me" | "looks" | "cache" | "ir" | "requests" | "computers" | "secrets" | "members" | "apps" | "links";
+const NEW_INVITE = "new:invite";
+const NEW_COMPUTER = "new:computer";
+const NEW_APP = "new:app";
+const NEW_LINK = "new:link";
+/** Two halves from this width of the window on: the list a sidebar at the left, the page chosen at
+ *  the right (macOS); narrower, the list alone, a page pushed over it (iOS). */
+const WIDE = 640;
 
-/** Everything drawn open, nothing to fold, no chevrons (kumo, 2026-12-08: the whole of 设置 laid
- *  out flat to be looked over). false: each line and item unfolds as it is pressed, as before. The
- *  forms making one (添加电脑, 新建, 邀请) still open as their line is pressed. */
-export const FLAT = true;
-
-/** Which of a list's lines are open: several may be (FLAT: all, but the forms, "new"). */
-function useOpen(first: string[] = []) {
-  const [open, setOpen] = useState(first);
-  const is = (id: string) => (FLAT && id !== "new") || open.includes(id);
-  const set = (id: string, on: boolean) => setOpen((o) => (on ? (o.includes(id) ? o : [...o, id]) : o.filter((x) => x !== id)));
-  const flip = (id: string) => set(id, !open.includes(id));
-  return { is, set, flip };
+function useWide() {
+  const [el, setEl] = useState<HTMLDivElement | null>(null);
+  const [wide, setWide] = useState(false);
+  useLayoutEffect(() => {
+    if (!el) return;
+    setWide(el.clientWidth >= WIDE);
+    const ro = new ResizeObserver(() => setWide(el.clientWidth >= WIDE));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [el]);
+  return [setEl, wide] as const;
 }
 
-/** A line of the column: its name, its value or count, and what it holds unfolding under it as it
- *  is pressed (Unfold: its height glides; pressed again, folded). extra: what it holds asked for
- *  as it is pointed at. */
-function Opens({ id, label, value, open, flip, extra, children }: { id: string; label: ReactNode; value: ReactNode; open: boolean; flip: () => void; extra?: Record<string, unknown>; children: ReactNode }) {
+/** How a page opens another (a list's item, a form) and goes back: its back key in its head (Head);
+ *  none on a page the sidebar shows at its first level. */
+const Nav = createContext<{ open: (x: string) => void; back?: () => void }>({ open: () => {} });
+
+/** A page's own icon at the head's right, where it has no face: the list's line icon on our disc. */
+const ICONS: Record<Exclude<Top, "me">, LucideIcon> = { looks: Palette, cache: HardDrive, ir: Server, requests: Inbox, computers: Monitor, secrets: KeyRound, members: Users, apps: Bot, links: Network };
+function Mark({ of, size = 40 }: { of: Exclude<Top, "me">; size?: number }) {
+  const M = ICONS[of];
   return (
-    <div data-line={id} className="flex flex-col">
-      <Field label={label} onClick={FLAT ? undefined : flip} open={FLAT ? undefined : open} extra={extra}>
-        {value}
-      </Field>
-      <Unfold open={open}>{children}</Unfold>
-    </div>
+    <span className="g-disc grid shrink-0 place-items-center rounded-full text-ink-2" style={{ width: size, height: size }}>
+      <M size={Math.round(size * 0.45)} />
+    </span>
   );
 }
 
-/** One of a list (a computer, a member, a Link, an app, a request): its row, its chevron at the
- *  left; pressed, its detail unfolds under it. */
-function FoldItem({ id, face, name, line, open, flip, extra, children }: { id: string; face: ReactNode; name: ReactNode; line?: ReactNode; open: boolean; flip: () => void; extra?: Record<string, unknown>; children: ReactNode }) {
-  return (
-    <div className="flex flex-col">
-      <FoldRow id={id} face={face} name={name} line={line} open={open} onClick={FLAT ? undefined : flip} extra={extra} />
-      <Unfold open={open}>{children}</Unfold>
-    </div>
-  );
-}
-
-/** A list's last line making one: a faint +; pressed, its form unfolds under it. */
-function AddFold({ id, label, open, flip, extra, children }: { id: string; label: string; open: boolean; flip: () => void; extra?: Record<string, unknown>; children: ReactNode }) {
-  return (
-    <div className="flex flex-col">
-      <AddItemRow id={id} label={label} onClick={flip} extra={extra} />
-      <Unfold open={open}>{children}</Unfold>
-    </div>
-  );
-}
-
-/** tab: the line the route asks for, unfolded and scrolled to (none: the column's top). */
+/** tab: the page the route asks for (none: the list; on a wide window, 你). */
 export function SettingsWindow({ tab, theme, setTheme }: { tab?: SettingsTab; theme: ThemePref; setTheme: (v: ThemePref) => void }) {
-  const lang = useLang();
+  useLang();
+  const [root, wide] = useWide();
   const q = useApps();
   const data = q.data;
   const me = useMe().data;
   const manages = managesApps(me);
-  const fun = useFun();
   const needs = useConfirms();
+  const update = useUpdate().data;
   const all = useComputers();
   // A guest's: its own alone (kumo, 2026-12-02: a guest has computers of its own too).
   const computers = manages ? all : all.filter((a) => !a.host && !!me?.login && a.owner?.id === me.login);
@@ -127,7 +117,7 @@ export function SettingsWindow({ tab, theme, setTheme }: { tab?: SettingsTab; th
   // an app here is that row, not one more.
   const links = manages ? (data?.links ?? []) : [];
   const others = manages ? (data?.apps ?? []).filter((a) => !isComputer(a) && !a.web && !a.host && !links.some((l) => l.app === a.id)) : [];
-  // Link is the Iridiums alone, 应用 the Bots (kumo, 2026-12-05: not one group of both). An
+  // Link is the Iridiums alone, Bot the Satori apps (kumo, 2026-12-05: not one group of both). An
   // Iridium that is an app here with no Link of this one's (it linked here before there were
   // Links both ways, or the Link was taken away) is among the Links.
   const peers = others.filter((a) => a.type === "iridium");
@@ -137,117 +127,268 @@ export function SettingsWindow({ tab, theme, setTheme }: { tab?: SettingsTab; th
   // The credentials: this machine's own way in alone (docs/api.md "身份": GET secrets).
   const local = manages && !!me?.local;
   const secrets = useQuery({ ...secretsQ, enabled: local }).data?.secrets;
-  // The line a route's tab stands for. The agents and the roles are not here (kumo, 2026-12-08:
-  // nothing of an agent to set for now; the roles a page of their own): the column's top.
-  const lineOf = (x?: SettingsTab): Top | "" => (!x || x === "agents" || x === "roles" ? "" : x);
-  const open = useOpen(lineOf(tab) && tab !== "ir" ? [lineOf(tab)] : []);
+  const tops: Top[] = ["me", "looks", "cache", ...(manages ? ([...["ir"], ...(needs.length ? ["requests"] : []), "computers", ...(local ? ["secrets"] : []), "members", "apps", "links"] as Top[]) : [])];
+  // The page a route's tab stands for (the agents and the roles are not here, kumo 2026-12-08: the
+  // list); one not there, the list.
+  const pathOf = (x?: SettingsTab): string[] => {
+    const top = x === "agents" || x === "roles" || !x ? "" : x;
+    return top && tops.includes(top as Top) ? [top] : [];
+  };
+  // path: the page the list's line opened, then what was opened from it; none chosen by hand yet,
+  // what the route asks for (a wide window, 你 at least).
+  const [path, setPath] = useState<string[] | null>(null);
   const [was, setWas] = useState(tab);
-  if (tab !== was) {
-    setWas(tab);
-    const x = lineOf(tab);
-    if (x && x !== "ir") open.set(x, true);
-  }
-  // Asked for by the route: that line scrolled to the top, as the window opens or the route changes.
-  const [root, setRoot] = useState<HTMLDivElement | null>(null);
-  useLayoutEffect(() => {
-    const x = lineOf(tab);
-    if (x) root?.querySelector(`[data-line="${x}"]`)?.scrollIntoView({ block: "start" });
-  }, [root, tab]); // eslint-disable-line react-hooks/exhaustive-deps
-  const count = (n: number) => (n ? <span className="tabular-nums">{n}</span> : <span className="text-ink-3">{t("manage.none")}</span>);
-  // A line of the column unfolding x; what it holds asked for as it is pointed at (more).
-  const line = (x: Top, label: ReactNode, value: ReactNode, body: ReactNode, more?: () => void) => (
-    <Opens key={x} id={x} label={label} value={value} open={open.is(x)} flip={() => open.flip(x)} extra={more ? ahead(more) : undefined}>
-      {body}
-    </Opens>
+  if (tab !== was) (setWas(tab), setPath(null));
+  const asked = path ?? pathOf(tab);
+  const at = asked.length || !wide ? asked : ["me"];
+  const cur = at[at.length - 1] ?? "";
+  const lit = at[0] ?? "";
+  const [k, id] = /^[a-z]:/.test(cur) ? [cur.slice(0, 1), cur.slice(2)] : [cur, ""];
+  const login = k === "l" ? logins.find((l) => l.id === id) : undefined;
+  const invite = k === "i" ? invites.find((i) => i.id === id) : undefined;
+  const app = k === "p" ? others.find((a) => a.id === id) : undefined;
+  const link = k === "k" ? links.find((l) => l.id === id) : undefined;
+  const computer = k === "c" ? computers.find((a) => a.id === id) : undefined;
+  // One removed (here or elsewhere): back to the page it was opened from; a page gone (the last
+  // request answered), back to the list.
+  if (path?.length && id && data && !login && !invite && !app && !link && !computer) setPath(path.slice(0, -1));
+  else if (path?.length && me && !tops.includes(path[0] as Top)) setPath([]);
+  // Which way a page slides in: back, as the way back was taken.
+  const [back, setBack] = useState(false);
+  const pick = (x: Top) => (setBack(false), setPath([x]));
+  const open = (x: string) => (setBack(false), setPath([...at, x]));
+  const made = (x?: string) => (setBack(false), setPath(x ? [...at.slice(0, -1), x] : at.slice(0, -1)));
+  const goBack = () => (setBack(true), setPath(at.slice(0, -1)));
+  const n = (v: number) => (v ? String(v) : "");
+
+  // A line of the list: our sidebar's row, its line icon, its name; at the right a quiet value and,
+  // in the phone's layout, a chevron. Pointed at, its page's data asked for (more).
+  const row = (x: Top, icon: ReactNode, label: ReactNode, value?: ReactNode, more?: () => void) => (
+    <ListRow
+      key={x}
+      depth={0}
+      bare
+      flip={`settings:${x}`}
+      icon={icon}
+      label={<span className="min-w-0 truncate">{label}</span>}
+      end={
+        (value || !wide) && (
+          <span className="flex shrink-0 items-center gap-1.5 pr-1 text-xs text-ink-3 tabular-nums">
+            {value}
+            {!wide && <ChevronRight size={15} className="text-ink-4" />}
+          </span>
+        )
+      }
+      selected={wide && lit === x}
+      onClick={() => pick(x)}
+      extra={more ? ahead(more) : undefined}
+    />
+  );
+  const icon = (I: LucideIcon) => <I size={16} className="shrink-0 text-ink-2" />;
+  const list = (
+    <div className="flex flex-col pb-4">
+      {/* Oneself first, a two-line row: face, name, class. */}
+      <ListRow
+        depth={0}
+        bare
+        flip="settings:me"
+        face
+        icon={<Avatar src={me?.avatar} name={me?.name ?? ""} size={FACE} pattern={me?.id} />}
+        label={<span className="min-w-0 truncate">{me?.name}</span>}
+        sub={<Line>{t(me?.guest ? "guest.tag" : "settings.member")}</Line>}
+        end={!wide && <ChevronRight size={15} className="mr-1 shrink-0 text-ink-4" />}
+        selected={wide && lit === "me"}
+        onClick={() => pick("me")}
+      />
+      <Group>
+        {row("looks", icon(Palette), t("settings.looks"))}
+        {row("cache", icon(HardDrive), t("cache.title"), <CacheTotal />, cacheAhead)}
+        <InstallRow />
+      </Group>
+      {manages && (
+        <Group>
+          {row("ir", icon(Server), "Iridium", update?.available ? <span className="size-1.5 rounded-full bg-err" aria-label={t("settings.updateReady")} /> : undefined)}
+          {/* While something waits on a person: its count on the red the me key's dot is (kumo, 2026-11-27). */}
+          {needs.length > 0 && row("requests", icon(Inbox), t("manage.requests"), <span className="grid h-4.5 min-w-4.5 place-items-center rounded-full bg-need px-1 text-[11px] font-medium text-on-ink">{needs.length}</span>)}
+          {row("computers", icon(Monitor), t("manage.computers"), n(computers.length), joinCodeAhead)}
+          {local && row("secrets", icon(KeyRound), t("manage.secrets"), n(secrets?.length ?? 0))}
+        </Group>
+      )}
+      {manages && (
+        <Group>
+          {row("members", icon(Users), t("manage.members"), n(logins.length))}
+          {row("apps", icon(Bot), t("settings.apps"), n(apps.length))}
+          {row("links", icon(Network), "Link", n(links.length + peers.length), sharedAhead)}
+        </Group>
+      )}
+    </div>
   );
 
+  const page =
+    cur === "me" ? (
+      <MeDetail own={own} computers={own && !manages ? ownedBy(own.id) : []} add={!!own && !manages} />
+    ) : cur === "looks" ? (
+      <LooksPage theme={theme} setTheme={setTheme} />
+    ) : cur === "cache" ? (
+      <CachePage />
+    ) : cur === "ir" ? (
+      <IrPage />
+    ) : cur === "requests" ? (
+      <RequestsList needs={needs} />
+    ) : cur === "computers" ? (
+      <ComputersList computers={computers.filter((a) => a.host || !!a.owner)} unowned={unowned} joined={data?.joined ?? []} />
+    ) : cur === "secrets" ? (
+      <SecretsList />
+    ) : cur === "members" ? (
+      <MembersList logins={logins} invites={invites} invite={!!me?.public} />
+    ) : cur === "apps" ? (
+      <AppsList apps={apps} appLogins={appLogins} />
+    ) : cur === "links" ? (
+      <LinksList links={links} peers={peers} apps={data?.apps} />
+    ) : cur === NEW_APP ? (
+      <NewApp done={(x) => made(x || undefined)} />
+    ) : cur === NEW_LINK ? (
+      <NewLink done={(x) => made(x || undefined)} />
+    ) : cur === NEW_INVITE ? (
+      <NewInvite done={(x) => made(x ? `i:${x}` : undefined)} />
+    ) : cur === NEW_COMPUTER ? (
+      <AddComputerPage />
+    ) : login ? (
+      <LoginDetail key={login.id} l={login} computers={ownedBy(login.id)} add={login.id === me?.login} />
+    ) : invite ? (
+      <InviteDetail key={invite.id} i={invite} gone={() => made()} />
+    ) : app ? (
+      <AppDetail key={app.id} a={app} logins={appLogins(app.id)} />
+    ) : link ? (
+      <LinkDetail key={link.id} l={link} peer={peerOf(link, data?.apps)} theirs={link.app ? appLogins(link.app).filter((x) => !isSeat(x.id) && (peerOf(link, data?.apps)?.shares?.includes(x.id) ?? true)) : []} />
+    ) : computer ? (
+      <ComputerDetail key={computer.id} a={computer} />
+    ) : null;
+
+  // A press beside the window shuts it too; in the phone's layout the blank over the window is a
+  // way back while a page is pushed (file-window.tsx).
+  useWindowBack(!wide && at.length ? goBack : undefined);
+  // The back key in a page's head: the phone's always; a wide window's below the sidebar's level.
+  const nav = { open, back: !wide || at.length > 1 ? goBack : undefined };
+  const pane = (
+    <div key={at.join(" ")} className={cn("flex min-h-0 flex-1 flex-col", (!wide || at.length > 1 || back) && "g-slide")} data-dir={back ? "back" : undefined}>
+      <Nav.Provider value={nav}>
+        <div className="no-bar flex min-h-0 flex-1 flex-col overflow-y-auto px-4 pt-1 pb-6">
+          <div className="mx-auto flex w-full max-w-150 flex-1 flex-col">{page}</div>
+        </div>
+      </Nav.Provider>
+    </div>
+  );
   return (
-    <div className="relative flex min-h-0 flex-1 flex-col">
+    <div ref={root} className="relative flex min-h-0 flex-1 flex-col">
       {/* No title at its top left (kumo, 2026-11-27); no close key and no row of keys over it
           (kumo, 2026-12-06: a press beside it shuts it). */}
       <Dialog.Title className="sr-only">{t("nav.me")}</Dialog.Title>
-      <div ref={setRoot} className="no-bar flex min-h-0 flex-1 flex-col overflow-y-auto px-4 pt-1 pb-6">
-        <div className="mx-auto flex w-full max-w-150 flex-col pb-2">
-          {/* Oneself, a card: pressed, 你 unfolds under it. */}
-          <div data-line="me" className="flex flex-col">
-            <button type="button" disabled={FLAT} onClick={() => open.flip("me")} aria-expanded={FLAT ? undefined : open.is("me")} className={cn("mt-2 flex min-h-18 items-center gap-3 rounded-lg px-2 text-left", !FLAT && "g-press hover:g-picked-row")}>
-              <Avatar src={me?.avatar} name={me?.name ?? ""} size={48} pattern={me?.id} />
-              <span className="min-w-0 flex-1">
-                <span className="block truncate text-lg font-semibold">{me?.name}</span>
-                <span className="block truncate text-xs text-ink-3">{t(me?.guest ? "guest.tag" : "settings.member")}</span>
-              </span>
-              {!FLAT && <ChevronRight size={15} className={cn("shrink-0 text-ink-4 transition-transform duration-(--dur-2) ease-(--ease-out)", open.is("me") && "rotate-90")} />}
-            </button>
-            <Unfold open={open.is("me")}>
-              <MeDetail own={own} computers={own && !manages ? ownedBy(own.id) : []} add={!!own && !manages} />
-            </Unfold>
-          </div>
-          <Block title={t("settings.looks")}>
-            <Field label={t("settings.theme")}>
-              <ThemeSwitch theme={theme} setTheme={setTheme} />
-            </Field>
-            <Field label={t("me.fun")}>
-              <Switch on={fun} onChange={setFun} label={t("me.fun")} />
-            </Field>
-            <Field label={t("me.lang")}>
-              <LangSwitch lang={lang} />
-            </Field>
-            <SizeRows Row={Field} />
-          </Block>
-          <Block title={t("settings.browser")}>
-            {line(
-              "cache",
-              t("cache.title"),
-              <CacheTotal />,
-              <div className="flex flex-col px-2">
-                <CacheRows />
-              </div>,
-              cacheAhead,
-            )}
-            <div className="flex flex-col px-2">
-              <InstallItem />
-            </div>
-          </Block>
-          {manages && (
-            <div data-line="ir" className="flex flex-col">
-              <Block title="Iridium">
-                <div className="flex flex-col px-2">
-                  <UpdateItem manages shown />
-                </div>
-                <Field label={t("public.title")}>
-                  <PublicLine />
-                </Field>
-                {/* While something waits on a person, its count and dot as the me key's (kumo, 2026-11-27). */}
-                {needs.length > 0 &&
-                  line(
-                    "requests",
-                    t("manage.requests"),
-                    <>
-                      <span className="tabular-nums">{needs.length}</span>
-                      <span className="size-2 shrink-0 rounded-full bg-need" aria-label={t("nav.needsYou")} />
-                    </>,
-                    <RequestsList needs={needs} />,
-                  )}
-                <SecretHere at={NEED_HERE} />
-                {line("computers", t("manage.computers"), count(computers.length), <ComputersList computers={computers.filter((a) => a.host || !!a.owner)} unowned={unowned} joined={data?.joined ?? []} />, joinCodeAhead)}
-                {local && line("secrets", t("manage.secrets"), secrets ? count(secrets.length) : null, <SecretsList />)}
-              </Block>
-            </div>
-          )}
-          {manages && (
-            <Block title={t("settings.connections")}>
-              {line("links", "Link", count(links.length + peers.length), <LinksList links={links} peers={peers} apps={data?.apps} appLogins={appLogins} />, sharedAhead)}
-              {line("apps", t("settings.apps"), count(apps.length), <AppsList apps={apps} appLogins={appLogins} />)}
-              {line("members", t("manage.members"), count(logins.length), <MembersList logins={logins} invites={invites} ownedBy={ownedBy} invite={!!me?.public} />)}
-            </Block>
-          )}
-          {me && (!me.local || !!me.login) && (
-            <div className="flex flex-col pt-4">
-              <SignOut local={me.local} row />
-            </div>
-          )}
+      {wide ? (
+        <div className="grid min-h-0 flex-1 grid-cols-[15rem_minmax(0,1fr)]">
+          <div className="no-bar flex min-h-0 flex-col overflow-y-auto border-r border-rail-edge bg-rail px-2 pt-3">{list}</div>
+          {pane}
         </div>
-      </div>
+      ) : at.length ? (
+        pane
+      ) : (
+        <div className="no-bar min-h-0 flex-1 overflow-y-auto px-3 pt-2" data-dir="back">
+          {list}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** A group of the list's lines: apart from the next by its room alone (no heading, no line). */
+function Group({ children }: { children: ReactNode }) {
+  return <section className="flex flex-col pt-4">{children}</section>;
+}
+
+/** 外观: what this page looks like, kept on this device (the small panel's order). */
+function LooksPage({ theme, setTheme }: { theme: ThemePref; setTheme: (v: ThemePref) => void }) {
+  const lang = useLang();
+  const fun = useFun();
+  return (
+    <div className="flex flex-col">
+      <Head face={<Mark of="looks" />} name={t("settings.looks")} />
+      <Block>
+        <Field label={t("settings.theme")}>
+          <ThemeSwitch theme={theme} setTheme={setTheme} />
+        </Field>
+        <Field label={t("me.fun")}>
+          <Switch on={fun} onChange={setFun} label={t("me.fun")} />
+        </Field>
+        <Field label={t("me.lang")}>
+          <LangSwitch lang={lang} />
+        </Field>
+        <SizeRows Row={Field} />
+      </Block>
+    </div>
+  );
+}
+
+/** 缓存: what this device keeps of this Iridium, each kind let go on its own, how long, how much. */
+function CachePage() {
+  return (
+    <div className="flex flex-col">
+      <Head face={<Mark of="cache" />} name={t("cache.title")} />
+      <Block>
+        <div className="flex flex-col px-2">
+          <CacheRows />
+        </div>
+      </Block>
+    </div>
+  );
+}
+
+/** 安装为应用 (install.ts), a line of the list where the page may be installed, doing it at once:
+ *  the browser's own prompt; where the browser keeps it in its own menu (iOS, Safari on a Mac),
+ *  that menu's name at its right, nothing to press. */
+function InstallRow() {
+  const how = useInstall();
+  if (!how) return null;
+  const phone = matchMedia("(pointer: coarse)").matches;
+  const label = t(how === "key" ? (phone ? "settings.install" : "settings.installApp") : how === "ios" ? "settings.install" : "settings.installDock");
+  return (
+    <ListRow
+      depth={0}
+      bare
+      flip="settings:install"
+      icon={phone ? <SquarePlus size={16} className="shrink-0 text-ink-2" /> : <MonitorDown size={16} className="shrink-0 text-ink-2" />}
+      label={<span className="min-w-0 truncate">{label}</span>}
+      end={how !== "key" && <span className="shrink-0 pr-1 text-xs text-ink-3">{t(how === "ios" ? "settings.installIos" : "settings.installMac")}</span>}
+      onClick={how === "key" ? () => void install() : undefined}
+    />
+  );
+}
+
+/** The Iridium this page talks to: its face (pressed, changed), its version and the update, 公网访问
+ *  read only (ir public turns it on or off). */
+function IrPage() {
+  const irFace = useFacePick((b) => api.serverFace(b), t("apps.serverFace"));
+  return (
+    <div className="flex flex-col">
+      <Head
+        face={
+          <Tip label={t("apps.serverFace")}>
+            <button type="button" aria-label={t("apps.serverFace")} onClick={irFace.open} className="group g-press grid shrink-0 rounded-full">
+              <ServerFace size={40} over={<FaceChangeOver size={40} />} />
+            </button>
+          </Tip>
+        }
+        name="Iridium"
+      />
+      {irFace.crop}
+      {irFace.input}
+      <Block>
+        <div className="flex flex-col px-2">
+          <UpdateItem manages shown />
+        </div>
+        <Field label={t("public.title")}>
+          <PublicLine />
+        </Field>
+      </Block>
     </div>
   );
 }
@@ -280,26 +421,24 @@ function Seen({ online, at }: { online: boolean; at: number }) {
   );
 }
 
-/** A detail's head, under the row it unfolds from: its name where it is changed here (a plain
- *  name the row says already), its figures, its keys, the face at its right end (kumo,
- *  2026-12-06; pressed, it is changed). */
+/** A page's head: its back key where there is a way back (Nav), its name large (with its rename key
+ *  where it is renamed here), its figures, its keys, the face at its right end (kumo, 2026-12-06;
+ *  pressed, it is changed). */
 function Head({ face, name, figures, keys }: { face: ReactNode; name: ReactNode; figures?: ReactNode; keys?: ReactNode }) {
+  const nav = useContext(Nav);
   return (
-    <div className="flex min-h-12 items-center gap-3 px-2 pb-1">
-      <span className="min-w-0 flex-1 truncate text-sm font-medium">{typeof name === "string" ? null : name}</span>
+    <div className="flex min-h-16 items-center gap-3 pb-3">
+      {nav.back && (
+        <IconKey label={t("nav.back")} onClick={nav.back} className="-ml-1.5 size-8 shrink-0">
+          <ChevronLeft size={17} />
+        </IconKey>
+      )}
+      <span className="min-w-0 flex-1 truncate text-2xl font-semibold">{name}</span>
       {figures && <span className="flex shrink-0 items-center gap-3 text-xs text-ink-3 tabular-nums">{figures}</span>}
       {keys}
       <span className="grid shrink-0 place-items-center">{face}</span>
     </div>
   );
-}
-
-/** One of a list in a detail (an app's login, an agent's computer or role): the sidebar's row as
- *  the list's (Row), its chevron at the left as a folder's there; pressed, what it holds unfolds
- *  under it. onClick none: nothing under it, the chevron's column empty. line undefined: one line
- *  (the + of a list). */
-function FoldRow({ id, face, name, line, open, onClick, extra }: { id: string; face: ReactNode; name: ReactNode; line?: ReactNode; open?: boolean; onClick?: () => void; extra?: Record<string, unknown> }) {
-  return <ListRow depth={0} bare={!onClick} flip={`fold:${id}`} chevron={onClick ? (open ? "open" : "closed") : undefined} face icon={face} label={<span className="min-w-0 truncate">{name}</span>} sub={line === undefined ? undefined : <Line>{line}</Line>} onClick={onClick} extra={extra} />;
 }
 
 /** A block of fields: apart from the next by its room alone, no line between (kumo, 2026-12-05). */
@@ -318,9 +457,19 @@ function Block({ title, children }: { title?: string; children: ReactNode }) {
  *  devices, passkeys, authenticator, GitHub; a guest's, its computers and 添加电脑 too); none
  *  known yet, its face and name. */
 function MeDetail({ own, computers, add }: { own?: Login; computers: App[]; add: boolean }) {
-  const me = useMe().data ?? NO_ME;
-  if (own) return <LoginDetail key={own.id} l={own} computers={computers} add={add} />;
-  return <Head face={<Avatar src={me.avatar} name={me.name} size={40} pattern={me.id} />} name={me.name} />;
+  const got = useMe().data;
+  const me = got ?? NO_ME;
+  return (
+    <div className="flex flex-1 flex-col">
+      {own ? <LoginDetail key={own.id} l={own} computers={computers} add={add} /> : <Head face={<Avatar src={me.avatar} name={me.name} size={40} pattern={me.id} />} name={me.name} />}
+      {/* 退出登录 at its foot, as an account's sign out is (kumo, 2026-12-08). */}
+      {got && (!got.local || !!got.login) && (
+        <div className="mt-auto flex flex-col pt-6">
+          <SignOut local={got.local} row />
+        </div>
+      )}
+    </div>
+  );
 }
 
 /** 请求: what waits on a person, each its card as the chat and the sidebar's 需要你 draw it (kumo,
@@ -328,26 +477,33 @@ function MeDetail({ own, computers, add }: { own?: Login; computers: App[]; add:
  *  its details folded the same way). */
 function RequestsList({ needs }: { needs: Need[] }) {
   return (
-    <div className="@container flex flex-col gap-2 pb-2">
-      {needs.map((c) => (
-        <ConfirmCard key={c.id} c={c} at={NEED_HERE} />
-      ))}
+    <div className="flex flex-col">
+      <Head face={<Mark of="requests" />} name={t("manage.requests")} />
+      <SecretHere at={NEED_HERE} />
+      <div className="@container flex flex-col gap-2 pb-2">
+        {needs.map((c) => (
+          <ConfirmCard key={c.id} c={c} at={NEED_HERE} />
+        ))}
+      </div>
     </div>
   );
 }
 
-/** Where a request allowed here shows the link it gives (an invite's): under 请求's line, there
- *  still as the last request goes and the line with it. */
+/** Where a request allowed here shows the link it gives (an invite's): at the top of 请求's page
+ *  (the last one answered, the page stays till it is left). */
 const NEED_HERE = "settings:requests";
 
 /** 电脑: Iridium's own and each person's (kumo, 2026-12-02), 添加电脑, the Iridiums this one is a
  *  computer of, and those of nobody (paired before computers were a person's: 归属 and removal in
- *  their detail). */
+ *  their detail). Each opens its page. */
 function ComputersList({ computers, unowned, joined }: { computers: App[]; unowned: App[]; joined: Joined[] }) {
   return (
     <div className="flex flex-col">
-      <ComputerRows computers={computers} owners />
-      <AddComputerFold id="computer-add" />
+      <Head face={<Mark of="computers" />} name={t("manage.computers")} />
+      <Block>
+        <ComputerRows computers={computers} owners />
+        <AddComputerRow id="computer-add" />
+      </Block>
       <JoinedRows list={joined} />
       {unowned.length > 0 && (
         <Block title={t("manage.unowned")}>
@@ -358,15 +514,23 @@ function ComputersList({ computers, unowned, joined }: { computers: App[]; unown
   );
 }
 
-/** 添加电脑: its line; pressed, the join commands unfold under it (pairing is always open, kumo
- *  2026-12-02), its code asked for as it is pointed at. */
-function AddComputerFold({ id }: { id: string }) {
-  const [open, setOpen] = useState(false);
+/** 添加电脑: a line opening its page (pairing is always open, kumo 2026-12-02), its join code asked
+ *  for as it is pointed at. */
+function AddComputerRow({ id }: { id: string }) {
+  const nav = useContext(Nav);
   const codeAhead = useAhead(joinCodeAhead, []);
+  return <AddItemRow id={id} label={t("manage.addComputer")} onClick={() => nav.open(NEW_COMPUTER)} extra={codeAhead} />;
+}
+
+/** 添加电脑's page: the system, and the lines to run there. */
+function AddComputerPage() {
   return (
-    <AddFold id={id} label={t("manage.addComputer")} open={open} flip={() => setOpen(!open)} extra={codeAhead}>
-      <AddComputer />
-    </AddFold>
+    <div className="flex flex-col">
+      <Head face={<Mark of="computers" />} name={t("manage.addComputer")} />
+      <div className="-mx-2">
+        <AddComputer />
+      </div>
+    </div>
   );
 }
 
@@ -376,6 +540,7 @@ function SecretsList() {
   const [adding, setAdding] = useState(false);
   return (
     <div className="flex flex-col">
+      <Head face={<Mark of="secrets" />} name={t("manage.secrets")} />
       <div className="flex flex-col gap-2 py-2">
         <SecretsPane adding={adding} done={() => setAdding(false)} />
         {!adding && (
@@ -389,74 +554,59 @@ function SecretsList() {
   );
 }
 
-/** Link: the other Iridiums linked here, a row each, then the line making one. */
-function LinksList({ links, peers, apps, appLogins }: { links: ServerLink[]; peers: App[]; apps?: App[]; appLogins: (id: string) => Login[] }) {
-  const open = useOpen();
+/** Link: the other Iridiums linked here, each opening its page, then the line making one. */
+function LinksList({ links, peers, apps }: { links: ServerLink[]; peers: App[]; apps?: App[] }) {
+  const nav = useContext(Nav);
   return (
     <div className="flex flex-col">
-      {links.map((l) => {
-        const peer = peerOf(l, apps);
-        return (
-          <FoldItem key={l.id} id={`k:${l.id}`} face={<PeerFace src={peer?.avatar} size={FACE} />} name={l.name} line={<LinkState l={l} />} open={open.is(l.id)} flip={() => open.flip(l.id)} extra={ahead(sharedAhead)}>
-            <LinkDetail l={l} peer={peer} theirs={l.app ? appLogins(l.app).filter((x) => !isSeat(x.id) && (peer?.shares?.includes(x.id) ?? true)) : []} />
-          </FoldItem>
-        );
-      })}
-      {peers.map((a) => (
-        <FoldItem key={a.id} id={`p:${a.id}`} face={<PeerFace src={a.avatar} size={FACE} />} name={a.name} line={<Seen online={a.online} at={a.lastSeenAt || a.createdAt || 0} />} open={open.is(a.id)} flip={() => open.flip(a.id)} extra={ahead(sharedAhead)}>
-          <AppDetail a={a} logins={appLogins(a.id)} />
-        </FoldItem>
-      ))}
-      <AddFold id="link-new" label={t("manage.new")} open={open.is("new")} flip={() => open.flip("new")}>
-        <NewLink key={String(open.is("new"))} done={(made) => (open.set("new", false), made && open.set(made.slice(2), true))} />
-      </AddFold>
+      <Head face={<Mark of="links" />} name="Link" />
+      <Block>
+        {links.map((l) => (
+          <ItemRow key={l.id} id={`k:${l.id}`} face={<PeerFace src={peerOf(l, apps)?.avatar} size={FACE} />} name={<span className="truncate">{l.name}</span>} line={<LinkState l={l} />} onClick={() => nav.open(`k:${l.id}`)} extra={ahead(sharedAhead)} />
+        ))}
+        {peers.map((a) => (
+          <ItemRow key={a.id} id={`p:${a.id}`} face={<PeerFace src={a.avatar} size={FACE} />} name={<span className="truncate">{a.name}</span>} line={<Seen online={a.online} at={a.lastSeenAt || a.createdAt || 0} />} onClick={() => nav.open(`p:${a.id}`)} extra={ahead(sharedAhead)} />
+        ))}
+        <AddItemRow id="link-new" label={t("manage.new")} onClick={() => nav.open(NEW_LINK)} />
+      </Block>
     </div>
   );
 }
 
-/** 应用: the Satori Bots, a row each, then the line making one (kumo, 2026-12-02: a Bot connecting
- *  by Satori, its TOKEN filled in there). */
+/** Bot: the Satori apps, each opening its page, then the line making one (kumo, 2026-12-02: a Bot
+ *  connecting by Satori, its TOKEN filled in there). */
 function AppsList({ apps, appLogins }: { apps: App[]; appLogins: (id: string) => Login[] }) {
-  const open = useOpen();
+  const nav = useContext(Nav);
   return (
     <div className="flex flex-col">
-      {apps.map((a) => {
-        const n = appLogins(a.id).length;
-        return (
-          <FoldItem key={a.id} id={`p:${a.id}`} face={<Avatar src={a.avatar} name={a.name} size={FACE} />} name={a.name} line={n > 1 ? t("apps.loginCount", { n }) : <Seen online={a.online} at={a.lastSeenAt || a.createdAt || 0} />} open={open.is(a.id)} flip={() => open.flip(a.id)}>
-            <AppDetail a={a} logins={appLogins(a.id)} />
-          </FoldItem>
-        );
-      })}
-      <AddFold id="app-new" label={t("manage.new")} open={open.is("new")} flip={() => open.flip("new")}>
-        <NewApp key={String(open.is("new"))} done={(made) => (open.set("new", false), made && open.set(made.slice(2), true))} />
-      </AddFold>
+      <Head face={<Mark of="apps" />} name={t("settings.apps")} />
+      <Block>
+        {apps.map((a) => {
+          const n = appLogins(a.id).length;
+          return <ItemRow key={a.id} id={`p:${a.id}`} face={<Avatar src={a.avatar} name={a.name} size={FACE} />} name={<span className="truncate">{a.name}</span>} line={n > 1 ? t("apps.loginCount", { n }) : <Seen online={a.online} at={a.lastSeenAt || a.createdAt || 0} />} onClick={() => nav.open(`p:${a.id}`)} />;
+        })}
+        <AddItemRow id="app-new" label={t("manage.new")} onClick={() => nav.open(NEW_APP)} />
+      </Block>
     </div>
   );
 }
 
-/** 成员: the web logins (each unfolding its detail, its computers in it), the invites not used
- *  yet, then 邀请 (where there is a public address). */
-function MembersList({ logins, invites, ownedBy, invite }: { logins: Login[]; invites: PendingInvite[]; ownedBy: (id: string) => App[]; invite: boolean }) {
-  const me = useMe().data;
-  const open = useOpen();
+/** 成员: the web logins and the invites not used yet, each opening its page, then 邀请 (where there
+ *  is a public address). */
+function MembersList({ logins, invites, invite }: { logins: Login[]; invites: PendingInvite[]; invite: boolean }) {
+  const nav = useContext(Nav);
   return (
     <div className="flex flex-col">
-      {logins.map((l) => (
-        <FoldItem key={l.id} id={`l:${l.id}`} face={<Avatar src={l.avatar} name={l.name} size={FACE} />} name={l.name} line={<><Seen online={l.online} at={l.lastSeenAt || l.createdAt || 0} />{l.guest && <span>{t("guest.tag")}</span>}{!l.approvedAt && <span>{t("apps.pending")}</span>}</>} open={open.is(l.id)} flip={() => open.flip(l.id)}>
-          <LoginDetail l={l} computers={ownedBy(l.id)} add={l.id === me?.login} />
-        </FoldItem>
-      ))}
-      {invites.map((i) => (
-        <FoldItem key={i.id} id={`i:${i.id}`} face={<Pending size={FACE} />} name={<span className="text-ink-3">{i.setup ? t("term.setup") : i.name || t("manage.unusedInvite")}</span>} line={i.expiresAt ? t("term.until", { time: clock(i.expiresAt) }) : ""} open={open.is(i.id)} flip={() => open.flip(i.id)}>
-          <InviteDetail i={i} gone={() => open.set(i.id, false)} />
-        </FoldItem>
-      ))}
-      {invite && (
-        <AddFold id="invite-new" label={t("manage.invite")} open={open.is("new")} flip={() => open.flip("new")}>
-          <NewInvite key={String(open.is("new"))} done={(made) => (open.set("new", false), made && open.set(made, true))} />
-        </AddFold>
-      )}
+      <Head face={<Mark of="members" />} name={t("manage.members")} />
+      <Block>
+        {logins.map((l) => (
+          <ItemRow key={l.id} id={`l:${l.id}`} face={<Avatar src={l.avatar} name={l.name} size={FACE} />} name={<span className="truncate">{l.name}</span>} line={<><Seen online={l.online} at={l.lastSeenAt || l.createdAt || 0} />{l.guest && <span>{t("guest.tag")}</span>}{!l.approvedAt && <span>{t("apps.pending")}</span>}</>} onClick={() => nav.open(`l:${l.id}`)} />
+        ))}
+        {invites.map((i) => (
+          <ItemRow key={i.id} id={`i:${i.id}`} face={<Pending size={FACE} />} name={<span className="truncate text-ink-3">{i.setup ? t("term.setup") : i.name || t("manage.unusedInvite")}</span>} line={i.expiresAt ? t("term.until", { time: clock(i.expiresAt) }) : ""} onClick={() => nav.open(`i:${i.id}`)} />
+        ))}
+        {invite && <AddItemRow id="invite-new" label={t("manage.invite")} onClick={() => nav.open(NEW_INVITE)} />}
+      </Block>
     </div>
   );
 }
@@ -670,8 +820,8 @@ export function LoginDetail({ l, computers = [], add }: { l: Login; computers?: 
   const gh = useQuery(githubQ).data?.bindings.find((b) => b.member === l.id);
   // 添加电脑's line has a join code in it: asked for ahead of that page.
   const [open, setOpen] = useState<"" | "passkeys" | "github" | "devices" | "auth">("");
-  const flip = FLAT ? undefined : (x: "passkeys" | "github" | "devices" | "auth") => () => setOpen((o) => (o === x ? "" : x));
-  const is = (x: "passkeys" | "github" | "devices" | "auth") => (FLAT ? undefined : open === x);
+  const flip = (x: "passkeys" | "github" | "devices" | "auth") => () => setOpen((o) => (o === x ? "" : x));
+  const is = (x: "passkeys" | "github" | "devices" | "auth") => open === x;
   useQuery({ ...passkeysQ(l.id), enabled: !!me?.public }); // asked ahead: it unfolds whole
   useQuery({ ...devicesQ(l.id), enabled: !!me?.public || !!me?.local });
   const mine = l.id === me?.login;
@@ -715,10 +865,10 @@ export function LoginDetail({ l, computers = [], add }: { l: Login; computers?: 
       <Block>
         {me?.public && (
           <>
-            <Field label={t("manage.passkeys")} onClick={flip?.("passkeys")} open={is("passkeys")}>
+            <Field label={t("manage.passkeys")} onClick={flip("passkeys")} open={is("passkeys")}>
               {l.passkeys ? t("manage.count", { n: l.passkeys }) : <span className="text-ink-3">{t("manage.none")}</span>}
             </Field>
-            <Unfold open={FLAT || open === "passkeys"}>
+            <Unfold open={open === "passkeys"}>
               <PasskeysFold login={l} />
             </Unfold>
           </>
@@ -726,34 +876,34 @@ export function LoginDetail({ l, computers = [], add }: { l: Login; computers?: 
         {/* Its devices: a browser's, and this machine's own window's and ir's (本机登录). */}
         {(me?.public || me?.local) && (
           <>
-            <Field label={t("devices.title")} onClick={flip?.("devices")} open={is("devices")}>
+            <Field label={t("devices.title")} onClick={flip("devices")} open={is("devices")}>
               <DevicesCount login={l} />
             </Field>
-            <Unfold open={FLAT || open === "devices"}>
+            <Unfold open={open === "devices"}>
               <DevicesFold login={l} />
             </Unfold>
           </>
         )}
         {me?.public && (
           <>
-            <Field label={t("auth.title")} onClick={flip?.("auth")} open={is("auth")}>
+            <Field label={t("auth.title")} onClick={flip("auth")} open={is("auth")}>
               <AuthenticatorState login={l} />
             </Field>
-            <Unfold open={FLAT || open === "auth"}>
+            <Unfold open={open === "auth"}>
               <AuthenticatorFold login={l} />
             </Unfold>
           </>
         )}
         {(gh || mine) && (
           <>
-          <Field label="GitHub" onClick={flip?.("github")} open={is("github")}>
+          <Field label="GitHub" onClick={flip("github")} open={is("github")}>
             {gh ? (
               <GitHubWho login={gh.login} avatar={gh.avatar} />
             ) : (
               <span className="text-ink-3">{t("manage.unbound")}</span>
             )}
           </Field>
-          <Unfold open={FLAT || open === "github"}>
+          <Unfold open={open === "github"}>
             <GitHubFold member={l.id} mine={mine} />
           </Unfold>
           </>
@@ -763,7 +913,7 @@ export function LoginDetail({ l, computers = [], add }: { l: Login; computers?: 
       {(computers.length > 0 || add) && (
         <Block title={t("manage.computers")}>
           <ComputerRows computers={computers} />
-          {add && <AddComputerFold id={`computer-add:${l.id}`} />}
+          {add && <AddComputerRow id={`computer-add:${l.id}`} />}
         </Block>
       )}
       {/* Its removal at its foot, never one's own (kumo, 2026-12-03: a trash key by the name was
@@ -1236,15 +1386,14 @@ const osName = (m?: Computer) => (m?.os ? (systems[m.os] ?? m.os) : "");
 /** Computers as rows of a detail (a person's, Iridium's): face, name, online or last seen and the
  *  system, no version (docs/前端设计规范.md "电脑列表"); pressed, its detail. */
 function ComputerRows({ computers, owners }: { computers: App[]; owners?: boolean }) {
-  const open = useOpen();
-  return computers.map((a) => <ComputerRow key={a.id} a={a} open={open.is(a.id)} flip={() => open.flip(a.id)} owner={owners} />);
+  return computers.map((a) => <ComputerRow key={a.id} a={a} owner={owners} />);
 }
 
-/** A computer's row; pressed, its detail unfolds under it. owner: whose it is in its line (the
- *  电脑 line's list, everyone's). */
-function ComputerRow({ a, open, flip, owner }: { a: App; open: boolean; flip: () => void; owner?: boolean }) {
+/** A computer's row; pressed, its page. owner: whose it is in its line (电脑's list, everyone's). */
+function ComputerRow({ a, owner }: { a: App; owner?: boolean }) {
+  const nav = useContext(Nav);
   return (
-    <FoldItem
+    <ItemRow
       id={`computer:${a.id}`}
       face={<ComputerFace a={a} size={FACE} />}
       name={<span className="truncate">{a.host ? "Iridium" : a.name}</span>}
@@ -1255,11 +1404,8 @@ function ComputerRow({ a, open, flip, owner }: { a: App; open: boolean; flip: ()
           {owner && a.owner && <span>{a.owner.name}</span>}
         </>
       }
-      open={open}
-      flip={flip}
-    >
-      <ComputerDetail a={a} />
-    </FoldItem>
+      onClick={() => nav.open(`c:${a.id}`)}
+    />
   );
 }
 

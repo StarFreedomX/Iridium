@@ -14,7 +14,7 @@ import { Zoom } from "../src/chat/files";
 import { Gallery } from "../src/chat/gallery";
 import { FileWindow } from "../src/file-window";
 import { t } from "../src/i18n";
-import { FLAT, SettingsWindow } from "../src/manage";
+import { SettingsWindow } from "../src/manage";
 import { PHONE } from "../src/ui";
 import { UsagePage } from "../src/usage";
 
@@ -149,13 +149,18 @@ const HAD: [unknown[], unknown][] = [
   [["quota"], []],
 ];
 
-describe("设置 in the phone's layout (kumo, 2026-12-07: one column, its lines unfolding in place)", () => {
+describe("设置 in the phone's layout (kumo, 2026-12-08: Apple's Settings' levels, our parts)", () => {
   beforeEach(() => (layout(true), had()));
 
-  /** A line of the column, by its name. */
-  const line = (name: string) => [...document.querySelectorAll<HTMLElement>("button")].find((b) => b.textContent?.startsWith(name));
+  /** A line of the list, by its name. */
+  const row = (name: string) => [...document.querySelectorAll<HTMLElement>('[role="treeitem"]')].find((r) => r.textContent?.startsWith(name));
+  const key = () => document.querySelector<HTMLElement>(`[aria-label="${t("nav.back")}"]:not([data-window-top])`);
+  const open = async (name: string) => {
+    await act(async () => row(name)!.click());
+    await flush();
+  };
 
-  test.skipIf(FLAT)("a line unfolds under itself and folds again, no page and no back key; the blank over the window shuts it", async () => {
+  test("the list alone at first; a line pushes its page, its back key and the blank over the window go back, then the blank shuts it", async () => {
     const shut = vi.fn();
     draw(
       <Window shut={shut}>
@@ -164,64 +169,55 @@ describe("设置 in the phone's layout (kumo, 2026-12-07: one column, its lines 
     );
     await flush();
     expect(anyClose()).toBe(false);
+    expect(key()).toBeNull();
     expect(band()?.getAttribute("aria-label")).toBe(t("nav.close"));
-    const computers = () => line(t("manage.computers"))!;
-    expect(computers().getAttribute("aria-expanded")).toBe("false");
-    await act(async () => computers().click());
-    await flush();
-    expect(computers().getAttribute("aria-expanded")).toBe("true");
+    // Nothing of a page on the list.
+    expect(popup()!.querySelector(`[role="switch"]`)).toBeNull();
+    await open(t("manage.computers"));
+    expect(row(t("settings.looks"))).toBeUndefined();
     expect(popup()!.textContent ?? "").toContain(t("manage.addComputer"));
-    // The column stays: 外观 still there, no way back to take.
+    expect(band()?.getAttribute("aria-label")).toBe(t("nav.back"));
+    expect(key()).not.toBeNull();
+    await press(key()!);
+    expect(row(t("settings.looks"))).toBeTruthy();
+    await open(t("manage.computers"));
+    await press(band()!);
+    expect(shut).not.toHaveBeenCalled();
+    expect(row(t("settings.looks"))).toBeTruthy();
+    expect(band()?.getAttribute("aria-label")).toBe(t("nav.close"));
+    await press(band()!);
+    expect(shut).toHaveBeenCalledTimes(1);
+  });
+
+  test("外观's page: its keys; Iridium's: 公网访问 read only; 你's: 退出登录 at its foot", async () => {
+    draw(
+      <Window shut={() => {}}>
+        <SettingsWindow theme="auto" setTheme={() => {}} />
+      </Window>,
+    );
+    await flush();
+    await open(t("settings.looks"));
+    expect(popup()!.textContent ?? "").toContain(t("settings.theme"));
+    expect(popup()!.querySelector(`[aria-label="${t("me.sizeUp")} · ${t("me.sizeStandard")}"]`)).not.toBeNull();
     expect(popup()!.querySelector(`[role="switch"][aria-label="${t("me.fun")}"]`)).not.toBeNull();
-    expect(document.querySelector(`[aria-label="${t("nav.back")}"]:not([data-window-top])`)).toBeNull();
-    expect(band()?.getAttribute("aria-label")).toBe(t("nav.close"));
-    await act(async () => computers().click());
-    await flush();
-    expect(computers().getAttribute("aria-expanded")).toBe("false");
-    await press(band()!);
-    expect(shut).toHaveBeenCalledTimes(1);
+    await press(key()!);
+    await open("Iridium");
+    expect(popup()!.textContent ?? "").toContain(t("public.title"));
+    await press(key()!);
+    await open("kumo");
+    expect(popup()!.textContent ?? "").toContain(t("me.logout"));
   });
 
-  test.runIf(FLAT)("laid out flat (kumo, 2026-12-08): every line's content drawn, no line to press, no ×; the blank shuts it", async () => {
-    const shut = vi.fn();
-    draw(
-      <Window shut={shut}>
-        <SettingsWindow theme="auto" setTheme={() => {}} />
-      </Window>,
-    );
-    await flush();
-    expect(anyClose()).toBe(false);
-    expect(popup()!.textContent ?? "").toContain(t("manage.addComputer"));
-    expect(popup()!.querySelector('[data-line] [aria-expanded]')).toBeNull();
-    await press(band()!);
-    expect(shut).toHaveBeenCalledTimes(1);
-  });
-
-  test.skipIf(FLAT)("asked for by its address: that line unfolded", async () => {
+  test("asked for by its address: that page pushed", async () => {
     draw(
       <Window shut={() => {}}>
         <SettingsWindow tab="members" theme="auto" setTheme={() => {}} />
       </Window>,
     );
     await flush();
-    expect(line(t("manage.members"))!.getAttribute("aria-expanded")).toBe("true");
-    expect(line(t("manage.computers"))!.getAttribute("aria-expanded")).toBe("false");
-  });
-
-  test("外观 changed in its lines, 公网访问 read only, 退出登录 at the foot; no ×", async () => {
-    draw(
-      <Window shut={() => {}}>
-        <SettingsWindow theme="auto" setTheme={() => {}} />
-      </Window>,
-    );
-    await flush();
-    expect(anyClose()).toBe(false);
-    const text = popup()!.textContent ?? "";
-    expect(text).toContain(t("settings.theme"));
-    expect(text).toContain(t("public.title"));
-    expect(popup()!.querySelector(`[aria-label="${t("me.sizeUp")} · ${t("me.sizeStandard")}"]`)).not.toBeNull();
-    expect(popup()!.querySelector(`[role="switch"][aria-label="${t("me.fun")}"]`)).not.toBeNull();
-    expect(line(t("me.logout"))).toBeTruthy();
+    expect(key()).not.toBeNull();
+    expect(popup()!.textContent ?? "").toContain(t("manage.members"));
+    expect(row(t("settings.looks"))).toBeUndefined();
   });
 });
 
