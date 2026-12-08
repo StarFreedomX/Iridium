@@ -1,7 +1,7 @@
 // The home page's walkers as a state machine (home/walk.ts): one act at a time, cut short only by
 // a higher rank, along defined turns; never under the line, never a jump while seen.
 import { describe, expect, it } from "vitest";
-import { RANK, SIZE, clampAbove, cuts, drag, grab, inBounds, makeWorld, release, tick, walls, type Kind, type Scene, type Walker, type World } from "../src/home/walk";
+import { ACC, GROUND, RANK, SIZE, clampAbove, cuts, drag, grab, inBounds, makeWorld, release, tick, walls, type Kind, type Scene, type Walker, type World } from "../src/home/walk";
 
 const seeded = (n: number) => () => {
   n = (n + 0x6d2b79f5) | 0;
@@ -20,10 +20,9 @@ const run = (wd: World, sc: Scene, s: number) => {
 
 /** The turns an act may take: its own end, or a cut by a higher rank. */
 const TURNS: Record<Kind, Kind[]> = {
-  walk: ["rest", "hop", "out", "leap", "guard", "held"],
+  walk: ["hop", "out", "leap", "guard", "held"],
   in: ["walk", "out", "held"],
   out: ["held"],
-  rest: ["walk", "out", "leap", "guard", "held"],
   hop: ["walk", "out", "held"],
   land: ["walk", "in", "out", "held"],
   leap: ["arc", "thrown", "held"],
@@ -63,6 +62,7 @@ describe("the ground", () => {
 
   it("never lets a held face under the line, nor a thrown one; a throw goes up and lands back", () => {
     const wd = makeWorld(seeded(7)), sc = scene(people(3));
+    wd.fightAt = Infinity;
     run(wd, sc, 3);
     const s = wd.ws[0]!;
     let now = 0;
@@ -94,12 +94,13 @@ describe("the ground", () => {
     }
     expect(top).toBeLessThan(sc.g(s.x) - 60);
     expect(landed).toBe(true);
-    expect(["walk", "rest", "hop", "in"]).toContain(s.act.k);
+    expect(["walk", "hop", "in"]).toContain(s.act.k);
     expect(s.y).toBeCloseTo(sc.g(s.x), 0);
   });
 
   it("does not push one held or in the air off its way", () => {
     const wd = makeWorld(seeded(11)), sc = scene(people(3));
+    wd.fightAt = Infinity;
     run(wd, sc, 3);
     const [p, q] = wd.ws;
     // q held right over p.
@@ -115,7 +116,7 @@ describe("the ground", () => {
 });
 
 describe("a fight", () => {
-  it("stands down when the leaper is taken in hand", () => {
+  it("is over when the leaper is taken in hand; the other's guard runs out, and it walks on", () => {
     const wd = makeWorld(seeded(5)), sc = scene(people(3), 0, { a: 250, b: 520 });
     run(wd, sc, 3);
     wd.fightAt = wd.t;
@@ -129,7 +130,8 @@ describe("a fight", () => {
     expect(grab(wd, A.w.key, A.x, A.y, 0, sc)).toBe(true);
     tick(wd, sc, DT);
     expect(wd.fight).toBeUndefined();
-    expect(B.act.k).toBe("walk");
+    run(wd, sc, 2);
+    expect(["walk", "hop"]).toContain(B.act.k);
   });
 });
 
@@ -142,6 +144,10 @@ describe("a long run", () => {
     const seen = new Set<string>(), hows = new Set<string>();
     const last = new Map<string, { x: number; y: number; op: number; k: Kind }>();
     let held: string | undefined, now = 0, stomps = 0, backs = 0;
+    // On the line: each one's pace as seen (px/s) the frame before and the acts it came by; how
+    // many frames on end it has been all but still.
+    const pace = new Map<string, { v: number; ks: Kind[]; still: number }>();
+    let worstStep = 0, worstGuardStep = 0, longestStill = 0;
     for (let f = 0; f < 60 * 240; f++) {
       // Fights much oftener than on the page.
       if (!wd.fight && wd.fightAt > wd.t + 1500) wd.fightAt = wd.t + 1500;
@@ -184,11 +190,29 @@ describe("a long run", () => {
             expect(Math.abs(s.y - p.y)).toBeLessThanOrEqual(2600 * DT + 3);
           }
         }
+        if (p) {
+          const v = (s.x - p.x) / DT, q = pace.get(key), ks = [...(q?.ks ?? []), s.act.k].slice(-3);
+          const ground = ks.length === 3 && ks.every((x) => GROUND.has(x));
+          if (q && ground) {
+            const step = Math.abs(v - q.v);
+            if (ks.includes("guard")) worstGuardStep = Math.max(worstGuardStep, step);
+            else worstStep = Math.max(worstStep, step);
+          }
+          // A landing may settle a moment (and eases back into its walk); nothing else stops.
+          const still = ground && !ks.includes("land") && Math.abs(v) < 3 ? (q?.still ?? 0) + 1 : 0;
+          longestStill = Math.max(longestStill, still);
+          pace.set(key, { v, ks, still });
+        }
         last.set(key, { x: s.x, y: s.y, op: s.op, k: s.act.k });
       }
       expect(new Set(wd.ws.map((s) => s.w.pic)).size).toBe(wd.ws.length);
       expect(wd.ws.length).toBeLessThanOrEqual(8);
     }
+    // Its pace on the line eased, never stepped (a dodge's step aside on top of it is quicker but
+    // eased too), and never still for more than the frames a turn round passes through 0 in.
+    expect(worstStep).toBeLessThanOrEqual(ACC * DT + 0.01);
+    expect(worstGuardStep).toBeLessThan(25);
+    expect(longestStill).toBeLessThanOrEqual(4);
     expect([...hows].sort()).toEqual(["brace", "counter", "dodge", "none"]);
     expect(stomps).toBeGreaterThan(0);
     expect(backs).toBeGreaterThan(0);

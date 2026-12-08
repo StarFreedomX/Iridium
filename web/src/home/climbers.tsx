@@ -1,5 +1,5 @@
-// Faces walk the home page's line (kumo, 2026-12-07): slower uphill, quicker down; at a peak a
-// pause and a hop, then on or back; in a valley a little bounce; now and then two keep together,
+// Faces walk the home page's line (kumo, 2026-12-07): slower uphill, quicker down; at a peak slower
+// and a hop, then on or back; in a valley a little bounce; never a halt; now and then two keep together,
 // one behind the other. 风味装饰 or not (kumo, 2026-12-08): the people online are the first of
 // them, so they say who is online. A small toy (kumo, 2026-12-08): now and then one leaps at
 // another's head, which may brace, step aside or hop up to meet it; a stomped one tumbles off, goes
