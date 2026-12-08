@@ -210,6 +210,17 @@ export function Hand({ channel, show: blank, bottom }: { channel: string; show: 
   // picked, the one picked last, whatever is pointed at (kumo, 2026-12-07).
   const [pointed, setNear] = useState<Card | null>(null);
   const near = picked.length ? picked[picked.length - 1]! : pointed;
+  // The cards over the rest, each by how high (the later picked, the higher): a picked one; one
+  // let go stays there, landed, till another is picked, so no card is ever covered as it lands
+  // (kumo, 2026-12-08).
+  const [over, setOver] = useState<ReadonlyMap<string, number>>(new Map());
+  const overs = useRef(0);
+  const pressed = (key: string) => {
+    if (picked.some((x) => x.key === key)) return;
+    const next = new Map([...over].filter(([k]) => picked.some((x) => x.key === k)));
+    next.set(key, ++overs.current);
+    setOver(next);
+  };
   // The fan's room: the pane's width, read as it changes (the cards closer as it narrows).
   const box = useRef<HTMLDivElement>(null);
   const [w, setW] = useState(0);
@@ -238,13 +249,13 @@ export function Hand({ channel, show: blank, bottom }: { channel: string; show: 
   // under them.
   const low = Math.max(0, ...Array.from({ length: n + 1 }, (_, i) => fan.slot(i)).map((p) => p.y + (cw / 2) * Math.sin((Math.abs(p.r) * Math.PI) / 180)));
   const foot = (phone ? 12 : 20) + low;
-  // Each in its place, always; a picked one over the rest, the one picked last on top, the rest in
-  // their order (CardKey: lifted where it lies, over them from the start, back under at the end).
+  // Each in its place, always; one over the rest (over: a picked one, the one picked last on top,
+  // and one let go since) as high as it went there, the rest in their order.
   const at = (i: number): CSSProperties => {
     const p = fan.slot(i);
     const k = cards[i]?.key;
-    const order = k === undefined ? -1 : picked.findIndex((x) => x.key === k);
-    return { position: "absolute", left: 0, bottom: foot, zIndex: order < 0 ? i + 1 : n + 2 + order, "--x": `${p.x}px`, "--r": `${p.r}deg`, "--y": `${p.y}px` } as CSSProperties;
+    const up = k === undefined ? undefined : (over.get(k) ?? (picked.some((x) => x.key === k) ? 0 : undefined));
+    return { position: "absolute", left: 0, bottom: foot, zIndex: up === undefined ? i + 1 : n + 2 + up, "--x": `${p.x}px`, "--r": `${p.r}deg`, "--y": `${p.y}px` } as CSSProperties;
   };
   return (
     <div
@@ -267,7 +278,7 @@ export function Hand({ channel, show: blank, bottom }: { channel: string; show: 
       >
         <div className={cn("relative h-full", phone && "g-drift")} style={{ width: fan.track, "--drift-amp": "6px" } as CSSProperties}>
           {cards.map((c, i) => (
-            <CardKey key={c.key} c={c} hue={hues.get(c.key) ?? 250} on={picked.some((x) => x.key === c.key)} style={at(i)} phone={phone} near={() => setNear(c)} press={(as, pointer) => show && (setNear(c), toggle(channel, as), toward(i), pointer && keysToComposer(channel))} />
+            <CardKey key={c.key} c={c} hue={hues.get(c.key) ?? 250} on={picked.some((x) => x.key === c.key)} style={at(i)} phone={phone} near={() => setNear(c)} press={(as, pointer) => show && (setNear(c), pressed(c.key), toggle(channel, as), toward(i), pointer && keysToComposer(channel))} />
           ))}
           <MoreCard style={at(n)} phone={phone} channel={channel} near={near && cards.some((c) => c.key === near.key) ? near : null} hue={near ? (hues.get(near.key) ?? 250) : 250} />
         </div>
@@ -288,10 +299,7 @@ function keysToComposer(ch: string) {
 const FANNED = "[transform:translateX(var(--x,0px))_rotate(var(--r,0deg))_translateY(calc(var(--y,0px)-var(--lift,0px)))_scale(var(--k,1))]";
 /** Its moves in one ease; its stacking at once. */
 const MOVE = "[transition-property:transform,box-shadow,color,z-index] [transition-duration:var(--dur-3),var(--dur-3),var(--dur-3),0s] ease-(--ease-out)";
-/** A picked card goes over the rest as its lift begins; one let go goes back under them as it
- *  lands. */
-const OVER = cn(MOVE, "[transition-delay:0s]");
-const UNDER = cn(MOVE, "[transition-delay:0s,0s,0s,var(--dur-3)]");
+
 
 /** A role's card (or a kind's): face, name, what runs it, its persona's first line, on the paper
  *  under a band of its colour. Picked: the band deepens (its colour whole, gone over to it as an
@@ -327,8 +335,9 @@ function CardKey({ c, hue, on, style, phone, near, press }: { c: Card; hue: numb
         phone ? "h-42 w-30" : "h-52 w-38",
         FANNED,
         // Picked: lifted off the deck where it lies, larger a little, its shadow deeper, over the
-        // rest from the start; let go, down again, under them once it lands (kumo, 2026-12-08).
-        on ? cn(OVER, "shadow-[0_14px_30px_rgba(0,0,0,0.24),0_0_0_0.5px_var(--edge)] [--lift:18px] [--k:1.03]") : cn(UNDER, "shadow-[0_3px_10px_rgba(0,0,0,0.12),0_0_0_0.5px_var(--edge)] [--lift:0px] hover:[--lift:8px]"),
+        // rest from the start (Hand's over); let go, down again, still over them (kumo, 2026-12-08).
+        MOVE,
+        on ? "shadow-[0_14px_30px_rgba(0,0,0,0.24),0_0_0_0.5px_var(--edge)] [--lift:18px] [--k:1.03]" : "shadow-[0_3px_10px_rgba(0,0,0,0.12),0_0_0_0.5px_var(--edge)] [--lift:0px] hover:[--lift:8px]",
       )}
     >
       {/* The band ends above the name: the face may cross its edge, the words never (kumo, 2026-12-08). */}
