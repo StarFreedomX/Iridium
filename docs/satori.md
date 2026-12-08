@@ -130,7 +130,7 @@
 
 - 资源不存在回 422 而不是 404（`/v1/internal` 也一样）。
 - 按钮反过来：`interaction/button` 是登录按了 Iridium 发的按钮之后发出的；按下本身走 `/v1/internal/button`。
-- 没有 `guild-added`、`guild-updated`、`guild-removed` 事件；有 `guild-member-added`、`guild-member-removed`。agent 进频道（邀请、`channel.create`、`message.create` 的 `_data.members`、找回）时发 `guild-member-added` 给看得见这个频道的所有连接（kumo，2026-12-07），`user`、`member.user` 是 `agent:<会话>`，`member.nick` 是它在这个频道里的名字，先于它进来后的任何消息；agent 离开暂不发。应用的登录（kumo，2026-12-02）：应用的登录进出一个频道的人（写了它或它的应用，`*` 全体成员不算）时发给它，`guild` 是频道所在的组，`channel` 是那个频道，`user`、`member.user` 是这个登录。`channel.update` 只改名字、位置和 Iridium 自己的（`_data`），`channel.delete` 是归档（不删记录）；文件夹（分类频道）由会话所在的目录生出，不能建也不能删。没有 `guild.update`：组的改名、顺序、拆开是 `PATCH /v1/internal/guilds/{id}`。
+- 组的 `guild-added`、`guild-updated`（改名、换位置）、`guild-removed` 跟着 hub 的 `guilds` 发（`Service.Guilds`，第一次只记下），`guild` 同 `guild.get`，只给看得见那个组的（`SeesGuild`）。有 `guild-member-added`、`guild-member-removed`。agent 进频道（邀请、`channel.create`、`message.create` 的 `_data.members`、找回）时发 `guild-member-added` 给看得见这个频道的所有连接（kumo，2026-12-07），`user`、`member.user` 是 `agent:<会话>`，`member.nick` 是它在这个频道里的名字，先于它进来后的任何消息；agent 离开暂不发。应用的登录（kumo，2026-12-02）：应用的登录进出一个频道的人（写了它或它的应用，`*` 全体成员不算）时发给它，`guild` 是频道所在的组，`channel` 是那个频道，`user`、`member.user` 是这个登录。`channel.update` 只改名字、位置和 Iridium 自己的（`_data`），`channel.delete` 是归档（不删记录）；文件夹（分类频道）由会话所在的目录生出，不能建也不能删。没有 `guild.update`：组的改名、顺序、拆开是 `PATCH /v1/internal/guilds/{id}`。
 - 没有 META 信令、webhook、`proxy_urls`。
 - 自定义 op：6 WATCH、7 STATE（见上），只给网页和主机的连接。
 - 发起登录不叫 `referrer`，放在 `_data.origin`，目前是应用 ID。服务端已按回合记下发起的登录（agent 的 `ir` 按它算），事件里还没带出来。

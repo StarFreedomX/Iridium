@@ -289,6 +289,14 @@ func (s *Service) add(ss api.Session, e entry) {
 	s.out.add(e)
 }
 
+// sees: c sees what e is of: its session, or the folder group a guild-* event tells of (Guilds).
+func (s *Service) sees(c Caller, e entry) bool {
+	if w, ok := guildEvent(e); ok {
+		return s.b.SeesGuild(c, w)
+	}
+	return s.b.Sees(c, e.session)
+}
+
 // hears: login c of an app (not the page's nor the host's) is told e, a message's event (its
 // message, its reactions, a button pressed), only in a channel it is one of the people of (kumo,
 // 2026-12-02: as on a platform, a bot hears the groups it is in); everything else as it sees.
@@ -557,7 +565,7 @@ func (s *Service) deliver(ctx context.Context, cancel func(), cn *conn, done int
 						if len(logins) > 0 {
 							l = logins[0]
 						}
-						if c := (Caller{App: cn.app, Login: l.ID, LoginName: l.Name}); s.b.Sees(c, e.session) && s.hears(c, e) {
+						if c := (Caller{App: cn.app, Login: l.ID, LoginName: l.Name}); s.sees(c, e) && s.hears(c, e) {
 							ev := s.render(e, cn.app, l.ID)
 							if l.ID != "" {
 								lg := loginOf(cn.app, l, cn.sn(l.ID), false)
@@ -574,7 +582,7 @@ func (s *Service) deliver(ctx context.Context, cancel func(), cn *conn, done int
 							if e.app != cn.app || e.login != l.ID {
 								continue
 							}
-						} else if c := (Caller{App: cn.app, Login: l.ID, LoginName: l.Name}); !s.b.Sees(c, e.session) || !s.hears(c, e) {
+						} else if c := (Caller{App: cn.app, Login: l.ID, LoginName: l.Name}); !s.sees(c, e) || !s.hears(c, e) {
 							continue
 						}
 						ev := s.render(e, cn.app, l.ID)

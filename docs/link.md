@@ -89,6 +89,10 @@
 - 对方是旧版、不认 `_live`：照旧整条到，同样每条算一次。
 - 整条的连接收不到对方回合里消息的后续改动（改、提问关闭）；这边只有网页和 `ir` 读远端频道，都要 `_live`。
 
+### 改名（kumo，2026-12-08）
+- 对方的组改名、换位置、建、删：对方发 `guild-added`、`guild-updated`、`guild-removed`（`Service.Guilds`，跟着 hub 的 `guilds`），只给看得见那个组的（`SeesGuild`，Link 应用只看共享的组）。这边经 `nodeIDs` 改写成 `<节点>/<ID>`，改记着的组（`remotes.Guilds`），发给读远端的人（`guildSeen`：远端的组照远端频道，只给管理者）；网页收到远端组的事件再读一次列表。
+- 频道改名本来就有 `channel-updated`（跟着 `list`），同样到这边，网页再读一次列表。
+
 ## 共享（文件夹组）
 
 Link 共享的除了 agent 种类，还有文件夹组（kumo，2026-12-06，`docs/node.md`“Link 共享”）。

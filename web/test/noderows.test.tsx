@@ -12,7 +12,7 @@ import { api, queryClient, speakAs } from "../src/api/client";
 import type { App, Session, Workspace } from "../src/api/types.gen";
 import { t } from "../src/i18n";
 import { isFar } from "../src/node";
-import { nodeRowsQ, readNodeRows, readSoon, READ_EVERY, type NodeRows } from "../src/noderows";
+import { heard, nodeRowsQ, readNodeRows, readSoon, READ_EVERY, type NodeRows } from "../src/noderows";
 import { hashOf, parse } from "../src/route";
 import { blockOf } from "../src/satori";
 import { LINK, placed } from "../src/chat/gallery-lib";
@@ -94,6 +94,21 @@ describe("reading them", () => {
     readSoon();
     await vi.advanceTimersByTimeAsync(100 + READ_EVERY + 100);
     expect(read).toHaveBeenCalledTimes(2);
+  });
+
+  test("read again for a node's group renamed or a word said in its channel; not for a piece still being written, nor this one's own group", async () => {
+    vi.useFakeTimers();
+    const read = vi.spyOn(queryClient, "fetchQuery").mockImplementation(() => Promise.resolve(BEE) as never);
+    const after = async (e: Parameters<typeof heard>[0]) => {
+      read.mockClear();
+      heard(e);
+      await vi.advanceTimersByTimeAsync(READ_EVERY + 10);
+      return read.mock.calls.length;
+    };
+    expect(await after({ type: "guild-updated", guild: { id: "bee/1", name: "renamed" } })).toBe(1);
+    expect(await after({ type: "guild-updated", guild: { id: "1", name: "mine" } })).toBe(0);
+    expect(await after({ type: "message-updated", channel: { id: "bee/c1" }, message: { id: "5", content: "wri", _data: { writing: true } } })).toBe(0);
+    expect(await after({ type: "message-updated", channel: { id: "bee/c1" }, message: { id: "5", content: "written" } })).toBe(1);
   });
 });
 

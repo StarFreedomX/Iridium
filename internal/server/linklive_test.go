@@ -1,6 +1,7 @@
 package server
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -8,6 +9,8 @@ import (
 
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/channel"
+	"github.com/kumoSleeping/iridium/internal/config"
+	"github.com/kumoSleeping/iridium/internal/discover"
 	"github.com/kumoSleeping/iridium/internal/route"
 	"github.com/kumoSleeping/iridium/internal/satori"
 	"github.com/kumoSleeping/iridium/internal/session"
@@ -159,5 +162,87 @@ func TestRemoteEventCounts(t *testing.T) {
 	put("message-created", "903", "a person", nil, channel.KindUser)
 	if n := unread(); n != 3 || marks() != m {
 		t.Fatalf("after: unread %d, marks %d (were %d)", n, marks(), m)
+	}
+}
+
+// A group renamed or moved at A, or a channel of it renamed, reaches B as it is done
+// (docs/link.md "改名"): guild-updated, channel-updated, their ids B's, what B knows of A's groups
+// brought up to date; a group A does not share with B, nothing.
+func TestLinkRemoteGuildEvents(t *testing.T) {
+	t.Parallel()
+	b, a := start(t), startWith(t, withStartedDiscover(t))
+	_, node := pairBoth(t, a, b)
+	g, err := a.s.st.CreateWorkspace("g", a.work+"/g")
+	if err != nil {
+		t.Fatal(err)
+	}
+	h, err := a.s.st.CreateWorkspace("h", a.work+"/h")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var made satori.Channel
+	a.wantSat(200, "web", "channel.create", map[string]any{"data": map[string]any{"name": "room"}, "_data": map[string]any{"cwd": a.work}}, &made)
+	a.s.st.Assign(made.ID, g, true)
+	link := a.s.links.List()[0]
+	a.want(200, "socket", "PATCH", "/v1/internal/serverlinks/"+link.ID, api.ServerLinkPatch{Groups: &[]int64{g}}, nil)
+	here, gHere, hHere := node+"/"+made.ID, fmt.Sprint(node, "/", g), fmt.Sprint(node, "/", h)
+	// What B knows of A's groups: read once.
+	var gl satori.List[satori.Guild]
+	b.wantSat(200, "web", "guild.list", nil, &gl)
+	page := follow(t, b, true)
+	await := func(what string, ok func(e satori.Event) bool) satori.Event {
+		t.Helper()
+		for deadline := time.After(15 * time.Second); ; {
+			select {
+			case e := <-page:
+				if e.Type == "guild-added" || e.Type == "guild-updated" || e.Type == "guild-removed" {
+					if e.Guild != nil && e.Guild.ID == hHere {
+						t.Fatalf("a group not shared, told: %+v", e)
+					}
+				}
+				if ok(e) {
+					return e
+				}
+			case <-deadline:
+				t.Fatalf("no %s at B", what)
+			}
+		}
+	}
+	renamed := func(id, name string) func(e satori.Event) bool {
+		return func(e satori.Event) bool {
+			return strings.HasPrefix(e.Type, "guild-") && e.Guild != nil && e.Guild.ID == id && e.Guild.Name == name
+		}
+	}
+	a.want(200, "web", "PATCH", fmt.Sprint("/v1/internal/guilds/", h), api.GuildPatch{Name: ptr("h1")}, nil)
+	a.want(200, "web", "PATCH", fmt.Sprint("/v1/internal/guilds/", g), api.GuildPatch{Name: ptr("g1")}, nil)
+	await("g1", renamed(gHere, "g1"))
+	a.want(200, "web", "PATCH", fmt.Sprint("/v1/internal/guilds/", g), api.GuildPatch{Name: ptr("g2")}, nil)
+	e := await("g2", renamed(gHere, "g2"))
+	if e.Type != "guild-updated" || e.Guild.Data == nil || e.Guild.Data.Node != node || e.Guild.Data.Path != "" {
+		t.Fatalf("renamed at B: %s %+v", e.Type, e.Guild.Data)
+	}
+	var known []satori.Guild
+	b.s.remotes.update(b.s, node, func(n *remoteNode) { known = slices.Clone(n.Guilds) })
+	if i := slices.IndexFunc(known, func(x satori.Guild) bool { return x.ID == gHere }); i < 0 || known[i].Name != "g2" {
+		t.Fatalf("known at B: %+v", known)
+	}
+	// Its channel renamed: channel-updated, by its id at B.
+	a.wantSat(200, "web", "channel.update", map[string]any{"channel_id": made.ID, "data": map[string]any{"name": "hall"}}, nil)
+	await("channel-updated", func(e satori.Event) bool {
+		return e.Type == "channel-updated" && e.Channel != nil && e.Channel.ID == here && e.Channel.Name == "hall"
+	})
+}
+
+// withStartedDiscover is withDiscover, running: what it finds told as it changes (the hub's
+// "guilds" among it).
+func withStartedDiscover(t *testing.T) func(*Server, config.Config, string) {
+	return func(s *Server, cfg config.Config, _ string) {
+		empty := t.TempDir()
+		x := discover.New(discover.Options{ClaudeDir: cfg.ClaudeHome, CodexHome: empty, PiSessions: empty, DshHome: empty, Store: s.st, Hub: s.hub, Procs: discover.ProcFS{Root: empty}, Logf: t.Logf, Settle: 10 * time.Millisecond})
+		if err := x.Start(); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(x.Close)
+		s.Discover = x
 	}
 }

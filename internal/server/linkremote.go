@@ -898,6 +898,10 @@ func (r *remotes) node(s *Server, app string) *remoteNode {
 // written goes to the connections here that take them so, and once it is whole (or as it comes
 // whole, from an Iridium before that) it is counted, once, and told whole to the others.
 func (s *Server) remoteEvent(app string, ev satori.Event) {
+	if s.sat != nil && ev.Channel == nil && ev.Guild != nil && strings.HasPrefix(ev.Type, "guild-") {
+		s.remoteGuildEvent(app, ev)
+		return
+	}
 	if s.sat == nil || ev.Channel == nil || ev.Channel.ID == "" {
 		return
 	}
@@ -981,6 +985,39 @@ func (s *Server) remoteEvent(app string, ev satori.Event) {
 			go s.remoteWake(app, here.Channel, seq, m)
 		}
 	}
+}
+
+// remoteGuildEvent takes guild-added, guild-updated or guild-removed of Iridium app (a group it
+// shares here, made, renamed, moved, gone: satori.Service.Guilds): its ids made this one's, what is
+// known of its groups brought up to date, kept in the outbox for those who read what it shares.
+func (s *Server) remoteGuildEvent(app string, ev satori.Event) {
+	self := ""
+	if id, ok := s.linkc.Of(app); ok {
+		self = s.linkc.Self(id)
+	}
+	raw, err := json.Marshal(ev)
+	if err != nil {
+		return
+	}
+	var here satori.Event
+	if json.Unmarshal(s.fromNode(nodeIDs{app: app, self: self}, "event", raw), &here) != nil || here.Guild == nil || here.Guild.Data == nil {
+		return
+	}
+	g := *here.Guild
+	s.remotes.update(s, app, func(n *remoteNode) {
+		i := slices.IndexFunc(n.Guilds, func(x satori.Guild) bool { return x.ID == g.ID })
+		switch {
+		case here.Type == "guild-removed":
+			if i >= 0 {
+				n.Guilds = slices.Delete(n.Guilds, i, i+1)
+			}
+		case i >= 0:
+			n.Guilds[i] = g
+		default:
+			n.Guilds = append(n.Guilds, g)
+		}
+	})
+	s.sat.Put(g.ID, here)
 }
 
 // remoteKind is the kind of the message event ev tells of (its _data.kind; the event's where it
