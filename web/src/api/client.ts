@@ -59,6 +59,7 @@ import type {
   Workspace,
   FolderPatch,
   GuildPatch,
+  NewGuild,
 } from "./types.gen";
 import type { AuthenticatorCode, AuthenticatorSetup, BindPasskey, Device, Devices, PasskeyCeremony, Passkeys, PasskeyDevice, ShellOutput, ShellRun, ShellStarted } from "./types.gen";
 import type { Agent, AgentQuota, Quota, QuotaRefresh, SecretInfo, Secrets, SetSecret, Usage } from "./types.gen";
@@ -494,6 +495,9 @@ export const api = {
   /** A folder group renamed, moved among the groups (position, 0 first), or taken apart at its
    *  folder (split: its subfolders groups of their own). */
   patchGuild: (id: number, p: GuildPatch) => writeAgain<{ ok: boolean }>("PATCH", `/v1/internal/guilds/${id}`, p),
+  /** A folder group made by hand: its folder a place ("<computer>:<path>" at a computer, the path
+   *  alone here), there now; answers the group. */
+  newGuild: (g: NewGuild) => write<Workspace>("POST", "/v1/internal/guilds", g),
   /** A folder marked: its colour tag ("" off), pinned, where it was dragged (reorder.ts): channel.update of its channel. */
   markFolder: (path: string, p: FolderPatch) => sat<object>("channel.update", { channel_id: folderChannel(path), _data: p }, true),
   /** machine: a computer (its ID); its paths '/'-separated. Asked and answered as places

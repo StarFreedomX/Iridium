@@ -137,8 +137,8 @@ test("every 上下文 opens the window (showRecord), never the page of the sessi
   const lines = files(src).flatMap((f) =>
     readFileSync(f, "utf8")
       .split("\n")
-      .filter((l) => l.includes('t("channel.session")'))
-      .map((l) => [relative(src, f), l] as const),
+      // With the lines over it: a menu item's press is said on its opening tag (members.tsx).
+      .flatMap((l, i, all) => (l.includes('t("channel.session")') ? [[relative(src, f), all.slice(Math.max(0, i - 4), i + 1).join("\n")] as const] : [])),
   );
   expect(lines.length).toBeGreaterThanOrEqual(3);
   for (const [f, l] of lines) {

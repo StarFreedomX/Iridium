@@ -209,7 +209,7 @@ export function useMachines(includeHost = false): Machine[] {
   if (!ms) {
     const all = d.apps
       .filter((a) => a.computer)
-      .map((a) => ({ ...a.computer!, id: a.host ? "" : a.id, name: a.name, avatar: a.avatar, online: a.online }))
+      .map((a) => ({ ...a.computer!, id: a.host ? "" : a.id, name: a.name, avatar: a.avatar, online: a.online, owner: a.owner }))
       .sort((a, b) => a.name.toLowerCase().localeCompare(b.name.toLowerCase()));
     ms = { all, paired: all.filter((m) => m.id) };
     machinesOf.set(d, ms);

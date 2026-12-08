@@ -2,8 +2,14 @@
 // (api.Guilds: the groups in the order they were dragged to, the folders' colour, pin and the key
 // each was dragged to). The list reads them as it always did: the groups (Workspace[]), where the
 // rows were put (Places) and the folders' colours, each made once per state.
+import { useSyncExternalStore } from "react";
+import { api, ApiError } from "./api/client";
 import type { Color, FolderPatch, Guilds, Workspace } from "./api/types.gen";
-import { useCarried } from "./store";
+import { t } from "./i18n";
+import { placeArg, type Place } from "./places";
+import { getCarried, setCarried, useCarried } from "./store";
+import { madeByHand } from "./tree";
+import { errText, toast } from "./toast";
 
 /** Where the rows of the list were put by hand: the groups' rows by key (w<id>) in their order,
  *  the folders' keys by path (as grouped), the folders pinned. */
@@ -58,3 +64,43 @@ export function withGroupOrder(g: Guilds, keys: string[]): Guilds {
 
 /** The carried "guilds", if the stream has it. */
 export const useGuilds = () => useCarried<Guilds>("guilds");
+
+// ---- a group made by hand (POST internal/guilds) ----
+
+/** The group just made from this page, to be named in its row at once (sidebar.tsx WsRow): its id,
+ *  none when there is none to name. */
+let fresh: number | null = null;
+const freshFns = new Set<() => void>();
+const tellFresh = (id: number | null) => ((fresh = id), freshFns.forEach((f) => f()));
+const onFresh = (f: () => void) => (freshFns.add(f), () => void freshFns.delete(f));
+/** The group to be named now (makeGroup), none once its row has taken it (freshTaken). */
+export const useFresh = () => useSyncExternalStore(onFresh, () => fresh);
+export const freshTaken = () => tellFresh(null);
+
+/** Why a group was not made, in the page's words: its folder not there, its computer not connected,
+ *  not its owner's (kumo, 2026-12-08); else the server's. */
+export function groupWhy(e: unknown): string {
+  if (e instanceof ApiError) {
+    const code = (e.body as { code?: unknown } | null | undefined)?.code;
+    if (e.status === 422 || code === "no_such_path") return t("row.gone");
+    if (e.status === 409 || code === "offline") return t("group.offline");
+    if (e.status === 403) return t("group.ownerOnly");
+  }
+  return errText(e);
+}
+
+/** The folder at p made a group (kumo + Mio, 2026-12-08): in the list at once, its row then named
+ *  in place (useFresh), its name the folder's at first; refused, said why. The group, or null. */
+export async function makeGroup(p: Place): Promise<Workspace | null> {
+  try {
+    const g = await api.newGuild({ path: placeArg(p.machine, p.path) });
+    madeByHand.add(g.id);
+    const was = getCarried<Guilds>("guilds") ?? NO_GUILDS;
+    if (!was.guilds.some((x) => x.id === g.id)) setCarried("guilds", { ...was, guilds: [...was.guilds, g] });
+    tellFresh(g.id);
+    return g;
+  } catch (e) {
+    toast(t("group.notMade"), { error: true, description: groupWhy(e) });
+    return null;
+  }
+}

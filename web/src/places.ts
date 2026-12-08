@@ -9,7 +9,7 @@ export type Place = { machine?: string; path: string };
 export type BrowseAt = Place & { within?: string; workspace?: number };
 
 const opens = new Set<(p: Place) => void>();
-const creates = new Set<(p: Place) => void>();
+const creates = new Set<(p: BrowseAt) => void>();
 
 /** The place shown in the list, or the "+" opened there when no listed group holds it. */
 export function openPlace(p: Place): void {
@@ -17,8 +17,8 @@ export function openPlace(p: Place): void {
   else createAt(p);
 }
 
-/** The top "+" opened at the place's machine, in its folder. */
-export function createAt(p: Place): void {
+/** The top "+" opened at the place's machine, in its folder (the file browser; within, kept in it). */
+export function createAt(p: BrowseAt): void {
   creates.forEach((f) => f(p));
 }
 
@@ -29,7 +29,7 @@ export function onOpenPlace(fn: (p: Place) => void): () => void {
 }
 
 /** The top "+"'s: opens at a place (createAt). Returns what stops it. */
-export function onCreateAt(fn: (p: Place) => void): () => void {
+export function onCreateAt(fn: (p: BrowseAt) => void): () => void {
   creates.add(fn);
   return () => void creates.delete(fn);
 }

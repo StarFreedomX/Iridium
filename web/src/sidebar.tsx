@@ -9,14 +9,14 @@
 // (colors.ts); a group's: rename, its path. The mouse resting
 // on a row fetches its chat ahead.
 import { Menu } from "@base-ui/react/menu";
-import { Archive, ArchiveRestore, RotateCw, Bookmark, BookmarkMinus, BookmarkX, Bot, Check, CheckCheck, ChevronRight, Contact, Copy, Ellipsis, Folder, FolderOpen, ListCollapse, MessageSquarePlus, Moon, Pencil, Pin, PinOff, Plus, Search, Square, FolderPlus } from "lucide-react";
+import { Archive, ArchiveRestore, RotateCw, Bookmark, BookmarkMinus, BookmarkX, Bot, Check, CheckCheck, ChevronRight, Contact, Copy, Ellipsis, ListCollapse, MessageSquarePlus, Moon, Pencil, Pin, PinOff, Plus, Search, Square, FolderPlus } from "lucide-react";
 import { ConfirmIcon, confirmName, confirmTitle } from "./confirmname";
 import { Fragment, lazy, memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactElement, type ReactNode, type RefObject } from "react";
 import { api } from "./api/client";
 import { openChat } from "./route";
 import { recordAhead, showRecord } from "./chat/recordopen";
 import type { Agent, Color, Guilds, Need, Session } from "./api/types.gen";
-import { NO_GUILDS, placesOf, withGroupOrder, withMark, type Places } from "./guilds";
+import { freshTaken, NO_GUILDS, placesOf, useFresh, withGroupOrder, withMark, type Places } from "./guilds";
 import { colorVar, COLORS, useFolderColors } from "./colors";
 import { ahead, behind } from "./chats";
 import { t, useLang } from "./i18n";
@@ -40,13 +40,14 @@ import { useApp } from "./irapp";
 import { PLACE_DRAG, SESSION_DRAG } from "./chat/refs";
 import { atOf, badge, isQuiet, markAllRead, markRead, onUnread, setQuiet, unreadOf, useAt, useQuiet, useUnread } from "./unread";
 import { Face, FaceStack } from "./chat/channel/face";
-import { CloudBadge, MachineFace, shownPath, useLate, useMachine, type Machine } from "./machines";
+import { MachineFace, OwnerBadge, remoteOf, shownPath, useLate, useMachine, type Machine } from "./machines";
+import { FolderMark, GroupKey } from "./groupcard";
 import { getCarried, setCarried, useCarried, useLink, useList, useListed } from "./store";
 import { channelLamp, isMulti, worksFor } from "./chat/channel/lib";
 import { useVoiceItem, VoiceDock, VoiceMark } from "./voice/dock";
 import { ANY, dropMark, dropTarget, endDrag, listDrop, pinFolder, placeFolder, placeGroup as placeGroupKey, placeSession, startDrag, touchDrag, useDragged, useOver, type Dragged, type Edge, type Over } from "./reorder";
 import { usePx } from "./chat/size";
-import { isFar, nodeIn, nodeOf, type NodeInfo } from "./node";
+import { badgeSize, isFar, nodeIn, nodeOf, type NodeInfo } from "./node";
 import { NodeGroupMark, NodeGroupState, NodeOn, useNode } from "./nodebadge";
 
 const STEP = 18;
@@ -320,6 +321,10 @@ export function Sidebar(p: Props) {
   }, []);
   const scrolled = useRef(0);
   useLayoutEffect(() => void (!p.searching && list.current && (list.current.scrollTop = scrolled.current)), [p.searching]);
+  // A group just made from this page (guilds.ts makeGroup), named in its row (WsRow): on a phone
+  // the sheet brought out to it.
+  const fresh = useFresh();
+  useEffect(() => void (fresh !== null && p.tree.workspaces.some((w) => w.id === fresh) && p.reveal?.()), [fresh, p.tree]); // eslint-disable-line react-hooks/exhaustive-deps
   // A place pressed elsewhere (a card in a chat, places.ts): its group opened and scrolled to, its
   // folder too, nothing selected; one no group listed holds, the "+" opened there.
   const now = useRef({ tree: p.tree, expanded: p.expanded, toggle: p.toggle, reveal: p.reveal });
@@ -509,6 +514,7 @@ export function Sidebar(p: Props) {
           node={node}
           scratch={!!w.scratch}
           folderGone={!!w.gone}
+          makes={makes(w)}
           id={w.id}
           name={w.name}
           sessions={w.rows.flatMap((r) => (r.kind === "session" ? [r.s] : folderSessions(r.f)))}
@@ -797,30 +803,6 @@ function TrashLid({ open }: { open: boolean }) {
   );
 }
 
-/** A folder shut or open: both drawn, cross-faded (motion.css "swap"); tagged, in its colour and
- *  faintly filled with it. */
-function FolderMark({ open, color, remote, size = 15, className }: { open: boolean; color?: Color; remote?: boolean; size?: number; className?: string }) {
-  const mark = (
-    <span
-      data-on={open || undefined}
-      className={cn("g-swap transition-colors duration-(--dur-2)", color ? "[&_svg]:[fill:color-mix(in_oklch,currentColor_24%,transparent)]" : (className ?? "text-ink-3"))}
-      style={color ? { color: colorVar(color) } : undefined}
-      aria-hidden
-    >
-      <Folder size={size} />
-      <FolderOpen size={size} />
-    </span>
-  );
-  if (!remote) return mark;
-  // At another machine: a cloud over the folder's lower corner (the user, 2026-11-08).
-  return (
-    <span className="relative grid">
-      {mark}
-      <CloudBadge label={t("nav.remoteFolder")} />
-    </span>
-  );
-}
-
 /** Its column is every row's, a chevron in it or not, so the names line up. onClick: a key of its
  *  own (a launcher's, folding those hung under it), the row's press still the row's. */
 function Chevron({ state, onClick }: { state?: "open" | "closed"; onClick?: () => void }) {
@@ -956,10 +938,12 @@ function DropLine({ list }: { list: RefObject<HTMLDivElement | null> }) {
  *  folder's (the user, 2026-11-08: a group is a folder now), rename, its path copied, open or
  *  folded. No 显示方式 and no 按子文件夹拆开 (kumo, 2026-12-01): groups are one level, the
  *  folders in one drawn in it. 未归类 itself (id 0): its sessions archived. */
-function WsRow({ flip, id, name, root, sessions, hung, machine, remote, node, scratch, folderGone, open, onToggle, foldBack, newSub, end, wkey, place }: { flip: string; id: number; name: string; root: string; sessions: Session[]; hung: Session[]; machine?: Machine; remote?: boolean; node?: NodeInfo; scratch?: boolean; folderGone?: boolean; open: boolean; onToggle: () => void; foldBack?: () => void; newSub?: () => void; end: ReactNode; wkey: string; place: (key: string, target: string, edge: Edge) => void }) {
+function WsRow({ flip, id, name, root, sessions, hung, machine, remote, node, scratch, folderGone, makes, open, onToggle, foldBack, newSub, end, wkey, place }: { flip: string; id: number; name: string; root: string; sessions: Session[]; hung: Session[]; machine?: Machine; remote?: boolean; node?: NodeInfo; scratch?: boolean; folderGone?: boolean; makes: boolean; open: boolean; onToggle: () => void; foldBack?: () => void; newSub?: () => void; end: ReactNode; wkey: string; place: (key: string, target: string, edge: Edge) => void }) {
   // Dragged among all the groups' rows.
   const lane = "";
   const machines = useMachines();
+  // This server's computer, for its card (its system).
+  const host = useMachines(true).find((m) => !m.id);
   const me = useMe().data;
   // A guest: no change to the group or its sessions (docs/api.md "身份").
   const full = manages(me);
@@ -967,6 +951,15 @@ function WsRow({ flip, id, name, root, sessions, hung, machine, remote, node, sc
   const real = id !== 0 && full && !node;
   const [at, setAt] = useMenuAt();
   const [renaming, setRenaming] = useState(false);
+  // Just made from this page (guilds.ts makeGroup): in sight, then named in place, its folder's
+  // name given and selected (kumo + Mio, 2026-12-08); Enter keeps what is typed, Esc the name.
+  const fresh = useFresh();
+  useEffect(() => {
+    if (fresh !== id || !real) return;
+    freshTaken();
+    document.querySelector(`[data-flip="${CSS.escape(flip)}"]`)?.scrollIntoView({ block: "nearest" });
+    setRenaming(true);
+  }, [fresh, id, real, flip]);
   // Held and moved: dragged among all groups' rows, as with a mouse (reorder.ts touchDrag). A
   // scratch folder's (临时) stays last, its name the page's: neither dragged nor renamed.
   const movable = real && !renaming && !scratch;
@@ -1026,10 +1019,18 @@ function WsRow({ flip, id, name, root, sessions, hung, machine, remote, node, sc
         expanded={open}
         // Its folder at the far left, its name a size up.
         reveal
+        // A group of this Iridium's (not 未归类, not a node's): its folder a key of its own, its
+        // card popping out of it (groupcard.tsx; kumo, 2026-12-08).
         icon={
-          <NodeGroupMark node={node}>
-            <WsMark open={open} remote={!!remote} color={color} />
-          </NodeGroupMark>
+          id !== 0 && !node ? (
+            <GroupKey g={{ id, name, root, m: machine, host, sessions, gone: folderGone, color, makes, browses: full }}>
+              <WsMark open={open} remote={!!remote} m={machine} color={color} />
+            </GroupKey>
+          ) : (
+            <NodeGroupMark node={node}>
+              <WsMark open={open} remote={!!remote} m={machine} color={color} />
+            </NodeGroupMark>
+          )
         }
         // Its node not connected: greyed, 已断开 after its name (NodeGroupState).
         faded={!!node && !node.online}
@@ -1081,8 +1082,8 @@ function FolderLabel({ path }: { path: string }) {
   return <span className={jeb(path)}>{sp.m ? sp.label : tilde(path)}</span>;
 }
 
-function WsMark({ open, remote, color }: { open: boolean; remote: boolean; color?: Color }) {
-  return <FolderMark open={open} remote={remote} color={color} className="text-ink-2" />;
+function WsMark({ open, remote, m, color }: { open: boolean; remote: boolean; m?: Machine; color?: Color }) {
+  return <FolderMark open={open} remote={remote} m={m} color={color} className="text-ink-2" />;
 }
 
 /** My favorites' row (favorites.ts): open or folded; a session dropped on it goes first among
@@ -1564,7 +1565,8 @@ export const SessionRow = memo(function SessionRow({ s, where, depth, flip, sele
           <Tip label={[multi ? multi.map((a, i) => `${agentName(members?.[i]?.agent ?? a.agent ?? s.agent)} ${a.nick ?? ""}`.trim()).join(", ") : agentName(one?.agent ?? s.agent), machine?.name, s.subagent && t("row.subagent"), away ? t("status.offline") : status !== "idle" && told].filter(Boolean).join(" · ")} side="bottom">
             <span className="relative grid">
               <RowFace s={s} group={multi?.map((a, i) => ({ id: a.session, agent: members?.[i]?.agent ?? a.agent ?? s.agent }))} one={one} unread={unread} quiet={(quiet && !at) || !!s.archived} wine={status === "compacting"} />
-              {remote && <CloudBadge label={machine?.name ?? t("nav.remoteFolder")} />}
+              {/* At another computer (out of its group): its owner's face on the corner (kumo, 2026-12-08). */}
+              {remote && <OwnerBadge m={machine} size={badgeSize(36)} />}
               {/* Another Iridium's: its node's badge; a session it runs for this one only out of its
                   group (its group's row says it there), a channel of its in its group too. */}
               {(!machineShown || far) && !s.subagent && (nodeOf(s) || far) && <NodeOn of={s} size={36} />}
@@ -1768,7 +1770,7 @@ function FolderRow({ f, depth, label, hung, open, onToggle, foldBack, newSub, pl
         expanded={open}
         onClick={onToggle}
         // No chevron: the folder itself is open or shut (the user, 2026-11-06).
-        icon={<FolderMark open={open} color={color} remote={remotePath(f.path)} />}
+        icon={<FolderMark open={open} color={color} remote={remotePath(f.path)} m={remoteOf(f.path, machines)?.m} />}
         label={label}
         // Pinned: the pin a session's row has, where it has it (the user, 2026-11-09).
         end={

@@ -841,7 +841,7 @@ function AtList({ open, sections, at, pick, point }: { open: boolean; sections: 
                     </>
                   ) : (
                     <>
-                      <PlaceIcon remote={!!r.p.machine} size={15} />
+                      <PlaceIcon machine={r.p.machine} size={15} />
                       <span className={cn("min-w-0 truncate", r.hint ? "shrink" : "flex-1")}>{r.p.name}</span>
                       {r.hint && (
                         <span className="ml-auto max-w-[55%] min-w-0 shrink-0 truncate text-xs text-ink-3 [direction:rtl]">

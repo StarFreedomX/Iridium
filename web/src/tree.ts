@@ -83,6 +83,10 @@ export const working = (s: Session, parent: Session | undefined, now: number) =>
  *  machine "<machine>:<cwd, '/'-separated>", as that machine's groups' roots are written. */
 export const groupPath = (s: Pick<Session, "cwd" | "computer">) => (s.computer ? `${s.computer}:${s.cwd.replaceAll("\\", "/")}` : s.cwd);
 
+/** The groups made by hand from this page since it loaded (guilds.ts makeGroup): listed though no
+ *  channel is in them yet. */
+export const madeByHand = new Set<number>();
+
 /** A folder at another computer: its path is "<computer ID>:…", never absolute here (a Windows
  *  drive, C:/x, is a path here; internal/place FromKey). */
 export const remotePath = (path: string) => path !== "" && !path.startsWith("/") && !path.startsWith("~") && !isDrive(path);
@@ -302,9 +306,12 @@ export function buildTree(all: Session[], workspaces: Workspace[], unsorted: str
     // Pinned folders above the sessions at the root, the rest under them.
     return { key, id, name, root, rows: [...sub.filter((f) => f.pinned).map(folder), ...rows, ...sub.filter((f) => !f.pinned).map(folder)], count: sessions.length, ...(machine ? { machine } : {}), ...(only ? { only } : {}), ...(scratch ? { scratch } : {}), ...(at ? { node: at } : {}), ...(gone ? { gone } : {}) };
   };
-  // A group is a folder sessions are in (the user, 2026-11-08): one with none shown is not listed.
-  // One row a group, wherever its sessions run (2026-11-10: no group listed at two machines).
-  const nodes = workspaces.filter((w) => byWs.get(w.id)?.length).map((w) => node(`w${w.id}`, w.id, w.name, w.path, byWs.get(w.id)!, w.only, w.scratch, nodeOf(w), w.gone));
+  // A group is a folder sessions are in (the user, 2026-11-08): one with none shown is not listed,
+  // but one just made by hand from this page (madeByHand; kumo + Mio, 2026-12-08), there to be
+  // named and used before any channel is in it. One row a group, wherever its sessions run
+  // (2026-11-10: no group listed at two machines).
+  const byHand = (w: Workspace) => !!w.id && !nodeOf(w) && madeByHand.has(w.id);
+  const nodes = workspaces.filter((w) => byWs.get(w.id)?.length || byHand(w)).map((w) => node(`w${w.id}`, w.id, w.name, w.path, byWs.get(w.id) ?? [], w.only, w.scratch, nodeOf(w), w.gone));
   // 未归类 has no root: its folders are grouped under the directory all its sessions share, and shown
   // by their whole path (~ for the home directory, not its bare name). One, this machine's: one of
   // another machine's in it only as a person opened it (2026-11-10).

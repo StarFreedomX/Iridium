@@ -20,7 +20,7 @@ import { useMachines } from "../data";
 import { FileBrowserTrigger } from "../filebrowser-trigger";
 import { t } from "../i18n";
 import { Folder, MessageSquare, MessagesSquare } from "lucide-react";
-import { CloudBadge, MachineFace, type Machine } from "../machines";
+import { MachineFace, OwnerBadge, type Machine } from "../machines";
 import type { Place } from "../places";
 import { AGENTS, agentName, cn, Logo, tilde, Tip, titleOf } from "../ui";
 import { Face, FaceStack } from "./channel/face";
@@ -44,12 +44,14 @@ export function placeOf(m: { machine?: string; path: string }, ms: Machine[]): P
   return x && { machine: x.id, path: x.sep === "\\" ? m.path.replaceAll("\\", "/") : m.path };
 }
 
-/** A folder's mark, a cloud on it at another machine. */
-export function PlaceIcon({ remote, label, size = 16 }: { remote: boolean; label?: string; size?: number }) {
+/** A folder's mark; at another computer (machine: its ID or name), its owner's face on its corner
+ *  (OwnerBadge; kumo, 2026-12-08, the cloud before). */
+export function PlaceIcon({ machine, size = 16 }: { machine?: string; size?: number }) {
+  const ms = useMachines();
   return (
     <span className="relative shrink-0 text-ink-3">
       <Folder size={size} className="block" aria-hidden />
-      {remote && <CloudBadge label={label ?? t("nav.remoteFolder")} />}
+      {machine && <OwnerBadge m={machineNamed(machine, ms)} size={9} label={machineNamed(machine, ms)?.name ?? machine} />}
     </span>
   );
 }
@@ -60,7 +62,7 @@ export function PlaceIcon({ remote, label, size = 16 }: { remote: boolean; label
 export function PlaceLines({ name, remote, machine, machineName, path }: { name: string; remote: boolean; machine?: Machine; machineName?: string; path: string }) {
   return (
     <>
-      <PlaceIcon remote={remote} label={machine?.name} />
+      <PlaceIcon machine={remote ? (machine?.id ?? machineName) : undefined} />
       <span className="min-w-0">
         <span className="flex min-w-0 items-center">
           <span className="truncate text-sm text-ink">{name}</span>
@@ -146,7 +148,7 @@ function Mark({ m, size }: { m: Mention | FwdRef; size: number }) {
   const list = useList();
   // A forward pasted (fwdclip.ts): the mark of a forward's card.
   if (m.kind === "forward") return <MessagesSquare size={size} className="shrink-0 text-ink-3" />;
-  if (m.kind === "place") return <PlaceIcon remote={!!m.machine} size={size} />;
+  if (m.kind === "place") return <PlaceIcon machine={m.machine} size={size} />;
   const s = list?.find((x) => x.id.startsWith(m.id));
   if (s) return <SessionFace s={s} list={list ?? []} size={size} />;
   const agents: Agent[] = m.agent ? AGENTS.filter((a) => a === m.agent || agentName(a) === m.agent) : [];

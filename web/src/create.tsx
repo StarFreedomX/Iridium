@@ -75,10 +75,10 @@ export async function newChannel(path: string, ms: Machine[], workspace?: number
   return at && newChannelAt(at.cwd, at.machine, workspace);
 }
 
-/** The "+" of a group's or a folder's row. Pressed: a channel there, opened (opened). At the right
- *  button, or open set by the row's menu: 新建子文件夹, the file browser opened in the row's
- *  folder and kept in it (sub; kumo, 2026-11-25): a folder there gone into or made, 在此新建. */
-export function NewHere({ w, trigger, open, setOpen, opened, sub }: { w: Workspace; trigger: ReactElement; open: boolean; setOpen: (o: boolean) => void; opened: (id: string) => void; sub?: (at: BrowseAt) => void }) {
+/** What a group's or a folder's "+" does (NewHere), for its card too (groupcard.tsx): here, a
+ *  channel made in its folder and opened (opened); browse, the file browser opened in its folder and
+ *  kept in it (sub). */
+export function useNewHere(w: Pick<Workspace, "id" | "path">, opened: (id: string) => void, sub?: (at: BrowseAt) => void) {
   const machines = useMachines();
   const [busy, setBusy] = useState(false);
   const here = async () => {
@@ -97,12 +97,21 @@ export function NewHere({ w, trigger, open, setOpen, opened, sub }: { w: Workspa
       setBusy(false);
     }
   };
-  const browse = () => {
+  /** Where browse opens. */
+  const place = (): BrowseAt => {
     const there = pageAt(w.path, machines);
-    if (!whereOf(w.path, machines)) return;
     const path = there ? there.path : w.path;
-    sub?.({ machine: there?.m.id, path, within: path, workspace: w.id });
+    return { machine: there?.m.id, path, within: path, workspace: w.id };
   };
+  const browse = () => void (whereOf(w.path, machines) && sub?.(place()));
+  return { busy, here, browse, place };
+}
+
+/** The "+" of a group's or a folder's row. Pressed: a channel there, opened (opened). At the right
+ *  button, or open set by the row's menu: 新建子文件夹, the file browser opened in the row's
+ *  folder and kept in it (sub; kumo, 2026-11-25): a folder there gone into or made, 在此新建. */
+export function NewHere({ w, trigger, open, setOpen, opened, sub }: { w: Workspace; trigger: ReactElement; open: boolean; setOpen: (o: boolean) => void; opened: (id: string) => void; sub?: (at: BrowseAt) => void }) {
+  const { busy, here, browse } = useNewHere(w, opened, sub);
   // The row's menu asks by open: answered at once, nothing of this key's stays open.
   useEffect(() => {
     if (!open) return;

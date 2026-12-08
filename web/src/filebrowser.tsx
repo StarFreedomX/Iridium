@@ -5,8 +5,10 @@ import { Dialog } from "@base-ui/react/dialog";
 import { Menu } from "@base-ui/react/menu";
 import { type UseQueryResult } from "@tanstack/react-query";
 import { useQuery } from "./api/query";
-import { ArrowLeft, ChevronRight, Copy, Download, ExternalLink, Eye, FileText, Folder, FolderOpen, House, Link2, FolderPlus, LoaderCircle, Plus, RefreshCw, SquareTerminal } from "lucide-react";
-import { lazy, memo, Suspense, useCallback, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
+import { ArrowLeft, ChevronRight, Copy, Download, ExternalLink, Eye, FileText, Folder, FolderOpen, Group, House, Link2, FolderPlus, LoaderCircle, Plus, RefreshCw, SquareTerminal } from "lucide-react";
+import { lazy, memo, Suspense, useCallback, useContext, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
+import { FileBrowserHandle } from "./filebrowser-trigger";
+import { makeGroup } from "./guilds";
 import { api, ApiError, queryClient } from "./api/client";
 import type { DirEntry, DirListing } from "./api/types.gen";
 import { nativeAt, placeMention } from "./chat/at";
@@ -181,8 +183,13 @@ export default function FileBrowser({ machine: initialMachine, path: initialPath
     setSelected(name);
   }, []);
   const copyChatLink = (path: string) => void copyText(placeMention({ machine, path }, machines));
+  // A folder made a group (guilds.ts makeGroup; kumo + Mio, 2026-12-08), here or at a computer
+  // (not at another Iridium: its groups are its own): the window shut, its row named in the list.
+  const handle = useContext(FileBrowserHandle);
+  const group = (path: string) => void makeGroup({ machine: machine || undefined, path: nativeAt(computer, path) }).then((g) => g && handle?.close());
   // A folder's chat link names its machine too; an absolute path is plain, as that machine writes it.
   const copyActions = (path: string, directory: boolean): MenuItem[] => [
+    ...(directory && !node ? [{ icon: <Group size={15} />, label: t("group.make"), run: () => group(path) }] : []),
     ...(directory ? [{ icon: <Link2 size={15} />, label: t("browse.copyChatLink"), run: () => copyChatLink(path) }] : []),
     { icon: <Copy size={15} />, label: t("browse.copyAbsolutePath"), run: () => void copyText(nativeAt(computer, path)) },
   ];

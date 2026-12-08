@@ -1,19 +1,20 @@
 // Other machines' executors (docs/exec.md "网页"): a Bot each, its agents offered for new sessions,
-// its sessions out of their group marked with a cloud on the agent's logo and its face after the
-// name (2026-11-10). Its face is its Bot's avatar, or by its system: a Windows window, a laptop for
+// its sessions out of their group marked with its owner's face on the agent's logo (OwnerBadge;
+// kumo, 2026-12-08, the cloud before) and its face after the name (2026-11-10). Its face is its Bot's avatar, or by its system: a Windows window, a laptop for
 // a Mac, a monitor for Linux.
 import { Laptop, Monitor } from "lucide-react";
 import { useEffect, useState } from "react";
-import type { Computer } from "./api/types.gen";
+import type { AppOwner, Computer } from "./api/types.gen";
 import { t } from "./i18n";
-import { useMachines } from "./data";
+import { useApps, useMachines } from "./data";
 import { remotePath } from "./tree";
-import { cn, IrMark } from "./ui";
+import { Avatar, cn, IrMark } from "./ui";
 
 /** An app's computer (GET /v1/internal/apps, its computer) as the page goes by it: its app's ID
  *  (empty for Iridium), name and avatar with it, the agents turned off there left out (data.ts useMachines). */
-/** A computer with its app's ID, name, face and whether it is connected (App.online). */
-export type Machine = Computer & { id: string; name: string; avatar?: string; online: boolean };
+/** A computer with its app's ID, name, face, whether it is connected (App.online) and whose it is
+ *  (App.owner). */
+export type Machine = Computer & { id: string; name: string; avatar?: string; online: boolean; owner?: AppOwner };
 
 /** The machine a session or a folder group runs at: by ID, as the carried "machines" lists them. */
 export const useMachine = (id?: string) => {
@@ -69,11 +70,26 @@ export function MachineFace({ m, size, className }: { m: Machine; size: number; 
   );
 }
 
-/** The machine's face on an agent logo's bottom-right corner, ringed in the colour under it. */
-export function MachineBadge({ m, size = 11 }: { m: Machine; size?: number }) {
+/** Whose computer m is: its owner's name and face (a login of ir_web, as the apps list has it);
+ *  none for one nobody owns. */
+export function useOwner(m?: Machine): { name: string; avatar?: string } | undefined {
+  const logins = useApps().data?.logins;
+  const o = m?.owner;
+  if (!o) return undefined;
+  const l = logins?.find((x) => (!x.app || x.app === "ir_web") && x.id === o.id);
+  return { name: l?.name ?? o.name, avatar: l?.avatar };
+}
+
+/** At another computer (kumo, 2026-12-08: in place of the cloud): its owner's face over a mark's
+ *  lower right corner (a folder's, a face's), ringed in the colour under it, as a node's badge is
+ *  (nodebadge.tsx); one nobody owns, its own face; one no more known, a blank disc. size: the
+ *  badge's own. Its parent is positioned. */
+export function OwnerBadge({ m, size, label }: { m?: Machine; size: number; label?: string }) {
+  const owner = useOwner(m);
+  const out = -Math.round(size / 4);
   return (
-    <span role="img" aria-label={m.name} className="absolute -right-1 -bottom-1 grid place-items-center rounded-full" style={{ boxShadow: "0 0 0 1.5px var(--row-bg, var(--paper))" }}>
-      <MachineFace m={m} size={size} />
+    <span role="img" aria-label={label ?? m?.name} data-owner={owner?.name} className="absolute grid rounded-full" style={{ right: out, bottom: out, boxShadow: "0 0 0 1.5px var(--row-bg, var(--paper))" }}>
+      {owner ? <Avatar src={owner.avatar} name={owner.name} size={size} /> : m ? <MachineFace m={m} size={size} /> : <span className="g-disc rounded-full" style={{ width: size, height: size }} />}
     </span>
   );
 }
@@ -122,16 +138,5 @@ export function MachineLink({ m }: { m: Machine }) {
       <span role="img" aria-label={said} className="size-1.5 rounded-full" style={{ background: LINK_COLOR[link] }} />
       {link === "away" ? t("top.offlineShort") : m.online && m.latency ? `${m.latency} ms` : ""}
     </span>
-  );
-}
-
-/** At another machine: a solid cloud over a mark's lower corner (a folder's, an agent's logo),
- *  tucked in toward its middle, ringed in the row's colour so the mark's line stops short of it (the
- *  user, 2026-11-08). In a "relative" box round the mark. */
-export function CloudBadge({ label }: { label: string }) {
-  return (
-    <svg role="img" aria-label={label} width={10} height={8} viewBox="0 0 20 15" className="absolute -right-px -bottom-px overflow-visible text-ink-2">
-      <path d="M15 13.5H5.5a4 4 0 0 1-.6-7.95A5.2 5.2 0 0 1 14.8 4.6 4.45 4.45 0 0 1 15 13.5Z" fill="currentColor" stroke="var(--row-bg, var(--paper))" strokeWidth={3} strokeLinejoin="round" paintOrder="stroke" />
-    </svg>
   );
 }
