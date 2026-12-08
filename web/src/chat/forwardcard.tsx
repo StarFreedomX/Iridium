@@ -9,7 +9,7 @@ import { Suspense, useState, type ReactNode } from "react";
 import { FileWindow } from "../file-window";
 import { t } from "../i18n";
 import { lazyAhead, useAhead } from "../prefetch";
-import { cn, PHONE, useMedia } from "../ui";
+import { cn } from "../ui";
 import type { FileRef } from "../api/types.gen";
 import { forwardCount, msgWords, type Fwd } from "./forward";
 
@@ -75,7 +75,6 @@ function PreviewLine({ m }: { m: Fwd["msgs"][number] }) {
  *  page (open: in the one it is in, over what it shows). */
 export function ForwardCard({ f, inner, right, open: openIn, at }: { f: Fwd; inner?: boolean; right?: boolean; open?: (f: Fwd) => void; at?: FwdAt }) {
   const [open, setOpen] = useState(false);
-  const phone = useMedia(PHONE);
   const more = f.msgs.length - PREVIEW;
   const ahead = useAhead(openIn ? undefined : ForwardPage.ahead, []);
   return (
@@ -101,7 +100,7 @@ export function ForwardCard({ f, inner, right, open: openIn, at }: { f: Fwd; inn
       </button>
       {!openIn && (
         <Dialog.Root open={open} onOpenChange={setOpen}>
-          <FileWindow className={cn("@container", phone ? "h-[min(calc(640px*var(--s)),86dvh)]" : "h-[min(calc(720px*var(--s)),90dvh)]")}>
+          <FileWindow className="@container">
             {/* Presses in it are its own: not the message's under it in React's tree (its
                 double click answering, its long press). */}
             <div className="contents" onClick={stop} onDoubleClick={stop} onContextMenu={stop} onPointerDown={stop} onMouseDown={stop} onTouchStart={stop}>

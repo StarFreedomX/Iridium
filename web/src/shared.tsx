@@ -17,7 +17,7 @@ import { Markdown } from "./chat/markdown";
 import { MsgRow, Run, YouBubble } from "./chat/said";
 import { chatLogoSize, useChatFace } from "./chat/size";
 import { errText } from "./toast";
-import { Logo, PeerFace, PHONE, useMedia } from "./ui";
+import { Logo, PeerFace } from "./ui";
 import { pageAhead, sharedPageQ, sharedQ } from "./sharedq";
 
 export { pageAhead, sharedAhead } from "./sharedq";
@@ -55,11 +55,10 @@ export function useReading() {
 export function SharedWindow({ at, shut }: { at: Reading | null; shut: () => void }) {
   const last = useRef(at);
   if (at) last.current = at;
-  const phone = useMedia(PHONE);
   const r = last.current;
   return (
     <Dialog.Root open={!!at} onOpenChange={(o) => !o && shut()}>
-      <FileWindow className={phone ? "h-[min(calc(640px*var(--s)),86dvh)]" : "h-[min(calc(720px*var(--s)),90dvh)]"}>{r && <SharedReader key={`${r.app}/${r.id}`} r={r} />}</FileWindow>
+      <FileWindow>{r && <SharedReader key={`${r.app}/${r.id}`} r={r} />}</FileWindow>
     </Dialog.Root>
   );
 }

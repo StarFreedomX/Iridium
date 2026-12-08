@@ -62,7 +62,7 @@ function PictureWindow({ setOpen, shot, at, of, step }: { setOpen: (o: boolean) 
           size={shot.w && shot.h ? { w: shot.w, h: shot.h } : undefined}
           close={() => setOpen(false)}
           step={many ? step : undefined}
-          foot={many ? <span className="glass pointer-events-none absolute bottom-4 left-1/2 grid h-8 -translate-x-1/2 place-items-center rounded-full px-3 text-sm text-ink-2 tabular-nums">{`${at + 1} / ${of}`}</span> : undefined}
+          foot={many ? <span className="glass pointer-events-none absolute bottom-[max(16px,calc(env(safe-area-inset-bottom)+12px))] left-1/2 grid h-8 -translate-x-1/2 place-items-center rounded-full px-3 text-sm text-ink-2 tabular-nums">{`${at + 1} / ${of}`}</span> : undefined}
           corner={
             <a href={shot.full} download={shot.name} aria-label={t("msg.download")} className={key}>
               <Download size={15} />

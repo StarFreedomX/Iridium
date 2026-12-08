@@ -11,7 +11,7 @@ import { useEffect, useRef, useState } from "react";
 import { FileWindow } from "../file-window";
 import { t, useLang } from "../i18n";
 import { onMove, openChat } from "../route";
-import { PHONE, titleOf, useMedia } from "../ui";
+import { titleOf } from "../ui";
 import { Face } from "./channel/face";
 import { RecordBody, useRecord } from "./record";
 import { hideRecord, recordChat, useShownRecord, type Shown } from "./recordopen";
@@ -24,13 +24,12 @@ export function RecordWindow() {
   const cur = useShownRecord();
   const last = useRef(cur);
   if (cur) last.current = cur;
-  const phone = useMedia(PHONE);
   // Gone as the page goes to another place: not opened again over the next one.
   useEffect(() => onMove(hideRecord), []);
   const at = last.current;
   return (
     <Dialog.Root open={!!cur} onOpenChange={(o) => !o && hideRecord()}>
-      <FileWindow className={phone ? "h-[min(calc(640px*var(--s)),86dvh)]" : "h-[min(calc(720px*var(--s)),90dvh)]"}>
+      <FileWindow>
         {/* Presses in it are its own: not the chat's under it in React's tree. */}
         <div className="contents" onClick={stop} onDoubleClick={stop} onContextMenu={stop} onPointerDown={stop} onMouseDown={stop} onTouchStart={stop}>
           {at && <RecordPage key={at.id} at={at} />}

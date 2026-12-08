@@ -57,8 +57,8 @@ export default function TermWindow() {
         hideTerm();
       }}
     >
-      {/* A phone's by the small viewport: a browser's bar sliding in or out does not resize it. */}
-      <FileWindow className={phone ? "h-[min(calc(640px*var(--s)),86svh)]" : "h-[min(calc(720px*var(--s)),90dvh)]"}>
+      {/* By the small viewport: a phone browser's bar sliding in or out does not resize it. */}
+      <FileWindow className="[--win-vh:100svh]">
         {/* Presses in it are its own: not the page's under it in React's tree. */}
         <div className="contents" onClick={stop} onDoubleClick={stop} onContextMenu={stop} onPointerDown={stop} onMouseDown={stop} onTouchStart={stop}>
           {at && <TermPage tabs={tabs} x={at} phone={phone} />}

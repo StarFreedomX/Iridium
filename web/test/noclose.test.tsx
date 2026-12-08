@@ -65,7 +65,7 @@ const anyClose = () => !!document.querySelector("svg.lucide-x") || [...document.
 function Window({ children, shut }: { children: ReactNode; shut: () => void }) {
   return (
     <Dialog.Root open onOpenChange={(o) => !o && shut()}>
-      <FileWindow className="h-[min(640px,86dvh)]">{children}</FileWindow>
+      <FileWindow>{children}</FileWindow>
     </Dialog.Root>
   );
 }

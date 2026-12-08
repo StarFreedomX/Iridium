@@ -651,7 +651,7 @@ export function Home({ onList }: { onList?: () => void } = {}) {
         </>
       )}
       <Dialog.Root open={open !== null} onOpenChange={(o) => !o && setOpen(null)}>
-        <FileWindow className={cn("@container", phone ? "h-[min(calc(640px*var(--s)),86dvh)]" : "h-[min(calc(720px*var(--s)),90dvh)] w-[min(calc(560px*var(--s)),94vw)]")}>
+        <FileWindow size="s" className="@container">
           <HomePanel kind={kind} done={() => setOpen(null)} />
         </FileWindow>
       </Dialog.Root>

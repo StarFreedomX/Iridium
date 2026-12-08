@@ -266,10 +266,10 @@ export function Viewer({ src, name, close, corner, under, size, step, foot }: { 
           !live && scale !== drawn && "transition-transform duration-150 ease-out",
         )}
       />
-      {corner && <div className="absolute top-4 right-4 z-10 flex gap-1.5">{corner}</div>}
+      {corner && <div className="absolute top-[max(16px,calc(env(safe-area-inset-top)+8px))] right-4 z-10 flex gap-1.5">{corner}</div>}
       {!zoomed && foot}
       {zoomed && fit > 0 && (
-        <button type="button" onClick={() => set(1, ORIGIN)} className="glass g-pop absolute bottom-4 left-1/2 h-8 -translate-x-1/2 rounded-full px-3 text-sm text-ink-2 tabular-nums hover:text-ink">
+        <button type="button" onClick={() => set(1, ORIGIN)} className="glass g-pop absolute bottom-[max(16px,calc(env(safe-area-inset-bottom)+12px))] left-1/2 h-8 -translate-x-1/2 rounded-full px-3 text-sm text-ink-2 tabular-nums hover:text-ink">
           {Math.round(fit * scale * 100)}%
         </button>
       )}

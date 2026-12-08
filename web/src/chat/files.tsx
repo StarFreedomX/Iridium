@@ -151,7 +151,7 @@ export function Preview({ kind, name, view, href, className, label, tip, childre
           {children}
         </Dialog.Trigger>,
       )}
-      <FileWindow className="max-h-[86vh]" onKeyDown={spaceShuts(() => setOpen(false))}>
+      <FileWindow size="fit" onKeyDown={spaceShuts(() => setOpen(false))}>
         <div className="flex h-12 shrink-0 items-center gap-2 border-b border-edge pr-2 pl-4">
           <Dialog.Title className="min-w-0 flex-1 truncate text-sm font-medium">{name}</Dialog.Title>
           <Tip label={t("msg.download")}>

@@ -2,7 +2,7 @@
 // 管理, a forward, a session's record and a terminal: one backdrop, centering and unfold animation.
 //
 // No window has a close key (kumo, 2026-12-06: as the file browser never had one): a press beside
-// it (the backdrop, Base UI's; never less than 3% of the screen at each side) shuts it, the back
+// it (the backdrop, Base UI's; the window's gap at each side, styles.css .win) shuts it, the back
 // gesture as before, Esc where the window lets it. In the phone's layout (ui.tsx PHONE) the blank
 // over it is a band of its own: pressed, one step back (a detail's to its list, useWindowBack),
 // or, with no step to take, shut.
@@ -28,9 +28,15 @@ export function useWindowBack(run: (() => void) | undefined) {
   }, [set, has]);
 }
 
+/** A large window's size, its kind (styles.css .win): s a board or home panel, m (the default) the
+ *  file browser and the windows like it, l the settings and roles, fit m's width as tall as its
+ *  content. Width and height are the kind's alone, never a caller's: every one keeps its gap to the
+ *  screen's edges and the safe areas (docs/前端设计规范.md 大窗口). */
+export type WindowSize = "s" | "m" | "l" | "fit";
+
 /** Centered dialog shell for a file preview, the file browser and the windows like it; callers set
- *  height and layout. Its box (rounded, clipping) inside the popup, so the band can stand over it. */
-export function FileWindow({ className, children, onKeyDown }: { className?: string; children: ReactNode; onKeyDown?: KeyboardEventHandler<HTMLDivElement> }) {
+ *  its kind and layout. Its box (rounded, clipping) inside the popup, so the band can stand over it. */
+export function FileWindow({ size = "m", className, children, onKeyDown }: { size?: WindowSize; className?: string; children: ReactNode; onKeyDown?: KeyboardEventHandler<HTMLDivElement> }) {
   const phone = useMedia(PHONE);
   const [back, setBack] = useState<{ run: () => void } | null>(null);
   // From the top of the screen down to the window's top edge, across the screen; transparent.
@@ -38,7 +44,7 @@ export function FileWindow({ className, children, onKeyDown }: { className?: str
   return (
     <DialogPortal>
       <Dialog.Backdrop data-window-shade="" className="fixed inset-0 z-50 bg-paper/70 backdrop-blur-sm transition-opacity duration-(--dur-2) data-ending-style:opacity-0 data-starting-style:opacity-0" />
-      <Dialog.Popup onKeyDown={onKeyDown} className={cn("g-unfold fixed top-1/2 left-1/2 z-50 flex w-[min(calc(960px*var(--s)),94vw)] -translate-x-1/2 -translate-y-1/2 flex-col text-ink outline-none", className)}>
+      <Dialog.Popup onKeyDown={onKeyDown} data-win={size} className={cn("win g-unfold z-50 flex flex-col text-ink outline-none", className)}>
         <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl bg-paper shadow-(--shadow-float)">
           <WindowBack.Provider value={setBack}>{children}</WindowBack.Provider>
         </div>

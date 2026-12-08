@@ -94,10 +94,9 @@ const UsagePage = part(() => import("./usage").then((m) => m.UsagePage));
 // The 额度 board (quotaboard.tsx), from the home capsule and the ⋯ menu: the usage's window.
 const QuotaBoard = part(() => import("./quotaboard").then((m) => m.QuotaBoard));
 function QuotaMount() {
-  const phone = useMedia(PHONE);
   return (
     <Dialog.Root open={useQuotaBoardOpen()} onOpenChange={(o) => !o && closeQuotaBoard()}>
-      <FileWindow className={cn("@container", phone ? "h-[min(calc(640px*var(--s)),86dvh)]" : "h-[min(calc(600px*var(--s)),90dvh)] w-[min(calc(560px*var(--s)),94vw)]")}>
+      <FileWindow size="s" className="@container">
         <Suspense fallback={<Waiting />}>
           <QuotaBoard />
         </Suspense>
@@ -110,7 +109,6 @@ function QuotaMount() {
 // cards; on the cards, shut.
 const RoleBoard = part(() => import("./roleboard").then((m) => m.RoleBoard));
 function RolesMount() {
-  const phone = useMedia(PHONE);
   return (
     <Dialog.Root
       open={useRolesOpen()}
@@ -120,7 +118,7 @@ function RolesMount() {
         closeRoles();
       }}
     >
-      <FileWindow className={cn("@container", phone ? "h-[min(calc(720px*var(--s)),88dvh)]" : "h-[min(calc(760px*var(--s)),90dvh)] w-[min(calc(1000px*var(--s)),94vw)]")}>
+      <FileWindow size="l" className="@container">
         <Suspense fallback={<Waiting />}>
           <RoleBoard />
         </Suspense>
@@ -449,7 +447,7 @@ export function App() {
   const filesWindow = filesAllowed ? (
     <Dialog.Root handle={filesHandle} onOpenChange={(on) => { if (on) setFilesRound((round) => round + 1); }}>
       {({ payload }) => payload && (
-        <FileWindow className="@container h-[min(calc(640px*var(--s)),86dvh)]">
+        <FileWindow className="@container">
           <Suspense fallback={
             <>
               <Dialog.Title className="sr-only">{t("browse.title")}</Dialog.Title>
@@ -534,7 +532,7 @@ export function App() {
   // is gone back.
   const usageWindow = (
     <Dialog.Root open={r.name === "usage"} onOpenChange={(o) => !o && route().name === "usage" && stepBack()}>
-      <FileWindow className={cn("@container", phone ? "h-[min(calc(640px*var(--s)),86dvh)]" : "h-[min(calc(720px*var(--s)),90dvh)]")}>
+      <FileWindow className="@container">
         <Suspense fallback={<Waiting />}>
           <UsagePage />
         </Suspense>
@@ -545,7 +543,7 @@ export function App() {
   const settingsWindow = (
     <Dialog.Root open={r.name === "settings"} onOpenChange={(o) => !o && route().name === "settings" && stepBack()}>
       {/* A little larger than the usage's on a computer (kumo, 2026-12-08). */}
-      <FileWindow className={cn("@container", phone ? "h-[min(calc(640px*var(--s)),86dvh)]" : "h-[min(calc(800px*var(--s)),90dvh)] w-[min(calc(1080px*var(--s)),94vw)]")}>
+      <FileWindow size="l" className="@container">
         <Suspense fallback={<Waiting />}>
           <SettingsWindow tab={r.name === "settings" ? r.tab : tabWas.current} theme={theme} setTheme={setThemeKept} />
         </Suspense>
