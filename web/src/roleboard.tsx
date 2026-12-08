@@ -1,6 +1,6 @@
 // The roles' page (kumo, 2026-12-08: "单独做一个精妙合适的大页面处理角色卡"; docs/前端设计规范.md
-// "角色页"): the role cards out of the settings, in a large window of their own (file-window.tsx,
-// the 额度 board's), opened from the ⋯ menus' 角色 (under 额度), the empty channel's + card's foot
+// "角色页"): the role cards out of the settings, in a large window of their own (file-window.tsx),
+// opened from the ⋯ menus' 角色 (under 用量), the empty channel's + card's foot
 // (chat/channel/hand.tsx: at the card last pointed at) and openSettings("roles"). The cards as the
 // hand draws them (face, a band of its colour, name, agent, model, effort, persona's first line),
 // on a strip that scrolls sideways, never down (kumo, 2026-12-08): two rows, the kinds of agent

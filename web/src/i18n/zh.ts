@@ -642,11 +642,6 @@ export const zh = {
   "quota.balanceParts": "充值 {paid} · 赠送 {given}",
   "quota.stats": "用量统计",
   "quota.reading": "读取中",
-  "quota.inMin": "{n} 分钟后重置",
-  "quota.inHour": "{n} 小时后重置",
-  "quota.onDay": "{date}重置",
-  "quota.readOn": "读取于 {time}",
-  "quota.refresh": "刷新",
   "quota.account": "账号 {n}",
 
   "mode.default": "每次询问",

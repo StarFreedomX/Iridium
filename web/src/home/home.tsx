@@ -25,12 +25,12 @@ import { useApps, useManages, useUpdate } from "../data";
 import { FileWindow } from "../file-window";
 import { t, tIn, useLang, type Lang } from "../i18n";
 import { createAt } from "../places";
-import { openQuotaBoard, quotaBoardAhead, useQuota } from "../quota";
+import { useQuota } from "../quota";
 import { openUsage } from "../route";
 import { useCarried, useList } from "../store";
 import { useRoles } from "../roles";
 import { agentName, AGENTS, Bars, cn, keep, kept, PopSurface, SHELL, SHELL_LINE, Logo, PHONE, tokens, useMedia } from "../ui";
-import { usageQ } from "../usage";
+import { usageAhead, usageQ } from "../usage";
 import { Face } from "../chat/channel/face";
 import { MiniBars } from "../chat/meters";
 import { mayShell, openTermAt, termAhead } from "../tty/open";
@@ -580,14 +580,17 @@ export function Home({ onList }: { onList?: () => void } = {}) {
   const tight = phone || narrow;
   // A computer's capsule full, a size up.
   const big = !portrait && !tight;
+  // The 额度 keys open the usage window, whose 额度 has every agent's (kumo, 2026-12-08: no board
+  // of its own); its first figures asked for as they are pointed at.
+  const toUsage = () => openUsage();
   // The keys, each by a name of its own (the portrait bar pages them: Pager).
   const keyList: PagerItem[] = [
     // 进行中 not drawn for now (kumo, 2026-12-07); its panel (show("run")) stays. 电脑 and 在线 not
     // drawn (kumo, 2026-12-07, 12-08: the people online walk the line); their panel stays.
     // Portrait: each agent's group a key of its own, so the pages may part them (kumo, 2026-12-08).
     ...(portrait && quotaByAgent(sums?.quota).length
-      ? quotaByAgent(sums?.quota).map(([a, ws]) => ({ k: `quota:${a}`, el: <Seg phone big={false} open={openQuotaBoard} ahead={quotaBoardAhead} name={`${t("home.quota")} ${agentName(a)}`} pic={<QuotaGroup agent={a} wins={ws} small />} /> }))
-      : [{ k: "quota", el: <Seg phone={tight} big={big} open={openQuotaBoard} ahead={quotaBoardAhead} name={t("home.quota")} pic={<QuotaGroups wins={sums?.quota} small={tight} big={big} />} /> }]),
+      ? quotaByAgent(sums?.quota).map(([a, ws]) => ({ k: `quota:${a}`, el: <Seg phone big={false} open={toUsage} ahead={() => usageAhead()} name={`${t("home.quota")} ${agentName(a)}`} pic={<QuotaGroup agent={a} wins={ws} small />} /> }))
+      : [{ k: "quota", el: <Seg phone={tight} big={big} open={toUsage} ahead={() => usageAhead()} name={t("home.quota")} pic={<QuotaGroups wins={sums?.quota} small={tight} big={big} />} /> }]),
     ...(!shut ? [{ k: "files", el: <Seg phone={tight} big={big} open={() => createAt({ path: "" })} name={t("home.files")} pic={<Folder big={big} />} /> }] : []),
     ...(shell ? [{ k: "term", el: <Seg phone={tight} big={big} bare open={() => void openTermAt("")} ahead={termAhead} name={t("tty.title")} pic={<Prompt big={big} />} /> }] : []),
     { k: "game", el: <Seg phone={tight} big={big} bare open={openGame} name={t("game.open")} pic={<Pad small={tight} big={big} />} /> },
