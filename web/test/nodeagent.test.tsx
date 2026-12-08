@@ -1,6 +1,7 @@
 // An agent of another Iridium drawn by the same code as one of this one's (who.ts; docs/link.md
 // "谁"; kumo, 2026-12-08: "依赖注入 … 复用驱动器"): one AgentFace, one AgentCard, one WorkLine,
-// what may be done with it here (canOf) all off: nothing asked here by its session there. A node's
+// what may be done with it here (canOf) all off but its work line opened, its record read through
+// its node ("otae/k1"): nothing asked here by its session as this one's. A node's
 // channel's members: its agents agents, its people people (person.tsx usePeople). A person of
 // another Iridium carries the face it gave (lib.ts msgOf).
 import { Tooltip } from "@base-ui/react/tooltip";
@@ -8,6 +9,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
+import { speakAs } from "../src/api/client";
 import type { App, ChannelMembers, Login } from "../src/api/types.gen";
 import { msgOf, type AgentRow } from "../src/chat/channel/lib";
 import { GroupView, personWho } from "../src/chat/channel/page";
@@ -15,8 +17,9 @@ import { grouped, ordered } from "../src/chat/channel/rows";
 import { AgentCard, AgentFace } from "../src/chat/channel/members";
 import { usePeople } from "../src/chat/channel/person";
 import { WorkLine } from "../src/chat/work";
+import { collectSpans, resetSpans } from "../src/chat/spans";
 import { t } from "../src/i18n";
-import { CAN_ALL, CAN_NONE, canOf, localSession } from "../src/who";
+import { CAN_ALL, CAN_NODE, CAN_NONE, canOf, localSession } from "../src/who";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -68,13 +71,16 @@ async function draw(node: ReactNode): Promise<HTMLDivElement> {
 const byK1 = () => [...asked, ...[...document.querySelectorAll("img")].map((i) => i.getAttribute("src") ?? "")].filter((u) => /sessions\/k1|channels\/k1|agent%3Ak1|[?&]session=k1/.test(u));
 
 describe("what may be done with an agent here", () => {
-  test("all of it for one of this Iridium's, one a node runs for it too; none for a node's own", () => {
+  test("all of it for one of this Iridium's, one a node runs for it too; a node's own its line opened alone", () => {
     expect(canOf("agent:s1")).toEqual(CAN_ALL);
     // Run by otae for this one: its id is this one's.
     expect(localSession({ member: "agent:s1", node: "otae" })).toBe("s1");
     expect(canOf({ member: "agent:s1", node: "otae" })).toEqual(CAN_ALL);
-    expect(canOf(kaede)).toEqual(CAN_NONE);
-    expect(canOf({ id: "otae/agent:k1", _data: { node: "otae" } })).toEqual(CAN_NONE);
+    expect(canOf(kaede)).toEqual(CAN_NODE);
+    expect(canOf({ id: "otae/agent:k1", _data: { node: "otae" } })).toEqual(CAN_NODE);
+    expect(CAN_NODE).toEqual({ ...CAN_NONE, open: true });
+    // A person of a node's, an app's login: none.
+    expect(canOf({ id: "otae/mio", _data: { node: "otae" } })).toEqual(CAN_NONE);
   });
 });
 
@@ -142,6 +148,67 @@ describe("a node's agent's work line", () => {
   });
 });
 
+describe("a node's agent's line opened (CAN_NODE)", () => {
+  /** block.list's answer: two calls of k1's record at otae, lines 10 and 12. */
+  const record = () => {
+    speakAs("ir_web", "o1");
+    act(() => resetSpans());
+    const bodies: { channel_id?: string }[] = [];
+    globalThis.fetch = (async (u: RequestInfo | URL, init?: RequestInit) => {
+      asked.push(String(u));
+      if (!String(u).endsWith("/block.list")) return new Response("{}", { status: 404 });
+      bodies.push(JSON.parse(String(init?.body)));
+      const data = [
+        { id: "10.0", content: '<iridium:tool name="Bash" id="t1"><iridium:input>{"command":"go test"}</iridium:input><iridium:result at="11.0">ok</iridium:result></iridium:tool>' },
+        { id: "12.0", content: '<iridium:tool name="Read" id="t2"><iridium:input>{"file_path":"/a.go"}</iridium:input><iridium:result at="13.0">x</iridium:result></iridium:tool>' },
+      ];
+      return new Response(JSON.stringify({ data, _data: { start: 10, end: 20, more: false } }), { headers: { "content-type": "application/json" } });
+    }) as typeof fetch;
+    return bodies;
+  };
+
+  test("its steps read from its record through its node, by otae/k1; no stop key; nothing asked by k1 as this one's", async () => {
+    const bodies = record();
+    const box = await draw(<WorkLine channel="otae/c1" n={7} session="otae/k1" work={{ steps: 2, running: false, tool: "Read", from: 10, to: 20, ms: 900 }} may can={CAN_NODE} />);
+    const key = box.querySelector<HTMLButtonElement>("button[aria-expanded]")!;
+    expect(key.disabled).toBe(false);
+    await act(async () => key.click());
+    await act(async () => new Promise((r) => setTimeout(r, 20)));
+    expect(key.getAttribute("aria-expanded")).toBe("true");
+    expect(bodies[0]).toMatchObject({ channel_id: "otae/k1", next: "10", direction: "after" });
+    expect(bodies.every((b) => b.channel_id === "otae/k1")).toBe(true);
+    const rows = [...box.querySelectorAll("[aria-haspopup=dialog]")].map((b) => b.textContent);
+    expect(rows).toHaveLength(2);
+    expect(rows[0]).toContain("go test");
+    const running = await draw(<WorkLine channel="otae/c1" n={8} session="otae/k1" work={{ steps: 1, running: true, tool: "Bash", from: 10, at: Date.now() }} may can={CAN_NODE} />);
+    expect(running.querySelector(`button[aria-label="${t("channel.stop")}"]`)).toBeNull();
+    expect(running.querySelectorAll("button")).toHaveLength(1); // the line alone
+    expect(byK1()).toEqual([]);
+  });
+
+  test("its turn in the channel as one of this one's: one head, one line of its two steps, its record by otae/k1", async () => {
+    const bodies = record();
+    const user = { id: "otae/agent:k1", name: "Kaede", avatar: AVATAR, is_bot: true, _data: { node: "otae", agent: "claude", runs: "Claude Opus" } };
+    const said = msgOf({ id: "6", content: 'Looking first.<iridium:work steps="2" tool="Read" at="1" ms="900" from="10" to="20"/>', user, created_at: 1, _data: { kind: "progress", session: "k1" } } as never)!;
+    const reply = msgOf({ id: "7", content: "Here is what I found.", user, created_at: 2, _data: { kind: "reply", session: "k1" } } as never)!;
+    const groups = grouped(ordered([said, reply], new Map(), []), () => false);
+    expect(groups).toHaveLength(1);
+    const who = personWho({ id: "o1", name: "kumo" } as never, [], [], []);
+    const box = await draw(<GroupView g={groups[0]!} channel="otae/c1" agents={[]} who={who} record={() => {}} call={() => {}} may quoted={() => undefined} bars={() => null} />);
+    await act(async () => new Promise((r) => setTimeout(r, 20)));
+    expect(box.textContent?.match(/Kaede/g)).toHaveLength(1);
+    // One line, opened: its steps read through otae.
+    const lines = box.querySelectorAll<HTMLButtonElement>("button[aria-expanded]");
+    expect(lines).toHaveLength(1);
+    expect(lines[0]!.disabled).toBe(false);
+    expect(bodies.length).toBeGreaterThan(0);
+    expect(bodies.every((b) => b.channel_id === "otae/k1")).toBe(true);
+    // Kept on this device by the same key.
+    expect(collectSpans([said]).map((x) => x.session)).toEqual(["otae/k1"]);
+    expect(byK1()).toEqual([]);
+  });
+});
+
 describe("a node's channel's members", () => {
   test("its agents agents' rows (of no session here), its people people", async () => {
     let rows: AgentRow[] = [];
@@ -161,7 +228,7 @@ describe("a node's channel's members", () => {
     const [k, m] = rows;
     expect(k).toMatchObject({ member: "otae/agent:k1", session: "k1", agent: "claude", nick: "Kaede", node: "otae", avatar: AVATAR });
     expect(k!.person).toBeUndefined();
-    expect(canOf(k)).toEqual(CAN_NONE);
+    expect(canOf(k)).toEqual(CAN_NODE);
     expect(m).toMatchObject({ member: "otae/mio", nick: "Mio", node: "otae", person: true, session: "" });
   });
 });

@@ -785,3 +785,66 @@ func TestNodeIDsWhole(t *testing.T) {
 		t.Errorf("who reacted: %+v %+v", u[0], u[1])
 	}
 }
+
+// The record of an agent of a channel A shares, read at B as its work line opens (docs/link.md
+// "谁"): block.list and block.get of "<node>/<session>" go to A as the person's login there; A
+// answers them of an agent of a channel the link shares alone, its ids made B's; any other
+// session is none, any other record method refused.
+func TestLinkRemoteRecord(t *testing.T) {
+	t.Parallel()
+	b, a := start(t), start(t)
+	node, room, _ := remoteRoom(t, a, b)
+	a.want(200, "web", "POST", "/v1/internal/channels/"+room+"/members", api.NewMember{Agent: api.AgentClaude, Nick: "Mio"}, nil)
+	worker := ""
+	var ms api.ChannelMembers
+	a.want(200, "web", "GET", "/v1/internal/channels/"+room+"/members", nil, &ms)
+	for _, m := range ms.Members {
+		if m.Session != "" {
+			worker = m.Session
+		}
+	}
+	if worker == "" {
+		t.Fatalf("no agent in room: %+v", ms)
+	}
+	if code, _ := a.send("web", room, api.Send{Text: "@Mio look FASTSTREAM"}); code != 200 {
+		t.Fatalf("send: %d", code)
+	}
+	a.waitSaid("web", room, "That is all of it.")
+	// An agent of a channel not shared, and one in none.
+	var made satori.Channel
+	a.wantSat(200, "web", "channel.create", map[string]any{"data": map[string]any{"name": "hall"}, "_data": map[string]any{"cwd": a.work}}, &made)
+	a.want(200, "web", "POST", "/v1/internal/channels/"+made.ID+"/members", api.NewMember{Agent: api.AgentClaude, Nick: "Rio"}, nil)
+	hidden := ""
+	a.want(200, "web", "GET", "/v1/internal/channels/"+made.ID+"/members", nil, &ms)
+	for _, m := range ms.Members {
+		if m.Session != "" {
+			hidden = m.Session
+		}
+	}
+	lone := a.create(200, "socket", api.NewSession{Cwd: a.work})
+
+	rec := node + "/" + worker
+	var page satori.BidiList[satori.Message]
+	b.wantSat(200, "web", "internal/block.list", map[string]any{"channel_id": rec}, &page)
+	call := slices.IndexFunc(page.Data, func(m satori.Message) bool { return strings.Contains(m.Content, "useFlip") })
+	if call < 0 || page.XData == nil || page.XData.End == 0 {
+		t.Fatalf("its record at B: %+v", page)
+	}
+	for _, m := range page.Data {
+		if m.Channel == nil || m.Channel.ID != rec || m.User != nil && !strings.HasPrefix(m.User.ID, node+"/") && m.User.ID != b.s.meID() {
+			t.Fatalf("its ids at B: %+v %+v", m.Channel, m.User)
+		}
+	}
+	var one satori.Message
+	b.wantSat(200, "web", "internal/block.get", map[string]any{"channel_id": rec, "message_id": page.Data[call].ID}, &one)
+	if one.ID != page.Data[call].ID || one.Channel == nil || one.Channel.ID != rec {
+		t.Fatalf("a block at B: %+v", one)
+	}
+	b.wantSat(200, "web", "internal/block.list", map[string]any{"channel_id": rec, "next": "0", "direction": "after"}, nil)
+	// None other.
+	for _, id := range []string{hidden, lone, room} {
+		b.wantSat(422, "web", "internal/block.list", map[string]any{"channel_id": node + "/" + id}, nil)
+		b.wantSat(422, "web", "internal/block.get", map[string]any{"channel_id": node + "/" + id, "message_id": "0"}, nil)
+	}
+	b.wantSat(403, "web", "internal/block.outline", map[string]any{"channel_id": rec}, nil)
+}

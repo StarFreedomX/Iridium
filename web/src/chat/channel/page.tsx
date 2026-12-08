@@ -73,7 +73,7 @@ import { lendWork, unlendWork } from "./workkey";
 import { useOver } from "../../keepover";
 import { ScriptMenu, ScriptPop, useScripts, type ScriptPage } from "./script";
 import { farNode, isFar, nodeOf } from "../../node";
-import { agentID, CAN_NONE, canOf, localSession, who as whoIs, type Can } from "../../who";
+import { agentID, CAN_NONE, canOf, localSession, recordID, who as whoIs, type Can } from "../../who";
 import { nodeRowsRead, useNodeRow } from "../../noderows";
 import { WithNode } from "../../nodebadge";
 
@@ -960,7 +960,7 @@ export const GroupView = memo(function GroupView({ g, channel, agents, who, reco
   // Another Iridium's: its row as its message says it, drawn by the same face, card and line as
   // this one's, what may be done with it here none (who.ts canOf).
   const row: AgentRow | undefined = now ?? (far ? { session: a.session, member: agentID(a), agent: a.agent ?? ("" as AgentRow["agent"]), nick: a.nick, name: a.name, status: "idle", on: [], ...(a.avatar ? { avatar: a.avatar } : {}), ...(a.node ? { node: a.node } : {}) } : undefined);
-  const can = canOf(agentID(a));
+  const can = canOf({ member: agentID(a), node: a.node });
   // One no longer in the channel, or an outsider writing via ir: its harness as the list has it.
   const agent = now?.agent ?? listed?.agent;
   // Where its words' files and its record are: its session's, here; another Iridium's, the
@@ -994,9 +994,9 @@ export const GroupView = memo(function GroupView({ g, channel, agents, who, reco
           const w = msgWords(m);
           const said = !!w.words.trim() || m.files.length > 0 || w.forwards.length > 0;
           const seen = !!wrote?.has(m.n);
-          const session = m.src?.session ?? a.session;
-          // Another Iridium's agent: what it did as its message says it, nothing of its record
-          // opened or its turn stopped here (can none).
+          // Another Iridium's agent: its record read there ("<node>/<session>"), its line opened
+          // as this one's; nothing else of it here, its turn not stopped (can, CAN_NODE).
+          const session = far ? recordID(m.src?.session ?? a.session, a.node) : (m.src?.session ?? a.session);
           const line = (props: { work?: Work; did?: Did; span?: { from: number; to: number } }) => <WorkLine channel={channel} n={m.n} session={session} may={may} esc={agents.length === 1} can={can} writing={!!m.writing} {...props} />;
           return (
             <RunLine

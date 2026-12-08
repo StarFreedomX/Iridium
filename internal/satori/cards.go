@@ -337,6 +337,15 @@ func (s *Service) serveInternal(w http.ResponseWriter, r *http.Request, name str
 			s.fail(w, bad("the body: "+err.Error()))
 			return
 		}
+		// An agent of another Iridium's ("<node>/<session>"): its record read there (docs/link.md "谁").
+		if raw, done, err := s.forward(r.Context(), c, "internal/"+name, body); done {
+			if err != nil {
+				s.fail(w, err)
+				return
+			}
+			reply(w, http.StatusOK, raw)
+			return
+		}
 		var which struct {
 			ChannelID string `json:"channel_id"`
 		}

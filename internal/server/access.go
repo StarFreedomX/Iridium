@@ -38,6 +38,9 @@ type caller struct {
 	far string
 	// web: the browser's session of ir_web (webapp.SessionOf) the request came in.
 	web string
+	// record: another Iridium's login reads this session's record, an agent's of a channel
+	// shared with it (linkEntry): it sees that session, in this call alone.
+	record string
 }
 
 // person reports whether a person sent it, on a login of ir_web or at the host (ir, or the page

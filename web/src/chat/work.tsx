@@ -154,11 +154,12 @@ function overRow(el: HTMLElement): Over | undefined {
  *  did, what an older message says was done before it, and span: where that is in the record, if
  *  it says. session: the agent's, whose record it is. may: the one looking may stop it. esc: Esc
  *  in the composer stops it too (the channel's one agent). can: what may be done with its agent
- *  here (who.ts canOf). An agent of another Iridium's (docs/link.md "谁"), its record there: can
- *  none, its line what its message says alone (writing: its words still being written), nothing
- *  opened, nothing asked here by its session; an agent's words carried as a login's before 0.2.108
- *  (lib.ts far) the same, its turn stopped by stop where can says (session: what tells its keys
- *  apart). */
+ *  here (who.ts canOf). An agent of another Iridium's (docs/link.md "谁"), its record there:
+ *  session "<node>/<session>" (who.ts recordID), its line opened as this one's, its steps read
+ *  through the node, its turn not stopped (CAN_NODE). One whose record is not to be read (can.open
+ *  off: an agent's words carried as a login's before 0.2.108, lib.ts far): its line what its
+ *  message says alone (writing: its words still being written), nothing opened, nothing asked here
+ *  by its session, its turn stopped by stop where can says (session: what tells its keys apart). */
 export function WorkLine({ channel, n, session, work, did, span, may, esc, writing, can = CAN_ALL, stop }: { channel: string; n: number; session: string; work?: Work; did?: Did; span?: { from: number; to: number }; may: boolean; esc?: boolean; writing?: boolean; can?: Can; stop?: () => Promise<unknown> }) {
   useLang();
   // Its session where its record is here; none else (nothing read or kept by it).
@@ -190,7 +191,11 @@ export function WorkLine({ channel, n, session, work, did, span, may, esc, writi
   // Once the record's end is known, use it instead of the live tool count, which can differ
   // from what was recorded. This also bounds steps already cached while the work was live.
   const end = !running && to !== undefined && from !== undefined && to > from ? to : undefined;
-  const read = () => !!rec && full && from !== undefined && void readSteps(rec, from, end, work && end === undefined ? steps : undefined).catch(() => {});
+  // Its record not read (a node's that does not give it: an older one, gone, offline) and none
+  // of it here, its work done: the line what its message says, as one whose record is not here
+  // (Told).
+  const [unread, setUnread] = useState(false);
+  const read = () => !!rec && full && from !== undefined && void readSteps(rec, from, end, work && end === undefined ? steps : undefined).catch(() => setUnread(true));
   // When brief summary blocks are already seeded (from /first or device cache) and the line is
   // collapsed and done, avoid firing block.list on mount; full blocks load on hover/focus/press/open.
   const hasSpan = !!blocks?.length;
@@ -247,7 +252,7 @@ export function WorkLine({ channel, n, session, work, did, span, may, esc, writi
   const compacting = running && since >= 0;
   const compacted = useMemo(() => (recorded ?? []).filter((b) => b.kind === "system" && b.event === "compact"), [recorded]);
   const parts = did && !work ? didParts(did) : [];
-  if (!rec) return <Told work={work} parts={parts} did={!!did} writing={writing} reached={reached} stopKey={may && can.stop && <StopKey session={session} esc={esc} stop={stop} />} />;
+  if (!rec || (unread && !running && !blocks?.length)) return <Told work={work} parts={parts} did={!!did} writing={writing} reached={reached} stopKey={may && can.stop && <StopKey session={session} esc={esc} stop={stop} />} />;
   // An older message's span read and nothing in it: no line.
   if (!work && !parts.length && !runs.length) return null;
   /** Opened or put away; to: narrowed to that sort (pressed again while it is: put away; another
@@ -374,7 +379,7 @@ export function WorkLine({ channel, n, session, work, did, span, may, esc, writi
         {!running && !!work?.ms && <span className="ml-auto shrink-0 pl-2 text-xs text-ink-4 tabular-nums">{tookWords(work.ms)}</span>}
         {/* How long it has been at it, a second at a time (kumo, 2026-11-25). */}
         {running && !!steps && !!work?.at && <Elapsed since={work.at} />}
-        {running && may && <StopKey session={session} esc={esc} />}
+        {running && may && can.stop && <StopKey session={session} esc={esc} />}
       </div>
       {opens && <StepList reveal={reveal} session={session} steps={all} only={only} open={open} card={card} setCard={setCard} wasOn={wasOn} clearWasOn={() => clearTimeout(wasOnTimer.current)} shut={() => toggle()} />}
     </div>

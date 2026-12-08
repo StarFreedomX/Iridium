@@ -205,14 +205,16 @@ export function allStepsOf(blocks: Block[], running: boolean, limit?: number): S
   return out;
 }
 
-type SpanRef = { author: { kind: string; session?: string }; work?: { from: number }; src?: { session: string; from?: number } };
+type SpanRef = { author: { kind: string; session?: string; node?: string }; work?: { from: number }; src?: { session: string; from?: number } };
 
 /** Collects minimal brief spans referenced by a channel's messages, for device/chats.ts to persist. */
 export function collectSpans(msgs: readonly SpanRef[]): KeptSpan[] {
   const seen = new Set<string>();
   const out: KeptSpan[] = [];
   for (const m of msgs) {
-    const session = m.work ? (m.author.kind === "agent" ? m.author.session : m.src?.session) : m.src?.session;
+    const own = m.work ? (m.author.kind === "agent" ? m.author.session : m.src?.session) : m.src?.session;
+    // A node's agent's, read through the node (who.ts recordID, page.tsx GroupView).
+    const session = own && m.author.kind === "agent" && m.author.node ? `${m.author.node}/${own}` : own;
     const from = m.work ? m.work.from : m.src?.from;
     if (!session || from === undefined) continue;
     const k = spanKey(session, from);

@@ -7,7 +7,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { describe, expect, test } from "vitest";
-import type { ChannelMessage } from "../src/api/client";
+import { speakAs, type ChannelMessage } from "../src/api/client";
 import type { App, Login } from "../src/api/types.gen";
 import { betweenAgents, named } from "../src/chat/channel/folds";
 import { msgOf, quoteAt, type Msg } from "../src/chat/channel/lib";
@@ -149,6 +149,10 @@ describe("its turn, as this one's agents' are", () => {
     }) as typeof fetch;
     const client = new QueryClient({ defaultOptions: { queries: { enabled: false } } });
     client.setQueryData(["apps"], { apps: APPS, logins: [] as Login[], invites: [] });
+    // One not a guest: its lines' records asked for, through otae; not given (an older otae),
+    // each line what its message says.
+    client.setQueryData(["me"], { id: "o1", name: "kumo", app: "ir_web", login: "o1", local: true, public: false, usedToday: 0 });
+    speakAs("ir_web", "o1");
     const box = document.createElement("div");
     document.body.append(box);
     const root = createRoot(box);
@@ -176,6 +180,7 @@ describe("its turn, as this one's agents' are", () => {
       expect([...box.querySelectorAll("[data-seq]")].map((x) => x.getAttribute("data-seq"))).toEqual(["2", "3", "4"]);
       expect(box.textContent).toContain("Let me read it.");
       expect(box.textContent).toContain("All pass.");
+      await act(async () => new Promise((r) => setTimeout(r, 20)));
       expect(box.textContent).toMatch(/2.*4/s);
       // Nothing of a session here asked by its id there.
       expect(asked.filter((u) => /sessions\/k1|channels\/k1|agent%3Ak1/.test(u))).toEqual([]);

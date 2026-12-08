@@ -57,11 +57,22 @@ export function localSession(x: Placed, at?: Nodes): string | undefined {
 export type Can = { record: boolean; stop: boolean; model: boolean; edit: boolean; ask: boolean; open: boolean; lamp: boolean };
 /** All of it: a session of this Iridium's. */
 export const CAN_ALL: Can = { record: true, stop: true, model: true, edit: true, ask: true, open: true, lamp: true };
-/** None of it: an agent whose session is at its own Iridium. */
+/** None of it. */
 export const CAN_NONE: Can = { record: false, stop: false, model: false, edit: false, ask: false, open: false, lamp: false };
+/** An agent of a node's (its session there): its work's line opened, its steps read from its
+ *  record through the node ("<node>/<session>", recordID; docs/link.md "谁"); nothing else. */
+export const CAN_NODE: Can = { ...CAN_NONE, open: true };
 /** What may be done here with the agent x names: all of it where its session is this Iridium's
- *  (localSession), none else. */
-export const canOf = (x: Placed, at?: Nodes): Can => (localSession(x, at) !== undefined ? CAN_ALL : CAN_NONE);
+ *  (localSession), a node's agent's line opened (CAN_NODE), none else. */
+export const canOf = (x: Placed, at?: Nodes): Can => {
+  if (localSession(x, at) !== undefined) return CAN_ALL;
+  const w = who(x, at);
+  return w.kind === "agent" && w.node ? CAN_NODE : CAN_NONE;
+};
+
+/** Where an agent's record is read here, of its session (as its own Iridium has it) and node:
+ *  the session's id, a node's "<node>/<session>" (block.list and block.get go there). */
+export const recordID = (session: string, node?: string) => (node ? `${node}/${session}` : session);
 
 /** An agent's member id as it is here, of its session and node: "agent:<session>", a node's
  *  "<node>/agent:<session>". */

@@ -86,7 +86,8 @@ func (s *Server) withSatori(next http.Handler) http.Handler {
 				return
 			}
 			// Another Iridium's login: the methods it may call, whom it calls for (linkremote.go).
-			if !s.linkEntry(w, r, strings.TrimPrefix(r.URL.Path, "/v1/")) {
+			var ok bool
+			if r, ok = s.linkEntry(w, r, strings.TrimPrefix(r.URL.Path, "/v1/")); !ok {
 				return
 			}
 			s.sat.ServeHTTP(w, r)
@@ -160,7 +161,12 @@ func (b satoriBackend) Who(r *http.Request) (satori.Caller, bool) {
 	case id.App == "" || id.App == gate.WebApp:
 		return satori.Caller{}, false
 	}
-	return satori.Caller{App: id.App, AppName: id.Name, Login: id.Login}, true
+	sc := satori.Caller{App: id.App, AppName: id.Name, Login: id.Login}
+	// Another Iridium's login reading the record of an agent of a channel it is shared (linkEntry).
+	if sid, ok := r.Context().Value(linkRecordKey{}).(string); ok {
+		sc.Self = caller{Identity: id, record: sid}
+	}
+	return sc, true
 }
 
 func (b satoriBackend) AppByToken(r *http.Request, tok string) (satori.Caller, bool) {
@@ -481,7 +487,7 @@ func (b satoriBackend) ServeFile(w http.ResponseWriter, r *http.Request, path st
 // agent's record is its work in every channel it is in (guest.go).
 func (b satoriBackend) MayReadRecord(c satori.Caller, id string) bool {
 	cl := callerAs(c)
-	return b.s.nonGuest(cl) || cl.byAgent()
+	return b.s.nonGuest(cl) || cl.byAgent() || cl.record != "" && cl.record == id
 }
 
 // SeesUser: c may know of user id (guest.go seesUser).

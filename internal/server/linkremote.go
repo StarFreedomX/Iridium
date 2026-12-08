@@ -68,28 +68,40 @@ func (s *Server) isLinkCaller(c caller) bool {
 	return ok
 }
 
+// linkRecords are the records (internal/block.*) another Iridium's logins may read here: an
+// agent's of a channel shared with it, its work line opened there as here (docs/link.md "谁").
+var linkRecords = map[string]bool{"internal/block.list": true, "internal/block.get": true}
+
+// linkRecordKey is the context's key of the session whose record a call of another Iridium's
+// reads (linkEntry, satoriBackend.Who): it sees that session, for that call alone.
+type linkRecordKey struct{}
+
 // linkEntry checks a Satori call of method by another Iridium's login at the entry: a method of
-// linkSatoriMay, else refused; the person there it is for (_data.for) kept (keepLinkFor). False:
-// it was answered.
-func (s *Server) linkEntry(w http.ResponseWriter, r *http.Request, method string) bool {
+// linkSatoriMay, else refused; the person there it is for (_data.for) kept (keepLinkFor); a
+// record read only of an agent of a channel the link shares (linkRecord). It gives r as the
+// call goes on; ok false: it was answered.
+func (s *Server) linkEntry(w http.ResponseWriter, r *http.Request, method string) (*http.Request, bool) {
+	if strings.HasPrefix(method, "internal/block.") {
+		return s.linkRecordEntry(w, r, method)
+	}
 	if !strings.Contains(method, ".") || strings.Contains(method, "/") {
-		return true // the event stream, meta: as any app's
+		return r, true // the event stream, meta: as any app's
 	}
 	c := callerOf(r)
 	if _, ok := s.linkOf(c); !ok {
-		return true
+		return r, true
 	}
 	if !linkSatoriMay[method] {
 		refuse(w, http.StatusForbidden, "no_permission", method+": not for another Iridium")
-		return false
+		return r, false
 	}
 	if c.Login == "" || r.Body == nil {
-		return true
+		return r, true
 	}
 	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 1<<20))
 	if err != nil {
 		refuse(w, http.StatusBadRequest, "bad_request", "the body: "+err.Error())
-		return false
+		return r, false
 	}
 	r.Body = io.NopCloser(bytes.NewReader(body))
 	var req struct {
@@ -105,13 +117,13 @@ func (s *Server) linkEntry(w http.ResponseWriter, r *http.Request, method string
 	// Only its own words changed or taken back.
 	if (method == "message.update" || method == "message.delete") && !s.wrote(req.ChannelID, req.MessageID, member) {
 		refuse(w, http.StatusForbidden, "no_permission", "another Iridium changes or takes back only its own words")
-		return false
+		return r, false
 	}
 	// Only its own reaction taken off: user_id none, or its own (as here, or as its Iridium names it).
 	if method == "reaction.delete" && req.UserID != "" {
 		if req.UserID != member && req.UserID != c.Login {
 			refuse(w, http.StatusForbidden, "no_permission", "another Iridium takes off only its own reactions")
-			return false
+			return r, false
 		}
 		var obj map[string]json.RawMessage
 		if json.Unmarshal(body, &obj) == nil {
@@ -123,7 +135,58 @@ func (s *Server) linkEntry(w http.ResponseWriter, r *http.Request, method string
 	if req.Data.For != nil {
 		s.keepLinkFor(member, *req.Data.For)
 	}
-	return true
+	return r, true
+}
+
+// linkRecordEntry is linkEntry of a record's method (internal/block.*): another Iridium's login
+// reads, read only and its secrets masked as any reader of another's record, the record of an
+// agent that is a member of a channel the link shares (linkRecord), by its whole id; any other
+// session is none to it, any other record method refused.
+func (s *Server) linkRecordEntry(w http.ResponseWriter, r *http.Request, method string) (*http.Request, bool) {
+	l, ok := s.linkOf(callerOf(r))
+	if !ok {
+		return r, true
+	}
+	if !linkRecords[method] {
+		refuse(w, http.StatusForbidden, "no_permission", method+": not for another Iridium")
+		return r, false
+	}
+	var body []byte
+	if r.Body != nil {
+		var err error
+		if body, err = io.ReadAll(http.MaxBytesReader(w, r.Body, 1<<20)); err != nil {
+			refuse(w, http.StatusBadRequest, "bad_request", "the body: "+err.Error())
+			return r, false
+		}
+		r.Body = io.NopCloser(bytes.NewReader(body))
+	}
+	var req struct {
+		ChannelID string `json:"channel_id"`
+	}
+	_ = json.Unmarshal(body, &req)
+	if !s.linkRecord(l, req.ChannelID) {
+		refuse(w, http.StatusUnprocessableEntity, "no_such_session", "no such session")
+		return r, false
+	}
+	return r.WithContext(context.WithValue(r.Context(), linkRecordKey{}, req.ChannelID)), true
+}
+
+// linkRecord: session id (whole; or one it was cleared into since) is an agent of a channel in
+// a folder group link l shares.
+func (s *Server) linkRecord(l serverlink.Link, id string) bool {
+	if id == "" || s.ch == nil {
+		return false
+	}
+	now := id
+	if s.st != nil {
+		now = s.st.Now(id)
+	}
+	for _, ch := range s.ch.Of(now) {
+		if g, ok := s.guildOf(ch); ok && l.Shares(g) {
+			return true
+		}
+	}
+	return false
 }
 
 // wrote: message id of channel ch (its number, or the input it was sent as) was said by member.

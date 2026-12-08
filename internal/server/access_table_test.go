@@ -80,8 +80,8 @@ var accessTable = map[string]accessRow{
 	"POST login.get":              {who: "HTBAPL"},
 	"POST user.get":               {who: "HTBAP", body: `{"user_id":"$KUMO"}`},
 	"POST upload.create":          {who: "HTBAP", body: "multipart"},
-	"POST internal/block.list":    {who: "HTA", body: `{"channel_id":"$AGENT"}`},
-	"POST internal/block.get":     {who: "HTA", body: `{"channel_id":"$AGENT","message_id":"1"}`},
+	"POST internal/block.list":    {who: "HTAL", body: `{"channel_id":"$AGENT"}`}, // another Iridium's login: an agent of a channel shared with it (its work line, docs/link.md "谁")
+	"POST internal/block.get":     {who: "HTAL", body: `{"channel_id":"$AGENT","message_id":"1"}`},
 	"POST internal/block.outline": {who: "HTA", body: `{"channel_id":"$AGENT"}`},
 	"POST internal/button":        {who: "HT", body: `{"id":"ask:$AGENT:nosuch","option":"allow"}`},
 
