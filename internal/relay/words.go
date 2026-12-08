@@ -704,25 +704,33 @@ func (r *Relay) ownWords(to string, call bool, work workAt, evs ...string) (w as
 	}
 }
 
-// freeColors are the colours no agent of channel ch but session to has, in their order: none where
-// ch is not known (none given, another Iridium's) or every one is taken.
+// freeColors are the colours session to may choose, in their order: those no agent of channel ch
+// but to has; all of them where ch is not known (none given, another Iridium's) or every one is
+// taken.
 func (r *Relay) freeColors(to, ch string) []string {
+	all := make([]string, len(api.Colors))
+	for i, c := range api.Colors {
+		all[i] = string(c)
+	}
 	if ch == "" {
-		return nil
+		return all
 	}
 	taken, ok := r.facts.AgentColors(ch)
 	if !ok {
-		return nil
+		return all
 	}
 	used := map[string]bool{}
 	for id, c := range taken {
 		used[c] = used[c] || id != to
 	}
 	var out []string
-	for _, c := range api.Colors {
-		if !used[string(c)] {
-			out = append(out, string(c))
+	for _, c := range all {
+		if !used[c] {
+			out = append(out, c)
 		}
+	}
+	if len(out) == 0 {
+		return all
 	}
 	return out
 }

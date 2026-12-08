@@ -16,8 +16,8 @@ type Iridium struct {
 	Changed []Changed
 	// TodoName: it has no name and is asked to choose one; Avoid, what it is not to begin with
 	// (NameStarts). TodoColor: it has no colour and is asked to choose one, with its name where it
-	// has none either; Free, the colours no other agent of its work channel has (none: not known,
-	// or all taken).
+	// has none either; Free, the colours it may choose: those no other agent of its work channel
+	// has (all six where that is not known or every one is taken).
 	TodoName  bool
 	Avoid     []string
 	TodoColor bool

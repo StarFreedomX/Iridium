@@ -246,7 +246,7 @@ func TestNameAndColorTodo(t *testing.T) {
 	set("a", "", "")
 	set("b", "b", "red")
 	set("c", "c", "blue")
-	both := "<todo>choose your name and colour: ir api PATCH internal/self name=<name> color=<colour>\n(a name as anime characters have: an everyday given name, or a thing whose meaning fits; short, easy to call; colour one of red, orange, yellow, green, blue, purple; not yet taken in this channel: orange, yellow, green, purple)</todo>"
+	both := "<todo>choose your name and colour: ir api PATCH internal/self name=<name> color=<colour>\n(a name as anime characters have: an everyday given name, or a thing whose meaning fits; short, easy to call; colour one of orange, yellow, green, purple)</todo>"
 	if got := g.call("c1", "a", "one"); !strings.Contains(got, both) {
 		t.Errorf("both:\n%s", got)
 	}
@@ -257,11 +257,11 @@ func TestNameAndColorTodo(t *testing.T) {
 			t.Errorf("asked again at %d:\n%s", i, got)
 		}
 	}
-	only := "<todo>choose your colour: ir api PATCH internal/self color=<colour>\n(one of red, orange, yellow, green, blue, purple; not yet taken in this channel: orange, yellow, green, purple)</todo>"
+	only := "<todo>choose your colour: ir api PATCH internal/self color=<colour>\n(one of orange, yellow, green, purple)</todo>"
 	if got := g.call("c1", "a", "ten"); !strings.Contains(got, only) {
 		t.Errorf("its colour:\n%s", got)
 	}
-	// Every colour taken: no clause.
+	// Every colour taken: all six offered.
 	for i, c := range []string{"orange", "yellow", "green", "purple"} {
 		id := fmt.Sprint("x", i)
 		g.session(id, 0)
@@ -270,13 +270,13 @@ func TestNameAndColorTodo(t *testing.T) {
 		}
 		f.self[id] = SessionFacts{Self: assemble.Self{Session: id, Name: id}, Color: c}
 	}
-	if free := g.r.freeColors("a", "c1"); len(free) != 0 {
+	if free := g.r.freeColors("a", "c1"); len(free) != 6 {
 		t.Errorf("free: %v", free)
 	}
 	if free := g.r.freeColors("b", "c1"); len(free) != 1 || free[0] != "red" {
 		t.Errorf("free but its own: %v", free)
 	}
-	if free := g.r.freeColors("a", ""); free != nil {
+	if free := g.r.freeColors("a", ""); len(free) != 6 {
 		t.Errorf("no channel: %v", free)
 	}
 	// A name alone: as before.
