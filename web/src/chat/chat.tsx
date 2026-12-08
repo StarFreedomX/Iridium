@@ -229,7 +229,7 @@ function FaceKey({ s, stack, one, className, ...rest }: { s: Session; stack?: { 
     <Popover.Root open={open} onOpenChange={setOpen}>
       <Popover.Trigger
         render={
-          <button {...rest} type="button" aria-label={titleOf(s)} className={cn("g-press -m-1 grid place-items-center rounded-full p-1 hover:g-picked data-popup-open:g-picked", className)}>
+          <button {...rest} type="button" aria-label={titleOf(s)} className={cn("face-c g-press -m-1 grid place-items-center rounded-face p-1 hover:g-picked data-popup-open:g-picked", className)}>
             {face}
           </button>
         }

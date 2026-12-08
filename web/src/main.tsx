@@ -8,6 +8,7 @@ import { useMe } from "./data";
 import { LocalLogin } from "./locallogin";
 import { applyChatSizes } from "./chat/size";
 import { restore, watch } from "./device/first";
+import { restoreFaceShapes } from "./faceshape";
 import { restoreFun } from "./fun";
 import { watchInstall } from "./install";
 import "./styles.css";
@@ -21,6 +22,7 @@ watchUpgrade();
 // What the page had before a load for a new build, put back as it is drawn (keepover.ts).
 watchOver();
 restoreFun();
+restoreFaceShapes();
 watchInstall();
 applyChatSizes();
 // The sidebar and the faces as this device last had them, in the first frame (device/first.ts).

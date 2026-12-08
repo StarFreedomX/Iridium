@@ -13,12 +13,12 @@ export function AssembledChip() {
       <button
         type="button"
         onClick={assembledFull}
-        className="g-press flex h-6 max-w-40 shrink-0 items-center gap-1.5 rounded-full pr-2.5 pl-1 text-xs text-ink-2 hover:g-picked hover:text-ink"
+        className="face-c g-press flex h-6 max-w-40 shrink-0 items-center gap-1.5 rounded-full pr-2.5 pl-1 text-xs text-ink-2 hover:g-picked hover:text-ink"
       >
         {p.face ? (
-          <img src={p.face} alt="" width={15} height={15} className="size-3.75 shrink-0 rounded-full object-cover" />
+          <img src={p.face} alt="" width={15} height={15} className="size-3.75 shrink-0 rounded-face object-cover" />
         ) : (
-          <span className="grid size-3.75 shrink-0 place-items-center rounded-full g-disc text-[length:calc(9px*var(--s))] font-semibold">{[...p.title][0]?.toUpperCase()}</span>
+          <span className="grid size-3.75 shrink-0 place-items-center rounded-face g-disc text-[length:calc(9px*var(--s))] font-semibold">{[...p.title][0]?.toUpperCase()}</span>
         )}
         <span className="truncate">{p.title}</span>
       </button>

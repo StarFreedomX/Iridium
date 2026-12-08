@@ -124,7 +124,7 @@ export function WorkKey({ id }: { id: string }) {
             <button type="button" aria-label={`${label} ${ws.length}`} className="g-fade g-press flex h-8 items-center gap-1 rounded-md px-2 text-ink-2 hover:g-picked hover:text-ink data-popup-open:g-picked pointer-coarse:h-10">
               <span className="flex items-center">
                 {faces.map((w, i) => (
-                  <span key={w.a.session} className="relative grid rounded-full ring-2 ring-paper" style={{ marginLeft: i ? -5 : 0, zIndex: 3 - i }}>
+                  <span key={w.a.session} className="relative grid rounded-face ring-2 ring-paper" style={{ marginLeft: i ? -5 : 0, zIndex: 3 - i }}>
                     <MemberFace member={w.a.member} agent={w.a.agent} size={18} />
                     {/* Its lamp on the face's lower right, as a face's anywhere (kumo, 2026-11-26: not
                         after the count, not grey): its turn's status; only background, at work.

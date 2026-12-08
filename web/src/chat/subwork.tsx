@@ -41,7 +41,7 @@ export function SubFace({ agent, size = 28 }: { agent: Agent; size?: number }) {
   const small = size < 24;
   const badge = Math.max(11, Math.round(size * 0.46));
   return (
-    <span className={cn("relative grid shrink-0 place-items-center", !small && "g-disc rounded-full")} style={{ width: size, height: size }}>
+    <span className={cn("relative grid shrink-0 place-items-center", !small && "g-disc rounded-face")} style={{ width: size, height: size }}>
       <Logo agent={agent} size={small ? size : Math.round(size * 0.57)} />
       <span role="img" aria-label={t("row.subagent")} className="absolute -right-0.5 -bottom-0.5 grid place-items-center rounded-full bg-paper text-ink-2" style={{ width: small ? 9 : badge, height: small ? 9 : badge }}>
         <Bot size={small ? 7 : Math.round(badge * 0.7)} strokeWidth={2.5} />
@@ -92,7 +92,7 @@ export function SubFaceKey({ sub, size = 28 }: { sub: Sub; size?: number }) {
     <Popover.Root open={open} onOpenChange={setOpen}>
       <Popover.Trigger
         render={
-          <button ref={key} type="button" aria-label={`${sub.name} · ${t("sub.kind")}`} className="g-press grid shrink-0 rounded-full hover:brightness-95">
+          <button ref={key} type="button" aria-label={`${sub.name} · ${t("sub.kind")}`} className="g-press grid shrink-0 rounded-face hover:brightness-95">
             <SubFace agent={sub.agent} size={size} />
           </button>
         }

@@ -1212,7 +1212,7 @@ function RowFace({ s, group, one, unread, quiet, wine }: { s: Session; group?: {
   const px = usePx("ui");
   const logo = group ? <FaceStack members={group} size={px(36)} /> : one ? <Face id={one.id} agent={one.agent} size={px(36)} logo={px(20)} low /> : <Logo agent={s.agent} size={px(20)} />;
   return (
-    <span className={cn("relative grid size-9 place-items-center rounded-full", !group && "g-disc", wine && "g-wine")}>
+    <span className={cn("face-c relative grid size-9 place-items-center rounded-face", !group && "g-disc", wine && "g-wine")}>
       <Face id={s.id} agent={one?.agent ?? s.agent} size={px(36)} none={logo} className="place-items-center" low channel={!!s.channel} />
       {unread > 0 && (
         <span
@@ -1353,8 +1353,8 @@ function CrossRow({ k, item, srv, place }: { k: string; item: FavItem; srv: FavS
         onClick={() => crossAsk("open", server, id)}
         aria={`${item.title}, ${srv.title}${item.unread ? `, ${t("status.unreadCount", { n: badge(item.unread) })}` : ""}`}
         icon={
-          <span className="relative grid size-9 place-items-center rounded-full g-disc">
-            {item.face ? <img src={item.face} alt="" draggable={false} className="size-9 rounded-full object-cover" /> : <Logo agent={item.agent as Agent} size={20} />}
+          <span className="face-c relative grid size-9 place-items-center rounded-face g-disc">
+            {item.face ? <img src={item.face} alt="" draggable={false} className="size-9 rounded-face object-cover" /> : <Logo agent={item.agent as Agent} size={20} />}
             {item.unread > 0 && (
               <span
                 className={cn("g-pop absolute -top-1 -right-1.5 grid h-4 min-w-4 place-items-center rounded-full px-1 text-[length:calc(10px*var(--s))] leading-none font-semibold tabular-nums", item.quiet && !item.at ? "bg-ink-4" : "bg-err")}

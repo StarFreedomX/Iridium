@@ -202,7 +202,7 @@ const introOf = (persona?: string) => persona?.split("\n").find((l) => l.trim())
  *  mode after it), its effort (the mark of the key it starts with after it), its persona's first line, a line each, kept as tall when empty. big: the editor's, larger;
  *  face: its face a key (pressed, a picture chosen for it). */
 function RoleCard({ name, faint, agent, avatar, tint, runs, intro, big, little, face }: { name: string; faint?: boolean; agent: Agent; avatar?: string; tint: string; runs: ReturnType<typeof useRuns>; intro: string; big?: boolean; little?: boolean; face?: { label: string; run: () => void } }) {
-  const disc = cn("relative mb-auto grid shrink-0 place-items-center overflow-hidden rounded-full bg-paper text-ink shadow-[0_0_0_0.5px_var(--edge)]", big ? "size-20" : little ? "size-10" : "size-14");
+  const disc = cn("relative mb-auto grid shrink-0 place-items-center overflow-hidden rounded-face bg-paper text-ink shadow-[0_0_0_0.5px_var(--edge)]", big ? "size-20" : little ? "size-10" : "size-14");
   const pic = avatar ? <img src={avatar} alt="" draggable={false} className="size-full object-cover" /> : <Logo agent={agent} size={big ? 42 : little ? 22 : 30} />;
   const small = big ? "text-[13px] leading-5" : little ? "text-[11px] leading-4" : "text-[11.5px] leading-4";
   return (
@@ -293,7 +293,7 @@ function Page({ card, head, children }: { card: ReactNode; head: ReactNode; chil
 /** A phone's head of the page: the face on a square of the card's colour (face: a key that
  *  changes it), and beside it the name (a title, typed in place) over its agent. */
 function Head({ tint, agent, avatar, face, children }: { tint: string; agent: Agent; avatar?: string; face?: { label: string; run: () => void }; children: ReactNode }) {
-  const disc = "grid size-13 place-items-center overflow-hidden rounded-full bg-paper shadow-[0_0_0_0.5px_var(--edge)]";
+  const disc = "grid size-13 place-items-center overflow-hidden rounded-face bg-paper shadow-[0_0_0_0.5px_var(--edge)]";
   const pic = avatar ? <img src={avatar} alt="" draggable={false} className="size-full object-cover" /> : <Logo agent={agent} size={26} />;
   return (
     <div className="flex items-center gap-4 pb-3">
@@ -514,7 +514,7 @@ function Editor({ role, hue }: { role: Role; hue: number }) {
       {/* Its effort as a start of it runs at (useRuns): its own, else the level last picked for its model. */}
       <Picks agent={role.agent} model={role.model ?? ""} effort={role.effort || pickedEffort(asked, role.model ?? "")} loose={!role.effort} preset={role.preset ?? ""} attach={role.attach ?? ""} set={pick} />
       <ColourPick value={role.color ?? ""} auto={cardTint(hue)} set={(color) => void patch({ color })} />
-      <FacePick big label={t("profile.avatar")} preview={<span className="grid size-7 place-items-center overflow-hidden rounded-full bg-paper shadow-[0_0_0_0.5px_var(--edge)]">{role.avatar ? <img src={role.avatar} alt="" className="size-full object-cover" /> : <Logo agent={role.agent} size={16} />}</span>} set={(avatar) => patch({ avatar })} upload={upload} />
+      <FacePick big label={t("profile.avatar")} preview={<span className="grid size-7 place-items-center overflow-hidden rounded-face bg-paper shadow-[0_0_0_0.5px_var(--edge)]">{role.avatar ? <img src={role.avatar} alt="" className="size-full object-cover" /> : <Logo agent={role.agent} size={16} />}</span>} set={(avatar) => patch({ avatar })} upload={upload} />
       <Unfold open={!!picture}>
         {picture && (
           <div className="flex justify-center py-2">

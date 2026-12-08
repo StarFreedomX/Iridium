@@ -61,7 +61,7 @@ export const prefetchScripts = (qc: QueryClient, channel: string) => void qc.pre
  *  says, it says as Iridium). */
 export function ScriptFace({ size }: { size: number }) {
   return (
-    <span className="g-disc grid shrink-0 place-items-center rounded-full text-ink-2" style={{ width: size, height: size }}>
+    <span className="g-disc grid shrink-0 place-items-center rounded-face text-ink-2" style={{ width: size, height: size }}>
       <SquareTerminal size={Math.round(size * 0.58)} strokeWidth={1.75} />
     </span>
   );
@@ -279,7 +279,7 @@ function Meta({ channel, x, lang, done }: { channel: string; x: Script; lang: st
   const row = by.session ? list?.find((s) => s.id === by.session) : undefined;
   const kind = (row?.agent ?? members?.members.find((m) => m.session === by.session)?.agent ?? "") as Agent;
   const face = by.session ? (
-    <span className="grid size-5 shrink-0 place-items-center rounded-full g-disc">
+    <span className="grid size-5 shrink-0 place-items-center rounded-face g-disc">
       <Face id={by.session} agent={kind} size={20} logo={13} />
     </span>
   ) : (

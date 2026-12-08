@@ -60,7 +60,7 @@ function ChannelMark({ s, size }: { s: Session; size: number }) {
   const logo = Math.round(size * 0.55);
   const none = one ? <Face id={one.session} agent={one.agent ?? s.agent} size={size} logo={logo} low /> : <Logo agent={s.agent} size={logo} />;
   return (
-    <span className="g-disc grid shrink-0 place-items-center overflow-hidden rounded-full" style={{ width: size, height: size }}>
+    <span className="face-c g-disc grid shrink-0 place-items-center overflow-hidden rounded-face" style={{ width: size, height: size }}>
       <Face id={s.id} agent={one?.agent ?? s.agent} size={size} channel none={none} className="place-items-center" low />
     </span>
   );

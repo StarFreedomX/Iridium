@@ -92,11 +92,12 @@ function Kept({ b }: { b: ImageBitmap }) {
       // Let go meanwhile (past DRAWN): the next draw has the picture itself.
     }
   }, [b]);
-  return <canvas ref={ref} width={b.width} height={b.height} aria-hidden className="absolute inset-0 size-full rounded-full" />;
+  return <canvas ref={ref} width={b.width} height={b.height} aria-hidden className="absolute inset-0 size-full rounded-face" />;
 }
 
-/** The face of session id's agent, or with channel of channel id as a channel; round, size
- *  across; none given: the agent's logo, as large as logo, or what else stands for it. */
+/** The face of session id's agent, or with channel of channel id as a channel; size across, its
+ *  shape as chosen in 外观 (rounded-face: a person's, or within .face-c a channel's, as where it is
+ *  drawn says); none given: the agent's logo, as large as logo, or what else stands for it. */
 export function Face({ id, agent, size, logo, className, none: instead, low, channel }: { id: string; agent: Agent; size: number; logo?: number; className?: string; none?: ReactNode; low?: boolean; channel?: boolean }) {
   const src = useFaceSrc(id, channel);
   const at = useAgain();
@@ -121,8 +122,8 @@ export function Face({ id, agent, size, logo, className, none: instead, low, cha
     );
   const before = shown && shown !== src ? kept(shown) : undefined;
   // low: one of many (the sidebar's rows), fetched after what the open page asks for.
-  const next = <img key={none?.src === src ? `${src}#${at}` : src} src={src} alt="" draggable={false} fetchPriority={low ? "low" : undefined} onLoad={here} onError={() => (setNone({ src, at }), askedAgain(src) && failed(src))} className={cn("absolute inset-0 size-full rounded-full object-cover", shown && shown !== src && "opacity-0")} />;
-  const was = shown && shown !== src ? before ? <Kept key={shown} b={before} /> : <img key={shown} src={shown} alt="" draggable={false} className="absolute inset-0 size-full rounded-full object-cover" /> : null;
+  const next = <img key={none?.src === src ? `${src}#${at}` : src} src={src} alt="" draggable={false} fetchPriority={low ? "low" : undefined} onLoad={here} onError={() => (setNone({ src, at }), askedAgain(src) && failed(src))} className={cn("absolute inset-0 size-full rounded-face object-cover", shown && shown !== src && "opacity-0")} />;
+  const was = shown && shown !== src ? before ? <Kept key={shown} b={before} /> : <img key={shown} src={shown} alt="" draggable={false} className="absolute inset-0 size-full rounded-face object-cover" /> : null;
   if (instead && got !== src && !shown)
     return (
       <span className={cn("relative grid", className)}>
@@ -154,7 +155,7 @@ function OwnFace({ member, name, agent, size }: { member: string; name?: string;
   const d = useApps().data;
   if (member.startsWith("agent:") && agent)
     return (
-      <span className="g-disc grid shrink-0 place-items-center rounded-full" style={{ width: size, height: size }}>
+      <span className="g-disc grid shrink-0 place-items-center rounded-face" style={{ width: size, height: size }}>
         <Face id={member.slice(6)} agent={agent} size={size} logo={Math.round(size * 0.64)} />
       </span>
     );
@@ -173,7 +174,7 @@ export function FaceStack({ members, size }: { members: { id: string; agent: Age
   if (!b) return <Face id={a.id} agent={a.agent} size={size} logo={Math.round(size * 0.57)} />;
   const each = Math.round(size * 0.66);
   const disc = (m: typeof a, at: string) => (
-    <span className={cn("absolute grid place-items-center rounded-full bg-disc", at)} style={{ width: each, height: each, boxShadow: "inset 0 0 0 0.5px var(--disc-edge), 0 0 0 1.5px var(--row-bg, var(--paper))" }}>
+    <span className={cn("absolute grid place-items-center rounded-face bg-disc", at)} style={{ width: each, height: each, boxShadow: "inset 0 0 0 0.5px var(--disc-edge), 0 0 0 1.5px var(--row-bg, var(--paper))" }}>
       <Face id={m.id} agent={m.agent} size={each} logo={Math.round(each * 0.62)} />
     </span>
   );

@@ -241,7 +241,7 @@ function Face({ who, size }: { who: You | From; size: number }) {
   if (who.agent) {
     const faceId = who.session;
     return (
-      <span className="g-disc grid shrink-0 place-items-center rounded-full" style={{ width: size, height: size }} aria-label={t(who.workflow ? "msg.workflow" : "msg.agent")}>
+      <span className="g-disc grid shrink-0 place-items-center rounded-face" style={{ width: size, height: size }} aria-label={t(who.workflow ? "msg.workflow" : "msg.agent")}>
         {faceId ? <ChannelFace id={faceId} agent={who.agent} size={size} logo={chatLogoSize(size)} /> : <Logo agent={who.agent} size={chatLogoSize(size)} />}
       </span>
     );
@@ -249,7 +249,7 @@ function Face({ who, size }: { who: You | From; size: number }) {
   if (!who.channel) {
     // A session not in the list: try its custom face if its id is known, else a terminal-like mark and the bot.
     const fallback = (
-      <span className="relative grid shrink-0 place-items-center rounded-full g-disc text-ink-2" style={{ width: size, height: size }}>
+      <span className="relative grid shrink-0 place-items-center rounded-face g-disc text-ink-2" style={{ width: size, height: size }}>
         <SquareTerminal size={size / 2} strokeWidth={2} aria-hidden />
         {badge}
       </span>
@@ -321,7 +321,7 @@ const Sender = forwardRef<HTMLDivElement, { who: You | From; time?: number; n?: 
               if (performance.now() - cardShut.current < 500) return void (cardWas.current = null);
               setCarded(!(cardWas.current ?? carded));
               cardWas.current = null;
-            }} className="g-press grid shrink-0 rounded-full select-none [-webkit-touch-callout:none]">
+            }} className="g-press grid shrink-0 rounded-face select-none [-webkit-touch-callout:none]">
             {face}
           </button>
           {cardEver && (
@@ -335,7 +335,7 @@ const Sender = forwardRef<HTMLDivElement, { who: You | From; time?: number; n?: 
       ) : (
       <Tip label={tip}>
         {press ? (
-          <button type="button" onClick={press} aria-label={tip} className="g-press grid shrink-0 rounded-full">
+          <button type="button" onClick={press} aria-label={tip} className="g-press grid shrink-0 rounded-face">
             {face}
           </button>
         ) : (

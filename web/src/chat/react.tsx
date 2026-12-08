@@ -197,7 +197,7 @@ function ReactorFace({ u }: { u: Reactor }) {
   if (u.id.startsWith("agent:")) {
     const s = list?.find((x) => x.id === u.id.slice(6));
     return (
-      <span className="grid size-5 shrink-0 place-items-center rounded-full g-disc">
+      <span className="grid size-5 shrink-0 place-items-center rounded-face g-disc">
         <Face id={u.id.slice(6)} agent={s?.agent ?? "claude"} size={20} logo={13} />
       </span>
     );
