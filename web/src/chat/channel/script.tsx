@@ -257,7 +257,6 @@ function Changed({ channel, by, done }: { channel: string; by: ScriptBy; done: (
         <span className="shrink-0 text-sm">{byName(by)}</span>
         {chip(by.model)}
       </div>
-      <p className="m-0 text-xs leading-5 text-ink-3">{t("script.pays")}</p>
       <div className="no-bar flex h-5 items-center gap-2 overflow-x-auto text-xs whitespace-nowrap text-ink-3">
         <span className="shrink-0">{ago(by.at)}</span>
         {by.session && (
@@ -266,6 +265,7 @@ function Changed({ channel, by, done }: { channel: string; by: ScriptBy; done: (
           </button>
         )}
       </div>
+      <p className="m-0 text-xs leading-5 text-ink-3">{t("script.pays")}</p>
     </>
   );
 }
