@@ -218,6 +218,7 @@ export const zh = {
   "given.memory": "记忆",
   "given.changed": "变化",
   "given.todo": "待办",
+  "given.computers": "电脑",
   "given.events": "事件",
   "given.members": "成员",
   "given.more": "省略",

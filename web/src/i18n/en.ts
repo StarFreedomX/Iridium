@@ -218,6 +218,7 @@ export const en: Dict = {
   "given.memory": "Memory",
   "given.changed": "Changes",
   "given.todo": "To-do",
+  "given.computers": "Computers",
   "given.events": "Events",
   "given.members": "Members",
   "given.more": "Omitted",
