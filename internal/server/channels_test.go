@@ -1932,7 +1932,7 @@ func TestNoNameTillChosen(t *testing.T) {
 	l.waitSaid("web", a.Session, "hello")
 	given := l.givenWith(a.Session, "hello")
 	if !strings.Contains(given, "<iridium>\n<todo>choose your name and colour: ir api PATCH internal/self name=<name> color=<colour>\n(a name as anime characters have") ||
-		!strings.Contains(given, "; colour one of red, orange, yellow, green, blue, purple; not yet taken in this channel: orange, yellow, green, blue, purple)</todo>") ||
+		!strings.Contains(given, "; colour one of orange, yellow, green, blue, purple)</todo>") ||
 		!strings.Contains(given, "<todo>name this channel: ") || !strings.Contains(given, `" id="agent:`+b.Session+`"/>`) {
 		t.Errorf("given: %s", given)
 	}

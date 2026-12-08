@@ -1,6 +1,6 @@
 <iridium>
 <todo>choose your name and colour: ir api PATCH internal/self name=<name> color=<colour>
-(a name as anime characters have: an everyday given name, or a thing whose meaning fits; short, easy to call; colour one of red, orange, yellow, green, blue, purple; not yet taken in this channel: red, orange, yellow, green, purple)</todo>
+(a name as anime characters have: an everyday given name, or a thing whose meaning fits; short, easy to call; colour one of red, orange, yellow, green, purple)</todo>
 </iridium>
 <channel id="88baf9d5-0000-4000-8000-000000000002" name="ir 问题">
 <members>

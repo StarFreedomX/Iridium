@@ -52,7 +52,7 @@ kumo 2026-12-06 批准，0.2.112 起实现。
 <iridium>
 <changed reason="Iridium 0.2.113: your nick is now your name (PATCH internal/self name=); …">…</changed>
 <todo>choose your name and colour: ir api PATCH internal/self name=<name> color=<colour>
-(a name as anime characters have: an everyday given name, or a thing whose meaning fits; short, easy to call; colour one of red, orange, yellow, green, blue, purple; not yet taken in this channel: green, purple)</todo>
+(a name as anime characters have: an everyday given name, or a thing whose meaning fits; short, easy to call; colour one of green, purple)</todo>
 </iridium>
 <channel id="88baf9d5-…" name="computer 接入条件" named-by="kumo" ir="Otae">
 <members>
@@ -73,7 +73,7 @@ kumo 2026-12-06 批准，0.2.112 起实现。
 - 正文只转义 `<`、`&`（Satori）。
 - `<guild id name folder/>`（kumo，2026-12-06）：频道所在的文件夹组，和成员表一样账上没有或变了（换组、组改名、改路径）才给。没手动放进组的按侧栏的算法：包含它目录的最深的组；哪个组都不在只给 `folder`（它自己的目录）。`folder` 照位置的写法（`host:~/x`、`mac:/Users/k/x`）。另一台 Iridium 跑的 agent 不给（目录在这台）。术语表不加一行：系统提示固定部分已近上限，加一行就挤掉记忆。
 - `<members>`、频道名：账上没有或变了才给。成员表是频道自己的成员（agent、单独一行的人、`<应用>/*` 行里批准过的登录），加上说过话但不在表里的人（“所有人”那行里的人），给过的记在账上。频道名是新的时带 `named-by`：谁起的，按成员表里的名字（kumo，2026-12-06：agent 能改任何频道的名，人起的也能改）。`<todo>`：第一次给，隔 10 次叫起再提一次，做了不提。
-- 起名字和选颜色（kumo，2026-12-08）：名字或颜色缺一样就要，同一个节奏（第一次，之后每隔 10 次叫起）。都缺：`choose your name and colour`，括号里先是起名的规矩，再 `colour one of …`；只缺颜色：`choose your colour: ir api PATCH internal/self color=<colour>`，括号里 `one of …`；只缺名字照旧。颜色后面加 `; not yet taken in this channel: …`：六种减去工作频道里别的 agent 已有的；不知道工作频道（另一台 Iridium 的频道）或六种都占了就不加。模板 `iridium.tmpl` 的 `todo-name`。
+- 起名字和选颜色（kumo，2026-12-08）：名字或颜色缺一样就要，同一个节奏（第一次，之后每隔 10 次叫起）。都缺：`choose your name and colour`，括号里先是起名的规矩，再 `colour one of …`；只缺颜色：`choose your colour: ir api PATCH internal/self color=<colour>`，括号里 `one of …`；只缺名字照旧。`one of …` 只列能选的颜色：六种减去工作频道里别的 agent 已有的；不知道工作频道（另一台 Iridium 的频道）或六种都占了就列全部六种（kumo，2026-12-08）。模板 `iridium.tmpl` 的 `todo-name`。
 - 自己造的元素：`<iridium>` `<changed>` `<todo>` `<guild>` `<members>` `<member>` `<more>` `<event>`，`<channel>` 上的 `named-by`、`ir`。
 
 ### 事件

@@ -17,7 +17,7 @@
 {{define "todo-name" -}}
 <todo>choose your {{if and .Name .Color}}name and colour{{else if .Name}}name{{else}}colour{{end}}: ir api PATCH internal/self{{if .Name}} name=<name>{{end}}{{if .Color}} color=<colour>{{end}}
 ({{if .Name}}a name as anime characters have: an everyday given name, or a thing whose meaning fits; short, easy to call{{if .Avoid}}; to keep names apart, not beginning with {{join .Avoid ", "}}{{end}}{{if .Color}}; colour {{end}}{{end}}
-{{- if .Color}}one of red, orange, yellow, green, blue, purple{{if .Free}}; not yet taken in this channel: {{join .Free ", "}}{{end}}{{end}})</todo>
+{{- if .Color}}one of {{if .Free}}{{join .Free ", "}}{{else}}red, orange, yellow, green, blue, purple{{end}}{{end}})</todo>
 {{- end}}
 
 {{- /* Events: one line each. */ -}}

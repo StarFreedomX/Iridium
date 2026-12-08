@@ -182,11 +182,11 @@ func TestTodoNameColor(t *testing.T) {
 		want string
 	}{
 		{Iridium{TodoName: true, TodoColor: true, Avoid: []string{"Mi"}, Free: []string{"green", "purple"}},
-			"<todo>choose your name and colour: ir api PATCH internal/self name=<name> color=<colour>\n(" + name + "; to keep names apart, not beginning with Mi; colour one of red, orange, yellow, green, blue, purple; not yet taken in this channel: green, purple)</todo>"},
+			"<todo>choose your name and colour: ir api PATCH internal/self name=<name> color=<colour>\n(" + name + "; to keep names apart, not beginning with Mi; colour one of green, purple)</todo>"},
 		{Iridium{TodoName: true, TodoColor: true},
 			"<todo>choose your name and colour: ir api PATCH internal/self name=<name> color=<colour>\n(" + name + "; colour one of red, orange, yellow, green, blue, purple)</todo>"},
 		{Iridium{TodoColor: true, Avoid: []string{"Mi"}, Free: []string{"red"}},
-			"<todo>choose your colour: ir api PATCH internal/self color=<colour>\n(one of red, orange, yellow, green, blue, purple; not yet taken in this channel: red)</todo>"},
+			"<todo>choose your colour: ir api PATCH internal/self color=<colour>\n(one of red)</todo>"},
 		{Iridium{TodoName: true, Free: []string{"red"}},
 			"<todo>choose your name: ir api PATCH internal/self name=<name>\n(" + name + ")</todo>"},
 	} {
