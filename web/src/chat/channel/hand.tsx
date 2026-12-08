@@ -350,7 +350,7 @@ function CardKey({ c, hue, on, style, phone, near, press }: { c: Card; hue: numb
       <span className={cn("relative mb-auto grid place-items-center overflow-hidden rounded-full bg-paper text-ink shadow-[0_0_0_0.5px_var(--edge)]", phone ? "size-12" : "size-14")}>
         {c.avatar ? <img src={c.avatar} alt="" draggable={false} className="size-full object-cover" /> : <Logo agent={c.agent} size={phone ? 26 : 30} />}
       </span>
-      <span className="relative block truncate text-[15px] leading-5 font-semibold">{c.name}</span>
+      <span className="relative block shrink-0 truncate text-[15px] leading-5 font-semibold">{c.name}</span>
       <small className="relative mt-0.5 flex min-w-0 items-center gap-1 text-[11.5px] leading-4 text-ink-3">
         <Logo agent={c.agent} size={11} className="shrink-0" />
         <span className="truncate">{agentName(c.agent)}</span>

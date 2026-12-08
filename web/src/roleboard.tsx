@@ -202,12 +202,12 @@ const introOf = (persona?: string) => persona?.split("\n").find((l) => l.trim())
  *  mode after it), its effort (the mark of the key it starts with after it), its persona's first line, a line each, kept as tall when empty. big: the editor's, larger;
  *  face: its face a key (pressed, a picture chosen for it). */
 function RoleCard({ name, faint, agent, avatar, tint, runs, intro, big, little, face }: { name: string; faint?: boolean; agent: Agent; avatar?: string; tint: string; runs: ReturnType<typeof useRuns>; intro: string; big?: boolean; little?: boolean; face?: { label: string; run: () => void } }) {
-  const disc = cn("relative mb-auto grid shrink-0 place-items-center overflow-hidden rounded-full bg-paper text-ink shadow-[0_0_0_0.5px_var(--edge)]", big ? "size-20" : little ? "size-11" : "size-14");
-  const pic = avatar ? <img src={avatar} alt="" draggable={false} className="size-full object-cover" /> : <Logo agent={agent} size={big ? 42 : little ? 24 : 30} />;
+  const disc = cn("relative mb-auto grid shrink-0 place-items-center overflow-hidden rounded-full bg-paper text-ink shadow-[0_0_0_0.5px_var(--edge)]", big ? "size-20" : little ? "size-10" : "size-14");
+  const pic = avatar ? <img src={avatar} alt="" draggable={false} className="size-full object-cover" /> : <Logo agent={agent} size={big ? 42 : little ? 22 : 30} />;
   const small = big ? "text-[13px] leading-5" : little ? "text-[11px] leading-4" : "text-[11.5px] leading-4";
   return (
     <>
-      <span aria-hidden className={cn("absolute inset-x-0 top-0 transition-[background-color] duration-(--dur-3) ease-(--ease-out)", little ? "h-12" : "h-[42%]")} style={{ backgroundColor: `color-mix(in srgb, ${tint} 22%, var(--paper))` }} />
+      <span aria-hidden className={cn("absolute inset-x-0 top-0 transition-[background-color] duration-(--dur-3) ease-(--ease-out)", little ? "h-11" : "h-[42%]")} style={{ backgroundColor: `color-mix(in srgb, ${tint} 22%, var(--paper))` }} />
       {face ? (
         <button type="button" aria-label={face.label} title={face.label} onClick={face.run} className={cn(disc, "g-press cursor-pointer outline-none hover:shadow-[0_0_0_0.5px_var(--edge),0_4px_14px_rgba(0,0,0,0.14)] focus-visible:ring-2 focus-visible:ring-ink/30")}>
           {pic}
@@ -215,7 +215,7 @@ function RoleCard({ name, faint, agent, avatar, tint, runs, intro, big, little, 
       ) : (
         <span className={disc}>{pic}</span>
       )}
-      <span className={cn("relative block truncate font-semibold", big ? "text-[20px] leading-7" : little ? "text-[13.5px] leading-5" : "text-[15px] leading-5", faint && "text-ink-4")}>{name}</span>
+      <span className={cn("relative block shrink-0 truncate font-semibold", big ? "text-[20px] leading-7" : little ? "text-[13.5px] leading-5" : "text-[15px] leading-5", faint && "text-ink-4")}>{name}</span>
       <small className={cn("relative mt-0.5 flex min-w-0 items-center gap-1 text-ink-3", small)}>
         <Logo agent={agent} size={big ? 13 : 11} className="shrink-0" />
         <span className="truncate">{agentName(agent)}</span>
