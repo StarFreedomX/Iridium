@@ -576,6 +576,7 @@ export const en: Dict = {
   "profile.roleSaved": "Saved as a role",
   "profile.roleNew": "New role",
   "profile.roleOver": "Overwrite {name}",
+  "profile.roleAsNew": "Save as a new role",
   "profile.memory": "Memory",
   "profile.memoryNone": "Nothing yet",
   "profile.persona": "Persona",

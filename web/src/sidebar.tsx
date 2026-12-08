@@ -9,7 +9,7 @@
 // (colors.ts); a group's: rename, its path. The mouse resting
 // on a row fetches its chat ahead.
 import { Menu } from "@base-ui/react/menu";
-import { Archive, ArchiveRestore, Bookmark, BookmarkMinus, BookmarkX, Bot, Check, CheckCheck, ChevronRight, Copy, Ellipsis, Folder, FolderOpen, ListCollapse, MessageSquarePlus, Moon, Pencil, Pin, PinOff, Plus, Search, Square, FolderPlus } from "lucide-react";
+import { Archive, ArchiveRestore, Bookmark, BookmarkMinus, BookmarkX, Bot, Check, CheckCheck, ChevronRight, Contact, Copy, Ellipsis, Folder, FolderOpen, ListCollapse, MessageSquarePlus, Moon, Pencil, Pin, PinOff, Plus, Search, Square, FolderPlus } from "lucide-react";
 import { ConfirmIcon, confirmName, confirmTitle } from "./confirmname";
 import { Fragment, lazy, memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactElement, type ReactNode, type RefObject } from "react";
 import { api } from "./api/client";
@@ -28,6 +28,7 @@ import { listKept } from "./chat/channel/adding";
 import { Paged } from "./chat/channel/pages";
 import { LinkDot } from "./link";
 import { errText, toast } from "./toast";
+import { saveAsRole } from "./roles";
 import { manages, useMachines, useMe, useSaidLine, useManages, useUpdate } from "./data";
 import { jeb } from "./fun";
 import { agentName, ago, cn, fine, IconKey, IrMark, keep, kept, Lamp, lampOf, Logo, own, sessionStatusText, statusText, tilde, Tip, titleOf, useEver, untitled, useLongPress, useMenuAt, useMinute, usePointAnchor, MenuPortal, MENU_ITEM } from "./ui";
@@ -1629,6 +1630,9 @@ export function sessionActions(s: Session, rename: () => void, full = true): { i
     { icon: <Pencil size={15} />, label: t("menu.rename"), run: rename },
     // A session is no chat (kumo, 2026-12-06): to talk to it, a channel made with it in it.
     ...(!s.channel && !s.subagent && !s.archived ? [{ icon: <MessageSquarePlus size={15} />, label: t("menu.continueInChannel"), run: run(() => continueInChannel(s)) }] : []),
+    // 存为角色 (roles.tsx saveAsRole; kumo, 2026-12-08: in every agent's menu): an agent's own
+    // session, a new role; one kept over a role from 编辑资料 or a channel's agent menu.
+    ...(!s.channel && !s.subagent ? [{ icon: <Contact size={15} />, label: t("profile.roleSave"), run: () => void saveAsRole(s.id) }] : []),
     { icon: <Copy size={15} />, label: t("menu.copyId"), run: run(() => navigator.clipboard.writeText(s.id), t("toast.copied")) },
     ...(s.live && WORKING.has(s.status) ? [{ icon: <Square size={14} />, label: t("menu.stop"), run: run(() => api.stop(s.id), t("toast.stopped")) }] : []),
   ];

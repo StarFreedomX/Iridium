@@ -10,6 +10,10 @@ describe("an agent's menu", () => {
   test("all of it, in order", () => {
     expect(keys(all)).toEqual(["call", "compact", "model", "stop", "recv", "edit", "remove"]);
   });
+  test("存为角色 after 编辑资料, an agent of this Iridium's and not a guest's (kumo, 2026-12-08)", () => {
+    expect(keys({ ...all, keep: true })).toEqual(["call", "compact", "model", "stop", "recv", "edit", "role", "remove"]);
+    expect(keys({ ...all, keep: true, full: false })).not.toContain("role");
+  });
   test("what it has none of is left out: no model, one mode, at rest", () => {
     expect(keys({ ...all, models: 0, modes: 1, busy: false })).toEqual(["call", "compact", "recv", "edit", "remove"]);
   });

@@ -179,6 +179,7 @@ func (s *Server) rolePost(w http.ResponseWriter, r *http.Request) {
 		role.Sort = rs[len(rs)-1].Sort + 1
 	}
 	id := ""
+	var was *store.Role
 	if req.Session != "" {
 		var err error
 		if id, err = s.sessionArg(r.Context(), c, req.Session); err != nil {
@@ -190,17 +191,36 @@ func (s *Server) rolePost(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if req.Over != "" {
-			was, ok := s.roleBy(req.Over)
+			old, ok := s.roleBy(req.Over)
 			if !ok {
 				refuse(w, http.StatusNotFound, "not_found", "no such role")
 				return
 			}
-			role.ID, role.Sort, role.Created = was.ID, was.Sort, was.Created
-			role.Name = cmp.Or(role.Name, was.Name)
+			was = &old
+			role.ID, role.Sort, role.Created = old.ID, old.Sort, old.Created
+			role.Name = cmp.Or(role.Name, old.Name)
 		}
 		if err := s.roleFrom(&role, id); err != nil {
 			s.error(w, err)
 			return
+		}
+		// Over a role: what the session does not say stays the role's (kumo, 2026-12-08): its
+		// colour, a model the session names none of, the effort and preset where the session has
+		// none set (the effort only while the model is the same), a start key where it has none.
+		if was != nil && was.Agent != role.Agent {
+			refuse(w, http.StatusBadRequest, "bad_request", "over: a role keeps its agent ("+was.Agent+"), the session is "+role.Agent)
+			return
+		}
+		if was != nil {
+			role.Color = cmp.Or(role.Color, was.Color)
+			if role.Model == "" {
+				role.Model = was.Model
+			}
+			if role.Effort == "" && role.Model == was.Model {
+				role.Effort = was.Effort
+			}
+			role.Preset = cmp.Or(role.Preset, was.Preset)
+			role.Attach = cmp.Or(role.Attach, was.Attach)
 		}
 		if role.Name == "" {
 			role.Name = s.freeRoleName(cmp.Or(s.ch.Name(id), string(role.Agent)))
@@ -227,7 +247,7 @@ func (s *Server) rolePost(w http.ResponseWriter, r *http.Request) {
 	}
 	key := store.RoleProfileKey(role.ID)
 	if id != "" {
-		if err := s.keepCard(id, key); err != nil {
+		if err := s.keepCard(id, key, was != nil); err != nil {
 			s.fault(w, err)
 			return
 		}
@@ -255,12 +275,40 @@ func (s *Server) rolePost(w http.ResponseWriter, r *http.Request) {
 }
 
 // keepCard makes session id's card the one kept under key (a role's): its persona and the face it is drawn with, its own or, with none, its model's (kumo, 2026-11-17: a role
-// kept from a session that had its model's face had none).
-func (s *Server) keepCard(id, key string) error {
+// kept from a session that had its model's face had none). over: kept over a role, whose persona
+// and face stay where the session has none of its own (kumo, 2026-12-08).
+func (s *Server) keepCard(id, key string, over bool) error {
+	was := s.st.Profile(key)
+	wasImg, wasV, wasFace, err := s.st.Avatar(key)
+	if err != nil {
+		return err
+	}
 	if err := s.st.CopyProfile(store.ChannelProfileKey(id), key); err != nil {
 		return err
 	}
+	if over {
+		now := s.st.Profile(key)
+		if now.Persona == "" && was.Persona != "" {
+			now.Persona = was.Persona
+			if err := s.st.SetProfile(key, now); err != nil {
+				return err
+			}
+		}
+	}
 	if _, _, ok := s.face(key, ""); ok {
+		return nil
+	}
+	if over && (wasFace || was.Avatar != "") {
+		if wasFace {
+			if err := s.st.PutAvatar(key, wasImg, wasV); err != nil {
+				return err
+			}
+		}
+		if was.Avatar != "" {
+			now := s.st.Profile(key)
+			now.Avatar = was.Avatar
+			return s.st.SetProfile(key, now)
+		}
 		return nil
 	}
 	st, err := s.ss.State(id)

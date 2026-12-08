@@ -20,6 +20,7 @@ import { AvatarCrop, Crop, Profile as Own } from "../../profile";
 import { openChat } from "../../route";
 import { useCarried, useList } from "../../store";
 import { errText, toast } from "../../toast";
+import { saveAsRole, useRoles } from "../../roles";
 import { cn, FaceChangeOver, IconKey, MENU_ITEM, MenuPortal, Tip } from "../../ui";
 import type { Editing } from "./editing";
 import { OnSection } from "./onedit";
@@ -169,7 +170,7 @@ export function EditBody({ editing, back, done }: { editing: Editing; back?: () 
             set={(v) => save({ avatar: v })}
             upload={chosen}
           />
-          {session && <RoleRow session={session} channel={channel} />}
+          {session && <RoleRow session={session} channel={channel} agent={kind} />}
           {session && <OnSection channel={channel} session={session} />}
           {session && <Memories session={session} done={done} />}
         </>
@@ -200,26 +201,23 @@ const KEY = "g-press flex h-7 shrink-0 items-center gap-1.5 rounded-md bg-fill p
 
 /** 存为角色 (docs/channels.md "角色"; kumo, 2026-12-06: a role is a card to start sessions from,
  *  no session is one's): the session's card, memory and what it runs copied onto a new role, or
- *  onto one chosen (pressed twice: it is written over). The roles are asked for as the edit opens,
- *  so the menu is whole as it opens. */
-function RoleRow({ session, channel }: { session: string; channel: string }) {
+ *  onto one of its agent's chosen (pressed twice: it is written over; roles.tsx saveAsRole, as an
+ *  agent's menu does it). The roles asked for ahead (roles.tsx useRoles), so the menu is whole as
+ *  it opens. */
+function RoleRow({ session, channel, agent }: { session: string; channel: string; agent: string }) {
   const qc = useQueryClient();
-  const roles = useQuery({ queryKey: ["roles"], queryFn: api.roles, staleTime: 5_000, retry: false });
+  const roles = useRoles().filter((r) => r.agent === agent);
   const [busy, setBusy] = useState(false);
   const [armed, setArmed] = useState("");
   const keep = (over?: string) => {
     setBusy(true);
-    void api
-      .roleOf(session, over)
-      .then(
-        () => (toast(t("profile.roleSaved")), void qc.invalidateQueries({ queryKey: ["roles"] }), void qc.invalidateQueries({ queryKey: ["members", channel] })),
-        (e) => toast(t("err.action"), { error: true, description: errText(e) }),
-      )
+    void saveAsRole(session, over)
+      .then(() => void qc.invalidateQueries({ queryKey: ["members", channel] }))
       .finally(() => setBusy(false));
   };
   const items: { id: string; label: string; sure?: string }[] = [
     { id: "", label: t("profile.roleNew") },
-    ...(roles.data ?? []).map((r) => ({ id: r.id, label: r.name, sure: t("profile.roleOver", { name: r.name }) })),
+    ...roles.map((r) => ({ id: r.id, label: r.name, sure: t("profile.roleOver", { name: r.name }) })),
   ];
   return (
     <div className="flex min-h-10 items-center gap-3 py-1">
