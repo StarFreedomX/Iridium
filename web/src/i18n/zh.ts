@@ -462,6 +462,7 @@ export const zh = {
   "script.off": "已停用",
   "script.failed": "出错",
   "script.changedBy": "最近修改",
+  "script.pays": "以其身份运行，用量计入其名下",
   "script.via": "来自「{name}」",
   "script.made": "由 {name} 建于 {date}",
   "script.triggers": "运行",

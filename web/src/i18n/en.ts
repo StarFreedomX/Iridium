@@ -462,6 +462,7 @@ export const en: Dict = {
   "script.off": "Disabled",
   "script.failed": "Failed",
   "script.changedBy": "Last changed",
+  "script.pays": "Runs as them; usage is counted to them",
   "script.via": "from “{name}”",
   "script.made": "Made by {name} on {date}",
   "script.triggers": "Runs on",

@@ -70,6 +70,7 @@ import { PersonCard, PersonMenu, useNamed } from "./person";
 import { ActorLink, NickLink, Nicks, NickWords, SeqRefs, type Seqs } from "./nick";
 import { useRecalled } from "../reactions";
 import { lendWork, unlendWork } from "./workkey";
+import { ScriptPop, useScripts, type ScriptPage } from "./script";
 import { isFar, nodeOf } from "../../node";
 import { nodeRowsRead, useNodeRow } from "../../noderows";
 import { WithNode } from "../../nodebadge";
@@ -1117,9 +1118,25 @@ const scriptName = (m?: Msg) => (m?.author.kind === "script" ? m.author.name : "
 
 function ScriptGroup({ msgs, bare, channel, agents, quote, quoted, old, jump }: { msgs: Msg[]; bare?: boolean; channel: string; agents: AgentRow[]; quote?: (m: Msg) => void; quoted: (n: number) => { who: string; text: string } | undefined; old?: (m: Msg) => boolean; jump?: (n: number) => void }) {
   const size = useChatFace();
+  // Its face pressed: the command's card (script.tsx), for one who sees the channel's commands.
+  const name = scriptName(msgs[0]);
+  const known = !!useScripts(channel)?.some((x) => x.name === name);
+  const faceKey = useRef<HTMLButtonElement>(null);
+  const [card, setCard] = useState<ScriptPage | null>(null);
   return (
     <MsgRow className="flex min-w-0 items-start gap-2.5">
-      {bare ? <span className="shrink-0" style={{ width: size }} /> : <ServerFace size={size} />}
+      {bare ? (
+        <span className="shrink-0" style={{ width: size }} />
+      ) : known ? (
+        <>
+          <button ref={faceKey} type="button" aria-label={name} onClick={() => setCard({ k: "card", name })} className="g-press shrink-0 cursor-pointer rounded-full">
+            <ServerFace size={size} />
+          </button>
+          <ScriptPop channel={channel} anchor={faceKey} page={card} done={() => setCard(null)} still />
+        </>
+      ) : (
+        <ServerFace size={size} />
+      )}
       <Run className="flex min-w-0 flex-1 flex-col gap-1.5">
         <div data-lead="" className={cn("flex min-h-(--text-xs--line-height) min-w-0 items-center gap-1.5", bare && "hidden")}>
           <span className="chat-sender-name min-w-0 truncate font-medium text-ink-2">{scriptName(msgs[0])}</span>
