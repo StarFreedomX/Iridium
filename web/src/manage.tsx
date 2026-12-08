@@ -9,13 +9,13 @@
 // settings, no roles, no quota (kumo, 2026-12-08). Changed is saved at once.
 import { Dialog } from "@base-ui/react/dialog";
 import { useQueryClient } from "@tanstack/react-query";
-import { Bot, ChevronLeft, Cpu, FolderOpen, HardDrive, IdCard, Inbox, KeyRound, Link2, Monitor, MonitorDown, Network, Palette, PencilLine, Plus, RefreshCw, Server, Share2, SquarePlus, Trash2, Users, type LucideIcon } from "lucide-react";
+import { Bot, ChevronLeft, Cpu, HardDrive, IdCard, Inbox, KeyRound, Link2, Monitor, MonitorDown, Network, Palette, PencilLine, Plus, RefreshCw, Server, Share2, SquarePlus, Trash2, Users, type LucideIcon } from "lucide-react";
 import { createContext, useContext, useEffect, useLayoutEffect, useState, type ReactNode } from "react";
 import { useWindowBack } from "./file-window";
 import { install, useInstall } from "./install";
 import { api } from "./api/client";
 import type { Agent, App, Computer, ExecAgent, Joined, Login, Need, PendingInvite, ServerLink } from "./api/types.gen";
-import { AddComputer, joinCodeAhead, clock, ofWeb, OpenFolder, PasskeyList, passkeysQ, Rename, usePasskeys, revoke, setOwner, systems, useFacePick, useGrant } from "./apps";
+import { AddComputer, ComputerFolders, joinCodeAhead, clock, ofWeb, PasskeyList, passkeysQ, Rename, usePasskeys, revoke, setOwner, systems, useFacePick, useGrant } from "./apps";
 import { MainKey, SecondKey } from "./card";
 import { ConfirmCard } from "./confirms";
 import { useLinkName, useOffers } from "./offers";
@@ -1594,17 +1594,28 @@ function ComputerFace({ a, size }: { a: App; size: number }) {
   return a.host ? <ServerFace size={size} /> : <Avatar src={a.avatar} name={a.name} size={size} />;
 }
 
-function ComputerDetail({ a }: { a: App }) {
+export function ComputerDetail({ a }: { a: App }) {
   const qc = useQueryClient();
   const me = useMe().data;
   const logins = useApps().data?.logins;
   const owner = logins?.find((l) => ofWeb(l) && l.id === a.owner?.id);
   const grant = useGrant(a);
   const [folders, setFolders] = useState(false);
+  // Command lines as asked, till what the computer says comes back (a yes there takes a while).
+  const [shellAsked, setShellAsked] = useState<boolean | null>(null);
   const face = useFacePick((b) => api.profile({ avatar: b }, a.id).then(() => qc.invalidateQueries({ queryKey: ["apps"] })));
   const hostFace = useFacePick((b) => api.serverFace(b), t("apps.serverFace"));
   const m = a.computer;
-  const may = !a.host && !!m?.grant && a.online;
+  // Who may change it: its owner, or who manages (the routes' own test, owncomputer.go), whether
+  // it is connected now or not (kumo, 2026-12-08: one's own computer drawn as text when it was
+  // away, nothing to press); away, a press says so.
+  const may = !a.host && (managesApps(me) || (!!me?.login && a.owner?.id === me.login));
+  const roots = m?.roots?.length ? m.roots.join("、") : t("grant.allFolders");
+  const setShell = async (on: boolean) => {
+    setShellAsked(on);
+    await grant({ shell: on });
+    setShellAsked(null);
+  };
   return (
     <div className="flex flex-1 flex-col">
       <Head
@@ -1615,11 +1626,13 @@ function ComputerDetail({ a }: { a: App }) {
                 <ServerFace size={40} over={<FaceChangeOver size={40} />} />
               </button>
             </Tip>
-          ) : (
+          ) : may ? (
             <AvatarKey label={t("term.avatar")} onClick={face.open} src={a.avatar} name={a.name} size={40} />
+          ) : (
+            <Avatar src={a.avatar} name={a.name} size={40} />
           )
         }
-        name={a.host ? "Iridium" : <Name id={a.id} name={a.name} />}
+        name={a.host ? "Iridium" : <Name id={a.id} name={a.name} fixed={!may} />}
         figures={
           <>
             {a.id === me?.app && !a.host && <span>{t("term.this")}</span>}
@@ -1650,20 +1663,24 @@ function ComputerDetail({ a }: { a: App }) {
         )}
         {!a.host && m && (
           <Field label={t("apps.shell")}>
-            {may ? <Switch label={t("apps.shell")} on={!!m.shell} onChange={(on) => void grant({ shell: on })} /> : <span className={m.shell ? "" : "text-ink-3"}>{m.shell ? t("manage.on") : t("manage.off")}</span>}
+            {may ? <Switch label={t("apps.shell")} on={shellAsked ?? !!m.shell} onChange={(on) => void setShell(on)} /> : <span className={m.shell ? "" : "text-ink-3"}>{m.shell ? t("manage.on") : t("manage.off")}</span>}
           </Field>
         )}
-        {!a.host && m && (
+        {!a.host && m && may && (
+          <>
+            <Field label={t("manage.folders")} onClick={() => setFolders((o) => !o)} open={folders}>
+              <span className="min-w-0 truncate">{roots}</span>
+            </Field>
+            <Unfold open={folders}>
+              <ComputerFolders a={a} m={m} grant={grant} />
+            </Unfold>
+          </>
+        )}
+        {!a.host && m && !may && (
           <Field label={t("manage.folders")}>
-            <span className="min-w-0 truncate">{m.roots?.length ? m.roots.join("、") : t("grant.allFolders")}</span>
-            {may && (
-              <IconKey label={t("grant.addFolder")} onClick={() => setFolders(true)} className="size-7">
-                <FolderOpen size={14} />
-              </IconKey>
-            )}
+            <span className="min-w-0 truncate">{roots}</span>
           </Field>
         )}
-        {folders && m && <OpenFolder a={a} m={m} grant={grant} done={() => setFolders(false)} />}
       </Block>
       {/* Its terminals (docs/term.md): a shell opened where command lines run, by who may. */}
       <TermRows computer={a.id} may={mayShell(a, me)} />
@@ -1671,13 +1688,13 @@ function ComputerDetail({ a }: { a: App }) {
         {!a.host && m && (
           <Field label={t("manage.owner")}>
             <span className="min-w-0 truncate">{a.owner ? (owner?.name ?? a.owner.name) : <span className="text-ink-3">{t("manage.none")}</span>}</span>
-            {me?.login && (
+            {me?.login && may && (
               <SecondKey onClick={() => void setOwner(qc, a.id, a.owner?.id === me.login ? { clear: true } : {})}>{a.owner?.id === me.login ? t("apps.notMine") : t("apps.mine")}</SecondKey>
             )}
           </Field>
         )}
       </Block>
-      {!a.host && (
+      {may && (
         <SureFoot label={t("apps.deleteComputer")} sure={t("term.revokeSure")} run={() => void revoke(qc, a.id, a.name)} />
       )}
     </div>
