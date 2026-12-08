@@ -540,7 +540,9 @@ func (m *Manager) stream(ctx context.Context, id string) (up bool, err error) {
 	ws.SetReadLimit(16 << 20)
 	sctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	if err := send(sctx, ws, satori.OpIdentify, satori.Identify{Token: l.Token, SN: l.SN}); err != nil {
+	// Its messages as they are written (Identify.Live): B's channel streams here as one's own does
+	// (docs/link.md "边写边显示"); a B before it tells them whole, as before.
+	if err := send(sctx, ws, satori.OpIdentify, satori.Identify{Token: l.Token, SN: l.SN, Live: true}); err != nil {
 		return false, err
 	}
 	rctx, rcancel := context.WithTimeout(sctx, DeadAfter)

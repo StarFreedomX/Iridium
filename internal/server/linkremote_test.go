@@ -55,8 +55,15 @@ func withDiscover(t *testing.T) func(*Server, config.Config, string) {
 	}
 }
 
-// followEvents is b's events as its page has them, from now: each event as it comes.
+// followEvents is b's events as an app that takes messages whole has them, from now: each event
+// as it comes.
 func followEvents(t *testing.T, l *live) <-chan satori.Event {
+	t.Helper()
+	return follow(t, l, false)
+}
+
+// follow is followEvents; asLive: as its page has them, messages as they are written.
+func follow(t *testing.T, l *live, asLive bool) <-chan satori.Event {
 	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
@@ -67,7 +74,7 @@ func followEvents(t *testing.T, l *live) <-chan satori.Event {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { c.CloseNow() })
-	b, _ := json.Marshal(map[string]any{"op": satori.OpIdentify, "body": satori.Identify{}})
+	b, _ := json.Marshal(map[string]any{"op": satori.OpIdentify, "body": satori.Identify{Live: asLive}})
 	if err := c.Write(dctx, websocket.MessageText, b); err != nil {
 		t.Fatal(err)
 	}
