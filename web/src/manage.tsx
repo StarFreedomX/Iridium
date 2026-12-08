@@ -36,6 +36,7 @@ import { ahead, useAhead } from "./prefetch";
 import { back as stepBack, type SettingsTab } from "./route";
 import { rolesBoardAhead, useRoles } from "./roles";
 import { openRoles } from "./rolesopen";
+import { RolesPreview } from "./roleboard";
 import { secretNow, showSecret, useSecret } from "./secrets";
 import { SecretHere } from "./secret";
 import { useConfirms } from "./store";
@@ -60,7 +61,7 @@ const HERE = "manage";
  *  you; 外观, 缓存, 安装为应用 (kumo, 2026-12-08: nothing described as "this browser"); for one who manages, Iridium, 请求, 电脑, 凭据; then 成员, Bot, Link.
  *  What a page lists, opened, is a page of its own: "l:" a login, "i:" an invite, "p:" an app,
  *  "k:" a Link out to another Iridium, "c:" a computer, or a form making one (NEW_*). */
-type Top = "me" | "looks" | "cache" | "ir" | "requests" | "computers" | "secrets" | "members" | "apps" | "links";
+type Top = "me" | "looks" | "cache" | "ir" | "roles" | "requests" | "computers" | "secrets" | "members" | "apps" | "links";
 const NEW_INVITE = "new:invite";
 const NEW_COMPUTER = "new:computer";
 const NEW_APP = "new:app";
@@ -87,7 +88,7 @@ function useWide() {
 const Nav = createContext<{ open: (x: string) => void; back?: () => void }>({ open: () => {} });
 
 /** A page's own icon at the head's right, where it has no face: the list's line icon on our disc. */
-const ICONS: Record<Exclude<Top, "me">, LucideIcon> = { looks: Palette, cache: HardDrive, ir: Server, requests: Inbox, computers: Monitor, secrets: KeyRound, members: Users, apps: Bot, links: Network };
+const ICONS: Record<Exclude<Top, "me">, LucideIcon> = { looks: Palette, cache: HardDrive, roles: IdCard, ir: Server, requests: Inbox, computers: Monitor, secrets: KeyRound, members: Users, apps: Bot, links: Network };
 function Mark({ of, size = 40 }: { of: Exclude<Top, "me">; size?: number }) {
   const M = ICONS[of];
   return (
@@ -133,11 +134,11 @@ export function SettingsWindow({ tab, theme, setTheme }: { tab?: SettingsTab; th
   // A link the last request answered here gave (an invite's): 请求 stays, its page showing it, till
   // the page is left (kumo, 2026-12-08); leaving lets the link go.
   const held = useSecret()?.at === NEED_HERE;
-  const tops: Top[] = ["me", "looks", "cache", ...(manages ? ([...["ir"], ...(needs.length || held ? ["requests"] : []), "computers", ...(local ? ["secrets"] : []), "members", "apps", "links"] as Top[]) : [])];
+  const tops: Top[] = ["me", "looks", "cache", ...(manages ? ([...["ir", "roles"], ...(needs.length || held ? ["requests"] : []), "computers", ...(local ? ["secrets"] : []), "members", "apps", "links"] as Top[]) : [])];
   // The page a route's tab stands for (the agents and the roles are not here, kumo 2026-12-08: the
   // list); one not there, the list.
   const pathOf = (x?: SettingsTab): string[] => {
-    const top = x === "agents" || x === "roles" || !x ? "" : x;
+    const top = x === "agents" || !x ? "" : x;
     return top && tops.includes(top as Top) ? [top] : [];
   };
   // path: the page the list's line opened, then what was opened from it; none chosen by hand yet,
@@ -214,23 +215,7 @@ export function SettingsWindow({ tab, theme, setTheme }: { tab?: SettingsTab; th
       {manages && (
         <Group>
           {row("ir", icon(Server), "Iridium", update?.available ? <span className="size-1.5 rounded-full bg-err" aria-label={t("settings.updateReady")} /> : undefined)}
-          {/* 角色: its own large page, not one of these (kumo, 2026-12-08): pressed, the settings
-              shut and the roles' page opens; its code and cards asked for as it is pointed at. */}
-          <ListRow
-            depth={0}
-            bare
-            flip="settings:roles"
-            icon={icon(IdCard)}
-            label={<span className="min-w-0 truncate">{t("role.title")}</span>}
-            end={
-              <span className="flex shrink-0 items-center gap-1.5 pr-1 text-xs text-ink-3 tabular-nums">
-                {n(roles.length)}
-                {!wide && <ChevronRight size={15} className="text-ink-4" />}
-              </span>
-            }
-            onClick={() => (stepBack(), openRoles())}
-            extra={ahead(rolesBoardAhead)}
-          />
+          {row("roles", icon(IdCard), t("role.title"), n(roles.length), rolesBoardAhead)}
           {/* While something waits on a person: its count on the red the me key's dot is (kumo, 2026-11-27). */}
           {(needs.length > 0 || held) && row("requests", icon(Inbox), t("manage.requests"), needs.length > 0 && <span className="grid h-4.5 min-w-4.5 place-items-center rounded-full bg-need px-1 text-[11px] font-medium text-on-ink">{needs.length}</span>)}
           {row("computers", icon(Monitor), t("manage.computers"), n(computers.length), joinCodeAhead)}
@@ -256,6 +241,8 @@ export function SettingsWindow({ tab, theme, setTheme }: { tab?: SettingsTab; th
       <CachePage />
     ) : cur === "ir" ? (
       <IrPage />
+    ) : cur === "roles" ? (
+      <RolesPage />
     ) : cur === "requests" ? (
       <RequestsList needs={needs} />
     ) : cur === "computers" ? (
@@ -350,6 +337,25 @@ function LooksPage({ theme, setTheme }: { theme: ThemePref; setTheme: (v: ThemeP
         </Field>
         <SizeRows Row={Field} />
       </Block>
+    </div>
+  );
+}
+
+/** 角色 (kumo, 2026-12-08): the roles' cards read only, by kind of agent; 管理角色 at the head's
+ *  right shuts the settings and opens the roles' own page, where they are made and changed. */
+function RolesPage() {
+  return (
+    <div className="flex flex-col">
+      <Head
+        face={<Mark of="roles" />}
+        name={t("role.title")}
+        keys={
+          <SecondKey onClick={() => (stepBack(), openRoles())} {...ahead(rolesBoardAhead)}>
+            {t("role.manage")}
+          </SecondKey>
+        }
+      />
+      <RolesPreview />
     </div>
   );
 }

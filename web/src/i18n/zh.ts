@@ -588,6 +588,7 @@ export const zh = {
   "profile.forget": "删除",
   "profile.forgetSure": "再次点击以删除",
   "role.title": "角色",
+  "role.manage": "管理角色",
   "role.add": "添加",
   "role.options": "模型与思考强度",
   "role.delete": "删除角色",

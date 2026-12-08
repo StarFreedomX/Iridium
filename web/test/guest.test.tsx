@@ -280,22 +280,27 @@ describe("a guest of a channel acts there as a member", () => {
     });
 });
 
-describe("设置 has no agent's settings; 角色 a line opening the roles' page (kumo, 2026-12-08)", () => {
+describe("设置 has no agent's settings; 角色 a page of the cards read only (kumo, 2026-12-08)", () => {
   test("asked for the agents: the list, no line of an agent's", async () => {
     as(FULL);
     queryClient.setQueryData(["agents"], [{ agent: "claude", modes: [] }]);
     await draw(<Dialog.Root open><SettingsWindow tab="agents" theme="auto" setTheme={() => {}} /></Dialog.Root>);
     expect(document.querySelector('[data-line^="agent-"], [data-flip^="settings:agent"]')).toBeNull();
   });
-  test("角色 pressed: the roles' page opens, no page of the settings'", async () => {
+  test("角色 pressed: its page, the cards read only; 管理角色 there opens the roles' page", async () => {
     as(FULL);
+    queryClient.setQueryData(["agents"], [{ agent: "claude", modes: [] }]);
+    queryClient.setQueryData(["roles", 0], [{ id: "r1", name: "builder", agent: "claude" }]);
     await draw(<Dialog.Root open><SettingsWindow theme="auto" setTheme={() => {}} /></Dialog.Root>);
     const row = document.querySelector<HTMLElement>('[data-flip="settings:roles"]');
     expect(row?.textContent).toContain(t("role.title"));
     const Lamp = () => <i data-roles-open={String(useRolesOpen())} />;
     const lamp = await draw(<Lamp />);
-    expect(lamp.querySelector("[data-roles-open]")?.getAttribute("data-roles-open")).toBe("false");
     await click(row);
+    expect(lamp.querySelector("[data-roles-open]")?.getAttribute("data-roles-open")).toBe("false");
+    expect(document.body.textContent).toContain("builder");
+    const manage = [...document.querySelectorAll("button")].find((b) => b.textContent === t("role.manage"));
+    await click(manage);
     expect(lamp.querySelector("[data-roles-open]")?.getAttribute("data-roles-open")).toBe("true");
     await act(async () => closeRoles());
   });

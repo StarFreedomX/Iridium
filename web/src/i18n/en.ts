@@ -588,6 +588,7 @@ export const en: Dict = {
   "profile.forget": "Delete",
   "profile.forgetSure": "Press again to delete",
   "role.title": "Roles",
+  "role.manage": "Manage roles",
   "role.add": "Add",
   "role.options": "Model and effort",
   "role.delete": "Delete role",

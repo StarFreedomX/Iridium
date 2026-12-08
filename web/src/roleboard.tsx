@@ -516,3 +516,44 @@ function Maker({ first, roles, kinds, kindName }: { first: Agent; roles: Role[];
     </Page>
   );
 }
+
+/** The cards read only (the settings' 角色, manage.tsx; kumo, 2026-12-08): a block a kind of agent,
+ *  its name over its roles' cards as the grid draws them, no + card, nothing pressed. */
+export function RolesPreview() {
+  const roles = useRoles();
+  const infos = useQuery(agentsQ).data ?? [];
+  const kinds = AGENTS.filter((k) => roles.some((r) => r.agent === k));
+  const hues = useHueNumbers(
+    roles.map((r): [string, string | undefined, number | undefined] => [`role:${r.id}`, r.avatar, BRAND[r.agent]]),
+    CARD_GAP,
+  );
+  return (
+    <div className="flex flex-col gap-8">
+      {kinds.length === 0 && <p className="m-0 px-2 text-sm text-ink-3">{t("manage.none")}</p>}
+      {kinds.map((k) => (
+        <section key={k} aria-label={agentName(k)} className="flex flex-col gap-3">
+          <h3 className="m-0 flex items-center gap-2 text-sm leading-6 font-medium">
+            <Logo agent={k} size={16} className="shrink-0" />
+            <span className="truncate">{infos.find((a) => a.agent === k)?.name || agentName(k)}</span>
+          </h3>
+          <div className="grid grid-cols-[repeat(auto-fill,minmax(140px,1fr))] gap-4">
+            {roles
+              .filter((r) => r.agent === k)
+              .map((r) => (
+                <StillCard key={r.id} role={r} hue={hues.get(`role:${r.id}`) ?? 250} />
+              ))}
+          </div>
+        </section>
+      ))}
+    </div>
+  );
+}
+
+function StillCard({ role, hue }: { role: Role; hue: number }) {
+  const runs = useRuns(role.agent, role.model, role.effort);
+  return (
+    <div className={cn(PAPER, "p-3.5")}>
+      <RoleCard name={role.name} agent={role.agent} avatar={role.avatar} tint={cardTint(hue, role.color)} model={runs.model} effort={runs.effort} intro={introOf(role.persona)} />
+    </div>
+  );
+}
