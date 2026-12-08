@@ -129,6 +129,7 @@ var accessTable = map[string]accessRow{
 	"DELETE internal/roles/{id}":                     {who: "HT", nf: true},
 	"GET internal/roles/{id}/avatar":                 {who: "HTBAPL", nf: true},
 	"GET internal/personas":                          {who: "HTBA"},
+	"POST internal/guilds":                           {who: "HT", skip: true}, // not there without folder discovery (tests): TestCreateGuild
 	"PATCH internal/guilds/{id}":                     {who: "HT", skip: true}, // not there without folder discovery (tests): manages() refuses the rest
 	"GET internal/guilds/{id}/voice":                 {who: "HT", skip: true}, // no folder group here to see
 	"GET internal/guilds/{id}/voice/members":         {who: "HT", skip: true},

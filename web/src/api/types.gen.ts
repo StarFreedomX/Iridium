@@ -2279,13 +2279,25 @@ export interface CardAnswer {
 
 /**
  * Workspace is a folder group (Satori's guild): the folder sessions are in, made as the first goes
- * there (the user, 2026-11-08: no workspaces made by hand); a session's Workspace 0 is none (未归类:
- * one with no folder).
+ * there, or by hand (POST internal/guilds); a session's Workspace 0 is none (未归类: one with no
+ * folder). A group of a folder at another computer joined here is made by hand only (kumo,
+ * 2026-12-08).
  */
 export interface Workspace {
   id: number /* int64 */;
   name: string;
+  /**
+   * Path: its folder as stored: a path here, "<computer's app ID>:<path with />" at a computer.
+   */
   path: string;
+  /**
+   * Computer, ComputerName: of a group at another computer joined here, that computer's app ID
+   * and its name now ("" if it has none known); Folder, its folder there, without the prefix
+   * ('/'-separated, as Path). The page writes it "<ComputerName>:<Folder>".
+   */
+  computer?: string;
+  computerName?: string;
+  folder?: string;
   /**
    * Only: it holds only the sessions right in its folder (/, a home, a drive's root at another
    * machine, one split before splitting went, 2026-12-01: kept so), none in a folder under it.
@@ -2338,6 +2350,14 @@ export interface FolderPatch {
   color?: Color;
   pinned?: boolean;
   order?: number /* float64 */;
+}
+/**
+ * NewGuild makes a folder group by hand (POST /v1/internal/guilds): Path its folder, a place
+ * (名字:路径; no prefix, this node's), there now; Name "" the folder's name.
+ */
+export interface NewGuild {
+  path: string;
+  name?: string;
 }
 /**
  * GuildPatch changes a folder group (PATCH /v1/internal/guilds/{id}); a field left out stays.

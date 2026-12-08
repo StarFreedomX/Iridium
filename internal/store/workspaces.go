@@ -67,21 +67,6 @@ func (s *Store) AssignAuto(session string, workspace int64) (bool, error) {
 	return n == 1, err
 }
 
-// Regroup moves session from workspace from to workspace to (0: none) by discovery, if discovery
-// put it there and you did not move it since. False if it was not moved.
-func (s *Store) Regroup(session string, from, to int64) (bool, error) {
-	var ws any
-	if to != 0 {
-		ws = to
-	}
-	r, err := s.db.Exec(`UPDATE assignments SET workspace = ?, at = ? WHERE session = ? AND workspace = ? AND manual = 0`, ws, now(), session, from)
-	if err != nil {
-		return false, err
-	}
-	n, err := r.RowsAffected()
-	return n == 1, err
-}
-
 // Move is the user moving a session to a workspace (0: none). It sticks: discovery never moves
 // the session again.
 func (s *Store) Move(session string, workspace int64) error {
@@ -148,6 +133,30 @@ func (s *Store) DeleteWorkspace(id int64, only bool) error {
 		}
 		_, err = tx.Exec(`INSERT INTO ungrouped (path, only, at) VALUES (?, ?, ?)
 			ON CONFLICT (path) DO UPDATE SET only = excluded.only, at = excluded.at`, path, only, now())
+		return err
+	})
+}
+
+// DropWorkspace removes workspace id as discovery would never have made it (upgrade
+// 0.2.121-computer-groups): its sessions to none as discovery's, so a group made there by hand
+// later takes them; its folder not marked. ErrNoWorkspace if there is none.
+func (s *Store) DropWorkspace(id int64) error {
+	return s.Tx(func(tx *sql.Tx) error {
+		var n int
+		if err := tx.QueryRow(`SELECT COUNT(*) FROM workspaces WHERE id = ?`, id).Scan(&n); err != nil {
+			return err
+		}
+		if n == 0 {
+			return ErrNoWorkspace
+		}
+		// Before the group goes: its assignments go with it (ON DELETE CASCADE).
+		if _, err := tx.Exec(`UPDATE assignments SET workspace = NULL, manual = 0, at = ? WHERE workspace = ?`, now(), id); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(`DELETE FROM login_guilds WHERE guild = ?`, id); err != nil {
+			return err
+		}
+		_, err := tx.Exec(`DELETE FROM workspaces WHERE id = ?`, id)
 		return err
 	})
 }
