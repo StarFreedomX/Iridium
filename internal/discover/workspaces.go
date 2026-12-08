@@ -30,7 +30,8 @@ import (
 // Desktop's workspaces there (loose: its 未分组) stays in none, not listed (the user, 2026-11-10).
 // A group is never moved into another, nor its sessions (kumo, 2026-11-30; it was stored once, a
 // group made later swallowing those already in its folder); every group is drawn at the top
-// (2026-12-01).
+// (2026-12-01). A folder whose group was removed, and those below it, get no group again: their
+// sessions stay in none, till a group is made there by hand (otae, kumo, 2026-12-08).
 func (x *Index) classify() {
 	assigned, err := x.o.Store.Assignments()
 	if err != nil {
@@ -45,6 +46,11 @@ func (x *Index) classify() {
 	roots := map[int64]string{}
 	if ws, err := x.o.Store.Workspaces(); err == nil {
 		roots = x.rootsOf(ws)
+	}
+	marks, err := x.o.Store.Ungrouped()
+	if err != nil {
+		x.o.Logf("discover: %v", err)
+		return
 	}
 	type fresh struct {
 		id, cwd, launcher string
@@ -79,10 +85,19 @@ func (x *Index) classify() {
 		if a, ok := assigned[n.launcher]; ok && n.sub && n.launcher != "" && a.Workspace != 0 {
 			ws = a.Workspace
 		}
+		ungrouped := false
 		if ws == 0 {
 			ws = x.groupOf(n.cwd, roots)
+			ungrouped = x.ungrouped(n.cwd, roots[ws], marks)
 		}
-		if ws == 0 {
+		if ungrouped {
+			// In a folder whose group was removed: in none. One put in a group of another
+			// machine comes out of it.
+			if n.from == 0 {
+				continue
+			}
+			ws = 0
+		} else if ws == 0 {
 			// The outermost folder of this look's sessions holding it: made before those in its
 			// subfolders are put, so they go in it.
 			dir := n.cwd
@@ -195,6 +210,17 @@ func (x *Index) scratch(root string) bool {
 // homeLike: a home folder on Windows, macOS or Linux, '/'-separated.
 var homeLike = regexp.MustCompile(`^(?:[A-Za-z]:/Users/[^/]+|/Users/[^/]+|/home/[^/]+|/root)/?$`)
 
+// ungrouped: cwd is in a folder whose group was removed (marks), or below it, deeper than root, the
+// folder of the group holding it now ("" none): no group is made for it, nor is it put in that one.
+func (x *Index) ungrouped(cwd, root string, marks []store.Ungrouped) bool {
+	for _, m := range marks {
+		if len(m.Path) > len(root) && (cwd == m.Path || !m.Only && within(cwd, m.Path)) {
+			return true
+		}
+	}
+	return false
+}
+
 // groupOf is the group of the deepest folder holding cwd; 0 if none does.
 func (x *Index) groupOf(cwd string, roots map[int64]string) int64 {
 	best, depth := int64(0), -1
@@ -207,16 +233,27 @@ func (x *Index) groupOf(cwd string, roots map[int64]string) int64 {
 }
 
 // GroupFor is the group a session in cwd goes in as it is made (the session manager, before its
-// transcript is there): the deepest holding it; else a new group of cwd. 0 if it cannot be had.
-// One started from a session at another machine is grouped by its own folder there; the page
-// hangs it under its launcher (the user, 2026-11-10).
+// transcript is there): the deepest holding it; else a new group of cwd. 0 if it cannot be had,
+// or cwd is in a folder whose group was removed (classify). One started from a session at another
+// machine is grouped by its own folder there; the page hangs it under its launcher (the user,
+// 2026-11-10).
 func (x *Index) GroupFor(cwd string) int64 {
 	ws, err := x.o.Store.Workspaces()
 	if err != nil {
 		x.o.Logf("discover: %v", err)
 		return 0
 	}
-	if id := x.groupOf(cwd, x.rootsOf(ws)); id != 0 {
+	marks, err := x.o.Store.Ungrouped()
+	if err != nil {
+		x.o.Logf("discover: %v", err)
+		return 0
+	}
+	roots := x.rootsOf(ws)
+	id := x.groupOf(cwd, roots)
+	if x.ungrouped(cwd, roots[id], marks) {
+		return 0
+	}
+	if id != 0 {
 		return id
 	}
 	w, err := x.groupFor(cwd)
@@ -284,8 +321,7 @@ func (x *Index) Workspaces() ([]api.Workspace, error) {
 	}
 	out := make([]api.Workspace, 0, len(ws))
 	for _, w := range ws {
-		only := w.Path == "/" || w.Path == x.o.Home || x.remoteTop(w.Path) || w.Flat
-		out = append(out, api.Workspace{ID: w.ID, Name: w.Name, Path: w.Path, Only: only, Scratch: x.scratch(w.Path)})
+		out = append(out, api.Workspace{ID: w.ID, Name: w.Name, Path: w.Path, Only: x.onlyOwn(w), Scratch: x.scratch(w.Path)})
 	}
 	// In the order they were dragged to; those never dragged after them, as made.
 	rank := func(w api.Workspace) int {
@@ -298,12 +334,17 @@ func (x *Index) Workspaces() ([]api.Workspace, error) {
 	return out, nil
 }
 
+// onlyOwn: group w holds only the sessions right in its folder (/, a home, one split; holds).
+func (x *Index) onlyOwn(w store.Workspace) bool {
+	return w.Path == "/" || w.Path == x.o.Home || x.remoteTop(w.Path) || w.Flat
+}
+
 // groupKey is a group's key in the stored order.
 func groupKey(id int64) string { return "w" + strconv.FormatInt(id, 10) }
 
-// CreateWorkspace makes the group of folder path (absolute); name "" is the folder's name. It
-// takes no session already grouped. Sessions make their groups (classify, GroupFor); this is for
-// tests and a group made ahead.
+// CreateWorkspace makes the group of folder path (absolute) by hand; name "" is the folder's name.
+// It takes no session already grouped. Sessions make their groups (classify, GroupFor); this is for
+// tests and a group made ahead. A folder whose group was removed is grouped again from now on.
 func (x *Index) CreateWorkspace(path, name string) (api.Workspace, error) {
 	path = filepath.Clean(path)
 	if name = oneLine(name); name == "" {
@@ -311,6 +352,9 @@ func (x *Index) CreateWorkspace(path, name string) (api.Workspace, error) {
 	}
 	id, err := x.o.Store.CreateWorkspace(name, path)
 	if err != nil {
+		return api.Workspace{}, err
+	}
+	if err := x.o.Store.Regrouped(path); err != nil {
 		return api.Workspace{}, err
 	}
 	x.Changed()
@@ -448,13 +492,24 @@ func (x *Index) publishGuilds() {
 	x.o.Hub.Set("guilds", g)
 }
 
-// DeleteWorkspace drops a group; its sessions are grouped again by their folders (classify).
+// DeleteWorkspace removes a group: its sessions go to none (未分组, Satori's loose) and stay
+// there, and its folder, and those below it, get no group again till one is made there by hand
+// (classify; otae, kumo, 2026-12-08). A group of / or a home, which held only its own, marks
+// only its own.
 func (x *Index) DeleteWorkspace(id int64) error {
 	before, err := x.o.Store.Assignments()
 	if err != nil {
 		return err
 	}
-	if err := x.o.Store.DeleteWorkspace(id); err != nil {
+	ws, err := x.o.Store.Workspaces()
+	if err != nil {
+		return err
+	}
+	only := false
+	if i := slices.IndexFunc(ws, func(w store.Workspace) bool { return w.ID == id }); i >= 0 {
+		only = x.onlyOwn(ws[i])
+	}
+	if err := x.o.Store.DeleteWorkspace(id, only); err != nil {
 		return err
 	}
 	var ids []string

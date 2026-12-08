@@ -587,14 +587,14 @@ func TestMoveSticks(t *testing.T) {
 		t.Fatalf("A: %+v", a)
 	}
 	r.x.DeleteWorkspace(wsA.ID)
-	// Deleting a group: its sessions, moved there or not, are grouped again by their folders; one
-	// you moved to none stays there.
+	// Removing a group: its sessions, moved there or not, stay in none (as moved there by hand);
+	// one you moved to none stays there.
 	if err := r.x.DeleteWorkspace(wsC.ID); err != nil {
 		t.Fatal(err)
 	}
 	r.grow(idA)
 	r.x.Scan()
-	if a, ok := r.assignment(idA); !ok || a.Workspace == 0 || a.Workspace == wsC.ID || a.Manual {
+	if a, ok := r.assignment(idA); !ok || a.Workspace != 0 || !a.Manual {
 		t.Errorf("A after its group went: %+v %v", a, ok)
 	}
 	if b, _ := r.assignment(idB); b.Workspace != 0 {

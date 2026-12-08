@@ -966,6 +966,25 @@ func TestCreateSplitAndDataURL(t *testing.T) {
 	}
 }
 
+// A folder group removed: its channels, in none now, go out as channel-updated in loose.
+func TestGroupRemovedChannelsLoose(t *testing.T) {
+	r := newRig(t)
+	r.f.addSession("s1", 0)
+	s1 := r.f.sessions["s1"].Session
+	s1.Workspace = 7
+	r.s.Sessions([]api.Session{s1})
+	w := r.dial(nil)
+	w.send(OpIdentify, Identify{Token: "ir_good"})
+	w.want(OpReady, nil)
+	s1.Workspace = 0
+	r.s.Sessions([]api.Session{s1})
+	var ev Event
+	w.want(OpEvent, &ev)
+	if ev.Type != "channel-updated" || ev.Channel == nil || ev.Channel.ID != "s1" || ev.Guild == nil || ev.Guild.ID != Loose {
+		t.Fatalf("event: %+v", ev)
+	}
+}
+
 // Sessions coming, renamed and archived go out as channel events; a login approved, as
 // login-added to its app; what was kept, kept across a restart.
 func TestChannelLoginEventsKept(t *testing.T) {

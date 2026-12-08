@@ -457,3 +457,106 @@ func TestWorkspacesScratch(t *testing.T) {
 		}
 	}
 }
+
+// A group removed stays gone (otae, kumo, 2026-12-08): its sessions stay in none, and its folder
+// and those below it get no group again, made by a look or by a new session, till one is made
+// there by hand; other folders are grouped as ever. A home's group removed marks the home alone.
+func TestRemovedGroupStaysGone(t *testing.T) {
+	st, err := store.Open(filepath.Join(t.TempDir(), "iridium.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { st.Close() })
+	x := New(Options{Store: st, Home: "/home/u", Logf: t.Logf})
+	at := time.Now().Add(-time.Hour)
+	add := func(id, cwd string) {
+		at = at.Add(time.Second)
+		x.entries[id] = &entry{onDisk: onDisk{id: id, agent: api.AgentClaude}, glimpse: glimpse{cwd: cwd}, mtime: at}
+		if _, err := st.Show(string(api.AgentClaude), id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	groups := func() map[string]int64 {
+		ws, err := st.Workspaces()
+		if err != nil {
+			t.Fatal(err)
+		}
+		out := map[string]int64{}
+		for _, w := range ws {
+			out[w.Path] = w.ID
+		}
+		return out
+	}
+	in := func(id string) int64 {
+		a, _ := st.Assignments()
+		return a[id].Workspace
+	}
+	add("a", "/home/u/proj")
+	add("b", "/home/u/proj/sub")
+	add("o", "/home/u/other")
+	add("h", "/home/u")
+	x.classify()
+	g := groups()
+	proj, home := g["/home/u/proj"], g["/home/u"]
+	if proj == 0 || in("a") != proj || in("b") != proj || in("o") != g["/home/u/other"] || home == 0 || in("h") != home {
+		t.Fatalf("grouped: %v; a %d, b %d, o %d, h %d", g, in("a"), in("b"), in("o"), in("h"))
+	}
+
+	if err := x.DeleteWorkspace(proj); err != nil {
+		t.Fatal(err)
+	}
+	if err := x.DeleteWorkspace(home); err != nil {
+		t.Fatal(err)
+	}
+	add("c", "/home/u/proj/deep")
+	add("n", "/home/u/new")
+	add("h2", "/home/u")
+	x.classify()
+	x.classify()
+	g = groups()
+	for _, p := range []string{"/home/u/proj", "/home/u/proj/sub", "/home/u/proj/deep", "/home/u"} {
+		if g[p] != 0 {
+			t.Errorf("a group of %s again: %v", p, g)
+		}
+	}
+	a, _ := st.Assignments()
+	for _, id := range []string{"a", "b", "h"} {
+		if a[id].Workspace != 0 || !a[id].Manual {
+			t.Errorf("%s, its group removed: %+v, want in none by hand", id, a[id])
+		}
+	}
+	for _, id := range []string{"c", "h2"} {
+		if in(id) != 0 {
+			t.Errorf("%s, in a folder whose group was removed: in %d", id, in(id))
+		}
+	}
+	if in("n") == 0 || in("n") != g["/home/u/new"] || in("o") != g["/home/u/other"] {
+		t.Errorf("other folders: n %d, o %d, groups %v", in("n"), in("o"), g)
+	}
+	if id := x.GroupFor("/home/u/proj/x"); id != 0 {
+		t.Errorf("a new session below a removed group's folder: group %d", id)
+	}
+	if id := x.GroupFor("/home/u/third"); id == 0 || id != groups()["/home/u/third"] {
+		t.Errorf("a new session in another folder: group %d", id)
+	}
+
+	// Made by hand again: grouped there again; those removed with it stay in none.
+	w, err := x.CreateWorkspace("/home/u/proj", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if u, _ := st.Ungrouped(); len(u) != 1 || u[0].Path != "/home/u" || !u[0].Only {
+		t.Errorf("marks after made by hand: %+v", u)
+	}
+	add("d", "/home/u/proj/later")
+	x.classify()
+	if in("d") != w.ID || in("c") != w.ID {
+		t.Errorf("in the group made by hand: d %d, c %d, want %d", in("d"), in("c"), w.ID)
+	}
+	if in("a") != 0 || in("b") != 0 {
+		t.Errorf("those removed with it: a %d, b %d", in("a"), in("b"))
+	}
+	if id := x.GroupFor("/home/u/proj/y"); id != w.ID {
+		t.Errorf("a new session there: group %d, want %d", id, w.ID)
+	}
+}

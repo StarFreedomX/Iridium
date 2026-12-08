@@ -587,6 +587,14 @@ var schema = []string{
 	// UltraCode, a dsh plugin's): one button's id of the agent's start keys
 	// (api.NewSession.Attach), '' none.
 	`ALTER TABLE roles ADD COLUMN attach TEXT NOT NULL DEFAULT '';`,
+	// 80: the folders whose group was removed (otae, kumo, 2026-12-08): discovery groups nothing
+	// there any more, nor below unless only (a group of / or a home held only its own), till a
+	// group is made there by hand.
+	`CREATE TABLE ungrouped (
+		path TEXT PRIMARY KEY,
+		only INTEGER NOT NULL DEFAULT 0,
+		at   INTEGER NOT NULL
+	);`,
 }
 
 // idleConns is how many connections to the database are kept open while unused.
