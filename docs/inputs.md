@@ -89,7 +89,7 @@ Iridium 不是频道成员，不在频道里写消息（kumo，2026-12-07）：`
 
 - 刚被邀请进频道（网页的邀请，`greet`）：不发消息叫它，`<iridium>` 里一行 `kumo invited you to this channel: greet everyone in a sentence or two, saying who you are.`（不知道谁邀请的：`You were added to this channel: …`），`<channel>` 里照常是它没看过的话，最后是它自己的 `join`。招呼不算正事：不借它起频道标题（`relay.Delivery.Greet`）。
 - `on` 的事件唤醒、定时唤醒：那几行（“定时 09:00 → @Mio”和 `[woken: …] 给它的话`）放在 `<iridium>` 里，同样不发消息叫它（`relay.Delivery.Own`）。
-- 模板：`channel.tmpl` 的 `event`、`event-join`、`event-leave`、`event-rename`，`iridium.tmpl` 的 `event-greet`（`testdata/greet.golden`、`events.golden`）。
+- 模板：`channel.tmpl` 的 `event`、`event-join`、`event-leave`、`event-rename`，`iridium.tmpl` 的 `event-greet`（`testdata/greet.golden`、`events.golden`）；工作频道的几行见“五个时机”（`testdata/work.golden`、`posted.golden`）。
 
 ### 五个时机
 
@@ -103,6 +103,12 @@ Iridium 不是频道成员，不在频道里写消息（kumo，2026-12-07）：`
 
 - 回合中别的频道叫它：也插进当前回合，`<channel id>` 写明是哪个频道（kumo，2026-12-07；之前排队到回合结束）。回合写的话发进开这个回合的频道，答别的频道用 `message.create`。
 - 压缩不单独送东西：账清了，下一次 2 补全。
+- 工作频道的提醒（2026-12-08；agent 用 `message.create` 往自己的工作频道发，人看到两遍，压缩后、换频道后尤其多）。四行，字由 kumo 定；前三行在 `<iridium>`，只给有 `ir` 的：
+  - 压缩后的下一份输入（2、3、5 都算）：`event-compacted`，说回合的话发到工作频道、`message.create` 只用于别的频道。只说一次。
+  - 新回合的工作频道和上一个回合的不同：`event-work-moved`，带旧频道的 ID。第一个回合、没变都不说；插进来的别的频道的叫起不算换。
+  - 别的频道的叫起插进当前回合：`event-joined-from`，在那个频道的话前面一行。
+  - 4 里往自己当前回合的工作频道发：照发，回执末尾加 `posted-in-work` 一行（接在 `Unseen` 后面，旧的 `ir` 也会印出来）。
+  - 上一个回合的工作频道和没说过的压缩次数记在会话的账上（`Work`、`Compacted`），重启后还在。跨 Ir 跑的会话不给。
 - 5 的两种都是 Ir 的话（一行事件，经 Composer、记账、计字数），连着一次叫起：叫起的是它被打断时那条消息（`calls` 新一行），所以它接着说的话照常发进那个频道（`relay.goOn`）。这条输入记成原来叫它的人发的（被打断那次叫起的输入的来源：终端、登录、标签；查不到用它上一条输入的），回合的用量也记给他；别的 Ir 跑的会话带上他的 Who、名字、头像。
   - 额度恢复：回合里 agent 说额度用完（`agent.QuotaHit` → `NoticeQuota`，带恢复时间），会话的账记下那次叫起和时间（`Back`），到点后一分钟叫醒；之前它又能用（额度事件说放行）、又在干活、或已不在那个频道，就不叫。账在库里，重启后接着等（`WaitBacks`）。没说恢复时间的（有的 Codex）不等。
   - 重启后接着做：重启前的叫起，它的进程没了（`Live` 为假，不是出错）、记录里之后既没说话也没有被停或 API 出错，这次叫起不记“无回复”，换成一次新的叫起叫醒它。进程被 holder 留住的照旧（回合结束了就补说它的话）。
@@ -111,7 +117,7 @@ Iridium 不是频道成员，不在频道里写消息（kumo，2026-12-07）：`
 
 两层，和话的两层对应：
 
-- 会话的账：系统提示到哪次改动（`prompts/changes.json`）、名字、角色模型模式、角色说明和记忆的哈希、叫起次数、待办提过几次、等着下次说的提醒、等额度恢复接着做的那次叫起（`Back`）。
+- 会话的账：系统提示到哪次改动（`prompts/changes.json`）、名字、角色模型模式、角色说明和记忆的哈希、叫起次数、待办提过几次、等着下次说的提醒、等额度恢复接着做的那次叫起（`Back`）、上一个回合的工作频道（`Work`）、没说过的压缩（`Compacted`）。
 - 频道的账（每个频道一份）：给到哪个进程、给过的成员表（哈希和表外的人）、频道名、文件夹组、叫起次数、待办提过几次。读到第几条是成员自己的（`channel_members.seen`），不在账上，压缩、重启也不动。
 
 存在库里（`ledgers` 表，迁移 69）。升级时已有的会话各记一份“系统提示是旧的”的账：第一次叫起收到全部 `<changed>`，成员表重给。之后新开的会话没有账，第一次叫起时记下，不说 `<changed>`。
@@ -122,7 +128,8 @@ Iridium 不是频道成员，不在频道里写消息（kumo，2026-12-07）：`
 | --- | --- | --- |
 | 系统 | 版本更新，提示改了 | `<iridium><changed reason>`：只说和它有关的那条，原因取自仓库里改提示时写的一句 |
 | 系统 | 进程重启 | 系统提示重给；频道的账按进程号作废（账上记着给的是哪个进程，和现在的不同就当没给过，通知晚到也不怕）。Codex 例外：续接的会话沿用开头那份系统提示（`developerInstructions`），改了的只能靠 `<changed>` |
-| 系统 | 上下文压缩 | 频道的账清掉（系统提示挂在进程上，压缩不动它） |
+| 系统 | 上下文压缩 | 频道的账清掉（系统提示挂在进程上，压缩不动它）；下一份输入的 `<iridium>` 说一行工作频道 |
+| 系统 | 新回合的工作频道和上一个回合的不同 | `<iridium>` 里一行，带旧频道的 ID |
 | 人为 | 它的角色、模型、模式、记忆被人改了 | `<iridium><changed>` |
 | 人为 | 它的名字被人改了 | `<iridium><changed>` |
 | 人为 | 谁改了名字、频道里的名字；成员进出 | 那些频道的 `<members>` 重给 |

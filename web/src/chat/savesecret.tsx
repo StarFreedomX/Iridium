@@ -60,9 +60,9 @@ export function SaveSecret({ found, session, saved, skip }: { found: Secretish; 
           onChange={(e) => setName(e.target.value.toUpperCase().replace(/[^A-Z0-9_]/g, "_"))}
           aria-label={t("secrets.name")}
           spellCheck={false}
-          className="h-8 min-w-0 flex-1 rounded-md bg-fill px-2 font-mono text-sm outline-none focus:bg-fill-2 pointer-coarse:h-10"
+          className="h-8 min-w-0 flex-1 rounded-md g-field px-2 font-mono text-sm outline-none pointer-coarse:h-10"
         />
-        <button type="button" onClick={skip} className="g-press h-8 shrink-0 rounded-md bg-fill px-3 text-sm hover:g-picked pointer-coarse:h-10">
+        <button type="button" onClick={skip} className="g-press h-8 shrink-0 rounded-md px-3 text-sm hover:g-picked pointer-coarse:h-10">
           {t("secrets.saveNo")}
         </button>
         <button type="submit" disabled={busy || !NAME.test(name)} className="g-press flex h-8 shrink-0 items-center gap-1.5 rounded-md bg-ink px-3 text-sm font-medium text-on-ink disabled:opacity-50 pointer-coarse:h-10">

@@ -11,7 +11,8 @@ import "encoding/json"
 // so that another Iridium that runs the session counts its use to them, under this one
 // (docs/link.md "用量"); "" none known. Face: Who's face there, an address of that Iridium's own
 // with its version (?v=), for the one that runs the session to take and show with the usage; ""
-// none.
+// none. Pays: Who is whom the turn is counted to whoever From is (words of another Iridium's
+// person in its channel: a person here, docs/link.md "第二步"); kept here, never sent.
 type Call struct {
 	Ir      string `json:"ir,omitempty"`
 	Channel string `json:"channel,omitempty"`
@@ -20,6 +21,7 @@ type Call struct {
 	Who     string `json:"who,omitempty"`
 	Name    string `json:"name,omitempty"`
 	Face    string `json:"face,omitempty"`
+	Pays    bool   `json:"-"`
 }
 
 // FromTag is a Call of no channel: words from from alone.

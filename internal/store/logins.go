@@ -263,3 +263,13 @@ func (s *Store) GuestChannels() (map[string]bool, error) {
 	}
 	return out, rows.Err()
 }
+
+// RenameLogin names login id of app (not ir_web's): false if there is none.
+func (s *Store) RenameLogin(app, id, name string) (bool, error) {
+	res, err := s.db.Exec(`UPDATE logins SET name = ? WHERE app = ? AND id = ? AND app <> ?`, name, app, id, gate.WebApp)
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	return n > 0, err
+}

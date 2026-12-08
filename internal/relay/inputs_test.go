@@ -380,3 +380,47 @@ func TestEventsGiven(t *testing.T) {
 		t.Errorf("the greeting:\n%s", given)
 	}
 }
+
+// Where its output goes, told where an agent may take its work channel for one to post in with
+// message.create (agents posted their replies twice): a turn of another channel than its last's
+// (none for its first), a call of another channel joining its turn, its first input after a
+// compaction (once).
+func TestWorkChannelLines(t *testing.T) {
+	g := newRig(t)
+	g.channel("c1", 0, "a")
+	g.channel("c2", 0)
+	if _, err := g.log.Join("c2", "a", nil, "a"); err != nil {
+		t.Fatal(err)
+	}
+	g.withFacts("a")
+	for _, w := range []string{"one", "two"} {
+		if got := g.call("c1", "a", w); strings.Contains(got, "work channel") || strings.Contains(got, "<iridium>") {
+			t.Errorf("%s: told of its work channel:\n%s", w, got)
+		}
+	}
+	moved := "Your work channel is now room c2 (previously room c1). To post in room c1: message.create channel_id=c1"
+	if got := g.call("c2", "a", "three"); !strings.Contains(got, "<iridium>\n"+moved+"\n</iridium>") {
+		t.Errorf("a turn of another channel:\n%s", got)
+	}
+	// At work for c2: a call of c1 joins that turn.
+	in := g.ss.given("a")[len(g.ss.given("a"))-1].input
+	g.r.Notice(session.Notice{Session: "a", Kind: session.NoticeTaken, Turn: "t1", Text: in})
+	g.notice("a", "t1", session.Notice{Kind: session.NoticeTurnStart})
+	joined := "This message is from channel room c1; your output is still posted to room c2. To reply there: message.create channel_id=c1"
+	if got := g.call("c1", "a", "four"); !strings.Contains(got, joined+"\n</iridium>\n<channel id=\"c1\"") || strings.Contains(got, "Your work channel is now") {
+		t.Errorf("a call joining the turn:\n%s", got)
+	}
+	g.notice("a", "t1", session.Notice{Kind: session.NoticeTurnEnd})
+	if got := g.call("c2", "a", "five"); strings.Contains(got, "work channel") {
+		t.Errorf("the same channel as its last turn's:\n%s", got)
+	}
+	// Compacted: its next input says where its output goes, once.
+	g.notice("a", "", session.Notice{Kind: session.NoticeCompacted})
+	compacted := "Your context was compacted. Your output in a turn is posted to your work channel, room c2; message.create is for other channels only."
+	if got := g.call("c2", "a", "six"); strings.Count(got, compacted) != 1 || !strings.HasPrefix(got, "<iridium>\n"+compacted) {
+		t.Errorf("after compaction:\n%s", got)
+	}
+	if got := g.call("c2", "a", "seven"); strings.Contains(got, "compacted") {
+		t.Errorf("told twice:\n%s", got)
+	}
+}

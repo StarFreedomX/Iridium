@@ -12,20 +12,24 @@ import (
 	"github.com/kumoSleeping/iridium/internal/gate"
 	"github.com/kumoSleeping/iridium/internal/place"
 	"github.com/kumoSleeping/iridium/internal/session"
+	"github.com/kumoSleeping/iridium/internal/sessions"
 )
 
 var errNoExecutors = errors.New("no executors here")
 
-// folder is the files at app: this computer's for "" (or one of this node's names, isSelf), a
-// connected computer's (its ID or name, computerRef) through its executor. The one place that
-// tells them apart: another Iridium's, over a link, is to be told here too.
-func (s *Server) folder(_ context.Context, app string) (folder.Folder, error) {
-	id, err := s.computerRef(app)
+// folder is the files at app (placeRef): this computer's for "" (or one of this node's names,
+// isSelf), a connected computer's through its executor, another Iridium's linked here (what it
+// shares, read only) over the sessions connection. The one place that tells them apart.
+func (s *Server) folder(ctx context.Context, app string) (folder.Folder, error) {
+	id, err := s.placeRef(app)
 	if err != nil {
 		return nil, err
 	}
 	if id == "" {
 		return folder.Host(s.files), nil
+	}
+	if info, ok := s.gate().Endpoint(id); ok && isNode(info) {
+		return s.nodeFolder(ctx, id)
 	}
 	if s.Remote == nil {
 		return nil, errNoExecutors
@@ -41,10 +45,30 @@ func (s *Server) folder(_ context.Context, app string) (folder.Folder, error) {
 	return folder.Computer(mc, hi), nil
 }
 
-// folderAt is the folder at app (its ID or name; "" this node's) for the request's caller, one
-// who may use it (usesComputer); it has answered when nil.
+// nodeFolder is the files node (another Iridium linked here, its app ID) shares with this one:
+// those of the folders of the groups it shares (docs/node.md "目标"), as it says them now.
+func (s *Server) nodeFolder(ctx context.Context, node string) (folder.Folder, error) {
+	rm := s.far.Remote(node)
+	if !rm.Online() {
+		return nil, fmt.Errorf("%w: %s", errOffline, s.nodeName(node))
+	}
+	ctx, cancel := context.WithTimeout(ctx, folder.BrowseTimeout)
+	defer cancel()
+	roots, err := rm.Folders(ctx)
+	if errors.Is(err, sessions.ErrOlder) {
+		return nil, fmt.Errorf("%w: %s is of an older version, which shares no folder this way", errOffline, s.nodeName(node))
+	}
+	if err != nil {
+		return nil, err
+	}
+	return folder.Node(node, rm, roots), nil
+}
+
+// folderAt is the folder at app (its ID or name, placeRef; "" this node's) for the request's
+// caller, one who may use it (usesComputer: another node's, one not a guest); it has answered
+// when nil.
 func (s *Server) folderAt(w http.ResponseWriter, r *http.Request, app string) folder.Folder {
-	id, err := s.computerRef(app)
+	id, err := s.placeRef(app)
 	if err == nil {
 		err = s.usesComputer(callerOf(r), cmp.Or(id, gate.HostID))
 	}
@@ -87,7 +111,7 @@ func (s *Server) folderPlace(w http.ResponseWriter, r *http.Request, path, machi
 // from the caller's session's folder when that is at fold.
 func (s *Server) pathAt(c caller, fold folder.Folder, p string) (string, error) {
 	if name, path, ok := place.Split(p); ok {
-		app, err := s.computerRef(name)
+		app, err := s.placeRef(name)
 		if err != nil {
 			return "", err
 		}

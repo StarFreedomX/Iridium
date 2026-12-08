@@ -9,13 +9,12 @@
 // settings, no roles, no quota (kumo, 2026-12-08). Changed is saved at once.
 import { Dialog } from "@base-ui/react/dialog";
 import { useQueryClient } from "@tanstack/react-query";
-import { Bot, ChevronLeft, Cpu, Ellipsis, FolderOpen, HardDrive, Hash, IdCard, Inbox, KeyRound, Link2, Monitor, MonitorDown, Network, Palette, PencilLine, Plus, RefreshCw, Server, Share2, SquarePlus, Trash2, Users, type LucideIcon } from "lucide-react";
-import { FOLD_STEP, foldMore } from "./tree";
+import { Bot, ChevronLeft, Cpu, FolderOpen, HardDrive, IdCard, Inbox, KeyRound, Link2, Monitor, MonitorDown, Network, Palette, PencilLine, Plus, RefreshCw, Server, Share2, SquarePlus, Trash2, Users, type LucideIcon } from "lucide-react";
 import { createContext, useContext, useEffect, useLayoutEffect, useState, type ReactNode } from "react";
 import { useWindowBack } from "./file-window";
 import { install, useInstall } from "./install";
 import { api } from "./api/client";
-import type { Agent, App, Computer, ExecAgent, Joined, Login, Need, PendingInvite, ServerLink, Session } from "./api/types.gen";
+import type { Agent, App, Computer, ExecAgent, Joined, Login, Need, PendingInvite, ServerLink } from "./api/types.gen";
 import { AddComputer, joinCodeAhead, clock, ofWeb, OpenFolder, PasskeyList, passkeysQ, Rename, usePasskeys, revoke, setOwner, systems, useFacePick, useGrant } from "./apps";
 import { MainKey, SecondKey } from "./card";
 import { ConfirmCard } from "./confirms";
@@ -43,10 +42,9 @@ import { secretNow, showSecret, useSecret } from "./secrets";
 import { SecretHere } from "./secret";
 import { useConfirms } from "./store";
 import { errText, nameError, toast } from "./toast";
-import { agentName, AGENTS, ago, Avatar, AvatarKey, cn, CopyKey, FaceChangeOver, fine, IconKey, Logo, PeerFace, ServerFace, SureKey, Switch, Tip, titleOf } from "./ui";
+import { agentName, AGENTS, ago, Avatar, AvatarKey, cn, CopyKey, FaceChangeOver, fine, IconKey, Logo, PeerFace, ServerFace, SureKey, Switch, Tip } from "./ui";
 import { useQuery } from "./api/query";
 import { FolderPicker, GroupPicker, GuestField, GuestLines, NOTHING, sendable, useGuest, type Given } from "./guest";
-import { inGroup, pageAhead, SharedWindow, sharedAhead, useReading, useShared } from "./shared";
 import { Row as ListRow } from "./sidebar";
 import { CacheTotal } from "./device/total";
 import { CacheRows } from "./device/page";
@@ -228,7 +226,7 @@ export function SettingsWindow({ tab, theme, setTheme }: { tab?: SettingsTab; th
         <Group>
           {row("members", icon(Users), t("manage.members"), n(logins.length))}
           {row("apps", icon(Bot), t("settings.apps"), n(apps.length))}
-          {row("links", icon(Network), "Link", n(links.length + peers.length), sharedAhead)}
+          {row("links", icon(Network), "Link", n(links.length + peers.length))}
         </Group>
       )}
     </div>
@@ -513,7 +511,7 @@ function AgentComputerFold({ agent, info }: { agent: Agent; info: ExecAgent }) {
               placeholder={t("manage.desktopPathPlaceholder")}
               onChange={(e) => setPathVal(e.target.value)}
               onKeyDown={(e) => e.key === "Enter" && void savePath()}
-              className="h-8 min-w-0 flex-1 rounded-md bg-fill px-2.5 font-mono text-xs text-ink placeholder:text-ink-3 sm:max-w-77.5"
+              className="h-8 min-w-0 flex-1 rounded-md g-field px-2.5 font-mono text-xs text-ink placeholder:text-ink-3 sm:max-w-77.5"
             />
             {dirty && (
               <button
@@ -772,10 +770,10 @@ function LinksList({ links, peers, apps }: { links: ServerLink[]; peers: App[]; 
       <Head name="Link" />
       <Block>
         {links.map((l) => (
-          <ItemRow key={l.id} id={`k:${l.id}`} face={<PeerFace src={peerOf(l, apps)?.avatar} size={FACE} />} name={<span className="truncate">{l.name}</span>} line={<LinkState l={l} />} onClick={() => nav.open(`k:${l.id}`)} extra={ahead(sharedAhead)} />
+          <ItemRow key={l.id} id={`k:${l.id}`} face={<PeerFace src={peerOf(l, apps)?.avatar} size={FACE} />} name={<span className="truncate">{l.name}</span>} line={<LinkState l={l} />} onClick={() => nav.open(`k:${l.id}`)} />
         ))}
         {peers.map((a) => (
-          <ItemRow key={a.id} id={`p:${a.id}`} face={<PeerFace src={a.avatar} size={FACE} />} name={<span className="truncate">{a.name}</span>} line={<Seen online={a.online} at={a.lastSeenAt || a.createdAt || 0} />} onClick={() => nav.open(`p:${a.id}`)} extra={ahead(sharedAhead)} />
+          <ItemRow key={a.id} id={`p:${a.id}`} face={<PeerFace src={a.avatar} size={FACE} />} name={<span className="truncate">{a.name}</span>} line={<Seen online={a.online} at={a.lastSeenAt || a.createdAt || 0} />} onClick={() => nav.open(`p:${a.id}`)} />
         ))}
         <AddItemRow id="link-new" label={t("manage.new")} onClick={() => nav.open(NEW_LINK)} />
       </Block>
@@ -961,7 +959,7 @@ export function NewInvite({ done }: { done: (id?: string) => void }) {
       <Head name={t("manage.newInvite")} />
       <Block>
         <Field label={t("term.name")}>
-          <input autoFocus={fine()} value={name} maxLength={12} onChange={(e) => setName(e.target.value)} aria-label={t("term.name")} className="no-ring h-9 w-full min-w-0 rounded-md bg-fill px-2.5 text-sm placeholder:text-ink-3" />
+          <input autoFocus={fine()} value={name} maxLength={12} onChange={(e) => setName(e.target.value)} aria-label={t("term.name")} className="no-ring h-9 w-full min-w-0 rounded-md g-field px-2.5 text-sm placeholder:text-ink-3" />
         </Field>
         <GuestField on={guest} onChange={setGuest} />
         <Unfold open={guest} bleed>
@@ -1012,7 +1010,7 @@ function InviteLink({ id }: { id: string }) {
       <Field label={t("manage.link")}>
         <CopyKey text={inv.url} />
       </Field>
-      <code data-secret className="no-bar block overflow-x-auto rounded-md bg-fill px-3 py-2 font-mono text-xs leading-5 whitespace-nowrap text-ink select-all">
+      <code data-secret className="no-bar block overflow-x-auto shadow-[inset_1px_0_0_var(--edge)] px-3 py-2 font-mono text-xs leading-5 whitespace-nowrap text-ink select-all">
         {inv.url}
       </code>
     </Block>
@@ -1187,7 +1185,7 @@ function NewApp({ done }: { done: (row?: string) => void }) {
       {pick.input}
       <Block>
         <Field label={t("term.name")}>
-          <input autoFocus={fine()} value={name} maxLength={32} onChange={(e) => setName(e.target.value)} aria-label={t("term.name")} className="no-ring h-9 w-full min-w-0 rounded-md bg-fill px-2.5 text-sm" />
+          <input autoFocus={fine()} value={name} maxLength={32} onChange={(e) => setName(e.target.value)} aria-label={t("term.name")} className="no-ring h-9 w-full min-w-0 rounded-md g-field px-2.5 text-sm" />
         </Field>
       </Block>
       <div className="flex justify-end gap-2 pt-3">
@@ -1201,7 +1199,7 @@ function NewApp({ done }: { done: (row?: string) => void }) {
 }
 
 /** A box typed in on a field's line (新建's address and name). */
-const FIELD_BOX = "no-ring h-9 w-full min-w-0 rounded-md bg-fill px-2.5 text-sm placeholder:text-ink-3";
+const FIELD_BOX = "no-ring h-9 w-full min-w-0 rounded-md g-field px-2.5 text-sm placeholder:text-ink-3";
 
 /** 新建 of Link: a Link to another Iridium: its address, and the kinds of agent of this one
  *  offered there (none: linked all the same, kumo, 2026-12-05). It pairs there by a code, no
@@ -1386,9 +1384,6 @@ export function LinkDetail({ l, peer, theirs }: { l: ServerLink; peer?: App; the
           })}
         </Block>
       )}
-      {/* What it shares with this one (docs/link.md "共享"): its folder groups, each a block of
-          its channels, read only. */}
-      <SharedFrom app={l.app} peer={peer?.name ?? l.name} face={peer?.avatar} />
       {/* What this Iridium shares there, folded away under 共享: the kinds of agent (never a role:
           kumo, 2026-12-06), each as its login stands there; under them the folder groups (none
           at first). */}
@@ -1417,59 +1412,6 @@ export function LinkDetail({ l, peer, theirs }: { l: ServerLink; peer?: App; the
   );
 }
 
-/** What another Iridium (app, an app here) shares with this one over a Link (docs/link.md
- *  "共享"): a block a folder group, titled by its name, its channels in it; one pressed opens its
- *  messages, read only, in a window over this one (shared.tsx). Nothing shared, nothing drawn. */
-function SharedFrom({ app, peer, face }: { app?: string; peer: string; face?: string }) {
-  const sh = useShared(app);
-  const reading = useReading();
-  // How many more each group shows, opened by hand (FOLD_STEP a press).
-  const [more, setMore] = useState<Record<number, number>>({});
-  if (!sh || !app) return null;
-  return (
-    <>
-      {sh.groups.map((g) => {
-        const rows = inGroup(sh, g.id);
-        // As a folder of the sidebar: the latest few, the rest under "还有 N 个" (foldMore).
-        const f = foldMore(rows, () => false, more[g.id] ?? 0);
-        return (
-          <Block key={g.id} title={g.name}>
-            {rows.length ? f.shown.map((s) => <SharedRow key={s.id} app={app} s={s} open={() => reading.open({ app, peer, face, id: s.id, name: titleOf(s) })} />) : <p className="m-0 flex h-9 items-center px-2 text-sm text-ink-3">{t("shared.none")}</p>}
-            {(f.rest > 0 || f.less) && (
-              <ItemRow
-                id={`shared/${app}/${g.id}/more`}
-                face={
-                  <Disc>
-                    <Ellipsis size={16} className="text-ink-3" />
-                  </Disc>
-                }
-                name={<span className="text-ink-3">{f.rest ? t("nav.more", { n: f.rest }) : t("nav.less")}</span>}
-                onClick={() => setMore({ ...more, [g.id]: f.rest ? (more[g.id] ?? 0) + FOLD_STEP : 0 })}
-              />
-            )}
-          </Block>
-        );
-      })}
-      <SharedWindow at={reading.at} shut={reading.shut} />
-    </>
-  );
-}
-
-/** A channel shared here: its agent's mark (none: a channel's), its name, when it last changed;
- *  its newest page fetched as it is drawn (idle), pointed at and pressed. */
-function SharedRow({ app, s, open }: { app: string; s: Session; open: () => void }) {
-  const kind = (s.agents?.[0]?.agent || s.agent || undefined) as Agent | undefined;
-  const get = useAhead(() => void pageAhead(app, s.id), [app, s.id]);
-  const face = kind ? (
-    <AgentFace a={kind} size={FACE} />
-  ) : (
-    <Disc>
-      <Hash size={16} />
-    </Disc>
-  );
-  return <ItemRow id={`shared/${app}/${s.id}`} face={face} name={<span className="truncate">{titleOf(s)}</span>} line={ago(s.updatedAt)} onClick={open} extra={get} />;
-}
-
 /** One line to copy: its name and copy key, the text under it on one line (sideways when long),
  *  as an invite's link is drawn. */
 function CopyLine({ label, text, secret, keys }: { label: string; text: string; secret?: boolean; keys?: ReactNode }) {
@@ -1480,7 +1422,7 @@ function CopyLine({ label, text, secret, keys }: { label: string; text: string; 
         <CopyKey text={text} />
         {keys}
       </Field>
-      <code data-secret={secret ? "" : undefined} className="no-bar block overflow-x-auto rounded-md bg-fill px-3 py-2 font-mono text-xs leading-5 whitespace-nowrap text-ink select-all">
+      <code data-secret={secret ? "" : undefined} className="no-bar block overflow-x-auto shadow-[inset_1px_0_0_var(--edge)] px-3 py-2 font-mono text-xs leading-5 whitespace-nowrap text-ink select-all">
         {text}
       </code>
     </>
@@ -1539,7 +1481,6 @@ export function AppDetail({ a, logins }: { a: App; logins: Login[] }) {
       {face.crop}
       {face.input}
       <AppToken a={a} />
-      {a.type === "iridium" && <SharedFrom app={a.id} peer={a.name} face={a.avatar} />}
       {/* One login: the app is one bot, its face and name the head's (kumo, 2026-12-02). Several
           (an app that brought them): each a row, its face changed by pressing it, removed by its
           trash key. */}
@@ -1570,9 +1511,12 @@ function AppLoginRow({ a, l }: { a: App; l: Login }) {
         name={<span className="truncate">{l.name}</span>}
         line={<Seen online={l.online} at={l.lastSeenAt || l.createdAt || 0} />}
         end={
-          <SureKey label={t("apps.removeLogin")} sure={t("term.revokeSure")} run={() => void revoke(qc, `${a.id}/${l.id}`, l.name)} className="size-8">
-            <Trash2 size={15} />
-          </SureKey>
+          // A linked Iridium's logins go with its link (kumo, 2026-12-08): none removed alone.
+          a.type !== "iridium" && (
+            <SureKey label={t("apps.removeLogin")} sure={t("term.revokeSure")} run={() => void revoke(qc, `${a.id}/${l.id}`, l.name)} className="size-8">
+              <Trash2 size={15} />
+            </SureKey>
+          )
         }
       />
       {face.crop}

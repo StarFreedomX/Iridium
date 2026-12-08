@@ -1,12 +1,16 @@
 package server
 
 import (
+	"context"
+	"encoding/json"
+	"errors"
 	"strings"
 	"time"
 
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/gate"
 	"github.com/kumoSleeping/iridium/internal/relay"
+	"github.com/kumoSleeping/iridium/internal/satori"
 	"github.com/kumoSleeping/iridium/internal/session"
 	"github.com/kumoSleeping/iridium/internal/sessions"
 )
@@ -15,7 +19,10 @@ import (
 // rest of Iridium.
 type relayHost struct{ s *Server }
 
-var _ relay.Host = relayHost{}
+var (
+	_ relay.Host    = relayHost{}
+	_ relay.Remoter = relayHost{}
+)
 
 func (h relayHost) TakeHints(id string) ([]string, bool) { return h.s.m.TakeHints(id) }
 func (h relayHost) ChannelName(ch string) string         { return h.s.channelName(ch) }
@@ -28,6 +35,36 @@ func (h relayHost) UnnoteInput(input string)             { h.s.unnoteInput(input
 func (h relayHost) Spawned(id string) *api.Spawned       { return h.s.spawnedOf(id) }
 func (h relayHost) TellIn(id, ch string) bool            { return h.s.tellIn(id, ch) }
 func (h relayHost) ReadsChanged(ch string)               { h.s.readsChanged(ch) }
+
+// There: ch is another Iridium's channel (relay.Remoter).
+func (h relayHost) There(ch string) bool {
+	_, _, ok := h.s.remoteID(ch)
+	return ok
+}
+
+// SayThere says text, words session's agent wrote in its turn that channel ch (another
+// Iridium's) called, there as its login (forwardTo's message.create), counted to whose turn it
+// is; refused for what it had not read there (409 behind), it is said once more, what it missed
+// read by then (its turn's words are said as they come, as in its own channel).
+func (h relayHost) SayThere(session, ch, text string) {
+	s := h.s
+	app, rest, ok := s.remoteID(ch)
+	if !ok {
+		return
+	}
+	o, _ := s.saidOrigin(session)
+	c := caller{Identity: o, agent: true, session: session}
+	body, _ := json.Marshal(map[string]any{"channel_id": rest, "content": satori.EscapeWords(text)})
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	_, err := s.forwardTo(ctx, c, app, "message.create", body)
+	if e := (*satori.Error)(nil); errors.As(err, &e) && e.Code == "behind" {
+		_, err = s.forwardTo(ctx, c, app, "message.create", body)
+	}
+	if err != nil {
+		s.logf("server: %s's words in %s: %v", session, ch, err)
+	}
+}
 
 // HasIR: session id's agent has an ir that reaches this Iridium: one hosted here, or one another
 // Iridium runs that sends its ir on here in the turns this one calls (sessions.TakesIr).

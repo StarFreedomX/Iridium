@@ -62,7 +62,8 @@ import type {
 } from "./types.gen";
 import type { AuthenticatorCode, AuthenticatorSetup, BindPasskey, Device, Devices, PasskeyCeremony, Passkeys, PasskeyDevice, ShellOutput, ShellRun, ShellStarted } from "./types.gen";
 import type { Agent, AgentQuota, Quota, QuotaRefresh, SecretInfo, Secrets, SetSecret, Usage } from "./types.gen";
-import type { JoinCode, NewServerLink, ServerLink, ServerLinkPatch, Shared, SharedPage } from "./types.gen";
+import type { JoinCode, NewServerLink, ServerLink, ServerLinkPatch } from "./types.gen";
+import { isFar } from "../node";
 import type { NewTerm, Release, Term, TermScreen } from "./types.gen";
 import type { AgentChoices, Block, ChannelMembers, ChannelReads, Injection, ReadsDone, MemberPatch, NewMember } from "./types.gen";
 import type { Favorites, FavoritesPatch, MemberCard, Memory, Profile as Card, ProfilePatch, Recall, RecallHit, Self } from "./types.gen";
@@ -71,7 +72,8 @@ import type { Approvals, GitHubBinding, GitHubDevice, GitHubDeviceState, GitHubL
 
 /** A user as Satori says it: an agent's name is the one it chose ("" none yet), what it runs as
  *  (the model) in _data.runs (docs/satori.md); its name in a channel is the message's member.nick. */
-export type SatoriUser = { id: string; name?: string; nick?: string; is_bot?: boolean; _data?: { runs?: string } };
+/** _data.node: the node (another Iridium linked here) one of there is on (docs/link.md "对外接口"). */
+export type SatoriUser = { id: string; name?: string; nick?: string; avatar?: string; is_bot?: boolean; _data?: { runs?: string; node?: string } };
 /** A message of a channel's log (Satori's message.list): id its number there. */
 export type ChannelMessage = { id: string; content: string; created_at?: number; user?: SatoriUser; member?: { nick?: string }; _data?: { kind?: string; ask?: unknown; card?: string; event?: unknown; session?: string; block?: string; from?: number; to?: number; input?: string; device?: Device; script?: string; reactions?: ReactionSum[]; writing?: boolean; far?: boolean; for?: string; answer?: AskAnswer; asked?: Asked; edited?: number } };
 /** How an ask was answered (channel.Answer): who, the option's id, what was chosen in words. */
@@ -231,6 +233,26 @@ function whoKnown(): Promise<void> {
 }
 const S = (id: string) => `/v1/internal/sessions/${enc(id)}`;
 
+/** A node's channel's members (docs/node.md "目标"): Satori's guild.member.list of it, every page,
+ *  each a member by its user's ID as the server gives it ("<node>/<login>", "<node>/agent:…", this
+ *  one's own logins as they are here), its node said; none a session of this Iridium's. */
+async function farMembers(id: string): Promise<ChannelMembers> {
+  const members: ChannelMembers["members"] = [];
+  let next: string | undefined;
+  do {
+    const l = await sat<{ data?: { user?: SatoriUser; nick?: string; avatar?: string }[]; next?: string }>("guild.member.list", { ...(next ? { next } : {}), _data: { channel_id: id } });
+    for (const m of l.data ?? []) {
+      const u = m.user;
+      if (!u?.id) continue;
+      const avatar = m.avatar || u.avatar;
+      members.push({ member: u.id, name: m.nick || u.nick || u.name || u.id, ...(avatar ? { avatar } : {}), ...(u._data?.node ? { node: u._data.node } : {}) });
+    }
+    next = l.next || undefined;
+  } while (next);
+  // The one looking: its own login, its ID as it is here.
+  return { channel: id, members, joined: true, ...(who.user ? { me: who.user } : {}) };
+}
+
 /** A Satori method (docs/satori.md), as the page's login: POST /v1/<method>. */
 export async function sat<T>(method: string, body: unknown = {}, again = false): Promise<T> {
   await whoKnown();
@@ -317,7 +339,8 @@ export const api = {
   },
 
   // --- a channel's members (docs/channels.md) ---
-  members: (id: string) => get<ChannelMembers>(`/v1/internal/channels/${enc(id)}/members`),
+  // A node's channel (docs/node.md "目标"): Satori's guild.member.list, which goes to the node.
+  members: (id: string) => (isFar(id) ? farMembers(id) : get<ChannelMembers>(`/v1/internal/channels/${enc(id)}/members`)),
   addMember: (id: string, m: NewMember) => write<ChannelMembers>("POST", `/v1/internal/channels/${enc(id)}/members`, m, { signal: AbortSignal.timeout(SEND_WAIT) }),
   patchMember: (id: string, member: string, p: MemberPatch) => write<ChannelMembers>("PATCH", `/v1/internal/channels/${enc(id)}/members/${enc(member)}`, p),
   /** archive: its session archived in the same step (the list never has it out and not yet archived). */
@@ -362,7 +385,8 @@ export const api = {
    *  role over (its id); the session is none of the role's. */
   roleOf: (session: string, over?: string) => write<Role>("POST", "/v1/internal/roles", over ? { session, over } : { session }),
   /** How far each member has read the channel; read: this login has read it up to message seq. */
-  reads: (id: string) => get<ChannelReads>(`/v1/internal/channels/${enc(id)}/reads`),
+  // A node's channel: none told here (how far each has read is the node's).
+  reads: (id: string) => (isFar(id) ? Promise.resolve<ChannelReads>({ channel: id, end: 0, readers: [] }) : get<ChannelReads>(`/v1/internal/channels/${enc(id)}/reads`)),
   read: (id: string, seq: number) => write<ChannelReads>("POST", `/v1/internal/channels/${enc(id)}/read`, { seq }),
   /** 全部已读: every channel the caller sees read to its end (POST /v1/internal/reads). */
   readAll: () => write<ReadsDone>("POST", "/v1/internal/reads", {}),
@@ -448,7 +472,7 @@ export const api = {
   home: () => get<Home>("/v1/internal/home"),
 
   // --- workspaces, folders, the session overlay ---
-  /** The folder groups: Satori's guild.list, each guild's own in its _data (Loose has none). */
+  /** This Iridium's folder groups: Satori's guild.list, each guild's own in its _data (Loose has none). */
   workspaces: async (): Promise<Workspace[]> => {
     await whoKnown();
     const out: Workspace[] = [];
@@ -457,7 +481,8 @@ export const api = {
       const r = await request("/v1/guild.list", { method: "POST", cache: "no-store", headers: { "content-type": "application/json" }, body: JSON.stringify(next ? { next } : {}) });
       if (!r.ok) return fail(r);
       const l = (await r.json()) as { data: { _data?: Workspace }[]; next?: string };
-      for (const g of l.data) if (g._data) out.push(g._data);
+      // A node's (_data.node, docs/node.md "目标") are not this one's groups: noderows.ts has them.
+      for (const g of l.data) if (g._data && !g._data.node) out.push(g._data);
       next = l.next;
     } while (next);
     return out;
@@ -513,6 +538,8 @@ export const api = {
   // --- files in messages, uploads ---
   // v: the file's version (its mtime): a file written again at its path is another address, not
   // the picture the browser has of it (the user, 2026-11-09: a shot redone showed the old one).
+  // id: the session or channel whose messages' files are read there (a node's channel,
+  // <node>/<ID>, with a file ref <node>/<id>: the server reads it through the link).
   fileURL: (id: string, ref: string, download = false, v?: number) => {
     const q = [download ? "download" : "", v ? `v=${v}` : ""].filter(Boolean).join("&");
     return `${S(id)}/files/${enc(ref)}${q ? `?${q}` : ""}`;
@@ -587,11 +614,6 @@ export const api = {
   removeLink: (id: string) => write<{ ok: boolean }>("DELETE", `/v1/internal/serverlinks/${enc(id)}`),
   /** PATCH …/serverlinks/{id}: what a Link shares there (its folder groups). */
   patchLink: (id: string, p: ServerLinkPatch) => write<ServerLink>("PATCH", `/v1/internal/serverlinks/${enc(id)}`, p),
-  /** GET /v1/internal/shared: what each Iridium linked here shares with this one (docs/link.md "共享"). */
-  shared: () => get<Shared[]>("/v1/internal/shared"),
-  /** GET /v1/internal/shared/{app}/{id}: a page of a channel another Iridium shares, read only,
-   *  before message before (none: the newest). */
-  sharedPage: (app: string, id: string, before?: number) => get<SharedPage>(`/v1/internal/shared/${enc(app)}/${enc(id)}${before ? `?before=${before}` : ""}`),
   /** POST /v1/internal/apps/{id}/token: a new TOKEN, once; the old one void. */
   renewAppToken: (id: string) => write<AppToken>("POST", `/v1/internal/apps/${enc(id)}/token`),
   revoke: (id: string) => write<{ ok: boolean }>("DELETE", `/v1/internal/apps/${enc(id)}`),

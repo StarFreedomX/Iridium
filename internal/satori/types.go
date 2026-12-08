@@ -99,6 +99,9 @@ type User struct {
 // as now (the harness, the model, the effort: "Opus 5.5 High"), never its name.
 type UserData struct {
 	Runs string `json:"runs,omitempty"`
+	// Node: another Iridium's user (its people, its agents), by that node's app ID here
+	// (docs/link.md "重新设计").
+	Node string `json:"node,omitempty"`
 }
 
 // GuildMember is a member of a guild: an agent (its session's user, its nick), or a login of the

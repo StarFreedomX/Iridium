@@ -57,6 +57,7 @@ func (s *Server) linkRoutes(mux *http.ServeMux) {
 			// never by its address); nobody named (the host's ir), its address's host.
 			l.As = appName(cmp.Or(l.As, s.ownName()))
 		}
+		l.By = pairerOf(callerOf(r))
 		v, err := s.links.Add(l)
 		if err != nil {
 			s.error(w, err)
@@ -222,6 +223,10 @@ func (s *Server) openLinks() {
 	m.OnTokens = s.reloadSecrets
 	m.OnChange = s.terminalsChanged
 	s.links = m
+	if s.linkc == nil {
+		s.linkc = m
+	}
+	s.linkc.OnEvent(s.remoteEvent)
 }
 
 // linkLocal is the server as a link's Local.
@@ -269,7 +274,8 @@ func appName(name string) string {
 	return n
 }
 
-func (x linkLocal) Origin() string { return x.s.origin() }
+// Origin: public.origin, or (a test's) linkOrigin, the address another Iridium links back to.
+func (x linkLocal) Origin() string { return cmp.Or(x.s.origin(), x.s.linkOrigin) }
 
 // Back: B as an app here with a TOKEN of its own (a new one: the one it had, if any, is void),
 // its offered logins approved here as the person who made the link allowed B with them.

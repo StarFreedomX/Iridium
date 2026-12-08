@@ -165,8 +165,10 @@ func (s *Service) memberOf(m channel.Message) *GuildMember {
 	return nil
 }
 
-// escapeWords is plain words as Satori's content: escaped, but an <at …/> written in them (outside
-// code) an element, as a mention is written in either (docs/inputs.md "@").
+// EscapeWords is plain words as Satori's content: escaped, but an <at …/> written in them
+// (outside code) an element, as a mention is written in either (docs/inputs.md "@").
+func EscapeWords(text string) string { return escapeWords(text) }
+
 func escapeWords(text string) string {
 	parts := SplitAts(text)
 	for i, p := range parts {
@@ -232,7 +234,7 @@ func (s *Service) logMessage(c Caller, m channel.Message, ch *Channel, guild *Gu
 	out := Message{ID: strconv.FormatInt(m.Seq, 10), Content: s.forApp(c.App, m.Channel, s.logContent(m)), Channel: ch, Guild: guild,
 		User: s.authorOf(m, seen), Member: s.memberOf(m), CreatedAt: m.At, UpdatedAt: m.Edited, Data: logData(m)}
 	out.Content += fileElements(c.App, c.Login, fileOwner(m), s.logFiles(m))
-	out.User = ownUser(c.App, out.User)
+	out.User = s.ownUser(c.App, out.User)
 	// The files' paths only for the pages (ir_web, the host): an app gets the counts.
 	out.Content += activityElement(s.placed(m), c.Only) + workElement(m.D.Work)
 	if m.Kind == channel.KindAsk && m.D.Card != "" {

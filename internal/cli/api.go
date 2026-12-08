@@ -612,11 +612,18 @@ func (e *env) apiSend(c *apiCall) int {
 		_ = json.Unmarshal(c.raw, &b)
 		arg = b.ChannelID
 	}
-	id, err := e.resolve(arg)
-	if err != nil {
-		return e.fail(err)
+	// Another Iridium's channel ("<node>/<id>", docs/node.md "目标"): none of it here to wait on.
+	_, _, remote := strings.Cut(arg, "/")
+	remote = remote && !strings.HasPrefix(arg, satori.FolderPrefix)
+	var id string
+	var before api.MessagePage
+	if !remote {
+		var err error
+		if id, err = e.resolve(arg); err != nil {
+			return e.fail(err)
+		}
+		before, _ = e.latest(id)
 	}
-	before, _ := e.latest(id)
 	raw, err := e.call(c)
 	if err != nil {
 		return e.fail(err)
@@ -630,7 +637,7 @@ func (e *env) apiSend(c *apiCall) int {
 	// Said in a channel of several agents: given to those it wakes, nothing of this session's
 	// to wait for. What the caller had not seen of the channel is printed.
 	last := ms[len(ms)-1].Data
-	if last.Said {
+	if last.Said || remote {
 		if last.Unseen != "" {
 			fmt.Fprintln(e.out, strings.TrimRight(last.Unseen, "\n"))
 		}

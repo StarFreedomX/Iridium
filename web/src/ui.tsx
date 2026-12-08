@@ -666,8 +666,8 @@ export function Avatar({ src, name, size = 20, type, badge, badgeSize, badgeLabe
         <PatternFace seed={pattern} size={size} />
       ) : (
         <span
-          className="grid size-full place-items-center rounded-full font-medium select-none"
-          style={{ fontSize: Math.round(size * 0.45), background: tint ? `color-mix(in srgb, ${tint} 14%, var(--paper))` : "var(--fill-2)", color: tint ?? "var(--ink-2)" }}
+          className={cn("grid size-full place-items-center rounded-full font-medium select-none", !tint && "g-disc")}
+          style={{ fontSize: Math.round(size * 0.45), background: tint ? `color-mix(in srgb, ${tint} 14%, var(--paper))` : undefined, color: tint ?? "var(--ink-2)" }}
         >
           {[...(name ?? "?")][0]?.toUpperCase()}
         </span>
@@ -715,8 +715,8 @@ export function Badge({ icon: Icon, size, label }: { icon: LucideIcon; size: num
       role={label ? "img" : undefined}
       aria-label={label}
       aria-hidden={label ? undefined : true}
-      className="absolute grid place-items-center rounded-full bg-fill-2 text-ink-2"
-      style={{ width: size, height: size, right: -3, bottom: -3, boxShadow: "0 0 0 1.5px var(--row-bg, var(--paper))" }}
+      className="absolute grid place-items-center rounded-full bg-disc text-ink-2"
+      style={{ width: size, height: size, right: -3, bottom: -3, boxShadow: "inset 0 0 0 0.5px var(--disc-edge), 0 0 0 1.5px var(--row-bg, var(--paper))" }}
     >
       <Icon strokeWidth={2.5} style={{ width: size * 0.66, height: size * 0.66 }} />
     </span>

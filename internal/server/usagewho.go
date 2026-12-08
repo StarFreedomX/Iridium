@@ -36,7 +36,10 @@ func (s *Server) usageWho(id string) (api.UsageWho, bool) {
 	// the login's (keepCallerFace takes the caller's there).
 	if app, login, ok := strings.Cut(id, "/"); ok {
 		if l, found, _ := s.st.Login(app, login); found {
-			return api.UsageWho{Name: cmpOr(l.Name, login), App: app, Avatar: s.loginAvatarURL(app, login)}, true
+			// Another Iridium's agent or person (docs/link.md "重新设计"): its name alone; the page
+			// marks its node by a badge on its face.
+			name := cmpOr(l.Name, login)
+			return api.UsageWho{Name: name, App: app, Avatar: s.loginAvatarURL(app, login)}, true
 		}
 		if n := s.st.Kept(usageNameKey(id)); n != "" {
 			return api.UsageWho{Name: n, App: app, Avatar: s.loginAvatarURL(app, login)}, true

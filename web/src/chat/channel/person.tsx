@@ -17,6 +17,8 @@ import { lendActs } from "./menu";
 import { namesOf, type Named } from "./nick";
 import { ProfileCard, useCard, type CardKey } from "./profilecard";
 import { hasApp, hasLogin, peopleOf } from "./setup";
+import { isFar, nodeOf } from "../../node";
+import { NodeLine, useNode } from "../../nodebadge";
 
 /** user: their Satori user id (a login's, an app's login's); app: the app they came by. The one card (profilecard.tsx): their
  *  background, face, name, signature; 编辑资料 on one's own, this panel's profile in place
@@ -29,8 +31,9 @@ export function PersonCard({ user, name, avatar, app, call }: { user: string; na
   const keys: CardKey[] = [];
   if (call) keys.push({ icon: <AtSign size={14} />, label: t("channel.call"), run: () => call(name) });
   if (card?.mine) keys.push({ icon: <PencilLine size={14} />, label: t("profile.edit"), run: () => setEdit(true), ahead: () => void qc.prefetchQuery({ ...selfQ, staleTime: 30_000 }) });
+  const node = useNode(user);
   if (edit) return <SelfEdit back={() => setEdit(false)} />;
-  return <ProfileCard face={<Avatar src={avatar ?? card?.avatar} name={name} size={56} />} name={name} sub={app} keys={keys} />;
+  return <ProfileCard face={<Avatar src={avatar ?? card?.avatar} name={name} size={56} />} name={name} sub={node ? undefined : app} more={<NodeLine node={node} />} keys={keys} />;
 }
 
 /** What may be done to a person from a menu (their face's, the members' list): 提及, as their
@@ -85,6 +88,10 @@ export function PersonMenu({ name, call, at, close }: { name: string; call?: (na
 export function usePeople(members?: ChannelMembers): AgentRow[] {
   const apps = useApps().data;
   return useMemo(() => {
+    // A node's channel (api.ts farMembers): its members as they are, a person each (its agents
+    // too: no session of this Iridium's), its node said.
+    if (members && isFar(members.channel))
+      return members.members.map((m): AgentRow => ({ session: "", member: m.member, agent: "" as AgentRow["agent"], nick: m.name || m.member, name: "", status: "idle", on: [], avatar: m.avatar, person: true, ...(m.node ? { node: m.node } : {}) }));
     const ps = peopleOf(members);
     const out: AgentRow[] = [];
     for (const a of apps?.apps ?? []) {
@@ -92,7 +99,10 @@ export function usePeople(members?: ChannelMembers): AgentRow[] {
       const appName = a.web ? t("term.panel") : a.name;
       if (hasApp(ps, a.id)) out.push({ session: "", member: `${a.id}/*`, agent: "" as AgentRow["agent"], nick: appName, name: t("channel.app"), status: "idle", on: [], avatar: a.avatar, person: true });
       for (const l of (apps?.logins ?? []).filter((x) => x.app === a.id)) {
-        if (hasLogin(ps, a.id, l.id)) out.push({ session: "", member: `${a.id}/${l.id}`, agent: "" as AgentRow["agent"], nick: l.name, name: a.web ? "" : appName, status: "idle", on: [], avatar: l.avatar, person: true });
+        const member = `${a.id}/${l.id}`;
+        // Of another Iridium (its app's login): its node's badge says so, not its app's name.
+        const node = nodeOf(member, apps?.apps);
+        if (hasLogin(ps, a.id, l.id)) out.push({ session: "", member, agent: "" as AgentRow["agent"], nick: l.name, name: a.web || node ? "" : appName, status: "idle", on: [], avatar: l.avatar, person: true, ...(node ? { node } : {}) });
       }
     }
     return out;

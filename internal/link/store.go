@@ -71,8 +71,11 @@ type Link struct {
 	// keeps it.
 	Named bool `json:"named,omitempty"`
 	// Groups: the folder groups shared with B (docs/link.md "共享"): B may list the channels in
-	// them and read them, nothing more; none at first. Held to here (the server's linkPeer).
+	// them, read them and speak in them, nothing more; none at first. Held to here (the server's linkPeer).
 	Groups []int64 `json:"groups,omitempty"`
+	// By: the login of ir_web that made it ("" the host's ir, or one made before 2026-12-08):
+	// whom B's people's turns here are counted to (docs/link.md "第二步").
+	By string `json:"by,omitempty"`
 }
 
 // View is a link as a route gives it: never its TOKEN. OfferState, an offer and how its login

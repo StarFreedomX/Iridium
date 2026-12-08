@@ -806,7 +806,7 @@ body {
 .prose-ir :not(pre) > code {
   font-family: var(--font-mono);
   font-size: 0.88em;
-  background: var(--fill);
+  box-shadow: inset 0 0 0 1px var(--edge);
   border-radius: calc(5px * var(--s));
   padding: calc(1px * var(--s)) calc(5px * var(--s));
 }
@@ -918,8 +918,10 @@ body {
   height: 19px;
   flex-shrink: 0;
   border-radius: 999px;
-  background: var(--fill-2);
-  transition: background var(--dur-1) var(--ease-out);
+  /* Off, no grey (kumo, 2026-12-08): paper ringed in a hairline, the knob lifted by its shadow. */
+  background: var(--picked);
+  box-shadow: inset 0 0 0 1px var(--edge);
+  transition: background var(--dur-1) var(--ease-out), box-shadow var(--dur-1) var(--ease-out);
 }
 .switch::after {
   content: "";
@@ -930,12 +932,13 @@ body {
   height: 15px;
   border-radius: 50%;
   background: var(--paper);
-  box-shadow: 0 1px 2px oklch(0 0 0 / 0.2);
+  box-shadow: 0 0 0 0.5px oklch(0 0 0 / 0.12), 0 1px 2px oklch(0 0 0 / 0.2);
   transition: transform var(--dur-2) var(--ease-spring);
 }
 .switch[aria-checked="true"],
 .switch[data-checked] {
   background: var(--ink);
+  box-shadow: none;
 }
 .switch[aria-checked="true"]::after,
 .switch[data-checked]::after {
@@ -1118,6 +1121,21 @@ html[data-slicing="1"] * {
 @utility g-picked-in {
   background-color: var(--picked);
   box-shadow: var(--picked-in);
+}
+/* A field to type in: no ground, a hairline round it, darker while typed in (kumo, 2026-12-08:
+   grey only for one's own bubble). */
+@utility g-field {
+  background-color: transparent;
+  box-shadow: inset 0 0 0 1px var(--edge);
+  transition: box-shadow var(--dur-1) var(--ease-out);
+  &:focus,
+  &:focus-within {
+    box-shadow: inset 0 0 0 1px var(--ink-4);
+  }
+}
+/* A small tag (IR, a model, a key's name): no ground, a hairline round it. */
+@utility g-tag {
+  box-shadow: inset 0 0 0 1px var(--edge);
 }
 /* A mark's round ground: paper with a hairline (see --disc). */
 @utility g-disc {

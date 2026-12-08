@@ -90,6 +90,11 @@ type Config struct {
 	// Host keeps the host's own name and face (host.go). nil: the host is Iridium, unchangeable.
 	Host HostStore
 
+	// LoginApproved: a new login of app (one it speaks as the first time) is approved at once,
+	// asking no one (the server's: another Iridium linked here, docs/link.md "重新设计"). nil: none
+	// is; each waits for a person.
+	LoginApproved func(app string) bool
+
 	Logger *slog.Logger     // default slog.Default()
 	Now    func() time.Time // default time.Now; for tests
 }
@@ -461,4 +466,10 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 	h.Set("X-Content-Type-Options", "nosniff")
 	w.WriteHeader(status)
 	json.NewEncoder(w).Encode(v)
+}
+
+// ApprovesLogin: a new login of app is approved at once (Config.LoginApproved), not kept waiting
+// for a person.
+func (g *Gate) ApprovesLogin(app string) bool {
+	return g.cfg.LoginApproved != nil && app != "" && app != WebApp && app != HostID && g.cfg.LoginApproved(app)
 }

@@ -14,6 +14,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -33,6 +34,8 @@ type live struct {
 	base string // http://127.0.0.1:port
 	web  *http.Client
 	sock *http.Client
+	// stop ends the server before the test does (it is ended at its end either way).
+	stop func()
 }
 
 func start(t *testing.T) *live { return startWith(t, nil) }
@@ -57,12 +60,14 @@ func serveLive(t *testing.T, s *Server, cfg config.Config, work string, ready fu
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
 	go func() { done <- s.Serve(ctx, tcp, unix) }()
-	t.Cleanup(func() { cancel(); <-done })
+	var once sync.Once
+	stop := func() { once.Do(func() { cancel(); <-done }) }
+	t.Cleanup(stop)
 	sock := &http.Client{Timeout: 20 * time.Second, Transport: loggedIn{state: cfg.StatePath(), socket: true, rt: &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
 		return (&net.Dialer{}).DialContext(ctx, "unix", cfg.SocketPath())
 	}}}}
 	web := stateClient(cfg.StatePath())
-	return &live{t: t, s: s, cfg: cfg, work: work, base: "http://" + tcp.Addr().String(), web: web, sock: sock}
+	return &live{t: t, s: s, cfg: cfg, work: work, base: "http://" + tcp.Addr().String(), web: web, sock: sock, stop: stop}
 }
 
 // do sends a request; as is "web" (the page, 本机 while no public origin, logged in as meName),

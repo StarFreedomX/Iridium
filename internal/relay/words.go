@@ -374,7 +374,10 @@ type wordsOf struct {
 
 // channelWords are what channel ch gives agent me (of by, list) now, its ledger as it is once
 // given (to keep after it was given), upTo: the number of the last message looked at (me's place
-// if none), count: how many it had not seen that weigh, named: one of them mentions it.
+// if none), count: how many it had not seen that weigh, named: one of them mentions it. Only what
+// was said since it joined counts or names it: what was there before is given all the same, but is
+// no news that holds back its first words there (kumo, 2026-12-07: joined again, it was refused
+// once).
 func (r *Relay) channelWords(ch string, me channel.Member, by map[string]channel.Member, list []deliver.Agent, o wordsOf) (c assemble.Channel, cl ledger.Channel, upTo int64, count int, named bool, err error) {
 	to := me.Session
 	rows, err := r.log.Between(ch, me.Seen, o.Before, 2000)
@@ -414,6 +417,9 @@ func (r *Relay) channelWords(ch string, me channel.Member, by map[string]channel
 		t.add(assemble.Member{Name: who, ID: m.Author})
 		who = cmp.Or(t.byID[m.Author], who)
 		msgs = append(msgs, assemble.Msg{Seq: m.Seq, Author: who, Quote: m.D.Quote, Body: agentWords(fileNames(satori.ForwardWords(m.Text), m.D.Files), person, t)})
+		if m.At < me.Joined {
+			continue
+		}
 		if slices.Contains(r.named(m.Text, person, self), to) {
 			named = true
 		}
@@ -531,11 +537,19 @@ func snapshot(f SessionFacts, l ledger.Session) ledger.Session {
 	return l
 }
 
+// workAt is the work channel of the turn an input goes to (Channel; "" not known) and whether
+// the input begins that turn (New).
+type workAt struct {
+	Channel string
+	New     bool
+}
+
 // iridiumWords are Iridium's words for session to now (docs/inputs.md): what changed since its
 // ledger, a name to choose (call: it is called; asked again every ledger.TodoEvery calls), and
-// events (those waiting for it, then evs); keep keeps its ledger once they were given. None for a
-// session another Iridium runs: that one says them.
-func (r *Relay) iridiumWords(to string, call bool, evs ...string) (w assemble.Iridium, keep func()) {
+// events (those waiting for it, what its work channel is where it was compacted or the channel
+// is another than its last turn's (work), then evs); keep keeps its ledger once they were given.
+// None for a session another Iridium runs: that one says them.
+func (r *Relay) iridiumWords(to string, call bool, work workAt, evs ...string) (w assemble.Iridium, keep func()) {
 	keep = func() {}
 	if _, far := r.host.Far(to); far {
 		return assemble.Iridium{Events: evs}, keep
@@ -598,8 +612,25 @@ func (r *Relay) iridiumWords(to string, call bool, evs ...string) (w assemble.Ir
 			l.NameAt = 0
 		}
 	}
+	// Its work channel, where it may take it for one to post in with message.create (agents
+	// posted their replies there twice): after a compaction, the first input of a turn; a turn
+	// whose channel is another than its last's (none for its first turn). Only to one with ir.
+	var mine []string
+	compacted := 0
+	if work.Channel != "" {
+		ir := r.host.HasIR(to)
+		if compacted = l.Compacted; compacted > 0 && ir {
+			mine = append(mine, assemble.Compacted(r.channelName(work.Channel)))
+		}
+		if work.New {
+			if l.Work != "" && l.Work != work.Channel && ir {
+				mine = append(mine, assemble.WorkMoved(r.channelName(work.Channel), r.channelName(l.Work), l.Work))
+			}
+			l.Work = work.Channel
+		}
+	}
 	told := l.Notes
-	w.Events = append(append(w.Events, told...), evs...)
+	w.Events = append(append(append(w.Events, told...), mine...), evs...)
 	l.Notes = nil
 	return w, func() {
 		r.lmu.Lock()
@@ -608,6 +639,8 @@ func (r *Relay) iridiumWords(to string, call bool, evs ...string) (w assemble.Ir
 		// kept since these words were made: told next time.
 		if cur, ok := r.ledger.SessionLedger(to); ok {
 			l.Back = cur.Back
+			// Compacted again meanwhile: told next time.
+			l.Compacted = max(0, cur.Compacted-compacted)
 			for _, n := range cur.Notes {
 				if !slices.Contains(told, n) {
 					l.Notes = append(l.Notes, n)
@@ -714,6 +747,7 @@ func (r *Relay) lifeNotice(n session.Notice) {
 		if err := r.ledger.ResetChannels(n.Session); err != nil {
 			r.logf("relay: clearing the channels' ledgers of %s: %v", n.Session, err)
 		}
+		r.compacted(n.Session)
 		return
 	}
 	// Started: the channels' ledgers hold the process they were given to (procOf), so a channel's
@@ -740,10 +774,41 @@ func (r *Relay) lifeNotice(n session.Notice) {
 	}
 }
 
+// compacted: session id's context was compacted: its next input says where its output goes
+// (iridiumWords). One with no ledger yet was never told anything; one another Iridium runs is
+// told by that one.
+func (r *Relay) compacted(id string) {
+	if _, far := r.host.Far(id); far {
+		return
+	}
+	r.lmu.Lock()
+	defer r.lmu.Unlock()
+	l, had := r.ledger.SessionLedger(id)
+	if !had {
+		return
+	}
+	l.Compacted++
+	if err := r.ledger.PutSessionLedger(id, l); err != nil {
+		r.logf("relay: keeping the ledger of %s: %v", id, err)
+	}
+}
+
+// channelName is channel ch's name as an event names it: its id where it has none.
+func (r *Relay) channelName(ch string) string { return cmp.Or(r.host.ChannelName(ch), ch) }
+
+// workNow is the channel the turn session's agent is at now answers ("" at rest, or in a turn it
+// began itself, which a call joining makes that call's channel's).
+func (r *Relay) workNow(id string) string {
+	if c, ok := r.route.WorkChannel(id); ok {
+		return c.Channel
+	}
+	return ""
+}
+
 // IridiumFor is what an input another Iridium gives session id here begins with (docs/inputs.md
 // "跨 Ir": that Iridium writes its channel's words, this one, which runs the agent, its own of
 // the session): this Iridium's words, "" none; keep keeps the ledger once it was given.
 func (r *Relay) IridiumFor(id string, call bool) (string, func()) {
-	w, keep := r.iridiumWords(id, call)
+	w, keep := r.iridiumWords(id, call, workAt{})
 	return assemble.Of(r.compose.Iridium(w)).String(), keep
 }

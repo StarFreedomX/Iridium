@@ -226,7 +226,16 @@ func (r *Relay) Deliver(ctx context.Context, d Delivery) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	iw, keep := r.iridiumWords(to, true, evs...)
+	// At work for another channel: it joins that turn, whose words stay there (route.Of); the
+	// line before this channel's words says so, and how to answer here.
+	work := workAt{Channel: ch, New: true}
+	if now := r.workNow(to); now != "" {
+		work = workAt{Channel: now}
+		if now != ch && r.host.HasIR(to) {
+			evs = append(evs, assemble.JoinedFrom(r.channelName(ch), ch, r.channelName(now)))
+		}
+	}
+	iw, keep := r.iridiumWords(to, true, work, evs...)
 	in := assemble.Of(r.compose.Iridium(iw), r.compose.Channel(cw))
 	id := session.NewInputID()
 	var givenAt int64

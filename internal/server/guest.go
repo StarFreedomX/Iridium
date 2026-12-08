@@ -581,6 +581,14 @@ func (s *Server) sharedApps(c caller, l api.Apps) api.Apps {
 // not a guest only if it was attached in id or by an agent of id's channel, so that a link's id
 // learned elsewhere does not reach a file through a channel c enters.
 func (s *Server) lookupAs(c caller, id, ref string) (string, error) {
+	// Another Iridium's people and agents: a file link a message of the channel shared with it
+	// names, as it reads them (docs/node.md "消息里的文件"); nothing else here.
+	if s.isLinkCaller(c) {
+		if !files.IsLink(ref) || !s.namedIn(id, ref) {
+			return "", files.ErrNoRef
+		}
+		return s.files.Lookup(id, ref)
+	}
 	if !s.nonGuest(c) {
 		if at, link := s.files.LinkSession(ref); link && at != id && (s.ch == nil || !slices.Contains(s.ch.Agents(id), at)) {
 			return "", files.ErrNoRef

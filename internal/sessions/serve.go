@@ -41,6 +41,9 @@ type Open struct {
 	// for others).
 	Channel string `json:"channel,omitempty"`
 	Nick    string `json:"nick,omitempty"`
+	// Cwd: the folder it is made in, there, within a folder of a group shared with this one
+	// (PeerFolders); refused outside them. None: the one the login was shared with.
+	Cwd string `json:"cwd,omitempty"`
 }
 
 // Peer is the other Iridium as this one serves it.
@@ -66,21 +69,28 @@ type Peer interface {
 	// Alias is the session here that id, as it names it, is: id, or, for one it named by an ID
 	// of its own before 0.2.108, the one this Iridium made for it.
 	Alias(id string) string
-	// Shared is what this Iridium shares with it (docs/link.md "共享"): the folder groups, the
-	// channels in them; nothing shared, none.
-	Shared(ctx context.Context) (api.Shared, error)
-	// ReadShared is a page of channel id, read only, before message before (0: the newest):
-	// session.ErrNotFound for one not in a group shared with it, as for one not there.
-	ReadShared(ctx context.Context, id string, before int64) (api.SharedPage, error)
+	// The files of the folders shared with it (PeerFolders).
+	PeerFolders
+}
+
+// PeerCalls are the calls of Peer another Iridium may make, made by their names as those of
+// Sessions are (none is written out here); every other is refused. Each checks at its entry what
+// it is of: a session, run for that Iridium (Owns); a folder's file, in a shared group's folder
+// (PeerFolders).
+var PeerCalls = map[string]bool{
+	"Open": true, "Close": true, "Choices": true,
+	"Folders": true, "FolderList": true, "FolderStat": true, "FolderRead": true,
 }
 
 var (
+	peerType     = reflect.TypeOf((*Peer)(nil)).Elem()
 	sessionsType = reflect.TypeOf((*Sessions)(nil)).Elem()
 	ctxType      = reflect.TypeOf((*context.Context)(nil)).Elem()
 	errType      = reflect.TypeOf((*error)(nil)).Elem()
 )
 
-// Methods are the calls of Sessions that cross: all but Watch, which is the pushes.
+// Methods are the calls that cross: those of Sessions but Watch, which is the pushes, and those
+// of Peer another Iridium may make (PeerCalls).
 func Methods() []string {
 	var out []string
 	for i := range sessionsType.NumMethod() {
@@ -88,7 +98,12 @@ func Methods() []string {
 			out = append(out, n)
 		}
 	}
-	return append(out, "Open", "Close", "Choices", "Shared", "ReadShared")
+	for i := range peerType.NumMethod() {
+		if n := peerType.Method(i).Name; PeerCalls[n] {
+			out = append(out, n)
+		}
+	}
+	return out
 }
 
 // Feed is the notices of this Iridium's sessions, for each connection that watches some.
@@ -229,59 +244,12 @@ func Serve(ctx context.Context, c Conn, local Sessions, feed *Feed, h *hub.Hub, 
 	}
 }
 
-// answer is call m of p's, made of local if p may.
+// answer is call m of p's, made of local if p may: a call of Peer's own (PeerCalls) by its name,
+// each checking at its entry what it is of; else one of Sessions' (PeerMay) of a session run for
+// p (Owns).
 func answer(ctx context.Context, local Sessions, p Peer, m Msg) ([]json.RawMessage, error) {
-	switch m.M {
-	case "Open":
-		var o Open
-		if len(m.A) != 1 || json.Unmarshal(m.A[0], &o) != nil {
-			return nil, fmt.Errorf("%w: Open takes one Open", session.ErrBadRequest)
-		}
-		id, err := p.Open(ctx, o)
-		if err != nil {
-			return nil, err
-		}
-		b, _ := json.Marshal(id)
-		return []json.RawMessage{b}, nil
-	case "Choices":
-		var login string
-		if len(m.A) != 1 || json.Unmarshal(m.A[0], &login) != nil {
-			return nil, fmt.Errorf("%w: Choices takes a login", session.ErrBadRequest)
-		}
-		c, err := p.Choices(ctx, login)
-		if err != nil {
-			return nil, err
-		}
-		b, _ := json.Marshal(c)
-		return []json.RawMessage{b}, nil
-	case "Shared":
-		sh, err := p.Shared(ctx)
-		if err != nil {
-			return nil, err
-		}
-		b, _ := json.Marshal(sh)
-		return []json.RawMessage{b}, nil
-	case "ReadShared":
-		var id string
-		var before int64
-		if len(m.A) != 2 || json.Unmarshal(m.A[0], &id) != nil || json.Unmarshal(m.A[1], &before) != nil || id == "" || before < 0 {
-			return nil, fmt.Errorf("%w: ReadShared takes a channel and where before", session.ErrBadRequest)
-		}
-		pg, err := p.ReadShared(ctx, id, before)
-		if err != nil {
-			return nil, err
-		}
-		b, _ := json.Marshal(pg)
-		return []json.RawMessage{b}, nil
-	case "Close":
-		var id string
-		if len(m.A) != 1 || json.Unmarshal(m.A[0], &id) != nil {
-			return nil, fmt.Errorf("%w: Close takes a session", session.ErrBadRequest)
-		}
-		if !p.Owns(id) {
-			return nil, session.ErrNotFound
-		}
-		return nil, p.Close(ctx, id)
+	if PeerCalls[m.M] {
+		return call(ctx, reflect.ValueOf(p), peerType, m.M, m.A)
 	}
 	if !PeerMay[m.M] {
 		return nil, fmt.Errorf("%w: %s is not for another Iridium", session.ErrBadRequest, m.M)
@@ -352,10 +320,19 @@ func CardSession(card string) (string, bool) {
 // Call makes call method of s with args (JSON, in order; its context, ctx): what it gave, all
 // but its error, as JSON. Any method of Sessions, by its name: none is written out here.
 func Call(ctx context.Context, s Sessions, method string, args []json.RawMessage) ([]json.RawMessage, error) {
-	if _, ok := sessionsType.MethodByName(method); !ok || method == "Watch" {
+	if method == "Watch" {
 		return nil, fmt.Errorf("%w: no call %s", session.ErrBadRequest, method)
 	}
-	fn := reflect.ValueOf(s).MethodByName(method)
+	return call(ctx, reflect.ValueOf(s), sessionsType, method, args)
+}
+
+// call makes call method of v, a value of interface t, with args (JSON, in order; its context
+// ctx): what it gave, all but its error, as JSON.
+func call(ctx context.Context, v reflect.Value, t reflect.Type, method string, args []json.RawMessage) ([]json.RawMessage, error) {
+	if _, ok := t.MethodByName(method); !ok {
+		return nil, fmt.Errorf("%w: no call %s", session.ErrBadRequest, method)
+	}
+	fn := v.MethodByName(method)
 	ft := fn.Type()
 	in := make([]reflect.Value, 0, ft.NumIn())
 	i := 0

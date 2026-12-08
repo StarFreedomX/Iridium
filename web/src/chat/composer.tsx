@@ -14,6 +14,7 @@
 // own shape under a veil drawn back as it goes; nothing is sent till all are up.
 import { inviteOnly, sentWith, takePicks, usePicks } from "./channel/hand";
 import { ArrowUp, Box, Brain, ChartPie, Circle, CircleCheck, Eraser, FileCode2, FileText, FoldVertical, Gauge, LoaderCircle, Paperclip, PencilLine, RotateCw, ShieldCheck, X, type LucideIcon } from "lucide-react";
+import { isFar } from "../node";
 import { QUOTE_LINE, QuoteLine } from "./said";
 import { useQuery } from "../api/query";
 import { forwardRef, Fragment, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from "react";
@@ -298,8 +299,9 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer({ s,
   useEffect(() => void (fine() && (focusOver() ?? boxKey) === boxKey && box.current?.focus({ preventScroll: true })), [s.id]);
 
   // Every chat takes files, a channel with no agent too (kumo, 2026-11-16: uploaded to the
-  // channel, kept with its message).
-  const noFiles = false;
+  // channel, kept with its message); not a node's yet (docs/node.md "目标": an upload is this
+  // Iridium's, not sent on to the node).
+  const noFiles = isFar(s.id);
   // A still picture is made smaller first (squeeze.ts) and goes so, unless 原图 is on: then its
   // original goes at once, the smaller one made all the same for if it is turned off.
   const attach = (files: File[]) => void (!noFiles && attachTo(sid, files));
@@ -615,7 +617,7 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer({ s,
                       </button>
                     </Zoom>
                   ) : (
-                    <span className="flex h-14 w-44 items-center gap-2 bg-fill px-2.5">
+                    <span className="flex h-14 w-44 items-center gap-2 px-2.5">
                       {a.error ? <RotateCw size={16} className="shrink-0 text-err" /> : CODE.test(a.file.name) ? <FileCode2 size={16} className="shrink-0 text-ink-3" /> : <FileText size={16} className="shrink-0 text-ink-3" />}
                       <span className="min-w-0">
                         <span className="block truncate text-sm">{a.file.name}</span>

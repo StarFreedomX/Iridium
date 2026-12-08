@@ -21,6 +21,7 @@ import (
 	"github.com/kumoSleeping/iridium/internal/config"
 	"github.com/kumoSleeping/iridium/internal/gate"
 	"github.com/kumoSleeping/iridium/internal/irhelp"
+	serverlink "github.com/kumoSleeping/iridium/internal/link"
 	"github.com/kumoSleeping/iridium/internal/remote"
 	"github.com/kumoSleeping/iridium/internal/satori"
 	"github.com/kumoSleeping/iridium/internal/webapp"
@@ -28,7 +29,8 @@ import (
 
 // Who may do what (docs/api.md "身份"), every route and Satori method by every kind of caller:
 // H the host's socket, T a login of ir_web not a guest, B a guest in channel A (not B), A an
-// agent in a turn B started, P an app (its login) named in A, C a computer's own TOKEN. A row
+// agent in a turn B started, P an app (its login) named in A, C a computer's own TOKEN, L a login
+// of another Iridium's app whose link shares A's folder group (docs/link.md "重新设计"). A row
 // says who gets past (its letters); one not there is refused (401, 403) or does not find what
 // it asks for (404, or 422 of a session, user or guild it does not see). Where a route names a
 // channel ({id}, $CH), the callers a guest ask of A, then of B, which none of them gets; the
@@ -57,25 +59,25 @@ type accessRow struct {
 var accessTable = map[string]accessRow{
 	// Satori.
 	"POST channel.create":         {who: "HT", body: `{"_data":{"cwd":"$WORK"}}`}, // a guest: in a folder group given to it alone (TestGuestMakesChannelInGroup)
-	"POST channel.list":           {who: "HTBAP"},
-	"POST channel.get":            {who: "HTBAP", body: `{"channel_id":"$CH"}`},
+	"POST channel.list":           {who: "HTBAPL"},
+	"POST channel.get":            {who: "HTBAPL", body: `{"channel_id":"$CH"}`},
 	"POST channel.update":         {who: "HTBA", body: `{"channel_id":"$CH","data":{"name":"x"}}`}, // a guest's agent: one it is in; one of a non-guest's turn any it sees (TestAgentManagesWhatItSees)
 	"POST channel.delete":         {who: "HT", body: `{"channel_id":"$DEL"}`},                      // a guest: where none but guests are (A has the host: TestGuestArchivesItsChannel)
-	"POST guild.list":             {who: "HTBAP"},
-	"POST guild.get":              {who: "HTBAP", body: `{"guild_id":"loose"}`},
-	"POST guild.member.list":      {who: "HTBAP", body: `{"_data":{"channel_id":"$CH"}}`},
+	"POST guild.list":             {who: "HTBAPL"},
+	"POST guild.get":              {who: "HTBAPL", body: `{"guild_id":"loose"}`},
+	"POST guild.member.list":      {who: "HTBAPL", body: `{"_data":{"channel_id":"$CH"}}`},
 	"POST guild.member.get":       {who: "HTBA", body: `{"user_id":"$KUMO","_data":{"channel_id":"$CH"}}`}, // an app: its own app's logins; the host is a login of ir_web
-	"POST message.list":           {who: "HTBAP", body: `{"channel_id":"$CH"}`},
-	"POST message.get":            {who: "HTBAP", body: `{"channel_id":"$CH","message_id":"1"}`},
+	"POST message.list":           {who: "HTBAPL", body: `{"channel_id":"$CH"}`},
+	"POST message.get":            {who: "HTBAPL", body: `{"channel_id":"$CH","message_id":"1"}`},
 	"POST message.update":         {who: "HTBAP", body: `{"channel_id":"$CH","message_id":"999","content":"x"}`},
 	"POST message.delete":         {who: "HTBAP", body: `{"channel_id":"$CH","message_id":"999"}`},
-	"POST message.create":         {who: "HTBAP", body: `{"channel_id":"$CH","content":"hi"}`},
-	"POST reaction.create":        {who: "HTBAP", body: `{"channel_id":"$CH","message_id":"1","emoji":"x"}`},
-	"POST reaction.delete":        {who: "HTBAP", body: `{"channel_id":"$CH","message_id":"1","emoji":"x"}`},
-	"POST reaction.list":          {who: "HTBAP", body: `{"channel_id":"$CH","message_id":"1","emoji":"x"}`},
-	"POST reaction.clear":         {who: "HTBAP", body: `{"channel_id":"$CH","message_id":"1"}`},
-	"POST meta":                   {who: "HTBAP"},
-	"POST login.get":              {who: "HTBAP"},
+	"POST message.create":         {who: "HTBAPL", body: `{"channel_id":"$CH","content":"hi"}`},
+	"POST reaction.create":        {who: "HTBAPL", body: `{"channel_id":"$CH","message_id":"1","emoji":"x"}`},
+	"POST reaction.delete":        {who: "HTBAPL", body: `{"channel_id":"$CH","message_id":"1","emoji":"x"}`},
+	"POST reaction.list":          {who: "HTBAPL", body: `{"channel_id":"$CH","message_id":"1","emoji":"x"}`},
+	"POST reaction.clear":         {who: "HTBAP", body: `{"channel_id":"$CH","message_id":"1"}`}, // another Iridium's login: no message's reactions cleared
+	"POST meta":                   {who: "HTBAPL"},
+	"POST login.get":              {who: "HTBAPL"},
 	"POST user.get":               {who: "HTBAP", body: `{"user_id":"$KUMO"}`},
 	"POST upload.create":          {who: "HTBAP", body: "multipart"},
 	"POST internal/block.list":    {who: "HTA", body: `{"channel_id":"$AGENT"}`},
@@ -84,23 +86,23 @@ var accessTable = map[string]accessRow{
 	"POST internal/button":        {who: "HT", body: `{"id":"ask:$AGENT:nosuch","option":"allow"}`},
 
 	// Channels.
-	"GET internal/channels/{id}/members":             {who: "HTBAP"},
+	"GET internal/channels/{id}/members":             {who: "HTBAPL"},
 	"POST internal/channels/{id}/members":            {who: "HTBA", body: `{"agent":"claude"}`}, // a guest: a new agent in the channel's folder (TestGuestAddsAndRemovesAgent)
 	"PATCH internal/channels/{id}/members/{member}":  {who: "HTBA", body: `{"nick":"renamed"}`}, // a guest: an agent's
 	"DELETE internal/channels/{id}/members/{member}": {who: "HTBA"},                             // none there: a 422 of its own
 	"POST internal/channels/{id}/archived/{member}":  {who: "HTB"},                              // none archived: a 422 of its own; an agent's ir brings none back
 	"PUT internal/channels/{id}/people":              {who: "HT", body: `{"people":["*"]}`},
-	"GET internal/link/sessions":                     {who: ""},                               // another Iridium's own TOKEN only
-	"GET internal/channels/{id}/avatar":              {who: "HTBAP", nf: true, agents: "BAP"}, // an agent of A: its face
+	"GET internal/link/sessions":                     {who: "L"},                                // another Iridium's own TOKEN only
+	"GET internal/channels/{id}/avatar":              {who: "HTBAPL", nf: true, agents: "BAPL"}, // an agent of A: its face
 	"PUT internal/channels/{id}/avatar":              {who: "HTBA"},
 	"DELETE internal/channels/{id}/avatar":           {who: "HTBA"},
-	"GET internal/channels/{id}/reads":               {who: "HTBAP"},
-	"POST internal/channels/{id}/read":               {who: "HTBP", body: `{"seq":1}`},
-	"POST internal/channels/{id}/continue":           {who: "HTBP", body: `{"seq":1}`},
-	"GET internal/ats":                               {who: "HTBAP"},
-	"GET internal/unread":                            {who: "HTBAP"},
-	"POST internal/reads":                            {who: "HTBP"},
-	"GET internal/channels/{id}/profile":             {who: "HTBAP"},
+	"GET internal/channels/{id}/reads":               {who: "HTBAPL"},
+	"POST internal/channels/{id}/read":               {who: "HTBPL", body: `{"seq":1}`},
+	"POST internal/channels/{id}/continue":           {who: "HTBPL", body: `{"seq":1}`},
+	"GET internal/ats":                               {who: "HTBAPL"},
+	"GET internal/unread":                            {who: "HTBAPL"},
+	"POST internal/reads":                            {who: "HTBPL"},
+	"GET internal/channels/{id}/profile":             {who: "HTBAPL"},
 	"PATCH internal/channels/{id}":                   {who: "HTBA", body: `{"intro":"x"}`},
 	"GET internal/channels/{id}/scripts":             {who: "HTBA"},
 	"POST internal/channels/{id}/scripts":            {who: "HT", body: `{"name":"","run":""}`},
@@ -109,34 +111,34 @@ var accessTable = map[string]accessRow{
 	"GET internal/channels/{id}/scripts/{name}/runs": {who: "HTBA"},
 	"POST internal/channels/{id}/scripts/{name}/run": {who: "HT"},
 	"GET internal/agents/{agent}/choices":            {who: "HTBA"},
-	"GET internal/agents":                            {who: "HTBAP"},
-	"GET internal/members/{who}":                     {who: "HTBAP"},
+	"GET internal/agents":                            {who: "HTBAPL"},
+	"GET internal/members/{who}":                     {who: "HTBAPL"},
 	"PATCH internal/members/{who}":                   {who: "HTA", body: `{"intro":"x"}`}, // an agent: itself
-	"GET internal/self":                              {who: "HTBAP"},
-	"PATCH internal/self":                            {who: "HTBAP", body: `{"intro":"x"}`},
-	"POST internal/recall":                           {who: "HTBAP", body: `{"q":"x"}`},
-	"POST internal/remember":                         {who: "HTBAP", body: `{"text":"x"}`}, // an agent's alone: the rest a 400 of its own
+	"GET internal/self":                              {who: "HTBAPL"},
+	"PATCH internal/self":                            {who: "HTBAPL", body: `{"intro":"x"}`},
+	"POST internal/recall":                           {who: "HTBAPL", body: `{"q":"x"}`},
+	"POST internal/remember":                         {who: "HTBAPL", body: `{"text":"x"}`}, // an agent's alone: the rest a 400 of its own
 	"GET internal/memory":                            {who: "HTA"},
 	"DELETE internal/memory/{id}":                    {who: "HTA", nf: true},
-	"GET internal/favorites":                         {who: "HTBAP"},
-	"PUT internal/favorites":                         {who: "HTBAP", body: `{"channels":[]}`},
-	"PATCH internal/favorites":                       {who: "HTBAP", body: `{}`},
+	"GET internal/favorites":                         {who: "HTBAPL"},
+	"PUT internal/favorites":                         {who: "HTBAPL", body: `{"channels":[]}`},
+	"PATCH internal/favorites":                       {who: "HTBAPL", body: `{}`},
 	"GET internal/roles":                             {who: "HTBA"},
 	"POST internal/roles":                            {who: "HT"},
 	"PATCH internal/roles/{id}":                      {who: "HT", nf: true},
 	"DELETE internal/roles/{id}":                     {who: "HT", nf: true},
-	"GET internal/roles/{id}/avatar":                 {who: "HTBAP", nf: true},
+	"GET internal/roles/{id}/avatar":                 {who: "HTBAPL", nf: true},
 	"GET internal/personas":                          {who: "HTBA"},
 	"PATCH internal/guilds/{id}":                     {who: "HT", skip: true}, // not there without folder discovery (tests): manages() refuses the rest
 	"GET internal/guilds/{id}/voice":                 {who: "HT", skip: true}, // no folder group here to see
 	"GET internal/guilds/{id}/voice/members":         {who: "HT", skip: true},
 
 	// Sessions, by a channel's id: a guest reads the channel it enters and adds a file.
-	"GET internal/sessions":                           {who: "HTBAP"},
-	"GET internal/sessions/{id}":                      {who: "HTBAP", agents: "BA"}, // an agent of A: what a guest sees of it (guestView)
-	"GET internal/sessions/{id}/first":                {who: "HTBAP"},
-	"GET internal/sessions/{id}/image":                {who: "HTBAP"},
-	"GET internal/sessions/{id}/commands":             {who: "HTBAP"},
+	"GET internal/sessions":                           {who: "HTBAPL"},
+	"GET internal/sessions/{id}":                      {who: "HTBAPL", agents: "BA"}, // an agent of A: what a guest sees of it (guestView)
+	"GET internal/sessions/{id}/first":                {who: "HTBAPL"},
+	"GET internal/sessions/{id}/image":                {who: "HTBAPL"},
+	"GET internal/sessions/{id}/commands":             {who: "HTBAPL"},
 	"GET internal/sessions/{id}/injections":           {who: "HTBA", agents: "BA"},
 	"GET internal/sessions/{id}/manual":               {who: "HT", skip: true}, // no manual ask to see here
 	"POST internal/sessions/{id}/manual":              {who: ""},
@@ -160,15 +162,15 @@ var accessTable = map[string]accessRow{
 	"POST internal/sessions/{id}/queue/{input}/steer": {who: "HT", agents: "BA"},
 	"POST internal/sessions/{id}/continue":            {who: "HT", agents: "BA"},
 	"POST internal/sessions/{id}/shell":               {who: "HT", body: `{"line":"true"}`},
-	"GET internal/sessions/{id}/files/{ref}":          {who: "HTBAP"},
-	"GET internal/sessions/{id}/files/{ref}/thumb":    {who: "HTBAP"},
-	"GET internal/sessions/{id}/files/{ref}/info":     {who: "HTBAP"},
-	"POST internal/sessions/{id}/uploads":             {who: "HTBAP", body: `{"name":"a.txt","size":1}`},
+	"GET internal/sessions/{id}/files/{ref}":          {who: "HTBAPL"},
+	"GET internal/sessions/{id}/files/{ref}/thumb":    {who: "HTBAPL"},
+	"GET internal/sessions/{id}/files/{ref}/info":     {who: "HTBAPL"},
+	"POST internal/sessions/{id}/uploads":             {who: "HTBAPL", body: `{"name":"a.txt","size":1}`},
 	"POST internal/sessions/{id}/attach":              {who: "H", body: `{"path":"/nonexistent"}`},
-	"PUT internal/uploads/{upload}":                   {who: "HTBAP"},
-	"GET internal/uploads/{upload}":                   {who: "HTBAP"},
-	"POST internal/uploads/{upload}/complete":         {who: "HTBAP"},
-	"DELETE internal/uploads/{upload}":                {who: "HTBAP"},
+	"PUT internal/uploads/{upload}":                   {who: "HTBAPL"},
+	"GET internal/uploads/{upload}":                   {who: "HTBAPL"},
+	"POST internal/uploads/{upload}/complete":         {who: "HTBAPL"},
+	"DELETE internal/uploads/{upload}":                {who: "HTBAPL"},
 
 	// Files, command lines, computers.
 	"POST internal/links":                {who: "HA", body: `{"path":"/nonexistent"}`},
@@ -178,7 +180,7 @@ var accessTable = map[string]accessRow{
 	"GET internal/web/files/content":     {who: "T"},
 	"GET internal/folders":               {who: "HT"},
 	"POST internal/folders":              {who: "HT", body: `{"path":"$WORK","name":"made"}`},
-	"POST internal/computers/{id}/shell": {who: "HTBAP", body: `{"line":"true"}`}, // 410 gone for all
+	"POST internal/computers/{id}/shell": {who: "HTBAPL", body: `{"line":"true"}`}, // 410 gone for all
 	"GET internal/shell/{run}":           {who: "HT"},
 	// Terminals: of a computer's, who may run command lines there (terms_test.go); one not there
 	// is a 422 of its own, to those who may have terminals at all.
@@ -208,7 +210,7 @@ var accessTable = map[string]accessRow{
 	"PUT internal/secrets/{name}":                      {who: "HTA", body: `{"note":"x"}`},
 	"DELETE internal/secrets/{name}":                   {who: "H"},
 	"POST internal/secrets/use":                        {who: "HA", body: `{"names":["NOSUCH"],"command":"x"}`},
-	"GET internal/github":                              {who: "HTBAP"},
+	"GET internal/github":                              {who: "HTBAPL"},
 	"PUT internal/github":                              {who: "HTB"},
 	"POST internal/github/device":                      {who: "HTB", skip: true},
 	"POST internal/github/device/{id}":                 {who: "HTB", nf: true},
@@ -218,12 +220,12 @@ var accessTable = map[string]accessRow{
 	"GET internal/github/pull/{owner}/{repo}/{number}": {who: "HTB", skip: true},
 
 	// Apps, logins, needs.
-	"GET internal/me":                                 {who: "HTBAP"},
+	"GET internal/me":                                 {who: "HTBAPL"},
 	"POST internal/local/login":                       {who: "H", body: `{"login":"nobody"}`}, // this machine's own way in, in person
 	"GET internal/local/login":                        {who: "H"},
 	"DELETE internal/local/login":                     {who: "H", skip: true}, // it would log the socket out
-	"PUT internal/me/profile":                         {who: "HTBAP", body: `{"name":""}`},
-	"PUT internal/me/device":                          {who: "HTBAP", body: `{"device":"phone"}`}, // an app: a 422 of its own
+	"PUT internal/me/profile":                         {who: "HTBAPL", body: `{"name":""}`},
+	"PUT internal/me/device":                          {who: "HTBAPL", body: `{"device":"phone"}`}, // an app: a 422 of its own
 	"PUT internal/apps/{id}/profile":                  {who: "HT", body: `{"name":""}`, id: "$KUMO"},
 	"PUT internal/apps/{id}/device":                   {who: "HT", body: `{"device":"phone"}`, id: "$KUMO"},
 	"PUT internal/apps/{id}/owner":                    {who: "HT", body: `{"clear":true}`},
@@ -232,25 +234,26 @@ var accessTable = map[string]accessRow{
 	"POST internal/apps/{id}/token":                   {who: "HTA"},
 	"DELETE internal/apps/{id}":                       {who: "HT"},
 	"DELETE internal/apps/{id}/logins/{login}":        {who: "HT"},
-	"GET internal/apps/{id}/logins/{login}/avatar":    {who: "HTBAP", nf: true},
+	"GET internal/apps/{id}/logins/{login}/avatar":    {who: "HTBAPL", nf: true},
 	"PUT internal/apps/{id}/logins/{login}/avatar":    {who: "HT"},
 	"DELETE internal/apps/{id}/logins/{login}/avatar": {who: "HT"},
-	"PUT internal/me/logins/{login}/avatar":           {who: "P"},
-	"POST internal/pair/back":                         {who: ""},
-	"GET internal/apps":                               {who: "HTBAP"},
-	"GET internal/nodes":                              {who: "HTBAP"},
-	"GET internal/usage":                              {who: "HTBAP"},
-	"GET internal/home":                               {who: "HTBAP"},
+	"PUT internal/me/logins/{login}/avatar":           {who: "PL"},
+	"PUT internal/me/logins/{login}/profile":          {who: "PL"},
+	"POST internal/pair/back":                         {who: "L"},
+	"GET internal/apps":                               {who: "HTBAPL"},
+	"GET internal/nodes":                              {who: "HTBAPL"},
+	"GET internal/usage":                              {who: "HTBAPL"},
+	"GET internal/home":                               {who: "HTBAPL"},
 	"POST internal/quota/refresh":                     {who: "HT", body: `{"agent":"pi"}`},
 	"POST internal/usage/reassign":                    {who: "HT", body: `{"from":["gone"],"to":"$KUMO"}`},
 	"GET internal/quota":                              {who: "HT"},
 	"GET internal/sessions/{id}/quota":                {who: "HTBA", nf: true, agents: "BA"},
 	"POST internal/invites":                           {who: "HT"}, // a new login; {login} its own: every login in person (TestIssueOwnLink)
-	"GET internal/needs":                              {who: "HTBP"},
+	"GET internal/needs":                              {who: "HTBPL"},
 	"GET internal/needs/{id}":                         {who: "HTA"},
 	"POST internal/needs/{id}":                        {who: "HT", body: `{"allow":false}`},
-	"POST internal/pair":                              {who: "HTBAP", body: `{"name":""}`}, // always open (kumo, 2026-12-02): past the guards, a bad name
-	"GET internal/pair/{request}":                     {who: "HTBAP"},
+	"POST internal/pair":                              {who: "HTBAPL", body: `{"name":""}`}, // always open (kumo, 2026-12-02): past the guards, a bad name
+	"GET internal/pair/{request}":                     {who: "HTBAPL"},
 	"GET internal/settings":                           {who: "HT"},
 	"PUT internal/settings":                           {who: "HT", skip: true},
 	"GET internal/public":                             {who: "HT"},
@@ -266,13 +269,12 @@ var accessTable = map[string]accessRow{
 	"DELETE internal/serverlinks/{id}":                {who: "HT"}, // a 422 of its own: none there
 	"POST internal/serverlinks/{id}/pair":             {who: "HT"}, // a 422 of its own: none there
 	"PATCH internal/serverlinks/{id}":                 {who: "HT"}, // a 422 of its own: none there
-	"GET internal/shared":                             {who: "HT"}, // an agent of a non-guest's turn too (TestLinkSharedGroups); of a guest's, no
-	"GET internal/shared/{node}/{id}":                 {who: "HT"}, // as GET internal/shared; a 422 of its own: no such node
-	"GET internal/update":                             {who: "HTBAP"},
-	"GET internal/changelog":                          {who: "HTBAP"},
+	"GET internal/update":                             {who: "HTBAPL"},
+	"GET internal/changelog":                          {who: "HTBAPL"},
 	"POST internal/update/check":                      {who: "HT", skip: true},
 	"POST internal/update":                            {who: "HT", skip: true},
-	"GET internal/face":                               {who: "HTBAP", nf: true},
+	"GET internal/face":                               {who: "HTBAPL", nf: true},
+	"GET internal/nodes/{node}/avatar":                {who: "HT", nf: true}, // no such node: a 422 of its own
 	"PUT internal/face":                               {who: "HT"},
 	"DELETE internal/face":                            {who: "HT"},
 
@@ -313,7 +315,7 @@ type accessWorld struct {
 	helperC, otherAgent string
 	delH, delT          string // channels the non-guest callers archive (channel.delete)
 	kumo, guest         string // a login not a guest, the guest
-	bot, pc             api.Token
+	bot, pc, peer       api.Token
 	webTok              string
 	meta                map[string]http.Header
 	// groupA, groupB: with folders, the folder groups A (and its agent) and B (and its) are in.
@@ -416,13 +418,34 @@ func newAccessWorldWith(t *testing.T, folders bool, ready func(*Server, config.C
 		}
 	}
 	w.webTok = l.s.webToken
+	// Another Iridium linked here, its link sharing A's folder group (a group of A alone where the
+	// guest has none); its login "mio" made as it first speaks, approved at once.
+	shared := w.groupA
+	if !folders {
+		g, err := l.s.st.CreateWorkspace("linked", l.work+"/linked")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := l.s.st.Assign(w.a, g, true); err != nil {
+			t.Fatal(err)
+		}
+		shared = g
+	}
+	peer, tok, err := l.s.gate().CreateApp("east", linkAppType)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := l.s.links.Add(serverlink.Link{ID: "peerlink", Name: "east", URL: "http://127.0.0.1:1", Token: "x", App: peer.ID, Groups: []int64{shared}}); err != nil {
+		t.Fatal(err)
+	}
+	w.peer = api.Token{App: l.s.appOf(peer), Token: tok}
 	// The agent of A works for the guest.
 	l.s.noteOrigin(caller{Identity: gate.Identity{App: gate.WebApp, Login: w.guest, Name: "guest"}}, w.helperA, "")
 	return w
 }
 
 // caller letters, in the table's order.
-const accessCallers = "HTBAPC"
+const accessCallers = "HTBAPCL"
 
 // do sends method path (an /v1/ path) with body as caller k; the status and the body.
 func (w *accessWorld) do(k byte, method, path string, body []byte, ctype string) (int, string) {
@@ -454,6 +477,10 @@ func (w *accessWorld) do(k byte, method, path string, body []byte, ctype string)
 			req.Header.Set(satori.HeaderPlatform, w.bot.App.ID)
 		case 'C':
 			req.Header.Set("Authorization", "Bearer "+w.pc.Token)
+		case 'L':
+			req.Header.Set("Authorization", "Bearer "+w.peer.Token)
+			req.Header.Set(HeaderLogin, "mio")
+			req.Header.Set(satori.HeaderPlatform, w.peer.App.ID)
 		}
 	}
 	if k == 'H' || k == 'A' {

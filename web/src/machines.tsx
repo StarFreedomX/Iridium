@@ -63,7 +63,7 @@ export function MachineFace({ m, size, className }: { m: Machine; size: number; 
   if (m.avatar) return <img src={m.avatar} alt="" draggable={false} className={cn("shrink-0 rounded-full object-cover", className)} style={{ width: size, height: size }} />;
   const inner = Math.round(size * 0.66);
   return (
-    <span className={cn("grid shrink-0 place-items-center rounded-full bg-fill-2 text-ink-2", className)} style={{ width: size, height: size }}>
+    <span className={cn("grid shrink-0 place-items-center rounded-full g-disc text-ink-2", className)} style={{ width: size, height: size }}>
       {m.os === "windows" ? <WindowsMark size={inner} /> : m.os === "darwin" ? <Laptop size={inner} strokeWidth={2.5} /> : <Monitor size={inner} strokeWidth={2.5} />}
     </span>
   );

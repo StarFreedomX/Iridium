@@ -277,6 +277,10 @@ func (s *Service) channelList(ctx context.Context, c Caller, body []byte) (any, 
 	for _, ss := range in {
 		chans = append(chans, s.channelFull(ss))
 	}
+	// Those other Iridiums share, after these.
+	if r, ok := s.b.(Remotes); ok && req.GuildID == "" {
+		chans = append(chans, r.RemoteChannels(ctx, c, req.Data.All)...)
+	}
 	if req.GuildID != "" && len(chans) == 0 && !s.guildThere(c, req.GuildID) {
 		return nil, refuse(http.StatusUnprocessableEntity, "no_such_guild", "no guild "+req.GuildID)
 	}
@@ -311,14 +315,19 @@ func (s *Service) guildThere(c Caller, id string) bool {
 	return slices.ContainsFunc(s.guilds(c), func(g Guild) bool { return g.ID == id })
 }
 
-func (s *Service) guildList(_ context.Context, c Caller, body []byte) (any, error) {
+func (s *Service) guildList(ctx context.Context, c Caller, body []byte) (any, error) {
 	var req struct {
 		Next string `json:"next"`
 	}
 	if err := decode(body, &req); err != nil {
 		return nil, err
 	}
-	p, next, err := page(s.guilds(c), req.Next)
+	gs := s.guilds(c)
+	// Those other Iridiums share, after these.
+	if r, ok := s.b.(Remotes); ok {
+		gs = append(gs, r.RemoteGuilds(ctx, c)...)
+	}
+	p, next, err := page(gs, req.Next)
 	if err != nil {
 		return nil, err
 	}

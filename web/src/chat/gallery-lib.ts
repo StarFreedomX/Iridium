@@ -14,12 +14,21 @@ export type Shot = { full: string; under: string; name: string; w?: number; h?: 
  *  rest under them). */
 export type Said = { words: string; files: FileRef[]; session: string; person: boolean };
 
+/** A file link's id as words write it (ir:<id>, docs/api.md "文件链接"): ten letters of base32, a
+ *  node's with its app's ID before it ("<node>/<id>": the server puts it on the links of a node's
+ *  words, docs/node.md "目标"), never one of the other links' (ir:session/…, ir:folder/…). As a
+ *  regular expression's source, of no group. */
+export const LINK_REF = String.raw`(?:(?!(?:session|folder|forward|member|seq)/)[^\s/()<>\[\]"'` + "`" + String.raw`]+/)?[a-z2-7]{10}`;
+/** A whole file link (ir:<id>), its id the first group. */
+export const LINK = new RegExp(`^ir:(${LINK_REF})$`);
+
 /** The file links the words put in place as pictures (![…](ir:id)), by id, in order; code left out. */
+const PLACED = new RegExp(String.raw`!\[[^\]\n]*\]\(<?ir:(${LINK_REF})>?\)`, "g");
 export function placed(words: string): string[] {
   const out: string[] = [];
   for (const [i, part] of words.split(/(```[\s\S]*?(?:```|$)|`[^`\n]*`)/).entries()) {
     if (i % 2) continue;
-    for (const m of part.matchAll(/!\[[^\]\n]*\]\(<?ir:([a-z2-7]{10})>?\)/g)) out.push(m[1]!);
+    for (const m of part.matchAll(PLACED)) out.push(m[1]!);
   }
   return out;
 }

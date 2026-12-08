@@ -1,14 +1,13 @@
-// Folder groups shared over a Link (docs/link.md "共享"; src/offers.tsx, manage.tsx LinkDetail,
-// shared.tsx): the picker in a Link's 共享, none at first, changed at once and put back if
-// refused; the same picker on another Iridium's pairing card, sent with the answer; what the other
-// Iridium shares here, a block a group, a channel opened read only.
+// Folder groups shared over a Link (docs/link.md "共享"; src/offers.tsx, manage.tsx LinkDetail):
+// the picker in a Link's 共享, none at first, changed at once and put back if refused; the same
+// picker on another Iridium's pairing card, sent with the answer.
 import { Tooltip } from "@base-ui/react/tooltip";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { act, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { api, queryClient } from "../src/api/client";
-import type { App, Me, Need, ServerLink, Session, Shared } from "../src/api/types.gen";
+import type { App, Me, Need, ServerLink, Session } from "../src/api/types.gen";
 import { ConfirmCard } from "../src/confirms";
 import { t } from "../src/i18n";
 import { LinkDetail } from "../src/manage";
@@ -123,31 +122,5 @@ describe("another Iridium's pairing card", () => {
     await pick(el, ["proj"]);
     await click(keyOf(el, t("confirm.allow")));
     expect(answer).toHaveBeenLastCalledWith("n1", true, { offered: [], groups: [1] });
-  });
-});
-
-describe("what the other Iridium shares here", () => {
-  const SHARED: Shared[] = [{ app: "ir_bee", name: "Bee", online: true, groups: [{ id: 7, name: "theirs" }], sessions: [{ id: "far1", title: "Their talk", agent: "claude", cwd: "", status: "idle", hosted: false, live: false, updatedAt: 1, channel: true, workspace: 7 } as Session] }];
-
-  test("a block a group, its channels; one pressed opens its messages, read only", async () => {
-    queryClient.setQueryData(["shared"], SHARED);
-    const page = vi.spyOn(api, "sharedPage").mockResolvedValue({ messages: [{ seq: 1, who: "Ann", text: "hello there", at: 1 }, { seq: 2, who: "helper", agent: "claude", text: "**done**", at: 2 }], more: false });
-    const el = await draw(<LinkDetail l={LINK} peer={BEE} theirs={[]} />);
-    expect(el.textContent).toContain("theirs");
-    const row = [...el.querySelectorAll("span")].find((b) => b.textContent === "Their talk");
-    await click(row);
-    await act(async () => new Promise((r) => setTimeout(r, 0)));
-    expect(page).toHaveBeenCalledWith("ir_bee", "far1");
-    expect(document.body.textContent).toContain(t("shared.readOnly"));
-    expect(document.body.textContent).toContain("hello there");
-    expect(document.body.textContent).toContain("helper");
-    // Nothing to send in it.
-    expect(document.body.querySelector("[role='dialog'] textarea")).toBeNull();
-  });
-
-  test("nothing shared: nothing drawn", async () => {
-    queryClient.setQueryData(["shared"], []);
-    const el = await draw(<LinkDetail l={LINK} peer={BEE} theirs={[]} />);
-    expect(el.textContent).not.toContain("theirs");
   });
 });

@@ -57,38 +57,3 @@ type NewServerLink struct {
 type ServerLinkPatch struct {
 	Groups *[]int64 `json:"groups,omitempty"`
 }
-
-// SharedGroup is a folder group another Iridium shares here: its ID there, its name.
-type SharedGroup struct {
-	ID   int64  `json:"id"`
-	Name string `json:"name"`
-}
-
-// Shared is what an Iridium shares with another over a Link (docs/link.md "共享"): the folder
-// groups shared, and the channels in them (rows of its list, as much as a reader needs: never a
-// folder of its own). App, Name, Online: which Iridium (GET internal/shared): as an app here.
-type Shared struct {
-	App      string        `json:"app,omitempty"`
-	Name     string        `json:"name,omitempty"`
-	Online   bool          `json:"online,omitempty"`
-	Groups   []SharedGroup `json:"groups"`
-	Sessions []Session     `json:"sessions"`
-}
-
-// SharedPage is a page of a channel another Iridium shares, read only (GET
-// internal/shared/{app}/{id}): its messages in order, oldest first; More, older ones there
-// (asked for by before: the Seq of the oldest here).
-type SharedPage struct {
-	Messages []SharedMessage `json:"messages"`
-	More     bool            `json:"more"`
-}
-
-// SharedMessage is one message of a shared channel: who said it (Agent the kind of agent, if one
-// did; none, a person), its words, when (ms).
-type SharedMessage struct {
-	Seq   int64  `json:"seq"`
-	Who   string `json:"who"`
-	Agent Agent  `json:"agent,omitempty"`
-	Text  string `json:"text"`
-	At    int64  `json:"at"`
-}

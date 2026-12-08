@@ -9,6 +9,7 @@ import (
 
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/gate"
+	"github.com/kumoSleeping/iridium/internal/satori"
 )
 
 // Logins of apps (draft 二「接入」, decision 12): an app names the login it speaks as by
@@ -63,11 +64,6 @@ func (s *Server) withLogin(next http.Handler) http.Handler {
 			refuse(w, http.StatusUnprocessableEntity, "bad_login", "a login's ID: 1 to 64 characters, no / and no control characters")
 			return
 		}
-		if info, _ := s.gate().Endpoint(id.App); info.Type == linkAppType && !api.Agent(login).Known() {
-			// Another Iridium offers its kinds of agent, each by its kind (docs/link.md).
-			refuse(w, http.StatusUnprocessableEntity, "bad_login", "another Iridium's login is a kind of agent: claude, codex, pi, dsh, agy")
-			return
-		}
 		now := time.Now()
 		l, there, err := s.st.Login(id.App, login)
 		if err != nil {
@@ -77,6 +73,28 @@ func (s *Server) withLogin(next http.Handler) http.Handler {
 		if there && !l.ApprovedAt.IsZero() {
 			if now.Sub(l.LastActive) > time.Minute {
 				_ = s.st.TouchLogin(id.App, login, now)
+			}
+			id.Login = login
+			next.ServeHTTP(w, r.WithContext(gate.NewContext(r.Context(), id)))
+			return
+		}
+		// One approved at once (gate.ApprovesLogin: another Iridium's, docs/link.md "重新设计"):
+		// kept so, and through as it.
+		if s.gate().ApprovesLogin(id.App) {
+			if _, err := s.st.AddApprovedLogin(id.App, login, login, now); err != nil {
+				s.error(w, err)
+				return
+			}
+			if _, err := s.st.ApproveLogin(id.App, login, now); err != nil {
+				s.error(w, err)
+				return
+			}
+			if !there {
+				s.logf("server: %s speaks as a new login %s, approved", id.App, login)
+				if s.sat != nil {
+					s.sat.LoginEvent(id.App, "login-added", satori.LoginInfo{ID: login, Name: login})
+				}
+				s.terminalsChanged()
 			}
 			id.Login = login
 			next.ServeHTTP(w, r.WithContext(gate.NewContext(r.Context(), id)))

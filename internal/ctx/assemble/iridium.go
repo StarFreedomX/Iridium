@@ -175,3 +175,23 @@ func hanziStart(c rune) string {
 // AutoDenied is the event told an agent (session id) whose step its auto mode denied: a person may
 // confirm it (POST internal/sessions/<id>/confirm), rather than the agent stopping to explain.
 func AutoDenied(id string) string { return prompts.Must("event-denied", id) }
+
+// Compacted is the event told an agent at its first input after its context was compacted: its
+// output in a turn is posted to its work channel (channel, its name), message.create is for the
+// others (agents posted their replies there twice).
+func Compacted(channel string) string {
+	return prompts.Must("event-compacted", map[string]string{"Channel": channel})
+}
+
+// WorkMoved is the event told an agent whose turn's work channel (now, its name) is another than
+// its last turn's (old, its name; oldID, its id): how to post there.
+func WorkMoved(now, old, oldID string) string {
+	return prompts.Must("event-work-moved", map[string]string{"New": now, "Old": old, "OldID": oldID})
+}
+
+// JoinedFrom is the line before the words of channel from (its name; id, its id) that a call
+// from there steered into the agent's running turn, whose work channel is work (its name): its
+// output still goes to work; how to answer from.
+func JoinedFrom(from, id, work string) string {
+	return prompts.Must("event-joined-from", map[string]string{"From": from, "ID": id, "Work": work})
+}

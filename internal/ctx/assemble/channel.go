@@ -265,3 +265,10 @@ func At(name string) string { return `<at name="` + prompts.Attr(name) + `"/>` }
 
 // Hash names a text: what a ledger keeps of it.
 func Hash(s string) string { return prompts.Hash(s) }
+
+// PostedInWork is what an agent's ir is answered with once it posted in its own work channel in
+// its turn (the message is sent all the same): in (what it had not seen there; none, empty), and
+// a line that its output is posted there by itself.
+func PostedInWork(in Injection) Injection {
+	return in.Then(Of(words(KindToolResult, "work-channel", prompts.Must("posted-in-work", nil))))
+}

@@ -226,7 +226,7 @@ export function Copyable({ copy, children, className, quote, edit, act, who }: {
       {/* 引用's mark, uncovered at the right as the message is swiped left. */}
       {mark &&
         createPortal(
-          <span ref={markEl} aria-hidden style={{ left: mark.x - 14, top: mark.y - 14, opacity: 0 }} className="pointer-events-none fixed z-30 grid size-7 place-items-center rounded-full bg-fill text-ink-2">
+          <span ref={markEl} aria-hidden style={{ left: mark.x - 14, top: mark.y - 14, opacity: 0 }} className="pointer-events-none fixed z-30 grid size-7 place-items-center rounded-full g-disc text-ink-2">
             <Reply size={15} />
           </span>,
           document.body,

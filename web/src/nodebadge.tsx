@@ -1,0 +1,88 @@
+// What is not on this Iridium carries its node's face at its own face's lower right (kumo,
+// 2026-12-08, docs/node.md "目标"): an agent or a person of another Iridium linked here, a session
+// that Iridium runs, its channels and groups. No "Link" in words: pointed at, the node's name; a
+// card, a line 节点：<name>. The node's face, none given Iridium's mark (PeerFace); not connected,
+// greyed. One badge (NodeBadge), one lookup (useNode, of node.ts nodeOf).
+import type { ReactNode } from "react";
+import { useApps } from "./data";
+import { t } from "./i18n";
+import { badgeSize, nodeIn, nodeOf, type NodeInfo, type Placed } from "./node";
+import { useListRow, useSession } from "./store";
+import { cn, PeerFace, Tip } from "./ui";
+
+/** The session an agent's member ID ("agent:<session>") names, of an ID or a row's member. */
+const agentOf = (x: Placed) => {
+  const m = typeof x === "string" ? x : x?.member;
+  return m?.startsWith("agent:") ? m.slice(6) : undefined;
+};
+
+/** The node x is on (node.ts nodeOf), an agent's by its session's row; undefined: this Iridium. */
+export function useNode(x: Placed): NodeInfo | undefined {
+  const apps = useApps().data?.apps;
+  const agent = agentOf(x);
+  const st = useSession(agent ?? null);
+  const row = useListRow(agent);
+  const id = nodeOf(x, apps) || st?.node || row?.node;
+  return id ? nodeIn(id, apps) : undefined;
+}
+
+/** The node's face on a face's lower right, ringed in the colour under it; pointed at, its name.
+ *  size: the badge's own (node.ts badgeSize of the face's). Its parent is positioned. */
+export function NodeBadge({ node, size }: { node: NodeInfo; size: number }) {
+  const out = -Math.round(size / 4);
+  return (
+    <Tip label={node.name}>
+      <span
+        role="img"
+        aria-label={node.name}
+        data-node={node.id}
+        className={cn("absolute grid", node.face ? "rounded-full" : "rounded-[30%]", !node.online && "opacity-50 grayscale")}
+        style={{ right: out, bottom: out, boxShadow: "0 0 0 1.5px var(--row-bg, var(--paper))" }}
+      >
+        <PeerFace src={node.face} size={size} />
+      </span>
+    </Tip>
+  );
+}
+
+/** face, size across, with the badge of the node of is on; as it is for this Iridium's. */
+export function WithNode({ of, size, className, children }: { of: Placed; size: number; className?: string; children: ReactNode }) {
+  const node = useNode(of);
+  if (!node) return <>{children}</>;
+  return (
+    <span className={cn("relative inline-grid shrink-0", className)}>
+      {children}
+      <NodeBadge node={node} size={badgeSize(size)} />
+    </span>
+  );
+}
+
+/** The badge alone, of the node of is on, for a face's own positioned box (size: the face's);
+ *  nothing for this Iridium's. */
+export function NodeOn({ of, size }: { of: Placed; size: number }) {
+  const node = useNode(of);
+  return node ? <NodeBadge node={node} size={badgeSize(size)} /> : null;
+}
+
+/** A card's line saying the node: 节点：otae. Nothing for this Iridium's. */
+export function NodeLine({ node }: { node?: NodeInfo }) {
+  if (!node) return null;
+  return <span className="mt-1 truncate text-xs leading-5 text-ink-3">{t("node.field", { name: node.name })}</span>;
+}
+
+/** A group's mark (its folder) with its node's badge, of a group of another Iridium's. */
+export function NodeGroupMark({ node, children }: { node?: NodeInfo; children: ReactNode }) {
+  if (!node) return <>{children}</>;
+  return (
+    <span className="relative grid">
+      {children}
+      <NodeBadge node={node} size={9} />
+    </span>
+  );
+}
+
+/** After a group's name: 已断开 while its node is not connected. */
+export function NodeGroupState({ node }: { node?: NodeInfo }) {
+  if (!node || node.online) return null;
+  return <span className="ml-2 shrink-0 text-xs font-normal text-ink-3">{t("status.offline")}</span>;
+}

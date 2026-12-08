@@ -97,8 +97,16 @@ func (r *Relay) Post(ctx context.Context, p Post) (api.SendReply, error) {
 			r.seen(ch, sender, upTo)
 			return api.SendReply{}, &BehindError{in.String()}
 		}
+		var in assemble.Injection
 		if len(cw.Msgs) > 0 {
-			in := assemble.Of(r.compose.Channel(cw))
+			in = assemble.Of(r.compose.Channel(cw))
+		}
+		// Into its own work channel in its turn, where its output is posted by itself: said, and
+		// told so (agents posted their replies there twice).
+		if r.workNow(sender) == ch {
+			in = assemble.PostedInWork(in)
+		}
+		if !in.Empty() {
 			unseen = in.String()
 			r.irGiven(sender, ch, in)
 		}

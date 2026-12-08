@@ -94,7 +94,7 @@ export function FacePick({ label, preview, set, disabled, upload, big }: { label
   );
 }
 
-const INPUT = "no-ring w-full min-w-0 rounded-md bg-fill px-2.5 text-base placeholder:text-ink-3";
+const INPUT = "no-ring w-full min-w-0 rounded-md g-field px-2.5 text-base placeholder:text-ink-3";
 
 /** A line of the card, typed: saved as it is left (Enter leaves it), Esc puts back what it was.
  *  bad: why what is typed cannot be saved ("": it can; blank: it cannot, and nothing is said);

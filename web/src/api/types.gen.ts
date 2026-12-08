@@ -586,6 +586,11 @@ export interface FullText {
   text: string;
 }
 /**
+ * NoneOfRole, as a start's Model, Effort, Preset or Attach (NewSession, NewMember): none of its
+ * role's, the agent's own (no key).
+ */
+export const NoneOfRole = "-";
+/**
  * NewSession starts a hosted session. Cwd must exist; none (and no session of the caller's at
  * that computer to go from): the computer's scratch folder, ~/Iridium, made if not there (kumo,
  * 2026-12-03). Text, if any, is its first message.
@@ -630,9 +635,10 @@ export interface NewSession {
    */
   members?: ChannelSetup;
   /**
-   * Role: start it as this role (its id or name): the role's agent, model, preset and card,
-   * where the fields above say nothing; its effort and mode are these fields' or the agent's
-   * own. Nick, Persona, Avatar: its card (ProfilePatch), over the role's.
+   * Role: start it as this role (its id or name): the role's agent, model, effort (while its
+   * model is kept), preset, key (Attach) and card, where the fields above say nothing; one of
+   * those given as NoneOfRole ("-"): none of the role's, the agent's own. Its mode: Mode or the
+   * agent's own. Nick, Persona, Avatar: its card (ProfilePatch), over the role's.
    */
   role?: string;
   nick?: string;
@@ -672,7 +678,8 @@ export interface SendReply {
   /**
    * Said: said in a channel of several agents (docs/channels.md), given to those it wakes: no
    * input of the channel's own session to wait for. Unseen: for an agent that said it with ir,
-   * what was said there since it last read the channel, as text.
+   * what was said there since it last read the channel, as text, and a line where the channel
+   * is its turn's work channel (its output is posted there by itself).
    */
   said?: boolean;
   unseen?: string;
@@ -1872,9 +1879,8 @@ export interface NewMember {
   app?: string;
   login?: string;
   /**
-   * Role: start it as this role (its id or name): the role's agent, model, preset and card,
-   * where the fields above say nothing; its effort and mode are these fields' or the agent's
-   * own. Persona, Avatar: its card (ProfilePatch).
+   * Role: start it as this role (its id or name), as NewSession.Role. Persona, Avatar: its card
+   * (ProfilePatch).
    */
   role?: string;
   persona?: string;
@@ -2289,6 +2295,12 @@ export interface Workspace {
    * (kumo, 2026-12-03).
    */
   scratch?: boolean;
+  /**
+   * Node, Offline: a group another Iridium shares (Satori's guild "<node>/<id>", docs/link.md
+   * "重新设计"): that node's app ID here; as last known, that node not connected now.
+   */
+  node?: string;
+  offline?: boolean;
 }
 /**
  * ScratchDir is the scratch folder's name in a computer's home: ~/Iridium, %USERPROFILE%\Iridium.
@@ -2711,45 +2723,6 @@ export interface NewServerLink {
  */
 export interface ServerLinkPatch {
   groups?: number /* int64 */[];
-}
-/**
- * SharedGroup is a folder group another Iridium shares here: its ID there, its name.
- */
-export interface SharedGroup {
-  id: number /* int64 */;
-  name: string;
-}
-/**
- * Shared is what an Iridium shares with another over a Link (docs/link.md "共享"): the folder
- * groups shared, and the channels in them (rows of its list, as much as a reader needs: never a
- * folder of its own). App, Name, Online: which Iridium (GET internal/shared): as an app here.
- */
-export interface Shared {
-  app?: string;
-  name?: string;
-  online?: boolean;
-  groups: SharedGroup[];
-  sessions: Session[];
-}
-/**
- * SharedPage is a page of a channel another Iridium shares, read only (GET
- * internal/shared/{app}/{id}): its messages in order, oldest first; More, older ones there
- * (asked for by before: the Seq of the oldest here).
- */
-export interface SharedPage {
-  messages: SharedMessage[];
-  more: boolean;
-}
-/**
- * SharedMessage is one message of a shared channel: who said it (Agent the kind of agent, if one
- * did; none, a person), its words, when (ms).
- */
-export interface SharedMessage {
-  seq: number /* int64 */;
-  who: string;
-  agent?: Agent;
-  text: string;
-  at: number /* int64 */;
 }
 
 //////////

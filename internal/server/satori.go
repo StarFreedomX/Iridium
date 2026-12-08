@@ -84,6 +84,10 @@ func (s *Server) withSatori(next http.Handler) http.Handler {
 			if s.toCaller(w, r) {
 				return
 			}
+			// Another Iridium's login: the methods it may call, whom it calls for (linkremote.go).
+			if !s.linkEntry(w, r, strings.TrimPrefix(r.URL.Path, "/v1/")) {
+				return
+			}
 			s.sat.ServeHTTP(w, r)
 			return
 		}
@@ -313,6 +317,10 @@ func (b satoriBackend) Peer(app string) bool {
 
 // Sees: the caller sees the session (seenBy).
 func (b satoriBackend) Sees(c satori.Caller, id string) bool {
+	// Another Iridium's channel (linkremote.go): one who reads what it shares.
+	if _, _, ok := b.s.remoteID(id); ok {
+		return b.s.manager(callerAs(c))
+	}
 	// Where it is alone, not its whole state: asked for every event of every connection.
 	at, ok := b.s.ss.Where(id)
 	return ok && b.s.seenBy(callerAs(c), at)
@@ -366,6 +374,14 @@ func (b satoriBackend) Post(ctx context.Context, c satori.Caller, id, text strin
 			return satori.SendResult{}, fmt.Errorf("%s: %w", p, err)
 		}
 		refs = append(refs, f.Ref)
+	}
+	// Another Iridium's person or agent, in a channel shared with it (linkremote.go): words alone,
+	// no one brought in with them.
+	if l, ok := s.linkOf(cl); ok {
+		if o.Members != nil {
+			return satori.SendResult{}, fmt.Errorf("%w: _data.members is not for another Iridium", session.ErrBadRequest)
+		}
+		return s.linkPost(ctx, cl, l, id, text, refs, o)
 	}
 	if o.Members != nil {
 		if err := s.bringIn(ctx, cl, id, *o.Members, o.ID); err != nil {
@@ -488,6 +504,10 @@ func (b satoriBackend) Fault(err error) (int, string) {
 	switch {
 	case errors.As(err, new(*relay.BehindError)):
 		return http.StatusConflict, "behind" // an agent's ir, before it read the channel
+	case errors.Is(err, errNoNode):
+		return http.StatusUnprocessableEntity, "no_such_node"
+	case errors.Is(err, errOffline):
+		return http.StatusConflict, "offline" // another Iridium's channel, that one not reached
 	case errors.Is(err, relay.ErrNoMention):
 		return http.StatusUnprocessableEntity, "no_such_member" // an agent's <at> of no one
 	case errors.Is(err, session.ErrNotFound):
@@ -558,7 +578,11 @@ func (b satoriBackend) MarkFolder(c satori.Caller, path string, p api.FolderPatc
 // Member: c, an app's login, is one of channel id's people (its own name or its app's; everyone
 // does not count): its message events are of those channels alone (satori.MemberSeer).
 func (b satoriBackend) Member(c satori.Caller, id string) bool {
-	return b.s.named(callerAs(c), id)
+	cl := callerAs(c)
+	if _, ok := b.s.linkOf(cl); ok {
+		return b.s.entersHere(cl, id) // another Iridium: what its link shares
+	}
+	return b.s.named(cl, id)
 }
 
 // Named are the names words may call in session id (satori.Namer): its agents by their names

@@ -44,6 +44,7 @@ func (s *Server) appRoutes(mux *http.ServeMux) {
 	// The list is public (draft 二「消息」); what manages them only to one that manages (apps).
 	mux.HandleFunc("GET /v1/internal/apps", s.apps)
 	mux.HandleFunc("GET /v1/internal/nodes", s.nodes)
+	mux.HandleFunc("GET /v1/internal/nodes/{node}/avatar", s.nodeAvatarGet) // linknode.go
 	s.passkeyRoutes(mux)
 	mux.HandleFunc("DELETE /v1/internal/apps/{id}", s.approverOr(s.owns("id"), s.revoke))
 	mux.HandleFunc("DELETE /v1/internal/apps/{id}/logins/{login}", s.approver(s.removeLogin))
@@ -55,6 +56,9 @@ func (s *Server) appRoutes(mux *http.ServeMux) {
 	// An app's own login's face, given by the app itself with its TOKEN (another Iridium's, for
 	// the roles it offers here: internal/link showFaces).
 	mux.HandleFunc("PUT /v1/internal/me/logins/{login}/avatar", s.ownLoginAvatarPut)
+	// An app's own login's name and face, by its TOKEN (another Iridium's agents and people as
+	// they first speak here: linkremote.go).
+	mux.HandleFunc("PUT /v1/internal/me/logins/{login}/profile", s.ownLoginProfilePut)
 	// A login of ir_web in 访客模式 or not, a guest's channels: one not a guest sets them (guest.go).
 	mux.HandleFunc("PUT /v1/internal/apps/ir_web/logins/{login}/guest", s.approver(s.putGuest))
 	// Not s.manage: 签发 for itself is every login's in person (issueFor); a new login is who
@@ -432,7 +436,8 @@ func (s *Server) removeRef(ref string) error {
 	return s.gate().Revoke(info.ID)
 }
 
-// removeLogin removes login {login} of app {id}: for another app's, it asks again as it next speaks.
+// removeLogin removes login {login} of app {id}: for another app's, it asks again as it next speaks;
+// a linked Iridium's, never (dropLogin).
 func (s *Server) removeLogin(w http.ResponseWriter, r *http.Request) {
 	app, login := r.PathValue("id"), r.PathValue("login")
 	if app == gate.WebApp {
@@ -446,6 +451,12 @@ func (s *Server) dropLogin(w http.ResponseWriter, appRef, login string) {
 	info, ok := s.gate().Find(appRef)
 	if !ok || info.Kind != gate.KindChannel || info.Host() {
 		refuse(w, http.StatusUnprocessableEntity, "no_such_app", "no such app: "+appRef)
+		return
+	}
+	// Another Iridium's logins are approved with its link, all of them (kumo, 2026-12-08): the link
+	// is removed, not one of them; one not wanted in a channel is taken out of that channel.
+	if isNode(info) {
+		refuse(w, http.StatusUnprocessableEntity, "node_login", "a linked Iridium's logins go with its link: remove the link")
 		return
 	}
 	gone, err := s.st.DeleteLogin(info.ID, login)

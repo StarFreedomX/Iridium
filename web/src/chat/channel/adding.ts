@@ -3,9 +3,18 @@
 let asked: string | null = null;
 const heard = new Set<() => void>();
 
-/** The + of channel id is to open once its bar is drawn. */
-export function askAdd(id: string): void {
+/** Where a channel's agents are to be added: at node (another Iridium linked here), in its
+ *  folder cwd (filebrowser.tsx 在此新建 at a node; docs/node.md "目标"). */
+export type AddAt = { node: string; cwd: string };
+const addAt = new Map<string, AddAt>();
+/** Where channel id's agents are to be added; none: as any. */
+export const addingAt = (id: string) => addAt.get(id);
+
+/** The + of channel id is to open once its bar is drawn (at: on that node's tab, adding there in
+ *  that folder). */
+export function askAdd(id: string, at?: AddAt): void {
   made.add(id);
+  if (at) addAt.set(id, at);
   asked = id;
   heard.forEach((f) => f());
 }

@@ -24,6 +24,8 @@ import { useList, useSession } from "../../store";
 import { errText, toast } from "../../toast";
 import { AGENTS, agentName, Avatar, cn, Logo, MenuPortal, useLongPress, MENU_ITEM } from "../../ui";
 import { joining } from "./joining";
+import { addingAt } from "./adding";
+import { placeArg } from "../../places";
 import { isSeat } from "./setup";
 import { useMembers } from "./gate";
 import { memberError } from "./key";
@@ -103,8 +105,11 @@ export function useAdd(id: string, wake?: Wake, done?: () => void) {
     put(who ?? agentName(agent), as ? `role:${as.role}` : m ? `${m.id}/${agent}` : agent, { ...(as ?? { agent, ...(model ? { model } : {}), ...(effort ? { effort } : {}), ...(preset ? { preset } : {}) }), ...(attach ? { attach } : {}), ...(m ? { machine: "host" } : {}) }, () => !as && notePicked(qc, agent, model, effort));
   /** An agent another Iridium runs (docs/link.md "无转发"): login, what app shares here, as a
    *  member called nick, with the model and effort picked of that Iridium's (Kind). */
-  const addFar = (app: string, login: string, nick: string, model = "", effort = "", preset = "", attach = "") =>
-    put(nick, `far:${app}/${login}`, { node: app, agent: login as Agent, nick, ...(model ? { model } : {}), ...(effort ? { effort } : {}), ...(preset ? { preset } : {}), ...(attach ? { attach } : {}) }, () => void qc.invalidateQueries({ queryKey: ["apps"] }));
+  // A channel made at a node's folder (addingAt): its agents from there go in that folder.
+  const addFar = (app: string, login: string, nick: string, model = "", effort = "", preset = "", attach = "") => {
+    const at = addingAt(id);
+    return put(nick, `far:${app}/${login}`, { node: app, agent: login as Agent, nick, ...(at?.node === app ? { cwd: placeArg(app, at.cwd) } : {}), ...(model ? { model } : {}), ...(effort ? { effort } : {}), ...(preset ? { preset } : {}), ...(attach ? { attach } : {}) }, () => void qc.invalidateQueries({ queryKey: ["apps"] }));
+  };
   return { busy, add, addFar };
 }
 
@@ -123,7 +128,8 @@ export function AddAgents({ id, wake, setWake, done, tabs = [] }: { id: string; 
   const own = (useSession(id) ?? row)?.computer ?? "";
   const machines = useMachines(true);
   const qc = useQueryClient();
-  const [picked, setPicked] = useState("");
+  // A channel made at a node's folder opens on that node's tab (addingAt).
+  const [picked, setPicked] = useState(() => addingAt(id)?.node ?? "");
   // The tab picked; one gone since (its link taken away), Iridium's own.
   const tab = tabs.find((x) => x.id === picked);
   const m = machines.find((x) => x.id === (tab ? "" : picked));

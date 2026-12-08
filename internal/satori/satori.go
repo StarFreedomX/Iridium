@@ -6,6 +6,7 @@
 package satori
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -79,6 +80,9 @@ type SendOpts struct {
 	// its agents each joining as POST …/members has them, each told as guild-member-added; then
 	// the words, calling them.
 	Members *api.ChannelSetup `json:"members,omitempty"`
+	// Seen: another Iridium's agent's words (docs/link.md "重新设计"): the newest message of the
+	// channel it has read there, which it is held to (docs/channels.md "发送检查").
+	Seen int64 `json:"seen,omitempty"`
 }
 
 // Resolver is a Backend that takes a session's id as a caller may write it: whole or the start
@@ -350,6 +354,11 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		ls := s.logins(c.App, nil)
 		if c.Only {
 			ls = slices.DeleteFunc(ls, func(l Login) bool { return l.User == nil || l.User.ID != c.Login })
+			// One no app here lists: an agent's ir in a turn of a linked Iridium's person (that
+			// Iridium's app, the person's login there), who speaks as it all the same (speaker).
+			if len(ls) == 0 && c.Login != "" {
+				ls = []Login{loginOf(c.App, LoginInfo{ID: c.Login, Name: cmp.Or(c.LoginName, c.Login)}, 1, true)}
+			}
 		}
 		reply(w, http.StatusOK, Meta{Logins: ls, ProxyURLs: []string{}})
 		return
@@ -383,6 +392,15 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 1<<20))
 	if err != nil {
 		s.fail(w, bad("the body: "+err.Error()))
+		return
+	}
+	// Another Iridium's channel or group: asked there.
+	if raw, done, err := s.forward(r.Context(), c, path, body); done {
+		if err != nil {
+			s.fail(w, err)
+			return
+		}
+		reply(w, http.StatusOK, raw)
 		return
 	}
 	out, err := m(s, r.Context(), c, body)

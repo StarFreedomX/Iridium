@@ -28,7 +28,7 @@ import { listKept } from "./chat/channel/adding";
 import { Paged } from "./chat/channel/pages";
 import { LinkDot } from "./link";
 import { errText, toast } from "./toast";
-import { manages, useMachines, useMe, useSaidLine, useManages, useUpdate } from "./data";
+import { manages, useApps, useMachines, useMe, useSaidLine, useManages, useUpdate } from "./data";
 import { jeb } from "./fun";
 import { agentName, ago, cn, fine, IconKey, IrMark, keep, kept, Lamp, lampOf, Logo, own, sessionStatusText, statusText, tilde, Tip, titleOf, useEver, untitled, useLongPress, useMenuAt, useMinute, usePointAnchor, MenuPortal, MENU_ITEM } from "./ui";
 import { AppName } from "./appkey";
@@ -45,6 +45,8 @@ import { channelLamp, isMulti, worksFor } from "./chat/channel/lib";
 import { useVoiceItem, VoiceDock, VoiceMark } from "./voice/dock";
 import { ANY, dropMark, dropTarget, endDrag, listDrop, pinFolder, placeFolder, placeGroup as placeGroupKey, placeSession, startDrag, touchDrag, useDragged, useOver, type Dragged, type Edge, type Over } from "./reorder";
 import { usePx } from "./chat/size";
+import { isFar, nodeIn, nodeOf, type NodeInfo } from "./node";
+import { NodeGroupMark, NodeGroupState, NodeOn, useNode } from "./nodebadge";
 
 const STEP = 18;
 /** The deepest a folder is drawn in: those deeper are drawn as deep, the sidebar being narrow. */
@@ -160,7 +162,12 @@ export function Sidebar(p: Props) {
   // (app.tsx, tree.ts guestTree); nothing dragged into a new place (docs/api.md "身份"). Its
   // "+" makes a channel in a group given to it, of this computer (makes).
   const full = useManages();
-  const makes = (w: WsNode) => full || (w.id > 0 && !w.machine);
+  // Nothing made in a node's group (docs/node.md "目标"): its channels are made there.
+  const makes = (w: WsNode) => !w.node && (full || (w.id > 0 && !w.machine));
+  // Another Iridium's groups (noderows.ts, tree.ts withNodes): their node, its badge on the
+  // group's mark; not connected, the group greyed, 已断开 after its name. Nothing made, moved,
+  // archived or pinned there: no "+", no lane to be dragged in, no such items in the menus.
+  const apps = useApps().data?.apps;
   saidNow = useSaidLine();
   const list = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(() => clampWidth(Number(kept(WIDTH_KEY)) || WIDTH.start));
@@ -265,7 +272,7 @@ export function Sidebar(p: Props) {
   folderLanes.current = new Map(p.tree.workspaces.flatMap((w) => [[w.key, tops(w)] as const, ...allFolders(tops(w)).map((f) => [f.key, f.children] as const)]));
   // The groups' rows, all machines', as listed (未归类 not among them).
   const groupKeys = useRef<string[]>([]);
-  groupKeys.current = p.tree.workspaces.flatMap((w) => (w.id !== 0 ? [w.key] : []));
+  groupKeys.current = p.tree.workspaces.flatMap((w) => (w.id !== 0 && !w.node ? [w.key] : []));
   const place = useCallback((id: string, target: Session, edge: Edge, lane: string) => {
     const sibs = lanes.current.get(lane) ?? [];
     const s = sibs.find((x) => x.id === id);
@@ -427,8 +434,28 @@ export function Sidebar(p: Props) {
   // A group's row and what is in it: every group at the top (kumo, 2026-12-01: none in another).
   const groupBody = (w: WsNode) => {
     const open = p.expanded(w.key);
-    // A guest's rows stay where they are (no lane to be dragged in).
-    const laneOf = (key: string) => (full ? key : undefined);
+    // Its node as the apps have it; the group read as last known (offline) greyed all the same.
+    const known = w.node ? nodeIn(w.node, apps) : undefined;
+    const node = known && w.offline ? { ...known, online: false } : known;
+    const off = !!node && !node.online;
+    // Its "+" as it is, or one that takes no press while its node is not connected.
+    const plusOf = (target: WsNode, key: string, name: string, shown: boolean) =>
+      off ? (
+        <button type="button" disabled onClick={(e) => e.stopPropagation()} aria-label={t("nav.newHere", { ws: name })} className={cn(plusKey(shown), "disabled:opacity-40")}>
+          <Plus size={15} />
+        </button>
+      ) : (
+        p.wsPlus(
+          target,
+          <button type="button" onClick={(e) => e.stopPropagation()} aria-label={t("nav.newHere", { ws: name })} className={plusKey(shown)}>
+            <Plus size={15} />
+          </button>,
+          plusOpen === key,
+          (o) => setPlusOpen(o ? key : null),
+        )
+      );
+    // A guest's rows stay where they are (no lane to be dragged in), a node's too.
+    const laneOf = (key: string) => (full && !w.node ? key : undefined);
     // Its rows under its folder at the far left.
     const base = 0;
     // A folder of the group and its sessions; pinned ones above the sessions at the root.
@@ -456,22 +483,15 @@ export function Sidebar(p: Props) {
             lane={lane}
             place={placeFolderAt}
             pin={pinFolderOn}
-            newSub={!full || gone(f.path) ? undefined : () => setPlusOpen(f.key)}
+            newSub={!full || gone(f.path) || off ? undefined : () => setPlusOpen(f.key)}
             // As a workspace's: not its count, the "+" that opens a session in the folder
             // (the user, 2026-11-06).
-            plus={makes(w) && !gone(f.path) && p.wsPlus(
-              { ...w, key: f.key, root: f.path },
-              <button type="button" onClick={(e) => e.stopPropagation()} aria-label={t("nav.newHere", { ws: f.name })} className={plusKey(fOpen)}>
-                <Plus size={15} />
-              </button>,
-              plusOpen === f.key,
-              (o) => setPlusOpen(o ? f.key : null),
-            )}
+            plus={makes(w) && !gone(f.path) && plusOf({ ...w, key: f.key, root: f.path }, f.key, f.name, fOpen)}
           />
           {fOpen && (
             <>
               {f.children.flatMap((c) => (c.pinned ? [folderEl(c, f.key, level + 1)] : []))}
-              {folded(f.sessions, f.key, at + 1, (s) => row(s, at + 1, !!w.machine, undefined, laneOf(f.key), full && first && f.children.length > 0 ? dropMark({ kind: "s", id: first.id, lane: f.key }) : undefined))}
+              {folded(f.sessions, f.key, at + 1, (s) => row(s, at + 1, !!w.machine || !!w.node, undefined, laneOf(f.key), full && first && f.children.length > 0 ? dropMark({ kind: "s", id: first.id, lane: f.key }) : undefined))}
               {f.children.flatMap((c) => (c.pinned ? [] : [folderEl(c, f.key, level + 1)]))}
             </>
           )}
@@ -485,6 +505,7 @@ export function Sidebar(p: Props) {
           flip={`w:${w.key}`}
           machine={machines.find((m) => m.id === w.machine)}
           remote={!!w.machine}
+          node={node}
           scratch={!!w.scratch}
           id={w.id}
           name={w.name}
@@ -494,7 +515,7 @@ export function Sidebar(p: Props) {
           open={open}
           onToggle={() => (open && p.foldBack(wKeys), p.toggle(w.key))}
           foldBack={foldBackOf(wKeys)}
-          newSub={full && w.id !== 0 && !gone(w.root) ? () => setPlusOpen(w.key) : undefined}
+          newSub={full && w.id !== 0 && !w.node && !gone(w.root) && !off ? () => setPlusOpen(w.key) : undefined}
           wkey={w.key}
           place={placeGroup}
           // Not its count: the "+" that opens a session here, at the row's end (the user,
@@ -504,21 +525,14 @@ export function Sidebar(p: Props) {
             !gone(w.root) && (
               <>
                 {/* Who is in the group's voice; the way in is its menu. */}
-                <VoiceMark guild={w.id} />
-                {makes(w) && p.wsPlus(
-                  w,
-                  <button type="button" onClick={(e) => e.stopPropagation()} aria-label={t("nav.newHere", { ws: w.name })} className={plusKey(open)}>
-                    <Plus size={15} />
-                  </button>,
-                  plusOpen === w.key,
-                  (o) => setPlusOpen(o ? w.key : null),
-                )}
+                {!w.node && <VoiceMark guild={w.id} />}
+                {makes(w) && plusOf(w, w.key, w.name, open)}
               </>
             )
           }
         />
         {open && w.rows.flatMap((r) => (r.kind === "folder" && r.f.pinned ? [folderEl(r.f, w.key, base)] : []))}
-        {open && folded(roots(w), w.key, base, (s) => row(s, base, !!w.machine, undefined, laneOf(w.key), full && firstRoot ? dropMark({ kind: "s", id: firstRoot.id, lane: w.key }) : undefined))}
+        {open && folded(roots(w), w.key, base, (s) => row(s, base, !!w.machine || !!w.node, undefined, laneOf(w.key), full && !w.node && firstRoot ? dropMark({ kind: "s", id: firstRoot.id, lane: w.key }) : undefined))}
         {open && w.rows.flatMap((r) => (r.kind === "folder" && !r.f.pinned ? [folderEl(r.f, w.key, base)] : []))}
       </>
     );
@@ -940,20 +954,23 @@ function DropLine({ list }: { list: RefObject<HTMLDivElement | null> }) {
  *  folder's (the user, 2026-11-08: a group is a folder now), rename, its path copied, open or
  *  folded. No 显示方式 and no 按子文件夹拆开 (kumo, 2026-12-01): groups are one level, the
  *  folders in one drawn in it. 未归类 itself (id 0): its sessions archived. */
-function WsRow({ flip, id, name, root, sessions, hung, machine, remote, scratch, open, onToggle, foldBack, newSub, end, wkey, place }: { flip: string; id: number; name: string; root: string; sessions: Session[]; hung: Session[]; machine?: Machine; remote?: boolean; scratch?: boolean; open: boolean; onToggle: () => void; foldBack?: () => void; newSub?: () => void; end: ReactNode; wkey: string; place: (key: string, target: string, edge: Edge) => void }) {
+function WsRow({ flip, id, name, root, sessions, hung, machine, remote, node, scratch, open, onToggle, foldBack, newSub, end, wkey, place }: { flip: string; id: number; name: string; root: string; sessions: Session[]; hung: Session[]; machine?: Machine; remote?: boolean; node?: NodeInfo; scratch?: boolean; open: boolean; onToggle: () => void; foldBack?: () => void; newSub?: () => void; end: ReactNode; wkey: string; place: (key: string, target: string, edge: Edge) => void }) {
   // Dragged among all the groups' rows.
   const lane = "";
   const machines = useMachines();
   const me = useMe().data;
   // A guest: no change to the group or its sessions (docs/api.md "身份").
   const full = manages(me);
-  const real = id !== 0 && full;
+  // A node's group (docs/node.md "目标"): its own there, nothing changed here.
+  const real = id !== 0 && full && !node;
   const [at, setAt] = useMenuAt();
   const [renaming, setRenaming] = useState(false);
   // Held and moved: dragged among all groups' rows, as with a mouse (reorder.ts touchDrag). A
   // scratch folder's (临时) stays last, its name the page's: neither dragged nor renamed.
   const movable = real && !renaming && !scratch;
-  const lp = useLongPress((p) => setAt({ x: p.x, y: p.y }), { onHeldMove: movable ? (row, from, pid) => (setAt(null), touchDrag({ kind: "ws", id: wkey, lane }, row, from, pid)) : undefined });
+  // Its menu opened only with something in it (a node's group may have nothing).
+  const menu = useRef(false);
+  const lp = useLongPress((p) => menu.current && setAt({ x: p.x, y: p.y }), { onHeldMove: movable ? (row, from, pid) => (setAt(null), touchDrag({ kind: "ws", id: wkey, lane }, row, from, pid)) : undefined });
   const anchor = usePointAnchor(at);
   const failed = (e: unknown) => toast(t("err.action"), { error: true, description: errText(e) });
   // The group's voice, its way in (kumo, 2026-11-16).
@@ -961,12 +978,12 @@ function WsRow({ flip, id, name, root, sessions, hung, machine, remote, scratch,
   // Its colour tag, as a folder's (its folder's mark): here only, a colour going on a folder of
   // this machine (kumo, 2026-11-26).
   const color = useFolderColors()[root];
-  const tags: Tags | undefined = id > 0 && full && !remote ? { value: color, set: (c) => void api.markFolder(root, { color: c as Color }).catch(failed) } : undefined;
+  const tags: Tags | undefined = real && !remote ? { value: color, set: (c) => void api.markFolder(root, { color: c as Color }).catch(failed) } : undefined;
   const items = [
-    ...(id > 0 ? [voice] : []),
+    ...(id > 0 && !node ? [voice] : []),
     // Those hung under its sessions go with them (the server's cascade): counted, not sent. The way
     // a group at another machine is no longer listed (the user, 2026-11-10).
-    ...(full && sessions.length
+    ...(full && !node && sessions.length
       ? [{ icon: <Archive size={15} />, label: t("menu.archiveHere", { n: sessions.length + hung.length }), sure: t("menu.archiveSure"), run: () => void patchSessions(sessions.map((s) => s.id), { archived: true }).then(() => toast(t("toast.archived")), failed) }]
       : []),
     // What was opened of its folded sessions, folded again (the user, 2026-11-22).
@@ -979,6 +996,7 @@ function WsRow({ flip, id, name, root, sessions, hung, machine, remote, scratch,
         ]
       : []),
   ];
+  menu.current = items.length > 0 || !!tags;
   // Dragged among the groups' rows, by its key (tree.ts WsNode.key).
   const dim = useDragged("ws", wkey);
   const dragging = movable
@@ -1006,7 +1024,13 @@ function WsRow({ flip, id, name, root, sessions, hung, machine, remote, scratch,
         expanded={open}
         // Its folder at the far left, its name a size up.
         reveal
-        icon={<WsMark open={open} remote={!!remote} color={color} />}
+        icon={
+          <NodeGroupMark node={node}>
+            <WsMark open={open} remote={!!remote} color={color} />
+          </NodeGroupMark>
+        }
+        // Its node not connected: greyed, 已断开 after its name (NodeGroupState).
+        faded={!!node && !node.online}
         onClick={() => !renaming && onToggle()}
         label={
           renaming ? (
@@ -1014,6 +1038,7 @@ function WsRow({ flip, id, name, root, sessions, hung, machine, remote, scratch,
           ) : (
             <span className="flex min-w-0 items-center">
               <span className={cn("truncate font-medium", jeb(name))}>{name}</span>
+              <NodeGroupState node={node} />
               {/* At another machine: its Bot's face after the name, its link said at the head. */}
               {machine && (
                 <Tip label={machine.name} side="bottom">
@@ -1027,7 +1052,7 @@ function WsRow({ flip, id, name, root, sessions, hung, machine, remote, scratch,
         }
         end={end && !renaming && <span className="flex items-center" onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>{end}</span>}
         dim={dim}
-        extra={{ ...lp, onContextMenu: (e: React.MouseEvent) => !lp.onContextMenu(e) && own(e) && (e.preventDefault(), setAt({ x: e.clientX, y: e.clientY })), onClickCapture: lp.onClickCapture, ...dragging }}
+        extra={{ ...lp, onContextMenu: (e: React.MouseEvent) => !lp.onContextMenu(e) && own(e) && (e.preventDefault(), menu.current && setAt({ x: e.clientX, y: e.clientY })), onClickCapture: lp.onClickCapture, ...dragging }}
       />
       <Menu.Root open={at !== null} onOpenChange={(o) => !o && setAt(null)}>
         <MenuPortal>
@@ -1136,7 +1161,7 @@ function FavRename({ name, done }: { name: string; done: () => void }) {
         else if (e.key === "Escape") end();
       }}
       onBlur={(e) => end(e.currentTarget.value)}
-      className="no-ring h-6 w-full min-w-0 rounded-sm bg-fill px-1.5 text-md font-medium"
+      className="no-ring h-6 w-full min-w-0 rounded-sm g-field px-1.5 text-md font-medium"
     />
   );
 }
@@ -1166,7 +1191,7 @@ function WsRename({ id, name, done }: { id: number; name: string; done: () => vo
         else if (e.key === "Escape") void end();
       }}
       onBlur={(e) => void end(e.currentTarget.value)}
-      className="no-ring h-6 w-full min-w-0 rounded-sm bg-fill px-1.5 text-md font-medium"
+      className="no-ring h-6 w-full min-w-0 rounded-sm g-field px-1.5 text-md font-medium"
     />
   );
 }
@@ -1291,7 +1316,7 @@ function ServerFace({ srv, size = 14, className }: { srv: FavServer; size?: numb
   return srv.face ? (
     <img src={srv.face} alt="" width={size} height={size} className={cn("shrink-0 rounded-full object-cover", className)} />
   ) : (
-    <span className={cn("grid shrink-0 place-items-center rounded-full bg-fill-2 text-[length:calc(9px*var(--s))] leading-none font-semibold text-ink-2", className)} style={{ width: size, height: size }}>
+    <span className={cn("grid shrink-0 place-items-center rounded-full g-disc text-[length:calc(9px*var(--s))] leading-none font-semibold text-ink-2", className)} style={{ width: size, height: size }}>
       {srv.local ? "Ir" : [...srv.title][0]?.toUpperCase()}
     </span>
   );
@@ -1392,8 +1417,10 @@ export const SessionRow = memo(function SessionRow({ s, where, depth, flip, sele
   const now = useMinute();
   const title = titleOf(s);
   // A confirmation its agent asked for waits on you too, while it is not at work.
-  // A channel's agents (one or several): its lamp is theirs, lit while any of them works.
-  const ags = s.agents;
+  // A channel's agents (one or several): its lamp is theirs, lit while any of them works. A node's
+  // channel (noderows.ts): its agents are sessions there, none here; its row's face its own.
+  const far = isFar(s.id);
+  const ags = far ? undefined : s.agents;
   const multi = isMulti(s) ? ags! : undefined;
   // Those of the list alone: the row is drawn again as one of them changes, not as any row does.
   const agIds = useMemo(() => ags?.map((a) => a.session), [ags]);
@@ -1462,7 +1489,9 @@ export const SessionRow = memo(function SessionRow({ s, where, depth, flip, sele
   // long press is the menu. Nothing changes as it is dragged (the user, 2026-11-06), but the line
   // where it goes among those beside it (reorder.ts).
   const dim = useDragged("s", s.id);
-  const drag = !renaming
+  // A node's channel: its place is the node's; not dragged anywhere here.
+  const farNode = useNode(far ? s : undefined);
+  const drag = !renaming && !far
     ? {
         draggable: fine(),
         onDragStart: (e: React.DragEvent) => {
@@ -1503,10 +1532,13 @@ export const SessionRow = memo(function SessionRow({ s, where, depth, flip, sele
   // At another machine, out of its group (in 归档, in 未归类): a cloud on
   // its logo, as a folder there has, its machine's face after its name (the user, 2026-11-10); in
   // its group, the group's row says both. Not connected now, a grey ring for its lamp.
-  const machine = useMachine(s.computer);
-  const remote = !!s.computer && !s.subagent && !machineShown;
-  // Gone a moment (a proxy's cut, a Mac waking) is not shown as gone (machines.tsx useLate).
-  const away = useLate(!!s.offline) && !busy;
+  // A node's channel: its computer is one there, none here.
+  const machine = useMachine(far ? undefined : s.computer);
+  const remote = !far && !!s.computer && !s.subagent && !machineShown;
+  // Gone a moment (a proxy's cut, a Mac waking) is not shown as gone (machines.tsx useLate). A
+  // node's channel with its node not connected: the row greyed instead (as its group's).
+  const farOff = far && (!!s.offline || (!!farNode && !farNode.online));
+  const away = useLate(!!s.offline && !far) && !busy;
   const end = slot || mark || lamp || away ? (
     <span className="flex items-center gap-1.5">
       {mark}
@@ -1522,13 +1554,16 @@ export const SessionRow = memo(function SessionRow({ s, where, depth, flip, sele
         selected={selected}
         // One being made (pending.ts making): nothing to open yet.
         onClick={() => !renaming && !s.id.startsWith(MAKING) && (record ? showRecord(s.id, title) : onSelect(s.id))}
-        faded={s.archived}
+        faded={s.archived || farOff}
         aria={`${title}, ${told}${s.color ? `, ${t("color.tagged", { color: t(`color.${s.color}`) })}` : ""}${unread ? `, ${t("status.unreadCount", { n: badge(unread) })}` : ""}${at ? `, ${t(at.everyone ? "row.atAll" : "row.atMe")}` : ""}${quiet ? `, ${t("menu.quiet")}` : ""}`}
         icon={
           <Tip label={[multi ? multi.map((a, i) => `${agentName(members?.[i]?.agent ?? a.agent ?? s.agent)} ${a.nick ?? ""}`.trim()).join(", ") : agentName(one?.agent ?? s.agent), machine?.name, s.subagent && t("row.subagent"), away ? t("status.offline") : status !== "idle" && told].filter(Boolean).join(" · ")} side="bottom">
             <span className="relative grid">
               <RowFace s={s} group={multi?.map((a, i) => ({ id: a.session, agent: members?.[i]?.agent ?? a.agent ?? s.agent }))} one={one} unread={unread} quiet={(quiet && !at) || !!s.archived} wine={status === "compacting"} />
               {remote && <CloudBadge label={machine?.name ?? t("nav.remoteFolder")} />}
+              {/* Another Iridium's: its node's badge; a session it runs for this one only out of its
+                  group (its group's row says it there), a channel of its in its group too. */}
+              {(!machineShown || far) && !s.subagent && (nodeOf(s) || far) && <NodeOn of={s} size={36} />}
               {/* A subagent: no word for it, a small agent badge on the logo's corner (the user, 2026-11-06). */}
               {s.subagent && (
                 <span role="img" aria-label={t("row.subagent")} className="absolute -right-0.5 -bottom-0.5 grid size-3.25 place-items-center rounded-full text-ink-2" style={{ background: "var(--row-bg, var(--paper))" }}>
@@ -1591,7 +1626,7 @@ export function Rename({ s, done, className }: { s: Session; done: () => void; c
         else if (e.key === "Escape") void end();
       }}
       onBlur={(e) => void end(e.currentTarget.value)}
-      className={cn("no-ring h-6 w-full min-w-0 rounded-sm bg-fill px-1.5 text-base", className)}
+      className={cn("no-ring h-6 w-full min-w-0 rounded-sm g-field px-1.5 text-base", className)}
     />
   );
 }
@@ -1604,6 +1639,14 @@ export function sessionActions(s: Session, rename: () => void, full = true): { i
       () => done && toast(done),
       (e) => toast(t("err.action"), { error: true, description: errText(e) }),
     );
+  // A node's channel (noderows.ts): its own there, nothing of it changed here but what is this
+  // login's own (标为已读, 免打扰); its ID.
+  if (isFar(s.id))
+    return [
+      ...(unreadOf(s.id) > 0 || atOf(s.id) ? [{ icon: <CheckCheck size={15} />, label: t("menu.markRead"), run: run(() => markRead(s.id)) }] : []),
+      { icon: <Moon size={15} />, label: t(isQuiet(s.id) ? "menu.unquiet" : "menu.quiet"), run: () => setQuiet(s.id, !isQuiet(s.id)) },
+      { icon: <Copy size={15} />, label: t("menu.copyId"), run: run(() => navigator.clipboard.writeText(s.id), t("toast.copied")) },
+    ];
   // A guest, of a channel it is in (docs/api.md "身份"): its own 收藏, 标为已读 and 免打扰, the
   // channel's pin and name, the ID; not its archiving (one not a guest may be in it).
   if (!full)
@@ -1649,7 +1692,7 @@ export function allReadItem(): MenuItem {
 /** A session's colour tag, set from its menu; a guest's of a channel it is in (an archived one's
  *  none). */
 export function sessionTags(s: Session, full = true): Tags | undefined {
-  if (!full && s.archived) return undefined;
+  if ((!full && s.archived) || isFar(s.id)) return undefined;
   return { value: s.color, set: (c) => void patchSessions(s.id, { color: c as Color }).catch((e) => toast(t("err.action"), { error: true, description: errText(e) })) };
 }
 
@@ -1868,7 +1911,7 @@ function Empty() {
       {t(listed ? "nav.empty" : "nav.offline")}
       {/* No row to press a "+" on: the file browser, 在此新建 in it (kumo, 2026-11-25). */}
       {listed && full && (
-        <FileBrowserTrigger place={{ path: "" }} className="g-press flex h-8 items-center gap-1.5 rounded-md bg-fill px-3 text-sm text-ink-2 hover:g-picked hover:text-ink pointer-coarse:h-10">
+        <FileBrowserTrigger place={{ path: "" }} className="g-press flex h-8 items-center gap-1.5 rounded-md px-3 text-sm text-ink-2 hover:g-picked hover:text-ink pointer-coarse:h-10">
           <FolderPlus size={15} />
           {t("browse.title")}
         </FileBrowserTrigger>

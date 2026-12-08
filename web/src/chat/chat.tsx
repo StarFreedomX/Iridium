@@ -17,6 +17,8 @@ import { openQuotaBoard } from "../quota";
 import { openRoles } from "../rolesopen";
 import { allReadItem, MenuItems, Rename, sessionActions, sessionTags, SideKey } from "../sidebar";
 import { useList, useSession } from "../store";
+import { isFar } from "../node";
+import { useNodeRow } from "../noderows";
 import { jeb } from "../fun";
 import { agentName, Bars, cn, IrMark, lampOf, LogoLamp, PopSurface, sessionStatusText, Tip, titleOf, untitled, MenuPortal } from "../ui";
 import { VoiceDock } from "../voice/dock";
@@ -42,7 +44,8 @@ const TopRight = lazy(() => import("./channel/top").then((m) => ({ default: m.To
  *  ?record=1; its keys in the chat open the record's window, recordwindow.tsx). */
 export function ChatPage({ id, record, sheet = 0, onSheet, onMe, onSide }: { id: string; record?: boolean; sheet?: number; onSheet?: () => void; onMe?: () => void; onSide?: () => void }) {
   const list = useList();
-  const row = list?.find((x) => x.id === id);
+  const farRow = useNodeRow(id);
+  const row = list?.find((x) => x.id === id) ?? farRow;
   const real = useSession(id);
   const s = real ?? row;
   // Only a channel is a chat (kumo, 2026-12-06): a session's address (one kept from before,
@@ -107,7 +110,8 @@ function TranscriptView({ id, sheet = 0, onSheet, onMe, onSide, onBack }: { id: 
  *  and more. */
 const Bar = memo(function Bar({ s, onSheet, onMe, onSide, onBack, recordOnly }: { s?: Session; onSheet?: () => void; onMe?: () => void; onSide?: () => void; onBack?: () => void; recordOnly?: boolean }) {
   const list = useList();
-  const of = s && (list?.find((x) => x.id === s.id) ?? s);
+  // A node's channel: its agents are sessions there, no faces of this Iridium's for them.
+  const of = s && !isFar(s.id) ? (list?.find((x) => x.id === s.id) ?? s) : undefined;
   const stack = s && of && isMulti(of) ? of.agents!.map((a) => ({ id: a.session, nick: a.nick, agent: list?.find((x) => x.id === a.session)?.agent ?? a.agent ?? s.agent })) : undefined;
   const oneRow = s && of?.agents?.length === 1 ? of.agents[0] : undefined;
   const oneAgent = oneRow ? (list?.find((x) => x.id === oneRow.session)?.agent ?? oneRow.agent ?? s?.agent) : undefined;
@@ -120,7 +124,9 @@ const Bar = memo(function Bar({ s, onSheet, onMe, onSide, onBack, recordOnly }: 
   // (docs/api.md "身份"); its row's menu is its own (sessionActions).
   const full = useManages();
   // 返回首页 first (kumo, 2026-12-08); no 新建会话 here (kumo, 2026-12-05).
-  const make = onSheet ? [{ icon: <Plus size={15} />, label: t("channel.addAgent"), run: () => s && requestAnimationFrame(() => pressAdd(s.id)) }] : [];
+  // A node's channel: no agent added, no name changed here (docs/node.md "目标").
+  const far = isFar(s?.id);
+  const make = onSheet && !far ? [{ icon: <Plus size={15} />, label: t("channel.addAgent"), run: () => s && requestAnimationFrame(() => pressAdd(s.id)) }] : [];
   const lead = [{ icon: <House size={15} />, label: t("nav.home"), run: () => go({ name: "home" }) }, ...make, ...(onSheet ? [{ icon: <Bars size={15} />, label: t("nav.sidebar"), run: onSheet }] : []), ...(onMe ? [{ icon: <Settings size={15} />, label: t("nav.me"), run: onMe }] : []), { icon: <BarChart3 size={15} />, label: t("usage.title"), run: usageHere }, { icon: <Gauge size={15} />, label: t("quota.title"), run: openQuotaBoard }, ...(full ? [{ icon: <IdCard size={15} />, label: t("role.title"), run: () => openRoles() }] : []), allReadItem(), { icon: <Gamepad2 size={15} />, label: t("game.open"), run: openGame }];
   const acts = s ? [...sessionActions(s, () => setRenaming(true), full)] : [];
   return (
@@ -150,7 +156,7 @@ const Bar = memo(function Bar({ s, onSheet, onMe, onSide, onBack, recordOnly }: 
                   <Rename s={s} done={() => setRenaming(false)} className="h-7 font-semibold" />
                 </span>
               ) : (
-                <h1 className={cn("m-0 min-w-0 truncate text-base font-semibold", late, untitled(s) ? "text-ink-3" : jeb(titleOf(s)))} onDoubleClick={() => setRenaming(true)}>
+                <h1 className={cn("m-0 min-w-0 truncate text-base font-semibold", late, untitled(s) ? "text-ink-3" : jeb(titleOf(s)))} onDoubleClick={() => !far && setRenaming(true)}>
                   {titleOf(s)}
                 </h1>
               )}

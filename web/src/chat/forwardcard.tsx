@@ -87,7 +87,7 @@ export function ForwardCard({ f, inner, right, open: openIn, at }: { f: Fwd; inn
         {...ahead}
         aria-haspopup={openIn ? undefined : "dialog"}
         onClick={() => (openIn ? openIn(f) : setOpen(true))}
-        className={cn(FORWARD_CARD, "g-press gap-1 text-left hover:bg-fill-2", right ? "self-end rounded-tr-sm" : "self-start rounded-tl-sm", inner && "w-full rounded-lg px-3 py-2")}
+        className={cn(FORWARD_CARD, "g-press gap-1 text-left hover:g-picked", right ? "self-end rounded-tr-sm" : "self-start rounded-tl-sm", inner && "w-full rounded-lg px-3 py-2")}
       >
         <span className="flex min-w-0 items-center gap-1.5 text-xs text-ink-3">
           <ForwardHead n={forwardCount(f)} />

@@ -195,6 +195,35 @@ func (s *Service) holder(channel string, ms []Member, name, session string) stri
 	return ""
 }
 
+// Free is name as one not a member (another Iridium's person or agent, docs/node.md "身份一对一")
+// goes by in channel: itself, or "<name>-2" (-3…) where an agent or a person there goes by it, as
+// settle gives it (docs/channels.md "称呼").
+func (s *Service) Free(channel, name string) string {
+	ms, err := s.Members(channel)
+	if err != nil || name == "" {
+		return name
+	}
+	taken := func(n string) bool {
+		if deliver.Reserved(n) {
+			return true
+		}
+		for _, m := range ms {
+			if m.Agent() && strings.EqualFold(m.Called(), n) {
+				return true
+			}
+		}
+		if s.PeopleNames == nil {
+			return false
+		}
+		return slices.ContainsFunc(s.PeopleNames(channel), func(p string) bool { return strings.EqualFold(p, n) })
+	}
+	out := name
+	for k := 2; taken(out); k++ {
+		out = name + "-" + strconv.Itoa(k)
+	}
+	return out
+}
+
 // settle makes the names in channel unique (docs/channels.md "称呼"): mover's agent (one that
 // joined it, or whose name changed; "" none), where another goes by its name there, is given
 // "<name>-2" (-3…) and told (OnTaken); then each suffix given before whose name is free there

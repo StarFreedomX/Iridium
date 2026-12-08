@@ -1,32 +1,21 @@
 package server
 
 import (
-	"cmp"
-	"context"
-	"errors"
 	"fmt"
-	"net/http"
-	"strconv"
+	"slices"
 	"strings"
-	"sync"
-	"time"
 
-	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/channel"
-	"github.com/kumoSleeping/iridium/internal/gate"
-	serverlink "github.com/kumoSleeping/iridium/internal/link"
+	"github.com/kumoSleeping/iridium/internal/files"
+	"github.com/kumoSleeping/iridium/internal/relay"
 	"github.com/kumoSleeping/iridium/internal/satori"
-	"github.com/kumoSleeping/iridium/internal/session"
-	"github.com/kumoSleeping/iridium/internal/store"
 )
 
 // Folder groups shared over a Link (docs/link.md "共享"): the Iridium that shares them (A) keeps
-// them with its link to the other (B) and holds B to them here, as it answers B over the
-// sessions connection (linkPeer.Shared, ReadShared); B asks for them for its pages
-// (sharedRoutes). A group not shared is not there for B: not listed, and a channel of it read is
-// one not found.
+// them with its link to the other (B) and holds B to them here, at the entry of B's logins
+// (linkremote.go); B reads and speaks in them by A's own Satori over its link to A.
 
-// sharedPage is how many messages a page of a shared channel has at most.
+// sharedPage is how many messages an agent of B is told at most of what it missed.
 const sharedPage = 50
 
 // checkGroups: each of gs is a folder group here.
@@ -39,116 +28,50 @@ func (s *Server) checkGroups(gs []int64) error {
 	return nil
 }
 
-// sharedLink is B's link as kept now (its groups changed since B connected).
-func (p linkPeer) sharedLink() serverlink.Link {
-	if l, ok := p.s.links.Get(p.l.ID); ok {
-		return l
-	}
-	return serverlink.Link{ID: p.l.ID} // taken away: nothing shared
+// maxSharedSay is the most a message said from another Iridium may hold.
+const maxSharedSay = 256 << 10
+
+// sharedLine is a message of a shared channel as an agent of B is told it: its number, who
+// said it, its words.
+type sharedLine struct {
+	Seq  int64
+	Who  string
+	Text string
 }
 
-// sharedRows are the channels l shares, as listed here: not archived, in a folder group shared.
-func (s *Server) sharedRows(ctx context.Context, l serverlink.Link) ([]api.Session, error) {
-	if len(l.Groups) == 0 || s.m == nil {
-		return nil, nil
-	}
-	list, err := s.m.List(ctx)
+// unseenShared is what of channel ch, after message seen, an agent of B (author, named who) has
+// not read as B reads it, not its own words (the newest page of them at most); behind: it may not
+// speak before it has read them (docs/channels.md "发送检查"): more than relay.BehindMax, or one
+// that names it.
+func (s *Server) unseenShared(ch, author, who string, seen int64) (missed []sharedLine, behind bool, err error) {
+	rows, err := s.ch.Between(ch, seen, 0, 2000)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
-	var out []api.Session
-	for _, x := range list {
-		if x.Channel && !x.Archived && x.Node == "" && l.Shares(x.Workspace) {
-			out = append(out, x)
-		}
+	rows = slices.DeleteFunc(rows, func(m channel.Message) bool { return !sharedShown(m) || m.Author == author })
+	call := "@" + strings.ToLower(who)
+	named := slices.ContainsFunc(rows, func(m channel.Message) bool {
+		return strings.Contains(strings.ToLower(plainAts(m.Text)), call)
+	})
+	behind = named || len(rows) > relay.BehindMax
+	for _, m := range rows[max(0, len(rows)-sharedPage):] {
+		missed = append(missed, sharedLine{Seq: m.Seq, Who: s.MaskText(m.Name), Text: s.MaskText(plainAts(m.Text))})
 	}
-	return out, nil
+	return missed, behind, nil
 }
 
-// Shared: the folder groups B's link shares, there still, and the channels in them, each as
-// much as B draws of it: its name, its kind of agent, when it last changed. Never a folder or an
-// ID of another session here.
-func (p linkPeer) Shared(ctx context.Context) (api.Shared, error) {
-	s, l := p.s, p.sharedLink()
-	out := api.Shared{Groups: []api.SharedGroup{}, Sessions: []api.Session{}}
-	for _, g := range l.Groups {
-		if w, err := s.st.Workspace(g); err == nil {
-			out.Groups = append(out.Groups, api.SharedGroup{ID: g, Name: s.MaskText(w.Name)})
-		}
-	}
-	rows, err := s.sharedRows(ctx, l)
+// namedIn: a message of channel ch as B reads it (sharedShown) names file link ref.
+func (s *Server) namedIn(ch, ref string) bool {
+	ms, err := s.ch.Search(ch, ref, 50)
 	if err != nil {
-		return out, err
+		return false
 	}
-	for _, x := range rows {
-		row := api.Session{ID: x.ID, Agent: x.Agent, Channel: true, Workspace: x.Workspace, Status: x.Status,
-			Name: s.MaskText(x.Name), Title: s.MaskText(x.Title), UpdatedAt: x.UpdatedAt}
-		for _, a := range x.Agents {
-			row.Agents = append(row.Agents, api.ChannelAgent{Agent: a.Agent})
-		}
-		out.Sessions = append(out.Sessions, row)
-	}
-	return out, nil
+	return slices.ContainsFunc(ms, func(m channel.Message) bool { return sharedShown(m) && slices.Contains(files.Links(m.Text), ref) })
 }
 
-// ReadShared: a page of channel id (its ID, or the unique start of one shared), if B's link
-// shares its group; else as if there were none.
-func (p linkPeer) ReadShared(ctx context.Context, id string, before int64) (api.SharedPage, error) {
-	s := p.s
-	rows, err := s.sharedRows(ctx, p.sharedLink())
-	if err != nil {
-		return api.SharedPage{}, err
-	}
-	found := ""
-	for _, x := range rows {
-		if x.ID == id {
-			found = id
-			break
-		}
-		if id != "" && strings.HasPrefix(x.ID, id) {
-			if found != "" {
-				return api.SharedPage{}, session.ErrNotFound // not one
-			}
-			found = x.ID
-		}
-	}
-	if found == "" {
-		return api.SharedPage{}, session.ErrNotFound
-	}
-	return s.sharedPage(found, before)
-}
-
-// sharedPage is a page of channel id's log as another Iridium reads it: what people and agents
-// said there (not Iridium's own lines, asks, work, words still being written), the known values
-// masked.
-func (s *Server) sharedPage(id string, before int64) (api.SharedPage, error) {
-	out := api.SharedPage{Messages: []api.SharedMessage{}}
-	ms, err := s.ch.List(id, before, -1, sharedPage+1)
-	if err != nil {
-		return out, err
-	}
-	if len(ms) > sharedPage {
-		ms, out.More = ms[1:], true
-	}
-	kinds := map[string]api.Agent{}
-	for _, m := range ms {
-		if m.Kind != channel.KindUser && m.Kind != channel.KindSaid || m.D.Writing || m.Gone {
-			continue
-		}
-		sm := api.SharedMessage{Seq: m.Seq, Who: s.MaskText(m.Name), Text: s.MaskText(plainAts(m.Text)), At: m.At}
-		if sid, ok := store.SessionOfMember(m.Author); ok {
-			k, seen := kinds[sid]
-			if !seen {
-				if row, ok := s.ss.Where(sid); ok {
-					k = row.Agent
-				}
-				kinds[sid] = k
-			}
-			sm.Agent = cmp.Or(k, api.AgentClaude)
-		}
-		out.Messages = append(out.Messages, sm)
-	}
-	return out, nil
+// sharedShown: m is one B reads: what a person or an agent said, whole, not taken back.
+func sharedShown(m channel.Message) bool {
+	return (m.Kind == channel.KindUser || m.Kind == channel.KindSaid) && !m.D.Writing && !m.Gone
 }
 
 // plainAts is words with each <at …/> written in them as the name it calls (@name).
@@ -160,99 +83,16 @@ func plainAts(text string) string {
 	return strings.Join(parts, "")
 }
 
-// The reading side (B): what the Iridiums linked here share with it, for its pages.
-
-// sharedRoutes: GET internal/shared, the Iridiums linked here that share any folder group with
-// this one, each with what it shares; GET internal/shared/{node}/{id}, a page of one of their
-// channels, read only. Who reads them (sharedReader): the people not guests, and their agents
-// (kumo, 2026-12-07), which read only: they speak there only once A's people add them.
-func (s *Server) sharedRoutes(mux *http.ServeMux) {
-	mux.HandleFunc("GET /v1/internal/shared", s.sharedReader(func(w http.ResponseWriter, r *http.Request) {
-		reply(w, http.StatusOK, s.sharedHere(r.Context()))
-	}))
-	// {node}: the Iridium by its name, an old name of it or its app ID (GET internal/nodes).
-	mux.HandleFunc("GET /v1/internal/shared/{node}/{id}", s.sharedReader(func(w http.ResponseWriter, r *http.Request) {
-		node, err := s.nodeRef(r.PathValue("node"))
-		if err == nil && node == "" {
-			err = fmt.Errorf("%w: %s is this one, which shares nothing with itself (GET internal/shared)", errNoNode, r.PathValue("node"))
-		}
-		if placeError(w, err) {
-			return
-		}
-		var before int64
-		if v := r.URL.Query().Get("before"); v != "" {
-			n, err := strconv.ParseInt(v, 10, 64)
-			if err != nil || n < 0 {
-				refuse(w, http.StatusBadRequest, "bad_request", "before: a message's number")
-				return
-			}
-			before = n
-		}
-		ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
-		defer cancel()
-		pg, err := s.far.Remote(node).ReadShared(ctx, r.PathValue("id"), before)
-		if err != nil {
-			s.error(w, err) // not shared: no_such_session, as for none there
-			return
-		}
-		reply(w, http.StatusOK, pg)
-	}))
+// behindText tells an agent refused for what it has not read (missed) what to do.
+func behindText(missed []sharedLine) string {
+	return fmt.Sprintf("not said: %d message(s) there you had not read, or one naming you (missed); read them, then say it again if it still fits", len(missed))
 }
 
-// errSharedReader answers one that may not read what other Iridiums share.
-var errSharedReader = errors.New("only the host and ir_web's logins not guests, and agents of their turns, read what linked Iridiums share")
-
-// sharedReader lets through who reads what other Iridiums share with this one: what its people
-// not guests see, they and their agents' ir (manager: an agent of a turn of theirs). Not a
-// guest, an app, nor an agent of their turns.
-func (s *Server) sharedReader(h http.HandlerFunc) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		if !s.manager(callerOf(r)) {
-			forbid(w, errSharedReader)
-			return
-		}
-		h(w, r)
+// sharedLines are messages ms as lines an agent reads: "#<seq> <who>: <words>".
+func sharedLines(ms []sharedLine) string {
+	var b strings.Builder
+	for _, m := range ms {
+		fmt.Fprintf(&b, "#%d %s: %s\n", m.Seq, m.Who, m.Text)
 	}
-}
-
-// sharedHere is what each Iridium linked here (connected now) shares with this one, those that
-// share nothing (or are older) left out; each asked at most a few seconds.
-func (s *Server) sharedHere(ctx context.Context) []api.Shared {
-	var apps []gate.EndpointInfo
-	for _, info := range s.gate().Access().Endpoints {
-		if isNode(info) {
-			apps = append(apps, info)
-		}
-	}
-	out := make([]*api.Shared, len(apps))
-	var wg sync.WaitGroup
-	for i, info := range apps {
-		rm := s.far.Remote(info.ID)
-		if !rm.Online() {
-			continue
-		}
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			cctx, cancel := context.WithTimeout(ctx, 5*time.Second)
-			defer cancel()
-			sh, err := rm.Shared(cctx)
-			if err != nil || len(sh.Groups) == 0 {
-				return
-			}
-			sh.App, sh.Name, sh.Online = info.ID, info.Name, true
-			if sh.Sessions == nil {
-				sh.Sessions = []api.Session{}
-			}
-			out[i] = &sh
-		}()
-	}
-	wg.Wait()
-	list := []api.Shared{}
-	for _, sh := range out {
-		if sh != nil {
-			list = append(list, *sh)
-		}
-	}
-	return list
+	return b.String()
 }

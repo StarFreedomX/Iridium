@@ -66,7 +66,8 @@ func (s *Service) named(session string) []Mention {
 }
 
 // forApp is content as app reads it in session: the names it calls as <at>, its own logins by
-// their own ids (ownIDs); the page's and the host's as they are.
+// their own ids (ownIDs), but for another Iridium (Peers), which maps their whole ids back to its
+// own as it does a user's (ownUser); the page's and the host's as they are.
 func (s *Service) forApp(app, session, content string) string {
 	if person(app) {
 		return content
@@ -88,11 +89,23 @@ func (s *Service) forApp(app, session, content string) string {
 			return String([]Element{e})
 		})
 	}
+	if p, ok := s.b.(Peers); ok && p.Peer(app) {
+		return content
+	}
 	return strings.ReplaceAll(content, `<at id="`+Escape(app)+`/`, `<at id="`)
 }
 
 // ownUser is u as app sees it: its own login "<app>/<login>" by the login's id alone (its
 // self_id); anyone else as they are (kumo #270).
+// ownUser is ownUser, but for another Iridium (Peers): its logins' IDs whole ("<app>/<login>"),
+// which it maps back to its own (docs/link.md "重新设计").
+func (s *Service) ownUser(app string, u *User) *User {
+	if p, ok := s.b.(Peers); ok && u != nil && p.Peer(app) {
+		return u
+	}
+	return ownUser(app, u)
+}
+
 func ownUser(app string, u *User) *User {
 	if u == nil || person(app) {
 		return u

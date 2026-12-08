@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"slices"
 	"strings"
 	"sync"
@@ -156,6 +157,12 @@ func (s *Server) inChannel(c caller, ch string) error {
 		return nil
 	}
 	switch {
+	case s.isLinkCaller(c):
+		// Another Iridium's people and agents: in a channel shared with it (linkremote.go).
+		if s.entersHere(c, ch) {
+			return nil
+		}
+		return errNotMember
 	case c.script != "":
 		// A channel's script acts in its channel ("<channel>/<name>").
 		if strings.HasPrefix(c.script, ch+"/") {
@@ -1368,6 +1375,15 @@ func (s *Server) AgentAvatar(id string) string {
 }
 
 func (s *Server) avatarGet(w http.ResponseWriter, r *http.Request) {
+	// Another Iridium's channel or agent: its face there (linknode.go).
+	if app, rest, ok := s.remoteID(r.PathValue("id")); ok {
+		src := "/v1/internal/channels/" + url.PathEscape(rest) + "/avatar"
+		if r.URL.RawQuery != "" {
+			src += "?" + r.URL.RawQuery
+		}
+		s.nodeAvatar(w, r, app, src)
+		return
+	}
 	c := callerOf(r)
 	ch, st, err := s.seeingChannel(c, r.PathValue("id"))
 	if errors.Is(err, errNoSession) {
@@ -1551,6 +1567,10 @@ func (s *Server) readsGet(w http.ResponseWriter, r *http.Request) {
 // readPost: the person who calls has read the channel up to a message. A login's own; an
 // agent's place is what it was given.
 func (s *Server) readPost(w http.ResponseWriter, r *http.Request) {
+	if app, _, ok := s.remoteID(r.PathValue("id")); ok {
+		s.remoteReadPost(w, r, app, r.PathValue("id"))
+		return
+	}
 	c := callerOf(r)
 	ch, _, err := s.seeingChannel(c, r.PathValue("id"))
 	if err != nil {
@@ -1715,6 +1735,9 @@ func (s *Server) sendChannel(ctx context.Context, c caller, from, ch string, req
 // channelName is what channel ch goes by: its name, else its title. Asked for a block of a page
 // at a time, so its name alone is read, not its whole state (otae, 2026-11-25).
 func (s *Server) channelName(ch string) string {
+	if app, _, ok := s.remoteID(ch); ok {
+		return s.remoteName(app, ch)
+	}
 	return s.MaskText(s.m.Called(ch))
 }
 

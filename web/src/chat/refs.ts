@@ -4,15 +4,17 @@
 import { type Agent, type Device, type Session, SourceIridium } from "../api/types.gen";
 import { isHostName, splitPlace } from "../places";
 import { titleOf } from "../ui";
+import { LINK } from "./gallery-lib";
 
 /** A user block's source as the page draws it (QQ-like: a face, a name, a badge on the face):
  *  your words (typed here, on another panel, or in a terminal: that terminal's name, avatar and
  *  device), a letter (from another session's ir: its agent and session; from a plugin or peer), or
  *  Iridium's own line. system: a relay of Iridium's (docs/node.md "系统"), its mark under its tag,
  *  no device. */
+/** node (you, letter): the node one of another Iridium's is on (node.ts nodeOf), its badge on the face. */
 export type Source =
-  | { kind: "you"; name: string; avatar?: string; device: Device; system?: boolean }
-  | { kind: "letter"; name: string; avatar?: string; channel: boolean; type?: string; agent?: Agent; session?: string; workflow?: boolean; where?: string }
+  | { kind: "you"; name: string; avatar?: string; device: Device; system?: boolean; node?: string }
+  | { kind: "letter"; name: string; avatar?: string; channel: boolean; type?: string; agent?: Agent; session?: string; workflow?: boolean; where?: string; node?: string }
   | { kind: "iridium" };
 
 /** What sourceOf needs to know of who sent a message: an app (host: the node's row, this Iridium),
@@ -215,7 +217,7 @@ export function fromSatori(text: string, nick?: (session: string) => string | un
         : part.replace(SATORI, (all, file?: string, fa?: string, sa?: string, sk?: string, aa?: string, ak?: string) => {
             if (file) {
               const a = attrs(fa ?? "");
-              const id = /^ir:([a-z2-7]{10})$/.exec(a.src ?? "")?.[1];
+              const id = LINK.exec(a.src ?? "")?.[1];
               if (!id) return all;
               const words = (a.title ?? a.alt ?? "").replace(/[[\]\n]/g, " ");
               return file === "file" ? `[${words}](ir:${id})` : `![${words}](ir:${id})`;

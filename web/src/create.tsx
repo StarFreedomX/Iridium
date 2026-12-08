@@ -8,7 +8,7 @@ import { cloneElement, useEffect, useLayoutEffect, useRef, useState, type MouseE
 import type { Agent, Session, Workspace } from "./api/types.gen";
 import { making } from "./pending";
 import { api } from "./api/client";
-import { keepList, madeHere } from "./chat/channel/adding";
+import { askAdd, keepList, madeHere, type AddAt } from "./chat/channel/adding";
 import { useMachines } from "./data";
 import { t } from "./i18n";
 import { agentsAt, pageAt, type Machine } from "./machines";
@@ -45,13 +45,16 @@ export function Tall({ children, className }: { children: ReactNode; className?:
 }
 
 /** A channel made in cwd (at machine: a path there; none: here) with no agent yet: its id (the
- *  channel shows its hand of cards, chat/channel/hand.tsx); null (and said) when it was not made. */
-export async function newChannelAt(cwd: string, machine?: string, workspace?: number): Promise<string | null> {
+ *  channel shows its hand of cards, chat/channel/hand.tsx; at: made at a node's folder, the +
+ *  beside its members' key asked to open on that node's tab, its agents added in that folder
+ *  there); null (and said) when it was not made. */
+export async function newChannelAt(cwd: string, machine?: string, workspace?: number, at?: AddAt): Promise<string | null> {
   try {
     // Every new chat is a channel: no agent of its own, its agents members of it.
     const { id } = await api.create({ agent: "" as Agent, cwd: placeArg(machine, cwd), ...(workspace ? { workspace } : {}) });
     if (workspace) keepList(id);
-    madeHere(id);
+    if (at) askAdd(id, at);
+    else madeHere(id);
     return id;
   } catch (e) {
     toast(t("err.newSession"), { error: true, description: errText(e) });

@@ -30,17 +30,67 @@
 - 页面上两边各是 Link 组里的一行，对方在这里的那个应用不另占一行。
 - 另一台 Iridium 的登录各按自己的名字叫（`@claude`），不套“应用只有一个登录时按应用名叫”那条（`shownNames`）：否则刚配对完只有一个登录时 `@claude` 叫不到它。
 
+## 重新设计（kumo，2026-12-08，取代下面“共享”里经会话连接读、说的做法）
+
+一条 Link 本来就是两边互为对方的 Satori 应用（“双向”）。别处的 agent 和用户，就是那个应用在这里的登录，和 `ir_web` 的登录是同一种东西（`<应用>/<登录>`），提供过来就行；不另建身份表，不做绑定。`docs/node.md`“目标”“Link 共享”是规则，这里是做法。
+
+### 登录
+- 每个 agent 一个登录（不再按种类合并），名字是它的昵称，头像是它的头像；第一次在对方的频道说话时，这边的 Link 在对方注册（`login.get`）。用户同样，一个用户一个登录。
+- 不用审批：Link 应用的登录，对方直接放行（Link 是互相信任）。旧的按种类的登录照旧，留着。
+- 不能单独删（kumo，2026-12-08）：Link 应用的登录跟着 Link 走，要删就删整条 Link；不想让某个登录待在某个频道，就把它移出那个频道。删登录的两个路由对它回 422 `node_login`，身份页也不给删除键。
+- 名字在频道里撞了，照昵称规矩在那个频道加 -2；名字、头像别的时候和原来一致。
+- 范围：Link 应用的登录，在这条 Link 共享的组里的频道能读、能说、能改删自己的；别处照应用的登录（权限表加这一类）。
+- 用量：记在这个登录名下（名字照搬，节点用头像角标标出）；每次调用带上这一轮替这边哪个真人用户干（`_data.for`），对方记下。
+
+### 远端频道
+- 走这边连到对方的那条 Link（这边是对方的应用）：读、说、改、表情就是对方的 Satori HTTP，带 TOKEN 和这个登录；事件就是已有的 `/v1/events` 流。不经会话连接。只单向配对（没有回连）的没有远端频道。
+- 这边：`<节点应用 ID>/<ID>` 的 Satori 调用交给那条 Link；推来的事件改写 ID 再进这边的事件流（只按第一个斜杠切）：频道、组 → `<节点>/<ID>`；对方的用户 → `<节点>/<登录>`；对方的 agent → `<节点>/agent:<会话>`；这边自己的登录 → 换回这边本来的 ID；`ir:` 链接 → 经节点取。这边记远端频道的行和自己用户的已读，算未读和 @；断开时列记着的行，标“已断开”。访客用不了。
+
+### 会话连接
+只管对方替这边跑的会话（已有），加：开会话带目录（在共享组的文件夹里）、文件（列目录、读、在不在，范围同上）。
+
+已做（2026-12-08）：`sessions.PeerFolders`（`Folders`、`FolderList`、`FolderStat`、`FolderRead`，每次至多 4 MB）在 `PeerCalls` 里；`Open.Cwd`。答的一边按这条 Link 当下的 `groups` 查一次（`Server.linkFolder`），问的一边当一个只读的地方（`folder.Node`，见 `docs/node.md`“目标”）。对方是旧版（没有这些方法）就当断开。
+
+### 模块和依赖注入
+- `internal/link`：连接（配对、拨号、事件流、按登录调对方的 HTTP）。给 server 一个 `Client`：按登录调对方的 Satori 方法、收事件、注册登录。
+- `internal/satori`：可选后端 `Forwarder`（取代 `Sharer`），`<节点>/<ID>` 交给它；server 实现：节点 → 那条 Link 的 `Client`。
+- server：`linkPeer`（会话连接上对方调这边）只管会话、开会话、文件；权限表加“Link 应用的登录 = 共享的组”。
+- `place`：名字查到节点时，文件调用走会话连接（`placeRef`、`Server.folder`）。
+
+### 对外接口
+- Satori：`channel_id`、`guild_id` 可以是 `<节点>/<ID>`；用户 ID 照上面改写，`_data.node`。
+- 删：`internal/shared/*`、`Shared`/`SharedPage`/`SharedSay` 等类型、`ReadShared`/`SharedFile`/`SayShared` 调用、共享窗口。
+
+### 第一步（已做，2026-12-08）
+- 审批：`gate.Config.LoginApproved(应用)`，server 注入，是 Link 节点的应用就答是；`withLogin` 见到这样的新登录直接加上、放行（照常发 `login-added`）。别的审批不变。
+- `internal/link.Client`（`*Manager` 实现，server 里是 `Server.linkc`，测试可换）：`Of(应用)`、`Online`、`Self`（这边在对方的应用 ID，读 `GET me`）、`Call(节点, 登录, 方法, body)`、`Register`、`OnEvent`。`Call` 前先注册：登录名、头像、种类变了才再注册（`login.get` 带 `_data.agent`，再 `PUT /v1/internal/me/logins/{登录}/profile {name, avatar}`）；body 加 `_data.for {id, name}`。
+- 对方（答的一边）：入口一处查（`linkEntry`）：方法在白名单里（频道、组、成员的读，消息的增读改删，表情，`login.get`），改删只限自己的话；`_data.for` 记在 `linkfor:<成员>`（最新一条）。说话照外来应用的登录记，名字撞了 `Free` 加 -2，agent 的登录（`agent:…`）带 `_data.seen` 做发送检查。用量里只写登录名，节点由头像角标标出。
+- 这边（问的一边）：`satori.Forwarder`，`<节点>/<ID>` 交给它，访客拒绝；对方断开回 409 `offline`。事件经 `Service.Put` 进事件流（不带对方的序号，这边自己编）。远端的用户、频道、组带 `_data.node`（节点应用 ID）；断开时列记着的行，频道、组的 `_data.offline` 为真。
+
+### 第二步（已做，2026-12-08）
+- 共享窗口删了：`GET/POST internal/shared…`、会话连接上的 `Shared`/`ReadShared`/`SharedFile`、`api.Shared*`、网页的 `shared.tsx`。远端频道在侧栏（`guild.list`、`channel.list` 里带 `_data.node` 的行，空闲时先取、远端事件后再取），点开是普通的频道页，ID `<节点>/<ID>`；消息、发送、表情、成员都走转发的 Satori。附件、加成员、脚本这些本机才有的不显示。
+- 头像：对方给的头像地址（它自己的路径）改写成 `GET internal/nodes/{节点}/avatar?src=<路径>&v=<版本>`，经 Link 取（`link.Client.Image`，只取头像的路径），存在这边（`nodeface:` 头像），版本变了再取；断开时给存着的。远端频道、agent 的头像走原来的 `GET internal/channels/{<节点>/<ID>}/avatar`，同样经节点取。
+- 文件：远端话里的 `ir:<ID>` 改写成 `ir:<节点>/<ID>`；`GET internal/sessions/{<节点>/<频道>}/files/{<节点>/<ID>}`（`/thumb`、`/info`）经 Link 原样取（`link.Client.Fetch`，带 Range）。对方那边：另一个 Iridium 的登录读文件，只给共享频道里读得到的话写到的链接（`lookupAs` 的 `namedIn`），别的一律“找不到”。
+- 已读：这边的人的已读本来就在 `channel_reads`（按 `<节点>/<ID>`）；agent 读到哪也记在那里（成员 `agent:<会话>`，原来只在内存），重启后发送检查照旧。
+- 表情：另一个 Iridium 的登录只能删自己的表情（`user_id` 不给或是自己），`reaction.clear` 不行。
+- 叫醒：远端频道里人的话 `<at>` 这边的 agent（对方给的是这边应用的登录 `<应用>/agent:<会话>`，改写回 `agent:<会话>`），这边照本地 @ 叫醒它（`relay.DeliverThere`）：给的是那一条话，`<channel id="<节点>/<ID>" ir="<节点名>">`；不在干活就开一个回合，工作频道是远端频道，回合里说的话经 `message.create` 以它的登录发到那边（`relay.Remoter.SayThere`），这边不写；在干活就插进去，带 `event-joined-from`，用 `message.create` 回。它往远端的工作频道 `message.create` 时回执同样加 `posted-in-work`。只有人的话叫醒，agent 的不算：两个 Iridium 之间不数 agent 传话的轮数。经事件叫醒的只有对方自己的人（作者 `<节点>/<登录>`）；回合是那个人的，这个 agent 也能读写那个节点的频道（`Forward`），用量谁用记谁（kumo，2026-12-08）：记在对方那个人在这边的登录名下（`<节点>/<登录>`，`via` 是节点），和对方驱动的会话记 `<B>/<Who>` 一样，不记到这边的人头上。这边的人在远端频道 @ 这边的 agent，发出成功时就在这边叫醒（`wakeSent`），回合是这个人的；事件回来的那一条（作者是这边的人）不再叫醒，对方写成这边的人的话一律不叫醒（对方能冒名）。
+- 往对方去的调用里，话中的 `<at id>`、`user_id` 改成对方的写法（`<节点>/<ID>` → `<ID>`，这边的 → `<这边的应用>/<ID>`）；对方给另一个 Iridium 的 `<at>` 不再去掉应用前缀（同用户 ID）。
+- 还没做：远端频道里发附件（上传不转发）；上传的附件（不是 `ir:` 链接）在这边打不开；列表要翻完本机的频道才到远端的，远端未读不进标签页标题的数。
+
 ## 共享（文件夹组）
 
 Link 共享的除了 agent 种类，还有文件夹组（kumo，2026-12-06，`docs/node.md`“Link 共享”）。
 
 - 存在共享的一方（A）：`links.json` 里这条 Link 的 `groups`，默认空，什么都不共享。建 Link、允许对方配对（`NeedAnswer.groups`，给回连）时可选；之后在 Link 详情的“共享”里改（`PATCH internal/serverlinks/{id} {groups}`），当即生效。选择器和访客的文件夹组是同一个（只有组，没有单个频道）。
-- 由 A 把关：B 经会话连接（`sessions.Path`，A 拨过去的那条）调两个新方法，A 按这条 Link 当下的 `groups` 答（`internal/server/linkshared.go`）：
+- 由 A 把关：B 以这边应用的登录调 A 的 Satori（见“重新设计”），A 在入口按这条 Link 当下的 `groups` 答。下面几条是第二步以前经会话连接的做法（已删），规则照旧：
   - `Shared()` → `api.Shared`：共享的组（ID、名字）和组里没归档的频道（ID、名字、种类、时间；不带目录，不带别的会话 ID）。
-  - `ReadShared(频道, before)` → `api.SharedPage`：这个频道（ID，或共享的频道里唯一的开头）的一页消息（人和 agent 说的话，不含事件、提问、在写的），只读，凭据的值打码。频道不在共享的组里：和没有一样，“找不到”。
-- 没共享的组 B 看不到，也不知道有：不列，读它的频道和读不存在的频道是同一个错误。A 版本太旧（`hello` 里没有这两个方法）就当没共享。
-- B 的页面：`GET internal/shared` 问每个连着的 Iridium（每个至多 5 秒），`GET internal/shared/{节点}/{频道}` 读一页（节点写名字、旧名字或应用 ID）。设置 › Link 里对方那一页（和对方只是应用的那一行）每个共享的组一块，组名做标题，下面是频道；点开是盖住页面的窗口，像转发那样画，只读，顶上“更早的消息”往前翻。列表在页面空闲时、指到 Link 那一行时先取，频道的第一页在行画出来（空闲）、指到、按下时先取。
-- 谁能读（B）：主机、非访客的网页登录，和它们回合里的 agent（kumo，2026-12-07：`ir api help shared`），读到的一样；访客、应用、访客回合里的 agent 不能。agent 只读：不在那里说话、不改、不被那里叫起；要说话得 A 的人把 B 的 agent 加进频道。
+  - `ReadShared(频道, before)` → `api.SharedPage`：这个频道（ID，或共享的频道里唯一的开头）的一页消息（人和 agent 说的话，不含事件、提问、在写的），凭据的值打码；`id` 是频道完整的 ID。频道不在共享的组里：和没有一样，“找不到”。
+  - 每条消息带上它的话里写到的文件链接（`files`，`ir:<id>`，和回复的 `Files` 一样）。`SharedFile(频道, 链接)` → 文件本身（至多 `sessions.MaxFile`）：只给共享的频道里、B 读得到的消息写到的链接；没写到、频道没共享、链接不存在，都是“找不到”。A 别的文件 B 一个也拿不到（kumo，2026-12-07：共享频道里的图打不开）。
+  - `SayShared(频道, SharedSay)` → `SharedSaid`：B 的人或 agent 在这个频道说一句（见下）。
+- 没共享的组 B 看不到，也不知道有：不列，读它的频道和读不存在的频道是同一个错误。A 版本太旧就当没共享。
+- 谁能读（B）：主机、非访客的网页登录，和它们回合里的 agent（`ir api help shared`），读到的一样；访客、应用、访客回合里的 agent 不能。
+- 说话（kumo，2026-12-07：共享的组也能说话，不另设开关）：能读的就能说，Satori `message.create`，`channel_id` 写 `<节点>/<频道>`。B 填上说话的是谁（人：登录和名字；agent：`agent:<会话>`、它的名字和种类），A 照外来应用的登录那样记下：作者 `<B 在 A 的应用>/<登录>`（B 没有回连时是 `link:<连接>/<登录>`），名字“<名字> · <B 在 A 叫什么>”，原文照存不打码；话里的 @ 照人的话叫起 A 频道里的 agent，回合算在 B 的这个登录名下。B 的 agent 被 A 那边人的话 @ 时叫醒（见“第二步”）。
+- 发送检查（同 `docs/channels.md`）：B 记着每个 agent 读到每个共享频道的哪一条（读最新一页时记下，存在 `channel_reads`，重启不丢），说话时带过去（`seen`）；A 数那之后别人说的话（人和 agent 的，同 B 读到的），超过 `relay.BehindMax` 条或有一条点了它的名字，就不发，回 409 `behind`，`missed` 是这些话（最多一页），B 记作已读，再说就能发。发出时没读的几条也随回答给它。
 
 ## 名字
 
@@ -65,7 +115,7 @@ Link 共享的除了 agent 种类，还有文件夹组（kumo，2026-12-06，`do
 ## 还没做
 
 - 界面上改一条连接提供的 agent（现在删了重建）。共享的文件夹组可以改。
-- 共享的频道只读消息，不读里面 agent 的会话记录和文件。
+- 共享的频道只给消息，不给里面 agent 的会话记录；A 的人 @ B 的人还不提醒（@ B 的 agent 叫醒它，见“第二步”）。
 
 ## v0.2.98（kumo，2026-12-05）
 

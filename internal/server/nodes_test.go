@@ -64,12 +64,15 @@ func TestNodes(t *testing.T) {
 		"/v1/internal/sessions?node=nope":                         "no_such_node",
 		"/v1/internal/usage?node=nope":                            "no_such_node",
 		"/v1/internal/folders?path=" + url.QueryEscape("nope:/x"): "no_such_computer",
-		"/v1/internal/files?path=" + url.QueryEscape("west:/x"):   "no_such_computer", // a node is no computer
 		"/v1/internal/folders?machine=nope&path=/x":               "no_such_computer",
 	} {
 		if got := l.do("socket", "GET", path, nil, &raw); got != 422 || !strings.Contains(raw, `"`+code+`"`) {
 			t.Fatalf("%s: %d %s, want 422 %s", path, got, raw, code)
 		}
+	}
+	// A node is a place too (docs/node.md "目标"): its files, not connected now.
+	if got := l.do("socket", "GET", "/v1/internal/files?path="+url.QueryEscape("west:/x"), nil, &raw); got != 409 || !strings.Contains(raw, `"offline"`) {
+		t.Fatalf("west's files: %d %s, want 409 offline", got, raw)
 	}
 	// host is this node's own place, as a prefix and as the deprecated machine=.
 	for _, path := range []string{

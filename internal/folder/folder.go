@@ -1,7 +1,7 @@
-// Package folder is reading and writing files at a place: this Iridium's own computer (Host), or a
-// connected computer, through its executor (Computer). Another Iridium's, over a link, is to be a
-// third. Each takes paths as the place writes them (Native makes them so); the server picks the
-// place (Server.folder), and nothing after it asks which one it is.
+// Package folder is reading and writing files at a place: this Iridium's own computer (Host), a
+// connected computer, through its executor (Computer), or another Iridium linked here, what it
+// shares, read only (Node). Each takes paths as the place writes them (Native makes them so); the
+// server picks the place (Server.folder), and nothing after it asks which one it is.
 package folder
 
 import (

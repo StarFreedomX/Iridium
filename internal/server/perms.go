@@ -6,7 +6,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"net/http"
+	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -15,7 +17,10 @@ import (
 	"github.com/kumoSleeping/iridium/internal/access"
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/channel"
+	"github.com/kumoSleeping/iridium/internal/folder"
 	"github.com/kumoSleeping/iridium/internal/gate"
+	serverlink "github.com/kumoSleeping/iridium/internal/link"
+	"github.com/kumoSleeping/iridium/internal/place"
 	"github.com/kumoSleeping/iridium/internal/session"
 )
 
@@ -260,6 +265,11 @@ func (s *Server) entersHere(c caller, id string) bool {
 // enters is entersHere, guild the folder group channel id is in (asked only of a guest given
 // some, guildOf: a channel listed in one).
 func (s *Server) enters(c caller, id string, guild func() (int64, bool)) bool {
+	// Another Iridium's app, its logins: the groups its link shares (linkremote.go), one check.
+	if l, ok := s.linkOf(c); ok {
+		g, found := guild()
+		return found && l.Shares(g) || s.named(c, id)
+	}
 	if !c.Web() {
 		return s.named(c, id)
 	}
@@ -292,6 +302,9 @@ func (s *Server) named(c caller, id string) bool {
 // guildSeen: c sees folder group w: one not a guest every one; a guest login those it was given;
 // an app one that holds a channel it sees.
 func (s *Server) guildSeen(c caller, w api.Workspace) bool {
+	if l, ok := s.linkOf(c); ok {
+		return l.Shares(w.ID)
+	}
 	if s.nonGuest(c) {
 		return true
 	}
@@ -303,6 +316,32 @@ func (s *Server) guildSeen(c caller, w api.Workspace) bool {
 		return false
 	}
 	return slices.ContainsFunc(l, func(x api.Session) bool { return x.Workspace == w.ID && s.seenBy(c, x) })
+}
+
+// linkFolder is what link l's Iridium reads of this one's files over the sessions connection
+// (linkfiles.go; docs/node.md "目标"): the folders here of the groups l shares, by the file
+// browser's rules (no name starting with a dot), nothing written; the one check of them, for its
+// listing, its reading and a session it opens in a folder. No group of l's with a folder here:
+// nothing at all (fs.ErrNotExist).
+func (s *Server) linkFolder(l serverlink.Link) (folder.Folder, []string, error) {
+	host := folder.Host(s.files)
+	var dirs []string
+	for _, g := range l.Groups {
+		w, err := s.st.Workspace(g)
+		if err != nil {
+			continue
+		}
+		// A group's folder at a computer here is no file of this Iridium's own: not given.
+		if p := place.FromKey(w.Path); p.App == "" && p.Path != "" {
+			if d := host.Native(p.Path); host.IsAbs(d) && !slices.Contains(dirs, d) {
+				dirs = append(dirs, d)
+			}
+		}
+	}
+	if len(dirs) == 0 {
+		return nil, nil, fmt.Errorf("%w: no folder shared", fs.ErrNotExist)
+	}
+	return host.Browser(dirs...), dirs, nil
 }
 
 // seenBy: c sees session (or channel) st: one not a guest every one, anyone else the channels it
@@ -352,12 +391,20 @@ func (s *Server) seeing(c caller, id string) (*api.SessionState, error) {
 // the session seen by the caller, the rest that it may use it (using).
 func (s *Server) sessionGuard(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		rest, ok := strings.CutPrefix(r.URL.Path, "/v1/internal/sessions/")
+		// Cut where the route's own segments are: an id may hold a "/" (escaped).
+		rest, ok := strings.CutPrefix(r.URL.EscapedPath(), "/v1/internal/sessions/")
 		if !ok || rest == "" || s.m == nil {
 			next.ServeHTTP(w, r)
 			return
 		}
 		id, sub, _ := strings.Cut(rest, "/")
+		id, _ = url.PathUnescape(id)
+		sub, _ = url.PathUnescape(sub)
+		// Another Iridium's channel: its routes answer who reads what it shares (linknode.go).
+		if _, _, remote := s.remoteID(id); remote {
+			next.ServeHTTP(w, r)
+			return
+		}
 		c := callerOf(r)
 		// A guest at an agent of a channel it is in: what a member does (guestcan.go).
 		if c.Host() || !s.nonGuest(c) && s.guestOnSession(c, r.Method, id, sub) {

@@ -10,6 +10,8 @@ import { PencilLine } from "lucide-react";
 import type { Agent } from "../../api/types.gen";
 import { t, useLang } from "../../i18n";
 import { useList } from "../../store";
+import { isFar } from "../../node";
+import { useNodeRow } from "../../noderows";
 import { cn, titleOf } from "../../ui";
 import { EditBody } from "./edit";
 import { Face, FaceStack } from "./face";
@@ -21,11 +23,15 @@ export function ChannelCard({ id, agent, done }: { id: string; agent: Agent; don
   useLang();
   const members = useMembers(id);
   // 编辑资料 (its name and face): one of its people's, a guest of it too (docs/api.md "身份").
-  const may = mayAct(members);
-  const row = useList()?.find((x) => x.id === id);
+  // A node's channel (docs/node.md "目标"): its row as the node shares it; its card's own, and
+  // 编辑资料, the node's.
+  const far = isFar(id);
+  const may = mayAct(members) && !far;
+  const farRow = useNodeRow(id);
+  const row = useList()?.find((x) => x.id === id) ?? farRow;
   const [edit, setEdit] = useState(false);
   // Asked as 编辑资料 asks (one query): what it shows is what is being changed there.
-  const q = useQuery({ ...profileQ(id), staleTime: 5_000 });
+  const q = useQuery({ ...profileQ(id), staleTime: 5_000, enabled: !far });
   const qc = useQueryClient();
   if (edit) return <EditBody editing={{ channel: id }} back={() => setEdit(false)} done={done} />;
   const p = q.data;
@@ -37,7 +43,7 @@ export function ChannelCard({ id, agent, done }: { id: string; agent: Agent; don
   return (
     <ProfileCard
       face={
-        <span className={cn("grid size-14 place-items-center rounded-full", !several && "bg-fill")}>
+        <span className={cn("grid size-14 place-items-center rounded-full", !several && "g-disc")}>
           <Face id={id} agent={sole?.agent ?? agent} size={56} logo={30} channel none={several ? <FaceStack members={group} size={56} /> : sole ? <Face id={sole.id} agent={sole.agent} size={56} logo={30} /> : undefined} />
         </span>
       }
