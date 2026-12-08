@@ -19,18 +19,19 @@ import (
 // classify puts each session shown for the first time in a folder group (a workspace; the
 // user, 2026-11-08: a group is only a folder), once: a subagent its launcher's; else the group of
 // the deepest folder holding it; else a new group of its own folder, or of the outermost folder
-// of the sessions seen in this same look that holds it (an executor's sessions all seen at once
-// make one group, not one a subfolder). The home folder and / hold only sessions right in them, so
-// one session there does not swallow every project. Hidden ones (the archive) wait for their first
-// activity. Oldest first, so a launcher seen in the same look is put somewhere before the sessions
-// it started. A session in none (made before groups were folders, or its group deleted) is put in
-// one too, unless you moved it there; so is one discovery put in a group of another machine (its
-// executor paired again, a new terminal ID: its sessions came back under it; or put with its
-// caller's across machines, as once was: the user, 2026-11-10). A dsh session in none of DSH
-// Desktop's workspaces there (loose: its 未分组) stays in none, not listed (the user, 2026-11-10).
+// of the sessions seen in this same look that holds it. The home folder and / hold only sessions
+// right in them, so one session there does not swallow every project. Hidden ones (the archive)
+// wait for their first activity. Oldest first, so a launcher seen in the same look is put
+// somewhere before the sessions it started. A session in none (made before groups were folders,
+// or its group deleted) is put in one too, unless you moved it there. A session at another
+// computer goes in a group of its folder there only if one was made by hand (kumo, 2026-12-08: a
+// group is this server's, bound to a folder at a computer by hand alone); else it stays in none.
+// A dsh session in none of DSH Desktop's workspaces there (loose: its 未分组) stays in none, not
+// listed (the user, 2026-11-10).
 // A group is never moved into another, nor its sessions (kumo, 2026-11-30; it was stored once, a
 // group made later swallowing those already in its folder); every group is drawn at the top
-// (2026-12-01).
+// (2026-12-01). A folder whose group was removed, and those below it, get no group again: their
+// sessions stay in none, till a group is made there by hand (otae, kumo, 2026-12-08).
 func (x *Index) classify() {
 	assigned, err := x.o.Store.Assignments()
 	if err != nil {
@@ -46,11 +47,16 @@ func (x *Index) classify() {
 	if ws, err := x.o.Store.Workspaces(); err == nil {
 		roots = x.rootsOf(ws)
 	}
+	marks, err := x.o.Store.Ungrouped()
+	if err != nil {
+		x.o.Logf("discover: %v", err)
+		return
+	}
 	type fresh struct {
 		id, cwd, launcher string
 		sub               bool
+		remote            bool // at another computer
 		at                time.Time
-		from              int64 // the group of another machine it is in; 0: in none
 	}
 	var news []fresh
 	x.mu.Lock()
@@ -59,16 +65,8 @@ func (x *Index) classify() {
 			continue
 		}
 		a, ok := assigned[id]
-		// Put by discovery in a group of another machine; not a subagent, which goes with its
-		// parent wherever that is.
-		root := roots[a.Workspace]
-		stray := ok && !a.Manual && !e.sub && a.Workspace != 0 && root != "" && machineOf(root) != e.machine
-		if (!ok || a.Workspace == 0 && !a.Manual || stray) && e.cwd != "" && vis.Shown(string(e.agent), id) {
-			n := fresh{id: id, cwd: remote.GroupPath(e.machine, e.cwd), launcher: x.launcherOf(e), sub: e.sub, at: e.mtime}
-			if stray {
-				n.from = a.Workspace
-			}
-			news = append(news, n)
+		if (!ok || a.Workspace == 0 && !a.Manual) && e.cwd != "" && vis.Shown(string(e.agent), id) {
+			news = append(news, fresh{id: id, cwd: remote.GroupPath(e.machine, e.cwd), launcher: x.launcherOf(e), sub: e.sub, remote: e.machine != "", at: e.mtime})
 		}
 	}
 	x.mu.Unlock()
@@ -81,13 +79,19 @@ func (x *Index) classify() {
 		}
 		if ws == 0 {
 			ws = x.groupOf(n.cwd, roots)
+			if x.ungrouped(n.cwd, roots[ws], marks) {
+				continue // in a folder whose group was removed: in none
+			}
+		}
+		if ws == 0 && n.remote {
+			continue // at another computer, no group made there by hand: in none
 		}
 		if ws == 0 {
 			// The outermost folder of this look's sessions holding it: made before those in its
 			// subfolders are put, so they go in it.
 			dir := n.cwd
 			for _, o := range news {
-				if len(o.cwd) < len(dir) && x.holds(o.cwd, n.cwd) {
+				if !o.remote && len(o.cwd) < len(dir) && x.holds(o.cwd, n.cwd) {
 					dir = o.cwd
 				}
 			}
@@ -98,15 +102,7 @@ func (x *Index) classify() {
 			}
 			ws, roots[w.ID] = w.ID, w.Path
 		}
-		var ok bool
-		if n.from != 0 && ws == n.from {
-			continue // where it is: nothing changed
-		}
-		if n.from != 0 {
-			ok, err = x.o.Store.Regroup(n.id, n.from, ws)
-		} else {
-			ok, err = x.o.Store.AssignAuto(n.id, ws)
-		}
+		ok, err := x.o.Store.AssignAuto(n.id, ws)
 		if err != nil {
 			x.o.Logf("discover: %v", err)
 			return
@@ -195,6 +191,17 @@ func (x *Index) scratch(root string) bool {
 // homeLike: a home folder on Windows, macOS or Linux, '/'-separated.
 var homeLike = regexp.MustCompile(`^(?:[A-Za-z]:/Users/[^/]+|/Users/[^/]+|/home/[^/]+|/root)/?$`)
 
+// ungrouped: cwd is in a folder whose group was removed (marks), or below it, deeper than root, the
+// folder of the group holding it now ("" none): no group is made for it, nor is it put in that one.
+func (x *Index) ungrouped(cwd, root string, marks []store.Ungrouped) bool {
+	for _, m := range marks {
+		if len(m.Path) > len(root) && (cwd == m.Path || !m.Only && within(cwd, m.Path)) {
+			return true
+		}
+	}
+	return false
+}
+
 // groupOf is the group of the deepest folder holding cwd; 0 if none does.
 func (x *Index) groupOf(cwd string, roots map[int64]string) int64 {
 	best, depth := int64(0), -1
@@ -207,16 +214,26 @@ func (x *Index) groupOf(cwd string, roots map[int64]string) int64 {
 }
 
 // GroupFor is the group a session in cwd goes in as it is made (the session manager, before its
-// transcript is there): the deepest holding it; else a new group of cwd. 0 if it cannot be had.
-// One started from a session at another machine is grouped by its own folder there; the page
-// hangs it under its launcher (the user, 2026-11-10).
+// transcript is there): the deepest holding it; else a new group of cwd. 0 if it cannot be had,
+// or cwd is in a folder whose group was removed (classify). At another computer ("<computer>:
+// <path>"): only a group made there by hand holds it; none is made (kumo, 2026-12-08).
 func (x *Index) GroupFor(cwd string) int64 {
 	ws, err := x.o.Store.Workspaces()
 	if err != nil {
 		x.o.Logf("discover: %v", err)
 		return 0
 	}
-	if id := x.groupOf(cwd, x.rootsOf(ws)); id != 0 {
+	marks, err := x.o.Store.Ungrouped()
+	if err != nil {
+		x.o.Logf("discover: %v", err)
+		return 0
+	}
+	roots := x.rootsOf(ws)
+	id := x.groupOf(cwd, roots)
+	if x.ungrouped(cwd, roots[id], marks) {
+		return 0
+	}
+	if id != 0 || machineOf(cwd) != "" {
 		return id
 	}
 	w, err := x.groupFor(cwd)
@@ -288,8 +305,7 @@ func (x *Index) Workspaces() ([]api.Workspace, error) {
 	}
 	out := make([]api.Workspace, 0, len(ws))
 	for _, w := range ws {
-		only := w.Path == "/" || w.Path == x.o.Home || x.remoteTop(w.Path) || w.Flat
-		out = append(out, api.Workspace{ID: w.ID, Name: w.Name, Path: w.Path, Only: only, Scratch: x.scratch(w.Path), Gone: x.goneGroup(gone, w.Path)})
+		out = append(out, x.workspace(w, gone))
 	}
 	// In the order they were dragged to; those never dragged after them, as made.
 	rank := func(w api.Workspace) int {
@@ -323,23 +339,73 @@ func (x *Index) goneGroup(gone map[store.GoneFolder]int64, path string) bool {
 	return ok
 }
 
+// workspace is group w as the API gives it: at another computer, that computer and its name;
+// its folder gone by gone (Store.GoneFolders; nil none).
+func (x *Index) workspace(w store.Workspace, gone map[store.GoneFolder]int64) api.Workspace {
+	out := api.Workspace{ID: w.ID, Name: w.Name, Path: w.Path, Only: x.onlyOwn(w), Scratch: x.scratch(w.Path), Gone: x.goneGroup(gone, w.Path)}
+	if p := place.FromKey(w.Path); p.App != "" {
+		out.Computer, out.ComputerName, out.Folder = p.App, x.computerName(p.App), p.Path
+	}
+	return out
+}
+
+// computerName is computer id's name now, as the server names its app (SetNames); "" unknown.
+func (x *Index) computerName(id string) string {
+	if f := x.computerNames.Load(); f != nil {
+		return (*f)(id)
+	}
+	return ""
+}
+
+// SetNames tells the index the name of each computer joined here (by its app ID; "" none), for
+// its groups (api.Workspace.ComputerName), and lists them again.
+func (x *Index) SetNames(f func(id string) string) {
+	x.computerNames.Store(&f)
+	x.Changed()
+}
+
+// onlyOwn: group w holds only the sessions right in its folder (/, a home, one split; holds).
+func (x *Index) onlyOwn(w store.Workspace) bool {
+	return w.Path == "/" || w.Path == x.o.Home || x.remoteTop(w.Path) || w.Flat
+}
+
 // groupKey is a group's key in the stored order.
 func groupKey(id int64) string { return "w" + strconv.FormatInt(id, 10) }
 
-// CreateWorkspace makes the group of folder path (absolute); name "" is the folder's name. It
-// takes no session already grouped. Sessions make their groups (classify, GroupFor); this is for
-// tests and a group made ahead.
+// CreateWorkspace makes the group of folder path by hand (POST internal/guilds): absolute here, or
+// "<computer>:<path with />" at a computer (place.Key; the one way a group is made there); name ""
+// is the folder's name. It takes no session already grouped. A folder whose group was removed is
+// grouped again from now on.
 func (x *Index) CreateWorkspace(path, name string) (api.Workspace, error) {
-	path = filepath.Clean(path)
+	at := place.FromKey(path)
+	if at.App == "" {
+		path = filepath.Clean(path)
+		at.Path = path
+	}
 	if name = oneLine(name); name == "" {
-		name = filepath.Base(path)
+		name = folderName(at.Path)
 	}
 	id, err := x.o.Store.CreateWorkspace(name, path)
 	if err != nil {
 		return api.Workspace{}, err
 	}
+	if err := x.o.Store.Regrouped(path); err != nil {
+		return api.Workspace{}, err
+	}
 	x.Changed()
-	return api.Workspace{ID: id, Name: name, Path: path}, nil
+	return x.workspace(store.Workspace{ID: id, Name: name, Path: path}, nil), nil
+}
+
+// folderName is the last name of folder p ('/' or '\'-separated); p itself at a root.
+func folderName(p string) string {
+	t := strings.TrimRight(p, `/\`)
+	if i := strings.LastIndexAny(t, `/\`); i >= 0 && i < len(t)-1 {
+		return t[i+1:]
+	}
+	if t == "" {
+		return p
+	}
+	return t
 }
 
 func (x *Index) RenameWorkspace(id int64, name string) error {
@@ -473,13 +539,24 @@ func (x *Index) publishGuilds() {
 	x.o.Hub.Set("guilds", g)
 }
 
-// DeleteWorkspace drops a group; its sessions are grouped again by their folders (classify).
+// DeleteWorkspace removes a group: its sessions go to none (未分组, Satori's loose) and stay
+// there, and its folder, and those below it, get no group again till one is made there by hand
+// (classify; otae, kumo, 2026-12-08). A group of / or a home, which held only its own, marks
+// only its own.
 func (x *Index) DeleteWorkspace(id int64) error {
 	before, err := x.o.Store.Assignments()
 	if err != nil {
 		return err
 	}
-	if err := x.o.Store.DeleteWorkspace(id); err != nil {
+	ws, err := x.o.Store.Workspaces()
+	if err != nil {
+		return err
+	}
+	only := false
+	if i := slices.IndexFunc(ws, func(w store.Workspace) bool { return w.ID == id }); i >= 0 {
+		only = x.onlyOwn(ws[i])
+	}
+	if err := x.o.Store.DeleteWorkspace(id, only); err != nil {
 		return err
 	}
 	var ids []string

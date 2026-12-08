@@ -447,6 +447,13 @@ func (s *Server) ServeOn(ctx context.Context, f *Front) error {
 	}
 	go s.files.Janitor(ctx)
 	s.startCLIUsage(ctx)
+	if s.Discover != nil {
+		// A group at a computer says the computer's name (api.Workspace.ComputerName).
+		s.Discover.SetNames(func(id string) string {
+			info, _ := s.gate().Endpoint(id)
+			return info.Name
+		})
+	}
 	if f.h[0].Load() == nil {
 		f.Use(s.Handler(false), s.Handler(true))
 	}

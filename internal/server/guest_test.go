@@ -1125,7 +1125,7 @@ func TestFolderGrants(t *testing.T) {
 		t.Fatalf("its stream's list: E not in A's group: %+v", rows)
 	}
 	// The group gone: the grant with it.
-	if err := s.st.DeleteWorkspace(w.groupA); err != nil {
+	if err := s.st.DeleteWorkspace(w.groupA, false); err != nil {
 		t.Fatal(err)
 	}
 	if g, _ := s.st.LoginGuilds(w.guest); len(g) != 0 {

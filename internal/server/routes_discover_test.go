@@ -56,8 +56,8 @@ func TestWorkspacesAndFolders(t *testing.T) {
 		t.Errorf("outside the home: %d", code)
 	}
 
-	// Groups: none made by hand (the user, 2026-11-08); a channel made with an agent in a folder
-	// makes its group, which is renamed and listed. The channel and its agent's session are each
+	// Groups: no workspaces route (one is made by hand at POST internal/guilds, TestCreateGuild);
+	// a channel made with an agent in a folder makes its group, which is renamed and listed. The channel and its agent's session are each
 	// a row, both in the group.
 	if code := call(t, c, "POST", base+"/v1/internal/workspaces", map[string]string{"path": made.Path}, nil); code != http.StatusNotFound {
 		t.Errorf("a workspace made by hand: %d", code)

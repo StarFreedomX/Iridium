@@ -20,6 +20,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/fsnotify/fsnotify"
@@ -129,6 +130,9 @@ type Index struct {
 	files     map[string]*transcript.File
 	changed   map[string]bool
 	whole     bool // the list as a whole changed
+
+	// computerNames: each computer's name by its app ID (SetNames).
+	computerNames atomic.Pointer[func(id string) string]
 
 	namesMu sync.Mutex
 	names   map[string]string // Codex's thread names
