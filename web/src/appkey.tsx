@@ -129,9 +129,12 @@ export function AppName() {
             }
           : undefined
       }
-      className="-mx-1.5 min-w-0 truncate rounded-sm px-1.5 py-0.5 text-left text-base font-semibold tracking-[-0.01em] hover:g-picked"
+      // Pointed at, a box with as much room either side of the word, its left margin taken back
+      // so the word stays put, a little air left before the link's dot; as high as the strip's
+      // keys, centred with the mark (kumo, 2026-12-08: it hugged the word and touched "134ms").
+      className="-ml-2 -mr-0.5 flex h-7 min-w-0 items-center rounded-md px-2 text-left text-base font-semibold tracking-[-0.01em] hover:g-picked"
     >
-      {name}
+      <span className="min-w-0 truncate">{name}</span>
     </button>
   );
 }

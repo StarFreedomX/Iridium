@@ -646,7 +646,7 @@ function Empty({ onSheet, onMe, onSide }: { onSheet?: () => void; onMe?: () => v
       <div data-app-drag className="absolute inset-x-0 top-0 z-2 flex h-12 items-center justify-end pr-2 pointer-coarse:h-13">
         {/* A phone's key to its sheet, where a chat's bar has it. */}
         {onSheet && (
-          <button type="button" aria-label={t("nav.sidebar")} onClick={onSheet} className="g-press ml-2 flex items-center gap-2.5 rounded-md p-2 hover:g-picked">
+          <button type="button" aria-label={t("nav.sidebar")} onClick={onSheet} className="g-press mr-1.5 ml-2 flex items-center gap-2.5 rounded-md p-2 hover:g-picked">
             <IrMark size={18} className="text-ink" />
             <span className="text-base font-semibold">Iridium</span>
           </button>
