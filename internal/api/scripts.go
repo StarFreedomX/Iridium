@@ -5,13 +5,15 @@ package api
 // the channel's folder at the host. What it prints is said in the channel under its name; with
 // ir it may do anything else (IRIDIUM_SCRIPT names it, its words are said as its own).
 // Name: one in the channel, as a nick is written; Enabled: off, it keeps its place and does not run. Made, Changed: who
-// made it and who changed it last; Last: its latest run.
+// made it and who changed it last; Last: its latest run. Color: its colour tag (kumo, 2026-12-08),
+// a stroke over its name and its card's band.
 type Script struct {
 	Channel string     `json:"channel"`
 	Name    string     `json:"name"`
 	Run     string     `json:"run"`
 	On      []Trigger  `json:"on"`
 	Enabled bool       `json:"enabled"`
+	Color   Color      `json:"color,omitempty"`
 	Made    ScriptBy   `json:"made"`
 	Changed ScriptBy   `json:"changed"`
 	Last    *ScriptRun `json:"last,omitempty"`
@@ -74,6 +76,8 @@ type ScriptPatch struct {
 	Run     *string    `json:"run,omitempty"`
 	On      *[]Trigger `json:"on,omitempty"`
 	Enabled *bool      `json:"enabled,omitempty"`
+	// Color: one of Colors, "" takes it off.
+	Color *Color `json:"color,omitempty"`
 }
 
 // ScriptRun is one run of a script: At, when it began (ms), Ms, how long it took; Trigger, what

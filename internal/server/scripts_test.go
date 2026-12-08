@@ -145,6 +145,48 @@ func TestScripts(t *testing.T) {
 	l.waitSaid("web", ch, "event:", "删除了命令「bad」")
 }
 
+// A script's colour (kumo, 2026-12-08): one of the six or none, kept through a rename; its colour
+// alone no line in the channel, who changed it last as it was.
+func TestScriptColor(t *testing.T) {
+	t.Parallel()
+	l := start(t)
+	ch := l.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: l.work, Text: "first"})
+	l.waitReply("web", ch, "ok: first")
+	path := "/v1/internal/channels/" + ch + "/scripts"
+	var made, x api.Script
+	l.want(200, "web", "POST", path, api.NewScript{Name: "watch", Run: "true", On: []api.Trigger{{Command: "/watch"}}}, &made)
+	if made.Color != "" {
+		t.Fatalf("a colour at first: %+v", made)
+	}
+	green := api.ColorGreen
+	l.want(200, "web", "PATCH", path+"/watch", api.ScriptPatch{Color: &green}, &x)
+	if x.Color != api.ColorGreen || x.Changed != made.Changed {
+		t.Errorf("green: %+v", x)
+	}
+	for _, bad := range []api.Color{"gray", "#00ff00", "Green"} {
+		l.want(400, "web", "PATCH", path+"/watch", api.ScriptPatch{Color: &bad}, nil)
+	}
+	name := "watcher"
+	l.want(200, "web", "PATCH", path+"/watch", api.ScriptPatch{Name: &name}, &x)
+	var all []api.Script
+	l.want(200, "web", "GET", path, nil, &all)
+	if len(all) != 1 || all[0].Name != "watcher" || all[0].Color != api.ColorGreen {
+		t.Errorf("renamed: %+v", all)
+	}
+	none := api.Color("")
+	var off api.Script
+	l.want(200, "web", "PATCH", path+"/watcher", api.ScriptPatch{Color: &none}, &off)
+	if off.Color != "" || off.Name != "watcher" {
+		t.Errorf("taken off: %+v", off)
+	}
+	l.waitSaid("web", ch, "event:", "把命令「watch」改名为「watcher」")
+	for _, m := range l.said("web", ch) {
+		if strings.Contains(m, "修改了命令") {
+			t.Errorf("its colour told: %s", m)
+		}
+	}
+}
+
 // A script and an agent waking each other stop as two agents do: the agent's turns of words
 // alone counted, MaxIdle of them in a row (a script's own runs not).
 func TestScriptHops(t *testing.T) {

@@ -11,12 +11,13 @@ import { useQuery } from "../../api/query";
 import { Activity, Bot, ChevronLeft, ChevronRight, CircleOff, CirclePlay, Clock, LoaderCircle, MessageSquare, PencilLine, Play, Plus, SquareSlash, SquareTerminal, Terminal, Trash2 } from "lucide-react";
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
 import { api, ApiError } from "../../api/client";
-import type { Agent, NewScript, Script, ScriptBy, ScriptRun, Trigger } from "../../api/types.gen";
+import type { Agent, Color, NewScript, Script, ScriptBy, ScriptRun, Trigger } from "../../api/types.gen";
 import { t, useLang } from "../../i18n";
 import { Segmented } from "../../me";
 import { openChat } from "../../route";
 import { useManages } from "../../data";
 import { useCarried, useList } from "../../store";
+import { Marked, TagDots } from "../../colors";
 import { errText, toast } from "../../toast";
 import { ago, cn, CopyKey, IconKey, MENU_ITEM, MenuPortal, PopSurface, ROOM_SIDE, useMinute, usePointAnchor } from "../../ui";
 import { POPUP } from "./invite";
@@ -91,7 +92,8 @@ export function ScriptPop({ channel, anchor, page, done, still, align }: { chann
 }
 
 /** A command's face's menu, the right button or a finger held down, as an agent's face has one:
- *  运行, 停用/启用, 编辑, and 删除 last, in red, asked again in place. */
+ *  运行, 停用/启用, 编辑, and 删除 in red, asked again in place; its colour's six dots at the foot,
+ *  as an agent's and a folder's (colors.tsx TagDots; kumo, 2026-12-08). */
 export function ScriptMenu({ channel, name, at, close, open }: { channel: string; name: string; at: { x: number; y: number } | null; close: () => void; open: (p: ScriptPage) => void }) {
   const anchor = usePointAnchor(at);
   const qc = useQueryClient();
@@ -130,6 +132,7 @@ export function ScriptMenu({ channel, name, at, close, open }: { channel: string
                 { tone: "text-err", keep: !sure },
               )}
             </div>
+            <TagDots tags={{ value: x.color, set: (color) => (put({ ...x, color: color || undefined }), void api.patchScript(channel, name, { color: color as Color }).then(put, (e) => (put(x), fail(e)))) }} i={4} />
           </Menu.Popup>
         </Menu.Positioner>
       </MenuPortal>
@@ -238,6 +241,12 @@ function Card({ channel, name, runNow, dir, back, edit, done }: { channel: strin
         face={<ScriptFace size={56} />}
         glow={false}
         name={x.name}
+        color={x.color}
+        title={
+          <Marked color={x.color} wrap>
+            {x.name}
+          </Marked>
+        }
         state={state && <span className={cn(x.enabled && "text-err")}>{state}</span>}
         keys={keys}
         more={

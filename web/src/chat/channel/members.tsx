@@ -196,6 +196,7 @@ function CardOf({ channel, a, can, call, record, may, done, edit }: Parameters<t
         </span>
       }
       name={name}
+      color={color}
       title={
         <Marked color={color} wrap>
           {name}

@@ -235,6 +235,26 @@ func (s *Server) scriptPatch(w http.ResponseWriter, r *http.Request) {
 		x.Enabled = *p.Enabled
 		what = append(what, cond(x.Enabled, "enabled", "disabled"))
 	}
+	// Its colour (kumo, 2026-12-08): one of the six or none. Its colour alone is no change of
+	// what it does: no line in the channel, who changed it last as it was.
+	if p.Color != nil {
+		if *p.Color != "" && !slices.Contains(api.Colors, *p.Color) {
+			s.error(w, errColor)
+			return
+		}
+		if string(*p.Color) != x.Color {
+			x.Color = string(*p.Color)
+			if len(what) == 0 {
+				if err := s.st.PutScript(was.Name, x); err != nil {
+					s.fault(w, err)
+					return
+				}
+				s.scriptsChanged(ch)
+				reply(w, http.StatusOK, s.scriptOut(x))
+				return
+			}
+		}
+	}
 	if len(what) == 0 {
 		reply(w, http.StatusOK, s.scriptOut(x))
 		return
@@ -401,7 +421,7 @@ func byOf(raw string) api.ScriptBy {
 }
 
 func (s *Server) scriptOut(x store.Script) api.Script {
-	out := api.Script{Channel: x.Channel, Name: x.Name, Run: x.Run, On: triggersOf(x), Enabled: x.Enabled, Made: byOf(x.Made), Changed: byOf(x.Changed)}
+	out := api.Script{Channel: x.Channel, Name: x.Name, Run: x.Run, On: triggersOf(x), Enabled: x.Enabled, Color: api.Color(x.Color), Made: byOf(x.Made), Changed: byOf(x.Changed)}
 	if out.Made.At == 0 {
 		out.Made.At = x.CreatedAt
 	}

@@ -3020,7 +3020,8 @@ export interface RolePatch {
  * the channel's folder at the host. What it prints is said in the channel under its name; with
  * ir it may do anything else (IRIDIUM_SCRIPT names it, its words are said as its own).
  * Name: one in the channel, as a nick is written; Enabled: off, it keeps its place and does not run. Made, Changed: who
- * made it and who changed it last; Last: its latest run.
+ * made it and who changed it last; Last: its latest run. Color: its colour tag (kumo, 2026-12-08),
+ * a stroke over its name and its card's band.
  */
 export interface Script {
   channel: string;
@@ -3028,6 +3029,7 @@ export interface Script {
   run: string;
   on: Trigger[];
   enabled: boolean;
+  color?: Color;
   made: ScriptBy;
   changed: ScriptBy;
   last?: ScriptRun;
@@ -3094,6 +3096,10 @@ export interface ScriptPatch {
   run?: string;
   on?: Trigger[];
   enabled?: boolean;
+  /**
+   * Color: one of Colors, "" takes it off.
+   */
+  color?: Color;
 }
 /**
  * ScriptRun is one run of a script: At, when it began (ms), Ms, how long it took; Trigger, what

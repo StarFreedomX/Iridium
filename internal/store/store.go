@@ -602,6 +602,9 @@ var schema = []string{
 		only INTEGER NOT NULL DEFAULT 0,
 		at   INTEGER NOT NULL
 	);`,
+	// 83: a script's colour tag (kumo, 2026-12-08), one of api.Colors or "": over its name, its
+	// card's band (docs/channels.md "脚本").
+	`ALTER TABLE channel_scripts ADD COLUMN color TEXT NOT NULL DEFAULT '';`,
 }
 
 // idleConns is how many connections to the database are kept open while unused.

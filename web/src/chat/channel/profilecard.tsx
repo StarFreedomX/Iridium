@@ -4,6 +4,7 @@
 // the banner's lower edge, then what it is called, what it runs as and its state, its intro (a
 // person's signature), its keys.
 import { FaceGlow } from "../../glow";
+import type { Color } from "../../api/types.gen";
 import { useQueryClient } from "@tanstack/react-query";
 import { useQuery } from "../../api/query";
 import { useEffect, useRef, type ReactNode } from "react";
@@ -37,16 +38,19 @@ export type CardKey = { icon: ReactNode; label: string; run: () => void; disable
 
 /** face: 56 across, round; glow: its colours blurred over the banner (false: a face of none, as a
  *  command's, whose glow would be a grey haze: the band's colour alone, FaceGlow). title: the name
- *  as drawn, where it is more than its words (an agent's under its colour's stroke). sub: the line under the name (what an agent runs as, a person's
+ *  as drawn, where it is more than its words (an agent's under its colour's stroke); color: its
+ *  colour tag, the banner's colour (FaceGlow). sub: the line under the name (what an agent runs as, a person's
  *  app); state: the line after it (an agent's lamp and state). more: what else it shows, before
  *  its keys; after: under that (a script's runs, script.tsx); its keys always last, at the bottom (kumo, 2026-12-08). */
-export function ProfileCard({ face, glow = true, name, title, sub, state, note, keys, more, after }: { face: ReactNode; glow?: boolean; name: string; title?: ReactNode; sub?: ReactNode; state?: ReactNode; note?: string; keys: CardKey[]; more?: ReactNode; after?: ReactNode }) {
+export function ProfileCard({ face, glow = true, name, title, color, sub, state, note, keys, more, after }: { face: ReactNode; glow?: boolean; name: string; title?: ReactNode; color?: Color; sub?: ReactNode; state?: ReactNode; note?: string; keys: CardKey[]; more?: ReactNode; after?: ReactNode }) {
   const aheads = keys.flatMap((k) => (k.ahead ? [k.ahead] : []));
   useAhead(aheads.length ? () => aheads.forEach((f) => f()) : undefined, [aheads.length]);
   return (
     <div className="flex flex-col">
       <div className="relative h-19 shrink-0 overflow-hidden border-b border-edge">
-        <FaceGlow seed={name}>{glow ? face : null}</FaceGlow>
+        <FaceGlow seed={name} color={color}>
+          {glow ? face : null}
+        </FaceGlow>
       </div>
       <div className="flex flex-col px-3.5 pb-3.5">
         {/* On the banner's lower edge, ringed in the card's ground. The words under it set in as far as the rows below (ROW's px-2; kumo, 2026-12-08). */}

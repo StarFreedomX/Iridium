@@ -1152,7 +1152,8 @@ function ScriptGroup({ msgs, bare, channel, agents, quote, quoted, old, jump }: 
   const size = useChatFace();
   // Its face pressed: the command's card (script.tsx), for one who sees the channel's commands.
   const name = scriptName(msgs[0]);
-  const known = !!useScripts(channel)?.some((x) => x.name === name);
+  const script = useScripts(channel)?.find((x) => x.name === name);
+  const known = !!script;
   const faceKey = useRef<HTMLButtonElement>(null);
   const [card, setCard] = useState<ScriptPage | null>(null);
   const [menuAt, setMenuAt] = useMenuAt();
@@ -1182,7 +1183,10 @@ function ScriptGroup({ msgs, bare, channel, agents, quote, quoted, old, jump }: 
       )}
       <Run className="flex min-w-0 flex-1 flex-col gap-1.5">
         <div data-lead="" className={cn("flex min-h-(--text-xs--line-height) min-w-0 items-center gap-1.5", bare && "hidden")}>
-          <span className="chat-sender-name min-w-0 truncate font-medium text-ink-2">{scriptName(msgs[0])}</span>
+          {/* Its colour a stroke over its name, as an agent's (colors.tsx). */}
+          <Marked color={script?.color} className="chat-sender-name shrink-[0.25] font-medium text-ink-2">
+            {scriptName(msgs[0])}
+          </Marked>
           <When time={msgs[0]?.time} n={msgs[0]?.n} lead />
         </div>
         {msgs.map((m) => {
