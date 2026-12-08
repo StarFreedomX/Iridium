@@ -40,10 +40,22 @@ func (host) Native(p string) string {
 func (host) IsAbs(p string) bool          { return filepath.IsAbs(p) }
 func (host) Join(dir, name string) string { return filepath.Join(dir, name) }
 func (host) Roots() []string              { return nil }
+func (host) Page(p string) string         { return p }
 func (host) WriteMax() int64              { return 0 }
+
+func (host) Dir(p string) string {
+	if d := filepath.Dir(p); d != p {
+		return d
+	}
+	return ""
+}
 
 func (h host) Browser(scope ...string) Folder {
 	return host{fs: h.fs, browser: true, scope: scope}
+}
+
+func (h host) Within(scope ...string) Folder {
+	return host{fs: h.fs, browser: h.browser, scope: scope}
 }
 
 // real is path as the guard (and the browser's rules) let it be used: symlinks resolved.

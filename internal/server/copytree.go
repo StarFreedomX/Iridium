@@ -2,11 +2,9 @@ package server
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
-	"time"
 
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/folder"
@@ -21,7 +19,7 @@ type treeStep struct {
 	dir      bool
 	from     folder.Folder
 	src, dst string
-	size     int64
+	file     api.DirEntry // a file's, as listed
 }
 
 // errTreeTooBig: a copy of folders past treeMost.
@@ -40,7 +38,7 @@ func (s *Server) copyTree(w http.ResponseWriter, r *http.Request, froms []copyEn
 		end  copyEnd
 		name string
 		dir  bool
-		size int64
+		st   api.DirEntry
 	}
 	var srcs []source
 	for _, f := range froms {
@@ -53,7 +51,7 @@ func (s *Server) copyTree(w http.ResponseWriter, r *http.Request, froms []copyEn
 			fail(w, http.StatusBadRequest, "not a file or a folder: "+f.path)
 			return
 		}
-		srcs = append(srcs, source{f, st.Name, st.Type == "dir", st.Size})
+		srcs = append(srcs, source{f, st.Name, st.Type == "dir", st})
 	}
 	// Where each goes.
 	at, err := to.fold.Stat(ctx, to.path)
@@ -91,8 +89,8 @@ func (s *Server) copyTree(w http.ResponseWriter, r *http.Request, froms []copyEn
 			}
 		}
 		if !src.dir {
-			steps = append(steps, treeStep{from: src.end.fold, src: src.end.path, dst: dst, size: src.size})
-			total += src.size
+			steps = append(steps, treeStep{from: src.end.fold, src: src.end.path, dst: dst, file: src.st})
+			total += src.st.Size
 			continue
 		}
 		n, err := walkTree(ctx, src.end.fold, src.end.path, to.fold, dst, &steps, &total)
@@ -110,38 +108,27 @@ func (s *Server) copyTree(w http.ResponseWriter, r *http.Request, froms []copyEn
 	for _, st := range steps {
 		if !st.dir {
 			files++
-			if most := to.fold.WriteMax(); most > 0 && st.size > most {
-				fail(w, http.StatusRequestEntityTooLarge, fmt.Sprintf("%s: %d bytes: to that computer at most %d (its Iridium is older)", st.src, st.size, most))
+			if most := to.fold.WriteMax(); most > 0 && st.file.Size > most {
+				fail(w, http.StatusRequestEntityTooLarge, fmt.Sprintf("%s: %d bytes: to that computer at most %d (its Iridium is older)", st.src, st.file.Size, most))
 				return
 			}
 		}
 	}
-	rc := http.NewResponseController(w)
-	_ = rc.SetWriteDeadline(time.Time{})
-	w.Header().Set("Content-Type", "application/x-ndjson")
-	w.Header().Set("Cache-Control", "no-store")
-	w.WriteHeader(http.StatusOK)
-	enc := json.NewEncoder(w)
+	line := copyLines(w)
 	var done int64
-	last := time.Now()
-	tell := func(n int64) {
-		if time.Since(last) >= 250*time.Millisecond {
-			_ = enc.Encode(api.CopyProgress{Done: done + n, Size: total})
-			_ = rc.Flush()
-			last = time.Now()
-		}
-	}
 	for _, st := range steps {
 		if st.dir {
 			if err := to.fold.Mkdir(ctx, st.dst); err != nil {
-				_ = enc.Encode(api.CopyProgress{Done: done, Size: total, Error: st.dst + ": " + err.Error()})
+				line(api.CopyProgress{Done: done, Size: total, Error: st.dst + ": " + err.Error()})
 				return
 			}
 			continue
 		}
-		res, err := copyPieces(ctx, copyEnd{st.from, st.src}, copyEnd{to.fold, st.dst}, st.size, tell, s.copyPiece)
+		// Each file one copy (copyOne's): it goes on if the asker goes away; the rest do not.
+		job := s.copies.Start(ctx, st.from, st.src, st.file, to.fold, st.dst)
+		res, err := waitCopy(ctx, job, func(p api.CopyProgress) { line(api.CopyProgress{Done: done + p.Done, Size: total}) })
 		if err != nil {
-			_ = enc.Encode(api.CopyProgress{Done: done, Size: total, Error: st.src + ": " + err.Error()})
+			line(api.CopyProgress{Done: done, Size: total, Error: st.src + ": " + err.Error()})
 			return
 		}
 		done += res.Done
@@ -150,7 +137,7 @@ func (s *Server) copyTree(w http.ResponseWriter, r *http.Request, froms []copyEn
 	if !several && there {
 		out = to.fold.Join(to.path, srcs[0].name)
 	}
-	_ = enc.Encode(api.CopyProgress{Done: done, Size: done, Path: out, Files: files, Skipped: skipped})
+	line(api.CopyProgress{Done: done, Size: done, Path: out, Files: files, Skipped: skipped})
 }
 
 // walkTree adds to steps the folder at path in fold copied to dst in into: dst made, then each
@@ -170,7 +157,7 @@ func walkTree(ctx context.Context, fold folder.Folder, path string, into folder.
 		src, to := fold.Join(path, e.Name), into.Join(dst, e.Name)
 		switch e.Type {
 		case "file":
-			*steps = append(*steps, treeStep{from: fold, src: src, dst: to, size: e.Size})
+			*steps = append(*steps, treeStep{from: fold, src: src, dst: to, file: e})
 			*total += e.Size
 		case "dir":
 			n, err := walkTree(ctx, fold, src, into, to, steps, total)

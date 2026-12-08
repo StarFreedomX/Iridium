@@ -31,7 +31,7 @@ func TestWorkspacesAndFolders(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer d.Close()
-	s.Discover, s.Folders = d, discover.DefaultFolders(root)
+	s.Discover, s.FolderRoots = d, []string{root}
 	srv := httptest.NewServer(s.Handler(false))
 	defer srv.Close()
 	c, base := logged(s, srv.Client()), srv.URL

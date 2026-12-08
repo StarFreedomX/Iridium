@@ -119,13 +119,13 @@ func TestCopyAcrossMachines(t *testing.T) {
 }
 
 // To a machine that writes in pieces (wire.CapWritePart): a file of 20 MB arrives whole, its
-// sha256 the same; not over a file there, nor one made there meanwhile; a copy cut off leaves
-// nothing at the place, nor its part beside it.
+// sha256 the same; not over a file there, nor one made there meanwhile; a copy whose asker goes
+// away goes on, whole at the place, no part beside it.
 func TestCopyAcrossInPieces(t *testing.T) {
 	t.Parallel()
 	var hook atomic.Pointer[func(int64)]
 	l, there, copyLast, copyCtx := acrossRig(t, false, func(s *Server) {
-		s.copyPiece = func(done int64) {
+		s.copies.Piece = func(done int64) {
 			if f := hook.Load(); f != nil {
 				(*f)(done)
 			}
@@ -173,7 +173,8 @@ func TestCopyAcrossInPieces(t *testing.T) {
 	if b, _ := os.ReadFile(other); string(b) != "mine" {
 		t.Errorf("the one made meanwhile: %d bytes", len(b))
 	}
-	// Cut off after its first piece: nothing at the place; its part dropped.
+	// Its asker gone after its first piece: the copy goes on, the file arrives whole; no part
+	// left.
 	ctx, cancel := context.WithCancel(context.Background())
 	cut := filepath.Join(box, "cut.bin")
 	g := func(done int64) {
@@ -185,13 +186,13 @@ func TestCopyAcrossInPieces(t *testing.T) {
 	hook.Store(&g)
 	copyCtx(ctx, api.Copy{From: big, To: cut, ToMachine: "pc"})
 	hook.Store(nil)
-	for deadline := time.Now().Add(10 * time.Second); len(parts()) > 0; time.Sleep(20 * time.Millisecond) {
-		if time.Now().After(deadline) {
-			t.Fatalf("parts left: %v", parts())
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		if got, _ := os.ReadFile(cut); sha256.Sum256(got) == sum && len(parts()) == 0 {
+			break
 		}
-	}
-	if _, err := os.Stat(cut); err == nil {
-		t.Error("a file at the place of a copy cut off")
+		if time.Now().After(deadline) {
+			t.Fatalf("the copy whose asker went: parts %v", parts())
+		}
 	}
 }
 

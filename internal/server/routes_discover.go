@@ -1,12 +1,10 @@
 package server
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"io/fs"
 	"net/http"
-	"os"
 	"path"
 	"path/filepath"
 	"strconv"
@@ -15,9 +13,7 @@ import (
 
 	"github.com/kumoSleeping/iridium/internal/access"
 	"github.com/kumoSleeping/iridium/internal/api"
-	"github.com/kumoSleeping/iridium/internal/discover"
 	"github.com/kumoSleeping/iridium/internal/folder"
-	"github.com/kumoSleeping/iridium/internal/pathsafe"
 	"github.com/kumoSleeping/iridium/internal/remote"
 	"github.com/kumoSleeping/iridium/internal/store"
 	"github.com/kumoSleeping/iridium/internal/transcript"
@@ -279,98 +275,6 @@ func (s *Server) patch(ctx context.Context, id string, req api.SessionPatch) err
 	return s.Discover.Patch(id, req)
 }
 
-// folders is GET /v1/internal/folders?path=: the subfolders of a folder, written as a place
-// (名字:路径; no prefix, the caller's own place; machine=, before 0.3, its computer apart).
-func (s *Server) folders(w http.ResponseWriter, r *http.Request) {
-	q := r.URL.Query()
-	computer, path, err := s.placeQuery(callerOf(r), q.Get("path"), q.Get("machine"))
-	if err != nil {
-		s.error(w, err)
-		return
-	}
-	if computer != "" && s.isNodeApp(computer) {
-		s.nodeFolders(w, r, computer, path)
-		return
-	}
-	if computer != "" {
-		s.remoteFolders(w, r, computer, path) // its owner's (machineAt)
-		return
-	}
-	if err := s.needNonGuest(callerOf(r)); err != nil {
-		s.error(w, err)
-		return
-	}
-	if s.Discover == nil {
-		refuse(w, http.StatusUnprocessableEntity, "not_here", "no folders here")
-		return
-	}
-	l, err := s.Folders.List(path)
-	if err != nil {
-		s.discoverError(w, err)
-		return
-	}
-	reply(w, http.StatusOK, l)
-}
-
-func (s *Server) makeFolder(w http.ResponseWriter, r *http.Request) {
-	var req api.NewFolder
-	if !readJSON(w, r, &req) {
-		return
-	}
-	// Path as a place (名字:路径; Machine, before 0.3, its computer apart). At a computer: its
-	// owner's (machineAt). Here: one not a guest's (docs/api.md "身份").
-	computer, path, err := s.placeQuery(callerOf(r), req.Path, req.Machine)
-	if err != nil {
-		s.error(w, err)
-		return
-	}
-	req.Path, req.Machine = path, ""
-	if computer != "" && s.isNodeApp(computer) {
-		refuse(w, http.StatusForbidden, "outside", "another Iridium's folders are read only")
-		return
-	}
-	if computer != "" {
-		s.remoteMkdir(w, r, computer, req)
-		return
-	}
-	if err := s.needNonGuest(callerOf(r)); err != nil {
-		s.error(w, err)
-		return
-	}
-	// Where the file browser shows (kumo, 2026-11-30: a folder it showed, made in, was "not a
-	// folder you may pick"): any folder, no hidden one; what the system lets this user write.
-	name := strings.TrimSpace(req.Name)
-	if name == "" || name == "." || name == ".." || strings.ContainsAny(name, `/\`+"\x00") || pathsafe.BrowserHidden(name) {
-		fail(w, http.StatusBadRequest, "not a folder name")
-		return
-	}
-	dir, err := s.hostPath(callerOf(r), cmp.Or(req.Path, "~"))
-	if err != nil {
-		s.error(w, err)
-		return
-	}
-	p := filepath.Join(dir, name)
-	real, err := filepath.EvalSymlinks(dir)
-	if err == nil {
-		err = pathsafe.CheckBrowser(p, filepath.Join(real, name))
-	}
-	if err == nil {
-		err = os.Mkdir(p, 0o755)
-	}
-	switch {
-	case err == nil:
-		reply(w, http.StatusOK, api.FolderReply{Path: p})
-	case errors.Is(err, fs.ErrExist):
-		refuse(w, http.StatusConflict, "exists", err.Error())
-	case errors.Is(err, fs.ErrPermission):
-		refuse(w, http.StatusForbidden, "no_permission", err.Error())
-	case errors.Is(err, fs.ErrNotExist):
-		refuse(w, http.StatusUnprocessableEntity, "no_such_path", err.Error())
-	default:
-		s.fileError(w, err)
-	}
-}
-
 func (s *Server) discoverDone(w http.ResponseWriter, err error) {
 	if err != nil {
 		s.discoverError(w, err)
@@ -387,7 +291,7 @@ func (s *Server) discoverError(w http.ResponseWriter, err error) {
 		refuse(w, http.StatusUnprocessableEntity, "no_such_path", err.Error())
 	case errors.Is(err, store.ErrWorkspacePath), errors.Is(err, fs.ErrExist), errors.Is(err, store.ErrUserNamed):
 		fail(w, http.StatusConflict, err.Error())
-	case errors.Is(err, discover.ErrOutside), errors.Is(err, fs.ErrPermission):
+	case errors.Is(err, fs.ErrPermission):
 		refuse(w, http.StatusForbidden, "outside", err.Error())
 	default:
 		// The rest are what was asked: not a folder, not a folder name, no name.

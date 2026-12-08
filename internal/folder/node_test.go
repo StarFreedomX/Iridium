@@ -39,6 +39,11 @@ func TestNode(t *testing.T) {
 	if n.App() != "app" || n.Native("") != "/g" || !n.IsAbs("/g/x") || !n.IsAbs(`C:\x`) || n.IsAbs("x") || n.Join("/g/", "a") != "/g/a" {
 		t.Fatal("paths")
 	}
+	for p, up := range map[string]string{"/g/a/": "/g", "/g": "/", "/": "", "C:/x": "C:/", `C:\x\y`: `C:\x`, "C:/": "", "~/a": "~", "~": ""} {
+		if got := n.Dir(p); got != up {
+			t.Errorf("Dir(%q): %q, want %q", p, got, up)
+		}
+	}
 	l, err := n.List(ctx, "/g")
 	if err != nil || !l.ReadOnly || l.Entries == nil {
 		t.Fatalf("list: %+v %v", l, err)

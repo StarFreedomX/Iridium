@@ -2,13 +2,9 @@ package server
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"hash"
-	"io"
 	"net/http"
 	"time"
 
@@ -31,49 +27,23 @@ func (s *Server) remoteFileError(w http.ResponseWriter, err error) {
 	}
 }
 
-// copyEnd is one end of a copy across machines: the folder at its place, the path there.
+// copyEnd is one end of a copy: the folder at its place, the path there.
 type copyEnd struct {
 	fold folder.Folder
 	path string
 }
 
-// copyAcross is POST /v1/internal/files/copy with a side at another machine: the file read in
-// pieces, written beside its place and put there whole (Folder.Write), here or there; never over
-// a file; to may be a directory, which takes from's name. The same lines as copyFile.
-func (s *Server) copyAcross(w http.ResponseWriter, r *http.Request, req api.Copy) {
+// copyOne copies file from (src, its Stat) to to: one copy (folder.Copies), here or at a computer,
+// either way, which goes on if its asker goes away, and which the same asked again while it runs
+// joins; this computer's part of one cut off is taken up again. to may be a folder there, which
+// takes the file's name; nothing is written over; to's folder must be there. A file past what to
+// takes (WriteMax: a computer whose executor writes no file in pieces takes one fs.write of at
+// most folder.WriteWhole) is refused before anything is written. Its lines: a CopyProgress each,
+// four a second; the last with the path and sha256, or the error.
+func (s *Server) copyOne(w http.ResponseWriter, r *http.Request, from copyEnd, src api.DirEntry, to copyEnd) {
 	ctx := r.Context()
-	var from, to copyEnd
-	for _, sd := range []struct {
-		machine, path string
-		end           *copyEnd
-	}{{req.FromMachine, req.From, &from}, {req.ToMachine, req.To, &to}} {
-		fold := s.folderAt(w, r, sd.machine)
-		if fold == nil {
-			return
-		}
-		p, err := s.pathAt(callerOf(r), fold, sd.path)
-		if err != nil {
-			s.error(w, err)
-			return
-		}
-		*sd.end = copyEnd{fold, p}
-	}
-	// The source: a file; a folder is copyTree's.
-	src, err := from.fold.Stat(ctx, from.path)
-	if err == nil && src.Type == "dir" {
-		s.copyTree(w, r, []copyEnd{from}, to, false)
-		return
-	}
-	if err == nil && src.Type != "file" {
-		err = fmt.Errorf("%w: %s", files.ErrNotFile, from.path)
-	}
-	if err != nil {
-		s.folderError(w, err)
-		return
-	}
-	size := src.Size
-	if most := to.fold.WriteMax(); most > 0 && size > most {
-		fail(w, http.StatusRequestEntityTooLarge, fmt.Sprintf("%d bytes: to another machine at most %d for now", size, most))
+	if most := to.fold.WriteMax(); most > 0 && src.Size > most {
+		fail(w, http.StatusRequestEntityTooLarge, fmt.Sprintf("%d bytes: to that computer at most %d (its Iridium is older)", src.Size, most))
 		return
 	}
 	// The target: a new file, in a folder that is there (a folder given takes the source's name).
@@ -81,109 +51,77 @@ func (s *Server) copyAcross(w http.ResponseWriter, r *http.Request, req api.Copy
 		to.path = to.fold.Join(to.path, src.Name)
 	}
 	if _, err := to.fold.Stat(ctx, to.path); err == nil {
-		fail(w, http.StatusConflict, "there already: "+to.path)
+		fail(w, http.StatusConflict, fmt.Sprintf("%v: %s", files.ErrExists, to.path))
 		return
 	} else if !folder.IsNotExist(err) {
 		s.folderError(w, err)
 		return
 	}
+	if dir := to.fold.Dir(to.path); dir != "" {
+		st, err := to.fold.Stat(ctx, dir)
+		if err != nil && !folder.IsNotExist(err) {
+			s.folderError(w, err)
+			return
+		}
+		if err != nil || st.Type != "dir" {
+			fail(w, http.StatusBadRequest, "no folder "+dir)
+			return
+		}
+	}
+	job := s.copies.Start(ctx, from.fold, from.path, src, to.fold, to.path)
+	line := copyLines(w)
+	res, err := waitCopy(ctx, job, line)
+	if err != nil {
+		res = api.CopyProgress{Error: err.Error()}
+	}
+	line(res)
+}
+
+// copyLines begins a copy's answer, its lines of CopyProgress (ndjson), and is what writes one.
+func copyLines(w http.ResponseWriter) func(api.CopyProgress) {
 	rc := http.NewResponseController(w)
 	_ = rc.SetWriteDeadline(time.Time{})
 	w.Header().Set("Content-Type", "application/x-ndjson")
 	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(http.StatusOK)
 	enc := json.NewEncoder(w)
-	res, err := copyPieces(ctx, from, to, size, func(done int64) {
-		_ = enc.Encode(api.CopyProgress{Done: done, Size: size})
+	return func(p api.CopyProgress) {
+		_ = enc.Encode(p)
 		_ = rc.Flush()
-	}, s.copyPiece)
-	if err != nil {
-		res = api.CopyProgress{Error: err.Error()}
 	}
-	_ = enc.Encode(res)
 }
 
-// copySeveral is POST /v1/internal/files/copy with Sources: each place resolved as copyFile does
-// its sides, then copyTree, each into To.
-func (s *Server) copySeveral(w http.ResponseWriter, r *http.Request, req api.Copy) {
-	c := callerOf(r)
-	end := func(p, machine string) (copyEnd, bool) {
-		computer, path, err := s.placeQuery(c, p, machine)
-		if err == nil && computer == "" {
-			path, err = s.hostPath(c, path)
+// waitCopy is how job ended, its progress told four times a second meanwhile; ctx's error if
+// the asker went away first, the job going on without it.
+func waitCopy(ctx context.Context, job *folder.Copy, progress func(api.CopyProgress)) (api.CopyProgress, error) {
+	t := time.NewTicker(250 * time.Millisecond)
+	defer t.Stop()
+	for {
+		select {
+		case <-job.Done():
+			return job.Result()
+		case <-ctx.Done():
+			return api.CopyProgress{}, ctx.Err()
+		case <-t.C:
+			progress(job.Progress())
 		}
-		if err != nil {
-			s.error(w, err)
-			return copyEnd{}, false
-		}
-		fold := s.folderAt(w, r, computer)
-		if fold == nil {
-			return copyEnd{}, false
-		}
-		if path, err = s.pathAt(c, fold, path); err != nil {
-			s.error(w, err)
-			return copyEnd{}, false
-		}
-		return copyEnd{fold, path}, true
 	}
+}
+
+// copySeveral is POST /v1/internal/files/copy with Sources: each a place (folderPlace), then
+// copyTree, each into To.
+func (s *Server) copySeveral(w http.ResponseWriter, r *http.Request, req api.Copy) {
 	var froms []copyEnd
 	for _, p := range req.Sources {
-		f, ok := end(p, "")
-		if !ok {
+		fold, path := s.folderPlace(w, r, p, "")
+		if fold == nil {
 			return
 		}
-		froms = append(froms, f)
+		froms = append(froms, copyEnd{fold, path})
 	}
-	to, ok := end(req.To, req.ToMachine)
-	if !ok {
+	fold, path := s.folderPlace(w, r, req.To, req.ToMachine)
+	if fold == nil {
 		return
 	}
-	s.copyTree(w, r, froms, to, true)
-}
-
-// isFolder: path here is a folder (copyFile: a folder is walked, not copied as one file).
-func (s *Server) isFolder(ctx context.Context, path string) bool {
-	st, err := folder.Host(s.files).Stat(ctx, path)
-	return err == nil && st.Type == "dir"
-}
-
-// copyPieces writes size bytes of from to to (Folder.Write: in wire.MaxRead pieces), telling
-// progress at most four times a second; the last line's path, size and sha256. piece, when set,
-// is told each piece read (tests).
-func copyPieces(ctx context.Context, from, to copyEnd, size int64, progress, piece func(int64)) (api.CopyProgress, error) {
-	f, err := from.fold.Open(ctx, from.path)
-	if err != nil {
-		return api.CopyProgress{}, err
-	}
-	defer f.Close()
-	src := &copyReader{r: f, h: sha256.New(), last: time.Now(), progress: progress, piece: piece}
-	if err := to.fold.Write(ctx, to.path, src, size); err != nil {
-		return api.CopyProgress{}, err
-	}
-	return api.CopyProgress{Done: src.done, Size: src.done, Path: to.path, Sha256: hex.EncodeToString(src.h.Sum(nil))}, nil
-}
-
-// copyReader is a copy's source as it is read: its sha256 and how far it is.
-type copyReader struct {
-	r               io.Reader
-	h               hash.Hash
-	done            int64
-	last            time.Time
-	progress, piece func(int64)
-}
-
-func (c *copyReader) Read(p []byte) (int, error) {
-	n, err := c.r.Read(p)
-	if n > 0 {
-		c.h.Write(p[:n])
-		c.done += int64(n)
-		if c.piece != nil {
-			c.piece(c.done)
-		}
-		if time.Since(c.last) >= 250*time.Millisecond {
-			c.progress(c.done)
-			c.last = time.Now()
-		}
-	}
-	return n, err
+	s.copyTree(w, r, froms, copyEnd{fold, path}, true)
 }

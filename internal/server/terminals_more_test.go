@@ -18,7 +18,7 @@ func TestAppSessionsAndAgents(t *testing.T) {
 	l := startWith(t, func(s *Server, cfg config.Config, work string) {
 		empty := t.TempDir()
 		s.Discover = discover.New(discover.Options{ClaudeDir: cfg.ClaudeHome, CodexHome: empty, PiSessions: empty, DshHome: empty, Store: s.st, Hub: s.hub, Procs: discover.ProcFS{Root: empty}, Logf: t.Logf})
-		s.Folders = discover.DefaultFolders("/")
+		s.FolderRoots = []string{"/"}
 	})
 	tok := l.newApp("bot")
 	bot, botID := tok.Token, tok.App.ID

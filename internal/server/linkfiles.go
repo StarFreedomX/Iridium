@@ -1,15 +1,11 @@
 package server
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"io"
-	"net/http"
 	"path/filepath"
-	"slices"
-	"strings"
 
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/folder"
@@ -119,35 +115,4 @@ func (p linkPeer) linkCwd(ctx context.Context, dir string) (string, error) {
 		return "", fmt.Errorf("%w: cwd %q: no folder", session.ErrBadRequest, dir)
 	}
 	return path, nil
-}
-
-// nodeFolders is GET internal/folders at node (another Iridium linked here): the subfolders of a
-// folder it shares, as the folder picker asks them.
-func (s *Server) nodeFolders(w http.ResponseWriter, r *http.Request, node, path string) {
-	fold := s.folderAt(w, r, node)
-	if fold == nil {
-		return
-	}
-	c := callerOf(r)
-	p, err := s.pathAt(c, fold, cmp.Or(path, fold.Native("")))
-	if err != nil {
-		s.error(w, err)
-		return
-	}
-	l, err := fold.List(r.Context(), p)
-	if err != nil {
-		s.folderError(w, err)
-		return
-	}
-	out := api.Folders{Path: s.placeOut(c, node, l.Path), Folders: []string{}}
-	for _, e := range l.Entries {
-		if e.Type == "dir" {
-			out.Folders = append(out.Folders, e.Name)
-		}
-	}
-	slices.SortFunc(out.Folders, func(a, b string) int { return strings.Compare(strings.ToLower(a), strings.ToLower(b)) })
-	if i := strings.LastIndex(strings.TrimRight(l.Path, "/"), "/"); i >= 0 && strings.TrimRight(l.Path, "/") != "" {
-		out.Parent = s.placeOut(c, node, cmp.Or(l.Path[:i], "/"))
-	}
-	reply(w, http.StatusOK, out)
 }

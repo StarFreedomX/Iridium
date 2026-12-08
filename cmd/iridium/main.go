@@ -271,11 +271,7 @@ func serveOnce(cfgPath string) (code int, socks []handoff.Socket) {
 	srv.Updater = newUpdater(cfg, h)
 	h.Set("update", srv.Updater.State())
 	srv.Prices = pricing.Open(state)
-	home, _ := os.UserHomeDir()
-	srv.Discover, srv.Folders = d, discover.DefaultFolders(home, state, filepath.Dir(*path))
-	if len(cfg.FolderRoots) > 0 {
-		srv.Folders.Roots = cfg.FolderRoots
-	}
+	srv.Discover, srv.FolderRoots = d, cfg.FolderRoots
 	var restarting atomic.Bool
 	log.Printf("iridium %s: serving http://%s and %s", version.Version, tcp.Addr(), cfg.SocketPath())
 	dumpStacksOn(state)

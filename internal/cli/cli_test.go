@@ -228,7 +228,7 @@ func rig(t *testing.T) (config.Config, string) {
 		t.Fatal(err)
 	}
 	s = server.New(cfg, m, h, t.Logf)
-	s.Discover, s.Folders = d, discover.DefaultFolders(root)
+	s.Discover, s.FolderRoots = d, []string{root}
 	t.Cleanup(s.Close)
 	tcp, unix, err := s.Listen()
 	if err != nil {
