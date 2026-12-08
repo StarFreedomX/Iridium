@@ -97,6 +97,10 @@ func TestRoute(t *testing.T) {
 			t.Errorf("Receives(%q, web/kumo) != %v", set, want)
 		}
 	}
+	// A Link whole (唤醒's row of another Iridium): its people speak as "<node>/<login>".
+	if !Receives([]string{"otae/*"}, "otae/kumo") || Receives([]string{"otae/*"}, "otae2/kumo") || Receives([]string{"otae/*"}, "agent:s1") {
+		t.Error("a Link's <node>/*")
+	}
 	if Receives([]string{"*", "web/*"}, "agent:s1") || !Receives([]string{"agent:s1"}, "agent:s1") {
 		t.Error("an agent's words: only an entry of its own")
 	}

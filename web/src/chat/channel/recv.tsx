@@ -6,7 +6,8 @@ import type { ReactNode } from "react";
 import type { App, Login, Trigger } from "../../api/types.gen";
 import { isComputer, useApps } from "../../data";
 import { t } from "../../i18n";
-import { agentName, Avatar } from "../../ui";
+import { NODE_TYPE } from "../../node";
+import { agentName, Avatar, PeerFace } from "../../ui";
 import { Face, MemberFace } from "./face";
 import { useMembers } from "./gate";
 import { personName } from "./lib";
@@ -18,12 +19,14 @@ export type RecvOption = { entry: string; label: string; face: ReactNode };
 export type RecvApp = { id: string; name: string; face: ReactNode; direct?: string; all?: string; logins: RecvOption[] };
 export type RecvGroups = { main: RecvOption[]; apps: RecvApp[] };
 
-export type RecvAppEntry = { id: string; name: string; host?: boolean; avatar?: string; type?: string; direct?: string; all?: string; logins: { entry: string; name: string }[] };
+export type RecvAppEntry = { id: string; name: string; host?: boolean; node?: boolean; avatar?: string; type?: string; direct?: string; all?: string; logins: { entry: string; name: string }[] };
 export type RecvSplit = { webLogins: { entry: string; name: string }[]; apps: RecvAppEntry[] };
 
-/** Splits a channel's people into web logins (shown directly in 唤醒; ir_web/* itself is dropped as
- *  it duplicates 全体成员) and non-web apps (shown under the bottom 应用 page: direct toggle when
- *  at most one login is in the channel, else a login list; kumo, 2026-11-27). Pure, for tests. */
+/** Splits a channel's people into web logins (rows of 唤醒 as they are; ir_web/* itself is dropped
+ *  as it duplicates 全体成员) and the other apps, each a row of its own after the people and agents
+ *  (kumo, 2026-12-08: no Satori page): ticked by a press when at most one login of it is in the
+ *  channel, else its logins unfolded under it; a Link (another Iridium) is one row, all of it.
+ *  Pure, for tests. */
 export function splitRecvPeople(ps: string[], apps: App[], logins: Login[]): RecvSplit {
   const webLogins: { entry: string; name: string }[] = [];
   const outApps: RecvAppEntry[] = [];
@@ -37,6 +40,12 @@ export function splitRecvPeople(ps: string[], apps: App[], logins: Login[]): Rec
     const all = hasApp(ps, a.id);
     if (!all && appLogins.length === 0) continue;
     const name = a.host ? "Iridium" : a.name;
+    // Another Iridium (a Link, docs/node.md): one row, its name, all who speak from it
+    // ("<node>/*": its people's words come as "<node>/<login>"; kumo, 2026-12-08).
+    if (a.type === NODE_TYPE) {
+      outApps.push({ id: a.id, name, avatar: a.avatar, type: a.type, node: true, direct: appAll(a.id), logins: [] });
+      continue;
+    }
     if (appLogins.length <= 1) {
       const direct = all ? appAll(a.id) : loginOf(a.id, appLogins[0]!.id);
       outApps.push({ id: a.id, name, host: a.host, avatar: a.avatar, type: a.type, direct, logins: [] });
@@ -58,7 +67,7 @@ export function splitRecvPeople(ps: string[], apps: App[], logins: Login[]): Rec
 export const recvWords = (): RecvWords => ({ at: t("channel.recvAt"), all: t("channel.recvEveryone"), sep: t("channel.what.sep"), n: t("channel.recvCount") });
 
 /** What a receive set of channel may name, split into main (everyone, web logins, other agents)
- *  and apps (non-web apps for the bottom 应用 page in WakePick). */
+ *  and apps (the Bots and Links, after them in WakeList). */
 export function useRecvGroups(channel: string, skip?: string): RecvGroups {
   const members = useMembers(channel);
   const d = useApps().data;
@@ -81,7 +90,8 @@ export function useRecvGroups(channel: string, skip?: string): RecvGroups {
   const apps: RecvApp[] = split.apps.map((a) => ({
     id: a.id,
     name: a.name,
-    face: <Avatar src={a.avatar} name={a.name} size={16} type={a.type} host={!!a.host} />,
+    // A Link's face as a node's badge draws it (its own, else Iridium's mark: nodebadge.tsx).
+    face: a.node ? <PeerFace src={a.avatar} size={16} /> : <Avatar src={a.avatar} name={a.name} size={16} type={a.type} host={!!a.host} />,
     direct: a.direct,
     all: a.all,
     logins: a.logins.map((l) => ({ entry: l.entry, label: l.name, face: <MemberFace member={l.entry} name={l.name} size={16} /> })),
