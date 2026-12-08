@@ -75,13 +75,12 @@ export function ProfileCard({ face, glow = true, name, sub, state, note, keys, m
   );
 }
 
-/** A card's keys: one block, the width of the card's column (kumo, 2026-12-08: 整块的连携按钮),
- *  paper lifted off the card (g-picked), the keys sharing it, a hairline between; pointed at, a
- *  key's words darken, no ground of its own. One row, however many (kumo, 2026-12-05); more than
+/** A card's keys: the width of the card's column, sharing it equally; at rest no ground and no
+ *  line between (kumo, 2026-12-08), pointed at, a key lit (g-picked). One row, however many (kumo, 2026-12-05); more than
  *  three, their marks alone, named to a reader. */
 function Keys({ keys }: { keys: CardKey[] }) {
   return (
-    <div className="g-picked mt-3.5 flex divide-x divide-edge overflow-hidden rounded-lg">
+    <div className="mt-3.5 flex gap-1">
       {keys.map((k) => (
         <button
           key={k.key ?? k.label}
@@ -90,8 +89,8 @@ function Keys({ keys }: { keys: CardKey[] }) {
           onClick={k.run}
           {...(k.ahead ? ahead(k.ahead) : {})}
           className={cn(
-            "g-press group/key flex h-9 min-w-0 flex-1 items-center justify-center gap-1.5 px-2 text-sm outline-none disabled:opacity-50 pointer-coarse:h-11",
-            k.solid ? "bg-ink text-paper hover:bg-ink/85" : cn(k.tone ?? "text-ink-2", "hover:text-ink focus-visible:text-ink"),
+            "g-press group/key flex h-9 min-w-0 flex-1 items-center justify-center gap-1.5 rounded-lg px-2 text-sm outline-none transition-[background-color,box-shadow] duration-(--dur-2) disabled:opacity-50 pointer-coarse:h-11",
+            k.solid ? "bg-ink text-paper hover:bg-ink/85" : cn(k.tone ?? "text-ink-2", "hover:g-picked hover:text-ink focus-visible:g-picked focus-visible:text-ink"),
           )}
         >
           <span className={cn("shrink-0", k.solid ? "text-paper" : (k.tone ?? "text-ink-3 group-hover/key:text-ink-2"))}>{k.icon}</span>
