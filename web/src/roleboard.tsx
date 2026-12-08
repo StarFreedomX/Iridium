@@ -505,7 +505,7 @@ function Maker({ first, roles, kinds, kindName }: { first: Agent; roles: Role[];
         value={persona}
         maxLength={PersonaMax}
         onChange={(e) => setPersona(e.target.value)}
-        className="no-ring no-bar h-56 w-full min-w-0 resize-none overflow-y-auto rounded-md bg-fill px-3 py-2.5 text-sm leading-6 placeholder:text-ink-3 focus:bg-fill-2"
+        className="no-ring no-bar h-56 w-full min-w-0 resize-none overflow-y-auto rounded-md g-field px-3 py-2.5 text-sm leading-6 placeholder:text-ink-3"
       />
       <HostPersonas take={take} />
       <div className="mt-auto flex justify-end pt-6">

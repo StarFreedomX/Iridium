@@ -41,7 +41,7 @@ export function HomePanel({ kind, done }: { kind: Kind; done: () => void }) {
       <div className="flex items-center gap-2 px-4 pt-3.5 pb-2">
         <span className="min-w-0 flex-1 truncate font-semibold">{t(NAME[kind])}</span>
       </div>
-      <input aria-label={t("home.search")} value={q} onChange={(e) => setQ(e.target.value)} className="no-ring mx-4 mb-2 h-8 rounded-lg bg-fill px-3 text-sm outline-none" />
+      <input aria-label={t("home.search")} value={q} onChange={(e) => setQ(e.target.value)} className="no-ring mx-4 mb-2 h-8 rounded-lg g-field px-3 text-sm outline-none" />
       <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-4">
         {kind === "run" && <Runs has={has} done={done} />}
         {kind === "status" && <Status has={has} done={done} />}

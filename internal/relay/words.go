@@ -355,9 +355,9 @@ func isPerson(author string) bool {
 
 // ---- a channel's words ----
 
-// weighs is whether message m counts toward BehindMax: a person's words, an agent's reply (its
+// Weighs is whether message m counts toward BehindMax: a person's words, an agent's reply (its
 // turn's last) or what it sent with ir; not the lines it writes on its way.
-func weighs(m channel.Message) bool {
+func Weighs(m channel.Message) bool {
 	return m.Kind == channel.KindUser || (m.Kind == channel.KindSaid && (m.D.Final || m.D.Sent))
 }
 
@@ -423,7 +423,7 @@ func (r *Relay) channelWords(ch string, me channel.Member, by map[string]channel
 		if slices.Contains(r.named(m.Text, person, self), to) {
 			named = true
 		}
-		if weighs(m) {
+		if Weighs(m) {
 			count++
 		}
 	}

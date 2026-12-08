@@ -180,7 +180,7 @@ function GitHubPage({ next }: { next: () => void }) {
             placeholder={t("github.token")}
             aria-label={t("github.token")}
             onChange={(e) => setToken(e.target.value)}
-            className="no-ring h-11 w-full rounded-xl bg-fill px-3.5 font-mono text-sm select-text"
+            className="no-ring h-11 w-full rounded-xl g-field px-3.5 font-mono text-sm select-text"
           />
         </form>
       ) : null}

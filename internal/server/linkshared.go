@@ -41,8 +41,8 @@ type sharedLine struct {
 
 // unseenShared is what of channel ch, after message seen, an agent of B (author, named who) has
 // not read as B reads it, not its own words (the newest page of them at most); behind: it may not
-// speak before it has read them (docs/channels.md "发送检查"): more than relay.BehindMax, or one
-// that names it.
+// speak before it has read them (docs/channels.md "发送检查"): more than relay.BehindMax of those
+// that weigh (relay.Weighs: not the lines an agent writes on its way), or one that names it.
 func (s *Server) unseenShared(ch, author, who string, seen int64) (missed []sharedLine, behind bool, err error) {
 	rows, err := s.ch.Between(ch, seen, 0, 2000)
 	if err != nil {
@@ -53,7 +53,13 @@ func (s *Server) unseenShared(ch, author, who string, seen int64) (missed []shar
 	named := slices.ContainsFunc(rows, func(m channel.Message) bool {
 		return strings.Contains(strings.ToLower(plainAts(m.Text)), call)
 	})
-	behind = named || len(rows) > relay.BehindMax
+	weigh := 0
+	for _, m := range rows {
+		if relay.Weighs(m) {
+			weigh++
+		}
+	}
+	behind = named || weigh > relay.BehindMax
 	for _, m := range rows[max(0, len(rows)-sharedPage):] {
 		missed = append(missed, sharedLine{Seq: m.Seq, Who: s.MaskText(m.Name), Text: s.MaskText(plainAts(m.Text))})
 	}

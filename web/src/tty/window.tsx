@@ -202,7 +202,7 @@ function TermTabs({ tabs, at, phone }: { tabs: Term[]; at: string; phone: boolea
         const where = v.computer ? (ms.find((c) => c.id === v.computer)?.name ?? "") : "";
         return (
           <div key={v.id} data-tab={leaving ? undefined : v.id} aria-hidden={leaving || undefined} className={leaving ? "g-depart-x" : "shrink-0 pr-0.5"}>
-            <div className={cn("group flex items-center rounded-md transition-colors duration-(--dur-1)", phone ? "h-8 max-w-44" : "h-8 max-w-64 pointer-coarse:h-9", on ? "g-picked text-ink" : "text-ink-3 hover:bg-wash hover:text-ink-2")}>
+            <div className={cn("group flex items-center rounded-md transition-colors duration-(--dur-1)", phone ? "h-8 max-w-44" : "h-8 max-w-64 pointer-coarse:h-9", on ? "g-picked text-ink" : "text-ink-3 hover:g-picked hover:text-ink-2")}>
               <button
                 type="button"
                 role="tab"
@@ -221,7 +221,7 @@ function TermTabs({ tabs, at, phone }: { tabs: Term[]; at: string; phone: boolea
                 aria-label={t("tty.untab")}
                 title={t("tty.untab")}
                 onClick={() => close(v.id)}
-                className={cn("no-ring mx-0.5 grid size-5 shrink-0 place-items-center rounded text-ink-3 outline-none hover:bg-wash hover:text-ink pointer-coarse:size-6", !on && "text-ink-4 group-hover:text-ink-3")}
+                className={cn("no-ring mx-0.5 grid size-5 shrink-0 place-items-center rounded text-ink-3 outline-none hover:g-picked hover:text-ink pointer-coarse:size-6", !on && "text-ink-4 group-hover:text-ink-3")}
               >
                 <X size={12} />
               </button>
