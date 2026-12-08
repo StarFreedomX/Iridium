@@ -4,7 +4,7 @@
 import { expect, test } from "vitest";
 import type { Agent, AgentChoices, Role, Session } from "../src/api/types.gen";
 import { modelName } from "../src/chat/choices";
-import { deck, handOf, kindsUsed, knownModel, MOST, MOST_PHONE } from "../src/chat/channel/hand";
+import { fanOf, handOf, LIFT_REST, liftStep, type Lift, kindsUsed, knownModel, MOST, MOST_PHONE } from "../src/chat/channel/hand";
 
 const role = (id: string, agent: Agent, used?: number, model?: string): Role => ({ id, name: id, agent, used, model });
 const name = (k: Agent) => k;
@@ -67,34 +67,42 @@ test("a placeholder is no model", () => {
   expect(["opus", "deepseek/flash", "Opus 5.5"].map(knownModel)).toEqual([true, true, true]);
 });
 
-test("the phone's deck: at rest stacked and centred, a strip wider than the screen when many; one in front whole, its neighbours aside, toward the middle; the strip as wide whatever is in front", () => {
-  const w = 390, cw = 120;
-  for (const all of [2, 4, 9, 14]) {
-    const rest = deck(all, w, cw, null);
-    const xs = Array.from({ length: all }, (_, i) => rest.at(i));
-    // Each a slice of the one after, never closer than 45% of a card (its name's start); centred on the strip.
-    xs.slice(1).forEach((p, i) => (expect(p.x - xs[i]!.x).toBeGreaterThanOrEqual(cw * 0.45 - 0.001), expect(p.z).toBeGreaterThan(xs[i]!.z)));
-    expect(xs[0]!.x - 0).toBeCloseTo(rest.track - (xs[all - 1]!.x + cw));
-    expect(rest.track).toBeGreaterThanOrEqual(w);
-    expect(rest.to).toBe(rest.rest);
-    expect(rest.rest).toBe((rest.track - w) / 2);
-    if (all <= 2) expect(rest.track).toBe(w);
-    for (let f = 0; f < all; f++) {
-      const d = deck(all, w, cw, f);
-      expect(d.track).toBe(rest.track);
-      // Close: one in front widens the deck by half a card at most.
-      expect(d.at(all - 1).x - d.at(0).x - (rest.at(all - 1).x - rest.at(0).x)).toBeLessThanOrEqual(cw / 2);
-      const me = d.at(f);
-      expect(Math.max(...Array.from({ length: all }, (_, i) => d.at(i).z))).toBe(me.z);
-      if (f > 0) expect(me.x - d.at(f - 1).x).toBeGreaterThanOrEqual(cw * 0.45 - 0.001);
-      // The one after under it by its edge alone, its name clear; after it the later over the earlier.
-      if (f < all - 1) expect(d.at(f + 1).x - me.x).toBeGreaterThanOrEqual(cw * 0.9);
-      if (f < all - 2) expect(d.at(f + 2).z).toBeGreaterThan(d.at(f + 1).z);
-      if (f > 1) expect(d.at(f - 1).z).toBeGreaterThan(d.at(f - 2).z);
-      for (let i = 0; i < all; i++) expect(d.at(i).x).toBeGreaterThanOrEqual(0), expect(d.at(i).x + cw).toBeLessThanOrEqual(d.track);
-      // Scrolled so it is in view, as near the middle as the strip lets it.
-      expect(me.x - d.to).toBeGreaterThanOrEqual(0);
-      expect(me.x + cw - d.to).toBeLessThanOrEqual(w);
+test("the fan: centred, each a little apart (45% of a card at least), a strip wider than the pane when many; the middle upright, the ends turned and dropped", () => {
+  for (const [w, cw] of [[390, 120], [950, 152], [1400, 152]] as const) {
+    for (const all of [2, 4, 6, 9]) {
+      const f = fanOf(all, w, cw);
+      const xs = Array.from({ length: all }, (_, i) => f.slot(i));
+      expect(f.track).toBeGreaterThanOrEqual(w);
+      xs.slice(1).forEach((p, i) => (expect(p.x - xs[i]!.x).toBeGreaterThanOrEqual(cw * 0.45 - 0.001), expect(p.x - xs[i]!.x).toBeLessThanOrEqual(cw - 16 + 0.001)));
+      expect(xs[0]!.x).toBeCloseTo(f.track - (xs[all - 1]!.x + cw));
+      expect(xs[0]!.x).toBeGreaterThanOrEqual(0);
+      expect(f.rest).toBe((f.track - w) / 2);
+      expect(xs[0]!.r).toBeCloseTo(-xs[all - 1]!.r);
+      expect(xs[0]!.y).toBeCloseTo(xs[all - 1]!.y);
+      if (all > 2) expect(xs[0]!.y).toBeGreaterThan(xs[Math.floor(all / 2)]!.y);
     }
   }
+  // Wide enough: no strip to scroll.
+  expect(fanOf(6, 1400, 152).track).toBe(1400);
+  expect(fanOf(6, 390, 120).track).toBeGreaterThan(390);
+});
+
+/** The steps from s till target is in front. */
+const steps = (s: Lift, target: string | null) => {
+  const out: Lift[] = [];
+  for (let n: Lift | null = liftStep(s, target); n && out.length < 9; n = liftStep(n, target)) (out.push(n), (s = n));
+  return out;
+};
+
+test("a card comes to the front out of the hand, over the rest only once up; and goes back the same way", () => {
+  // Up under the rest, then down in front over them.
+  expect(steps(LIFT_REST, "b")).toEqual([{ front: null, up: "b", top: false }, { front: "b", up: null, top: false }]);
+  // Up over the rest, then down into its place under them.
+  expect(steps({ front: "a", up: null, top: false }, null)).toEqual([{ front: null, up: "a", top: true }, LIFT_REST]);
+  // One for another: the one in front up over all, then down under the rest as the next comes up, then it down in front.
+  expect(steps({ front: "a", up: null, top: false }, "b")).toEqual([{ front: null, up: "a", top: true }, { front: null, up: "b", top: false }, { front: "b", up: null, top: false }]);
+  // Changed while one is up: it goes back down, the wanted one coming up.
+  expect(liftStep({ front: null, up: "b", top: false }, "c")).toEqual({ front: null, up: "c", top: false });
+  expect(liftStep({ front: "b", up: null, top: false }, "b")).toBeNull();
+  expect(liftStep(LIFT_REST, null)).toBeNull();
 });
