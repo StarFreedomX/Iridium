@@ -139,7 +139,7 @@ export function SettingsWindow({ tab, theme, setTheme }: { tab?: SettingsTab; th
   if (tab !== was) (setWas(tab), setPath(null));
   const asked = path ?? pathOf(tab);
   // Nothing asked for: the list's first line's page (oneself's), on a phone too (kumo, 2026-12-08:
-  // the list a rail of icons beside the page, nothing pushed over it).
+  // the list a rail beside the page, nothing pushed over it).
   const at = asked.length ? asked : ["me"];
   const cur = at[at.length - 1] ?? "";
   const lit = at[0] ?? "";
@@ -188,9 +188,10 @@ export function SettingsWindow({ tab, theme, setTheme }: { tab?: SettingsTab; th
   const list = (
     <div className="flex flex-col pb-4">
       <Group first>
-        {/* Oneself: face and name alone, no class written (kumo, 2026-12-08); on the rail its face. */}
+        {/* Oneself: face and name alone, no class written (kumo, 2026-12-08); on the rail its face, its
+            name under it. */}
         {!wide ? (
-          <RailKey label={me?.name ?? ""} icon={<Avatar src={me?.avatar} name={me?.name ?? ""} size={28} pattern={me?.id} />} on={lit === "me"} onClick={() => pick("me")} />
+          <RailKey label={me?.name ?? ""} tip={me?.name ?? ""} icon={<Avatar src={me?.avatar} name={me?.name ?? ""} size={28} pattern={me?.id} />} on={lit === "me"} onClick={() => pick("me")} />
         ) : (
         <ListRow
           depth={0}
@@ -301,10 +302,10 @@ export function SettingsWindow({ tab, theme, setTheme }: { tab?: SettingsTab; th
       {/* No title at its top left (kumo, 2026-11-27); no close key and no row of keys over it
           (kumo, 2026-12-06: a press beside it shuts it). One size up (styles.css .settings-scope). */}
       <Dialog.Title className="sr-only">{t("nav.me")}</Dialog.Title>
-      {/* The list at the left, the page at the right (macOS); a narrow window's list a rail of
-          icons alone, their names in their tips (kumo, 2026-12-08). */}
-      <div className={cn("grid min-h-0 flex-1", wide ? "grid-cols-[calc(176px*var(--s))_minmax(0,1fr)]" : "grid-cols-[auto_minmax(0,1fr)]")}>
-        <div className={cn("no-bar flex min-h-0 flex-col overflow-y-auto border-r border-rail-edge bg-rail pt-3", wide ? "px-2" : "items-center px-1.5")}>{list}</div>
+      {/* The list at the left, the page at the right (macOS); a narrow window's list a rail, each
+          key an icon over its name (kumo, 2026-12-08). */}
+      <div className={cn("grid min-h-0 flex-1", wide ? "grid-cols-[calc(176px*var(--s))_minmax(0,1fr)]" : "grid-cols-[calc(66px*var(--s))_minmax(0,1fr)]")}>
+        <div className={cn("no-bar flex min-h-0 flex-col overflow-y-auto border-r border-rail-edge bg-rail pt-3", wide ? "px-2" : "px-1")}>{list}</div>
         {pane}
       </div>
     </div>
@@ -328,17 +329,26 @@ const TONES: Record<Exclude<Top, "me">, string> = {
   links: tone(210),
 };
 
-/** A line of the list as a narrow window's rail draws it: its icon (oneself's face) alone, its name
- *  in its tip and for a reader; chosen, raised as the sidebar's chosen row; mark: a red dot (a
- *  request waiting, a newer release). */
-function RailKey({ label, icon, on, onClick, extra, mark }: { label: string; icon: ReactNode; on: boolean; onClick?: () => void; extra?: Record<string, unknown>; mark?: boolean }) {
-  return (
-    <Tip label={label} side="right">
-      <button type="button" aria-label={label} aria-current={on || undefined} onClick={onClick} {...extra} className={cn("g-press relative my-0.5 grid size-11 place-items-center rounded-md", on ? "g-picked" : "hover:g-picked")}>
+/** A line of the list as a narrow window's rail draws it: its icon (oneself's face) over its name,
+ *  centred (kumo, 2026-12-08), a long name on two short lines a step smaller, a person's on one,
+ *  cut with an ellipsis; tip: more than the name says (the browser's menu), in its tip and for a reader;
+ *  chosen, raised as the sidebar's chosen row; mark: a red dot (a request waiting, a newer release). */
+function RailKey({ label, tip, icon, on, onClick, extra, mark }: { label: string; tip?: string; icon: ReactNode; on: boolean; onClick?: () => void; extra?: Record<string, unknown>; mark?: boolean }) {
+  const key = (
+    <button type="button" aria-label={tip ?? label} aria-current={on || undefined} onClick={onClick} {...extra} className={cn("g-press my-px flex w-full flex-col items-center gap-1 rounded-md py-1.5", on ? "g-picked" : "hover:g-picked")}>
+      <span className="relative grid min-h-5 place-items-center">
         {icon}
-        {mark && <span className="absolute top-1.5 right-1.5 size-2 rounded-full bg-err shadow-[0_0_0_1.5px_var(--rail)]" aria-hidden />}
-      </button>
+        {mark && <span className="absolute -top-0.5 -right-1.5 size-2 rounded-full bg-err shadow-[0_0_0_1.5px_var(--rail)]" aria-hidden />}
+      </span>
+      <span className={cn("w-full text-center leading-[1.2]", label.length > 12 ? "text-[calc(8.5px*var(--s))]" : "text-[calc(9.5px*var(--s))]", on ? "text-ink" : "text-ink-2", tip === label ? "truncate px-1" : "line-clamp-2 text-balance break-words")}>{label}</span>
+    </button>
+  );
+  return tip ? (
+    <Tip label={tip} side="right">
+      {key}
     </Tip>
+  ) : (
+    key
   );
 }
 
@@ -573,7 +583,7 @@ function InstallRow({ rail }: { rail?: boolean }) {
   const label = t(how === "key" ? (phone ? "settings.install" : "settings.installApp") : how === "ios" ? "settings.install" : "settings.installDock");
   const glyph = phone ? <SquarePlus size={16} className="shrink-0 text-ink-2" /> : <MonitorDown size={16} className="shrink-0 text-ink-2" />;
   // On the rail: its key, the browser's menu's name in its tip where it is kept there.
-  if (rail) return <RailKey label={how === "key" ? label : `${label} · ${t(how === "ios" ? "settings.installIos" : "settings.installMac")}`} icon={glyph} on={false} onClick={how === "key" ? () => void install() : undefined} />;
+  if (rail) return <RailKey label={label} tip={how === "key" ? undefined : `${label} · ${t(how === "ios" ? "settings.installIos" : "settings.installMac")}`} icon={glyph} on={false} onClick={how === "key" ? () => void install() : undefined} />;
   return (
     <ListRow
       depth={0}
