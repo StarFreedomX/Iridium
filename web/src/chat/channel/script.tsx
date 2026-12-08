@@ -8,7 +8,7 @@ import { Menu } from "@base-ui/react/menu";
 import { Popover } from "@base-ui/react/popover";
 import { useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { useQuery } from "../../api/query";
-import { Activity, BarChart3, Bot, CalendarPlus, ChevronLeft, ChevronRight, CircleOff, CirclePlay, Clock, LoaderCircle, MessageSquare, PencilLine, Play, Plus, SquareSlash, SquareTerminal, Terminal, Trash2 } from "lucide-react";
+import { Activity, Bot, ChevronLeft, ChevronRight, CircleOff, CirclePlay, Clock, LoaderCircle, MessageSquare, PencilLine, Play, Plus, SquareSlash, SquareTerminal, Terminal, Trash2 } from "lucide-react";
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
 import { api, ApiError } from "../../api/client";
 import type { Agent, NewScript, Script, ScriptBy, ScriptRun, Trigger } from "../../api/types.gen";
@@ -18,11 +18,12 @@ import { openChat } from "../../route";
 import { useManages } from "../../data";
 import { useCarried, useList } from "../../store";
 import { errText, toast } from "../../toast";
-import { ago, cn, CopyKey, IconKey, Tip, MENU_ITEM, MenuPortal, PopSurface, ROOM_SIDE, useMinute, usePointAnchor } from "../../ui";
+import { ago, cn, CopyKey, IconKey, MENU_ITEM, MenuPortal, PopSurface, ROOM_SIDE, useMinute, usePointAnchor } from "../../ui";
 import { POPUP } from "./invite";
 import { Frame } from "./edit";
 import { Face, MemberFace } from "./face";
 import { ROW } from "../said";
+import { Facts } from "../../card";
 import { mayAct, useMembers } from "./gate";
 import { isSystem, validNick } from "./lib";
 import { CARD_POP, ProfileCard, type CardKey } from "./profilecard";
@@ -290,39 +291,37 @@ function Meta({ channel, x, lang, done }: { channel: string; x: Script; lang: st
   ) : (
     <span className="min-w-0 truncate">{byName(by)}</span>
   );
-  // A line each, as its rules and its command are: a mark, named when pointed at, and what it is.
-  const line = cn(ROW, "rounded-md px-2 hover:text-ink-3");
-  const mark = (Icon: typeof PencilLine, label: string) => (
-    <Tip label={label}>
-      <Icon size={14} className="shrink-0 text-ink-3" aria-label={label} />
-    </Tip>
-  );
+  // One line, the last change; pressed, the whole: who changed it and from where, who made it and
+  // when, whose its usage is (kumo, 2026-12-08: the other two not on the card).
+  const key = useRef<HTMLButtonElement>(null);
+  const [open, setOpen] = useState(false);
   return (
-    <>
-      <div className={line}>
-        {mark(PencilLine, t("script.fChanged"))}
+    <Popover.Root open={open} onOpenChange={setOpen}>
+      <Popover.Trigger ref={key} className={cn(ROW, "w-full rounded-md px-2 text-left outline-none transition-[background-color,box-shadow] duration-(--dur-2) hover:g-picked focus-visible:g-picked", open && "g-picked text-ink-2")}>
+        <PencilLine size={14} className="shrink-0 text-ink-3" aria-label={t("script.fChanged")} />
         {face}
         <span className="flex min-w-0 items-center gap-1.5 text-xs">
-          {who}
+          <span className="min-w-0 truncate">{byName(by)}</span>
           <span className="shrink-0">{ago(by.at)}</span>
         </span>
-      </div>
-      <div className={line}>
-        {mark(CalendarPlus, t("script.fMade"))}
-        <span className="min-w-0 truncate text-xs">
-          {byName(x.made)} · {day(x.made.at, lang)}
-        </span>
-      </div>
-      <div className={line}>
-        {mark(BarChart3, t("script.fUsage"))}
-        {by.session ? <span className="min-w-0 truncate text-xs">{t("script.usageTurn")}</span> : (
-          <>
-            {face}
-            <span className="min-w-0 truncate text-xs">{t("script.usageTo", { name: byName(by) })}</span>
-          </>
-        )}
-      </div>
-    </>
+      </Popover.Trigger>
+      <PopSurface anchor={key.current} className="w-[min(calc(300px*var(--s)),calc(100vw-16px))] px-3.5 py-3 text-sm">
+        <Facts
+          rows={[
+            [t("script.fChanged"), (
+              <span className="flex min-w-0 flex-wrap items-center gap-x-1.5">
+                {face}
+                {who}
+                <span className="text-ink-3">{ago(by.at)}</span>
+                {by.model && <span className="text-xs text-ink-3">{by.model}</span>}
+              </span>
+            )],
+            [t("script.fMade"), `${byName(x.made)} · ${day(x.made.at, lang)}`],
+            [t("script.fUsage"), by.session ? t("script.usageTurn") : t("script.usageTo", { name: byName(by) })],
+          ]}
+        />
+      </PopSurface>
+    </Popover.Root>
   );
 }
 
