@@ -410,8 +410,9 @@ func (s *Server) sessionGuard(next http.Handler) http.Handler {
 			return
 		}
 		c := callerOf(r)
-		// A guest at an agent of a channel it is in: what a member does (guestcan.go).
-		if c.Host() || !s.nonGuest(c) && s.guestOnSession(c, r.Method, id, sub) {
+		// A guest at an agent of a channel it is in: what a member does (guestcan.go); another
+		// Iridium at an agent of a channel its link shares: what such a guest reads (linkReads).
+		if c.Host() || !s.nonGuest(c) && s.guestOnSession(c, r.Method, id, sub) || s.linkReads(c, r.Method, id, sub) {
 			next.ServeHTTP(w, r)
 			return
 		}

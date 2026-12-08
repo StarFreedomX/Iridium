@@ -13,14 +13,14 @@ import type { Agent, ChannelMember, ChannelMembers, Login, Script, Viewer } from
 import { agentsQ, isComputer, useApps, useMe, useManages } from "../../data";
 import { t, useLang } from "../../i18n";
 import { prefetchRoles } from "../../roles";
-import { useCarried, useList } from "../../store";
+import { useCarried, useList, useSession } from "../../store";
 import { HERE } from "../choices";
 import { carries } from "../../stream";
 import { errText, toast } from "../../toast";
 import { change } from "../../pending";
 import { agentName, Avatar, cn, PeerFace, Tip, MenuPortal } from "../../ui";
 import { Face, MemberFace, MemberPic } from "./face";
-import { who } from "../../who";
+import { localSession, recordID, who } from "../../who";
 import { ContextMark } from "../meters";
 import { mayAct, useMembers } from "./gate";
 import { memberError } from "./key";
@@ -299,7 +299,7 @@ function MemberList({ id, intend, viewers, ask, script, inviteFirst, done }: { i
     ) : (
       <div className={HEAD}>{label}</div>
     );
-  if (isFar(id)) return <FarMembers members={members} call={speaks ? lent.call : undefined} />;
+  if (isFar(id)) return <FarMembers id={id} members={members} may={may} call={speaks ? lent.call : undefined} ask={ask} />;
   return (
     <>
       {plus && !first && head("")}
@@ -315,17 +315,7 @@ function MemberList({ id, intend, viewers, ask, script, inviteFirst, done }: { i
         const agent = m.agent ?? row?.agent ?? "claude";
         const node = nodeOf(m) || nodeOf(row);
         const a: AgentRow = { session: m.session!, member: m.member, agent, nick: m.shown || m.nick || "", call: m.nick || `agent:${m.session}`, name: m.name ?? agentName(agent), status: m.status ?? row?.status ?? "idle", on: onOf(m.on), ...(node ? { node } : {}) };
-        return (
-          <Sub
-            key={m.member}
-            icon={
-              <WithNode of={a} size={16}>
-                <Face id={m.session!} agent={agent} size={16} />
-              </WithNode>
-            } lead={<ContextMark session={m.session!} />} label={m.shown || m.nick || agentName(agent)} i={0}>
-            <MemberItems channel={id} a={a} may={may} call={lent.call} record={full ? lent.record : undefined} ask={(kind) => ask({ kind, a })} />
-          </Sub>
-        );
+        return <AgentSub key={m.member} id={id} a={a} may={may} call={lent.call} record={full ? lent.record : undefined} ask={ask} />;
       })}
       {/* Each app brought in, by its name, its logins under it (kumo, 2026-11-30): all of them
           where it came in whole, else those named. ir_web's and the host's are every new
@@ -379,34 +369,61 @@ function MemberList({ id, intend, viewers, ask, script, inviteFirst, done }: { i
   );
 }
 
-/** A node's channel's members (api.ts farMembers): its agents (who.ts), then the rest, each a
- *  person's row with its face and its node's badge (an agent there is no session here: no record,
- *  no model, no removal); nothing added, nothing changed. */
-function FarMembers({ members, call }: { members?: ChannelMembers; call?: (name: string) => void }) {
-  const all = members?.members ?? [];
-  const agent = (m: ChannelMember) => who(m).kind === "agent";
-  const part = (label: string, ms: ChannelMember[]) =>
-    ms.length > 0 && (
-      <>
-        <div className={HEAD}>{label}</div>
-        {ms.map((m) => (
-          <PersonSub
-            key={m.member}
-            name={m.name || m.member}
-            face={
-              <WithNode of={m} size={16}>
-                <MemberPic member={m.member} name={m.name || m.member} avatar={m.avatar} agent={m.agent} node={m.node} size={16} />
-              </WithNode>
-            }
-            call={call}
-          />
-        ))}
-      </>
+/** An agent's row among the members: its face, its context's ring, its name; pressed or pointed
+ *  at, the menu its face has (members.tsx MemberItems). One of a node's (who.ts) by the same row:
+ *  its picture and its node's badge, its context as its node gives it (chats.ts nodeStateAhead),
+ *  its menu what may be done with it here (提及). */
+function AgentSub({ id, a, may, call, record, ask }: { id: string; a: AgentRow; may: boolean; call?: (nick: string) => void; record?: (session: string, name?: string) => void; ask: (a: Ask) => void }) {
+  const here = localSession(a) !== undefined;
+  const st = useSession(!here && a.node ? recordID(a.session, a.node) : null);
+  const icon = <WithNode of={a} size={16}>{here ? <Face id={a.session} agent={a.agent} size={16} /> : <MemberPic member={a.member} name={a.nick} avatar={a.avatar} agent={a.agent || undefined} node={a.node} size={16} />}</WithNode>;
+  const lead = <ContextMark session={st?.id ?? a.session} summary={st?.context} />;
+  const label = a.nick || agentName(a.agent);
+  // A node's agent with nothing to do with it here (no @: not of the channel's people): a plain row.
+  if (!here && !call)
+    return (
+      <div className="flex h-8 items-center gap-2.5 px-2.5 text-base pointer-coarse:h-9">
+        <span className="grid">{icon}</span>
+        {lead}
+        <span className="min-w-0 flex-1 truncate">{label}</span>
+      </div>
     );
   return (
+    <Sub icon={icon} lead={lead} label={label} i={0}>
+      <MemberItems channel={id} a={a} may={may} call={call} record={record} ask={(kind) => ask({ kind, a })} />
+    </Sub>
+  );
+}
+
+/** A node's channel's members (api.ts farMembers): its agents (who.ts) by the rows this one's
+ *  have (AgentSub), then the rest, each a person's row with its face and its node's badge; nothing
+ *  added, nothing changed here. */
+function FarMembers({ id, members, may, call, ask }: { id: string; members?: ChannelMembers; may: boolean; call?: (name: string) => void; ask: (a: Ask) => void }) {
+  const all = members?.members ?? [];
+  const agent = (m: ChannelMember) => who(m).kind === "agent";
+  const agents = all.filter(agent);
+  const people = all.filter((m) => !agent(m));
+  return (
     <>
-      {part(t("channel.agents"), all.filter(agent))}
-      {part(t("channel.members"), all.filter((m) => !agent(m)))}
+      {agents.length > 0 && <div className={HEAD}>{t("channel.agents")}</div>}
+      {agents.map((m) => {
+        const w = who(m);
+        const a: AgentRow = { session: w.session ?? "", member: m.member, agent: m.agent ?? ("" as Agent), nick: m.name || m.member, name: "", status: "idle", on: [], ...(m.avatar ? { avatar: m.avatar } : {}), ...(m.node ? { node: m.node } : {}) };
+        return <AgentSub key={m.member} id={id} a={a} may={may} call={call} ask={ask} />;
+      })}
+      {people.length > 0 && <div className={HEAD}>{t("channel.members")}</div>}
+      {people.map((m) => (
+        <PersonSub
+          key={m.member}
+          name={m.name || m.member}
+          face={
+            <WithNode of={m} size={16}>
+              <MemberPic member={m.member} name={m.name || m.member} avatar={m.avatar} agent={m.agent} node={m.node} size={16} />
+            </WithNode>
+          }
+          call={call}
+        />
+      ))}
     </>
   );
 }

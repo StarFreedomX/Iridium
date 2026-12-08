@@ -136,7 +136,7 @@ var accessTable = map[string]accessRow{
 
 	// Sessions, by a channel's id: a guest reads the channel it enters and adds a file.
 	"GET internal/sessions":                           {who: "HTBAPL"},
-	"GET internal/sessions/{id}":                      {who: "HTBAPL", agents: "BA"}, // an agent of A: what a guest sees of it (guestView)
+	"GET internal/sessions/{id}":                      {who: "HTBAPL", agents: "BAL"}, // an agent of A: what a guest sees of it (guestView); another Iridium the same (linkReads)
 	"GET internal/sessions/{id}/first":                {who: "HTBAPL"},
 	"GET internal/sessions/{id}/image":                {who: "HTBAPL"},
 	"GET internal/sessions/{id}/commands":             {who: "HTBAPL"},
@@ -249,7 +249,7 @@ var accessTable = map[string]accessRow{
 	"POST internal/quota/refresh":                     {who: "HT", body: `{"agent":"pi"}`},
 	"POST internal/usage/reassign":                    {who: "HT", body: `{"from":["gone"],"to":"$KUMO"}`},
 	"GET internal/quota":                              {who: "HT"},
-	"GET internal/sessions/{id}/quota":                {who: "HTBA", nf: true, agents: "BA"},
+	"GET internal/sessions/{id}/quota":                {who: "HTBA", nf: true, agents: "BAL"},
 	"POST internal/invites":                           {who: "HT"}, // a new login; {login} its own: every login in person (TestIssueOwnLink)
 	"GET internal/needs":                              {who: "HTBPL"},
 	"GET internal/needs/{id}":                         {who: "HTA"},

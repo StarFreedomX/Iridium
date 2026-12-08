@@ -9,7 +9,8 @@
 import { useSyncExternalStore } from "react";
 import { api, queryClient } from "../api/client";
 import type { Block } from "../api/types.gen";
-import { firstScreen, fresh, mayPrefetch, Messages, type Chat } from "../chats";
+import { firstScreen, fresh, mayPrefetch, Messages, nodeStateAhead, type Chat } from "../chats";
+import { isFar } from "../node";
 
 /** What a session was given (given.ts), asked as its record's last block given to it is:
  *  again as a message comes to it. */
@@ -42,9 +43,18 @@ export function recordAhead(id: string): Promise<void> {
   if (p) return p;
   const it = recordChat(id);
   const log = it.log;
-  const page = log.loaded ? (fresh(log.came) ? Promise.resolve() : log.newer()) : firstScreen(id, it, { priority: "low" } as RequestInit, true);
+  // A node's agent's ("<node>/<session>", who.ts recordID): its record and its state, read through
+  // its node (block.list; chats.ts nodeStateAhead); what it was given is its node's (none asked).
+  const far = isFar(id);
+  const page = far
+    ? Promise.all([log.loaded && fresh(log.came) ? undefined : log.newer(), nodeStateAhead(id)])
+    : log.loaded
+      ? fresh(log.came)
+        ? Promise.resolve()
+        : log.newer()
+      : firstScreen(id, it, { priority: "low" } as RequestInit, true);
   p = page
-    .then(() => queryClient.prefetchQuery(injectionsQ(id, lastIn(log.blocks))))
+    .then(() => (far ? undefined : queryClient.prefetchQuery(injectionsQ(id, lastIn(log.blocks)))))
     .catch(() => {})
     .finally(() => coming.delete(id));
   coming.set(id, p);

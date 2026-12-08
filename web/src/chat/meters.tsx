@@ -20,6 +20,7 @@ import { errText, toast } from "../toast";
 import { agentName, ago, cn, Logo, PHONE, PopSurface, Tip, tokens as tok, useLongPress, useMedia, useMinute, MenuPortal, MENU_LABEL, MENU_PICK, MENU_PICK_ROW } from "../ui";
 import { choicesQ, HERE, notePicked } from "./choices";
 import { recordAhead, showRecord } from "./recordopen";
+import { sessionQuotaQ } from "../chats";
 import { EffortSlider, levelName, noteLevelNames } from "./effort";
 import { hasMark, ModeMark, modeName } from "../modes";
 import { openUsage } from "../route";
@@ -412,15 +413,15 @@ export function QuotaDetail({ q, windows, live, toUsage }: { q: AgentQuota; wind
 /** compact: the phone's bars wherever it is (after an agent's model name, the user, 2026-11-13);
  *  pressed, the popover. Pointed at, pressed or opened, the quota is read again (refreshQuota):
  *  the popover opens with the last read at once, the new one gliding in. */
-export function QuotaBars({ agent, machine, session, live, using, open, onOpenChange, compact }: { agent: Agent; machine?: string; session?: string; live: boolean; using: (string | undefined)[]; open?: boolean; onOpenChange?: (o: boolean) => void; compact?: boolean }) {
+export function QuotaBars({ agent, machine, session, live, using, open, onOpenChange, compact, usage = true }: { agent: Agent; machine?: string; session?: string; live: boolean; using: (string | undefined)[]; open?: boolean; onOpenChange?: (o: boolean) => void; compact?: boolean; usage?: boolean }) {
   const lang = useLang();
   const phone = useMedia(PHONE) || !!compact;
   useMinute(); // "read 5 min ago" and the fading, again each minute
   const quota = useQuota();
   // session: one another Iridium runs, its account that Iridium's, asked of it (docs/link.md "会话接口").
   const qc = useQueryClient();
-  const farKey = ["quota", "session", session ?? ""];
-  const far = useQuery({ queryKey: farKey, queryFn: () => api.sessionQuota(session!), enabled: !!session && !!quota, staleTime: 30_000, refetchInterval: 60_000 }).data;
+  const farKey = sessionQuotaQ(session ?? "").queryKey;
+  const far = useQuery({ ...sessionQuotaQ(session ?? ""), enabled: !!session && !!quota, refetchInterval: 60_000 }).data;
   // A non-guest's alone (useQuota): a guest reads none.
   const refresh = () => {
     if (!quota) return;
@@ -435,13 +436,15 @@ export function QuotaBars({ agent, machine, session, live, using, open, onOpenCh
   const opened = (o: boolean) => (o && refresh(), onOpenChange?.(o));
   // Held down (a finger), or the right button: the usage, at the bars (the user, 2026-11-08);
   // where the agent runs, as its quota is (kumo, 2026-12-06: another Iridium's showed this one's).
+  // Not where its usage is not this one's to read (usage false: a node's agent's, who.ts Can.usage).
   const toUsage = () => {
+    if (!usage) return;
     onOpenChange?.(false);
     openUsage({ node: machine, session });
   };
   const lp = useLongPress(() => toUsage());
   // Pressed (a hold or the right button begins so): the usage it opens asked for ahead.
-  const usageAhead = () => void (quota && import("../usage").then((m) => m.usageAhead({ node: machine, session })).catch(() => {}));
+  const usageAhead = () => void (quota && usage && import("../usage").then((m) => m.usageAhead({ node: machine, session })).catch(() => {}));
   const hold = { ...lp, onPointerDown: (e: PointerEvent) => (refresh(), usageAhead(), lp.onPointerDown(e)), onPointerEnter: refresh, onFocus: refresh, onContextMenu: (e: MouseEvent) => (e.preventDefault(), toUsage()) };
   const q: AgentQuota | undefined = session ? (far ?? undefined) : machine ? undefined : quota?.agents.filter((a) => a.agent === agent).sort((a, b) => b.at - a.at)[0];
   const windows = (q?.windows ?? []).filter((w) => windowFor(w, using)); // all shown: no setting hides one (the user, 2026-11-06)
@@ -493,7 +496,7 @@ export function QuotaBars({ agent, machine, session, live, using, open, onOpenCh
         />
       </Tip>
       <PopSurface side="top" align="start" className="w-[min(calc(300px*var(--s)),calc(100vw-16px))] p-3.5">
-        <QuotaDetail q={q} windows={windows} live={live} toUsage={toUsage} />
+        <QuotaDetail q={q} windows={windows} live={live} toUsage={usage ? toUsage : undefined} />
       </PopSurface>
     </Popover.Root>
   );

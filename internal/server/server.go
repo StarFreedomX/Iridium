@@ -658,13 +658,18 @@ func (s *Server) sessionsGet(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) get(w http.ResponseWriter, r *http.Request) {
+	// An agent of another Iridium's channel ("<node>/<session>"): its state there (linknode.go).
+	if s.nodeSession(w, r, "") {
+		return
+	}
 	st, err := s.ss.State(r.PathValue("id"))
 	if err != nil {
 		s.error(w, err)
 		return
 	}
-	// An agent of a channel a guest is in: what it sees of it (guestcan.go).
-	if c := callerOf(r); !c.Host() && !s.seenBy(c, st.Session) {
+	// An agent of a channel a guest is in: what it sees of it (guestcan.go); another Iridium's
+	// at an agent of a channel its link shares, the same (linkReads), whatever folder it is in.
+	if c := callerOf(r); !c.Host() && (!s.seenBy(c, st.Session) || !st.Channel && s.isLinkCaller(c)) {
 		reply(w, http.StatusOK, s.guestView(c, st))
 		return
 	}

@@ -20,7 +20,7 @@ import { useList, useSession } from "../../store";
 import { errText, toast } from "../../toast";
 import { useManages } from "../../data";
 import { sameRole, saveAsRole, useRoles } from "../../roles";
-import { agentName, cn, Lamp, own, PopSurface, sessionStatusText, useEver, useLongPress, useMenuAt, usePointAnchor, ROOM_SIDE, MenuPortal, MENU_ITEM, MENU_PICK_ROW } from "../../ui";
+import { agentName, cn, Lamp, lampOf, own, PopSurface, sessionStatusText, useEver, useLongPress, useMenuAt, usePointAnchor, ROOM_SIDE, MenuPortal, MENU_ITEM, MENU_PICK_ROW } from "../../ui";
 import { levelName } from "../effort";
 import { MODEL_POPUP, SessionModels, useModelMenu, useMode } from "../meters";
 import { EditBody } from "./edit";
@@ -32,7 +32,8 @@ import { useAhead } from "../../prefetch";
 import { recordAhead, showRecord } from "../recordopen";
 import { memberError } from "./key";
 import { callOf, type AgentRow } from "./lib";
-import { canOf, localSession, type Can } from "../../who";
+import { canOf, localSession, recordID, type Can } from "../../who";
+import { nodeStateAhead } from "../../chats";
 import { memberMenu, type MenuKey } from "./menu";
 import { recvWords, useRecvGroups, useRecvName, type RecvApp } from "./recv";
 import { fromOf, hasMore, recvLabel, toggle, withFrom } from "./scripts";
@@ -65,11 +66,23 @@ function Pic({ a, size, logo }: { a: AgentRow; size: number; logo: number }) {
   return s !== undefined ? <Face id={s} agent={a.agent} size={size} logo={logo} /> : <AgentPic member={a.member} avatar={a.avatar} agent={a.agent || undefined} size={size} logo={logo} />;
 }
 
+/** A node's agent (who.ts): its state as its node gave it (chats.ts nodeStateAhead), by its id
+ *  there; none for one of this Iridium's. */
+const nodeRec = (a: AgentRow) => (a.node && a.session && localSession(a) === undefined ? recordID(a.session, a.node) : null);
+
+/** What an agent's lamp says: its row's; a node's agent's, its state as its node gave it (its row
+ *  says what its message said), till then its row's. */
+function useStatus(a: AgentRow): AgentRow["status"] {
+  const st = useSession(nodeRec(a));
+  return st ? lampOf(st) : a.status;
+}
+
 /** An agent's face beside what it said (the user, 2026-11-13): its harness's logo on a disc, its
  *  lamp on the corner. A press opens its card; the right button, or a finger held down, its menu.
  *  One of another Iridium's (who.ts; docs/link.md "谁") is drawn by the same face, can (what may be
- *  done with it here) all off: its own picture and its node's badge, no lamp, its card and menu 提及
- *  alone. */
+ *  done with it here, CAN_NODE) as its node gives it: its own picture and its node's badge, its
+ *  lamp as its state there says, its card; its menu 提及 alone (all else in it would change it
+ *  there). Its state asked again as it is pointed at: its card whole as it opens. */
 export function AgentFace({ channel, a, can = canOf(a), call, record, may, size = 28 }: { channel: string; a: AgentRow; can?: Can; call?: (nick: string) => void; record?: (session: string, name?: string) => void; may: boolean; size?: number }) {
   const face = useRef<HTMLButtonElement>(null);
   const [menuAt, setMenuAt] = useMenuAt();
@@ -82,7 +95,10 @@ export function AgentFace({ channel, a, can = canOf(a), call, record, may, size 
     setMenuAt(r ? { x: r.left, y: r.bottom + 4 } : { x: 40, y: 80 });
   });
   const node = useNode(a);
-  const label = [a.nick, a.name, a.status !== "idle" && sessionStatusText(a)].filter(Boolean).join(" · ");
+  const status = useStatus(a);
+  const rec = nodeRec(a);
+  const seen = useAhead(rec ? () => void nodeStateAhead(rec) : undefined, [rec]);
+  const label = [a.nick, a.name, status !== "idle" && sessionStatusText({ status })].filter(Boolean).join(" · ");
   return (
     <>
       <button
@@ -90,6 +106,7 @@ export function AgentFace({ channel, a, can = canOf(a), call, record, may, size 
         type="button"
         aria-label={label}
         onClick={() => setDetail(!detail)}
+        {...seen}
         {...lp}
         onContextMenu={(e) => {
           if (lp.onContextMenu(e) || !own(e)) return;
@@ -104,16 +121,16 @@ export function AgentFace({ channel, a, can = canOf(a), call, record, may, size 
       >
         {/* The lamp on the round face's own lower right edge, whatever is drawn in it (a logo is
             smaller than the face); compacting, face and lamp dance together (g-wine). */}
-        <span className={cn("relative grid size-full place-items-center", a.status === "compacting" && "g-wine")}>
+        <span className={cn("relative grid size-full place-items-center", status === "compacting" && "g-wine")}>
           <Pic a={a} size={size} logo={Math.round(size * 0.57)} />
           {/* Of another Iridium: its node's badge on the lower right (kumo, 2026-12-08). */}
           {node && <NodeBadge node={node} size={badgeSize(size)} />}
           {/* At work or waiting only: no red for a process that ended badly (its message says so,
               and the next one starts it again; kumo, 2026-12-03). The node's badge there: at the
               upper right. */}
-          {can.lamp && a.status !== "idle" && a.status !== "error" && (
+          {can.lamp && status !== "idle" && status !== "error" && (
             <span className={cn("absolute right-0 grid rounded-full bg-paper p-px", node ? "top-0" : "bottom-0")}>
-              <Lamp status={a.status} />
+              <Lamp status={status} />
             </span>
           )}
         </span>
@@ -135,8 +152,8 @@ export function AgentFace({ channel, a, can = canOf(a), call, record, may, size 
  *  background, its face, nick, what it runs as, its state, its intro; not its context or usage,
  *  which have their own keys after its model's name (docs/前端设计规范.md "一样东西一个地方").
  *  Keys to call it here (@nick), 编辑资料 for one of the channel's people, to see its record (its window).
- *  can: what may be done with it here; a node's agent's, none (its session and card are there):
- *  its name, what it runs as, its node, 提及. */
+ *  can: what may be done with it here; a node's agent's (CAN_NODE): its name, what it runs as, its
+ *  state as its node gives it, its node, 提及. */
 export function AgentCard({ channel, a, can = canOf(a), call, record, may, done }: { channel: string; a: AgentRow; can?: Can; call?: (nick: string) => void; record?: (session: string, name?: string) => void; may: boolean; done: () => void }) {
   // 编辑资料: the card turns into it, in its own popover (kumo, 2026-11-16: never a page).
   const [edit, setEdit] = useState(false);
@@ -156,10 +173,16 @@ function CardOf({ channel, a, can, call, record, may, done, edit }: Parameters<t
   if (may && full && can.edit) keys.push({ icon: <PencilLine size={14} />, label: t("profile.edit"), run: edit, ahead: () => prefetchEdit(qc, channel, a.session, true) });
   // Its record, what it was given and did, in a window over the page (recordopen.ts): every
   // agent's, a member's of a channel of several too (docs/route.md).
-  if (record && full && can.record) keys.push({ icon: <ScrollText size={14} />, label: t("channel.session"), run: () => (done(), record(a.session, a.nick)), ahead: () => void recordAhead(a.session) });
+  // A node's agent's by its id there (recordID), read through its node.
+  const rec = nodeRec(a) ?? a.session;
+  if (record && full && can.record) keys.push({ icon: <ScrollText size={14} />, label: t("channel.session"), run: () => (done(), record(rec, a.nick)), ahead: () => void recordAhead(rec) });
   // Its kind's name; a node's agent's may not be said (none: its id).
   const kind = a.agent ? agentName(a.agent) : undefined;
   const here = localSession(a) !== undefined;
+  // A node's agent's: as its state there says, once it came (asked with its channel, as its face
+  // is pointed at); else not said.
+  const status = useStatus(a);
+  const stated = here || !!useSession(nodeRec(a));
   return (
     <ProfileCard
       face={
@@ -172,10 +195,10 @@ function CardOf({ channel, a, can, call, record, may, done, edit }: Parameters<t
       name={a.nick || (here ? agentName(a.agent) : a.name || kind || a.member)}
       sub={here ? a.name || agentName(a.agent) : a.name && a.name !== a.nick ? a.name : kind}
       state={
-        can.lamp ? (
+        can.lamp && stated ? (
           <>
-            <Lamp status={a.status} />
-            {sessionStatusText(a)}
+            <Lamp status={status} />
+            {sessionStatusText({ status })}
           </>
         ) : undefined
       }
