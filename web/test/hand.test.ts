@@ -4,7 +4,7 @@
 import { expect, test } from "vitest";
 import type { Agent, AgentChoices, Role, Session } from "../src/api/types.gen";
 import { modelName } from "../src/chat/choices";
-import { fanOf, handOf, LIFT_REST, liftStep, type Lift, kindsUsed, knownModel, MOST, MOST_PHONE } from "../src/chat/channel/hand";
+import { fanOf, handOf, kindsUsed, knownModel, MOST, MOST_PHONE } from "../src/chat/channel/hand";
 
 const role = (id: string, agent: Agent, used?: number, model?: string): Role => ({ id, name: id, agent, used, model });
 const name = (k: Agent) => k;
@@ -85,24 +85,4 @@ test("the fan: centred, each a little apart (45% of a card at least), a strip wi
   // Wide enough: no strip to scroll.
   expect(fanOf(6, 1400, 152).track).toBe(1400);
   expect(fanOf(6, 390, 120).track).toBeGreaterThan(390);
-});
-
-/** The steps from s till target is in front. */
-const steps = (s: Lift, target: string | null) => {
-  const out: Lift[] = [];
-  for (let n: Lift | null = liftStep(s, target); n && out.length < 9; n = liftStep(n, target)) (out.push(n), (s = n));
-  return out;
-};
-
-test("a card comes to the front out of the hand, over the rest only once up; and goes back the same way", () => {
-  // Up under the rest, then down in front over them.
-  expect(steps(LIFT_REST, "b")).toEqual([{ front: null, up: "b", top: false }, { front: "b", up: null, top: false }]);
-  // Up over the rest, then down into its place under them.
-  expect(steps({ front: "a", up: null, top: false }, null)).toEqual([{ front: null, up: "a", top: true }, LIFT_REST]);
-  // One for another: the one in front up over all, then down under the rest as the next comes up, then it down in front.
-  expect(steps({ front: "a", up: null, top: false }, "b")).toEqual([{ front: null, up: "a", top: true }, { front: null, up: "b", top: false }, { front: "b", up: null, top: false }]);
-  // Changed while one is up: it goes back down, the wanted one coming up.
-  expect(liftStep({ front: null, up: "b", top: false }, "c")).toEqual({ front: null, up: "c", top: false });
-  expect(liftStep({ front: "b", up: null, top: false }, "b")).toBeNull();
-  expect(liftStep(LIFT_REST, null)).toBeNull();
 });

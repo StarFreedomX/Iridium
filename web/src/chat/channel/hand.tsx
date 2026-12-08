@@ -2,9 +2,8 @@
 // agent in it and nothing said, one line over a hand of this Iridium's roles (roles.tsx), fanned
 // out (fanOf), on a strip that scrolls sideways where it does not fit (a phone's, a narrow pane's;
 // a phone's sways slowly at rest). A card pressed is picked: raised a little where it lies, drawn
-// in its full colour, ticked; several may be. The one pressed last comes to the front, lifted out
-// of the hand first and over the rest only once clear of them, then settled in front (liftStep);
-// it goes back the same way. The
+// in its full colour, ticked; several may be. No card ever leaves its place or its order (kumo,
+// 2026-12-08: no hop); on a strip, the one pressed scrolled toward the middle. The
 // composer's send takes them (takePicks): with words, one message.create that brings them in first
 // (docs/satori.md "_data.members"); with none, each invited as the + panel does (inviteOnly). The
 // last card is the + panel's (its top, pressAdd) and the roles' page (its foot: the card last
@@ -18,7 +17,7 @@
 // others'. Pressed with a pointer, the composer keeps the keys: Enter sends the cards picked.
 import { useQuery } from "../../api/query";
 import { Check, Pencil, Plus } from "lucide-react";
-import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties } from "react";
+import { useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties } from "react";
 import { api } from "../../api/client";
 import type { Agent, AgentChoices, ChannelMembers, Model, NewMember, Role, Session } from "../../api/types.gen";
 import { queryClient } from "../../api/client";
@@ -194,32 +193,6 @@ export function fanOf(all: number, w: number, cw: number) {
   return { track, rest: (track - w) / 2, slot };
 }
 
-/** The card in front and the one on its way (kumo, 2026-12-08: none jumping over the others as it
- *  slides): front, the one in front (over all, raised a little, upright, its neighbours a little
- *  aside); up, one lifted straight out of the hand above its place, at its own turn; top, it over
- *  all while up. */
-export type Lift = { front: string | null; up: string | null; top: boolean };
-export const LIFT_REST: Lift = { front: null, up: null, top: false };
-
-/** The next step toward target in front, each taken once the last has moved (null: there). One
- *  comes up out of the hand under the rest, goes over them once clear, and comes down in front;
- *  one in front goes up over the rest, under them once clear, and down into its place: the one
- *  coming the while it goes down, so they pass in the air in the hand's order. Exported for its
- *  test. */
-export function liftStep(s: Lift, target: string | null): Lift | null {
-  if (s.up !== null) {
-    // Up and clear: over all if it is the one wanted, under the rest again if not.
-    if (s.up === target) return { front: target, up: null, top: false };
-    return { front: null, up: target, top: false };
-  }
-  if (s.front === target) return null;
-  if (s.front !== null) return { front: null, up: s.front, top: true };
-  return { front: null, up: target, top: false };
-}
-
-/** How long one step of the lift takes: motion.css --dur-4, a card's transition in the hand. */
-const LIFT_MS = 280;
-
 /** The hand, over the composer (bottom: its height), while show; it fades as it goes. */
 export function Hand({ channel, show: blank, bottom }: { channel: string; show: boolean; bottom: number }) {
   useLang();
@@ -246,56 +219,28 @@ export function Hand({ channel, show: blank, bottom }: { channel: string; show: 
     setW(el.clientWidth);
     return () => ro.disconnect();
   }, [there]);
-  // The card pressed last, in front while it is picked; none (a tap on no card, it unpicked): the
-  // fan at rest, which it always comes back to.
-  const [focus, setFocus] = useState<string | null>(null);
-  const target = focus !== null && picked.some((x) => x.key === focus) ? focus : null;
   const cw = phone ? 120 : 152;
   const ch = phone ? 168 : 208;
   const fan = fanOf(cards.length + 1, w, cw);
-  // Toward target a step at a time (liftStep), each once the last has moved.
-  const [lift, setLift] = useState<Lift>(LIFT_REST);
-  const [tick, setTick] = useState(0);
-  const timer = useRef(0);
-  useEffect(() => {
-    if (timer.current) return;
-    const next = liftStep(lift, target);
-    if (!next) return;
-    setLift(next);
-    timer.current = window.setTimeout(() => ((timer.current = 0), setTick((n) => n + 1)), LIFT_MS);
-  }, [lift, target, tick]);
-  useEffect(() => () => clearTimeout(timer.current), []);
-  // Scrolled to bring the card in front toward the middle, or back to the rest's place; at first
-  // and as the width changes, there at once.
+  // At first and as the width changes: the fan centred, at once.
   const strip = useRef<HTMLDivElement>(null);
-  const ti = target === null ? -1 : cards.findIndex((c) => c.key === target);
-  const to = ti < 0 ? fan.rest : Math.max(0, Math.min(fan.track - w, fan.slot(ti).x + cw / 2 - w / 2));
-  const first = useRef(true);
   useLayoutEffect(() => {
     const el = strip.current;
-    if (!el || !w) return;
-    el.scrollTo({ left: to, behavior: first.current ? "instant" : "smooth" });
-    first.current = false;
-  }, [to, w, there]);
+    if (el && w) el.scrollTo({ left: fan.rest, behavior: "instant" });
+  }, [fan.rest, w, there]);
+  /** Card i pressed on a strip that scrolls: it toward the middle, smoothly. */
+  const toward = (i: number) => strip.current?.scrollTo({ left: Math.max(0, Math.min(fan.track - w, fan.slot(i).x + cw / 2 - w / 2)), behavior: "smooth" });
   if (!there) return null;
   const n = cards.length; // the + card is the n-th
-  // How high one is lifted: clear of the hand, its foot over the others' heads. How far the
-  // ends hang below the middle (their drop and their turned corner): room kept under them.
-  const rise = ch + 16;
+  // How far the ends hang below the middle (their drop and their turned corner): room kept
+  // under them.
   const low = Math.max(0, ...Array.from({ length: n + 1 }, (_, i) => fan.slot(i)).map((p) => p.y + (cw / 2) * Math.sin((Math.abs(p.r) * Math.PI) / 180)));
   const foot = (phone ? 12 : 20) + low;
-  const ci = [lift.front, lift.up].map((k) => (k === null ? -1 : cards.findIndex((c) => c.key === k))).find((i) => i >= 0) ?? -1;
+  // Each in its place and its order, always: a picked one raised a little where it lies (--lift).
   const at = (i: number): CSSProperties => {
     const p = fan.slot(i);
-    const key = cards[i]?.key;
-    let x = p.x, r = p.r, y = p.y, k = 1, z = i + 1;
-    // Its neighbours a little aside of the one in front, or on its way.
-    if (ci >= 0 && i !== ci) x += (i < ci ? -1 : 1) * cw * 0.08;
-    if (key !== undefined && key === lift.front) (r = p.r * 0.15), (y = -10), (k = 1.02), (z = n + 3);
-    else if (key !== undefined && key === lift.up) (y = p.y - rise), (k = 1.04), (z = lift.top ? n + 3 : z);
-    return { position: "absolute", left: 0, bottom: foot, zIndex: z, "--x": `${x}px`, "--r": `${r}deg`, "--y": `${y}px`, "--k": k } as CSSProperties;
+    return { position: "absolute", left: 0, bottom: foot, zIndex: i + 1, "--x": `${p.x}px`, "--r": `${p.r}deg`, "--y": `${p.y}px` } as CSSProperties;
   };
-  const still = lift.front === null && lift.up === null;
   return (
     <div
       ref={box}
@@ -308,18 +253,16 @@ export function Hand({ channel, show: blank, bottom }: { channel: string; show: 
         <b className="font-bold text-ink">I</b>nvite any harness, <b className="font-bold text-ink">r</b>un anywhere.
       </p>
       {/* A strip that scrolls sideways where the fan does not fit (a finger's momentum, a mouse's
-          wheel), as high as a card lifted out of the hand above it; a phone's fan sways slowly at
-          rest (motion.css g-drift). A tap on no card: the fan at rest again. */}
+          wheel); a phone's fan sways slowly (motion.css g-drift). */}
       <div
         ref={strip}
         className="no-bar pointer-events-auto w-full overflow-x-auto overflow-y-hidden overscroll-x-contain"
-        style={{ height: ch + foot + (phone ? 40 : 60) + rise, marginTop: -rise }}
+        style={{ height: ch + foot + (phone ? 40 : 60) }}
         onWheel={(e) => fan.track > w && Math.abs(e.deltaY) > Math.abs(e.deltaX) && e.currentTarget.scrollBy({ left: e.deltaY })}
-        onClick={(e) => (e.target === e.currentTarget || e.target === e.currentTarget.firstChild) && setFocus(null)}
       >
-        <div className={cn("relative h-full", phone && "g-drift")} style={{ width: fan.track, "--drift-amp": still ? "6px" : "0px" } as CSSProperties}>
+        <div className={cn("relative h-full", phone && "g-drift")} style={{ width: fan.track, "--drift-amp": "6px" } as CSSProperties}>
           {cards.map((c, i) => (
-            <CardKey key={c.key} c={c} hue={hues.get(c.key) ?? 250} on={picked.some((x) => x.key === c.key)} style={at(i)} phone={phone} near={() => setNear(c)} press={(as, pointer) => show && (setNear(c), setFocus(c.key), toggle(channel, as), pointer && keysToComposer(channel))} />
+            <CardKey key={c.key} c={c} hue={hues.get(c.key) ?? 250} on={picked.some((x) => x.key === c.key)} style={at(i)} phone={phone} near={() => setNear(c)} press={(as, pointer) => show && (setNear(c), toggle(channel, as), toward(i), pointer && keysToComposer(channel))} />
           ))}
           <MoreCard style={at(n)} phone={phone} channel={channel} near={near && cards.some((c) => c.key === near.key) ? near : null} hue={near ? (hues.get(near.key) ?? 250) : 250} />
         </div>
@@ -335,9 +278,9 @@ function keysToComposer(ch: string) {
   document.querySelector<HTMLElement>(`[data-keep="composer:${CSS.escape(ch)}"]`)?.focus({ preventScroll: true });
 }
 
-/** A card's place along the fan, its turn, its drop (or rise), raised a little more as it is
- *  pointed at or picked, and its scale; gliding there a long way's time (LIFT_MS) on a spring. */
-const FANNED = "[transform:translateX(var(--x,0px))_rotate(var(--r,0deg))_translateY(calc(var(--y,0px)-var(--lift,0px)))_scale(var(--k,1))] transition-[transform,box-shadow,color] duration-(--dur-4) ease-(--ease-spring)";
+/** A card's place along the fan, its turn, its drop, raised a little as it is pointed at or
+ *  picked, in one ease. */
+const FANNED = "[transform:translateX(var(--x,0px))_rotate(var(--r,0deg))_translateY(calc(var(--y,0px)-var(--lift,0px)))] transition-[transform,box-shadow,color] duration-(--dur-3) ease-(--ease-out)";
 
 /** A role's card (or a kind's): face, name, what runs it, its persona's first line, on the paper
  *  under a band of its colour. Picked: the band deepens (its colour whole, gone over to it as an
