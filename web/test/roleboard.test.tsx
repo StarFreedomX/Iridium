@@ -58,7 +58,9 @@ test("a run a kind this Iridium has: its roles' cards and a + card last", () => 
   const host = draw(<RoleBoard />);
   const blocks = [...host.querySelectorAll("section")];
   expect(blocks.map((b) => b.getAttribute("aria-label"))).toEqual(["Claude", "Codex"]);
-  const keys = [...blocks[0]!.querySelectorAll("button")].map((b) => b.textContent ?? "");
+  // Each card's key (a role's over the whole of it, named by it): what its card says.
+  const keys = [...blocks[0]!.querySelectorAll("button")].map((b) => b.parentElement!.textContent ?? "");
+  expect(blocks[0]!.querySelector("button")!.getAttribute("aria-label")).toBe("Tester");
   expect(keys).toHaveLength(3);
   expect(keys[0]).toContain("Tester");
   expect(keys[0]).toContain("测试员");
@@ -158,7 +160,7 @@ test("a role with its key on: pressed, and its mark on its card", () => {
   choices();
   queryClient.setQueryData(["roles", 0], [{ ...roles[0]!, attach: "claude.ultracode", effort: "high" }, ...roles.slice(1)]);
   const host = draw(<RoleBoard />);
-  expect(host.querySelector("section button [title=UltraCode]")).not.toBeNull();
+  expect(host.querySelector("section [title=UltraCode]")).not.toBeNull();
   act(() => showRole("r1"));
   expect(host.querySelector('button[aria-label="UltraCode"]')!.getAttribute("aria-pressed")).toBe("true");
 });

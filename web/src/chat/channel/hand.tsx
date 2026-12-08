@@ -17,6 +17,7 @@
 // A card's colour is a role's own (Role.color), else its face's: a picture's main colour, an
 // agent's mark's (hues.ts BRAND), else one its key gives; only nudged apart from one alike
 // (CARD_GAP; kumo, 2026-12-08). Pressed with a pointer, the composer keeps the keys: Enter sends the cards picked.
+import { useQueryClient } from "@tanstack/react-query";
 import { useQuery } from "../../api/query";
 import { Check, Pencil, Plus } from "lucide-react";
 import { useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties } from "react";
@@ -31,8 +32,8 @@ import { openRoles } from "../../rolesopen";
 import { errText, toast } from "../../toast";
 import { useList } from "../../store";
 import { agentName, AGENTS, cn, fine, Logo, PHONE, useMedia } from "../../ui";
-import { choicesQ, draftDefault, draftEffort, HERE, knownModel, pickedEffort } from "../choices";
-import { CardRunsLine, EffortBars, pickedKey, presetName } from "../meters";
+import { choicesQ, draftDefault, draftEffort, HERE, knownModel, notePicked, pickedEffort } from "../choices";
+import { CardEffortLine, CardRunsLine, pickedKey, presetName } from "../meters";
 import { addingAt, pressAdd } from "./adding";
 import { wakeOn } from "./invite";
 import { joining } from "./joining";
@@ -51,6 +52,14 @@ const sub = (f: () => void) => (subs.add(f), () => void subs.delete(f));
 
 /** The cards picked in channel ch. */
 export const usePicks = (ch: string) => useSyncExternalStore(sub, () => picks.get(ch) ?? NONE);
+
+/** Card c, if it is picked in ch, as it is now (its effort changed on the card). */
+function repick(ch: string, c: Card) {
+  const now = picks.get(ch);
+  if (!now?.some((x) => x.key === c.key)) return;
+  picks.set(ch, now.map((x) => (x.key === c.key ? c : x)));
+  tell();
+}
 
 function toggle(ch: string, c: Card) {
   const now = picks.get(ch) ?? [];
@@ -270,7 +279,7 @@ export function Hand({ channel, show: blank, bottom }: { channel: string; show: 
       >
         <div className={cn("relative h-full", phone && "g-drift")} style={{ width: fan.track, "--drift-amp": "6px" } as CSSProperties}>
           {cards.map((c, i) => (
-            <CardKey key={c.key} c={c} hue={hues.get(c.key) ?? 250} on={picked.some((x) => x.key === c.key)} style={at(i)} phone={phone} near={() => setNear(c)} press={(as, pointer) => show && (setNear(c), toggle(channel, as), toward(i), pointer && keysToComposer(channel))} />
+            <CardKey key={c.key} c={c} hue={hues.get(c.key) ?? 250} on={picked.some((x) => x.key === c.key)} style={at(i)} phone={phone} near={() => setNear(c)} press={(as, pointer) => show && (setNear(c), toggle(channel, as), toward(i), pointer && keysToComposer(channel))} retune={(as) => repick(channel, as)} />
           ))}
           <MoreCard style={at(n)} phone={phone} channel={channel} near={near && cards.some((c) => c.key === near.key) ? near : null} hue={near ? (hues.get(near.key) ?? 250) : 250} />
         </div>
@@ -301,8 +310,11 @@ const MOVE = "transition-[transform,box-shadow,color] duration-(--dur-3) ease-(-
  *  under a band of its colour. Picked: the band deepens (its colour whole, gone over to it as an
  *  animation, no gradient once there), raised a little, ticked; the rest as it was (kumo,
  *  2026-12-07). */
-function CardKey({ c, hue, on, style, phone, near, press }: { c: Card; hue: number; on: boolean; style: CSSProperties; phone: boolean; near: () => void; press: (as: Card, pointer: boolean) => void }) {
+function CardKey({ c, hue, on, style, phone, near, press, retune }: { c: Card; hue: number; on: boolean; style: CSSProperties; phone: boolean; near: () => void; press: (as: Card, pointer: boolean) => void; retune: (as: Card) => void }) {
   const lang = useLang();
+  const qc = useQueryClient();
+  // The level set on its chip (kumo, 2026-12-08: the chip dragged): what this card starts at.
+  const [over, setOver] = useState("");
   const models = useQuery(choicesQ(c.agent, HERE)).data;
   // What runs it, a line each: the agent, its model, its effort; no "·" between (kumo,
   // 2026-12-07). A model not known (pi's "unknown/unknown"): none said.
@@ -311,7 +323,15 @@ function CardKey({ c, hue, on, style, phone, near, press }: { c: Card; hue: numb
   const model = c.role ? roleModel(c.role, models?.models) : (c.model ?? (def && knownModel(def.value) ? def.name : ""));
   // The effort it starts at: a role's own (kumo, 2026-12-08), else as the + panel's, the level
   // last picked for its model; none, the agent's own, not said.
-  const effort = draftEffort(models, value, c.role?.effort || pickedEffort(models, value));
+  const effort = draftEffort(models, value, over || c.role?.effort || pickedEffort(models, value));
+  const withEffort = (level: string): Card => (level ? { ...c, body: { ...c.body, effort: level } } : c);
+  // A level set on its chip: the start of this card only (a role is not saved); a kind's, also the
+  // level last picked for its model, as the + panel keeps it. Picked already: picked as it is now.
+  const setEffort = (level: string) => {
+    setOver(level);
+    if (!c.role) notePicked(qc, c.agent, value, level);
+    if (on) retune(withEffort(level));
+  };
   const entry = value ? models?.models.find((m) => m.value === value || m.resolved === value) : def;
   // A role's dsh mode and the key it starts with (UltraCode), beside its model and its effort.
   const preset = c.role?.preset ?? "";
@@ -322,18 +342,13 @@ function CardKey({ c, hue, on, style, phone, near, press }: { c: Card; hue: numb
   // would pull the wash toward red.
   const tint = cardTint(hue, c.role?.color);
   return (
-    <button
-      type="button"
-      aria-pressed={on}
+    // The card's press is a key over the whole of it, under its words (which let a pointer through
+    // to it), so the effort's chip, a slider of its own over it, is not inside a button.
+    <div
       onPointerEnter={near}
-      onFocus={near}
-      // A pointer's press leaves the keys where they were (the composer: Enter sends the cards),
-      // and gives them to the composer if they were nowhere; a key's (Space, Enter) picks.
-      onMouseDown={(e) => fine() && e.preventDefault()}
-      onClick={(e) => press(effort ? { ...c, body: { ...c.body, effort } } : c, e.detail > 0)}
       style={on ? { ...style, "--lift": `${pull(phone)}px` } as CSSProperties : style}
       className={cn(
-        "relative flex shrink-0 flex-col overflow-hidden rounded-[16px] bg-paper p-3.5 text-left text-ink outline-none select-none focus-visible:ring-2 focus-visible:ring-ink/30",
+        "relative flex shrink-0 flex-col overflow-hidden rounded-[16px] bg-paper p-3.5 text-left text-ink select-none has-[>button:focus-visible]:ring-2 has-[>button:focus-visible]:ring-ink/30 [&>:not(button)]:pointer-events-none",
         phone ? "h-42 w-30" : "h-52 w-38",
         FANNED,
         // Picked: pulled straight up out of the hand along its tilt (pull), in its place and its
@@ -342,6 +357,17 @@ function CardKey({ c, hue, on, style, phone, near, press }: { c: Card; hue: numb
         on ? "shadow-[0_8px_20px_rgba(0,0,0,0.18),0_0_0_0.5px_var(--edge)]" : "shadow-[0_3px_10px_rgba(0,0,0,0.12),0_0_0_0.5px_var(--edge)] [--lift:0px] hover:[--lift:8px]",
       )}
     >
+      <button
+        type="button"
+        aria-pressed={on}
+        aria-label={c.name}
+        onFocus={near}
+        // A pointer's press leaves the keys where they were (the composer: Enter sends the cards),
+        // and gives them to the composer if they were nowhere; a key's (Space, Enter) picks.
+        onMouseDown={(e) => fine() && e.preventDefault()}
+        onClick={(e) => press(withEffort(effort), e.detail > 0)}
+        className="absolute inset-0 rounded-[16px] outline-none"
+      />
       {/* The band ends above the name: the face may cross its edge, the words never (kumo, 2026-12-08). */}
       <span aria-hidden className={cn("absolute inset-x-0 top-0 transition-[background-color] duration-(--dur-3) ease-(--ease-out)", phone ? "h-13.5" : "h-[42%]")} style={{ backgroundColor: on ? tint : `color-mix(in srgb, ${tint} 22%, var(--paper))` }} />
       <span className={cn("absolute top-3 right-3 grid size-5 place-items-center rounded-full bg-[#fff] text-[#111] transition-opacity duration-(--dur-2)", on ? "opacity-100" : "opacity-0")}>
@@ -356,9 +382,9 @@ function CardKey({ c, hue, on, style, phone, near, press }: { c: Card; hue: numb
         <span className="truncate">{agentName(c.agent)}</span>
       </small>
       <CardRunsLine text={model && knownModel(model) ? model : ""} more={mode} className="min-h-4 text-[11.5px] leading-4 text-ink-3" />
-      <CardRunsLine text={effort ? effortName(effort, entry) : (entry?.efforts ?? models?.efforts)?.length ? t("effort.default") : ""} lead={<EffortBars level={effort} levels={entry?.efforts ?? models?.efforts} />} mark={key} className="min-h-4 text-[11.5px] leading-4 text-ink-3" />
+      <CardEffortLine level={effort} levels={entry?.efforts ?? models?.efforts} name={(l) => effortName(l, entry)} set={setEffort} mark={key} small={phone} className="min-h-4 text-[11.5px] leading-4 text-ink-3" />
       <small className="relative mt-1 block min-h-4 truncate text-[11px] leading-4 text-ink-4">{intro}</small>
-    </button>
+    </div>
   );
 }
 

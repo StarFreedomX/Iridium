@@ -27,7 +27,7 @@ import { MainKey } from "./card";
 import { PresetList, useDraft, type Draft } from "./chat/channel/pick";
 import { validNick } from "./chat/channel/lib";
 import { choicesQ, draftDefault, draftEffort, HERE, knownModel, pickedEffort } from "./chat/choices";
-import { CardRunsLine, EffortBars, EffortFoot, ModelList, pickedKey, presetName } from "./chat/meters";
+import { CardEffortLine, CardRunsLine, EffortFoot, ModelList, pickedKey, presetName } from "./chat/meters";
 import { Choose } from "./choose";
 import { agentsQ } from "./data";
 import { asDataURL, FacePick } from "./facepick";
@@ -193,7 +193,7 @@ function useRuns({ agent, model = "", effort = "", preset = "", attach = "" }: {
   const key = pickedKey(asked?.attached, lang, attach, preset || asked?.presets?.default || "");
   const levels = entry?.efforts ?? asked?.efforts;
   // None set nor picked before: the agent's own default, not known (Claude does not say it): 默认.
-  return { model: name, mode, effort: level ? effortName(level, entry) : levels?.length ? t("effort.default") : "", level, levels, key };
+  return { model: name, mode, level, levels, name: (l: string) => effortName(l, entry), key };
 }
 
 /** A persona's first line, as a card shows it (a heading's # gone). */
@@ -203,7 +203,8 @@ const introOf = (persona?: string) => persona?.split("\n").find((l) => l.trim())
  *  its colour over the paper, the face crossing its edge, the name, the agent, its model (dsh's
  *  mode after it), its effort (the mark of the key it starts with after it), its persona's first line, a line each, kept as tall when empty. big: the editor's, larger;
  *  face: its face a key (pressed, a picture chosen for it). */
-function RoleCard({ name, faint, agent, avatar, tint, runs, intro, big, little, face }: { name: string; faint?: boolean; agent: Agent; avatar?: string; tint: string; runs: ReturnType<typeof useRuns>; intro: string; big?: boolean; little?: boolean; face?: { label: string; run: () => void } }) {
+/** setEffort: its effort's chip a slider, a level let go of on it saved as the role's. */
+function RoleCard({ name, faint, agent, avatar, tint, runs, intro, big, little, face, setEffort }: { name: string; faint?: boolean; agent: Agent; avatar?: string; tint: string; runs: ReturnType<typeof useRuns>; intro: string; big?: boolean; little?: boolean; face?: { label: string; run: () => void }; setEffort?: (level: string) => void }) {
   const disc = cn("relative mb-auto grid shrink-0 place-items-center overflow-hidden rounded-face bg-paper text-ink shadow-[0_0_0_0.5px_var(--edge)]", big ? "size-20" : little ? "size-10" : "size-14");
   const pic = avatar ? <img src={avatar} alt="" draggable={false} className="size-full object-cover" /> : <Logo agent={agent} size={big ? 42 : little ? 22 : 30} />;
   const small = big ? "text-[13px] leading-5" : little ? "text-[11px] leading-4" : "text-[11.5px] leading-4";
@@ -223,7 +224,7 @@ function RoleCard({ name, faint, agent, avatar, tint, runs, intro, big, little, 
         <span className="truncate">{agentName(agent)}</span>
       </small>
       <CardRunsLine text={runs.model} more={runs.mode} className={cn("text-ink-3", small, big ? "min-h-5" : "min-h-4")} />
-      <CardRunsLine text={runs.effort} lead={<EffortBars level={runs.level} levels={runs.levels} />} mark={runs.key} className={cn("text-ink-3", small, big ? "min-h-5" : "min-h-4")} />
+      <CardEffortLine level={runs.level} levels={runs.levels} name={runs.name} set={setEffort} mark={runs.key} small={little} className={cn("text-ink-3", small, big ? "min-h-5" : "min-h-4")} />
       <small className={cn("relative mt-1 block truncate text-ink-4", big ? "min-h-5 text-[12.5px] leading-5" : little ? "min-h-4 text-[10.5px] leading-4" : "min-h-4 text-[11px] leading-4")}>{intro}</small>
     </>
   );
@@ -234,17 +235,38 @@ const SHEET = "relative flex aspect-[152/208] min-w-0 flex-col overflow-hidden r
 const PAPER = `${SHEET} shadow-[0_3px_10px_rgba(0,0,0,0.12),0_0_0_0.5px_var(--edge)]`;
 /** A card on the strip: a soft shade off its left edge onto the card it lies on; raised a little
  *  as it is pointed at or focused, in place (transform only, still under the card after it). */
-const LIFT = `${SHEET} outline-none select-none transition-[transform,box-shadow] duration-(--dur-2) ease-(--ease-out) shadow-[-5px_0_12px_-4px_rgba(0,0,0,0.14),0_3px_10px_rgba(0,0,0,0.1),0_0_0_0.5px_var(--edge)] hover:-translate-y-1 hover:shadow-[-6px_0_14px_-4px_rgba(0,0,0,0.16),0_10px_24px_rgba(0,0,0,0.16),0_0_0_0.5px_var(--edge)] focus-visible:-translate-y-1 focus-visible:ring-2 focus-visible:ring-ink/30`;
+const LIFT = `${SHEET} outline-none select-none transition-[transform,box-shadow] duration-(--dur-2) ease-(--ease-out) shadow-[-5px_0_12px_-4px_rgba(0,0,0,0.14),0_3px_10px_rgba(0,0,0,0.1),0_0_0_0.5px_var(--edge)] hover:-translate-y-1 hover:shadow-[-6px_0_14px_-4px_rgba(0,0,0,0.16),0_10px_24px_rgba(0,0,0,0.16),0_0_0_0.5px_var(--edge)]`;
+/** A card that is a key itself, focused: raised, ringed. */
+const LIFT_KEY = "focus-visible:-translate-y-1 focus-visible:ring-2 focus-visible:ring-ink/30";
+/** A card whose key is over it (RoleCardKey), that key focused: the same; its words let a pointer
+ *  through to that key, but for the effort's chip. */
+const LIFT_UNDER = "has-[>button:focus-visible]:-translate-y-1 has-[>button:focus-visible]:ring-2 has-[>button:focus-visible]:ring-ink/30 [&>:not(button)]:pointer-events-none";
 
 /** A role's card on the strip, filling its place: pressed, the role whole (press: what else it
  *  does, the settings' 角色). small: a phone's. under: the strip at its right the next card lies
  *  on, its words kept out of it. more: its key's other handlers (its page's data asked for). */
+/** Its effort's chip dragged: the role's effort saved (as its page's slider saves it), shown at
+ *  once, put back if it was not taken. Its press is a key over the whole card, under its words, so
+ *  the chip, a slider of its own, is not inside a button. */
 function RoleCardKey({ role, hue, small, under, press, more }: { role: Role; hue: number; small?: boolean; under: number; press?: () => void; more?: Ahead }) {
+  const qc = useQueryClient();
   const runs = useRuns(role);
+  const put = (p: Partial<Role> | Role) => qc.setQueriesData<Role[]>({ queryKey: ["roles"] }, (old) => old?.map((r) => (r.id === role.id ? { ...r, ...p } : r)));
+  const setEffort = async (effort: string) => {
+    const was = role.effort ?? "";
+    put({ effort });
+    try {
+      put(await api.patchRole(role.id, { effort }));
+    } catch (e) {
+      put({ effort: was });
+      toast(t("err.action"), { error: true, description: refused(e) });
+    }
+  };
   return (
-    <button type="button" onClick={press ?? (() => showRole(role.id))} {...more} className={cn(LIFT, "size-full", small ? "p-3" : "p-3.5")} style={{ paddingRight: under + (small ? 0 : 8) }}>
-      <RoleCard name={role.name} agent={role.agent} avatar={role.avatar} tint={cardTint(hue, role.color)} runs={runs} intro={introOf(role.persona)} little={small} />
-    </button>
+    <div {...more} className={cn(LIFT, LIFT_UNDER, "size-full", small ? "p-3" : "p-3.5")} style={{ paddingRight: under + (small ? 0 : 8) }}>
+      <button type="button" aria-label={role.name} onClick={press ?? (() => showRole(role.id))} className="absolute inset-0 rounded-[16px] outline-none" />
+      <RoleCard name={role.name} agent={role.agent} avatar={role.avatar} tint={cardTint(hue, role.color)} runs={runs} intro={introOf(role.persona)} little={small} setEffort={(l) => void setEffort(l)} />
+    </div>
   );
 }
 
@@ -252,7 +274,7 @@ function RoleCardKey({ role, hue, small, under, press, more }: { role: Role; hue
  *  agent at work, as the hand's last card; its foot 新建角色. */
 function NewCard({ agent, small }: { agent: Agent; small?: boolean }) {
   return (
-    <button type="button" onClick={() => showRole(`new:${agent}`)} className={cn(LIFT, "size-full text-ink-3")}>
+    <button type="button" onClick={() => showRole(`new:${agent}`)} className={cn(LIFT, LIFT_KEY, "size-full text-ink-3")}>
       <span className="grid flex-1 place-items-center bg-[color-mix(in_srgb,var(--run)_12%,var(--paper))] text-[color-mix(in_srgb,var(--run)_80%,var(--ink))]">
         <Plus size={small ? 36 : 48} strokeWidth={1.2} />
       </span>

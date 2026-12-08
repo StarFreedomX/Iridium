@@ -314,7 +314,8 @@ describe("设置's Agent page; 角色 a page of the cards read only (kumo, 2026-
     expect(lamp.querySelector("[data-roles-open]")?.getAttribute("data-roles-open")).toBe("true");
     expect(roleShown()).toBe("");
     await act(async () => closeRoles());
-    await click([...document.querySelectorAll("section button")].find((b) => b.textContent?.includes("builder")));
+    // A card's key is over the whole of it, named by it.
+    await click(document.querySelector('section button[aria-label="builder"]'));
     expect(lamp.querySelector("[data-roles-open]")?.getAttribute("data-roles-open")).toBe("true");
     expect(roleShown()).toBe("r1");
     await act(async () => closeRoles());
