@@ -12,6 +12,7 @@ import (
 	"github.com/kumoSleeping/iridium/internal/agents"
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/harness"
+	"github.com/kumoSleeping/iridium/internal/place"
 	"github.com/kumoSleeping/iridium/internal/store"
 	"github.com/kumoSleeping/iridium/internal/transcript"
 )
@@ -160,7 +161,7 @@ func (m *Manager) ListChannel(id, machine, cwd, caller string) error {
 	if _, err := m.o.Store.Show("", id); err != nil {
 		return err
 	}
-	m.intoGroup(id, groupPath(machine, cwd), caller)
+	m.intoGroup(id, place.Key(place.Place{App: machine, Path: cwd}), caller)
 	m.RefreshSoon([]string{id})
 	return nil
 }

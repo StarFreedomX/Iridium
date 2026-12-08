@@ -97,10 +97,6 @@ func (h *Hosted) issueLocalIRToken(env []string) ([]string, error) {
 	return agent.SetEnv(env, "IRIDIUM_TOKEN", tok), nil
 }
 
-// groupPath is the folder the session is grouped by: its cwd, or for one at an executor
-// "<machine>:<cwd with />", a path no folder here holds.
-func groupPath(machine, cwd string) string { return remote.GroupPath(machine, cwd) }
-
 // mirroredTranscript is the record of a session that ran at another computer, as it was last
 // mirrored here; "" for none.
 func (h *Hosted) mirroredTranscript() string {

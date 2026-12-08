@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/kumoSleeping/iridium/internal/api"
+	"github.com/kumoSleeping/iridium/internal/pathsafe"
 	"github.com/kumoSleeping/iridium/internal/place"
 	"github.com/kumoSleeping/iridium/internal/remote"
 	"github.com/kumoSleeping/iridium/internal/store"
@@ -66,7 +67,7 @@ func (x *Index) classify() {
 		}
 		a, ok := assigned[id]
 		if (!ok || a.Workspace == 0 && !a.Manual) && e.cwd != "" && vis.Shown(string(e.agent), id) {
-			news = append(news, fresh{id: id, cwd: remote.GroupPath(e.machine, e.cwd), launcher: x.launcherOf(e), sub: e.sub, remote: e.machine != "", at: e.mtime})
+			news = append(news, fresh{id: id, cwd: place.Key(place.Place{App: e.machine, Path: e.cwd}), launcher: x.launcherOf(e), sub: e.sub, remote: e.machine != "", at: e.mtime})
 		}
 	}
 	x.mu.Unlock()
@@ -161,7 +162,7 @@ func (x *Index) remoteTop(root string) bool {
 	if x.hub != nil {
 		if mc := x.hub.Find(machine); mc != nil {
 			if hi, _ := mc.Hello(); hi != nil && hi.Home != "" {
-				return root == remote.GroupPath(machine, hi.Home)
+				return root == place.Key(place.Place{App: machine, Path: hi.Home})
 			}
 		}
 	}
@@ -179,7 +180,7 @@ func (x *Index) scratch(root string) bool {
 	if x.hub != nil {
 		if mc := x.hub.Find(machine); mc != nil {
 			if hi, _ := mc.Hello(); hi != nil && hi.Home != "" {
-				return root == remote.GroupPath(machine, remote.Join(hi.Sep, hi.Home, api.ScratchDir))
+				return root == place.Key(place.Place{App: machine, Path: remote.Join(hi.Sep, hi.Home, api.ScratchDir)})
 			}
 		}
 	}
@@ -256,7 +257,7 @@ func (x *Index) HolderOf(cwd string) int64 {
 
 // groupFor makes the group of folder cwd, named as the folder; the one there if it is.
 func (x *Index) groupFor(cwd string) (store.Workspace, error) {
-	cwd = filepath.Clean(cwd)
+	cwd = place.Key(place.Place{Path: cwd})
 	id, err := x.o.Store.CreateWorkspace(oneLine(filepath.Base(cwd)), cwd)
 	if errors.Is(err, store.ErrWorkspacePath) {
 		ws, err := x.o.Store.Workspaces()
@@ -277,15 +278,10 @@ func (x *Index) groupFor(cwd string) (store.Workspace, error) {
 	return store.Workspace{ID: id, Name: filepath.Base(cwd), Path: cwd}, nil
 }
 
-// within: path is dir or below it.
+// within: folder key (place.Key) path is key dir or below it, at the same computer.
 func within(path, dir string) bool {
-	if path == dir {
-		return true
-	}
-	if dir == "/" {
-		return strings.HasPrefix(path, "/")
-	}
-	return strings.HasPrefix(path, dir+"/")
+	p, d := place.FromKey(path), place.FromKey(dir)
+	return p.App == d.App && pathsafe.Within(p.Path, d.Path)
 }
 
 // ---- workspaces ----
@@ -618,7 +614,7 @@ func (x *Index) Patch(id string, p api.SessionPatch) error {
 }
 
 // machineOf is the computer of a group's path: "" for this one's (absolute here, a Windows drive
-// too), else the "<computer>" of "<computer>:<path>" (remote.GroupPath).
+// too), else the "<computer>" of "<computer>:<path>" (place.Key).
 func machineOf(path string) string {
 	return place.FromKey(path).App
 }

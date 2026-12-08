@@ -3,6 +3,7 @@ package place
 import (
 	"encoding/json"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -76,6 +77,32 @@ func TestCases(t *testing.T) {
 		}
 		if got := FromKey(x.Key); got.App != x.App || got.Path != back {
 			t.Errorf("FromKey(%q) = %+v", x.Key, got)
+		}
+	}
+}
+
+// TestKeyCleans: a folder's key is cleaned, one way however its path was written.
+func TestKeyCleans(t *testing.T) {
+	for _, c := range []struct{ app, path, want string }{
+		{"m", `C:\Users\k\`, "m:C:/Users/k"},
+		{"m", `C:\Users\.\k\..\j`, "m:C:/Users/j"},
+		{"m", `C:`, "m:C:/"},
+		{"m", `C:\`, "m:C:/"},
+		{"m", `C:/..`, "m:C:/"},
+		{"m", `\\server\share\x\`, "m://server/share/x"},
+		{"m", `//server/share`, "m://server/share"},
+		{"m", "/home/k/", "m:/home/k"},
+		{"m", "/", "m:/"},
+		{"m", "", "m:"},
+		{"", "", ""},
+		{"", "/home/k/", "/home/k"},
+		{"", "/home//k/./x/..", "/home/k"},
+	} {
+		if c.app == "" {
+			c.want = filepath.FromSlash(c.want) // the host's: as this computer writes it
+		}
+		if got := Key(Place{App: c.app, Path: c.path}); got != c.want {
+			t.Errorf("Key(%q, %q) = %q, want %q", c.app, c.path, got, c.want)
 		}
 	}
 }

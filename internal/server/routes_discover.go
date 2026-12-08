@@ -7,7 +7,6 @@ import (
 	"io/fs"
 	"net/http"
 	"os"
-	"path"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -18,7 +17,7 @@ import (
 	"github.com/kumoSleeping/iridium/internal/discover"
 	"github.com/kumoSleeping/iridium/internal/folder"
 	"github.com/kumoSleeping/iridium/internal/pathsafe"
-	"github.com/kumoSleeping/iridium/internal/remote"
+	"github.com/kumoSleeping/iridium/internal/place"
 	"github.com/kumoSleeping/iridium/internal/store"
 	"github.com/kumoSleeping/iridium/internal/transcript"
 )
@@ -97,7 +96,7 @@ func (s *Server) createGuild(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, "not a folder: "+p)
 		return
 	}
-	g, err := s.Discover.CreateWorkspace(guildKey(computer, p), req.Name)
+	g, err := s.Discover.CreateWorkspace(place.Key(place.Place{App: computer, Path: p}), req.Name)
 	if err != nil {
 		s.discoverError(w, err)
 		return
@@ -120,19 +119,6 @@ func (s *Server) groupsAt(c caller, computer string) error {
 	return s.usesComputer(c, computer)
 }
 
-// guildKey is folder p at computer ("" here; p as it writes it) as a group's path is stored:
-// cleaned; at a computer "<app ID>:<path with />" (remote.GroupPath, as its sessions are grouped).
-func guildKey(computer, p string) string {
-	if computer == "" {
-		return filepath.Clean(p)
-	}
-	k := path.Clean(strings.ReplaceAll(p, `\`, "/"))
-	if len(k) == 2 && k[1] == ':' {
-		k += "/" // a drive's root
-	}
-	return remote.GroupPath(computer, k)
-}
-
 // adoptInto puts in group ws the rows in none, not put there by hand, whose folder it is the
 // deepest group of: those made there before it (a channel at a computer, which no group took).
 func (s *Server) adoptInto(ctx context.Context, ws int64) {
@@ -143,7 +129,7 @@ func (s *Server) adoptInto(ctx context.Context, ws int64) {
 	}
 	var ids []string
 	for _, row := range l {
-		if row.Workspace != 0 || row.Cwd == "" || row.Subagent || s.Discover.HolderOf(remote.GroupPath(row.Computer, row.Cwd)) != ws {
+		if row.Workspace != 0 || row.Cwd == "" || row.Subagent || s.Discover.HolderOf(place.Key(place.Place{App: row.Computer, Path: row.Cwd})) != ws {
 			continue
 		}
 		ok, err := s.st.AssignAuto(row.ID, ws)

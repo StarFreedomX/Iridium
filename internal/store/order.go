@@ -52,7 +52,7 @@ func (s *Store) GroupOrder() ([]string, error) {
 	return out, rows.Err()
 }
 
-// SetFolderOrder sets the key the folder of path (as grouped: remote.GroupPath) is sorted by among
+// SetFolderOrder sets the key the folder of path (as grouped: place.Key) is sorted by among
 // those in its group; 0 takes it off (its latest session's activity again).
 func (s *Store) SetFolderOrder(path string, at float64) error {
 	if at == 0 {

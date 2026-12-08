@@ -14,7 +14,6 @@ import (
 	"github.com/kumoSleeping/iridium/internal/gate"
 	"github.com/kumoSleeping/iridium/internal/place"
 	"github.com/kumoSleeping/iridium/internal/relay"
-	"github.com/kumoSleeping/iridium/internal/remote"
 	"github.com/kumoSleeping/iridium/internal/store"
 )
 
@@ -85,7 +84,7 @@ func (f relayFacts) Guild(ch string) (assemble.Guild, bool) {
 	id := s.st.Overlay(ch).Workspace
 	if id == 0 && ok && row.Cwd != "" && s.Discover != nil {
 		// Put in none by hand: the group the list has it under, by its folder.
-		id = s.Discover.HolderOf(remote.GroupPath(row.Computer, row.Cwd))
+		id = s.Discover.HolderOf(place.Key(place.Place{App: row.Computer, Path: row.Cwd}))
 	}
 	if id != 0 {
 		if w, err := s.st.Workspace(id); err == nil {

@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/kumoSleeping/iridium/internal/api"
+	"github.com/kumoSleeping/iridium/internal/place"
 	"github.com/kumoSleeping/iridium/internal/store"
 )
 
@@ -300,7 +301,7 @@ func (m *Manager) Detach(ctx context.Context, id string) error {
 	}
 	ws := s.Workspace
 	if g, ok := m.o.Discovery.(grouper); ok && s.Cwd != "" {
-		if w := g.GroupFor(groupPath(s.Computer, s.Cwd)); w != 0 {
+		if w := g.GroupFor(place.Key(place.Place{App: s.Computer, Path: s.Cwd})); w != 0 {
 			ws = w
 		}
 	}

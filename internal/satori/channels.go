@@ -11,6 +11,7 @@ import (
 
 	"github.com/kumoSleeping/iridium/internal/agents"
 	"github.com/kumoSleeping/iridium/internal/api"
+	"github.com/kumoSleeping/iridium/internal/place"
 )
 
 // Guilds: one per folder group of the web (api.Workspace, id its number), and Loose for the
@@ -50,14 +51,8 @@ func channelOf(ss api.Session) *Channel {
 	return &Channel{ID: ss.ID, Type: ChannelText, Name: name, ParentID: parent}
 }
 
-// groupPath is the folder session ss is in as the list groups it: its cwd, "<machine>:<cwd>" at
-// another machine.
-func groupPath(ss api.Session) string {
-	if ss.Computer == "" {
-		return ss.Cwd
-	}
-	return ss.Computer + ":" + strings.ReplaceAll(ss.Cwd, `\`, "/")
-}
+// groupPath is the folder session ss is in as the list groups it (place.Key).
+func groupPath(ss api.Session) string { return place.Key(place.Place{App: ss.Computer, Path: ss.Cwd}) }
 
 // folders are the folders sessions l are in, as category channels, by first seen; their marks
 // from the backend.

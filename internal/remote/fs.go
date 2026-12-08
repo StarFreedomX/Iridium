@@ -62,15 +62,6 @@ func IsAbs(sep, path string) bool {
 		(path[0]|0x20 >= 'a' && path[0]|0x20 <= 'z')
 }
 
-// GroupPath is the folder a session at machine is grouped by: "<machine>:<cwd with />", a path
-// no folder here holds; cwd itself for this machine ("").
-func GroupPath(machine, cwd string) string {
-	if machine == "" {
-		return cwd
-	}
-	return machine + ":" + strings.ReplaceAll(cwd, `\`, "/")
-}
-
 func (m *Machine) Stat(ctx context.Context, path string) (wire.Stat, error) {
 	var st wire.Stat
 	err := m.Call(ctx, "fs.stat", wire.StatParams{Path: path}, &st)

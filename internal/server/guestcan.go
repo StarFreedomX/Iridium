@@ -13,6 +13,7 @@ import (
 	"github.com/kumoSleeping/iridium/internal/agents"
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/gate"
+	"github.com/kumoSleeping/iridium/internal/pathsafe"
 	"github.com/kumoSleeping/iridium/internal/place"
 	"github.com/kumoSleeping/iridium/internal/session"
 	"github.com/kumoSleeping/iridium/internal/store"
@@ -266,19 +267,10 @@ func (s *Server) guestUnder(c caller, req *api.NewSession) error {
 	if req.Cwd != "" {
 		req.Cwd = filepath.Clean(req.Cwd) // no "..": under it as written
 	}
-	if err != nil || req.Computer != "" || !underPath(filepath.Clean(g.Path), req.Cwd) {
+	if err != nil || req.Computer != "" || !pathsafe.Within(req.Cwd, g.Path) {
 		return &access.Denied{Reason: "a guest makes a channel in its folder group's folder or one under it"}
 	}
 	return nil
-}
-
-// underPath: p is folder root or one under it.
-func underPath(root, p string) bool {
-	if root == "" || p == "" {
-		return false
-	}
-	root = strings.TrimRight(root, `/\`)
-	return p == root || strings.HasPrefix(p, root+"/") || strings.HasPrefix(p, root+`\`)
 }
 
 // guestView is agent session st as a guest of a channel it is in sees it (guestSteers): what it
