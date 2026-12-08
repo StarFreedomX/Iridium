@@ -3,6 +3,7 @@ package agents
 import (
 	"context"
 	"errors"
+	"path/filepath"
 	"reflect"
 	"slices"
 	"testing"
@@ -133,6 +134,56 @@ func TestModelName(t *testing.T) {
 	} {
 		if got := ModelName(c.st); got != c.want {
 			t.Errorf("%s %q: %q, want %q", c.st.Agent, c.st.Model, got, c.want)
+		}
+	}
+}
+
+// What differs by agent in discovery and the file service is in its row: the names its process
+// goes by, how a file it has open names its session, where it keeps visualizations.
+func TestProcAndVisualizations(t *testing.T) {
+	for _, c := range []struct {
+		names []string
+		exe   string
+		want  api.Agent
+	}{
+		{[]string{"node", "codex"}, "/usr/bin/node", api.AgentCodex},
+		{[]string{"x", "pi"}, "", api.AgentPi},
+		{[]string{"2.1.318"}, "/x/claude/versions/2.1.318", api.AgentClaude},
+		{[]string{"zsh"}, "/usr/bin/zsh", ""},
+	} {
+		if got := Program(c.names, c.exe).Agent; got != c.want {
+			t.Errorf("Program(%q, %q) = %q, want %q", c.names, c.exe, got, c.want)
+		}
+	}
+	const id = "00000000-0000-4000-8000-00000000000a"
+	for a, rel := range map[api.Agent]string{
+		api.AgentCodex: "2026/01/02/rollout-2026-01-02T00-00-00-" + id + ".jsonl",
+		api.AgentDsh:   "--w--/" + id + "/session.jsonl",
+		api.AgentPi:    "--w--/2026-01-02T00-00-00_" + id + ".jsonl",
+		api.AgentAgy:   id + ".db",
+	} {
+		i, _ := Get(a)
+		if i.Proc.Open == nil || i.Proc.Open(rel) != id {
+			t.Errorf("%s: Open(%q) is not %s", a, rel, id)
+		}
+		if i.Proc.Open("other/file.txt") != "" {
+			t.Errorf("%s: Open of a file not its session's", a)
+		}
+	}
+	for _, i := range All() {
+		if len(i.Proc.Programs) == 0 {
+			t.Errorf("%s: no program names", i.Agent)
+		}
+		got := ""
+		if i.Visualizations != nil {
+			got = i.Visualizations([]string{"CODEX_HOME=/c"})
+		}
+		want := ""
+		if i.Agent == api.AgentCodex {
+			want = filepath.Join("/c", "visualizations")
+		}
+		if got != want {
+			t.Errorf("%s: Visualizations %q, want %q", i.Agent, got, want)
 		}
 	}
 }

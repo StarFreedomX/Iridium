@@ -5,6 +5,7 @@ import (
 
 	"github.com/kumoSleeping/iridium/internal/agent"
 	"github.com/kumoSleeping/iridium/internal/api"
+	"github.com/kumoSleeping/iridium/internal/dshhome"
 	"github.com/kumoSleeping/iridium/internal/remote"
 	"github.com/kumoSleeping/iridium/internal/remote/wire"
 )
@@ -16,11 +17,12 @@ const (
 	CapInproc   = "dsh.inproc"
 	inprocArgv0 = "@dsh-desktop"
 
-	eventDesktopModelsChanged     = "desktop.models.changed"
-	eventDesktopPresetsChanged    = "desktop.presets.changed"
-	eventDesktopWorkspacesChanged = "desktop.workspaces.changed"
-	eventDesktopSessionsChanged   = "desktop.sessions.changed"
-	eventDesktopConfig            = "desktop.config"
+	// DSH Desktop's events, each taken here alone (New), from this computer alone. Its
+	// desktop.sessions.changed and desktop.workspaces.changed are not taken: this computer's
+	// sessions and workspaces are read from its disk (internal/discover).
+	eventDesktopModelsChanged  = "desktop.models.changed"
+	eventDesktopPresetsChanged = "desktop.presets.changed"
+	eventDesktopConfig         = "desktop.config"
 )
 
 // DesktopModelsReply answers desktop.models: the models currently registered in DSH Desktop.
@@ -60,7 +62,7 @@ func (r DesktopModelsReply) toCatalog() agent.Catalog {
 	return out
 }
 
-// DesktopWorkspace is one workspace reported by desktop.workspaces / desktop.workspaces.changed.
+// DesktopWorkspace is one workspace reported by desktop.workspaces.
 type DesktopWorkspace struct {
 	ID        string   `json:"id"`
 	Title     string   `json:"title,omitempty"`
@@ -81,26 +83,9 @@ type DesktopSessionsParams struct {
 	Limit int    `json:"limit,omitempty"`
 }
 
-// DesktopSession is one session summary returned by desktop.sessions / desktop.sessions.changed
-// (unified schema with discover.DesktopSession).
-type DesktopSession struct {
-	ID          string `json:"id"`
-	WorkspaceID string `json:"workspaceId,omitempty"`
-	Cwd         string `json:"cwd,omitempty"`
-	Title       string `json:"title,omitempty"`
-	Last        int64  `json:"last,omitempty"`
-	UpdatedAt   int64  `json:"updatedAt,omitempty"`
-	Sub         bool   `json:"sub,omitempty"`
-	Parent      string `json:"parent,omitempty"`
-	Ended       bool   `json:"ended,omitempty"`
-	Open        bool   `json:"open,omitempty"`
-	Running     bool   `json:"running,omitempty"`
-	Archived    bool   `json:"archived,omitempty"`
-}
-
 // DesktopSessionsReply answers desktop.sessions.
 type DesktopSessionsReply struct {
-	Sessions []DesktopSession `json:"sessions"`
+	Sessions []dshhome.Session `json:"sessions"`
 }
 
 // DesktopConfigEvent is pushed via desktop.config when the plugin connects or settings change.

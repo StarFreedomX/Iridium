@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/kumoSleeping/iridium/internal/agents"
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/harness"
 	"github.com/kumoSleeping/iridium/internal/hold"
@@ -38,13 +39,19 @@ func (m *Manager) ref(id string) (harness.Ref, bool) {
 	return harness.Ref{ID: id, As: id, Agent: s.Agent, Machine: s.Computer, Cwd: s.Cwd, Found: true, Status: s.Status}, true
 }
 
-// LocalCodexThread is the native thread id for a Codex session on this computer.
-func (m *Manager) LocalCodexThread(id string) string {
+// Visualizations is where session id's agent keeps its visualizations (agents.Info), and the
+// agent's own id of it they go by; "" for an agent that makes none, or a session at another
+// computer (its files are not on this disk).
+func (m *Manager) Visualizations(id string) (root, as string) {
 	r, ok := m.ref(id)
-	if !ok || r.Agent != api.AgentCodex || r.Machine != "" {
-		return ""
+	if !ok || r.Machine != "" {
+		return "", ""
 	}
-	return r.As
+	info, _ := agents.Get(r.Agent)
+	if info.Visualizations == nil {
+		return "", ""
+	}
+	return info.Visualizations(m.ShellEnv()), r.As
 }
 
 // ref is h as a channel sees it.

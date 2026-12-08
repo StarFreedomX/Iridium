@@ -13,6 +13,7 @@ import (
 	"github.com/kumoSleeping/iridium/internal/agent"
 	agentdsh "github.com/kumoSleeping/iridium/internal/agent/dsh"
 	"github.com/kumoSleeping/iridium/internal/api"
+	"github.com/kumoSleeping/iridium/internal/dshhome"
 	"github.com/kumoSleeping/iridium/internal/harness"
 	"github.com/kumoSleeping/iridium/internal/remote"
 )
@@ -135,7 +136,7 @@ func (c *Channel) Workspaces(ctx context.Context) ([]DesktopWorkspace, error) {
 }
 
 // SearchSessions queries desktop.sessions (on-demand list/search) from an in-process Desktop host.
-func (c *Channel) SearchSessions(ctx context.Context, query string, limit int) ([]DesktopSession, error) {
+func (c *Channel) SearchSessions(ctx context.Context, query string, limit int) ([]dshhome.Session, error) {
 	mc := c.inprocHost()
 	if mc == nil {
 		return nil, harness.ErrOffline

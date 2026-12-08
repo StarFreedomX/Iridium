@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/kumoSleeping/iridium/internal/api"
+	"github.com/kumoSleeping/iridium/internal/dshhome"
 )
 
 // DSH Desktop's sessions here (the ones its registry files) are shown by activity only with
@@ -89,7 +90,7 @@ func TestDshDesktopSync(t *testing.T) {
 	}
 	// Adopting an unsynced local Desktop session shows it immediately, even when sync is turned off.
 	r.x.SetSync("", false)
-	if err := r.x.Adopt(context.Background(), "", DesktopSession{ID: "desk2"}); err != nil {
+	if err := r.x.Adopt(context.Background(), "", dshhome.Session{ID: "desk2"}); err != nil {
 		t.Fatalf("local Adopt: %v", err)
 	}
 	if !r.shown(api.AgentDsh, "desk2") {

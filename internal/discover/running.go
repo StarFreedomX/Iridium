@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/kumoSleeping/iridium/internal/agents"
 	"github.com/kumoSleeping/iridium/internal/api"
 )
 
@@ -74,7 +75,7 @@ func needsOf(c claudeReg) string {
 
 type proc struct {
 	st       Stat
-	agent    string
+	agent    api.Agent
 	sessions []string // the sessions it runs: Codex's app-server can run several
 	name     string
 	needs    string // Claude: what it waits on you for, as its registry says
@@ -101,7 +102,7 @@ func (x *Index) scanProcs() {
 		p := &proc{st: st}
 		all[pid] = p
 		if c, ok := reg[pid]; ok && st.startIs(c.ProcStart) {
-			p.agent, p.sessions, p.name, p.needs = "claude", []string{c.SessionID}, userNamed(c), needsOf(c)
+			p.agent, p.sessions, p.name, p.needs = api.AgentClaude, []string{c.SessionID}, userNamed(c), needsOf(c)
 			continue
 		}
 		argv := x.o.Procs.Cmdline(pid)
@@ -114,7 +115,7 @@ func (x *Index) scanProcs() {
 	found := map[string]running{}
 	for pid, p := range all {
 		for _, s := range p.sessions {
-			r := running{pid: pid, start: p.st.Start, agent: api.Agent(p.agent), name: p.name, needs: p.needs}
+			r := running{pid: pid, start: p.st.Start, agent: p.agent, name: p.name, needs: p.needs}
 			env := launchEnv(x.o.Procs.Environ(pid))
 			if onCLI != nil {
 				r.term = termOf(pid, env, all, termPIDs)
@@ -172,73 +173,55 @@ func (x *Index) scanProcs() {
 	x.running = found
 }
 
-// sessionsOf is the sessions an agent process runs, by the files it has open, else its command
-// line. pi has neither (it sets its process title and opens its file only to write a line): its
-// session is the newest in its folder, written since it started.
+// sessionsOf is the sessions an agent process runs, as its row says (agents.Proc): by the files
+// it has open below where it keeps its sessions, else its command line, else its folder's newest.
 func (x *Index) sessionsOf(pid int, p *proc, argv []string) []string {
+	info, _ := agents.Get(p.agent)
+	pr := info.Proc
 	var out []string
 	add := func(id string) {
 		if id != "" && validID(id) && !contains(out, id) {
 			out = append(out, id)
 		}
 	}
-	switch p.agent {
-	case "claude":
-		add(flagValue(argv, "--resume", "-r", "--session-id"))
-	case "codex":
-		root := filepath.Join(x.o.CodexHome, "sessions") + "/"
+	if root := x.store(p.agent); pr.Open != nil && root != "" {
 		for _, f := range x.o.Procs.Files(pid) {
-			if strings.HasPrefix(f, root) && strings.HasPrefix(filepath.Base(f), "rollout-") {
-				add(idPattern.FindString(filepath.Base(f)))
+			if rel, ok := strings.CutPrefix(f, root+"/"); ok {
+				add(pr.Open(rel))
 			}
 		}
-		if len(out) == 0 {
-			add(codexResumed(argv))
-		}
-	case "dsh":
-		root := filepath.Join(x.o.DshHome, "sessions") + "/"
-		for _, f := range x.o.Procs.Files(pid) {
-			if rest, ok := strings.CutPrefix(f, root); ok {
-				if parts := strings.Split(rest, "/"); len(parts) == 3 {
-					add(parts[1])
-				}
-			}
-		}
-		if len(out) == 0 {
-			add(flagValue(argv, "--session", "--resume"))
-		}
-	case "pi":
-		root := x.o.PiSessions + "/"
-		for _, f := range x.o.Procs.Files(pid) {
-			if strings.HasPrefix(f, root) && strings.HasSuffix(f, ".jsonl") {
-				if _, id, ok := strings.Cut(strings.TrimSuffix(filepath.Base(f), ".jsonl"), "_"); ok {
-					add(id)
-				}
-			}
-		}
-		if len(out) == 0 {
-			add(flagValue(argv, "--session-id", "--session"))
-		}
-		if len(out) == 0 {
-			add(x.newestPi(x.o.Procs.Cwd(pid), p.st.Started))
-		}
-	case "agy":
-		// Its conversations' stores it has open: `agy acp` may serve several.
-		root := filepath.Join(x.o.AgyHome, "conversations") + "/"
-		for _, f := range x.o.Procs.Files(pid) {
-			if rest, ok := strings.CutPrefix(f, root); ok && strings.HasSuffix(rest, ".db") && !strings.Contains(rest, "/") {
-				add(strings.TrimSuffix(rest, ".db"))
-			}
-		}
-		if len(out) == 0 {
-			add(flagValue(argv, "--conversation"))
-		}
+	}
+	if len(out) == 0 && len(pr.Flags) > 0 {
+		add(flagValue(argv, pr.Flags...))
+	}
+	if len(out) == 0 && pr.After != "" {
+		add(argAfter(argv, pr.After))
+	}
+	if len(out) == 0 && pr.Newest {
+		add(x.newest(p.agent, x.o.Procs.Cwd(pid), p.st.Started))
 	}
 	return out
 }
 
-// newestPi is the pi session of folder cwd last written, if written since the process started.
-func (x *Index) newestPi(cwd string, since time.Time) string {
+// store is where agent a keeps its sessions on this computer ("" not known): its row's
+// Proc.Open reads the paths below it.
+func (x *Index) store(a api.Agent) string {
+	below := func(home, dir string) string {
+		if home == "" {
+			return ""
+		}
+		return filepath.Join(home, dir)
+	}
+	return map[api.Agent]string{
+		api.AgentCodex: below(x.o.CodexHome, "sessions"),
+		api.AgentDsh:   below(x.o.DshHome, "sessions"),
+		api.AgentPi:    x.o.PiSessions,
+		api.AgentAgy:   below(x.o.AgyHome, "conversations"),
+	}[a]
+}
+
+// newest is agent a's session of folder cwd last written, if written since the process started.
+func (x *Index) newest(a api.Agent, cwd string, since time.Time) string {
 	if cwd == "" || since.IsZero() {
 		return ""
 	}
@@ -246,7 +229,7 @@ func (x *Index) newestPi(cwd string, since time.Time) string {
 	defer x.mu.Unlock()
 	best, at := "", since
 	for id, e := range x.entries {
-		if e.agent == api.AgentPi && e.cwd == cwd && e.mtime.After(at) {
+		if e.agent == a && e.cwd == cwd && e.mtime.After(at) {
 			best, at = id, e.mtime
 		}
 	}

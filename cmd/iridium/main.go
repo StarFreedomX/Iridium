@@ -24,6 +24,7 @@ import (
 	"github.com/kumoSleeping/iridium/internal/config"
 	"github.com/kumoSleeping/iridium/internal/desktop"
 	"github.com/kumoSleeping/iridium/internal/discover"
+	"github.com/kumoSleeping/iridium/internal/dshhome"
 	"github.com/kumoSleeping/iridium/internal/handoff"
 	"github.com/kumoSleeping/iridium/internal/harness"
 	hdsh "github.com/kumoSleeping/iridium/internal/harness/dsh"
@@ -211,26 +212,13 @@ func serveOnce(cfgPath string) (code int, socks []handoff.Socket) {
 		Logf:     log.Printf,
 		// "": this computer's (discovery keeps what it mirrored of other computers by their ids).
 		GetSync: func() bool { return d.Sync("") },
-		SetSync: func(on bool) { d.SetSync("", on) },
-		Adopt: func(ctx context.Context, s hdsh.DesktopSession) error {
-			return d.Adopt(ctx, "", discover.DesktopSession{
-				ID:       s.ID,
-				Cwd:      s.Cwd,
-				Title:    s.Title,
-				Last:     s.Last,
-				Sub:      s.Sub,
-				Parent:   s.Parent,
-				Ended:    s.Ended,
-				Open:     s.Open,
-				Running:  s.Running,
-				Archived: s.Archived,
-			})
-		},
-		OnConfig: func(cfg hdsh.DesktopConfigEvent) {
-			if cfg.SyncNewSessions != nil && srv != nil {
+		SetSync: func(on bool) {
+			d.SetSync("", on)
+			if srv != nil {
 				srv.TerminalsChanged()
 			}
 		},
+		Adopt: func(ctx context.Context, s dshhome.Session) error { return d.Adopt(ctx, "", s) },
 	})
 	defer dshChannel.Close()
 	channels := harness.Set{api.AgentDsh: dshChannel}

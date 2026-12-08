@@ -21,13 +21,13 @@ func TestCodexVisualizationAttachment(t *testing.T) {
 	home := filepath.Join(r.work, "codex")
 	path := r.file("codex/visualizations/2020/01/02/"+thread+"/architecture.html", html)
 	r.s.o.Guard = pathsafe.New(nil, []string{home}, nil)
-	codexThread := func(session string) (string, string) {
+	visualizations := func(session string) (string, string) {
 		if session == "s1" {
-			return home, thread
+			return filepath.Join(home, "visualizations"), thread
 		}
 		return "", ""
 	}
-	r.s.o.CodexThread = codexThread
+	r.s.o.Visualizations = visualizations
 	marker := func(path string) string {
 		b, _ := json.Marshal(map[string]string{"path": path, "title": "Architecture"})
 		return visualizationMarker + string(b) + "\ue201"
@@ -69,7 +69,7 @@ func TestCodexVisualizationAttachment(t *testing.T) {
 	before := entries()
 	// After a restart: the same link, not copied again.
 	restart := func() *Service {
-		s := New(Options{State: r.state, Guard: r.s.o.Guard, Sessions: r.fs, Logf: t.Logf, CodexThread: codexThread})
+		s := New(Options{State: r.state, Guard: r.s.o.Guard, Sessions: r.fs, Logf: t.Logf, Visualizations: visualizations})
 		return s
 	}
 	if got := restart().VisualizationText("s1", plain); !strings.Contains(got, f.Path) || entries() != before {
