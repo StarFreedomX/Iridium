@@ -9,6 +9,7 @@ import (
 	"sync"
 
 	"github.com/kumoSleeping/iridium/internal/agents"
+	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/channel"
 	"github.com/kumoSleeping/iridium/internal/ctx/assemble"
 	"github.com/kumoSleeping/iridium/internal/ctx/ledger"
@@ -364,12 +365,38 @@ func Weighs(m channel.Message) bool {
 // wordsOf is what composing a channel's words asks for. Before: the messages before this number
 // (0: all there are); Calling: the message that calls the agent, last (nil: none, timings 3 and
 // 4); Only: the messages alone, no members, name, to-do or work (timings 3 and 4); Title: the
-// channel's title is this agent's to give and it has none.
+// channel's title is this agent's to give and it has none. Run: the calling message's author,
+// whose messages right before it (no one else's between) are part of the call: their files
+// given whole, as the call's are (kumo, 2026-12-08: a picture, then "@Mio" alone); Files: their
+// files are added to it.
 type wordsOf struct {
 	Before  int64
 	Calling *assemble.Msg
 	Only    bool
 	Title   bool
+	Run     string
+	Files   *[]api.FileRef
+}
+
+// runBefore is the first of the messages of rows (in order, all before the call) by author
+// right before the call, with no one else's words between them (an event, a work card, an ask
+// are no one's words); 0 none.
+func runBefore(rows []channel.Message, author string) int64 {
+	if author == "" {
+		return 0
+	}
+	var first int64
+	for i := len(rows) - 1; i >= 0; i-- {
+		m := rows[i]
+		if m.Kind != channel.KindUser && m.Kind != channel.KindSaid {
+			continue
+		}
+		if m.Author != author || m.D.Writing {
+			break
+		}
+		first = m.Seq
+	}
+	return first
 }
 
 // channelWords are what channel ch gives agent me (of by, list) now, its ledger as it is once
@@ -388,6 +415,7 @@ func (r *Relay) channelWords(ch string, me channel.Member, by map[string]channel
 	base := len(t.rows) // the facts' rows; after them, authors the facts have not
 	upTo = me.Seen
 	self := []deliver.Agent{{Session: to, Call: me.Shown()}}
+	run := runBefore(rows, o.Run)
 	var msgs []assemble.Msg
 	for _, m := range rows {
 		// One an agent is writing now is not said yet: it, and what came after it, is given once
@@ -416,7 +444,14 @@ func (r *Relay) channelWords(ch string, me channel.Member, by map[string]channel
 		who := WhoOf(m, by)
 		t.add(assemble.Member{Name: who, ID: m.Author})
 		who = cmp.Or(t.byID[m.Author], who)
-		msgs = append(msgs, assemble.Msg{Seq: m.Seq, Author: who, Quote: m.D.Quote, Body: agentWords(fileNames(satori.ForwardWords(m.Text), m.D.Files), person, t)})
+		body := fileNames(satori.ForwardWords(m.Text), m.D.Files, m.Seq)
+		if run > 0 && m.Seq >= run {
+			body = filesWhole(satori.ForwardWords(m.Text), m.D.Files)
+			if o.Files != nil {
+				*o.Files = append(*o.Files, m.D.Files...)
+			}
+		}
+		msgs = append(msgs, assemble.Msg{Seq: m.Seq, Author: who, Quote: m.D.Quote, Body: agentWords(body, person, t)})
 		if m.At < me.Joined {
 			continue
 		}

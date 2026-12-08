@@ -1434,6 +1434,77 @@ func TestChannelSaidFiles(t *testing.T) {
 	l.waitSaid("web", ch, "@claude ", fmt.Sprintf("ok: #%d: look", sr.Seq), "said.png")
 }
 
+// A person's messages right before the one that calls an agent, no one else's between, are part
+// of the call: their files given whole, paths and pictures (kumo, 2026-12-08: a picture, then
+// "@Mio" alone). Earlier ones, or another's words between, name their files with their number.
+func TestChannelCallRunFiles(t *testing.T) {
+	t.Parallel()
+	l := start(t)
+	ch := l.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: l.work, Text: "first"})
+	l.waitReply("web", ch, "ok: first")
+	first := l.agentOf(ch)
+	l.want(200, "web", "PATCH", "/v1/internal/channels/"+ch+"/members/agent:"+first, map[string]any{"on": []api.Trigger{}}, nil)
+	var ms api.ChannelMembers
+	l.want(200, "web", "POST", "/v1/internal/channels/"+ch+"/members", api.NewMember{Agent: api.AgentClaude, Nick: "fish"}, &ms)
+	fish := ms.Members[len(ms.Members)-1].Session
+	pic := func(name string) (string, string) {
+		var b bytes.Buffer
+		pngpkg.Encode(&b, image.NewRGBA(image.Rect(0, 0, 2, 2)))
+		p := filepath.Join(l.work, name)
+		if err := os.WriteFile(p, b.Bytes(), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		f, err := l.s.files.Attach(ch, p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return p, f.Ref
+	}
+	images := func() int {
+		in, _ := os.ReadFile(filepath.Join(l.cfg.StatePath(), "hold", fish, "in.log"))
+		return bytes.Count(in, []byte(`"type":"image"`))
+	}
+	send := func(as string, req api.Send) int64 {
+		t.Helper()
+		code, r := l.send(as, ch, req)
+		if code != 200 {
+			t.Fatalf("send %+v: %d", req, code)
+		}
+		return r.Seq
+	}
+
+	// Two pictures, then the call alone: all three are the call.
+	p1, r1 := pic("one.png")
+	p2, r2 := pic("two.png")
+	send("web", api.Send{Attachments: []string{r1}})
+	send("web", api.Send{Text: "and this", Attachments: []string{r2}})
+	send("web", api.Send{Text: "@fish what are these"})
+	given := l.givenWith(fish, "what are these")
+	if !strings.Contains(given, "[附件] `"+p1+"`") || !strings.Contains(given, "[附件] `"+p2+"`") || strings.Contains(given, "（附件：") {
+		t.Fatalf("given:\n%s", given)
+	}
+	if n := images(); n != 2 {
+		t.Errorf("%d images given, want 2", n)
+	}
+	l.waitSaid("web", ch, "@fish ", "what are these")
+
+	// Another's words between: the picture before them goes by name and number.
+	p3, r3 := pic("three.png")
+	p4, r4 := pic("four.png")
+	s3 := send("web", api.Send{Attachments: []string{r3}})
+	l.wantSat(200, "agent-in:"+first, "message.create", map[string]any{"channel_id": ch, "content": "nice"}, nil)
+	l.waitSaid("web", ch, "nice")
+	send("web", api.Send{Attachments: []string{r4}})
+	send("web", api.Send{Text: "@fish and now"})
+	given = l.givenWith(fish, "and now")
+	if want := fmt.Sprintf("（附件：three.png，#%d）", s3); !strings.Contains(given, want) || strings.Contains(given, p3) || !strings.Contains(given, "[附件] `"+p4+"`") {
+		t.Fatalf("given, want %q:\n%s", want, given)
+	}
+	if n := images(); n != 3 {
+		t.Errorf("%d images given, want 3", n)
+	}
+}
+
 // An agent that works in another folder than the channel's (the user, 2026-11-18): its system
 // prompt says where it works (<self driver-workspace>); the channel's words say nothing of places
 // (docs/inputs.md).
