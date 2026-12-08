@@ -5,7 +5,9 @@
 // stops. Tapped (not pushed), a step: up on its upper half, down on its lower. With a keyboard, ↑/↓
 // step the end chosen (held, again and again, faster: repeat; the page not scrolled by them), Tab
 // chooses the other. An end off the pane shows as a small arrow at the conversation's top or foot;
-// pressed, it is scrolled into view and chosen.
+// pressed, it is scrolled into view and chosen. A finger's moves on it are its own alone (kumo,
+// 2026-12-08: pushed up, it brought the sessions' sheet and moved the page): no scroll, no sheet
+// (sheet.tsx OWN_MOVES), no page dragged (its touchmove held back, for iOS).
 //
 // What an end and a step are is the caller's (a text selection's end and a line; a range of
 // messages' end and a message): it says the heights of its ends (at) and moves one (step).
@@ -60,6 +62,16 @@ export function Joystick(props: JoystickProps) {
   // The ends off the pane: above (-1) or below (1), and the pane.
   const [off, setOff] = useState<{ start?: -1 | 1; end?: -1 | 1; top: number; bottom: number }>({ top: 0, bottom: 0 });
   const frame = useRef(0);
+  const knob = useRef<HTMLButtonElement>(null);
+  // iOS moves the page under a finger whatever touch-action says, unless its touchmove is held
+  // back (not passive: React's own are).
+  useEffect(() => {
+    const el = knob.current;
+    if (!el) return;
+    const still = (e: TouchEvent) => void (e.cancelable && e.preventDefault());
+    el.addEventListener("touchmove", still, { passive: false });
+    return () => el.removeEventListener("touchmove", still);
+  }, []);
 
   const place = () => {
     const { pane, at } = p.current;
@@ -153,6 +165,7 @@ export function Joystick(props: JoystickProps) {
   return (
     <>
       <button
+        ref={knob}
         type="button"
         aria-label={`${t("pick.stick")} · ${mark}`}
         onPointerDown={(e) => {

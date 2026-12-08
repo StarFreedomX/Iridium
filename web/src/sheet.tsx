@@ -14,6 +14,9 @@ import { cn, keep, kept } from "./ui";
 
 /** Where a swipe up brings the sheet: the chat's bottom stack (chat.tsx), the composer in it. */
 export const PULL = "data-sheet-pull";
+/** What takes a finger's moves itself, never the sheet's: a slider, what draws no scroll
+ *  (touch-none), what floats while words or messages are picked (joystick.tsx LAYER). */
+const OWN_MOVES = "[role=slider], .touch-none, [data-pick-layer]";
 /** Its grip's height, px: none (kumo, 2026-11-25: no grip drawn; its head dragged sizes it). */
 export const GRIP = 0;
 /** How short it may be made, px. */
@@ -189,7 +192,9 @@ export function Sheet({ open, setOpen, size: want, raised, name, head = 0, from:
         // The composer's box too, while it has nothing to scroll: all of it, as it first is (the
         // user, 2026-11-07); grown past its height, it scrolls its words.
         const box = el.closest("textarea");
-        if (mouse || (box && box.scrollHeight > box.clientHeight + 1) || el.closest("input, [role=listbox], [role=dialog], [role=menu]") || !now.current.zone(x)) return;
+        // Nor from what takes a finger's moves itself (a slider, 选择文字's joystick: kumo,
+        // 2026-12-08, pushed up it brought the sheet), nor from the bar it is in.
+        if (mouse || (box && box.scrollHeight > box.clientHeight + 1) || el.closest(`input, [role=listbox], [role=dialog], [role=menu], ${OWN_MOVES}`) || !now.current.zone(x)) return;
         // From the composer's stack (and the empty pane's box) alone: not from the conversation,
         // where a finger moving up is reading on (kumo, 2026-11-25: it came up from anywhere).
         if (!el.closest(`[${PULL}]`)) return;
@@ -200,7 +205,7 @@ export function Sheet({ open, setOpen, size: want, raised, name, head = 0, from:
         return;
       }
       const box = panel.current?.getBoundingClientRect();
-      if (!box || !panel.current!.contains(el) || y - box.top > (now.current.head || HEAD) || el.closest("[role=slider], .touch-none, input, textarea")) return;
+      if (!box || !panel.current!.contains(el) || y - box.top > (now.current.head || HEAD) || el.closest(`${OWN_MOVES}, input, textarea`)) return;
       if (now.current.size === "full") return;
       from = { x, y, t, open, h: height(), log: false, box: false };
       mine = false;

@@ -53,6 +53,7 @@ import { DeviceKey } from "./profile";
 import { LangSwitch, ThemeSwitch, type ThemePref } from "./me";
 import { FaceShapeRows, SizeRows } from "./looks";
 import { setFun, useFun } from "./fun";
+import { setQuickQuote, useQuickQuote } from "./quickquote";
 
 /** Where a secret made here (an invite's link) shows. */
 const HERE = "manage";
@@ -362,6 +363,7 @@ function Group({ first, children }: { first?: boolean; children: ReactNode }) {
 function LooksPage({ theme, setTheme }: { theme: ThemePref; setTheme: (v: ThemePref) => void }) {
   const lang = useLang();
   const fun = useFun();
+  const quick = useQuickQuote();
   return (
     <div className="flex flex-col">
       <Head name={t("settings.looks")} />
@@ -377,6 +379,10 @@ function LooksPage({ theme, setTheme }: { theme: ThemePref; setTheme: (v: ThemeP
         </Field>
         <SizeRows Row={Field} />
         <FaceShapeRows Row={Field} />
+        {/* A double click beside a message's words, a swipe on a phone: its 引用 (quickquote.ts). */}
+        <Field label={t("me.quickQuote")}>
+          <Switch on={quick} onChange={setQuickQuote} label={t("me.quickQuote")} />
+        </Field>
       </Block>
     </div>
   );

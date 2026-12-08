@@ -328,7 +328,8 @@ export function WorkLine({ channel, n, session, work, did, span, may, esc, writi
   return (
     <div className="min-w-0">
       {/* The room right of its keys opens all of it too (kumo, 2026-11-25); each key keeps its own. */}
-      <div onClick={(e) => opens && !one && !(e.target as Element).closest("button") && toggle()} className={cn("flex min-w-0 items-center gap-1.5 text-sm text-ink-3 select-none", idle ? "h-(--body-line)" : "h-7 pointer-coarse:h-9", opens && !one && "cursor-pointer")}>
+      {/* data-copy: its words copied with a selection across it (copytext.ts), chosen or not. */}
+      <div data-copy onClick={(e) => opens && !one && !(e.target as Element).closest("button") && toggle()} className={cn("flex min-w-0 items-center gap-1.5 text-sm text-ink-3 select-none", idle ? "h-(--body-line)" : "h-7 pointer-coarse:h-9", opens && !one && "cursor-pointer")}>
         {/* The key that opens all of it, before the rest; where it worked, pressed, the same. */}
         <button
           type="button"
@@ -467,7 +468,7 @@ function Told({ work: given, parts, did, writing, reached, stopKey }: { work?: W
   const idle = going && !work.steps;
   const thinking = work.running && !work.steps ? (work.thinking ?? 0) : 0;
   return (
-    <div className={cn("flex min-w-0 items-center gap-1.5 text-sm text-ink-3 select-none", idle ? "h-(--body-line)" : "h-7 pointer-coarse:h-9")}>
+    <div data-copy className={cn("flex min-w-0 items-center gap-1.5 text-sm text-ink-3 select-none", idle ? "h-(--body-line)" : "h-7 pointer-coarse:h-9")}>
       {!!thinking && <Thinking since={thinking} thought={work.thought} />}
       {work.running && !work.steps && !thinking && (
         <span key={reached ? "r" : "c"} className="g-fade flex shrink-0 items-center gap-1.5">

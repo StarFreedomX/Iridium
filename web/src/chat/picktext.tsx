@@ -7,7 +7,9 @@
 //
 // A message is a Copyable's box (data-said: its speaker's name); its words are its text but for
 // what is marked data-nopick (its sender's name and face, a quote over it, its reactions) and
-// keys. While picking (html[data-picktext], styles.css) only those words may be chosen.
+// keys: the joystick steps over those alone, and 复制 copies those alone (copytext.ts). The
+// system's own handles go anywhere, freely (kumo, 2026-12-08: nothing in the conversation made
+// unchoosable while picking: iOS's handles stuck at each such part and jumped).
 import { Copy } from "lucide-react";
 import { useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
@@ -15,7 +17,7 @@ import { t } from "../i18n";
 import { toast } from "../toast";
 import { cn, MENU_ITEM, SHELL, SHELL_LINE } from "../ui";
 import { Joystick, LAYER, paneOf, type End } from "./joystick";
-import { widenToMath, withTex } from "./math";
+import { plainText } from "./copytext";
 import { joinParts, lineAt, mergeLines, stepLine, type Line, type Piece } from "./picktext-lib";
 
 /** A place in the words: a text node and an offset in it. */
@@ -152,21 +154,9 @@ function within(r: Range, el: Element): Range | null {
   return part.collapsed ? null : part;
 }
 
-/** Plain text of a range as the browser copies it (blocks on lines of their own, what may not be
- *  chosen left out, math as its source: math.tsx withTex): the window's selection's own words for
- *  it, the selection put back after. */
-function plainOf(r: Range): string {
-  const sel = getSelection();
-  if (!sel) return r.toString();
-  const was = sel.rangeCount ? sel.getRangeAt(0).cloneRange() : null;
-  widenToMath(r);
-  sel.removeAllRanges();
-  sel.addRange(r);
-  const text = withTex(r, () => sel.toString()) || r.toString();
-  sel.removeAllRanges();
-  if (was) sel.addRange(was);
-  return text;
-}
+/** Plain text of a range as copied (copytext.ts): math as its source, what is not words (SKIP)
+ *  left out. */
+const plainOf = (r: Range) => plainText(r, { skip: SKIP });
 
 /** What 复制 copies of a range in a conversation: each message's part, under its speaker's name
  *  when there are several (picktext-lib.ts joinParts). plain: a part's words (the browser's

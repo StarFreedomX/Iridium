@@ -805,6 +805,7 @@ export const en: Dict = {
   "me.faceUser": "User avatars",
   "me.faceRound": "Round",
   "me.faceSquare": "Square",
+  "me.quickQuote": "Quick quote",
   "local.title": "Log in on this computer",
   "local.name": "Name",
   "local.enter": "Enter",
