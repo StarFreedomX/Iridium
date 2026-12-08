@@ -1074,7 +1074,7 @@ html[data-picktext] [data-pick-host] > :not([data-pick-slot]) {
   display: none !important;
 }
 
-/* Holding or playing on the splash (splash.tsx, appwin/splash.tsx; kumo, 2026-11-26): never start
+/* Holding or playing on the splash (splash.tsx, in the game only: kumo, 2026-11-26, 2026-12-07): never start
    text selection or show an I-beam cursor over labels underneath. */
 html[data-playing="1"],
 html[data-playing="1"] *,

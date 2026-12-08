@@ -34,7 +34,6 @@ import { Crop } from "../profile";
 import { cn, MENU_ITEM, FaceChangeOver, IconKey, IrMark, SureKey, Switch, Tip, useMedia, usePointAnchor, MenuPortal } from "../ui";
 import { ask, clipboardKeys, followTheme, onAnswer, whenReady } from "./bridge";
 import { Fold, useFolding } from "./fold";
-import { AppSplash } from "./splash";
 import { WinKeyPair } from "../winkey";
 import { busyAfter, ranOut, waitFor, type Stage } from "./busy";
 
@@ -807,8 +806,8 @@ function Servers({
   );
 }
 
-/** 添加服务器 (the rail's +; otae-c, 霓虹, 2026-11-26): the Iridium pages' splash over a field for
- *  an address or an invite link, in the middle of the page; what came of it under the field; those
+/** 添加服务器 (the rail's +; otae-c, 霓虹, 2026-11-26): Iridium's mark, still, over a field for
+ *  an address or an invite link (no code band: it is the game's alone, kumo, 2026-12-07), in the middle of the page; what came of it under the field; those
  *  in the list not logged in to under that, to log in. */
 function AddPage({
   st,
@@ -825,7 +824,9 @@ function AddPage({
 }) {
   return (
     <div className="flex min-h-full w-full flex-col items-center px-6 pt-12 pb-8">
-      <AppSplash className="h-[clamp(180px,38vh,340px)] w-full max-w-180 shrink-0" />
+      <div className="flex h-[clamp(120px,30vh,260px)] w-full shrink-0 items-end justify-center pb-10">
+        <IrMark size={44} className="text-ink" />
+      </div>
       <div className="flex w-full max-w-115 flex-col">
         <AddField st={st} busy={busy} login={login} />
         <Fold state={note && !note.server ? "in" : "out"}>

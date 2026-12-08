@@ -6,7 +6,6 @@
 // key at the sidebar's foot with what is changed often (settings.tsx). The jump box
 // (⌘K) opens in the sidebar, not over the page. The chat, the settings and the jump box come only as
 // they are opened, or the page is idle: the first screen stays light.
-import { BandMount } from "./home/band";
 import { AppKey, AppName, AppTell, WinKeys } from "./appkey";
 import { Dialog } from "@base-ui/react/dialog";
 import { Menu } from "@base-ui/react/menu";
@@ -265,7 +264,7 @@ export function App() {
   quietDialog(!phone);
   // On a phone, whether the sidebar's sheet is out, and how tall it is: the chat keeps its newest
   // above it while it is out.
-  // Come to with nothing open, a phone shows the splash first, the sheet down (kumo, 2026-11-25).
+  // Come to with nothing open, a phone shows the home pane first, the sheet down (kumo, 2026-11-25).
   const [sheetOut, setSheetOut] = useState(false);
   const [sheetH, setSheetH] = useState(0);
   const systemDark = useMedia("(prefers-color-scheme: dark)");
@@ -344,7 +343,7 @@ export function App() {
   const [sheetFor, setSheetFor] = useState(`${open} ${phone}`);
   if (sheetFor !== `${open} ${phone}`) {
     setSheetFor(`${open} ${phone}`);
-    // A chat opened puts the sheet away; the home pane come to shows its splash, the sheet down as
+    // A chat opened puts the sheet away; the home pane come to shows itself, the sheet down as
     // at the first screen (kumo, 2026-11-25).
     if (phone) setSheetOut(false);
   }
@@ -509,7 +508,6 @@ export function App() {
       <QuotaMount />
       <RolesMount />
       <WelcomeMount />
-      <BandMount />
       <TermMount />
       <Suspense fallback={null}>
         <RecordWindow />
