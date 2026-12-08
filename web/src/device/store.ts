@@ -6,7 +6,9 @@
 
 /** The database and its stores, as public/sw.js has them. */
 export const DB = "ir-device";
-export const DB_VERSION = 1;
+/** 2: its stores made where the login page had made the database first, with its device key
+ *  alone (kept there till 2026-12-08; devicekey.ts "ir-key" now). */
+export const DB_VERSION = 2;
 export const STORES = ["entries", "conf", "chats"] as const;
 /** The worker's cache of pictures. */
 export const IMAGES = "ir-images-1";

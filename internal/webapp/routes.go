@@ -124,7 +124,7 @@ func (w *Web) serveAPI(rw http.ResponseWriter, r *http.Request) {
 	case "/_ir/api/app/code":
 		w.apiAppCode(rw, r, key)
 	case "/_ir/api/app/info":
-		w.apiAppInfo(rw, r)
+		w.apiAppInfo(rw, r, key)
 	case "/_ir/api/app/answer":
 		w.apiAppAnswer(rw, r, key)
 	case "/_ir/api/app/finish":
@@ -153,6 +153,11 @@ func (w *Web) setCookie(rw http.ResponseWriter, token string, s Session, now tim
 	}
 	if s.App {
 		c.SameSite = http.SameSiteLaxMode
+		// The app's web view with no key (未绑定): not the browser session's, which ends with the
+		// app (each restart, each update, was a login again): the login's life, UnboundTTL.
+		if len(s.PubKey) == 0 {
+			c.MaxAge = max(1, int(s.ExpiresAt.Sub(now)/time.Second))
+		}
 	}
 	http.SetCookie(rw, c)
 }

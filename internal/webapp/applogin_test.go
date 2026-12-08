@@ -13,6 +13,7 @@ import (
 type appStartReply struct {
 	ID, Code, URL string
 	Number        int
+	OneKey        bool
 }
 
 type appPollReply struct {
@@ -30,11 +31,14 @@ func (h *harness) number(id string) int {
 	return 0
 }
 
-// startApp is the app's first step: no cookie, no Origin (not a page).
-func (h *harness) startApp(name, secret string) appStartReply {
+// startApp is the app's first step: no cookie, no Origin (not a page); from the browser's network.
+func (h *harness) startApp(name, secret string) appStartReply { return h.startAppAt("", name, secret) }
+
+// startAppAt is startApp from remote ("": the browser's network).
+func (h *harness) startAppAt(remote, name, secret string) appStartReply {
 	h.t.Helper()
 	v := sha256.Sum256([]byte(secret))
-	w := h.do(req{method: "POST", path: "/_ir/api/app/start", noCookie: true, header: map[string]string{"Origin": "", "Sec-Fetch-Site": ""},
+	w := h.do(req{method: "POST", path: "/_ir/api/app/start", noCookie: true, header: map[string]string{"Origin": "", "Sec-Fetch-Site": ""}, remote: remote,
 		body: appStartRequest{Name: name, Verifier: base64.RawURLEncoding.EncodeToString(v[:])}})
 	wantStatus(h.t, w, http.StatusOK)
 	return decode[appStartReply](h.t, w)
@@ -75,11 +79,12 @@ func TestAppLogin(t *testing.T) {
 	h.cookie = browser
 	wantStatus(t, h.do(req{method: "POST", path: "/_ir/api/app/answer", body: appIDRequest{ID: s.ID, Allow: true, Pick: h.number(s.ID)},
 		header: map[string]string{"Origin": "https://evil.test", "Sec-Fetch-Site": "cross-site"}}), http.StatusForbidden)
+	// The app's, from the browser's network: 允许 alone, no numbers.
 	info := decode[map[string]any](t, h.do(req{method: "POST", path: "/_ir/api/app/info", body: appIDRequest{ID: s.ID}}))
-	if info["name"] != "kumo-mac" || info["code"] != nil || !slices.Contains(info["choices"].([]any), any(float64(s.Number))) {
+	if info["name"] != "kumo-mac" || info["code"] != nil || info["choices"] != nil {
 		t.Fatalf("info: %v", info)
 	}
-	wantStatus(t, h.do(req{method: "POST", path: "/_ir/api/app/answer", body: appIDRequest{ID: s.ID, Allow: true, Pick: h.number(s.ID)}}), http.StatusOK)
+	wantStatus(t, h.do(req{method: "POST", path: "/_ir/api/app/answer", body: appIDRequest{ID: s.ID, Allow: true}}), http.StatusOK)
 	wantStatus(t, h.do(req{method: "POST", path: "/_ir/api/app/answer", body: appIDRequest{ID: s.ID, Allow: false}}), http.StatusConflict)
 
 	p, _ := h.pollApp(s.ID, "the app's secret")
@@ -367,8 +372,10 @@ func TestAppLoginNumber(t *testing.T) {
 		return decode[struct{ Choices []int }](t, h.do(req{method: "POST", path: "/_ir/api/app/info", body: appIDRequest{ID: id}})).Choices
 	}
 
+	// The app's from another network than the browser's: matched as any other.
+	const elsewhere = "203.0.113.9:5000"
 	// The right one: allowed.
-	s := h.startApp("right", "s1")
+	s := h.startAppAt(elsewhere, "right", "s1")
 	h.secrets = append(h.secrets, s.ID)
 	if s.Number < 10 || s.Number > 99 || !slices.Contains(info(s.ID), s.Number) {
 		t.Fatalf("start %+v, offered %v", s, info(s.ID))
@@ -380,7 +387,7 @@ func TestAppLoginNumber(t *testing.T) {
 	}
 
 	// A wrong one of those offered: turned down, and gone; no second try.
-	s = h.startApp("wrong", "s2")
+	s = h.startAppAt(elsewhere, "wrong", "s2")
 	h.secrets = append(h.secrets, s.ID)
 	wrong := 0
 	for _, x := range info(s.ID) {
@@ -402,10 +409,87 @@ func TestAppLoginNumber(t *testing.T) {
 	}
 
 	// Allowed with no number picked (a page from before): turned down too.
-	s = h.startApp("none", "s3")
+	s = h.startAppAt(elsewhere, "none", "s3")
 	h.secrets = append(h.secrets, s.ID)
 	wantStatus(t, h.do(req{method: "POST", path: "/_ir/api/app/answer", body: appIDRequest{ID: s.ID, Allow: true}}), http.StatusForbidden)
 	if p, _ := h.pollApp(s.ID, "s3"); p.Status != "denied" {
 		t.Fatalf("no pick: %+v", p)
+	}
+}
+
+// The desktop app's login is one key from a browser on its network (kumo, 2026-12-08: the app is
+// at hand); from elsewhere its number is to be picked, and the app is told to show it (seen). The
+// others (ir at a terminal, a browser's) are matched from anywhere.
+func TestAppLoginOneKey(t *testing.T) {
+	h := newHarness(t, testOrigin)
+	a := &authenticator{t: t, origin: testOrigin}
+	wantStatus(t, h.join(a, h.setupToken(), ptr("Kumo")), http.StatusOK)
+	info := func(id, remote string) map[string]any {
+		return decode[map[string]any](t, h.do(req{method: "POST", path: "/_ir/api/app/info", body: appIDRequest{ID: id}, remote: remote}))
+	}
+	answer := func(id string, pick int, remote string) int {
+		return h.do(req{method: "POST", path: "/_ir/api/app/answer", body: appIDRequest{ID: id, Allow: true, Pick: pick}, remote: remote}).Code
+	}
+
+	// From the app's network: no numbers, 允许 alone; the app shows none.
+	s := h.startApp("kumo-mac", "s1")
+	h.secrets = append(h.secrets, s.ID)
+	if !s.OneKey || s.Number == 0 {
+		t.Fatalf("start: %+v", s)
+	}
+	if i := info(s.ID, ""); i["choices"] != nil || i["app"] != true {
+		t.Fatalf("info: %v", i)
+	}
+	if p, _ := h.pollApp(s.ID, "s1"); p.Status != "pending" || p.Seen {
+		t.Fatalf("poll: %+v", p)
+	}
+	if code := answer(s.ID, 0, ""); code != http.StatusOK {
+		t.Fatalf("one key: %d", code)
+	}
+	p, _ := h.pollApp(s.ID, "s1")
+	if p.Status != "allowed" || p.Ticket == "" {
+		t.Fatalf("after one key: %+v", p)
+	}
+	h.secrets = append(h.secrets, p.Ticket)
+
+	// From another network than the app's: three numbers, the app told (seen); no pick, or a
+	// wrong one, turns it down.
+	for _, pick := range []string{"none", "wrong", "right"} {
+		s := h.startAppAt("203.0.113.9:5000", "kumo-mac", "s-"+pick)
+		h.secrets = append(h.secrets, s.ID)
+		c := info(s.ID, "")["choices"]
+		if c == nil || !slices.Contains(c.([]any), any(float64(s.Number))) {
+			t.Fatalf("%s: choices %v", pick, c)
+		}
+		if p, _ := h.pollApp(s.ID, "s-"+pick); p.Status != "pending" || !p.Seen {
+			t.Fatalf("%s: poll %+v: the app not told to show its number", pick, p)
+		}
+		n, want := 0, http.StatusForbidden
+		switch pick {
+		case "wrong":
+			n = s.Number%89 + 10 // another two-digit number
+			if n == s.Number {
+				n++
+			}
+		case "right":
+			n, want = s.Number, http.StatusOK
+		}
+		if code := answer(s.ID, n, ""); code != want {
+			t.Fatalf("%s: answer %d, want %d", pick, code, want)
+		}
+	}
+
+	// ir at a terminal, from the browser's own network: still its number.
+	v := sha256.Sum256([]byte("s-cli"))
+	w := h.do(req{method: "POST", path: "/_ir/api/app/start", noCookie: true, header: map[string]string{"Origin": "", "Sec-Fetch-Site": ""},
+		body: appStartRequest{Name: "kumo-mac", CLI: true, Verifier: base64.RawURLEncoding.EncodeToString(v[:])}})
+	cli := decode[map[string]any](t, w)
+	id := cli["id"].(string)
+	h.secrets = append(h.secrets, id)
+	if cli["oneKey"] != false || info(id, "")["choices"] == nil {
+		t.Fatalf("cli: start %v", cli)
+	}
+	if code := answer(id, 0, ""); code != http.StatusForbidden {
+		t.Fatalf("cli allowed with no number: %d", code)
 	}
 }

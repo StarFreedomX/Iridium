@@ -109,26 +109,59 @@ async function api(path, body) {
 
 // --- this device's key (内置验证器; webapp/devicekey.go) ---
 // An ECDSA P-256 pair made here, its private half not extractable, kept in IndexedDB (database
-// "ir-device", store "key", record "self": {id, key}); the web app (web/src/devicekey.ts) reads
-// the same record. Its public half goes with the login; the next cookie is had by signing.
+// "ir-key", store "key", record "self": {id, key}); the web app (web/src/devicekey.ts) reads the
+// same record. Its public half goes with the login; the next cookie is had by signing.
+// Not "ir-device" any more: that is the device cache's too (web/public/sw.js), and whichever made
+// it first had its stores alone: where the web app had run, no key could be kept, every login
+// there was the browser session's (未绑定), the desktop app's gone at each restart. A key kept
+// there before is still read (legacyGet) and moved over.
+
+const KEY_DB = 'ir-key';
 
 function idb() {
   return new Promise((resolve, reject) => {
-    const r = indexedDB.open('ir-device', 1);
+    const r = indexedDB.open(KEY_DB, 1);
     r.onupgradeneeded = () => r.result.createObjectStore('key');
-    r.onsuccess = () => resolve(r.result);
+    r.onsuccess = () => {
+      r.result.onversionchange = () => r.result.close();
+      resolve(r.result);
+    };
     r.onerror = () => reject(r.error);
+  });
+}
+
+/** A key kept in "ir-device" (before 2026-12-08), if that database has the store; none made. */
+function legacyGet(name) {
+  return new Promise((resolve) => {
+    let r;
+    try { r = indexedDB.open('ir-device'); } catch { return resolve(null); }
+    r.onupgradeneeded = () => r.transaction.abort(); // not there: not made either
+    r.onerror = () => resolve(null);
+    r.onblocked = () => resolve(null);
+    r.onsuccess = () => {
+      const db = r.result;
+      if (!db.objectStoreNames.contains('key')) { db.close(); return resolve(null); }
+      try {
+        const q = db.transaction('key').objectStore('key').get(name);
+        q.onsuccess = () => { db.close(); resolve(q.result || null); };
+        q.onerror = () => { db.close(); resolve(null); };
+      } catch { db.close(); resolve(null); }
+    };
   });
 }
 
 async function keyGet(name = 'self') {
   try {
     const db = await idb();
-    return await new Promise((resolve, reject) => {
+    const got = await new Promise((resolve, reject) => {
       const q = db.transaction('key').objectStore('key').get(name);
       q.onsuccess = () => resolve(q.result || null);
       q.onerror = () => reject(q.error);
     });
+    if (got || name !== 'self') return got;
+    const old = await legacyGet(name);
+    if (old && old.id && old.key) await keyPut(old).catch(() => {});
+    return old;
   } catch { return null; }
 }
 
@@ -642,6 +675,7 @@ async function showApp(id) {
   $('ask-badge').textContent = r.data.app ? 'Ir' : '>_';
   $('ask-badge').hidden = !named;
   // Number matching: the one the asking device shows allows it; another turns it down (server-side).
+  // None offered (the desktop app's, from this network: applogin.go matched): 允许 alone.
   const answer = (allow, pick) => async () => {
     const a = await api('/_ir/api/app/answer', allow ? { id, allow, pick } : { id, allow });
     if (a.status === 200 && allow) allowed(!!r.data.app);
@@ -651,11 +685,17 @@ async function showApp(id) {
     else if (a.status === 403 && a.data.code === 'added_device') done(t('addedDevice'));
     else status(requestError(a), true);
   };
-  $('app-choices').replaceChildren(...(r.data.choices || []).map((n) => {
-    const b = Object.assign(document.createElement('button'), { type: 'button', textContent: String(n) });
-    b.onclick = () => busy(b, answer(true, n));
+  const choices = r.data.choices || [];
+  const key = (text, cls, allow, pick) => {
+    const b = Object.assign(document.createElement('button'), { type: 'button', textContent: text, className: cls });
+    b.onclick = () => busy(b, answer(allow, pick));
     return b;
-  }));
+  };
+  // None offered: the pair (docs/前端设计规范.md "两个选择"): 拒绝 in words on the left, 允许 on a card.
+  if (choices.length) $('app-choices').setAttribute('aria-label', t('pickLabel'));
+  else $('app-choices').removeAttribute('aria-label');
+  $('app-choices').replaceChildren(...(choices.length ? choices.map((n) => key(String(n), '', true, n)) : [key(t('deny'), 'skip', false), key(t('allow'), 'one', true)]));
+  $('app-deny').hidden = !choices.length;
   $('app-deny').onclick = () => busy($('app-deny'), answer(false));
 }
 

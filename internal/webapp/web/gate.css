@@ -175,6 +175,10 @@ input[aria-invalid=true] { color: var(--danger); }
 .choices { display: flex; gap: .75rem; margin-top: 2rem; }
 .choices > button { flex: 1; height: 4.75rem; border: 0; border-radius: 16px; background: var(--picked); box-shadow: var(--picked-shadow); color: var(--fg); font: 600 1.875rem/1 ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: .04em; font-variant-numeric: tabular-nums; cursor: pointer; transition: transform .15s, opacity .15s; }
 .choices > button:not(:disabled):hover { transform: translateY(-1px); }
+.choices > button.one, .choices > button.skip { height: 3rem; border-radius: 14px; font: 600 1rem/1 var(--font); letter-spacing: normal; }
+.choices > button.skip { background: none; box-shadow: none; color: var(--muted); font-weight: 400; }
+.choices > button.skip:not(:disabled):hover { transform: none; color: var(--fg); }
+.deny[hidden] { display: none; }
 .choices > button:disabled { opacity: .5; cursor: default; }
 .choices > button[aria-busy=true] { opacity: 1; }
 .deny { align-self: center; margin-top: 1.25rem; padding: .625rem 1.25rem; border: 0; border-radius: 12px; background: none; font: inherit; font-size: .9375rem; color: var(--muted); cursor: pointer; transition: color .15s; }
