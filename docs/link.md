@@ -167,6 +167,16 @@ Link 共享的除了 agent 种类，还有文件夹组（kumo，2026-12-06，`do
 - 文件链接（2026-12-07）：链接由频道所在的 B 给。A 跑的 agent 在 B 叫起的一轮里 `POST internal/links path=<A 上的路径>`：A 先照常建自己的链接（路径不对、读不了当场报错），再把 `{ref: A 的链接 id}` 经 Link 转给 B（同 `TakesIr` 的转发）；B 经 `File` 从 A 取来复制一份，给出 B 的 `ir:<id>`，agent 拿到的是这个，写进 B 的频道就显示。B 的握手要带 `TakesLinks`，旧的 B 不带：仍是 A 的链接，B 上显示不出。不在 B 的一轮里（自己起的）是 A 的链接。B 不替 A 的 agent 读路径（400），`ref` 只认 A 转来的。B 上这个会话的文件 id 是 B 自己的链接时在 B 取，不问 A。
 - 额度、用量：B 页面上这个 agent 的额度条经 `Quota`、按住或右键打开的用量经 `Usage`（`GET usage?session=<ID>`）都向 A 要；A 答它替 B 跑的那些会话的用量，不含 A 自己的（kumo，2026-12-06：用量原先总是 B 这台的）。
 
+### 审批归谁（kumo，2026-12-08）
+
+审批只给叫醒那一回合的人，不给 A 的主人。
+
+- A：B 经会话接口发来的话，回合记作 B 的那个人的（`<B>/<Who>`，同用量；`localSessions.SendAs` 的 `linkOrigin`）。重启后 agent 自己起的回合，算最后一个调用的人（`selfBegun`），不落到开会话的主机上。
+- A 把每个提问是谁的回合带给 B：状态、提问通知里的 `Ask.For`，是 B 的 `Who`（`linkPeer.AskFor`）；不是 B 的人的为空。
+- B：`askOriginOf` 先看 `Ask.For`；`GET internal/approvals` 也列 B 上远端会话的提问（`Router.FarStates`，不在线的不列），只给那个人。答走会话接口到 A。
+- A 上这样的提问不进任何人的“需要你”（`theirsThere`），也不弹审批。
+- 名字：审批、“需要你”里写 agent 的名字（`channel.Shown`），不写会话标题；频道成员的会话（本机频道里的，或替别的 Iridium 跑的）标题就是 agent 的名字（`Manager.SetMemberTitle`），不再是第一条输入。
+
 ### 用量（kumo，2026-12-06）
 
 A 替 B 跑的会话花的是 A 的额度，算在 B 名下，不算 A 自己的，也不显示成“已删除”。

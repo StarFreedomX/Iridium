@@ -1344,7 +1344,7 @@ func (h *Hosted) summary(o store.Overlay, archived bool) api.Session {
 
 func (h *Hosted) summaryLocked(o store.Overlay, archived bool) api.Session {
 	s := api.Session{
-		ID: h.id, Agent: h.meta.Agent, Cwd: h.meta.Cwd, Name: o.Name, Title: h.said.title,
+		ID: h.id, Agent: h.meta.Agent, Cwd: h.meta.Cwd, Name: o.Name, Title: h.titleLocked(),
 		Status: h.status(), Hosted: true, Live: h.live,
 		Pinned: o.Pinned, Archived: archived, Workspace: o.Workspace, Color: api.Color(o.Color), Order: o.Order,
 		Launcher: h.meta.Launcher, Last: h.said.last, UpdatedAt: h.shownAt.UnixMilli(), CreatedAt: h.meta.Created,
@@ -1355,6 +1355,17 @@ func (h *Hosted) summaryLocked(o store.Overlay, archived bool) api.Session {
 	}
 	s.Own = ownOf(s, o)
 	return s
+}
+
+// titleLocked is h's title: as its record says, or, its agent a channel's member, its agent's
+// name (SetMemberTitle); h.mu held.
+func (h *Hosted) titleLocked() string {
+	if f := h.m.titled.Load(); f != nil {
+		if name, ok := (*f)(h.id); ok {
+			return cmp.Or(name, agents.ModelName(api.SessionState{Session: api.Session{Agent: h.meta.Agent}, Model: h.model}))
+		}
+	}
+	return h.said.title
 }
 
 func (h *Hosted) state(o store.Overlay, archived bool) api.SessionState {

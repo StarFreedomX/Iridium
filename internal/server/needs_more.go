@@ -55,7 +55,7 @@ func (s *Server) askNeeds() []api.Need {
 			at := cmp.Or(s.more.askSeen[c.ID], now)
 			seen[c.ID] = at
 			out = append(out, api.Need{
-				ID: c.ID, Kind: api.NeedAsk, Name: cmp.Or(a.Session.Name, a.Session.Title), Asker: string(a.Session.Agent),
+				ID: c.ID, Kind: api.NeedAsk, Name: s.askerName(a.Session), Asker: string(a.Session.Agent),
 				Session: a.Session.ID, CreatedAt: at, Card: c, Origin: a.From,
 			})
 		}
@@ -76,6 +76,9 @@ func (s *Server) needsFor(c caller, l []api.Need) []api.Need {
 	for _, n := range l {
 		switch n.Kind {
 		case api.NeedAsk:
+			if s.theirsThere(n) {
+				continue
+			}
 			if c.Host() {
 				out = append(out, n)
 				continue
@@ -98,6 +101,18 @@ func (s *Server) needsFor(c caller, l []api.Need) []api.Need {
 		}
 	}
 	return out
+}
+
+// theirsThere: ask n is of a session run for another Iridium, raised in a turn that one's person
+// woke (linkOrigin): it goes to them there (linkPeer.AskFor), needs no one here (kumo,
+// 2026-12-08: never the host's for another's turn).
+func (s *Server) theirsThere(n api.Need) bool {
+	whose := s.drivenFor(n.Session)
+	if whose == "" {
+		return false
+	}
+	o, ok := s.askOriginOf(n.Session, strings.TrimPrefix(n.ID, "ask:"+n.Session+":"))
+	return ok && o.App == whose
 }
 
 // streamFilter is an event stream's hub.Filter: "needs" as the caller sees it (needsFor), the

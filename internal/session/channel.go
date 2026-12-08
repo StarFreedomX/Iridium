@@ -86,6 +86,12 @@ func (m *Manager) channelState(r harness.Ref, s *api.SessionState) {
 // (api.SessionState.AgentName): the server's, which keeps it.
 func (m *Manager) SetNamed(f func(id string) string) { m.named.Store(&f) }
 
+// SetMemberTitle has f say what a hosted session whose agent is a channel's member is titled
+// (api.Session.Title): its agent's name ("": its model's), never its first input, the channel's
+// words that woke it (kumo, 2026-12-08: an approval titled "WindowsSov8 邀请你加入了这个频道…");
+// false, one of no channel, titled as its record says. f must not ask the Manager of the session.
+func (m *Manager) SetMemberTitle(f func(id string) (string, bool)) { m.titled.Store(&f) }
+
 // SetWorking has f say the channel a session's running turn is for (api.Session.WorkChannel):
 // the server's, from its calls (route.WorkChannel).
 func (m *Manager) SetWorking(f func(id string) string) { m.working.Store(&f) }

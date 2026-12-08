@@ -242,6 +242,14 @@ func New(cfg config.Config, m *session.Manager, h *hub.Hub, logf func(string, ..
 	// (kumo, 2026-12-06).
 	s.ch.PeopleNames = s.peopleNames
 	m.SetNamed(s.ch.Name)
+	// An agent's session in a channel (here, or another Iridium's it runs for) is titled by its
+	// agent's name, never by the channel's words it was first given.
+	m.SetMemberTitle(func(id string) (string, bool) {
+		if len(s.ch.Of(id)) == 0 && s.drivenFor(id) == "" {
+			return "", false
+		}
+		return s.ch.Name(id), true
+	})
 	// Whom each agent works for now: that channel's lamp alone is lit by it (sidebar).
 	m.SetWorking(func(id string) string {
 		c, _ := s.route.WorkChannel(id)

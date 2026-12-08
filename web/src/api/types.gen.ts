@@ -96,7 +96,8 @@ export interface Session {
   agent: Agent;
   cwd: string;
   /**
-   * Name: what it was renamed to, else empty. Title: the opening of its first message.
+   * Name: what it was renamed to, else empty. Title: the opening of its first message; of a
+   * session whose agent is a channel's member, its agent's name (never the channel's words).
    */
   name?: string;
   title?: string;
@@ -343,6 +344,11 @@ export interface Ask {
    * Card: the ask as the confirmation panel and plugins show it.
    */
   card?: Card;
+  /**
+   * For: of a session another Iridium runs for this one, whose turn raised it, as this one
+   * named its caller (session.Call's Who; docs/link.md "会话接口"); "" none of this one's.
+   */
+  for?: string;
 }
 /**
  * Task is a background task of the agent's. While one runs the session is not reaped.
