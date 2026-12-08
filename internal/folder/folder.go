@@ -27,12 +27,20 @@ type Folder interface {
 	IsAbs(p string) bool
 	// Join is name in dir there.
 	Join(dir, name string) string
+	// Dir is the folder whole path p is in there, "" at a root.
+	Dir(p string) string
+	// Page is whole path p as the page writes it: '/'-separated at a computer (Native's other way).
+	Page(p string) string
 	// Roots are the folders the place shares (a computer's, as its executor said); nil: all.
 	Roots() []string
 	// Browser is the folder as the web file browser reads it: names starting with a dot hidden
 	// and refused, every path within scope (the place's own paths; none: what the place allows),
 	// a listing's path as the page writes it, each call at most BrowseTimeout. It writes nothing.
 	Browser(scope ...string) Folder
+	// Within is the folder with what it reads (Stat, Open, List) held within scope there, links
+	// resolved where the place resolves them (the folder picker's roots); its writes are as
+	// they were.
+	Within(scope ...string) Folder
 
 	// Stat is what is at path, links followed (its Type: file, dir, other); one that leads
 	// nowhere is nothing.

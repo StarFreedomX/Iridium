@@ -36,9 +36,30 @@ func (c *computer) Native(p string) string       { return NativePath(c.hi, p) }
 func (c *computer) IsAbs(p string) bool          { return remote.IsAbs(c.hi.Sep, p) }
 func (c *computer) Join(dir, name string) string { return remote.Join(c.hi.Sep, dir, name) }
 func (c *computer) Roots() []string              { return c.hi.Roots }
+func (c *computer) Page(p string) string         { return PagePath(c.hi, p) }
+
+// Dir is p's parent there, "" at a root (/, a drive's).
+func (c *computer) Dir(p string) string {
+	sep := c.hi.Sep
+	t := strings.TrimSuffix(p, sep)
+	i := strings.LastIndex(t, sep)
+	switch {
+	case i < 0 || t == "" || sep == `\` && len(t) == 2 && t[1] == ':':
+		return ""
+	case i == 0:
+		return sep
+	case sep == `\` && i == 2 && t[1] == ':':
+		return t[:3]
+	}
+	return t[:i]
+}
 
 func (c *computer) Browser(scope ...string) Folder {
 	return &computer{m: c.m, hi: c.hi, browser: true, scope: scope}
+}
+
+func (c *computer) Within(scope ...string) Folder {
+	return &computer{m: c.m, hi: c.hi, browser: c.browser, scope: scope}
 }
 
 func (c *computer) WriteMax() int64 {
@@ -92,7 +113,7 @@ func (c *computer) Open(ctx context.Context, path string) (File, error) {
 func (c *computer) List(ctx context.Context, path string) (api.DirListing, error) {
 	if !c.browser {
 		var out wire.ListReply
-		if err := c.call(ctx, "fs.list", wire.PathParams{Path: path}, &out); err != nil {
+		if err := c.call(ctx, "fs.list", wire.PathParams{Path: path, Scope: c.scope}, &out); err != nil {
 			return api.DirListing{}, err
 		}
 		return listing(path, out.Entries), nil

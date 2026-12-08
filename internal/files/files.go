@@ -76,7 +76,6 @@ type Service struct {
 	dims      map[sumKey][2]int
 	uploads   map[string]*upload
 	loaded    bool
-	copies    map[string]*copyJob
 	links     map[string]link              // id → record, as read (links.go)
 	seenViz   map[string]seenVisualization // session NUL path → what its marker gave (visualization.go)
 	snapshots map[string]*snapshotJob      // link id → its snapshot being taken
@@ -102,7 +101,7 @@ func New(o Options) *Service {
 	if o.Guard == nil {
 		o.Guard = pathsafe.New(nil, pathsafe.Deny(o.State, ""), []string{UploadsFallback(o.State)})
 	}
-	s := &Service{o: o, refs: map[string]map[string]string{}, scanned: map[string]int64{}, scanMu: map[string]*sync.Mutex{}, sums: map[sumKey]string{}, dims: map[sumKey][2]int{}, uploads: map[string]*upload{}, copies: map[string]*copyJob{}, links: map[string]link{}, seenViz: map[string]seenVisualization{}, snapshots: map[string]*snapshotJob{}}
+	s := &Service{o: o, refs: map[string]map[string]string{}, scanned: map[string]int64{}, scanMu: map[string]*sync.Mutex{}, sums: map[sumKey]string{}, dims: map[sumKey][2]int{}, uploads: map[string]*upload{}, links: map[string]link{}, seenViz: map[string]seenVisualization{}, snapshots: map[string]*snapshotJob{}}
 	s.key = s.loadKey()
 	return s
 }

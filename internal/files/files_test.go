@@ -371,56 +371,71 @@ func TestUploadFallback(t *testing.T) {
 	}
 }
 
-func TestCopy(t *testing.T) {
+// A new file written so that a write cut off is taken up again: whole, its sha256 and mode;
+// never over a file; a part a write cut off left read on from where it ends (src read from there
+// alone), then gone; a source that ends early leaves nothing at the place; none where the guard
+// denies.
+func TestWriteResumable(t *testing.T) {
 	r := newRig(t)
+	ctx := t.Context()
 	data := bytes.Repeat([]byte("0123456789abcdef"), 1<<14)
-	src := r.file("src.bin", string(data))
-	dst := filepath.Join(r.work, "out")
-	os.Mkdir(dst, 0o700)
-	st, _ := os.Stat(src)
-	job, err := r.s.Copy(src, dst)
-	if err != nil {
-		t.Fatal(err)
-	}
-	<-job.Done()
-	res, err := job.Result()
 	sum := sha256.Sum256(data)
-	if err != nil || res.Path != filepath.Join(dst, "src.bin") || res.Sha256 != hex.EncodeToString(sum[:]) || res.Size != st.Size() {
-		t.Fatalf("copy: %+v %v", res, err)
+	size := int64(len(data))
+	dst := filepath.Join(r.work, "out.bin")
+	var told int64
+	got, err := r.s.WriteResumable(ctx, dst, "k1", bytes.NewReader(data), size, 0o640, 1<<16, func(n int64) { told = n })
+	if err != nil || got != hex.EncodeToString(sum[:]) || told != size {
+		t.Fatalf("written: %q %v (told %d)", got, err, told)
 	}
-	if _, err := r.s.Copy(src, dst); !errors.Is(err, ErrExists) {
-		t.Errorf("copy over: %v", err)
+	if st, err := os.Stat(dst); err != nil || st.Size() != size || st.Mode().Perm() != 0o640 {
+		t.Fatalf("there: %v %v", st, err)
 	}
-	// Resume: plant a part file as a cut-off run would leave it.
-	to := filepath.Join(dst, "again.bin")
-	k := sha256.Sum256([]byte(src + "\x00" + to + "\x00" + itoa(st.Size()) + "\x00" + itoa(st.ModTime().UnixNano())))
-	part := filepath.Join(dst, ".again.bin."+hex.EncodeToString(k[:8])+".part")
+	if _, err := r.s.WriteResumable(ctx, dst, "k1", bytes.NewReader(data), size, 0o600, 1<<16, func(int64) {}); !errors.Is(err, ErrExists) {
+		t.Errorf("over a file: %v", err)
+	}
+	// Taken up again: a part as a cut-off write leaves it.
+	to := filepath.Join(r.work, "again.bin")
+	part := filepath.Join(r.work, ".again.bin.k2.part")
 	os.WriteFile(part, data[:100000], 0o600)
-	job, err = r.s.Copy(src, to)
-	if err != nil {
-		t.Fatal(err)
-	}
-	<-job.Done()
-	if res, err := job.Result(); err != nil || res.Sha256 != hex.EncodeToString(sum[:]) {
-		t.Errorf("resumed: %+v %v", res, err)
+	at := &readsAt{r: bytes.NewReader(data), from: size}
+	got, err = r.s.WriteResumable(ctx, to, "k2", at, size, 0o600, 1<<16, func(int64) {})
+	if err != nil || got != hex.EncodeToString(sum[:]) || at.from != 100000 {
+		t.Fatalf("taken up: %q %v (read from %d)", got, err, at.from)
 	}
 	if b, _ := os.ReadFile(to); !bytes.Equal(b, data) {
-		t.Error("resumed copy differs")
+		t.Error("taken up: differs")
 	}
 	if _, err := os.Stat(part); !os.IsNotExist(err) {
 		t.Error("part file left")
 	}
+	// A source shorter than said: nothing at the place.
+	short := filepath.Join(r.work, "short.bin")
+	if _, err := r.s.WriteResumable(ctx, short, "k3", bytes.NewReader(data[:10]), size, 0o600, 1<<16, func(int64) {}); err == nil {
+		t.Error("a short source written")
+	}
+	if _, err := os.Stat(short); err == nil {
+		t.Error("a short source's file there")
+	}
 	os.MkdirAll(filepath.Join(r.root, "secret"), 0o700)
-	if _, err := r.s.Copy(src, filepath.Join(r.root, "secret", "x")); !errors.Is(err, pathsafe.ErrDenied) {
+	if _, err := r.s.WriteResumable(ctx, filepath.Join(r.root, "secret", "x"), "k4", bytes.NewReader(data), size, 0o600, 1<<16, func(int64) {}); !errors.Is(err, pathsafe.ErrDenied) {
 		t.Errorf("into a denied directory: %v", err)
 	}
 	l, err := r.s.List(r.work)
-	if err != nil || len(l.Entries) != 2 || l.Entries[0].Name != "out" || l.Entries[0].Type != "dir" || l.Entries[1].Type != "file" {
+	if err != nil || len(l.Entries) < 2 || l.Entries[0].Type != "file" {
 		t.Errorf("list: %+v %v", l, err)
 	}
 }
 
-func itoa(n int64) string { return strconv.FormatInt(n, 10) }
+// readsAt is r, from the least offset it was read at.
+type readsAt struct {
+	r    io.ReaderAt
+	from int64
+}
+
+func (a *readsAt) ReadAt(p []byte, off int64) (int, error) {
+	a.from = min(a.from, off)
+	return a.r.ReadAt(p, off)
+}
 
 func writePNG(t *testing.T, path string, w, h int) {
 	img := image.NewRGBA(image.Rect(0, 0, w, h))

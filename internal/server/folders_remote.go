@@ -3,157 +3,17 @@ package server
 import (
 	"context"
 	"errors"
-	"fmt"
 	"net/http"
 	"os"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/kumoSleeping/iridium/internal/agents"
 	"github.com/kumoSleeping/iridium/internal/api"
-	"github.com/kumoSleeping/iridium/internal/folder"
 	"github.com/kumoSleeping/iridium/internal/harness"
-	"github.com/kumoSleeping/iridium/internal/pathsafe"
-	"github.com/kumoSleeping/iridium/internal/remote"
 	"github.com/kumoSleeping/iridium/internal/remote/wire"
 )
-
-// Folders at a computer's executor (docs/exec.md), for the folder picker: the page sees its paths
-// '/'-separated (C:/Users/kumo), the executor gets its own separator. "" and "~" are its home.
-
-// machineAt is computer mid (its app's ID), connected, for the request's caller to use
-// (usesComputer); it has answered when nil.
-func (s *Server) machineAt(w http.ResponseWriter, r *http.Request, mid string) (*remote.Machine, *wire.Hello) {
-	if err := s.usesComputer(callerOf(r), mid); err != nil {
-		s.error(w, err)
-		return nil, nil
-	}
-	if s.Remote == nil {
-		refuse(w, http.StatusUnprocessableEntity, "not_here", "no executors here")
-		return nil, nil
-	}
-	mc := s.Remote.Find(mid)
-	if mc == nil {
-		s.error(w, fmt.Errorf("%w: %s", errNoComputer, mid))
-		return nil, nil
-	}
-	hi, ok := mc.Hello()
-	if !ok {
-		s.error(w, fmt.Errorf("%w: %s", errOffline, s.offlineText(mid)))
-		return nil, nil
-	}
-	return mc, hi
-}
-
-// parentPath is p's parent there, "" at a root.
-func parentPath(hi *wire.Hello, p string) string {
-	t := strings.TrimSuffix(p, hi.Sep)
-	i := strings.LastIndex(t, hi.Sep)
-	switch {
-	case i < 0 || t == "" || hi.Sep == `\` && len(t) == 2 && t[1] == ':':
-		return ""
-	case i == 0:
-		return hi.Sep
-	case hi.Sep == `\` && i == 2 && t[1] == ':':
-		return t[:3]
-	}
-	return t[:i]
-}
-
-// pageMachinePath is executor mid, connected, and page path as that machine writes it (~ for its
-// home, absolute); it has answered when nil.
-func (s *Server) pageMachinePath(w http.ResponseWriter, r *http.Request, mid, path string) (*remote.Machine, *wire.Hello, string) {
-	mc, hi := s.machineAt(w, r, mid)
-	if mc == nil {
-		return nil, nil, ""
-	}
-	dir := folder.NativePath(hi, path)
-	if !remote.IsAbs(hi.Sep, dir) {
-		fail(w, http.StatusBadRequest, "not an absolute path")
-		return nil, nil, ""
-	}
-	return mc, hi, dir
-}
-
-func (s *Server) remoteFolders(w http.ResponseWriter, r *http.Request, mid, path string) {
-	mc, hi, dir := s.pageMachinePath(w, r, mid, path)
-	if mc == nil {
-		return
-	}
-	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
-	defer cancel()
-	ents, err := mc.List(ctx, dir)
-	if err != nil {
-		s.remoteError(w, err)
-		return
-	}
-	c := callerOf(r)
-	out := api.Folders{Path: s.placeOut(c, mid, folder.PagePath(hi, dir)), Folders: []string{}}
-	for _, e := range ents {
-		if e.Type == "dir" && !strings.HasPrefix(e.Name, ".") {
-			out.Folders = append(out.Folders, e.Name)
-		}
-	}
-	slices.SortFunc(out.Folders, func(a, b string) int {
-		if c := strings.Compare(strings.ToLower(a), strings.ToLower(b)); c != 0 {
-			return c
-		}
-		return strings.Compare(a, b)
-	})
-	if p := parentPath(hi, dir); p != "" {
-		out.Parent = s.placeOut(c, mid, folder.PagePath(hi, p))
-	}
-	reply(w, http.StatusOK, out)
-}
-
-func (s *Server) remoteMkdir(w http.ResponseWriter, r *http.Request, mid string, req api.NewFolder) {
-	mc, hi := s.machineAt(w, r, mid)
-	if mc == nil {
-		return
-	}
-	// As here (makeFolder): no hidden one; what fails said by the same codes, 无权限, 已存在.
-	name := strings.TrimSpace(req.Name)
-	if name == "" || name == "." || name == ".." || strings.ContainsAny(name, `/\:*?"<>|`+"\x00") || pathsafe.BrowserHidden(name) {
-		fail(w, http.StatusBadRequest, "not a folder name")
-		return
-	}
-	dir := folder.NativePath(hi, req.Path)
-	if !remote.IsAbs(hi.Sep, dir) {
-		fail(w, http.StatusBadRequest, "not an absolute path")
-		return
-	}
-	p := remote.Join(hi.Sep, dir, name)
-	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
-	defer cancel()
-	if _, err := mc.Stat(ctx, p); err == nil {
-		refuse(w, http.StatusConflict, "exists", p+": already there")
-		return
-	}
-	if err := mc.Mkdir(ctx, p); err != nil {
-		switch {
-		case wire.IsCode(err, wire.CodeExists):
-			refuse(w, http.StatusConflict, "exists", err.Error())
-		case wire.IsCode(err, wire.CodeNoPermission), refusedThere(err):
-			refuse(w, http.StatusForbidden, "no_permission", err.Error())
-		default:
-			s.remoteError(w, err)
-		}
-		return
-	}
-	reply(w, http.StatusOK, api.FolderReply{Path: s.placeOut(callerOf(r), mid, folder.PagePath(hi, p))})
-}
-
-// refusedThere: err is a computer's system refusing a folder by its permissions, as an executor
-// from before CodeNoPermission says it (CodeFailed, the error's words: Unix's, Windows').
-func refusedThere(err error) bool {
-	if !wire.IsCode(err, wire.CodeFailed) {
-		return false
-	}
-	msg := strings.ToLower(err.Error())
-	return strings.Contains(msg, "permission denied") || strings.Contains(msg, "access is denied") || strings.Contains(msg, "operation not permitted")
-}
 
 // putAgentConfig is PUT /v1/internal/computers/local/{agent}/config: updates an agent's
 // configuration on Iridium's own computer (the "sync new sessions" toggle, the manual app path

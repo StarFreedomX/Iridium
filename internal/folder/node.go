@@ -62,11 +62,29 @@ func (n *node) Join(dir, name string) string {
 	return strings.TrimRight(dir, `/\`) + "/" + name
 }
 
-func (n *node) Roots() []string { return n.roots }
+func (n *node) Roots() []string      { return n.roots }
+func (n *node) Page(p string) string { return p }
+
+// Dir is p's parent as the other writes it, "" at a root (/, a drive's, ~).
+func (n *node) Dir(p string) string {
+	t := strings.TrimRight(p, `/\`)
+	i := strings.LastIndexAny(t, `/\`)
+	switch {
+	case i < 0 || t == "" || len(t) == 2 && drive(t):
+		return ""
+	case i == 0:
+		return p[:1]
+	case i == 2 && drive(t):
+		return t[:3]
+	}
+	return t[:i]
+}
 
 func (n *node) Browser(scope ...string) Folder {
 	return &node{app: n.app, f: n.f, roots: n.roots, scope: scope}
 }
+
+func (n *node) Within(scope ...string) Folder { return n.Browser(scope...) }
 
 func (n *node) WriteMax() int64 { return 0 }
 

@@ -213,16 +213,31 @@ func TestComputerOld(t *testing.T) {
 	}
 }
 
-// A computer's paths as the page writes them and as it does.
+// A computer's paths as the page writes them and as it does, and the folder each is in.
 func TestComputerPaths(t *testing.T) {
 	t.Parallel()
 	win := &wire.Hello{Sep: `\`, Home: `C:\Users\kumo`}
-	for page, native := range map[string]string{"": `C:\Users\kumo`, "~/a/b": `C:\Users\kumo\a\b`, "C:": `C:\`, "D:/x": `D:\x`} {
-		if got := folder.NativePath(win, page); got != native {
-			t.Errorf("%q: %q, want %q", page, got, native)
+	unix := &wire.Hello{Sep: "/", Home: "/Users/kumo"}
+	for _, c := range []struct {
+		hi               *wire.Hello
+		page, native, up string
+	}{
+		{win, "", `C:\Users\kumo`, `C:\Users`},
+		{win, "~", `C:\Users\kumo`, `C:\Users`},
+		{win, "~/a/b", `C:\Users\kumo\a\b`, `C:\Users\kumo\a`},
+		{win, "C:/Users", `C:\Users`, `C:\`},
+		{win, "C:", `C:\`, ""},
+		{win, "D:/x", `D:\x`, `D:\`},
+		{unix, "", "/Users/kumo", "/Users"},
+		{unix, "/Users", "/Users", "/"},
+		{unix, "/", "/", ""},
+	} {
+		f := folder.Computer(nil, c.hi)
+		if n := f.Native(c.page); n != c.native || f.Dir(n) != c.up {
+			t.Errorf("%q: %q (up %q), want %q (up %q)", c.page, n, f.Dir(n), c.native, c.up)
 		}
 	}
-	if got := folder.PagePath(win, `C:\Users\kumo`); got != "C:/Users/kumo" {
+	if got := folder.Computer(nil, win).Page(`C:\Users\kumo`); got != "C:/Users/kumo" {
 		t.Errorf("page: %q", got)
 	}
 }

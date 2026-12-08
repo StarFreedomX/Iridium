@@ -27,6 +27,7 @@ import (
 	"github.com/kumoSleeping/iridium/internal/deliver"
 	"github.com/kumoSleeping/iridium/internal/discover"
 	"github.com/kumoSleeping/iridium/internal/files"
+	"github.com/kumoSleeping/iridium/internal/folder"
 	"github.com/kumoSleeping/iridium/internal/gate"
 	"github.com/kumoSleeping/iridium/internal/hub"
 	"github.com/kumoSleeping/iridium/internal/joinscript"
@@ -54,8 +55,8 @@ type Server struct {
 	// choosing: the kinds whose choices are being asked for behind a reply (agentChoices), by
 	// choicesKey.
 	choosing sync.Map
-	// copyPiece, when set (tests), is told each piece a copy across machines read (copyPieces).
-	copyPiece func(done int64)
+	// copies: the copies of files running (copyOne), each once.
+	copies folder.Copies
 	// probeWait: how long agentChoices waits for a kind's models asked of the agent itself
 	// (session.ProbeModels) where no session of it said them; 0: probeWait.
 	probeWait time.Duration
@@ -122,9 +123,10 @@ type Server struct {
 	// Home is the home folder here, where the scratch folder is (places.go scratchAt); "": the
 	// user's.
 	Home string
-	// Discover and Folders, if set, serve the workspaces and the folder picker (routes_discover.go).
+	// Discover, if set, serves the workspaces (routes_discover.go).
 	Discover *discover.Index
-	Folders  discover.Folders
+	// FolderRoots are where the folder picker goes here (config folderRoots); none: the home.
+	FolderRoots []string
 	// App is the web app on the TCP address, past the API; nil is the embedded build (webui).
 	App http.Handler
 	// Remote, if set, takes executors' connections at /v1/internal/exec (docs/exec.md).

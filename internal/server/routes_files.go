@@ -414,17 +414,16 @@ func (s *Server) listDir(w http.ResponseWriter, r *http.Request) {
 	reply(w, http.StatusOK, l)
 }
 
-// copyFile streams the copy's progress, a CopyProgress a line, four a second; the last line has
-// the path and sha256, or the error. The copy goes on if the asker goes away.
+// copyFile is POST /v1/internal/files/copy: a file, a folder (copyTree) or several (Sources),
+// from a place to a place (here, a computer, either way). Each side a place as written
+// (places.go): 名字:路径 at that computer, no prefix at the caller's own place (its session's
+// computer, a computer's ir its own, else here); fromMachine, toMachine (before 0.3) its
+// computer apart. A file is one copy (copyOne); its lines as copyOne's.
 func (s *Server) copyFile(w http.ResponseWriter, r *http.Request) {
 	var req api.Copy
 	if !readJSON(w, r, &req) {
 		return
 	}
-	// Each side a place as written (places.go): 名字:路径 at that computer, no prefix at the
-	// caller's own place (its session's computer, a computer's ir its own, else here);
-	// fromMachine, toMachine (before 0.3) its computer apart.
-	c := callerOf(r)
 	if len(req.Sources) > 0 {
 		if req.From != "" || req.FromMachine != "" {
 			fail(w, http.StatusBadRequest, "from or sources, not both")
@@ -433,50 +432,26 @@ func (s *Server) copyFile(w http.ResponseWriter, r *http.Request) {
 		s.copySeveral(w, r, req)
 		return
 	}
-	for _, side := range []struct{ machine, path *string }{{&req.FromMachine, &req.From}, {&req.ToMachine, &req.To}} {
-		computer, p, err := s.placeQuery(c, *side.path, *side.machine)
-		if err == nil && computer == "" {
-			p, err = s.hostPath(c, p)
-		}
-		if err != nil {
-			s.error(w, err)
-			return
-		}
-		*side.machine, *side.path = computer, p
-	}
-	if req.FromMachine != "" || req.ToMachine != "" || s.isFolder(r.Context(), req.From) {
-		s.copyAcross(w, r, req)
+	var from, to copyEnd
+	if from.fold, from.path = s.folderPlace(w, r, req.From, req.FromMachine); from.fold == nil {
 		return
 	}
-	job, err := s.files.Copy(req.From, req.To)
+	if to.fold, to.path = s.folderPlace(w, r, req.To, req.ToMachine); to.fold == nil {
+		return
+	}
+	src, err := from.fold.Stat(r.Context(), from.path)
+	if err == nil && src.Type == "dir" {
+		s.copyTree(w, r, []copyEnd{from}, to, false)
+		return
+	}
+	if err == nil && src.Type != "file" {
+		err = fmt.Errorf("%w: %s", files.ErrNotFile, from.path)
+	}
 	if err != nil {
-		s.fileError(w, err)
+		s.folderError(w, err)
 		return
 	}
-	rc := http.NewResponseController(w)
-	_ = rc.SetWriteDeadline(time.Time{})
-	w.Header().Set("Content-Type", "application/x-ndjson")
-	w.Header().Set("Cache-Control", "no-store")
-	w.WriteHeader(http.StatusOK)
-	enc := json.NewEncoder(w)
-	t := time.NewTicker(250 * time.Millisecond)
-	defer t.Stop()
-	for {
-		select {
-		case <-job.Done():
-			res, err := job.Result()
-			if err != nil {
-				res = api.CopyProgress{Error: err.Error()}
-			}
-			_ = enc.Encode(res)
-			return
-		case <-r.Context().Done():
-			return
-		case <-t.C:
-			_ = enc.Encode(job.Progress())
-			_ = rc.Flush()
-		}
-	}
+	s.copyOne(w, r, from, src, to)
 }
 
 func (s *Server) fileError(w http.ResponseWriter, err error) {
