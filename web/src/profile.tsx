@@ -63,7 +63,7 @@ export function Profile({ onPicture }: { onPicture: (url: string) => void }) {
       {/* A band over it, the face blurred and spread across, as a member's card has (kumo,
           2026-11-27); the face on its lower edge, ringed in the panel's ground. */}
       <div className="relative -mx-3 -mt-2.5 h-16 shrink-0 overflow-hidden border-b border-edge">
-        <FaceGlow>{glow}</FaceGlow>
+        <FaceGlow seed={me.id}>{glow}</FaceGlow>
       </div>
       <input
         ref={file}

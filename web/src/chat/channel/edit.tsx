@@ -133,7 +133,7 @@ export function EditBody({ editing, back, done }: { editing: Editing; back?: () 
               face is the key that changes it. */}
           <div className="relative mb-9 h-20 rounded-lg shadow-[0_0_0_1px_var(--edge)]">
             <span className="absolute inset-0 overflow-hidden rounded-lg">
-              <FaceGlow>
+              <FaceGlow seed={face}>
                 <Face id={face} agent={kind} size={56} logo={30} channel={!agent} />
               </FaceGlow>
             </span>

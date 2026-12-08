@@ -279,11 +279,11 @@ function Meta({ channel, x, lang, done }: { channel: string; x: Script; lang: st
   const row = by.session ? list?.find((s) => s.id === by.session) : undefined;
   const kind = (row?.agent ?? members?.members.find((m) => m.session === by.session)?.agent ?? "") as Agent;
   const face = by.session ? (
-    <span className="grid size-3.5 shrink-0 place-items-center rounded-full g-disc">
-      <Face id={by.session} agent={kind} size={14} logo={9} />
+    <span className="grid size-5 shrink-0 place-items-center rounded-full g-disc">
+      <Face id={by.session} agent={kind} size={20} logo={13} />
     </span>
   ) : (
-    <MemberFace member={by.member ?? ""} name={by.name} size={14} />
+    <MemberFace member={by.member ?? ""} name={by.name} size={20} />
   );
   const who = by.session ? (
     <button type="button" onClick={() => (done(), openChat(by.session!))} className="min-w-0 truncate hover:text-ink">
