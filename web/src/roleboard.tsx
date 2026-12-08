@@ -27,7 +27,7 @@ import { MainKey } from "./card";
 import { PresetList, useDraft, type Draft } from "./chat/channel/pick";
 import { validNick } from "./chat/channel/lib";
 import { choicesQ, draftDefault, draftEffort, HERE, knownModel, pickedEffort } from "./chat/choices";
-import { CardRunsLine, EffortFoot, ModelList, pickedKey, presetName } from "./chat/meters";
+import { CardRunsLine, EffortBars, EffortFoot, ModelList, pickedKey, presetName } from "./chat/meters";
 import { Choose } from "./choose";
 import { agentsQ } from "./data";
 import { asDataURL, FacePick } from "./facepick";
@@ -191,7 +191,7 @@ function useRuns({ agent, model = "", effort = "", preset = "", attach = "" }: {
   const level = draftEffort(asked, model, effort || pickedEffort(asked, model));
   const mode = preset ? presetName(preset, asked?.presets?.presets.find((p) => p.id === preset)) : "";
   const key = pickedKey(asked?.attached, lang, attach, preset || asked?.presets?.default || "");
-  return { model: name, mode, effort: level ? effortName(level, entry) : "", key };
+  return { model: name, mode, effort: level ? effortName(level, entry) : "", level, levels: entry?.efforts ?? asked?.efforts, key };
 }
 
 /** A persona's first line, as a card shows it (a heading's # gone). */
@@ -221,7 +221,7 @@ function RoleCard({ name, faint, agent, avatar, tint, runs, intro, big, little, 
         <span className="truncate">{agentName(agent)}</span>
       </small>
       <CardRunsLine text={runs.model} more={runs.mode} className={cn("text-ink-3", small, big ? "min-h-5" : "min-h-4")} />
-      <CardRunsLine text={runs.effort} mark={runs.key} className={cn("text-ink-3", small, big ? "min-h-5" : "min-h-4")} />
+      <CardRunsLine text={runs.effort} lead={<EffortBars level={runs.level} levels={runs.levels} />} mark={runs.key} className={cn("text-ink-3", small, big ? "min-h-5" : "min-h-4")} />
       <small className={cn("relative mt-1 block truncate text-ink-4", big ? "min-h-5 text-[12.5px] leading-5" : little ? "min-h-4 text-[10.5px] leading-4" : "min-h-4 text-[11px] leading-4")}>{intro}</small>
     </>
   );

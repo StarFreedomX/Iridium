@@ -1025,9 +1025,10 @@ export function pickedKey(attached: Attached[] | undefined, lang: string, pick: 
 
 /** A role's card's line of what it starts at (roleboard.tsx, hand.tsx): what it says, then a word
  *  fainter (dsh's mode) or a key's mark (pickedKey), at the line's end. */
-export function CardRunsLine({ text, more, mark, className }: { text: string; more?: string; mark?: { name: string; icon?: string }; className?: string }) {
+export function CardRunsLine({ text, more, mark, lead, className }: { text: string; more?: string; mark?: { name: string; icon?: string }; lead?: ReactNode; className?: string }) {
   return (
     <small className={cn("relative flex min-w-0 items-center gap-1.5", className)}>
+      {text && lead}
       {text && <span className="min-w-0 truncate">{text}</span>}
       {more && <span className="min-w-0 truncate text-ink-4">{more}</span>}
       {mark && (
@@ -1037,6 +1038,20 @@ export function CardRunsLine({ text, more, mark, className }: { text: string; mo
         </span>
       )}
     </small>
+  );
+}
+
+/** The effort's chip before its level on a card (kumo, 2026-12-08): a bar a level of the
+ *  model's, rising, the ones up to the level lit; the level's name beside it says which. */
+export function EffortBars({ level, levels }: { level: string; levels?: string[] }) {
+  const all = levels?.length ? levels : [level];
+  const at = Math.max(0, all.indexOf(level));
+  return (
+    <span aria-hidden className="flex h-[10px] shrink-0 items-end gap-[1.5px]">
+      {all.map((l, i) => (
+        <span key={l} className={cn("w-[2.5px] rounded-full", i <= at ? "bg-current" : "bg-current opacity-25")} style={{ height: `${Math.round(35 + (65 * (i + 1)) / all.length)}%` }} />
+      ))}
+    </span>
   );
 }
 

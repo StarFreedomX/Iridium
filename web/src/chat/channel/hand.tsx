@@ -32,7 +32,7 @@ import { errText, toast } from "../../toast";
 import { useList } from "../../store";
 import { agentName, AGENTS, cn, fine, Logo, PHONE, useMedia } from "../../ui";
 import { choicesQ, draftDefault, draftEffort, HERE, knownModel, pickedEffort } from "../choices";
-import { CardRunsLine, pickedKey, presetName } from "../meters";
+import { CardRunsLine, EffortBars, pickedKey, presetName } from "../meters";
 import { addingAt, pressAdd } from "./adding";
 import { wakeOn } from "./invite";
 import { joining } from "./joining";
@@ -356,7 +356,7 @@ function CardKey({ c, hue, on, style, phone, near, press }: { c: Card; hue: numb
         <span className="truncate">{agentName(c.agent)}</span>
       </small>
       <CardRunsLine text={model && knownModel(model) ? model : ""} more={mode} className="min-h-4 text-[11.5px] leading-4 text-ink-3" />
-      <CardRunsLine text={effort ? effortName(effort, entry) : ""} mark={key} className="min-h-4 text-[11.5px] leading-4 text-ink-3" />
+      <CardRunsLine text={effort ? effortName(effort, entry) : ""} lead={<EffortBars level={effort} levels={entry?.efforts ?? models?.efforts} />} mark={key} className="min-h-4 text-[11.5px] leading-4 text-ink-3" />
       <small className="relative mt-1 block min-h-4 truncate text-[11px] leading-4 text-ink-4">{intro}</small>
     </button>
   );
