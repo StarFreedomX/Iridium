@@ -15,13 +15,10 @@ package dsh
 import (
 	"cmp"
 	"context"
-	"crypto/rand"
 	"encoding/base64"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log"
 	"os"
 	"path/filepath"
 	"slices"
@@ -150,28 +147,23 @@ type job struct {
 // Driver is one session's dsh driver. See agent.Driver.
 type Driver struct {
 	agent.Base
-
-	emitFn func(agent.Event)
-	prefix string
-	logf   func(string, ...any)
+	agent.Emitter
 
 	modeMu sync.Mutex // one mode change at a time
 
-	mu       sync.Mutex
-	draining bool // drainLocked: a goroutine is delivering the queue
-	w        agent.Writer
-	proc     int
-	seq      int
-	pending  map[string]*call
-	spawned  bool // the process attaching next was just spawned: hand it the handshake
-	next     launch
-	session  string
-	mode     string // the mode the session should be in
-	ready    chan struct{}
-	failed   error         // the handshake failed
-	turnErr  string        // why the run's last dsh turn failed (turn/end error, blocked); "" it did not
-	gone     chan struct{} // closed when the attached process ends
-	ending   bool          // shut down for an interrupt
+	mu      sync.Mutex
+	w       agent.Writer
+	proc    int
+	pending map[string]*call
+	spawned bool // the process attaching next was just spawned: hand it the handshake
+	next    launch
+	session string
+	mode    string // the mode the session should be in
+	ready   chan struct{}
+	failed  error         // the handshake failed
+	turnErr string        // why the run's last dsh turn failed (turn/end error, blocked); "" it did not
+	gone    chan struct{} // closed when the attached process ends
+	ending  bool          // shut down for an interrupt
 
 	model, effort, version string        // the process's (model: "<provider>/<model>")
 	catalog                agent.Catalog // the models dsh offered at the last spawn
@@ -200,25 +192,13 @@ type Driver struct {
 	after       agent.Tokens // subagents' tokens while no turn runs here
 	context     int
 	window      int
-	compact     bool // a compaction began while idle: it is the turn
-	queue       []agent.Event
-	unknown     map[string]int
+	compact     bool     // a compaction began while idle: it is the turn
 	env         []string // the agent's, as spawned: where Balance finds the key
 }
 
 func New(o Options) *Driver {
-	if o.IDPrefix == "" {
-		b := make([]byte, 3)
-		_, _ = rand.Read(b)
-		o.IDPrefix = "ir-" + hex.EncodeToString(b) + "-"
-	}
-	if o.Logf == nil {
-		o.Logf = log.Printf
-	}
-	if o.Emit == nil {
-		o.Emit = func(agent.Event) {}
-	}
-	d := &Driver{emitFn: o.Emit, prefix: o.IDPrefix, logf: o.Logf, unknown: map[string]int{}, mode: DefaultMode, ready: closed(), gone: make(chan struct{})}
+	d := &Driver{mode: DefaultMode, ready: closed(), gone: make(chan struct{})}
+	d.Init(&d.mu, "dsh", o.Emit, o.IDPrefix, o.Logf)
 	d.reset()
 	return d
 }
@@ -333,7 +313,7 @@ func (d *Driver) Spawn(o agent.SpawnOptions) (hold.Spec, error) {
 		if c, err := o.Catalog(); err == nil {
 			cat = c
 		} else {
-			d.logf("dsh: its models: %v", err)
+			d.Logf("dsh: its models: %v", err)
 		}
 	}
 	model := o.Model
@@ -409,7 +389,7 @@ func (d *Driver) spawnInproc(o agent.SpawnOptions, env []string, mode string) (h
 		if c, err := o.Catalog(); err == nil {
 			cat = c
 		} else {
-			d.logf("dsh: its models: %v", err)
+			d.Logf("dsh: its models: %v", err)
 		}
 	}
 	model := o.Model
@@ -484,7 +464,7 @@ func (d *Driver) handshake(proc int, l launch, ready chan struct{}) {
 		d.mu.Unlock()
 		close(ready)
 		if same {
-			d.emit(agent.GiveUp{Why: why})
+			d.Emit(agent.GiveUp{Why: why})
 		}
 	}
 	params := map[string]any{"cwd": l.cwd, "provider": l.provider, "model": l.modelID, "approvalRequests": true, "capabilities": map[string]any{"userQuestions": true}}
@@ -539,26 +519,26 @@ func (d *Driver) handshake(proc int, l launch, ready chan struct{}) {
 	if !resumed {
 		d.plan, d.planKnown = false, true // a new session is not in plan mode
 	}
-	d.emitLocked(agent.Started{Session: l.session, Model: d.model, Effort: cmp.Or(d.effort, DefaultEffort)})
+	d.EmitLocked(agent.Started{Session: l.session, Model: d.model, Effort: cmp.Or(d.effort, DefaultEffort)})
 	mode := d.mode
-	d.drainLocked()
+	d.DrainLocked()
 	// A new session in plan mode plans over Iridium's default preset, which it leaves plan mode to.
 	if mode == "plan" && !resumed {
 		if err := d.applyMode(ctx, DefaultMode); err != nil {
-			d.emit(agent.ProtocolError{Reason: "mode", Detail: err.Error()})
+			d.Emit(agent.ProtocolError{Reason: "mode", Detail: err.Error()})
 		}
 	}
 	if err := d.applyMode(ctx, mode); err != nil {
-		d.emit(agent.ProtocolError{Reason: "mode", Detail: err.Error()})
+		d.Emit(agent.ProtocolError{Reason: "mode", Detail: err.Error()})
 	}
 	d.mu.Lock()
 	// Queued before ready, as agy's: what a message sent once it is ready brings (its TurnStart)
 	// comes after it, never before (TestTurn: [Started TurnStart … Hello]).
 	if d.proc == proc {
-		d.emitLocked(agent.Hello{Version: cmp.Or(l.version, info.ServerInfo.Version), Mode: d.mode, Models: slices.Clone(l.catalog.Models), Commands: slices.Clone(Commands)})
+		d.EmitLocked(agent.Hello{Version: cmp.Or(l.version, info.ServerInfo.Version), Mode: d.mode, Models: slices.Clone(l.catalog.Models), Commands: slices.Clone(Commands)})
 	}
 	close(ready)
-	d.drainLocked()
+	d.DrainLocked()
 }
 
 // waitReady waits for the handshake.
@@ -588,7 +568,7 @@ func (d *Driver) Detach() {
 	d.w = nil
 	close(d.gone)
 	d.gone = make(chan struct{})
-	d.drainLocked()
+	d.DrainLocked()
 }
 
 func (d *Driver) resetLocked() {
@@ -667,7 +647,7 @@ func (d *Driver) Send(ctx context.Context, m agent.Message) error {
 	if command {
 		method = "session/query"
 	}
-	id := d.nextID()
+	id := d.NextID()
 	c := &call{ch: make(chan result, 1), query: command}
 	if !command {
 		c.prompt = m.ID
@@ -704,7 +684,7 @@ func (d *Driver) Send(ctx context.Context, m agent.Message) error {
 		return err
 	}
 	if command {
-		d.emit(agent.Taken{InputID: m.ID})
+		d.Emit(agent.Taken{InputID: m.ID})
 	}
 	return nil
 }
@@ -808,8 +788,8 @@ func (d *Driver) Answer(ctx context.Context, a api.Answer) error {
 	if len(d.asks) == 0 && d.state == agent.Waiting {
 		d.move(agent.Running, "")
 	}
-	d.emitLocked(agent.AskCancel{RequestID: a.RequestID})
-	d.drainLocked()
+	d.EmitLocked(agent.AskCancel{RequestID: a.RequestID})
+	d.DrainLocked()
 	return nil
 }
 
@@ -993,11 +973,6 @@ func (d *Driver) RunsItself(text string) bool {
 
 // ---- requests ----
 
-func (d *Driver) nextID() string {
-	d.seq++
-	return fmt.Sprintf("%s%d", d.prefix, d.seq)
-}
-
 func request(id, method string, params any) map[string]any {
 	m := map[string]any{"jsonrpc": "2.0", "id": id, "method": method}
 	if params != nil {
@@ -1017,7 +992,7 @@ func (d *Driver) call(ctx context.Context, method string, params any, c *call) (
 		d.mu.Unlock()
 		return nil, ErrNotAttached
 	}
-	id := d.nextID()
+	id := d.NextID()
 	c.ch = make(chan result, 1)
 	d.pending[id] = c
 	d.mu.Unlock()
@@ -1098,7 +1073,7 @@ func (d *Driver) Feed(line []byte, replay bool) {
 	d.mu.Lock()
 	answer := d.feed(line, replay)
 	w := d.w
-	d.drainLocked()
+	d.DrainLocked()
 	if answer != nil && w != nil && !replay {
 		go func() { _ = w(answer) }()
 	}
@@ -1106,13 +1081,13 @@ func (d *Driver) Feed(line []byte, replay bool) {
 
 func (d *Driver) feed(line []byte, replay bool) []byte {
 	if len(line) > MaxLine {
-		d.emitLocked(agent.ProtocolError{Reason: "line_too_long", Detail: fmt.Sprintf("%d bytes, skipped", len(line))})
+		d.EmitLocked(agent.ProtocolError{Reason: "line_too_long", Detail: fmt.Sprintf("%d bytes, skipped", len(line))})
 		return nil
 	}
 	// Stdout is the protocol's only: anything else is a broken line.
 	var f frame
 	if len(line) == 0 || line[0] != '{' || json.Unmarshal(line, &f) != nil {
-		d.emitLocked(agent.ProtocolError{Reason: "bad_line", Detail: string(line[:min(len(line), 200)])})
+		d.EmitLocked(agent.ProtocolError{Reason: "bad_line", Detail: string(line[:min(len(line), 200)])})
 		return nil
 	}
 	hasID := len(f.ID) > 0 && string(f.ID) != "null"
@@ -1159,7 +1134,7 @@ func (d *Driver) receipt(c *call, raw json.RawMessage, err error) {
 		d.outstanding = ""
 	}
 	if err != nil {
-		d.emitLocked(agent.ProtocolError{Reason: "unexpected", Detail: "dsh refused a message: " + err.Error()})
+		d.EmitLocked(agent.ProtocolError{Reason: "unexpected", Detail: "dsh refused a message: " + err.Error()})
 		if c.prompt != "" {
 			d.take1(c.prompt)
 		}
@@ -1172,7 +1147,7 @@ func (d *Driver) receipt(c *call, raw json.RawMessage, err error) {
 	_ = json.Unmarshal(raw, &q)
 	if q.Kind == "command" {
 		if q.Execution.Result.Kind != "success" {
-			d.emitLocked(agent.ProtocolError{Reason: "command", Detail: "dsh: " + cmp.Or(q.Execution.Result.Text, string(raw))})
+			d.EmitLocked(agent.ProtocolError{Reason: "command", Detail: "dsh: " + cmp.Or(q.Execution.Result.Text, string(raw))})
 		}
 		// One that started no run (a mode, a goal paused) leaves it idle.
 		if d.starting && d.state == agent.Idle {
@@ -1195,10 +1170,10 @@ func (d *Driver) receipt(c *call, raw json.RawMessage, err error) {
 func (d *Driver) take1(id string) {
 	if in, ok := d.byDsh[id]; ok {
 		delete(d.byDsh, id)
-		d.emitLocked(agent.Taken{InputID: in})
+		d.EmitLocked(agent.Taken{InputID: in})
 		return
 	}
-	d.emitLocked(agent.Taken{InputID: id})
+	d.EmitLocked(agent.Taken{InputID: id})
 }
 
 func (d *Driver) notification(f *frame) {
@@ -1265,7 +1240,7 @@ func (d *Driver) notification(f *frame) {
 		}
 	case "session.query.completed":
 	default:
-		d.note(f.Method)
+		d.Note(f.Method)
 	}
 }
 
@@ -1341,7 +1316,7 @@ func (d *Driver) event(e *event) {
 			if c.Effort != "" {
 				d.effort = c.Effort
 			}
-			d.emitLocked(agent.Started{Session: d.session, Model: d.model, Effort: cmp.Or(d.effort, DefaultEffort)})
+			d.EmitLocked(agent.Started{Session: d.session, Model: d.model, Effort: cmp.Or(d.effort, DefaultEffort)})
 		}
 	case "request/context":
 		var v struct {
@@ -1366,7 +1341,7 @@ func (d *Driver) event(e *event) {
 		}
 		d.tools[v.CallID] = v.Name
 		d.args[v.CallID] = args
-		d.emitLocked(agent.ToolStart{ID: v.CallID, Name: v.Name, Input: args})
+		d.EmitLocked(agent.ToolStart{ID: v.CallID, Name: v.Name, Input: args})
 	case "tool/result":
 		var v struct {
 			Message struct {
@@ -1377,7 +1352,7 @@ func (d *Driver) event(e *event) {
 		id := v.Message.ToolCallID
 		if name, ok := d.tools[id]; ok {
 			delete(d.tools, id)
-			d.emitLocked(agent.ToolDone{ID: id, Name: name})
+			d.EmitLocked(agent.ToolDone{ID: id, Name: name})
 		}
 		delete(d.args, id)
 		delete(d.approvals, id)
@@ -1447,7 +1422,7 @@ func (d *Driver) event(e *event) {
 			Error json.RawMessage `json:"error"`
 		}
 		_ = json.Unmarshal(e.Data, &v)
-		d.emitLocked(agent.Compacted{Failed: len(v.Error) > 0 && string(v.Error) != "null"})
+		d.EmitLocked(agent.Compacted{Failed: len(v.Error) > 0 && string(v.Error) != "null"})
 		d.context = 0 // known again with the next answer
 		if d.compact {
 			d.compact = false
@@ -1469,7 +1444,7 @@ func (d *Driver) event(e *event) {
 		// A later turn of the same run that does not fail (a retry, a message joined) clears it.
 		switch v.Reason.Kind {
 		case "error", "blocked":
-			d.emitLocked(agent.ProtocolError{Reason: "turn_" + v.Reason.Kind, Detail: string(e.Data)})
+			d.EmitLocked(agent.ProtocolError{Reason: "turn_" + v.Reason.Kind, Detail: string(e.Data)})
 			d.turnErr = "dsh: " + v.Reason.Kind
 			if v.Reason.Error != nil && v.Reason.Error.Message != "" {
 				d.turnErr = v.Reason.Error.Message
@@ -1482,7 +1457,7 @@ func (d *Driver) event(e *event) {
 		}
 	default:
 		if !ignored[e.Type] {
-			d.note("event " + e.Type)
+			d.Note("event " + e.Type)
 		}
 	}
 }
@@ -1527,7 +1502,7 @@ func (d *Driver) usage(raw json.RawMessage, own bool) {
 	}
 	if m := route(v.Message.Source.Provider, v.Message.Source.Model); m != "" && m != d.model {
 		d.model = m
-		d.emitLocked(agent.Started{Session: d.session, Model: m, Effort: cmp.Or(d.effort, DefaultEffort)})
+		d.EmitLocked(agent.Started{Session: d.session, Model: m, Effort: cmp.Or(d.effort, DefaultEffort)})
 	}
 	var text strings.Builder
 	for _, b := range v.Message.Content {
@@ -1537,7 +1512,7 @@ func (d *Driver) usage(raw json.RawMessage, own bool) {
 	}
 	if text.Len() > 0 {
 		d.reply = text.String()
-		d.emitLocked(agent.MessageDone{Text: d.reply})
+		d.EmitLocked(agent.MessageDone{Text: d.reply})
 	}
 }
 
@@ -1602,7 +1577,7 @@ func (d *Driver) serverRequest(f *frame) []byte {
 		d.open(k)
 		return nil
 	}
-	d.note("request " + f.Method)
+	d.Note("request " + f.Method)
 	b, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": f.ID, "error": map[string]any{"code": -32601, "message": "Iridium does not answer " + f.Method}})
 	return b
 }
@@ -1620,7 +1595,7 @@ func (d *Driver) open(k *ask) {
 		return
 	}
 	d.asks = append(d.asks, k)
-	d.emitLocked(agent.AskOpen{Ask: k.Ask})
+	d.EmitLocked(agent.AskOpen{Ask: k.Ask})
 	if d.state == agent.Running {
 		d.move(agent.Waiting, "")
 	}
@@ -1631,7 +1606,7 @@ func (d *Driver) withdraw(f func(*ask) bool) {
 	n := len(d.asks)
 	d.asks = slices.DeleteFunc(d.asks, func(k *ask) bool {
 		if f(k) {
-			d.emitLocked(agent.AskCancel{RequestID: k.RequestID})
+			d.EmitLocked(agent.AskCancel{RequestID: k.RequestID})
 			return true
 		}
 		return false
@@ -1655,14 +1630,14 @@ func (d *Driver) tellTasks() {
 		return
 	}
 	d.tasks = t
-	d.emitLocked(agent.Tasks{Tasks: slices.Clone(t)})
+	d.EmitLocked(agent.Tasks{Tasks: slices.Clone(t)})
 }
 
 // settled: the run is over. What it still asks is void.
 func (d *Driver) settled() {
 	d.withdraw(func(*ask) bool { return true })
 	for id, name := range d.tools {
-		d.emitLocked(agent.ToolDone{ID: id, Name: name})
+		d.EmitLocked(agent.ToolDone{ID: id, Name: name})
 	}
 	d.tools, d.args, d.approvals = map[string]string{}, map[string]any{}, map[string]string{}
 	clear(d.early)
@@ -1672,7 +1647,7 @@ func (d *Driver) settled() {
 	d.tellTasks()
 	d.starting, d.started = false, ""
 	if d.run != (agent.Tokens{}) {
-		d.emitLocked(agent.TurnUsage{Tokens: d.run, Context: d.context})
+		d.EmitLocked(agent.TurnUsage{Tokens: d.run, Context: d.context})
 	}
 	d.run = agent.Tokens{}
 	d.end(false)
@@ -1682,7 +1657,7 @@ func (d *Driver) settled() {
 // the next turn begins (or once one finished).
 func (d *Driver) flushAfter() {
 	if d.after != (agent.Tokens{}) {
-		d.emitLocked(agent.TurnUsage{Tokens: d.after, Context: d.context})
+		d.EmitLocked(agent.TurnUsage{Tokens: d.after, Context: d.context})
 		d.after = agent.Tokens{}
 	}
 }
@@ -1692,12 +1667,12 @@ func (d *Driver) end(compactOnly bool) {
 		return
 	}
 	d.state = agent.Idle
-	d.emitLocked(agent.StateChange{State: agent.Idle})
+	d.EmitLocked(agent.StateChange{State: agent.Idle})
 	if d.turnErr != "" {
-		d.emitLocked(agent.TurnFailed{Why: d.turnErr})
+		d.EmitLocked(agent.TurnFailed{Why: d.turnErr})
 		d.turnErr = ""
 	}
-	d.emitLocked(agent.TurnEnd{Reply: d.reply, CompactOnly: compactOnly, Background: len(d.tasks) > 0})
+	d.EmitLocked(agent.TurnEnd{Reply: d.reply, CompactOnly: compactOnly, Background: len(d.tasks) > 0})
 	d.reply = ""
 }
 
@@ -1710,60 +1685,7 @@ func (d *Driver) move(s agent.State, input string) {
 	if was == agent.Idle {
 		d.turnErr = ""
 		d.reply = ""
-		d.emitLocked(agent.TurnStart{Input: input})
+		d.EmitLocked(agent.TurnStart{Input: input})
 	}
-	d.emitLocked(agent.StateChange{State: s})
+	d.EmitLocked(agent.StateChange{State: s})
 }
-
-func (d *Driver) note(kind string) {
-	d.unknown[kind]++
-	if d.unknown[kind] == 1 {
-		d.logf("dsh: skipping unknown %s", kind)
-	}
-}
-
-// Unknown is how often each unknown kind of output came.
-func (d *Driver) Unknown() map[string]int {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	out := map[string]int{}
-	for k, v := range d.unknown {
-		out[k] = v
-	}
-	return out
-}
-
-func (d *Driver) emitLocked(e agent.Event) { d.queue = append(d.queue, e) }
-
-func (d *Driver) take() []agent.Event {
-	q := d.queue
-	d.queue = nil
-	return q
-}
-
-// drainLocked delivers what is queued, in order, and lets go of d.mu (held as it is called). One
-// goroutine delivers at a time (as agy's and codex's): each delivering its own take, the
-// opening's Hello and a fed line's Started could come out the wrong way round (TestTurn, -race).
-func (d *Driver) drainLocked() {
-	if d.draining {
-		d.mu.Unlock()
-		return
-	}
-	d.draining = true
-	for len(d.queue) > 0 {
-		evs := d.take()
-		d.mu.Unlock()
-		d.flush(evs)
-		d.mu.Lock()
-	}
-	d.draining = false
-	d.mu.Unlock()
-}
-
-func (d *Driver) flush(evs []agent.Event) {
-	for _, e := range evs {
-		d.emitFn(e)
-	}
-}
-
-func (d *Driver) emit(e agent.Event) { d.emitFn(e) }

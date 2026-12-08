@@ -1,6 +1,7 @@
 package agy
 
 import (
+	"cmp"
 	"context"
 	"encoding/base64"
 	"encoding/json"
@@ -136,7 +137,7 @@ func (r *rig) open(mode string) {
 		r.t.Fatalf("session/new %v", p)
 	}
 	r.answer(nw, openedJSON)
-	for _, want := range [][2]string{{"model", "gemini-3.8-flash"}, {"thought_level", "low"}, {"mode", agyMode(cmpOr(mode, DefaultMode))}} {
+	for _, want := range [][2]string{{"model", "gemini-3.8-flash"}, {"thought_level", "low"}, {"mode", agyMode(cmp.Or(mode, DefaultMode))}} {
 		c := r.next("session/set_config_option")
 		cp := c["params"].(map[string]any)
 		if cp["configId"] != want[0] || cp["value"] != want[1] || cp["sessionId"] != sid {
@@ -157,7 +158,7 @@ func (r *rig) opened() {
 	r.t.Helper()
 	for end := time.Now().Add(3 * time.Second); ; {
 		r.d.mu.Lock()
-		done := !r.d.draining && len(r.d.queue) == 0
+		done := !r.d.Busy()
 		r.d.mu.Unlock()
 		if done && len(find[agent.Hello](r.peek())) > 0 {
 			return
@@ -174,13 +175,6 @@ func (r *rig) peek() []agent.Event {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return slices.Clone(r.evs)
-}
-
-func cmpOr(a, b string) string {
-	if a != "" {
-		return a
-	}
-	return b
 }
 
 func find[T agent.Event](evs []agent.Event) []T {

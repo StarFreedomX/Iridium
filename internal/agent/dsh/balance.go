@@ -3,6 +3,7 @@ package dsh
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -30,7 +31,7 @@ func (d *Driver) Balance(ctx context.Context) ([]api.Balance, error) {
 	if env == nil {
 		env = os.Environ()
 	}
-	base := strings.TrimRight(cmpOr(lookEnv(env, "DEEPSEEK_BASE_URL"), "https://api.deepseek.com"), "/")
+	base := strings.TrimRight(cmp.Or(lookEnv(env, "DEEPSEEK_BASE_URL"), "https://api.deepseek.com"), "/")
 	if !strings.HasPrefix(base, "https://api.deepseek.com") {
 		return nil, fmt.Errorf("dsh: no balance for %s", base)
 	}
@@ -145,11 +146,4 @@ func lookEnv(env []string, name string) string {
 		}
 	}
 	return ""
-}
-
-func cmpOr(a, b string) string {
-	if a != "" {
-		return a
-	}
-	return b
 }

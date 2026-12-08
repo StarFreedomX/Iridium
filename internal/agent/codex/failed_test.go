@@ -13,7 +13,7 @@ func TestTurnFailed(t *testing.T) {
 	d.mu.Lock()
 	d.move(agent.Running, "")
 	d.completed(json.RawMessage(`{"id":"t1","status":"failed","error":{"message":"unexpected status 401 Unauthorized","codexErrorInfo":"unauthorized"}}`))
-	evs := d.take()
+	evs := d.Take()
 	d.mu.Unlock()
 	f, e := -1, -1
 	for i, ev := range evs {
