@@ -737,7 +737,7 @@ export function RunRow({ r, onOpen }: { r: Running; onOpen?: () => void }) {
   const what = r.need ? r.need.name || r.need.note || r.need.asker : (s?.last?.text ?? "");
   return (
     <span onClick={onOpen} className="flex min-w-0 items-center gap-2 py-0.5 text-sm">
-      {s ? <Face id={s.id} agent={s.agent} size={18} /> : <span className="size-[18px] shrink-0 rounded-full bg-edge" />}
+      {s ? <Face id={s.id} agent={s.agent} size={18} /> : <span className="size-[18px] shrink-0 rounded-face bg-edge" />}
       <span className="shrink-0 font-medium">{s ? s.name || agentName(s.agent) : r.need?.asker}</span>
       <span className="min-w-0 flex-1 truncate text-ink-3">{[where, what].filter(Boolean).join(" ")}</span>
       <span className={cn("shrink-0 text-xs", waits ? "text-need" : "text-ink-3")}>{waits ? t("home.confirm") : t("home.working")}</span>

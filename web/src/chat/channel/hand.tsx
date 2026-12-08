@@ -347,7 +347,7 @@ function CardKey({ c, hue, on, style, phone, near, press }: { c: Card; hue: numb
       <span className={cn("absolute top-3 right-3 grid size-5 place-items-center rounded-full bg-[#fff] text-[#111] transition-opacity duration-(--dur-2)", on ? "opacity-100" : "opacity-0")}>
         <Check size={12} strokeWidth={3} />
       </span>
-      <span className={cn("relative mb-auto grid place-items-center overflow-hidden rounded-full bg-paper text-ink shadow-[0_0_0_0.5px_var(--edge)]", phone ? "size-12" : "size-14")}>
+      <span className={cn("relative mb-auto grid place-items-center overflow-hidden rounded-face bg-paper text-ink shadow-[0_0_0_0.5px_var(--edge)]", phone ? "size-12" : "size-14")}>
         {c.avatar ? <img src={c.avatar} alt="" draggable={false} className="size-full object-cover" /> : <Logo agent={c.agent} size={phone ? 26 : 30} />}
       </span>
       <span className="relative block shrink-0 truncate text-[15px] leading-5 font-semibold">{c.name}</span>
@@ -376,7 +376,7 @@ function MoreCard({ style, phone, channel, near, hue }: { style: CSSProperties; 
         <span className={cn("absolute inset-1.5 flex items-center gap-1.5 overflow-hidden rounded-[9px] px-1.5 text-ink transition-[opacity,background-color] duration-(--dur-2)", near ? "opacity-100" : "opacity-0")} style={{ backgroundColor: `color-mix(in srgb, ${cardTint(hue, near?.role?.color)} 22%, var(--paper))` }}>
           {near && (
             <>
-              <span className="grid size-5 shrink-0 place-items-center overflow-hidden rounded-full bg-paper shadow-[0_0_0_0.5px_var(--edge)]">
+              <span className="grid size-5 shrink-0 place-items-center overflow-hidden rounded-face bg-paper shadow-[0_0_0_0.5px_var(--edge)]">
                 {near.avatar ? <img src={near.avatar} alt="" draggable={false} className="size-full object-cover" /> : <Logo agent={near.agent} size={11} />}
               </span>
               <span className="min-w-0 flex-1 truncate text-left text-[11.5px] font-semibold">{near.name}</span>

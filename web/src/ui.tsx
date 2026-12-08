@@ -660,13 +660,13 @@ export function Avatar({ src, name, size = 20, type, badge, badgeSize, badgeLabe
         // The host is Iridium itself: its mark, never a letter (the owner, 2026-11-15).
         <IrMark size={size} className="text-ink" />
       ) : src && broken !== src ? (
-        <img src={src} alt="" draggable={false} onError={() => setBroken(src)} className="size-full rounded-full object-cover" style={{ boxShadow: "inset 0 0 0 0.5px var(--edge)" }} />
+        <img src={src} alt="" draggable={false} onError={() => setBroken(src)} className="size-full rounded-face object-cover" style={{ boxShadow: "inset 0 0 0 0.5px var(--edge)" }} />
       ) : pattern ? (
         // None of its own: a face made from the seed, not a letter (kumo, 2026-11-27).
         <PatternFace seed={pattern} size={size} />
       ) : (
         <span
-          className={cn("grid size-full place-items-center rounded-full font-medium select-none", !tint && "g-disc")}
+          className={cn("grid size-full place-items-center rounded-face font-medium select-none", !tint && "g-disc")}
           style={{ fontSize: Math.round(size * 0.45), background: tint ? `color-mix(in srgb, ${tint} 14%, var(--paper))` : undefined, color: tint ?? "var(--ink-2)" }}
         >
           {[...(name ?? "?")][0]?.toUpperCase()}
@@ -678,9 +678,10 @@ export function Avatar({ src, name, size = 20, type, badge, badgeSize, badgeLabe
   );
 }
 
-/** An Iridium's face where it has given none: Iridium's own mark, square as the app's (never round), not a letter (kumo, 2026-12-05). */
+/** An Iridium's face where it has given none: Iridium's own mark, square as the app's (never round), not a letter (kumo, 2026-12-05);
+ *  one given, round whatever shape people's faces take (an Iridium is not a person). */
 export function PeerFace({ src, size }: { src?: string; size: number }) {
-  return src ? <Avatar src={src} name="" size={size} /> : <IrMark size={size} className="text-ink" />;
+  return src ? <Avatar src={src} name="" size={size} className="face-o" /> : <IrMark size={size} className="text-ink" />;
 }
 
 /** An avatar that a press changes: under a pointer a shade over the face, the circle exactly, and a
@@ -689,7 +690,7 @@ export function AvatarKey({ label, onClick, ...face }: { label: string; onClick:
   const size = face.size ?? 20;
   return (
     <Tip label={label}>
-      <button type="button" aria-label={label} onClick={onClick} className="group g-press grid shrink-0 rounded-full">
+      <button type="button" aria-label={label} onClick={onClick} className="group g-press grid shrink-0 rounded-face">
         <Avatar {...face} over={<FaceChangeOver size={size} />} />
       </button>
     </Tip>
@@ -701,7 +702,7 @@ export function AvatarKey({ label, onClick, ...face }: { label: string; onClick:
  *  就是换头像"). Its parent is a .group, positioned and round. */
 export function FaceChangeOver({ size }: { size: number }) {
   return (
-    <span className="absolute inset-0 grid place-items-center rounded-full bg-[oklch(0_0_0/0.45)] text-[oklch(1_0_0)] opacity-0 transition-opacity duration-(--dur-2) group-hover:opacity-100 group-focus-visible:opacity-100" aria-hidden>
+    <span className="absolute inset-0 grid place-items-center rounded-face bg-[oklch(0_0_0/0.45)] text-[oklch(1_0_0)] opacity-0 transition-opacity duration-(--dur-2) group-hover:opacity-100 group-focus-visible:opacity-100" aria-hidden>
       <Camera size={Math.round(size * 0.4)} strokeWidth={2} />
     </span>
   );

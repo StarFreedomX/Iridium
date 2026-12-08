@@ -42,7 +42,7 @@ export function patternOf(seed: string): { cells: boolean[]; pair: [string, stri
 export function PatternFace({ seed, size }: { seed: string; size: number }) {
   const { cells, pair } = patternOf(seed);
   return (
-    <svg width={size} height={size} viewBox={`0 0 ${N} ${N}`} shapeRendering="crispEdges" className="block rounded-full" aria-hidden>
+    <svg width={size} height={size} viewBox={`0 0 ${N} ${N}`} shapeRendering="crispEdges" className="block rounded-face" aria-hidden>
       <rect width={N} height={N} fill={pair[1]} />
       {cells.map((on, i) => (on ? <rect key={i} x={i % N} y={Math.floor(i / N)} width={1} height={1} fill={pair[0]} /> : null))}
     </svg>

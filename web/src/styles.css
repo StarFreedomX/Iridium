@@ -204,6 +204,27 @@
   --s-chat: 1;
   --s-ui: 1;
 }
+/* The faces' shape (faceshape.ts, kumo, 2026-12-08): 圆形 or 方形, one for people and agents
+   (--face-u) and one for channels (--face-c), kept on this device and put on the root as
+   data-face-user / data-face-channel. 方形 is a rounded square, its corner a share of its size (as
+   Iridium's own mark: 14 of 64), so a small face and a large one look alike. --face: the radius
+   where it is used, a person's unless within .face-c (a channel's face, its rings and keys). */
+:root {
+  --face-u: 50%;
+  --face-c: 50%;
+  --face: var(--face-u);
+}
+:root[data-face-user="square"] {
+  --face-u: 22%;
+}
+:root[data-face-channel="square"] {
+  --face-c: 22%;
+}
+/* As the shape is changed: the faces glide from the one to the other (faceshape.ts sets it for
+   the change's time alone). */
+:root[data-face-moving] .rounded-face {
+  transition: border-radius var(--dur-3) var(--ease-out);
+}
 /* --s: the scale where it is used, the one place every size below and every px in a class
    (calc(Npx*var(--s))) is taken from: the page's at the root, the conversation's in .chat-scope
    (its column and composer: chat/channel/page.tsx), the words' in .chat-body-text and the
@@ -1147,6 +1168,18 @@ html[data-slicing="1"] * {
 /* A small tag (IR, a model, a key's name): no ground, a hairline round it. */
 @utility g-tag {
   box-shadow: inset 0 0 0 1px var(--edge);
+}
+/* A face's shape (see --face): round, or a rounded square, as chosen in 外观. */
+@utility rounded-face {
+  border-radius: var(--face);
+}
+/* Within it, a channel's face: its shape the channels' (--face-c), not a person's. */
+@utility face-c {
+  --face: var(--face-c);
+}
+/* A face always round whatever is chosen (a node's badge: an Iridium, not a person). */
+@utility face-o {
+  --face: 50%;
 }
 /* A mark's round ground: paper with a hairline (see --disc). */
 @utility g-disc {

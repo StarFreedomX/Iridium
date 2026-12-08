@@ -72,7 +72,7 @@ export function useRecvGroups(channel: string, skip?: string): RecvGroups {
       entry: m.member,
       label: `@${m.shown || m.nick || agentName(agent)}`,
       face: (
-        <span className="grid size-4 shrink-0 place-items-center rounded-full g-disc">
+        <span className="grid size-4 shrink-0 place-items-center rounded-face g-disc">
           <Face id={m.session} agent={agent} size={16} logo={10} />
         </span>
       ),
@@ -112,7 +112,7 @@ export function useRecvOptions(channel: string, skip?: string): RecvOption[] {
       entry: m.member,
       label: `@${m.shown || m.nick || agentName(agent)}`,
       face: (
-        <span className="grid size-4 shrink-0 place-items-center rounded-full g-disc">
+        <span className="grid size-4 shrink-0 place-items-center rounded-face g-disc">
           <Face id={m.session} agent={agent} size={16} logo={10} />
         </span>
       ),

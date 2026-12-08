@@ -4,8 +4,9 @@
 import { Minus, Plus } from "lucide-react";
 import type { ComponentType, ReactNode } from "react";
 import { LAYERS, RANGE, setLayer, useSteps, type Layer } from "./chat/size";
+import { FACE_CLASSES, setFaceShape, useFaceShape, type FaceClass, type FaceShape } from "./faceshape";
 import { t } from "./i18n";
-import { SEG_BOX, SEG_KEY, SEG_ON } from "./me";
+import { SEG_BOX, SEG_KEY, SEG_ON, Segmented } from "./me";
 import { cn, Tip } from "./ui";
 
 const LABEL: Record<Layer, Parameters<typeof t>[0]> = { body: "me.sizeBody", chat: "me.sizeChat" };
@@ -38,6 +39,38 @@ export function SizeRows({ Row }: { Row: ComponentType<{ label: ReactNode; child
         );
       })}
     </>
+  );
+}
+
+const FACE_LABEL: Record<FaceClass, Parameters<typeof t>[0]> = { channel: "me.faceChannel", user: "me.faceUser" };
+
+/** The faces' shapes (faceshape.ts), a row a class: 频道头像, 用户头像, each 圆形 or 方形, its keys
+ *  the shapes themselves. */
+export function FaceShapeRows({ Row }: { Row: ComponentType<{ label: ReactNode; children: ReactNode }> }) {
+  return (
+    <>
+      {FACE_CLASSES.map((c) => (
+        <FaceShapeRow key={c} c={c} Row={Row} />
+      ))}
+    </>
+  );
+}
+
+function FaceShapeRow({ c, Row }: { c: FaceClass; Row: ComponentType<{ label: ReactNode; children: ReactNode }> }) {
+  const shape = useFaceShape(c);
+  const mark = (radius: string) => <span aria-hidden className="block size-3.5 border-[1.5px] border-current" style={{ borderRadius: radius }} />;
+  return (
+    <Row label={t(FACE_LABEL[c])}>
+      <Segmented
+        label={t(FACE_LABEL[c])}
+        value={shape}
+        onChange={(v) => setFaceShape(c, v as FaceShape)}
+        items={[
+          { v: "round", label: t("me.faceRound"), icon: mark("50%") },
+          { v: "square", label: t("me.faceSquare"), icon: mark("22%") },
+        ]}
+      />
+    </Row>
   );
 }
 
