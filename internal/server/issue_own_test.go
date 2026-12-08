@@ -19,11 +19,14 @@ func added(b *browser) *browser {
 	secret := "added-" + b.device
 	v := sha256.Sum256([]byte(secret))
 	n := &browser{l: b.l}
-	var st struct{ ID string }
+	var st struct {
+		ID     string
+		Number int
+	}
 	if code := n.do("POST", "/_ir/api/app/start", map[string]any{"device": true, "verifier": base64.RawURLEncoding.EncodeToString(v[:])}, &st); code != 200 {
 		b.l.t.Fatalf("app/start: %d", code)
 	}
-	if code := b.do("POST", "/_ir/api/app/answer", map[string]any{"id": st.ID, "allow": true}, nil); code != 200 {
+	if code := b.do("POST", "/_ir/api/app/answer", map[string]any{"id": st.ID, "allow": true, "pick": st.Number}, nil); code != 200 {
 		b.l.t.Fatalf("app/answer: %d", code)
 	}
 	var p struct{ Status, Ticket string }

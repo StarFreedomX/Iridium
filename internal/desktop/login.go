@@ -12,6 +12,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -29,6 +30,9 @@ var httpc = &http.Client{Timeout: 15 * time.Second}
 type loginStart struct {
 	ID   string `json:"id"`
 	Code string `json:"code"`
+	// Number: the one to pick in the browser (number matching, 2026-12-08); 0 from an Iridium
+	// from before, which shows its code instead.
+	Number int `json:"number"`
 	URL  string `json:"url"`
 	// Join: an issued link the app's own window opens logs in by this request too (joinInApp);
 	// an Iridium from before 2026-12-07 says nothing: the browser's way.
@@ -147,7 +151,11 @@ func loginFlow(ctx context.Context, server, name string, open func(string) error
 	if err != nil {
 		return "", "", err
 	}
-	said(map[string]string{"code": st.Code})
+	if st.Number > 0 {
+		said(map[string]string{"number": strconv.Itoa(st.Number)})
+	} else {
+		said(map[string]string{"code": st.Code})
+	}
 	if err := open(st.URL); err != nil {
 		return "", "", fmt.Errorf("无法打开浏览器：%v", err)
 	}

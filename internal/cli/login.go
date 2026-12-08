@@ -18,6 +18,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -175,8 +176,8 @@ func loginCmd(args []string, stdout, stderr io.Writer) int {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 11*time.Minute)
 	defer cancel()
-	k, err := askLogin(ctx, address, func(at, code string) {
-		fmt.Fprintf(stdout, "在已登录的设备上打开 %s\n核对代码 %s\n", at, code)
+	k, err := askLogin(ctx, address, func(at, number string) {
+		fmt.Fprintf(stdout, "在已登录的设备上打开 %s\n选择 %s\n", at, number)
 	})
 	if err != nil {
 		return failed(stderr, "login", err)
@@ -189,13 +190,17 @@ func loginCmd(args []string, stdout, stderr io.Writer) int {
 }
 
 // askLogin asks the Iridium at address for a login of this terminal's and waits for a device
-// there to allow it; said is told where and the code to check.
-func askLogin(ctx context.Context, address string, said func(at, code string)) (keptLogin, error) {
+// there to allow it; said is told where and the number to pick there (an Iridium from before: its
+// code to check).
+func askLogin(ctx context.Context, address string, said func(at, number string)) (keptLogin, error) {
 	secret := make([]byte, 32)
 	_, _ = rand.Read(secret)
 	sec := base64.RawURLEncoding.EncodeToString(secret)
 	sum := sha256.Sum256([]byte(sec))
-	var asked struct{ ID, Code, URL string }
+	var asked struct {
+		ID, Code, URL string
+		Number        int
+	}
 	start := map[string]any{"name": irjoin.MachineName(), "cli": true, "verifier": base64.RawURLEncoding.EncodeToString(sum[:])}
 	status, _, err := gatePost(ctx, address, "/_ir/api/app/start", "", start, &asked)
 	if err != nil {
@@ -212,7 +217,11 @@ func askLogin(ctx context.Context, address string, said func(at, code string)) (
 	if origin != address {
 		return keptLogin{}, fmt.Errorf("%s 的地址是 %s：ir login %s", address, origin, origin)
 	}
-	said(asked.URL, asked.Code)
+	if asked.Number > 0 {
+		said(asked.URL, strconv.Itoa(asked.Number))
+	} else {
+		said(asked.URL, asked.Code)
+	}
 	ticket, name := "", ""
 	for ticket == "" {
 		select {

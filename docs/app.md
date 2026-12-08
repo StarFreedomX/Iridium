@@ -95,8 +95,8 @@ curl 只装程序，`sh -s --` 后面的交给 `ir`。见 `docs/exec.md`。
 内嵌网页里没有 Passkey（Linux WebKitGTK、未签名的 Mac），在系统浏览器里登录（`internal/webapp/applogin.go`）：
 
 1. 应用窗口停在登录页时，页面认出应用（`window._wails`，等事件 `wails:runtime-config-ready`，都是应用注入的），按钮换成“在浏览器中登录”。
-2. 应用自己生成一个密钥，把它的 SHA-256 发给 `POST /_ir/api/app/start {name, verifier}`，拿到 `{id, code, url}`；页面显示代码，系统浏览器打开 `/_ir/app?id=…`。
-3. 浏览器里登录（已登录就跳过；由添加设备进来的浏览器不能批准），看到“「电脑名」上的 Iridium 应用请求以你的身份登录 <这台服务器的地址>”和代码（说明是哪台，otae，2026-11-30），核对后允许或拒绝。
+2. 应用自己生成一个密钥，把它的 SHA-256 发给 `POST /_ir/api/app/start {name, verifier}`，拿到 `{id, code, number, url}`；页面显示“在浏览器中选择 <数>”，系统浏览器打开 `/_ir/app?id=…`。
+3. 浏览器里登录（已登录就跳过；由添加设备进来的浏览器不能批准），左上是电脑名（头像带 Ir 小标）和“请求登录 · 地区”，下面三个两位数，按应用里显示的那个即允许，按错的即拒绝，或按“拒绝”（数字匹配，kumo，2026-12-08，`docs/web.md`“添加设备”）。
 4. 应用轮询 `POST /_ir/api/app/poll {id, secret}`，允许后拿到一次性凭证（2 分钟），窗口打开 `/_ir/app/finish?ticket=…`：这一页生成窗口自己的钥匙，`POST /_ir/api/app/finish {ticket, key}`，拿到同一登录的设备登录（经添加设备），回到首页。
 5. 请求 10 分钟过期，只在内存；同时待批最多 50 个。只看到浏览器地址栏里的 id 拿不到任何东西。
 6. 归属（kumo，2026-12-02）：`app/start` 还带这台电脑的机器标识（`machine`，同执行端握手里的），记在应用的设备登录上。应用接入那台服务器的电脑（握手 `program` 是 `ir-app`、机器相同）归这个登录，不管谁批的配对；先接入后登录的，登录时补上。
@@ -108,7 +108,7 @@ curl 只装程序，`sh -s --` 后面的交给 `ir`。见 `docs/exec.md`。
 3. 页面照常：新登录起名，已有的写“以 <名字> 登录”；按“进入”时生成窗口自己的钥匙，`join/enter {token, name?, key, app: {id, secret}}`。服务器核对秘密（同 `app/poll`），请求用掉（一个请求只进一台），设备登录记为应用的（电脑名、电脑、`SameSite=Lax`、`machine`），`via` 是签发；随后同第 6 条，这台电脑归这个登录。请求不对或已用 403 `app_expired`，页面写“请求无效或已过期”。
 4. 回到首页；页面报上自己是谁（`me`），应用记为已登录。
 
-服务器不认这条路（回复没有 `join`，2026-12-07 前的版本）时照旧：在系统浏览器打开那条链接，查询里加 `app=<请求 id>` 和 `name=<名字>`，进入后跳到 `/_ir/app?id=…` 核对代码、允许。没有链接时（只有地址，或登录页的“在浏览器中登录”）还是上面 1–5 步，经浏览器：用通行密钥或已登录的设备批准。逻辑在 `internal/desktop/login.go` 的 `joinInApp`、`appJoinLink`。
+服务器不认这条路（回复没有 `join`，2026-12-07 前的版本）时照旧：在系统浏览器打开那条链接，查询里加 `app=<请求 id>` 和 `name=<名字>`，进入后跳到 `/_ir/app?id=…` 选数字允许。没有链接时（只有地址，或登录页的“在浏览器中登录”）还是上面 1–5 步，经浏览器：用通行密钥或已登录的设备批准。逻辑在 `internal/desktop/login.go` 的 `joinInApp`、`appJoinLink`。
 
 公网下的窗口（2026-11-22；otae-c，2026-11-30 起不再要开关）：开了公网地址后，Host 是回环名（或本机的这个地址）、来自同一地址、没有转发头（`Cf-Connecting-IP`、`X-Forwarded-For` 等）的请求仍按“只本机”处理，就是本机登录，窗口不被挡。以前要配置 `public.localWindow: true`，只有桌面应用开公网时写，用 `ir public` 开的就没有，窗口报 `bad_host`、重启后本机一项变成公网地址、要登录（用户反馈，macOS v0.2.89）；这个字段不再读。见 `docs/public.md`“本机窗口”。隧道的配置写明 `httpHostHeader` 为公网主机名，经隧道来的永远不是回环 Host。
 

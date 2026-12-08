@@ -422,7 +422,7 @@ agent 在频道里（`docs/channels.md`）。`{id}` 是频道的 ID；给会话�
   - **设备列表**（`GET …/logins/{login}/devices`）、**锁定设备**（`DELETE …/devices/{device}`）、删通行密钥、移除身份验证器：登录本人（任何一台设备）或非访客、主机；agent 不行。
   - **绑定**通行密钥和身份验证器（`POST …/passkeys/options`、`POST …/passkeys`、`POST`/`PUT …/authenticator`）：只有登录本人在这台设备上（kumo，2026-12-02：没有“允许自行绑定”）；别人（非访客、主机）不能替它绑。
   - **解锁续期**（`POST …/devices/{device}/unlock`）：非访客本人或主机。
-  - **批准添加设备**（`/_ir/api/app/answer`，网页层）：已登录的设备本人；由添加设备进来的设备不能批（403 `added_device`）。
+  - **批准添加设备**（`/_ir/api/app/answer {id, allow, pick}`，网页层）：已登录的设备本人；由添加设备进来的设备不能批（403 `added_device`）。允许要带新设备显示的数（`pick`，数字匹配，`docs/web.md`“添加设备”），不对就拒掉这个请求（403 `wrong_number`）。
 - agent 的 `ir`（会话 TOKEN 或 socket 上带会话的）按这一回合的发起者算。另外看得到它所在的频道和同频道别的 agent 的会话，只读。说话只在它是成员的频道；发起者不是访客时，看得见的频道它不是成员也能加入（`POST …/members`）、改名和归档（`channel.update`、`channel.delete`；kumo，2026-12-06）。
 - 看不见的会话不存在：列表里没有，hub 的 `list`、`session:`、`context:`、`reads:`、`viewers:` 过滤掉（草稿只给它进的频道里正在说的那条的字，不给调用的输入；说到哪个频道定不下来时不给），按 ID 访问回“没有这个会话”，ID 前缀也不算它。所有 `/v1/internal/sessions/{id}/…` 都在路由前统一查。谁能调哪条路由，测试里一张表（`internal/server/access_table_test.go`），新路由不写一行测试就失败。
 - Claude 和别的 agent 一样（2026-11-27 起没有“本人的”，旧库里的 `claudeOwner` 不再读）。

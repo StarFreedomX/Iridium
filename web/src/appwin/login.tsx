@@ -146,8 +146,9 @@ export function Login() {
         setPart((p) => p ?? (s.servers.length === 0 ? "who" : "add"));
       }
       const server = typeof d.server === "string" ? d.server : undefined;
-      if (typeof d.code === "string") {
-        setNote({ text: `在浏览器中核对代码 ${d.code} 后允许`, server });
+      // The number to pick in the browser (number matching); an Iridium from before: its code.
+      if (typeof d.number === "string" || typeof d.code === "string") {
+        setNote({ text: typeof d.number === "string" ? `在浏览器中选择 ${d.number}` : `在浏览器中核对代码 ${d.code} 后允许`, server });
         // An address typed is in the list now: its wait is its row's, the field put away. One
         // the app began (an Iridium's window at its login page, gui.go needlogin) spins its row too.
         if (server) setBusy((b) => (b === "+" || b === "" ? server : b));

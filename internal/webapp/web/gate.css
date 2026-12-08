@@ -11,6 +11,9 @@
   --blob: #d4d4d8;
   --danger: #b91c1c;
   --ring: rgb(24 24 27 / .35);
+  /* The sidebar's chosen row (web/src/styles.css --picked): the advised key, a code on its card. */
+  --picked: #fff;
+  --picked-shadow: 0 0 0 .5px rgb(0 0 0 / .1), 0 1px 2px rgb(0 0 0 / .06), 0 4px 10px -3px rgb(0 0 0 / .08);
   --font: system-ui, -apple-system, "PingFang SC", "Noto Sans CJK SC", sans-serif;
 }
 @media (prefers-color-scheme: dark) {
@@ -25,6 +28,8 @@
     --blob: #3f3f46;
     --danger: #f87171;
     --ring: rgb(244 244 245 / .4);
+    --picked: #252525;
+    --picked-shadow: inset 0 .5px 0 rgb(255 255 255 / .11), 0 0 0 .5px rgb(255 255 255 / .08), 0 2px 6px rgb(0 0 0 / .35);
   }
 }
 :root[data-theme=dark] {
@@ -38,6 +43,8 @@
   --blob: #3f3f46;
   --danger: #f87171;
   --ring: rgb(244 244 245 / .4);
+  --picked: #252525;
+  --picked-shadow: inset 0 .5px 0 rgb(255 255 255 / .11), 0 0 0 .5px rgb(255 255 255 / .08), 0 2px 6px rgb(0 0 0 / .35);
 }
 
 *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
@@ -155,11 +162,27 @@ input[aria-invalid=true] { color: var(--danger); }
 .status.error { color: var(--danger); }
 
 
-/* The desktop app's login (/_ir/app). */
-#app-ask { text-align: center; }
+/* A login asked for (/_ir/app): what asks at the top left, its face with a badge (Ir the desktop
+   app, >_ ir at a terminal), then three numbers on lifted cards (the sidebar's chosen row: no grey,
+   no black, no outline), 拒绝 under them in muted words. This Iridium's own face is not shown. */
+.card:has(#v-app:not([hidden])) .face { display: none; }
+.ask-head { display: flex; align-items: center; gap: .875rem; }
+.ask-face { position: relative; flex: none; display: grid; place-items: center; width: 3rem; height: 3rem; border-radius: 50%; background: var(--picked); box-shadow: var(--picked-shadow); color: var(--fg); }
+.badge { position: absolute; right: -4px; bottom: -4px; display: grid; place-items: center; min-width: 20px; height: 20px; padding: 0 3px; border-radius: 6px; background: var(--fg); color: var(--bg); box-shadow: 0 0 0 2.5px var(--bg); font: 700 9px/1 var(--font); letter-spacing: -.02em; }
+.ask-who { min-width: 0; }
+.ask-title { font-size: 1.0625rem; font-weight: 600; line-height: 1.3; overflow-wrap: anywhere; }
+.ask-from { margin-top: .125rem; font-size: .8125rem; color: var(--muted); }
+.choices { display: flex; gap: .75rem; margin-top: 2rem; }
+.choices > button { flex: 1; height: 4.75rem; border: 0; border-radius: 16px; background: var(--picked); box-shadow: var(--picked-shadow); color: var(--fg); font: 600 1.875rem/1 ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: .04em; font-variant-numeric: tabular-nums; cursor: pointer; transition: transform .15s, opacity .15s; }
+.choices > button:not(:disabled):hover { transform: translateY(-1px); }
+.choices > button:disabled { opacity: .5; cursor: default; }
+.choices > button[aria-busy=true] { opacity: 1; }
+.deny { align-self: center; margin-top: 1.25rem; padding: .625rem 1.25rem; border: 0; border-radius: 12px; background: none; font: inherit; font-size: .9375rem; color: var(--muted); cursor: pointer; transition: color .15s; }
+.deny:not(:disabled):hover { color: var(--fg); }
+.deny:disabled { opacity: .5; cursor: default; }
+.choices > button:focus, .deny:focus { outline: none; }
+.choices > button:focus-visible, .deny:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
 .code { font: 600 1.5rem/1.2 ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: .12em; text-align: center; margin: .25rem 0 1.25rem; }
-.row { display: flex; gap: .5rem; }
-.row .btn { flex: 1; }
 .btn.ghost { background: transparent; color: var(--fg); box-shadow: inset 0 0 0 1px var(--line, color-mix(in oklch, var(--fg) 18%, transparent)); }
 
 /* The desktop app allowed (gate.js allowed). */
@@ -178,6 +201,7 @@ input[aria-invalid=true] { color: var(--danger); }
 /* Its code large, one line under it, in a box as wide as the keys. */
 .add-box { display: flex; flex-direction: column; align-items: center; gap: .25rem; padding: 1rem .75rem; border-radius: .75rem; box-shadow: inset 0 0 0 1px var(--edge); }
 .add .code { margin: 0; font-size: 1.75rem; letter-spacing: .12em; }
+.add .code.number { font-size: 2.75rem; letter-spacing: .04em; }
 
 /* 添加设备's code typed on a logged-in device. */
 #code-form { gap: .5rem; }

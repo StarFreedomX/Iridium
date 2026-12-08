@@ -2,11 +2,13 @@ package webapp
 
 import (
 	"crypto/rand"
+	"encoding/binary"
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/base64"
 	"errors"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -20,15 +22,21 @@ import (
 // app logs in so too (docs/app.md "登录"): its web view has no passkey, and the system's browser,
 // where the person is logged in, allows it. No QR code (kumo, 2026-12-02): a browser's request is
 // found by its code, typed on the logged-in device (POST /_ir/api/app/code {code} → {id}).
+// Allowing is number matching (kumo, 2026-12-08), as an authenticator's prompt: the new device
+// shows a two-digit number (a browser's once its code has been typed), the logged-in device three
+// (it and two others, shuffled); the one picked must be it, else the request is turned down.
 //
 //  1. The new device asks: POST /_ir/api/app/start {name, verifier} (the desktop app, its
-//     computer's name) or {device: true, verifier} (a browser's login page) → {id, code, url};
+//     computer's name) or {device: true, verifier} (a browser's login page) → {id, code, number, url};
 //     verifier is the SHA-256 (base64url) of a secret only the asking page or app holds.
 //  2. url (/_ir/app?id=…) is opened on a logged-in device (its code typed at /_ir/app, or the app
-//     opening the system's browser); there the person sees what asks and its code (shown on the new
-//     device too), and allows or turns it down: POST /_ir/api/app/info, /_ir/api/app/answer, with
-//     the cookie. A device that came in so itself does not allow another (ViaDevice).
-//  3. The new device polls POST /_ir/api/app/poll {id, secret}: once allowed it gets a ticket, once.
+//     opening the system's browser); there the person sees what asks and three numbers (info
+//     {choices}), and picks the one the new device shows (answer {id, allow: true, pick}) or turns
+//     it down ({id, allow: false}): POST /_ir/api/app/info, /_ir/api/app/answer, with the cookie. A
+//     wrong pick turns it down (403 wrong_number). A device that came in so itself does not allow
+//     another (ViaDevice).
+//  3. The new device polls POST /_ir/api/app/poll {id, secret}: once allowed it gets a ticket, once;
+//     pending, seen says its code has been typed (a browser's page shows its number then).
 //  4. It posts POST /_ir/api/app/finish {ticket, key} (the desktop app's web view from the page at
 //     GET /_ir/app/finish?ticket=…): a device's login of the login that allowed it, its key bound,
 //     its cookie set.
@@ -53,7 +61,10 @@ type appLogin struct {
 	device   string // what its browser said it is (deviceOfBrowser)
 	client   string // its client key (gate.ClientKey)
 	verifier []byte // SHA-256 of the asker's secret
-	code     string // shown on both sides
+	code     string // shown on the new device, typed on the logged-in one (a browser's)
+	number   int    // shown on the new device, picked on the logged-in one
+	choices  [3]int // number and two others, shuffled: what the logged-in device offers
+	seen     bool   // its code typed on a logged-in device
 	expires  time.Time
 
 	answered bool
@@ -89,6 +100,30 @@ func newCode() string {
 		out = append(out, codeAlphabet[int(c)%len(codeAlphabet)])
 	}
 	return string(out)
+}
+
+// randN is a random number in [0, n).
+func randN(n int) int {
+	var b [8]byte
+	_, _ = rand.Read(b[:])
+	return int(binary.BigEndian.Uint64(b[:]) % uint64(n))
+}
+
+// newNumbers is a request's number (10–99) and the three offered for it: it and two others, all
+// different, in a random order.
+func newNumbers() (int, [3]int) {
+	var c [3]int
+	for i := 0; i < len(c); {
+		if c[i] = 10 + randN(90); !slices.Contains(c[:i], c[i]) {
+			i++
+		}
+	}
+	number := c[0]
+	for i := len(c) - 1; i > 0; i-- {
+		j := randN(i + 1)
+		c[i], c[j] = c[j], c[i]
+	}
+	return number, c
 }
 
 type appStartRequest struct {
@@ -161,8 +196,9 @@ func (w *Web) apiAppStart(rw http.ResponseWriter, r *http.Request, key string) {
 			}
 		}
 	}
+	number, choices := newNumbers()
 	l := &appLogin{name: name, app: !req.Device && !req.CLI, cli: req.CLI, machine: machine, platform: platformOf(r.UserAgent()), place: w.placeOf(r), device: deviceOfBrowser(r),
-		client: key, verifier: v, code: code, expires: now.Add(AppLoginTTL)}
+		client: key, verifier: v, code: code, number: number, choices: choices, expires: now.Add(AppLoginTTL)}
 	if l.app {
 		l.platform, l.device = name, DeviceComputer
 	}
@@ -175,7 +211,7 @@ func (w *Web) apiAppStart(rw http.ResponseWriter, r *http.Request, key string) {
 	url := w.origin + "/_ir/app?id=" + id
 	// join: an issued link the app's own window opens logs it in by this request too (join/enter
 	// {app}), no browser (docs/app.md "登录"); an app that does not see it goes by the browser.
-	writeJSON(rw, http.StatusOK, map[string]any{"id": id, "code": l.code, "url": url, "expires": l.expires, "join": l.app})
+	writeJSON(rw, http.StatusOK, map[string]any{"id": id, "code": l.code, "number": l.number, "url": url, "expires": l.expires, "join": l.app})
 }
 
 // takeAppJoin is the desktop app's request j names, taken (it admits one device), if j's secret is
@@ -232,7 +268,7 @@ func (w *Web) apiAppPoll(rw http.ResponseWriter, r *http.Request, key string) {
 	}
 	switch {
 	case !l.answered:
-		writeJSON(rw, http.StatusOK, map[string]string{"status": "pending"})
+		writeJSON(rw, http.StatusOK, map[string]any{"status": "pending", "seen": l.seen})
 	case !l.allowed:
 		delete(w.apps.m, req.ID)
 		writeJSON(rw, http.StatusOK, map[string]string{"status": "denied"})
@@ -329,11 +365,12 @@ func (s Session) approves() bool {
 type appIDRequest struct {
 	ID    string `json:"id"`
 	Allow bool   `json:"allow"`
+	Pick  int    `json:"pick,omitempty"` // the number picked, to allow
 }
 
 // appAsked is the pending request a logged-in browser names, and the answer it sends; when it
 // is not (not logged in, no such request) it has answered.
-func (w *Web) appAsked(rw http.ResponseWriter, r *http.Request) (sess Session, l *appLogin, allow, ok bool) {
+func (w *Web) appAsked(rw http.ResponseWriter, r *http.Request) (sess Session, l *appLogin, req appIDRequest, ok bool) {
 	sess, ok = w.identify(r, w.now())
 	if !ok {
 		writeJSON(rw, http.StatusUnauthorized, apiError{"unauthenticated"})
@@ -344,7 +381,6 @@ func (w *Web) appAsked(rw http.ResponseWriter, r *http.Request) (sess Session, l
 		writeJSON(rw, http.StatusForbidden, apiError{"added_device"})
 		return
 	}
-	var req appIDRequest
 	if ok = decodeJSON(rw, r, &req); !ok {
 		return
 	}
@@ -355,7 +391,7 @@ func (w *Web) appAsked(rw http.ResponseWriter, r *http.Request) (sess Session, l
 	if !ok {
 		writeJSON(rw, http.StatusNotFound, apiError{"expired"})
 	}
-	return sess, l, req.Allow, ok
+	return sess, l, req, ok
 }
 
 // codeKey is a short code as typed: its letters and digits alone, upper case ("3y4 tnp" is 3Y4-TNP).
@@ -395,7 +431,7 @@ func (w *Web) apiAppCode(rw http.ResponseWriter, r *http.Request, key string) {
 	id := ""
 	for k, l := range w.apps.m {
 		if !l.app && !l.answered && want != "" && codeKey(l.code) == want {
-			id = k
+			id, l.seen = k, true
 			break
 		}
 	}
@@ -414,14 +450,15 @@ func (w *Web) apiAppInfo(rw http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.apps.mu.Lock()
-	reply := map[string]any{"name": l.name, "app": l.app, "cli": l.cli, "platform": l.platform, "place": l.place, "code": l.code, "answered": l.answered}
+	reply := map[string]any{"name": l.name, "app": l.app, "cli": l.cli, "platform": l.platform, "place": l.place, "choices": l.choices, "answered": l.answered}
 	w.apps.mu.Unlock()
 	writeJSON(rw, http.StatusOK, reply)
 }
 
-// apiAppAnswer: the person allows the app (as their login) or turns it down; once.
+// apiAppAnswer: the person allows the app (as their login), picking the number it shows, or turns
+// it down; once. A wrong number picked turns it down too: the new device asks again.
 func (w *Web) apiAppAnswer(rw http.ResponseWriter, r *http.Request, key string) {
-	sess, l, allow, ok := w.appAsked(rw, r)
+	sess, l, req, ok := w.appAsked(rw, r)
 	if !ok {
 		return
 	}
@@ -431,8 +468,14 @@ func (w *Web) apiAppAnswer(rw http.ResponseWriter, r *http.Request, key string) 
 		writeJSON(rw, http.StatusConflict, apiError{"answered"})
 		return
 	}
+	wrong := req.Allow && req.Pick != l.number
+	allow := req.Allow && !wrong
 	l.answered, l.allowed, l.login = true, allow, sess.Login
 	w.apps.mu.Unlock()
-	w.log.Info("webapp: device login answered", "endpoint", sess.Login, "by", sess.ID, "allowed", allow, "computer", l.name, "client", key)
+	w.log.Info("webapp: device login answered", "endpoint", sess.Login, "by", sess.ID, "allowed", allow, "wrong", wrong, "computer", l.name, "client", key)
+	if wrong {
+		writeJSON(rw, http.StatusForbidden, apiError{"wrong_number"})
+		return
+	}
 	writeJSON(rw, http.StatusOK, map[string]bool{"ok": true})
 }

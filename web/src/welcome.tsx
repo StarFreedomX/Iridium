@@ -3,9 +3,10 @@
 // one thing, each skipped as wanted: a passkey for this device, its GitHub account, the app (the
 // desktop app on a computer, the home screen on a phone). A page with nothing to do here (no
 // passkeys in this browser, GitHub bound, in the app already, nothing to install) is not shown.
-// Pages slide in (g-page); the dots at the foot say where one is. Done or skipped, it is gone for
-// this device.
-import { ArrowRight, Check, Download, ExternalLink, KeyRound, LoaderCircle, Smartphone } from "lucide-react";
+// Pages slide in (g-page); the step line at the foot says where one is. Each page is its mark on a
+// lifted card, its title, and the pair of keys (choice.tsx): 跳过 and its action (kumo, 2026-12-08:
+// no line under the title). Done or skipped, it is gone for this device.
+import { Check, Download, KeyRound, LoaderCircle, Smartphone } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import type { GitHubList } from "./api/types.gen";
 import { useQuery } from "./api/query";
@@ -16,6 +17,7 @@ import { install, useInstall } from "./install";
 import { inApp } from "./irapp";
 import { errText } from "./toast";
 import { motion } from "./motion";
+import { Choice, StepLine, type ChoiceKey } from "./choice";
 import { cn, CopyKey, keep, PHONE } from "./ui";
 import { WELCOME } from "./welcomedue";
 
@@ -83,47 +85,33 @@ export default function Welcome({ gone }: { gone: () => void }) {
         )}
       </div>
       {steps && steps.length > 1 && (
-        <div className="flex shrink-0 justify-center gap-2 pb-[max(2rem,env(safe-area-inset-bottom))]" aria-hidden>
-          {steps.map((s, i) => (
-            <span key={s} className={cn("size-1.5 rounded-full transition-colors duration-(--dur-3)", i === at ? "bg-ink" : "bg-ink-4/50")} />
-          ))}
+        <div className="flex shrink-0 justify-center pb-[max(2rem,env(safe-area-inset-bottom))]">
+          <StepLine n={steps.length} at={at} />
         </div>
       )}
     </div>
   );
 }
 
-/** A page's head: its mark large, its title, one line. */
-function Head({ mark, title, line }: { mark: ReactNode; title: string; line: string }) {
+/** A page's head: its mark on a lifted card, its title; a line under it only where it says what to
+ *  do (the phone's menus to add it to the home screen). */
+function Head({ mark, title, line }: { mark: ReactNode; title: string; line?: string }) {
   return (
     <>
-      <div className="mb-6 grid size-18 place-items-center rounded-[22px] bg-fill text-ink">{mark}</div>
-      <h1 className="m-0 text-2xl font-semibold tracking-tight">{title}</h1>
-      <p className="m-0 mt-2 text-md text-ink-3">{line}</p>
+      <div className="g-picked mb-5 grid size-16 place-items-center rounded-[18px] text-ink">{mark}</div>
+      <h1 className="m-0 text-[20px] font-semibold tracking-tight">{title}</h1>
+      {line && <p className="m-0 mt-2 text-md text-ink-3">{line}</p>}
     </>
   );
 }
 
-const MAIN = "g-press flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-ink px-4 text-md font-medium text-on-ink disabled:opacity-60";
-const SECOND = "g-press flex h-11 w-full items-center justify-center gap-2 rounded-xl px-4 text-md text-ink-2 hover:g-picked";
-
-/** The keys at a page's foot: its own, then 跳过 (or 继续 once it is done). */
-function Keys({ children, next, done }: { children?: ReactNode; next: () => void; done?: boolean }) {
+/** The keys at a page's foot: 跳过 and its action (or 继续 alone once it is done); `also`, a second
+ *  way, in small words under them. */
+function Keys({ go, also, next, done }: { go?: ChoiceKey; also?: ReactNode; next: () => void; done?: boolean }) {
   return (
-    <div className="mt-10 flex w-full flex-col gap-2">
-      {done ? (
-        <button type="button" onClick={next} className={MAIN}>
-          {t("welcome.next")}
-          <ArrowRight size={17} />
-        </button>
-      ) : (
-        <>
-          {children}
-          <button type="button" onClick={next} className={SECOND}>
-            {t("welcome.skip")}
-          </button>
-        </>
-      )}
+    <div className="mt-5 flex w-full flex-col items-center gap-3">
+      {done ? <Choice go={{ children: t("welcome.next"), onClick: next }} /> : <Choice no={{ children: t("welcome.skip"), onClick: next }} go={go} />}
+      {!done && also}
     </div>
   );
 }
@@ -155,14 +143,9 @@ function PasskeyPage({ login, next }: { login: string; next: () => void }) {
   };
   return (
     <>
-      <Head mark={<KeyRound size={34} strokeWidth={1.6} />} title={t("welcome.passkey")} line={t("welcome.passkeyLine")} />
+      <Head mark={<KeyRound size={30} strokeWidth={1.6} />} title={t("welcome.passkey")} />
       <Said ok={done ? t("passkey.bound") : undefined} err={err} />
-      <Keys next={next} done={done}>
-        <button type="button" onClick={() => void bind()} disabled={busy} className={MAIN}>
-          {busy && <LoaderCircle size={16} className="animate-spin" />}
-          {t("welcome.passkeyKey")}
-        </button>
-      </Keys>
+      <Keys next={next} done={done} go={{ children: t("welcome.passkeyKey"), onClick: () => void bind(), busy }} />
     </>
   );
 }
@@ -174,7 +157,7 @@ function GitHubPage({ next }: { next: () => void }) {
   const g = useGitHubBind(() => setDone(true));
   return (
     <>
-      <Head mark={<GitHubMark size={34} />} title="GitHub" line={t("welcome.githubLine")} />
+      <Head mark={<GitHubMark size={30} />} title={t("welcome.github")} />
       {g.flow && !done ? (
         <div className="mt-6 flex items-center gap-2">
           <code className="font-mono text-2xl font-semibold tracking-widest select-all">{g.flow.code}</code>
@@ -200,29 +183,25 @@ function GitHubPage({ next }: { next: () => void }) {
         </form>
       ) : null}
       <Said ok={done ? t("welcome.githubDone") : undefined} err={done ? "" : g.said} wait={g.flow ? t("github.waiting") : undefined} />
-      <Keys next={next} done={done}>
-        {g.flow ? (
-          <a href={g.flow.uri} target="_blank" rel="noreferrer" onClick={() => void navigator.clipboard?.writeText(g.flow!.code).catch(() => {})} className={MAIN}>
-            {t("github.open")}
-            <ExternalLink size={15} />
-          </a>
-        ) : paste ? (
-          <button type="button" onClick={() => g.put(token)} disabled={g.busy || !token.trim()} className={MAIN}>
-            {g.busy && <LoaderCircle size={16} className="animate-spin" />}
-            {t("github.bindKey")}
-          </button>
-        ) : (
-          <>
-            <button type="button" onClick={g.begin} disabled={g.busy} className={MAIN}>
-              {g.busy && <LoaderCircle size={16} className="animate-spin" />}
-              {t("github.authorize")}
-            </button>
-            <button type="button" onClick={() => (setPaste(true), g.clear())} className={SECOND}>
+      <Keys
+        next={next}
+        done={done}
+        go={
+          g.flow
+            ? { children: t("welcome.githubOpen"), href: g.flow.uri, external: true, onClick: () => void navigator.clipboard?.writeText(g.flow!.code).catch(() => {}) }
+            : paste
+              ? { children: t("github.bindKey"), onClick: () => g.put(token), disabled: !token.trim(), busy: g.busy }
+              : { children: t("welcome.githubKey"), onClick: g.begin, busy: g.busy }
+        }
+        also={
+          !g.flow &&
+          !paste && (
+            <button type="button" onClick={() => (setPaste(true), g.clear())} className="g-press rounded-md px-2 py-1 text-sm text-ink-3 hover:text-ink-2">
               {t("github.usePaste")}
             </button>
-          </>
-        )}
-      </Keys>
+          )
+        }
+      />
     </>
   );
 }
@@ -233,27 +212,17 @@ function AppPage({ next }: { next: () => void }) {
   if (phone())
     return (
       <>
-        <Head mark={<Smartphone size={34} strokeWidth={1.6} />} title={t("welcome.home")} line={t(installs === "ios" ? "welcome.homeIos" : installs === "mac" ? "welcome.homeMac" : "welcome.homeLine")} />
+        <Head mark={<Smartphone size={30} strokeWidth={1.6} />} title={t("welcome.home")} line={installs === "ios" ? t("welcome.homeIos") : installs === "mac" ? t("welcome.homeMac") : undefined} />
         <Said ok={done ? t("welcome.homeDone") : undefined} />
-        <Keys next={next} done={done || installs === "ios" || installs === "mac"}>
-          <button type="button" onClick={() => void install().then(() => setDone(true))} className={MAIN}>
-            {t("settings.install")}
-          </button>
-        </Keys>
+        <Keys next={next} done={done || installs === "ios" || installs === "mac"} go={{ children: t("welcome.homeKey"), onClick: () => void install().then(() => setDone(true)) }} />
       </>
     );
   const d = appDownload();
   return (
     <>
-      <Head mark={<Download size={34} strokeWidth={1.6} />} title={t("welcome.app")} line={t("welcome.appLine")} />
+      <Head mark={<Download size={30} strokeWidth={1.6} />} title={t("welcome.app")} />
       <Said ok={done ? t("app.downloaded") : undefined} />
-      <Keys next={next} done={done}>
-        {d && (
-          <a href={d.url} onClick={() => setTimeout(() => setDone(true), 300)} className={MAIN}>
-            {t("welcome.appKey", { os: d.os })}
-          </a>
-        )}
-      </Keys>
+      <Keys next={next} done={done} go={d ? { children: t("welcome.appKey", { os: d.os }), href: d.url, onClick: () => setTimeout(() => setDone(true), 300) } : undefined} />
     </>
   );
 }

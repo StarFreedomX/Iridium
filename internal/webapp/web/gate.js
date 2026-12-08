@@ -51,10 +51,11 @@ const S = {
   back: ['返回', 'Back'],
   badCode: ['代码不对', 'Wrong code'],
   renewLocked: ['续期已锁定，1 小时后再试', 'Renewal locked. Try again in an hour.'],
-  cliAsk: ['「{name}」上的 ir 命令行请求以你的身份登录 {server}', 'ir at a terminal on "{name}" asks to sign in to {server} as you'],
-  appAsk: ['「{name}」上的 Iridium 应用请求以你的身份登录 {server}', 'The Iridium app on "{name}" asks to sign in to {server} as you'],
-  deviceAsk: ['新设备请求登录 {server}', 'A new device asks to sign in to {server}'],
-  appCheck: ['核对对方显示的代码', 'Check it against the code it shows'],
+  asks: ['请求登录', 'Asks to sign in'],
+  newDevice: ['新设备', 'New device'],
+  pickLabel: ['选择对方显示的数字', 'The number it shows'],
+  addPick: ['在已登录的设备上选择这个数字', 'Pick this number on the signed-in device'],
+  wrongNumber: ['数字不对，已拒绝', 'Wrong number. Denied.'],
   addedDevice: ['这个浏览器由其他设备添加，不能再添加设备', 'This browser was added by another device and cannot add one'],
   allow: ['允许', 'Allow'],
   deny: ['拒绝', 'Deny'],
@@ -441,7 +442,7 @@ async function askAdd() {
   const verifier = bufToB64u(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(secret)));
   const s = await api('/_ir/api/app/start', { device: true, verifier });
   if (s.status !== 200) return { error: requestError(s) };
-  const a = { id: s.data.id, code: s.data.code, secret, at: Date.now() };
+  const a = { id: s.data.id, code: s.data.code, number: s.data.number, secret, at: Date.now() };
   try { sessionStorage.setItem(ADD_KEY, JSON.stringify(a)); } catch { /* storage unavailable */ }
   return a;
 }
@@ -452,10 +453,14 @@ function dropAdd() {
   try { sessionStorage.removeItem(ADD_KEY); } catch { /* storage unavailable */ }
 }
 
-function drawAdd(a) {
-  $('add-code').textContent = a.code;
+/** Its code, typed on a signed-in device; once typed there (seen), its number in its place, the
+ *  one to pick there (number matching). */
+function drawAdd(a, seen) {
+  const pick = seen && a.number;
+  $('add-code').textContent = pick ? String(a.number) : a.code;
+  $('add-code').classList.toggle('number', !!pick);
   // Where the signed-in device types it: the identity page has no 添加设备 (kumo, 2026-12-07).
-  document.querySelector('#add .note').textContent = t('addHint').replace('{url}', location.host + '/_ir/app');
+  document.querySelector('#add .note').textContent = pick ? t('addPick') : t('addHint').replace('{url}', location.host + '/_ir/app');
 }
 
 /** One state of the login view's cell: the two ways, or 添加设备. */
@@ -482,7 +487,7 @@ async function startAdd(then) {
     let p;
     try { p = await api('/_ir/api/app/poll', { id: a.id, secret: a.secret }); } catch { addTimer = setTimeout(poll, 4000); return; }
     if (p.status === 404 || p.data.status === 'denied') return dropAdd(), startAdd(then); // over: a new one
-    if (p.data.status !== 'allowed') { addTimer = setTimeout(poll, 2000); return; }
+    if (p.data.status !== 'allowed') { drawAdd(a, p.data.seen); addTimer = setTimeout(poll, 2000); return; }
     const k = await newKey();
     const f = await api('/_ir/api/app/finish', { ticket: p.data.ticket, key: k ? k.pub : undefined });
     dropAdd();
@@ -626,23 +631,30 @@ async function showApp(id) {
   if (r.status === 403 && r.data.code === 'added_device') return done(t('addedDevice'));
   if (r.status !== 200 || r.data.answered) return done(t('appExpired'));
   view('app');
-  const ask = $('app-ask');
-  const what = r.data.app || r.data.cli
-    ? t(r.data.cli ? 'cliAsk' : 'appAsk').replace('{server}', location.host).replace('{name}', r.data.name)
-    : t('deviceAsk').replace('{server}', location.host);
-  const from = [r.data.app || r.data.cli ? '' : r.data.platform, r.data.place ? regionName(r.data.place) : ''].filter(Boolean).join('  ');
-  ask.replaceChildren(Object.assign(document.createElement('strong'), { textContent: what }),
-    Object.assign(document.createElement('span'), { textContent: from ? `${from}\n${t('appCheck')}` : t('appCheck') }));
-  $('app-code').textContent = r.data.code;
-  const answer = (allow) => async () => {
-    const a = await api('/_ir/api/app/answer', { id, allow });
+  const named = r.data.app || r.data.cli;
+  // What asks at the top left: its face (a computer, or a phone), its badge, its name; 请求登录 · where.
+  $('app-ask').textContent = named ? r.data.name : r.data.platform || t('newDevice');
+  $('app-from').textContent = [t('asks'), r.data.place ? regionName(r.data.place) : ''].filter(Boolean).join(' · ');
+  const phone = !named && /iPhone|iPad|Android/.test(r.data.platform || '');
+  $('ask-computer').toggleAttribute('hidden', phone); // an SVG has no .hidden
+  $('ask-phone').toggleAttribute('hidden', !phone);
+  $('ask-badge').textContent = r.data.app ? 'Ir' : '>_';
+  $('ask-badge').hidden = !named;
+  // Number matching: the one the asking device shows allows it; another turns it down (server-side).
+  const answer = (allow, pick) => async () => {
+    const a = await api('/_ir/api/app/answer', allow ? { id, allow, pick } : { id, allow });
     if (a.status === 200 && allow) allowed(!!r.data.app);
     else if (a.status === 200) done(t('appDenied'));
+    else if (a.status === 403 && a.data.code === 'wrong_number') done(t('wrongNumber'));
     else if (a.status === 404 || a.status === 409) done(t('appExpired'));
     else if (a.status === 403 && a.data.code === 'added_device') done(t('addedDevice'));
     else status(requestError(a), true);
   };
-  $('app-allow').onclick = () => busy($('app-allow'), answer(true));
+  $('app-choices').replaceChildren(...(r.data.choices || []).map((n) => {
+    const b = Object.assign(document.createElement('button'), { type: 'button', textContent: String(n) });
+    b.onclick = () => busy(b, answer(true, n));
+    return b;
+  }));
   $('app-deny').onclick = () => busy($('app-deny'), answer(false));
 }
 

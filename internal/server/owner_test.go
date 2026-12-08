@@ -162,11 +162,14 @@ func TestDesktopComputerOwner(t *testing.T) {
 		app := &browser{l: l}
 		secret := "the app's secret " + machine
 		v := sha256.Sum256([]byte(secret))
-		var st struct{ ID string }
+		var st struct {
+			ID     string
+			Number int
+		}
 		if code := app.do("POST", "/_ir/api/app/start", map[string]string{"name": "kumo-mac", "verifier": base64.RawURLEncoding.EncodeToString(v[:]), "machine": machine}, &st); code != 200 {
 			t.Fatalf("app/start: %d", code)
 		}
-		if code := b.do("POST", "/_ir/api/app/answer", map[string]any{"id": st.ID, "allow": true}, nil); code != 200 {
+		if code := b.do("POST", "/_ir/api/app/answer", map[string]any{"id": st.ID, "allow": true, "pick": st.Number}, nil); code != 200 {
 			t.Fatalf("app/answer: %d", code)
 		}
 		var p struct{ Status, Ticket string }
