@@ -1,8 +1,8 @@
 // What is not on this Iridium carries its node's face at its own face's lower right (kumo,
 // 2026-12-08, docs/node.md "目标"): an agent or a person of another Iridium linked here, a session
 // that Iridium runs, its channels and groups. No "Link" in words: pointed at, the node's name; a
-// card, a line 节点：<name>. The node's face, none given Iridium's mark (PeerFace); not connected,
-// greyed. One badge (NodeBadge), one lookup (useNode, of node.ts nodeOf).
+// card, a line 节点：<name>. The node's face, none given its name's first letter on a disc of its
+// colour (PeerFace; kumo, 2026-12-08: not Iridium's mark); not connected, greyed. One badge (NodeBadge), one lookup (useNode, of node.ts nodeOf).
 import type { ReactNode } from "react";
 import { useApps } from "./data";
 import { t } from "./i18n";
@@ -32,10 +32,10 @@ export function NodeBadge({ node, size }: { node: NodeInfo; size: number }) {
         role="img"
         aria-label={node.name}
         data-node={node.id}
-        className={cn("absolute grid", node.face ? "rounded-full" : "rounded-[30%]", !node.online && "opacity-50 grayscale")}
+        className={cn("absolute grid rounded-full", !node.online && "opacity-50 grayscale")}
         style={{ right: out, bottom: out, boxShadow: "0 0 0 1.5px var(--row-bg, var(--paper))" }}
       >
-        <PeerFace src={node.face} size={size} />
+        <PeerFace src={node.face} size={size} id={node.id} name={node.name} />
       </span>
     </Tip>
   );

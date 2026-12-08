@@ -129,6 +129,10 @@ const fnv = (s: string) => {
   return h >>> 0;
 };
 
+/** The hue (OKLCH degrees) a string hashes to, the same on every device: a face of none of its
+ *  own drawn in it (a node's, ui.tsx PeerFace). */
+export const seedHue = (seed: string) => fnv(seed) % 360;
+
 /** Each one's hue, as near its own (its avatar's, else one its ID hashes to) as the others let it:
  *  those with an avatar's colour take theirs first, by ID, so the same logins come out the same on
  *  every device; one too near a hue taken moves to the nearest one far enough from all, or, with

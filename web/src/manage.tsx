@@ -803,10 +803,10 @@ function LinksList({ links, peers, apps }: { links: ServerLink[]; peers: App[]; 
       <Head name="Link" />
       <Block>
         {links.map((l) => (
-          <ItemRow key={l.id} id={`k:${l.id}`} face={<PeerFace src={peerOf(l, apps)?.avatar} size={FACE} />} name={<span className="truncate">{l.name}</span>} line={<LinkState l={l} />} onClick={() => nav.open(`k:${l.id}`)} />
+          <ItemRow key={l.id} id={`k:${l.id}`} face={<PeerFace src={peerOf(l, apps)?.avatar} size={FACE} id={l.app || l.id} name={l.name} />} name={<span className="truncate">{l.name}</span>} line={<LinkState l={l} />} onClick={() => nav.open(`k:${l.id}`)} />
         ))}
         {peers.map((a) => (
-          <ItemRow key={a.id} id={`p:${a.id}`} face={<PeerFace src={a.avatar} size={FACE} />} name={<span className="truncate">{a.name}</span>} line={<Seen online={a.online} at={a.lastSeenAt || a.createdAt || 0} />} onClick={() => nav.open(`p:${a.id}`)} />
+          <ItemRow key={a.id} id={`p:${a.id}`} face={<PeerFace src={a.avatar} size={FACE} id={a.id} name={a.name} />} name={<span className="truncate">{a.name}</span>} line={<Seen online={a.online} at={a.lastSeenAt || a.createdAt || 0} />} onClick={() => nav.open(`p:${a.id}`)} />
         ))}
         <AddItemRow id="link-new" label={t("manage.new")} onClick={() => nav.open(NEW_LINK)} />
       </Block>

@@ -6,6 +6,7 @@ import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import type { App, Session, Workspace } from "../src/api/types.gen";
+import { seedHue } from "../src/hues";
 import { t } from "../src/i18n";
 import { badgeSize, nodeIn, nodeOf } from "../src/node";
 import { NodeBadge, NodeGroupMark, NodeGroupState, NodeLine, useNode, WithNode } from "../src/nodebadge";
@@ -69,7 +70,7 @@ describe("the badge", () => {
   const draw = async (el: ReactNode) => act(async () => root.render(<QueryClientProvider client={client}>{el}</QueryClientProvider>));
   const face = <span data-face="" />;
 
-  test("the node's face, named; none given, Iridium's mark; not connected, greyed", async () => {
+  test("the node's face, named; none given, its name's first letter on a disc of its colour, never Iridium's mark; not connected, greyed", async () => {
     await draw(
       <>
         <NodeBadge node={nodeIn("otae", APPS)} size={10} />
@@ -82,7 +83,10 @@ describe("the badge", () => {
     expect(a!.className).not.toContain("grayscale");
     expect(b!.getAttribute("aria-label")).toBe("Bee");
     expect(b!.querySelector("img")).toBeNull();
-    expect(b!.querySelector("svg")).not.toBeNull();
+    expect(b!.querySelector("svg")).toBeNull();
+    expect(b!.textContent).toBe("B");
+    const disc = b!.firstElementChild as HTMLElement;
+    expect(disc.style.getPropertyValue("--face")).toBe(`oklch(0.62 0.14 ${seedHue("bee")})`);
     expect(b!.className).toContain("grayscale");
     // No "Link" in words.
     expect(host.textContent).not.toMatch(/link/i);
@@ -134,7 +138,8 @@ describe("the badge", () => {
       </>,
     );
     expect(host.querySelector("[data-node]")?.getAttribute("aria-label")).toBe("Bee");
-    expect(host.textContent).toBe(t("status.offline"));
+    // Its letter on its badge, then 已断开.
+    expect(host.textContent).toBe("B" + t("status.offline"));
   });
 });
 

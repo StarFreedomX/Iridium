@@ -256,13 +256,13 @@ const weekdayName = (wd: number, narrow = false) => {
 
 /** A login in the usage: its avatar and name; "" (who began the turns not known) and removed
  *  ones said so. The avatar takes the login's colour as a tint, not a ring. Another Iridium
- *  linked: its face, Iridium's mark where it gave none. */
+ *  linked: its face, its name's first letter where it gave none. */
 function who(u: Usage | undefined, id: string): { name: string; mark: (size: number, tint?: string) => ReactNode } {
   const x = u?.terminals[id];
   if (x)
     return {
       name: x.name,
-      mark: (n, tint) => (x.app === SystemID ? <SystemMark size={n} tint={tint} /> : x.type === "iridium" ? <PeerFace src={x.avatar} size={n} /> : (
+      mark: (n, tint) => (x.app === SystemID ? <SystemMark size={n} tint={tint} /> : x.type === "iridium" ? <PeerFace src={x.avatar} size={n} id={id} name={x.name} /> : (
           <WithNode of={id} size={n}>
             <Avatar src={x.avatar} name={x.name} size={n} tint={tint} />
           </WithNode>
@@ -1317,7 +1317,7 @@ function GroupHead({ id, u, xs, metric, on, open, onOpen, onOnly }: { id: string
   return (
     <div data-row={`g:${id}`} className="g-fade -mx-1.5 flex min-w-0 items-center">
       <button type="button" aria-expanded={open} {...hold} className={cn("g-press flex min-w-0 flex-1 items-center gap-2.5 rounded-md px-1.5 py-1.5 text-left outline-offset-1 hover:g-picked", PRESS)}>
-        <span className={cn("grid transition-[opacity,filter] duration-(--dur-2)", !on && OUT)}>{id === IRIDIUM ? <ServerFace size={26} /> : w?.type === "iridium" ? <PeerFace src={w.avatar} size={26} /> : <Avatar src={w?.avatar} name={name} size={26} />}</span>
+        <span className={cn("grid transition-[opacity,filter] duration-(--dur-2)", !on && OUT)}>{id === IRIDIUM ? <ServerFace size={26} /> : w?.type === "iridium" ? <PeerFace src={w.avatar} size={26} id={id} name={name} /> : <Avatar src={w?.avatar} name={name} size={26} />}</span>
         <span className={cn("flex min-w-0 flex-1 items-baseline gap-2 transition-[opacity,filter] duration-(--dur-2)", !on && OUT)}>
           <span className="flex min-w-0 flex-1 items-center gap-1">
             <span className="truncate text-sm font-medium">{name}</span>

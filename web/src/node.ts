@@ -8,8 +8,8 @@ import type { App } from "./api/types.gen";
 /** The app type a node is here (docs/link.md: a Link is the other's Satori app). */
 export const NODE_TYPE = "iridium";
 
-/** A node as a face's badge and a card show it: its app's ID, name and face (none: Iridium's
- *  mark, ui.tsx PeerFace), and whether it is connected now. */
+/** A node as a face's badge and a card show it: its app's ID, name and face (none: its name's
+ *  first letter, ui.tsx PeerFace), and whether it is connected now. */
 export type NodeInfo = { id: string; name: string; face?: string; online: boolean };
 
 /** What may say where it is: an ID ("<app>/<login>", "<app>/<channel>"), or a row with its node

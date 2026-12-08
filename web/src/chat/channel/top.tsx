@@ -538,7 +538,7 @@ function InviteBody({ id, done }: { id: string; done: () => void }) {
               },
             ]
           : []),
-        ...peers.map((a) => ({ id: a.id, face: <PeerFace src={a.avatar} size={14} />, name: a.name, body: <FarRows id={id} app={a} logins={loginsOf(a.id)} wake={wake} setWake={setWake} done={done} /> })),
+        ...peers.map((a) => ({ id: a.id, face: <PeerFace src={a.avatar} size={14} id={a.id} name={a.name} />, name: a.name, body: <FarRows id={id} app={a} logins={loginsOf(a.id)} wake={wake} setWake={setWake} done={done} /> })),
       ]}
     />
   );

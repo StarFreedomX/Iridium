@@ -1,5 +1,6 @@
 // Shared pieces (from the style sample, web/sample): tooltips that also open on long-press, the
 // popover shell, icon keys, agent logos with their status lamp, terminal avatars, switches.
+import { seedHue } from "./hues";
 import { PatternFace } from "./pattern";
 import { Dialog } from "@base-ui/react/dialog";
 import { Menu } from "@base-ui/react/menu";
@@ -678,9 +679,17 @@ export function Avatar({ src, name, size = 20, type, badge, badgeSize, badgeLabe
   );
 }
 
-/** An Iridium's face where it has given none: Iridium's own mark, square as the app's (never round), not a letter (kumo, 2026-12-05). */
-export function PeerFace({ src, size }: { src?: string; size: number }) {
-  return src ? <Avatar src={src} name="" size={size} /> : <IrMark size={size} className="text-ink" />;
+/** Another Iridium's face (a node's): the one it gave; none given, its name's first letter on a
+ *  disc of the colour its id hashes to (kumo, 2026-12-08: never Iridium's mark, which every node
+ *  is and so tells none apart). id: its app's ID here; name: its name here. */
+export function PeerFace({ src, size, id, name }: { src?: string; size: number; id: string; name: string }) {
+  const tint = `oklch(0.62 0.14 ${seedHue(id)})`;
+  if (src) return <Avatar src={src} name={name} size={size} tint={tint} />;
+  return (
+    <span aria-hidden className="grid shrink-0 place-items-center rounded-full font-medium text-[oklch(1_0_0)] select-none" style={{ width: size, height: size, ["--face" as string]: tint, background: "var(--face)", fontSize: Math.max(6, Math.round(size * 0.55)), lineHeight: 1 }}>
+      {[...(name.trim() || id)][0]?.toUpperCase()}
+    </span>
+  );
 }
 
 /** An avatar that a press changes: under a pointer a shade over the face, the circle exactly, and a
