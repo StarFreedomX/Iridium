@@ -34,14 +34,26 @@ func (f facts) Session(id string) (SessionFacts, bool) {
 	return s, ok
 }
 
-// withFacts gives the rig's relay facts of sessions ids, each by its id as its name, its process
-// running (one that is not starts with its system prompt as it is now: nothing to tell).
+// AgentColors are the colours of ch's agents in self.
+func (f facts) AgentColors(ch string) (map[string]string, bool) {
+	out := map[string]string{}
+	for _, m := range f.r.agentMembers(ch) {
+		id := strings.TrimPrefix(m.ID, "agent:")
+		if c := f.self[id].Color; c != "" {
+			out[id] = c
+		}
+	}
+	return out, true
+}
+
+// withFacts gives the rig's relay facts of sessions ids, each by its id as its name, blue, its
+// process running (one that is not starts with its system prompt as it is now: nothing to tell).
 func (g *rig) withFacts(ids ...string) facts {
 	f := facts{logFacts: logFacts{g.r}, self: map[string]SessionFacts{}}
 	g.ss.mu.Lock()
 	defer g.ss.mu.Unlock()
 	for _, id := range ids {
-		f.self[id] = SessionFacts{Self: assemble.Self{Session: id, Name: id, IR: true}, Model: "m"}
+		f.self[id] = SessionFacts{Self: assemble.Self{Session: id, Name: id, IR: true}, Model: "m", Color: "blue"}
 		g.ss.states[id].Live = true
 	}
 	g.r.facts = f
@@ -157,6 +169,133 @@ func TestIridiumWords(t *testing.T) {
 	g.r.Own("a", "persona")
 	if got := g.call("c1", "a", "four"); strings.Contains(got, "<iridium>") {
 		t.Errorf("told its own change:\n%s", got)
+	}
+}
+
+// Its colour (docs/inputs.md "账"): a person's change told once, as a rename is, however it
+// started meanwhile (no system prompt gives it); taken off, told so; its own not told back; none
+// told where its ledger is of before agents had one.
+func TestColorChanged(t *testing.T) {
+	g := newRig(t)
+	g.channel("c1", 0, "a")
+	f := g.withFacts("a")
+	g.call("c1", "a", "one")
+	color := func(c string) {
+		s := f.self["a"]
+		s.Color = c
+		f.self["a"] = s
+	}
+	color("green")
+	if got := g.call("c1", "a", "two"); !strings.Contains(got, "<iridium>\n<changed reason=\"a person coloured you green\"></changed>\n</iridium>") {
+		t.Errorf("coloured:\n%s", got)
+	}
+	if got := g.call("c1", "a", "three"); strings.Contains(got, "<iridium>") {
+		t.Errorf("told twice:\n%s", got)
+	}
+	// Taken off while it was not running: told all the same.
+	color("")
+	g.ss.mu.Lock()
+	g.ss.states["a"].Live = false
+	g.ss.mu.Unlock()
+	if got := g.call("c1", "a", "four"); !strings.Contains(got, `<changed reason="a person took your colour; you have none"></changed>`) {
+		t.Errorf("taken off:\n%s", got)
+	}
+	g.ss.mu.Lock()
+	g.ss.states["a"].Live = true
+	g.ss.mu.Unlock()
+	// Its own: not told back.
+	color("purple")
+	g.r.Lock("a")() // the last call's ledger kept
+	g.r.Own("a", "color")
+	if got := g.call("c1", "a", "five"); strings.Contains(got, "<changed") {
+		t.Errorf("told its own colour:\n%s", got)
+	}
+	// A ledger of before colours were (none kept): no change told, the colour kept from then on.
+	g.r.Lock("a")()
+	l, _ := g.r.ledger.SessionLedger("a")
+	l.Color = nil
+	if err := g.r.ledger.PutSessionLedger("a", l); err != nil {
+		t.Fatal(err)
+	}
+	color("red")
+	if got := g.call("c1", "a", "six"); strings.Contains(got, "<changed") {
+		t.Errorf("an old ledger told a change:\n%s", got)
+	}
+	g.r.Lock("a")()
+	if l, _ := g.r.ledger.SessionLedger("a"); l.Color == nil || *l.Color != "red" {
+		t.Errorf("kept: %v", l.Color)
+	}
+	color("orange")
+	if got := g.call("c1", "a", "seven"); !strings.Contains(got, `<changed reason="a person coloured you orange">`) {
+		t.Errorf("after it:\n%s", got)
+	}
+}
+
+// A name and a colour to choose (docs/inputs.md): asked where it lacks either, together where it
+// lacks both, every ledger.TodoEvery calls; the colours no other agent of its work channel has
+// said, none where all are taken.
+func TestNameAndColorTodo(t *testing.T) {
+	g := newRig(t)
+	g.channel("c1", 0, "a", "b", "c")
+	f := g.withFacts("a", "b", "c")
+	set := func(id, name, color string) {
+		s := f.self[id]
+		s.Self.Name, s.Color = name, color
+		f.self[id] = s
+	}
+	set("a", "", "")
+	set("b", "b", "red")
+	set("c", "c", "blue")
+	both := "<todo>choose your name and colour: ir api PATCH internal/self name=<name> color=<colour>\n(a name as anime characters have: an everyday given name, or a thing whose meaning fits; short, easy to call; colour one of red, orange, yellow, green, blue, purple; not yet taken in this channel: orange, yellow, green, purple)</todo>"
+	if got := g.call("c1", "a", "one"); !strings.Contains(got, both) {
+		t.Errorf("both:\n%s", got)
+	}
+	// Named: its colour alone, at the next time it is due.
+	set("a", "Rin", "")
+	for i := range 9 {
+		if got := g.call("c1", "a", fmt.Sprint("n", i)); strings.Contains(got, "<todo>choose") {
+			t.Errorf("asked again at %d:\n%s", i, got)
+		}
+	}
+	only := "<todo>choose your colour: ir api PATCH internal/self color=<colour>\n(one of red, orange, yellow, green, blue, purple; not yet taken in this channel: orange, yellow, green, purple)</todo>"
+	if got := g.call("c1", "a", "ten"); !strings.Contains(got, only) {
+		t.Errorf("its colour:\n%s", got)
+	}
+	// Every colour taken: no clause.
+	for i, c := range []string{"orange", "yellow", "green", "purple"} {
+		id := fmt.Sprint("x", i)
+		g.session(id, 0)
+		if _, err := g.log.Join("c1", id, nil, id); err != nil {
+			t.Fatal(err)
+		}
+		f.self[id] = SessionFacts{Self: assemble.Self{Session: id, Name: id}, Color: c}
+	}
+	if free := g.r.freeColors("a", "c1"); len(free) != 0 {
+		t.Errorf("free: %v", free)
+	}
+	if free := g.r.freeColors("b", "c1"); len(free) != 1 || free[0] != "red" {
+		t.Errorf("free but its own: %v", free)
+	}
+	if free := g.r.freeColors("a", ""); free != nil {
+		t.Errorf("no channel: %v", free)
+	}
+	// A name alone: as before.
+	set("a", "", "green")
+	g.r.Lock("a")()
+	l, _ := g.r.ledger.SessionLedger("a")
+	l.NameAt = 0
+	if err := g.r.ledger.PutSessionLedger("a", l); err != nil {
+		t.Fatal(err)
+	}
+	if got := g.call("c1", "a", "eleven"); !strings.Contains(got, "<todo>choose your name: ir api PATCH internal/self name=<name>\n(a name as anime characters have: an everyday given name, or a thing whose meaning fits; short, easy to call)</todo>") {
+		t.Errorf("its name:\n%s", got)
+	}
+	// Both had: never asked.
+	set("a", "Rin", "green")
+	for i := range 12 {
+		if got := g.call("c1", "a", fmt.Sprint("m", i)); strings.Contains(got, "<todo>choose") {
+			t.Errorf("asked with both at %d:\n%s", i, got)
+		}
 	}
 }
 

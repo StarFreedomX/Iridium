@@ -113,6 +113,60 @@ func TestProfileChangesTold(t *testing.T) {
 	}
 }
 
+// An agent's colour (kumo, 2026-12-08): its session's colour tag, set by PATCH internal/self as the
+// list's row sets it (the row carries it); one of the six, "" none, else 400; a person has none.
+// A person's change of it is told with its next call, once, as a rename is; its own is not.
+func TestAgentColor(t *testing.T) {
+	t.Parallel()
+	l := startWith(t, withDiscover(t))
+	ch := l.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: l.work, Text: "first"})
+	l.waitReply("web", ch, "ok: first")
+	var ms api.ChannelMembers
+	l.want(200, "web", "POST", "/v1/internal/channels/"+ch+"/members", api.NewMember{Agent: api.AgentClaude}, &ms)
+	second := ms.Members[len(ms.Members)-1].Session
+	var p api.Profile
+	l.want(200, "agent-in:"+second, "PATCH", "/v1/internal/self", map[string]any{"color": "green"}, &p)
+	if p.Color != api.ColorGreen || l.s.st.Overlay(second).Color != "green" {
+		t.Fatalf("coloured: %+v %+v", p, l.s.st.Overlay(second))
+	}
+	var row api.Session
+	l.want(200, "web", "GET", "/v1/internal/sessions/"+second, nil, &row)
+	if row.Color != api.ColorGreen {
+		t.Errorf("its row: %q", row.Color)
+	}
+	for _, bad := range []string{"gray", "#00ff00", "Green"} {
+		l.want(400, "agent-in:"+second, "PATCH", "/v1/internal/self", map[string]any{"color": bad}, nil)
+	}
+	l.want(400, "web", "PATCH", "/v1/internal/sessions/"+second, map[string]any{"color": "gray"}, nil)
+	l.want(400, "web", "PATCH", "/v1/internal/self", map[string]any{"color": "red"}, nil)
+	if l.s.st.Overlay(second).Color != "green" {
+		t.Errorf("refused, changed: %q", l.s.st.Overlay(second).Color)
+	}
+	var off api.Profile
+	l.want(200, "agent-in:"+second, "PATCH", "/v1/internal/self", map[string]any{"color": ""}, &off)
+	if off.Color != "" || off.Session != second || l.s.st.Overlay(second).Color != "" {
+		t.Errorf("taken off: %+v", off)
+	}
+
+	// Told: a person's (the sidebar's PATCH), once; its own, not.
+	l.wantSat(200, "web", "message.create", map[string]any{"channel_id": ch, "content": "@claude2 one"}, nil)
+	given(t, l, second, 1)
+	l.want(200, "web", "PATCH", "/v1/internal/sessions/"+second, map[string]any{"color": "red"}, nil)
+	l.wantSat(200, "web", "message.create", map[string]any{"channel_id": ch, "content": "@claude2 two"}, nil)
+	if rows := given(t, l, second, 2); strings.Count(rows[0].Record, `a person coloured you red`) != 1 {
+		t.Errorf("not told of its colour: %s", rows[0].Record)
+	}
+	l.wantSat(200, "web", "message.create", map[string]any{"channel_id": ch, "content": "@claude2 three"}, nil)
+	if rows := given(t, l, second, 3); strings.Contains(rows[0].Record, "coloured") {
+		t.Errorf("told twice: %s", rows[0].Record)
+	}
+	l.want(200, "agent-in:"+second, "PATCH", "/v1/internal/self", map[string]any{"color": "purple"}, nil)
+	l.wantSat(200, "web", "message.create", map[string]any{"channel_id": ch, "content": "@claude2 four"}, nil)
+	if rows := given(t, l, second, 4); strings.Contains(rows[0].Record, "colour") {
+		t.Errorf("told its own colour: %s", rows[0].Record)
+	}
+}
+
 // Memory and recall (docs/channels.md "记忆"): an agent keeps a note, finds it and the
 // channel's words again; a role's card has a copy of its session's, and a session started from
 // it a copy of the card's.

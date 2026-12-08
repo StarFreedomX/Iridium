@@ -1,0 +1,125 @@
+// An agent's colour (kumo, 2026-12-08): its session's colour tag (colors.tsx), a highlighter's
+// stroke over its name wherever a channel shows it (its card here), the six dots of a row's menu at
+// the foot of its face's menu for one who may set it (not a guest), set as the sidebar sets a row's
+// (pending.ts: drawn at once); a person none; a node's agent's as its node gave its state, no dots.
+import { Tooltip } from "@base-ui/react/tooltip";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { act, type ReactNode } from "react";
+import { createRoot } from "react-dom/client";
+import { afterEach, beforeEach, describe, expect, test } from "vitest";
+import type { App, Login, Me, Session, SessionState } from "../src/api/types.gen";
+import type { AgentRow } from "../src/chat/channel/lib";
+import { AgentCard, AgentFace } from "../src/chat/channel/members";
+import { t } from "../src/i18n";
+import { fromServer } from "../src/pending";
+import { setCarried } from "../src/store";
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+const app = (id: string, more: Partial<App>): App => ({ id, name: id, online: true, usedToday: 0, ...more });
+const APPS = [app("otae", { type: "iridium", name: "otae" }), app("ir_web", { web: true })];
+const ME: Me = { id: "o1", name: "kumo", app: "ir_web", login: "o1", local: true, public: false, usedToday: 0 };
+const GUEST: Me = { ...ME, local: false, web: true, guest: true };
+
+const mio: AgentRow = { session: "s1", member: "agent:s1", agent: "claude", nick: "Mio", name: "Claude Opus", status: "idle", on: [] };
+const kaede: AgentRow = { session: "k1", member: "otae/agent:k1", agent: "claude", nick: "Kaede", name: "Claude Opus", status: "idle", on: [], node: "otae" };
+const row = (color?: Session["color"]): Session => ({ id: "s1", agent: "claude", cwd: "/w", status: "idle", updatedAt: 1, ...(color ? { color } : {}) }) as Session;
+
+let client: QueryClient;
+let sent: { url: string; method: string; body: string }[];
+let fetched: typeof fetch;
+const roots: ReturnType<typeof createRoot>[] = [];
+beforeEach(() => {
+  sent = [];
+  fetched = globalThis.fetch;
+  globalThis.fetch = (async (u: RequestInfo | URL, init?: RequestInit) => {
+    sent.push({ url: String(u), method: init?.method ?? "GET", body: String(init?.body ?? "") });
+    return init?.method === "PATCH" ? new Response(JSON.stringify({ ok: true }), { status: 200, headers: { "Content-Type": "application/json" } }) : new Response("{}", { status: 404 });
+  }) as typeof fetch;
+  client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  client.setQueryData(["apps"], { apps: APPS, logins: [] as Login[], invites: [] });
+  // What its menu draws, there as it opens.
+  client.setQueryData(["members", "c1"], { channel: "c1", joined: true, members: [{ member: "agent:s1", session: "s1", agent: "claude", nick: "Mio", on: [] }] });
+  client.setQueryData(["members", "otae/c1"], { channel: "otae/c1", joined: true, members: [{ member: "otae/agent:k1", name: "Kaede", node: "otae", agent: "claude", on: [] }] });
+  client.setQueryData(["agents"], []);
+  client.setQueryData(["roles", 0], []);
+  setCarried("list", fromServer([row("green")]));
+});
+afterEach(async () => {
+  for (const r of roots.splice(0)) await act(async () => r.unmount());
+  client.clear();
+  globalThis.fetch = fetched;
+  setCarried("list", fromServer([]));
+  document.body.innerHTML = "";
+});
+async function draw(node: ReactNode, me: Me = ME): Promise<HTMLDivElement> {
+  client.setQueryData(["me"], me);
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  roots.push(root);
+  await act(async () =>
+    root.render(
+      <QueryClientProvider client={client}>
+        <Tooltip.Provider>{node}</Tooltip.Provider>
+      </QueryClientProvider>,
+    ),
+  );
+  return host;
+}
+const settle = () => act(async () => new Promise((r) => setTimeout(r, 30)));
+/** The stroke over name: its colour, "" none drawn. */
+const stroke = (name: string) => {
+  const m = [...document.querySelectorAll<HTMLElement>(".tag-mark")].find((x) => x.textContent === name);
+  if (!m) return undefined;
+  return m.hasAttribute("data-on") ? (/--tag-(\w+)/.exec(m.style.getPropertyValue("--mark"))?.[1] ?? "?") : "";
+};
+const menuOf = async (box: HTMLElement, nick: string) => {
+  const face = box.querySelector<HTMLButtonElement>(`button[aria-label^='${nick}']`)!;
+  await act(async () => face.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, clientX: 10, clientY: 10 })));
+  await settle();
+};
+const dots = () => document.querySelector(`[role="group"][aria-label="${t("color.tags")}"]`);
+
+describe("an agent's colour", () => {
+  test("its card: the stroke over its name in its session's colour; a person's none", async () => {
+    await draw(<AgentCard channel="c1" a={mio} call={() => {}} record={() => {}} may done={() => {}} />);
+    expect(stroke("Mio")).toBe("green");
+    await draw(<AgentCard channel="c1" a={{ ...mio, session: "", member: "kumo", nick: "kumo", person: true }} may done={() => {}} />);
+    expect(stroke("kumo") ?? "").toBe("");
+  });
+
+  test("its face's menu ends with the six dots, its own checked; one pressed is its session's tag, drawn at once", async () => {
+    const box = await draw(<AgentFace channel="c1" a={mio} call={() => {}} record={() => {}} may size={28} />);
+    await menuOf(box, "Mio");
+    const group = dots();
+    expect(group).not.toBeNull();
+    const keys = [...group!.querySelectorAll<HTMLElement>("[role='menuitem']")];
+    expect(keys.length).toBe(6);
+    expect(keys[3]!.getAttribute("aria-label")).toBe(t("color.off", { color: t("color.green") }));
+    await act(async () => keys[4]!.click());
+    await settle();
+    const patch = sent.find((s) => s.method === "PATCH");
+    expect(patch?.url).toContain("/v1/internal/sessions/s1");
+    expect(JSON.parse(patch!.body)).toEqual({ color: "blue" });
+    // The card drawn now: blue, before any list from the server has it.
+    await draw(<AgentCard channel="c1" a={mio} may done={() => {}} />);
+    expect(stroke("Mio")).toBe("blue");
+  });
+
+  test("a guest's menu has no dots", async () => {
+    const box = await draw(<AgentFace channel="c1" a={mio} call={() => {}} may size={28} />, GUEST);
+    await menuOf(box, "Mio");
+    expect(document.body.textContent).toContain(t("channel.call"));
+    expect(dots()).toBeNull();
+  });
+
+  test("a node's agent: its colour as its node gave its state; no dots", async () => {
+    setCarried("session:otae/k1", { id: "k1", agent: "claude", cwd: "/w", status: "idle", updatedAt: 1, color: "purple", asks: [], tasks: [], queue: [], end: 0, proc: 1, node: "otae" } as unknown as SessionState);
+    await draw(<AgentCard channel="otae/c1" a={kaede} may done={() => {}} />);
+    expect(stroke("Kaede")).toBe("purple");
+    const box = await draw(<AgentFace channel="otae/c1" a={kaede} call={() => {}} record={() => {}} may size={28} />);
+    await menuOf(box, "Kaede");
+    expect(dots()).toBeNull();
+  });
+});

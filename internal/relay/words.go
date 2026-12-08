@@ -39,13 +39,17 @@ type Facts interface {
 	Session(session string) (SessionFacts, bool)
 	// RecentNames are the latest names agents of this Iridium chose, at most n (none: not known).
 	RecentNames(n int) []string
+	// AgentColors are the colours of channel ch's agents that have one, by session; false: ch is
+	// not known here (another Iridium's).
+	AgentColors(ch string) (map[string]string, bool)
 }
 
-// SessionFacts are what a session's agent knows of itself: its system prompt's (Self) and its
-// model and mode.
+// SessionFacts are what a session's agent knows of itself: its system prompt's (Self), its model
+// and mode, and its colour (its session's colour tag, "" none; not in its system prompt).
 type SessionFacts struct {
 	Self        assemble.Self
 	Model, Mode string
+	Color       string
 }
 
 // Composer writes the words (internal/ctx/assemble's, unless a test has its own).
@@ -68,9 +72,10 @@ func (f logFacts) Members(ch string) []assemble.Member { return f.r.agentMembers
 func (f logFacts) ChannelName(ch string) (string, assemble.Member) {
 	return f.r.host.ChannelName(ch), assemble.Member{}
 }
-func (f logFacts) Guild(string) (assemble.Guild, bool) { return assemble.Guild{}, false }
-func (f logFacts) Session(string) (SessionFacts, bool) { return SessionFacts{}, false }
-func (f logFacts) RecentNames(int) []string            { return nil }
+func (f logFacts) Guild(string) (assemble.Guild, bool)          { return assemble.Guild{}, false }
+func (f logFacts) Session(string) (SessionFacts, bool)          { return SessionFacts{}, false }
+func (f logFacts) RecentNames(int) []string                     { return nil }
+func (f logFacts) AgentColors(string) (map[string]string, bool) { return nil, false }
 
 // agentMembers are ch's agents as its members table has them.
 func (r *Relay) agentMembers(ch string) []assemble.Member {
@@ -627,6 +632,13 @@ func (r *Relay) ownWords(to string, call bool, work workAt, evs ...string) (w as
 			w.Changed = append(w.Changed, assemble.ChangedMemory(s))
 		}
 	}
+	// Its colour, which no system prompt gives: told however it starts. None in a ledger of before
+	// agents had one: what it knew is not known, no change.
+	if had && l.Color != nil && *l.Color != f.Color {
+		w.Changed = append(w.Changed, assemble.ChangedColor(f.Color))
+	}
+	color := f.Color
+	l.Color = &color
 	// The system prompt changed since it was given its own (a release): the reasons, the sections
 	// now. One kept before the ledger was is told all of them once.
 	if l.Prompt < assemble.Latest() && !fresh {
@@ -634,11 +646,18 @@ func (r *Relay) ownWords(to string, call bool, work workAt, evs ...string) (w as
 	}
 	l = snapshot(f, l)
 	l.Prompt = assemble.Latest()
+	// A name and a colour to choose, where it lacks either (asked together, at one cadence).
 	if call {
 		l.Calls++
-		if f.Self.Name == "" && f.Self.IR {
+		if (f.Self.Name == "" || f.Color == "") && f.Self.IR {
 			if ledger.Due(l.NameAt, l.Calls) {
-				w.TodoName, w.Avoid, l.NameAt = true, assemble.NameStarts(r.facts.RecentNames(25)), l.Calls
+				w.TodoName, w.TodoColor, l.NameAt = f.Self.Name == "", f.Color == "", l.Calls
+				if w.TodoName {
+					w.Avoid = assemble.NameStarts(r.facts.RecentNames(25))
+				}
+				if w.TodoColor {
+					w.Free = r.freeColors(to, work.Channel)
+				}
 			}
 		} else {
 			l.NameAt = 0
@@ -685,6 +704,29 @@ func (r *Relay) ownWords(to string, call bool, work workAt, evs ...string) (w as
 	}
 }
 
+// freeColors are the colours no agent of channel ch but session to has, in their order: none where
+// ch is not known (none given, another Iridium's) or every one is taken.
+func (r *Relay) freeColors(to, ch string) []string {
+	if ch == "" {
+		return nil
+	}
+	taken, ok := r.facts.AgentColors(ch)
+	if !ok {
+		return nil
+	}
+	used := map[string]bool{}
+	for id, c := range taken {
+		used[c] = used[c] || id != to
+	}
+	var out []string
+	for _, c := range api.Colors {
+		if !used[string(c)] {
+			out = append(out, string(c))
+		}
+	}
+	return out
+}
+
 // procOf is the number of session's agent process the words given now reach: the one running,
 // else the next one, which they start.
 func (r *Relay) procOf(id string) int {
@@ -720,7 +762,7 @@ func (r *Relay) noteFor(id, line string) {
 	}
 }
 
-// Own: session id's agent changed what of itself ("nick", "name", "persona", "memory"): what it
+// Own: session id's agent changed what of itself ("nick", "name", "persona", "memory", "color"): what it
 // knows already, kept in its ledger so that it is not told it back, where it runs.
 func (r *Relay) Own(id string, what ...string) { r.home(id).self(id, what) }
 
@@ -746,6 +788,9 @@ func (r *Relay) own(id string, what ...string) {
 			l.Persona = now.Persona
 		case "memory":
 			l.Memory = now.Memory
+		case "color":
+			color := f.Color
+			l.Color = &color
 		}
 	}
 	if err := r.ledger.PutSessionLedger(id, l); err != nil {

@@ -14,6 +14,7 @@ import { Worded } from "../mention";
 import { fromSatori } from "../refs";
 import { ALL_AGENTS, ALL_MEMBERS, nickParts, userOf, type AgentRow, type Author } from "./lib";
 import { CARD_POP } from "./profilecard";
+import { Marked, useAgentColor } from "../../colors";
 
 /** The channel's members as words may name them: its agents, its people and apps (person rows:
  *  their name as nick); names, all that an @ may name, the names of all among them; card, what a
@@ -90,19 +91,22 @@ export function ActorLink({ a, name }: { a: Author; name: string }) {
 }
 
 /** A member of the channel named in its words or lines: its name and face, underlined (at: an @
- *  before it); pressed, its card. */
+ *  before it), an agent's colour a stroke over them (colors.tsx Marked); pressed, its card. */
 function MemberLink({ m, at }: { m: AgentRow; at?: boolean }) {
   const ch = useContext(Nicks);
   const [open, setOpen] = useState(false);
   const key = useRef<HTMLButtonElement>(null);
+  const color = useAgentColor(m);
   if (!ch) return <>{m.nick}</>;
   return (
     <Popover.Root open={open} onOpenChange={setOpen}>
       <Popover.Trigger
         render={
           <button ref={key} type="button" className={`${LINK} underline decoration-ink-4 underline-offset-2 hover:decoration-ink-2`}>
-            {at && <span className="-mr-0.5 text-ink-3">@</span>}
-            <span className="min-w-0 [overflow-wrap:anywhere]">{m.nick}</span>
+            <Marked color={color} wrap>
+              {at && <span className="mr-0.5 text-ink-3">@</span>}
+              {m.nick}
+            </Marked>
             <span className="self-center">{localSession(m) === undefined ? <MemberPic member={m.member} name={m.nick} avatar={m.avatar} agent={m.agent || undefined} node={m.node} size={14} /> : <Face id={m.session} agent={m.agent} size={14} />}</span>
           </button>
         }

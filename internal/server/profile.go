@@ -267,7 +267,7 @@ func persona(v string) (string, error) {
 func (s *Server) agentProfile(id string) api.Profile {
 	key := store.ChannelProfileKey(id)
 	p := s.st.Profile(key)
-	out := api.Profile{ID: store.AgentMember(id), Kind: api.CardKindAgent, Session: id, Name: s.ch.Shown(id), AgentName: s.ch.Name(id), Persona: p.Persona}
+	out := api.Profile{ID: store.AgentMember(id), Kind: api.CardKindAgent, Session: id, Name: s.ch.Shown(id), AgentName: s.ch.Name(id), Persona: p.Persona, Color: api.Color(s.st.Overlay(id).Color)}
 	st, err := s.ss.State(id)
 	if err == nil {
 		out.Agent, out.Status = st.Agent, st.Status
@@ -409,7 +409,7 @@ func (s *Server) cardsChanged(faces bool) {
 
 // patchAgent changes the card of session id's agent as p says, for c; in: the channel it is
 // said in ("": none).
-func (s *Server) patchAgent(c caller, id, in string, p api.ProfilePatch) error {
+func (s *Server) patchAgent(ctx context.Context, c caller, id, in string, p api.ProfilePatch) error {
 	if !s.shares(c, id) {
 		return errNotMember
 	}
@@ -423,6 +423,9 @@ func (s *Server) patchAgent(c caller, id, in string, p api.ProfilePatch) error {
 		if _, err := s.using(c, id); err != nil {
 			return err
 		}
+	}
+	if err := s.colorAgent(ctx, c, id, p.Color); err != nil {
+		return err
 	}
 	var what []string
 	// Its own name (docs/channels.md "称呼"); nick is the name of before 0.2.113.
@@ -496,6 +499,39 @@ func (s *Server) patchAgent(c caller, id, in string, p api.ProfilePatch) error {
 	return nil
 }
 
+// errColor: a colour that is none of api.Colors; errFarColor: of an agent another Iridium runs,
+// whose colour is set there, as its name is (docs/link.md).
+var (
+	errColor    = fmt.Errorf("%w: color: red, orange, yellow, green, blue, purple, or \"\"", session.ErrBadRequest)
+	errFarColor = errors.New("another Iridium runs this agent: its colour is set there")
+)
+
+// colorAgent gives session id's agent the colour color (nil: none asked; "" takes it off): its
+// session's colour tag, set as the list's row sets it (patchAs: who may, the list carried again;
+// docs/channels.md "称呼"). Not a line in its channels (a row's tag is none); its own change it
+// is not told back (relay.Own), a person's it is (<changed>).
+func (s *Server) colorAgent(ctx context.Context, c caller, id string, color *api.Color) error {
+	if color == nil {
+		return nil
+	}
+	if *color != "" && !slices.Contains(api.Colors, *color) {
+		return errColor
+	}
+	if s.far != nil && s.far.Far(id) != "" {
+		return errFarColor
+	}
+	if api.Color(s.st.Overlay(id).Color) == *color {
+		return nil
+	}
+	if err := s.patchAs(ctx, c, id, api.SessionPatch{Color: color}); err != nil {
+		return err
+	}
+	if c.session == id {
+		s.relay.Own(id, "color")
+	}
+	return nil
+}
+
 // noteChannels are the channels a change to session id's agent's card is said in: in, if it
 // is one the agent is in; else the one c's agent works in, if the agent is there; else every
 // channel of several it is in.
@@ -549,10 +585,14 @@ func (s *Server) patchChannel(ctx context.Context, c caller, ch string, p api.Pr
 }
 
 // patchPerson changes c's own card: nothing is changed of it here now (its name and its face are
-// the gate's: the profile page; no background, kumo 2026-11-25), only who may is said.
-func (s *Server) patchPerson(c caller, _ api.ProfilePatch) error {
+// the gate's: the profile page; no background, kumo 2026-11-25), only who may is said. A person
+// has no colour: an agent's is its session's.
+func (s *Server) patchPerson(c caller, p api.ProfilePatch) error {
 	if c.byAgent() {
 		return &access.Denied{Reason: "a person's card is the person's own to change"}
+	}
+	if p.Color != nil {
+		return fmt.Errorf("%w: color: an agent's alone", session.ErrBadRequest)
 	}
 	return nil
 }
@@ -586,7 +626,7 @@ func (s *Server) selfPatch(w http.ResponseWriter, r *http.Request) {
 		reply(w, http.StatusOK, out)
 		return
 	}
-	if err := s.patchAgent(c, c.session, r.URL.Query().Get("channel"), p); err != nil {
+	if err := s.patchAgent(r.Context(), c, c.session, r.URL.Query().Get("channel"), p); err != nil {
 		s.profileFault(w, err)
 		return
 	}
@@ -598,6 +638,8 @@ func (s *Server) profileFault(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, channel.ErrNick), errors.Is(err, channel.ErrNickTaken), errors.Is(err, channel.ErrFarNick):
 		s.memberFault(w, err)
+	case errors.Is(err, errFarColor):
+		refuse(w, http.StatusUnprocessableEntity, "far_color", err.Error())
 	default:
 		s.error(w, err)
 	}
@@ -658,7 +700,7 @@ func (s *Server) memberCardPatch(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	in := r.URL.Query().Get("channel")
-	if err := s.patchAgent(c, id, in, p); err != nil {
+	if err := s.patchAgent(r.Context(), c, id, in, p); err != nil {
 		s.profileFault(w, err)
 		return
 	}

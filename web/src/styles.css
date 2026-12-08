@@ -66,7 +66,7 @@
   --start: var(--run); /* no grey dot (the user, 2026-11-06): green, breathing quicker than at work */
   --compact: oklch(0.8 0.16 92); /* compacting: a yellow light, breathing (the user, 2026-11-06) */
 
-  /* colour tags from a row's menu (colors.ts): one lightness and chroma, the hues apart */
+  /* colour tags from a row's menu (colors.tsx): one lightness and chroma, the hues apart */
   --tag-red: oklch(0.63 0.2 25);
   --tag-orange: oklch(0.7 0.17 55);
   --tag-yellow: oklch(0.8 0.15 90);
@@ -504,7 +504,7 @@ body {
   color: oklch(var(--k-l) var(--k-c) var(--k-h));
 }
 
-/* ---- a session's colour tag: a highlighter's stroke over its name (sidebar.tsx Marked), drawn by
+/* ---- a session's colour tag: a highlighter's stroke over its name (colors.tsx Marked; an agent's too), drawn by
    hand: ragged ends, edges that wander, a denser streak where the pen pressed, a little tilted
    (the user, 2026-11-08). Light; drawn from the left as it is given, wiped back as it is taken off. */
 .tag-mark {

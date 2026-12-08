@@ -15,11 +15,21 @@ import (
 type Iridium struct {
 	Changed []Changed
 	// TodoName: it has no name and is asked to choose one; Avoid, what it is not to begin with
-	// (NameStarts).
-	TodoName bool
-	Avoid    []string
+	// (NameStarts). TodoColor: it has no colour and is asked to choose one, with its name where it
+	// has none either; Free, the colours no other agent of its work channel has (none: not known,
+	// or all taken).
+	TodoName  bool
+	Avoid     []string
+	TodoColor bool
+	Free      []string
 	// Events: lines of what happened (Event), in order.
 	Events []string
+}
+
+// Todo is what the to-do of a name and a colour is written of (iridium.tmpl todo-name).
+type Todo struct {
+	Name, Color bool
+	Avoid, Free []string
 }
 
 // Changed is a change told: why (one formal line), and what it is now ("" none).
@@ -29,7 +39,9 @@ type Changed struct {
 }
 
 // Empty: nothing to say.
-func (w Iridium) Empty() bool { return len(w.Changed) == 0 && !w.TodoName && len(w.Events) == 0 }
+func (w Iridium) Empty() bool {
+	return len(w.Changed) == 0 && !w.TodoName && !w.TodoColor && len(w.Events) == 0
+}
 
 // IridiumPart is w written: <iridium> with its sections changed, todo and events; an empty part
 // for nothing to say.
@@ -43,8 +55,12 @@ func IridiumPart(w Iridium) Part {
 		changed = append(changed, prompts.Must("changed", c))
 	}
 	p.Sections = append(p.Sections, Section{Name: "changed", Text: strings.Join(changed, "\n")})
-	if w.TodoName {
-		p.Sections = append(p.Sections, Section{Name: "todo", Text: prompts.Must("todo-name", w.Avoid)})
+	if w.TodoName || w.TodoColor {
+		t := Todo{Name: w.TodoName, Color: w.TodoColor, Free: w.Free}
+		if w.TodoName {
+			t.Avoid = w.Avoid
+		}
+		p.Sections = append(p.Sections, Section{Name: "todo", Text: prompts.Must("todo-name", t)})
 	}
 	p.Sections = append(p.Sections, Section{Name: "events", Text: strings.Join(w.Events, "\n")})
 	return p
@@ -68,6 +84,7 @@ func PromptChanged(s Self, cs []prompts.Change) []Changed {
 
 // The changes a person made, as a <changed> tells them: why, and the section now where it has one.
 func ChangedName(name string) Changed { return Changed{Reason: prompts.Must("changed-name", name)} }
+func ChangedColor(c string) Changed   { return Changed{Reason: prompts.Must("changed-color", c)} }
 func ChangedModel(m string) Changed   { return Changed{Reason: prompts.Must("changed-model", m)} }
 func ChangedMode(m string) Changed    { return Changed{Reason: prompts.Must("changed-mode", m)} }
 func ChangedPersona(s Self) Changed {

@@ -144,13 +144,32 @@ func (f relayFacts) Session(id string) (relay.SessionFacts, bool) {
 	if err != nil {
 		return relay.SessionFacts{}, false
 	}
-	return relay.SessionFacts{Self: s.selfText(id), Model: st.Model, Mode: st.Mode}, true
+	return relay.SessionFacts{Self: s.selfText(id), Model: st.Model, Mode: st.Mode, Color: s.st.Overlay(id).Color}, true
 }
 
 // RecentNames are the latest n names agents here chose.
 func (f relayFacts) RecentNames(n int) []string {
 	names, _ := f.s.st.RecentAgentNames(n)
 	return names
+}
+
+// AgentColors are the colours of channel ch's agents that have one (their sessions' colour tags),
+// by session; false: no channel ch here.
+func (f relayFacts) AgentColors(ch string) (map[string]string, bool) {
+	s := f.s
+	if _, is := s.ch.Channel(ch); !is {
+		return nil, false
+	}
+	ms, _ := s.ch.Named(ch)
+	out := map[string]string{}
+	for _, m := range ms {
+		if m.Agent() {
+			if c := s.st.Overlay(m.Session).Color; c != "" {
+				out[m.Session] = c
+			}
+		}
+	}
+	return out, true
 }
 
 // hostName is this computer's name, as an agent here is told where it runs.

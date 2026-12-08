@@ -994,7 +994,7 @@ func (s *Server) error(w http.ResponseWriter, err error) {
 		refuse(w, http.StatusForbidden, "login_needed", err.Error())
 	case access.IsDenied(err):
 		refuse(w, http.StatusForbidden, "no_permission", err.Error())
-	case errors.Is(err, session.ErrBadRequest):
+	case errors.Is(err, session.ErrBadRequest), errors.Is(err, discover.ErrColor):
 		refuse(w, http.StatusBadRequest, "bad_request", err.Error())
 	default:
 		s.logf("server: %v", err)

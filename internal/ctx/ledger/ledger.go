@@ -6,7 +6,8 @@
 package ledger
 
 // Session is a session's ledger: what its system prompt had (Prompt: the last change of
-// prompts/changes.json in it), what it was last told of itself, how often it was asked for a name.
+// prompts/changes.json in it), what it was last told of itself, how often it was asked for a name
+// and a colour.
 type Session struct {
 	Prompt int `json:"prompt"`
 	// What it knows of itself: its name, model, mode; the hash of its persona and of its memory
@@ -16,8 +17,12 @@ type Session struct {
 	Mode    string `json:"mode,omitempty"`
 	Persona string `json:"persona,omitempty"`
 	Memory  string `json:"memory,omitempty"`
-	// Calls: how many times it was called; NameAt: the call it was last asked for a name at (0
-	// never; its nick's before 0.2.113).
+	// Color: the colour it was last told it has ("" none); nil in a ledger of before an agent had
+	// one (what it knew is not known: no change told). Not in its system prompt: kept apart from
+	// what a start gives it anew.
+	Color *string `json:"color,omitempty"`
+	// Calls: how many times it was called; NameAt: the call it was last asked for a name or a
+	// colour at (0 never; its nick's before 0.2.113).
 	Calls  int `json:"calls,omitempty"`
 	NameAt int `json:"nickAt,omitempty"`
 	// Notes: lines waiting for its next <iridium> (a plain @ that called no one).

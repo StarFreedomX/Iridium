@@ -57,10 +57,13 @@ func TestCreateWithAgentIsAChannel(t *testing.T) {
 			}
 		}
 	}
-	// Given as a channel's turn: the channel's context with it.
+	// Given as a channel's turn: the channel's context with it; of Iridium's words, its colour to
+	// choose alone (it has none yet).
 	rows, err := l.s.st.Injections(agent, 0)
 	if err != nil || !slices.ContainsFunc(rows, func(in store.Injection) bool {
-		return in.Channel == ch && in.Seq == 1 && strings.Contains(in.Record, `"kind":"channel"`) && !strings.Contains(in.Record, `"kind":"iridium"`)
+		iridium := strings.Contains(in.Record, `"kind":"iridium"`)
+		return in.Channel == ch && in.Seq == 1 && strings.Contains(in.Record, `"kind":"channel"`) &&
+			(!iridium || strings.Contains(in.Record, `"kind":"iridium","sections":[{"name":"todo"`) && strings.Contains(in.Record, "choose your colour"))
 	}) {
 		t.Errorf("what it was given first: %v %+v", err, rows)
 	}

@@ -25,6 +25,7 @@ import { getCarried, setCarried, useCarried, useConfirms, useList, useListRow, u
 import { also, carries, events, opened, type SatoriEvent } from "../../stream";
 import { errText, toast } from "../../toast";
 import { agentName, cn, lampOf, PopSurface, ServerFace, useEver, useLongPress, useMenuAt } from "../../ui";
+import { Marked } from "../../colors";
 import { useSecret } from "../../secrets";
 import { AskLine, Asks } from "../asks";
 import { placeDropped } from "../at";
@@ -988,7 +989,8 @@ export const GroupView = memo(function GroupView({ g, channel, agents, who, reco
       )}
       <Run className="flex min-w-0 flex-1 flex-col gap-1.5">
         <div data-lead="" className={cn("flex min-h-(--text-xs--line-height) min-w-0 items-center gap-1.5", g.bare && "hidden")}>
-          <span className="chat-sender-name min-w-0 shrink-[0.25] truncate font-medium text-ink-2">{now?.nick || a.nick}</span>
+          {/* Its colour, its session's tag, a stroke over its name (colors.tsx Marked): agents of one model told apart (kumo, 2026-12-08). */}
+          <Marked color={listed?.color || nodeSt?.color || undefined} className="chat-sender-name shrink-[0.25] font-medium text-ink-2">{now?.nick || a.nick}</Marked>
           <span className="min-w-0 truncate text-xs text-ink-4">{/* What it runs as now; that not known just now (its kind's name alone: its state between
               two turns, a limit hit), what its message says it ran as, not the bare kind: the
               line shortened and the row jumped (kumo, 2026-11-25). */}

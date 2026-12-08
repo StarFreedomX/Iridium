@@ -32,7 +32,8 @@ import { useRoles } from "../src/roles";
 import { ChannelCard } from "../src/chat/channel/channelcard";
 import { TopRight } from "../src/chat/channel/top";
 import { useRecvGroups } from "../src/chat/channel/recv";
-import { sessionActions, sessionTags } from "../src/sidebar";
+import { sessionTags } from "../src/colors";
+import { sessionActions } from "../src/sidebar";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
