@@ -457,3 +457,30 @@ func TestWorkspacesScratch(t *testing.T) {
 		}
 	}
 }
+
+// A group whose folder is gone here says so (api.Workspace.Gone); one at a computer not connected
+// never does (已断开, not gone).
+func TestGoneGroup(t *testing.T) {
+	st, err := store.Open(filepath.Join(t.TempDir(), "iridium.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { st.Close() })
+	x := New(Options{Store: st, Home: "/home/u", Logf: t.Logf})
+	st.CreateWorkspace("ir", "/home/u/ir")
+	st.CreateWorkspace("far", "m:/srv/far")
+	st.CreateWorkspace("kept", "/home/u/kept")
+	st.SetGone(store.GoneFolder{Path: "/home/u/ir"}, 1)
+	st.SetGone(store.GoneFolder{Computer: "m", Path: "/srv/far"}, 1)
+	ws, err := x.Workspaces()
+	if err != nil {
+		t.Fatal(err)
+	}
+	gone := map[string]bool{}
+	for _, w := range ws {
+		gone[w.Name] = w.Gone
+	}
+	if !gone["ir"] || gone["far"] || gone["kept"] {
+		t.Fatalf("gone: %v", gone)
+	}
+}

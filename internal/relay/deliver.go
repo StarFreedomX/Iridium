@@ -191,6 +191,12 @@ func (r *Relay) Deliver(ctx context.Context, d Delivery) (bool, error) {
 	if !ok {
 		return false, channel.ErrNoMember
 	}
+	// Its folder gone (docs/channels.md "路径不存在"): not woken; said in the channel as its error,
+	// not to whoever called it.
+	if st, err := r.ss.State(to); err == nil && st.Gone {
+		r.folderGone(ch, to, st.Cwd, d.Link.Origin)
+		return false, nil
+	}
 	// The message that calls it: by whom, the words as it gets them, what it answers.
 	t := r.tableOfCh(ch)
 	call := assemble.Msg{Seq: seq}
@@ -284,6 +290,10 @@ func (r *Relay) Deliver(ctx context.Context, d Delivery) (bool, error) {
 		if err := r.st.RemoveInjection(to, id); err != nil {
 			r.logf("relay: channel %s: forgetting what %s was not given: %v", ch, to, err)
 		}
+		if gone := (*session.FolderGoneError)(nil); errors.As(err, &gone) {
+			r.folderGone(ch, to, gone.Path, d.Link.Origin)
+			return false, nil
+		}
 		return false, err
 	}
 	keep()
@@ -329,10 +339,11 @@ func fileNames(text string, files []api.FileRef) string {
 }
 
 // Counts: session's agent, a member of a channel, is one it gives messages to: unless its
-// session is in the archive (it is passed over until it is shown again) or gone.
+// session is in the archive (it is passed over until it is shown again) or gone. One archived
+// for its folder gone counts: woken, the channel says why it is not (Deliver).
 func (r *Relay) Counts(session string) bool {
 	st, err := r.ss.State(session)
-	return err == nil && !st.Archived
+	return err == nil && (!st.Archived || st.Gone)
 }
 
 // seen: session's agent was given channel ch up to message seq; the pages are told.
@@ -349,4 +360,10 @@ func ScriptTriggers(x store.Script) []api.Trigger {
 		on = []api.Trigger{}
 	}
 	return on
+}
+
+// folderGone says in channel ch that agent to's folder is gone, as its error line.
+func (r *Relay) folderGone(ch, to, path, origin string) {
+	r.logf("relay: channel %s: %s not woken: its folder %s is gone", ch, to, path)
+	r.out.Failed([]string{ch}, to, (&session.FolderGoneError{Path: path}).Error(), origin)
 }

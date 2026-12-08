@@ -368,6 +368,7 @@ func (s *Server) Handler(local bool) http.Handler {
 	mux.HandleFunc("POST /v1/internal/sessions/{id}/interrupt", s.stopping(s.interrupt))
 	mux.HandleFunc("POST /v1/internal/sessions/{id}/tasks/{task}/stop", s.steers(s.stopTask))
 	mux.HandleFunc("POST /v1/internal/sessions/{id}/stop", s.steers(s.stop))
+	mux.HandleFunc("POST /v1/internal/sessions/{id}/recheck", s.use(s.recheck))
 	mux.HandleFunc("POST /v1/internal/sessions/{id}/manual", s.use(s.askManual)) // manual.go
 	mux.HandleFunc("GET /v1/internal/sessions/{id}/manual", s.use(s.manualState))
 	// The session's agent's own commands (an app sets its menu from them).
@@ -754,6 +755,21 @@ func (s *Server) command(ctx context.Context, c caller, from, ch, to string, req
 	return api.SendReply{Input: input, Queued: queued, To: to, Command: s.ss.RunsItself(to, text)}, nil
 }
 
+// recheck looks at once whether the folder of a session or channel is there (its page's 重新检查,
+// docs/channels.md "路径不存在"): {gone}; one back comes out of the archive at once.
+func (s *Server) recheck(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
+	defer cancel()
+	gone, err := s.m.Recheck(ctx, r.PathValue("id"))
+	if err != nil {
+		s.error(w, err)
+		return
+	}
+	reply(w, http.StatusOK, struct {
+		Gone bool `json:"gone"`
+	}{gone})
+}
+
 func (s *Server) interrupt(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 	defer cancel()
@@ -956,7 +972,7 @@ func (s *Server) error(w http.ResponseWriter, err error) {
 		refuse(w, http.StatusUnprocessableEntity, "no_such_message", err.Error())
 	case errors.Is(err, channel.ErrChannel):
 		refuse(w, http.StatusUnprocessableEntity, "no_such_channel", "a session is no channel; speak in a channel it is a member of")
-	case errors.Is(err, session.ErrNotLive), errors.Is(err, session.ErrElsewhere), errors.Is(err, session.ErrOtherComputer), errors.Is(err, session.ErrSubagent):
+	case errors.Is(err, session.ErrNotLive), errors.Is(err, session.ErrElsewhere), errors.Is(err, session.ErrOtherComputer), errors.Is(err, session.ErrSubagent), errors.Is(err, session.ErrFolderGone):
 		fail(w, http.StatusConflict, err.Error())
 	case errors.Is(err, context.DeadlineExceeded):
 		fail(w, http.StatusGatewayTimeout, "the agent did not answer in time")

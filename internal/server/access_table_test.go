@@ -152,6 +152,7 @@ var accessTable = map[string]accessRow{
 	"POST internal/sessions/{id}/interrupt":           {who: "HT", agents: "BA"},
 	"POST internal/sessions/{id}/tasks/{task}/stop":   {who: "HTBA", skip: true}, // the agent's own 500 for a task not there
 	"POST internal/sessions/{id}/stop":                {who: "HTBA", skip: true}, // stops C's agent: the next one's 500, no process
+	"POST internal/sessions/{id}/recheck":             {who: "HT"},               // a guest: looked at again within a minute anyway
 	"PUT internal/sessions/{id}/model":                {who: "HT", body: `{"model":"x"}`, agents: "BA"},
 	"PUT internal/sessions/{id}/mode":                 {who: "HT", body: `{"mode":"x"}`, agents: "BA"}, // of a channel, no such session: its agents'; a guest none that asks nobody (TestGuestAgentSettings)
 	"PUT internal/sessions/{id}/effort":               {who: "HT", body: `{"effort":"x"}`, agents: "BA"},

@@ -9,7 +9,7 @@
 // (colors.ts); a group's: rename, its path. The mouse resting
 // on a row fetches its chat ahead.
 import { Menu } from "@base-ui/react/menu";
-import { Archive, ArchiveRestore, Bookmark, BookmarkMinus, BookmarkX, Bot, Check, CheckCheck, ChevronRight, Contact, Copy, Ellipsis, Folder, FolderOpen, ListCollapse, MessageSquarePlus, Moon, Pencil, Pin, PinOff, Plus, Search, Square, FolderPlus } from "lucide-react";
+import { Archive, ArchiveRestore, RotateCw, Bookmark, BookmarkMinus, BookmarkX, Bot, Check, CheckCheck, ChevronRight, Contact, Copy, Ellipsis, Folder, FolderOpen, ListCollapse, MessageSquarePlus, Moon, Pencil, Pin, PinOff, Plus, Search, Square, FolderPlus } from "lucide-react";
 import { ConfirmIcon, confirmName, confirmTitle } from "./confirmname";
 import { Fragment, lazy, memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactElement, type ReactNode, type RefObject } from "react";
 import { api } from "./api/client";
@@ -508,6 +508,7 @@ export function Sidebar(p: Props) {
           remote={!!w.machine}
           node={node}
           scratch={!!w.scratch}
+          folderGone={!!w.gone}
           id={w.id}
           name={w.name}
           sessions={w.rows.flatMap((r) => (r.kind === "session" ? [r.s] : folderSessions(r.f)))}
@@ -955,7 +956,7 @@ function DropLine({ list }: { list: RefObject<HTMLDivElement | null> }) {
  *  folder's (the user, 2026-11-08: a group is a folder now), rename, its path copied, open or
  *  folded. No 显示方式 and no 按子文件夹拆开 (kumo, 2026-12-01): groups are one level, the
  *  folders in one drawn in it. 未归类 itself (id 0): its sessions archived. */
-function WsRow({ flip, id, name, root, sessions, hung, machine, remote, node, scratch, open, onToggle, foldBack, newSub, end, wkey, place }: { flip: string; id: number; name: string; root: string; sessions: Session[]; hung: Session[]; machine?: Machine; remote?: boolean; node?: NodeInfo; scratch?: boolean; open: boolean; onToggle: () => void; foldBack?: () => void; newSub?: () => void; end: ReactNode; wkey: string; place: (key: string, target: string, edge: Edge) => void }) {
+function WsRow({ flip, id, name, root, sessions, hung, machine, remote, node, scratch, folderGone, open, onToggle, foldBack, newSub, end, wkey, place }: { flip: string; id: number; name: string; root: string; sessions: Session[]; hung: Session[]; machine?: Machine; remote?: boolean; node?: NodeInfo; scratch?: boolean; folderGone?: boolean; open: boolean; onToggle: () => void; foldBack?: () => void; newSub?: () => void; end: ReactNode; wkey: string; place: (key: string, target: string, edge: Edge) => void }) {
   // Dragged among all the groups' rows.
   const lane = "";
   const machines = useMachines();
@@ -1040,6 +1041,8 @@ function WsRow({ flip, id, name, root, sessions, hung, machine, remote, node, sc
             <span className="flex min-w-0 items-center">
               <span className={cn("truncate font-medium", jeb(name))}>{name}</span>
               <NodeGroupState node={node} />
+              {/* Its folder gone (docs/channels.md "路径不存在"): kept, said after its name. */}
+              {folderGone && <span className="ml-2 shrink-0 text-xs font-normal text-ink-4">{t("row.gone")}</span>}
               {/* At another machine: its Bot's face after the name, its link said at the head. */}
               {machine && (
                 <Tip label={machine.name} side="bottom">
@@ -1516,7 +1519,7 @@ export const SessionRow = memo(function SessionRow({ s, where, depth, flip, sele
     );
   };
   const full = useManages();
-  const mark = s.archived && full ? (
+  const mark = s.archived && full && !s.gone ? (
     <IconKey label={t("menu.unarchive")} onClick={restore} className="-mr-1 size-6 text-ink-3 pointer-coarse:size-8">
       <ArchiveRestore size={14} />
     </IconKey>
@@ -1580,6 +1583,8 @@ export const SessionRow = memo(function SessionRow({ s, where, depth, flip, sele
           ) : (
             <span className="flex min-w-0 items-baseline">
               <Marked color={s.color}>{untitled(s) ? <span className="text-ink-3">{title}</span> : <span className={jeb(title)}>{title}</span>}</Marked>
+              {/* Its folder gone (docs/channels.md "路径不存在"): said faintly after its name. */}
+              {s.gone && <span className="ml-1.5 shrink-0 text-xs font-normal text-ink-4">{t("row.gone")}</span>}
               {/* Lifted to the middle of the name's glyphs (the user, 2026-11-10). */}
               {remote && machine && <MachineFace m={machine} size={14} className={cn("ml-1.5 -translate-y-[1.5px] self-center", !machine.online && "opacity-50 grayscale")} />}
               {where && (
@@ -1659,9 +1664,12 @@ export function sessionActions(s: Session, rename: () => void, full = true): { i
       ...(s.archived ? [] : [{ icon: <Pencil size={15} />, label: t("menu.rename"), run: rename }]),
       { icon: <Copy size={15} />, label: t("menu.copyId"), run: run(() => navigator.clipboard.writeText(s.id), t("toast.copied")) },
     ];
-  // Archive first, the one most used (the user, 2026-11-06).
+  // Archive first, the one most used (the user, 2026-11-06). One archived for its folder gone
+  // (docs/channels.md "路径不存在"): 重新检查 in its place; back, it leaves the archive by itself.
   return [
-    s.archived
+    s.gone
+      ? { icon: <RotateCw size={15} />, label: t("channel.recheck"), run: () => void recheck(s) }
+      : s.archived
       ? { icon: <ArchiveRestore size={15} />, label: t("menu.unarchive"), run: run(() => patchSessions(s.id, { archived: false })) }
       : { icon: <Archive size={15} />, label: t("menu.archive"), run: run(() => patchSessions(s.id, { archived: true }), t("toast.archived")) },
     // 收藏 (favorites.ts): one not archived, or one favoured to take it off.
@@ -1679,6 +1687,15 @@ export function sessionActions(s: Session, rename: () => void, full = true): { i
     { icon: <Copy size={15} />, label: t("menu.copyId"), run: run(() => navigator.clipboard.writeText(s.id), t("toast.copied")) },
     ...(s.live && WORKING.has(s.status) ? [{ icon: <Square size={14} />, label: t("menu.stop"), run: run(() => api.stop(s.id), t("toast.stopped")) }] : []),
   ];
+}
+
+/** 重新检查: the folder of s looked at again now; still gone, said so. */
+async function recheck(s: Session) {
+  try {
+    if ((await api.recheck(s.id)).gone) toast(t("channel.gone", { path: s.computer ? s.cwd : tilde(s.cwd) }));
+  } catch (e) {
+    toast(t("err.action"), { error: true, description: errText(e) });
+  }
 }
 
 /** A channel made with session s in it, in its folder, under its name, opened (在新频道里继续). */

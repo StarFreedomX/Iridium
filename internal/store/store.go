@@ -592,6 +592,8 @@ var schema = []string{
 	// in place of meta's "linkagent:<member>", which the upgrade 0.2.121-link-kinds moves here.
 	`ALTER TABLE logins ADD COLUMN agent TEXT NOT NULL DEFAULT '';
 	ALTER TABLE logins ADD COLUMN runs TEXT NOT NULL DEFAULT '';`,
+	// 81: the working folders found gone (kumo, 2026-12-08; gone.go).
+	goneSchema,
 }
 
 // idleConns is how many connections to the database are kept open while unused.

@@ -105,10 +105,14 @@ type Session struct {
 	// CompactingSince: while it compacts, when that began (ms): every page counts from it.
 	CompactingSince int64 `json:"compactingSince,omitempty"`
 	// Hosted: Iridium runs (or ran) it through a holder. Live: an agent process runs now.
-	Hosted    bool  `json:"hosted"`
-	Live      bool  `json:"live"`
-	Pinned    bool  `json:"pinned,omitempty"`
-	Archived  bool  `json:"archived,omitempty"`
+	Hosted   bool `json:"hosted"`
+	Live     bool `json:"live"`
+	Pinned   bool `json:"pinned,omitempty"`
+	Archived bool `json:"archived,omitempty"`
+	// Gone: its folder (Cwd, at Computer) is not on disk (docs/channels.md "路径不存在"): it is
+	// archived for that (Archived too) till the folder is back, unless archived by hand as well.
+	// Never of one whose computer is not connected, nor while its agent works.
+	Gone      bool  `json:"gone,omitempty"`
 	Workspace int64 `json:"workspace,omitempty"` // 0: none
 	// Color: the colour tag it was given in its menu, if any.
 	Color Color `json:"color,omitempty"`

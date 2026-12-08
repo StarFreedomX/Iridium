@@ -1260,3 +1260,37 @@ func TestAuthorNode(t *testing.T) {
 		t.Errorf("as a member: %+v", u)
 	}
 }
+
+// A channel whose folder is gone (api.Session.Gone, archived for it) goes out as channel-removed,
+// and channel-added when it is back; channel.get still gives it, its _data saying gone.
+func TestGoneChannelEvents(t *testing.T) {
+	r := newRig(t)
+	r.channel("s1")
+	s1 := r.f.sessions["s1"].Session
+	r.s.Sessions([]api.Session{s1})
+	w := r.dial(nil)
+	w.send(OpIdentify, Identify{Token: "ir_good"})
+	w.want(OpReady, nil)
+	gone := s1
+	gone.Gone, gone.Archived = true, true
+	r.f.mu.Lock()
+	r.f.sessions["s1"].Session = gone
+	r.f.mu.Unlock()
+	r.s.Sessions([]api.Session{gone})
+	r.s.Sessions([]api.Session{s1})
+	var types []string
+	for range 4 { // each to two logins
+		var ev Event
+		w.want(OpEvent, &ev)
+		types = append(types, ev.Type+":"+ev.Channel.ID)
+	}
+	if want := []string{"channel-removed:s1", "channel-removed:s1", "channel-added:s1", "channel-added:s1"}; !slices.Equal(types, want) {
+		t.Fatalf("channel events: %v", types)
+	}
+	var c struct {
+		Data api.Session `json:"_data"`
+	}
+	if status, e := r.as("u1", "channel.get", map[string]string{"channel_id": "s1"}, &c); status != 200 || !c.Data.Gone || !c.Data.Archived {
+		t.Fatalf("channel.get, gone: %d %+v %+v", status, e, c.Data)
+	}
+}

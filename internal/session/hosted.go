@@ -332,6 +332,10 @@ func (h *Hosted) launch(ctx context.Context, proc int) error {
 	if h.meta.Machine != "" {
 		return ErrOtherComputer
 	}
+	// Its folder gone (deleted, moved): no agent there; the row goes to the archive for it.
+	if err := m.goneAtStart(h.meta.Cwd); err != nil {
+		return err
+	}
 	// The login it starts with: the models it says are that one's.
 	mark := m.LoginMark(h.meta.Agent)
 	h.mu.Lock()
@@ -1373,6 +1377,7 @@ func (h *Hosted) state(o store.Overlay, archived bool) api.SessionState {
 	defer h.mu.Unlock()
 	s := api.SessionState{Session: h.summaryLocked(o, archived), Asks: slices.Clone(h.asks), Tasks: slices.Clone(h.tasks), Model: h.model, Mode: h.mode, End: h.end, Proc: h.proc, Error: h.errText,
 		Effort: h.effort, Queue: slices.Clone(h.queue), Context: h.ctxSum, Tail: h.tail}
+	h.m.markGone(&s.Session, false)
 	if h.tokens != (api.InputTokens{}) {
 		t := h.tokens
 		s.Tokens = &t
