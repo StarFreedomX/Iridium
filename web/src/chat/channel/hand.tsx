@@ -33,7 +33,7 @@ import { useList } from "../../store";
 import { agentName, AGENTS, cn, fine, Logo, PHONE, useMedia } from "../../ui";
 import { choicesQ, draftDefault, draftEffort, HERE, knownModel, pickedEffort } from "../choices";
 import { CardRunsLine, pickedKey, presetName } from "../meters";
-import { pressAdd } from "./adding";
+import { addingAt, pressAdd } from "./adding";
 import { wakeOn } from "./invite";
 import { joining } from "./joining";
 import { memberError } from "./key";
@@ -203,7 +203,9 @@ export function Hand({ channel, show: blank, bottom }: { channel: string; show: 
   const cards = useCards(phone);
   const picked = usePicks(channel);
   const dealtHere = useDealt(channel);
-  const show = blank && !dealtHere;
+  // None in a channel made at another Iridium's folder (addingAt): its agents are that node's,
+  // added through the + on its tab, not this one's roles (2026-12-08).
+  const show = blank && !dealtHere && !addingAt(channel);
   const [there, setThere] = useState(show);
   if (show && !there) setThere(true);
   // Each card its face's colour, a mark's its agent's (BRAND), only nudged apart from one alike.
