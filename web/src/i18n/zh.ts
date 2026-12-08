@@ -579,6 +579,7 @@ export const zh = {
   "profile.roleSaved": "已存为角色",
   "profile.roleNew": "新角色",
   "profile.roleOver": "覆盖 {name}",
+  "profile.roleAsNew": "另存为新角色",
   "profile.memory": "记忆",
   "profile.memoryNone": "暂无",
   "profile.persona": "设定",

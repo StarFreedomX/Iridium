@@ -3,7 +3,7 @@
 // order. Pure, for tests. And what a channel's page lends the menu wherever it is opened from:
 // its composer's @, its way to a session's record.
 
-export type MenuKey = "call" | "compact" | "model" | "mode" | "stop" | "recv" | "edit" | "session" | "remove";
+export type MenuKey = "call" | "compact" | "model" | "mode" | "stop" | "recv" | "edit" | "role" | "session" | "remove";
 
 /** The items of an agent's menu, in order. may: the one looking is of the channel's people (else
  *  only what reads), a guest of it too; full: not a guest (an agent's card, 编辑资料, is not a
@@ -11,8 +11,9 @@ export type MenuKey = "call" | "compact" | "model" | "mode" | "stop" | "recv" | 
  *  effort is the model menu's track, as the composer's: kumo, 2026-11-16); busy: it is at work;
  *  session: its session may be opened from here. No 审批模式 and no 上下文 in it (kumo,
  *  2026-11-25: the mode is hardly ever changed; the session is its face's own press). No 清空 and
- *  no 注入记录 (kumo, 2026-11-26). */
-export function memberMenu(x: { may: boolean; full?: boolean; call: boolean; models: number; modes: number; busy: boolean; session: boolean }): { key: MenuKey; disabled?: boolean }[] {
+ *  no 注入记录 (kumo, 2026-11-26). keep: it may be kept as a role (存为角色, after 编辑资料; kumo,
+ *  2026-12-08: in every agent's menu), an agent of this Iridium's, not a guest's. */
+export function memberMenu(x: { may: boolean; full?: boolean; call: boolean; models: number; modes: number; busy: boolean; session: boolean; keep?: boolean }): { key: MenuKey; disabled?: boolean }[] {
   const out: { key: MenuKey; disabled?: boolean }[] = [];
   const add = (on: boolean, key: MenuKey, disabled?: boolean) => void (on && out.push(disabled ? { key, disabled } : { key }));
   add(x.call, "call");
@@ -21,6 +22,7 @@ export function memberMenu(x: { may: boolean; full?: boolean; call: boolean; mod
   add(x.may && x.busy, "stop");
   add(x.may, "recv");
   add(x.may && x.full !== false, "edit");
+  add(x.may && x.full !== false && !!x.keep, "role");
   add(x.may, "remove");
   return out;
 }

@@ -15,6 +15,8 @@ import { zh, type Key } from "./i18n/zh";
 import { getCarried, useCarried } from "./store";
 import { agentsQ, keptQuery, manages, useManages } from "./data";
 import { hostPersonasQ } from "./persona";
+import { openRoles } from "./rolesopen";
+import { errText, toast } from "./toast";
 import { agentName, cn, Logo } from "./ui";
 
 /** The roles, in their order; none on a daemon that has no such route. Asked again as any role
@@ -35,6 +37,27 @@ const rolesQ = (v: number) => ({ queryKey: ["roles", v], staleTime: 30_000, ...k
  *  is pointed at or pressed. */
 export const prefetchRoles = () => void queryClient.prefetchQuery(rolesQ(getCarried<number>("roles") ?? 0));
 const NONE: Role[] = [];
+
+/** 存为角色, wherever it is asked (编辑资料, an agent's menu, a session's row's menu; docs/前端设计规范.md
+ *  "一样东西一个实现"): session's card, memory and what it runs kept as a new role, or over role
+ *  over (its id; what the session does not say stays the role's, the server's rolePost). Shown on
+ *  the roles' page and the hand at once (the lists asked again besides); told with a key to it. */
+export async function saveAsRole(session: string, over?: string): Promise<Role | undefined> {
+  try {
+    const r = await api.roleOf(session, over);
+    queryClient.setQueriesData<Role[]>({ queryKey: ["roles"] }, (old) => (Array.isArray(old) ? (old.some((x) => x.id === r.id) ? old.map((x) => (x.id === r.id ? r : x)) : [...old, r]) : old));
+    void queryClient.invalidateQueries({ queryKey: ["roles"] });
+    toast(t("profile.roleSaved"), { description: r.name, open: () => openRoles(r.id) });
+    return r;
+  } catch (e) {
+    toast(t("err.action"), { error: true, description: errText(e) });
+    return undefined;
+  }
+}
+
+/** The role a session named name of agent would be kept over by its name: one of that agent with
+ *  that name (any case), as the server would otherwise name the new one name-2. */
+export const sameRole = (roles: Role[], agent: string, name: string | undefined) => (name ? roles.find((r) => r.agent === agent && r.name.toLowerCase() === name.toLowerCase()) : undefined);
 
 /** The roles' page (roleboard.tsx) whole as it opens (docs/前端设计规范.md "弹窗、页面打开时就是完整的"):
  *  its code, the roles, the kinds of agent, each kind's models (its cards' lines, its model

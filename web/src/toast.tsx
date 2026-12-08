@@ -15,12 +15,12 @@ type DownloadProgress = { pct?: number; got?: number; total?: number; cancel?: (
 /** mark: the icon before the words (download: one done). file: the description is a file's
  *  name, cut in its middle (FileName). progress: replaces the icon and description
  *  with a progress ring, fixed-width byte readout, and cancel key, and disables swipe-to-dismiss. */
-type Data = { agent?: Agent; jump?: string; error?: boolean; undo?: () => void; mark?: "download"; file?: boolean; progress?: DownloadProgress };
+type Data = { agent?: Agent; jump?: string; open?: () => void; error?: boolean; undo?: () => void; mark?: "download"; file?: boolean; progress?: DownloadProgress };
 
 /** A toast: title, maybe a line after it; error ones stay 8 s. undo: a key that takes back what
- *  was done, the toast staying 6 s. */
+ *  was done, the toast staying 6 s; open: a key 打开 to what was made (a role kept). */
 export function toast(title: string, { description, timeout, ...data }: Data & { description?: string; timeout?: number } = {}): string {
-  return toasts.add({ title, description, timeout: timeout ?? (data.error ? 8000 : data.undo ? 6000 : 2500), data });
+  return toasts.add({ title, description, timeout: timeout ?? (data.error ? 8000 : data.undo || data.open ? 6000 : 2500), data });
 }
 
 /** An error's words for a toast. */
@@ -111,6 +111,10 @@ export function ToastList({ onJump }: { onJump: (id: string) => void }) {
         ) : d?.undo ? (
           <Toast.Close onClick={d.undo} className={toastKey}>
             {t("toast.undo")}
+          </Toast.Close>
+        ) : d?.open ? (
+          <Toast.Close onClick={d.open} className={toastKey}>
+            {t("toast.open")}
           </Toast.Close>
         ) : d?.jump ? (
           <Toast.Close onClick={() => onJump(d.jump!)} className={toastKey}>

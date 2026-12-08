@@ -114,3 +114,34 @@ func TestRoleAttach(t *testing.T) {
 		t.Errorf("a session of the role with none: %+v", st)
 	}
 }
+
+// 存为角色 from a session carries what it runs (its effort with it); kept over a role, what the
+// session does not say stays the role's: its colour, its persona and face where the session has
+// none of its own, the effort and preset where it has none set (kumo, 2026-12-08).
+func TestRoleFromSession(t *testing.T) {
+	t.Parallel()
+	l := start(t)
+	id := l.agentOf(l.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: l.work, Text: "hello", Effort: "high"}))
+	var role api.Role
+	l.want(200, "web", "POST", "/v1/internal/roles", api.NewRole{Session: id}, &role)
+	if role.Agent != api.AgentClaude || role.Effort != "high" || role.Color != "" {
+		t.Fatalf("from the session: %+v", role)
+	}
+	// A role of its own: a persona, a colour, an effort the session will not say.
+	var kept api.Role
+	l.want(200, "web", "POST", "/v1/internal/roles", api.NewRole{Role: api.Role{Name: "Keeper", Agent: api.AgentClaude, Persona: "# keeper\nkeep it", Color: "#0a8fd1", Effort: "low"}}, &kept)
+	plain := l.agentOf(l.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: l.work, Text: "hi"}))
+	l.want(200, "web", "POST", "/v1/internal/roles", api.NewRole{Session: plain, Over: kept.ID}, &kept)
+	if kept.Name != "Keeper" || kept.Color != "#0a8fd1" || kept.Persona != "# keeper\nkeep it" || kept.Effort != "low" {
+		t.Errorf("kept over: %+v", kept)
+	}
+	// Over a role of another agent: no (a role keeps its agent).
+	var other api.Role
+	l.want(200, "web", "POST", "/v1/internal/roles", api.NewRole{Role: api.Role{Name: "Other", Agent: api.AgentCodex}}, &other)
+	l.want(400, "web", "POST", "/v1/internal/roles", api.NewRole{Session: id, Over: other.ID}, nil)
+	// One the session says: its own.
+	l.want(200, "web", "POST", "/v1/internal/roles", api.NewRole{Session: id, Over: kept.ID}, &kept)
+	if kept.Effort != "high" || kept.Color != "#0a8fd1" {
+		t.Errorf("kept over by one with an effort: %+v", kept)
+	}
+}

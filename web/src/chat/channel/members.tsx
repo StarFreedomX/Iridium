@@ -8,7 +8,7 @@ import { Menu } from "@base-ui/react/menu";
 import { change } from "../../pending";
 import { Popover } from "@base-ui/react/popover";
 import { useQueryClient } from "@tanstack/react-query";
-import { AtSign, ChevronRight, LayoutGrid, Box, Check, CircleStop, FoldVertical, Mail, PencilLine, ScrollText, ShieldCheck, UserMinus } from "lucide-react";
+import { AtSign, ChevronRight, LayoutGrid, Box, Check, CircleStop, Contact, FoldVertical, Mail, PencilLine, Plus, ScrollText, ShieldCheck, UserMinus } from "lucide-react";
 import { useRef, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
 import { api } from "../../api/client";
 import { stopTurn } from "../live";
@@ -19,6 +19,7 @@ import { ModeMark, modeName } from "../../modes";
 import { useList, useSession } from "../../store";
 import { errText, toast } from "../../toast";
 import { useManages } from "../../data";
+import { sameRole, saveAsRole, useRoles } from "../../roles";
 import { agentName, cn, Lamp, own, PopSurface, sessionStatusText, useEver, useLongPress, useMenuAt, usePointAnchor, ROOM_SIDE, MenuPortal, MENU_ITEM, MENU_PICK_ROW } from "../../ui";
 import { levelName } from "../effort";
 import { MODEL_POPUP, SessionModels, useModelMenu, useMode } from "../meters";
@@ -371,6 +372,8 @@ function Items({ channel, a, s, may, call, record, ask }: Parameters<typeof Memb
   const qc = useQueryClient();
   // A guest: no 编辑资料 of an agent, no record (docs/api.md "身份"; menu.ts memberMenu).
   const full = useManages();
+  // 存为角色's: the roles there are, asked for ahead (roles.tsx prefetchRoles).
+  const roles = useRoles();
   // What its items open in the popover at its face, asked as the menu opens: 编辑资料.
   useAhead(() => full && prefetchEdit(qc, channel, a.session, true), [a.session, channel, full]);
   // Another Iridium's agent: its approval mode its owner's there (docs/link.md "会话接口").
@@ -436,11 +439,39 @@ function Items({ channel, a, s, may, call, record, ask }: Parameters<typeof Memb
     stop: (i) => item(i, <CircleStop size={15} />, t("channel.stop"), () => void stopTurn(a.session)),
     recv: (i) => <WakePick key="recv" channel={channel} a={a} set={setOn} i={i} />,
     edit: (i) => item(i, <PencilLine size={15} />, t("profile.edit"), later(() => ask("edit"))),
+    // 存为角色 (roles.tsx saveAsRole): a role of its agent by its name there already, kept over it or
+    // as a new one, a submenu of the two; else kept at once.
+    role: (i) => {
+      // The name the server keeps it by: its own (its nick here, as it is called), else its agent's.
+      const same = sameRole(roles, a.agent, a.call && !a.call.startsWith("agent:") ? a.call : a.agent);
+      if (!same) return item(i, <Contact size={15} />, t("profile.roleSave"), () => void saveAsRole(a.session), { key: "role" });
+      return (
+        <Deeper
+          key="role"
+          row={
+            <>
+              <span className="text-ink-2">
+                <Contact size={15} />
+              </span>
+              <span className="flex-1">{t("profile.roleSave")}</span>
+            </>
+          }
+          title={t("profile.roleSave")}
+          i={i}
+          popup={cn(POPUP, "no-bar min-w-52 max-w-[calc(100vw-16px)] p-1.5")}
+        >
+          <div className="g-stagger flex flex-col">
+            {item(0, <Contact size={15} />, t("profile.roleOver", { name: same.name }), () => void saveAsRole(a.session, same.id), { key: "over" })}
+            {item(1, <Plus size={15} />, t("profile.roleAsNew"), () => void saveAsRole(a.session), { key: "new" })}
+          </div>
+        </Deeper>
+      );
+    },
     session: (i) => item(i, <ScrollText size={15} />, t("channel.session"), later(() => view?.())),
     // The session the channel is stays in it: shown, not offered.
     remove: (i) => item(i, <UserMinus size={15} />, t("channel.remove"), later(() => ask("remove")), { tone: "text-err" }),
   };
-  const list = memberMenu({ may, full, call: !!call && !!a.nick, models: m.models.length, modes: s.node ? 0 : mode.modes.length, busy: BUSY.has(s.status), session: !!view });
+  const list = memberMenu({ may, full, call: !!call && !!a.nick, models: m.models.length, modes: s.node ? 0 : mode.modes.length, busy: BUSY.has(s.status), session: !!view, keep: !s.node && !a.person });
   return <>{list.map((x, i) => draw[x.key](i, x.disabled))}</>;
 }
 
