@@ -246,7 +246,7 @@ export function Hand({ channel, show: blank, bottom }: { channel: string; show: 
     <div
       ref={box}
       onTransitionEnd={(e) => e.target === e.currentTarget && !show && setThere(false)}
-      className={cn("pointer-events-none absolute inset-x-0 top-0 z-1 flex flex-col items-center justify-center transition-opacity duration-(--dur-3) ease-(--ease-out)", phone ? "pt-[30vh]" : "pt-[10vh]", !show && "opacity-0")}
+      className={cn("pointer-events-none absolute inset-x-0 top-0 z-1 flex flex-col items-center justify-center transition-opacity duration-(--dur-3) ease-(--ease-out)", phone ? "pt-[30vh]" : "pt-[2vh]", !show && "opacity-0")}
       style={{ bottom }}
     >
       {/* Only the I and the r in the page's ink (kumo, 2026-12-07: in every language as written). */}
@@ -258,7 +258,9 @@ export function Hand({ channel, show: blank, bottom }: { channel: string; show: 
       <div
         ref={strip}
         className="no-bar pointer-events-auto w-full overflow-x-auto overflow-y-hidden overscroll-x-contain"
-        style={{ height: ch + foot + pull(phone) + 20 }}
+        // On a computer the room a pulled card needs over the 60px the hand had is taken from the
+        // gap under the line, the hand where it was (kumo, 2026-12-08).
+        style={{ height: ch + foot + pull(phone) + 20, marginTop: phone ? 0 : 60 - (pull(phone) + 20) }}
         onWheel={(e) => fan.track > w && Math.abs(e.deltaY) > Math.abs(e.deltaX) && e.currentTarget.scrollBy({ left: e.deltaY })}
       >
         <div className={cn("relative h-full", phone && "g-drift")} style={{ width: fan.track, "--drift-amp": "6px" } as CSSProperties}>
