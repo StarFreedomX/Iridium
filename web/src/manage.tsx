@@ -429,7 +429,7 @@ function AgentsPage({ computers }: { computers: App[] }) {
       {me?.local && s && (
         <Block>
           <Field label={t("manage.idle")}>
-            <Pills label={t("manage.idle")} value={idle} onChange={setIdle} options={[...new Set([...IDLE, idle])].map((v) => ({ value: v, label: idleName(v) }))} />
+            <Pills wrap label={t("manage.idle")} value={idle} onChange={setIdle} options={[...new Set([...IDLE, idle])].map((v) => ({ value: v, label: idleName(v) }))} />
           </Field>
         </Block>
       )}
@@ -460,9 +460,8 @@ function AgentKind({ a, missing, modes, at }: { a: Agent; missing?: boolean; mod
       </div>
       {me?.local && s && modes.length > 1 && (
         <Field label={t("manage.approval")}>
-          <span className="no-bar -my-1 min-w-0 overflow-x-auto overflow-y-hidden py-1 [&_button]:whitespace-nowrap">
-            <Pills label={t("manage.approval")} value={mode} onChange={setMode} options={[{ value: "", label: t("manage.default") }, ...modes.map((m) => ({ value: m, label: modeName({ id: m }) }))]} />
-          </span>
+          {/* Its choices wrap onto a second line where they do not fit, none cut off (kumo, 2026-12-08). */}
+          <Pills wrap label={t("manage.approval")} value={mode} onChange={setMode} options={[{ value: "", label: t("manage.default") }, ...modes.map((m) => ({ value: m, label: modeName({ id: m }) }))]} />
         </Field>
       )}
       {at && (at.sync !== undefined || !!at.pathNeeded) && <AgentComputerFold agent={a} info={at} />}
