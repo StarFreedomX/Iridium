@@ -246,6 +246,13 @@ func (m *Manager) ArchiveTree(ctx context.Context, id string, on bool) error {
 	if err := m.SetArchived(ctx, id, on); err != nil {
 		return err
 	}
+	// Brought back with its folder gone: archived for that still (gone.go), said so.
+	var still error
+	if !on {
+		if path, gone, err := m.recheck(ctx, id); err == nil && gone {
+			still = &FolderGoneError{Path: path}
+		}
+	}
 	under := hungUnder(l)
 	seen := map[string]bool{id: true}
 	next := []string{id}
@@ -258,7 +265,8 @@ func (m *Manager) ArchiveTree(ctx context.Context, id string, on bool) error {
 			}
 			seen[c.ID] = true
 			next = append(next, c.ID)
-			if c.Archived == on {
+			// One gone (gone.go) is archived by hand too, so it stays when its folder is back.
+			if c.Archived == on && !c.Gone {
 				continue
 			}
 			if err := m.SetArchived(ctx, c.ID, on); err != nil {
@@ -266,7 +274,7 @@ func (m *Manager) ArchiveTree(ctx context.Context, id string, on bool) error {
 			}
 		}
 	}
-	return nil
+	return still
 }
 
 // Detach takes session id out from under its launcher (SessionPatch.Detach): it goes in its own

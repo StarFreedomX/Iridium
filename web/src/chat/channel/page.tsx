@@ -63,7 +63,7 @@ import { PickBar } from "./pickbar";
 import { pickable, stepPick, type Ends } from "./pickrange";
 import { pressPick } from "./pickblank";
 import { mayAct, useMembers } from "./gate";
-import { NotJoined } from "./key";
+import { FolderGone, NotJoined } from "./key";
 import { Face as ChannelFace, MemberFace } from "./face";
 import { AgentFace } from "./members";
 import { PersonCard, PersonMenu, useNamed } from "./person";
@@ -667,6 +667,8 @@ export function ChannelPage({ id, sheet = 0, bar, record }: { id: string; sheet?
             <AskQueue agents={agents} states={agents.map((a) => stateAt(a.session))} asks={asks} cwd={s.cwd} off={!may} />
             {!may ? (
               <NotJoined />
+            ) : s.gone ? (
+              <FolderGone s={s} />
             ) : picked ? (
               <PickBar n={picked.size} scroller={scroller.current} at={endsAt} step={stepEnd} version={picked} copy={copyPicked} done={stopPicking} />
             ) : (

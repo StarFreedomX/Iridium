@@ -587,6 +587,8 @@ var schema = []string{
 	// UltraCode, a dsh plugin's): one button's id of the agent's start keys
 	// (api.NewSession.Attach), '' none.
 	`ALTER TABLE roles ADD COLUMN attach TEXT NOT NULL DEFAULT '';`,
+	// 80: the working folders found gone (kumo, 2026-12-08; gone.go).
+	goneSchema,
 }
 
 // idleConns is how many connections to the database are kept open while unused.

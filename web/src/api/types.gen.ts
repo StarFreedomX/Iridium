@@ -117,6 +117,12 @@ export interface Session {
   live: boolean;
   pinned?: boolean;
   archived?: boolean;
+  /**
+   * Gone: its folder (Cwd, at Computer) is not on disk (docs/channels.md "路径不存在"): it is
+   * archived for that (Archived too) till the folder is back, unless archived by hand as well.
+   * Never of one whose computer is not connected, nor while its agent works.
+   */
+  gone?: boolean;
   workspace?: number /* int64 */; // 0: none
   /**
    * Color: the colour tag it was given in its menu, if any.
@@ -2303,6 +2309,11 @@ export interface Workspace {
    */
   node?: string;
   offline?: boolean;
+  /**
+   * Gone: its folder is not on disk (its computer connected): the group stays, its channels are
+   * archived one by one (Session.Gone).
+   */
+  gone?: boolean;
 }
 /**
  * ScratchDir is the scratch folder's name in a computer's home: ~/Iridium, %USERPROFILE%\Iridium.

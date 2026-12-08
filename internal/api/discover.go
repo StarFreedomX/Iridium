@@ -18,6 +18,9 @@ type Workspace struct {
 	// "重新设计"): that node's app ID here; as last known, that node not connected now.
 	Node    string `json:"node,omitempty"`
 	Offline bool   `json:"offline,omitempty"`
+	// Gone: its folder is not on disk (its computer connected): the group stays, its channels are
+	// archived one by one (Session.Gone).
+	Gone bool `json:"gone,omitempty"`
 }
 
 // ScratchDir is the scratch folder's name in a computer's home: ~/Iridium, %USERPROFILE%\Iridium.
@@ -66,11 +69,11 @@ type GuildPatch struct {
 // back) the sessions hung under it too, all the way down. Detach takes it out from under its
 // launcher: it goes in its own folder's group, put there by hand, so it is Own from now on.
 type SessionPatch struct {
-	Name      *string  `json:"name,omitempty"`
-	ByAgent   bool     `json:"byAgent,omitempty"`
+	Name    *string `json:"name,omitempty"`
+	ByAgent bool    `json:"byAgent,omitempty"`
 	// By: who asks it (agent:<session>, or a person's ID), set by the server, never read from a
 	// request: a channel keeps who named it.
-	By string `json:"-"`
+	By        string   `json:"-"`
 	Pinned    *bool    `json:"pinned,omitempty"`
 	Archived  *bool    `json:"archived,omitempty"`
 	Workspace *int64   `json:"workspace,omitempty"`

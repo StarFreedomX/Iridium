@@ -444,6 +444,8 @@ export const api = {
     }
   },
   interrupt: (id: string) => write<{ ok: boolean }>("POST", `${S(id)}/interrupt`),
+  /** Look at once whether the folder of a session or channel is there (docs/channels.md "路径不存在"). */
+  recheck: (id: string) => write<{ gone: boolean }>("POST", `${S(id)}/recheck`),
   stop: (id: string) => write<{ ok: boolean }>("POST", `${S(id)}/stop`),
   /** Stops one background task of the session's agent alone (Task.stop). */
   stopTask: (id: string, task: string) => write<{ ok: boolean }>("POST", `${S(id)}/tasks/${enc(task)}/stop`),

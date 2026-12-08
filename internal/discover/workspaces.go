@@ -282,10 +282,14 @@ func (x *Index) Workspaces() ([]api.Workspace, error) {
 	if err != nil {
 		return nil, err
 	}
+	gone, err := x.o.Store.GoneFolders()
+	if err != nil {
+		x.o.Logf("discover: gone folders: %v", err)
+	}
 	out := make([]api.Workspace, 0, len(ws))
 	for _, w := range ws {
 		only := w.Path == "/" || w.Path == x.o.Home || x.remoteTop(w.Path) || w.Flat
-		out = append(out, api.Workspace{ID: w.ID, Name: w.Name, Path: w.Path, Only: only, Scratch: x.scratch(w.Path)})
+		out = append(out, api.Workspace{ID: w.ID, Name: w.Name, Path: w.Path, Only: only, Scratch: x.scratch(w.Path), Gone: x.goneGroup(gone, w.Path)})
 	}
 	// In the order they were dragged to; those never dragged after them, as made.
 	rank := func(w api.Workspace) int {
@@ -296,6 +300,27 @@ func (x *Index) Workspaces() ([]api.Workspace, error) {
 	}
 	slices.SortStableFunc(out, func(a, b api.Workspace) int { return rank(a) - rank(b) })
 	return out, nil
+}
+
+// goneGroup: the folder of the group of path is gone (session/gone.go looks), at this computer
+// or at one connected now: a computer not connected is 已断开, never gone.
+func (x *Index) goneGroup(gone map[store.GoneFolder]int64, path string) bool {
+	p := place.FromKey(path)
+	if gone[store.GoneFolder{Computer: p.App, Path: p.Path}] == 0 {
+		return false
+	}
+	if p.App == "" {
+		return true
+	}
+	if x.hub == nil {
+		return false
+	}
+	mc := x.hub.Find(p.App)
+	if mc == nil {
+		return false
+	}
+	_, ok := mc.Hello()
+	return ok
 }
 
 // groupKey is a group's key in the stored order.
