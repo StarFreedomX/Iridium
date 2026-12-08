@@ -236,11 +236,11 @@ function Card({ channel, name, runNow, dir, back, edit, done }: { channel: strin
       <ProfileCard
         face={<ScriptFace size={56} />}
         name={x.name}
-        sub={<Meta channel={channel} x={x} lang={lang} done={done} />}
         state={state && <span className={cn(x.enabled && "text-err")}>{state}</span>}
         keys={keys}
         more={
           <div className="mt-2.5 flex flex-col">
+            <Meta channel={channel} x={x} lang={lang} done={done} />
             {x.on.map((tr, i) => (
               <div key={i} className={cn(ROW, "hover:text-ink-3")}>
                 <TriggerIcon tr={tr} />
@@ -290,30 +290,39 @@ function Meta({ channel, x, lang, done }: { channel: string; x: Script; lang: st
   ) : (
     <span className="min-w-0 truncate">{byName(by)}</span>
   );
-  const bit = "flex min-w-0 items-center gap-1";
+  // A line each, as its rules and its command are: a mark, named when pointed at, and what it is.
+  const line = cn(ROW, "hover:text-ink-3");
+  const mark = (Icon: typeof PencilLine, label: string) => (
+    <Tip label={label}>
+      <Icon size={14} className="shrink-0 text-ink-3" aria-label={label} />
+    </Tip>
+  );
   return (
-    <span className="flex min-w-0 flex-wrap items-center gap-x-2.5">
-      <Tip label={t("script.fChanged")}>
-        <span className={bit}>
-          <PencilLine size={12} className="shrink-0" />
-          {face}
+    <>
+      <div className={line}>
+        {mark(PencilLine, t("script.fChanged"))}
+        {face}
+        <span className="flex min-w-0 items-center gap-1.5 text-xs">
           {who}
           <span className="shrink-0">{ago(by.at)}</span>
         </span>
-      </Tip>
-      <Tip label={t("script.fMade") + " · " + byName(x.made)}>
-        <span className={bit}>
-          <CalendarPlus size={12} className="shrink-0" />
-          <span className="shrink-0">{day(x.made.at, lang)}</span>
+      </div>
+      <div className={line}>
+        {mark(CalendarPlus, t("script.fMade"))}
+        <span className="min-w-0 truncate text-xs">
+          {byName(x.made)} · {day(x.made.at, lang)}
         </span>
-      </Tip>
-      <Tip label={by.session ? t("script.usageTurn") : t("script.usageTo", { name: byName(by) })}>
-        <span className={bit}>
-          <BarChart3 size={12} className="shrink-0" />
-          {face}
-        </span>
-      </Tip>
-    </span>
+      </div>
+      <div className={line}>
+        {mark(BarChart3, t("script.fUsage"))}
+        {by.session ? <span className="min-w-0 truncate text-xs">{t("script.usageTurn")}</span> : (
+          <>
+            {face}
+            <span className="min-w-0 truncate text-xs">{t("script.usageTo", { name: byName(by) })}</span>
+          </>
+        )}
+      </div>
+    </>
   );
 }
 

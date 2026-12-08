@@ -41,7 +41,7 @@ export type CardKey = { icon: ReactNode; label: string; run: () => void; disable
 
 /** face: 56 across, round. sub: the line under the name (what an agent runs as, a person's
  *  app); state: the line after it (an agent's lamp and state). more: what else it shows, before
- *  its keys; after: what they bring, under them (a script's, script.tsx). */
+ *  its keys; after: under that (a script's runs, script.tsx); its keys always last, at the bottom (kumo, 2026-12-08). */
 export function ProfileCard({ face, name, sub, state, note, keys, more, after }: { face: ReactNode; name: string; sub?: ReactNode; state?: ReactNode; note?: string; keys: CardKey[]; more?: ReactNode; after?: ReactNode }) {
   const aheads = keys.flatMap((k) => (k.ahead ? [k.ahead] : []));
   useAhead(aheads.length ? () => aheads.forEach((f) => f()) : undefined, [aheads.length]);
@@ -67,10 +67,11 @@ export function ProfileCard({ face, name, sub, state, note, keys, more, after }:
           </div>
         </div>
         {more}
+        {after}
         {keys.length > 0 && (
           // One row, however many (kumo, 2026-12-05: four in two rows on a phone, not liked): more
           // than three, their marks alone, named to a reader.
-          <div className="mt-3 flex gap-1.5">
+          <div className="mt-3.5 flex gap-1.5">
             {keys.map((k) => (
               <button key={k.key ?? k.label} type="button" disabled={k.disabled} onClick={k.run} {...(k.ahead ? ahead(k.ahead) : {})} className={cn("g-press flex h-8 min-w-0 flex-1 items-center justify-center gap-1.5 rounded-md px-2 text-sm disabled:opacity-50 pointer-coarse:h-10", k.solid ? "bg-ink text-paper hover:bg-ink/85" : cn("g-picked", k.tone ?? "text-ink"))}>
                 <span className={cn("shrink-0", k.solid ? "text-paper" : (k.tone ?? "text-ink-2"))}>{k.icon}</span>
@@ -79,7 +80,6 @@ export function ProfileCard({ face, name, sub, state, note, keys, more, after }:
             ))}
           </div>
         )}
-        {after}
       </div>
     </div>
   );
