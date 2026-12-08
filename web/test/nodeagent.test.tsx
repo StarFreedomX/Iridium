@@ -25,7 +25,15 @@ import { setCarried } from "../src/store";
 import { Dialog } from "@base-ui/react/dialog";
 import { RecordPage } from "../src/chat/recordwindow";
 import { route } from "../src/route";
-import type { AgentQuota, SessionState } from "../src/api/types.gen";
+import type { AgentQuota, Session, SessionState } from "../src/api/types.gen";
+import { useQuery } from "../src/api/query";
+import { agentsAt } from "../src/data";
+import { useRoles } from "../src/roles";
+import { ChannelCard } from "../src/chat/channel/channelcard";
+import { TopRight } from "../src/chat/channel/top";
+import { useRecvGroups } from "../src/chat/channel/recv";
+import { sessionTags } from "../src/colors";
+import { sessionActions } from "../src/sidebar";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -332,7 +340,7 @@ describe("a node's agent's state, as its node gives it (GET internal/sessions/{o
 });
 
 describe("a node's agent's record's window (上下文)", () => {
-  test("its record read through otae by otae/k1, nothing of a first screen or what it was given asked", async () => {
+  test("its record read through otae by otae/k1, what it was given asked of otae too; no first screen", async () => {
     speakAs("ir_web", "o1");
     setCarried("session:otae/k1", { id: "otae/k1", node: "otae", agent: "claude", status: "idle", hosted: true, live: true, updatedAt: 1, asks: [], tasks: [], queue: [], end: 0, proc: 1 } as unknown as SessionState);
     const bodies: { channel_id?: string }[] = [];
@@ -351,7 +359,8 @@ describe("a node's agent's record's window (上下文)", () => {
     expect(document.body.textContent).toContain("Kaede");
     expect(bodies.length).toBeGreaterThan(0);
     expect(bodies.every((b) => b.channel_id === "otae/k1")).toBe(true);
-    expect(asked.filter((u) => /\/first|injections/.test(u))).toEqual([]);
+    expect(asked.filter((u) => /\/first/.test(u))).toEqual([]);
+    expect(asked.filter((u) => /injections/.test(u)).every((u) => u.includes("/sessions/otae%2Fk1/injections"))).toBe(true);
     expect(byK1()).toEqual([]);
     setCarried("session:otae/k1", undefined);
   });
@@ -452,17 +461,104 @@ describe("a node's agent's menu (docs/link.md \"谁\"; kumo, 2026-12-08: 远端�
     const patch = sent.find((x) => x.method === "PATCH");
     expect(patch?.url).toBe("/v1/internal/channels/otae%2Fc1/members/otae%2Fagent%3Ak1");
     expect(JSON.stringify(patch?.body)).toContain('"from":["*"]');
-    // Out: asked first, then done there.
+    // Out and archived (移出并归档, as one here; whether it may, otae's to say): asked first, then done there.
     await act(async () => void document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
     await act(async () => void (document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
     await act(async () => new Promise((r) => setTimeout(r, 30)));
     await press(t("channel.remove"));
-    const out = [...document.querySelectorAll<HTMLButtonElement>("[role=alertdialog] button")].find((b) => b.textContent === t("channel.remove"));
+    const keys = [...document.querySelectorAll<HTMLButtonElement>("[role=alertdialog] button")];
+    expect(keys.find((b) => b.textContent === t("channel.removeOnly"))).toBeTruthy();
+    const out = keys.find((b) => b.textContent === t("channel.removeArchive"));
     expect(out).toBeTruthy();
     await act(async () => out!.click());
     await act(async () => new Promise((r) => setTimeout(r, 30)));
-    expect(sent.find((x) => x.method === "DELETE")).toMatchObject({ url: "/v1/internal/channels/otae%2Fc1/members/otae%2Fagent%3Ak1" });
+    expect(sent.find((x) => x.method === "DELETE")).toMatchObject({ url: "/v1/internal/channels/otae%2Fc1/members/otae%2Fagent%3Ak1?archive=1" });
     // (otae/agent:k1 in its member's route is its node's, not this one's agent:k1.)
     expect(byK1().filter((u) => !u.includes("otae%2Fagent%3Ak1"))).toEqual([]);
   });
 });
+
+// A node's channel as one here (docs/link.md "对方 agent 的操作"; kumo, 2026-12-08: 远端和本地一样):
+// its +, what it adds its node's (its kinds, its roles), its card's 编辑资料, its row's menu and
+// colour, what wakes an agent of it by its apps too, each done there by "otae/c1".
+describe("a node's channel", () => {
+  let sent: { method: string; url: string; body?: unknown }[];
+  const json = (v: unknown) => new Response(JSON.stringify(v), { headers: { "content-type": "application/json" } });
+  beforeEach(() => {
+    speakAs("ir_web", "o1");
+    sent = [];
+    globalThis.fetch = (async (u: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(u);
+      asked.push(url);
+      sent.push({ method: init?.method ?? "GET", url, ...(init?.body ? { body: JSON.parse(String(init.body)) } : {}) });
+      if (url.startsWith("/v1/internal/agents?channel=otae%2Fc1")) return json([{ agent: "claude", name: "Claude Code" }]);
+      if (url.startsWith("/v1/internal/roles?channel=otae%2Fc1")) return json([{ id: "r1", name: "Sora", agent: "claude" }]);
+      if (url.endsWith("/v1/internal/channels/otae%2Fc1/profile")) return json({ id: "otae/c1", kind: "channel", name: "room", mine: true });
+      if (/\/members(\/|$)/.test(url)) return json({ channel: "otae/c1", joined: true, members: [] });
+      return json({});
+    }) as typeof fetch;
+    client.setQueryData(["members", "otae/c1"], {
+      channel: "otae/c1",
+      joined: true,
+      members: [
+        { member: "otae/agent:k1", name: "Kaede", node: "otae", agent: "claude", on: [] },
+        { member: "otae/qq/*", name: "QQ", node: "otae" },
+        { member: "otae/tg/a", name: "Ann", node: "otae" },
+        { member: "otae/tg/b", name: "Bob", node: "otae" },
+      ],
+    });
+  });
+
+  test("its + and its card's 编辑资料, the card's profile and what is added asked of otae", async () => {
+    const top = await draw(<TopRight id="otae/c1" />);
+    expect(top.querySelector(`button[aria-label="${t("channel.invite")}"]`)).toBeTruthy();
+    await act(async () => new Promise((r) => setTimeout(r, 30)));
+    const kinds = await renderHook(() => useQuery(agentsAt("otae/c1")).data);
+    const roles = await renderHook(() => useRoles("otae/c1"));
+    await act(async () => new Promise((r) => setTimeout(r, 30)));
+    expect(kinds.value()?.map((k) => k.agent)).toEqual(["claude"]);
+    expect(roles.value().map((r) => r.name)).toEqual(["Sora"]);
+    const card = await draw(<ChannelCard id="otae/c1" agent={"" as never} done={() => {}} />);
+    await act(async () => new Promise((r) => setTimeout(r, 30)));
+    expect(card.textContent).toContain(t("profile.edit"));
+    expect(asked).toContain("/v1/internal/channels/otae%2Fc1/profile");
+    expect(asked.some((u) => u === "/v1/internal/agents" || u === "/v1/internal/roles")).toBe(false);
+  });
+
+  test("its row's menu and colour: channel.update of otae/c1", async () => {
+    const row = { id: "otae/c1", title: "room", agent: "", cwd: "", status: "idle", hosted: false, live: false, updatedAt: 1, channel: true, node: "otae" } as unknown as Session;
+    const tags = sessionTags(row);
+    expect(tags).toBeTruthy();
+    await act(async () => tags!.set("blue"));
+    const pin = sessionActions(row, () => {}).find((x) => x.label === t("menu.pin"))!;
+    await act(async () => pin.run());
+    await act(async () => new Promise((r) => setTimeout(r, 30)));
+    const updates = sent.filter((x) => x.url.endsWith("/channel.update")).map((x) => x.body);
+    expect(updates).toEqual([
+      { channel_id: "otae/c1", _data: { color: "blue" } },
+      { channel_id: "otae/c1", _data: { pinned: true } },
+    ]);
+  });
+
+  test("what wakes an agent of it: its people, its agents, its apps under 应用", async () => {
+    const g = await renderHook(() => useRecvGroups("otae/c1", "otae/agent:k1"));
+    await act(async () => new Promise((r) => setTimeout(r, 10)));
+    const { main, apps } = g.value();
+    expect(main.map((o) => o.entry)).toEqual(["*"]);
+    expect(apps.map((a) => ({ id: a.id, direct: a.direct, all: a.all, logins: a.logins.map((l) => l.entry) }))).toEqual([
+      { id: "otae/qq", direct: "otae/qq/*", all: undefined, logins: [] },
+      { id: "otae/tg", direct: undefined, all: undefined, logins: ["otae/tg/a", "otae/tg/b"] },
+    ]);
+  });
+});
+
+/** What hook f gives, drawn once and read as it changes. */
+async function renderHook<T>(f: () => T): Promise<{ value: () => T }> {
+  let last: T;
+  const Probe = () => {
+    last = f();
+    return null;
+  };
+  await draw(<Probe />);
+  return { value: () => last };
+}

@@ -15,6 +15,7 @@ import { setHome } from "./ui";
 import { useGuilds } from "./guilds";
 import { opened } from "./stream";
 import { scratchNamed } from "./tree";
+import { isFar } from "./node";
 
 /** null on a 404: the route is not there. */
 const orNone =
@@ -39,7 +40,10 @@ export function useWorkspaces(): { data: Workspace[] | null | undefined } {
   const data = useMemo(() => raw && scratchNamed(raw, scratch, machines), [raw, scratch, machines]);
   return { data };
 }
-export const agentsQ = { queryKey: ["agents"], staleTime: 3_600_000, ...keptQuery("agents", orNone(api.agents)) };
+export const agentsQ = { queryKey: ["agents"], staleTime: 3_600_000, ...keptQuery("agents", orNone(() => api.agents())) };
+/** The kinds of agent to add to channel id: this Iridium's (agentsQ), or, a node's channel, that
+ *  node's (docs/link.md "对方 agent 的操作"). */
+export const agentsAt = (id: string) => (isFar(id) ? { queryKey: ["agents", id], staleTime: 60_000, queryFn: () => api.agents(id) } : agentsQ);
 /** The credentials (GET secrets): names, notes, never values; this machine's own way in alone
  *  (docs/api.md "身份"). The settings' 凭据 (credentials.tsx), its count and the composer's 存为凭据
  *  (chat/savesecret.tsx) read it; asked ahead with the settings (app.tsx loadPanels). */

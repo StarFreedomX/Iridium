@@ -15,6 +15,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -85,6 +86,9 @@ func (s *Server) scriptChannel(w http.ResponseWriter, r *http.Request) (caller, 
 }
 
 func (s *Server) scriptsGet(w http.ResponseWriter, r *http.Request) {
+	if s.nodeChannel(w, r, "scripts") {
+		return
+	}
 	_, ch, ok := s.scriptChannel(w, r)
 	if !ok {
 		return
@@ -107,6 +111,9 @@ func (s *Server) scriptsGet(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) scriptRunsGet(w http.ResponseWriter, r *http.Request) {
+	if s.nodeChannel(w, r, "scripts/"+url.PathEscape(r.PathValue("name"))+"/runs") {
+		return
+	}
 	_, ch, ok := s.scriptChannel(w, r)
 	if !ok {
 		return
@@ -143,6 +150,10 @@ func (s *Server) scriptFound(w http.ResponseWriter, ch, name string) (store.Scri
 }
 
 func (s *Server) scriptAdd(w http.ResponseWriter, r *http.Request) {
+	// Another Iridium's channel: asked there, its to allow (nodeChannel).
+	if s.nodeChannel(w, r, "scripts") {
+		return
+	}
 	c, ch, ok := s.scriptChannel(w, r)
 	if !ok {
 		return
@@ -183,6 +194,10 @@ func (s *Server) scriptAdd(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) scriptPatch(w http.ResponseWriter, r *http.Request) {
+	// Another Iridium's channel: asked there, its to allow (nodeChannel).
+	if s.nodeChannel(w, r, "scripts/"+url.PathEscape(r.PathValue("name"))) {
+		return
+	}
 	c, ch, ok := s.scriptChannel(w, r)
 	if !ok {
 		return
@@ -261,6 +276,10 @@ func cond[T any](ok bool, a, b T) T {
 }
 
 func (s *Server) scriptRemove(w http.ResponseWriter, r *http.Request) {
+	// Another Iridium's channel: asked there, its to allow (nodeChannel).
+	if s.nodeChannel(w, r, "scripts/"+url.PathEscape(r.PathValue("name"))) {
+		return
+	}
 	c, ch, ok := s.scriptChannel(w, r)
 	if !ok {
 		return
@@ -280,6 +299,10 @@ func (s *Server) scriptRemove(w http.ResponseWriter, r *http.Request) {
 
 // scriptTry runs a script now, by hand, and answers with what the run did.
 func (s *Server) scriptTry(w http.ResponseWriter, r *http.Request) {
+	// Another Iridium's channel: asked there, its to allow (nodeChannel).
+	if s.nodeChannel(w, r, "scripts/"+url.PathEscape(r.PathValue("name"))+"/run") {
+		return
+	}
 	c, ch, ok := s.scriptChannel(w, r)
 	if !ok {
 		return

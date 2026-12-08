@@ -10,7 +10,7 @@ import { Archive, Check, Plus, Users, UsersRound } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { api } from "../../api/client";
 import type { Agent, ChannelMember, ChannelMembers, Login, Script, Viewer } from "../../api/types.gen";
-import { agentsQ, isComputer, useApps, useMe, useManages } from "../../data";
+import { agentsAt, isComputer, useApps, useMe, useManages } from "../../data";
 import { t, useLang } from "../../i18n";
 import { prefetchRoles } from "../../roles";
 import { useCarried, useList, useSession } from "../../store";
@@ -119,22 +119,23 @@ function useAppGroups(members?: ChannelMembers) {
 export function TopRight({ id }: { id: string }) {
   useLang();
   const qc = useQueryClient();
-  const local = (useQuery(agentsQ).data ?? []).filter((a) => !a.missing).map((a) => a.agent);
-  const kinds = local;
+  // A node's channel: the kinds that node has (docs/link.md "对方 agent 的操作").
+  const kinds = (useQuery(agentsAt(id)).data ?? []).filter((a) => !a.missing).map((a) => a.agent);
   const members = useMembers(id);
   // Its agents' own model menus too (members.tsx MemberItems). A guest of the channel adds
   // agents of this Iridium and sets theirs as a member does (docs/api.md "身份"); no Bot, no
   // Iridium linked: those not asked ahead for it.
   const full = useManages();
   const apps = useApps().data;
-  // A node's channel (docs/node.md "目标"): no agent added here, nothing of this one's asked for it.
+  // A node's channel: what is added is that node's, its roles and kinds asked of it, its agents'
+  // models too (docs/link.md "对方 agent 的操作"); no Bot, no Iridium linked, as a guest's.
   const far = isFar(id);
   const ahead = () => {
-    if (far) return;
-    prefetchRoles();
+    prefetchRoles(id);
+    if (far) void qc.prefetchQuery(agentsAt(id));
     prefetchChoices(qc, kinds, { channel: id });
-    for (const m of members?.members ?? []) if (m.session && m.agent) prefetchChoices(qc, [m.agent as Agent], HERE);
-    if (!full) return;
+    for (const m of members?.members ?? []) if (m.session && m.agent) prefetchChoices(qc, [m.agent as Agent], far ? { channel: id } : HERE);
+    if (!full || far) return;
     // What each Iridium linked shares here, its models asked of it (InviteBody's tabs).
     for (const a of apps?.apps ?? [])
       if (a.type === "iridium" && a.far)
@@ -149,7 +150,7 @@ export function TopRight({ id }: { id: string }) {
   // a while; asked once the page is idle, they are there as the + opens).
   // About to add one (the + pointed at or pressed): the kinds of the computer the panel opens on
   // asked of their agents there if not known (a probe; never for a page merely open).
-  const intend = () => void (far || intendChoices(qc, kinds, { channel: id }));
+  const intend = () => void intendChoices(qc, kinds, { channel: id });
   const plusAhead = { onPointerEnter: () => (ahead(), intend()), onPointerDown: () => (ahead(), intend()), onFocus: () => (ahead(), intend()) };
   const keyAhead = useAhead(ahead, [id, kinds.join(" "), members?.members.length, apps?.logins.length]);
   // Who is looking, the one looking counted in from the first draw (kumo, 2026-11-26): as the page
@@ -166,8 +167,8 @@ export function TopRight({ id }: { id: string }) {
   // A script's card, or a new one, out of the members' key (script.tsx): its pages in one popover.
   const [script, setScript] = useState<ScriptPage | null>(null);
   // The + open by itself on a channel just made with no agent (create.tsx), once it may be
-  // pressed (its members known). A guest too, of a channel it is in. Not in a node's.
-  const may = mayAct(members) && !far;
+  // pressed (its members known). A guest too, of a channel it is in; a node's channel's too.
+  const may = mayAct(members);
   const [adding, setAdding] = useState(false);
   // In the phone's layout no + of its own (kumo + Neon, 2026-11-26): the members' list has it at
   // its first row's end, pushing 邀请 as its next page; opened by itself, the list opens on it.
@@ -292,7 +293,7 @@ function MemberList({ id, intend, viewers, ask, script, inviteFirst, done }: { i
     if (plus && inviteFirst) invite();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [plus, inviteFirst]);
-  const first = agents.length > 0 ? t("channel.agents") : groups[0]?.name ?? (viewers.length > 0 ? t("channel.viewing") : "");
+  const first = agents.length > 0 ? t("channel.agents") : isFar(id) ? ((members?.members ?? []).some((m) => who(m).kind === "agent") ? t("channel.agents") : (members?.members.length ?? 0) > 0 ? t("channel.members") : "") : groups[0]?.name ?? (viewers.length > 0 ? t("channel.viewing") : "");
   const head = (label: string) =>
     plus && label === first ? (
       <div className="flex items-center">
@@ -304,7 +305,8 @@ function MemberList({ id, intend, viewers, ask, script, inviteFirst, done }: { i
     ) : (
       <div className={HEAD}>{label}</div>
     );
-  if (isFar(id)) return <FarMembers id={id} members={members} may={may} call={speaks ? lent.call : undefined} record={full ? lent.record : undefined} ask={ask} />;
+  // A node's channel: its members as it has them (FarMembers), the rest as here.
+  const far = isFar(id);
   return (
     <>
       {plus && !first && head("")}
@@ -313,6 +315,10 @@ function MemberList({ id, intend, viewers, ask, script, inviteFirst, done }: { i
           <InviteBody id={id} done={done} />
         </PageOf>
       )}
+      {far ? (
+        <FarMembers id={id} members={members} may={may} call={speaks ? lent.call : undefined} record={full ? lent.record : undefined} ask={ask} head={head} />
+      ) : (
+        <>
       {/* No agents, no head for them (kumo, 2026-11-25). */}
       {agents.length > 0 && head(t("channel.agents"))}
       {agents.map((m, i) => {
@@ -349,6 +355,8 @@ function MemberList({ id, intend, viewers, ask, script, inviteFirst, done }: { i
           ))}
         </>
       )}
+        </>
+      )}
       {/* Its subagents at work are in the work key's panel (workkey.tsx; kumo + Neon, 2026-11-26). */}
       {/* The channel's commands (docs/channels.md "命令"), if it has any: a row each, pressed its
           card. What wakes an agent is not listed here (kumo, 2026-11-24): it is the agent's own,
@@ -359,7 +367,7 @@ function MemberList({ id, intend, viewers, ask, script, inviteFirst, done }: { i
         <Sub icon={<Archive size={15} />} label={t("channel.archived")} now={String(members!.archived!.length)} i={0}>
           {members!.archived!.map((m) => (
             <Menu.Item key={m.member} onClick={() => void bringBack(m)} className={ITEM}>
-              <Face id={m.session!} agent={m.agent ?? "claude"} size={16} />
+              {far ? <MemberPic member={m.member} name={m.shown || m.nick || m.name || ""} avatar={m.avatar} agent={m.agent} node={m.node} size={16} /> : <Face id={m.session!} agent={m.agent ?? "claude"} size={16} />}
               <span className="min-w-0 flex-1 truncate">{m.shown || m.nick || agentName(m.agent ?? "claude")}</span>
               <span className="shrink-0 text-xs text-ink-3">{t("channel.bringBack")}</span>
             </Menu.Item>
@@ -405,21 +413,21 @@ function AgentSub({ id, a, may, call, record, ask }: { id: string; a: AgentRow; 
 
 /** A node's channel's members (api.ts farMembers): its agents (who.ts) by the rows this one's
  *  have (AgentSub, their menus done there: docs/link.md "谁"), then the rest, each a person's row
- *  with its face and its node's badge. No one added here (an agent to add is its node's). */
-function FarMembers({ id, members, may, call, record, ask }: { id: string; members?: ChannelMembers; may: boolean; call?: (name: string) => void; record?: (session: string, name?: string) => void; ask: (a: Ask) => void }) {
+ *  with its face and its node's badge (head: a group's head, the phone's + at the first). */
+function FarMembers({ id, members, may, call, record, ask, head }: { id: string; members?: ChannelMembers; may: boolean; call?: (name: string) => void; record?: (session: string, name?: string) => void; ask: (a: Ask) => void; head: (label: string) => ReactNode }) {
   const all = members?.members ?? [];
   const agent = (m: ChannelMember) => who(m).kind === "agent";
   const agents = all.filter(agent);
   const people = all.filter((m) => !agent(m));
   return (
     <>
-      {agents.length > 0 && <div className={HEAD}>{t("channel.agents")}</div>}
+      {agents.length > 0 && head(t("channel.agents"))}
       {agents.map((m) => {
         const w = who(m);
         const a: AgentRow = { session: w.session ?? "", member: m.member, agent: m.agent ?? ("" as Agent), nick: m.name || m.member, name: "", status: "idle", on: m.on ?? [], ...(m.avatar ? { avatar: m.avatar } : {}), ...(m.node ? { node: m.node } : {}) };
         return <AgentSub key={m.member} id={id} a={a} may={may} call={call} record={record} ask={ask} />;
       })}
-      {people.length > 0 && <div className={HEAD}>{t("channel.members")}</div>}
+      {people.length > 0 && head(t("channel.members"))}
       {people.map((m) => (
         <PersonSub
           key={m.member}
@@ -486,7 +494,8 @@ function InviteBody({ id, done }: { id: string; done: () => void }) {
   const run = (f: () => Promise<ChannelMembers>) => void f().then(set, (e) => toast(memberError(e), { error: true }));
   const people = peopleOf(members);
   // A guest adds this Iridium's agents alone: no Bot, no session there is, no Iridium linked
-  // (docs/api.md "身份").
+  // (docs/api.md "身份"); one here a node's channel's agents, as its guest (docs/link.md "对方
+  // agent 的操作").
   const full = useManages();
   // No computers: they are not invited (the owner, 2026-11-14).
   const apps = (d?.apps ?? []).filter((a) => !isComputer(a));
@@ -543,7 +552,7 @@ function InviteBody({ id, done }: { id: string; done: () => void }) {
       wake={wake}
       setWake={setWake}
       done={done}
-      tabs={!full ? [] : [
+      tabs={!full || isFar(id) ? [] : [
         ...(bots.length > 0
           ? [
               {

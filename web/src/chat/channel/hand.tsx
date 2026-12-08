@@ -23,7 +23,8 @@ import { useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProper
 import { api } from "../../api/client";
 import type { Agent, AgentChoices, ChannelMembers, Model, NewMember, Role, Session } from "../../api/types.gen";
 import { queryClient } from "../../api/client";
-import { agentsQ, useMe } from "../../data";
+import { agentsAt, useMe } from "../../data";
+import { isFar } from "../../node";
 import { BRAND, CARD_GAP, cardTint, useHueNumbers } from "../../hues";
 import { t, useLang } from "../../i18n";
 import { effortName, roleModel, rolesBoardAhead, useRoles } from "../../roles";
@@ -31,7 +32,7 @@ import { openRoles } from "../../rolesopen";
 import { errText, toast } from "../../toast";
 import { useList } from "../../store";
 import { agentName, AGENTS, cn, fine, Logo, PHONE, useMedia } from "../../ui";
-import { choicesQ, draftDefault, draftEffort, HERE, knownModel, pickedEffort } from "../choices";
+import { type At, choicesQ, draftDefault, draftEffort, HERE, knownModel, pickedEffort } from "../choices";
 import { CardRunsLine, EffortBars, pickedKey, presetName } from "../meters";
 import { addingAt, pressAdd } from "./adding";
 import { wakeOn } from "./invite";
@@ -166,15 +167,16 @@ export function handOf(roles: Role[], kinds: Agent[], asked: (k: Agent) => Agent
 }
 
 /** The cards (handOf), fewer on a phone: the kinds' choices asked for only while they may be wanted. */
-function useCards(phone: boolean): Card[] {
-  const roles = useRoles();
-  const info = useQuery(agentsQ).data;
+function useCards(phone: boolean, channel: string, at: At): Card[] {
+  // A node's channel: that node's roles and kinds (docs/link.md "对方 agent 的操作").
+  const roles = useRoles(channel);
+  const info = useQuery(agentsAt(channel)).data;
   // The kinds detected, the one this person started last first.
   const used = kindsUsed(useList(), useMe().data?.id);
   const kinds = AGENTS.filter((k) => (info ?? []).some((a) => a.agent === k && !a.missing)).sort((a, b) => (used.get(b) ?? 0) - (used.get(a) ?? 0));
   const few = roles.length + kinds.length < LEAST;
   // One query a kind, the kinds a fixed list: as many hooks at each draw.
-  const asked = AGENTS.map((k) => useQuery({ ...choicesQ(k, HERE), enabled: few && kinds.includes(k) }).data);
+  const asked = AGENTS.map((k) => useQuery({ ...choicesQ(k, at), enabled: few && kinds.includes(k) }).data);
   return handOf(roles, kinds, (k) => (few ? asked[AGENTS.indexOf(k)] : undefined), (k) => (info ?? []).find((a) => a.agent === k)?.name || agentName(k), phone ? MOST_PHONE : MOST);
 }
 
@@ -200,7 +202,9 @@ export function fanOf(all: number, w: number, cw: number) {
 export function Hand({ channel, show: blank, bottom }: { channel: string; show: boolean; bottom: number }) {
   useLang();
   const phone = useMedia(PHONE);
-  const cards = useCards(phone);
+  const far = isFar(channel);
+  const where: At = far ? { channel } : HERE;
+  const cards = useCards(phone, channel, where);
   const picked = usePicks(channel);
   const dealtHere = useDealt(channel);
   // None in a channel made at another Iridium's folder (addingAt): its agents are that node's,
@@ -270,7 +274,7 @@ export function Hand({ channel, show: blank, bottom }: { channel: string; show: 
       >
         <div className={cn("relative h-full", phone && "g-drift")} style={{ width: fan.track, "--drift-amp": "6px" } as CSSProperties}>
           {cards.map((c, i) => (
-            <CardKey key={c.key} c={c} hue={hues.get(c.key) ?? 250} on={picked.some((x) => x.key === c.key)} style={at(i)} phone={phone} near={() => setNear(c)} press={(as, pointer) => show && (setNear(c), toggle(channel, as), toward(i), pointer && keysToComposer(channel))} />
+            <CardKey key={c.key} c={c} at={where} hue={hues.get(c.key) ?? 250} on={picked.some((x) => x.key === c.key)} style={at(i)} phone={phone} near={() => setNear(c)} press={(as, pointer) => show && (setNear(c), toggle(channel, as), toward(i), pointer && keysToComposer(channel))} />
           ))}
           <MoreCard style={at(n)} phone={phone} channel={channel} near={near && cards.some((c) => c.key === near.key) ? near : null} hue={near ? (hues.get(near.key) ?? 250) : 250} />
         </div>
@@ -301,9 +305,9 @@ const MOVE = "transition-[transform,box-shadow,color] duration-(--dur-3) ease-(-
  *  under a band of its colour. Picked: the band deepens (its colour whole, gone over to it as an
  *  animation, no gradient once there), raised a little, ticked; the rest as it was (kumo,
  *  2026-12-07). */
-function CardKey({ c, hue, on, style, phone, near, press }: { c: Card; hue: number; on: boolean; style: CSSProperties; phone: boolean; near: () => void; press: (as: Card, pointer: boolean) => void }) {
+function CardKey({ c, at, hue, on, style, phone, near, press }: { c: Card; at: At; hue: number; on: boolean; style: CSSProperties; phone: boolean; near: () => void; press: (as: Card, pointer: boolean) => void }) {
   const lang = useLang();
-  const models = useQuery(choicesQ(c.agent, HERE)).data;
+  const models = useQuery(choicesQ(c.agent, at)).data;
   // What runs it, a line each: the agent, its model, its effort; no "·" between (kumo,
   // 2026-12-07). A model not known (pi's "unknown/unknown"): none said.
   const def = draftDefault(models).def;
@@ -371,7 +375,8 @@ function MoreCard({ style, phone, channel, near, hue }: { style: CSSProperties; 
       <button type="button" aria-label={t("hand.add")} onClick={() => pressAdd(channel)} className="g-press grid flex-1 place-items-center bg-[color-mix(in_srgb,var(--run)_16%,var(--paper))] text-[color-mix(in_srgb,var(--run)_80%,var(--ink))] outline-none transition-[background-color] duration-(--dur-2) hover:bg-[color-mix(in_srgb,var(--run)_26%,var(--paper))]">
         <Plus size={phone ? 44 : 56} strokeWidth={1.2} />
       </button>
-      <button type="button" aria-label={t("hand.edit")} onPointerEnter={rolesBoardAhead} onPointerDown={rolesBoardAhead} onFocus={rolesBoardAhead} onClick={() => openRoles(near?.role?.id)} className="g-press relative h-11 shrink-0 border-t border-edge text-[12px] whitespace-nowrap outline-none hover:text-ink">
+      {/* A node's roles are its own, not edited here. */}
+      {!isFar(channel) && <button type="button" aria-label={t("hand.edit")} onPointerEnter={rolesBoardAhead} onPointerDown={rolesBoardAhead} onFocus={rolesBoardAhead} onClick={() => openRoles(near?.role?.id)} className="g-press relative h-11 shrink-0 border-t border-edge text-[12px] whitespace-nowrap outline-none hover:text-ink">
         <span className={cn("absolute inset-0 grid place-items-center transition-opacity duration-(--dur-2)", near ? "opacity-0" : "opacity-100")}>{t("hand.edit")}</span>
         <span className={cn("absolute inset-1.5 flex items-center gap-1.5 overflow-hidden rounded-[9px] px-1.5 text-ink transition-[opacity,background-color] duration-(--dur-2)", near ? "opacity-100" : "opacity-0")} style={{ backgroundColor: `color-mix(in srgb, ${cardTint(hue, near?.role?.color)} 22%, var(--paper))` }}>
           {near && (
@@ -384,7 +389,7 @@ function MoreCard({ style, phone, channel, near, hue }: { style: CSSProperties; 
             </>
           )}
         </span>
-      </button>
+      </button>}
     </div>
   );
 }

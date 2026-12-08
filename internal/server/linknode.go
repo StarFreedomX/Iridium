@@ -337,7 +337,8 @@ func (s *Server) nodeSend(w http.ResponseWriter, r *http.Request, app, path stri
 	var in []byte
 	if r.Body != nil && r.Method != http.MethodGet && r.Method != http.MethodHead {
 		var err error
-		if in, err = io.ReadAll(http.MaxBytesReader(w, r.Body, 1<<20)); err != nil {
+		// As large as a face's (avatarBody, in base64).
+		if in, err = io.ReadAll(http.MaxBytesReader(w, r.Body, 6<<20)); err != nil {
 			refuse(w, http.StatusBadRequest, "bad_request", "the body: "+err.Error())
 			return
 		}
@@ -387,19 +388,97 @@ func (s *Server) nodeSend(w http.ResponseWriter, r *http.Request, app, path stri
 	_, _ = w.Write(raw)
 }
 
+// nodeChannel serves internal/channels/{id}/<sub> of {id}, another Iridium's channel
+// ("<node>/<channel>"), there (nodeSend), as a guest of it does it there: its profile (GET
+// …/profile, PATCH ""), its face (PUT, DELETE …/avatar), its commands read (GET …/scripts,
+// …/scripts/{name}/runs); the answer's faces and channels as here (nodeJSON). False: {id} is none.
+func (s *Server) nodeChannel(w http.ResponseWriter, r *http.Request, sub string) bool {
+	app, ch, ok := s.remoteID(r.PathValue("id"))
+	if !ok {
+		return false
+	}
+	path := "/v1/internal/channels/" + url.PathEscape(ch)
+	if sub != "" {
+		path += "/" + sub
+	}
+	s.nodeSend(w, r, app, path, nil, func(n nodeIDs, raw []byte) []byte {
+		raw = nodeJSON(n, raw)
+		// Its profile: its id as here; no session of that one's named as if here.
+		var p map[string]any
+		if sub == "profile" || sub == "" {
+			if json.Unmarshal(raw, &p) == nil && p["kind"] == "channel" && p["id"] == ch {
+				p["id"] = n.app + "/" + ch
+				delete(p, "session")
+				raw, _ = json.Marshal(p)
+			}
+		}
+		return raw
+	})
+	return true
+}
+
+// nodeAsk serves r, a read of what is picked from to add an agent (GET internal/agents, roles,
+// personas) for a channel (?channel=) of another Iridium's, there (nodeSend): what it has to add
+// to its channel, its faces as here. False: the channel is none.
+func (s *Server) nodeAsk(w http.ResponseWriter, r *http.Request, path string) bool {
+	app, _, ok := s.remoteID(r.URL.Query().Get("channel"))
+	if !ok {
+		return false
+	}
+	s.nodeSend(w, r, app, path, nil, nodeJSON)
+	return true
+}
+
+// nodeJSON is raw, an answer of Iridium n.app's, as here: each face (avatar) one here (faces),
+// each "channel" its id here.
+func nodeJSON(n nodeIDs, raw []byte) []byte {
+	var v any
+	if json.Unmarshal(raw, &v) != nil {
+		return raw
+	}
+	n.faces(v)
+	var walk func(v any)
+	walk = func(v any) {
+		switch x := v.(type) {
+		case []any:
+			for _, e := range x {
+				walk(e)
+			}
+		case map[string]any:
+			for k, e := range x {
+				if t, ok := e.(string); ok && k == "channel" && t != "" {
+					x[k] = n.app + "/" + t
+					continue
+				}
+				walk(e)
+			}
+		}
+	}
+	walk(v)
+	out, err := json.Marshal(v)
+	if err != nil {
+		return raw
+	}
+	return out
+}
+
 // nodeSessionAct: method sub (internal/sessions/{id}/<sub>) of an agent of another Iridium's
 // channel is done there (nodeSend): what a guest of a channel does to its agents (guestSub: stop
 // its turn and its tasks, go on with or steer its queue, set its model, mode, effort, preset and
-// UltraCode, read its presets and what it was given), but its state and quota (nodeSession) and its
-// rename.
+// UltraCode, its name (PATCH), read its presets and what it was given), but its state and quota
+// (nodeSession).
 func nodeSessionAct(method, sub string) bool {
-	return guestSub(method, sub) && sub != "" && sub != "quota"
+	return guestSub(method, sub) && (sub != "" || method == http.MethodPatch) && sub != "quota"
 }
 
 // nodeSessionSend is internal/sessions/{id}/<sub> (escaped: rest) of {id}, "<node>/<session>",
 // done there (nodeSessionAct): what was given it there (injections) by its channels as here.
 func (s *Server) nodeSessionSend(w http.ResponseWriter, r *http.Request, app, sid, rest string) {
-	s.nodeSend(w, r, app, "/v1/internal/sessions/"+url.PathEscape(sid)+"/"+rest, nil, func(n nodeIDs, raw []byte) []byte {
+	path := "/v1/internal/sessions/" + url.PathEscape(sid)
+	if rest != "" {
+		path += "/" + rest
+	}
+	s.nodeSend(w, r, app, path, nil, func(n nodeIDs, raw []byte) []byte {
 		var l []map[string]any
 		if json.Unmarshal(raw, &l) != nil {
 			return raw
@@ -419,12 +498,18 @@ func (s *Server) nodeSessionSend(w http.ResponseWriter, r *http.Request, app, si
 // senders a wake-up names, as there (nodeIDs.memberThere); the answer, the channel's members, as
 // here (nodeIDs.members). False: {id} is none.
 func (s *Server) nodeMembers(w http.ResponseWriter, r *http.Request) bool {
+	return s.nodeMembersAt(w, r, "members")
+}
+
+// nodeMembersAt is nodeMembers at internal/channels/{id}/<sub>: "members" (GET; POST, an agent
+// added there, made there; …/{member} PATCH, DELETE) or "archived" (POST …/{member}, one taken
+// out and archived brought back).
+func (s *Server) nodeMembersAt(w http.ResponseWriter, r *http.Request, sub string) bool {
 	app, ch, ok := s.remoteID(r.PathValue("id"))
 	if !ok {
 		return false
 	}
-	path := "/v1/internal/channels/" + url.PathEscape(ch) + "/members"
-	var body func(n nodeIDs, raw []byte) []byte
+	path := "/v1/internal/channels/" + url.PathEscape(ch) + "/" + sub
 	if m := r.PathValue("member"); m != "" {
 		n := nodeIDs{app: app}
 		if s.linkc != nil {
@@ -433,16 +518,17 @@ func (s *Server) nodeMembers(w http.ResponseWriter, r *http.Request) bool {
 			}
 		}
 		path += "/" + url.PathEscape(n.memberThere(m))
-		body = func(n nodeIDs, raw []byte) []byte {
-			var p map[string]json.RawMessage
-			var on []api.Trigger
-			if json.Unmarshal(raw, &p) != nil || json.Unmarshal(p["on"], &on) != nil || on == nil {
-				return raw
-			}
-			p["on"], _ = json.Marshal(n.triggers(on, n.memberThere))
-			out, _ := json.Marshal(p)
-			return out
+	}
+	// What wakes it (PATCH, an agent added), its senders as there.
+	body := func(n nodeIDs, raw []byte) []byte {
+		var p map[string]json.RawMessage
+		var on []api.Trigger
+		if json.Unmarshal(raw, &p) != nil || json.Unmarshal(p["on"], &on) != nil || on == nil {
+			return raw
 		}
+		p["on"], _ = json.Marshal(n.triggers(on, n.memberThere))
+		out, _ := json.Marshal(p)
+		return out
 	}
 	s.nodeSend(w, r, app, path, body, func(n nodeIDs, raw []byte) []byte {
 		var ms api.ChannelMembers
@@ -457,24 +543,29 @@ func (s *Server) nodeMembers(w http.ResponseWriter, r *http.Request) bool {
 
 // members is ms, a channel's members as Iridium app gives them, as here: its id "<app>/<id>",
 // each member as a user of app's is here (memberHere; this one's own as they are, else their node
-// said), what wakes an agent by the same names; nothing of a place there, nothing archived.
+// said), what wakes an agent by the same names; nothing of a place there. Those archived as
+// they are, by the same names.
 func (n nodeIDs) members(ms api.ChannelMembers) api.ChannelMembers {
 	ms.Channel = n.app + "/" + ms.Channel
 	if ms.Me != "" {
 		ms.Me, _ = n.memberHere(ms.Me)
 	}
-	for i := range ms.Members {
-		m := &ms.Members[i]
-		here, own := n.memberHere(m.Member)
-		m.Member, m.Cwd, m.Computer, m.Node = here, "", "", ""
-		if !own {
-			m.Node = n.app
-		}
-		if m.On != nil {
-			m.On = n.triggers(m.On, func(e string) string { x, _ := n.memberHere(e); return x })
+	for _, l := range [][]api.ChannelMember{ms.Members, ms.Archived} {
+		for i := range l {
+			m := &l[i]
+			here, own := n.memberHere(m.Member)
+			m.Member, m.Cwd, m.Computer, m.Node = here, "", "", ""
+			if !own {
+				m.Node = n.app
+			}
+			if m.On != nil {
+				m.On = n.triggers(m.On, func(e string) string { x, _ := n.memberHere(e); return x })
+			}
+			if m.Avatar != "" {
+				m.Avatar = nodeFaceURL(n.app, m.Avatar)
+			}
 		}
 	}
-	ms.Archived = nil
 	return ms
 }
 

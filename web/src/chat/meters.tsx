@@ -21,7 +21,7 @@ import { agentName, ago, cn, Logo, PHONE, PopSurface, Tip, tokens as tok, useLon
 import { choicesQ, HERE, notePicked, type At } from "./choices";
 import { recordAhead, showRecord } from "./recordopen";
 import { nodeStateAhead, sessionQuotaQ } from "../chats";
-import { isFar } from "../node";
+import { farNode, isFar } from "../node";
 import { EffortSlider, levelName, noteLevelNames } from "./effort";
 import { hasMark, ModeMark, modeName } from "../modes";
 import { openUsage } from "../route";
@@ -858,8 +858,7 @@ export function useModelMenu(s: LiveSession, at: At = HERE) {
   const own = attachedKeys(s, "effort", lang);
   // Before its agent runs (none attached yet), Claude's UltraCode, off: a press goes to Iridium's
   // own ("ir"). Another agent's start keys are the session's own state's (the server's, with its pick).
-  // A node's agent: no key of a start here (its node's; not a guest's there).
-  const base = own.length || !info?.ultracode || isFar(s.id) ? own : startKeys(asked?.attached, "effort", lang, "", s.preset || asked?.presets?.default || "", (id) => `att:${s.id}:ir:${id}`).keys;
+  const base = own.length || !info?.ultracode ? own : startKeys(asked?.attached, "effort", lang, "", s.preset || asked?.presets?.default || "", (id) => `att:${s.id}:ir:${id}`).keys;
   const keys = base.map((x) => (x.press in pressWant ? { ...x, pressed: pressWant[x.press] } : x));
   const reached = Object.keys(pressWant).filter((p) => {
     const x = base.find((y) => y.press === p);
@@ -899,7 +898,10 @@ export function useModelMenu(s: LiveSession, at: At = HERE) {
   const press = async (x: AttachedKey, want: Record<string, boolean>) => {
     setPressWant((m) => ({ ...m, ...want }));
     try {
-      await api.button(x.press);
+      // A node's agent's: pressed there, by its id there (its channel's id saying where).
+      const far = isFar(s.id) ? at.channel : undefined;
+      await api.button(far ? x.press.replace(`att:${farNode(s.id)}/`, "att:") : x.press, far);
+      again();
     } catch (e) {
       setPressWant((m) => Object.fromEntries(Object.entries(m).filter(([p]) => !(p in want))));
       toast(t("err.feature", { name: x.label }), { error: true, description: errText(e) });

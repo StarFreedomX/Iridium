@@ -391,11 +391,17 @@ func (b satoriBackend) Post(ctx context.Context, c satori.Caller, id, text strin
 		}
 		refs = append(refs, f.Ref)
 	}
-	// Another Iridium's person or agent, in a channel shared with it (linkremote.go): words alone,
-	// no one brought in with them.
+	// Another Iridium's person or agent, in a channel shared with it (linkremote.go): its words;
+	// agents brought in with them by a person alone, as a guest of the channel brings them in
+	// (bringIn; docs/link.md "对方 agent 的操作").
 	if l, ok := s.linkOf(cl); ok {
 		if o.Members != nil {
-			return satori.SendResult{}, fmt.Errorf("%w: _data.members is not for another Iridium", session.ErrBadRequest)
+			if !s.linkPerson(cl) {
+				return satori.SendResult{}, fmt.Errorf("%w: _data.members is not for another Iridium's agent", session.ErrBadRequest)
+			}
+			if err := s.bringIn(ctx, cl, id, *o.Members, o.ID); err != nil {
+				return satori.SendResult{}, err
+			}
 		}
 		return s.linkPost(ctx, cl, l, id, text, refs, o)
 	}

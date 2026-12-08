@@ -44,7 +44,7 @@ export function recordAhead(id: string): Promise<void> {
   const it = recordChat(id);
   const log = it.log;
   // A node's agent's ("<node>/<session>", who.ts recordID): its record and its state, read through
-  // its node (block.list; chats.ts nodeStateAhead); what it was given is its node's (none asked).
+  // its node (block.list; chats.ts nodeStateAhead); what it was given too, asked of its node.
   const far = isFar(id);
   const page = far
     ? Promise.all([log.loaded && fresh(log.came) ? undefined : log.newer(), nodeStateAhead(id)])
@@ -54,7 +54,7 @@ export function recordAhead(id: string): Promise<void> {
         : log.newer()
       : firstScreen(id, it, { priority: "low" } as RequestInit, true);
   p = page
-    .then(() => (far ? undefined : queryClient.prefetchQuery(injectionsQ(id, lastIn(log.blocks)))))
+    .then(() => queryClient.prefetchQuery(injectionsQ(id, lastIn(log.blocks))))
     .catch(() => {})
     .finally(() => coming.delete(id));
   coming.set(id, p);

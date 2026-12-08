@@ -11,7 +11,6 @@ import { useRef, type CSSProperties, type ReactNode } from "react";
 import type { Color, Session } from "./api/types.gen";
 import { colorsOf, NO_GUILDS, useGuilds, type FolderColors } from "./guilds";
 import { t } from "./i18n";
-import { isFar } from "./node";
 import { patchSessions } from "./pending";
 import { useListRow, useSession } from "./store";
 import { errText, toast } from "./toast";
@@ -29,9 +28,9 @@ export const useFolderColors = (): FolderColors => colorsOf(useGuilds() ?? NO_GU
 export type Tags = { value?: Color; set: (c: Color | "") => void };
 
 /** A session's colour tag, set from its menu (pending.ts: drawn at once); a guest's of a channel it
- *  is in (an archived one's none); none of another Iridium's. An agent's is its session's. */
+ *  is in (an archived one's none); another Iridium's set there. An agent's is its session's. */
 export function sessionTags(s: Session, full = true): Tags | undefined {
-  if ((!full && s.archived) || isFar(s.id)) return undefined;
+  if (!full && s.archived) return undefined;
   return { value: s.color, set: (c) => void patchSessions(s.id, { color: c as Color }).catch((e) => toast(t("err.action"), { error: true, description: errText(e) })) };
 }
 

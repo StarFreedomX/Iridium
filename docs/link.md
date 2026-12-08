@@ -91,7 +91,7 @@
 - 对方的 agent 和这边的一样画：自己的头像和名字、一个回合的几条在一个头下、每条带它的工作行。头像是对方给的（`_data.agent` 是种类，没有头像时画种类的标志），带节点角标；按下是它的卡（名字、跑的是什么、灯和状态、节点、提及、上下文）。会话在对方：这边不请求任何以它本地会话 ID 为参数的接口，读的、做的都以 `<节点>/<会话>` 经节点（见“对方 agent 的操作”）。
 - 状态、额度（kumo，2026-12-08：远端和本地一样）：`GET internal/sessions/{<节点>/<会话>}`、`…/quota` 这边经 Link 原样转给对方（`linkc.Fetch`，`nodeSession`），状态的 ID 改成 `<节点>/<会话>`、`node` 是节点，地方（目录、电脑、工作频道）不给。对方（`linkReads`）只答这条 Link 共享的组里频道的 agent 成员（同 `linkRecord`），状态是频道访客看到的那份（`guestView`：没有提问、队列、任务），别的一律“没有这个会话”；停、改模型等见“对方 agent 的操作”。网页把它当本地的状态放在 `session:<节点>/<会话>`（`chats.ts` `nodeStateAhead`）：远端频道第一屏连成员一起取各 agent 的状态和额度，指到它的头像再取，它说话后 1.5 秒再取一次（灯）。于是头像的灯、卡上的状态、消息头模型名后的上下文环和额度条、成员列表里的上下文环和本地一样画；上下文窗口读它的记录（`block.list`），没有“给了它什么”（对方的）。额度条不打开用量（用量是对方的，同访客）。
 - 节点角标（kumo，2026-12-08）：节点自己的头像；没有就是节点名字的第一个字母，底色按节点 ID 定色相（`PeerFace`），不画 Ir 标（每个节点都是 Iridium，Ir 标分不出是哪个）；指上去是节点的名字。Link 列表、用量、频道顶栏里节点的脸同样。
-- 工作行能展开（kumo，2026-12-08）：和本地一样读它的记录（`block.list`、`block.get`），ID 写 `<节点>/<会话>`（`who.ts` `recordID`；能做什么是 `CAN_NODE`，只开了展开）。这边按 `<节点>/…` 转给对方（`satori.Forwarder`，以这个人在对方的登录）；对方入口（`linkRecordEntry`）只给这条 Link 共享的组里频道的 agent 成员的记录（清过的会话按现在的会话查），只读，打码同别的会话的读者；别的会话一律“没有这个会话”，`block.outline` 等不给；回答经 `nodeIDs` 改写。对方是旧版、读不到：工作行照消息说的画（几步、多久），不展开。
+- 工作行能展开（kumo，2026-12-08）：和本地一样读它的记录（`block.list`、`block.get`），ID 写 `<节点>/<会话>`（`who.ts` `recordID`；能做什么是 `CAN_NODE`）。这边按 `<节点>/…` 转给对方（`satori.Forwarder`，以这个人在对方的登录）；对方入口（`linkRecordEntry`）只给这条 Link 共享的组里频道的 agent 成员的记录（清过的会话按现在的会话查），只读，打码同别的会话的读者；别的会话一律“没有这个会话”，`block.outline` 等不给；回答经 `nodeIDs` 改写。对方是旧版、读不到：工作行照消息说的画（几步、多久），不展开。
 - 网页里不另写一套（kumo，2026-12-08：依赖注入，复用驱动器）：对方的 agent 和这边的是同一个 `AgentFace`、`AgentCard`、`WorkLine`，传入能做什么（`who.ts` `Can`，`canOf` 按 `localSession` 判断），对方的是对方给这个人的（`CAN_NODE`）；右键菜单和本地同一个（`Items`），数据在 `session:<节点>/<会话>`，只少编辑资料。远端频道的成员里对方的 agent 是 agent 的行，人是人的行（`usePeople`）。对方的人带对方给的名字和头像，和这边的人一样画。
 - 服务端：这边节点应用的登录做作者、放表情的人、成员时（对方的人，对方的 agent `<应用>/agent:<会话>`），名字、头像是登录的（对方注册时给的资料），带 `_data.node`；对方的 agent 是 bot（`is_bot`），`_data.agent` 是种类、`_data.runs` 是跑的是什么（`Opus 5.5 High`），都是登录的资料，存在登录上（`logins.agent`、`runs`；0.2.121 之前记在旁边 `linkagent:`，升级 `0.2.121-link-kinds` 挪过来），变了对方再注册。
 - 对方的人以自己的名字注册（`Tag`），不是来的应用的名字（以前网页的登录在对方叫 `ir_web`）；名字改了再注册，那边的登录跟着改名，旧消息照登录现在的名字显示。
@@ -99,13 +99,17 @@
 - 事件的话（`@Claude 加入了频道`、`@Claude 改名为 @Kaede`）给应用时，里面的名字是事件的成员（`member`），按 ID 写成 `<at>`，不按名字找（对方提供的登录也叫 claude）。对方的回答里，表情的人、事件说到的成员（`member`、`added`、`removed`）同样改写；这边自己的登录回来不带 `_data.node`。
 
 ### 对方 agent 的操作（kumo，2026-12-08：远端和本地一样）
-- 远端频道里的人对对方的 agent 做的事，就是这个人在对方以自己的登录做的，权限由对方定：对方把 Link 上人的登录（不是 `agent:`）当共享的组里频道的访客（`linkPerson`，`guestActs`），给的和访客一样多，不多。对方拒绝时这边原样回对方的错误（401 改 403）。
-- 这边转发（`nodeSend`，以 `linkLogin`，查询和正文里的 ID 经 `nodeIDs` 改写）：`internal/sessions/{<节点>/<会话>}/…` 里访客能做的（停、模型、effort、预设、不绕过审批的模式、注入等，`nodeSessionAct`）；`internal/channels/{<节点>/<频道>}/members`（读、`on` 叫醒、移出）；`agents/{种类}/choices?channel=<节点>/<频道>`（对方的模型列表）。
+- 远端频道和它的 agent 上做的事，就是这个人在对方以自己的登录做的，权限由对方定：对方把 Link 上人的登录（不是 `agent:`）当共享的组里频道的访客（`linkPerson`，`guestActs`），给的和访客一样多，不多。对方拒绝时这边原样回对方的错误（401 改 403），网页照本地报错。
+- 这边转发（`nodeSend`，以 `linkLogin`，查询和正文里的 ID 经 `nodeIDs` 改写，头像经 `nodeFaceURL`）：
+  - `internal/sessions/{<节点>/<会话>}` 的 PATCH（名字）和 `/…` 里访客能做的（停、模型、effort、预设、UltraCode、不绕过审批的模式、注入等，`nodeSessionAct`）；
+  - `internal/channels/{<节点>/<频道>}`：`members`（读、加 agent、`on` 叫醒、移出、`?archive=1` 移出并归档）、`archived/{成员}`（找回）、`profile` 和 PATCH（频道资料）、`avatar`（PUT、DELETE）、`scripts`（读；改、跑照转，对方不给访客）；
+  - `agents`、`roles`、`personas`、`agents/{种类}/choices` 带 `?channel=<节点>/<频道>`：对方有的种类、角色、模型，加 agent 从这里挑，会话在对方建。
+- Satori：`channel.update`（改名、置顶、颜色、归档）本来就按 `channel_id` 转发，对方现在让 Link 上的人调（`linkPersonMay`），按访客判（`guestPatch`：有非访客在的频道不能归档）。`message.create` 带 `_data.members`（空频道的卡片）对方照访客拉人（`bringIn`）。
 - 命令（`/compact` 等）：远端频道里人的 `message.create` 在对方照本地命令给 agent（`relay.Command`），不写成消息。
-- 提问：`internal/approve` 等按钮正文带 `channel_id: <节点>/<频道>` 时经节点在对方答。
+- 提问、按钮（`internal/button`，含 UltraCode 这类附加键 `att:`）：正文带 `channel_id: <节点>/<频道>` 时经节点在对方按，ID 是对方的。
 - 存为角色在这边：读对方的状态和成员卡（名字、人设、头像），存成这边的角色。
-- 不给：编辑资料（对方的访客不能改 agent 的卡）；UltraCode 键。上下文在卡上，菜单里没有（同本地）。
-- 网页：菜单的数据先取（指到头像、空闲时 `nodeStateAhead`），远端频道的单个 agent 在输入框上同本地画模型和 effort。
+- 不给：编辑 agent 资料（`PATCH internal/members/{who}`，对方的访客只能改自己）。上下文在卡上，菜单里没有（同本地）。
+- 网页：和本地同一套组件。频道行菜单（归档、收藏、置顶、免打扰、改名、颜色）、顶栏 + 和 ⋯ 的添加 Agent、标题双击改名、频道卡的编辑资料、成员列表（+、已归档的找回、命令）、空频道的卡片（对方的角色和种类，不给编辑角色卡）、唤醒里的应用页（按成员行的应用分组）、上下文窗口的“给了它什么”。数据先取（指到、空闲时），对方的种类、角色、频道资料同样。
 
 ### 边写边显示（kumo，2026-12-08：远端和本地一样）
 - 这边连对方的 `/v1/events` 要 `_live`：对方 agent 的回合在这边和本地频道一样边写边显示（`_data.writing`、进行中的工作行），事件照样经 `nodeIDs` 改写。网页不分本地远端，同一套代码画。
@@ -158,7 +162,7 @@ Link 共享的除了 agent 种类，还有文件夹组（kumo，2026-12-06，`do
 
 - 界面上改一条连接提供的 agent（现在删了重建）。共享的文件夹组可以改。
 - 共享的频道只给消息，不给里面 agent 的会话记录；A 的人 @ B 的人还不提醒（@ B 的 agent 叫醒它，见“第二步”）。
-- 远端频道本身的管理：改名、置顶、颜色、归档、频道资料、拉 agent 进来。对方已经给访客（Link 上的人），这边还不转发，网页也不画。
+- 远端的组里建频道、远端频道在列表里拖动排序：对方给访客，这边还没转发（`channel.create` 不在 `linkSatoriMay`）。
 
 ## v0.2.98（kumo，2026-12-05）
 

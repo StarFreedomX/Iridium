@@ -25,6 +25,9 @@ import { agentName, Bars, cn, lampOf, LogoLamp, PopSurface, sessionStatusText, T
 import { VoiceDock } from "../voice/dock";
 import { openGame } from "../game/open";
 import { ChannelCard } from "./channel/channelcard";
+import { profileQ } from "./channel/gate";
+import { useAhead } from "../prefetch";
+import { useQueryClient } from "@tanstack/react-query";
 import { EditBody } from "./channel/edit";
 import { closeEdit, useEditing } from "./channel/editing";
 import { Face, FaceStack } from "./channel/face";
@@ -125,9 +128,8 @@ const Bar = memo(function Bar({ s, onSheet, onMe, onSide, onBack, recordOnly }: 
   // (docs/api.md "身份"); its row's menu is its own (sessionActions).
   const full = useManages();
   // 返回首页 first (kumo, 2026-12-08); no 新建会话 here (kumo, 2026-12-05).
-  // A node's channel: no agent added, no name changed here (docs/node.md "目标").
-  const far = isFar(s?.id);
-  const make = onSheet && !far ? [{ icon: <Plus size={15} />, label: t("channel.addAgent"), run: () => s && requestAnimationFrame(() => pressAdd(s.id)) }] : [];
+  // A node's channel too: an agent added, its name changed there (docs/link.md "对方 agent 的操作").
+  const make = onSheet ? [{ icon: <Plus size={15} />, label: t("channel.addAgent"), run: () => s && requestAnimationFrame(() => pressAdd(s.id)) }] : [];
   const lead = [{ icon: <House size={15} />, label: t("nav.home"), run: () => go({ name: "home" }) }, ...make, ...(onSheet ? [{ icon: <Bars size={15} />, label: t("nav.sidebar"), run: onSheet }] : []), ...(onMe ? [{ icon: <Settings size={15} />, label: t("nav.me"), run: onMe }] : []), { icon: <BarChart3 size={15} />, label: t("usage.title"), run: usageHere }, ...(full ? [{ icon: <IdCard size={15} />, label: t("role.title"), run: () => openRoles() }] : []), allReadItem(), { icon: <Gamepad2 size={15} />, label: t("game.open"), run: openGame }];
   const acts = s ? [...sessionActions(s, () => setRenaming(true), full)] : [];
   return (
@@ -154,7 +156,7 @@ const Bar = memo(function Bar({ s, onSheet, onMe, onSide, onBack, recordOnly }: 
                   <Rename s={s} done={() => setRenaming(false)} className="h-7 font-semibold" />
                 </span>
               ) : (
-                <h1 className={cn("m-0 min-w-0 truncate text-base font-semibold", late, untitled(s) ? "text-ink-3" : jeb(titleOf(s)))} onDoubleClick={() => !far && setRenaming(true)}>
+                <h1 className={cn("m-0 min-w-0 truncate text-base font-semibold", late, untitled(s) ? "text-ink-3" : jeb(titleOf(s)))} onDoubleClick={() => setRenaming(true)}>
                   {titleOf(s)}
                 </h1>
               )}
@@ -224,13 +226,24 @@ function EditAt({ id, anchor }: { id: string; anchor: React.RefObject<HTMLElemen
 function FaceKey({ s, stack, one, className, ...rest }: { s: Session; stack?: { id: string; agent: Session["agent"] }[]; one?: { id: string; agent: Session["agent"] } } & ComponentProps<"button">) {
   const px = usePx("ui");
   const [open, setOpen] = useState(false);
+  // Its card's profile asked ahead (idle, pointed at, pressed): the card whole as it opens.
+  const qc = useQueryClient();
+  const get = () => void qc.prefetchQuery({ ...profileQ(s.id), staleTime: 5_000 });
+  useAhead(get, [s.id]);
   const fallback = stack ? <FaceStack members={stack} size={px(18)} /> : one ? <Face id={one.id} agent={one.agent} size={px(18)} /> : undefined;
   const face = <LogoLamp agent={one?.agent ?? s.agent} status={lampOf(s)} size={px(18)} mark={<Face key={s.id} id={s.id} agent={one?.agent ?? s.agent} size={px(18)} channel none={fallback} />} />;
   return (
     <Popover.Root open={open} onOpenChange={setOpen}>
       <Popover.Trigger
         render={
-          <button {...rest} type="button" aria-label={titleOf(s)} className={cn("g-press -m-1 grid place-items-center rounded-full p-1 hover:g-picked data-popup-open:g-picked", className)}>
+          <button
+            {...rest}
+            onPointerEnter={(e) => (get(), rest.onPointerEnter?.(e))}
+            onPointerDown={(e) => (get(), rest.onPointerDown?.(e))}
+            onFocus={(e) => (get(), rest.onFocus?.(e))}
+            type="button"
+            aria-label={titleOf(s)}
+            className={cn("g-press -m-1 grid place-items-center rounded-full p-1 hover:g-picked data-popup-open:g-picked", className)}>
             {face}
           </button>
         }

@@ -117,9 +117,9 @@ func (s *Server) webGuest(c caller, r *http.Request) bool {
 	return c.Web() && c.script == "" && r.URL.Query().Get("node") == "" && r.URL.Query().Get("app") == ""
 }
 
-// readsChoices: c reads what an agent may run with (choices): a guest (webGuest), or a person of
-// another Iridium, whose model menu of an agent of a channel shared with it lists them (docs/link.md
-// "谁").
+// readsChoices: c reads what an agent to add or of a channel may run with (choices, roles,
+// personas): a guest (webGuest), or a person of another Iridium, whose model menu of an agent of a
+// channel shared with it, and whose + there, list them (docs/link.md "对方 agent 的操作").
 func (s *Server) readsChoices(c caller, r *http.Request) bool {
 	return s.webGuest(c, r) || s.linkPerson(c) && r.URL.Query().Get("node") == "" && r.URL.Query().Get("app") == ""
 }

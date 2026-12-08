@@ -62,8 +62,8 @@ var accessTable = map[string]accessRow{
 	"POST channel.create":         {who: "HT", body: `{"_data":{"cwd":"$WORK"}}`}, // a guest: in a folder group given to it alone (TestGuestMakesChannelInGroup)
 	"POST channel.list":           {who: "HTBAPL"},
 	"POST channel.get":            {who: "HTBAPL", body: `{"channel_id":"$CH"}`},
-	"POST channel.update":         {who: "HTBA", body: `{"channel_id":"$CH","data":{"name":"x"}}`}, // a guest's agent: one it is in; one of a non-guest's turn any it sees (TestAgentManagesWhatItSees)
-	"POST channel.delete":         {who: "HT", body: `{"channel_id":"$DEL"}`},                      // a guest: where none but guests are (A has the host: TestGuestArchivesItsChannel)
+	"POST channel.update":         {who: "HTBAL", body: `{"channel_id":"$CH","data":{"name":"x"}}`}, // a guest's agent: one it is in; one of a non-guest's turn any it sees (TestAgentManagesWhatItSees)
+	"POST channel.delete":         {who: "HT", body: `{"channel_id":"$DEL"}`},                       // a guest: where none but guests are (A has the host: TestGuestArchivesItsChannel)
 	"POST guild.list":             {who: "HTBAPL"},
 	"POST guild.get":              {who: "HTBAPL", body: `{"guild_id":"loose"}`},
 	"POST guild.member.list":      {who: "HTBAPL", body: `{"_data":{"channel_id":"$CH"}}`},
@@ -124,12 +124,12 @@ var accessTable = map[string]accessRow{
 	"GET internal/favorites":                         {who: "HTBAPL"},
 	"PUT internal/favorites":                         {who: "HTBAPL", body: `{"channels":[]}`},
 	"PATCH internal/favorites":                       {who: "HTBAPL", body: `{}`},
-	"GET internal/roles":                             {who: "HTBA"},
+	"GET internal/roles":                             {who: "HTBAL"},
 	"POST internal/roles":                            {who: "HT"},
 	"PATCH internal/roles/{id}":                      {who: "HT", nf: true},
 	"DELETE internal/roles/{id}":                     {who: "HT", nf: true},
 	"GET internal/roles/{id}/avatar":                 {who: "HTBAPL", nf: true},
-	"GET internal/personas":                          {who: "HTBA"},
+	"GET internal/personas":                          {who: "HTBAL"},
 	"POST internal/guilds":                           {who: "HT", skip: true}, // not there without folder discovery (tests): TestCreateGuild
 	"PATCH internal/guilds/{id}":                     {who: "HT", skip: true}, // not there without folder discovery (tests): manages() refuses the rest
 	"GET internal/guilds/{id}/voice":                 {who: "HT", skip: true}, // no folder group here to see

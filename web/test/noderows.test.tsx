@@ -146,9 +146,9 @@ describe("a node's channel", () => {
     expect(await api.reads("bee/c1")).toEqual({ channel: "bee/c1", end: 0, readers: [] });
   });
 
-  test("its menu: nothing changed of it here, only what is this login's own", () => {
+  test("its menu: as one here's, each done there (docs/link.md \"对方 agent 的操作\")", () => {
     const labels = sessionActions(S("bee/c1", 1, { node: "bee" }), () => {}).map((x) => x.label);
-    expect(labels).toEqual([t("menu.quiet"), t("menu.copyId")]);
+    expect(labels).toEqual([t("menu.archive"), t("menu.favorite"), t("menu.pin"), t("menu.quiet"), t("menu.rename"), t("menu.copyId")]);
     expect(sessionActions(S("a", 1), () => {}).map((x) => x.label)).toContain(t("menu.archive"));
   });
 });

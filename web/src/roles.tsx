@@ -16,26 +16,31 @@ import { getCarried, useCarried } from "./store";
 import { agentsQ, keptQuery, manages, useManages } from "./data";
 import { hostPersonasQ } from "./persona";
 import { openRoles } from "./rolesopen";
+import { isFar } from "./node";
 import { errText, toast } from "./toast";
 import { agentName, cn, Logo } from "./ui";
 
 /** The roles, in their order; none on a daemon that has no such route. Asked again as any role
  *  changes: the carried "roles", a count (internal/server rolesChanged). */
-export function useRoles(): Role[] {
+export function useRoles(channel?: string): Role[] {
   const v = useCarried<number>("roles") ?? 0;
   // A non-guest's (docs/api.md "身份"): none for a guest.
   const full = useManages();
-  const q = useQuery({ ...rolesQ(v), placeholderData: keepPreviousData, enabled: full });
+  // A node's channel (channel): that node's roles, to add one there (docs/link.md "对方 agent 的操作").
+  const at = channel && isFar(channel) ? channel : undefined;
+  const q = useQuery({ ...(at ? farRolesQ(at) : rolesQ(v)), placeholderData: keepPreviousData, enabled: full });
   return (full && q.data) || NONE;
 }
 
 /** The roles as asked for, by the carried "roles" count. */
 const rolesQ = (v: number) => ({ queryKey: ["roles", v], staleTime: 30_000, ...keptQuery("roles", () => api.roles().catch((e) => (missing(e) ? [] : Promise.reject(e)))) });
+/** A node's roles, of its channel id. */
+const farRolesQ = (id: string) => ({ queryKey: ["roles", "at", id], staleTime: 30_000, queryFn: () => api.roles(id).catch((e) => (missing(e) ? [] : Promise.reject(e))) });
 
 /** The roles asked for ahead (kumo, 2026-11-16: a row that comes after the "+" opened pushes
  *  the popover; docs/前端设计规范.md "后到的不撑开"): once the page is idle, and as the "+"
- *  is pointed at or pressed. */
-export const prefetchRoles = () => void queryClient.prefetchQuery(rolesQ(getCarried<number>("roles") ?? 0));
+ *  is pointed at or pressed. channel: a node's, that node's. */
+export const prefetchRoles = (channel?: string) => void queryClient.prefetchQuery(channel && isFar(channel) ? farRolesQ(channel) : rolesQ(getCarried<number>("roles") ?? 0));
 const NONE: Role[] = [];
 
 /** 存为角色, wherever it is asked (编辑资料, an agent's menu, a session's row's menu; docs/前端设计规范.md

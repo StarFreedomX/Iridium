@@ -1,6 +1,10 @@
 package server
 
 import (
+	"bytes"
+	"encoding/base64"
+	"image"
+	"image/png"
 	"net/http"
 	"net/url"
 	"slices"
@@ -139,5 +143,142 @@ func TestLinkRemoteActs(t *testing.T) {
 	a.want(200, "web", "GET", "/v1/internal/channels/"+room+"/members", nil, &ms)
 	if slices.ContainsFunc(ms.Members, func(m api.ChannelMember) bool { return m.Session == worker }) {
 		t.Fatalf("still in the channel at A: %+v", ms.Members)
+	}
+}
+
+// What a person here does to a channel another Iridium shares, as to one here (docs/link.md
+// "对方 agent 的操作"; kumo, 2026-12-08: 远端和本地一样): its name (pin, colour), its profile and
+// face, an agent added there (from what it has: its kinds, its roles), one taken out and archived
+// and brought back, an agent's name, its UltraCode, its commands read, a question of a turn this
+// one started answered: done there as this one's login there, a guest of the channels the link
+// shares; what such a guest may not (archive a channel one not a guest is in, run a command), its
+// refusal the answer.
+func TestLinkRemoteChannelActs(t *testing.T) {
+	t.Parallel()
+	b, a := start(t), start(t)
+	node, room, _ := remoteRoom(t, a, b)
+	here := node + "/" + room
+	ch := url.PathEscape(here)
+	var ms api.ChannelMembers
+
+	// Renamed (its pin and colour the same call's _data, kept by a sessions index tests have none of).
+	b.wantSat(200, "web", "channel.update", map[string]any{"channel_id": here, "data": map[string]any{"name": "lounge"}}, nil)
+	if c, _ := a.s.ch.Channel(room); c.Name != "lounge" {
+		t.Fatalf("its name at A: %q", c.Name)
+	}
+	// Archived: not where one not a guest is (A's host made it), A's refusal the answer.
+	if code := b.sat("web", "channel.update", map[string]any{"channel_id": here, "_data": map[string]any{"archived": true}}, nil); code != 403 {
+		t.Fatalf("archived from B: %d", code)
+	}
+
+	// Its profile and face.
+	var card api.Profile
+	b.want(200, "web", "PATCH", "/v1/internal/channels/"+ch, api.ProfilePatch{Avatar: strp("🌿")}, &card)
+	b.want(200, "web", "GET", "/v1/internal/channels/"+ch+"/profile", nil, &card)
+	if card.ID != here || card.Name != "lounge" || !strings.HasPrefix(card.Avatar, "/v1/internal/nodes/") || !card.Mine {
+		t.Fatalf("its profile from B: %+v", card)
+	}
+	var img bytes.Buffer
+	_ = png.Encode(&img, image.NewRGBA(image.Rect(0, 0, 8, 8)))
+	b.want(200, "web", "PUT", "/v1/internal/channels/"+ch+"/avatar", map[string]any{"avatar": base64.StdEncoding.EncodeToString(img.Bytes())}, nil)
+	if _, _, ok, _ := a.s.st.Avatar(channelAvatarKey(room)); !ok {
+		t.Fatal("its face not at A")
+	}
+
+	// What there is to add there, A's: its kinds, its roles (their faces here).
+	var kinds []api.AgentInfo
+	b.want(200, "web", "GET", "/v1/internal/agents?channel="+ch, nil, &kinds)
+	if !slices.ContainsFunc(kinds, func(k api.AgentInfo) bool { return k.Agent == api.AgentClaude }) {
+		t.Fatalf("A's kinds: %+v", kinds)
+	}
+	a.want(200, "web", "POST", "/v1/internal/roles", api.NewRole{Name: "Sora", Agent: api.AgentClaude}, nil)
+	var roles []api.Role
+	b.want(200, "web", "GET", "/v1/internal/roles?channel="+ch, nil, &roles)
+	at := slices.IndexFunc(roles, func(r api.Role) bool { return r.Name == "Sora" })
+	if at < 0 {
+		t.Fatalf("A's roles: %+v", roles)
+	}
+	// An agent added there, made there; one as A's role.
+	b.want(200, "web", "POST", "/v1/internal/channels/"+ch+"/members", api.NewMember{Agent: api.AgentClaude, Nick: "Mio"}, &ms)
+	b.want(200, "web", "POST", "/v1/internal/channels/"+ch+"/members", api.NewMember{Role: roles[at].ID}, &ms)
+	worker, sora := "", ""
+	a.want(200, "web", "GET", "/v1/internal/channels/"+room+"/members", nil, &ms)
+	for _, m := range ms.Members {
+		switch {
+		case m.Session != "" && m.Nick == "Mio":
+			worker = m.Session
+		case m.Session != "":
+			sora = m.Session
+		}
+	}
+	if worker == "" || sora == "" {
+		t.Fatalf("not added at A: %+v", ms.Members)
+	}
+	// Not in another folder, not one of A's sessions: what a guest adds is a new agent in its folder.
+	if code := b.do("web", "POST", "/v1/internal/channels/"+ch+"/members", api.NewMember{Session: worker}, nil); code != 403 {
+		t.Fatalf("a session of A's added from B: %d", code)
+	}
+	rec := url.PathEscape(node + "/" + worker)
+
+	// Its name, its UltraCode.
+	// (A session's name is kept by a sessions index tests have none of: past A's check is enough.)
+	if code := b.do("web", "PATCH", "/v1/internal/sessions/"+rec, api.SessionPatch{Name: strp("Mira")}, nil); code == 403 || code == 404 {
+		t.Fatalf("its name from B: %d", code)
+	}
+	if code := b.do("web", "PUT", "/v1/internal/sessions/"+rec+"/ultracode", map[string]any{"on": false}, nil); code >= 500 || code == 403 {
+		t.Fatalf("its UltraCode from B: %d", code)
+	}
+
+	// Its commands read; none run.
+	var scripts []map[string]any
+	b.want(200, "web", "GET", "/v1/internal/channels/"+ch+"/scripts", nil, &scripts)
+	if code := b.do("web", "POST", "/v1/internal/channels/"+ch+"/scripts", map[string]any{"name": "x", "code": "1"}, nil); code != 403 {
+		t.Fatalf("a command made from B: %d", code)
+	}
+
+	// A question of a turn B's person started: answered from B, by the channel's id.
+	var sent []satori.Message
+	b.wantSat(200, "web", "message.create", map[string]any{"channel_id": here, "content": `<at id="` + node + `/agent:` + worker + `"/> please QUESTION`}, &sent)
+	var q api.Ask
+	for end := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		if s, err := a.s.m.State(worker); err == nil && len(s.Asks) > 0 {
+			q = s.Asks[0]
+			break
+		}
+		if time.Now().After(end) {
+			t.Fatal("no question")
+		}
+	}
+	for _, x := range []string{"#0.1", "#1.0", "#submit"} {
+		b.wantSat(200, "web", "internal/button", map[string]any{"id": "ask:" + worker + ":" + q.RequestID + x, "channel_id": here}, nil)
+	}
+	for end := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		if s, err := a.s.m.State(worker); err == nil && len(s.Asks) == 0 {
+			break
+		}
+		if time.Now().After(end) {
+			t.Fatal("the question answered from B still there")
+		}
+	}
+
+	// Out and archived, then back.
+	member := url.PathEscape(node + "/agent:" + sora)
+	var got api.ChannelMembers
+	b.want(200, "web", "DELETE", "/v1/internal/channels/"+ch+"/members/"+member+"?archive=1", nil, &got)
+	if !slices.ContainsFunc(got.Archived, func(m api.ChannelMember) bool { return m.Member == node+"/agent:"+sora }) {
+		t.Fatalf("not archived, as B has it: %+v", got)
+	}
+	b.want(200, "web", "POST", "/v1/internal/channels/"+ch+"/archived/"+member, nil, &got)
+	a.want(200, "web", "GET", "/v1/internal/channels/"+room+"/members", nil, &ms)
+	if !slices.ContainsFunc(ms.Members, func(m api.ChannelMember) bool { return m.Session == sora }) {
+		t.Fatalf("not back at A: %+v", ms.Members)
+	}
+
+	// Brought in with words (the empty channel's hand), as a guest brings one in.
+	was := len(ms.Members)
+	b.wantSat(200, "web", "message.create", map[string]any{"channel_id": here, "content": "hello", "_data": map[string]any{"members": map[string]any{"agents": []map[string]any{{"agent": "claude", "nick": "Rin"}}}}}, &sent)
+	a.want(200, "web", "GET", "/v1/internal/channels/"+room+"/members", nil, &ms)
+	if len(ms.Members) != was+1 || !slices.ContainsFunc(ms.Members, func(m api.ChannelMember) bool { return m.Nick == "Rin" }) {
+		t.Fatalf("not brought in at A: %+v", ms.Members)
 	}
 }
