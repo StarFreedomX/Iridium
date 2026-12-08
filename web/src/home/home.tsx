@@ -18,7 +18,7 @@ import { Dialog } from "@base-ui/react/dialog";
 import { Popover } from "@base-ui/react/popover";
 import { useQuery } from "../api/query";
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { queryClient } from "../api/client";
+import { api, queryClient } from "../api/client";
 import { reduced } from "../motion";
 import { HomeOnlineMax, WebApp, type Agent, type HomeLogin, type HomeWindow, type Release, type Role, type Session } from "../api/types.gen";
 import { useApps, useManages, useUpdate } from "../data";
@@ -29,7 +29,7 @@ import { openQuotaBoard, quotaBoardAhead, useQuota } from "../quota";
 import { openUsage } from "../route";
 import { useCarried, useList } from "../store";
 import { useRoles } from "../roles";
-import { agentName, AGENTS, Bars, cn, PopSurface, SHELL, SHELL_LINE, Logo, PHONE, tokens, useMedia } from "../ui";
+import { agentName, AGENTS, Bars, cn, keep, kept, PopSurface, SHELL, SHELL_LINE, Logo, PHONE, tokens, useMedia } from "../ui";
 import { usageQ } from "../usage";
 import { Face } from "../chat/channel/face";
 import { MiniBars } from "../chat/meters";
@@ -370,6 +370,9 @@ function Pager({ items }: { items: PagerItem[] }) {
   );
 }
 
+/** When the home last asked for a newer release (this browser), and how often it may. */
+const UPDATE_AT = "ir:homeUpdateAt", UPDATE_EVERY = 10 * 60_000;
+
 /** The version badge's segment, the capsule's last (kumo, 2026-12-08): pressed, a small popover
  *  out of it with this version's changes (the page's language), whole as it opens (the changelog is
  *  built in, asked for as the page opens); at its foot 历史, the big window with every version. */
@@ -497,6 +500,17 @@ export function Home({ onList }: { onList?: () => void } = {}) {
   const days = (sums?.days ?? []).map((d) => ({ day: d.day, n: d.tokens }));
   const logs = useChangelog();
   const up = useUpdate().data;
+  // Come to, the home asks once whether a newer release is out, as the settings' update row does
+  // (one that manages, a source known), at most once in UPDATE_EVERY (kumo, 2026-12-08); one found
+  // is the version badge's mark.
+  const mayLook = full && !!up?.source;
+  useEffect(() => {
+    if (!mayLook || up?.phase === "checking" || up?.phase === "downloading" || up?.phase === "restarting") return;
+    if (Date.now() - Number(kept(UPDATE_AT) ?? 0) < UPDATE_EVERY) return;
+    keep(UPDATE_AT, String(Date.now()));
+    void api.checkUpdate().catch(() => {}); // quiet: the settings' row says it failed
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mayLook]);
   // A shell at this computer, for one who may open it (as the file browser's key, filebrowser.tsx).
   const host = useApps().data?.apps.find((a) => a.host);
   const shell = !!host && mayShell(host, meNow);
