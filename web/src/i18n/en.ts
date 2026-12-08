@@ -883,7 +883,7 @@ export const en: Dict = {
   "passkey.remove": "Remove passkey",
   "passkey.removed": "Removed {name}",
   "passkey.bound": "Passkey bound",
-  "devices.title": "Devices",
+  "devices.title": "Sign-ins",
   "devices.count": "{n}",
   "devices.issue": "Issue a link",
   "devices.lock": "Remove",
