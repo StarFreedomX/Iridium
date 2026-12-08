@@ -52,11 +52,11 @@ export function ProfileCard({ face, glow = true, name, sub, state, note, keys, m
         {glow && <FaceGlow>{face}</FaceGlow>}
       </div>
       <div className="flex flex-col px-3.5 pb-3.5">
-        {/* On the banner's lower edge, ringed in the card's ground. */}
+        {/* On the banner's lower edge, ringed in the card's ground. The words under it set in as far as the rows below (ROW's px-2; kumo, 2026-12-08). */}
         <span className="relative -mt-8 grid size-15.5 shrink-0 place-items-center rounded-full bg-paper shadow-[0_1px_3px_var(--edge)]">{face}</span>
-        <span className="mt-2 text-md leading-6 font-semibold [overflow-wrap:anywhere]">{name}</span>
+        <span className="mt-2 px-2 text-md leading-6 font-semibold [overflow-wrap:anywhere]">{name}</span>
         {(sub || state) && (
-          <span className="flex min-w-0 flex-wrap items-center gap-x-2 text-xs leading-5 text-ink-3">
+          <span className="flex min-w-0 flex-wrap items-center gap-x-2 px-2 text-xs leading-5 text-ink-3">
             {sub && <span className="min-w-0 truncate">{sub}</span>}
             {state && <span className="flex shrink-0 items-center gap-1.5">{state}</span>}
           </span>
@@ -64,7 +64,7 @@ export function ProfileCard({ face, glow = true, name, sub, state, note, keys, m
         {/* What comes after the card is shown (a person's signature) slides open, pushing nothing at once. */}
         <div className="g-reveal" data-open={note ? "" : undefined}>
           <div className="min-h-0 overflow-hidden">
-            <p className="m-0 pt-2 text-sm leading-5 whitespace-pre-wrap text-ink-2 [overflow-wrap:anywhere]">{note}</p>
+            <p className="m-0 px-2 pt-2 text-sm leading-5 whitespace-pre-wrap text-ink-2 [overflow-wrap:anywhere]">{note}</p>
           </div>
         </div>
         {more}
