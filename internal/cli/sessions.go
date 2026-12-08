@@ -193,10 +193,7 @@ var replyLag = 5 * time.Second
 
 func (e *env) printAsks(asks []api.Ask) {
 	for _, a := range asks {
-		what := map[string]string{"permission": "审批", "question": "提问", "plan": "确认计划", "manual": "手动审批"}[a.Kind]
-		if what == "" {
-			what = a.Kind
-		}
+		what := askWord(a.Kind)
 		in, _ := json.Marshal(a.Input)
 		s := string(in)
 		if r := []rune(s); len(r) > 300 {

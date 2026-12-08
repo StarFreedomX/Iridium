@@ -105,15 +105,6 @@ func (s *Service) channelFull(ss api.Session) Channel {
 	return *c
 }
 
-// guildIDOf is the id of the guild session ss is in: guildOf's, without its name, for what asks
-// it of every row of a list.
-func guildIDOf(ss api.Session) string {
-	if ss.Workspace == 0 {
-		return Loose
-	}
-	return strconv.FormatInt(ss.Workspace, 10)
-}
-
 // guildOf is the guild session ss is in.
 func (s *Service) guildOf(ss api.Session) *Guild {
 	if ss.Workspace == 0 {
@@ -128,7 +119,8 @@ func (s *Service) guildOf(ss api.Session) *Guild {
 	return g
 }
 
-// guildID is guildOf's ID alone: no group's name read for it.
+// guildID is the id of the guild session ss is in: guildOf's alone, no group's name read for
+// it (what asks it of every row of a list).
 func guildID(ss api.Session) string {
 	if ss.Workspace == 0 {
 		return Loose
@@ -268,7 +260,7 @@ func (s *Service) channelList(ctx context.Context, c Caller, body []byte) (any, 
 		if !ss.Channel {
 			continue // a session is no channel
 		}
-		if req.GuildID == "" || guildIDOf(ss) == req.GuildID {
+		if req.GuildID == "" || guildID(ss) == req.GuildID {
 			in = append(in, ss)
 		}
 	}

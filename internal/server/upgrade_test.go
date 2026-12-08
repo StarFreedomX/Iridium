@@ -410,6 +410,43 @@ func TestUpgradeLinkKinds(t *testing.T) {
 	}
 }
 
+// 0.2.121-link-offers: a link's offers kept before 0.2.114 (a role's, a login named apart) are
+// made over once and kept so; read as they are otherwise.
+func TestUpgradeLinkOffers(t *testing.T) {
+	t.Parallel()
+	s, cfg, _ := setup(t)
+	path := filepath.Join(cfg.StatePath(), serverlink.FileName)
+	kept := `{"links": [{"id": "l1", "url": "http://127.0.0.1:1", "offered": [{"login": "fish", "role": "r1"}, {"login": "Fable", "agent": "claude", "cwd": "/x"}, {"login": "claude", "agent": "claude"}]}]}`
+	if err := os.WriteFile(path, []byte(kept), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s.openLinks()
+	if got := s.links.List(); len(got) != 1 || len(got[0].Offered) != 3 {
+		t.Fatalf("read as kept: %+v", got)
+	}
+	_ = s.st.Keep(upgradePrefix+"0.2.121-link-offers", "")
+	s.upgrade(upgrades)
+	if s.st.Kept(upgradePrefix+"0.2.121-link-offers") == "" {
+		t.Fatal("not marked done")
+	}
+	if got := s.links.List(); len(got) != 1 || len(got[0].Offered) != 1 || got[0].Offered[0].Login != "claude" || got[0].Offered[0].Cwd != "/x" {
+		t.Fatalf("after: %+v", got)
+	}
+	b, _ := os.ReadFile(path)
+	if strings.Contains(string(b), "Fable") || strings.Contains(string(b), "fish") {
+		t.Errorf("not kept so: %s", b)
+	}
+	// Done: not again, whatever is kept now.
+	if err := os.WriteFile(path, []byte(kept), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s.openLinks()
+	s.upgrade(upgrades)
+	if got := s.links.List(); len(got[0].Offered) != 3 {
+		t.Errorf("run again: %+v", got)
+	}
+}
+
 // Before 0.2.121 a group was made of each folder at another computer a session was in; one is
 // made there by hand alone now (kumo, 2026-12-08). A group there holding a channel a person
 // opened, not archived, is kept; one holding only an archived one, or one no person opened, or

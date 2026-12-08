@@ -41,7 +41,7 @@ func (s *Service) members(ctx context.Context, c Caller, guild, channel string) 
 			return nil, err
 		}
 		for _, ss := range l {
-			if ss.Archived || ss.Subagent || ss.Channel || guildIDOf(ss) != guild || !s.b.SeesListed(c, ss) {
+			if ss.Archived || ss.Subagent || ss.Channel || guildID(ss) != guild || !s.b.SeesListed(c, ss) {
 				continue
 			}
 			u := s.agentOf(ss.ID)

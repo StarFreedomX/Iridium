@@ -124,9 +124,9 @@ func askLine(a *askAsked) string {
 	return strings.TrimSpace(a.Tool + "  " + a.Summary)
 }
 
-// askWord is what an ask is, in a word.
+// askWord is what an ask is, in a word (the page's ask.* words).
 func askWord(kind string) string {
-	if w := map[string]string{"permission": "审批", "question": "提问", "plan": "计划", "manual": "手动审批"}[kind]; w != "" {
+	if w := map[string]string{"permission": "审批", "question": "提问", "plan": "确认计划", "manual": "手动审批"}[kind]; w != "" {
 		return w
 	}
 	return kind

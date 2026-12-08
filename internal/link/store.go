@@ -187,14 +187,29 @@ func load(path string) ([]Link, error) {
 	if err := json.Unmarshal(b, &f); err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
-	for i := range f.Links {
-		f.Links[i].Offered = byKind(f.Links[i].Offered)
-	}
 	return f.Links, nil
 }
 
-// byKind are offers kept before 0.2.114 as Check makes them: a role's (no kind of agent) offered
-// no more; each kind's login the kind, once (the first's folder).
+// UpgradeOffers makes the offers kept before 0.2.114 as Check makes them (byKind) and keeps them
+// so (server upgrade 0.2.121-link-offers; read as they are since): the links changed.
+func (m *Manager) UpgradeOffers() (int, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	n := 0
+	for i, l := range m.links {
+		if o := byKind(l.Offered); !slices.Equal(o, l.Offered) {
+			m.links[i].Offered = o
+			n++
+		}
+	}
+	if n == 0 {
+		return 0, nil
+	}
+	return n, save(m.path, m.links)
+}
+
+// byKind are offers as Check makes them: a role's (no kind of agent) offered no more; each kind's
+// login the kind, once (the first's folder).
 func byKind(os []Offer) []Offer {
 	seen := map[api.Agent]bool{}
 	var out []Offer
