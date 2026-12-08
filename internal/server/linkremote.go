@@ -97,11 +97,20 @@ func (s *Server) linkEntry(w http.ResponseWriter, r *http.Request, method string
 		MessageID string `json:"message_id"`
 		UserID    string `json:"user_id"`
 		Data      struct {
-			For *linkFor `json:"for"`
+			For   *linkFor  `json:"for"`
+			Agent api.Agent `json:"agent"`
 		} `json:"_data"`
 	}
 	_ = json.Unmarshal(body, &req)
 	member := botUser(c.App, c.Login)
+	// Its agent's kind, told as it makes the login (link.Client.Register): kept, for its words
+	// and reactions here to say it (satori.PeerAgents).
+	if method == "login.get" && strings.HasPrefix(c.Login, "agent:") && req.Data.Agent.Known() && s.st != nil &&
+		s.st.Kept(linkAgentKey(member)) != string(req.Data.Agent) {
+		if err := s.st.Keep(linkAgentKey(member), string(req.Data.Agent)); err != nil {
+			s.logf("server: the kind of %s: %v", member, err)
+		}
+	}
 	// Only its own words changed or taken back.
 	if (method == "message.update" || method == "message.delete") && !s.wrote(req.ChannelID, req.MessageID, member) {
 		refuse(w, http.StatusForbidden, "no_permission", "another Iridium changes or takes back only its own words")
@@ -147,6 +156,18 @@ type linkFor struct {
 }
 
 func linkForKey(member string) string { return "linkfor:" + member }
+
+// linkAgentKey keeps the kind of agent member is, another Iridium's agent's login here.
+func linkAgentKey(member string) string { return "linkagent:" + member }
+
+// linkAgentKind is the kind of agent member ("<app>/agent:<session>") is, as its Iridium told:
+// "" not told.
+func (s *Server) linkAgentKind(member string) string {
+	if s.st == nil || !strings.Contains(member, "/agent:") {
+		return ""
+	}
+	return s.st.Kept(linkAgentKey(member))
+}
 
 // keepLinkFor keeps f as whom member's (a login of another Iridium's) calls are for now.
 func (s *Server) keepLinkFor(member string, f linkFor) {

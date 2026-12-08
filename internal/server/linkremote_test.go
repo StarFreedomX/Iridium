@@ -231,7 +231,7 @@ func TestLinkRemoteChannels(t *testing.T) {
 
 	// Two agents of B: a login each, by their own names; Mio is -2 in room alone.
 	agent1 := b.create(200, "socket", api.NewSession{Cwd: b.work})
-	agent2 := b.create(200, "socket", api.NewSession{Cwd: b.work})
+	agent2 := b.agentOf(b.create(200, "socket", api.NewSession{Agent: api.AgentClaude, Cwd: b.work})) // an agent of its kind
 	if err := b.s.ch.SetName(agent1, "Mio"); err != nil {
 		t.Fatal(err)
 	}
@@ -262,10 +262,18 @@ func TestLinkRemoteChannels(t *testing.T) {
 		}
 		return ml.Data[k].User
 	}
-	if u := author(a, room, "Ren from B"); u.ID != whose+"/agent:"+agent2 || u.XData == nil || u.XData.Node != whose {
+	// An agent a bot at A too, of the kind B told as it made its login.
+	ren, err := b.s.ss.State(agent2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if u := author(a, room, "Ren from B"); u.ID != whose+"/agent:"+agent2 || !u.IsBot || u.XData == nil || u.XData.Node != whose || u.XData.Agent != string(ren.Agent) || ren.Agent == "" {
 		t.Fatalf("Ren at A: %+v %+v", u, u.XData)
 	}
-	if u := author(b, here, "Ren from B"); u.ID != "agent:"+agent2 || u.XData != nil {
+	if u := author(a, room, "hi from B, again"); u.IsBot || u.XData == nil || u.XData.Node != whose || u.XData.Agent != "" {
+		t.Fatalf("B's person at A: %+v %+v", u, u.XData)
+	}
+	if u := author(b, here, "Ren from B"); u.ID != "agent:"+agent2 || u.XData != nil && u.XData.Node != "" {
 		t.Fatalf("Ren at B: %+v %+v", u, u.XData)
 	}
 

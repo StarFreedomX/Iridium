@@ -7,6 +7,8 @@ import (
 	"sync"
 	"time"
 	"unicode"
+
+	"github.com/kumoSleeping/iridium/internal/channel"
 )
 
 // Mentions to apps (kumo, 2026-12-02: a Satori bot framework pulled into a channel reacts as on a
@@ -67,13 +69,14 @@ func (s *Service) named(session string) []Mention {
 
 // forApp is content as app reads it in session: the names it calls as <at>, its own logins by
 // their own ids (ownIDs), but for another Iridium (Peers), which maps their whole ids back to its
-// own as it does a user's (ownUser); the page's and the host's as they are.
-func (s *Service) forApp(app, session, content string) string {
+// own as it does a user's (ownUser); the page's and the host's as they are. ev: of an event's
+// words, the event: the names it says of its member are that member (eventAts).
+func (s *Service) forApp(app, session, content string, ev *channel.Event) string {
 	if person(app) {
 		return content
 	}
 	if strings.Contains(content, "@") {
-		content = WithAts(content, s.named(session))
+		content = WithAts(content, append(eventAts(ev), s.named(session)...))
 	}
 	// An agent's <at name/> (docs/inputs.md "@"): by the id of whom it names, as a platform's.
 	if strings.Contains(content, "&lt;at name=") || strings.Contains(content, "<at name=") {
@@ -93,6 +96,26 @@ func (s *Service) forApp(app, session, content string) string {
 		return content
 	}
 	return strings.ReplaceAll(content, `<at id="`+Escape(app)+`/`, `<at id="`)
+}
+
+// eventAts are the names event ev's words call its member by ("@Claude 加入了频道", "@a 改名为
+// @b"): that member, by its id, first of all names (another of the same name, a login named
+// "claude", is not it).
+func eventAts(ev *channel.Event) []Mention {
+	if ev == nil {
+		return nil
+	}
+	id := memberID(ev.Member)
+	if id == "" {
+		return nil
+	}
+	var out []Mention
+	for _, n := range []string{ev.Nick, ev.From} {
+		if n != "" {
+			out = append(out, Mention{Name: n, ID: id})
+		}
+	}
+	return out
 }
 
 // ownUser is u as app sees it: its own login "<app>/<login>" by the login's id alone (its

@@ -181,6 +181,25 @@ func (s *Service) memberEvent(m channel_.Message) {
 	}
 }
 
+// memberID is the user id of a channel's member (memberUser's): an agent's its member, a login
+// of the page by its id, an app's all by the app's id, another app's login as it is; "" for
+// everyone, or none.
+func memberID(member string) string {
+	if _, ok := store.SessionOfMember(member); ok {
+		return member
+	}
+	app, login, cut := strings.Cut(member, "/")
+	switch {
+	case member == "" || member == channel_.Everyone:
+		return ""
+	case cut && login == "*":
+		return app
+	case cut && person(app):
+		return login
+	}
+	return member
+}
+
 // memberUser is a channel's member as a user: an agent ("agent:<session>") as agentOf; a person
 // by their member string, a login of the page by its id, another app's ("<app>/<login>") as it
 // is, an app's all by the app's id; nil for everyone ("*"), or none.
@@ -188,16 +207,11 @@ func (s *Service) memberUser(member string) *User {
 	if id, ok := store.SessionOfMember(member); ok {
 		return s.agentOf(id)
 	}
-	app, login, cut := strings.Cut(member, "/")
-	id := member
-	switch {
-	case member == "" || member == channel_.Everyone:
+	id := memberID(member)
+	if id == "" {
 		return nil
-	case cut && login == "*":
-		id = app
-	case cut && person(app):
-		id = login
 	}
+	app, login, cut := strings.Cut(member, "/")
 	u := &User{ID: id, Name: id}
 	if n, ok := s.b.(UserNamer); ok && strings.Contains(id, "/") {
 		if name, ok := n.UserName(id); ok {
@@ -209,5 +223,6 @@ func (s *Service) memberUser(member string) *User {
 			u.Name = l.Name
 		}
 	}
+	s.nodeUser(u)
 	return u
 }

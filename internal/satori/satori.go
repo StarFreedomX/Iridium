@@ -517,6 +517,13 @@ type Peers interface {
 	Peer(app string) bool
 }
 
+// PeerAgents is a Backend that knows the kind of another Iridium's agent here (its login
+// "<app>/agent:<session>"), as that Iridium told it when it made the login (login.get's
+// _data.agent): "" not told.
+type PeerAgents interface {
+	PeerAgent(id string) string
+}
+
 // own: c is one of Iridium's own: a page (ir_web), ir and an agent's ir (Self), another Iridium.
 // It is told a channel's events as its messages (_data.kind "event"); another app (a Bot) never
 // sees them, and is told a member's change as an internal event in their place (memberEvent).

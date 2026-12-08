@@ -30,8 +30,10 @@ var errGone = errors.New("gone")
 // transcript of one block a line (offsets 10 apart), pages of 3.
 type fake struct {
 	mu       sync.Mutex
-	peers    map[string]bool // apps that are other Iridiums (Peers)
-	tokens   map[string]string // TOKEN: app
+	peers    map[string]bool      // apps that are other Iridiums (Peers)
+	kinds    map[string]string    // another Iridium's agents' kinds, by login id (PeerAgents)
+	named    map[string][]Mention // the names words may call in a channel (Namer)
+	tokens   map[string]string    // TOKEN: app
 	logins   map[string][]LoginInfo
 	sessions map[string]*api.SessionState
 	blocks   map[string][]api.Block
@@ -104,6 +106,18 @@ func (f *fake) Peer(app string) bool {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return f.peers[app]
+}
+
+func (f *fake) PeerAgent(id string) string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.kinds[id]
+}
+
+func (f *fake) Named(session string) []Mention {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.named[session]
 }
 
 func (f *fake) AppByToken(_ *http.Request, tok string) (Caller, bool) {
@@ -1183,11 +1197,13 @@ func TestBlockGetPairedResult(t *testing.T) {
 }
 
 // A login of another Iridium's app (docs/link.md "重新设计") is said to be of that node
-// (_data.node), its agents' ("<app>/agent:<session>") as its people's; another app's login is not.
+// (_data.node), its agents' ("<app>/agent:<session>") as its people's, an agent a bot of the kind
+// its Iridium told; another app's login is not.
 func TestAuthorNode(t *testing.T) {
 	r := newRig(t)
 	r.f.mu.Lock()
 	r.f.peers = map[string]bool{"node1": true}
+	r.f.kinds = map[string]string{"node1/agent:far": "codex"}
 	r.f.mu.Unlock()
 	r.called("s1", "c1", 0)
 	for _, author := range []string{"node1/agent:far", "node1/ir_web/kumo", "app2/u9"} {
@@ -1210,5 +1226,29 @@ func TestAuthorNode(t *testing.T) {
 		if got != want {
 			t.Errorf("%s: node %q, want %q", u.ID, got, want)
 		}
+		if agent := i == 0; u.IsBot != agent || agent && u.XData.Agent != "codex" || !agent && u.XData != nil && u.XData.Agent != "" {
+			t.Errorf("%s: bot %v, kind %+v", u.ID, u.IsBot, u.XData)
+		}
+	}
+	// Its agent as who put a reaction on, and as an event's member: so too.
+	if _, err := r.s.log.React("c1", 1, "👍", "node1/agent:far", "Kaede"); err != nil {
+		t.Fatal(err)
+	}
+	var m Message
+	r.as("u1", "message.get", map[string]any{"channel_id": "c1", "message_id": "1"}, &m)
+	raw, _ := json.Marshal(m.Data)
+	var d LogData
+	_ = json.Unmarshal(raw, &d)
+	if len(d.Reactions) != 1 || len(d.Reactions[0].Users) != 1 {
+		t.Fatalf("reactions: %s", raw)
+	}
+	if u := d.Reactions[0].Users[0]; u.ID != "node1/agent:far" || !u.IsBot || u.XData == nil || u.XData.Node != "node1" || u.XData.Agent != "codex" {
+		t.Errorf("who reacted: %s", raw)
+	}
+	if u := r.s.reactor(store.Reaction{Member: "node1/agent:far", Name: "Kaede"}); !u.IsBot || u.XData == nil || u.XData.Agent != "codex" {
+		t.Errorf("reaction.list's: %+v", u)
+	}
+	if u := r.s.memberUser("node1/agent:far"); u == nil || !u.IsBot || u.XData == nil || u.XData.Node != "node1" || u.XData.Agent != "codex" {
+		t.Errorf("as a member: %+v", u)
 	}
 }

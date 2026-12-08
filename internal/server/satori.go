@@ -315,6 +315,9 @@ func (b satoriBackend) Peer(app string) bool {
 	return ok && isNode(info)
 }
 
+// PeerAgent is the kind of another Iridium's agent here, its login id (satori.PeerAgents).
+func (b satoriBackend) PeerAgent(id string) string { return b.s.linkAgentKind(id) }
+
 // Sees: the caller sees the session (seenBy).
 func (b satoriBackend) Sees(c satori.Caller, id string) bool {
 	// Another Iridium's channel (linkremote.go): one who reads what it shares.

@@ -139,7 +139,11 @@ func (s *Service) render(e entry, app, login string) Event {
 	ev := e.ev
 	if ev.Message != nil {
 		m := *ev.Message
-		m.Content = s.forApp(app, e.session, m.Content)
+		var cev *channel.Event
+		if d, ok := m.Data.(LogData); ok && d.Kind == channel.KindEvent {
+			cev = d.Event
+		}
+		m.Content = s.forApp(app, e.session, m.Content, cev)
 		m.Content += fileElements(app, login, cmp.Or(e.of, e.session), e.files)
 		m.User = s.ownUser(app, m.User)
 		ev.Message = &m

@@ -143,14 +143,25 @@ func (s *Service) authorOf(m channel.Message, agentsSeen map[string]*User) *User
 			u.Name = name
 		}
 	}
-	// A login of another Iridium's app (its person, its agent "<app>/agent:<session>"): its node
-	// said, as a node's channel says its users' (UserData.Node).
-	if app, _, ok := strings.Cut(m.Author, "/"); ok {
-		if p, ok := s.b.(Peers); ok && p.Peer(app) {
-			u.XData = &UserData{Node: app}
+	s.nodeUser(u)
+	return u
+}
+
+// nodeUser marks u, a login of another Iridium's app here (its person, its agent
+// "<app>/agent:<session>"), as that Iridium's: its node said, as a node's channel says its users'
+// (UserData.Node); its agent a bot, of the kind that Iridium told (PeerAgents).
+func (s *Service) nodeUser(u *User) {
+	app, login, ok := strings.Cut(u.ID, "/")
+	if p, isPeers := s.b.(Peers); !ok || !isPeers || !p.Peer(app) {
+		return
+	}
+	u.XData = &UserData{Node: app}
+	if strings.HasPrefix(login, "agent:") {
+		u.IsBot = true
+		if pa, ok := s.b.(PeerAgents); ok {
+			u.XData.Agent = pa.PeerAgent(u.ID)
 		}
 	}
-	return u
 }
 
 // memberOf is the author of m, an agent, as a member of m's channel: its name there
@@ -238,7 +249,7 @@ func (s *Service) withVisualizations(m channel.Message) channel.Message {
 // logMessage is m as c reads it: its files as c's login may fetch them.
 func (s *Service) logMessage(c Caller, m channel.Message, ch *Channel, guild *Guild, seen map[string]*User) Message {
 	m = s.withVisualizations(m)
-	out := Message{ID: strconv.FormatInt(m.Seq, 10), Content: s.forApp(c.App, m.Channel, s.logContent(m)), Channel: ch, Guild: guild,
+	out := Message{ID: strconv.FormatInt(m.Seq, 10), Content: s.forApp(c.App, m.Channel, s.logContent(m), eventOf(m)), Channel: ch, Guild: guild,
 		User: s.authorOf(m, seen), Member: s.memberOf(m), CreatedAt: m.At, UpdatedAt: m.Edited, Data: logData(m)}
 	out.Content += fileElements(c.App, c.Login, fileOwner(m), s.logFiles(m))
 	out.User = s.ownUser(c.App, out.User)
@@ -375,6 +386,14 @@ func logData(m channel.Message) LogData {
 		}
 	}
 	return d
+}
+
+// eventOf is m's event, where m is one (what its words say of: forApp).
+func eventOf(m channel.Message) *channel.Event {
+	if !isEvent(m) {
+		return nil
+	}
+	return m.D.Event
 }
 
 // isEvent: m is something that happened, not words (kind event; "note" before 0.2.118).
