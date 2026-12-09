@@ -3293,6 +3293,11 @@ export interface SideRow {
   quiet?: boolean;
   at?: string;
   /**
+   * Asked: in 需要你 for an ask of its or an agent of its waiting on you (its lamp amber), not
+   * only as a message unread names the caller (At "me").
+   */
+  asked?: boolean;
+  /**
    * Last: the last thing said, as the list has it.
    */
   last?: LastSaid;
@@ -3304,6 +3309,11 @@ export interface SideRow {
    */
   face?: string;
   faces?: string[];
+  /**
+   * Agents: with Faces, each one's agent, its mark where it has no face. A channel of one agent
+   * has that one's as Agent (a channel's own is none: the people mark).
+   */
+  agents?: Agent[];
   /**
    * Where: the workspace it is listed in, and its group: "ir", "BenchMark/Ds_1017"; "" none.
    */

@@ -145,3 +145,82 @@ func TestSideLocalGuest(t *testing.T) {
 		}
 	}
 }
+
+// 运行中 is what I set going (otae-c #1024): a channel at work for a turn of mine, or a subagent's
+// of one, not one at work for another's, which is not in 已完成 either.
+func TestSideRunningMine(t *testing.T) {
+	t.Parallel()
+	l := start(t)
+	host := caller{Identity: gate.HostIdentity, socket: true}
+	other := caller{Identity: gate.Identity{App: gate.WebApp, Login: "kumo", Name: "kumo"}}
+	now := time.Now().UnixMilli()
+	list := []api.Session{
+		{ID: "mine", Agent: api.AgentClaude, Channel: true, Status: api.StatusRunning, UpdatedAt: now},
+		{ID: "theirs", Agent: api.AgentClaude, Channel: true, Status: api.StatusRunning, UpdatedAt: now},
+		{ID: "kid", Agent: api.AgentClaude, Channel: true, Status: api.StatusIdle, UpdatedAt: now},
+		{ID: "kid-sub", Agent: api.AgentClaude, Subagent: true, Parent: "kid", Status: api.StatusRunning, UpdatedAt: now},
+	}
+	in := sideInput{list: list, byID: mapOf(list)}
+	l.s.noteOrigin(host, "mine", "")
+	l.s.noteOrigin(other, "theirs", "")
+	l.s.noteOrigin(host, "kid", "")
+	ids := func(rs []api.SideRow) []string {
+		out := []string{}
+		for _, r := range rs {
+			out = append(out, r.ID)
+		}
+		slices.Sort(out)
+		return out
+	}
+	side := l.s.sideIn(personOf(host), in)
+	if got := ids(side.Running); !slices.Equal(got, []string{"kid", "mine"}) {
+		t.Errorf("host's running: %v", got)
+	}
+	if got := ids(side.Done); len(got) != 0 {
+		t.Errorf("host's done: %v", got)
+	}
+}
+
+// A message unread naming me puts its channel in my 需要你 (otae-c #1042), not lit as asked; one to
+// everyone does not.
+func TestSideAtMe(t *testing.T) {
+	t.Parallel()
+	l := start(t)
+	host := caller{Identity: gate.HostIdentity, socket: true}
+	p := personOf(host)
+	now := time.Now().UnixMilli()
+	list := []api.Session{
+		{ID: "named", Agent: api.AgentClaude, Channel: true, Status: api.StatusIdle, UpdatedAt: now},
+		{ID: "all", Agent: api.AgentClaude, Channel: true, Status: api.StatusIdle, UpdatedAt: now},
+	}
+	if err := l.s.st.AddChannelAt("named", p.member, 3, false); err != nil {
+		t.Fatal(err)
+	}
+	if err := l.s.st.AddChannelAt("all", p.member, 3, true); err != nil {
+		t.Fatal(err)
+	}
+	side := l.s.sideIn(p, sideInput{list: list, byID: mapOf(list)})
+	if len(side.Needs) != 1 || side.Needs[0].ID != "named" || side.Needs[0].Asked || side.Needs[0].At != "me" {
+		t.Fatalf("needs: %+v", side.Needs)
+	}
+}
+
+// A channel's row carries its agents' marks for where they have no face (otae-c #1046: another
+// Iridium's favorite of an agent with no face of its own showed the people mark).
+func TestSideRowAgents(t *testing.T) {
+	t.Parallel()
+	l := start(t)
+	p := personOf(caller{Identity: gate.HostIdentity, socket: true})
+	list := []api.Session{
+		{ID: "one", Channel: true, Agents: []api.ChannelAgent{{Session: "a1"}}},
+		{ID: "two", Channel: true, Agents: []api.ChannelAgent{{Session: "a1"}, {Session: "a2", Agent: api.AgentClaude}}},
+		{ID: "a1", Agent: api.AgentCodex, In: []string{"one", "two"}},
+	}
+	in := sideInput{list: list, byID: mapOf(list)}
+	if r := l.s.sideRow(p, in, "one", api.StatusIdle, nil, nil); r.Agent != api.AgentCodex || r.Face != "" {
+		t.Errorf("one: %+v", r)
+	}
+	if r := l.s.sideRow(p, in, "two", api.StatusIdle, nil, nil); !slices.Equal(r.Agents, []api.Agent{api.AgentCodex, api.AgentClaude}) || len(r.Faces) != 2 {
+		t.Errorf("two: %+v", r)
+	}
+}

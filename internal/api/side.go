@@ -31,6 +31,9 @@ type SideRow struct {
 	Unread int64  `json:"unread,omitempty"`
 	Quiet  bool   `json:"quiet,omitempty"`
 	At     string `json:"at,omitempty"`
+	// Asked: in 需要你 for an ask of its or an agent of its waiting on you (its lamp amber), not
+	// only as a message unread names the caller (At "me").
+	Asked bool `json:"asked,omitempty"`
 	// Last: the last thing said, as the list has it.
 	Last      *LastSaid `json:"last,omitempty"`
 	UpdatedAt int64     `json:"updatedAt"`
@@ -39,6 +42,9 @@ type SideRow struct {
 	// none, its first two agents' (a channel of several).
 	Face  string   `json:"face,omitempty"`
 	Faces []string `json:"faces,omitempty"`
+	// Agents: with Faces, each one's agent, its mark where it has no face. A channel of one agent
+	// has that one's as Agent (a channel's own is none: the people mark).
+	Agents []Agent `json:"agents,omitempty"`
 	// Where: the workspace it is listed in, and its group: "ir", "BenchMark/Ds_1017"; "" none.
 	Where string `json:"where,omitempty"`
 }

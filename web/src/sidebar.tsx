@@ -834,6 +834,8 @@ export function InboxKey(p: Pick<Props, "selected" | "onSelect" | "onConfirm" | 
   const byId = new Map((everyone ?? []).map((s) => [s.id, s] as const));
   const here = (rows?: SideRow[] | null) => (rows ?? []).flatMap((r) => byId.get(r.id) ?? []);
   const needs = here(own?.needs);
+  // In 需要你 for an @ alone (otae-c #1042): its lamp its own, not lit amber.
+  const askedNow = new Set((own?.needs ?? []).flatMap((r) => (r.asked ? [r.id] : [])));
   const done = here(own?.done);
   const going = here(own?.running);
   const xNeeds = crossOf(sides, "needs");
@@ -885,7 +887,7 @@ export function InboxKey(p: Pick<Props, "selected" | "onSelect" | "onConfirm" | 
             aria={`${confirmTitle(c)} ${confirmName(c) ?? ""}, ${t("status.needs")}`}
           />
         ))}
-        {needs.map((s) => row(s, true))}
+        {needs.map((s) => row(s, askedNow.has(s.id)))}
         {xNeeds.map(cross)}
         {xAsks.map((x) => (
           <ServerHead key={`in:asks:${x.url}`} srv={x} note={t("side.asks", { n: x.side?.asks ?? 0 })} />
@@ -1496,7 +1498,7 @@ function CrossRow({ row, srv, lane, place, view, done }: { row: SideRow; srv: Si
     <span className="relative block size-9 shrink-0">
       {row.faces.slice(0, 2).map((f, i) => (
         <span key={i} className={cn("absolute grid size-6 place-items-center overflow-hidden rounded-face bg-fill", i ? "right-0 bottom-0" : "top-0 left-0")} style={{ boxShadow: "0 0 0 1.5px var(--row-bg, var(--paper))" }}>
-          {f ? <img src={f} alt="" draggable={false} className="size-6 object-cover" /> : <Logo agent={row.agent as Agent} size={15} />}
+          {f ? <img src={f} alt="" draggable={false} className="size-6 object-cover" /> : <Logo agent={(row.agents?.[i] ?? row.agent) as Agent} size={15} />}
         </span>
       ))}
     </span>
