@@ -220,7 +220,7 @@ func (s *Server) mayAnswerAsGuest(c caller, id, request string) error {
 	if c.byAgent() || !guestAnswers(s.ss.AskKind(id, request)) {
 		return errGuest
 	}
-	if o, ok := s.askOriginOf(id, request); !ok || o.ID() != c.ID() || o.App != c.App {
+	if o, ok := s.askOriginOf(id, request); !ok || o.App != c.App || o.Login != c.Login {
 		return errGuest
 	}
 	for _, ch := range s.ch.Of(id) {
