@@ -353,3 +353,46 @@ func TestStale(t *testing.T) {
 		t.Fatalf("stale: %+v %v", c, ok)
 	}
 }
+
+// Two messages wait in the agent as its turn is interrupted, and one still as the next is
+// interrupted too: each end lets go of what its turn did not take, the turn that begins next
+// takes it, and what that turn took is over with it.
+func TestInterruptedTwice(t *testing.T) {
+	f := newFake()
+	f.inputs["x"], f.inputs["y"] = "sent", "sent"
+	r := New(f)
+	add(t, r, Call{Channel: "a", Seq: 1, Input: "i1"})
+	begin(r, "T1", "i1")
+	add(t, r, Call{Channel: "a", Seq: 2, Input: "x"})
+	add(t, r, Call{Channel: "b", Seq: 3, Input: "y"})
+	taken := func(turn string, inputs ...string) {
+		for _, in := range inputs {
+			r.Watch(session.Notice{Session: "s", Kind: session.NoticeTaken, Turn: turn, Text: in})
+		}
+	}
+	end := func(turn string, waiting ...string) []Call {
+		r.Watch(session.Notice{Session: "s", Kind: session.NoticeTurnEnd, Turn: turn, Waiting: waiting})
+		over, _ := r.Ended("s", turn, nil, false)
+		return over
+	}
+	taken("T1", "x", "y") // sent as T1 ran: told taken then
+	if over := end("T1", "x", "y"); len(over) != 1 || over[0].Input != "i1" {
+		t.Fatalf("over with T1: %+v", over)
+	}
+	taken("T2", "x", "y") // told again after the end: the next turn's
+	r.Watch(session.Notice{Session: "s", Kind: session.NoticeTurnStart, Turn: "T2"})
+	if c, ok := r.WorkChannel("s"); !ok || c.Channel != "a" || c.Seq != 2 {
+		t.Fatalf("T2 works for: %+v %v", c, ok)
+	}
+	if over := end("T2", "y"); len(over) != 1 || over[0].Input != "x" {
+		t.Fatalf("over with T2: %+v", over)
+	}
+	taken("T3", "y")
+	r.Watch(session.Notice{Session: "s", Kind: session.NoticeTurnStart, Turn: "T3"})
+	if c, ok := r.WorkChannel("s"); !ok || c.Channel != "b" || c.Seq != 3 {
+		t.Fatalf("T3 works for: %+v %v", c, ok)
+	}
+	if over := end("T3"); len(over) != 1 || over[0].Input != "y" {
+		t.Fatalf("over with T3: %+v", over)
+	}
+}
