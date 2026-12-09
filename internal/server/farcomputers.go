@@ -312,11 +312,7 @@ func (s *Server) farRun(w http.ResponseWriter, r *http.Request, c caller, ir str
 		refuse(w, b.code, e.Code, msg+". "+s.farPlaces(c, ir))
 		return true
 	}
-	for k, v := range b.h {
-		w.Header()[k] = v
-	}
-	w.WriteHeader(cmp.Or(b.code, http.StatusOK))
-	_, _ = w.Write(b.b.Bytes())
+	b.to(w)
 	return true
 }
 

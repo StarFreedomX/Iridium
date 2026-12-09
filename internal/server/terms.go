@@ -1,11 +1,13 @@
 package server
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"runtime"
 	"slices"
@@ -19,6 +21,7 @@ import (
 	"github.com/kumoSleeping/iridium/internal/access"
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/cmdline"
+	"github.com/kumoSleeping/iridium/internal/gate"
 	"github.com/kumoSleeping/iridium/internal/place"
 	"github.com/kumoSleeping/iridium/internal/pty"
 	"github.com/kumoSleeping/iridium/internal/remote"
@@ -79,19 +82,93 @@ func opener(c caller) string {
 
 var errTermUser = &access.Denied{Reason: "terminals are the host's and ir_web's logins' (and their agents')"}
 
-// termComputer is the computer ref names for c (an ID, or a place's prefix: placeID): "" for this
-// node's own, else a computer's ID. Another node has none from here (docs/node.md "目标"); one at
-// the Iridium that called c's turn is there (callerPlace sends it on).
-func (s *Server) termComputer(c caller, ref string) (string, error) {
+// termComputer is where ref names for c (an ID, or a place's prefix: placeID): this node's own, a
+// computer here, or the host of another Iridium linked here, which decides (nodeRun; kumo,
+// 2026-12-09, #4334: every host of a Link). A computer at another Iridium is its person's, in
+// the turns called from there; one at the Iridium that called c's turn is there (callerPlace
+// sends it on).
+func (s *Server) termComputer(c caller, ref string) (placeAt, error) {
 	at, err := s.placeID(c, ref)
 	switch {
 	case err != nil:
-	case at.Kind == placeNode:
-		err = fmt.Errorf("%w: %s is another Iridium: no terminal there from here", errNoComputer, s.nodeName(at.ID))
+	case at.Kind == placeNode && at.Computer != "":
+		node := s.nodeName(at.ID)
+		err = fmt.Errorf("%w: %s is a computer at another Iridium (%s), used in the turns its people call there: from here its host alone, %s", errNoComputer, place.At(at.Computer, node), node, place.At("", node))
 	case at.Kind == placeCaller:
 		err = fmt.Errorf("%w: %s, at the Iridium this turn was called from", errOffline, at.ID)
 	}
-	return at.ID, err
+	return at, err
+}
+
+// nodeRun sends r, ir sh at the host of Iridium app (req, its body), on there as the login there
+// of r's caller (nodeSend), that one deciding as for its host (termsAt); the terminal it opens is
+// kept as that Iridium's (nodeTerm).
+func (s *Server) nodeRun(w http.ResponseWriter, r *http.Request, app string, req api.TermRun) {
+	if _, linked := s.linkOut(app); !linked {
+		node := s.nodeName(app)
+		refuse(w, http.StatusUnprocessableEntity, "no_such_node", fmt.Sprintf("%s: this Iridium has no link to %s (it is linked here one way): a command line goes by this one's own link to it", place.At("", node), node))
+		return
+	}
+	req.Computer = gate.HostID
+	setJSON(r, req)
+	b := &bufWriter{h: http.Header{}}
+	s.nodeSend(b, r, app, "/v1/internal/terms/run", nil, nil)
+	var sc api.TermScreen
+	if b.code/100 == 2 && json.Unmarshal(b.b.Bytes(), &sc) == nil && sc.Term != "" {
+		s.nodeTerms.Store(nodeTermKey(callerOf(r), sc.Term), app)
+	}
+	b.to(w)
+}
+
+// linkOut is this Iridium's own link to Iridium app (the one it is an app at), if it has one.
+func (s *Server) linkOut(app string) (string, bool) {
+	if s.linkc == nil {
+		return "", false
+	}
+	return s.linkc.Of(app)
+}
+
+// nodeTermKey is nodeTerms' key of terminal id for c: an ID is short, and another Iridium's may
+// be one here too, so what c opened there is kept as c's (its session's, or the person's).
+func nodeTermKey(c caller, id string) string { return reader(c) + "\x00" + id }
+
+// nodeTerm serves r, about terminal id, at the Iridium linked here whose host r's caller opened
+// it at (nodeRun), as the login there of that caller (nodeSend); one not kept (opened before a
+// restart) and none here (here false): at the one that has it. False: none; nothing written.
+func (s *Server) nodeTerm(w http.ResponseWriter, r *http.Request, id string, here bool) bool {
+	c := callerOf(r)
+	kept, known := s.nodeTerms.Load(nodeTermKey(c, id))
+	if !known && here || strings.HasSuffix(r.URL.Path, "/ws") { // /ws: drawn from its bytes, where it is
+		return false
+	}
+	apps := s.nodeApps()
+	if known {
+		apps = []string{kept.(string)}
+	}
+	var body []byte
+	if r.Body != nil {
+		body, _ = io.ReadAll(io.LimitReader(r.Body, 1<<20))
+	}
+	for _, app := range apps {
+		if !s.readsShared(c, app) {
+			continue
+		}
+		b := &bufWriter{h: http.Header{}}
+		r.Body = io.NopCloser(bytes.NewReader(body))
+		s.nodeSend(b, r, app, r.URL.EscapedPath(), nil, nil)
+		switch {
+		case b.code/100 == 2:
+			s.nodeTerms.Store(nodeTermKey(c, id), app)
+		case !known:
+			continue
+		case b.code == http.StatusUnprocessableEntity:
+			s.nodeTerms.Delete(nodeTermKey(c, id)) // gone there
+		}
+		b.to(w)
+		return true
+	}
+	r.Body = io.NopCloser(bytes.NewReader(body))
+	return false
 }
 
 func termInfo(t *term.Terminal) api.Term {
@@ -116,6 +193,9 @@ func (s *Server) termOf(h func(http.ResponseWriter, *http.Request, *term.Termina
 			return
 		}
 		t := s.terms.Get(r.PathValue("id"))
+		if s.nodeTerm(w, r, r.PathValue("id"), t != nil) {
+			return
+		}
 		if t == nil || s.termsAt(c, t.Computer) != nil {
 			// One of a computer not the caller's is not there for it.
 			refuse(w, http.StatusUnprocessableEntity, "no_such_terminal", "no such terminal (GET internal/terms lists them; one that ended is kept ten minutes, a pinned one till it is unpinned)")
@@ -174,7 +254,13 @@ func (s *Server) termNew(w http.ResponseWriter, r *http.Request) {
 	if !readJSON(w, r, &req) {
 		return
 	}
-	computer, err := s.termComputer(c, req.Computer)
+	at, err := s.termComputer(c, req.Computer)
+	computer := at.ID
+	if err == nil && at.Kind == placeNode {
+		host := place.At("", s.nodeName(at.ID))
+		refuse(w, http.StatusUnprocessableEntity, "no_terminal", fmt.Sprintf("no shell opens at another Iridium from here: a command line runs there, ir sh %s -- <command line>", host))
+		return
+	}
 	if err == nil {
 		err = s.termsAt(c, computer)
 	}
@@ -220,7 +306,12 @@ func (s *Server) termRun(w http.ResponseWriter, r *http.Request) {
 	if req.Computer == "" && req.Cwd != "" {
 		err = s.bareWhole(c, req.Cwd)
 	} else {
-		computer, err = s.termComputer(c, req.Computer)
+		var at placeAt
+		at, err = s.termComputer(c, req.Computer)
+		if computer = at.ID; err == nil && at.Kind == placeNode {
+			s.nodeRun(w, r, at.ID, req)
+			return
+		}
 	}
 	if err == nil {
 		err = s.termsAt(c, computer)

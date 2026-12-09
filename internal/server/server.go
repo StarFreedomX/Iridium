@@ -88,8 +88,11 @@ type Server struct {
 	terminalsSeq atomic.Int64 // the "terminals" state's count (terminalsChanged)
 	// terms: the terminals (terms.go); termsSeq, the "terms" state's count; termsMu, one
 	// machine's terminals brought in line at a time (termsSync).
-	terms     *term.Registry
-	termsSeq  atomic.Int64
+	terms    *term.Registry
+	termsSeq atomic.Int64
+	// nodeTerms: by who opened it and a terminal's ID (nodeTermKey), the Iridium linked here (its
+	// app) at whose host it was opened from here (nodeRun).
+	nodeTerms sync.Map
 	termsMu   sync.Mutex
 	termsOnce sync.Once
 	// CLI runs the ir of a session at another machine (POST /v1/internal/cli); nil: none.

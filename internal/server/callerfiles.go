@@ -2,6 +2,7 @@ package server
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -115,6 +116,15 @@ func (w *bufWriter) Write(p []byte) (int, error) {
 	return w.b.Write(p)
 }
 func (w *bufWriter) Flush() {}
+
+// to writes what w took to out: its headers, its status, its body.
+func (w *bufWriter) to(out http.ResponseWriter) {
+	for k, v := range w.h {
+		out.Header()[k] = v
+	}
+	out.WriteHeader(cmp.Or(w.code, http.StatusOK))
+	_, _ = out.Write(w.b.Bytes())
+}
 
 // callerAnswer is a refusal of the Iridium that called the turn, given on as it said it
 // (folderError): its status, its body; nothing there is fs.ErrNotExist.

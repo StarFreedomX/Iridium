@@ -22,6 +22,7 @@ import (
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/config"
 	"github.com/kumoSleeping/iridium/internal/discover"
+	"github.com/kumoSleeping/iridium/internal/gate"
 	serverlink "github.com/kumoSleeping/iridium/internal/link"
 	"github.com/kumoSleeping/iridium/internal/session"
 	"github.com/kumoSleeping/iridium/internal/sessions"
@@ -810,4 +811,72 @@ func TestFarAgentCard(t *testing.T) {
 	nick := b.s.ch.ShownIn(ch, far)
 	b.send("web", ch, api.Send{Text: "@" + nick + " back"})
 	b.waitSaid("web", ch, "ok: #", `<at name="`+nick+`"/> back`)
+}
+
+// An agent of B's, in a turn B's own person called, runs a command line at the host of A, an
+// Iridium linked with B (kumo, 2026-12-09, #4334: every host of a Link): sent on by B's link to
+// A as the agent's login there, A deciding as for its host; the terminal is A's, read, typed
+// into and ended from B by its ID. A computer at A is not opened from B.
+func TestNodeHostTerm(t *testing.T) {
+	t.Parallel()
+	b, a := start(t), start(t)
+	_, node := pairBoth(t, a, b)
+	ch := b.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: atHost(b.work), Text: "first"})
+	b.waitReply("web", ch, "ok: first")
+	own := "agent-in:" + b.agentOf(ch)
+	host := "host@" + b.s.nodeName(node)
+
+	var sc api.TermScreen
+	b.want(200, own, "POST", "/v1/internal/terms/run", api.TermRun{Computer: host, Cwd: a.work, Line: `echo there > ran-at-a; printf 'go on? '; read x; echo "got $x"`}, &sc)
+	if sc.Term == "" || !sc.Running || !strings.Contains(sc.Text, "go on?") {
+		t.Fatalf("run at %s: %+v", host, sc)
+	}
+	if _, err := os.Stat(filepath.Join(a.work, "ran-at-a")); err != nil {
+		t.Fatalf("the line did not run at A: %v", err)
+	}
+	at := a.s.terms.Get(sc.Term)
+	if at == nil || b.s.terms.Get(sc.Term) != nil {
+		t.Fatalf("the terminal is A's: at A %v, at B %v", at != nil, b.s.terms.Get(sc.Term) != nil)
+	}
+	// At A it is the agent's login of B's app there, no session of A's.
+	whose := a.s.links.List()[0].App
+	if at.Session != "" || !strings.HasPrefix(at.Opener, whose+"/") || !strings.Contains(at.Opener, "agent:") {
+		t.Fatalf("opened at A by %q (session %q), want a login of %s", at.Opener, at.Session, whose)
+	}
+	id := sc.Term
+	// Read, typed into, from B.
+	b.want(200, own, "GET", "/v1/internal/terms/"+id+"/screen?now", nil, &sc)
+	if sc.Term != id || !sc.Running {
+		t.Fatalf("read from B: %+v", sc)
+	}
+	b.want(200, own, "POST", "/v1/internal/terms/"+id+"/input", api.TermType{Text: "yes", Wait: 5}, &sc)
+	if sc.Refused || !strings.Contains(sc.Text, "got yes") {
+		t.Fatalf("typed from B: %+v", sc)
+	}
+	// One B kept nothing of (it started again): found at the Iridium that has it; ended there.
+	b.want(200, own, "POST", "/v1/internal/terms/run", api.TermRun{Computer: host, Line: `printf 'w? '; read x`}, &sc)
+	id = sc.Term
+	b.s.nodeTerms.Clear()
+	var end api.TermScreen
+	b.want(200, own, "DELETE", "/v1/internal/terms/"+id, nil, &end)
+	if ended, _, _ := a.s.terms.Get(id).Ended(); !ended || end.Running || end.Term != id {
+		t.Fatalf("ended from B: ended %v, %+v", ended, end)
+	}
+	// None anywhere: none.
+	var raw string
+	if code := b.do(own, "GET", "/v1/internal/terms/nope/screen", nil, &raw); code != 422 || !strings.Contains(raw, "no_such_terminal") {
+		t.Fatalf("no such terminal: %d %s", code, raw)
+	}
+	// A computer at A: its people's, in the turns called there.
+	if code := b.do(own, "POST", "/v1/internal/terms/run", api.TermRun{Computer: "box@" + b.s.nodeName(node), Line: "true"}, &raw); code != 422 || !strings.Contains(raw, "no_such_computer") || !strings.Contains(raw, "from here its host alone") {
+		t.Fatalf("a computer at A: %d %s", code, raw)
+	}
+	// No one's guest: B's guests have nothing of a link (readsShared).
+	guest, err := b.s.gate().CreateWebLogin("visitor")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b.s.readsShared(caller{Identity: gate.Identity{App: gate.WebApp, Login: guest.ID}, agent: true, session: b.agentOf(ch)}, node) {
+		t.Fatal("an agent of a guest's turn reads what A shares")
+	}
 }
