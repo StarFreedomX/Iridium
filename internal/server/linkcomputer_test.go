@@ -148,6 +148,23 @@ func TestFarAgentCallersComputer(t *testing.T) {
 	if code, raw := r.sh("cat note.txt"); code != 200 || !strings.Contains(raw, "hello from box") {
 		t.Fatalf("the owner's turn, ir sh box: %d %s", code, raw)
 	}
+	// What it is told it may use there is written as B writes its places, by B's own name (the
+	// one B's channel gives it: ir=, a folder's place; kumo, 2026-12-09: ir="Otae-1" and
+	// host@otae in one prompt), and runs as written.
+	if err := r.b.s.st.Keep(serverNameKey, "Bravo"); err != nil {
+		t.Fatal(err)
+	}
+	call, _ := r.a.s.route.WorkChannel(r.far)
+	who, _ := r.a.s.actsAs(r.far)
+	_, told, _ := r.a.s.farComputersFor(r.far, call.Ir, who)
+	if len(told) != 2 || told[0].Name != "host@Bravo" || told[1].Name != "box@Bravo" {
+		t.Fatalf("told it may use: %+v", told)
+	}
+	for _, c := range told {
+		if code, raw := r.ir("POST", "/v1/internal/terms/run", api.TermRun{Computer: c.Name, Line: "true"}); code != 200 {
+			t.Fatalf("ir sh %s, as told: %d %s", c.Name, code, raw)
+		}
+	}
 	// Here, as it comes from A: the owner's, as an agent run here in the owner's turn is.
 	var raw string
 	if code := r.b.doWith(tok, "POST", "/v1/internal/terms/run", api.TermRun{Computer: "box", Line: "true"}, &raw, hdr); code != 200 {

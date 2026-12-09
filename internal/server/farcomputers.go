@@ -111,12 +111,17 @@ type farComputer struct {
 
 // callerComputers are the places at the Iridium link ir is to that the person c's turn is for may
 // use, as it lists them (GET internal/apps): its host, then their computers (theirs: one is used
-// by its users alone, kumo #4726). As a turn is called, that Iridium may not know yet whose it is.
-func (s *Server) callerComputers(ctx context.Context, c caller, ir string) ([]farComputer, error) {
+// by its users alone, kumo #4726), and its own name, which a place there is written with: the
+// one name its channels' prompts give it (ir=, a folder's place). As a turn is called, that
+// Iridium may not know yet whose it is.
+func (s *Server) callerComputers(ctx context.Context, c caller, ir string) (node string, _ []farComputer, _ error) {
 	who, _ := s.actsAs(c.session)
 	apps, err := s.callerApps(ctx, c, ir)
+	if err == nil && apps.OwnName == "" {
+		err = fmt.Errorf("%w: the Iridium this turn was called from tells no name of its own (older)", errOffline)
+	}
 	if err != nil {
-		return nil, err
+		return "", nil, err
 	}
 	out := []farComputer{{}}
 	for _, a := range apps.Apps {
@@ -130,7 +135,7 @@ func (s *Server) callerComputers(ctx context.Context, c caller, ir string) ([]fa
 			out = append(out, farComputer{Name: cmp.Or(a.Name, a.ID), OS: a.Computer.OS, Offline: !a.Online})
 		}
 	}
-	return out, nil
+	return apps.OwnName, out, nil
 }
 
 // callerDo is route at the Iridium link ir is to, as session's agent asks it: its answer's body,
@@ -161,11 +166,10 @@ func (s *Server) callerDo(ctx context.Context, session, ir, method, route string
 }
 
 // farPlaces says what c may use in its turn Iridium ir called: there, its person's; here, as
-// localPlaces says (the host), each as a place is written from here.
+// localPlaces says (the host), each as a place is written there.
 func (s *Server) farPlaces(c caller, ir string) string {
-	_, node := s.callerNode(ir)
 	names := s.localPlaces(c)
-	if l, err := s.callerComputers(context.Background(), c, ir); err == nil {
+	if node, l, err := s.callerComputers(context.Background(), c, ir); err == nil {
 		for _, x := range l {
 			names = append(names, farLabel(place.At(x.Name, node), x.OS, x.Offline))
 		}
@@ -188,12 +192,11 @@ func farLabel(name, os string, offline bool) string {
 }
 
 // farComputersFor is relayFacts.Computers in a turn Iridium ir called, for person o there: what
-// they may use there, as written from here.
+// they may use there, as written there.
 func (s *Server) farComputersFor(id, ir string, o gate.Identity) (string, []assemble.Computer, bool) {
 	c := caller{Identity: o, agent: true, session: id}
-	_, node := s.callerNode(ir)
 	var out []assemble.Computer
-	if l, err := s.callerComputers(context.Background(), c, ir); err == nil {
+	if node, l, err := s.callerComputers(context.Background(), c, ir); err == nil {
 		for _, x := range l {
 			out = append(out, assemble.Computer{Name: place.At(x.Name, node), OS: x.OS, Offline: x.Offline})
 		}
