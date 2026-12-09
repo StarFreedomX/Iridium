@@ -90,7 +90,8 @@ func Main() (code int, ok bool) {
 //     "<file> UNTIL" is WAIT till that file is there (a minute at most): the test ends the turn
 //     once it has seen what it looks for, not after a time guessed long enough. One that comes
 //     meanwhile ending in LATER waits in the agent instead, as Claude's queue does while a call
-//     runs: once the turn ends (an interrupt too), it runs as the next turn, LATER taken off.
+//     runs: once the turn ends (an interrupt too), it runs as the next turn, LATER taken off. An
+//     interrupt answers with them still queued, and the next turn starts with no idle before it.
 //   - DEAF runs till its process ends and answers no interrupt, as a turn whose output stopped
 //     coming (an old executor holding back a line of over 1 MiB): its init tells the interrupt
 //     receipt, so an interrupt waits for an answer that never comes.
@@ -238,8 +239,12 @@ func Claude() int {
 		say(map[string]any{"type": "assistant", "parent_tool_use_id": nil, "message": map[string]any{"role": "assistant", "content": []any{map[string]any{"type": "text", "text": reply}}, "usage": map[string]any{"input_tokens": 10}}})
 		note(map[string]any{"type": "assistant", "timestamp": stamp(), "message": map[string]any{"role": "assistant", "content": []any{map[string]any{"type": "text", "text": reply}}}})
 	}
+	straight := false // the turn before was interrupted with a message queued: never idle between
 	begin := func(f map[string]any) {
-		say(map[string]any{"type": "system", "subtype": "session_state_changed", "state": "running"})
+		if !straight {
+			say(map[string]any{"type": "system", "subtype": "session_state_changed", "state": "running"})
+		}
+		straight = false
 		if f != nil {
 			say(map[string]any{"type": "command_lifecycle", "command_uuid": f["uuid"], "state": "started"})
 		}
@@ -463,14 +468,27 @@ func Claude() int {
 				if deaf {
 					break
 				}
-				answer(id, map[string]any{"still_queued": []any{}})
+				queued := []any{}
+				for _, f := range later {
+					queued = append(queued, f["uuid"])
+				}
+				answer(id, map[string]any{"still_queued": queued})
 				if waiting != nil {
 					timer = nil
 					note(map[string]any{"type": "user", "timestamp": stamp(), "message": map[string]any{"role": "user", "content": []any{map[string]any{"type": "text", "text": "[Request interrupted by user]"}}}})
-					end(waiting, "error_during_execution")
+					// As 2.1.337 does: the aborted run's result, its command cancelled, and a
+					// message queued meanwhile run at once, with no idle in between.
+					cost += 0.01
+					os.WriteFile(filepath.Join(dir, session+".cost"), []byte(fmt.Sprint(cost)), 0o600)
+					say(map[string]any{"type": "result", "subtype": "error_during_execution", "is_error": true, "terminal_reason": "aborted_streaming", "queued_turn_count": len(later), "num_turns": 1, "usage": map[string]any{"input_tokens": 10, "output_tokens": 1}, "total_cost_usd": cost, "modelUsage": usage()})
+					say(map[string]any{"type": "command_lifecycle", "command_uuid": waiting["uuid"], "state": "cancelled"})
 					for _, s := range steered {
 						say(map[string]any{"type": "command_lifecycle", "command_uuid": s["uuid"], "state": "completed"})
 					}
+					if len(later) == 0 {
+						say(map[string]any{"type": "system", "subtype": "session_state_changed", "state": "idle"})
+					}
+					straight = len(later) > 0
 					waiting, steered, holding = nil, nil, false
 				}
 			}

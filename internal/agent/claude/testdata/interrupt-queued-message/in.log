@@ -1,0 +1,4 @@
+0 {"type":"control_request","request_id":"rh-1-1","request":{"subtype":"initialize","perTaskStopAffordance":true}}
+22249 {"type":"user","uuid":"00000000-0000-4000-8000-0000000000a1","parent_tool_use_id":null,"origin":{"kind":"human"},"message":{"role":"user","content":[{"type":"text","text":"Look into the voice logs."}]}}
+26373 {"type":"user","uuid":"00000000-0000-4000-8000-0000000000b2","parent_tool_use_id":null,"origin":{"kind":"human"},"message":{"role":"user","content":[{"type":"text","text":"They should be on the other machine."}]}}
+27522 {"type":"control_request","request_id":"rh-1-2","request":{"subtype":"interrupt"}}

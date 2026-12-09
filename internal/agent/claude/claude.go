@@ -975,6 +975,13 @@ func (d *Driver) result(f *frame) {
 	// What a turn cut short was writing is as far as it got (the relay's rest): no message of it.
 	d.drafted.Reset()
 	d.streamed = ""
+	// An interrupted run's result (aborted_streaming, aborted_tools) ends the turn: a message
+	// queued meanwhile runs next with no idle in between (2.1.337), and is a turn of its own, not
+	// the stopped one going on (2026-12-09: taken so, stopped 30 s on as an interrupt not heard).
+	if strings.HasPrefix(f.TerminalReason, "aborted") {
+		d.move(agent.Idle, "")
+		return
+	}
 	// A subagent in the background holds back idle though the turn waits for you: the turn ends
 	// on its result, unless a queued message runs next (Rhodium §6.1).
 	if d.agents && f.QueuedTurnCount == 0 {
@@ -1163,6 +1170,7 @@ type frame struct {
 		ResetsAt float64 `json:"resetsAt"`
 	} `json:"rate_limit_info"`
 	QueuedTurnCount int                   `json:"queued_turn_count"`
+	TerminalReason  string                `json:"terminal_reason"`
 	Usage           *usage                `json:"usage"`
 	TotalCostUSD    *float64              `json:"total_cost_usd"`
 	ModelUsage      map[string]modelUsage `json:"modelUsage"`

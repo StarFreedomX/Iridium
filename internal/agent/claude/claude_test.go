@@ -374,6 +374,35 @@ func TestInterruptWithAskOpen(t *testing.T) {
 	replay(t, "cmd-stop")
 }
 
+// An interrupt while the model thinks, a message said meanwhile in the CLI's queue (2.1.337,
+// 2026-12-09): the CLI aborts the run at once and starts the queued message with no idle in
+// between. The interrupted turn ends on its aborted result, and the queued message begins the next
+// one: taken as one turn going on, it was stopped 30 s later as an interrupt not heard.
+func TestInterruptWithMessageQueued(t *testing.T) {
+	h := replay(t, "interrupt-queued-message")
+	var states []string
+	for _, k := range h.kinds() {
+		if strings.HasPrefix(k, "StateChange:") {
+			states = append(states, k[len("StateChange:"):])
+		}
+	}
+	if want := []string{"running", "idle", "running", "idle"}; !reflect.DeepEqual(states, want) {
+		t.Errorf("states %v, want %v", states, want)
+	}
+	starts, ends := find[agent.TurnStart](h), find[agent.TurnEnd](h)
+	if len(starts) != 2 || starts[1].Input != "00000000-0000-4000-8000-0000000000b2" {
+		t.Errorf("turn starts %+v", starts)
+	}
+	if len(ends) != 2 || ends[1].Reply != "820 lines there." {
+		t.Errorf("turn ends %+v", ends)
+	}
+	for _, tk := range find[agent.Taken](h) {
+		if tk.Runs {
+			t.Errorf("%s taken as running on in the interrupted turn", tk.InputID)
+		}
+	}
+}
+
 func TestCompact(t *testing.T) {
 	h := replay(t, "cmd-compact")
 	ends := find[agent.TurnEnd](h)
