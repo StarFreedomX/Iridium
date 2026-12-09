@@ -498,6 +498,34 @@ func TestUpgradeMemoryChannels(t *testing.T) {
 	}
 }
 
+// A session another Iridium runs, kept under a role's name from before, is asked for by its
+// agent's kind; one kept by its kind stays.
+func TestUpgradeFarLoginKind(t *testing.T) {
+	t.Parallel()
+	s, _, _ := setup(t)
+	keep := func(k, v string) {
+		t.Helper()
+		if err := s.st.Keep(k, v); err != nil {
+			t.Fatal(err)
+		}
+	}
+	keep(farPrefix+"far-1", `{"app":"other","login":"Neon","pending":true}`)
+	keep(farStatePrefix+"far-1", `{"id":"far-1","agent":"agy"}`)
+	keep(farPrefix+"far-2", `{"app":"other","login":"claude","kind":"claude"}`)
+	keep(farStatePrefix+"far-2", `{"id":"far-2","agent":"claude"}`)
+	keep(upgradePrefix+"0.2.124-far-login-kind", "")
+	s.upgrade(upgrades)
+	for id, want := range map[string]farRow{
+		"far-1": {App: "other", Login: "agy", Kind: api.AgentAgy, Pending: true},
+		"far-2": {App: "other", Login: "claude", Kind: api.AgentClaude},
+	} {
+		var r farRow
+		if err := json.Unmarshal([]byte(s.st.Kept(farPrefix+id)), &r); err != nil || r != want {
+			t.Errorf("%s: %+v %v", id, r, err)
+		}
+	}
+}
+
 // 0.2.123-far-cards: what was kept here of a session another Iridium runs (its card, its face,
 // what it remembers) is deleted; a session of this one's keeps its own.
 func TestUpgradeFarCards(t *testing.T) {

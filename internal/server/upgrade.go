@@ -51,6 +51,7 @@ var upgrades = []upgradeStep{
 	{"0.2.122-link-usage-agents", (*Server).upgradeLinkUsageAgents},
 	{"0.2.122-usage-models", (*Server).upgradeUsageModels},
 	{"0.2.123-far-cards", (*Server).upgradeFarCards},
+	{"0.2.124-far-login-kind", (*Server).upgradeFarLoginKind},
 }
 
 // gatedUpgrades run once the gate is open: they need the people (persons, Tag). 0.2.113's names
@@ -862,6 +863,36 @@ func (s *Server) upgradeComputerType() error {
 		set++
 	}
 	s.logf("server: upgrade: %d computers given the type computer", set)
+	return nil
+}
+
+// upgradeFarLoginKind: a session another Iridium runs is asked of it by the login it shares, which
+// is the kind of its agent (docs/link.md, 2026-12-07). One kept under another name from before
+// (a role's: the main instance's one "Neon", refused at each connection, "Neon is not shared") is
+// kept under the kind its state kept here names.
+func (s *Server) upgradeFarLoginKind() error {
+	rows, err := s.st.KeptUnder(farPrefix)
+	if err != nil {
+		return err
+	}
+	set := 0
+	for k, v := range rows {
+		var r farRow
+		var st api.SessionState
+		id := strings.TrimPrefix(k, farPrefix)
+		if json.Unmarshal([]byte(v), &r) != nil || json.Unmarshal([]byte(s.st.Kept(farStatePrefix+id)), &st) != nil {
+			continue
+		}
+		if st.Agent == "" || r.Login == string(st.Agent) {
+			continue
+		}
+		r.Login, r.Kind = string(st.Agent), st.Agent
+		if err := s.keepFar(id, r); err != nil {
+			return err
+		}
+		set++
+	}
+	s.logf("server: upgrade: %d sessions of other Iridiums asked for by their agent's kind", set)
 	return nil
 }
 
