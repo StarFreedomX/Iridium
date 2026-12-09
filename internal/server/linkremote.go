@@ -104,7 +104,7 @@ func (s *Server) linkEntry(w http.ResponseWriter, r *http.Request, method string
 	if c.Login == "" || r.Body == nil {
 		return r, true
 	}
-	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 1<<20))
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, satori.MaxBody))
 	if err != nil {
 		refuse(w, http.StatusBadRequest, "bad_request", "the body: "+err.Error())
 		return r, false
@@ -160,7 +160,7 @@ func (s *Server) linkRecordEntry(w http.ResponseWriter, r *http.Request, method 
 	var body []byte
 	if r.Body != nil {
 		var err error
-		if body, err = io.ReadAll(http.MaxBytesReader(w, r.Body, 1<<20)); err != nil {
+		if body, err = io.ReadAll(http.MaxBytesReader(w, r.Body, satori.MaxBody)); err != nil {
 			refuse(w, http.StatusBadRequest, "bad_request", "the body: "+err.Error())
 			return r, false
 		}
@@ -272,8 +272,8 @@ func (s *Server) linkPost(ctx context.Context, c caller, l serverlink.Link, ch, 
 	switch {
 	case strings.TrimSpace(text) == "" && len(refs) == 0:
 		return api.SendReply{}, fmt.Errorf("%w: an empty message", session.ErrBadRequest)
-	case len(text) > maxSharedSay:
-		return api.SendReply{}, fmt.Errorf("%w: a message of at most %d bytes", session.ErrBadRequest, maxSharedSay)
+	case len(text) > satori.MaxBody:
+		return api.SendReply{}, fmt.Errorf("%w: a message of at most %d bytes", session.ErrBadRequest, satori.MaxBody)
 	case c.Login == "":
 		return api.SendReply{}, fmt.Errorf("%w: another Iridium speaks as a login", session.ErrBadRequest)
 	}
