@@ -11,8 +11,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/kumoSleeping/iridium/internal/gate"
 	"github.com/kumoSleeping/iridium/internal/api"
+	"github.com/kumoSleeping/iridium/internal/gate"
 )
 
 // GitHub (docs/api.md "GitHub", kumo 2026-11-27): a person binds their own GitHub account to their
