@@ -175,7 +175,7 @@ var accessTable = map[string]accessRow{
 	// Files, command lines, computers.
 	"POST internal/links":                {who: "HA", body: `{"path":"/nonexistent"}`},
 	"GET internal/files":                 {who: "H"},
-	"GET internal/files/stat":            {who: ""}, // another Iridium's agent's ir alone (TestFarAgentCallersComputer)
+	"GET internal/files/stat":            {who: ""}, // another Iridium's agent's ir alone (TestFarAgentCallersFiles)
 	"GET internal/files/read":            {who: ""},
 	"PUT internal/files/write":           {who: ""},
 	"POST internal/files/mkdir":          {who: ""},

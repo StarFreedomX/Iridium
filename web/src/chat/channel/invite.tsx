@@ -81,7 +81,8 @@ export const wakeOn = (w: Wake, me?: string): Trigger[] => (w === "all" ? [{ mes
  *  joins (greet; kumo, 2026-11-16). as: as a role (what
  *  roleStart gives; busy is then "role:<id>"). m: Iridium's computer, for a channel whose folder
  *  is at another: in Iridium's scratch folder, ~/Iridium, the server's default (kumo, 2026-12-03;
- *  busy: "/<agent>"). wake: what wakes it beside its @ (Wake; none given, only its @). attach:
+ *  busy: "/<agent>"); nothing said for it: the old "machine" field went with 0.3, and a body that
+ *  has it is refused (400). wake: what wakes it beside its @ (Wake; none given, only its @). attach:
  *  the key it starts with pressed (a button's id, pick.tsx). */
 export function useAdd(id: string, wake?: Wake, done?: () => void) {
   const qc = useQueryClient();
@@ -102,7 +103,7 @@ export function useAdd(id: string, wake?: Wake, done?: () => void) {
   };
   /** who: the name said while it joins (a role's; a kind's own by default). */
   const add = (agent: Agent, model: string, effort: string, preset = "", as?: RoleAs, m?: Machine, attach = "", who?: string) =>
-    put(who ?? agentName(agent), as ? `role:${as.role}` : m ? `${m.id}/${agent}` : agent, { ...(as ?? { agent, ...(model ? { model } : {}), ...(effort ? { effort } : {}), ...(preset ? { preset } : {}) }), ...(attach ? { attach } : {}), ...(m ? { machine: "host" } : {}) }, () => !as && notePicked(qc, agent, model, effort));
+    put(who ?? agentName(agent), as ? `role:${as.role}` : m ? `${m.id}/${agent}` : agent, { ...(as ?? { agent, ...(model ? { model } : {}), ...(effort ? { effort } : {}), ...(preset ? { preset } : {}) }), ...(attach ? { attach } : {}) }, () => !as && notePicked(qc, agent, model, effort));
   /** An agent another Iridium runs (docs/link.md "无转发"): login, what app shares here, as a
    *  member called nick, with the model and effort picked of that Iridium's (Kind). */
   // A channel made at a node's folder (addingAt): its agents from there go in that folder.

@@ -35,7 +35,7 @@ type farRow struct {
 	Kind  api.Agent `json:"kind,omitempty"`
 	// Pending: that Iridium is yet to be asked to carry it on (Open with it as Resume), as the
 	// next time it connects: one this Iridium had before (revived, or of the kind it had for
-	// another Iridium's agent before 0.2.108).
+	// another Iridium's agent before 0.2.108), or one to be asked its ID there (upgradeFarIDs).
 	Pending bool `json:"pending,omitempty"`
 }
 
@@ -114,6 +114,12 @@ func (s *Server) openPending(rm *sessions.Remote) {
 		if json.Unmarshal([]byte(v), &r) != nil || r.App != rm.App || !r.Pending {
 			continue
 		}
+		// An Iridium up to 0.2.120 answers a session by the ID this one asks it by, whatever its
+		// own for it is: not asked till it is past that (Hello.OwnIDs).
+		if !rm.OwnIDs() {
+			s.farPending.mark(rm.App)
+			return
+		}
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		got, err := rm.Open(ctx, sessions.Open{Login: r.Login, Resume: id, Only: true})
 		cancel()
@@ -125,7 +131,13 @@ func (s *Server) openPending(rm *sessions.Remote) {
 		case err != nil:
 			s.logf("server: session %s at app %s: not carried on there: %v", id, rm.App, err)
 		case got != id:
-			s.logf("server: session %s at app %s: carried on as %s there", id, rm.App, got)
+			// Named here by an ID of this one's (before 0.2.108): named by that Iridium's from now on.
+			if err := s.farRenamed(rm.App, id, got); err != nil {
+				s.logf("server: session %s at app %s is %s there; not renamed here: %v", id, rm.App, got, err)
+				s.farPending.mark(rm.App)
+				continue
+			}
+			id, r.Pending = got, false
 		default:
 			r.Pending = false
 			s.logf("server: session %s carried on by app %s's Iridium", id, rm.App)
@@ -135,6 +147,40 @@ func (s *Server) openPending(rm *sessions.Remote) {
 			s.farPending.mark(rm.App)
 		}
 	}
+}
+
+// farRenamed: session old, app's Iridium's, is next there (this one named it by an ID of its own
+// before 0.2.108): every record of it here is next's (channel.ReID, store.RenameSession: its far
+// row and last state, its places in channels, name, card, face, overlay, messages…), and it is
+// routed, watched and shown as next. Done once: old is named nowhere after it.
+func (s *Server) farRenamed(app, old, next string) error {
+	rows, err := s.ch.ReID(old, next)
+	if err != nil {
+		return err
+	}
+	s.far.Drop(old)
+	s.far.Put(next, app)
+	s.farSaved.mu.Lock()
+	delete(s.farSaved.at, old)
+	s.farSaved.mu.Unlock()
+	var st api.SessionState
+	if b := s.st.Kept(farStatePrefix + next); b != "" && json.Unmarshal([]byte(b), &st) == nil && st.ID == next {
+		s.far.Remote(app).Seed(st)
+	}
+	s.hub.Delete("session:" + old)
+	s.hub.Delete("context:" + old)
+	if st, err := s.ss.State(next); err == nil {
+		s.hub.Set("session:"+next, st)
+	}
+	s.membersChanged()
+	s.facesChanged()
+	names := make([]string, 0, len(rows))
+	for c, n := range rows {
+		names = append(names, fmt.Sprintf("%s %d", c, n))
+	}
+	slices.Sort(names)
+	s.logf("server: session %s at app %s is %s there: renamed here (%s)", old, app, next, strings.Join(names, ", "))
+	return nil
 }
 
 // farHere makes st, a state of the Iridium that runs it, this one's: what this one keeps of it
@@ -266,7 +312,7 @@ func (s *Server) memberNode(req *api.NewMember) error {
 	// A folder at another node (名字:路径) says the node, as any place does (placeRef).
 	name, path, placed := place.Split(req.Cwd)
 	if ref == "" && placed {
-		if id, err := s.placeRef(name); err == nil && id != "" && s.isNodeApp(id) {
+		if id, kind, err := s.placeRef(caller{}, name); err == nil && kind == placeNode {
 			ref = id
 		}
 	}
@@ -277,7 +323,7 @@ func (s *Server) memberNode(req *api.NewMember) error {
 	req.Node = node
 	// Its folder there: the path alone, the node's own; one at another place is none of it.
 	if node != "" && placed {
-		if id, err := s.placeRef(name); err != nil || id != node {
+		if id, _, err := s.placeRef(caller{}, name); err != nil || id != node {
 			return fmt.Errorf("%w: cwd %s: a folder at %s (%s:<path>)", session.ErrBadRequest, req.Cwd, s.nodeName(node), s.nodeName(node))
 		}
 		req.Cwd = path

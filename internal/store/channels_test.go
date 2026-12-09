@@ -1,0 +1,67 @@
+package store
+
+import "testing"
+
+// A session renamed is named by its new ID in every row that named it, its messages found by
+// their words as before; with its new key taken already, nothing is renamed.
+func TestRenameSession(t *testing.T) {
+	s, _ := open(t)
+	const old, next = "0a0a0a0a-1111-2222-3333-444444444444", "0b0b0b0b-5555-6666-7777-888888888888"
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	must(s.PutChannelMember(ChannelMember{Channel: "ch", Member: AgentMember(old), Triggers: "[]"}))
+	must(s.SetAgentName(old, "helper"))
+	must(s.SetProfile(ChannelProfileKey(old), Profile{Avatar: "#2f4f6f"}))
+	must(s.SetName(old, "Helper"))
+	must(s.Keep("far:"+old, `{"app":"east","login":"helper"}`))
+	must(s.Keep("far-state:"+old, `{"id":"`+old+`"}`))
+	must(s.Keep("link:"+next, "")) // none: not in the way
+	if _, _, err := s.AddChannelMessage(ChannelMessage{Channel: "ch", Author: AgentMember(old), Kind: "said", Text: "pong from far",
+		Data: `{"session":"` + old + `","card":"ask:` + old + `:r1"}`, Ref: "b:" + old + ":3.0", At: 1}); err != nil {
+		t.Fatal(err)
+	}
+	rows, err := s.RenameSession(old, next)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []string{"channel_members.member", "names.session", "profiles.key", "meta.key", "meta.value",
+		"channel_messages.author", "channel_messages.data", "channel_messages.ref"} {
+		if rows[c] == 0 {
+			t.Errorf("%s: none renamed (%v)", c, rows)
+		}
+	}
+	ms, err := s.ChannelMembers("ch")
+	if err != nil || len(ms) != 1 || ms[0].Member != AgentMember(next) {
+		t.Fatalf("members: %+v %v", ms, err)
+	}
+	if s.Profile(ChannelProfileKey(next)).Avatar != "#2f4f6f" || s.Overlay(next).Name != "Helper" {
+		t.Fatal("card or name not renamed")
+	}
+	if s.Kept("far:"+next) == "" || s.Kept("far:"+old) != "" || s.Kept("far-state:"+next) != `{"id":"`+next+`"}` {
+		t.Fatal("far rows not renamed")
+	}
+	msgs, err := s.ChannelMessages("ch", 0, 0, 10)
+	if err != nil || len(msgs) != 1 || msgs[0].Author != AgentMember(next) || msgs[0].Ref != "b:"+next+":3.0" ||
+		msgs[0].Data != `{"session":"`+next+`","card":"ask:`+next+`:r1"}` {
+		t.Fatalf("messages: %+v %v", msgs, err)
+	}
+	if found, err := s.SearchChannelMessages("ch", "pong", 10); err != nil || len(found) != 1 {
+		t.Fatalf("search: %+v %v", found, err)
+	}
+	// Its new key taken already: nothing renamed.
+	must(s.SetAgentName(old, "other"))
+	must(s.Keep("far:"+old, `{"app":"east"}`))
+	if _, err := s.RenameSession(old, next); err == nil {
+		t.Fatal("renamed onto a key taken")
+	}
+	if s.Kept("far:"+old) == "" {
+		t.Fatal("half renamed")
+	}
+	if _, err := s.RenameSession("short", next); err == nil {
+		t.Fatal("renamed what is no session's ID")
+	}
+}

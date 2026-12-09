@@ -58,8 +58,8 @@ func (r *Router) Remote(app string) *Remote {
 	return rm
 }
 
-// Put says session id runs at app's Iridium; Drop, no more. Each says to that Iridium which it
-// watches.
+// Put says session id runs at app's Iridium; Drop, no more (its last state forgotten). Each
+// says to that Iridium which it watches.
 func (r *Router) Put(id, app string) {
 	rm := r.Remote(app)
 	r.mu.Lock()
@@ -74,6 +74,7 @@ func (r *Router) Drop(id string) {
 	delete(r.far, id)
 	r.mu.Unlock()
 	if rm != nil {
+		rm.forget(id)
 		r.follow(rm)
 	}
 }

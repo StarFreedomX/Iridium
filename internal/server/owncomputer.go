@@ -35,12 +35,12 @@ var errNotOwner = &access.Denied{Reason: "a computer is used by its owner only (
 // as, and nobody else's). Its owner: a person on that login, or an agent of a turn of its, a
 // guest's too (kumo, 2026-12-07: a guest's agent on the guest's own Mac). The host, which runs
 // this Iridium, any; and an agent this Iridium runs, whoever's turn, as it runs there already
-// (its shell reaches it; not one run at a computer's executor, c.far, nor by another Iridium,
-// c.linked: that one's is the person's its turn is for). One nobody owns (paired at the
+// (its shell reaches it; not one whose ir came by an app, c.via: a computer's executor, or another
+// Iridium that runs it, the person's its turn is for). One nobody owns (paired at the
 // host, or before computers had owners): who is no guest, as before, till a login takes it (PUT
 // internal/apps/{id}/owner); so what ref names that is no computer, for what comes after to say.
 func (s *Server) usesComputer(c caller, ref string) error {
-	if c.Host() || ref == gate.HostID && c.byAgent() && c.far == "" && c.linked == "" {
+	if c.Host() || ref == gate.HostID && c.byAgent() && c.via == "" {
 		return nil
 	}
 	info, ok := s.gate().Find(ref)

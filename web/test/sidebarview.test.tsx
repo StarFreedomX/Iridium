@@ -1,3 +1,6 @@
+// The sidebar's groups (kumo, 2026-12-01): one level, every group a row at the top, one whose
+// folder is in another's too; the folders in a group by their paths, a/b under a. No 显示方式,
+// no 按子文件夹拆开, no path after a group's name.
 import { describe, expect, test } from "vitest";
 import type { Session, Workspace } from "../src/api/types.gen";
 import { buildTree, flat, type Folder, type WsNode } from "../src/tree";

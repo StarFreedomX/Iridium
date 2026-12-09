@@ -1,3 +1,5 @@
+// The device's own cache (docs/plan.md "本机缓存"): what a sweep lets go, what the worker keeps,
+// and that the worker and the page have one database.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, test } from "vitest";

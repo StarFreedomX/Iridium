@@ -126,7 +126,6 @@ func (p peer) Greeted(h Hello) {
 		p.greeted <- h
 	}
 }
-func (p peer) Alias(id string) string { return id }
 func (p peer) AskFor(id, request string) string {
 	if request == "r-theirs" {
 		return "otae"
@@ -160,10 +159,7 @@ func TestRemote(t *testing.T) {
 		time.Sleep(time.Millisecond)
 	}
 
-	// What B takes, told A after nothing as it connects.
-	if h := <-greeted; len(h.Takes) != 0 {
-		t.Fatalf("greeted first: %+v", h)
-	}
+	// What B takes, told A as it connects, before anything else.
 	if h := <-greeted; len(h.Takes) != 1 || h.Takes[0] != TakesIr {
 		t.Fatalf("greeted: %+v", h)
 	}
@@ -214,7 +210,7 @@ func TestRemote(t *testing.T) {
 		t.Fatalf("line: %v %v %q", ok, err, local.line)
 	}
 	// Peer's other methods are no calls: not on the list, refused there (asked as if they were).
-	notCalls := []string{"Owns", "Alias", "From", "Greeted", "Nothing"}
+	notCalls := []string{"Owns", "From", "Greeted", "Nothing"}
 	rm.mu.Lock()
 	rm.hello.Methods = append(slices.Clone(rm.hello.Methods), notCalls...)
 	rm.mu.Unlock()

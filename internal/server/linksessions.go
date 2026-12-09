@@ -132,7 +132,7 @@ func (p linkPeer) Owns(id string) bool {
 // From: B, as the app its words come by here (whose), with whose call c is at B (c.Who) the
 // login of it they came from: the turn's use is counted to that one, under B (session.payer),
 // its name and face kept for the usage page (keepUsageName, keepCallerFace). A call that says
-// none (B before 0.2.111) is of the one whose call was given to session id last. The agent sees
+// none (B knows no one's) is of the one whose call was given to session id last. The agent sees
 // the tag it always has: "[link]".
 func (p linkPeer) From(id string, c session.Call) string {
 	whose := p.whose()
@@ -190,18 +190,11 @@ func (p linkPeer) AskFor(id, request string) string {
 // Ir: B as a call's Ir here (session.Call): the link's ID.
 func (p linkPeer) Ir() string { return p.l.ID }
 
-// Alias: a session B named by its own ID before 0.2.108 is the one made here for it then.
-func (p linkPeer) Alias(id string) string {
-	if here := p.s.st.Kept(drivesKey(p.whose(), id)); here != "" {
-		return here
-	}
-	return id
-}
-
 // Open makes a session of what B is shared as o.Login, in no channel here, in the folder o.Cwd
 // (within one shared with B: linkCwd) or the one the login was shared with, or finds again the
-// one it asks to carry on: one driven for it before (by B's own ID for it, before 0.2.108), or
-// one that ran at this computer's executor for it (revive).
+// one it asks to carry on: one driven for it before, or one that ran at this computer's executor
+// for it (revive). Its ID here is what B is answered: one B named by an ID of its own before
+// 0.2.108 (drivesKey) B knows by this one's from then on (B renames its records, openPending).
 func (p linkPeer) Open(ctx context.Context, o sessions.Open) (string, error) {
 	s, app := p.s, p.whose()
 	off, ok := p.l.Offer(o.Login)
@@ -210,11 +203,15 @@ func (p linkPeer) Open(ctx context.Context, o sessions.Open) (string, error) {
 	}
 	here := ""
 	if o.Resume != "" {
-		switch {
+		switch h := s.st.Kept(drivesKey(app, o.Resume)); {
 		case p.Owns(o.Resume):
 			here = o.Resume
-		case p.Owns(p.Alias(o.Resume)):
-			return o.Resume, nil // B's own ID for it: it goes on by that (Alias)
+		case h != "" && h != o.Resume && p.Owns(h):
+			here = h
+			if err := s.st.Keep(session.DrivenKey+here, app+"/"+here); err != nil {
+				return "", err
+			}
+			s.logf("server: session %s here, run for app %s as %s there: that one is told its ID here", here, app, o.Resume)
 		case revive.RanFor(p.l.URL, o.Resume):
 			if h, ok := s.reviveDrive(app, o.Resume, off, o.Resume); ok {
 				here = h
@@ -295,7 +292,8 @@ var _ sessions.Peer = linkPeer{}
 var _ serverlink.SessionsServer = linkLocal{}
 
 // drivesKey is how a session this Iridium ran for B's session id (B's own ID for it, before
-// 0.2.108) was kept: its ID here.
+// 0.2.108) was kept: its ID here. Read by Open alone, when B asks for it by that ID (B renames
+// it to this one's then). Delete once every Iridium is past 0.2.121.
 func drivesKey(app, id string) string { return "drives:" + app + "/" + id }
 
 // setAsB sets on session here the model and effort B has set for it: B's to choose (kumo,

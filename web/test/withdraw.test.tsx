@@ -1,3 +1,7 @@
+// A message of yours given to agents none has taken yet (it waits in a queue) has a small key at
+// its mark's place, which takes it back (said.tsx WithdrawKey; kumo, 2026-12-06): it fades in as
+// it starts to wait and out as it is taken, the bubble never moving; a command waiting for its
+// agent (Pending) has it where the clock was.
 import { expect, test } from "vitest";
 import { commandDone, QUEUE_LAG, type Sent } from "../src/chats";
 import { waitingSeqs } from "../src/chat/channel/lib";

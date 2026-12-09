@@ -47,6 +47,7 @@ func TestFolders(t *testing.T) {
 	a, b := pipes()
 	go Serve(ctx, a, local, NewFeed(local), hub.New(), peer{}, "test", t.Logf)
 	rm := NewRouter(&none{}).Remote("appA")
+	rm.Takes = []string{TakesIr}
 	go rm.Attach(ctx, b)
 	for !rm.Online() {
 		time.Sleep(time.Millisecond)

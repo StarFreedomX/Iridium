@@ -19,6 +19,7 @@ import (
 	serverlink "github.com/kumoSleeping/iridium/internal/link"
 	"github.com/kumoSleeping/iridium/internal/session"
 	"github.com/kumoSleeping/iridium/internal/sessions"
+	"github.com/kumoSleeping/iridium/internal/store"
 )
 
 // pairLink links a to b (a offers claude as login claude): b's app for a, once a has dialed b's
@@ -254,39 +255,116 @@ func TestFarMemberFiles(t *testing.T) {
 	}
 }
 
-// A session B named by its own ID before 0.2.108 goes on by that ID: B asks A to carry it on
-// (pending), and A takes the ID for the one it made for it then, both ways.
-func TestFarAlias(t *testing.T) {
+// A session B named by its own ID before 0.2.108 (A made another for it, and took B's ID for it
+// on every call): after the upgrade 0.2.121-far-ids, A answers B's next Open by its own ID, and B
+// renames every record of it to that one (its far row and last state, its place in the channel,
+// name, card, overlay, messages); calls go by it, and A takes no other ID for it.
+func TestFarIDs(t *testing.T) {
 	t.Parallel()
 	b, a := start(t), start(t)
 	rm := pairLink(t, a, b)
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
-	y, err := rm.Open(ctx, sessions.Open{Login: "claude"})
+	ch := b.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: b.work, Text: "first"})
+	b.waitReply("web", ch, "ok: first")
+	own := b.agentOf(ch)
+	var ms api.ChannelMembers
+	b.want(200, "web", "POST", "/v1/internal/channels/"+ch+"/members", api.NewMember{Agent: api.AgentClaude, Node: rm.App, Nick: "helper"}, &ms)
+	i := slices.IndexFunc(ms.Members, func(m api.ChannelMember) bool { return m.Session != "" && m.Session != own })
+	if i < 0 {
+		t.Fatalf("members: %+v", ms.Members)
+	}
+	x, nick := ms.Members[i].Session, ms.Members[i].Shown
+	b.send("web", ch, api.Send{Text: "@" + nick + " ping"})
+	b.waitSaid("web", ch, "ok: #", `<at name="`+nick+`"/> ping`)
+	if err := b.s.st.SetProfile(store.ChannelProfileKey(x), store.Profile{Avatar: "#2f4f6f"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.s.st.SetName(x, "Helper there"); err != nil {
+		t.Fatal(err)
+	}
+	b.s.keepFarState(api.SessionState{Session: api.Session{ID: x, Agent: api.AgentClaude}})
+	// As 0.2.108 left it: B names it by an ID of its own, A keeps that it is x. Its states from A
+	// stop first (a call made after them: each told before its answer is had).
+	b.s.far.Drop(x)
+	if _, err := rm.Choices(ctx, "claude"); err != nil {
+		t.Fatal(err)
+	}
+	const bid = "0a0a0a0a-1111-2222-3333-444444444444"
+	if _, err := b.s.ch.ReID(x, bid); err != nil {
+		t.Fatal(err)
+	}
+	b.s.far.Put(bid, rm.App)
+	whose, _, _ := strings.Cut(a.s.st.Kept(session.DrivenKey+x), "/")
+	a.s.st.Keep(drivesKey(whose, bid), x)
+	a.s.st.Keep(session.DrivenKey+x, whose+"/"+bid)
+	// A takes no ID but its own (no Alias).
+	if err := b.s.ss.SetEffort(ctx, bid, "max"); !errors.Is(err, session.ErrNotFound) {
+		t.Fatalf("called by B's ID: %v", err)
+	}
+
+	if err := b.s.upgradeFarIDs(); err != nil {
+		t.Fatal(err)
+	}
+	if r, _ := b.s.farOf(bid); !r.Pending {
+		t.Fatal("not asked again")
+	}
+	b.s.openPending(rm)
+
+	if _, ok := b.s.farOf(bid); ok {
+		t.Fatal("B's ID still kept")
+	}
+	if r, ok := b.s.farOf(x); !ok || r.Pending || r.App != rm.App || r.Login != "claude" {
+		t.Fatalf("far row: %+v %v", r, ok)
+	}
+	if b.s.far.Far(x) != rm.App || b.s.far.Far(bid) != "" {
+		t.Fatalf("routed: %q %q", b.s.far.Far(x), b.s.far.Far(bid))
+	}
+	if v := b.s.st.Kept(farStatePrefix + x); !strings.Contains(v, x) || b.s.st.Kept(farStatePrefix+bid) != "" {
+		t.Fatalf("last state: %s", v)
+	}
+	if !slices.Contains(b.s.ch.Of(x), ch) || len(b.s.ch.Of(bid)) > 0 {
+		t.Fatalf("in: %v %v", b.s.ch.Of(x), b.s.ch.Of(bid))
+	}
+	if p := b.s.st.Profile(store.ChannelProfileKey(x)); p.Avatar != "#2f4f6f" {
+		t.Fatalf("card: %+v", p)
+	}
+	if o := b.s.st.Overlay(x); o.Name != "Helper there" {
+		t.Fatalf("overlay: %+v", o)
+	}
+	msgs, err := b.s.st.ChannelMessages(ch, 0, 0, 1000)
 	if err != nil {
 		t.Fatal(err)
 	}
-	whose, _, _ := strings.Cut(a.s.st.Kept(session.DrivenKey+y), "/")
-	const x = "0a0a0a0a-1111-2222-3333-444444444444"
-	a.s.st.Keep(drivesKey(whose, x), y)
-	a.s.st.Keep(session.DrivenKey+y, whose+"/"+x)
-	if err := b.s.keepFar(x, farRow{App: rm.App, Login: "claude", Pending: true}); err != nil {
-		t.Fatal(err)
+	named := 0
+	for _, m := range msgs {
+		if strings.Contains(m.Author+m.Data+m.Ref+m.Text, bid) {
+			t.Fatalf("names B's ID still: %+v", m)
+		}
+		if strings.Contains(m.Author, x) {
+			named++
+		}
 	}
-	b.s.openPending(rm)
-	if r, _ := b.s.farOf(x); r.Pending {
-		t.Fatal("still pending")
+	if named == 0 {
+		t.Fatalf("no message of it: %+v", msgs)
 	}
+	// A's own record of whose it is names it by its one ID now (its ir goes to B by it).
+	if got := a.s.st.Kept(session.DrivenKey + x); got != whose+"/"+x {
+		t.Fatalf("A's driven row: %q", got)
+	}
+	// Called by its one ID: in the channel, and set at A.
+	b.send("web", ch, api.Send{Text: "@" + nick + " pong"})
+	b.waitSaid("web", ch, "ok: #", `<at name="`+nick+`"/> pong`)
 	if err := b.s.ss.SetEffort(ctx, x, "max"); err != nil {
 		t.Fatal(err)
 	}
-	if st, _ := a.s.ss.State(y); st.Effort != "max" {
+	if st, _ := a.s.ss.State(x); st.Effort != "max" {
 		t.Fatalf("at A: %q", st.Effort)
 	}
-	if st, err := b.s.ss.State(x); err != nil || st.ID != x || st.Effort != "max" {
-		t.Fatalf("at B: %+v %v", st, err)
+	// Asked by B's old ID, A answers its own; one A never ran for it is not carried on anew.
+	if got, err := rm.Open(ctx, sessions.Open{Login: "claude", Resume: bid, Only: true}); err != nil || got != x {
+		t.Fatalf("opened by B's ID: %q %v", got, err)
 	}
-	// One A never ran for it is not carried on anew.
 	if _, err := rm.Open(ctx, sessions.Open{Login: "claude", Resume: "nope", Only: true}); !errors.Is(err, session.ErrNotFound) {
 		t.Fatalf("made anew: %v", err)
 	}

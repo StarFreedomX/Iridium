@@ -141,8 +141,8 @@ const HeaderSession = "X-Iridium-Session"
 func (m *Manager) Forward(w http.ResponseWriter, r *http.Request, id, session string) bool
 ```
 
-- A：agent 的 Satori 调用（`/v1/` 下，`/v1/internal/` 除外，`callerSelf` 的那几个也转；2026-12-09 起点名电脑的也转：`callerPlace`，见 `link.md`“用叫它的人的电脑”），回合的叫起（`route.Router.WorkChannel`）`Ir` 非空、B 说过 `TakesIr`：带 A 给 B 的 TOKEN 和 `X-Iridium-Session: <B 的会话 ID>` 转给 B，只带 `Content-Type`、`Accept`、`Accept-Encoding`、`Satori-Platform`、`Satori-User-ID`。
-- B：`withAgent` 里，连接 Iridium 的 TOKEN 加这个头，且 `farOf(会话).App` 是这个 app：当成这个会话的 agent，能做什么看它在哪些频道里。身份同本机 agent（2026-12-09，`actsAs`）：这一轮是 B 的人叫的，就是那个人；不是（A 自己起的），才是那个 app。
+- A：agent 的 Satori 调用（`/v1/` 下，`/v1/internal/` 除外，`callerSelf` 的那几个也转；2026-12-09 起电脑和终端的也转：`callerPlace`，见 `link.md`“用叫它的人的电脑”），回合的叫起（`route.Router.WorkChannel`）`Ir` 非空、B 说过 `TakesIr`：带 A 给 B 的 TOKEN 和 `X-Iridium-Session: <B 的会话 ID>` 转给 B，只带 `Content-Type`、`Accept`、`Accept-Encoding`、`Satori-Platform`、`Satori-User-ID`。
+- B：`withAgent` 里，连接 Iridium 的 TOKEN 加这个头，且 `farOf(会话).App` 是这个 app：当成这个会话的 agent，能做什么看它在哪些频道里。身份同本机 agent（2026-12-09，`actsAs`，同一个 `originOf`）：这一轮是 B 的人叫的，就是那个人；不是（A 自己起的），才是那个 app（`farSelf`）。经 app 来的 `ir`（执行端的会话 TOKEN，或这样转来的）记在 `caller.via`。
 - B 的提示词：A 说过 `Gives: ir` 的远端 agent 也有 `ir`（`relayHost.HasIR`），作用在叫它的这个 Iridium。
 - 老 B 不发 `Takes`：A 不转，照旧在本机答；老 A 不发 `Gives`：B 照旧告诉 agent 它没有 `ir`。
 

@@ -1,3 +1,6 @@
+// 选择文字 (chat/picktext.tsx, chat/joystick.tsx; kumo, 2026-12-03): lines made of a text's measured
+// pieces, the joystick's speed and steps, a held key's steps, the keys, what is copied across
+// messages, and the menu item only where a finger pressed.
 import { describe, expect, test } from "vitest";
 import { copyText } from "../src/chat/picktext";
 import { mergeLines, } from "../src/chat/picktext-lib";

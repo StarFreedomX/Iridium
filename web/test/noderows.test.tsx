@@ -1,3 +1,8 @@
+// The groups and channels another Iridium (a node) shares, in this one's sidebar and pages
+// (docs/node.md "目标"): read by Satori's guild.list and channel.list, the rows with _data.node
+// kept (noderows.ts); a group of a node after this one's own, keyed by its ID here, never one of
+// this one's numbers (tree.ts withNodes); nothing made, moved or archived there; a channel opened
+// by its ID "<node>/<ID>", its members by guild.member.list, its file links read through the node.
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { api, queryClient, speakAs } from "../src/api/client";
 import type { Session, Workspace } from "../src/api/types.gen";
