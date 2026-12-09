@@ -17,7 +17,7 @@ import (
 // shellRoutes: command lines run at a session's machine and folder, without its agent (docs/api.md
 // "命令"). Only panels and 本机: a Bot asks agents, it does not run commands.
 func (s *Server) shellRoutes(mux *http.ServeMux) {
-	mux.HandleFunc("POST /v1/internal/sessions/{id}/shell", s.nonGuestOnID(s.use(s.shellRun)))
+	mux.HandleFunc("POST /v1/internal/sessions/{id}/shell", s.shellsAt(s.use(s.shellRun)))
 	mux.HandleFunc("GET /v1/internal/shell/{run}", s.shellers(s.shellRead))
 	mux.HandleFunc("DELETE /v1/internal/shell/{run}", s.shellers(s.shellStop))
 }
@@ -34,12 +34,58 @@ func (s *Server) nonGuestOnID(h http.HandlerFunc) http.HandlerFunc {
 	}
 }
 
-// shellers lets through who runs or reads command lines: the host, a login of ir_web not a guest (its
+// shellsAt lets h through for who runs a command line at session {id}'s place: at a computer one
+// of its users (usesComputer: kumo #4726, a guest at its own too); at the host one not a guest at
+// {id} (nonGuestOnID).
+func (s *Server) shellsAt(h http.HandlerFunc) http.HandlerFunc {
+	host := s.nonGuestOnID(h)
+	return func(w http.ResponseWriter, r *http.Request) {
+		comp := s.sessionComputer(r.PathValue("id"))
+		if comp == "" {
+			host(w, r)
+			return
+		}
+		if err := s.usesComputer(callerOf(r), comp); err != nil {
+			s.error(w, err)
+			return
+		}
+		h(w, r)
+	}
+}
+
+// sessionComputer is the computer here session id's folder is at (its command lines run there),
+// "" the host's or another Iridium's.
+func (s *Server) sessionComputer(id string) string {
+	if s.farRuns(id) {
+		return ""
+	}
+	st, err := s.ss.State(id)
+	if err != nil || st.Computer == "" {
+		return ""
+	}
+	if info, ok := s.gate().Endpoint(st.Computer); !ok || !s.isComputer(info) {
+		return ""
+	}
+	return st.Computer
+}
+
+// shellers lets through who runs or reads command lines: of a run at a computer its users
+// (shellsAt); else the host, a login of ir_web not a guest (its
 // session's $), an agent of a non-guest's turn (ir sh), another Iridium's (a run it started at
 // an agent of a channel shared with it: its ID is known to the one who started it alone).
 func (s *Server) shellers(h http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if c := callerOf(r); !s.isLinkCaller(c) && (!c.Host() && !c.Web() && !c.agent && c.session == "" || !s.nonGuest(c)) {
+		c := callerOf(r)
+		// One at a computer: its users' (shellsAt).
+		if comp, ok := s.shellRuns.Load(r.PathValue("run")); ok {
+			if err := s.usesComputer(c, comp.(string)); err != nil {
+				s.error(w, err)
+				return
+			}
+			h(w, r)
+			return
+		}
+		if !s.isLinkCaller(c) && (!c.Host() && !c.Web() && !c.agent && c.session == "" || !s.nonGuest(c)) {
 			forbid(w, errors.New("command lines are the host's, ir_web's and agents'"))
 			return
 		}
@@ -56,10 +102,14 @@ func (s *Server) shellRun(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := agentCtx(r)
 	defer cancel()
-	st, err := s.ss.Shell(ctx, r.PathValue("id"), req.Line, req.Cwd)
+	id := r.PathValue("id")
+	st, err := s.ss.Shell(ctx, id, req.Line, req.Cwd)
 	if err != nil {
 		s.shellError(w, err)
 		return
+	}
+	if comp := s.sessionComputer(id); comp != "" && st.Run != "" {
+		s.shellRuns.Store(st.Run, comp)
 	}
 	reply(w, http.StatusOK, st)
 }

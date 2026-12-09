@@ -102,7 +102,8 @@ func (s *Service) List(path string, scope ...string) (api.DirListing, error) {
 	return s.list(path, false, scope...)
 }
 
-// Browse is List for the web file browser: it rejects dot-prefixed paths, omits dot entries,
+// Browse is List for the web file browser: it omits dot entries (a path through one is read as
+// any, kumo #4740),
 // and for an ancestor outside scope lists only the next path components leading to readable
 // directories (with Open false), leaving ordinary List untouched for ir and internal reads.
 func (s *Service) Browse(path string, scope ...string) (api.DirListing, error) {
@@ -118,11 +119,7 @@ func (s *Service) list(path string, browser bool, scope ...string) (api.DirListi
 	if err != nil {
 		if browser && errors.Is(err, pathsafe.ErrOutside) {
 			children := pathsafe.BrowserChildren(path, scope, func(root string) (string, error) {
-				real, err := s.Guarded(root, scope...)
-				if err == nil {
-					err = pathsafe.CheckBrowser(root, real)
-				}
-				return real, err
+				return s.Guarded(root, scope...)
 			})
 			if len(children) > 0 {
 				out := api.DirListing{Path: path, Entries: make([]api.DirEntry, 0, len(children))}
@@ -133,11 +130,6 @@ func (s *Service) list(path string, browser bool, scope ...string) (api.DirListi
 			}
 		}
 		return api.DirListing{}, err
-	}
-	if browser {
-		if err := pathsafe.CheckBrowser(path, real); err != nil {
-			return api.DirListing{}, err
-		}
 	}
 	ents, err := os.ReadDir(real)
 	if err != nil {

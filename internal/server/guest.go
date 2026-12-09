@@ -571,17 +571,13 @@ func (s *Server) guestAround(id string) bool {
 	return s.ch != nil && slices.ContainsFunc(s.ch.Of(id), s.guestIn)
 }
 
-// sharedApps is of the public list l what c, a guest, may know of (seesUser): itself and
-// those who share a channel with it; no computer.
+// sharedApps is of the public list l what c, a guest or another Iridium, may know of: every
+// computer whole, whose it is too (kumo #4726: one is used in its users' turns alone, never
+// hidden); of the others, itself and those who share a channel with it (seesUser).
 func (s *Server) sharedApps(c caller, l api.Apps) api.Apps {
 	out := api.Apps{Apps: []api.App{}, Logins: []api.Login{}, Invites: []api.PendingInvite{}}
 	for _, a := range l.Apps {
-		// Its own computers whole (owncomputer.go); of the others it sees, who they are.
-		own := c.Web() && a.Owner != nil && a.Owner.ID == c.Login
-		if a.Web || own || s.seesUser(c, a.ID) {
-			if !own {
-				a.Computer = nil
-			}
+		if a.Web || a.Host || a.Computer != nil || a.Type == api.TypeComputer || s.seesUser(c, a.ID) {
 			out.Apps = append(out.Apps, a)
 		}
 	}

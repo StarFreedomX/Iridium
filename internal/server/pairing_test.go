@@ -199,10 +199,10 @@ func TestExecPair(t *testing.T) {
 	if c := m.Computer; m.Name != "home-pc-2" || c.OS != "linux" && c.OS != "darwin" || len(c.Agents) != 0 || c.Home == "" || c.SeenAt == 0 {
 		t.Fatalf("the machine: %+v %+v", m, c)
 	}
-	// An app (limited: it shares no channel with it) does not see it in the list.
+	// An app sees it in the list too, whole (kumo #4726: a computer is never hidden).
 	var pub api.Apps
 	if l.public("GET", "/v1/internal/apps", old.Token, nil, &pub); pub.Full || len(pub.Invites) != 0 ||
-		slices.ContainsFunc(pub.Apps, func(a api.App) bool { return a.ID == m.ID }) {
+		!slices.ContainsFunc(pub.Apps, func(a api.App) bool { return a.ID == m.ID && a.Computer != nil }) {
 		t.Fatalf("the list to an app: %+v", pub)
 	}
 	// Its folders, for the picker; one made there.
@@ -224,16 +224,16 @@ func TestExecPair(t *testing.T) {
 	if st, err := os.Stat(filepath.Join(work, "new")); err != nil || !st.IsDir() || made.Path != there+filepath.Join(work, "new") {
 		t.Fatalf("made there: %+v %v", made, err)
 	}
-	// What fails there said as here: one there (已存在), one the system refuses (无权限), a hidden
-	// name refused.
+	// What fails there said as here: one there (已存在), one the system refuses (无权限); a dot
+	// name made as any (kumo #4740).
 	var e api.Error
 	if l.want(409, "socket", "POST", "/v1/internal/folders", api.NewFolder{Path: atRef(m.ID) + ":" + work, Name: "new"}, &e); e.Code != "exists" {
 		t.Errorf("one there: %+v", e)
 	}
 	l.want(400, "socket", "POST", "/v1/internal/folders", api.NewFolder{Path: atRef(m.ID) + ":" + work, Name: "a/b"}, nil)
-	l.want(400, "socket", "POST", "/v1/internal/folders", api.NewFolder{Path: atRef(m.ID) + ":" + work, Name: ".secret"}, nil)
-	if _, err := os.Stat(filepath.Join(work, ".secret")); err == nil {
-		t.Error("a hidden folder made there")
+	l.want(200, "socket", "POST", "/v1/internal/folders", api.NewFolder{Path: atRef(m.ID) + ":" + work, Name: ".secret"}, nil)
+	if _, err := os.Stat(filepath.Join(work, ".secret")); err != nil {
+		t.Errorf("a dot-named folder made there: %v", err)
 	}
 	if os.Geteuid() != 0 {
 		locked := filepath.Join(work, "locked")

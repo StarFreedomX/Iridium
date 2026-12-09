@@ -2,6 +2,7 @@ package server
 
 import (
 	"net/http"
+	"slices"
 
 	"github.com/kumoSleeping/iridium/internal/access"
 	"github.com/kumoSleeping/iridium/internal/gate"
@@ -27,27 +28,36 @@ func (s *Server) ownComputer(c caller, ref string) bool {
 	return ok && info.Owner == c.Login
 }
 
-// errNotOwner: a computer is its owner's alone to use.
-var errNotOwner = &access.Denied{Reason: "a computer is used by its owner only"}
+// errNotOwner: a computer is its users' alone to use (computerUsers).
+var errNotOwner = &access.Denied{Reason: "a computer is used by its owner only (one with no owner by nobody, till one claims it)"}
+
+// computerUsers are who may use computer info, each a login of ir_web: its owner today, none
+// while it has none (till one claims it: PUT internal/apps/{id}/owner). Where a computer shared
+// with others would add them (kumo #4728).
+func computerUsers(info gate.EndpointInfo) []string {
+	if info.Owner == "" {
+		return nil
+	}
+	return []string{info.Owner}
+}
 
 // usesComputer: c may use computer ref (its ID or name): its files and folders, a command line
-// there (kumo, 2026-12-04: a computer is a person's own, handed over as the system user it runs
-// as, and nobody else's). Its owner: a person on that login, or an agent of a turn of its, a
-// guest's too (kumo, 2026-12-07: a guest's agent on the guest's own Mac). The host, which runs
-// this Iridium, any; and an agent this Iridium runs, whoever's turn, as it runs there already
-// (its shell reaches it; not one whose ir came by an app, c.via: a computer's executor, or another
-// Iridium that runs it, the person's its turn is for). One nobody owns (paired at the
-// host, or before computers had owners): who is no guest, as before, till a login takes it (PUT
-// internal/apps/{id}/owner); so what ref names that is no computer, for what comes after to say.
+// there. A computer has one rule (kumo #4726, #4755): it is used in a turn of one of its users
+// alone (computerUsers), a person on that login or an agent of a turn of its, a guest's too
+// (kumo, 2026-12-07: a guest's agent on the guest's own Mac). The host, which runs this Iridium,
+// any; and an agent this Iridium runs, whoever's turn, as it runs there already (its shell
+// reaches it; not one whose ir came by an app, c.via: a computer's executor, or another Iridium
+// that runs it, the person's its turn is for; #4334). What ref names that is no computer: who is
+// no guest, for what comes after to say.
 func (s *Server) usesComputer(c caller, ref string) error {
 	if c.Host() || ref == gate.HostID && s.agentHere(c, nil) {
 		return nil
 	}
 	info, ok := s.computerInfo(ref)
-	if !ok || info.Owner == "" {
+	if !ok {
 		return s.needNonGuest(c)
 	}
-	if c.Web() && c.Login == info.Owner {
+	if c.Web() && slices.Contains(computerUsers(info), c.Login) {
 		return nil
 	}
 	return errNotOwner

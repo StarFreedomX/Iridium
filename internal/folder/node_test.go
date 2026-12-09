@@ -33,6 +33,9 @@ func (f *far) FolderMkdir(ctx context.Context, path string) error {
 	return nil
 }
 func (f *far) FolderStat(ctx context.Context, path string) (api.DirEntry, error) {
+	if path == "/g/.env" {
+		return api.DirEntry{Name: ".env", Type: "file", Size: 1}, nil
+	}
 	if path != "/g/big" {
 		return api.DirEntry{}, files.ErrNoRef // as it crosses (sessions' no_file)
 	}
@@ -44,7 +47,8 @@ func (f *far) FolderRead(ctx context.Context, path string, offset, length int64)
 }
 
 // Another Iridium's folder, as one here is: read in its pieces, written,
-// nothing there as here; its Browser hides dot names and writes nothing.
+// nothing there as here; its Browser lists no dot names (one asked for is read) and writes
+// nothing.
 func TestNode(t *testing.T) {
 	ctx := context.Background()
 	f := &far{wrote: map[string]string{}}
@@ -68,8 +72,8 @@ func TestNode(t *testing.T) {
 	if l, err := n.Browser().List(ctx, "/g"); err != nil || !l.ReadOnly || len(l.Entries) != 1 || l.Entries[0].Name != "big" {
 		t.Fatalf("the browser's list: %+v %v", l, err)
 	}
-	if _, err := n.Browser().Stat(ctx, "/g/.env"); !errors.Is(err, pathsafe.ErrDenied) {
-		t.Fatalf("the browser's dot name: %v", err)
+	if _, err := n.Browser().Stat(ctx, "/g/.env"); err != nil {
+		t.Fatalf("the browser's dot name asked for: %v", err)
 	}
 	file, err := n.Open(ctx, "/g/big")
 	if err != nil {

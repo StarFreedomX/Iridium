@@ -112,6 +112,7 @@
 - 网页：和本地同一套组件。远端组的 +（建频道，`newChannelThere`，建完再读一次远端的行；节点断开时按不下）、远端频道行在组里拖动排序（`order`，组里按 `order` 排，同本地）、频道行菜单（归档、收藏、置顶、免打扰、改名、颜色）、顶栏 + 和 ⋯ 的添加 Agent、标题双击改名、频道卡的编辑资料、成员列表（+、已归档的找回、命令）、空频道的卡片（对方的角色和种类，不给编辑角色卡）、唤醒里的应用页（按成员行的应用分组）、上下文窗口的“给了它什么”。数据先取（指到、空闲时），对方的种类、角色、频道资料同样。
 
 ### Link 互信
+- 电脑只有一条限制：只在它的人起的回合里用（kumo #4726）。
 - 默认放开（kumo #3011，2026-12-08；#4276）：本地能做的，经 Link 一样能做，以这个人转过去，由对方照常的规则定。共享的东西对方的人都能用；访客没有 Link 功能（这边 `readsShared` 挡：主机、非访客、它们回合里的 agent，和对方的人叫醒的 agent）。没有服务器主人。
 - 这边（B）：`nodeSession`、`nodeFile`、头像、`nodeSend`、上传对这边的 agent 和 `Forward` 一样放行（`readsShared`），以 `agent:<会话>` 转过去。
 - 对方（A）：Link 上的登录（人的；agent 的算它在 B 为之干活的人）在共享的组里的频道和其中的 agent 上算非访客（`nonGuestAt`，一处判断）：Satori 的方法都能调（撤回、改同本地，`reaction.delete` 别人的、`reaction.clear`、`user.get`、`channel.delete`、`block.outline`），能撤回排队的命令；状态是全的（提问、队列、任务），`rules`、`recheck`、不问人的模式、agent 资料、命令行（`sessions/{id}/shell`、`shell/{run}`；B 那边 run 写 `<节点>/<run>`，`nodeForward`，在 `sessionGuard` 里转，处理函数不分远近）和终端都照本地非访客的规则。共享之外照旧看不到。入口不再有 Link 专有的方法名单、只改删自己的话、只删自己的表情：改话只改自己的，同本地（`amend`）。
@@ -199,7 +200,7 @@ Link 共享的除了 agent 种类，还有文件夹组（kumo，2026-12-06，`do
 - 能用什么（kumo，2026-12-09，#4334：Link 是互信）：跨 Link 干活的 agent 只能用两样：Link 里每台 Iridium 的主机（A 的、B 的，不管是谁的一轮）；发这条话的人（这一轮的人）在他自己那台 Iridium 上能用的电脑，由那边判断。别的都不行：A 上接入的电脑（A 的登录的）在 B 叫起的一轮里不开放，照旧归各自的主人。Link 上不记任何登录，没有“主人”一说。主机用本机原有的条件（`agentHere`：在这台跑的 agent，或经 Link 来的；`usesComputer` 的主机一关、`termsAt`、终端、列目录都是它，访客的一轮除外：`hostAgent`）；列的是 B 那边的地点时交 B 判断（`callerAgent`）。
   - A 的 agent 在 B 叫起的一轮里，它经 A 转来的 `ir` 在 B 算叫它的那个人，同 B 的本机 agent（`actsAs`，同一个 `originOf`：远端会话里不是 B 的人给的部分——A 自己起的一轮、混进了不是 B 给的话——算 Link 的应用，`farSelf`；用量仍记给最后给它话的人）。B 上它照本机 agent 解析名字（`placeRef`）：B 的主机、B 的电脑（这一轮的人的，`usesComputer`）、B 连的节点。
   - A 这边名字只在 `placeRef` 一处分，写法同处处（`<电脑>@<节点>`，见 `node.md`“名字”）：`host@<A>` 是 A 的主机，`<电脑>@<A>` 是 A 的电脑（这一轮不是它主人的，`usesComputer` 拒绝，列出能用的）；`host@<B>` 是 B 的主机，`<电脑>@<B>` 是 B 的电脑（`<B>` 是 A 给 B 起的名字或 B 自己的名字），交 B 按这一轮的人判断，“没有这台电脑”A 补上能用的（`farPlaces`）。
-  - B 的电脑在 A 是一个文件夹（`Server.folder` 里的 `callerFiles`：`folder.Node` 加写），`ir ls`、`ir cp`（两边在 A 拷，同一个拷贝任务）、`POST internal/links`（A 读来建链接，再照“文件链接”交 B）、选文件夹都走它，每次读、写、建目录、查看问 B 的 `files`、`files/stat`、`files/read`、`files/write`、`files/mkdir`。B 上这几条和 `linkPeer` 的读法是同一个服务（`folderWire`），按这一轮的人查；守卫同本机：列目录给非访客，拷贝的几步也给 agent（`agentHere`）。B 的拒绝原样给回（`callerAnswer`），越出文件夹照样出卡给那台电脑的主人。
+  - B 的电脑在 A 是一个文件夹（`Server.folder` 里的 `callerFiles`：`folder.Node` 加写），`ir ls`、`ir cp`（两边在 A 拷，同一个拷贝任务）、`POST internal/links`（A 读来建链接，再照“文件链接”交 B）、选文件夹都走它，每次读、写、建目录、查看问 B 的 `files`、`files/stat`、`files/read`、`files/write`、`files/mkdir`。B 上这几条和 `linkPeer` 的读法是同一个服务（`folderWire`），按这一轮的人查；守卫同本机：电脑只看一条，这一轮的人是不是它的人（`usesComputer`），拷贝的几步也给 agent（`agentHere`）。B 的拒绝原样给回（`callerAnswer`），越出文件夹照样出卡给那台电脑的主人。
   - A 上的分流（`farRoute`）：`GET internal/apps` 交 B，名字改成 A 这边的写法；`GET internal/terms` 是 B 的加它在 A 开的；`terms/{id}` 在 A 有就在 A，否则交 B；`ir sh` 点到 B 的交 B（改成 B 那边的名字），别的在 A。
   - 告诉它：一轮开始时 A 的话里列这一轮的人在 B 能用的电脑和 B 的主机（`farComputersFor`）；B 当时可能还不知道这一轮是谁的，那时列不全。B 给频道的话带文件夹组，写全（`<电脑>@<B>:`、`host@<B>:`，`<B>` 是 B 自己的名字，A 也认；`farHome.folder`）。
 - 额度、用量：B 页面上这个 agent 的额度条经 `Quota`、按住或右键打开的用量经 `Usage`（`GET usage?session=<ID>`）都向 A 要；A 答它替 B 跑的那些会话的用量，不含 A 自己的（kumo，2026-12-06：用量原先总是 B 这台的）。

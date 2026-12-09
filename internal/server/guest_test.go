@@ -364,6 +364,10 @@ func TestGuestLists(t *testing.T) {
 	if code := w.get('B', "/v1/internal/members/"+other.ID, nil); code != 422 {
 		t.Errorf("the card of one sharing no channel: %d", code)
 	}
+	// Every computer whole, another person's too, and whose it is (kumo #4726).
+	if _, err := w.l.s.gate().SetOwner(w.pc.App.ID, w.kumo); err != nil {
+		t.Fatal(err)
+	}
 	var as api.Apps
 	w.get('B', "/v1/internal/apps", &as)
 	for _, lg := range as.Logins {
@@ -371,10 +375,11 @@ func TestGuestLists(t *testing.T) {
 			t.Errorf("GET apps lists one sharing no channel: %+v", lg)
 		}
 	}
-	for _, a := range as.Apps {
-		if a.ID == w.pc.App.ID || a.Computer != nil {
-			t.Errorf("GET apps lists a computer: %+v", a)
-		}
+	if i := slices.IndexFunc(as.Apps, func(a api.App) bool { return a.ID == w.pc.App.ID }); i < 0 || as.Apps[i].Computer == nil || as.Apps[i].Owner == nil || as.Apps[i].Owner.ID != w.kumo {
+		t.Errorf("GET apps, another's computer: %+v", as.Apps)
+	}
+	if _, err := w.l.s.gate().SetOwner(w.pc.App.ID, ""); err != nil {
+		t.Fatal(err)
 	}
 	// A's agent: what a guest sees of it (guestView), not its record; B's not at all.
 	var seen api.SessionState

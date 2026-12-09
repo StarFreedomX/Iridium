@@ -119,12 +119,8 @@ func (n *node) Mkdir(ctx context.Context, path string) error {
 	return farErr(n.f.FolderMkdir(ctx, path))
 }
 
-// in: path is within the scope asked here (none: what the other allows); a Browser's, no name
-// on it with a dot first.
+// in: path is within the scope asked here (none: what the other allows).
 func (n *node) in(path string) error {
-	if n.browser && hidden(path) {
-		return fmt.Errorf("%w: %s", pathsafe.ErrDenied, path)
-	}
 	if len(n.scope) == 0 {
 		return nil
 	}
@@ -245,16 +241,6 @@ type farFile struct {
 func (f *farFile) Close() error               { return nil }
 func (f *farFile) Stat() (fs.FileInfo, error) { return f.info, nil }
 func (f *farFile) Pieces() int                { return farPiece }
-
-// hidden: a name on path p (the other's, either separator) begins with a dot.
-func hidden(p string) bool {
-	if _, rest, ok := place.Split(p); ok {
-		p = rest
-	}
-	return slices.ContainsFunc(strings.FieldsFunc(p, func(r rune) bool { return r == '/' || r == '\\' }), func(name string) bool {
-		return pathsafe.BrowserHidden(name) && name != "." && name != ".."
-	})
-}
 
 // drive: p begins with a Windows drive (C:, C:\x, C:/x).
 func drive(p string) bool {

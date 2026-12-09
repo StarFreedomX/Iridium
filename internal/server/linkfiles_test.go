@@ -81,8 +81,8 @@ func TestLinkFolders(t *testing.T) {
 	if code := b.do("web", "GET", "/v1/internal/web/files/content?path="+at(filepath.Join(g, "a.txt")), nil, &body); code != 200 || body != "hello" {
 		t.Fatalf("read: %q", body)
 	}
-	if code := b.do("web", "GET", "/v1/internal/web/files/content?path="+at(filepath.Join(g, ".env")), nil, nil); code == 200 {
-		t.Fatal("a dot name in the file browser")
+	if code := b.do("web", "GET", "/v1/internal/web/files/content?path="+at(filepath.Join(g, ".env")), nil, &body); code != 200 || body != "SECRET=1" {
+		t.Fatalf("a dot name asked for in the file browser: %d %q", code, body)
 	}
 	// Copied here (ir cp host@otae:<path> <here>), a dot name too; and there, in pieces past one call's.
 	var raw string

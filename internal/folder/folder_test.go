@@ -111,7 +111,8 @@ func TestRead(t *testing.T) {
 	})
 }
 
-// The browser's: no dot names, in a listing or asked for; it writes nothing.
+// The browser's: no dot names in a listing, one asked for read as any (kumo #4740); it writes
+// nothing.
 func TestBrowser(t *testing.T) {
 	t.Parallel()
 	both(t, func(t *testing.T, f folder.Folder, dir string) {
@@ -125,8 +126,10 @@ func TestBrowser(t *testing.T) {
 				t.Error("a dot file listed")
 			}
 		}
-		if _, err := b.Open(ctx, filepath.Join(dir, ".hidden")); err == nil {
-			t.Error("a dot file read")
+		if file, err := b.Open(ctx, filepath.Join(dir, ".hidden")); err != nil {
+			t.Errorf("a dot file asked for: %v", err)
+		} else {
+			file.Close()
 		}
 		if file, err := b.Open(ctx, filepath.Join(dir, "a.txt")); err != nil {
 			t.Error(err)

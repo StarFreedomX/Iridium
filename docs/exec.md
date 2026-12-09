@@ -68,7 +68,7 @@
 起因：Mac 上 `curl …/join | sh` 不带参数，家目录外的路径和命令行都被拒，只有 agent 看到一行 `denied`，人哪里都看不到，网页上也改不了（用户，2026-11-17）。
 
 - 执行端拒绝时在自己终端打一行（同一件事一分钟一次）：`已拒绝访问 /Applications/…：不在可访问的文件夹内`、`已拒绝执行命令（agent「…」）：命令行未开`（agent 的名字，`Shown`；2026-12-08 前是会话的标题，可能是第一句话）；第一次再打一行怎么放开。连上时打一行现状：`可访问 ~；命令行未开`。
-- agent 的请求被拒（`fs.*` 返回 `denied`，或命令行关着的 `no_shell`），它的会话里出一张卡（需要 `computer_grant`，2026-12-07 前叫 `machine_grant`：`computer`、`shell` 或 `path`；`path` 是被拒路径所在的文件夹，`fs.list`、`fs.mkdir` 是它本身）。同一会话同一件事只出一张。电脑归主人（kumo，2026-12-08：谁叫的给谁）：谁的回合（主机的也算）都出卡，只有主人看得到、能放开或拒绝（主机和别的管理者都不行；kumo #1894，2026-12-06：弹出给我审批就行），agent 读到的都一样。没有主人的电脑照旧：非访客的回合出卡，管理者处理。别的 Iridium 经 Link 跑的 agent 在这边叫起的一轮里同样算叫它的人（2026-12-09，`link.md`“用叫它的人的电脑”）；跨 Link 干活的 agent 只用 Link 里的主机和这一轮的人在他那边的电脑，这边接入的电脑不给（kumo，2026-12-09，#4334）。命令行被拒时这边还发事件 `denied` `{what: "shell", by}` 给执行端，让它在终端里打出来。
+- agent 的请求被拒（`fs.*` 返回 `denied`，或命令行关着的 `no_shell`），它的会话里出一张卡（需要 `computer_grant`，2026-12-07 前叫 `machine_grant`：`computer`、`shell` 或 `path`；`path` 是被拒路径所在的文件夹，`fs.list`、`fs.mkdir` 是它本身）。同一会话同一件事只出一张。电脑归主人（kumo，2026-12-08：谁叫的给谁）：谁的回合（主机的也算）都出卡，只有主人看得到、能放开或拒绝（主机和别的管理者都不行；kumo #1894，2026-12-06：弹出给我审批就行），agent 读到的都一样。没有主人的电脑谁都不能用（kumo #4755），不到执行端，不出卡。别的 Iridium 经 Link 跑的 agent 在这边叫起的一轮里同样算叫它的人（2026-12-09，`link.md`“用叫它的人的电脑”）；跨 Link 干活的 agent 只用 Link 里的主机和这一轮的人在他那边的电脑，这边接入的电脑不给（kumo，2026-12-09，#4334）。命令行被拒时这边还发事件 `denied` `{what: "shell", by}` 给执行端，让它在终端里打出来。
 - 卡上点“放开”，或设置里这台电脑的页面（开启/关闭命令行、开放文件夹，`POST /v1/internal/computers/{id}/grant {shell?, roots?}`），这边调执行端的 `grant` `{shell?, roots?, by}`。比现有更宽的，执行端在终端里问 `<by> 请求开启命令行，访问 /x。允许？[y/N]`（读 `/dev/tty`，Windows `CONIN$`；80 秒没回答算拒绝），y 才生效；关命令行不问。回 `{shell, roots}`，这边据此改记下的握手，网页随之更新。拒绝回 `denied`，卡片结果为 denied，路由回 403 `declined`；没有 `grant` 能力的旧执行端回 422 `no_grant`。
 - 设置里这台电脑的“目录”整组定下文件夹（`roots` 带 `only: true`，空即全部文件夹；kumo，2026-12-08）：收窄不问；更宽的（加一个文件夹、回到全部）照上面在那台电脑上问，拒了的那项不生效。执行端握手带 `grant.only` 能力；没有的旧执行端只能加文件夹（这边改成加的那几个），收窄回 422 `no_grant`。改了的（放开或收窄、关命令行）都告诉执行端的主人记下（桌面应用写进它的设置）。电脑的主人和管理者在页面上都能按这些键，那台电脑没连上时按了回 409 `offline`。
 - 默认已全开，只有带了 `--roots`、`--no-shell` 的执行端才有可放开的。放开只在这次运行中有效，不写盘；重新运行按命令行参数来。主人定的规矩不变：这边只能请求，确认在那台电脑上。
@@ -159,7 +159,7 @@ agent 的 `ir sh`：每条命令一个新进程，不经托管进程，不写文
 | 写的范围 | `fs.write`、`fs.write.part`、`fs.write.done`、`fs.mkdir` 可带 `scope`（2026-12-09，`caps` 报 `fs.write.scope` 才用）：同读的 `scope`，路径解析后要在其中一个目录里，不在报 `denied`。没有这个能力的旧执行端，带范围的写（Link 共享的组在电脑上的文件夹）不发，直接拒绝 |
 
 - 允许的目录由执行端自己配，先解析符号链接再比。握手里 agent 的 `scope`（dsh 的包目录）另外可读、不可写（2026-11-18）：这边要从里面读预设才能起 dsh，它常在允许的目录之外（`/opt/homebrew/…`）。一律 `denied`（读写都是）：TOKEN、`~/.ssh`；dsh 家目录的 `.credentials.yaml`、`.env`、`profiles/`（含插件配置）；Claude 的 `.credentials.json`、Codex 的 `auth.json`、pi 的 `~/.pi/agent/auth.json`；`~/.aws`、`~/.config/gh`、`~/.gnupg`、`~/.netrc`、`~/.npmrc`、`~/.git-credentials`、`~/.docker/config.json`。对话记录等其余文件照常。
-- 文件浏览器用 `fs.list.browser {path, scope?}`，回 `{entries, open}`。当前目录未开放但能通往开放目录时，`open` 为 `false`，只列路径入口。
+- 文件浏览器用 `fs.list.browser {path, scope?}`，回 `{entries, open}`。当前目录未开放但能通往开放目录时，`open` 为 `false`，只列路径入口。列表里不列点开头的；`fs.*.browser` 不再拒路上有点开头的路径（kumo #4740：谁都不能用的只由 `pathsafe.Deny` 定，在执行端里）。
 - 大文件分块，同 `plan.md`“文件传输”。
 
 ## 可选

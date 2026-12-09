@@ -82,9 +82,10 @@ func (s *Server) fileRoutes(mux *http.ServeMux, local bool) {
 	// one at the Iridium that called the agent's turn, for that one to decide (callerAgent);
 	// copied also by an agent of anyone's turn run here or reached over a Link (agentHere; kumo,
 	// 2026-12-07, 2026-12-09): between the computer it runs at, every host in a Link and the
-	// computers of the person its turn is for. Each place then as usesComputer says.
+	// computers of the person its turn is for. Each place then as usesComputer says; one at a
+	// computer here by its one rule alone, a guest's at its own too (computerPath).
 	mux.HandleFunc("GET /v1/internal/files", ir(s.nonGuestOr(func(c caller, r *http.Request) bool {
-		return s.hostAgent(c, r) || s.callerAgent(c, r)
+		return s.hostAgent(c, r) || s.callerAgent(c, r) || s.computerPath(c, r)
 	}, s.listDir)))
 	mux.HandleFunc("POST /v1/internal/files/copy", ir(s.nonGuestOr(s.agentHere, s.copyFile)))
 	if local {
@@ -514,6 +515,17 @@ func (s *Server) agentHere(c caller, _ *http.Request) bool {
 // uses the host as one not a guest does, its terminals and folders listed too.
 func (s *Server) hostAgent(c caller, r *http.Request) bool {
 	return s.agentHere(c, r) && s.nonGuestAt(c, c.session)
+}
+
+// computerPath: the request's ?path is at a computer here that c uses (usesComputer: a turn of
+// one of its users, kumo #4726).
+func (s *Server) computerPath(c caller, r *http.Request) bool {
+	name, _, ok := place.Split(r.URL.Query().Get("path"))
+	if !ok {
+		return false
+	}
+	id, kind, err := s.placeRef(c, name)
+	return err == nil && kind == placeComputer && s.usesComputer(c, id) == nil
 }
 
 // callerAgent: agentHere, in a turn another Iridium called, the folder asked (?path) at that

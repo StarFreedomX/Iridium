@@ -409,9 +409,9 @@ func TestComputerUsedByItsOwnerAlone(t *testing.T) {
 		t.Fatal("an agent of another's turn uses a guest's computer")
 	}
 
-	// Nobody's: who is no guest, as before.
+	// Nobody's: nobody's to use till one claims it (kumo #4755).
 	l.want(200, "socket", "PUT", "/v1/internal/apps/"+mac+"/owner", api.SetOwner{Clear: true}, nil)
-	if code := otae.do("GET", "/v1/internal/folders?path="+url.QueryEscape(atRef(mac)+":~"), nil, nil); code != 200 {
+	if code := otae.do("GET", "/v1/internal/folders?path="+url.QueryEscape(atRef(mac)+":~"), nil, nil); code != 403 {
 		t.Fatalf("nobody's, by one not a guest: %d", code)
 	}
 	if code := pad.do("GET", "/v1/internal/folders?path="+url.QueryEscape(atRef(mac)+":~"), nil, nil); code != 403 {

@@ -199,10 +199,11 @@ func (s *Server) makeFolder(w http.ResponseWriter, r *http.Request) {
 }
 
 // folderName: name is one plain folder name at any place: not empty, . or .., no separator nor
-// a character Windows refuses in one (:*?"<>|, NUL), not hidden (a dot first), at most 255 bytes.
+// a character Windows refuses in one (:*?"<>|, NUL), at most 255 bytes; a dot first too (kumo
+// #4740).
 func folderName(name string) bool {
 	return name != "" && name != "." && name != ".." && len(name) <= 255 &&
-		!strings.ContainsAny(name, `/\:*?"<>|`+"\x00") && !pathsafe.BrowserHidden(name)
+		!strings.ContainsAny(name, `/\:*?"<>|`+"\x00")
 }
 
 // pickerError answers the picker's error at any place: nothing there 422 no_such_path, one the

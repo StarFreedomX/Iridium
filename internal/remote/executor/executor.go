@@ -917,8 +917,9 @@ func (e *Executor) writable(path string, scope []string) (string, error) {
 // agent's Scope: dsh's packages, which the Iridium reads its presets from to start it). They
 // are the programs this computer offered to run, not a person's files, and often outside the
 // folders it serves (kumo, 2026-11-18: dsh under /opt/homebrew would not start, home alone
-// served). When read.scope is given, the resolved path must also lie inside one of those roots;
-// when read.browser is set, dot-prefixed paths are denied.
+// served). When read.scope is given, the resolved path must also lie inside one of those roots.
+// A path through a dot-named folder is read as any (kumo #4740: what none may use is the guard's,
+// pathsafe.Deny).
 func (e *Executor) readable(path string, read fileRead) (string, error) {
 	p, err := e.checkReadable(path, read)
 	return p, e.reportFileDenial(path, err)
@@ -934,11 +935,6 @@ func (e *Executor) checkReadable(path string, read fileRead) (string, error) {
 		return "", &fileDenial{
 			err:          &wire.Error{Code: wire.CodeDenied, Message: path + " is out of this login's scope"},
 			outsideRoots: true,
-		}
-	}
-	if read.browser {
-		if err := pathsafe.CheckBrowser(path, real); err != nil {
-			return "", &wire.Error{Code: wire.CodeDenied, Message: err.Error()}
 		}
 	}
 	return real, nil

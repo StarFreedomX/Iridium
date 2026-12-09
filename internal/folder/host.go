@@ -9,7 +9,6 @@ import (
 
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/files"
-	"github.com/kumoSleeping/iridium/internal/pathsafe"
 )
 
 // Host is this computer's files, every path through the files service's guard.
@@ -58,13 +57,10 @@ func (h host) Within(scope ...string) Folder {
 	return host{fs: h.fs, browser: h.browser, scope: scope}
 }
 
-// real is path as the guard (and the browser's rules) let it be used: symlinks resolved.
+// real is path as the guard lets it be used (a dot name on the way too, kumo #4740: what none
+// may use is the guard's): symlinks resolved.
 func (h host) real(path string) (string, error) {
-	p, err := h.fs.Guarded(path, h.scope...)
-	if err == nil && h.browser {
-		err = pathsafe.CheckBrowser(path, p)
-	}
-	return p, err
+	return h.fs.Guarded(path, h.scope...)
 }
 
 func (h host) Stat(_ context.Context, path string) (api.DirEntry, error) {

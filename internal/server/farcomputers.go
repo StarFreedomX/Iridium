@@ -110,8 +110,8 @@ type farComputer struct {
 }
 
 // callerComputers are the places at the Iridium link ir is to that the person c's turn is for may
-// use, as it lists them (GET internal/apps): its host, then their computers (theirs, or
-// nobody's). As a turn is called, that Iridium may not know yet whose it is.
+// use, as it lists them (GET internal/apps): its host, then their computers (theirs: one is used
+// by its users alone, kumo #4726). As a turn is called, that Iridium may not know yet whose it is.
 func (s *Server) callerComputers(ctx context.Context, c caller, ir string) ([]farComputer, error) {
 	who, _ := s.actsAs(c.session)
 	apps, err := s.callerApps(ctx, c, ir)
@@ -126,7 +126,7 @@ func (s *Server) callerComputers(ctx context.Context, c caller, ir string) ([]fa
 				out[0].OS = a.Computer.OS
 			}
 		case a.Web || a.Computer == nil:
-		case a.Owner == nil || a.Owner.ID == who.Login:
+		case a.Owner != nil && a.Owner.ID == who.Login:
 			out = append(out, farComputer{Name: cmp.Or(a.Name, a.ID), OS: a.Computer.OS, Offline: !a.Online})
 		}
 	}

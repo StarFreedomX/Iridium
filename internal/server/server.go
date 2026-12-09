@@ -59,6 +59,9 @@ type Server struct {
 	copies folder.Copies
 	// linkWrites: the files another Iridium is writing here, a piece a call (linkfiles.go).
 	linkWrites sync.Map
+	// shellRuns: the computer each command line run at one runs at (shellRun), for who reads and
+	// stops it (shellers).
+	shellRuns sync.Map
 	// probeWait: how long agentChoices waits for a kind's models asked of the agent itself
 	// (session.ProbeModels) where no session of it said them; 0: probeWait.
 	probeWait time.Duration

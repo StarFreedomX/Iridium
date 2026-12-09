@@ -121,6 +121,10 @@ func TestFileBrowserScope(t *testing.T) {
 		t.Fatal(err)
 	}
 	l.s.guestChanged(login.ID)
+	// pc is its to use (computerUsers).
+	if _, err := l.s.gate().SetOwner(tok.App.ID, login.ID); err != nil {
+		t.Fatal(err)
+	}
 	c := caller{Identity: gate.Identity{App: gate.WebApp, Login: login.ID}}
 	mux := http.NewServeMux()
 	l.s.fileRoutes(mux, false)
@@ -159,7 +163,7 @@ func TestFileBrowserScope(t *testing.T) {
 	req(t, "/content", "", filepath.Join(l.work, name), http.StatusPartialContent)
 	req(t, "", "pc", remoteProject, http.StatusOK)
 	for _, machine := range []string{"", "pc"} {
-		req(t, "", machine, hiddenRoot, http.StatusForbidden)
+		req(t, "", machine, hiddenRoot, http.StatusOK) // a dot name on the way: read as any (kumo #4740)
 	}
 	req(t, "/content", "pc", filepath.Join(l.work, name), http.StatusForbidden)
 	req(t, "", "pc", denied, http.StatusForbidden)
@@ -174,6 +178,7 @@ func TestFileBrowserScope(t *testing.T) {
 		req(t, "", "pc", link, http.StatusForbidden)
 		req(t, "/content", "pc", filepath.Join(link, name), http.StatusForbidden)
 	})
+	// Dot names: not listed; asked for, read as any (kumo #4740).
 	t.Run("hidden paths", func(t *testing.T) {
 		for machine, root := range map[string]string{"": here, "pc": there} {
 			dir := filepath.Join(root, "project")
@@ -198,16 +203,16 @@ func TestFileBrowserScope(t *testing.T) {
 					t.Errorf("browser at %q listed hidden entry %q", machine, entry.Name)
 				}
 			}
-			req(t, "", machine, dot, http.StatusForbidden)
-			req(t, "/content", machine, filepath.Join(dot, name), http.StatusForbidden)
-			req(t, "/content", machine, dotFile, http.StatusForbidden)
+			req(t, "", machine, dot, http.StatusOK)
+			req(t, "/content", machine, filepath.Join(dot, name), http.StatusPartialContent)
+			req(t, "/content", machine, dotFile, http.StatusPartialContent)
 			t.Run("alias "+dir, func(t *testing.T) {
 				link := filepath.Join(dir, "alias")
 				if err := os.Symlink(dot, link); err != nil {
 					t.Skipf("no directory links: %v", err)
 				}
-				req(t, "", machine, link, http.StatusForbidden)
-				req(t, "/content", machine, filepath.Join(link, name), http.StatusForbidden)
+				req(t, "", machine, link, http.StatusOK)
+				req(t, "/content", machine, filepath.Join(link, name), http.StatusPartialContent)
 			})
 		}
 		// Other executor callers retain their own permissions.

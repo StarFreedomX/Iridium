@@ -184,31 +184,12 @@ func BrowserHidden(name string) bool {
 	return strings.HasPrefix(name, ".")
 }
 
-// CheckBrowser denies any requested or resolved path with a dot-prefixed component, so neither
-// direct paths nor symlinks into dot directories can be read through the file browser.
-func CheckBrowser(path, resolved string) error {
-	for _, p := range []string{path, resolved} {
-		p = filepath.Clean(p)
-		for {
-			if BrowserHidden(filepath.Base(p)) {
-				return fmt.Errorf("%w: %s", ErrDenied, path)
-			}
-			parent := filepath.Dir(p)
-			if parent == p {
-				break
-			}
-			p = parent
-		}
-	}
-	return nil
-}
-
 // BrowserChildren is the next path component of each readable directory root below path.
 // These names come from the configured paths, not from the contents of the ancestor.
-// readable must apply the normal browser checks, including scope and hidden-path rules.
+// readable must apply the normal browser checks, including scope.
 func BrowserChildren(path string, roots []string, readable func(string) (string, error)) []string {
 	path = filepath.Clean(path)
-	if real, err := Resolve(path); err != nil || CheckBrowser(path, real) != nil {
+	if _, err := Resolve(path); err != nil {
 		return nil
 	}
 	seen := map[string]bool{}

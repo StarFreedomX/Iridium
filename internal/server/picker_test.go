@@ -51,9 +51,9 @@ func TestPickerHere(t *testing.T) {
 	if made.Path != atHost(filepath.Join(outside, "new one")) {
 		t.Errorf("made: %+v", made)
 	}
-	for _, name := range []string{"", ".", "..", ".dot", "a/b", `a\b`, "a:b", "a?", "  "} {
+	for _, name := range []string{"", ".", "..", "a/b", `a\b`, "a:b", "a?", "  "} {
 		l.want(400, "socket", "POST", "/v1/internal/folders", api.NewFolder{Path: atHost(home), Name: name}, nil)
 	}
-	l.want(403, "socket", "POST", "/v1/internal/folders", api.NewFolder{Path: atHost(filepath.Join(home, ".hidden")), Name: "x"}, nil)
+	l.want(200, "socket", "POST", "/v1/internal/folders", api.NewFolder{Path: atHost(filepath.Join(home, ".hidden")), Name: ".x"}, nil) // dot names too (kumo #4740)
 	l.want(422, "socket", "POST", "/v1/internal/folders", api.NewFolder{Path: atHost(filepath.Join(home, "file.txt")), Name: "x"}, nil)
 }
