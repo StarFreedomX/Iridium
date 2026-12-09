@@ -47,10 +47,10 @@ func (s *Server) termRoutes(mux *http.ServeMux) {
 var errNoTerm = errors.New("no terminals at that computer")
 
 // termsAt: c may open and use the terminals at computer ("" Iridium's own): where it may run
-// command lines.
+// command lines. Iridium's own, never an agent another Iridium runs (its own are there).
 func (s *Server) termsAt(c caller, computer string) error {
 	if computer == "" {
-		if s.manager(c) {
+		if s.manager(c) && !s.viaLink(c) {
 			return nil
 		}
 		return access.ErrManage
@@ -64,14 +64,17 @@ func termUser(c caller) bool { return c.Host() || c.Web() }
 
 var errTermUser = &access.Denied{Reason: "terminals are the host's and ir_web's logins' (and their agents')"}
 
-// termComputer is the computer ref names (computerRef): "" for this node's own, else a
-// computer's ID. Another node has none from here (docs/node.md "目标").
-func (s *Server) termComputer(ref string) (string, error) {
-	id, err := s.computerRef(ref)
-	if errors.Is(err, errNoComputer) {
-		if node, nerr := s.nodeRef(ref); nerr == nil && node != "" {
-			return "", fmt.Errorf("%w: %s is another Iridium: no terminal there from here", errNoComputer, s.nodeName(node))
-		}
+// termComputer is the computer ref names for c (placeRef): "" for this node's own, else a
+// computer's ID. Another node has none from here (docs/node.md "目标"); one at the Iridium that
+// called c's turn is there (callerPlace sends it on).
+func (s *Server) termComputer(c caller, ref string) (string, error) {
+	id, kind, err := s.placeRef(c, ref)
+	switch {
+	case err != nil:
+	case kind == placeNode:
+		err = fmt.Errorf("%w: %s is another Iridium: no terminal there from here", errNoComputer, s.nodeName(id))
+	case kind == placeCaller:
+		err = fmt.Errorf("%w: %s, at the Iridium this turn was called from", errOffline, id)
 	}
 	return id, err
 }
@@ -156,7 +159,7 @@ func (s *Server) termNew(w http.ResponseWriter, r *http.Request) {
 	if !readJSON(w, r, &req) {
 		return
 	}
-	computer, err := s.termComputer(req.Computer)
+	computer, err := s.termComputer(c, req.Computer)
 	if err == nil {
 		err = s.termsAt(c, computer)
 	}
@@ -195,7 +198,7 @@ func (s *Server) termRun(w http.ResponseWriter, r *http.Request) {
 	// No computer: the caller's own place (ownPlace; ir sh C:\x, a folder there).
 	computer, err := s.ownPlace(c), error(nil)
 	if req.Computer != "" {
-		computer, err = s.termComputer(req.Computer)
+		computer, err = s.termComputer(c, req.Computer)
 	}
 	if err == nil {
 		err = s.termsAt(c, computer)

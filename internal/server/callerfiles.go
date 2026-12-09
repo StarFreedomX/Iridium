@@ -14,30 +14,13 @@ import (
 	"strings"
 
 	"github.com/kumoSleeping/iridium/internal/api"
-	"github.com/kumoSleeping/iridium/internal/folder"
-	"github.com/kumoSleeping/iridium/internal/place"
-	"github.com/kumoSleeping/iridium/internal/sessions"
 )
 
-// A computer of the Iridium that called an agent's turn (B), for ir cp between it and here (kumo,
-// 2026-12-09: 远端和本地一样): at the Iridium that runs the agent (A), a folder over B's file
-// routes, each call sent on as toCaller sends (irAt), so that B answers it as the person its
-// turn is for (linkAgent, turnOf); at B, those routes, for such an agent alone, at a computer
-// there alone (linkedAt).
-
-// callerFolder is computer name at the Iridium that called c's turn, when that is another
-// (route.Call.Ir) and name is that one's (elsewhere): a folder there, read and written through
-// its file routes (callerFiles).
-func (s *Server) callerFolder(c caller, name string) (folder.Folder, bool) {
-	if c.session == "" || !c.byAgent() || s.ir == nil || !s.elsewhere(name) {
-		return nil, false
-	}
-	call, ok := s.route.WorkChannel(c.session)
-	if !ok || call.Ir == "" || !s.ir.Takes(call.Ir, sessions.TakesIr) {
-		return nil, false
-	}
-	return folder.Node(name, callerFiles{s: s, ir: call.Ir, session: c.session, name: name}, nil), true
-}
+// A computer of the Iridium that called an agent's turn (B), for ir cp, ir ls and a file linked
+// (kumo, 2026-12-09: 远端和本地一样): at the Iridium that runs the agent (A), a folder over B's
+// file routes (placeCaller in Server.folder), each call sent on as toCaller sends (irAt), so that
+// B answers it as the person its turn is for (linkAgent); at B, those routes are the folder over
+// the wire (folderWire, linkfiles.go), its places resolved as for that agent (placeRef).
 
 // callerFiles is computer name at the Iridium ir (a link here) as session's agent reaches it
 // there: folder.Far and FarWriter over its routes.
@@ -167,105 +150,4 @@ func callerRefused(w http.ResponseWriter, err error) bool {
 	w.WriteHeader(a.code)
 	_, _ = w.Write(a.body)
 	return true
-}
-
-// linkedAt lets h through for an agent another Iridium runs for this one, its ir sent on from
-// there (linkAgent), at a computer here (its path's name:): what such an agent reaches of this
-// one's files, as the person its turn is for (folderAt's usesComputer), never this one's own.
-func (s *Server) linkedAt(h http.HandlerFunc) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		c := callerOf(r)
-		if c.linked == "" || c.session == "" {
-			refuse(w, http.StatusForbidden, "no_permission", "for an agent another Iridium runs, sent on from there")
-			return
-		}
-		p := r.URL.Query().Get("path")
-		if !s.computerHere(p) {
-			name, _, _ := place.Split(p)
-			refuse(w, http.StatusUnprocessableEntity, "no_such_computer", fmt.Sprintf("no such computer here: %q (name:path). %s", name, s.termPlaces(c)))
-			return
-		}
-		h(w, r)
-	}
-}
-
-// fileStat is GET /v1/internal/files/stat?path: what is at a computer's path (linkedAt).
-func (s *Server) fileStat(w http.ResponseWriter, r *http.Request) {
-	fold, p := s.folderPlace(w, r, r.URL.Query().Get("path"))
-	if fold == nil {
-		return
-	}
-	e, err := fold.Stat(r.Context(), p)
-	if err != nil {
-		s.folderError(w, err)
-		return
-	}
-	reply(w, http.StatusOK, e)
-}
-
-// fileRead is GET /v1/internal/files/read?path&offset&length: length bytes (at most
-// sessions.MaxFolderRead) of a computer's file from offset, fewer at its end (linkedAt).
-func (s *Server) fileRead(w http.ResponseWriter, r *http.Request) {
-	q := r.URL.Query()
-	offset, err1 := strconv.ParseInt(q.Get("offset"), 10, 64)
-	length, err2 := strconv.ParseInt(q.Get("length"), 10, 64)
-	if err1 != nil || err2 != nil || offset < 0 || length < 0 || length > sessions.MaxFolderRead {
-		fail(w, http.StatusBadRequest, fmt.Sprintf("offset, and length up to %d", sessions.MaxFolderRead))
-		return
-	}
-	fold, p := s.folderPlace(w, r, q.Get("path"))
-	if fold == nil {
-		return
-	}
-	f, err := fold.Open(r.Context(), p)
-	if err != nil {
-		s.folderError(w, err)
-		return
-	}
-	defer f.Close()
-	b := make([]byte, length)
-	n, err := f.ReadAt(b, offset)
-	if err != nil && !errors.Is(err, io.EOF) {
-		s.folderError(w, err)
-		return
-	}
-	w.Header().Set("Content-Type", "application/octet-stream")
-	_, _ = w.Write(b[:n])
-}
-
-// fileWrite is PUT /v1/internal/files/write?path&size: a new file at a computer's path, of the
-// body's size bytes, never over one (folder.Folder's Write; linkedAt).
-func (s *Server) fileWrite(w http.ResponseWriter, r *http.Request) {
-	size, err := strconv.ParseInt(r.URL.Query().Get("size"), 10, 64)
-	if err != nil || size < 0 {
-		fail(w, http.StatusBadRequest, "size")
-		return
-	}
-	fold, p := s.folderPlace(w, r, r.URL.Query().Get("path"))
-	if fold == nil {
-		return
-	}
-	if most := fold.WriteMax(); most > 0 && size > most {
-		fail(w, http.StatusRequestEntityTooLarge, fmt.Sprintf("%d bytes: to that computer at most %d (its Iridium is older)", size, most))
-		return
-	}
-	if err := fold.Write(r.Context(), p, r.Body, size); err != nil {
-		s.folderError(w, err)
-		return
-	}
-	w.WriteHeader(http.StatusNoContent)
-}
-
-// fileMkdir is POST /v1/internal/files/mkdir?path: a folder made at a computer's path, its
-// parent there (linkedAt).
-func (s *Server) fileMkdir(w http.ResponseWriter, r *http.Request) {
-	fold, p := s.folderPlace(w, r, r.URL.Query().Get("path"))
-	if fold == nil {
-		return
-	}
-	if err := fold.Mkdir(r.Context(), p); err != nil {
-		s.folderError(w, err)
-		return
-	}
-	w.WriteHeader(http.StatusNoContent)
 }

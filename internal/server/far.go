@@ -266,7 +266,7 @@ func (s *Server) memberNode(req *api.NewMember) error {
 	// A folder at another node (名字:路径) says the node, as any place does (placeRef).
 	name, path, placed := place.Split(req.Cwd)
 	if ref == "" && placed {
-		if id, err := s.placeRef(name); err == nil && id != "" && s.isNodeApp(id) {
+		if id, kind, err := s.placeRef(caller{}, name); err == nil && kind == placeNode {
 			ref = id
 		}
 	}
@@ -277,7 +277,7 @@ func (s *Server) memberNode(req *api.NewMember) error {
 	req.Node = node
 	// Its folder there: the path alone, the node's own; one at another place is none of it.
 	if node != "" && placed {
-		if id, err := s.placeRef(name); err != nil || id != node {
+		if id, _, err := s.placeRef(caller{}, name); err != nil || id != node {
 			return fmt.Errorf("%w: cwd %s: a folder at %s (%s:<path>)", session.ErrBadRequest, req.Cwd, s.nodeName(node), s.nodeName(node))
 		}
 		req.Cwd = path
