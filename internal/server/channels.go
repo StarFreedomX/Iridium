@@ -58,7 +58,7 @@ func (s *Server) channelRoutes(mux *http.ServeMux) {
 	// A guest acting in the channel as a member: its agents (guestcan.go).
 	mux.HandleFunc("POST /v1/internal/channels/{id}/members", s.nonGuestOr(s.guestHereOr(s.launching), s.memberAdd))
 	mux.HandleFunc("PATCH /v1/internal/channels/{id}/members/{member}", s.nonGuestOr(s.guestHereOr(s.itself("member")), s.memberPatch))
-	mux.HandleFunc("DELETE /v1/internal/channels/{id}/members/{member}", s.nonGuestOr(s.guestHere, s.memberRemove))
+	mux.HandleFunc("DELETE /v1/internal/channels/{id}/members/{member}", s.nonGuestOr(s.guestHereOr(s.itself("member")), s.memberRemove))
 	mux.HandleFunc("POST /v1/internal/channels/{id}/archived/{member}", s.nonGuestOr(s.guestHere, s.memberRestore))
 	mux.HandleFunc("PUT /v1/internal/channels/{id}/people", s.nonGuestOnly(s.peoplePut))
 	mux.HandleFunc("GET /v1/internal/channels/{id}/avatar", s.avatarGet)
@@ -1261,6 +1261,15 @@ func (s *Server) setNewPeople(c caller, ch string, people []string) error {
 	return s.setPeople(c, ch, people)
 }
 
+// memberArg is the member r's path names: "self", the calling agent's own (docs/channels.md
+// "称呼").
+func memberArg(c caller, r *http.Request) string {
+	if m := r.PathValue("member"); m != "self" || c.session == "" {
+		return m
+	}
+	return store.AgentMember(c.session)
+}
+
 func (s *Server) memberPatch(w http.ResponseWriter, r *http.Request) {
 	// Another Iridium's channel: done there (linknode.go).
 	if s.nodeMembers(w, r) {
@@ -1280,11 +1289,7 @@ func (s *Server) memberPatch(w http.ResponseWriter, r *http.Request) {
 	if !readJSON(w, r, &p) {
 		return
 	}
-	// "self": the calling agent's own member (its name in this channel: docs/channels.md "称呼").
-	member := r.PathValue("member")
-	if member == "self" && c.session != "" {
-		member = store.AgentMember(c.session)
-	}
+	member := memberArg(c, r)
 	// Its name in this channel: any member of the channel may change it, and an agent is not
 	// told of its own change again.
 	// A person or an app that renames it must have the right to use that session, not merely be
@@ -1650,7 +1655,7 @@ func (s *Server) memberRemove(w http.ResponseWriter, r *http.Request) {
 		s.error(w, err)
 		return
 	}
-	member := r.PathValue("member")
+	member := memberArg(c, r)
 	// An agent of the channel takes an agent out as a person does, itself too (kumo, 2026-12-04:
 	// its ir was refused, and one done with its work stayed till a person pressed 移出). It
 	// archives only a session it started itself; the people it never changes.

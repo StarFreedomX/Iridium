@@ -100,6 +100,23 @@ func callerSelf(r *http.Request) bool {
 	return ok && ok2 && id != "" && !strings.Contains(id, "/") && r.Method == http.MethodPost
 }
 
+// callerChannel: r is about a channel (internal/channels/<id>/…) that is none here, nor a session
+// here (its face): one of the Iridium that called the turn, whose ids the channel's prompt gave
+// its agent; sent on with its Satori calls (toCaller), that one deciding as for an agent of its
+// own (its members: it leaves, adds one, sets what wakes it).
+func (s *Server) callerChannel(r *http.Request) bool {
+	rest, ok := strings.CutPrefix(r.URL.Path, "/v1/internal/channels/")
+	id, _, _ := strings.Cut(rest, "/")
+	if !ok || id == "" || s.ch == nil {
+		return false
+	}
+	if _, here := s.ch.Channel(id); here {
+		return false
+	}
+	_, err := s.ss.State(id)
+	return err != nil
+}
+
 // linkAgent is the caller of a request another Iridium (A) sent on for the agent of session id,
 // one A runs for this one (irAt at A): A's own TOKEN (id, a linked Iridium's app), and the
 // session one this one keeps as that app's. As a local agent's ir is (withAgent, socketHandler):

@@ -615,6 +615,14 @@ func TestFarAgentIr(t *testing.T) {
 	if !slices.ContainsFunc(self.Channels, func(m api.MeChannel) bool { return m.Channel == ch }) {
 		t.Fatalf("its self at A: %+v", self.Channels)
 	}
+	// A channel of B's it is in is B's to change: it adds no one at A, and leaves at B (kumo,
+	// 2026-12-09: refused at A, "not for a guest", and it stayed).
+	defer func() {
+		a.want(200, "agent-in:"+far, "DELETE", "/v1/internal/channels/"+ch+"/members/self", nil, nil)
+		if b.s.ch.In(ch, far) {
+			t.Error("still in B's channel")
+		}
+	}()
 	// B tells it it has ir: A sends it on (Hello.Gives).
 	if !(relayHost{b.s}).HasIR(far) {
 		t.Error("B takes the agent A runs for it as one with no ir")
