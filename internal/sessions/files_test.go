@@ -54,8 +54,8 @@ func (m *mem) UploadPart(ctx context.Context, id, upload, name string, size, off
 	return u, nil
 }
 
-// A file of a far session crosses in pieces, each way, past the 32 MB one call carried before;
-// an Iridium from before answers ErrOlder.
+// A file of a far session crosses in pieces of MaxFolderRead, each way, of any size; an Iridium
+// from before answers ErrOlder.
 func TestFilePieces(t *testing.T) {
 	ctx := context.Background()
 	big := make([]byte, 32<<20+3*MaxFolderRead/2)
