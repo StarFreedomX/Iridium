@@ -442,8 +442,8 @@ func TestEventsGiven(t *testing.T) {
 	}
 }
 
-// A file given whole to an agent another Iridium runs is put where it runs (Sessions.Upload) and
-// named by its path there; one that does not go is named with why, never by its path here.
+// A file given whole to an agent another Iridium runs is put where it runs (sessions.PutFile; an
+// Iridium from before UploadPart, Upload) and named by its path there; one that does not go is named with why, never by its path here.
 func TestFarFiles(t *testing.T) {
 	g := newRig(t)
 	g.channel("c1", 0, "a")
@@ -485,6 +485,18 @@ func TestFarFiles(t *testing.T) {
 	got = send("and again")
 	if !strings.Contains(got, assemble.AttachmentNot("X.pdf", "本机 Iridium 版本过旧")) || strings.Contains(got, here) {
 		t.Errorf("given, none put there:\n%s", got)
+	}
+	// One past what such an Iridium takes whole (sessions.MaxFile): not asked.
+	g.ss.upload = func(string, string, []byte) (api.FileRef, error) {
+		t.Error("a file past MaxFile put whole")
+		return api.FileRef{}, nil
+	}
+	if err := os.Truncate(p, sessions.MaxFile+1); err != nil {
+		t.Fatal(err)
+	}
+	got = send("and the large one")
+	if !strings.Contains(got, assemble.AttachmentNot("X.pdf", "大于 32 MB，本机 Iridium 版本过旧")) {
+		t.Errorf("given, too large for it:\n%s", got)
 	}
 }
 

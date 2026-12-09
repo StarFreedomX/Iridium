@@ -6,6 +6,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -30,11 +31,12 @@ type localSessions struct {
 	s *Server
 }
 
-func (l localSessions) File(ctx context.Context, id, ref string) (api.FileRef, []byte, error) {
+// fileOf is file ref of session id's record here: what it is, its path.
+func (l localSessions) fileOf(id, ref string) (api.FileRef, string, error) {
 	fs := l.s.files
 	p, err := fs.Lookup(id, ref)
 	if err != nil {
-		return api.FileRef{}, nil, err
+		return api.FileRef{}, "", err
 	}
 	var info api.FileRef
 	if files.IsLink(ref) {
@@ -42,6 +44,15 @@ func (l localSessions) File(ctx context.Context, id, ref string) (api.FileRef, [
 	} else {
 		info, err = fs.Info(p)
 	}
+	if err != nil {
+		return api.FileRef{}, "", err
+	}
+	info.Ref = ref
+	return info, p, nil
+}
+
+func (l localSessions) File(ctx context.Context, id, ref string) (api.FileRef, []byte, error) {
+	info, p, err := l.fileOf(id, ref)
 	if err != nil {
 		return api.FileRef{}, nil, err
 	}
@@ -57,8 +68,29 @@ func (l localSessions) File(ctx context.Context, id, ref string) (api.FileRef, [
 	if err != nil {
 		return api.FileRef{}, nil, err
 	}
-	info.Ref = ref
 	return info, b, nil
+}
+
+// FileRead: what the file is, and a piece of it (sessions.MaxFolderRead at most).
+func (l localSessions) FileRead(ctx context.Context, id, ref string, offset, length int64) (api.FileRef, []byte, error) {
+	if offset < 0 || length < 0 {
+		return api.FileRef{}, nil, fmt.Errorf("%w: offset, length: not below 0", session.ErrBadRequest)
+	}
+	info, p, err := l.fileOf(id, ref)
+	if err != nil || length == 0 {
+		return info, nil, err
+	}
+	f, err := os.Open(p)
+	if err != nil {
+		return api.FileRef{}, nil, err
+	}
+	defer f.Close()
+	b := make([]byte, min(length, sessions.MaxFolderRead))
+	n, err := f.ReadAt(b, offset)
+	if err != nil && !errors.Is(err, io.EOF) {
+		return api.FileRef{}, nil, err
+	}
+	return info, b[:n], nil
 }
 
 // Upload puts data, a file named name, into session id's uploads as its page's upload does
@@ -67,28 +99,56 @@ func (l localSessions) Upload(ctx context.Context, id, name string, data []byte)
 	if len(data) > sessions.MaxFile {
 		return api.FileRef{}, fmt.Errorf("%w: %d bytes, at most %d MB", files.ErrTooLarge, len(data), sessions.MaxFile>>20)
 	}
-	if _, ok := l.Where(id); !ok {
-		return api.FileRef{}, session.ErrNotFound
-	}
-	fs := l.s.files
-	u, err := fs.CreateUpload(id, api.NewUpload{Name: name, Size: int64(len(data))})
-	if err != nil {
-		return api.FileRef{}, err
-	}
-	if _, err := fs.Put(u.ID, 0, bytes.NewReader(data), int64(len(data))); err != nil {
-		_ = fs.Cancel(u.ID)
-		return api.FileRef{}, err
-	}
 	sum := sha256.Sum256(data)
-	u, err = fs.Complete(u.ID, hex.EncodeToString(sum[:]))
+	u, err := l.upload(id, "", name, int64(len(data)), 0, data, hex.EncodeToString(sum[:]))
 	if err != nil {
-		_ = fs.Cancel(u.ID)
 		return api.FileRef{}, err
-	}
-	if u.File == nil {
-		return api.FileRef{}, fmt.Errorf("upload %s: no file", u.ID)
 	}
 	return *u.File, nil
+}
+
+// UploadPart: a piece of an upload into session id's uploads, its page's upload's (CreateUpload,
+// Put, Complete); one of another session's is none. One that fails at its end is dropped.
+func (l localSessions) UploadPart(ctx context.Context, id, upload, name string, size, offset int64, data []byte, sum string) (api.Upload, error) {
+	if len(data) > sessions.MaxFolderRead {
+		return api.Upload{}, fmt.Errorf("%w: a piece of %d bytes, at most %d", session.ErrBadRequest, len(data), sessions.MaxFolderRead)
+	}
+	return l.upload(id, upload, name, size, offset, data, sum)
+}
+
+// upload is UploadPart, its piece of any size.
+func (l localSessions) upload(id, upload, name string, size, offset int64, data []byte, sum string) (api.Upload, error) {
+	if _, ok := l.Where(id); !ok {
+		return api.Upload{}, session.ErrNotFound
+	}
+	fs := l.s.files
+	var u api.Upload
+	var err error
+	if upload == "" {
+		u, err = fs.CreateUpload(id, api.NewUpload{Name: name, Size: size})
+	} else if u, err = fs.UploadState(upload); err == nil && u.Session != id {
+		err = files.ErrNoUpload
+	}
+	if err != nil {
+		return api.Upload{}, err
+	}
+	if u, err = fs.Put(u.ID, offset, bytes.NewReader(data), int64(len(data))); err != nil {
+		if upload == "" {
+			_ = fs.Cancel(u.ID)
+		}
+		return api.Upload{}, err
+	}
+	if sum == "" {
+		return u, nil
+	}
+	if u, err = fs.Complete(u.ID, sum); err == nil && u.File == nil {
+		err = fmt.Errorf("upload %s: no file", u.ID)
+	}
+	if err != nil {
+		_ = fs.Cancel(u.ID)
+		return api.Upload{}, err
+	}
+	return u, nil
 }
 
 var _ sessions.Sessions = localSessions{}

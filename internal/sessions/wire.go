@@ -107,6 +107,7 @@ const (
 	codeNoFile   = "no_file"
 	codeOutside  = "outside"
 	codeNotFile  = "not_file"
+	codeTooLarge = "too_large"
 	codeOther    = "error"
 )
 
@@ -121,6 +122,8 @@ func errOf(err error) *Err {
 		code = codeNoFile
 	case errors.Is(err, files.ErrNotFile):
 		code = codeNotFile
+	case errors.Is(err, files.ErrTooLarge):
+		code = codeTooLarge
 	case errors.Is(err, pathsafe.ErrDenied), errors.Is(err, pathsafe.ErrOutside):
 		code = codeOutside
 	case errors.Is(err, session.ErrNotLive), errors.Is(err, session.ErrElsewhere), errors.Is(err, session.ErrOtherComputer), errors.Is(err, session.ErrSubagent):
@@ -147,6 +150,8 @@ func (e *Err) err() error {
 		return fmt.Errorf("%w (%s)", pathsafe.ErrDenied, e.Text)
 	case codeNotFile:
 		return fmt.Errorf("%w (%s)", files.ErrNotFile, e.Text)
+	case codeTooLarge:
+		return fmt.Errorf("%w (%s)", files.ErrTooLarge, e.Text)
 	case codeNotLive:
 		return fmt.Errorf("%w (%s)", session.ErrNotLive, e.Text)
 	case codeTimeout:

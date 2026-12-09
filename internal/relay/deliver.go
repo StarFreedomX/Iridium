@@ -11,7 +11,6 @@ import (
 	"regexp"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/kumoSleeping/iridium/internal/agent"
 	"github.com/kumoSleeping/iridium/internal/api"
@@ -363,44 +362,41 @@ func (r *Relay) putFiles(ctx context.Context, to string, fs []api.FileRef, texts
 	}
 }
 
-// errFarTooLarge: a file past what one call carries (sessions.MaxFile).
-var errFarTooLarge = fmt.Errorf("larger than %d MB", sessions.MaxFile>>20)
-
-// putFar puts file p here, as name, into the uploads of session to where it runs: its path there.
+// putFar puts file p here, as name, into the uploads of session to where it runs, in pieces
+// (sessions.PutFile): its path there.
 func (r *Relay) putFar(ctx context.Context, to, name, p string) (string, error) {
-	st, err := os.Stat(p)
+	f, err := os.Open(p)
+	if err != nil {
+		return "", err
+	}
+	defer f.Close()
+	st, err := f.Stat()
 	if err != nil {
 		return "", err
 	}
 	if !st.Mode().IsRegular() {
 		return "", files.ErrNotFile
 	}
-	if st.Size() > sessions.MaxFile {
-		return "", errFarTooLarge
-	}
-	b, err := os.ReadFile(p)
+	// Its own time, past a call's: each piece's is its own (sessions' callTimeout).
+	ctx = context.WithoutCancel(ctx)
+	got, err := sessions.PutFile(ctx, r.ss, to, name, f, st.Size())
 	if err != nil {
 		return "", err
 	}
-	// Its own time: 32 MB over the link takes a while, past a call's.
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Minute)
-	defer cancel()
-	f, err := r.ss.Upload(ctx, to, name, b)
-	if err != nil {
-		return "", err
-	}
-	if f.Path == "" {
+	if got.Path == "" {
 		return "", errors.New("no path there")
 	}
-	return f.Path, nil
+	return got.Path, nil
 }
 
 // farWhy is why a file did not go to an agent another Iridium runs, as it is told: never an
 // error's words here, which may name the path here.
 func farWhy(err error) string {
 	switch {
-	case errors.Is(err, errFarTooLarge), errors.Is(err, files.ErrTooLarge):
-		return fmt.Sprintf("大于 %d MB", sessions.MaxFile>>20)
+	case errors.Is(err, sessions.ErrOlderTooLarge):
+		return fmt.Sprintf("大于 %d MB，本机 Iridium 版本过旧", sessions.MaxFile>>20)
+	case errors.Is(err, files.ErrTooLarge):
+		return "文件过大"
 	case errors.Is(err, sessions.ErrOlder):
 		return "本机 Iridium 版本过旧"
 	case errors.Is(err, sessions.ErrOffline):

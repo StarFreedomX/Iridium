@@ -457,6 +457,14 @@ func (r *Remote) Upload(ctx context.Context, id, name string, data []byte) (f ap
 	err = r.call(ctx, "Upload", []any{&f}, id, name, data)
 	return
 }
+func (r *Remote) FileRead(ctx context.Context, id, ref string, offset, length int64) (f api.FileRef, b []byte, err error) {
+	err = r.call(ctx, "FileRead", []any{&f, &b}, id, ref, offset, length)
+	return
+}
+func (r *Remote) UploadPart(ctx context.Context, id, upload, name string, size, offset int64, data []byte, sum string) (u api.Upload, err error) {
+	err = r.call(ctx, "UploadPart", []any{&u}, id, upload, name, size, offset, data, sum)
+	return
+}
 func (r *Remote) SendAs(ctx context.Context, id, want, text string, call session.Call, steer bool, images ...agent.Image) (input string, queued bool, err error) {
 	// The Iridium it runs at names this one itself (Peer.Ir).
 	call.Ir = ""

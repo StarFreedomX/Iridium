@@ -31,12 +31,21 @@ type Sessions interface {
 	RunsItself(id, text string) bool
 	SessionPresets(ctx context.Context, id string) (api.Presets, error)
 	// File is a file its record names (ref, as the page has it): what it is, and its bytes
-	// (at most MaxFile).
+	// (at most MaxFile). What an Iridium from before FileRead answers: ReadFile reads it.
 	File(ctx context.Context, id, ref string) (api.FileRef, []byte, error)
+	// FileRead is File in pieces: what the file is, and at most length bytes (MaxFolderRead) of
+	// it from offset, fewer at its end; a file of any size (ReadFile).
+	FileRead(ctx context.Context, id, ref string, offset, length int64) (api.FileRef, []byte, error)
 	// Upload puts a file, name and its bytes (at most MaxFile), into its uploads where it runs,
 	// as its page's upload does (files.Service.UploadDir): what it is there, its path there. A
-	// file of a channel's given to an agent another Iridium runs (docs/link.md "会话接口").
+	// file of a channel's given to an agent another Iridium runs (docs/link.md "会话接口"). What
+	// an Iridium from before UploadPart answers: PutFile puts one.
 	Upload(ctx context.Context, id, name string, data []byte) (api.FileRef, error)
+	// UploadPart is Upload in pieces, as the page's upload is (files.Service CreateUpload, Put,
+	// Complete): data (at most MaxFolderRead) at offset of a file named name of size bytes.
+	// upload "" begins one, its ID in what it gives; the last piece, given sum (its sha256, hex),
+	// ends it, what it is there in its File. As large as an upload there may be (PutFile).
+	UploadPart(ctx context.Context, id, upload, name string, size, offset int64, data []byte, sum string) (api.Upload, error)
 	// Quota is the account its agent runs under where it runs: its windows or balance as last
 	// read (refresh: read now first, at most 20 s); nil, none read.
 	Quota(ctx context.Context, id string, refresh bool) (*api.AgentQuota, error)
@@ -86,5 +95,6 @@ type UsageAsk struct {
 	By   string `json:"by,omitempty"`
 }
 
-// MaxFile is the most of a file File gives.
+// MaxFile is the most of a file File gives, or Upload takes: the file whole, in one call, as an
+// Iridium from before FileRead and UploadPart has them.
 const MaxFile = 32 << 20

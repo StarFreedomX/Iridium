@@ -49,6 +49,11 @@ func (f *fakeSessions) Upload(_ context.Context, id, name string, data []byte) (
 	return f.upload(id, name, data)
 }
 
+// UploadPart: as an Iridium from before it (sessions.PutFile puts the file whole by Upload).
+func (f *fakeSessions) UploadPart(context.Context, string, string, string, int64, int64, []byte, string) (api.Upload, error) {
+	return api.Upload{}, sessions.ErrOlder
+}
+
 func (f *fakeSessions) State(id string) (*api.SessionState, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()

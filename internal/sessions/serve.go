@@ -22,7 +22,7 @@ import (
 // folder, an approval asked: this Iridium's own people's alone (kumo, 2026-12-05).
 var PeerMay = map[string]bool{
 	"State": true, "End": true, "Where": true, "Messages": true, "Raw": true, "Full": true, "Image": true,
-	"InTurn": true, "AskKind": true, "IsCommand": true, "RunsItself": true, "SessionPresets": true, "File": true, "Upload": true, "Quota": true, "Usage": true,
+	"InTurn": true, "AskKind": true, "IsCommand": true, "RunsItself": true, "SessionPresets": true, "File": true, "FileRead": true, "Upload": true, "UploadPart": true, "Quota": true, "Usage": true,
 	"SendAs": true, "SendIfRunning": true, "EditQueued": true, "DeleteQueued": true, "Requeue": true,
 	"Continue": true, "Steer": true, "Interrupt": true, "Stop": true, "StopTask": true,
 	"Answer": true, "AnswerCard": true, "Press": true,

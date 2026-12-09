@@ -7,6 +7,7 @@ import (
 	"io"
 	"io/fs"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/kumoSleeping/iridium/internal/api"
@@ -173,30 +174,60 @@ func (n *node) Open(ctx context.Context, path string) (File, error) {
 	if st.Type != "file" || st.Size < 0 {
 		return nil, files.ErrNotFile
 	}
-	at := farReader{ctx: ctx, n: n, path: path}
-	return &farFile{SectionReader: io.NewSectionReader(at, 0, st.Size), info: remoteInfo{st.Name, st.Size, time.UnixMilli(st.Mtime)}}, nil
+	return &farFile{SectionReader: io.NewSectionReader(farReader(ctx, n, path), 0, st.Size), info: remoteInfo{st.Name, st.Size, time.UnixMilli(st.Mtime)}}, nil
 }
 
 // farReader reads a file there at any offset, in farPiece calls.
-type farReader struct {
-	ctx  context.Context
-	n    *node
-	path string
+func farReader(ctx context.Context, n *node, path string) *Pieced {
+	return NewPieced(func(offset, length int64) ([]byte, error) {
+		b, err := n.f.FolderRead(ctx, path, offset, length)
+		return b, farErr(err)
+	})
 }
 
-func (f farReader) ReadAt(dst []byte, offset int64) (int, error) {
+// Pieced reads a file another Iridium has at any offset, a call there each piece of FarPiece
+// (FolderRead, sessions.FileRead). The last piece is kept: reads one after another, each of a
+// little (a page's, 32 KB), ask for each piece once.
+type Pieced struct {
+	read func(offset, length int64) ([]byte, error)
+	mu   sync.Mutex
+	at   int64
+	last []byte
+	end  int64 // where the file ends, as a short piece said; -1 not known
+}
+
+// NewPieced is a Pieced of read: read(offset, length), at most length bytes from offset, fewer at
+// the file's end.
+func NewPieced(read func(offset, length int64) ([]byte, error)) *Pieced {
+	return &Pieced{read: read, end: -1}
+}
+
+// FarPiece is the most one piece of Pieced is (sessions.MaxFolderRead).
+const FarPiece = farPiece
+
+func (p *Pieced) ReadAt(dst []byte, offset int64) (int, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
 	total := 0
 	for total < len(dst) {
-		want := min(len(dst)-total, farPiece)
-		b, err := f.n.f.FolderRead(f.ctx, f.path, offset+int64(total), int64(want))
-		if err != nil {
-			return total, farErr(err)
-		}
-		n := copy(dst[total:total+want], b)
-		total += n
-		if n < want {
+		at := offset + int64(total)
+		if p.end >= 0 && at >= p.end {
 			return total, io.EOF
 		}
+		if at < p.at || at >= p.at+int64(len(p.last)) {
+			b, err := p.read(at, farPiece)
+			if err != nil {
+				return total, err
+			}
+			p.at, p.last = at, b
+			if len(b) < farPiece {
+				p.end = at + int64(len(b))
+			}
+			if len(b) == 0 {
+				return total, io.EOF
+			}
+		}
+		total += copy(dst[total:], p.last[at-p.at:])
 	}
 	return total, nil
 }
