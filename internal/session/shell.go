@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"path"
 	"path/filepath"
 	"regexp"
@@ -18,6 +19,7 @@ import (
 	"time"
 
 	"github.com/kumoSleeping/iridium/internal/api"
+	"github.com/kumoSleeping/iridium/internal/cmdline"
 	"github.com/kumoSleeping/iridium/internal/hold"
 	"github.com/kumoSleeping/iridium/internal/platform"
 	"github.com/kumoSleeping/iridium/internal/remote"
@@ -33,6 +35,9 @@ import (
 var (
 	ErrNoShell = errors.New("command lines do not run on that machine")
 	ErrNoRun   = errors.New("no such run")
+	// ErrNoPS: a PowerShell line asked of a Windows computer whose Iridium is from before ir ps
+	// (no wire.CapRunPS): it would run it by cmd.exe.
+	ErrNoPS = errors.New("its Iridium is older: no PowerShell lines")
 )
 
 // shellKeep: how long an ended run's output stays to be read.
@@ -127,7 +132,7 @@ func (m *Manager) Shell(ctx context.Context, id, line, cwd string) (api.ShellSta
 		}
 		return api.ShellStarted{Cwd: dir}, nil
 	}
-	return m.startShell(ctx, p.launcher, p.env, p.os, cwd, line)
+	return m.startShell(ctx, p.launcher, p.env, shellArgv(p.os, "", line, false), cwd)
 }
 
 // Run is a command line running, read to its end: what it writes as it writes it, then how it
@@ -140,9 +145,9 @@ type Run interface {
 
 var _ Run = (*remote.Run)(nil)
 
-// RunLine runs line at machine ("" this one), in cwd ("" its home), to be read to its end (ir sh
-// where no terminal opens).
-func (m *Manager) RunLine(ctx context.Context, machine, line, cwd string) (Run, error) {
+// RunLine runs line at machine ("" this one) by shell with (cmdline's: "" its own), in cwd (""
+// its home), to be read to its end (ir sh where no terminal opens; ir cmd, ir ps).
+func (m *Manager) RunLine(ctx context.Context, machine, with, line, cwd string) (Run, error) {
 	line = strings.TrimSpace(line)
 	if line == "" {
 		return nil, errors.New("no command")
@@ -151,16 +156,22 @@ func (m *Manager) RunLine(ctx context.Context, machine, line, cwd string) (Run, 
 	if err != nil {
 		return nil, err
 	}
+	if err := cmdline.Fits(p.os, with); err != nil {
+		return nil, err
+	}
+	if with == cmdline.PS && p.mc != nil && p.mc.Has(wire.CapRun) && !p.mc.Has(wire.CapRunPS) {
+		return nil, ErrNoPS
+	}
 	cwd = cmp.Or(cwd, p.home)
 	if p.mc != nil && p.mc.Has(wire.CapRun) {
-		r, err := p.mc.Run(ctx, line, cwd, nil)
+		r, err := p.mc.Run(ctx, with, line, cwd, nil)
 		if err != nil {
 			return nil, err
 		}
 		m.o.Logf("shell: running a command line at %s (%s)", machine, r.ID())
 		return r, nil
 	}
-	st, err := m.startShell(ctx, p.launcher, p.env, p.os, cwd, line)
+	st, err := m.startShell(ctx, p.launcher, p.env, shellArgv(p.os, with, line, p.mc == nil), cwd)
 	if err != nil {
 		return nil, err
 	}
@@ -214,8 +225,8 @@ func (r *heldRun) Next(ctx context.Context) (remote.RunEvent, error) {
 
 func (r *heldRun) Stop(ctx context.Context) error { return r.m.ShellStop(ctx, r.id) }
 
-// startShell starts line in cwd with launcher: a holder of its own.
-func (m *Manager) startShell(ctx context.Context, launcher platform.Launcher, env []string, osName, cwd, line string) (api.ShellStarted, error) {
+// startShell starts argv in cwd with launcher: a holder of its own.
+func (m *Manager) startShell(ctx context.Context, launcher platform.Launcher, env []string, argv []string, cwd string) (api.ShellStarted, error) {
 	m.sweepShells()
 	b := make([]byte, 6)
 	_, _ = rand.Read(b)
@@ -225,7 +236,7 @@ func (m *Manager) startShell(ctx context.Context, launcher platform.Launcher, en
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return api.ShellStarted{}, err
 	}
-	spec := hold.Spec{Argv: shellArgv(osName, line), Env: env, Cwd: cwd, StopGraceMS: 2000}
+	spec := hold.Spec{Argv: argv, Env: env, Cwd: cwd, StopGraceMS: 2000}
 	if err := hold.Prepare(dir, spec); err != nil {
 		return api.ShellStarted{}, err
 	}
@@ -271,11 +282,18 @@ func (p shellPlace) isDir(ctx context.Context, dir string) error {
 	return nil
 }
 
-// shellArgv: a POSIX shell with its stderr in its stdout, or cmd.exe on Windows (whose stderr
-// comes at the end, with the exit).
-func shellArgv(osName, line string) []string {
+// shellArgv: a POSIX shell with its stderr in its stdout, or on Windows cmd.exe or PowerShell as
+// with says (cmdline's; whose stderr comes at the end, with the exit). here: it runs on this
+// computer, where pwsh is looked for on the PATH; elsewhere Windows PowerShell, which every
+// Windows has. Which shell fits the system is the caller's to see (terms/run): sh on Windows is
+// cmd.exe here, as it was, for the session's $.
+func shellArgv(osName, with, line string, here bool) []string {
 	if osName == "windows" {
-		return []string{"cmd.exe", "/d", "/s", "/c", line}
+		ps := "powershell.exe"
+		if with == cmdline.PS && here {
+			ps = cmdline.PowerShell(func(name string) string { p, _ := exec.LookPath(name); return p })
+		}
+		return cmdline.Windows(with, line, ps)
 	}
 	return []string{"/bin/sh", "-c", "exec 2>&1\n" + line}
 }

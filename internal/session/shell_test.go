@@ -7,11 +7,13 @@ import (
 	"net/http/httptest"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/kumoSleeping/iridium/internal/api"
+	"github.com/kumoSleeping/iridium/internal/cmdline"
 	"github.com/kumoSleeping/iridium/internal/config"
 	"github.com/kumoSleeping/iridium/internal/remote"
 	"github.com/kumoSleeping/iridium/internal/remote/executor"
@@ -101,7 +103,7 @@ func TestShell(t *testing.T) {
 	}
 	r.waitState(id, "started", func(s *api.SessionState) bool { return s.Live })
 	testShell(t, r.m, id, r.cwd)
-	if _, err := r.m.RunLine(bg, "nowhere", "true", ""); !errors.Is(err, ErrOffline) {
+	if _, err := r.m.RunLine(bg, "nowhere", "", "true", ""); !errors.Is(err, ErrOffline) {
 		t.Errorf("ir sh at no computer: %v", err)
 	}
 }
@@ -183,7 +185,7 @@ func TestShellAtAComputer(t *testing.T) {
 	}
 
 	for _, at := range []string{"", "m", "old"} {
-		run, err := r.m.RunLine(bg, at, "echo plain; exit 4", far)
+		run, err := r.m.RunLine(bg, at, "", "echo plain; exit 4", far)
 		if err != nil {
 			t.Fatalf("at %q: %v", at, err)
 		}
@@ -193,5 +195,26 @@ func TestShellAtAComputer(t *testing.T) {
 		if out, end := runAll(t, run); out != "plain\n" || end.Code == nil || *end.Code != 4 {
 			t.Errorf("at %q: %q %+v", at, out, end)
 		}
+	}
+}
+
+// The argv of a command line run as a holder: sh with its stderr in its stdout; on Windows
+// cmd.exe, or PowerShell for ir ps (Windows PowerShell at another computer, where no PATH is
+// looked at from here).
+func TestShellArgv(t *testing.T) {
+	if got := shellArgv("linux", "", "echo hi", false); !slices.Equal(got, []string{"/bin/sh", "-c", "exec 2>&1\necho hi"}) {
+		t.Errorf("linux: %q", got)
+	}
+	for _, with := range []string{"", cmdline.Cmd} {
+		if got := shellArgv("windows", with, "dir", false); !slices.Equal(got, []string{"cmd.exe", "/d", "/s", "/c", "dir"}) {
+			t.Errorf("windows %q: %q", with, got)
+		}
+	}
+	got := shellArgv("windows", cmdline.PS, "Get-Date", false)
+	if got[0] != "powershell.exe" || got[len(got)-2] != "-Command" {
+		t.Fatalf("windows ps: %q", got)
+	}
+	if script, err := cmdline.Unwrap(got[len(got)-1]); err != nil || !strings.Contains(script, "\nGet-Date\n") {
+		t.Errorf("windows ps runs %q %v", script, err)
 	}
 }

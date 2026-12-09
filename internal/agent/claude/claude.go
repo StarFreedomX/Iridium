@@ -527,6 +527,7 @@ func (d *Driver) feed(line []byte, replay bool) []byte {
 			Delta struct {
 				Type        string `json:"type"`
 				Text        string `json:"text"`
+				Thinking    string `json:"thinking"`
 				PartialJSON string `json:"partial_json"`
 			} `json:"delta"`
 			Block struct {
@@ -555,6 +556,10 @@ func (d *Driver) feed(line []byte, replay bool) []byte {
 		switch {
 		case main && ev.Delta.Type == "text_delta":
 			d.EmitLocked(agent.TextDelta{Text: ev.Delta.Text})
+		case main && ev.Delta.Type == "thinking_delta":
+			// Claude Code tells no words of it now ("thinking_display":"updates": an empty piece,
+			// its estimated tokens): that it thinks, still.
+			d.EmitLocked(agent.ThinkingDelta{Text: ev.Delta.Thinking})
 		case main && ev.Delta.Type == "input_json_delta" && ev.Delta.PartialJSON != "":
 			d.EmitLocked(agent.ToolDraftDelta{JSON: ev.Delta.PartialJSON})
 		}

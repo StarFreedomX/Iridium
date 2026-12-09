@@ -109,7 +109,7 @@ agent 的 `ir sh`：每条命令一个新进程，不经托管进程，不写文
 
 | 请求 | 参数 → 回答 |
 |---|---|
-| `run` | `{run, line, cwd?, env?}` → `{}`：`run` 是这边定的 ID；`line` 交给那边的 shell（`/bin/sh -c`，Windows `cmd.exe /d /s /c`）；`cwd` 不给是家目录；`env` 同 `hold.start`（占位的密钥换回本机的值），不给用执行端自己的环境（去掉 `IRIDIUM_*`）。`shell` 关着报 `denied`，ID 重了报 `exists` |
+| `run` | `{run, line, cwd?, env?, shell?}` → `{}`：`run` 是这边定的 ID；`line` 交给那边的 shell（`/bin/sh -c`，Windows `cmd.exe /d /s /c`；Windows 上 `shell` 为 `ps` 时交给 PowerShell，见 `docs/term.md`，执行端在 `caps` 里报 `run.ps` 才认，2026-12-08）；`cwd` 不给是家目录；`env` 同 `hold.start`（占位的密钥换回本机的值），不给用执行端自己的环境（去掉 `IRIDIUM_*`）。`shell` 关着报 `denied`，ID 重了报 `exists` |
 | `run.stop` | `{run}` → `{}`：TERM 整棵进程树，2 秒后还在就 KILL；已结束的不报错 |
 
 | 事件 | 参数 |
@@ -119,7 +119,7 @@ agent 的 `ir sh`：每条命令一个新进程，不经托管进程，不写文
 
 - 连接断了，执行端结束这条连接要的全部命令；这边告诉 `ir sh` 连接断了、命令已停。
 - 进程退出后它留在后台、还占着输出的（`x &`），2 秒后一起结束。
-- 这边：开不了终端的电脑（Windows、没有 `term` 的旧执行端），`POST /v1/internal/terms/run` 经 `run` 跑到结束再回（`runPlain`）；调用者断开就 `run.stop`。`POST /v1/internal/computers/{id}/shell` 2026-12-07 起回 410 `gone`。
+- 这边：开不了终端的电脑（Windows 上的 `ir cmd`、`ir ps`，没有 `term` 的旧执行端），`POST /v1/internal/terms/run` 经 `run` 跑到结束再回（`runPlain`）；调用者断开就 `run.stop`。`POST /v1/internal/computers/{id}/shell` 2026-12-07 起回 410 `gone`。
 
 ## 终端（可选，`term`，2026-12-04）
 
@@ -269,6 +269,7 @@ agent 的 `ir sh`：每条命令一个新进程，不经托管进程，不写文
 - **本机直连与离线兜底**：本机 Iridium 启动时在状态目录写 `local-exec.json`（Unix `0600`、Windows 单用户受保护 DACL，含 loopback WS 地址与随机 `irl_` token，退出清理；仅本机直连 loopback `GET /v1/internal/exec` 认它，拒带 `CF-Connecting-IP`/`X-Forwarded-For`）。插件的 `local.js` 自动发现并免配对连上本机 Iridium。本机 Desktop 未打开且其 `profiles/desktop` 装了本插件时，`internal/harness/dsh/headless.go` 按「hello 持久化 > 运行进程 > 系统应用索引（Windows Uninstall 注册表 / macOS mdfind / Linux `.desktop`）> 默认路径」找到 Desktop，以 `ELECTRON_RUN_AS_NODE=1` + `IRIDIUM_DESKTOP_HEADLESS=1` 无窗口拉起 `dsh-desktop-host`；真 Desktop 上线后发 `desktop.freeze` 冻结其 `storage.backend.json` 写盘、等在途回合结束平滑退出。未装插件或 Desktop 运行未连上时退回 `dsh --profile sdk`。
 - **本机直连恢复**：执行器报了 PID 且系统能确认进程时，以 PID 和进程启动时间识别。连接断开期间会话离线，确认进程退出才结束。同一执行器重连后，按 `hello.holds` 恢复输出与排队输入，结束已丢失的托管会话。没有可识别进程的旧执行器保留托管会话 45 秒，以原托管 ID 恢复。Desktop 可以和仍在收尾的无窗口进程同时连接。
 - **会话隔离**：系统提示按会话挂到 `systemPrompt.section`；`ir` 身份经 `ctx.shellEnv` 按会话注入 `DSH_IRIDIUM_URL` / `DSH_IRIDIUM_TOKEN` / `DSH_IRIDIUM_SESSION`（不碰全局 `process.env`，`ir` 本体与 `ir.js` 均识别）；Iridium 侧设定人格时 `argv` 传 `--persona own`，`persona.js` 仅对该会话屏蔽 DSH / OMD 自带人格。
+- **实时的字**（otae-c，2026-12-07）：dsh 的 SDK 只推落盘的事件，一步的思考和话要等这一步完了才整条来（`assistant/message`）。进程内的会话由插件从 dsh 的 `agent/assistant-stream` 取 `reasoning-delta`、`text-delta`，经同一条连接发通知 `session.stream {sessionId, kind: "reasoning"|"text", text}`；驱动当作思考和草稿，这一步的 `assistant/message` 照旧封口。旧插件不发，就只有每步整条。`dsh --profile sdk` 子进程（没装插件）不做。
 - **事件驱动（零业务轮询）**：模型目录由 `desktop.models` 与 `desktop.models.changed` 维护（不再每 3 分钟起探测子进程）；预设由 `agent.presets` 与 `desktop.presets.changed` 维护；开关由 `desktop.config` 推送（只由 dsh 通道一处接收，开关交给发现；`desktop.workspaces.changed`、`desktop.sessions.changed` 不收，本机会话读磁盘）；未同步会话经 `desktop.sessions` 按需搜索并 `Adopt`。`omd.js` 改为事件去抖，去掉 5 秒定时器。
 
 插件从这个仓库独立出去（otae，2026-11-22 定，2026-11-27 拆出，历史一并带走）：这边只认协议，按握手的 `caps` 用，不比版本号；认识 OMD 和别的第三方包的代码只在插件里（`omd.js`）。2026-11-23（kumo）：release.yml 发 npm 的那一步和 `plugins/plugins_test.go` 已从这里删掉；插件在它的仓库按标签发 npm。这边几个测试把插件当执行端跑（`internal/testagent` 的 `DSHPlugin`）：环境变量 `IRIDIUM_DSH_PLUGIN` 指插件的检出目录，没设就跳过；CI 另检出插件仓库并设上。

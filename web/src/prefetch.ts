@@ -10,6 +10,7 @@ let idle: Promise<void> | undefined;
 export const settled = () =>
   (idle ??= new Promise<void>((resolve) => {
     const look = () => {
+      if (typeof document === "undefined") return; // a test's page gone
       if (document.readyState !== "complete" || queryClient.isFetching()) return void setTimeout(look, 200);
       if (typeof requestIdleCallback === "function") requestIdleCallback(() => resolve(), { timeout: 2_000 });
       else setTimeout(resolve, 200);

@@ -785,6 +785,13 @@ export interface DraftEvent {
    * stream opened mid-call knows it; sealed as the call is whole, the transcript then has it by its ID.
    */
   tool?: DraftTool;
+  /**
+   * Thinking: what the agent is thinking, not words: N counts its stretches of thought apart
+   * from the drafts of words (a new N, a new stretch), At is when this one began (ms). It ends
+   * as the agent writes, calls a tool or its turn ends; nothing seals it, the record has it.
+   */
+  thinking?: boolean;
+  at?: number /* int64 */;
 }
 /**
  * DraftTool is the call a tool draft is: its ID, as the transcript's tool block has it, and the
@@ -1983,12 +1990,14 @@ export type ChannelAts = { [key: string]: ChannelAt};
  * ChannelUnread is how much of a channel the caller has not read (the carried state "unread", GET
  * /v1/internal/unread; the same on each of its devices): Read, how far it has; End, the
  * channel's last message; N, how many words after Read are not its own (a person's or an
- * agent's).
+ * agent's); Mine, the last a person said in it is the caller's own: what came since answers it
+ * (the 收件箱's 已完成).
  */
 export interface ChannelUnread {
   read: number /* int64 */;
   end: number /* int64 */;
   n: number /* int64 */;
+  mine?: boolean;
 }
 /**
  * ChannelUnreads are the caller's, by channel: those it has read part of (a channel it never
@@ -3231,6 +3240,71 @@ export interface ShellOutput {
 }
 
 //////////
+// source: side.go
+
+/**
+ * Side is the carried state "side" and GET /v1/internal/side: the caller's 收件箱 and 收藏 as rows
+ * (docs/workspaces.md "底部"), worked out here so that the desktop app shows another Iridium's
+ * beside this one's without that Iridium's page (docs/app.md "跨服"). The page draws this
+ * Iridium's own from it too: one way of telling them.
+ */
+export interface Side {
+  /**
+   * Needs: the rows waiting on the caller (an ask of its agent, or of one at work for it), and
+   * Asks: the asks of no row (an app pairing, a secret), counted.
+   */
+  needs: SideRow[];
+  asks?: number /* int */;
+  /**
+   * Done: the rows whose unread answers the caller (the last a person said there is its own),
+   * at rest; Running: those at work. Newest first, each.
+   */
+  done: SideRow[];
+  running: SideRow[];
+  /**
+   * Favs: the caller's favorites, in its order.
+   */
+  favs: SideRow[];
+}
+/**
+ * SideRow is a row of Side as a sidebar draws it.
+ */
+export interface SideRow {
+  id: string;
+  title: string;
+  untitled?: boolean;
+  agent: Agent;
+  /**
+   * Lamp: the row's lamp (its agents' at work for it, and those it started).
+   */
+  lamp: Status;
+  /**
+   * Unread: the words since the caller's place not its own; Quiet: 免打扰 as a page takes it
+   * by default (opened by another app or login); At: a message unread names the caller ("me")
+   * or everyone ("all").
+   */
+  unread?: number /* int64 */;
+  quiet?: boolean;
+  at?: string;
+  /**
+   * Last: the last thing said, as the list has it.
+   */
+  last?: LastSaid;
+  updatedAt: number /* int64 */;
+  color?: Color;
+  /**
+   * Face: where its face is had, its version in it ("" none: its agent's mark); Faces: with
+   * none, its first two agents' (a channel of several).
+   */
+  face?: string;
+  faces?: string[];
+  /**
+   * Where: the workspace it is listed in, and its group: "ir", "BenchMark/Ds_1017"; "" none.
+   */
+  where?: string;
+}
+
+//////////
 // source: term.go
 
 /**
@@ -3274,12 +3348,16 @@ export interface NewTerm {
  * written: 30 s), or after Wait seconds (0: 100): it runs on then, read and typed to by its ID.
  * Shell, with no Line: a shell there (ir sh <computer>), left running as it waits to be typed to.
  * Pin: shown to people (Term.Pinned; ir sh --pin).
+ * With, what runs Line (cmdline's names): "" or "sh" a POSIX shell, in a terminal; at a Windows
+ * computer "cmd" cmd.exe (ir cmd) or "ps" PowerShell (ir ps), to its end, no terminal. One that
+ * does not fit the computer's system is refused (422 use_cmd_or_ps, use_sh).
  */
 export interface TermRun {
   computer: string;
   line?: string;
   shell?: boolean;
   pin?: boolean;
+  with?: string;
   cwd?: string;
   wait?: number /* int */;
 }

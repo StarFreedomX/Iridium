@@ -14,6 +14,7 @@ import (
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/channel"
 	"github.com/kumoSleeping/iridium/internal/ctx/assemble"
+	"github.com/kumoSleeping/iridium/internal/gate"
 	"github.com/kumoSleeping/iridium/internal/route"
 	"github.com/kumoSleeping/iridium/internal/satori"
 	"github.com/kumoSleeping/iridium/internal/session"
@@ -26,12 +27,23 @@ import (
 // facts are a rig's Facts with sessions' own: each session in self knows itself.
 type facts struct {
 	logFacts
-	self map[string]SessionFacts
+	self  map[string]SessionFacts
+	comps map[string][]assemble.Computer
 }
 
 func (f facts) Session(id string) (SessionFacts, bool) {
 	s, ok := f.self[id]
 	return s, ok
+}
+
+// Computers: each login of ir_web in comps its computers there, by its login as its name; one
+// not there none to tell.
+func (f facts) Computers(_ string, o gate.Identity) (string, []assemble.Computer, bool) {
+	cs, ok := f.comps[o.Login]
+	if !o.Web() || !ok {
+		return "", nil, false
+	}
+	return o.Login, cs, true
 }
 
 // AgentColors are the colours of ch's agents in self.
@@ -49,7 +61,7 @@ func (f facts) AgentColors(ch string) (map[string]string, bool) {
 // withFacts gives the rig's relay facts of sessions ids, each by its id as its name, blue, its
 // process running (one that is not starts with its system prompt as it is now: nothing to tell).
 func (g *rig) withFacts(ids ...string) facts {
-	f := facts{logFacts: logFacts{g.r}, self: map[string]SessionFacts{}}
+	f := facts{logFacts: logFacts{g.r}, self: map[string]SessionFacts{}, comps: map[string][]assemble.Computer{}}
 	g.ss.mu.Lock()
 	defer g.ss.mu.Unlock()
 	for _, id := range ids {
@@ -654,5 +666,78 @@ func TestPromptChanged(t *testing.T) {
 	g.notice("a", "", session.Notice{Kind: session.NoticeStarted, Kept: true})
 	if got := g.call("c1", "a", "five"); !told(got) {
 		t.Errorf("kept:\n%s", got)
+	}
+}
+
+// The computers of the person a turn is for (kumo, 2026-12-08): told at that person's first input,
+// not again while they are as told; again after a compaction and where they changed; each person
+// their own, kept apart; none for an input of no one's.
+func TestComputersTold(t *testing.T) {
+	g := newRig(t)
+	g.channel("c1", 0, "a")
+	f := g.withFacts("a")
+	f.comps["u1"], f.comps["u2"] = []assemble.Computer{{Name: "mac", OS: "darwin"}}, nil
+	const mine = "u1's computers: mac (macOS)"
+	if got := g.call("c1", "a", "one"); !strings.HasPrefix(got, "<iridium>\n"+mine+"\n</iridium>") {
+		t.Fatalf("first:\n%s", got)
+	}
+	if got := g.call("c1", "a", "two"); strings.Contains(got, "computers") {
+		t.Errorf("told twice:\n%s", got)
+	}
+	// Another person's call: theirs (none); the first one's not again after it.
+	by := func(login, words string) string {
+		t.Helper()
+		n := len(g.ss.given("a"))
+		p := person("c1", "@a "+words)
+		p.Member, p.By, p.Origin = "ir_web/"+login, "ir_web/"+login, gate.Identity{App: gate.WebApp, Login: login}
+		if _, err := g.r.Post(context.Background(), p); err != nil {
+			t.Fatal(err)
+		}
+		g.wait("given", func() bool { return len(g.ss.given("a")) > n })
+		return g.last("a")
+	}
+	if got := by("u2", "three"); !strings.Contains(got, "u2 has no computer joined here.") || strings.Contains(got, mine) {
+		t.Errorf("another person:\n%s", got)
+	}
+	if got := g.call("c1", "a", "four"); strings.Contains(got, "computers") {
+		t.Errorf("the first person again:\n%s", got)
+	}
+	// Changed (one joined, one went offline): told again, as they are.
+	f.comps["u1"] = []assemble.Computer{{Name: "mac", OS: "darwin", Offline: true}, {Name: "win", OS: "windows"}}
+	if got := g.call("c1", "a", "five"); !strings.Contains(got, "u1's computers: mac (macOS, not connected), win (Windows)") {
+		t.Errorf("changed:\n%s", got)
+	}
+	// Compacted: told again at the next input of each person's.
+	g.notice("a", "", session.Notice{Kind: session.NoticeCompacted})
+	if got := g.call("c1", "a", "six"); !strings.Contains(got, "u1's computers: mac") {
+		t.Errorf("after compaction:\n%s", got)
+	}
+	if got := by("u2", "seven"); !strings.Contains(got, "u2 has no computer") {
+		t.Errorf("after compaction, another person:\n%s", got)
+	}
+	if got := g.call("c1", "a", "eight"); strings.Contains(got, "computers") {
+		t.Errorf("told twice after compaction:\n%s", got)
+	}
+	// No one's (a subscription's, a script's words): none.
+	n := len(g.ss.given("a"))
+	if _, err := g.r.Deliver(context.Background(), Delivery{Channel: "c1", To: "a", Seq: 1, Said: "tick", Own: true, From: FromIridium}); err != nil {
+		t.Fatal(err)
+	}
+	g.wait("given", func() bool { return len(g.ss.given("a")) > n })
+	if got := g.last("a"); strings.Contains(got, "computer") {
+		t.Errorf("no one's:\n%s", got)
+	}
+	// Joining a turn going on that stays u1's (as ir sh acts in it): u1's computers, as told
+	// already; not u2's, which the turn cannot use.
+	g.h.mu.Lock()
+	g.h.turns = map[string]gate.Identity{"a": {App: gate.WebApp, Login: "u1"}}
+	g.h.mu.Unlock()
+	f.comps["u2"] = []assemble.Computer{{Name: "pc", OS: "linux"}}
+	if got := by("u2", "nine"); strings.Contains(got, "computer") {
+		t.Errorf("joining u1's turn:\n%s", got)
+	}
+	f.comps["u1"] = []assemble.Computer{{Name: "mac", OS: "darwin"}}
+	if got := by("u2", "ten"); !strings.Contains(got, "u1's computers: mac (macOS)") || strings.Contains(got, "pc") {
+		t.Errorf("joining u1's turn, u1's changed:\n%s", got)
 	}
 }

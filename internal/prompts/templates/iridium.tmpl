@@ -29,6 +29,11 @@ here, marked as reference (kumo, 2026-12-09: Codex said the routes back in the c
 {{- if .Color}}one of {{if .Free}}{{join .Free ", "}}{{else}}red, orange, yellow, green, blue, purple{{end}}{{end}})</todo>
 {{- end}}
 
+{{- /* The computers the person a turn is for may use (assemble.ComputersLine). */ -}}
+{{define "computers" -}}
+{{if .List}}{{body .Person}}'s computers: {{body (join .List ", ")}}{{else}}{{body .Person}} has no computer joined here.{{end}}
+{{- end}}
+
 {{- /* Events: one line each. */ -}}
 {{define "event-greet" -}}
 {{if .By}}{{.By}} invited you to this channel{{else}}You were added to this channel{{end}}: greet everyone in a sentence or two, saying who you are.

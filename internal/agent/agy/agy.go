@@ -1355,9 +1355,12 @@ func (d *Driver) update(raw json.RawMessage, replay bool) {
 		}
 		var c piece
 		_ = json.Unmarshal(u.Content, &c)
-		if c.Type == "text" {
+		if c.Type == "text" && c.Text != "" {
 			d.started()
 			d.thought.WriteString(c.Text)
+			if live {
+				d.EmitLocked(agent.ThinkingDelta{Text: c.Text})
+			}
 		}
 	case "tool_call":
 		d.sealLocked()

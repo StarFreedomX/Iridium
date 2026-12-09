@@ -71,6 +71,7 @@ Iridium 自己的接口都在 `/v1/internal/` 下：Satori 规范的 internal �
 
 - `state`：`{key, value}`，一样东西的整份。不存在时 `value` 是 `null`。
 - `draft`：`{session, proc, n, text, done?}`，agent 正在打的字，接在第 `n` 段草稿后面。`done: true`：这段写完了，不会再有字（开始调工具、写下一段），页面去掉光标；它的话随后在记录里来。
+- 思考（otae-c，2026-12-07）：同一个事件带 `thinking: true` 和 `at`（这段思考开始的毫秒）。`n` 是思考自己的段号，和字的草稿分开数；它开始写字、调工具、回合结束就算想完，不另发 `done`。Claude Code 现在不给思考的字，只有空的 `text`：只说它在想。只发给看得到这个会话本身的连接（访客只经频道看到它的话时不发）。
 
 规则：
 
@@ -212,7 +213,7 @@ Iridium 自己的接口都在 `/v1/internal/` 下：Satori 规范的 internal �
 - 进程照托管 agent 的方式起（本机的 `platform.Launcher`，别的机器经执行端），目录是托管目录下的 `sh-<id>`；结束 10 分钟后删。
 - 机器刚断开：等它连回来，至多 10 秒（`ir sh`、开终端同一处等）；仍不在线：409；机器的主人关着命令行（`Machine.shell` 为假）：403 `no_shell`；目录不存在：422 `no_such_path`。
 
-agent 用 `ir sh <电脑>[:目录] -- 命令`：2026-12-04 起在终端里跑（`docs/term.md`）。只在主人开了 `shell` 的电脑上能用（默认关；否则 403 `no_shell`）。旧的 `POST /v1/internal/computers/{id}/shell` 2026-12-07 起回 410 `gone`。
+agent 用 `ir sh <电脑>[:目录] -- 命令`：2026-12-04 起在终端里跑（`docs/term.md`）；Windows 的电脑用 `ir cmd`、`ir ps`（2026-12-08）。只在主人开了 `shell` 的电脑上能用（默认关；否则 403 `no_shell`）。旧的 `POST /v1/internal/computers/{id}/shell` 2026-12-07 起回 410 `gone`。
 
 终端的路由（应用和它的登录一概 403；别人电脑的终端按编号问是 422 `no_such_terminal`）：
 
@@ -312,6 +313,7 @@ agent 在频道里（`docs/channels.md`）。`{id}` 是频道的 ID；给会话�
 | `GET /v1/internal/channels/{id}/reads` | `ChannelReads {channel, end, readers[]}`：每个成员读到第几条（`docs/channels.md`“已读”） |
 | `POST /v1/internal/channels/{id}/read` | `Read {seq}`：我读到这条了；只给人。读到的位置之前点到我的标记一并清掉 |
 | `GET /v1/internal/ats` | `ChannelAts`：`{频道ID: ChannelAt {seq, everyone}}`，各频道里第一条点到我、我还没读的消息（`docs/channels.md`“有人 @ 我”）；`everyone`：只是 `@全体成员`。agent 的 `ir` 得到空的 |
+| `GET /v1/internal/side` | `Side`：我的收件箱（`needs` 需要你、`done` 已完成、`running` 运行中，各自新的在上；`asks` 不在任何一行上的待确认数）和收藏（`favs`，我的顺序），每行是侧栏画它要的：标题、状态灯、未读、@我、最后一句、颜色、头像地址（带版本）、所在工作区。桌面应用拿它显示别台的（`docs/app.md`“跨服”）；agent 的 `ir` 得到空的 |
 | `PUT /v1/internal/channels/{id}/people` | `People {people}`：谁能在频道里说话，`["*"]` 或不给是所有人；只给人，要在群里 |
 | `PATCH /v1/internal/channels/{id}/members/{member}` | `MemberPatch {nick?, on?}`；`nick` 是 agent 在这个频道里的名字（`{member}` 写 `self` 是调用的 agent 自己），人要用得了那个会话；这个频道里别的成员或人、应用的名字 409 `nick_taken`，`""` 回到它自己的名字；`on` 是唤醒（整份替换，`docs/channels.md`“唤醒”），频道里任何成员都能改任何 agent 的；回答的 `warn` 是订阅连成的圈 |
 | `DELETE /v1/internal/channels/{id}/members/{member}` | 移出（退订）一个 agent（`agent:<会话>`，别的 400），它的会话照旧；频道自己的 agent 移不出（422 `no_such_member`）；只给人 |
@@ -319,7 +321,8 @@ agent 在频道里（`docs/channels.md`）。`{id}` 是频道的 ID；给会话�
 
 - 携带状态 `channels`：一个只增的数，任何频道的成员变了就加一；页面据此重读成员。
 - 携带状态 `ats`：同 `GET /v1/internal/ats`，每条连接只带自己的那份；标记出现、读掉都整份重发。
-- `GET /v1/internal/unread` → `ChannelUnreads`：`{频道ID: {read, end, n}}`，我读过一部分的频道（`channel_reads` 有我的位置）：读到哪、最后一条、之后不是我说的话（人或 agent 的，撤回的、说在别处的不算：`satori.md`）有几条；从没读过的不在里面，网页自己数。携带状态 `unread` 同它，每条连接只带自己的那份；读了（`…/read`、`/reads`）和频道有新话时（攒 300ms）整份重发（otae，2026-11-30）。
+- 携带状态 `side`：同 `GET /v1/internal/side`，每条连接只带自己的那份；列表、未读、@、待确认、收藏、头像有变，合并 0.3 秒后整份重发。预先给每个登录的人和本机（窗口没登录时以本机身份）各算一份，谁的变了就重发谁的；一个人经本机登录时带着本机的权限，看得到的比他自己多（访客），这时另算一份给他本机的连接；不在其中的来访者，它那份在发出时当场算。
+- `GET /v1/internal/unread` → `ChannelUnreads`：`{频道ID: {read, end, n, mine?}}`，我读过一部分的频道（`channel_reads` 有我的位置）：读到哪、最后一条、之后不是我说的话（人或 agent 的，撤回的、说在别处的不算：`satori.md`）有几条；`mine`：频道里最后一句人话（`user`）是我说的（收件箱的“已完成”）；从没读过的不在里面，网页自己数。携带状态 `unread` 同它，每条连接只带自己的那份；读了（`…/read`、`/reads`）和频道有新话时（攒 300ms）整份重发（otae，2026-11-30）。
 - `POST /v1/internal/reads` → `ReadsDone {channels}`（全部已读）：我看得到的每个频道读到最后一条（一个事务），点到我的标记一起清掉，`reads:<频道>`、`ats`、`unread` 各推一次；回挪动了的频道。agent 的 `ir` 403。
 - 会话列表里：几个 agent 的频道带 `agents`；订阅了别的频道的会话带 `in`；为频道新开的会话带 `spawned {by, channel}`；频道带 `channel: true`（2026-12-06 前是 `bare`）。
 - 发消息的回答多一个 `seq`：这条消息在频道里的编号。几个 agent 的频道里还有 `said: true`（没有可等的输入）；agent 用 `ir` 发的带 `unseen`（它没读过的消息，文字）。落后太多回 409 `behind`。

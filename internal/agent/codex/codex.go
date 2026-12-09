@@ -50,12 +50,11 @@ func modeOf(mode string) string {
 	return mode
 }
 
-// optOut are deltas Iridium has no use for, left out of out.log; the reply's text stays.
+// optOut are deltas Iridium has no use for, left out of out.log; the reply's text stays, and the
+// reasoning's summary (shown while it thinks).
 var optOut = []string{
 	"item/commandExecution/outputDelta",
 	"item/fileChange/outputDelta",
-	"item/reasoning/summaryTextDelta",
-	"item/reasoning/summaryPartAdded",
 	"item/reasoning/textDelta",
 	"item/plan/delta",
 	"turn/diff/updated",
@@ -1131,6 +1130,12 @@ func (d *Driver) feed(line []byte, replay bool) []byte {
 		}
 	case "item/agentMessage/delta":
 		d.EmitLocked(agent.TextDelta{Text: p.Delta})
+	case "item/reasoning/summaryTextDelta":
+		if p.Delta != "" {
+			d.EmitLocked(agent.ThinkingDelta{Text: p.Delta})
+		}
+	case "item/reasoning/summaryPartAdded":
+		d.EmitLocked(agent.ThinkingDelta{Text: "\n\n"}) // a new part of the summary: a paragraph of its own
 	case "thread/tokenUsage/updated":
 		if p.TokenUsage == nil {
 			return nil
@@ -1157,7 +1162,7 @@ func (d *Driver) feed(line []byte, replay bool) []byte {
 	case "thread/status/changed", "thread/started", "configWarning", "remoteControl/status/changed", "account/updated",
 		"mcpServer/startupStatus/updated", "deprecationNotice", "turn/moderationMetadata", "thread/goal/cleared",
 		"hook/started", "hook/completed", "thread/settings/updated", "turn/diff/updated", "thread/queue/changed",
-		"thread/name/updated", "skills/changed", "turn/plan/updated", "thread/compacted", "item/reasoning/summaryTextDelta":
+		"thread/name/updated", "skills/changed", "turn/plan/updated", "thread/compacted":
 	default:
 		d.Note(m.Method)
 	}
