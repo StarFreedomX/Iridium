@@ -97,7 +97,7 @@ export function GroupCard({ g, made, link, done }: { g: CardGroup; made: ReturnT
     return m && worksFor(m, s.id) ? [lampOf(m)] : [];
   })))).length;
   const at = g.m ?? g.host;
-  // The path as a place is written (places.ts formatPlace): "<computer>:<path>", "host:<path>" here.
+  // The path as a place is written (places.ts formatPlace): "<computer>:<path>", "@:<path>" this node's host.
   const sp = shownPath(g.root, g.m ? [g.m] : []);
   const path = formatPlace({ machine: g.m?.id, path: sp.real }, () => g.m?.name);
   const copy = () => void navigator.clipboard.writeText(path).then(() => toast(t("toast.copied")), (e: unknown) => toast(t("err.action"), { error: true, description: errText(e) }));

@@ -3,7 +3,6 @@ package server
 import (
 	"cmp"
 	"context"
-	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -18,12 +17,13 @@ import (
 )
 
 // Folders and files as a caller writes them (plan "ir"): ir api passes them on as given, the
-// server makes them whole. A place is <app>:<path> at that app's computer, host:<path> here;
-// without a prefix, the computer the caller's own session runs at (here, if none). There, ~ and
+// server makes them whole. A place is <computer>:<path> at that computer, @<this Iridium>:<path>
+// (or @:<path>) this one's host (placeRef); without a prefix, the computer the caller's own
+// session runs at (here, if none). There, ~ and
 // ~/x are the home; ".", "" and a relative path go from the caller's session's folder, when it
 // runs at that computer. No folder at all ("") and no session of the caller's there: that
-// computer's scratch folder (scratchAt; kumo, 2026-12-03). host: (place.HostNames) and this node's
-// own name are here, whatever computer the caller's session runs at.
+// computer's scratch folder (scratchAt; kumo, 2026-12-03). @ is here, whatever computer the
+// caller's session runs at.
 
 // errWhole: a relative folder with no session of the caller's at that computer to go from.
 func errWhole(p string) error {
@@ -63,16 +63,15 @@ func (s *Server) where(ctx context.Context, c caller, req *api.NewSession) error
 	bm, bcwd, hasBase := s.base(c)
 	if machine == "" {
 		if name, path, ok := place.Split(dir); ok {
-			dir = path
-			if !s.isSelf(name) {
-				machine = name
+			id, kind, err := s.placeRef(c, name)
+			switch {
+			case err != nil:
+				return err
+			case kind == placeNode:
+				// A folder at another node: its agents run there, joining a channel here.
+				return fmt.Errorf("%w: %s is another Iridium: its agents join a channel here in a folder there (POST internal/channels/{id}/members {node, agent, cwd})", session.ErrBadRequest, s.nodeName(id))
 			}
-			// A folder at another node: its agents run there, joining a channel here.
-			if _, err := s.computerRef(name); errors.Is(err, errNoComputer) {
-				if node, nerr := s.nodeRef(name); nerr == nil && node != "" {
-					return fmt.Errorf("%w: %s is another Iridium: its agents join a channel here in a folder there (POST internal/channels/{id}/members {node, agent, cwd})", session.ErrBadRequest, s.nodeName(node))
-				}
-			}
+			dir, machine = path, id
 		} else if hasBase && !host {
 			machine = bm // no prefix: the caller's computer
 		}

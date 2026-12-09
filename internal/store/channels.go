@@ -319,6 +319,35 @@ func (s *Store) MessagesWithFiles() ([]ChannelMessage, error) {
 	return out, rows.Err()
 }
 
+// MessagesWithText are every channel's messages whose text has words in it, not gone, in order:
+// for a one-time look over them (server/upgrade.go).
+func (s *Store) MessagesWithText(words string) ([]ChannelMessage, error) {
+	rows, err := s.db.Query(`SELECT `+messageCols+` FROM channel_messages WHERE gone = 0 AND instr(text, ?) > 0 ORDER BY channel, seq`, words)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []ChannelMessage
+	for rows.Next() {
+		m, err := scanMessage(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, m)
+	}
+	return out, rows.Err()
+}
+
+// SetChannelMessageText changes message seq's text as written then (no edit of its sender's:
+// server/upgrade.go), its index too.
+func (s *Store) SetChannelMessageText(channel string, seq int64, text string) error {
+	defer s.msgs.changed(channel)
+	if _, err := s.db.Exec(`UPDATE channel_messages SET text = ? WHERE channel = ? AND seq = ?`, text, channel, seq); err != nil {
+		return err
+	}
+	return s.reindex(channel, seq)
+}
+
 // AskMessages are every channel's messages of kind ask (channel.KindAsk), not gone, in order:
 // for a one-time look over them (server/upgrade.go).
 func (s *Store) AskMessages() ([]ChannelMessage, error) {

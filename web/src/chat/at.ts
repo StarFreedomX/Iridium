@@ -5,7 +5,7 @@
 import type { Session, Workspace } from "../api/types.gen";
 import type { Machine } from "../machines";
 import { homeAt } from "../machines";
-import { isHostName, splitPlace, type Place } from "../places";
+import { HERE, splitPlace, type Place } from "../places";
 import { listedRemote, machineOf, remotePath, standing } from "../tree";
 import { tilde } from "../ui";
 import { atSessions, placeLink } from "./refs";
@@ -109,7 +109,7 @@ export function atSections(d: AtData, q: string): AtSection[] {
 }
 
 /** A path typed after the @: at machine m (none: this machine), the folder dir it goes into and the
- *  start of a name in it (part). /… and ~/… are this machine's, so is host:… (主机:…); <machine>:…
+ *  start of a name in it (part). /… and ~/… are this machine's, so is @:…; <machine>:…
  *  another's, by its name (any case) or ID, its path either way separated. Else none. */
 export type AtPath = { m?: Machine; dir: string; part: string };
 export function atPath(q: string, machines: Machine[], home?: string): AtPath | null {
@@ -120,7 +120,7 @@ export function atPath(q: string, machines: Machine[], home?: string): AtPath | 
     const cut = splitPlace(q);
     if (!cut) return null;
     const name = cut.name;
-    if (isHostName(name)) rest = cut.path;
+    if (name.trim() === HERE) rest = cut.path;
     else {
       m = machines.find((x) => x.id === name) ?? machines.find((x) => x.name.toLowerCase() === name.toLowerCase());
       if (!m) return null;

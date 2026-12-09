@@ -522,3 +522,25 @@ func TestUpgradeScriptMakers(t *testing.T) {
 		t.Errorf("changed: %s", x.Changed)
 	}
 }
+
+// Places named in words the old way (ir:folder/host:…, ir:folder/<node>:…) are written
+// <computer>@<node> after the upgrade; a computer's and a path here are as they were.
+func TestUpgradeAtPlaces(t *testing.T) {
+	t.Parallel()
+	b := start(t)
+	if _, _, err := b.s.gate().CreateApp("otae", linkAppType); err != nil {
+		t.Fatal(err)
+	}
+	ch := b.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: b.work})
+	old := "[ir](ir:folder/host:~/ir) [x](ir:folder/主机:/x) [o](ir:folder/otae:/srv) [m](ir:folder/mac:/Users/k) [p](ir:folder//home/k) [s](<ir:folder/host:/a b>) host:/plain"
+	want := "[ir](ir:folder/@:~/ir) [x](ir:folder/@:/x) [o](ir:folder/@otae:/srv) [m](ir:folder/mac:/Users/k) [p](ir:folder//home/k) [s](<ir:folder/@:/a b>) host:/plain"
+	seq, _, err := b.s.st.AddChannelMessage(store.ChannelMessage{Channel: ch, Kind: channel.KindUser, Text: old})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = b.s.st.Keep(upgradePrefix+"0.2.123-at-places", "")
+	b.s.upgrade(gatedUpgrades)
+	if m, _, err := b.s.st.ChannelMessage(ch, seq); err != nil || m.Text != want {
+		t.Fatalf("got %q %v\nwant %q", m.Text, err, want)
+	}
+}

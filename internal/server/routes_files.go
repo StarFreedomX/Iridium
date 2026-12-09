@@ -76,11 +76,11 @@ func (s *Server) fileRoutes(mux *http.ServeMux, local bool) {
 	}
 	// An agent's file links are made where its channels are: here (linkThere, linkFar).
 	mux.HandleFunc("POST /v1/internal/links", ir(s.linkPath))
-	// A folder listed by one not a guest (or an agent across a Link: linkHost, its places then as usesComputer says;
-	// one there as that one says); copied also by an agent of anyone's turn, between the computer it runs at
-	// and the computers of the person its turn is for (agentHere; kumo, 2026-12-07). Each place
-	// then as usesComputer says.
-	mux.HandleFunc("GET /v1/internal/files", ir(s.nonGuestOr(func(c caller, _ *http.Request) bool { return s.linkHost(c) }, s.listDir)))
+	// A folder listed by one not a guest or an agent here of a turn not a guest's (hostAgent);
+	// copied also by an agent of anyone's turn run here or reached over a Link (agentHere; kumo,
+	// 2026-12-07, 2026-12-09): between the computer it runs at, every host in a Link and the
+	// computers of the person its turn is for. Each place then as usesComputer says.
+	mux.HandleFunc("GET /v1/internal/files", ir(s.nonGuestOr(s.hostAgent, s.listDir)))
 	mux.HandleFunc("POST /v1/internal/files/copy", ir(s.nonGuestOr(s.agentHere, s.copyFile)))
 	if local {
 		mux.HandleFunc("POST /v1/internal/sessions/{id}/attach", s.use(s.attachPath))
@@ -500,4 +500,11 @@ func (s *Server) viaOnly(h http.HandlerFunc) http.HandlerFunc {
 // or by another Iridium that sends it on (viaLink); not one at a computer's executor.
 func (s *Server) agentHere(c caller, _ *http.Request) bool {
 	return c.byAgent() && (c.via == "" || s.viaLink(c))
+}
+
+// hostAgent: agentHere, of a turn not a guest's (a guest's keeps to its own computer, and never
+// reaches a Link): it uses the host as one not a guest does, its terminals and folders listed
+// too; across a Link, whoever's turn (kumo, 2026-12-09: every host in a Link).
+func (s *Server) hostAgent(c caller, r *http.Request) bool {
+	return s.agentHere(c, r) && (!c.Web() || s.nonGuest(c))
 }

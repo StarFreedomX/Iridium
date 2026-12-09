@@ -1,10 +1,13 @@
-// Package place is how a place (a folder at this node or at an app's computer) is written for a
-// person and an agent: "<name>:<path>" (docs/node.md "名字"), this node "host:<path>" (or 主机:,
-// 本机:, local:, its reserved names, IsHost). Input is split at its first colon and the prefix looked
-// up by name by the Ir the call reaches; without one it is the caller's own place. Output always
-// has the prefix. Stored, a place stays "<app ID>:<path>"
-// (the host's, its bare path): Key, FromKey. web/src/places.ts does the same, by the same table of
-// cases (testdata/places.json).
+// Package place is how a place (a folder at this node, at a computer, at another Iridium) is
+// written for a person and an agent (docs/node.md "名字"; kumo, 2026-12-09): "<ref>:<path>", ref
+// "computer@node". The computer is looked up among that node's computers alone, none being that
+// node's own host; the node among the nodes alone, none (no @) or this one's own name being this
+// one. So "pc" is the computer pc here, "pc@otae" otae's, "@otae" otae's host, "@" (or "@<this
+// one's name>") the host here. Input is split at its first colon; without a prefix it is the
+// caller's own place. Output always has the prefix. The old "host:" and "<node>:" are no more
+// (OldForm says what to write). Stored, a place stays "<app ID>:<path>" (the host's, its bare
+// path): Key, FromKey. web/src/places.ts does the same, by the same table of cases
+// (testdata/places.json).
 package place
 
 import (
@@ -15,14 +18,40 @@ import (
 	"strings"
 )
 
-// Host is how output names this node.
-const Host = "host"
+// Here is how output prefixes this node's host when its name is not known: "@".
+const Here = "@"
 
-// HostNames are this node's reserved names, any of which input may use: host, 主机, 本机, and
-// local (its storage ID, gate.HostID), and Iridium (what the page shows it as). No app takes one
-// (gate.NormalizeName). The one list of them: gate.IsHostRef, the terminals, the folders and the
-// page (web/src/places.ts) all ask IsHost.
+// HostNames are this node's reserved names: host, 主机, 本机, local (its storage ID, gate.HostID),
+// and Iridium (what the page shows it as). No app takes one (gate.NormalizeName); as a place's
+// prefix they are the old form of the host (OldForm).
 var HostNames = []string{"host", "主机", "本机", "local", "Iridium"}
+
+// Ref cuts a place's prefix into its computer and its node: at, it has an @.
+func Ref(name string) (computer, node string, at bool) {
+	computer, node, at = strings.Cut(strings.TrimSpace(name), "@")
+	return strings.TrimSpace(computer), strings.TrimSpace(node), at
+}
+
+// At is the prefix of computer at node: "computer@node", "@node" its host; node "" here.
+func At(computer, node string) string {
+	if node == "" {
+		if computer == "" {
+			return Here
+		}
+		return computer
+	}
+	return computer + "@" + node
+}
+
+// ErrOldForm: a name written where a computer is names a node, or the host (the old "host:",
+// "<node>:", before 2026-12-09).
+var ErrOldForm = errors.New("names no computer")
+
+// OldForm is the error for name, written where a computer is, that names node (a host's reserved
+// name: this node): what to write instead.
+func OldForm(name, node string) error {
+	return fmt.Errorf("%q %w (a place is <computer>@<node>): write @%s for %s's host, <computer>@%s for a computer there", name, ErrOldForm, node, node, node)
+}
 
 // IsHost: name is one of this node's reserved names (ASCII in any case, spaces around ignored).
 func IsHost(name string) bool {
@@ -62,15 +91,18 @@ type Place struct {
 // ErrNoApp: the prefix names no app.
 var ErrNoApp = errors.New("no such app")
 
-// Parse resolves s: its prefix by lookup (an app's name to its ID; ok false if none), the host by
-// its reserved names; without a prefix, self (the caller's own computer: "" the host).
-func Parse(s, self string, lookup func(name string) (id string, ok bool)) (Place, error) {
+// Parse resolves s: "@" the host; any other prefix by lookup (the prefix whole, "pc", "pc@otae",
+// "@<this one's name>", to an app's ID, "" the host; ok false if none), one of the host's reserved
+// names the old form; without a prefix, self (the caller's own computer: "" the host).
+func Parse(s, self string, lookup func(ref string) (id string, ok bool)) (Place, error) {
 	name, path, ok := Split(s)
 	switch {
 	case !ok:
 		return Place{App: self, Path: s}, nil
-	case IsHost(name):
+	case strings.TrimSpace(name) == Here:
 		return Place{Path: path}, nil
+	case IsHost(name):
+		return Place{}, OldForm(name, "<this Iridium>")
 	}
 	if lookup != nil {
 		if id, ok := lookup(name); ok {
@@ -80,20 +112,21 @@ func Parse(s, self string, lookup func(name string) (id string, ok bool)) (Place
 	return Place{}, fmt.Errorf("%w: %s", ErrNoApp, name)
 }
 
-// Format is p as output writes it, always prefixed: its app's name by nameOf (its ID if none), or
-// Host.
-func Format(p Place, nameOf func(id string) string) string {
-	if p.App == "" {
-		return Host + ":" + p.Path
+// Format is p as output writes it, always prefixed: prefixOf's for its app ("" the host's;
+// "pc", "pc@otae", "@otae", "@Kumo-2"), else its ID, the host's Here.
+func Format(p Place, prefixOf func(id string) string) string {
+	pre := ""
+	if prefixOf != nil {
+		pre = prefixOf(p.App)
 	}
-	name := ""
-	if nameOf != nil {
-		name = nameOf(p.App)
+	switch {
+	case pre != "":
+	case p.App == "":
+		pre = Here
+	default:
+		pre = p.App
 	}
-	if name == "" {
-		name = p.App
-	}
-	return name + ":" + p.Path
+	return pre + ":" + p.Path
 }
 
 // Key is p as stored (a group's path, a layout's key, the folder its sessions are grouped by),

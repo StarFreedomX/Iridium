@@ -413,7 +413,7 @@ func TestAgentCommands(t *testing.T) {
 	if r := ir("api", "channel.create", "_data.agent=claude", "_data.cwd=mac:~/dir", "_data.text=x"); r.code != 1 || !strings.Contains(r.err, "no such computer: mac") {
 		t.Errorf("place at mac: %+v", r)
 	}
-	if r := ir("api", "channel.create", "_data.agent=claude", "_data.cwd=host:"+work); r.code != 0 {
+	if r := ir("api", "channel.create", "_data.agent=claude", "_data.cwd=@:"+work); r.code != 0 {
 		t.Errorf("place at the host: %+v", r)
 	} else if ls := ls(); strings.Count(ls.out, "\t"+work+"\t") != 2 {
 		t.Errorf("a folder at the host, as it is: %q", ls.out)

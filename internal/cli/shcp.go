@@ -21,8 +21,9 @@ import (
 // ir cmd and ir ps run it to its end instead (kumo, 2026-12-08).
 
 const shUsage = `usage: ir sh <computer>[:<dir>] [--pin] [--] <command line>
-  the command line in a terminal of its own at that computer (host: this Iridium's own; its name,
-  an old name of it, or its id), in dir (else its home): all it wrote, as a person would see it,
+  the command line in a terminal of its own at that computer (@ this Iridium's host; a computer
+  here by its name, an old name of it, or its id; @<node> another Iridium's host, <computer>@<node>
+  a computer there), in dir (else its home): all it wrote, as a person would see it,
   and its exit code as ir's. Past 64 KB, its start and end, and a line saying how many lines are
   left out (ir sh <terminal> --full shows them).
   Still running when it goes quiet (it waits to be typed to, or takes long): its screen, a last
@@ -53,8 +54,8 @@ const shUsage = `usage: ir sh <computer>[:<dir>] [--pin] [--] <command line>
 
 // winUsage is ir cmd's and ir ps's: what runs the line (cmd.exe, PowerShell) and the other's name.
 const winUsage = `usage: ir %[1]s <computer>[:<dir>] [--wait <seconds>] [--] <command line>
-  at a Windows computer (host: this Iridium's own, when it is Windows; its name, an old name of
-  it, or its id): the command line run by %[2]s, in dir (else its home), to its end: all it wrote,
+  at a Windows computer (@ this Iridium's host, when it is Windows; a computer here by its name,
+  an old name of it, or its id; <computer>@<node> one at another Iridium): the command line run by %[2]s, in dir (else its home), to its end: all it wrote,
   and its exit code as ir's. Past 64 KB, its start and end. No terminal: nothing is typed into it.
   --wait <seconds>: how long it may run (100); not ended by then, it is stopped.
   %[3]s
@@ -70,7 +71,8 @@ var (
 
 const cpUsage = `usage: ir cp <from>... <to>
   a file or a folder copied, or several into the folder <to> (made if not there): each
-  <computer>:<path> (host: this Iridium's own), or a path at your own place (the computer your
+  <computer>:<path> (@:<path> this Iridium's host; @<node>:, <computer>@<node>: at another
+  Iridium), or a path at your own place (the computer your
   session works at: this Iridium's own for an agent here), either way between computers
   (POST internal/files/copy). A folder is made again file by file, links left out; nothing there
   is written over. One file here to here: run again to resume
@@ -312,8 +314,8 @@ func shList(e *env, mine bool) int {
 	if err := e.do("GET", path, nil, &ts); err != nil {
 		return e.fail(err)
 	}
-	// A computer by its name now (the list keeps its ID); this node's own as host.
-	names := map[string]string{"": "host"}
+	// A computer by its name now (the list keeps its ID); this node's host as @.
+	names := map[string]string{"": place.Here}
 	if slices.ContainsFunc(ts, func(t api.Term) bool { return t.Computer != "" }) {
 		var apps api.Apps
 		if e.do("GET", "/v1/internal/apps", nil, &apps) == nil {

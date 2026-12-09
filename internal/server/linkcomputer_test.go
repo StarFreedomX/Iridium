@@ -110,11 +110,11 @@ func (r *farRig) ir(method, path string, body any) (int, string) {
 }
 
 func (r *farRig) sh(line string) (int, string) {
-	return r.ir("POST", "/v1/internal/terms/run", api.TermRun{Computer: "box", Line: line, Cwd: r.g.root})
+	return r.ir("POST", "/v1/internal/terms/run", api.TermRun{Computer: "box@Bee", Line: line, Cwd: r.g.root})
 }
 
 func (r *farRig) link(p string) (int, string) {
-	return r.ir("POST", "/v1/internal/links", api.AttachPath{Path: "box:" + p})
+	return r.ir("POST", "/v1/internal/links", api.AttachPath{Path: "box@Bee:" + p})
 }
 
 // grants are B's computer_grant needs.
@@ -151,7 +151,7 @@ func TestFarAgentCallersComputer(t *testing.T) {
 	}
 	// One still running: read and typed into by its ID, there.
 	var sc api.TermScreen
-	if code := r.a.do("agent-in:"+r.far, "POST", "/v1/internal/terms/run", api.TermRun{Computer: "box", Line: `printf 'go on? '; read x; echo "got $x"`, Cwd: r.g.root}, &sc); code != 200 || !sc.Running || sc.Term == "" {
+	if code := r.a.do("agent-in:"+r.far, "POST", "/v1/internal/terms/run", api.TermRun{Computer: "box@Bee", Line: `printf 'go on? '; read x; echo "got $x"`, Cwd: r.g.root}, &sc); code != 200 || !sc.Running || sc.Term == "" {
 		t.Fatalf("the owner's turn, a shell waiting: %d %+v", code, sc)
 	}
 	id := sc.Term
@@ -260,7 +260,7 @@ func TestFarAgentCallersFiles(t *testing.T) {
 		b, _ := json.Marshal(apps)
 		return code, computers(string(b))
 	}
-	listing := "/v1/internal/files?path=" + url.QueryEscape("box:"+r.g.root)
+	listing := "/v1/internal/files?path=" + url.QueryEscape("box@Bee:"+r.g.root)
 	read := func(p string) string {
 		b, _ := os.ReadFile(p)
 		return string(b)
@@ -287,18 +287,18 @@ func TestFarAgentCallersFiles(t *testing.T) {
 	if code, raw := r.ir("GET", listing, nil); code != 200 || json.Unmarshal([]byte(raw), &l) != nil || !slices.ContainsFunc(l.Entries, func(e api.DirEntry) bool { return e.Name == "note.txt" }) {
 		t.Fatalf("the owner's turn, box listed: %d %s", code, raw)
 	}
-	if code, raw := cp("box:"+filepath.Join(r.g.root, "note.txt"), here); code != 200 || strings.Contains(raw, `"error"`) || read(filepath.Join(here, "note.txt")) != "hello from box" {
+	if code, raw := cp("box@Bee:"+filepath.Join(r.g.root, "note.txt"), here); code != 200 || strings.Contains(raw, `"error"`) || read(filepath.Join(here, "note.txt")) != "hello from box" {
 		t.Fatalf("the owner's turn, ir cp from box: %d %s", code, raw)
 	}
-	if code, raw := cp(filepath.Join(here, "up.txt"), "box:"+r.g.root); code != 200 || strings.Contains(raw, `"error"`) || read(filepath.Join(r.g.root, "up.txt")) != "from A" {
+	if code, raw := cp(filepath.Join(here, "up.txt"), "box@Bee:"+r.g.root); code != 200 || strings.Contains(raw, `"error"`) || read(filepath.Join(r.g.root, "up.txt")) != "from A" {
 		t.Fatalf("the owner's turn, ir cp to box: %d %s", code, raw)
 	}
 	r.done(r.kumo)
 	r.call(r.kumo)
-	if code, raw := cp("box:"+filepath.Join(r.g.root, "dir"), here); code != 200 || strings.Contains(raw, `"error"`) || read(filepath.Join(here, "dir", "sub", "a.txt")) != "deep" {
+	if code, raw := cp("box@Bee:"+filepath.Join(r.g.root, "dir"), here); code != 200 || strings.Contains(raw, `"error"`) || read(filepath.Join(here, "dir", "sub", "a.txt")) != "deep" {
 		t.Fatalf("the owner's turn, a folder from box: %d %s", code, raw)
 	}
-	if code, raw := cp("box:"+r.secret, here); code != http.StatusForbidden || !strings.Contains(raw, "not under the folders") {
+	if code, raw := cp("box@Bee:"+r.secret, here); code != http.StatusForbidden || !strings.Contains(raw, "not under the folders") {
 		t.Fatalf("the owner's turn, ir cp from outside: %d %s", code, raw)
 	}
 	ns := r.grants()
@@ -325,10 +325,10 @@ func TestFarAgentCallersFiles(t *testing.T) {
 		if code, raw := r.ir("GET", listing, nil); code != http.StatusForbidden {
 			t.Fatalf("%s's turn, box listed: %d %s", who, code, raw)
 		}
-		if code, raw := cp("box:"+filepath.Join(r.g.root, "note.txt"), filepath.Join(here, "theirs.txt")); code != http.StatusForbidden || !strings.Contains(raw, "owner only") {
+		if code, raw := cp("box@Bee:"+filepath.Join(r.g.root, "note.txt"), filepath.Join(here, "theirs.txt")); code != http.StatusForbidden || !strings.Contains(raw, "owner only") {
 			t.Fatalf("%s's turn, ir cp from box: %d %s", who, code, raw)
 		}
-		if code, raw := cp(filepath.Join(here, "up.txt"), "box:"+filepath.Join(r.g.root, "theirs.txt")); code != http.StatusForbidden || !strings.Contains(raw, "owner only") {
+		if code, raw := cp(filepath.Join(here, "up.txt"), "box@Bee:"+filepath.Join(r.g.root, "theirs.txt")); code != http.StatusForbidden || !strings.Contains(raw, "owner only") {
 			t.Fatalf("%s's turn, ir cp to box: %d %s", who, code, raw)
 		}
 		if ns := r.grants(); len(ns) != 0 {
@@ -382,14 +382,14 @@ func TestFarTurnBothSides(t *testing.T) {
 	for _, who := range []string{r.kumo, r.other} {
 		r.call(who)
 		// A's host and B's, whoever's turn.
-		if code, raw := run("host", hereDir, "cat up.txt"); code != 200 || !strings.Contains(raw, "from A") || !ranAt(a, "") {
-			t.Fatalf("%s's turn, ir sh host (A's): %d %s", who, code, raw)
+		if code, raw := run("@", hereDir, "cat up.txt"); code != 200 || !strings.Contains(raw, "from A") || !ranAt(a, "") {
+			t.Fatalf("%s's turn, ir sh @ (A's): %d %s", who, code, raw)
 		}
-		if code, raw := run("Bee", "host:"+r.b.work, "cat b.txt"); code != 200 || !strings.Contains(raw, "from B's host") || !ranAt(r.b, "") {
+		if code, raw := run("@Bee", r.b.work, "cat b.txt"); code != 200 || !strings.Contains(raw, "from B's host") || !ranAt(r.b, "") {
 			t.Fatalf("%s's turn, ir sh B's host: %d %s", who, code, raw)
 		}
 		_ = os.Remove(filepath.Join(hereDir, "b.txt"))
-		if code, raw := cp("Bee:host:"+filepath.Join(r.b.work, "b.txt"), hereDir); code != 200 || strings.Contains(raw, `"error"`) || read(filepath.Join(hereDir, "b.txt")) != "from B's host" {
+		if code, raw := cp("@Bee:"+filepath.Join(r.b.work, "b.txt"), hereDir); code != 200 || strings.Contains(raw, `"error"`) || read(filepath.Join(hereDir, "b.txt")) != "from B's host" {
 			t.Fatalf("%s's turn, ir cp from B's host: %d %s", who, code, raw)
 		}
 		// A's computers: their owners', not this turn's.
@@ -409,7 +409,7 @@ func TestFarTurnBothSides(t *testing.T) {
 	if code, raw := r.sh("cat note.txt"); code != 200 || !strings.Contains(raw, "hello from box") || !ranAt(r.b, r.g.id) {
 		t.Fatalf("ir sh box (B's): %d %s", code, raw)
 	}
-	if code, raw := cp(filepath.Join(hereDir, "up.txt"), "box:"+r.g.root); code != 200 || strings.Contains(raw, `"error"`) || read(filepath.Join(r.g.root, "up.txt")) != "from A" {
+	if code, raw := cp(filepath.Join(hereDir, "up.txt"), "box@Bee:"+r.g.root); code != 200 || strings.Contains(raw, `"error"`) || read(filepath.Join(r.g.root, "up.txt")) != "from A" {
 		t.Fatalf("ir cp to B's box: %d %s", code, raw)
 	}
 	code, raw := r.ir("GET", "/v1/internal/apps", nil)
@@ -421,7 +421,7 @@ func TestFarTurnBothSides(t *testing.T) {
 	for _, x := range apps.Apps {
 		names[x.Name] = true
 	}
-	if !names["Bee:box"] || !names["Bee:host"] || names["pc"] || names["theirs"] {
+	if !names["box@Bee"] || !names["@Bee"] || names["pc"] || names["theirs"] {
 		t.Fatalf("its computers: %v", names)
 	}
 	if ns := slices.DeleteFunc(a.s.asks.everything().Pending, func(n api.Need) bool { return n.Kind != api.NeedComputerGrant }); len(ns) != 0 {

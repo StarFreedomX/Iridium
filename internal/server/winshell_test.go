@@ -85,7 +85,7 @@ func TestTermRunShells(t *testing.T) {
 	// Not Windows: no cmd, no ps; sh as ever.
 	refused(api.TermRun{Computer: "pc", Line: "ls", With: "cmd"}, 422, "use_sh", "pc is not Windows (")
 	refused(api.TermRun{Computer: "pc", Line: "ls", With: "ps"}, 422, "use_sh", "ir sh pc -- <command line>")
-	refused(api.TermRun{Computer: "host", Line: "ls", With: "cmd"}, 422, "use_sh", "host is not Windows")
+	refused(api.TermRun{Computer: "@", Line: "ls", With: "cmd"}, 422, "use_sh", "is not Windows")
 	var sc api.TermScreen
 	l.want(200, "socket", "POST", "/v1/internal/terms/run", api.TermRun{Computer: "pc", Line: "echo sh-$((1+1))", With: "sh"}, &sc)
 	if sc.Text != "sh-2" || sc.Exit == nil || *sc.Exit != 0 {
@@ -101,6 +101,6 @@ func TestTermRunShells(t *testing.T) {
 	was := hostOS
 	hostOS = "windows"
 	t.Cleanup(func() { hostOS = was })
-	refused(api.TermRun{Computer: "host", Line: "dir"}, 422, "use_cmd_or_ps", "host is Windows")
-	refused(api.TermRun{Computer: "nowhere", Line: "id"}, 422, "no_such_computer", "Yours to use: host (Windows: ir cmd, ir ps), ")
+	refused(api.TermRun{Computer: "@", Line: "dir"}, 422, "use_cmd_or_ps", "is Windows")
+	refused(api.TermRun{Computer: "nowhere", Line: "id"}, 422, "no_such_computer", "Yours to use: @"+l.s.ownName()+" (Windows: ir cmd, ir ps), ")
 }

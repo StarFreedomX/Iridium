@@ -34,9 +34,13 @@ export function onCreateAt(fn: (p: BrowseAt) => void): () => void {
   return () => void creates.delete(fn);
 }
 
-// ---- writing a place: "<app name>:<path>", the host "host:" (internal/place, the same cases) ----
+// ---- writing a place: "<computer>@<node>:<path>", a computer here "<computer>:", this node's
+// host "@:" (internal/place, the same cases) ----
 
-/** This node's reserved names (internal/place HostNames); host is how a place is written out. */
+/** This node's host, written alone. */
+export const HERE = "@";
+
+/** The host's reserved names (internal/place HostNames): the old form ("host:"), no place now. */
 export const HOST_NAMES = ["host", "主机", "本机", "local", "Iridium"];
 export const isHostName = (name: string) => HOST_NAMES.some((h) => h.toLowerCase() === name.trim().toLowerCase());
 
@@ -54,18 +58,21 @@ export function splitPlace(s: string): { name: string; path: string } | null {
   return { name, path: s.slice(i + 1) };
 }
 
-/** s resolved: its prefix by lookup (a name to its app's ID), the host by its names; no prefix,
- *  self (the caller's own: none for the host). null: the prefix names no app. */
+/** s resolved: its prefix by lookup (the prefix whole, "pc", "pc@otae", "@otae", to an app's ID),
+ *  "@" the host; no prefix, self (the caller's own: none for the host). null: the prefix names no
+ *  app, or is the old form of the host ("host:"). */
 export function parsePlace(s: string, self: string | undefined, lookup: (name: string) => string | undefined): Place | null {
   const cut = splitPlace(s);
   if (!cut) return self ? { machine: self, path: s } : { path: s };
-  if (isHostName(cut.name)) return { path: cut.path };
+  if (cut.name.trim() === HERE) return { path: cut.path };
+  if (isHostName(cut.name)) return null;
   const id = lookup(cut.name);
   return id === undefined ? null : { machine: id, path: cut.path };
 }
 
-/** p written out, always prefixed: its app's name (its ID if none), or the host's (host). */
-export function formatPlace(p: Place, nameOf: (id: string) => string | undefined, host = "host"): string {
+/** p written out, always prefixed: its app's name as written ("pc", "pc@otae", "@otae"; its ID if
+ *  none), or the host's (host: "@<this node's name>", else "@"). */
+export function formatPlace(p: Place, nameOf: (id: string) => string | undefined, host = HERE): string {
   if (!p.machine) return `${host}:${p.path}`;
   return `${nameOf(p.machine) || p.machine}:${p.path}`;
 }

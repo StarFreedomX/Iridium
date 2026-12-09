@@ -63,6 +63,7 @@ var gatedUpgrades = []upgradeStep{
 	{"0.2.115-node-name", (*Server).upgradeNodeName},
 	{"0.2.121-computer-groups", (*Server).upgradeComputerGroups},
 	{"0.2.122-link-login-names", (*Server).upgradeLinkLoginNames},
+	{"0.2.123-at-places", (*Server).upgradeAtPlaces},
 }
 
 // upgrade runs each step of list not yet done, in order.
@@ -794,5 +795,47 @@ func (s *Server) upgradeUsageModels() error {
 		return err
 	}
 	s.logf("server: upgrade: %d usage rows of no model given their session's", n)
+	return nil
+}
+
+// oldFolderRef is a place named in words before 2026-12-09 (docs/plan.md "@"): ir:folder/<name>:,
+// <…> round it when it has a space.
+var oldFolderRef = regexp.MustCompile(`(<ir:folder/)([^:/\\<>\n]+):|(ir:folder/)([^\s:/\\<>()\[\]]+):`)
+
+// upgradeAtPlaces: a place is written <computer>@<node> since 2026-12-09 (docs/node.md "名字"),
+// the old forms no more. A message's place links named this node's host by a reserved name
+// (ir:folder/host:…) and another node by its name alone (ir:folder/otae:…): written @:… and
+// @otae:… now. A computer's (ir:folder/mac:…), a path here, are as they were. What is stored as a
+// key (a group's folder: <app ID>:<path>) never had a name.
+func (s *Server) upgradeAtPlaces() error {
+	ms, err := s.st.MessagesWithText("ir:folder/")
+	if err != nil {
+		return err
+	}
+	fixed := 0
+	for _, m := range ms {
+		text := oldFolderRef.ReplaceAllStringFunc(m.Text, func(ref string) string {
+			sub := oldFolderRef.FindStringSubmatch(ref)
+			head, name := sub[1]+sub[3], sub[2]+sub[4]
+			switch {
+			case place.IsHost(name):
+				return head + place.Here + ":"
+			case strings.HasPrefix(name, "@"):
+			default:
+				if info, ok := s.gate().FindApp(name); ok && isNode(info) {
+					return head + "@" + name + ":"
+				}
+			}
+			return ref
+		})
+		if text == m.Text {
+			continue
+		}
+		if err := s.st.SetChannelMessageText(m.Channel, m.Seq, text); err != nil {
+			return err
+		}
+		fixed++
+	}
+	s.logf("server: upgrade: %d messages' places written <computer>@<node>", fixed)
 	return nil
 }

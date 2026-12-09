@@ -74,10 +74,10 @@ func TestCLIAtMachine(t *testing.T) {
 		t.Errorf("run from there: %d %q", exit, errs)
 	}
 	// ir sh and ir cp from there (kumo, 2026-12-03): ir api's shell and files/copy, short.
-	if _, out, errs, exit := run(tok, "sh", "host:"+l.work, "--", "echo", "sh-$((40+2))", "&&", "pwd"); exit != 0 || !strings.Contains(out, "sh-42") || !strings.Contains(out, l.work) {
+	if _, out, errs, exit := run(tok, "sh", "@:"+l.work, "--", "echo", "sh-$((40+2))", "&&", "pwd"); exit != 0 || !strings.Contains(out, "sh-42") || !strings.Contains(out, l.work) {
 		t.Errorf("ir sh host from there: %d %q %q", exit, out, errs)
 	}
-	if _, _, errs, exit := run(tok, "sh", "host", "--", "exit", "3"); exit != 3 {
+	if _, _, errs, exit := run(tok, "sh", "@", "--", "exit", "3"); exit != 3 {
 		t.Errorf("ir sh's exit code: %d %q", exit, errs)
 	}
 	if err := os.WriteFile(filepath.Join(l.work, "a.txt"), []byte("copied"), 0o600); err != nil {
@@ -87,7 +87,7 @@ func TestCLIAtMachine(t *testing.T) {
 	if _, _, errs, exit := run(tok, "cp", filepath.Join(l.work, "a.txt"), filepath.Join(l.work, "b.txt")); exit == 0 || !strings.Contains(errs, "pc") {
 		t.Errorf("ir cp from there, no prefix: at its own computer, not here: %d %q", exit, errs)
 	}
-	if _, out, errs, exit := run(tok, "cp", "host:"+filepath.Join(l.work, "a.txt"), "host:"+filepath.Join(l.work, "b.txt")); exit != 0 {
+	if _, out, errs, exit := run(tok, "cp", "@:"+filepath.Join(l.work, "a.txt"), "@:"+filepath.Join(l.work, "b.txt")); exit != 0 {
 		t.Errorf("ir cp from there: %d %q %q", exit, out, errs)
 	} else if b, _ := os.ReadFile(filepath.Join(l.work, "b.txt")); string(b) != "copied" {
 		t.Errorf("ir cp from there wrote %q", b)

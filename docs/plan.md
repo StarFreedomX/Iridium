@@ -99,7 +99,7 @@ ir run [--secret 名,…] -- 命令 …
 - 接口说明 `internal/irhelp/api.txt`：一个接口一行（方法 路径 正文 -> 回答 说明 view=），按话题分段，测试核对它和服务端注册的路由一条不差。接口下面缩进的行是它的说明（字段的意思、默认值），列表里只在行尾标 `[more]`，`ir api help <方法 路径>`（或 `satori.方法`、实际发的路径；方法和 `internal/` 可省，省了列这个路径的每个方法；几个用逗号隔开，依次打出）才打出来；名字什么也对不上时说最近的几条和它的话题，`ir api` 调到不存在的路径或 Satori 方法回 404 时也附上这句（kumo，2026-12-07）；按词找时连带含这个词的说明行。系统提示列出全部接口的名字（不带字段），字段用 `ir api help <接口>` 查（kumo，2026-12-07；取代 2026-11-11 只写几个常用接口的做法）。
 - 回答是 ndjson 的（远端命令行的输出、拷贝的进度）边收边打：命令行的输出原样，退出码照它；拷贝在终端上画进度，最后一行 `路径 大小 sha256`。`--wait` 在 `GET internal/sessions/{id}` 上等回合结束。
 - `message.create` 和带 `_data.text` 的 `channel.create` 不带 `--wait` 也等到 agent 接了这条再返回（最多 15 秒），紧接着的 `ir wait` 等的才是这一回合；带 `--wait` 等回合结束、打印回复。回 202 `{need}`（agent 要邀请、要人填凭据）时 `--wait` 等人决定，只说结果。
-- 位置和路径服务端认（`server/places.go`）：`应用名:路径`、`host:路径`、`~/x`；相对路径和 `.` 从调用者会话的目录起（会话在那台电脑上时），否则要整路径。新会话的 `cwd`、`internal/links`、`attach`、`internal/files`、`_data.paths` 都这样。
+- 位置和路径服务端认（`server/places.go`）：`应用名:路径`、`@:路径`（2026-12-09 起 `<电脑>@<节点>:路径`，`node.md`“名字”）、`~/x`；相对路径和 `.` 从调用者会话的目录起（会话在那台电脑上时），否则要整路径。新会话的 `cwd`、`internal/links`、`attach`、`internal/files`、`_data.paths` 都这样。
 - `ir api` 带 `X-Iridium-Agent`（规则同管理命令：环境里有 agent 的会话变量，或 stdin/stdout 不全是终端），agent 拿不到秘密、批不了需要。
 - `new`、`message.create` 可加 `--wait`；`new` 可选 `--model`、`--approve`。`wait` 退出码：0 结束，2 需要你，1 出错/已退出。
 - 组不能手建、删除、挪会话（2026-11-08），只能改名。

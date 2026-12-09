@@ -7,13 +7,10 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"slices"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
-	"github.com/kumoSleeping/iridium/internal/access"
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/ctx/assemble"
 	"github.com/kumoSleeping/iridium/internal/gate"
@@ -21,11 +18,10 @@ import (
 	"github.com/kumoSleeping/iridium/internal/place"
 )
 
-// The computers of an agent this Iridium (A) runs for another (B), in a turn B called (kumo,
-// 2026-12-09: an agent across a Link uses the machines in that Link): those the turn's person may
-// use at B, as B says (placeCaller, sent on to B), and those its owner may use here, used as its
-// owner (asOwner). A name of both is B's; <A's name>:<computer> names one here, <B's
-// name>:<computer> one there. Resolved in placeRef alone (farRef).
+// An agent working across a Link (kumo, 2026-12-09, #4334) uses every host in the Link, whoever's
+// turn it is, and the computers of the turn's person at that person's Iridium, as it decides.
+// Here (A), in a turn another Iridium (B) called: A's host, and B's places as <computer>@<B> (its
+// host @<B>), sent on to B (placeCaller); A's computers stay their owners'.
 
 // linkOfWhose is the link of whose a session is run for (linkPeer.whose: its app here, or
 // link:<ID>).
@@ -42,14 +38,8 @@ func (s *Server) linkOfWhose(whose string) (serverlink.Link, bool) {
 	return serverlink.Link{}, false
 }
 
-// linkHost: c is an agent working across a Link, here: one this Iridium runs in a turn another
-// called (calledAt), or one another runs (viaLink). Every host in a Link is its to use, whoever's
-// turn it is; the computers, the turn's person's at their own Iridium alone (kumo, 2026-12-09,
-// #4334).
-func (s *Server) linkHost(c caller) bool { return s.calledAt(c) != "" || s.viaLink(c) }
-
-// callerNode is the app here of the Iridium link ir is to, and its name here.
-// One it is no app of (it shares nothing back) by the link's name.
+// callerNode is the app here of the Iridium link ir is to, and its name here; one it is no app
+// of (it shares nothing back) by the link's name.
 func (s *Server) callerNode(ir string) (app, name string) {
 	if s.links != nil {
 		if l, ok := s.links.Get(ir); ok {
@@ -62,159 +52,51 @@ func (s *Server) callerNode(ir string) (app, name string) {
 	return "", ir
 }
 
-// nodeOf is the name here of the Iridium link ir is to.
-func (s *Server) nodeOf(ir string) string {
-	_, name := s.callerNode(ir)
-	return name
-}
-
-// isCallerNode: name names the Iridium of link ir, by its name here or its own (as its channels'
-// words name it to c's agent: callerSelfName).
-func (s *Server) isCallerNode(c caller, ir, name string) bool {
+// isCallerNode: name names the Iridium of link ir.
+func (s *Server) isCallerNode(ir, name string) bool {
 	app, there := s.callerNode(ir)
 	if gate.NameKey(name) == gate.NameKey(there) {
 		return true
 	}
-	if app != "" {
-		if node, err := s.nodeRef(name); err == nil && node == app {
-			return true
-		}
-	}
-	own := s.callerSelfName(c, ir)
-	return own != "" && gate.NameKey(name) == gate.NameKey(own)
+	node, err := s.nodeRef(name)
+	return app != "" && err == nil && node == app
 }
 
-// callerSelfName is the name the Iridium of link ir goes by itself (GET internal/nodes there, as
-// c's agent asks it), kept a moment; "" not known.
-func (s *Server) callerSelfName(c caller, ir string) string {
-	key := ir + "\x00name"
-	s.farSets.mu.Lock()
-	if f, ok := s.farSets.m[key]; ok && time.Since(f.at) < farSetFor {
-		s.farSets.mu.Unlock()
-		return f.name
-	}
-	s.farSets.mu.Unlock()
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	var ns []api.Node
-	b, err := s.callerDo(ctx, c.session, ir, http.MethodGet, "/v1/internal/nodes", nil)
-	if err != nil || json.Unmarshal(b, &ns) != nil || len(ns) == 0 || ns[0].Kind != nodeSelf {
-		return ""
-	}
-	s.farSets.mu.Lock()
-	if s.farSets.m == nil {
-		s.farSets.m = map[string]farSet{}
-	}
-	s.farSets.m[key] = farSet{at: time.Now(), name: ns[0].Name}
-	s.farSets.mu.Unlock()
-	return ns[0].Name
-}
-
-// farComputer is a computer at the Iridium that called a turn, as it lists it to its person.
+// farComputer is a place at the Iridium that called a turn its person may use, as it lists them
+// to that person: a computer, or its host (Name "").
 type farComputer struct {
-	ID, Name, OS string
-	Offline      bool
-	Usable       bool // the person may use it: theirs, or nobody's
-	Host         bool // that Iridium's own: <its name>:host from here
+	Name, OS string
+	Offline  bool
 }
 
-// farSet is the computers there, as listed to whom.
-type farSet struct {
-	at   time.Time
-	list []farComputer
-	name string // callerSelfName's
-}
-
-func (f farSet) find(ref string) (farComputer, bool) {
-	ref = strings.TrimSpace(ref)
-	i := slices.IndexFunc(f.list, func(x farComputer) bool {
-		return !x.Host && (x.ID == ref || gate.NameKey(x.Name) == gate.NameKey(ref))
-	})
-	if i < 0 {
-		return farComputer{}, false
-	}
-	return f.list[i], true
-}
-
-// farSets keeps each turn's list a moment: a request resolves names more than once.
-type farSets struct {
-	mu sync.Mutex
-	m  map[string]farSet
-}
-
-const farSetFor = 3 * time.Second
-
-// callerComputers are the computers at the Iridium link ir is to, as it lists them (GET
-// internal/apps) to the person session c's turn is for: those it shows (no host), each usable or
-// not.
+// callerComputers are the places at the Iridium link ir is to that the person c's turn is for may
+// use, as it lists them (GET internal/apps): its host, then their computers (theirs, or
+// nobody's). As a turn is called, that Iridium may not know yet whose it is.
 func (s *Server) callerComputers(ctx context.Context, c caller, ir string) ([]farComputer, error) {
 	who, _ := s.actsAs(c.session)
-	key := ir + "\x00" + c.session + "\x00" + who.App + "/" + who.Login
-	s.farSets.mu.Lock()
-	if f, ok := s.farSets.m[key]; ok && time.Since(f.at) < farSetFor {
-		s.farSets.mu.Unlock()
-		return f.list, nil
-	}
-	s.farSets.mu.Unlock()
-	out, err := s.fetchCallerComputers(ctx, c, ir)
-	if err != nil {
-		return nil, err
-	}
-	s.farSets.mu.Lock()
-	if s.farSets.m == nil {
-		s.farSets.m = map[string]farSet{}
-	}
-	for k, f := range s.farSets.m {
-		if time.Since(f.at) >= farSetFor {
-			delete(s.farSets.m, k)
-		}
-	}
-	s.farSets.m[key] = farSet{at: time.Now(), list: out}
-	s.farSets.mu.Unlock()
-	return out, nil
-}
-
-// fetchCallerComputers is callerComputers asked now, kept nowhere: as a turn is called, that
-// Iridium may not yet know whose it is.
-func (s *Server) fetchCallerComputers(ctx context.Context, c caller, ir string) ([]farComputer, error) {
-	who, _ := s.actsAs(c.session)
-	apps, err := s.callerApps(ctx, c.session, ir)
-	if err != nil {
-		return nil, err
-	}
-	var out []farComputer
-	for _, a := range apps.Apps {
-		// Its host: every host in a Link is the agent's (linkHost).
-		if a.Host {
-			x := farComputer{ID: a.ID, Name: place.Host, Usable: true, Host: true}
-			if a.Computer != nil {
-				x.OS = a.Computer.OS
-			}
-			out = append(out, x)
-		}
-		if a.Host || a.Web || a.Computer == nil && a.Type != api.TypeComputer {
-			continue
-		}
-		x := farComputer{ID: a.ID, Name: cmp.Or(a.Name, a.ID), Offline: !a.Online}
-		if a.Computer != nil {
-			x.OS = a.Computer.OS
-			x.Usable = a.Owner == nil || a.Owner.ID == who.Login
-		}
-		out = append(out, x)
-	}
-	return out, nil
-}
-
-// callerApps is GET internal/apps at the Iridium link ir is to, as session's agent asks it.
-func (s *Server) callerApps(ctx context.Context, session, ir string) (api.Apps, error) {
 	var apps api.Apps
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	b, err := s.callerDo(ctx, session, ir, http.MethodGet, "/v1/internal/apps", nil)
+	b, err := s.callerDo(ctx, c.session, ir, http.MethodGet, "/v1/internal/apps", nil)
 	if err == nil {
 		err = json.Unmarshal(b, &apps)
 	}
-	return apps, err
+	if err != nil {
+		return nil, err
+	}
+	out := []farComputer{{}}
+	for _, a := range apps.Apps {
+		switch {
+		case a.Host:
+			if a.Computer != nil {
+				out[0].OS = a.Computer.OS
+			}
+		case a.Web || a.Computer == nil:
+		case a.Owner == nil || a.Owner.ID == who.Login:
+			out = append(out, farComputer{Name: cmp.Or(a.Name, a.ID), OS: a.Computer.OS, Offline: !a.Online})
+		}
+	}
+	return out, nil
 }
 
 // callerDo is route at the Iridium link ir is to, as session's agent asks it: its answer's body,
@@ -244,113 +126,23 @@ func (s *Server) callerDo(ctx context.Context, session, ir, method, route string
 	return w.b.Bytes(), nil
 }
 
-// farRef is placeRef of ref (no node's name: placeRef has looked) in c's turn, one Iridium ir
-// called: a computer there (placeCaller, by its name there) or here. <node>:<computer> says
-// which; else the turn's person's there it may use, then its owner's here, then one there or here
-// it may not (each refuses as it does).
-func (s *Server) farRef(c caller, ir, ref string) (string, placeKind, error) {
-	ref = strings.TrimSpace(ref)
-	if side, name, ok := strings.Cut(ref, ":"); ok {
-		name = strings.TrimSpace(name)
-		switch {
-		case s.isSelf(side):
-			id, err := s.computerRef(name)
-			if err == nil && id == "" {
-				return "", placeHere, nil
-			}
-			return id, placeComputer, err
-		case s.isCallerNode(c, ir, side):
-			return name, placeCaller, nil
-		}
-		return "", placeComputer, fmt.Errorf("%w: %s. %s", errNoComputer, ref, s.farPlaces(c, ir))
-	}
-	there, err := s.callerComputers(context.Background(), c, ir)
-	id, aerr := s.computerRef(ref)
-	here := aerr == nil && id != ""
-	uses := here && s.usesComputer(c, id) == nil
-	if err != nil {
-		if uses {
-			return id, placeComputer, nil
-		}
-		return ref, placeCaller, nil // there, to say
-	}
-	f, at := farSet{list: there}.find(ref)
-	switch {
-	case at && f.Usable:
-		return f.Name, placeCaller, nil
-	case uses:
-		return id, placeComputer, nil
-	case at:
-		return f.Name, placeCaller, nil
-	case here:
-		return id, placeComputer, &access.Denied{Reason: fmt.Sprintf("%s is a computer of %s's: not for a turn %s called. %s", ref, s.ownName(), s.nodeOf(ir), s.farPlaces(c, ir))}
-	}
-	return ref, placeCaller, nil // none: there, to say (farRun names both)
-}
-
-// splitPlace is place.Split of p for c; in a turn another Iridium called, <node>:<computer>:<path>
-// too, its place <node>:<computer> (farRef).
-func (s *Server) splitPlace(c caller, p string) (name, path string, ok bool) {
-	name, path, ok = place.Split(p)
-	if !ok {
-		return name, path, ok
-	}
-	if ir := s.calledAt(c); ir != "" {
-		if n, rest, ok2 := place.Split(path); ok2 && s.sideHas(c, ir, name, n) {
-			return name + ":" + n, rest, true
-		}
-	}
-	return name, path, ok
-}
-
-// sideHas: side names this Iridium or the one link ir is to, and name a computer there.
-func (s *Server) sideHas(c caller, ir, side, name string) bool {
-	switch {
-	case s.isSelf(side):
-		id, err := s.computerRef(name)
-		return err == nil && id != ""
-	case s.isCallerNode(c, ir, side):
-		if place.IsHost(name) {
-			return true
-		}
-		there, err := s.callerComputers(context.Background(), c, ir)
-		_, ok := farSet{list: there}.find(name)
-		return err == nil && ok
-	}
-	return false
-}
-
-// farPlaces says the computers c may use in its turn Iridium ir called: the turn's person's there,
-// its owner's here, each by its place.
+// farPlaces says what c may use in its turn Iridium ir called: there, its person's; here, as
+// localPlaces says (the host), each as a place is written from here.
 func (s *Server) farPlaces(c caller, ir string) string {
 	_, node := s.callerNode(ir)
-	var there []string
+	names := s.localPlaces(c)
 	if l, err := s.callerComputers(context.Background(), c, ir); err == nil {
 		for _, x := range l {
-			switch {
-			case x.Host:
-				there = append(there, farLabel(node+":"+x.Name, x.OS, false))
-			case x.Usable:
-				there = append(there, farLabel(x.Name, x.OS, x.Offline))
-			}
+			names = append(names, farLabel(place.At(x.Name, node), x.OS, x.Offline))
 		}
 	}
-	slices.Sort(there)
-	self := s.ownName()
-	here := s.localPlaces(c)
-	if len(there) == 0 && len(here) == 0 {
+	if len(names) == 0 {
 		return "None is yours to use"
 	}
-	none := func(l []string) string {
-		if len(l) == 0 {
-			return "none"
-		}
-		return strings.Join(l, ", ")
-	}
-	return fmt.Sprintf("Yours to use: at %s (this turn's person's): %s; at %s (here): %s. A name at both is %s's; %s:<name> names the one at %s", node, none(there), self, none(here), node, self, self)
+	return "Yours to use: " + strings.Join(names, ", ")
 }
 
-// farLabel is a computer's name as listed with its system and state.
+// farLabel is a place's name as listed with its system and state.
 func farLabel(name, os string, offline bool) string {
 	switch {
 	case offline:
@@ -361,28 +153,23 @@ func farLabel(name, os string, offline bool) string {
 	return name
 }
 
-// farComputersFor is relayFacts.Computers in a turn Iridium ir called, for person o there: theirs
-// there and the owner's here, each named by its place.
+// farComputersFor is relayFacts.Computers in a turn Iridium ir called, for person o there: what
+// they may use there, as written from here.
 func (s *Server) farComputersFor(id, ir string, o gate.Identity) (string, []assemble.Computer, bool) {
 	c := caller{Identity: o, agent: true, session: id}
 	_, node := s.callerNode(ir)
 	var out []assemble.Computer
-	if l, err := s.fetchCallerComputers(context.Background(), c, ir); err == nil {
+	if l, err := s.callerComputers(context.Background(), c, ir); err == nil {
 		for _, x := range l {
-			if x.Usable {
-				out = append(out, assemble.Computer{Name: node + ":" + x.Name, OS: x.OS, Offline: x.Offline})
-			}
+			out = append(out, assemble.Computer{Name: place.At(x.Name, node), OS: x.OS, Offline: x.Offline})
 		}
 	}
-	slices.SortFunc(out, func(a, b assemble.Computer) int { return cmp.Compare(a.Name, b.Name) })
 	return cmp.Or(o.Name, o.Login), out, true
 }
 
 // farRoute serves r, an agent's ir in a turn another Iridium (B) called, where it is about the
-// computers and terminals (agentir.go's callerPlace before): their lists, both B's and this one's
-// (each marked by its place); ir sh at a computer there sent on, its name as B has it; a terminal
-// there sent on. Answered: true. Else r as served here: one about a computer here, files, a
-// terminal here, as its owner (asOwner).
+// computers and terminals: their lists, B's (and the terminals it opened here); ir sh at a place
+// there, sent on, as B writes it; a terminal there, sent on. Answered: true. Else r served here.
 func (s *Server) farRoute(w http.ResponseWriter, r *http.Request) (*http.Request, bool) {
 	c := callerOf(r)
 	ir := s.calledAt(c)
@@ -402,47 +189,22 @@ func (s *Server) farRoute(w http.ResponseWriter, r *http.Request) (*http.Request
 		if !peekJSON(r, &req) {
 			return r, false
 		}
-		ref, cwd := s.farRunPlace(c, ir, req.Computer, req.Cwd)
-		id, kind, err := s.placeRef(c, ref)
-		if err != nil {
-			return r, false // refused here, naming both
+		name, kind, err := s.placeRef(c, req.Computer)
+		if err != nil || kind != placeCaller {
+			return r, false // here, or refused here
 		}
-		if kind == placeCaller {
-			req.Computer, req.Cwd = id, cwd
-			setJSON(r, req)
-			return r, s.farRun(w, r, c, ir)
-		}
-		req.Computer, req.Cwd = place.Host, cwd
-		if kind == placeComputer {
-			req.Computer = place.Host + ":" + id
-		}
+		comp, _, _ := place.Ref(name)
+		req.Computer = place.At(comp, "") // as written there
 		setJSON(r, req)
-		return r, false
+		return r, s.farRun(w, r, c, ir)
 	case strings.HasPrefix(p, "/v1/internal/terms/"):
 		id, _, _ := strings.Cut(strings.TrimPrefix(p, "/v1/internal/terms/"), "/")
 		if s.terms != nil && s.terms.Get(id) != nil {
 			return r, false
 		}
 		return r, s.toCaller(w, r)
-	case strings.HasPrefix(p, "/v1/internal/files") || p == "/v1/internal/links":
-		return r, false
 	}
 	return r, false
-}
-
-// farRunPlace is ir sh's computer and folder as written (runPlace cut <node>:<computer>[:<dir>]
-// at its first colon) put back: <node>:<computer> and the folder there.
-func (s *Server) farRunPlace(c caller, ir, computer, cwd string) (string, string) {
-	if computer == "" || cwd == "" || !(s.isSelf(computer) || s.isCallerNode(c, ir, computer)) {
-		return computer, cwd
-	}
-	if n, rest, ok := place.Split(cwd); ok && s.sideHas(c, ir, computer, n) {
-		return computer + ":" + n, rest
-	}
-	if !strings.ContainsAny(cwd, `/\:~`) && s.sideHas(c, ir, computer, cwd) {
-		return computer + ":" + cwd, ""
-	}
-	return computer, cwd
 }
 
 // setJSON makes v r's body.
@@ -453,8 +215,8 @@ func setJSON(r *http.Request, v any) {
 	r.Header.Set("Content-Length", strconv.Itoa(len(b)))
 }
 
-// farApps is GET internal/apps in c's turn Iridium ir called: B's answer to its person, its
-// computers named <B>:<name>, and the computers here its owner may use, <this one>:<name>.
+// farApps is GET internal/apps in c's turn Iridium ir called: B's answer to its person, its host
+// and computers named as written from here (@<B>, <computer>@<B>).
 func (s *Server) farApps(w http.ResponseWriter, r *http.Request, c caller, ir string) {
 	b, err := s.callerDo(r.Context(), c.session, ir, http.MethodGet, "/v1/internal/apps", nil)
 	if callerRefused(w, err) {
@@ -468,9 +230,9 @@ func (s *Server) farApps(w http.ResponseWriter, r *http.Request, c caller, ir st
 	for i, a := range out.Apps {
 		switch {
 		case a.Host:
-			out.Apps[i].Name = node + ":" + place.Host
+			out.Apps[i].Name = place.At("", node)
 		case a.Computer != nil || a.Type == api.TypeComputer:
-			out.Apps[i].Name = node + ":" + a.Name
+			out.Apps[i].Name = place.At(a.Name, node)
 		}
 	}
 	reply(w, http.StatusOK, out)
@@ -495,8 +257,8 @@ func (s *Server) farTerms(w http.ResponseWriter, r *http.Request, c caller, ir s
 	reply(w, http.StatusOK, out)
 }
 
-// farRun sends ir sh at a computer there on (toCaller); its "no such computer" says what c may
-// use here too (farPlaces).
+// farRun sends ir sh at a place there on (toCaller); its "no such computer" says what c may use,
+// as written from here (farPlaces).
 func (s *Server) farRun(w http.ResponseWriter, r *http.Request, c caller, ir string) bool {
 	b := &bufWriter{h: http.Header{}}
 	r.Header.Del("Accept-Encoding") // its answer read here
@@ -515,4 +277,10 @@ func (s *Server) farRun(w http.ResponseWriter, r *http.Request, c caller, ir str
 	w.WriteHeader(cmp.Or(b.code, http.StatusOK))
 	_, _ = w.Write(b.b.Bytes())
 	return true
+}
+
+// nodeOf is the name here of the Iridium link ir is to.
+func (s *Server) nodeOf(ir string) string {
+	_, name := s.callerNode(ir)
+	return name
 }

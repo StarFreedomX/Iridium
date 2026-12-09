@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -119,7 +120,7 @@ func TestTerminalAtTheHost(t *testing.T) {
 	l := start(t)
 	var sc api.TermScreen
 	sc = api.TermScreen{}
-	l.want(200, "agent-in:one", "POST", "/v1/internal/terms/run", api.TermRun{Computer: "host", Cwd: l.work, Line: `pwd; printf 'name? '; read n; echo "hi $n"; exit 5`}, &sc)
+	l.want(200, "agent-in:one", "POST", "/v1/internal/terms/run", api.TermRun{Computer: "@", Cwd: l.work, Line: `pwd; printf 'name? '; read n; echo "hi $n"; exit 5`}, &sc)
 	if !sc.Running || !term.IsID(sc.Term) || sc.Text != l.work+"\nname?" {
 		t.Fatalf("left at its prompt: %+v", sc)
 	}
@@ -346,5 +347,47 @@ func TestMeSaysShell(t *testing.T) {
 		if me.Shell != want {
 			t.Errorf("%c: shell %v, want %v", k, me.Shell, want)
 		}
+	}
+}
+
+// A place is written <computer>@<node> (docs/node.md "名字"): the host @ or @<this one's name>,
+// another node @<its name>; the old forms (host, host:, <node>:) and a name on the wrong side are
+// refused, saying what to write.
+func TestPlaceForms(t *testing.T) {
+	quickTerms(t)
+	l := start(t)
+	if _, _, err := l.s.gate().CreateApp("otae", linkAppType); err != nil {
+		t.Fatal(err)
+	}
+	own := l.s.ownName()
+	for _, at := range []string{"@", "@" + own} {
+		var sc api.TermScreen
+		l.want(200, "socket", "POST", "/v1/internal/terms/run", api.TermRun{Computer: at, Cwd: l.work, Line: "true"}, &sc)
+		if sc.Running || sc.Exit == nil || *sc.Exit != 0 {
+			t.Fatalf("ir sh %s: %+v", at, sc)
+		}
+	}
+	l.want(200, "socket", "GET", "/v1/internal/files?path="+url.QueryEscape("@"+own+":"+l.work), nil, nil)
+	refused := func(method, path string, body any, says string) {
+		t.Helper()
+		var e api.Error
+		if code := l.do("socket", method, path, body, &e); code != 422 || !strings.Contains(e.Message, says) {
+			t.Errorf("%s %s %+v: %d %+v", method, path, body, code, e)
+		}
+	}
+	for computer, says := range map[string]string{
+		"host":           "write @" + own + " for",
+		"主机":             "write @" + own + " for",
+		own:              "write @" + own + " for",
+		"otae":           "write @otae for otae's host",
+		"pc@host":        "no such computer: pc",
+		"pc@otae":        "another Iridium's computers are reached in a turn its people called",
+		"@otae":          "no terminal there",
+		"nowhere@" + own: "no such computer",
+	} {
+		refused("POST", "/v1/internal/terms/run", api.TermRun{Computer: computer, Line: "true"}, says)
+	}
+	for _, p := range []string{"host:" + l.work, "otae:/srv", "主机:/x"} {
+		refused("GET", "/v1/internal/files?path="+url.QueryEscape(p), nil, "names no computer")
 	}
 }

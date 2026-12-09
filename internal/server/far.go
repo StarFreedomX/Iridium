@@ -309,7 +309,7 @@ func (s *Server) memberNode(req *api.NewMember) error {
 		return fmt.Errorf("%w: agent: its kind (claude…); node: the Iridium that runs it (GET internal/nodes)", session.ErrBadRequest)
 	}
 	ref := req.Node
-	// A folder at another node (名字:路径) says the node, as any place does (placeRef).
+	// A folder at another node (@<node>:<path>) says the node, as any place does (placeRef).
 	name, path, placed := place.Split(req.Cwd)
 	if ref == "" && placed {
 		if id, kind, err := s.placeRef(caller{}, name); err == nil && kind == placeNode {
@@ -324,7 +324,7 @@ func (s *Server) memberNode(req *api.NewMember) error {
 	// Its folder there: the path alone, the node's own; one at another place is none of it.
 	if node != "" && placed {
 		if id, _, err := s.placeRef(caller{}, name); err != nil || id != node {
-			return fmt.Errorf("%w: cwd %s: a folder at %s (%s:<path>)", session.ErrBadRequest, req.Cwd, s.nodeName(node), s.nodeName(node))
+			return fmt.Errorf("%w: cwd %s: a folder at %s (@%s:<path>)", session.ErrBadRequest, req.Cwd, s.nodeName(node), s.nodeName(node))
 		}
 		req.Cwd = path
 	}

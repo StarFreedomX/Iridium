@@ -75,8 +75,6 @@ type Server struct {
 
 	// remotes: what the Iridiums linked here share with this one, as last known (linkremote.go).
 	remotes remotes
-	// farSets: the computers of the Iridiums that called turns here, kept a moment (farcomputers.go).
-	farSets farSets
 	hub     *hub.Hub
 
 	turns  origins    // whose turn each session runs (origin.go)

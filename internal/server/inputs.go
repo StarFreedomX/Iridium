@@ -73,14 +73,14 @@ func (f relayFacts) ChannelName(ch string) (string, assemble.Member) {
 }
 
 // Guild is the folder group ch is listed in (its id, name and folder), or, in none, the folder it
-// is listed under (its directory); the folder written as a place is for an agent ("host:~/x",
-// "<computer>:/x"). false: neither (a channel with no directory).
+// is listed under (its directory); the folder written as a place is for an agent ("@<this
+// Iridium>:~/x", "<computer>:/x"). false: neither (a channel with no directory).
 func (f relayFacts) Guild(ch string) (assemble.Guild, bool) {
 	s := f.s
 	if s.st == nil {
 		return assemble.Guild{}, false
 	}
-	name := func(id string) string { return relayHost{s}.EndpointName(id) }
+	name := s.placePrefix
 	row, ok := s.channelRow(ch)
 	id := s.st.Overlay(ch).Workspace
 	if id == 0 && ok && row.Cwd != "" && s.Discover != nil {
@@ -179,11 +179,11 @@ func (f relayFacts) AgentColors(ch string) (map[string]string, bool) {
 // to one whose driver runs at another computer: one here has its system in <self os>. Only a
 // login of ir_web's is a person here: no one (the host as no one, a script, a subscription), an
 // app's login and another Iridium's person have none to tell; but in a turn another Iridium
-// called, that person's there and its owner's here, each by its place (farComputersFor; kumo,
-// 2026-12-09).
+// called, every host in the Link and that person's computers there, each by its place
+// (farComputersFor; kumo, 2026-12-09).
 func (f relayFacts) Computers(id string, o gate.Identity) (string, []assemble.Computer, bool) {
 	s := f.s
-	// A turn another Iridium called: its person's there and the owner's here (farcomputers.go).
+	// A turn another Iridium called: the hosts and its person's computers there (farcomputers.go).
 	if whose := s.drivenFor(id); whose != "" && o.App == whose {
 		if l, ok := s.linkOfWhose(whose); ok {
 			return s.farComputersFor(id, l.ID, o)
@@ -211,7 +211,7 @@ func (f relayFacts) Computers(id string, o gate.Identity) (string, []assemble.Co
 	}
 	slices.SortFunc(out, func(a, b assemble.Computer) int { return cmp.Compare(a.Name, b.Name) })
 	if remote && s.termsAt(c, "") == nil {
-		out = append([]assemble.Computer{{Name: "host", OS: hostOS}}, out...)
+		out = append([]assemble.Computer{{Name: place.At("", s.ownName()), OS: hostOS}}, out...)
 	}
 	who := o.Name
 	if info, ok := s.gate().Endpoint(o.Login); ok && info.Name != "" {

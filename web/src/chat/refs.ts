@@ -2,7 +2,7 @@
 // "消息来源"), and the files a reply names (plan "网页": `![](路径)`, `[名](路径)` and absolute paths
 // in inline code).
 import { type Agent, type Device, type Session, SourceIridium } from "../api/types.gen";
-import { isHostName, splitPlace } from "../places";
+import { HERE, splitPlace } from "../places";
 import { titleOf } from "../ui";
 import { LINK } from "./gallery-lib";
 
@@ -114,7 +114,7 @@ const SID_ONLY = new RegExp(`^${LINK_SID}$`);
 /** A session or a place named in words (docs/plan.md "@", 2026-11-12): a link of Iridium's in the
  *  words where it was put, the same written by you and by an agent. A session [title](ir:session/<id>),
  *  its id or the start of one; a place [name](ir:folder/<where>), where a path here
- *  (ir:folder//home/otae/ir) or <machine>:<path> at another (ir:folder/otae-2:C:\Code\Ds), the
+ *  (ir:folder//home/otae/ir, or @:<path>) or <machine>:<path> at another (ir:folder/otae-2:C:\Code\Ds), the
  *  path as that machine writes it, <…> round it when it has a space or a bracket. agent: a session's
  *  agent where known without the list (an ir new step's). text: the link as written. */
 export type Mention =
@@ -135,7 +135,7 @@ export function refOf(url: string, label: string, text = ""): Mention | undefine
   }
   const place = splitPlace(where);
   if (!place?.path) return undefined;
-  return { kind: "place", name: label, ...(!isHostName(place.name) && { machine: place.name }), path: place.path, text };
+  return { kind: "place", name: label, ...(place.name.trim() !== HERE && { machine: place.name }), path: place.path, text };
 }
 
 /** A message's text cut at the sessions and places it names: plain runs and mentions, in order. */

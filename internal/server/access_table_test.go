@@ -191,7 +191,7 @@ var accessTable = map[string]accessRow{
 	// is a 422 of its own, to those who may have terminals at all.
 	"GET internal/terms":                          {who: "HTBA"},
 	"POST internal/terms":                         {who: "HT", skip: true}, // it would open a shell
-	"POST internal/terms/run":                     {who: "HT", body: `{"computer":"host","line":"true"}`},
+	"POST internal/terms/run":                     {who: "HT", body: `{"computer":"@","line":"true"}`},
 	"GET internal/terms/{id}":                     {who: "HTBA"},
 	"GET internal/terms/{id}/screen":              {who: "HTBA"},
 	"POST internal/terms/{id}/input":              {who: "HTBA"},
