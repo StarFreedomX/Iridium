@@ -124,10 +124,9 @@ func (s *Server) readsChoices(c caller, r *http.Request) bool {
 }
 
 // nonGuestAt: c acts on channel or session id as one not a guest: it is none (nonGuest), or it is
-// another Iridium (its TOKEN, a person's login, an agent's of a turn of a person there: #3011,
-// 共享的话是所有的 agent 都可以去处理的) and id is a channel its link shares or an agent of one
-// (linkRecord; kumo, 2026-12-09: Link 是互信, 共享的东西对方的人都能用; its guests get nothing of
-// a link, which that Iridium holds back). The one check of it.
+// another Iridium (its TOKEN, a person's login, an agent's of a turn of a person there) and id
+// is a channel its link shares or an agent of one (linkRecord; docs/link.md "Link 互信"; its
+// guests get nothing of a link, which that Iridium holds back). The one check of it.
 func (s *Server) nonGuestAt(c caller, id string) bool {
 	if s.nonGuest(c) {
 		return true

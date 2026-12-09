@@ -18,7 +18,7 @@ import (
 
 // A folder group made by hand (POST internal/guilds; kumo, 2026-12-08): of a folder here by one
 // who manages, of a folder at a computer joined here by the host or that computer's owner alone,
-// an agent as the person whose turn it is (kumo, 2026-12-09); the folder there now (422), the
+// an agent as the person whose turn it is; the folder there now (422), the
 // computer connected (409 offline). A group at a computer says the computer and its name, and its
 // folder there without the prefix; a channel made there before, in none, goes in it.
 func TestCreateGuild(t *testing.T) {
@@ -165,8 +165,7 @@ func TestCreateGuild(t *testing.T) {
 	}
 }
 
-// A folder another Iridium linked here shares is grouped as one here is (kumo, 2026-12-09: Link
-// 免费): by one not a guest, or an agent of such a one's turn; a guest, and a folder it does not
+// A folder another Iridium linked here shares is grouped as one here is: by one not a guest, or an agent of such a one's turn; a guest, and a folder it does not
 // share, refused. The group says the node, its name, and the folder there.
 func TestCreateGuildAtNode(t *testing.T) {
 	t.Parallel()

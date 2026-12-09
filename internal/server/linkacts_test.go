@@ -102,7 +102,7 @@ func TestLinkRemoteActs(t *testing.T) {
 		t.Fatalf("its role at B: %+v", role)
 	}
 
-	// As one of A's people not a guest (kumo, 2026-12-09): a mode that asks nobody too. Not an
+	// As one of A's people not a guest: a mode that asks nobody too. Not an
 	// agent of a channel not shared.
 	b.want(200, "web", "PUT", "/v1/internal/sessions/"+rec+"/mode", api.SetMode{Mode: "bypassPermissions"}, nil)
 	var made satori.Channel
@@ -196,11 +196,11 @@ func TestLinkRemoteChannelCreate(t *testing.T) {
 	if code := b.sat("web", "channel.create", map[string]any{"guild_id": fmt.Sprint(node, "/", h)}, nil); code < 400 {
 		t.Fatalf("a channel in a group not shared from B: %d", code)
 	}
-	// Into another group, as one of A's people not a guest moves it (kumo, 2026-12-09).
+	// Into another group, as one of A's people not a guest moves it.
 	b.wantSat(200, "web", "channel.update", map[string]any{"channel_id": made.ID, "_data": map[string]any{"workspace": 0}}, nil)
 }
 
-// Link is free (kumo, 2026-12-09: 本地能做的远端一样; Link 互信, 对方的人不是访客): a person here
+// Link is free (docs/link.md "Link 互信"): a person here
 // reads and does to an agent of a channel another Iridium shares what one of that one's own
 // people not a guest does: its whole state (its modes that ask nobody too), its rules, its card
 // edited, a mode that asks nobody; an agent here of a turn of one not a guest's, or of a turn of
@@ -228,6 +228,23 @@ func TestLinkRemoteFree(t *testing.T) {
 	b.want(200, "web", "GET", "/v1/internal/sessions/"+rec+"/rules", nil, nil)
 	b.want(200, "web", "DELETE", "/v1/internal/sessions/"+rec+"/rules", nil, nil)
 
+	// A command line in its folder, from B, read and ended by its run as named here.
+	var run api.ShellStarted
+	b.want(200, "web", "POST", "/v1/internal/sessions/"+rec+"/shell", api.ShellRun{Line: "echo far-hi"}, &run)
+	if !strings.HasPrefix(run.Run, node+"/") {
+		t.Fatalf("its run from B: %+v", run)
+	}
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(50 * time.Millisecond) {
+		var out api.ShellOutput
+		b.want(200, "web", "GET", "/v1/internal/shell/"+url.PathEscape(run.Run)+"?from=0", nil, &out)
+		if strings.Contains(out.Data, "far-hi") {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("its output from B: %+v", out)
+		}
+	}
+
 	// Its card, edited from B.
 	persona := "reads FASTSTREAM"
 	b.want(200, "web", "PATCH", "/v1/internal/members/"+url.PathEscape(node+"/agent:"+worker), api.ProfilePatch{Persona: &persona}, nil)
@@ -239,6 +256,21 @@ func TestLinkRemoteFree(t *testing.T) {
 	b.want(200, "web", "GET", "/v1/internal/members/"+url.PathEscape(node+"/agent:"+worker), nil, &card)
 	if card.Persona != persona {
 		t.Fatalf("its card read from B: %+v", card)
+	}
+
+	// Its memories, read and forgotten from B; where each is from, a channel as named at B.
+	mem, err := a.s.st.AddMemory(store.Memory{Owner: store.ChannelProfileKey(worker), Text: "likes tea", Session: worker, Channel: room})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var mems []api.Memory
+	b.want(200, "web", "GET", "/v1/internal/memory?session="+rec, nil, &mems)
+	if len(mems) != 1 || mems[0].Text != "likes tea" || mems[0].Channel != node+"/"+room {
+		t.Fatalf("its memories from B: %+v", mems)
+	}
+	b.want(200, "web", "DELETE", fmt.Sprintf("/v1/internal/memory/%d?session=%s", mem, rec), nil, nil)
+	if left, _ := a.s.st.Memories(store.ChannelProfileKey(worker), 0); len(left) != 0 {
+		t.Fatalf("its memories at A: %+v", left)
 	}
 
 	// A command not waiting anywhere: none (no longer refused as words not its own).
@@ -261,7 +293,7 @@ func TestLinkRemoteFree(t *testing.T) {
 			t.Fatalf("its state read by an agent of %+v's turn: %d, want %d", x.who, code, x.want)
 		}
 	}
-	// B's agent as the person it works for (#3011): A's words taken back, a message's
+	// B's agent as the person it works for: A's words taken back, a message's
 	// reactions cleared; its own words alone changed, as here (amend).
 	var said []satori.Message
 	a.wantSat(200, "web", "message.create", map[string]any{"channel_id": room, "content": "for any agent"}, &said)

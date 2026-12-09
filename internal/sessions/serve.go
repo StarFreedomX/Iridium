@@ -26,7 +26,7 @@ var PeerMay = map[string]bool{
 	"Continue": true, "Steer": true, "Interrupt": true, "Stop": true, "StopTask": true,
 	"Answer": true, "AnswerCard": true, "Press": true,
 	"SetModel": true, "SetEffort": true, "SetPreset": true, "SetUltracode": true,
-	// Free across a Link (kumo, 2026-12-09): what works here works the same there.
+	// What works here works the same across a Link.
 	"SetMode": true, "Rules": true, "ClearRules": true, "Shell": true, "ShellRead": true, "ShellStop": true,
 	"PatchAgent": true,
 }

@@ -31,7 +31,7 @@ import (
 // H the host's socket, T a login of ir_web not a guest, B a guest in channel A (not B), A an
 // agent in a turn B started, P an app (its login) named in A, C a computer's own TOKEN, L a login
 // of another Iridium's app whose link shares A's folder group (docs/link.md "重新设计"; a person's
-// login acts there as one not a guest does, within what the link shares: kumo, 2026-12-09). A row
+// login acts there as one not a guest does, within what the link shares). A row
 // says who gets past (its letters); one not there is refused (401, 403) or does not find what
 // it asks for (404, or 422 of a session, user or guild it does not see). Where a route names a
 // channel ({id}, $CH), the callers a guest ask of A, then of B, which none of them gets; the
@@ -162,7 +162,7 @@ var accessTable = map[string]accessRow{
 	"DELETE internal/sessions/{id}/attach/{place}":    {who: ""},
 	"POST internal/sessions/{id}/queue/{input}/steer": {who: "HT", agents: "BAL"},
 	"POST internal/sessions/{id}/continue":            {who: "HT", agents: "BAL"},
-	"POST internal/sessions/{id}/shell":               {who: "HT", body: `{"line":"true"}`},
+	"POST internal/sessions/{id}/shell":               {who: "HTL", body: `{"line":"true"}`, agents: "L"},
 	"GET internal/sessions/{id}/files/{ref}":          {who: "HTBAPL", agents: "AL"},
 	"GET internal/sessions/{id}/files/{ref}/thumb":    {who: "HTBAPL", agents: "AL"},
 	"GET internal/sessions/{id}/files/{ref}/info":     {who: "HTBAPL", agents: "AL"},
@@ -186,19 +186,19 @@ var accessTable = map[string]accessRow{
 	"GET internal/folders":               {who: "HT"},
 	"POST internal/folders":              {who: "HT", body: `{"path":"$WORK","name":"made"}`},
 	"POST internal/computers/{id}/shell": {who: "HTBAPL", body: `{"line":"true"}`}, // 410 gone for all
-	"GET internal/shell/{run}":           {who: "HT"},
+	"GET internal/shell/{run}":           {who: "HTL"},
 	// Terminals: of a computer's, who may run command lines there (terms_test.go); one not there
 	// is a 422 of its own, to those who may have terminals at all.
-	"GET internal/terms":                          {who: "HTBA"},
-	"POST internal/terms":                         {who: "HT", skip: true}, // it would open a shell
-	"POST internal/terms/run":                     {who: "HT", body: `{"computer":"host","line":"true"}`},
-	"GET internal/terms/{id}":                     {who: "HTBA"},
-	"GET internal/terms/{id}/screen":              {who: "HTBA"},
-	"POST internal/terms/{id}/input":              {who: "HTBA"},
-	"POST internal/terms/{id}/pin":                {who: "HTBA"},
-	"DELETE internal/terms/{id}":                  {who: "HTBA"},
-	"GET internal/terms/{id}/ws":                  {who: "HTBA"},
-	"DELETE internal/shell/{run}":                 {who: "HT"},
+	"GET internal/terms":                          {who: "HTBAL"},
+	"POST internal/terms":                         {who: "HTL", skip: true}, // it would open a shell
+	"POST internal/terms/run":                     {who: "HTL", body: `{"computer":"host","line":"true"}`},
+	"GET internal/terms/{id}":                     {who: "HTBAL"},
+	"GET internal/terms/{id}/screen":              {who: "HTBAL"},
+	"POST internal/terms/{id}/input":              {who: "HTBAL"},
+	"POST internal/terms/{id}/pin":                {who: "HTBAL"},
+	"DELETE internal/terms/{id}":                  {who: "HTBAL"},
+	"GET internal/terms/{id}/ws":                  {who: "HTBAL"},
+	"DELETE internal/shell/{run}":                 {who: "HTL"},
 	"PUT internal/computers/local/{agent}/config": {who: "HT"},
 	"POST internal/computers/{id}/grant":          {who: "HT"},
 	"POST internal/computers/code":                {who: "HTB"},

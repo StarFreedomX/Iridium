@@ -127,7 +127,7 @@ Iridium 自己的接口都在 `/v1/internal/` 下：Satori 规范的 internal �
 
 | 请求 | 正文 → 回答 | 说明 |
 |---|---|---|
-| `POST /v1/internal/guilds` | `NewGuild{path, name?}` → `Workspace` | 手动建文件夹组（kumo，2026-12-08）：`path` 是现在在的文件夹，写成地点（`名字:路径`，不带前缀是本机）。本机的、连着的别的 Iridium 共享的文件夹（`computer` 是它的应用）：非访客；接入的电脑上的：主机或那台电脑的主人（同 `ir sh`，没主人的电脑照旧非访客）。agent 按这一轮的人算（kumo，2026-12-09）。那台电脑没连上 409 `offline`，没有这个文件夹 422 `no_such_path`，已有这个文件夹的组 409。清掉这个文件夹“删过组”的标记；未分组里（不是手动放进去的）落在它下面的行归进来。回这个组（电脑上的带 `computer`、`computerName`、`folder`） |
+| `POST /v1/internal/guilds` | `NewGuild{path, name?}` → `Workspace` | 手动建文件夹组（kumo，2026-12-08）：`path` 是现在在的文件夹，写成地点（`名字:路径`，不带前缀是本机）。本机的、连着的别的 Iridium 共享的文件夹（`computer` 是它的应用）：非访客；接入的电脑上的：主机或那台电脑的主人（同 `ir sh`，没主人的电脑照旧非访客）。agent 按这一轮的人算。那台电脑没连上 409 `offline`，没有这个文件夹 422 `no_such_path`，已有这个文件夹的组 409。清掉这个文件夹“删过组”的标记；未分组里（不是手动放进去的）落在它下面的行归进来。回这个组（电脑上的带 `computer`、`computerName`、`folder`） |
 | `PATCH /v1/internal/guilds/{id}` | `GuildPatch{name?, position?}` → `{ok}` | 文件夹组：`name` 改名；`position` 移到第几个（0 最前，和 `guilds` 的顺序一致；拖动或菜单上移下移）。以前的 `split`（按子文件夹拆开）去掉了（kumo，2026-12-01），拆开过的组照旧（`flat`）。只有面板和本机 |
 | `GET /v1/internal/folders?path=` | → `Folders` | 选择器：只列文件夹，不列隐藏的，按名字排；链接只在指向能进的文件夹时列。`path` 是地点（`名字:路径`）；为空或 `~` 是家目录（本机是第一个根）。`parent` 为空表示到顶了 |
 | `POST /v1/internal/folders` | `NewFolder` → `{path}` | 在 `path`（地点）里新建文件夹 `name`：`path` 要是文件浏览器看得到的（路上没有隐藏的），选择器的根外也行；`name` 不能以 `.` 开头，不能带 `/`、`\` 和 Windows 不许的字符（`:*?"<>`、竖线），最长 255 字节。已有 409 `exists`，系统不让 403 `no_permission`；别的 Iridium 的只读（403） |
@@ -390,7 +390,7 @@ agent 在频道里（`docs/channels.md`）。`{id}` 是频道的 ID；给会话�
 | `PATCH /v1/internal/serverlinks/{id}` | `ServerLinkPatch {groups?}` → `ServerLink` | 改这条 Link 共享给对方的文件夹组（`[]` 是不共享）；没有的组 400，没有这条 Link 422 `no_such_link`。建 Link（`POST …/serverlinks`）、允许对方的配对（`POST …/needs/{id}`）时也可带 `groups` |
 | `GET /v1/internal/nodes/{node}/avatar?src=<路径>&v=<版本>` | → 图 | 那个 Iridium 用它自己的路径给的头像，经 Link 取、存在这台；远端的用户、频道里的头像已改写成这个地址 |
 
-对方共享的频道就是 Satori 里 `channel_id` 为 `<node>/<id>` 的频道（`docs/link.md`“重新设计”）：读、说、表情、成员都用 Satori；消息里的文件 `ir:<node>/<id>` 在 `GET /v1/internal/sessions/{<node>/<频道>}/files/{<node>/<id>}`（`/` 写 `%2F`）。主机、非访客的网页登录，和它们回合里的 agent 能用；访客、应用、访客回合里的 agent 403。对方的人和 agent 同对方的非访客成员（kumo，2026-12-09；#3011）：别人的话也能撤回、别人的表情也能删、`reaction.clear` 都行；改话同本地，只改自己的。
+对方共享的频道就是 Satori 里 `channel_id` 为 `<node>/<id>` 的频道（`docs/link.md`“重新设计”）：读、说、表情、成员都用 Satori；消息里的文件 `ir:<node>/<id>` 在 `GET /v1/internal/sessions/{<node>/<频道>}/files/{<node>/<id>}`（`/` 写 `%2F`）。主机、非访客的网页登录，和它们回合里的 agent 能用；访客、应用、访客回合里的 agent 403。对方的人和 agent 同对方的非访客成员（见 `docs/link.md`“Link 互信”）：别人的话也能撤回、别人的表情也能删、`reaction.clear` 都行；改话同本地，只改自己的。
 
 ## 身份
 
@@ -414,7 +414,7 @@ agent 在频道里（`docs/channels.md`）。`{id}` 是频道的 ID；给会话�
 - 回合是谁的，看开始它的那条消息：消息交给 agent 前记下是谁的（人；agent 用 ir 发的，算它所在回合的），回合按 agent 说开始它的那条算。回合进行中又进来的消息（包括回合开始前交给它的）只会让回合往访客那边算，不会反过来：一个非访客一个访客，按访客；两个不同的访客，按没有频道的访客。agent 自己开始的回合（后台任务结束、它设的唤醒；订阅事件、脚本的话这类不是谁的消息也算）：在有访客的频道里按没有频道的访客算，不管最后谁说过话；别处照旧，按最后给它消息的人。回合结束就不再算谁的。
 - 进行中的回合是谁的也记在库里（`meta` 的 `origin:<会话>`，只有身份：应用、登录、名字），回合开始和有消息加入时写，结束就删；每个提问记着提出它的回合是谁的（`askorigin:<会话>:<请求>`），答完或撤回就删。所以重启后进行中的回合、等着回答的提问还是原来那个人的。重启后库里记着、但回合其实已经结束的，不用并删掉。
 - 应用（kumo，2026-12-04）：每个应用都受限，是固定规则，没有开关。应用的 TOKEN 和它的登录只看见、只读、只在这些频道说话：人里写了它或它某个登录的（`*` 全体成员不算）；在那里点名、叫起已在频道里的 agent，答自己发起的回合的提问。访客在频道里能做的成员的事（2026-12-07）应用不能，别的同访客：不建会话和频道，不碰文件夹、文件、命令行和电脑，不改成员、人和设置，不碰凭据，不管理。它发起的回合里的 agent 同访客的 agent。`Me.guest` 为真。电脑不算（TOKEN 只连执行端）。
-- Link 上对方的人和它们的 agent（kumo，2026-12-09；#3011）：不是访客。在这条 Link 共享的组里的频道和其中的 agent 上同非访客（`nonGuestAt`），共享之外看不到；对方的访客在它那边就拦下，不经 Link。见 `docs/link.md`“Link 互信”。
+- Link 上对方的人和它们的 agent：不是访客。在这条 Link 共享的组里的频道和其中的 agent 上同非访客（`nonGuestAt`），共享之外看不到；对方的访客在它那边就拦下，不经 Link。见 `docs/link.md`“Link 互信”。
 - 电脑的 TOKEN 只连 `/v1/internal/exec` 和给自己改名的 `PUT /v1/internal/exec/name`（被占 409 `name_taken`，不能用 422 `bad_name`），别的一律 403。
 - 电脑只有主人能用（kumo，2026-12-04）：那边的文件、文件夹、命令行，只给主人的登录（本人在网页上，以及这个登录发起的回合里的 agent；主人是访客时只有本人）和主机；别的登录（访客或非访客）和它们的 agent、应用一律 403。没有主人的电脑（主机批的、或有主人之前配的）照旧：非访客都能用，直到有人把它归到一个登录（`PUT /v1/internal/apps/{id}/owner`）。入口都过同一条判断（`internal/server/owncomputer.go` 的 `usesComputer`）。
 - 自己的电脑（kumo，2026-12-02）：访客也有、也能用自己的电脑。它看见并批准新电脑的配对（`app_join` 且有 `os`；不含更新已有应用的和 Bot 的），批了就是它的；自己的电脑能放开命令行和文件夹（`grant`）、浏览和新建那边的文件夹、改名字头像、改成没有归属（不能给别人）、删除。别人的不行。它回合里的 agent 能用它自己的电脑（命令行、文件、`ir cp` 在主机和它自己的电脑之间传；kumo，2026-12-07，之前访客的 agent 不行），别人的电脑仍然不行；电脑的设置仍只有它本人能改。`GET /v1/internal/apps` 里自己的电脑带 `computer`。

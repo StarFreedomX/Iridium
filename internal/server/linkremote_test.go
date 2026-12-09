@@ -232,7 +232,7 @@ func TestLinkRemoteChannels(t *testing.T) {
 	if w, ok := a.s.usageWho(m.Author); !ok || w.Name != me.Name {
 		t.Fatalf("its usage name at A: %+v", w)
 	}
-	// As one of A's own people not a guest (kumo, 2026-12-09): its own words changed, A's not (a
+	// As one of A's own people not a guest: its own words changed, A's not (a
 	// person's own alone, as here: not waiting in a queue); A's taken back.
 	b.wantSat(422, "web", "message.update", map[string]any{"channel_id": here, "message_id": hello, "content": "changed"}, nil)
 	b.wantSat(200, "web", "message.update", map[string]any{"channel_id": here, "message_id": sent[0].ID, "content": "hi from B, again"}, nil)
@@ -388,7 +388,7 @@ func TestLinkRemoteChannels(t *testing.T) {
 }
 
 // A channel another Iridium shares is archived from here as one of its own people not a guest
-// archives it (channel.delete; kumo, 2026-12-09); one not shared is none.
+// archives it (channel.delete); one not shared is none.
 func TestLinkRemoteChannelDelete(t *testing.T) {
 	t.Parallel()
 	b, a := start(t), start(t)
@@ -537,8 +537,8 @@ func TestLinkRemoteFacesFiles(t *testing.T) {
 	}
 }
 
-// Another Iridium's person takes off reactions as one of this one's people not a guest does
-// (kumo, 2026-12-09): its own, another's, every one of a message cleared.
+// Another Iridium's person takes off reactions as one of this one's people not a guest does:
+// its own, another's, every one of a message cleared.
 func TestLinkRemoteReactions(t *testing.T) {
 	t.Parallel()
 	b, a := start(t), start(t)
@@ -567,7 +567,7 @@ func TestLinkRemoteReactions(t *testing.T) {
 	if n := count(); n != 1 {
 		t.Fatalf("its own not taken off: %d", n)
 	}
-	// As one of A's own people not a guest (kumo, 2026-12-09): A's taken off too, and every one
+	// As one of A's own people not a guest: A's taken off too, and every one
 	// of a message cleared.
 	b.wantSat(200, "web", "reaction.delete", map[string]any{"channel_id": here, "message_id": msg, "emoji": "👍", "user_id": node + "/" + me.ID}, nil)
 	if n := count(); n != 0 {
@@ -831,7 +831,7 @@ func TestLinkRemoteRecord(t *testing.T) {
 		b.wantSat(422, "web", "internal/block.list", map[string]any{"channel_id": node + "/" + id}, nil)
 		b.wantSat(422, "web", "internal/block.get", map[string]any{"channel_id": node + "/" + id, "message_id": "0"}, nil)
 	}
-	// Its outline as here (kumo, 2026-12-09: Link 互信).
+	// Its outline as here.
 	b.wantSat(200, "web", "internal/block.outline", map[string]any{"channel_id": rec}, nil)
 }
 

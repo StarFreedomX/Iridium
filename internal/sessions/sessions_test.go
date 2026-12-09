@@ -264,7 +264,7 @@ func TestRemote(t *testing.T) {
 	if err := r.Interrupt(ctx, id); !access.IsDenied(err) {
 		t.Fatalf("denied: %v", err)
 	}
-	// Its mode, rules, command lines: free across a Link (kumo, 2026-12-09), as at A.
+	// Its mode, rules, command lines: as at A.
 	if err := r.SetMode(ctx, id, "plan"); err != nil || local.mode != "plan" {
 		t.Fatalf("mode: %v %q", err, local.mode)
 	}

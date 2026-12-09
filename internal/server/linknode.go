@@ -463,9 +463,9 @@ func nodeJSON(n nodeIDs, raw []byte) []byte {
 }
 
 // nodeSessionAct: method sub (internal/sessions/{id}/<sub>) of an agent of another Iridium's
-// channel is done there (nodeSend), whatever it is, that Iridium's to allow (kumo, 2026-12-09:
-// 本地能做的远端一样): but its state and quota (nodeSession), its files (nodeFile) and uploads
-// (linkuploads.go), read there their own way.
+// channel is done there (nodeSend), whatever it is, that Iridium's to allow: but its state and
+// quota (nodeSession), its files (nodeFile) and uploads (linkuploads.go), read there their own
+// way.
 func nodeSessionAct(method, sub string) bool {
 	first, _, _ := strings.Cut(sub, "/")
 	read := method == http.MethodGet || method == http.MethodHead
@@ -480,6 +480,16 @@ func (s *Server) nodeSessionSend(w http.ResponseWriter, r *http.Request, app, si
 		path += "/" + rest
 	}
 	s.nodeSend(w, r, app, path, nil, func(n nodeIDs, raw []byte) []byte {
+		// A command line started there: its run as here (nodeRun).
+		if rest == "shell" {
+			var st api.ShellStarted
+			if json.Unmarshal(raw, &st) != nil || st.Run == "" {
+				return raw
+			}
+			st.Run = n.app + "/" + st.Run
+			out, _ := json.Marshal(st)
+			return out
+		}
 		var l []map[string]any
 		if json.Unmarshal(raw, &l) != nil {
 			return raw
@@ -495,14 +505,42 @@ func (s *Server) nodeSessionSend(w http.ResponseWriter, r *http.Request, app, si
 }
 
 // nodeMember serves GET and PATCH internal/members/{who} of {who}, "<node>/agent:<session>", an
-// agent of a channel another Iridium shares: its card read and edited there (nodeSend; kumo,
-// 2026-12-09: 本地能做的远端一样), that Iridium's to allow; its faces as here. False: {who} is none.
+// agent of a channel another Iridium shares: its card read and edited there (nodeSend),
+// that Iridium's to allow; its faces as here. False: {who} is none.
 func (s *Server) nodeMember(w http.ResponseWriter, r *http.Request) bool {
 	app, rest, ok := s.remoteID(r.PathValue("who"))
 	if !ok || !strings.HasPrefix(rest, "agent:") {
 		return false
 	}
 	s.nodeSend(w, r, app, "/v1/internal/members/"+url.PathEscape(rest), nil, nodeJSON)
+	return true
+}
+
+// nodeRun serves GET and DELETE internal/shell/{run} of {run}, "<node>/<run>": a command line
+// started at an agent of another Iridium's channel (nodeSessionSend), read and stopped there.
+// False: {run} is one here.
+func (s *Server) nodeRun(w http.ResponseWriter, r *http.Request) bool {
+	app, run, ok := s.remoteID(r.PathValue("run"))
+	if !ok {
+		return false
+	}
+	s.nodeSend(w, r, app, "/v1/internal/shell/"+url.PathEscape(run), nil, nil)
+	return true
+}
+
+// nodeMemory serves internal/memory (GET; …/{id}, DELETE) of ?session=, "<node>/<session>": an
+// agent of another Iridium's channel, its memories read and forgotten there (nodeSend). False:
+// the session is one here.
+func (s *Server) nodeMemory(w http.ResponseWriter, r *http.Request) bool {
+	app, _, ok := s.remoteID(r.URL.Query().Get("session"))
+	if !ok {
+		return false
+	}
+	path := "/v1/internal/memory"
+	if id := r.PathValue("id"); id != "" {
+		path += "/" + url.PathEscape(id)
+	}
+	s.nodeSend(w, r, app, path, nil, nodeJSON)
 	return true
 }
 

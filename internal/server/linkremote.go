@@ -57,10 +57,9 @@ func (s *Server) isLinkCaller(c caller) bool {
 }
 
 // Another Iridium's logins, its people's and its agents' (an agent's words a turn of the person
-// it works for there: #3011, 共享的话是所有的 agent 都可以去处理的), call every Satori method and
-// read every record one of this one's people not a guest does, within what the link shares
-// (nonGuestAt; kumo, 2026-12-09: Link 互信); that Iridium's guests get none (errSharedGuest
-// there).
+// it works for there), call every Satori method and read every record one of this one's people
+// not a guest does, within what the link shares (nonGuestAt; docs/link.md "Link 互信"); that
+// Iridium's guests get none (errSharedGuest there).
 
 // linkRecordKey is the context's key of the session whose record a call of another Iridium's
 // reads (linkEntry, satoriBackend.Who): it sees that session, for that call alone.
@@ -345,7 +344,7 @@ func (s *Server) remoteID(id string) (app, rest string, ok bool) {
 // readsShared: c reads and does what Iridium app shares here, forwarded as its login there
 // (linkLogin): one of this one's people not a guest, or an agent of a turn of one's (manager), or
 // an agent of a turn of that Iridium's own person (its words there woke it: remoteWake). Guests,
-// apps and the agents of their turns get nothing of a link (kumo, 2026-12-09).
+// apps and the agents of their turns get nothing of a link.
 func (s *Server) readsShared(c caller, app string) bool {
 	return s.manager(c) || c.session != "" && app != "" && c.App == app
 }

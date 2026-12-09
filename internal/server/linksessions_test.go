@@ -97,8 +97,7 @@ func TestLinkSessions(t *testing.T) {
 	if st, _ := a.s.ss.State(id); st.Effort != "high" {
 		t.Fatalf("set at A: %q", st.Effort)
 	}
-	// Its mode, rules, a command line: set at A as for a session of B's own (kumo, 2026-12-09:
-	// Link is free by default).
+	// Its mode, rules, a command line: set at A as for a session of B's own.
 	b.want(200, "web", "PUT", "/v1/internal/sessions/"+id+"/mode", api.SetMode{Mode: "plan"}, nil)
 	if st, _ := a.s.ss.State(id); st.Mode != "plan" {
 		t.Fatalf("mode at A: %q", st.Mode)
@@ -557,8 +556,7 @@ func TestFarAskOrigin(t *testing.T) {
 	}
 }
 
-// Another Iridium's agent in a channel here, as one of this one's (kumo, 2026-12-09: Link is
-// free): renamed and coloured there, as the person here, its state saying them here; archived
+// Another Iridium's agent in a channel here, as one of this one's: renamed and coloured there, as the person here, its state saying them here; archived
 // out of the channel and brought back, that Iridium carrying it on for this one again.
 func TestFarAgentCard(t *testing.T) {
 	t.Parallel()
