@@ -49,7 +49,7 @@
 ### 会话连接
 只管对方替这边跑的会话（已有），加：开会话带目录（在共享组的文件夹里）、文件（列目录、读、在不在，范围同上）。
 
-已做（2026-12-08）：`sessions.PeerFolders`（`Folders`、`FolderList`、`FolderStat`、`FolderRead`，每次至多 4 MB）在 `PeerCalls` 里；`Open.Cwd`。答的一边按这条 Link 当下的 `groups` 查一次（`Server.linkShares`），问的一边当一个地方（`folder.Node`，见 `docs/node.md`“目标”）。对方是旧版（没有这些方法）就当断开。Link 默认自由，不为 Link 另设防线（kumo #4276，2026-12-09）：共享的文件夹同本机的。为此（2026-12-09）加 `FolderWritePart`（分块写新文件，每块至多 4 MB，最后一块答写完）、`FolderMkdir`；点开头的名字照给；组的文件夹在那边电脑上的也给（`<电脑>@<节点>:<路径>`，见 `node.md`“目标”）。对方是旧版：写回“版本过旧”。
+已做（2026-12-08）：`sessions.PeerFolders`（`Folders`、`FolderList`、`FolderStat`、`FolderRead`，每次至多 4 MB）在 `PeerCalls` 里；`Open.New.Cwd`。答的一边按这条 Link 当下的 `groups` 查一次（`Server.linkShares`），问的一边当一个地方（`folder.Node`，见 `docs/node.md`“目标”）。对方是旧版（没有这些方法）就当断开。Link 默认自由，不为 Link 另设防线（kumo #4276，2026-12-09）：共享的文件夹同本机的。为此（2026-12-09）加 `FolderWritePart`（分块写新文件，每块至多 4 MB，最后一块答写完）、`FolderMkdir`；点开头的名字照给；组的文件夹在那边电脑上的也给（`<电脑>@<节点>:<路径>`，见 `node.md`“目标”）。对方是旧版：写回“版本过旧”。
 
 ### 模块和依赖注入
 - `internal/link`：连接（配对、拨号、事件流、按登录调对方的 HTTP）。给 server 一个 `Client`：按登录调对方的 Satori 方法、收事件、注册登录。
@@ -192,7 +192,7 @@ Link 共享的除了 agent 种类，还有文件夹组（kumo，2026-12-06，`do
 - A 只答它替 B 跑的会话（`driven:` 记录），别的一律“找不到”。B 能调的是频道里的人对 agent 做的事：读、发、停、答、选模型和思考强度、文件（`sessions.PeerMay`）。B 发来的话在 A 记作来自 B（下面“用量”），agent 看到的标签仍是 `[link]`。
 - 审批模式、规则、命令行、名字和颜色（见“Link 互信”）：同改模型，都在 `PeerMay` 里，B 按自己的规则判（访客的模式、命令行只给非访客），A 照办。命令行的 run 在 B 叫 `<会话>~<A 的 run>`，`Router` 按它把读、停（`ShellRead`、`ShellStop`）交回 A。审批请求（`AskApproval`）不转：它是 agent 自己在 A 上问的（`ir` 的 confirm 不经 B）。
 - 归档（远端和本地一样，kumo，2026-12-08，#3681）：移出并归档时 `Sessions.Archive`，本机是 `ArchiveTree`；远端的在 B 照本机会话的记法标成归档（`shown` 标记，按种类；`farHere` 读它），不在任何频道后照常 `Close`，但 `far:`、`far-state:` 留着：A 那边已不是它的，状态用最后一次的。找回时 B 先照本地查权限，再 `Open{resume, only}` 让 A 接着跑（A 在 `Close` 时记下 `drove:<ID>`，只认原来那个 B）。
-- 新建：B 加成员时调 `Open{login, channel, cwd, new}`，`new` 是 B 本机加成员时开会话用的同一份 `NewSession`（角色、模型、努力、模式、预设、按键、人设、名字），A 用开自己会话的同一条路（`create`：角色在 A 找，种类须是共享的那种）新建一个会话（不进侧边栏），只换掉 B 那边的东西（种类取共享的、目录在 A、B 的会话和组不带，头像 B 自己存）。按角色加的，B 存的头像是 A 那个角色的。移出频道调 `Close`。
+- 新建：B 加成员时调 `Open{login, channel, new}`，`new` 是 B 本机加成员时开会话用的同一份 `NewSession`（角色、模型、努力、模式、预设、按键、人设、名字、目录），A 用开自己会话的同一条路（`create`：角色在 A 找，种类须是共享的那种）新建一个会话（不进侧边栏），只换掉 B 那边的东西（种类取共享的；目录须在共享给 B 的组里，没给是共享时定的；B 的会话和组不带，头像 B 自己存）。按角色加的，B 存的头像是 A 那个角色的。移出频道调 `Close`。
 - B 上的状态：A 推来的状态叠上 B 自己的名字、分组、所在频道（颜色是 A 的）；`Machine` 是那个应用。A 不在线时用最后一次存下的状态（`far-state:<ID>`，10 秒最多存一次），标 `Offline`，调用直接报“不在线”。
 - 文件：B 的页面打开这个会话里的文件时经 `FileRead` 从 A 分块取（每块至多 4 MB，同共享文件夹的 `FolderRead`），大小同本机。A 是旧版（没有 `FileRead`）：对方版本过旧，取不到。
 - 附件（kumo，2026-12-08）：B 把带附件的话交给 A 跑的 agent 时（整条给的附件：叫它的那条和它之前同一人的几条；`relay.GiveFiles`，命令也走这里），先经 `UploadPart` 分块（每块至多 4 MB）把每个文件传进 A 上这个会话的上传目录（同 A 页面上的上传：`.iridium/uploads`），话里写 A 的路径。B 的路径从不给 A 的 agent。大小同本机的上传（`uploads.maxFile`，默认 2 GB）。传不过去的（过大、A 不在线、A 太旧、失败）写成 `[附件] 名字（未传到本机：原因）`。

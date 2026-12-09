@@ -199,7 +199,7 @@ func (p linkPeer) AskFor(id, request string) string {
 // Ir: B as a call's Ir here (session.Call): the link's ID.
 func (p linkPeer) Ir() string { return p.l.ID }
 
-// Open makes a session of what B is shared as o.Login, in no channel here, in the folder o.Cwd
+// Open makes a session of what B is shared as o.Login, in no channel here, in the folder o.New.Cwd
 // (within one shared with B: linkCwd) or the one the login was shared with, or finds again the
 // one it asks to carry on: one driven for it before, or one that ran at this computer's executor
 // for it (revive). Its ID here is what B is answered: one B named by an ID of its own before
@@ -250,10 +250,14 @@ func (p linkPeer) Open(ctx context.Context, o sessions.Open) (string, error) {
 		return "", fmt.Errorf("%w: %s is no session run for it here", session.ErrNotFound, o.Resume)
 	}
 	if here == "" {
+		var start api.NewSession
+		if o.New != nil {
+			start = *o.New
+		}
 		// In the folder B asks, if it is in one shared with B (linkShares); else the offer's.
 		cwd := off.Cwd
-		if o.Cwd != "" {
-			dir, err := p.linkCwd(ctx, o.Cwd)
+		if start.Cwd != "" {
+			dir, err := p.linkCwd(ctx, start.Cwd)
 			if err != nil {
 				return "", err
 			}
@@ -263,10 +267,6 @@ func (p linkPeer) Open(ctx context.Context, o sessions.Open) (string, error) {
 		// as they list the roles, readsChoices), of the kind shared, in that folder at this
 		// computer; nothing of B's place (its session, workspace, channel, a face B keeps itself:
 		// farMember). The name B asked for kept here, where its name is (docs/link.md).
-		start := api.NewSession{Model: o.Model, Effort: o.Effort, Nick: o.Nick}
-		if o.New != nil {
-			start = *o.New
-		}
 		start.Agent, start.Computer, start.Cwd, start.ForChannel = api.Agent(off.Agent), gate.HostID, cwd, true
 		start.Caller, start.Workspace, start.Members, start.Node, start.Text, start.Avatar = "", 0, nil, "", "", ""
 		host := caller{Identity: gate.HostIdentity}

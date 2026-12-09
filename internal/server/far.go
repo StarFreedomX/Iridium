@@ -229,7 +229,7 @@ func (s *Server) farMember(ctx context.Context, c caller, ch string, req api.New
 	}
 	start.Agent, start.Cwd, start.Nick = api.Agent(req.Login), req.Cwd, req.Nick
 	rm := s.far.Remote(req.App)
-	id, err := rm.Open(ctx, sessions.Open{Login: req.Login, Model: req.Model, Effort: req.Effort, Channel: s.channelName(ch), Nick: req.Nick, Cwd: req.Cwd, New: &start})
+	id, err := rm.Open(ctx, sessions.Open{Login: req.Login, Channel: s.channelName(ch), New: &start})
 	if err != nil {
 		return "", err
 	}

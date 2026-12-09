@@ -37,20 +37,14 @@ type Open struct {
 	Login  string `json:"login"`
 	Resume string `json:"resume,omitempty"`
 	// Only: Resume or nothing (ErrNotFound), never one made anew.
-	Only   bool   `json:"only,omitempty"`
-	Model  string `json:"model,omitempty"`
-	Effort string `json:"effort,omitempty"`
-	// Channel, Nick: where it is a member there, as what (this Iridium's list of what it runs
-	// for others).
+	Only bool `json:"only,omitempty"`
+	// Channel: where it is a member there (this Iridium's list of what it runs for others).
 	Channel string `json:"channel,omitempty"`
-	Nick    string `json:"nick,omitempty"`
-	// Cwd: the folder it is made in, there, within a folder of a group shared with this one
-	// (PeerFolders); refused outside them. None: the one the login was shared with.
-	Cwd string `json:"cwd,omitempty"`
-	// New: the start asked for there, as a session of that Iridium's own is started (its role,
-	// model, effort, mode, preset, key, persona, name; its folder Cwd): made here as one of this
-	// one's is, but for what is of that Iridium's place alone. Over Model, Effort, Nick and Cwd
-	// above, which an Iridium before it sends alone.
+	// New: one made anew, as that Iridium starts a session of its own (its role, model, effort,
+	// mode, preset, key, persona, name): made here as one of this one's is, of the kind the login
+	// is, but for what is of that Iridium's place alone. Its Cwd: the folder it is made in here,
+	// within a folder of a group shared with that one (PeerFolders), refused outside them; none,
+	// the one the login was shared with. Nil: a start of the kind as it is.
 	New *api.NewSession `json:"new,omitempty"`
 }
 

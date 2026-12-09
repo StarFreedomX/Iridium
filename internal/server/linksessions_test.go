@@ -84,7 +84,7 @@ func TestLinkSessions(t *testing.T) {
 	if _, err := rm.Choices(ctx, "nobody"); !errors.Is(err, session.ErrNotFound) {
 		t.Fatalf("choices of none: %v", err)
 	}
-	id, err := rm.Open(ctx, sessions.Open{Login: "claude", Effort: "low"})
+	id, err := rm.Open(ctx, sessions.Open{Login: "claude", New: &api.NewSession{Effort: "low"}})
 	if err != nil {
 		t.Fatal(err)
 	}
