@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"reflect"
 	"slices"
 	"sync"
 	"sync/atomic"
@@ -188,6 +189,7 @@ func TestRemote(t *testing.T) {
 	r := NewRouter(&none{})
 	rm := r.Remote("appA")
 	rm.Takes = []string{TakesIr}
+	rm.Name = func() string { return "Bravo" }
 	var mu sync.Mutex
 	var notices []session.Notice
 	states := map[string]json.RawMessage{}
@@ -201,8 +203,8 @@ func TestRemote(t *testing.T) {
 		time.Sleep(time.Millisecond)
 	}
 
-	// What B takes, told A as it connects, before anything else.
-	if h := <-greeted; len(h.Takes) != 1 || h.Takes[0] != TakesIr {
+	// What B takes and its own name, told A as it connects, before anything else.
+	if h := <-greeted; len(h.Takes) != 1 || h.Takes[0] != TakesIr || h.Name != "Bravo" {
 		t.Fatalf("greeted: %+v", h)
 	}
 	// Asked by ID: not that Iridium's before Put.
@@ -241,11 +243,11 @@ func TestRemote(t *testing.T) {
 	}
 	// Variadic and an Injection cross whole.
 	// The call crosses: its channel and message as B says, its source and Iridium as A names B.
-	call := session.Call{Ir: "forged", Channel: "c1", Seq: 7, From: "x", Who: "u1", Name: "Ann"}
+	call := session.Call{Ir: "forged", Channel: "c1", Seq: 7, From: "x", Who: "u1", Name: "Ann", Computers: []api.CallComputer{{OS: "linux"}, {Name: "box", OS: "windows", Offline: true}}}
 	if in, q, err := r.SendAs(ctx, id, "i1", "hi", call, false, agent.Image{MediaType: "image/png", Data: []byte{1}}); err != nil || in != "i1" || !q || local.images != 1 {
 		t.Fatalf("send: %q %v %v %d", in, q, err, local.images)
 	}
-	if want := (session.Call{Ir: "l1", Channel: "c1", Seq: 7, From: session.FromLogin("app", "u1", "link"), Who: "u1", Name: "Ann"}); local.call != want {
+	if want := (session.Call{Ir: "l1", Channel: "c1", Seq: 7, From: session.FromLogin("app", "u1", "link"), Who: "u1", Name: "Ann", Computers: call.Computers}); !reflect.DeepEqual(local.call, want) {
 		t.Fatalf("call: %+v", local.call)
 	}
 	if ok, err := r.SendIfRunning(ctx, id, "i2", assemble.Input("line")); err != nil || !ok || local.line != "line" {
@@ -427,11 +429,15 @@ func TestRemote(t *testing.T) {
 type stateCounter struct {
 	Conn
 	calls atomic.Int32
+	turns atomic.Int32 // InTurn RPCs
 }
 
 func (c *stateCounter) Write(ctx context.Context, m Msg) error {
 	if m.M == "State" {
 		c.calls.Add(1)
+	}
+	if m.M == "InTurn" {
+		c.turns.Add(1)
 	}
 	return c.Conn.Write(ctx, m)
 }
@@ -481,7 +487,21 @@ func TestRemoteStateCache(t *testing.T) {
 		}
 	}
 	h, first := connect(map[string]bool{"s2": true})
+	// One the peer does not know has no turn, and that is known: asked once, by InTurn itself,
+	// then answered as State's absence is, with no State asked for it.
+	for range 20 {
+		if in, known := r.InTurn("s3"); in || !known {
+			t.Fatalf("InTurn of a missing session: %v, %v", in, known)
+		}
+	}
+	missing("s3")
+	if n, st := first.turns.Load(), first.calls.Load(); n != 1 || st != 0 {
+		t.Fatalf("a missing session asked 20 times: %d InTurn RPCs, %d State RPCs, want 1 and 0", n, st)
+	}
 	missing("s1")
+	if in, known := r.InTurn("s1"); in || !known || first.turns.Load() != 1 {
+		t.Fatalf("InTurn after State's absence: %v, %v; %d InTurn RPCs", in, known, first.turns.Load())
+	}
 	missing("s2")
 	if n := first.calls.Load(); n != 2 {
 		t.Fatalf("two missing sessions: %d State RPCs, want 2", n)
@@ -518,4 +538,56 @@ func TestRemoteStateCache(t *testing.T) {
 		t.Fatalf("after reconnect: %+v, %v; %d State RPCs", row, ok, second.calls.Load())
 	}
 	missing("s2") // the previous connection's pushed state is no longer authoritative
+}
+
+// slowHello is a Conn whose Sub is followed by a call of r's, begun before the hello is written.
+type slowHello struct {
+	Conn
+	early func()
+}
+
+func (c *slowHello) Write(ctx context.Context, m Msg) error {
+	if m.Sub != nil && c.early != nil {
+		early := c.early
+		c.early = nil
+		defer func() {
+			early()
+			time.Sleep(50 * time.Millisecond) // the call has the connection now
+		}()
+	}
+	return c.Conn.Write(ctx, m)
+}
+
+// A call made as the connection is taken goes after this Iridium's hello: that Iridium refuses
+// one that speaks before it (ErrPeerOld), and the link was cut as an Iridium started.
+func TestRemoteHelloBeforeCalls(t *testing.T) {
+	r := NewRemote("peer")
+	r.Takes = []string{TakesIr}
+	a, b := pipes()
+	local := &fake{}
+	greeted := make(chan Hello, 1)
+	served := make(chan error, 1)
+	go func() {
+		served <- Serve(t.Context(), a, local, NewFeed(local), hub.New(), peer{greeted: greeted}, "test", t.Logf)
+	}()
+	called := make(chan error, 1)
+	wire := &slowHello{Conn: b, early: func() {
+		go func() { _, err := r.State("s1"); called <- err }()
+	}}
+	go func() { _ = r.Attach(t.Context(), wire) }()
+	select {
+	case <-greeted:
+	case err := <-served:
+		t.Fatalf("refused: %v", err)
+	case <-time.After(10 * time.Second):
+		t.Fatal("no hello")
+	}
+	select {
+	case err := <-called:
+		if !errors.Is(err, session.ErrNotFound) {
+			t.Fatalf("the call made early: %v", err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("the call made early never answered")
+	}
 }

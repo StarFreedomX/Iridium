@@ -47,6 +47,8 @@ type Remote struct {
 	// Takes is what this Iridium takes of that one beyond the calls (Hello.Takes), told it as it
 	// connects.
 	Takes []string
+	// Name is this Iridium's own name, told that one with Takes (Hello.Name).
+	Name func() string
 	// Here makes a state of that Iridium's this one's: what this one keeps of the session itself
 	// (its name, group, channels here), over that one's. nil: its Iridium alone.
 	Here func(st *api.SessionState)
@@ -61,8 +63,11 @@ type Remote struct {
 	// sessions' (Archive); its states say it (Here).
 	SetArchived func(id string, on bool) error
 
-	mu      sync.Mutex
-	conn    Conn
+	mu   sync.Mutex
+	conn Conn
+	// said is closed once this Iridium's hello is written on conn (or conn failed before): a
+	// call goes after it, since that Iridium refuses one that speaks before its hello.
+	said    chan struct{}
 	hello   Hello
 	next    int64
 	waiting map[int64]chan Msg
@@ -97,18 +102,25 @@ func (r *Remote) Attach(ctx context.Context, c Conn) error {
 	if m.Hello == nil || !slices.Contains(m.Hello.Gives, TakesIr) {
 		return refuse(c, fmt.Errorf("sessions: app %s: %w", r.App, ErrPeerOld))
 	}
+	hello := Hello{Takes: r.Takes}
+	if r.Name != nil {
+		hello.Name = r.Name()
+	}
+	said := make(chan struct{})
 	r.mu.Lock()
 	r.dropCalls()
 	clear(r.reads)
-	r.conn, r.hello = c, *m.Hello
+	r.conn, r.hello, r.said = c, *m.Hello, said
 	watched := slices.Clone(r.watched)
 	r.mu.Unlock()
 	defer r.offline(c)
-	if err := c.Write(ctx, Msg{Sub: &watched}); err != nil {
-		return err
+	err = c.Write(ctx, Msg{Sub: &watched})
+	if err == nil {
+		// After the Sub, at once: that Iridium waits for it (HelloWait).
+		err = c.Write(ctx, Msg{Hello: &hello})
 	}
-	// After the Sub, at once: that Iridium waits for it (HelloWait).
-	if err := c.Write(ctx, Msg{Hello: &Hello{Takes: r.Takes}}); err != nil {
+	close(said)
+	if err != nil {
 		return err
 	}
 	if r.OnConnect != nil {
@@ -331,11 +343,18 @@ func (r *Remote) call(ctx context.Context, method string, out []any, args ...any
 	m.ID = r.next
 	ch := make(chan Msg, 1)
 	r.waiting[m.ID] = ch
+	said := r.said
 	r.mu.Unlock()
 	drop := func() {
 		r.mu.Lock()
 		delete(r.waiting, m.ID)
 		r.mu.Unlock()
+	}
+	select {
+	case <-said:
+	case <-ctx.Done():
+		drop()
+		return ctx.Err()
 	}
 	if err := c.Write(ctx, m); err != nil {
 		drop()
@@ -523,13 +542,18 @@ func (r *Remote) readState(id string, refresh bool) (*api.SessionState, error) {
 			r.last[id] = last
 		}
 		if err == nil || errors.Is(err, session.ErrNotFound) {
-			r.reads[id] = &stateRead{until: time.Now().Add(stateTTL), err: err}
+			r.readLocked(id, err)
 		} else {
 			delete(r.reads, id)
 		}
 		r.mu.Unlock()
 		return last, err
 	}
+}
+
+// readLocked keeps what the peer answered of id (err: nil, or session.ErrNotFound) for stateTTL.
+func (r *Remote) readLocked(id string, err error) {
+	r.reads[id] = &stateRead{until: time.Now().Add(stateTTL), err: err}
 }
 
 func (r *Remote) State(id string) (*api.SessionState, error) {
@@ -595,9 +619,28 @@ func (r *Remote) Image(ctx context.Context, id, at string, n int) (name string, 
 	err = r.call(ctx, "Image", []any{&name, &data}, id, at, n)
 	return
 }
+
+// InTurn: one the peer does not know has no turn, and that is known: kept as State's absence is
+// (reads), by whichever asked first, so it is asked once in stateTTL and not each time.
 func (r *Remote) InTurn(id string) (in, known bool) {
-	_ = r.call(bg, "InTurn", []any{&in, &known}, id)
-	return
+	r.mu.Lock()
+	c, read := r.conn, r.reads[id]
+	absent := read != nil && read.done == nil && errors.Is(read.err, session.ErrNotFound) && (read.closed || time.Now().Before(read.until))
+	r.mu.Unlock()
+	if absent {
+		return false, true
+	}
+	err := r.call(bg, "InTurn", []any{&in, &known}, id)
+	if !errors.Is(err, session.ErrNotFound) {
+		return in, known
+	}
+	r.mu.Lock()
+	// A push, a lookup or a new connection since has the say.
+	if r.conn == c && r.reads[id] == read {
+		r.readLocked(id, session.ErrNotFound)
+	}
+	r.mu.Unlock()
+	return false, true
 }
 func (r *Remote) AskKind(id, request string) (k string) {
 	_ = r.call(bg, "AskKind", []any{&k}, id, request)

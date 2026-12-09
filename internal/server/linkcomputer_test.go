@@ -2,18 +2,23 @@ package server
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/kumoSleeping/iridium/internal/api"
+	"github.com/kumoSleeping/iridium/internal/config"
+	"github.com/kumoSleeping/iridium/internal/gate"
 	"github.com/kumoSleeping/iridium/internal/place"
 	"github.com/kumoSleeping/iridium/internal/session"
+	"github.com/kumoSleeping/iridium/internal/sessions"
 	"github.com/kumoSleeping/iridium/internal/term"
 )
 
@@ -454,4 +459,74 @@ func TestFarTurnBothSides(t *testing.T) {
 		t.Fatalf("cards at A: %+v", ns)
 	}
 	r.done(r.kumo)
+}
+
+// askedIr is irAt, each request it sends to the other Iridium counted.
+type askedIr struct {
+	irAt
+	n *atomic.Int64
+}
+
+func (x askedIr) Serve(w http.ResponseWriter, r *http.Request, ir, session string) bool {
+	x.n.Add(1)
+	return x.irAt.Serve(w, r, ir, session)
+}
+
+// What A needs of B to begin a turn B called and to read a place there came with B's hello (its
+// own name) and with the call (its person's computers): A asks B nothing for either, and has
+// B's own name again, as it is then, each time B's hello comes.
+func TestFarTurnToldNotAsked(t *testing.T) {
+	t.Parallel()
+	var asked atomic.Int64
+	a := startWith(t, func(s *Server, _ config.Config, _ string) { s.ir = askedIr{irAt: s.ir, n: &asked} })
+	r := newFarRigAt(t, a)
+	asked.Store(0)
+	r.call(r.kumo)
+	if given := a.givenWith(r.far, "HOLD"); !strings.Contains(given, "kumo's computers: host@Bravo") || !strings.Contains(given, "box@Bravo") {
+		t.Fatalf("given: %s", given)
+	}
+	c := caller{agent: true, session: r.far}
+	for _, ref := range []string{"box@Bravo", "box@Bee"} {
+		if at, err := a.s.placeRef(c, ref); err != nil || at.Kind != placeCaller || at.ID != "box@Bravo" {
+			t.Fatalf("%s: %+v %v", ref, at, err)
+		}
+	}
+	if n := asked.Load(); n != 0 {
+		t.Fatalf("A asked B %d times", n)
+	}
+	call, _ := a.s.route.WorkChannel(r.far)
+	// The one list: what kumo's turn of an agent B runs is told at B, with B's host before it.
+	who, _ := r.b.s.gate().Endpoint(r.kumo)
+	own := r.b.agentOf(r.b.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: place.At("", r.b.s.ownName()) + ":" + r.b.work}))
+	_, local, _ := relayFacts{r.b.s}.Computers(own, who.Identity())
+	_, far, _ := a.s.farComputersFor(r.far, call.Ir, gate.Identity{})
+	if len(local) == 0 || len(far) == 0 || far[0].Name != "host@Bravo" || !slices.Equal(far[1:], local) {
+		t.Fatalf("told in the turn B called: %+v; in one of B's own: %+v", far, local)
+	}
+	// A call of no one's (a script's, a subscription's): B's host alone.
+	if l := r.b.s.callComputers(r.far, ""); len(l) != 1 || l[0].Name != "" {
+		t.Fatalf("told with a call of no one's: %+v", l)
+	}
+	// A hello that says no name: no place there is read in its turn, by the name it has here
+	// neither (no such node, as of one not linked).
+	hello := a.s.ir.(askedIr).irAt.(linkIr).hello
+	told, _ := hello.Load(call.Ir)
+	hello.Store(call.Ir, sessions.Hello{Takes: told.(sessions.Hello).Takes})
+	if _, err := a.s.placeRef(c, "box@Bee"); !errors.Is(err, errNoNode) {
+		t.Fatalf("box@Bee with no own name told: %v", err)
+	}
+	hello.Store(call.Ir, told)
+	// B renamed, the link connected again: its hello says the name it has now.
+	if err := r.b.s.st.Keep(serverNameKey, "Charlie"); err != nil {
+		t.Fatal(err)
+	}
+	a.s.links.Restart()
+	for deadline := time.Now().Add(10 * time.Second); a.s.ir.Name(call.Ir) != "Charlie"; time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("B's own name after it connected again: %q", a.s.ir.Name(call.Ir))
+		}
+	}
+	if at, err := a.s.placeRef(c, "box@Charlie"); err != nil || at.Kind != placeCaller || at.ID != "box@Charlie" {
+		t.Fatalf("box@Charlie: %+v %v", at, err)
+	}
 }
