@@ -318,7 +318,11 @@ func shList(e *env, mine bool) int {
 		if e.do("GET", "/v1/internal/apps", nil, &apps) == nil {
 			names[""] = place.At("", apps.OwnName)
 			for _, a := range apps.Apps {
-				if !a.Host {
+				switch {
+				case a.Host:
+				case a.Type == "iridium": // another Iridium linked here: its host
+					names[a.ID] = place.At("", a.Name)
+				default:
 					names[a.ID] = place.At(a.Name, apps.OwnName)
 				}
 			}

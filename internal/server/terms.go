@@ -99,28 +99,49 @@ func (s *Server) termComputer(c caller, ref string) (placeAt, error) {
 	return at, err
 }
 
-// errTermPage: a shell is a person's, here and at another Iridium.
+// errTermPage: a shell is a person's; an agent's ir, and another Iridium's agent (agentAsks), open none.
 var errTermPage = &access.Denied{Reason: "a shell is opened by a person; an agent runs a command line (ir sh)"}
 
 // nodeTermSend sends r, about the terminals at the host of Iridium app (path there), on by this
-// one's link to it (nodeSend), that one deciding as for its host (termsAt). Who asks is the
-// person, as from a page: an agent of a turn of one of this Iridium's people goes as that
-// person's login there (actsAs: its caller's identity), not as its own. A terminal there is
-// named here as that Iridium's channels are, "<app>/<id>" (remoteID; termHere).
+// one's link to it (nodeSend), that one deciding as for its host (termsAt). Who asks is who
+// nodeSend carries for any route (linkLogin): a person by their login there, an agent by its own
+// ("agent:<session>"), an agent still there (agentAsks). A terminal there is named here as that
+// Iridium's channels are, "<app>/<id>" (remoteID; termHere).
 func (s *Server) nodeTermSend(w http.ResponseWriter, r *http.Request, app, path string) {
-	s.nodeSend(w, s.asPerson(r), app, path, nil, termHere)
+	s.nodeSend(w, r, app, path, nil, termHere)
 }
 
-// asPerson is r with an agent's caller made the person its turn is for, one of this Iridium's
-// people not a guest (manager): no session, no agent. Any other caller as it came.
-func (s *Server) asPerson(r *http.Request) *http.Request {
-	c := callerOf(r)
-	if !c.byAgent() || !s.manager(c) {
-		return r
+// agentAsks: an agent sent c, not a person: its ir here (byAgent), or another Iridium's agent by
+// its login of that Iridium's app ("agent:<session>": linkLogin).
+func (s *Server) agentAsks(c caller) bool {
+	return c.byAgent() || strings.HasPrefix(c.Login, "agent:") && s.isLinkCaller(c)
+}
+
+// nodeTermID is terminal id of Iridium app as named here.
+func nodeTermID(app, id string) string { return app + "/" + id }
+
+// nodeTerms are the terminals c opened at the hosts of the Iridiums linked here that it reaches
+// (readsShared), as each lists them to it (GET internal/terms?mine there), named as here: one
+// request for each, at most remoteWait; one not connected or that refuses has none.
+func (s *Server) nodeTerms(ctx context.Context, c caller) []api.Term {
+	var out []api.Term
+	for _, app := range s.nodeApps() {
+		if id, _ := s.linkc.Of(app); !s.readsShared(c, app) || !s.linkc.Online(id) {
+			continue
+		}
+		var ts []api.Term
+		nctx, cancel := context.WithTimeout(ctx, remoteWait)
+		err := s.nodeGet(nctx, c, app, "/v1/internal/terms?mine", &ts)
+		cancel()
+		if err != nil {
+			continue
+		}
+		for _, t := range ts {
+			t.ID, t.Computer = nodeTermID(app, t.ID), app
+			out = append(out, t)
+		}
 	}
-	p := caller{Identity: c.Identity}
-	p.Identity.Session = ""
-	return r.WithContext(context.WithValue(r.Context(), callerKey{}, p))
+	return out
 }
 
 // termHere is raw, a terminal (api.Term) or its screen (api.TermScreen) as Iridium n.app answers
@@ -134,13 +155,13 @@ func termHere(n nodeIDs, raw []byte) []byte {
 	var id string
 	switch {
 	case json.Unmarshal(m["term"], &id) == nil && id != "":
-		m["term"], _ = json.Marshal(n.app + "/" + id)
+		m["term"], _ = json.Marshal(nodeTermID(n.app, id))
 		var text string
 		if json.Unmarshal(m["text"], &text) == nil {
-			m["text"], _ = json.Marshal(strings.ReplaceAll(text, "ir sh "+id+" ", "ir sh "+n.app+"/"+id+" "))
+			m["text"], _ = json.Marshal(strings.ReplaceAll(text, "ir sh "+id+" ", "ir sh "+nodeTermID(n.app, id)+" "))
 		}
 	case json.Unmarshal(m["id"], &id) == nil && id != "":
-		m["id"], _ = json.Marshal(n.app + "/" + id)
+		m["id"], _ = json.Marshal(nodeTermID(n.app, id))
 		m["computer"], _ = json.Marshal(n.app)
 	default:
 		return raw
@@ -170,7 +191,7 @@ func (s *Server) nodeTerm(w http.ResponseWriter, r *http.Request, app, id string
 // refusal is the answer.
 func (s *Server) nodeTermSocket(w http.ResponseWriter, r *http.Request, app, path string) {
 	c := callerOf(r)
-	if c.byAgent() {
+	if s.agentAsks(c) {
 		forbid(w, errors.New("a terminal's bytes are for a page; an agent reads its screen (ir sh "+r.PathValue("id")+")"))
 		return
 	}
@@ -303,6 +324,8 @@ func (s *Server) termList(w http.ResponseWriter, r *http.Request) {
 			out = append(out, termInfo(t))
 		}
 	}
+	// Those it opened at the hosts of the Iridiums linked here, as farTerms has the caller's.
+	out = append(out, s.nodeTerms(r.Context(), c)...)
 	reply(w, http.StatusOK, out)
 }
 
@@ -334,7 +357,7 @@ func (s *Server) termNew(w http.ResponseWriter, r *http.Request) {
 	if err == nil && at.Kind != placeNode {
 		err = s.termsAt(c, computer)
 	}
-	if err == nil && c.byAgent() {
+	if err == nil && s.agentAsks(c) {
 		err = errTermPage
 	}
 	if err != nil {
@@ -573,7 +596,7 @@ func (s *Server) termPin(w http.ResponseWriter, r *http.Request, t *term.Termina
 // termStop is DELETE /v1/internal/terms/{id}: its program ended (a hangup, then for good). By an
 // agent, unpinned too: the people's tab goes with it (a person's 结束 leaves it, to be closed).
 func (s *Server) termStop(w http.ResponseWriter, r *http.Request, t *term.Terminal) {
-	if callerOf(r).byAgent() && t.Pin(false) {
+	if s.agentAsks(callerOf(r)) && t.Pin(false) {
 		s.termsChanged()
 	}
 	t.Stop()
@@ -700,7 +723,7 @@ func (s *Server) termOpen(ctx context.Context, c caller, computer, line, cwd str
 	}
 	in := term.Info{ID: s.terms.NewID(), Computer: computer, Line: line, Cwd: cwd, By: by, Opener: opener(c), Session: c.session}
 	// An agent's (its command line, its shell): nothing pages in it.
-	agent := line != "" || c.byAgent()
+	agent := line != "" || s.agentAsks(c)
 	if computer == "" {
 		env := term.Env(s.m.ShellEnv(), in.ID, agent)
 		t := s.terms.Add(in, cols, rows)
@@ -988,7 +1011,7 @@ func (s *Server) runPlain(w http.ResponseWriter, r *http.Request, computer strin
 // from the last (some were not kept: the page starts its drawing again), {"t":"exit",…} at its
 // end; up {"t":"resize","cols","rows"}. A person's alone: an agent reads the screen.
 func (s *Server) termSocket(w http.ResponseWriter, r *http.Request, t *term.Terminal) {
-	if c := callerOf(r); c.byAgent() {
+	if c := callerOf(r); s.agentAsks(c) {
 		forbid(w, errors.New("a terminal's bytes are for a page; an agent reads its screen (ir sh "+t.ID+")"))
 		return
 	}

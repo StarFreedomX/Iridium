@@ -26,6 +26,7 @@ import (
 	"github.com/kumoSleeping/iridium/internal/discover"
 	"github.com/kumoSleeping/iridium/internal/gate"
 	serverlink "github.com/kumoSleeping/iridium/internal/link"
+	"github.com/kumoSleeping/iridium/internal/satori"
 	"github.com/kumoSleeping/iridium/internal/session"
 	"github.com/kumoSleeping/iridium/internal/sessions"
 	"github.com/kumoSleeping/iridium/internal/store"
@@ -843,11 +844,11 @@ func TestNodeHostTerm(t *testing.T) {
 	if at == nil || len(b.s.terms.List()) != 0 {
 		t.Fatalf("the terminal is A's: at A %v, at B %d", at != nil, len(b.s.terms.List()))
 	}
-	// At A it is the person's of the agent's turn: their login of B's app there, as from B's page.
+	// At A it is the agent's own login of B's app there, as its words in A's channels are; no
+	// session of A's.
 	whose := a.s.links.List()[0].App
-	who, _ := b.s.actsAs(b.agentOf(ch))
-	if who.Login == "" || at.Session != "" || at.Opener != whose+"/"+who.Login {
-		t.Fatalf("opened at A by %q (session %q), want %s/%s", at.Opener, at.Session, whose, who.Login)
+	if at.Session != "" || at.Opener != whose+"/agent:"+b.agentOf(ch) {
+		t.Fatalf("opened at A by %q (session %q), want %s/agent:%s", at.Opener, at.Session, whose, b.agentOf(ch))
 	}
 	// Read, typed into, from B, by its ID there (the slash escaped, as ir sh sends it).
 	id := url.PathEscape(sc.Term)
@@ -880,9 +881,39 @@ func TestNodeHostTerm(t *testing.T) {
 	}
 	// A person's shell at A's host, from B's page: opened there, drawn and typed into here. An
 	// agent opens none, there as here.
-	if code := b.do(own, "POST", "/v1/internal/terms", api.NewTerm{Computer: host}, &raw); code != 403 {
+	// The words a local agent gets for a shell here; A says the same to the agent's login, asked
+	// by B's TOKEN there.
+	const noShell = "a shell is opened by a person; an agent runs a command line (ir sh)"
+	if code := b.do(own, "POST", "/v1/internal/terms", api.NewTerm{Computer: atRef("")}, &raw); code != 403 || !strings.Contains(raw, noShell) {
+		t.Fatalf("an agent's shell at B: %d %s", code, raw)
+	}
+	if code := b.do(own, "POST", "/v1/internal/terms", api.NewTerm{Computer: host}, &raw); code != 403 || !strings.Contains(raw, noShell) {
 		t.Fatalf("an agent's shell at A: %d %s", code, raw)
 	}
+	var tok string
+	for _, x := range b.s.links.Tokens() {
+		tok = x
+	}
+	as := http.Header{satori.HeaderPlatform: {satori.Platform}, satori.HeaderUser: {"agent:" + b.agentOf(ch)}}
+	if code := a.doWith(tok, "POST", "/v1/internal/terms", api.NewTerm{}, &raw, as); code != 403 || !strings.Contains(raw, noShell) {
+		t.Fatalf("an agent's login's shell, at A: %d %s", code, raw)
+	}
+	// What a long one says to read it all by names it as here.
+	b.want(200, own, "POST", "/v1/internal/terms/run", api.TermRun{Computer: host, Line: `seq 1 1000; printf 'q? '; read x`}, &sc)
+	if !strings.HasPrefix(sc.Term, node+"/") || !strings.Contains(sc.Text, "ir sh "+sc.Term+" --full") {
+		t.Fatalf("its hint: %q of %s", sc.Text, sc.Term)
+	}
+	long := sc.Term
+	// Listed at B: those the agent opened at A, by their IDs here, at A's host; no one else's.
+	other := b.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: atHost(b.work), Text: "second"})
+	b.waitReply("web", other, "ok: second")
+	var ts, none []api.Term
+	b.want(200, own, "GET", "/v1/internal/terms", nil, &ts)
+	b.want(200, "agent-in:"+b.agentOf(other), "GET", "/v1/internal/terms", nil, &none)
+	if i := slices.IndexFunc(ts, func(x api.Term) bool { return x.ID == long }); i < 0 || ts[i].Computer != node || ts[i].Ended != 0 || len(none) != 0 {
+		t.Fatalf("listed at B: %+v; to another agent: %+v", ts, none)
+	}
+	b.want(200, own, "DELETE", "/v1/internal/terms/"+url.PathEscape(long), nil, nil)
 	var sh api.Term
 	b.want(200, "web", "POST", "/v1/internal/terms", api.NewTerm{Computer: host, Cwd: a.work}, &sh)
 	there, named = strings.CutPrefix(sh.ID, node+"/")
@@ -906,5 +937,46 @@ func TestNodeHostTerm(t *testing.T) {
 	}
 	if b.s.readsShared(caller{Identity: gate.Identity{App: gate.WebApp, Login: guest.ID}, agent: true, session: b.agentOf(ch)}, node) {
 		t.Fatal("an agent of a guest's turn reads what A shares")
+	}
+}
+
+// B's own agent, in B's channel shared with A, woken there by A's person over the Link, runs a
+// command line at A's host (kumo, 2026-12-09, #4334: every host of a Link, whoever's turn it
+// is): sent on as the agent's login there, run at A.
+func TestNodeHostTermTheirTurn(t *testing.T) {
+	t.Parallel()
+	a, b := start(t), start(t)
+	node, room, whose := remoteRoom(t, b, a) // B's room, shared with A: node B at A, whose A at B
+	var ms api.ChannelMembers
+	b.want(200, "web", "POST", "/v1/internal/channels/"+room+"/members", api.NewMember{Agent: api.AgentClaude, Nick: "Mio"}, &ms)
+	i := slices.IndexFunc(ms.Members, func(m api.ChannelMember) bool { return m.Shown == "Mio" })
+	if i < 0 {
+		t.Fatalf("members: %+v", ms.Members)
+	}
+	mio := ms.Members[i].Session
+	// A's person speaks in B's room through the link: the agent's turn is theirs.
+	a.wantSat(200, "web", "message.create", map[string]any{"channel_id": node + "/" + room, "content": "@Mio HOLD"}, nil)
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		if o, ok := b.s.actsAs(mio); ok && o.App == whose && o.Login == a.s.meID() {
+			break
+		}
+		if time.Now().After(deadline) {
+			o, _ := b.s.actsAs(mio)
+			t.Fatalf("the turn at B is %+v, not %s/%s", o, whose, a.s.meID())
+		}
+	}
+	var sc api.TermScreen
+	b.want(200, "agent-in:"+mio, "POST", "/v1/internal/terms/run", api.TermRun{Computer: "host@" + b.s.nodeName(whose), Cwd: a.work, Line: `echo there > ran-at-a`, Wait: 5}, &sc)
+	there, named := strings.CutPrefix(sc.Term, whose+"/")
+	if _, err := os.Stat(filepath.Join(a.work, "ran-at-a")); err != nil || !named {
+		t.Fatalf("the line did not run at A: %v, %+v", err, sc)
+	}
+	if at := a.s.terms.Get(there); at == nil || at.Opener != node+"/agent:"+mio {
+		t.Fatalf("at A: %+v", at)
+	}
+	// A shell: none for an agent, as here.
+	var raw string
+	if code := b.do("agent-in:"+mio, "POST", "/v1/internal/terms", api.NewTerm{Computer: "host@" + b.s.nodeName(whose)}, &raw); code != 403 || !strings.Contains(raw, "a shell is opened by a person; an agent runs a command line (ir sh)") {
+		t.Fatalf("its shell at A: %d %s", code, raw)
 	}
 }
