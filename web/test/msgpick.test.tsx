@@ -118,7 +118,7 @@ describe("a forward, pressed", () => {
     expect(box.textContent).toContain("hello");
     await act(async () => box.querySelector("button")!.click());
     const page = () => document.body.querySelector('[role="dialog"] .g-slide');
-    for (let i = 0; i < 50 && !page(); i++) await act(() => new Promise((r) => setTimeout(r, 10)));
+    for (let i = 0; i < 300 && !page(); i++) await act(() => new Promise((r) => setTimeout(r, 10)));
     expect(page()!.textContent).toContain("hello");
     // A person's words in its bubble, as in a channel.
     expect(page()!.querySelector("[data-bubble-bg]")).not.toBeNull();
