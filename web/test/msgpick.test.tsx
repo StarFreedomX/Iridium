@@ -13,6 +13,7 @@ import { msgOf } from "../src/chat/channel/lib";
 import { stepPick } from "../src/chat/channel/pickrange";
 import { splitForwards } from "../src/chat/forward";
 import { ForwardCard } from "../src/chat/forwardcard";
+import "../src/chat/forwardpage";
 import { clipFrom, clipOf, fetchFwd, sendForm } from "../src/chat/fwdclip";
 import { fwdLink, fwdRefs, hasFwd, } from "../src/chat/fwdlink";
 import { t } from "../src/i18n";
@@ -118,7 +119,10 @@ describe("a forward, pressed", () => {
     expect(box.textContent).toContain("hello");
     await act(async () => box.querySelector("button")!.click());
     const page = () => document.body.querySelector('[role="dialog"] .g-slide');
-    for (let i = 0; i < 300 && !page(); i++) await act(() => new Promise((r) => setTimeout(r, 10)));
+    // Its page is a lazy part: loaded here already, so the window is drawn once act settles.
+    await act(async () => {
+      await import("../src/chat/forwardpage");
+    });
     expect(page()!.textContent).toContain("hello");
     // A person's words in its bubble, as in a channel.
     expect(page()!.querySelector("[data-bubble-bg]")).not.toBeNull();
