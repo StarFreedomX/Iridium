@@ -343,10 +343,28 @@ func (x *Index) workspace(w store.Workspace, gone map[store.GoneFolder]int64) ap
 	out := api.Workspace{ID: w.ID, Name: w.Name, Path: w.Path, Only: x.onlyOwn(w), Scratch: x.scratch(w.Path), Gone: x.goneGroup(gone, w.Path)}
 	if p := place.FromKey(w.Path); p.App != "" {
 		out.Computer, out.ComputerName, out.Folder = p.App, x.computerName(p.App), p.Path
-		// Its computer not connected (none known without executors): 已断开.
-		out.Offline = x.hub != nil && !x.connected(p.App)
+		// Its computer not connected (none known without executors), its node's link down: 已断开.
+		out.Offline = !x.online(p.App)
 	}
 	return out
+}
+
+// online: the computer or node of app id is connected now: a node by its link (SetNodes), a
+// computer by the executors (none known without them: connected).
+func (x *Index) online(id string) bool {
+	if f := x.nodeOnline.Load(); f != nil {
+		if on, node := (*f)(id); node {
+			return on
+		}
+	}
+	return x.hub == nil || x.connected(id)
+}
+
+// SetNodes tells the index which apps are other Iridiums linked here and whether each link is
+// up (f: online, node), for their groups (api.Workspace.Offline), and lists them again.
+func (x *Index) SetNodes(f func(id string) (online, node bool)) {
+	x.nodeOnline.Store(&f)
+	x.Changed()
 }
 
 // computerName is computer id's name now, as the server names its app (SetNames); "" unknown.

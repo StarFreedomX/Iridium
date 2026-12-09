@@ -134,6 +134,8 @@ type Index struct {
 
 	// computerNames: each computer's name by its app ID (SetNames).
 	computerNames atomic.Pointer[func(id string) string]
+	// nodeOnline: whether an app is another Iridium linked here, and its link up (SetNodes).
+	nodeOnline atomic.Pointer[func(id string) (online, node bool)]
 
 	namesMu sync.Mutex
 	names   map[string]string // Codex's thread names
@@ -568,6 +570,10 @@ func (x *Index) regrouped() {
 	x.regroup = true
 	x.mu.Unlock()
 }
+
+// Regroup says the groups changed (a link to another Iridium came or went: Workspace.Offline):
+// they are told at the next settle.
+func (x *Index) Regroup() { x.regrouped() }
 
 // Sessions is every session found on disk, as the list has it; the overlay (names, pins,
 // workspaces) is the session manager's to add.

@@ -470,6 +470,13 @@ func (s *Server) ServeOn(ctx context.Context, f *Front) error {
 			info, _ := s.gate().Endpoint(id)
 			return info.Name
 		})
+		// A group at another Iridium's folder is connected as its link is (nodeOnline).
+		s.Discover.SetNodes(func(id string) (bool, bool) {
+			if !s.isNodeApp(id) {
+				return false, false
+			}
+			return s.linkc != nil && s.nodeOnline(id), true
+		})
 	}
 	if f.h[0].Load() == nil {
 		f.Use(s.Handler(false), s.Handler(true))

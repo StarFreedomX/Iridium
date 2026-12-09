@@ -26,7 +26,8 @@ type Workspace struct {
 	// that node's app ID here.
 	Node string `json:"node,omitempty"`
 	// Offline: where the group is is not connected now: its node (as last known), or its computer
-	// (Computer). The page greys the group and makes nothing new in it.
+	// (Computer), or the Iridium linked here whose folder it is (its link). The page greys the
+	// group and makes nothing new in it.
 	Offline bool `json:"offline,omitempty"`
 	// Gone: its folder is not on disk (its computer connected): the group stays, its channels are
 	// archived one by one (Session.Gone).
