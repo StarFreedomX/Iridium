@@ -756,6 +756,11 @@ export function LogLines({ r, n, l, one, big }: { r: Release; n?: number; l?: La
   const list = (lang === "en" ? r.en : r.zh).slice(0, n);
   return (
     <ul className={cn("m-0 flex list-none flex-col p-0", big ? "chat-body-text gap-2.5 text-md" : "gap-1.5 text-sm")}>
+      {/* Every version's first line (kumo, 2026-12-09): it is still in early testing. Drawn here,
+          not written into each version's file. */}
+      <li className="flex min-w-0 items-baseline gap-2.5 font-medium text-need">
+        <span className={cn("min-w-0 flex-1", one && "truncate")}>{tIn(lang, "home.early")}</span>
+      </li>
       {list.map((e, i) => (
         <li key={i} className="flex min-w-0 items-baseline gap-2.5">
           <span className={cn("shrink-0 font-medium", big ? "text-sm" : "text-xs", lang === "en" ? (big ? "w-17" : "w-14") : big ? "w-8" : "w-7", KIND_TONE[e.kind] ?? "text-ink-3")}>{tIn(lang, `home.kind.${e.kind}` as "home.kind.added")}</span>

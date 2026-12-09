@@ -353,6 +353,7 @@ export const en: Dict = {
   "home.today": "Today",
   "home.todayN": "Today {n}",
   "home.changelog": "Changelog",
+  "home.early": "⚠️ Still in internal testing and changing fast: use with care to avoid unnecessary loss",
   "home.history": "History",
   "home.entries": "{n} items",
   "home.online": "{n} online",
