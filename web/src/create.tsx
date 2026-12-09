@@ -135,7 +135,6 @@ export function NewHere({ w, trigger, open, setOpen, opened, sub }: { w: Workspa
     if (!open) return;
     setOpen(false);
     browse();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
   return cloneElement(trigger as ReactElement<{ onClick?: (e: MouseEvent) => void; onContextMenu?: (e: MouseEvent) => void; "aria-busy"?: boolean }>, {
     onClick: (e: MouseEvent) => (e.stopPropagation(), void here()),

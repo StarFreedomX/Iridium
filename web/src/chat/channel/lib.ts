@@ -468,6 +468,20 @@ export const atWords = (call: string) => (call.startsWith(AGENT) ? `<at id="${ca
  *  none, its id "agent:<session>"), else what it is shown as. */
 export const callOf = (r: Pick<AgentRow, "nick" | "call">) => r.call || r.nick;
 
+/** What @ may name in the composer's box (boxed.ts Name), one a line, an id and what it is shown
+ *  as split by a tab: each agent by its id, shown as it is shown now (one called by its id while it
+ *  had no name shows the name it has chosen since), and by its nick where it has one; each person
+ *  by name. */
+export function atNamesKey(agents: readonly Pick<AgentRow, "member" | "nick" | "call" | "name">[], people: readonly Pick<AgentRow, "nick">[]): string {
+  const out: string[] = [];
+  for (const a of agents) {
+    if (a.member.startsWith(AGENT)) out.push(`${a.member}\t${a.nick || a.name}`);
+    const call = callOf(a);
+    if (call && !call.startsWith(AGENT)) out.push(call);
+  }
+  return [...out, ...people.map((p) => p.nick)].join("\n");
+}
+
 /** The words that call nick (atWords) put into text over [a, b), as insertWords. */
 export const insertNick = (text: string, a: number, b: number, nick: string) => insertWords(text, a, b, atWords(nick));
 

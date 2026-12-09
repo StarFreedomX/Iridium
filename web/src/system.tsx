@@ -79,7 +79,6 @@ export function UpdateItem({ manages, shown }: { manages: boolean; shown: boolea
     if (!may || looked.current) return;
     looked.current = true;
     if (!working) look();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [may, shown]);
   if (!u) return null;
   // Kept while the daemon restarts (available is off by then): the row does not change back as the

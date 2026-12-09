@@ -223,7 +223,6 @@ export function Viewer({ src, name, close, corner, under, size, step, foot }: { 
   // Come before this page listened (from the cache).
   useEffect(() => {
     if (img.current?.complete && img.current.naturalWidth) (measure(), setLoaded(true));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // Still for a moment (its easing over), the scale goes into its size: drawn anew, sharp.

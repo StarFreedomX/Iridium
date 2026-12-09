@@ -4,7 +4,7 @@
 import { describe, expect, test } from "vitest";
 import type { ChannelMessage, ChannelPage } from "../src/api/client";
 import { boxed, edited, wordsAt } from "../src/chat/boxed";
-import { insertNick, insertWords, msgOf, quoteAt, startsAt, type Msg } from "../src/chat/channel/lib";
+import { atNamesKey, insertNick, insertWords, msgOf, quoteAt, startsAt, type Msg } from "../src/chat/channel/lib";
 import { oldRead } from "../src/chat/channel/folds";
 import { around } from "../src/chat/channel/jump";
 import { ChannelLog } from "../src/chat/channel/log";
@@ -64,6 +64,11 @@ describe("members named in the composer's box", () => {
     // One Backspace takes it whole; letters typed after it stay after the tag.
     expect(edited(words, "@Opus 5. look", 8, ids)).toEqual({ words: " look", caret: 0 });
     expect(edited(words, "@Opus 5.5 lookx", 15, ids)).toEqual({ words: words + "x", caret: 15 });
+  });
+  test("an agent called by its id before it had a name is shown by the name it chose since", () => {
+    const words = '<at id="agent:s1"/> look';
+    expect(atNamesKey([{ member: "agent:s1", nick: "Nagi", call: "Nagi", name: "Opus 5.5" }], [{ nick: "Ann" }])).toBe("agent:s1\tNagi\nNagi\nAnn");
+    expect(boxed(words, [{ id: "agent:s1", shown: "Nagi" }, "Nagi"]).value).toBe("@Nagi look");
   });
   test("an edit touching one takes it whole; a letter typed inside goes after it", () => {
     expect(edited("hi @pi x", "hi @p x", 5, names)).toEqual({ words: "hi  x", caret: 3 });

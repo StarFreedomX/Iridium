@@ -179,7 +179,6 @@ export function TopRight({ id }: { id: string }) {
     const take = () => may && takeAdd(id) && (ahead(), intend(), phone ? (setInviteFirst(true), setListOpen(true)) : setAdding(true));
     take();
     return onAskAdd(take);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id, may, phone]);
   // ⋯'s 添加 Agent on a phone: the computer's + panel, under the members' key.
   useEffect(() => onPressAdd((at) => at === id && may && (ahead(), setAdding(true))));
@@ -291,7 +290,6 @@ function MemberList({ id, intend, viewers, ask, script, inviteFirst, done }: { i
   const invite = () => pages && !pages.stack.some((p) => p.id === inviteId) && pages.push({ id: inviteId, title: t("channel.invite") });
   useEffect(() => {
     if (plus && inviteFirst) invite();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [plus, inviteFirst]);
   const first = agents.length > 0 ? t("channel.agents") : isFar(id) ? ((members?.members ?? []).some((m) => who(m).kind === "agent") ? t("channel.agents") : (members?.members.length ?? 0) > 0 ? t("channel.members") : "") : groups[0]?.name ?? (viewers.length > 0 ? t("channel.viewing") : "");
   const head = (label: string) =>

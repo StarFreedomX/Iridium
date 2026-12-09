@@ -58,7 +58,6 @@ export function useAhead(get: (() => void) | undefined, deps: unknown[]) {
       if (typeof cancelIdleCallback === "function") cancelIdleCallback(id);
       else clearTimeout(id);
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, deps);
   return get ? ahead(() => now.current?.()) : {};
 }
@@ -66,7 +65,6 @@ export function useAhead(get: (() => void) | undefined, deps: unknown[]) {
 /** A part of the page loaded as it is first drawn (React.lazy), whose code may be asked for ahead
  *  (lazy.ahead(): idle, a key pointed at): once come, it is drawn at once, in a popup's first frame,
  *  not its Suspense fallback first. ahead starts React's own load of it (its _init; React 19.3). */
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
 export function lazyAhead<T extends ComponentType<any>>(load: () => Promise<T>) {
   const part = lazy(() => load().then((c) => ({ default: c })));
   const inner = part as unknown as { _init: (p: unknown) => unknown; _payload: unknown };
