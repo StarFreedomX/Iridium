@@ -392,4 +392,20 @@ func TestPlaceForms(t *testing.T) {
 	for _, p := range []string{"host:" + l.work, "otae:/srv", "主机:/x"} {
 		refused("GET", "/v1/internal/files?path="+url.QueryEscape(p), nil, "names no computer")
 	}
+	// A computer may share a node's name (kumo #4310): X is the computer, @X the node.
+	pc, _, err := l.s.gate().CreateApp("otae", api.TypeComputer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	node, _ := l.s.gate().FindAppWhere("otae", isNode)
+	host := caller{Identity: localIdentity, socket: true}
+	if id, kind, err := l.s.placeRef(host, "otae"); err != nil || kind != placeComputer || id != pc.ID {
+		t.Errorf("otae: %q %v %v, want the computer %s", id, kind, err, pc.ID)
+	}
+	if id, kind, err := l.s.placeRef(host, "@otae"); err != nil || kind != placeNode || id != node.ID || node.ID == pc.ID {
+		t.Errorf("@otae: %q %v %v, want the node %s", id, kind, err, node.ID)
+	}
+	if id, kind, err := l.s.placeRef(host, "otae@"+own); err != nil || kind != placeComputer || id != pc.ID {
+		t.Errorf("otae@%s: %q %v %v", own, id, kind, err)
+	}
 }

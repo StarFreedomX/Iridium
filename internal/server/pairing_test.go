@@ -94,8 +94,13 @@ func TestExecPair(t *testing.T) {
 		t.Fatalf("no login: %d", code)
 	}
 	old := l.newApp("home-pc")
+	// A computer by that name already: names are unique among computers (an app's, not a
+	// computer, is another's: kumo #4310).
+	if _, _, err := l.s.gate().CreateApp("taken-pc", api.TypeComputer); err != nil {
+		t.Fatal(err)
+	}
 
-	hello := api.PairRequest{Name: "home-pc", OS: "windows", Arch: "x64", Program: "dsh-remote-iridium 0.1.0", Agents: []api.ExecAgent{{Agent: "dsh", Version: "0.2.2"}}, AgentShell: true}
+	hello := api.PairRequest{Name: "taken-pc", OS: "windows", Arch: "x64", Program: "dsh-remote-iridium 0.1.0", Agents: []api.ExecAgent{{Agent: "dsh", Version: "0.2.2"}}, AgentShell: true}
 	var taken api.Error
 	if code := l.public("POST", "/v1/internal/pair", "", hello, &taken); code != 409 || taken.Code != "name_taken" || taken.NameError != "taken" {
 		t.Fatalf("a taken name: %d %+v", code, taken)

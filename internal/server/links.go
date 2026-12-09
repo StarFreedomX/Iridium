@@ -177,11 +177,11 @@ func (s *Server) linkViews() []serverlink.View {
 // gate's error: an app left by a link taken away is not taken back by its name.
 func (s *Server) peerName(name, url string) (string, error) {
 	g := s.gate()
-	n, err := g.CheckName(name)
+	n, err := g.CheckName(name, linkAppType)
 	if !errors.Is(err, gate.ErrNameTaken) {
 		return n, err
 	}
-	if info, ok := g.Find(name); ok && info.Kind == gate.KindChannel && info.Type == linkAppType &&
+	if info, ok := g.FindAppWhere(name, isNode); ok &&
 		slices.ContainsFunc(s.links.List(), func(v serverlink.View) bool { return v.App == info.ID && v.URL == url }) {
 		return info.Name, nil
 	}
@@ -232,7 +232,7 @@ func (s *Server) openLinks() {
 type linkLocal struct{ s *Server }
 
 // linkAppType is the type B is shown as here: an Iridium.
-const linkAppType = "iridium"
+const linkAppType = gate.TypeIridium
 
 func (x linkLocal) Peer(app, name string) (string, error) {
 	g := x.s.gate()

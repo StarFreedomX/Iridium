@@ -58,7 +58,7 @@ func (s *Server) nodeRef(ref string) (string, error) {
 	if s.isSelf(ref) {
 		return "", nil
 	}
-	if info, ok := s.gate().FindApp(strings.TrimSpace(ref)); ok && isNode(info) {
+	if info, ok := s.gate().FindAppWhere(strings.TrimSpace(ref), isNode); ok {
 		return info.ID, nil
 	}
 	return "", fmt.Errorf("%w: %s (GET internal/nodes lists them)", errNoNode, ref)
@@ -67,18 +67,14 @@ func (s *Server) nodeRef(ref string) (string, error) {
 // computerRef is the computer ref names: "" this node's own, else a computer's app ID;
 // errNoComputer for none (another node is no computer: its folders are not reached from here).
 func (s *Server) computerRef(ref string) (string, error) {
+	ref = strings.TrimSpace(ref)
+	if id, ok := s.findComputer(ref); ok {
+		return id, nil
+	}
 	if s.isSelf(ref) {
 		return "", nil
 	}
-	info, ok := s.gate().FindApp(strings.TrimSpace(ref))
-	if ok && (s.isComputer(info) || s.Remote != nil && s.Remote.Find(info.ID) != nil) {
-		return info.ID, nil // a computer: paired as one, or its executor seen or connected
-	}
-	if s.Remote != nil {
-		if mc := s.Remote.Find(strings.TrimSpace(ref)); mc != nil {
-			return mc.ID(), nil // an executor connected by an ID the gate has no app of (tests, the dsh plugin's)
-		}
-	}
+	info, ok := s.gate().FindApp(ref)
 	switch {
 	case ok && isNode(info):
 		return "", fmt.Errorf("%w: %s is a node, another Iridium: write @%s", errNoComputer, info.Name, info.Name)
@@ -86,6 +82,27 @@ func (s *Server) computerRef(ref string) (string, error) {
 		return "", fmt.Errorf("%w: %s is an app, no computer", errNoComputer, info.Name)
 	}
 	return "", fmt.Errorf("%w: %s", errNoComputer, ref)
+}
+
+// findComputer is the computer ref names (its ID, name or an old name), among the computers
+// alone: paired as one, or its executor seen or connected; or an executor connected by an ID the
+// gate has no app of (tests, the dsh plugin's).
+func (s *Server) findComputer(ref string) (string, bool) {
+	ref = strings.TrimSpace(ref)
+	if ref == "" {
+		return "", false
+	}
+	if info, ok := s.gate().FindAppWhere(ref, func(info gate.EndpointInfo) bool {
+		return s.isComputer(info) || s.Remote != nil && s.Remote.Find(info.ID) != nil
+	}); ok {
+		return info.ID, true
+	}
+	if s.Remote != nil {
+		if mc := s.Remote.Find(ref); mc != nil {
+			return mc.ID(), true
+		}
+	}
+	return "", false
 }
 
 // Place kinds (placeRef).
@@ -121,16 +138,8 @@ func (s *Server) placeRef(c caller, ref string) (string, placeKind, error) {
 		if info, ok := s.gate().Endpoint(ref); ok && isNode(info) {
 			return info.ID, placeNode, nil
 		}
-		if err := s.notComputer(ref); err != nil {
-			return "", placeComputer, err
-		}
-		id, err := s.computerRef(ref)
+		id, err := s.computerHere(ref)
 		return id, placeComputer, err
-	}
-	if comp != "" {
-		if err := s.notComputer(comp); err != nil {
-			return "", placeComputer, err
-		}
 	}
 	// The node: the one that called c's turn, another, or here (none, this one's name or an old
 	// one of it: isSelf).
@@ -148,13 +157,26 @@ func (s *Server) placeRef(c caller, ref string) (string, placeKind, error) {
 		if comp == "" {
 			return "", placeHere, nil
 		}
-		id, err := s.computerRef(comp)
+		id, err := s.computerHere(comp)
 		return id, placeComputer, err
 	}
 	if comp != "" {
 		return "", placeNode, fmt.Errorf("%w: %s is %s's: another Iridium's computers are reached in a turn its people called; here, what it shares (@%s:<path>)", errNoComputer, ref, s.nodeName(id), s.nodeName(id))
 	}
 	return id, placeNode, nil
+}
+
+// computerHere is the computer here name names, written where a computer is: one by that name
+// first (a computer's name is unique among computers alone: one may share a node's, kumo #4310),
+// else what notComputer says of a node's name, else computerRef's answer.
+func (s *Server) computerHere(name string) (string, error) {
+	if id, ok := s.findComputer(name); ok {
+		return id, nil
+	}
+	if err := s.notComputer(name); err != nil {
+		return "", err
+	}
+	return s.computerRef(name)
 }
 
 // notComputer: name, written where a computer is, is a node: a host's reserved name or this
@@ -164,7 +186,7 @@ func (s *Server) notComputer(name string) error {
 	node := ""
 	if name != "" && s.isSelf(name) {
 		node = s.ownName()
-	} else if info, ok := s.gate().FindApp(name); ok && isNode(info) {
+	} else if info, ok := s.gate().FindAppWhere(name, isNode); ok {
 		node = info.Name
 	}
 	if node == "" {

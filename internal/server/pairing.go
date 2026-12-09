@@ -132,7 +132,7 @@ func (s *Server) pairAsk(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	m = cleanPair(m)
-	if !s.pairName(w, m.Name) {
+	if !s.pairName(w, m.Name, m.Type) {
 		return
 	}
 	if m.JoinCode != "" {
@@ -166,10 +166,11 @@ func (s *Server) pairAsk(w http.ResponseWriter, r *http.Request) {
 	reply(w, http.StatusOK, api.Pairing{Code: code, Request: req})
 }
 
-// pairName: name may be a new app's here. Else the asker is answered at once: taken, 409
+// pairName: name may be a new app's of type typ here (a computer's unique among computers, a
+// node's among nodes: gate nameClass). Else the asker is answered at once: taken, 409
 // name_taken (it asks again by another name); not one, 422 bad_name, as the gate says.
-func (s *Server) pairName(w http.ResponseWriter, name string) bool {
-	_, err := s.gate().CheckName(name)
+func (s *Server) pairName(w http.ResponseWriter, name, typ string) bool {
+	_, err := s.gate().CheckName(name, typ)
 	if err == nil {
 		return true
 	}
@@ -352,6 +353,9 @@ func (s *Server) pairAllowed(nd api.Need, pairer string) (*api.Token, error) {
 	typ := ""
 	if nd.Pair != nil {
 		typ = nd.Pair.Type
+	}
+	if computer {
+		typ = api.TypeComputer // as cleanPair says: its name is unique among computers
 	}
 	info, tok, err := s.gate().CreateApp(nd.Name, typ)
 	if err != nil {

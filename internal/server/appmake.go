@@ -54,7 +54,7 @@ func (s *Server) makeApp(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if agent {
-		if _, err := s.gate().CheckName(req.Name); err != nil {
+		if _, err := s.gate().CheckName(req.Name, ""); err != nil {
 			s.appNameDone(w, err)
 			return
 		}

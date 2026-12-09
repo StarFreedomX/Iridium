@@ -527,9 +527,10 @@ func (s *Server) upgradeNodeName() error {
 	if n == "" {
 		return nil
 	}
-	// Not CheckName: this node's own name, unset, is the host name already (ownName).
+	// Not CheckName: this node's own name, unset, is the host name already (ownName). Compared
+	// with the nodes' alone (kumo #4310: a computer's or an app's may be the same).
 	for _, e := range s.gate().Access().Endpoints {
-		if gate.NameKey(e.Name) == gate.NameKey(n) {
+		if isNode(e) && gate.NameKey(e.Name) == gate.NameKey(n) {
 			s.logf("server: upgrade: node name %q: %s has it", n, e.ID)
 			return nil
 		}
