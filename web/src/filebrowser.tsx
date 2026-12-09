@@ -25,6 +25,7 @@ import { MenuItems, type MenuItem } from "./sidebar";
 import { errText, toast } from "./toast";
 import { mayShell, openShell, termAhead } from "./tty/open";
 import { cn, IconKey, Tip, useLongPress, useMenuAt, usePointAnchor, MenuPortal } from "./ui";
+import { useRowHeight, useViewport, virtualRows } from "./virtual";
 
 const preview = () => import("./chat/preview");
 const PreviewBody = lazy(preview);
@@ -437,11 +438,6 @@ function sortedEntries(listing: DirListing) {
   return entries;
 }
 
-/** Extra rows rendered above and below the viewport to cover fast scrolls. */
-const overscan = 8;
-/** Fallback viewport height before ResizeObserver fires, so the opening frame draws full. */
-const initialHeight = 640;
-
 /** Estimated row height matching h-9 (2.25rem) and pointer-coarse:h-11 (2.75rem) until measured. */
 function estimatedRowHeight() {
   const rem = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
@@ -457,82 +453,28 @@ function FolderContents({ machine, dir, top, folders, selected, onFolder, onFile
   const up = top ? "" : parent(dir);
   const parentCount = up ? 1 : 0;
   const count = entries.length + parentCount;
-  const scroll = useRef<HTMLDivElement>(null);
   const naming = useRef<HTMLDivElement>(null);
   const rows = useRef<HTMLUListElement>(null);
-  const firstRow = useRef<HTMLLIElement | null>(null);
-  const observer = useRef<ResizeObserver | null>(null);
-  const frame = useRef<number | null>(null);
+  const { box: scroll, view, reset } = useViewport(rows, naming);
+  const [rowHeight, observeRow] = useRowHeight(estimatedRowHeight);
   const [focused, setFocused] = useState<string | null>(null);
-  const [view, setView] = useState(() => {
-    const rowHeight = estimatedRowHeight();
-    return { machine, dir, rowHeight, start: 0, end: Math.ceil(initialHeight / rowHeight) + overscan };
-  });
-  const measured = useRef(view.rowHeight);
-  const viewport = useRef(initialHeight);
-  // Reset the rendered range as well as the DOM scroll, before React can remove the focused .. row.
-  if (view.machine !== machine || view.dir !== dir) {
-    setView({ ...view, machine, dir, start: 0, end: Math.ceil(viewport.current / view.rowHeight) + overscan });
-    if (focused && (focused !== ".." || !up)) setFocused(null);
-  }
-  const updateView = useCallback(() => {
-    const pane = scroll.current;
-    const list = rows.current;
-    if (!pane || !list || !pane.clientHeight) return; // A narrow preview hides the list until Back.
-    viewport.current = pane.clientHeight;
-    const rowHeight = measured.current;
-    // Subtract the list's offset so the expanding new-folder row above it does not shift indices.
-    const top = pane.scrollTop - list.offsetTop;
-    const start = Math.max(0, Math.floor(top / rowHeight) - overscan);
-    const end = Math.ceil((top + viewport.current) / rowHeight) + overscan;
-    setView((v) => v.start === start && v.end === end && v.rowHeight === rowHeight ? v : { ...v, start, end, rowHeight });
-  }, []);
-  // Observe whichever row currently renders first so zoom or pointer changes update rowHeight.
-  const observeRow = useCallback((row: HTMLLIElement | null) => {
-    if (firstRow.current) observer.current?.unobserve(firstRow.current);
-    firstRow.current = row;
-    if (row) observer.current?.observe(row);
-  }, []);
-  useLayoutEffect(() => {
-    const pane = scroll.current!;
-    const resize = new ResizeObserver(() => {
-      if (!pane.clientHeight) return;
-      // The CSS height preserves fractional rem sizes and ignores the dialog's opening scale.
-      const height = firstRow.current ? parseFloat(getComputedStyle(firstRow.current).height) : 0;
-      measured.current = height > 0 ? height : estimatedRowHeight();
-      updateView();
-    });
-    observer.current = resize;
-    resize.observe(pane);
-    // Track the new-folder row's height transition because it shifts list.offsetTop.
-    resize.observe(naming.current!);
-    if (firstRow.current) resize.observe(firstRow.current);
-    return () => {
-      observer.current = null;
-      resize.disconnect();
-      if (frame.current !== null) cancelAnimationFrame(frame.current);
-      frame.current = null;
-    };
-  }, [updateView]);
-
+  const previous = useRef({ machine, dir, selected });
+  const sameFolder = previous.current.machine === machine && previous.current.dir === dir;
+  // Draw the new folder from the top before React can remove the focused .. button.
+  const scrollTop = sameFolder ? view.top : 0;
+  // Back clears the selection before FileBrowser restores focus in its layout effect.
+  const returnName = selected ?? (sameFolder ? previous.current.selected : undefined);
   const [at, setAt] = useMenuAt();
   const [target, setTarget] = useState<{ entry: BrowserEntry; key: HTMLButtonElement } | null>(null);
   const anchor = usePointAnchor(at);
   // Return to the top and shut any open row menu when changing folder or computer.
   useLayoutEffect(() => {
-    scroll.current!.scrollTop = 0;
+    previous.current = { machine, dir, selected };
+    if (sameFolder) return;
+    reset();
     setAt(null);
-    updateView();
-  }, [dir, machine, setAt, updateView]);
-  // Coalesce scroll events to one range update per frame and close any menu whose anchor scrolled.
-  const onScroll = () => {
-    if (at) setAt(null);
-    if (frame.current !== null) return;
-    frame.current = requestAnimationFrame(() => {
-      frame.current = null;
-      updateView();
-    });
-  };
+    setFocused((name) => name === ".." && up ? name : null);
+  }, [dir, machine, selected, sameFolder, up, setAt, reset]);
   // Shut an open menu if a refresh drops its row.
   useLayoutEffect(() => {
     if (at && target && !target.key.isConnected) setAt(null);
@@ -543,15 +485,13 @@ function FolderContents({ machine, dir, top, folders, selected, onFolder, onFile
   }, [setAt]);
   // Pin the focused row (so scrolling away does not drop focus to body) and the preview's return
   // target (so Back on a narrow pane finds its button), kept in original DOM order for Tab flow.
-  const kept = useMemo(() => [focused, selected].flatMap((name) => {
+  const kept = useMemo(() => [focused, returnName].flatMap((name) => {
     if (!name) return [];
     if (name === ".." && up) return [0];
     const index = entries.findIndex((entry) => entry.name === name);
     return index < 0 ? [] : [index + parentCount];
-  }), [entries, focused, selected, up, parentCount]);
-  const indices = new Set(kept);
-  for (let i = view.start; i < Math.min(view.end, count); i++) indices.add(i);
-  const visible = [...indices].sort((a, b) => a - b);
+  }), [entries, focused, returnName, up, parentCount]);
+  const { indices: visible } = virtualRows(count, Math.floor(scrollTop / rowHeight), Math.ceil((scrollTop + view.height) / rowHeight), kept);
 
   const items: MenuItem[] = [];
   if (target) {
@@ -571,12 +511,12 @@ function FolderContents({ machine, dir, top, folders, selected, onFolder, onFile
   return (
     <>
       {/* overflow-anchor:none stops scroll anchoring from jumping as virtual rows mount/unmount. */}
-      <div ref={scroll} onScroll={onScroll} className="no-bar relative min-h-0 flex-1 overflow-auto overscroll-contain p-1.5 [overflow-anchor:none]">
+      <div ref={scroll} onScroll={at ? () => setAt(null) : undefined} className="no-bar relative min-h-0 flex-1 overflow-auto overscroll-contain p-1.5 [overflow-anchor:none]">
         {/* New folder takes up room before the list, outside the virtual rows. */}
         <div ref={naming} className={cn("grid transition-[grid-template-rows] duration-(--dur-3) ease-(--ease-out) motion-reduce:transition-none", children ? "grid-rows-[1fr]" : "grid-rows-[0fr]")}>
           <div className="min-h-0 overflow-hidden">{children}</div>
         </div>
-        <ul ref={rows} role="list" hidden={!count} className="relative m-0 list-none p-0" style={{ height: count * view.rowHeight }}>
+        <ul ref={rows} role="list" hidden={!count} className="relative m-0 list-none p-0" style={{ height: count * rowHeight }}>
           {visible.map((index, i) => {
             const isParent = index < parentCount;
             const { name, type } = isParent ? { name: "..", type: "dir" } : entries[index - parentCount]!;
@@ -590,7 +530,7 @@ function FolderContents({ machine, dir, top, folders, selected, onFolder, onFile
                 path={path}
                 index={index}
                 count={count}
-                offset={index * view.rowHeight}
+                offset={index * rowHeight}
                 machine={machine}
                 selected={selected === name}
                 onFolder={onFolder}

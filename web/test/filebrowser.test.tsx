@@ -91,6 +91,17 @@ test("a long folder draws just the nearby rows, in natural order with folders fi
   expect(later?.getAttribute("aria-posinset")).toBe("83");
 });
 
+test("Back from a preview returns focus to its file after the list scrolls away", async () => {
+  const { list, pane } = draw("/top", { "/top": largeFolder });
+  const file = button(list, "file 1.png");
+  act(() => file.click());
+  const back = button(document, t("browse.toFolder"));
+  act(() => back.focus());
+  await scrollTo(pane, 82 * 36);
+  act(() => back.click());
+  expect(document.activeElement).toBe(file);
+});
+
 test("no shell key where none may be opened", () => {
   draw("/top", { "/top": [] });
   expect(() => button(document, t("tty.new"))).toThrow();
