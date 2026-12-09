@@ -11,6 +11,7 @@ import (
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/channel"
 	"github.com/kumoSleeping/iridium/internal/gate"
+	"github.com/kumoSleeping/iridium/internal/route"
 	"github.com/kumoSleeping/iridium/internal/satori"
 	"github.com/kumoSleeping/iridium/internal/session"
 )
@@ -409,4 +410,25 @@ func TestChannelMemberRights(t *testing.T) {
 		}
 	}
 	l.want(403, "agent-in:"+second, "DELETE", "/v1/internal/channels/"+ch+"/members/agent:"+second, nil, nil)
+}
+
+// One called in a channel whose turn failed, as its agent told it (every agent but Claude, whose
+// record says): the channel is told why (otae-c, 2026-11-29: dsh, pi stopped with no word of
+// why).
+func TestChannelTurnFailedTold(t *testing.T) {
+	t.Parallel()
+	l, ch, second := two(t)
+	if code, r := l.send("web", ch, api.Send{Text: "@claude2 HOLD"}); code != 200 || r.Seq == 0 {
+		t.Fatalf("calling it: %d %+v", code, r)
+	}
+	l.running(second)
+	var c route.Call
+	for deadline := time.Now().Add(5 * time.Second); c.Turn == ""; time.Sleep(20 * time.Millisecond) {
+		c, _ = l.s.route.WorkChannel(second)
+		if time.Now().After(deadline) {
+			t.Fatal("its call is bound to no turn")
+		}
+	}
+	l.s.relay.Notice(session.Notice{Session: second, Turn: c.Turn, Kind: session.NoticeTurnEnd, Failed: "401 Unauthorized: invalid api key"})
+	l.waitSaid("web", ch, "event:", "@claude2 出错：认证失败")
 }
