@@ -36,9 +36,9 @@ func (s *Server) discoverRoutes(mux *http.ServeMux) {
 }
 
 // createGuild is POST /v1/internal/guilds {path, name?}: the folder group of a folder there now;
-// here, or at another Iridium linked here (a folder it shares), by a manager; at a computer joined
-// here by the host or that computer's owner (usesComputer: a computer is used by its owner only);
-// an agent as the person whose turn it is. The rows in none whose folder it is the deepest group
+// here by a manager, at a computer joined here by the host or that computer's owner (usesComputer:
+// a computer is used by its owner only); an agent as the person whose turn it is. Another
+// Iridium's folders are grouped there (its shared groups show here as its own). The rows in none whose folder it is the deepest group
 // of go in it (none put there by hand). It answers the group (api.Workspace).
 func (s *Server) createGuild(w http.ResponseWriter, r *http.Request) {
 	c := callerOf(r)
@@ -51,7 +51,11 @@ func (s *Server) createGuild(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	computer, _, err := s.placeOf(c, req.Path)
-	if err == nil && computer != "" && !s.isNodeApp(computer) {
+	if err == nil && computer != "" {
+		if s.isNodeApp(computer) {
+			refuse(w, http.StatusForbidden, "outside", "another Iridium's folders are grouped there")
+			return
+		}
 		computer, err = s.computerRef(computer)
 	}
 	if err == nil {
@@ -97,10 +101,9 @@ func (s *Server) createGuild(w http.ResponseWriter, r *http.Request) {
 	reply(w, http.StatusOK, g)
 }
 
-// groupsAt: c may make a folder group at computer ("" here, another Iridium linked here, a
-// computer's app) (createGuild).
+// groupsAt: c may make a folder group at computer ("" here) (createGuild).
 func (s *Server) groupsAt(c caller, computer string) error {
-	if computer == "" || s.isNodeApp(computer) {
+	if computer == "" {
 		if !s.manager(c) {
 			return access.ErrManage
 		}
