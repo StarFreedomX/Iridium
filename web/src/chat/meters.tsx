@@ -432,7 +432,6 @@ export function QuotaBars({ agent, machine, session, live, using, open, onOpenCh
   // Opened from elsewhere (/usage), as pressed.
   useEffect(() => {
     if (open) refresh();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
   const opened = (o: boolean) => (o && refresh(), onOpenChange?.(o));
   // Held down (a finger), or the right button: the usage, at the bars (the user, 2026-11-08);

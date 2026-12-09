@@ -353,7 +353,6 @@ export function Kind({ id, k, m, far, i, off, busy, add, wake, setWake }: { id: 
     if (shape === "models") {
       if (!pages) held.set(true);
     } else if (!off) plain();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [wanted, shape]);
   const row = (
     <>

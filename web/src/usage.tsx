@@ -394,7 +394,7 @@ export function UsagePage() {
   // Opened, each agent's quota read again (refreshQuota: once a minute at most), drawn meanwhile
   // as last read (docs/前端设计规范.md "额度在打开时读").
   const refreshQuota = useRefreshQuota(useApps().data?.apps.find((a) => a.host)?.computer?.agents);
-  useEffect(() => void (here && refreshQuota()), [here]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => void (here && refreshQuota()), [here]);
   const hourQ = useQuery({ ...usageQ(1), enabled: here && quota.length > 0 }).data;
   const weekQ = useQuery({ ...usageQ(7), enabled: here && quota.length > 0 }).data;
   const hourU = useMemo(() => byVia(hourQ), [hourQ]);
@@ -469,9 +469,9 @@ export function UsagePage() {
     const out = new Map<string, Map<string, Sum>>();
     for (const d of new Set([...s.perDay.keys(), ...km.m.perDay.keys()])) out.set(d, new Map([...(s.perDay.get(d) ?? []), ...(km.m.perDay.get(d) ?? [])]));
     return out;
-  }, [s, km?.m]); // eslint-disable-line react-hooks/exhaustive-deps
-  const bothOrder = useMemo(() => [...s.order, ...(km?.m.order ?? [])], [s, km?.m]); // eslint-disable-line react-hooks/exhaustive-deps
-  const bothColors = useMemo(() => new Map([...colors, ...(km?.c ?? [])]), [colors, km?.c]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [s, km?.m]);
+  const bothOrder = useMemo(() => [...s.order, ...(km?.m.order ?? [])], [s, km?.m]);
+  const bothColors = useMemo(() => new Map([...colors, ...(km?.c ?? [])]), [colors, km?.c]);
   const parts = {
     perDay: bothDays,
     order: bothOrder,

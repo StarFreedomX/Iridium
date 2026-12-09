@@ -106,7 +106,6 @@ export function Deeper({ row, title, i, popup, bare, disabled, wait, opened, chi
   const style = { "--i": i } as CSSProperties;
   useEffect(() => {
     if (opened && pages && !pages.stack.some((p) => p.id === id)) pages.push({ id, title });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [opened]);
   if (pages) {
     return (

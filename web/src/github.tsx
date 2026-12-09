@@ -106,7 +106,7 @@ export function useGitHubBind(done: () => void) {
       live = false;
       clearTimeout(timer);
     };
-  }, [flow, state]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [flow, state]);
   /** What went wrong, or how the last link ended. */
   const said = err || (state === "denied" ? t("github.denied") : state === "expired" ? t("github.expired") : "");
   return { flow: state === "waiting" ? flow : null, busy, said, failed: !!err, begin, put, clear: () => setErr("") };

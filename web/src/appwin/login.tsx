@@ -336,7 +336,7 @@ function Swap({ id, children }: { id: string; children: ReactNode }) {
       FADE,
     );
     return () => clearTimeout(t);
-  }, [id, children]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [id, children]);
   return (
     <div
       key={shown.id}

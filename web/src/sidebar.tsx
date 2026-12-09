@@ -368,7 +368,7 @@ export function Sidebar(p: Props) {
   // A group just made from this page (guilds.ts makeGroup), named in its row (WsRow): on a phone
   // the sheet brought out to it.
   const fresh = useFresh();
-  useEffect(() => void (fresh !== null && p.tree.workspaces.some((w) => w.id === fresh) && p.reveal?.()), [fresh, p.tree]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => void (fresh !== null && p.tree.workspaces.some((w) => w.id === fresh) && p.reveal?.()), [fresh, p.tree]);
   // A place pressed elsewhere (a card in a chat, places.ts): its group opened and scrolled to, its
   // folder too, nothing selected; one no group listed holds, the "+" opened there.
   const now = useRef({ tree: p.tree, expanded: p.expanded, toggle: p.toggle, reveal: p.reveal });

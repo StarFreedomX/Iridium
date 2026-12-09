@@ -545,7 +545,7 @@ function TermView({ x, on, onDown, onDrew }: { x: Term; on: boolean; onDown: (id
       ws?.close();
       term.dispose();
     };
-  }, [x.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [x.id]);
   // Seen again (its tab pressed): typed to.
   useEffect(() => {
     if (on) live.current?.focus();

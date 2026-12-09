@@ -59,7 +59,6 @@ export function useNodeRows(): NodeRows {
     .join(" ");
   useEffect(() => {
     if (full && !q.dataUpdatedAt) nodeRowsAhead();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [full]);
   useEffect(() => {
     const was = nodesWere;

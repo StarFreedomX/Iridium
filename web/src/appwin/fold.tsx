@@ -36,7 +36,7 @@ export function useFolding<T>(
     // By the keys, not the list itself: a list made anew at each draw (a filter) drew the page
     // again without end, the picker's web process at 86% of a core, shown or hidden (kumo,
     // 2026-11-23).
-  }, [items === null ? null : items.map(key).join("\n")]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [items === null ? null : items.map(key).join("\n")]);
   // Those folded shut go once the fold is done.
   useEffect(() => {
     if (!shown.some((s) => s.state === "out")) return;
@@ -69,7 +69,7 @@ export function Fold({
       () => (r = requestAnimationFrame(() => setOpen(true))),
     );
     return () => cancelAnimationFrame(r);
-  }, [state]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [state]);
   return (
     <div
       aria-hidden={state === "out" || undefined}

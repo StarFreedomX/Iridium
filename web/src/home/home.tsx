@@ -67,7 +67,6 @@ function useTween(to: number[], ms = 700, there = false): number[] {
     };
     raf = requestAnimationFrame(step);
     return () => cancelAnimationFrame(raf);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key, ms]);
   return now;
 }
@@ -526,7 +525,6 @@ export function Home({ onList }: { onList?: () => void } = {}) {
     if (Date.now() - Number(kept(UPDATE_AT) ?? 0) < UPDATE_EVERY) return;
     keep(UPDATE_AT, String(Date.now()));
     void api.checkUpdate().catch(() => {}); // quiet: the settings' row says it failed
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mayLook]);
   // A shell at this computer, for one who may open it (as the file browser's key, filebrowser.tsx).
   const host = useApps().data?.apps.find((a) => a.host);

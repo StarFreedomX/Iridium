@@ -300,7 +300,6 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer({ s,
     });
     ro.observe(el);
     return () => ro.disconnect();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   // On a computer the caret is here as a chat opens; a phone would bring up its keyboard.
   // Not over the field that had it before a load for a new build (keepover.ts), given it back.
