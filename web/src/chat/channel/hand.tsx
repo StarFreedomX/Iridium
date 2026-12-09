@@ -19,7 +19,7 @@
 // (CARD_GAP; kumo, 2026-12-08). Pressed with a pointer, the composer keeps the keys: Enter sends the cards picked.
 import { useQuery } from "../../api/query";
 import { Check, Pencil, Plus } from "lucide-react";
-import { useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties } from "react";
+import { useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type RefObject } from "react";
 import { api } from "../../api/client";
 import type { Agent, AgentChoices, ChannelMembers, Model, NewMember, Role, Session } from "../../api/types.gen";
 import { queryClient } from "../../api/client";
@@ -198,6 +198,69 @@ export function fanOf(all: number, w: number, cw: number) {
   return { track, rest: (track - w) / 2, slot };
 }
 
+/** The room over the composer (h), and what 30vh is (top: a phone's hand starts there), at a
+ *  window w wide. */
+export type Room = { h: number; top: number; w: number };
+
+/** The room the hand is laid out in, as it is now (now), or, while a touch screen's keyboard may be
+ *  up (keys), never less than it was (held) at the same width: the keyboard (Android's, which
+ *  shrinks the page: index.html interactive-widget=resizes-content) and the composer it brings up
+ *  move the hand as a whole, never resize it (kumo, 2026-12-09). Exported for its test. */
+export function steadyRoom(held: Room | null, now: Room, keys: boolean): Room {
+  return keys && held && held.w === now.w && now.h < held.h ? held : now;
+}
+
+// The room last had with no keyboard up: a hand drawn while one is (a new channel opened from the
+// composer) laid out in it too.
+let lastRoom: Room | null = null;
+
+/** A field the keyboard is for is focused. */
+const typing = () => {
+  const el = document.activeElement as HTMLElement | null;
+  return !!el && (el.isContentEditable || el.tagName === "TEXTAREA" || (el.tagName === "INPUT" && !["button", "checkbox", "radio", "range", "submit"].includes((el as HTMLInputElement).type)));
+};
+
+/** The room under el (an element over the composer, 30vh tall its first child) as the hand is laid
+ *  out in it (steadyRoom): its keyboard may be up on a touch screen (not fine) while a field is
+ *  focused, and for a second after, till the room is back. On iOS the page is not shrunk (the
+ *  keyboard covers it, the page panned up): the room is as it was anyway. */
+function useSteadyRoom(el: RefObject<HTMLDivElement | null>, there: boolean): Room | null {
+  const [room, setRoom] = useState<Room | null>(null);
+  useLayoutEffect(() => {
+    const box = el.current;
+    if (!box) return;
+    let held = lastRoom;
+    let grace = 0;
+    let timer = 0;
+    const read = () => {
+      const now = { h: box.clientHeight, top: (box.firstElementChild as HTMLElement | null)?.offsetHeight ?? 0, w: innerWidth };
+      const keys = !fine() && (typing() || performance.now() < grace);
+      held = steadyRoom(held, now, keys);
+      // As it is, no field focused: the keyboard down.
+      if (held === now && !typing()) (grace = 0), (lastRoom = now);
+      setRoom((r) => (r && r.h === held!.h && r.top === held!.top && r.w === held!.w ? r : held));
+    };
+    // Focus gone, the keyboard goes down after it: held till the room is back, or a second on.
+    const out = () => {
+      grace = performance.now() + 1000;
+      clearTimeout(timer);
+      timer = window.setTimeout(read, 1050);
+    };
+    const ro = new ResizeObserver(read);
+    ro.observe(box);
+    document.addEventListener("focusin", read);
+    document.addEventListener("focusout", out);
+    read();
+    return () => {
+      ro.disconnect();
+      document.removeEventListener("focusin", read);
+      document.removeEventListener("focusout", out);
+      clearTimeout(timer);
+    };
+  }, [there]);
+  return room;
+}
+
 /** The hand, over the composer (bottom: its height), while show; it fades as it goes. */
 export function Hand({ channel, show: blank, bottom }: { channel: string; show: boolean; bottom: number }) {
   useLang();
@@ -229,6 +292,10 @@ export function Hand({ channel, show: blank, bottom }: { channel: string; show: 
     setW(el.clientWidth);
     return () => ro.disconnect();
   }, [there]);
+  // The room it is laid out in, steady as a keyboard comes up (useSteadyRoom): the hand as tall as
+  // the room had, its foot on the composer, so the keyboard and the composer push it up whole.
+  const roomRef = useRef<HTMLDivElement>(null);
+  const room = useSteadyRoom(roomRef, there);
   const cw = phone ? 120 : 152;
   const ch = phone ? 168 : 208;
   const fan = fanOf(cards.length + 1, w, cw);
@@ -252,11 +319,16 @@ export function Hand({ channel, show: blank, bottom }: { channel: string; show: 
     return { position: "absolute", left: 0, bottom: foot, zIndex: i + 1, "--x": `${p.x}px`, "--r": `${p.r}deg`, "--y": `${p.y}px` } as CSSProperties;
   };
   return (
+    <>
+    {/* The room over the composer, measured (its child: what 30vh is now). */}
+    <div ref={roomRef} aria-hidden className="pointer-events-none invisible absolute inset-x-0 top-0" style={{ bottom }}>
+      <i className="absolute block h-[30vh] w-0" />
+    </div>
     <div
       ref={box}
       onTransitionEnd={(e) => e.target === e.currentTarget && !show && setThere(false)}
-      className={cn("pointer-events-none absolute inset-x-0 top-0 z-1 flex flex-col items-center justify-center transition-opacity duration-(--dur-3) ease-(--ease-out)", phone ? "pt-[30vh]" : "pt-[2vh]", !show && "opacity-0")}
-      style={{ bottom }}
+      className={cn("pointer-events-none absolute inset-x-0 z-1 flex flex-col items-center justify-center transition-opacity duration-(--dur-3) ease-(--ease-out)", !room && "top-0", phone ? (room ? "" : "pt-[30vh]") : "pt-[2vh]", !show && "opacity-0")}
+      style={room ? { bottom, height: room.h, paddingTop: phone ? room.top : undefined } : { bottom }}
     >
       {/* Only the I and the r in the page's ink (kumo, 2026-12-07: in every language as written). */}
       <p className={cn("m-0 px-4 text-center tracking-[0.01em] text-ink-4", phone ? "mb-2 text-[calc(19px*var(--s))]" : "mb-10 text-[calc(26px*var(--s))]")}>
@@ -266,7 +338,7 @@ export function Hand({ channel, show: blank, bottom }: { channel: string; show: 
           wheel); a phone's fan sways slowly (motion.css g-drift). */}
       <div
         ref={strip}
-        className="no-bar pointer-events-auto w-full overflow-x-auto overflow-y-hidden overscroll-x-contain"
+        className="no-bar pointer-events-auto w-full shrink-0 overflow-x-auto overflow-y-hidden overscroll-x-contain"
         // On a computer the room a pulled card needs over the 60px the hand had is taken from the
         // gap under the line, the hand where it was (kumo, 2026-12-08).
         style={{ height: ch + foot + pull(phone) + 20, marginTop: phone ? 0 : 60 - (pull(phone) + 20) }}
@@ -280,6 +352,7 @@ export function Hand({ channel, show: blank, bottom }: { channel: string; show: 
         </div>
       </div>
     </div>
+    </>
   );
 }
 

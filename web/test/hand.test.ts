@@ -4,7 +4,7 @@
 import { expect, test } from "vitest";
 import type { Agent, AgentChoices, Role, Session } from "../src/api/types.gen";
 import { modelName } from "../src/chat/choices";
-import { fanOf, handOf, kindsUsed, knownModel, MOST, MOST_PHONE } from "../src/chat/channel/hand";
+import { fanOf, handOf, kindsUsed, knownModel, MOST, MOST_PHONE, steadyRoom } from "../src/chat/channel/hand";
 
 const role = (id: string, agent: Agent, used?: number, model?: string): Role => ({ id, name: id, agent, used, model });
 const name = (k: Agent) => k;
@@ -85,4 +85,27 @@ test("the fan: centred, each a little apart (45% of a card at least), a strip wi
   // Wide enough: no strip to scroll.
   expect(fanOf(6, 1400, 152).track).toBe(1400);
   expect(fanOf(6, 390, 120).track).toBeGreaterThan(390);
+});
+
+test("a phone's keyboard moves the hand, never resizes it", () => {
+  // 390×844: the room over the composer, and 30vh, before the keyboard.
+  const before = { h: 716, top: 253, w: 390 };
+  let held = steadyRoom(null, before, false);
+  expect(held).toBe(before);
+  // The composer focused, the page shrunk to ~500 by the keyboard (Android's resizes-content): the
+  // hand laid out in the room it had, its foot on the composer (pushed up whole).
+  const up = { h: 372, top: 150, w: 390 };
+  held = steadyRoom(held, up, true);
+  expect(held).toBe(before);
+  // The fan is laid out by the width alone: every card where it was.
+  const slots = (w: number) => Array.from({ length: 6 }, (_, i) => fanOf(6, w, 120).slot(i));
+  expect(slots(held.w)).toEqual(slots(before.w));
+  // The keyboard put away with the field still focused: the room grown back, taken.
+  const back = { h: 716, top: 253, w: 390 };
+  expect(steadyRoom(held, back, true)).toBe(back);
+  // No keyboard (a computer, or nothing focused): the room as it is, a shorter window laid out anew.
+  expect(steadyRoom(before, up, false)).toBe(up);
+  // Turned (another width): laid out anew.
+  const turned = { h: 300, top: 117, w: 844 };
+  expect(steadyRoom(before, turned, true)).toBe(turned);
 });
