@@ -1086,20 +1086,14 @@ html[data-ir-switching] *::after {
   animation-delay: 0s !important;
 }
 
-/* Picking words (chat/picktext.tsx, 选择文字; kumo, 2026-12-03): in the conversation only its
-   messages' words may be chosen, not a sender's name, a quote over the words, reactions; the
-   composer (and what stands over it) gives way to the bar, in its slot. */
-html[data-picktext] [role="log"] {
-  user-select: none;
-  -webkit-user-select: none;
-}
-html[data-picktext] [role="log"] [data-said] {
+/* Picking words (chat/picktext.tsx, 选择文字; kumo, 2026-12-03): the system's handles go anywhere
+   in the conversation, freely (kumo, 2026-12-08: iOS's stuck at what could not be chosen, a
+   sender's name, a work line, and jumped over it); what is copied is the words alone
+   (copytext.ts). The composer (and what stands over it) gives way to the bar, in its slot. */
+html[data-picktext] [role="log"],
+html[data-picktext] [role="log"] * {
   user-select: text;
   -webkit-user-select: text;
-}
-html[data-picktext] [role="log"] [data-said] [data-nopick] {
-  user-select: none;
-  -webkit-user-select: none;
 }
 html[data-picktext] [data-pick-host] > :not([data-pick-slot]) {
   display: none !important;

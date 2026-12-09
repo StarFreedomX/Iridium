@@ -6,8 +6,10 @@
 // has none of it): the emoji to react with at the top, 撤回 at the foot, its reactions under it.
 // 选择文字 where a finger pressed last, or in the phone's layout, on a message with a speaker
 // (who): its words picked in place (picktext.tsx). Where it may be answered (kumo, 2026-12-03,
-// reply-lib.ts): a double click beside its words quotes it, as 引用 does; in the phone's layout, so
-// does a swipe to the left, the message following the finger, 引用's mark at its right.
+// reply-lib.ts): a mouse's double click beside its words quotes it, as 引用 does (one on its words,
+// in their blocks, moved, or choosing words, never: kumo, 2026-12-08); in the phone's layout, so
+// does a swipe to the left, the message following the finger, 引用's mark at its right. Both off
+// with 快捷引用 (quickquote.ts). Copied words are copytext.ts's.
 import { Menu } from "@base-ui/react/menu";
 import { Copy, FoldVertical, ListChecks, PencilLine, Reply, TextSelect, UnfoldVertical } from "lucide-react";
 import { createContext, useContext, useRef, useState, type ComponentType, type ReactNode } from "react";
@@ -18,7 +20,9 @@ import { toast } from "../toast";
 import { caretAt, cn, lastTouched, own, useEver, useLongPress, useMedia, usePointAnchor, MenuPortal, MENU_ITEM, PHONE } from "../ui";
 import { PickText, pickingText } from "./picktext";
 import { offerPickText } from "./picktext-lib";
-import { FIRE, swipeFires, swipeShift, swipeWay } from "./reply-lib";
+import { doubleQuotes, FIRE, inWords, STILL, swipeFires, swipeShift, swipeWay } from "./reply-lib";
+import { useQuickQuote } from "../quickquote";
+import "./copytext"; // the conversation's copy (onCopy), registered here alone
 import { onBlank, PICK_SEQ } from "./channel/pickblank";
 import type { Act } from "./react";
 
@@ -70,17 +74,23 @@ export function Copyable({ copy, children, className, quote, edit, act, who }: {
   const [mark, setMark] = useState<{ x: number; y: number } | null>(null);
   const markEl = useRef<HTMLSpanElement>(null);
   const swiped = useRef(0);
+  const quick = useQuickQuote();
+  // A double click: what pressed last (a mouse, a finger), where its first press was.
+  const pointer = useRef("mouse");
+  const first = useRef<{ x: number; y: number } | null>(null);
   if (copy === undefined) return <div className={className}>{children}</div>;
   const anchor = usePointAnchor(at);
   const seq = act?.seq;
   const picking = !!pick?.on && seq !== undefined;
   pickOn.current = picking;
-  const swipes = phone && !!quote && !picking;
-  /** Whether a double click is beside the words (reply-lib.ts besideWords), at its target. */
+  const swipes = phone && !!quote && !picking && quick;
+  /** Whether a press is beside the words, at its target: blank (no key, no letter under it) and in
+   *  none of the words' own blocks (reply-lib.ts inWords). */
   const beside = (e: React.MouseEvent) => {
     const el = e.target instanceof Element ? e.target : null;
-    return !!el && !!quote && !picking && !pickingText() && onBlank(el, e.clientX, e.clientY);
+    return !!el && !!quote && !picking && !pickingText() && onBlank(el, e.clientX, e.clientY) && !inWords(el, self.current);
   };
+  const moved = (e: React.MouseEvent) => (first.current ? Math.hypot(e.clientX - first.current.x, e.clientY - first.current.y) : 0);
   const letGo = (e: React.PointerEvent, fire: boolean) => {
     const sw = swipe.current;
     if (sw?.id !== e.pointerId) return;
@@ -106,11 +116,13 @@ export function Copyable({ copy, children, className, quote, edit, act, who }: {
         className={cn(className, picking && "relative -m-1.5 cursor-pointer rounded-lg p-1.5 select-none", swipes && "touch-pan-y touch-pinch-zoom [html[data-picktext]_&]:touch-auto")}
         {...lp}
         onMouseDown={(e) => {
-          // The second press of a double click beside the words chooses no word there.
-          if (e.detail >= 2 && beside(e)) e.preventDefault();
+          if (e.detail <= 1) first.current = { x: e.clientX, y: e.clientY };
+          // The second press of a double click that quotes chooses no word there.
+          else if (quick && pointer.current === "mouse" && moved(e) <= STILL && beside(e)) e.preventDefault();
         }}
         onDoubleClick={(e) => {
-          if (beside(e)) (e.preventDefault(), quote?.());
+          const chose = !!getSelection()?.toString().trim();
+          if (doubleQuotes({ on: quick, mouse: pointer.current === "mouse", blank: beside(e), moved: moved(e), chose })) (e.preventDefault(), quote?.());
         }}
         onPointerMove={(e) => {
           lp.onPointerMove(e);
@@ -142,6 +154,7 @@ export function Copyable({ copy, children, className, quote, edit, act, who }: {
         }}
         onPointerDown={(e) => {
           down.current = { x: e.clientX, y: e.clientY };
+          pointer.current = e.pointerType || "mouse";
           if (e.button === 2 || e.ctrlKey) chose.current = !!getSelection()?.toString();
           // Words being picked: a long press is the system's (its own handles).
           if (!pickingText()) lp.onPointerDown(e);

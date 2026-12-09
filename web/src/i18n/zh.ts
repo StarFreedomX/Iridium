@@ -805,6 +805,7 @@ export const zh = {
   "me.faceUser": "用户头像",
   "me.faceRound": "圆形",
   "me.faceSquare": "方形",
+  "me.quickQuote": "快捷引用",
   "local.title": "本机登录",
   "local.name": "名字",
   "local.enter": "进入",

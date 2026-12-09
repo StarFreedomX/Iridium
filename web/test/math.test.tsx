@@ -159,24 +159,18 @@ describe("drawn", () => {
     expect(host.innerHTML).not.toMatch(/error|color/i);
   });
 
-  test("copied words have the math's source, the math back after", async () => {
+  test("copied words have the math's source; a part of one is all of it", async () => {
     await loadMath();
-    const { withTex } = await import("../src/chat/math");
+    const { plainText } = await import("../src/chat/copytext");
     const host = await draw("Let $G_{64}$ be big.");
     const p = host.querySelector("p")!;
-    const before = p.innerHTML;
     const r = document.createRange();
     r.selectNodeContents(p);
-    // What the browser's copy would read: the shown words, what is hidden left out.
-    const shown = (n: Node): string =>
-      n.nodeType === 3 ? n.textContent! : n instanceof Element && (n as HTMLElement).style?.display === "none" ? "" : [...n.childNodes].map(shown).join("");
-    expect(withTex(r, () => shown(p))).toBe("Let $G_{64}$ be big.");
-    expect(p.innerHTML).toBe(before);
+    expect(plainText(r)).toBe("Let $G_{64}$ be big.");
     // A selection starting inside the math takes all of it.
     const inner = document.createRange();
     inner.setStart(p.querySelector("mn")!.firstChild!, 1);
     inner.setEnd(p.lastChild!, 3);
-    withTex(inner, () => "");
-    expect(inner.startContainer).toBe(p);
+    expect(plainText(inner)).toBe("$G_{64}$ be");
   });
 });
