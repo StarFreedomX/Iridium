@@ -7,10 +7,12 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/kumoSleeping/iridium/internal/api"
+	"github.com/kumoSleeping/iridium/internal/session"
 )
 
 // httpRig is a server on the TCP address, no public origin: every request is the host's.
@@ -205,4 +207,96 @@ func TestInterruptedQueuedCall(t *testing.T) {
 		}
 	}
 	p.do("POST", "/v1/internal/sessions/"+id+"/interrupt", nil, nil)
+}
+
+// Interrupted with a message waiting in the agent's queue and a command waiting in Iridium's:
+// the agent's is told taken again after the turn's end, as the next turn's; Iridium's, never
+// given till then, is told taken once, as it is let go.
+func TestInterruptedBothQueues(t *testing.T) {
+	t.Parallel()
+	p := newHTTPRig(t)
+	var mu sync.Mutex
+	taken := map[string][]string{} // input: the turns it was told taken in
+	p.s.ss.Watch(func(n session.Notice) {
+		if n.Kind == session.NoticeTaken {
+			mu.Lock()
+			taken[n.Text] = append(taken[n.Text], n.Turn)
+			mu.Unlock()
+		}
+	})
+	ch, _ := createAt(p.t, pageClient(p.s), p.base, api.NewSession{Agent: api.AgentClaude, Cwd: atHost(p.work), Text: "one BUSY"})
+	id := agentAt(p.t, pageClient(p.s), p.base, ch)
+	var first string
+	for deadline := time.Now().Add(10 * time.Second); first == ""; time.Sleep(10 * time.Millisecond) {
+		if c, ok := p.s.route.WorkChannel(id); ok {
+			first = c.Turn
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("no turn")
+		}
+	}
+	var ms api.ChannelMembers
+	p.do("GET", "/v1/internal/channels/"+ch+"/members", nil, &ms)
+	nick := ""
+	for _, m := range ms.Members {
+		if m.Session == id {
+			nick = m.Nick
+		}
+	}
+	code, cmd := sendAt(p.t, pageClient(p.s), p.base, ch, api.Send{Text: "@" + nick + " /compact two"})
+	if code != 200 || !cmd.Queued || cmd.Input == "" {
+		t.Fatalf("the command: %d %+v", code, cmd)
+	}
+	if code, later := sendAt(p.t, pageClient(p.s), p.base, ch, api.Send{Text: "@" + nick + " three LATER"}); code != 200 || later.Seq == 0 {
+		t.Fatalf("said: %d %+v", code, later)
+	}
+	if code := p.do("POST", "/v1/internal/sessions/"+id+"/interrupt", nil, nil); code != 200 {
+		t.Fatalf("interrupt: %d", code)
+	}
+	// The interrupt held back what waited in Iridium's queue: let go, once the next turn is over.
+	for deadline := time.Now().Add(15 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		var st api.SessionState
+		p.do("GET", "/v1/internal/sessions/"+id, nil, &st)
+		mu.Lock()
+		again := false
+		for _, ts := range taken {
+			again = again || len(ts) == 2
+		}
+		mu.Unlock()
+		if again && st.Status == api.StatusIdle {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the next turn not over: %s %v", st.Status, taken)
+		}
+	}
+	p.do("POST", "/v1/internal/sessions/"+id+"/continue", nil, nil)
+	for deadline := time.Now().Add(15 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		mu.Lock()
+		got := len(taken[cmd.Input])
+		mu.Unlock()
+		if got > 0 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the command never given")
+		}
+	}
+	time.Sleep(300 * time.Millisecond) // one told twice would be by now
+	mu.Lock()
+	defer mu.Unlock()
+	if ts := taken[cmd.Input]; len(ts) != 1 || ts[0] == first {
+		t.Errorf("the command told taken: %v (the first turn %s)", ts, first)
+	}
+	again := 0
+	for in, ts := range taken {
+		if in != cmd.Input && len(ts) == 2 && ts[0] == first && ts[1] != first {
+			again++
+		} else if in != cmd.Input && len(ts) != 1 {
+			t.Errorf("%s told taken: %v", in, ts)
+		}
+	}
+	if again != 1 {
+		t.Errorf("told taken again as the next turn's: %d inputs, %v", again, taken)
+	}
 }
