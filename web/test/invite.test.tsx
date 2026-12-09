@@ -9,7 +9,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { api, queryClient } from "../src/api/client";
 import type { AgentChoices } from "../src/api/types.gen";
-import { Kind, kindShape } from "../src/chat/channel/invite";
+import { Kind, kindShape, useAdd } from "../src/chat/channel/invite";
 import type { Machine } from "../src/machines";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -114,5 +114,34 @@ describe("a kind's row", () => {
     expect(add).not.toHaveBeenCalled();
     expect(row().textContent).toBe("Claude · Opus 5.5");
     expect(row().getAttribute("aria-expanded")).toBe("true");
+  });
+});
+
+// A channel whose folder is at another computer (a group there): one added from the + panel runs
+// at Iridium's own computer, its scratch folder, the server's default for it. The body says
+// nothing of where: the old "machine": "host" went with 0.3 (drop-old), and the server refuses a
+// body with a field it does not know, so every agent added there failed (kumo, 2026-12-09).
+describe("adding one to a channel at another computer", () => {
+  test("its body only what the server knows: no machine", async () => {
+    vi.spyOn(api, "members").mockResolvedValue({ channel: "c1", members: [] } as never);
+    const sent = vi.spyOn(api, "addMember").mockResolvedValue({ channel: "c1", members: [] } as never);
+    let add!: ReturnType<typeof useAdd>["add"];
+    function Probe() {
+      add = useAdd("c1", "all").add;
+      return null;
+    }
+    await act(async () =>
+      root.render(
+        <QueryClientProvider client={queryClient}>
+          <Probe />
+        </QueryClientProvider>,
+      ),
+    );
+    await act(async () => void (await add("claude", "default", "high", "", undefined, box)));
+    expect(sent).toHaveBeenCalledTimes(1);
+    const [ch, body] = sent.mock.calls[0]!;
+    expect(ch).toBe("c1");
+    expect(body).not.toHaveProperty("machine");
+    expect(body).toMatchObject({ agent: "claude", model: "default", effort: "high", greet: true });
   });
 });
