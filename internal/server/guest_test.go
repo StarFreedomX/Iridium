@@ -6,18 +6,22 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/channel"
 	"github.com/kumoSleeping/iridium/internal/gate"
+	serverlink "github.com/kumoSleeping/iridium/internal/link"
 	"github.com/kumoSleeping/iridium/internal/route"
 	"github.com/kumoSleeping/iridium/internal/satori"
 	"github.com/kumoSleeping/iridium/internal/session"
+	"github.com/kumoSleeping/iridium/internal/store"
 	"github.com/kumoSleeping/iridium/internal/webapp"
 )
 
@@ -320,6 +324,73 @@ func TestPublicByAgents(t *testing.T) {
 			if code := l.do(in, c.method, c.path, map[string]any{}, nil); code != 403 {
 				t.Errorf("%s %s by the agent of %s's turn: %d", c.method, c.path, who, code)
 			}
+		}
+	}
+}
+
+// A guest or a Link sees the public rows it shares, in order. Adding another app or login
+// to the response must not cost another enumeration of the server's session list.
+func TestSharedAppsSingleScan(t *testing.T) {
+	t.Parallel()
+	s, _, work := setup(t)
+	const room = "music"
+	if err := s.ch.Create(store.Channel{ID: room}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.ch.SetPeople(room, []string{channel.PersonMember("catalog", "reader")}); err != nil {
+		t.Fatal(err)
+	}
+	group, err := s.st.CreateWorkspace("shared", work)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.st.Assign(room, group, true); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.links.Add(serverlink.Link{ID: "east", App: "peer", Token: "test", Groups: []int64{group}}); err != nil {
+		t.Fatal(err)
+	}
+	guest, err := s.gate().CreateWebLogin("visitor")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.setGuest(guest.ID, true, []int64{group}, nil, true); err != nil {
+		t.Fatal(err)
+	}
+
+	host := api.App{ID: gate.HostID, Host: true}
+	peer := api.App{ID: "peer", Type: linkAppType}
+	computer := api.App{ID: "box", Type: api.TypeComputer, Owner: &api.AppOwner{ID: "other"}}
+	catalog := api.App{ID: "catalog"}
+	reader := api.Login{ID: "reader", App: catalog.ID, Name: "Reader", Online: true}
+	public := api.Apps{
+		Apps:   []api.App{host, {ID: "hidden"}, peer, computer, catalog},
+		Logins: []api.Login{reader, {ID: "outside", App: "hidden"}},
+	}
+
+	s.m.SettleList()
+	var scans atomic.Int32
+	s.m.SetChannels(func() []api.Session {
+		scans.Add(1)
+		return s.channelRows()
+	}, s.channelRow)
+	defer s.m.SetChannels(s.channelRows, s.channelRow)
+
+	for _, tc := range []struct {
+		who  gate.Identity
+		apps []api.App
+	}{
+		{gate.Identity{App: "peer"}, []api.App{host, peer, computer, catalog}},
+		{guest.Identity(), []api.App{host, computer, catalog}},
+	} {
+		want := api.Apps{Apps: tc.apps, Logins: []api.Login{reader}, Invites: []api.PendingInvite{}}
+		scans.Store(0)
+		got := s.sharedApps(caller{Identity: tc.who}, public)
+		if !reflect.DeepEqual(got, want) {
+			t.Errorf("%s: shared apps = %+v, want %+v", tc.who.ID(), got, want)
+		}
+		if n := scans.Load(); n > 1 {
+			t.Errorf("%s: one apps request enumerated the session list %d times", tc.who.ID(), n)
 		}
 	}
 }

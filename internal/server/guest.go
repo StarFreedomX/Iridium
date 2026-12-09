@@ -101,30 +101,53 @@ func (s *Server) channelsOf(guilds []int64, chs []string) []string {
 	return out
 }
 
-// seesUser: c may know of user id (a login's or an app's ID, the host's, "agent:<session>"): a
-// a non-guest anyone; anyone else itself and those who share a channel with it (its people, or
-// everyone, and its agents).
+// seesUser: c may know of user id (a login's or an app's ID, the host's, "agent:<session>").
 func (s *Server) seesUser(c caller, id string) bool {
-	if s.nonGuest(c) || id == c.Login || id == c.App || id == c.ID() {
-		return true
+	return s.userFilter(c)(id)
+}
+
+// userFilter checks the users visible to c in one request. Each channel's members are indexed
+// once, stopping at the first match for a single lookup.
+func (s *Server) userFilter(c caller) func(string) bool {
+	if s.nonGuest(c) {
+		return func(string) bool { return true }
 	}
-	agent, isAgent := store.SessionOfMember(id)
-	its := s.appOfUser(id)
-	for _, ch := range s.enteredChannels(c) {
-		if isAgent {
-			if slices.Contains(s.ch.Agents(ch), agent) {
+	channels := sync.OnceValue(func() []string { return s.enteredChannels(c) })
+	agents, people, wholeApps := map[string]bool{}, map[string]bool{}, map[string]bool{}
+	everyone := false
+	next := 0
+	return func(id string) bool {
+		if id == c.Login || id == c.App || id == c.ID() {
+			return true
+		}
+		_, agent := store.SessionOfMember(id)
+		app := s.appOfUser(id)
+		chs := channels()
+		for {
+			if agent && agents[id] || !agent && (everyone || people[id] || wholeApps[app]) {
 				return true
 			}
-			continue
-		}
-		for _, p := range s.ch.People(ch) {
-			app, login, _ := strings.Cut(p, "/")
-			if p == channel.Everyone || login == id || app == id || login == "*" && app == its {
-				return true
+			if next == len(chs) {
+				return false
+			}
+			members, _ := s.ch.Members(chs[next])
+			next++
+			for _, m := range members {
+				switch {
+				case m.Agent():
+					agents[m.Member] = true
+				case m.Member == channel.Everyone:
+					everyone = true
+				default:
+					app, login, _ := strings.Cut(m.Member, "/")
+					people[app], people[login] = true, true
+					if login == "*" {
+						wholeApps[app] = true
+					}
+				}
 			}
 		}
 	}
-	return false
 }
 
 // appOfUser is the app user id is a login of, as a channel's people name it ("<app>/*"): ir_web
@@ -575,14 +598,15 @@ func (s *Server) guestAround(id string) bool {
 // computer whole, whose it is too (kumo #4726: one is used in its users' turns alone, never
 // hidden); of the others, itself and those who share a channel with it (seesUser).
 func (s *Server) sharedApps(c caller, l api.Apps) api.Apps {
+	sees := s.userFilter(c)
 	out := api.Apps{Apps: []api.App{}, Logins: []api.Login{}, Invites: []api.PendingInvite{}}
 	for _, a := range l.Apps {
-		if a.Web || a.Host || a.Computer != nil || a.Type == api.TypeComputer || s.seesUser(c, a.ID) {
+		if a.Web || a.Host || a.Computer != nil || a.Type == api.TypeComputer || sees(a.ID) {
 			out.Apps = append(out.Apps, a)
 		}
 	}
 	for _, lg := range l.Logins {
-		if s.seesUser(c, lg.ID) {
+		if sees(lg.ID) {
 			out.Logins = append(out.Logins, lg)
 		}
 	}
