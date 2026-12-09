@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -63,12 +64,9 @@ type Peer interface {
 	From(id string, c session.Call) string
 	// Ir names it as a session.Call's Ir: the link's ID here.
 	Ir() string
-	// Greeted: its hello, what it takes beyond the calls (Hello.Takes); Hello{} as it connects,
-	// till it says (an Iridium before 0.2.111 never does).
+	// Greeted: its hello, what it takes beyond the calls (Hello.Takes), before any call of its
+	// is answered.
 	Greeted(h Hello)
-	// Alias is the session here that id, as it names it, is: id, or, for one it named by an ID
-	// of its own before 0.2.108, the one this Iridium made for it.
-	Alias(id string) string
 	// AskFor is whose turn raised ask request of session id, as it names its caller (its
 	// session.Call's Who): told it with the ask (api.Ask.For), so that the ask goes to that one
 	// there; "" none of its.
@@ -149,19 +147,19 @@ func (f *Feed) tap(t func(session.Notice)) (stop func()) {
 
 // Serve is A's side of the connection c to peer p till it or ctx ends: its calls answered by
 // local, what happens in the sessions it watches told it (notices from feed; states and drafts
-// from h, as A's own pages get them).
+// from h, as A's own pages get them). Its hello, with TakesIr, comes first (after a Sub at most)
+// and within HelloWait; else it is refused (ErrPeerOld).
 func Serve(ctx context.Context, c Conn, local Sessions, feed *Feed, h *hub.Hub, p Peer, version string, logf func(string, ...any)) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	if err := c.Write(ctx, Msg{Hello: &Hello{Methods: Methods(), Version: version, Gives: []string{TakesIr}}}); err != nil {
+	if err := c.Write(ctx, Msg{Hello: &Hello{Methods: Methods(), Version: version, Gives: []string{TakesIr}, OwnIDs: true}}); err != nil {
 		return err
 	}
-	p.Greeted(Hello{}) // till it says what it takes
 	var mu sync.Mutex
-	watched := map[string]string{} // here: as it names it
+	watched := map[string]bool{}
 	stopTap := feed.tap(func(n session.Notice) {
 		mu.Lock()
-		as, w := watched[n.Session]
+		w := watched[n.Session]
 		mu.Unlock()
 		if w && n.Kind != session.NoticeWriting { // the words as they come go as drafts
 			n := n
@@ -170,8 +168,7 @@ func Serve(ctx context.Context, c Conn, local Sessions, feed *Feed, h *hub.Hub, 
 				a.For = p.AskFor(n.Session, a.RequestID)
 				n.Ask = &a
 			}
-			n.Session = as
-			if err := c.Write(ctx, Msg{S: as, Notice: &n}); err != nil {
+			if err := c.Write(ctx, Msg{S: n.Session, Notice: &n}); err != nil {
 				cancel()
 			}
 		}
@@ -185,11 +182,11 @@ func Serve(ctx context.Context, c Conn, local Sessions, feed *Feed, h *hub.Hub, 
 	}()
 	watch := func(ids []string) {
 		var keys []string
-		w := map[string]string{}
+		w := map[string]bool{}
 		for _, id := range ids {
-			if here := p.Alias(id); p.Owns(here) {
-				w[here] = id
-				keys = append(keys, "session:"+here, "context:"+here)
+			if p.Owns(id) {
+				w[id] = true
+				keys = append(keys, "session:"+id, "context:"+id)
 			}
 		}
 		mu.Lock()
@@ -200,11 +197,6 @@ func Serve(ctx context.Context, c Conn, local Sessions, feed *Feed, h *hub.Hub, 
 		}
 		sub = h.Subscribe(keys)
 		s := sub
-		as := func(here string) string {
-			mu.Lock()
-			defer mu.Unlock()
-			return watched[here]
-		}
 		go func() {
 			_ = s.Run(ctx, func(event string, data []byte) error {
 				switch event {
@@ -213,23 +205,24 @@ func Serve(ctx context.Context, c Conn, local Sessions, feed *Feed, h *hub.Hub, 
 					if json.Unmarshal(data, &st) != nil {
 						return nil
 					}
-					_, here, _ := strings.Cut(st.Key, ":")
-					id := as(here)
+					_, id, _ := strings.Cut(st.Key, ":")
 					if strings.HasPrefix(st.Key, "session:") {
-						data = withAskFor(p, here, data)
+						data = withAskFor(p, id, data)
 					}
-					return c.Write(ctx, Msg{S: id, State: renamed(data, here, id)})
+					return c.Write(ctx, Msg{S: id, State: data})
 				case "draft":
 					var d api.DraftEvent
 					if json.Unmarshal(data, &d) != nil {
 						return nil
 					}
-					d.Session = as(d.Session)
 					return c.Write(ctx, Msg{S: d.Session, Draft: &d})
 				}
 				return nil
 			}, func() error { return nil }, func() {})
 		}()
+	}
+	if err := greeted(ctx, c, p, watch); err != nil {
+		return err
 	}
 	for {
 		m, err := c.Read(ctx)
@@ -238,6 +231,9 @@ func Serve(ctx context.Context, c Conn, local Sessions, feed *Feed, h *hub.Hub, 
 		}
 		switch {
 		case m.Hello != nil:
+			if !slices.Contains(m.Hello.Takes, TakesIr) {
+				return refuse(c, ErrPeerOld)
+			}
 			p.Greeted(*m.Hello)
 		case m.Sub != nil:
 			watch(*m.Sub)
@@ -256,6 +252,30 @@ func Serve(ctx context.Context, c Conn, local Sessions, feed *Feed, h *hub.Hub, 
 	}
 }
 
+// greeted reads c till its hello (Hello.Takes with TakesIr), a Sub before it watched: p is told
+// it. A call before it, a hello without, or none within HelloWait is an Iridium before 0.2.111:
+// refused.
+func greeted(ctx context.Context, c Conn, p Peer, watch func([]string)) error {
+	hctx, cancel := context.WithTimeout(ctx, HelloWait)
+	defer cancel()
+	for {
+		m, err := c.Read(hctx)
+		switch {
+		case err != nil && ctx.Err() == nil && hctx.Err() != nil:
+			return refuse(c, fmt.Errorf("%w (no hello in %s)", ErrPeerOld, HelloWait))
+		case err != nil:
+			return err
+		case m.Hello != nil && slices.Contains(m.Hello.Takes, TakesIr):
+			p.Greeted(*m.Hello)
+			return nil
+		case m.Hello != nil, m.M != "":
+			return refuse(c, ErrPeerOld)
+		case m.Sub != nil:
+			watch(*m.Sub)
+		}
+	}
+}
+
 // answer is call m of p's, made of local if p may: a call of Peer's own (PeerCalls) by its name,
 // each checking at its entry what it is of; else one of Sessions' (PeerMay) of a session run for
 // p (Owns).
@@ -270,27 +290,22 @@ func answer(ctx context.Context, local Sessions, p Peer, m Msg) ([]json.RawMessa
 	if err != nil {
 		return nil, err
 	}
-	here := p.Alias(id)
-	if !p.Owns(here) {
+	if !p.Owns(id) {
 		return nil, session.ErrNotFound // none of its: as if there were none
 	}
-	for i := range m.A {
-		m.A[i] = renamed(m.A[i], id, here)
-	}
 	// What another Iridium sends: its words from it (From), its call of that Iridium (Ir), the
-	// channel and message there as it says (an Iridium before 0.2.111 sends a bare from: none).
+	// channel and message there as it says.
 	if (m.M == "SendAs") && len(m.A) > 3 {
 		var call session.Call
-		_ = json.Unmarshal(m.A[3], &call)
-		call.From, call.Ir = p.From(here, call), p.Ir()
+		if err := json.Unmarshal(m.A[3], &call); err != nil {
+			return nil, fmt.Errorf("%w: SendAs: its call: %v", session.ErrBadRequest, err)
+		}
+		call.From, call.Ir = p.From(id, call), p.Ir()
 		m.A[3], _ = json.Marshal(call)
 	}
 	r, err := Call(ctx, local, m.M, m.A)
 	if m.M == "State" && len(r) > 0 {
-		r[0] = stateAskFor(p, here, r[0])
-	}
-	for i := range r {
-		r[i] = renamed(r[i], here, id)
+		r[0] = stateAskFor(p, id, r[0])
 	}
 	return r, err
 }
@@ -337,14 +352,6 @@ func stateAskFor(p Peer, here string, st json.RawMessage) json.RawMessage {
 		return st
 	}
 	return b
-}
-
-// renamed is JSON b with session from named to (an ID is no other's: each of its places is it).
-func renamed(b []byte, from, to string) []byte {
-	if from == to || from == "" {
-		return b
-	}
-	return bytes.ReplaceAll(b, []byte(from), []byte(to))
 }
 
 // sessionOf is the session call m is of: its first argument, or the one its card names.

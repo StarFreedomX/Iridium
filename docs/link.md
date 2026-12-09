@@ -179,7 +179,8 @@ Link 共享的除了 agent 种类，还有文件夹组（kumo，2026-12-06，`do
 - 调用方不再各自问“是不是远端”，差别放在两个实现里（依赖注入，kumo，2026-12-08）：relay 按 Router 的回答给每个会话一个 `home`（`relay/home.go`）：`ownHome` 记账、说 Iridium 的话、记提示、给文件夹组、文件照这边的路径；`farHome` 这些都由 A 做，B 只给事件，频道的话写明是哪个 Iridium，文件传到 A（`relay.GiveFiles`）。服务端要远端的最后状态、对方给不给 ir 也问 Router（`FarLast`、`Gives`）。
 - 仍按会话问的：身份和权限（文件链接、`ir cp`、Link 应用的 agent 是不是这个会话的、提问算谁的）、远端文件的读法（经 `File` 取整个文件，不做缩略图，也不在 B 的磁盘上按 A 的路径找）、远端会话进出频道（A 那边 `Close`，本机归档）、频道里 agent 的名字（`channel.Service.Far`，名字在 A）、升级步骤。
 - `Remote` 每个方法一行，转成一次调用；A 那边 `sessions.Serve` 按方法名（反射）调自己的 `Sessions`。新加一个方法不用改两边的转发代码。
-- 连接：A 在 Link 连上后拨 B 的 `GET /v1/internal/link/sessions`（应用 TOKEN、`X-Iridium-Machine`），一条 WebSocket，每 30 秒 ping 一次。A 先说 `hello`（它答哪些方法、版本）；B 发 `sub`（它在看的会话）；之后 B→A 是调用 `{id, m, a}`，A→B 是回答 `{id, r|e}` 和推送 `{s, notice|state|draft}`。错误按种类（找不到、不在线、拒绝……）在 B 还原成同样的错误。
+- 连接：A 在 Link 连上后拨 B 的 `GET /v1/internal/link/sessions`（应用 TOKEN、`X-Iridium-Machine`），一条 WebSocket，每 30 秒 ping 一次。A 先说 `hello`（它答哪些方法、版本、`gives: [ir]`、`own_ids`）；B 发 `sub`（它在看的会话），紧接着自己的 `hello`（`takes`）；之后 B→A 是调用 `{id, m, a}`，A→B 是回答 `{id, r|e}` 和推送 `{s, notice|state|draft}`。错误按种类（找不到、不在线、拒绝……）在 B 还原成同样的错误。
+- 版本（kumo，2026-12-09）：两边都要 0.2.111 起。B 收到的 `hello` 的 `gives` 里没有 `ir`、A 在 `takes` 带 `ir` 的 `hello` 之前收到调用（之前只能有 `sub`）、30 秒内没收到，都当场断开（`sessions.ErrPeerOld`，WebSocket 关闭原因写着要升级），两边日志各记一行，不降级接着用。对方在线、会话接口没连上时，B 的加成员菜单写“对方版本过旧”。
 - A 只答它替 B 跑的会话（`driven:` 记录），别的一律“找不到”。B 能调的是频道里的人对 agent 做的事：读、发、停、答、选模型和思考强度、文件；审批模式、规则、命令行、审批请求是 A 的主人的，B 调不了（`sessions.PeerMay`）。B 发来的话在 A 记作来自 B（下面“用量”），agent 看到的标签仍是 `[link]`。
 - 新建：B 加成员时调 `Open{login, model, effort, channel, nick}`，A 按共享的登录新建一个会话（不进侧边栏），给了 `nick` 就在 A 设成它的名字；移出频道调 `Close`。
 - B 上的状态：A 推来的状态叠上 B 自己的名字、分组、颜色、所在频道；`Machine` 是那个应用。A 不在线时用最后一次存下的状态（`far-state:<ID>`，10 秒最多存一次），标 `Offline`，调用直接报“不在线”。
@@ -205,14 +206,19 @@ A 替 B 跑的会话花的是 A 的额度，算在 B 名下，不算 A 自己的
 
 - B 每次调用带上这一轮算谁的（`session.Call` 的 `Who`、`Name`：B 上这一轮的来源，和 B 自己的用量一样按 `Owner` 算）。没有人的输入起的调用（脚本、订阅、Iridium 自己告诉 agent 的话）也带：B 按 `Owner` 算这个会话现在算谁的（`farCaller`，挂在 `sessions.Remote.Caller`）。A 把输入记作来自 B（`linkPeer.whose`：B 在 A 是应用就是那个应用，否则 `link:<连接ID>`），登录是 `Who`；名字存在 A 的 `usagename:<B>/<Who>`。
 - 头像（kumo，2026-12-06）：调用还带 `Face`，是 `Who` 在 B 的头像地址（B 自己的路径，带 `?v=` 版本；没有头像为空）。A 换了版本才经 Link 取一次（`link.Manager.Image`，后台），存成登录 `<B>/<Who>` 的头像（`login:<B>/<Who>`，同应用登录的头像，`GET apps/{B}/logins/{Who}/avatar`），记下取自哪个地址（`usageface:<B>/<Who>`）；B 说没有了就删掉。
-- 用量行：`via` 是 B，`terminal` 是 `<B>/<Who>`。调用没说是谁（只有 0.2.111 之前的 B）：算给这个会话上一次说了是谁的那个调用的人；从来没有说过才只记 B。A 的 `driven:` 记录说这个会话替谁跑，`Owner` 先看它：agent 自己起的一轮同样算给最后一个调用的人。
+- 用量行：`via` 是 B，`terminal` 是 `<B>/<Who>`。调用没说是谁（B 上算不出是谁）：算给这个会话上一次说了是谁的那个调用的人；从来没有说过才只记 B。A 的 `driven:` 记录说这个会话替谁跑，`Owner` 先看它：agent 自己起的一轮同样算给最后一个调用的人。
 - 用量页“来源”里 B 和 Bot 一样单独一组（头像 `PeerFace`），下面是 B 上调用它的各人，各用自己在 B 的头像。
 - 0.2.111 之前记成 `link` 的行由升级步骤 `0.2.111-usage-link` 改成 B（按会话的 `driven:`；记录已没了且 A 只连着一个 Iridium 时算它的），调用的人当时没记，只算 B。
 
 ### 旧会话迁移（v0.2.108 之前的 `link` 种类会话）
 
 - 升级步骤（`internal/upgrade`，加载会话之前，`server.BeforeLoad`）一次做完：种类 `link` 的托管会话记成 `far:<ID>`（标 `Pending`，最后的状态只有种类）；不知道是哪个 Iridium 的（没有 `link:<ID>`）什么都不记。都停掉 holder，目录挪到 `<状态>/released/<ID>`。A 下次连上时 B 调 `Open{resume: ID, only: true}`，A 接着用它原来那个会话。
-- 有些旧会话 B 的 ID 和 A 的不一样（A 当年另建的）：A 按 `drives:` 记录把 B 的 ID 对到自己的会话上（`Peer.Alias`），往返的 ID 都换过来。
+- 有些旧会话 B 的 ID 和 A 的不一样（A 当年另建的；0.2.120 及以前 A 每次调用都把 B 的 ID 换成自己的，`Peer.Alias`，0.2.121 删了）。A 那边改不了（Claude、pi、dsh 的记录按 Iridium 的会话 ID 命名，在 agent 自己的目录里），所以改 B：
+  - B 的升级步骤 `0.2.121-far-ids`（`server/upgrade.go`）把每条 `far:` 记成 `Pending`；A 下次连上时 B 逐个 `Open{resume: B 的 ID, only: true}`。
+  - A 收到的是它 `drives:` 里记着的 B 的 ID 时，答自己的会话 ID，`driven:` 也改成自己的 ID（`linkPeer.Open`，只在这里查 `drives:`）。
+  - B 收到的 ID 和自己的不同：一个事务里把数据库里所有写着旧 ID 的地方换成新的（`store.RenameSession`：每张表的每个文本列，含 `far:`、`far-state:`、频道成员 `agent:<ID>`、名字、名片和头像 `c:<ID>`、名字分组颜色顺序、消息的作者、`data`、`ref`、正文，搜索索引重建），再改路由（`farRenamed`）。新 ID 已被占用时整个不改，留着 `Pending` 下次再问，日志里写原因。
+  - 0.2.120 及以前的 A 总是原样答 B 的 ID：B 看 `hello.own_ids`，没有就不问，一直留 `Pending`，等 A 升级。
+  - 之后两边同一个 ID，往返不再换。
 
 ## 复活（kumo，2026-12-05；`internal/revive`，所有实例升级后整个删掉）
 
@@ -228,4 +234,4 @@ A 替 B 跑的会话花的是 A 的额度，算在 B 名下，不算 A 自己的
 ### 未做
 
 1. 这种成员没有能到 B 的 `ir`（`HasIR` 为否）：不能自己读频道历史、起标题（名字在 A 改）。
-2. `drives:` 别名（`Peer.Alias`）还在：A 的会话 ID 换成 B 的要改 agent 自己的记录（Claude、pi、dsh 的记录按 Iridium 的会话 ID 命名，在 agent 自己的目录里），没做成一次性的升级步骤。
+2. 所有实例过了 0.2.121 后删：`drives:` 记录和 `linkPeer.Open` 里查它的那一处、`Hello.OwnIDs`、升级步骤 `0.2.121-far-ids`。

@@ -75,8 +75,8 @@ func (r *Remote) Attach(ctx context.Context, c Conn) error {
 	if err != nil {
 		return err
 	}
-	if m.Hello == nil {
-		return fmt.Errorf("sessions: no hello")
+	if m.Hello == nil || !slices.Contains(m.Hello.Gives, TakesIr) {
+		return refuse(c, fmt.Errorf("sessions: app %s: %w", r.App, ErrPeerOld))
 	}
 	r.mu.Lock()
 	r.conn, r.hello = c, *m.Hello
@@ -97,11 +97,9 @@ func (r *Remote) Attach(ctx context.Context, c Conn) error {
 	if err := c.Write(ctx, Msg{Sub: &watched}); err != nil {
 		return err
 	}
-	// After the Sub: an Iridium before 0.2.111 passes it by.
-	if len(r.Takes) > 0 {
-		if err := c.Write(ctx, Msg{Hello: &Hello{Takes: r.Takes}}); err != nil {
-			return err
-		}
+	// After the Sub, at once: that Iridium waits for it (HelloWait).
+	if err := c.Write(ctx, Msg{Hello: &Hello{Takes: r.Takes}}); err != nil {
+		return err
 	}
 	if r.OnConnect != nil {
 		go r.OnConnect()
@@ -157,6 +155,21 @@ func (r *Remote) ours(n session.Notice) session.Notice {
 		delete(r.turnFrom, n.Session)
 	}
 	return n
+}
+
+// OwnIDs: that Iridium, connected, answers Open with the ID the session has there (Hello.OwnIDs).
+func (r *Remote) OwnIDs() bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.conn != nil && r.hello.OwnIDs
+}
+
+// forget: session id is no session of that Iridium's here any more: its last state goes.
+func (r *Remote) forget(id string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	delete(r.last, id)
+	delete(r.turnFrom, id)
 }
 
 // Online: that Iridium is connected.
@@ -432,8 +445,7 @@ func (r *Remote) Upload(ctx context.Context, id, name string, data []byte) (f ap
 	return
 }
 func (r *Remote) SendAs(ctx context.Context, id, want, text string, call session.Call, steer bool, images ...agent.Image) (input string, queued bool, err error) {
-	// The Iridium it runs at names this one itself (Peer.Ir); an Iridium before 0.2.111 takes
-	// the call's place as its from, which it sets anew anyway.
+	// The Iridium it runs at names this one itself (Peer.Ir).
 	call.Ir = ""
 	if r.Caller != nil {
 		call = r.Caller(id, call)

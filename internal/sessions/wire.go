@@ -35,8 +35,9 @@ type Msg struct {
 	A  []json.RawMessage `json:"a,omitempty"`
 	R  []json.RawMessage `json:"r,omitempty"`
 	E  *Err              `json:"e,omitempty"`
-	// Hello (A to B, first): what A answers. B to A, after its first Sub: what B takes of A
-	// beyond the calls (Takes; an Iridium before 0.2.111 says nothing).
+	// Hello (A to B, first): what A answers, what it gives (Gives). B to A, after its first Sub:
+	// what B takes of A beyond the calls (Takes). Each refuses the other without TakesIr in it
+	// (an Iridium before 0.2.111, ErrPeerOld).
 	Hello *Hello `json:"hello,omitempty"`
 	// Sub (B to A): the sessions B watches now, all of them (none: an empty list).
 	Sub *[]string `json:"sub,omitempty"`
@@ -55,8 +56,29 @@ type Hello struct {
 	// Takes (B's): what B takes of A beyond the calls: TakesIr, TakesLinks.
 	Takes []string `json:"takes,omitempty"`
 	// Gives (A's): what A sends B beyond the calls, where B takes it: TakesIr (an agent's ir in a
-	// turn B called goes to B). One before 0.2.111 says none.
+	// turn B called goes to B).
 	Gives []string `json:"gives,omitempty"`
+	// OwnIDs (A's): Open answers the ID the session has at A, never one B named it by before
+	// 0.2.108 (A up to 0.2.120 took that one for its own on every call, Alias). B renames its
+	// records of such a one to A's (server openPending). Delete once every Iridium is past
+	// 0.2.121.
+	OwnIDs bool `json:"own_ids,omitempty"`
+}
+
+// HelloWait is how long A waits for B's hello once connected.
+var HelloWait = 30 * time.Second
+
+// ErrPeerOld: the other Iridium is before 0.2.111: no hello of what it gives or takes (TakesIr).
+// It is refused as it connects, never served by halves.
+var ErrPeerOld = errors.New("the other Iridium is older than 0.2.111: upgrade it to link with this one")
+
+// refuse ends c, an Iridium too old (ErrPeerOld), saying why where c can (a WebSocket's close
+// reason, which that Iridium logs): err.
+func refuse(c Conn, err error) error {
+	if r, ok := c.(interface{ Refuse(reason string) }); ok {
+		r.Refuse(err.Error())
+	}
+	return err
 }
 
 // TakesIr: B takes the ir of an agent A runs for it in a turn B called (route.Call.Ir), sent
@@ -154,6 +176,14 @@ type Conn interface {
 type WS struct {
 	C  *websocket.Conn
 	mu sync.Mutex
+}
+
+// Refuse closes the connection, saying why (at most 123 bytes, as a close reason may be).
+func (w *WS) Refuse(reason string) {
+	if len(reason) > 123 {
+		reason = reason[:123]
+	}
+	_ = w.C.Close(websocket.StatusPolicyViolation, reason)
 }
 
 func (w *WS) Read(ctx context.Context) (Msg, error) {

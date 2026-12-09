@@ -571,6 +571,80 @@ func (s *Store) MoveAgent(old, next string) error {
 	return tx.Commit()
 }
 
+// RenameSession names session old next everywhere this database names it, in one transaction:
+// every text column of every table, wherever old is in it. A session's ID is no other thing's,
+// so each place it is in names it: a row keyed by it (its name, pin, group, colour, order, name
+// in channels, settings, inputs, usage…), a member "agent:<id>" (in a channel, a reaction, a
+// read position), a key "c:<id>" (its card, face, memories), a message's author, data (its
+// session, card, files), ref ("b:<id>:…") and words, a meta row's key and value (far:,
+// far-state:, spawned:…). The messages changed are indexed anew. A row whose new key is taken
+// already fails it whole: nothing is changed. Rows: how many each "table.column" had changed.
+// For a session another Iridium runs that this one knew by an ID of its own before 0.2.108
+// (server openPending).
+func (s *Store) RenameSession(old, next string) (map[string]int64, error) {
+	if old == next {
+		return nil, nil
+	}
+	if len(old) < 16 || len(next) < 16 {
+		return nil, fmt.Errorf("rename session %q to %q: not a session's ID", old, next)
+	}
+	tx, err := s.db.Begin()
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+	// A meta row of no value is none (Kept): gone first, so that one under the new ID is not in
+	// the way.
+	if _, err := tx.Exec(`DELETE FROM meta WHERE value = '' AND (instr(key, ?1) > 0 OR instr(key, ?2) > 0)`, old, next); err != nil {
+		return nil, err
+	}
+	ids, err := strs(tx, `SELECT rowid FROM channel_messages WHERE instr(text, ?1) > 0 OR instr(data, ?1) > 0`, old)
+	if err != nil {
+		return nil, err
+	}
+	tables, err := strs(tx, `SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE 'channel_fts%' ORDER BY name`)
+	if err != nil {
+		return nil, err
+	}
+	rows := map[string]int64{}
+	for _, t := range tables {
+		cols, err := strs(tx, `SELECT name FROM pragma_table_info(?) WHERE type LIKE 'TEXT%'`, t)
+		if err != nil {
+			return nil, err
+		}
+		for _, c := range cols {
+			res, err := tx.Exec(fmt.Sprintf(`UPDATE "%s" SET "%s" = replace("%s", ?1, ?2) WHERE instr("%s", ?1) > 0`, t, c, c, c), old, next)
+			if err != nil {
+				return nil, fmt.Errorf("%s.%s: %w", t, c, err)
+			}
+			if n, _ := res.RowsAffected(); n > 0 {
+				rows[t+"."+c] = n
+			}
+		}
+	}
+	for _, id := range ids {
+		var text, data string
+		var gone bool
+		if err := tx.QueryRow(`SELECT text, data, gone FROM channel_messages WHERE rowid = ?`, id).Scan(&text, &data, &gone); err != nil {
+			return nil, err
+		}
+		if _, err := tx.Exec(`DELETE FROM channel_fts WHERE rowid = ?`, id); err != nil {
+			return nil, err
+		}
+		if gone {
+			continue
+		}
+		if _, err := tx.Exec(`INSERT INTO channel_fts (rowid, terms) VALUES (?, ?)`, id, search.Terms(indexed(text, data))); err != nil {
+			return nil, err
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, err
+	}
+	s.msgs.changedAll()
+	return rows, nil
+}
+
 // RewindChannelSeen moves member's read position in channel back to seq, if it is past it:
 // what it was to be given after that was taken back.
 func (s *Store) RewindChannelSeen(channel, member string, seq int64) error {

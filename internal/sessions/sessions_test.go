@@ -126,7 +126,6 @@ func (p peer) Greeted(h Hello) {
 		p.greeted <- h
 	}
 }
-func (p peer) Alias(id string) string { return id }
 func (p peer) AskFor(id, request string) string {
 	if request == "r-theirs" {
 		return "otae"
@@ -160,10 +159,7 @@ func TestRemote(t *testing.T) {
 		time.Sleep(time.Millisecond)
 	}
 
-	// What B takes, told A after nothing as it connects.
-	if h := <-greeted; len(h.Takes) != 0 {
-		t.Fatalf("greeted first: %+v", h)
-	}
+	// What B takes, told A as it connects, before anything else.
 	if h := <-greeted; len(h.Takes) != 1 || h.Takes[0] != TakesIr {
 		t.Fatalf("greeted: %+v", h)
 	}
@@ -214,7 +210,7 @@ func TestRemote(t *testing.T) {
 		t.Fatalf("line: %v %v %q", ok, err, local.line)
 	}
 	// Peer's other methods are no calls: not on the list, refused there (asked as if they were).
-	notCalls := []string{"Owns", "Alias", "From", "Greeted", "Nothing"}
+	notCalls := []string{"Owns", "From", "Greeted", "Nothing"}
 	rm.mu.Lock()
 	rm.hello.Methods = append(slices.Clone(rm.hello.Methods), notCalls...)
 	rm.mu.Unlock()
@@ -319,5 +315,42 @@ func TestMethods(t *testing.T) {
 	}
 	if len(missing(Hello{Methods: ms})) != 0 {
 		t.Fatal("missing from its own")
+	}
+}
+
+// An Iridium before 0.2.111 is refused as it connects, either way: an A whose hello gives no ir,
+// a B that calls before its hello says what it takes.
+func TestPeerOld(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+
+	a, b := pipes()
+	a.Write(ctx, Msg{Hello: &Hello{Methods: Methods(), Version: "0.2.110"}})
+	rm := NewRouter(&none{}).Remote("appA")
+	rm.Takes = []string{TakesIr}
+	if err := rm.Attach(ctx, b); !errors.Is(err, ErrPeerOld) {
+		t.Fatalf("A refused: %v", err)
+	}
+	if rm.Online() {
+		t.Fatal("A online")
+	}
+
+	local := &fake{}
+	a, b = pipes()
+	done := make(chan error, 1)
+	go func() {
+		done <- Serve(ctx, a, local, NewFeed(local), hub.New(), peer{owns: map[string]bool{"s1": true}}, "test", t.Logf)
+	}()
+	if m, err := b.Read(ctx); err != nil || m.Hello == nil || !slices.Contains(m.Hello.Gives, TakesIr) || !m.Hello.OwnIDs {
+		t.Fatalf("A's hello: %+v %v", m.Hello, err)
+	}
+	ids := []string{"s1"}
+	b.Write(ctx, Msg{Sub: &ids})
+	b.Write(ctx, Msg{ID: 1, M: "SetEffort", A: []json.RawMessage{[]byte(`"s1"`), []byte(`"max"`)}})
+	if err := <-done; !errors.Is(err, ErrPeerOld) {
+		t.Fatalf("B refused: %v", err)
+	}
+	if local.effort != "" {
+		t.Fatalf("called: %q", local.effort)
 	}
 }

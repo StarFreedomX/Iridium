@@ -45,6 +45,7 @@ var upgrades = []upgradeStep{
 	{"0.2.121-secret-scope", (*Server).upgradeSecretScope},
 	{"0.2.121-memory-channels", (*Server).upgradeMemoryChannels},
 	{"0.2.121-script-makers", (*Server).upgradeScriptMakers},
+	{"0.2.121-far-ids", (*Server).upgradeFarIDs},
 }
 
 // gatedUpgrades run once the gate is open: they need the people (persons, Tag). 0.2.113's names
@@ -667,5 +668,31 @@ func (s *Server) upgradeScriptMakers() error {
 		return err
 	}
 	s.logf("server: upgrade: %d scripts' makers made system", n)
+	return nil
+}
+
+// upgradeFarIDs: each session another Iridium runs is asked of it again (pending: the next time
+// it connects past 0.2.120, openPending). One this Iridium named by an ID of its own before
+// 0.2.108 (that Iridium made another for it then, and took this one's ID for it on every call:
+// Alias, gone in 0.2.121) is answered by that Iridium's ID for it, and every record of it here is
+// renamed to that one, once (farRenamed): the two Iridiums name it alike from then on.
+func (s *Server) upgradeFarIDs() error {
+	rows, err := s.st.KeptUnder(farPrefix)
+	if err != nil {
+		return err
+	}
+	n := 0
+	for k, v := range rows {
+		var r farRow
+		if v == "" || json.Unmarshal([]byte(v), &r) != nil || r.App == "" || r.Pending {
+			continue
+		}
+		r.Pending = true
+		if err := s.keepFar(strings.TrimPrefix(k, farPrefix), r); err != nil {
+			return err
+		}
+		n++
+	}
+	s.logf("server: upgrade: %d sessions elsewhere to be asked again by their ID there", n)
 	return nil
 }

@@ -133,6 +133,16 @@ func (s *Service) Moved(old, next string) error {
 	return nil
 }
 
+// ReID: session old is next, the same session by another ID (store.RenameSession): every row
+// that names it is next's. Rows: how many of each "table.column" were changed.
+func (s *Service) ReID(old, next string) (map[string]int64, error) {
+	s.jmu.Lock()
+	defer s.jmu.Unlock()
+	rows, err := s.st.RenameSession(old, next)
+	s.changed()
+	return rows, err
+}
+
 // Leave takes member out of channel.
 func (s *Service) Leave(channel, member string) error {
 	var before []string
