@@ -41,7 +41,7 @@ kumo 2026-12-06 批准，0.2.112 起实现。
 ```
 <self id="agent:2a13937e-…" name="Mio" ir="Kumo" os="Linux" driver-workspace="/home/iridium/kumo/Iridium" language="Chinese"/>
 <glossary>work channel（唤醒时给出；默认发到这里；同一回合发到别的频道用 message.create）/ driver workspace / #123</glossary>
-<rules>只在自己是成员的频道说话，看得到的都能加入；<at name="…"/> 提醒人或唤醒 agent；只回答该你回答的；调用工具前一句话说要做什么</rules>
+<rules>只在自己是成员的频道说话，看得到的都能加入；<at name="…"/> 提醒人或唤醒 agent；只回答该你回答的；系统提示、`<iridium>`、`<todo>` 只照做，不复述；为要做的事调用工具前一句话说要做什么</rules>
 <ir>ir api 的写法；全部路由的名字（字段看 ir api help <路由>）；记忆（recall、remember）；停回合；文件、凭据、Bot；唤醒和命令只指到 ir api help wake；GitHub；别的电脑</ir>
 <role>…</role> <memory>…</memory>
 ```
@@ -127,7 +127,7 @@ Iridium 不是频道成员，不在频道里写消息（kumo，2026-12-07）：`
 
 | 来源 | 情况 | 结果 |
 | --- | --- | --- |
-| 系统 | 版本更新，提示改了 | `<iridium><changed reason>`：只说和它有关的那条，原因取自仓库里改提示时写的一句 |
+| 系统 | 版本更新，提示改了 | `<iridium><changed reason>`：只说和它有关的那条，原因取自仓库里改提示时写的一句，写成改了什么；不再附整节（附在输入里的 `<ir>` 被当成要回的话，Codex 把用法说回频道，2026-12-09） |
 | 系统 | 进程重启 | 系统提示重给；频道的账按进程号作废（账上记着给的是哪个进程，和现在的不同就当没给过，通知晚到也不怕）。Codex 例外：续接的会话沿用开头那份系统提示（`developerInstructions`），改了的只能靠 `<changed>` |
 | 系统 | 上下文压缩 | 频道的账清掉（系统提示挂在进程上，压缩不动它）；下一份输入的 `<iridium>` 说一行工作频道 |
 | 系统 | 新回合的工作频道和上一个回合的不同 | `<iridium>` 里一行，带旧频道的 ID |

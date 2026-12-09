@@ -639,8 +639,8 @@ func (r *Relay) ownWords(to string, call bool, work workAt, evs ...string) (w as
 	}
 	color := f.Color
 	l.Color = &color
-	// The system prompt changed since it was given its own (a release): the reasons, the sections
-	// now. One kept before the ledger was is told all of them once.
+	// The system prompt changed since it was given its own (a release): the reasons of
+	// its changes. One kept before the ledger was is told all of them once.
 	if l.Prompt < assemble.Latest() && !fresh {
 		w.Changed = append(w.Changed, assemble.ChangedSince(f.Self, l.Prompt)...)
 	}

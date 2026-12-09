@@ -67,8 +67,10 @@ func IridiumPart(w Iridium) Part {
 }
 
 // PromptChanged is what tells a session the system prompt's section changed since it was given
-// one: the reasons of its changes (prompts/changes.json), the section as it is now.
-func PromptChanged(s Self, cs []prompts.Change) []Changed {
+// one: the reasons of its changes (prompts/changes.json), one <changed> a section. The reasons
+// alone, each what changed: the section again whole, in the user's turn, was taken for a message
+// and its tool instructions said back in the channel (Codex; kumo, 2026-12-09).
+func PromptChanged(cs []prompts.Change) []Changed {
 	var out []Changed
 	at := map[string]int{}
 	for _, c := range cs {
@@ -77,7 +79,7 @@ func PromptChanged(s Self, cs []prompts.Change) []Changed {
 			continue
 		}
 		at[c.Section] = len(out)
-		out = append(out, Changed{Reason: c.Reason, Text: s.Section(c.Section)})
+		out = append(out, Changed{Reason: c.Reason})
 	}
 	return out
 }
@@ -140,7 +142,7 @@ func Resumed(channel string) string { return prompts.Must("event-resumed", chann
 func Latest() int { return prompts.Latest() }
 
 // ChangedSince are the changes of the system prompt of s after change n, its sections it has.
-func ChangedSince(s Self, n int) []Changed { return PromptChanged(s, prompts.Since(n, s.Has)) }
+func ChangedSince(s Self, n int) []Changed { return PromptChanged(prompts.Since(n, s.Has)) }
 
 // NameStarts are the first two letters of the recent names (the latest 25 chosen here), each
 // once, sorted: what a name to be chosen does not begin with. Told a letter to begin with, agents
