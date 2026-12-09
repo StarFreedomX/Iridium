@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/url"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -24,7 +25,7 @@ import (
 type grantBox struct {
 	l           *live
 	hub         *remote.Hub
-	id          string
+	id, token   string
 	root, other string
 	mu          sync.Mutex
 	told        []executor.Denial
@@ -65,7 +66,7 @@ func startBoxNamed(t *testing.T, name string) *grantBox {
 	done := make(chan struct{})
 	go func() { _ = exe.Run(ctx); close(done) }()
 	t.Cleanup(func() { cancel(); <-done; exe.Close() })
-	b.id = tok.App.ID
+	b.id, b.token = tok.App.ID, tok.Token
 	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
 		if _, ok := hub.Machine(b.id).Hello(); ok {
 			break
@@ -333,5 +334,23 @@ func TestMachineGrantOwner(t *testing.T) {
 	}
 	if code := l.do("agent-in:s1", "GET", outside, nil, &raw); code != 200 {
 		t.Fatalf("after: %d %s", code, raw)
+	}
+}
+
+// ir at a computer with its TOKEN links a file at the host only as it may use the host: as
+// listing and copying do (folderFor), none who is no person not a guest.
+func TestLinkAtTheHostFromAComputer(t *testing.T) {
+	t.Parallel()
+	b := startBox(t)
+	f := filepath.Join(b.l.work, "here.txt")
+	if err := os.WriteFile(f, []byte("host"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	var raw string
+	if code := b.l.doWith(b.token, "POST", "/v1/internal/links", api.AttachPath{Path: "@:" + f}, &raw, nil); code != http.StatusForbidden {
+		t.Fatalf("a host file linked from box: %d %s", code, raw)
+	}
+	if code := b.l.do("socket", "POST", "/v1/internal/links", api.AttachPath{Path: "@:" + f}, &raw); code != 200 {
+		t.Fatalf("at the host: %d %s", code, raw)
 	}
 }

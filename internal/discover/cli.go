@@ -1,6 +1,7 @@
 package discover
 
 import (
+	"strings"
 	"time"
 
 	"github.com/kumoSleeping/iridium/internal/api"
@@ -46,9 +47,14 @@ func (x *Index) cliHooks() (map[int]string, func([]CLI)) {
 }
 
 // termOf is the web terminal process pid runs in: its environment's IRIDIUM_TERM (it outlives a
-// setsid, a nohup, the terminal's end), else the terminal whose program it is or is under.
+// setsid, a nohup, the terminal's end), else the terminal whose program it is or is under. One
+// another Iridium opened here through this computer's executor (<that Iridium>/<id>) is none of
+// this one's.
 func termOf(pid int, env map[string]string, all map[int]*proc, termPIDs map[int]string) string {
 	if t := env[envTerm]; t != "" {
+		if strings.Contains(t, "/") {
+			return ""
+		}
 		return t
 	}
 	for up, n := pid, 0; up > 1 && n < 64; n++ {

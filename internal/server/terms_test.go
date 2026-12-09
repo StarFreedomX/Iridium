@@ -227,7 +227,9 @@ func TestTerminalAtAComputer(t *testing.T) {
 	var sc api.TermScreen
 	sc = api.TermScreen{}
 	l.want(200, "socket", "POST", "/v1/internal/terms/run", api.TermRun{Computer: "pc", Line: `test -t 1 && echo "tty $PAGER $IRIDIUM_TERM"; printf 'go on? '; read a; exit 3`}, &sc)
-	if !sc.Running || sc.Text != "tty cat "+sc.Term+"\ngo on?" {
+	// IRIDIUM_TERM there: this Iridium's terminal, named with this Iridium (an Iridium run there
+	// too takes it for none of its own).
+	if !sc.Running || sc.Text != "tty cat "+strings.TrimPrefix(l.base, "http://")+"/"+sc.Term+"\ngo on?" {
 		t.Fatalf("at pc: %+v", sc)
 	}
 	id := sc.Term

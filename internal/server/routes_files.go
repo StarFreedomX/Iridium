@@ -17,6 +17,7 @@ import (
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/config"
 	"github.com/kumoSleeping/iridium/internal/files"
+	"github.com/kumoSleeping/iridium/internal/gate"
 	"github.com/kumoSleeping/iridium/internal/pathsafe"
 	"github.com/kumoSleeping/iridium/internal/session"
 	"github.com/kumoSleeping/iridium/internal/sessions"
@@ -307,7 +308,7 @@ func (s *Server) farRuns(id string) bool {
 	return id != "" && s.far != nil && s.far.Far(id) != ""
 }
 
-// linkPlace links the file at place p (名字:路径, a bare path at c's own place: placeOf) for c:
+// linkPlace links the file at place p (<computer>@<node>:<path>, a bare path at c's own place: placeOf) for c:
 // here, or read from the place it is at (folderFor).
 func (s *Server) linkPlace(ctx context.Context, c caller, p string) (api.FileLink, error) {
 	computer, path, err := s.placeOf(c, p)
@@ -315,6 +316,12 @@ func (s *Server) linkPlace(ctx context.Context, c caller, p string) (api.FileLin
 		return api.FileLink{}, err
 	}
 	if computer == "" {
+		// The host, as listing and copying use it (folderFor): its own place it uses already.
+		if s.ownPlace(c) != "" {
+			if err := s.usesComputer(c, gate.HostID); err != nil {
+				return api.FileLink{}, err
+			}
+		}
 		hp, err := s.hostPath(c, path)
 		if err != nil {
 			return api.FileLink{}, err

@@ -65,3 +65,16 @@ func TestCLIInTerminals(t *testing.T) {
 	slices.Sort(keys)
 	t.Logf("told: %v", keys)
 }
+
+// IRIDIUM_TERM names this Iridium's terminal; one another Iridium opened here through this
+// computer's executor (<that one>/<id>) is none of this one's, whatever runs above it.
+func TestTermOfOtherIridium(t *testing.T) {
+	all := map[int]*proc{}
+	terms := map[int]string{1: "t-aaaa"}
+	if got := termOf(5, map[string]string{envTerm: "t-bbbb"}, all, terms); got != "t-bbbb" {
+		t.Errorf("own: %q", got)
+	}
+	if got := termOf(5, map[string]string{envTerm: "ir.example:443/t-bbbb"}, all, terms); got != "" {
+		t.Errorf("another Iridium's: %q", got)
+	}
+}
