@@ -523,7 +523,7 @@ func (r *Remote) SetUltracode(ctx context.Context, id string, on bool) error {
 	return r.call(ctx, "SetUltracode", nil, id, on)
 }
 
-// Its owner's alone: refused there, so not asked (PeerMay).
+// The logins' of the Iridium it runs at alone: refused there, so not asked (PeerMay).
 
 func (r *Remote) SetMode(ctx context.Context, id, mode string) error { return errOwners("SetMode") }
 func (r *Remote) Rules(id string) ([]api.AllowRule, error)           { return nil, errOwners("Rules") }

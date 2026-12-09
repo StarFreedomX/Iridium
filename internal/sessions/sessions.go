@@ -68,7 +68,7 @@ type Sessions interface {
 	SetPreset(ctx context.Context, id, preset string) error
 	SetUltracode(ctx context.Context, id string, on bool) error
 
-	// Its owner's alone: never asked over a link.
+	// The logins' of the Iridium it runs at alone: never asked over a link.
 	SetMode(ctx context.Context, id, mode string) error
 	Rules(id string) ([]api.AllowRule, error)
 	ClearRules(id string) error
