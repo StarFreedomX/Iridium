@@ -26,6 +26,7 @@ import { AGENTS, agentName, Avatar, cn, Logo, MenuPortal, useLongPress, MENU_ITE
 import { joining } from "./joining";
 import { addingAt } from "./adding";
 import { nodeArg } from "../../places";
+import { farNode } from "../../node";
 import { isSeat } from "./setup";
 import { useMembers } from "./gate";
 import { memberError } from "./key";
@@ -107,11 +108,13 @@ export function useAdd(id: string, wake?: Wake, done?: () => void) {
   const add = (agent: Agent, model: string, effort: string, preset = "", as?: RoleAs, m?: Machine, attach = "", who?: string) =>
     put(who ?? agentName(agent), as ? `role:${as.role}` : m ? `${m.id}/${agent}` : agent, { ...(as ?? { agent, ...(model ? { model } : {}), ...(effort ? { effort } : {}), ...(preset ? { preset } : {}) }), ...(attach ? { attach } : {}) }, () => !as && notePicked(qc, agent, model, effort));
   /** An agent another Iridium runs (docs/link.md "无转发"): login, what app shares here, as a
-   *  member called nick, with the model and effort picked of that Iridium's (Kind). */
+   *  member called nick, with the model and effort picked of that Iridium's (Kind); as: as a role
+   *  of that Iridium's, of that kind (what roleStart gives; busy is then "far:<app>/role:<id>"). */
   // A channel made at a node's folder (addingAt): its agents from there go in that folder.
-  const addFar = (app: string, login: string, nick: string, model = "", effort = "", preset = "", attach = "") => {
+  const addFar = (app: string, login: string, nick: string, model = "", effort = "", preset = "", attach = "", as?: RoleAs) => {
     const at = addingAt(id);
-    return put(nick, `far:${app}/${login}`, { node: app, agent: login as Agent, nick, ...(at?.node === app ? { cwd: nodeArg(app, at.cwd) } : {}), ...(model ? { model } : {}), ...(effort ? { effort } : {}), ...(preset ? { preset } : {}), ...(attach ? { attach } : {}) }, () => void qc.invalidateQueries({ queryKey: ["apps"] }));
+    const pick = as ?? { ...(model ? { model } : {}), ...(effort ? { effort } : {}), ...(preset ? { preset } : {}) };
+    return put(nick, as ? `far:${app}/role:${as.role}` : `far:${app}/${login}`, { node: app, agent: login as Agent, nick, ...(at?.node === app ? { cwd: nodeArg(app, at.cwd) } : {}), ...pick, ...(attach ? { attach } : {}) }, () => void qc.invalidateQueries({ queryKey: ["apps"] }));
   };
   return { busy, add, addFar };
 }
@@ -144,7 +147,7 @@ export function AddAgents({ id, wake, setWake, done, tabs = [] }: { id: string; 
   const has = info?.filter((a) => !a.missing).map((a) => a.agent) ?? [];
   // The rows: the kinds it has, in the kinds' own order.
   const kinds = AGENTS.filter((k) => has.includes(k));
-  const roles = useRoles(id);
+  const roles = useRoles(farNode(id));
   const shown = roles;
   const { busy, add } = useAdd(id, wake, done);
   // The server holds the limit (agents an agent started don't count); its 409 says agent 已满.
@@ -282,27 +285,39 @@ const farKind = (l: Login) => (AGENTS.includes(l.id as Agent) ? (l.id as Agent) 
 /** Its name in the channel at first (a local agent's way): its name's letters and four hex ones. */
 const farNick = (name: string) => `${name.replace(/[^\p{L}\p{N}_-]/gu, "").slice(0, 27) || "agent"}-${Math.floor(Math.random() * 0x10000).toString(16).padStart(4, "0")}`;
 
-/** An Iridium linked, its tab in the + panel (kumo, 2026-12-05): what it shares here, its roles
- *  and then its kinds of agent, as Iridium's own are, each with that Iridium's models and efforts
- *  beside it (Kind, asked of it: choicesQ with app and login). One added runs there and is a
- *  member here as an agent of this Iridium is, any number of times, each by its own name. Not
- *  connected, or too old to run them for this one (App.far): its state at the head, its rows
- *  faint. */
+/** An Iridium linked, its tab in the + panel (kumo, 2026-12-05): its roles (asked of it, as
+ *  Iridium's own tab has them: RoleRow) and then the kinds of agent it shares here, as Iridium's
+ *  own are, each with that Iridium's models and efforts beside it (Kind, asked of it: choicesQ
+ *  with app and login). A role whose kind it does not share is drawn faint and not pressed. One
+ *  added runs there and is a member here as an agent of this Iridium is, any number of times, each
+ *  by its own name. Not connected, or too old to run them for this one (App.far): its state at the
+ *  head, its rows faint. */
 export function FarRows({ id, app, logins, wake, setWake, done }: { id: string; app: App; logins: Login[]; done?: () => void } & Waking) {
-  const rows = farShared(app, logins);
-  const roles = rows.filter((l) => !farKind(l));
-  const kinds = rows.filter((l) => !!farKind(l));
+  const kinds = farShared(app, logins).filter((l) => !!farKind(l));
+  const roles = useRoles(app.id);
   const { busy, add, addFar } = useAdd(id, wake, done);
   const off = !app.far || busy !== null;
-  const row = (l: Login, i: number) => (
-    <Kind key={l.id} id={id} k={farKind(l) ?? ("link" as Agent)} far={{ app, login: l, add: addFar }} i={i} off={off} busy={busy === `far:${app.id}/${l.id}`} add={add} wake={wake} setWake={setWake} />
-  );
+  useEffect(() => roles.forEach((r) => r.avatar && figAhead({ key: r.id, src: r.avatar })), [roles]);
   return (
     <>
       {!app.far && <div className="truncate px-2.5 pt-1 pb-0.5 text-xs text-ink-3 select-none">{app.online ? t("far.old") : t("status.offline")}</div>}
-      {roles.map((l, i) => row(l, i))}
+      {roles.map((r, i) => (
+        <RoleRow
+          key={r.id}
+          role={r}
+          at={farAt(app.id, r.agent)}
+          i={i}
+          off={off || !kinds.some((l) => l.id === r.agent)}
+          busy={busy === `far:${app.id}/role:${r.id}`}
+          add={(effort) => void addFar(app.id, r.agent, farNick(r.name), "", "", "", "", roleStart(r, { effort }))}
+          wake={wake}
+          setWake={setWake}
+        />
+      ))}
       {roles.length > 0 && kinds.length > 0 && <div role="separator" className="mx-2.5 my-1 border-t border-(--edge)" />}
-      {kinds.map((l, i) => row(l, roles.length + i))}
+      {kinds.map((l, i) => (
+        <Kind key={l.id} id={id} k={farKind(l)!} far={{ app, login: l, add: addFar }} i={roles.length + i} off={off} busy={busy === `far:${app.id}/${l.id}`} add={add} wake={wake} setWake={setWake} />
+      ))}
     </>
   );
 }

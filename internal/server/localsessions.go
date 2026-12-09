@@ -254,6 +254,34 @@ func (l localSessions) PatchAgent(ctx context.Context, id string, p sessions.Age
 	if p.Color != nil && *p.Color != "" && !slices.Contains(api.Colors, *p.Color) {
 		return errColor
 	}
+	if p.Persona != nil || p.Avatar != nil {
+		st, err := l.Manager.State(id)
+		if err != nil {
+			return err
+		}
+		key := store.ChannelProfileKey(id)
+		prof := s.st.Profile(key)
+		if p.Persona != nil {
+			v, err := persona(*p.Persona)
+			if err != nil {
+				return err
+			}
+			prof.Persona = v
+		}
+		if p.Avatar != nil {
+			extra := ""
+			if p.Avatar.Model {
+				extra = modelAvatarKey(st)
+			}
+			if err := s.putFace(key, &prof, *p.Avatar, extra); err != nil {
+				return err
+			}
+		}
+		if err := s.st.SetProfile(key, prof); err != nil {
+			return err
+		}
+		s.cardsChanged(p.Avatar != nil)
+	}
 	if p.Color != nil && api.Color(s.st.Overlay(id).Color) != *p.Color {
 		if err := s.patch(ctx, id, api.SessionPatch{Color: p.Color}); err != nil {
 			return err
@@ -265,6 +293,54 @@ func (l localSessions) PatchAgent(ctx context.Context, id string, p sessions.Age
 		}
 	}
 	s.m.Refresh([]string{id})
+	return nil
+}
+
+// Card is session id's agent's card here: its persona, its own face (a glyph, or its image's
+// version).
+func (l localSessions) Card(_ context.Context, id string) (sessions.AgentCard, error) {
+	s := l.s
+	if _, err := l.Manager.State(id); err != nil {
+		return sessions.AgentCard{}, err
+	}
+	key := store.ChannelProfileKey(id)
+	p := s.st.Profile(key)
+	_, v, _ := faceIn(s.knownFaces(), key, "")
+	return sessions.AgentCard{Persona: p.Persona, Glyph: p.Avatar, Face: v}, nil
+}
+
+// Memories is what session id's agent remembers here, the latest first.
+func (l localSessions) Memories(_ context.Context, id string) ([]api.Memory, error) {
+	if _, err := l.Manager.State(id); err != nil {
+		return nil, err
+	}
+	return l.s.memoriesOf(id, 0), nil
+}
+
+// Face is the face session id's agent is drawn with here (avatarOf).
+func (l localSessions) Face(_ context.Context, id string) ([]byte, string, error) {
+	st, err := l.Manager.State(id)
+	if err != nil {
+		return nil, "", err
+	}
+	img, v, ok := l.s.avatarOf(id, st)
+	if !ok {
+		return nil, "", fmt.Errorf("%w: %s has no face", session.ErrNotFound, id)
+	}
+	return img, v, nil
+}
+
+// ForgetMemory forgets memory of what session id's agent remembers here.
+func (l localSessions) ForgetMemory(_ context.Context, id string, memory int64) error {
+	s := l.s
+	ok, err := s.st.DeleteMemory(store.ChannelProfileKey(id), memory)
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return fmt.Errorf("%w: no memory %d of %s", session.ErrNotFound, memory, id)
+	}
+	s.hub.Set("memory", s.memorySeq.Add(1))
 	return nil
 }
 

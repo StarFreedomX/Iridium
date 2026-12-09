@@ -308,6 +308,12 @@ export interface SessionState extends Session {
    * another that has it in a channel shows it by it (docs/link.md).
    */
   agentName?: string;
+  /**
+   * Face: the version of its agent's face at the Iridium that runs it (its own, else its
+   * model's; GET internal/channels/{id}/avatar?v=), "" none: another that has it in a channel
+   * draws it by it (docs/link.md "会话接口").
+   */
+  face?: string;
 }
 /**
  * Ultracode is a Claude session's ultracode. On: asked for (what the switch shows); Active: asked

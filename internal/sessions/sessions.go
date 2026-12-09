@@ -84,8 +84,19 @@ type Sessions interface {
 	// asked over a link.
 	AskApproval(ctx context.Context, id, reason string) (api.ApprovalState, error)
 
-	// Its agent: its name and its colour, where it runs (its state says them).
+	// Its agent: its name, its colour, its persona and its face, where it runs (its state says
+	// the name, the colour and the face's version).
 	PatchAgent(ctx context.Context, id string, p AgentPatch) error
+	// Its agent's card where it runs (docs/channels.md "资料"): its persona, its own face.
+	Card(ctx context.Context, id string) (AgentCard, error)
+	// Memories is what its agent remembers where it runs (docs/channels.md "记忆"), the latest
+	// first.
+	Memories(ctx context.Context, id string) ([]api.Memory, error)
+	// Face is the face its agent is drawn with where it runs: its own, else its model's; its
+	// version as its state's Face. None: session.ErrNotFound.
+	Face(ctx context.Context, id string) (img []byte, version string, err error)
+	// ForgetMemory forgets memory of what its agent remembers (session.ErrNotFound: none such).
+	ForgetMemory(ctx context.Context, id string, memory int64) error
 	// Archive archives it (on) or brings it back: where it runs, as the manager does; one another
 	// Iridium runs, marked here, that one told it is done with it (Peer.Close, once it is in no
 	// channel) and asked to carry it on again (Open with it as Resume).
@@ -100,6 +111,27 @@ type Sessions interface {
 type AgentPatch struct {
 	Name  *string    `json:"name,omitempty"`
 	Color *api.Color `json:"color,omitempty"`
+	// Persona: its persona, as kept (trimmed, at most api.PersonaMax); Avatar: its face.
+	Persona *string `json:"persona,omitempty"`
+	Avatar  *Avatar `json:"avatar,omitempty"`
+}
+
+// Avatar is a face given to an agent (AgentPatch), as the one who gives it has made it: a glyph
+// (an emoji or a colour), or an image made a face (gate.MakeAvatar) and its version; neither,
+// none of its own. Model: the face of its model's sessions too.
+type Avatar struct {
+	Glyph   string `json:"glyph,omitempty"`
+	Image   []byte `json:"image,omitempty"`
+	Version string `json:"version,omitempty"`
+	Model   bool   `json:"model,omitempty"`
+}
+
+// AgentCard is a session's agent's card where it runs (Card): its persona; its own face, a glyph
+// (Glyph) or an image, its version (Face: a glyph's too; "" none of its own).
+type AgentCard struct {
+	Persona string `json:"persona,omitempty"`
+	Glyph   string `json:"glyph,omitempty"`
+	Face    string `json:"face,omitempty"`
 }
 
 // UsageAsk is what Usage is asked for: the last Days days (1 to 366), By as GET internal/usage

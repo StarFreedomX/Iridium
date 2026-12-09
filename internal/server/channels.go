@@ -22,9 +22,11 @@ import (
 	"github.com/kumoSleeping/iridium/internal/channel"
 	"github.com/kumoSleeping/iridium/internal/deliver"
 	"github.com/kumoSleeping/iridium/internal/gate"
+	"github.com/kumoSleeping/iridium/internal/place"
 	"github.com/kumoSleeping/iridium/internal/relay"
 	"github.com/kumoSleeping/iridium/internal/satori"
 	"github.com/kumoSleeping/iridium/internal/session"
+	"github.com/kumoSleeping/iridium/internal/sessions"
 	"github.com/kumoSleeping/iridium/internal/store"
 	"github.com/kumoSleeping/iridium/internal/transcript"
 )
@@ -269,8 +271,7 @@ func (s *Server) membersOf(c caller, ch string) (api.ChannelMembers, error) {
 				am.Name = s.sessionName(st)
 				am.Model, am.Effort = satori.ModelID(*st), cmp.Or(st.Effort, st.EffortNow)
 			}
-			p := s.agentProfile(m.Session)
-			am.Avatar = p.Avatar
+			am.Avatar = s.AgentAvatar(m.Session)
 		}
 		out.Members = append(out.Members, am)
 	}
@@ -453,7 +454,8 @@ func (s *Server) addAgent(ctx context.Context, c caller, ch string, st *api.Sess
 		var err error
 		if req.Agent == agents.Link {
 			// Another Iridium's agent: its session made there, none here (docs/link.md "会话接口").
-			id, err = s.farMember(ctx, c, ch, req)
+			// A face's file is read here, in the channel's folder.
+			id, err = s.farMember(ctx, c, ch, req, ns, place.Place{App: cmp.Or(st.Computer, gate.HostID), Path: st.Cwd})
 		} else {
 			id, err = s.create(ctx, c, ns)
 		}
@@ -1340,8 +1342,6 @@ func (s *Server) memberPatch(w http.ResponseWriter, r *http.Request) {
 // Faces (docs/channels.md "头像"): a channel's (?of=channel), and an agent's under its session's
 // id. A session with none of its own has the one last given to a session of its model.
 
-func channelAvatarKey(id string) string { return "c:" + id }
-
 // modelAvatarKey is where the face of the sessions of st's model is kept; "" while the model is
 // not known.
 func modelAvatarKey(st *api.SessionState) string {
@@ -1380,16 +1380,14 @@ func (s *Server) channelFaceIn(src faceSrc, ch string) (image []byte, version st
 	return faceIn(src, store.ChannelProfileKey(ch), "")
 }
 
-// AgentAvatar is where the face of session id's agent is fetched; "" if it has none.
+// AgentAvatar is where the face of session id's agent is fetched, by its version where it runs
+// (its state's Face); "" if it has none.
 func (s *Server) AgentAvatar(id string) string {
 	st, err := s.ss.State(id)
-	if err != nil {
+	if err != nil || st.Face == "" {
 		return ""
 	}
-	if _, v, ok := s.avatarOf(id, st); ok {
-		return "/v1/internal/channels/" + id + "/avatar?v=" + v
-	}
-	return ""
+	return "/v1/internal/channels/" + id + "/avatar?v=" + st.Face
 }
 
 func (s *Server) avatarGet(w http.ResponseWriter, r *http.Request) {
@@ -1416,9 +1414,19 @@ func (s *Server) avatarGet(w http.ResponseWriter, r *http.Request) {
 		s.error(w, err)
 		return
 	}
-	img, v, ok := s.avatarOf(ch, st)
-	if r.URL.Query().Get("of") == "channel" {
+	var img []byte
+	var v string
+	ok := false
+	switch _, is := s.ch.Channel(ch); {
+	case r.URL.Query().Get("of") == "channel":
 		img, v, ok = s.channelFace(ch)
+	case is:
+		img, v, ok = s.avatarOf(ch, st)
+	default:
+		// An agent's: where it runs (sessions.Sessions.Face).
+		var err error
+		img, v, err = s.ss.Face(r.Context(), ch)
+		ok = err == nil
 	}
 	if !ok {
 		refuse(w, http.StatusNotFound, "not_found", "no avatar")
@@ -1447,32 +1455,34 @@ func (s *Server) avatarPut(w http.ResponseWriter, r *http.Request) {
 		s.error(w, err)
 		return
 	}
-	if r.Method == http.MethodDelete {
-		if err := s.st.DeleteAvatar(channelAvatarKey(ch)); err != nil {
-			s.fault(w, err)
-			return
-		}
-	} else {
+	// An image, or none: not the emoji or the colour it may have had. An agent's, its model's too.
+	var a sessions.Avatar
+	if r.Method != http.MethodDelete {
 		img, v, ok := avatarBody(w, r)
 		if !ok {
 			return
 		}
-		for _, key := range []string{channelAvatarKey(ch), modelAvatarKey(st)} {
-			if key == "" {
-				continue
-			}
-			if err := s.st.PutAvatar(key, img, v); err != nil {
+		a = sessions.Avatar{Image: img, Version: v, Model: true}
+	}
+	if _, is := s.ch.Channel(ch); !is {
+		// An agent's: where it runs (sessions.Sessions.PatchAgent).
+		if err := s.ss.PatchAgent(r.Context(), ch, sessions.AgentPatch{Avatar: &a}); err != nil {
+			s.error(w, err)
+			return
+		}
+	} else {
+		key := store.ChannelProfileKey(ch)
+		p := s.st.Profile(key)
+		had := p.Avatar != ""
+		if err := s.putFace(key, &p, a, modelAvatarKey(st)); err != nil {
+			s.fault(w, err)
+			return
+		}
+		if had {
+			if err := s.st.SetProfile(key, p); err != nil {
 				s.fault(w, err)
 				return
 			}
-		}
-	}
-	// An image, or none: not the emoji or the colour it may have had.
-	if p := s.st.Profile(store.ChannelProfileKey(ch)); p.Avatar != "" {
-		p.Avatar = ""
-		if err := s.st.SetProfile(store.ChannelProfileKey(ch), p); err != nil {
-			s.fault(w, err)
-			return
 		}
 	}
 	// The pages draw the faces again.
@@ -1902,8 +1912,7 @@ func (s *Server) archivedOf(ch string) []api.ChannelMember {
 			continue
 		}
 		am := api.ChannelMember{Member: member, Session: id, Nick: a.Nick, On: a.On, Agent: st.Agent, Status: st.Status, Cwd: st.Cwd, Computer: st.Computer, Node: st.Node, Name: s.sessionName(st)}
-		p := s.agentProfile(id)
-		am.Avatar = p.Avatar
+		am.Avatar = s.AgentAvatar(id)
 		all = append(all, one{a.At, am})
 	}
 	slices.SortFunc(all, func(a, b one) int { return cmp.Compare(b.at, a.at) })

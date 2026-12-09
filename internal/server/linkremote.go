@@ -532,8 +532,12 @@ func (s *Server) linkLogin(c caller) serverlink.Login {
 		as.FaceVersion, as.Face = "", nil
 		if st, err := s.ss.State(c.session); err == nil {
 			as.Agent, as.Runs = st.Agent, satori.SessionName(*st)
-			if img, v, ok := s.avatarOf(c.session, st); ok {
-				as.FaceVersion, as.Face = v, func() []byte { return img }
+			if st.Face != "" {
+				id := c.session
+				as.FaceVersion, as.Face = st.Face, func() []byte {
+					img, _, _ := s.ss.Face(context.Background(), id)
+					return img
+				}
 			}
 		}
 	}

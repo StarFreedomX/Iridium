@@ -418,10 +418,25 @@ func (s *Server) nodeChannel(w http.ResponseWriter, r *http.Request, sub string)
 }
 
 // nodeAsk serves r, a read of what is picked from to add an agent (GET internal/agents, roles,
-// personas) for a channel (?channel=) of another Iridium's, there (nodeSend): what it has to add
-// to its channel, its faces as here. False: the channel is none.
+// personas) of another Iridium, there (nodeSend): for a channel of its (?channel=), or for one
+// here (?node=, the Iridium by its name or ID, as memberNode has it): what it has to add, its
+// faces as here. False: neither names another Iridium.
 func (s *Server) nodeAsk(w http.ResponseWriter, r *http.Request, path string) bool {
-	app, _, ok := s.remoteID(r.URL.Query().Get("channel"))
+	q := r.URL.Query()
+	app, _, ok := s.remoteID(q.Get("channel"))
+	if !ok && q.Get("node") != "" {
+		node, err := s.nodeRef(q.Get("node"))
+		if err != nil {
+			placeError(w, err)
+			return true
+		}
+		if node == "" {
+			return false
+		}
+		q.Del("node")
+		r.URL.RawQuery = q.Encode()
+		app, ok = node, true
+	}
 	if !ok {
 		return false
 	}

@@ -53,7 +53,7 @@ func TestLinkFolders(t *testing.T) {
 
 	// Nothing shared: nothing there.
 	b.want(422, "socket", "GET", "/v1/internal/files?path="+at(g), nil, nil)
-	if _, err := rm.Open(ctx, sessions.Open{Login: "claude", Cwd: g}); !errors.Is(err, session.ErrBadRequest) {
+	if _, err := rm.Open(ctx, sessions.Open{Login: "claude", New: &api.NewSession{Cwd: g}}); !errors.Is(err, session.ErrBadRequest) {
 		t.Fatalf("opened with nothing shared: %v", err)
 	}
 
@@ -135,7 +135,7 @@ func TestLinkFolders(t *testing.T) {
 	b.want(422, "socket", "POST", "/v1/internal/terms", api.NewTerm{Computer: node.Name}, nil)
 
 	// A session opened in a shared folder runs there; in another, refused.
-	if _, err := rm.Open(ctx, sessions.Open{Login: "claude", Cwd: h}); !errors.Is(err, session.ErrBadRequest) {
+	if _, err := rm.Open(ctx, sessions.Open{Login: "claude", New: &api.NewSession{Cwd: h}}); !errors.Is(err, session.ErrBadRequest) {
 		t.Fatalf("opened outside: %v", err)
 	}
 	// Added to a channel at B by a place at A: A's agent, in that folder.
@@ -227,7 +227,7 @@ func TestLinkComputerFolders(t *testing.T) {
 		t.Fatalf("written beside it: %s", raw)
 	}
 	// No session there.
-	if _, err := rm.Open(ctx, sessions.Open{Login: "claude", Cwd: there}); !errors.Is(err, session.ErrBadRequest) {
+	if _, err := rm.Open(ctx, sessions.Open{Login: "claude", New: &api.NewSession{Cwd: there}}); !errors.Is(err, session.ErrBadRequest) {
 		t.Fatalf("opened at the computer: %v", err)
 	}
 	// Nor a member added at B there: the place goes to A as written, and A's answer comes back.

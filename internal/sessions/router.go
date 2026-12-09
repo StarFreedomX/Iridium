@@ -265,6 +265,18 @@ func (r *Router) ShellStop(ctx context.Context, id, run string) error {
 func (r *Router) PatchAgent(ctx context.Context, id string, p AgentPatch) error {
 	return r.at(id).PatchAgent(ctx, id, p)
 }
+func (r *Router) Card(ctx context.Context, id string) (AgentCard, error) {
+	return r.at(id).Card(ctx, id)
+}
+func (r *Router) Memories(ctx context.Context, id string) ([]api.Memory, error) {
+	return r.at(id).Memories(ctx, id)
+}
+func (r *Router) Face(ctx context.Context, id string) ([]byte, string, error) {
+	return r.at(id).Face(ctx, id)
+}
+func (r *Router) ForgetMemory(ctx context.Context, id string, memory int64) error {
+	return r.at(id).ForgetMemory(ctx, id, memory)
+}
 func (r *Router) Archive(ctx context.Context, id string, on bool) error {
 	return r.at(id).Archive(ctx, id, on)
 }

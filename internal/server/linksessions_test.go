@@ -84,7 +84,7 @@ func TestLinkSessions(t *testing.T) {
 	if _, err := rm.Choices(ctx, "nobody"); !errors.Is(err, session.ErrNotFound) {
 		t.Fatalf("choices of none: %v", err)
 	}
-	id, err := rm.Open(ctx, sessions.Open{Login: "claude", Effort: "low"})
+	id, err := rm.Open(ctx, sessions.Open{Login: "claude", New: &api.NewSession{Effort: "low"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -236,6 +236,120 @@ func TestFarMember(t *testing.T) {
 	}
 	if a.s.st.Kept("driven:"+far) != "" {
 		t.Fatal("A still runs it for B")
+	}
+}
+
+// One of A's roles added in a channel of B's own, as B's + panel adds it: listed at B as A lists
+// it (GET internal/roles?node=), started at A as a session of A's own started as that role is (its
+// model, copies of its persona and memory). A role of a kind A does not share: refused there. Its
+// card, its face and its memory read and changed from B are A's, none kept at B.
+func TestFarMemberRole(t *testing.T) {
+	t.Parallel()
+	b, a := start(t), start(t)
+	_, node := pairBoth(t, a, b)
+	var role, other api.Role
+	a.want(200, "web", "POST", "/v1/internal/roles", api.NewRole{Role: api.Role{Name: "Sora", Agent: api.AgentClaude, Model: "haiku", Persona: "quiet"}}, &role)
+	a.want(200, "web", "POST", "/v1/internal/roles", api.NewRole{Role: api.Role{Name: "Kai", Agent: api.AgentCodex}}, &other)
+	if _, err := a.s.st.AddMemory(store.Memory{Owner: store.RoleProfileKey(role.ID), Text: "likes tea"}); err != nil {
+		t.Fatal(err)
+	}
+	var roles []api.Role
+	b.want(200, "web", "GET", "/v1/internal/roles?node="+url.QueryEscape(node), nil, &roles)
+	if !slices.ContainsFunc(roles, func(r api.Role) bool { return r.ID == role.ID && r.Model == "haiku" }) {
+		t.Fatalf("A's roles at B: %+v", roles)
+	}
+	ch := b.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: atHost(b.work), Text: "first"})
+	b.waitReply("web", ch, "ok: first")
+	own := b.agentOf(ch)
+	var ms api.ChannelMembers
+	b.want(200, "web", "POST", "/v1/internal/channels/"+ch+"/members", api.NewMember{Agent: api.AgentClaude, Node: node, Role: role.ID, Nick: "sora-1"}, &ms)
+	i := slices.IndexFunc(ms.Members, func(m api.ChannelMember) bool { return m.Session != "" && m.Session != own })
+	if i < 0 || ms.Members[i].Node != node {
+		t.Fatalf("members: %+v", ms.Members)
+	}
+	far := ms.Members[i].Session
+	st, err := a.s.m.State(far)
+	if err != nil || st.Pick != "haiku" {
+		t.Fatalf("its model at A: %+v %v", st, err)
+	}
+	if p := a.s.st.Profile(store.ChannelProfileKey(far)); p.Persona != "quiet" {
+		t.Fatalf("its persona at A: %q", p.Persona)
+	}
+	if mem, err := a.s.st.Memories(store.ChannelProfileKey(far), 0); err != nil || len(mem) != 1 || mem[0].Text != "likes tea" {
+		t.Fatalf("its memory at A: %+v %v", mem, err)
+	}
+	if code := b.do("web", "POST", "/v1/internal/channels/"+ch+"/members", api.NewMember{Agent: api.AgentClaude, Node: node, Role: other.ID}, nil); code != 400 {
+		t.Fatalf("a role of a kind not shared: %d", code)
+	}
+
+	// Its card at B is A's, where it runs (sessions.Sessions.Card): read, changed, kept as a role.
+	member := store.AgentMember(far)
+	var card api.MemberCard
+	b.want(200, "web", "GET", "/v1/internal/members/"+member, nil, &card)
+	if card.Persona != "quiet" {
+		t.Fatalf("its card at B: %+v", card.Profile)
+	}
+	var mem []api.Memory
+	b.want(200, "web", "GET", "/v1/internal/memory?session="+far, nil, &mem)
+	if len(mem) != 1 || mem[0].Text != "likes tea" {
+		t.Fatalf("its memory at B: %+v", mem)
+	}
+	loud, name, glyph := "loud", "Sora", "🌸"
+	b.want(200, "web", "PATCH", "/v1/internal/members/"+member+"?channel="+ch, api.ProfilePatch{Name: &name, Persona: &loud, Avatar: &glyph}, nil)
+	if p := a.s.st.Profile(store.ChannelProfileKey(far)); p.Persona != "loud" || p.Avatar != glyph || a.s.ch.Name(far) != "Sora" {
+		t.Fatalf("its card at A: %+v %q", p, a.s.ch.Name(far))
+	}
+	if p := b.s.st.Profile(store.ChannelProfileKey(far)); p != (store.Profile{}) {
+		t.Fatalf("a card of it kept at B: %+v", p)
+	}
+	b.want(200, "web", "GET", "/v1/internal/members/"+member, nil, &card)
+	if card.Persona != "loud" || !strings.Contains(card.Avatar, "?v=g") {
+		t.Fatalf("its card at B: %+v", card.Profile)
+	}
+	resp, err := b.web.Get(b.base + card.Avatar)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != 200 || resp.Header.Get("Content-Type") != "image/svg+xml" {
+		t.Fatalf("its face at B: %d %s", resp.StatusCode, resp.Header.Get("Content-Type"))
+	}
+	var kept api.Role
+	b.want(200, "web", "POST", "/v1/internal/roles", api.NewRole{Session: far}, &kept)
+	if kept.Persona != "loud" || kept.Memories != 1 || kept.Model != "haiku" {
+		t.Fatalf("its role kept at B: %+v", kept)
+	}
+	b.want(200, "web", "DELETE", "/v1/internal/memory/"+strconv.FormatInt(mem[0].ID, 10)+"?session="+far, nil, nil)
+	if left, _ := a.s.st.Memories(store.ChannelProfileKey(far), 0); len(left) != 0 {
+		t.Fatalf("its memory at A: %+v", left)
+	}
+}
+
+// A face given as an agent of A's is added from B's own ir (a file in the channel's folder) is
+// made at B, as a local agent's is, and kept at A, where it runs: none kept at B.
+func TestFarMemberFace(t *testing.T) {
+	t.Parallel()
+	b, a := start(t), start(t)
+	rm := pairLink(t, a, b)
+	ch := b.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: atHost(b.work), Text: "first"})
+	b.waitReply("web", ch, "ok: first")
+	attachedFiles(t, b.work)
+	var ms api.ChannelMembers
+	b.want(200, "socket", "POST", "/v1/internal/channels/"+ch+"/members", api.NewMember{Node: rm.App, Agent: "claude", Nick: "helper", Avatar: "./shot.png"}, &ms)
+	i := slices.IndexFunc(ms.Members, func(m api.ChannelMember) bool { return m.Node == rm.App })
+	if i < 0 {
+		t.Fatalf("members: %+v", ms.Members)
+	}
+	far := ms.Members[i].Session
+	key := store.ChannelProfileKey(far)
+	if _, v, ok, err := a.s.st.Avatar(key); !ok || err != nil || v == "" {
+		t.Fatalf("its face at A: %v %v", ok, err)
+	}
+	if _, _, ok, _ := b.s.st.Avatar(key); ok {
+		t.Fatal("its face kept at B")
+	}
+	if st, err := b.s.ss.State(far); err != nil || st.Face == "" {
+		t.Fatalf("its face's version at B: %+v %v", st, err)
 	}
 }
 

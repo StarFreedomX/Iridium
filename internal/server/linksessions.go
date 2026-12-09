@@ -71,8 +71,9 @@ func (s *Server) wireSessions() {
 	}
 }
 
-// farState takes st, the state of a session another Iridium runs as that one said it: kept, and
-// its name, changed there, settled in the channels here, the members read again.
+// farState takes st, the state of a session another Iridium runs as that one said it: kept; its
+// name, changed there, settled in the channels here, the members read again; its face, changed
+// there, drawn again.
 func (s *Server) farState(st api.SessionState) {
 	s.keepFarState(st)
 	name := st.AgentName
@@ -80,6 +81,9 @@ func (s *Server) farState(st api.SessionState) {
 		s.ch.Renamed(st.ID, was.(string))
 		s.membersChanged()
 		s.cardsChanged(false)
+	}
+	if was, ok := s.farFaced.Swap(st.ID, st.Face); ok && was != st.Face {
+		s.cardsChanged(true)
 	}
 }
 
@@ -199,7 +203,7 @@ func (p linkPeer) AskFor(id, request string) string {
 // Ir: B as a call's Ir here (session.Call): the link's ID.
 func (p linkPeer) Ir() string { return p.l.ID }
 
-// Open makes a session of what B is shared as o.Login, in no channel here, in the folder o.Cwd
+// Open makes a session of what B is shared as o.Login, in no channel here, in the folder o.New.Cwd
 // (within one shared with B: linkCwd) or the one the login was shared with, or finds again the
 // one it asks to carry on: one driven for it before, or one that ran at this computer's executor
 // for it (revive). Its ID here is what B is answered: one B named by an ID of its own before
@@ -250,17 +254,27 @@ func (p linkPeer) Open(ctx context.Context, o sessions.Open) (string, error) {
 		return "", fmt.Errorf("%w: %s is no session run for it here", session.ErrNotFound, o.Resume)
 	}
 	if here == "" {
+		var start api.NewSession
+		if o.New != nil {
+			start = *o.New
+		}
 		// In the folder B asks, if it is in one shared with B (linkShares); else the offer's.
 		cwd := off.Cwd
-		if o.Cwd != "" {
-			dir, err := p.linkCwd(ctx, o.Cwd)
+		if start.Cwd != "" {
+			dir, err := p.linkCwd(ctx, start.Cwd)
 			if err != nil {
 				return "", err
 			}
 			cwd = dir
 		}
+		// Started as one of this Iridium's own is (create: a role named, one B's people see here
+		// as they list the roles, readsChoices), of the kind shared, in that folder at this
+		// computer; nothing of B's place (its session, workspace, channel). Its name and card are
+		// here, where it runs (docs/link.md).
+		start.Agent, start.Computer, start.Cwd, start.ForChannel = api.Agent(off.Agent), gate.HostID, cwd, true
+		start.Caller, start.Workspace, start.Members, start.Node, start.Text, start.Avatar = "", 0, nil, "", "", ""
 		host := caller{Identity: gate.HostIdentity}
-		id, err := s.create(ctx, host, api.NewSession{Agent: api.Agent(off.Agent), Computer: gate.HostID, Cwd: cwd, ForChannel: true})
+		id, err := s.create(ctx, host, start)
 		if id == "" {
 			return "", err
 		}
@@ -271,13 +285,15 @@ func (p linkPeer) Open(ctx context.Context, o sessions.Open) (string, error) {
 		if err := s.st.Keep(session.DrivenKey+here, app+"/"+here); err != nil {
 			return "", err
 		}
-		// The name B asked for, kept here, where its name is (docs/link.md).
-		if o.Nick != "" {
-			if err := s.ch.SetName(here, o.Nick); err != nil {
-				s.logf("server: session %s run for app %s: its name: %v", here, app, err)
+		s.m.Refresh([]string{here})
+		// Its face, as B made it (sessions.Open.Avatar): kept as B's PatchAgent keeps one.
+		if o.Avatar != nil {
+			a := *o.Avatar
+			a.Model = false
+			if err := s.ss.PatchAgent(ctx, here, sessions.AgentPatch{Avatar: &a}); err != nil {
+				s.logf("server: session %s run for app %s: its face: %v", here, app, err)
 			}
 		}
-		s.m.Refresh([]string{here})
 		if name := o.Channel; name != "" {
 			if err := s.patch(ctx, here, api.SessionPatch{Name: &name}); err != nil {
 				s.logf("server: session %s run for app %s: its name: %v", here, app, err)
@@ -285,7 +301,6 @@ func (p linkPeer) Open(ctx context.Context, o sessions.Open) (string, error) {
 		}
 		s.logf("server: session %s here runs for app %s", here, app)
 	}
-	s.setAsB(ctx, here, o.Model, o.Effort)
 	return here, nil
 }
 
@@ -327,25 +342,6 @@ var _ serverlink.SessionsServer = linkLocal{}
 // 0.2.108) was kept: its ID here. Read by Open alone, when B asks for it by that ID (B renames
 // it to this one's then). Delete once every Iridium is past 0.2.121.
 func drivesKey(app, id string) string { return "drives:" + app + "/" + id }
-
-// setAsB sets on session here the model and effort B has set for it: B's to choose (kumo,
-// 2026-12-05), as for a session of B's own.
-func (s *Server) setAsB(ctx context.Context, here, model, effort string) {
-	st, err := s.ss.State(here)
-	if err != nil {
-		return
-	}
-	if model != "" && model != st.Pick {
-		if err := s.ss.SetModel(ctx, here, model); err != nil {
-			s.logf("server: session %s run for another Iridium: its model %q: %v", here, model, err)
-		}
-	}
-	if effort != "" && effort != st.Effort {
-		if err := s.ss.SetEffort(ctx, here, effort); err != nil {
-			s.logf("server: session %s run for another Iridium: its effort %q: %v", here, effort, err)
-		}
-	}
-}
 
 // errLinkOld: the Iridium is not connected, or too old to run its agents for this one (409
 // offline).

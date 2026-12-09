@@ -25,7 +25,7 @@ import { api } from "../../api/client";
 import type { Agent, AgentChoices, ChannelMembers, Model, NewMember, Role, Session } from "../../api/types.gen";
 import { queryClient } from "../../api/client";
 import { agentsAt, useMe } from "../../data";
-import { isFar } from "../../node";
+import { farNode, isFar } from "../../node";
 import { BRAND, CARD_GAP, cardTint, useHueNumbers } from "../../hues";
 import { t, useLang } from "../../i18n";
 import { effortName, roleModel, rolesBoardAhead, useRoles } from "../../roles";
@@ -138,7 +138,7 @@ export function handOf(roles: Role[], kinds: Agent[], asked: (k: Agent) => Agent
 /** The cards (handOf), fewer on a phone: the kinds' choices asked for only while they may be wanted. */
 function useCards(phone: boolean, channel: string, at: At): Card[] {
   // A node's channel: that node's roles and kinds (docs/link.md "对方 agent 的操作").
-  const roles = useRoles(channel);
+  const roles = useRoles(farNode(channel));
   const info = useQuery(agentsAt(channel)).data;
   // The kinds detected, the one this person started last first.
   const used = kindsUsed(useList(), useMe().data?.id);

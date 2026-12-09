@@ -72,6 +72,7 @@ type Server struct {
 	feed       *sessions.Feed
 	farSaved   farSaved
 	farNamed   sync.Map // a far session's id → its name as last said (linksessions.go)
+	farFaced   sync.Map // a far session's id → its face's version as last said (linksessions.go)
 	faceTakes  sync.Map // a caller at another Iridium whose face is being taken from it (usagewho.go)
 	farPending farPending
 
@@ -240,6 +241,11 @@ func New(cfg config.Config, m *session.Manager, h *hub.Hub, logf func(string, ..
 	// (kumo, 2026-12-06).
 	s.ch.PeopleNames = s.peopleNames
 	m.SetNamed(s.ch.Name)
+	// Its face's version, the face it is drawn with (avatarOf), its image not read.
+	m.SetFaced(func(id string, st *api.SessionState) string {
+		_, v, _ := avatarIn(s.knownFaces(), id, st)
+		return v
+	})
 	// An agent's session in a channel (here, or another Iridium's it runs for) is titled by its
 	// agent's name, never by the channel's words it was first given.
 	m.SetMemberTitle(func(id string) (string, bool) {

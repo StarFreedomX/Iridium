@@ -28,7 +28,7 @@ var PeerMay = map[string]bool{
 	"SetModel": true, "SetEffort": true, "SetPreset": true, "SetUltracode": true,
 	// What works here works the same across a Link.
 	"SetMode": true, "Rules": true, "ClearRules": true, "Shell": true, "ShellRead": true, "ShellStop": true,
-	"PatchAgent": true,
+	"PatchAgent": true, "Card": true, "Memories": true, "Face": true, "ForgetMemory": true,
 }
 
 // Open is what another Iridium asks a session of: the login shared with it (a role, a kind of
@@ -37,16 +37,19 @@ type Open struct {
 	Login  string `json:"login"`
 	Resume string `json:"resume,omitempty"`
 	// Only: Resume or nothing (ErrNotFound), never one made anew.
-	Only   bool   `json:"only,omitempty"`
-	Model  string `json:"model,omitempty"`
-	Effort string `json:"effort,omitempty"`
-	// Channel, Nick: where it is a member there, as what (this Iridium's list of what it runs
-	// for others).
+	Only bool `json:"only,omitempty"`
+	// Channel: where it is a member there (this Iridium's list of what it runs for others).
 	Channel string `json:"channel,omitempty"`
-	Nick    string `json:"nick,omitempty"`
-	// Cwd: the folder it is made in, there, within a folder of a group shared with this one
-	// (PeerFolders); refused outside them. None: the one the login was shared with.
-	Cwd string `json:"cwd,omitempty"`
+	// New: one made anew, as that Iridium starts a session of its own (its role, model, effort,
+	// mode, preset, key, persona, name): made here as one of this one's is, of the kind the login
+	// is, but for what is of that Iridium's place alone. Its Cwd: the folder it is made in here,
+	// within a folder of a group shared with that one (PeerFolders), refused outside them; none,
+	// the one the login was shared with. Its Avatar none: its face is Avatar. Nil: a start of the
+	// kind as it is.
+	New *api.NewSession `json:"new,omitempty"`
+	// Avatar: the face of one made anew, as that Iridium made it of what it was given (an image
+	// file there read there), kept here as PatchAgent keeps one.
+	Avatar *Avatar `json:"avatar,omitempty"`
 }
 
 // Peer is the other Iridium as this one serves it.

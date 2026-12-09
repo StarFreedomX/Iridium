@@ -28,6 +28,7 @@ import type { Session, SessionState } from "../src/api/types.gen";
 import { useQuery } from "../src/api/query";
 import { agentsAt } from "../src/data";
 import { useRoles } from "../src/roles";
+import { farNode } from "../src/node";
 import { ChannelCard } from "../src/chat/channel/channelcard";
 import { TopRight } from "../src/chat/channel/top";
 import { sessionTags } from "../src/colors";
@@ -320,7 +321,7 @@ describe("a node's channel", () => {
       asked.push(url);
       sent.push({ method: init?.method ?? "GET", url, ...(init?.body ? { body: JSON.parse(String(init.body)) } : {}) });
       if (url.startsWith("/v1/internal/agents?channel=otae%2Fc1")) return json([{ agent: "claude", name: "Claude Code" }]);
-      if (url.startsWith("/v1/internal/roles?channel=otae%2Fc1")) return json([{ id: "r1", name: "Sora", agent: "claude" }]);
+      if (url.startsWith("/v1/internal/roles?node=otae")) return json([{ id: "r1", name: "Sora", agent: "claude" }]);
       if (url.endsWith("/v1/internal/channels/otae%2Fc1/profile")) return json({ id: "otae/c1", kind: "channel", name: "room", mine: true });
       if (/\/members(\/|$)/.test(url)) return json({ channel: "otae/c1", joined: true, members: [] });
       return json({});
@@ -342,7 +343,7 @@ describe("a node's channel", () => {
     expect(top.querySelector(`button[aria-label="${t("channel.invite")}"]`)).toBeTruthy();
     await act(async () => new Promise((r) => setTimeout(r, 30)));
     const kinds = await renderHook(() => useQuery(agentsAt("otae/c1")).data);
-    const roles = await renderHook(() => useRoles("otae/c1"));
+    const roles = await renderHook(() => useRoles(farNode("otae/c1")));
     await act(async () => new Promise((r) => setTimeout(r, 30)));
     expect(kinds.value()?.map((k) => k.agent)).toEqual(["claude"]);
     expect(roles.value().map((r) => r.name)).toEqual(["Sora"]);

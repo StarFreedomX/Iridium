@@ -498,6 +498,46 @@ func TestUpgradeMemoryChannels(t *testing.T) {
 	}
 }
 
+// 0.2.123-far-cards: what was kept here of a session another Iridium runs (its card, its face,
+// what it remembers) is deleted; a session of this one's keeps its own.
+func TestUpgradeFarCards(t *testing.T) {
+	t.Parallel()
+	s, _, _ := setup(t)
+	if err := s.st.Keep(farPrefix+"far-1", `{"app":"other"}`); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"far-1", "own-1"} {
+		key := store.ChannelProfileKey(id)
+		if err := s.st.SetProfile(key, store.Profile{Persona: "quiet", Avatar: "🌸"}); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.st.PutAvatar(key, []byte("img"), "v1"); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.st.AddMemory(store.Memory{Owner: key, Text: "likes tea"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if f, _ := s.st.Faces(); f.Glyphs[store.ChannelProfileKey("far-1")] == "" {
+		t.Fatalf("faces before: %+v", f)
+	}
+	_ = s.st.Keep(upgradePrefix+"0.2.123-far-cards", "")
+	s.upgrade(upgrades)
+	for id, kept := range map[string]bool{"far-1": false, "own-1": true} {
+		key := store.ChannelProfileKey(id)
+		_, _, face, _ := s.st.Avatar(key)
+		ms, _ := s.st.Memories(key, 0)
+		f, _ := s.st.Faces()
+		_, version := f.Versions[key]
+		if got := s.st.Profile(key) != (store.Profile{}) && face && len(ms) == 1 && f.Glyphs[key] != "" && version; got != kept {
+			t.Errorf("%s: kept %v, want %v", id, got, kept)
+		}
+		if !kept && (s.st.Profile(key) != (store.Profile{}) || face || len(ms) != 0 || f.Glyphs[key] != "" || version) {
+			t.Errorf("%s: something of it left", id)
+		}
+	}
+}
+
 // 0.2.121-script-makers: a script made or changed by "iridium" (Iridium's own id before 0.2.115)
 // is by "system"; a person's stays.
 func TestUpgradeScriptMakers(t *testing.T) {

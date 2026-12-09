@@ -86,7 +86,15 @@ func (m *Manager) channelState(r harness.Ref, s *api.SessionState) {
 	if f := m.named.Load(); f != nil {
 		s.AgentName = (*f)(r.ID)
 	}
+	if f := m.faced.Load(); f != nil {
+		s.Face = (*f)(r.ID, s)
+	}
 }
+
+// SetFaced has f say the version of a session's agent's face, which its state carries
+// (api.SessionState.Face): the server's, which keeps the faces. f must not ask the Manager of the
+// session (st is its state as far as it is made).
+func (m *Manager) SetFaced(f func(id string, st *api.SessionState) string) { m.faced.Store(&f) }
 
 // SetNamed has f say a session's agent's name, which its state carries
 // (api.SessionState.AgentName): the server's, which keeps it.

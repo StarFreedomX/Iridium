@@ -574,6 +574,7 @@ func (s *Store) SetChannelSeen(channel, member string, seq int64) error {
 // and memory, and where it was started (kept under "spawned:"); next is marked as going on from
 // old (session_before).
 func (s *Store) MoveAgent(old, next string) error {
+	defer s.facesChanged()
 	tx, err := s.db.Begin()
 	if err != nil {
 		return err
@@ -611,6 +612,7 @@ func (s *Store) MoveAgent(old, next string) error {
 // For a session another Iridium runs that this one knew by an ID of its own before 0.2.108
 // (server openPending).
 func (s *Store) RenameSession(old, next string) (map[string]int64, error) {
+	defer s.facesChanged()
 	if old == next {
 		return nil, nil
 	}
@@ -807,6 +809,7 @@ func (s *Store) SetChannelReadsToEnd(reader, name string, channels []string) ([]
 
 // PutAvatar keeps image (as stored: gate.MakeAvatar) under key, with its version.
 func (s *Store) PutAvatar(key string, image []byte, version string) error {
+	defer s.facesChanged()
 	_, err := s.db.Exec(`INSERT INTO avatars (key, image, version, at) VALUES (?, ?, ?, ?)
 		ON CONFLICT (key) DO UPDATE SET image = excluded.image, version = excluded.version, at = excluded.at`, key, image, version, now())
 	return err
@@ -814,6 +817,7 @@ func (s *Store) PutAvatar(key string, image []byte, version string) error {
 
 // DeleteAvatar takes the image under key away.
 func (s *Store) DeleteAvatar(key string) error {
+	defer s.facesChanged()
 	_, err := s.db.Exec(`DELETE FROM avatars WHERE key = ?`, key)
 	return err
 }

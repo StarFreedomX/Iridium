@@ -2,7 +2,6 @@ package server
 
 import (
 	"context"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -219,27 +218,29 @@ func (s *Server) keepFarState(st api.SessionState) {
 }
 
 // farMember is a session of the agent req.Login that app's Iridium shares, made there for
-// channel ch here: kept as its, its face the one that Iridium shares it with.
-func (s *Server) farMember(ctx context.Context, c caller, ch string, req api.NewMember) (string, error) {
+// channel ch here as start, what a session of this one's would be started as (addAgent; a role
+// there among it, a face): kept as its; its card is that one's (sessions.Sessions.Card).
+func (s *Server) farMember(ctx context.Context, c caller, ch string, req api.NewMember, start api.NewSession, dir place.Place) (string, error) {
 	if err := s.linkMember(req); err != nil {
 		return "", err
 	}
+	// Its face made here, as c gives it (a file here read here, in dir), as PatchAgent's is.
+	var face *sessions.Avatar
+	if start.Avatar != "" {
+		a, err := s.faceMade(c, start.Avatar, dir)
+		if err != nil {
+			return "", err
+		}
+		face = &a
+	}
+	start.Agent, start.Cwd, start.Nick, start.Avatar = api.Agent(req.Login), req.Cwd, req.Nick, ""
 	rm := s.far.Remote(req.App)
-	id, err := rm.Open(ctx, sessions.Open{Login: req.Login, Model: req.Model, Effort: req.Effort, Channel: s.channelName(ch), Nick: req.Nick, Cwd: req.Cwd})
+	id, err := rm.Open(ctx, sessions.Open{Login: req.Login, Channel: s.channelName(ch), New: &start, Avatar: face})
 	if err != nil {
 		return "", err
 	}
 	if err := s.keepFar(id, farRow{App: req.App, Login: req.Login}); err != nil {
 		return "", err
-	}
-	avatar := req.Avatar
-	if img, _, has, err := s.st.Avatar(loginAvatarKey(req.App, req.Login)); avatar == "" && err == nil && has {
-		avatar = "data:image/webp;base64," + base64.StdEncoding.EncodeToString(img)
-	}
-	if avatar != "" {
-		if err := s.carded(c, id, api.NewSession{Avatar: avatar}); err != nil {
-			s.logf("server: session %s elsewhere: its face: %v", id, err)
-		}
 	}
 	return id, nil
 }

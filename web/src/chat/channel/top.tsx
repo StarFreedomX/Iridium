@@ -39,7 +39,7 @@ import { triggerWords, useRecvName } from "./recv";
 import { WorkKey } from "./workkey";
 import { actsOf } from "./menu";
 import { appAll, hasApp, hasLogin, isSeat, loginOf, peopleOf, pressApp, pressLogin } from "./setup";
-import { isFar, NODE_TYPE } from "../../node";
+import { farNode, isFar, NODE_TYPE } from "../../node";
 import { WithNode } from "../../nodebadge";
 import { PersonItems, usePersonActs } from "./person";
 
@@ -131,20 +131,22 @@ export function TopRight({ id }: { id: string }) {
   // models too (docs/link.md "对方 agent 的操作"); no Bot, no Iridium linked, as a guest's.
   const far = isFar(id);
   const ahead = () => {
-    prefetchRoles(id);
+    prefetchRoles(farNode(id));
     if (far) void qc.prefetchQuery(agentsAt(id));
     prefetchChoices(qc, kinds, { channel: id });
     for (const m of members?.members ?? []) if (m.session && m.agent) prefetchChoices(qc, [m.agent as Agent], far ? { channel: id } : HERE);
     if (!full || far) return;
-    // What each Iridium linked shares here, its models asked of it (InviteBody's tabs).
+    // What each Iridium linked shares here, its roles and models asked of it (InviteBody's tabs).
     for (const a of apps?.apps ?? [])
-      if (a.type === "iridium" && a.far)
+      if (a.type === "iridium" && a.far) {
+        prefetchRoles(a.id);
         for (const l of farShared(a, apps?.logins ?? [])) {
           prefetchChoices(qc, ["link" as Agent], farAt(a.id, l.id));
           // Its face too (kumo, 2026-12-06: four blank faces on a slow network): fetched ahead,
           // kept by this device (public/sw.js), drawn at once as the tab opens.
           if (l.avatar) new Image().src = l.avatar;
         }
+      }
   };
   // Again as a computer comes (kumo, 2026-12-01: its agents' models are asked of it the first time,
   // a while; asked once the page is idle, they are there as the + opens).
