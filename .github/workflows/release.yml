@@ -3,24 +3,64 @@
 # Windows, Iridium.app zipped on macOS, made and signed on a Mac), SHA256SUMS, and the notes: the
 # commits, then the sizes. `ir update` and the
 # settings page read the latest release (internal/update).
+#
+# Each push to main builds a beta the same way (kumo, 2026-12-09): the next patch and the commit,
+# v0.2.123-beta+g1a2b3c4, published as a prerelease (never releases/latest, so neither the
+# install scripts nor an Iridium with Beta 更新 off take it); the newest 5 are kept, the older go
+# with their tags. A commit a release is tagged at builds none (the release is it). Other branches
+# build nothing.
 name: release
 
 on:
   push:
+    branches: [main]
     tags: ["v*"]
 
 permissions:
   contents: write
+
+# A newer push to main takes over a beta still building; a release runs to its end.
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref_type == 'branch' }}
 
 # All at once: the checks, Linux's and Windows' builds (one runner each), and macOS's on a Mac,
 # which bundles and signs the app there too. publish waits for all and puts their files together
 # (scripts/release.sh finish). One runner building every platform took about three and a half
 # minutes, and the Mac waited for it.
 jobs:
+  # The version: a tag's own, or main's beta (none where a release's tag is at the commit).
+  version:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: v
+        run: |
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            echo "version=$GITHUB_REF_NAME" >>"$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if git tag --points-at HEAD 'v*' | grep -qv -- -; then
+            echo "a release is tagged here: no beta"
+            exit 0
+          fi
+          last=$(git describe --tags --abbrev=0 --match 'v[0-9]*' --exclude 'v*-*')
+          core=${last#v}
+          echo "version=v${core%.*}.$((${core##*.} + 1))-beta+g$(git rev-parse --short=7 HEAD)" >>"$GITHUB_OUTPUT"
+
   check:
+    needs: version
+    if: needs.version.outputs.version != ''
     uses: ./.github/workflows/check.yml
 
   build:
+    needs: version
+    if: needs.version.outputs.version != ''
     strategy:
       matrix:
         include:
@@ -56,7 +96,7 @@ jobs:
           npm run build:app
       - name: build
         env:
-          VERSION: ${{ github.ref_name }}
+          VERSION: ${{ needs.version.outputs.version }}
           PLATFORMS: ${{ matrix.platforms }}
         run: scripts/release.sh "$VERSION" dist build
       - uses: actions/upload-artifact@v4
@@ -68,6 +108,8 @@ jobs:
   # macOS's binaries, built on a Mac, then Iridium.app around them, signed whole (ad hoc) with
   # codesign. A release goes out without the app if that step fails, never without the binaries.
   mac:
+    needs: version
+    if: needs.version.outputs.version != ''
     runs-on: macos-latest
     timeout-minutes: 20
     steps:
@@ -89,7 +131,7 @@ jobs:
           npm run build:app
       - name: build
         env:
-          VERSION: ${{ github.ref_name }}
+          VERSION: ${{ needs.version.outputs.version }}
           PLATFORMS: darwin/arm64 darwin/amd64
           TAR: gtar # the runner's GNU tar: the archives as Linux's (a Mac's own tar has no --owner)
         run: |
@@ -98,7 +140,7 @@ jobs:
       - name: bundle
         continue-on-error: true
         env:
-          VERSION: ${{ github.ref_name }}
+          VERSION: ${{ needs.version.outputs.version }}
         run: scripts/app-bundle.sh "$VERSION" dist
       - uses: actions/upload-artifact@v4
         with:
@@ -107,7 +149,7 @@ jobs:
           retention-days: 1
 
   publish:
-    needs: [check, build, mac]
+    needs: [version, check, build, mac]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -122,12 +164,23 @@ jobs:
       - name: publish
         env:
           GH_TOKEN: ${{ github.token }}
-          VERSION: ${{ github.ref_name }}
+          VERSION: ${{ needs.version.outputs.version }}
         run: |
           scripts/release.sh "$VERSION" dist finish
+          # A beta is a prerelease, its tag made at its commit as it is published: never
+          # releases/latest, so neither an Iridium with Beta 更新 off nor the install scripts take it.
           pre=""
-          case "$VERSION" in *-*) pre="--prerelease" ;; esac
+          case "$VERSION" in *-*) pre="--prerelease --latest=false --target $GITHUB_SHA" ;; esac
           gh release create "$VERSION" dist/*.tar.gz dist/iridium-app-* dist/install.sh dist/install.ps1 dist/SHA256SUMS \
             --title "$VERSION" --notes-file dist/notes.md $pre
+      - name: prune betas
+        if: github.ref_type == 'branch'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        # The newest 5 betas kept; the older go, their tags too.
+        run: |
+          gh release list --limit 200 --json tagName,isPrerelease,publishedAt \
+            --jq '[.[] | select(.isPrerelease and (.tagName | test("-beta\\+g")))] | sort_by(.publishedAt) | reverse | .[5:] | .[].tagName' |
+            while read -r tag; do gh release delete "$tag" --yes --cleanup-tag; done
       # The dsh plugin went to npm here at Iridium's version, through v0.2.54. Since 2026-11-27 it
       # is a repository of its own (github.com/otae-1204/dsh-remote-iridium), published from there.

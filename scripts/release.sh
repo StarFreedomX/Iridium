@@ -87,7 +87,11 @@ while [ -n "$running" ]; do reap; done
 }
 
 finish() {
-	prev=$(git describe --tags --abbrev=0 "$version^" 2>/dev/null || true)
+	# Since the release before, betas' tags passed over (v0.2.123-beta+g…'s notes and v0.2.123's are
+	# both all since v0.2.122). A beta's tag is made as it is published: HEAD is its commit.
+	at=$version
+	git rev-parse -q --verify "$version^{commit}" >/dev/null || at=HEAD
+	prev=$(git describe --tags --abbrev=0 --match 'v[0-9]*' --exclude 'v*-*' "$at^" 2>/dev/null || true)
 	{
 		git log --no-merges --format='- %s' "${prev:+$prev..}HEAD" 2>/dev/null | head -50
 		echo
@@ -105,10 +109,17 @@ finish() {
 	# The install script as this release's own assets (internal/joinscript): installing this release
 	# from GitHub; an Iridium serves the same script with its own version.
 	tag="v${version#v}"
+	# A beta's tag has a + in it (v0.2.123-beta+g1a2b3c4), escaped in a URL.
+	urltag=$(printf %s "$tag" | sed 's/+/%2B/g')
 	for f in install.sh install.ps1; do
-		sed -e "s|{{BASE}}|https://github.com/kumoSleeping/Iridium/releases/download/$tag/|g" \
+		sed -e "s|{{BASE}}|https://github.com/kumoSleeping/Iridium/releases/download/$urltag/|g" \
 			-e "s|{{RELEASE}}|$tag|g" -e "s|{{ORIGIN}}||g" "internal/joinscript/$f" >"$out/$f"
 	done
+	case $tag in *-*) {
+		echo
+		echo "Beta 版（main 的 $(git rev-parse --short=7 HEAD)，预发布）：只在设置 › Iridium 的“Beta 更新”打开时提供；脚本安装这一版：\`curl -fsSL https://github.com/kumoSleeping/Iridium/releases/download/$urltag/install.sh | sh\`。"
+	} >>"$out/notes.md" ;;
+	esac
 	{
 		echo
 		echo '桌面应用：macOS 下载 iridium-app-darwin-arm64.zip，Windows 下载 iridium-app-windows-amd64.exe，Linux 下载 iridium-app-linux-amd64；打开后直接进入本机的 Iridium。'
