@@ -52,6 +52,7 @@ var upgrades = []upgradeStep{
 	{"0.2.122-usage-models", (*Server).upgradeUsageModels},
 	{"0.2.123-far-cards", (*Server).upgradeFarCards},
 	{"0.2.124-far-login-kind", (*Server).upgradeFarLoginKind},
+	{"0.2.124-wake-gone", (*Server).upgradeWakeGone},
 }
 
 // gatedUpgrades run once the gate is open: they need the people (persons, Tag). 0.2.113's names
@@ -864,6 +865,18 @@ func (s *Server) upgradeComputerType() error {
 	}
 	s.logf("server: upgrade: %d computers given the type computer", set)
 	return nil
+}
+
+// upgradeWakeGone: a member that leaves a channel is taken out of what wakes the others there
+// since 0.2.124 (channel.Service.Leave); those that left before are taken out now, once (kumo,
+// 2026-12-09: an agent's wake-ups listed one moved out, by its ID).
+func (s *Server) upgradeWakeGone() error {
+	if s.ch == nil {
+		return nil
+	}
+	n, err := s.ch.UnsubscribeGone()
+	s.logf("server: upgrade: %d channels' wake-ups had agents no longer in them", n)
+	return err
 }
 
 // upgradeFarLoginKind: a session another Iridium runs is asked of it by the login it shares, which

@@ -160,10 +160,82 @@ func (s *Service) Leave(channel, member string) error {
 		s.settle(channel, "")
 		s.nmu.Unlock()
 	}
+	if err == nil {
+		err = s.unsubscribe(channel, func(from string) bool { return from == member })
+	}
 	if err == nil && before != nil {
 		s.OnPeople(channel, before, s.People(channel))
 	}
 	return err
+}
+
+// unsubscribe takes the senders gone says are gone out of what wakes each agent of channel (a
+// message subscription's from); one that named no other is gone with them, not left as one from
+// anyone.
+func (s *Service) unsubscribe(channel string, gone func(from string) bool) error {
+	ms, err := s.Members(channel)
+	if err != nil {
+		return err
+	}
+	for _, m := range ms {
+		if !m.Agent() {
+			continue
+		}
+		var on []api.Trigger
+		changed := false
+		for _, t := range m.On() {
+			if t.Message == nil || !slices.ContainsFunc(t.Message.From, gone) {
+				on = append(on, t)
+				continue
+			}
+			changed = true
+			if from := slices.DeleteFunc(slices.Clone(t.Message.From), gone); len(from) > 0 {
+				msg := *t.Message
+				msg.From = from
+				t.Message = &msg
+				on = append(on, t)
+			}
+		}
+		if !changed {
+			continue
+		}
+		m.Triggers = EncodeTriggers(on)
+		if err := s.st.PutChannelMember(m.ChannelMember); err != nil {
+			return err
+		}
+		s.changed()
+	}
+	return nil
+}
+
+// UnsubscribeGone takes out of what wakes each agent, in every channel, the agents that are no
+// members of that channel (left before a member's leaving did so: the upgrade); how many
+// channels had one.
+func (s *Service) UnsubscribeGone() (int, error) {
+	n := 0
+	for _, c := range s.Channels() {
+		ms, err := s.Members(c.ID)
+		if err != nil {
+			return n, err
+		}
+		in := map[string]bool{}
+		for _, m := range ms {
+			in[m.Member] = true
+		}
+		had := false
+		err = s.unsubscribe(c.ID, func(from string) bool {
+			g := strings.HasPrefix(from, "agent:") && from != api.AnyAgent && !in[from]
+			had = had || g
+			return g
+		})
+		if err != nil {
+			return n, err
+		}
+		if had {
+			n++
+		}
+	}
+	return n, nil
 }
 
 // Change sets an agent member's name in channel (SetMemberNick) and its subscriptions (nil: as

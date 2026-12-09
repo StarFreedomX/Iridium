@@ -426,3 +426,56 @@ func TestTriggersOf(t *testing.T) {
 		}
 	}
 }
+
+// A member that leaves is no longer among those whose words wake the others of the channel; a
+// subscription that named it alone goes with it (one of no sender left would be from anyone).
+// What was left so before is swept once (UnsubscribeGone).
+func TestLeaveUnsubscribes(t *testing.T) {
+	s, _, st := rig(t)
+	if err := s.Create(store.Channel{ID: "x"}); err != nil {
+		t.Fatal(err)
+	}
+	a, b, c := store.AgentMember("a"), store.AgentMember("b"), store.AgentMember("c")
+	for _, id := range []string{"a", "b", "c"} {
+		if _, err := s.Join("x", id, nil, ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	on := []api.Trigger{
+		{Message: &api.MessageTrigger{From: []string{b, "ir_web/kumo", c}}},
+		{Message: &api.MessageTrigger{From: []string{b}, Words: []string{"hey"}}},
+		{Message: &api.MessageTrigger{Words: []string{"all"}}},
+	}
+	if _, err := s.Change("x", a, nil, &on); err != nil {
+		t.Fatal(err)
+	}
+	froms := func() string {
+		ms, _ := s.Members("x")
+		out := ""
+		for _, m := range ms {
+			if m.Member == a {
+				for _, t := range m.On() {
+					out += fmt.Sprint(t.Message.From, t.Message.Words, " ")
+				}
+			}
+		}
+		return out
+	}
+	if err := s.Leave("x", b); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := froms(), fmt.Sprint([]string{"ir_web/kumo", c}, []string(nil), " ", []string(nil), []string{"all"}, " "); got != want {
+		t.Fatalf("after b left: %s, want %s", got, want)
+	}
+	// Left so before: the row gone, the others' subscriptions as they were.
+	if _, err := st.RemoveChannelMember("x", c); err != nil {
+		t.Fatal(err)
+	}
+	s.Reread()
+	if n, err := s.UnsubscribeGone(); err != nil || n != 1 {
+		t.Fatalf("swept: %d %v", n, err)
+	}
+	if got, want := froms(), fmt.Sprint([]string{"ir_web/kumo"}, []string(nil), " ", []string(nil), []string{"all"}, " "); got != want {
+		t.Fatalf("after the sweep: %s, want %s", got, want)
+	}
+}
