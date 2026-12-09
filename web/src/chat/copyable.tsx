@@ -22,7 +22,7 @@ import { PickText, pickingText } from "./picktext";
 import { offerPickText } from "./picktext-lib";
 import { doubleQuotes, FIRE, inWords, STILL, swipeFires, swipeShift, swipeWay } from "./reply-lib";
 import { useQuickQuote } from "../quickquote";
-import "./copytext";
+import "./copytext"; // the conversation's copy (onCopy), registered here alone
 import { onBlank, PICK_SEQ } from "./channel/pickblank";
 import type { Act } from "./react";
 

@@ -24,7 +24,6 @@ import { PullLink, pullOfURL } from "./pull";
 import { NickLink, SeqLink } from "./channel/nick";
 import { draftWords, fromSatori, refOf } from "./refs";
 import { useTyped } from "./typed";
-import "./copytext";
 
 function CodeBlock({ className, children }: ComponentProps<"code"> & ExtraProps) {
   const [copied, setCopied] = useState(false);
