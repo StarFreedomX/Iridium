@@ -904,14 +904,21 @@ func TestNodeHostTerm(t *testing.T) {
 		t.Fatalf("its hint: %q of %s", sc.Text, sc.Term)
 	}
 	long := sc.Term
-	// Listed at B: those the agent opened at A, by their IDs here, at A's host; no one else's.
+	// Listed at B, asked for A by itself: those the agent opened at A, by their IDs here, at A's
+	// host; no one else's. B's own list has none of them, and asks A nothing.
 	other := b.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: atHost(b.work), Text: "second"})
 	b.waitReply("web", other, "ok: second")
-	var ts, none []api.Term
-	b.want(200, own, "GET", "/v1/internal/terms", nil, &ts)
-	b.want(200, "agent-in:"+b.agentOf(other), "GET", "/v1/internal/terms", nil, &none)
+	var ts, none, local []api.Term
+	b.want(200, own, "GET", "/v1/internal/terms?node="+node, nil, &ts)
+	b.want(200, "agent-in:"+b.agentOf(other), "GET", "/v1/internal/terms?node="+url.QueryEscape(b.s.nodeName(node)), nil, &none)
 	if i := slices.IndexFunc(ts, func(x api.Term) bool { return x.ID == long }); i < 0 || ts[i].Computer != node || ts[i].Ended != 0 || len(none) != 0 {
 		t.Fatalf("listed at B: %+v; to another agent: %+v", ts, none)
+	}
+	began := time.Now()
+	b.want(200, own, "GET", "/v1/internal/terms", nil, &local)
+	healthy := time.Since(began)
+	if len(local) != 0 {
+		t.Fatalf("B's own list: %+v", local)
 	}
 	b.want(200, own, "DELETE", "/v1/internal/terms/"+url.PathEscape(long), nil, nil)
 	var sh api.Term
@@ -937,6 +944,27 @@ func TestNodeHostTerm(t *testing.T) {
 	}
 	if b.s.readsShared(caller{Identity: gate.Identity{App: gate.WebApp, Login: guest.ID}, agent: true, session: b.agentOf(ch)}, node) {
 		t.Fatal("an agent of a guest's turn reads what A shares")
+	}
+	// A gone: B's own list as fast, waiting on nothing; A's, asked for, is not connected, A not
+	// asked at all.
+	a.stop()
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		if id, _ := b.s.linkc.Of(node); !b.s.linkc.Online(id) {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("B's link to A still up")
+		}
+	}
+	began = time.Now()
+	b.want(200, own, "GET", "/v1/internal/terms", nil, &local)
+	gone := time.Since(began)
+	began = time.Now()
+	code = b.do(own, "GET", "/v1/internal/terms?node="+node, nil, &raw)
+	asked := time.Since(began)
+	t.Logf("GET internal/terms at B: %v with A up, %v with A gone; ?node=A with A gone: %d in %v", healthy, gone, code, asked)
+	if gone > remoteWait/3 || healthy > remoteWait/3 || code != 409 || !strings.Contains(raw, "offline") || asked > remoteWait/3 {
+		t.Fatalf("with A gone: own list %v (up: %v), ?node %d %s in %v", gone, healthy, code, raw, asked)
 	}
 }
 

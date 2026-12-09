@@ -208,7 +208,7 @@ func (s *Server) farRoute(w http.ResponseWriter, r *http.Request) (*http.Request
 	case r.Method == http.MethodGet && p == "/v1/internal/apps":
 		s.farApps(w, r, c, ir)
 		return r, true
-	case r.Method == http.MethodGet && p == "/v1/internal/terms":
+	case r.Method == http.MethodGet && p == "/v1/internal/terms" && !r.URL.Query().Has("node"): // ?node: asked here (nodeTermList)
 		s.farTerms(w, r, c, ir)
 		return r, true
 	case r.Method == http.MethodPost && p == "/v1/internal/terms/run":

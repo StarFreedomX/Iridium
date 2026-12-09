@@ -106,3 +106,35 @@ func TestShNodeTerm(t *testing.T) {
 		t.Errorf("its hint: %q", out)
 	}
 }
+
+// ir sh with nothing: this Iridium's own terminals, then those opened at the host of each
+// Iridium linked here that is connected, each asked by itself; one not connected is not asked.
+func TestShListNodes(t *testing.T) {
+	var asked []string
+	hc := &http.Client{Transport: roundTrip(func(r *http.Request) (*http.Response, error) {
+		asked = append(asked, r.URL.RequestURI())
+		body := `[]`
+		switch r.URL.RequestURI() {
+		case "/v1/internal/terms?mine":
+			body = `[{"id":"t-0001","line":"top","by":"Mio","started":1}]`
+		case "/v1/internal/nodes":
+			body = `[{"id":"","name":"otae","kind":"self","online":true},{"id":"abc123","name":"kumo","kind":"link","online":true},{"id":"def456","name":"neo","kind":"link","online":false}]`
+		case "/v1/internal/terms?node=abc123":
+			body = `[{"id":"abc123/t-0a1f","computer":"abc123","line":"make","by":"Mio","started":1}]`
+		case "/v1/internal/apps":
+			body = `{"ownName":"otae","apps":[{"id":"abc123","name":"kumo","type":"iridium"}]}`
+		}
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(body)), Header: http.Header{}}, nil
+	})}
+	var out, errs bytes.Buffer
+	RunAt([]string{"sh", "--mine"}, &out, &errs, hc, At{Machine: "m", Session: "s"})
+	want := "t-0001\thost@otae\trunning\tMio\ttop\nabc123/t-0a1f\thost@kumo\trunning\tMio\tmake\n[2 running, 0 ended"
+	if !strings.HasPrefix(out.String(), want) {
+		t.Errorf("listed %q (%s), want %q", out.String(), errs.String(), want)
+	}
+	for _, a := range asked {
+		if strings.Contains(a, "def456") {
+			t.Errorf("asked of one not connected: %q", asked)
+		}
+	}
+}

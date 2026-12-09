@@ -120,34 +120,45 @@ func (s *Server) agentAsks(c caller) bool {
 // nodeTermID is terminal id of Iridium app as named here.
 func nodeTermID(app, id string) string { return app + "/" + id }
 
-// nodeTerms are the terminals c opened at the hosts of the Iridiums linked here that it reaches
-// (readsShared), as each lists them to it (GET internal/terms?mine there), named as here: one
-// request for each, at most remoteWait; one not connected or that refuses has none.
-func (s *Server) nodeTerms(ctx context.Context, c caller) []api.Term {
-	var out []api.Term
-	for _, app := range s.nodeApps() {
-		if id, _ := s.linkc.Of(app); !s.readsShared(c, app) || !s.linkc.Online(id) {
-			continue
-		}
-		var ts []api.Term
-		nctx, cancel := context.WithTimeout(ctx, remoteWait)
-		err := s.nodeGet(nctx, c, app, "/v1/internal/terms?mine", &ts)
-		cancel()
-		if err != nil {
-			continue
-		}
-		for _, t := range ts {
-			t.ID, t.Computer = nodeTermID(app, t.ID), app
-			out = append(out, t)
+// nodeTermList is GET internal/terms?node=<node>: the terminals r's caller opened at the host of
+// Iridium node (its name or app ID, as ?node is everywhere: nodeRef), as that one lists them to
+// it (GET internal/terms?mine there, nodeSend), named as here (termHere). Each node is asked for
+// by itself, by who lists (ir sh), so that this Iridium's own list waits on none; one not
+// connected is not asked: offline. It answers within remoteWait. False: node is this one.
+func (s *Server) nodeTermList(w http.ResponseWriter, r *http.Request, node string) bool {
+	app, err := s.nodeRef(node)
+	if placeError(w, err) {
+		return true
+	}
+	if app == "" {
+		return false
+	}
+	if id, linked := "", false; s.linkc != nil {
+		if id, linked = s.linkc.Of(app); linked && !s.linkc.Online(id) {
+			placeError(w, fmt.Errorf("%w: %s", errOffline, s.nodeName(app)))
+			return true
 		}
 	}
-	return out
+	ctx, cancel := context.WithTimeout(r.Context(), remoteWait)
+	defer cancel()
+	r = r.Clone(ctx)
+	r.URL.RawQuery = "mine"
+	s.nodeSend(w, r, app, "/v1/internal/terms", nil, termHere)
+	return true
 }
 
-// termHere is raw, a terminal (api.Term) or its screen (api.TermScreen) as Iridium n.app answers
+// termHere is raw, a terminal (api.Term; a list of them) or its screen (api.TermScreen) as Iridium n.app answers
 // it, as named here: its ID "<app>/<id>", in what its text says to run too; its computer, that
 // Iridium's host, by that Iridium's app.
 func termHere(n nodeIDs, raw []byte) []byte {
+	var l []json.RawMessage
+	if json.Unmarshal(raw, &l) == nil {
+		for i := range l {
+			l[i] = termHere(n, l[i])
+		}
+		out, _ := json.Marshal(l)
+		return out
+	}
 	var m map[string]json.RawMessage
 	if json.Unmarshal(raw, &m) != nil {
 		return raw
@@ -307,6 +318,10 @@ func (s *Server) termList(w http.ResponseWriter, r *http.Request) {
 		forbid(w, errTermUser)
 		return
 	}
+	// ?node: those the caller opened at another Iridium's host, asked there.
+	if node := r.URL.Query().Get("node"); node != "" && s.nodeTermList(w, r, node) {
+		return
+	}
 	// ?mine: those the caller opened (ir sh --mine): an agent, its session's; a person, by hand.
 	mine := r.URL.Query().Has("mine")
 	out := []api.Term{}
@@ -324,8 +339,6 @@ func (s *Server) termList(w http.ResponseWriter, r *http.Request) {
 			out = append(out, termInfo(t))
 		}
 	}
-	// Those it opened at the hosts of the Iridiums linked here, as farTerms has the caller's.
-	out = append(out, s.nodeTerms(r.Context(), c)...)
 	reply(w, http.StatusOK, out)
 }
 

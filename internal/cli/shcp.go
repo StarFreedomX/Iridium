@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -301,7 +302,9 @@ func shScreen(e *env, s api.TermScreen) int {
 	return exitDone
 }
 
-// shList prints the terminals there are; mine: only those the caller opened.
+// shList prints the terminals there are; mine: only those the caller opened. This Iridium's own
+// first, as it answers; then those the caller opened at the host of each Iridium linked here that
+// is connected, each asked by itself (GET internal/terms?node=), printed as its answer comes.
 func shList(e *env, mine bool) int {
 	var ts []api.Term
 	path := "/v1/internal/terms"
@@ -311,25 +314,27 @@ func shList(e *env, mine bool) int {
 	if err := e.do("GET", path, nil, &ts); err != nil {
 		return e.fail(err)
 	}
+	var nodes []api.Node
+	_ = e.do("GET", "/v1/internal/nodes", nil, &nodes)
+	nodes = slices.DeleteFunc(nodes, func(n api.Node) bool { return n.Kind != "link" || !n.Online })
 	// Each computer as a place is written (the list keeps its ID): <computer>@<node>.
 	names := map[string]string{}
+	for _, n := range nodes {
+		names[n.ID] = place.At("", n.Name)
+	}
 	if len(ts) > 0 {
 		var apps api.Apps
 		if e.do("GET", "/v1/internal/apps", nil, &apps) == nil {
 			names[""] = place.At("", apps.OwnName)
 			for _, a := range apps.Apps {
-				switch {
-				case a.Host:
-				case a.Type == "iridium": // another Iridium linked here: its host
-					names[a.ID] = place.At("", a.Name)
-				default:
+				if _, node := names[a.ID]; !a.Host && !node {
 					names[a.ID] = place.At(a.Name, apps.OwnName)
 				}
 			}
 		}
 	}
-	running := 0
-	for _, t := range ts {
+	running, all := 0, 0
+	row := func(t api.Term) {
 		state := "running"
 		switch {
 		case t.Ended != 0 && t.Exit != nil:
@@ -347,20 +352,37 @@ func shList(e *env, mine bool) int {
 			what += "\t(pinned)"
 		}
 		fmt.Fprintf(e.out, "%s\t%s\t%s\t%s\t%s\n", t.ID, cmp.Or(names[t.Computer], t.Computer), state, t.By, what)
+		all++
 		if t.Ended == 0 {
 			running++
 		}
 	}
+	for _, t := range ts {
+		row(t)
+	}
+	got := make(chan []api.Term, len(nodes))
+	for _, n := range nodes {
+		go func() {
+			var l []api.Term
+			_ = e.do("GET", "/v1/internal/terms?node="+url.QueryEscape(n.ID), nil, &l)
+			got <- l
+		}()
+	}
+	for range nodes {
+		for _, t := range <-got {
+			row(t)
+		}
+	}
 	// How many run, and what is done with one: said each time, for an agent that only lists.
 	switch {
-	case len(ts) == 0 && mine:
+	case all == 0 && mine:
 		fmt.Fprintln(e.out, "[none you opened. `ir sh` lists them all]")
-	case len(ts) == 0:
+	case all == 0:
 		fmt.Fprintln(e.out, "[no terminals. `ir sh <computer> -- <command line>` runs one; `ir sh <computer>` opens a shell]")
 	case running == 0:
-		fmt.Fprintf(e.out, "[none running, %d ended (kept ten minutes, the pinned till closed). `ir sh <id>` reads one]\n", len(ts))
+		fmt.Fprintf(e.out, "[none running, %d ended (kept ten minutes, the pinned till closed). `ir sh <id>` reads one]\n", all)
 	default:
-		fmt.Fprintf(e.out, "[%d running, %d ended (kept ten minutes, the pinned till closed). `ir sh <id>` reads one, `ir sh <id> -- <text>` types into it, `ir sh <id> --stop` ends it]\n", running, len(ts)-running)
+		fmt.Fprintf(e.out, "[%d running, %d ended (kept ten minutes, the pinned till closed). `ir sh <id>` reads one, `ir sh <id> -- <text>` types into it, `ir sh <id> --stop` ends it]\n", running, all-running)
 	}
 	return exitDone
 }
