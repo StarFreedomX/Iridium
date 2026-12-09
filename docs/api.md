@@ -130,7 +130,7 @@ Iridium 自己的接口都在 `/v1/internal/` 下：Satori 规范的 internal �
 | `POST /v1/internal/guilds` | `NewGuild{path, name?}` → `Workspace` | 手动建文件夹组（kumo，2026-12-08）：`path` 是现在在的文件夹，写成地点（`名字:路径`，不带前缀是本机）。本机的：面板和本机；接入的电脑上的：主机或那台电脑的主人（同 `ir sh`，没主人的电脑照旧非访客），都要本人，agent 403。那台电脑没连上 409 `offline`，没有这个文件夹 422 `no_such_path`，已有这个文件夹的组 409。清掉这个文件夹“删过组”的标记；未分组里（不是手动放进去的）落在它下面的行归进来。回这个组（电脑上的带 `computer`、`computerName`、`folder`） |
 | `PATCH /v1/internal/guilds/{id}` | `GuildPatch{name?, position?}` → `{ok}` | 文件夹组：`name` 改名；`position` 移到第几个（0 最前，和 `guilds` 的顺序一致；拖动或菜单上移下移）。以前的 `split`（按子文件夹拆开）去掉了（kumo，2026-12-01），拆开过的组照旧（`flat`）。只有面板和本机 |
 | `GET /v1/internal/folders?path=` | → `Folders` | 选择器：只列文件夹，不列隐藏的，按名字排；链接只在指向能进的文件夹时列。`path` 是地点（`名字:路径`）；为空或 `~` 是家目录（本机是第一个根）。`parent` 为空表示到顶了 |
-| `POST /v1/internal/folders` | `NewFolder` → `{path}` | 在 `path`（地点）里新建文件夹 `name`：`path` 要是文件浏览器看得到的（路上没有隐藏的），选择器的根外也行；`name` 不能以 `.` 开头，不能带 `/`、`\` 和 Windows 不许的字符（`:*?"<>`、竖线），最长 255 字节。已有 409 `exists`，系统不让 403 `no_permission`；别的 Iridium 共享的文件夹里也能建（kumo #4276，2026-12-09；那边是旧版时不能） |
+| `POST /v1/internal/folders` | `NewFolder` → `{path}` | 在 `path`（地点）里新建文件夹 `name`：`path` 要是文件浏览器看得到的（路上没有隐藏的），选择器的根外也行；`name` 不能以 `.` 开头，不能带 `/`、`\` 和 Windows 不许的字符（`:*?"<>`、竖线），最长 255 字节。已有 409 `exists`，系统不让 403 `no_permission`；别的 Iridium 共享的文件夹里也能建（那边是旧版时不能） |
 
 - 本机、电脑、别的 Iridium 是同一条路（`Server.folder` 的 `folder.Folder`，`internal/server/picker.go`），各处自己的限制照旧（本机的守卫、执行端的根、共享的文件夹）。本机的选择器默认只能在家目录里（配置 `folderRoots` 可改），先解析符号链接再比；`~/.ssh`、`~/.claude`、`~/.codex`、`~/.pi`、`~/.dsh` 和 Iridium 的状态、配置目录一律不给（403）。不存在 422 `no_such_path`。
 

@@ -60,7 +60,7 @@ func TestLinkFolders(t *testing.T) {
 	a.want(200, "socket", "PATCH", "/v1/internal/serverlinks/"+links[0].ID, api.ServerLinkPatch{Groups: &[]int64{gid}}, nil)
 
 	// Listed, by its name, as a folder here is: names with a dot first too, written to, the path
-	// said as it is asked again (kumo #4276, 2026-12-09).
+	// said as it is asked again.
 	var l api.DirListing
 	b.want(200, "socket", "GET", "/v1/internal/files?path="+at(g), nil, &l)
 	names := []string{}
@@ -153,8 +153,7 @@ func TestLinkFolders(t *testing.T) {
 	b.want(400, "web", "POST", "/v1/internal/channels/"+ch+"/members", api.NewMember{Node: rm.App, Agent: api.AgentClaude, Cwd: "host:" + g}, nil)
 }
 
-// A group whose folder is at a computer of A's is shared as one here is (kumo #4276, 2026-12-09): B
-// reaches it through that computer, as "<A's name>:<the computer's name>:<path>", read and
+// A group whose folder is at a computer of A's is shared as one here is: B reaches it through that computer, as "<A's name>:<the computer's name>:<path>", read and
 // written as files here are, nothing outside it; no session of B's opens in it (an agent runs
 // on A's own).
 func TestLinkComputerFolders(t *testing.T) {

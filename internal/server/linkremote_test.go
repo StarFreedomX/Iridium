@@ -338,7 +338,7 @@ func TestLinkRemoteChannels(t *testing.T) {
 		}
 	}
 
-	// As long as one said here may be (satori.MaxBody), past the 256 KB of before (kumo #4276, 2026-12-09).
+	// As long as one said here may be (satori.MaxBody).
 	b.wantSat(200, "web", "message.create", map[string]any{"channel_id": here, "content": strings.Repeat("x", 512<<10)}, nil)
 
 	// B's guests and apps: none of it.

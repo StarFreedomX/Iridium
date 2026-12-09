@@ -31,8 +31,7 @@ const (
 	HeaderUser     = "Satori-User-ID"
 )
 
-// MaxBody is the most a request's body may hold: a message said here, or from another Iridium
-// (kumo #4276, 2026-12-09).
+// MaxBody is the most a request's body may hold: a message said here, or from another Iridium.
 const MaxBody = 1 << 20
 
 // Adapter is login.adapter.
