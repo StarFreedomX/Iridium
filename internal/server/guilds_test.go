@@ -18,9 +18,9 @@ import (
 
 // A folder group made by hand (POST internal/guilds; kumo, 2026-12-08): of a folder here by one
 // who manages, of a folder at a computer joined here by the host or that computer's owner alone,
-// never by an agent; the folder there now (422), the computer connected (409 offline). A group at
-// a computer says the computer and its name, and its folder there without the prefix; a channel
-// made there before, in none, goes in it.
+// an agent as the person whose turn it is (kumo, 2026-12-09); the folder there now (422), the
+// computer connected (409 offline). A group at a computer says the computer and its name, and its
+// folder there without the prefix; a channel made there before, in none, goes in it.
 func TestCreateGuild(t *testing.T) {
 	t.Parallel()
 	l := startWith(t, func(s *Server, _ config.Config, _ string) {
@@ -50,8 +50,12 @@ func TestCreateGuild(t *testing.T) {
 			t.Errorf("here, by %s: %d, want 403", who, code)
 		}
 	}
-	if code := l.do("agent", "POST", route, api.NewGuild{Path: proj}, nil); code != 403 {
-		t.Errorf("here, by an agent: %d, want 403", code)
+	byAgent := filepath.Join(l.work, "agent")
+	if err := os.MkdirAll(byAgent, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if code := l.do("agent", "POST", route, api.NewGuild{Path: byAgent}, nil); code != 200 {
+		t.Errorf("here, by an agent of the host's turn: %d, want 200", code)
 	}
 	var g api.Workspace
 	if code := otae.do("POST", route, api.NewGuild{Path: proj}, &g); code != 200 || g.Path != proj || g.Name != "proj" || g.Computer != "" {
@@ -145,7 +149,7 @@ func TestCreateGuild(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(ws) != 3 {
+	if len(ws) != 4 {
 		t.Errorf("groups: %+v", ws)
 	}
 
@@ -158,5 +162,53 @@ func TestCreateGuild(t *testing.T) {
 	}
 	if code := kumo.do("POST", route, api.NewGuild{Path: "mac:" + home}, nil); code != 409 {
 		t.Errorf("at mac, offline: %d, want 409", code)
+	}
+}
+
+// A folder another Iridium linked here shares is grouped as one here is (kumo, 2026-12-09: Link
+// 免费): by one not a guest, or an agent of such a one's turn; a guest, and a folder it does not
+// share, refused. The group says the node, its name, and the folder there.
+func TestCreateGuildAtNode(t *testing.T) {
+	t.Parallel()
+	a := start(t)
+	b := startWith(t, func(s *Server, _ config.Config, _ string) {
+		s.Discover = discover.New(discover.Options{Store: s.st, Logf: t.Logf})
+	})
+	rm := pairLink(t, a, b)
+	shared, apart := filepath.Join(a.work, "g"), filepath.Join(a.work, "h")
+	for _, p := range []string{shared, apart} {
+		if err := os.MkdirAll(p, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	gid, err := a.s.st.CreateWorkspace("g", shared)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.want(200, "socket", "PATCH", "/v1/internal/serverlinks/"+a.s.links.List()[0].ID, api.ServerLinkPatch{Groups: &[]int64{gid}}, nil)
+	node, _ := b.s.gate().Endpoint(rm.App)
+	at := func(p string) api.NewGuild { return api.NewGuild{Path: node.Name + ":" + p} }
+	const route = "/v1/internal/guilds"
+
+	guest, other := b.addGuest("visitor"), b.addPanel("otae")
+	if code := b.asLogin(b.s.webToken, guest, "POST", route, at(shared), nil); code != 403 {
+		t.Errorf("by a guest: %d, want 403", code)
+	}
+	if code := b.do("socket", "POST", route, at(apart), nil); code == 200 {
+		t.Errorf("a folder it does not share: %d", code)
+	}
+	var g api.Workspace
+	if code := b.asLogin(b.s.webToken, other, "POST", route, at(shared), &g); code != 200 {
+		t.Fatalf("by one not a guest: %d", code)
+	}
+	if g.Computer != rm.App || g.ComputerName != node.Name || g.Folder != filepath.ToSlash(shared) || g.Name != "g" {
+		t.Errorf("made at the node: %+v", g)
+	}
+	sub := filepath.Join(shared, "sub")
+	if err := os.MkdirAll(sub, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if code := b.do("agent", "POST", route, at(sub), nil); code != 200 {
+		t.Errorf("by an agent of the host's turn: %d, want 200", code)
 	}
 }
