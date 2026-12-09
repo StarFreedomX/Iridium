@@ -204,6 +204,11 @@ export const isComputer = (a: Pick<App, "host" | "computer" | "type">) => !!a.ho
 
 const NO_MACHINES: Machine[] = [];
 const machinesOf = new WeakMap<Apps, { all: Machine[]; paired: Machine[] }>();
+/** The computers seen connected since the page opened (machines.tsx useLate's now). */
+const seenOnline = new Set<string>();
+/** Computer id has been seen connected since the page opened: one gone since may be gone a moment;
+ *  one never seen so was gone as the page opened. */
+export const wasOnline = (id: string) => seenOnline.has(id);
 /** The apps' computers as the page's machines (machines.tsx): connected or not. Set includeHost to
  *  include Iridium. */
 export function useMachines(includeHost = false): Machine[] {
@@ -217,6 +222,7 @@ export function useMachines(includeHost = false): Machine[] {
       .sort((a, b) => a.name.toLowerCase().localeCompare(b.name.toLowerCase()));
     ms = { all, paired: all.filter((m) => m.id) };
     machinesOf.set(d, ms);
+    for (const m of all) if (m.online) seenOnline.add(m.id);
   }
   return includeHost ? ms.all : ms.paired;
 }

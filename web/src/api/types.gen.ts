@@ -2281,10 +2281,14 @@ export interface Workspace {
    */
   scratch?: boolean;
   /**
-   * Node, Offline: a group another Iridium shares (Satori's guild "<node>/<id>", docs/link.md
-   * "重新设计"): that node's app ID here; as last known, that node not connected now.
+   * Node: a group another Iridium shares (Satori's guild "<node>/<id>", docs/link.md "重新设计"):
+   * that node's app ID here.
    */
   node?: string;
+  /**
+   * Offline: where the group is is not connected now: its node (as last known), or its computer
+   * (Computer). The page greys the group and makes nothing new in it.
+   */
   offline?: boolean;
   /**
    * Gone: its folder is not on disk (its computer connected): the group stays, its channels are
@@ -3246,6 +3250,11 @@ export interface Term {
   ended?: number /* int64 */; // ms; 0 while it runs
   exit?: number /* int */;
   signal?: string; // the signal that ended it, without "SIG"
+  /**
+   * Pinned: shown to people, a tab in their terminal window, and kept after its end till it is
+   * unpinned (kumo, 2026-12-09): a person's shell always; an agent's ir sh only with --pin.
+   */
+  pinned?: boolean;
 }
 /**
  * NewTerm is POST /v1/internal/terms: a person's terminal opened at Computer (its ID or name; "":
@@ -3264,13 +3273,22 @@ export interface NewTerm {
  * answer (TermScreen) comes when it has ended, or when it has gone quiet (a prompt: 5 s; nothing
  * written: 30 s), or after Wait seconds (0: 100): it runs on then, read and typed to by its ID.
  * Shell, with no Line: a shell there (ir sh <computer>), left running as it waits to be typed to.
+ * Pin: shown to people (Term.Pinned; ir sh --pin).
  */
 export interface TermRun {
   computer: string;
   line?: string;
   shell?: boolean;
+  pin?: boolean;
   cwd?: string;
   wait?: number /* int */;
+}
+/**
+ * TermPin is POST /v1/internal/terms/{id}/pin: the terminal shown to people or not (Term.Pinned):
+ * pinned by ir sh <terminal> --pin, unpinned by a person closing its tab.
+ */
+export interface TermPin {
+  pin: boolean;
 }
 /**
  * TermType is POST /v1/internal/terms/{id}/input, ir sh <terminal> -- <text>: Text typed into the

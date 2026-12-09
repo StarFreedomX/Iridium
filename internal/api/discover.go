@@ -22,10 +22,12 @@ type Workspace struct {
 	// started with no folder chosen work; the page names it 临时 and puts it last, folded
 	// (kumo, 2026-12-03).
 	Scratch bool `json:"scratch,omitempty"`
-	// Node, Offline: a group another Iridium shares (Satori's guild "<node>/<id>", docs/link.md
-	// "重新设计"): that node's app ID here; as last known, that node not connected now.
-	Node    string `json:"node,omitempty"`
-	Offline bool   `json:"offline,omitempty"`
+	// Node: a group another Iridium shares (Satori's guild "<node>/<id>", docs/link.md "重新设计"):
+	// that node's app ID here.
+	Node string `json:"node,omitempty"`
+	// Offline: where the group is is not connected now: its node (as last known), or its computer
+	// (Computer). The page greys the group and makes nothing new in it.
+	Offline bool `json:"offline,omitempty"`
 	// Gone: its folder is not on disk (its computer connected): the group stays, its channels are
 	// archived one by one (Session.Gone).
 	Gone bool `json:"gone,omitempty"`

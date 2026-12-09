@@ -475,3 +475,45 @@ func TestFarFiles(t *testing.T) {
 		t.Errorf("given, none put there:\n%s", got)
 	}
 }
+
+// A release changed the system prompt (docs/inputs.md "账"): an agent whose process holds the
+// older one (running on, or resumed by a driver that keeps its first: Kept) is told why in one
+// line and given the sections as they are now, marked reference; one whose process started since
+// was given them with its system prompt, and is told nothing.
+func TestPromptChanged(t *testing.T) {
+	g := newRig(t)
+	g.channel("c1", 0, "a")
+	g.withFacts("a")
+	g.call("c1", "a", "one")
+	behind := func() {
+		g.r.Lock("a")()
+		l, _ := g.r.ledger.SessionLedger("a")
+		l.Prompt = assemble.Latest() - 1
+		if err := g.r.ledger.PutSessionLedger("a", l); err != nil {
+			t.Fatal(err)
+		}
+	}
+	told := func(got string) bool {
+		return strings.Contains(got, "\"></changed>\n<prompt-now note=") && strings.Contains(got, "\n<rules>\n") && strings.Contains(got, "\n</prompt-now>\n")
+	}
+	// Running on.
+	behind()
+	if got := g.call("c1", "a", "two"); !told(got) {
+		t.Errorf("running on:\n%s", got)
+	}
+	if got := g.call("c1", "a", "three"); strings.Contains(got, "<iridium>") {
+		t.Errorf("told twice:\n%s", got)
+	}
+	// Started anew, its system prompt read again (Claude, pi, dsh).
+	behind()
+	g.notice("a", "", session.Notice{Kind: session.NoticeStarted})
+	if got := g.call("c1", "a", "four"); strings.Contains(got, "<changed") || strings.Contains(got, "<prompt-now") {
+		t.Errorf("started anew:\n%s", got)
+	}
+	// Resumed keeping its first (Codex, agy).
+	behind()
+	g.notice("a", "", session.Notice{Kind: session.NoticeStarted, Kept: true})
+	if got := g.call("c1", "a", "five"); !told(got) {
+		t.Errorf("kept:\n%s", got)
+	}
+}

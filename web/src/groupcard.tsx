@@ -24,8 +24,8 @@ import { cn, lampOf, PopSurface, Tip } from "./ui";
 
 /** A folder shut or open: both drawn, cross-faded (motion.css "swap"); tagged, in its colour and
  *  faintly filled with it. At another computer (remote), its owner's face on its lower right
- *  (OwnerBadge; m: that computer, none when it is no more known). */
-export function FolderMark({ open, color, remote, m, size = 15, className }: { open: boolean; color?: Color; remote?: boolean; m?: Machine; size?: number; className?: string }) {
+ *  (OwnerBadge; m: that computer, none when it is no more known), greyed while it is off. */
+export function FolderMark({ open, color, remote, m, off, size = 15, className }: { open: boolean; color?: Color; remote?: boolean; m?: Machine; off?: boolean; size?: number; className?: string }) {
   const mark = (
     <span
       data-on={open || undefined}
@@ -41,7 +41,7 @@ export function FolderMark({ open, color, remote, m, size = 15, className }: { o
   return (
     <span className="relative grid">
       {mark}
-      <OwnerBadge m={m} size={9} />
+      <OwnerBadge m={m} size={9} off={off} />
     </span>
   );
 }
@@ -109,7 +109,7 @@ export function GroupCard({ g, made, link, done }: { g: CardGroup; made: ReturnT
   return (
     <ProfileCard
       channel
-      face={<GroupFace color={g.color} m={g.m} />}
+      face={<GroupFace color={g.color} m={g.m} off={away} />}
       name={g.name}
       sub={
         g.m ? (
@@ -160,11 +160,11 @@ const HERE = { id: "", name: "", online: true, os: "", home: "", sep: "/", agent
 /** The card's face: the folder large, in the group's colour, faintly filled (as FolderMark draws a
  *  tagged one; untagged, in ink); at another computer its owner's face on its lower right, ringed
  *  in the card's ground. */
-function GroupFace({ color, m }: { color?: Color; m?: Machine }) {
+function GroupFace({ color, m, off }: { color?: Color; m?: Machine; off?: boolean }) {
   return (
     <span className="relative grid" style={{ color: color ? colorVar(color) : "var(--ink-2)" }}>
       <Folder size={44} strokeWidth={1.5} className="[fill:color-mix(in_oklch,currentColor_18%,transparent)]" aria-hidden />
-      {m && <OwnerBadge m={m} size={20} />}
+      {m && <OwnerBadge m={m} size={20} off={off} />}
     </span>
   );
 }

@@ -254,3 +254,96 @@ func TestLiveOpenWorkEndsAtNextInput(t *testing.T) {
 		}
 	}
 }
+
+// writingIn are the messages of channel ch still being written.
+func writingIn(g *rig, ch string) []string {
+	ms, _ := g.log.List(ch, 0, -1, 50)
+	var out []string
+	for _, m := range ms {
+		if m.D.Writing {
+			out = append(out, strconv.FormatInt(m.Seq, 10)+":"+m.Text)
+		}
+	}
+	return out
+}
+
+// Words streamed whose whole message was never told (its line lost, 2026-12-09: #71 "那"
+// _data.writing over a long Bash call): its call says they are as written; nothing is left
+// being written under the work, nor once the turn ends.
+func TestLiveWordsUntoldThenTool(t *testing.T) {
+	g := newRig(t)
+	g.session("s1", 10)
+	g.channel("c1", 2, "s1")
+	g.called("s1", "t1", "c1", 2)
+	g.notice("s1", "t1", session.Notice{Kind: session.NoticeTurnStart, From: "app1"})
+	g.notice("s1", "t1", session.Notice{Kind: session.NoticeWriting, Text: "那"})
+	g.notice("s1", "t1", session.Notice{Kind: session.NoticeWriting, Text: "边已经跑了一个多小时。"})
+	g.notice("s1", "t1", session.Notice{Kind: session.NoticeTool, Tool: "Bash"})
+	m, _ := g.log.Get("c1", 3)
+	if m.D.Writing || m.Text != "那边已经跑了一个多小时。" || m.D.Work == nil || m.D.Work.Steps != 1 || !m.D.Work.Running {
+		t.Fatalf("under its work: %q writing=%v %+v", m.Text, m.D.Writing, m.D.Work)
+	}
+	if w := writingIn(g, "c1"); len(w) != 0 {
+		t.Fatalf("being written: %q", w)
+	}
+	g.notice("s1", "t1", session.Notice{Kind: session.NoticeTurnEnd})
+	if w := writingIn(g, "c1"); len(w) != 0 {
+		t.Fatalf("being written past its turn: %q", w)
+	}
+}
+
+// Words that came to nothing (their message begun again, with none): the message made of them
+// goes; the call after it is a message of no words.
+func TestLiveUnwritten(t *testing.T) {
+	g := newRig(t)
+	g.session("s1", 10)
+	g.channel("c1", 2, "s1")
+	g.called("s1", "t1", "c1", 2)
+	g.notice("s1", "t1", session.Notice{Kind: session.NoticeTurnStart, From: "app1"})
+	g.notice("s1", "t1", session.Notice{Kind: session.NoticeMessage, Text: "Waiting for it."})
+	g.notice("s1", "t1", session.Notice{Kind: session.NoticeTool, Tool: "Bash"})
+	g.notice("s1", "t1", session.Notice{Kind: session.NoticeWriting, Text: "那"})
+	n := g.ev.count()
+	g.notice("s1", "t1", session.Notice{Kind: session.NoticeUnwritten})
+	if l := g.ev.since(n); len(l) != 1 || l[0].what != "gone" || l[0].m.Text != "那" {
+		t.Fatalf("its draft: %s", whats(l))
+	}
+	g.notice("s1", "t1", session.Notice{Kind: session.NoticeTool, Tool: "Bash"})
+	g.notice("s1", "t1", session.Notice{Kind: session.NoticeTurnEnd, Text: "Waiting for it."})
+	ms, _ := g.log.List("c1", 0, -1, 50)
+	var said []string
+	for _, m := range ms[2:] {
+		said = append(said, m.Kind+":"+m.Text)
+		if m.D.Writing {
+			t.Errorf("being written: %d %q", m.Seq, m.Text)
+		}
+	}
+	if strings.Join(said, "|") != channel.KindSaid+":Waiting for it.|"+channel.KindWork+":" {
+		t.Errorf("its messages: %q", said)
+	}
+}
+
+// A turn ending as it writes, its reply the words it said before (its agent's last told): those
+// are not said again over what it was writing.
+func TestLiveTurnEndNotSaidTwice(t *testing.T) {
+	g := newRig(t)
+	g.session("s1", 10)
+	g.channel("c1", 2, "s1")
+	g.called("s1", "t1", "c1", 2)
+	g.notice("s1", "t1", session.Notice{Kind: session.NoticeTurnStart, From: "app1"})
+	g.notice("s1", "t1", session.Notice{Kind: session.NoticeMessage, Text: "Waiting for it."})
+	g.notice("s1", "t1", session.Notice{Kind: session.NoticeTool, Tool: "Bash"})
+	g.notice("s1", "t1", session.Notice{Kind: session.NoticeWriting, Text: "那"})
+	g.notice("s1", "t1", session.Notice{Kind: session.NoticeTurnEnd, Text: "Waiting for it."})
+	ms, _ := g.log.List("c1", 0, -1, 50)
+	var said []string
+	for _, m := range ms[2:] {
+		said = append(said, m.Text)
+		if m.D.Writing {
+			t.Errorf("being written: %d %q", m.Seq, m.Text)
+		}
+	}
+	if strings.Join(said, "|") != "Waiting for it.|那" {
+		t.Errorf("its messages: %q", said)
+	}
+}

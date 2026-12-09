@@ -19,6 +19,7 @@ import (
 
 	"github.com/kumoSleeping/iridium/internal/agent"
 	"github.com/kumoSleeping/iridium/internal/api"
+	"github.com/kumoSleeping/iridium/internal/ctx/assemble"
 	"github.com/kumoSleeping/iridium/internal/hold"
 )
 
@@ -518,6 +519,7 @@ func (d *Driver) Send(ctx context.Context, m agent.Message) error {
 			return ctx.Err()
 		}
 	}
+	text = d.developer(ctx, m.Text, text)
 	d.mu.Lock()
 	if d.w == nil {
 		d.mu.Unlock()
@@ -560,6 +562,27 @@ func (d *Driver) Send(ctx context.Context, m agent.Message) error {
 		return err
 	}
 	return nil
+}
+
+// developer gives the system prompt's sections Iridium sends again (assemble.TakePrompt: a
+// resumed thread keeps the developerInstructions it began with, Rhodium developer-resume) as a
+// developer message of the thread (thread/inject_items), not in the user's turn, where they were
+// taken for a message and said back (kumo, 2026-12-09); the text without them. A Codex that
+// cannot (older than inject_items) gets them in the turn, as they are marked: reference.
+func (d *Driver) developer(ctx context.Context, in assemble.Injection, text string) string {
+	prompt, rest := assemble.TakePrompt(in)
+	if prompt == "" {
+		return text
+	}
+	d.mu.Lock()
+	thread := d.thread
+	d.mu.Unlock()
+	item := map[string]any{"type": "message", "role": "developer", "content": []map[string]any{{"type": "input_text", "text": prompt}}}
+	if _, err := d.call(ctx, "thread/inject_items", map[string]any{"threadId": thread, "items": []any{item}}); err != nil {
+		d.Logf("codex: the system prompt's sections as developer instructions: %v; in the turn instead", err)
+		return text
+	}
+	return rest.String()
 }
 
 // startCompact compacts the thread between turns: Codex runs it as a turn of its own, a

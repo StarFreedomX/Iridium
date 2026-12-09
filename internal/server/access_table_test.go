@@ -194,6 +194,7 @@ var accessTable = map[string]accessRow{
 	"GET internal/terms/{id}":                     {who: "HTBA"},
 	"GET internal/terms/{id}/screen":              {who: "HTBA"},
 	"POST internal/terms/{id}/input":              {who: "HTBA"},
+	"POST internal/terms/{id}/pin":                {who: "HTBA"},
 	"DELETE internal/terms/{id}":                  {who: "HTBA"},
 	"GET internal/terms/{id}/ws":                  {who: "HTBA"},
 	"DELETE internal/shell/{run}":                 {who: "HT"},

@@ -130,6 +130,7 @@ type Index struct {
 	files     map[string]*transcript.File
 	changed   map[string]bool
 	whole     bool // the list as a whole changed
+	regroup   bool // the groups alone changed (a computer came or went: Workspace.Offline)
 
 	// computerNames: each computer's name by its app ID (SetNames).
 	computerNames atomic.Pointer[func(id string) string]
@@ -530,14 +531,14 @@ func (x *Index) settle() {
 		case <-t.C:
 		}
 		x.mu.Lock()
-		whole := x.whole
+		whole, regroup := x.whole, x.regroup
 		ids := make([]string, 0, len(x.changed))
 		for id := range x.changed {
 			ids = append(ids, id)
 		}
-		x.changed, x.whole = map[string]bool{}, false
+		x.changed, x.whole, x.regroup = map[string]bool{}, false, false
 		x.mu.Unlock()
-		if whole {
+		if whole || regroup {
 			x.publishGuilds()
 		}
 		if (len(ids) > 0 || whole) && x.o.OnChange != nil {
@@ -556,6 +557,13 @@ func (x *Index) Changed(ids ...string) {
 	if len(ids) == 0 {
 		x.whole = true
 	}
+	x.mu.Unlock()
+}
+
+// regrouped says the groups changed, not the sessions: they are told at the next settle.
+func (x *Index) regrouped() {
+	x.mu.Lock()
+	x.regroup = true
 	x.mu.Unlock()
 }
 
