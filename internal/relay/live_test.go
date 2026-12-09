@@ -205,13 +205,12 @@ func TestLiveNoCall(t *testing.T) {
 	}
 }
 
-// An ask is told in each channel its agent is in, an error too; a manual one calls the person
-// who last spoke there; none where no one did.
+// An ask is told in each channel its agent is in, an error too.
 func TestAsksAndErrors(t *testing.T) {
 	g := newRig(t)
 	g.channel("c1", 1, "s1")
 	g.channel("c2", 0, "s1")
-	g.notice("s1", "", session.Notice{Kind: session.NoticeAsk, Ask: askOf("r1", session.AskManual)})
+	g.notice("s1", "", session.Notice{Kind: session.NoticeAsk, Ask: askOf("r1", "permission")})
 	var chs []string
 	for _, x := range g.ev.since(0) {
 		if x.what == "asked" {
@@ -220,12 +219,6 @@ func TestAsksAndErrors(t *testing.T) {
 	}
 	if strings.Join(chs, ",") != "c1,c2" {
 		t.Fatalf("asked in: %v", chs)
-	}
-	g.h.mu.Lock()
-	names := strings.Join(g.h.names, "|")
-	g.h.mu.Unlock()
-	if !strings.Contains(names, `c1 2 <at id="u1"/>`) || strings.Contains(names, "c2 ") {
-		t.Errorf("who a manual ask calls: %s", names)
 	}
 	n := g.ev.count()
 	g.notice("s1", "", session.Notice{Kind: session.NoticeError, Text: "boom"})

@@ -336,7 +336,7 @@ export interface Command {
  */
 export interface Ask {
   requestId: string;
-  kind: string; // question | plan | permission | manual (ManualAsk)
+  kind: string; // question | plan | permission
   tool: string;
   input: unknown;
   toolUseId?: string;
@@ -716,15 +716,6 @@ export interface SendReply {
   desktop?: boolean;
 }
 /**
- * ManualAsk is Claude asking a person to switch it to manual approval for a while (POST
- * internal/sessions/<id>/manual; docs/api.md "临时切换至 manual"): why, in a line; Steps: approved,
- * how many steps asked of a person manual mode lasts at most (1 to 3, 3 if none).
- */
-export interface ManualAsk {
-  reason: string;
-  steps?: number /* int */;
-}
-/**
  * ApprovalAsk is POST internal/sessions/{id}/confirm: Claude, a step its auto mode denied, is
  * put in manual mode for that step alone, Reason shown with it to the person asked.
  */
@@ -738,17 +729,6 @@ export interface ApprovalAsk {
 export interface ApprovalState {
   state: string;
   prev?: string;
-}
-/**
- * ManualState is how a ManualAsk stands: pending (Until: when the wait ends, ms); approved (manual
- * mode till the turn ends, or Steps steps are answered); refused; expired (no answer in time, or the turn ended
- * first). The ask is an Ask of kind "manual", RequestID its id.
- */
-export interface ManualState {
-  requestId: string;
-  state: string;
-  steps: number /* int */;
-  until?: number /* int64 */;
 }
 /**
  * Answer answers an ask. permission: Allow (and Message if not); question: Answers, by question
@@ -833,9 +813,8 @@ export interface DraftTool {
  * 2026-12-01): what the desktop app pops up, one at a time, in the corner where the system's
  * notifications are, and a page lists. Kind says what it is and how it is answered:
  *   - "step": a session's agent asks to run a step (Ask, kind permission: in manual mode, or the
- *     one step of POST internal/sessions/<id>/confirm, its reason in Ask.Description), or to be
- *     put in manual mode (Ask kind manual, the route kept one version). Answered as the session's
- *     ask is, by its card (POST internal/button {id: Ask.Card.id, option}).
+ *     one step of POST internal/sessions/<id>/confirm, its reason in Ask.Description). Answered
+ *     as the session's ask is, by its card (POST internal/button {id: Ask.Card.id, option}).
  * Later kinds (an agent asking to use another person's computer, or credential) are what a
  * person is asked in GET internal/needs; they come in here as kinds of their own with Need set,
  * answered as a need is (POST internal/needs/{id}). ID is the kind's own: "step:<session>:<ask>".

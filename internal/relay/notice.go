@@ -190,9 +190,7 @@ func (r *Relay) handle(n session.Notice) {
 		// Told in every channel it is in (docs/channels.md "提问"): one card, answered from any
 		// of them, closing in all.
 		for _, ch := range r.askChannels(n.Session) {
-			if seq, noted := r.out.Asked(ch, n.Session, *n.Ask, n.From); noted {
-				r.askCalls(ch, seq, *n.Ask)
-			}
+			r.out.Asked(ch, n.Session, *n.Ask, n.From)
 		}
 	case session.NoticeCompacted, session.NoticeStarted:
 		r.lifeNotice(n)

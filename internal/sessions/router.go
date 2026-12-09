@@ -3,7 +3,6 @@ package sessions
 import (
 	"context"
 	"sync"
-	"time"
 
 	"github.com/kumoSleeping/iridium/internal/agent"
 	"github.com/kumoSleeping/iridium/internal/api"
@@ -244,12 +243,6 @@ func (r *Router) Shell(ctx context.Context, id, line, cwd string) (api.ShellStar
 }
 func (r *Router) AskApproval(ctx context.Context, id, reason string) (api.ApprovalState, error) {
 	return r.at(id).AskApproval(ctx, id, reason)
-}
-func (r *Router) AskManual(ctx context.Context, id, reason string, steps int) (api.ManualState, error) {
-	return r.at(id).AskManual(ctx, id, reason, steps)
-}
-func (r *Router) ManualState(ctx context.Context, id string, wait time.Duration) (api.ManualState, error) {
-	return r.at(id).ManualState(ctx, id, wait)
 }
 
 var _ Sessions = (*Router)(nil)

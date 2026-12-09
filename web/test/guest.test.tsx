@@ -416,13 +416,12 @@ describe("a guest's asks", () => {
   for (const a of [
     { requestId: "p1", kind: "plan", tool: "ExitPlanMode", input: { plan: "1. do it" } },
     { requestId: "t1", kind: "permission", tool: "Bash", input: { command: "ls" } },
-    { requestId: "m1", kind: "manual", tool: "", input: { reason: "npx", steps: 2 }, description: "npx" },
   ] as Ask[])
     test(`open ${a.kind}, even of her own turn: a non-guest member's`, async () => {
       setCarried("needs", { pending: [{ ...mine, id: `ask:a1:${a.requestId}` }] });
       const el = await line({ ask: a, text: "" });
       // Its head's own key (its details) stays; none that answers.
-      for (const k of [t("ask.approve"), t("ask.keepPlanning"), t("ask.allow"), t("ask.deny"), t("ask.agree"), t("ask.refuse")]) expect(keyOf(el, k)).toBeUndefined();
+      for (const k of [t("ask.approve"), t("ask.keepPlanning"), t("ask.allow"), t("ask.deny")]) expect(keyOf(el, k)).toBeUndefined();
       expect(el.querySelectorAll("button")).toHaveLength(1);
       expect(el.textContent).toContain(t("ask.waitNonGuest"));
     });

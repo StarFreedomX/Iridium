@@ -28,10 +28,10 @@ import (
 // acts there as a member besides (guestcan.go: its agents, their settings, the channel, a new
 // channel in its folder group). None changes people, settings, invites anybody, runs a script or
 // command line, browses files, uses a computer but its own (owncomputer.go) or answers a tool
-// approval or manual ask. Its turns use a credential only as one not a guest allows it each time.
+// approval. Its turns use a credential only as one not a guest allows it each time.
 
 // guestAnswers: an ask of kind a guest may answer (of a turn it started): a question.
-// Not a tool approval, a manual ask or a plan (kumo, 2026-11-30: approving a plan lets the agent
+// Not a tool approval or a plan (kumo, 2026-11-30: approving a plan lets the agent
 // begin to act, as a tool approval does): those one not a guest answers, told where it was called.
 func guestAnswers(kind string) bool { return kind == "question" }
 
@@ -175,9 +175,9 @@ func (s *Server) workingFor(id string) string {
 }
 
 // sessionRoute: what a guest may do at /v1/internal/sessions/{id}/sub, beyond seeing or
-// using id (sessionGuard): read it (not what its agent was given, its manual ask, its rules or
-// presets) and add a file to it; an agent, all of its own session, and stop the turn of one beside
-// it. The rest is a non-guest's.
+// using id (sessionGuard): read it (not what its agent was given, its rules or presets) and add
+// a file to it; an agent, all of its own session, and stop the turn of one beside it. The rest is
+// a non-guest's.
 func (s *Server) sessionRoute(c caller, method, id, sub string) error {
 	if s.nonGuest(c) || c.session != "" && c.session == id {
 		return nil
@@ -188,7 +188,7 @@ func (s *Server) sessionRoute(c caller, method, id, sub string) error {
 	first, _, _ := strings.Cut(sub, "/")
 	switch {
 	case method == http.MethodGet || method == http.MethodHead:
-		if slices.Contains([]string{"injections", "manual", "rules", "presets"}, first) {
+		if slices.Contains([]string{"injections", "rules", "presets"}, first) {
 			return errGuest
 		}
 		return nil

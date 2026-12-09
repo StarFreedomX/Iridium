@@ -255,7 +255,7 @@ type Command struct {
 // Ask is a question, a plan to confirm or a tool to approve, open until answered or withdrawn.
 type Ask struct {
 	RequestID   string `json:"requestId"`
-	Kind        string `json:"kind"` // question | plan | permission | manual (ManualAsk)
+	Kind        string `json:"kind"` // question | plan | permission
 	Tool        string `json:"tool"`
 	Input       any    `json:"input" tstype:"unknown"`
 	ToolUseID   string `json:"toolUseId,omitempty"`
@@ -583,14 +583,6 @@ type SendReply struct {
 	Desktop bool `json:"desktop,omitempty"`
 }
 
-// ManualAsk is Claude asking a person to switch it to manual approval for a while (POST
-// internal/sessions/<id>/manual; docs/api.md "临时切换至 manual"): why, in a line; Steps: approved,
-// how many steps asked of a person manual mode lasts at most (1 to 3, 3 if none).
-type ManualAsk struct {
-	Reason string `json:"reason"`
-	Steps  int    `json:"steps,omitempty"`
-}
-
 // ApprovalAsk is POST internal/sessions/{id}/confirm: Claude, a step its auto mode denied, is
 // put in manual mode for that step alone, Reason shown with it to the person asked.
 type ApprovalAsk struct {
@@ -602,16 +594,6 @@ type ApprovalAsk struct {
 type ApprovalState struct {
 	State string `json:"state"`
 	Prev  string `json:"prev,omitempty"`
-}
-
-// ManualState is how a ManualAsk stands: pending (Until: when the wait ends, ms); approved (manual
-// mode till the turn ends, or Steps steps are answered); refused; expired (no answer in time, or the turn ended
-// first). The ask is an Ask of kind "manual", RequestID its id.
-type ManualState struct {
-	RequestID string `json:"requestId"`
-	State     string `json:"state"`
-	Steps     int    `json:"steps"`
-	Until     int64  `json:"until,omitempty"`
 }
 
 // Answer answers an ask. permission: Allow (and Message if not); question: Answers, by question

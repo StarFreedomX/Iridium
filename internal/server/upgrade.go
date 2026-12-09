@@ -41,6 +41,7 @@ var upgrades = []upgradeStep{
 	{"0.2.121-link-kinds", (*Server).upgradeLinkKinds},
 	{"0.2.121-link-offers", (*Server).upgradeLinkOffers},
 	{"0.2.121-attached-links", (*Server).upgradeAttachedLinks},
+	{"0.2.121-no-manual-ask", (*Server).upgradeNoManualAsk},
 }
 
 // gatedUpgrades run once the gate is open: they need the people (persons, Tag). 0.2.113's names
@@ -169,6 +170,31 @@ func (s *Server) upgradeAttachedLinks() error {
 		fixed++
 	}
 	s.logf("server: upgrade: %d messages' attached files given links, %d files gone (left as they are)", fixed, lost)
+	return nil
+}
+
+// upgradeNoManualAsk: the ask for manual approval (kind "manual", its request "manual-<uuid>";
+// kumo, 2026-11-25) is gone since 0.2.121, the one step asked (…/confirm) in its place. A
+// channel's message of one, kept past its close, is dropped: nothing reads that kind now.
+func (s *Server) upgradeNoManualAsk() error {
+	ms, err := s.st.AskMessages()
+	if err != nil {
+		return err
+	}
+	n := 0
+	for _, m := range ms {
+		var d channel.Data
+		_ = json.Unmarshal([]byte(m.Data), &d)
+		_, request, _ := strings.Cut(strings.TrimPrefix(m.Ref, "ask:"), ":")
+		if !strings.HasPrefix(request, "manual-") && (d.Asked == nil || d.Asked.Kind != "manual") {
+			continue
+		}
+		if err := s.st.DropChannelMessage(m.Channel, m.Seq); err != nil {
+			return err
+		}
+		n++
+	}
+	s.logf("server: upgrade: %d messages of asks for manual approval dropped", n)
 	return nil
 }
 

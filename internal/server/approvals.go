@@ -17,9 +17,6 @@ import (
 func (s *Server) approvalRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /v1/internal/approvals", s.approvals)
 	mux.HandleFunc("POST /v1/internal/sessions/{id}/confirm", s.use(s.askApproval))
-	// Its old name, deprecated, kept one version for agents told of it before (kumo, 2026-12-07:
-	// "approval" read as a step let through; the step is handed to a person to confirm).
-	mux.HandleFunc("POST /v1/internal/sessions/{id}/approval", s.use(s.askApproval))
 }
 
 // askApproval: Claude, a step its auto mode denied, is put in manual mode for that one step
@@ -42,7 +39,7 @@ func (s *Server) askApproval(w http.ResponseWriter, r *http.Request) {
 	reply(w, http.StatusOK, st)
 }
 
-// approvals lists what waits on the caller: the steps (and manual asks) its own turns raised, in
+// approvals lists what waits on the caller: the steps its own turns raised, in
 // the sessions it may answer, by sessions as the list has them; then those of the sessions
 // another Iridium runs for this one, whose asks that one says are of the caller's turns
 // (api.Ask.For: askOriginOf).
@@ -80,12 +77,12 @@ func (s *Server) approvals(w http.ResponseWriter, r *http.Request) {
 	reply(w, http.StatusOK, out)
 }
 
-// approvalsOf are the asks of session ss that wait on c: steps and manual asks its turns raised,
-// where it may answer them.
+// approvalsOf are the asks of session ss that wait on c: steps its turns raised, where it may
+// answer them.
 func (s *Server) approvalsOf(c caller, ss api.Session, asks []api.Ask) []api.Approval {
 	var out []api.Approval
 	for _, a := range asks {
-		if a.Kind != "permission" && a.Kind != session.AskManual {
+		if a.Kind != "permission" {
 			continue
 		}
 		// Told to the one whose turn raised it alone (origin.go; kumo, 2026-12-04: they
@@ -114,4 +111,13 @@ func (s *Server) askerName(ss api.Session) string {
 		return s.ch.Shown(ss.ID)
 	}
 	return cmp.Or(ss.Name, ss.Title)
+}
+
+// mayAnswerAsk: c may answer session id's ask request, as mayAnswer says (a guest, as
+// mayAnswerAsGuest).
+func (s *Server) mayAnswerAsk(c caller, id, request string) error {
+	if !s.nonGuest(c) {
+		return s.mayAnswerAsGuest(c, id, request)
+	}
+	return s.mayAnswer(c, id)
 }
