@@ -62,13 +62,14 @@ export function useRecvGroups(channel: string, skip?: string): RecvGroups {
   for (const l of split.webLogins) main.push({ entry: l.entry, label: l.name, face: loginFace(l) });
   for (const m of members?.members ?? []) {
     if (m.member === skip || who(m).kind !== "agent") continue;
-    // One of this Iridium's by its session's face and the name it goes by; one of another's as
-    // its row says it (who.ts).
+    // One whose session is this Iridium's by its session's face, one of another's as its row
+    // says it (who.ts). Its name: what it goes by in a row of this Iridium's channel (name there
+    // is what it runs as), a node's channel's row's name (api.ts farMembers).
     const here = localSession(m);
     const agent = m.agent ?? "claude";
     main.push({
       entry: m.member,
-      label: `@${m.shown || m.nick || (here !== undefined ? agentName(agent) : m.name || m.member)}`,
+      label: `@${m.shown || m.nick || (m.session ? agentName(agent) : m.name || m.member)}`,
       face:
         here !== undefined ? (
           <span className="grid size-4 shrink-0 place-items-center rounded-face g-disc">
