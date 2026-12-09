@@ -28,10 +28,10 @@ type farRig struct {
 	secret             string
 }
 
-func newFarRig(t *testing.T) *farRig { return newFarRigAt(t, start(t), "") }
+func newFarRig(t *testing.T) *farRig { return newFarRigAt(t, start(t)) }
 
-// newFarRigAt is newFarRig with a as A, its link made by its login by ("" the host's ir).
-func newFarRigAt(t *testing.T, a *live, by string) *farRig {
+// newFarRigAt is newFarRig with a as A.
+func newFarRigAt(t *testing.T, a *live) *farRig {
 	t.Helper()
 	g := startBox(t)
 	b := g.l
@@ -45,7 +45,7 @@ func newFarRigAt(t *testing.T, a *live, by string) *farRig {
 	if err := os.WriteFile(secret, []byte("no"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	rm := pairLinkBy(t, a, b, by)
+	rm := pairLink(t, a, b)
 	ch := b.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: b.work, Text: "first"})
 	b.waitReply("web", ch, "ok: first")
 	var ms api.ChannelMembers
@@ -341,124 +341,77 @@ func TestFarAgentCallersFiles(t *testing.T) {
 	}
 }
 
-// In a turn B's person called, A's agent uses both the person's computers at B and those its
-// owner at A may use (kumo, 2026-12-09: an agent across a Link uses the machines in it); the owner
-// is who made the link at A. A name at both is B's, <A>:<name> names A's; a computer at A of
-// someone else's stays refused; a card at A goes to the owner.
+// In a turn B's person called, A's agent uses every host in the Link (A's, B's) and that
+// person's computers at B, as B decides; A's computers stay their owners', refused naming what it
+// may use (kumo, 2026-12-09, #4334).
 func TestFarTurnBothSides(t *testing.T) {
 	t.Parallel()
-	ga := startBoxNamed(t, "pc") // A, with the owner's computer pc
+	ga := startBoxNamed(t, "pc")
 	a := ga.l
-	strangerID, strangerRoot := ga.join("stranger")
-	boxA, boxARoot := ga.join("box") // the owner's too, named as B's is
-	owner, someone := a.addPanel("akumo"), a.addPanel("someone")
+	otherID, _ := ga.join("theirs")
 	on := true
-	for _, id := range []string{ga.id, strangerID, boxA} {
+	for id, who := range map[string]string{ga.id: a.addPanel("xa"), otherID: a.addPanel("ya")} {
 		a.want(200, "socket", "POST", "/v1/internal/computers/"+id+"/grant", api.ComputerGrant{Shell: &on}, nil)
-	}
-	for id, who := range map[string]string{ga.id: owner, boxA: owner, strangerID: someone} {
 		if _, err := a.s.gate().SetOwner(id, who); err != nil {
 			t.Fatal(err)
 		}
 	}
-	write := func(p, text string) {
-		if err := os.WriteFile(p, []byte(text), 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
-	read := func(p string) string {
-		b, _ := os.ReadFile(p)
-		return string(b)
-	}
-	write(filepath.Join(ga.root, "a.txt"), "from pc")
-	write(filepath.Join(boxARoot, "a.txt"), "from A's box")
-	write(filepath.Join(strangerRoot, "a.txt"), "not yours")
-	write(filepath.Join(ga.other, "secret.txt"), "outside")
-
-	r := newFarRigAt(t, a, owner)
+	r := newFarRigAt(t, a)
 	run := func(computer, cwd, line string) (int, string) {
 		return r.ir("POST", "/v1/internal/terms/run", api.TermRun{Computer: computer, Cwd: cwd, Line: line})
 	}
 	cp := func(from, to string) (int, string) {
 		return r.ir("POST", "/v1/internal/files/copy", api.Copy{From: from, To: to})
 	}
-	self := a.s.ownName()
-	r.call(r.kumo)
-	// Told them as its turn begins: the owner's at A by A's name.
-	told := ""
-	for deadline := time.Now().Add(10 * time.Second); told == "" && time.Now().Before(deadline); time.Sleep(30 * time.Millisecond) {
-		p, _ := a.s.ss.Messages(r.far, 0, 0)
-		for _, bl := range p.Blocks {
-			if bl.Kind == api.BlockKindUser && strings.Contains(bl.Text, "HOLD") {
-				told = bl.Text
-			}
-		}
+	read := func(p string) string {
+		b, _ := os.ReadFile(p)
+		return string(b)
 	}
-	if !strings.Contains(told, a.s.ownName()+":pc") || strings.Contains(told, "stranger") {
-		t.Fatalf("told at A:\n%s", told)
-	}
-
-	// ir sh at the person's computer at B (box: B's, though A has one so named too), at the
-	// owner's at A, and at A's box named by A's name.
 	// ranAt: a terminal of the agent's at l's computer id (one file system for all: by where).
 	ranAt := func(l *live, id string) bool {
-		return slices.ContainsFunc(l.s.terms.List(), func(x *term.Terminal) bool { return x.Session == r.far && x.Computer == id })
+		return slices.ContainsFunc(l.s.terms.List(), func(t *term.Terminal) bool { return t.Session == r.far && t.Computer == id })
 	}
-	if code, raw := r.sh("cat note.txt"); code != 200 || !strings.Contains(raw, "hello from box") || !ranAt(r.b, r.g.id) || ranAt(a, boxA) {
-		t.Fatalf("ir sh box: %d %s", code, raw)
+	hereDir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(hereDir, "up.txt"), []byte("from A"), 0o644); err != nil {
+		t.Fatal(err)
 	}
-	if code, raw := run("pc", ga.root, "cat a.txt"); code != 200 || !strings.Contains(raw, "from pc") || !ranAt(a, ga.id) {
-		t.Fatalf("ir sh pc: %d %s", code, raw)
-	}
-	if code, raw := run(self, "box:"+boxARoot, "cat a.txt"); code != 200 || !strings.Contains(raw, "from A's box") || !ranAt(a, boxA) {
-		t.Fatalf("ir sh %s:box (A's): %d %s", self, code, raw)
-	}
-	// B's own computer, to one who manages there: Bee:host (B no more refuses a far agent its
-	// host: kumo, 2026-12-09, Link is free by default).
-	if code, raw := run("Bee", "host:"+r.b.work, "true"); code != 200 || !ranAt(r.b, "") {
-		t.Fatalf("ir sh Bee:host: %d %s", code, raw)
-	}
-	write(filepath.Join(r.b.work, "b.txt"), "from B's host")
-	if code, raw := cp("Bee:host:"+filepath.Join(r.b.work, "b.txt"), "pc:"+ga.root); code != 200 || strings.Contains(raw, `"error"`) || read(filepath.Join(ga.root, "b.txt")) != "from B's host" {
-		t.Fatalf("ir cp Bee:host to pc: %d %s", code, raw)
-	}
-	// Someone else's at A: refused, as to the owner's own turn.
-	if code, raw := run("stranger", strangerRoot, "cat a.txt"); code != http.StatusForbidden || !strings.Contains(raw, "owner only") {
-		t.Fatalf("ir sh stranger: %d %s", code, raw)
-	}
-	// A name of neither: both lists.
-	if code, raw := run("nowhere", "", "true"); code != http.StatusUnprocessableEntity || !strings.Contains(raw, "pc") || !strings.Contains(raw, "box") || strings.Contains(raw, "stranger") {
-		t.Fatalf("ir sh nowhere: %d %s", code, raw)
+	if err := os.WriteFile(filepath.Join(r.b.work, "b.txt"), []byte("from B's host"), 0o644); err != nil {
+		t.Fatal(err)
 	}
 
-	// ir cp between them, either way; someone else's refused.
-	if code, raw := cp("box:"+filepath.Join(r.g.root, "note.txt"), "pc:"+ga.root); code != 200 || strings.Contains(raw, `"error"`) || read(filepath.Join(ga.root, "note.txt")) != "hello from box" {
-		t.Fatalf("ir cp B's box to pc: %d %s", code, raw)
-	}
-	if code, raw := cp("pc:"+filepath.Join(ga.root, "a.txt"), "box:"+r.g.root); code != 200 || strings.Contains(raw, `"error"`) || read(filepath.Join(r.g.root, "a.txt")) != "from pc" {
-		t.Fatalf("ir cp pc to B's box: %d %s", code, raw)
-	}
-	if code, raw := cp("stranger:"+filepath.Join(strangerRoot, "a.txt"), "pc:"+filepath.Join(ga.root, "theirs.txt")); code != http.StatusForbidden || !strings.Contains(raw, "owner only") {
-		t.Fatalf("ir cp from stranger: %d %s", code, raw)
-	}
-	if _, err := os.Stat(filepath.Join(ga.root, "theirs.txt")); err == nil {
-		t.Fatal("copied from someone else's computer")
-	}
-
-	// Outside pc's folders: a card at A, the owner's.
-	if code, raw := cp("pc:"+filepath.Join(ga.other, "secret.txt"), "pc:"+ga.root); code != http.StatusForbidden {
-		t.Fatalf("ir cp from outside pc: %d %s", code, raw)
-	}
-	ns := slices.DeleteFunc(a.s.asks.everything().Pending, func(n api.Need) bool { return n.Kind != api.NeedComputerGrant })
-	if len(ns) != 1 || ns[0].Computer != ga.id || ns[0].Session != r.far || ns[0].Path != ga.other {
-		t.Fatalf("cards at A: %+v", ns)
-	}
-	var mine api.Needs
-	if code := a.asLogin(a.s.webToken, owner, "GET", "/v1/internal/needs", nil, &mine); code != 200 || !slices.ContainsFunc(mine.Pending, func(n api.Need) bool { return n.ID == ns[0].ID }) {
-		t.Fatalf("the owner's needs at A: %d %+v", code, mine.Pending)
+	for _, who := range []string{r.kumo, r.other} {
+		r.call(who)
+		// A's host and B's, whoever's turn.
+		if code, raw := run("host", hereDir, "cat up.txt"); code != 200 || !strings.Contains(raw, "from A") || !ranAt(a, "") {
+			t.Fatalf("%s's turn, ir sh host (A's): %d %s", who, code, raw)
+		}
+		if code, raw := run("Bee", "host:"+r.b.work, "cat b.txt"); code != 200 || !strings.Contains(raw, "from B's host") || !ranAt(r.b, "") {
+			t.Fatalf("%s's turn, ir sh B's host: %d %s", who, code, raw)
+		}
+		_ = os.Remove(filepath.Join(hereDir, "b.txt"))
+		if code, raw := cp("Bee:host:"+filepath.Join(r.b.work, "b.txt"), hereDir); code != 200 || strings.Contains(raw, `"error"`) || read(filepath.Join(hereDir, "b.txt")) != "from B's host" {
+			t.Fatalf("%s's turn, ir cp from B's host: %d %s", who, code, raw)
+		}
+		// A's computers: their owners', not this turn's.
+		for _, name := range []string{"pc", "theirs"} {
+			if code, raw := run(name, "", "true"); code != http.StatusForbidden || !strings.Contains(raw, "Yours to use") {
+				t.Fatalf("%s's turn, ir sh %s: %d %s", who, name, code, raw)
+			}
+			if code, raw := cp(name+":/tmp/x", hereDir); code != http.StatusForbidden {
+				t.Fatalf("%s's turn, ir cp from %s: %d %s", who, name, code, raw)
+			}
+		}
+		r.done(who)
 	}
 
-	// The computers listed: B's and A's, each by its place.
+	// The person's computer at B: kumo's box.
+	r.call(r.kumo)
+	if code, raw := r.sh("cat note.txt"); code != 200 || !strings.Contains(raw, "hello from box") || !ranAt(r.b, r.g.id) {
+		t.Fatalf("ir sh box (B's): %d %s", code, raw)
+	}
+	if code, raw := cp(filepath.Join(hereDir, "up.txt"), "box:"+r.g.root); code != 200 || strings.Contains(raw, `"error"`) || read(filepath.Join(r.g.root, "up.txt")) != "from A" {
+		t.Fatalf("ir cp to B's box: %d %s", code, raw)
+	}
 	code, raw := r.ir("GET", "/v1/internal/apps", nil)
 	var apps api.Apps
 	if code != 200 || json.Unmarshal([]byte(raw), &apps) != nil {
@@ -468,41 +421,8 @@ func TestFarTurnBothSides(t *testing.T) {
 	for _, x := range apps.Apps {
 		names[x.Name] = true
 	}
-	if !names["Bee:box"] || !names[self+":pc"] || !names[self+":box"] || names[self+":stranger"] {
+	if !names["Bee:box"] || !names["Bee:host"] || names["pc"] || names["theirs"] {
 		t.Fatalf("its computers: %v", names)
-	}
-	r.done(r.kumo)
-}
-
-// A link made by no person at A (the host's ir): A's agent has no owner there, so in a turn B
-// called no computer at A is for it, and it is told why (kumo, 2026-12-09: a server has no owner;
-// the host is no person). B's person's computers it uses all the same.
-func TestFarTurnNoOwner(t *testing.T) {
-	t.Parallel()
-	ga := startBoxNamed(t, "pc")
-	a := ga.l
-	on := true
-	a.want(200, "socket", "POST", "/v1/internal/computers/pc/grant", api.ComputerGrant{Shell: &on}, nil)
-	if _, err := a.s.gate().SetOwner(ga.id, a.addPanel("akumo")); err != nil {
-		t.Fatal(err)
-	}
-	r := newFarRigAt(t, a, "bare")
-	r.call(r.kumo)
-	if code, raw := r.ir("POST", "/v1/internal/terms/run", api.TermRun{Computer: "pc", Cwd: ga.root, Line: "true"}); code != http.StatusForbidden || !strings.Contains(raw, "no person at") {
-		t.Fatalf("ir sh pc: %d %s", code, raw)
-	}
-	if code, raw := r.ir("POST", "/v1/internal/files/copy", api.Copy{From: "pc:" + ga.root, To: t.TempDir()}); code != http.StatusForbidden || !strings.Contains(raw, "no person at") {
-		t.Fatalf("ir cp from pc: %d %s", code, raw)
-	}
-	if code, raw := r.sh("true"); code != 200 {
-		t.Fatalf("ir sh box (B's): %d %s", code, raw)
-	}
-	var apps api.Apps
-	if code, raw := r.ir("GET", "/v1/internal/apps", nil); code != 200 || json.Unmarshal([]byte(raw), &apps) != nil || slices.ContainsFunc(apps.Apps, func(x api.App) bool { return x.ID == ga.id }) {
-		t.Fatalf("its computers: %d %s", code, raw)
-	}
-	if code, raw := r.ir("POST", "/v1/internal/terms/run", api.TermRun{Computer: "nowhere", Line: "true"}); code != http.StatusUnprocessableEntity || !strings.Contains(raw, "no person") {
-		t.Fatalf("ir sh nowhere: %d %s", code, raw)
 	}
 	if ns := slices.DeleteFunc(a.s.asks.everything().Pending, func(n api.Need) bool { return n.Kind != api.NeedComputerGrant }); len(ns) != 0 {
 		t.Fatalf("cards at A: %+v", ns)

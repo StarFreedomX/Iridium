@@ -50,11 +50,11 @@ func (s *Server) termRoutes(mux *http.ServeMux) {
 var errNoTerm = errors.New("no terminals at that computer")
 
 // termsAt: c may open and use the terminals at computer ("" Iridium's own): where it may run
-// command lines. Iridium's own also to an agent another Iridium runs, as to a local agent of its
-// turn's person (kumo, 2026-12-09: Link is free by default).
+// command lines. Iridium's own also to an agent across a Link, whoever's turn it is (linkHost;
+// kumo, 2026-12-09: every host in a Link).
 func (s *Server) termsAt(c caller, computer string) error {
 	if computer == "" {
-		if s.manager(c) {
+		if s.manager(c) || s.linkHost(c) {
 			return nil
 		}
 		return access.ErrManage
@@ -100,7 +100,7 @@ func (s *Server) termsChanged() { s.hub.Set("terms", s.termsSeq.Add(1)) }
 func (s *Server) termOf(h func(http.ResponseWriter, *http.Request, *term.Terminal)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		c := callerOf(r)
-		if !termUser(c) {
+		if !termUser(c) && !s.linkHost(c) {
 			forbid(w, errTermUser)
 			return
 		}
@@ -116,7 +116,7 @@ func (s *Server) termOf(h func(http.ResponseWriter, *http.Request, *term.Termina
 
 func (s *Server) termList(w http.ResponseWriter, r *http.Request) {
 	c := callerOf(r)
-	if !termUser(c) {
+	if !termUser(c) && !s.linkHost(c) {
 		forbid(w, errTermUser)
 		return
 	}

@@ -76,11 +76,11 @@ func (s *Server) fileRoutes(mux *http.ServeMux, local bool) {
 	}
 	// An agent's file links are made where its channels are: here (linkThere, linkFar).
 	mux.HandleFunc("POST /v1/internal/links", ir(s.linkPath))
-	// A folder listed by one not a guest (one at the Iridium that called the turn, as that one
-	// says: atCaller); copied also by an agent of anyone's turn, between the computer it runs at
+	// A folder listed by one not a guest (or an agent across a Link: linkHost, its places then as usesComputer says;
+	// one there as that one says); copied also by an agent of anyone's turn, between the computer it runs at
 	// and the computers of the person its turn is for (agentHere; kumo, 2026-12-07). Each place
 	// then as usesComputer says.
-	mux.HandleFunc("GET /v1/internal/files", ir(s.nonGuestOr(s.atCaller, s.listDir)))
+	mux.HandleFunc("GET /v1/internal/files", ir(s.nonGuestOr(func(c caller, _ *http.Request) bool { return s.linkHost(c) }, s.listDir)))
 	mux.HandleFunc("POST /v1/internal/files/copy", ir(s.nonGuestOr(s.agentHere, s.copyFile)))
 	if local {
 		mux.HandleFunc("POST /v1/internal/sessions/{id}/attach", s.use(s.attachPath))
@@ -494,17 +494,6 @@ func (s *Server) viaOnly(h http.HandlerFunc) http.HandlerFunc {
 		}
 		h(w, r)
 	}
-}
-
-// atCaller: the request's place (?path) is at the Iridium that called c's turn (placeCaller), that
-// one's to allow.
-func (s *Server) atCaller(c caller, r *http.Request) bool {
-	name, _, ok := s.splitPlace(c, r.URL.Query().Get("path"))
-	if !ok {
-		return false
-	}
-	_, kind, err := s.placeRef(c, name)
-	return err == nil && kind == placeCaller
 }
 
 // agentHere: c is an agent of anyone's turn whose ir comes from the computer it runs at: run here,

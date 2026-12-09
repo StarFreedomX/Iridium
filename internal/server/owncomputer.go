@@ -40,7 +40,7 @@ var errNotOwner = &access.Denied{Reason: "a computer is used by its owner only"}
 // host, or before computers had owners): who is no guest, as before, till a login takes it (PUT
 // internal/apps/{id}/owner); so what ref names that is no computer, for what comes after to say.
 func (s *Server) usesComputer(c caller, ref string) error {
-	if c.Host() || ref == gate.HostID && c.byAgent() && c.via == "" {
+	if c.Host() || ref == gate.HostID && c.byAgent() && (c.via == "" || s.linkHost(c)) {
 		return nil
 	}
 	info, ok := s.gate().Find(ref)

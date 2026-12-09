@@ -57,7 +57,6 @@ func (s *Server) linkRoutes(mux *http.ServeMux) {
 			// never by its address); nobody named (the host's ir), its address's host.
 			l.As = appName(cmp.Or(l.As, s.ownName()))
 		}
-		l.By = pairerOf(callerOf(r))
 		v, err := s.links.Add(l)
 		if err != nil {
 			s.error(w, err)
