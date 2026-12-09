@@ -190,6 +190,9 @@ type (
 	// ThinkingDelta is a piece of what the agent is thinking, as it comes (shown while it thinks;
 	// the whole thought comes in its record); Text "": it thinks, and says nothing of it.
 	ThinkingDelta struct{ Text string }
+	// TextDropped: the text being written came to nothing: its message was cut off and begun
+	// again (Claude's, a new message_start), none of the draft in it.
+	TextDropped struct{}
 	// ToolDraft: the agent began to write tool call ID (Name); ToolDraftDelta is its input's JSON
 	// as it comes, in pieces. ToolStart follows with the whole call.
 	ToolDraft      struct{ ID, Name string }
@@ -272,6 +275,7 @@ func (StateChange) event()    {}
 func (TextDelta) event()      {}
 func (ThinkingDelta) event()  {}
 func (MessageDone) event()    {}
+func (TextDropped) event()    {}
 func (ToolDraft) event()      {}
 func (ToolDraftDelta) event() {}
 func (ToolStart) event()      {}

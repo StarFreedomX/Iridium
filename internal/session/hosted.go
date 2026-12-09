@@ -895,6 +895,16 @@ func (h *Hosted) onEvent(e agent.Event) {
 		note(Notice{Kind: NoticeMessage, Text: transcript.WithoutNameLines(e.Text)})
 		h.m.notify(notes...)
 		return
+	case agent.TextDropped:
+		// What it was writing came to nothing: its draft ends, and the message made of it goes.
+		n := h.draftN
+		h.draftN++
+		h.mu.Unlock()
+		if !replay {
+			h.m.o.Hub.Seal(h.id, proc, n)
+			h.m.notify(Notice{Session: h.id, Kind: NoticeUnwritten})
+		}
+		return
 	case agent.ToolDraft:
 		// A call being written: a draft of its own, its input JSON as the text.
 		n := h.draftN

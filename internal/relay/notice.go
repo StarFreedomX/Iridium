@@ -154,6 +154,8 @@ func (r *Relay) handle(n session.Notice) {
 		r.userRecorded(n.Session, r.turnOf(n.Session, n.Turn, origin), n.Text, n.Before, n.After, origin)
 	case session.NoticeWriting:
 		r.writing(n.Session, r.turnOf(n.Session, n.Turn, origin), n.Text, origin)
+	case session.NoticeUnwritten:
+		r.unwrite(n.Session, r.turnOf(n.Session, n.Turn, origin), origin)
 	case noticeWritten:
 		r.written(n.Session, origin)
 	case session.NoticeThinking:
@@ -166,13 +168,19 @@ func (r *Relay) handle(n session.Notice) {
 		// The channel's work lists transcript rows, not subcalls made inside a row's tool.
 		if n.ToolParent == "" {
 			st := r.turnOf(n.Session, n.Turn, origin)
+			// Words its agent never told whole (their message lost on the way) are as written
+			// once it calls a tool: said, never left being written over the work that follows.
+			if st.seq != 0 {
+				r.say(n.Session, st, st.text.String(), origin)
+			}
 			r.flush(n.Session, "progress", origin)
 			r.step(n.Session, st, n.Tool, origin)
 		}
 	case session.NoticeTurnEnd:
 		// Its reply as the turn's end gives it, where it was not heard said (an agent that tells
-		// its last words only so).
-		if st := r.turnOf(n.Session, n.Turn, origin); n.Text != "" && !channel.Same(n.Text, held.m.Text) && (st.seq != 0 || !channel.Same(n.Text, st.last)) {
+		// its last words only so). The words it said last are never said again over a message
+		// it was writing after them: that one is as far as it got (rest).
+		if st := r.turnOf(n.Session, n.Turn, origin); n.Text != "" && !channel.Same(n.Text, held.m.Text) && !channel.Same(n.Text, st.last) {
 			r.say(n.Session, st, n.Text, origin)
 		}
 		r.flush(n.Session, "reply", origin)

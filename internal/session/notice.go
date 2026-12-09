@@ -43,6 +43,9 @@ const (
 	// NoticeThinking: the agent is thinking, Text what came of it now (a piece). Many a second,
 	// as NoticeWriting; it ends as the agent writes, calls a tool or its turn ends.
 	NoticeThinking NoticeKind = "thinking"
+	// NoticeUnwritten: what the agent was writing (NoticeWriting) came to nothing: no
+	// NoticeMessage of it follows.
+	NoticeUnwritten NoticeKind = "unwritten"
 	// NoticeUserRecorded: a user message was actually recorded into the agent's transcript at
 	// byte range [Before, After). Unlike NoticeTaken (fired before Send), this marks the exact
 	// moment the agent accepted the input into its conversation (matching TranscriptView).

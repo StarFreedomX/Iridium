@@ -321,6 +321,21 @@ func (r *Relay) writing(id string, st *saying, piece, origin string) {
 	}
 }
 
+// unwrite: what id's agent was writing came to nothing (its message begun again): the message
+// made of it goes; the work that follows is a message's of its own.
+func (r *Relay) unwrite(id string, st *saying, origin string) {
+	seq := st.seq
+	st.seq = 0
+	st.text.Reset()
+	if seq == 0 || st.ch == "" || r.log == nil {
+		return
+	}
+	if st.carrier == seq {
+		st.carrier = 0
+	}
+	r.gone(st.ch, seq, origin)
+}
+
 // written tells what there is now of the message id's agent is writing.
 func (r *Relay) written(id, origin string) {
 	r.mu.Lock()
