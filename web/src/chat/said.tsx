@@ -895,17 +895,22 @@ const failed = (s: Step) => s.kind === "tool" && !!s.result?.error;
 export const StepIcon = ({ s, className }: { s: Step; className?: string }) =>
   s.kind === "thinking" ? <KindIcon kind="thinking" className={className} /> : <KindIcon kind={kindOf(s.name)} cmd={cmdOfCall(s)} shell={isShell(s.name)} failed={failed(s)} className={className} />;
 
+/** A thinking's line: its icon (bare: none, its row has it), 思考 (now: 思考中, breathing), its
+ *  words in one line, markdown's marks left out. A step done and the thinking now alike. */
+export function ThinkingLine({ text, now, bare }: { text?: string; now?: boolean; bare?: boolean }) {
+  return (
+    <>
+      {!bare && <KindIcon kind="thinking" />}
+      <span className={cn("shrink-0 text-ink-2", now && "g-breathe")}>{t(now ? "work.thinking" : "msg.thinking")}</span>
+      {text && <span className="min-w-0 truncate text-xs">{text.replace(/[*_`#>]+/g, "").replace(/\s+/g, " ")}</span>}
+    </>
+  );
+}
+
 /** A step's line: its icon (bare: none, its row has it), its name, what it is about in monospace,
  *  an edit's +/−. */
 export function StepLine({ s, cwd, bare }: { s: Step; cwd?: string; bare?: boolean }) {
-  if (s.kind === "thinking")
-    return (
-      <>
-        {!bare && <StepIcon s={s} />}
-        <span className="shrink-0 text-ink-2">{t("msg.thinking")}</span>
-        <span className="min-w-0 truncate text-xs">{(s.text ?? "").replace(/[*_`#>]+/g, "").replace(/\s+/g, " ")}</span>
-      </>
-    );
+  if (s.kind === "thinking") return <ThinkingLine text={s.text} bare={bare} />;
   const a = argOf(s, cwd);
   const cp = cpOfCall(s);
   // Sent to the background: done here as it began, what it does goes on (the work bar has it).

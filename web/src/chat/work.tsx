@@ -21,7 +21,7 @@ import { cmdOfCall, isShell, type Cmd } from "./cmd";
 import { bgLaunch, diffSum, foldLine, kindOf, runCmds, type Step } from "./fold";
 import { StopKey } from "./live";
 import { Pictures } from "./pictures";
-import { DiffStat, KindIcon, lasted, ROW, StepCard, StepLine, tok, took, tookOf, wholeAhead } from "./said";
+import { DiffStat, KindIcon, lasted, ROW, StepCard, StepLine, ThinkingLine, tok, took, tookOf, wholeAhead } from "./said";
 
 /** A step's card, the popover of a tool call (and what else opens one as it does: a pull
  *  request named, pull.tsx). */
@@ -597,12 +597,9 @@ function StepList({ reveal, session, steps, live, held, only, open, card, setCar
               {/* What it thinks now, after its steps: the last of it, whole, as it goes. */}
               {/* Its thinking now, or just done and not yet in the record (held): its last words. */}
               {(live ?? held) !== undefined && (!only || only.name === "") && (
-                // Laid out as a thinking step done is (said.tsx StepLine in a ROW): its words where
-                // theirs are (otae-c #1075).
+                // As a thinking step done is (otae-c #1075).
                 <div className={cn(ROW, "hover:text-ink-3")}>
-                  <KindIcon kind="thinking" />
-                  <span className={cn("shrink-0 text-ink-2", live !== undefined && "g-breathe")}>{t(live !== undefined ? "work.thinking" : "msg.thinking")}</span>
-                  {(live ?? held) && <span className="min-w-0 truncate text-xs">{(live ?? held)!.replace(/[*_`#>]+/g, "").replace(/\s+/g, " ")}</span>}
+                  <ThinkingLine text={live ?? held} now={live !== undefined} />
                 </div>
               )}
             </div>
