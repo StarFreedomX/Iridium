@@ -1,7 +1,8 @@
 // The terminals in a window over the page (docs/term.md; kumo, 2026-12-04: a page of its own for
 // one terminal by its ID, of the kind of the settings, the usage and a session's record): the file
 // browser's window (file-window.tsx), as tall. Its head (kumo, 2026-12-07): a row of tabs as a
-// browser's, every terminal still there and not taken out of the row, the one shown marked; the +
+// browser's, every pinned terminal (a person's shell, an agent's ir sh --pin; kumo, 2026-12-09) and
+// the one it was opened on, the one shown marked; the +
 // after them opens a shell where the one shown is; at the right how the one shown stands and the
 // key that ends it. Its body: xterm.js drawing the program's bytes as they come over the
 // terminal's socket, what is typed going back the same way; each terminal once shown kept drawn
@@ -26,7 +27,7 @@ import { reduced, useGlide } from "../motion";
 import { useLeaving } from "../moves";
 import { errText, toast } from "../toast";
 import { cn, fine, IconKey, PHONE, SureKey, useMedia } from "../ui";
-import { dropTab, hideTerm, mayShell, openShell, pickTerm, termName, termState, useShownTerm, useTabsOut, useTerms } from "./open";
+import { closeTab, hideTerm, isTab, mayShell, openShell, pickTerm, termName, termState, useShownTerm, useTabFrom, useTerms } from "./open";
 
 const stop = (e: { stopPropagation: () => void }) => e.stopPropagation();
 
@@ -36,15 +37,15 @@ const byStart = (a: Term, b: Term) => a.started - b.started || (a.id < b.id ? -1
 export default function TermWindow() {
   const id = useShownTerm();
   const terms = useTerms();
-  const out = useTabsOut();
+  const from = useTabFrom();
   const now = id ? terms.find((x) => x.id === id) : undefined;
   const last = useRef(now);
   if (now) last.current = now;
   const phone = useMedia(PHONE);
   const at = last.current;
-  // The row: every terminal there and not taken out of it, and the one shown always (one cleared
-  // from the list, ten minutes after it ended, stays while it is shown).
-  const tabs = terms.filter((x) => !out.has(x.id) || x.id === at?.id);
+  // The row: the pinned and the one opened on (isTab), and the one shown always (one unpinned, or
+  // cleared from the list ten minutes after it ended, stays while it is shown).
+  const tabs = terms.filter((x) => isTab(x, from) || x.id === at?.id);
   if (at && !tabs.some((x) => x.id === at.id)) tabs.push(at);
   tabs.sort(byStart);
   return (
@@ -174,15 +175,16 @@ function TermTabs({ tabs, at, phone }: { tabs: Term[]; at: string; phone: boolea
     if (Math.abs(to - r.scrollLeft) >= 1) r.scrollTo({ left: to, behavior: first.current || reduced() ? "instant" : "smooth" });
     first.current = false;
   }, [at, tabs.length]);
-  // Its × on the one shown: the one after it (or before) shown, none left, the window shut.
-  const close = (id: string) => {
-    if (id === at) {
-      const i = tabs.findIndex((v) => v.id === id);
+  // Its × unpins it (closeTab); on the one shown, the one after it (or before) shown, none left,
+  // the window shut.
+  const close = (x: Term) => {
+    if (x.id === at) {
+      const i = tabs.findIndex((v) => v.id === x.id);
       const next = tabs[i + 1] ?? tabs[i - 1];
       if (next) pickTerm(next.id);
       else hideTerm();
     }
-    dropTab(id);
+    closeTab(x);
   };
   return (
     <div
@@ -209,7 +211,7 @@ function TermTabs({ tabs, at, phone }: { tabs: Term[]; at: string; phone: boolea
                 aria-selected={on}
                 title={termName(v) + (where ? " · " + where : "")}
                 onClick={() => pickTerm(v.id)}
-                onAuxClick={(e) => e.button === 1 && close(v.id)}
+                onAuxClick={(e) => e.button === 1 && close(v)}
                 className={cn("no-ring flex h-full min-w-0 items-center gap-1.5 rounded-md outline-none focus-visible:ring-1 focus-visible:ring-ink-4", phone ? "pl-2" : "pl-2.5")}
               >
                 <i aria-hidden className={cn("size-1.5 shrink-0 rounded-full transition-colors duration-(--dur-2)", v.ended ? "bg-ink-4" : "bg-run")} />
@@ -220,7 +222,7 @@ function TermTabs({ tabs, at, phone }: { tabs: Term[]; at: string; phone: boolea
                 type="button"
                 aria-label={t("tty.untab")}
                 title={t("tty.untab")}
-                onClick={() => close(v.id)}
+                onClick={() => close(v)}
                 className={cn("no-ring mx-0.5 grid size-5 shrink-0 place-items-center rounded text-ink-3 outline-none hover:g-picked hover:text-ink pointer-coarse:size-6", !on && "text-ink-4 group-hover:text-ink-3")}
               >
                 <X size={12} />

@@ -188,6 +188,33 @@ func TestRegistry(t *testing.T) {
 	}
 }
 
+// A pinned terminal is kept past Keep till it is unpinned, then Keep more (kumo, 2026-12-09).
+func TestPinnedKept(t *testing.T) {
+	r := NewRegistry()
+	id := r.NewID()
+	tm := r.Add(Info{ID: id}, 80, 24)
+	if tm.Pinned() || !tm.Pin(true) || tm.Pin(true) || !tm.Pinned() {
+		t.Fatal("pin")
+	}
+	tm.End(Exit{})
+	tm.mu.Lock()
+	tm.endAt = time.Now().Add(-Keep - time.Hour)
+	tm.mu.Unlock()
+	if r.Get(id) != tm {
+		t.Fatal("a pinned terminal was dropped past Keep")
+	}
+	tm.Pin(false)
+	if r.Get(id) != tm {
+		t.Fatal("unpinned, it was dropped at once")
+	}
+	tm.mu.Lock()
+	tm.unpin = time.Now().Add(-Keep - time.Second)
+	tm.mu.Unlock()
+	if r.Get(id) != nil {
+		t.Fatal("unpinned Keep ago, it was kept")
+	}
+}
+
 func TestTextLeavesOut(t *testing.T) {
 	var lines []string
 	for i := range 40 {

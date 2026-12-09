@@ -14,7 +14,7 @@ import { errText, toast } from "../toast";
 
 const NONE: Term[] = [];
 // A daemon from before terminals answers no list: none.
-export const termsQ = { queryKey: ["terms"], queryFn: () => api.terms().then((l) => (Array.isArray(l) ? (keepOut(l), l) : NONE), () => NONE), staleTime: 30_000 };
+export const termsQ = { queryKey: ["terms"], queryFn: () => api.terms().then((l) => (Array.isArray(l) ? l : NONE), () => NONE), staleTime: 30_000 };
 
 /** The count of terminal changes last acted on, once for all the hook's users. */
 let seen: number | undefined;
@@ -44,53 +44,42 @@ const heard = new Set<() => void>();
 const tell = () => heard.forEach((f) => f());
 const hear = (f: () => void) => (heard.add(f), () => void heard.delete(f));
 
-/** The terminals taken out of the window's row by their tab's × (they run on), in this browser,
- *  till one is shown again from anywhere. */
-const OUT = "tty:out";
-let out: ReadonlySet<string> = (() => {
-  try {
-    const v: unknown = JSON.parse(localStorage.getItem(OUT) ?? "[]");
-    return new Set(Array.isArray(v) ? v.filter((s): s is string => typeof s === "string") : []);
-  } catch {
-    return new Set<string>();
-  }
-})();
-function setOut(next: Set<string>) {
-  out = next;
-  try {
-    if (next.size) localStorage.setItem(OUT, JSON.stringify([...next]));
-    else localStorage.removeItem(OUT);
-  } catch {
-    /* a browser that keeps nothing: this page's alone */
-  }
-  tell();
-}
-/** Those gone from the list are forgotten: an ID comes again for another terminal. */
-function keepOut(list: Term[]) {
-  if (![...out].some((id) => !list.some((x) => x.id === id))) return;
-  setOut(new Set([...out].filter((id) => list.some((x) => x.id === id))));
-}
-/** A terminal back in the row, as it is shown. */
-function backIn(id: string) {
-  if (out.has(id)) setOut(new Set([...out].filter((x) => x !== id)));
-}
-/** Takes terminal id out of the window's row; it runs on. */
-export function dropTab(id: string): void {
-  setOut(new Set([...out, id]));
-}
-/** The terminals out of the row. */
-export const useTabsOut = () => useSyncExternalStore(hear, () => out);
+/** The terminal the window was opened on from a key (an ir sh step's, a computer's list), a tab
+ *  though not pinned, till the window shuts or its tab is closed. */
+let from: string | null = null;
+export const tabFrom = () => from;
+export const useTabFrom = () => useSyncExternalStore(hear, tabFrom);
 
-/** Opens terminal id in the window, once its code and the list are here. One not there any more
- *  (it ended ten minutes ago) is said so, and nothing opens. */
+/** Whether terminal x is a tab of the window (kumo, 2026-12-09), the one rule: pinned (a person's
+ *  shell; an agent's ir sh --pin), or the one the window was opened on. An agent's other command
+ *  lines are not shown. */
+export const isTab = (x: Term, opened: string | null) => !!x.pinned || x.id === opened;
+
+/** A tab closed by its ×: unpinned (for everyone: it runs on, and goes ten minutes after its end),
+ *  or no more the one opened on. */
+export function closeTab(x: Term): void {
+  if (x.id === from) {
+    from = null;
+    tell();
+  }
+  if (!x.pinned) return;
+  queryClient.setQueryData<Term[]>(["terms"], (l) => l?.map((v) => (v.id === x.id ? { ...v, pinned: false } : v)));
+  api.termPin(x.id, false).catch((e) => {
+    toast(t("tty.untabFailed"), { error: true, description: errText(e) });
+    void queryClient.invalidateQueries({ queryKey: ["terms"] });
+  });
+}
+
+/** Opens terminal id in the window, once its code and the list are here, a tab while the window is
+ *  open even if not pinned. One not there any more (it ended ten minutes ago) is said so, and
+ *  nothing opens. */
 export function showTerm(id: string): void {
   const n = ++asked;
   void Promise.all([loadTermWindow(), queryClient.fetchQuery({ ...termsQ, staleTime: 0 })]).then(
     ([, list]) => {
       if (n !== asked) return;
       if (!list.some((x) => x.id === id)) return void toast(t("tty.gone"));
-      shown = id;
-      backIn(id);
+      shown = from = id;
       tell();
     },
     (e) => toast(t("tty.failed"), { error: true, description: errText(e) }),
@@ -101,7 +90,6 @@ export function showTerm(id: string): void {
 export function pickTerm(id: string): void {
   asked++;
   shown = id;
-  backIn(id);
   tell();
 }
 
@@ -109,7 +97,7 @@ export function pickTerm(id: string): void {
 export function hideTerm(): void {
   asked++;
   if (!shown) return;
-  shown = null;
+  shown = from = null;
   tell();
 }
 
@@ -144,14 +132,14 @@ export async function openShell(computer: string, cwd?: string): Promise<void> {
 }
 
 /** The home's terminal key: the window on the latest person's shell still running at computer
- *  ("": Iridium's own) that is in the window's row; none, a new shell there (kumo, 2026-12-07: a
+ *  ("": Iridium's own) that is in the window's row (pinned); none, a new shell there (kumo, 2026-12-07: a
  *  new one at each press piled up). The row's + makes another. */
 export async function openTermAt(computer: string): Promise<void> {
   const n = ++asked;
   try {
     const [, list] = await Promise.all([loadTermWindow(), queryClient.fetchQuery({ ...termsQ, staleTime: 0 })]);
     if (n !== asked) return;
-    const last = list.filter((x) => !x.ended && !x.line && !x.session && (x.computer ?? "") === computer && !out.has(x.id)).sort((a, b) => b.started - a.started)[0];
+    const last = list.filter((x) => !x.ended && !x.line && !x.session && (x.computer ?? "") === computer && x.pinned).sort((a, b) => b.started - a.started)[0];
     if (last) return pickTerm(last.id);
   } catch {
     /* said as the new one does not open, if it does not */

@@ -65,7 +65,7 @@ import type { AuthenticatorCode, AuthenticatorSetup, BindPasskey, Device, Device
 import type { Agent, AgentQuota, Quota, QuotaRefresh, SecretInfo, Secrets, SetSecret, Usage } from "./types.gen";
 import type { JoinCode, NewServerLink, ServerLink, ServerLinkPatch } from "./types.gen";
 import { isFar } from "../node";
-import type { NewTerm, Release, Term, TermScreen } from "./types.gen";
+import type { NewTerm, Release, Term, TermPin, TermScreen } from "./types.gen";
 import type { AgentChoices, Block, ChannelMembers, ChannelReads, Injection, ReadsDone, MemberPatch, NewMember } from "./types.gen";
 import type { Favorites, FavoritesPatch, MemberCard, Memory, Profile as Card, ProfilePatch, Recall, RecallHit, Self } from "./types.gen";
 import type { NewScript, Script, ScriptPatch, ScriptRun } from "./types.gen";
@@ -474,6 +474,8 @@ export const api = {
   termNew: (p: NewTerm) => write<Term>("POST", "/v1/internal/terms", p),
   /** A terminal's program ended. */
   termStop: (id: string) => write<TermScreen>("DELETE", `/v1/internal/terms/${enc(id)}`),
+  /** A terminal shown to people or not (a tab in the window; docs/term.md): unpinned as its tab is closed. */
+  termPin: (id: string, pin: boolean) => write<Term>("POST", `/v1/internal/terms/${enc(id)}/pin`, { pin } satisfies TermPin),
   /** One of session id's asks answered by its card (docs/api.md "卡片"): an option, a choice per question, own words. */
   /** id: a node's channel ("<node>/<id>"), where it is one of its agents' (answered there: docs/link.md "谁"). */
   answer: (id: string, a: CardAnswer) => sat<object>("internal/button", { id: a.card, option: a.option, choices: a.choices, words: a.words, message: a.message, ...(isFar(id) ? { channel_id: id } : {}) }),

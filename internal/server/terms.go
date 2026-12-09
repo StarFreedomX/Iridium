@@ -38,6 +38,7 @@ func (s *Server) termRoutes(mux *http.ServeMux) {
 	}))
 	mux.HandleFunc("GET /v1/internal/terms/{id}/screen", s.termOf(s.termScreen))
 	mux.HandleFunc("POST /v1/internal/terms/{id}/input", s.termOf(s.termInput))
+	mux.HandleFunc("POST /v1/internal/terms/{id}/pin", s.termOf(s.termPin))
 	mux.HandleFunc("DELETE /v1/internal/terms/{id}", s.termOf(s.termStop))
 	mux.HandleFunc("GET /v1/internal/terms/{id}/ws", s.termOf(s.termSocket))
 }
@@ -81,7 +82,7 @@ func (s *Server) termComputer(c caller, ref string) (string, error) {
 
 func termInfo(t *term.Terminal) api.Term {
 	cols, rows := t.Size()
-	out := api.Term{ID: t.ID, Computer: t.Computer, Line: t.Line, Cwd: t.Cwd, By: t.By, Session: t.Session, Cols: cols, Rows: rows, Started: t.Started.UnixMilli()}
+	out := api.Term{ID: t.ID, Computer: t.Computer, Line: t.Line, Cwd: t.Cwd, By: t.By, Session: t.Session, Cols: cols, Rows: rows, Started: t.Started.UnixMilli(), Pinned: t.Pinned()}
 	if ended, x, at := t.Ended(); ended {
 		out.Ended, out.Exit, out.Signal = at.UnixMilli(), x.Code, x.Signal
 	}
@@ -103,7 +104,7 @@ func (s *Server) termOf(h func(http.ResponseWriter, *http.Request, *term.Termina
 		t := s.terms.Get(r.PathValue("id"))
 		if t == nil || s.termsAt(c, t.Computer) != nil {
 			// One of a computer not the caller's is not there for it.
-			refuse(w, http.StatusUnprocessableEntity, "no_such_terminal", "no such terminal (GET internal/terms lists them; one that ended is kept ten minutes)")
+			refuse(w, http.StatusUnprocessableEntity, "no_such_terminal", "no such terminal (GET internal/terms lists them; one that ended is kept ten minutes, a pinned one till it is unpinned)")
 			return
 		}
 		h(w, r, t)
@@ -175,7 +176,7 @@ func (s *Server) termNew(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := agentCtx(r)
 	defer cancel()
-	t, err := s.termOpen(ctx, c, computer, "", req.Cwd, min(req.Cols, 1000), min(req.Rows, 500))
+	t, err := s.termOpen(ctx, c, computer, "", req.Cwd, min(req.Cols, 1000), min(req.Rows, 500), true)
 	if err != nil {
 		s.termError(w, r, computer, err)
 		return
@@ -208,7 +209,7 @@ func (s *Server) termRun(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx, cancel := agentCtx(r)
-	t, err := s.termOpen(ctx, c, computer, req.Line, req.Cwd, term.AgentCols, term.AgentRows)
+	t, err := s.termOpen(ctx, c, computer, req.Line, req.Cwd, term.AgentCols, term.AgentRows, req.Pin)
 	cancel()
 	if errors.Is(err, errNoTerm) && req.Line != "" {
 		s.runPlain(w, r, computer, req)
@@ -353,8 +354,25 @@ func (s *Server) termInput(w http.ResponseWriter, r *http.Request, t *term.Termi
 	reply(w, http.StatusOK, s.screenOf(t, rd, false))
 }
 
-// termStop is DELETE /v1/internal/terms/{id}: its program ended (a hangup, then for good).
+// termPin is POST /v1/internal/terms/{id}/pin: the terminal shown to people or not (kumo,
+// 2026-12-09): ir sh <terminal> --pin; a person's × on its tab.
+func (s *Server) termPin(w http.ResponseWriter, r *http.Request, t *term.Terminal) {
+	var req api.TermPin
+	if !readJSON(w, r, &req) {
+		return
+	}
+	if t.Pin(req.Pin) {
+		s.termsChanged()
+	}
+	reply(w, http.StatusOK, termInfo(t))
+}
+
+// termStop is DELETE /v1/internal/terms/{id}: its program ended (a hangup, then for good). By an
+// agent, unpinned too: the people's tab goes with it (a person's 结束 leaves it, to be closed).
 func (s *Server) termStop(w http.ResponseWriter, r *http.Request, t *term.Terminal) {
+	if callerOf(r).byAgent() && t.Pin(false) {
+		s.termsChanged()
+	}
 	t.Stop()
 	t.WaitEnd(r.Context(), 5*time.Second)
 	reply(w, http.StatusOK, s.screenOf(t, reader(callerOf(r)), false))
@@ -424,8 +442,9 @@ func (s *Server) offlineText(id string) string {
 }
 
 // termOpen opens a terminal of cols by rows at computer ("" Iridium's own) for c, running line
-// ("": a shell) in cwd ("": the home there). errNoTerm where none opens.
-func (s *Server) termOpen(ctx context.Context, c caller, computer, line, cwd string, cols, rows int) (*term.Terminal, error) {
+// ("": a shell) in cwd ("": the home there), pinned (shown to people) or not. errNoTerm where none
+// opens.
+func (s *Server) termOpen(ctx context.Context, c caller, computer, line, cwd string, cols, rows int, pin bool) (*term.Terminal, error) {
 	// Who opened it, as shown: an agent as it is shown (its nick, else its name), not the login
 	// its turn is for.
 	by := c.Name
@@ -438,6 +457,7 @@ func (s *Server) termOpen(ctx context.Context, c caller, computer, line, cwd str
 	if computer == "" {
 		env := term.Env(s.m.ShellEnv(), in.ID, agent)
 		t := s.terms.Add(in, cols, rows)
+		t.Pin(pin)
 		if err := term.Local(t, term.Argv(env, line), env, cwd); err != nil {
 			s.terms.Drop(in.ID)
 			if errors.Is(err, pty.ErrUnsupported) {
@@ -455,8 +475,9 @@ func (s *Server) termOpen(ctx context.Context, c caller, computer, line, cwd str
 	if !mc.Has(wire.CapTerm) {
 		return nil, errNoTerm
 	}
-	meta, _ := json.Marshal(termMeta{By: in.By, Opener: in.Opener, Session: in.Session})
+	meta, _ := json.Marshal(termMeta{By: in.By, Opener: in.Opener, Session: in.Session, Pinned: pin})
 	t := s.terms.Add(in, cols, rows)
+	t.Pin(pin)
 	far := newFarTerm(s, mc, t, -1)
 	t.Start(far)
 	if err := mc.TermOpen(ctx, wire.TermOpen{Term: in.ID, Line: line, Cwd: cwd, Cols: cols, Rows: rows, Agent: agent, Meta: meta}, far); err != nil {
@@ -493,10 +514,12 @@ func (s *Server) termWatch(t *term.Terminal) {
 // termMeta is what a terminal's executor keeps of it for this side (wire.TermOpen.Meta): who
 // opened it, so that an Iridium started again takes it up as it was. One kept by an executor
 // before 2026-12-06 may have a "channel" too: terminals are of no channel now, it is not read.
+// Pinned as it was opened: one pinned or unpinned later is taken up as it opened.
 type termMeta struct {
 	By      string `json:"by,omitempty"`
 	Opener  string `json:"opener,omitempty"`
 	Session string `json:"session,omitempty"`
+	Pinned  bool   `json:"pinned,omitempty"`
 }
 
 // farTerm is a terminal at another computer: what is typed goes there in order, by a goroutine
@@ -632,6 +655,7 @@ func (s *Server) termsSync(id string) {
 			var meta termMeta
 			_ = json.Unmarshal(st.Meta, &meta)
 			t = s.terms.Add(term.Info{ID: st.Term, Computer: id, Line: st.Line, Cwd: st.Cwd, By: meta.By, Opener: meta.Opener, Session: meta.Session, Started: time.UnixMilli(st.Started)}, max(st.Cols, 2), max(st.Rows, 1))
+			t.Pin(meta.Pinned)
 			far := newFarTerm(s, mc, t, st.End)
 			t.Start(far)
 			if err := mc.TermAttach(ctx, st.Term, st.Base, far); err != nil {
