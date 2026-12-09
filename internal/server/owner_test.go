@@ -21,82 +21,6 @@ import (
 	"github.com/kumoSleeping/iridium/internal/remote/executor"
 )
 
-// A computer's owner (kumo, 2026-11-23): the login of ir_web that allowed its pairing, listed
-// with it by id and name; set or cleared later by a person; none for an app not a computer. Its
-// online is the app's, one meaning, written out false too.
-func TestComputerOwner(t *testing.T) {
-	t.Parallel()
-	l := startWith(t, func(s *Server, _ config.Config, _ string) {
-		s.Remote = &remote.Hub{}
-		s.WatchMachines()
-	})
-	l.want(200, "socket", "PUT", "/v1/internal/public", api.SetPublic{Origin: "https://ir.example.com"}, nil)
-	kumo, err := l.s.gate().CreateWebLogin("kumo")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := l.s.gate().CreateWebLogin("otae"); err != nil {
-		t.Fatal(err)
-	}
-	pair := func(req api.PairRequest, pairer string) api.App {
-		t.Helper()
-		if code, _, e := l.pairFrom("", req); code != 200 {
-			t.Fatalf("pair: %d %+v", code, e)
-		}
-		nd := l.pending()
-		l.s.asks.take(nd.ID)
-		tok, err := l.s.pairAllowed(nd, pairer)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return tok.App
-	}
-	pc := pair(api.PairRequest{Name: "mac", OS: "darwin", Home: "/Users/kumo", MachineID: "mac-hash"}, kumo.ID)
-	bot := pair(api.PairRequest{Name: "qq", Type: "bot"}, kumo.ID)
-	if err := l.s.st.SetMachine(pc.ID, mustJSON(keptComputer{Computer: api.Computer{OS: "darwin", Home: "/Users/kumo", Sep: "/", Agents: []api.ExecAgent{}}, MachineID: "mac-hash"})); err != nil {
-		t.Fatal(err)
-	}
-
-	listed := func(id string) api.App {
-		t.Helper()
-		var as api.Apps
-		l.want(200, "socket", "GET", "/v1/internal/apps", nil, &as)
-		i := slices.IndexFunc(as.Apps, func(a api.App) bool { return a.ID == id })
-		if i < 0 {
-			t.Fatalf("%s not listed: %+v", id, as.Apps)
-		}
-		return as.Apps[i]
-	}
-	if a := listed(pc.ID); a.Owner == nil || a.Owner.ID != kumo.ID || a.Owner.Name != "kumo" || a.Type != api.TypeComputer || a.Online {
-		t.Fatalf("paired by kumo: %+v %+v", a, a.Owner)
-	}
-	if a := listed(bot.ID); a.Owner != nil {
-		t.Fatalf("a bot has no owner: %+v", a.Owner)
-	}
-	var raw string
-	l.do("socket", "GET", "/v1/internal/apps", nil, &raw)
-	if !strings.Contains(raw, `"online":false`) {
-		t.Fatalf("online false not written out: %s", raw)
-	}
-
-	// Given to another by name, then nobody's; refused for a bot and for no such login.
-	l.want(200, "socket", "PUT", "/v1/internal/apps/mac/owner", api.SetOwner{Login: "otae"}, nil)
-	if a := listed(pc.ID); a.Owner == nil || a.Owner.Name != "otae" {
-		t.Fatalf("otae's: %+v", a.Owner)
-	}
-	l.want(200, "socket", "PUT", "/v1/internal/apps/mac/owner", api.SetOwner{Clear: true}, nil)
-	if a := listed(pc.ID); a.Owner != nil {
-		t.Fatalf("nobody's: %+v", a.Owner)
-	}
-	l.want(422, "socket", "PUT", "/v1/internal/apps/qq/owner", api.SetOwner{Login: "kumo"}, nil)
-	l.want(422, "socket", "PUT", "/v1/internal/apps/mac/owner", api.SetOwner{Login: "nobody"}, nil)
-	// The host's ir is the owner's login: none named, its own.
-	l.want(200, "socket", "PUT", "/v1/internal/apps/mac/owner", api.SetOwner{}, nil)
-	if a := listed(pc.ID); a.Owner == nil || a.Owner.ID != l.s.meID() {
-		t.Fatalf("the owner's: %+v", a.Owner)
-	}
-}
-
 // The desktop app's computer is the login the app is logged in as (kumo, 2026-12-02): whoever
 // allowed its pairing (here the host, which names no login), it is that login's once its executor
 // says hello, or once the app logs in after it joined. An executor on that machine that is not the
@@ -157,6 +81,17 @@ func TestDesktopComputerOwner(t *testing.T) {
 			}
 		}
 	}
+	// ownedBy is owner(id, true) once it is want: a computer is its app's login's as its hello is
+	// kept (machineSeen), a moment after it is online, or as the app's login is told
+	// (appLoggedIn), maybe just after that answers.
+	ownedBy := func(id, want string) string {
+		t.Helper()
+		for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+			if o := owner(id, true); o == want || time.Now().After(deadline) {
+				return o
+			}
+		}
+	}
 	// login logs the desktop app on machine in as b's login, as the app does (applogin.go).
 	login := func(b *browser, machine string) {
 		t.Helper()
@@ -195,7 +130,7 @@ func TestDesktopComputerOwner(t *testing.T) {
 		t.Fatalf("allowed by the host, before the app logged in: %q", o)
 	}
 	login(kumo, "mac-hash")
-	if o := owner(mac.App.ID, true); o != me.Login {
+	if o := ownedBy(mac.App.ID, me.Login); o != me.Login {
 		t.Fatalf("the app logged in as kumo: %q, want %q", o, me.Login)
 	}
 	if o := owner(other.App.ID, true); o != "" {
@@ -209,7 +144,7 @@ func TestDesktopComputerOwner(t *testing.T) {
 		t.Fatalf("not connected yet: %q", o)
 	}
 	run(pc, "ir-app 0.2.99", "pc-hash")
-	if o := owner(pc.App.ID, true); o != me.Login {
+	if o := ownedBy(pc.App.ID, me.Login); o != me.Login {
 		t.Fatalf("joined as kumo's app: %q", o)
 	}
 
@@ -219,7 +154,7 @@ func TestDesktopComputerOwner(t *testing.T) {
 	login(pad, "pad-hash")
 	tab := pair("tab", "pad-hash")
 	run(tab, "ir-app 0.2.99", "pad-hash")
-	if o := owner(tab.App.ID, true); o != padMe.Login {
+	if o := ownedBy(tab.App.ID, padMe.Login); o != padMe.Login {
 		t.Fatalf("a guest's: %q", o)
 	}
 
@@ -247,15 +182,8 @@ func TestDesktopComputerOwner(t *testing.T) {
 		"app": map[string]string{"id": st.ID, "secret": "tv secret"}}, nil); code != 200 {
 		t.Fatalf("join/enter in the app: %d", code)
 	}
-	// Made its owner as the app's login is told (appLoggedIn), maybe just after join/enter answers.
-	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(20 * time.Millisecond) {
-		o := owner(tv.App.ID, true)
-		if o == padMe.Login {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("joined in the app's window: %q, want %q", o, padMe.Login)
-		}
+	if o := ownedBy(tv.App.ID, padMe.Login); o != padMe.Login {
+		t.Fatalf("joined in the app's window: %q, want %q", o, padMe.Login)
 	}
 }
 

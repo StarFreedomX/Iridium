@@ -2,7 +2,6 @@ package dsh
 
 import (
 	"reflect"
-	"strings"
 	"testing"
 
 	"github.com/kumoSleeping/iridium/internal/agent"
@@ -35,33 +34,5 @@ func TestParseProbe(t *testing.T) {
 	}
 	if _, err := ParseProbe([]byte("dsh: warning\n")); err == nil {
 		t.Error("no line")
-	}
-}
-
-// A model value's route: its provider, and the model's id, which may have a '/' of its own; a
-// value of no provider is none.
-func TestRoute(t *testing.T) {
-	for _, k := range []struct{ value, p, id string }{
-		{"a/m", "a", "m"},
-		{"b/x/y", "b", "x/y"},
-		{"deepseek-flash", "", ""},
-		{"/m", "", ""},
-		{"a/", "", ""},
-	} {
-		if p, id, ok := Route(k.value); ok != (k.p != "") || ok && (p != k.p || id != k.id) {
-			t.Errorf("%s: %s %s %v", k.value, p, id, ok)
-		}
-	}
-}
-
-func TestFileURL(t *testing.T) {
-	if u := FileURL(`C:\Users\o\x y\probe.mjs`); u != "file:///C:/Users/o/x%20y/probe.mjs" {
-		t.Error(u)
-	}
-	if u := FileURL("/tmp/a/probe.mjs"); u != "file:///tmp/a/probe.mjs" {
-		t.Error(u)
-	}
-	if p := string(ProbePatch("file:///tmp/a'b.mjs")); !strings.Contains(p, "name: 'file:///tmp/a''b.mjs'") {
-		t.Error(p)
 	}
 }

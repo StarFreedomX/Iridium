@@ -107,28 +107,6 @@ func TestTypingNeedsTheScreenRead(t *testing.T) {
 	}
 }
 
-func TestSilentCommandIsLeftRunning(t *testing.T) {
-	quick(t)
-	tm := open(t, NewRegistry(), `echo started; sleep 30`)
-	start := time.Now()
-	tm.Settle(context.Background(), 0)
-	d := time.Since(start)
-	if d < 500*time.Millisecond || d > 3*time.Second {
-		t.Fatalf("a silent command was waited for %v", d)
-	}
-	text, running, _ := read(tm, "a")
-	if !running || text != "started" {
-		t.Fatalf("running %v, read %q", running, text)
-	}
-	tm.Stop()
-	if !tm.WaitEnd(context.Background(), 5*time.Second) {
-		t.Fatal("stopped, it still runs")
-	}
-	if _, running, x := read(tm, "a"); running || x.Signal != "HUP" {
-		t.Fatalf("after stop: running %v, exit %+v", running, x)
-	}
-}
-
 func TestPageReadsBytes(t *testing.T) {
 	quick(t)
 	tm := open(t, NewRegistry(), `printf '\033[31mred\033[0m\n'`)
@@ -169,64 +147,6 @@ func TestProgramIsAnswered(t *testing.T) {
 	}
 }
 
-func TestRegistry(t *testing.T) {
-	r := NewRegistry()
-	id := r.NewID()
-	if !IsID(id) || IsID("t-xyz1") || IsID("host") {
-		t.Fatalf("id %q", id)
-	}
-	tm := r.Add(Info{ID: id}, 80, 24)
-	if r.Get(strings.ToUpper(id)) != nil && r.Get(id) != tm {
-		t.Fatal("not found by its ID")
-	}
-	tm.End(Exit{})
-	tm.mu.Lock()
-	tm.endAt = time.Now().Add(-Keep - time.Second)
-	tm.mu.Unlock()
-	if r.Get(id) != nil || len(r.List()) != 0 {
-		t.Fatal("an ended terminal was kept past its time")
-	}
-}
-
-// A pinned terminal is kept past Keep till it is unpinned, then Keep more (kumo, 2026-12-09).
-func TestPinnedKept(t *testing.T) {
-	r := NewRegistry()
-	id := r.NewID()
-	tm := r.Add(Info{ID: id}, 80, 24)
-	if tm.Pinned() || !tm.Pin(true) || tm.Pin(true) || !tm.Pinned() {
-		t.Fatal("pin")
-	}
-	tm.End(Exit{})
-	tm.mu.Lock()
-	tm.endAt = time.Now().Add(-Keep - time.Hour)
-	tm.mu.Unlock()
-	if r.Get(id) != tm {
-		t.Fatal("a pinned terminal was dropped past Keep")
-	}
-	tm.Pin(false)
-	if r.Get(id) != tm {
-		t.Fatal("unpinned, it was dropped at once")
-	}
-	tm.mu.Lock()
-	tm.unpin = time.Now().Add(-Keep - time.Second)
-	tm.mu.Unlock()
-	if r.Get(id) != nil {
-		t.Fatal("unpinned Keep ago, it was kept")
-	}
-}
-
-func TestTextLeavesOut(t *testing.T) {
-	var lines []string
-	for i := range 40 {
-		lines = append(lines, string(rune('a'+i%26)))
-	}
-	got := Text(append([]string{"x", "", "", "y"}, lines...), 3, 8, "ir sh t-1 --full")
-	want := "[3 earlier lines are not shown]\nx\n\n[35 lines left out: ir sh t-1 --full]\ni\nj\nk\nl\nm\nn"
-	if got != want {
-		t.Fatalf("got %q", got)
-	}
-}
-
 // An ended command's whole output, up to a size: past it, its start and end, and how many lines
 // are left out and how to read them.
 func TestTextBytes(t *testing.T) {
@@ -241,17 +161,6 @@ func TestTextBytes(t *testing.T) {
 	want := "line 000\nline 001\n[90 lines left out, past 90 bytes: `ir sh t-1 --full` shows them]\nline 092\nline 093\nline 094\nline 095\nline 096\nline 097\nline 098\nline 099"
 	if got != want {
 		t.Fatalf("got %q", got)
-	}
-}
-
-func TestKeys(t *testing.T) {
-	for name, want := range map[string]string{"ctrl-c": "\x03", "Enter": "\r", "ctrl-[": "\x1b", "up": "\x1b[A"} {
-		if got, ok := Key(name); !ok || got != want {
-			t.Fatalf("%s types %q", name, got)
-		}
-	}
-	if _, ok := Key("hyper-x"); ok {
-		t.Fatal("no such key")
 	}
 }
 

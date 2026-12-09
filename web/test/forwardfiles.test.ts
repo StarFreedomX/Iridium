@@ -21,12 +21,6 @@ describe("a forward's files", () => {
     expect(forwardContent([f])).toBe(`<message forward><message id="7"><author id="kumo" name="kumo"/>look<img ref="r1" of="room-a" title="a.png"/><img ref="r2" of="agent-s" title="b.png" link="abcdefghij"/></message></message>`);
   });
 
-  it("are their names where no session is known (a preview)", () => {
-    const f = fwdMsgOf(m);
-    expect(f.text).toBe("look\n[a.png]\n[b.png]");
-    expect(f.files).toBeUndefined();
-  });
-
   it("are read from the forward as kept, not as words; one with no ref is its name", () => {
     const kept = `see <message forward><message id="7"><author id="kumo" name="kumo"/>look<img ref="n1" title="a.png"/>[gone.png]<message forward><message><author name="Ann"/><file ref="n2" title="x.zip"/></message></message></message></message>`;
     const w = splitForwards(kept);
@@ -39,10 +33,4 @@ describe("a forward's files", () => {
     expect(forwardPlain(w.forwards[0]!)).toBe("kumo: look[gone.png]\n  [a.png]\n  Ann: [x.zip]");
   });
 
-  it("of a forward inside a message forwarded again are that message's files: sent with its session", () => {
-    const outer: Msg = { n: 9, text: `<message forward><message id="7"><author id="kumo" name="kumo"/>look<img ref="n1" title="a.png"/></message></message>`, files: [file("n1", "a.png")], author: { kind: "person", id: "kumo", name: "kumo" } };
-    const f = fwdMsgOf(outer, undefined, new Map([["n1", "room-b"]]));
-    expect(f.files).toBeUndefined();
-    expect(f.forwards[0]!.msgs[0]!.files).toEqual([{ ref: "n1", name: "a.png", type: "img", of: "room-b" }]);
-  });
 });

@@ -68,23 +68,6 @@ func (f *fakeHolder) answer(_ context.Context, method string, params json.RawMes
 	return nil, &wire.Error{Code: wire.CodeUnsupported, Message: method}
 }
 
-func (f *fakeHolder) asked(method string) []string {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	var out []string
-	for _, c := range f.calls {
-		if strings.HasPrefix(c, method+" ") {
-			out = append(out, strings.TrimPrefix(c, method+" "))
-		}
-	}
-	return out
-}
-
-// startHolder connects a fakeHolder to hub as machine m1, saying caps.
-func startHolder(t *testing.T, hub *remote.Hub, caps []string) *fakeHolder {
-	return startHolderAs(t, hub, caps, "")
-}
-
 // startHolderAs is startHolder saying machineID; one with a machineID is this computer's own
 // (ServeLocal: by the local credential; no machine is told this one by what it says).
 func startHolderAs(t *testing.T, hub *remote.Hub, caps []string, machineID string) *fakeHolder {

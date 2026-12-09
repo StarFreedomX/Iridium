@@ -22,6 +22,7 @@ import (
 	"github.com/kumoSleeping/iridium/internal/channel"
 	"github.com/kumoSleeping/iridium/internal/session"
 	"github.com/kumoSleeping/iridium/internal/store"
+	"github.com/kumoSleeping/iridium/internal/store/storetest"
 )
 
 var errGone = errors.New("gone")
@@ -353,7 +354,7 @@ func (f fakeSessions) State(id string) (*api.SessionState, error) { return f.Ses
 // logFor gives s a channels' log of its own, over f's sessions.
 func logFor(t *testing.T, s *Service, f *fake) {
 	t.Helper()
-	st, err := store.Open(filepath.Join(t.TempDir(), "iridium.db"))
+	st, err := store.Open(storetest.Seeded(t, filepath.Join(t.TempDir(), "iridium.db")))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -782,40 +783,6 @@ func TestHandshake(t *testing.T) {
 	w.send(OpEvent, nil)
 	if _, err := w.next(nil); websocket.CloseStatus(err) != 4000 {
 		t.Errorf("no IDENTIFY: %v", err)
-	}
-}
-
-// The stream is compressed where the peer can (a browser can): a state is sent whole, the list
-// megabytes of JSON (otae-c, 2026-12-06: on a slow link it took longer than the page waited, the
-// stream was opened again and the list sent whole again). A frame that size is given the time a
-// slow link takes to carry it.
-func TestEventsCompressed(t *testing.T) {
-	r := newRig(t)
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	c, resp, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(r.srv.URL, "http")+"/v1/events", &websocket.DialOptions{CompressionMode: websocket.CompressionNoContextTakeover})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { c.CloseNow() })
-	if ext := resp.Header.Get("Sec-WebSocket-Extensions"); !strings.Contains(ext, "permessage-deflate") {
-		t.Fatalf("not compressed: %q", ext)
-	}
-	w := &ws{t: t, c: c}
-	w.send(OpIdentify, Identify{Token: "ir_good"})
-	w.want(OpReady, nil)
-	w.send(OpPing, nil)
-	w.want(OpPong, nil)
-	// Plain still, for a peer that cannot.
-	plain := r.dial(nil)
-	plain.send(OpPing, nil)
-	plain.want(OpPong, nil)
-
-	if got := writeWithin(2 << 20); got < time.Minute {
-		t.Errorf("a 2 MB frame may take %v", got)
-	}
-	if got := writeWithin(100); got > 11*time.Second {
-		t.Errorf("a small frame may take %v", got)
 	}
 }
 

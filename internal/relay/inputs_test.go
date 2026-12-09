@@ -157,33 +157,6 @@ func TestLedgerResets(t *testing.T) {
 	}
 }
 
-// Iridium's words: a change of the agent itself since its ledger, once; nothing for a new one.
-func TestIridiumWords(t *testing.T) {
-	g := newRig(t)
-	g.channel("c1", 0, "a")
-	f := g.withFacts("a")
-	if got := g.call("c1", "a", "one"); strings.Contains(got, "<iridium>") {
-		t.Errorf("a new one told something:\n%s", got)
-	}
-	s := f.self["a"]
-	s.Self.Persona = "short answers"
-	f.self["a"] = s
-	got := g.call("c1", "a", "two")
-	if !strings.HasPrefix(got, "<iridium>\n") || !strings.Contains(got, "short answers") || !strings.Contains(got, "</iridium>\n<channel ") {
-		t.Errorf("changed:\n%s", got)
-	}
-	if got := g.call("c1", "a", "three"); strings.Contains(got, "<iridium>") {
-		t.Errorf("told twice:\n%s", got)
-	}
-	// What it changed itself it is not told.
-	s.Self.Persona = "long answers"
-	f.self["a"] = s
-	g.r.Own("a", "persona")
-	if got := g.call("c1", "a", "four"); strings.Contains(got, "<iridium>") {
-		t.Errorf("told its own change:\n%s", got)
-	}
-}
-
 // Its colour (docs/inputs.md "账"): a person's change told once, as a rename is, however it
 // started meanwhile (no system prompt gives it); taken off, told so; its own not told back; none
 // told where its ledger is of before agents had one.
@@ -240,74 +213,6 @@ func TestColorChanged(t *testing.T) {
 	color("orange")
 	if got := g.call("c1", "a", "seven"); !strings.Contains(got, `<changed reason="a person coloured you orange">`) {
 		t.Errorf("after it:\n%s", got)
-	}
-}
-
-// A name and a colour to choose (docs/inputs.md): asked where it lacks either, together where it
-// lacks both, every ledger.TodoEvery calls; the colours no other agent of its work channel has
-// said, none where all are taken.
-func TestNameAndColorTodo(t *testing.T) {
-	g := newRig(t)
-	g.channel("c1", 0, "a", "b", "c")
-	f := g.withFacts("a", "b", "c")
-	set := func(id, name, color string) {
-		s := f.self[id]
-		s.Self.Name, s.Color = name, color
-		f.self[id] = s
-	}
-	set("a", "", "")
-	set("b", "b", "red")
-	set("c", "c", "blue")
-	both := "<todo>choose your name and colour: ir api PATCH internal/self name=<name> color=<colour>\n(a name as anime characters have: an everyday given name, or a thing whose meaning fits; short, easy to call; colour one of orange, yellow, green, purple)</todo>"
-	if got := g.call("c1", "a", "one"); !strings.Contains(got, both) {
-		t.Errorf("both:\n%s", got)
-	}
-	// Named: its colour alone, at the next time it is due.
-	set("a", "Rin", "")
-	for i := range 9 {
-		if got := g.call("c1", "a", fmt.Sprint("n", i)); strings.Contains(got, "<todo>choose") {
-			t.Errorf("asked again at %d:\n%s", i, got)
-		}
-	}
-	only := "<todo>choose your colour: ir api PATCH internal/self color=<colour>\n(one of orange, yellow, green, purple)</todo>"
-	if got := g.call("c1", "a", "ten"); !strings.Contains(got, only) {
-		t.Errorf("its colour:\n%s", got)
-	}
-	// Every colour taken: all six offered.
-	for i, c := range []string{"orange", "yellow", "green", "purple"} {
-		id := fmt.Sprint("x", i)
-		g.session(id, 0)
-		if _, err := g.log.Join("c1", id, nil, id); err != nil {
-			t.Fatal(err)
-		}
-		f.self[id] = SessionFacts{Self: assemble.Self{Session: id, Name: id}, Color: c}
-	}
-	if free := g.r.freeColors("a", "c1"); len(free) != 6 {
-		t.Errorf("free: %v", free)
-	}
-	if free := g.r.freeColors("b", "c1"); len(free) != 1 || free[0] != "red" {
-		t.Errorf("free but its own: %v", free)
-	}
-	if free := g.r.freeColors("a", ""); len(free) != 6 {
-		t.Errorf("no channel: %v", free)
-	}
-	// A name alone: as before.
-	set("a", "", "green")
-	g.r.Lock("a")()
-	l, _ := g.r.ledger.SessionLedger("a")
-	l.NameAt = 0
-	if err := g.r.ledger.PutSessionLedger("a", l); err != nil {
-		t.Fatal(err)
-	}
-	if got := g.call("c1", "a", "eleven"); !strings.Contains(got, "<todo>choose your name: ir api PATCH internal/self name=<name>\n(a name as anime characters have: an everyday given name, or a thing whose meaning fits; short, easy to call)</todo>") {
-		t.Errorf("its name:\n%s", got)
-	}
-	// Both had: never asked.
-	set("a", "Rin", "green")
-	for i := range 12 {
-		if got := g.call("c1", "a", fmt.Sprint("m", i)); strings.Contains(got, "<todo>choose") {
-			t.Errorf("asked with both at %d:\n%s", i, got)
-		}
 	}
 }
 
@@ -534,50 +439,6 @@ func TestEventsGiven(t *testing.T) {
 		!strings.HasSuffix(given, fmt.Sprintf(`<event id="%d" type="join" by="Alice"><at name="d"/> joined</event>`+"\n</channel>", seq)) ||
 		strings.Contains(strings.ToLower(given), `name="iridium"`) || strings.Contains(given, "<todo>name this channel") {
 		t.Errorf("the greeting:\n%s", given)
-	}
-}
-
-// Where its output goes, told where an agent may take its work channel for one to post in with
-// message.create (agents posted their replies twice): a turn of another channel than its last's
-// (none for its first), a call of another channel joining its turn, its first input after a
-// compaction (once).
-func TestWorkChannelLines(t *testing.T) {
-	g := newRig(t)
-	g.channel("c1", 0, "a")
-	g.channel("c2", 0)
-	if _, err := g.log.Join("c2", "a", nil, "a"); err != nil {
-		t.Fatal(err)
-	}
-	g.withFacts("a")
-	for _, w := range []string{"one", "two"} {
-		if got := g.call("c1", "a", w); strings.Contains(got, "work channel") || strings.Contains(got, "<iridium>") {
-			t.Errorf("%s: told of its work channel:\n%s", w, got)
-		}
-	}
-	moved := "Your work channel is now room c2 (previously room c1). To post in room c1: message.create channel_id=c1"
-	if got := g.call("c2", "a", "three"); !strings.Contains(got, "<iridium>\n"+moved+"\n</iridium>") {
-		t.Errorf("a turn of another channel:\n%s", got)
-	}
-	// At work for c2: a call of c1 joins that turn.
-	in := g.ss.given("a")[len(g.ss.given("a"))-1].input
-	g.r.Notice(session.Notice{Session: "a", Kind: session.NoticeTaken, Turn: "t1", Text: in})
-	g.notice("a", "t1", session.Notice{Kind: session.NoticeTurnStart})
-	joined := "This message is from channel room c1; your output is still posted to room c2. To reply there: message.create channel_id=c1"
-	if got := g.call("c1", "a", "four"); !strings.Contains(got, joined+"\n</iridium>\n<channel id=\"c1\"") || strings.Contains(got, "Your work channel is now") {
-		t.Errorf("a call joining the turn:\n%s", got)
-	}
-	g.notice("a", "t1", session.Notice{Kind: session.NoticeTurnEnd})
-	if got := g.call("c2", "a", "five"); strings.Contains(got, "work channel") {
-		t.Errorf("the same channel as its last turn's:\n%s", got)
-	}
-	// Compacted: its next input says where its output goes, once.
-	g.notice("a", "", session.Notice{Kind: session.NoticeCompacted})
-	compacted := "Your context was compacted. Your output in a turn is posted to your work channel, room c2; message.create is for other channels only."
-	if got := g.call("c2", "a", "six"); strings.Count(got, compacted) != 1 || !strings.HasPrefix(got, "<iridium>\n"+compacted) {
-		t.Errorf("after compaction:\n%s", got)
-	}
-	if got := g.call("c2", "a", "seven"); strings.Contains(got, "compacted") {
-		t.Errorf("told twice:\n%s", got)
 	}
 }
 

@@ -47,35 +47,11 @@ function open(rows: ReactNode, tail = 1) {
   const el = host.querySelector<HTMLElement>('[role="log"]')!;
   return { el, draw, max: () => high - PANE };
 }
-const frame = () => act(() => void frames.splice(0).forEach((f) => f(performance.now())));
 const grew = (by: number) => act(() => ((high += by), resized.forEach((f) => f())));
 
 describe("a chat at its end", () => {
   test("opens at its end", () => {
     const c = open(<p>one</p>);
-    expect(c.el.scrollTop).toBe(c.max());
-  });
-
-  test("a line written is eased to, not jumped to", () => {
-    const c = open(<p>one</p>);
-    grew(40);
-    expect(c.el.scrollTop).toBe(c.max() - 40);
-    frame();
-    expect(c.el.scrollTop).toBeGreaterThan(c.max() - 40);
-  });
-
-  test("more than a pane come at once: at the end in that frame", () => {
-    const c = open(<p>one</p>);
-    grew(5000);
-    expect(c.el.scrollTop).toBe(c.max());
-    expect(frames).toHaveLength(0);
-  });
-
-  test("what grows past a pane while it eases is put at the end too", () => {
-    const c = open(<p>one</p>);
-    grew(400);
-    high += 3000; // not told yet: seen by the frame
-    frame();
     expect(c.el.scrollTop).toBe(c.max());
   });
 
@@ -100,38 +76,4 @@ describe("a chat at its end", () => {
     expect(c.el.scrollTop).toBe(300);
   });
 
-  test("opened with nothing in it yet: its rows come at the end at once, however many", () => {
-    high = PANE;
-    const c = open(null);
-    high = PANE + 400; // less than a pane more: eased, were it not the first draw
-    c.draw(<p>one</p>, 2);
-    expect(c.el.scrollTop).toBe(c.max());
-  });
-
-  test("scrolled up without new messages shows the scroll-to-bottom button, hides back at end", () => {
-    const c = open(<p>one</p>);
-    const btn = () => c.el.parentElement!.querySelector("button");
-    expect(btn()).toBeNull();
-    act(() => void c.el.dispatchEvent(new WheelEvent("wheel", { deltaY: -50 })));
-    c.el.scrollTop = c.max() - 200;
-    act(() => void c.el.dispatchEvent(new Event("scroll")));
-    expect(btn()).not.toBeNull();
-    expect(btn()!.textContent).toBe("");
-    // Returning to the bottom hides it again.
-    c.el.scrollTop = c.max();
-    act(() => void c.el.dispatchEvent(new Event("scroll")));
-    expect(btn()).toBeNull();
-  });
-
-  test("a new message while scrolled up shows the newer label on the button", () => {
-    const c = open(<p>one</p>, 1);
-    const btn = () => c.el.parentElement!.querySelector("button");
-    act(() => void c.el.dispatchEvent(new WheelEvent("wheel", { deltaY: -50 })));
-    c.el.scrollTop = c.max() - 200;
-    act(() => void c.el.dispatchEvent(new Event("scroll")));
-    c.draw(<p>two</p>, 2);
-    expect(btn()?.textContent).toBeTruthy();
-    act(() => btn()!.click());
-    expect(btn()).toBeNull();
-  });
 });

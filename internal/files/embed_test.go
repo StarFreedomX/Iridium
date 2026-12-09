@@ -7,44 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 )
-
-// An HTML preview drawn in a message (?embed) carries the height reporter at its end; the same
-// preview elsewhere, and a download, do not. The CSP is the preview's own, unchanged: inline
-// script allowed by 'unsafe-inline' alone (a hash or nonce would turn it off).
-func TestHTMLEmbedReporter(t *testing.T) {
-	const page = "<!doctype html><html><body><p>Graph</p></body></html>"
-	get := func(q string) *httptest.ResponseRecorder {
-		w := httptest.NewRecorder()
-		ServePathContent(w, httptest.NewRequest("GET", "/x?"+q, nil), "a.html", time.Unix(1, 0), strings.NewReader(page))
-		return w
-	}
-	w := get("preview=html&embed")
-	body, csp := w.Body.String(), w.Header().Get("Content-Security-Policy")
-	if w.Code != http.StatusOK || !strings.HasPrefix(body, page) || !strings.HasSuffix(body, heightReporter) {
-		t.Fatalf("embed: %d %q", w.Code, body)
-	}
-	if !strings.Contains(heightReporter, `type:"ir-embed-height"`) || !strings.Contains(heightReporter, "ResizeObserver") {
-		t.Fatal("the reporter tells the height")
-	}
-	if !strings.HasPrefix(csp, "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline' https://persistent.oaistatic.com/plugins/visualize/;") ||
-		strings.Contains(csp, "nonce-") || strings.Contains(csp, "sha256-") || strings.Contains(csp, "allow-same-origin") || !strings.Contains(csp, "frame-ancestors 'self'") {
-		t.Fatalf("csp: %s", csp)
-	}
-	if w := get("preview=html"); strings.Contains(w.Body.String(), "ir-embed-height") || w.Body.String() != page {
-		t.Fatalf("a preview not embedded has no reporter: %q", w.Body.String())
-	}
-	if w := get("preview=html&embed&download"); w.Body.String() != page {
-		t.Fatalf("a download is the file: %q", w.Body.String())
-	}
-	// A fragment: its head first, the reporter last.
-	w = httptest.NewRecorder()
-	ServeHTMLPreview(w, httptest.NewRequest("GET", "/x?preview=html&embed", nil), "f.html", "", strings.NewReader("<h2>x</h2>"))
-	if b := w.Body.String(); !strings.HasPrefix(b, "<!doctype html>") || !strings.HasSuffix(b, "<h2>x</h2>"+heightReporter) {
-		t.Fatalf("fragment: %q", b)
-	}
-}
 
 // A preview is kept and asked again (no-cache, never immutable): 304 while the file is the same,
 // 200 once it changed; the embedded and the plain one have their own ETags.

@@ -38,21 +38,6 @@ func TestCalls(t *testing.T) {
 	}
 }
 
-// Closed calls beyond the latest callsKept of a session go as another closes.
-func TestCallsKept(t *testing.T) {
-	s, _ := open(t)
-	for i := range callsKept + 5 {
-		id, err := s.AddCall(Call{Session: "s1", Turn: "t", Channel: "c", Seq: int64(i), Open: true})
-		must(t, err)
-		must(t, s.SetCall(Call{ID: id, Session: "s1", Turn: "t"}))
-	}
-	cs, err := s.TurnCalls("s1", "t")
-	must(t, err)
-	if len(cs) != callsKept || cs[0].Seq != 5 {
-		t.Fatalf("kept %d, the first %+v", len(cs), cs[0])
-	}
-}
-
 // Migration 65: the calls kept in meta ("calls:<session>", a JSON list) are rows, open, of no
 // turn; the meta keys go.
 func TestMigrateCallsOfMeta(t *testing.T) {

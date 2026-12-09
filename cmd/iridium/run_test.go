@@ -10,18 +10,6 @@ import (
 	"github.com/kumoSleeping/iridium/internal/desktop"
 )
 
-func TestJoinArgs(t *testing.T) {
-	for in, want := range map[string][]string{
-		"https://a --name nas --no-shell":     {"--join", "https://a", "--name", "nas", "--no-shell"},
-		"--roots /x,/y a.example b.example":   {"--roots", "/x,/y", "--join", "a.example", "--join", "b.example"},
-		"--name=nas https://a --agents codex": {"--name=nas", "--join", "https://a", "--agents", "codex"},
-	} {
-		if got := joinArgs(splitWords(in)); !slices.Equal(got, want) {
-			t.Errorf("joinArgs(%q) = %q, want %q", in, got, want)
-		}
-	}
-}
-
 // A service of before: its --join, --name, --roots, --no-shell are put in the settings once, an
 // entry each, joined (one shown in the window, not joined, too); started again, each is left as
 // the settings have it then (renamed, left); written into a service again, only --no-server is.

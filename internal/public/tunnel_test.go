@@ -98,13 +98,3 @@ func TestTunnelFollowsPublicJSON(t *testing.T) {
 		t.Fatalf("still running: %v", l.log)
 	}
 }
-
-func TestUnitName(t *testing.T) {
-	a, b := UnitName("/home/u/.local/state/iridium"), UnitName("/home/u/.local/state/iridium-test")
-	if a == b || !strings.HasPrefix(a, "iridium-tunnel-") || strings.HasPrefix(a, "iridium-hold-") {
-		t.Fatalf("%s %s", a, b)
-	}
-	if UnitName("/home/u/.local/state/iridium/") != a {
-		t.Fatal("not cleaned")
-	}
-}

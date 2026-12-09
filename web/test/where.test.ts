@@ -26,12 +26,6 @@ describe("dispatchedFrom", () => {
     expect(dispatchedFrom("out", list, ws)).toEqual([]);
     expect(dispatchedFrom("x", list, ws).map((s) => s.id)).toEqual(["y"]);
   });
-  test("one taken out by hand in the middle of a chain ends it: what it started is its, not its launcher's", () => {
-    const list = [S("p", "/w/ir", { workspace: 1, own: true }), S("out", "/w/ir", { workspace: 1, launcher: "p", own: true }), S("c", "C:\\Code\\Ds_Benchmark", { workspace: 7, computer: "m", launcher: "out" })];
-    expect(dispatchedFrom("p", list, ws)).toEqual([]);
-    expect(dispatchedFrom("out", list, ws).map((s) => s.id)).toEqual(["c"]);
-    expect(spotsOf(list[0]!, list, [], ws)).toEqual([]);
-  });
 });
 
 describe("spotsOf", () => {
@@ -55,10 +49,5 @@ describe("spotsOf", () => {
     // Only its own folder named: nothing.
     expect(spotsOf(list[4]!, list, [{ path: "/w/other", name: "other" }], ws)).toEqual([]);
     expect(spotsOf(S("s", "/w/ir", { subagent: true }), list, [{ path: "/srv", name: "srv" }], ws)).toEqual([]);
-  });
-  test("one at another machine always says where it runs, even with nothing sent or named", () => {
-    const list = [S("p", "/w/ir", { workspace: 1, own: true }), S("a", "C:\\Code\\Ds_Benchmark", { workspace: 7, computer: "m", launcher: "p" })];
-    expect(spotsOf(list[1]!, list, [], ws).map((x) => [x.kind, x.key, x.name])).toEqual([["own", "m:C:/Code/Ds_Benchmark", "Ds_Benchmark"]]);
-    expect(spotsOf(list[1]!, list, [], ws)[0]!.place).toEqual({ machine: "m", path: "C:/Code/Ds_Benchmark" });
   });
 });

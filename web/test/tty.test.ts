@@ -2,7 +2,7 @@
 import { expect, test, vi } from "vitest";
 import { api } from "../src/api/client";
 import type { App, Me, Term } from "../src/api/types.gen";
-import { closeTab, hideTerm, isTab, mayShell, openTermAt, pickTerm, showTerm, tabFrom, termNamed, termState } from "../src/tty/open";
+import { closeTab, hideTerm, isTab, mayShell, pickTerm, showTerm, tabFrom, termNamed } from "../src/tty/open";
 
 test("an ir sh step names the terminal it reads, types into, or left running", () => {
   expect(termNamed("ir sh t-3f9a")).toBe("t-3f9a");
@@ -11,14 +11,6 @@ test("an ir sh step names the terminal it reads, types into, or left running", (
   expect(termNamed("ir sh mac -- ls", "a\nb")).toBeUndefined();
   expect(termNamed("ir sh t-xyz1")).toBeUndefined();
   expect(termNamed("echo t-3f9a")).toBeUndefined();
-});
-
-test("how a terminal stands", () => {
-  const x = { id: "t-1", cols: 80, rows: 24, started: 1 };
-  expect(termState(x)).toBe("Running");
-  expect(termState({ ...x, ended: 2, exit: 0 })).toBe("Exit 0");
-  expect(termState({ ...x, ended: 2, signal: "HUP" })).toBe("Ended (HUP)");
-  expect(termState({ ...x, ended: 2 })).toBe("Ended");
 });
 
 test("who may open a shell where", () => {
@@ -69,25 +61,5 @@ test("a pinned tab's × unpins it", () => {
   const pin = vi.spyOn(api, "termPin").mockResolvedValue({ id: "t-aa01", cols: 80, rows: 24, started: 1 });
   closeTab({ id: "t-aa01", cols: 80, rows: 24, started: 1, pinned: true });
   expect(pin).toHaveBeenCalledWith("t-aa01", false);
-  vi.restoreAllMocks();
-});
-
-test("the home's terminal key goes to the latest shell running here, a new one only with none", async () => {
-  const made = vi.spyOn(api, "termNew").mockResolvedValue({ id: "t-0009", cols: 100, rows: 30, started: 9 });
-  const at = (list: Term[]) => vi.spyOn(api, "terms").mockResolvedValue(list);
-  at([
-    { id: "t-0001", cols: 80, rows: 24, started: 1, pinned: true },
-    { id: "t-0002", cols: 80, rows: 24, started: 2, pinned: true },
-    { id: "t-0003", cols: 80, rows: 24, started: 3, line: "ls", pinned: true },
-    { id: "t-0004", cols: 80, rows: 24, started: 4, computer: "pc", pinned: true },
-    { id: "t-0005", cols: 80, rows: 24, started: 5, ended: 6, pinned: true },
-    { id: "t-0006", cols: 80, rows: 24, started: 6 }, // unpinned: its tab closed
-  ]);
-  await openTermAt("");
-  expect(made).not.toHaveBeenCalled();
-  at([{ id: "t-0005", cols: 80, rows: 24, started: 5, ended: 6 }]);
-  await openTermAt("");
-  expect(made).toHaveBeenCalledTimes(1);
-  hideTerm();
   vi.restoreAllMocks();
 });

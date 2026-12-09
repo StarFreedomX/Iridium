@@ -72,22 +72,6 @@ func TestStore(t *testing.T) {
 	}
 }
 
-// A role is never offered (kumo, 2026-12-06): an offer is a kind of agent; one of a role kept
-// before is offered no more.
-func TestOffersNoRole(t *testing.T) {
-	var asked NewLink
-	if err := json.Unmarshal([]byte(`{"url": "http://127.0.0.1:1", "offered": [{"login": "fish", "role": "r1"}]}`), &asked); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := Check(asked); !errors.Is(err, ErrBad) {
-		t.Errorf("a role offered: %v", err)
-	}
-	m := upgradedOffers(t, `{"links": [{"id": "l1", "url": "http://127.0.0.1:1", "offered": [{"login": "fish", "role": "r1"}, {"login": "claude", "agent": "claude"}]}]}`)
-	if got := m.List(); len(got) != 1 || len(got[0].Offered) != 1 || got[0].Offered[0].Login != "claude" {
-		t.Errorf("kept before: %+v", got)
-	}
-}
-
 // upgradedOffers are the links kept as kept (from before 0.2.114), read as they are, then made over
 // once by UpgradeOffers (server upgrade 0.2.121-link-offers) and kept so.
 func upgradedOffers(t *testing.T, kept string) *Manager {

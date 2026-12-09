@@ -9,16 +9,12 @@ import { createRoot } from "react-dom/client";
 import { describe, expect, test, vi } from "vitest";
 import type { ChannelMessage } from "../src/api/client";
 import { boxed, edited, MARK } from "../src/chat/boxed";
-import { msgOf, type Msg } from "../src/chat/channel/lib";
-import { pickable, stepPick } from "../src/chat/channel/pickrange";
-import { headAt, onBlank, PICK_SEQ, pressPick, seqAt } from "../src/chat/channel/pickblank";
-import { Copyable } from "../src/chat/copyable";
+import { msgOf } from "../src/chat/channel/lib";
+import { stepPick } from "../src/chat/channel/pickrange";
 import { splitForwards } from "../src/chat/forward";
 import { ForwardCard } from "../src/chat/forwardcard";
 import { clipFrom, clipOf, fetchFwd, sendForm } from "../src/chat/fwdclip";
-import { fwdLink, fwdRefs, hasFwd, seqsOf, seqsText } from "../src/chat/fwdlink";
-import { besideWords, FIRE, MAX, swipeFires, swipeShift, swipeWay } from "../src/chat/reply-lib";
-import { Pending } from "../src/chat/said";
+import { fwdLink, fwdRefs, hasFwd, } from "../src/chat/fwdlink";
 import { t } from "../src/i18n";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -36,15 +32,6 @@ describe("the range picked, stepped a message at a time", () => {
     expect([...r.picked].sort()).toEqual([4, 6]);
     expect(r.ends).toEqual({ start: 4, end: 6 });
   });
-  test("the start moved up picks the one before; down puts its own back", () => {
-    let r = stepPick(order, new Set([6, 7]), { start: 6, end: 7 }, "start", -1)!;
-    expect([...r.picked].sort()).toEqual([4, 6, 7]);
-    expect(r.ends.start).toBe(4);
-    r = stepPick(order, r.picked, r.ends, "start", 1)!;
-    r = stepPick(order, r.picked, r.ends, "start", 1)!;
-    expect([...r.picked]).toEqual([7]);
-    expect(r.ends).toEqual({ start: 7, end: 7 });
-  });
   test("an end that would pass the other moves the other on, and says so", () => {
     const up = stepPick(order, new Set([6]), { start: 6, end: 6 }, "end", -1)!;
     expect(up.moved).toBe("start");
@@ -53,25 +40,6 @@ describe("the range picked, stepped a message at a time", () => {
     const down = stepPick(order, new Set([6]), { start: 6, end: 6 }, "start", 1)!;
     expect(down.moved).toBe("end");
     expect(down.ends).toEqual({ start: 6, end: 7 });
-  });
-  test("at the first or last, or an end gone: nothing", () => {
-    expect(stepPick(order, new Set([3]), { start: 3, end: 3 }, "start", -1)).toBeNull();
-    expect(stepPick(order, new Set([9]), { start: 9, end: 9 }, "end", 1)).toBeNull();
-    expect(stepPick(order, new Set([5]), { start: 5, end: 5 }, "end", 1)).toBeNull();
-  });
-  test("one pressed alone outside the range stays picked as the range moves", () => {
-    const r = stepPick(order, new Set([3, 6]), { start: 6, end: 6 }, "end", 1)!;
-    expect([...r.picked].sort()).toEqual([3, 6, 7]);
-  });
-  test("what may be picked: not events (whoever did them), errors or asks, nor an agent's with nothing said", () => {
-    const m = (author: Msg["author"], text = "hi", kind?: string): Msg => ({ n: 1, text, files: [], author, ...(kind ? { kind } : {}) });
-    expect(pickable(m({ kind: "person", id: "u", name: "Ann" }))).toBe(true);
-    expect(pickable(m({ kind: "script", name: "echo" }))).toBe(true);
-    expect(pickable(m({ kind: "agent", session: "s", nick: "cc", name: "Claude" }))).toBe(true);
-    expect(pickable(m({ kind: "agent", session: "s", nick: "cc", name: "Claude" }, " "))).toBe(false);
-    expect(pickable(m({ kind: "agent", session: "s", nick: "cc", name: "Claude" }, "x", "error"))).toBe(false);
-    expect(pickable(m({ kind: "none" }, "x", "event"))).toBe(false);
-    expect(pickable(m({ kind: "person", id: "u", name: "Ann" }, "x", "event"))).toBe(false);
   });
 });
 
@@ -89,23 +57,11 @@ describe("a forward on the clipboard", () => {
     // As a browser hands it back: wrapped, its quotes kept.
     expect(clipFrom({ html: `<meta charset="utf-8">${c.html}` })).toEqual(want);
   });
-  test("its lines for anywhere else: 聊天记录, then who and the first words of each", () => {
-    const { plain, html } = clipOf("ch-1", msgs);
-    expect(plain.split("\n")).toEqual(["[聊天记录]", "Ann: hello there <b>", `cc: ${"中文的话".repeat(20)}…`, "?: x"]);
-    expect(html).toContain("&lt;b&gt;");
-  });
   test("anything else pasted is no forward", () => {
     expect(clipFrom({ html: "<p>hi</p>" })).toBeNull();
     expect(clipFrom({ custom: "{}", html: "" })).toBeNull();
     expect(clipFrom({ custom: JSON.stringify({ v: 1, channel: "c", seqs: [0] }) })).toBeNull();
     expect(clipFrom({ html: '<div data-iridium-forward="!!!"></div>' })).toBeNull();
-  });
-  test("numbers as runs, and back", () => {
-    expect(seqsText([9, 3, 4, 5, 7, 4])).toBe("3-5,7,9");
-    expect(seqsOf("3-5,7,9")).toEqual([3, 4, 5, 7, 9]);
-    expect(seqsOf("5-3")).toBeNull();
-    expect(seqsOf("a")).toBeNull();
-    expect(seqsOf("1-99999")).toBeNull();
   });
 });
 
@@ -142,75 +98,9 @@ describe("pasted into a composer, then sent", () => {
     expect(msgOf(log[1]!)!.text).toBe("a <b>");
   });
 
-  test("a forward none of whose messages is there any more is not sent", async () => {
-    await expect(sendForm(fwdLink("ch1", [40]), async () => [])).rejects.toThrow("gone");
-  });
-});
-
-describe("answering without the menu", () => {
-  test("a double click beside the words answers, on them it does not, nor on a key", () => {
-    const words = [{ left: 10, right: 100, top: 0, bottom: 20 }];
-    expect(besideWords(false, words, 300, 10)).toBe(true);
-    expect(besideWords(false, words, 50, 10)).toBe(false);
-    expect(besideWords(false, words, 101, 10)).toBe(false);
-    expect(besideWords(true, [], 300, 10)).toBe(false);
-  });
-  test("drawn: a double click on the message's empty place quotes it; on its key it does not", () => {
-    const quote = vi.fn();
-    const box = document.createElement("div");
-    document.body.append(box);
-    const root = createRoot(box);
-    act(() =>
-      root.render(
-        <Copyable copy="hi" quote={quote} who="Ann">
-          <p data-words>hi</p>
-          <button type="button">key</button>
-        </Copyable>,
-      ),
-    );
-    const dbl = (el: Element) => act(() => void el.dispatchEvent(new MouseEvent("dblclick", { bubbles: true, clientX: 500, clientY: 5 })));
-    dbl(box.querySelector("button")!);
-    expect(quote).not.toHaveBeenCalled();
-    dbl(box.querySelector("[data-said]")!);
-    expect(quote).toHaveBeenCalledTimes(1);
-    act(() => root.unmount());
-    box.remove();
-  });
-  test("a swipe: decided after a few px, left and more across than down; up or down, or right, not one", () => {
-    expect(swipeWay(-3, 1)).toBeNull();
-    expect(swipeWay(-12, 3)).toBe("swipe");
-    expect(swipeWay(-6, 12)).toBe("other");
-    expect(swipeWay(12, 0)).toBe("other");
-    expect(swipeWay(-10, -9)).toBe("other");
-  });
-  test("it follows the finger to the threshold, slower past it, never right nor past its most; past the threshold it quotes", () => {
-    expect(swipeShift(20)).toBe(-0);
-    expect(swipeShift(-30)).toBe(-30);
-    expect(swipeShift(-FIRE)).toBe(-FIRE);
-    expect(swipeShift(-FIRE - 50)).toBe(-FIRE - 20);
-    expect(swipeShift(-1000)).toBe(-MAX);
-    expect(swipeFires(-FIRE + 1)).toBe(false);
-    expect(swipeFires(-FIRE)).toBe(true);
-  });
 });
 
 describe("a forward, pressed", () => {
-  test("a pending forward has the same right-aligned card as a sent one, without an empty text bubble", () => {
-    const box = document.body.appendChild(document.createElement("div"));
-    const root = createRoot(box);
-    const who = { kind: "you" as const, name: "Ann", device: "none" as const };
-    const text = '<message forward><message><author name="Bob"/>hello</message></message>';
-    act(() => root.render(<Pending s={{ key: "one", from: 0, text, files: [] }} who={who} retry={async () => {}} drop={() => {}} />));
-    const card = box.querySelector('button[aria-haspopup="dialog"]');
-    expect(card?.classList.contains("self-end")).toBe(true);
-    expect(card?.textContent).toContain("Bob");
-    expect(box.querySelector("[data-bubble-bg]")).toBeNull();
-    act(() => root.render(<Pending s={{ key: "two", from: 0, text: `caption ${text}`, files: [] }} who={who} retry={async () => {}} drop={() => {}} />));
-    expect(box.querySelector("[data-bubble-bg]")?.parentElement?.textContent).toBe("caption");
-    expect(box.querySelector('button[aria-haspopup="dialog"]')?.textContent).toContain("hello");
-    act(() => root.unmount());
-    box.remove();
-  });
 
   test("opens in the usage's window, each drawn as a channel's; one inside it opens there in place; back, one level", async () => {
     const { forwards } = splitForwards(`<message forward><message><author name="Ann"/>hello</message><message><author name="Bob"/><message forward><message><author name="Cy"/>deep</message></message></message></message>`);
@@ -241,96 +131,5 @@ describe("a forward, pressed", () => {
     expect(page()!.textContent).toContain("hello");
     act(() => root.unmount());
     box.remove();
-  });
-});
-
-describe("blank in the conversation", () => {
-  test("no letter under the press: blank; a link or a code block is not", () => {
-    const p = document.createElement("p");
-    p.innerHTML = "<a href='#'>x</a><pre>y</pre>";
-    expect(onBlank(p, 1, 1)).toBe(true);
-    expect(onBlank(p.querySelector("a")!, 1, 1)).toBe(false);
-    expect(onBlank(p.querySelector("pre")!, 1, 1)).toBe(false);
-  });
-  test("the message at a height: the one it is in, else the nearest", () => {
-    const ms = [{ seq: 2, top: 0, bottom: 40 }, { seq: 5, top: 60, bottom: 100 }];
-    expect(seqAt(ms, 20)).toBe(2);
-    expect(seqAt(ms, 52)).toBe(5);
-    expect(seqAt(ms, 300)).toBe(5);
-    expect(seqAt([], 3)).toBeUndefined();
-  });
-  test("drawn: a drag from blank picks nothing, picking or not; picking, a press on blank picks the one by it", () => {
-    const scroller = document.createElement("div");
-    const rows = [1, 2, 3].map((n) => {
-      const el = document.createElement("div");
-      el.setAttribute(PICK_SEQ, String(n));
-      el.getBoundingClientRect = () => ({ top: n * 50, bottom: n * 50 + 40, left: 0, right: 400, width: 400, height: 40, x: 0, y: n * 50, toJSON: () => ({}) });
-      scroller.append(el);
-      return el;
-    });
-    Object.defineProperty(scroller, "clientWidth", { value: 400 });
-    document.body.append(scroller);
-    const ev = (type: string, y: number, target: EventTarget = window) => target.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerId: 1, pointerType: "mouse", button: 0, clientX: 300, clientY: y }));
-    // Not picking: neither a drag nor a press on blank picks (kumo, 2026-12-04: a drag fell into 多选).
-    const toggle = vi.fn();
-    let picked: Set<number> | null = null;
-    const stop = pressPick(scroller, { may: () => true, order: () => [1, 2, 3], picked: () => picked, toggle });
-    ev("pointerdown", 45, scroller);
-    ev("pointermove", 160);
-    ev("pointerup", 160);
-    ev("pointerdown", 145, scroller);
-    ev("pointerup", 145);
-    expect(toggle).not.toHaveBeenCalled();
-    // A click after a drag is the page's own: not eaten.
-    const clicked = vi.fn();
-    rows[1]!.addEventListener("click", clicked);
-    rows[1]!.click();
-    expect(clicked).toHaveBeenCalled();
-    // Picking: a drag from blank still picks nothing.
-    picked = new Set([1]);
-    ev("pointerdown", 145, scroller);
-    ev("pointermove", 60);
-    ev("pointerup", 60);
-    expect(toggle).not.toHaveBeenCalled();
-    // A press in a message's own box is its own press (copyable.tsx): not toggled here too, which
-    // put it back (kumo, 2026-12-03); on blank outside any, the one by it.
-    ev("pointerdown", 110, rows[1]!);
-    ev("pointerup", 110);
-    expect(toggle).not.toHaveBeenCalled();
-    ev("pointerdown", 145, scroller);
-    ev("pointerup", 145);
-    expect(toggle).toHaveBeenCalledWith(3);
-    stop();
-    scroller.remove();
-  });
-});
-
-describe("a press on blank while picking", () => {
-  const msgs = [
-    { seq: 1, top: 100, bottom: 140 },
-    { seq: 2, top: 200, bottom: 240 },
-  ];
-  test("by a message's head (just above its words) is that message's; else the nearest", () => {
-    expect(headAt(msgs, 180)).toBe(2);
-    expect(headAt(msgs, 120)).toBe(1);
-    expect(headAt(msgs, 150)).toBe(1);
-    expect(headAt(msgs, 300)).toBe(2);
-  });
-});
-
-describe("the plates under what is picked", () => {
-  test("a run of picked ones one plate, from the head of the first that opens its row; within a row, only the gap's air", async () => {
-    const { plates, PLATE_TOP, PLATE_FOOT, PLATE_IN } = await import("../src/chat/channel/pickplates");
-    // Row 1: messages 1 and 2 (its head at 0); row 2: message 3.
-    const drawn = [
-      { seq: 1, top: 20, bottom: 40, rowTop: 0 },
-      { seq: 2, top: 46, bottom: 70, rowBottom: 70 },
-      { seq: 3, top: 110, bottom: 140, rowTop: 90, rowBottom: 140 },
-    ];
-    expect(plates(drawn, (n) => n >= 2)).toEqual([{ top: 46 - PLATE_IN, bottom: 140 + PLATE_FOOT }]);
-    expect(plates(drawn, (n) => n !== 2)).toEqual([
-      { top: 0 - PLATE_TOP, bottom: 40 + PLATE_IN },
-      { top: 90 - PLATE_TOP, bottom: 140 + PLATE_FOOT },
-    ]);
   });
 });

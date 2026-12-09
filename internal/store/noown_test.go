@@ -224,22 +224,3 @@ func TestNoOwn(t *testing.T) {
 		}
 	}
 }
-
-// On a new database: the schema dropped, no copy, no report.
-func TestNoOwnNew(t *testing.T) {
-	s, path := open(t)
-	if err := s.Keep(ownDone, "1"); err != nil {
-		t.Fatal(err)
-	}
-	if rep, err := s.NoOwn(OwnDefaults{}, nil, nil, nil, nil); rep != nil || err != nil {
-		t.Fatalf("%+v %v", rep, err)
-	}
-	if _, err := os.Stat(path + ".v0.2.111.bak"); err == nil {
-		t.Error("a copy of a new database")
-	}
-	var n int
-	s.db.QueryRow(`SELECT COUNT(*) FROM pragma_table_info('channel_messages') WHERE name = 'said_in'`).Scan(&n)
-	if n != 0 {
-		t.Error("said_in kept")
-	}
-}

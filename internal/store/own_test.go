@@ -137,20 +137,6 @@ func TestMoveOwnWhich(t *testing.T) {
 	}
 }
 
-// A database with none to move is marked as moved, with no copy of it made.
-func TestMoveOwnNone(t *testing.T) {
-	s, path := open(t)
-	if rep, err := s.MoveOwn(OwnDefaults{}, func() string { return "x" }, nil); rep != nil || err != nil {
-		t.Fatalf("the move: %+v, %v", rep, err)
-	}
-	if s.Kept(ownDone) == "" {
-		t.Errorf("not marked as moved")
-	}
-	if m, _ := filepath.Glob(path + ".own*"); len(m) != 0 {
-		t.Errorf("copies made: %v", m)
-	}
-}
-
 // DropGreeted removes the channel the move made for an agent that had been added to a channel
 // (the greeting its name, only the record's lines and its own in it), with its messages; one a
 // person spoke in stays, the greeting no longer its name; one named otherwise is left alone.

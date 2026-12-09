@@ -57,22 +57,3 @@ func TestPickerHere(t *testing.T) {
 	l.want(403, "socket", "POST", "/v1/internal/folders", api.NewFolder{Path: filepath.Join(home, ".hidden"), Name: "x"}, nil)
 	l.want(422, "socket", "POST", "/v1/internal/folders", api.NewFolder{Path: filepath.Join(home, "file.txt"), Name: "x"}, nil)
 }
-
-// The picker at a computer as here: a link there shown where it leads to a folder, a hidden one
-// not; the parent the folder above.
-func TestPickerThere(t *testing.T) {
-	t.Parallel()
-	l, there, _, _ := acrossRig(t, false, nil)
-	box := filepath.Join(there, "box")
-	for _, d := range []string{"z", ".hidden", "real"} {
-		os.MkdirAll(filepath.Join(box, d), 0o700)
-	}
-	os.Symlink(filepath.Join(box, "real"), filepath.Join(box, "to-real"))
-	os.Symlink(filepath.Join(box, "none"), filepath.Join(box, "gone"))
-	os.WriteFile(filepath.Join(box, "f"), nil, 0o600)
-	var fl api.Folders
-	l.want(200, "socket", "GET", "/v1/internal/folders?path="+url.QueryEscape("pc:"+box), nil, &fl)
-	if !slices.Equal(fl.Folders, []string{"real", "to-real", "z"}) || fl.Parent == "" {
-		t.Errorf("folders there: %+v", fl)
-	}
-}

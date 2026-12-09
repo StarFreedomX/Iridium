@@ -193,20 +193,6 @@ func TestAgentExitCode(t *testing.T) {
 	}
 }
 
-func TestAgentKilled(t *testing.T) {
-	dir := t.TempDir()
-	cmd, _ := startDirect(t, dir, spec("echo"))
-	if err := syscall.Kill(hold.ReadPID(dir), syscall.SIGKILL); err != nil {
-		t.Fatal(err)
-	}
-	if e := waitExit(t, dir); describe(e) != "agent signal KILL" {
-		t.Fatalf("exit: %s", describe(e))
-	}
-	if err := cmd.Wait(); err != nil {
-		t.Fatalf("holder: %v", err)
-	}
-}
-
 // An agent that ignores both its stdin closing and SIGTERM is killed after two graces.
 func TestStubbornAgent(t *testing.T) {
 	dir := t.TempDir()

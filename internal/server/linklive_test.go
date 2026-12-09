@@ -8,13 +8,11 @@ import (
 	"time"
 
 	"github.com/kumoSleeping/iridium/internal/api"
-	"github.com/kumoSleeping/iridium/internal/channel"
 	"github.com/kumoSleeping/iridium/internal/config"
 	"github.com/kumoSleeping/iridium/internal/discover"
 	"github.com/kumoSleeping/iridium/internal/route"
 	"github.com/kumoSleeping/iridium/internal/satori"
 	"github.com/kumoSleeping/iridium/internal/session"
-	"github.com/kumoSleeping/iridium/internal/store"
 )
 
 // A turn of A's agent in A's channel streams at B as a channel of B's own does (docs/link.md
@@ -101,67 +99,6 @@ func TestLinkRemoteLive(t *testing.T) {
 	// Counted once.
 	if u, ok := b.s.remoteUnread(node, here, mustSeq(t, seq)-1, nil); !ok || u.N != 1 || u.End != mustSeq(t, seq) {
 		t.Fatalf("unread: %+v %v", u, ok)
-	}
-}
-
-// What B counts of A's channel (remoteEvent): words once, whole (a person's; an agent's once it
-// is, however often it is told after: each change live, whole from an Iridium that tells it so);
-// nothing as it is written, nor its work, nor a message of a turn of no words; the marks of whom
-// they name with them.
-func TestRemoteEventCounts(t *testing.T) {
-	t.Parallel()
-	b, a := start(t), start(t)
-	node, room, _ := remoteRoom(t, a, b)
-	here := node + "/" + room
-	agent := &satori.User{ID: "agent:s1", IsBot: true}
-	put := func(typ, id, content string, data map[string]any, kind string) {
-		t.Helper()
-		ev := satori.Event{Type: typ, Channel: &satori.Channel{ID: room}, Message: &satori.Message{ID: id, Content: content, User: agent}}
-		if data != nil {
-			ev.Message.Data = data
-		}
-		if kind != "" {
-			ev.XData = &satori.EventData{Kind: kind}
-		}
-		b.s.remoteEvent(node, ev)
-	}
-	unread := func() int64 {
-		u, _ := b.s.remoteUnread(node, here, 0, nil)
-		return u.N
-	}
-	marks := func() int {
-		n := 0
-		for _, p := range b.s.persons() {
-			as, _ := b.s.st.ChannelAts(p.member)
-			n += len(slices.DeleteFunc(as, func(x store.ChannelAt) bool { return x.Channel != here }))
-		}
-		return n
-	}
-	all := `<at type="all"/> look`
-	work := `<iridium:work steps="1" running="true" from="3"/>`
-	put("message-created", "900", work, map[string]any{"kind": channel.KindWork}, channel.KindWork)
-	put("message-updated", "900", all, map[string]any{"kind": "progress", "writing": true}, "progress")
-	put("message-updated", "900", all+work, map[string]any{"kind": "progress", "writing": true}, "progress")
-	if n, m := unread(), marks(); n != 0 || m != 0 {
-		t.Fatalf("as it is written: unread %d, marks %d", n, m)
-	}
-	put("message-updated", "900", all+work, map[string]any{"kind": "progress"}, "progress")
-	put("message-updated", "900", all+`<iridium:work steps="2" from="3" to="9"/>`, map[string]any{"kind": "progress"}, "progress")
-	put("message-updated", "900", all, map[string]any{"kind": "reply"}, "reply")
-	put("message-created", "900", all, map[string]any{"kind": "reply"}, "reply")
-	if n, m := unread(), marks(); n != 1 || m == 0 {
-		t.Fatalf("whole: unread %d, marks %d", n, m)
-	}
-	m := marks()
-	// A turn of no words, taken away: nothing.
-	put("message-created", "901", work, map[string]any{"kind": channel.KindWork}, channel.KindWork)
-	put("message-deleted", "901", "", map[string]any{"kind": channel.KindWork}, channel.KindWork)
-	// Told whole as made, by an Iridium before live messages: once; a person's with no _data of
-	// its own too.
-	put("message-created", "902", "older", map[string]any{"kind": "reply"}, "reply")
-	put("message-created", "903", "a person", nil, channel.KindUser)
-	if n := unread(); n != 3 || marks() != m {
-		t.Fatalf("after: unread %d, marks %d (were %d)", n, marks(), m)
 	}
 }
 

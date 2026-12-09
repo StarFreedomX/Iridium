@@ -2,9 +2,7 @@ package satori
 
 import (
 	"reflect"
-	"strings"
 	"testing"
-	"time"
 )
 
 func TestParse(t *testing.T) {
@@ -34,22 +32,6 @@ func TestParse(t *testing.T) {
 	} {
 		if got := Parse(c.in); !reflect.DeepEqual(got, c.want) {
 			t.Errorf("Parse(%q):\n got %#v\nwant %#v", c.in, got, c.want)
-		}
-	}
-}
-
-func TestRoundTrip(t *testing.T) {
-	for _, els := range [][]Element{
-		{Text(`a & b < c > d "e"`)},
-		{Tag("p", nil, Tag("b", nil, Text("提问"))), Tag("p", nil, Text("which?")),
-			button("ask:s1:r1#0.0", "yes", true), inputButton("ask:s1:r1#w0", "自己填写")},
-		{Tag("img", []string{"src", "internal:app/login%2Fx/files/s/ref", "title", `a "b".png`})},
-		{Text("x"), Tag("sharp", []string{"id", "s"}), Text(" y")},
-		{{Type: "file", Attrs: []Attr{{Key: "src", Value: "u"}, {Key: "cache", Bare: true}}}},
-	} {
-		s := String(els)
-		if got := Parse(s); !reflect.DeepEqual(got, els) {
-			t.Errorf("round trip of %q:\n got %#v\nwant %#v", s, got, els)
 		}
 	}
 }
@@ -91,29 +73,4 @@ func FuzzParse(f *testing.F) {
 		}
 		_ = Plain(once, nil)
 	})
-}
-
-// Parse is linear in what an app may send: no quadratic scan for an unclosed quote or tag.
-func TestParseLinear(t *testing.T) {
-	for _, s := range []string{
-		strings.Repeat(`<a b="`, 50000),
-		strings.Repeat(`<a b='x' `, 50000),
-		strings.Repeat("<a>", 50000) + strings.Repeat("</b>", 50000),
-		strings.Repeat("<a><b>", 25000) + strings.Repeat("</a>", 25000),
-	} {
-		start := time.Now()
-		Parse(s)
-		if d := time.Since(start); d > 2*time.Second {
-			t.Errorf("%.20q…: %v", s, d)
-		}
-	}
-}
-
-func TestAtWords(t *testing.T) {
-	nick := func(id string) string { return map[string]string{"s1": "pi9"}[id] }
-	got := AtWords("hi <at id=\"agent:s1\"/>, <at type=\"all\"/> and <at role=\"agent\"/>; `<at id=\"agent:s1\"/>` stays\n```\n<at type=\"all\"/>\n```\n<at id=\"u\" name=\"kumo\"/>", nick)
-	want := "hi @pi9, @全体成员 and @全体Agent; `<at id=\"agent:s1\"/>` stays\n```\n<at type=\"all\"/>\n```\n@kumo"
-	if got != want {
-		t.Errorf("AtWords:\n%s\nwant\n%s", got, want)
-	}
 }

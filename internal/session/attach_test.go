@@ -3,17 +3,11 @@ package session
 import (
 	"encoding/json"
 	"errors"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 
-	"github.com/kumoSleeping/iridium/internal/agent"
-	agentdsh "github.com/kumoSleeping/iridium/internal/agent/dsh"
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/config"
-	"github.com/kumoSleeping/iridium/internal/harness"
-	hdsh "github.com/kumoSleeping/iridium/internal/harness/dsh"
 	"github.com/kumoSleeping/iridium/internal/remote"
 	"github.com/kumoSleeping/iridium/internal/remote/wire"
 )
@@ -93,96 +87,6 @@ func TestAttach(t *testing.T) {
 	for _, a := range st.Attached {
 		if a.From != "a:bot" {
 			t.Errorf("left: %+v", a)
-		}
-	}
-}
-
-func TestAttachContent(t *testing.T) {
-	t.Parallel()
-	for in, want := range map[string]string{
-		`null`:               "map[]",
-		`""`:                 "map[]",
-		`"<b/>"`:             "map[:<b/>]",
-		`{"zh":"a","en":""}`: "map[zh:a]",
-		`{"zh":"","en":""}`:  "map[]",
-	} {
-		got, err := AttachContent(json.RawMessage(in))
-		if err != nil {
-			t.Fatal(err)
-		}
-		if g := strings.ReplaceAll(strings.TrimSpace(fmtMap(got)), " ", ""); g != strings.ReplaceAll(want, " ", "") {
-			t.Errorf("%s: %s", in, g)
-		}
-	}
-	if _, err := AttachContent(json.RawMessage(`[1]`)); !errors.Is(err, ErrBadRequest) {
-		t.Errorf("an array: %v", err)
-	}
-}
-
-func fmtMap(m map[string]string) string {
-	if m == nil {
-		return "map[]"
-	}
-	b := []string{}
-	for k, v := range m {
-		b = append(b, k+":"+v)
-	}
-	return "map[" + strings.Join(b, " ") + "]"
-}
-
-// DSH Desktop's plugin on this computer (its hello's machine is this one's): a dsh launched here
-// runs in-process (@dsh-desktop) and takes its presets and models directly from Desktop.
-func TestLocalHost(t *testing.T) {
-	t.Parallel()
-	dir := t.TempDir()
-	hub := &remote.Hub{Logf: t.Logf}
-	r := newRig(t, func(_ *config.Config, o *Options) { o.Remote = hub })
-	startHolderAs(t, hub, []string{hdsh.CapInproc}, "this-pc")
-	if mc := hub.Machine("m1"); !mc.IsLocal() || len(mc.Caps()) == 0 {
-		t.Fatalf("not local: %v", mc.Caps())
-	}
-	if _, ok := hub.Machine("m1").Agent("dsh"); ok {
-		t.Error("its agents taken as a machine's")
-	}
-	launch := agent.SpawnOptions{Session: "x", Cwd: dir}
-	ch := r.m.o.Channels[api.AgentDsh].(harness.Launcher)
-	if err := ch.Prepare(bg, harness.Ref{ID: "x", As: "x", Agent: api.AgentDsh}, &launch); err != nil {
-		t.Fatal(err)
-	}
-	h := launch.Host
-	if h == nil || !h.Inproc || strings.Join(h.Argv, " ") != agentdsh.InprocArgv0 {
-		t.Fatalf("host: %+v", h)
-	}
-	if l, def, err := h.Presets(); err != nil || def != "omd-ptc" || len(l) != 1 {
-		t.Errorf("presets: %+v %q %v", l, def, err)
-	}
-	lh := r.m.o.Channels[api.AgentDsh].(harness.LocalHost)
-	if id, ok := lh.LocalExecutor(bg, harness.Ref{ID: "x", As: "x", Agent: api.AgentDsh}); !ok || id != "m1" {
-		t.Errorf("LocalExecutor: %q %v", id, ok)
-	}
-}
-
-// A session with a persona of Iridium's passes --persona own in the @dsh-desktop hold argv.
-func TestHostPersonaOwn(t *testing.T) {
-	t.Parallel()
-	dir := t.TempDir()
-	sys := filepath.Join(dir, "sys.md")
-	os.WriteFile(sys, []byte("sys\n"), 0o600)
-	for _, persona := range []bool{true, false} {
-		hub := &remote.Hub{Logf: t.Logf}
-		r := newRig(t, func(_ *config.Config, o *Options) { o.Remote = hub })
-		startHolderAs(t, hub, []string{hdsh.CapInproc, wire.CapPersona}, "this-pc")
-		launch := agent.SpawnOptions{Session: "x", Cwd: dir, SystemPromptFile: sys, Persona: persona}
-		if err := r.m.o.Channels[api.AgentDsh].(harness.Launcher).Prepare(bg, harness.Ref{ID: "x", As: "x", Agent: api.AgentDsh}, &launch); err != nil {
-			t.Fatal(err)
-		}
-		spec, err := agentdsh.New(agentdsh.Options{}).Spawn(launch)
-		if err != nil {
-			t.Fatal(err)
-		}
-		has := strings.Contains(strings.Join(spec.Argv, " "), "--persona own")
-		if has != persona {
-			t.Errorf("persona %v: argv %q", persona, spec.Argv)
 		}
 	}
 }

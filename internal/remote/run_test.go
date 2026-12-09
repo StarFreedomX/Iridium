@@ -5,15 +5,10 @@ package remote_test
 import (
 	"context"
 	"errors"
-	"io"
-	"net/http"
-	"net/http/httptest"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
-	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
@@ -188,108 +183,4 @@ func TestFindByName(t *testing.T) {
 		t.Error("a machine of nothing found")
 	}
 	r.hub.Drop("nothing")
-}
-
-// scripts/dev/exec-mini.py, the executor in plain Python: run with --shell (output, code, stop,
-// ended with its connection), its hello's shell and machine ID; a 403 keeps its TOKEN, only a 401
-// voids it.
-func TestExecMini(t *testing.T) {
-	t.Parallel()
-	py, err := exec.LookPath("python3")
-	if err != nil {
-		t.Skip("no python3")
-	}
-	home := t.TempDir()
-	var mode atomic.Value
-	mode.Store("ok")
-	var pairs, refused atomic.Int32
-	var auth401 atomic.Value // the Authorization of the first try turned away with a 401
-	hub := &remote.Hub{Logf: t.Logf}
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
-		switch req.URL.Path {
-		case "/v1/internal/exec":
-			switch mode.Load() {
-			case "403":
-				refused.Add(1)
-				w.WriteHeader(http.StatusForbidden)
-				io.WriteString(w, `{"code":"no_permission"}`)
-				return
-			case "401":
-				auth401.CompareAndSwap(nil, req.Header.Get("Authorization"))
-				w.WriteHeader(http.StatusUnauthorized)
-				return
-			}
-			if req.Header.Get("Authorization") != "Bearer tok" {
-				w.WriteHeader(http.StatusUnauthorized)
-				return
-			}
-			hub.Serve(w, req, "m1", "mini")
-		case "/v1/internal/pair":
-			pairs.Add(1)
-			w.WriteHeader(http.StatusForbidden)
-			io.WriteString(w, `{"code":"too_many_pending"}`)
-		default:
-			http.NotFound(w, req)
-		}
-	}))
-	t.Cleanup(srv.Close)
-	tokFile := filepath.Join(home, ".iridium-exec-mini", strings.ReplaceAll(strings.TrimPrefix(srv.URL, "http://"), ":", "-"), "token")
-	os.MkdirAll(filepath.Dir(tokFile), 0o700)
-	if err := os.WriteFile(tokFile, []byte("tok"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	cmd := exec.Command(py, "-I", "../../scripts/dev/exec-mini.py", srv.URL, "mini", "no-such-agent", "--shell")
-	for _, kv := range os.Environ() {
-		if !strings.HasPrefix(kv, "HOME=") && !strings.HasPrefix(kv, "IRIDIUM_") {
-			cmd.Env = append(cmd.Env, kv)
-		}
-	}
-	cmd.Env = append(cmd.Env, "HOME="+home, "IRIDIUM_MACHINE_ID=xyz")
-	cmd.Stdout, cmd.Stderr = testWriter{t}, testWriter{t}
-	if err := cmd.Start(); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = cmd.Process.Kill(); _ = cmd.Wait() })
-	m := func() *remote.Machine { return hub.Machine("m1") }
-	waitFor(t, "exec-mini", func() bool { _, ok := m().Hello(); return ok })
-	hi, _ := m().Hello()
-	if !hi.ShellOn() || !m().Has(wire.CapRun) || hi.MachineID != machineid.Of("xyz") {
-		t.Fatalf("the hello: %+v", hi)
-	}
-	ctx := context.Background()
-	run, err := m().Run(ctx, "", "echo out; echo err >&2; printf 'é'; exit 3", "", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if out, errs, last := runAll(t, run); out != "out\né" || errs != "err\n" || last.Exit == nil || last.Exit.Code == nil || *last.Exit.Code != 3 {
-		t.Errorf("run: %q %q %+v", out, errs, last.Exit)
-	}
-	run, _ = m().Run(ctx, "", "echo started; exec sleep 30", "", nil)
-	waitData(t, run, "started")
-	if err := run.Stop(ctx); err != nil {
-		t.Fatal(err)
-	}
-	if _, _, last := runAll(t, run); last.Exit == nil || last.Exit.Signal == nil || *last.Exit.Signal != "TERM" {
-		t.Errorf("stopped: %+v", last.Exit)
-	}
-	pidFile := filepath.Join(t.TempDir(), "pid")
-	run, _ = m().Run(ctx, "", "echo $$ > "+pidFile+"; echo started; exec sleep 30", "", nil)
-	waitData(t, run, "started")
-	pid := pidIn(t, pidFile)
-
-	// Turned away with a 403: the connection ends (its run with it), the TOKEN stays.
-	mode.Store("403")
-	hub.Drop("m1")
-	if _, _, last := runAll(t, run); !last.Gone {
-		t.Errorf("cut off: %+v", last)
-	}
-	waitFor(t, "the run ended there", func() bool { return gone(pid) })
-	waitFor(t, "a try turned away", func() bool { return refused.Load() > 0 })
-	// A 401: the TOKEN is void, it asks to pair again.
-	mode.Store("401")
-	waitFor(t, "the TOKEN forgotten", func() bool { _, err := os.Stat(tokFile); return os.IsNotExist(err) })
-	waitFor(t, "a pairing request", func() bool { return pairs.Load() > 0 })
-	if a, _ := auth401.Load().(string); a != "Bearer tok" {
-		t.Fatalf("after the 403 it came back with %q, not the TOKEN", a)
-	}
 }

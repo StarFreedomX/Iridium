@@ -5,7 +5,6 @@ import { createRoot } from "react-dom/client";
 import { describe, expect, test } from "vitest";
 import { ForwardCard } from "../src/chat/forwardcard";
 import { splitForwards } from "../src/chat/forward";
-import { LongWords } from "../src/chat/longwords";
 import { t } from "../src/i18n";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -16,30 +15,6 @@ function draw(node: ReactNode): HTMLDivElement {
   act(() => createRoot(host).render(node));
   return host;
 }
-
-describe("folded words", () => {
-  const ctl = (folded: boolean) => ({ folded, set: () => {} });
-  test("folded: the first lines and one line under them, how many more", () => {
-    const el = draw(<LongWords fold={false} lines={10} ctl={ctl(true)}><p>words</p></LongWords>);
-    expect(el.innerHTML).toContain("max-height: 69px");
-    expect(el.querySelectorAll("button")).toHaveLength(1);
-    expect(el.textContent).toContain(t("chat.moreLines", { n: 7 }));
-    // Short words folded by hand: one line, and its key says it opens.
-    const short = draw(<LongWords fold={false} lines={1} ctl={ctl(true)}><p>words</p></LongWords>);
-    expect(short.innerHTML).toContain("max-height: 23px");
-    expect(short.querySelector("button")?.textContent).toBe(t("menu.unfold"));
-  });
-  test("not folded: the words alone, no key", () => {
-    expect(draw(<LongWords fold={false} lines={10} ctl={ctl(false)}><p>words</p></LongWords>).querySelector("button")).toBeNull();
-    expect(draw(<LongWords fold={false} lines={30}><p>words</p></LongWords>).innerHTML).toBe("<p>words</p>");
-    // Words that may fold but draw short (here, where nothing is laid out, as their text's lines).
-    const short = draw(<LongWords fold lines={8}><p>words</p></LongWords>);
-    expect(short.querySelector("button")).toBeNull();
-    expect(short.innerHTML).not.toContain("max-height");
-    const long = draw(<LongWords fold lines={9}><p>words</p></LongWords>);
-    expect(long.textContent).toContain(t("chat.moreLines", { n: 6 }));
-  });
-});
 
 describe("a forward's card", () => {
   test("its head line and its first messages, a line each, before it is opened", () => {

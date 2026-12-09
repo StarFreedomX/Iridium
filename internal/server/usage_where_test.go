@@ -6,7 +6,6 @@ import (
 	"time"
 
 	"github.com/kumoSleeping/iridium/internal/api"
-	"github.com/kumoSleeping/iridium/internal/session"
 	"github.com/kumoSleeping/iridium/internal/store"
 )
 
@@ -74,33 +73,4 @@ func TestFarUsageWhere(t *testing.T) {
 	b.want(403, b.newApp("bot").Token, "GET", "/v1/internal/usage?session="+far, nil, nil)
 	b.want(404, "web", "GET", "/v1/internal/usage?session=nope", nil, nil)
 	b.want(400, "web", "GET", "/v1/internal/usage?by=channel&session="+far, nil, nil)
-}
-
-// The usage where a session at another computer is: that computer's turns, through the same
-// seam (Sessions.Usage, this Iridium's own), as machine= has them.
-func TestComputerSessionUsage(t *testing.T) {
-	t.Parallel()
-	const id = "22222222-0000-0000-0000-000000000001"
-	s, cfg, work := setupWith(t, func(o *session.Options) {
-		holdDir(t, o.Config.StatePath(), id, `{"id":"`+id+`","agent":"claude","cwd":"/x","created":1,"machine":"pc-1"}`, map[string]string{})
-	})
-	l := serveLive(t, s, cfg, work, nil)
-	if at, ok := l.s.ss.Where(id); !ok || at.Computer != "pc-1" {
-		t.Fatalf("not at pc-1: %+v %v", at, ok)
-	}
-	now := time.Now().UnixMilli()
-	for _, u := range []store.Usage{
-		{At: now, Terminal: "local", Session: id, Machine: "pc-1", Agent: "claude", Model: "at-pc", Input: 3},
-		{At: now, Terminal: "local", Session: "other", Machine: "pc-1", Agent: "claude", Model: "also-at-pc", Input: 4},
-		{At: now, Terminal: "local", Session: "here", Agent: "claude", Model: "here-model", Input: 5},
-	} {
-		if err := l.s.st.AddUsage(u); err != nil {
-			t.Fatal(err)
-		}
-	}
-	var at api.Usage
-	l.want(200, "web", "GET", "/v1/internal/usage?session="+id, nil, &at)
-	if got := models(at); !slices.Equal(got, []string{"also-at-pc", "at-pc"}) {
-		t.Fatalf("at its computer: %v", got)
-	}
 }

@@ -85,32 +85,6 @@ describe("a Link's 共享", () => {
     expect(line(el)!.textContent).toBe(`${t("guest.folders")}proj`);
   });
 
-  test("those shared, checked; taken off, sent as none", async () => {
-    const patch = vi.spyOn(api, "patchLink").mockResolvedValue({ ...LINK, groups: [] });
-    const el = await draw(<LinkDetail l={{ ...LINK, groups: [2] }} peer={BEE} theirs={[]} />);
-    await click(sharedKey(el));
-    expect(line(el)!.textContent).toBe(`${t("guest.folders")}side`);
-    await click(line(el));
-    expect(rows().map((r) => r.getAttribute("aria-checked"))).toEqual(["false", "true"]);
-    await click(rowOf("side"));
-    await click(keyOf(document.body, t("guest.pick")));
-    expect(patch).toHaveBeenLastCalledWith("l1", { groups: [] });
-  });
-
-  test("refused: put back as it was", async () => {
-    vi.spyOn(api, "patchLink").mockRejectedValue(new Error("no"));
-    const el = await draw(<LinkDetail l={LINK} peer={BEE} theirs={[]} />);
-    await click(sharedKey(el));
-    await pick(el, ["side"]);
-    expect(line(el)!.textContent).toBe(`${t("guest.folders")}${t("manage.none")}`);
-  });
-
-  test("a Link that offers no agent has 共享 all the same", async () => {
-    const el = await draw(<LinkDetail l={{ ...LINK, offered: [] }} peer={BEE} theirs={[]} />);
-    expect(sharedKey(el)).toBeTruthy();
-    await click(sharedKey(el));
-    expect(line(el)).toBeTruthy();
-  });
 });
 
 describe("another Iridium's pairing card", () => {

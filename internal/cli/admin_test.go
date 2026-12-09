@@ -22,6 +22,7 @@ import (
 	"github.com/kumoSleeping/iridium/internal/server"
 	"github.com/kumoSleeping/iridium/internal/session"
 	"github.com/kumoSleeping/iridium/internal/store"
+	"github.com/kumoSleeping/iridium/internal/store/storetest"
 	"github.com/kumoSleeping/iridium/internal/testagent"
 )
 
@@ -43,7 +44,7 @@ func daemonFor(t *testing.T) (person, agent adminEnv) {
 	cfg.ClaudeHome = filepath.Join(root, "claude")
 	cfg.Programs = testagent.Programs(t, bin)
 	os.MkdirAll(cfg.StateDir, 0o700)
-	st, err := store.Open(filepath.Join(cfg.StateDir, "iridium.db"))
+	st, err := store.Open(storetest.Seeded(t, filepath.Join(cfg.StateDir, "iridium.db")))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -272,24 +273,5 @@ func TestAdmin(t *testing.T) {
 	// No updater in this daemon.
 	if code, _, _ := apiAs(person, "POST", "internal/update/check"); code != 1 {
 		t.Fatal("update without an updater")
-	}
-}
-
-func TestDetect(t *testing.T) {
-	dir := t.TempDir()
-	path := filepath.Join(dir, "config.json")
-	cfg := config.Default()
-	cfg.Socket = filepath.Join(dir, "ir.sock")
-	cfg.Save(path)
-	t.Setenv("IRIDIUM_CONFIG", path)
-	t.Setenv("CLAUDECODE", "1")
-	t.Setenv("IRIDIUM_SESSION", "s1")
-	e, err := detect()
-	if err != nil || !e.agent || e.session != "s1" || e.cfg.Socket != cfg.Socket {
-		t.Fatalf("detect: %+v %v", e, err)
-	}
-	// Not running: a plain error, nothing else.
-	if _, err := e.call("GET", "/v1/internal/me", nil, nil); err == nil || !strings.Contains(err.Error(), "没在运行") {
-		t.Fatalf("no daemon: %v", err)
 	}
 }

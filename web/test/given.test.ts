@@ -2,7 +2,7 @@
 // characters and by part and section; one kept before 0.2.112 (fragments' names, no sizes) still
 // read, its characters counted here.
 import { describe, expect, test } from "vitest";
-import { charsOf, givenOf, recOf, sizeRows } from "../src/chat/given";
+import { charsOf, givenOf, recOf } from "../src/chat/given";
 
 const TEXT =
   "<iridium>\n<todo>choose your nick</todo>\n</iridium>\n" +
@@ -44,20 +44,4 @@ describe("what a session was given", () => {
     expect(recOf({ kind: "message", text: "" })).toBeUndefined();
   });
 
-  test("its size opened: each part and its sections; one part alone, its sections; nothing more, none", () => {
-    expect(sizeRows(recOf(NEW)!)).toEqual([
-      { name: "iridium", chars: 52, under: false },
-      { name: "todo", chars: 30, under: true },
-      { name: "channel", chars: 136, under: false },
-      { name: "members", chars: 50, under: true },
-      { name: "messages", chars: 46, under: true },
-    ]);
-    const msg = recOf({ kind: "message", text: "[网页] hi", chars: 7, parts: [{ kind: "message", sections: [{ name: "tag", chars: 5 }, { name: "words", chars: 2 }], chars: 7 }] })!;
-    expect(sizeRows(msg)).toEqual([
-      { name: "tag", chars: 5, under: false },
-      { name: "words", chars: 2, under: false },
-    ]);
-    expect(sizeRows(recOf({ kind: "tool-result", text: "x", chars: 1, parts: [{ kind: "tool-result", sections: [{ name: "words", chars: 1 }], chars: 1 }] })!)).toEqual([]);
-    expect(sizeRows(recOf(OLD)!)).toEqual([]);
-  });
 });

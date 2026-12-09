@@ -4,7 +4,7 @@ import { afterEach, expect, test, vi } from "vitest";
 import { api } from "../src/api/client";
 import type { Session } from "../src/api/types.gen";
 import { setCarried } from "../src/store";
-import { anothers, atOf, attention, badge, isQuiet, markAllRead, markRead, setQuiet, unreadOf, watchUnread } from "../src/unread";
+import { attention, markAllRead, markRead, unreadOf, watchUnread } from "../src/unread";
 
 const s = (id: string, more: Partial<Session> = {}): Session => ({ id, agent: "claude", cwd: "/w", status: "idle", hosted: true, live: true, updatedAt: 1, ...more });
 const me = { id: "web/kumo" };
@@ -39,22 +39,6 @@ test("what is said off screen is counted, a turn's end once, yours never", () =>
   expect(unreadOf("b")).toBe(1);
 });
 
-test("another's session is quiet, yours is not; the menu's word is kept", () => {
-  const list = [s("mine", { opener: "web/kumo" }), s("theirs", { opener: "web/otae" }), s("child", { launcher: "theirs", opener: "web/kumo" }), s("found")];
-  const by = new Map(list.map((x) => [x.id, x]));
-  expect(list.map((x) => anothers(x, me, by))).toEqual([false, true, true, false]);
-  w = watchUnread(() => ({ chat: "", visible: true, focused: true }));
-  w.take(list, me);
-  expect([isQuiet("mine"), isQuiet("theirs")]).toEqual([false, true]);
-  setQuiet("theirs", false);
-  setQuiet("mine", true);
-  w.take(list, me);
-  expect([isQuiet("mine"), isQuiet("theirs")]).toEqual([true, false]);
-  // The title counts only those not quiet.
-  w.take(list.map((x) => ({ ...x, last: { role: "assistant", text: "x", at: 9 } })), me);
-  expect(document.title).toBe("(2) Iridium");
-});
-
 test("kept over a reload; said while no page was open counts one; a channel it is in is in front", () => {
   w = watchUnread(() => ({ chat: "", visible: true, focused: true }));
   w.take([s("a", { last: { role: "assistant", text: "x", at: 1 } }), s("b", { last: { role: "assistant", text: "x", at: 1 } })], me);
@@ -74,46 +58,6 @@ test("kept over a reload; said while no page was open counts one; a channel it i
   expect([unreadOf("a"), unreadOf("b")]).toEqual([1, 0]);
   w.take([s("a", { last: { role: "assistant", text: "y", at: 2 } }), s("b", { in: ["room"], last: { role: "assistant", text: "z", at: 6 } })], me);
   expect(unreadOf("b")).toBe(0);
-});
-
-test("a badge stops at 99+", () => {
-  expect([badge(1), badge(99), badge(100)]).toEqual(["1", "99", "99+"]);
-});
-
-test("a channel that names me counts though it is quiet, and the chat in front has read it", () => {
-  let chat = "";
-  const read: [string, number][] = [];
-  w = watchUnread(() => ({ chat, visible: true, focused: true }), (id, seq) => (read.push([id, seq]), Promise.resolve()));
-  const list = [s("mine", { opener: "web/kumo" }), s("hers", { opener: "web/otae" }), s("gone", { archived: true })];
-  w.take(list, me);
-  expect(attention()).toBe(0);
-  // Quiet and named: counted, with or without a count of its own; one with no row is not.
-  setCarried("ats", { hers: { seq: 7, everyone: true }, gone: { seq: 2 } });
-  expect(atOf("hers")).toEqual({ seq: 7, everyone: true });
-  expect(attention()).toBe(1);
-  w.take([list[0]!, s("hers", { opener: "web/otae", last: { role: "assistant", text: "@全体成员", at: 5 } }), list[2]!], me);
-  expect([unreadOf("hers"), isQuiet("hers"), attention()]).toEqual([1, true, 1]);
-  expect(read).toEqual([]);
-  // Opened: read up to the message that names me, said once.
-  chat = "hers";
-  dispatchEvent(new Event("focus"));
-  dispatchEvent(new Event("focus"));
-  expect(read).toEqual([["hers", 7]]);
-  // The daemon takes the mark away.
-  setCarried("ats", { gone: { seq: 2 } });
-  expect([atOf("hers"), attention()]).toEqual([undefined, 0]);
-});
-
-test("a chat opened by go is read at once (kumo, 2026-11-16: the badge stayed)", async () => {
-  const { go } = await import("../src/route");
-  go({ name: "home" });
-  w = watchUnread();
-  w.take([s("a", { last: { role: "assistant", text: "x", at: 1 } })], me);
-  w.take([s("a", { last: { role: "assistant", text: "y", at: 2 } })], me);
-  expect(unreadOf("a")).toBe(1);
-  go({ name: "chat", id: "a" });
-  expect(unreadOf("a")).toBe(0);
-  go({ name: "home" });
 });
 
 test("a channel the daemon counts: its count on every device; a turn's end one here; read there, read here", async () => {

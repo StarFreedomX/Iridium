@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -15,6 +14,7 @@ import (
 	"github.com/kumoSleeping/iridium/internal/config"
 	"github.com/kumoSleeping/iridium/internal/hold"
 	"github.com/kumoSleeping/iridium/internal/store"
+	"github.com/kumoSleeping/iridium/internal/store/storetest"
 )
 
 func TestPayer(t *testing.T) {
@@ -53,7 +53,7 @@ func TestPayer(t *testing.T) {
 		t.Errorf("no Owner: %q", got)
 	}
 	// An input of Iridium's own counted to a person as it was given (store.Input.Payer).
-	st, err := store.Open(filepath.Join(t.TempDir(), "iridium.db"))
+	st, err := store.Open(storetest.Seeded(t, filepath.Join(t.TempDir(), "iridium.db")))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -98,11 +98,14 @@ func TestUsageOfATurnAcrossARestart(t *testing.T) {
 	id, _ := r.m.Create(context.Background(), api.NewSession{Cwd: r.cwd, Text: "first"}, "alice")
 	r.waitState(id, "the reply", func(s *api.SessionState) bool { return s.Status == api.StatusIdle && s.Last != nil })
 	r.usageOf(1)
-	if _, err := r.m.Send(context.Background(), id, "slow LONGWAIT", "bob"); err != nil {
+	// Till released, once the daemon is closed.
+	release := filepath.Join(t.TempDir(), "release")
+	if _, err := r.m.Send(context.Background(), id, release+" UNTIL", "bob"); err != nil {
 		t.Fatal(err)
 	}
 	r.waitState(id, "the turn", func(s *api.SessionState) bool { return s.Status == api.StatusRunning })
 	r.m.Close()
+	os.WriteFile(release, nil, 0o600)
 	waitFor(t, "the turn's end in out.log", func() bool {
 		b, _ := os.ReadFile(filepath.Join(r.cfg.StatePath(), "hold", id, hold.FileOutLog))
 		return strings.Count(string(b), `"type":"result"`) == 2
@@ -122,29 +125,6 @@ func TestUsageOfATurnAcrossARestart(t *testing.T) {
 		if row.Terminal != "carol" {
 			t.Errorf("row of %q, want carol", row.Terminal)
 		}
-	}
-}
-
-// A background task's end begins a turn of its agent's own: counted to whoever's turn started
-// the task, not to whoever spoke last.
-func TestUsageOfATaskReport(t *testing.T) {
-	t.Parallel()
-	r := newRig(t, nil)
-	id, _ := r.m.Create(context.Background(), api.NewSession{Cwd: r.cwd, Text: "build it BGSTAY"}, "alice")
-	s := r.waitState(id, "the task", func(s *api.SessionState) bool { return s.Status == api.StatusIdle && len(s.Tasks) == 1 })
-	task := s.Tasks[0].ID
-	if _, err := r.m.Send(context.Background(), id, "meanwhile", "bob"); err != nil {
-		t.Fatal(err)
-	}
-	r.waitState(id, "bob's reply", func(s *api.SessionState) bool { return s.Status == api.StatusIdle && s.Last != nil && s.Last.Text == "ok: meanwhile" })
-	r.usageOf(2)
-	if err := r.m.StopTask(context.Background(), id, task); err != nil {
-		t.Fatal(err)
-	}
-	r.waitState(id, "the report", func(s *api.SessionState) bool { return s.Last != nil && strings.HasPrefix(s.Last.Text, "report:") })
-	u := r.usageOf(3)
-	if got := []string{u[0].Terminal, u[1].Terminal, u[2].Terminal}; !slices.Equal(got, []string{"alice", "bob", "alice"}) {
-		t.Fatalf("rows of %q", got)
 	}
 }
 

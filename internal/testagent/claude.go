@@ -86,9 +86,11 @@ func Main() (code int, ok bool) {
 //   - WAIT runs for half a second (an interrupt ends it at once); messages that come meanwhile
 //     join it, each answered "ok: <text>" in the same turn. LONGWAIT is WAIT for five seconds.
 //     HOLD is WAIT until the first message joins it (ten seconds at most), however slow the
-//     machine. One that comes meanwhile ending in LATER waits in the agent instead, as Claude's
-//     queue does while a call runs: once the turn ends (an interrupt too), it runs as the next
-//     turn, LATER taken off.
+//     machine. BUSY is WAIT till interrupted (a minute at most): what joins it does not end it.
+//     "<file> UNTIL" is WAIT till that file is there (a minute at most): the test ends the turn
+//     once it has seen what it looks for, not after a time guessed long enough. One that comes
+//     meanwhile ending in LATER waits in the agent instead, as Claude's queue does while a call
+//     runs: once the turn ends (an interrupt too), it runs as the next turn, LATER taken off.
 //   - DEAF runs till its process ends and answers no interrupt, as a turn whose output stopped
 //     coming (an old executor holding back a line of over 1 MiB): its init tells the interrupt
 //     receipt, so an interrupt waits for an answer that never comes.
@@ -109,6 +111,20 @@ func Main() (code int, ok bool) {
 // /clear (as the whole message, its source prefix aside) clears it as Claude's own does: a
 // conversation_reset, then it goes on in the same process as a conversation of a new id, the
 // command its first lines.
+// untilFile fires once path is there, or after a minute.
+func untilFile(path string) <-chan time.Time {
+	c := make(chan time.Time, 1)
+	go func() {
+		for end := time.Now().Add(time.Minute); time.Now().Before(end); time.Sleep(10 * time.Millisecond) {
+			if _, err := os.Stat(path); err == nil {
+				break
+			}
+		}
+		c <- time.Now()
+	}()
+	return c
+}
+
 // compactFor is how long a /compact takes.
 var compactFor = 3 * time.Second
 
@@ -567,6 +583,17 @@ func Claude() int {
 			case strings.HasSuffix(text, "DEAF"):
 				say(map[string]any{"type": "system", "subtype": "init", "session_id": session, "model": resolved(), "capabilities": []string{"interrupt_receipt_v1"}})
 				deaf = true
+				continue
+			case strings.HasSuffix(text, "BUSY"):
+				// At work till interrupted or stopped: what joins the turn is taken into it and does
+				// not end it, as it ends HOLD's (a minute, for an agent left so).
+				waiting = f
+				timer = time.After(time.Minute)
+				continue
+			case strings.HasSuffix(text, "UNTIL") && len(strings.Fields(text)) > 1:
+				waiting = f
+				fields := strings.Fields(text)
+				timer = untilFile(fields[len(fields)-2])
 				continue
 			case strings.HasSuffix(text, "LONGWAIT"):
 				waiting = f

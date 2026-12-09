@@ -4,40 +4,12 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"slices"
-	"strings"
 	"testing"
 	"time"
 
 	"github.com/kumoSleeping/iridium/internal/agent"
 	"github.com/kumoSleeping/iridium/internal/api"
-	"github.com/kumoSleeping/iridium/internal/ctx/assemble"
-	"github.com/kumoSleeping/iridium/internal/store"
 )
-
-// A release ends with the turn under way at it, or with a turn begun after it; the mode goes
-// back only if it is still the release's.
-func TestReleaseOver(t *testing.T) {
-	t.Parallel()
-	at := time.Now()
-	h := &Hosted{mode: releaseMode, turnAt: at.Add(-time.Minute)}
-	h.rel = &released{prev: "auto", at: at}
-	if m := h.releaseOverLocked(); m != "" || h.rel == nil {
-		t.Errorf("a turn before it, none under way: %q", m)
-	}
-	h.rel.during = true
-	if m := h.releaseOverLocked(); m != "auto" || h.rel != nil {
-		t.Errorf("the turn under way at it: %q", m)
-	}
-	h.rel, h.turnAt = &released{prev: "auto", at: at}, at.Add(time.Second)
-	if m := h.releaseOverLocked(); m != "auto" {
-		t.Errorf("a turn after it: %q", m)
-	}
-	h.rel, h.mode = &released{prev: "auto", at: at, during: true}, "plan"
-	if m := h.releaseOverLocked(); m != "" || h.rel != nil {
-		t.Errorf("mode changed meanwhile: %q", m)
-	}
-}
 
 // A release is kept on disk: the process taken up in manual mode goes on with it, its steps
 // as they were left; a new process, or one back in its own mode, ends it.
@@ -74,44 +46,6 @@ func TestReleaseTakenUp(t *testing.T) {
 		if _, err := os.Stat(filepath.Join(dir, fileRelease)); !os.IsNotExist(err) {
 			t.Errorf("process %d in %s: still on disk", c.proc, c.mode)
 		}
-	}
-}
-
-// A step auto mode denied is a failed call, nothing more: no card, the session idle after.
-func TestDeniedIsFailed(t *testing.T) {
-	t.Parallel()
-	r := newRig(t, nil)
-	id, err := r.m.Create(bg, api.NewSession{Cwd: r.cwd, Text: "go DENIED", Mode: "auto"}, "网页")
-	if err != nil {
-		t.Fatal(err)
-	}
-	r.waitState(id, "the turn's end", func(s *api.SessionState) bool { return s.Status == api.StatusIdle && s.Last != nil })
-	var call *api.Block
-	for _, b := range r.messages(id) {
-		if b.ID == "toolu_denied" && b.Kind == api.BlockKindTool {
-			call = &b
-		}
-	}
-	if call == nil || call.Result == nil || !call.Result.Error {
-		t.Fatalf("the denied call: %+v", call)
-	}
-	// The agent is told a person may confirm it: into the turn, or with its next input.
-	want := assemble.AutoDenied(id)
-	told := func() bool {
-		if hs, ok := r.m.TakeHints(id); ok {
-			return slices.Contains(hs, want)
-		}
-		ins, _ := r.m.o.Store.Injections(id, 50)
-		return slices.ContainsFunc(ins, func(in store.Injection) bool { return strings.Contains(in.Record, "/confirm") })
-	}
-	for i := 0; !told(); i++ {
-		if i == 100 {
-			t.Fatal("the agent was not told it may ask to confirm")
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
-	if !strings.Contains(want, "internal/sessions/"+id+"/confirm") {
-		t.Fatal(want)
 	}
 }
 

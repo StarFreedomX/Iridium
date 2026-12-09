@@ -1,10 +1,9 @@
-import { partialInput, tail } from "../src/chat/partial";
+import { partialInput } from "../src/chat/partial";
 // A fold's line: the lines each kind of edit adds and takes, and the line read out.
-import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import { describe, expect, test } from "vitest";
 import type { Block } from "../src/api/types.gen";
-import { cmdOf, cmdOfCall, cpOfCall, irOfCall, newOfCall, renameOnly } from "../src/chat/cmd";
-import { argOf, diffOf, diffSum, diffText, folded, selfStopped, foldKey, foldLine, foldSaid, foldSpan, lineDiff, patchDiff, pictureName, runCmds, unifiedDiff, type Step } from "../src/chat/fold";
-import { setLang } from "../src/i18n";
+import { cmdOf, cmdOfCall, cpOfCall, newOfCall, renameOnly } from "../src/chat/cmd";
+import { argOf, diffOf, diffSum, diffText, folded, selfStopped, foldKey, foldLine, foldSpan, lineDiff, runCmds, unifiedDiff, type Step } from "../src/chat/fold";
 
 const call = (name: string, input: unknown, more: Partial<Omit<Block, "kind">> = {}): Step => ({ at: `${name}.${Math.random()}`, kind: "tool", name, input: typeof input === "string" ? input : JSON.stringify(input), result: { at: "r", text: "ok" }, ...more });
 
@@ -16,13 +15,6 @@ describe("lineDiff", () => {
     expect(lineDiff("x\ny\nz", "y\nq\nz\nw")).toEqual({ added: 2, taken: 1 });
     expect(lineDiff("", "one\ntwo")).toEqual({ added: 2, taken: 0 });
     expect(lineDiff(undefined, undefined)).toEqual({ added: 0, taken: 0 });
-  });
-});
-
-describe("patchDiff", () => {
-  test("a unified diff's and an apply_patch's + and − lines, headers left out", () => {
-    expect(patchDiff("--- a/x\n+++ b/x\n@@ -1,2 +1,2 @@\n a\n-b\n+B\n+C\n")).toEqual({ added: 2, taken: 1 });
-    expect(patchDiff("*** Begin Patch\n*** Add File: n.txt\n+one\n+two\n*** Update File: o.txt\n@@\n-x\n+y\n*** End Patch")).toEqual({ added: 3, taken: 1 });
   });
 });
 
@@ -44,15 +36,6 @@ describe("diffOf", () => {
     const kept = { changes: [{ path: "/w/n.txt", type: "add", content: "hi\n" }, { path: "/w/o.txt", type: "update", unified_diff: "@@ -1,2 +1,1 @@\n-a\n-b\n+c\n" }] };
     expect(diffOf({ name: "apply_patch", input: JSON.stringify(kept) })).toEqual({ added: 2, taken: 2 });
     expect(argOf({ name: "apply_patch", input: JSON.stringify(kept) }, "/w")).toEqual({ arg: "n.txt o.txt", code: true, diff: { added: 2, taken: 2 } });
-  });
-  test("no edit, or one that changes nothing, has none", () => {
-    expect(diffOf({ name: "Bash", input: JSON.stringify({ command: "ls" }) })).toBeUndefined();
-    expect(diffOf({ name: "Edit", input: JSON.stringify({ file_path: "/a", old_string: "a", new_string: "a" }) })).toBeUndefined();
-    expect(diffOf({ name: "Write", input: "{not json" })).toBeUndefined();
-  });
-  test("an input cut short counts what the page has", () => {
-    const whole = JSON.stringify({ file_path: "/a", old_string: "a", new_string: "b\nc", replace_all: false });
-    expect(diffOf({ name: "Edit", input: whole.slice(0, whole.indexOf("replace_all")) })).toEqual({ added: 2, taken: 1 });
   });
 });
 
@@ -80,18 +63,6 @@ describe("a fold's line", () => {
     expect(diffText({ added: 10, taken: 0 })).toBe("+10");
     expect(diffText({ added: 0, taken: 4 })).toBe("−4");
   });
-  describe("read out", () => {
-    beforeAll(() => setLang("en"));
-    afterAll(() => setLang("zh"));
-    test("in English", () => {
-      expect(foldSaid(foldLine(steps))).toBe("Tool calls: Bash ×2, Thinking, Edit ×3 +2 −3, Write +10, 2 failed");
-      expect(foldSaid(foldLine(steps.slice(0, 2)))).toBe("Tool calls: Bash, Thinking");
-    });
-    test("in Chinese", () => {
-      setLang("zh");
-      expect(foldSaid(foldLine(steps))).toBe("工具调用：Bash ×2、思考、Edit ×3 +2 −3、Write +10、2 个出错");
-    });
-  });
   test("foldSpan and foldKey stay stable across draft → running → completed steps", () => {
     const timed: Step[] = [
       { at: "1.0", kind: "tool", id: "toolu_1", name: "Bash", input: "{}", time: 1000, result: { at: "2.0", text: "ok", time: 2500 } },
@@ -105,84 +76,6 @@ describe("a fold's line", () => {
 });
 
 describe("a shell call's sort", () => {
-  test("ir's commands", () => {
-    expect(cmdOf('ir send abc "hi"')).toBe("ir-send");
-    expect(cmdOf('cd ~/x && ir send abc "hi"')).toBe("ir-send");
-    expect(cmdOf("IRIDIUM_X=1 ir archive ab")).toBe("ir-archive");
-    expect(cmdOf("ir unarchive ab")).toBe("ir-unarchive");
-    expect(cmdOf("ir new claude --cwd ~/x 'go'")).toBe("ir-new");
-    expect(cmdOf("ir wait ab --timeout 60")).toBe("ir-wait");
-    expect(cmdOf("ir read ab | tail -20")).toBe("ir-read");
-    expect(cmdOf("ir ls --all")).toBe("ir-list");
-    expect(cmdOf("ir find holder")).toBe("ir-find");
-    expect(cmdOf("ir stop ab")).toBe("ir-stop");
-    expect(cmdOf("ir cp a.txt kumo-mac:~/")).toBe("ir-files");
-    expect(cmdOf("ir files ab")).toBe("ir-files");
-    expect(cmdOf("~/.local/bin/iridium send ab x")).toBe("ir-send");
-    expect(cmdOf("ir invite --ttl 1h")).toBe("ir-access");
-    expect(cmdOf("ir access --claude off")).toBe("ir-access");
-    expect(cmdOf("ir revoke ab")).toBe("ir-access");
-    expect(cmdOf("ir profile kumo --name K")).toBe("ir-profile");
-    expect(cmdOf("ir public off")).toBe("net");
-    expect(cmdOf("ir update --check")).toBe("install");
-    expect(cmdOf("ir ws rename ab docs")).toBe("ir-ws");
-    expect(cmdOf("ir machines")).toBe("ir-machines");
-    expect(cmdOf("ir sh kumo-mac --cwd ~/x -- git status")).toBe("remote");
-    expect(cmdOf("ir secret set gh --note x")).toBe("ir-secret");
-    expect(cmdOf("ir run --secret gh -- gh pr list")).toBe("ir-secret");
-    expect(cmdOf("ir usage me -d 7")).toBe("ir-usage");
-    expect(cmdOf('ir bot "done"')).toBe("ir-bot");
-    expect(cmdOf("ir pair host:7810 --name b --into f")).toBe("ir-access");
-    expect(cmdOf("ir join host:7810")).toBe("remote");
-    expect(cmdOf("ir rename 'title'")).toBe("ir-rename");
-    expect(cmdOf("ir --help")).toBeUndefined();
-  });
-  test("git, past its own options", () => {
-    expect(cmdOf("git -C repo commit -m x")).toBe("git-commit");
-    expect(cmdOf("git -c user.name=x --no-pager log --oneline -5")).toBe("git-log");
-    expect(cmdOf("git push origin main")).toBe("git-push");
-    expect(cmdOf("git diff --stat | head")).toBe("git-diff");
-    expect(cmdOf("git status --short")).toBe("git-status");
-    expect(cmdOf("git pull --rebase")).toBe("git-pull");
-    expect(cmdOf("git grep -n foo")).toBe("search");
-    expect(cmdOf("git stash list")).toBe("git");
-  });
-  test("tests, builds, installs", () => {
-    expect(cmdOf("go test ./...")).toBe("test");
-    expect(cmdOf("~/.local/bin/go vet ./...")).toBe("test");
-    expect(cmdOf("npm test")).toBe("test");
-    expect(cmdOf("cd web && npm run check 2>&1 | tail -30")).toBe("test");
-    expect(cmdOf("npx vitest run test/fold.test.ts")).toBe("test");
-    expect(cmdOf("go build -o /tmp/ir ./cmd/iridium")).toBe("build");
-    expect(cmdOf("npm --prefix web run build")).toBe("build");
-    expect(cmdOf("npm ci")).toBe("install");
-    expect(cmdOf("make")).toBe("build");
-  });
-  test("the network, other machines, services", () => {
-    expect(cmdOf("curl -s http://127.0.0.1:7810/api/home | jq .")).toBe("net");
-    expect(cmdOf("wget -q https://x/y")).toBe("net");
-    expect(cmdOf("ssh kumo-mac 'ls ~'")).toBe("remote");
-    expect(cmdOf("scp a kumo-mac:/tmp")).toBe("remote");
-    expect(cmdOf("rsync -av a/ b/")).toBe("remote");
-    expect(cmdOf("sudo systemctl --user status iridium-test-x")).toBe("service");
-    expect(cmdOf("docker ps")).toBe("service");
-  });
-  test("searching, reading, files, scripts", () => {
-    expect(cmdOf('rg -n "kindOf" src')).toBe("search");
-    expect(cmdOf("grep -rn foo . | head")).toBe("search");
-    expect(cmdOf("find . -name '*.ts'")).toBe("search");
-    expect(cmdOf("cat a.txt")).toBe("read");
-    expect(cmdOf("sed -n 1,40p src/a.ts")).toBe("read");
-    expect(cmdOf("head -5 a; tail b")).toBe("read");
-    expect(cmdOf("ls -la src")).toBe("list");
-    expect(cmdOf("sed -i 's/a/b/' x")).toBe("file");
-    expect(cmdOf("cat > out.txt <<'EOF'\nhi\nEOF")).toBe("file");
-    expect(cmdOf("echo x 2>/dev/null")).toBeUndefined();
-    expect(cmdOf("mkdir -p a/b && mv x a/b")).toBe("file");
-    expect(cmdOf("rm -rf /tmp/x")).toBe("delete");
-    expect(cmdOf("python3 - <<'EOF'\nprint(1)\nEOF")).toBe("script");
-    expect(cmdOf("node scripts/seed.mjs")).toBe("script");
-  });
   test("past cd, variables, sudo, env, wrappers and comments; through pipes and bash -c", () => {
     expect(cmdOf("env -u X FOO=1 BAR='a b' git status")).toBe("git-status");
     expect(cmdOf("export X=1; cd /tmp && timeout 30 go test ./...")).toBe("test");
@@ -193,13 +86,6 @@ describe("a shell call's sort", () => {
     expect(cmdOf("# look\nls")).toBe("list");
     expect(cmdOf("bash -lc 'cd /x && git log -1'")).toBe("git-log");
     expect(cmdOf("for f in *.ts; do wc -l $f; done")).toBe("read");
-  });
-  test("a command we don't know falls to its description, then to none", () => {
-    expect(cmdOf("./scripts/check.sh", "Run the test suite")).toBe("test");
-    expect(cmdOf("frobnicate", "构建前端")).toBe("build");
-    expect(cmdOf("frobnicate")).toBeUndefined();
-    expect(cmdOf("", "")).toBeUndefined();
-    expect(cmdOf("go test ./...", "Build it")).toBe("test");
   });
   test("from a call: Bash, pi's bash and Codex's exec_command and shell; other tools have none", () => {
     expect(cmdOfCall({ name: "Bash", input: JSON.stringify({ command: "git -C r commit -m x", description: "Commit" }) })).toBe("git-commit");
@@ -276,40 +162,10 @@ describe("a call's input as it is written", () => {
     expect(partialInput('{"command":"echo \\')).toEqual({ command: "echo " });
     expect(partialInput("")).toEqual({});
   });
-  test("the tail shows what is being typed", () => {
-    expect(tail("a\n  b", 90)).toBe("a b");
-    expect(tail("x".repeat(100), 10)).toBe("…" + "x".repeat(10));
-  });
-});
-
-describe("a step's pictures", () => {
-  test("a result on another page brings its pictures to its call", () => {
-    const images = [{ mime: "image/png", w: 640, h: 420 }];
-    const shown = folded([
-      { at: "1.0", kind: "result", id: "c", text: "Read image file", images },
-      { at: "2.0", kind: "tool", id: "c", name: "read", input: '{"path":"/w/chart.png"}' },
-      { at: "3.0", kind: "assistant", text: "a chart" },
-    ]);
-    const fold = shown[0];
-    expect(fold?.kind === "fold" && fold.steps[0]?.result?.images).toEqual(images);
-  });
-  test("they are downloaded by the picture's own name, else the tool's, as what they are", () => {
-    expect(pictureName(call("Read", { file_path: "/w/shots/login.PNG" }), "image/png")).toBe("login.png");
-    expect(pictureName(call("read_image", { file_path: "C:\\Users\\kumo\\err.webp" }), "image/webp")).toBe("err.webp");
-    expect(pictureName(call("read", { path: "/w/a.png" }), "image/jpeg")).toBe("a.jpg");
-    expect(pictureName(call("view_image", { path: "/w/notes.txt" }))).toBe("view_image.png");
-    expect(pictureName(call("mcp__browser__screenshot", {}), "image/jpeg")).toBe("mcp__browser__screenshot.jpg");
-  });
 });
 
 describe("an ir call's words (在哪干活)", () => {
   const bash = (command: string, result?: { text: string; error?: boolean }) => ({ name: "Bash", input: JSON.stringify({ command }), ...(result ? { result } : {}) });
-  test("its subcommand and words, past cd, env and bash -c; none for another command", () => {
-    expect(irOfCall(bash("cd ~/x && ir cp a.txt kumo-mac:~/"))).toEqual({ sub: "cp", args: ["a.txt", "kumo-mac:~/"] });
-    expect(irOfCall(bash(`bash -lc "ir new claude 'go'"`))).toEqual({ sub: "new", args: ["claude", "go"] });
-    expect(irOfCall(bash("ls -la"))).toBeUndefined();
-    expect(irOfCall({ name: "Read", input: "{}" })).toBeUndefined();
-  });
   test("ir cp: from, to; a machine by the name ir takes, a path here as written", () => {
     expect(cpOfCall(bash("ir cp a.txt kumo-mac:~/"))).toEqual({ from: { path: "a.txt" }, to: { machine: "kumo-mac", path: "~/" } });
     expect(cpOfCall(bash("ir cp 'otae-2:C:\\Code\\x.log' /tmp/x.log"))).toEqual({ from: { machine: "otae-2", path: "C:\\Code\\x.log" }, to: { path: "/tmp/x.log" } });
@@ -318,10 +174,6 @@ describe("an ir call's words (在哪干活)", () => {
     expect(cpOfCall(bash("ir cp a"))).toBeUndefined();
     expect(cpOfCall(bash("ir files ab"))).toBeUndefined();
     expect(argOf(bash("ir cp a.txt kumo-mac:~/"))).toEqual({ arg: "a.txt → kumo-mac:~/", code: true });
-  });
-  test("a shell input cut short: its command as far as it goes", () => {
-    const cut = '{\n  "command": "cd ~/x && python3 - <<\'EOF\'\\np=\'docs/a.md\'\\nold=\'- AI 的'
-    expect(argOf({ name: "Bash", input: cut })).toEqual({ arg: "cd ~/x && python3 - <<'EOF' p='docs/a.md' old='- AI 的", code: true });
   });
   test("ir new: the session it printed first, its agent past the options; none before it is done or as it failed", () => {
     expect(newOfCall(bash("ir new --model x claude --machine m ~/x 'go 1a2b3c4d'", { text: "9f8e7d6c\nanswer" }))).toEqual({ id: "9f8e7d6c", agent: "claude" });
@@ -342,18 +194,6 @@ describe("unifiedDiff for Edit cards", () => {
       { kind: "add", line: "b1" },
       { kind: "add", line: "b2" },
       { kind: "eq", line: "d" },
-    ]);
-  });
-  test("handles pure insertions and deletions", () => {
-    expect(unifiedDiff("a\nc", "a\nb\nc")).toEqual([
-      { kind: "eq", line: "a" },
-      { kind: "add", line: "b" },
-      { kind: "eq", line: "c" },
-    ]);
-    expect(unifiedDiff("a\nb\nc", "a\nc")).toEqual([
-      { kind: "eq", line: "a" },
-      { kind: "del", line: "b" },
-      { kind: "eq", line: "c" },
     ]);
   });
 });

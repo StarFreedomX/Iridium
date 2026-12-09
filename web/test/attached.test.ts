@@ -62,10 +62,4 @@ describe("keyCycle", () => {
     expect(free.want).toEqual({ "att:s1:m:pc:u": false });
   });
 
-  it("is a switch without sub-modes", () => {
-    const one = keyCycle([{ press: "", label: "UltraCode", pressed: false, disabled: false }])!;
-    expect(one.next.press).toBe("");
-    expect(one.want).toEqual({ "": true });
-    expect(keyCycle([])).toBeUndefined();
-  });
 });

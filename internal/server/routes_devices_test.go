@@ -6,13 +6,11 @@ import (
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
-	"crypto/sha256"
 	"crypto/x509"
 	"encoding/base64"
 	"encoding/json"
 	"io"
 	"net/http"
-	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -74,123 +72,6 @@ func enter(l *live, url string) *browser {
 	}
 	b.device, _ = out["device"].(string)
 	return b
-}
-
-// renew gets the browser its next cookie by its key, as its page does.
-func (b *browser) renew() {
-	b.l.t.Helper()
-	var c map[string]string
-	if code := b.do("POST", "/_ir/api/device/challenge", map[string]string{"device": b.device}, &c); code != 200 {
-		b.l.t.Fatalf("challenge: %d", code)
-	}
-	h := sha256.Sum256([]byte("iridium-device-proof\nhttps://ir.example.com\n" + b.device + "\n" + c["nonce"]))
-	r, s, _ := ecdsa.Sign(rand.Reader, b.key, h[:])
-	sig := make([]byte, 64)
-	r.FillBytes(sig[:32])
-	s.FillBytes(sig[32:])
-	was := b.cookie
-	if code := b.do("POST", "/_ir/api/device/renew", map[string]string{"device": b.device, "nonce": c["nonce"], "signature": base64.RawURLEncoding.EncodeToString(sig)}, nil); code != 200 || b.cookie == was {
-		b.l.t.Fatalf("renew: %d", code)
-	}
-}
-
-// events opens the browser's event stream watching keys: each state as it comes, and its end.
-func (b *browser) events(ctx context.Context, keys ...string) (states <-chan api.StateEvent, closed <-chan struct{}) {
-	b.l.t.Helper()
-	ws, _, err := websocket.Dial(ctx, strings.Replace(b.l.base, "http", "ws", 1)+"/v1/events", &websocket.DialOptions{
-		Host: "ir.example.com", HTTPHeader: http.Header{"Origin": {"https://ir.example.com"}, "Cookie": {webapp.CookieName + "=" + b.cookie}}})
-	if err != nil {
-		b.l.t.Fatal(err)
-	}
-	b.l.t.Cleanup(func() { ws.CloseNow() })
-	ws.SetReadLimit(-1)
-	id, _ := json.Marshal(map[string]any{"op": 3, "body": map[string]any{"_watch": keys}})
-	ws.Write(ctx, websocket.MessageText, id)
-	st, end := make(chan api.StateEvent, 64), make(chan struct{})
-	go func() {
-		defer close(end)
-		for {
-			_, data, err := ws.Read(ctx)
-			if err != nil {
-				return
-			}
-			var sig struct {
-				Op   int `json:"op"`
-				Body struct {
-					Type string          `json:"type"`
-					Data json.RawMessage `json:"data"`
-				} `json:"body"`
-			}
-			if json.Unmarshal(data, &sig) == nil && sig.Op == 7 && sig.Body.Type == "state" {
-				var e api.StateEvent
-				json.Unmarshal(sig.Body.Data, &e)
-				select {
-				case st <- e:
-				default:
-				}
-			}
-		}
-	}()
-	return st, end
-}
-
-// A guest's device, on short cookies and its key: its stream begins again as its 访客模式 or
-// its folder groups change, though the cookie it opened with is not its current one any more;
-// locked while it was begun again, it ends at once.
-func TestDeviceStreamThroughGuestChange(t *testing.T) {
-	t.Parallel()
-	w := newAccessWorldAs(t, true)
-	l := w.l
-	var inv api.Invite
-	l.want(200, "socket", "POST", "/v1/internal/invites", api.NewInvite{Login: w.guest}, &inv)
-	b := enter(l, inv.URL)
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-	defer cancel()
-	states, closed := b.events(ctx, "list")
-	list := func(what string, ok func(ids []string) bool) {
-		t.Helper()
-		for {
-			select {
-			case e := <-states:
-				if e.Key != "list" {
-					continue
-				}
-				var l []api.Session
-				b, _ := json.Marshal(e.Value)
-				json.Unmarshal(b, &l)
-				ids := []string{}
-				for _, x := range l {
-					ids = append(ids, x.ID)
-				}
-				if ok(ids) {
-					return
-				}
-			case <-closed:
-				t.Fatalf("%s: the stream ended", what)
-			case <-ctx.Done():
-				t.Fatalf("%s: no such list came", what)
-			}
-		}
-	}
-	list("its group A", func(ids []string) bool { return slices.Contains(ids, w.a) && !slices.Contains(ids, w.b) })
-	// The next cookie by its key: the stream opened with the one before goes on.
-	b.renew()
-	l.want(200, "socket", "PUT", "/v1/internal/apps/ir_web/logins/"+w.guest+"/guest", api.SetGuest{Guest: true, Guilds: []int64{w.groupB}}, nil)
-	list("group B instead", func(ids []string) bool { return slices.Contains(ids, w.b) && !slices.Contains(ids, w.a) })
-	l.want(200, "socket", "PUT", "/v1/internal/apps/ir_web/logins/"+w.guest+"/guest", api.SetGuest{Guest: false}, nil)
-	list("not a guest", func(ids []string) bool { return slices.Contains(ids, w.a) && slices.Contains(ids, w.b) })
-	// Guest again (its stream begun again), then locked: it ends at once.
-	l.want(200, "socket", "PUT", "/v1/internal/apps/ir_web/logins/"+w.guest+"/guest", api.SetGuest{Guest: true, Guilds: []int64{w.groupA}}, nil)
-	list("guest again", func(ids []string) bool { return slices.Contains(ids, w.a) && !slices.Contains(ids, w.b) })
-	l.want(200, "socket", "DELETE", "/v1/internal/apps/ir_web/logins/"+w.guest+"/devices/"+b.device, nil, nil)
-	select {
-	case <-closed:
-	case <-time.After(3 * time.Second):
-		t.Fatal("a locked device's stream, begun again, left open")
-	}
-	if code := b.do("GET", "/v1/internal/me", nil, nil); code != 401 {
-		t.Fatalf("a locked device: %d", code)
-	}
 }
 
 // 签发 again for a login there; its devices listed to it; 锁定 one ends it and its stream at

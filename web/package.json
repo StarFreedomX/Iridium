@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "vite build",
+    "build": "vite build && node scripts/sizes.mjs",
     "build:app": "vite build -c vite.app.config.ts && node scripts/finish-app-build.mjs",
     "check": "tsc --noEmit -p . && vitest run",
     "test": "vitest run",

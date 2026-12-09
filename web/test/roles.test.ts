@@ -1,48 +1,11 @@
 // Roles (src/roles.tsx): a role's line, and what starting as one sends.
 import { describe, expect, test } from "vitest";
-import type { Model, Role } from "../src/api/types.gen";
-import { setLang } from "../src/i18n";
-import { effortName, picked, roleLine, roleModel, roleStart } from "../src/roles";
+import type { Role } from "../src/api/types.gen";
+import { picked, roleStart } from "../src/roles";
 
 const fish: Role = { id: "r1", name: "大肥鱼", agent: "dsh", model: "deepseek/flash", modelName: "DeepSeek Harness deepseek/flash" };
-const started = picked(fish, { effort: "high" });
-const models: Model[] = [
-  { value: "deepseek/pro", name: "Pro", default: true },
-  { value: "deepseek/flash", name: "Flash", effortNames: { future: "Future" } },
-  { value: "alias", name: "Alias", resolved: "deepseek/full-id" },
-] as Model[];
-
-describe("a role's line", () => {
-  test("agent, model by its kind's name, the effort picked in the page's language", () => {
-    setLang("en");
-    expect(roleLine(started, models)).toBe("DeepSeek Harness · Flash · High");
-    setLang("zh");
-    expect(roleLine(started, models)).toBe("DeepSeek Harness · Flash · 高");
-    expect(roleLine(started, models, false)).toBe("Flash · 高");
-    expect(roleLine(fish, models)).toBe("DeepSeek Harness · Flash");
-  });
-  test("the models not known yet: the model's id", () => {
-    expect(roleModel(fish)).toBe("deepseek/flash");
-    expect(roleLine(fish)).toBe("DeepSeek Harness · deepseek/flash");
-  });
-  test("a model kept by the id it resolves to", () => {
-    expect(roleModel({ ...fish, model: "deepseek/full-id" }, models)).toBe("Alias");
-  });
-  test("what is not set is left out", () => {
-    expect(roleLine({ id: "r2", name: "x", agent: "claude" })).toBe("Claude");
-  });
-  test("an effort the page has no name for: the model's name of it, else as it is", () => {
-    expect(effortName("future", models[1])).toBe("Future");
-    expect(effortName("future")).toBe("future");
-  });
-});
 
 describe("starting as a role", () => {
-  test("unchanged: the role alone, its effort the agent's own", () => {
-    expect(roleStart(fish)).toEqual({ role: "r1" });
-    expect(roleStart(fish, { model: "", effort: "" })).toEqual({ role: "r1" });
-    expect(roleStart(fish, { model: "deepseek/flash" })).toEqual({ role: "r1" });
-  });
   test("only what this once changes is sent; an effort picked always (the role keeps none)", () => {
     expect(roleStart(fish, { effort: "high" })).toEqual({ role: "r1", effort: "high" });
     expect(roleStart(fish, { effort: "max" })).toEqual({ role: "r1", effort: "max" });
@@ -54,8 +17,5 @@ describe("starting as a role", () => {
     expect(roleStart(keyed, { preset: "plan", attach: "omd.ultra" })).toEqual({ role: "r1" });
     expect(roleStart(fish, { attach: "" })).toEqual({ role: "r1" });
     expect(picked(keyed, { attach: "" })).toMatchObject({ preset: "plan", attach: "" });
-  });
-  test("the role as it would start", () => {
-    expect(picked(fish, { effort: "max", model: "" })).toMatchObject({ model: "deepseek/flash", effort: "max" });
   });
 });

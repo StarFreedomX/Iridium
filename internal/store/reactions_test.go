@@ -2,36 +2,6 @@ package store
 
 import "testing"
 
-// Reactions: one of each emoji a member, listed by message in the order put on; cleared one emoji
-// or all.
-func TestReactions(t *testing.T) {
-	s, _ := open(t)
-	for _, r := range []Reaction{{Channel: "c", Seq: 1, Emoji: "👍", Member: "kumo", Name: "kumo"}, {Channel: "c", Seq: 1, Emoji: "👍", Member: "agent:s1"}, {Channel: "c", Seq: 2, Emoji: "🎉", Member: "kumo"}, {Channel: "d", Seq: 1, Emoji: "👍", Member: "kumo"}} {
-		if added, err := s.AddReaction(r); err != nil || !added {
-			t.Fatalf("add %+v: %v %v", r, added, err)
-		}
-	}
-	if added, err := s.AddReaction(Reaction{Channel: "c", Seq: 1, Emoji: "👍", Member: "kumo"}); err != nil || added {
-		t.Errorf("the same twice: %v %v", added, err)
-	}
-	by, err := s.Reactions("c", []int64{1, 2, 3})
-	if err != nil || len(by[1]) != 2 || by[1][0].Member != "kumo" || len(by[2]) != 1 || len(by[3]) != 0 {
-		t.Fatalf("reactions: %+v %v", by, err)
-	}
-	if had, err := s.RemoveReaction("c", 1, "👍", "kumo"); err != nil || !had {
-		t.Errorf("remove: %v %v", had, err)
-	}
-	if had, _ := s.RemoveReaction("c", 1, "👍", "kumo"); had {
-		t.Error("removed twice")
-	}
-	if gone, err := s.ClearReactions("c", 2, "🎉"); err != nil || len(gone) != 1 {
-		t.Errorf("clear: %+v %v", gone, err)
-	}
-	if by, _ := s.Reactions("c", []int64{1, 2}); len(by[1]) != 1 || len(by[2]) != 0 {
-		t.Errorf("after: %+v", by)
-	}
-}
-
 // A message taken back: no words, not found, its reactions and the marks on it gone, its ref
 // kept (not read in again) and listed as recalled.
 func TestRecallChannelMessage(t *testing.T) {

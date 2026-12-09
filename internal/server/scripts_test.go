@@ -54,8 +54,7 @@ func TestScripts(t *testing.T) {
 			t.Errorf("woken twice: %s", m)
 		}
 	}
-	var runs []api.ScriptRun
-	l.want(200, "web", "GET", path+"/fish/runs", nil, &runs)
+	runs := l.scriptRuns(path+"/fish/runs", 1)
 	if len(runs) != 1 || runs[0].Trigger != "message" || runs[0].Seq != sr.Seq || runs[0].Code != 0 || runs[0].Said == 0 {
 		t.Fatalf("runs: %+v", runs)
 	}
@@ -145,48 +144,6 @@ func TestScripts(t *testing.T) {
 	l.waitSaid("web", ch, "event:", "删除了命令「bad」")
 }
 
-// A script's colour (kumo, 2026-12-08): one of the six or none, kept through a rename; its colour
-// alone no line in the channel, who changed it last as it was.
-func TestScriptColor(t *testing.T) {
-	t.Parallel()
-	l := start(t)
-	ch := l.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: l.work, Text: "first"})
-	l.waitReply("web", ch, "ok: first")
-	path := "/v1/internal/channels/" + ch + "/scripts"
-	var made, x api.Script
-	l.want(200, "web", "POST", path, api.NewScript{Name: "watch", Run: "true", On: []api.Trigger{{Command: "/watch"}}}, &made)
-	if made.Color != "" {
-		t.Fatalf("a colour at first: %+v", made)
-	}
-	green := api.ColorGreen
-	l.want(200, "web", "PATCH", path+"/watch", api.ScriptPatch{Color: &green}, &x)
-	if x.Color != api.ColorGreen || x.Changed != made.Changed {
-		t.Errorf("green: %+v", x)
-	}
-	for _, bad := range []api.Color{"gray", "#00ff00", "Green"} {
-		l.want(400, "web", "PATCH", path+"/watch", api.ScriptPatch{Color: &bad}, nil)
-	}
-	name := "watcher"
-	l.want(200, "web", "PATCH", path+"/watch", api.ScriptPatch{Name: &name}, &x)
-	var all []api.Script
-	l.want(200, "web", "GET", path, nil, &all)
-	if len(all) != 1 || all[0].Name != "watcher" || all[0].Color != api.ColorGreen {
-		t.Errorf("renamed: %+v", all)
-	}
-	none := api.Color("")
-	var off api.Script
-	l.want(200, "web", "PATCH", path+"/watcher", api.ScriptPatch{Color: &none}, &off)
-	if off.Color != "" || off.Name != "watcher" {
-		t.Errorf("taken off: %+v", off)
-	}
-	l.waitSaid("web", ch, "event:", "把命令「watch」改名为「watcher」")
-	for _, m := range l.said("web", ch) {
-		if strings.Contains(m, "修改了命令") {
-			t.Errorf("its colour told: %s", m)
-		}
-	}
-}
-
 // A script and an agent waking each other stop as two agents do: the agent's turns of words
 // alone counted, MaxIdle of them in a row (a script's own runs not).
 func TestScriptHops(t *testing.T) {
@@ -198,4 +155,18 @@ func TestScriptHops(t *testing.T) {
 		On: []api.Trigger{{Message: &api.MessageTrigger{From: []string{"agent:" + l.agentOf(ch)}}}}}, nil)
 	l.send("web", ch, api.Send{Text: "go"})
 	l.waitSaid("web", ch, "已暂停", fmt.Sprint(deliver.MaxIdle))
+}
+
+// scriptRuns gives the runs at path (a script's runs) once there are n: a run is kept just after
+// what it printed is said (runScript), so a test that saw that may ask before it is.
+func (l *live) scriptRuns(path string, n int) []api.ScriptRun {
+	l.t.Helper()
+	var runs []api.ScriptRun
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		runs = nil
+		l.want(200, "web", "GET", path, nil, &runs)
+		if len(runs) >= n || time.Now().After(deadline) {
+			return runs
+		}
+	}
 }

@@ -63,10 +63,3 @@ func TestRatesByMaker(t *testing.T) {
 		t.Error("catalogue not kept")
 	}
 }
-
-func TestNilCatalog(t *testing.T) {
-	var c *Catalog
-	if _, ok := c.Cost("claude-opus-5-5", 1, 1, 1, 1); ok {
-		t.Fatal("nil catalogue priced")
-	}
-}

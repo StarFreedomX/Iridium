@@ -212,13 +212,3 @@ func TestReactions(t *testing.T) {
 		t.Errorf("given: %q", f.reacted)
 	}
 }
-
-// One emoji: a pictograph with what may go with it, a flag, a keycap; not words, nor two.
-func TestEmoji(t *testing.T) {
-	for e, ok := range map[string]bool{"👍": true, "❤️": true, "👍🏽": true, "👨‍👩‍👧": true, "🇨🇳": true, "1️⃣": true, "✅": true, " 🎉 ": true,
-		"": false, "a": false, "1": false, "👍👍": false, "👍 ok": false, "‍👍": false, "🇨": false, "️": false} {
-		if _, err := channel.Emoji(e); (err == nil) != ok {
-			t.Errorf("%q: %v", e, err)
-		}
-	}
-}

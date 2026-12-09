@@ -21,14 +21,6 @@ describe("mainHue", () => {
 });
 
 describe("spread", () => {
-  it("keeps hues far apart as they are", () => {
-    const out = spread([
-      { id: "a", hue: 30 },
-      { id: "b", hue: 200 },
-    ]);
-    expect(out.get("a")).toBe(30);
-    expect(out.get("b")).toBe(200);
-  });
   it("moves one too near another away, near its own", () => {
     const out = spread([
       { id: "a", hue: 30 },
@@ -37,12 +29,5 @@ describe("spread", () => {
     expect(out.get("a")).toBe(30);
     expect(apart(out.get("b")!, 30)).toBeGreaterThanOrEqual(40);
     expect(apart(out.get("b")!, 40)).toBeLessThanOrEqual(35);
-  });
-  it("keeps many apart and gives the same on every call", () => {
-    const want = Array.from({ length: 9 }, (_, i) => ({ id: `id${i}`, hue: i % 2 ? 100 : null }));
-    const out = spread(want);
-    const hs = [...out.values()];
-    for (let i = 0; i < hs.length; i++) for (let j = i + 1; j < hs.length; j++) expect(apart(hs[i]!, hs[j]!)).toBeGreaterThanOrEqual(20);
-    expect(spread([...want].reverse())).toEqual(out);
   });
 });

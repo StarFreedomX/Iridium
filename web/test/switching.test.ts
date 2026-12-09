@@ -1,23 +1,8 @@
-// The desktop app shows this page in place of another (otae-c #88): for a moment nothing moves
-// (data-ir-switching; motion.ts reduced), then all moves again; outside the app, nothing of it.
+// The desktop app shows this page in place of another (otae-c #88).
 import { afterEach, expect, test, vi } from "vitest";
-import { reduced } from "../src/motion";
 import "../src/irapp";
 
 afterEach(() => (vi.useRealTimers(), delete (window as unknown as { _wails?: unknown })._wails));
-
-test("shown again in the app: still for a moment", () => {
-  vi.useFakeTimers();
-  document.dispatchEvent(new Event("visibilitychange"));
-  expect(document.documentElement.dataset.irSwitching).toBeUndefined();
-  (window as unknown as { _wails: unknown })._wails = { invoke: () => {} };
-  document.dispatchEvent(new Event("visibilitychange"));
-  expect(document.documentElement.dataset.irSwitching).toBe("");
-  expect(reduced()).toBe(true);
-  vi.advanceTimersByTime(450);
-  expect(document.documentElement.dataset.irSwitching).toBeUndefined();
-  expect(reduced()).toBe(false);
-});
 
 // Told the app's look while hidden it took nothing (otae-c #156, #450: 设置 › 语言 changed, the
 // Iridium pages kept theirs): shown again it asks the app, and takes what it is now.

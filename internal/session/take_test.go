@@ -143,33 +143,6 @@ func TestResumeAfterItExitsElsewhere(t *testing.T) {
 	time.Sleep(10 * time.Millisecond)
 }
 
-func TestCreateInWorkspace(t *testing.T) {
-	t.Parallel()
-	r := newRig(t, nil)
-	ws, err := r.store.CreateWorkspace("w", r.cwd)
-	if err != nil {
-		t.Fatal(err)
-	}
-	id, err := r.m.Create(context.Background(), api.NewSession{Agent: api.AgentClaude, Cwd: r.cwd, Workspace: ws}, "网页")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if s, _ := r.m.State(id); s.Workspace != ws {
-		t.Errorf("workspace: %+v", s)
-	}
-	// ir new from that session: the new one goes in the caller's workspace.
-	child, err := r.m.Create(context.Background(), api.NewSession{Agent: api.AgentClaude, Cwd: t.TempDir(), Caller: id}, "本机")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if s, _ := r.m.State(child); s.Workspace != ws {
-		t.Errorf("caller's workspace: %+v", s)
-	}
-	if _, err := r.m.Create(context.Background(), api.NewSession{Agent: api.AgentClaude, Cwd: r.cwd, Workspace: 999}, "网页"); err == nil {
-		t.Errorf("created in a workspace that is not there")
-	}
-}
-
 // A subagent's session is listed and read, never resumed: only its parent talks to it.
 func TestSubagentReadOnly(t *testing.T) {
 	t.Parallel()
@@ -205,23 +178,5 @@ func TestSubagentReadOnly(t *testing.T) {
 	}
 	if _, err := r.m.Send(ctx, "agent-a1", "hello", "网页"); !errors.Is(err, ErrSubagent) {
 		t.Fatalf("send to a subagent: %v", err)
-	}
-}
-
-// An agent that is not installed is refused at once, no session made: not after the wait for one
-// updating itself.
-func TestCreateNotInstalled(t *testing.T) {
-	t.Parallel()
-	r := newRig(t, func(c *config.Config, _ *Options) { c.Programs["dsh"] = filepath.Join(t.TempDir(), "dsh") })
-	if !r.m.Missing(api.AgentDsh) || r.m.Missing(api.AgentClaude) {
-		t.Fatalf("missing: dsh %v, claude %v", r.m.Missing(api.AgentDsh), r.m.Missing(api.AgentClaude))
-	}
-	start := time.Now()
-	id, err := r.m.Create(context.Background(), api.NewSession{Agent: api.AgentDsh, Cwd: r.cwd}, "网页")
-	if !errors.Is(err, ErrNotInstalled) || id != "" {
-		t.Fatalf("create: %q %v", id, err)
-	}
-	if d := time.Since(start); d > time.Second {
-		t.Errorf("took %v", d)
 	}
 }

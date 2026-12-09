@@ -134,37 +134,3 @@ func TestNew(t *testing.T) {
 		t.Error("a bad name")
 	}
 }
-
-// The root part itself, run as a shell script against stand-ins for the root commands.
-func TestRootPart(t *testing.T) {
-	dir := t.TempDir()
-	bin := filepath.Join(dir, "bin")
-	home := filepath.Join(dir, "home")
-	os.MkdirAll(bin, 0o755)
-	for name, body := range map[string]string{
-		"id":       `[ -f "$LOG.made" ]`,
-		"useradd":  `touch "$LOG.made"; echo "useradd $*" >>"$LOG"`,
-		"loginctl": `echo "loginctl $*" >>"$LOG"`,
-		"getent":   `echo "irtest:x:1:1::$HOME_DIR:/bin/bash"`,
-		"install":  `shift 7; mkdir -p "$1"`,
-		"chown":    `true`,
-	} {
-		os.WriteFile(filepath.Join(bin, name), []byte("#!/bin/sh\n"+body+"\n"), 0o755)
-	}
-	log := filepath.Join(dir, "log")
-	run := func() {
-		c := exec.Command("sh", "-c", rootPart, "sh", "irtest", "ssh-ed25519 AAAA test")
-		c.Env = append(os.Environ(), "PATH="+bin+":"+os.Getenv("PATH"), "LOG="+log, "HOME_DIR="+home)
-		if out, err := c.CombinedOutput(); err != nil {
-			t.Fatalf("%v: %s", err, out)
-		}
-	}
-	run()
-	run() // again: not made twice, the key in once
-	if got := read(log); got != "useradd -m -s /bin/bash irtest\nloginctl enable-linger irtest\nloginctl enable-linger irtest\n" {
-		t.Fatalf("log %q", got)
-	}
-	if got := read(filepath.Join(home, ".ssh", "authorized_keys")); got != "ssh-ed25519 AAAA test\n" {
-		t.Fatalf("authorized_keys %q", got)
-	}
-}

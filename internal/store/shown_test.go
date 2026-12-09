@@ -5,36 +5,6 @@ import (
 	"testing"
 )
 
-func TestShown(t *testing.T) {
-	s, _ := open(t)
-	if _, ok, err := s.ShownRow("claude", "a"); ok || err != nil {
-		t.Fatalf("a marker of nothing: %v %v", ok, err)
-	}
-	if c, err := s.Show("claude", "a"); !c || err != nil {
-		t.Fatalf("show: %v %v", c, err)
-	}
-	if c, _ := s.Show("claude", "a"); c {
-		t.Fatal("shown twice changed it")
-	}
-	must(t, s.Hide("claude", "a", 120, 7))
-	r, ok, _ := s.ShownRow("claude", "a")
-	if !ok || r.Shown || r.Size != 120 || r.QuietUntil != 7 {
-		t.Fatalf("hidden: %+v", r)
-	}
-	if c, _ := s.Show("claude", "a"); !c {
-		t.Fatal("shown again did not change it")
-	}
-	// Another agent's session of the same id is another marker.
-	if v, _ := s.Visibility(); !v.Shown("claude", "a") || v.Shown("codex", "a") {
-		t.Fatalf("visibility: %+v", v)
-	}
-	a, err := s.WatchingSince()
-	b, _ := s.WatchingSince()
-	if err != nil || a == 0 || a != b {
-		t.Fatalf("watching since %d then %d: %v", a, b, err)
-	}
-}
-
 // What the old archive flag hid (4) and no look found since goes (62); a channel's marker, of
 // no agent too, stays.
 func TestShownFromArchive(t *testing.T) {

@@ -23,7 +23,6 @@ import (
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/channel"
 	"github.com/kumoSleeping/iridium/internal/config"
-	"github.com/kumoSleeping/iridium/internal/ctx/assemble"
 	"github.com/kumoSleeping/iridium/internal/discover"
 	"github.com/kumoSleeping/iridium/internal/gate"
 	"github.com/kumoSleeping/iridium/internal/satori"
@@ -383,30 +382,6 @@ func TestLinkRemoteChannels(t *testing.T) {
 	b.wantSat(409, "web", "message.list", map[string]any{"channel_id": here}, nil)
 }
 
-// An agent of B is held to what it read of A's channel (docs/channels.md "发送检查"): having read
-// nothing, more than BehindMax there, refused with them; then it speaks.
-func TestLinkRemoteBehind(t *testing.T) {
-	t.Parallel()
-	b, a := start(t), start(t)
-	_, node := pairBoth(t, a, b)
-	g, err := a.s.st.CreateWorkspace("g", a.work+"/g")
-	if err != nil {
-		t.Fatal(err)
-	}
-	quiet := a.create(200, "socket", api.NewSession{Cwd: a.work})
-	a.s.st.Assign(quiet, g, true)
-	a.want(200, "socket", "PATCH", "/v1/internal/serverlinks/"+a.s.links.List()[0].ID, api.ServerLinkPatch{Groups: &[]int64{g}}, nil)
-	for n := range 13 {
-		a.wantSat(200, "socket", "message.create", map[string]any{"channel_id": quiet, "content": fmt.Sprintf("line %d", n)}, nil)
-	}
-	agent := "agent-in:" + b.create(200, "socket", api.NewSession{Cwd: b.work})
-	var e api.Error
-	if code := b.sat(agent, "message.create", map[string]any{"channel_id": node + "/" + quiet, "content": "first"}, &e); code != 409 || e.Code != "behind" || !strings.Contains(e.Message, "line 0") {
-		t.Fatalf("behind: %d %+v", code, e)
-	}
-	b.wantSat(200, agent, "message.create", map[string]any{"channel_id": node + "/" + quiet, "content": "read it all"}, nil)
-}
-
 func mustSeq(t *testing.T, id string) int64 {
 	t.Helper()
 	var n int64
@@ -721,27 +696,6 @@ func TestLinkRemoteWake(t *testing.T) {
 	}
 	if n != 1 || forged {
 		t.Fatalf("given %d times, forged %v", n, forged)
-	}
-}
-
-// An agent's message.create into its own work channel, another Iridium's: said, and told so
-// after what it had not read there (withUnseen, relay.Post's posted-in-work).
-func TestWithUnseen(t *testing.T) {
-	line := assemble.PostedInWork(assemble.Injection{}).String()
-	for _, x := range []struct{ raw, want string }{
-		{`[{"id":"3","_data":{"said":true,"unseen":"#2 a: b\n"}}]`, "#2 a: b\n" + line},
-		{`[{"id":"3","_data":{"said":true}}]`, line},
-		{`[{"id":"3"}]`, line},
-	} {
-		var ms []struct {
-			Data api.SendReply `json:"_data"`
-		}
-		if err := json.Unmarshal(withUnseen(json.RawMessage(x.raw), line), &ms); err != nil || len(ms) != 1 || ms[0].Data.Unseen != x.want {
-			t.Fatalf("%s: %+v %v", x.raw, ms, err)
-		}
-	}
-	if got := string(withUnseen(json.RawMessage(`{"not":"a list"}`), line)); got != `{"not":"a list"}` {
-		t.Fatalf("not a list: %s", got)
 	}
 }
 

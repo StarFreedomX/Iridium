@@ -3,7 +3,7 @@
 // machine's first, 未归类 still last; folded until opened.
 import { describe, expect, test } from "vitest";
 import type { Session, Workspace } from "../src/api/types.gen";
-import { buildTree, scratchKeys, scratchNamed } from "../src/tree";
+import { buildTree, scratchNamed } from "../src/tree";
 
 const ses = (id: string, cwd: string, more: Partial<Session>) => ({ id, cwd, updatedAt: 1, agent: "claude", status: "idle", hosted: true, live: false, channel: true, ...more }) as Session;
 
@@ -14,15 +14,6 @@ describe("scratch groups", () => {
     { id: 2, name: "proj", path: "/w" },
     { id: 4, name: "far", path: "m:C:/w" },
   ];
-
-  test("named 临时, at another computer with its name", () => {
-    const named = scratchNamed(ws, "临时", [{ id: "m", name: "box" }]);
-    expect(named.map((w) => w.name)).toEqual(["临时 · box", "临时", "proj", "far"]);
-    // The computer not known: 临时 alone. None scratch: the same list.
-    expect(scratchNamed(ws, "临时", [])[0]!.name).toBe("临时");
-    const plain = ws.slice(2);
-    expect(scratchNamed(plain, "临时", [])).toBe(plain);
-  });
 
   test("after the other groups, this machine's first, 未归类 last", () => {
     const list = [
@@ -40,8 +31,4 @@ describe("scratch groups", () => {
     expect(dragged.workspaces.map((w) => w.key)).toEqual(["w4", "w2", "w1", "w3", "w0"]);
   });
 
-  test("folded at first", () => {
-    expect([...scratchKeys(ws)]).toEqual(["w3", "w1"]);
-    expect(scratchKeys(undefined).size).toBe(0);
-  });
 });

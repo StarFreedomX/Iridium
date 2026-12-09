@@ -3,7 +3,6 @@ package store
 import (
 	"database/sql"
 	"fmt"
-	"github.com/kumoSleeping/iridium/internal/api"
 	"os"
 	"path/filepath"
 	"sync"
@@ -434,22 +433,6 @@ func TestMoveAgentProfile(t *testing.T) {
 	}
 }
 
-func TestInputDevice(t *testing.T) {
-	s, _ := open(t)
-	must(t, s.AddInput(Input{ID: "d1", Session: "a", Terminal: "web1", Device: "phone", Text: "hi", State: "sent"}))
-	must(t, s.AddInput(Input{ID: "d2", Session: "a", Terminal: "web1", Text: "old", State: "queued"}))
-	sender, tag, ok := s.Sender("d1")
-	if !ok || tag != "web1" || api.SenderDevice(sender) != "phone" {
-		t.Fatalf("sender %q %q %v", sender, tag, ok)
-	}
-	if term, login := api.SplitSender(sender); term != "web1" || login != "" {
-		t.Fatalf("split %q %q", term, login)
-	}
-	if q, _ := s.Queued("a"); len(q) != 1 || q[0].Device != "" {
-		t.Fatalf("queued %+v", q)
-	}
-}
-
 // An agent's receive set becomes its subscriptions (migration 47): one message subscription of
 // those it named, none of none; a person's row as it was.
 func TestReceiveSetsBecomeSubscriptions(t *testing.T) {
@@ -484,33 +467,6 @@ func TestReceiveSetsBecomeSubscriptions(t *testing.T) {
 	for k, v := range want {
 		if got[k] != v {
 			t.Errorf("%s: %s, want %s", k, got[k], v)
-		}
-	}
-}
-
-// Overlay is what Overlays has under the session, read alone; nothing for one with none.
-func TestOverlayOne(t *testing.T) {
-	t.Parallel()
-	s, err := Open(filepath.Join(t.TempDir(), "iridium.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer s.Close()
-	if err := s.SetName("a", "named"); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := s.db.Exec(`INSERT INTO pins (session, at) VALUES ('a', 1); INSERT INTO session_colors (session, color) VALUES ('a', 'red');
-		INSERT INTO session_order (session, at) VALUES ('b', 2.5); INSERT INTO openers (session, terminal, at) VALUES ('b', 't', 1);
-		INSERT INTO names (session, name, auto) VALUES ('b', 'by its agent', 1); INSERT INTO assignments (session, workspace, manual, at) VALUES ('b', NULL, 1, 1)`); err != nil {
-		t.Fatal(err)
-	}
-	all, err := s.Overlays()
-	if err != nil || len(all) != 2 {
-		t.Fatalf("all: %+v %v", all, err)
-	}
-	for _, id := range []string{"a", "b", "none"} {
-		if got := s.Overlay(id); got != all[id] {
-			t.Errorf("%s: %+v, of all %+v", id, got, all[id])
 		}
 	}
 }

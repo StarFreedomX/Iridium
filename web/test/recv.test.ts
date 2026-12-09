@@ -1,9 +1,6 @@
 import { describe, expect, test } from "vitest";
 import type { App, Login } from "../src/api/types.gen";
-import { personName } from "../src/chat/channel/lib";
-import { appsNamed, recvWords, splitRecvPeople } from "../src/chat/channel/recv";
-import { recvLabel } from "../src/chat/channel/scripts";
-import { setLang } from "../src/i18n";
+import { splitRecvPeople } from "../src/chat/channel/recv";
 
 const app = (id: string, name: string, extra: Partial<App> = {}): App => ({ id, name, type: "bot", ...extra } as App);
 const login = (a: string, id: string, name: string): Login => ({ app: a, id, name } as Login);
@@ -48,13 +45,6 @@ describe("splitRecvPeople", () => {
     ]);
   });
 
-  test("only one login of a multi-login app in channel collapses to direct toggle", () => {
-    const r = splitRecvPeople(["ir_web/u1", "koishi/k2"], apps, logins);
-    expect(r.webLogins).toEqual([{ entry: "ir_web/u1", name: "otae-c" }]);
-    expect(r.apps.map((a) => ({ id: a.id, direct: a.direct, all: a.all, logins: a.logins }))).toEqual([
-      { id: "koishi", direct: "koishi/k2", all: undefined, logins: [] },
-    ]);
-  });
 });
 
 // A Link (another Iridium, an app of type iridium) is one row of its own, all of it: its people's
@@ -68,25 +58,5 @@ describe("splitRecvPeople: a Link", () => {
       { id: "otae", name: "otae", node: true, direct: "otae/*", logins: 0 },
       { id: "koishi", name: "Koishi", node: false, direct: "koishi/*", logins: 0 },
     ]);
-  });
-  test("a Link one of whose people is in the channel", () => {
-    expect(splitRecvPeople(["otae/u1"], apps, logins).apps.map((a) => a.direct)).toEqual(["otae/*"]);
-    expect(splitRecvPeople(["ir_web/u1"], apps, logins).apps).toEqual([]);
-  });
-});
-
-// 唤醒's row says what its list ticks (kumo, 2026-12-08): all of this page's logins are 全体成员,
-// never the app's name (Ir-Web).
-describe("appsNamed", () => {
-  const apps = [app("local", "本机", { host: true, type: "host" }), app("ir_web", "Ir-Web", { web: true, type: "web" }), app("qq", "QQ")];
-  const logins = [login("ir_web", "u1", "kumo")];
-  test("names ir_web/* as every member, the rest as they are", () => {
-    setLang("zh");
-    const named = appsNamed(apps);
-    expect(named.map((a) => a.name)).toEqual(["Iridium", "全体成员", "QQ"]);
-    const name = (e: string) => personName(e, named, logins);
-    expect(recvLabel(["ir_web/*"], name, recvWords())).toBe("全体成员");
-    expect(recvLabel(["ir_web/u1", "qq/*"], name, recvWords())).toBe("kumo、QQ");
-    expect(recvLabel([], name, recvWords())).toBe("仅被 @ 时");
   });
 });

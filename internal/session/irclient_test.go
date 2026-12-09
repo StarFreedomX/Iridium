@@ -153,7 +153,10 @@ func TestToDesktop(t *testing.T) {
 	const id = "dddddddd-dddd-4ddd-8ddd-dddddddddddd"
 	there := t.TempDir()
 	hub := &remote.Hub{Logf: t.Logf}
-	r := newRig(t, func(_ *config.Config, o *Options) { o.Remote = hub; o.Discovery = desktopFinder{id: id, cwd: there, here: true} })
+	r := newRig(t, func(_ *config.Config, o *Options) {
+		o.Remote = hub
+		o.Discovery = desktopFinder{id: id, cwd: there, here: true}
+	})
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) { hub.ServeLocal(w, req, "m1", "pc") }))
 	t.Cleanup(srv.Close)
 	desktop := filepath.Join(there, "desktop")

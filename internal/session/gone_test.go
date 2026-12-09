@@ -112,7 +112,8 @@ func TestFolderGone(t *testing.T) {
 	}
 
 	// At work as it goes: not gone (nor stopped) till its turn ends.
-	if _, err := r.m.Send(ctx, id, "LONGWAIT", "网页"); err != nil {
+	release := filepath.Join(t.TempDir(), "release")
+	if _, err := r.m.Send(ctx, id, release+" UNTIL", "网页"); err != nil {
 		t.Fatal(err)
 	}
 	r.waitState(id, "at work", func(s *api.SessionState) bool { return s.Status == api.StatusRunning })
@@ -121,6 +122,7 @@ func TestFolderGone(t *testing.T) {
 	if s := row(); s.Gone || s.Archived {
 		t.Fatalf("at work, its folder gone: %+v", s)
 	}
+	os.WriteFile(release, nil, 0o600)
 	r.waitState(id, "gone once its turn ended", func(s *api.SessionState) bool { return s.Status == api.StatusIdle && s.Gone })
 	r.m.SettleList()
 	if s := row(); !s.Gone || !s.Archived {

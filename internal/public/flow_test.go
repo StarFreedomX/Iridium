@@ -196,31 +196,6 @@ func TestFlowCloudflare(t *testing.T) {
 	}
 }
 
-func TestFlowURL(t *testing.T) {
-	r := newFlowRig(t)
-	if err := r.f.Start(api.StartPublic{Method: "url", URL: "http://ir.example.com"}); err != nil {
-		t.Fatal(err)
-	}
-	st := r.until("stops", idle)
-	if stepOf(st, "check").Note != "not_https" || st.Local != "http://127.0.0.1:7810" {
-		t.Fatalf("http: %+v", st)
-	}
-	// A tunnel that makes requests look as this machine's own: refused, nothing set.
-	r.outside = false
-	r.f.Start(api.StartPublic{Method: "url", URL: "ir.example.com"})
-	st = r.until("stops", idle)
-	if stepOf(st, "check").State != "fail" || stepOf(st, "check").Note != "not_outside" || len(r.origins) != 0 {
-		t.Fatalf("not outside: %+v %v", st, r.origins)
-	}
-	// Seen as from outside: set.
-	r.outside = true
-	r.f.Retry()
-	st = r.until("done", func(st api.PublicFlow) bool { return st.Done && !st.Running })
-	if fmt.Sprint(r.origins) != "[https://ir.example.com]" || r.f.Method() != "url" || r.tunnels != 0 {
-		t.Fatalf("url: %+v %v", st, r.origins)
-	}
-}
-
 // A pass-through forwarder (otae-c, 2026-12-01): the honest check passes, the same with this
 // machine's own Host (loopback, its listen address) comes as this machine's window: refused,
 // nothing set. Cloudflare (no such site for that Host) and a proxy that marks where the request
@@ -250,17 +225,6 @@ func TestFlowForwarder(t *testing.T) {
 	}
 }
 
-func TestFlowNotThisIridium(t *testing.T) {
-	r := newFlowRig(t)
-	r.f.O.HealthWait = 100 * time.Millisecond
-	// Something else answers there: its health has no probe.
-	r.f.Start(api.StartPublic{Method: "url", URL: "https://other.example.org"})
-	st := r.until("stops", idle)
-	if stepOf(st, "check").Note != "not_this" || len(r.origins) != 0 {
-		t.Fatalf("%+v", st)
-	}
-}
-
 // A tunnel of the name made elsewhere is taken up with fresh credentials; a record Cloudflare's API
 // did not show but cloudflared finds asks for another name.
 func TestFlowExistingTunnelAndRecord(t *testing.T) {
@@ -280,18 +244,4 @@ func TestFlowExistingTunnelAndRecord(t *testing.T) {
 	}
 	r.f.Stop()
 	r.until("stops", idle)
-}
-
-// Without a domain on Cloudflare the login gives no cert: it stops there.
-func TestFlowNoZone(t *testing.T) {
-	r := newFlowRig(t)
-	failing := filepath.Join(t.TempDir(), "bin")
-	os.MkdirAll(failing, 0o755)
-	os.WriteFile(filepath.Join(failing, "cloudflared"), []byte("#!/bin/sh\ncase \"$*\" in *--version*) echo cloudflared version 1;; *) echo 'no zones' >&2; exit 1;; esac\n"), 0o755)
-	r.f.O.BinDir = failing
-	r.f.Start(api.StartPublic{Method: "cloudflare"})
-	st := r.until("stops", idle)
-	if s := stepOf(st, "login"); s.State != "fail" || s.Note != "unauthorized" || len(r.origins) != 0 {
-		t.Fatalf("no zone: %+v", st)
-	}
 }

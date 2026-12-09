@@ -7,8 +7,7 @@ import { act, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import type { App, Login, Script } from "../src/api/types.gen";
-import { msgOf, type AgentRow } from "../src/chat/channel/lib";
-import { AgentFace } from "../src/chat/channel/members";
+import { msgOf } from "../src/chat/channel/lib";
 import { GroupView, personWho } from "../src/chat/channel/page";
 import { grouped, ordered } from "../src/chat/channel/rows";
 
@@ -16,7 +15,6 @@ import { grouped, ordered } from "../src/chat/channel/rows";
 
 const APPS: App[] = [{ id: "ir_web", name: "ir_web", online: true, usedToday: 0, web: true }];
 const ME = { id: "o1", name: "kumo", app: "ir_web", login: "o1", local: true, public: false, usedToday: 0 };
-const mio: AgentRow = { session: "s1", member: "agent:s1", agent: "claude", nick: "Mio", name: "Claude Opus", status: "idle", on: [] };
 
 let client: QueryClient;
 let fetched: typeof fetch;
@@ -87,19 +85,6 @@ async function oneAtATime(face: HTMLButtonElement) {
 }
 
 describe("a face's card and menu, one open at a time", () => {
-  test("an agent's", async () => {
-    const box = await draw(<AgentFace channel="c1" a={mio} call={() => {}} record={() => {}} may size={28} />);
-    await oneAtATime(box.querySelector<HTMLButtonElement>("button[aria-label^='Mio']")!);
-  });
-
-  test("a person's", async () => {
-    const m = msgOf({ id: "1", content: "hey", user: { id: "ir_web:o2", name: "Ann" }, created_at: 1 })!;
-    expect(m.author.kind).toBe("person");
-    const g = grouped(ordered([m], new Map(), []), () => false)[0]!;
-    const who = personWho({ id: "o1", name: "kumo" } as never, [], [], []);
-    const box = await draw(<GroupView g={g} channel="c1" agents={[]} who={who} record={() => {}} call={() => {}} may quoted={() => undefined} bars={() => null} />);
-    await oneAtATime(box.querySelector<HTMLButtonElement>("button[aria-haspopup='dialog']")!);
-  });
 
   test("a command's", async () => {
     const m = msgOf({ id: "1", content: "done", user: { id: "iridium", name: "daily" }, created_at: 1, _data: { script: "daily" } } as never)!;

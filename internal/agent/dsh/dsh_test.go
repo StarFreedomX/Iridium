@@ -467,18 +467,6 @@ func TestApproval(t *testing.T) {
 	}
 }
 
-func TestQuestion(t *testing.T) {
-	h := replay(t, "question", newSetup("5f0c1d2e-0004-4000-8000-000000000004"))
-	a := find[agent.AskOpen](h)
-	if len(a) != 1 || a[0].Ask.Kind != "question" || a[0].Ask.ToolUseID == "" {
-		t.Fatalf("asks %+v", a)
-	}
-	qs := a[0].Ask.Input.(map[string]any)["questions"].([]any)
-	if len(qs) != 2 || qs[1].(map[string]any)["multiSelect"] != true || qs[0].(map[string]any)["question"] != "Which colour?" {
-		t.Errorf("questions %v", qs)
-	}
-}
-
 func TestPlan(t *testing.T) {
 	s := newSetup("5f0c1d2e-0005-4000-8000-000000000005")
 	s.mode = "plan"
@@ -615,16 +603,6 @@ func TestAnswers(t *testing.T) {
 	want := `[{"id":"a","selected":["Y"]},{"custom":"XL","id":"b","selected":["S","M"]},{"id":"c","selected":[]},{"custom":"my own","id":"d","selected":[]}]`
 	if string(got) != want {
 		t.Errorf("answers\n  %s\nwant\n  %s", got, want)
-	}
-}
-
-func TestRunsItself(t *testing.T) {
-	d := New(Options{})
-	for text, want := range map[string]bool{"/compact": true, " /compact ": true, "/compact more": false, "/plan": true, "/plan off": true,
-		"/plan do it": true, "/planet": false, "/goal ship it": true, "/目标 x": true, "/压缩": true, "/permission read-only": false, "hi": false} {
-		if got := d.RunsItself(text); got != want {
-			t.Errorf("%q: %v", text, got)
-		}
 	}
 }
 

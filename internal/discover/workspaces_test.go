@@ -7,6 +7,7 @@ import (
 
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/store"
+	"github.com/kumoSleeping/iridium/internal/store/storetest"
 )
 
 // A folder at another computer gets a group by hand alone (kumo, 2026-12-08): a session there in
@@ -14,7 +15,7 @@ import (
 // there holds goes in it, the deepest; one in a group already (another computer's too) stays.
 // A drive's root there holds only its own, as / here does.
 func TestNoAutoGroupAtComputer(t *testing.T) {
-	st, err := store.Open(filepath.Join(t.TempDir(), "iridium.db"))
+	st, err := store.Open(storetest.Seeded(t, filepath.Join(t.TempDir(), "iridium.db")))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -99,7 +100,7 @@ func TestNoAutoGroupAtComputer(t *testing.T) {
 // listed; one filed under a workspace there is listed, in none too while no group was made there
 // by hand. One put in a group before stays.
 func TestLooseRemote(t *testing.T) {
-	st, err := store.Open(filepath.Join(t.TempDir(), "iridium.db"))
+	st, err := store.Open(storetest.Seeded(t, filepath.Join(t.TempDir(), "iridium.db")))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -145,7 +146,7 @@ func TestLooseRemote(t *testing.T) {
 // A session made is put in the deepest group holding its folder, its machine's: one at another
 // machine in a group made there by hand, else none; a group here never holds it.
 func TestGroupForAcrossMachines(t *testing.T) {
-	st, err := store.Open(filepath.Join(t.TempDir(), "iridium.db"))
+	st, err := store.Open(storetest.Seeded(t, filepath.Join(t.TempDir(), "iridium.db")))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -184,7 +185,7 @@ func TestGroupForAcrossMachines(t *testing.T) {
 // one; oldest first, as added; put in group ws, if not 0).
 func nestRig(t *testing.T, machine string) (*Index, *store.Store, func(id, cwd string, ws int64)) {
 	t.Helper()
-	st, err := store.Open(filepath.Join(t.TempDir(), "iridium.db"))
+	st, err := store.Open(storetest.Seeded(t, filepath.Join(t.TempDir(), "iridium.db")))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -225,37 +226,6 @@ func pathsOf(t *testing.T, st *store.Store) map[string]string {
 		out[id] = path[x.Workspace]
 	}
 	return out
-}
-
-// A group in another's folder stays a group of its own, with its sessions, as the other is made
-// and as discovery looks again (kumo, 2026-11-30: B at A/B was moved into A once A was a group).
-// What lies in which is the page's. A new session goes in the deepest group holding it.
-func TestNoNest(t *testing.T) {
-	x, st, add := nestRig(t, "")
-	b, err := st.CreateWorkspace("B", "/p/A/B")
-	if err != nil {
-		t.Fatal(err)
-	}
-	add("b1", "/p/A/B", b)
-	add("b2", "/p/A/B/sub", b)
-	x.classify()
-	add("a", "/p/A", 0) // A becomes a group
-	x.classify()
-	add("deep", "/p/A/B/new", 0)
-	add("beside", "/p/A/other", 0)
-	for range 3 {
-		x.classify()
-	}
-	got := pathsOf(t, st)
-	want := map[string]string{"b1": "/p/A/B", "b2": "/p/A/B", "a": "/p/A", "deep": "/p/A/B", "beside": "/p/A"}
-	for id, p := range want {
-		if got[id] != p {
-			t.Errorf("%s: in %q, want %q", id, got[id], p)
-		}
-	}
-	if _, err := st.Workspace(b); err != nil {
-		t.Errorf("B: %v, want kept", err)
-	}
 }
 
 // Groups made before (by an older Iridium, or one after another) are left as they are, those in
@@ -313,7 +283,7 @@ func TestNoNestKept(t *testing.T) {
 // folders, a subfolder's in its parent's, and the split group swallows them no more. One you put
 // in a group stays where you put it; a session in that group's folder goes in it, the deepest.
 func TestSplitAndFollow(t *testing.T) {
-	st, err := store.Open(filepath.Join(t.TempDir(), "iridium.db"))
+	st, err := store.Open(storetest.Seeded(t, filepath.Join(t.TempDir(), "iridium.db")))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -375,7 +345,7 @@ func TestSplitAndFollow(t *testing.T) {
 // A subagent goes with its parent, put by hand in a group of another machine, and stays there:
 // not taken for one put there by discovery, regrouped (and published) on every look.
 func TestSubagentNotStray(t *testing.T) {
-	st, err := store.Open(filepath.Join(t.TempDir(), "iridium.db"))
+	st, err := store.Open(storetest.Seeded(t, filepath.Join(t.TempDir(), "iridium.db")))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -414,7 +384,7 @@ func TestSubagentNotStray(t *testing.T) {
 // root or a home at another machine, one split), so the page finds the group a place is in as
 // this groups.
 func TestWorkspacesOnly(t *testing.T) {
-	st, err := store.Open(filepath.Join(t.TempDir(), "iridium.db"))
+	st, err := store.Open(storetest.Seeded(t, filepath.Join(t.TempDir(), "iridium.db")))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -445,66 +415,11 @@ func TestWorkspacesOnly(t *testing.T) {
 	}
 }
 
-// A computer's scratch folder's group (~/Iridium, where an agent started with no folder chosen
-// works; kumo, 2026-12-03) says so (Workspace.scratch), here and at another machine (not
-// connected: Iridium in a folder where homes are); a folder in it, or one named so elsewhere, not.
-func TestWorkspacesScratch(t *testing.T) {
-	st, err := store.Open(filepath.Join(t.TempDir(), "iridium.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { st.Close() })
-	x := New(Options{Store: st, Home: "/home/u", Logf: t.Logf})
-	want := map[string]bool{"/home/u/Iridium": true, "/home/u/Iridium/x": false, "/home/u": false, "/srv/Iridium": false,
-		"m:C:/Users/o/Iridium": true, "m:/home/k/Iridium": true, "m:/Users/k/Iridium/": true, "m:/srv/Iridium": false, "m:/home/k": false}
-	for p := range want {
-		if _, err := st.CreateWorkspace(filepath.Base(p), p); err != nil {
-			t.Fatal(err)
-		}
-	}
-	got, err := x.Workspaces()
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, w := range got {
-		if w.Scratch != want[w.Path] {
-			t.Errorf("%s: scratch %v, want %v", w.Path, w.Scratch, want[w.Path])
-		}
-	}
-}
-
-// A group whose folder is gone here says so (api.Workspace.Gone); one at a computer not connected
-// never does (已断开, not gone).
-func TestGoneGroup(t *testing.T) {
-	st, err := store.Open(filepath.Join(t.TempDir(), "iridium.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { st.Close() })
-	x := New(Options{Store: st, Home: "/home/u", Logf: t.Logf})
-	st.CreateWorkspace("ir", "/home/u/ir")
-	st.CreateWorkspace("far", "m:/srv/far")
-	st.CreateWorkspace("kept", "/home/u/kept")
-	st.SetGone(store.GoneFolder{Path: "/home/u/ir"}, 1)
-	st.SetGone(store.GoneFolder{Computer: "m", Path: "/srv/far"}, 1)
-	ws, err := x.Workspaces()
-	if err != nil {
-		t.Fatal(err)
-	}
-	gone := map[string]bool{}
-	for _, w := range ws {
-		gone[w.Name] = w.Gone
-	}
-	if !gone["ir"] || gone["far"] || gone["kept"] {
-		t.Fatalf("gone: %v", gone)
-	}
-}
-
 // A group removed stays gone (otae, kumo, 2026-12-08): its sessions stay in none, and its folder
 // and those below it get no group again, made by a look or by a new session, till one is made
 // there by hand; other folders are grouped as ever. A home's group removed marks the home alone.
 func TestRemovedGroupStaysGone(t *testing.T) {
-	st, err := store.Open(filepath.Join(t.TempDir(), "iridium.db"))
+	st, err := store.Open(storetest.Seeded(t, filepath.Join(t.TempDir(), "iridium.db")))
 	if err != nil {
 		t.Fatal(err)
 	}

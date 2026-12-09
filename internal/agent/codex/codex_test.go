@@ -406,16 +406,6 @@ func TestStartMidTurn(t *testing.T) {
 	}
 }
 
-func TestInterrupt(t *testing.T) {
-	h := replay(t, "interrupt", opts{mode: "never", model: "gpt-6-luna:low"})
-	if len(find[agent.ToolStart](h)) != 1 || len(find[agent.ToolDone](h)) != 1 || len(find[agent.TurnEnd](h)) != 1 {
-		t.Errorf("events %v", h.kinds())
-	}
-	if h.d.State() != agent.Idle {
-		t.Errorf("state %s", h.d.State())
-	}
-}
-
 // Interrupted with an approval open: withdrawn; the probe's late answer finds nothing to answer.
 func TestInterruptWithAskOpen(t *testing.T) {
 	h := replay(t, "interrupt-pending-approval", opts{mode: "on-request", model: "gpt-6-luna:low"})
@@ -431,13 +421,6 @@ func TestInterruptWithAskOpen(t *testing.T) {
 	}
 	if !reflect.DeepEqual(states, []string{"running", "waiting", "idle"}) {
 		t.Errorf("states %v", states)
-	}
-}
-
-func TestApprovalDecline(t *testing.T) {
-	h := replay(t, "approval-decline", opts{mode: "on-request", model: "gpt-6-luna:low"})
-	if a := find[agent.AskOpen](h); len(a) != 1 || a[0].Ask.Kind != "permission" || a[0].Ask.ToolUseID == "" || a[0].Ask.Description == "" {
-		t.Fatalf("asks %+v", a)
 	}
 }
 

@@ -22,6 +22,7 @@ import (
 	"github.com/kumoSleeping/iridium/internal/satori"
 	"github.com/kumoSleeping/iridium/internal/session"
 	"github.com/kumoSleeping/iridium/internal/store"
+	"github.com/kumoSleeping/iridium/internal/store/storetest"
 	"github.com/kumoSleeping/iridium/internal/testagent"
 	"github.com/kumoSleeping/iridium/internal/webapp"
 )
@@ -48,7 +49,7 @@ func newRestartRig(t *testing.T) *restartRig {
 	cfg.Programs = testagent.Programs(t, bin)
 	cfg.Public.Origin = "https://ir.example.com"
 	os.MkdirAll(cfg.StateDir, 0o700)
-	st, err := store.Open(filepath.Join(cfg.StateDir, "iridium.db"))
+	st, err := store.Open(storetest.Seeded(t, filepath.Join(cfg.StateDir, "iridium.db")))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -261,107 +262,6 @@ func (s *Server) noteOrigin(c caller, id, via string) {
 	s.turns.last[id] = o
 	s.turns.mu.Unlock()
 	s.keepOrigin(originKey(id), &o)
-}
-
-// forget forgets all in memory, as a restart does.
-func (o *origins) forget() {
-	o.mu.Lock()
-	o.turn, o.pending, o.inputs, o.last, o.ended = nil, nil, nil, nil, nil
-	o.mu.Unlock()
-}
-
-// The case kumo raised (2026-11-30): in a channel a guest enters, the guest sets a
-// background task going; one not a guest then speaks to the agent (its own turn not a guest); the turn
-// the agent begins itself as the task ends is a guest's with no channels, not the non-guest
-// one's who spoke last: no settings, no new session, a credential only as one not a guest allows.
-func TestSelfBegunTurnNotTheLastSpeakers(t *testing.T) {
-	t.Parallel()
-	w := newAccessWorld(t)
-	l, s := w.l, w.l.s
-	agent, nick := w.helperA, "@"+s.ch.Name(w.helperA)
-	l.want(200, "socket", "PUT", "/v1/internal/secrets/TOKEN", api.SetSecret{Value: "v-123"}, nil)
-	say := func(k byte, words string) {
-		t.Helper()
-		if code := w.sat(k, "message.create", map[string]any{"channel_id": w.a, "content": nick + " " + words}, nil); code != 200 {
-			t.Fatalf("%c says %q: %d", k, words, code)
-		}
-	}
-	asked := func() api.Ask {
-		t.Helper()
-		for end := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
-			if st, err := s.m.State(agent); err == nil && len(st.Asks) > 0 {
-				return st.Asks[0]
-			}
-			if time.Now().After(end) {
-				t.Fatal("no ask")
-			}
-		}
-	}
-	allow := func(a api.Ask) {
-		t.Helper()
-		if code := w.sat('H', "internal/button", map[string]any{"id": "ask:" + agent + ":" + a.RequestID, "option": "allow"}, nil); code != 200 {
-			t.Fatalf("the host allows it: %d", code)
-		}
-		for end := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
-			if st, err := s.m.State(agent); err == nil && len(st.Asks) == 0 && st.Status == api.StatusIdle {
-				return
-			}
-			if time.Now().After(end) {
-				t.Fatal("its turn not over")
-			}
-		}
-	}
-	in := "agent-in:" + agent
-
-	say('B', "build it BGASKING")
-	task := ""
-	for end := time.Now().Add(10 * time.Second); task == ""; time.Sleep(20 * time.Millisecond) {
-		if h := l.held(agent); len(h) == 1 && len(h[0].Tasks) == 1 {
-			if st, err := s.m.State(agent); err == nil && st.Status == api.StatusIdle {
-				task = h[0].Tasks[0]
-			}
-		}
-		if time.Now().After(end) {
-			t.Fatalf("no task held: %+v", l.held(agent))
-		}
-	}
-
-	// The not a guest one's own turn: not a guest.
-	say('T', "look ASK")
-	a := asked()
-	if o, ok := s.originOf(agent); !ok || o.Login != w.kumo {
-		t.Fatalf("the non-guest's turn: %+v %v", o, ok)
-	}
-	if code := l.do(in, "GET", "/v1/internal/settings", nil, nil); code != 200 {
-		t.Fatalf("its agent's ir in the non-guest's turn: %d", code)
-	}
-	allow(a)
-
-	// The task ends: a turn of its own, waiting on its ask.
-	l.want(200, "socket", "POST", "/v1/internal/sessions/"+agent+"/tasks/"+task+"/stop", nil, nil)
-	asked()
-	if o, ok := s.originOf(agent); !ok || o.Login != unknownOrigin || s.nonGuestID(o) {
-		t.Fatalf("the turn it began itself: %+v %v", o, ok)
-	}
-	if code := l.do(in, "GET", "/v1/internal/settings", nil, nil); code != 403 {
-		t.Fatalf("settings by its agent's ir: %d", code)
-	}
-	if code := l.do(in, "POST", "/v1/channel.create", map[string]any{"_data": map[string]any{"cwd": l.work}}, nil); code != 403 {
-		t.Fatalf("a session made by its agent's ir: %d", code)
-	}
-	var p api.Pending
-	if code := l.do(in, "POST", "/v1/internal/secrets/use", api.UseSecrets{Names: []string{"TOKEN"}, Command: "x"}, &p); code != 202 || !p.Need.Always {
-		t.Fatalf("a credential used by its agent's ir: %d %+v", code, p.Need)
-	}
-	if o, ok := s.keptOriginOf(originKey(agent)); !ok || o.Login != unknownOrigin {
-		t.Fatalf("kept for it: %+v %v", o, ok)
-	}
-	allow(asked())
-	for end := time.Now().Add(10 * time.Second); s.st.Kept(originKey(agent)) != ""; time.Sleep(20 * time.Millisecond) {
-		if time.Now().After(end) {
-			t.Fatal("kept after its end")
-		}
-	}
 }
 
 // An input joining a turn: never toward the non-guest. One not a guest's joining a guest's turn

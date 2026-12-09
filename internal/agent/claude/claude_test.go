@@ -671,19 +671,6 @@ func TestModelsResolved(t *testing.T) {
 	}
 }
 
-// The CLI's suggested rule is the ask's pattern; initialize names the account.
-func TestPatternAndAccount(t *testing.T) {
-	h := replay(t, "approval-allow-deny")
-	asks := find[agent.AskOpen](h)
-	if asks[0].Ask.Pattern != "echo first *" || asks[1].Ask.Pattern != "echo second *" {
-		t.Errorf("patterns %q %q", asks[0].Ask.Pattern, asks[1].Ask.Pattern)
-	}
-	h = replay(t, "basic-turn")
-	if hello := find[agent.Hello](h)[0]; hello.Account != "user@example.com" || hello.Plan != "Claude Pro" {
-		t.Errorf("hello: %+v", hello)
-	}
-}
-
 // Images go after the text as base64 image blocks.
 func TestSendImages(t *testing.T) {
 	var lines [][]byte

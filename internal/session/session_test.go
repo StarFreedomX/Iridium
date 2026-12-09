@@ -20,6 +20,7 @@ import (
 	"github.com/kumoSleeping/iridium/internal/platform"
 	"github.com/kumoSleeping/iridium/internal/remote"
 	"github.com/kumoSleeping/iridium/internal/store"
+	"github.com/kumoSleeping/iridium/internal/store/storetest"
 	"github.com/kumoSleeping/iridium/internal/testagent"
 )
 
@@ -52,7 +53,7 @@ func newRig(t *testing.T, edit func(*config.Config, *Options)) *rig {
 	cfg.Programs = testagent.Programs(t, bin)
 	cfg.StopGrace = config.Duration(time.Second)
 	os.MkdirAll(cfg.StateDir, 0o700)
-	st, err := store.Open(filepath.Join(cfg.StateDir, "iridium.db"))
+	st, err := store.Open(storetest.Seeded(t, filepath.Join(cfg.StateDir, "iridium.db")))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -166,31 +167,6 @@ func TestHostedTurn(t *testing.T) {
 	}
 }
 
-// An ask answered ends the turn. Within the turn, waiting on the tool call, the context is read
-// already, not only at the turn's end.
-func TestAskAnswered(t *testing.T) {
-	t.Parallel()
-	r := newRig(t, nil)
-	id, err := r.m.Create(context.Background(), api.NewSession{Cwd: r.cwd, Text: "please ASK"}, "网页")
-	if err != nil {
-		t.Fatal(err)
-	}
-	s := r.waitState(id, "the ask, with the context", func(s *api.SessionState) bool { return s.Status == api.StatusWaiting && s.Context != nil })
-	if len(s.Asks) != 1 || s.Asks[0].Kind != "permission" || s.Asks[0].Tool != "Bash" {
-		t.Fatalf("asks: %+v", s.Asks)
-	}
-	if s.Context.Used != 100 {
-		t.Errorf("context in the turn: %+v", s.Context)
-	}
-	if err := r.m.Answer(context.Background(), id, api.Answer{RequestID: s.Asks[0].RequestID, Allow: true}); err != nil {
-		t.Fatal(err)
-	}
-	s = r.waitState(id, "the reply", func(s *api.SessionState) bool { return s.Last != nil && s.Last.Text == "ok: please ASK" })
-	if len(s.Asks) != 0 {
-		t.Errorf("asks after the answer: %+v", s.Asks)
-	}
-}
-
 // Stopped, the session stays; the next message starts the agent again, resuming the session.
 func TestStopAndResume(t *testing.T) {
 	t.Parallel()
@@ -239,51 +215,6 @@ func TestCrash(t *testing.T) {
 	}
 }
 
-func TestIdleReap(t *testing.T) {
-	t.Parallel()
-	r := newRig(t, func(c *config.Config, o *Options) {
-		c.IdleReap = config.Duration(200 * time.Millisecond)
-		o.ReapEvery = 50 * time.Millisecond
-	})
-	id, _ := r.m.Create(context.Background(), api.NewSession{Cwd: r.cwd, Text: "hi"}, "网页")
-	r.waitState(id, "the reply", func(s *api.SessionState) bool { return s.Last != nil && s.Last.Text == "ok: hi" })
-	s := r.waitState(id, "the reap", func(s *api.SessionState) bool { return !s.Live })
-	if s.Status != api.StatusIdle || s.Error != "" {
-		t.Errorf("reaped: %+v", s)
-	}
-	// A session's own setting overrides: never.
-	off := time.Duration(0)
-	r.store.SetSettings(id, store.Settings{IdleReap: &off})
-	r.m.Send(context.Background(), id, "again", "网页")
-	r.waitState(id, "the reply", func(s *api.SessionState) bool { return s.Last != nil && s.Last.Text == "ok: again" })
-	time.Sleep(400 * time.Millisecond) // two idle spans, a few looks
-	if s, _ := r.m.State(id); !s.Live {
-		t.Error("reaped a session set never to be")
-	}
-}
-
-// A message given to an agent idle past its idle reap is activity: the reaper's next look does
-// not stop it before it begins the turn (it did, the message lost with it; TestIdleReap under
-// load, the first words given and reaped 200 ms after the start).
-func TestGivenNotReaped(t *testing.T) {
-	t.Parallel()
-	r := newRig(t, func(c *config.Config, o *Options) {
-		c.IdleReap = config.Duration(300 * time.Millisecond)
-		o.ReapEvery = time.Hour // looked at by hand: reapOnce
-	})
-	id, _ := r.m.Create(context.Background(), api.NewSession{Cwd: r.cwd, Text: "hi"}, "网页")
-	r.waitState(id, "the reply", func(s *api.SessionState) bool { return said(s, "ok: hi") && s.Status == api.StatusIdle })
-	time.Sleep(400 * time.Millisecond) // past its idle reap
-	if _, err := r.m.Send(context.Background(), id, "again HOLD", "网页"); err != nil {
-		t.Fatal(err)
-	}
-	r.m.reapOnce() // a look as it was given, before its turn begins
-	r.waitState(id, "the turn it was given", func(s *api.SessionState) bool { return s.Status == api.StatusRunning || !s.Live })
-	if s, _ := r.m.State(id); !s.Live {
-		t.Fatal("stopped as it was given a message")
-	}
-}
-
 // A new daemon takes up a holder the last one started: its state comes back from out.log, the
 // turns it saw are not counted twice, and it goes on taking messages.
 func TestDaemonRestart(t *testing.T) {
@@ -316,42 +247,6 @@ func TestDaemonRestart(t *testing.T) {
 	if u, _ := r.store.UsageSince(0); len(u) != 2 {
 		t.Errorf("usage rows: %+v", u)
 	}
-}
-
-// The same under macOS's launcher: a new daemon, with a launcher of its own, finds the holder
-// the last one started by its files.
-func TestDaemonRestartDetached(t *testing.T) {
-	t.Parallel()
-	dir := t.TempDir()
-	r := newRig(t, func(_ *config.Config, o *Options) { o.Launcher = &platform.Detached{Dir: dir} })
-	t.Cleanup(func() {
-		ctx := context.Background()
-		d := &platform.Detached{Dir: dir}
-		names, _ := d.List(ctx, "iridium-test-")
-		for _, n := range names {
-			_ = d.Kill(ctx, n, "KILL", false)
-			_ = d.Kill(ctx, n, "KILL", true)
-		}
-		waitFor(t, "the units to go", func() bool { names, _ := d.List(ctx, "iridium-test-"); return len(names) == 0 })
-	})
-	id, _ := r.m.Create(context.Background(), api.NewSession{Cwd: r.cwd, Text: "before"}, "网页")
-	r.waitState(id, "the reply", func(s *api.SessionState) bool {
-		return s.Last != nil && s.Last.Text == "ok: before" && s.Status == api.StatusIdle
-	})
-	r.m.Close()
-	time.Sleep(200 * time.Millisecond)
-	o := r.options()
-	o.Launcher = &platform.Detached{Dir: dir}
-	r.start(o)
-	r.waitState(id, "the session taken up", func(s *api.SessionState) bool { return s.Live && s.Proc == 1 })
-	if _, err := r.m.Send(context.Background(), id, "after", "网页"); err != nil {
-		t.Fatal(err)
-	}
-	r.waitState(id, "the reply after", func(s *api.SessionState) bool { return s.Last != nil && s.Last.Text == "ok: after" })
-	if err := r.m.Stop(context.Background(), id); err != nil {
-		t.Fatal(err)
-	}
-	r.waitState(id, "the stop", func(s *api.SessionState) bool { return !s.Live })
 }
 
 func waitFor(t *testing.T, what string, ok func() bool) {

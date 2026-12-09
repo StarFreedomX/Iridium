@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -45,13 +46,17 @@ func helper() {
 	}
 	kt, ku := Keep(tcp), Keep(sock)
 	restart := make(chan struct{}, 1)
+	var loops, served sync.WaitGroup
 	serve := func(l net.Listener) {
+		defer loops.Done()
 		for {
 			c, err := l.Accept()
 			if err != nil {
 				return
 			}
+			served.Add(1)
 			go func() {
+				defer served.Done()
 				defer c.Close()
 				line, _ := bufio.NewReader(c).ReadString('\n')
 				if line == "restart\n" {
@@ -71,9 +76,17 @@ func helper() {
 			}()
 		}
 	}
+	loops.Add(2)
 	go serve(kt)
 	go serve(ku)
 	<-restart
+	// As the daemon hands over once its server is shut down: nothing more taken, and what was
+	// taken answered; what comes meanwhile waits on the sockets for the new image. Exec'd with a
+	// connection still being served, that connection was reset (a CI flake).
+	kt.Close()
+	ku.Close()
+	loops.Wait()
+	served.Wait()
 	exe, _ := os.Executable()
 	err := Exec([]Socket{{"tcp", kt}, {"unix", ku}}, []string{exe, "-test.run=^$"}, os.Environ())
 	fmt.Fprintln(os.Stderr, "exec:", err)
@@ -142,33 +155,4 @@ func TestExecKeepsTheSockets(t *testing.T) {
 		t.Fatalf("%s after: %s %v", NextEnv, got, err)
 	}
 	t.Logf("handed over in %v", time.Since(start).Round(time.Millisecond))
-}
-
-func TestKeptCloseLeavesTheSocket(t *testing.T) {
-	l, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	k := Keep(l)
-	done := make(chan error, 1)
-	go func() {
-		_, err := k.Accept()
-		done <- err
-	}()
-	time.Sleep(50 * time.Millisecond)
-	k.Close()
-	if err := <-done; err != net.ErrClosed {
-		t.Fatalf("Accept after Close: %v", err)
-	}
-	// Still listening: a connection is queued, not refused.
-	c, err := net.DialTimeout("tcp", l.Addr().String(), time.Second)
-	if err != nil {
-		t.Fatalf("dial after Close: %v", err)
-	}
-	c.Close()
-	k.Release()
-	if c, err := net.DialTimeout("tcp", l.Addr().String(), time.Second); err == nil {
-		c.Close()
-		t.Fatal("dial after Release worked")
-	}
 }

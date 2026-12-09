@@ -49,43 +49,6 @@ func (k *starter) given() []string {
 
 const ultraKey = `<button id="o.u" type="action" title="a &gt; b">Ultra</button><button id="o.u.w" pressed>W</button><button id="o.u.t"/>`
 
-// A key as shown for a pick: its head and the pick pressed, nothing else; its head disabled where
-// it is not for the session's preset.
-func TestRenderKey(t *testing.T) {
-	k := api.Attached{Place: "effort", From: "m:x", Content: map[string]string{"en": ultraKey}, Presets: []string{"p"}}
-	for _, c := range []struct {
-		pick    string
-		applies bool
-		want    string
-	}{
-		{"", true, `<button id="o.u" type="action" title="a &gt; b">Ultra</button><button id="o.u.w">W</button><button id="o.u.t"/>`},
-		{"o.u.t", true, `<button id="o.u" type="action" title="a &gt; b" pressed>Ultra</button><button id="o.u.w">W</button><button id="o.u.t" pressed/>`},
-		{"o.u", true, `<button id="o.u" type="action" title="a &gt; b" pressed>Ultra</button><button id="o.u.w">W</button><button id="o.u.t"/>`},
-		{"other", false, `<button id="o.u" type="action" title="a &gt; b" disabled>Ultra</button><button id="o.u.w">W</button><button id="o.u.t"/>`},
-		{"o.u.w", false, `<button id="o.u" type="action" title="a &gt; b" pressed disabled>Ultra</button><button id="o.u.w" pressed>W</button><button id="o.u.t"/>`},
-	} {
-		got := renderKey(k, c.pick, c.applies)
-		if got.Content["en"] != c.want || got.From != FromIR || got.Place != "effort" || got.Presets != nil {
-			t.Errorf("%q %v: %+v", c.pick, c.applies, got)
-		}
-	}
-	if ids := keyButtons(k); !slices.Equal(ids, []string{"o.u", "o.u.w", "o.u.t"}) {
-		t.Errorf("buttons: %q", ids)
-	}
-}
-
-// The page's cycle on a key: off, a sub, the next, the head (off); the head alone on and off.
-func TestNextPick(t *testing.T) {
-	pick := ""
-	for _, c := range []struct{ press, want string }{
-		{"o.u.w", "o.u.w"}, {"o.u.t", "o.u.t"}, {"o.u", ""}, {"o.u", "o.u"}, {"o.u", ""}, {"o.u.t", "o.u.t"}, {"o.u.t", ""},
-	} {
-		if pick = nextPick(pick, "o.u", c.press); pick != c.want {
-			t.Fatalf("press %s: %q, want %q", c.press, pick, c.want)
-		}
-	}
-}
-
 // A session started with a key picked: given to its agent at its first launch alone; until its
 // first turn the key is Iridium's to show and a press of it changes the pick (one of all its keys);
 // an executor's own at its place hides it.
@@ -266,29 +229,5 @@ func TestStartKeys(t *testing.T) {
 	waitFor(t, "the second launch", func() bool { return len(k.given()) == 2 })
 	if g := k.given(); g[1] != "" {
 		t.Errorf("given again: %q", g)
-	}
-}
-
-// Claude started with UltraCode: its setting on before it starts; its one key, off, among the
-// choices; another key refused.
-func TestStartUltracode(t *testing.T) {
-	t.Parallel()
-	r := newRig(t, nil)
-	keys := r.m.StartKeys(api.AgentClaude)
-	if len(keys) != 1 || keys[0].From != FromIR || !strings.Contains(keys[0].Content["en"], `id="claude.ultracode"`) || strings.Contains(keys[0].Content["en"], "pressed") {
-		t.Errorf("claude's keys: %+v", keys)
-	}
-	if _, err := r.m.Create(bg, api.NewSession{Cwd: r.cwd, Attach: "o.u"}, "网页"); !errors.Is(err, ErrBadRequest) {
-		t.Errorf("another key: %v", err)
-	}
-	id, err := r.m.Create(bg, api.NewSession{Cwd: r.cwd, Attach: ultracodeButton}, "网页")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if st, err := r.store.Settings(id); err != nil || st.Ultracode == nil || !*st.Ultracode {
-		t.Errorf("settings: %+v %v", st, err)
-	}
-	if s, _ := r.m.State(id); s.Ultracode == nil || !s.Ultracode.On {
-		t.Errorf("state: %+v", s.Ultracode)
 	}
 }

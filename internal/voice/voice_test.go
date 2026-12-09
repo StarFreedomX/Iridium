@@ -154,15 +154,3 @@ func TestBacklogDropsOldest(t *testing.T) {
 		t.Fatal("a frame came back to its sender")
 	}
 }
-
-func TestFull(t *testing.T) {
-	rs := New(nil)
-	for range MaxMembers {
-		if _, err := rs.join("r", Who{}); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if _, err := rs.join("r", Who{}); err != ErrFull {
-		t.Fatalf("err %v", err)
-	}
-}

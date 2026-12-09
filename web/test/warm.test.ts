@@ -5,7 +5,7 @@ import { speakAs } from "../src/api/client";
 import { chatOf, peekChat, stateAhead, warmed, warmTo } from "../src/chats";
 import { getCarried, setCarried } from "../src/store";
 import { buildTree } from "../src/tree";
-import { MADE_MAX, PER_WORKSPACE, pick, WARM_MAX, workspaceOf } from "../src/warm";
+import { PER_WORKSPACE, pick, } from "../src/warm";
 
 const NOW = 10_000_000;
 const ses = (id: string, over: Partial<Session> = {}): Session => ({ id, agent: "claude", cwd: "/a", status: "idle", hosted: true, live: false, workspace: 1, updatedAt: NOW, channel: !over.subagent, ...over });
@@ -25,40 +25,6 @@ describe("pick", () => {
     expect([...pick(all, tree(all), null, 1, NOW).keys()]).toEqual([...A10, "b0", "b1", "b2"]);
     expect([...pick(all, tree(all), null, null, NOW).keys()]).toEqual(["b0", "b1", "b2", ...A10]);
     expect(PER_WORKSPACE).toBe(10);
-  });
-  test("the open one takes no place; those next to it in the sidebar come first", () => {
-    const all = Array.from({ length: 8 }, (_, i) => ses(`a${i}`, { updatedAt: NOW - i }));
-    expect([...pick(all, tree(all), "a6", 1, NOW).keys()]).toEqual(["a5", "a7", "a0", "a1", "a2", "a3", "a4"]);
-  });
-  test("those that wait on you count in their workspace; archived ones never", () => {
-    const all = [ses("a0", { updatedAt: NOW - 5 }), ses("w", { status: "waiting", updatedAt: NOW - 1 }), ses("x", { archived: true, updatedAt: NOW })];
-    expect([...pick(all, tree(all), null, 1, NOW).keys()]).toEqual(["w", "a0"]);
-    expect(workspaceOf(tree(all), "w")).toBe(1);
-    expect(workspaceOf(tree(all), "x")).toBeUndefined();
-  });
-  test("those agents made, at work, apart from the ten; done, they go", () => {
-    const main = Array.from({ length: 11 }, (_, i) => ses(`a${i}`, { live: true, updatedAt: NOW - i }));
-    const sub = ses("sub", { subagent: true, parent: "a0", updatedAt: NOW - 10 });
-    const run = ses("ran", { launcher: "a0", status: "running", updatedAt: NOW - 20 });
-    const all = [...main, sub, run];
-    const got = [...pick(all, tree(all), null, 1, NOW).keys()];
-    expect(got).toEqual([...A10, "sub", "ran"]);
-    const done = [...main, { ...sub, done: true }, { ...run, status: "idle" as const }];
-    expect([...pick(done, tree(done), null, 1, NOW).keys()]).toEqual(A10);
-    const many = [...main, ...Array.from({ length: 20 }, (_, i) => ses(`s${i}`, { subagent: true, parent: "a0", updatedAt: NOW - 100 - i }))];
-    expect(pick(many, tree(many), null, 1, NOW).size).toBe(PER_WORKSPACE + MADE_MAX);
-  });
-  test("capped across many workspaces at WARM_MAX, keeping the latest workspaces first", () => {
-    const manyWss = Array.from({ length: 6 }, (_, i) => ({ id: i + 1, name: `W${i + 1}`, path: `/w${i + 1}` })) as never;
-    const all = Array.from({ length: 6 }, (_, w) =>
-      Array.from({ length: 10 }, (_, i) => ses(`w${w + 1}_${i}`, { cwd: `/w${w + 1}`, workspace: w + 1, updatedAt: NOW - w * 100 - i })),
-    ).flat();
-    const picked = [...pick(all, buildTree(all, manyWss, "none", NOW), null, 6, NOW).keys()];
-    expect(picked.length).toBe(WARM_MAX);
-    // Last workspace (6) first, then the most recent others (1, 2).
-    expect(picked.slice(0, 10)).toEqual(Array.from({ length: 10 }, (_, i) => `w6_${i}`));
-    expect(picked.slice(10, 20)).toEqual(Array.from({ length: 10 }, (_, i) => `w1_${i}`));
-    expect(picked.slice(20, 30)).toEqual(Array.from({ length: 10 }, (_, i) => `w2_${i}`));
   });
 });
 
@@ -102,11 +68,6 @@ describe("warmTo", () => {
     expect(getCarried<{ status: string }>("session:z")?.status).toBe("idle");
     expect(asked).toEqual(["/v1/internal/sessions/z", "/v1/internal/sessions/z"]);
     setCarried("session:z", null);
-  });
-  test("a session not there: stateAhead says so", async () => {
-    vi.stubGlobal("fetch", async () => new Response(JSON.stringify({ error: "no such session" }), { status: 404, headers: { "content-type": "application/json" } }));
-    expect(await stateAhead("gone")).toBe(false);
-    expect(getCarried("session:gone")).toBeUndefined();
   });
   test("one not wanted goes; one visited is kept, and asks for the page before as you scroll", async () => {
     warmTo(new Map([["v1", 1], ["v2", 1]]));

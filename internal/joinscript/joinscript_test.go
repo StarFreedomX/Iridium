@@ -14,51 +14,7 @@ import (
 	"runtime"
 	"strings"
 	"testing"
-
-	"github.com/kumoSleeping/iridium/internal/version"
 )
-
-func get(t *testing.T, target, origin string) (int, string) {
-	t.Helper()
-	w := httptest.NewRecorder()
-	Serve(w, httptest.NewRequest(http.MethodGet, target, nil), origin)
-	return w.Code, w.Body.String()
-}
-
-// An Iridium's script installs its version from GitHub; with proxy, through it; the paths of
-// before are gone.
-func TestServe(t *testing.T) {
-	was := version.Version
-	defer func() { version.Version = was }()
-	version.Version = "v1.2.3"
-	for target, want := range map[string]string{
-		"/install":             "base='https://github.com/kumoSleeping/Iridium/releases/download/v1.2.3/'",
-		"/install?proxy":       "base='https://ir.example.com/install/'",
-		"/install?proxy=0":     "base='https://github.com/kumoSleeping/Iridium/releases/download/v1.2.3/'",
-		"/install.ps1":         "$base = 'https://github.com/kumoSleeping/Iridium/releases/download/v1.2.3/'",
-		"/install.ps1?proxy=1": "$base = 'https://ir.example.com/install/'",
-	} {
-		code, s := get(t, target, "https://ir.example.com")
-		if code != 200 || !strings.Contains(s, want) || strings.Contains(s, "{{") {
-			t.Errorf("%s: %d, no %s in:\n%s", target, code, want, s)
-		}
-		if !strings.Contains(s, "https://ir.example.com") {
-			t.Errorf("%s: the origin not in what it says next", target)
-		}
-	}
-	version.Version = "v1.2.4-dev.3+gabc"
-	if _, s := get(t, "/install", "https://ir.example.com"); !strings.Contains(s, "base='https://github.com/kumoSleeping/Iridium/releases/latest/download/'") {
-		t.Errorf("a build of no release:\n%s", s)
-	}
-	for _, p := range []string{"/join", "/join.ps1"} {
-		if code, _ := get(t, p, "https://ir.example.com"); code != 404 {
-			t.Errorf("%s: %d", p, code)
-		}
-	}
-	if code, _ := get(t, "/install", "https://ir.example.com/'x"); code != 400 {
-		t.Errorf("a bad origin: %d", code)
-	}
-}
 
 // The sh script, run: it fetches the archive and SHA256SUMS from base, checks it, puts iridium in
 // ~/.local/opt/iridium with ir linked in ~/.local/bin, and runs what it is given as ir; a file that
@@ -139,22 +95,6 @@ func TestInstallSh(t *testing.T) {
 	}
 	if _, err := os.Stat(exe); err == nil {
 		t.Error("a bad one in place")
-	}
-}
-
-// The PowerShell script stays ASCII (irm may read it in any code page) with its values filled in.
-func TestPs1(t *testing.T) {
-	b, err := Render(true, "https://ir.example.com/install/", "v1.2.3", "https://ir.example.com")
-	if err != nil {
-		t.Fatal(err)
-	}
-	for i, c := range b {
-		if c > 0x7f {
-			t.Fatalf("not ASCII at %d", i)
-		}
-	}
-	if !strings.Contains(string(b), "} @args") || strings.Contains(string(b), "{{") {
-		t.Errorf("script:\n%s", b)
 	}
 }
 

@@ -219,66 +219,6 @@ func TestUpgradeNicks(t *testing.T) {
 	}
 }
 
-// Nicks are names since 0.2.113 (kumo, 2026-12-06): each becomes its agent's name, one with none
-// has none; in a channel where two go by one name, the later to join is "<name>-2" there alone.
-func TestUpgradeNames(t *testing.T) {
-	t.Parallel()
-	s, _, _ := setup(t)
-	s.ch.GiveName = nil
-	for _, id := range []string{"x", "y"} {
-		if err := s.ch.Create(store.Channel{ID: id}); err != nil {
-			t.Fatal(err)
-		}
-	}
-	for _, j := range [][2]string{{"x", "a"}, {"x", "b"}, {"x", "c"}, {"x", "n"}, {"y", "b"}, {"x", "d"}} {
-		if _, err := s.ch.Join(j[0], j[1], nil, ""); err != nil {
-			t.Fatal(err)
-		}
-	}
-	// d went by the owner's name: a person's in x (the gate open: the step runs after it, the
-	// people known; before, the server stopped on a nil gate at each start).
-	host := meName
-	if !s.ch.Has("x", gate.WebApp, s.meID()) {
-		t.Fatalf("the owner %q not a person of x", host)
-	}
-	for id, nick := range map[string]string{"a": "Rin", "b": "rin", "c": "RIN", "d": host} {
-		if err := s.st.KeepOldNick(id, nick); err != nil {
-			t.Fatal(err)
-		}
-	}
-	_ = s.st.Keep(upgradePrefix+"0.2.113-names", "") // not done: again
-	s.upgrade(gatedUpgrades)
-	if s.ch.Name("a") != "Rin" || s.ch.Name("b") != "rin" || s.ch.Name("n") != "" {
-		t.Fatalf("names: %q %q %q", s.ch.Name("a"), s.ch.Name("b"), s.ch.Name("n"))
-	}
-	for _, w := range [][3]string{{"x", "a", "Rin"}, {"x", "b", "rin-2"}, {"x", "c", "RIN-3"}, {"y", "b", "rin"}, {"x", "d", host + "-2"}} {
-		if got := s.ch.ShownIn(w[0], w[1]); got != w[2] {
-			t.Errorf("%s in %s: %q, want %q", w[1], w[0], got, w[2])
-		}
-	}
-	if old, err := s.st.OldNicks(); err != nil || len(old) != 0 {
-		t.Errorf("the nicks left: %v %v", old, err)
-	}
-}
-
-// Two people's channels (no more, kumo 2026-12-06) lose their marks, "dm:<the two>"; what else
-// is kept stays.
-func TestUpgradeNoDM(t *testing.T) {
-	t.Parallel()
-	s, _, _ := setup(t)
-	s.st.Keep("dm:a:local|p:ir_web/x", "ch-1")
-	s.st.Keep("dm:p:ir_web/x|p:ir_web/y", "ch-2")
-	s.st.Keep("dmx", "stays")
-	_ = s.st.Keep(upgradePrefix+"0.2.112-no-dm", "") // done as it was set up: again
-	s.upgrade(upgrades)
-	if kept, err := s.st.KeptUnder("dm:"); err != nil || len(kept) != 0 {
-		t.Errorf("marks left: %v %v", kept, err)
-	}
-	if s.st.Kept("dmx") != "stays" {
-		t.Error("another key deleted")
-	}
-}
-
 // 0.2.114: another Iridium's logins not a kind of agent go, and leave the channels with the rows
 // of apps removed before.
 func TestUpgradeLinkLogins(t *testing.T) {
@@ -407,30 +347,6 @@ func TestUpgradeNoManualAsk(t *testing.T) {
 	}
 	if m, ok, _ := s.st.ChannelMessage("x", step); !ok || m.Gone {
 		t.Errorf("a step's ask dropped: %+v", m)
-	}
-}
-
-// 0.2.121-link-kinds: the kind of another Iridium's agent kept beside its login moves onto it;
-// what was kept beside goes.
-func TestUpgradeLinkKinds(t *testing.T) {
-	t.Parallel()
-	s, _, _ := setup(t)
-	info, _, err := s.gate().CreateApp("east", linkAppType)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := s.st.AddApprovedLogin(info.ID, "agent:s1", "Kaede", time.Now()); err != nil {
-		t.Fatal(err)
-	}
-	_ = s.st.Keep("linkagent:"+info.ID+"/agent:s1", "codex")
-	_ = s.st.Keep("linkagent:"+info.ID+"/agent:gone", "pi")
-	_ = s.st.Keep(upgradePrefix+"0.2.121-link-kinds", "")
-	s.upgrade(upgrades)
-	if l, _, _ := s.st.Login(info.ID, "agent:s1"); l.Agent != "codex" || l.Name != "Kaede" {
-		t.Errorf("its login: %+v", l)
-	}
-	if left, _ := s.st.KeptUnder("linkagent:"); len(left) != 0 {
-		t.Errorf("left beside: %v", left)
 	}
 }
 

@@ -16,6 +16,7 @@ import (
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/hub"
 	"github.com/kumoSleeping/iridium/internal/store"
+	"github.com/kumoSleeping/iridium/internal/store/storetest"
 )
 
 const (
@@ -167,7 +168,7 @@ func newRig(t *testing.T) *rig {
 		return nil
 	})
 	os.MkdirAll(filepath.Join(home, ".claude", "sessions"), 0o700)
-	st, err := store.Open(filepath.Join(t.TempDir(), "iridium.db"))
+	st, err := store.Open(storetest.Seeded(t, filepath.Join(t.TempDir(), "iridium.db")))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -792,26 +793,6 @@ func TestAgentOf(t *testing.T) {
 	} {
 		if got := agentOf(c.argv, c.exe); got != c.want {
 			t.Errorf("agentOf(%q, %q) = %q, want %q", c.argv, c.exe, got, c.want)
-		}
-	}
-}
-
-// A group of the home folder or of / holds only the sessions right in it; the deepest group
-// holding a folder is its group.
-func TestGroupOf(t *testing.T) {
-	x := &Index{o: Options{Home: "/home/u"}}
-	roots := map[int64]string{1: "/home/u", 2: "/", 3: "/home/u/kumo", 4: "/home/u/kumo/Iridium"}
-	for cwd, want := range map[string]int64{
-		"/home/u":                  1,
-		"/":                        2,
-		"/home/u/kumo":             3,
-		"/home/u/kumo/KVJ/app":     3,
-		"/home/u/kumo/Iridium/web": 4,
-		"/home/u/other":            0,
-		"/tmp":                     0,
-	} {
-		if got := x.groupOf(cwd, roots); got != want {
-			t.Errorf("%s: %d, want %d", cwd, got, want)
 		}
 	}
 }

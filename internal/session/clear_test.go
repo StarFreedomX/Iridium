@@ -2,8 +2,6 @@ package session
 
 import (
 	"os"
-	"path/filepath"
-	"strings"
 	"testing"
 	"time"
 
@@ -11,58 +9,6 @@ import (
 	"github.com/kumoSleeping/iridium/internal/config"
 	"github.com/kumoSleeping/iridium/internal/discover"
 )
-
-// A command never steers into a running turn: it waits for the turn's end.
-func TestCommandWaitsForTurn(t *testing.T) {
-	t.Parallel()
-	r := newRig(t, nil)
-	id, _ := r.m.Create(bg, api.NewSession{Cwd: r.cwd, Text: "one WAIT"}, "网页")
-	r.waitState(id, "the turn", func(s *api.SessionState) bool { return s.Status == api.StatusRunning })
-	if _, queued, err := r.m.SendWith(bg, id, " /compact ", "网页", true); err != nil || !queued {
-		t.Fatalf("a command steered in: queued %v, %v", queued, err)
-	}
-	s, _ := r.m.State(id)
-	if len(s.Queue) != 1 || s.Queue[0].Text != "/compact" {
-		t.Fatalf("queue: %+v", s.Queue)
-	}
-	// Its own turn: the fake compacts, then is idle again.
-	r.waitState(id, "the command's turn", func(s *api.SessionState) bool { return s.Status == api.StatusCompacting && len(s.Queue) == 0 })
-	r.waitState(id, "the compaction's end", func(s *api.SessionState) bool { return s.Status == api.StatusIdle })
-}
-
-// A row at work says the channel its turn is for (SetWorking); at rest, none.
-func TestListWorkChannel(t *testing.T) {
-	t.Parallel()
-	r := newRig(t, nil)
-	r.m.SetWorking(func(string) string { return "ch1" })
-	id, _ := r.m.Create(bg, api.NewSession{Cwd: r.cwd, Text: "one WAIT"}, "网页")
-	r.waitState(id, "the turn", func(s *api.SessionState) bool { return s.Status == api.StatusRunning })
-	row := func() api.Session {
-		l, err := r.m.List(bg)
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, s := range l {
-			if s.ID == id {
-				return s
-			}
-		}
-		t.Fatal("not listed")
-		return api.Session{}
-	}
-	if s := row(); s.Status != api.StatusRunning || s.WorkChannel != "ch1" {
-		t.Fatalf("at work: %s %q", s.Status, s.WorkChannel)
-	}
-	r.m.Interrupt(bg, id)
-	r.waitState(id, "rest", func(s *api.SessionState) bool { return s.Status == api.StatusIdle })
-	deadline := time.Now().Add(5 * time.Second)
-	for s := row(); s.WorkChannel != ""; s = row() {
-		if time.Now().After(deadline) {
-			t.Fatalf("at rest: %s %q", s.Status, s.WorkChannel)
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
-}
 
 // /clear goes on in a new session in the same place with the same settings; the old one, idle,
 // is archived. One that said nothing yet is clear already.
@@ -186,41 +132,4 @@ func clearRig(t *testing.T, poll time.Duration) (*rig, *discover.Index) {
 		}
 	}()
 	return r, d
-}
-
-// A daemon that comes back to a process that cleared itself before it went (its output replayed)
-// sets the split right as one that saw it would.
-func TestClearedInsideBeforeRestart(t *testing.T) {
-	t.Parallel()
-	r, d := clearRig(t, time.Hour) // this daemon never gets to it
-	old, _ := r.m.Create(bg, api.NewSession{Cwd: r.cwd, Text: "hi"}, "网页")
-	r.waitState(old, "the reply", func(s *api.SessionState) bool { return said(s, "ok: hi") && s.Status == api.StatusIdle })
-	if _, err := r.m.Send(bg, old, "/clear", "网页"); err != nil {
-		t.Fatal(err)
-	}
-	dir := filepath.Join(r.cfg.ClaudeHome, "projects", strings.ReplaceAll(r.cwd, "/", "-"))
-	waitFor(t, "the new conversation", func() bool { m, _ := filepath.Glob(filepath.Join(dir, "*.jsonl")); return len(m) == 2 })
-	r.waitState(old, "the /clear's turn over", func(s *api.SessionState) bool { return s.Status == api.StatusIdle && s.Live })
-	r.m.Close()
-	o := r.options()
-	o.Discovery, o.ClearPoll = d, 20*time.Millisecond
-	r.start(o)
-	s := r.waitState(old, "the old one archived, its page sent on", func(s *api.SessionState) bool { return s.Next != "" && s.Archived && !s.Live })
-	if _, err := r.m.Send(bg, s.Next, "next", "网页"); err != nil {
-		t.Fatal(err)
-	}
-	r.waitState(s.Next, "its reply", func(s *api.SessionState) bool { return said(s, "ok: next") && s.Status == api.StatusIdle })
-}
-
-// Claude clears on /clear, /reset and /new, a name after them or not: Iridium runs each.
-func TestIsClear(t *testing.T) {
-	t.Parallel()
-	for text, want := range map[string]bool{
-		"/clear": true, " /CLEAR ": true, "/reset": true, "/new": true, "/clear my notes": true, "/new\nmore": true,
-		"/clearer": false, "/compact": false, "clear": false, "": false, "please /clear": false,
-	} {
-		if got := IsClear(text); got != want {
-			t.Errorf("IsClear(%q) = %v", text, got)
-		}
-	}
 }

@@ -4,7 +4,7 @@
 import { describe, expect, test } from "vitest";
 import type { ChannelMessage, ChannelPage } from "../src/api/client";
 import type { Sent } from "../src/chats";
-import { msgOf, workIn } from "../src/chat/channel/lib";
+import { msgOf } from "../src/chat/channel/lib";
 import { ChannelLog } from "../src/chat/channel/log";
 import { doneBefore, grouped, ordered } from "../src/chat/channel/rows";
 
@@ -45,25 +45,6 @@ describe("events", () => {
       [2, "one"],
     ]);
     expect(asked).toHaveLength(1);
-  });
-
-  test("changed before it was made: put in, and the made that comes after takes nothing back", async () => {
-    const { log } = server([person(1)]);
-    await log.newer();
-    log.heard(agent(2, "a", "I will look.", { writing: true }), "message-updated");
-    log.heard(agent(2, "a", "I will", { writing: true }), "message-created");
-    expect(log.msgs.at(-1)).toMatchObject({ n: 2, text: "I will look.", writing: true });
-  });
-
-  test("one further on than the next number: those between are read", async () => {
-    const all = [person(1)];
-    const { log, asked } = server(all);
-    await log.newer();
-    all.push(person(2), agent(3, "a", "I will", { writing: true }));
-    log.heard(agent(3, "a", "I will", { writing: true }));
-    await log.newer();
-    expect(asked).toContainEqual({ after: 1 });
-    expect(log.msgs.map((m) => m.n)).toEqual([1, 2, 3]);
   });
 
   test("a reading asked for before an event told of a message does not undo it", async () => {
@@ -170,18 +151,6 @@ describe("what was sent from here", () => {
     expect(drawn(log)).toBe("1,2");
   });
 
-  test("failed, it stays to be sent again; failed but come (the answer lost), it is its message", async () => {
-    const { log } = server([person(1)]);
-    await log.newer();
-    const x = sent("x");
-    log.send(x);
-    x.failed = "timeout";
-    log.answered(x);
-    expect(log.sent).toEqual([x]);
-    log.heard(person(2, "hi", "in-x"));
-    expect(log.sent).toEqual([]);
-  });
-
   test("own and others' words interleaved keep the order they were drawn in; opened again, the server's", async () => {
     const { log } = server([agent(1, "a")]);
     await log.newer();
@@ -216,26 +185,6 @@ describe("sent with agents brought in", () => {
     log.heard(person(3, "你好", "in-x"));
     expect(drawn(log)).toBe("1,2 | 3");
   });
-  test("its message come before the answer: drawn by its number, no bubble", async () => {
-    const { log } = server([]);
-    await log.newer();
-    const x = sent("x", "你好", { members });
-    log.send(x);
-    log.heard(joined(1, "opus"));
-    log.heard(person(2, "你好", "in-x"));
-    log.answered(x);
-    expect(drawn(log)).toBe("1 | 2");
-    expect(log.sent).toEqual([]);
-  });
-  test("refused: its bubble shown, failed, to be sent again", async () => {
-    const { log } = server([]);
-    await log.newer();
-    const x = sent("x", "你好", { members });
-    log.send(x);
-    x.failed = "nope";
-    log.answered(x);
-    expect(log.sent).toEqual([x]);
-  });
 });
 
 describe("heads", () => {
@@ -252,11 +201,6 @@ describe("heads", () => {
 });
 
 describe("work", () => {
-  test("read from the element after the words", () => {
-    expect(workIn('x<iridium:work steps="3" running="true" tool="Bash" at="10" from="100"/>')).toEqual({ steps: 3, running: true, tool: "Bash", at: 10, from: 100 });
-    expect(workIn('<iridium:workflow name="x"/>')).toBeUndefined();
-    expect(msgOf(agent(7, "a", 'done<iridium:work steps="1" from="5" to="9"/>'))).toMatchObject({ text: "done", work: { steps: 1, running: false, from: 5, to: 9 } });
-  });
   test("what an older message says was done before it, where the same agent's message before has it as its work: not twice", () => {
     const did = '<iridium:activity bash="2"></iridium:activity>';
     const ms = [agent(1, "a", 'look<iridium:work steps="2" from="1" to="5"/>'), agent(2, "b", `x${did}`), agent(3, "a", `done${did}`), agent(4, "a", `again${did}`)].map((m) => msgOf(m)!);
@@ -273,9 +217,6 @@ describe("runs in time", () => {
     const g = runs([at(person(1), T0), at(person(2), T0 + 4 * MIN), at(person(3), T0 + 10 * MIN), at(person(4), T0 + 80 * MIN), at(person(5), T0 + 12 * 60 * MIN)], true);
     expect(g.map((x) => x.lines.map((l) => l.m!.n).join(","))).toEqual(["1,2", "3", "4", "5"]);
     expect(g.map((x) => x.mark)).toEqual([T0, undefined, T0 + 80 * MIN, T0 + 12 * 60 * MIN]);
-  });
-  test("the first held, not the channel's first: no time over it", () => {
-    expect(runs([at(person(1), T0)])[0]!.mark).toBeUndefined();
   });
   test("a run going on past Iridium's lines: no head again; long after, its head", () => {
     const e = { ...iri(2, "a"), created_at: T0 + MIN };

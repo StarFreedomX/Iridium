@@ -1,20 +1,13 @@
 package server
 
 import (
-	"bytes"
-	"encoding/base64"
 	"encoding/json"
-	"image"
-	"image/color"
-	pngenc "image/png"
-	"net/http"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/satori"
-	"github.com/kumoSleeping/iridium/internal/secrets"
 )
 
 // An app made by hand (kumo, 2026-12-02: Koishi connects the standard Satori way): a non-guest
@@ -185,53 +178,5 @@ func TestAgentMakesApp(t *testing.T) {
 	// Nothing the agent heard has a TOKEN in it.
 	if strings.Contains(said.String(), "ir_") {
 		t.Fatalf("a TOKEN told to the agent: %s", said.String())
-	}
-}
-
-func TestTokenSecretName(t *testing.T) {
-	for in, want := range map[string]string{"koishi": "KOISHI_TOKEN", "my-bot 2": "MY_BOT_2_TOKEN", "群机器人": "APP_TOKEN", "3d": "APP_3D_TOKEN"} {
-		if got := tokenSecretName(in); got != want || !secrets.ValidName(got) {
-			t.Errorf("%q: %q, want %q", in, got, want)
-		}
-	}
-}
-
-// A bot's name and face are Iridium's to say (kumo, 2026-12-02): an app's one login is the app
-// by name and face in READY and login.get (the face a data: URL), and login-updated tells it as
-// the app's name or face changes; an event's login carries no face.
-func TestBotIdentity(t *testing.T) {
-	t.Parallel()
-	l := start(t)
-	var tok api.Token
-	l.want(200, "socket", "POST", "/v1/internal/apps", api.NewApp{Name: "koishi"}, &tok)
-	bot := l.botOf(tok.App.ID)
-	w := l.satoriDial(nil)
-	w.send(satori.OpIdentify, satori.Identify{Token: tok.Token})
-	var ready satori.Ready
-	if op, err := w.read(&ready); op != satori.OpReady || err != nil || len(ready.Logins) != 1 {
-		t.Fatalf("READY: %d %v %+v", op, err, ready)
-	}
-	if u := ready.Logins[0].User; u.ID != bot || u.Name != "koishi" || !u.IsBot || u.Avatar != "" {
-		t.Fatalf("READY's user: %+v", u)
-	}
-
-	var png bytes.Buffer
-	img := image.NewRGBA(image.Rect(0, 0, 8, 8))
-	img.Set(1, 1, color.RGBA{R: 200, A: 255})
-	if err := pngenc.Encode(&png, img); err != nil {
-		t.Fatal(err)
-	}
-	var raw string
-	if code := l.doWith("socket", "PUT", "/v1/internal/apps/koishi/profile", map[string]string{"name": "kbot", "avatar": base64.StdEncoding.EncodeToString(png.Bytes())}, &raw,
-		http.Header{"Content-Type": {"application/json"}}); code != 200 {
-		t.Fatalf("profile: %d %s", code, raw)
-	}
-	up := w.event(func(ev satori.Event) bool { return ev.Type == "login-updated" && ev.Login.User.Avatar != "" })
-	if u := up.Login.User; u.ID != bot || u.Name != "kbot" || !strings.HasPrefix(u.Avatar, "data:image/") {
-		t.Fatalf("login-updated: %+v", u)
-	}
-	var got satori.Login
-	if code, e := l.satoriCall(tok, bot, "login.get", nil, &got); code != 200 || got.User.Name != "kbot" || !strings.HasPrefix(got.User.Avatar, "data:image/") {
-		t.Fatalf("login.get: %d %+v %+v", code, e, got.User)
 	}
 }

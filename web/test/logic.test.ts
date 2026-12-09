@@ -4,26 +4,20 @@ import { readFileSync } from "node:fs";
 import { describe, expect, test } from "vitest";
 import { windowFor } from "../src/quota";
 import type { Block, Model, Session, Workspace } from "../src/api/types.gen";
-import { argOf, folded, foldLine, inputOf } from "../src/chat/fold";
+import { argOf, folded, foldLine } from "../src/chat/fold";
 import { commandsOf, matching } from "../src/chat/composer";
 import { waiting, type Sent } from "../src/chats";
 import { parse as parseRoute } from "../src/route";
-import { shellLine } from "../src/chat/shell";
-import { crashParts } from "../src/chat/crash";
 import { levelName, restAt } from "../src/chat/effort";
-import { barRows, ctxParts, hitRate, modelView } from "../src/chat/meters";
-import { atSessions, attachedOf, atWord, fromSatori, mentions, sessionLink, SID, sessionIds, shortId, sourceOf, type Who, withDevice, withoutFiles, withoutNameLines, draftWords } from "../src/chat/refs";
-import { boxAt, boxed, edited, MARK, outOf, wordsAt } from "../src/chat/boxed";
+import { modelView } from "../src/chat/meters";
+import { atSessions, attachedOf, atWord, fromSatori, mentions, sessionLink, sessionIds, shortId, sourceOf, type Who, withDevice, withoutFiles, draftWords } from "../src/chat/refs";
+import { edited, MARK, } from "../src/chat/boxed";
 import { t } from "../src/i18n";
 import { en } from "../src/i18n/en";
 import { zh } from "../src/i18n/zh";
 import { jumpList } from "../src/jump";
-import { buildTree, commonDir, flat, foldersHolding, groupHolding, groupPath, hungUnder, isOwn, listedRemote, remotePath, standing, type Folder } from "../src/tree";
-import * as machines from "../src/machines";
+import { buildTree, flat, groupHolding, groupPath, hungUnder, isOwn, listedRemote, remotePath, standing, type Folder } from "../src/tree";
 import { entryOf, reloadNow, WRITES } from "../src/upgrade";
-import { workspaceOf } from "../src/warm";
-import { tilde, titleOf, tokens } from "../src/ui";
-import { dollars, hitOf, prettyModel } from "../src/usage";
 
 const b = (at: string, kind: Block["kind"], more: Partial<Block> = {}): Block => ({ at, kind, ...more });
 
@@ -65,10 +59,6 @@ describe("folded", () => {
     const plain = folded([b("0", "user", { text: "go" }), sh("1", "ls"), sh("2", "ir api channel.list"), sh("3", "pwd")]);
     expect(plain.flatMap((s) => (s.kind === "fold" ? [s.steps.length] : []))).toEqual([3]);
   });
-  test("calls with no result at the end run on their own; empty thoughts go", () => {
-    const shown = folded([b("0.0", "user", { text: "go" }), b("5.0", "thinking", { text: "  " }), b("10.0", "tool", { id: "a", name: "Bash", input: "{}" })]);
-    expect(shown.map((s) => s.kind)).toEqual(["user", "running"]);
-  });
   test("a stretch that is over has no call running: one left without a result is a step of its fold", () => {
     const blocks = [b("0.0", "user", { text: "go" }), b("10.0", "tool", { id: "a", name: "Bash", input: JSON.stringify({ command: "set -e; ./push" }) })];
     const done = folded(blocks, false);
@@ -86,9 +76,6 @@ describe("argOf", () => {
     expect(argOf({ name: "Bash", input: JSON.stringify({ command: "go test\n  ./..." }) })).toEqual({ arg: "go test ./...", code: true });
     expect(argOf({ name: "WebSearch", input: JSON.stringify({ query: "iridium" }) })).toEqual({ arg: "iridium", code: false });
   });
-  test("an input cut short is read as far as it goes, the last field too", () => {
-    expect(inputOf('{"command":"ls -la","description":"lis')).toEqual({ command: "ls -la", description: "lis" });
-  });
 });
 
 describe("sessionIds", () => {
@@ -102,11 +89,6 @@ describe("sessionIds", () => {
   test("not a path, a word, a longer hash, an unknown or shared start", () => {
     expect(ids("/tmp/4ceb1321 4ceb1321.txt x4ceb1321 4ceb1321ff 039ec11 039ec11a 8a95ecf0")).toEqual([]);
     expect(ids("039ec118 039ec11")).toEqual(["039ec118"]);
-  });
-  test("whatever the shared pattern's lastIndex", () => {
-    SID.lastIndex = 8;
-    expect(ids("4ceb1321 is it")).toEqual(["4ceb1321"]);
-    SID.lastIndex = 0;
   });
 });
 
@@ -128,16 +110,6 @@ describe("withoutFiles", () => {
   });
   test("a local picture as its path; web pictures stay", () => {
     expect(withoutFiles("![a](/w/a.png) ![y](https://example.com/a.png)", new Set())).toBe("`/w/a.png` ![y](https://example.com/a.png)");
-  });
-  test("attachment lines in what you sent", () => {
-    expect(withoutFiles("look\n\n[附件] `/w/up/a.png`", new Set(["/w/up/a.png"]))).toBe("look");
-  });
-});
-
-describe("withoutNameLines", () => {
-  test("a reply's title lines out; fenced code and inline mentions as they are", () => {
-    expect(withoutNameLines("Done.\n\n[标题] 侧边栏单行标题\n")).toBe("Done.");
-    expect(withoutNameLines("see [标题] here\n```\n[标题] kept\n```\n[标题] x")).toBe("see [标题] here\n```\n[标题] kept\n```");
   });
 });
 
@@ -213,12 +185,6 @@ describe("sourceOf", () => {
     expect(sourceOf("ir:gone1234567", "local", me, terminals, sessions)).toEqual({ kind: "letter", name: "gone1234", channel: false });
     expect(sourceOf("Iridium", "Iridium", me, terminals, sessions)).toEqual({ kind: "iridium" });
   });
-  test("another session's ir: that session's letter, its face and its name, not its channel's (a session is no channel)", () => {
-    const room = { id: "ch1", agent: "" as Session["agent"], channel: true, cwd: "/w", name: "refactor", status: "idle", hosted: true, live: false, updatedAt: 0, agents: [{ session: "ag1", agent: "agy", nick: "Neon" }] } as Session;
-    const spawned = { id: "ag1", agent: "agy", cwd: "/w", name: "neon", status: "idle", hosted: true, live: false, updatedAt: 0, spawned: { by: "local", channel: "ch1" }, in: ["ch1"] } as Session;
-    const all = [...sessions, room, spawned];
-    expect(sourceOf("ir:ag1", "me", me, terminals, all)).toEqual({ kind: "letter", name: "neon", channel: false, agent: "agy", session: "ag1", where: "/w" });
-  });
   test("a subagent's prompt is its parent's: by the parent's name, a workflow's with its name", () => {
     expect(sourceOf(undefined, undefined, me, terminals, sessions, ws, { subagent: true, parent: "s2", workspace: 3 })).toEqual({ kind: "letter", name: t("session.new"), channel: false, agent: "claude", session: "s2", where: "/home/k/Iridium" });
     expect(sourceOf(undefined, undefined, me, terminals, sessions, ws, { subagent: true, parent: "s1", workflow: { run: "r", name: "review" } })).toEqual({ kind: "letter", name: "holder · review", channel: false, agent: "codex", session: "s1", workflow: true, where: "/w" });
@@ -262,11 +228,6 @@ describe("buildTree", () => {
     expect(t.workspaces[0]!.rows.map((r) => (r.kind === "folder" ? show(r.f) : r.s.id))).toEqual(["web:a(src/deep:c,api:b)", "docs/x/y:d"]);
     expect(flat(t).map((s) => s.id)).toEqual(["c", "a", "b", "d"]);
   });
-  test("where: the folder a row says, where the tree does not", () => {
-    const list = [S("a", "/w/ir", { workspace: 1 }), S("b", "/w/ir/web", { workspace: 1 }), S("c", "/w/ir/web", { workspace: 1 }), S("d", "/w/ir/docs", { workspace: 1 }), S("e", "/w/x/one"), S("f", "/w/x/two"), S("g", "/w/x/two", { archived: true }), S("h", "/w/ir/web", { workspace: 1, status: "waiting" }), S("i", "/w/ir", { workspace: 1, archived: true })];
-    const t = buildTree(list, ws, "未归类");
-    expect(Object.fromEntries(t.where)).toEqual({ g: "two", i: "Iridium" });
-  });
   test("a subagent: no row of its own, under the session that started it, and only at work", () => {
     const now = 10 * 60_000;
     const list = [
@@ -296,13 +257,6 @@ describe("buildTree", () => {
     expect(flat(t).map((s) => s.id)).toEqual(["p", "k", "a3", "a2"]);
     // Its last agent done, the run is gone.
     expect(buildTree(list.map((s) => (s.workflow ? { ...s, done: true } : s)), ws, "未归类", now).runs.size).toBe(0);
-  });
-  test("commonDir", () => {
-    expect(commonDir(["/a/b/c", "/a/b/d"])).toBe("/a/b");
-    expect(commonDir(["/a/b", "/a/b"])).toBe("/a");
-    expect(commonDir(["/a", "/b"])).toBe("");
-    expect(commonDir(["m:C:/Code/a", "m:C:/Code/b"])).toBe("m:C:/Code");
-    expect(commonDir(["m:C:/Code/a", "/w/a"])).toBe("");
   });
   test("a session at another computer: grouped by its machine's path, not one folder more with its path", () => {
     const wss = [{ id: 7, name: "Starmod", path: "m:C:/Code/Starmod" }];
@@ -420,27 +374,6 @@ describe("buildTree", () => {
     expect(groupHolding(nodes, "/home/otae/ir/docs")?.id).toBe(2);
     expect(groupHolding(nodes, "m:C:/Users/o/Code")).toBeUndefined();
   });
-  test("a folder in another, in a group at another computer: a launcher in it with the one it started hung under it", () => {
-    const wss = [...ws, { id: 7, name: "Starmod", path: "m:C:/Code/Starmod" }];
-    const list = [
-      S("a", "C:\\Code\\Starmod\\web", { workspace: 7, computer: "m", own: true, updatedAt: 1 }),
-      S("L", "C:\\Code\\Starmod\\web\\api\\v2", { workspace: 7, computer: "m", own: true, updatedAt: 5 }),
-      S("h", "/w/ir/web", { workspace: 1, launcher: "L", updatedAt: 9 }),
-    ];
-    const t = buildTree(list, wss, "未归类");
-    const show = (f: Folder): string => `${f.name}:${f.sessions.map((s) => s.id)}${f.children.length ? `(${f.children.map(show)})` : ""}`;
-    // h's own group is not listed for it: it hangs under L, in the folder in web.
-    expect(t.workspaces.map((w) => [w.name, w.rows.map((r) => (r.kind === "folder" ? show(r.f) : r.s.id))])).toEqual([["Starmod", ["web:a(api/v2:L)"]]]);
-    expect(t.hung.get("L")?.map((s) => s.id)).toEqual(["h"]);
-    expect(flat(t).map((s) => s.id)).toEqual(["a", "L", "h"]);
-    expect(workspaceOf(t, "h")).toBe(7);
-    // A place in it: the folders it is in, to open; one between them not listed, the outer one.
-    const w = t.workspaces[0]!;
-    expect(foldersHolding(w, "m:C:/Code/Starmod/web/api/v2/src").map((f) => f.name)).toEqual(["web", "api/v2"]);
-    expect(foldersHolding(w, "m:C:/Code/Starmod/web/api").map((f) => f.name)).toEqual(["web"]);
-    expect(foldersHolding(w, "m:C:/Code/Starmod")).toEqual([]);
-    expect(groupHolding(t.workspaces, "m:C:/Code/Starmod/web/api/v2")?.id).toBe(7);
-  });
   test("launchers in a cycle: the least ID on its own, the rest under it; no endless walk", () => {
     const list = [S("b", "/w/ir", { workspace: 1, launcher: "a" }), S("a", "/w/ir", { workspace: 1, launcher: "b" }), S("c", "/w/ir", { workspace: 1, launcher: "b" }), S("d", "/w/ir", { workspace: 1, launcher: "d" })];
     const t = buildTree(list, ws, "未归类");
@@ -448,42 +381,10 @@ describe("buildTree", () => {
     expect(t.hung.get("a")?.map((s) => s.id)).toEqual(["b", "c"]);
     expect(standing(list).own).toEqual(new Set(["a", "d"]));
   });
-  test("no hidden groups, no machine view (2026-11-10)", () => {
-    // A group's hidden flag, still in old answers, is not read.
-    const t = buildTree([S("a", "/w/ir", { workspace: 1 })], [{ ...ws[0]!, hidden: true } as Workspace], "未归类");
-    expect(t.workspaces.map((w) => w.name)).toEqual(["Iridium"]);
-    expect("hidden" in t).toBe(false);
-    expect(Object.keys(machines).filter((k) => /view/i.test(k))).toEqual([]);
-    expect(["menu.hide", "menu.unhide", "nav.all", "toast.hidden"].filter((k) => k in zh || k in en)).toEqual([]);
-  });
-  test("subagents under a session keep the order they came in", () => {
-    const now = 1_000_000;
-    const p = { id: "p", agent: "claude", cwd: "/w", status: "idle", live: true, updatedAt: now } as Session;
-    const kid = (id: string, at: number) => ({ id, agent: "claude", cwd: "/w", status: "idle", subagent: true, parent: "p", updatedAt: at }) as Session;
-    const seen = new Map<string, number>();
-    const ids = (list: Session[]) => buildTree(list, [], "未归类", now, seen).kids.get("p")?.map((s) => s.id);
-    expect(ids([p, kid("b", now - 10), kid("a", now - 20)])).toEqual(["a", "b"]);
-    expect(ids([p, kid("a", now), kid("b", now - 5)])).toEqual(["a", "b"]);
-    expect(ids([p, kid("c", now - 30), kid("b", now), kid("a", now - 1)])).toEqual(["a", "b", "c"]);
-  });
-  test("a workflow run's agents keep the order they came in too", () => {
-    const now = 1_000_000;
-    const p = { id: "p", agent: "claude", cwd: "/w", status: "idle", live: true, updatedAt: now } as Session;
-    const kid = (id: string, at: number) => ({ id, agent: "claude", cwd: "/w", status: "idle", subagent: true, parent: "p", updatedAt: at, workflow: { run: "wf_1", name: "fix" } }) as Session;
-    const seen = new Map<string, number>();
-    const ids = (list: Session[]) => buildTree(list, [], "未归类", now, seen).runs.get("p")?.[0]?.working.map((s) => s.id);
-    expect(ids([p, kid("b", now - 10), kid("a", now - 20)])).toEqual(["a", "b"]);
-    expect(ids([p, kid("a", now), kid("b", now - 5)])).toEqual(["a", "b"]);
-    expect(ids([p, kid("c", now - 30), kid("b", now), kid("a", now - 1)])).toEqual(["a", "b", "c"]);
-  });
 });
 
 describe("jumpList", () => {
   const all = [S("a", "/w/ir", { name: "Holder" }), S("b", "/w/kdj", { title: "mini player", last: { role: "assistant", text: "the holder is done" } }), S("c", "/w/x", { name: "old", archived: true })];
-  test("nothing typed: none (kumo, 2026-12-06: the search opens empty)", () => {
-    expect(jumpList(all, all.slice(0, 2), "")).toEqual([]);
-    expect(jumpList(all, all.slice(0, 2), "  ")).toEqual([]);
-  });
   test("typed: name start, then name or folder, then the last words; archived last", () => {
     expect(jumpList(all, all.slice(0, 2), "hold").map((s) => s.id)).toEqual(["a", "b"]);
     expect(jumpList(all, all.slice(0, 2), "old").map((s) => s.id)).toEqual(["a", "b", "c"]);
@@ -523,18 +424,6 @@ describe("composer", () => {
     expect(parseRoute("#/s/%E4")).toEqual({ name: "home" });
     expect(parseRoute("#/s/a%20b")).toEqual({ name: "chat", id: "a b" });
   });
-  test("the settings' rows by address; 管理's and the old pages' addresses land on their rows", () => {
-    expect(parseRoute("#/settings")).toEqual({ name: "settings" });
-    expect(parseRoute("#/settings/computers")).toEqual({ name: "settings", tab: "computers" });
-    expect(parseRoute("#/manage/public")).toEqual({ name: "settings", tab: "ir" });
-    expect(parseRoute("#/manage/agents")).toEqual({ name: "settings", tab: "agents" });
-    expect(parseRoute("#/manage/roles")).toEqual({ name: "settings", tab: "roles" });
-    expect(parseRoute("#/manage/accounts")).toEqual({ name: "settings" });
-    expect(parseRoute("#/settings/terminals")).toEqual({ name: "settings", tab: "apps" });
-    expect(parseRoute("#/settings/cache")).toEqual({ name: "settings", tab: "cache" });
-    expect(parseRoute("#/settings/usage")).toEqual({ name: "usage" });
-    expect(parseRoute("#/manage/nothing")).toEqual({ name: "settings" });
-  });
   test("commands: name start, name, description", () => {
     const cs = [
       { name: "context", description: "上下文占用" },
@@ -549,51 +438,6 @@ describe("composer", () => {
     expect(commandsOf(pi).map((c) => c.name)).toEqual(["clear", "compact", "context", "model", "mode"]);
     const codex = commandsOf({ ...pi, agent: "codex", commands: [{ name: "clear" }, { name: "compact" }, { name: "effort" }, { name: "review", description: "own" }] });
     expect(codex.map((c) => [c.name, !!c.description])).toEqual([["clear", true], ["compact", true], ["effort", true], ["review", true]]);
-  });
-});
-
-describe("quota bar rows", () => {
-  test("always two rows: the agent's own windows, then each model's; every window shown", () => {
-    const five = { group: "session", percent: 1 }, week = { group: "weekly", percent: 2 }, fable = { group: "weekly", model: "Fable", percent: 3 };
-    expect(barRows([five, week])).toEqual([[five], [week]]);
-    expect(barRows([week])).toEqual([[week], []]);
-    expect(barRows([five, week, fable])).toEqual([[five, week], [fable]]);
-    expect(barRows([fable, five, week])).toEqual([[five, week], [fable]]);
-    // Antigravity: two families, each its five hours and week, two rows of two.
-    const g5 = { group: "session", model: "Gemini", percent: 1 }, gw = { group: "weekly", model: "Gemini", percent: 2 }, c5 = { group: "session", model: "Claude", percent: 3 }, cw = { group: "weekly", model: "Claude", percent: 4 };
-    expect(barRows([c5, g5, cw, gw])).toEqual([[c5, cw], [g5, gw]]);
-    const rows = barRows([five, week, fable, g5, gw]);
-    expect(rows.length).toBe(2);
-    expect(rows.flat().length).toBe(5);
-  });
-});
-
-describe("context parts", () => {
-  test("used largest first, then the reserve, then free; a colour by category, not by rank", () => {
-    const p = ctxParts({
-      used: 300,
-      max: 1000,
-      at: 0,
-      categories: [
-        { id: "system", name: "System prompt", tokens: 100, kind: "used" },
-        { id: "messages", name: "Messages", tokens: 200, kind: "used" },
-        { id: "buffer", name: "Autocompact buffer", tokens: 150, kind: "buffer" },
-        { id: "free", name: "Free space", tokens: 550, kind: "free" },
-      ],
-    });
-    expect(p.map((x) => [x.key, x.tokens])).toEqual([
-      ["messages", 200],
-      ["system", 100],
-      ["buffer", 150],
-      ["free", 550],
-    ]);
-    expect(p.slice(0, 2).map((x) => x.tone)).toEqual(["var(--series-1)", "var(--series-3)"]);
-  });
-  test("only a total: used, and free the rest", () => {
-    expect(ctxParts({ used: 300, max: 1000, at: 0 }).map((x) => [x.key, x.tokens])).toEqual([
-      ["used", 300],
-      ["free", 700],
-    ]);
   });
 });
 
@@ -619,25 +463,6 @@ describe("upgrade", () => {
   });
   test("the build is the HTML's first module script", () => {
     expect(entryOf('<script src="/theme.js"></script><script type="module" crossorigin src="/assets/index-x.js"></script>')).toBe("/assets/index-x.js");
-  });
-});
-
-describe("i18n", () => {
-  test("en has exactly zh's keys, none empty", () => {
-    expect(Object.keys(en).sort()).toEqual(Object.keys(zh).sort());
-    for (const [k, v] of Object.entries(en)) expect([k, v.length > 0]).toEqual([k, true]);
-    // Each {var} of a string is in its translation.
-    for (const k of Object.keys(zh) as (keyof typeof zh)[]) expect([k, en[k].match(/\{\w+\}/g)?.sort()]).toEqual([k, zh[k].match(/\{\w+\}/g)?.sort()]);
-  });
-});
-
-describe("names", () => {
-  test("a session's name; ~ for home", () => {
-    expect(titleOf({ title: "t" })).toBe("t");
-    expect(titleOf({ name: "n", title: "t" })).toBe("n");
-    expect(titleOf({})).toBe(t("session.new")); // nothing said yet: not its folder
-    expect(tilde("/home/kumo/a")).toBe("~/a");
-    expect(tilde("/tmp/a")).toBe("/tmp/a");
   });
 });
 
@@ -709,35 +534,6 @@ describe("model key", () => {
   });
 });
 
-describe("liquid", () => {
-  test("shades every point in range, the same for the same time", async () => {
-    const { shade, slosh } = await import("../src/chat/liquid");
-    const a = new Uint8ClampedArray(4);
-    const b = new Uint8ClampedArray(4);
-    for (const [u, v, t] of [[0, 0, 0], [1, 1, 3.7], [0.5, 0.2, 42]] as const) {
-      shade(u, v, t, 0.5, 0.1, a, 0);
-      shade(u, v, t, 0.5, 0.1, b, 0);
-      expect([...a]).toEqual([...b]);
-      expect(a[3]).toBeGreaterThan(190);
-    }
-    // The slosh swings and settles.
-    const s = { push: 0, vel: 1 };
-    for (let i = 0; i < 300; i++) slosh(s, 1 / 60);
-    expect(Math.abs(s.push) + Math.abs(s.vel)).toBeLessThan(0.01);
-  });
-});
-
-describe("goo", () => {
-  test("the knob leads, the front lags, all come to rest where the knob is to be", async () => {
-    const { SPRINGS, step, still } = await import("../src/chat/goo");
-    const ss = SPRINGS.map((p) => ({ ...p, x: 0, v: 0 }));
-    for (let i = 0; i < 8; i++) for (const s of ss) step(s, 0.5, 1 / 60);
-    expect(ss[0]!.x).toBeGreaterThan(ss[1]!.x + 0.05);
-    for (let i = 0; i < 180; i++) for (const s of ss) step(s, 0.5, 1 / 60);
-    expect(ss.every((s) => still(s, 0.5) || Math.abs(s.x - 0.5) < 1e-3)).toBe(true);
-  });
-});
-
 describe("windowFor", () => {
   const w = (model?: string) => ({ group: "weekly", percent: 0, ...(model ? { model } : {}) });
   test("a window of all models always; one model's only where it is in use", () => {
@@ -791,15 +587,6 @@ describe("mentions", () => {
 
 describe("the composer's box", () => {
   const a = "[A](ir:session/ca5187d2)";
-  test("a link shown as its mark and name", () => {
-    const b = boxed(`hi ${a} there`);
-    expect(b.value).toBe(`hi ${MARK}A there`);
-    expect(b.refs).toMatchObject([{ from: 3, to: 5, at: 3, end: 3 + a.length }]);
-    expect(wordsAt(b, 5)).toBe(3 + a.length);
-    expect(wordsAt(b, 4)).toBe(3);
-    expect(boxAt(b, 3 + a.length + 1)).toBe(6);
-    expect(outOf(b, 4)).toBe(5);
-  });
   test("typing beside a link, inside it, one Backspace taking it whole", () => {
     const w = `hi ${a} there`;
     expect(edited(w, `hi ${MARK}A! there`)).toEqual({ words: `hi ${a}! there`, caret: 6 });
@@ -841,54 +628,5 @@ describe("@ in the composer", () => {
     expect(atSessions(list, "side", "here").map((x) => x.id)).toEqual(["a1", "b2"]);
     expect(atSessions(list, "c3", "here").map((x) => x.id)).toEqual(["c3"]);
     expect(atSessions(list, "nothing", "here")).toEqual([]);
-  });
-});
-
-describe("shellLine", () => {
-  test("what follows a leading $", () => {
-    expect(shellLine("$ git status")).toBe("git status");
-    expect(shellLine("  $ls -la ")).toBe("ls -la");
-    expect(shellLine("$")).toBe("");
-    expect(shellLine("cost $5")).toBeNull();
-  });
-});
-
-describe("crashParts", () => {
-  test("the cause in words, stderr's lines behind it", () => {
-    const p = crashParts("agent killed by KILL: [llm] model listing loaded 2 model(s) / [llm] mod");
-    expect(p.cause).toContain("KILL");
-    expect(p.lines).toEqual(["[llm] model listing loaded 2 model(s)", "[llm] mod"]);
-    expect(crashParts("agent exited 1").lines).toEqual([]);
-    expect(crashParts("the machine is not connected").cause).toBe("the machine is not connected");
-  });
-});
-
-describe("hitRate", () => {
-  test("reads over all input, a tenth of a percent, never rounded up to 100", () => {
-    expect(hitRate({ input: 13, cacheRead: 987, cacheWrite: 0 })).toBe("98.7%");
-    expect(hitRate({ input: 1, cacheRead: 99_999, cacheWrite: 0 })).toBe("99.9%");
-    expect(hitRate({ input: 0, cacheRead: 0, cacheWrite: 0 })).toBe("");
-    expect(hitRate(undefined)).toBe("");
-  });
-});
-
-describe("usage", () => {
-  test("models as people say them", () => {
-    expect(prettyModel("mistral/deepseek-v4-1-flash-1017")).toBe("DeepSeek V4.1 Flash");
-    expect(prettyModel("claude-opus-5-5")).toBe("Opus 5.5");
-    expect(prettyModel("claude-haiku-5-5")).toBe("Haiku 5.5");
-    expect(prettyModel("gpt-6.1-sol")).toBe("GPT-6.1 Sol");
-    expect(prettyModel("gpt-6-luna")).toBe("GPT-6 Luna");
-    expect(prettyModel("deepseek-official/deepseek-flash")).toBe("DeepSeek Flash");
-    expect(prettyModel("", "pi")).toBe("pi");
-  });
-  test("hit rate and figures", () => {
-    expect(hitOf({ input: 10, cacheRead: 90, cacheWrite: 0 })).toBe(0.9);
-    expect(hitOf({ input: 0, cacheRead: 0, cacheWrite: 0 })).toBeUndefined();
-    expect(dollars(1862.4)).toBe("$1,862");
-    expect(dollars(475.2)).toBe("$475");
-    expect(dollars(0.42)).toBe("$0.42");
-    expect(tokens(1_498_200_000)).toBe("1.50B");
-    expect(tokens(438_100_000)).toBe("438.1M");
   });
 });

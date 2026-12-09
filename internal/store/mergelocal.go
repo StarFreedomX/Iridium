@@ -31,7 +31,7 @@ var hostMembers = []string{hostID + "/*", hostID + "/" + hostID}
 
 // MergeReport is what MergeLocal changed, by "table.column (to)", and what it left.
 type MergeReport struct {
-	Person   string
+	Person  string
 	Changed map[string]int64
 	// Dropped: host rows whose person's row was there already, or that the channel's people
 	// covered (everyone, all of ir_web) with nothing of their own; by table.

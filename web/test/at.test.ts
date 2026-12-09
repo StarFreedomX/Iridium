@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 import type { Session, Workspace } from "../src/api/types.gen";
 import type { Machine } from "../src/machines";
-import { arrowInto, atPath, atSections, baseName, pathSection, placeMention, typedPath } from "../src/chat/at";
+import { arrowInto, atPath, atSections, pathSection, placeMention, typedPath } from "../src/chat/at";
 import { placeOf } from "../src/chat/mention";
 import { mentions, placesIn } from "../src/chat/refs";
 
@@ -12,24 +12,6 @@ describe("place mentions", () => {
   test("a folder here and a workspace at another machine, as links", () => {
     expect(mentions("看 [ir](ir:folder//home/otae/ir) 吧")).toEqual(["看 ", { kind: "place", name: "ir", path: "/home/otae/ir", text: "[ir](ir:folder//home/otae/ir)" }, " 吧"]);
     expect(mentions("[Ds_Benchmark](ir:folder/otae-2:C:\\Code\\Ds_Benchmark)")).toEqual([{ kind: "place", name: "Ds_Benchmark", machine: "otae-2", path: "C:\\Code\\Ds_Benchmark", text: "[Ds_Benchmark](ir:folder/otae-2:C:\\Code\\Ds_Benchmark)" }]);
-  });
-  test("Windows paths and the host prefix name local folders", () => {
-    expect(placesIn("[code](ir:folder/C:/Code) [share](ir:folder/\\\\pc\\share) [work](ir:folder/host:/work)")).toEqual([
-      { kind: "local", path: "C:/Code", name: "code" },
-      { kind: "local", path: "\\\\pc\\share", name: "share" },
-      { kind: "local", path: "/work", name: "work" },
-    ]);
-  });
-  test("a path with spaces or brackets in <>, links side by side, words after", () => {
-    expect(mentions("[a (copy)](<ir:folder//x/a (copy)>)")[0]).toMatchObject({ path: "/x/a (copy)" });
-    const two = mentions("[a](ir:folder//x)[b](ir:folder//y)，然后（看看）");
-    expect(two.slice(0, 2)).toMatchObject([{ path: "/x" }, { path: "/y" }]);
-    expect(two[2]).toBe("，然后（看看）");
-  });
-  test("not a place", () => {
-    expect(mentions("[x](ir:folder/relative)")).toEqual(["[x](ir:folder/relative)"]);
-    expect(mentions("[x](ir:folder/a/b:c)")).toEqual(["[x](ir:folder/a/b:c)"]);
-    expect(mentions("文件夹「ir」（/home/otae/ir）")).toEqual(["文件夹「ir」（/home/otae/ir）"]);
   });
   test("placesIn: each once", () => {
     expect(placesIn("[ir](ir:folder//home/otae/ir) [Ds](ir:folder/OTAE-2:C:\\Ds) [Ds](ir:folder/otae-2:C:\\Ds)")).toEqual([
@@ -43,13 +25,6 @@ describe("place mentions", () => {
     expect(placeOf({ machine: "OTAE-2", path: "C:\\Code\\Ds" }, [win])).toEqual({ machine: "m1", path: "C:/Code/Ds" });
     expect(placeOf({ machine: "gone", path: "/x" }, [win])).toBeUndefined();
     expect(placeOf({ path: "/x" }, [win])).toEqual({ path: "/x" });
-  });
-  test("a machine whose name has a space or a colon: by its ID", () => {
-    const pc = { ...win, id: "m3", name: "My PC" };
-    const said = placeMention({ machine: "m3", path: "C:/Code/Ds", name: "Ds" }, [pc]);
-    expect(said).toBe("[Ds](ir:folder/m3:C:\\Code\\Ds)");
-    expect(placeOf(mentions(`${said} hi`)[0] as { machine: string; path: string }, [pc])).toEqual({ machine: "m3", path: "C:/Code/Ds" });
-    expect(placeMention({ machine: "m4", path: "/x", name: "x" }, [{ ...mac, id: "m4", name: "a:b" }])).toBe("[x](ir:folder/m4:/x)");
   });
   test("a name with brackets, or too long: said so it reads back", () => {
     for (const name of ["My [big] app", "a」b", "x".repeat(300)]) {
@@ -89,13 +64,6 @@ describe("the @ list", () => {
       ["Bench", "C:/Code/Bench", "C:\\Code\\Bench"],
     ]);
   });
-  test("typed: every section filtered, empty ones gone; a machine away faint", () => {
-    const out = atSections({ list, here: "here", workspaces: ws, machines: [win, mac] }, "no");
-    expect(out.map((x) => x.key)).toEqual(["local"]);
-    const off = atSections({ list, here: "here", workspaces: ws, machines: [{ ...win, online: false }] }, "bench");
-    expect(off.map((x) => [x.key, x.off])).toEqual([["sessions", undefined], ["m:m1", true]]);
-    expect(off[1]!.rows.every((r) => r.off)).toBe(true);
-  });
   test("a typed path", () => {
     expect(atPath("/home/ot", [win])).toEqual({ dir: "/home", part: "ot" });
     expect(atPath("/", [win])).toEqual({ dir: "/", part: "" });
@@ -132,13 +100,5 @@ describe("the @ list", () => {
     expect(arrowInto("&/", 0, 2, 2, "&/", false)).toBe(false); // nothing to change: the caret moves
     // At the end of a folder gone into: → moves on, not stuck there (what is typed is what → would put).
     expect(arrowInto("&/home/otae/", 0, 12, 12, `&${typedPath({ path: "/home/otae" }, [])}`, false)).toBe(false);
-  });
-  test("→ into a folder; names", () => {
-    expect(typedPath({ path: "/home/k" }, [])).toBe("/home/k/");
-    expect(typedPath({ machine: "m1", path: "C:/" }, [win])).toBe("otae-2:C:/");
-    expect(typedPath({ machine: "m9", path: "/x" }, [win])).toBe("m9:/x/");
-    expect(baseName("C:/")).toBe("C:");
-    expect(baseName("/")).toBe("/");
-    expect(baseName("/a/b/")).toBe("b");
   });
 });

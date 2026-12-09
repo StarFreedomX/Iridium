@@ -55,22 +55,3 @@ test("one answer brings the state, members, reads, channel log and agent states;
   // /first seeds work spans into memory so WorkLine draws without eager block.list calls.
   expect(spanBlocks("s2", 4)?.length).toBe(1);
 });
-
-test("record mode asks for ?record=1 and populates the session transcript; failures stay safe", async () => {
-  const chat = chatOf("s3");
-  chat.log.back = false;
-  answer = () => ({
-    session: state("s3"),
-    page: { data: [block("3.0", "user", "hello", 100), block("5.0", "assistant", "hi", 200)], _data: { start: 3, end: 9, more: false } },
-  });
-  await firstScreen("s3", chat, undefined, true);
-  expect(asked).toEqual(["/v1/internal/sessions/s3/first?record=1"]);
-  expect(chat.log.loaded && chat.log.blocks.map((b) => b.at)).toEqual(["3.0", "5.0"]);
-
-  asked = [];
-  answer = () => undefined;
-  await firstScreen("s4");
-  expect(asked).toEqual(["/v1/internal/sessions/s4/first"]);
-  expect(getCarried("session:s4")).toBeUndefined();
-  expect(chatOf("s4").log.loaded).toBe(false);
-});

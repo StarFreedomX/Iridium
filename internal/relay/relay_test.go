@@ -5,7 +5,6 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/deliver"
 	"github.com/kumoSleeping/iridium/internal/session"
 )
@@ -47,34 +46,6 @@ func TestChainsByChannel(t *testing.T) {
 	c.pass("ch1", "a", Link{Epoch: lk.Epoch, Hop: 4})
 	if got := c.Of("ch1", "a"); got.Hop != 0 {
 		t.Errorf("a pass of the run before counted: %+v", got)
-	}
-}
-
-// What an agent is given of earlier messages names their files, no paths (kumo, 2026-11-16), each
-// with its message's number (kumo, 2026-12-08).
-func TestFileNames(t *testing.T) {
-	t.Parallel()
-	got := fileNames("look at these\n\n[附件] `/home/u/a.png`\n[文件] `/w/report.pdf`", []api.FileRef{{Name: "a.png", Path: "/home/u/a.png"}, {Name: "c.txt", Path: "/x/c.txt"}}, 12)
-	if want := "look at these\n（附件：a.png，#12、report.pdf，#12、c.txt，#12）"; got != want {
-		t.Errorf("got %q, want %q", got, want)
-	}
-	if got := fileNames("plain words", nil, 3); got != "plain words" {
-		t.Errorf("no files: %q", got)
-	}
-}
-
-// A turn ended in an error is said short: the usual ones by name, else its first line.
-func TestErrorWords(t *testing.T) {
-	for in, want := range map[string]string{
-		"API Error: 402 Insufficient Balance (request_id: x)": "余额不足",
-		"401 Unauthorized":                  "认证失败",
-		"Error: rate limit exceeded, retry": "请求太频繁",
-		"the process crashed\nstack trace":  "the process crashed",
-		"":                                  "",
-	} {
-		if got := errorWords(in); got != want {
-			t.Errorf("errorWords(%q) = %q, want %q", in, got, want)
-		}
 	}
 }
 

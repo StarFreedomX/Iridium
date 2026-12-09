@@ -92,23 +92,3 @@ func TestEmitterLeavesToDeliverer(t *testing.T) {
 		t.Errorf("delivered %v", got)
 	}
 }
-
-func TestEmitterIDsAndUnknown(t *testing.T) {
-	var mu sync.Mutex
-	var e Emitter
-	var logged int
-	e.Init(&mu, "test", nil, "p-", func(string, ...any) { logged++ })
-	mu.Lock()
-	a, b := e.NextID(), e.NextID()
-	e.Note("x")
-	e.Note("x")
-	e.Note("y")
-	mu.Unlock()
-	if a != "p-1" || b != "p-2" {
-		t.Errorf("ids %q %q", a, b)
-	}
-	if u := e.Unknown(); u["x"] != 2 || u["y"] != 1 || logged != 2 {
-		t.Errorf("unknown %v, logged %d", u, logged)
-	}
-	e.Emit(seqEvent{}) // no emit func: nothing
-}

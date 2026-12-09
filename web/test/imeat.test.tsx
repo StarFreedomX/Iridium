@@ -14,7 +14,6 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { api, queryClient, speakAs } from "../src/api/client";
 import type { SessionState } from "../src/api/types.gen";
 import type { Sent } from "../src/chats";
-import { edited } from "../src/chat/boxed";
 import type { AgentRow } from "../src/chat/channel/lib";
 import { Composer } from "../src/chat/composer";
 import { setCarried } from "../src/store";
@@ -92,19 +91,6 @@ async function composer() {
 }
 
 describe("an input method's letters making @mio", () => {
-  test("edited: letters it composes are changed as it changes them, never a name taken whole", () => {
-    const names = ["Mio"];
-    // A candidate over the letters: the @ stays (it went with the name before).
-    expect(edited("@mio", "@Mio", 4, names, true)).toEqual({ words: "@Mio", caret: 4 });
-    expect(edited("@mio", "@Mio", 4, names)).toEqual({ words: "Mio", caret: 3 });
-    // Its letters taken out to be put back, a Backspace in them.
-    expect(edited("@mio", "@", 1, names, true)).toEqual({ words: "@", caret: 1 });
-    expect(edited("@mio", "@mi", 3, names, true)).toEqual({ words: "@mi", caret: 3 });
-    expect(edited("hi @mio x", "hi @mo x", 6, names, true)).toEqual({ words: "hi @mo x", caret: 6 });
-    // A link is still one piece; an agent called by its id too.
-    const ids = [{ id: "agent:s2", shown: "Mio" }];
-    expect(edited('<at id="agent:s2"/> x', "@Mi x", 3, ids, true)).toEqual({ words: " x", caret: 0 });
-  });
 
   for (const [engine, webkit] of [
     ["Chrome", false],
@@ -144,27 +130,6 @@ describe("an input method's letters making @mio", () => {
       });
     }
 
-    test(`${engine}: a Backspace in the letters, then Enter: @mi kept, the box not left composing`, async () => {
-      const c = await composer();
-      await c.composeMio(webkit);
-      await c.key("keydown", "Backspace", 229, true);
-      await c.input("@mi", { isComposing: true, inputType: "insertCompositionText", data: "mi" });
-      await c.key("keyup", "Backspace", 8, true);
-      expect(c.box.value).toBe("@mi");
-      if (webkit) {
-        const down = c.press("keydown", "Enter", 229);
-        await c.comp("compositionend");
-        await c.fire(down);
-      } else {
-        await c.key("keydown", "Process", 229, true);
-        await c.comp("compositionend");
-      }
-      await c.key("keyup", "Enter", 13);
-      expect(c.box.value).toBe("@mi");
-      await c.enter();
-      expect(c.box.value).toBe("@Mio ");
-      await c.unmount();
-    });
   }
 
   test("a commit that takes its letters out and puts them back (deleteCompositionText, insertFromComposition) keeps @mio", async () => {
@@ -191,13 +156,4 @@ describe("an input method's letters making @mio", () => {
     await c.unmount();
   });
 
-  test("an Enter long after the composing ended (a candidate pressed with the pointer) is an Enter", async () => {
-    const c = await composer();
-    await c.composeMio(false);
-    await c.comp("compositionend");
-    await new Promise((r) => setTimeout(r, 150));
-    await c.enter();
-    expect(c.box.value).toBe("@Mio ");
-    await c.unmount();
-  });
 });

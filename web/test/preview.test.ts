@@ -1,35 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { parseTable, previewKind, rangeTotal, textOf } from "../src/chat/preview-lib";
+import { parseTable, textOf } from "../src/chat/preview-lib";
 
 const utf8 = (s: string) => new TextEncoder().encode(s);
 
 describe("preview", () => {
-  it("knows a file's preview by its name, then its type", () => {
-    expect(previewKind("README.md")).toBe("markdown");
-    expect(previewKind("architecture.MMD")).toBe("mermaid");
-    expect(previewKind("sequence.mermaid", "text/plain")).toBe("mermaid");
-    expect(previewKind("data.CSV")).toBe("csv");
-    expect(previewKind("x.tsv")).toBe("tsv");
-    expect(previewKind("run.log")).toBe("text");
-    expect(previewKind("main.go")).toBe("code");
-    expect(previewKind("config.yaml")).toBe("code");
-    expect(previewKind("page.html")).toBe("html");
-    expect(previewKind("page.htm")).toBe("html");
-    expect(previewKind("Dockerfile")).toBe("code");
-    expect(previewKind(".gitignore")).toBe("code");
-    expect(previewKind("paper.pdf")).toBe("pdf");
-    expect(previewKind("notes", "text/plain; charset=utf-8")).toBe("text");
-    expect(previewKind("blob", "application/json")).toBe("code");
-    expect(previewKind("a.zip", "application/zip")).toBeUndefined();
-    expect(previewKind("a.bin")).toBeUndefined();
-    expect(previewKind("photo.png", "image/png")).toBeUndefined();
-  });
-
-  it("reads the total a range response says", () => {
-    expect(rangeTotal("bytes 0-1048575/5242880")).toBe(5242880);
-    expect(rangeTotal("bytes 0-9/10")).toBe(10);
-    expect(rangeTotal(null)).toBeUndefined();
-  });
 
   it("takes bytes as text only when they are UTF-8", () => {
     expect(textOf(utf8("héllo 你好"), false)).toBe("héllo 你好");

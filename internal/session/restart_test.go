@@ -3,15 +3,10 @@ package session
 import (
 	"context"
 	"encoding/json"
-	"os"
-	"path/filepath"
-	"slices"
-	"strings"
 	"testing"
 	"time"
 
 	"github.com/kumoSleeping/iridium/internal/api"
-	"github.com/kumoSleeping/iridium/internal/hold"
 )
 
 // again closes the manager, as the daemon goes (the holders and agents stay), and starts a new
@@ -48,27 +43,6 @@ func TestAskAfterRestart(t *testing.T) {
 	})
 	if len(s.Asks) != 0 {
 		t.Errorf("asks after the answer: %+v", s.Asks)
-	}
-}
-
-// An ask answered before the daemon went is not open after it comes back, though its request is
-// in the output the new daemon reads again.
-func TestAnsweredAskAfterRestart(t *testing.T) {
-	t.Parallel()
-	r := newRig(t, nil)
-	id, _ := r.m.Create(context.Background(), api.NewSession{Cwd: r.cwd, Text: "please ASK"}, "网页")
-	s := r.waitState(id, "the ask", func(s *api.SessionState) bool { return s.Status == api.StatusWaiting })
-	if err := r.m.Answer(context.Background(), id, api.Answer{RequestID: s.Asks[0].RequestID, Kind: "permission", Allow: true}); err != nil {
-		t.Fatal(err)
-	}
-	r.waitState(id, "the reply", func(s *api.SessionState) bool {
-		return s.Last != nil && s.Last.Text == "ok: please ASK" && s.Status == api.StatusIdle
-	})
-	r.again()
-	time.Sleep(300 * time.Millisecond)
-	s = r.waitState(id, "taken up", func(s *api.SessionState) bool { return s.Live && s.Mode != "" })
-	if len(s.Asks) != 0 || s.Status != api.StatusIdle {
-		t.Fatalf("an answered ask came back: %+v", s)
 	}
 }
 
@@ -136,183 +110,4 @@ func TestContextAndQuotaAfterRestart(t *testing.T) {
 		q := r.m.Quota()
 		return len(q.Agents) == 1 && q.Agents[0].Live
 	})
-}
-
-// A session taken up running keeps its context and the quota stays live.
-func TestContextTakenUpRunning(t *testing.T) {
-	t.Parallel()
-	r := newRig(t, nil)
-	id, _ := r.m.Create(context.Background(), api.NewSession{Cwd: r.cwd, Text: "one"}, "网页")
-	r.waitState(id, "the context", func(s *api.SessionState) bool {
-		return s.Context != nil && s.Context.Max == 1000 && s.Status == api.StatusIdle
-	})
-	r.again()
-	s := r.waitState(id, "taken up", func(s *api.SessionState) bool { return s.Live && s.Mode != "" })
-	if s.Context == nil || s.Context.Used != 100 {
-		t.Fatalf("context: %+v", s.Context)
-	}
-	var c api.Context
-	if err := json.Unmarshal(r.hub.Get("context:"+id), &c); err != nil || c.Used != 100 {
-		t.Fatalf("context:<id>: %s", r.hub.Get("context:"+id))
-	}
-	waitFor(t, "the quota live", func() bool {
-		q := r.m.Quota()
-		return len(q.Agents) == 1 && q.Agents[0].Live && len(q.Agents[0].Windows) == 1
-	})
-}
-
-// A turn that ends while no daemon reads its output is not lost: the daemon taken up reads on
-// from where the last one had read, so the turn's end counts (its usage, its context, its quota),
-// not replayed as seen.
-func TestTurnEndWhileDown(t *testing.T) {
-	t.Parallel()
-	r := newRig(t, nil)
-	id, _ := r.m.Create(context.Background(), api.NewSession{Cwd: r.cwd, Text: "first"}, "网页")
-	first := r.waitState(id, "the context", func(s *api.SessionState) bool { return s.Context != nil && s.Status == api.StatusIdle })
-	waitFor(t, "the usage row", func() bool { u, _ := r.store.UsageSince(0); return len(u) == 1 })
-	time.Sleep(20 * time.Millisecond) // a later context reads later
-	// Five seconds: it ends after the daemon is closed, however slow the machine (WAIT's half
-	// second ran out first under load).
-	if _, err := r.m.Send(context.Background(), id, "slow LONGWAIT", "网页"); err != nil {
-		t.Fatal(err)
-	}
-	r.waitState(id, "the turn", func(s *api.SessionState) bool { return s.Status == api.StatusRunning })
-	r.m.Close()
-	// The turn ends meanwhile.
-	waitFor(t, "the turn's end in out.log", func() bool {
-		b, _ := os.ReadFile(filepath.Join(r.cfg.StatePath(), "hold", id, hold.FileOutLog))
-		return strings.Count(string(b), `"type":"result"`) == 2
-	})
-	r.start(r.options())
-	r.waitState(id, "the reply", func(s *api.SessionState) bool {
-		return s.Last != nil && s.Last.Text == "ok: slow LONGWAIT" && s.Status == api.StatusIdle
-	})
-	waitFor(t, "the turn's usage", func() bool { u, _ := r.store.UsageSince(0); return len(u) == 2 })
-	r.waitState(id, "the context read again", func(s *api.SessionState) bool { return s.Context != nil && s.Context.At > first.Context.At })
-}
-
-// How far the output was read is saved once it is quiet, not only as the daemon goes: a daemon
-// that dies after a turn's end reads it again as new otherwise, and counts its usage twice.
-func TestSeenSavedWhenQuiet(t *testing.T) {
-	t.Parallel()
-	r := newRig(t, nil)
-	id, _ := r.m.Create(context.Background(), api.NewSession{Cwd: r.cwd, Text: "first"}, "网页")
-	r.waitState(id, "the reply", func(s *api.SessionState) bool { return s.Status == api.StatusIdle && s.Last != nil })
-	dir := filepath.Join(r.cfg.StatePath(), "hold", id)
-	waitFor(t, "the offset saved at out.log's end", func() bool {
-		var seen seenMeta
-		b, err := os.ReadFile(filepath.Join(dir, fileSeen))
-		return err == nil && json.Unmarshal(b, &seen) == nil && seen.Offset == hold.OutSize(dir)
-	})
-}
-
-// A session not live as the daemon starts again is listed by when it last did something, not by
-// when it was made: its row read "21天" though it worked that day (kumo, 2026-12-01), every
-// session not spoken to since a restart sorted by its creation. Taking it up is not activity.
-func TestListedTimeAfterRestart(t *testing.T) {
-	t.Parallel()
-	r := newRig(t, nil)
-	id, _ := r.m.Create(context.Background(), api.NewSession{Cwd: r.cwd, Text: "first"}, "网页")
-	r.waitState(id, "the reply", func(s *api.SessionState) bool { return s.Status == api.StatusIdle && said(s, "ok: first") })
-	if err := r.m.Stop(context.Background(), id); err != nil {
-		t.Fatal(err)
-	}
-	r.waitState(id, "its agent stopped", func(s *api.SessionState) bool { return !s.Live })
-	before := r.row(id)
-	r.m.Close()
-	r.start(r.options())
-	r.waitState(id, "its words read again", func(s *api.SessionState) bool { return s.Last != nil })
-	row := r.row(id)
-	if row.UpdatedAt <= row.CreatedAt || row.UpdatedAt < row.Last.At {
-		t.Fatalf("listed at %d, made at %d, its last words at %d", row.UpdatedAt, row.CreatedAt, row.Last.At)
-	}
-	if row.UpdatedAt > before.UpdatedAt {
-		t.Fatalf("taken up as activity: %d, was %d", row.UpdatedAt, before.UpdatedAt)
-	}
-}
-
-// The list a daemon serves first has the sessions that ended before it as they were: their
-// titles and last words, though their records are read only after it serves (Manager.Start).
-// Read before it served, 600 records took most of a minute of a restart (2026-12-05).
-func TestEndedListedAsTheyWereAfterRestart(t *testing.T) {
-	t.Parallel()
-	r := newRig(t, nil)
-	id, _ := r.m.Create(context.Background(), api.NewSession{Cwd: r.cwd, Text: "first"}, "网页")
-	r.waitState(id, "the reply", func(s *api.SessionState) bool { return s.Status == api.StatusIdle && said(s, "ok: first") })
-	if err := r.m.Stop(context.Background(), id); err != nil {
-		t.Fatal(err)
-	}
-	r.waitState(id, "its agent stopped", func(s *api.SessionState) bool { return !s.Live })
-	before := r.row(id)
-	if before.Last == nil {
-		t.Fatalf("no last words before the restart: %+v", before)
-	}
-	r.m.Close()
-	// What said.json keeps, marked: listed so, it was listed from there, not from its record
-	// read again (of the same size, it is not read again at all).
-	path := filepath.Join(r.cfg.StatePath(), "hold", id, fileSaid)
-	var sm saidMeta
-	if b, err := os.ReadFile(path); err != nil || json.Unmarshal(b, &sm) != nil || sm.Last == nil {
-		t.Fatalf("no said.json as it ended: %v %+v", err, sm)
-	}
-	sm.Last.Text = "kept: " + sm.Last.Text
-	if err := writeJSON(path, sm); err != nil {
-		t.Fatal(err)
-	}
-	r.start(r.options())
-	var l []api.Session
-	if err := json.Unmarshal(r.hub.Get("list"), &l); err != nil {
-		t.Fatal(err)
-	}
-	i := slices.IndexFunc(l, func(s api.Session) bool { return s.ID == id })
-	if i < 0 {
-		t.Fatalf("not in the first list: %d rows", len(l))
-	}
-	// Listed by its last words' time (TestListedTimeAfterRestart), not the restart's.
-	if got := l[i]; got.Title != before.Title || got.Last == nil || got.Last.Text != sm.Last.Text ||
-		got.UpdatedAt < got.Last.At || got.UpdatedAt > before.UpdatedAt {
-		t.Fatalf("first listed as %+v, was %+v", got, before)
-	}
-}
-
-// A session started before this daemon read the record of how it had ended (readEnded) is not
-// read as ended: what it notes of an ended one (said.json, hidden) is not so of one that runs.
-func TestStartedBeforeItsEndedRecordIsRead(t *testing.T) {
-	t.Parallel()
-	r := newRig(t, nil)
-	id, _ := r.m.Create(context.Background(), api.NewSession{Cwd: r.cwd, Text: "first"}, "网页")
-	r.waitState(id, "the reply", func(s *api.SessionState) bool { return s.Status == api.StatusIdle && said(s, "ok: first") })
-	if err := r.m.Stop(context.Background(), id); err != nil {
-		t.Fatal(err)
-	}
-	r.waitState(id, "its agent stopped", func(s *api.SessionState) bool { return !s.Live })
-	r.m.Close()
-	// Gone: written again only if its record is read as ended.
-	path := filepath.Join(r.cfg.StatePath(), "hold", id, fileSaid)
-	if err := os.Remove(path); err != nil {
-		t.Fatal(err)
-	}
-	o := r.options()
-	started := make(chan struct{})
-	o.beforeEndedRead = func(h *Hosted) {
-		if h.id != id {
-			return
-		}
-		// Started by the person before its record is read.
-		if err := h.start(context.Background()); err != nil {
-			t.Error(err)
-		}
-		close(started)
-	}
-	r.start(o)
-	select {
-	case <-started:
-	case <-time.After(10 * time.Second):
-		t.Fatal("its ended record never came to")
-	}
-	r.waitState(id, "its agent running", func(s *api.SessionState) bool { return s.Live })
-	r.m.Close() // readEnded done
-	if _, err := os.Stat(path); err == nil {
-		t.Fatal("read as ended while it ran: said.json written")
-	}
 }

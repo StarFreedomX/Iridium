@@ -12,7 +12,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/go-webauthn/webauthn/webauthn"
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/channel"
 	"github.com/kumoSleeping/iridium/internal/gate"
@@ -181,79 +180,6 @@ func TestInviteAsGuest(t *testing.T) {
 	}
 }
 
-// A person's invite, guest with folder groups, taken by its link: the new login a guest in
-// exactly those groups from its first request; one not a guest, not.
-func TestInviteGuestJoined(t *testing.T) {
-	t.Parallel()
-	l := start(t)
-	l.want(200, "socket", "PUT", "/v1/internal/public", api.SetPublic{Origin: "https://ir.example.com"}, nil)
-	ga, err := l.s.st.CreateWorkspace("ga", l.work+"/ga")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := l.s.st.CreateWorkspace("gb", l.work+"/gb"); err != nil {
-		t.Fatal(err)
-	}
-	var inv api.Invite
-	l.want(200, "socket", "POST", "/v1/internal/invites", api.NewInvite{Name: "pad", Guest: true, Guilds: []int64{ga}}, &inv)
-	pad := enter(l, inv.URL)
-	l.want(200, "socket", "POST", "/v1/internal/invites", api.NewInvite{Name: "kumo"}, &inv)
-	kumo := enter(l, inv.URL)
-	var pm, km api.Me
-	if pad.do("GET", "/v1/internal/me", nil, &pm); !pm.Guest {
-		t.Fatalf("pad: %+v", pm)
-	}
-	if kumo.do("GET", "/v1/internal/me", nil, &km); km.Guest {
-		t.Fatalf("kumo: %+v", km)
-	}
-	var apps api.Apps
-	l.want(200, "socket", "GET", "/v1/internal/apps", nil, &apps)
-	seen := 0
-	for _, lg := range apps.Logins {
-		if lg.Name == "pad" || lg.Name == "kumo" {
-			seen++
-		}
-		if lg.Name == "pad" && (!lg.Guest || !slices.Equal(lg.Guilds, []int64{ga}) || len(lg.Channels) != 0) {
-			t.Fatalf("pad's 访客模式 and folder groups: %+v", lg)
-		}
-		if lg.Name == "kumo" && (lg.Guest || len(lg.Guilds) != 0) {
-			t.Fatalf("kumo: %+v", lg)
-		}
-	}
-	if seen != 2 {
-		t.Fatalf("logins: %+v", apps.Logins)
-	}
-}
-
-// An agent of a turn a guest started brings a new agent only into the channel it works for,
-// one the login enters; never an existing one, never elsewhere, never a session of its own.
-func TestGuestLaunch(t *testing.T) {
-	t.Parallel()
-	w := newAccessWorld(t)
-	l := w.l
-	in := "agent-in:" + w.helperA
-	l.want(200, in, "POST", "/v1/internal/channels/"+w.a+"/members", api.NewMember{Agent: api.AgentClaude, Nick: "pal"}, nil)
-	l.want(403, in, "POST", "/v1/internal/channels/"+w.a+"/members", api.NewMember{Session: w.otherAgent}, nil)
-	l.want(403, in, "POST", "/v1/internal/channels/"+w.a+"/members", api.NewMember{Agent: api.AgentClaude, Cwd: "/"}, nil)
-	if code := l.do(in, "POST", "/v1/internal/channels/"+w.b+"/members", api.NewMember{Agent: api.AgentClaude}, nil); code == 200 {
-		t.Fatal("into a channel the login does not enter")
-	}
-	// A session of its own (channel.create) it starts none, called there or not: a channel
-	// apart is not the login's to make (kumo, 2026-12-04; put into the channel before).
-	body := createBody(api.NewSession{Agent: api.AgentClaude, Cwd: l.work, Text: "hi"})
-	if code := l.sat(in, "channel.create", body, nil); code != 403 {
-		t.Fatalf("a session of its own, called nowhere: %d", code)
-	}
-	l.s.route.Add(route.Call{Session: w.helperA, Channel: w.a, Seq: 1})
-	if code := l.sat(in, "channel.create", body, nil); code != 403 {
-		t.Fatalf("a session of its own, called in A: %d", code)
-	}
-	// A person a guest makes none.
-	if code := w.sat('B', "channel.create", createBody(api.NewSession{Agent: api.AgentClaude, Cwd: l.work}), nil); code != 403 {
-		t.Fatalf("a guest makes a session: %d", code)
-	}
-}
-
 // A guest answers the questions of a turn it started; not a tool approval, not a question
 // of another's turn.
 func TestGuestAnswers(t *testing.T) {
@@ -374,56 +300,6 @@ func TestGuestAnswers(t *testing.T) {
 	}
 }
 
-// What an agent in a channel with a guest asks or fails at elsewhere is not told there;
-// what it was called there for is.
-func TestTellIn(t *testing.T) {
-	t.Parallel()
-	w := newAccessWorld(t)
-	s := w.l.s
-	if !s.restricted(w.a) || s.restricted(w.b) || s.restricted(w.c) {
-		t.Fatal("restricted: A (a guest in it) alone")
-	}
-	if !s.tellIn(w.helperA, w.helperA) || !s.tellIn(w.helperB, w.b) {
-		t.Fatal("an id no guest is in (its session's), or a channel with no guest")
-	}
-	if s.tellIn(w.helperA, w.a) {
-		t.Fatal("A, where it was not called")
-	}
-	s.route.Add(route.Call{Session: w.helperA, Channel: w.a, Seq: 1})
-	if !s.tellIn(w.helperA, w.a) {
-		t.Fatal("A, where it was called")
-	}
-}
-
-// Whose turn it is, not in memory (as after a restart), its agent idle: what is kept is of a turn
-// that ended meanwhile, not used (and let go of); none, in a channel a guest enters, a guest
-// login with no channels, not the owner; elsewhere as before.
-func TestUnknownOriginFailsClosed(t *testing.T) {
-	t.Parallel()
-	w := newAccessWorld(t)
-	s := w.l.s
-	if s.st.Kept(originKey(w.helperA)) == "" {
-		t.Fatal("the guest's turn not kept")
-	}
-	s.turns.forget()
-	o, ok := s.originOf(w.helperA)
-	if !ok || o.Login != unknownOrigin || s.nonGuestID(o) {
-		t.Fatalf("A's agent: %+v %v", o, ok)
-	}
-	if s.st.Kept(originKey(w.helperA)) != "" {
-		t.Fatal("kept for a turn not going on")
-	}
-	if o, _ := s.originOf(w.helperC); o.Login != s.meID() {
-		t.Fatalf("C's agent: %+v", o)
-	}
-	if code := w.l.do("agent-in:"+w.helperA, "GET", "/v1/internal/secrets", nil, nil); code != 403 {
-		t.Fatalf("a credential's list by an agent of an unknown turn: %d", code)
-	}
-	if who, _ := s.Owner(w.helperA); who == unknownOrigin {
-		t.Fatal("usage counted to no one")
-	}
-}
-
 // 公网访问 through an agent's ir (docs/public.md): an agent of a non-guest's turn reads its state
 // and does nothing else to it; of a guest's turn, not even that. Opening, closing and its
 // steps are a non-guest's in person.
@@ -445,78 +321,6 @@ func TestPublicByAgents(t *testing.T) {
 				t.Errorf("%s %s by the agent of %s's turn: %d", c.method, c.path, who, code)
 			}
 		}
-	}
-}
-
-// A turn of a guest uses a credential only as one not a guest allows it, each time.
-func TestGuestSecrets(t *testing.T) {
-	t.Parallel()
-	w := newAccessWorld(t)
-	l := w.l
-	l.want(200, "socket", "PUT", "/v1/internal/secrets/TOKEN", api.SetSecret{Value: "v-123"}, nil)
-	in := "agent-in:" + w.helperA
-	use := api.UseSecrets{Names: []string{"TOKEN"}, Command: "x"}
-	var p api.Pending
-	l.want(202, in, "POST", "/v1/internal/secrets/use", use, &p)
-	if !p.Need.Always {
-		t.Fatalf("not every time: %+v", p.Need)
-	}
-	if code := w.sat('B', "internal/needs/"+p.Need.ID, api.NeedAnswer{Allow: true}, nil); code != 403 {
-		t.Fatalf("the guest allows it: %d", code)
-	}
-	l.want(200, "socket", "POST", "/v1/internal/needs/"+p.Need.ID, api.NeedAnswer{Allow: true, ForSession: true}, nil)
-	once := use
-	once.Confirm = p.Need.ID
-	l.want(200, in, "POST", "/v1/internal/secrets/use", once, nil)
-	l.want(202, in, "POST", "/v1/internal/secrets/use", use, nil) // no "this session"
-	// One not a guest's turn: at once, as before.
-	l.s.noteOrigin(caller{Identity: gate.Identity{App: gate.WebApp, Login: w.kumo}}, w.helperA, "")
-	l.want(200, in, "POST", "/v1/internal/secrets/use", use, nil)
-}
-
-// A guest's unread and marks are of the channels it enters now (one it read or was named
-// in before it lost it is not told); 全部已读 moves its place in those alone.
-func TestGuestUnread(t *testing.T) {
-	t.Parallel()
-	w := newAccessWorld(t)
-	s := w.l.s
-	for _, ch := range []string{w.a, w.b} {
-		for _, words := range []string{"one", "two"} {
-			if code := w.sat('H', "message.create", map[string]any{"channel_id": ch, "content": words}, nil); code != 200 {
-				t.Fatalf("said: %d", code)
-			}
-		}
-	}
-	member := channel.PersonMember(gate.WebApp, w.guest)
-	// What it had of B (as before it lost B): a place, a mark.
-	if _, err := s.st.SetChannelRead(w.b, member, "guest", 1); err != nil {
-		t.Fatal(err)
-	}
-	if err := s.st.AddChannelAt(w.b, member, 2, false); err != nil {
-		t.Fatal(err)
-	}
-	if code := w.sat('B', "internal/channels/"+w.a+"/read", api.Read{Seq: 1}, nil); code != 200 {
-		t.Fatalf("it reads A: %d", code)
-	}
-	var u api.ChannelUnreads
-	if code, raw := w.do('B', "GET", "/v1/internal/unread", nil, ""); code != 200 || json.Unmarshal([]byte(raw), &u) != nil || len(u) != 1 || u[w.a].End == 0 {
-		t.Fatalf("its unread: %d %s", code, raw)
-	}
-	if code, raw := w.do('B', "GET", "/v1/internal/ats", nil, ""); code != 200 || strings.Contains(raw, w.b) {
-		t.Fatalf("its marks: %d %s", code, raw)
-	}
-	var done api.ReadsDone
-	if code, raw := w.do('B', "POST", "/v1/internal/reads", nil, ""); code != 200 || json.Unmarshal([]byte(raw), &done) != nil || !slices.Equal(done.Channels, []string{w.a}) {
-		t.Fatalf("all read: %d %s", code, raw)
-	}
-	reads, _ := s.st.ChannelReads(w.b)
-	for _, r := range reads {
-		if r.Reader == member && r.Seq != 1 {
-			t.Fatalf("its place in B moved: %+v", r)
-		}
-	}
-	if u := s.unreadOf(personOf(w.guestCaller())); len(u) != 1 || u[w.a].Read != u[w.a].End {
-		t.Fatalf("its unread after: %+v", u)
 	}
 }
 
@@ -631,14 +435,17 @@ func TestGuestStream(t *testing.T) {
 	}
 	s.st.SetChannelRead(w.b, channel.PersonMember(gate.WebApp, w.kumo), "kumo", 1)
 	s.unreadChanged()
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
+	var mu sync.Mutex
 	got := map[string]string{}
 	drafts := 0
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
 		_ = s.watchStates(ctx, c, keys, func(kind string, data []byte) error {
+			mu.Lock()
+			defer mu.Unlock()
 			if kind == "draft" {
 				drafts++
 				return nil
@@ -658,6 +465,18 @@ func TestGuestStream(t *testing.T) {
 	s.viewers.mu.Lock()
 	_, looking := s.viewers.of[w.b]
 	s.viewers.mu.Unlock()
+	// Every key's first value, then a moment for a draft that would have come: the stream ended
+	// then, not sat with for two seconds.
+	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+		mu.Lock()
+		n := len(got)
+		mu.Unlock()
+		if n == len(keys) {
+			break
+		}
+	}
+	time.Sleep(300 * time.Millisecond)
+	cancel()
 	<-done
 	if looking {
 		t.Error("counted looking at B")
@@ -740,195 +559,6 @@ func TestGuestEvents(t *testing.T) {
 	for _, m := range log.Data {
 		if strings.Contains(m.Content, "ls") || strings.Contains(m.Content, "secret") {
 			t.Errorf("A's log tells of B's work: %+v", m)
-		}
-	}
-}
-
-// A guest is carried the drafts of what is said in a channel it enters, as it is written:
-// an agent's turn called in A, by itself or by one not a guest; not of the same agent's turn called
-// in B, nor of one in the channel made for the agent by speaking to its session, nor a call's
-// input being written.
-func TestGuestDrafts(t *testing.T) {
-	t.Parallel()
-	w := newAccessWorld(t)
-	l := w.l
-	s := l.s
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	var mu sync.Mutex
-	var text strings.Builder
-	tools := 0
-	// Drafts go to who watches the agent's session (its state null to it, its drafts not).
-	go s.watchStates(ctx, w.guestCaller(), []string{"list", "session:" + w.helperA}, func(kind string, data []byte) error {
-		if kind != "draft" {
-			return nil
-		}
-		var d api.DraftEvent
-		json.Unmarshal(data, &d)
-		mu.Lock()
-		defer mu.Unlock()
-		if d.Tool != nil {
-			tools++
-		}
-		if d.Session == w.helperA {
-			text.WriteString(d.Text)
-		}
-		return nil
-	})
-	got := func() string {
-		mu.Lock()
-		defer mu.Unlock()
-		return text.String()
-	}
-	nick := "@" + l.s.ch.Name(w.helperA)
-	saidIn := func(k byte, ch, words string) {
-		t.Helper()
-		if code := w.sat(k, "message.create", map[string]any{"channel_id": ch, "content": nick + " " + words}, nil); code != 200 {
-			t.Fatalf("said in %s: %d", ch, code)
-		}
-	}
-	idle := func() {
-		t.Helper()
-		for end := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
-			if st, err := s.m.State(w.helperA); err == nil && st.Status == api.StatusIdle && len(st.Queue) == 0 {
-				return
-			}
-			if time.Now().After(end) {
-				t.Fatal("not idle")
-			}
-		}
-	}
-	drafted := func(words string) bool {
-		l.waitSaid("socket", w.a, words, "ok:") // said whole by now: its drafts came before
-		for end := time.Now().Add(5 * time.Second); time.Now().Before(end); time.Sleep(20 * time.Millisecond) {
-			if strings.Contains(got(), words) {
-				return true
-			}
-		}
-		return false
-	}
-	time.Sleep(200 * time.Millisecond) // the stream subscribed
-	saidIn('B', w.a, "alpha")
-	if !drafted("alpha") {
-		t.Fatalf("its own call in A not drafted: %q", got())
-	}
-	idle()
-	saidIn('T', w.a, "bravo")
-	if !drafted("bravo") {
-		t.Fatalf("a non-guest's call in A not drafted: %q", got())
-	}
-	idle()
-	// The same agent called in B, then in a channel of its own (which the guest does not
-	// enter): nothing of either.
-	l.want(200, "socket", "POST", "/v1/internal/channels/"+w.b+"/members", api.NewMember{Session: w.helperA}, nil)
-	saidIn('T', w.b, "charlie")
-	l.waitSaid("socket", w.b, "charlie", "ok:")
-	idle()
-	own, _ := l.callIn("socket", w.helperA, "delta")
-	// Its answer begins with the number its words have there ("ok: #1 …").
-	l.waitSaid("socket", own, "ok: #", "delta")
-	idle()
-	if strings.Contains(got(), "charlie") || strings.Contains(got(), "delta") {
-		t.Fatalf("drafts of a turn not told in A: %q", got())
-	}
-	if mu.Lock(); tools != 0 {
-		t.Errorf("%d drafts of a call's input", tools)
-	}
-	mu.Unlock()
-	// As the agent writes for an input from A: its words drafted, a call's input not; for one
-	// from B, nothing; after its turn's end (a turn it begins itself), nothing.
-	inputOf := func(ch string) string {
-		rows, _ := s.st.Injections(w.helperA, 0)
-		for _, in := range rows {
-			if in.Channel == ch {
-				return in.Input
-			}
-		}
-		t.Fatalf("no input from %s", ch)
-		return ""
-	}
-	f := s.draftsFor(w.guestCaller())
-	s.handed.notice(session.Notice{Session: w.helperA, Kind: session.NoticeTaken, Text: inputOf(w.a)})
-	if !f(api.DraftEvent{Session: w.helperA, Proc: 9, N: 1, Text: "x"}) || f(api.DraftEvent{Session: w.helperA, Proc: 9, N: 2, Tool: &api.DraftTool{ID: "t", Name: "Bash"}}) {
-		t.Error("for A: the words, not a call's input")
-	}
-	s.handed.notice(session.Notice{Session: w.helperA, Kind: session.NoticeTaken, Text: inputOf(w.b)})
-	if f(api.DraftEvent{Session: w.helperA, Proc: 9, N: 3, Text: "x"}) {
-		t.Error("for B")
-	}
-	s.handed.notice(session.Notice{Session: w.helperA, Kind: session.NoticeTurnEnd})
-	if f(api.DraftEvent{Session: w.helperA, Proc: 9, N: 4, Text: "x"}) {
-		t.Error("its turn over")
-	}
-}
-
-// A guest's stream carries "needs", as GET needs gives them to it: the questions of turns
-// it started, nothing else (no pairing, no one else's ask).
-func TestGuestNeedsStream(t *testing.T) {
-	t.Parallel()
-	w := newAccessWorld(t)
-	l := w.l
-	ws := l.satoriDial(http.Header{"Authorization": {"Bearer " + w.webTok}, HeaderLogin: {w.guest}, satori.HeaderPlatform: {gate.WebApp}})
-	ws.send(satori.OpIdentify, satori.Identify{})
-	if op, err := ws.read(nil); op != satori.OpReady || err != nil {
-		t.Fatalf("READY: %d %v", op, err)
-	}
-	ws.send(satori.OpWatch, map[string]any{"keys": []string{"needs"}})
-	// Others' needs: a pairing, the host's question to C's agent.
-	if code, _ := w.do('H', "POST", "/v1/internal/pair", []byte(`{"name":"newbot"}`), ""); code != 200 {
-		t.Fatalf("pair: %d", code)
-	}
-	w.sat('H', "message.create", map[string]any{"channel_id": w.c, "content": "@" + l.s.ch.Name(w.helperC) + " please QUESTION"}, nil)
-	// Its own.
-	w.sat('B', "message.create", map[string]any{"channel_id": w.a, "content": "@" + l.s.ch.Name(w.helperA) + " please QUESTION"}, nil)
-	for {
-		var body satori.State
-		op, err := ws.read(&body)
-		if err != nil {
-			t.Fatalf("no needs with its question: %v", err)
-		}
-		var st api.StateEvent
-		json.Unmarshal(body.Data, &st)
-		if op != satori.OpState || body.Type != "state" || st.Key != "needs" {
-			continue
-		}
-		if st.Ignored != "" {
-			t.Fatalf("needs %s", st.Ignored)
-		}
-		b, _ := json.Marshal(st.Value)
-		var ns api.Needs
-		json.Unmarshal(b, &ns)
-		for _, n := range ns.Pending {
-			if n.Kind != api.NeedAsk || n.Session != w.helperA || n.Card == nil || n.Card.Kind != "question" {
-				t.Fatalf("a need not its own: %+v", n)
-			}
-		}
-		if len(ns.Pending) == 1 {
-			break
-		}
-	}
-}
-
-// The public list gives a login its own passkeys' count (no one else's).
-func TestOwnPasskeysListed(t *testing.T) {
-	t.Parallel()
-	w := newAccessWorld(t)
-	l := w.l
-	pk := []webapp.Passkey{{Credential: webauthn.Credential{ID: []byte("k1")}}, {Credential: webauthn.Credential{ID: []byte("k2")}}}
-	if err := l.s.st.Web().Apply(webapp.Change{Creds: []webapp.Cred{{Login: w.guest, Passkeys: pk}, {Login: w.kumo, Passkeys: pk[:1]}}}); err != nil {
-		t.Fatal(err)
-	}
-	if err := l.s.SetPublicOrigin("https://ir.example.com"); err != nil { // ir_web again, from the store
-		t.Fatal(err)
-	}
-	var as api.Apps
-	w.get('B', "/v1/internal/apps", &as)
-	for _, lg := range as.Logins {
-		switch {
-		case lg.ID == w.guest && lg.Passkeys != 2:
-			t.Errorf("its own: %+v", lg)
-		case lg.ID == w.kumo && lg.Passkeys != 0:
-			t.Errorf("another's: %+v", lg)
 		}
 	}
 }

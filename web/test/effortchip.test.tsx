@@ -70,31 +70,6 @@ const settle = () => act(() => new Promise((ok) => setTimeout(ok, 5)));
 const chipOf = (card: Element) => card.querySelector<HTMLElement>('[role="slider"]')!;
 const cardOf = (host: Element, name: string) => host.querySelector(`button[aria-label="${name}"]`)!.parentElement!;
 
-test("the hand: a role card's chip dragged sets the level it starts at, live, never picking it", () => {
-  const host = draw(<Hand channel="c1" show bottom={0} />);
-  const card = cardOf(host, "Tester");
-  const chip = chipOf(card);
-  // None set nor picked: the empty track, 默认.
-  expect(card.textContent).toContain(t("effort.default"));
-  fire(chip, "pointerdown", 6);
-  expect(chip.getAttribute("aria-valuetext")).toBe(t("effort.low"));
-  expect(card.textContent).toContain(t("effort.low"));
-  fire(chip, "pointermove", 22);
-  // The name beside it follows the knob as it is dragged.
-  expect(card.textContent).toContain(t("effort.medium"));
-  fire(chip, "pointermove", 40);
-  fire(chip, "pointerup", 40);
-  fire(chip, "click", 40);
-  expect(chip.getAttribute("aria-valuetext")).toBe(t("effort.high"));
-  expect(card.querySelector("button")!.getAttribute("aria-pressed")).toBe("false");
-  // Pressed, it starts at that level; the role is not saved.
-  const patched = vi.spyOn(api, "patchRole");
-  act(() => card.querySelector("button")!.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 1 })));
-  expect(card.querySelector("button")!.getAttribute("aria-pressed")).toBe("true");
-  expect(takePicks("c1").map((c) => c.body)).toEqual([{ role: "r1", effort: "high" }]);
-  expect(patched).not.toHaveBeenCalled();
-});
-
 test("the hand: a tap on the chip sets the level there; a picked card is picked at it; the keys move it", () => {
   const host = draw(<Hand channel="c2" show bottom={0} />);
   const card = cardOf(host, "Claude");

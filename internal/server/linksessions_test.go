@@ -4,11 +4,8 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
-	"encoding/base64"
 	"encoding/hex"
 	"errors"
-	"image"
-	"image/png"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -373,37 +370,6 @@ func TestFarIDs(t *testing.T) {
 	}
 }
 
-// The apps with a session pending are known without a read: loaded, kept, and unmarked once none
-// of theirs is pending.
-func TestFarPending(t *testing.T) {
-	t.Parallel()
-	b := start(t)
-	b.s.st.Keep(farPrefix+"p1", `{"app":"east","login":"claude","pending":true}`)
-	b.s.st.Keep(farPrefix+"p2", `{"app":"west","login":"claude"}`)
-	b.s.loadFar()
-	if !b.s.farPending.apps["east"] || b.s.farPending.apps["west"] {
-		t.Fatalf("loaded: %v", b.s.farPending.apps)
-	}
-	// Its Iridium not connected: still pending, so still marked.
-	b.s.openPending(b.s.far.Remote("east"))
-	if !b.s.farPending.apps["east"] {
-		t.Fatal("unmarked while pending")
-	}
-	if err := b.s.keepFar("p1", farRow{App: "east", Login: "claude"}); err != nil {
-		t.Fatal(err)
-	}
-	b.s.openPending(b.s.far.Remote("east"))
-	if b.s.farPending.apps["east"] {
-		t.Fatal("marked with none pending")
-	}
-	if err := b.s.keepFar("p2", farRow{App: "west", Login: "claude", Pending: true}); err != nil {
-		t.Fatal(err)
-	}
-	if !b.s.farPending.apps["west"] {
-		t.Fatal("not marked as kept")
-	}
-}
-
 // An agent run here for another Iridium (B), in a turn B called: its ir is B's, as an agent of
 // B's own is, in B's channels it is a member of; another Iridium's TOKEN names only its own.
 func TestFarAgentIr(t *testing.T) {
@@ -470,103 +436,6 @@ func TestFarAgentIr(t *testing.T) {
 	if code := b.doWith(tok, "POST", "/v1/message.create", map[string]any{"channel_id": ch, "content": "forged"}, nil, hdr); code == 200 {
 		t.Fatal("A spoke as B's own agent")
 	}
-}
-
-// A turn of a session run here for another Iridium (B) is B's use: counted to B (the link, B
-// being no app here), whose call it was at B under it, both named; never "link", never this
-// one's own (docs/link.md "用量").
-func TestFarUsageCounted(t *testing.T) {
-	t.Parallel()
-	b := start(t)
-	var srv *Server
-	s, cfg, work := setupWith(t, func(o *session.Options) {
-		o.Owner = func(id string) (string, string) { return srv.Owner(id) }
-	})
-	srv = s
-	a := serveLive(t, s, cfg, work, nil)
-	rm := pairLink(t, a, b)
-	ch := b.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: b.work, Text: "first"})
-	b.waitReply("web", ch, "ok: first")
-	var ms api.ChannelMembers
-	b.want(200, "web", "POST", "/v1/internal/channels/"+ch+"/members", api.NewMember{Agent: api.AgentClaude, Node: rm.App, Nick: "helper"}, &ms)
-	i := slices.IndexFunc(ms.Members, func(m api.ChannelMember) bool { return m.Node == rm.App })
-	if i < 0 {
-		t.Fatalf("members: %+v", ms.Members)
-	}
-	far, nick := ms.Members[i].Session, ms.Members[i].Shown
-	// The caller at B has a face: it is taken across with the call, shown with the usage at A.
-	if code := b.doWith("socket", "PUT", "/v1/internal/me/profile", map[string]string{"avatar": testFace(t)}, nil, http.Header{"Content-Type": {"application/json"}}); code != 200 {
-		t.Fatalf("B's face: %d", code)
-	}
-	b.send("web", ch, api.Send{Text: "@" + nick + " ping"})
-	b.waitSaid("web", ch, "ok:", `<at name="`+nick+`"/> ping`)
-	whose := a.s.drivenFor(far)
-	if ls := a.s.links.List(); len(ls) != 1 || whose != "link:"+ls[0].ID {
-		t.Fatalf("run for %q", whose)
-	}
-	var u api.Usage
-	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
-		a.want(200, "socket", "GET", "/v1/internal/usage", nil, &u)
-		if len(u.Rows) > 0 {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("no usage at A")
-		}
-	}
-	caller := whose + "/" + b.s.meID() // B's owner, who sent it there
-	for _, r := range u.Rows {
-		if r.Via != whose || r.Terminal != caller {
-			t.Fatalf("row: %+v", r)
-		}
-	}
-	if w := u.Terminals[whose]; w.Name != "Bee" || w.Type != linkAppType {
-		t.Fatalf("B: %+v", w)
-	}
-	if w := u.Terminals[caller]; w.Name == "" || w.App != whose {
-		t.Fatalf("its caller: %+v", w)
-	}
-	// Its face, taken from B in the background.
-	var face string
-	for deadline := time.Now().Add(10 * time.Second); face == ""; time.Sleep(20 * time.Millisecond) {
-		a.want(200, "socket", "GET", "/v1/internal/usage", nil, &u)
-		face = u.Terminals[caller].Avatar
-		if face == "" && time.Now().After(deadline) {
-			t.Fatal("no face of the caller at A")
-		}
-	}
-	var img string
-	if code := a.do("web", "GET", face, nil, &img); code != 200 {
-		t.Fatalf("its face: %d", code)
-	}
-	if !strings.HasPrefix(img, "\x89PNG") && !strings.HasPrefix(img, "\xff\xd8") {
-		t.Fatalf("its face at %s: %.16q", face, img)
-	}
-	// B says whose a call no one's input began is (farCaller), as it would count it: never no one.
-	if c := b.s.farCaller(far, session.Call{From: "x"}); c.Who != b.s.meID() || c.Name == "" || c.Face == "" {
-		t.Fatalf("B's call of no one's: %+v", c)
-	}
-	// A turn its agent begins itself, its message's caller not known (a restart): the caller
-	// whose call was given last.
-	if who, via := a.s.Owner(far); who != caller || via != whose {
-		t.Fatalf("its own turn's: %q by %q", who, via)
-	}
-	// A call that says no one (B before 0.2.111) is of the caller there whose call was given last.
-	ls := a.s.links.List()
-	p := linkPeer{s: a.s, l: serverlink.Link{ID: ls[0].ID, App: ls[0].App}}
-	if got, want := p.From(far, session.Call{}), session.FromLogin(whose, b.s.meID(), "link"); got != want {
-		t.Fatalf("a call of no one's from %q, want %q", got, want)
-	}
-}
-
-// testFace is a small picture in base64, as a face is given.
-func testFace(t *testing.T) string {
-	t.Helper()
-	var b bytes.Buffer
-	if err := png.Encode(&b, image.NewRGBA(image.Rect(0, 0, 8, 8))); err != nil {
-		t.Fatal(err)
-	}
-	return base64.StdEncoding.EncodeToString(b.Bytes())
 }
 
 // An ask of a turn another Iridium's person woke goes to that person there, never to this one's

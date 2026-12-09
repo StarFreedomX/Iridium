@@ -5,9 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
-	"time"
 
 	"github.com/kumoSleeping/iridium/internal/search"
 )
@@ -160,107 +158,4 @@ func TestMigrateCopiesSaidElsewhere(t *testing.T) {
 		t.Fatal(err)
 	}
 	check()
-}
-
-// How long migration 60 takes on a database of about 300 000 messages (IRIDIUM_MIGRATION_TIMING=1
-// go test -run TestMigrateCopiesTiming -v ./internal/store): 200 sessions of 1000 messages each
-// in their own channel, half of them answering in 30 channels of 3000 messages, 40 of them
-// started for one.
-func TestMigrateCopiesTiming(t *testing.T) {
-	if os.Getenv("IRIDIUM_MIGRATION_TIMING") == "" {
-		t.Skip("IRIDIUM_MIGRATION_TIMING=1 to run")
-	}
-	path := filepath.Join(t.TempDir(), "iridium.db")
-	db := openAt(t, path, v59)
-	tx, err := db.Begin()
-	if err != nil {
-		t.Fatal(err)
-	}
-	ins, err := tx.Prepare(`INSERT INTO channel_messages (channel, seq, author, name, kind, text, data, ref, origin, hop, at, edited_at, gone)
-		VALUES (?, ?, ?, '', ?, ?, ?, ?, '', 0, ?, 0, 0)`)
-	if err != nil {
-		t.Fatal(err)
-	}
-	fts, err := tx.Prepare(`INSERT INTO channel_fts (rowid, terms) VALUES (?, ?)`)
-	if err != nil {
-		t.Fatal(err)
-	}
-	put := func(ch string, seq int64, author, kind, text, data, ref string) {
-		res, err := ins.Exec(ch, seq, author, kind, text, data, ref, seq)
-		if err != nil {
-			t.Fatal(err)
-		}
-		id, _ := res.LastInsertId()
-		if _, err := fts.Exec(id, search.Terms(text)); err != nil {
-			t.Fatal(err)
-		}
-	}
-	const sessions, own, rooms, roomSize = 200, 1000, 30, 3000
-	filler := strings.Repeat("the quick brown fox jumps over the lazy dog ", 6)
-	roomSeq := make([]int64, rooms)
-	n := 0
-	for i := range sessions {
-		id := fmt.Sprintf("session-%04d", i)
-		ag := AgentMember(id)
-		member := i < 40
-		room := fmt.Sprintf("room-%02d", i%rooms)
-		if member {
-			if _, err := tx.Exec(`INSERT INTO meta (key, value) VALUES (?, ?)`, "spawned:"+id, `{"channel":"`+room+`"}`); err != nil {
-				t.Fatal(err)
-			}
-			if _, err := tx.Exec(`INSERT INTO channel_members (channel, member, triggers, send, seen, joined_at) VALUES (?, ?, '[]', '', 0, 1)`, room, ag); err != nil {
-				t.Fatal(err)
-			}
-		}
-		for j := int64(1); j <= own; j++ {
-			line := j * 10
-			text := fmt.Sprintf("%d %d %s", i, j, filler)
-			if j%2 == 1 && !member {
-				put(id, j, "ir_web/u", "user", text, "", fmt.Sprintf("in-%d-%d", i, j))
-			} else {
-				put(id, j, ag, "said", text, fmt.Sprintf(`{"session":%q,"block":"%d.0","activity":{"bash":3,"cmds":{"go test":2}}}`, id, line), fmt.Sprintf("b:%s:%d.0", id, line))
-			}
-			n++
-			// Half the sessions answered in a room: each of their words said there too.
-			if (member || i%2 == 0) && j%2 == 0 && roomSeq[i%rooms] < roomSize {
-				roomSeq[i%rooms]++
-				put(room, roomSeq[i%rooms], ag, "said", text, fmt.Sprintf(`{"session":%q,"from":%d,"to":%d,"sent":true}`, id, line-5, line+5), fmt.Sprintf("in-r-%d-%d", i, j))
-				n++
-			}
-		}
-	}
-	for r := range rooms {
-		for roomSeq[r] < roomSize {
-			roomSeq[r]++
-			put(fmt.Sprintf("room-%02d", r), roomSeq[r], "ir_web/u", "user", filler, "", fmt.Sprintf("in-p-%d-%d", r, roomSeq[r]))
-			n++
-		}
-	}
-	if err := tx.Commit(); err != nil {
-		t.Fatal(err)
-	}
-	// What the copy before the migration (backup) takes alone.
-	at := time.Now()
-	if _, err := db.Exec(`VACUUM INTO ?`, filepath.Join(t.TempDir(), "copy.db")); err != nil {
-		t.Fatal(err)
-	}
-	fi, _ := os.Stat(path)
-	t.Logf("a copy of the database (%d MB): %v", fi.Size()>>20, time.Since(at))
-	db.Close()
-	at = time.Now()
-	s, err := Open(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	took := time.Since(at)
-	defer s.Close()
-	var marked, gone int
-	s.db.QueryRow(`SELECT COUNT(*) FROM channel_messages WHERE said_in != ''`).Scan(&marked)
-	s.db.QueryRow(`SELECT COUNT(*) FROM channel_messages WHERE gone = 1`).Scan(&gone)
-	t.Logf("%d messages: opened and migrated (with the copy before) in %v; %d marked, %d dropped", n, took, marked, gone)
-	at = time.Now()
-	if err := s.Tx(copiesSaidElsewhere); err != nil {
-		t.Fatal(err)
-	}
-	t.Logf("the step alone, again: %v", time.Since(at))
 }

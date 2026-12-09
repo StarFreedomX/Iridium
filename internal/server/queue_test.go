@@ -64,7 +64,9 @@ func (p *httpRig) do(method, path string, body, out any) int {
 func TestQueueRoutes(t *testing.T) {
 	t.Parallel()
 	p := newHTTPRig(t)
-	ch, _ := createAt(p.t, pageClient(p.s), p.base, api.NewSession{Agent: api.AgentClaude, Cwd: p.work, Text: "one HOLD"})
+	// A turn that what joins it does not end (HOLD's ends 50ms after "later" joins it, and the
+	// commands waiting for it go before they are looked at).
+	ch, _ := createAt(p.t, pageClient(p.s), p.base, api.NewSession{Agent: api.AgentClaude, Cwd: p.work, Text: "one BUSY"})
 	id := agentAt(p.t, pageClient(p.s), p.base, ch)
 	queue := func() []api.Queued {
 		var s api.SessionState
@@ -157,18 +159,4 @@ func TestQueueRoutes(t *testing.T) {
 		t.Errorf("rules: %d %v", code, rules)
 	}
 
-}
-
-// An ask is answered by its card (internal/button): a card of no session, not an ask's, or an ask
-// no longer open is not there.
-func TestAnswerCard(t *testing.T) {
-	t.Parallel()
-	l := start(t)
-	// The session of a channel's agent: an ask's card names the session, not the channel.
-	a := l.agentOf(l.create(200, "socket", api.NewSession{Agent: api.AgentCodex, Cwd: l.work, Text: "hi"}))
-	for _, card := range []string{"ask:other:1", "pick:1", "ask:" + a + ":none"} {
-		if code := l.answer("socket", api.CardAnswer{Card: card, Option: "allow"}); code != 422 {
-			t.Errorf("%s: %d", card, code)
-		}
-	}
 }

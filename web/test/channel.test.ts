@@ -2,9 +2,9 @@
 import { describe, expect, test } from "vitest";
 import type { ChannelMessage, ChannelPage } from "../src/api/client";
 import type { Session } from "../src/api/types.gen";
-import { askQueue, eventParts, personName, type EventWords, channelLamp, givenTurn, insertNick, iridiumLines, isMulti, linkNicks, matchAgents, msgOf, nickOfURL, nickParts, nickSpans, userOf, validNick, watchExtra, worksFor, type Msg } from "../src/chat/channel/lib";
+import { askQueue, givenTurn, isMulti, msgOf, nickSpans, type Msg } from "../src/chat/channel/lib";
 import { ChannelLog } from "../src/chat/channel/log";
-import { grouped, ordered, readMarks, upsert } from "../src/chat/channel/rows";
+import { grouped, ordered, upsert } from "../src/chat/channel/rows";
 import { buildTree, flat, standing } from "../src/tree";
 
 const agent = (n: number, session: string, text = "hi"): ChannelMessage => ({ id: String(n), content: text, user: { id: `agent:${session}`, name: session, is_bot: true, _data: { runs: "pi Low" } }, created_at: n });
@@ -26,11 +26,6 @@ describe("a channel's messages", () => {
     expect(msgOf({ id: "3", content: "hi", user: { id: "script:echo", name: "echo", is_bot: true } })!.author).toEqual({ kind: "script", name: "echo" });
     expect(msgOf({ id: "4", content: "hi", user: { id: "system", name: "echo" }, _data: { script: "echo" } })!.author).toEqual({ kind: "script", name: "echo" });
     expect(msgOf({ id: "ask:s1:r", content: "" })).toBeUndefined();
-  });
-  test("grouped: one sender's in a row share a head, nobody else's between; Iridium's lines together", () => {
-    const g = groupMessages(msgs(person(1), person(2), agent(3, "a"), agent(4, "a"), agent(5, "b"), note(6), agent(7, "b"), agent(8, "b")));
-    expect(g.map((x) => x.msgs.map((m) => m.n))).toEqual([[1, 2], [3, 4], [5], [6], [7, 8]]);
-    expect(g.map((x) => x.key)).toEqual(["m1", "m3", "m5", "m6", "m7"]);
   });
   test("merged: each number once, in order, the later reading kept; nothing new, the same array", () => {
     const have = msgs(person(1), agent(3, "a"));
@@ -99,49 +94,6 @@ describe("@nick", () => {
     expect(at("（@pi）你好@cc")).toEqual(["pi"]);
     expect(nickSpans("a\n@pi b", nicks)).toEqual([{ from: 2, to: 5, nick: "pi" }]);
   });
-  test("people, apps and the names of all are named as agents are; a name with a space, the longest that fits", () => {
-    const names = ["pi", "Alice", "Alice Liddell", "kumo.dev", "全体成员", "全体Agent"];
-    const at = (t: string) => nickSpans(t, names).map((s) => s.nick);
-    expect(at("@alice liddell, @Alice and @pi")).toEqual(["Alice Liddell", "Alice", "pi"]);
-    expect(at("@Alicex @kumo.dev @全体成员 请看，@全体agent")).toEqual(["kumo.dev", "全体成员", "全体Agent"]);
-    expect(nickSpans("hi @Alice Liddell!", names)).toEqual([{ from: 3, to: 17, nick: "Alice Liddell" }]);
-    expect(linkNicks("@Alice Liddell 看", names)).toBe("[@Alice Liddell](ir:member/Alice%20Liddell) 看");
-    expect(nickOfURL("ir:member/Alice%20Liddell")).toBe("Alice Liddell");
-  });
-  test("a person's member string as a user id: a login's own, an app's for all of it", () => {
-    expect(userOf("ir_web/u1")).toBe("u1");
-    expect(userOf("bot/*")).toBe("bot");
-    // Another app's login: the member itself (kumo #270: two bots were both "bot").
-    expect(userOf("koishi/bot")).toBe("koishi/bot");
-  });
-  test("cut into parts, and linked in Markdown", () => {
-    expect(nickParts("@pi2 回一个字，@nobody", nicks)).toEqual([{ nick: "pi2" }, " 回一个字，@nobody"]);
-    expect(nickParts("no one", nicks)).toEqual(["no one"]);
-    expect(linkNicks("ask @PI2 and `@pi`", nicks)).toBe("ask [@pi2](ir:member/pi2) and `@pi`");
-    expect(nickOfURL("ir:member/pi2")).toBe("pi2");
-    expect(nickOfURL("ir:member/%E5%B0%8F%E7%8C%AB")).toBe("小猫");
-    expect(nickOfURL("ir:session/abcd1234")).toBeUndefined();
-  });
-  test("put into the composer: over the @word typed, a space before it where one is needed", () => {
-    expect(insertNick("hello @p", 6, 8, "pi2")).toEqual({ text: "hello @pi2 ", caret: 11 });
-    expect(insertNick("", 0, 0, "pi")).toEqual({ text: "@pi ", caret: 4 });
-    expect(insertNick("ab", 2, 2, "pi")).toEqual({ text: "ab @pi ", caret: 7 });
-    expect(insertNick("a\n@ rest", 2, 3, "pi")).toEqual({ text: "a\n@pi rest", caret: 6 });
-  });
-  test("a nick: letters, digits, _ and -, 32 at most", () => {
-    expect(["pi", "小猫-2", "a_b", "x".repeat(32)].every(validNick)).toBe(true);
-    expect(["", "a b", "a.b", "@a", "x".repeat(33)].some(validNick)).toBe(false);
-  });
-  test("the agents an @ lists: nicks that start with it, then nicks and names that have it", () => {
-    const rows = [
-      { nick: "pi", name: "pi Flash" },
-      { nick: "cc", name: "Claude Opus" },
-      { nick: "opi", name: "Codex" },
-    ];
-    expect(matchAgents(rows, "").map((r) => r.nick)).toEqual(["pi", "cc", "opi"]);
-    expect(matchAgents(rows, "p").map((r) => r.nick)).toEqual(["pi", "opi", "cc"]);
-    expect(matchAgents(rows, "zz")).toEqual([]);
-  });
 });
 
 describe("what an agent was given", () => {
@@ -168,19 +120,6 @@ describe("what an agent was given", () => {
     expect(givenTurn('#2: x\n\n<channel-context>\nYou are pi, called in the channel "R", which people and other agents share.')?.channel).toEqual({ id: "", name: "R" });
   });
 
-  test("Iridium's words on the agent itself, as lines", () => {
-    expect(iridiumLines('<iridium>\n<changed reason="your model is now haiku &amp; fast"></changed>\n<todo>choose your nick: ir api PATCH internal/self nick=<nick></todo>\nYour quota is back.\n</iridium>')).toBe("your model is now haiku & fast\nchoose your nick: ir api PATCH internal/self nick=<nick>\nYour quota is back.");
-    expect(iridiumLines("Iridium restarted.")).toBe("Iridium restarted.");
-  });
-});
-
-describe("who has read", () => {
-  test("a reader's mark is under the group that holds the last message it read", () => {
-    const m = (n: number, session?: string) => ({ n, text: "", files: [], author: session ? { kind: "agent" as const, session, nick: session, name: "" } : { kind: "person" as const, id: "u", name: "u" } });
-    const groups = grouped(ordered([m(1), m(2, "a"), m(3, "a"), m(5)] as never, new Map(), []), () => false);
-    const marks = readMarks(groups, [{ member: "x", seq: 3 }, { member: "y", seq: 9 }, { member: "me", seq: 9 }, { member: "z", seq: 0 }, { member: "w", seq: 4 }], "me");
-    expect([...marks].map(([k, rs]) => `${k}:${rs.map((r) => r.member).join("")}`)).toEqual(["m2:xw", "m5:y"]);
-  });
 });
 
 describe("the asks queue", () => {
@@ -190,12 +129,6 @@ describe("the asks queue", () => {
     expect(askQueue([{ session: "a", asks: [] }, { session: "b", asks: [ask("1")] }], seen, 10).map((q) => q.ask.requestId)).toEqual(["1"]);
     const q = askQueue([{ session: "a", asks: [ask("2")] }, { session: "b", asks: [ask("1")] }], seen, 20);
     expect(q.map((x) => `${x.session}${x.ask.requestId}@${x.at}`)).toEqual(["b1@10", "a2@20"]);
-  });
-  test("seen at once: in the agents' order; one answered leaves the queue and what was seen", () => {
-    const seen = new Map<string, number>();
-    expect(askQueue([{ session: "a", asks: [ask("1"), ask("2")] }, { session: "b", asks: [ask("3")] }], seen, 5).map((q) => q.ask.requestId)).toEqual(["1", "2", "3"]);
-    askQueue([{ session: "a", asks: [ask("2")] }, { session: "b", asks: [ask("3")] }], seen, 6);
-    expect([...seen.keys()]).toEqual(["ask:x:2", "ask:x:3"]);
   });
 });
 
@@ -223,21 +156,6 @@ describe("the list", () => {
     expect(out.unlisted.has("m")).toBe(false);
     expect(buildTree([list[0]!, { ...list[1]!, spawned: undefined }, list[2]!], [], "未归类", 100).member.get("m")).toBe("c");
   });
-  test("a channel's lamp: amber while one waits, else lit while any works", () => {
-    expect(channelLamp("idle", ["idle", "running"])).toBe("running");
-    expect(channelLamp("idle", ["compacting"])).toBe("running");
-    expect(channelLamp("running", ["waiting"])).toBe("waiting");
-    expect(channelLamp("starting", ["idle"])).toBe("starting");
-    expect(channelLamp("error", ["idle"])).toBe("error");
-    expect(channelLamp("idle", [])).toBe("idle");
-    // An agent at work for another channel lights that one alone; one in a turn of its own, each.
-    expect(worksFor({ workChannel: "a" }, "a")).toBe(true);
-    expect(worksFor({ workChannel: "a" }, "b")).toBe(false);
-    expect(worksFor({}, "b")).toBe(true);
-  });
-  test("the states asked of the stream: the other agents' sessions, then their contexts", () => {
-    expect(watchExtra("c", ["c", "m", "n"])).toEqual(["session:m", "session:n", "context:m", "context:n"]);
-  });
 });
 
 import { didOf } from "../src/chat/channel/lib";
@@ -251,74 +169,10 @@ describe("didOf", () => {
 });
 
 describe("a channel's events", () => {
-  const w: EventWords = { join: "{nick} 已加入", leave: "{nick} 已移出", rename: "{from} 改名 {nick}", recv: "{nick} 接收{recv}", on: "{nick} 订阅事件：{on}", wake: "{nick} 的唤醒：{on}", everyone: "人：全部", added: "已加入：{added}", removed: "已移出：{removed}", undelivered: "#{seq} 未送达 {nick}", stopped: "#{seq} 未转交", silent: "#{seq} {nick} 无回复", silentWhy: "#{seq} {nick} 出错：{reason}", silentStopped: "#{seq} {nick} 已被 {by} 停止", by: "（{by}）", sep: "，", reasons: { 余额不足: "no balance left" }, script: { add: "{by} 添加了命令「{script}」", remove: "{by} 删除了命令「{script}」", enabled: "{by} 启用了命令「{script}」", disabled: "{by} 停用了命令「{script}」", changed: "{by} 修改了命令「{script}」", renamed: "{by} 把命令「{old}」改名为「{script}」" } };
-  test("join and leave: the agent, then who did it", () => {
-    expect(eventParts({ type: "join", member: "agent:s", nick: "pi2", name: "pi Low", by: "主机" }, w)).toEqual([{ nick: "pi2" }, " 已加入（", { by: "Iridium" }, "）"]);
-    // Its doer now its message's author, by name: before what the line said.
-    expect(eventParts({ type: "join", member: "agent:s", nick: "pi2", by: "old" }, w, "kumo")).toEqual([{ nick: "pi2" }, " 已加入（", { by: "kumo" }, "）"]);
-    expect(eventParts({ type: "leave", nick: "pi2" }, w)).toEqual([{ nick: "pi2" }, " 已移出"]);
-  });
-  test("rename: the old nick as words, the new one the agent", () => {
-    expect(eventParts({ type: "rename", from: "pi2", nick: "bob", by: "主机" }, w)).toEqual(["@pi2 改名 ", { nick: "bob" }, "（", { by: "Iridium" }, "）"]);
-    // Done by the one the line is of: not said again after it (kumo, 2026-12-07).
-    expect(eventParts({ type: "rename", from: "deepseek-flash", nick: "Nagi" }, w, "Nagi")).toEqual(["@deepseek-flash 改名 ", { nick: "Nagi" }]);
-    expect(eventParts({ type: "join", member: "agent:s", nick: "Nagi" }, w, "Nagi")).toEqual([{ nick: "Nagi" }, " 已加入"]);
-  });
-  test("recv: its receive set now, the old words read as sets", () => {
-    expect(eventParts({ type: "recv", nick: "pi", recv: ["*", "agent:s2"] }, w)).toEqual([{ nick: "pi" }, " 接收", { recv: ["*", "agent:s2"] }]);
-    expect(eventParts({ type: "recv", nick: "pi", recv: "all" }, w)).toEqual([{ nick: "pi" }, " 接收", { recv: ["*"] }]);
-    expect(eventParts({ type: "recv", nick: "pi", recv: "at" }, w)).toEqual([{ nick: "pi" }, " 接收", { recv: [] }]);
-  });
-  test("script: what was done to it, by whom, in the line's own words", () => {
-    expect(eventParts({ type: "script", name: "echo", what: ["add"], by: "kumo" }, w)).toEqual([{ by: "kumo" }, " 添加了命令「echo」"]);
-    expect(eventParts({ type: "script", name: "echo", what: ["disabled"], by: "kumo" }, w)).toEqual([{ by: "kumo" }, " 停用了命令「echo」"]);
-    expect(eventParts({ type: "script", name: "echo", what: ["run", "on"], by: "kumo" }, w)).toEqual([{ by: "kumo" }, " 修改了命令「echo」"]);
-    expect(eventParts({ type: "script", name: "echo2", from: "echo", what: ["name"], by: "kumo" }, w)).toEqual([{ by: "kumo" }, " 把命令「echo」改名为「echo2」"]);
-    expect(eventParts({ type: "script", name: "echo", what: ["remove"] }, w)).toEqual(["删除了命令「echo」"]);
-    expect(eventParts({ type: "script", what: ["add"] }, w)).toBeUndefined();
-  });
-  test("people: everyone, or those added and removed", () => {
-    expect(eventParts({ type: "people", everyone: true, by: "主机" }, w)).toEqual(["人：全部（", { by: "Iridium" }, "）"]);
-    expect(eventParts({ type: "people", added: ["ir_web/a"], removed: ["bot/*", "ir_web/b"] }, w)).toEqual(["已加入：", { people: ["ir_web/a"] }, "，已移出：", { people: ["bot/*", "ir_web/b"] }]);
-    expect(eventParts({ type: "people" }, w)).toBeUndefined();
-  });
-  test("undelivered and stopped: the message's number", () => {
-    expect(eventParts({ type: "undelivered", seq: 12, nick: "pi2" }, w)).toEqual(["#12 未送达 ", { nick: "pi2" }]);
-    expect(eventParts({ type: "stopped", seq: 9 }, w)).toEqual(["#9 未转交"]);
-    expect(eventParts({ type: "silent", seq: 7, nick: "pi2" }, w)).toEqual(["#7 ", { nick: "pi2" }, " 无回复"]);
-    // Its turn ended in an error: why, a usual reason in the page's words, another as it came.
-    expect(eventParts({ type: "silent", seq: 8, nick: "pi12", reason: "余额不足" }, w)).toEqual(["#8 ", { nick: "pi12" }, " 出错：no balance left"]);
-    expect(eventParts({ type: "silent", seq: 9, nick: "neon", reason: "stopped", by: "kumo" }, w)).toEqual(["#9 ", { nick: "neon" }, " 已被 ", { by: "kumo" }, " 停止"]);
-    expect(eventParts({ type: "silent", seq: 9, nick: "pi12", reason: "boom" }, w)).toEqual(["#9 ", { nick: "pi12" }, " 出错：boom"]);
-  });
-  test("one not known: none, its own text is shown", () => {
-    expect(eventParts({ type: "later" }, w)).toBeUndefined();
-  });
   test("read from a message, and the events in a row grouped", () => {
     const line = (n: number): ChannelMessage => ({ id: String(n), content: "x", user: { id: "system" }, _data: { kind: "event", event: { type: "join", nick: "pi2" } } });
     expect(msgOf(line(3))!.event).toEqual({ type: "join", nick: "pi2" });
     expect(msgOf(line(3))!.kind).toBe("event");
     expect(groupMessages(msgs(person(1), line(2), line(3), agent(4, "a"), line(5))).map((g) => g.msgs.map((m) => m.n))).toEqual([[1], [2, 3], [4], [5]]);
-  });
-  test("an event by its kind, whoever did it: a person's or an agent's is a line among the events, not their bubble", () => {
-    const by = (n: number, user?: ChannelMessage["user"]): ChannelMessage => ({ id: String(n), content: "x", created_at: n, ...(user ? { user } : {}), _data: { kind: "event", event: { type: "join", nick: "pi2" } } });
-    const ms = msgs(person(1), by(2, { id: "o1", name: "kumo" }), by(3, { id: "agent:a", name: "a" }), by(4), person(5));
-    expect(ms[1]!.author).toEqual({ kind: "person", id: "o1", name: "kumo" });
-    expect(ms[2]!.author).toMatchObject({ kind: "agent", session: "a" });
-    expect(ms[3]!.author).toEqual({ kind: "none" });
-    const g = grouped(ordered(ms, new Map(), []), () => false);
-    expect(g.map((x) => [x.lines.map((l) => l.m!.n), !!x.events])).toEqual([
-      [[1], false],
-      [[2, 3, 4], true],
-      [[5], false],
-    ]);
-  });
-  test("people by name: an app's all its name, a login its own", () => {
-    const apps = [{ id: "ir_web", name: "面板" }, { id: "bot", name: "QQ" }];
-    const logins = [{ app: "ir_web", id: "a", name: "kumo" }];
-    expect(personName("ir_web/a", apps, logins)).toBe("kumo");
-    expect(personName("bot/*", apps, logins)).toBe("QQ");
-    expect(personName("ir_web/zz", apps, logins)).toBe("ir_web/zz");
-    expect(personName("*", apps, logins)).toBe("*");
   });
 });

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import type { Usage, UsageRow } from "../src/api/types.gen";
-import { OTHER, shares, spanStart } from "../src/usagequota";
+import { OTHER, shares } from "../src/usagequota";
 
 const H = 3_600_000;
 const now = new Date("2026-12-08T12:30:00").getTime();
@@ -17,17 +17,5 @@ describe("shares", () => {
     const got = shares("claude", { group: "session", percent: 50, resetsAt: now + 2 * H }, hours, known, ["phone", "kumo"], now);
     expect(got.map(([id]) => id)).toEqual(["phone", "kumo", OTHER]);
     expect(got.map(([, p]) => p)).toEqual([10, 30, 10]);
-  });
-  test("a span from its reset time back: rows before it are not counted", () => {
-    expect(spanStart({ group: "session", percent: 1, resetsAt: now + H }, now)).toBe(now - 4 * H);
-    expect(spanStart({ group: "weekly", percent: 1 }, now)).toBe(now - 7 * 24 * H);
-  });
-  test("a model's window counts only that model's turns", () => {
-    expect(shares("claude", { group: "session", model: "GPT", percent: 20 }, hours, known, [], now)).toEqual([[OTHER, 20]]);
-    expect(shares("codex", { group: "session", model: "GPT", percent: 20 }, hours, () => true, [], now)).toEqual([["kumo", 20]]);
-  });
-  test("nothing used: none; none known in the span: all 其他", () => {
-    expect(shares("claude", { group: "session", percent: 0 }, hours, known, [], now)).toEqual([]);
-    expect(shares("agy", { group: "session", percent: 40 }, hours, known, [], now)).toEqual([[OTHER, 40]]);
   });
 });

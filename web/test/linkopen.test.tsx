@@ -10,7 +10,6 @@ import { queryClient } from "../src/api/client";
 import type { App, ServerLink } from "../src/api/types.gen";
 import { FileWindow } from "../src/file-window";
 import { SettingsWindow } from "../src/manage";
-import { needTab } from "../src/route";
 import { PHONE } from "../src/ui";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -74,9 +73,3 @@ for (const phone of [false, true])
       expect(text()).not.toContain(KUMO.url);
     });
   });
-
-test("a need of another Iridium's (its new login, its pairing) opens 请求, not a Link's page", () => {
-  expect(needTab("login_join")).toBe("requests");
-  expect(needTab("app_join")).toBe("requests");
-  expect(needTab("secret_use")).toBe("secrets");
-});

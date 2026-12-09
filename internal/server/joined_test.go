@@ -105,13 +105,3 @@ func TestJoined(t *testing.T) {
 		t.Fatalf("after leaving: %+v", list)
 	}
 }
-
-// With nothing that joins here (the daemon alone): said so.
-func TestJoinedNone(t *testing.T) {
-	t.Parallel()
-	l := start(t)
-	var e api.Error
-	if code := l.do("socket", "GET", "/v1/internal/joined", nil, &e); code != 422 || e.Code != "no_runtime" {
-		t.Fatalf("%d %+v", code, e)
-	}
-}

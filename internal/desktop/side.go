@@ -31,12 +31,12 @@ var sideFeed struct {
 	sync.Mutex
 	runs  map[string]context.CancelFunc // by address: its stream, while it should be read
 	sides map[string]sideAt
-	faces map[string]string     // by the face's whole URL: a data: URL ("" none or not had)
-	asked map[string]bool       // faces being fetched
+	faces map[string]string // by the face's whole URL: a data: URL ("" none or not had)
+	asked map[string]bool   // faces being fetched
 	// failed: when a face's fetch last failed: asked again after faceRetry, not at every side.
 	failed map[string]time.Time
-	due   bool                  // a telling gathered
-	told  map[*mygo.Page]string // what each page was given last (sideTell)
+	due    bool                  // a telling gathered
+	told   map[*mygo.Page]string // what each page was given last (sideTell)
 }
 
 type sideAt struct {
