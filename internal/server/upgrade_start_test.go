@@ -14,6 +14,7 @@ import (
 	"github.com/kumoSleeping/iridium/internal/platform"
 	"github.com/kumoSleeping/iridium/internal/session"
 	"github.com/kumoSleeping/iridium/internal/store"
+	"github.com/kumoSleeping/iridium/internal/store/storetest"
 	"github.com/kumoSleeping/iridium/internal/upgrade"
 )
 
@@ -59,7 +60,7 @@ func TestUpgradeLinkSessions(t *testing.T) {
 	t.Parallel()
 	state := t.TempDir()
 	cfg := config.Config{StateDir: state, UnitPrefix: "iridium-test-"}
-	st, err := store.Open(filepath.Join(state, "iridium.db"))
+	st, err := store.Open(storetest.Seeded(t, filepath.Join(state, "iridium.db")))
 	if err != nil {
 		t.Fatal(err)
 	}

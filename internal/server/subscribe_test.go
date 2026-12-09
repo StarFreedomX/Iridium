@@ -109,9 +109,7 @@ func TestOnTrimmed(t *testing.T) {
 	}
 	_, sr := l.send("web", ch, api.Send{Text: "go"})
 	l.waitSaid("web", ch, "script:", fmt.Sprintf("seen: ok: #%d: go", sr.Seq))
-	var runs []api.ScriptRun
-	l.want(200, "web", "GET", scripts+"/watch/runs", nil, &runs)
-	if len(runs) != 1 {
+	if runs := l.scriptRuns(scripts+"/watch/runs", 1); len(runs) != 1 {
 		t.Errorf("runs: %+v", runs)
 	}
 

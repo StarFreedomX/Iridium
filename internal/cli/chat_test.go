@@ -81,6 +81,38 @@ func (r *chatRig) like(pattern string) string {
 	return s
 }
 
+// rightClick right-clicks the row of the screen that follows the line before at (at as the screen
+// has it: "\n  words\n") until the screen shows all of want: the screen. A click the rows moved
+// under is closed (Esc) and made again where the line is now.
+func (r *chatRig) rightClick(at string, want ...string) string {
+	r.t.Helper()
+	var s string
+	for end := time.Now().Add(15 * time.Second); time.Now().Before(end); {
+		s = r.term.Screen()
+		i := strings.Index(s, at)
+		if i < 0 {
+			time.Sleep(20 * time.Millisecond)
+			continue
+		}
+		row := strings.Count(s[:i+1], "\n") + 1
+		r.keys(fmt.Sprintf("\x1b[<2;5;%dM", row))
+		for shown := time.Now().Add(time.Second); time.Now().Before(shown); time.Sleep(20 * time.Millisecond) {
+			s = r.term.Screen()
+			ok := true
+			for _, w := range want {
+				ok = ok && strings.Contains(s, w)
+			}
+			if ok {
+				return s
+			}
+		}
+		r.keys("\x1b")
+		time.Sleep(100 * time.Millisecond)
+	}
+	r.t.Fatalf("no %q on a right click of %q:\n%s", want, at, s)
+	return s
+}
+
 // The chat against the fake Claude: a channel entered, a message sent and its reply drawn as it
 // comes, the palette, an ask answered by its number, a message's menu, Ctrl+C. The channels are
 // made with their agent in them, which answers a channel's turn: what it was given, the channel's
@@ -117,6 +149,9 @@ func TestChat(t *testing.T) {
 	// A turn of words and calls, as it is written: its work folded in a line.
 	c.keys("show me FASTSTREAM\r")
 	c.see("▸")
+	// Its turn over (two calls of 400ms each) before the next words: said meanwhile, they would
+	// join it, and its answer would come in over them as the rows below are clicked (a CI flake).
+	c.see("That is all of it.")
 
 	c.keys("/")
 	c.see("/stop", "/invite", "/model")
@@ -154,12 +189,11 @@ func TestChat(t *testing.T) {
 	c.keys("\x1b")
 	time.Sleep(100 * time.Millisecond)
 
-	// A right click on a message: its menu under it.
+	// A right click on a message: its menu under it. Its row is read off the screen as it is
+	// clicked, again if the rows moved under the click (a line above settling as a turn ends).
 	c.keys("thanks\r")
-	s = c.like(`ok: #\d+: thanks`)
-	row := strings.Count(s[:strings.Index(s, "\n  thanks\n")+1], "\n") + 1
-	c.keys(fmt.Sprintf("\x1b[<2;5;%dM", row))
-	c.see("▌ thanks", "引用   复制   撤回   表情")
+	c.like(`ok: #\d+: thanks`)
+	c.rightClick("\n  thanks\n", "▌ thanks", "引用   复制   撤回   表情")
 	c.keys("\x1b")
 
 	c.keys("\x03")

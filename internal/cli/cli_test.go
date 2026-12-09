@@ -26,6 +26,7 @@ import (
 	"github.com/kumoSleeping/iridium/internal/server"
 	"github.com/kumoSleeping/iridium/internal/session"
 	"github.com/kumoSleeping/iridium/internal/store"
+	"github.com/kumoSleeping/iridium/internal/store/storetest"
 	"github.com/kumoSleeping/iridium/internal/testagent"
 )
 
@@ -204,7 +205,7 @@ func rig(t *testing.T) (config.Config, string) {
 	cfg.ClaudeHome = filepath.Join(root, "claude")
 	cfg.Programs = testagent.Programs(t, bin)
 	os.MkdirAll(cfg.StateDir, 0o700)
-	st, err := store.Open(filepath.Join(cfg.StateDir, "iridium.db"))
+	st, err := store.Open(storetest.Seeded(t, filepath.Join(cfg.StateDir, "iridium.db")))
 	if err != nil {
 		t.Fatal(err)
 	}

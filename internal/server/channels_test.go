@@ -671,6 +671,9 @@ func TestChannelBare(t *testing.T) {
 	if code := l.sat("agent-in:"+agent, "channel.update", map[string]any{"channel_id": ch, "data": map[string]any{"name": "mine"}}, nil); code != 403 {
 		t.Errorf("an agent renames, in a turn the app began: %d", code)
 	}
+	// The app's turn over first: a person's words given before it is (even before its start is
+	// read) are of it, and it stays the app's.
+	l.idle(agent)
 	l.send("web", ch, api.Send{Text: "@" + nick + " and now"})
 	l.waitSaid("web", agent, `<at name="`+nick+`"/> and now`)
 	l.idle(agent)

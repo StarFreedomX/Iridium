@@ -18,6 +18,7 @@ import (
 	"github.com/kumoSleeping/iridium/internal/platform"
 	"github.com/kumoSleeping/iridium/internal/remote"
 	"github.com/kumoSleeping/iridium/internal/store"
+	"github.com/kumoSleeping/iridium/internal/store/storetest"
 	"github.com/kumoSleeping/iridium/internal/testagent"
 )
 
@@ -50,7 +51,7 @@ func newRig(t *testing.T, edit func(*config.Config, *Options)) *rig {
 	cfg.Programs = testagent.Programs(t, bin)
 	cfg.StopGrace = config.Duration(time.Second)
 	os.MkdirAll(cfg.StateDir, 0o700)
-	st, err := store.Open(filepath.Join(cfg.StateDir, "iridium.db"))
+	st, err := store.Open(storetest.Seeded(t, filepath.Join(cfg.StateDir, "iridium.db")))
 	if err != nil {
 		t.Fatal(err)
 	}

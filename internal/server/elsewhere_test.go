@@ -22,7 +22,9 @@ func TestCalledElsewhereJoinsTheTurn(t *testing.T) {
 	l.want(200, "web", "POST", "/v1/internal/channels/"+b+"/members", api.NewMember{Session: agent}, nil)
 	l.idle(agent)
 
-	if code, _ := l.send("web", a, api.Send{Text: "the login bug LONGWAIT"}); code != 200 {
+	// HOLD: at work till the next message joins it, then over a moment later (LONGWAIT's five
+	// seconds were sat through).
+	if code, _ := l.send("web", a, api.Send{Text: "the login bug HOLD"}); code != 200 {
 		t.Fatalf("send in the first: %d", code)
 	}
 	l.running(agent)
@@ -33,7 +35,7 @@ func TestCalledElsewhereJoinsTheTurn(t *testing.T) {
 	if code, r := l.send("web", a, api.Send{Text: "and the logout too"}); code != 200 || r.Queued {
 		t.Fatalf("a message of the channel it works for: %d %+v", code, r)
 	}
-	l.waitSaid("web", a, "ok: #", "the login bug LONGWAIT")
+	l.waitSaid("web", a, "ok: #", "the login bug HOLD")
 	l.waitSaid("web", a, "ok: #", "the deploy script")
 	l.idle(agent)
 	l.noCalls(agent)

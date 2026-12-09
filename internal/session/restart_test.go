@@ -171,21 +171,24 @@ func TestTurnEndWhileDown(t *testing.T) {
 	first := r.waitState(id, "the context", func(s *api.SessionState) bool { return s.Context != nil && s.Status == api.StatusIdle })
 	waitFor(t, "the usage row", func() bool { u, _ := r.store.UsageSince(0); return len(u) == 1 })
 	time.Sleep(20 * time.Millisecond) // a later context reads later
-	// Five seconds: it ends after the daemon is closed, however slow the machine (WAIT's half
-	// second ran out first under load).
-	if _, err := r.m.Send(context.Background(), id, "slow LONGWAIT", "网页"); err != nil {
+	// Till released: it ends after the daemon is closed, however slow the machine (WAIT's half
+	// second ran out first under load; LONGWAIT's five were sat through).
+	release := filepath.Join(t.TempDir(), "release")
+	text := release + " UNTIL"
+	if _, err := r.m.Send(context.Background(), id, text, "网页"); err != nil {
 		t.Fatal(err)
 	}
 	r.waitState(id, "the turn", func(s *api.SessionState) bool { return s.Status == api.StatusRunning })
 	r.m.Close()
 	// The turn ends meanwhile.
+	os.WriteFile(release, nil, 0o600)
 	waitFor(t, "the turn's end in out.log", func() bool {
 		b, _ := os.ReadFile(filepath.Join(r.cfg.StatePath(), "hold", id, hold.FileOutLog))
 		return strings.Count(string(b), `"type":"result"`) == 2
 	})
 	r.start(r.options())
 	r.waitState(id, "the reply", func(s *api.SessionState) bool {
-		return s.Last != nil && s.Last.Text == "ok: slow LONGWAIT" && s.Status == api.StatusIdle
+		return s.Last != nil && s.Last.Text == "ok: "+text && s.Status == api.StatusIdle
 	})
 	waitFor(t, "the turn's usage", func() bool { u, _ := r.store.UsageSince(0); return len(u) == 2 })
 	r.waitState(id, "the context read again", func(s *api.SessionState) bool { return s.Context != nil && s.Context.At > first.Context.At })

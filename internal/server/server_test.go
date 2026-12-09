@@ -21,7 +21,7 @@ import (
 	"github.com/kumoSleeping/iridium/internal/platform"
 	"github.com/kumoSleeping/iridium/internal/satori"
 	"github.com/kumoSleeping/iridium/internal/session"
-	"github.com/kumoSleeping/iridium/internal/store"
+	"github.com/kumoSleeping/iridium/internal/store/storetest"
 	"github.com/kumoSleeping/iridium/internal/testagent"
 )
 
@@ -50,11 +50,7 @@ func setupWith(t *testing.T, edit func(*session.Options)) (*Server, config.Confi
 	cfg.ClaudeHome = filepath.Join(root, "claude")
 	cfg.Programs = testagent.Programs(t, bin)
 	os.MkdirAll(cfg.StateDir, 0o700)
-	st, err := store.Open(filepath.Join(cfg.StateDir, "iridium.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { st.Close() })
+	st := storetest.Open(t, filepath.Join(cfg.StateDir, "iridium.db"))
 	h := hub.New()
 	l := &platform.Direct{}
 	var srv *Server

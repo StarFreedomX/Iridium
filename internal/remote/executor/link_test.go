@@ -38,8 +38,13 @@ func TestLinkUp(t *testing.T) {
 		var f wire.Frame
 		_ = json.Unmarshal(b, &f)
 		if n == 1 {
-			<-r.Context().Done() // the first: its hello never answered
-			return
+			// The first: its hello never answered. Read on, so that the close the executor gives
+			// up with is answered at once (not waited out for its 5 s).
+			for {
+				if _, _, err := ws.Read(r.Context()); err != nil {
+					return
+				}
+			}
 		}
 		<-answer
 		res, _ := json.Marshal(wire.HelloReply{Name: "pc"})
@@ -69,7 +74,7 @@ func TestLinkUp(t *testing.T) {
 		if !strings.Contains(err.Error(), "hello") {
 			t.Fatalf("the unanswered hello's end: %v", err)
 		}
-	case <-time.After(15 * time.Second): // the close's own wait for the other side, 5 s
+	case <-time.After(15 * time.Second):
 		t.Fatal("a hello never answered was waited for for ever")
 	}
 	// Dialed again; still not up till the answer.

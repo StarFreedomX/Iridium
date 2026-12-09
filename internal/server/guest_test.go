@@ -631,14 +631,17 @@ func TestGuestStream(t *testing.T) {
 	}
 	s.st.SetChannelRead(w.b, channel.PersonMember(gate.WebApp, w.kumo), "kumo", 1)
 	s.unreadChanged()
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
+	var mu sync.Mutex
 	got := map[string]string{}
 	drafts := 0
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
 		_ = s.watchStates(ctx, c, keys, func(kind string, data []byte) error {
+			mu.Lock()
+			defer mu.Unlock()
 			if kind == "draft" {
 				drafts++
 				return nil
@@ -658,6 +661,18 @@ func TestGuestStream(t *testing.T) {
 	s.viewers.mu.Lock()
 	_, looking := s.viewers.of[w.b]
 	s.viewers.mu.Unlock()
+	// Every key's first value, then a moment for a draft that would have come: the stream ended
+	// then, not sat with for two seconds.
+	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+		mu.Lock()
+		n := len(got)
+		mu.Unlock()
+		if n == len(keys) {
+			break
+		}
+	}
+	time.Sleep(300 * time.Millisecond)
+	cancel()
 	<-done
 	if looking {
 		t.Error("counted looking at B")

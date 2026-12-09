@@ -8,6 +8,7 @@ import (
 
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/store"
+	"github.com/kumoSleeping/iridium/internal/store/storetest"
 )
 
 // Watching begins with the first look even when it finds nothing: a transcript written after
@@ -16,7 +17,7 @@ func TestWatchingBeginsAtTheFirstLook(t *testing.T) {
 	home := t.TempDir()
 	claude := filepath.Join(home, ".claude")
 	os.MkdirAll(filepath.Join(claude, "projects"), 0o700)
-	st, err := store.Open(filepath.Join(t.TempDir(), "iridium.db"))
+	st, err := store.Open(storetest.Seeded(t, filepath.Join(t.TempDir(), "iridium.db")))
 	if err != nil {
 		t.Fatal(err)
 	}

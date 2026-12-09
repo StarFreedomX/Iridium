@@ -21,6 +21,7 @@ import (
 	"github.com/kumoSleeping/iridium/internal/satori"
 	"github.com/kumoSleeping/iridium/internal/session"
 	"github.com/kumoSleeping/iridium/internal/store"
+	"github.com/kumoSleeping/iridium/internal/store/storetest"
 	"github.com/kumoSleeping/iridium/internal/testagent"
 )
 
@@ -165,7 +166,7 @@ func TestOwnSessionMoved(t *testing.T) {
 	os.MkdirAll(work, 0o700)
 	os.MkdirAll(cfg.StateDir, 0o700)
 	path := filepath.Join(cfg.StateDir, "iridium.db")
-	st, err := store.Open(path)
+	st, err := store.Open(storetest.Seeded(t, path))
 	if err != nil {
 		t.Fatal(err)
 	}
