@@ -21,7 +21,7 @@ import (
 // person in its channel does with the agent there, or the channel itself.
 var PeerMay = map[string]bool{
 	"State": true, "End": true, "Where": true, "Messages": true, "Raw": true, "Full": true, "Image": true,
-	"InTurn": true, "AskKind": true, "IsCommand": true, "RunsItself": true, "SessionPresets": true, "File": true, "Upload": true, "Quota": true, "Usage": true,
+	"InTurn": true, "AskKind": true, "IsCommand": true, "RunsItself": true, "SessionPresets": true, "FileRead": true, "UploadPart": true, "Quota": true, "Usage": true,
 	"SendAs": true, "SendIfRunning": true, "EditQueued": true, "DeleteQueued": true, "Requeue": true,
 	"Continue": true, "Steer": true, "Interrupt": true, "Stop": true, "StopTask": true,
 	"Answer": true, "AnswerCard": true, "Press": true,
@@ -83,7 +83,7 @@ type Peer interface {
 // (PeerFolders).
 var PeerCalls = map[string]bool{
 	"Open": true, "Close": true, "Choices": true,
-	"Folders": true, "FolderList": true, "FolderStat": true, "FolderRead": true,
+	"Folders": true, "FolderList": true, "FolderStat": true, "FolderRead": true, "FolderWritePart": true, "FolderMkdir": true,
 }
 
 var (

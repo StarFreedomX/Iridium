@@ -1,6 +1,6 @@
 // Package folder is reading and writing files at a place: this Iridium's own computer (Host), a
 // connected computer, through its executor (Computer), or another Iridium linked here, what it
-// shares, read only (Node). Each takes paths as the place writes them (Native makes them so); the
+// shares (Node). Each takes paths as the place writes them (Native makes them so); the
 // server picks the place (Server.folder), and nothing after it asks which one it is.
 package folder
 
@@ -37,9 +37,9 @@ type Folder interface {
 	// and refused, every path within scope (the place's own paths; none: what the place allows),
 	// a listing's path as the page writes it, each call at most BrowseTimeout. It writes nothing.
 	Browser(scope ...string) Folder
-	// Within is the folder with what it reads (Stat, Open, List) held within scope there, links
-	// resolved where the place resolves them (the folder picker's roots); its writes are as
-	// they were.
+	// Within is the folder with what it reads and writes held within scope there, links
+	// resolved where the place resolves them (the folder picker's roots). A computer whose ir
+	// holds no write to folders (wire.CapWriteScope) writes nothing within one.
 	Within(scope ...string) Folder
 
 	// Stat is what is at path, links followed (its Type: file, dir, other); one that leads

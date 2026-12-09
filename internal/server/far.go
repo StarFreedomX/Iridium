@@ -347,7 +347,7 @@ func (s *Server) memberNode(req *api.NewMember) error {
 		if id, _, err := s.placeRef(caller{}, name); err != nil || id != node {
 			return fmt.Errorf("%w: cwd %s: a folder at %s (%s:<path>)", session.ErrBadRequest, req.Cwd, s.nodeName(node), place.At("", s.nodeName(node)))
 		}
-		req.Cwd = path
+		req.Cwd = s.nodePath(node, name, path)
 	}
 	if node == "" {
 		req.App, req.Login = "", ""

@@ -117,7 +117,7 @@ func (h host) Write(_ context.Context, path string, r io.Reader, size int64) err
 	if h.browser {
 		return errReadOnly
 	}
-	p, err := h.fs.Guarded(path)
+	p, err := h.fs.Guarded(path, h.scope...)
 	if err != nil {
 		return err
 	}
@@ -140,7 +140,7 @@ func (h host) Mkdir(_ context.Context, path string) error {
 	if h.browser {
 		return errReadOnly
 	}
-	p, err := h.fs.Guarded(path)
+	p, err := h.fs.Guarded(path, h.scope...)
 	if err != nil {
 		return err
 	}

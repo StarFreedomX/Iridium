@@ -28,9 +28,6 @@ func (s *Server) checkGroups(gs []int64) error {
 	return nil
 }
 
-// maxSharedSay is the most a message said from another Iridium may hold.
-const maxSharedSay = 256 << 10
-
 // sharedLine is a message of a shared channel as an agent of B is told it: its number, who
 // said it, its words.
 type sharedLine struct {

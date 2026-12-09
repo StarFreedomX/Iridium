@@ -49,7 +49,7 @@
 ### 会话连接
 只管对方替这边跑的会话（已有），加：开会话带目录（在共享组的文件夹里）、文件（列目录、读、在不在，范围同上）。
 
-已做（2026-12-08）：`sessions.PeerFolders`（`Folders`、`FolderList`、`FolderStat`、`FolderRead`，每次至多 4 MB）在 `PeerCalls` 里；`Open.Cwd`。答的一边按这条 Link 当下的 `groups` 查一次（`Server.linkFolder`），问的一边当一个只读的地方（`folder.Node`，见 `docs/node.md`“目标”）。对方是旧版（没有这些方法）就当断开。
+已做（2026-12-08）：`sessions.PeerFolders`（`Folders`、`FolderList`、`FolderStat`、`FolderRead`，每次至多 4 MB）在 `PeerCalls` 里；`Open.Cwd`。答的一边按这条 Link 当下的 `groups` 查一次（`Server.linkShares`），问的一边当一个地方（`folder.Node`，见 `docs/node.md`“目标”）。对方是旧版（没有这些方法）就当断开。Link 默认自由，不为 Link 另设防线（kumo #4276，2026-12-09）：共享的文件夹同本机的。为此（2026-12-09）加 `FolderWritePart`（分块写新文件，每块至多 4 MB，最后一块答写完）、`FolderMkdir`；点开头的名字照给；组的文件夹在那边电脑上的也给（`<电脑>@<节点>:<路径>`，见 `node.md`“目标”）。对方是旧版：写回“版本过旧”。
 
 ### 模块和依赖注入
 - `internal/link`：连接（配对、拨号、事件流、按登录调对方的 HTTP）。给 server 一个 `Client`：按登录调对方的 Satori 方法、收事件、注册登录。
@@ -81,7 +81,7 @@
 
 ### 附件（2026-12-08）
 - 发：远端频道的输入框照常能附文件（选、贴、拖）。网页照本地的分块上传：`POST internal/sessions/{<节点>/<频道>}/uploads`、`PUT/GET/DELETE internal/uploads/{<节点>/<ID>}`、`…/complete`，这边经 Link（`link.Client.Send`，以这个人的登录）原样转到对方，任务和文件都在对方，大小上限是对方的；回答里的 ID、频道、文件的 `ref` 加 `<节点>/`，对方的路径不给（链接的照旧 `ir:<节点>/<ID>`）。`message.create` 的 `_data.attachments` 里 `<节点>/<ref>` 去掉节点再转过去。
-- 给 A 跑的 agent 的附件：见“会话接口”的“附件”（经 `Upload` 传到 A）。
+- 给 A 跑的 agent 的附件：见“会话接口”的“附件”（经 `UploadPart` 传到 A）。
 - 这边的文件写进远端的话里（`server/linkuploads.go`）：话里这边的 `ir:` 链接、这边会话的 `_data.attachments`、`_data.paths`（只有本机 socket 上的 `ir`）先各传到对方那个频道，换成对方的附件随话发出；Markdown 图片从字里去掉，链接留字，光秃秃的链接写成文件名。
 - 对方（答的一边）：另一个 Iridium 的登录发的话可以带附件，只认这个频道里上传的（`ref`），不认文件链接；可以只有附件没有字。
 - 读：对方的话带的附件（Satori `<img|video|audio|file src="internal:…">`）这边加上 `node="<节点>"`、去掉对方的路径；网页按 `<节点>/<ref>` 走 `GET internal/sessions/{<节点>/<频道>}/files/{<节点>/<ref>}`（`/thumb`、`/info`），和 `ir:` 链接一样经节点取。对方只给共享频道里看得到的话带着的附件（`carriedIn`：按那条话的文件归属的会话找；按路径附的是文件链接，话带着它也认，不必写在字里），没发出去的上传、别的频道的一律“找不到”。
@@ -184,7 +184,7 @@ Link 共享的除了 agent 种类，还有文件夹组（kumo，2026-12-06，`do
 
 - `sessions.Router` 是唯一判断本地还是远端的地方：按会话 ID，记在 B 的 `far:<ID>`（哪个应用、哪个登录）里的交给那个应用的 `Remote`，其余交给本机 `session.Manager`。
 - 调用方不再各自问“是不是远端”，差别放在两个实现里（依赖注入，kumo，2026-12-08）：relay 按 Router 的回答给每个会话一个 `home`（`relay/home.go`）：`ownHome` 记账、说 Iridium 的话、记提示、给文件夹组、文件照这边的路径；`farHome` 这些都由 A 做，B 只给事件，频道的话写明是哪个 Iridium，文件传到 A（`relay.GiveFiles`）。服务端要远端的最后状态、对方给不给 ir 也问 Router（`FarLast`、`Gives`）。
-- 仍按会话问的：身份和权限（文件链接、`ir cp`、Link 应用的 agent 是不是这个会话的、提问算谁的）、远端文件的读法（经 `File` 取整个文件，不做缩略图，也不在 B 的磁盘上按 A 的路径找）、远端会话进出频道（A 那边 `Close`，本机归档）、频道里 agent 的名字（`channel.Service.Far`，名字在 A）、升级步骤。
+- 仍按会话问的：身份和权限（文件链接、`ir cp`、Link 应用的 agent 是不是这个会话的、提问算谁的）、远端文件的读法（经 `FileRead` 分块取，不做缩略图，也不在 B 的磁盘上按 A 的路径找）、远端会话进出频道（A 那边 `Close`，本机归档）、频道里 agent 的名字（`channel.Service.Far`，名字在 A）、升级步骤。
 - `Remote` 每个方法一行，转成一次调用；A 那边 `sessions.Serve` 按方法名（反射）调自己的 `Sessions`。新加一个方法不用改两边的转发代码。
 - 连接：A 在 Link 连上后拨 B 的 `GET /v1/internal/link/sessions`（应用 TOKEN、`X-Iridium-Machine`），一条 WebSocket，每 30 秒 ping 一次。A 先说 `hello`（它答哪些方法、版本、`gives: [ir]`、`own_ids`）；B 发 `sub`（它在看的会话），紧接着自己的 `hello`（`takes`）；之后 B→A 是调用 `{id, m, a}`，A→B 是回答 `{id, r|e}` 和推送 `{s, notice|state|draft}`。错误按种类（找不到、不在线、拒绝……）在 B 还原成同样的错误。
 - 版本（kumo，2026-12-09）：两边都要 0.2.111 起。B 收到的 `hello` 的 `gives` 里没有 `ir`、A 在 `takes` 带 `ir` 的 `hello` 之前收到调用（之前只能有 `sub`）、30 秒内没收到，都当场断开（`sessions.ErrPeerOld`，WebSocket 关闭原因写着要升级），两边日志各记一行，不降级接着用。对方在线、会话接口没连上时，B 的加成员菜单写“对方版本过旧”。
@@ -193,9 +193,9 @@ Link 共享的除了 agent 种类，还有文件夹组（kumo，2026-12-06，`do
 - 归档（远端和本地一样，kumo，2026-12-08，#3681）：移出并归档时 `Sessions.Archive`，本机是 `ArchiveTree`；远端的在 B 照本机会话的记法标成归档（`shown` 标记，按种类；`farHere` 读它），不在任何频道后照常 `Close`，但 `far:`、`far-state:` 留着：A 那边已不是它的，状态用最后一次的。找回时 B 先照本地查权限，再 `Open{resume, only}` 让 A 接着跑（A 在 `Close` 时记下 `drove:<ID>`，只认原来那个 B）。
 - 新建：B 加成员时调 `Open{login, model, effort, channel, nick}`，A 按共享的登录新建一个会话（不进侧边栏），给了 `nick` 就在 A 设成它的名字；移出频道调 `Close`。
 - B 上的状态：A 推来的状态叠上 B 自己的名字、分组、所在频道（颜色是 A 的）；`Machine` 是那个应用。A 不在线时用最后一次存下的状态（`far-state:<ID>`，10 秒最多存一次），标 `Offline`，调用直接报“不在线”。
-- 文件：B 的页面打开这个会话里的文件时经 `File` 从 A 取（最多 32 MB）。
-- 附件（kumo，2026-12-08）：B 把带附件的话交给 A 跑的 agent 时（整条给的附件：叫它的那条和它之前同一人的几条；`relay.GiveFiles`，命令也走这里），先经 `Upload` 把每个文件传进 A 上这个会话的上传目录（同 A 页面上的上传：`.iridium/uploads`），话里写 A 的路径。B 的路径从不给 A 的 agent。传不过去的（大于 32 MB、A 不在线、A 太旧没有 `Upload`、失败）写成 `[附件] 名字（未传到本机：原因）`。
-- 文件链接（2026-12-07）：链接由频道所在的 B 给。A 跑的 agent 在 B 叫起的一轮里 `POST internal/links path=<A 上的路径>`：A 先照常建自己的链接（路径不对、读不了当场报错），再把 `{ref: A 的链接 id}` 经 Link 转给 B（同 `TakesIr` 的转发）；B 经 `File` 从 A 取来复制一份，给出 B 的 `ir:<id>`，agent 拿到的是这个，写进 B 的频道就显示。B 的握手要带 `TakesLinks`，旧的 B 不带：仍是 A 的链接，B 上显示不出。不在 B 的一轮里（自己起的）是 A 的链接。B 不替 A 的 agent 读路径（400），`ref` 只认 A 转来的。B 上这个会话的文件 id 是 B 自己的链接时在 B 取，不问 A。
+- 文件：B 的页面打开这个会话里的文件时经 `FileRead` 从 A 分块取（每块至多 4 MB，同共享文件夹的 `FolderRead`），大小同本机。A 是旧版（没有 `FileRead`）：对方版本过旧，取不到。
+- 附件（kumo，2026-12-08）：B 把带附件的话交给 A 跑的 agent 时（整条给的附件：叫它的那条和它之前同一人的几条；`relay.GiveFiles`，命令也走这里），先经 `UploadPart` 分块（每块至多 4 MB）把每个文件传进 A 上这个会话的上传目录（同 A 页面上的上传：`.iridium/uploads`），话里写 A 的路径。B 的路径从不给 A 的 agent。大小同本机的上传（`uploads.maxFile`，默认 2 GB）。传不过去的（过大、A 不在线、A 太旧、失败）写成 `[附件] 名字（未传到本机：原因）`。
+- 文件链接（2026-12-07）：链接由频道所在的 B 给。A 跑的 agent 在 B 叫起的一轮里 `POST internal/links path=<A 上的路径>`：A 先照常建自己的链接（路径不对、读不了当场报错），再把 `{ref: A 的链接 id}` 经 Link 转给 B（同 `TakesIr` 的转发）；B 经 `FileRead` 从 A 取来复制一份（大小同本机从别的电脑建的链接），给出 B 的 `ir:<id>`，agent 拿到的是这个，写进 B 的频道就显示。B 的握手要带 `TakesLinks`，旧的 B 不带：仍是 A 的链接，B 上显示不出。不在 B 的一轮里（自己起的）是 A 的链接。B 不替 A 的 agent 读路径（400），`ref` 只认 A 转来的。B 上这个会话的文件 id 是 B 自己的链接时在 B 取，不问 A。
 - 能用什么（kumo，2026-12-09，#4334：Link 是互信）：跨 Link 干活的 agent 只能用两样：Link 里每台 Iridium 的主机（A 的、B 的，不管是谁的一轮）；发这条话的人（这一轮的人）在他自己那台 Iridium 上能用的电脑，由那边判断。别的都不行：A 上接入的电脑（A 的登录的）在 B 叫起的一轮里不开放，照旧归各自的主人。Link 上不记任何登录，没有“主人”一说。主机用本机原有的条件（`agentHere`：在这台跑的 agent，或经 Link 来的；`usesComputer` 的主机一关、`termsAt`、终端、列目录都是它，访客的一轮除外：`hostAgent`）；列的是 B 那边的地点时交 B 判断（`callerAgent`）。
   - A 的 agent 在 B 叫起的一轮里，它经 A 转来的 `ir` 在 B 算叫它的那个人，同 B 的本机 agent（`actsAs`，同一个 `originOf`：远端会话里不是 B 的人给的部分——A 自己起的一轮、混进了不是 B 给的话——算 Link 的应用，`farSelf`；用量仍记给最后给它话的人）。B 上它照本机 agent 解析名字（`placeRef`）：B 的主机、B 的电脑（这一轮的人的，`usesComputer`）、B 连的节点。
   - A 这边名字只在 `placeRef` 一处分，写法同处处（`<电脑>@<节点>`，见 `node.md`“名字”）：`host@<A>` 是 A 的主机，`<电脑>@<A>` 是 A 的电脑（这一轮不是它主人的，`usesComputer` 拒绝，列出能用的）；`host@<B>` 是 B 的主机，`<电脑>@<B>` 是 B 的电脑（`<B>` 是 A 给 B 起的名字或 B 自己的名字），交 B 按这一轮的人判断，“没有这台电脑”A 补上能用的（`farPlaces`）。

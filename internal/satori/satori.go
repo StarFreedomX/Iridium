@@ -31,6 +31,9 @@ const (
 	HeaderUser     = "Satori-User-ID"
 )
 
+// MaxBody is the most a request's body may hold: a message said here, or from another Iridium.
+const MaxBody = 1 << 20
+
 // Adapter is login.adapter.
 const Adapter = "iridium"
 
@@ -392,7 +395,7 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		reply(w, http.StatusOK, out)
 		return
 	}
-	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 1<<20))
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, MaxBody))
 	if err != nil {
 		s.fail(w, bad("the body: "+err.Error()))
 		return

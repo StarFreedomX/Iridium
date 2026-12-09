@@ -186,11 +186,11 @@ func (r *Router) Usage(ctx context.Context, id string, ask UsageAsk) (api.Usage,
 func (r *Router) SessionPresets(ctx context.Context, id string) (api.Presets, error) {
 	return r.at(id).SessionPresets(ctx, id)
 }
-func (r *Router) File(ctx context.Context, id, ref string) (api.FileRef, []byte, error) {
-	return r.at(id).File(ctx, id, ref)
+func (r *Router) FileRead(ctx context.Context, id, ref string, offset, length int64) (api.FileRef, []byte, error) {
+	return r.at(id).FileRead(ctx, id, ref, offset, length)
 }
-func (r *Router) Upload(ctx context.Context, id, name string, data []byte) (api.FileRef, error) {
-	return r.at(id).Upload(ctx, id, name, data)
+func (r *Router) UploadPart(ctx context.Context, id, upload, name string, size, offset int64, data []byte, sum string) (api.Upload, error) {
+	return r.at(id).UploadPart(ctx, id, upload, name, size, offset, data, sum)
 }
 func (r *Router) SendAs(ctx context.Context, id, want, text string, call session.Call, steer bool, images ...agent.Image) (string, bool, error) {
 	return r.at(id).SendAs(ctx, id, want, text, call, steer, images...)

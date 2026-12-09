@@ -386,7 +386,7 @@ func TestPlaceForms(t *testing.T) {
 		"@otae":          "as host@otae:<path>",
 		"pc":             "as pc@" + own + ":<path>",
 		"pc@host":        "no such node: host",
-		"pc@otae":        "another Iridium's computers are reached in a turn its people called",
+		"pc@otae":        "no terminal there",
 		"host@otae":      "no terminal there",
 		"nowhere@" + own: "no such computer",
 	} {

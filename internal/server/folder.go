@@ -7,7 +7,9 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strings"
 
+	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/folder"
 	"github.com/kumoSleeping/iridium/internal/gate"
 	"github.com/kumoSleeping/iridium/internal/place"
@@ -19,7 +21,7 @@ var errNoExecutors = errors.New("no executors here")
 
 // folder is the files at app (its name or ID, placeRef) for c: this computer's for "" (or one of
 // this node's names, isSelf), a connected computer's through its executor, another Iridium's
-// linked here (what it shares, read only) over the sessions connection, a computer of the Iridium
+// linked here (what it shares) over the sessions connection, a computer of the Iridium
 // that called c's turn over its file routes (callerFiles). The one place that tells them apart.
 func (s *Server) folder(ctx context.Context, c caller, app string) (folder.Folder, error) {
 	id, kind, err := s.placeID(c, app)
@@ -27,7 +29,7 @@ func (s *Server) folder(ctx context.Context, c caller, app string) (folder.Folde
 	case err != nil:
 		return nil, err
 	case kind == placeHere:
-		return folder.Host(s.files), nil
+		return s.localFolder("")
 	case kind == placeNode:
 		return s.nodeFolder(ctx, id)
 	case kind == placeCaller:
@@ -37,7 +39,17 @@ func (s *Server) folder(ctx context.Context, c caller, app string) (folder.Folde
 			return nil, err
 		}
 		return folder.Node(id, callerFiles{s: s, ir: ir, session: c.session, name: there}, nil), nil
-	case s.Remote == nil:
+	}
+	return s.localFolder(id)
+}
+
+// localFolder is the files at a place of this Iridium's own by its app ID: "" this computer's,
+// else a connected computer's through its executor.
+func (s *Server) localFolder(id string) (folder.Folder, error) {
+	if id == "" {
+		return folder.Host(s.files), nil
+	}
+	if s.Remote == nil {
 		return nil, errNoExecutors
 	}
 	mc := s.Remote.Find(id)
@@ -67,7 +79,48 @@ func (s *Server) nodeFolder(ctx context.Context, node string) (folder.Folder, er
 	if err != nil {
 		return nil, err
 	}
-	return folder.Node(node, rm, roots), nil
+	name := s.nodeName(node)
+	for i, r := range roots {
+		roots[i] = nodeNamed(r, name)
+	}
+	return folder.Node(node, nodeNames{rm, name}, roots), nil
+}
+
+// nodeNames is a node's files as this one writes their paths: one at a computer there, which it
+// writes <computer>@<its own name>:<path>, as <computer>@<its name here>:<path> (nodeNamed).
+// What goes there is taken there by its computer alone (linkPeer.share).
+type nodeNames struct {
+	folder.Far
+	name string
+}
+
+func (n nodeNames) FolderList(ctx context.Context, path string) (api.DirListing, error) {
+	l, err := n.Far.FolderList(ctx, path)
+	l.Path = nodeNamed(l.Path, n.name)
+	return l, err
+}
+
+// nodeNamed is path, as another Iridium writes it, with name its node: one at a computer there
+// <computer>@<name>:<path>; its host's (a bare path) as it is.
+func nodeNamed(path, name string) string {
+	pre, rest, ok := place.Split(path)
+	if !ok {
+		return path
+	}
+	if comp, _, at := place.Ref(pre); at {
+		return place.At(comp, name) + ":" + rest
+	}
+	return path
+}
+
+// nodePath is path at the place name (<computer>@<node>) resolved to app, as app's folder takes
+// it: at another Iridium's computer whole (<computer>@<node>:<path>, folder.Node's), else path.
+func (s *Server) nodePath(app, name, path string) string {
+	comp, _, at := place.Ref(name)
+	if !at || place.IsHost(comp) || !s.isNodeApp(app) {
+		return path
+	}
+	return place.At(comp, s.nodeName(app)) + ":" + path
 }
 
 // folderFor is the folder at app (its name or ID, placeRef) for c, one c may use: one at the
@@ -120,17 +173,17 @@ func (s *Server) folderPlace(w http.ResponseWriter, r *http.Request, path string
 
 // pathAt is p as a whole path at fold (<computer>@<node>:p too, fold's): ~ and ~/… its home, a
 // relative one from the caller's session's folder when that runs at fold, else from its home
-// (kumo, #4457).
+// (kumo, #4457). At another Iridium's, a path at a computer there stays whole (nodePath).
 func (s *Server) pathAt(c caller, fold folder.Folder, p string) (string, error) {
 	if name, path, ok := place.Split(p); ok {
 		app, _, err := s.placeID(c, name)
-		if err != nil {
+		switch {
+		case err != nil:
 			return "", err
-		}
-		if app != fold.App() {
+		case app != fold.App():
 			return "", fmt.Errorf("%w: %s is at %s, not here", session.ErrBadRequest, p, name)
 		}
-		p = path
+		p = s.nodePath(app, name, path)
 	}
 	p = fold.Native(p)
 	if fold.IsAbs(p) {
@@ -154,6 +207,10 @@ func (s *Server) pathAt(c caller, fold folder.Folder, p string) (string, error) 
 // (placePrefix), so that what is answered is asked again as it is.
 func (s *Server) placeOut(c caller, computer, path string) string {
 	if path == "" {
+		return path
+	}
+	// One at another Iridium's computer is whole already (nodeNames).
+	if pre, _, ok := place.Split(path); ok && strings.Contains(pre, "@") && s.isNodeApp(computer) {
 		return path
 	}
 	return place.Format(place.Place{App: computer, Path: path}, s.placePrefix)

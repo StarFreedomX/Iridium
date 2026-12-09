@@ -169,7 +169,8 @@ const (
 
 // placeRef is the place ref (a place's prefix, <computer>@<node>) names for c (docs/node.md "名字";
 // kumo, 2026-12-09, #4457), the one resolver of them, and its kind: "" this node's host, a
-// computer's app ID here, another Iridium linked here (its app ID; its host: what it shares), or,
+// computer's app ID here, another Iridium linked here (its app ID; its host or a computer there:
+// what it shares, the computer kept in the path, nodePath), or,
 // in a turn another Iridium called (calledAt), a place there as <computer>@<node> (placeCaller),
 // for that one to decide. The node is looked up among the nodes alone (this one by its own name,
 // or an app ID), the computer among that node's computers ("host" its host). One not whole, or a
@@ -214,9 +215,8 @@ func (s *Server) placeRef(c caller, ref string) (string, placeKind, error) {
 			return "", placeComputer, fmt.Errorf("%w: %s", errNoComputer, ref)
 		}
 		return cid, placeComputer, nil
-	case !host:
-		return "", placeNode, fmt.Errorf("%w: %s is %s's: another Iridium's computers are reached in a turn its people called; here, what it shares (%s:<path>)", errNoComputer, ref, s.nodeName(id), place.At("", s.nodeName(id)))
 	}
+	// Another Iridium's host or a computer there: what it shares (nodePath).
 	return id, placeNode, nil
 }
 
@@ -304,7 +304,10 @@ func (s *Server) placeOf(c caller, p string) (computer, path string, err error) 
 	if !ok {
 		return "", "", s.bareWhole(c, p)
 	}
-	computer, _, err = s.placeRef(c, name)
+	computer, kind, err := s.placeRef(c, name)
+	if err == nil && kind == placeNode {
+		path = s.nodePath(computer, name, path)
+	}
 	return computer, path, err
 }
 

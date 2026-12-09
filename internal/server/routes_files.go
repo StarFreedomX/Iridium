@@ -123,7 +123,7 @@ func (s *Server) farFile(w http.ResponseWriter, r *http.Request, info bool) bool
 			return false
 		}
 	}
-	f, b, err := s.ss.File(r.Context(), id, ref)
+	f, src, err := sessions.ReadFile(r.Context(), s.ss, id, ref)
 	if err != nil {
 		s.fileError(w, err)
 		return true
@@ -133,10 +133,10 @@ func (s *Server) farFile(w http.ResponseWriter, r *http.Request, info bool) bool
 		return true
 	}
 	if files.HTMLPreview(r) {
-		files.ServeHTMLPreview(w, r, f.Name, "", bytes.NewReader(b))
+		files.ServeHTMLPreview(w, r, f.Name, "", src)
 		return true
 	}
-	files.ServeGiven(w, r, f.Name, time.UnixMilli(f.Mtime), b)
+	files.ServeGiven(w, r, f.Name, time.UnixMilli(f.Mtime), src)
 	return true
 }
 
@@ -369,7 +369,7 @@ func (s *Server) folderFault(w http.ResponseWriter, err error) {
 }
 
 // linkThere: in a turn another Iridium (B) called (agentir.go), link l, made here, is made at B,
-// where the channel shows it: B reads it from here by File (sessions.TakesLinks) and B's answer
+// where the channel shows it: B reads it from here by FileRead (sessions.TakesLinks) and B's answer
 // (its link) is the caller's. False: none such, or B takes none (before this): l is the answer.
 func (s *Server) linkThere(w http.ResponseWriter, r *http.Request, c caller, l api.FileLink) bool {
 	if c.session == "" || s.ir == nil {
@@ -387,8 +387,8 @@ func (s *Server) linkThere(w http.ResponseWriter, r *http.Request, c caller, l a
 }
 
 // linkFar: the agent of a session another Iridium (A) runs for this one, its ir sent on from A
-// (linkThere): the file of A's link ref, read from A (sessions.File, at most sessions.MaxFile),
-// given a link here, where its channels are.
+// (linkThere): the file of A's link ref, read from A in pieces (sessions.ReadFile), given a link
+// here, where its channels are.
 func (s *Server) linkFar(w http.ResponseWriter, r *http.Request, c caller, ref string) {
 	if !s.viaLink(c) {
 		fail(w, http.StatusBadRequest, "ref: for an agent another Iridium runs, sent on from there")
@@ -398,14 +398,12 @@ func (s *Server) linkFar(w http.ResponseWriter, r *http.Request, c caller, ref s
 		fail(w, http.StatusBadRequest, "ref: a file link of the Iridium that runs this session; a path there is linked by its own ir")
 		return
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Minute)
-	defer cancel()
-	f, b, err := s.ss.File(ctx, c.session, ref)
+	f, src, err := sessions.ReadFile(r.Context(), s.ss, c.session, ref)
 	if err != nil {
 		s.fileError(w, err)
 		return
 	}
-	l, err := s.files.LinkFrom(c.session, s.far.Far(c.session)+":ir:"+ref, f.Name, int64(len(b)), time.UnixMilli(f.Mtime), bytes.NewReader(b))
+	l, err := s.files.LinkFrom(c.session, s.far.Far(c.session)+":ir:"+ref, f.Name, src.Size(), time.UnixMilli(f.Mtime), src)
 	if err != nil {
 		s.fileError(w, err)
 		return

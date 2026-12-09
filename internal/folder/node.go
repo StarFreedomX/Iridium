@@ -6,26 +6,26 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/files"
 	"github.com/kumoSleeping/iridium/internal/pathsafe"
+	"github.com/kumoSleeping/iridium/internal/place"
 )
 
-// Far is what another Iridium linked here gives of its files (sessions.Remote, over the
-// sessions connection): those in the folders of the groups it shares with this one, read
-// only; it holds them to those itself (sessions.PeerFolders).
+// Far is what another Iridium linked here gives of its files, read and written as files here
+// are: those in the folders of the groups it shares with this one
+// (sessions.Remote, over the sessions connection; it holds them to those itself,
+// sessions.PeerFolders), a computer at the Iridium that called an agent's turn, as that one
+// serves it to the agent (server's callerFiles).
 type Far interface {
 	FolderList(ctx context.Context, path string) (api.DirListing, error)
 	FolderStat(ctx context.Context, path string) (api.DirEntry, error)
 	FolderRead(ctx context.Context, path string, offset, length int64) ([]byte, error)
-}
-
-// FarWriter is a Far that takes files and folders too: a computer at the Iridium that called an
-// agent's turn, as that one serves it to the agent (server's callerFiles).
-type FarWriter interface {
 	FolderWrite(ctx context.Context, path string, r io.Reader, size int64) error
 	FolderMkdir(ctx context.Context, path string) error
 }
@@ -33,27 +33,19 @@ type FarWriter interface {
 // farPiece is the most one FolderRead is asked for (sessions.MaxFolderRead).
 const farPiece = 4 << 20
 
-// errFarReadOnly: another Iridium's folders are asked to take a file or a folder.
-var errFarReadOnly = fmt.Errorf("%w: another Iridium's folders are read only", pathsafe.ErrDenied)
-
 // Node is the files another Iridium (app, its app's ID here) shares with this one, through f;
 // roots, its shared folders as it said them. Every one of its paths is whole as it writes them
-// ('/'-separated, or a drive's); it resolves ~ itself. Read only (the file browser's rules
-// there, whatever is asked), unless f is a FarWriter: then it writes too, its Browser not.
+// ('/'-separated, or a drive's; one at a computer there "<its name>:<path>"); it resolves ~
+// itself. As files here are: by the other's rules; its Browser hides and refuses names with a
+// dot first and writes nothing.
 func Node(app string, f Far, roots []string) Folder { return &node{app: app, f: f, roots: roots} }
 
 type node struct {
-	app   string
-	f     Far
-	roots []string
-	scope []string
-	ro    bool // a Browser's: writes nothing whatever f takes
-}
-
-// writer is f as it writes, if it does and n may.
-func (n *node) writer() (FarWriter, bool) {
-	fw, ok := n.f.(FarWriter)
-	return fw, ok && !n.ro
+	app     string
+	f       Far
+	roots   []string
+	scope   []string
+	browser bool // a Browser's: no dot names, writes nothing
 }
 
 func (n *node) App() string { return n.app }
@@ -66,6 +58,9 @@ func (n *node) Native(p string) string {
 }
 
 func (n *node) IsAbs(p string) bool {
+	if _, rest, ok := place.Split(p); ok {
+		p = rest
+	}
 	return strings.HasPrefix(p, "/") || p == "~" || strings.HasPrefix(p, "~/") || drive(p) || strings.HasPrefix(p, `\\`)
 }
 
@@ -79,8 +74,14 @@ func (n *node) Join(dir, name string) string {
 func (n *node) Roots() []string      { return n.roots }
 func (n *node) Page(p string) string { return p }
 
-// Dir is p's parent as the other writes it, "" at a root (/, a drive's, ~).
+// Dir is p's parent as the other writes it, "" at a root (/, a drive's, ~; a computer's there).
 func (n *node) Dir(p string) string {
+	if name, rest, ok := place.Split(p); ok {
+		if d := n.Dir(rest); d != "" {
+			return name + ":" + d
+		}
+		return ""
+	}
 	t := strings.TrimRight(p, `/\`)
 	i := strings.LastIndexAny(t, `/\`)
 	switch {
@@ -95,33 +96,35 @@ func (n *node) Dir(p string) string {
 }
 
 func (n *node) Browser(scope ...string) Folder {
-	return &node{app: n.app, f: n.f, roots: n.roots, scope: scope, ro: true}
+	return &node{app: n.app, f: n.f, roots: n.roots, scope: scope, browser: true}
 }
 
 func (n *node) Within(scope ...string) Folder {
-	return &node{app: n.app, f: n.f, roots: n.roots, scope: scope, ro: n.ro}
+	return &node{app: n.app, f: n.f, roots: n.roots, scope: scope, browser: n.browser}
 }
 
 func (n *node) WriteMax() int64 { return 0 }
 
 func (n *node) Write(ctx context.Context, path string, r io.Reader, size int64) error {
-	fw, ok := n.writer()
-	if !ok {
-		return errFarReadOnly
+	if n.browser {
+		return errReadOnly
 	}
-	return farErr(fw.FolderWrite(ctx, path, r, size))
+	return farErr(n.f.FolderWrite(ctx, path, r, size))
 }
 
 func (n *node) Mkdir(ctx context.Context, path string) error {
-	fw, ok := n.writer()
-	if !ok {
-		return errFarReadOnly
+	if n.browser {
+		return errReadOnly
 	}
-	return farErr(fw.FolderMkdir(ctx, path))
+	return farErr(n.f.FolderMkdir(ctx, path))
 }
 
-// in: path is within the scope asked here (none: what the other allows).
+// in: path is within the scope asked here (none: what the other allows); a Browser's, no name
+// on it with a dot first.
 func (n *node) in(path string) error {
+	if n.browser && hidden(path) {
+		return fmt.Errorf("%w: %s", pathsafe.ErrDenied, path)
+	}
 	if len(n.scope) == 0 {
 		return nil
 	}
@@ -160,8 +163,11 @@ func (n *node) List(ctx context.Context, path string) (api.DirListing, error) {
 	if l.Entries == nil {
 		l.Entries = []api.DirEntry{}
 	}
-	_, w := n.writer()
-	l.ReadOnly = !w
+	if n.browser {
+		l.Entries = slices.DeleteFunc(l.Entries, func(e api.DirEntry) bool { return pathsafe.BrowserHidden(e.Name) })
+	}
+	// What the other says (one from before writes nothing); a Browser's, none.
+	l.ReadOnly = l.ReadOnly || n.browser
 	return l, nil
 }
 
@@ -173,30 +179,60 @@ func (n *node) Open(ctx context.Context, path string) (File, error) {
 	if st.Type != "file" || st.Size < 0 {
 		return nil, files.ErrNotFile
 	}
-	at := farReader{ctx: ctx, n: n, path: path}
-	return &farFile{SectionReader: io.NewSectionReader(at, 0, st.Size), info: remoteInfo{st.Name, st.Size, time.UnixMilli(st.Mtime)}}, nil
+	return &farFile{SectionReader: io.NewSectionReader(farReader(ctx, n, path), 0, st.Size), info: remoteInfo{st.Name, st.Size, time.UnixMilli(st.Mtime)}}, nil
 }
 
 // farReader reads a file there at any offset, in farPiece calls.
-type farReader struct {
-	ctx  context.Context
-	n    *node
-	path string
+func farReader(ctx context.Context, n *node, path string) *Pieced {
+	return NewPieced(func(offset, length int64) ([]byte, error) {
+		b, err := n.f.FolderRead(ctx, path, offset, length)
+		return b, farErr(err)
+	})
 }
 
-func (f farReader) ReadAt(dst []byte, offset int64) (int, error) {
+// Pieced reads a file another Iridium has at any offset, a call there each piece of FarPiece
+// (FolderRead, sessions.FileRead). The last piece is kept: reads one after another, each of a
+// little (a page's, 32 KB), ask for each piece once.
+type Pieced struct {
+	read func(offset, length int64) ([]byte, error)
+	mu   sync.Mutex
+	at   int64
+	last []byte
+	end  int64 // where the file ends, as a short piece said; -1 not known
+}
+
+// NewPieced is a Pieced of read: read(offset, length), at most length bytes from offset, fewer at
+// the file's end.
+func NewPieced(read func(offset, length int64) ([]byte, error)) *Pieced {
+	return &Pieced{read: read, end: -1}
+}
+
+// FarPiece is the most one piece of Pieced is (sessions.MaxFolderRead).
+const FarPiece = farPiece
+
+func (p *Pieced) ReadAt(dst []byte, offset int64) (int, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
 	total := 0
 	for total < len(dst) {
-		want := min(len(dst)-total, farPiece)
-		b, err := f.n.f.FolderRead(f.ctx, f.path, offset+int64(total), int64(want))
-		if err != nil {
-			return total, farErr(err)
-		}
-		n := copy(dst[total:total+want], b)
-		total += n
-		if n < want {
+		at := offset + int64(total)
+		if p.end >= 0 && at >= p.end {
 			return total, io.EOF
 		}
+		if at < p.at || at >= p.at+int64(len(p.last)) {
+			b, err := p.read(at, farPiece)
+			if err != nil {
+				return total, err
+			}
+			p.at, p.last = at, b
+			if len(b) < farPiece {
+				p.end = at + int64(len(b))
+			}
+			if len(b) == 0 {
+				return total, io.EOF
+			}
+		}
+		total += copy(dst[total:], p.last[at-p.at:])
 	}
 	return total, nil
 }
@@ -209,6 +245,16 @@ type farFile struct {
 func (f *farFile) Close() error               { return nil }
 func (f *farFile) Stat() (fs.FileInfo, error) { return f.info, nil }
 func (f *farFile) Pieces() int                { return farPiece }
+
+// hidden: a name on path p (the other's, either separator) begins with a dot.
+func hidden(p string) bool {
+	if _, rest, ok := place.Split(p); ok {
+		p = rest
+	}
+	return slices.ContainsFunc(strings.FieldsFunc(p, func(r rune) bool { return r == '/' || r == '\\' }), func(name string) bool {
+		return pathsafe.BrowserHidden(name) && name != "." && name != ".."
+	})
+}
 
 // drive: p begins with a Windows drive (C:, C:\x, C:/x).
 func drive(p string) bool {

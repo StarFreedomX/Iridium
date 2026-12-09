@@ -250,7 +250,7 @@ func (p linkPeer) Open(ctx context.Context, o sessions.Open) (string, error) {
 		return "", fmt.Errorf("%w: %s is no session run for it here", session.ErrNotFound, o.Resume)
 	}
 	if here == "" {
-		// In the folder B asks, if it is in one shared with B (linkFolder); else the offer's.
+		// In the folder B asks, if it is in one shared with B (linkShares); else the offer's.
 		cwd := off.Cwd
 		if o.Cwd != "" {
 			dir, err := p.linkCwd(ctx, o.Cwd)

@@ -442,7 +442,7 @@ func TestEventsGiven(t *testing.T) {
 	}
 }
 
-// A file given whole to an agent another Iridium runs is put where it runs (Sessions.Upload) and
+// A file given whole to an agent another Iridium runs is put where it runs (sessions.PutFile) and
 // named by its path there; one that does not go is named with why, never by its path here.
 func TestFarFiles(t *testing.T) {
 	g := newRig(t)
@@ -480,7 +480,7 @@ func TestFarFiles(t *testing.T) {
 	}
 	// That Iridium too old to take it: its name, and why.
 	g.ss.upload = func(string, string, []byte) (api.FileRef, error) {
-		return api.FileRef{}, fmt.Errorf("%w (no Upload)", sessions.ErrOlder)
+		return api.FileRef{}, fmt.Errorf("%w (no UploadPart)", sessions.ErrOlder)
 	}
 	got = send("and again")
 	if !strings.Contains(got, assemble.AttachmentNot("X.pdf", "本机 Iridium 版本过旧")) || strings.Contains(got, here) {

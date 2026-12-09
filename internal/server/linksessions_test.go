@@ -6,6 +6,8 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"fmt"
+	"io"
 	"net/http"
 	"net/url"
 	"os"
@@ -237,7 +239,7 @@ func TestFarMember(t *testing.T) {
 	}
 }
 
-// A file said to an agent A runs for B is put into its uploads at A (Sessions.Upload) as it is
+// A file said to an agent A runs for B is put into its uploads at A (sessions.PutFile) as it is
 // given: it names A's path, whose bytes are the file's; B's path never reaches it (docs/link.md
 // "会话接口").
 func TestFarMemberFiles(t *testing.T) {
@@ -285,6 +287,69 @@ func TestFarMemberFiles(t *testing.T) {
 	}
 	if st, err := a.s.ss.State(far); err != nil || !strings.HasPrefix(m[1], filepath.Join(st.Cwd, ".iridium", "uploads")) {
 		t.Fatalf("not in its uploads at A: %s (%+v %v)", m[1], st, err)
+	}
+}
+
+// A file of an agent A runs for B crosses in pieces (sessions.ReadFile, PutFile), of any size:
+// A's served at B whole and by its ranges, B's put into its uploads at A.
+func TestFarFilesLarge(t *testing.T) {
+	t.Parallel()
+	b, a := start(t), start(t)
+	rm := pairLink(t, a, b)
+	ch := b.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: atHost(b.work), Text: "first"})
+	b.waitReply("web", ch, "ok: first")
+	var ms api.ChannelMembers
+	b.want(200, "web", "POST", "/v1/internal/channels/"+ch+"/members", api.NewMember{Node: rm.App, Agent: "claude", Nick: "helper"}, &ms)
+	i := slices.IndexFunc(ms.Members, func(m api.ChannelMember) bool { return m.Node == rm.App })
+	if i < 0 {
+		t.Fatalf("members: %+v", ms.Members)
+	}
+	far := ms.Members[i].Session
+	big := make([]byte, 37<<20+7)
+	for i := range big {
+		big[i] = byte(i / 1000)
+	}
+
+	// A's, at B.
+	p := filepath.Join(a.work, "big.bin")
+	if err := os.WriteFile(p, big, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	l, err := a.s.files.Link(far, p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	url := b.base + "/v1/internal/sessions/" + far + "/files/" + strings.TrimPrefix(l.Link, "ir:")
+	resp, err := b.web.Get(url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if err != nil || resp.StatusCode != 200 || !bytes.Equal(got, big) {
+		t.Fatalf("A's file at B: %d, %d bytes, %v", resp.StatusCode, len(got), err)
+	}
+	from := int64(sessions.MaxFolderRead - 10)
+	req, _ := http.NewRequest("GET", url, nil)
+	req.Header.Set("Range", fmt.Sprintf("bytes=%d-%d", from, from+19))
+	if resp, err = b.web.Do(req); err != nil {
+		t.Fatal(err)
+	}
+	got, _ = io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusPartialContent || !bytes.Equal(got, big[from:from+20]) {
+		t.Fatalf("a range of it: %d %v", resp.StatusCode, got)
+	}
+
+	// B's, at A.
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	put, err := sessions.PutFile(ctx, b.s.ss, far, "big.bin", bytes.NewReader(big), int64(len(big)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := os.ReadFile(put.Path); err != nil || !bytes.Equal(got, big) {
+		t.Fatalf("B's file at A, %s: %d bytes, %v", put.Path, len(got), err)
 	}
 }
 

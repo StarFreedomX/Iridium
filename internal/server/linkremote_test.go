@@ -343,6 +343,9 @@ func TestLinkRemoteChannels(t *testing.T) {
 		}
 	}
 
+	// As long as one said here may be (satori.MaxBody).
+	b.wantSat(200, "web", "message.create", map[string]any{"channel_id": here, "content": strings.Repeat("x", 512<<10)}, nil)
+
 	// B's guests and apps: none of it.
 	bot := b.newApp("qq").Token
 	b.wantSat(403, bot, "message.list", map[string]any{"channel_id": here}, nil)

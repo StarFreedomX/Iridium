@@ -70,10 +70,21 @@ func (c *computer) WriteMax() int64 {
 }
 
 func (c *computer) Mkdir(ctx context.Context, path string) error {
-	if c.browser {
-		return errReadOnly
+	if err := c.writes(); err != nil {
+		return err
 	}
-	return c.call(ctx, "fs.mkdir", wire.PathParams{Path: path}, nil)
+	return c.call(ctx, "fs.mkdir", wire.PathParams{Path: path, Scope: c.scope}, nil)
+}
+
+// writes: c may write, held to its scope where it has one (wire.CapWriteScope).
+func (c *computer) writes() error {
+	switch {
+	case c.browser:
+		return errReadOnly
+	case len(c.scope) > 0 && !c.m.Has(wire.CapWriteScope):
+		return &ComputerError{&wire.Error{Code: wire.CodeUnsupported, Message: "that computer's ir is older: it writes nothing held to folders"}}
+	}
+	return nil
 }
 
 // call is method there (its .browser form for a Browser folder, within BrowseTimeout).
@@ -142,8 +153,8 @@ func listing(path string, ents []wire.Entry) api.DirListing {
 // session over it); ctx done ends it between pieces. An executor from before: the whole file in
 // one fs.write, of at most WriteWhole.
 func (c *computer) Write(ctx context.Context, path string, r io.Reader, size int64) (err error) {
-	if c.browser {
-		return errReadOnly
+	if err := c.writes(); err != nil {
+		return err
 	}
 	// As a piece is: never cut off midway.
 	settle := func(f func(context.Context) error) error {
@@ -163,7 +174,7 @@ func (c *computer) Write(ctx context.Context, path string, r io.Reader, size int
 		if err != nil {
 			return err
 		}
-		return settle(func(ctx context.Context) error { return c.m.WriteFile(ctx, path, data, false) })
+		return settle(func(ctx context.Context) error { return c.m.WriteFile(ctx, path, data, false, c.scope...) })
 	}
 	raw := make([]byte, 16)
 	_, _ = rand.Read(raw)
@@ -186,7 +197,7 @@ func (c *computer) Write(ctx context.Context, path string, r io.Reader, size int
 				return err
 			}
 			p := buf[:n]
-			if err := settle(func(ctx context.Context) error { return c.m.WritePart(ctx, path, upload, at, p) }); err != nil {
+			if err := settle(func(ctx context.Context) error { return c.m.WritePart(ctx, path, upload, at, p, c.scope...) }); err != nil {
 				return err
 			}
 			h.Write(p)
@@ -200,7 +211,7 @@ func (c *computer) Write(ctx context.Context, path string, r io.Reader, size int
 		}
 	}
 	sum := hex.EncodeToString(h.Sum(nil))
-	return settle(func(ctx context.Context) error { return c.m.WriteDone(ctx, path, upload, sum, false) })
+	return settle(func(ctx context.Context) error { return c.m.WriteDone(ctx, path, upload, sum, false, c.scope...) })
 }
 
 // remoteReader reads a file there at any offset, in wire.MaxRead calls.

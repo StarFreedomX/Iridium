@@ -506,12 +506,12 @@ func (r *Remote) SessionPresets(ctx context.Context, id string) (p api.Presets, 
 	err = r.call(ctx, "SessionPresets", []any{&p}, id)
 	return
 }
-func (r *Remote) File(ctx context.Context, id, ref string) (f api.FileRef, b []byte, err error) {
-	err = r.call(ctx, "File", []any{&f, &b}, id, ref)
+func (r *Remote) FileRead(ctx context.Context, id, ref string, offset, length int64) (f api.FileRef, b []byte, err error) {
+	err = r.call(ctx, "FileRead", []any{&f, &b}, id, ref, offset, length)
 	return
 }
-func (r *Remote) Upload(ctx context.Context, id, name string, data []byte) (f api.FileRef, err error) {
-	err = r.call(ctx, "Upload", []any{&f}, id, name, data)
+func (r *Remote) UploadPart(ctx context.Context, id, upload, name string, size, offset int64, data []byte, sum string) (u api.Upload, err error) {
+	err = r.call(ctx, "UploadPart", []any{&u}, id, upload, name, size, offset, data, sum)
 	return
 }
 func (r *Remote) SendAs(ctx context.Context, id, want, text string, call session.Call, steer bool, images ...agent.Image) (input string, queued bool, err error) {

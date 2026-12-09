@@ -115,6 +115,10 @@ const (
 	// written in pieces of at most MaxRead to a part beside its place, put there whole as it is
 	// done; else one fs.write, its frame within MaxFrame (at most 4 MB).
 	CapWritePart = "fs.write.part"
+	// CapWriteScope: fs.write, fs.write.part, fs.write.done and fs.mkdir take Scope, as the
+	// reads do: the path, resolved, within one of its folders. Without it nothing is written
+	// held to folders (folder.Computer's Within).
+	CapWriteScope = "fs.write.scope"
 )
 
 // AgentInfo is an agent installed there and how to start it. Argv is the program part, to which
@@ -320,7 +324,7 @@ type StatParams struct {
 
 type PathParams struct {
 	Path  string   `json:"path"`
-	Scope []string `json:"scope,omitempty"` // with fs.list.browser: allowed roots there
+	Scope []string `json:"scope,omitempty"` // allowed roots there (fs.list, fs.mkdir: CapWriteScope)
 }
 
 type ListReply struct {
@@ -345,10 +349,11 @@ type ReadReply struct {
 }
 
 type WriteFileParams struct {
-	Path    string `json:"path"`
-	Data    []byte `json:"data"`
-	SHA256  string `json:"sha256"`
-	Replace bool   `json:"replace"`
+	Path    string   `json:"path"`
+	Data    []byte   `json:"data"`
+	SHA256  string   `json:"sha256"`
+	Replace bool     `json:"replace"`
+	Scope   []string `json:"scope,omitempty"` // allowed roots there (CapWriteScope)
 }
 
 // WritePartParams: fs.write.part, Data written at Offset (the part's size so far: 0 begins it
@@ -362,6 +367,8 @@ type WritePartParams struct {
 	Data    []byte `json:"data,omitempty"`
 	SHA256  string `json:"sha256,omitempty"`
 	Replace bool   `json:"replace,omitempty"`
+	// Scope: allowed roots there (CapWriteScope).
+	Scope []string `json:"scope,omitempty"`
 }
 
 // MaxRead is the most one fs.read returns.

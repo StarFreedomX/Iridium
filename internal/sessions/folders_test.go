@@ -1,10 +1,13 @@
 package sessions
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
+	"sync"
 	"testing"
 	"time"
 
@@ -12,6 +15,7 @@ import (
 	"github.com/kumoSleeping/iridium/internal/files"
 	"github.com/kumoSleeping/iridium/internal/hub"
 	"github.com/kumoSleeping/iridium/internal/pathsafe"
+	"github.com/kumoSleeping/iridium/internal/session"
 )
 
 // The test peer shares /g, holding a.txt ("hello") and d/.
@@ -39,7 +43,30 @@ func (p peer) FolderRead(ctx context.Context, path string, offset, length int64)
 	return b[min(offset, 5):min(offset+length, 5)], nil
 }
 
-// A's shared folders cross: listed, asked after, read; their errors of their kind again.
+// written: what the test peer was written, by path, a piece after another.
+var written sync.Map
+
+func (p peer) FolderWritePart(ctx context.Context, path, write string, size, offset int64, data []byte) error {
+	if len(data) > MaxFolderRead || write == "" {
+		return fmt.Errorf("%w: a piece of %d", session.ErrBadRequest, len(data))
+	}
+	v, _ := written.LoadOrStore(path, &bytes.Buffer{})
+	b := v.(*bytes.Buffer)
+	if int64(b.Len()) != offset {
+		return fmt.Errorf("%w: at %d, not %d", session.ErrBadRequest, b.Len(), offset)
+	}
+	b.Write(data)
+	return nil
+}
+
+func (p peer) FolderMkdir(ctx context.Context, path string) error {
+	if path == "/g/d" {
+		return fmt.Errorf("mkdir %s: %w", path, fs.ErrExist)
+	}
+	return nil
+}
+
+// A's shared folders cross: listed, asked after, read, written; their errors of their kind again.
 func TestFolders(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -73,7 +100,20 @@ func TestFolders(t *testing.T) {
 	if _, err := rm.FolderRead(ctx, "/g/d", 0, 3); !errors.Is(err, files.ErrNotFile) {
 		t.Fatalf("read a folder: %v", err)
 	}
-	for _, m := range []string{"Folders", "FolderList", "FolderStat", "FolderRead"} {
+	big := bytes.Repeat([]byte("0123456789"), MaxFolderRead/4)
+	if err := rm.FolderWrite(ctx, "/g/new.bin", bytes.NewReader(big), int64(len(big))); err != nil {
+		t.Fatal(err)
+	}
+	if v, ok := written.Load("/g/new.bin"); !ok || !bytes.Equal(v.(*bytes.Buffer).Bytes(), big) {
+		t.Fatal("not written there whole")
+	}
+	if err := rm.FolderWrite(ctx, "/g/short", bytes.NewReader(big[:10]), 20); err == nil {
+		t.Fatal("a file shorter than it said written")
+	}
+	if err := rm.FolderMkdir(ctx, "/g/d"); !errors.Is(err, fs.ErrExist) {
+		t.Fatalf("mkdir of one there: %v", err)
+	}
+	for _, m := range []string{"Folders", "FolderList", "FolderStat", "FolderRead", "FolderWritePart", "FolderMkdir"} {
 		if !PeerCalls[m] {
 			t.Fatalf("%s is no call", m)
 		}
