@@ -167,3 +167,34 @@ func TestMarkFollowsTheLoginNotItsTokens(t *testing.T) {
 		t.Error("the mark is not keyed")
 	}
 }
+
+// An account mark is the account's alone: its other settings changed, the same; another login,
+// another; no account file, or a kind whose account is not read, none.
+func TestAccountIsTheLoginAlone(t *testing.T) {
+	home := t.TempDir()
+	m := NewMarker([]byte("key"), Where{Home: home})
+	dir := filepath.Join(home, ".gemini", "antigravity-cli")
+	if got := m.Account(api.AgentAgy); got != "" {
+		t.Errorf("no login file: %q", got)
+	}
+	write(t, filepath.Join(dir, "antigravity-oauth-token"), map[string]any{"id_token_email": "a@example.com", "token": map[string]any{"access_token": "t1"}})
+	a := m.Account(api.AgentAgy)
+	mark := m.Mark(api.AgentAgy)
+	if a == "" || a == mark {
+		t.Fatalf("account %q, mark %q", a, mark)
+	}
+	write(t, filepath.Join(dir, "settings.json"), map[string]any{"model": "other"})
+	if m.Account(api.AgentAgy) != a || m.Mark(api.AgentAgy) == mark {
+		t.Error("settings changed: the account mark moved, or the login mark did not")
+	}
+	write(t, filepath.Join(dir, "antigravity-oauth-token"), map[string]any{"id_token_email": "b@example.com", "token": map[string]any{"access_token": "t2"}})
+	if m.Account(api.AgentAgy) == a {
+		t.Error("another login, the same account mark")
+	}
+	if strings.Contains(m.Account(api.AgentAgy), "example") {
+		t.Error("the mark says what was read")
+	}
+	if got := m.Account(api.AgentDsh); got != "" {
+		t.Errorf("dsh: %q", got)
+	}
+}

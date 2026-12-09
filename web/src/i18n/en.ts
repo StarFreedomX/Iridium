@@ -670,7 +670,6 @@ export const en: Dict = {
   "quota.balanceParts": "Paid {paid} · granted {given}",
   "quota.stats": "Usage stats",
   "quota.reading": "Reading",
-  "quota.account": "Account {n}",
 
   "mode.default": "Ask every time",
   "mode.acceptEdits": "Accept edits",

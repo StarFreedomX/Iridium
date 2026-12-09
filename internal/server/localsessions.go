@@ -157,7 +157,8 @@ func (l localSessions) sendLinked(ctx context.Context, id, want, text string, ca
 	return input, queued, err
 }
 
-// Quota is the account session id's agent runs under here: the one of its kind read last.
+// Quota is the account session id's agent runs under here: the one of its kind given, the
+// account it is logged in to now (Manager.Quota).
 func (l localSessions) Quota(ctx context.Context, id string, refresh bool) (*api.AgentQuota, error) {
 	st, err := l.State(id)
 	if err != nil {

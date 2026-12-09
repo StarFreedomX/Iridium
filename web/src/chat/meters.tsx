@@ -503,7 +503,8 @@ export function QuotaBars({ agent, machine, session, live, using, open, onOpenCh
   );
 }
 
-/** The quota of every account read, each under its agent's mark, name and account, as the bars'
+/** The quota of each agent's account (the one it is logged in to: the server gives that one
+ *  alone), each under its agent's mark, name and account, as the bars'
  *  popover says it (QuotaDetail), with its read time: Iridium's card (manage.tsx). Nothing read:
  *  nothing drawn. */
 /** agent: that kind's accounts alone (its detail in the settings). */

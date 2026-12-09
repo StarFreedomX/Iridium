@@ -87,35 +87,35 @@ function ShareRow({ agent, w, label, parts, color, name }: { agent: Agent; w: Qu
   );
 }
 
-/** Every agent's quota windows under the 模型 table. qs: the accounts read (quotaRead); hour, week:
+/** Every agent's quota windows under the 模型 table, named without the account: the server gives
+ *  each agent's the account it is logged in to alone (kumo, 2026-12-09). qs: the accounts read
+ *  (quotaRead); hour, week:
  *  the usage of the last 24 hours by hour and of the last 7 days by day (byVia's); hidden: the
  *  harnesses taken out of the page. Nothing read: nothing drawn. */
 export function UsageQuota({ qs, hour, week, hidden, order, color, name }: { qs: AgentQuota[]; hour: Usage | undefined; week: Usage | undefined; hidden: ReadonlySet<Agent>; order: readonly string[]; color: (id: string) => string | undefined; name: (id: string) => string }) {
   useLang();
-  const shown = AGENTS.flatMap((a) => (hidden.has(a) ? [] : qs.filter((q) => q.agent === a && q.windows.length > 0).sort((x, y) => (x.account ?? "").localeCompare(y.account ?? ""))));
+  const shown = AGENTS.flatMap((a) => (hidden.has(a) ? [] : qs.filter((q) => q.agent === a && q.windows.length > 0)));
   if (!shown.length) return null;
   const known = (id: string) => !!color(id);
   const paint = (id: string) => (id === OTHER ? "var(--ink-4)" : (color(id) ?? "var(--ink-4)"));
   const named = (id: string) => (id === OTHER ? t("usage.other") : name(id));
-  const several = (a: Agent) => shown.filter((q) => q.agent === a).length > 1;
   return (
     <section aria-label={t("quota.title")} className="g-fade flex flex-col gap-2">
       <span className="text-[length:calc(11px*var(--s))] leading-6 text-ink-4">{t("quota.title")}</span>
       <ul className="m-0 flex list-none flex-col gap-3 p-0">
-        {shown.flatMap((q) => {
-          const n = shown.filter((x) => x.agent === q.agent).indexOf(q) + 1;
-          return q.windows.map((w) => (
+        {shown.flatMap((q) =>
+          q.windows.map((w) => (
             <ShareRow
               key={quotaKey(q, w)}
               agent={q.agent}
               w={w}
-              label={several(q.agent) ? `${windowName(q.agent, w)} · ${t("quota.account", { n })}` : windowName(q.agent, w)}
+              label={windowName(q.agent, w)}
               parts={shares(q.agent, w, w.group === "session" ? hour : week, known, order)}
               color={paint}
               name={named}
             />
-          ));
-        })}
+          )),
+        )}
       </ul>
     </section>
   );

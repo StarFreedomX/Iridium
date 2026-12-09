@@ -286,6 +286,26 @@ func (m *Marker) Mark(kind api.Agent) string {
 	return hex.EncodeToString(mac.Sum(nil)[:16])
 }
 
+// Account is kind's account mark now: what its account files name and the variables that point
+// it elsewhere, not its other settings (Mark's stamped files), so the same account under other
+// settings has the same mark. "" for a kind whose account is not read here (dsh) or none of whose
+// account files is there (agy's login in a keyring).
+func (m *Marker) Account(kind api.Agent) string {
+	src, ok := sourceOf(kind, m.w)
+	if !ok || !slices.ContainsFunc(src.account, func(a field) bool { return stamp(a.path) != "-" }) {
+		return ""
+	}
+	mac := hmac.New(sha256.New, m.key)
+	put := func(s string) { mac.Write([]byte(s)); mac.Write([]byte{0}) }
+	put("account")
+	put(string(kind))
+	put(m.fields(kind, src))
+	for _, k := range src.env {
+		put(m.w.env(k))
+	}
+	return hex.EncodeToString(mac.Sum(nil)[:16])
+}
+
 // fields is the HMAC of what kind's account files name, read again only if one was written since.
 func (m *Marker) fields(kind api.Agent, src source) string {
 	if len(src.account) == 0 {

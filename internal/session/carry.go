@@ -257,6 +257,14 @@ func (h *Hosted) quotaKeyLocked() string {
 	return quotaKey(h.meta.Agent, h.account)
 }
 
+// keptQuota is an account's quota as kept (quota.json): with Login, the account mark the agent
+// was logged in to here as it was read (AccountMark; "" not known), which tells the account now
+// logged in to from the others kept (Quota).
+type keptQuota struct {
+	api.AgentQuota
+	Login string `json:"login,omitempty"`
+}
+
 // setQuota keeps a read of an account's quota: q with the windows of u (nil: a balance alone),
 // merged with what was kept of it (agent.MergeQuota: a read of Claude's may lack some).
 func (m *Manager) setQuota(q api.AgentQuota, u *agent.Usage) {
@@ -264,17 +272,18 @@ func (m *Manager) setQuota(q api.AgentQuota, u *agent.Usage) {
 	if u != nil {
 		q.Windows, q.PlanType, partial = u.Windows, u.Plan, u.Partial
 	}
+	login := m.AccountMark(q.Agent)
 	m.mu.Lock()
 	var was *api.AgentQuota
 	if w, ok := m.quota[keyOf(q)]; ok {
-		was = &w
+		was = &w.AgentQuota
 	}
 	q, note := agent.MergeQuota(was, q, partial, time.Now())
 	if note != "" {
 		m.o.Logf("session: quota of %s %s: %s", q.Agent, q.Account, note)
 	}
-	m.quota[keyOf(q)] = q
-	saved := make([]api.AgentQuota, 0, len(m.quota))
+	m.quota[keyOf(q)] = keptQuota{q, login}
+	saved := make([]keptQuota, 0, len(m.quota))
 	for _, q := range m.quota {
 		saved = append(saved, q)
 	}
@@ -289,13 +298,13 @@ func (m *Manager) loadQuota() {
 	if err != nil {
 		return
 	}
-	var saved []api.AgentQuota
+	var saved []keptQuota
 	if json.Unmarshal(b, &saved) != nil {
 		return
 	}
 	m.mu.Lock()
 	for _, q := range saved {
-		m.quota[keyOf(q)] = q
+		m.quota[keyOf(q.AgentQuota)] = q
 	}
 	m.mu.Unlock()
 }
@@ -332,9 +341,12 @@ func UpgradeQuota(state string) (int, error) {
 	return n, writeJSON(path, kept)
 }
 
-// Quota is the windows and balances per agent and account, as last read; live where a
-// process of theirs runs. Asked for (GET /v1/internal/quota), not carried: the page asks again
-// each minute (kumo, 2026-11-24).
+// Quota is the windows and balances of each agent's account, as last read; live where a
+// process of theirs runs. Of the accounts kept of an agent, the one it is logged in to here now
+// (kumo, 2026-12-09: Antigravity's four accounts were sixteen rows): the newest read under its
+// account mark (AccountMark); none such (not read since, or not known: dsh, a login in a
+// keyring, no LoginHome), the one read last. Asked for (GET /v1/internal/quota), not carried:
+// the page asks again each minute (kumo, 2026-11-24).
 func (m *Manager) Quota() api.Quota {
 	live := map[string]bool{}
 	for _, h := range m.all() {
@@ -345,10 +357,33 @@ func (m *Manager) Quota() api.Quota {
 		h.mu.Unlock()
 	}
 	m.mu.Lock()
+	cur := map[api.Agent]string{}
+	for _, a := range m.quota {
+		cur[a.Agent] = ""
+	}
+	m.mu.Unlock()
+	for a := range cur {
+		cur[a] = m.AccountMark(a) // reads files: not under m.mu
+	}
+	m.mu.Lock()
 	defer m.mu.Unlock()
+	mine := func(q keptQuota) bool { return cur[q.Agent] != "" && q.Login == cur[q.Agent] }
+	shown := map[api.Agent]string{} // the key shown of each agent
+	for k, a := range m.quota {
+		was, ok := shown[a.Agent]
+		if !ok {
+			shown[a.Agent] = k
+			continue
+		}
+		b := m.quota[was]
+		if c := cmp.Or(compareBool(mine(a), mine(b)), cmp.Compare(a.At, b.At), strings.Compare(was, k)); c > 0 {
+			shown[a.Agent] = k
+		}
+	}
 	q := api.Quota{Agents: []api.AgentQuota{}}
 	now := time.Now()
-	for k, a := range m.quota {
+	for _, k := range shown {
+		a := m.quota[k].AgentQuota
 		a.Live = live[k]
 		// A window kept from an earlier read, its reset time passed since, as it stands now.
 		a.Windows = agent.SettleQuota(a.Windows, a.PlanType != "" || a.Plan != "", now)
@@ -363,7 +398,18 @@ func (m *Manager) Quota() api.Quota {
 	return q
 }
 
-// QuotaOf is the windows of the session's agent and account, nil if none were read.
+func compareBool(a, b bool) int {
+	switch {
+	case a == b:
+		return 0
+	case a:
+		return 1
+	}
+	return -1
+}
+
+// QuotaOf is the windows of the session's agent and account, nil if none were read or another
+// account of its agent's is the one shown (Quota).
 func (m *Manager) QuotaOf(id string) (*api.AgentQuota, error) {
 	h, err := m.get(id)
 	if err != nil {

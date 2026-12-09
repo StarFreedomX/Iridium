@@ -128,7 +128,7 @@ type Manager struct {
 	mu     sync.Mutex
 	hosted map[string]*Hosted
 	loaded bool                      // Load was done
-	quota  map[string]api.AgentQuota // by quotaKey
+	quota  map[string]keptQuota // by quotaKey
 
 	wmu      sync.Mutex
 	watchers []func(Notice)
@@ -208,7 +208,7 @@ func New(o Options) (*Manager, error) {
 		o.QuotaEvery = time.Minute
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	m := &Manager{o: o, ctx: ctx, cancel: cancel, hosted: map[string]*Hosted{}, quota: map[string]api.AgentQuota{}}
+	m := &Manager{o: o, ctx: ctx, cancel: cancel, hosted: map[string]*Hosted{}, quota: map[string]keptQuota{}}
 	m.listCond = sync.NewCond(&m.listMu)
 	m.Tune(TunablesOf(o.Config))
 	o.Hub.Provide = m.provide
@@ -315,8 +315,25 @@ const markKey = "agentlogin:key"
 // under another are not a's now. "" for an agent whose login is not known, and for every agent
 // with no LoginHome (nothing read).
 func (m *Manager) LoginMark(a api.Agent) string {
+	if mk := m.loginMarker(); mk != nil {
+		return mk.Mark(a)
+	}
+	return ""
+}
+
+// AccountMark is the account agent a is logged in to here now (agentlogin.Account), its other
+// settings aside: whose quota is shown (Quota). "" where not known, as LoginMark.
+func (m *Manager) AccountMark(a api.Agent) string {
+	if mk := m.loginMarker(); mk != nil {
+		return mk.Account(a)
+	}
+	return ""
+}
+
+// loginMarker is the marks' maker, made at its first use; nil with no LoginHome.
+func (m *Manager) loginMarker() *agentlogin.Marker {
 	if m.o.LoginHome == "" {
-		return ""
+		return nil
 	}
 	m.markerOnce.Do(func() {
 		var key []byte
@@ -338,7 +355,7 @@ func (m *Manager) LoginMark(a api.Agent) string {
 		}
 		m.marker = agentlogin.NewMarker(key, w)
 	})
-	return m.marker.Mark(a)
+	return m.marker
 }
 
 // ModelsSaid is when hosted session id's process said the models it has (SessionState.Models),

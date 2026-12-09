@@ -419,8 +419,8 @@ function VersionKey({ version, phone, big, newer, history }: { version: string; 
 
 /** The quota windows read, an agent's each: its logo and its small bars (MiniBars, two rows for
  *  every agent, as on an agent member's row, a little larger), every agent at once, no percent. A
- *  group as wide whatever its values; none read yet: "—" as wide as one group. Of an agent's
- *  windows of one span and model, the newest read account's alone (the home route's order). */
+ *  group as wide whatever its values; none read yet: "—" as wide as one group. An agent's
+ *  windows are those of the account it is logged in to (the home route gives that one alone). */
 /** The windows read by agent, in the agents' order. */
 function quotaByAgent(wins: HomeWindow[] | undefined): [Agent, HomeWindow[]][] {
   const by = new Map<Agent, HomeWindow[]>();

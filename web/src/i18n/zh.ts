@@ -670,7 +670,6 @@ export const zh = {
   "quota.balanceParts": "充值 {paid} · 赠送 {given}",
   "quota.stats": "用量统计",
   "quota.reading": "读取中",
-  "quota.account": "账号 {n}",
 
   "mode.default": "每次询问",
   "mode.acceptEdits": "自动接受编辑",
