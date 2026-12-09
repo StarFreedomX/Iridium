@@ -18,7 +18,7 @@ import (
 )
 
 // Far is what another Iridium linked here gives of its files, read and written as files here are
-// (kumo, 2026-12-09): those in the folders of the groups it shares with this one
+// (kumo #4276, 2026-12-09): those in the folders of the groups it shares with this one
 // (sessions.Remote, over the sessions connection; it holds them to those itself,
 // sessions.PeerFolders), a computer at the Iridium that called an agent's turn, as that one
 // serves it to the agent (server's callerFiles).

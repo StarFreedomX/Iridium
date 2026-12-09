@@ -13,7 +13,7 @@ import (
 
 // A file of a session another Iridium runs, either way, in pieces over the connection as the
 // files of a shared folder are (FolderRead, folder.Pieced): as large as a file there or here may
-// be (kumo, 2026-12-09). An Iridium from before FileRead and UploadPart answers ErrOlder.
+// be (kumo #4276, 2026-12-09). An Iridium from before FileRead and UploadPart answers ErrOlder.
 
 // ReadFile is file ref of session id's record wherever it runs: what it is, and its bytes, each
 // piece asked there as it is read (FileRead, its calls under ctx).

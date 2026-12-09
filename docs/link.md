@@ -49,7 +49,7 @@
 ### 会话连接
 只管对方替这边跑的会话（已有），加：开会话带目录（在共享组的文件夹里）、文件（列目录、读、在不在，范围同上）。
 
-已做（2026-12-08）：`sessions.PeerFolders`（`Folders`、`FolderList`、`FolderStat`、`FolderRead`，每次至多 4 MB）在 `PeerCalls` 里；`Open.Cwd`。答的一边按这条 Link 当下的 `groups` 查一次（`Server.linkShares`），问的一边当一个地方（`folder.Node`，见 `docs/node.md`“目标”）。对方是旧版（没有这些方法）就当断开。2026-12-09（kumo）：加 `FolderWritePart`（分块写新文件，每块至多 4 MB，最后一块答写完）、`FolderMkdir`；点开头的名字照给；组的文件夹在那边电脑上的也给（`<电脑名>:<路径>`）。对方是旧版：写回“版本过旧”。
+已做（2026-12-08）：`sessions.PeerFolders`（`Folders`、`FolderList`、`FolderStat`、`FolderRead`，每次至多 4 MB）在 `PeerCalls` 里；`Open.Cwd`。答的一边按这条 Link 当下的 `groups` 查一次（`Server.linkShares`），问的一边当一个地方（`folder.Node`，见 `docs/node.md`“目标”）。对方是旧版（没有这些方法）就当断开。2026-12-09（kumo #4276）：加 `FolderWritePart`（分块写新文件，每块至多 4 MB，最后一块答写完）、`FolderMkdir`；点开头的名字照给；组的文件夹在那边电脑上的也给（`<电脑名>:<路径>`）。对方是旧版：写回“版本过旧”。
 
 ### 模块和依赖注入
 - `internal/link`：连接（配对、拨号、事件流、按登录调对方的 HTTP）。给 server 一个 `Client`：按登录调对方的 Satori 方法、收事件、注册登录。
@@ -184,7 +184,7 @@ Link 共享的除了 agent 种类，还有文件夹组（kumo，2026-12-06，`do
 - A 只答它替 B 跑的会话（`driven:` 记录），别的一律“找不到”。B 能调的是频道里的人对 agent 做的事：读、发、停、答、选模型和思考强度、文件；审批模式、规则、命令行、审批请求是 A 的主人的，B 调不了（`sessions.PeerMay`）。B 发来的话在 A 记作来自 B（下面“用量”），agent 看到的标签仍是 `[link]`。
 - 新建：B 加成员时调 `Open{login, model, effort, channel, nick}`，A 按共享的登录新建一个会话（不进侧边栏），给了 `nick` 就在 A 设成它的名字；移出频道调 `Close`。
 - B 上的状态：A 推来的状态叠上 B 自己的名字、分组、颜色、所在频道；`Machine` 是那个应用。A 不在线时用最后一次存下的状态（`far-state:<ID>`，10 秒最多存一次），标 `Offline`，调用直接报“不在线”。
-- 文件：B 的页面打开这个会话里的文件时经 `FileRead` 从 A 分块取（每块至多 4 MB，同共享文件夹的 `FolderRead`），大小同本机（kumo，2026-12-09）。A 是旧版（没有 `FileRead`）：对方版本过旧，取不到。
+- 文件：B 的页面打开这个会话里的文件时经 `FileRead` 从 A 分块取（每块至多 4 MB，同共享文件夹的 `FolderRead`），大小同本机（kumo #4276，2026-12-09）。A 是旧版（没有 `FileRead`）：对方版本过旧，取不到。
 - 附件（kumo，2026-12-08）：B 把带附件的话交给 A 跑的 agent 时（整条给的附件：叫它的那条和它之前同一人的几条；`relay.GiveFiles`，命令也走这里），先经 `UploadPart` 分块（每块至多 4 MB）把每个文件传进 A 上这个会话的上传目录（同 A 页面上的上传：`.iridium/uploads`），话里写 A 的路径。B 的路径从不给 A 的 agent。大小同本机的上传（`uploads.maxFile`，默认 2 GB）。传不过去的（过大、A 不在线、A 太旧、失败）写成 `[附件] 名字（未传到本机：原因）`。
 - 文件链接（2026-12-07）：链接由频道所在的 B 给。A 跑的 agent 在 B 叫起的一轮里 `POST internal/links path=<A 上的路径>`：A 先照常建自己的链接（路径不对、读不了当场报错），再把 `{ref: A 的链接 id}` 经 Link 转给 B（同 `TakesIr` 的转发）；B 经 `FileRead` 从 A 取来复制一份（大小同本机从别的电脑建的链接），给出 B 的 `ir:<id>`，agent 拿到的是这个，写进 B 的频道就显示。B 的握手要带 `TakesLinks`，旧的 B 不带：仍是 A 的链接，B 上显示不出。不在 B 的一轮里（自己起的）是 A 的链接。B 不替 A 的 agent 读路径（400），`ref` 只认 A 转来的。B 上这个会话的文件 id 是 B 自己的链接时在 B 取，不问 A。
 - 用叫它的人的电脑（kumo，2026-12-09：谁叫的给谁，远端和本地一样）：A 的 agent 在 B 叫起的一轮里，它经 A 转来的 `ir` 在 B 算叫它的那个人，同 B 的本机 agent（`actsAs`，同一个 `originOf`：远端会话里不是 B 的人给的部分——A 自己起的一轮、混进了不是 B 给的话——算 Link 的应用，`farSelf`；用量仍记给最后给它话的人）。A 这边，名字只在 `placeRef` 一处分：`host`、不带前缀、A 连的别的 Iridium 是 A 的；别的名字是 B 的电脑（`placeCaller`，A 自己的电脑这一轮里都不算）。B 的电脑在 A 是一个文件夹（`Server.folder` 里的 `callerFiles`：`folder.Node` 加写），`ir ls`、`ir cp`（两边在 A 拷，同一个拷贝任务）、`POST internal/links`（A 读来建链接，再照“文件链接”交 B）、选文件夹都走它，每次读、写、建目录、查看问 B 的 `files`、`files/stat`、`files/read`、`files/write`、`files/mkdir`。B 上这几条和 `linkPeer` 的读法是同一个服务（`folderWire`），位置按这个 agent 解析：只有 B 的电脑，`host`、不带前缀都不是它的（`viaLink`），按这一轮的人查（`usesComputer`）；守卫同本机：列目录给非访客，拷贝的几步也给 agent（`agentHere`）。B 的拒绝原样给回（`callerAnswer`），越出文件夹照样出卡给主人。没有文件夹的转给 B（`callerPlace`）：`GET internal/apps`（它能用哪些电脑，同 B 给这个人的）、终端（列表、`terms/{id}`、点名 B 的电脑的 `ir sh`）。终端都在 B：这一轮的人在 A 不是能开终端的人（`termUser`），A 上没有它的终端。

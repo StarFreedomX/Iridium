@@ -258,7 +258,7 @@ func TestFarMemberFiles(t *testing.T) {
 }
 
 // A file of an agent A runs for B crosses in pieces (sessions.ReadFile, PutFile), past the 32 MB
-// one call carried before (kumo, 2026-12-09): A's served at B whole and by its ranges, B's put
+// one call carried before (kumo #4276, 2026-12-09): A's served at B whole and by its ranges, B's put
 // into its uploads at A.
 func TestFarFilesLarge(t *testing.T) {
 	t.Parallel()

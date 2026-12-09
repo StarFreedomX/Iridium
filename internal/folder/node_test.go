@@ -43,7 +43,7 @@ func (f *far) FolderRead(ctx context.Context, path string, offset, length int64)
 	return []byte(strings.Repeat("x", int(min(length, bigSize-offset)))), nil
 }
 
-// Another Iridium's folder, as one here is (kumo, 2026-12-09): read in its pieces, written,
+// Another Iridium's folder, as one here is (kumo #4276, 2026-12-09): read in its pieces, written,
 // nothing there as here; its Browser hides dot names and writes nothing.
 func TestNode(t *testing.T) {
 	ctx := context.Background()

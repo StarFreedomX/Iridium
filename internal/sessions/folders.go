@@ -13,7 +13,7 @@ import (
 
 // PeerFolders are the files another Iridium (B) reads and writes of this one (A) over the
 // connection (docs/node.md "目标"): those in the folders of the groups A shares with it, as
-// files here are (kumo, 2026-12-09; names with a dot first too, B's file browser
+// files here are (kumo #4276, 2026-12-09; names with a dot first too, B's file browser
 // hiding them as it does its own). A answers each by its link as it is now (one check there); a
 // path outside them is refused, and with no group shared there is nothing. A group's folder at
 // a computer of A's is "<its name>:<path>".
