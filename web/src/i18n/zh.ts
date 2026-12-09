@@ -1084,6 +1084,7 @@ export const zh = {
   "usage.none": "这段时间没有用量",
   "usage.unknown": "来源不明",
   "usage.removed": "已删除",
+  "usage.unknownModel": "未知模型",
   "usage.harness": "Harness",
   "usage.picked": "{n} 个",
   "usage.scale": "刻度 {n}",

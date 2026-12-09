@@ -1084,6 +1084,7 @@ export const en: Dict = {
   "usage.none": "No usage in this time",
   "usage.unknown": "Unknown source",
   "usage.removed": "Removed",
+  "usage.unknownModel": "Unknown model",
   "usage.harness": "Harness",
   "usage.picked": "{n} picked",
   "usage.scale": "Scale {n}",

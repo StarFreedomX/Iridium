@@ -105,9 +105,10 @@ const MAKERS: Record<string, string> = { gpt: "GPT", deepseek: "DeepSeek", glm: 
 
 /** A model as people say it: no provider, no date; versions with dots ("mistral/deepseek-v4-1-flash-1017":
  *  DeepSeek V4.1 Flash; claude-opus-5-5: Opus 5.5; gpt-6.1-sol: GPT-6.1 Sol). */
-export function prettyModel(model: string, agent?: Agent): string {
+export function prettyModel(model: string): string {
   const bare = model.split("/").pop()?.replace(/[@:].*$/, "") ?? "";
-  if (!bare) return agent ? agentName(agent) : model;
+  // A row that names no model (its agent's logo beside it says whose): so said, never its agent's name.
+  if (!bare) return t("usage.unknownModel");
   const words = bare.split(/[-_\s]+/).filter(Boolean);
   if (words.length > 1 && /^(\d{4}|\d{8})$/.test(words[words.length - 1]!)) words.pop();
   // Numbers in a row are one version: 5, 5: 5.5; v4, 1: v4.1.
@@ -129,7 +130,7 @@ export function prettyModel(model: string, agent?: Agent): string {
 
 /** A model's key: its harness and its name as people say it, so one model under two routes or
  *  spellings (deepseek-flash, deepseek-official/deepseek-flash) is one line. */
-const modelKey = (r: UsageRow) => `${r.agent}\u0000${prettyModel(r.model, r.agent)}`;
+const modelKey = (r: UsageRow) => `${r.agent}\u0000${prettyModel(r.model)}`;
 /** A model's line in the tables: a CLI's use of it apart (CLI 补发统计). The chart's parts stay
  *  modelKey's: a bar is the model's whole. */
 const lineKey = (r: UsageRow) => (r.cli ? `${modelKey(r)}\u0000cli` : modelKey(r));
@@ -479,7 +480,9 @@ export function UsagePage() {
     name: (id: string) => {
       if (!isModel(id)) return who(u, id).name;
       const [agent, model] = id.split("\u0000") as [Agent, string];
-      return prettyModel(model, agent);
+      // No logo beside it in the chart: an unknown model says whose agent's it is.
+      const name = prettyModel(model);
+      return name === t("usage.unknownModel") ? `${agentName(agent)} ${name}` : name;
     },
   };
   const everyone = () => setOff(new Set());
@@ -1396,7 +1399,7 @@ function ModelLine({ md }: { md: ModelSum }) {
         <Logo agent={md.agent} size={13} />
       )}
       <span className="min-w-0 truncate text-ink-2" title={md.model}>
-        {prettyModel(md.model, md.agent)}
+        {prettyModel(md.model)}
       </span>
       <span className="text-right text-ink-3">
         <Hit s={md.sum} />

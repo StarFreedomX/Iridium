@@ -146,7 +146,7 @@ func (p linkPeer) From(id string, c session.Call) string {
 		return session.FromLogin(whose, p.s.st.LastLogin(id, whose), "link")
 	}
 	name := []rune(c.Name)
-	p.s.keepUsageName(api.Sender(whose, who), string(name[:min(len(name), 64)]))
+	p.s.keepUsageName(whose, who, string(name[:min(len(name), 64)]))
 	p.s.keepCallerFace(p.l.ID, whose, who, c.Face)
 	return session.FromLogin(whose, who, "link")
 }

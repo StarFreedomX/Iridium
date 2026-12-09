@@ -1201,6 +1201,89 @@ func (s *Store) UsageSessionsBy(terminal string) ([]string, error) {
 	return strs(s.db, `SELECT DISTINCT session FROM usage WHERE terminal = ?`, terminal)
 }
 
+// UsageSessionsOf are the sessions of the usage rows of agent.
+func (s *Store) UsageSessionsOf(agent string) ([]string, error) {
+	return strs(s.db, `SELECT DISTINCT session FROM usage WHERE agent = ?`, agent)
+}
+
+// SetUsageAgent says session's usage rows of agent from are of the agent to says of each one's
+// model ("" leaves it): how many changed.
+func (s *Store) SetUsageAgent(session, from string, to func(model string) string) (int64, error) {
+	models, err := strs(s.db, `SELECT DISTINCT model FROM usage WHERE session = ? AND agent = ?`, session, from)
+	if err != nil {
+		return 0, err
+	}
+	var n int64
+	for _, m := range models {
+		a := to(m)
+		if a == "" || a == from {
+			continue
+		}
+		r, err := s.db.Exec(`UPDATE usage SET agent = ? WHERE session = ? AND agent = ? AND model = ?`, a, session, from, m)
+		if err != nil {
+			return n, err
+		}
+		k, _ := r.RowsAffected()
+		n += k
+	}
+	return n, nil
+}
+
+// FillUsageModels gives each usage row that names no model the model of its session's row of the
+// same agent nearest it in time that names one; none, it is left. How many were given one.
+func (s *Store) FillUsageModels() (int64, error) {
+	sessions, err := strs(s.db, `SELECT DISTINCT session FROM usage WHERE model = '' AND session != ''`)
+	if err != nil {
+		return 0, err
+	}
+	type row struct {
+		id, at       int64
+		agent, model string
+	}
+	var n int64
+	for _, sess := range sessions {
+		rs, err := s.db.Query(`SELECT id, at, agent, model FROM usage WHERE session = ? ORDER BY at, id`, sess)
+		if err != nil {
+			return n, err
+		}
+		var rows []row
+		for rs.Next() {
+			var r row
+			if err := rs.Scan(&r.id, &r.at, &r.agent, &r.model); err != nil {
+				rs.Close()
+				return n, err
+			}
+			rows = append(rows, r)
+		}
+		rs.Close()
+		if err := rs.Err(); err != nil {
+			return n, err
+		}
+		for _, r := range rows {
+			if r.model != "" {
+				continue
+			}
+			best, gap := "", int64(-1)
+			for _, o := range rows {
+				if o.model == "" || o.agent != r.agent {
+					continue
+				}
+				if d := max(o.at-r.at, r.at-o.at); gap < 0 || d < gap {
+					best, gap = o.model, d
+				}
+			}
+			if best == "" {
+				continue
+			}
+			if _, err := s.db.Exec(`UPDATE usage SET model = ? WHERE id = ?`, best, r.id); err != nil {
+				return n, err
+			}
+			n++
+		}
+	}
+	return n, nil
+}
+
 // RecountUsage counts session's usage rows counted to from to terminal to, by no app (via ""):
 // how many.
 func (s *Store) RecountUsage(session, from, to string) (int64, error) {

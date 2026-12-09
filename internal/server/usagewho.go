@@ -84,13 +84,27 @@ func (s *Server) farCaller(id string, c session.Call) session.Call {
 // linkPeer.From), as that Iridium gave it, for the usage page.
 func usageNameKey(id string) string { return "usagename:" + id }
 
-// keepUsageName keeps name as caller id's (usageNameKey), if it is new.
-func (s *Server) keepUsageName(id, name string) {
-	if name == "" || s.st == nil || s.st.Kept(usageNameKey(id)) == name {
+// keepUsageName keeps name as the name of who, one who called at another Iridium linked (whose:
+// that one here, linkPeer.whose), if it is new (usageNameKey); and as the name of its login here,
+// where whose is an app with one (usageWho names the row by it first): an Iridium before 0.2.121
+// named a person of its pages there by its app's, ir_web (linkLogin), a name only its next
+// login.get put right; the call names them as they are.
+func (s *Server) keepUsageName(whose, who, name string) {
+	if name == "" || s.st == nil {
 		return
 	}
-	if err := s.st.Keep(usageNameKey(id), name); err != nil {
-		s.logf("server: usage: the name of %s: %v", id, err)
+	id := api.Sender(whose, who)
+	if s.st.Kept(usageNameKey(id)) != name {
+		if err := s.st.Keep(usageNameKey(id), name); err != nil {
+			s.logf("server: usage: the name of %s: %v", id, err)
+		}
+	}
+	if l, found, _ := s.st.Login(whose, who); found && l.Name != name {
+		if _, err := s.st.RenameLogin(whose, who, name); err != nil {
+			s.logf("server: usage: naming the login %s: %v", id, err)
+		} else {
+			s.terminalsChanged()
+		}
 	}
 }
 

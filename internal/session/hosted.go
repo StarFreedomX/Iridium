@@ -1084,7 +1084,9 @@ func (h *Hosted) onEvent(e agent.Event) {
 		h.tasksLocked(e.Tasks, replay) // whose each is (payer.go)
 		note(Notice{Kind: NoticeTasks})
 	case agent.Started:
-		h.model = e.Model
+		// One that names no model (Codex's thread that says none) runs the one known: its turns'
+		// usage rows name it, not nothing (the usage page priced none of them).
+		h.model = cmp.Or(e.Model, h.model)
 		if e.Effort != "" {
 			h.effortNow = e.Effort
 		}

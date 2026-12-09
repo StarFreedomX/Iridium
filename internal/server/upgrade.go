@@ -8,6 +8,7 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/kumoSleeping/iridium/internal/agents"
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/channel"
 	"github.com/kumoSleeping/iridium/internal/discover"
@@ -46,6 +47,8 @@ var upgrades = []upgradeStep{
 	{"0.2.121-memory-channels", (*Server).upgradeMemoryChannels},
 	{"0.2.121-script-makers", (*Server).upgradeScriptMakers},
 	{"0.2.121-far-ids", (*Server).upgradeFarIDs},
+	{"0.2.122-link-usage-agents", (*Server).upgradeLinkUsageAgents},
+	{"0.2.122-usage-models", (*Server).upgradeUsageModels},
 }
 
 // gatedUpgrades run once the gate is open: they need the people (persons, Tag). 0.2.113's names
@@ -59,6 +62,7 @@ var gatedUpgrades = []upgradeStep{
 	{"0.2.115-dsh-plugin", (*Server).upgradeDshPlugin},
 	{"0.2.115-node-name", (*Server).upgradeNodeName},
 	{"0.2.121-computer-groups", (*Server).upgradeComputerGroups},
+	{"0.2.122-link-login-names", (*Server).upgradeLinkLoginNames},
 }
 
 // upgrade runs each step of list not yet done, in order.
@@ -694,5 +698,101 @@ func (s *Server) upgradeFarIDs() error {
 		n++
 	}
 	s.logf("server: upgrade: %d sessions elsewhere to be asked again by their ID there", n)
+	return nil
+}
+
+// upgradeLinkLoginNames: a person of another Iridium's pages was named there by its app's name,
+// ir_web, as it first spoke here (its linkLogin before 0.2.121), and stays so till they speak
+// here again: the usage page named their rows ir_web. Each such login of another Iridium linked
+// takes the name its calls of the sessions run for it gave (keepUsageName), where one did; the
+// rest are left (none known) till that Iridium names them.
+func (s *Server) upgradeLinkLoginNames() error {
+	ls, err := s.st.Logins()
+	if err != nil {
+		return err
+	}
+	named, left := 0, 0
+	for _, l := range ls {
+		if l.Name != gate.WebApp {
+			continue
+		}
+		if info, ok := s.gate().Endpoint(l.App); !ok || info.Type != linkAppType {
+			continue
+		}
+		n := s.st.Kept(usageNameKey(api.Sender(l.App, l.ID)))
+		if n == "" || n == gate.WebApp {
+			left++
+			continue
+		}
+		if _, err := s.st.RenameLogin(l.App, l.ID, n); err != nil {
+			return err
+		}
+		named++
+	}
+	s.logf("server: upgrade: %d logins of other Iridiums named ir_web named as their calls say; %d not known", named, left)
+	return nil
+}
+
+// upgradeLinkUsageAgents: a session of the kind link (before 0.2.108: another Iridium's agent,
+// driven there) wrote its turns' usage here as of agent "link" (the usage page drew Iridium's
+// mark beside the model). Each such row is of the agent it was: the kind its far row keeps
+// (upgradeLinkSessions), else its last state's, else the one its model is alone ("claude-…"
+// Claude's, "gpt-…" Codex's); else it is left.
+func (s *Server) upgradeLinkUsageAgents() error {
+	ids, err := s.st.UsageSessionsOf(string(agents.Link))
+	if err != nil || len(ids) == 0 {
+		return err
+	}
+	var moved int64
+	for _, id := range ids {
+		kind := api.Agent("")
+		var r farRow
+		if v := s.st.Kept(farPrefix + id); v != "" && json.Unmarshal([]byte(v), &r) == nil {
+			kind = r.Kind
+		}
+		if !kind.Known() {
+			var st api.SessionState
+			if v := s.st.Kept(farStatePrefix + id); v != "" && json.Unmarshal([]byte(v), &st) == nil {
+				kind = st.Agent
+			}
+		}
+		n, err := s.st.SetUsageAgent(id, string(agents.Link), func(model string) string {
+			if kind.Known() {
+				return string(kind)
+			}
+			return string(agentOfModel(model))
+		})
+		if err != nil {
+			return err
+		}
+		moved += n
+	}
+	s.logf("server: upgrade: %d usage rows of %d sessions of another Iridium's agent said of its kind", moved, len(ids))
+	return nil
+}
+
+// agentOfModel is the agent a model as its row names it is only ever run by: a bare Claude model
+// Claude Code's, a bare GPT Codex's; "" any other (pi and dsh name a provider before theirs).
+func agentOfModel(model string) api.Agent {
+	switch m := strings.ToLower(model); {
+	case strings.Contains(m, "/"):
+		return ""
+	case strings.HasPrefix(m, "claude-"):
+		return api.AgentClaude
+	case strings.HasPrefix(m, "gpt-"):
+		return api.AgentCodex
+	}
+	return ""
+}
+
+// upgradeUsageModels: a usage row that names no model (the usage page said its agent's name in its
+// place, priced at nothing) is of the model its session's rows of the same agent name nearest it;
+// none, it is left (未知模型).
+func (s *Server) upgradeUsageModels() error {
+	n, err := s.st.FillUsageModels()
+	if err != nil {
+		return err
+	}
+	s.logf("server: upgrade: %d usage rows of no model given their session's", n)
 	return nil
 }
