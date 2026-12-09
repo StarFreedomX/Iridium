@@ -1,16 +1,17 @@
 // The rows about this page and the Iridium it talks to, not about anyone in it: installing the page
 // as an app, the update, signing out. The small panel (settings.tsx) and the settings window
 // (manage.tsx) draw them the same.
+import { useQueryClient } from "@tanstack/react-query";
 import { ChevronRight, LoaderCircle, LogOut, MonitorDown, RefreshCw, Share, SquarePlus } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { api } from "./api/client";
 import type { UpdateState } from "./api/types.gen";
-import { useUpdate } from "./data";
+import { useSettings, useUpdate } from "./data";
 import { t, useLang } from "./i18n";
 import { install, useInstall } from "./install";
-import { FIELD_LINE, Item } from "./rows";
+import { Field, FIELD_LINE, Item } from "./rows";
 import { errText, toast } from "./toast";
-import { cn, IconKey, Tip } from "./ui";
+import { cn, IconKey, Switch, Tip } from "./ui";
 import { UpdateAsk } from "./updateask";
 
 /** 添加到主屏幕 (install.ts): the browser's prompt on a key, 安装为应用 on a computer; on iOS and Safari on a Mac, whose
@@ -139,6 +140,35 @@ export function UpdateItem({ manages, shown }: { manages: boolean; shown: boolea
         </IconKey>
       </span>
     </Item>
+  );
+}
+
+/** A beta, built from main on each push: v0.2.123-beta+g1a2b3c4. */
+export const isBeta = (v?: string) => !!v && /^v?\d+\.\d+\.\d+-beta\+g[0-9a-f]{7,40}$/.test(v);
+
+/** Beta 更新 (kumo, 2026-12-09): a switch in the server's settings (config update.beta), off at
+ *  first. On, every look for an update (this row's, the home's badge, the desktop app's) takes
+ *  betas (v0.2.123-beta+g1a2b3c4) too, and the daemon installs a new one by itself once no one is
+ *  at work; off, stable releases alone, nothing by itself, a beta downloaded dropped, a beta running
+ *  offered the next release. Turned, the daemon looks again, and the update row follows. Where
+ *  there is a source; always while this Iridium runs a beta, so it can be turned off. */
+export function BetaSwitch() {
+  const qc = useQueryClient();
+  const s = useSettings().data;
+  const u = useUpdate().data;
+  const [busy, setBusy] = useState(false);
+  if (!s || !(u?.source || isBeta(u?.current))) return null;
+  const set = (beta: boolean) => {
+    setBusy(true);
+    void api.putSettings({ beta }).then(
+      (got) => (setBusy(false), qc.setQueryData(["settings"], got)),
+      (e) => (setBusy(false), toast(t("settings.beta"), { error: true, description: errText(e) })),
+    );
+  };
+  return (
+    <Field label={t("settings.beta")}>
+      <Switch on={!!s.beta} disabled={busy} onChange={set} label={t("settings.beta")} />
+    </Field>
   );
 }
 

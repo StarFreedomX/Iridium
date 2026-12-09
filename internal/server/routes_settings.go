@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"fmt"
 	"maps"
 	"net/http"
@@ -26,6 +27,7 @@ func (s *Server) settings() api.Settings {
 	t := s.m.Tuned()
 	s.cmu.Lock()
 	hidden := slices.Clone(s.cfg.QuotaHidden)
+	beta := s.cfg.Update.Beta
 	s.cmu.Unlock()
 	if hidden == nil {
 		hidden = []string{}
@@ -34,7 +36,7 @@ func (s *Server) settings() api.Settings {
 	if modes == nil {
 		modes = map[string]string{}
 	}
-	return api.Settings{IdleReap: shortDuration(t.IdleReap), QuotaHidden: hidden, Modes: modes, Lang: t.Lang}
+	return api.Settings{IdleReap: shortDuration(t.IdleReap), QuotaHidden: hidden, Modes: modes, Lang: t.Lang, Beta: beta}
 }
 
 func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
@@ -90,13 +92,35 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
 		if p.Lang != nil {
 			c.Lang = *p.Lang
 		}
+		if p.Beta != nil {
+			c.Update.Beta = *p.Beta
+		}
 	})
 	if err != nil {
 		s.error(w, err)
 		return
 	}
+	// Beta 更新 turned: what is offered looked for again (a beta found with it on is not offered
+	// once it is off), as the settings' look would.
+	if p.Beta != nil && s.Updater != nil {
+		if !*p.Beta {
+			s.Updater.Discard() // a beta downloaded goes, none is installed by itself
+		}
+		go func() {
+			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+			defer cancel()
+			s.Updater.Check(ctx)
+		}()
+	}
 	s.logf("server: %s changed the settings", callerOf(r).Name)
 	reply(w, http.StatusOK, s.settings())
+}
+
+// Beta says whether Beta 更新 is on: betas offered as updates too (the updater's Options.Beta).
+func (s *Server) Beta() bool {
+	s.cmu.Lock()
+	defer s.cmu.Unlock()
+	return s.cfg.Update.Beta
 }
 
 // SaveConfig changes the config: in memory, the session manager's live values, and the file at

@@ -857,6 +857,7 @@ export const en: Dict = {
   "settings.apps": "Bots",
   "settings.version": "Version",
   "settings.check": "Check for updates",
+  "settings.beta": "Beta updates",
   "settings.checking": "Checking",
   "settings.downloading": "Downloading",
   "settings.restarting": "Restarting",

@@ -22,6 +22,9 @@ import (
 	"github.com/kumoSleeping/iridium/internal/api"
 )
 
+// Schema is the schema version this binary migrates a database to: how many migrations it has.
+func Schema() int { return len(schema) }
+
 // schema is every version's migration, in order; PRAGMA user_version says how many ran. Only
 // ever appended to.
 var schema = []string{

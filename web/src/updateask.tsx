@@ -21,7 +21,7 @@ export const mb = (n: number) => (n >= 1 << 20 ? `${(n / (1 << 20)).toFixed(1)} 
 export function UpdateAsk({ u, anchor, open, close, may, side = "top", align = "end" }: { u: UpdateState; anchor: Element | null; open: boolean; close: () => void; may: boolean; side?: "top" | "bottom"; align?: "start" | "end" }) {
   const [busy, setBusy] = useState(false);
   // The release's notes start with its own version ("- v0.1.31: …"): the title says it already.
-  const notes = u.notes?.replace(/^\s*-?\s*v?\d+\.\d+\.\d+:\s*/, "").trim();
+  const notes = u.notes?.replace(/^\s*-?\s*v?\d+\.\d+\.\d+(?:-[\w.]+)?:\s*/, "").trim();
   const failed = u.phase === "failed" && u.error;
   const apply = () => {
     setBusy(true);

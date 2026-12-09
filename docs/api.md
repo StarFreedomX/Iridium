@@ -267,7 +267,7 @@ agent 用 `ir sh <电脑>[:目录] -- 命令`：2026-12-04 起在终端里跑（
 
 ## 设置
 
-`GET /v1/internal/settings` 给 `Settings`：`idleReap`（`"1h"`、`"15m"`，`"0"` 是不回收）、`quotaHidden`（隐藏的额度条，`<agent>:<账号>:<窗口>:<模型>`）、`modes`（agent → 新会话的审批模式，没列的用 agent 自己的）、`lang`（用户的语言 `zh`/`en`，网页设置里选的；`""` 是还没告诉过，网页发现是空的就报自己的；托管 agent 下次启动时写进系统提示）。
+`GET /v1/internal/settings` 给 `Settings`：`idleReap`（`"1h"`、`"15m"`，`"0"` 是不回收）、`quotaHidden`（隐藏的额度条，`<agent>:<账号>:<窗口>:<模型>`）、`modes`（agent → 新会话的审批模式，没列的用 agent 自己的）、`lang`（用户的语言 `zh`/`en`，网页设置里选的；`""` 是还没告诉过，网页发现是空的就报自己的；托管 agent 下次启动时写进系统提示）、`beta`（Beta 更新：查更新也算 beta 版并自动安装，配置 `update.beta`，默认关；见“更新”）。
 
 - `PUT /v1/internal/settings` 带 `SettingsPatch`，只改给了的项；`modes` 里给 `""` 是去掉那个 agent 的。时长不对、agent 没有这个模式回 400。
 - 先读配置文件，只改这几项再写回（文件里别的照旧），同时改内存：空闲回收下次判断时就用新的，审批模式从下一次拉起起。
@@ -515,7 +515,7 @@ agent 调 `ir invite`、`ir secret set` 时秘密不进它的对话：变成一�
 | `POST /v1/internal/update/check` | → `UpdateState` | 马上查一次，不下载。设置 › Iridium 每次打开都调一次（有管理权、有更新源时） |
 | `POST /v1/internal/update` | `ApplyUpdate` → `UpdateState` | `ir update`、设置里的“更新”：现在下（核对 sha256、跑一次 `iridium version` 看版本对不对），原子替换二进制（换下的留在旁边，叫 `iridium.prev`）、重启服务。新版要升库时，先把库复制成 `iridium.db.v<旧版本号>.bak`。回滚：放回这两个文件。没有更新的（`force` 除外）回 409 |
 
-更新源是配置 `update.url`：不填是 `github:kumoSleeping/Iridium`（GitHub Releases 的最新版），`off` 不查。更新全部手动（kumo，2026-11-26）：不定时查、不预先下载，“自动更新”开关去掉（配置里旧的 `update.manual`、`update.every` 读时忽略）；只在请求时查，“更新”时才下到二进制旁边的 `.iridium-update-*` 再替换。守护进程启动时清掉上次剩下的。
+更新源是配置 `update.url`：不填是 `github:kumoSleeping/Iridium`（GitHub Releases 的最新版），`off` 不查。更新全部手动（kumo，2026-11-26；打开 Beta 更新时的 beta 例外，见下，kumo，2026-12-09）：不定时查、不预先下载，“自动更新”开关去掉（配置里旧的 `update.manual`、`update.every` 读时忽略）；只在请求时查，“更新”时才下到二进制旁边的 `.iridium-update-*` 再替换。守护进程启动时清掉上次剩下的。
 
 GitHub 源：最新 Release 的 tag 是版本，正文（`<!-- iridium:assets -->` 之前，后面的大小表只给 Release 页看）是说明，资源 `iridium-<GOOS>-<GOARCH>.tar.gz`（里面的 `iridium`）或 `iridium-<GOOS>-<GOARCH>`；sha256 用资源自带的 `digest`，没有就看同一 Release 里的 `SHA256SUMS`。别的地址返回清单：
 
@@ -524,7 +524,9 @@ GitHub 源：最新 Release 的 tag 是版本，正文（`<!-- iridium:assets --
  "platforms": {"linux-arm64": {"url": "…", "sha256": "…"}}}
 ```
 
-`platforms` 里有本机的（`GOOS-GOARCH`）就用它；`url` 以 `.tar.gz` 结尾的同样解包。版本是带点的数字（可有 `v`、`-rc.1`）；`dev` 版不提示更新，`ir update --force` 照样装。重启：在 systemd 单元里就 `systemctl --user restart --no-block <单元>`，否则原地重新执行。托管进程在自己的单元里，不受影响。
+Beta 版（`v0.2.123-beta+g1a2b3c4`，CI 从 main 构建的 GitHub 预发布；kumo，2026-12-09，规则见 `docs/plan.md`“更新”）：设置的 `beta`（配置 `update.beta`，默认关）开着时查全部 release（`/releases`，不含草稿），取按发布时间最新的 beta，正式版号已 ≥ 它的数字部分时取正式版；关着只查 `releases/latest`，清单给的 beta 也不算新版。开着时守护进程每 10 分钟查一次，后台下载 beta，最近 5 分钟没人操作就装（`update.Auto`）；只装说明里库版本（`<!-- iridium:schema N -->`，清单的 `schema`）和本机相同的，别的只提示。自动装上的 beta 两次启动都没撑过 2 分钟就换回原来的程序（只换程序）并记进 `<程序>.refused`。改了这个开关，守护进程马上重查一次；关掉时丢掉已下载的 beta。
+
+`platforms` 里有本机的（`GOOS-GOARCH`）就用它；`url` 以 `.tar.gz` 结尾的同样解包。版本是带点的数字（可有 `v`、`-beta.1`，按 semver 排）；`dev` 版不提示更新，`ir update --force` 照样装。重启：在 systemd 单元里就 `systemctl --user restart --no-block <单元>`，否则原地重新执行。托管进程在自己的单元里，不受影响。
 
 设置里（有面板权的才有）：“检查更新”一个键，按下即 `POST /v1/internal/update/check`，只查；查到新版弹出一个确认框（浮在设置上，不占列表的地方）：“更新到 vX”、当前版本、大小、这一版的说明，“取消”或“更新并重启”，按了才 `POST /v1/internal/update`（下载、替换、重启；otae，2026-11-22，原先查到就直接更新）。有新版时那一行是“● 版本 vX ›”，没有自己的更新键，点这一行弹同一个框；侧栏设置键旁的“更新”也弹这个框（只留一个“更新”，otae）。旁边写状态（检查中、下载中 37%、重启中、已是最新 · 时间、更新失败）。打开设置时上次查过超过一小时就查一次（只查）。下载中那一行写进度。在这个页面上按了更新，新版一上线页面就刷新（有没发出的内容除外）；否则连接状态那里换成“↻ 刷新”，点了刷新。
 

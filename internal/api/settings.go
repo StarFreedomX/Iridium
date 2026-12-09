@@ -13,6 +13,9 @@ type Settings struct {
 	// Lang: the user's language, as a web page's settings last set it ("zh", "en"; "" not yet):
 	// hosted agents are told it from their next start.
 	Lang string `json:"lang"`
+	// Beta: Beta 更新, betas (v0.2.123-beta.1) offered as updates too, wherever the update is
+	// looked for (config update.beta; kumo, 2026-12-09). Off: stable releases only.
+	Beta bool `json:"beta"`
 }
 
 // SettingsPatch changes what it gives and nothing else. A mode "" goes back to the agent's own.
@@ -21,4 +24,5 @@ type SettingsPatch struct {
 	QuotaHidden *[]string         `json:"quotaHidden,omitempty"`
 	Modes       map[string]string `json:"modes,omitempty"`
 	Lang        *string           `json:"lang,omitempty"`
+	Beta        *bool             `json:"beta,omitempty"`
 }

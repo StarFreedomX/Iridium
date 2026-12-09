@@ -278,3 +278,10 @@ func waitAnswer(ctx context.Context, address string, d time.Duration) bool {
 	}
 	return false
 }
+
+// localBeta says whether this computer's Iridium has Beta 更新 on (config update.beta): the app's
+// own update offers betas then too (kumo, 2026-12-09).
+func localBeta() bool {
+	cfg, err := config.Load(localPath())
+	return err == nil && cfg.Update.Beta
+}

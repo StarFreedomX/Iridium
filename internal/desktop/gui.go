@@ -25,6 +25,7 @@ import (
 	"github.com/kumoSleeping/iridium/internal/computer/join"
 	"github.com/kumoSleeping/iridium/internal/macapp"
 	"github.com/kumoSleeping/iridium/internal/remote/executor"
+	"github.com/kumoSleeping/iridium/internal/store"
 	"github.com/kumoSleeping/iridium/internal/update"
 	"github.com/kumoSleeping/iridium/internal/version"
 )
@@ -75,7 +76,7 @@ func gui(o Options) int {
 	}
 	trayIcon, _ := assets.ReadFile("assets/tray.png")
 	u := &ui{icon: icon}
-	u.upd = newSelfUpdate(update.Options{}, version.Release(), u.updateChanged, u.restartApp, logf)
+	u.upd = newSelfUpdate(update.Options{Beta: localBeta, Schema: store.Schema()}, version.Tagged(), u.updateChanged, u.restartApp, logf)
 	u.joins = &Joins{Logf: logf, View: true, Record: &Record{Kind: "window"}}
 	u.joins.Record.save(nil)
 	// What the runtime is asked for more of this computer comes here to be answered (askfile.go).

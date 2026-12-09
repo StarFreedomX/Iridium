@@ -59,6 +59,10 @@ export const useAgent = (a: string) => useAgents().data?.find((x: AgentInfo) => 
 /** Iridium's settings: a non-guest's (docs/api.md "身份"); none asked for a guest. */
 export const useSettings = () => useQuery({ queryKey: ["settings"], staleTime: 60_000, enabled: manages(useMe().data), ...keptQuery("settings", orNone(api.settings)) });
 /** The update: as the stream carries it, else as asked for. */
+/** A version as the home shows it: no v, no build, no count past the tag; a beta's label kept
+ *  (v0.2.121-dev.4+g1a2b: 0.2.121; v0.2.123-beta+g1a2b3c4: 0.2.123-beta). */
+export const versionShown = (v: string) => v.replace(/^v/, "").replace(/\+.*$/, "").replace(/-dev(\.\d+)*$/, "");
+
 export function useUpdate(): { data: UpdateState | null | undefined } {
   const carried = useUpdateState();
   const q = useQuery({ queryKey: ["update"], queryFn: orNone(api.update), staleTime: 3_600_000, enabled: carried === undefined });

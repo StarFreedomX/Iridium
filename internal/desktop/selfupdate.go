@@ -20,7 +20,10 @@ import (
 // the Iridiums it is joined to. A newer one is downloaded in the background and waits; restarting
 // puts it in place and starts the app again on it. This computer's Iridium, run by the runtime
 // from the same binary, starts again on it too: the runtime sees its binary replaced
-// (runtime.go). Release builds only.
+// (runtime.go). Release builds only, a beta among them (v0.2.123-beta.1). Betas are offered as
+// this computer's Iridium's switch Beta 更新 says (localBeta; kumo, 2026-12-09): on, one downloaded
+// is put in place at the next launch by itself; off, one downloaded goes, and a beta running goes
+// on to the next stable release.
 
 const (
 	updateEvery = 6 * time.Hour    // looked for this often
@@ -34,6 +37,7 @@ type selfUpdate struct {
 	relaunch func()          // the app started again on the binary on disk
 	onDisk   func() string   // the version of the binary on disk ("": not known)
 	logf     func(string, ...any)
+	beta     func() bool // Beta 更新 on (this computer's Iridium's switch)
 
 	mu      sync.Mutex
 	st      api.UpdateState
@@ -55,7 +59,10 @@ type updView struct {
 // newSelfUpdate makes the app's update; o is the Updater's own (its Source the default where
 // empty), changed told of what is shown changing.
 func newSelfUpdate(o update.Options, release bool, changed, relaunch func(), logf func(string, ...any)) *selfUpdate {
-	s := &selfUpdate{changed: changed, relaunch: relaunch, logf: logf}
+	s := &selfUpdate{changed: changed, relaunch: relaunch, logf: logf, beta: func() bool { return false }}
+	if o.Beta != nil {
+		s.beta = o.Beta
+	}
 	s.onDisk = s.diskVersion
 	if !release {
 		return s
@@ -85,6 +92,19 @@ func (s *selfUpdate) run() {
 		return
 	}
 	if exe, err := ownExe(); err == nil {
+		// A beta downloaded before is put in place at this launch, Beta 更新 still on (kumo,
+		// 2026-12-09); off, it goes.
+		if s.beta() {
+			if v, err := update.InstallNext(exe, version.Version); err != nil {
+				s.logf("update: beta at launch: %v", err)
+			} else if v != "" {
+				s.logf("update: beta %s put in place at launch", v)
+				s.relaunch()
+				return
+			}
+		} else {
+			s.up.Discard()
+		}
 		update.DropStaged(exe, time.Hour)
 	}
 	for {
@@ -118,9 +138,17 @@ func (s *selfUpdate) check(force bool) {
 	s.mu.Unlock()
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
 	defer cancel()
+	if !s.beta() {
+		s.up.Discard() // a beta downloaded goes once Beta 更新 is off
+	}
 	v, err := s.up.Prepare(ctx)
 	if err != nil {
 		s.logf("update: %v", err)
+	}
+	if err == nil && s.beta() {
+		if err := s.up.MarkNext(); err != nil { // put in place at the next launch
+			s.logf("update: %v", err)
+		}
 	}
 	if err == nil {
 		s.mu.Lock()
