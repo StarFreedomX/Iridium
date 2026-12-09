@@ -544,3 +544,38 @@ func TestUpgradeAtPlaces(t *testing.T) {
 		t.Fatalf("got %q %v\nwant %q", m.Text, err, want)
 	}
 }
+
+// A computer paired before its type was kept (its hello alone marks it) is given the type
+// computer, to be named among the computers; an app that is none, and a node, are left.
+func TestUpgradeComputerType(t *testing.T) {
+	t.Parallel()
+	b := start(t)
+	g := b.s.gate()
+	old, _, err := g.CreateApp("oldpc", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	bot, _, err := g.CreateApp("bot", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	node, _, err := g.CreateApp("east", linkAppType)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{old.ID, node.ID} {
+		if err := b.s.st.SetMachine(id, []byte(`{"os":"linux"}`)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	_ = b.s.st.Keep(upgradePrefix+"0.2.123-computer-type", "")
+	b.s.upgrade(gatedUpgrades)
+	for id, want := range map[string]string{old.ID: api.TypeComputer, bot.ID: "", node.ID: linkAppType} {
+		if info, _ := g.Endpoint(id); info.Type != want {
+			t.Errorf("%s: type %q, want %q", info.Name, info.Type, want)
+		}
+	}
+	if _, err := g.CheckName("oldpc", api.TypeComputer); err != gate.ErrNameTaken {
+		t.Fatalf("a computer by its name: %v", err)
+	}
+}

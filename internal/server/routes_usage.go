@@ -67,8 +67,11 @@ func (s *Server) usage(w http.ResponseWriter, r *http.Request) {
 	case ref == "" && !s.manager(c):
 		only = []string{c.ID()}
 	case ref != "":
-		info, ok := s.gate().Find(ref)
-		if !ok {
+		info, err := s.gate().Resolve(ref)
+		if ambiguous(w, err) {
+			return
+		}
+		if err != nil {
 			refuse(w, http.StatusUnprocessableEntity, "no_such_app", "no such app")
 			return
 		}
@@ -84,8 +87,11 @@ func (s *Server) usage(w http.ResponseWriter, r *http.Request) {
 	if ref := r.URL.Query().Get("node"); ref != "" {
 		at, err := s.nodeRef(ref)
 		if err != nil {
-			info, ok := s.gate().FindApp(ref) // a computer's (an executor's app)
-			if !ok {
+			info, ferr := s.gate().Resolve(ref) // a computer's (an executor's app)
+			if ambiguous(w, ferr) {
+				return
+			}
+			if ferr != nil {
 				s.error(w, err)
 				return
 			}
@@ -191,8 +197,11 @@ func (s *Server) usageMove(w http.ResponseWriter, r *http.Request) {
 	if ref == "me" {
 		ref = c.ID()
 	}
-	to, ok := s.gate().Find(ref)
-	if !ok || len(req.From) == 0 || slices.Contains(req.From, to.ID) {
+	to, err := s.gate().Resolve(ref)
+	if ambiguous(w, err) {
+		return
+	}
+	if err != nil || len(req.From) == 0 || slices.Contains(req.From, to.ID) {
 		refuse(w, http.StatusBadRequest, "bad_request", "to: an app or a login there is (its id, its name, me), not one of from; from: the ids the rows have (local, \"\", Iridium, one removed)")
 		return
 	}

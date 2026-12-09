@@ -292,8 +292,8 @@ func (s *Server) machineRoutes(mux *http.ServeMux) {
 
 // putOwner is PUT /v1/internal/apps/{id}/owner: whose computer app {id} is (api.SetOwner).
 func (s *Server) putOwner(w http.ResponseWriter, r *http.Request) {
-	info, ok := s.gate().Find(r.PathValue("id"))
-	if !ok || !s.isComputer(info) {
+	info, ok := s.computerInfo(r.PathValue("id"))
+	if !ok {
 		refuse(w, http.StatusUnprocessableEntity, "no_such_computer", "no such computer")
 		return
 	}

@@ -84,6 +84,12 @@ func (s *Server) computerRef(ref string) (string, error) {
 	return "", fmt.Errorf("%w: %s", errNoComputer, ref)
 }
 
+// computerInfo is the computer ref names (its ID, name or an old name) among the computers alone
+// (a node or an app may have its name: kumo #4310).
+func (s *Server) computerInfo(ref string) (gate.EndpointInfo, bool) {
+	return s.gate().FindAppWhere(strings.TrimSpace(ref), s.isComputer)
+}
+
 // findComputer is the computer ref names (its ID, name or an old name), among the computers
 // alone: paired as one, or its executor seen or connected; or an executor connected by an ID the
 // gate has no app of (tests, the dsh plugin's).
@@ -95,7 +101,7 @@ func (s *Server) findComputer(ref string) (string, bool) {
 	if info, ok := s.gate().FindAppWhere(ref, func(info gate.EndpointInfo) bool {
 		return s.isComputer(info) || s.Remote != nil && s.Remote.Find(info.ID) != nil
 	}); ok {
-		return info.ID, true
+		return info.ID, true // its executor seen, though not paired as a computer (tests, the dsh plugin's)
 	}
 	if s.Remote != nil {
 		if mc := s.Remote.Find(ref); mc != nil {
@@ -234,6 +240,15 @@ func (s *Server) nodeName(id string) string {
 	return id
 }
 
+// ambiguous answers err when it is a name more than one app has (gate.Resolve); false otherwise.
+func ambiguous(w http.ResponseWriter, err error) bool {
+	if !errors.As(err, new(*gate.AmbiguousError)) {
+		return false
+	}
+	refuse(w, http.StatusUnprocessableEntity, "ambiguous_name", err.Error())
+	return true
+}
+
 // placeError answers a name that resolved to nothing, or a place not reached now; false for any
 // other error, left to the caller.
 func placeError(w http.ResponseWriter, err error) bool {
@@ -244,6 +259,8 @@ func placeError(w http.ResponseWriter, err error) bool {
 		refuse(w, http.StatusUnprocessableEntity, "no_such_computer", err.Error())
 	case errors.Is(err, errOffline):
 		refuse(w, http.StatusConflict, "offline", err.Error())
+	case errors.As(err, new(*gate.AmbiguousError)):
+		refuse(w, http.StatusUnprocessableEntity, "ambiguous_name", err.Error())
 	case errors.Is(err, place.ErrOldForm):
 		refuse(w, http.StatusUnprocessableEntity, "bad_place", err.Error())
 	default:

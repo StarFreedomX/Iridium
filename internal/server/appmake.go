@@ -103,8 +103,11 @@ func (s *Server) renewAppToken(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	info, found := s.gate().Find(r.PathValue("id"))
-	if !found || info.Kind != gate.KindChannel || info.Host() || s.isComputer(info) {
+	info, err := s.gate().Resolve(r.PathValue("id"))
+	if ambiguous(w, err) {
+		return
+	}
+	if err != nil || info.Kind != gate.KindChannel || info.Host() || s.isComputer(info) {
 		refuse(w, http.StatusUnprocessableEntity, "no_such_app", "no such app")
 		return
 	}

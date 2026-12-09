@@ -2,6 +2,7 @@ package gate
 
 import (
 	"errors"
+	"fmt"
 	"net/http"
 	"slices"
 	"strings"
@@ -143,6 +144,24 @@ func (g *Gate) CreateNewToken(name string) (EndpointInfo, string, error) {
 // allowed. ErrNameTaken if an app has name.
 func (g *Gate) CreateApp(name, typ string) (EndpointInfo, string, error) {
 	return g.createToken(name, typ)
+}
+
+// SetType sets app id's type (shown, and which names it is unique among: nameClass).
+func (g *Gate) SetType(id, typ string) (EndpointInfo, error) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	e, ok := g.st.endpoints[id]
+	if !ok || e.Kind != KindChannel {
+		return EndpointInfo{}, ErrNotFound
+	}
+	if e.Type == typ {
+		return infoOf(e), nil
+	}
+	e.Type = typ
+	if err := g.commitLocked(Change{Endpoints: []Endpoint{e}}); err != nil {
+		return EndpointInfo{}, err
+	}
+	return infoOf(e), nil
 }
 
 // SetOwner makes login (an ID of a login of ir_web; "" none) app id's owner.
@@ -449,13 +468,96 @@ func (g *Gate) findLocked(ref string) (Endpoint, bool) {
 		}
 		return g.byNameLocked(login, KindPanel)
 	}
-	if e, ok := g.byNameLocked(ref, KindChannel); ok {
-		return e, true
+	if e, ok, done := g.appNamedLocked(ref); done {
+		return e, ok
 	}
 	if e, ok := g.byNameLocked(ref, KindPanel); ok {
 		return e, true
 	}
 	return g.byAliasLocked(ref)
+}
+
+// appNamedLocked is the app name names (done), when it settles it: @<name> a node by its name
+// (or an old one); a name more than one app has (a computer's and a node's: nameClass) none, never
+// one of them at random (Resolve says which to write); the one app that has it.
+func (g *Gate) appNamedLocked(name string) (e Endpoint, ok, done bool) {
+	if node, at := strings.CutPrefix(strings.TrimSpace(name), "@"); at {
+		for _, e := range g.matchLocked(node, true) {
+			if e.Type == TypeIridium {
+				return e, true, true
+			}
+		}
+		return Endpoint{}, false, true
+	}
+	switch ms := g.matchLocked(name, false); len(ms) {
+	case 0:
+		return Endpoint{}, false, false
+	case 1:
+		return ms[0], true, true
+	}
+	return Endpoint{}, false, true
+}
+
+// matchLocked are the apps whose name is name (aliases: or one they had, after those by name).
+func (g *Gate) matchLocked(name string, aliases bool) []Endpoint {
+	n, err := NormalizeName(name)
+	if err != nil {
+		return nil
+	}
+	k := nameKey(n)
+	var byName, byAlias []Endpoint
+	for _, e := range g.st.endpoints {
+		switch {
+		case e.Kind != KindChannel:
+		case nameKey(e.Name) == k:
+			byName = append(byName, e)
+		case aliases && slices.ContainsFunc(e.Aliases, func(a string) bool { return nameKey(a) == k }):
+			byAlias = append(byAlias, e)
+		}
+	}
+	return append(byName, byAlias...)
+}
+
+// AmbiguousError: a name more than one app has (a computer's and a node's, kumo #4310), said
+// as each is written.
+type AmbiguousError struct {
+	Name string
+	Apps []EndpointInfo
+}
+
+func (e *AmbiguousError) Error() string {
+	var ways []string
+	for _, a := range e.Apps {
+		switch nameClass(a.Type) {
+		case TypeComputer:
+			ways = append(ways, a.Name+" the computer")
+		case TypeIridium:
+			ways = append(ways, "@"+a.Name+" the node")
+		default:
+			ways = append(ways, a.ID+" the app")
+		}
+	}
+	slices.Sort(ways)
+	return fmt.Sprintf("%q names more than one app: %s", e.Name, strings.Join(ways, ", "))
+}
+
+// Resolve is Find's answer, or why there is none: ErrNotFound, or a name more than one app has
+// (*AmbiguousError).
+func (g *Gate) Resolve(ref string) (EndpointInfo, error) {
+	if info, ok := g.Find(ref); ok {
+		return info, nil
+	}
+	g.mu.Lock()
+	ms := g.matchLocked(ref, false)
+	g.mu.Unlock()
+	if len(ms) > 1 {
+		e := &AmbiguousError{Name: strings.TrimSpace(ref)}
+		for _, m := range ms {
+			e.Apps = append(e.Apps, infoOf(m))
+		}
+		return EndpointInfo{}, e
+	}
+	return EndpointInfo{}, ErrNotFound
 }
 
 // byAliasLocked finds the app that had name before it was renamed (Endpoint.Aliases).
@@ -529,8 +631,8 @@ func (g *Gate) FindApp(ref string) (EndpointInfo, bool) {
 	if e, ok := g.st.endpoints[ref]; ok && e.Kind == KindChannel {
 		return infoOf(e), true
 	}
-	if e, ok := g.byNameLocked(ref, KindChannel); ok {
-		return infoOf(e), true
+	if e, ok, done := g.appNamedLocked(ref); done {
+		return infoOf(e), ok
 	}
 	if e, ok := g.byAliasLocked(ref); ok {
 		return infoOf(e), true

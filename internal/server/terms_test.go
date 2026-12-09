@@ -408,4 +408,9 @@ func TestPlaceForms(t *testing.T) {
 	if id, kind, err := l.s.placeRef(host, "otae@"+own); err != nil || kind != placeComputer || id != pc.ID {
 		t.Errorf("otae@%s: %q %v %v", own, id, kind, err)
 	}
+	// An app by that name alone: neither is taken at random.
+	var e api.Error
+	if code := l.do("socket", "DELETE", "/v1/internal/apps/otae", nil, &e); code != 422 || e.Code != "ambiguous_name" || !strings.Contains(e.Message, "@otae the node, otae the computer") {
+		t.Errorf("removed by an ambiguous name: %d %+v", code, e)
+	}
 }

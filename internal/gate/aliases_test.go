@@ -1,6 +1,7 @@
 package gate
 
 import (
+	"errors"
 	"path/filepath"
 	"slices"
 	"testing"
@@ -126,5 +127,22 @@ func TestNamesPerType(t *testing.T) {
 	}
 	if _, err := g.CheckName("mac", ""); err != nil {
 		t.Fatalf("an app by a computer's and a node's name: %v", err)
+	}
+	// By the name alone: neither at random; Resolve says how each is written. @mac: the node.
+	if info, ok := g.Find("mac"); ok {
+		t.Fatalf("Find(mac) picked %+v", info)
+	}
+	if info, ok := g.FindApp("mac"); ok {
+		t.Fatalf("FindApp(mac) picked %+v", info)
+	}
+	var amb *AmbiguousError
+	if _, err := g.Resolve("mac"); !errors.As(err, &amb) || err.Error() != `"mac" names more than one app: @mac the node, mac the computer` {
+		t.Fatalf("Resolve(mac): %v", err)
+	}
+	if info, ok := g.Find("@mac"); !ok || info.Type != TypeIridium {
+		t.Fatalf("Find(@mac): %+v %v", info, ok)
+	}
+	if info, err := g.Resolve(mac.ID); err != nil || info.ID != mac.ID {
+		t.Fatalf("Resolve by ID: %+v %v", info, err)
 	}
 }

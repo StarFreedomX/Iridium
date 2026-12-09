@@ -424,8 +424,11 @@ func (s *Server) removeRef(ref string) error {
 	if gate.IsHostRef(ref) {
 		return gate.ErrLocal
 	}
-	info, ok := s.gate().Find(ref)
-	if !ok {
+	info, err := s.gate().Resolve(ref)
+	if err != nil && !errors.Is(err, gate.ErrNotFound) {
+		return err
+	}
+	if err != nil {
 		if err := s.web().RevokeInvite(ref); !errors.Is(err, webapp.ErrNotFound) {
 			return err
 		}
@@ -451,8 +454,11 @@ func (s *Server) removeLogin(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) dropLogin(w http.ResponseWriter, appRef, login string) {
-	info, ok := s.gate().Find(appRef)
-	if !ok || info.Kind != gate.KindChannel || info.Host() {
+	info, err := s.gate().Resolve(appRef)
+	if ambiguous(w, err) {
+		return
+	}
+	if err != nil || info.Kind != gate.KindChannel || info.Host() {
 		refuse(w, http.StatusUnprocessableEntity, "no_such_app", "no such app: "+appRef)
 		return
 	}
@@ -495,8 +501,11 @@ func (s *Server) setDevice(w http.ResponseWriter, r *http.Request, ref string) {
 	if ref == "" {
 		ref = c.ID()
 	}
-	info, ok := s.gate().Find(ref)
-	if !ok {
+	info, err := s.gate().Resolve(ref)
+	if ambiguous(w, err) {
+		return
+	}
+	if err != nil {
 		refuse(w, http.StatusUnprocessableEntity, "no_such_app", "no such app or login")
 		return
 	}
@@ -841,6 +850,7 @@ func (s *Server) gateDone(w http.ResponseWriter, err error) {
 	switch {
 	case err == nil:
 		reply(w, http.StatusOK, map[string]any{"ok": true})
+	case ambiguous(w, err):
 	case errors.As(err, &ne):
 		reply(w, http.StatusUnprocessableEntity, api.Error{Code: "bad_name", Message: err.Error(), NameError: ne.Code})
 	case errors.Is(err, gate.ErrNotFound), errors.Is(err, webapp.ErrNotFound):
@@ -871,8 +881,11 @@ func (s *Server) loginAvatarURL(app, login string) string {
 // appLogin is the app {id} (its ID or name) of a request and its login {login}, one of another
 // app than ir_web; when there is none it has answered.
 func (s *Server) appLogin(w http.ResponseWriter, r *http.Request) (app, login string, ok bool) {
-	info, found := s.gate().Find(r.PathValue("id"))
-	if !found || info.Kind != gate.KindChannel || info.Host() {
+	info, err := s.gate().Resolve(r.PathValue("id"))
+	if ambiguous(w, err) {
+		return "", "", false
+	}
+	if err != nil || info.Kind != gate.KindChannel || info.Host() {
 		refuse(w, http.StatusUnprocessableEntity, "no_such_app", "no such app: "+r.PathValue("id"))
 		return "", "", false
 	}

@@ -509,9 +509,10 @@ func (s *Server) agentHere(c caller, _ *http.Request) bool {
 	return c.byAgent() && (c.via == "" || s.viaLink(c))
 }
 
-// hostAgent: agentHere, of a turn not a guest's (a guest's keeps to its own computer, and never
-// reaches a Link): it uses the host as one not a guest does, its terminals and folders listed
-// too; across a Link, whoever's turn (kumo, 2026-12-09: every host in a Link).
+// hostAgent: agentHere, of a turn of one not a guest's (nonGuest: an app's and a Bot's are a
+// guest's, kumo #273/#288), or of a turn another Iridium linked here called (calledAt: every host
+// in a Link, whoever's turn; kumo, 2026-12-09, #4334): it uses the host as one not a guest does,
+// its terminals and folders listed too.
 func (s *Server) hostAgent(c caller, r *http.Request) bool {
-	return s.agentHere(c, r) && (!c.Web() || s.nonGuest(c))
+	return s.agentHere(c, r) && (s.nonGuest(c) || s.calledAt(c) != "")
 }

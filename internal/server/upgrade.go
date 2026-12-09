@@ -64,6 +64,7 @@ var gatedUpgrades = []upgradeStep{
 	{"0.2.121-computer-groups", (*Server).upgradeComputerGroups},
 	{"0.2.122-link-login-names", (*Server).upgradeLinkLoginNames},
 	{"0.2.123-at-places", (*Server).upgradeAtPlaces},
+	{"0.2.123-computer-type", (*Server).upgradeComputerType},
 }
 
 // upgrade runs each step of list not yet done, in order.
@@ -823,7 +824,7 @@ func (s *Server) upgradeAtPlaces() error {
 				return head + place.Here + ":"
 			case strings.HasPrefix(name, "@"):
 			default:
-				if info, ok := s.gate().FindApp(name); ok && isNode(info) {
+				if _, ok := s.gate().FindAppWhere(name, isNode); ok {
 					return head + "@" + name + ":"
 				}
 			}
@@ -838,5 +839,28 @@ func (s *Server) upgradeAtPlaces() error {
 		fixed++
 	}
 	s.logf("server: upgrade: %d messages' places written <computer>@<node>", fixed)
+	return nil
+}
+
+// upgradeComputerType: a computer's name is unique among computers' alone since 2026-12-09
+// (kumo #4310, gate nameClass), by its type. One paired before its type was kept (its executor's
+// hello its only mark: the machines table) is given the type computer, to be named among them.
+func (s *Server) upgradeComputerType() error {
+	rows, err := s.st.Machines()
+	if err != nil {
+		return err
+	}
+	set := 0
+	for _, r := range rows {
+		info, ok := s.gate().Endpoint(r.Terminal)
+		if !ok || info.Kind != gate.KindChannel || info.Host() || info.Type == api.TypeComputer || isNode(info) {
+			continue
+		}
+		if _, err := s.gate().SetType(info.ID, api.TypeComputer); err != nil {
+			return err
+		}
+		set++
+	}
+	s.logf("server: upgrade: %d computers given the type computer", set)
 	return nil
 }
