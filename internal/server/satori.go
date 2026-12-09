@@ -43,8 +43,10 @@ func (s *Server) withSatori(next http.Handler) http.Handler {
 			r = r.WithContext(context.WithValue(r.Context(), firstKey{}, self))
 		}
 		// An agent's ir about itself in a turn another Iridium called (its card, its nick, its
-		// turn's end): answered there, where its channels are, its ids that Iridium's (agentir.go).
-		if callerSelf(r) && s.toCaller(w, r) {
+		// turn's end), or at a computer there (ir sh, a file linked): answered there, where its
+		// channels are, its ids that Iridium's, the computers the person its turn is for has
+		// (agentir.go).
+		if (callerSelf(r) || s.callerPlace(r)) && s.toCaller(w, r) {
 			return
 		}
 		// This machine's own ways in logged in as a person may still name themselves "local" (an
@@ -123,7 +125,7 @@ func (b satoriBackend) irCaller(cl caller) (satori.Caller, bool) {
 		// Its turn's login; none known, the host's. Either way only the name it speaks by:
 		// what it may do is its machine's (Self).
 		id = gate.HostIdentity
-		if o, ok := b.s.originOf(cl.session); ok {
+		if o, ok := b.s.turnOf(cl.session); ok {
 			id = o
 		}
 	}

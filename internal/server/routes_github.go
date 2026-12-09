@@ -55,7 +55,7 @@ func (s *Server) turnMember(c caller, session string) string {
 	if session == "" {
 		return githubMember(c)
 	}
-	o, ok := s.originOf(session)
+	o, ok := s.turnOf(session)
 	if !ok || o.App == gate.HostID {
 		return ""
 	}

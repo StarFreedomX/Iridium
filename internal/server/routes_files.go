@@ -276,7 +276,9 @@ func (s *Server) linkPath(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	c := callerOf(r)
-	if req.Ref != "" || (!c.socket && s.farRuns(c.session)) {
+	// One another Iridium runs: its link there (linkThere); a file at a computer here, sent on
+	// as such (callerPlace), read here as for an agent run here in the same turn.
+	if req.Ref != "" || (!c.socket && s.farRuns(c.session) && !s.computerHere(req.Path)) {
 		s.linkFar(w, r, c, req.Ref)
 		return
 	}
@@ -502,4 +504,4 @@ func (s *Server) farAgentOnly(h http.HandlerFunc) http.HandlerFunc {
 }
 
 // agentHere: c is an agent this Iridium runs (in a turn of anyone's), not one another runs.
-func agentHere(c caller, _ *http.Request) bool { return c.byAgent() && c.far == "" }
+func agentHere(c caller, _ *http.Request) bool { return c.byAgent() && c.far == "" && c.linked == "" }
