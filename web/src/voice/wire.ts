@@ -60,12 +60,17 @@ export class Clock {
   }
 }
 
-/** How much of a speaker's words wait before they play, and when the queue counts as behind, in
- *  ms: the spread of how long its frames took, nearly the worst of them (a frame later than what
- *  waits is a gap in the middle of a word, heard far more than the wait is), a frame and a little
- *  over it. */
+/** How far past target (ms) a speaker's queue is so far behind that its oldest go: the link is
+ *  broken, not slow. Short of it, nothing said is dropped; the queue catches up by playing faster
+ *  (play.worklet.js). */
+export const CAP = 3000;
+
+/** How much of a speaker's words wait before they play, and when the queue is to let its oldest
+ *  go, in ms: the spread of how long its frames took, nearly the worst of them (a frame later than
+ *  what waits is a gap in the middle of a word, heard far more than the wait is), a frame and a
+ *  little over it; CAP past that. */
 export function playout(delays: number[], frame: number): { target: number; max: number } {
   const spread = delays.length >= 8 ? pct(delays, 0.98)! - pct(delays, 0.05)! : 60;
   const target = Math.round(Math.min(800, Math.max(60, spread + frame + 20)));
-  return { target, max: target + Math.max(240, target) };
+  return { target, max: target + CAP };
 }

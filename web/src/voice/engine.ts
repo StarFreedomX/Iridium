@@ -1,11 +1,12 @@
 // A room's audio in this page (docs/voice.md). Up: the microphone (the browser's echo cancelling;
-// the noise taken out as chosen: the browser's, or RNNoise and a gate) → 20 ms blocks
-// (capture.worklet.js) → Opus at the quality's rate → the room's WebSocket. Down: a frame → its
-// speaker's decoder → the speaker's queue (play.worklet.js) → mixed and played.
+// the noise taken out as chosen: the browser's, or RNNoise) → 20 ms blocks (capture.worklet.js) →
+// Opus at the quality's rate → the room's WebSocket. Down: a frame → its speaker's decoder → the
+// speaker's queue (play.worklet.js) → mixed and played.
 //
 // The way is TCP: a frame is late, never lost. So nothing here repairs; it measures how late (the
 // room's clock, by pings) and keeps what waits short: a frame is not sent while the socket still
-// holds older ones, and a queue too far behind lets go of its oldest.
+// holds older ones, and a queue behind catches up by playing faster, never by dropping words
+// (only seconds behind, a link that is broken).
 //
 // Nothing is cut at full level, on either side: a cut is a click. Whatever would cut what is sent
 // (muting, another microphone, the encoder set again) is done with the capture hushed first.
@@ -17,17 +18,18 @@ import captureURL from "./capture.worklet.js?url&no-inline";
 import playURL from "./play.worklet.js?url&no-inline";
 import { t } from "../i18n";
 import { toast } from "../toast";
-import { GATE_MIN, getVoice, micLevels, NONE, setVoice, type Member, type Voice } from "./state";
+import { getVoice, NONE, setVoice, type Member, type Voice } from "./state";
 import { Clock, pack, pct, playout, since, low32, unpack } from "./wire";
 
 const RATE = 48000;
-/** The qualities, low to high: the rate, a frame's length, and whether nothing is sent while
- *  silent. The lowest saves what it can; the others send all the time (the starts of words are
- *  never cut, and the listener's queue stays even), the highest in frames half as long. */
+/** The qualities, low to high: the rate and a frame's length, the highest in frames half as long.
+ *  At each, a silent microphone sends next to nothing (Opus's DTX: a mark of silence, not sent on,
+ *  and a frame of its background noise every 400 ms; kumo, 2026-12-09): five in a room who all
+ *  sent all the time gave each listener 200 frames a second, most of them silence. */
 const LEVELS = [
-  { bitrate: 12_000, frame: 40, dtx: true },
-  { bitrate: 24_000, frame: 40, dtx: false },
-  { bitrate: 40_000, frame: 20, dtx: false },
+  { bitrate: 12_000, frame: 40 },
+  { bitrate: 24_000, frame: 40 },
+  { bitrate: 40_000, frame: 20 },
 ];
 const LEVEL = { low: 0, mid: 1, high: 2 } as const;
 /** How much may wait in the socket, in seconds of the voice at its rate: past FULL a new frame
@@ -43,8 +45,13 @@ const WINDOW = 30_000; // what the shown numbers cover
 const SPEAKING = 350; // heard this long ago, still speaking
 /** A frame this much later after the one before it than it was caught after it: the link stalled. */
 const STALL = 300;
-/** A coder with this many blocks or frames waiting has fallen behind. */
+/** An encoder with this many blocks waiting has fallen behind (a busy computer). */
 const BEHIND = 8;
+/** A decoder with this many frames waiting has: far over the seconds of frames a stalled link
+ *  gives at once, which are to be heard whole. */
+const BURST = 256;
+/** A speaker's frame caught this much (ms) after the one before it follows a silence. */
+const APART = 150;
 /** A decoded chunk with a sample over this is a voice (not the hiss of a silent microphone). */
 const VOICED = 0.02;
 
@@ -82,10 +89,12 @@ type Session = {
   fedEnd: number;
   /** When this member's voice was last loud enough to be one. */
   spokeAt: number;
-  speakers: Map<number, { decoder: AudioDecoder; clock: number; at: number; heard: number; delays: number[]; due: { target: number; max: number } }>;
+  /** clock: the last frame's, as caught; at: when it came; held: a frame after a silence, till
+   *  the next shows whether words follow it (hear). */
+  speakers: Map<number, { decoder: AudioDecoder; clock: number; at: number; held: Uint8Array | null; heard: number; delays: number[]; due: { target: number; max: number } }>;
   nets: { at: number; ms: number }[];
   buffer: number | null;
-  total: { frames: number; late: number; gaps: number; skipped: number; unsent: number; stalls: number; up: number; down: number; nets: number[]; since: number };
+  total: { frames: number; late: number; gaps: number; skipped: number; sped: number; unsent: number; stalls: number; up: number; down: number; nets: number[]; since: number };
   timers: ReturnType<typeof setInterval>[];
   retry?: ReturnType<typeof setTimeout>;
 };
@@ -187,7 +196,7 @@ export async function join(room: string) {
     speakers: new Map(),
     nets: [],
     buffer: null,
-    total: { frames: 0, late: 0, gaps: 0, skipped: 0, unsent: 0, stalls: 0, up: 0, down: 0, nets: [], since: performance.now() },
+    total: { frames: 0, late: 0, gaps: 0, skipped: 0, sped: 0, unsent: 0, stalls: 0, up: 0, down: 0, nets: [], since: performance.now() },
     timers: [],
   };
   cur = s;
@@ -196,19 +205,17 @@ export async function join(room: string) {
   // What is played, to a test that listens for clicks in it (scripts/voicepop.mjs).
   const tap = (globalThis as { __irVoiceTap?: (pcm: Float32Array) => void }).__irVoiceTap;
   if (tap) s.play.port.postMessage({ tap: true });
-  s.play.port.onmessage = (e: MessageEvent<{ waited: number | null; late: number; gaps: number; skipped: number; played?: Float32Array }>) => {
+  s.play.port.onmessage = (e: MessageEvent<{ waited: number | null; late: number; gaps: number; skipped: number; sped: number; played?: Float32Array }>) => {
     if (e.data.played) return tap?.(e.data.played);
     if (e.data.waited !== null) s.buffer = e.data.waited;
     s.total.late += e.data.late;
     s.total.gaps += e.data.gaps;
     s.total.skipped += e.data.skipped;
+    s.total.sped += e.data.sped;
   };
   wire(s);
-  let told = 0;
-  s.capture.port.onmessage = (e: MessageEvent<{ pcm: Float32Array<ArrayBuffer>; t: number; level: number; open: boolean }>) => {
+  s.capture.port.onmessage = (e: MessageEvent<{ pcm: Float32Array<ArrayBuffer>; t: number }>) => {
     const { pcm, t } = e.data;
-    // How loud, to the gate's bar: every third block.
-    if (micLevels.size && ++told % 3 === 0) micLevels.forEach((f) => f(20 * Math.log10(Math.max(e.data.level, 1e-5)), e.data.open && !s.held));
     const end = (t + pcm.length / RATE) * 1000;
     const second = Math.floor(t);
     if (second !== s.ctxSecond) {
@@ -237,23 +244,14 @@ export async function join(room: string) {
   connect(s);
 }
 
-/** The microphone's nodes joined up: through RNNoise when it is there, the gate on with it. */
+/** The microphone's nodes joined up: through RNNoise when it is there. */
 function wire(s: Session) {
   if (s.rnnoise) s.source.connect(s.rnnoise).connect(s.capture);
   else s.source.connect(s.capture);
-  gate();
   // A microphone muted from outside the page (a headset's key, the system's) is muted to the others too.
   for (const t of s.mic.getAudioTracks()) t.onmute = t.onunmute = () => tell(s);
   // RNNoise asked for and not to be had: the browser's own, shown as what is on.
   if (getVoice().noise === "strong" && !s.rnnoise) setVoice({ noise: "browser" });
-}
-
-/** The gate as the settings say now: at the level set; at the bar's lowest, not at all. */
-export function gate() {
-  const s = cur;
-  if (!s) return;
-  const db = getVoice().gate;
-  s.capture.port.postMessage({ gate: db > GATE_MIN, mark: 10 ** (db / 20) });
 }
 
 /** Whether this member is muted, to the room: by its key here, or the microphone from outside. */
@@ -352,9 +350,9 @@ function level(s: Session, to: number) {
     if (s.over || s.level !== to) return;
     const l = LEVELS[to]!;
     const config: AudioEncoderConfig = { codec: "opus", sampleRate: RATE, numberOfChannels: 1, bitrate: l.bitrate };
-    // Speech, the level's frames, nothing but a mark while silent where it says so; a browser
-    // that knows only some of these still encodes.
-    const opus = { frameDuration: l.frame * 1000, usedtx: l.dtx };
+    // Speech, the level's frames, nothing but a mark while silent; a browser that knows only some
+    // of these still encodes.
+    const opus = { frameDuration: l.frame * 1000, usedtx: true };
     let use = config;
     for (const c of [{ ...config, opus: { ...opus, application: "voip", signal: "voice" } }, { ...config, opus }] as AudioEncoderConfig[]) {
       if ((await AudioEncoder.isConfigSupported(c).catch(() => null))?.supported) {
@@ -428,7 +426,7 @@ function hear(s: Session, buf: ArrayBuffer) {
         a.close();
         const me = s.speakers.get(id);
         if (!me) return;
-        // Speaking: a voice in what came, not the frames themselves (a member may send all the time).
+        // Speaking: a voice in what came, not the frames themselves (some are a silence's noise).
         for (let i = 0; i < pcm.length; i += 8) {
           if (Math.abs(pcm[i]!) > VOICED) {
             me.heard = performance.now();
@@ -441,8 +439,9 @@ function hear(s: Session, buf: ArrayBuffer) {
       error: () => {},
     });
     decoder.configure({ codec: "opus", sampleRate: RATE, numberOfChannels: 1 });
-    s.speakers.set(id, (sp = { decoder, clock: 0, at: 0, heard: 0, delays: [], due: playout([], 40) }));
+    s.speakers.set(id, (sp = { decoder, clock: 0, at: 0, held: null, heard: 0, delays: [], due: playout([], 40) }));
   }
+  const after = sp.at ? since(f.clock, sp.clock) : Infinity;
   if (s.clock.ready) {
     const ms = since(low32(now + s.clock.offset), f.clock);
     // A clock set before the first good ping can be seconds off: not counted.
@@ -455,13 +454,25 @@ function hear(s: Session, buf: ArrayBuffer) {
       sp.due = playout(sp.delays, 40);
     }
   }
-  if (sp.at && now - sp.at - since(f.clock, sp.clock) > STALL) s.total.stalls++;
+  if (sp.at && now - sp.at - after > STALL) s.total.stalls++;
   sp.clock = f.clock;
   sp.at = now;
   s.total.frames++;
+  // A frame after a silence waits for the next: words follow it, or it was alone, the background
+  // noise a silent speaker's encoder gives every 400 ms, let go. Into the queue, those would pile
+  // up while a long target waits (a frame alone is never played), ahead of the next words.
+  if (after > APART) return void (sp.held = f.opus);
+  if (sp.held) decode(s, sp, sp.held);
+  sp.held = null;
+  decode(s, sp, f.opus);
+}
+
+/** Frames given to decoders: their chunks' timestamps, which only have to go up. */
+let decoded = 0;
+function decode(s: Session, sp: { decoder: AudioDecoder }, opus: Uint8Array) {
   // A decoder that has fallen behind: this frame is let go (counted with those dropped as late).
-  if (sp.decoder.decodeQueueSize > BEHIND) return void s.total.late++;
-  if (sp.decoder.state === "configured") sp.decoder.decode(new EncodedAudioChunk({ type: "key", timestamp: s.total.frames * 20_000, data: f.opus }));
+  if (sp.decoder.decodeQueueSize > BURST) return void s.total.late++;
+  if (sp.decoder.state === "configured") sp.decoder.decode(new EncodedAudioChunk({ type: "key", timestamp: ++decoded * 20_000, data: opus }));
 }
 
 /** The numbers and who speaks, to the keys. */
@@ -476,7 +487,7 @@ function show(s: Session) {
   const round = (x: number | null) => (x === null ? null : Math.round(x));
   const out = Math.round(((s.ctx.outputLatency || 0) + (s.ctx.baseLatency || 0)) * 1000);
   const prev = getVoice();
-  const numbers = { rtt: round(s.clock.rtt), net: round(pct(nets, 0.5)), net95: round(pct(nets, 0.95)), buffer: round(s.buffer), out, late: s.total.late, unsent: s.total.unsent, stalls: s.total.stalls, up: s.total.up, down: s.total.down, kbps: LEVELS[Math.max(0, s.level)]!.bitrate / 1000 };
+  const numbers = { rtt: round(s.clock.rtt), net: round(pct(nets, 0.5)), net95: round(pct(nets, 0.95)), buffer: round(s.buffer), out, late: s.total.late, unsent: s.total.unsent, stalls: s.total.stalls, sped: Math.round(s.total.sped), up: s.total.up, down: s.total.down, kbps: LEVELS[Math.max(0, s.level)]!.bitrate / 1000 };
   // How late each of the others is heard: the way here (the middle of its last frames), the wait
   // in the buffer, the way out of the device.
   const delays: Record<number, number> = {};
@@ -492,7 +503,7 @@ function report(s: Session) {
   const l = LEVELS[Math.max(0, s.level)]!;
   const ua = navigator.userAgent;
   const platform = `${/iPhone|iPad/.test(ua) ? "iOS" : /Android/.test(ua) ? "Android" : /Mac/.test(ua) ? "Mac" : /Windows/.test(ua) ? "Windows" : "Linux"} ${/Firefox\/\d+/.exec(ua)?.[0] ?? /Edg\/\d+/.exec(ua)?.[0] ?? /Chrome\/\d+/.exec(ua)?.[0] ?? /Version\/\d+/.exec(ua)?.[0] ?? ""}`;
-  const stats = { rtt: s.clock.rtt ?? 0, netP50: pct(t.nets, 0.5) ?? 0, netP95: pct(t.nets, 0.95) ?? 0, netMax: t.nets.length ? Math.max(...t.nets) : 0, buffer: s.buffer ?? 0, frames: t.frames, late: t.late, gaps: t.gaps, skipped: t.skipped, unsent: t.unsent, stalls: t.stalls, seconds: (performance.now() - t.since) / 1000, path: "ws", codec: `opus@${l.bitrate}/${l.frame}${v.quality === "auto" ? " auto" : ""} ns=${s.rnnoise ? "rnnoise" : v.noise} agc=${v.gain ? 1 : 0}`, platform };
+  const stats = { rtt: s.clock.rtt ?? 0, netP50: pct(t.nets, 0.5) ?? 0, netP95: pct(t.nets, 0.95) ?? 0, netMax: t.nets.length ? Math.max(...t.nets) : 0, buffer: s.buffer ?? 0, frames: t.frames, late: t.late, gaps: t.gaps, skipped: t.skipped, sped: Math.round(t.sped), unsent: t.unsent, stalls: t.stalls, seconds: (performance.now() - t.since) / 1000, path: "ws", codec: `opus@${l.bitrate}/${l.frame}${v.quality === "auto" ? " auto" : ""} ns=${s.rnnoise ? "rnnoise" : v.noise} agc=${v.gain ? 1 : 0}`, platform };
   say(s, { op: "stats", stats });
 }
 

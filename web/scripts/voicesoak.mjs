@@ -1,5 +1,5 @@
 // Minutes in a room, to see what grows with time: one page speaks a recording (looped), another
-// listens, both with the voice's panel open (the gate's bar drawing). Every 20 s, of each page:
+// listens, both with the voice's panel open (its numbers drawing). Every 20 s, of each page:
 // how late its main thread runs (the worst of a 100 ms timer), its heap, and what the panel
 // measures. Nothing should climb.
 //   CHROME=<chrome> node scripts/voicesoak.mjs <base URL> <speech.wav, 48 kHz mono> [minutes]
