@@ -207,7 +207,7 @@ func (s *Server) answersIn(c caller, id string) bool {
 	if c.byAgent() {
 		return false // people and apps answer; an agent, only where it may use the session
 	}
-	if !s.nonGuest(c) {
+	if !s.nonGuestAt(c, id) {
 		// The asks of its own turns alone, in a channel it enters (mayAnswerAsGuest).
 		st, err := s.ss.State(id)
 		if err != nil || !slices.ContainsFunc(st.Asks, func(a api.Ask) bool {

@@ -44,7 +44,7 @@ func (s *Server) profileRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /v1/internal/self", s.selfGet)
 	mux.HandleFunc("PATCH /v1/internal/self", s.selfPatch)
 	mux.HandleFunc("GET /v1/internal/members/{who}", s.memberCardGet)
-	mux.HandleFunc("PATCH /v1/internal/members/{who}", s.nonGuestOr(s.itself("who"), s.memberCardPatch))
+	mux.HandleFunc("PATCH /v1/internal/members/{who}", s.nonGuestOr(s.itselfOrLinked("who"), s.memberCardPatch))
 	mux.HandleFunc("GET /v1/internal/channels/{id}/profile", s.channelProfileGet)
 	mux.HandleFunc("PATCH /v1/internal/channels/{id}", s.nonGuestOr(s.guestHereOr(s.itself("id")), s.channelProfilePatch))
 	mux.HandleFunc("POST /v1/internal/recall", s.recall)
@@ -646,6 +646,9 @@ func (s *Server) profileFault(w http.ResponseWriter, err error) {
 }
 
 func (s *Server) memberCardGet(w http.ResponseWriter, r *http.Request) {
+	if s.nodeMember(w, r) {
+		return
+	}
 	c := callerOf(r)
 	id, person, err := s.who(r.Context(), c, r.PathValue("who"))
 	if err != nil {
@@ -675,6 +678,9 @@ func (s *Server) memberCardGet(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) memberCardPatch(w http.ResponseWriter, r *http.Request) {
+	if s.nodeMember(w, r) {
+		return
+	}
 	c := callerOf(r)
 	id, person, err := s.who(r.Context(), c, r.PathValue("who"))
 	if err != nil {

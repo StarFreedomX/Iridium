@@ -519,6 +519,19 @@ func (s *Server) nonGuestOr(ok func(c caller, r *http.Request) bool, h http.Hand
 	}
 }
 
+// itselfOrLinked: c is the agent the request's path value param names (itself), or another
+// Iridium's person and it names an agent of a channel its link shares (linkAt): its card.
+func (s *Server) itselfOrLinked(param string) func(c caller, r *http.Request) bool {
+	itself := s.itself(param)
+	return func(c caller, r *http.Request) bool {
+		if itself(c, r) {
+			return true
+		}
+		id, ok := store.SessionOfMember(r.PathValue(param))
+		return ok && s.linkAt(c, id)
+	}
+}
+
 // itself: c is an agent and the request's path value param names its own session (its id, the
 // member it is, its name, or "self").
 func (s *Server) itself(param string) func(c caller, r *http.Request) bool {

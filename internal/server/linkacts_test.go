@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/kumoSleeping/iridium/internal/api"
+	"github.com/kumoSleeping/iridium/internal/gate"
 	"github.com/kumoSleeping/iridium/internal/satori"
 	"github.com/kumoSleeping/iridium/internal/store"
 )
@@ -101,10 +102,9 @@ func TestLinkRemoteActs(t *testing.T) {
 		t.Fatalf("its role at B: %+v", role)
 	}
 
-	// What A does not let a guest do: a mode that asks nobody; an agent of a channel not shared.
-	if code := b.do("web", "PUT", "/v1/internal/sessions/"+rec+"/mode", api.SetMode{Mode: "bypassPermissions"}, nil); code != 403 {
-		t.Fatalf("a bypass mode from B: %d", code)
-	}
+	// As one of A's people not a guest (kumo, 2026-12-09): a mode that asks nobody too. Not an
+	// agent of a channel not shared.
+	b.want(200, "web", "PUT", "/v1/internal/sessions/"+rec+"/mode", api.SetMode{Mode: "bypassPermissions"}, nil)
 	var made satori.Channel
 	a.wantSat(200, "web", "channel.create", map[string]any{"data": map[string]any{"name": "hall"}, "_data": map[string]any{"cwd": a.work}}, &made)
 	a.want(200, "web", "POST", "/v1/internal/channels/"+made.ID+"/members", api.NewMember{Agent: api.AgentClaude, Nick: "Rio"}, nil)
@@ -185,10 +185,6 @@ func TestLinkRemoteChannelCreate(t *testing.T) {
 	if at < 0 || rows[at].Order != 12345 || !rows[at].Pinned || rows[at].Color != "blue" {
 		t.Fatalf("its place, pin and colour at A: %+v", rows)
 	}
-	// Not into another group.
-	if code := b.sat("web", "channel.update", map[string]any{"channel_id": made.ID, "_data": map[string]any{"workspace": 0}}, nil); code < 400 {
-		t.Fatalf("moved out of its group from B: %d", code)
-	}
 	// Another folder; a group not shared.
 	if code := b.sat("web", "channel.create", map[string]any{"guild_id": guild, "_data": map[string]any{"cwd": a.work}}, nil); code < 400 {
 		t.Fatalf("a channel in another folder from B: %d", code)
@@ -199,5 +195,70 @@ func TestLinkRemoteChannelCreate(t *testing.T) {
 	}
 	if code := b.sat("web", "channel.create", map[string]any{"guild_id": fmt.Sprint(node, "/", h)}, nil); code < 400 {
 		t.Fatalf("a channel in a group not shared from B: %d", code)
+	}
+	// Into another group, as one of A's people not a guest moves it (kumo, 2026-12-09).
+	b.wantSat(200, "web", "channel.update", map[string]any{"channel_id": made.ID, "_data": map[string]any{"workspace": 0}}, nil)
+}
+
+// Link is free (kumo, 2026-12-09: 本地能做的远端一样; Link 互信, 对方的人不是访客): a person here
+// reads and does to an agent of a channel another Iridium shares what one of that one's own
+// people not a guest does: its whole state (its modes that ask nobody too), its rules, its card
+// edited, a mode that asks nobody; an agent here of a turn of one not a guest's, or of a turn of
+// that Iridium's own person, reads it as that person does; one of a guest's turn none of it.
+func TestLinkRemoteFree(t *testing.T) {
+	t.Parallel()
+	b, a := start(t), start(t)
+	node, room, _ := remoteRoom(t, a, b)
+	var ms api.ChannelMembers
+	a.want(200, "web", "POST", "/v1/internal/channels/"+room+"/members", api.NewMember{Agent: api.AgentClaude, Nick: "Mio"}, &ms)
+	worker := ""
+	for _, m := range ms.Members {
+		if m.Session != "" {
+			worker = m.Session
+		}
+	}
+	rec := url.PathEscape(node + "/" + worker)
+
+	var st api.SessionState
+	b.want(200, "web", "GET", "/v1/internal/sessions/"+rec, nil, &st)
+	if !slices.Contains(st.Modes, "bypassPermissions") || st.Asks == nil {
+		t.Fatalf("its state from B, as one not a guest has it: %+v", st)
+	}
+	b.want(200, "web", "PUT", "/v1/internal/sessions/"+rec+"/mode", api.SetMode{Mode: "bypassPermissions"}, nil)
+	b.want(200, "web", "GET", "/v1/internal/sessions/"+rec+"/rules", nil, nil)
+	b.want(200, "web", "DELETE", "/v1/internal/sessions/"+rec+"/rules", nil, nil)
+
+	// Its card, edited from B.
+	persona := "reads FASTSTREAM"
+	b.want(200, "web", "PATCH", "/v1/internal/members/"+url.PathEscape(node+"/agent:"+worker), api.ProfilePatch{Persona: &persona}, nil)
+	var card api.MemberCard
+	a.want(200, "web", "GET", "/v1/internal/members/agent:"+worker, nil, &card)
+	if card.Persona != persona {
+		t.Fatalf("its card at A: %+v", card)
+	}
+	b.want(200, "web", "GET", "/v1/internal/members/"+url.PathEscape(node+"/agent:"+worker), nil, &card)
+	if card.Persona != persona {
+		t.Fatalf("its card read from B: %+v", card)
+	}
+
+	// A command not waiting anywhere: none (no longer refused as words not its own).
+	b.wantSat(422, "web", "message.delete", map[string]any{"channel_id": node + "/" + room, "message_id": "no-such-input"}, nil)
+
+	// B's agents: of a turn of one not a guest's, of a turn of A's own person; not a guest's.
+	mine := b.create(200, "socket", api.NewSession{Agent: api.AgentClaude, Cwd: b.work, Text: "hello"})
+	b.waitReply("socket", mine, "ok: hello")
+	guest := b.addGuest("visitor")
+	for _, x := range []struct {
+		who  gate.Identity
+		want int
+	}{
+		{gate.Identity{App: gate.WebApp, Login: b.s.meID(), Name: "me"}, 200},
+		{gate.Identity{App: node, Login: "otae", Name: "otae"}, 200},
+		{gate.Identity{App: gate.WebApp, Login: guest, Name: "visitor"}, 403},
+	} {
+		b.s.noteOrigin(caller{Identity: x.who}, mine, "")
+		if code := b.do("agent-in:"+mine, "GET", "/v1/internal/sessions/"+rec, nil, nil); code != x.want {
+			t.Fatalf("its state read by an agent of %+v's turn: %d, want %d", x.who, code, x.want)
+		}
 	}
 }

@@ -599,7 +599,7 @@ func (s *Server) create(ctx context.Context, c caller, req api.NewSession) (stri
 		return "", err
 	}
 	// An agent a guest starts: in a mode that asks (guestMode).
-	if guest && req.ForChannel {
+	if guest && req.ForChannel && !s.linkPerson(c) {
 		mode, err := guestMode(req.Agent, req.Mode)
 		if err != nil {
 			return "", err
@@ -692,7 +692,7 @@ func (s *Server) get(w http.ResponseWriter, r *http.Request) {
 	}
 	// An agent of a channel a guest is in: what it sees of it (guestcan.go); another Iridium's
 	// at an agent of a channel its link shares, the same (linkReads), whatever folder it is in.
-	if c := callerOf(r); !c.Host() && (!s.seenBy(c, st.Session) || !st.Channel && s.isLinkCaller(c)) {
+	if c := callerOf(r); !c.Host() && !s.linkAt(c, st.ID) && (!s.seenBy(c, st.Session) || !st.Channel && s.isLinkCaller(c)) {
 		reply(w, http.StatusOK, s.guestView(c, st))
 		return
 	}

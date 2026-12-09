@@ -41,10 +41,12 @@ import (
 
 // ---- A: another Iridium's logins here ----
 
-// linkSatoriMay are the Satori methods another Iridium's logins may call here: reading the
-// channels and groups shared with it, words and reactions in them, their own login. No channel
-// made or taken away (changed: its people, linkPersonMay), no file sent, no message's reactions
-// cleared. Every other is refused at the entry.
+// linkSatoriMay are the Satori methods another Iridium's agents' logins ("agent:…") may call here:
+// reading the channels and groups shared with it, words and reactions in them, their own login;
+// changing or taking back their own words, taking off their own reactions. Its people
+// (linkPerson) call every method one of this one's people not a guest calls, within what the
+// link shares (kumo, 2026-12-09: Link 互信, 对方的人不是访客); that Iridium's guests get none
+// (errSharedGuest there).
 var linkSatoriMay = map[string]bool{
 	"channel.get": true, "channel.list": true, "guild.get": true, "guild.list": true,
 	"guild.member.get": true, "guild.member.list": true,
@@ -52,12 +54,6 @@ var linkSatoriMay = map[string]bool{
 	"reaction.create": true, "reaction.delete": true, "reaction.list": true,
 	"login.get": true,
 }
-
-// linkPersonMay are the Satori methods a person of another Iridium (linkPerson) calls here beside
-// linkSatoriMay: a channel's name, pin, colour, archiving, place in the list, as a guest of it
-// changes them (guestPatch); a channel made in a group the link shares, in its folder, as a
-// guest makes one (guestChannel; docs/link.md "对方 agent 的操作").
-var linkPersonMay = map[string]bool{"channel.update": true, "channel.create": true}
 
 // linkOf is the link whose Iridium c is (its app's TOKEN, or a login of it), if any: what that
 // link shares is all c enters here.
@@ -74,8 +70,9 @@ func (s *Server) isLinkCaller(c caller) bool {
 	return ok
 }
 
-// linkRecords are the records (internal/block.*) another Iridium's logins may read here: an
-// agent's of a channel shared with it, its work line opened there as here (docs/link.md "谁").
+// linkRecords are the records (internal/block.*) another Iridium's agents' logins may read here:
+// an agent's of a channel shared with it, its work line opened there as here (docs/link.md "谁").
+// Its people every record method, of the same agents.
 var linkRecords = map[string]bool{"internal/block.list": true, "internal/block.get": true}
 
 // linkRecordKey is the context's key of the session whose record a call of another Iridium's
@@ -97,8 +94,9 @@ func (s *Server) linkEntry(w http.ResponseWriter, r *http.Request, method string
 	if _, ok := s.linkOf(c); !ok {
 		return r, true
 	}
-	if !linkSatoriMay[method] && !(linkPersonMay[method] && s.linkPerson(c)) {
-		refuse(w, http.StatusForbidden, "no_permission", method+": not for another Iridium")
+	person := s.linkPerson(c)
+	if !linkSatoriMay[method] && !person {
+		refuse(w, http.StatusForbidden, "no_permission", method+": not for another Iridium's agent")
 		return r, false
 	}
 	if c.Login == "" || r.Body == nil {
@@ -120,13 +118,13 @@ func (s *Server) linkEntry(w http.ResponseWriter, r *http.Request, method string
 	}
 	_ = json.Unmarshal(body, &req)
 	member := botUser(c.App, c.Login)
-	// Only its own words changed or taken back.
-	if (method == "message.update" || method == "message.delete") && !s.wrote(req.ChannelID, req.MessageID, member) {
+	// An agent's: only its own words changed or taken back; its own reaction taken off.
+	if !person && (method == "message.update" || method == "message.delete") && !s.wrote(req.ChannelID, req.MessageID, member) {
 		refuse(w, http.StatusForbidden, "no_permission", "another Iridium changes or takes back only its own words")
 		return r, false
 	}
 	// Only its own reaction taken off: user_id none, or its own (as here, or as its Iridium names it).
-	if method == "reaction.delete" && req.UserID != "" {
+	if !person && method == "reaction.delete" && req.UserID != "" {
 		if req.UserID != member && req.UserID != c.Login {
 			refuse(w, http.StatusForbidden, "no_permission", "another Iridium takes off only its own reactions")
 			return r, false
@@ -153,8 +151,8 @@ func (s *Server) linkRecordEntry(w http.ResponseWriter, r *http.Request, method 
 	if !ok {
 		return r, true
 	}
-	if !linkRecords[method] {
-		refuse(w, http.StatusForbidden, "no_permission", method+": not for another Iridium")
+	if !linkRecords[method] && !s.linkPerson(callerOf(r)) {
+		refuse(w, http.StatusForbidden, "no_permission", method+": not for another Iridium's agent")
 		return r, false
 	}
 	var body []byte
@@ -195,9 +193,10 @@ func (s *Server) linkRecord(l serverlink.Link, id string) bool {
 	return false
 }
 
-// linkReadSubs are what another Iridium reads of an agent of a channel its link shares, at
-// GET /v1/internal/sessions/{id}/<sub> (docs/link.md "谁"): its state, as a guest of the channel
-// sees it (guestView), and the quota of the account it runs under. Nothing of it is done.
+// linkReadSubs are what another Iridium's agents read of an agent of a channel its link shares,
+// at GET /v1/internal/sessions/{id}/<sub> (docs/link.md "谁"): its state, as a guest of the
+// channel sees it (guestView), and the quota of the account it runs under. Its people and its own
+// TOKEN read and do all one not a guest does there (linkAt).
 var linkReadSubs = []string{"", "quota"}
 
 // linkReads: c is another Iridium's app or login (linkOf), reading (method) sub of session id, an
@@ -409,6 +408,14 @@ func (s *Server) remoteID(id string) (app, rest string, ok bool) {
 	return app, rest, found && isNode(info)
 }
 
+// readsShared: c reads and does what Iridium app shares here, forwarded as its login there
+// (linkLogin): one of this one's people not a guest, or an agent of a turn of one's (manager), or
+// an agent of a turn of that Iridium's own person (its words there woke it: remoteWake). Guests,
+// apps and the agents of their turns get nothing of a link (kumo, 2026-12-09).
+func (s *Server) readsShared(c caller, app string) bool {
+	return s.manager(c) || c.session != "" && app != "" && c.App == app
+}
+
 // errSharedGuest: what other Iridiums share is not for this one's guests (docs/node.md "目标").
 var errSharedGuest = &access.Denied{Reason: "only the host and ir_web's logins not guests, and agents of their turns, read what linked Iridiums share"}
 
@@ -423,7 +430,7 @@ func (b satoriBackend) Forward(ctx context.Context, c satori.Caller, node, metho
 	if err == nil && app == "" {
 		err = fmt.Errorf("%w: %s is this one", errNoNode, node)
 	}
-	if !s.manager(cl) && !(cl.session != "" && err == nil && cl.App == app) {
+	if !s.readsShared(cl, app) {
 		return nil, errSharedGuest
 	}
 	if err != nil {

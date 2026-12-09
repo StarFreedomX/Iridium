@@ -31,7 +31,7 @@ import (
 // H the host's socket, T a login of ir_web not a guest, B a guest in channel A (not B), A an
 // agent in a turn B started, P an app (its login) named in A, C a computer's own TOKEN, L a login
 // of another Iridium's app whose link shares A's folder group (docs/link.md "重新设计"; a person's
-// login acts there as a guest of A does: docs/link.md "谁"). A row
+// login acts there as one not a guest does, within what the link shares: kumo, 2026-12-09). A row
 // says who gets past (its letters); one not there is refused (401, 403) or does not find what
 // it asks for (404, or 422 of a session, user or guild it does not see). Where a route names a
 // channel ({id}, $CH), the callers a guest ask of A, then of B, which none of them gets; the
@@ -63,28 +63,28 @@ var accessTable = map[string]accessRow{
 	"POST channel.list":           {who: "HTBAPL"},
 	"POST channel.get":            {who: "HTBAPL", body: `{"channel_id":"$CH"}`},
 	"POST channel.update":         {who: "HTBAL", body: `{"channel_id":"$CH","data":{"name":"x"}}`}, // a guest's agent: one it is in; one of a non-guest's turn any it sees (TestAgentManagesWhatItSees)
-	"POST channel.delete":         {who: "HT", body: `{"channel_id":"$DEL"}`},                       // a guest: where none but guests are (A has the host: TestGuestArchivesItsChannel)
+	"POST channel.delete":         {who: "HTL", body: `{"channel_id":"$DEL"}`},                      // a guest: where none but guests are (A has the host: TestGuestArchivesItsChannel)
 	"POST guild.list":             {who: "HTBAPL"},
 	"POST guild.get":              {who: "HTBAPL", body: `{"guild_id":"loose"}`},
 	"POST guild.member.list":      {who: "HTBAPL", body: `{"_data":{"channel_id":"$CH"}}`},
 	"POST guild.member.get":       {who: "HTBA", body: `{"user_id":"$KUMO","_data":{"channel_id":"$CH"}}`}, // an app: its own app's logins; the host is a login of ir_web
 	"POST message.list":           {who: "HTBAPL", body: `{"channel_id":"$CH"}`},
 	"POST message.get":            {who: "HTBAPL", body: `{"channel_id":"$CH","message_id":"1"}`},
-	"POST message.update":         {who: "HTBAP", body: `{"channel_id":"$CH","message_id":"999","content":"x"}`},
-	"POST message.delete":         {who: "HTBAP", body: `{"channel_id":"$CH","message_id":"999"}`},
+	"POST message.update":         {who: "HTBAPL", body: `{"channel_id":"$CH","message_id":"999","content":"x"}`},
+	"POST message.delete":         {who: "HTBAPL", body: `{"channel_id":"$CH","message_id":"999"}`},
 	"POST message.create":         {who: "HTBAPL", body: `{"channel_id":"$CH","content":"hi"}`},
 	"POST reaction.create":        {who: "HTBAPL", body: `{"channel_id":"$CH","message_id":"1","emoji":"x"}`},
 	"POST reaction.delete":        {who: "HTBAPL", body: `{"channel_id":"$CH","message_id":"1","emoji":"x"}`},
 	"POST reaction.list":          {who: "HTBAPL", body: `{"channel_id":"$CH","message_id":"1","emoji":"x"}`},
-	"POST reaction.clear":         {who: "HTBAP", body: `{"channel_id":"$CH","message_id":"1"}`}, // another Iridium's login: no message's reactions cleared
+	"POST reaction.clear":         {who: "HTBAPL", body: `{"channel_id":"$CH","message_id":"1"}`},
 	"POST meta":                   {who: "HTBAPL"},
 	"POST login.get":              {who: "HTBAPL"},
-	"POST user.get":               {who: "HTBAP", body: `{"user_id":"$KUMO"}`},
-	"POST upload.create":          {who: "HTBAP", body: "multipart"},
+	"POST user.get":               {who: "HTBAPL", body: `{"user_id":"$KUMO"}`},
+	"POST upload.create":          {who: "HTBAPL", body: "multipart"},
 	"POST internal/block.list":    {who: "HTAL", body: `{"channel_id":"$AGENT"}`}, // another Iridium's login: an agent of a channel shared with it (its work line, docs/link.md "谁")
 	"POST internal/block.get":     {who: "HTAL", body: `{"channel_id":"$AGENT","message_id":"1"}`},
-	"POST internal/block.outline": {who: "HTA", body: `{"channel_id":"$AGENT"}`},
-	"POST internal/button":        {who: "HT", body: `{"id":"ask:$AGENT:nosuch","option":"allow"}`},
+	"POST internal/block.outline": {who: "HTAL", body: `{"channel_id":"$AGENT"}`},
+	"POST internal/button":        {who: "HTL", body: `{"id":"ask:$AGENT:nosuch","option":"allow"}`},
 
 	// Channels.
 	"GET internal/channels/{id}/members":             {who: "HTBAPL"},
@@ -115,7 +115,7 @@ var accessTable = map[string]accessRow{
 	"GET internal/agents/{agent}/choices":            {who: "HTBAL"},
 	"GET internal/agents":                            {who: "HTBAPL"},
 	"GET internal/members/{who}":                     {who: "HTBAPL"},
-	"PATCH internal/members/{who}":                   {who: "HTA", body: `{"intro":"x"}`}, // an agent: itself
+	"PATCH internal/members/{who}":                   {who: "HTAL", body: `{"intro":"x"}`}, // an agent: itself; another Iridium's person: an agent of a channel shared with it
 	"GET internal/self":                              {who: "HTBAPL"},
 	"PATCH internal/self":                            {who: "HTBAPL", body: `{"intro":"x"}`},
 	"POST internal/recall":                           {who: "HTBAPL", body: `{"q":"x"}`},
@@ -139,20 +139,20 @@ var accessTable = map[string]accessRow{
 	// Sessions, by a channel's id: a guest reads the channel it enters and adds a file.
 	"GET internal/sessions":                           {who: "HTBAPL"},
 	"GET internal/sessions/{id}":                      {who: "HTBAPL", agents: "BAL"}, // an agent of A: what a guest sees of it (guestView); another Iridium the same (linkReads)
-	"GET internal/sessions/{id}/first":                {who: "HTBAPL"},
-	"GET internal/sessions/{id}/image":                {who: "HTBAPL"},
-	"GET internal/sessions/{id}/commands":             {who: "HTBAPL"},
+	"GET internal/sessions/{id}/first":                {who: "HTBAPL", agents: "AL"},  // another Iridium's person: an agent of a channel shared with it as one not a guest (linkAt)
+	"GET internal/sessions/{id}/image":                {who: "HTBAPL", agents: "AL"},
+	"GET internal/sessions/{id}/commands":             {who: "HTBAPL", agents: "AL"},
 	"GET internal/sessions/{id}/injections":           {who: "HTBAL", agents: "BAL"},
 	"POST internal/sessions/{id}/confirm":             {who: ""},
 	"GET internal/approvals":                          {who: "HTB"},
 	"GET internal/sessions/{id}/presets":              {who: "HTBAL", agents: "BAL"},
-	"GET internal/sessions/{id}/rules":                {who: "HT"},
-	"DELETE internal/sessions/{id}/rules":             {who: "HT"},
+	"GET internal/sessions/{id}/rules":                {who: "HT", agents: "L"},
+	"DELETE internal/sessions/{id}/rules":             {who: "HT", agents: "L"},
 	"PATCH internal/sessions/{id}":                    {who: "HT", agents: "BAL"}, // a channel's is channel.update; a guest, an agent's name alone (TestGuestAgentSettings)
 	"POST internal/sessions/{id}/interrupt":           {who: "HT", agents: "BAL"},
 	"POST internal/sessions/{id}/tasks/{task}/stop":   {who: "HTBAL", skip: true}, // the agent's own 500 for a task not there
 	"POST internal/sessions/{id}/stop":                {who: "HTBAL", skip: true}, // stops C's agent: the next one's 500, no process
-	"POST internal/sessions/{id}/recheck":             {who: "HT"},                // a guest: looked at again within a minute anyway
+	"POST internal/sessions/{id}/recheck":             {who: "HTL", agents: "L"},  // a guest: looked at again within a minute anyway
 	"PUT internal/sessions/{id}/model":                {who: "HT", body: `{"model":"x"}`, agents: "BAL"},
 	"PUT internal/sessions/{id}/mode":                 {who: "HT", body: `{"mode":"x"}`, agents: "BAL"}, // of a channel, no such session: its agents'; a guest none that asks nobody (TestGuestAgentSettings)
 	"PUT internal/sessions/{id}/effort":               {who: "HT", body: `{"effort":"x"}`, agents: "BAL"},
@@ -163,10 +163,10 @@ var accessTable = map[string]accessRow{
 	"POST internal/sessions/{id}/queue/{input}/steer": {who: "HT", agents: "BAL"},
 	"POST internal/sessions/{id}/continue":            {who: "HT", agents: "BAL"},
 	"POST internal/sessions/{id}/shell":               {who: "HT", body: `{"line":"true"}`},
-	"GET internal/sessions/{id}/files/{ref}":          {who: "HTBAPL"},
-	"GET internal/sessions/{id}/files/{ref}/thumb":    {who: "HTBAPL"},
-	"GET internal/sessions/{id}/files/{ref}/info":     {who: "HTBAPL"},
-	"POST internal/sessions/{id}/uploads":             {who: "HTBAPL", body: `{"name":"a.txt","size":1}`},
+	"GET internal/sessions/{id}/files/{ref}":          {who: "HTBAPL", agents: "AL"},
+	"GET internal/sessions/{id}/files/{ref}/thumb":    {who: "HTBAPL", agents: "AL"},
+	"GET internal/sessions/{id}/files/{ref}/info":     {who: "HTBAPL", agents: "AL"},
+	"POST internal/sessions/{id}/uploads":             {who: "HTBAPL", agents: "L", body: `{"name":"a.txt","size":1}`},
 	"POST internal/sessions/{id}/attach":              {who: "H", body: `{"path":"/nonexistent"}`},
 	"PUT internal/uploads/{upload}":                   {who: "HTBAPL"},
 	"GET internal/uploads/{upload}":                   {who: "HTBAPL"},
@@ -319,7 +319,7 @@ type accessWorld struct {
 	helperA, helperB    string // an agent of A, of B
 	helperA2            string // another agent of A: what A, the guest's agent, asks of
 	helperC, otherAgent string
-	delH, delT          string // channels the non-guest callers archive (channel.delete)
+	delH, delT, delL    string // channels the non-guest callers archive (channel.delete); delL in the group shared
 	kumo, guest         string // a login not a guest, the guest
 	bot, pc, peer       api.Token
 	webTok              string
@@ -374,6 +374,7 @@ func newAccessWorldWith(t *testing.T, folders bool, ready func(*Server, config.C
 	w.c, w.helperC = own()
 	w.delH = l.create(200, "socket", api.NewSession{Cwd: l.work})
 	w.delT = l.create(200, "socket", api.NewSession{Cwd: l.work})
+	w.delL = l.create(200, "socket", api.NewSession{Cwd: l.work})
 	w.otherAgent = l.create(200, "socket", api.NewSession{Agent: api.AgentClaude, Cwd: l.work, Text: "alone"})
 	l.waitReply("socket", w.otherAgent, "ok: alone")
 	w.bot = l.newApp("bot")
@@ -436,6 +437,9 @@ func newAccessWorldWith(t *testing.T, folders bool, ready func(*Server, config.C
 			t.Fatal(err)
 		}
 		shared = g
+	}
+	if err := l.s.st.Assign(w.delL, shared, true); err != nil {
+		t.Fatal(err)
 	}
 	peer, tok, err := l.s.gate().CreateApp("east", linkAppType)
 	if err != nil {
@@ -654,6 +658,8 @@ func (w *accessWorld) body(k byte, r accessRow, t target) ([]byte, string) {
 		del = w.delH
 	case 'T':
 		del = w.delT
+	case 'L':
+		del = w.delL
 	}
 	s := strings.NewReplacer("$CH", t.ch, "$WORK", w.l.work, "$KUMO", w.kumo, "$AGENT", t.agent, "$OTHER", w.otherAgent, "$DEL", del).Replace(orOf(r.body, "{}"))
 	return []byte(s), ""

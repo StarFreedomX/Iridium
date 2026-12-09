@@ -135,6 +135,25 @@ func (s *Server) linkPerson(c caller) bool {
 	return ok
 }
 
+// linkAt: c is another Iridium's person (linkPerson) or that Iridium's own TOKEN, and id is a
+// channel its link shares or an agent of one (linkRecord): there it acts as one not a guest does
+// (kumo, 2026-12-09: Link 是互信, 共享的东西对方的人都能用; its guests get nothing of a link,
+// which that Iridium holds back). Its agents' logins ("agent:…") as before.
+func (s *Server) linkAt(c caller, id string) bool {
+	l, ok := s.linkOf(c)
+	if !ok || strings.HasPrefix(c.Login, "agent:") || s.ch == nil || id == "" {
+		return false
+	}
+	if _, is := s.ch.Channel(id); is {
+		return s.entersHere(c, id)
+	}
+	return s.linkRecord(l, id)
+}
+
+// nonGuestAt: c acts on channel or session id as one not a guest: it is none (nonGuest), or
+// another Iridium's person there (linkAt).
+func (s *Server) nonGuestAt(c caller, id string) bool { return s.nonGuest(c) || s.linkAt(c, id) }
+
 // usesAgent: c may act on agent session id as a member of channel ch: it may use the session,
 // or it is a guest acting in ch (guestActs) and the agent is in ch or was archived from it.
 func (s *Server) usesAgent(c caller, ch, id string) error {
@@ -198,6 +217,10 @@ func (s *Server) guestSetMode(id, mode string) error {
 // in, its name, pin, colour, place in the list, and archiving it where none but guests are
 // (nonGuestsIn); not its folder group. Of an agent of one, its name and colour.
 func (s *Server) guestPatch(c caller, id string, p api.SessionPatch) error {
+	// Another Iridium's person: as one not a guest (linkAt).
+	if s.linkAt(c, id) {
+		return nil
+	}
 	if s.guestActs(c, id) {
 		if p.Workspace != nil || p.Detach != nil {
 			return errGuest
@@ -244,6 +267,8 @@ func (s *Server) nonGuestsIn(ch string) bool {
 // guestChannel checks a channel guest c makes (channel.create): in a folder group given to it
 // (req.Workspace), of this computer, its folder that group's or one under it (none: the
 // group's). People are the default ones; its agents as a guest adds them (guestMember).
+// Another Iridium's person (linkPerson): in a group its link shares, in its folder, as one not a
+// guest within it: who speaks there as it says, its agents in a mode it picks (create).
 func (s *Server) guestChannel(c caller, req *api.NewSession) error {
 	// A person of another Iridium: in a folder group its link shares (linkPerson).
 	given := func(g int64) bool {
@@ -269,7 +294,7 @@ func (s *Server) guestChannel(c caller, req *api.NewSession) error {
 		req.Cwd = g.Path
 	}
 	if req.Members != nil {
-		if len(req.Members.People) > 0 {
+		if len(req.Members.People) > 0 && !s.linkPerson(c) {
 			return &access.Denied{Reason: "a guest does not set who speaks in a channel"}
 		}
 		for _, a := range req.Members.Agents {

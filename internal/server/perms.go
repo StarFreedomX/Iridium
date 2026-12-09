@@ -360,7 +360,7 @@ func (s *Server) seenBy(c caller, st api.Session) bool {
 		}
 		return st.Workspace, s.grantable(st.ID)
 	}
-	return s.nonGuest(c) || s.enters(c, st.ID, guild) || s.fellow(c, st.ID) || c.record != "" && c.record == st.ID
+	return s.nonGuest(c) || s.enters(c, st.ID, guild) || s.fellow(c, st.ID) || c.record != "" && c.record == st.ID || !st.Channel && s.linkAt(c, st.ID)
 }
 
 // fellow: c is a session's agent, and id is a channel it is a member of or the session of an
@@ -416,8 +416,9 @@ func (s *Server) sessionGuard(next http.Handler) http.Handler {
 		}
 		c := callerOf(r)
 		// A guest at an agent of a channel it is in: what a member does (guestcan.go); another
-		// Iridium at an agent of a channel its link shares: what such a guest reads (linkReads).
-		if c.Host() || !s.nonGuest(c) && s.guestOnSession(c, r.Method, id, sub) || s.linkReads(c, r.Method, id, sub) {
+		// Iridium at an agent of a channel its link shares: its state and quota (linkReads); its
+		// person, what one not a guest does there (linkAt).
+		if c.Host() || !s.nonGuest(c) && s.guestOnSession(c, r.Method, id, sub) || s.linkReads(c, r.Method, id, sub) || s.linkAt(c, id) {
 			next.ServeHTTP(w, r)
 			return
 		}
@@ -499,6 +500,9 @@ func (s *Server) stateFilter(c caller) func(key string, v []byte) []byte {
 			// Not there (or gone): nothing, to one that does not see every session; an agent of
 			// a channel a guest is in, what it sees of it (guestView).
 			if st, err := s.ss.State(id); err != nil || !s.seenBy(c, st.Session) {
+				if err == nil && strings.HasPrefix(key, "session:") && s.linkAt(c, id) {
+					return v
+				}
 				if err == nil && strings.HasPrefix(key, "session:") && s.guestSteers(c, id) {
 					return s.guestViewJSON(c, v)
 				}

@@ -306,7 +306,7 @@ func (s *Server) using(c caller, id string) (*api.SessionState, error) {
 	if !s.seenBy(c, st.Session) {
 		return nil, errNoSession
 	}
-	if !st.Channel && id != c.session && !s.nonGuest(c) && !s.entersHere(c, id) {
+	if !st.Channel && id != c.session && !s.nonGuestAt(c, id) && !s.entersHere(c, id) {
 		return st, &access.Denied{Reason: "it is seen beside an agent here, not used"}
 	}
 	return st, nil

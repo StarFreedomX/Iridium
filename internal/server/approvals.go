@@ -116,7 +116,7 @@ func (s *Server) askerName(ss api.Session) string {
 // mayAnswerAsk: c may answer session id's ask request, as mayAnswer says (a guest, as
 // mayAnswerAsGuest).
 func (s *Server) mayAnswerAsk(c caller, id, request string) error {
-	if !s.nonGuest(c) {
+	if !s.nonGuestAt(c, id) {
 		return s.mayAnswerAsGuest(c, id, request)
 	}
 	return s.mayAnswer(c, id)
