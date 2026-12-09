@@ -321,13 +321,15 @@ func (x *Index) goneGroup(gone map[store.GoneFolder]int64, path string) bool {
 	if gone[store.GoneFolder{Computer: p.App, Path: p.Path}] == 0 {
 		return false
 	}
-	if p.App == "" {
-		return true
-	}
+	return p.App == "" || x.connected(p.App)
+}
+
+// connected: computer id is connected now; none with no executors to know (no hub).
+func (x *Index) connected(id string) bool {
 	if x.hub == nil {
 		return false
 	}
-	mc := x.hub.Find(p.App)
+	mc := x.hub.Find(id)
 	if mc == nil {
 		return false
 	}
@@ -335,12 +337,14 @@ func (x *Index) goneGroup(gone map[store.GoneFolder]int64, path string) bool {
 	return ok
 }
 
-// workspace is group w as the API gives it: at another computer, that computer and its name;
-// its folder gone by gone (Store.GoneFolders; nil none).
+// workspace is group w as the API gives it: at another computer, that computer, its name and
+// whether it is connected; its folder gone by gone (Store.GoneFolders; nil none).
 func (x *Index) workspace(w store.Workspace, gone map[store.GoneFolder]int64) api.Workspace {
 	out := api.Workspace{ID: w.ID, Name: w.Name, Path: w.Path, Only: x.onlyOwn(w), Scratch: x.scratch(w.Path), Gone: x.goneGroup(gone, w.Path)}
 	if p := place.FromKey(w.Path); p.App != "" {
 		out.Computer, out.ComputerName, out.Folder = p.App, x.computerName(p.App), p.Path
+		// Its computer not connected (none known without executors): 已断开.
+		out.Offline = x.hub != nil && !x.connected(p.App)
 	}
 	return out
 }

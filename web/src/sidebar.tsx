@@ -41,7 +41,7 @@ import { useApp } from "./irapp";
 import { PLACE_DRAG, SESSION_DRAG } from "./chat/refs";
 import { atOf, badge, isQuiet, markAllRead, markRead, onUnread, setQuiet, unreadOf, useAt, useQuiet, useUnread } from "./unread";
 import { Face, FaceStack } from "./chat/channel/face";
-import { MachineFace, OwnerBadge, remoteOf, shownPath, useLate, useMachine, type Machine } from "./machines";
+import { MachineFace, OwnerBadge, remoteOf, shownPath, useAway, useMachine, type Machine } from "./machines";
 import { FolderMark, GroupKey } from "./groupcard";
 import { getCarried, setCarried, useCarried, useLink, useList, useListed } from "./store";
 import { channelLamp, isMulti, worksFor } from "./chat/channel/lib";
@@ -387,7 +387,7 @@ export function Sidebar(p: Props) {
   // shown: its machine is said by the group above it (no cloud on its logo, no face after its name).
   // lane: the rows it may be dragged among (reorder.ts), none out of its place.
   // pinLine: at a group's root, a folder dropped on it is pinned, the line at the top of the first.
-  const row = (s: Session, depth: number, shown = false, flip = `s:${s.id}`, lane?: string, pinLine?: string) => (
+  const row = (s: Session, depth: number, shown = false, flip = `s:${s.id}`, lane?: string, pinLine?: string, off = false) => (
     <Fragment key={flip}>
       <SessionRow
         s={s}
@@ -404,6 +404,7 @@ export function Sidebar(p: Props) {
         place={place}
         pinLine={pinLine}
         pinFolder={pinFolderAt}
+        groupOff={off}
       />
     </Fragment>
   );
@@ -443,18 +444,25 @@ export function Sidebar(p: Props) {
   // At a machine no longer paired: no "+" (nowhere to open it).
   const gone = (path: string) => !!machineOf(path) && !machines.some((m) => m.id === machineOf(path));
   // A group's row and what is in it: every group at the top (kumo, 2026-12-01: none in another).
-  const groupBody = (w: WsNode) => {
+  // away: its computer not connected (GroupAway).
+  const groupBody = (w: WsNode, away: boolean) => {
     const open = p.expanded(w.key);
     // Its node as the apps have it; the group read as last known (offline) greyed all the same.
     const known = w.node ? nodeIn(w.node, apps) : undefined;
     const node = known && w.offline ? { ...known, online: false } : known;
-    const off = !!node && !node.online;
-    // Its "+" as it is, or one that takes no press while its node is not connected.
+    // Its node or its computer not connected: the whole group greyed, its channels read, none made
+    // (kumo, 2026-12-09: a computer's as a node's).
+    const off = (!!node && !node.online) || away;
+    // Its "+" as it is, or one that takes no press while where it is is not connected, saying so.
     const plusOf = (target: WsNode, key: string, name: string, shown: boolean) =>
       off ? (
-        <button type="button" disabled onClick={(e) => e.stopPropagation()} aria-label={t("nav.newHere", { ws: name })} className={cn(plusKey(shown), "disabled:opacity-40")}>
-          <Plus size={15} />
-        </button>
+        <Tip label={t("status.offline")}>
+          <span className="grid" onClick={(e) => e.stopPropagation()}>
+            <button type="button" disabled aria-label={t("nav.newHere", { ws: name })} className={cn(plusKey(shown), "pointer-events-none disabled:opacity-40")}>
+              <Plus size={15} />
+            </button>
+          </span>
+        </Tip>
       ) : target.node ? (
         // A node's group: a channel made there and opened (create.tsx newChannelThere).
         <button type="button" onClick={(e) => (e.stopPropagation(), void newChannelThere(target.node!, target.id).then((id) => id && openChat(id)))} aria-label={t("nav.newHere", { ws: name })} className={plusKey(shown)}>
@@ -500,6 +508,7 @@ export function Sidebar(p: Props) {
             place={placeFolderAt}
             pin={pinFolderOn}
             newSub={!full || gone(f.path) || off ? undefined : () => setPlusOpen(f.key)}
+            off={away}
             // As a workspace's: not its count, the "+" that opens a session in the folder
             // (the user, 2026-11-06).
             plus={makes(w) && !gone(f.path) && plusOf({ ...w, key: f.key, root: f.path }, f.key, f.name, fOpen)}
@@ -507,7 +516,7 @@ export function Sidebar(p: Props) {
           {fOpen && (
             <>
               {f.children.flatMap((c) => (c.pinned ? [folderEl(c, f.key, level + 1)] : []))}
-              {folded(f.sessions, f.key, at + 1, (s) => row(s, at + 1, !!w.machine || !!w.node, undefined, laneOf(f.key), full && first && f.children.length > 0 ? dropMark({ kind: "s", id: first.id, lane: f.key }) : undefined))}
+              {folded(f.sessions, f.key, at + 1, (s) => row(s, at + 1, !!w.machine || !!w.node, undefined, laneOf(f.key), full && first && f.children.length > 0 ? dropMark({ kind: "s", id: first.id, lane: f.key }) : undefined, away))}
               {f.children.flatMap((c) => (c.pinned ? [] : [folderEl(c, f.key, level + 1)]))}
             </>
           )}
@@ -522,6 +531,7 @@ export function Sidebar(p: Props) {
           machine={machines.find((m) => m.id === w.machine)}
           remote={!!w.machine}
           node={node}
+          away={away}
           scratch={!!w.scratch}
           folderGone={!!w.gone}
           makes={makes(w)}
@@ -550,7 +560,7 @@ export function Sidebar(p: Props) {
           }
         />
         {open && w.rows.flatMap((r) => (r.kind === "folder" && r.f.pinned ? [folderEl(r.f, w.key, base)] : []))}
-        {open && folded(roots(w), w.key, base, (s) => row(s, base, !!w.machine || !!w.node, undefined, laneOf(w.key), full && firstRoot ? dropMark({ kind: "s", id: firstRoot.id, lane: w.key }) : undefined))}
+        {open && folded(roots(w), w.key, base, (s) => row(s, base, !!w.machine || !!w.node, undefined, laneOf(w.key), full && firstRoot ? dropMark({ kind: "s", id: firstRoot.id, lane: w.key }) : undefined, away))}
         {open && w.rows.flatMap((r) => (r.kind === "folder" && !r.f.pinned ? [folderEl(r.f, w.key, base)] : []))}
       </>
     );
@@ -563,7 +573,7 @@ export function Sidebar(p: Props) {
     return (
       <div key={w.key} className={apart ? "mt-4" : "mt-1"} role="group">
         {/* A guest's channels given one by one: rows alone, no group's (tree.ts guestTree). */}
-        {!full && w.id === 0 ? roots(w).map((s) => row(s, 0)) : groupBody(w)}
+        {!full && w.id === 0 ? roots(w).map((s) => row(s, 0)) : <GroupAway w={w}>{(away) => groupBody(w, away)}</GroupAway>}
       </div>
     );
   };
@@ -948,7 +958,7 @@ function DropLine({ list }: { list: RefObject<HTMLDivElement | null> }) {
  *  folder's (the user, 2026-11-08: a group is a folder now), rename, its path copied, open or
  *  folded. No 显示方式 and no 按子文件夹拆开 (kumo, 2026-12-01): groups are one level, the
  *  folders in one drawn in it. 未归类 itself (id 0): its sessions archived. */
-function WsRow({ flip, id, name, root, sessions, hung, machine, remote, node, scratch, folderGone, makes, open, onToggle, foldBack, newSub, end, wkey, place }: { flip: string; id: number; name: string; root: string; sessions: Session[]; hung: Session[]; machine?: Machine; remote?: boolean; node?: NodeInfo; scratch?: boolean; folderGone?: boolean; makes: boolean; open: boolean; onToggle: () => void; foldBack?: () => void; newSub?: () => void; end: ReactNode; wkey: string; place: (key: string, target: string, edge: Edge) => void }) {
+function WsRow({ flip, id, name, root, sessions, hung, machine, remote, node, away, scratch, folderGone, makes, open, onToggle, foldBack, newSub, end, wkey, place }: { flip: string; id: number; name: string; root: string; sessions: Session[]; hung: Session[]; machine?: Machine; remote?: boolean; node?: NodeInfo; away?: boolean; scratch?: boolean; folderGone?: boolean; makes: boolean; open: boolean; onToggle: () => void; foldBack?: () => void; newSub?: () => void; end: ReactNode; wkey: string; place: (key: string, target: string, edge: Edge) => void }) {
   // Dragged among all the groups' rows.
   const lane = "";
   const machines = useMachines();
@@ -959,6 +969,8 @@ function WsRow({ flip, id, name, root, sessions, hung, machine, remote, node, sc
   const full = manages(me);
   // A node's group (docs/node.md "目标"): its own there, nothing changed here.
   const real = id !== 0 && full && !node;
+  // Where it is not connected: its node, or its computer (away).
+  const off = node ? !node.online : !!away;
   const [at, setAt] = useMenuAt();
   const [renaming, setRenaming] = useState(false);
   // Just made from this page (guilds.ts makeGroup): in sight, then named in place, its folder's
@@ -1034,7 +1046,7 @@ function WsRow({ flip, id, name, root, sessions, hung, machine, remote, node, sc
         icon={
           id !== 0 && !node ? (
             <GroupKey g={{ id, name, root, m: machine, host, sessions, gone: folderGone, color, makes, browses: full }}>
-              <WsMark open={open} remote={!!remote} m={machine} color={color} />
+              <WsMark open={open} remote={!!remote} m={machine} color={color} off={away} />
             </GroupKey>
           ) : (
             <NodeGroupMark node={node}>
@@ -1042,8 +1054,8 @@ function WsRow({ flip, id, name, root, sessions, hung, machine, remote, node, sc
             </NodeGroupMark>
           )
         }
-        // Its node not connected: greyed, 已断开 after its name (NodeGroupState).
-        faded={!!node && !node.online}
+        // Its node or computer not connected: greyed, 已断开 after its name (NodeGroupState).
+        faded={off}
         onClick={() => !renaming && onToggle()}
         label={
           renaming ? (
@@ -1051,14 +1063,14 @@ function WsRow({ flip, id, name, root, sessions, hung, machine, remote, node, sc
           ) : (
             <span className="flex min-w-0 items-center">
               <span className={cn("truncate font-medium", jeb(name))}>{name}</span>
-              <NodeGroupState node={node} />
+              <NodeGroupState node={node} off={away} />
               {/* Its folder gone (docs/channels.md "路径不存在"): kept, said after its name. */}
               {folderGone && <span className="ml-2 shrink-0 text-xs font-normal text-ink-4">{t("row.gone")}</span>}
               {/* At another machine: its Bot's face after the name, its link said at the head. */}
               {machine && (
                 <Tip label={machine.name} side="bottom">
                   <span className="ml-2 inline-flex shrink-0">
-                    <MachineFace m={machine} size={16} className={cn(!machine.online && "opacity-50 grayscale")} />
+                    <MachineFace m={machine} size={16} className={cn("transition-[opacity,filter] duration-(--dur-2)", away && "opacity-50 grayscale")} />
                   </span>
                 </Tip>
               )}
@@ -1092,8 +1104,17 @@ function FolderLabel({ path }: { path: string }) {
   return <span className={jeb(path)}>{sp.m ? sp.label : tilde(path)}</span>;
 }
 
-function WsMark({ open, remote, m, color }: { open: boolean; remote: boolean; m?: Machine; color?: Color }) {
-  return <FolderMark open={open} remote={remote} m={m} color={color} className="text-ink-2" />;
+function WsMark({ open, remote, m, color, off }: { open: boolean; remote: boolean; m?: Machine; color?: Color; off?: boolean }) {
+  return <FolderMark open={open} remote={remote} m={m} color={color} off={off} className="text-ink-2" />;
+}
+
+/** A group at another computer, away while that computer is not connected (its group's offline, or
+ *  the computer's own; machines.tsx useAway: at once as the page opens, else once it stays gone):
+ *  greyed whole, as a node's group not connected; back as soon as it is. */
+function GroupAway({ w, children }: { w: WsNode; children: (away: boolean) => ReactNode }) {
+  const m = useMachine(w.machine);
+  const away = useAway(w.machine, !!w.machine && (!!w.offline || (!!m && !m.online)));
+  return <>{children(away)}</>;
 }
 
 /** My favorites' row (favorites.ts): open or folded; a session dropped on it goes first among
@@ -1422,7 +1443,7 @@ function CrossRow({ k, item, srv, place }: { k: string; item: FavItem; srv: FavS
  *  sheet turned drew every row, its menu and its tip, again (the user, 2026-11-08). */
 /** said: a message of it the search found (jump.tsx), under its name and at its time in place
  *  of the last said. */
-export const SessionRow = memo(function SessionRow({ s, where, depth, flip, selected, onSelect, chatCode, kidsAt, asked, machineShown, lane, anyLane, place, pinLine, pinFolder, option, said }: { s: Session; where?: string; depth: number; flip: string; selected: boolean; onSelect: (id: string) => void; chatCode: () => void; kidsAt?: boolean; asked?: boolean; machineShown?: boolean; lane?: string; anyLane?: boolean; place?: (id: string, target: Session, edge: Edge, lane: string) => void; pinLine?: string; pinFolder?: (path: string, lane: string) => void; option?: string; said?: { line: ReactNode; at: number } }) {
+export const SessionRow = memo(function SessionRow({ s, where, depth, flip, selected, onSelect, chatCode, kidsAt, asked, machineShown, lane, anyLane, place, pinLine, pinFolder, option, said, groupOff }: { s: Session; where?: string; depth: number; flip: string; selected: boolean; onSelect: (id: string) => void; chatCode: () => void; kidsAt?: boolean; asked?: boolean; machineShown?: boolean; lane?: string; anyLane?: boolean; place?: (id: string, target: Session, edge: Edge, lane: string) => void; pinLine?: string; pinFolder?: (path: string, lane: string) => void; option?: string; said?: { line: ReactNode; at: number }; groupOff?: boolean }) {
   useLang();
   const machines = useMachines();
   const unread = useUnread(s.id);
@@ -1552,10 +1573,12 @@ export const SessionRow = memo(function SessionRow({ s, where, depth, flip, sele
   // A node's channel: its computer is one there, none here.
   const machine = useMachine(far ? undefined : s.computer);
   const remote = !far && !!s.computer && !s.subagent && !machineShown;
-  // Gone a moment (a proxy's cut, a Mac waking) is not shown as gone (machines.tsx useLate). A
+  // Gone a moment (a proxy's cut, a Mac waking) is not shown as gone (machines.tsx useAway). A
   // node's channel with its node not connected: the row greyed instead (as its group's).
   const farOff = far && (!!s.offline || (!!farNode && !farNode.online));
-  const away = useLate(!!s.offline && !far) && !busy;
+  // In a group whose computer is not connected (groupOff): greyed with it, as a node's, no lamp of
+  // its own (the group's row says it).
+  const away = useAway(s.computer, !!s.offline && !far) && !busy && !groupOff;
   const end = slot || mark || lamp || away ? (
     <span className="flex items-center gap-1.5">
       {mark}
@@ -1571,7 +1594,7 @@ export const SessionRow = memo(function SessionRow({ s, where, depth, flip, sele
         selected={selected}
         // One being made (pending.ts making): nothing to open yet.
         onClick={() => !renaming && !s.id.startsWith(MAKING) && (record ? showRecord(s.id, title) : onSelect(s.id))}
-        faded={s.archived || farOff}
+        faded={s.archived || farOff || groupOff}
         aria={`${title}, ${told}${s.color ? `, ${t("color.tagged", { color: t(`color.${s.color}`) })}` : ""}${unread ? `, ${t("status.unreadCount", { n: badge(unread) })}` : ""}${at ? `, ${t(at.everyone ? "row.atAll" : "row.atMe")}` : ""}${quiet ? `, ${t("menu.quiet")}` : ""}`}
         icon={
           <Tip label={[multi ? multi.map((a, i) => `${agentName(members?.[i]?.agent ?? a.agent ?? s.agent)} ${a.nick ?? ""}`.trim()).join(", ") : agentName(one?.agent ?? s.agent), machine?.name, s.subagent && t("row.subagent"), away ? t("status.offline") : status !== "idle" && told].filter(Boolean).join(" · ")} side="bottom">
@@ -1732,7 +1755,7 @@ export function allReadItem(): MenuItem {
 /** A folder's row in a workspace: its name, the "+" for a session in it; its menu (right click,
  *  long-press): a session here, its path copied, open or folded, its sessions archived, its colour
  *  tag. */
-function FolderRow({ f, depth, label, hung, open, onToggle, foldBack, newSub, plus, lane, place, pin }: { f: FolderNode; depth: number; label: ReactNode; hung: Session[]; open: boolean; onToggle: () => void; foldBack?: () => void; newSub?: () => void; plus: ReactNode; lane: string; place: (path: string, target: FolderNode, edge: Edge, lane: string) => void; pin: (path: string, on: boolean) => void }) {
+function FolderRow({ f, depth, label, hung, open, onToggle, foldBack, newSub, plus, lane, place, pin, off }: { f: FolderNode; depth: number; label: ReactNode; hung: Session[]; open: boolean; onToggle: () => void; foldBack?: () => void; newSub?: () => void; plus: ReactNode; lane: string; place: (path: string, target: FolderNode, edge: Edge, lane: string) => void; pin: (path: string, on: boolean) => void; off?: boolean }) {
   const machines = useMachines();
   const me = useMe().data;
   // Dragged among the folders of its group (reorder.ts): the panels' and 本机's, as a group.
@@ -1780,8 +1803,10 @@ function FolderRow({ f, depth, label, hung, open, onToggle, foldBack, newSub, pl
         expanded={open}
         onClick={onToggle}
         // No chevron: the folder itself is open or shut (the user, 2026-11-06).
-        icon={<FolderMark open={open} color={color} remote={remotePath(f.path)} m={remoteOf(f.path, machines)?.m} />}
+        icon={<FolderMark open={open} color={color} remote={remotePath(f.path)} m={remoteOf(f.path, machines)?.m} off={off} />}
         label={label}
+        // Its group's computer not connected: greyed with it.
+        faded={off}
         // Pinned: the pin a session's row has, where it has it (the user, 2026-11-09).
         end={
           (f.pinned || plus) && (
