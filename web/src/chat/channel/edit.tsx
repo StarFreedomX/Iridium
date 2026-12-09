@@ -28,6 +28,7 @@ import { Face } from "./face";
 import { cardQ, memoryQ, profileQ } from "./gate";
 import { memberError } from "./key";
 import { validNick } from "./lib";
+import { agentOfRecord } from "../../who";
 
 /** Asks again for what key names whenever the carried state does (not as it is first drawn). */
 function useAgain(state: string, key: unknown[]) {
@@ -68,7 +69,7 @@ export function EditBody({ editing, back, done }: { editing: Editing; back?: () 
   const pq = profileQ(channel, agent);
   const key = pq.queryKey;
   // An agent's: its card, which its face opened, there from the first frame (gate.ts prefetchEdit).
-  const q = useQuery({ ...pq, staleTime: 0, initialData: agent ? () => qc.getQueryData<Profile>(cardQ(`agent:${agent}`).queryKey) : undefined, initialDataUpdatedAt: agent ? () => qc.getQueryState(cardQ(`agent:${agent}`).queryKey)?.dataUpdatedAt : undefined });
+  const q = useQuery({ ...pq, staleTime: 0, initialData: agent ? () => qc.getQueryData<Profile>(cardQ(agentOfRecord(agent)).queryKey) : undefined, initialDataUpdatedAt: agent ? () => qc.getQueryState(cardQ(agentOfRecord(agent)).queryKey)?.dataUpdatedAt : undefined });
   useAgain("cards", key);
   const p = q.data;
   const row = useList()?.find((x) => x.id === (agent ?? channel));
@@ -77,7 +78,7 @@ export function EditBody({ editing, back, done }: { editing: Editing; back?: () 
   const session = agent ?? p?.session;
   const face = agent ?? channel;
   const save = async (patch: ProfilePatch) => {
-    const next = agent ? await api.patchMemberCard(`agent:${agent}`, patch, channel) : await api.patchChannel(channel, patch);
+    const next = agent ? await api.patchMemberCard(agentOfRecord(agent), patch, channel) : await api.patchChannel(channel, patch);
     qc.setQueryData(key, (was: Profile | undefined) => ({ ...was, ...next }));
     void qc.invalidateQueries({ queryKey: ["members", channel] });
     void qc.invalidateQueries({ queryKey: ["card"] });

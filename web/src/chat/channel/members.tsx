@@ -142,7 +142,7 @@ export function AgentFace({ channel, a, can = canOf(a), call, record, may, size 
 export function AgentCard({ channel, a, can = canOf(a), call, record, may, done }: { channel: string; a: AgentRow; can?: Can; call?: (nick: string) => void; record?: (session: string, name?: string) => void; may: boolean; done: () => void }) {
   // 编辑资料: the card turns into it, in its own popover (kumo, 2026-11-16: never a page).
   const [edit, setEdit] = useState(false);
-  if (edit && can.edit) return <EditBody editing={{ channel, agent: a.session }} back={() => setEdit(false)} done={done} />;
+  if (edit && can.edit) return <EditBody editing={{ channel, agent: nodeRec(a) ?? a.session }} back={() => setEdit(false)} done={done} />;
   return <CardOf channel={channel} a={a} can={can} call={call} record={record} may={may} done={done} edit={() => setEdit(true)} />;
 }
 
@@ -155,7 +155,7 @@ function CardOf({ channel, a, can, call, record, may, done, edit }: Parameters<t
   const keys: CardKey[] = [];
   // No 发消息 (kumo, 2026-12-05: no private chat with an agent either).
   if (call && a.nick) keys.push({ icon: <AtSign size={14} />, label: t("channel.call"), run: () => (done(), call(callOf(a))) });
-  if (may && full && can.edit) keys.push({ icon: <PencilLine size={14} />, label: t("profile.edit"), run: edit, ahead: () => prefetchEdit(qc, channel, a.session, true) });
+  if (may && full && can.edit) keys.push({ icon: <PencilLine size={14} />, label: t("profile.edit"), run: edit, ahead: () => prefetchEdit(qc, channel, nodeRec(a) ?? a.session, true) });
   // Its record, what it was given and did, in a window over the page (recordopen.ts): every
   // agent's, a member's of a channel of several too (docs/route.md).
   // A node's agent's by its id there (recordID), read through its node.
@@ -355,12 +355,12 @@ function Items({ channel, a, s, may, call, record, ask }: Parameters<typeof Memb
   // 存为角色's: the roles there are, asked for ahead (roles.tsx prefetchRoles).
   const roles = useRoles();
   // A node's agent (who.ts): its session there by "<node>/<session>" (nodeRec), what is done to it
-  // done there; what may be done, what its node gives (canOf, CAN_NODE: not its card).
+  // done there; what may be done, what its node gives (canOf, CAN_NODE).
   const far = nodeRec(a);
   const sid = far ?? a.session;
   const can = canOf(a);
   // What its items open in the popover at its face, asked as the menu opens: 编辑资料.
-  useAhead(() => full && can.edit && prefetchEdit(qc, channel, a.session, true), [a.session, channel, full, can.edit]);
+  useAhead(() => full && can.edit && prefetchEdit(qc, channel, sid, true), [sid, channel, full, can.edit]);
   // A node's agent's record (上下文), read through its node: whole as it opens.
   useAhead(() => far && full && void recordAhead(far), [far, full]);
   // Its approval mode: one another Iridium runs for this one set there, as one of this one's

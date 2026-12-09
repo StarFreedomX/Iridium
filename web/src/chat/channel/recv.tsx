@@ -132,7 +132,7 @@ export function useRecvGroups(channel: string, skip?: string): RecvGroups {
 }
 
 /** What a receive set of channel may name: every person, its people, its agents but skip (the
- *  agent whose set it is). */
+ *  member id of the agent whose set it is). */
 export function useRecvOptions(channel: string, skip?: string): RecvOption[] {
   const members = useMembers(channel);
   const people = usePeople(members);
@@ -148,7 +148,7 @@ export function useRecvOptions(channel: string, skip?: string): RecvOption[] {
     out.push({ entry: p.member, label: p.nick, face: <MemberFace member={p.member} name={p.nick} size={16} /> });
   }
   for (const m of members?.members ?? []) {
-    if (!m.session || m.session === skip) continue;
+    if (!m.session || m.member === skip) continue;
     const agent = m.agent ?? "claude";
     out.push({
       entry: m.member,
