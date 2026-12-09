@@ -17,21 +17,22 @@ import (
 
 var errNoExecutors = errors.New("no executors here")
 
-// folder is the files at app (placeRef): this computer's for "" (or one of this node's names,
-// isSelf), a connected computer's through its executor, another Iridium's linked here (what it
-// shares, read only) over the sessions connection. The one place that tells them apart.
-func (s *Server) folder(ctx context.Context, app string) (folder.Folder, error) {
-	id, err := s.placeRef(app)
-	if err != nil {
+// folder is the files at app (its name or ID, placeRef) for c: this computer's for "" (or one of
+// this node's names, isSelf), a connected computer's through its executor, another Iridium's
+// linked here (what it shares, read only) over the sessions connection, a computer of the Iridium
+// that called c's turn over its file routes (callerFiles). The one place that tells them apart.
+func (s *Server) folder(ctx context.Context, c caller, app string) (folder.Folder, error) {
+	id, kind, err := s.placeRef(c, app)
+	switch {
+	case err != nil:
 		return nil, err
-	}
-	if id == "" {
+	case kind == placeHere:
 		return folder.Host(s.files), nil
-	}
-	if info, ok := s.gate().Endpoint(id); ok && isNode(info) {
+	case kind == placeNode:
 		return s.nodeFolder(ctx, id)
-	}
-	if s.Remote == nil {
+	case kind == placeCaller:
+		return folder.Node(id, callerFiles{s: s, ir: s.calledAt(c), session: c.session, name: id}, nil), nil
+	case s.Remote == nil:
 		return nil, errNoExecutors
 	}
 	mc := s.Remote.Find(id)
@@ -64,49 +65,49 @@ func (s *Server) nodeFolder(ctx context.Context, node string) (folder.Folder, er
 	return folder.Node(node, rm, roots), nil
 }
 
-// folderAt is the folder at app (its ID or name, placeRef; "" this node's) for the request's
-// caller, one who may use it (usesComputer: another node's, one not a guest); it has answered
-// when nil.
-func (s *Server) folderAt(w http.ResponseWriter, r *http.Request, app string) folder.Folder {
-	id, err := s.placeRef(app)
-	if err == nil {
-		err = s.usesComputer(callerOf(r), cmp.Or(id, gate.HostID))
+// folderFor is the folder at app (its name or ID, placeRef) for c, one c may use: one at the
+// Iridium that called c's turn as that one says (as the person its turn is for); here as
+// usesComputer says (another node's, one not a guest), but c's own place (own: it is there).
+func (s *Server) folderFor(ctx context.Context, c caller, app string, own bool) (folder.Folder, error) {
+	id, kind, err := s.placeRef(c, app)
+	if err == nil && kind != placeCaller && !(own && id == s.ownPlace(c)) {
+		err = s.usesComputer(c, cmp.Or(id, gate.HostID))
 	}
 	if err != nil {
-		s.error(w, err)
-		return nil
+		return nil, err
 	}
-	fold, err := s.folder(r.Context(), id)
-	switch {
-	case errors.Is(err, errNoExecutors):
-		refuse(w, http.StatusUnprocessableEntity, "not_here", err.Error())
-	case err != nil:
-		s.error(w, err)
+	return s.folder(ctx, c, id)
+}
+
+// folderAt is folderFor's folder at app for the request's caller; it has answered when nil.
+func (s *Server) folderAt(w http.ResponseWriter, r *http.Request, app string) folder.Folder {
+	fold, err := s.folderFor(r.Context(), callerOf(r), app, false)
+	if err != nil {
+		s.folderFault(w, err)
 	}
 	return fold
 }
 
-// folderPlace is the folder at a request's place and the whole path there (pathAt): path as
-// written (名字:路径; no prefix, the caller's own place). It has answered when the folder is nil.
-func (s *Server) folderPlace(w http.ResponseWriter, r *http.Request, path string) (folder.Folder, string) {
-	c := callerOf(r)
-	// A computer of the Iridium that called an agent's turn: there (callerfiles.go).
-	if name, p, ok := place.Split(path); ok {
-		if fold, ok := s.callerFolder(c, name); ok {
-			return fold, p
-		}
-	}
+// placeFolder is the folder at c's place and the whole path there (pathAt): path as written
+// (名字:路径; no prefix, c's own place).
+func (s *Server) placeFolder(ctx context.Context, c caller, path string) (folder.Folder, string, error) {
 	computer, p, err := s.placeOf(c, path)
 	if err != nil {
-		s.error(w, err)
-		return nil, ""
+		return nil, "", err
 	}
-	fold := s.folderAt(w, r, computer)
-	if fold == nil {
-		return nil, ""
+	fold, err := s.folderFor(ctx, c, computer, false)
+	if err != nil {
+		return nil, "", err
 	}
-	if p, err = s.pathAt(c, fold, p); err != nil {
-		s.error(w, err)
+	p, err = s.pathAt(c, fold, p)
+	return fold, p, err
+}
+
+// folderPlace is placeFolder for a request; it has answered when the folder is nil.
+func (s *Server) folderPlace(w http.ResponseWriter, r *http.Request, path string) (folder.Folder, string) {
+	fold, p, err := s.placeFolder(r.Context(), callerOf(r), path)
+	if err != nil {
+		s.folderFault(w, err)
 		return nil, ""
 	}
 	return fold, p
@@ -116,7 +117,7 @@ func (s *Server) folderPlace(w http.ResponseWriter, r *http.Request, path string
 // from the caller's session's folder when that is at fold.
 func (s *Server) pathAt(c caller, fold folder.Folder, p string) (string, error) {
 	if name, path, ok := place.Split(p); ok {
-		app, err := s.placeRef(name)
+		app, _, err := s.placeRef(c, name)
 		if err != nil {
 			return "", err
 		}

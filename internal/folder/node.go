@@ -24,7 +24,7 @@ type Far interface {
 }
 
 // FarWriter is a Far that takes files and folders too: a computer at the Iridium that called an
-// agent's turn, as that one serves it to the agent (server's callerFolder).
+// agent's turn, as that one serves it to the agent (server's callerFiles).
 type FarWriter interface {
 	FolderWrite(ctx context.Context, path string, r io.Reader, size int64) error
 	FolderMkdir(ctx context.Context, path string) error

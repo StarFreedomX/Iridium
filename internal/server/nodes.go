@@ -10,6 +10,7 @@ import (
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/gate"
 	"github.com/kumoSleeping/iridium/internal/place"
+	"github.com/kumoSleeping/iridium/internal/session"
 )
 
 // Nodes and computers by name (docs/node.md "名字"): what is kept is an ID, a name is what a
@@ -84,28 +85,55 @@ func (s *Server) computerRef(ref string) (string, error) {
 	return "", fmt.Errorf("%w: %s", errNoComputer, ref)
 }
 
-// placeRef is the place ref names in 名字:路径 (docs/node.md "目标"), the one resolver of them: ""
-// this node, a computer's app ID (computerRef), or another Iridium linked here (nodeRef), whose
-// files are those of the groups it shares (Server.folder); errNoComputer for none of them.
-func (s *Server) placeRef(ref string) (string, error) {
-	id, err := s.computerRef(ref)
-	if errors.Is(err, errNoComputer) {
-		if node, nerr := s.nodeRef(ref); nerr == nil {
-			return node, nil
+// Place kinds (placeRef).
+type placeKind int
+
+const (
+	placeHere     placeKind = iota // this node ("")
+	placeComputer                  // a computer's app here
+	placeNode                      // another Iridium linked here: what it shares (Server.nodeFolder)
+	placeCaller                    // a computer of the Iridium that called the caller's turn (callerFiles)
+)
+
+// placeRef is the place ref (a name or an ID) names in 名字:路径 for c (docs/node.md "目标"), the one
+// resolver of them, and its kind: "" this node, a computer's app ID (computerRef), another
+// Iridium linked here (nodeRef), whose files are those of the groups it shares; errNoComputer for
+// none. In a turn another Iridium called (calledAt), a name neither this one's nor a node's is a
+// computer there, as written (kumo, 2026-12-09: 远端和本地一样; this one's computers none of it).
+// An agent another Iridium runs (viaLink) has a computer here alone: its own place is there.
+func (s *Server) placeRef(c caller, ref string) (string, placeKind, error) {
+	if s.viaLink(c) {
+		if id, err := s.computerRef(ref); err == nil && id != "" {
+			return id, placeComputer, nil
 		}
+		if ref == c.via { // no prefix (ownPlace)
+			return "", placeComputer, fmt.Errorf("%w: a path of its own is read where it runs; here, one at a computer (name:path). %s", session.ErrBadRequest, s.termPlaces(c))
+		}
+		return "", placeComputer, fmt.Errorf("%w here: %q (name:path). %s", errNoComputer, ref, s.termPlaces(c))
 	}
-	return id, err
+	if s.isSelf(ref) {
+		return "", placeHere, nil
+	}
+	if node, err := s.nodeRef(ref); err == nil {
+		return node, placeNode, nil
+	}
+	if s.calledAt(c) != "" {
+		return strings.TrimSpace(ref), placeCaller, nil
+	}
+	id, err := s.computerRef(ref)
+	return id, placeComputer, err
 }
 
-// ownPlace is the computer a place written without a prefix is at for c: its session's (an old
-// session run at a computer's executor), the computer's own (ir there with its TOKEN), else this
-// node's ("").
+// ownPlace is the computer a place written without a prefix is at for c: where its ir came from
+// (caller.via: its computer's executor, or another Iridium that runs it, none here), its
+// session's (an old session run at a computer's executor), the computer's own (ir there with its
+// TOKEN), else this node's ("").
 func (s *Server) ownPlace(c caller) string {
+	if c.via != "" {
+		return c.via
+	}
 	if m, _, ok := s.base(c); ok {
 		return m
-	}
-	if c.far != "" {
-		return c.far
 	}
 	if info, ok := s.gate().Endpoint(c.App); ok && c.App != "" && !c.Host() && s.isComputer(info) {
 		return info.ID
@@ -120,7 +148,7 @@ func (s *Server) placeOf(c caller, p string) (computer, path string, err error) 
 	if !ok {
 		return s.ownPlace(c), p, nil
 	}
-	computer, err = s.placeRef(name)
+	computer, _, err = s.placeRef(c, name)
 	return computer, path, err
 }
 

@@ -64,7 +64,7 @@ func (s *Server) createGuild(w http.ResponseWriter, r *http.Request) {
 		s.error(w, err)
 		return
 	}
-	fold, err := s.folder(r.Context(), computer)
+	fold, err := s.folder(r.Context(), caller{}, computer)
 	if err != nil {
 		s.error(w, err)
 		return

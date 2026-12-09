@@ -18,6 +18,7 @@ import (
 	"github.com/kumoSleeping/iridium/internal/config"
 	"github.com/kumoSleeping/iridium/internal/files"
 	"github.com/kumoSleeping/iridium/internal/pathsafe"
+	"github.com/kumoSleeping/iridium/internal/place"
 	"github.com/kumoSleeping/iridium/internal/session"
 	"github.com/kumoSleeping/iridium/internal/sessions"
 )
@@ -52,8 +53,10 @@ func (a sessionsOf) After(id string, at int64) (api.MessagePage, error) {
 	return a.ss.Raw(id, -1, at)
 }
 
-// fileRoutes are the files a session names, uploads, and (local: the unix socket only)
-// attaching, listing and copying by path; on HTTP, read-only browsing for one not a guest.
+// fileRoutes are the files a session names, uploads, and by path: linking, listing and copying
+// (on the socket, the local ir; on HTTP, an agent's ir that came by an app alone: viaOnly), and
+// (local: the unix socket only) attaching; on HTTP, read-only browsing for one not a guest, and
+// the folder over the wire (folderWire) for another Iridium's agent.
 func (s *Server) fileRoutes(mux *http.ServeMux, local bool) {
 	// Every terminal reads every session's files; one goes into a session only from a terminal
 	// that may use it (one that sees it). The files service guards the paths.
@@ -66,31 +69,32 @@ func (s *Server) fileRoutes(mux *http.ServeMux, local bool) {
 	mux.HandleFunc("PUT /v1/internal/uploads/{upload}", nodeOr(s.nodeUpload, s.uploadPut))
 	mux.HandleFunc("POST /v1/internal/uploads/{upload}/complete", nodeOr(s.nodeUpload, s.uploadComplete))
 	mux.HandleFunc("DELETE /v1/internal/uploads/{upload}", nodeOr(s.nodeUpload, s.uploadCancel))
+	ir := func(h http.HandlerFunc) http.HandlerFunc {
+		if local {
+			return h
+		}
+		return s.viaOnly(h)
+	}
+	// An agent's file links are made where its channels are: here (linkThere, linkFar).
+	mux.HandleFunc("POST /v1/internal/links", ir(s.linkPath))
+	// A folder listed by one not a guest (one at the Iridium that called the turn, as that one
+	// says: atCaller); copied also by an agent of anyone's turn, between the computer it runs at
+	// and the computers of the person its turn is for (agentHere; kumo, 2026-12-07). Each place
+	// then as usesComputer says.
+	mux.HandleFunc("GET /v1/internal/files", ir(s.nonGuestOr(s.atCaller, s.listDir)))
+	mux.HandleFunc("POST /v1/internal/files/copy", ir(s.nonGuestOr(s.agentHere, s.copyFile)))
 	if local {
 		mux.HandleFunc("POST /v1/internal/sessions/{id}/attach", s.use(s.attachPath))
-		mux.HandleFunc("POST /v1/internal/links", s.linkPath)
-		mux.HandleFunc("GET /v1/internal/files", s.nonGuestOnly(s.listDir))
-		// An agent of a guest's turn too: between the host it runs at and the guest's own
-		// computers (usesComputer, each side; kumo, 2026-12-07).
-		mux.HandleFunc("POST /v1/internal/files/copy", s.nonGuestOr(agentHere, s.copyFile))
-	} else {
-		// ir cp of an agent at another computer (kumo, 2026-12-03): as its ir sh host reaches the
-		// host's files already, one not a guest; no one else on HTTP.
-		mux.HandleFunc("POST /v1/internal/files/copy", s.farAgentOnly(s.nonGuestOnly(s.copyFile)))
-		// An agent's ir at another computer (its session's TOKEN), or one another Iridium runs
-		// for this one, sent on from there: its file links are made here, where its channels are.
-		mux.HandleFunc("POST /v1/internal/links", s.agentIrOnly(s.linkPath))
-		// The same agent's ir at a computer here, in a turn this one called (callerPlace,
-		// callerFolder at the Iridium that runs it): as the person its turn is for, a computer
-		// here alone (linkedAt).
-		mux.HandleFunc("GET /v1/internal/files", s.linkedAt(s.nonGuestOnly(s.listDir)))
-		mux.HandleFunc("GET /v1/internal/files/stat", s.linkedAt(s.fileStat))
-		mux.HandleFunc("GET /v1/internal/files/read", s.linkedAt(s.fileRead))
-		mux.HandleFunc("PUT /v1/internal/files/write", s.linkedAt(s.fileWrite))
-		mux.HandleFunc("POST /v1/internal/files/mkdir", s.linkedAt(s.fileMkdir))
-		mux.HandleFunc("GET /v1/internal/web/files", s.panelOnly(s.browseFiles))
-		mux.HandleFunc("GET /v1/internal/web/files/content", s.panelOnly(s.browseFile))
+		return
 	}
+	// files/copy's pieces, the folder over the wire, for an agent another Iridium runs (callerFiles).
+	wire := ir(s.nonGuestOr(s.agentHere, s.overWire))
+	mux.HandleFunc("GET /v1/internal/files/stat", wire)
+	mux.HandleFunc("GET /v1/internal/files/read", wire)
+	mux.HandleFunc("PUT /v1/internal/files/write", wire)
+	mux.HandleFunc("POST /v1/internal/files/mkdir", wire)
+	mux.HandleFunc("GET /v1/internal/web/files", s.panelOnly(s.browseFiles))
+	mux.HandleFunc("GET /v1/internal/web/files/content", s.panelOnly(s.browseFile))
 }
 
 func (s *Server) lookup(w http.ResponseWriter, r *http.Request) (string, bool) {
@@ -284,15 +288,13 @@ func (s *Server) linkPath(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	c := callerOf(r)
-	// One another Iridium runs: its link there (linkThere); a file at a computer here, sent on
-	// as such (callerPlace), read here as for an agent run here in the same turn.
-	if req.Ref != "" || (!c.socket && s.farRuns(c.session) && !s.computerHere(req.Path)) {
+	if req.Ref != "" {
 		s.linkFar(w, r, c, req.Ref)
 		return
 	}
 	l, err := s.linkPlace(r.Context(), c, req.Path)
 	if err != nil {
-		s.linkFault(w, err)
+		s.folderFault(w, err)
 		return
 	}
 	if s.linkThere(w, r, c, l) {
@@ -307,7 +309,7 @@ func (s *Server) farRuns(id string) bool {
 }
 
 // linkPlace links the file at place p (名字:路径, a bare path at c's own place: placeOf) for c:
-// here, or read from the computer it is at.
+// here, or read from the place it is at (folderFor).
 func (s *Server) linkPlace(ctx context.Context, c caller, p string) (api.FileLink, error) {
 	computer, path, err := s.placeOf(c, p)
 	if err != nil {
@@ -321,12 +323,7 @@ func (s *Server) linkPlace(ctx context.Context, c caller, p string) (api.FileLin
 		return s.files.Link(c.session, hp)
 	}
 	// Its own place it uses already (where does the same).
-	if computer != s.ownPlace(c) {
-		if err := s.usesComputer(c, computer); err != nil {
-			return api.FileLink{}, err
-		}
-	}
-	fold, err := s.folder(ctx, computer)
+	fold, err := s.folderFor(ctx, c, computer, true)
 	if err != nil {
 		return api.FileLink{}, err
 	}
@@ -349,9 +346,9 @@ func (s *Server) linkPlace(ctx context.Context, c caller, p string) (api.FileLin
 	return s.files.LinkFrom(c.session, computer+":"+at, st.Name, st.Size, time.UnixMilli(st.Mtime), f)
 }
 
-// linkFault answers linkPlace's error: a place's as placeError, a computer's or a file's as
-// folderError.
-func (s *Server) linkFault(w http.ResponseWriter, err error) {
+// folderFault answers an error of a place or of its folder (folderFor, linkPlace, folderWire): a
+// place's as placeError, a computer's or a file's as folderError.
+func (s *Server) folderFault(w http.ResponseWriter, err error) {
 	switch {
 	case placeError(w, err):
 	case errors.Is(err, errNoExecutors):
@@ -383,7 +380,7 @@ func (s *Server) linkThere(w http.ResponseWriter, r *http.Request, c caller, l a
 // (linkThere): the file of A's link ref, read from A (sessions.File, at most sessions.MaxFile),
 // given a link here, where its channels are.
 func (s *Server) linkFar(w http.ResponseWriter, r *http.Request, c caller, ref string) {
-	if !s.farRuns(c.session) || !c.byAgent() {
+	if !s.viaLink(c) {
 		fail(w, http.StatusBadRequest, "ref: for an agent another Iridium runs, sent on from there")
 		return
 	}
@@ -487,28 +484,32 @@ func (s *Server) fileError(w http.ResponseWriter, err error) {
 	}
 }
 
-// agentIrOnly lets h through for an agent's ir on HTTP alone: at another computer (its session's
-// TOKEN), or sent on by the Iridium that runs it (linkAgent).
-func (s *Server) agentIrOnly(h http.HandlerFunc) http.HandlerFunc {
+// viaOnly lets h through for an agent's ir that came by an app alone (caller.via): at another
+// computer (its session's TOKEN), or sent on by the Iridium that runs it (linkAgent). ir on the
+// host is the socket's.
+func (s *Server) viaOnly(h http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if c := callerOf(r); c.session == "" || !c.byAgent() || (c.far == "" && !s.farRuns(c.session)) {
-			refuse(w, http.StatusForbidden, "no_permission", "internal/links: ir on the host, or an agent's ir at another computer or Iridium")
+		if c := callerOf(r); c.via == "" || c.session == "" {
+			refuse(w, http.StatusForbidden, "no_permission", "ir on the host, or an agent's ir at another computer or Iridium")
 			return
 		}
 		h(w, r)
 	}
 }
 
-// farAgentOnly lets h through for an agent's ir at another computer (its session's TOKEN), alone.
-func (s *Server) farAgentOnly(h http.HandlerFunc) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		if c := callerOf(r); c.far == "" || c.session == "" {
-			refuse(w, http.StatusForbidden, "no_permission", "files/copy: ir on the host, or an agent's ir at another computer")
-			return
-		}
-		h(w, r)
+// atCaller: the request's place (?path) is at the Iridium that called c's turn (placeCaller), that
+// one's to allow.
+func (s *Server) atCaller(c caller, r *http.Request) bool {
+	name, _, ok := place.Split(r.URL.Query().Get("path"))
+	if !ok {
+		return false
 	}
+	_, kind, err := s.placeRef(c, name)
+	return err == nil && kind == placeCaller
 }
 
-// agentHere: c is an agent this Iridium runs (in a turn of anyone's), not one another runs.
-func agentHere(c caller, _ *http.Request) bool { return c.byAgent() && c.far == "" && c.linked == "" }
+// agentHere: c is an agent of anyone's turn whose ir comes from the computer it runs at: run here,
+// or by another Iridium that sends it on (viaLink); not one at a computer's executor.
+func (s *Server) agentHere(c caller, _ *http.Request) bool {
+	return c.byAgent() && (c.via == "" || s.viaLink(c))
+}

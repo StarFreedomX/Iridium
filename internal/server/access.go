@@ -34,11 +34,9 @@ type caller struct {
 	session string
 	// script: the script of a channel the local ir runs in ("<channel>/<name>", HeaderScript).
 	script string
-	// far: the computer's app whose session TOKEN it came by (withAgent).
-	far string
-	// linked: the app here of another Iridium that runs this agent, its ir sent on from there
-	// (linkAgent): an agent not run here, whoever's turn it acts for.
-	linked string
+	// via: the app an agent's ir came by on HTTP, not run here: a computer's, its session's TOKEN
+	// (withAgent), or another Iridium's that runs it, sent on from there (linkAgent; viaLink).
+	via string
 	// web: the browser's session of ir_web (webapp.SessionOf) the request came in.
 	web string
 	// record: another Iridium's login reads this session's record, an agent's of a channel
@@ -54,6 +52,10 @@ func (c caller) person() bool { return !c.agent && (c.Web() || c.Host()) }
 // byAgent reports whether an agent sent it, not a person: its ir (the agent flag), or anything
 // that names the session it runs in (a session's own TOKEN, ir inside a session).
 func (c caller) byAgent() bool { return c.agent || c.session != "" }
+
+// viaLink: c is the agent of a session another Iridium runs for this one, its ir sent on from
+// there (caller.via that Iridium's app here).
+func (s *Server) viaLink(c caller) bool { return c.via != "" && s.isNodeApp(c.via) }
 
 // machine reports whether a person at the host sent it: ir over the socket, not run by an agent.
 func (c caller) machine() bool { return c.socket && c.Host() && !c.agent }
@@ -93,7 +95,7 @@ func (s *Server) withAgent(next http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 			return
 		}
-		c := caller{Identity: gate.HostIdentity, agent: true, session: id.Session, far: id.App}
+		c := caller{Identity: gate.HostIdentity, agent: true, session: id.Session, via: id.App}
 		if o, ok := s.actsAs(c.session); ok {
 			c.Identity = o
 		}
