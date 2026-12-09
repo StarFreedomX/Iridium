@@ -37,6 +37,7 @@ func TestLinkAtComputer(t *testing.T) {
 		s.tokenFor = func(got string) (string, string, bool) { return botID, id, got == tok && botID != "" }
 	})
 	pc := l.newApp("pc")
+	l.mine(pc.App.ID)
 	botID = pc.App.ID
 	exe, err := executor.New(executor.Options{URL: "ws" + strings.TrimPrefix(l.base, "http") + "/v1/internal/exec", Token: pc.Token, State: filepath.Join(t.TempDir(), "state"), Home: there, Logf: t.Logf})
 	if err != nil {

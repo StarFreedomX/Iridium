@@ -74,7 +74,7 @@ func (p linkPeer) share(path string) (linkShare, string, error) {
 	return x, rest, nil
 }
 
-// out is path there as answered to B (which names this one its own way: nodeNames there).
+// out is path there as answered to B (which names this one its own way: nodeAt there).
 func (x linkShare) out(path string) string {
 	if x.name == "" {
 		return filepath.ToSlash(path)

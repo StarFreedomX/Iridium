@@ -117,12 +117,10 @@ func (s *Server) computerOwner(id string) string {
 }
 
 // seesGrant: c sees and answers computer_grant need n: its computer's owner in person; for one
-// nobody owns, one who manages (panel), as before computers had owners.
+// nobody owns, nobody (none is asked: nobody uses it, kumo #4755, #4790).
 func (s *Server) seesGrant(c caller, n api.Need) bool {
-	if owner := s.computerOwner(n.Computer); owner != "" {
-		return webPerson(c) && c.Login == owner
-	}
-	return s.panel(c)
+	owner := s.computerOwner(n.Computer)
+	return owner != "" && webPerson(c) && c.Login == owner
 }
 
 // answersOwn: the need the request names is a computer_grant c sees (seesGrant): its owner

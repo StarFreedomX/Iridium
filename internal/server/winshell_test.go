@@ -28,6 +28,7 @@ func TestTermRunShells(t *testing.T) {
 	join := func(name string, o executor.Options) {
 		t.Helper()
 		tok := l.newApp(name)
+		l.mine(tok.App.ID)
 		o.URL, o.Token, o.State, o.Logf = "ws"+strings.TrimPrefix(l.base, "http")+"/v1/internal/exec", tok.Token, filepath.Join(t.TempDir(), "state"), t.Logf
 		// Nothing of Windows on its PATH: no pwsh.
 		o.Env = []string{"PATH=" + t.TempDir(), "HOME=" + t.TempDir()}

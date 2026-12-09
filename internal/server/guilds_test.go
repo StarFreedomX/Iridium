@@ -141,15 +141,15 @@ func TestCreateGuild(t *testing.T) {
 	if ws := l.s.st.Overlay(ch).Workspace; ws != g.ID {
 		t.Errorf("the channel there: in %d, want %d", ws, g.ID)
 	}
-	var h api.Workspace
-	if code := l.do("socket", "POST", route, api.NewGuild{Path: atRef("mac") + ":" + other, Name: "其他"}, &h); code != 200 || h.Name != "其他" || h.Computer != mac {
-		t.Errorf("at mac, by the host: %d %+v", code, h)
+	// This machine's ir, logged in as another than its owner: refused (kumo #4790).
+	if code := l.do("socket", "POST", route, api.NewGuild{Path: atRef("mac") + ":" + other, Name: "其他"}, nil); code != 403 {
+		t.Errorf("at mac, by this machine's ir as another: %d, want 403", code)
 	}
 	ws, err := l.s.Discover.Workspaces()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(ws) != 4 {
+	if len(ws) != 3 {
 		t.Errorf("groups: %+v", ws)
 	}
 

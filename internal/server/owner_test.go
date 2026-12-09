@@ -354,11 +354,22 @@ func TestComputerUsedByItsOwnerAlone(t *testing.T) {
 		{"GET", "/v1/internal/web/files?path=" + url.QueryEscape(atRef(mac)+":"), nil},
 		{"POST", "/v1/internal/folders", api.NewFolder{Path: atRef(mac) + ":~", Name: "made"}},
 	}
-	// A command line there (ir sh, a terminal): its owner's, not another login's.
+	// A command line there (ir sh, a terminal): its owner's, not another login's. This machine's
+	// own ir (kumo #4790): logged in nowhere, refused, told to log in; logged in, as that person,
+	// at that person's computer alone.
 	run := "/v1/internal/terms/run"
-	if code := l.do("socket", "POST", run, api.TermRun{Computer: mac, Line: "true"}, nil); code == 403 {
-		t.Fatal("a command line there, refused to the host")
+	var e api.Error
+	if code := l.do("bare", "POST", run, api.TermRun{Computer: mac, Line: "true"}, &e); code != 403 || !strings.Contains(e.Message, "ir login") {
+		t.Fatalf("a command line there by this machine's ir as no one: %d %+v", code, e)
 	}
+	if code := l.do("socket", "POST", run, api.TermRun{Computer: mac, Line: "true"}, nil); code != 403 {
+		t.Fatalf("a command line at another's by this machine's ir logged in: %d, want 403", code)
+	}
+	l.want(200, "socket", "PUT", "/v1/internal/apps/"+mac+"/owner", api.SetOwner{Login: l.s.meID()}, nil)
+	if code := l.do("socket", "POST", run, api.TermRun{Computer: mac, Line: "true"}, nil); code != 200 {
+		t.Fatalf("a command line at its own by this machine's ir logged in: %d", code)
+	}
+	l.want(200, "socket", "PUT", "/v1/internal/apps/"+mac+"/owner", api.SetOwner{Login: me.Login}, nil)
 	for who, b := range map[string]*browser{"another login": otae, "a guest": pad} {
 		if code := b.do("POST", run, api.TermRun{Computer: mac, Line: "true"}, nil); code != 403 {
 			t.Fatalf("a command line there by %s on the page: %d, want 403", who, code)
@@ -368,9 +379,10 @@ func TestComputerUsedByItsOwnerAlone(t *testing.T) {
 		if code := kumo.do(u.method, u.path, u.body, nil); code != 200 {
 			t.Fatalf("%s %s by its owner: %d", u.method, u.path, code)
 		}
-		// (The made folder is there the second time: 409. The page's file browser is no route of the socket.)
-		if code := l.do("socket", u.method, u.path, u.body, nil); code != 200 && code != 409 && code != 404 {
-			t.Fatalf("%s %s by the host: %d", u.method, u.path, code)
+		// This machine's ir, logged in as another than its owner (the page's file browser is no
+		// route of the socket).
+		if code := l.do("socket", u.method, u.path, u.body, nil); code != 403 && code != 404 {
+			t.Fatalf("%s %s by this machine's ir as another: %d", u.method, u.path, code)
 		}
 		for who, b := range map[string]*browser{"another login": otae, "a guest": pad} {
 			if code := b.do(u.method, u.path, u.body, nil); code != 403 {

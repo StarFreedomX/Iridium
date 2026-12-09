@@ -52,6 +52,7 @@ const shellRead = 64 << 10
 
 type shellRun struct {
 	dir, unit string
+	computer  string // the computer's app ID it runs at, "" this one
 	launcher  platform.Launcher
 	ended     time.Time // when its end was seen; zero while it runs
 }
@@ -132,7 +133,7 @@ func (m *Manager) Shell(ctx context.Context, id, line, cwd string) (api.ShellSta
 		}
 		return api.ShellStarted{Cwd: dir}, nil
 	}
-	return m.startShell(ctx, p.launcher, p.env, shellArgv(p.os, "", line, false), cwd)
+	return m.startShell(ctx, st.Session.Computer, p.launcher, p.env, shellArgv(p.os, "", line, false), cwd)
 }
 
 // Run is a command line running, read to its end: what it writes as it writes it, then how it
@@ -171,7 +172,7 @@ func (m *Manager) RunLine(ctx context.Context, machine, with, line, cwd string) 
 		m.o.Logf("shell: running a command line at %s (%s)", machine, r.ID())
 		return r, nil
 	}
-	st, err := m.startShell(ctx, p.launcher, p.env, shellArgv(p.os, with, line, p.mc == nil), cwd)
+	st, err := m.startShell(ctx, machine, p.launcher, p.env, shellArgv(p.os, with, line, p.mc == nil), cwd)
 	if err != nil {
 		return nil, err
 	}
@@ -225,8 +226,8 @@ func (r *heldRun) Next(ctx context.Context) (remote.RunEvent, error) {
 
 func (r *heldRun) Stop(ctx context.Context) error { return r.m.ShellStop(ctx, r.id) }
 
-// startShell starts argv in cwd with launcher: a holder of its own.
-func (m *Manager) startShell(ctx context.Context, launcher platform.Launcher, env []string, argv []string, cwd string) (api.ShellStarted, error) {
+// startShell starts argv in cwd with launcher (at computer, "" this one): a holder of its own.
+func (m *Manager) startShell(ctx context.Context, computer string, launcher platform.Launcher, env []string, argv []string, cwd string) (api.ShellStarted, error) {
 	m.sweepShells()
 	b := make([]byte, 6)
 	_, _ = rand.Read(b)
@@ -254,7 +255,7 @@ func (m *Manager) startShell(ctx context.Context, launcher platform.Launcher, en
 	if m.shell.runs == nil {
 		m.shell.runs = map[string]*shellRun{}
 	}
-	m.shell.runs[run] = &shellRun{dir: dir, unit: unit, launcher: launcher}
+	m.shell.runs[run] = &shellRun{dir: dir, unit: unit, launcher: launcher, computer: computer}
 	m.shell.mu.Unlock()
 	m.o.Logf("shell: running a command line (%s)", run)
 	return api.ShellStarted{Run: run, Cwd: cwd}, nil
@@ -335,6 +336,18 @@ func winClean(p string) string {
 		q += "/"
 	}
 	return strings.ReplaceAll(q, "/", `\`)
+}
+
+// RunComputer is the computer run runs at (its app's ID, "" this one); false: no run of that
+// name here.
+func (m *Manager) RunComputer(run string) (string, bool) {
+	m.shell.mu.Lock()
+	defer m.shell.mu.Unlock()
+	r := m.shell.runs[run]
+	if r == nil {
+		return "", false
+	}
+	return r.computer, true
 }
 
 // ShellRead is run's output from offset from.

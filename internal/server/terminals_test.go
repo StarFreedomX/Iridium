@@ -427,6 +427,15 @@ func (l *live) newApp(name string) api.Token {
 	return api.Token{App: l.s.appOf(info), Token: tok}
 }
 
+// mine makes computer id the one this machine's own ir and page are logged in as (meName): its
+// to use (usesComputer, kumo #4790).
+func (l *live) mine(id string) {
+	l.t.Helper()
+	if _, err := l.s.gate().SetOwner(id, l.s.meID()); err != nil {
+		l.t.Fatal(err)
+	}
+}
+
 // nameIn puts app among channel ch's people, beside those there (everyone's: the DefaultPeople),
 // as one not a guest does: an app sees and speaks only where it is named (kumo, 2026-12-04).
 func (l *live) nameIn(ch, app string) {

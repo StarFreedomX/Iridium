@@ -14,7 +14,6 @@ import (
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/files"
 	"github.com/kumoSleeping/iridium/internal/pathsafe"
-	"github.com/kumoSleeping/iridium/internal/place"
 )
 
 // Far is what another Iridium linked here gives of its files, read and written as files here
@@ -33,22 +32,27 @@ type Far interface {
 // farPiece is the most one FolderRead is asked for (sessions.MaxFolderRead).
 const farPiece = 4 << 20
 
-// Node is the files another Iridium (app, its app's ID here) shares with this one, through f;
-// roots, its shared folders as it said them. Every one of its paths is whole as it writes them
-// ('/'-separated, or a drive's; one at a computer there "<its name>:<path>"); it resolves ~
-// itself. As files here are: by the other's rules; its Browser hides and refuses names with a
+// Node is the files another Iridium (app, its app's ID here) shares with this one at its
+// computer (its name there, "" its host), through f; roots, its shared folders there as it said
+// them. Every one of its paths is whole as it writes them ('/'-separated, or a drive's); it
+// resolves ~ itself. As files here are: by the other's rules; its Browser lists no names with a
 // dot first and writes nothing.
-func Node(app string, f Far, roots []string) Folder { return &node{app: app, f: f, roots: roots} }
+func Node(app, computer string, f Far, roots []string) Folder {
+	return &node{app: app, computer: computer, f: f, roots: roots}
+}
 
 type node struct {
-	app     string
-	f       Far
-	roots   []string
-	scope   []string
-	browser bool // a Browser's: no dot names, writes nothing
+	app, computer string
+	f             Far
+	roots         []string
+	scope         []string
+	browser       bool // a Browser's: no dot names listed, writes nothing
 }
 
 func (n *node) App() string { return n.app }
+
+// Computer is the computer there its files are at, by its name there ("" its host).
+func (n *node) Computer() string { return n.computer }
 
 func (n *node) Native(p string) string {
 	if p == "" && len(n.roots) > 0 {
@@ -58,9 +62,6 @@ func (n *node) Native(p string) string {
 }
 
 func (n *node) IsAbs(p string) bool {
-	if _, rest, ok := place.Split(p); ok {
-		p = rest
-	}
 	return strings.HasPrefix(p, "/") || p == "~" || strings.HasPrefix(p, "~/") || drive(p) || strings.HasPrefix(p, `\\`)
 }
 
@@ -74,14 +75,8 @@ func (n *node) Join(dir, name string) string {
 func (n *node) Roots() []string      { return n.roots }
 func (n *node) Page(p string) string { return p }
 
-// Dir is p's parent as the other writes it, "" at a root (/, a drive's, ~; a computer's there).
+// Dir is p's parent as the other writes it, "" at a root (/, a drive's, ~).
 func (n *node) Dir(p string) string {
-	if name, rest, ok := place.Split(p); ok {
-		if d := n.Dir(rest); d != "" {
-			return name + ":" + d
-		}
-		return ""
-	}
 	t := strings.TrimRight(p, `/\`)
 	i := strings.LastIndexAny(t, `/\`)
 	switch {
@@ -96,11 +91,11 @@ func (n *node) Dir(p string) string {
 }
 
 func (n *node) Browser(scope ...string) Folder {
-	return &node{app: n.app, f: n.f, roots: n.roots, scope: scope, browser: true}
+	return &node{app: n.app, computer: n.computer, f: n.f, roots: n.roots, scope: scope, browser: true}
 }
 
 func (n *node) Within(scope ...string) Folder {
-	return &node{app: n.app, f: n.f, roots: n.roots, scope: scope, browser: n.browser}
+	return &node{app: n.app, computer: n.computer, f: n.f, roots: n.roots, scope: scope, browser: n.browser}
 }
 
 func (n *node) WriteMax() int64 { return 0 }

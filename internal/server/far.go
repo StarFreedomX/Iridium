@@ -332,10 +332,13 @@ func (s *Server) memberNode(req *api.NewMember) error {
 	ref := req.Node
 	// A folder at another node (host@<node>:<path>) says the node, as any place does (placeRef).
 	name, path, placed := place.Split(req.Cwd)
-	if ref == "" && placed {
-		if id, kind, err := s.placeRef(caller{}, name); err == nil && kind == placeNode {
-			ref = id
-		}
+	var at placeAt
+	var aerr error
+	if placed {
+		at, aerr = s.placeRef(caller{}, name)
+	}
+	if ref == "" && placed && aerr == nil && at.Kind == placeNode {
+		ref = at.ID
 	}
 	node, err := s.nodeRef(ref)
 	if err != nil {
@@ -344,10 +347,14 @@ func (s *Server) memberNode(req *api.NewMember) error {
 	req.Node = node
 	// Its folder there: the path alone, the node's own; one at another place is none of it.
 	if node != "" && placed {
-		if id, _, err := s.placeRef(caller{}, name); err != nil || id != node {
+		if aerr != nil || at.ID != node {
 			return fmt.Errorf("%w: cwd %s: a folder at %s (%s:<path>)", session.ErrBadRequest, req.Cwd, s.nodeName(node), place.At("", s.nodeName(node)))
 		}
-		req.Cwd = s.nodePath(node, name, path)
+		// Its agents run on its host (linkPeer.linkCwd).
+		if at.Computer != "" {
+			return fmt.Errorf("%w: cwd %s: a folder at a computer of %s; its agents run on its host (%s:<path>)", session.ErrBadRequest, req.Cwd, s.nodeName(node), place.At("", s.nodeName(node)))
+		}
+		req.Cwd = path
 	}
 	if node == "" {
 		req.App, req.Login = "", ""

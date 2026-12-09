@@ -44,6 +44,7 @@ func startBoxNamed(t *testing.T, name string) *grantBox {
 	b.l = serveLive(t, s, cfg, work, func(s *Server, _ config.Config, _ string) { s.Remote = hub; s.WatchMachines() })
 	b.root, b.other = t.TempDir(), t.TempDir()
 	tok := b.l.newApp(name)
+	b.l.mine(tok.App.ID)
 	exe, err := executor.New(executor.Options{
 		URL: "ws" + strings.TrimPrefix(b.l.base, "http") + "/v1/internal/exec", Token: tok.Token, State: filepath.Join(t.TempDir(), "state"), Logf: t.Logf,
 		Roots: []string{b.root},
@@ -281,26 +282,15 @@ func TestMachineGrantOwner(t *testing.T) {
 	}
 	outside := "/v1/internal/files?path=" + url.QueryEscape(atRef("box")+":"+other)
 
-	// otae's box, a turn of another's (the socket's login, with the host's rights, reaches it):
-	// turned down, a card for otae alone; the agent reads what the owner's turn reads.
+	// otae's box, a turn of another's (the socket's login, this machine's own ir as its person):
+	// refused here, its owner's alone (kumo #4790); no card.
 	own(otae.ID)
 	var raw string
-	if code := l.do("agent-in:s1", "GET", outside, nil, &raw); code != http.StatusForbidden || !strings.Contains(raw, "not under the folders") {
+	if code := l.do("agent-in:s1", "GET", outside, nil, &raw); code != http.StatusForbidden || !strings.Contains(raw, "owner only") {
 		t.Fatalf("another's turn: %d %s", code, raw)
 	}
-	l.do("agent-in:s1", "GET", outside, nil, nil) // again: the waiting card, no second
-	if ns := l.s.asks.everything().Pending; len(ns) != 1 || ns[0].Kind != api.NeedComputerGrant || ns[0].Session != "s1" || ns[0].Path != other {
+	if ns := l.s.asks.everything().Pending; len(ns) != 0 {
 		t.Fatalf("cards in another's turn: %+v", ns)
-	}
-	if got := b.grants(); len(got) != 0 {
-		t.Fatalf("the turn's person, not the owner, sees %+v", got)
-	}
-	var theirs api.Needs
-	if code := l.asLogin(l.s.webToken, otae.ID, "GET", "/v1/internal/needs", nil, &theirs); code != 200 || len(theirs.Pending) != 1 {
-		t.Fatalf("the owner's needs: %d %+v", code, theirs.Pending)
-	}
-	if code := l.asLogin(l.s.webToken, otae.ID, "POST", "/v1/internal/needs/"+theirs.Pending[0].ID, api.NeedAnswer{}, nil); code != 200 {
-		t.Fatalf("the owner lets it go: %d", code)
 	}
 
 	// Its owner's turn: a card, for its owner alone.

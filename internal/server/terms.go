@@ -83,15 +83,15 @@ var errTermUser = &access.Denied{Reason: "terminals are the host's and ir_web's 
 // node's own, else a computer's ID. Another node has none from here (docs/node.md "目标"); one at
 // the Iridium that called c's turn is there (callerPlace sends it on).
 func (s *Server) termComputer(c caller, ref string) (string, error) {
-	id, kind, err := s.placeID(c, ref)
+	at, err := s.placeID(c, ref)
 	switch {
 	case err != nil:
-	case kind == placeNode:
-		err = fmt.Errorf("%w: %s is another Iridium: no terminal there from here", errNoComputer, s.nodeName(id))
-	case kind == placeCaller:
-		err = fmt.Errorf("%w: %s, at the Iridium this turn was called from", errOffline, id)
+	case at.Kind == placeNode:
+		err = fmt.Errorf("%w: %s is another Iridium: no terminal there from here", errNoComputer, s.nodeName(at.ID))
+	case at.Kind == placeCaller:
+		err = fmt.Errorf("%w: %s, at the Iridium this turn was called from", errOffline, at.ID)
 	}
-	return id, err
+	return at.ID, err
 }
 
 func termInfo(t *term.Terminal) api.Term {

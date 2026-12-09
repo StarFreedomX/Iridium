@@ -69,16 +69,16 @@ func (s *Server) sessionComputer(id string) string {
 	return st.Computer
 }
 
-// shellers lets through who runs or reads command lines: of a run at a computer its users
-// (shellsAt); else the host, a login of ir_web not a guest (its
+// shellers lets through who runs or reads command lines: of a run at a computer (the run says it,
+// session.Manager.RunComputer) its users, as shellsAt; else the host, a login of ir_web not a guest (its
 // session's $), an agent of a non-guest's turn (ir sh), another Iridium's (a run it started at
 // an agent of a channel shared with it: its ID is known to the one who started it alone).
 func (s *Server) shellers(h http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		c := callerOf(r)
 		// One at a computer: its users' (shellsAt).
-		if comp, ok := s.shellRuns.Load(r.PathValue("run")); ok {
-			if err := s.usesComputer(c, comp.(string)); err != nil {
+		if comp, _ := s.m.RunComputer(r.PathValue("run")); comp != "" {
+			if err := s.usesComputer(c, comp); err != nil {
 				s.error(w, err)
 				return
 			}
@@ -102,14 +102,10 @@ func (s *Server) shellRun(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := agentCtx(r)
 	defer cancel()
-	id := r.PathValue("id")
-	st, err := s.ss.Shell(ctx, id, req.Line, req.Cwd)
+	st, err := s.ss.Shell(ctx, r.PathValue("id"), req.Line, req.Cwd)
 	if err != nil {
 		s.shellError(w, err)
 		return
-	}
-	if comp := s.sessionComputer(id); comp != "" && st.Run != "" {
-		s.shellRuns.Store(st.Run, comp)
 	}
 	reply(w, http.StatusOK, st)
 }

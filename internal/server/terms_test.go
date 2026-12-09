@@ -199,6 +199,7 @@ func TestTerminalAtAComputer(t *testing.T) {
 	join := func(name string, o executor.Options) string {
 		t.Helper()
 		tok := l.newApp(name)
+		l.mine(tok.App.ID)
 		o.URL, o.Token, o.State, o.Logf = "ws"+strings.TrimPrefix(l.base, "http")+"/v1/internal/exec", tok.Token, filepath.Join(t.TempDir(), "state"), t.Logf
 		exe, err := executor.New(o)
 		if err != nil {
@@ -226,7 +227,10 @@ func TestTerminalAtAComputer(t *testing.T) {
 
 	var sc api.TermScreen
 	sc = api.TermScreen{}
-	l.want(200, "socket", "POST", "/v1/internal/terms/run", api.TermRun{Computer: atRef("pc"), Line: `test -t 1 && echo "tty $PAGER $IRIDIUM_TERM"; printf 'go on? '; read a; exit 3`}, &sc)
+	// Run by its owner: this machine's ir, logged in as another, is refused there (kumo #4790).
+	if st := kumo.do("POST", "/v1/internal/terms/run", api.TermRun{Computer: atRef("pc"), Line: `test -t 1 && echo "tty $PAGER $IRIDIUM_TERM"; printf 'go on? '; read a; exit 3`}, &sc); st != 200 {
+		t.Fatalf("run at pc by its owner: %d", st)
+	}
 	// IRIDIUM_TERM there: this Iridium's terminal, named with this Iridium (an Iridium run there
 	// too takes it for none of its own).
 	if !sc.Running || sc.Text != "tty cat "+strings.TrimPrefix(l.base, "http://")+"/"+sc.Term+"\ngo on?" {
@@ -258,7 +262,9 @@ func TestTerminalAtAComputer(t *testing.T) {
 	if x := p.told("exit"); x["exit"] != float64(3) {
 		t.Fatalf("the page was told %+v", x)
 	}
-	// The connection made again: the terminal runs on there, and is heard from where it left.
+	// The connection made again: the terminal runs on there, and is heard from where it left. An
+	// agent here runs at pc in a turn of pc's owner: pc is this machine's own login's again.
+	l.mine(pc)
 	sc = api.TermScreen{}
 	l.want(200, "agent-in:one", "POST", "/v1/internal/terms/run", api.TermRun{Computer: atRef("pc"), Line: `printf '1? '; read a; printf '2? '; read b; echo "end $a$b"`}, &sc)
 	if !sc.Running || sc.Text != "1?" {
@@ -411,11 +417,15 @@ func TestPlaceForms(t *testing.T) {
 	}
 	node, _ := l.s.gate().FindAppWhere("otae", isNode)
 	host := caller{Identity: localIdentity, socket: true}
-	if id, kind, err := l.s.placeRef(host, "otae@"+own); err != nil || kind != placeComputer || id != pc.ID {
-		t.Errorf("otae@%s: %q %v %v, want the computer %s", own, id, kind, err, pc.ID)
+	if at, err := l.s.placeRef(host, "otae@"+own); err != nil || at.Kind != placeComputer || at.ID != pc.ID {
+		t.Errorf("otae@%s: %+v %v, want the computer %s", own, at, err, pc.ID)
 	}
-	if id, kind, err := l.s.placeRef(host, "host@otae"); err != nil || kind != placeNode || id != node.ID || node.ID == pc.ID {
-		t.Errorf("host@otae: %q %v %v, want the node %s", id, kind, err, node.ID)
+	if at, err := l.s.placeRef(host, "host@otae"); err != nil || at.Kind != placeNode || at.ID != node.ID || node.ID == pc.ID || at.Computer != "" {
+		t.Errorf("host@otae: %+v %v, want the node %s", at, err, node.ID)
+	}
+	// A computer there: the node, the computer its own field (kumo #4276).
+	if at, err := l.s.placeRef(host, "box@otae"); err != nil || at.Kind != placeNode || at.ID != node.ID || at.Computer != "box" {
+		t.Errorf("box@otae: %+v %v, want the node %s at box", at, err, node.ID)
 	}
 	// An app by that name alone: neither, each said whole.
 	var e api.Error

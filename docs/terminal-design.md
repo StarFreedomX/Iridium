@@ -22,7 +22,7 @@ kumo 定了（2026-12-06）：
 - 一种东西：`internal/term`（`Terminal`、`Registry`，屏幕 `screen.go`，历史 10000 行，字节留 1 MB），本机 `internal/pty`，别的电脑经执行端 `term.*`（`internal/remote/executor/term.go`）。路由全在 `internal/server/terms.go`：`GET/POST internal/terms`、`POST internal/terms/run`、`GET terms/{id}/screen`、`POST terms/{id}/input`、`DELETE terms/{id}`、`GET terms/{id}/ws`（只给网页）。
 - `ir sh`（`internal/cli/shcp.go`）就走这些路由：每条命令开一个终端（`terms/run`），不带参数列出、按编号读（`--full` 是全部历史）、输入、`--keys`、`--stop`。所以“agent 列出、读历史、操作终端”今天已经有，人开的 shell 也在其中（列表里写 `(a shell)`）。老的 `run`（管道、跑到结束）只在 Windows 和旧执行端上兜底（`runPlain`）。
 - 和频道绑在三处：`term.Info.Channel`（人从 ⋯ 开的记那个频道；`ir sh` 开的记 `hereOf`，agent 当时的频道）；频道上下文 `channel.context.terms`（`server/channels.go` 调 `termsFor`：它自己开的和这个频道的）；网页 ⋯ 里的“终端”（`web/src/tty/menu.tsx`，`openShell` 带 `channel`）。执行端存的 `termMeta` 也有 `Channel`。
-- 谁能用：`termsAt`。Iridium 这台：管理者和他们回合里的 agent；别的电脑：`usesComputer`，即主人，**加上主机**（`owncomputer.go` 第一行 `c.Host()` 放行；`term.md` 写的是只有主人，两者不一致，要定）。应用和它的登录一概 403。
+- 谁能用：`termsAt`。Iridium 这台：管理者和他们回合里的 agent；别的电脑：`usesComputer`，只有主人（这台的 `ir` 和页面也按本机登录的人，没登录的一律 403；kumo #4790）。应用和它的登录一概 403。
 - 编号 `t-` 加四位十六进制，结束后留十分钟，之后可能被新终端重用：输入有“先读后输入”挡着，`--stop` 没有。
 
 ## 一、终端不再属于频道

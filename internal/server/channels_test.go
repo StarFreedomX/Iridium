@@ -611,9 +611,11 @@ func TestChannelPeople(t *testing.T) {
 func TestRemoteBareChannelOwn(t *testing.T) {
 	t.Parallel()
 	l := start(t)
-	if _, _, err := l.s.gate().CreateApp("remote-pc", api.TypeComputer); err != nil {
+	pc, _, err := l.s.gate().CreateApp("remote-pc", api.TypeComputer)
+	if err != nil {
 		t.Fatal(err)
 	}
+	l.mine(pc.ID)
 	agent := l.agentOf(l.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: atHost(l.work)}))
 	body := createBody(api.NewSession{Cwd: "remote-pc@" + l.s.ownName() + ":" + l.work})
 	for _, c := range []struct {

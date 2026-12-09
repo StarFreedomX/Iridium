@@ -52,15 +52,15 @@ func (f *far) FolderRead(ctx context.Context, path string, offset, length int64)
 func TestNode(t *testing.T) {
 	ctx := context.Background()
 	f := &far{wrote: map[string]string{}}
-	n := Node("app", f, []string{"/g"})
+	n := Node("app", "", f, []string{"/g"})
 	if n.App() != "app" || n.Native("") != "/g" || !n.IsAbs("/g/x") || !n.IsAbs(`C:\x`) || n.IsAbs("x") || n.Join("/g/", "a") != "/g/a" {
 		t.Fatal("paths")
 	}
-	// A computer's there, by its name.
-	if !n.IsAbs("box:/g/x") || n.IsAbs("box:x") {
-		t.Fatal("a computer's paths")
+	// One at a computer there: the same, its paths bare (the computer is the folder's).
+	if c := Node("app", "box", f, nil).(interface{ Computer() string }); c.Computer() != "box" {
+		t.Fatal("a computer's folder")
 	}
-	for p, up := range map[string]string{"/g/a/": "/g", "/g": "/", "/": "", "C:/x": "C:/", `C:\x\y`: `C:\x`, "C:/": "", "~/a": "~", "~": "", "box:/g/a": "box:/g", "box:/": "", "box:C:/x": "box:C:/"} {
+	for p, up := range map[string]string{"/g/a/": "/g", "/g": "/", "/": "", "C:/x": "C:/", `C:\x\y`: `C:\x`, "C:/": "", "~/a": "~", "~": ""} {
 		if got := n.Dir(p); got != up {
 			t.Errorf("Dir(%q): %q, want %q", p, got, up)
 		}

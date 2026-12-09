@@ -316,11 +316,11 @@ func (s *Server) farRuns(id string) bool {
 // linkPlace links the file at place p (<computer>@<node>:<path>: placeOf) for c:
 // here, or read from the place it is at (folderFor).
 func (s *Server) linkPlace(ctx context.Context, c caller, p string) (api.FileLink, error) {
-	computer, path, err := s.placeOf(c, p)
+	pa, path, err := s.placeOf(c, p)
 	if err != nil {
 		return api.FileLink{}, err
 	}
-	if computer == "" {
+	if pa.Kind == placeHere {
 		// The host, as listing and copying use it (folderFor): its own place it uses already.
 		if s.ownPlace(c) != "" {
 			if err := s.usesComputer(c, gate.HostID); err != nil {
@@ -334,7 +334,7 @@ func (s *Server) linkPlace(ctx context.Context, c caller, p string) (api.FileLin
 		return s.files.Link(c.session, hp)
 	}
 	// Its own place it uses already (where does the same).
-	fold, err := s.folderFor(ctx, c, computer, true)
+	fold, err := s.folderFor(ctx, c, pa, true)
 	if err != nil {
 		return api.FileLink{}, err
 	}
@@ -354,7 +354,11 @@ func (s *Server) linkPlace(ctx context.Context, c caller, p string) (api.FileLin
 		return api.FileLink{}, err
 	}
 	defer f.Close()
-	return s.files.LinkFrom(c.session, computer+":"+at, st.Name, st.Size, time.UnixMilli(st.Mtime), f)
+	from := pa.ID
+	if pa.Computer != "" {
+		from += "/" + pa.Computer
+	}
+	return s.files.LinkFrom(c.session, from+":"+at, st.Name, st.Size, time.UnixMilli(st.Mtime), f)
 }
 
 // folderFault answers an error of a place or of its folder (folderFor, linkPlace, folderWire): a
@@ -425,7 +429,7 @@ func (s *Server) listDir(w http.ResponseWriter, r *http.Request) {
 		s.folderError(w, err)
 		return
 	}
-	l.Path = s.placeOut(callerOf(r), fold.App(), l.Path)
+	l.Path = s.placeOut(callerOf(r), fold, l.Path)
 	reply(w, http.StatusOK, l)
 }
 
@@ -524,8 +528,8 @@ func (s *Server) computerPath(c caller, r *http.Request) bool {
 	if !ok {
 		return false
 	}
-	id, kind, err := s.placeRef(c, name)
-	return err == nil && kind == placeComputer && s.usesComputer(c, id) == nil
+	at, err := s.placeRef(c, name)
+	return err == nil && at.Kind == placeComputer && s.usesComputer(c, at.ID) == nil
 }
 
 // callerAgent: agentHere, in a turn another Iridium called, the folder asked (?path) at that
@@ -538,6 +542,6 @@ func (s *Server) callerAgent(c caller, r *http.Request) bool {
 	if !ok {
 		return false
 	}
-	_, kind, err := s.placeRef(c, name)
-	return err == nil && kind == placeCaller
+	at, err := s.placeRef(c, name)
+	return err == nil && at.Kind == placeCaller
 }

@@ -57,26 +57,26 @@ func (s *Server) where(ctx context.Context, c caller, req *api.NewSession) error
 	bm, bcwd, hasBase := s.base(c)
 	if req.Computer != "" {
 		// Its computer apart (an ID, or a place's whole prefix), dir a path there.
-		id, kind, err := s.placeID(c, req.Computer)
+		at, err := s.placeID(c, req.Computer)
 		if err != nil {
 			return err
 		}
-		if kind != placeHere && kind != placeComputer {
+		if at.Kind != placeHere && at.Kind != placeComputer {
 			return fmt.Errorf("%w: computer %s: a computer of this Iridium's (<computer>@%s)", session.ErrBadRequest, req.Computer, s.ownName())
 		}
-		machine = id
+		machine = at.ID
 	} else if name, path, ok := place.Split(dir); ok {
-		id, kind, err := s.placeRef(c, name)
+		at, err := s.placeRef(c, name)
 		switch {
 		case err != nil:
 			return err
-		case kind == placeNode:
+		case at.Kind == placeNode:
 			// A folder at another node: its agents run there, joining a channel here.
-			return fmt.Errorf("%w: %s is another Iridium: its agents join a channel here in a folder there (POST internal/channels/{id}/members {node, agent, cwd})", session.ErrBadRequest, s.nodeName(id))
-		case kind == placeCaller:
+			return fmt.Errorf("%w: %s is another Iridium: its agents join a channel here in a folder there (POST internal/channels/{id}/members {node, agent, cwd})", session.ErrBadRequest, s.nodeName(at.ID))
+		case at.Kind == placeCaller:
 			return fmt.Errorf("%w: %s is at the Iridium this turn was called from: a session is started there", session.ErrBadRequest, name)
 		}
-		dir, machine = path, id
+		dir, machine = path, at.ID
 	} else if dir != "" {
 		return s.bareWhole(c, dir)
 	} else if hasBase {

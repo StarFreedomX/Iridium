@@ -167,19 +167,27 @@ const (
 	placeCaller                    // a computer of the Iridium that called the caller's turn (callerFiles)
 )
 
+// placeAt is a place's prefix resolved (placeRef). ID: "" this node's host, a computer's app ID
+// here, another Iridium's linked here (placeNode), or, at the Iridium that called the caller's
+// turn, <computer>@<node> as written from here (placeCaller). Computer: at another Iridium linked
+// here, its computer the folder is at, by its name there ("" its host).
+type placeAt struct {
+	ID       string
+	Kind     placeKind
+	Computer string
+}
+
 // placeRef is the place ref (a place's prefix, <computer>@<node>) names for c (docs/node.md "名字";
-// kumo, 2026-12-09, #4457), the one resolver of them, and its kind: "" this node's host, a
-// computer's app ID here, another Iridium linked here (its app ID; its host or a computer there:
-// what it shares, the computer kept in the path, nodePath), or,
-// in a turn another Iridium called (calledAt), a place there as <computer>@<node> (placeCaller),
-// for that one to decide. The node is looked up among the nodes alone (this one by its own name,
-// or an app ID), the computer among that node's computers ("host" its host). One not whole, or a
-// name on the wrong side, says what to write.
-func (s *Server) placeRef(c caller, ref string) (string, placeKind, error) {
+// kumo, 2026-12-09, #4457), the one resolver of them (placeAt): this node's host, a computer here,
+// another Iridium linked here (its host or a computer there: what it shares), or, in a turn
+// another Iridium called (calledAt), a place there, for that one to decide. The node is looked up
+// among the nodes alone (this one by its own name, or an app ID), the computer among that node's
+// computers ("host" its host). One not whole, or a name on the wrong side, says what to write.
+func (s *Server) placeRef(c caller, ref string) (placeAt, error) {
 	ref = strings.TrimSpace(ref)
 	comp, node, at := place.Ref(ref)
 	if !at || comp == "" || node == "" {
-		return "", placeComputer, s.notWhole(ref, comp, node, at)
+		return placeAt{Kind: placeComputer}, s.notWhole(ref, comp, node, at)
 	}
 	// The node: this one, one linked here (the one that called c's turn: there, for it to say), or
 	// the one that called c's turn by its own name.
@@ -188,53 +196,63 @@ func (s *Server) placeRef(c caller, ref string) (string, placeKind, error) {
 		info, ok := s.gate().FindAppWhere(node, isNode)
 		switch {
 		case ok && ir != "" && s.callerApp(ir) == info.ID:
-			return place.At(comp, s.nodeOf(ir)), placeCaller, nil
+			return placeAt{ID: place.At(comp, s.nodeOf(ir)), Kind: placeCaller}, nil
 		case ok:
 			id = info.ID
 		case ir != "" && s.isCallerNode(context.Background(), c, ir, node):
-			return place.At(comp, s.nodeOf(ir)), placeCaller, nil
+			return placeAt{ID: place.At(comp, s.nodeOf(ir)), Kind: placeCaller}, nil
 		default:
 			if cid, found := s.findComputer(node); found {
-				return "", placeComputer, place.Whole(ref, place.At(s.placeName(cid), s.ownName()))
+				return placeAt{Kind: placeComputer}, place.Whole(ref, place.At(s.placeName(cid), s.ownName()))
 			}
-			return "", placeNode, fmt.Errorf("%w: %s (GET internal/nodes lists them)", errNoNode, node)
+			return placeAt{Kind: placeNode}, fmt.Errorf("%w: %s (GET internal/nodes lists them)", errNoNode, node)
 		}
 	}
 	host := strings.EqualFold(comp, place.Host)
 	switch {
 	case !host && place.IsHost(comp):
-		return "", placeComputer, place.Whole(ref, place.At("", node))
+		return placeAt{Kind: placeComputer}, place.Whole(ref, place.At("", node))
 	case id == "" && host:
-		return "", placeHere, nil
+		return placeAt{Kind: placeHere}, nil
 	case id == "":
 		cid, found := s.findComputer(comp)
 		if !found {
 			if info, ok := s.gate().FindAppWhere(comp, isNode); ok {
-				return "", placeComputer, place.Whole(ref, place.At("", info.Name))
+				return placeAt{Kind: placeComputer}, place.Whole(ref, place.At("", info.Name))
 			}
-			return "", placeComputer, fmt.Errorf("%w: %s", errNoComputer, ref)
+			return placeAt{Kind: placeComputer}, fmt.Errorf("%w: %s", errNoComputer, ref)
 		}
-		return cid, placeComputer, nil
+		return placeAt{ID: cid, Kind: placeComputer}, nil
+	case host:
+		return placeAt{ID: id, Kind: placeNode}, nil
 	}
-	// Another Iridium's host or a computer there: what it shares (nodePath).
-	return id, placeNode, nil
+	// A computer at another Iridium: what it shares there.
+	return placeAt{ID: id, Kind: placeNode, Computer: comp}, nil
 }
 
-// placeID is app resolved as placeRef answers it (an ID: "" this node's host, a computer's or a
-// node's app ID, <computer>@<node> at the Iridium that called c's turn), or as a place's whole
+// localAt is the place of this Iridium's own at app ID id ("" its host).
+func localAt(id string) placeAt {
+	if id == "" {
+		return placeAt{Kind: placeHere}
+	}
+	return placeAt{ID: id, Kind: placeComputer}
+}
+
+// placeID is app resolved as placeRef answers it: an ID ("" this node's host, a computer's or a
+// node's app ID, <computer>@<node> at the Iridium that called c's turn), or a place's whole
 // prefix (placeRef).
-func (s *Server) placeID(c caller, app string) (string, placeKind, error) {
+func (s *Server) placeID(c caller, app string) (placeAt, error) {
 	if app == "" || app == gate.HostID {
-		return "", placeHere, nil
+		return placeAt{Kind: placeHere}, nil
 	}
 	if info, ok := s.gate().Endpoint(app); ok && info.Kind == gate.KindChannel {
 		if isNode(info) {
-			return app, placeNode, nil
+			return placeAt{ID: app, Kind: placeNode}, nil
 		}
-		return app, placeComputer, nil
+		return placeAt{ID: app, Kind: placeComputer}, nil
 	}
 	if s.Remote != nil && s.Remote.Find(app) != nil {
-		return app, placeComputer, nil
+		return placeAt{ID: app, Kind: placeComputer}, nil
 	}
 	return s.placeRef(c, app)
 }
@@ -299,16 +317,13 @@ func (s *Server) ownPlace(c caller) string {
 
 // placeOf is p as written (<computer>@<node>:<path>; either side a name or an app ID) split into
 // its place (placeRef) and the path there.
-func (s *Server) placeOf(c caller, p string) (computer, path string, err error) {
+func (s *Server) placeOf(c caller, p string) (placeAt, string, error) {
 	name, path, ok := place.Split(p)
 	if !ok {
-		return "", "", s.bareWhole(c, p)
+		return placeAt{}, "", s.bareWhole(c, p)
 	}
-	computer, kind, err := s.placeRef(c, name)
-	if err == nil && kind == placeNode {
-		path = s.nodePath(computer, name, path)
-	}
-	return computer, path, err
+	at, err := s.placeRef(c, name)
+	return at, path, err
 }
 
 // nodeName is node id ("" this one) as answers name it: its name now.

@@ -50,9 +50,10 @@ func (s *Server) createGuild(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, "no folder path")
 		return
 	}
-	computer, _, err := s.placeOf(c, req.Path)
+	at, _, err := s.placeOf(c, req.Path)
+	computer := at.ID
 	if err == nil && computer != "" {
-		if s.isNodeApp(computer) {
+		if at.Kind == placeNode {
 			refuse(w, http.StatusForbidden, "outside", "another Iridium's folders are grouped there")
 			return
 		}
@@ -65,7 +66,7 @@ func (s *Server) createGuild(w http.ResponseWriter, r *http.Request) {
 		s.error(w, err)
 		return
 	}
-	fold, err := s.folder(r.Context(), caller{}, computer)
+	fold, err := s.folder(r.Context(), caller{}, localAt(computer))
 	if err != nil {
 		s.error(w, err)
 		return

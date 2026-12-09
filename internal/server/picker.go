@@ -39,11 +39,11 @@ func (s *Server) folders(w http.ResponseWriter, r *http.Request) {
 		s.pickerError(w, err)
 		return
 	}
-	c, app := callerOf(r), fold.App()
-	out := api.Folders{Path: s.placeOut(c, app, fold.Page(l.Path)), Folders: pickFolders(ctx, fold, l)}
+	c := callerOf(r)
+	out := api.Folders{Path: s.placeOut(c, fold, fold.Page(l.Path)), Folders: pickFolders(ctx, fold, l)}
 	if up := fold.Dir(l.Path); up != "" {
 		if st, err := fold.Stat(ctx, up); err == nil && st.Type == "dir" {
-			out.Parent = s.placeOut(c, app, fold.Page(up))
+			out.Parent = s.placeOut(c, fold, fold.Page(up))
 		}
 	}
 	reply(w, http.StatusOK, out)
@@ -56,12 +56,12 @@ func (s *Server) folders(w http.ResponseWriter, r *http.Request) {
 // Iridium's).
 func (s *Server) pickerAt(w http.ResponseWriter, r *http.Request, path string) (folder.Folder, string) {
 	c := callerOf(r)
-	computer, p, err := s.placeOf(c, path)
+	at, p, err := s.placeOf(c, path)
 	if err != nil {
 		s.error(w, err)
 		return nil, ""
 	}
-	fold := s.folderAt(w, r, computer)
+	fold := s.folderAt(w, r, at)
 	if fold == nil || !s.pickerCaller(w, c, fold) {
 		return nil, ""
 	}
@@ -195,7 +195,7 @@ func (s *Server) makeFolder(w http.ResponseWriter, r *http.Request) {
 		s.mkdirError(w, err)
 		return
 	}
-	reply(w, http.StatusOK, api.FolderReply{Path: s.placeOut(callerOf(r), fold.App(), fold.Page(p))})
+	reply(w, http.StatusOK, api.FolderReply{Path: s.placeOut(callerOf(r), fold, fold.Page(p))})
 }
 
 // folderName: name is one plain folder name at any place: not empty, . or .., no separator nor

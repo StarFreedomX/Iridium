@@ -223,11 +223,11 @@ func (s *Server) farRoute(w http.ResponseWriter, r *http.Request) (*http.Request
 		if !peekJSON(r, &req) {
 			return r, false
 		}
-		name, kind, err := s.placeRef(c, req.Computer)
-		if err != nil || kind != placeCaller {
+		at, err := s.placeRef(c, req.Computer)
+		if err != nil || at.Kind != placeCaller {
 			return r, false // here, or refused here
 		}
-		there, err := s.callerPlace(r.Context(), c, ir, name)
+		there, err := s.callerPlace(r.Context(), c, ir, at.ID)
 		if err != nil {
 			s.error(w, err)
 			return r, true

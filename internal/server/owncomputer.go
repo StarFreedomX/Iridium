@@ -41,16 +41,21 @@ func computerUsers(info gate.EndpointInfo) []string {
 	return []string{info.Owner}
 }
 
+// errComputerPerson: this machine's own ir, logged in nowhere, speaks as no one: a computer is
+// its person's (kumo #4790).
+var errComputerPerson = &access.Denied{Reason: "a computer is used as one of its people: log in first (ir login)"}
+
 // usesComputer: c may use computer ref (its ID or name): its files and folders, a command line
-// there. A computer has one rule (kumo #4726, #4755): it is used in a turn of one of its users
-// alone (computerUsers), a person on that login or an agent of a turn of its, a guest's too
-// (kumo, 2026-12-07: a guest's agent on the guest's own Mac). The host, which runs this Iridium,
-// any; and an agent this Iridium runs, whoever's turn, as it runs there already (its shell
-// reaches it; not one whose ir came by an app, c.via: a computer's executor, or another Iridium
-// that runs it, the person's its turn is for; #4334). What ref names that is no computer: who is
-// no guest, for what comes after to say.
+// there. A computer has one rule (kumo #4726, #4755, #4790): it is used in a turn of one of its
+// users alone (computerUsers), a person on that login or an agent of a turn of its, a guest's too
+// (kumo, 2026-12-07: a guest's agent on the guest's own Mac); this machine's own ir and page as
+// the person they are logged in as, none while logged in nowhere. The host, which runs this
+// Iridium, is no person's: this machine's own way in, and an agent this Iridium runs, whoever's
+// turn, as it runs there already (its shell reaches it; not one whose ir came by an app, c.via: a
+// computer's executor, or another Iridium that runs it, the person's its turn is for; #4334).
+// What ref names that is no computer: who is no guest, for what comes after to say.
 func (s *Server) usesComputer(c caller, ref string) error {
-	if c.Host() || ref == gate.HostID && s.agentHere(c, nil) {
+	if ref == gate.HostID && (c.Host() || s.agentHere(c, nil)) {
 		return nil
 	}
 	info, ok := s.computerInfo(ref)
@@ -59,6 +64,9 @@ func (s *Server) usesComputer(c caller, ref string) error {
 	}
 	if c.Web() && slices.Contains(computerUsers(info), c.Login) {
 		return nil
+	}
+	if c.bare() {
+		return errComputerPerson
 	}
 	return errNotOwner
 }
