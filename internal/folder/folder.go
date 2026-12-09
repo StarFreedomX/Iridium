@@ -1,6 +1,6 @@
 // Package folder is reading and writing files at a place: this Iridium's own computer (Host), a
 // connected computer, through its executor (Computer), or another Iridium linked here, what it
-// shares, read only (Node). Each takes paths as the place writes them (Native makes them so); the
+// shares (Node). Each takes paths as the place writes them (Native makes them so); the
 // server picks the place (Server.folder), and nothing after it asks which one it is.
 package folder
 
@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/kumoSleeping/iridium/internal/api"
+	"github.com/kumoSleeping/iridium/internal/pathsafe"
 	"github.com/kumoSleeping/iridium/internal/remote/wire"
 )
 
@@ -91,6 +92,42 @@ func (e *ComputerError) Unwrap() error { return e.Err }
 func IsComputer(err error) bool {
 	var e *ComputerError
 	return errors.As(err, &e)
+}
+
+// WritesWithin is f, a Within's, its writes held as its reads are: a file or a folder made only in
+// a folder f reads (Stat), never at a root of its; the rest as f's.
+func WritesWithin(f Folder) Folder { return writesWithin{f} }
+
+type writesWithin struct{ Folder }
+
+// in: whole path p's folder is one f reads.
+func (w writesWithin) in(ctx context.Context, p string) error {
+	dir := w.Dir(p)
+	if dir == "" {
+		return fmt.Errorf("%w: %s", pathsafe.ErrOutside, p)
+	}
+	st, err := w.Stat(ctx, dir)
+	if err != nil {
+		return err
+	}
+	if st.Type != "dir" {
+		return fmt.Errorf("%w: not a folder: %s", fs.ErrNotExist, dir)
+	}
+	return nil
+}
+
+func (w writesWithin) Write(ctx context.Context, path string, r io.Reader, size int64) error {
+	if err := w.in(ctx, path); err != nil {
+		return err
+	}
+	return w.Folder.Write(ctx, path, r, size)
+}
+
+func (w writesWithin) Mkdir(ctx context.Context, path string) error {
+	if err := w.in(ctx, path); err != nil {
+		return err
+	}
+	return w.Folder.Mkdir(ctx, path)
 }
 
 // errReadOnly: a Browser folder is asked to write.

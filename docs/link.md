@@ -49,7 +49,7 @@
 ### 会话连接
 只管对方替这边跑的会话（已有），加：开会话带目录（在共享组的文件夹里）、文件（列目录、读、在不在，范围同上）。
 
-已做（2026-12-08）：`sessions.PeerFolders`（`Folders`、`FolderList`、`FolderStat`、`FolderRead`，每次至多 4 MB）在 `PeerCalls` 里；`Open.Cwd`。答的一边按这条 Link 当下的 `groups` 查一次（`Server.linkFolder`），问的一边当一个只读的地方（`folder.Node`，见 `docs/node.md`“目标”）。对方是旧版（没有这些方法）就当断开。
+已做（2026-12-08）：`sessions.PeerFolders`（`Folders`、`FolderList`、`FolderStat`、`FolderRead`，每次至多 4 MB）在 `PeerCalls` 里；`Open.Cwd`。答的一边按这条 Link 当下的 `groups` 查一次（`Server.linkShares`），问的一边当一个地方（`folder.Node`，见 `docs/node.md`“目标”）。对方是旧版（没有这些方法）就当断开。2026-12-09（kumo：远端和本地一样）：加 `FolderWritePart`（分块写新文件，每块至多 4 MB，最后一块答写完）、`FolderMkdir`；点开头的名字照给；组的文件夹在那边电脑上的也给（`<电脑名>:<路径>`）。对方是旧版：写回“版本过旧”。
 
 ### 模块和依赖注入
 - `internal/link`：连接（配对、拨号、事件流、按登录调对方的 HTTP）。给 server 一个 `Client`：按登录调对方的 Satori 方法、收事件、注册登录。

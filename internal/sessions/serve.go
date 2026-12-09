@@ -81,7 +81,7 @@ type Peer interface {
 // (PeerFolders).
 var PeerCalls = map[string]bool{
 	"Open": true, "Close": true, "Choices": true,
-	"Folders": true, "FolderList": true, "FolderStat": true, "FolderRead": true,
+	"Folders": true, "FolderList": true, "FolderStat": true, "FolderRead": true, "FolderWritePart": true, "FolderMkdir": true,
 }
 
 var (

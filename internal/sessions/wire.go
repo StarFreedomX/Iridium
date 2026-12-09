@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"sync"
 	"time"
@@ -108,6 +109,7 @@ const (
 	codeOutside  = "outside"
 	codeNotFile  = "not_file"
 	codeTooLarge = "too_large"
+	codeExists   = "exists"
 	codeOther    = "error"
 )
 
@@ -124,6 +126,8 @@ func errOf(err error) *Err {
 		code = codeNotFile
 	case errors.Is(err, files.ErrTooLarge):
 		code = codeTooLarge
+	case errors.Is(err, fs.ErrExist), errors.Is(err, files.ErrExists):
+		code = codeExists
 	case errors.Is(err, pathsafe.ErrDenied), errors.Is(err, pathsafe.ErrOutside):
 		code = codeOutside
 	case errors.Is(err, session.ErrNotLive), errors.Is(err, session.ErrElsewhere), errors.Is(err, session.ErrOtherComputer), errors.Is(err, session.ErrSubagent):
@@ -152,6 +156,8 @@ func (e *Err) err() error {
 		return fmt.Errorf("%w (%s)", files.ErrNotFile, e.Text)
 	case codeTooLarge:
 		return fmt.Errorf("%w (%s)", files.ErrTooLarge, e.Text)
+	case codeExists:
+		return fmt.Errorf("%w (%s)", fs.ErrExist, e.Text)
 	case codeNotLive:
 		return fmt.Errorf("%w (%s)", session.ErrNotLive, e.Text)
 	case codeTimeout:

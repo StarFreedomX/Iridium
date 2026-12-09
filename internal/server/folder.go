@@ -19,7 +19,7 @@ var errNoExecutors = errors.New("no executors here")
 
 // folder is the files at app (its name or ID, placeRef) for c: this computer's for "" (or one of
 // this node's names, isSelf), a connected computer's through its executor, another Iridium's
-// linked here (what it shares, read only) over the sessions connection, a computer of the Iridium
+// linked here (what it shares) over the sessions connection, a computer of the Iridium
 // that called c's turn over its file routes (callerFiles). The one place that tells them apart.
 func (s *Server) folder(ctx context.Context, c caller, app string) (folder.Folder, error) {
 	id, kind, err := s.placeRef(c, app)
@@ -32,7 +32,13 @@ func (s *Server) folder(ctx context.Context, c caller, app string) (folder.Folde
 		return s.nodeFolder(ctx, id)
 	case kind == placeCaller:
 		return folder.Node(id, callerFiles{s: s, ir: s.calledAt(c), session: c.session, name: id}, nil), nil
-	case s.Remote == nil:
+	}
+	return s.computerFolder(id)
+}
+
+// computerFolder is the files at computer id (its app ID), through its executor.
+func (s *Server) computerFolder(id string) (folder.Folder, error) {
+	if s.Remote == nil {
 		return nil, errNoExecutors
 	}
 	mc := s.Remote.Find(id)
@@ -114,17 +120,21 @@ func (s *Server) folderPlace(w http.ResponseWriter, r *http.Request, path string
 }
 
 // pathAt is p as a whole path at fold (<name>:p too, fold's): ~ and ~/… its home, a relative one
-// from the caller's session's folder when that is at fold.
+// from the caller's session's folder when that is at fold. At another Iridium's, "<name>:<path>"
+// of a computer there is a whole path there.
 func (s *Server) pathAt(c caller, fold folder.Folder, p string) (string, error) {
 	if name, path, ok := place.Split(p); ok {
 		app, _, err := s.placeRef(c, name)
-		if err != nil {
+		switch {
+		case err == nil && app == fold.App():
+			p = path
+		case s.isNodeApp(fold.App()):
+			// A path at a computer of that Iridium's, as it writes it (folder.Node).
+		case err != nil:
 			return "", err
-		}
-		if app != fold.App() {
+		default:
 			return "", fmt.Errorf("%w: %s is at %s, not here", session.ErrBadRequest, p, name)
 		}
-		p = path
 	}
 	p = fold.Native(p)
 	if fold.IsAbs(p) {

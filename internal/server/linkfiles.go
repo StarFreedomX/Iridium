@@ -1,27 +1,36 @@
 package server
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"net/http"
 	"path"
 	"path/filepath"
+	"slices"
 	"strconv"
+	"sync"
+	"time"
 
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/files"
 	"github.com/kumoSleeping/iridium/internal/folder"
 	serverlink "github.com/kumoSleeping/iridium/internal/link"
+	"github.com/kumoSleeping/iridium/internal/pathsafe"
+	"github.com/kumoSleeping/iridium/internal/place"
+	"github.com/kumoSleeping/iridium/internal/remote/wire"
 	"github.com/kumoSleeping/iridium/internal/session"
 	"github.com/kumoSleeping/iridium/internal/sessions"
 )
 
-// The files of the folders a link shares, as its Iridium (B) reads them over the sessions
-// connection (sessions.PeerFolders; docs/node.md "目标"): held at one check (linkFolder), by the
-// link as it is now, its groups changed since B connected too. B's paths are whole, as this one
-// writes them ('/' for a separator here too, ~ this one's home); its answers' are '/'-separated.
+// The files of the folders a link shares, as its Iridium (B) reads and writes them over the
+// sessions connection (sessions.PeerFolders; docs/node.md "目标"): held at one check
+// (linkShares), by the link as it is now, its groups changed since B connected too. B's paths are
+// whole, as this one writes them ('/' for a separator here too, ~ this one's home), one at a
+// computer here "<its name>:<path>"; its answers' are '/'-separated.
 
 // now is B's link as kept now; taken away, one that shares nothing.
 func (p linkPeer) now() serverlink.Link {
@@ -33,55 +42,226 @@ func (p linkPeer) now() serverlink.Link {
 	return serverlink.Link{ID: p.l.ID}
 }
 
-// at is the folder B reads and path as a whole path there.
+// share is the place of B's path and the whole path there.
+func (p linkPeer) share(path string) (linkShare, string, error) {
+	shares, err := p.s.linkShares(p.now())
+	if err != nil {
+		return linkShare{}, "", err
+	}
+	name, rest, ok := place.Split(path)
+	switch {
+	case !ok:
+		rest = path
+		fallthrough
+	case place.IsHost(name):
+		name = ""
+	}
+	i := slices.IndexFunc(shares, func(x linkShare) bool { return x.name == name })
+	if i < 0 {
+		return linkShare{}, "", fmt.Errorf("%w: %s: no folder shared there", fs.ErrNotExist, path)
+	}
+	x := shares[i]
+	if x.fold == nil {
+		return linkShare{}, "", fmt.Errorf("%w: %s", errOffline, p.s.offlineText(name))
+	}
+	rest = x.fold.Native(rest)
+	if !x.fold.IsAbs(rest) {
+		return linkShare{}, "", fmt.Errorf("%w: %q: a whole path", session.ErrBadRequest, path)
+	}
+	return x, rest, nil
+}
+
+// out is path there as B writes it.
+func (x linkShare) out(path string) string {
+	if x.name == "" {
+		return filepath.ToSlash(path)
+	}
+	return x.name + ":" + x.fold.Page(path)
+}
+
+// at is the folder B reads and writes and path as a whole path there.
 func (p linkPeer) at(_ context.Context, path string) (folder.Folder, string, error) {
-	fold, _, err := p.s.linkFolder(p.now())
+	x, path, err := p.share(path)
 	if err != nil {
 		return nil, "", err
 	}
-	path = fold.Native(path)
-	if !fold.IsAbs(path) {
-		return nil, "", fmt.Errorf("%w: %q: a whole path", session.ErrBadRequest, path)
-	}
-	return fold, path, nil
+	return x.fold, path, nil
 }
 
-// Folders: the shared groups' folders here.
+// wire is the folders B reads and writes, its errors made those of this Iridium's own.
+func (p linkPeer) wire() folderWire {
+	return folderWire{func(ctx context.Context, path string) (folder.Folder, string, error) {
+		fold, path, err := p.at(ctx, path)
+		return farFolder{fold}, path, err
+	}}
+}
+
+// Folders: the shared groups' folders.
 func (p linkPeer) Folders(ctx context.Context) ([]string, error) {
-	_, dirs, err := p.s.linkFolder(p.now())
+	shares, err := p.s.linkShares(p.now())
 	if err != nil {
 		return []string{}, nil
 	}
-	for i, d := range dirs {
-		dirs[i] = filepath.ToSlash(d)
+	out := []string{}
+	for _, x := range shares {
+		for _, d := range x.dirs {
+			if x.fold == nil {
+				out = append(out, x.name+":"+d)
+			} else {
+				out = append(out, x.out(d))
+			}
+		}
 	}
-	return dirs, nil
+	return out, nil
 }
 
-// FolderList: one level of a shared folder, or of one above it, the names on the way to the
-// shared ones alone (files.Browse).
+// FolderList: one level of a shared folder as files here are listed (names with a dot first
+// too), or of one above it, the names on the way to the shared ones alone (the file browser's).
 func (p linkPeer) FolderList(ctx context.Context, path string) (api.DirListing, error) {
-	l, err := folderWire{p.at}.FolderList(ctx, path)
+	x, at, err := p.share(path)
 	if err != nil {
 		return api.DirListing{}, err
 	}
-	l.Path, l.ReadOnly = filepath.ToSlash(l.Path), true
+	l, err := p.wire().FolderList(ctx, path)
+	if errors.Is(err, pathsafe.ErrOutside) || wire.IsCode(err, wire.CodeDenied) {
+		if l, err = x.browse.List(ctx, at); err == nil {
+			l.ReadOnly = true
+		}
+	}
+	if err != nil {
+		return api.DirListing{}, linkErr(err)
+	}
+	l.Path = x.out(l.Path)
 	return l, nil
 }
 
 // FolderStat: what is at path, in a shared folder.
 func (p linkPeer) FolderStat(ctx context.Context, path string) (api.DirEntry, error) {
-	return folderWire{p.at}.FolderStat(ctx, path)
+	return p.wire().FolderStat(ctx, path)
 }
 
 // FolderRead: a piece of a file in a shared folder.
 func (p linkPeer) FolderRead(ctx context.Context, path string, offset, length int64) ([]byte, error) {
-	return folderWire{p.at}.FolderRead(ctx, path, offset, length)
+	return p.wire().FolderRead(ctx, path, offset, length)
+}
+
+// FolderMkdir: a folder made in a shared one.
+func (p linkPeer) FolderMkdir(ctx context.Context, path string) error {
+	return p.wire().FolderMkdir(ctx, path)
+}
+
+// linkWriteIdle is how long a file B writes waits for its next piece before it is given up.
+var linkWriteIdle = 2 * time.Minute
+
+// linkWrite is a file B is writing here (FolderWritePart): its bytes go to folderWire's
+// FolderWrite as they come, through pw.
+type linkWrite struct {
+	mu       sync.Mutex // a piece at a time
+	pw       *io.PipeWriter
+	at, size int64
+	done     chan error // FolderWrite's answer
+	idle     *time.Timer
+}
+
+// FolderWritePart: a piece of a new file in a shared folder. The first begins its FolderWrite
+// (folderWire's, as one here is written), fed each piece as it comes; the last answers as it
+// ends. One left linkWriteIdle is given up: nothing at path.
+func (p linkPeer) FolderWritePart(ctx context.Context, path, write string, size, offset int64, data []byte) error {
+	if write == "" || size < 0 || offset < 0 || offset+int64(len(data)) > size || len(data) > sessions.MaxFolderRead {
+		return fmt.Errorf("%w: a piece of a file: its write, size, offset, at most %d bytes", session.ErrBadRequest, sessions.MaxFolderRead)
+	}
+	key := p.l.ID + "/" + write
+	var w *linkWrite
+	if offset == 0 {
+		pr, pw := io.Pipe()
+		w = &linkWrite{pw: pw, size: size, done: make(chan error, 1)}
+		w.idle = time.AfterFunc(linkWriteIdle, func() {
+			p.s.linkWrites.CompareAndDelete(key, w)
+			pw.CloseWithError(errors.New("given up: no piece came"))
+		})
+		if _, there := p.s.linkWrites.LoadOrStore(key, w); there {
+			w.idle.Stop()
+			return fmt.Errorf("%w: write %s begun already", session.ErrBadRequest, write)
+		}
+		wctx, cancel := context.WithCancel(context.WithoutCancel(ctx))
+		go func() {
+			defer cancel()
+			err := p.wire().FolderWrite(wctx, path, pr, size)
+			pr.CloseWithError(cmp.Or(err, io.ErrClosedPipe))
+			w.done <- err
+		}()
+	} else if v, ok := p.s.linkWrites.Load(key); ok {
+		w = v.(*linkWrite)
+	} else {
+		return fmt.Errorf("%w: no write %s here", session.ErrBadRequest, write)
+	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if offset != w.at || size != w.size {
+		return fmt.Errorf("%w: write %s: at %d of %d, not %d of %d", session.ErrBadRequest, write, w.at, w.size, offset, size)
+	}
+	w.idle.Reset(linkWriteIdle)
+	end := func(err error) error {
+		w.idle.Stop()
+		p.s.linkWrites.CompareAndDelete(key, w)
+		return err
+	}
+	if _, err := w.pw.Write(data); err != nil {
+		w.pw.CloseWithError(err)
+		return end(linkErr(cmp.Or(<-w.done, err)))
+	}
+	if w.at += int64(len(data)); w.at < size {
+		return nil
+	}
+	w.pw.Close()
+	return end(linkErr(<-w.done))
+}
+
+// farFolder is a folder here as B is answered of it: its errors made those of this Iridium's own
+// (a computer's codes of its kind: nothing there, one there, refused), which cross the wire.
+type farFolder struct{ folder.Folder }
+
+func (f farFolder) Stat(ctx context.Context, path string) (api.DirEntry, error) {
+	e, err := f.Folder.Stat(ctx, path)
+	return e, linkErr(err)
+}
+
+func (f farFolder) Open(ctx context.Context, path string) (folder.File, error) {
+	r, err := f.Folder.Open(ctx, path)
+	return r, linkErr(err)
+}
+
+func (f farFolder) List(ctx context.Context, path string) (api.DirListing, error) {
+	l, err := f.Folder.List(ctx, path)
+	return l, linkErr(err)
+}
+
+func (f farFolder) Write(ctx context.Context, path string, r io.Reader, size int64) error {
+	return linkErr(f.Folder.Write(ctx, path, r, size))
+}
+
+func (f farFolder) Mkdir(ctx context.Context, path string) error {
+	return linkErr(f.Folder.Mkdir(ctx, path))
+}
+
+// linkErr is err, a computer's here, as one of this Iridium's own: its kind kept over the wire.
+func linkErr(err error) error {
+	switch {
+	case err == nil || !folder.IsComputer(err):
+		return err
+	case wire.IsCode(err, wire.CodeNotFound):
+		return fmt.Errorf("%w: %w", fs.ErrNotExist, err)
+	case wire.IsCode(err, wire.CodeExists):
+		return fmt.Errorf("%w: %w", fs.ErrExist, err)
+	case wire.IsCode(err, wire.CodeDenied), wire.IsCode(err, wire.CodeNoPermission):
+		return fmt.Errorf("%w: %w", pathsafe.ErrDenied, err)
+	}
+	return err
 }
 
 // folderWire is a folder served over the wire, the one server of it: at resolves a path asked to
 // a folder and the whole path there. Behind linkPeer (the folders a link shares, read over the
-// sessions connection: linkFolder's) and the file routes an agent another Iridium runs reaches the
+// sessions connection: linkShares') and the file routes an agent another Iridium runs reaches the
 // computers here by (overWire: placeFolder's, as for that agent; its callerFiles there).
 type folderWire struct {
 	at func(ctx context.Context, path string) (folder.Folder, string, error)
@@ -193,12 +373,17 @@ func (s *Server) overWire(w http.ResponseWriter, r *http.Request) {
 }
 
 // linkCwd is folder dir, which B asks a session of it opened in (sessions.Open's Cwd): a folder
-// in a shared one, as a whole path here.
+// in a shared one here (not at a computer), as a whole path here.
 func (p linkPeer) linkCwd(ctx context.Context, dir string) (string, error) {
-	fold, path, err := p.at(ctx, dir)
+	x, path, err := p.share(dir)
 	if err != nil {
 		return "", fmt.Errorf("%w: cwd %q: not in a folder shared with it (%v)", session.ErrBadRequest, dir, err)
 	}
+	// An agent runs on this Iridium's own computer (api.NewSession's Computer).
+	if x.name != "" {
+		return "", fmt.Errorf("%w: cwd %q: a folder at a computer here; an agent runs on this Iridium's own", session.ErrBadRequest, dir)
+	}
+	fold := x.fold
 	st, err := fold.Stat(ctx, path)
 	if err != nil {
 		return "", fmt.Errorf("%w: cwd %q: not in a folder shared with it (%v)", session.ErrBadRequest, dir, err)

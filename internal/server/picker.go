@@ -155,7 +155,7 @@ func pickFolders(ctx context.Context, fold folder.Folder, l api.DirListing) []st
 // makeFolder is POST /v1/internal/folders: a folder Name made in Path, a place, where the file browser shows (kumo, 2026-11-30: a folder it showed,
 // made in, was "not a folder you may pick"): Path a folder the browser reads (no hidden one on
 // the way there, where its links lead too, where the place can tell), outside the picker's roots
-// too; Name one plain folder name (folderName). Another Iridium's folders are read only. One
+// too; Name one plain folder name (folderName); in another Iridium's shared folders too. One
 // there is 409 exists, one the system refuses 403 no_permission.
 func (s *Server) makeFolder(w http.ResponseWriter, r *http.Request) {
 	var req api.NewFolder

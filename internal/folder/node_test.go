@@ -12,13 +12,25 @@ import (
 	"github.com/kumoSleeping/iridium/internal/pathsafe"
 )
 
-// far shares /g, holding big (farPiece and a bit more of 'x').
-type far struct{ reads int }
+// far shares /g, holding big (farPiece and a bit more of 'x') and .env; what it is written, kept.
+type far struct {
+	reads int
+	wrote map[string]string
+}
 
 const bigSize = farPiece + 3
 
 func (f *far) FolderList(ctx context.Context, path string) (api.DirListing, error) {
-	return api.DirListing{Path: path, Open: true}, nil
+	return api.DirListing{Path: path, Open: true, Entries: []api.DirEntry{{Name: "big", Type: "file", Size: bigSize}, {Name: ".env", Type: "file", Size: 1}}}, nil
+}
+func (f *far) FolderWrite(ctx context.Context, path string, r io.Reader, size int64) error {
+	b, err := io.ReadAll(r)
+	f.wrote[path] = string(b)
+	return err
+}
+func (f *far) FolderMkdir(ctx context.Context, path string) error {
+	f.wrote[path] = "/"
+	return nil
 }
 func (f *far) FolderStat(ctx context.Context, path string) (api.DirEntry, error) {
 	if path != "/g/big" {
@@ -31,22 +43,33 @@ func (f *far) FolderRead(ctx context.Context, path string, offset, length int64)
 	return []byte(strings.Repeat("x", int(min(length, bigSize-offset)))), nil
 }
 
-// Another Iridium's folder: read in its pieces, never written, nothing there as here.
+// Another Iridium's folder, as one here is (kumo, 2026-12-09): read in its pieces, written,
+// nothing there as here; its Browser hides dot names and writes nothing.
 func TestNode(t *testing.T) {
 	ctx := context.Background()
-	f := &far{}
+	f := &far{wrote: map[string]string{}}
 	n := Node("app", f, []string{"/g"})
 	if n.App() != "app" || n.Native("") != "/g" || !n.IsAbs("/g/x") || !n.IsAbs(`C:\x`) || n.IsAbs("x") || n.Join("/g/", "a") != "/g/a" {
 		t.Fatal("paths")
 	}
-	for p, up := range map[string]string{"/g/a/": "/g", "/g": "/", "/": "", "C:/x": "C:/", `C:\x\y`: `C:\x`, "C:/": "", "~/a": "~", "~": ""} {
+	// A computer's there, by its name.
+	if !n.IsAbs("box:/g/x") || n.IsAbs("box:x") {
+		t.Fatal("a computer's paths")
+	}
+	for p, up := range map[string]string{"/g/a/": "/g", "/g": "/", "/": "", "C:/x": "C:/", `C:\x\y`: `C:\x`, "C:/": "", "~/a": "~", "~": "", "box:/g/a": "box:/g", "box:/": "", "box:C:/x": "box:C:/"} {
 		if got := n.Dir(p); got != up {
 			t.Errorf("Dir(%q): %q, want %q", p, got, up)
 		}
 	}
 	l, err := n.List(ctx, "/g")
-	if err != nil || !l.ReadOnly || l.Entries == nil {
+	if err != nil || l.ReadOnly || len(l.Entries) != 2 {
 		t.Fatalf("list: %+v %v", l, err)
+	}
+	if l, err := n.Browser().List(ctx, "/g"); err != nil || !l.ReadOnly || len(l.Entries) != 1 || l.Entries[0].Name != "big" {
+		t.Fatalf("the browser's list: %+v %v", l, err)
+	}
+	if _, err := n.Browser().Stat(ctx, "/g/.env"); !errors.Is(err, pathsafe.ErrDenied) {
+		t.Fatalf("the browser's dot name: %v", err)
 	}
 	file, err := n.Open(ctx, "/g/big")
 	if err != nil {
@@ -61,11 +84,14 @@ func TestNode(t *testing.T) {
 	if _, err := n.Stat(ctx, "/g/none"); !IsNotExist(err) {
 		t.Fatalf("none: %v", err)
 	}
-	if err := n.Mkdir(ctx, "/g/x"); !errors.Is(err, pathsafe.ErrDenied) {
+	if err := n.Mkdir(ctx, "/g/x"); err != nil || f.wrote["/g/x"] != "/" {
 		t.Fatalf("mkdir: %v", err)
 	}
-	if err := n.Write(ctx, "/g/x", strings.NewReader(""), 0); !errors.Is(err, pathsafe.ErrDenied) {
+	if err := n.Write(ctx, "/g/y", strings.NewReader("hi"), 2); err != nil || f.wrote["/g/y"] != "hi" {
 		t.Fatalf("write: %v", err)
+	}
+	if err := n.Browser().Write(ctx, "/g/z", strings.NewReader(""), 0); err == nil || f.wrote["/g/z"] != "" {
+		t.Fatalf("the browser wrote: %v", err)
 	}
 	if _, err := n.Browser("/g/sub").Stat(ctx, "/g/big"); !errors.Is(err, pathsafe.ErrOutside) {
 		t.Fatalf("out of scope: %v", err)
