@@ -122,7 +122,7 @@ const Bar = memo(function Bar({ s, onSheet, onMe, onSide, onBack, recordOnly, in
   const [renaming, setRenaming] = useState(false);
   const late = useRef(!s).current ? "g-fade" : "";
   const more = useRef<HTMLButtonElement>(null);
-  const usageHere = () => openUsage({ node: s?.computer });
+  const usageHere = () => openUsage();
   // A guest sees only the channels it is in, where it adds agents and renames as a member does
   // (docs/api.md "身份"); its row's menu is its own (sessionActions).
   const full = useManages();

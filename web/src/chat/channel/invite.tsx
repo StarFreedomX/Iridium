@@ -25,7 +25,7 @@ import { errText, toast } from "../../toast";
 import { AGENTS, agentName, Avatar, cn, Logo, MenuPortal, useLongPress, MENU_ITEM } from "../../ui";
 import { joining } from "./joining";
 import { addingAt } from "./adding";
-import { placeArg } from "../../places";
+import { nodeArg } from "../../places";
 import { isSeat } from "./setup";
 import { useMembers } from "./gate";
 import { memberError } from "./key";
@@ -109,7 +109,7 @@ export function useAdd(id: string, wake?: Wake, done?: () => void) {
   // A channel made at a node's folder (addingAt): its agents from there go in that folder.
   const addFar = (app: string, login: string, nick: string, model = "", effort = "", preset = "", attach = "") => {
     const at = addingAt(id);
-    return put(nick, `far:${app}/${login}`, { node: app, agent: login as Agent, nick, ...(at?.node === app ? { cwd: placeArg(app, at.cwd) } : {}), ...(model ? { model } : {}), ...(effort ? { effort } : {}), ...(preset ? { preset } : {}), ...(attach ? { attach } : {}) }, () => void qc.invalidateQueries({ queryKey: ["apps"] }));
+    return put(nick, `far:${app}/${login}`, { node: app, agent: login as Agent, nick, ...(at?.node === app ? { cwd: nodeArg(app, at.cwd) } : {}), ...(model ? { model } : {}), ...(effort ? { effort } : {}), ...(preset ? { preset } : {}), ...(attach ? { attach } : {}) }, () => void qc.invalidateQueries({ queryKey: ["apps"] }));
   };
   return { busy, add, addFar };
 }

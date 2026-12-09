@@ -25,7 +25,7 @@ import { ahead, behind } from "./chats";
 import { t, useLang } from "./i18n";
 import { motion, useMoves } from "./motion";
 import { allFolders, folderSessions, foldersHolding, FOLD_SHOW, foldMore, groupHolding, machineOf, remotePath, type Folder as FolderNode, type Tree, type WsNode } from "./tree";
-import { createAt, onOpenPlace, placeArg, type Place } from "./places";
+import { createAt, onOpenPlace, type Place } from "./places";
 import { FileBrowserTrigger } from "./filebrowser-trigger";
 import { listKept } from "./chat/channel/adding";
 import { Paged } from "./chat/channel/pages";
@@ -1889,7 +1889,7 @@ async function recheck(s: Session) {
 
 /** A channel made with session s in it, in its folder, under its name, opened (在新频道里继续). */
 async function continueInChannel(s: Session) {
-  const { id } = await api.create({ agent: "" as Agent, cwd: placeArg(s.computer, s.cwd), name: titleOf(s), members: { agents: [{ session: s.id }] } });
+  const { id } = await api.create({ agent: "" as Agent, cwd: await api.place(s.computer, s.cwd), name: titleOf(s), members: { agents: [{ session: s.id }] } });
   openChat(id);
 }
 

@@ -1,11 +1,11 @@
 // What @ may name in the composer (docs/plan.md "@"), pure for tests: the sessions, this machine's
 // groups, each machine's workspaces and groups listed there; a path typed after the @ (/…, ~/…,
-// <machine>:…), that folder and the folders in it. A name is only a reference: it delivers
+// <computer>@<node>:…), that folder and the folders in it. A name is only a reference: it delivers
 // nothing, notifies no one, grants nothing.
 import type { Session, Workspace } from "../api/types.gen";
 import type { Machine } from "../machines";
 import { homeAt } from "../machines";
-import { HERE, splitPlace, type Place } from "../places";
+import { atNode, cutAt, splitPlace, type Place } from "../places";
 import { listedRemote, machineOf, remotePath, standing } from "../tree";
 import { tilde } from "../ui";
 import { atSessions, placeLink } from "./refs";
@@ -32,14 +32,21 @@ export const baseName = (path: string) => path.replace(/(.)\/+$/, "$1").split("/
 /** A '/'-separated path as machine m writes it (none: this machine's, as it is). */
 export const nativeAt = (m: Pick<Machine, "sep"> | undefined, path: string) => (m?.sep === "\\" ? path.replaceAll("/", "\\") : path);
 
-/** How the composer and file browser name place p: a folder here by its path; one at another
- *  machine by the machine's name (its ID if the name has what would end it) and the path as it
- *  writes it. */
+/** The prefix place p is written by (places.ts atNode): the host's "host@<this node>"; a
+ *  computer's "<its name>@<this node>" (its ID if the name has what would end it: a space where
+ *  the prefix is typed, an @, a colon or a slash). */
+export function placeAt(p: Place, ms: readonly Machine[], typed = false): string {
+  if (!p.machine) return atNode();
+  const m = ms.find((x) => x.id === p.machine);
+  return atNode(m && !(typed ? /[\s@:/\\]/ : /[@:/\\]/).test(m.name) ? m.name : p.machine);
+}
+
+/** How the composer and file browser name place p: its prefix (placeAt) and the path as its
+ *  computer writes it. */
 export function placeMention(p: Place & { name?: string }, ms: readonly Machine[]): string {
   const name = p.name || baseName(p.path) || "/";
   const m = ms.find((x) => x.id === (p.machine ?? ""));
-  const machine = p.machine && (m && !/[\s:/]/.test(m.name) ? m.name : p.machine);
-  return placeLink(name, nativeAt(m, p.path), machine);
+  return placeLink(name, nativeAt(m, p.path), placeAt(p, ms));
 }
 
 /** A head of the list: 会话, 本机, a machine (its face, name, lamp), a typed path at a machine. */
@@ -109,8 +116,9 @@ export function atSections(d: AtData, q: string): AtSection[] {
 }
 
 /** A path typed after the @: at machine m (none: this machine), the folder dir it goes into and the
- *  start of a name in it (part). /… and ~/… are this machine's, so is @:…; <machine>:…
- *  another's, by its name (any case) or ID, its path either way separated. Else none. */
+ *  start of a name in it (part). /… and ~/… are this machine's, so is host@<this node>:…;
+ *  <computer>@<this node>:… a computer's, by its name (any case) or ID, its path either way
+ *  separated. Else none. */
 export type AtPath = { m?: Machine; dir: string; part: string };
 export function atPath(q: string, machines: Machine[], home?: string): AtPath | null {
   let m: Machine | undefined;
@@ -118,9 +126,10 @@ export function atPath(q: string, machines: Machine[], home?: string): AtPath | 
   if (q.startsWith("/") || q.startsWith("~")) rest = q;
   else {
     const cut = splitPlace(q);
-    if (!cut) return null;
-    const name = cut.name;
-    if (name.trim() === HERE) rest = cut.path;
+    const at = cut && cutAt(cut.name);
+    if (!cut || !at || at.node) return null;
+    const name = at.computer;
+    if (!name) rest = cut.path;
     else {
       m = machines.find((x) => x.id === name) ?? machines.find((x) => x.name.toLowerCase() === name.toLowerCase());
       if (!m) return null;
@@ -162,11 +171,8 @@ export function pathSection(p: AtPath, got: { path?: string; folders?: string[];
  *  (a word or line jump), and only to change what is typed; else → moves the caret as ever. */
 export const arrowInto = (text: string, from: number, start: number, end: number, typed: string, held: boolean) => !held && start === end && /^(\s|$)/.test(text.slice(end)) && text.slice(from, end) !== typed;
 
-/** What → puts after the @ to go into place p: its path and a /; at another machine, its name
- *  first (its ID if the name has a space, which would end the @word). */
+/** What → puts after the @ to go into place p: its prefix (placeAt, as typed) and its path and a /. */
 export function typedPath(p: Place, machines: Machine[]): string {
   const path = p.path.endsWith("/") ? p.path : `${p.path}/`;
-  if (!p.machine) return path;
-  const m = machines.find((x) => x.id === p.machine);
-  return `${m && !/\s/.test(m.name) ? m.name : p.machine}:${path}`;
+  return `${placeAt(p, machines, true)}:${path}`;
 }

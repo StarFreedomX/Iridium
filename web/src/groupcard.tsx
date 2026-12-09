@@ -16,7 +16,7 @@ import { useNewHere } from "./create";
 import { warmFileBrowser } from "./filebrowser-trigger";
 import { t } from "./i18n";
 import { LINK_COLOR, MachineFace, OwnerBadge, shownPath, useLink, type Machine } from "./machines";
-import { createAt, formatPlace } from "./places";
+import { atNode, createAt, formatPlace } from "./places";
 import { openChat } from "./route";
 import { useList } from "./store";
 import { errText, toast } from "./toast";
@@ -97,9 +97,9 @@ export function GroupCard({ g, made, link, done }: { g: CardGroup; made: ReturnT
     return m && worksFor(m, s.id) ? [lampOf(m)] : [];
   })))).length;
   const at = g.m ?? g.host;
-  // The path as a place is written (places.ts formatPlace): "<computer>:<path>", "@:<path>" this node's host.
+  // The path as a place is written (places.ts formatPlace): "<computer>@<node>:<path>".
   const sp = shownPath(g.root, g.m ? [g.m] : []);
-  const path = formatPlace({ machine: g.m?.id, path: sp.real }, () => g.m?.name);
+  const path = formatPlace({ machine: g.m?.id, path: sp.real }, (id) => (id && g.m?.name ? atNode(g.m.name) : undefined));
   const copy = () => void navigator.clipboard.writeText(path).then(() => toast(t("toast.copied")), (e: unknown) => toast(t("err.action"), { error: true, description: errText(e) }));
   const keys: CardKey[] = [
     // The file browser at its folder (not kept in it, as 新建子文件夹 is); a channel made there in it.

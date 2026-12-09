@@ -1158,17 +1158,17 @@ function Opened({ opened }: { opened: { id: string; agent: string }[] }) {
   );
 }
 
-/** An ir cp's from → to: a side at another machine its face (by the name ir was given) and its
- *  path there; one here as written, ~ for the home. */
+/** An ir cp's from → to: each side written whole, a computer's face (by the name ir was given)
+ *  before it; one not whole as written, ~ for the home. */
 function CpArg({ from, to }: { from: CpSide; to: CpSide }) {
   const px = usePx("chat");
   const ms = useMachines();
   const side = (x: CpSide) => {
-    const m = x.machine ? machineNamed(x.machine, ms) : undefined;
+    const m = x.computer && !x.node ? machineNamed(x.computer, ms) : undefined;
     return (
       <span className="flex min-w-0 shrink items-center gap-1">
         {m && <MachineFace m={m} size={px(12)} className={cn(!m.online && "opacity-50 grayscale")} />}
-        <span className="min-w-0 truncate">{x.machine && !m ? `${x.machine}:${x.path}` : x.machine ? x.path : tilde(x.path)}</span>
+        <span className="min-w-0 truncate">{x.at ? `${x.at}:${x.path}` : tilde(x.path)}</span>
       </span>
     );
   };

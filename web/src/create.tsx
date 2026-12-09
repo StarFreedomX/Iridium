@@ -13,7 +13,7 @@ import { askAdd, keepList, madeHere, type AddAt } from "./chat/channel/adding";
 import { useMachines } from "./data";
 import { t } from "./i18n";
 import { agentsAt, pageAt, type Machine } from "./machines";
-import { placeArg, type BrowseAt } from "./places";
+import { type BrowseAt } from "./places";
 import { errText, toast } from "./toast";
 import { cn } from "./ui";
 
@@ -48,8 +48,9 @@ export function Tall({ children, className }: { children: ReactNode; className?:
  *  there); null (and said) when it was not made. */
 export async function newChannelAt(cwd: string, machine?: string, workspace?: number, at?: AddAt): Promise<string | null> {
   try {
-    // Every new chat is a channel: no agent of its own, its agents members of it.
-    const { id } = await api.create({ agent: "" as Agent, cwd: placeArg(machine, cwd), ...(workspace ? { workspace } : {}) });
+    // Every new chat is a channel: no agent of its own, its agents members of it. No folder: the
+    // host's scratch folder.
+    const { id } = await api.create({ agent: "" as Agent, cwd: cwd || machine ? await api.place(machine, cwd) : "", ...(workspace ? { workspace } : {}) });
     if (workspace) keepList(id);
     if (at) askAdd(id, at);
     else madeHere(id);

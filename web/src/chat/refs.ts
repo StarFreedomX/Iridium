@@ -2,7 +2,7 @@
 // "消息来源"), and the files a reply names (plan "网页": `![](路径)`, `[名](路径)` and absolute paths
 // in inline code).
 import { type Agent, type Device, type Session, SourceIridium } from "../api/types.gen";
-import { HERE, splitPlace } from "../places";
+import { cutAt, splitPlace } from "../places";
 import { titleOf } from "../ui";
 import { LINK } from "./gallery-lib";
 
@@ -113,13 +113,15 @@ const SID_ONLY = new RegExp(`^${LINK_SID}$`);
 
 /** A session or a place named in words (docs/plan.md "@", 2026-11-12): a link of Iridium's in the
  *  words where it was put, the same written by you and by an agent. A session [title](ir:session/<id>),
- *  its id or the start of one; a place [name](ir:folder/<where>), where a path here
- *  (ir:folder//home/otae/ir, or @:<path>) or <machine>:<path> at another (ir:folder/otae-2:C:\Code\Ds), the
- *  path as that machine writes it, <…> round it when it has a space or a bracket. agent: a session's
- *  agent where known without the list (an ir new step's). text: the link as written. */
+ *  its id or the start of one; a place [name](ir:folder/<computer>@<node>:<path>)
+ *  (ir:folder/host@Kumo-2:/home/otae/ir, ir:folder/otae-2@Kumo-2:C:\Code\Ds), the path as that
+ *  computer writes it, <…> round it when it has a space or a bracket. A place's at: its prefix as
+ *  written; machine: its computer at this node (none: the host); node: another Iridium it is at.
+ *  agent: a session's agent where known without the list (an ir new step's). text: the link as
+ *  written. */
 export type Mention =
   | { kind: "session"; title: string; id: string; agent?: string; text: string }
-  | { kind: "place"; name: string; machine?: string; path: string; text: string };
+  | { kind: "place"; name: string; at: string; machine?: string; node?: string; path: string; text: string };
 
 const REF = /\[([^[\]\n]{0,200})\]\((?:<(ir:(?:session|folder)\/[^<>\n]+)>|(ir:(?:session|folder)\/[^\s()<>]+))\)/g;
 
@@ -128,14 +130,10 @@ export function refOf(url: string, label: string, text = ""): Mention | undefine
   const sid = SESSION_URL.exec(url)?.[1];
   if (sid) return { kind: "session", title: label, id: sid, text };
   const where = /^ir:folder\/(.+)$/.exec(url)?.[1];
-  if (!where) return undefined;
-  // Local POSIX, UNC, or Windows drive paths before checking for a "<machine>:<path>" prefix.
-  if (where.startsWith("/") || where.startsWith("\\\\") || /^[A-Za-z]:[/\\]/.test(where)) {
-    return { kind: "place", name: label, path: where, text };
-  }
-  const place = splitPlace(where);
-  if (!place?.path) return undefined;
-  return { kind: "place", name: label, ...(place.name.trim() !== HERE && { machine: place.name }), path: place.path, text };
+  const place = where ? splitPlace(where) : null;
+  const at = place?.path ? cutAt(place.name) : null;
+  if (!place || !at) return undefined;
+  return { kind: "place", name: label, at: place.name.trim(), ...(at.computer && { machine: at.computer }), ...(at.node && { node: at.node }), path: place.path, text };
 }
 
 /** A message's text cut at the sessions and places it names: plain runs and mentions, in order. */
@@ -162,11 +160,10 @@ function sayable(name: string): string {
 /** How words name session id (its shortest start ir takes), titled title. */
 export const sessionLink = (title: string, id: string) => `[${sayable(title)}](ir:session/${id})`;
 
-/** How words name a place: here by its path; at another machine by machine (its name, or its ID if
- *  the name has a colon, a slash or a space) and path as that machine writes it. */
-export function placeLink(name: string, path: string, machine?: string): string {
-  const where = machine ? `${machine}:${path}` : path;
-  const url = `ir:folder/${where.replace(/[<>\n]/g, "")}`;
+/** How words name a place: by its prefix (at: "<computer>@<node>", atNode) and its path as that
+ *  computer writes it. */
+export function placeLink(name: string, path: string, at: string): string {
+  const url = `ir:folder/${`${at}:${path}`.replace(/[<>\n]/g, "")}`;
   return `[${sayable(name) || "/"}](${/[\s()]/.test(url) ? `<${url}>` : url})`;
 }
 
@@ -245,17 +242,16 @@ export function fromSatori(text: string, nick?: (id: string) => string | undefin
     .join("");
 }
 
-/** A place named in words, as the composer sends it: local, a folder here; remote, at the machine
- *  named (its name as written), its path as that machine writes it. */
-export type PlaceNamed = { kind: "local" | "remote"; machine?: string; path: string; name: string };
+/** A place named in words, as the composer sends it: at, its prefix as written; its path as that
+ *  computer writes it. */
+export type PlaceNamed = { at: string; path: string; name: string };
 
 /** The places text names, each once, in order (the chat's 在哪干活). */
 export function placesIn(text: string): PlaceNamed[] {
   const out: PlaceNamed[] = [];
   for (const p of mentions(text)) {
     if (typeof p === "string" || p.kind !== "place") continue;
-    const x: PlaceNamed = p.machine ? { kind: "remote", machine: p.machine, path: p.path, name: p.name } : { kind: "local", path: p.path, name: p.name };
-    if (!out.some((o) => o.kind === x.kind && o.machine?.toLowerCase() === x.machine?.toLowerCase() && o.path === x.path)) out.push(x);
+    if (!out.some((o) => o.at.toLowerCase() === p.at.toLowerCase() && o.path === p.path)) out.push({ at: p.at, path: p.path, name: p.name });
   }
   return out;
 }
