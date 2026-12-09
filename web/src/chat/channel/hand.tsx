@@ -20,7 +20,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useQuery } from "../../api/query";
 import { Check, Pencil, Plus } from "lucide-react";
-import { useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type RefObject } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type RefObject } from "react";
 import { api } from "../../api/client";
 import type { Agent, AgentChoices, ChannelMembers, Model, NewMember, Role, Session } from "../../api/types.gen";
 import { queryClient } from "../../api/client";
@@ -60,6 +60,12 @@ function repick(ch: string, c: Card) {
   if (!now?.some((x) => x.key === c.key)) return;
   picks.set(ch, now.map((x) => (x.key === c.key ? c : x)));
   tell();
+}
+
+/** The cards picked in ch let go: the hand gone with them picked (an agent brought in by the +,
+ *  words said), they are not the composer's to send. */
+function dropPicks(ch: string) {
+  if (picks.delete(ch)) tell();
 }
 
 function toggle(ch: string, c: Card) {
@@ -284,6 +290,10 @@ export function Hand({ channel, show: blank, bottom }: { channel: string; show: 
   const show = blank && !dealtHere && !addingAt(channel);
   const [there, setThere] = useState(show);
   if (show && !there) setThere(true);
+  // Gone, its cards picked go with it: none left ticked where nothing shows them.
+  useEffect(() => {
+    if (!show) dropPicks(channel);
+  }, [show, channel]);
   // Each card its face's colour, a mark's its agent's (BRAND), only nudged apart from one alike.
   const hues = useHueNumbers(cards.map((c) => [c.key, c.avatar, BRAND[c.agent]]), CARD_GAP);
   // The card last pointed at or pressed: the + card's foot is it, small, to edit; while any is
