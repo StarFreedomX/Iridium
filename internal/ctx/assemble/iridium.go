@@ -76,8 +76,8 @@ func IridiumPart(w Iridium) Part {
 	return p
 }
 
-// Computer is a computer the person a turn is for may use: by the name ir sh takes (host: this
-// Iridium's own), its system ("linux", "darwin", "windows"; "" not known), not connected now.
+// Computer is a computer the person a turn is for may use: by the name ir sh takes (@<name> this
+// Iridium's host), its system ("linux", "darwin", "windows"; "" not known), not connected now.
 type Computer struct {
 	Name, OS string
 	Offline  bool

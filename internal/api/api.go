@@ -508,8 +508,8 @@ type NewSession struct {
 	// Node: the Iridium that runs it, by its name or ID (GET internal/nodes): "" this one. Only
 	// this one starts a session here; another's agent joins a channel (NewMember.Node).
 	Node string `json:"node,omitempty"`
-	// Computer: the computer Cwd is at, as where resolves Cwd's prefix (名字:路径, docs/node.md
-	// "名字"): an app's ID, "" this node's. Only a channel with no agent is made at another
+	// Computer: the computer Cwd is at, as where resolves Cwd's place (<computer>@<node>:<path>,
+	// docs/node.md "名字"): an app's ID, "" this node's. Only a channel with no agent is made at another
 	// computer; agents run on this node's own.
 	Computer string `json:"-"`
 	// Members: the channel it begins as has more than itself and everyone (docs/channels.md):

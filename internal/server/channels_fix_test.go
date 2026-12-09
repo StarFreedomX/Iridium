@@ -21,7 +21,7 @@ import (
 func TestChannelWakeOrigin(t *testing.T) {
 	t.Parallel()
 	l := start(t)
-	ch := l.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: l.work, Text: "first"})
+	ch := l.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: atHost(l.work), Text: "first"})
 	l.waitReply("web", ch, "ok: first")
 	first := l.agentOf(ch)
 	var ms api.ChannelMembers
@@ -51,7 +51,7 @@ func TestChannelWakeOrigin(t *testing.T) {
 func two(t *testing.T) (l *live, ch, second string) {
 	t.Helper()
 	l = start(t)
-	ch = l.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: l.work, Text: "first"})
+	ch = l.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: atHost(l.work), Text: "first"})
 	l.waitReply("web", ch, "ok: first")
 	var ms api.ChannelMembers
 	l.want(200, "web", "POST", "/v1/internal/channels/"+ch+"/members", api.NewMember{Agent: api.AgentClaude}, &ms)
@@ -62,7 +62,7 @@ func two(t *testing.T) (l *live, ch, second string) {
 // woken by every person's words: a turn of it called elsewhere. The channel, what was sent.
 func (l *live) callIn(as, id, text string) (string, api.SendReply) {
 	l.t.Helper()
-	ch := l.create(200, as, api.NewSession{Cwd: l.work})
+	ch := l.create(200, as, api.NewSession{Cwd: atHost(l.work)})
 	l.want(200, as, "POST", "/v1/internal/channels/"+ch+"/members", api.NewMember{Session: id, On: channel.EveryoneOn}, nil)
 	code, sent := l.send(as, ch, api.Send{Text: text})
 	if code != 200 {

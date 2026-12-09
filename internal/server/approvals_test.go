@@ -15,7 +15,7 @@ import (
 func TestApprovalStep(t *testing.T) {
 	t.Parallel()
 	l := start(t)
-	ch := l.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: l.work, Text: "hi", Mode: "auto"})
+	ch := l.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: atHost(l.work), Text: "hi", Mode: "auto"})
 	l.waitReply("web", ch, "ok: hi")
 	id := l.agentOf(ch)
 

@@ -27,7 +27,7 @@ func TestGitHub(t *testing.T) {
 	defer func() { githubAPI = was }()
 
 	l := start(t)
-	ch := l.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: l.work, Text: "first"})
+	ch := l.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: atHost(l.work), Text: "first"})
 	agent := "agent-in:" + l.agentOf(ch)
 
 	// Nothing bound: the agent's git and gh go on as the machine's.
@@ -95,7 +95,7 @@ func TestGitHubPull(t *testing.T) {
 	defer func() { githubAPI = was }()
 
 	l := start(t)
-	ch := l.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: l.work, Text: "first"})
+	ch := l.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: atHost(l.work), Text: "first"})
 	const path = "/v1/internal/github/pull/kumoSleeping/Iridium/123"
 	l.want(204, "web", "GET", path, nil, nil)
 	l.want(403, "agent-in:"+l.agentOf(ch), "GET", path, nil, nil)

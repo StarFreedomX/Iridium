@@ -26,7 +26,7 @@ func TestFarUsageWhere(t *testing.T) {
 	t.Parallel()
 	b, a := start(t), start(t)
 	rm := pairLink(t, a, b)
-	ch := b.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: b.work, Text: "first"})
+	ch := b.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: atHost(b.work), Text: "first"})
 	b.waitReply("web", ch, "ok: first")
 	own := b.agentOf(ch)
 	var ms api.ChannelMembers

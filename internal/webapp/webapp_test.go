@@ -487,7 +487,7 @@ func TestRegisterAndLogin(t *testing.T) {
 	if _, err := h.w.CheckLoginName("手机"); err != gate.ErrNameTaken {
 		t.Fatalf("pending invite name not reserved: %v", err)
 	}
-	if _, err := h.g.CheckName("手机"); err != nil {
+	if _, err := h.g.CheckName("手机", ""); err != nil {
 		t.Fatalf("an invite's name is a login's, free for an app: %v", err)
 	}
 	if _, err := h.w.CreateInvite("kumo mac", nil); err != gate.ErrNameTaken {

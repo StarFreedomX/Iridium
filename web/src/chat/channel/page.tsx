@@ -762,8 +762,8 @@ export function personWho(self: Parameters<typeof sourceOf>[2], terminals: Param
 }
 
 /** Where a session's usage is asked for (route.ts UsageAt): another Iridium's, by the session
- *  (asked of it, as its quota is); one run at a computer (before 2026-12-04), by the computer. */
-export const usageAt = (st: { id: string; node?: string; computer?: string }): UsageAt => (st.node ? { session: st.id } : { node: st.computer });
+ *  (asked of it, as its quota is); this one's, everyone's here. */
+export const usageAt = (st: { id: string; node?: string }): UsageAt => (st.node ? { session: st.id } : {});
 
 /** An agent's usage after its model's name, a strip of its own as small as a phone's (the user,
  *  2026-11-13): its context's ring, its quota's bars; each pressed, its popover. One of a node's
@@ -774,7 +774,7 @@ export function AgentBars({ a, st, can = CAN_ALL }: { a: AgentRow; st?: LiveSess
   return (
     <span className="flex shrink-0 items-center">
       <ContextRing session={st?.id ?? a.session} summary={st?.context} tokens={st?.tokens} compact />
-      <QuotaBars agent={a.agent} machine={at.node} session={at.session} live={st?.live ?? false} using={st ? [st.model, st.pick, modelView(st).name] : []} compact usage={can.usage} />
+      <QuotaBars agent={a.agent} machine={st?.computer} session={at.session} live={st?.live ?? false} using={st ? [st.model, st.pick, modelView(st).name] : []} compact usage={can.usage} />
     </span>
   );
 }

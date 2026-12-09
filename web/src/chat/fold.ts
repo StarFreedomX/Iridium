@@ -248,7 +248,7 @@ export function argOf(t: { name?: string; input?: string }, cwd?: string): { arg
 }
 
 /** One side of an ir cp as written: "machine:path" at another machine. */
-export const sideText = (x: CpSide) => (x.machine ? `${x.machine}:${x.path}` : x.path);
+export const sideText = (x: CpSide) => (x.at ? `${x.at}:${x.path}` : x.path);
 
 /** A run of calls by one name in a fold: how many, how many failed, the lines its edits changed
  *  (failed ones changed nothing). Thinking's name is "". */

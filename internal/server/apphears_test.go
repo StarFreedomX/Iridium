@@ -27,8 +27,8 @@ func TestAppHearsItsChannels(t *testing.T) {
 		t.Fatalf("READY: %d %v %+v", op, err, ready)
 	}
 
-	open := l.create(200, "socket", api.NewSession{Agent: "claude", Cwd: l.work, Members: &api.ChannelSetup{People: []string{"*"}, On: onFrom("*")}})
-	room := l.create(200, "socket", api.NewSession{Agent: "claude", Cwd: l.work, Members: &api.ChannelSetup{People: []string{"ir_web/*", "local/*", tok.App.ID + "/" + bot}, On: onFrom("*")}})
+	open := l.create(200, "socket", api.NewSession{Agent: "claude", Cwd: atHost(l.work), Members: &api.ChannelSetup{People: []string{"*"}, On: onFrom("*")}})
+	room := l.create(200, "socket", api.NewSession{Agent: "claude", Cwd: atHost(l.work), Members: &api.ChannelSetup{People: []string{"ir_web/*", "local/*", tok.App.ID + "/" + bot}, On: onFrom("*")}})
 	added := w.event(func(ev satori.Event) bool { return strings.HasPrefix(ev.Type, "guild-member-") })
 	if added.Type != "guild-member-added" || added.Channel == nil || added.Channel.ID != room || added.User == nil || added.User.ID != bot || added.Guild == nil {
 		t.Fatalf("added: %+v", added)
@@ -86,7 +86,7 @@ func TestAppTurnLaunch(t *testing.T) {
 	t.Parallel()
 	l := start(t)
 	var made satori.Channel
-	l.wantSat(200, "web", "channel.create", map[string]any{"data": map[string]any{"name": "room"}, "_data": map[string]any{"cwd": l.work}}, &made)
+	l.wantSat(200, "web", "channel.create", map[string]any{"data": map[string]any{"name": "room"}, "_data": map[string]any{"cwd": atHost(l.work)}}, &made)
 	room := made.ID
 	var ms api.ChannelMembers
 	l.want(200, "web", "POST", "/v1/internal/channels/"+room+"/members", api.NewMember{Agent: api.AgentClaude}, &ms)

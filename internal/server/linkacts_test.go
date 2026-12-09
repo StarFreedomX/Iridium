@@ -106,7 +106,7 @@ func TestLinkRemoteActs(t *testing.T) {
 		t.Fatalf("a bypass mode from B: %d", code)
 	}
 	var made satori.Channel
-	a.wantSat(200, "web", "channel.create", map[string]any{"data": map[string]any{"name": "hall"}, "_data": map[string]any{"cwd": a.work}}, &made)
+	a.wantSat(200, "web", "channel.create", map[string]any{"data": map[string]any{"name": "hall"}, "_data": map[string]any{"cwd": atHost(a.work)}}, &made)
 	a.want(200, "web", "POST", "/v1/internal/channels/"+made.ID+"/members", api.NewMember{Agent: api.AgentClaude, Nick: "Rio"}, nil)
 	hidden := ""
 	a.want(200, "web", "GET", "/v1/internal/channels/"+made.ID+"/members", nil, &ms)
@@ -190,7 +190,7 @@ func TestLinkRemoteChannelCreate(t *testing.T) {
 		t.Fatalf("moved out of its group from B: %d", code)
 	}
 	// Another folder; a group not shared.
-	if code := b.sat("web", "channel.create", map[string]any{"guild_id": guild, "_data": map[string]any{"cwd": a.work}}, nil); code < 400 {
+	if code := b.sat("web", "channel.create", map[string]any{"guild_id": guild, "_data": map[string]any{"cwd": atHost(a.work)}}, nil); code < 400 {
 		t.Fatalf("a channel in another folder from B: %d", code)
 	}
 	h, err := a.s.st.CreateWorkspace("h", a.work+"/h")

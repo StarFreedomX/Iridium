@@ -16,6 +16,7 @@ import { useGuilds } from "./guilds";
 import { opened } from "./stream";
 import { scratchNamed } from "./tree";
 import { isFar } from "./node";
+import { knowApps } from "./places";
 
 /** null on a 404: the route is not there. */
 const orNone =
@@ -201,7 +202,11 @@ export function useApps() {
     terminalsSeen = changed; // once for all the hook's users
     if (!first) void qc.invalidateQueries({ queryKey: ["apps"] });
   }, [changed, qc]);
-  return useQuery({ queryKey: ["apps"], staleTime: 60_000, enabled: may, ...keptQuery("apps", orNone(api.apps)) });
+  const q = useQuery({ queryKey: ["apps"], staleTime: 60_000, enabled: may, ...keptQuery("apps", orNone(api.apps)) });
+  // This Iridium's own name and the others linked here, as kept too: places are written by them
+  // (places.ts).
+  knowApps(q.data);
+  return q;
 }
 
 /** A computer (k_glossary "电脑"): the host, or an app that paired as one or has said its system.

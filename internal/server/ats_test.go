@@ -52,7 +52,7 @@ func TestChannelAts(t *testing.T) {
 		t.Fatal(ok, err)
 	}
 	host := meName
-	ch := l.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: l.work, Text: "first"})
+	ch := l.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: atHost(l.work), Text: "first"})
 	l.waitReply("web", ch, "ok: first")
 	first := l.agentOf(ch)
 	l.nameIn(ch, bot.App.ID) // an app's logins are where it is named
@@ -200,10 +200,10 @@ func TestChannelAts(t *testing.T) {
 func TestAgentSpeaksWhereItIs(t *testing.T) {
 	t.Parallel()
 	l := start(t)
-	ch := l.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: l.work, Text: "first"})
+	ch := l.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: atHost(l.work), Text: "first"})
 	l.waitReply("web", ch, "ok: first")
 	l.want(200, "web", "POST", "/v1/internal/channels/"+ch+"/members", api.NewMember{Agent: api.AgentClaude}, nil)
-	elsewhere := l.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: l.work, Text: "elsewhere"})
+	elsewhere := l.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: atHost(l.work), Text: "elsewhere"})
 	l.waitReply("web", elsewhere, "ok: elsewhere")
 	other := l.agentOf(elsewhere)
 	as := "agent-in:" + other

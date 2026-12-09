@@ -2,6 +2,8 @@
 // card in a chat, the chat's 在哪干活), it is shown in the list: its group opened and scrolled to, as
 // a listed group holds it (sidebar.tsx); else the file browser opens there (app.tsx), 在此新建 in it. Nothing is kept.
 
+import { NODE_TYPE } from "./node";
+
 /** machine: its ID, none for this machine; path: '/'-separated, as the page writes paths. */
 export type Place = { machine?: string; path: string };
 /** A place the file browser opens at. within: the folder it does not leave (a group's, for a
@@ -34,17 +36,48 @@ export function onCreateAt(fn: (p: BrowseAt) => void): () => void {
   return () => void creates.delete(fn);
 }
 
-// ---- writing a place: "<app name>:<path>", the host "host:" (internal/place, the same cases) ----
+// ---- writing a place: "<computer>@<node>:<path>", a node's host "host@<node>" (internal/place,
+// the same cases) ----
 
-/** This node's reserved names (internal/place HostNames); host is how a place is written out. */
-export const HOST_NAMES = ["host", "主机", "本机", "local", "Iridium"];
-export const isHostName = (name: string) => HOST_NAMES.some((h) => h.toLowerCase() === name.trim().toLowerCase());
+/** How a place's computer part names its node's host. */
+export const HOST = "host";
+
+/** This Iridium's own name (GET internal/apps ownName): the node a place here is written at. */
+let own = "";
+/** The other Iridiums linked here (their app IDs): a place there is its host's. */
+let nodes = new Set<string>();
+export const setOwnNode = (name: string | undefined) => void (name && (own = name));
+export const ownNode = () => own;
+/** What a place is written by, as the apps are read (data.ts useApps, api.apps): this Iridium's
+ *  own name, the other Iridiums linked here. */
+export function knowApps(a: { ownName?: string; apps?: { id: string; type?: string }[] } | null | undefined): void {
+  if (!a) return;
+  setOwnNode(a.ownName);
+  if (a.apps) nodes = new Set(a.apps.filter((x) => x.type === NODE_TYPE).map((x) => x.id));
+}
+
+/** The prefix of computer at node: "<computer>@<node>", its host (none) "host@<node>"; node: this
+ *  one's unless given. */
+export const atNode = (computer?: string, node = own) => `${computer || HOST}@${node}`;
+
+/** A place's prefix cut into its computer and its node: computer none for the node's host, node
+ *  none for this one. None if it is not whole. */
+export function cutAt(prefix: string): { computer?: string; node?: string } | null {
+  const i = prefix.indexOf("@");
+  const computer = prefix.slice(0, i).trim();
+  const node = prefix.slice(i + 1).trim();
+  if (i < 0 || !computer || !node) return null;
+  return {
+    ...(computer.toLowerCase() !== HOST && { computer }),
+    ...(node.toLowerCase() !== own.toLowerCase() && { node }),
+  };
+}
 
 /** s begins with a Windows drive: a single ASCII letter, a colon, then a slash, a backslash or
  *  nothing (C:\x, c:/x, C:); "m:C:/x" is a place at m. */
 export const isDrive = (s: string) => /^[A-Za-z]:([/\\]|$)/.test(s);
 
-/** s cut at its first colon into an app's name and the path there; none if it has no prefix: no
+/** s cut at its first colon into a place's prefix and the path there; none if it has no prefix: no
  *  colon, nothing before it, a single ASCII letter (a Windows drive), a slash, backslash or leading ~. */
 export function splitPlace(s: string): { name: string; path: string } | null {
   const i = s.indexOf(":");
@@ -54,27 +87,21 @@ export function splitPlace(s: string): { name: string; path: string } | null {
   return { name, path: s.slice(i + 1) };
 }
 
-/** s resolved: its prefix by lookup (a name to its app's ID), the host by its names; no prefix,
- *  self (the caller's own: none for the host). null: the prefix names no app. */
-export function parsePlace(s: string, self: string | undefined, lookup: (name: string) => string | undefined): Place | null {
-  const cut = splitPlace(s);
-  if (!cut) return self ? { machine: self, path: s } : { path: s };
-  if (isHostName(cut.name)) return { path: cut.path };
-  const id = lookup(cut.name);
-  return id === undefined ? null : { machine: id, path: cut.path };
+/** p written out whole: prefixOf's prefix for its app ("" the host's: "host@Kumo-2"; "pc@Kumo-2",
+ *  "host@otae"), else its ID; the host's, when prefixOf has none, this node's (atNode). */
+export function formatPlace(p: Place, prefixOf: (id: string) => string | undefined): string {
+  return `${prefixOf(p.machine ?? "") || p.machine || atNode()}:${p.path}`;
 }
 
-/** p written out, always prefixed: its app's name (its ID if none), or the host's (host). */
-export function formatPlace(p: Place, nameOf: (id: string) => string | undefined, host = "host"): string {
-  if (!p.machine) return `${host}:${p.path}`;
-  return `${nameOf(p.machine) || p.machine}:${p.path}`;
-}
+/** A path at computer (its app ID; none: this node's host) as an argument is written, whole, either
+ *  side by its ID (docs/node.md "名字"): "<ID>@<this node>:<path>" at a computer, "host@<this
+ *  node>:<path>" at the host, "host@<ID>:<path>" at another Iridium (nodeArg). */
+export const placeArg = (computer: string | undefined, path: string) => (computer && nodes.has(computer) ? nodeArg(computer, path) : `${atNode(computer)}:${path}`);
 
-/** A path at computer (its ID; none: this node's) as an argument is written: "<ID>:<path>" at a
- *  computer (the server takes an ID as it takes a name), the path alone here (docs/node.md "名字"). */
-export const placeArg = (computer: string | undefined, path: string) => (computer ? `${computer}:${path}` : path);
+/** A path at another Iridium (its app ID here) as an argument is written: its host's. */
+export const nodeArg = (node: string, path: string) => `${atNode("", node)}:${path}`;
 
-/** A path an answer wrote as a place ("<name>:<path>" at a computer), the path there alone. */
+/** A path an answer wrote as a place ("<computer>@<node>:<path>"), the path there alone. */
 export const placePath = (path: string) => splitPlace(path)?.path ?? path;
 
 /** p as stored (a group's path): "<app ID>:<path with />", the host's its path alone. */

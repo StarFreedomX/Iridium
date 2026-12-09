@@ -68,7 +68,7 @@ func TestAttachedFilesOutliveRestart(t *testing.T) {
 	t.Parallel()
 	r := newRestartRig(t)
 	l, stop := r.up()
-	ch := l.create(200, "socket", api.NewSession{Cwd: r.work})
+	ch := l.create(200, "socket", api.NewSession{Cwd: atHost(r.work)})
 	pic, page, img := attachedFiles(t, r.work)
 	l.wantSat(200, "socket", "message.create", map[string]any{"channel_id": ch, "_data": map[string]any{"text": "look", "paths": []string{pic, page}}}, nil)
 	refs := fileSrc(t, l, "socket", ch, "look")
@@ -139,7 +139,7 @@ func uploadInto(t *testing.T, l *live, id, name string, data []byte) api.FileRef
 func TestUpgradeAttachedLinks(t *testing.T) {
 	t.Parallel()
 	b := start(t)
-	ch := b.create(200, "socket", api.NewSession{Cwd: b.work})
+	ch := b.create(200, "socket", api.NewSession{Cwd: atHost(b.work)})
 	// The formula is the one the files service has.
 	up := uploadInto(t, b, ch, "up.txt", []byte("up"))
 	if got := oldRef(t, b, ch, up.Path); got != up.Ref {

@@ -4,6 +4,7 @@ import { describe, expect, test } from "vitest";
 import type { Block } from "../src/api/types.gen";
 import { cmdOf, cmdOfCall, cpOfCall, newOfCall, renameOnly } from "../src/chat/cmd";
 import { argOf, diffOf, diffSum, diffText, folded, selfStopped, foldKey, foldLine, foldSpan, lineDiff, runCmds, unifiedDiff, type Step } from "../src/chat/fold";
+import { setOwnNode } from "../src/places";
 
 const call = (name: string, input: unknown, more: Partial<Omit<Block, "kind">> = {}): Step => ({ at: `${name}.${Math.random()}`, kind: "tool", name, input: typeof input === "string" ? input : JSON.stringify(input), result: { at: "r", text: "ok" }, ...more });
 
@@ -166,14 +167,15 @@ describe("a call's input as it is written", () => {
 
 describe("an ir call's words (在哪干活)", () => {
   const bash = (command: string, result?: { text: string; error?: boolean }) => ({ name: "Bash", input: JSON.stringify({ command }), ...(result ? { result } : {}) });
-  test("ir cp: from, to; a machine by the name ir takes, a path here as written", () => {
-    expect(cpOfCall(bash("ir cp a.txt kumo-mac:~/"))).toEqual({ from: { path: "a.txt" }, to: { machine: "kumo-mac", path: "~/" } });
-    expect(cpOfCall(bash("ir cp 'otae-2:C:\\Code\\x.log' /tmp/x.log"))).toEqual({ from: { machine: "otae-2", path: "C:\\Code\\x.log" }, to: { path: "/tmp/x.log" } });
+  test("ir cp: from, to; each side a place as written, one not whole its words alone", () => {
+    setOwnNode("Kumo-2");
+    expect(cpOfCall(bash("ir cp host@Kumo-2:a.txt kumo-mac@Kumo-2:~/"))).toEqual({ from: { at: "host@Kumo-2", path: "a.txt" }, to: { at: "kumo-mac@Kumo-2", computer: "kumo-mac", path: "~/" } });
+    expect(cpOfCall(bash("ir cp 'otae-2@Kumo-2:C:\\Code\\x.log' host@otae:/tmp/x.log"))).toEqual({ from: { at: "otae-2@Kumo-2", computer: "otae-2", path: "C:\\Code\\x.log" }, to: { at: "host@otae", node: "otae", path: "/tmp/x.log" } });
     expect(cpOfCall(bash("ir cp ./a:b ~/c"))).toEqual({ from: { path: "./a:b" }, to: { path: "~/c" } });
-    expect(cpOfCall(bash("ir cp 小机:~/a.txt 'C:\\x'"))).toEqual({ from: { machine: "小机", path: "~/a.txt" }, to: { path: "C:\\x" } });
+    expect(cpOfCall(bash("ir cp 小机@Kumo-2:~/a.txt 'C:\\x'"))).toEqual({ from: { at: "小机@Kumo-2", computer: "小机", path: "~/a.txt" }, to: { path: "C:\\x" } });
     expect(cpOfCall(bash("ir cp a"))).toBeUndefined();
     expect(cpOfCall(bash("ir files ab"))).toBeUndefined();
-    expect(argOf(bash("ir cp a.txt kumo-mac:~/"))).toEqual({ arg: "a.txt → kumo-mac:~/", code: true });
+    expect(argOf(bash("ir cp host@Kumo-2:a.txt kumo-mac@Kumo-2:~/"))).toEqual({ arg: "host@Kumo-2:a.txt → kumo-mac@Kumo-2:~/", code: true });
   });
   test("ir new: the session it printed first, its agent past the options; none before it is done or as it failed", () => {
     expect(newOfCall(bash("ir new --model x claude --machine m ~/x 'go 1a2b3c4d'", { text: "9f8e7d6c\nanswer" }))).toEqual({ id: "9f8e7d6c", agent: "claude" });

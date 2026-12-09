@@ -3,6 +3,7 @@ package server
 import (
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"testing"
@@ -29,8 +30,8 @@ func TestAppLimited(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	inA := l.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: a, Text: "one"})
-	inB := l.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: b, Text: "two"})
+	inA := l.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: atHost(a), Text: "one"})
+	inB := l.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: atHost(b), Text: "two"})
 	l.waitReply("web", inA, "ok: one")
 	l.waitReply("web", inB, "ok: two")
 
@@ -76,8 +77,8 @@ func TestAppLimited(t *testing.T) {
 	}
 	l.want(422, app.Token, "POST", "/v1/internal/sessions/"+inB+"/stop", nil, nil)
 	// No new session, no folders, no command lines.
-	l.create(403, app.Token, api.NewSession{Agent: api.AgentClaude, Cwd: a, Text: "x"})
-	l.want(403, app.Token, "GET", "/v1/internal/folders?path="+a, nil, nil)
+	l.create(403, app.Token, api.NewSession{Agent: api.AgentClaude, Cwd: atHost(a), Text: "x"})
+	l.want(403, app.Token, "GET", "/v1/internal/folders?path="+url.QueryEscape(atHost(a)), nil, nil)
 	c := caller{Identity: gate.Identity{App: app.App.ID, Name: "bot"}}
 	if err := l.s.needNonGuest(c); !access.IsDenied(err) {
 		t.Fatalf("an app: %v", err)
@@ -123,8 +124,8 @@ func TestAppLimited(t *testing.T) {
 func TestGuestAndNonGuestLogins(t *testing.T) {
 	t.Parallel()
 	l := start(t)
-	inA := l.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: l.work, Text: "one"})
-	inB := l.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: l.work, Text: "two"})
+	inA := l.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: atHost(l.work), Text: "one"})
+	inB := l.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: atHost(l.work), Text: "two"})
 	l.waitReply("web", inA, "ok: one")
 	l.waitReply("web", inB, "ok: two")
 	l.want(200, "socket", "PUT", "/v1/internal/public", api.SetPublic{Origin: "https://ir.example.com"}, nil)
@@ -175,7 +176,7 @@ func TestGuestAndNonGuestLogins(t *testing.T) {
 	// What only who manages may do: refused.
 	for _, r := range []struct{ method, path string }{
 		{"GET", "/v1/internal/settings"}, {"GET", "/v1/internal/quota"}, {"POST", "/v1/internal/invites"},
-		{"GET", "/v1/internal/folders"}, {"PUT", "/v1/internal/settings"},
+		{"GET", "/v1/internal/folders?path=" + url.QueryEscape(atHost(""))}, {"PUT", "/v1/internal/settings"},
 	} {
 		if code := l.asLogin(tok, info.ID, r.method, r.path, map[string]any{}, nil); code != 403 {
 			t.Errorf("%s %s by a guest: %d", r.method, r.path, code)
@@ -262,7 +263,7 @@ func TestNonGuestOnly(t *testing.T) {
 	defer func() { githubAPI = was }()
 
 	l := start(t)
-	ch := l.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: l.work, Text: "first"})
+	ch := l.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: atHost(l.work), Text: "first"})
 	l.waitReply("web", ch, "ok: first")
 	l.want(200, "web", "PUT", "/v1/internal/github", api.SetGitHub{Token: tok}, nil) // the host's
 	l.want(200, "socket", "PUT", "/v1/internal/public", api.SetPublic{Origin: "https://ir.example.com"}, nil)

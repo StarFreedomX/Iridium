@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -119,7 +120,7 @@ func TestTerminalAtTheHost(t *testing.T) {
 	l := start(t)
 	var sc api.TermScreen
 	sc = api.TermScreen{}
-	l.want(200, "agent-in:one", "POST", "/v1/internal/terms/run", api.TermRun{Computer: "host", Cwd: l.work, Line: `pwd; printf 'name? '; read n; echo "hi $n"; exit 5`}, &sc)
+	l.want(200, "agent-in:one", "POST", "/v1/internal/terms/run", api.TermRun{Computer: atRef(""), Cwd: l.work, Line: `pwd; printf 'name? '; read n; echo "hi $n"; exit 5`}, &sc)
 	if !sc.Running || !term.IsID(sc.Term) || sc.Text != l.work+"\nname?" {
 		t.Fatalf("left at its prompt: %+v", sc)
 	}
@@ -225,8 +226,10 @@ func TestTerminalAtAComputer(t *testing.T) {
 
 	var sc api.TermScreen
 	sc = api.TermScreen{}
-	l.want(200, "socket", "POST", "/v1/internal/terms/run", api.TermRun{Computer: "pc", Line: `test -t 1 && echo "tty $PAGER $IRIDIUM_TERM"; printf 'go on? '; read a; exit 3`}, &sc)
-	if !sc.Running || sc.Text != "tty cat "+sc.Term+"\ngo on?" {
+	l.want(200, "socket", "POST", "/v1/internal/terms/run", api.TermRun{Computer: atRef("pc"), Line: `test -t 1 && echo "tty $PAGER $IRIDIUM_TERM"; printf 'go on? '; read a; exit 3`}, &sc)
+	// IRIDIUM_TERM there: this Iridium's terminal, named with this Iridium (an Iridium run there
+	// too takes it for none of its own).
+	if !sc.Running || sc.Text != "tty cat "+strings.TrimPrefix(l.base, "http://")+"/"+sc.Term+"\ngo on?" {
 		t.Fatalf("at pc: %+v", sc)
 	}
 	id := sc.Term
@@ -238,7 +241,7 @@ func TestTerminalAtAComputer(t *testing.T) {
 	if st := otae.do("GET", "/v1/internal/terms/"+id+"/screen?now", nil, nil); st != 422 {
 		t.Fatalf("another login reads it: %d", st)
 	}
-	if st := otae.do("POST", "/v1/internal/terms/run", api.TermRun{Computer: "pc", Line: "true"}, nil); st != 403 {
+	if st := otae.do("POST", "/v1/internal/terms/run", api.TermRun{Computer: atRef("pc"), Line: "true"}, nil); st != 403 {
 		t.Fatalf("another login runs there: %d", st)
 	}
 	if st := kumo.do("GET", "/v1/internal/terms", nil, &ts); st != 200 || len(ts) != 1 || ts[0].Computer != pc {
@@ -257,7 +260,7 @@ func TestTerminalAtAComputer(t *testing.T) {
 	}
 	// The connection made again: the terminal runs on there, and is heard from where it left.
 	sc = api.TermScreen{}
-	l.want(200, "agent-in:one", "POST", "/v1/internal/terms/run", api.TermRun{Computer: "pc", Line: `printf '1? '; read a; printf '2? '; read b; echo "end $a$b"`}, &sc)
+	l.want(200, "agent-in:one", "POST", "/v1/internal/terms/run", api.TermRun{Computer: atRef("pc"), Line: `printf '1? '; read a; printf '2? '; read b; echo "end $a$b"`}, &sc)
 	if !sc.Running || sc.Text != "1?" {
 		t.Fatalf("at pc: %+v", sc)
 	}
@@ -325,10 +328,10 @@ func TestTerminalAtAComputer(t *testing.T) {
 		}
 	}
 	var raw string
-	if st := l.do("socket", "POST", "/v1/internal/terms/run", api.TermRun{Computer: "closed", Line: "id"}, &raw); st != 403 || !strings.Contains(raw, "no_shell") {
+	if st := l.do("socket", "POST", "/v1/internal/terms/run", api.TermRun{Computer: atRef("closed"), Line: "id"}, &raw); st != 403 || !strings.Contains(raw, "no_shell") {
 		t.Fatalf("command lines off: %d %s", st, raw)
 	}
-	if st := l.do("socket", "POST", "/v1/internal/terms/run", api.TermRun{Computer: "nowhere", Line: "id"}, &raw); st != 422 || !strings.Contains(raw, "no_such_computer") {
+	if st := l.do("socket", "POST", "/v1/internal/terms/run", api.TermRun{Computer: atRef("nowhere"), Line: "id"}, &raw); st != 422 || !strings.Contains(raw, "no_such_computer") {
 		t.Fatalf("nowhere: %d %s", st, raw)
 	}
 }
@@ -346,5 +349,77 @@ func TestMeSaysShell(t *testing.T) {
 		if me.Shell != want {
 			t.Errorf("%c: shell %v, want %v", k, me.Shell, want)
 		}
+	}
+}
+
+// A place is written <computer>@<node> (docs/node.md "名字"): the host @ or @<this one's name>,
+// another node @<its name>; a node's name or a reserved one written where a computer is is
+// refused, saying what to write.
+func TestPlaceForms(t *testing.T) {
+	quickTerms(t)
+	l := start(t)
+	if _, _, err := l.s.gate().CreateApp("otae", linkAppType); err != nil {
+		t.Fatal(err)
+	}
+	own := l.s.ownName()
+	var sc api.TermScreen
+	l.want(200, "socket", "POST", "/v1/internal/terms/run", api.TermRun{Computer: "host@" + own, Cwd: l.work, Line: "true"}, &sc)
+	if sc.Running || sc.Exit == nil || *sc.Exit != 0 {
+		t.Fatalf("ir sh host@%s: %+v", own, sc)
+	}
+	l.want(200, "socket", "GET", "/v1/internal/files?path="+url.QueryEscape("host@"+own+":"+l.work), nil, nil)
+	refused := func(method, path string, body any, says string) {
+		t.Helper()
+		var e api.Error
+		if code := l.do("socket", method, path, body, &e); code != 422 || !strings.Contains(e.Message, says) {
+			t.Errorf("%s %s %+v: %d %+v", method, path, body, code, e)
+		}
+	}
+	// Each written in full (kumo #4457, #4483): one not whole says the whole one.
+	for computer, says := range map[string]string{
+		"host":           "as host@" + own + ":<path>",
+		"主机":             "as host@" + own + ":<path>",
+		"@":              "as host@" + own + ":<path>",
+		own:              "as host@" + own + ":<path>",
+		"主机@" + own:      "as host@" + own + ":<path>",
+		"otae":           "as host@otae:<path>",
+		"@otae":          "as host@otae:<path>",
+		"pc":             "as pc@" + own + ":<path>",
+		"pc@host":        "no such node: host",
+		"pc@otae":        "another Iridium's computers are reached in a turn its people called",
+		"host@otae":      "no terminal there",
+		"nowhere@" + own: "no such computer",
+	} {
+		refused("POST", "/v1/internal/terms/run", api.TermRun{Computer: computer, Line: "true"}, says)
+	}
+	refused("POST", "/v1/internal/terms/run", api.TermRun{Cwd: l.work, Line: "true"}, "as host@"+own+":<path>")
+	for p, says := range map[string]string{
+		l.work:      "as host@" + own + ":<path>",
+		"~/x":       "as host@" + own + ":<path>",
+		"host:/x":   "as host@" + own + ":<path>",
+		"@:/x":      "as host@" + own + ":<path>",
+		"otae:/srv": "as host@otae:<path>",
+		"主机:/x":     "as host@" + own + ":<path>",
+	} {
+		refused("GET", "/v1/internal/files?path="+url.QueryEscape(p), nil, says)
+	}
+	// A computer may share a node's name (kumo #4310): otae@<this one> the computer, host@otae
+	// the node.
+	pc, _, err := l.s.gate().CreateApp("otae", api.TypeComputer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	node, _ := l.s.gate().FindAppWhere("otae", isNode)
+	host := caller{Identity: localIdentity, socket: true}
+	if id, kind, err := l.s.placeRef(host, "otae@"+own); err != nil || kind != placeComputer || id != pc.ID {
+		t.Errorf("otae@%s: %q %v %v, want the computer %s", own, id, kind, err, pc.ID)
+	}
+	if id, kind, err := l.s.placeRef(host, "host@otae"); err != nil || kind != placeNode || id != node.ID || node.ID == pc.ID {
+		t.Errorf("host@otae: %q %v %v, want the node %s", id, kind, err, node.ID)
+	}
+	// An app by that name alone: neither, each said whole.
+	var e api.Error
+	if code := l.do("socket", "DELETE", "/v1/internal/apps/otae", nil, &e); code != 422 || e.Code != "not_found" || !strings.Contains(e.Message, "write otae@"+own+" or host@otae") {
+		t.Errorf("removed by a bare name: %d %+v", code, e)
 	}
 }

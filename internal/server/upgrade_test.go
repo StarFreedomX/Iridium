@@ -24,7 +24,7 @@ import (
 func TestUpgradeFileRefs(t *testing.T) {
 	t.Parallel()
 	b := start(t)
-	ch := b.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: b.work, Text: "first"})
+	ch := b.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: atHost(b.work), Text: "first"})
 	b.waitReply("web", ch, "ok: first")
 	agent := b.agentOf(ch)
 	f := uploadInto(t, b, agent, "pic.png", []byte("\x89PNG\r\n\x1a\n"))
@@ -270,7 +270,7 @@ func TestUpgradeLinkLogins(t *testing.T) {
 func TestUpgradeWakeWeb(t *testing.T) {
 	t.Parallel()
 	b := start(t)
-	ch := b.create(200, "socket", api.NewSession{Agent: api.AgentClaude, Cwd: b.work})
+	ch := b.create(200, "socket", api.NewSession{Agent: api.AgentClaude, Cwd: atHost(b.work)})
 	agent := store.AgentMember(b.agentOf(ch))
 	on := func() string {
 		var ms api.ChannelMembers
@@ -520,5 +520,65 @@ func TestUpgradeScriptMakers(t *testing.T) {
 	}
 	if json.Unmarshal([]byte(x.Changed), &changed) != nil || changed.Member != "ir_web/kumo" {
 		t.Errorf("changed: %s", x.Changed)
+	}
+}
+
+// Places named in words the old way (ir:folder/host:…, ir:folder/<node>:…) are written
+// <computer>@<node> after the upgrade; a computer's and a path here are as they were.
+func TestUpgradeAtPlaces(t *testing.T) {
+	t.Parallel()
+	b := start(t)
+	if _, _, err := b.s.gate().CreateApp("otae", linkAppType); err != nil {
+		t.Fatal(err)
+	}
+	ch := b.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: atHost(b.work)})
+	old := "[ir](ir:folder/host:~/ir) [x](ir:folder/主机:/x) [o](ir:folder/otae:/srv) [m](ir:folder/mac:/Users/k) [p](ir:folder//home/k) [s](<ir:folder/host:/a b>) " +
+		"[a](ir:folder/@:/y) [b](ir:folder/@otae:/z) [c](ir:folder/mac@otae:/w) [d](ir:folder/C:/win) host:/plain"
+	own := b.s.ownName()
+	want := "[ir](ir:folder/host@" + own + ":~/ir) [x](ir:folder/host@" + own + ":/x) [o](ir:folder/host@otae:/srv) [m](ir:folder/mac@" + own + ":/Users/k) [p](ir:folder/host@" + own + ":/home/k) [s](<ir:folder/host@" + own + ":/a b>) " +
+		"[a](ir:folder/host@" + own + ":/y) [b](ir:folder/host@otae:/z) [c](ir:folder/mac@otae:/w) [d](ir:folder/host@" + own + ":C:/win) host:/plain"
+	seq, _, err := b.s.st.AddChannelMessage(store.ChannelMessage{Channel: ch, Kind: channel.KindUser, Text: old})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = b.s.st.Keep(upgradePrefix+"0.2.123-at-places", "")
+	b.s.upgrade(gatedUpgrades)
+	if m, _, err := b.s.st.ChannelMessage(ch, seq); err != nil || m.Text != want {
+		t.Fatalf("got %q %v\nwant %q", m.Text, err, want)
+	}
+}
+
+// A computer paired before its type was kept (its hello alone marks it) is given the type
+// computer, to be named among the computers; an app that is none, and a node, are left.
+func TestUpgradeComputerType(t *testing.T) {
+	t.Parallel()
+	b := start(t)
+	g := b.s.gate()
+	old, _, err := g.CreateApp("oldpc", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	bot, _, err := g.CreateApp("bot", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	node, _, err := g.CreateApp("east", linkAppType)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{old.ID, node.ID} {
+		if err := b.s.st.SetMachine(id, []byte(`{"os":"linux"}`)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	_ = b.s.st.Keep(upgradePrefix+"0.2.123-computer-type", "")
+	b.s.upgrade(gatedUpgrades)
+	for id, want := range map[string]string{old.ID: api.TypeComputer, bot.ID: "", node.ID: linkAppType} {
+		if info, _ := g.Endpoint(id); info.Type != want {
+			t.Errorf("%s: type %q, want %q", info.Name, info.Type, want)
+		}
+	}
+	if _, err := g.CheckName("oldpc", api.TypeComputer); err != gate.ErrNameTaken {
+		t.Fatalf("a computer by its name: %v", err)
 	}
 }

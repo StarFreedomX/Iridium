@@ -66,8 +66,8 @@ func TestLinkAtComputer(t *testing.T) {
 		return f
 	}
 
-	// Its ir at that computer (its session's TOKEN): a bare path is there.
-	for _, p := range []string{pic, "pc:" + pic} {
+	// Its ir at that computer (its session's TOKEN).
+	for _, p := range []string{atComputer("pc", pic)} {
 		var got api.FileLink
 		if code := l.doWith("", "POST", "/v1/internal/links", map[string]string{"path": p}, &got, agent); code != 200 || !strings.HasPrefix(got.Link, "ir:") {
 			t.Fatalf("%s: %d %+v", p, code, got)
@@ -78,7 +78,7 @@ func TestLinkAtComputer(t *testing.T) {
 	}
 	// The host's ir names the computer.
 	var byPlace api.FileLink
-	l.want(200, "socket", "POST", "/v1/internal/links", map[string]string{"path": "pc:" + pic}, &byPlace)
+	l.want(200, "socket", "POST", "/v1/internal/links", map[string]string{"path": atComputer("pc", pic)}, &byPlace)
 	if f := info(id, byPlace); f.Name != "chart.png" {
 		t.Fatalf("pc:%s: %+v", pic, f)
 	}
@@ -88,11 +88,11 @@ func TestLinkAtComputer(t *testing.T) {
 		t.Fatalf("after it went: %+v", f)
 	}
 	// Not there: said now.
-	if code := l.doWith("", "POST", "/v1/internal/links", map[string]string{"path": pic}, nil, agent); code != 422 {
+	if code := l.doWith("", "POST", "/v1/internal/links", map[string]string{"path": atComputer("pc", pic)}, nil, agent); code != 422 {
 		t.Fatalf("a file not there: %d", code)
 	}
 	// The computer's own TOKEN, a Bot's: not an agent's ir.
-	if code := l.do(pc.Token, "POST", "/v1/internal/links", map[string]string{"path": pic}, nil); code != 403 {
+	if code := l.do(pc.Token, "POST", "/v1/internal/links", map[string]string{"path": atComputer("pc", pic)}, nil); code != 403 {
 		t.Fatalf("the computer's TOKEN: %d", code)
 	}
 }
@@ -103,7 +103,7 @@ func TestFarAgentLink(t *testing.T) {
 	t.Parallel()
 	b, a := start(t), start(t)
 	rm := pairLink(t, a, b)
-	ch := b.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: b.work, Text: "first"})
+	ch := b.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: atHost(b.work), Text: "first"})
 	b.waitReply("web", ch, "ok: first")
 	var ms api.ChannelMembers
 	b.want(200, "web", "POST", "/v1/internal/channels/"+ch+"/members", api.NewMember{Node: rm.App, Agent: "claude", Nick: "helper"}, &ms)
@@ -118,7 +118,7 @@ func TestFarAgentLink(t *testing.T) {
 	}
 	// Out of a turn of B's: A's own link.
 	var own api.FileLink
-	a.want(200, "agent-in:"+far, "POST", "/v1/internal/links", map[string]string{"path": pic}, &own)
+	a.want(200, "agent-in:"+far, "POST", "/v1/internal/links", map[string]string{"path": atHost(pic)}, &own)
 	b.want(422, "web", "GET", "/v1/internal/sessions/"+ch+"/files/"+strings.TrimPrefix(own.Link, "ir:")+"/info", nil, nil)
 
 	b.send("web", ch, api.Send{Text: "@" + nick + " HOLD"})
@@ -131,7 +131,7 @@ func TestFarAgentLink(t *testing.T) {
 		}
 	}
 	var there api.FileLink
-	a.want(200, "agent-in:"+far, "POST", "/v1/internal/links", map[string]string{"path": pic}, &there)
+	a.want(200, "agent-in:"+far, "POST", "/v1/internal/links", map[string]string{"path": atHost(pic)}, &there)
 	if there.Link == own.Link || !strings.HasPrefix(there.Markdown, "![plot.png](ir:") {
 		t.Fatalf("B's link: %+v (A's %s)", there, own.Link)
 	}
@@ -145,14 +145,14 @@ func TestFarAgentLink(t *testing.T) {
 		}
 	}
 	// A file not there: at once, from A.
-	a.want(422, "agent-in:"+far, "POST", "/v1/internal/links", map[string]string{"path": filepath.Join(a.work, "nope.png")}, nil)
+	a.want(422, "agent-in:"+far, "POST", "/v1/internal/links", map[string]string{"path": atHost(filepath.Join(a.work, "nope.png"))}, nil)
 	// At B, a path is not read for A's agent, nor a ref by anyone else.
 	var tok string
 	for _, x := range a.s.links.Tokens() {
 		tok = x
 	}
-	if code := b.doWith(tok, "POST", "/v1/internal/links", map[string]string{"path": pic}, nil, http.Header{HeaderSession: {far}}); code != 400 {
-		t.Fatalf("a path at B: %d", code)
+	if code := b.doWith(tok, "POST", "/v1/internal/links", map[string]string{"path": "host@east:" + pic}, nil, http.Header{HeaderSession: {far}}); code == 200 {
+		t.Fatalf("a path at A, asked of B: %d", code)
 	}
 	if code := b.do("web", "POST", "/v1/internal/links", map[string]string{"ref": ref}, nil); code == 200 {
 		t.Fatal("a ref from the page")

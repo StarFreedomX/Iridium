@@ -21,8 +21,8 @@ import (
 // here, one way over the place's folder.Folder; what differs is the place's own (its guard, its
 // executor's roots, what it shares) and the picker's roots here (pickerRoots).
 
-// folders is GET /v1/internal/folders?path=: the subfolders of a folder, path a place (名字:路径;
-// no prefix, the caller's own place). Folders only,
+// folders is GET /v1/internal/folders?path=: the subfolders of a folder, path a place
+// (<computer>@<node>:<path>). Folders only,
 // none hidden (a dot first), a link only when it leads to a folder the place lets be read
 // (its guard and the picker's roots on where it leads), sorted by name; parent, the folder above
 // when the picker may go there ("" at its top).

@@ -122,7 +122,7 @@ func TestOriginAcrossRestarts(t *testing.T) {
 	t.Parallel()
 	r := newRestartRig(t)
 	l, stop := r.up()
-	a := l.create(200, "socket", api.NewSession{Cwd: r.work})
+	a := l.create(200, "socket", api.NewSession{Cwd: atHost(r.work)})
 	var ms api.ChannelMembers
 	l.want(200, "socket", "POST", "/v1/internal/channels/"+a+"/members", api.NewMember{Agent: api.AgentClaude}, &ms)
 	agent := ""

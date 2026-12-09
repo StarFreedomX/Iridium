@@ -63,6 +63,8 @@ var gatedUpgrades = []upgradeStep{
 	{"0.2.115-node-name", (*Server).upgradeNodeName},
 	{"0.2.121-computer-groups", (*Server).upgradeComputerGroups},
 	{"0.2.122-link-login-names", (*Server).upgradeLinkLoginNames},
+	{"0.2.123-at-places", (*Server).upgradeAtPlaces},
+	{"0.2.123-computer-type", (*Server).upgradeComputerType},
 }
 
 // upgrade runs each step of list not yet done, in order.
@@ -526,9 +528,10 @@ func (s *Server) upgradeNodeName() error {
 	if n == "" {
 		return nil
 	}
-	// Not CheckName: this node's own name, unset, is the host name already (ownName).
+	// Not CheckName: this node's own name, unset, is the host name already (ownName). Compared
+	// with the nodes' alone (kumo #4310: a computer's or an app's may be the same).
 	for _, e := range s.gate().Access().Endpoints {
-		if gate.NameKey(e.Name) == gate.NameKey(n) {
+		if isNode(e) && gate.NameKey(e.Name) == gate.NameKey(n) {
 			s.logf("server: upgrade: node name %q: %s has it", n, e.ID)
 			return nil
 		}
@@ -794,5 +797,83 @@ func (s *Server) upgradeUsageModels() error {
 		return err
 	}
 	s.logf("server: upgrade: %d usage rows of no model given their session's", n)
+	return nil
+}
+
+// folderRef is a place link in words (docs/plan.md "@"): ir:folder/<where>, <…> round it when
+// it has a space.
+var folderRef = regexp.MustCompile(`(<ir:folder/)([^<>\n]+)>|(ir:folder/)([^\s()<>\[\]]+)`)
+
+// upgradeAtPlaces: a place is written whole, <computer>@<node>:<path> (docs/node.md "名字"; kumo,
+// #4457). A message's place links are written so: a path alone (a path here) and a host's reserved
+// name are this node's host, host@<this one>; a node's name alone, or @<node>, that node's host,
+// host@<node>; a computer's name or ID alone, or <computer>@, a computer here, <computer>@<this
+// one>. What is stored as a key (a group's folder: <app ID>:<path>) has no names.
+func (s *Server) upgradeAtPlaces() error {
+	ms, err := s.st.MessagesWithText("ir:folder/")
+	if err != nil {
+		return err
+	}
+	own := s.ownName()
+	whole := func(where string) string {
+		name, path, ok := place.Split(where)
+		if !ok || place.IsDrive(where) {
+			return place.At("", own) + ":" + where
+		}
+		comp, node, at := place.Ref(name)
+		switch {
+		case at && comp != "" && node != "":
+			return where
+		case at:
+			return place.At(comp, cmp.Or(node, own)) + ":" + path
+		case place.IsHost(comp):
+			return place.At("", own) + ":" + path
+		}
+		if info, ok := s.gate().FindAppWhere(comp, isNode); ok {
+			return place.At("", info.Name) + ":" + path
+		}
+		return place.At(comp, own) + ":" + path
+	}
+	fixed := 0
+	for _, m := range ms {
+		text := folderRef.ReplaceAllStringFunc(m.Text, func(ref string) string {
+			sub := folderRef.FindStringSubmatch(ref)
+			if sub[1] != "" {
+				return sub[1] + whole(sub[2]) + ">"
+			}
+			return sub[3] + whole(sub[4])
+		})
+		if text == m.Text {
+			continue
+		}
+		if err := s.st.SetChannelMessageText(m.Channel, m.Seq, text); err != nil {
+			return err
+		}
+		fixed++
+	}
+	s.logf("server: upgrade: %d messages' places written <computer>@<node>:<path>", fixed)
+	return nil
+}
+
+// upgradeComputerType: a computer's name is unique among computers' alone since 2026-12-09
+// (kumo #4310, gate nameClass), by its type. One paired before its type was kept (its executor's
+// hello its only mark: the machines table) is given the type computer, to be named among them.
+func (s *Server) upgradeComputerType() error {
+	rows, err := s.st.Machines()
+	if err != nil {
+		return err
+	}
+	set := 0
+	for _, r := range rows {
+		info, ok := s.gate().Endpoint(r.Terminal)
+		if !ok || info.Kind != gate.KindChannel || info.Host() || info.Type == api.TypeComputer || isNode(info) {
+			continue
+		}
+		if _, err := s.gate().SetType(info.ID, api.TypeComputer); err != nil {
+			return err
+		}
+		set++
+	}
+	s.logf("server: upgrade: %d computers given the type computer", set)
 	return nil
 }

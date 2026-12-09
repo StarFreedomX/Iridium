@@ -18,7 +18,7 @@ func TestSecretStoredHint(t *testing.T) {
 	t.Parallel()
 	const value = "sk-abcdefghij1234567890xy9f"
 	l := start(t)
-	id := l.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: l.work, Text: "hi"})
+	id := l.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: atHost(l.work), Text: "hi"})
 	l.waitReply("web", id, "ok: hi")
 	note := "OpenAI, for the evals"
 	l.want(200, "web", "PUT", "/v1/internal/secrets/OPENAI_KEY", api.SetSecret{Value: value, Note: &note, Session: id}, nil)

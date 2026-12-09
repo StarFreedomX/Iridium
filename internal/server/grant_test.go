@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/url"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -24,7 +25,7 @@ import (
 type grantBox struct {
 	l           *live
 	hub         *remote.Hub
-	id          string
+	id, token   string
 	root, other string
 	mu          sync.Mutex
 	told        []executor.Denial
@@ -32,14 +33,17 @@ type grantBox struct {
 	answer      bool
 }
 
-func startBox(t *testing.T) *grantBox {
+func startBox(t *testing.T) *grantBox { return startBoxNamed(t, "box") }
+
+// startBoxNamed is startBox with the computer called name.
+func startBoxNamed(t *testing.T, name string) *grantBox {
 	t.Helper()
 	b := &grantBox{hub: &remote.Hub{}, answer: true}
 	hub := b.hub
 	s, cfg, work := setupWith(t, func(o *session.Options) { o.Remote = hub })
 	b.l = serveLive(t, s, cfg, work, func(s *Server, _ config.Config, _ string) { s.Remote = hub; s.WatchMachines() })
 	b.root, b.other = t.TempDir(), t.TempDir()
-	tok := b.l.newApp("box")
+	tok := b.l.newApp(name)
 	exe, err := executor.New(executor.Options{
 		URL: "ws" + strings.TrimPrefix(b.l.base, "http") + "/v1/internal/exec", Token: tok.Token, State: filepath.Join(t.TempDir(), "state"), Logf: t.Logf,
 		Roots: []string{b.root},
@@ -62,7 +66,7 @@ func startBox(t *testing.T) *grantBox {
 	done := make(chan struct{})
 	go func() { _ = exe.Run(ctx); close(done) }()
 	t.Cleanup(func() { cancel(); <-done; exe.Close() })
-	b.id = tok.App.ID
+	b.id, b.token = tok.App.ID, tok.Token
 	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
 		if _, ok := hub.Machine(b.id).Hello(); ok {
 			break
@@ -72,6 +76,36 @@ func startBox(t *testing.T) *grantBox {
 		}
 	}
 	return b
+}
+
+// join connects another computer called name to the same Iridium, serving a folder of its own
+// (root), its person saying yes to what it is asked: its app ID and root.
+func (b *grantBox) join(name string) (id, root string) {
+	t := b.l.t
+	t.Helper()
+	root = t.TempDir()
+	tok := b.l.newApp(name)
+	exe, err := executor.New(executor.Options{
+		URL: "ws" + strings.TrimPrefix(b.l.base, "http") + "/v1/internal/exec", Token: tok.Token, State: filepath.Join(t.TempDir(), "state"), Logf: t.Logf,
+		Roots: []string{root},
+		Ask:   func(context.Context, string) bool { return true },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { _ = exe.Run(ctx); close(done) }()
+	t.Cleanup(func() { cancel(); <-done; exe.Close() })
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		if _, ok := b.hub.Machine(tok.App.ID).Hello(); ok {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("no executor")
+		}
+	}
+	return tok.App.ID, root
 }
 
 // computer is box as listed: its hello reaches the list a moment after the hub has it, waited for.
@@ -119,7 +153,7 @@ func TestMachineGrant(t *testing.T) {
 	// however often it tries), a line at the computer's terminal.
 	for range 2 {
 		var raw string
-		if code := l.do("agent-in:s1", "POST", "/v1/internal/terms/run", api.TermRun{Computer: "box", Line: "id"}, &raw); code != http.StatusForbidden || !strings.Contains(raw, "no_shell") || !strings.Contains(raw, "card in this session") {
+		if code := l.do("agent-in:s1", "POST", "/v1/internal/terms/run", api.TermRun{Computer: atRef("box"), Line: "id"}, &raw); code != http.StatusForbidden || !strings.Contains(raw, "no_shell") || !strings.Contains(raw, "card in this session") {
 			t.Fatalf("shell off: %d %s", code, raw)
 		}
 	}
@@ -159,7 +193,7 @@ func TestMachineGrant(t *testing.T) {
 
 	// A file outside its folders: refused with the reason, a card for its folder.
 	var raw string
-	if code := l.do("agent-in:s1", "GET", "/v1/internal/files?path="+url.QueryEscape("box:"+other), nil, &raw); code != http.StatusForbidden || !strings.Contains(raw, "not under the folders") {
+	if code := l.do("agent-in:s1", "GET", "/v1/internal/files?path="+url.QueryEscape(atRef("box")+":"+other), nil, &raw); code != http.StatusForbidden || !strings.Contains(raw, "not under the folders") {
 		t.Fatalf("outside: %d %s", code, raw)
 	}
 	ns = grants()
@@ -184,7 +218,7 @@ func TestMachineGrant(t *testing.T) {
 	if !slices.Equal(c.Roots, []string{root, other}) {
 		t.Fatalf("roots %+v", c)
 	}
-	if code := l.do("agent-in:s1", "GET", "/v1/internal/files?path="+url.QueryEscape("box:"+other), nil, &raw); code != 200 {
+	if code := l.do("agent-in:s1", "GET", "/v1/internal/files?path="+url.QueryEscape(atRef("box")+":"+other), nil, &raw); code != 200 {
 		t.Fatalf("after: %d %s", code, raw)
 	}
 	n := len(b.asked)
@@ -245,7 +279,7 @@ func TestMachineGrantOwner(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	outside := "/v1/internal/files?path=" + url.QueryEscape("box:"+other)
+	outside := "/v1/internal/files?path=" + url.QueryEscape(atRef("box")+":"+other)
 
 	// otae's box, a turn of another's (the socket's login, with the host's rights, reaches it):
 	// turned down, no card, the agent told no one is asked.
@@ -300,5 +334,23 @@ func TestMachineGrantOwner(t *testing.T) {
 	}
 	if code := l.do("agent-in:s1", "GET", outside, nil, &raw); code != 200 {
 		t.Fatalf("after: %d %s", code, raw)
+	}
+}
+
+// ir at a computer with its TOKEN links a file at the host only as it may use the host: as
+// listing and copying do (folderFor), none who is no person not a guest.
+func TestLinkAtTheHostFromAComputer(t *testing.T) {
+	t.Parallel()
+	b := startBox(t)
+	f := filepath.Join(b.l.work, "here.txt")
+	if err := os.WriteFile(f, []byte("host"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	var raw string
+	if code := b.l.doWith(b.token, "POST", "/v1/internal/links", api.AttachPath{Path: atHost(f)}, &raw, nil); code != http.StatusForbidden {
+		t.Fatalf("a host file linked from box: %d %s", code, raw)
+	}
+	if code := b.l.do("socket", "POST", "/v1/internal/links", api.AttachPath{Path: atHost(f)}, &raw); code != 200 {
+		t.Fatalf("at the host: %d %s", code, raw)
 	}
 }

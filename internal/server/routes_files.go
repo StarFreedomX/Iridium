@@ -17,6 +17,7 @@ import (
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/config"
 	"github.com/kumoSleeping/iridium/internal/files"
+	"github.com/kumoSleeping/iridium/internal/gate"
 	"github.com/kumoSleeping/iridium/internal/pathsafe"
 	"github.com/kumoSleeping/iridium/internal/place"
 	"github.com/kumoSleeping/iridium/internal/session"
@@ -77,11 +78,14 @@ func (s *Server) fileRoutes(mux *http.ServeMux, local bool) {
 	}
 	// An agent's file links are made where its channels are: here (linkThere, linkFar).
 	mux.HandleFunc("POST /v1/internal/links", ir(s.linkPath))
-	// A folder listed by one not a guest (one at the Iridium that called the turn, as that one
-	// says: atCaller); copied also by an agent of anyone's turn, between the computer it runs at
-	// and the computers of the person its turn is for (agentHere; kumo, 2026-12-07). Each place
-	// then as usesComputer says.
-	mux.HandleFunc("GET /v1/internal/files", ir(s.nonGuestOr(s.atCaller, s.listDir)))
+	// A folder listed by one not a guest or an agent here of a turn not a guest's (hostAgent), or
+	// one at the Iridium that called the agent's turn, for that one to decide (callerAgent);
+	// copied also by an agent of anyone's turn run here or reached over a Link (agentHere; kumo,
+	// 2026-12-07, 2026-12-09): between the computer it runs at, every host in a Link and the
+	// computers of the person its turn is for. Each place then as usesComputer says.
+	mux.HandleFunc("GET /v1/internal/files", ir(s.nonGuestOr(func(c caller, r *http.Request) bool {
+		return s.hostAgent(c, r) || s.callerAgent(c, r)
+	}, s.listDir)))
 	mux.HandleFunc("POST /v1/internal/files/copy", ir(s.nonGuestOr(s.agentHere, s.copyFile)))
 	if local {
 		mux.HandleFunc("POST /v1/internal/sessions/{id}/attach", s.use(s.attachPath))
@@ -308,7 +312,7 @@ func (s *Server) farRuns(id string) bool {
 	return id != "" && s.far != nil && s.far.Far(id) != ""
 }
 
-// linkPlace links the file at place p (名字:路径, a bare path at c's own place: placeOf) for c:
+// linkPlace links the file at place p (<computer>@<node>:<path>: placeOf) for c:
 // here, or read from the place it is at (folderFor).
 func (s *Server) linkPlace(ctx context.Context, c caller, p string) (api.FileLink, error) {
 	computer, path, err := s.placeOf(c, p)
@@ -316,6 +320,12 @@ func (s *Server) linkPlace(ctx context.Context, c caller, p string) (api.FileLin
 		return api.FileLink{}, err
 	}
 	if computer == "" {
+		// The host, as listing and copying use it (folderFor): its own place it uses already.
+		if s.ownPlace(c) != "" {
+			if err := s.usesComputer(c, gate.HostID); err != nil {
+				return api.FileLink{}, err
+			}
+		}
 		hp, err := s.hostPath(c, path)
 		if err != nil {
 			return api.FileLink{}, err
@@ -404,8 +414,7 @@ func (s *Server) linkFar(w http.ResponseWriter, r *http.Request, c caller, ref s
 }
 
 // listDir is GET /v1/internal/files?path=: one level of a folder here or at a computer, path a
-// place (名字:路径; no prefix, the caller's own),
-// checked against caller and guard.
+// place (<computer>@<node>:<path>), checked against caller and guard.
 func (s *Server) listDir(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	fold, p := s.folderPlace(w, r, q.Get("path"))
@@ -423,8 +432,7 @@ func (s *Server) listDir(w http.ResponseWriter, r *http.Request) {
 
 // copyFile is POST /v1/internal/files/copy: a file, a folder (copyTree) or several (Sources),
 // from a place to a place (here, a computer, either way). Each side a place as written
-// (places.go): 名字:路径 at that computer, no prefix at the caller's own place (its session's
-// computer, a computer's ir its own, else here). A file is one copy (copyOne); its lines as copyOne's.
+// (places.go): <computer>@<node>:<path>. A file is one copy (copyOne); its lines as copyOne's.
 func (s *Server) copyFile(w http.ResponseWriter, r *http.Request) {
 	var req api.Copy
 	if !readJSON(w, r, &req) {
@@ -497,19 +505,29 @@ func (s *Server) viaOnly(h http.HandlerFunc) http.HandlerFunc {
 	}
 }
 
-// atCaller: the request's place (?path) is at the Iridium that called c's turn (placeCaller), that
-// one's to allow.
-func (s *Server) atCaller(c caller, r *http.Request) bool {
+// agentHere: c is an agent of anyone's turn whose ir comes from the computer it runs at: run here,
+// or by another Iridium that sends it on (viaLink); not one at a computer's executor.
+func (s *Server) agentHere(c caller, _ *http.Request) bool {
+	return c.byAgent() && (c.via == "" || s.viaLink(c))
+}
+
+// hostAgent: agentHere, of a turn of one not a guest's where it acts (nonGuestAt: an app's and a
+// Bot's are a guest's, kumo #273/#288; another Iridium's person within what its link shares): it
+// uses the host as one not a guest does, its terminals and folders listed too.
+func (s *Server) hostAgent(c caller, r *http.Request) bool {
+	return s.agentHere(c, r) && s.nonGuestAt(c, c.session)
+}
+
+// callerAgent: agentHere, in a turn another Iridium called, the folder asked (?path) at that
+// Iridium (placeCaller): sent there, for it to decide (callerFiles).
+func (s *Server) callerAgent(c caller, r *http.Request) bool {
+	if !s.agentHere(c, r) || s.calledAt(c) == "" {
+		return false
+	}
 	name, _, ok := place.Split(r.URL.Query().Get("path"))
 	if !ok {
 		return false
 	}
 	_, kind, err := s.placeRef(c, name)
 	return err == nil && kind == placeCaller
-}
-
-// agentHere: c is an agent of anyone's turn whose ir comes from the computer it runs at: run here,
-// or by another Iridium that sends it on (viaLink); not one at a computer's executor.
-func (s *Server) agentHere(c caller, _ *http.Request) bool {
-	return c.byAgent() && (c.via == "" || s.viaLink(c))
 }

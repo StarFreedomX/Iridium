@@ -53,7 +53,7 @@ func TestSettings(t *testing.T) {
 	}
 
 	// A new session starts in the agent's default mode, now plan.
-	created := l.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: l.work, Text: "hi"})
+	created := l.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: atHost(l.work), Text: "hi"})
 	l.waitReply("web", created, "ok: hi")
 	agent := l.agentOf(created)
 	var ss api.SessionState

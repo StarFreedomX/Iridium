@@ -23,8 +23,8 @@ func (s *Server) ownComputer(c caller, ref string) bool {
 	if !webPerson(c) || ref == "" {
 		return false
 	}
-	info, ok := s.gate().Find(ref)
-	return ok && s.isComputer(info) && info.Owner == c.Login
+	info, ok := s.computerInfo(ref)
+	return ok && info.Owner == c.Login
 }
 
 // errNotOwner: a computer is its owner's alone to use.
@@ -40,11 +40,11 @@ var errNotOwner = &access.Denied{Reason: "a computer is used by its owner only"}
 // host, or before computers had owners): who is no guest, as before, till a login takes it (PUT
 // internal/apps/{id}/owner); so what ref names that is no computer, for what comes after to say.
 func (s *Server) usesComputer(c caller, ref string) error {
-	if c.Host() || ref == gate.HostID && c.byAgent() && c.via == "" {
+	if c.Host() || ref == gate.HostID && s.agentHere(c, nil) {
 		return nil
 	}
-	info, ok := s.gate().Find(ref)
-	if !ok || !s.isComputer(info) || info.Owner == "" {
+	info, ok := s.computerInfo(ref)
+	if !ok || info.Owner == "" {
 		return s.needNonGuest(c)
 	}
 	if c.Web() && c.Login == info.Owner {

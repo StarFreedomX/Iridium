@@ -26,7 +26,7 @@ func TestWordsBringMembersIn(t *testing.T) {
 	if op, err := w.read(&ready); op != satori.OpReady || err != nil {
 		t.Fatalf("READY: %d %v", op, err)
 	}
-	room := l.create(200, "socket", api.NewSession{Cwd: l.work, Members: &api.ChannelSetup{People: []string{"ir_web/*", "local/*", tok.App.ID + "/" + bot}}})
+	room := l.create(200, "socket", api.NewSession{Cwd: atHost(l.work), Members: &api.ChannelSetup{People: []string{"ir_web/*", "local/*", tok.App.ID + "/" + bot}}})
 	const id = "0a1b2c3d-0000-4000-8000-000000000001"
 	body := map[string]any{"channel_id": room, "content": "hello", "_data": map[string]any{"id": id, "members": api.ChannelSetup{Agents: []api.NewMember{{Agent: api.AgentClaude}, {Agent: api.AgentClaude}}}}}
 	l.wantSat(200, "web", "message.create", body, nil)

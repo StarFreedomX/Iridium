@@ -6,7 +6,7 @@ import { useSyncExternalStore } from "react";
 import { api, ApiError } from "./api/client";
 import type { Color, FolderPatch, Guilds, Workspace } from "./api/types.gen";
 import { t } from "./i18n";
-import { placeArg, type Place } from "./places";
+import { type Place } from "./places";
 import { getCarried, setCarried, useCarried } from "./store";
 import { madeByHand } from "./tree";
 import { errText, toast } from "./toast";
@@ -93,7 +93,7 @@ export function groupWhy(e: unknown): string {
  *  in place (useFresh), its name the folder's at first; refused, said why. The group, or null. */
 export async function makeGroup(p: Place): Promise<Workspace | null> {
   try {
-    const g = await api.newGuild({ path: placeArg(p.machine, p.path) });
+    const g = await api.newGuild({ path: await api.place(p.machine, p.path) });
     madeByHand.add(g.id);
     const was = getCarried<Guilds>("guilds") ?? NO_GUILDS;
     if (!was.guilds.some((x) => x.id === g.id)) setCarried("guilds", { ...was, guilds: [...was.guilds, g] });

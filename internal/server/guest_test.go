@@ -398,8 +398,8 @@ func TestGuestLists(t *testing.T) {
 		t.Fatal(err)
 	}
 	var elsewhere, here api.FileLink
-	l.want(200, "socket", "POST", "/v1/internal/links", map[string]string{"path": f}, &elsewhere)
-	l.want(200, "agent-in:"+w.helperA, "POST", "/v1/internal/links", map[string]string{"path": f}, &here)
+	l.want(200, "socket", "POST", "/v1/internal/links", map[string]string{"path": atHost(f)}, &elsewhere)
+	l.want(200, "agent-in:"+w.helperA, "POST", "/v1/internal/links", map[string]string{"path": atHost(f)}, &here)
 	byLink := func(k byte, link api.FileLink) int {
 		return w.get(k, "/v1/internal/sessions/"+w.a+"/files/"+strings.TrimPrefix(link.Link, "ir:")+"/info", nil)
 	}
@@ -571,7 +571,7 @@ func TestPeopleAndEntry(t *testing.T) {
 	t.Parallel()
 	w := newAccessWorld(t)
 	l := w.l
-	d := l.create(200, "socket", api.NewSession{Cwd: l.work})
+	d := l.create(200, "socket", api.NewSession{Cwd: atHost(l.work)})
 	people := func(ch string, p ...string) {
 		t.Helper()
 		l.want(200, "socket", "PUT", "/v1/internal/channels/"+ch+"/people", api.People{People: p}, nil)
@@ -697,7 +697,7 @@ func TestFolderGrants(t *testing.T) {
 	l := w.l
 	s := l.s
 	c := w.guestCaller()
-	e := l.create(200, "socket", api.NewSession{Cwd: l.work})
+	e := l.create(200, "socket", api.NewSession{Cwd: atHost(l.work)})
 	sees := func(id string) bool { return w.get('B', "/v1/internal/sessions/"+id, nil) == 200 }
 	listed := func(id string) bool {
 		ls, _ := s.m.List(context.Background())

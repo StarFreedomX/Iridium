@@ -112,9 +112,8 @@ function leave() {
 
 export const route = () => current;
 
-/** Where the usage was asked for: where the turns ran (node: an Iridium's ID; a computer's, for a
- *  session of before 2026-12-04), or where a session runs (session: another Iridium's, asked of it, as its quota is); none,
- *  everyone's here. */
+/** Where the usage was asked for: where the turns ran (node: an Iridium's ID), or where a session
+ *  runs (session: another Iridium's, asked of it, as its quota is); none, everyone's here. */
 export type UsageAt = { node?: string; session?: string };
 const EVERYONE: UsageAt = {};
 let usageAt = EVERYONE;

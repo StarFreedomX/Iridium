@@ -66,7 +66,7 @@ func TestQueueRoutes(t *testing.T) {
 	p := newHTTPRig(t)
 	// A turn that what joins it does not end (HOLD's ends 50ms after "later" joins it, and the
 	// commands waiting for it go before they are looked at).
-	ch, _ := createAt(p.t, pageClient(p.s), p.base, api.NewSession{Agent: api.AgentClaude, Cwd: p.work, Text: "one BUSY"})
+	ch, _ := createAt(p.t, pageClient(p.s), p.base, api.NewSession{Agent: api.AgentClaude, Cwd: atHost(p.work), Text: "one BUSY"})
 	id := agentAt(p.t, pageClient(p.s), p.base, ch)
 	queue := func() []api.Queued {
 		var s api.SessionState
@@ -98,7 +98,7 @@ func TestQueueRoutes(t *testing.T) {
 	// Another channel it is in: what is said there joins the turn at work for the first (kumo,
 	// 2026-12-07); only the command waits. LATER: the fake agent keeps it for after its turn, so
 	// HOLD's turn goes on (one taken into it would end it 50ms on) while the queue is looked at.
-	other, _ := createAt(p.t, pageClient(p.s), p.base, api.NewSession{Cwd: p.work})
+	other, _ := createAt(p.t, pageClient(p.s), p.base, api.NewSession{Cwd: atHost(p.work)})
 	if code := p.do("POST", "/v1/internal/channels/"+other+"/members", api.NewMember{Session: id}, nil); code != 200 {
 		t.Fatalf("joined: %d", code)
 	}

@@ -61,12 +61,12 @@ export const usageAhead = (at?: UsageAt) => {
 };
 /** The last days' usage by weekday and hour: the heat map's. */
 const heatQ = (days: number, at: UsageAt = {}) => ({ queryKey: ["usage", days, at.node ?? "", at.session ?? "", "weekhour"], queryFn: () => api.usage(days, undefined, "weekhour", at.node, at.session), staleTime: 30_000 });
-/** The name of where the usage was asked for (route.ts UsageAt): the computer, or the Iridium
- *  or computer the session runs at, as the apps name it; "" everyone's here. */
+/** The name of where the usage was asked for (route.ts UsageAt): the Iridium the turns ran at,
+ *  or the one the session runs at, as the apps name it; "" everyone's here. */
 export function usePlaceName(at: UsageAt): string {
   const apps = useApps().data?.apps;
   const row = useList()?.find((x) => x.id === at.session);
-  const id = at.node || row?.node || row?.computer || "";
+  const id = at.node || row?.node || "";
   return id ? (apps?.find((a) => a.id === id)?.name ?? id) : "";
 }
 const rangeName = (days: number) => (days === 1 ? t("usage.last24h") : t("usage.lastDays", { n: days }));

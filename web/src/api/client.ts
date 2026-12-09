@@ -2,7 +2,7 @@
 // here, typed by internal/api's generated types.
 import { QueryClient } from "@tanstack/react-query";
 import { blockOf, type SatoriMessage } from "../satori";
-import { placeArg, placePath } from "../places";
+import { knowApps, ownNode, placeArg, placePath } from "../places";
 import type {
   ComputerAgentConfig,
   ComputerAgentState,
@@ -300,6 +300,12 @@ function sessionPatch(p: SessionPatch): SessionPatch {
 export type First = { session: SessionState; page?: MessagePage; members?: ChannelMembers; reads?: ChannelReads; log?: ChannelPage; sessions?: Record<string, SessionState>; work?: { session: string; block?: string; from?: number; to?: number; brief?: boolean; blocks: Block[] }[] };
 type RawPage<T> = { data: T[]; _data?: { start: number; end: number; more: boolean } };
 
+/** This Iridium's own name known (places.ts ownNode), read from the apps the first time it is not:
+ *  the host's places are written by it. */
+async function knowOwnNode(): Promise<void> {
+  if (!ownNode()) knowApps(await get<Apps>("/v1/internal/apps"));
+}
+
 export const api = {
   // --- served (docs/api.md) ---
   session: (id: string, init?: RequestInit) => get<SessionState>(S(id), init),
@@ -516,20 +522,21 @@ export const api = {
   /** A folder group renamed, moved among the groups (position, 0 first), or taken apart at its
    *  folder (split: its subfolders groups of their own). */
   patchGuild: (id: number, p: GuildPatch) => writeAgain<{ ok: boolean }>("PATCH", `/v1/internal/guilds/${id}`, p),
-  /** A folder group made by hand: its folder a place ("<computer>:<path>" at a computer, the path
-   *  alone here), there now; answers the group. */
+  /** A folder group made by hand: its folder a place (api.place), there now; answers the group. */
   newGuild: (g: NewGuild) => write<Workspace>("POST", "/v1/internal/guilds", g),
   /** A folder marked: its colour tag ("" off), pinned, where it was dragged (reorder.ts): channel.update of its channel. */
   markFolder: (path: string, p: FolderPatch) => sat<object>("channel.update", { channel_id: folderChannel(path), _data: p }, true),
-  /** machine: a computer (its ID); its paths '/'-separated. Asked and answered as places
-   *  ("<computer>:<path>", docs/node.md "名字"); given back as paths there. */
+  /** machine: a computer (its ID; none: the host); its paths '/'-separated. Asked and answered as
+   *  places ("<computer>@<node>:<path>", docs/node.md "名字"); given back as paths there. */
   folders: async (path: string, machine?: string) => {
+    await knowOwnNode();
     const f = await get<Folders>(`/v1/internal/folders?path=${enc(placeArg(machine, path))}`);
-    return machine ? { ...f, path: placePath(f.path), ...(f.parent ? { parent: placePath(f.parent) } : {}) } : f;
+    return { ...f, path: placePath(f.path), ...(f.parent ? { parent: placePath(f.parent) } : {}) };
   },
   mkdir: async (f: NewFolder, machine?: string) => {
+    await knowOwnNode();
     const r = await write<FolderReply>("POST", "/v1/internal/folders", { ...f, path: placeArg(machine, f.path) });
-    return machine ? { path: placePath(r.path) } : r;
+    return { path: placePath(r.path) };
   },
   /** Per-computer agent settings (sync new sessions toggle, host manual path fallback). */
   putAgentConfig: (agent: string, p: ComputerAgentConfig) => write<ComputerAgentState>("PUT", `/v1/internal/computers/local/${enc(agent)}/config`, p),
@@ -553,8 +560,9 @@ export const api = {
   // --- file browser ---
   /** One level of a folder at a computer; an empty path asks for the login's starting folder. */
   browseFiles: async (path: string, machine: string, signal: AbortSignal) => {
+    await knowOwnNode();
     const l = await get<DirListing>(`/v1/internal/web/files?${new URLSearchParams({ path: placeArg(machine, path) })}`, { signal });
-    return machine ? { ...l, path: placePath(l.path) } : l;
+    return { ...l, path: placePath(l.path) };
   },
   /** A file's content URL for the file browser; v (mtime-size) busts the browser cache on rewrite. */
   browseFileURL: (path: string, machine: string, download = false, v?: string) => {
@@ -624,7 +632,14 @@ export const api = {
   logout: () => write<{ ok: boolean }>("POST", "/_ir/api/logout"),
 
   // --- the apps and their logins (docs/api.md "应用"), the confirmations agents ask for ---
-  apps: () => get<Apps>("/v1/internal/apps"),
+  apps: async () => {
+    const a = await get<Apps>("/v1/internal/apps");
+    knowApps(a);
+    return a;
+  },
+  /** A path at computer (its ID; none: the host) as an argument is written (places.ts placeArg),
+   *  this Iridium's own name known first. */
+  place: async (computer: string | undefined, path: string) => (await knowOwnNode(), placeArg(computer, path)),
   /** POST /v1/internal/invites: a login's, or a guest's entering folder groups (docs/api.md "身份"). */
   invite: (name: string, guest = false, guilds: number[] = []) =>
     write<Invite>("POST", "/v1/internal/invites", { ...(name ? { name } : {}), ...(guest ? { guest, guilds } : {}) } satisfies NewInvite),
@@ -683,7 +698,7 @@ export const api = {
     write<{ ok: boolean }>("PUT", `/v1/internal/apps/ir_web/logins/${enc(login)}/passkeys/${enc(id)}/device`, { device: device as Device } satisfies PasskeyDevice),
   removePasskey: (login: string, id: string) => write<{ ok: boolean }>("DELETE", `/v1/internal/apps/ir_web/logins/${enc(login)}/passkeys/${enc(id)}`),
 
-  /** GET /v1/internal/usage: the last days' tokens by day, app, agent and model; terminal: one app only; by hour: the last 24 hours'; by weekhour: by weekday and hour; node: only the turns run there (an Iridium's ID; a computer's, for sessions of before 2026-12-04); session: where that session runs (another Iridium's, asked of it). */
+  /** GET /v1/internal/usage: the last days' tokens by day, app, agent and model; terminal: one app only; by hour: the last 24 hours'; by weekhour: by weekday and hour; node: only the turns run at that Iridium (its ID); session: where that session runs (another Iridium's, asked of it). */
   usage: (days: number, terminal?: string, by?: "hour" | "weekhour", node?: string, session?: string) => get<Usage>(`/v1/internal/usage?days=${days}${terminal ? `&app=${enc(terminal)}` : ""}${by ? `&by=${by}` : ""}${node ? `&node=${enc(node)}` : ""}${session ? `&session=${enc(session)}` : ""}`),
   /** GET /v1/internal/quota: each agent's account as last read, its quota windows or its balance. */
   quota: () => get<Quota>("/v1/internal/quota"),

@@ -3,6 +3,7 @@ package executor
 import (
 	"context"
 	"encoding/json"
+	"net/url"
 	"os"
 	"sort"
 	"sync"
@@ -97,6 +98,17 @@ func (e *Executor) termCall(method string, params json.RawMessage) (any, error) 
 	return struct{}{}, nil
 }
 
+// termEnv is terminal id's IRIDIUM_TERM here: <the Iridium that opened it>/<id> (its address's
+// host), so that an Iridium run at this computer too takes no CLI agent in it for one in a
+// terminal of its own (discover termOf), nor credits who typed there.
+func (e *Executor) termEnv(id string) string {
+	host := "far"
+	if u, err := url.Parse(e.o.URL); err == nil && u.Host != "" {
+		host = u.Host
+	}
+	return host + "/" + id
+}
+
 func (e *Executor) termOpen(c *wire.Conn, p wire.TermOpen) (any, error) {
 	if !e.shellOn() {
 		e.deny(Denial{What: DeniedShell})
@@ -111,7 +123,7 @@ func (e *Executor) termOpen(c *wire.Conn, p wire.TermOpen) (any, error) {
 		return nil, &wire.Error{Code: wire.CodeExists, Message: p.Term}
 	}
 	e.mu.Unlock()
-	env := term.Env(startEnv(helloEnv(e.o.Env), e.o.Env), p.Term, p.Agent)
+	env := term.Env(startEnv(helloEnv(e.o.Env), e.o.Env), e.termEnv(p.Term), p.Agent)
 	cwd := p.Cwd
 	if cwd == "" {
 		if cwd = e.o.Home; cwd == "" {

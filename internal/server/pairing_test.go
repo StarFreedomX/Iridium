@@ -94,8 +94,13 @@ func TestExecPair(t *testing.T) {
 		t.Fatalf("no login: %d", code)
 	}
 	old := l.newApp("home-pc")
+	// A computer by that name already: names are unique among computers (an app's, not a
+	// computer, is another's: kumo #4310).
+	if _, _, err := l.s.gate().CreateApp("taken-pc", api.TypeComputer); err != nil {
+		t.Fatal(err)
+	}
 
-	hello := api.PairRequest{Name: "home-pc", OS: "windows", Arch: "x64", Program: "dsh-remote-iridium 0.1.0", Agents: []api.ExecAgent{{Agent: "dsh", Version: "0.2.2"}}, AgentShell: true}
+	hello := api.PairRequest{Name: "taken-pc", OS: "windows", Arch: "x64", Program: "dsh-remote-iridium 0.1.0", Agents: []api.ExecAgent{{Agent: "dsh", Version: "0.2.2"}}, AgentShell: true}
 	var taken api.Error
 	if code := l.public("POST", "/v1/internal/pair", "", hello, &taken); code != 409 || taken.Code != "name_taken" || taken.NameError != "taken" {
 		t.Fatalf("a taken name: %d %+v", code, taken)
@@ -208,9 +213,9 @@ func TestExecPair(t *testing.T) {
 		}
 	}
 	// A place written 名字:路径 (by its ID too), answered by its name (docs/node.md "名字").
-	there := l.s.nodeName(m.ID) + ":"
+	there := atRef(l.s.placeName(m.ID)) + ":"
 	var fl api.Folders
-	l.want(200, "socket", "GET", "/v1/internal/folders?path="+url.QueryEscape(m.ID+":"+work), nil, &fl)
+	l.want(200, "socket", "GET", "/v1/internal/folders?path="+url.QueryEscape(atRef(m.ID)+":"+work), nil, &fl)
 	if fl.Path != there+work || !slices.Equal(fl.Folders, []string{"proj"}) || fl.Parent != there+filepath.Dir(work) {
 		t.Fatalf("folders there: %+v", fl)
 	}
@@ -222,11 +227,11 @@ func TestExecPair(t *testing.T) {
 	// What fails there said as here: one there (已存在), one the system refuses (无权限), a hidden
 	// name refused.
 	var e api.Error
-	if l.want(409, "socket", "POST", "/v1/internal/folders", api.NewFolder{Path: m.ID + ":" + work, Name: "new"}, &e); e.Code != "exists" {
+	if l.want(409, "socket", "POST", "/v1/internal/folders", api.NewFolder{Path: atRef(m.ID) + ":" + work, Name: "new"}, &e); e.Code != "exists" {
 		t.Errorf("one there: %+v", e)
 	}
-	l.want(400, "socket", "POST", "/v1/internal/folders", api.NewFolder{Path: m.ID + ":" + work, Name: "a/b"}, nil)
-	l.want(400, "socket", "POST", "/v1/internal/folders", api.NewFolder{Path: m.ID + ":" + work, Name: ".secret"}, nil)
+	l.want(400, "socket", "POST", "/v1/internal/folders", api.NewFolder{Path: atRef(m.ID) + ":" + work, Name: "a/b"}, nil)
+	l.want(400, "socket", "POST", "/v1/internal/folders", api.NewFolder{Path: atRef(m.ID) + ":" + work, Name: ".secret"}, nil)
 	if _, err := os.Stat(filepath.Join(work, ".secret")); err == nil {
 		t.Error("a hidden folder made there")
 	}
@@ -236,7 +241,7 @@ func TestExecPair(t *testing.T) {
 			t.Fatal(err)
 		}
 		e = api.Error{}
-		if l.want(403, "socket", "POST", "/v1/internal/folders", api.NewFolder{Path: m.ID + ":" + locked, Name: "x"}, &e); e.Code != "no_permission" {
+		if l.want(403, "socket", "POST", "/v1/internal/folders", api.NewFolder{Path: atRef(m.ID) + ":" + locked, Name: "x"}, &e); e.Code != "no_permission" {
 			t.Errorf("refused by the system there: %+v", e)
 		}
 	}
@@ -244,9 +249,9 @@ func TestExecPair(t *testing.T) {
 	<-done
 	exe.Close()
 	machine(false)
-	l.want(409, "socket", "GET", "/v1/internal/folders?path="+url.QueryEscape(m.ID+":~"), nil, nil)
+	l.want(409, "socket", "GET", "/v1/internal/folders?path="+url.QueryEscape(atRef(m.ID)+":~"), nil, nil)
 	// Claude at the machine as any agent (away now: not a refusal).
-	if code := l.sat("socket", "channel.create", createBody(api.NewSession{Agent: api.AgentClaude, Cwd: "home-pc-2:/"}), nil); code == 403 {
+	if code := l.sat("socket", "channel.create", createBody(api.NewSession{Agent: api.AgentClaude, Cwd: "home-pc-2@" + l.s.ownName() + ":/"}), nil); code == 403 {
 		t.Fatal("claude refused at the machine")
 	}
 
@@ -260,7 +265,7 @@ func TestExecPair(t *testing.T) {
 	}
 
 	// Its app removed, it is not listed.
-	l.want(200, "socket", "DELETE", "/v1/internal/apps/home-pc-2", nil, nil)
+	l.want(200, "socket", "DELETE", "/v1/internal/apps/"+atRef("home-pc-2"), nil, nil)
 	var as2 api.Apps
 	if l.want(200, "socket", "GET", "/v1/internal/apps", nil, &as2); slices.ContainsFunc(as2.Apps, func(a api.App) bool { return a.Computer != nil && !a.Host }) {
 		t.Fatalf("a removed machine: %+v", as2.Apps)
@@ -296,7 +301,7 @@ func TestRevokeDropsExecutor(t *testing.T) {
 		}
 	}
 	until("the executor", connected)
-	l.want(200, "socket", "DELETE", "/v1/internal/apps/pc", nil, nil)
+	l.want(200, "socket", "DELETE", "/v1/internal/apps/"+atRef("pc"), nil, nil)
 	until("its connection to end", func() bool { return !connected() })
 	time.Sleep(1500 * time.Millisecond) // it tries again
 	if connected() {

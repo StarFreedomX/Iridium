@@ -7,6 +7,7 @@ import (
 	"io"
 	"mime/multipart"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -42,7 +43,7 @@ import (
 
 type accessRow struct {
 	who  string // H T B A P C: who gets past
-	body string // the body ($CH the channel, $WORK the work folder, $KUMO the login not a guest); "" {}
+	body string // the body ($CH the channel, $WORK the work folder, $HOST this one's host, $KUMO the login not a guest); "" {}
 	// skip: the callers let past are not called (it would update Iridium, reach the network,
 	// end the test's own way in); the others are.
 	skip bool
@@ -167,14 +168,14 @@ var accessTable = map[string]accessRow{
 	"GET internal/sessions/{id}/files/{ref}/thumb":    {who: "HTBAPL"},
 	"GET internal/sessions/{id}/files/{ref}/info":     {who: "HTBAPL"},
 	"POST internal/sessions/{id}/uploads":             {who: "HTBAPL", body: `{"name":"a.txt","size":1}`},
-	"POST internal/sessions/{id}/attach":              {who: "H", body: `{"path":"/nonexistent"}`},
+	"POST internal/sessions/{id}/attach":              {who: "H", body: `{"path":"$HOST:/nonexistent"}`},
 	"PUT internal/uploads/{upload}":                   {who: "HTBAPL"},
 	"GET internal/uploads/{upload}":                   {who: "HTBAPL"},
 	"POST internal/uploads/{upload}/complete":         {who: "HTBAPL"},
 	"DELETE internal/uploads/{upload}":                {who: "HTBAPL"},
 
 	// Files, command lines, computers.
-	"POST internal/links":                {who: "HA", body: `{"path":"/nonexistent"}`},
+	"POST internal/links":                {who: "HA", body: `{"path":"$HOST:/nonexistent"}`},
 	"GET internal/files":                 {who: "H"},
 	"GET internal/files/stat":            {who: ""}, // another Iridium's agent's ir alone (TestFarAgentCallersFiles)
 	"GET internal/files/read":            {who: ""},
@@ -191,7 +192,7 @@ var accessTable = map[string]accessRow{
 	// is a 422 of its own, to those who may have terminals at all.
 	"GET internal/terms":                          {who: "HTBA"},
 	"POST internal/terms":                         {who: "HT", skip: true}, // it would open a shell
-	"POST internal/terms/run":                     {who: "HT", body: `{"computer":"host","line":"true"}`},
+	"POST internal/terms/run":                     {who: "HT", body: `{"computer":"$HOST","line":"true"}`},
 	"GET internal/terms/{id}":                     {who: "HTBA"},
 	"GET internal/terms/{id}/screen":              {who: "HTBA"},
 	"POST internal/terms/{id}/input":              {who: "HTBA"},
@@ -348,7 +349,7 @@ func newAccessWorldWith(t *testing.T, folders bool, ready func(*Server, config.C
 	})
 	w := &accessWorld{l: l, meta: map[string]http.Header{}}
 	own := func() (string, string) {
-		ch := l.create(200, "socket", api.NewSession{Cwd: l.work})
+		ch := l.create(200, "socket", api.NewSession{Cwd: atHost(l.work)})
 		var ms api.ChannelMembers
 		l.want(200, "socket", "POST", "/v1/internal/channels/"+ch+"/members", api.NewMember{Agent: api.AgentClaude}, &ms)
 		agent := ""
@@ -372,9 +373,9 @@ func newAccessWorldWith(t *testing.T, folders bool, ready func(*Server, config.C
 	}
 	w.b, w.helperB = own()
 	w.c, w.helperC = own()
-	w.delH = l.create(200, "socket", api.NewSession{Cwd: l.work})
-	w.delT = l.create(200, "socket", api.NewSession{Cwd: l.work})
-	w.otherAgent = l.create(200, "socket", api.NewSession{Agent: api.AgentClaude, Cwd: l.work, Text: "alone"})
+	w.delH = l.create(200, "socket", api.NewSession{Cwd: atHost(l.work)})
+	w.delT = l.create(200, "socket", api.NewSession{Cwd: atHost(l.work)})
+	w.otherAgent = l.create(200, "socket", api.NewSession{Agent: api.AgentClaude, Cwd: atHost(l.work), Text: "alone"})
 	l.waitReply("socket", w.otherAgent, "ok: alone")
 	w.bot = l.newApp("bot")
 	now := time.Now()
@@ -382,6 +383,9 @@ func newAccessWorldWith(t *testing.T, folders bool, ready func(*Server, config.C
 	l.s.st.ApproveLogin(w.bot.App.ID, "main", now)
 	w.pc = l.newApp("pc")
 	if err := l.s.st.SetMachine(w.pc.App.ID, []byte(`{}`)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := l.s.gate().SetType(w.pc.App.ID, api.TypeComputer); err != nil {
 		t.Fatal(err)
 	}
 	l.want(200, "socket", "PUT", "/v1/internal/channels/"+w.a+"/people", api.People{People: []string{"ir_web/*", channel.AppMember(w.bot.App.ID), "local/local"}}, nil)
@@ -655,7 +659,7 @@ func (w *accessWorld) body(k byte, r accessRow, t target) ([]byte, string) {
 	case 'T':
 		del = w.delT
 	}
-	s := strings.NewReplacer("$CH", t.ch, "$WORK", w.l.work, "$KUMO", w.kumo, "$AGENT", t.agent, "$OTHER", w.otherAgent, "$DEL", del).Replace(orOf(r.body, "{}"))
+	s := strings.NewReplacer("$CH", t.ch, "$WORK", atHost(w.l.work), "$HOST", atRef(""), "$KUMO", w.kumo, "$AGENT", t.agent, "$OTHER", w.otherAgent, "$DEL", del).Replace(orOf(r.body, "{}"))
 	return []byte(s), ""
 }
 
@@ -714,8 +718,11 @@ func accessTableOf(t *testing.T, w *accessWorld) {
 				body, ctype := w.body(k, r, tg)
 				if method == "GET" || method == "HEAD" {
 					body = nil
-					if strings.HasPrefix(p, "internal/web/files") {
-						path += "?path=" + w.l.work
+					switch {
+					case strings.HasPrefix(p, "internal/web/files"):
+						path += "?path=" + url.QueryEscape(atHost(w.l.work))
+					case p == "internal/folders":
+						path += "?path=" + url.QueryEscape(atHost(""))
 					}
 				}
 				code, raw := w.do(k, method, path, body, ctype)

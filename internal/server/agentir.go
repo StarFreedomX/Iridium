@@ -9,7 +9,6 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/gate"
 	"github.com/kumoSleeping/iridium/internal/session"
 	"github.com/kumoSleeping/iridium/internal/sessions"
@@ -62,7 +61,7 @@ func (p linkPeer) Greeted(h sessions.Hello) {
 
 // toCaller serves r where its agent's turn was called (irAt), when that is another Iridium:
 // a Satori call of an agent's ir (or one about itself: callerSelf; or one about the terminals
-// and computers there: callerPlace), in a turn of a call from there. False: served here.
+// and computers there: farRoute), in a turn of a call from there. False: served here.
 func (s *Server) toCaller(w http.ResponseWriter, r *http.Request) bool {
 	c := callerOf(r)
 	ir := s.calledAt(c)
@@ -122,26 +121,6 @@ func (s *Server) linkAgent(id gate.Identity, sid string) (caller, bool) {
 	}
 	c.Identity.Session = sid
 	return c, true
-}
-
-// callerPlace: r, an agent's ir in a turn another Iridium (B) called, is about what of B's has
-// no folder here (toCaller sends it there, B answering as to a local agent of the person its turn
-// is for): the computers it may use (GET internal/apps), and the terminals, all there (that
-// person is no termUser here): their list, one of them, ir sh at a computer there (placeCaller).
-func (s *Server) callerPlace(r *http.Request) bool {
-	switch {
-	case r.Method == http.MethodGet && (r.URL.Path == "/v1/internal/apps" || r.URL.Path == "/v1/internal/terms"):
-		return true
-	case r.URL.Path == "/v1/internal/terms/run" && r.Method == http.MethodPost:
-		var req api.TermRun
-		if !peekJSON(r, &req) {
-			return false
-		}
-		_, kind, err := s.placeRef(callerOf(r), req.Computer)
-		return err == nil && kind == placeCaller
-	}
-	id, ok := strings.CutPrefix(r.URL.Path, "/v1/internal/terms/")
-	return ok && id != "" && id != "run"
 }
 
 // peekJSON reads r's JSON body into v and puts it back for what serves r. False: none read.

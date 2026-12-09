@@ -29,16 +29,16 @@ func TestPickerHere(t *testing.T) {
 	os.Symlink(outside, filepath.Join(home, "link-out"))
 	os.Symlink(filepath.Join(home, "none"), filepath.Join(home, "gone"))
 	l := startWith(t, func(s *Server, _ config.Config, _ string) { s.FolderRoots = []string{home} })
-	q := func(p string) string { return "/v1/internal/folders?path=" + url.QueryEscape(p) }
+	q := func(p string) string { return "/v1/internal/folders?path=" + url.QueryEscape(atHost(p)) }
 
 	var fl api.Folders
 	l.want(200, "socket", "GET", q("~"), nil, &fl)
-	if fl.Path != home || fl.Parent != "" || !slices.Equal(fl.Folders, []string{"A", "b", "c", "link-c"}) {
+	if fl.Path != atHost(home) || fl.Parent != "" || !slices.Equal(fl.Folders, []string{"A", "b", "c", "link-c"}) {
 		t.Errorf("~: %+v", fl)
 	}
 	fl = api.Folders{}
 	l.want(200, "socket", "GET", q("~/c"), nil, &fl)
-	if fl.Path != filepath.Join(home, "c") || fl.Parent != home || !slices.Equal(fl.Folders, []string{"d"}) {
+	if fl.Path != atHost(filepath.Join(home, "c")) || fl.Parent != atHost(home) || !slices.Equal(fl.Folders, []string{"d"}) {
 		t.Errorf("~/c: %+v", fl)
 	}
 	for _, p := range []string{outside, filepath.Join(home, "link-out"), filepath.Join(home, "c", "..", "..")} {
@@ -47,13 +47,13 @@ func TestPickerHere(t *testing.T) {
 	l.want(422, "socket", "GET", q(filepath.Join(home, "none")), nil, nil)
 
 	var made api.FolderReply
-	l.want(200, "socket", "POST", "/v1/internal/folders", api.NewFolder{Path: outside, Name: "new one"}, &made)
-	if made.Path != filepath.Join(outside, "new one") {
+	l.want(200, "socket", "POST", "/v1/internal/folders", api.NewFolder{Path: atHost(outside), Name: "new one"}, &made)
+	if made.Path != atHost(filepath.Join(outside, "new one")) {
 		t.Errorf("made: %+v", made)
 	}
 	for _, name := range []string{"", ".", "..", ".dot", "a/b", `a\b`, "a:b", "a?", "  "} {
-		l.want(400, "socket", "POST", "/v1/internal/folders", api.NewFolder{Path: home, Name: name}, nil)
+		l.want(400, "socket", "POST", "/v1/internal/folders", api.NewFolder{Path: atHost(home), Name: name}, nil)
 	}
-	l.want(403, "socket", "POST", "/v1/internal/folders", api.NewFolder{Path: filepath.Join(home, ".hidden"), Name: "x"}, nil)
-	l.want(422, "socket", "POST", "/v1/internal/folders", api.NewFolder{Path: filepath.Join(home, "file.txt"), Name: "x"}, nil)
+	l.want(403, "socket", "POST", "/v1/internal/folders", api.NewFolder{Path: atHost(filepath.Join(home, ".hidden")), Name: "x"}, nil)
+	l.want(422, "socket", "POST", "/v1/internal/folders", api.NewFolder{Path: atHost(filepath.Join(home, "file.txt")), Name: "x"}, nil)
 }

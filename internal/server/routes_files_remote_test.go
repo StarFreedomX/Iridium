@@ -99,7 +99,7 @@ func TestCopyAcrossInPieces(t *testing.T) {
 		return m
 	}
 
-	code, res := copyLast(api.Copy{From: big, To: "pc:" + box})
+	code, res := copyLast(api.Copy{From: atHost(big), To: atRef("pc") + ":" + box})
 	if code != 200 || res.Error != "" || res.Path != filepath.Join(box, "big.bin") || res.Size != int64(len(data)) || res.Sha256 != hex.EncodeToString(sum[:]) {
 		t.Fatalf("20 MB to pc: %d %+v", code, res)
 	}
@@ -110,7 +110,7 @@ func TestCopyAcrossInPieces(t *testing.T) {
 		t.Errorf("parts left: %v", p)
 	}
 	// Not over a file there.
-	if code, _ := copyLast(api.Copy{From: big, To: "pc:" + box}); code != http.StatusConflict {
+	if code, _ := copyLast(api.Copy{From: atHost(big), To: atRef("pc") + ":" + box}); code != http.StatusConflict {
 		t.Errorf("over a file there: %d", code)
 	}
 	// One made there while it is copied: kept as it is, the copy fails, its part gone.
@@ -121,7 +121,7 @@ func TestCopyAcrossInPieces(t *testing.T) {
 		}
 	}
 	hook.Store(&f)
-	if code, res := copyLast(api.Copy{From: big, To: "pc:" + other}); code != 200 || res.Error == "" {
+	if code, res := copyLast(api.Copy{From: atHost(big), To: atRef("pc") + ":" + other}); code != 200 || res.Error == "" {
 		t.Errorf("over one made meanwhile: %d %+v", code, res)
 	}
 	if b, _ := os.ReadFile(other); string(b) != "mine" {
@@ -138,7 +138,7 @@ func TestCopyAcrossInPieces(t *testing.T) {
 		}
 	}
 	hook.Store(&g)
-	copyCtx(ctx, api.Copy{From: big, To: "pc:" + cut})
+	copyCtx(ctx, api.Copy{From: atHost(big), To: atRef("pc") + ":" + cut})
 	hook.Store(nil)
 	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
 		if got, _ := os.ReadFile(cut); sha256.Sum256(got) == sum && len(parts()) == 0 {
@@ -184,30 +184,30 @@ func TestCopyFolders(t *testing.T) {
 	// Here to a folder there: it goes in under its own name.
 	box := filepath.Join(there, "box")
 	os.MkdirAll(box, 0o700)
-	code, res := copyLast(api.Copy{From: tree, To: "pc:" + box})
+	code, res := copyLast(api.Copy{From: atHost(tree), To: atRef("pc") + ":" + box})
 	if code != 200 || res.Error != "" || res.Path != filepath.Join(box, "tree") || res.Size != total || res.Files != 3 || res.Skipped != 1 {
 		t.Fatalf("a folder to pc: %d %+v", code, res)
 	}
 	same(filepath.Join(box, "tree"))
 	// Again: there already, nothing written.
-	if code, _ := copyLast(api.Copy{From: tree, To: "pc:" + box}); code != http.StatusConflict {
+	if code, _ := copyLast(api.Copy{From: atHost(tree), To: atRef("pc") + ":" + box}); code != http.StatusConflict {
 		t.Fatalf("again: %d", code)
 	}
 	// Back here, to a new name.
 	back := filepath.Join(l.work, "back")
-	if code, res := copyLast(api.Copy{From: "pc:" + filepath.Join(box, "tree"), To: back}); code != 200 || res.Error != "" || res.Path != back || res.Files != 3 {
+	if code, res := copyLast(api.Copy{From: atRef("pc") + ":" + filepath.Join(box, "tree"), To: atHost(back)}); code != 200 || res.Error != "" || res.Path != back || res.Files != 3 {
 		t.Fatalf("a folder from pc: %d %+v", code, res)
 	}
 	same(back)
 	// Here to here.
 	local := filepath.Join(l.work, "local")
-	if code, res := copyLast(api.Copy{From: tree, To: local}); code != 200 || res.Error != "" || res.Path != local {
+	if code, res := copyLast(api.Copy{From: atHost(tree), To: atHost(local)}); code != 200 || res.Error != "" || res.Path != local {
 		t.Fatalf("a folder here: %d %+v", code, res)
 	}
 	same(local)
 	// Several, from both places, into a folder made for them there.
 	into := filepath.Join(there, "into")
-	code, res = copyLast(api.Copy{Sources: []string{filepath.Join(tree, "a.txt"), filepath.Join(tree, "sub"), "pc:" + filepath.Join(box, "tree", "sub", "b.txt")}, To: "pc:" + into})
+	code, res = copyLast(api.Copy{Sources: []string{atHost(filepath.Join(tree, "a.txt")), atHost(filepath.Join(tree, "sub")), atRef("pc") + ":" + filepath.Join(box, "tree", "sub", "b.txt")}, To: atRef("pc") + ":" + into})
 	if code != 200 || res.Error != "" || res.Path != into || res.Files != 4 {
 		t.Fatalf("several: %d %+v", code, res)
 	}
@@ -217,13 +217,13 @@ func TestCopyFolders(t *testing.T) {
 		}
 	}
 	// Two of one name, or one there already: nothing written.
-	if code, _ := copyLast(api.Copy{Sources: []string{filepath.Join(tree, "a.txt"), filepath.Join(local, "a.txt")}, To: filepath.Join(l.work, "two")}); code != http.StatusConflict {
+	if code, _ := copyLast(api.Copy{Sources: []string{atHost(filepath.Join(tree, "a.txt")), atHost(filepath.Join(local, "a.txt"))}, To: atHost(filepath.Join(l.work, "two"))}); code != http.StatusConflict {
 		t.Fatalf("two of one name: %d", code)
 	}
 	if _, err := os.Stat(filepath.Join(l.work, "two")); err == nil {
 		t.Fatal("two: made")
 	}
-	if code, _ := copyLast(api.Copy{Sources: []string{filepath.Join(tree, "a.txt")}, To: "pc:" + into}); code != http.StatusConflict {
+	if code, _ := copyLast(api.Copy{Sources: []string{atHost(filepath.Join(tree, "a.txt"))}, To: atRef("pc") + ":" + into}); code != http.StatusConflict {
 		t.Fatalf("one there already: %d", code)
 	}
 }

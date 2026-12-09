@@ -143,7 +143,8 @@ func (l localSessions) sendLinked(ctx context.Context, id, want, text string, ca
 	keep := func() {}
 	if call.Channel != "" && strings.HasPrefix(text, "<channel ") {
 		var words string
-		if words, keep = s.relay.IridiumFor(id, true); words != "" {
+		o := linkOrigin(call)
+		if words, keep = s.relay.IridiumAs(id, true, &o); words != "" {
 			text = words + "\n" + text
 		}
 	}

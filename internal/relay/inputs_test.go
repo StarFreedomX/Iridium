@@ -506,7 +506,8 @@ func TestPromptChanged(t *testing.T) {
 		}
 	}
 	told := func(got string) bool {
-		return strings.Contains(got, "\"></changed>\n<prompt-now note=") && strings.Contains(got, "\n<rules>\n") && strings.Contains(got, "\n</prompt-now>\n")
+		// The section the latest change is of, given whole (prompts/changes.json).
+		return strings.Contains(got, "\"></changed>\n<prompt-now note=") && strings.Contains(got, "\n<ir>\n") && strings.Contains(got, "\n</prompt-now>\n")
 	}
 	// Running on.
 	behind()

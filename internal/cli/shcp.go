@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/url"
-	"slices"
 	"strconv"
 	"strings"
 
@@ -20,14 +19,14 @@ import (
 // terminal (docs/term.md; kumo, 2026-12-04) and is told its screen as text; at a Windows computer
 // ir cmd and ir ps run it to its end instead (kumo, 2026-12-08).
 
-const shUsage = `usage: ir sh <computer>[:<dir>] [--pin] [--] <command line>
-  the command line in a terminal of its own at that computer (host: this Iridium's own; its name,
-  an old name of it, or its id), in dir (else its home): all it wrote, as a person would see it,
+const shUsage = `usage: ir sh <computer>@<node>[:<dir>] [--pin] [--] <command line>
+  the command line in a terminal of its own at that computer (host@<node> a node's host), in dir
+  (else its home): all it wrote, as a person would see it,
   and its exit code as ir's. Past 64 KB, its start and end, and a line saying how many lines are
   left out (ir sh <terminal> --full shows them).
   Still running when it goes quiet (it waits to be typed to, or takes long): its screen, a last
   line with the terminal's ID, and exit code 75; it runs on, read and typed to by that ID:
-       ir sh <computer>[:<dir>]           no command line: a shell there, left running (75)
+       ir sh <computer>@<node>[:<dir>]    no command line: a shell there, left running (75)
        ir sh <terminal>                   its screen, once it has ended or gone quiet
        ir sh <terminal> -- <text>         text typed into it, then Enter
        ir sh <terminal> --keys <key>...   keys typed: enter tab esc space backspace delete up down
@@ -52,9 +51,9 @@ const shUsage = `usage: ir sh <computer>[:<dir>] [--pin] [--] <command line>
 `
 
 // winUsage is ir cmd's and ir ps's: what runs the line (cmd.exe, PowerShell) and the other's name.
-const winUsage = `usage: ir %[1]s <computer>[:<dir>] [--wait <seconds>] [--] <command line>
-  at a Windows computer (host: this Iridium's own, when it is Windows; its name, an old name of
-  it, or its id): the command line run by %[2]s, in dir (else its home), to its end: all it wrote,
+const winUsage = `usage: ir %[1]s <computer>@<node>[:<dir>] [--wait <seconds>] [--] <command line>
+  at a Windows computer (host@<node> a node's host, when it is Windows): the command line
+  run by %[2]s, in dir (else its home), to its end: all it wrote,
   and its exit code as ir's. Past 64 KB, its start and end. No terminal: nothing is typed into it.
   --wait <seconds>: how long it may run (100); not ended by then, it is stopped.
   %[3]s
@@ -70,8 +69,8 @@ var (
 
 const cpUsage = `usage: ir cp <from>... <to>
   a file or a folder copied, or several into the folder <to> (made if not there): each
-  <computer>:<path> (host: this Iridium's own), or a path at your own place (the computer your
-  session works at: this Iridium's own for an agent here), either way between computers
+  <computer>@<node>:<path> (host@<node>:<path> a node's host; a relative path from your working
+  folder on the computer you run at, else from the home), either way between computers
   (POST internal/files/copy). A folder is made again file by file, links left out; nothing there
   is written over. One file here to here: run again to resume
 `
@@ -207,8 +206,8 @@ func cmdSh(e *env, args []string) int {
 	return shScreen(e, out)
 }
 
-// runPlace is <computer>[:<dir>] as a place is written (place.Split): a Windows path alone (C:\x)
-// is a folder at the caller's own computer, never a computer named C.
+// runPlace is <computer>@<node>[:<dir>] as a place is written (place.Split): a Windows path alone
+// (C:\x) is a folder, never a computer named C (the server says it is not whole).
 func runPlace(at string) (machine, dir string) {
 	machine, dir, ok := place.Split(at)
 	switch {
@@ -312,13 +311,16 @@ func shList(e *env, mine bool) int {
 	if err := e.do("GET", path, nil, &ts); err != nil {
 		return e.fail(err)
 	}
-	// A computer by its name now (the list keeps its ID); this node's own as host.
-	names := map[string]string{"": "host"}
-	if slices.ContainsFunc(ts, func(t api.Term) bool { return t.Computer != "" }) {
+	// Each computer as a place is written (the list keeps its ID): <computer>@<node>.
+	names := map[string]string{}
+	if len(ts) > 0 {
 		var apps api.Apps
 		if e.do("GET", "/v1/internal/apps", nil, &apps) == nil {
+			names[""] = place.At("", apps.OwnName)
 			for _, a := range apps.Apps {
-				names[a.ID] = a.Name
+				if !a.Host {
+					names[a.ID] = place.At(a.Name, apps.OwnName)
+				}
 			}
 		}
 	}

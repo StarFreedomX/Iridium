@@ -67,9 +67,9 @@ func (s *Server) usage(w http.ResponseWriter, r *http.Request) {
 	case ref == "" && !s.manager(c):
 		only = []string{c.ID()}
 	case ref != "":
-		info, ok := s.gate().Find(ref)
-		if !ok {
-			refuse(w, http.StatusUnprocessableEntity, "no_such_app", "no such app")
+		info, found := s.appRef(ref)
+		if !found {
+			refuse(w, http.StatusUnprocessableEntity, "no_such_app", s.appMiss(ref).Error())
 			return
 		}
 		if info.ID != c.ID() && !s.manager(c) {
@@ -79,17 +79,12 @@ func (s *Server) usage(w http.ResponseWriter, r *http.Request) {
 		only = []string{info.ID}
 	}
 	var keep func(string) bool
-	// node=: where the turns ran, by a node's name or ID ("" or host: this one), or a computer's
-	// (its executor, before 2026-12-04).
+	// node=: where the turns ran, by a node's name or ID ("" or this one's name: this one).
 	if ref := r.URL.Query().Get("node"); ref != "" {
 		at, err := s.nodeRef(ref)
 		if err != nil {
-			info, ok := s.gate().FindApp(ref) // a computer's (an executor's app)
-			if !ok {
-				s.error(w, err)
-				return
-			}
-			at = info.ID
+			s.error(w, err)
+			return
 		}
 		keep = func(m string) bool { return m == at }
 	}
@@ -191,8 +186,8 @@ func (s *Server) usageMove(w http.ResponseWriter, r *http.Request) {
 	if ref == "me" {
 		ref = c.ID()
 	}
-	to, ok := s.gate().Find(ref)
-	if !ok || len(req.From) == 0 || slices.Contains(req.From, to.ID) {
+	to, found := s.appRef(ref)
+	if !found || len(req.From) == 0 || slices.Contains(req.From, to.ID) {
 		refuse(w, http.StatusBadRequest, "bad_request", "to: an app or a login there is (its id, its name, me), not one of from; from: the ids the rows have (local, \"\", Iridium, one removed)")
 		return
 	}

@@ -3,7 +3,6 @@ package server
 import (
 	"cmp"
 	"context"
-	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -18,12 +17,11 @@ import (
 )
 
 // Folders and files as a caller writes them (plan "ir"): ir api passes them on as given, the
-// server makes them whole. A place is <app>:<path> at that app's computer, host:<path> here;
-// without a prefix, the computer the caller's own session runs at (here, if none). There, ~ and
-// ~/x are the home; ".", "" and a relative path go from the caller's session's folder, when it
-// runs at that computer. No folder at all ("") and no session of the caller's there: that
-// computer's scratch folder (scratchAt; kumo, 2026-12-03). host: (place.HostNames) and this node's
-// own name are here, whatever computer the caller's session runs at.
+// server makes them whole. A place is <computer>@<node>:<path>, host@<node>:<path> a node's host
+// (placeRef; kumo #4457, #4483). There, ~ and ~/x are the home; ".", "" and a relative path go
+// from the caller's session's folder when it runs at that computer, else from the home. No
+// folder at all ("") and no session of the caller's there: that computer's scratch folder
+// (scratchAt; kumo, 2026-12-03).
 
 // errWhole: a relative folder with no session of the caller's at that computer to go from.
 func errWhole(p string) error {
@@ -55,34 +53,34 @@ func (s *Server) where(ctx context.Context, c caller, req *api.NewSession) error
 		}
 		req.Node = ""
 	}
-	dir, machine := req.Cwd, req.Computer
-	host := machine != "" && s.isSelf(machine)
-	if host {
-		machine = ""
-	}
+	dir, machine := req.Cwd, ""
 	bm, bcwd, hasBase := s.base(c)
-	if machine == "" {
-		if name, path, ok := place.Split(dir); ok {
-			dir = path
-			if !s.isSelf(name) {
-				machine = name
-			}
-			// A folder at another node: its agents run there, joining a channel here.
-			if _, err := s.computerRef(name); errors.Is(err, errNoComputer) {
-				if node, nerr := s.nodeRef(name); nerr == nil && node != "" {
-					return fmt.Errorf("%w: %s is another Iridium: its agents join a channel here in a folder there (POST internal/channels/{id}/members {node, agent, cwd})", session.ErrBadRequest, s.nodeName(node))
-				}
-			}
-		} else if hasBase && !host {
-			machine = bm // no prefix: the caller's computer
-		}
-	}
-	if machine != "" {
-		id, err := s.computerRef(machine)
+	if req.Computer != "" {
+		// Its computer apart (an ID, or a place's whole prefix), dir a path there.
+		id, kind, err := s.placeID(c, req.Computer)
 		if err != nil {
 			return err
 		}
+		if kind != placeHere && kind != placeComputer {
+			return fmt.Errorf("%w: computer %s: a computer of this Iridium's (<computer>@%s)", session.ErrBadRequest, req.Computer, s.ownName())
+		}
 		machine = id
+	} else if name, path, ok := place.Split(dir); ok {
+		id, kind, err := s.placeRef(c, name)
+		switch {
+		case err != nil:
+			return err
+		case kind == placeNode:
+			// A folder at another node: its agents run there, joining a channel here.
+			return fmt.Errorf("%w: %s is another Iridium: its agents join a channel here in a folder there (POST internal/channels/{id}/members {node, agent, cwd})", session.ErrBadRequest, s.nodeName(id))
+		case kind == placeCaller:
+			return fmt.Errorf("%w: %s is at the Iridium this turn was called from: a session is started there", session.ErrBadRequest, name)
+		}
+		dir, machine = path, id
+	} else if dir != "" {
+		return s.bareWhole(c, dir)
+	} else if hasBase {
+		machine = bm // no folder: the scratch folder of the caller's computer
 	}
 	// An agent is driven by the Iridium of its own computer alone (kumo, 2026-12-04): none is
 	// started at another one from here.
@@ -101,7 +99,7 @@ func (s *Server) where(ctx context.Context, c caller, req *api.NewSession) error
 		return err
 	}
 	if machine == "" {
-		p, err := s.hostPath(c, dir)
+		p, err := s.hostPath(c, cmp.Or(dir, "."))
 		if err != nil {
 			return err
 		}
@@ -129,8 +127,8 @@ func (s *Server) where(ctx context.Context, c caller, req *api.NewSession) error
 	case remote.IsAbs(m.Sep, dir):
 	case own:
 		dir = remote.Join(m.Sep, bcwd, dir)
-	default:
-		return errWhole(dir)
+	default: // a relative path elsewhere: from its home
+		dir = remote.Join(m.Sep, m.Home, dir)
 	}
 	req.Computer, req.Cwd = machine, dir
 	return nil

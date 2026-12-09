@@ -77,7 +77,7 @@ func TestSecrets(t *testing.T) {
 
 	// A turn an app started, in a channel that names it: as a guest's turn (kumo, 2026-12-04:
 	// every app limited): each use asks, "this session" does not hold.
-	its := l.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: l.work, Text: "first"})
+	its := l.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: atHost(l.work), Text: "first"})
 	l.waitReply("web", its, "ok: first")
 	agent := l.agentOf(its)
 	l.nameIn(its, tok.App.ID)

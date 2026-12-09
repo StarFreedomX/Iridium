@@ -50,8 +50,9 @@ function useNamedRow(id: string | undefined): { s?: Session; list?: Session[] } 
 export const machineNamed = (name: string, ms: Machine[]) => ms.find((m) => m.id === name) ?? ms.find((m) => m.name.toLowerCase() === name.toLowerCase());
 
 /** The place a mention names, as the page has it (its machine's ID, its path '/'-separated);
- *  none while its machine is not known (renamed, unpaired). */
-export function placeOf(m: { machine?: string; path: string }, ms: Machine[]): Place | undefined {
+ *  none while its machine is not known (renamed, unpaired), or at another Iridium. */
+export function placeOf(m: { machine?: string; node?: string; path: string }, ms: Machine[]): Place | undefined {
+  if (m.node) return undefined;
   if (!m.machine) return { path: m.path };
   const x = machineNamed(m.machine, ms);
   return x && { machine: x.id, path: x.sep === "\\" ? m.path.replaceAll("\\", "/") : m.path };
@@ -69,10 +70,10 @@ export function PlaceIcon({ machine, size = 16 }: { machine?: string; size?: num
   );
 }
 
-/** A place's card inside: its folder, its name (the machine's face after it at another), and where:
- *  "otae-2 · C:\Code\Ds_Benchmark", "本机 · /root". machine: the one it is at, known; path: as
- *  that machine writes it. */
-export function PlaceLines({ name, remote, machine, machineName, path }: { name: string; remote: boolean; machine?: Machine; machineName?: string; path: string }) {
+/** A place's card inside: its folder, its name (the machine's face after it at another), and where,
+ *  written whole: "otae-2@Kumo-2:C:\Code\Ds_Benchmark". at: its prefix; machine: the one it is
+ *  at, known; path: as that machine writes it. */
+export function PlaceLines({ name, at, remote, machine, machineName, path }: { name: string; at: string; remote: boolean; machine?: Machine; machineName?: string; path: string }) {
   return (
     <>
       <PlaceIcon machine={remote ? (machine?.id ?? machineName) : undefined} />
@@ -82,7 +83,7 @@ export function PlaceLines({ name, remote, machine, machineName, path }: { name:
           {machine && <MachineFace m={machine} size={12} className={cn("ml-1 -translate-y-[1.5px]", !machine.online && "opacity-50 grayscale")} />}
         </span>
         <span className="block truncate text-xs text-ink-3">
-          {remote ? (machine?.name ?? machineName) : t("new.local")} · {path}
+          {at}:{path}
         </span>
       </span>
     </>
@@ -189,7 +190,7 @@ export function NamedLink({ m }: { m: Mention }) {
   const ms = useMachines();
   const at = m.kind === "place" ? placeOf(m, ms) : undefined;
   const name = m.kind === "place" ? m.name : (s && (titleOf(s) || tilde(s.cwd))) || m.title || m.id;
-  const tip = m.kind === "place" ? `${m.machine ?? t("new.local")} · ${m.path}` : s ? `${agentName(s.agent)} · ${isFar(s.id) ? s.id : shortId(s.id, (list ?? []).map((x) => x.id))}` : t("composer.goneSession");
+  const tip = m.kind === "place" ? `${m.at}:${m.path}` : s ? `${agentName(s.agent)} · ${isFar(s.id) ? s.id : shortId(s.id, (list ?? []).map((x) => x.id))}` : t("composer.goneSession");
   const button = {
     className: "inline-flex max-w-full items-baseline gap-1 rounded-sm align-baseline text-ink underline decoration-ink-4 underline-offset-2 enabled:hover:decoration-ink-2 disabled:text-ink-3 disabled:no-underline",
     children: (
@@ -234,7 +235,7 @@ function PlaceCard({ m }: { m: Extract<Mention, { kind: "place" }> }) {
   const machine = at?.machine ? ms.find((x) => x.id === at.machine) : undefined;
   return (
     <FileBrowserTrigger place={at} className={CARD}>
-      <PlaceLines name={m.name} remote={!!m.machine} machine={machine} machineName={m.machine} path={m.path} />
+      <PlaceLines name={m.name} at={m.at} remote={!!m.machine} machine={machine} machineName={m.machine} path={m.path} />
     </FileBrowserTrigger>
   );
 }
@@ -278,7 +279,7 @@ export function useNamed(text: string, also?: string): Mention[] {
         else for (const q of list ? sessionIds(p, list) : []) if (typeof q !== "string") out.push(named(q.s, q.id, list!));
       return out;
     };
-    const key = (m: Mention) => (m.kind === "place" ? `p:${m.machine?.toLowerCase() ?? ""}:${m.path.replaceAll("\\", "/")}` : (list?.find((x) => x.id.startsWith(m.id))?.id ?? m.id));
+    const key = (m: Mention) => (m.kind === "place" ? `p:${m.at.toLowerCase()}:${m.path.replaceAll("\\", "/")}` : (list?.find((x) => x.id.startsWith(m.id))?.id ?? m.id));
     const more = also ? of(also) : [];
     const all = [...of(text), ...(new Set(more.map(key)).size <= 3 ? more : [])];
     return all.filter((m, i) => all.findIndex((n) => key(n) === key(m)) === i);

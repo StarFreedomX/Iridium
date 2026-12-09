@@ -73,7 +73,7 @@ func (g *Gate) CreateWebLogin(name string) (EndpointInfo, error) {
 	now := g.now()
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	n, err := g.checkNameLocked(name, KindPanel, "")
+	n, err := g.checkNameLocked(name, KindPanel, "", "")
 	if err != nil {
 		return EndpointInfo{}, err
 	}
@@ -145,6 +145,24 @@ func (g *Gate) CreateApp(name, typ string) (EndpointInfo, string, error) {
 	return g.createToken(name, typ)
 }
 
+// SetType sets app id's type (shown, and which names it is unique among: nameClass).
+func (g *Gate) SetType(id, typ string) (EndpointInfo, error) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	e, ok := g.st.endpoints[id]
+	if !ok || e.Kind != KindChannel {
+		return EndpointInfo{}, ErrNotFound
+	}
+	if e.Type == typ {
+		return infoOf(e), nil
+	}
+	e.Type = typ
+	if err := g.commitLocked(Change{Endpoints: []Endpoint{e}}); err != nil {
+		return EndpointInfo{}, err
+	}
+	return infoOf(e), nil
+}
+
 // SetOwner makes login (an ID of a login of ir_web; "" none) app id's owner.
 func (g *Gate) SetOwner(id, login string) (EndpointInfo, error) {
 	g.mu.Lock()
@@ -192,13 +210,13 @@ func (g *Gate) RenewToken(id string) (EndpointInfo, string, error) {
 func (g *Gate) createToken(name, typ string) (EndpointInfo, string, error) {
 	token := newChannelToken()
 	g.mu.Lock()
-	n, err := g.checkNameLocked(name, KindChannel, "")
+	n, err := g.checkNameLocked(name, KindChannel, typ, "")
 	if err != nil {
 		g.mu.Unlock()
 		return EndpointInfo{}, "", err
 	}
 	e := Endpoint{ID: g.newEndpointIDLocked(), Name: n, Kind: KindChannel, Type: typ, CreatedAt: g.now(), TokenHash: hashToken(token)}
-	err = g.commitLocked(Change{Endpoints: append(g.unaliasLocked(n, e.ID), e)})
+	err = g.commitLocked(Change{Endpoints: append(g.unaliasLocked(n, e), e)})
 	g.mu.Unlock()
 	if err != nil {
 		return EndpointInfo{}, "", err
@@ -207,13 +225,13 @@ func (g *Gate) createToken(name, typ string) (EndpointInfo, string, error) {
 	return infoOf(e), token, nil
 }
 
-// unaliasLocked is the apps but id that had name as an old one, without it: an app has taken it
+// unaliasLocked is the apps of of's type but of that had name as an old one, without it: of has taken it
 // (docs/node.md "名字": an old name finds its app till another takes it).
-func (g *Gate) unaliasLocked(name, id string) []Endpoint {
+func (g *Gate) unaliasLocked(name string, of Endpoint) []Endpoint {
 	k := nameKey(name)
 	var out []Endpoint
 	for _, e := range g.st.endpoints {
-		if e.ID == id || e.Kind != KindChannel {
+		if e.ID == of.ID || e.Kind != KindChannel || nameClass(e.Type) != nameClass(of.Type) {
 			continue
 		}
 		if i := slices.IndexFunc(e.Aliases, func(a string) bool { return nameKey(a) == k }); i >= 0 {
@@ -335,11 +353,11 @@ func (g *Gate) Find(ref string) (EndpointInfo, bool) {
 	return infoOf(e), ok
 }
 
-// CheckName returns the stored form of name if a new app could take it.
-func (g *Gate) CheckName(name string) (string, error) {
+// CheckName returns the stored form of name if a new app of type typ could take it.
+func (g *Gate) CheckName(name, typ string) (string, error) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	return g.checkNameLocked(name, KindChannel, "")
+	return g.checkNameLocked(name, KindChannel, typ, "")
 }
 
 // CheckLoginName returns the stored form of name if no login of ir_web has it (an invite's names
@@ -347,7 +365,7 @@ func (g *Gate) CheckName(name string) (string, error) {
 func (g *Gate) CheckLoginName(name string) (string, error) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	return g.checkNameLocked(name, KindPanel, "")
+	return g.checkNameLocked(name, KindPanel, "", "")
 }
 
 // UpdateProfile changes the name and/or avatar of the endpoint ref (ID or name):
@@ -377,7 +395,7 @@ func (g *Gate) UpdateProfile(ref string, p Profile) (EndpointInfo, error) {
 	}
 	var others []Endpoint
 	if p.Name != nil {
-		n, err := g.checkNameLocked(*p.Name, e.Kind, e.ID)
+		n, err := g.checkNameLocked(*p.Name, e.Kind, e.Type, e.ID)
 		if err != nil {
 			return EndpointInfo{}, err
 		}
@@ -386,7 +404,7 @@ func (g *Gate) UpdateProfile(ref string, p Profile) (EndpointInfo, error) {
 		}
 		if e.Kind == KindChannel {
 			e.Aliases = renamedLocked(e, n)
-			others = g.unaliasLocked(n, e.ID)
+			others = g.unaliasLocked(n, e)
 		}
 		e.Name = n
 	}
@@ -449,13 +467,42 @@ func (g *Gate) findLocked(ref string) (Endpoint, bool) {
 		}
 		return g.byNameLocked(login, KindPanel)
 	}
-	if e, ok := g.byNameLocked(ref, KindChannel); ok {
-		return e, true
+	if e, ok, done := g.appNamedLocked(ref); done {
+		return e, ok
 	}
 	if e, ok := g.byNameLocked(ref, KindPanel); ok {
 		return e, true
 	}
 	return g.byAliasLocked(ref)
+}
+
+// appNamedLocked is the app name names (done), when it settles it: a name more than one app has
+// (a computer's and a node's: nameClass) none, never one of them at random; the one app that has
+// it.
+func (g *Gate) appNamedLocked(name string) (e Endpoint, ok, done bool) {
+	switch ms := g.matchLocked(name); len(ms) {
+	case 0:
+		return Endpoint{}, false, false
+	case 1:
+		return ms[0], true, true
+	}
+	return Endpoint{}, false, true
+}
+
+// matchLocked are the apps whose name is name.
+func (g *Gate) matchLocked(name string) []Endpoint {
+	n, err := NormalizeName(name)
+	if err != nil {
+		return nil
+	}
+	k := nameKey(n)
+	var out []Endpoint
+	for _, e := range g.st.endpoints {
+		if e.Kind == KindChannel && nameKey(e.Name) == k {
+			out = append(out, e)
+		}
+	}
+	return out
 }
 
 // byAliasLocked finds the app that had name before it was renamed (Endpoint.Aliases).
@@ -473,6 +520,55 @@ func (g *Gate) byAliasLocked(name string) (Endpoint, bool) {
 	return Endpoint{}, false
 }
 
+// FindAppWhere is FindApp among the apps ok says (a computer, a node: its name is unique among
+// its type's alone, nameClass).
+func (g *Gate) FindAppWhere(ref string, ok func(EndpointInfo) bool) (EndpointInfo, bool) {
+	// ok is asked outside the lock: what it asks may come back here.
+	g.mu.Lock()
+	apps := make([]Endpoint, 0, len(g.st.endpoints))
+	for _, e := range g.st.endpoints {
+		if e.Kind == KindChannel {
+			apps = append(apps, e)
+		}
+	}
+	g.mu.Unlock()
+	k := ""
+	if n, err := NormalizeName(ref); err == nil {
+		k = nameKey(n)
+	}
+	var byName, byAlias *Endpoint
+	for _, e := range apps {
+		switch {
+		case e.ID == ref:
+		case k != "" && nameKey(e.Name) == k:
+			if byName != nil {
+				continue
+			}
+		case k != "" && byAlias == nil && slices.ContainsFunc(e.Aliases, func(a string) bool { return nameKey(a) == k }):
+		default:
+			continue
+		}
+		if !ok(infoOf(e)) {
+			continue
+		}
+		switch {
+		case e.ID == ref:
+			return infoOf(e), true
+		case nameKey(e.Name) == k:
+			byName = &e
+		default:
+			byAlias = &e
+		}
+	}
+	if byName != nil {
+		return infoOf(*byName), true
+	}
+	if byAlias != nil {
+		return infoOf(*byAlias), true
+	}
+	return EndpointInfo{}, false
+}
+
 // FindApp is the app ref names: its ID, its name, or a name it had (an alias); never a login.
 func (g *Gate) FindApp(ref string) (EndpointInfo, bool) {
 	g.mu.Lock()
@@ -480,8 +576,8 @@ func (g *Gate) FindApp(ref string) (EndpointInfo, bool) {
 	if e, ok := g.st.endpoints[ref]; ok && e.Kind == KindChannel {
 		return infoOf(e), true
 	}
-	if e, ok := g.byNameLocked(ref, KindChannel); ok {
-		return infoOf(e), true
+	if e, ok, done := g.appNamedLocked(ref); done {
+		return infoOf(e), ok
 	}
 	if e, ok := g.byAliasLocked(ref); ok {
 		return infoOf(e), true
@@ -506,27 +602,49 @@ func (g *Gate) byNameLocked(name, kind string) (Endpoint, bool) {
 
 // checkNameLocked normalizes raw and checks that no other of its kind (but exceptEndpoint) holds
 // it: names are unique among apps, and among ir_web's logins.
-func (g *Gate) checkNameLocked(raw, kind, exceptEndpoint string) (string, error) {
+func (g *Gate) checkNameLocked(raw, kind, typ, exceptEndpoint string) (string, error) {
 	n, err := NormalizeName(raw)
 	if err != nil {
 		return "", err
 	}
 	k := nameKey(n)
+	class := nameClass(typ)
 	for _, e := range g.st.endpoints {
-		if e.Kind == kind && e.ID != exceptEndpoint && nameKey(e.Name) == k {
+		if e.Kind == kind && e.ID != exceptEndpoint && nameKey(e.Name) == k && (kind != KindChannel || nameClass(e.Type) == class) {
 			return "", ErrNameTaken
 		}
+	}
+	// A computer's is compared with computers' alone (a place names it apart: <computer>@<node>).
+	if kind == KindChannel && class == TypeComputer {
+		return n, nil
 	}
 	if g.isHostNameLocked(n) { // the host's own name (host.go)
 		return "", ErrNameTaken
 	}
-	// This node's own name: an app's are unique among the nodes and computers, this one too.
+	// This node's own name: a node's is unique among the nodes, this one too.
 	if kind == KindChannel && g.cfg.NodeName != nil {
 		if own := g.cfg.NodeName(); own != "" && nameKey(own) == k {
 			return "", ErrNameTaken
 		}
 	}
 	return n, nil
+}
+
+// The types of app whose names are places (kumo, 2026-12-09, #4310): a name is unique among its
+// own type's, not in one table.
+const (
+	TypeComputer = "computer" // api.TypeComputer
+	TypeIridium  = "iridium"  // another Iridium linked here, a node
+)
+
+// nameClass is which names an app of type typ's is compared with: a computer's with computers',
+// a node's with nodes' (this node's own name and the host's among them), any other app's with
+// the others'.
+func nameClass(typ string) string {
+	if typ == TypeComputer || typ == TypeIridium {
+		return typ
+	}
+	return ""
 }
 
 // NameKey is the form names are compared in (case and width folded).

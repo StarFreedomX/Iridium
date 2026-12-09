@@ -189,7 +189,7 @@ func TestAppsAndClaude(t *testing.T) {
 	t.Parallel()
 	l := start(t)
 	// 本机's own session, from the page.
-	mine := l.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: l.work, Text: "mine"})
+	mine := l.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: atHost(l.work), Text: "mine"})
 	l.waitReply("web", mine, "ok: mine")
 
 	tok := l.newApp("bot")
@@ -231,8 +231,8 @@ func TestAppsAndClaude(t *testing.T) {
 
 	// Another app wakes Claude in a channel that names it; it makes none.
 	own := l.newApp("mybot")
-	l.create(403, own.Token, api.NewSession{Agent: api.AgentClaude, Cwd: l.work, Text: "hello"})
-	its := l.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: l.work, Text: "first"})
+	l.create(403, own.Token, api.NewSession{Agent: api.AgentClaude, Cwd: atHost(l.work), Text: "hello"})
+	its := l.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: atHost(l.work), Text: "first"})
 	l.waitReply("web", its, "ok: first")
 	l.nameIn(its, own.App.ID)
 	every := onFrom("*")

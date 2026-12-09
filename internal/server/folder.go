@@ -22,7 +22,7 @@ var errNoExecutors = errors.New("no executors here")
 // linked here (what it shares, read only) over the sessions connection, a computer of the Iridium
 // that called c's turn over its file routes (callerFiles). The one place that tells them apart.
 func (s *Server) folder(ctx context.Context, c caller, app string) (folder.Folder, error) {
-	id, kind, err := s.placeRef(c, app)
+	id, kind, err := s.placeID(c, app)
 	switch {
 	case err != nil:
 		return nil, err
@@ -31,7 +31,12 @@ func (s *Server) folder(ctx context.Context, c caller, app string) (folder.Folde
 	case kind == placeNode:
 		return s.nodeFolder(ctx, id)
 	case kind == placeCaller:
-		return folder.Node(id, callerFiles{s: s, ir: s.calledAt(c), session: c.session, name: id}, nil), nil
+		ir := s.calledAt(c)
+		there, err := s.callerPlace(ctx, c, ir, id) // as written there
+		if err != nil {
+			return nil, err
+		}
+		return folder.Node(id, callerFiles{s: s, ir: ir, session: c.session, name: there}, nil), nil
 	case s.Remote == nil:
 		return nil, errNoExecutors
 	}
@@ -69,7 +74,7 @@ func (s *Server) nodeFolder(ctx context.Context, node string) (folder.Folder, er
 // Iridium that called c's turn as that one says (as the person its turn is for); here as
 // usesComputer says (another node's, one not a guest), but c's own place (own: it is there).
 func (s *Server) folderFor(ctx context.Context, c caller, app string, own bool) (folder.Folder, error) {
-	id, kind, err := s.placeRef(c, app)
+	id, kind, err := s.placeID(c, app)
 	if err == nil && kind != placeCaller && !(own && id == s.ownPlace(c)) {
 		err = s.usesComputer(c, cmp.Or(id, gate.HostID))
 	}
@@ -89,7 +94,7 @@ func (s *Server) folderAt(w http.ResponseWriter, r *http.Request, app string) fo
 }
 
 // placeFolder is the folder at c's place and the whole path there (pathAt): path as written
-// (名字:路径; no prefix, c's own place).
+// (<computer>@<node>:<path>).
 func (s *Server) placeFolder(ctx context.Context, c caller, path string) (folder.Folder, string, error) {
 	computer, p, err := s.placeOf(c, path)
 	if err != nil {
@@ -113,11 +118,12 @@ func (s *Server) folderPlace(w http.ResponseWriter, r *http.Request, path string
 	return fold, p
 }
 
-// pathAt is p as a whole path at fold (<name>:p too, fold's): ~ and ~/… its home, a relative one
-// from the caller's session's folder when that is at fold.
+// pathAt is p as a whole path at fold (<computer>@<node>:p too, fold's): ~ and ~/… its home, a
+// relative one from the caller's session's folder when that runs at fold, else from its home
+// (kumo, #4457).
 func (s *Server) pathAt(c caller, fold folder.Folder, p string) (string, error) {
 	if name, path, ok := place.Split(p); ok {
-		app, _, err := s.placeRef(c, name)
+		app, _, err := s.placeID(c, name)
 		if err != nil {
 			return "", err
 		}
@@ -133,17 +139,40 @@ func (s *Server) pathAt(c caller, fold folder.Folder, p string) (string, error) 
 	if bm, cwd, ok := s.base(c); ok && bm == fold.App() {
 		return fold.Join(cwd, p), nil
 	}
+	if p == "" || p == "." {
+		p = "~"
+	} else {
+		p = fold.Native("~/" + p)
+	}
+	if p = fold.Native(p); fold.IsAbs(p) {
+		return p, nil
+	}
 	return "", errWhole(p)
 }
 
-// placeOut is path at computer ("" this node's) as an answer to c writes it: at c's own place
-// (ownPlace) bare, as c wrote it; elsewhere prefixed with that computer's name now (名字:路径;
-// host: for this node), so that what is answered is asked again as it is.
+// placeOut is path at computer ("" this node's host) as an answer to c writes it: whole
+// (placePrefix), so that what is answered is asked again as it is.
 func (s *Server) placeOut(c caller, computer, path string) string {
-	if path == "" || computer == s.ownPlace(c) {
+	if path == "" {
 		return path
 	}
-	return place.Format(place.Place{App: computer, Path: path}, s.nodeName)
+	return place.Format(place.Place{App: computer, Path: path}, s.placePrefix)
+}
+
+// placePrefix is how a place at app id is prefixed (place.Format): "" this node's host
+// host@<its name>, a node's host@<its name>, a computer here <its name>@<this node>; else id as
+// it is (a place at the Iridium that called a turn: <computer>@<node>).
+func (s *Server) placePrefix(id string) string {
+	if id == "" {
+		return place.At("", s.ownName())
+	}
+	if info, ok := s.gate().Endpoint(id); ok {
+		if isNode(info) {
+			return place.At("", cmp.Or(info.Name, id))
+		}
+		return place.At(cmp.Or(info.Name, id), s.ownName())
+	}
+	return id
 }
 
 // folderError answers a Folder's error: a computer's as remoteFileError, this one's as fileError.

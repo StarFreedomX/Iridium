@@ -19,7 +19,7 @@ func TestReplyInterjectedWhileWriting(t *testing.T) {
 	t.Parallel()
 	l := start(t)
 	ch := l.create(200, "web", api.NewSession{
-		Cwd: l.work,
+		Cwd: atHost(l.work),
 		Members: &api.ChannelSetup{
 			Agents: []api.NewMember{{Agent: api.AgentClaude, Nick: "worker", On: onFrom("*")}},
 		},

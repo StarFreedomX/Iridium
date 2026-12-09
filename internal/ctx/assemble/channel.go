@@ -45,7 +45,7 @@ type Event struct{ Type, By, Nick, From string }
 var EventGiven = map[string]bool{"join": true, "leave": true, "rename": true}
 
 // Guild is the folder group a channel is in as an agent is given it: its id and name ("" in
-// none) and its folder, written as a place is ("host:~/x", "mac:/Users/k/x").
+// none) and its folder, written as a place is ("@Kumo-2:~/x", "mac:/Users/k/x").
 type Guild struct{ ID, Name, Folder string }
 
 // Channel is what a channel's words (<channel>) say this time (docs/inputs.md "三种话"): the

@@ -405,7 +405,7 @@ func (s *Server) inviteAgent(ctx context.Context, c caller, ch string, st *api.S
 }
 
 // addAgent puts an agent in channel ch (st: the channel's state) as c: session req.Session,
-// which c may use, else a new session of req.Agent, started in req.Cwd (as written, 名字:路径; none:
+// which c may use, else a new session of req.Agent, started in req.Cwd (a place, <computer>@<node>:<path>; none:
 // the channel's folder, or this node's scratch folder where that is at a computer) as any session
 // is: listed in its folder; at another node (req.Node, memberNode), its session made there.
 // Where it was started and by whom is kept (Spawned). The session it is.
@@ -446,6 +446,8 @@ func (s *Server) addAgent(ctx context.Context, c caller, ch string, st *api.Sess
 			// The channel's folder is at a computer, and an agent runs on this node's own (kumo,
 			// 2026-12-04): its scratch folder here (where; kumo, 2026-12-03).
 			ns.Computer, ns.Cwd = "", ""
+		default: // the channel's folder, here
+			ns.Computer = gate.HostID
 		}
 		ns.JoinTo = ch
 		var err error

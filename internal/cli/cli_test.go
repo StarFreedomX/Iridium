@@ -19,7 +19,9 @@ import (
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/config"
 	"github.com/kumoSleeping/iridium/internal/discover"
+	"github.com/kumoSleeping/iridium/internal/gate"
 	"github.com/kumoSleeping/iridium/internal/hub"
+	"github.com/kumoSleeping/iridium/internal/place"
 	"github.com/kumoSleeping/iridium/internal/platform"
 	"github.com/kumoSleeping/iridium/internal/server"
 	"github.com/kumoSleeping/iridium/internal/session"
@@ -226,7 +228,7 @@ func answered(t *testing.T, ch, words string) string {
 func TestAgentCommands(t *testing.T) {
 	cfg, work := rig(t)
 
-	r := ir("api", "channel.create", "_data.agent=claude", "_data.cwd="+work, "_data.text=hello", "--wait")
+	r := ir("api", "channel.create", "_data.agent=claude", "_data.cwd="+atHost(work), "_data.text=hello", "--wait")
 	lines := strings.Split(strings.TrimSpace(r.out), "\n")
 	if r.code != 0 || len(lines) < 2 || len(lines[0]) != 36 || lines[1] != "ok: #1: hello" {
 		t.Fatalf("channel.create --wait: %+v", r)
@@ -243,7 +245,7 @@ func TestAgentCommands(t *testing.T) {
 	}
 
 	// Named: the channel's name; channel.delete takes it.
-	r = ir("api", "channel.create", "data.name=helper", "_data.agent=claude", "_data.cwd="+work, "_data.text=hi", "--wait")
+	r = ir("api", "channel.create", "data.name=helper", "_data.agent=claude", "_data.cwd="+atHost(work), "_data.text=hi", "--wait")
 	if lines := strings.Split(strings.TrimSpace(r.out), "\n"); r.code != 0 || len(lines) < 2 || len(lines[0]) != 36 || lines[1] != "ok: #1: hi" {
 		t.Fatalf("channel.create --wait: %+v", r)
 	} else if g := ir("api", "channel.get", "channel_id="+lines[0], "--pick", "name"); !strings.Contains(g.out, "helper") {
@@ -410,10 +412,10 @@ func TestAgentCommands(t *testing.T) {
 		t.Errorf("machine/id: %+v", r)
 	}
 	// A place at an app not there; the host's by its name.
-	if r := ir("api", "channel.create", "_data.agent=claude", "_data.cwd=mac:~/dir", "_data.text=x"); r.code != 1 || !strings.Contains(r.err, "no such computer: mac") {
+	if r := ir("api", "channel.create", "_data.agent=claude", "_data.cwd="+atComputer("mac", "~/dir"), "_data.text=x"); r.code != 1 || !strings.Contains(r.err, "no such computer: mac@") {
 		t.Errorf("place at mac: %+v", r)
 	}
-	if r := ir("api", "channel.create", "_data.agent=claude", "_data.cwd=host:"+work); r.code != 0 {
+	if r := ir("api", "channel.create", "_data.agent=claude", "_data.cwd="+atHost(work)); r.code != 0 {
 		t.Errorf("place at the host: %+v", r)
 	} else if ls := ls(); strings.Count(ls.out, "\t"+work+"\t") != 2 {
 		t.Errorf("a folder at the host, as it is: %q", ls.out)
@@ -430,22 +432,22 @@ func TestFileCommands(t *testing.T) {
 	sum := sha256.Sum256(data)
 	want := filepath.Join(dst, "a.bin") + "\t100000\t" + hex.EncodeToString(sum[:]) + "\n"
 	cp := func(from, to string) result { return ir("api", "POST", "internal/files/copy", "from="+from, "to="+to) }
-	if r := cp(src, dst); r.code != 0 || r.out != want {
+	if r := cp(atHost(src), atHost(dst)); r.code != 0 || r.out != want {
 		t.Errorf("cp: %+v", r)
 	}
-	if r := cp(src, dst); r.code != 1 || !strings.Contains(r.err, "never overwritten") {
+	if r := cp(atHost(src), atHost(dst)); r.code != 1 || !strings.Contains(r.err, "never overwritten") {
 		t.Errorf("cp over: %+v", r)
 	}
 	// name:path goes to that computer (none here by that name).
-	if r := cp("mac:~/a", dst); r.code != 1 || !strings.Contains(r.err, "no such computer: mac") {
+	if r := cp(atComputer("mac", "~/a"), atHost(dst)); r.code != 1 || !strings.Contains(r.err, "no such computer: mac@") {
 		t.Errorf("cp from another machine: %+v", r)
 	}
-	r := ir("api", "internal/files", "path=="+work)
+	r := ir("api", "internal/files", "path=="+atHost(work))
 	if r.code != 0 || !strings.Contains(r.out, "entries:\nname\tsize\ttype\na.bin\t100000\tfile\n") || !strings.Contains(r.out, "out\t") {
 		t.Errorf("files: %+v", r)
 	}
 	home, _ := os.UserHomeDir()
-	if r := ir("api", "internal/files", "path=="+filepath.Join(home, ".ssh")); r.code != 1 || !strings.Contains(r.err, "denied") {
+	if r := ir("api", "internal/files", "path=="+atHost(filepath.Join(home, ".ssh"))); r.code != 1 || !strings.Contains(r.err, "denied") {
 		t.Errorf("files ~/.ssh: %+v", r)
 	}
 }
@@ -512,4 +514,16 @@ func TestLocalLogin(t *testing.T) {
 	if r := ir("api", "internal/apps/ir_web/logins/"+l.Login+"/devices", "--json"); !strings.Contains(r.out, again.Device) || strings.Contains(r.out, l.Device) {
 		t.Errorf("devices: %+v", r)
 	}
+}
+
+// atHost is path p at the test's Iridium's host, written whole (host@<node>:p): its node is
+// named after this machine, as every new one is.
+func atHost(p string) string { return atComputer("", p) }
+
+// atComputer is path p at computer name of the test's Iridium, written whole.
+func atComputer(name, p string) string {
+	h, _ := os.Hostname()
+	h, _, _ = strings.Cut(strings.TrimSpace(h), ".")
+	n, _ := gate.NormalizeName(h)
+	return place.At(name, n) + ":" + p
 }

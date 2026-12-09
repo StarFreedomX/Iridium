@@ -65,7 +65,7 @@ type FolderPatch struct {
 }
 
 // NewGuild makes a folder group by hand (POST /v1/internal/guilds): Path its folder, a place
-// (名字:路径; no prefix, this node's), there now; Name "" the folder's name.
+// (<computer>@<node>:<path>), there now; Name "" the folder's name.
 type NewGuild struct {
 	Path string `json:"path"`
 	Name string `json:"name,omitempty"`
@@ -107,8 +107,8 @@ type Folders struct {
 	Folders []string `json:"folders"`
 }
 
-// NewFolder makes folder Name in Path, a place (名字:路径; no prefix: the caller's own place). A
-// computer's paths are '/'-separated, as GET /v1/internal/folders gives them.
+// NewFolder makes folder Name in Path, a place (<computer>@<node>:<path>). A computer's paths are
+// '/'-separated, as GET /v1/internal/folders gives them.
 type NewFolder struct {
 	Path string `json:"path"`
 	Name string `json:"name"`

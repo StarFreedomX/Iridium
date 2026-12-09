@@ -15,7 +15,7 @@ import (
 func TestFirstScreen(t *testing.T) {
 	t.Parallel()
 	l := start(t)
-	ch := l.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: l.work, Text: "first"})
+	ch := l.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: atHost(l.work), Text: "first"})
 	l.waitReply("web", ch, "ok: first")
 	agent := l.agentOf(ch)
 
@@ -87,7 +87,7 @@ func TestFirstScreen(t *testing.T) {
 	// A channel made with a named agent: /first brings its log & agent state, and /clear replaces
 	// the sole agent in place while keeping the channel and its history.
 	room := l.create(200, "web", api.NewSession{
-		Cwd: l.work,
+		Cwd: atHost(l.work),
 		Members: &api.ChannelSetup{
 			Agents: []api.NewMember{{Agent: api.AgentClaude, Nick: "solo", On: onFrom("*")}},
 		},

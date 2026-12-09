@@ -92,8 +92,8 @@ type DirListing struct {
 }
 
 // Copy copies a file or a folder, or several: POST /v1/internal/files/copy streams CopyProgress
-// lines. From, To and each of Sources are places (名字:路径 at that computer, docs/node.md "名字";
-// no prefix: the caller's own place), either way between this node and its computers. A folder is
+// lines. From, To and each of Sources are places (<computer>@<node>:<path>, docs/node.md "名字"),
+// either way between this node and its computers. A folder is
 // walked where it is and made again where it goes, file by file, never over anything there (a
 // link left out). At a computer a file is written in pieces; to an executor from before that (no
 // wire.CapWritePart), whole, at most 4 MB.

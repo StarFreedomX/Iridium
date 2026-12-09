@@ -15,10 +15,10 @@ import (
 func TestCalledElsewhereJoinsTheTurn(t *testing.T) {
 	t.Parallel()
 	l := start(t)
-	a := l.make(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: l.work, Nick: "worker", Text: "first"})
+	a := l.make(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: atHost(l.work), Nick: "worker", Text: "first"})
 	agent := l.memberIDs(a)[0]
 	l.waitSaid("web", a, "ok: #", "first")
-	b := l.make(200, "web", api.NewSession{Cwd: l.work})
+	b := l.make(200, "web", api.NewSession{Cwd: atHost(l.work)})
 	l.want(200, "web", "POST", "/v1/internal/channels/"+b+"/members", api.NewMember{Session: agent}, nil)
 	l.idle(agent)
 

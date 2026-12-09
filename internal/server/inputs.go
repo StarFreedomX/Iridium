@@ -73,14 +73,14 @@ func (f relayFacts) ChannelName(ch string) (string, assemble.Member) {
 }
 
 // Guild is the folder group ch is listed in (its id, name and folder), or, in none, the folder it
-// is listed under (its directory); the folder written as a place is for an agent ("host:~/x",
-// "<computer>:/x"). false: neither (a channel with no directory).
+// is listed under (its directory); the folder written as a place is for an agent ("@<this
+// Iridium>:~/x", "<computer>:/x"). false: neither (a channel with no directory).
 func (f relayFacts) Guild(ch string) (assemble.Guild, bool) {
 	s := f.s
 	if s.st == nil {
 		return assemble.Guild{}, false
 	}
-	name := func(id string) string { return relayHost{s}.EndpointName(id) }
+	name := s.placePrefix
 	row, ok := s.channelRow(ch)
 	id := s.st.Overlay(ch).Workspace
 	if id == 0 && ok && row.Cwd != "" && s.Discover != nil {
@@ -178,20 +178,27 @@ func (f relayFacts) AgentColors(ch string) (map[string]string, bool) {
 // the names ir sh takes, as termPlaces lists them on a wrong name. This Iridium's own (host) only
 // to one whose driver runs at another computer: one here has its system in <self os>. Only a
 // login of ir_web's is a person here: no one (the host as no one, a script, a subscription), an
-// app's login and another Iridium's person have none to tell; nor is one told by this Iridium
-// that another runs (that one says its own words).
+// app's login and another Iridium's person have none to tell; but in a turn another Iridium
+// called, every host in the Link and that person's computers there, each by its place
+// (farComputersFor; kumo, 2026-12-09).
 func (f relayFacts) Computers(id string, o gate.Identity) (string, []assemble.Computer, bool) {
 	s := f.s
-	if !o.Web() {
-		return "", nil, false
+	// A turn another Iridium called: the hosts and its person's computers there (farcomputers.go).
+	if whose := s.drivenFor(id); whose != "" && o.App == whose {
+		if l, ok := s.linkOfWhose(whose); ok {
+			return s.farComputersFor(id, l.ID, o)
+		}
 	}
-	if _, far := s.farOf(id); far {
+	if !o.Web() {
 		return "", nil, false
 	}
 	o.Session = id
 	c := caller{Identity: o, agent: true, session: id}
 	remote := false
-	if st, err := s.m.State(id); err == nil && st.Computer != "" {
+	if r, far := s.farOf(id); far {
+		// Another Iridium runs it, its ir sent on from there (linkAgent): as its local agent's.
+		c.via = r.App
+	} else if st, err := s.m.State(id); err == nil && st.Computer != "" {
 		c.via, remote = st.Computer, true
 	}
 	var out []assemble.Computer
@@ -200,11 +207,11 @@ func (f relayFacts) Computers(id string, o gate.Identity) (string, []assemble.Co
 		if !ok || !s.isComputer(info) || s.usesComputer(c, cid) != nil {
 			continue
 		}
-		out = append(out, assemble.Computer{Name: cmp.Or(info.Name, cid), OS: m.OS, Offline: !m.Online})
+		out = append(out, assemble.Computer{Name: place.At(cmp.Or(info.Name, cid), s.ownName()), OS: m.OS, Offline: !m.Online})
 	}
 	slices.SortFunc(out, func(a, b assemble.Computer) int { return cmp.Compare(a.Name, b.Name) })
 	if remote && s.termsAt(c, "") == nil {
-		out = append([]assemble.Computer{{Name: "host", OS: hostOS}}, out...)
+		out = append([]assemble.Computer{{Name: place.At("", s.ownName()), OS: hostOS}}, out...)
 	}
 	who := o.Name
 	if info, ok := s.gate().Endpoint(o.Login); ok && info.Name != "" {
