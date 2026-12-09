@@ -1842,6 +1842,40 @@ export interface ChannelMembers {
    * archive, newest first; POST …/archived/{member} brings one back (kumo, 2026-11-27).
    */
   archived?: ChannelMember[];
+  /**
+   * Apps, Logins: who its people are (docs/channels.md "人"), as its Iridium names them: each
+   * app with one of its logins, or all of them, among the people (no computer: none is
+   * invited), and those logins. What a wake-up's list of senders is made of.
+   */
+  apps: ChannelApp[];
+  logins: ChannelLogin[];
+}
+/**
+ * ChannelApp is an app among a channel's people. Web: ir_web, the pages' logins. Member: all of
+ * its logins as a member and as a sender a wake-up names ("<id>/*"); Whole: they are among the
+ * people (everyone is, or its all are named), else only its Logins named are.
+ */
+export interface ChannelApp {
+  id: string;
+  name: string;
+  type?: string;
+  avatar?: string;
+  web?: boolean;
+  member: string;
+  whole?: boolean;
+}
+/**
+ * ChannelLogin is a login among a channel's people, of App (a ChannelApp's ID). Member: it as a
+ * member and as a sender ("<app>/<login>"). Node: the Iridium it is of, where the channel is
+ * another's (as ChannelMember's).
+ */
+export interface ChannelLogin {
+  app: string;
+  id: string;
+  name: string;
+  avatar?: string;
+  member: string;
+  node?: string;
 }
 /**
  * NewMember adds an agent to a channel: Session, a session there is; else a new session of

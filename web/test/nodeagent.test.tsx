@@ -17,6 +17,7 @@ import { GroupView, personWho } from "../src/chat/channel/page";
 import { grouped, ordered } from "../src/chat/channel/rows";
 import { AgentFace } from "../src/chat/channel/members";
 import { usePeople } from "../src/chat/channel/person";
+import { useRecvGroups, type RecvGroups } from "../src/chat/channel/recv";
 import { WorkLine } from "../src/chat/work";
 import { collectSpans, resetSpans } from "../src/chat/spans";
 import { t } from "../src/i18n";
@@ -174,6 +175,8 @@ describe("a node's channel's members", () => {
         { member: "otae/agent:k1", name: "Kaede", node: "otae", agent: "claude", avatar: AVATAR },
         { member: "otae/mio", name: "Mio", node: "otae" },
       ],
+      apps: [],
+      logins: [],
     };
     function Probe() {
       rows = usePeople(members);
@@ -185,6 +188,46 @@ describe("a node's channel's members", () => {
     expect(k!.person).toBeUndefined();
     expect(canOf(k)).toEqual(CAN_NODE);
     expect(m).toMatchObject({ member: "otae/mio", nick: "Mio", node: "otae", person: true, session: "" });
+  });
+});
+
+// 唤醒's list in a node's channel (kumo #5108): the rows otae's own page has, of the apps and
+// logins among the channel's people as otae gave them with its members: 全体成员, its people, its
+// agents, then each app by its own name with its logins under it; no row titled by a login.
+describe("a node's channel's 唤醒", () => {
+  test("people and agents first, then each app by its own name", async () => {
+    const members: ChannelMembers = {
+      channel: "otae/c1",
+      joined: true,
+      members: [
+        { member: "otae/agent:k1", name: "Kaede", node: "otae", agent: "claude", avatar: AVATAR },
+        { member: "otae/agent:k2", name: "Mio", node: "otae", agent: "claude" },
+        { member: "o1", name: "kumo" },
+        { member: "qq/1", name: "kumo_QQ" },
+      ],
+      apps: [
+        { id: "otae/ir_web", name: "ir_web", web: true, member: "otae/ir_web/*", whole: true },
+        { id: "otae/kumo", name: "kumo", type: "iridium", member: "otae/kumo/*", whole: true },
+        { id: "otae/qq", name: "QQ", type: "bot", member: "otae/qq/*", whole: true },
+      ],
+      logins: [
+        { app: "otae/ir_web", id: "u1", name: "otae", member: "otae/u1", node: "otae" },
+        { app: "otae/qq", id: "1", name: "kumo_QQ", member: "otae/qq/1", node: "otae" },
+        { app: "otae/qq", id: "2", name: "otae_QQ", member: "otae/qq/2", node: "otae" },
+      ],
+    };
+    client.setQueryData(["members", "otae/c1"], members);
+    let got: RecvGroups | undefined;
+    function Probe() {
+      got = useRecvGroups("otae/c1", "otae/agent:k1");
+      return null;
+    }
+    await draw(<Probe />);
+    expect(got!.main.map((o) => `${o.entry} ${o.label}`)).toEqual([`* ${t("channel.recvEveryone")}`, "otae/u1 otae", "otae/agent:k2 @Mio"]);
+    expect(got!.apps.map((a) => ({ name: a.name, direct: a.direct, all: a.all, logins: a.logins.map((l) => `${l.entry} ${l.label}`) }))).toEqual([
+      { name: "kumo", direct: "otae/kumo/*", all: undefined, logins: [] },
+      { name: "QQ", direct: undefined, all: "otae/qq/*", logins: ["otae/qq/1 kumo_QQ", "otae/qq/2 otae_QQ"] },
+    ]);
   });
 });
 

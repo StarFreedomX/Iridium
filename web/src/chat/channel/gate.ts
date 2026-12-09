@@ -36,6 +36,9 @@ export function useStates(ids: string[]): (SessionState | undefined)[] {
  *  carried "channels") or sig does (what its agents run as). */
 export function useMembers(id: string, sig = "") {
   const seq = useCarried<number>("channels");
+  // An app or a login come, gone or renamed (data.ts useApps): the apps and logins among its
+  // people are read with its members.
+  const terminals = useCarried<number>("terminals");
   const qc = useQueryClient();
   // Those just asked for (by another part of the page, or come with the first screen) are not
   // asked for again as each part that reads them is drawn.
@@ -44,7 +47,7 @@ export function useMembers(id: string, sig = "") {
   useEffect(() => {
     if (first.current) return void (first.current = false);
     void qc.invalidateQueries({ queryKey: ["members", id] });
-  }, [seq, sig, id, qc]);
+  }, [seq, terminals, sig, id, qc]);
   // Its members' cards asked ahead, its agents' and its people's (and the one looking's, the
   // face of what is said from here): a card pressed open at a face is drawn whole, its intro,
   // background and keys not come a moment after, the card grown (docs/前端设计规范.md "弹窗、页面

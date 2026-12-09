@@ -3,9 +3,8 @@
 // the app alone, docs/前端设计规范.md "一个登录的应用合成一行"), a login, another agent.
 import { UsersRound } from "lucide-react";
 import type { ReactNode } from "react";
-import type { App, Login, Trigger } from "../../api/types.gen";
-import { WebApp } from "../../api/types.gen";
-import { isComputer, useApps } from "../../data";
+import type { App, ChannelApp, ChannelLogin, Trigger } from "../../api/types.gen";
+import { useApps } from "../../data";
 import { t } from "../../i18n";
 import { NODE_TYPE } from "../../node";
 import { agentName, Avatar, PeerFace } from "../../ui";
@@ -16,53 +15,36 @@ import { usePeople } from "./person";
 import { localSession, who } from "../../who";
 import { isFar } from "../../node";
 import { ANY_AGENT, EVENTS, recvWhole, triggerLine, type CronWords, type RecvWords, type TriggerWords } from "./scripts";
-import { appAll, hasApp, hasLogin, loginOf, peopleOf } from "./setup";
 
 export type RecvOption = { entry: string; label: string; face: ReactNode };
 export type RecvApp = { id: string; name: string; face: ReactNode; direct?: string; all?: string; logins: RecvOption[] };
 export type RecvGroups = { main: RecvOption[]; apps: RecvApp[] };
 
-export type RecvAppEntry = { id: string; name: string; host?: boolean; node?: boolean; avatar?: string; type?: string; direct?: string; all?: string; logins: { entry: string; name: string }[] };
-export type RecvSplit = { webLogins: { entry: string; name: string }[]; apps: RecvAppEntry[] };
+export type RecvLogin = { entry: string; name: string; avatar?: string; node?: string };
+export type RecvAppEntry = { id: string; name: string; node?: boolean; avatar?: string; type?: string; direct?: string; all?: string; logins: RecvLogin[] };
+export type RecvSplit = { webLogins: RecvLogin[]; apps: RecvAppEntry[] };
 
-/** Splits a channel's people into web logins (rows of 唤醒 as they are; ir_web/* itself is dropped
- *  as it duplicates 全体成员) and the other apps, each a row of its own after the people and agents
- *  (kumo, 2026-12-08: no Satori page): ticked by a press when at most one login of it is in the
- *  channel, else its logins unfolded under it; a Link (another Iridium) is one row, all of it.
- *  Pure, for tests. */
-export function splitRecvPeople(ps: string[], apps: App[], logins: Login[]): RecvSplit {
-  const webLogins: { entry: string; name: string }[] = [];
+/** Splits a channel's people, the apps and logins among them as its Iridium gives them with its
+ *  members (ChannelMembers.apps, logins: this Iridium's channel and another's alike), into web
+ *  logins (rows of 唤醒 as they are; ir_web/* itself is dropped as it duplicates 全体成员) and the
+ *  other apps, each a row of its own after the people and agents (kumo, 2026-12-08: no Satori
+ *  page): ticked by a press when at most one login of it is in the channel, else its logins
+ *  unfolded under it; a Link (another Iridium) is one row, all of it. Pure, for tests. */
+export function splitRecvPeople(apps: ChannelApp[], logins: ChannelLogin[]): RecvSplit {
+  const webLogins: RecvLogin[] = [];
   const outApps: RecvAppEntry[] = [];
   for (const a of apps) {
-    if (isComputer(a)) continue;
-    const appLogins = logins.filter((l) => l.app === a.id && hasLogin(ps, a.id, l.id));
+    const appLogins = logins.filter((l) => l.app === a.id).map((l) => ({ entry: l.member, name: l.name, avatar: l.avatar, node: l.node }));
     if (a.web) {
-      for (const l of appLogins) webLogins.push({ entry: loginOf(a.id, l.id), name: l.name });
+      webLogins.push(...appLogins);
       continue;
     }
-    const all = hasApp(ps, a.id);
-    if (!all && appLogins.length === 0) continue;
-    const name = a.host ? "Iridium" : a.name;
+    const app = { id: a.id, name: a.name, avatar: a.avatar, type: a.type };
     // Another Iridium (a Link, docs/node.md): one row, its name, all who speak from it
     // ("<node>/*": its people's words come as "<node>/<login>"; kumo, 2026-12-08).
-    if (a.type === NODE_TYPE) {
-      outApps.push({ id: a.id, name, avatar: a.avatar, type: a.type, node: true, direct: appAll(a.id), logins: [] });
-      continue;
-    }
-    if (appLogins.length <= 1) {
-      const direct = all ? appAll(a.id) : loginOf(a.id, appLogins[0]!.id);
-      outApps.push({ id: a.id, name, host: a.host, avatar: a.avatar, type: a.type, direct, logins: [] });
-    } else {
-      outApps.push({
-        id: a.id,
-        name,
-        host: a.host,
-        avatar: a.avatar,
-        type: a.type,
-        all: all ? appAll(a.id) : undefined,
-        logins: appLogins.map((l) => ({ entry: loginOf(a.id, l.id), name: l.name })),
-      });
-    }
+    if (a.type === NODE_TYPE) outApps.push({ ...app, node: true, direct: a.member, logins: [] });
+    else if (appLogins.length <= 1) outApps.push({ ...app, direct: a.whole ? a.member : appLogins[0]!.entry, logins: [] });
+    else outApps.push({ ...app, all: a.whole ? a.member : undefined, logins: appLogins });
   }
   return { webLogins, apps: outApps };
 }
@@ -71,62 +53,40 @@ export const recvWords = (): RecvWords => ({ at: t("channel.recvAt"), all: t("ch
 
 /** What a receive set of channel may name, split into main (everyone, web logins, other agents)
  *  and apps (the Bots and Links, after them in WakeList). skip: the agent whose set it is (its
- *  member). A node's channel (docs/link.md "谁"): its people and its other agents as its members
- *  are (api.ts farMembers), each by its id here (the server names them as its node does). */
+ *  member). */
 export function useRecvGroups(channel: string, skip?: string): RecvGroups {
   const members = useMembers(channel);
-  const d = useApps().data;
-  if (isFar(channel)) {
-    const main: RecvOption[] = [{ entry: "*", label: t("channel.recvEveryone"), face: <UsersRound size={16} className="shrink-0 text-ink-2" /> }];
-    // Its apps' logins under 应用, an app each as here (splitRecvPeople): one login or the whole
-    // app, its row alone; more, a list. Its pages' all ("ir_web/*") is 全体成员.
-    const byApp = new Map<string, { all?: RecvOption; logins: RecvOption[] }>();
-    for (const m of members?.members ?? []) {
-      if (m.member === skip) continue;
-      const w = who(m);
-      const name = m.name || m.member;
-      const o = { entry: m.member, label: w.kind === "agent" ? `@${name}` : name, face: <MemberFace member={m.member} name={name} avatar={m.avatar} agent={m.agent} node={m.node} size={16} /> };
-      if (w.kind !== "app" || !w.app) {
-        main.push(o);
-        continue;
-      }
-      if (w.app === WebApp) continue;
-      const key = `${w.node ?? ""}/${w.app}`;
-      const g = byApp.get(key) ?? { logins: [] };
-      if (w.login === "*") g.all = o;
-      else g.logins.push(o);
-      byApp.set(key, g);
-    }
-    const apps: RecvApp[] = [...byApp].map(([id, g]) => {
-      const head = g.all ?? g.logins[0]!;
-      return g.logins.length <= 1 && !(g.all && g.logins.length) ? { id, name: head.label, face: head.face, direct: head.entry, logins: [] } : { id, name: head.label, face: head.face, all: g.all?.entry, logins: g.logins };
-    });
-    return { main, apps };
-  }
-  const split = splitRecvPeople(peopleOf(members), d?.apps ?? [], d?.logins ?? []);
+  const split = splitRecvPeople(members?.apps ?? [], members?.logins ?? []);
+  const loginFace = (l: RecvLogin) => <MemberFace member={l.entry} name={l.name} avatar={l.avatar} node={l.node} size={16} />;
   const main: RecvOption[] = [{ entry: "*", label: t("channel.recvEveryone"), face: <UsersRound size={16} className="shrink-0 text-ink-2" /> }];
-  for (const l of split.webLogins) main.push({ entry: l.entry, label: l.name, face: <MemberFace member={l.entry} name={l.name} size={16} /> });
+  for (const l of split.webLogins) main.push({ entry: l.entry, label: l.name, face: loginFace(l) });
   for (const m of members?.members ?? []) {
-    if (!m.session || m.member === skip) continue;
+    if (m.member === skip || who(m).kind !== "agent") continue;
+    // One of this Iridium's by its session's face and the name it goes by; one of another's as
+    // its row says it (who.ts).
+    const here = localSession(m);
     const agent = m.agent ?? "claude";
     main.push({
       entry: m.member,
-      label: `@${m.shown || m.nick || agentName(agent)}`,
-      face: (
-        <span className="grid size-4 shrink-0 place-items-center rounded-face g-disc">
-          <Face id={m.session} agent={agent} size={16} logo={10} />
-        </span>
-      ),
+      label: `@${m.shown || m.nick || (here !== undefined ? agentName(agent) : m.name || m.member)}`,
+      face:
+        here !== undefined ? (
+          <span className="grid size-4 shrink-0 place-items-center rounded-face g-disc">
+            <Face id={here} agent={agent} size={16} logo={10} />
+          </span>
+        ) : (
+          <MemberFace member={m.member} name={m.name} avatar={m.avatar} agent={m.agent} node={m.node} size={16} />
+        ),
     });
   }
   const apps: RecvApp[] = split.apps.map((a) => ({
     id: a.id,
     name: a.name,
     // A Link's face as a node's badge draws it (its own, else its name's letter: nodebadge.tsx).
-    face: a.node ? <PeerFace src={a.avatar} size={16} id={a.id} name={a.name} /> : <Avatar src={a.avatar} name={a.name} size={16} type={a.type} host={!!a.host} />,
+    face: a.node ? <PeerFace src={a.avatar} size={16} id={a.id} name={a.name} /> : <Avatar src={a.avatar} name={a.name} size={16} type={a.type} />,
     direct: a.direct,
     all: a.all,
-    logins: a.logins.map((l) => ({ entry: l.entry, label: l.name, face: <MemberFace member={l.entry} name={l.name} size={16} /> })),
+    logins: a.logins.map((l) => ({ entry: l.entry, label: l.name, face: loginFace(l) })),
   }));
   return { main, apps };
 }
@@ -175,11 +135,12 @@ export function useRecvName(channel: string): (entry: string) => string {
   return (entry) => {
     if (entry === "*") return t("channel.recvEveryone");
     if (entry === ANY_AGENT) return t("on.anyAgentName");
-    // A node's channel: as its members are named (api.ts farMembers).
+    // A node's channel: as its members are named (api.ts farMembers), its people as its node
+    // names them with its members.
     if (isFar(channel)) {
       const m = members?.members.find((x) => x.member === entry);
-      const name = m?.name || entry;
-      return m && who(m).kind === "agent" ? `@${name}` : name;
+      if (m) return who(m).kind === "agent" ? `@${m.name || entry}` : m.name || entry;
+      return members?.logins.find((l) => l.member === entry)?.name ?? members?.apps.find((a) => a.member === entry)?.name ?? entry;
     }
     const session = localSession(entry);
     if (session !== undefined) {

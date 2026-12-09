@@ -276,7 +276,37 @@ func (s *Server) membersOf(c caller, ch string) (api.ChannelMembers, error) {
 		out.Members = append(out.Members, am)
 	}
 	out.Archived = s.archivedOf(ch)
+	if out.Apps, out.Logins, err = s.peopleOf(ch); err != nil {
+		return api.ChannelMembers{}, err
+	}
 	return out, nil
+}
+
+// peopleOf are the apps and logins among channel ch's people (api.ChannelMembers' Apps, Logins),
+// named and faced as the apps' list has them (publicApps): an app with a login of the people, or
+// all of whose logins are; no computer.
+func (s *Server) peopleOf(ch string) ([]api.ChannelApp, []api.ChannelLogin, error) {
+	apps, logins := []api.ChannelApp{}, []api.ChannelLogin{}
+	all, err := s.allApps()
+	if err != nil {
+		return nil, nil, err
+	}
+	all = publicApps(all)
+	for _, a := range all.Apps {
+		if a.Host || a.Computer != nil || a.Type == api.TypeComputer {
+			continue
+		}
+		whole, n := s.ch.Has(ch, a.ID, ""), len(logins)
+		for _, l := range all.Logins {
+			if l.App == a.ID && s.ch.Has(ch, a.ID, l.ID) {
+				logins = append(logins, api.ChannelLogin{App: a.ID, ID: l.ID, Name: l.Name, Avatar: l.Avatar, Member: channel.PersonMember(a.ID, l.ID)})
+			}
+		}
+		if whole || len(logins) > n {
+			apps = append(apps, api.ChannelApp{ID: a.ID, Name: a.Name, Type: a.Type, Avatar: a.Avatar, Web: a.Web, Member: channel.AppMember(a.ID), Whole: whole})
+		}
+	}
+	return apps, logins, nil
 }
 
 func (s *Server) membersGet(w http.ResponseWriter, r *http.Request) {

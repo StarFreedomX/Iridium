@@ -71,9 +71,12 @@ describe("reading them", () => {
 describe("a node's channel", () => {
   beforeEach(() => speakAs("ir_web", "k1"));
 
-  test("its members by guild.member.list (_data.channel_id), each a person with its node", async () => {
+  test("its members by guild.member.list (_data.channel_id), each a person with its node; the apps and logins among its people as its node gives them", async () => {
     let body: unknown;
+    const apps = [{ id: "bee/qq", name: "QQ", type: "bot", member: "bee/qq/*", whole: true }];
+    const logins = [{ app: "bee/qq", id: "1", name: "ann_QQ", member: "bee/qq/1", node: "bee" }];
     vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+      if (url === "/v1/internal/channels/bee%2Fc1/members") return json({ channel: "bee/c1", joined: true, members: [], apps, logins });
       expect(url).toBe("/v1/guild.member.list");
       body = JSON.parse(String(init.body));
       return json({ data: [{ user: { id: "bee/agent:s1", name: "Mio", avatar: "/v1/internal/nodes/bee/avatar?src=x", _data: { node: "bee" } }, nick: "mio" }, { user: { id: "bee/ann", name: "Ann", _data: { node: "bee" } } }, { user: { id: "k1", name: "kumo" } }] });
@@ -89,6 +92,8 @@ describe("a node's channel", () => {
         { member: "bee/ann", name: "Ann", node: "bee" },
         { member: "k1", name: "kumo" },
       ],
+      apps,
+      logins,
     });
     // How far each has read is the node's: none asked here.
     expect(await api.reads("bee/c1")).toEqual({ channel: "bee/c1", end: 0, readers: [] });

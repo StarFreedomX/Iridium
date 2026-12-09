@@ -632,6 +632,21 @@ func (n nodeIDs) members(ms api.ChannelMembers) api.ChannelMembers {
 			}
 		}
 	}
+	// The apps and logins among its people: an app of app's by "<app>/<id>", its all and each
+	// login as members are (memberHere), one not this one's own of its node.
+	for i := range ms.Apps {
+		a := &ms.Apps[i]
+		a.ID, a.Avatar = n.app+"/"+a.ID, nodeFaceURL(n.app, a.Avatar)
+		a.Member, _ = n.memberHere(a.Member)
+	}
+	for i := range ms.Logins {
+		l := &ms.Logins[i]
+		here, own := n.memberHere(l.Member)
+		l.App, l.Member, l.Avatar = n.app+"/"+l.App, here, nodeFaceURL(n.app, l.Avatar)
+		if !own {
+			l.Node = n.app
+		}
+	}
 	return ms
 }
 
@@ -645,6 +660,11 @@ func (n nodeIDs) memberHere(m string) (here string, own bool) {
 	}
 	if login, ok := strings.CutPrefix(m, gate.WebApp+"/"); ok && login != "*" {
 		m = login
+	}
+	// All who speak from this one, its app there whole: an app of app's as any ("<app>/<self>/*",
+	// memberThere's "<self>/*"), no login of this one's.
+	if n.self != "" && m == channel.AppMember(n.self) {
+		return n.app + "/" + m, false
 	}
 	return n.user(m)
 }

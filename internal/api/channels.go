@@ -47,6 +47,36 @@ type ChannelMembers struct {
 	// Archived: its agents taken out and archived (移出并归档) whose sessions are still in the
 	// archive, newest first; POST …/archived/{member} brings one back (kumo, 2026-11-27).
 	Archived []ChannelMember `json:"archived,omitempty"`
+	// Apps, Logins: who its people are (docs/channels.md "人"), as its Iridium names them: each
+	// app with one of its logins, or all of them, among the people (no computer: none is
+	// invited), and those logins. What a wake-up's list of senders is made of.
+	Apps   []ChannelApp   `json:"apps"`
+	Logins []ChannelLogin `json:"logins"`
+}
+
+// ChannelApp is an app among a channel's people. Web: ir_web, the pages' logins. Member: all of
+// its logins as a member and as a sender a wake-up names ("<id>/*"); Whole: they are among the
+// people (everyone is, or its all are named), else only its Logins named are.
+type ChannelApp struct {
+	ID     string `json:"id"`
+	Name   string `json:"name"`
+	Type   string `json:"type,omitempty"`
+	Avatar string `json:"avatar,omitempty"`
+	Web    bool   `json:"web,omitempty"`
+	Member string `json:"member"`
+	Whole  bool   `json:"whole,omitempty"`
+}
+
+// ChannelLogin is a login among a channel's people, of App (a ChannelApp's ID). Member: it as a
+// member and as a sender ("<app>/<login>"). Node: the Iridium it is of, where the channel is
+// another's (as ChannelMember's).
+type ChannelLogin struct {
+	App    string `json:"app"`
+	ID     string `json:"id"`
+	Name   string `json:"name"`
+	Avatar string `json:"avatar,omitempty"`
+	Member string `json:"member"`
+	Node   string `json:"node,omitempty"`
 }
 
 // NewMember adds an agent to a channel: Session, a session there is; else a new session of
