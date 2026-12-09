@@ -676,6 +676,10 @@ func TestChannelSendCheckAndRecv(t *testing.T) {
 		}
 		l.waitSaid("web", ch, "@claude ", fmt.Sprintf("ok: #%d: plain %d", sr.Seq, i))
 	}
+	// The last reply weighs once its turn is over (relay.Weighs: a turn's last, not a line on its
+	// way), which is after its words are in the channel.
+	l.idle(first)
+	l.settled(first)
 	if code, _, raw = say("agent-in:"+guest, ch, "late"); code != 409 || !strings.Contains(raw, `"behind"`) || !strings.Contains(raw, "Not sent: 14 messages") || !strings.Contains(raw, "plain 6") {
 		t.Fatalf("far behind: %d %s", code, raw)
 	}
