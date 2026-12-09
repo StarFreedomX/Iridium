@@ -76,8 +76,8 @@ func draft(version, prev string, have []string) {
 within the release are not told. The form (docs/changelog.md; the tests refuse anything else):
 - only the lines "## zh", "## en" and entries "- <kind> <text>", no comments or other lines
 - kinds: 新增 改进 修复 移除 in zh, Added Changed Fixed Removed in en
-- text after the kind: zh at most %d characters, en at most %d, no full stop
-- the same count in both parts, the same change (and kind) in the same place; 1 to %d entries
+- text after the kind: no full stop
+- the same count in both parts, the same change (and kind) in the same place; one entry at least
 - each kind's entries together, in the order 新增 改进 修复 移除 (Added Changed Fixed Removed)
 - written register as the UI (AGENTS.md, UI copy): a feature or a state, short, never chatty
 - only internal changes: one entry, "- 改进 内部修复与维护" / "- Changed Internal fixes and upkeep"
@@ -91,7 +91,7 @@ Then: scripts/changelog.sh check
 
 - Added …
 
-`, strings.TrimPrefix(since, "v"), changelog.MaxZh, changelog.MaxEn, changelog.MaxEntries)
+`, strings.TrimPrefix(since, "v"))
 	if len(commits) == 0 {
 		return
 	}
