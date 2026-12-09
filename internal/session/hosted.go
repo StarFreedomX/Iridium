@@ -217,11 +217,10 @@ type Hosted struct {
 	commands      []agent.Command
 	account, plan string
 	rules         []store.AllowRule
-	rel           *released  // manual mode for a while, a person approved (release.go)
-	manual        *manualAsk // the latest ask for it (manual.go)
-	turnAt        time.Time  // when the running or last turn began
-	turnFailed    string     // why this turn failed, as its agent said (agent.TurnFailed); "" it did not
-	deniedTold    bool       // this turn's agent was told a denied step may be confirmed (assemble.AutoDenied)
+	rel           *released // manual mode for a while (release.go)
+	turnAt        time.Time // when the running or last turn began
+	turnFailed    string    // why this turn failed, as its agent said (agent.TurnFailed); "" it did not
+	deniedTold    bool      // this turn's agent was told a denied step may be confirmed (assemble.AutoDenied)
 
 	hadTurn  bool // the agent has the running turn: its end is told when the process ends
 	turnSeen bool // a turn began since this process started
@@ -676,7 +675,6 @@ func (h *Hosted) ended(e *hold.Exit, boot bool) {
 	if hadTasks {
 		withdrawn = append(withdrawn, Notice{Session: h.id, Kind: NoticeTasks})
 	}
-	h.manualTurnOverLocked(func(n Notice) { n.Session = h.id; withdrawn = append(withdrawn, n) })
 	h.errText = ""
 	// What the process applied went with it: the next one is asked again.
 	h.applied, h.appliedRead = agent.Applied{}, false
@@ -1011,7 +1009,6 @@ func (h *Hosted) onEvent(e agent.Event) {
 			if mode := h.releaseOverLocked(); mode != "" {
 				later(func() { h.restoreMode(mode) })
 			}
-			h.manualTurnOverLocked(note)
 		}
 		failed := h.turnFailed
 		h.turnFailed = ""
@@ -1040,7 +1037,6 @@ func (h *Hosted) onEvent(e agent.Event) {
 		h.asks = slices.DeleteFunc(h.asks, func(a api.Ask) bool { return a.RequestID == e.RequestID })
 		list = true
 	case agent.PendingAsks:
-		// The agent's own; one for manual mode is Iridium's, kept.
 		// What was shown with one already here (an approval's reason) stays with it.
 		pend := slices.Clone(e.Asks)
 		for i := range pend {
@@ -1048,7 +1044,7 @@ func (h *Hosted) onEvent(e agent.Event) {
 				pend[i].Description = h.asks[j].Description
 			}
 		}
-		h.asks = append(pend, slices.DeleteFunc(slices.Clone(h.asks), func(a api.Ask) bool { return a.Kind != AskManual })...)
+		h.asks = pend
 		list = true
 		later(h.allowMatching)
 	case agent.Tasks:

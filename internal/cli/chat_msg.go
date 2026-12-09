@@ -126,7 +126,7 @@ func askLine(a *askAsked) string {
 
 // askWord is what an ask is, in a word (the page's ask.* words).
 func askWord(kind string) string {
-	if w := map[string]string{"permission": "审批", "question": "提问", "plan": "确认计划", "manual": "手动审批"}[kind]; w != "" {
+	if w := map[string]string{"permission": "审批", "question": "提问", "plan": "确认计划"}[kind]; w != "" {
 		return w
 	}
 	return kind

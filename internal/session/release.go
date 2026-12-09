@@ -10,13 +10,12 @@ import (
 	"github.com/kumoSleeping/iridium/internal/agent"
 )
 
-// A release: the running process put in manual mode for a while, a person having approved its
-// agent's ask for it (manual.go): only the process, the session's setting stays, so a restart is
-// back in its own mode. It ends with the turn under way when it was approved (none under way: the
-// next), or when a person has answered its steps (released.left), whichever comes first; then the mode goes back, unless a person
-// set one meanwhile. A step auto mode denied is a failed call like any other: Claude may ask for
-// this (kumo, 2026-11-25). A release is kept on disk (fileRelease): a daemon taking the process up
-// goes on with it, rather than leave the process in manual mode.
+// A release: the running process put in manual mode for a while, for the one step its agent
+// asked of a person (approval.go): only the process, the session's setting stays, so a restart is
+// back in its own mode. It ends with the turn under way when it began (none under way: the next),
+// or when a person has answered its steps (released.left), whichever comes first; then the mode
+// goes back, unless a person set one meanwhile. A release is kept on disk (fileRelease): a daemon
+// taking the process up goes on with it, rather than leave the process in manual mode.
 
 // releaseMode is the mode a release runs in: every call not allowed by a rule is asked.
 const releaseMode = "manual"

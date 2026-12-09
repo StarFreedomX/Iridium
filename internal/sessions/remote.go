@@ -509,12 +509,6 @@ func (r *Remote) Shell(ctx context.Context, id, line, cwd string) (api.ShellStar
 func (r *Remote) AskApproval(ctx context.Context, id, reason string) (api.ApprovalState, error) {
 	return api.ApprovalState{}, errOwners("AskApproval")
 }
-func (r *Remote) AskManual(ctx context.Context, id, reason string, steps int) (api.ManualState, error) {
-	return api.ManualState{}, errOwners("AskManual")
-}
-func (r *Remote) ManualState(ctx context.Context, id string, wait time.Duration) (api.ManualState, error) {
-	return api.ManualState{}, errOwners("ManualState")
-}
 
 // Watch: its notices go to Notify.
 func (r *Remote) Watch(f func(session.Notice)) {}

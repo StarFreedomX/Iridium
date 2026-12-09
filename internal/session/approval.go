@@ -3,6 +3,8 @@ package session
 import (
 	"context"
 	"fmt"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/kumoSleeping/iridium/internal/agent"
@@ -10,13 +12,11 @@ import (
 )
 
 // One step asked of a person (kumo, 2026-12-01; docs/app.md "审批"): Claude, a step its auto mode
-// denied, runs one command (POST internal/sessions/<id>/confirm; …/approval
-// before 2026-12-07, kept one version) and the process goes to manual
+// denied, runs one command (POST internal/sessions/<id>/confirm) and the process goes to manual
 // mode at once, no ask for that first: manual mode asks more of a person, never less. It runs the
 // step again; that step is the one approval asked, its card carrying the reason. Answered either
 // way (approved: the step runs; refused: it does not), or the turn over first: back to the mode
-// it was in. This takes the place of the manual ask (manual.go: approve the switch, then up to
-// three steps), kept one version for agents told of it before.
+// it was in.
 
 // AskApproval puts session id's process in manual mode for its next step asked, reason the one
 // line the person sees with that step. Claude's alone, live, not in manual mode already.
@@ -73,4 +73,26 @@ func (h *Hosted) reasonLocked(a *api.Ask) {
 		}
 		r.reason = ""
 	}
+}
+
+// AskKind is the kind of session id's open ask request, "" if there is none.
+func (m *Manager) AskKind(id, request string) string {
+	h, err := m.get(id)
+	if err != nil {
+		return ""
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if i := slices.IndexFunc(h.asks, func(a api.Ask) bool { return a.RequestID == request }); i >= 0 {
+		return h.asks[i].Kind
+	}
+	return ""
+}
+
+func oneLine(s string, n int) string {
+	s = strings.Join(strings.Fields(s), " ")
+	if r := []rune(s); len(r) > n {
+		return string(r[:n]) + "…"
+	}
+	return s
 }

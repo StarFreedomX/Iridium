@@ -5,7 +5,7 @@
 // Markdown, approve or keep planning. A question: its options as keys, or your own words. Every
 // answer goes to the ask's card (POST /v1/internal/button), as an app's does.
 import { Menu } from "@base-ui/react/menu";
-import { ArrowUp, Check, ChevronDown, ClipboardList, FilePen, Globe, Hand, LoaderCircle, MessageCircleQuestionMark, PenLine, ShieldQuestion, SquareTerminal } from "lucide-react";
+import { ArrowUp, Check, ChevronDown, ClipboardList, FilePen, Globe, LoaderCircle, MessageCircleQuestionMark, PenLine, ShieldQuestion, SquareTerminal } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { api } from "../api/client";
 import type { Ask, CardAnswer, Need, Needs } from "../api/types.gen";
@@ -50,8 +50,8 @@ function useAnswer(session: string, toasts = true) {
 /** What an open ask shows, for a guest, in place of its keys (docs/api.md "身份"):
  *  undefined, its keys; "", none and no words (its needs not come yet: not taken for another's);
  *  else what it waits on. A guest answers the questions of turns it began alone, which are
- *  exactly its needs (the stream's "needs", as GET needs); a plan, a tool approval, a manual ask
- *  are a non-guest member's. */
+ *  exactly its needs (the stream's "needs", as GET needs); a plan or a tool approval is a
+ *  non-guest member's. */
 export function useWait(session: string, a: Ask): string | undefined {
   const full = useManages();
   const needs = useCarried<Needs>("needs");
@@ -86,14 +86,14 @@ export function AskLine({ session, m, cwd, off, far }: { session: string; m: { a
   return m.ask ? <AskInline session={session} ask={m.ask} cwd={cwd} off={off} far={far} /> : <AskDone asked={m.asked} answer={m.answer} text={m.text} />;
 }
 
-/** What an answer's option says done, by its id and the ask's kind; "" for one that is its own
- *  words (a question's). */
-function doneWord(kind: string | undefined, option: string | undefined): string {
+/** What an answer's option says done, by its id; "" for one that is its own words (a
+ *  question's). */
+function doneWord(option: string | undefined): string {
   switch (option) {
     case "allow":
-      return kind === "manual" ? t("ask.didAgree") : t("ask.didAllow");
+      return t("ask.didAllow");
     case "deny":
-      return kind === "manual" ? t("ask.didRefuse") : t("ask.didDeny");
+      return t("ask.didDeny");
     case "always":
       return t("ask.didAlways");
     case "approve":
@@ -112,8 +112,8 @@ export function AskDone({ asked, answer, text }: { asked?: { kind?: string; tool
   const lines = text.split("\n").map((l) => l.trim()).filter(Boolean);
   const a = { requestId: "", kind: asked?.kind ?? "permission", tool: asked?.tool ?? lines[0] ?? "" } as Ask;
   const summary = asked?.summary ?? lines[1] ?? "";
-  const icon = a.kind === "plan" ? <ClipboardList size={14} /> : a.kind === "manual" ? <Hand size={14} /> : a.kind === "question" ? <MessageCircleQuestionMark size={14} /> : ICON_SMALL[kindOf(a.tool)] ?? <ShieldQuestion size={14} />;
-  const word = answer ? doneWord(a.kind, answer.option) || answer.label || "" : t("ask.over");
+  const icon = a.kind === "plan" ? <ClipboardList size={14} /> : a.kind === "question" ? <MessageCircleQuestionMark size={14} /> : ICON_SMALL[kindOf(a.tool)] ?? <ShieldQuestion size={14} />;
+  const word = answer ? doneWord(answer.option) || answer.label || "" : t("ask.over");
   const no = answer?.option === "deny" || answer?.option === "reject";
   return (
     <div className="flex h-7 min-w-0 items-center gap-1.5 text-sm text-ink-3 pointer-coarse:h-9">
@@ -168,33 +168,28 @@ const ICON_SMALL: Record<string, ReactNode> = {
 
 function titleOf(a: Ask): string {
   if (a.kind === "plan") return t("ask.plan");
-  if (a.kind === "manual") return t("ask.manual");
   if (a.kind === "question") return t("ask.question");
   const k = kindOf(a.tool);
   return k === "command" ? t("ask.runCommand") : k === "edit" ? t("ask.edit") : k === "web" ? t("ask.web") : k === "read" || k === "search" ? t("ask.read") : t("ask.useTool");
 }
 
-/** An approval or a plan: allow (with "always" for approvals) or deny, a reason in the details. A
- *  manual ask (session/manual.go): Claude, a step denied by auto mode, asks to be switched to
- *  manual approval for a while; its reason the summary, agree or refuse. */
+/** An approval or a plan: allow (with "always" for approvals) or deny, a reason in the details. */
 /** wait: no keys, what it waits on in their place, if anything (useWait). */
 function Decide({ a, cwd, busy, wait, send }: { a: Ask; cwd: string; busy: boolean; wait?: string; send: (r: Reply) => void }) {
   const [open, setOpen] = useState(false);
   const [why, setWhy] = useOver(`ask:${a.requestId}:why`, "");
   const input = JSON.stringify(a.input ?? {});
   const plan = a.kind === "plan" ? String(inputOf(input).plan ?? "") : "";
-  const manual = a.kind === "manual";
-  const steps = manual ? Number(inputOf(input).steps ?? 0) : 0;
-  const { arg } = plan ? { arg: plan.split("\n").find((l) => l.trim())?.replace(/^#+\s*/, "") ?? "" } : manual ? { arg: a.description ?? "" } : argOf({ name: a.tool, input }, cwd);
-  const icon = a.kind === "plan" ? <ClipboardList size={16} /> : manual ? <Hand size={16} /> : (ICON[kindOf(a.tool)] ?? <ShieldQuestion size={16} />);
-  const details = a.kind === "plan" || manual ? null : JSON.stringify(a.input ?? {}, null, 2);
+  const { arg } = plan ? { arg: plan.split("\n").find((l) => l.trim())?.replace(/^#+\s*/, "") ?? "" } : argOf({ name: a.tool, input }, cwd);
+  const icon = a.kind === "plan" ? <ClipboardList size={16} /> : (ICON[kindOf(a.tool)] ?? <ShieldQuestion size={16} />);
+  const details = a.kind === "plan" ? null : JSON.stringify(a.input ?? {}, null, 2);
   const isPlan = a.kind === "plan";
   return (
     <>
       <CardHead
         icon={icon}
         title={titleOf(a)}
-        tag={a.kind === "permission" ? a.tool : manual && steps ? t("ask.manualSteps", { n: steps }) : undefined}
+        tag={a.kind === "permission" ? a.tool : undefined}
         summary={arg || a.description || a.tool}
         mono={a.kind === "permission"}
         open={open}
@@ -208,7 +203,7 @@ function Decide({ a, cwd, busy, wait, send }: { a: Ask; cwd: string; busy: boole
           ) : (
             <>
               <SecondKey disabled={busy} onClick={() => send({ option: isPlan ? "reject" : "deny", message: why.trim() || undefined })}>
-                {isPlan ? t("ask.keepPlanning") : manual ? t("ask.refuse") : t("ask.deny")}
+                {isPlan ? t("ask.keepPlanning") : t("ask.deny")}
               </SecondKey>
               <div className="flex">
                 <button
@@ -218,7 +213,7 @@ function Decide({ a, cwd, busy, wait, send }: { a: Ask; cwd: string; busy: boole
                   className={cn("g-press flex h-8 items-center gap-1.5 bg-ink pr-2.5 pl-3 text-sm font-medium text-on-ink disabled:opacity-60 pointer-coarse:h-10", a.kind === "permission" ? "rounded-l-md" : "rounded-md pr-3")}
                 >
                   {busy && <LoaderCircle size={13} className="animate-spin" />}
-                  {isPlan ? t("ask.approve") : manual ? t("ask.agree") : t("ask.allow")}
+                  {isPlan ? t("ask.approve") : t("ask.allow")}
                 </button>
                 {a.kind === "permission" && (
                   <Menu.Root>
@@ -270,7 +265,7 @@ function Decide({ a, cwd, busy, wait, send }: { a: Ask; cwd: string; busy: boole
               )}
             </dl>
           )}
-          {!manual && wait === undefined && <input value={why} onChange={(e) => setWhy(e.target.value)} placeholder={t("ask.reason")} aria-label={t("ask.reason")} disabled={busy} className="no-ring h-8 rounded-md g-field px-2.5 text-sm placeholder:text-ink-3" />}
+          {wait === undefined && <input value={why} onChange={(e) => setWhy(e.target.value)} placeholder={t("ask.reason")} aria-label={t("ask.reason")} disabled={busy} className="no-ring h-8 rounded-md g-field px-2.5 text-sm placeholder:text-ink-3" />}
         </CardDetails>
       )}
     </>

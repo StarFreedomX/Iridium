@@ -5,7 +5,6 @@ package sessions
 
 import (
 	"context"
-	"time"
 
 	"github.com/kumoSleeping/iridium/internal/agent"
 	"github.com/kumoSleeping/iridium/internal/api"
@@ -72,8 +71,6 @@ type Sessions interface {
 	ClearRules(id string) error
 	Shell(ctx context.Context, id, line, cwd string) (api.ShellStarted, error)
 	AskApproval(ctx context.Context, id, reason string) (api.ApprovalState, error)
-	AskManual(ctx context.Context, id, reason string, steps int) (api.ManualState, error)
-	ManualState(ctx context.Context, id string, wait time.Duration) (api.ManualState, error)
 
 	// Watch is told every notice of every session from now on, in order per session.
 	Watch(f func(session.Notice))

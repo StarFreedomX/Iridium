@@ -319,6 +319,25 @@ func (s *Store) MessagesWithFiles() ([]ChannelMessage, error) {
 	return out, rows.Err()
 }
 
+// AskMessages are every channel's messages of kind ask (channel.KindAsk), not gone, in order:
+// for a one-time look over them (server/upgrade.go).
+func (s *Store) AskMessages() ([]ChannelMessage, error) {
+	rows, err := s.db.Query(`SELECT ` + messageCols + ` FROM channel_messages WHERE gone = 0 AND kind = 'ask' ORDER BY channel, seq`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []ChannelMessage
+	for rows.Next() {
+		m, err := scanMessage(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, m)
+	}
+	return out, rows.Err()
+}
+
 // ChannelMessagesWithFile are channel's messages, not gone, whose data names a file by ref
 // (data's files, "ref":"<ref>"), the newest limit of them, in order.
 func (s *Store) ChannelMessagesWithFile(channel, ref string, limit int) ([]ChannelMessage, error) {

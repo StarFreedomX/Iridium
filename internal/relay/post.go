@@ -370,27 +370,6 @@ func (r *Relay) passOn(m channel.Message, sender string) {
 	}()
 }
 
-// askCalls: ask a of an agent was made message seq of channel ch. One for manual mode calls the
-// person as an @ does (Host.Names): the one who last spoke there before it; none, no one.
-func (r *Relay) askCalls(ch string, seq int64, a api.Ask) {
-	if a.Kind != session.AskManual {
-		return
-	}
-	who := ""
-	if ms, err := r.log.List(ch, seq, -1, 50); err == nil {
-		for i := len(ms) - 1; i >= 0; i-- {
-			m := ms[i]
-			if m.Kind == channel.KindUser && m.Author != "" && !strings.Contains(m.Author, ":") {
-				who = m.Author
-				break
-			}
-		}
-	}
-	if who != "" {
-		r.host.Names(ch, seq, fmt.Sprintf(`<at id="%s"/>`, who), "")
-	}
-}
-
 // RelayOf is what block b of session's record was given as by a channel (satori.Relayer): the
 // messages of the channel's words in it (docs/inputs.md: <channel> with its <message>s, the one
 // that called the agent last), each as it was written there, not read again from the channel. Who

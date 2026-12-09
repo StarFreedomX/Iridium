@@ -379,6 +379,37 @@ func TestUpgradeWakeWeb(t *testing.T) {
 	}
 }
 
+// 0.2.121-no-manual-ask: a channel's message of an ask for manual approval is dropped, by its
+// request or by what it asked; another ask's stays.
+func TestUpgradeNoManualAsk(t *testing.T) {
+	t.Parallel()
+	s, _, _ := setup(t)
+	if err := s.ch.Create(store.Channel{ID: "x"}); err != nil {
+		t.Fatal(err)
+	}
+	add := func(ref string, asked *channel.Asked) int64 {
+		d, _ := json.Marshal(channel.Data{Asked: asked})
+		seq, _, err := s.st.AddChannelMessage(store.ChannelMessage{Channel: "x", Kind: channel.KindAsk, Text: "ask", Ref: ref, Data: string(d)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return seq
+	}
+	byRequest := add("ask:s1:manual-1", nil)
+	byKind := add("ask:s1:r2", &channel.Asked{Kind: "manual", Summary: "npx"})
+	step := add("ask:s1:r3", &channel.Asked{Kind: "permission", Tool: "Bash"})
+	_ = s.st.Keep(upgradePrefix+"0.2.121-no-manual-ask", "")
+	s.upgrade(upgrades)
+	for _, seq := range []int64{byRequest, byKind} {
+		if m, ok, _ := s.st.ChannelMessage("x", seq); !ok || !m.Gone {
+			t.Errorf("#%d stays: %+v", seq, m)
+		}
+	}
+	if m, ok, _ := s.st.ChannelMessage("x", step); !ok || m.Gone {
+		t.Errorf("a step's ask dropped: %+v", m)
+	}
+}
+
 // 0.2.121-link-kinds: the kind of another Iridium's agent kept beside its login moves onto it;
 // what was kept beside goes.
 func TestUpgradeLinkKinds(t *testing.T) {
