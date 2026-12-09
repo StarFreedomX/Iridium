@@ -82,10 +82,7 @@ func (r *Relay) DeliverThere(ctx context.Context, d There) (bool, error) {
 	if d.Origin != nil {
 		r.host.NoteInput(to, id, *d.Origin)
 	}
-	var line int64
-	if st, err := r.ss.State(to); err == nil {
-		line = st.End
-	}
+	line := r.endOf(to)
 	c, err := r.route.Add(route.Call{Session: to, Input: id, Channel: d.Channel, Seq: d.Seq, Line: line})
 	if err != nil {
 		r.logf("relay: channel %s: keeping the call of %s: %v", d.Channel, to, err)

@@ -16,6 +16,9 @@ import (
 type Sessions interface {
 	// Reading it.
 	State(id string) (*api.SessionState, error)
+	// End is how far its record goes now, read now; State's End is as last looked at, which
+	// lags what its agent wrote since (a live one's is looked at now and then).
+	End(id string) (int64, error)
 	// Where is its row, cheaply (no record read): whether there is one, whose, where.
 	Where(id string) (api.Session, bool)
 	Messages(id string, before, after int64) (api.MessagePage, error)

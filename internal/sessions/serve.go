@@ -21,7 +21,7 @@ import (
 // person in its channel does with the agent there. Its mode, its rules, a command line in its
 // folder, an approval asked: this Iridium's own people's alone (kumo, 2026-12-05).
 var PeerMay = map[string]bool{
-	"State": true, "Where": true, "Messages": true, "Raw": true, "Full": true, "Image": true,
+	"State": true, "End": true, "Where": true, "Messages": true, "Raw": true, "Full": true, "Image": true,
 	"InTurn": true, "AskKind": true, "IsCommand": true, "RunsItself": true, "SessionPresets": true, "File": true, "Upload": true, "Quota": true, "Usage": true,
 	"SendAs": true, "SendIfRunning": true, "EditQueued": true, "DeleteQueued": true, "Requeue": true,
 	"Continue": true, "Steer": true, "Interrupt": true, "Stop": true, "StopTask": true,

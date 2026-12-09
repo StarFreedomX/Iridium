@@ -391,6 +391,19 @@ func (r *Remote) Where(id string) (api.Session, bool) {
 	return s, true
 }
 
+// End is how far the record goes there now; an Iridium there from before End (ErrOlder), or
+// one not reached: as its state says.
+func (r *Remote) End(id string) (end int64, err error) {
+	if err = r.call(bg, "End", []any{&end}, id); err == nil {
+		return end, nil
+	}
+	st, err := r.State(id)
+	if err != nil {
+		return 0, err
+	}
+	return st.End, nil
+}
+
 func (r *Remote) Messages(id string, before, after int64) (p api.MessagePage, err error) {
 	err = r.call(bg, "Messages", []any{&p}, id, before, after)
 	return

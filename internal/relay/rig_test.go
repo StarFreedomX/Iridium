@@ -60,6 +60,15 @@ func (f *fakeSessions) State(id string) (*api.SessionState, error) {
 	return &c, nil
 }
 
+// End: as its state says (a fake's record is read as it is set).
+func (f *fakeSessions) End(id string) (int64, error) {
+	st, err := f.State(id)
+	if err != nil {
+		return 0, err
+	}
+	return st.End, nil
+}
+
 func (f *fakeSessions) Messages(id string, before, after int64) (api.MessagePage, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()

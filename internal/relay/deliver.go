@@ -284,10 +284,7 @@ func (r *Relay) Deliver(ctx context.Context, d Delivery) (bool, error) {
 	// The turn is whose both are (the lesser, server turnOrigin): a guest's call joining makes it
 	// a guest's.
 	const steer = true
-	var line int64 // where its record is as it is given this
-	if st, err := r.ss.State(to); err == nil {
-		line = st.End
-	}
+	line := r.endOf(to) // where its record is as it is given this
 	// The call made before it is given: the turn that takes it is told as it is (route.Watch).
 	c, err := r.route.Add(route.Call{Session: to, Input: id, Channel: ch, Seq: seq, Line: line, React: d.React != nil})
 	if err != nil {

@@ -152,10 +152,7 @@ func (r *Relay) Post(ctx context.Context, p Post) (api.SendReply, error) {
 	of.Files = p.Files
 	if sender != "" {
 		// Where it is from: the stretch of the agent's own record since it was called here.
-		of.Session = sender
-		if sst, err := r.ss.State(sender); err == nil {
-			of.To = sst.End
-		}
+		of.Session, of.To = sender, r.endOf(sender)
 		of.From = r.route.Spoke(sender, "", ch, of.To)
 	}
 	of.Device = p.Device

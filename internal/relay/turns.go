@@ -133,10 +133,7 @@ func (r *Relay) stretch(m channel.Message, turn string) channel.Message {
 	if !ok || m.Kind != channel.KindSaid || m.D.Sent {
 		return m
 	}
-	var to int64
-	if st, err := r.ss.State(id); err == nil {
-		to = st.End
-	}
+	to := r.endOf(id)
 	from := r.route.Spoke(id, turn, m.Channel, to)
 	if got, ok := r.log.Revise(m.Channel, m.Seq, nil, func(d *channel.Data) { d.From, d.To = from, to }); ok {
 		return got
