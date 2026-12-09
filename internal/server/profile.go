@@ -1161,33 +1161,6 @@ func (s *Server) saidBy(c caller, member, id string) []api.RecallHit {
 
 // ---- what an agent was told of the cards ----
 
-// card is a card as an agent is told of it: what it compares to say what changed.
-type card struct {
-	Name    string `json:"name,omitempty"`
-	Persona string `json:"persona,omitempty"` // the agent's own alone (cardsFor)
-	Avatar  string `json:"avatar,omitempty"`
-}
-
-// cardOf is the card under key, by name; its images by their versions.
-func (s *Server) cardOf(key, name string) card {
-	p := s.st.Profile(key)
-	c := card{Name: name, Persona: p.Persona, Avatar: p.Avatar}
-	if _, v, ok := s.face(key, ""); ok {
-		c.Avatar = v
-	}
-	return c
-}
-
-// cardsIn are the cards of channel ch as an agent there is told of them: the channel's
-// ("channel:<id>"), each agent's (its member).
-func (s *Server) cardsIn(ch string) map[string]card {
-	out := map[string]card{"channel:" + ch: s.cardOf(store.ChannelProfileKey(ch), s.channelName(ch))}
-	for _, id := range s.ch.Agents(ch) {
-		out[store.AgentMember(id)] = s.cardOf(store.ChannelProfileKey(id), s.ch.Shown(id))
-	}
-	return out
-}
-
 // toldNow: session's agent changed what of the card key ("agent:<id>", "channel:<id>") itself:
 // what it knows already, kept in its ledgers so that it is not told it back (docs/inputs.md).
 func (s *Server) toldNow(session, key string, what ...string) {
