@@ -69,10 +69,6 @@ func TestCLIAtMachine(t *testing.T) {
 	if _, out, errs, exit := run(tok, "api", "GET", "internal/apps", "--pick", "apps.id,apps.online"); exit != 0 || !strings.Contains(out, botID) || !strings.Contains(out, "false") {
 		t.Errorf("apps from there: %d %q %q", exit, out, errs)
 	}
-	// The old way to a command line (computers/{id}/shell) is gone: ir sh (kumo, 2026-12-07).
-	if _, out, errs, exit := run(tok, "api", "POST", "internal/computers/host/shell", "line=echo hi", "cwd="+l.work); exit == 0 || !strings.Contains(out+errs, "ir sh") {
-		t.Errorf("the old command line route from there: %d %q %q", exit, out, errs)
-	}
 	if _, _, errs, exit := run(tok, "run", "--", "id"); exit != 1 || !strings.Contains(errs, "runs on the host") {
 		t.Errorf("run from there: %d %q", exit, errs)
 	}

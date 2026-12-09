@@ -148,7 +148,6 @@ GET internal/terms/{id}/screen?wait&full&tail&now - -> TermScreen  ir sh <termin
 POST internal/terms/{id}/input {text?, raw?, keys?, wait?} -> TermScreen  ir sh <terminal> -- <text>: text typed, then Enter (raw: no Enter), then keys (enter tab esc space backspace delete up down left right home end pageup pagedown ctrl-<letter>); done only if you have read the terminal as it is now: changed since (its program wrote, somebody typed), nothing is typed and the answer is refused, with its screen now: read it, then type again if that is still right
 DELETE internal/terms/{id} - -> TermScreen  ir sh <terminal> --stop: its program ended (a hangup, then for good); an agent's stop unpins it
 POST internal/terms/{id}/pin {pin} -> Term  ir sh <terminal> --pin: shown to people, a tab in their terminal window, kept after its end till unpinned (pin false: a person closed its tab); only when a person should watch or use it
-! POST internal/computers/{id}/shell {line, cwd?} -> -  410 gone: ir sh <computer>@<node>[:dir] -- <line>
 POST internal/terms {computer?, cwd?, cols?, rows?} -> Term  a shell opened at a computer (its name or id; none: this Iridium's own), in cwd (none: the home there), for a page to draw; person only
 GET internal/terms/{id}/ws?from - -> WebSocket  a terminal's bytes for a page that draws it, and what is typed; person only
 POST internal/sessions/{id}/shell {line, cwd?} -> {run?, cwd}  run a command line in the session's folder; host or web

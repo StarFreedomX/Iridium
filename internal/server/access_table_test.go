@@ -175,19 +175,18 @@ var accessTable = map[string]accessRow{
 	"DELETE internal/uploads/{upload}":                {who: "HTBAPL"},
 
 	// Files, command lines, computers.
-	"POST internal/links":                {who: "HA", body: `{"path":"$HOST:/nonexistent"}`},
-	"GET internal/files":                 {who: "H"},
-	"GET internal/files/stat":            {who: ""}, // another Iridium's agent's ir alone (TestFarAgentCallersFiles)
-	"GET internal/files/read":            {who: ""},
-	"PUT internal/files/write":           {who: ""},
-	"POST internal/files/mkdir":          {who: ""},
-	"POST internal/files/copy":           {who: "HA", body: `{"from":"/nonexistent","to":"/nonexistent2"}`},
-	"GET internal/web/files":             {who: "T"},
-	"GET internal/web/files/content":     {who: "T"},
-	"GET internal/folders":               {who: "HT"},
-	"POST internal/folders":              {who: "HT", body: `{"path":"$WORK","name":"made"}`},
-	"POST internal/computers/{id}/shell": {who: "HTBAPL", body: `{"line":"true"}`}, // 410 gone for all
-	"GET internal/shell/{run}":           {who: "HTL"},
+	"POST internal/links":            {who: "HA", body: `{"path":"$HOST:/nonexistent"}`},
+	"GET internal/files":             {who: "H"},
+	"GET internal/files/stat":        {who: ""}, // another Iridium's agent's ir alone (TestFarAgentCallersFiles)
+	"GET internal/files/read":        {who: ""},
+	"PUT internal/files/write":       {who: ""},
+	"POST internal/files/mkdir":      {who: ""},
+	"POST internal/files/copy":       {who: "HA", body: `{"from":"/nonexistent","to":"/nonexistent2"}`},
+	"GET internal/web/files":         {who: "T"},
+	"GET internal/web/files/content": {who: "T"},
+	"GET internal/folders":           {who: "HT"},
+	"POST internal/folders":          {who: "HT", body: `{"path":"$WORK","name":"made"}`},
+	"GET internal/shell/{run}":       {who: "HTL"},
 	// Terminals: of a computer's, who may run command lines there (terms_test.go); one not there
 	// is a 422 of its own, to those who may have terminals at all.
 	"GET internal/terms":                          {who: "HTBAL"},
