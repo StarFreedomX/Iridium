@@ -37,6 +37,7 @@ import { CARD_POP, ProfileCard } from "./profilecard";
 import { DraftModels, type Draft } from "./pick";
 import { ahead as figAhead } from "../../splash/engine";
 import { panelGone, point, unpoint, type Fig } from "../../splash/figure";
+import { dropPicks } from "./picks";
 
 /** A row pointed at or come to by the keys: the splash draws what it would add (splash/). */
 const pointing = (f: Fig) => ({ onPointerEnter: () => point(f), onFocus: () => point(f) });
@@ -94,7 +95,8 @@ export function useAdd(id: string, wake?: Wake, done?: () => void) {
     setBusy(key);
     const before = new Set((qc.getQueryData<ChannelMembers>(["members", id])?.members ?? []).map((m) => m.member));
     const p = api.addMember(id, { ...body, ...(wake ? { on: wakeOn(wake, me) } : {}), greet: true }).then(
-      (ms) => (qc.setQueryData<ChannelMembers>(["members", id], ms), after?.(), ms.members.find((m) => m.session && !before.has(m.member))?.member ?? ""),
+      // In: the empty channel's cards picked let go (picks.ts), the hand going with it.
+      (ms) => (qc.setQueryData<ChannelMembers>(["members", id], ms), dropPicks(id), after?.(), ms.members.find((m) => m.session && !before.has(m.member))?.member ?? ""),
       (e) => (toast(memberError(e), { error: true, description: errText(e) }), null),
     );
     joining(id, name, p.finally(() => setBusy(null)));

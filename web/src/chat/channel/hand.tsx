@@ -20,7 +20,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useQuery } from "../../api/query";
 import { Check, Pencil, Plus } from "lucide-react";
-import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type RefObject } from "react";
+import { useLayoutEffect, useRef, useState, type CSSProperties, type RefObject } from "react";
 import { api } from "../../api/client";
 import type { Agent, AgentChoices, ChannelMembers, Model, NewMember, Role, Session } from "../../api/types.gen";
 import { queryClient } from "../../api/client";
@@ -38,58 +38,12 @@ import { CardEffortLine, CardRunsLine, pickedKey, presetName } from "../meters";
 import { addingAt, pressAdd } from "./adding";
 import { wakeOn } from "./invite";
 import { joining } from "./joining";
+import { repick, toggle, undeal, useDealt, usePicks } from "./picks";
 import { memberError } from "./key";
 
 /** A card: what it shows, and who it brings in (a role, or a kind with its default model or, model
  *  set, with that one: its name). */
 export type Card = { key: string; name: string; agent: Agent; avatar?: string; role?: Role; model?: string; body: NewMember };
-
-// The cards picked, a channel's each; what the composer's send takes.
-const picks = new Map<string, Card[]>();
-const subs = new Set<() => void>();
-const tell = () => subs.forEach((f) => f());
-const NONE: Card[] = [];
-const sub = (f: () => void) => (subs.add(f), () => void subs.delete(f));
-
-/** The cards picked in channel ch. */
-export const usePicks = (ch: string) => useSyncExternalStore(sub, () => picks.get(ch) ?? NONE);
-
-/** Card c, if it is picked in ch, as it is now (its effort changed on the card). */
-function repick(ch: string, c: Card) {
-  const now = picks.get(ch);
-  if (!now?.some((x) => x.key === c.key)) return;
-  picks.set(ch, now.map((x) => (x.key === c.key ? c : x)));
-  tell();
-}
-
-/** The cards picked in ch let go: the hand gone with them picked (an agent brought in by the +,
- *  words said), they are not the composer's to send. */
-function dropPicks(ch: string) {
-  if (picks.delete(ch)) tell();
-}
-
-function toggle(ch: string, c: Card) {
-  const now = picks.get(ch) ?? [];
-  picks.set(ch, now.some((x) => x.key === c.key) ? now.filter((x) => x.key !== c.key) : [...now, c]);
-  tell();
-}
-
-// The channels whose cards were just played: the hand goes at once (not when the first agent is
-// in); played in vain (refused), it comes back.
-const dealt = new Set<string>();
-const useDealt = (ch: string) => useSyncExternalStore(sub, () => dealt.has(ch));
-const undeal = (ch: string) => void (dealt.delete(ch) && tell());
-
-/** The cards picked in ch, taken as the composer sends: none picked after, the hand going. */
-export function takePicks(ch: string): Card[] {
-  const out = picks.get(ch) ?? [];
-  if (out.length) {
-    picks.delete(ch);
-    dealt.add(ch);
-    tell();
-  }
-  return out;
-}
 
 /** What wakes card i of those brought in at once, as the + panel has it: the channel's first
  *  agent, the words of the one bringing it in; another, its @ alone. */
@@ -290,10 +244,6 @@ export function Hand({ channel, show: blank, bottom }: { channel: string; show: 
   const show = blank && !dealtHere && !addingAt(channel);
   const [there, setThere] = useState(show);
   if (show && !there) setThere(true);
-  // Gone, its cards picked go with it: none left ticked where nothing shows them.
-  useEffect(() => {
-    if (!show) dropPicks(channel);
-  }, [show, channel]);
   // Each card its face's colour, a mark's its agent's (BRAND), only nudged apart from one alike.
   const hues = useHueNumbers(cards.map((c) => [c.key, c.avatar, BRAND[c.agent]]), CARD_GAP);
   // The card last pointed at or pressed: the + card's foot is it, small, to edit; while any is

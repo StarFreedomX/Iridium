@@ -12,7 +12,8 @@
 // granted. Shift+Tab cycles the approval mode; Esc stops the turn. The draft is kept on
 // this device; files pasted, dropped or attached go up in chunks while you type, a picture in its
 // own shape under a veil drawn back as it goes; nothing is sent till all are up.
-import { inviteOnly, sentWith, takePicks, usePicks } from "./channel/hand";
+import { inviteOnly, sentWith } from "./channel/hand";
+import { takePicks, usePicks } from "./channel/picks";
 import { ArrowUp, Box, Brain, ChartPie, Circle, CircleCheck, Eraser, FileCode2, FileText, FoldVertical, Gauge, LoaderCircle, Paperclip, PencilLine, RotateCw, ShieldCheck, X, type LucideIcon } from "lucide-react";
 import { QUOTE_LINE, QuoteLine } from "./said";
 import { useQuery } from "../api/query";
