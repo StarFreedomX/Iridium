@@ -50,8 +50,8 @@ type Info struct {
 	// (transcript.Own) from its driver's agent.Record events; Find gives it once it is there.
 	OwnRecord bool
 	// KeepsPrompt: a resumed session keeps the system prompt it began with (Codex's thread its
-	// developerInstructions), so what changed since reaches it only as Iridium's words
-	// (docs/inputs.md "账").
+	// developerInstructions; agy's session/new alone takes one), so what changed since reaches it
+	// only as Iridium's words (docs/inputs.md "账").
 	KeepsPrompt bool
 	// ModelNamed: its models' names say whose they are (agy's Gemini, Claude, GPT-OSS), so a
 	// session goes by its model's name alone, not after the agent's (satori.SessionName).
@@ -154,7 +154,7 @@ var all = []Info{
 			Modes: agy.Modes, DefaultMode: agy.DefaultMode, ModeSwitch: "now", Efforts: agy.Efforts, ModelEfforts: true,
 			Quota: true, Effort: true,
 		},
-		OwnID: true, OwnRecord: true, ModelNamed: true,
+		OwnID: true, OwnRecord: true, ModelNamed: true, KeepsPrompt: true,
 		New: func(emit func(agent.Event), logf func(string, ...any)) agent.Driver {
 			return agy.New(agy.Options{Emit: emit, Logf: logf})
 		},

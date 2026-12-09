@@ -175,6 +175,23 @@ func TestIridium(t *testing.T) {
 	if c := prompts.Changes()[len(prompts.Changes())-1]; !strings.Contains(txt, prompts.Attr(c.Reason)) {
 		t.Errorf("no reason %q in\n%s", c.Reason, txt)
 	}
+	// The sections as they are now, apart: reference, taken out whole by a driver that gives them
+	// as developer instructions (TakePrompt).
+	w.Prompt = PromptNow(typicalSelf, 0)
+	if !strings.Contains(w.Prompt, "<rules>") || !strings.Contains(w.Prompt, "<ir>") || PromptNow(typicalSelf, Latest()) != "" {
+		t.Fatalf("now: %q", w.Prompt)
+	}
+	in := Of(IridiumPart(w), ChannelPart(Channel{ID: "c1", Msgs: []Msg{{Seq: 1, Author: "kumo", Body: "hi"}}}))
+	prompt, rest := TakePrompt(in)
+	if !strings.HasPrefix(prompt, "<prompt-now note=\"") || !strings.HasSuffix(prompt, "\n</prompt-now>") || !strings.Contains(prompt, "\n<rules>\n") {
+		t.Errorf("taken: %q", prompt)
+	}
+	if r := rest.String(); r != strings.Replace(in.String(), "\n"+prompt, "", 1) || strings.Contains(r, "<rules>") || !strings.HasPrefix(r, "<iridium>\n<changed ") || !strings.Contains(r, "<todo>") || !strings.Contains(r, "<message id=\"1\">") {
+		t.Errorf("rest:\n%s", r)
+	}
+	if p, r := TakePrompt(Input("<iridium>\n<prompt-now x>\n</iridium>")); p != "" || r.String() != "<iridium>\n<prompt-now x>\n</iridium>" {
+		t.Errorf("no block: %q", p)
+	}
 	// None since the latest.
 	if cs := ChangedSince(typicalSelf, Latest()); len(cs) != 0 {
 		t.Fatalf("%+v", cs)

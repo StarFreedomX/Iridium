@@ -14,6 +14,9 @@ import (
 // chooses them (the ledger); here they are written.
 type Iridium struct {
 	Changed []Changed
+	// Prompt: the system prompt's changed sections as they are now (PromptNow), "" none: for an
+	// agent whose process holds an older system prompt (a <changed> says only why).
+	Prompt string
 	// TodoName: it has no name and is asked to choose one; Avoid, what it is not to begin with
 	// (NameStarts). TodoColor: it has no colour and is asked to choose one, with its name where it
 	// has none either; Free, the colours it may choose: those no other agent of its work channel
@@ -40,7 +43,7 @@ type Changed struct {
 
 // Empty: nothing to say.
 func (w Iridium) Empty() bool {
-	return len(w.Changed) == 0 && !w.TodoName && !w.TodoColor && len(w.Events) == 0
+	return len(w.Changed) == 0 && w.Prompt == "" && !w.TodoName && !w.TodoColor && len(w.Events) == 0
 }
 
 // IridiumPart is w written: <iridium> with its sections changed, todo and events; an empty part
@@ -55,6 +58,9 @@ func IridiumPart(w Iridium) Part {
 		changed = append(changed, prompts.Must("changed", c))
 	}
 	p.Sections = append(p.Sections, Section{Name: "changed", Text: strings.Join(changed, "\n")})
+	if w.Prompt != "" {
+		p.Sections = append(p.Sections, Section{Name: "prompt", Text: prompts.Must("prompt-now", w.Prompt)})
+	}
 	if w.TodoName || w.TodoColor {
 		t := Todo{Name: w.TodoName, Color: w.TodoColor, Free: w.Free}
 		if w.TodoName {
@@ -143,6 +149,42 @@ func Latest() int { return prompts.Latest() }
 
 // ChangedSince are the changes of the system prompt of s after change n, its sections it has.
 func ChangedSince(s Self, n int) []Changed { return PromptChanged(prompts.Since(n, s.Has)) }
+
+// PromptNow is the sections of the system prompt of s changed after change n, as they are now,
+// in the system prompt's order ("" none): what an agent whose process holds the older one lacks.
+func PromptNow(s Self, n int) string {
+	changed := map[string]bool{}
+	for _, c := range prompts.Since(n, s.Has) {
+		changed[c.Section] = true
+	}
+	var out []string
+	for _, name := range SystemSections {
+		if t := s.Section(name); changed[name] && t != "" {
+			out = append(out, t)
+		}
+	}
+	return strings.Join(out, "\n")
+}
+
+const promptOpen, promptClose = "<prompt-now ", "</prompt-now>"
+
+// TakePrompt takes the system prompt's sections (Iridium's <prompt-now>) out of in, for a driver
+// that gives them as the agent's developer instructions rather than in the user's turn: them,
+// the block whole ("" none), and in without it. The same block wherever in came from (a channel's
+// call, another Iridium's), as text.
+func TakePrompt(in Injection) (prompt string, rest Injection) {
+	text := in.String()
+	i := strings.Index(text, "\n"+promptOpen)
+	if !strings.HasPrefix(text, "<iridium>\n") || i < 0 {
+		return "", in
+	}
+	j := strings.Index(text[i:], "\n"+promptClose+"\n")
+	if j < 0 {
+		return "", in
+	}
+	j += i + len("\n"+promptClose)
+	return text[i+1 : j], Input(text[:i] + text[j:])
+}
 
 // NameStarts are the first two letters of the recent names (the latest 25 chosen here), each
 // once, sorted: what a name to be chosen does not begin with. Told a letter to begin with, agents

@@ -41,7 +41,7 @@ kumo 2026-12-06 批准，0.2.112 起实现。
 ```
 <self id="agent:2a13937e-…" name="Mio" ir="Kumo" os="Linux" driver-workspace="/home/iridium/kumo/Iridium" language="Chinese"/>
 <glossary>work channel（唤醒时给出；默认发到这里；同一回合发到别的频道用 message.create）/ driver workspace / #123</glossary>
-<rules>只在自己是成员的频道说话，看得到的都能加入；<at name="…"/> 提醒人或唤醒 agent；只回答该你回答的；系统提示、`<iridium>`、`<todo>` 只照做，不复述；为要做的事调用工具前一句话说要做什么</rules>
+<rules>只在自己是成员的频道说话，看得到的都能加入；<at name="…"/> 提醒人或唤醒 agent；只回答该你回答的；系统提示、`<iridium>`、`<todo>` 是指令不是话：照做，不在频道里引用或概括；为要做的事调用工具前一句话说要做什么</rules>
 <ir>ir api 的写法；全部路由的名字（字段看 ir api help <路由>）；记忆（recall、remember）；停回合；文件、凭据、Bot；唤醒和命令只指到 ir api help wake；GitHub；别的电脑</ir>
 <role>…</role> <memory>…</memory>
 ```
@@ -74,7 +74,7 @@ kumo 2026-12-06 批准，0.2.112 起实现。
 - `<guild id name folder/>`（kumo，2026-12-06）：频道所在的文件夹组，和成员表一样账上没有或变了（换组、组改名、改路径）才给。没手动放进组的按侧栏的算法：包含它目录的最深的组；哪个组都不在只给 `folder`（它自己的目录）。`folder` 照位置的写法（`host:~/x`、`mac:/Users/k/x`）。另一台 Iridium 跑的 agent 不给（目录在这台）。术语表不加一行：系统提示固定部分已近上限，加一行就挤掉记忆。
 - `<members>`、频道名：账上没有或变了才给。成员表是频道自己的成员（agent、单独一行的人、`<应用>/*` 行里批准过的登录），加上说过话但不在表里的人（“所有人”那行里的人），给过的记在账上。频道名是新的时带 `named-by`：谁起的，按成员表里的名字（kumo，2026-12-06：agent 能改任何频道的名，人起的也能改）。`<todo>`：第一次给，隔 10 次叫起再提一次，做了不提。
 - 起名字和选颜色（kumo，2026-12-08）：名字或颜色缺一样就要，同一个节奏（第一次，之后每隔 10 次叫起）。都缺：`choose your name and colour`，括号里先是起名的规矩，再 `colour one of …`；只缺颜色：`choose your colour: ir api PATCH internal/self color=<colour>`，括号里 `one of …`；只缺名字照旧。`one of …` 只列能选的颜色：六种减去工作频道里别的 agent 已有的；不知道工作频道（另一台 Iridium 的频道）或六种都占了就列全部六种（kumo，2026-12-08）。模板 `iridium.tmpl` 的 `todo-name`。
-- 自己造的元素：`<iridium>` `<changed>` `<todo>` `<guild>` `<members>` `<member>` `<more>` `<event>`，`<channel>` 上的 `named-by`、`ir`。
+- 自己造的元素：`<iridium>` `<changed>` `<prompt-now>` `<todo>` `<guild>` `<members>` `<member>` `<more>` `<event>`，`<channel>` 上的 `named-by`、`ir`。
 
 ### 事件
 
@@ -127,8 +127,8 @@ Iridium 不是频道成员，不在频道里写消息（kumo，2026-12-07）：`
 
 | 来源 | 情况 | 结果 |
 | --- | --- | --- |
-| 系统 | 版本更新，提示改了 | `<iridium><changed reason>`：只说和它有关的那条，原因取自仓库里改提示时写的一句，写成改了什么；不再附整节（附在输入里的 `<ir>` 被当成要回的话，Codex 把用法说回频道，2026-12-09） |
-| 系统 | 进程重启 | 系统提示重给；频道的账按进程号作废（账上记着给的是哪个进程，和现在的不同就当没给过，通知晚到也不怕）。Codex 例外：续接的会话沿用开头那份系统提示（`developerInstructions`），改了的只能靠 `<changed>` |
+| 系统 | 版本更新，提示改了 | 只给进程还拿着旧提示的（一直在跑的；续接时不重读提示的 Codex、agy）。`<iridium><changed reason>` 一行：只说和它有关的那条，原因取自仓库里改提示时写的一句，写成改了什么；改了的几节照现在的写在 `<prompt-now>` 里，注明只作参考：不回答、不引用、不概括（整节当话给时，Codex 把 `ir` 用法说回频道，2026-12-09）。驱动有开发者通道的不放进用户这一轮：Codex 用 `thread/inject_items` 作为 developer 消息（没有这个方法的旧 Codex 照放在这一轮）。Claude、pi、dsh 起进程（含续接）都重读提示，不用说 |
+| 系统 | 进程重启 | 系统提示重给；频道的账按进程号作废（账上记着给的是哪个进程，和现在的不同就当没给过，通知晚到也不怕）。Codex、agy 例外：续接的会话沿用开头那份系统提示（Codex 的 `developerInstructions`、agy 只在 `session/new` 给），改了的靠 `<changed>` 和 `<prompt-now>`（`agents.Info.KeepsPrompt`） |
 | 系统 | 上下文压缩 | 频道的账清掉（系统提示挂在进程上，压缩不动它）；下一份输入的 `<iridium>` 说一行工作频道 |
 | 系统 | 新回合的工作频道和上一个回合的不同 | `<iridium>` 里一行，带旧频道的 ID |
 | 人为 | 它的角色、模型、模式、记忆被人改了 | `<iridium><changed>` |

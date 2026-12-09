@@ -87,6 +87,12 @@ func TestCaps(t *testing.T) {
 		if w, ok := want[i.Agent]; !ok || !reflect.DeepEqual(got, w) {
 			t.Errorf("%s: caps %+v, want %+v", i.Agent, got, w)
 		}
+		// Its system prompt on a resume: Claude, pi and dsh take it again from their launch
+		// (--append-system-prompt-file, --append-system-prompt, the --patch re-read); Codex's
+		// thread/resume and agy's session/resume take none: told what changed (relay).
+		if keeps := i.Agent == api.AgentCodex || i.Agent == api.AgentAgy; i.KeepsPrompt != keeps {
+			t.Errorf("%s: keeps its prompt %v", i.Agent, i.KeepsPrompt)
+		}
 		if len(c.Modes) == 0 || !slices.Contains(c.Modes, c.DefaultMode) || c.ModeSwitch == "" {
 			t.Errorf("%s: modes %v, default %q, switch %q", i.Agent, c.Modes, c.DefaultMode, c.ModeSwitch)
 		}
