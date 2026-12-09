@@ -611,9 +611,10 @@ func TestFarAgentCard(t *testing.T) {
 		t.Fatal(err)
 	}
 	a.s.m.Refresh([]string{far})
-	for deadline := time.Now().Add(10 * time.Second); b.s.agentColor(far) != green; time.Sleep(20 * time.Millisecond) {
+	farColor := func() api.Color { st, _ := b.s.ss.State(far); return st.Color }
+	for deadline := time.Now().Add(10 * time.Second); farColor() != green; time.Sleep(20 * time.Millisecond) {
 		if time.Now().After(deadline) {
-			t.Fatalf("A's colour here: %q", b.s.agentColor(far))
+			t.Fatalf("A's colour here: %q", farColor())
 		}
 	}
 

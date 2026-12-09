@@ -46,6 +46,9 @@ type Remote struct {
 	// Login is the login of that Iridium's session id was asked of it as (Open's Login), to ask it
 	// to carry it on again (Archive). nil: none.
 	Login func(id string) string
+	// SetArchived keeps session id archived here (on) or not, where this Iridium keeps its own
+	// sessions' (Archive); its states say it (Here).
+	SetArchived func(id string, on bool) error
 
 	mu      sync.Mutex
 	conn    Conn
@@ -58,9 +61,6 @@ type Remote struct {
 	// each session: its notices say them, not where that Iridium has them from (Peer.From).
 	from     map[string]string
 	turnFrom map[string]string
-	// archived: those archived here (Archive): that Iridium done with them, their last states
-	// what is said of them.
-	archived map[string]bool
 }
 
 // Gives: that Iridium said it sends what (Hello.Gives), as it last connected.
@@ -72,7 +72,7 @@ func (r *Remote) Gives(what string) bool {
 
 // NewRemote is the sessions app's Iridium runs for this one.
 func NewRemote(app string) *Remote {
-	return &Remote{App: app, waiting: map[int64]chan Msg{}, last: map[string]*api.SessionState{}, from: map[string]string{}, turnFrom: map[string]string{}, archived: map[string]bool{}}
+	return &Remote{App: app, waiting: map[int64]chan Msg{}, last: map[string]*api.SessionState{}, from: map[string]string{}, turnFrom: map[string]string{}}
 }
 
 // Attach serves connection c, dialed by that Iridium, till it or ctx ends: its first message is
@@ -177,7 +177,6 @@ func (r *Remote) forget(id string) {
 	defer r.mu.Unlock()
 	delete(r.last, id)
 	delete(r.turnFrom, id)
-	delete(r.archived, id)
 }
 
 // Online: that Iridium is connected.
@@ -229,9 +228,6 @@ func (r *Remote) here(st *api.SessionState) {
 		r.Here(st)
 	}
 	st.Computer, st.Node, st.Offline = "", r.App, false
-	r.mu.Lock()
-	st.Archived = r.archived[st.ID]
-	r.mu.Unlock()
 }
 
 // Seed is session st.ID's last state as kept from before (this Iridium restarted): what it says
@@ -241,9 +237,6 @@ func (r *Remote) Seed(st api.SessionState) {
 	defer r.mu.Unlock()
 	if r.last[st.ID] == nil {
 		r.last[st.ID] = &st
-	}
-	if st.Archived {
-		r.archived[st.ID] = true
 	}
 }
 
@@ -373,9 +366,9 @@ func (r *Remote) PatchAgent(ctx context.Context, id string, p AgentPatch) error 
 	return nil
 }
 
-// Archive: archived (on), marked here, its last state what is said of it; that Iridium told it
-// is done with it once it is in no channel (Close, the server's). Back: that Iridium asked to
-// carry it on (Open with it as Resume, by the login it was asked of as: Login).
+// Archive: archived (on), kept so here (SetArchived), its last state what is said of it once
+// that Iridium is done with it (Close, the server's, once it is in no channel). Back: that
+// Iridium asked to carry it on (Open with it as Resume, by the login it was asked of as: Login).
 func (r *Remote) Archive(ctx context.Context, id string, on bool) error {
 	if !on {
 		login := ""
@@ -390,13 +383,11 @@ func (r *Remote) Archive(ctx context.Context, id string, on bool) error {
 			return fmt.Errorf("%w: that Iridium carries it on as %s", session.ErrNotFound, got)
 		}
 	}
-	r.mu.Lock()
-	if on {
-		r.archived[id] = true
-	} else {
-		delete(r.archived, id)
+	if r.SetArchived != nil {
+		if err := r.SetArchived(id, on); err != nil {
+			return err
+		}
 	}
-	r.mu.Unlock()
 	r.told(id)
 	return nil
 }
@@ -419,17 +410,17 @@ func (r *Remote) State(id string) (*api.SessionState, error) {
 		r.mu.Lock()
 		last := r.last[id]
 		r.mu.Unlock()
-		// Not connected, or archived here (done with there, Peer.Close): as it was last said.
-		r.mu.Lock()
-		archived := r.archived[id]
-		r.mu.Unlock()
-		if offline := errors.Is(err, ErrOffline); last != nil && (offline || archived && errors.Is(err, session.ErrNotFound)) {
+		// Not connected, or archived here (that Iridium done with it: Peer.Close, none of its
+		// there any more): as it was last said.
+		if offline := errors.Is(err, ErrOffline); last != nil && (offline || errors.Is(err, session.ErrNotFound)) {
 			cp := *last
 			if r.Here != nil {
 				r.Here(&cp)
 			}
-			cp.Computer, cp.Node, cp.Offline, cp.Archived = "", r.App, offline, archived
-			return &cp, nil
+			if offline || cp.Archived {
+				cp.Computer, cp.Node, cp.Offline = "", r.App, offline
+				return &cp, nil
+			}
 		}
 		return nil, err
 	}

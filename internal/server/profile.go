@@ -268,10 +268,10 @@ func persona(v string) (string, error) {
 func (s *Server) agentProfile(id string) api.Profile {
 	key := store.ChannelProfileKey(id)
 	p := s.st.Profile(key)
-	out := api.Profile{ID: store.AgentMember(id), Kind: api.CardKindAgent, Session: id, Name: s.ch.Shown(id), AgentName: s.ch.Name(id), Persona: p.Persona, Color: s.agentColor(id)}
+	out := api.Profile{ID: store.AgentMember(id), Kind: api.CardKindAgent, Session: id, Name: s.ch.Shown(id), AgentName: s.ch.Name(id), Persona: p.Persona}
 	st, err := s.ss.State(id)
 	if err == nil {
-		out.Agent, out.Status = st.Agent, st.Status
+		out.Agent, out.Status, out.Color = st.Agent, st.Status, st.Color
 		out.Model = s.sessionName(st)
 	}
 	out.Avatar = s.AgentAvatar(id)
@@ -504,9 +504,10 @@ func (s *Server) patchAgent(ctx context.Context, c caller, id, in string, p api.
 var errColor = fmt.Errorf("%w: color: red, orange, yellow, green, blue, purple, or \"\"", session.ErrBadRequest)
 
 // colorAgent gives session id's agent the colour color (nil: none asked; "" takes it off): its
-// session's colour tag, where it runs (sessions.Sessions.PatchAgent), for c as its row's tag is
-// (patchAs: who may; docs/channels.md "称呼"). Not a line in its channels (a row's tag is none);
-// its own change it is not told back (relay.Own), a person's it is (<changed>).
+// session's colour tag, set as the list's row sets it (patchAs: who may, the list carried again;
+// where it runs: Sessions.PatchAgent; docs/channels.md "称呼"). Not a line in its channels (a
+// row's tag is none); its own change it is not told back (relay.Own), a person's it is
+// (<changed>).
 func (s *Server) colorAgent(ctx context.Context, c caller, id string, color *api.Color) error {
 	if color == nil {
 		return nil
@@ -514,14 +515,10 @@ func (s *Server) colorAgent(ctx context.Context, c caller, id string, color *api
 	if *color != "" && !slices.Contains(api.Colors, *color) {
 		return errColor
 	}
-	if s.agentColor(id) == *color {
+	if st, err := s.ss.State(id); err == nil && st.Color == *color {
 		return nil
 	}
-	// Who may, as for its row's tag: nothing written by it (patchAs of nothing).
-	if err := s.patchAs(ctx, c, id, api.SessionPatch{}); err != nil {
-		return err
-	}
-	if err := s.ss.PatchAgent(ctx, id, sessions.AgentPatch{Color: color}); err != nil {
+	if err := s.patchAs(ctx, c, id, api.SessionPatch{Color: color}); err != nil {
 		return err
 	}
 	if c.session == id {

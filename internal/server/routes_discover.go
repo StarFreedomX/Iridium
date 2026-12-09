@@ -13,6 +13,7 @@ import (
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/folder"
 	"github.com/kumoSleeping/iridium/internal/place"
+	"github.com/kumoSleeping/iridium/internal/sessions"
 	"github.com/kumoSleeping/iridium/internal/store"
 	"github.com/kumoSleeping/iridium/internal/transcript"
 )
@@ -210,9 +211,16 @@ func (s *Server) patchAs(ctx context.Context, cl caller, id string, p api.Sessio
 	if cl.session != "" {
 		p.By = store.AgentMember(cl.session)
 	}
+	// Its colour: where it runs (Sessions.PatchAgent: another Iridium's kept there), once the
+	// rest is done.
+	color := p.Color
+	p.Color = nil
 	err := s.patch(ctx, id, p)
 	if errors.Is(err, errPatchManager) {
 		return errors.Unwrap(err)
+	}
+	if err == nil && color != nil {
+		err = s.ss.PatchAgent(ctx, id, sessions.AgentPatch{Color: color})
 	}
 	return err
 }

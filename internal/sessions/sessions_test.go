@@ -320,8 +320,13 @@ func TestRemote(t *testing.T) {
 	if !told {
 		t.Fatal("its state not told again")
 	}
-	// Archived here: as it was last said, that Iridium done with it (none of its any more);
-	// back, asked of it again (Open with it as Resume).
+	// Archived here, kept where this one keeps its own (SetArchived, read by Here): as it was
+	// last said once that Iridium is none of its; back, asked of it again (Open with it as
+	// Resume).
+	var amu sync.Mutex
+	kept := map[string]bool{}
+	rm.SetArchived = func(id string, on bool) error { amu.Lock(); kept[id] = on; amu.Unlock(); return nil }
+	rm.Here = func(st *api.SessionState) { amu.Lock(); st.Archived = kept[st.ID]; amu.Unlock() }
 	if err := r.Archive(ctx, id, true); err != nil {
 		t.Fatal(err)
 	}
@@ -329,7 +334,13 @@ func TestRemote(t *testing.T) {
 		t.Fatalf("archived: %+v %v", st, err)
 	}
 	r.Put("s3", "appA")
-	rm.Seed(api.SessionState{Session: api.Session{ID: "s3", Archived: true}})
+	rm.Seed(api.SessionState{Session: api.Session{ID: "s3"}})
+	if _, err := r.State("s3"); !errors.Is(err, session.ErrNotFound) {
+		t.Fatalf("none there, not archived: %v", err)
+	}
+	amu.Lock()
+	kept["s3"] = true
+	amu.Unlock()
 	if st, err := r.State("s3"); err != nil || !st.Archived || st.Offline {
 		t.Fatalf("archived, none there: %+v %v", st, err)
 	}
@@ -340,6 +351,7 @@ func TestRemote(t *testing.T) {
 		t.Fatalf("back: %+v %v", st, err)
 	}
 	r.Drop("s3")
+	rm.Here, rm.SetArchived = nil, nil
 	// An Iridium before them answers none: older.
 	rm.mu.Lock()
 	was := rm.hello.Methods
