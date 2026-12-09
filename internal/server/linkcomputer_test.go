@@ -39,6 +39,10 @@ func newFarRigAt(t *testing.T, a *live) *farRig {
 	t.Helper()
 	g := startBox(t)
 	b := g.l
+	// B's own name, not the one A gives it (Bee): in a turn B called, B's places are written by it.
+	if err := b.s.st.Keep(serverNameKey, "Bravo"); err != nil {
+		t.Fatal(err)
+	}
 	g.computer()
 	on := true
 	b.want(200, "socket", "POST", "/v1/internal/computers/box/grant", api.ComputerGrant{Shell: &on}, nil)
@@ -50,7 +54,7 @@ func newFarRigAt(t *testing.T, a *live) *farRig {
 		t.Fatal(err)
 	}
 	rm := pairLink(t, a, b)
-	ch := b.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: atHost(b.work), Text: "first"})
+	ch := b.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: place.At("", b.s.ownName()) + ":" + b.work, Text: "first"})
 	b.waitReply("web", ch, "ok: first")
 	var ms api.ChannelMembers
 	b.want(200, "web", "POST", "/v1/internal/channels/"+ch+"/members", api.NewMember{Node: rm.App, Agent: "claude", Nick: "helper"}, &ms)
@@ -151,9 +155,6 @@ func TestFarAgentCallersComputer(t *testing.T) {
 	// What it is told it may use there is written as B writes its places, by B's own name (the
 	// one B's channel gives it: ir=, a folder's place; kumo, 2026-12-09: ir="Otae-1" and
 	// host@otae in one prompt), and runs as written.
-	if err := r.b.s.st.Keep(serverNameKey, "Bravo"); err != nil {
-		t.Fatal(err)
-	}
 	call, _ := r.a.s.route.WorkChannel(r.far)
 	who, _ := r.a.s.actsAs(r.far)
 	_, told, _ := r.a.s.farComputersFor(r.far, call.Ir, who)
@@ -308,6 +309,10 @@ func TestFarAgentCallersFiles(t *testing.T) {
 	if code, raw := r.ir("GET", listing, nil); code != 200 || json.Unmarshal([]byte(raw), &l) != nil || !slices.ContainsFunc(l.Entries, func(e api.DirEntry) bool { return e.Name == "note.txt" }) {
 		t.Fatalf("the owner's turn, box listed: %d %s", code, raw)
 	}
+	// Asked by the name A gives B, answered by B's own: the one name B has in the turn.
+	if !strings.HasPrefix(l.Path, "box@Bravo:") {
+		t.Fatalf("the listing's path: %q", l.Path)
+	}
 	if code, raw := cp("box@Bee:"+filepath.Join(r.g.root, "note.txt"), r.atA(here)); code != 200 || strings.Contains(raw, `"error"`) || read(filepath.Join(here, "note.txt")) != "hello from box" {
 		t.Fatalf("the owner's turn, ir cp from box: %d %s", code, raw)
 	}
@@ -442,7 +447,7 @@ func TestFarTurnBothSides(t *testing.T) {
 	for _, x := range apps.Apps {
 		names[x.Name] = true
 	}
-	if !names["box@Bee"] || !names["host@Bee"] || names["pc"] || names["theirs"] {
+	if !names["box@Bravo"] || !names["host@Bravo"] || names["pc"] || names["theirs"] {
 		t.Fatalf("its computers: %v", names)
 	}
 	if ns := slices.DeleteFunc(a.s.asks.everything().Pending, func(n api.Need) bool { return n.Kind != api.NeedComputerGrant }); len(ns) != 0 {

@@ -169,7 +169,7 @@ const (
 
 // placeAt is a place's prefix resolved (placeRef). ID: "" this node's host, a computer's app ID
 // here, another Iridium's linked here (placeNode), or, at the Iridium that called the caller's
-// turn, <computer>@<node> as written from here (placeCaller). Computer: at another Iridium linked
+// turn, <computer>@<node> as written there (placeCaller, callerAt). Computer: at another Iridium linked
 // here, its computer the folder is at, by its name there ("" its host).
 type placeAt struct {
 	ID       string
@@ -196,11 +196,11 @@ func (s *Server) placeRef(c caller, ref string) (placeAt, error) {
 		info, ok := s.gate().FindAppWhere(node, isNode)
 		switch {
 		case ok && ir != "" && s.callerApp(ir) == info.ID:
-			return placeAt{ID: place.At(comp, s.nodeOf(ir)), Kind: placeCaller}, nil
+			return s.callerAt(c, ir, comp)
 		case ok:
 			id = info.ID
 		case ir != "" && s.isCallerNode(context.Background(), c, ir, node):
-			return placeAt{ID: place.At(comp, s.nodeOf(ir)), Kind: placeCaller}, nil
+			return s.callerAt(c, ir, comp)
 		default:
 			if cid, found := s.findComputer(node); found {
 				return placeAt{Kind: placeComputer}, place.Whole(ref, place.At(s.placeName(cid), s.ownName()))
@@ -228,6 +228,17 @@ func (s *Server) placeRef(c caller, ref string) (placeAt, error) {
 	}
 	// A computer at another Iridium: what it shares there.
 	return placeAt{ID: id, Kind: placeNode, Computer: comp}, nil
+}
+
+// callerAt is computer comp ("host" its host) at the Iridium link ir is to, which called c's
+// turn, as that one writes it: by its own name, the one name it has in the turn (its channel's
+// ir=, its folders, the computers listed, what the files and terminals there answer).
+func (s *Server) callerAt(c caller, ir, comp string) (placeAt, error) {
+	own, err := s.callerOwnName(context.Background(), c, ir)
+	if err != nil {
+		return placeAt{Kind: placeCaller}, err
+	}
+	return placeAt{ID: place.At(comp, own), Kind: placeCaller}, nil
 }
 
 // localAt is the place of this Iridium's own at app ID id ("" its host).

@@ -92,17 +92,6 @@ func (s *Server) callerOwnName(ctx context.Context, c caller, ir string) (string
 	return apps.OwnName, err
 }
 
-// callerPlace is place (<computer>@<node>, node the name here of the Iridium link ir is to) as
-// written there: <computer>@<its own name>.
-func (s *Server) callerPlace(ctx context.Context, c caller, ir, ref string) (string, error) {
-	own, err := s.callerOwnName(ctx, c, ir)
-	if err != nil {
-		return "", err
-	}
-	comp, _, _ := place.Ref(ref)
-	return place.At(comp, own), nil
-}
-
 // farComputer is a place at the Iridium that called a turn its person may use, as it lists them
 // to that person: a computer, or its host (Name "").
 type farComputer struct {
@@ -231,12 +220,7 @@ func (s *Server) farRoute(w http.ResponseWriter, r *http.Request) (*http.Request
 		if err != nil || at.Kind != placeCaller {
 			return r, false // here, or refused here
 		}
-		there, err := s.callerPlace(r.Context(), c, ir, at.ID)
-		if err != nil {
-			s.error(w, err)
-			return r, true
-		}
-		req.Computer = there
+		req.Computer = at.ID // as written there (callerAt)
 		setJSON(r, req)
 		return r, s.farRun(w, r, c, ir)
 	case strings.HasPrefix(p, "/v1/internal/terms/"):
@@ -259,7 +243,7 @@ func setJSON(r *http.Request, v any) {
 }
 
 // farApps is GET internal/apps in c's turn Iridium ir called: B's answer to its person, its host
-// and computers named as written from here (@<B>, <computer>@<B>).
+// and computers named as places are written there (host@<B>, <computer>@<B>, B its own name).
 func (s *Server) farApps(w http.ResponseWriter, r *http.Request, c caller, ir string) {
 	b, err := s.callerDo(r.Context(), c.session, ir, http.MethodGet, "/v1/internal/apps", nil)
 	if callerRefused(w, err) {
@@ -269,7 +253,7 @@ func (s *Server) farApps(w http.ResponseWriter, r *http.Request, c caller, ir st
 	if err != nil || json.Unmarshal(b, &out) != nil {
 		out = api.Apps{Apps: []api.App{}, Logins: []api.Login{}, Invites: []api.PendingInvite{}}
 	}
-	_, node := s.callerNode(ir)
+	node := out.OwnName
 	for i, a := range out.Apps {
 		switch {
 		case a.Host:
@@ -301,7 +285,7 @@ func (s *Server) farTerms(w http.ResponseWriter, r *http.Request, c caller, ir s
 }
 
 // farRun sends ir sh at a place there on (toCaller); its "no such computer" says what c may use,
-// as written from here (farPlaces).
+// as written there (farPlaces).
 func (s *Server) farRun(w http.ResponseWriter, r *http.Request, c caller, ir string) bool {
 	b := &bufWriter{h: http.Header{}}
 	r.Header.Del("Accept-Encoding") // its answer read here
@@ -316,10 +300,4 @@ func (s *Server) farRun(w http.ResponseWriter, r *http.Request, c caller, ir str
 	}
 	b.to(w)
 	return true
-}
-
-// nodeOf is the name here of the Iridium link ir is to.
-func (s *Server) nodeOf(ir string) string {
-	_, name := s.callerNode(ir)
-	return name
 }

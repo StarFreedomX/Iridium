@@ -30,11 +30,7 @@ func (s *Server) folder(ctx context.Context, c caller, at placeAt) (folder.Folde
 		return s.nodeFolder(ctx, at.ID, at.Computer)
 	case placeCaller:
 		ir := s.calledAt(c)
-		there, err := s.callerPlace(ctx, c, ir, at.ID) // as written there
-		if err != nil {
-			return nil, err
-		}
-		return folder.Node(at.ID, "", callerFiles{s: s, ir: ir, session: c.session, name: there}, nil), nil
+		return folder.Node(at.ID, "", callerFiles{s: s, ir: ir, session: c.session, name: at.ID}, nil), nil
 	}
 	return s.localFolder(at.ID)
 }
