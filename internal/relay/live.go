@@ -92,12 +92,11 @@ func (r *Relay) where(id string, st *saying) string {
 	return st.ch
 }
 
-// endOf is how far session id's record goes now: where what its agent does next begins.
+// endOf is how far session id's record goes now, read now (not State's End, as last looked at:
+// behind what its agent wrote since): where what its agent does next begins.
 func (r *Relay) endOf(id string) int64 {
-	if st, err := r.ss.State(id); err == nil {
-		return st.End
-	}
-	return 0
+	end, _ := r.ss.End(id)
+	return end
 }
 
 // toolFrom is where a tool call begins in session id's record when st.from was not set before it

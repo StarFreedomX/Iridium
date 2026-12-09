@@ -480,6 +480,37 @@ func TestChannelOfSeveral(t *testing.T) {
 // it, and neither speaks in it nor changes it; anyone among them changes who is. A Bot is among
 // them only by name (kumo, 2026-12-04: everyone does not count for an app), else it does not see
 // the channel at all.
+// What an agent says with ir points at its record as it is when it says it: a live agent's record
+// is looked at now and then (ReadEvery), and the end last looked at may lag what it wrote since.
+// Never looked at again here: the stretch, read at the end as last looked at, ended before the
+// agent's turn, or at nothing.
+func TestSentPointsAtRecordNow(t *testing.T) {
+	t.Parallel()
+	s, cfg, work := setupWith(t, func(o *session.Options) { o.ReadEvery = time.Hour })
+	l := serveLive(t, s, cfg, work, nil)
+	ch := l.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: l.work, Text: "first"})
+	l.waitReply("web", ch, "ok: first")
+	first := l.agentOf(ch)
+	p, err := l.s.m.Messages(first, -1, -1)
+	if err != nil || p.End == 0 {
+		t.Fatalf("its record: %+v %v", p, err)
+	}
+	var sent []satori.Message
+	l.wantSat(200, "agent-in:"+first, "message.create", map[string]any{"channel_id": ch, "content": "seen"}, &sent)
+	var page satori.BidiList[satori.Message]
+	l.wantSat(200, "web", "message.list", map[string]any{"channel_id": ch, "limit": 200}, &page)
+	i := slices.IndexFunc(page.Data, func(m satori.Message) bool { return m.ID == sent[0].ID })
+	if i < 0 {
+		t.Fatalf("what it sent is not in the channel: %+v", page.Data)
+	}
+	raw, _ := json.Marshal(page.Data[i].Data)
+	var d satori.LogData
+	_ = json.Unmarshal(raw, &d)
+	if d.Session != first || d.To < p.End || (d.From != nil && *d.From >= d.To) {
+		t.Errorf("what it sent points at %v..%d of its record, which goes to %d: %s", d.From, d.To, p.End, raw)
+	}
+}
+
 func TestChannelPeople(t *testing.T) {
 	t.Parallel()
 	l := start(t)

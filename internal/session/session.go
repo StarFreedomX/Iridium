@@ -819,6 +819,17 @@ func (m *Manager) State(id string) (*api.SessionState, error) {
 	return &s, nil
 }
 
+// End is how far session id's record goes now, read now: State's End is as far as it was last
+// looked at (a live agent's now and then, Options.ReadEvery), behind what its agent wrote since.
+// No record yet: 0.
+func (m *Manager) End(id string) (int64, error) {
+	f, err := m.readable(id)
+	if err != nil || f == nil {
+		return 0, err
+	}
+	return f.Size()
+}
+
 // Messages is a page of the session's transcript: the latest (before and after < 0), the one
 // before an offset, or what came after one; its blocks carry the files they name (SetAnnotate),
 // for every reader of it: a page, a channel taking in what the agent said.
