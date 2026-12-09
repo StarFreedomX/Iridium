@@ -127,7 +127,7 @@ type Manager struct {
 
 	mu     sync.Mutex
 	hosted map[string]*Hosted
-	loaded bool                      // Load was done
+	loaded bool                 // Load was done
 	quota  map[string]keptQuota // by quotaKey
 
 	wmu      sync.Mutex
