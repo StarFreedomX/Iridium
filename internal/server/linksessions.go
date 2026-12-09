@@ -274,12 +274,10 @@ func (p linkPeer) Open(ctx context.Context, o sessions.Open) (string, error) {
 		start.Agent, start.Computer, start.Cwd, start.ForChannel = api.Agent(off.Agent), gate.HostID, cwd, true
 		start.Caller, start.Workspace, start.Members, start.Node, start.Text = "", 0, nil, "", ""
 		host := caller{Identity: gate.HostIdentity}
+		// Refused as a local add is (addAgent): what it was given is not dropped quietly.
 		id, err := s.create(ctx, host, start)
-		if id == "" {
-			return "", err
-		}
 		if err != nil {
-			s.logf("server: session %s run for app %s: %v", id, app, err)
+			return "", err
 		}
 		here = id
 		if err := s.st.Keep(session.DrivenKey+here, app+"/"+here); err != nil {
