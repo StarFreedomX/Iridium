@@ -7,6 +7,7 @@
 // colour for is 其他. Pure attribution (shares) for tests; the rows for the page (usage.tsx).
 import type { Agent, AgentQuota, QuotaWindow, Usage, UsageRow } from "./api/types.gen";
 import { t, useLang } from "./i18n";
+import { windowNote } from "./chat/meters";
 import { quotaKey, windowName } from "./quota";
 import { AGENTS, cn, Logo, Tip } from "./ui";
 
@@ -67,6 +68,8 @@ const toneText = (pct: number) => (pct >= 95 ? "text-err" : pct >= 80 ? "text-ne
  *  its sources' colours, gliding as they change. */
 function ShareRow({ agent, w, label, parts, color, name }: { agent: Agent; w: QuotaWindow; label: string; parts: [string, number][]; color: (id: string) => string; name: (id: string) => string }) {
   const pct = Math.max(0, Math.round(w.percent));
+  // When it resets, as the bars' popover says it (otae, 2026-12-09).
+  const note = windowNote(w, useLang());
   return (
     <li className="flex flex-col gap-1.5">
       <span className="flex h-4 min-w-0 items-center gap-2 text-xs">
@@ -74,6 +77,7 @@ function ShareRow({ agent, w, label, parts, color, name }: { agent: Agent; w: Qu
         <span className="min-w-0 flex-1 truncate text-ink-2" title={label}>
           {label}
         </span>
+        {note && <span className="shrink-0 text-ink-4 tabular-nums">{note}</span>}
         <span className={cn("shrink-0 tabular-nums transition-colors duration-(--dur-2)", toneText(pct))}>{pct}%</span>
       </span>
       <span role="meter" aria-label={label} aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100} className="flex h-1.5 w-full gap-px overflow-hidden rounded-full bg-fill">
