@@ -30,21 +30,15 @@ func (s *Server) wireSessions() {
 	s.far = sessions.NewRouter(local)
 	s.far.OnRemote = func(rm *sessions.Remote) {
 		rm.Here = s.farHere
-		rm.Caller = s.farCaller                                    // usagewho.go
+		rm.Caller = s.farCaller // usagewho.go
+		rm.Login = func(id string) string { r, _ := s.farOf(id); return r.Login }
 		rm.Takes = []string{sessions.TakesIr, sessions.TakesLinks} // withAgent, linkAgent; linkThere
 		rm.OnConnect = func() { s.openPending(rm) }
 		rm.OnState = func(key string, v json.RawMessage) {
 			s.hub.Set(key, v)
 			var st api.SessionState
 			if strings.HasPrefix(key, "session:") && json.Unmarshal(v, &st) == nil && st.ID != "" {
-				s.keepFarState(st)
-				// Its name changed there: settled in the channels here, the members read again.
-				name := st.AgentName
-				if was, ok := s.farNamed.Swap(st.ID, name); ok && was != name {
-					s.ch.Renamed(st.ID, was.(string))
-					s.membersChanged()
-					s.cardsChanged(false)
-				}
+				s.farState(st)
 			}
 		}
 		rm.OnDraft = func(d api.DraftEvent) {
@@ -73,6 +67,18 @@ func (s *Server) wireSessions() {
 			return nil, false
 		}
 		return provide(key)
+	}
+}
+
+// farState takes st, the state of a session another Iridium runs as that one said it: kept, and
+// its name, changed there, settled in the channels here, the members read again.
+func (s *Server) farState(st api.SessionState) {
+	s.keepFarState(st)
+	name := st.AgentName
+	if was, ok := s.farNamed.Swap(st.ID, name); ok && was != name {
+		s.ch.Renamed(st.ID, was.(string))
+		s.membersChanged()
+		s.cardsChanged(false)
 	}
 }
 
@@ -208,6 +214,20 @@ func (p linkPeer) Open(ctx context.Context, o sessions.Open) (string, error) {
 		switch h := s.st.Kept(drivesKey(app, o.Resume)); {
 		case p.Owns(o.Resume):
 			here = o.Resume
+		case s.st.Kept(droveKey(o.Resume)) == app:
+			// One B was done with (Close), back: B's again, if it is still here.
+			if _, err := s.ss.State(o.Resume); err != nil {
+				break
+			}
+			here = o.Resume
+			if err := s.st.Keep(session.DrivenKey+here, app+"/"+here); err != nil {
+				return "", err
+			}
+			if err := s.st.Keep(droveKey(here), ""); err != nil {
+				return "", err
+			}
+			s.m.Refresh([]string{here})
+			s.logf("server: session %s here runs for app %s again", here, app)
 		case h != "" && h != o.Resume && p.Owns(h):
 			here = h
 			if err := s.st.Keep(session.DrivenKey+here, app+"/"+here); err != nil {
@@ -277,8 +297,17 @@ func (p linkPeer) Close(ctx context.Context, id string) error {
 	if err := p.s.ss.Stop(ctx, id); err != nil && !errors.Is(err, session.ErrNotLive) {
 		return err
 	}
+	// Whose it was, kept: B may bring it back (an agent archived in its channel, back: Open
+	// with it as Resume).
+	if err := p.s.st.Keep(droveKey(id), p.whose()); err != nil {
+		return err
+	}
 	return p.s.st.Keep(session.DrivenKey+id, "")
 }
+
+// droveKey keeps whose session id was run for, B (linkPeer.whose), once B is done with it
+// (Close): B's to carry on again (Open with it as Resume).
+func droveKey(id string) string { return "drove:" + id }
 
 // Choices: what a session of the login shared with B may be started with here, as this
 // Iridium's own add menu has it for that kind.

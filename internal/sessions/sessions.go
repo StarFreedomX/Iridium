@@ -68,15 +68,34 @@ type Sessions interface {
 	SetPreset(ctx context.Context, id, preset string) error
 	SetUltracode(ctx context.Context, id string, on bool) error
 
-	// Its owner's alone: never asked over a link.
+	// Its approval mode, its "always allow" rules, a command line in its folder and what it
+	// writes (run: as Shell gave it).
 	SetMode(ctx context.Context, id, mode string) error
-	Rules(id string) ([]api.AllowRule, error)
-	ClearRules(id string) error
+	Rules(ctx context.Context, id string) ([]api.AllowRule, error)
+	ClearRules(ctx context.Context, id string) error
 	Shell(ctx context.Context, id, line, cwd string) (api.ShellStarted, error)
+	ShellRead(ctx context.Context, id, run string, from int64) (api.ShellOutput, error)
+	ShellStop(ctx context.Context, id, run string) error
+	// The agent's own ask (POST internal/sessions/<id>/confirm), made where it runs: never
+	// asked over a link.
 	AskApproval(ctx context.Context, id, reason string) (api.ApprovalState, error)
+
+	// Its agent: its name and its colour, where it runs (its state says them).
+	PatchAgent(ctx context.Context, id string, p AgentPatch) error
+	// Archive archives it (on) or brings it back: where it runs, as the manager does; one another
+	// Iridium runs, marked here, that one told it is done with it (Peer.Close, once it is in no
+	// channel) and asked to carry it on again (Open with it as Resume).
+	Archive(ctx context.Context, id string, on bool) error
 
 	// Watch is told every notice of every session from now on, in order per session.
 	Watch(f func(session.Notice))
+}
+
+// AgentPatch is what is changed of a session's agent (PatchAgent): its name ("": none), its
+// colour ("": none); nil, as it is.
+type AgentPatch struct {
+	Name  *string    `json:"name,omitempty"`
+	Color *api.Color `json:"color,omitempty"`
 }
 
 // UsageAsk is what Usage is asked for: the last Days days (1 to 366), By as GET internal/usage

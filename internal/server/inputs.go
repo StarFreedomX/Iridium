@@ -165,8 +165,8 @@ func (f relayFacts) AgentColors(ch string) (map[string]string, bool) {
 	out := map[string]string{}
 	for _, m := range ms {
 		if m.Agent() {
-			if c := s.st.Overlay(m.Session).Color; c != "" {
-				out[m.Session] = c
+			if c := s.agentColor(m.Session); c != "" {
+				out[m.Session] = string(c)
 			}
 		}
 	}

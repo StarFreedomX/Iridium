@@ -59,12 +59,22 @@ func (s *Server) sessionPatch(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := agentCtx(r)
 	defer cancel()
-	if err := s.patchAs(ctx, callerOf(r), id, p); err != nil {
-		if errors.Is(err, store.ErrUserNamed) || errors.Is(err, store.ErrNoWorkspace) {
-			s.discoverError(w, err) // its row's own: 409, 422
-		} else {
-			s.error(w, err)
+	// Its colour: its agent's, where it runs (colorAgent), once the rest is done (each
+	// checked: a refused rest leaves it as it was).
+	color := p.Color
+	p.Color = nil
+	if p != (api.SessionPatch{}) || color == nil {
+		if err := s.patchAs(ctx, callerOf(r), id, p); err != nil {
+			if errors.Is(err, store.ErrUserNamed) || errors.Is(err, store.ErrNoWorkspace) {
+				s.discoverError(w, err) // its row's own: 409, 422
+			} else {
+				s.error(w, err)
+			}
+			return
 		}
+	}
+	if err := s.colorAgent(ctx, callerOf(r), id, color); err != nil {
+		s.error(w, err)
 		return
 	}
 	reply(w, http.StatusOK, map[string]any{"ok": true})
@@ -185,7 +195,9 @@ func (s *Server) steer(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) rules(w http.ResponseWriter, r *http.Request) {
-	l, err := s.ss.Rules(r.PathValue("id"))
+	ctx, cancel := agentCtx(r)
+	defer cancel()
+	l, err := s.ss.Rules(ctx, r.PathValue("id"))
 	if err != nil {
 		s.fault(w, err)
 		return
@@ -194,5 +206,7 @@ func (s *Server) rules(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) clearRules(w http.ResponseWriter, r *http.Request) {
-	s.settle(w, s.ss.ClearRules(r.PathValue("id")))
+	ctx, cancel := agentCtx(r)
+	defer cancel()
+	s.settle(w, s.ss.ClearRules(ctx, r.PathValue("id")))
 }

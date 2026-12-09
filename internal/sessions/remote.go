@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -42,6 +43,9 @@ type Remote struct {
 	// who where it says none, that one's face (session.Call's Who, Name, Face; docs/link.md
 	// "用量"). nil: as it is.
 	Caller func(id string, c session.Call) session.Call
+	// Login is the login of that Iridium's session id was asked of it as (Open's Login), to ask it
+	// to carry it on again (Archive). nil: none.
+	Login func(id string) string
 
 	mu      sync.Mutex
 	conn    Conn
@@ -54,6 +58,9 @@ type Remote struct {
 	// each session: its notices say them, not where that Iridium has them from (Peer.From).
 	from     map[string]string
 	turnFrom map[string]string
+	// archived: those archived here (Archive): that Iridium done with them, their last states
+	// what is said of them.
+	archived map[string]bool
 }
 
 // Gives: that Iridium said it sends what (Hello.Gives), as it last connected.
@@ -65,7 +72,7 @@ func (r *Remote) Gives(what string) bool {
 
 // NewRemote is the sessions app's Iridium runs for this one.
 func NewRemote(app string) *Remote {
-	return &Remote{App: app, waiting: map[int64]chan Msg{}, last: map[string]*api.SessionState{}, from: map[string]string{}, turnFrom: map[string]string{}}
+	return &Remote{App: app, waiting: map[int64]chan Msg{}, last: map[string]*api.SessionState{}, from: map[string]string{}, turnFrom: map[string]string{}, archived: map[string]bool{}}
 }
 
 // Attach serves connection c, dialed by that Iridium, till it or ctx ends: its first message is
@@ -170,6 +177,7 @@ func (r *Remote) forget(id string) {
 	defer r.mu.Unlock()
 	delete(r.last, id)
 	delete(r.turnFrom, id)
+	delete(r.archived, id)
 }
 
 // Online: that Iridium is connected.
@@ -221,6 +229,9 @@ func (r *Remote) here(st *api.SessionState) {
 		r.Here(st)
 	}
 	st.Computer, st.Node, st.Offline = "", r.App, false
+	r.mu.Lock()
+	st.Archived = r.archived[st.ID]
+	r.mu.Unlock()
 }
 
 // Seed is session st.ID's last state as kept from before (this Iridium restarted): what it says
@@ -230,6 +241,9 @@ func (r *Remote) Seed(st api.SessionState) {
 	defer r.mu.Unlock()
 	if r.last[st.ID] == nil {
 		r.last[st.ID] = &st
+	}
+	if st.Archived {
+		r.archived[st.ID] = true
 	}
 }
 
@@ -349,6 +363,54 @@ func (r *Remote) Choices(ctx context.Context, login string) (api.AgentChoices, e
 	return c, err
 }
 
+// PatchAgent changes its agent there as p says (its name, its colour); its state is read again
+// at once and told (OnState), what it is called here settled before the caller goes on.
+func (r *Remote) PatchAgent(ctx context.Context, id string, p AgentPatch) error {
+	if err := r.call(ctx, "PatchAgent", nil, id, p); err != nil {
+		return err
+	}
+	r.told(id)
+	return nil
+}
+
+// Archive: archived (on), marked here, its last state what is said of it; that Iridium told it
+// is done with it once it is in no channel (Close, the server's). Back: that Iridium asked to
+// carry it on (Open with it as Resume, by the login it was asked of as: Login).
+func (r *Remote) Archive(ctx context.Context, id string, on bool) error {
+	if !on {
+		login := ""
+		if r.Login != nil {
+			login = r.Login(id)
+		}
+		got, err := r.Open(ctx, Open{Login: login, Resume: id, Only: true})
+		if err != nil {
+			return err
+		}
+		if got != id {
+			return fmt.Errorf("%w: that Iridium carries it on as %s", session.ErrNotFound, got)
+		}
+	}
+	r.mu.Lock()
+	if on {
+		r.archived[id] = true
+	} else {
+		delete(r.archived, id)
+	}
+	r.mu.Unlock()
+	r.told(id)
+	return nil
+}
+
+// told says session id's state as it is now (State) to OnState, as a push.
+func (r *Remote) told(id string) {
+	st, err := r.State(id)
+	if err != nil || r.OnState == nil {
+		return
+	}
+	b, _ := json.Marshal(st)
+	r.OnState("session:"+id, b)
+}
+
 // The calls of Sessions, each made there.
 
 func (r *Remote) State(id string) (*api.SessionState, error) {
@@ -357,12 +419,16 @@ func (r *Remote) State(id string) (*api.SessionState, error) {
 		r.mu.Lock()
 		last := r.last[id]
 		r.mu.Unlock()
-		if last != nil && errors.Is(err, ErrOffline) {
+		// Not connected, or archived here (done with there, Peer.Close): as it was last said.
+		r.mu.Lock()
+		archived := r.archived[id]
+		r.mu.Unlock()
+		if offline := errors.Is(err, ErrOffline); last != nil && (offline || archived && errors.Is(err, session.ErrNotFound)) {
 			cp := *last
 			if r.Here != nil {
 				r.Here(&cp)
 			}
-			cp.Computer, cp.Node, cp.Offline = "", r.App, true
+			cp.Computer, cp.Node, cp.Offline, cp.Archived = "", r.App, offline, archived
 			return &cp, nil
 		}
 		return nil, err
@@ -523,23 +589,60 @@ func (r *Remote) SetUltracode(ctx context.Context, id string, on bool) error {
 	return r.call(ctx, "SetUltracode", nil, id, on)
 }
 
-// Its owner's alone: refused there, so not asked (PeerMay).
-
-func (r *Remote) SetMode(ctx context.Context, id, mode string) error { return errOwners("SetMode") }
-func (r *Remote) Rules(id string) ([]api.AllowRule, error)           { return nil, errOwners("Rules") }
-func (r *Remote) ClearRules(id string) error                         { return errOwners("ClearRules") }
-func (r *Remote) Shell(ctx context.Context, id, line, cwd string) (api.ShellStarted, error) {
-	return api.ShellStarted{}, errOwners("Shell")
+func (r *Remote) SetMode(ctx context.Context, id, mode string) error {
+	return r.call(ctx, "SetMode", nil, id, mode)
 }
+func (r *Remote) Rules(ctx context.Context, id string) (l []api.AllowRule, err error) {
+	err = r.call(ctx, "Rules", []any{&l}, id)
+	return
+}
+func (r *Remote) ClearRules(ctx context.Context, id string) error {
+	return r.call(ctx, "ClearRules", nil, id)
+}
+
+// Shell: its run named as this Iridium names it (farRun), so that what it writes is asked of
+// that Iridium by it (Router.FarRun, ShellRead).
+func (r *Remote) Shell(ctx context.Context, id, line, cwd string) (st api.ShellStarted, err error) {
+	if err = r.call(ctx, "Shell", []any{&st}, id, line, cwd); err == nil && st.Run != "" {
+		st.Run = farRun(id, st.Run)
+	}
+	return
+}
+func (r *Remote) ShellRead(ctx context.Context, id, run string, from int64) (out api.ShellOutput, err error) {
+	at, there, ok := cutRun(run)
+	if !ok || at != id {
+		return out, session.ErrNoRun
+	}
+	err = r.call(ctx, "ShellRead", []any{&out}, id, there, from)
+	return
+}
+func (r *Remote) ShellStop(ctx context.Context, id, run string) error {
+	at, there, ok := cutRun(run)
+	if !ok || at != id {
+		return session.ErrNoRun
+	}
+	return r.call(ctx, "ShellStop", nil, id, there)
+}
+
+// AskApproval is the agent's own, asked where it runs: never here.
 func (r *Remote) AskApproval(ctx context.Context, id, reason string) (api.ApprovalState, error) {
-	return api.ApprovalState{}, errOwners("AskApproval")
+	return api.ApprovalState{}, fmt.Errorf("%w: AskApproval is the agent's own, asked at the Iridium it runs at", session.ErrBadRequest)
 }
 
 // Watch: its notices go to Notify.
 func (r *Remote) Watch(f func(session.Notice)) {}
 
-func errOwners(m string) error {
-	return fmt.Errorf("%w: %s is for the people of the Iridium it runs at", session.ErrBadRequest, m)
+// farRun is run, of session id at the Iridium that runs it, as this one names it:
+// "<id>~<run>" (Router.FarRun, cutRun).
+func farRun(id, run string) string { return id + "~" + run }
+
+// cutRun is the session and the run there of run (farRun); false: none such.
+func cutRun(run string) (id, there string, ok bool) {
+	i := strings.LastIndexByte(run, '~')
+	if i <= 0 || i == len(run)-1 {
+		return "", "", false
+	}
+	return run[:i], run[i+1:], true
 }
 
 var _ Sessions = (*Remote)(nil)

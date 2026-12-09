@@ -58,7 +58,10 @@ func (s *Server) shellRun(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) shellRead(w http.ResponseWriter, r *http.Request) {
 	from, _ := strconv.ParseInt(r.URL.Query().Get("from"), 10, 64)
-	out, err := s.m.ShellRead(r.PathValue("run"), max(0, from))
+	ctx, cancel := agentCtx(r)
+	defer cancel()
+	// Where it runs (sessions.Router.ShellRead: the run says its session).
+	out, err := s.ss.ShellRead(ctx, "", r.PathValue("run"), max(0, from))
 	if err != nil {
 		s.shellError(w, err)
 		return
@@ -69,7 +72,7 @@ func (s *Server) shellRead(w http.ResponseWriter, r *http.Request) {
 func (s *Server) shellStop(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := agentCtx(r)
 	defer cancel()
-	if err := s.m.ShellStop(ctx, r.PathValue("run")); errors.Is(err, session.ErrNoRun) {
+	if err := s.ss.ShellStop(ctx, "", r.PathValue("run")); errors.Is(err, session.ErrNoRun) {
 		s.shellError(w, err) // 422, as GET of one not there (it was a 500)
 	} else {
 		s.settle(w, err)

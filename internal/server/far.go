@@ -39,10 +39,12 @@ type farRow struct {
 	Pending bool `json:"pending,omitempty"`
 }
 
-// farSaved: when each one's state was last kept (farKeepEvery apart at most).
+// farSaved: when each one's state was last kept (farKeepEvery apart at most), and whether it
+// was archived then (kept at once as that changes).
 type farSaved struct {
-	mu sync.Mutex
-	at map[string]time.Time
+	mu       sync.Mutex
+	at       map[string]time.Time
+	archived map[string]bool
 }
 
 const farKeepEvery = 10 * time.Second
@@ -184,26 +186,29 @@ func (s *Server) farRenamed(app, old, next string) error {
 }
 
 // farHere makes st, a state of the Iridium that runs it, this one's: what this one keeps of it
-// over that one's (its name, group, colour; the channels it is in here; where it was started).
+// over that one's (its name, group; the channels it is in here; where it was started). Its
+// colour is that one's, as its name is (Sessions.PatchAgent); whether it is archived here, the
+// Remote's to say (Sessions.Archive).
 func (s *Server) farHere(st *api.SessionState) {
 	o := s.st.Overlay(st.ID)
-	st.Name, st.Pinned, st.Workspace, st.Color, st.Order = o.Name, o.Pinned, o.Workspace, api.Color(o.Color), o.Order
+	st.Name, st.Pinned, st.Workspace, st.Order = o.Name, o.Pinned, o.Workspace, o.Order
 	st.Archived, st.Own, st.Launcher, st.Opener, st.Subagent, st.Parent, st.Call = false, false, "", "", false, "", ""
 	st.Agents, st.In = s.channelOf(st.ID)
 	st.Spawned = s.spawnedOf(st.ID)
 }
 
-// keepFarState keeps st, a session's state another Iridium said, now and then.
+// keepFarState keeps st, a session's state another Iridium said, now and then; at once as it is
+// archived here or brought back (Sessions.Archive), which its last state says after a restart.
 func (s *Server) keepFarState(st api.SessionState) {
 	s.farSaved.mu.Lock()
 	if s.farSaved.at == nil {
-		s.farSaved.at = map[string]time.Time{}
+		s.farSaved.at, s.farSaved.archived = map[string]time.Time{}, map[string]bool{}
 	}
-	if time.Since(s.farSaved.at[st.ID]) < farKeepEvery {
+	if time.Since(s.farSaved.at[st.ID]) < farKeepEvery && s.farSaved.archived[st.ID] == st.Archived {
 		s.farSaved.mu.Unlock()
 		return
 	}
-	s.farSaved.at[st.ID] = time.Now()
+	s.farSaved.at[st.ID], s.farSaved.archived[st.ID] = time.Now(), st.Archived
 	s.farSaved.mu.Unlock()
 	st.Offline = false
 	b, err := json.Marshal(st)
@@ -265,7 +270,8 @@ func (s *Server) farOf(id string) (farRow, bool) {
 }
 
 // farLeft: session id, another Iridium's, is in no channel here any more: that Iridium is told
-// this one has done with it, and it is forgotten here.
+// this one has done with it, and it is forgotten here; one archived (Sessions.Archive) kept, its
+// last state saying so, to be brought back.
 func (s *Server) farLeft(ctx context.Context, id string) {
 	r, ok := s.farOf(id)
 	if !ok || len(s.ch.Of(id)) > 0 {
@@ -274,12 +280,29 @@ func (s *Server) farLeft(ctx context.Context, id string) {
 	if err := s.far.Remote(r.App).Close(ctx, id); err != nil {
 		s.logf("server: session %s elsewhere: telling it done with: %v", id, err)
 	}
+	if st, err := s.ss.State(id); err == nil && st.Archived {
+		return
+	}
 	s.far.Drop(id)
 	for _, k := range []string{farPrefix + id, farStatePrefix + id} {
 		if err := s.st.Keep(k, ""); err != nil {
 			s.logf("server: session %s elsewhere: forgetting it: %v", id, err)
 		}
 	}
+}
+
+// agentColor is the colour of session id's agent: its session's tag here; one another Iridium
+// runs, as that one's state says it (farHere).
+func (s *Server) agentColor(id string) api.Color {
+	if s.far != nil {
+		if st, far := s.far.FarLast(id); far {
+			if st == nil {
+				return ""
+			}
+			return st.Color
+		}
+	}
+	return api.Color(s.st.Overlay(id).Color)
 }
 
 // linkMember checks a member asked for as another Iridium's agent: app is one here, connected,

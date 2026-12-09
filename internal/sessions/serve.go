@@ -18,8 +18,7 @@ import (
 )
 
 // PeerMay are the calls another Iridium may make of a session this one runs for it: what a
-// person in its channel does with the agent there. Its mode, its rules, a command line in its
-// folder, an approval asked: this Iridium's own people's alone (kumo, 2026-12-05).
+// person in its channel does with the agent there, or the channel itself.
 var PeerMay = map[string]bool{
 	"State": true, "End": true, "Where": true, "Messages": true, "Raw": true, "Full": true, "Image": true,
 	"InTurn": true, "AskKind": true, "IsCommand": true, "RunsItself": true, "SessionPresets": true, "File": true, "Upload": true, "Quota": true, "Usage": true,
@@ -27,6 +26,9 @@ var PeerMay = map[string]bool{
 	"Continue": true, "Steer": true, "Interrupt": true, "Stop": true, "StopTask": true,
 	"Answer": true, "AnswerCard": true, "Press": true,
 	"SetModel": true, "SetEffort": true, "SetPreset": true, "SetUltracode": true,
+	// Free across a Link (kumo, 2026-12-09): what works here works the same there.
+	"SetMode": true, "Rules": true, "ClearRules": true, "Shell": true, "ShellRead": true, "ShellStop": true,
+	"PatchAgent": true,
 }
 
 // Open is what another Iridium asks a session of: the login shared with it (a role, a kind of
