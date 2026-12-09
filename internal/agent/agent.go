@@ -174,11 +174,13 @@ type (
 	// TurnStart: the agent left idle. Input: the message that began the turn, if the driver can tell.
 	TurnStart struct{ Input string }
 	// TurnEnd: back to idle. Reply: its last assistant message. Background: tasks still run, and
-	// one ending wakes the agent for another turn. CompactOnly: the turn only compacted.
+	// one ending wakes the agent for another turn. CompactOnly: the turn only compacted. Queued:
+	// the inputs sent to the agent that it has yet to take (Claude's queue): the next turn's.
 	TurnEnd struct {
 		Reply       string
 		Background  bool
 		CompactOnly bool
+		Queued      []string
 	}
 	// TurnFailed: the turn going on ends in an error (an API's: no balance, a key refused, a
 	// limit), Why its words; told before its TurnEnd. Claude's is in its record (api_error).

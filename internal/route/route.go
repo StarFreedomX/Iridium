@@ -105,6 +105,15 @@ func (r *Router) Watch(n session.Notice) {
 	case session.NoticeTurnEnd, session.NoticeEnded:
 		r.mu.Lock()
 		delete(r.now, n.Session)
+		// What the turn did not take after all (it waits in its agent still): no turn's till the
+		// next takes it, so this one's end leaves its call open.
+		cs := r.open[n.Session]
+		for i := range cs {
+			if cs[i].Turn == n.Turn && cs[i].Input != "" && slices.Contains(n.Waiting, cs[i].Input) {
+				cs[i].Turn = ""
+				r.save(cs[i])
+			}
+		}
 		r.mu.Unlock()
 	case session.NoticeMessage, session.NoticeWriting, session.NoticeTool:
 		if n.Turn != "" {

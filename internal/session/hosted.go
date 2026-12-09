@@ -1044,7 +1044,11 @@ func (h *Hosted) onEvent(e agent.Event) {
 		}
 		failed := h.turnFailed
 		h.turnFailed = ""
-		note(Notice{Kind: NoticeTurnEnd, Text: transcript.WithoutNameLines(e.Reply), Background: e.Background, Waiting: h.waitingLocked(), Failed: failed})
+		// Sent to its agent, which has yet to take them (an interrupt ends the turn with a message
+		// in Claude's queue, which begins the next with no idle between): not this turn's, told
+		// taken again after its end, as the next one's.
+		note(Notice{Kind: NoticeTurnEnd, Text: transcript.WithoutNameLines(e.Reply), Background: e.Background, Waiting: append(h.waitingLocked(), e.Queued...), Failed: failed})
+		h.heldTaken = append(h.heldTaken, e.Queued...)
 		h.takenLocked(note) // given after its last words: the next turn's
 	case agent.TurnFailed:
 		h.logf("turn failed: %s", e.Why)

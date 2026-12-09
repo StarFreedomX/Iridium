@@ -78,8 +78,9 @@ type Notice struct {
 	Asked bool
 	// Failed, at a turn's end: why it failed, as its agent said (agent.TurnFailed); "" it did not.
 	Failed string
-	// Waiting, at a turn's end: the inputs that still wait in the queue, which the turn did not
-	// take (what was given before it ended and is not among them, it took).
+	// Waiting, at a turn's end: the inputs that still wait in the queue, or in the agent's own
+	// (sent, not taken by it yet: told taken again after the end, the next turn's), which the
+	// turn did not take (what was given before it ended and is not among them, it took).
 	Waiting []string
 	// From, on a turn's start and an ask: the terminal that began the turn; Via, the session whose
 	// agent sent the message that began it (ir send, ir new), if one did.

@@ -160,3 +160,49 @@ func TestQueueRoutes(t *testing.T) {
 	}
 
 }
+
+// A message said to an agent at work waits in the agent (Claude's queue); the turn interrupted,
+// it begins the next one with no idle between. That turn is the message's: what its agent's ir
+// asks then is asked for who said it, where it was said (kumo, 2026-12-09: the turn was taken for
+// one the agent began itself, and its ir sh at the Iridium that called it was answered here).
+func TestInterruptedQueuedCall(t *testing.T) {
+	t.Parallel()
+	p := newHTTPRig(t)
+	ch, _ := createAt(p.t, pageClient(p.s), p.base, api.NewSession{Agent: api.AgentClaude, Cwd: atHost(p.work), Text: "one BUSY"})
+	id := agentAt(p.t, pageClient(p.s), p.base, ch)
+	var first string
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		if c, ok := p.s.route.WorkChannel(id); ok && c.Turn != "" {
+			first = c.Turn
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("no turn")
+		}
+	}
+	var ms api.ChannelMembers
+	p.do("GET", "/v1/internal/channels/"+ch+"/members", nil, &ms)
+	nick := ""
+	for _, m := range ms.Members {
+		if m.Session == id {
+			nick = m.Nick
+		}
+	}
+	code, later := sendAt(p.t, pageClient(p.s), p.base, ch, api.Send{Text: "@" + nick + " two BUSY LATER"})
+	if code != 200 || later.Seq == 0 {
+		t.Fatalf("said: %d %+v", code, later)
+	}
+	if code := p.do("POST", "/v1/internal/sessions/"+id+"/interrupt", nil, nil); code != 200 {
+		t.Fatalf("interrupt: %d", code)
+	}
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		c, ok := p.s.route.WorkChannel(id)
+		if ok && c.Turn != first && c.Channel == ch && c.Seq == later.Seq {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the next turn's call: %+v %v (the first turn %s)", c, ok, first)
+		}
+	}
+	p.do("POST", "/v1/internal/sessions/"+id+"/interrupt", nil, nil)
+}

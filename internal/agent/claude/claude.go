@@ -1005,7 +1005,7 @@ func (d *Driver) move(s agent.State, input string) {
 	if s != agent.Idle {
 		return
 	}
-	end := agent.TurnEnd{Reply: d.reply, Background: len(d.tasks) > 0, CompactOnly: d.sent == "compact"}
+	end := agent.TurnEnd{Reply: d.reply, Background: len(d.tasks) > 0, CompactOnly: d.sent == "compact", Queued: slices.Clone(d.waiting)}
 	d.sent = ""
 	d.EmitLocked(end)
 }
