@@ -610,8 +610,8 @@ var schema = []string{
 	`ALTER TABLE channel_scripts ADD COLUMN color TEXT NOT NULL DEFAULT '';`,
 }
 
-// idleConns is how many connections to the database are kept open while unused.
-const idleConns = 16
+// Each connection has its own SQLite page cache. Keep the pool warm between bursts.
+const maxConns = 16
 
 // steps run in Go after the migration of their version, in the same transaction.
 var steps = map[int]func(*sql.Tx) error{35: indexChannelMessages, 37: nicksOfSessions, 60: copiesSaidElsewhere, 64: eventsOfNow, 65: callsOfMeta, 69: ledgersOfBefore, 73: onTrimmed}
@@ -639,14 +639,16 @@ func Open(path string) (*Store, error) {
 	if err := private(path); err != nil {
 		return nil, err
 	}
-	dsn := "file:" + path + "?_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)&_pragma=foreign_keys(1)&_pragma=synchronous(NORMAL)&_txlock=immediate"
+	// Per connection: an 8 MiB page cache and at most 16 MiB of WAL retained
+	// on reuse after checkpoint. Active readers can keep a larger WAL in use.
+	dsn := "file:" + path + "?_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)&_pragma=foreign_keys(1)" +
+		"&_pragma=synchronous(NORMAL)&_pragma=cache_size(-8192)&_pragma=journal_size_limit(16777216)&_txlock=immediate"
 	db, err := sql.Open("sqlite", dsn)
 	if err != nil {
 		return nil, err
 	}
-	// Connections are kept, not opened anew for each burst (database/sql keeps two): a new one
-	// reads the schema and has no page of the file yet.
-	db.SetMaxIdleConns(idleConns)
+	db.SetMaxOpenConns(maxConns)
+	db.SetMaxIdleConns(maxConns)
 	if err := backup(db, path); err != nil {
 		db.Close()
 		return nil, fmt.Errorf("store %s: a copy before the upgrade: %w", path, err)
@@ -1345,7 +1347,6 @@ func (s *Store) UsageByDay(at int64, terminals ...string) ([]UsageDay, error) {
 // each row without a cost of its own priced by price (nil: none), row by row, before they are
 // summed; of narrows and groups them (UsageOf).
 func (s *Store) UsageBy(at int64, bucket func(time.Time) string, price Price, of UsageOf, terminals ...string) ([]UsageDay, error) {
-	keep := of.Keep
 	q := `SELECT at, terminal, via, IFNULL(machine, ''), session, channel, agent, model, input, output, cache_read, cache_write, cost_usd, source FROM usage WHERE at >= ?`
 	args := []any{at}
 	if len(terminals) > 0 {
@@ -1365,25 +1366,42 @@ func (s *Store) UsageBy(at int64, bucket func(time.Time) string, price Price, of
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
 	type key struct{ day, terminal, via, machine, source, agent, model string }
-	index := map[key]int{}
-	var out []UsageDay
+	type usageRow struct {
+		key
+		session, channel                         string
+		at, input, output, cacheRead, cacheWrite int64
+		cost                                     sql.NullFloat64
+	}
+	// Filters and pricing may query this store. Release the connection before
+	// calling any of them, including when the pool has only one connection.
+	var usage []usageRow
 	for rows.Next() {
-		var ms int64
-		var k key
-		var in, o, cr, cw int64
-		var cost sql.NullFloat64
-		var session, channel string
-		if err := rows.Scan(&ms, &k.terminal, &k.via, &k.machine, &session, &channel, &k.agent, &k.model, &in, &o, &cr, &cw, &cost, &k.source); err != nil {
+		var r usageRow
+		if err := rows.Scan(&r.at, &r.terminal, &r.via, &r.machine, &r.session, &r.channel, &r.agent, &r.model,
+			&r.input, &r.output, &r.cacheRead, &r.cacheWrite, &r.cost, &r.source); err != nil {
+			rows.Close()
 			return nil, err
 		}
-		if keep != nil && !keep(k.machine) || of.Sessions != nil && !of.Sessions(session) {
+		usage = append(usage, r)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+
+	index := map[key]int{}
+	var out []UsageDay
+	for _, r := range usage {
+		if of.Keep != nil && !of.Keep(r.machine) || of.Sessions != nil && !of.Sessions(r.session) {
 			continue
 		}
-		k.day = bucket(time.UnixMilli(ms))
+		k := r.key
+		k.day = bucket(time.UnixMilli(r.at))
 		if of.ByChannel {
-			k.day = channel
+			k.day = r.channel
 		}
 		i, ok := index[k]
 		if !ok {
@@ -1393,19 +1411,19 @@ func (s *Store) UsageBy(at int64, bucket func(time.Time) string, price Price, of
 		}
 		d := &out[i]
 		d.Turns++
-		d.Input += in
-		d.Output += o
-		d.CacheRead += cr
-		d.CacheWrite += cw
-		if cost.Valid && cost.Float64 > 0 {
-			d.CostUSD += cost.Float64
+		d.Input += r.input
+		d.Output += r.output
+		d.CacheRead += r.cacheRead
+		d.CacheWrite += r.cacheWrite
+		if r.cost.Valid && r.cost.Float64 > 0 {
+			d.CostUSD += r.cost.Float64
 		} else if price != nil {
-			if c, ok := price(k.model, in, o, cr, cw); ok {
+			if c, ok := price(k.model, r.input, r.output, r.cacheRead, r.cacheWrite); ok {
 				d.CostUSD += c
 			}
 		}
 	}
-	return out, rows.Err()
+	return out, nil
 }
 
 // ---- the plugin outbox ----
