@@ -20,6 +20,7 @@ import (
 	"github.com/kumoSleeping/iridium/internal/install"
 	"github.com/kumoSleeping/iridium/internal/launchd"
 	"github.com/kumoSleeping/iridium/internal/node"
+	"github.com/kumoSleeping/iridium/internal/store"
 	"github.com/kumoSleeping/iridium/internal/update"
 	"github.com/kumoSleeping/iridium/internal/version"
 )
@@ -222,11 +223,14 @@ type envFlag []string
 func (e *envFlag) String() string     { return strings.Join(*e, " ") }
 func (e *envFlag) Set(v string) error { *e = append(*e, v); return nil }
 
-// newUpdater looks for new versions where the config says, carrying its state on h.
-func newUpdater(cfg config.Config, h *hub.Hub) *update.Updater {
+// newUpdater looks for new versions where the config says, carrying its state on h; beta says
+// whether Beta 更新 is on now.
+func newUpdater(cfg config.Config, h *hub.Hub, beta func() bool) *update.Updater {
 	return update.New(update.Options{
 		Source:  cfg.Update.Source(update.DefaultSource),
 		Current: version.Version,
+		Beta:    beta,
+		Schema:  store.Schema(),
 		Publish: func(s api.UpdateState) { h.Set("update", s) },
 		Restart: func() error {
 			// After the reply that says so has gone out.

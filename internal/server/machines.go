@@ -228,7 +228,7 @@ func staleExecutor(program, host string) string {
 	if !ok || (name != "iridium" && name != "ir-app" && name != "ir-computer") {
 		return ""
 	}
-	if !version.IsRelease(host) || !version.IsRelease(v) || !update.Newer(host, v) {
+	if !version.IsRelease(host) || !version.IsTagged(v) || !update.Newer(host, v) {
 		return ""
 	}
 	return v

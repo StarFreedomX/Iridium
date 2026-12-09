@@ -6,7 +6,8 @@
 # is a bundle, scripts/app-bundle.sh), install.sh and install.ps1 (the install script installing
 # this release), SHA256SUMS, and
 # notes.md: the commits since the last tag (what the settings page shows), then after the marker
-# internal/update.NotesEnd the sizes and how to install.
+# internal/update.NotesEnd the database schema it migrates to (<!-- iridium:schema N -->), the
+# sizes and how to install.
 #
 #   scripts/release.sh v1.2.0 dist          both steps
 #   scripts/release.sh v1.2.0 dist build    the binaries and archives, a row of the notes each in dist/rows
@@ -39,6 +40,9 @@ build() {
 		echo "release: no build of the desktop app's pages (run npm run build:app in web/)" >&2
 		exit 1
 	fi
+	# The database schema this release migrates to, told in its notes (finish): an Iridium installing
+	# a beta by itself reads it first and leaves one that migrates to a person (internal/update).
+	"$GO" run ./internal/store/schemaver >"$out/schema"
 	ldflags="-s -w -X github.com/kumoSleeping/iridium/internal/version.Version=$version -X github.com/egoist/mygo.production=1"
 	# The platforms side by side, each one's builds in turn (they share what is compiled for it); one
 	# at a time they took most of the release's time. A row of the notes each, put in order once all
@@ -88,6 +92,7 @@ finish() {
 		git log --no-merges --format='- %s' "${prev:+$prev..}HEAD" 2>/dev/null | head -50
 		echo
 		echo "<!-- iridium:assets -->"
+		[ ! -s "$out/schema" ] || echo "<!-- iridium:schema $(cat "$out/schema") -->"
 		echo
 		echo "| 平台 | 二进制 | 下载（tar.gz） |"
 		echo "|---|---|---|"
@@ -95,7 +100,7 @@ finish() {
 	for p in $platforms; do
 		cat "$rows/iridium-${p%/*}-${p#*/}" >>"$out/notes.md" || { echo "release: no build for $p" >&2; exit 1; }
 	done
-	rm -rf "$rows"
+	rm -rf "$rows" "$out/schema"
 	(cd "$out" && sha256sum iridium-*.tar.gz iridium-app-* >SHA256SUMS)
 	# The install script as this release's own assets (internal/joinscript): installing this release
 	# from GitHub; an Iridium serves the same script with its own version.

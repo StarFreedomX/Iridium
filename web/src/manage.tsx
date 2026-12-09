@@ -28,7 +28,7 @@ import { mayShell } from "./tty/open";
 import { TermRows } from "./tty/rows";
 import { AuthenticatorFold, AuthenticatorState, DevicesCount, DevicesFold, devicesQ } from "./devices";
 import { AddItemRow, Disc, ItemRow } from "./itemrow";
-import { SignOut, UpdateItem } from "./system";
+import { BetaSwitch, SignOut, UpdateItem } from "./system";
 import { GitHubFold, GitHubWho, githubQ } from "./github";
 import { t, useLang } from "./i18n";
 import { PublicLine, usePublic } from "./publicaccess";
@@ -601,8 +601,8 @@ function InstallRow({ rail }: { rail?: boolean }) {
   );
 }
 
-/** The Iridium this page talks to: its face (pressed, changed), its version and the update, 公网访问
- *  read only (ir public turns it on or off). */
+/** The Iridium this page talks to: its face (pressed, changed), its version and the update, Beta
+ *  更新 (betas offered too), 公网访问 read only (ir public turns it on or off). */
 function IrPage() {
   const irFace = useFacePick((b) => api.serverFace(b), t("apps.serverFace"));
   return (
@@ -623,6 +623,7 @@ function IrPage() {
         <div className="flex flex-col px-2">
           <UpdateItem manages shown />
         </div>
+        <BetaSwitch />
         <Field label={t("public.title")}>
           <PublicLine />
         </Field>

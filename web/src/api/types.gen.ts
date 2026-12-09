@@ -3198,6 +3198,11 @@ export interface Settings {
    * hosted agents are told it from their next start.
    */
   lang: string;
+  /**
+   * Beta: Beta 更新, betas (v0.2.123-beta.1) offered as updates too, wherever the update is
+   * looked for (config update.beta; kumo, 2026-12-09). Off: stable releases only.
+   */
+  beta: boolean;
 }
 /**
  * SettingsPatch changes what it gives and nothing else. A mode "" goes back to the agent's own.
@@ -3207,6 +3212,7 @@ export interface SettingsPatch {
   quotaHidden?: string[];
   modes?: { [key: string]: string};
   lang?: string;
+  beta?: boolean;
 }
 
 //////////

@@ -17,6 +17,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"syscall"
+	"time"
 
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/cli"
@@ -37,6 +38,7 @@ import (
 	"github.com/kumoSleeping/iridium/internal/server"
 	"github.com/kumoSleeping/iridium/internal/session"
 	"github.com/kumoSleeping/iridium/internal/store"
+	"github.com/kumoSleeping/iridium/internal/update"
 	"github.com/kumoSleeping/iridium/internal/version"
 )
 
@@ -126,6 +128,11 @@ func irMain(args []string) int {
 // till an update asks for the new binary (restart), which then takes its sockets over (handover,
 // docs/public.md "更新不断连").
 func serve(cfgPath string) int {
+	// A beta installed by itself that did not stay up: the binary before put back, which the
+	// service manager starts (update.StartTrial).
+	if exe, err := update.OwnExe(); err == nil && update.StartTrial(exe, version.Version, log.Printf) {
+		return 1
+	}
 	code, socks := serveOnce(cfgPath)
 	if socks == nil {
 		return code
@@ -256,7 +263,7 @@ func serveOnce(cfgPath string) (code int, socks []handoff.Socket) {
 		return cli.RunAt(args, stdout, stderr, hc, cli.At{Machine: machine, Session: session, Cwd: cwd})
 	}
 	srv.Joins = joins{}
-	srv.Updater = newUpdater(cfg, h)
+	srv.Updater = newUpdater(cfg, h, srv.Beta)
 	h.Set("update", srv.Updater.State())
 	srv.Prices = pricing.Open(state)
 	srv.Discover, srv.FolderRoots = d, cfg.FolderRoots
@@ -275,6 +282,13 @@ func serveOnce(cfgPath string) (code int, socks []handoff.Socket) {
 		}
 	}()
 	go srv.Updater.Clean()
+	// Betas installed by themselves while Beta 更新 is on (update.Auto); one on trial kept once it
+	// has run a while.
+	go srv.Updater.Auto(ctx, srv.SinceUse)
+	if exe, err := update.OwnExe(); err == nil {
+		t := time.AfterFunc(update.TrialFor, func() { update.PassTrial(exe, version.Version) })
+		defer t.Stop()
+	}
 	go srv.Prices.Run(ctx)
 	srv.Tunnel = newTunnel(cfgPath, cfg, launcher(state))
 	srv.Tunnel.Changed = func() { h.Set("public", srv.PublicState(context.Background())) }

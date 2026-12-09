@@ -33,9 +33,62 @@ func TestNewer(t *testing.T) {
 		{"1.0.0+build", "0.9", true},
 		// A build from source (scripts/version.sh) is newer than the release before it, older than the next.
 		{"v0.1.0", "v0.1.1-dev.3+g1db5968.dirty", false}, {"v0.1.1", "v0.1.1-dev.3+g1db5968", true},
+		// A beta (kumo, 2026-12-09) is older than its release, newer than the one before.
+		{"v0.2.123", "v0.2.123-beta+g1a2b3c4", true}, {"v0.2.123-beta+g1a2b3c4", "v0.2.123", false},
+		{"v0.2.123-beta+g1a2b3c4", "v0.2.122", true}, {"v0.2.123-beta+g1a2b3c4", "v0.2.123-beta+g9f8e7d6", false},
 	} {
 		if got := Newer(c.a, c.b); got != c.want {
 			t.Errorf("Newer(%q, %q) = %v", c.a, c.b, got)
+		}
+	}
+}
+
+// What is offered over this binary (kumo, 2026-12-09): a newer release; with betas on, a beta of
+// another commit and of this number or past it, never over the release of its number.
+func TestOffers(t *testing.T) {
+	for _, c := range []struct {
+		v, current string
+		pre, want  bool
+	}{
+		{"v0.2.123", "v0.2.122", false, true},
+		{"v0.2.123-beta+g1a2b3c4", "v0.2.122", false, false},
+		{"v0.2.123-beta+g1a2b3c4", "v0.2.122", true, true},
+		{"v0.2.123-beta+g1a2b3c4", "v0.2.123-beta+g9f8e7d6", true, true},          // another commit
+		{"v0.2.123-beta+g1a2b3c4", "v0.2.123-beta+g1a2b3c4", true, false},         // this one
+		{"v0.2.123-beta+g1a2b3c4", "v0.2.123", true, false},                       // its release out already
+		{"v0.2.123-beta+g1a2b3c4", "v0.2.124-beta+g9f8e7d6", true, false},         // older
+		{"v0.2.123-beta+g1a2b3c4", "v0.2.123-dev.4+g1a2b3c4d.dirty", true, false}, // a build of its commit
+		{"v0.2.123-beta+g1a2b3c4", "v0.2.123-dev.4+g9f8e7d6", true, true},
+		{"v0.2.123", "v0.2.123-beta+g1a2b3c4", false, true}, // a beta running, the switch off: its release
+		{"v0.2.122", "v0.2.123-beta+g1a2b3c4", false, false},
+	} {
+		u := New(Options{Current: c.current})
+		if got := u.offers(c.v, c.pre); got != c.want {
+			t.Errorf("offers(%s) over %s, pre %v: %v", c.v, c.current, c.pre, got)
+		}
+	}
+}
+
+// The release looked at with betas on: the newest beta by publish time, unless a release of its
+// number or past it is out.
+func TestPick(t *testing.T) {
+	rel := func(tag string, pre bool, at string) release { return release{Tag: tag, Pre: pre, At: at} }
+	for _, c := range []struct {
+		rs   []release
+		want string
+	}{
+		{[]release{rel("v0.2.122", false, "2026-12-01T00:00:00Z"), rel("v0.2.123-beta+gaaaaaaa", true, "2026-12-03T00:00:00Z"), rel("v0.2.123-beta+gbbbbbbb", true, "2026-12-02T00:00:00Z")}, "v0.2.123-beta+gaaaaaaa"},
+		{[]release{rel("v0.2.123", false, "2026-12-04T00:00:00Z"), rel("v0.2.123-beta+gaaaaaaa", true, "2026-12-05T00:00:00Z")}, "v0.2.123"},
+		{[]release{rel("v0.2.123", false, "2026-12-04T00:00:00Z"), rel("v0.2.124-beta+gaaaaaaa", true, "2026-12-05T00:00:00Z")}, "v0.2.124-beta+gaaaaaaa"},
+		{[]release{rel("v0.2.122", false, ""), {Tag: "v0.2.123-beta+gaaaaaaa", Pre: true, Draft: true}, rel("v0.2.123-beta.1", true, "2026-12-09T00:00:00Z")}, "v0.2.122"},
+		{nil, ""},
+	} {
+		got := ""
+		if r := pick(c.rs); r != nil {
+			got = r.Tag
+		}
+		if got != c.want {
+			t.Errorf("pick: %s, want %s", got, c.want)
 		}
 	}
 }

@@ -5,7 +5,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useQuery } from "../api/query";
 import { api } from "../api/client";
 import type { Home, Need, Release, Session } from "../api/types.gen";
-import { keptQuery, useApps, useMachines, useMe, useUpdate } from "../data";
+import { keptQuery, useApps, useMachines, useMe, useUpdate, versionShown } from "../data";
 import { usePublic } from "../publicaccess";
 import { useCarried, useConfirms, useList } from "../store";
 import { t } from "../i18n";
@@ -67,6 +67,6 @@ export function useStats(): Stat[] {
     { key: "passkeys", n: String(passkeys), sub: passkeys ? "" : t("home.none") },
     { key: "apps", n: String(apps.length), sub: apps[0]?.name ?? "" },
     { key: "public", n: pub?.origin ? t("home.on") : t("home.off"), sub: pub?.origin ? host(pub.origin) : "" },
-    { key: "version", n: (up?.current ?? "").replace(/^v/, "").replace(/[-+].*$/, "") || "—", sub: up?.available ? t("home.newer") : up?.current ? t("home.latest") : "" },
+    { key: "version", n: versionShown(up?.current ?? "") || "—", sub: up?.available ? t("home.newer") : up?.current ? t("home.latest") : "" },
   ];
 }

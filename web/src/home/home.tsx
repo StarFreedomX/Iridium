@@ -21,7 +21,7 @@ import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 
 import { api, queryClient } from "../api/client";
 import { reduced } from "../motion";
 import { HomeOnlineMax, WebApp, type Agent, type HomeLogin, type HomeWindow, type Release, type Role, type Session } from "../api/types.gen";
-import { useApps, useManages, useUpdate } from "../data";
+import { useApps, useManages, useUpdate, versionShown } from "../data";
 import { FileWindow } from "../file-window";
 import { t, tIn, useLang, type Lang } from "../i18n";
 import { createAt } from "../places";
@@ -393,7 +393,9 @@ const UPDATE_AT = "ir:homeUpdateAt", UPDATE_EVERY = 10 * 60_000;
  *  built in, asked for as the page opens); at its foot 历史, the big window with every version. */
 function VersionKey({ version, phone, big, newer, history }: { version: string; phone?: boolean; big?: boolean; newer?: boolean; history: () => void }) {
   const logs = useChangelog();
-  const r = logs.find((x) => x.version === version) ?? logs[0];
+  // A beta (0.2.123-beta) has no changelog of its own (docs/changelog.md): its release's once
+  // there, else the newest.
+  const r = logs.find((x) => x.version === version.replace(/-.*$/, "")) ?? logs[0];
   const [open, setOpen] = useState(false);
   return (
     <Popover.Root open={open} onOpenChange={setOpen}>
@@ -545,7 +547,7 @@ export function Home({ onList }: { onList?: () => void } = {}) {
   // Installed just now, no usage yet: the capsule alone (everyone's, whichever is shown).
   const first = list !== undefined && list.length === 0 && week === 0;
   const waveShown = !first && days.length > 1;
-  const version = (up?.current ?? sums?.version ?? logs[0]?.version ?? "").replace(/^v/, "").replace(/[-+].*$/, "");
+  const version = versionShown(up?.current ?? sums?.version ?? logs[0]?.version ?? "");
   // With 风味装饰 (kumo, 2026-12-08: off, none), the people online walk the line, then faces of
   // agents and roles (climbers.tsx, walkersOf).
   const fun = useFun();

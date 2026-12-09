@@ -50,8 +50,9 @@ var offered struct {
 func (o *Options) newer(ctx context.Context, ex *executor.Executor, r wire.HelloReply, restart func()) {
 	// Up only (kumo, 2026-11-23): this binary is the desktop app too, and an Iridium of an older
 	// release took the whole app back with it (v0.2.53 installed, v0.2.52 over it a minute after);
-	// joined to several, the newest leads. An older one is spoken to as it is (wire.Protocol).
-	if !o.prog().Update || !version.Release() || !version.IsRelease(r.Version) || !update.Newer(r.Version, version.Version) {
+	// joined to several, the newest leads. An older one is spoken to as it is (wire.Protocol). A
+	// beta here follows a newer release; none is followed to a beta (kumo, 2026-12-09).
+	if !o.prog().Update || !version.Tagged() || !version.IsRelease(r.Version) || !update.Newer(r.Version, version.Version) {
 		return
 	}
 	offered.Lock()

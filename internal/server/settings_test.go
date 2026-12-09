@@ -84,6 +84,33 @@ func TestSettings(t *testing.T) {
 		t.Fatalf("never: %+v", st)
 	}
 
+	// Beta 更新 (kumo, 2026-12-09): off by default, saved under update.beta, the updater's switch.
+	if st.Beta || l.s.Beta() {
+		t.Fatalf("beta on by default: %+v", st)
+	}
+	on, off := true, false
+	l.want(200, "web", "PUT", "/v1/internal/settings", api.SettingsPatch{Beta: &on}, &st)
+	if saved, _ := config.Load(path); !st.Beta || !l.s.Beta() || !saved.Update.Beta {
+		t.Fatalf("beta on: %+v, file %+v", st, saved.Update)
+	}
+	l.want(200, "web", "PUT", "/v1/internal/settings", api.SettingsPatch{Beta: &off}, &st)
+	if saved, _ := config.Load(path); st.Beta || l.s.Beta() || saved.Update.Beta {
+		t.Fatalf("beta off: %+v, file %+v", st, saved.Update)
+	}
+
+	// A person's change is use (a beta waits for none, update.Auto); a GET, or an agent's, is not.
+	hourAgo := time.Now().Add(-time.Hour).UnixMilli()
+	l.s.used.Store(hourAgo)
+	l.want(200, "web", "GET", "/v1/internal/settings", nil, nil)
+	l.want(403, "agent", "PUT", "/v1/internal/settings", api.SettingsPatch{Beta: &off}, nil)
+	if l.s.SinceUse() < 50*time.Minute {
+		t.Fatalf("a GET or an agent's PUT taken as use: %s", l.s.SinceUse())
+	}
+	l.want(200, "web", "PUT", "/v1/internal/settings", api.SettingsPatch{Beta: &off}, nil)
+	if l.s.SinceUse() > time.Minute {
+		t.Fatalf("a person's PUT not taken as use: %s", l.s.SinceUse())
+	}
+
 	// A channel sees none of it; an agent's ir reads but does not change it.
 	var tok api.Token
 	tok = l.newApp("bot")

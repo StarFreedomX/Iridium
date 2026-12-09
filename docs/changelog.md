@@ -20,6 +20,7 @@
 - 历史从 0.2.120 起（v0.2.119 之后的改动），不补旧版。
 - 检查是 `changelog.Parse`，测试和脚本共用：平时 `go test ./changelog` 只查格式；发版时要发的那一版必须有文件，没有或格式不对测试不过。release.yml 由标签触发（`GITHUB_REF_TYPE=tag`，查那个标签）；`scripts/preflight.sh` 带 `IRIDIUM_RELEASE=next`（HEAD 上有标签查它，否则查比最新标签新的文件，没有就是下一个补丁版）；`IRIDIUM_RELEASE=0.3.0` 指定一版。
 - 改了用户看得见的东西，就在下一版的文件里加一条；还没有文件就新建。
+- Beta 版（main 每次推送自动构建的 `v0.2.123-beta+g…`，kumo，2026-12-09）不要求更新日志；它的改动记在下一个正式版的文件里。
 
 ## 发版时
 

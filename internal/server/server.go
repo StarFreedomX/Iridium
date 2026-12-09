@@ -108,9 +108,10 @@ type Server struct {
 	// Prices, if set, prices the usage the agents gave no cost (GET /v1/internal/usage).
 	Prices *pricing.Catalog
 
-	cmu      sync.Mutex // one config change at a time (SaveConfig); guards cfg's settings
-	gmu      sync.Mutex // one change of ir_web at a time
-	g        *gate.Gate // the core's door and registry (access.go)
+	cmu      sync.Mutex   // one config change at a time (SaveConfig); guards cfg's settings
+	used     atomic.Int64 // when a person last did something on the page or the app (unix ms; noteUse)
+	gmu      sync.Mutex   // one change of ir_web at a time
+	g        *gate.Gate   // the core's door and registry (access.go)
 	w        atomic.Pointer[webapp.Web]
 	webToken string     // ir_web's own TOKEN, which it speaks to the core with
 	initErr  error      // ir_web for cfg.Public.Origin would not open; Listen gives it
@@ -212,6 +213,7 @@ func New(cfg config.Config, m *session.Manager, h *hub.Hub, logf func(string, ..
 		logf = log.Printf
 	}
 	s := &Server{cfg: cfg, m: m, hub: h, st: m.Store(), logf: logf, terms: term.NewRegistry()}
+	s.used.Store(time.Now().UnixMilli())
 	s.ir = linkIr{s: s, takes: &sync.Map{}}
 	s.wireSessions()
 	s.files = newFiles(cfg, s.ss, m.Visualizations, logf)
@@ -409,8 +411,26 @@ func (s *Server) Handler(local bool) http.Handler {
 		// Satori too: ir speaks it (ir api), as the login it acts for (irCaller).
 		return s.socketHandler(s.withSatori(s.sessionGuard(mux)))
 	}
-	return s.webHandler(s.sessionGuard(mux))
+	return s.webHandler(s.noteUse(s.sessionGuard(mux)))
 }
+
+// noteUse notes when a person last did something on the web page or in the app: a request that
+// changes something (not a GET, which pages also send by themselves while open), not an agent's.
+// A beta waits for AutoIdle of none before it is installed by itself (update.Auto).
+func (s *Server) noteUse(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet && r.Method != http.MethodHead {
+			if c := callerOf(r); c.person() && !c.byAgent() {
+				s.used.Store(time.Now().UnixMilli())
+			}
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+// SinceUse is how long since a person last did something on the web page or in the app (since
+// the daemon started, if none has).
+func (s *Server) SinceUse() time.Duration { return time.Since(time.UnixMilli(s.used.Load())) }
 
 // Listen opens the TCP address and the unix socket, or takes those handed over (package Listen).
 func (s *Server) Listen() (tcp, unix net.Listener, err error) {
