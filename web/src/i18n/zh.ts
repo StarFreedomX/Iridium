@@ -333,6 +333,7 @@ export const zh = {
   "tty.gone": "终端已结束",
   "tty.offline": "已断开",
   "tty.untab": "关闭标签",
+  "tty.untabFailed": "标签未关闭",
   "tty.left": "左",
   "tty.down": "下",
   "tty.up": "上",

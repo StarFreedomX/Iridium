@@ -18,7 +18,7 @@ import (
 // computer alike (remote.go): the same routes, the same rights. ir sh runs its command line in a
 // terminal (docs/term.md; kumo, 2026-12-04) and is told its screen as text.
 
-const shUsage = `usage: ir sh <computer>[:<dir>] [--] <command line>
+const shUsage = `usage: ir sh <computer>[:<dir>] [--pin] [--] <command line>
   the command line in a terminal of its own at that computer (host: this Iridium's own; its name,
   an old name of it, or its id), in dir (else its home): all it wrote, as a person would see it,
   and its exit code as ir's. Past 64 KB, its start and end, and a line saying how many lines are
@@ -33,10 +33,13 @@ const shUsage = `usage: ir sh <computer>[:<dir>] [--] <command line>
        ir sh <terminal> --full            all it wrote, not its last screen
        ir sh <terminal> --tail <N>        its last N lines (what scrolled off and the screen)
        ir sh <terminal> --stop            ended
-       ir sh                              the terminals there are: running, and ended in the last
-                                          ten minutes; a person's shell is "(a shell)"
+       ir sh <terminal> --pin             shown to people, as with --pin
+       ir sh                              the terminals there are: running, ended in the last ten
+                                          minutes, and pinned; a person's shell is "(a shell)"
        ir sh --mine                       only those you opened
   A terminal left running runs till it is ended: end yours once done with them.
+  --pin: a tab in the people's terminal window, kept after its end till closed. Only when a person
+  should watch or use it; without it, yours are not shown to them.
   A terminal is of its computer and who opened it, of no channel. People's shells are read, typed
   into and ended like your own (their whole history too: it may show what they printed).
   Typing is done only by one who has read the terminal as it is now: if it changed since (its
@@ -82,6 +85,7 @@ func cmdSh(e *env, args []string) int {
 	// Its own flags come before the --, or where there is none before anything else.
 	var mode string
 	var keys []string
+	pin := false
 	tail := 0
 	for len(rest) > 0 && strings.HasPrefix(rest[0], "--") && rest[0] != "--" {
 		switch f := rest[0]; f {
@@ -95,6 +99,9 @@ func cmdSh(e *env, args []string) int {
 				return e.failf("--wait takes seconds")
 			}
 			wait, rest = n, rest[2:]
+			continue
+		case "--pin":
+			pin, rest = true, rest[1:]
 			continue
 		case "--full", "--stop":
 			mode, rest = f, rest[1:]
@@ -122,6 +129,16 @@ func cmdSh(e *env, args []string) int {
 	}
 	if term.IsID(strings.ToLower(at)) {
 		id := url.PathEscape(strings.ToLower(at))
+		if pin {
+			var t api.Term
+			if err := e.do("POST", "/v1/internal/terms/"+id+"/pin", api.TermPin{Pin: true}, &t); err != nil {
+				return e.fail(err)
+			}
+			if mode == "" && !typing {
+				fmt.Fprintf(e.out, "[%s pinned: a tab in the people's terminal window, kept till closed]\n", t.ID)
+				return exitDone
+			}
+		}
 		var out api.TermScreen
 		var err error
 		switch {
@@ -173,7 +190,7 @@ func cmdSh(e *env, args []string) int {
 	}
 	var out api.TermScreen
 	// No command line: a shell there, which waits to be typed to.
-	if err := e.do("POST", "/v1/internal/terms/run", api.TermRun{Computer: machine, Line: strings.Join(rest, " "), Shell: len(rest) == 0, Cwd: dir, Wait: wait}, &out); err != nil {
+	if err := e.do("POST", "/v1/internal/terms/run", api.TermRun{Computer: machine, Line: strings.Join(rest, " "), Shell: len(rest) == 0, Cwd: dir, Wait: wait, Pin: pin}, &out); err != nil {
 		return e.fail(err)
 	}
 	return shScreen(e, out)
@@ -247,6 +264,9 @@ func shList(e *env, mine bool) int {
 		if what == "" {
 			what = "(a shell)"
 		}
+		if t.Pinned {
+			what += "\t(pinned)"
+		}
 		fmt.Fprintf(e.out, "%s\t%s\t%s\t%s\t%s\n", t.ID, cmp.Or(names[t.Computer], t.Computer), state, t.By, what)
 		if t.Ended == 0 {
 			running++
@@ -259,9 +279,9 @@ func shList(e *env, mine bool) int {
 	case len(ts) == 0:
 		fmt.Fprintln(e.out, "[no terminals. `ir sh <computer> -- <command line>` runs one; `ir sh <computer>` opens a shell]")
 	case running == 0:
-		fmt.Fprintf(e.out, "[none running, %d ended (kept ten minutes). `ir sh <id>` reads one]\n", len(ts))
+		fmt.Fprintf(e.out, "[none running, %d ended (kept ten minutes, the pinned till closed). `ir sh <id>` reads one]\n", len(ts))
 	default:
-		fmt.Fprintf(e.out, "[%d running, %d ended (kept ten minutes). `ir sh <id>` reads one, `ir sh <id> -- <text>` types into it, `ir sh <id> --stop` ends it]\n", running, len(ts)-running)
+		fmt.Fprintf(e.out, "[%d running, %d ended (kept ten minutes, the pinned till closed). `ir sh <id>` reads one, `ir sh <id> -- <text>` types into it, `ir sh <id> --stop` ends it]\n", running, len(ts)-running)
 	}
 	return exitDone
 }

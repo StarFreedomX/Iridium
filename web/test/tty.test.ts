@@ -2,7 +2,7 @@
 import { expect, test, vi } from "vitest";
 import { api } from "../src/api/client";
 import type { App, Me, Term } from "../src/api/types.gen";
-import { dropTab, hideTerm, mayShell, openTermAt, pickTerm, termNamed, termState } from "../src/tty/open";
+import { closeTab, hideTerm, isTab, mayShell, openTermAt, pickTerm, showTerm, tabFrom, termNamed, termState } from "../src/tty/open";
 
 test("an ir sh step names the terminal it reads, types into, or left running", () => {
   expect(termNamed("ir sh t-3f9a")).toBe("t-3f9a");
@@ -39,27 +39,49 @@ test("who may open a shell where", () => {
   expect(mayShell(pc("linux", { computer: { os: "linux", shell: false } } as Partial<App>), me({ web: true, login: "kumo" }))).toBe(false);
 });
 
-test("a tab taken out of the window's row comes back as its terminal is shown", () => {
-  const out = () => JSON.parse(localStorage.getItem("tty:out") ?? "[]") as string[];
-  dropTab("t-aa01");
-  dropTab("t-aa02");
-  expect(out()).toEqual(["t-aa01", "t-aa02"]);
+test("the window's tabs: the pinned, and an agent's other terminal only as it was opened on", async () => {
+  const list: Term[] = [
+    { id: "t-aa01", cols: 80, rows: 24, started: 1, pinned: true }, // a person's shell
+    { id: "t-aa02", cols: 200, rows: 50, started: 2, line: "make", session: "s1", pinned: true }, // ir sh --pin
+    { id: "t-aa03", cols: 200, rows: 50, started: 3, line: "ls", session: "s1" },
+    { id: "t-aa04", cols: 200, rows: 50, started: 4, line: "pwd", session: "s1" },
+  ];
+  const tabs = () => list.filter((x) => isTab(x, tabFrom())).map((x) => x.id);
+  expect(tabs()).toEqual(["t-aa01", "t-aa02"]);
+  vi.spyOn(api, "terms").mockResolvedValue(list);
+  // From an ir sh step's key: that one too, not the agent's others.
+  showTerm("t-aa03");
+  await vi.waitFor(() => expect(tabFrom()).toBe("t-aa03"));
+  expect(tabs()).toEqual(["t-aa01", "t-aa02", "t-aa03"]);
   pickTerm("t-aa01");
-  expect(out()).toEqual(["t-aa02"]);
-  pickTerm("t-aa02");
-  expect(localStorage.getItem("tty:out")).toBeNull();
+  expect(tabs()).toEqual(["t-aa01", "t-aa02", "t-aa03"]);
+  // Its × or the window shut: gone from the row.
+  closeTab(list[2]!);
+  expect(tabs()).toEqual(["t-aa01", "t-aa02"]);
+  showTerm("t-aa04");
+  await vi.waitFor(() => expect(tabFrom()).toBe("t-aa04"));
   hideTerm();
+  expect(tabs()).toEqual(["t-aa01", "t-aa02"]);
+  vi.restoreAllMocks();
+});
+
+test("a pinned tab's × unpins it", () => {
+  const pin = vi.spyOn(api, "termPin").mockResolvedValue({ id: "t-aa01", cols: 80, rows: 24, started: 1 });
+  closeTab({ id: "t-aa01", cols: 80, rows: 24, started: 1, pinned: true });
+  expect(pin).toHaveBeenCalledWith("t-aa01", false);
+  vi.restoreAllMocks();
 });
 
 test("the home's terminal key goes to the latest shell running here, a new one only with none", async () => {
   const made = vi.spyOn(api, "termNew").mockResolvedValue({ id: "t-0009", cols: 100, rows: 30, started: 9 });
   const at = (list: Term[]) => vi.spyOn(api, "terms").mockResolvedValue(list);
   at([
-    { id: "t-0001", cols: 80, rows: 24, started: 1 },
-    { id: "t-0002", cols: 80, rows: 24, started: 2 },
-    { id: "t-0003", cols: 80, rows: 24, started: 3, line: "ls" },
-    { id: "t-0004", cols: 80, rows: 24, started: 4, computer: "pc" },
-    { id: "t-0005", cols: 80, rows: 24, started: 5, ended: 6 },
+    { id: "t-0001", cols: 80, rows: 24, started: 1, pinned: true },
+    { id: "t-0002", cols: 80, rows: 24, started: 2, pinned: true },
+    { id: "t-0003", cols: 80, rows: 24, started: 3, line: "ls", pinned: true },
+    { id: "t-0004", cols: 80, rows: 24, started: 4, computer: "pc", pinned: true },
+    { id: "t-0005", cols: 80, rows: 24, started: 5, ended: 6, pinned: true },
+    { id: "t-0006", cols: 80, rows: 24, started: 6 }, // unpinned: its tab closed
   ]);
   await openTermAt("");
   expect(made).not.toHaveBeenCalled();

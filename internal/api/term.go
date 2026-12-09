@@ -15,6 +15,9 @@ type Term struct {
 	Ended    int64  `json:"ended,omitempty"` // ms; 0 while it runs
 	Exit     *int   `json:"exit,omitempty"`
 	Signal   string `json:"signal,omitempty"` // the signal that ended it, without "SIG"
+	// Pinned: shown to people, a tab in their terminal window, and kept after its end till it is
+	// unpinned (kumo, 2026-12-09): a person's shell always; an agent's ir sh only with --pin.
+	Pinned bool `json:"pinned,omitempty"`
 }
 
 // NewTerm is POST /v1/internal/terms: a person's terminal opened at Computer (its ID or name; "":
@@ -32,12 +35,20 @@ type NewTerm struct {
 // answer (TermScreen) comes when it has ended, or when it has gone quiet (a prompt: 5 s; nothing
 // written: 30 s), or after Wait seconds (0: 100): it runs on then, read and typed to by its ID.
 // Shell, with no Line: a shell there (ir sh <computer>), left running as it waits to be typed to.
+// Pin: shown to people (Term.Pinned; ir sh --pin).
 type TermRun struct {
 	Computer string `json:"computer"`
 	Line     string `json:"line,omitempty"`
 	Shell    bool   `json:"shell,omitempty"`
+	Pin      bool   `json:"pin,omitempty"`
 	Cwd      string `json:"cwd,omitempty"`
 	Wait     int    `json:"wait,omitempty"`
+}
+
+// TermPin is POST /v1/internal/terms/{id}/pin: the terminal shown to people or not (Term.Pinned):
+// pinned by ir sh <terminal> --pin, unpinned by a person closing its tab.
+type TermPin struct {
+	Pin bool `json:"pin"`
 }
 
 // TermType is POST /v1/internal/terms/{id}/input, ir sh <terminal> -- <text>: Text typed into the

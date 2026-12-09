@@ -15,8 +15,9 @@ import (
 // rawMax: the most of a terminal's bytes kept for a page that opens it later.
 const rawMax = 1 << 20
 
-// Keep: how long an ended terminal stays, to be read.
-const Keep = 10 * time.Minute
+// Keep: how long an ended terminal stays, to be read; a pinned one, after it is unpinned. A
+// variable, for tests.
+var Keep = 10 * time.Minute
 
 // The size of a terminal an agent's command line runs in: wide, so that little is folded.
 const (
@@ -69,6 +70,8 @@ type Terminal struct {
 
 	mu     sync.Mutex
 	be     Backend
+	pinned bool // shown to people (a tab in their terminal window) and kept past Keep (Pin)
+	unpin  time.Time
 	raw    []byte
 	base   int64 // raw[0]'s place in all the program wrote
 	scr    *Screen
@@ -152,6 +155,37 @@ func (t *Terminal) End(x Exit) {
 	t.ver++
 	close(t.done)
 	t.changed()
+}
+
+// Pin shows the terminal to people, or no more (kumo, 2026-12-09): a pinned one is a tab in
+// their terminal window, and kept after its end till it is unpinned (then Keep more). A person's
+// shell is pinned from its opening; an agent's command line only as asked (ir sh --pin). It
+// reports whether that changed it.
+func (t *Terminal) Pin(on bool) bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.pinned == on {
+		return false
+	}
+	t.pinned = on
+	if !on {
+		t.unpin = time.Now()
+	}
+	return true
+}
+
+// gone: it ended Keep ago (or was unpinned Keep ago, after), and is not pinned.
+func (t *Terminal) gone() bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.ended && !t.pinned && time.Since(t.endAt) > Keep && time.Since(t.unpin) > Keep
+}
+
+// Pinned reports whether the terminal is shown to people (Pin).
+func (t *Terminal) Pinned() bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.pinned
 }
 
 // Done is closed at the program's end.
@@ -478,12 +512,12 @@ func (r *Registry) List() []*Terminal {
 	return out
 }
 
-// sweep forgets the terminals that ended Keep ago.
+// sweep forgets the terminals that ended Keep ago, but the pinned (Pin).
 func (r *Registry) sweep() {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	for id, t := range r.terms {
-		if ended, _, at := t.Ended(); ended && time.Since(at) > Keep {
+		if t.gone() {
 			delete(r.terms, id)
 		}
 	}

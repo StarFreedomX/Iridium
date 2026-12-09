@@ -87,6 +87,19 @@ func TestShCp(t *testing.T) {
 	if r := ir("sh"); !strings.Contains(r.out, "\tSIGHUP\t") || !strings.Contains(r.out, "\texit 6\t") || !strings.Contains(r.out, "[none running, ") {
 		t.Errorf("ir sh lists the ended: %+v", r)
 	}
+	// Pinned (kumo, 2026-12-09): shown to people, as it opens or later; the list marks them.
+	if r := ir("sh"); strings.Contains(r.out, "(pinned)") {
+		t.Errorf("none pinned yet: %+v", r)
+	}
+	if r := ir("sh", "host", "--pin", "--", "echo shown"); r.code != 0 || !strings.Contains(r.out, "shown") {
+		t.Errorf("ir sh --pin: %+v", r)
+	}
+	if r := ir("sh", id, "--pin"); r.code != 0 || !strings.Contains(r.out, "["+id+" pinned") {
+		t.Errorf("ir sh <id> --pin: %+v", r)
+	}
+	if r := ir("sh"); strings.Count(r.out, "\t(pinned)\n") != 2 || !strings.Contains(r.out, "echo shown\t(pinned)") {
+		t.Errorf("ir sh marks the pinned: %+v", r)
+	}
 	src, dst := filepath.Join(work, "a.txt"), filepath.Join(work, "b.txt")
 	if err := os.WriteFile(src, []byte("one"), 0o600); err != nil {
 		t.Fatal(err)

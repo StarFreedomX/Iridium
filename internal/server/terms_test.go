@@ -315,6 +315,68 @@ func TestTerminalsOfAgents(t *testing.T) {
 	l.want(200, as, "DELETE", "/v1/internal/terms/"+own, nil, nil)
 }
 
+// Pinned (kumo, 2026-12-09): shown to people, and kept past term.Keep till unpinned. A person's
+// shell is; an agent's ir sh only with Pin (or pinned later). An agent stopping it unpins it; a
+// person's × on its tab unpins it.
+func TestTerminalPinned(t *testing.T) {
+	quickTerms(t)
+	t.Setenv("SHELL", "/bin/sh")
+	keep := term.Keep
+	t.Cleanup(func() { term.Keep = keep })
+	l := start(t)
+	run := func(pin bool, line string) string {
+		t.Helper()
+		var sc api.TermScreen
+		l.want(200, "agent-in:one", "POST", "/v1/internal/terms/run", api.TermRun{Computer: "host", Line: line, Pin: pin}, &sc)
+		return sc.Term
+	}
+	pinned := func() map[string]bool {
+		t.Helper()
+		var ts []api.Term
+		l.want(200, "socket", "GET", "/v1/internal/terms", nil, &ts)
+		out := map[string]bool{}
+		for _, x := range ts {
+			out[x.ID] = x.Pinned
+		}
+		return out
+	}
+	plain, shown := run(false, "echo plain"), run(true, "echo shown")
+	slow := run(false, "echo up; sleep 60")
+	var mine api.Term
+	l.want(200, "web", "POST", "/v1/internal/terms", api.NewTerm{Cwd: l.work}, &mine)
+	if !mine.Pinned {
+		t.Fatalf("a person's shell, not pinned: %+v", mine)
+	}
+	if p := pinned(); p[plain] || !p[shown] || p[slow] || !p[mine.ID] {
+		t.Fatalf("pinned %v", p)
+	}
+	// Pinned later (ir sh <id> --pin); stopped by the agent, unpinned.
+	var tm api.Term
+	l.want(200, "agent-in:one", "POST", "/v1/internal/terms/"+slow+"/pin", api.TermPin{Pin: true}, &tm)
+	if !tm.Pinned {
+		t.Fatalf("pinned later: %+v", tm)
+	}
+	l.want(200, "agent-in:one", "DELETE", "/v1/internal/terms/"+slow, nil, nil)
+	// A person's 结束 leaves it pinned.
+	l.want(200, "web", "DELETE", "/v1/internal/terms/"+mine.ID, nil, nil)
+	if p := pinned(); p[slow] || !p[mine.ID] {
+		t.Fatalf("after the stops %v", p)
+	}
+	// Past Keep: the pinned stay, the rest are gone.
+	term.Keep = time.Millisecond
+	time.Sleep(20 * time.Millisecond)
+	p := pinned()
+	if _, ok := p[plain]; ok || len(p) != 2 || !p[shown] || !p[mine.ID] {
+		t.Fatalf("past Keep %v", p)
+	}
+	// Its tab closed by a person: unpinned, gone Keep after.
+	l.want(200, "web", "POST", "/v1/internal/terms/"+shown+"/pin", api.TermPin{}, &tm)
+	time.Sleep(20 * time.Millisecond)
+	if p := pinned(); len(p) != 1 || !p[mine.ID] {
+		t.Fatalf("unpinned %v", p)
+	}
+}
+
 // Terminals at a person's computer: opened there by its executor; its owner's alone; where none
 // opens (an older executor) the command line runs the older way; none where command lines are off.
 func TestTerminalAtAComputer(t *testing.T) {
