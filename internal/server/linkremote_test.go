@@ -165,12 +165,11 @@ func TestLinkRemoteChannels(t *testing.T) {
 	b.wantSat(422, "web", "message.list", map[string]any{"channel_id": there}, nil)
 	b.wantSat(422, "web", "guild.get", map[string]any{"guild_id": fmt.Sprint(node, "/", h)}, nil)
 	b.wantSat(422, "web", "message.create", map[string]any{"channel_id": there, "content": "x"}, nil)
-	// Renamed as a guest of it renames it (linkPersonMay); not one not shared.
+	// Renamed as one not a guest renames it; not one not shared.
 	b.wantSat(200, "web", "channel.update", map[string]any{"channel_id": here, "data": map[string]any{"name": "room"}}, nil)
 	if code := b.sat("web", "channel.update", map[string]any{"channel_id": there, "data": map[string]any{"name": "x"}}, nil); code < 400 {
 		t.Fatalf("a channel not shared renamed from B: %d", code)
 	}
-	b.wantSat(403, "web", "channel.delete", map[string]any{"channel_id": here}, nil)
 
 	// Read: its words, the channel by its id here, A's people by "<node>/<id>".
 	var ml satori.BidiList[satori.Message]
@@ -233,11 +232,17 @@ func TestLinkRemoteChannels(t *testing.T) {
 	if w, ok := a.s.usageWho(m.Author); !ok || w.Name != me.Name {
 		t.Fatalf("its usage name at A: %+v", w)
 	}
-	// Its own words changed; A's not.
-	b.wantSat(403, "web", "message.update", map[string]any{"channel_id": here, "message_id": hello, "content": "changed"}, nil)
-	b.wantSat(403, "web", "message.delete", map[string]any{"channel_id": here, "message_id": hello}, nil)
+	// As one of A's own people not a guest: its own words changed, A's not (a
+	// person's own alone, as here: not waiting in a queue); A's taken back.
+	b.wantSat(422, "web", "message.update", map[string]any{"channel_id": here, "message_id": hello, "content": "changed"}, nil)
 	b.wantSat(200, "web", "message.update", map[string]any{"channel_id": here, "message_id": sent[0].ID, "content": "hi from B, again"}, nil)
 	said(room, "hi from B, again")
+	var gone []satori.Message
+	a.wantSat(200, "web", "message.create", map[string]any{"channel_id": room, "content": "take me back"}, &gone)
+	b.wantSat(200, "web", "message.delete", map[string]any{"channel_id": here, "message_id": gone[0].ID}, nil)
+	if m, ok := a.s.ch.Get(room, mustSeq(t, gone[0].ID)); ok && m.Text == "take me back" {
+		t.Fatalf("A's words not taken back from B: %+v", m)
+	}
 
 	// Two agents of B: a login each, by their own names; Mio is -2 in room alone.
 	agent1 := b.create(200, "socket", api.NewSession{Cwd: atHost(b.work)})
@@ -382,6 +387,22 @@ func TestLinkRemoteChannels(t *testing.T) {
 	b.wantSat(409, "web", "message.list", map[string]any{"channel_id": here}, nil)
 }
 
+// A channel another Iridium shares is archived from here as one of its own people not a guest
+// archives it (channel.delete); one not shared is none.
+func TestLinkRemoteChannelDelete(t *testing.T) {
+	t.Parallel()
+	b, a := start(t), start(t)
+	node, room, _ := remoteRoom(t, a, b)
+	b.wantSat(200, "web", "channel.delete", map[string]any{"channel_id": node + "/" + room}, nil)
+	if st, err := a.s.ss.State(room); err != nil || !st.Archived {
+		t.Fatalf("not archived at A: %+v %v", st, err)
+	}
+	there := a.create(200, "socket", api.NewSession{Cwd: atHost(a.work)})
+	if code := b.sat("web", "channel.delete", map[string]any{"channel_id": node + "/" + there}, nil); code < 400 {
+		t.Fatalf("a channel not shared archived from B: %d", code)
+	}
+}
+
 func mustSeq(t *testing.T, id string) int64 {
 	t.Helper()
 	var n int64
@@ -516,8 +537,8 @@ func TestLinkRemoteFacesFiles(t *testing.T) {
 	}
 }
 
-// Another Iridium's login takes off its own reactions alone (docs/link.md "重新设计"): one of
-// another's refused, and every one of a message cleared.
+// Another Iridium's person takes off reactions as one of this one's people not a guest does:
+// its own, another's, every one of a message cleared.
 func TestLinkRemoteReactions(t *testing.T) {
 	t.Parallel()
 	b, a := start(t), start(t)
@@ -539,17 +560,23 @@ func TestLinkRemoteReactions(t *testing.T) {
 	if n := count(); n != 2 {
 		t.Fatalf("reactions: %d", n)
 	}
-	b.wantSat(403, "web", "reaction.delete", map[string]any{"channel_id": here, "message_id": msg, "emoji": "👍", "user_id": node + "/" + me.ID}, nil)
-	b.wantSat(403, "web", "reaction.clear", map[string]any{"channel_id": here, "message_id": msg}, nil)
-	if n := count(); n != 2 {
-		t.Fatalf("A's reaction taken off from B: %d", n)
-	}
 	// Its own, by its id as B names it.
 	var bme api.Me
 	b.want(200, "web", "GET", "/v1/internal/me", nil, &bme)
 	b.wantSat(200, "web", "reaction.delete", map[string]any{"channel_id": here, "message_id": msg, "emoji": "👍", "user_id": bme.ID}, nil)
 	if n := count(); n != 1 {
 		t.Fatalf("its own not taken off: %d", n)
+	}
+	// As one of A's own people not a guest: A's taken off too, and every one
+	// of a message cleared.
+	b.wantSat(200, "web", "reaction.delete", map[string]any{"channel_id": here, "message_id": msg, "emoji": "👍", "user_id": node + "/" + me.ID}, nil)
+	if n := count(); n != 0 {
+		t.Fatalf("A's reaction not taken off from B: %d", n)
+	}
+	b.wantSat(200, "web", "reaction.create", map[string]any{"channel_id": here, "message_id": msg, "emoji": "👍"}, nil)
+	b.wantSat(200, "web", "reaction.clear", map[string]any{"channel_id": here, "message_id": msg}, nil)
+	if n := count(); n != 0 {
+		t.Fatalf("not cleared from B: %d", n)
 	}
 }
 
@@ -804,7 +831,8 @@ func TestLinkRemoteRecord(t *testing.T) {
 		b.wantSat(422, "web", "internal/block.list", map[string]any{"channel_id": node + "/" + id}, nil)
 		b.wantSat(422, "web", "internal/block.get", map[string]any{"channel_id": node + "/" + id, "message_id": "0"}, nil)
 	}
-	b.wantSat(403, "web", "internal/block.outline", map[string]any{"channel_id": rec}, nil)
+	// Its outline as here.
+	b.wantSat(200, "web", "internal/block.outline", map[string]any{"channel_id": rec}, nil)
 }
 
 // An agent of a channel another Iridium shares, read here as one of this one's is (docs/link.md

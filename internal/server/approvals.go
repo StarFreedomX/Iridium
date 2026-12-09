@@ -88,7 +88,7 @@ func (s *Server) approvalsOf(c caller, ss api.Session, asks []api.Ask) []api.App
 		// Told to the one whose turn raised it alone (origin.go; kumo, 2026-12-04: they
 		// popped up at everyone who might answer; 2026-12-08: never at the host for a turn
 		// another Iridium's person woke): another who may answer it has its card in the session.
-		if o, ok := s.askOriginOf(ss.ID, a.RequestID); !ok || o.App != c.App || o.ID() != c.ID() {
+		if o, ok := s.askOriginOf(ss.ID, a.RequestID); !ok || o.App != c.App || o.Login != c.Login {
 			continue
 		}
 		if s.mayAnswerAsk(c, ss.ID, a.RequestID) != nil {
@@ -116,7 +116,7 @@ func (s *Server) askerName(ss api.Session) string {
 // mayAnswerAsk: c may answer session id's ask request, as mayAnswer says (a guest, as
 // mayAnswerAsGuest).
 func (s *Server) mayAnswerAsk(c caller, id, request string) error {
-	if !s.nonGuest(c) {
+	if !s.nonGuestAt(c, id) {
 		return s.mayAnswerAsGuest(c, id, request)
 	}
 	return s.mayAnswer(c, id)

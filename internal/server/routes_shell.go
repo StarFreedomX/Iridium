@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/kumoSleeping/iridium/internal/access"
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/remote/wire"
 	"github.com/kumoSleeping/iridium/internal/session"
@@ -16,7 +17,7 @@ import (
 // shellRoutes: command lines run at a session's machine and folder, without its agent (docs/api.md
 // "命令"). Only panels and 本机: a Bot asks agents, it does not run commands.
 func (s *Server) shellRoutes(mux *http.ServeMux) {
-	mux.HandleFunc("POST /v1/internal/sessions/{id}/shell", s.manages(s.use(s.shellRun)))
+	mux.HandleFunc("POST /v1/internal/sessions/{id}/shell", s.nonGuestOnID(s.use(s.shellRun)))
 	mux.HandleFunc("GET /v1/internal/shell/{run}", s.shellers(s.shellRead))
 	mux.HandleFunc("DELETE /v1/internal/shell/{run}", s.shellers(s.shellStop))
 	// The old way to a command line at a computer, run to its end outside a terminal: gone (kumo,
@@ -27,11 +28,24 @@ func (s *Server) shellRoutes(mux *http.ServeMux) {
 	})
 }
 
+// nonGuestOnID lets h through for one not a guest at session {id} (nonGuestAt: another
+// Iridium's at an agent of a channel its link shares too).
+func (s *Server) nonGuestOnID(h http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if !s.nonGuestAt(callerOf(r), r.PathValue("id")) {
+			s.error(w, access.ErrManage)
+			return
+		}
+		h(w, r)
+	}
+}
+
 // shellers lets through who runs or reads command lines: the host, a login of ir_web not a guest (its
-// session's $), an agent of a non-guest's turn (ir sh).
+// session's $), an agent of a non-guest's turn (ir sh), another Iridium's (a run it started at
+// an agent of a channel shared with it: its ID is known to the one who started it alone).
 func (s *Server) shellers(h http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if c := callerOf(r); !c.Host() && !c.Web() && !c.agent && c.session == "" || !s.nonGuest(c) {
+		if c := callerOf(r); !s.isLinkCaller(c) && (!c.Host() && !c.Web() && !c.agent && c.session == "" || !s.nonGuest(c)) {
 			forbid(w, errors.New("command lines are the host's, ir_web's and agents'"))
 			return
 		}
@@ -58,7 +72,10 @@ func (s *Server) shellRun(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) shellRead(w http.ResponseWriter, r *http.Request) {
 	from, _ := strconv.ParseInt(r.URL.Query().Get("from"), 10, 64)
-	out, err := s.m.ShellRead(r.PathValue("run"), max(0, from))
+	ctx, cancel := agentCtx(r)
+	defer cancel()
+	// Where it runs (sessions.Router.ShellRead: the run says its session).
+	out, err := s.ss.ShellRead(ctx, "", r.PathValue("run"), max(0, from))
 	if err != nil {
 		s.shellError(w, err)
 		return
@@ -69,7 +86,7 @@ func (s *Server) shellRead(w http.ResponseWriter, r *http.Request) {
 func (s *Server) shellStop(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := agentCtx(r)
 	defer cancel()
-	if err := s.m.ShellStop(ctx, r.PathValue("run")); errors.Is(err, session.ErrNoRun) {
+	if err := s.ss.ShellStop(ctx, "", r.PathValue("run")); errors.Is(err, session.ErrNoRun) {
 		s.shellError(w, err) // 422, as GET of one not there (it was a 500)
 	} else {
 		s.settle(w, err)

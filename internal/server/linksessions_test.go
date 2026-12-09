@@ -7,15 +7,19 @@ import (
 	"encoding/hex"
 	"errors"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/kumoSleeping/iridium/internal/api"
+	"github.com/kumoSleeping/iridium/internal/config"
+	"github.com/kumoSleeping/iridium/internal/discover"
 	serverlink "github.com/kumoSleeping/iridium/internal/link"
 	"github.com/kumoSleeping/iridium/internal/session"
 	"github.com/kumoSleeping/iridium/internal/sessions"
@@ -93,9 +97,37 @@ func TestLinkSessions(t *testing.T) {
 	if st, _ := a.s.ss.State(id); st.Effort != "high" {
 		t.Fatalf("set at A: %q", st.Effort)
 	}
-	if err := b.s.ss.SetMode(ctx, id, "plan"); err == nil {
-		t.Fatal("B set A's mode")
+	// Its mode, rules, a command line: set at A as for a session of B's own.
+	b.want(200, "web", "PUT", "/v1/internal/sessions/"+id+"/mode", api.SetMode{Mode: "plan"}, nil)
+	if st, _ := a.s.ss.State(id); st.Mode != "plan" {
+		t.Fatalf("mode at A: %q", st.Mode)
 	}
+	var rules []api.AllowRule
+	b.want(200, "web", "GET", "/v1/internal/sessions/"+id+"/rules", nil, &rules)
+	b.want(200, "web", "DELETE", "/v1/internal/sessions/"+id+"/rules", nil, nil)
+	var sh api.ShellStarted
+	b.want(200, "web", "POST", "/v1/internal/sessions/"+id+"/shell", api.ShellRun{Line: "echo far-$((40+2))"}, &sh)
+	if !strings.HasPrefix(sh.Run, id+"~") {
+		t.Fatalf("run: %+v", sh)
+	}
+	var said strings.Builder
+	for from, deadline := int64(0), time.Now().Add(10*time.Second); ; time.Sleep(20 * time.Millisecond) {
+		var out api.ShellOutput
+		b.want(200, "web", "GET", "/v1/internal/shell/"+url.PathEscape(sh.Run)+"?from="+strconv.FormatInt(from, 10), nil, &out)
+		said.WriteString(out.Data)
+		from = out.Next
+		if out.Done {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the run at A did not end: %q", said.String())
+		}
+	}
+	if !strings.Contains(said.String(), "far-42") {
+		t.Fatalf("what it wrote: %q", said.String())
+	}
+	b.want(200, "web", "DELETE", "/v1/internal/shell/"+url.PathEscape(sh.Run), nil, nil)
+	b.want(422, "web", "GET", "/v1/internal/shell/"+url.PathEscape(id+"~sh-none"), nil, nil)
 	// None of A's own: as if there were none.
 	own, err := a.s.m.Create(ctx, api.NewSession{Agent: api.AgentClaude, Cwd: t.TempDir()}, "网页")
 	if err != nil {
@@ -523,4 +555,89 @@ func TestFarAskOrigin(t *testing.T) {
 	if st, err := a.s.ss.State(far); err != nil || st.Title != "helper" {
 		t.Fatalf("its title at A: %q %v", st.Title, err)
 	}
+}
+
+// Another Iridium's agent in a channel here, as one of this one's: renamed and coloured there, as the person here, its state saying them here; archived
+// out of the channel and brought back, that Iridium carrying it on for this one again.
+func TestFarAgentCard(t *testing.T) {
+	t.Parallel()
+	indexed := func(s *Server, cfg config.Config, _ string) {
+		empty := t.TempDir()
+		s.Discover = discover.New(discover.Options{ClaudeDir: cfg.ClaudeHome, CodexHome: empty, PiSessions: empty, DshHome: empty, Store: s.st, Hub: s.hub, Procs: discover.ProcFS{Root: empty}, Logf: t.Logf})
+	}
+	b, a := startWith(t, indexed), startWith(t, indexed)
+	rm := pairLink(t, a, b)
+	ch := b.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: atHost(b.work), Text: "first"})
+	b.waitReply("web", ch, "ok: first")
+	own := b.agentOf(ch)
+	var ms api.ChannelMembers
+	b.want(200, "web", "POST", "/v1/internal/channels/"+ch+"/members", api.NewMember{Agent: api.AgentClaude, Node: rm.App, Nick: "helper"}, &ms)
+	i := slices.IndexFunc(ms.Members, func(m api.ChannelMember) bool { return m.Session != "" && m.Session != own })
+	if i < 0 {
+		t.Fatalf("members: %+v", ms.Members)
+	}
+	far := ms.Members[i].Session
+	member := store.AgentMember(far)
+
+	// Its name: set at A, where it is; here at once.
+	name := "Kaede"
+	b.want(200, "web", "PATCH", "/v1/internal/members/"+member+"?channel="+ch, api.ProfilePatch{Name: &name}, nil)
+	if a.s.ch.Name(far) != "Kaede" || b.s.ch.Name(far) != "Kaede" || b.s.ch.ShownIn(ch, far) != "Kaede" {
+		t.Fatalf("name at A %q, here %q (%q in the channel)", a.s.ch.Name(far), b.s.ch.Name(far), b.s.ch.ShownIn(ch, far))
+	}
+	bad := "no spaces allowed"
+	if code := b.do("web", "PATCH", "/v1/internal/members/"+member, api.ProfilePatch{Name: &bad}, nil); code != 400 {
+		t.Fatalf("a name that is none: %d", code)
+	}
+	// Its colour: its card's and its row's tag, kept at A alone, said here as A says it.
+	red, blue := api.ColorRed, api.ColorBlue
+	b.want(200, "web", "PATCH", "/v1/internal/members/"+member, api.ProfilePatch{Color: &red}, nil)
+	var card api.Profile
+	b.want(200, "web", "GET", "/v1/internal/members/"+member, nil, &card)
+	if a.s.st.Overlay(far).Color != string(red) || b.s.st.Overlay(far).Color != "" || card.Color != red {
+		t.Fatalf("colour at A %q, here %q, its card %q", a.s.st.Overlay(far).Color, b.s.st.Overlay(far).Color, card.Color)
+	}
+	b.want(200, "web", "PATCH", "/v1/internal/sessions/"+far, api.SessionPatch{Color: &blue}, nil)
+	if a.s.st.Overlay(far).Color != string(blue) {
+		t.Fatalf("row's colour at A: %q", a.s.st.Overlay(far).Color)
+	}
+	if st, err := b.s.ss.State(far); err != nil || st.Color != blue {
+		t.Fatalf("B's state: %+v %v", st, err)
+	}
+	// Set at A (its agent's own): here as its state says it.
+	green := api.ColorGreen
+	if err := a.s.patch(context.Background(), far, api.SessionPatch{Color: &green}); err != nil {
+		t.Fatal(err)
+	}
+	a.s.m.Refresh([]string{far})
+	farColor := func() api.Color { st, _ := b.s.ss.State(far); return st.Color }
+	for deadline := time.Now().Add(10 * time.Second); farColor() != green; time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("A's colour here: %q", farColor())
+		}
+	}
+
+	// Archived out of the channel: A is done with it; kept here, listed as archived.
+	b.want(200, "web", "DELETE", "/v1/internal/channels/"+ch+"/members/"+member+"?archive=1", nil, &ms)
+	if b.s.far.Far(far) != rm.App || a.s.drivenFor(far) != "" {
+		t.Fatalf("A not done with it, or forgotten here: %q %q", b.s.far.Far(far), a.s.drivenFor(far))
+	}
+	if st, err := b.s.ss.State(far); err != nil || !st.Archived {
+		t.Fatalf("archived here: %+v %v", st, err)
+	}
+	if len(ms.Archived) != 1 || ms.Archived[0].Session != far || ms.Archived[0].Node != rm.App || ms.Archived[0].Agent != api.AgentClaude {
+		t.Fatalf("archived: %+v", ms.Archived)
+	}
+	// Brought back: run for B again, in the channel under the name it had.
+	ms = api.ChannelMembers{}
+	b.want(200, "web", "POST", "/v1/internal/channels/"+ch+"/archived/"+member, nil, &ms)
+	if b.s.far.Far(far) != rm.App || a.s.drivenFor(far) == "" || !b.s.ch.In(ch, far) || len(ms.Archived) != 0 {
+		t.Fatalf("not back: %q %q %v %+v", b.s.far.Far(far), a.s.drivenFor(far), b.s.ch.In(ch, far), ms.Archived)
+	}
+	if r, ok := b.s.farOf(far); !ok || r.App != rm.App || r.Login != "claude" {
+		t.Fatalf("not kept as A's: %+v", r)
+	}
+	nick := b.s.ch.ShownIn(ch, far)
+	b.send("web", ch, api.Send{Text: "@" + nick + " back"})
+	b.waitSaid("web", ch, "ok: #", `<at name="`+nick+`"/> back`)
 }

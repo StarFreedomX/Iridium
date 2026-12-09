@@ -11,6 +11,7 @@ import { getCarried, onCarried, useCarried } from "../../store";
 import { useApps, useMe } from "../../data";
 import { userOf } from "./lib";
 import { isFar, nodeOf, type Nodes } from "../../node";
+import { agentOfRecord } from "../../who";
 
 /** A member's card as the daemon has it (GET members/{who}), the one query of it for whoever
  *  reads it or asks it ahead: who, an agent's "agent:<session>", a person's login or app id. None
@@ -67,7 +68,7 @@ export const mayAct = (m?: Pick<ChannelMembers, "joined">) => m?.joined !== fals
  *  face opens (["card", "agent:<session>"]), had already. */
 export const profileQ = (channel: string, agent?: string) => ({
   queryKey: ["profile", channel, agent ?? ""],
-  queryFn: () => (agent ? api.memberCard(`agent:${agent}`).then((c): Profile => c) : (api.channelProfile(channel) as unknown as Promise<Profile>)),
+  queryFn: () => (agent ? api.memberCard(agentOfRecord(agent)).then((c): Profile => c) : (api.channelProfile(channel) as unknown as Promise<Profile>)),
   retry: false,
 });
 export const memoryQ = (session: string) => ({ queryKey: ["memory", session], queryFn: (): Promise<Memory[]> => api.memory(session), retry: false });
@@ -76,7 +77,7 @@ export const memoryQ = (session: string) => ({ queryKey: ["memory", session], qu
  *  opens, and as that key is pointed at (prefetch.ts useAhead). session: the agent's, or the
  *  session the channel is. */
 export function prefetchEdit(qc: QueryClient, channel: string, session?: string, agent?: boolean) {
-  const card = agent && session ? qc.getQueryData<Profile>(cardQ(`agent:${session}`).queryKey) : undefined;
+  const card = agent && session ? qc.getQueryData<Profile>(cardQ(agentOfRecord(session)).queryKey) : undefined;
   if (card && !qc.getQueryData(profileQ(channel, session).queryKey)) qc.setQueryData(profileQ(channel, session).queryKey, card);
   void qc.prefetchQuery({ ...profileQ(channel, agent ? session : undefined), staleTime: 5_000 });
   if (session) void qc.prefetchQuery({ ...memoryQ(session), staleTime: 5_000 });

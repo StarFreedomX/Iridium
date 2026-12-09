@@ -20,7 +20,7 @@ import { usePeople } from "../src/chat/channel/person";
 import { WorkLine } from "../src/chat/work";
 import { collectSpans, resetSpans } from "../src/chat/spans";
 import { t } from "../src/i18n";
-import { CAN_ALL, CAN_NODE, CAN_NONE, canOf, localSession } from "../src/who";
+import { agentOfRecord, CAN_ALL, CAN_NODE, CAN_NONE, canOf, localSession } from "../src/who";
 import { setCarried } from "../src/store";
 import { Dialog } from "@base-ui/react/dialog";
 import { RecordPage } from "../src/chat/recordwindow";
@@ -89,9 +89,11 @@ describe("what may be done with an agent here", () => {
     expect(canOf({ member: "agent:s1", node: "otae" })).toEqual(CAN_ALL);
     expect(canOf(kaede)).toEqual(CAN_NODE);
     expect(canOf({ id: "otae/agent:k1", _data: { node: "otae" } })).toEqual(CAN_NODE);
-    // What its node lets a guest of its channel do there: stop it, set its model, answer its asks;
-    // not its card, not its usage.
-    expect(CAN_NODE).toEqual({ ...CAN_NONE, open: true, lamp: true, record: true, stop: true, model: true, ask: true });
+    // What one of its channel's people does there: stop it, set its model, answer its asks, edit
+    // its card (by "<node>/agent:<session>"); not its usage.
+    expect(CAN_NODE).toEqual({ ...CAN_NONE, open: true, lamp: true, record: true, stop: true, model: true, edit: true, ask: true });
+    expect(agentOfRecord("otae/k1")).toBe("otae/agent:k1");
+    expect(agentOfRecord("s1")).toBe("agent:s1");
     // A person of a node's, an app's login: none.
     expect(canOf({ id: "otae/mio", _data: { node: "otae" } })).toEqual(CAN_NONE);
   });

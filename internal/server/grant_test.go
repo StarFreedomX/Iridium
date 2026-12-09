@@ -261,9 +261,9 @@ func TestMachineGrant(t *testing.T) {
 	l.want(http.StatusForbidden, "agent-in:s1", "POST", "/v1/internal/computers/box/grant", api.ComputerGrant{Shell: &on}, nil)
 }
 
-// A computer is its owner's (kumo, 2026-12-08: 谁叫的给谁): what it turns down makes a card in a
-// turn of its owner's alone, seen and answered by its owner alone (not the host, nor another who
-// manages); in another's turn, the host's too, none, and the agent reads why.
+// A computer is its owner's (kumo, 2026-12-08: 谁叫的给谁): what it turns down makes a card in
+// whoever's turn it is, the host's too, seen and answered by its owner alone (not the host, nor
+// another who manages; kumo #1894, 2026-12-06: 弹出给我审批就行); the agent reads the same either way.
 func TestMachineGrantOwner(t *testing.T) {
 	t.Parallel()
 	b := startBox(t)
@@ -282,19 +282,30 @@ func TestMachineGrantOwner(t *testing.T) {
 	outside := "/v1/internal/files?path=" + url.QueryEscape(atRef("box")+":"+other)
 
 	// otae's box, a turn of another's (the socket's login, with the host's rights, reaches it):
-	// turned down, no card, the agent told no one is asked.
+	// turned down, a card for otae alone; the agent reads what the owner's turn reads.
 	own(otae.ID)
 	var raw string
-	if code := l.do("agent-in:s1", "GET", outside, nil, &raw); code != http.StatusForbidden || !strings.Contains(raw, "only its owner widens them") {
+	if code := l.do("agent-in:s1", "GET", outside, nil, &raw); code != http.StatusForbidden || !strings.Contains(raw, "not under the folders") {
 		t.Fatalf("another's turn: %d %s", code, raw)
 	}
-	if ns := l.s.asks.everything().Pending; len(ns) != 0 {
-		t.Fatalf("a card in another's turn: %+v", ns)
+	l.do("agent-in:s1", "GET", outside, nil, nil) // again: the waiting card, no second
+	if ns := l.s.asks.everything().Pending; len(ns) != 1 || ns[0].Kind != api.NeedComputerGrant || ns[0].Session != "s1" || ns[0].Path != other {
+		t.Fatalf("cards in another's turn: %+v", ns)
+	}
+	if got := b.grants(); len(got) != 0 {
+		t.Fatalf("the turn's person, not the owner, sees %+v", got)
+	}
+	var theirs api.Needs
+	if code := l.asLogin(l.s.webToken, otae.ID, "GET", "/v1/internal/needs", nil, &theirs); code != 200 || len(theirs.Pending) != 1 {
+		t.Fatalf("the owner's needs: %d %+v", code, theirs.Pending)
+	}
+	if code := l.asLogin(l.s.webToken, otae.ID, "POST", "/v1/internal/needs/"+theirs.Pending[0].ID, api.NeedAnswer{}, nil); code != 200 {
+		t.Fatalf("the owner lets it go: %d", code)
 	}
 
 	// Its owner's turn: a card, for its owner alone.
 	own(l.s.meID())
-	if code := l.do("agent-in:s1", "GET", outside, nil, &raw); code != http.StatusForbidden || !strings.Contains(raw, "not under the folders") || strings.Contains(raw, "only its owner") {
+	if code := l.do("agent-in:s1", "GET", outside, nil, &raw); code != http.StatusForbidden || !strings.Contains(raw, "not under the folders") {
 		t.Fatalf("the owner's turn: %d %s", code, raw)
 	}
 	ns := b.grants()

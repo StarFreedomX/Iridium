@@ -3,8 +3,8 @@
 // here; the chat draws the page over itself (chat.tsx), its code fetched then (edit.tsx).
 import { useSyncExternalStore } from "react";
 
-/** channel: the chat it is opened in; agent: the session of the agent whose card it is, none
- *  for the channel's own card. */
+/** channel: the chat it is opened in; agent: the session of the agent whose card it is (a
+ *  node's agent's "<node>/<session>": who.ts recordID), none for the channel's own card. */
 export type Editing = { channel: string; agent?: string };
 
 let now: Editing | null = null;

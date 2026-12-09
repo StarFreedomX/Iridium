@@ -90,7 +90,7 @@ func (s *Server) setMode(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// A guest: a mode that asks or is stricter (guestcan.go).
-	if !s.nonGuest(callerOf(r)) {
+	if !s.nonGuestAt(callerOf(r), r.PathValue("id")) {
 		if err := s.guestSetMode(r.PathValue("id"), req.Mode); err != nil {
 			s.error(w, err)
 			return
@@ -149,7 +149,7 @@ func (s *Server) setUltracode(w http.ResponseWriter, r *http.Request) {
 // connection).
 func (s *Server) attach(w http.ResponseWriter, r *http.Request) {
 	c := callerOf(r)
-	if c.App == "" || c.Web() || c.Host() || c.socket || c.agent || c.session != "" {
+	if c.App == "" || c.Web() || c.Host() || c.socket || c.agent || c.session != "" || s.isLinkCaller(c) {
 		refuse(w, http.StatusForbidden, "no_permission", "apps attach to a session's page")
 		return
 	}
@@ -185,7 +185,9 @@ func (s *Server) steer(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) rules(w http.ResponseWriter, r *http.Request) {
-	l, err := s.ss.Rules(r.PathValue("id"))
+	ctx, cancel := agentCtx(r)
+	defer cancel()
+	l, err := s.ss.Rules(ctx, r.PathValue("id"))
 	if err != nil {
 		s.fault(w, err)
 		return
@@ -194,5 +196,7 @@ func (s *Server) rules(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) clearRules(w http.ResponseWriter, r *http.Request) {
-	s.settle(w, s.ss.ClearRules(r.PathValue("id")))
+	ctx, cancel := agentCtx(r)
+	defer cancel()
+	s.settle(w, s.ss.ClearRules(ctx, r.PathValue("id")))
 }

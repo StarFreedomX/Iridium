@@ -60,6 +60,9 @@ type fake struct {
 	images   int
 	call     session.Call
 	line     string
+	mode     string
+	patched  AgentPatch
+	rules    []api.AllowRule
 	watch    []func(session.Notice)
 }
 
@@ -97,6 +100,44 @@ func (f *fake) Usage(ctx context.Context, id string, ask UsageAsk) (api.Usage, e
 	return api.Usage{Days: make([]string, ask.Days), Rows: []api.UsageRow{{Day: ask.By, Terminal: id, Input: 7}}}, nil
 }
 func (f *fake) Watch(w func(session.Notice)) { f.watch = append(f.watch, w) }
+func (f *fake) PatchAgent(ctx context.Context, id string, p AgentPatch) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.patched = p
+	return nil
+}
+func (f *fake) SetMode(ctx context.Context, id, mode string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.mode = mode
+	return nil
+}
+func (f *fake) Rules(ctx context.Context, id string) ([]api.AllowRule, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.rules, nil
+}
+func (f *fake) ClearRules(ctx context.Context, id string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.rules = nil
+	return nil
+}
+func (f *fake) Shell(ctx context.Context, id, line, cwd string) (api.ShellStarted, error) {
+	return api.ShellStarted{Run: "sh-1", Cwd: cwd}, nil
+}
+func (f *fake) ShellRead(ctx context.Context, id, run string, from int64) (api.ShellOutput, error) {
+	if run != "sh-1" {
+		return api.ShellOutput{}, session.ErrNoRun
+	}
+	return api.ShellOutput{Data: "out", Next: from + 3, Done: true}, nil
+}
+func (f *fake) ShellStop(ctx context.Context, id, run string) error {
+	if run != "sh-1" {
+		return session.ErrNoRun
+	}
+	return nil
+}
 
 // none is this Iridium's own, with no session.
 type none struct{ fake }
@@ -136,7 +177,7 @@ func (p peer) AskFor(id, request string) string {
 func TestRemote(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	local := &fake{}
+	local := &fake{rules: []api.AllowRule{{Tool: "Bash", Pattern: "ls *"}}}
 	feed := NewFeed(local)
 	h := hub.New()
 	a, b := pipes()
@@ -223,12 +264,105 @@ func TestRemote(t *testing.T) {
 	if err := r.Interrupt(ctx, id); !access.IsDenied(err) {
 		t.Fatalf("denied: %v", err)
 	}
-	// Its owner's: refused there too, asked directly.
-	if err := func() error {
-		return rm.call(ctx, "SetMode", nil, id, "x")
-	}(); err == nil {
-		t.Fatal("mode set from afar")
+	// Its mode, rules, command lines: as at A.
+	if err := r.SetMode(ctx, id, "plan"); err != nil || local.mode != "plan" {
+		t.Fatalf("mode: %v %q", err, local.mode)
 	}
+	if l, err := r.Rules(ctx, id); err != nil || len(l) != 1 || l[0].Pattern != "ls *" {
+		t.Fatalf("rules: %+v %v", l, err)
+	}
+	if err := r.ClearRules(ctx, id); err != nil || len(local.rules) != 0 {
+		t.Fatalf("rules cleared: %v %+v", err, local.rules)
+	}
+	// A command line: its run named here by the session, read and stopped there.
+	sh, err := r.Shell(ctx, id, "ls", "/tmp")
+	if err != nil || sh.Cwd != "/tmp" || sh.Run != id+"~sh-1" {
+		t.Fatalf("shell: %+v %v", sh, err)
+	}
+	if got, ok := r.FarRun(sh.Run); !ok || got != id {
+		t.Fatalf("run's session: %q %v", got, ok)
+	}
+	if _, ok := r.FarRun("sh-1"); ok {
+		t.Fatal("a run here taken for one there")
+	}
+	if out, err := r.ShellRead(ctx, "", sh.Run, 2); err != nil || out.Data != "out" || out.Next != 5 || !out.Done {
+		t.Fatalf("shell read: %+v %v", out, err)
+	}
+	if _, err := r.ShellRead(ctx, id, id+"~sh-2", 0); !errors.Is(err, session.ErrNoRun) {
+		t.Fatalf("another run: %v", err)
+	}
+	// The run says its session: asked by it alone (GET internal/shell/{run}).
+	if err := r.ShellStop(ctx, "", sh.Run); err != nil {
+		t.Fatal(err)
+	}
+	if err := rm.ShellStop(ctx, "s2", sh.Run); !errors.Is(err, session.ErrNoRun) {
+		t.Fatalf("a run of another session: %v", err)
+	}
+	// The agent's own ask is none of B's.
+	if _, err := r.AskApproval(ctx, id, "x"); !errors.Is(err, session.ErrBadRequest) {
+		t.Fatalf("approval asked from afar: %v", err)
+	}
+	// Its name and colour: changed there (PatchAgent), its state told again at once; not of a
+	// session not run for it.
+	name, color := "Kai", api.Color("red")
+	if err := rm.PatchAgent(ctx, "s2", AgentPatch{Name: &name}); !errors.Is(err, session.ErrNotFound) {
+		t.Fatalf("patched not its: %v", err)
+	}
+	if err := rm.PatchAgent(ctx, id, AgentPatch{Name: &name, Color: &color}); err != nil {
+		t.Fatal(err)
+	}
+	if got := local.patched; got.Name == nil || *got.Name != "Kai" || got.Color == nil || *got.Color != "red" {
+		t.Fatalf("patched: %+v", got)
+	}
+	mu.Lock()
+	told := states["session:"+id] != nil
+	mu.Unlock()
+	if !told {
+		t.Fatal("its state not told again")
+	}
+	// Archived here, kept where this one keeps its own (SetArchived, read by Here): as it was
+	// last said once that Iridium is none of its; back, asked of it again (Open with it as
+	// Resume).
+	var amu sync.Mutex
+	kept := map[string]bool{}
+	rm.SetArchived = func(id string, on bool) error { amu.Lock(); kept[id] = on; amu.Unlock(); return nil }
+	rm.Here = func(st *api.SessionState) { amu.Lock(); st.Archived = kept[st.ID]; amu.Unlock() }
+	if err := r.Archive(ctx, id, true); err != nil {
+		t.Fatal(err)
+	}
+	if st, err := r.State(id); err != nil || !st.Archived {
+		t.Fatalf("archived: %+v %v", st, err)
+	}
+	r.Put("s3", "appA")
+	rm.Seed(api.SessionState{Session: api.Session{ID: "s3"}})
+	if _, err := r.State("s3"); !errors.Is(err, session.ErrNotFound) {
+		t.Fatalf("none there, not archived: %v", err)
+	}
+	amu.Lock()
+	kept["s3"] = true
+	amu.Unlock()
+	if st, err := r.State("s3"); err != nil || !st.Archived || st.Offline {
+		t.Fatalf("archived, none there: %+v %v", st, err)
+	}
+	if err := r.Archive(ctx, id, false); err != nil {
+		t.Fatal(err)
+	}
+	if st, err := r.State(id); err != nil || st.Archived {
+		t.Fatalf("back: %+v %v", st, err)
+	}
+	r.Drop("s3")
+	rm.Here, rm.SetArchived = nil, nil
+	// An Iridium before them answers none: older.
+	rm.mu.Lock()
+	was := rm.hello.Methods
+	rm.hello.Methods = slices.DeleteFunc(slices.Clone(was), func(m string) bool { return m == "PatchAgent" })
+	rm.mu.Unlock()
+	if err := rm.PatchAgent(ctx, id, AgentPatch{Name: &name}); !errors.Is(err, ErrOlder) {
+		t.Fatalf("older: %v", err)
+	}
+	rm.mu.Lock()
+	rm.hello.Methods = was
+	rm.mu.Unlock()
 	// A session not run for it: none.
 	r.Put("s2", "appA")
 	if err := r.SetEffort(ctx, "s2", "low"); !errors.Is(err, session.ErrNotFound) {

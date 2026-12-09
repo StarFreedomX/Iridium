@@ -238,10 +238,42 @@ func (r *Router) SetUltracode(ctx context.Context, id string, on bool) error {
 func (r *Router) SetMode(ctx context.Context, id, mode string) error {
 	return r.at(id).SetMode(ctx, id, mode)
 }
-func (r *Router) Rules(id string) ([]api.AllowRule, error) { return r.at(id).Rules(id) }
-func (r *Router) ClearRules(id string) error               { return r.at(id).ClearRules(id) }
+func (r *Router) Rules(ctx context.Context, id string) ([]api.AllowRule, error) {
+	return r.at(id).Rules(ctx, id)
+}
+func (r *Router) ClearRules(ctx context.Context, id string) error {
+	return r.at(id).ClearRules(ctx, id)
+}
 func (r *Router) Shell(ctx context.Context, id, line, cwd string) (api.ShellStarted, error) {
 	return r.at(id).Shell(ctx, id, line, cwd)
+}
+
+// ShellRead, ShellStop: of run where it runs, the session its name says (Remote.Shell names one
+// another Iridium runs; id: none needed of one here).
+func (r *Router) ShellRead(ctx context.Context, id, run string, from int64) (api.ShellOutput, error) {
+	if far, ok := r.FarRun(run); ok {
+		id = far
+	}
+	return r.at(id).ShellRead(ctx, id, run, from)
+}
+func (r *Router) ShellStop(ctx context.Context, id, run string) error {
+	if far, ok := r.FarRun(run); ok {
+		id = far
+	}
+	return r.at(id).ShellStop(ctx, id, run)
+}
+func (r *Router) PatchAgent(ctx context.Context, id string, p AgentPatch) error {
+	return r.at(id).PatchAgent(ctx, id, p)
+}
+func (r *Router) Archive(ctx context.Context, id string, on bool) error {
+	return r.at(id).Archive(ctx, id, on)
+}
+
+// FarRun is the session of run, a command line's run another Iridium runs for one of its
+// sessions (Remote.Shell names it so), where that one runs it still; false: none such.
+func (r *Router) FarRun(run string) (string, bool) {
+	id, _, ok := cutRun(run)
+	return id, ok && r.remoteOf(id) != nil
 }
 func (r *Router) AskApproval(ctx context.Context, id, reason string) (api.ApprovalState, error) {
 	return r.at(id).AskApproval(ctx, id, reason)

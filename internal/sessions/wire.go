@@ -107,6 +107,8 @@ const (
 	codeNoFile   = "no_file"
 	codeOutside  = "outside"
 	codeNotFile  = "not_file"
+	codeNoRun    = "no_run"
+	codeNoShell  = "no_shell"
 	codeOther    = "error"
 )
 
@@ -115,6 +117,10 @@ func errOf(err error) *Err {
 	switch {
 	case errors.Is(err, session.ErrNotFound):
 		code = codeNotFound
+	case errors.Is(err, session.ErrNoRun):
+		code = codeNoRun
+	case errors.Is(err, session.ErrNoShell):
+		code = codeNoShell
 	case errors.Is(err, transcript.ErrNoBlock):
 		code = codeNoBlock
 	case errors.Is(err, files.ErrNoRef), errors.Is(err, os.ErrNotExist):
@@ -147,6 +153,10 @@ func (e *Err) err() error {
 		return fmt.Errorf("%w (%s)", pathsafe.ErrDenied, e.Text)
 	case codeNotFile:
 		return fmt.Errorf("%w (%s)", files.ErrNotFile, e.Text)
+	case codeNoRun:
+		return fmt.Errorf("%w (%s)", session.ErrNoRun, e.Text)
+	case codeNoShell:
+		return fmt.Errorf("%w (%s)", session.ErrNoShell, e.Text)
 	case codeNotLive:
 		return fmt.Errorf("%w (%s)", session.ErrNotLive, e.Text)
 	case codeTimeout:

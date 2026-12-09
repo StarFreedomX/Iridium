@@ -13,6 +13,7 @@ import (
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/folder"
 	"github.com/kumoSleeping/iridium/internal/place"
+	"github.com/kumoSleeping/iridium/internal/sessions"
 	"github.com/kumoSleeping/iridium/internal/store"
 	"github.com/kumoSleeping/iridium/internal/transcript"
 )
@@ -34,11 +35,11 @@ func (s *Server) discoverRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("PATCH /v1/internal/guilds/{id}", s.manages(s.patchGuild))
 }
 
-// createGuild is POST /v1/internal/guilds {path, name?}: the folder group of a folder there now,
-// made by hand; here by a manager, at a computer joined here by the host or that computer's owner
-// (usesComputer: a computer is used by its owner only), each in person, not by an agent. The rows
-// in none whose folder it is the deepest group of go in it (none put there by hand). It answers
-// the group (api.Workspace).
+// createGuild is POST /v1/internal/guilds {path, name?}: the folder group of a folder there now;
+// here by a manager, at a computer joined here by the host or that computer's owner (usesComputer:
+// a computer is used by its owner only); an agent as the person whose turn it is. Another
+// Iridium's folders are grouped there (its shared groups show here as its own). The rows in none whose folder it is the deepest group
+// of go in it (none put there by hand). It answers the group (api.Workspace).
 func (s *Server) createGuild(w http.ResponseWriter, r *http.Request) {
 	c := callerOf(r)
 	var req api.NewGuild
@@ -100,11 +101,8 @@ func (s *Server) createGuild(w http.ResponseWriter, r *http.Request) {
 	reply(w, http.StatusOK, g)
 }
 
-// groupsAt: c may make a folder group at computer ("" here) by hand (createGuild).
+// groupsAt: c may make a folder group at computer ("" here) (createGuild).
 func (s *Server) groupsAt(c caller, computer string) error {
-	if c.byAgent() {
-		return &access.Denied{Reason: "a folder group is made by hand, not by an agent"}
-	}
 	if computer == "" {
 		if !s.manager(c) {
 			return access.ErrManage
@@ -216,19 +214,26 @@ func (s *Server) patchAs(ctx context.Context, cl caller, id string, p api.Sessio
 	if cl.session != "" {
 		p.By = store.AgentMember(cl.session)
 	}
+	// Its colour: where it runs (Sessions.PatchAgent: another Iridium's kept there), once the
+	// rest is done.
+	color := p.Color
+	p.Color = nil
 	err := s.patch(ctx, id, p)
 	if errors.Is(err, errPatchManager) {
 		return errors.Unwrap(err)
+	}
+	if err == nil && color != nil {
+		err = s.ss.PatchAgent(ctx, id, sessions.AgentPatch{Color: color})
 	}
 	return err
 }
 
 // patch changes session or channel id as req says (patchAs).
 func (s *Server) patch(ctx context.Context, id string, req api.SessionPatch) error {
-	// Archiving is the shown marker's, and stops a hosted agent: the session manager's; the
-	// sessions hung under it go with it (ir archive too).
+	// Archiving is the shown marker's, and stops a hosted agent: the sessions' (Archive, of
+	// wherever it runs); the sessions hung under it go with it (ir archive too).
 	if req.Archived != nil {
-		if err := s.m.ArchiveTree(ctx, id, *req.Archived); err != nil {
+		if err := s.ss.Archive(ctx, id, *req.Archived); err != nil {
 			return managerErr{err}
 		}
 		req.Archived = nil

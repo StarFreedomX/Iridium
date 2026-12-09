@@ -360,7 +360,7 @@ func (s *Server) seenBy(c caller, st api.Session) bool {
 		}
 		return st.Workspace, s.grantable(st.ID)
 	}
-	return s.nonGuest(c) || s.enters(c, st.ID, guild) || s.fellow(c, st.ID) || c.record != "" && c.record == st.ID
+	return s.nonGuestAt(c, st.ID) || s.enters(c, st.ID, guild) || s.fellow(c, st.ID) || c.record != "" && c.record == st.ID
 }
 
 // fellow: c is a session's agent, and id is a channel it is a member of or the session of an
@@ -392,9 +392,13 @@ func (s *Server) seeing(c caller, id string) (*api.SessionState, error) {
 }
 
 // sessionGuard checks every /v1/internal/sessions/{id}/… request before its route: GET (reading) needs
-// the session seen by the caller, the rest that it may use it (using).
+// the session seen by the caller, the rest that it may use it (using). Another Iridium's session,
+// command line run or agent's memories: forwarded there first (nodeSessionSend, nodeForward).
 func (s *Server) sessionGuard(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if s.nodeForward(w, r) {
+			return
+		}
 		// Cut where the route's own segments are: an id may hold a "/" (escaped).
 		rest, ok := strings.CutPrefix(r.URL.EscapedPath(), "/v1/internal/sessions/")
 		if !ok || rest == "" || s.m == nil {
@@ -415,9 +419,8 @@ func (s *Server) sessionGuard(next http.Handler) http.Handler {
 			return
 		}
 		c := callerOf(r)
-		// A guest at an agent of a channel it is in: what a member does (guestcan.go); another
-		// Iridium at an agent of a channel its link shares: what such a guest reads (linkReads).
-		if c.Host() || !s.nonGuest(c) && s.guestOnSession(c, r.Method, id, sub) || s.linkReads(c, r.Method, id, sub) {
+		// A guest at an agent of a channel it is in: what a member does (guestcan.go).
+		if c.Host() || !s.nonGuest(c) && s.guestOnSession(c, r.Method, id, sub) {
 			next.ServeHTTP(w, r)
 			return
 		}

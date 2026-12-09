@@ -184,11 +184,14 @@ func (s *Server) farRenamed(app, old, next string) error {
 }
 
 // farHere makes st, a state of the Iridium that runs it, this one's: what this one keeps of it
-// over that one's (its name, group, colour; the channels it is in here; where it was started).
+// over that one's (its name, group; the channels it is in here; where it was started). Its
+// colour is that one's, as its name is (Sessions.PatchAgent); archived here, as a session of this
+// one's is kept so (its shown marker, by its kind: farArchived).
 func (s *Server) farHere(st *api.SessionState) {
 	o := s.st.Overlay(st.ID)
-	st.Name, st.Pinned, st.Workspace, st.Color, st.Order = o.Name, o.Pinned, o.Workspace, api.Color(o.Color), o.Order
-	st.Archived, st.Own, st.Launcher, st.Opener, st.Subagent, st.Parent, st.Call = false, false, "", "", false, "", ""
+	st.Name, st.Pinned, st.Workspace, st.Order = o.Name, o.Pinned, o.Workspace, o.Order
+	r, kept, _ := s.st.ShownRow(string(st.Agent), st.ID)
+	st.Archived, st.Own, st.Launcher, st.Opener, st.Subagent, st.Parent, st.Call = kept && !r.Shown, false, "", "", false, "", ""
 	st.Agents, st.In = s.channelOf(st.ID)
 	st.Spawned = s.spawnedOf(st.ID)
 }
@@ -265,7 +268,8 @@ func (s *Server) farOf(id string) (farRow, bool) {
 }
 
 // farLeft: session id, another Iridium's, is in no channel here any more: that Iridium is told
-// this one has done with it, and it is forgotten here.
+// this one has done with it, and it is forgotten here; one archived (Sessions.Archive) kept, its
+// last state saying so, to be brought back.
 func (s *Server) farLeft(ctx context.Context, id string) {
 	r, ok := s.farOf(id)
 	if !ok || len(s.ch.Of(id)) > 0 {
@@ -274,12 +278,29 @@ func (s *Server) farLeft(ctx context.Context, id string) {
 	if err := s.far.Remote(r.App).Close(ctx, id); err != nil {
 		s.logf("server: session %s elsewhere: telling it done with: %v", id, err)
 	}
+	if st, err := s.ss.State(id); err == nil && st.Archived {
+		return
+	}
 	s.far.Drop(id)
 	for _, k := range []string{farPrefix + id, farStatePrefix + id} {
 		if err := s.st.Keep(k, ""); err != nil {
 			s.logf("server: session %s elsewhere: forgetting it: %v", id, err)
 		}
 	}
+}
+
+// farArchived keeps session id, another Iridium's, archived here (on) or not, as a session of
+// this one's is: its shown marker, by its kind (sessions.Remote.SetArchived; farHere reads it).
+func (s *Server) farArchived(id string, on bool) error {
+	st, _ := s.far.FarLast(id)
+	if st == nil {
+		return fmt.Errorf("%w: %s: none said of it yet", session.ErrNotLive, id)
+	}
+	if on {
+		return s.st.Hide(string(st.Agent), id, 0, 0)
+	}
+	_, err := s.st.Show(string(st.Agent), id)
+	return err
 }
 
 // linkMember checks a member asked for as another Iridium's agent: app is one here, connected,

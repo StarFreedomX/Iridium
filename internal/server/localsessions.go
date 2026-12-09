@@ -209,3 +209,47 @@ func (l localSessions) Usage(ctx context.Context, id string, ask sessions.UsageA
 	}
 	return s.usageOf(ask.Days, ask.By, of)
 }
+
+// Rules, ClearRules: the manager's (its own take no context).
+func (l localSessions) Rules(_ context.Context, id string) ([]api.AllowRule, error) {
+	return l.Manager.Rules(id)
+}
+func (l localSessions) ClearRules(_ context.Context, id string) error {
+	return l.Manager.ClearRules(id)
+}
+
+// ShellRead, ShellStop: of run, as the manager has it (its id random, as GET internal/shell/{run}
+// takes it).
+func (l localSessions) ShellRead(_ context.Context, _, run string, from int64) (api.ShellOutput, error) {
+	return l.Manager.ShellRead(run, from)
+}
+func (l localSessions) ShellStop(ctx context.Context, _, run string) error {
+	return l.Manager.ShellStop(ctx, run)
+}
+
+// PatchAgent names and colours session id's agent here: its name (channel.Service.SetName, which
+// settles its channels) and its colour (its session's tag, as its row's menu sets it); its
+// state, which says both, told again (another Iridium that has it run here reads them there).
+func (l localSessions) PatchAgent(ctx context.Context, id string, p sessions.AgentPatch) error {
+	s := l.s
+	if p.Color != nil && *p.Color != "" && !slices.Contains(api.Colors, *p.Color) {
+		return errColor
+	}
+	if p.Color != nil && api.Color(s.st.Overlay(id).Color) != *p.Color {
+		if err := s.patch(ctx, id, api.SessionPatch{Color: p.Color}); err != nil {
+			return err
+		}
+	}
+	if p.Name != nil && *p.Name != s.ch.Name(id) {
+		if err := s.ch.SetName(id, *p.Name); err != nil {
+			return err
+		}
+	}
+	s.m.Refresh([]string{id})
+	return nil
+}
+
+// Archive: the manager's (ArchiveTree: those hung under it with it).
+func (l localSessions) Archive(ctx context.Context, id string, on bool) error {
+	return l.Manager.ArchiveTree(ctx, id, on)
+}

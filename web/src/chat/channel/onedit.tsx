@@ -15,6 +15,7 @@ import { useMembers } from "./gate";
 import { memberError } from "./key";
 import { triggerWords, useRecvName, useRecvOptions } from "./recv";
 import { dailyCron, triggerLine } from "./scripts";
+import { agentOfRecord } from "../../who";
 
 const POPUP = "g-unfold glass thick float rounded-lg p-1.5 text-ink outline-none";
 const ITEM = MENU_ITEM;
@@ -24,7 +25,7 @@ const INPUT = "no-ring h-7 min-w-0 flex-1 rounded-md g-field px-2 text-sm placeh
 /** The section, in 编辑资料 (only one of the channel's people gets there). */
 export function OnSection({ channel, session }: { channel: string; session: string }) {
   const qc = useQueryClient();
-  const member = `agent:${session}`;
+  const member = agentOfRecord(session);
   const on = useMembers(channel)?.members.find((m) => m.member === member)?.on ?? [];
   const name = useRecvName(channel);
   const w = triggerWords();
@@ -45,7 +46,7 @@ export function OnSection({ channel, session }: { channel: string; session: stri
     <section className="mt-4 flex flex-col">
       <h2 className="m-0 mb-1 flex h-7 items-center text-xs font-medium text-ink-3">
         <span className="flex-1">{t("on.title")}</span>
-        <AddMenu channel={channel} session={session} add={add} type={setTyping} />
+        <AddMenu channel={channel} member={member} add={add} type={setTyping} />
       </h2>
       <div className={cn(ROW, "text-ink-3")}>{t("on.at")}</div>
       {on.map((tr, i) => (
@@ -62,8 +63,8 @@ export function OnSection({ channel, session }: { channel: string; session: stri
 }
 
 /** ＋: who speaks (a submenu of the senders), a word, a time, a member joining. */
-function AddMenu({ channel, session, add, type }: { channel: string; session: string; add: (tr: Trigger) => void; type: (k: "words" | "cron") => void }) {
-  const senders = useRecvOptions(channel, session);
+function AddMenu({ channel, member, add, type }: { channel: string; member: string; add: (tr: Trigger) => void; type: (k: "words" | "cron") => void }) {
+  const senders = useRecvOptions(channel, member);
   const sub = (label: string, i: number, items: { key: string; label: string; face?: ReactNode; tr: Trigger }[]) => (
     <Menu.SubmenuRoot>
       <Menu.SubmenuTrigger style={{ "--i": i } as CSSProperties} className={ITEM}>

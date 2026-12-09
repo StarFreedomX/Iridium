@@ -207,12 +207,12 @@ func (s *Server) answersIn(c caller, id string) bool {
 	if c.byAgent() {
 		return false // people and apps answer; an agent, only where it may use the session
 	}
-	if !s.nonGuest(c) {
+	if !s.nonGuestAt(c, id) {
 		// The asks of its own turns alone, in a channel it enters (mayAnswerAsGuest).
 		st, err := s.ss.State(id)
 		if err != nil || !slices.ContainsFunc(st.Asks, func(a api.Ask) bool {
 			o, ok := s.askOriginOf(id, a.RequestID)
-			return ok && o.ID() == c.ID() && o.App == c.App
+			return ok && o.App == c.App && o.Login == c.Login
 		}) {
 			return false
 		}
@@ -1674,11 +1674,11 @@ func (s *Server) memberRemove(w http.ResponseWriter, r *http.Request) {
 			forbid(w, errors.New("a guest archives only an agent started for this channel and in no other; without archive it is only taken out"))
 			return
 		}
-		if _, far := s.farOf(id); !far { // another Iridium's: done with once in no channel (farLeft)
-			if err := s.m.ArchiveTree(r.Context(), id, true); err != nil {
-				s.error(w, err)
-				return
-			}
+		// Where it runs (Sessions.Archive; another Iridium's, done with there once in no
+		// channel: farLeft).
+		if err := s.ss.Archive(r.Context(), id, true); err != nil {
+			s.error(w, err)
+			return
 		}
 	}
 	if err := s.ch.Leave(ch, member); err != nil {
@@ -1945,18 +1945,17 @@ func (s *Server) memberRestore(w http.ResponseWriter, r *http.Request) {
 		s.error(w, err)
 		return
 	}
-	if _, far := s.farOf(id); far {
-		refuse(w, http.StatusUnprocessableEntity, "no_such_member", "another Iridium's agent: added again, not brought back")
-		return
-	}
+	// Where it runs (Sessions.Archive): another Iridium's as one of this one's (远端和本地一样,
+	// kumo, 2026-12-08; #3681), that one asked to carry it on again.
 	ctx, cancel := context.WithTimeout(r.Context(), 60*time.Second)
 	defer cancel()
-	if err := s.m.ArchiveTree(ctx, id, false); err != nil {
+	if err := s.ss.Archive(ctx, id, false); err != nil {
 		s.error(w, err)
 		return
 	}
 	if _, err := s.addAgent(ctx, c, ch, st, api.NewMember{Session: id, On: a.On}); err != nil {
-		_ = s.m.ArchiveTree(ctx, id, true) // not back after all: archived as it was
+		_ = s.ss.Archive(ctx, id, true) // not back after all: archived as it was
+		s.farLeft(ctx, id)
 		s.memberFault(w, err)
 		return
 	}

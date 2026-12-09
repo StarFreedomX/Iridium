@@ -39,7 +39,7 @@ func callerAt(ctx context.Context) caller {
 }
 
 // watchDenials: what the executors turn down (remote.Hub.Denied) is told as machineDenied does;
-// an agent's request no card is made for (a turn not the computer's owner's) reads why.
+// the agent reads the computer's own answer (a person may allow more), whoever's turn it is.
 func (s *Server) watchDenials() {
 	if s.Remote == nil {
 		return
@@ -49,10 +49,8 @@ func (s *Server) watchDenials() {
 		if method != "fs.list" && method != "fs.mkdir" {
 			dir = parentOf(p)
 		}
-		if s.machineDenied(ctx, machine, false, dir) || callerAt(ctx).session == "" {
-			return nil
-		}
-		return &wire.Error{Code: wire.CodeDenied, Message: notOwnersText(s.computerName(machine), p)}
+		s.machineDenied(ctx, machine, false, dir)
+		return nil
 	}
 }
 
@@ -72,9 +70,9 @@ func parentOf(p string) string {
 
 // machineDenied: machine turned down an agent's request in a session, for command lines (shell)
 // or for folder dir: its session gets a card to allow it, unless one waits already. A computer is
-// its owner's (kumo, 2026-12-08: 谁叫的给谁): the card is made in a turn of its owner's alone, for
-// its owner alone (seesGrant); another's turn, the host's too, makes none. Command lines are told
-// at the computer's terminal too (paths it tells by itself).
+// its owner's (kumo, 2026-12-08: 谁叫的给谁): whoever's turn it is, the host's too, the card is
+// for its owner alone to see and answer (seesGrant; kumo #1894, 2026-12-06: 弹出给我审批就行). Command
+// lines are told at the computer's terminal too (paths it tells by itself).
 func (s *Server) machineDenied(ctx context.Context, machine string, shell bool, dir string) bool {
 	c := callerAt(ctx)
 	name := s.computerName(machine)
@@ -90,10 +88,6 @@ func (s *Server) machineDenied(ctx context.Context, machine string, shell bool, 
 		}
 	}
 	if c.session == "" || (!shell && dir == "") {
-		return false
-	}
-	if owner := s.computerOwner(machine); owner != "" && (!c.Web() || c.Login != owner) {
-		s.logf("server: %s was turned down at %s (shell %v, %q): not its owner's turn, no card", c.Name, name, shell, dir)
 		return false
 	}
 	for _, n := range s.asks.pending().Pending {
@@ -268,12 +262,6 @@ func sepOf(p string) string {
 		return "/"
 	}
 	return `\`
-}
-
-// notOwnersText is what an agent reads when computer name turned down path in a turn not its
-// owner's: no card, no one asked.
-func notOwnersText(name, path string) string {
-	return fmt.Sprintf("%s: not under the folders %s serves; only its owner widens them, in a turn of the owner's, and this turn is not: no one is asked", path, name)
 }
 
 // noShellText is what an agent reads when command lines are off at machine (name): a card in its
