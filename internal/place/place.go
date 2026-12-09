@@ -4,8 +4,8 @@
 // node's own host; the node among the nodes alone, none (no @) or this one's own name being this
 // one. So "pc" is the computer pc here, "pc@otae" otae's, "@otae" otae's host, "@" (or "@<this
 // one's name>") the host here. Input is split at its first colon; without a prefix it is the
-// caller's own place. Output always has the prefix. The old "host:" and "<node>:" are no more
-// (OldForm says what to write). Stored, a place stays "<app ID>:<path>" (the host's, its bare
+// caller's own place, resolved by the server alone (placeRef). Output always has the prefix. The
+// old "host:" and "<node>:" are no more (OldForm says what to write). Stored, a place stays "<app ID>:<path>" (the host's, its bare
 // path): Key, FromKey. web/src/places.ts does the same, by the same table of cases
 // (testdata/places.json).
 package place
@@ -86,30 +86,6 @@ func Split(s string) (name, path string, ok bool) {
 type Place struct {
 	App  string `json:"app"`
 	Path string `json:"path"`
-}
-
-// ErrNoApp: the prefix names no app.
-var ErrNoApp = errors.New("no such app")
-
-// Parse resolves s: "@" the host; any other prefix by lookup (the prefix whole, "pc", "pc@otae",
-// "@<this one's name>", to an app's ID, "" the host; ok false if none), one of the host's reserved
-// names the old form; without a prefix, self (the caller's own computer: "" the host).
-func Parse(s, self string, lookup func(ref string) (id string, ok bool)) (Place, error) {
-	name, path, ok := Split(s)
-	switch {
-	case !ok:
-		return Place{App: self, Path: s}, nil
-	case strings.TrimSpace(name) == Here:
-		return Place{Path: path}, nil
-	case IsHost(name):
-		return Place{}, OldForm(name, "<this Iridium>")
-	}
-	if lookup != nil {
-		if id, ok := lookup(name); ok {
-			return Place{App: id, Path: path}, nil
-		}
-	}
-	return Place{}, fmt.Errorf("%w: %s", ErrNoApp, name)
 }
 
 // Format is p as output writes it, always prefixed: prefixOf's for its app ("" the host's;

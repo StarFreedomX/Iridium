@@ -3,7 +3,6 @@ package place
 import (
 	"encoding/json"
 	"os"
-	"strings"
 	"testing"
 )
 
@@ -13,10 +12,6 @@ type cases struct {
 	Split []struct {
 		In, Name, Path string
 	} `json:"split"`
-	Parse []struct {
-		In, Self, App, Path string
-		Error               bool
-	} `json:"parse"`
 	Format []struct {
 		App, Path, Out string
 	} `json:"format"`
@@ -34,30 +29,10 @@ func TestCases(t *testing.T) {
 	if err := json.Unmarshal(b, &c); err != nil {
 		t.Fatal(err)
 	}
-	lookup := func(name string) (string, bool) {
-		for id, n := range c.Apps {
-			if strings.EqualFold(n, name) {
-				return id, true
-			}
-		}
-		return "", false
-	}
 	for _, x := range c.Split {
 		name, path, ok := Split(x.In)
 		if name != x.Name || path != x.Path || ok != (x.Name != "") {
 			t.Errorf("Split(%q) = %q %q %v", x.In, name, path, ok)
-		}
-	}
-	for _, x := range c.Parse {
-		p, err := Parse(x.In, x.Self, lookup)
-		if x.Error {
-			if err == nil {
-				t.Errorf("Parse(%q): %+v, no error", x.In, p)
-			}
-			continue
-		}
-		if err != nil || p.App != x.App || p.Path != x.Path {
-			t.Errorf("Parse(%q, %q) = %+v %v", x.In, x.Self, p, err)
 		}
 	}
 	for _, x := range c.Format {

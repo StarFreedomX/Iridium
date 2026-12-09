@@ -40,10 +40,6 @@ export function onCreateAt(fn: (p: BrowseAt) => void): () => void {
 /** This node's host, written alone. */
 export const HERE = "@";
 
-/** The host's reserved names (internal/place HostNames): the old form ("host:"), no place now. */
-export const HOST_NAMES = ["host", "主机", "本机", "local", "Iridium"];
-export const isHostName = (name: string) => HOST_NAMES.some((h) => h.toLowerCase() === name.trim().toLowerCase());
-
 /** s begins with a Windows drive: a single ASCII letter, a colon, then a slash, a backslash or
  *  nothing (C:\x, c:/x, C:); "m:C:/x" is a place at m. */
 export const isDrive = (s: string) => /^[A-Za-z]:([/\\]|$)/.test(s);
@@ -56,18 +52,6 @@ export function splitPlace(s: string): { name: string; path: string } | null {
   const name = s.slice(0, i);
   if (isDrive(s) || /[/\\]/.test(name) || name.startsWith("~")) return null;
   return { name, path: s.slice(i + 1) };
-}
-
-/** s resolved: its prefix by lookup (the prefix whole, "pc", "pc@otae", "@otae", to an app's ID),
- *  "@" the host; no prefix, self (the caller's own: none for the host). null: the prefix names no
- *  app, or is the old form of the host ("host:"). */
-export function parsePlace(s: string, self: string | undefined, lookup: (name: string) => string | undefined): Place | null {
-  const cut = splitPlace(s);
-  if (!cut) return self ? { machine: self, path: s } : { path: s };
-  if (cut.name.trim() === HERE) return { path: cut.path };
-  if (isHostName(cut.name)) return null;
-  const id = lookup(cut.name);
-  return id === undefined ? null : { machine: id, path: cut.path };
 }
 
 /** p written out, always prefixed: its app's name as written ("pc", "pc@otae", "@otae"; its ID if
