@@ -153,9 +153,9 @@ func TestLinkSessions(t *testing.T) {
 	}
 }
 
-// Another Iridium's agent added to a channel here: its session made there and none here; called,
-// it answers in the channel as an agent of this one's does; out of every channel, that Iridium
-// is told it is done with.
+// Another Iridium's agent added to a channel here: its session made there and none here (its
+// face, a file here, made here and kept there alone); called, it answers in the channel as an
+// agent of this one's does; out of every channel, that Iridium is told it is done with.
 func TestFarMember(t *testing.T) {
 	t.Parallel()
 	b, a := start(t), start(t)
@@ -163,8 +163,9 @@ func TestFarMember(t *testing.T) {
 	ch := b.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: atHost(b.work), Text: "first"})
 	b.waitReply("web", ch, "ok: first")
 	own := b.agentOf(ch)
+	attachedFiles(t, b.work)
 	var ms api.ChannelMembers
-	b.want(200, "web", "POST", "/v1/internal/channels/"+ch+"/members", api.NewMember{Agent: api.AgentClaude, Node: rm.App, Nick: "helper"}, &ms)
+	b.want(200, "socket", "POST", "/v1/internal/channels/"+ch+"/members", api.NewMember{Agent: api.AgentClaude, Node: rm.App, Nick: "helper", Avatar: "./shot.png"}, &ms)
 	i := slices.IndexFunc(ms.Members, func(m api.ChannelMember) bool { return m.Session != "" && m.Session != own })
 	if i < 0 {
 		t.Fatalf("members: %+v", ms.Members)
@@ -181,6 +182,16 @@ func TestFarMember(t *testing.T) {
 	}
 	if _, err := a.s.m.State(far); err != nil {
 		t.Fatalf("none at A: %v", err)
+	}
+	face := store.ChannelProfileKey(far)
+	if _, v, ok, err := a.s.st.Avatar(face); !ok || err != nil || v == "" {
+		t.Fatalf("its face at A: %v %v", ok, err)
+	}
+	if _, _, ok, _ := b.s.st.Avatar(face); ok {
+		t.Fatal("its face kept at B")
+	}
+	if st, err := b.s.ss.State(far); err != nil || st.Face == "" {
+		t.Fatalf("its face's version at B: %+v %v", st, err)
 	}
 	// A keeps B's call as its own too: the turn that took it is B's (route.Call.Ir).
 	turns := make(chan string, 4)
@@ -322,34 +333,6 @@ func TestFarMemberRole(t *testing.T) {
 	b.want(200, "web", "DELETE", "/v1/internal/memory/"+strconv.FormatInt(mem[0].ID, 10)+"?session="+far, nil, nil)
 	if left, _ := a.s.st.Memories(store.ChannelProfileKey(far), 0); len(left) != 0 {
 		t.Fatalf("its memory at A: %+v", left)
-	}
-}
-
-// A face given as an agent of A's is added from B's own ir (a file in the channel's folder) is
-// made at B, as a local agent's is, and kept at A, where it runs: none kept at B.
-func TestFarMemberFace(t *testing.T) {
-	t.Parallel()
-	b, a := start(t), start(t)
-	rm := pairLink(t, a, b)
-	ch := b.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: atHost(b.work), Text: "first"})
-	b.waitReply("web", ch, "ok: first")
-	attachedFiles(t, b.work)
-	var ms api.ChannelMembers
-	b.want(200, "socket", "POST", "/v1/internal/channels/"+ch+"/members", api.NewMember{Node: rm.App, Agent: "claude", Nick: "helper", Avatar: "./shot.png"}, &ms)
-	i := slices.IndexFunc(ms.Members, func(m api.ChannelMember) bool { return m.Node == rm.App })
-	if i < 0 {
-		t.Fatalf("members: %+v", ms.Members)
-	}
-	far := ms.Members[i].Session
-	key := store.ChannelProfileKey(far)
-	if _, v, ok, err := a.s.st.Avatar(key); !ok || err != nil || v == "" {
-		t.Fatalf("its face at A: %v %v", ok, err)
-	}
-	if _, _, ok, _ := b.s.st.Avatar(key); ok {
-		t.Fatal("its face kept at B")
-	}
-	if st, err := b.s.ss.State(far); err != nil || st.Face == "" {
-		t.Fatalf("its face's version at B: %+v %v", st, err)
 	}
 }
 

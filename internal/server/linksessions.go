@@ -272,7 +272,7 @@ func (p linkPeer) Open(ctx context.Context, o sessions.Open) (string, error) {
 		// computer; nothing of B's place (its session, workspace, channel). Its name and card are
 		// here, where it runs (docs/link.md).
 		start.Agent, start.Computer, start.Cwd, start.ForChannel = api.Agent(off.Agent), gate.HostID, cwd, true
-		start.Caller, start.Workspace, start.Members, start.Node, start.Text, start.Avatar = "", 0, nil, "", "", ""
+		start.Caller, start.Workspace, start.Members, start.Node, start.Text = "", 0, nil, "", ""
 		host := caller{Identity: gate.HostIdentity}
 		id, err := s.create(ctx, host, start)
 		if id == "" {
@@ -286,14 +286,6 @@ func (p linkPeer) Open(ctx context.Context, o sessions.Open) (string, error) {
 			return "", err
 		}
 		s.m.Refresh([]string{here})
-		// Its face, as B made it (sessions.Open.Avatar): kept as B's PatchAgent keeps one.
-		if o.Avatar != nil {
-			a := *o.Avatar
-			a.Model = false
-			if err := s.ss.PatchAgent(ctx, here, sessions.AgentPatch{Avatar: &a}); err != nil {
-				s.logf("server: session %s run for app %s: its face: %v", here, app, err)
-			}
-		}
 		if name := o.Channel; name != "" {
 			if err := s.patch(ctx, here, api.SessionPatch{Name: &name}); err != nil {
 				s.logf("server: session %s run for app %s: its name: %v", here, app, err)

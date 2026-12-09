@@ -2,9 +2,11 @@ package server
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
 	"slices"
 	"strings"
 	"sync"
@@ -224,18 +226,21 @@ func (s *Server) farMember(ctx context.Context, c caller, ch string, req api.New
 	if err := s.linkMember(req); err != nil {
 		return "", err
 	}
-	// Its face made here, as c gives it (a file here read here, in dir), as PatchAgent's is.
-	var face *sessions.Avatar
+	// Its face made here, as c gives it (a file here read here, in dir), as PatchAgent's is: an
+	// image goes as a data: URL.
 	if start.Avatar != "" {
 		a, err := s.faceMade(c, start.Avatar, dir)
 		if err != nil {
 			return "", err
 		}
-		face = &a
+		start.Avatar = a.Glyph
+		if a.Image != nil {
+			start.Avatar = "data:" + http.DetectContentType(a.Image) + ";base64," + base64.StdEncoding.EncodeToString(a.Image)
+		}
 	}
-	start.Agent, start.Cwd, start.Nick, start.Avatar = api.Agent(req.Login), req.Cwd, req.Nick, ""
+	start.Agent, start.Cwd, start.Nick = api.Agent(req.Login), req.Cwd, req.Nick
 	rm := s.far.Remote(req.App)
-	id, err := rm.Open(ctx, sessions.Open{Login: req.Login, Channel: s.channelName(ch), New: &start, Avatar: face})
+	id, err := rm.Open(ctx, sessions.Open{Login: req.Login, Channel: s.channelName(ch), New: &start})
 	if err != nil {
 		return "", err
 	}
