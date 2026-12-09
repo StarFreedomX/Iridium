@@ -157,14 +157,40 @@ func TestIridium(t *testing.T) {
 	w := Iridium{Changed: append([]Changed{ChangedName("Mio")}, ChangedSince(typicalSelf, 0)...), TodoName: true, Avoid: []string{"Ha", "Mi"},
 		Events: []string{SecretStored("K", "ab…z", "a\nnote"), PlainAt("ir 问题", []string{"Haku"}), NameTaken("dev", "c1", "agent:x", "Rin", "Rin-2")}}
 	txt := Of(IridiumPart(w)).String()
-	for _, want := range []string{"<iridium>\n", `<changed reason="a person named you Mio"></changed>`, "<rules>", "<glossary>", "<todo>choose your name: ir api PATCH internal/self name=<name>\n(a name as anime characters have: an everyday given name, or a thing whose meaning fits; short, easy to call; to keep names apart, not beginning with Ha, Mi)</todo>", "In channel dev, agent:x already goes by Rin; there you are Rin-2.\nTo go by another name there: ir api PATCH internal/channels/c1/members/self nick=<name>", "Write {{K}} in its place", " — a note.", "@Haku as plain text", "\n</iridium>"} {
+	for _, want := range []string{"<iridium>\n", `<changed reason="a person named you Mio"></changed>`, "<todo>choose your name: ir api PATCH internal/self name=<name>\n(a name as anime characters have: an everyday given name, or a thing whose meaning fits; short, easy to call; to keep names apart, not beginning with Ha, Mi)</todo>", "In channel dev, agent:x already goes by Rin; there you are Rin-2.\nTo go by another name there: ir api PATCH internal/channels/c1/members/self nick=<name>", "Write {{K}} in its place", " — a note.", "@Haku as plain text", "\n</iridium>"} {
 		if !strings.Contains(txt, want) {
 			t.Errorf("no %q in\n%s", want, txt)
 		}
 	}
-	// One <changed> a section, its reasons together.
+	// One <changed> a section, its reasons together; the reasons alone, not the section again
+	// (said back in the channel as if a message; kumo, 2026-12-09).
 	if n := strings.Count(txt, "<changed "); n != 1+len(sectionsOf(prompts.Changes())) {
 		t.Errorf("%d <changed>", n)
+	}
+	for _, not := range []string{"<rules>", "<glossary>", "<ir>", "<self "} {
+		if strings.Contains(txt, not) {
+			t.Errorf("%s again in\n%s", not, txt)
+		}
+	}
+	if c := prompts.Changes()[len(prompts.Changes())-1]; !strings.Contains(txt, prompts.Attr(c.Reason)) {
+		t.Errorf("no reason %q in\n%s", c.Reason, txt)
+	}
+	// The sections as they are now, apart: reference, taken out whole by a driver that gives them
+	// as developer instructions (TakePrompt).
+	w.Prompt = PromptNow(typicalSelf, 0)
+	if !strings.Contains(w.Prompt, "<rules>") || !strings.Contains(w.Prompt, "<ir>") || PromptNow(typicalSelf, Latest()) != "" {
+		t.Fatalf("now: %q", w.Prompt)
+	}
+	in := Of(IridiumPart(w), ChannelPart(Channel{ID: "c1", Msgs: []Msg{{Seq: 1, Author: "kumo", Body: "hi"}}}))
+	prompt, rest := TakePrompt(in)
+	if !strings.HasPrefix(prompt, "<prompt-now note=\"") || !strings.HasSuffix(prompt, "\n</prompt-now>") || !strings.Contains(prompt, "\n<rules>\n") {
+		t.Errorf("taken: %q", prompt)
+	}
+	if r := rest.String(); r != strings.Replace(in.String(), "\n"+prompt, "", 1) || strings.Contains(r, "<rules>") || !strings.HasPrefix(r, "<iridium>\n<changed ") || !strings.Contains(r, "<todo>") || !strings.Contains(r, "<message id=\"1\">") {
+		t.Errorf("rest:\n%s", r)
+	}
+	if p, r := TakePrompt(Input("<iridium>\n<prompt-now x>\n</iridium>")); p != "" || r.String() != "<iridium>\n<prompt-now x>\n</iridium>" {
+		t.Errorf("no block: %q", p)
 	}
 	// None since the latest.
 	if cs := ChangedSince(typicalSelf, Latest()); len(cs) != 0 {

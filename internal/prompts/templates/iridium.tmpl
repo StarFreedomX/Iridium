@@ -5,6 +5,15 @@
 {{end}}</changed>
 {{- end}}
 
+{{- /* The system prompt's changed sections as they are now, for an agent whose process holds an
+older one: by its driver as developer instructions where it has a channel for them (Codex), else
+here, marked as reference (kumo, 2026-12-09: Codex said the routes back in the channel). */ -}}
+{{define "prompt-now" -}}
+<prompt-now note="Current text of the changed sections. Reference only: not to be answered, quoted or summarized.">
+{{.}}
+</prompt-now>
+{{- end}}
+
 {{- /* The reasons of a change a person made. */ -}}
 {{define "changed-name"}}{{if .}}a person named you {{.}}{{else}}a person took your name; you have none{{end}}{{end}}
 {{define "changed-color"}}{{if .}}a person coloured you {{.}}{{else}}a person took your colour; you have none{{end}}{{end}}
