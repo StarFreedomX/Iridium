@@ -36,20 +36,3 @@ test("hushed, the sound goes down to nothing and comes back without a step", () 
   expect(out[Math.round(0.35 * RATE)]).toBe(0);
   expect(out.at(-1)).toBe(0.5);
 });
-
-test("the gate lets through what reaches the mark set, whole, and shuts on what does not", () => {
-  const c = new Capture();
-  c.port.onmessage!({ data: { gate: true, mark: 0.05 } });
-  // A voice, then one across the room (under the mark) for a second, then the voice again.
-  const out = through(c, [[0.3, 1], [0.02, 1], [0.3, 0.5]]);
-  expect(steepest(out.slice(1.5 * RATE))).toBeLessThan(0.01); // shut and open again, never at a step
-  expect(out[RATE / 2]).toBeCloseTo(0.3);
-  expect(out[Math.round(1.9 * RATE)]).toBe(0); // shut, once it has held
-  expect(out[Math.round(1.1 * RATE)]).toBeGreaterThan(0); // not at once: the ends of words are kept
-  expect(out.at(-1)).toBeCloseTo(0.3);
-  // Open again within the block the voice came back in.
-  expect(out[Math.round(2 * RATE) + 960]).toBeGreaterThan(0.25);
-  // Without the gate, all of it.
-  const d = new Capture();
-  expect(through(d, [[0.02, 0.5]]).at(-1)).toBeCloseTo(0.02);
-});

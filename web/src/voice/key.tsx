@@ -4,18 +4,18 @@
 // joined from its folder group's "+" (dock.tsx). Loaded as a room is first joined.
 import { Popover } from "@base-ui/react/popover";
 import { AudioLines, Mic, MicOff, PhoneOff } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { useWorkspaces } from "../data";
 import { t, useLang } from "../i18n";
 import { useWhoList } from "../data";
 import { Avatar, cn, PopSurface, Switch, Tip } from "../ui";
-import { GATE_MAX, GATE_MIN, leave, micLevels, mute, NOISES, QUALITIES, setGain, setGate, setNoise, setQuality, useVoice, type Numbers } from "./state";
+import { leave, mute, NOISES, QUALITIES, setGain, setNoise, setQuality, useVoice, type Numbers } from "./state";
 
 /** Bytes, short: 512 B, 38 KB, 1.4 MB. */
 const size = (n: number) => (n < 1024 ? `${n} B` : n < 1024 ** 2 ? `${Math.round(n / 1024)} KB` : `${(n / 1024 ** 2).toFixed(1)} MB`);
 const ms = (n: number | null) => (n === null ? "—" : `${n} ms`);
 /** The rest of what is measured, for the line's tip. */
-const detail = (n: Numbers) => t("voice.detail", { net: ms(n.net), p95: ms(n.net95), buffer: ms(n.buffer), rtt: ms(n.rtt), late: n.late, unsent: n.unsent, stalls: n.stalls });
+const detail = (n: Numbers) => t("voice.detail", { net: ms(n.net), p95: ms(n.net95), buffer: ms(n.buffer), rtt: ms(n.rtt), late: n.late, unsent: n.unsent, stalls: n.stalls, sped: `${(n.sped / 1000).toFixed(1)} s` });
 /** Mouth to ear, about: the way here, the wait in the buffer, the way out of the device. */
 const whole = (n: Numbers) => (n.net === null ? null : n.net + (n.buffer ?? 0) + n.out);
 
@@ -28,52 +28,6 @@ function Choice<T extends string>({ label, values, value, name, onChange }: { la
           {name(x)}
         </button>
       ))}
-    </div>
-  );
-}
-
-/** The gate's bar: how loud the microphone is now (the fill, green while the gate is open) and
- *  the level it must reach (the handle), which stays where it is dragged. The fill is drawn by
- *  hand, some times a second, the popover not drawn again. */
-function Gate({ value }: { value: number }) {
-  const bar = useRef<HTMLDivElement>(null);
-  const fill = useRef<HTMLDivElement>(null);
-  const at = (db: number) => `${(Math.min(1, Math.max(0, (db - GATE_MIN) / (GATE_MAX - GATE_MIN))) * 100).toFixed(1)}%`;
-  useEffect(() => {
-    const draw = (db: number, open: boolean) => {
-      if (!fill.current) return;
-      fill.current.style.width = at(db);
-      fill.current.style.background = open ? "var(--run)" : "var(--ink-4)";
-    };
-    micLevels.add(draw);
-    return () => void micLevels.delete(draw);
-  }, []);
-  const drag = (e: React.PointerEvent) => {
-    const r = bar.current!.getBoundingClientRect();
-    setGate(GATE_MIN + Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)) * (GATE_MAX - GATE_MIN));
-  };
-  return (
-    <div
-      ref={bar}
-      role="slider"
-      tabIndex={0}
-      aria-label={t("voice.gate")}
-      aria-valuemin={GATE_MIN}
-      aria-valuemax={GATE_MAX}
-      aria-valuenow={value}
-      aria-valuetext={`${value} dB`}
-      onPointerDown={(e) => (e.currentTarget.setPointerCapture(e.pointerId), drag(e))}
-      onPointerMove={(e) => e.buttons && drag(e)}
-      onKeyDown={(e) => {
-        const step = e.key === "ArrowRight" || e.key === "ArrowUp" ? 2 : e.key === "ArrowLeft" || e.key === "ArrowDown" ? -2 : 0;
-        if (step) setGate(value + step);
-      }}
-      className="relative h-7 min-w-0 cursor-pointer touch-none pointer-coarse:h-9"
-    >
-      <div className="absolute inset-x-0 top-1/2 h-1.5 -translate-y-1/2 overflow-hidden rounded-full bg-fill-2">
-        <div ref={fill} className="h-full w-0 rounded-full" />
-      </div>
-      <div style={{ left: at(value) }} className="absolute top-1/2 h-4 w-1.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-ink shadow-[0_0_0_0.5px_var(--edge)]" />
     </div>
   );
 }
@@ -130,15 +84,13 @@ export function VoiceDock({ side = "top", className }: { side?: "top" | "bottom"
             <PhoneOff size={15} />
             {t("voice.leave")}
           </button>
-          {/* This member's own voice: how good it is sent, what takes the noise out of it, the level
-              it must reach to go out, and whether the browser evens out its level. */}
+          {/* This member's own voice: how good it is sent, what takes the noise out of it, and
+              whether the browser evens out its level. */}
           <div className="mt-2.5 grid grid-cols-[auto_1fr] items-center gap-x-2.5 gap-y-1.5 text-xs text-ink-3">
             <span>{t("voice.quality")}</span>
             <Choice label={t("voice.quality")} values={QUALITIES} value={v.quality} name={(q) => t(`voice.quality.${q}`)} onChange={setQuality} />
             <span>{t("voice.noise")}</span>
             <Choice label={t("voice.noise")} values={NOISES} value={v.noise} name={(x) => t(`voice.noise.${x}`)} onChange={setNoise} />
-            <span>{t("voice.gate")}</span>
-            <Gate value={v.gate} />
             <span>{t("voice.gain")}</span>
             <Switch on={v.gain} onChange={setGain} label={t("voice.gain")} className="justify-self-end" />
           </div>

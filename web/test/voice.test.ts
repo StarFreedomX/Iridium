@@ -1,6 +1,6 @@
 // A voice frame's head and the numbers measured from it (src/voice/wire.ts).
 import { expect, test } from "vitest";
-import { Clock, HEADER, low32, pack, pct, playout, since, unpack } from "../src/voice/wire";
+import { CAP, Clock, HEADER, low32, pack, pct, playout, since, unpack } from "../src/voice/wire";
 
 test("a frame comes back as it was packed, the sender's number before it", () => {
   const sent = pack(65537 + 7, 2 ** 32 + 1234.9, new Uint8Array([9, 8, 7]));
@@ -32,7 +32,7 @@ test("the room's clock is taken from the quickest round trip", () => {
 
 test("a speaker's words wait as long as its frames' delays spread, a frame and a little over it", () => {
   // Not measured yet: a guess.
-  expect(playout([], 40)).toEqual({ target: 120, max: 360 });
+  expect(playout([], 40)).toEqual({ target: 120, max: 120 + CAP });
   // A steady link: a frame and a little.
   expect(playout(Array(50).fill(300), 40).target).toBe(60);
   // Jitter of 190 ms, one frame in a hundred far out: that one is not waited for, the rest are.
@@ -40,7 +40,7 @@ test("a speaker's words wait as long as its frames' delays spread, a frame and a
   const p = playout(jitter, 40);
   expect(p.target).toBeGreaterThanOrEqual(240);
   expect(p.target).toBeLessThanOrEqual(260);
-  expect(p.max).toBe(p.target + p.target);
+  expect(p.max).toBe(p.target + CAP);
   // Never past 800 ms.
   expect(playout([0, 0, 0, 0, 3000, 3000, 3000, 3000], 40).target).toBe(800);
   expect(pct([], 0.5)).toBeNull();

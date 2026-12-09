@@ -3,7 +3,8 @@
 // others as they came, never decoded; text frames are its signals (who is in, muted, the clock).
 //
 // It rides TCP (a tunnel has no UDP), where a frame is never lost, only late: so nothing is sent
-// twice or repaired, and what piles up is dropped, oldest first, here and at the listener.
+// twice or repaired. What piles up waits, seconds of it (a listener catches up by playing faster);
+// past that it is dropped, oldest first, here and at the listener.
 package voice
 
 import (
@@ -29,10 +30,11 @@ const (
 	MaxFrame = 1500
 	// MaxMembers a room holds.
 	MaxMembers = 16
-	// Backlog is how many frames wait for a slow listener before the oldest go: some seconds of
-	// the others speaking at once (20 ms a frame at the highest quality), more than it can play
-	// in time anyway.
-	Backlog = 256
+	// Backlog is how many frames wait for a slow listener before the oldest go: a link that
+	// stalls for seconds keeps all of them, as its listener would rather hear every word late
+	// (kumo, 2026-12-09); 1024 is 4 s of five speaking at once in 20 ms frames, the highest
+	// quality's.
+	Backlog = 1024
 	// DeadAfter with no frame of any kind (a member pings every few seconds), the member is gone.
 	DeadAfter = 30 * time.Second
 
@@ -70,8 +72,9 @@ type Stats struct {
 	Late     int     `json:"late"`     // dropped at the listener: too far behind
 	Gaps     int     `json:"gaps"`     // times a speaker's queue ran dry: the ends of speech, and the gaps within it
 	Skipped  int     `json:"skipped"`  // pauses let go at the listener, to catch up
+	Sped     float64 `json:"sped"`     // ms of speech caught up on at the listener by playing it faster
 	Unsent   int     `json:"unsent"`   // not sent: the way up was full
-	Stalls   int     `json:"stalls"`   // gaps over 500 ms within a member's speech
+	Stalls   int     `json:"stalls"`   // frames that came 300 ms more after the one before them than they were caught after it
 	Seconds  float64 `json:"seconds"`  // what the numbers cover
 	Path     string  `json:"path"`     // ws
 	Codec    string  `json:"codec"`    // opus@24000/40 ns=rnnoise agc=1
@@ -308,8 +311,8 @@ func (rs *Rooms) Serve(w http.ResponseWriter, r *http.Request, id string, who Wh
 			}
 		case "stats":
 			if st := s.Stats; st != nil {
-				rs.logf("voice: %s %q in %.8s: rtt %.0f net %.0f/%.0f/%.0f buffer %.0f frames %d late %d gaps %d skipped %d unsent %d stalls %d dropped %d over %.0fs %.24s %.60s %.40s",
-					who.App, who.Name, id, st.RTT, st.NetP50, st.NetP95, st.NetMax, st.Buffer, st.Frames, st.Late, st.Gaps, st.Skipped, st.Unsent, st.Stalls, rs.droppedOf(m), st.Seconds, st.Path, st.Codec, st.Platform)
+				rs.logf("voice: %s %q in %.8s: rtt %.0f net %.0f/%.0f/%.0f buffer %.0f frames %d late %d gaps %d skipped %d sped %.0f unsent %d stalls %d dropped %d over %.0fs %.24s %.60s %.40s",
+					who.App, who.Name, id, st.RTT, st.NetP50, st.NetP95, st.NetMax, st.Buffer, st.Frames, st.Late, st.Gaps, st.Skipped, st.Sped, st.Unsent, st.Stalls, rs.droppedOf(m), st.Seconds, st.Path, st.Codec, st.Platform)
 			}
 		}
 	}

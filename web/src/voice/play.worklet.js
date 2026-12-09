@@ -1,17 +1,20 @@
 // What the others say, played: a queue a speaker, mixed. A speaker's words start once `target`
 // samples of them wait (the network's jitter, engine.ts measures it), and play on till the queue
-// runs dry, the end of that stretch of speech (a speaker sends nothing while silent). A queue
-// past `max` is behind (the link stalled, then gave all at once): its oldest go, down to target,
-// so what is heard is never far behind what is said; not yet playing, it is cut as it starts.
+// runs dry, the end of that stretch of speech (a silent speaker sends nothing).
+//
+// Behind (the link stalled, then gave seconds of it at once), nothing said is let go (kumo,
+// 2026-12-09: a listener on a bad link would rather fall seconds behind than lose a word). The
+// queue catches up by itself: longer than target by SLACK, the quiet chunks at its head (the
+// pauses between words) go, which nobody hears go; longer by LEAD, its speech plays faster, its
+// pitch kept (shorten), till it is back near target. Only a queue past `max`, seconds behind (a
+// link broken, not slow), lets go of its oldest, down to target; not yet playing, it is cut as it
+// starts.
 //
 // Nothing starts or stops at full level: the gain rises over FADE as words begin (or go on past a
 // cut), and falls over the queue's last FADE as it runs dry, so a gap is a short silence, not a
 // click. A frame that comes alone is not played: a silent speaker's encoder gives one out every
-// 400 ms (its background noise), which heard by itself is a tick.
-//
-// A speaker that sends all the time has no end of speech to catch up at: its queue, longer than
-// target by SLACK, lets go of the quiet chunks at its head (the pauses between words), which
-// nobody hears go. What is mixed is bent under full level, not clipped at it.
+// 400 ms (its background noise), which heard by itself is a tick. What is mixed is bent under
+// full level, not clipped at it.
 const FADE = Math.round(sampleRate * 0.012);
 // Never plain silence out: a phone's amplifier rests on it and wakes with a pop at the next word
 // (the user, 2026-11-12: 吧嗒吧嗒 from a phone's speaker). A hiss far under hearing keeps it awake.
@@ -20,22 +23,43 @@ const LONE = Math.round(sampleRate * 0.05); // one frame, and a little
 const SLACK = Math.round(sampleRate * 0.03);
 const QUIET = 0.006; // a chunk with no sample over this is a pause: -44 dBFS
 const KNEE = 0.85; // the mix is as it is under this, bent towards 1 over it
+// Faster, the pitch kept, as WebRTC's NetEQ accelerates: in the next WIN of a queue, the voice's
+// period L (MINLAG to MAXLAG: 2.5–15 ms, found on the sound taken down to about 4 kHz, then to the
+// sample); where two periods running are alike (correlated over ALIKE), or the stretch is all but
+// silent (HUSHED), the two become one, the first fading into the second over L samples. A period
+// so cut every so often, as the rate asks: SLOWEST times as fast LEAD past target, up to FASTEST
+// from FAR past it.
+const MINLAG = Math.round(sampleRate * 0.0025);
+const MAXLAG = Math.round(sampleRate * 0.015);
+const WIN = 2 * MAXLAG;
+const DEC = Math.max(1, Math.round(sampleRate / 4000));
+const ALIKE = 0.9;
+const HUSHED = 0.004; // RMS: -48 dBFS
+const LEAD = Math.round(sampleRate * 0.06);
+const FAR = sampleRate;
+const SLOWEST = 1.1;
+const FASTEST = 1.25;
 class Play extends AudioWorkletProcessor {
   constructor() {
     super();
     this.speakers = new Map();
+    this.x = new Float32Array(WIN);
+    this.y = new Float32Array(Math.floor(WIN / DEC));
     this.waited = 0; // samples, summed over the chunks begun
     this.begun = 0;
     this.late = 0; // chunks dropped
     this.gaps = 0; // queues that ran dry
     this.skipped = 0; // quiet chunks let go
+    this.sped = 0; // samples cut by playing faster
     this.port.onmessage = (e) => {
       const m = e.data;
       if (m.drop !== undefined) return void this.speakers.delete(m.drop);
       // The tests listen to what is played (scripts/voicepop.mjs).
       if (m.tap !== undefined) return void (this.tap = m.tap);
       let s = this.speakers.get(m.id);
-      if (!s) this.speakers.set(m.id, (s = { q: [], at: 0, n: 0, on: false, idle: 0, gain: 0, cut: false, target: 2880, max: 19200 }));
+      // fast: playing faster; credit: the samples it may cut now, as the rate asks; rest: what
+      // it plays before it looks for a period again, none found in the last stretch.
+      if (!s) this.speakers.set(m.id, (s = { q: [], at: 0, n: 0, on: false, idle: 0, gain: 0, cut: false, target: 2880, max: 2880 + 3 * sampleRate, fast: false, credit: 0, rest: 0 }));
       if (m.target) {
         s.target = m.target;
         s.max = m.max;
@@ -53,11 +77,77 @@ class Play extends AudioWorkletProcessor {
       s.q.push(m.pcm);
       s.idle = 0;
       s.n += m.pcm.length;
-      // Behind: cut back to target, once what plays now has faded out (process).
+      // Too far behind: cut back to target, once what plays now has faded out (process).
       if (s.n > s.max) s.cut = true;
       if (!s.on && s.n >= s.target) s.on = true;
     };
     this.ticks = 0;
+  }
+  /** One period of s's voice cut at the head of its queue, if one is found there: the samples
+   *  cut, 0 none. */
+  shorten(s) {
+    const x = this.x;
+    let k = 0;
+    for (let c = 0, at = s.at; k < WIN && c < s.q.length; c++, at = 0) {
+      const take = Math.min(WIN - k, s.q[c].length - at);
+      x.set(s.q[c].subarray(at, at + take), k);
+      k += take;
+    }
+    if (k < WIN) return 0;
+    let energy = 0;
+    for (let i = 0; i < WIN; i++) energy += x[i] * x[i];
+    const hushed = energy / WIN < HUSHED * HUSHED;
+    // The period, roughly: on the means of DEC samples each.
+    const y = this.y;
+    for (let j = 0; j < y.length; j++) {
+      let sum = 0;
+      for (let i = j * DEC; i < (j + 1) * DEC; i++) sum += x[i];
+      y[j] = sum / DEC;
+    }
+    const lo = Math.ceil(MINLAG / DEC);
+    const hi = Math.floor(MAXLAG / DEC);
+    let rough = lo;
+    let best = -Infinity;
+    for (let lag = lo; lag <= hi; lag++) {
+      const r = alike(y, lag, y.length - hi);
+      if (r > best) [best, rough] = [r, lag];
+    }
+    // Then to the sample, over the two periods that would become one.
+    let period = 0;
+    best = -Infinity;
+    for (let lag = Math.max(MINLAG, (rough - 1) * DEC); lag <= Math.min(MAXLAG, (rough + 1) * DEC); lag++) {
+      const r = alike(x, lag, lag);
+      if (r > best) [best, period] = [r, lag];
+    }
+    if (best < ALIKE && !hushed) return 0;
+    const one = new Float32Array(period);
+    for (let i = 0; i < period; i++) {
+      const w = (i + 1) / (period + 1);
+      one[i] = x[i] * (1 - w) + x[i + period] * w;
+    }
+    one.quiet = false;
+    // The two periods off the head, the one in their place.
+    let left = 2 * period;
+    s.n -= left;
+    while (left > 0) {
+      const room = s.q[0].length - s.at;
+      if (left < room) {
+        s.at += left;
+        break;
+      }
+      left -= room;
+      s.q.shift();
+      s.at = 0;
+    }
+    if (s.at) {
+      const rest = s.q[0].subarray(s.at);
+      rest.quiet = s.q[0].quiet;
+      s.q[0] = rest;
+      s.at = 0;
+    }
+    s.q.unshift(one);
+    s.n += period;
+    return period;
   }
   process(_, outputs) {
     const out = outputs[0][0];
@@ -72,6 +162,21 @@ class Play extends AudioWorkletProcessor {
         }
       }
       if (!s.on) continue;
+      // Behind: faster, the further the faster, till near target again.
+      const over = s.n - s.target;
+      if (over > LEAD) s.fast = true;
+      else if (over <= SLACK) s.fast = false;
+      if (!s.fast) s.credit = s.rest = 0;
+      else if (!s.cut) {
+        const rate = SLOWEST + (FASTEST - SLOWEST) * Math.min(1, Math.max(0, over - LEAD) / (FAR - LEAD));
+        s.credit = Math.min(MAXLAG, s.credit + out.length * (rate - 1));
+        if (s.credit >= 0 && (s.rest -= out.length) <= 0) {
+          const cut = this.shorten(s);
+          s.credit -= cut;
+          this.sped += cut;
+          if (!cut) s.rest = WIN / 2;
+        }
+      }
       for (let i = 0; i < out.length && s.q.length; i++) {
         // Up to full over FADE; down with what is left of the queue, or before a cut.
         const want = s.cut ? 0 : Math.min(1, s.n / FADE);
@@ -102,7 +207,7 @@ class Play extends AudioWorkletProcessor {
         }
       }
       if (!s.q.length) {
-        s.on = false;
+        s.on = s.fast = false;
         s.gain = 0;
         this.gaps++;
       }
@@ -117,10 +222,25 @@ class Play extends AudioWorkletProcessor {
     // About once a second: what was measured since the last.
     if (++this.ticks >= Math.round(sampleRate / 128)) {
       this.ticks = 0;
-      this.port.postMessage({ waited: this.begun ? (this.waited / this.begun / sampleRate) * 1000 : null, late: this.late, gaps: this.gaps, skipped: this.skipped });
-      this.waited = this.begun = this.late = this.gaps = this.skipped = 0;
+      this.port.postMessage({ waited: this.begun ? (this.waited / this.begun / sampleRate) * 1000 : null, late: this.late, gaps: this.gaps, skipped: this.skipped, sped: (this.sped / sampleRate) * 1000 });
+      this.waited = this.begun = this.late = this.gaps = this.skipped = this.sped = 0;
     }
     return true;
   }
+}
+/** How alike a's first n samples are to the n that start lag after them: their normalized
+ *  correlation, -1 to 1 (0 where either is silent). */
+function alike(a, lag, n) {
+  let ab = 0;
+  let aa = 0;
+  let bb = 0;
+  for (let j = 0; j < n; j++) {
+    const p = a[j];
+    const q = a[j + lag];
+    ab += p * q;
+    aa += p * p;
+    bb += q * q;
+  }
+  return aa && bb ? ab / Math.sqrt(aa * bb) : 0;
 }
 registerProcessor("ir-voice-play", Play);
