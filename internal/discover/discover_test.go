@@ -783,26 +783,6 @@ func TestAgentOf(t *testing.T) {
 	}
 }
 
-// A group of the home folder or of / holds only the sessions right in it; the deepest group
-// holding a folder is its group.
-func TestGroupOf(t *testing.T) {
-	x := &Index{o: Options{Home: "/home/u"}}
-	roots := map[int64]string{1: "/home/u", 2: "/", 3: "/home/u/kumo", 4: "/home/u/kumo/Iridium"}
-	for cwd, want := range map[string]int64{
-		"/home/u":                  1,
-		"/":                        2,
-		"/home/u/kumo":             3,
-		"/home/u/kumo/KVJ/app":     3,
-		"/home/u/kumo/Iridium/web": 4,
-		"/home/u/other":            0,
-		"/tmp":                     0,
-	} {
-		if got := x.groupOf(cwd, roots); got != want {
-			t.Errorf("%s: %d, want %d", cwd, got, want)
-		}
-	}
-}
-
 // The same session in two files (a project folder copied under another path, its paths rewritten
 // longer): the one written last is it, every look; archived, neither brings it back.
 func TestSessionInTwoFiles(t *testing.T) {

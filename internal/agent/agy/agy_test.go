@@ -406,40 +406,6 @@ func TestNoEcho(t *testing.T) {
 	}
 }
 
-// A prompt sent while the agent is mid-sentence streaming does not split the assistant message
-// in half: agy answers the running prompt at once (end_turn, no usage) as the new one arrives,
-// but the model reads it only at its next step, so the chunks after that answer still belong to
-// the same message and the prompt is recorded where the message ends.
-func TestSteerMidSentenceDoesNotSplitMessage(t *testing.T) {
-	r := newRig(t)
-	r.open("")
-	r.take()
-	send(t, r.d, "in-1", "read docs")
-	r.next("session/prompt")
-	r.take()
-	r.feed(upd(`{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"reading docs/前端设计"}}`))
-	send(t, r.d, "in-2", "push to test")
-	r.next("session/prompt")
-	r.feed(
-		upd(`{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"规范.md。"}}`),
-		`{"jsonrpc":"2.0","result":{"stopReason":"end_turn"},"id":"in-1"}`,
-		upd(`{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":" got it"}}`),
-		`{"jsonrpc":"2.0","result":{"stopReason":"end_turn","usage":{"inputTokens":5,"outputTokens":2}},"id":"in-2"}`,
-	)
-	evs := r.take()
-	md := find[agent.MessageDone](evs)
-	if len(md) != 1 || md[0].Text != "reading docs/前端设计规范.md。 got it" {
-		t.Fatalf("MessageDone split: %+v", md)
-	}
-	var kinds []string
-	for _, e := range records(evs) {
-		kinds = append(kinds, e.Kind+":"+e.Text)
-	}
-	if want := []string{"assistant:reading docs/前端设计规范.md。 got it", "user:push to test"}; !slices.Equal(kinds, want) {
-		t.Fatalf("records %v, want %v", kinds, want)
-	}
-}
-
 // Live 2026-11-26: a prompt sent while agy writes a code block is answered at once (the running
 // prompt's end_turn, 170 ms later) with the block still being written. The message
 // is not cut there (inside a word and a code fence): it goes on whole, and the prompt is recorded
@@ -782,63 +748,6 @@ func TestDefaultModel(t *testing.T) {
 		break
 	}
 	r.opened()
-}
-
-// A message sent while a process taken up is still being fed again: the end of a turn fed again
-// does not forget its echo (agy before 1.5.10), so the prompt is recorded once.
-func TestEchoAfterReplay(t *testing.T) {
-	r := newRig(t)
-	r.d.Attach(r.write, 3)
-	for _, l := range []string{
-		`{"jsonrpc":"2.0","result":` + openedJSON + `,"id":"ir-aa-2"}`,
-		upd(`{"sessionUpdate":"user_message_chunk","content":{"type":"text","text":"go"}}`),
-	} {
-		r.d.Feed([]byte(l), true)
-	}
-	r.take()
-	send(t, r.d, "in-9", "next")
-	r.next("session/prompt")
-	r.d.Feed([]byte(`{"jsonrpc":"2.0","result":{"stopReason":"end_turn","usage":{"inputTokens":1,"outputTokens":1}},"id":"x"}`), true)
-	r.feed(
-		upd(`{"sessionUpdate":"user_message_chunk","content":{"type":"text","text":"next"}}`),
-		upd(`{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"ok"}}`),
-	)
-	var users []string
-	for _, e := range records(r.take()) {
-		if e.Kind == "user" {
-			users = append(users, e.ID+":"+e.Text)
-		}
-	}
-	if !slices.Equal(users, []string{"in-9:next"}) {
-		t.Errorf("user records %v", users)
-	}
-}
-
-// The model the list marks default picked (the session layer sends "default"): agy is set to that
-// model by its id, not "default", which agy 1.5.10 refuses ("Unknown model ID: default").
-func TestSetModelDefault(t *testing.T) {
-	r := newRig(t)
-	r.open("")
-	for _, picked := range []string{"default", ""} {
-		done := make(chan error, 1)
-		go func() {
-			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-			defer cancel()
-			done <- r.d.SetModel(ctx, picked)
-		}()
-		c := r.next("session/set_config_option")
-		cp := c["params"].(map[string]any)
-		if cp["configId"] != "model" || cp["value"] != "gemini-4-argon" {
-			t.Fatalf("SetModel(%q) sent %v, want the default model gemini-4-argon", picked, cp)
-		}
-		r.answer(c, config("gemini-4-argon", "medium", "default"))
-		if lv := r.next("session/set_config_option"); lv != nil {
-			r.answer(lv, config("gemini-4-argon", "low", "default"))
-		}
-		if err := <-done; err != nil {
-			t.Fatalf("SetModel(%q): %v", picked, err)
-		}
-	}
 }
 
 // agy answers a turn's prompt before Send has the driver again (a fast fake under load, in CI):

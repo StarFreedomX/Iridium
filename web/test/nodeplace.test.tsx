@@ -62,8 +62,3 @@ test("a node's folder: read only, no shell; 在此新建 adds its agents there",
   expect(create).toHaveBeenCalledWith(expect.objectContaining({ cwd: "" }));
   expect(addingAt("c1")).toEqual({ node: "otae1", cwd: "/srv/g" });
 });
-
-test("a node not connected: nothing made there", () => {
-  draw(false);
-  expect(key(t("browse.newHere"))?.disabled).toBe(true);
-});

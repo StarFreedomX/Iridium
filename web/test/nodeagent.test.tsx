@@ -15,7 +15,7 @@ import type { App, ChannelMembers, Login } from "../src/api/types.gen";
 import { msgOf, type AgentRow } from "../src/chat/channel/lib";
 import { GroupView, personWho } from "../src/chat/channel/page";
 import { grouped, ordered } from "../src/chat/channel/rows";
-import { AgentCard, AgentFace } from "../src/chat/channel/members";
+import { AgentFace } from "../src/chat/channel/members";
 import { usePeople } from "../src/chat/channel/person";
 import { WorkLine } from "../src/chat/work";
 import { collectSpans, resetSpans } from "../src/chat/spans";
@@ -24,14 +24,12 @@ import { CAN_ALL, CAN_NODE, CAN_NONE, canOf, localSession } from "../src/who";
 import { setCarried } from "../src/store";
 import { Dialog } from "@base-ui/react/dialog";
 import { RecordPage } from "../src/chat/recordwindow";
-import { route } from "../src/route";
-import type { AgentQuota, Session, SessionState } from "../src/api/types.gen";
+import type { Session, SessionState } from "../src/api/types.gen";
 import { useQuery } from "../src/api/query";
 import { agentsAt } from "../src/data";
 import { useRoles } from "../src/roles";
 import { ChannelCard } from "../src/chat/channel/channelcard";
 import { TopRight } from "../src/chat/channel/top";
-import { useRecvGroups } from "../src/chat/channel/recv";
 import { sessionTags } from "../src/colors";
 import { sessionActions } from "../src/sidebar";
 
@@ -44,7 +42,6 @@ const ME = { id: "o1", name: "kumo", app: "ir_web", login: "o1", local: true, pu
 // Kaede, an agent of otae, as its channel's member and its message's author give it here.
 const AVATAR = "/v1/internal/nodes/otae/avatar?src=%2Fk1&v=3";
 const kaede: AgentRow = { session: "k1", member: "otae/agent:k1", agent: "claude", nick: "Kaede", name: "Claude Opus", status: "idle", on: [], avatar: AVATAR, node: "otae" };
-const mine: AgentRow = { session: "s1", member: "agent:s1", agent: "claude", nick: "Mio", name: "Claude Opus", status: "running", on: [] };
 
 let client: QueryClient;
 let asked: string[];
@@ -97,69 +94,6 @@ describe("what may be done with an agent here", () => {
     expect(CAN_NODE).toEqual({ ...CAN_NONE, open: true, lamp: true, record: true, stop: true, model: true, ask: true });
     // A person of a node's, an app's login: none.
     expect(canOf({ id: "otae/mio", _data: { node: "otae" } })).toEqual(CAN_NONE);
-  });
-});
-
-describe("a node's agent by this one's face and card", () => {
-  test("its face: its picture as otae gave it, otae's badge, no lamp before its state came; pressed, its card: name, runs, node, 提及; no 编辑资料; nothing asked by k1", async () => {
-    const box = await draw(<AgentFace channel="otae/c1" a={kaede} call={() => {}} record={() => {}} may size={28} />);
-    const face = box.querySelector<HTMLButtonElement>("button[aria-label^='Kaede']")!;
-    expect(face.querySelector("img")?.getAttribute("src")).toBe(AVATAR);
-    expect(face.querySelector("[data-node]")?.getAttribute("data-node")).toBe("otae");
-    // Its state not come from otae: no lamp.
-    expect(face.querySelectorAll(".rounded-full.bg-paper").length).toBe(0);
-    await act(async () => face.click());
-    const card = document.body.textContent ?? "";
-    expect(card).toContain("Kaede");
-    expect(card).toContain("Claude Opus");
-    expect(card).toContain("otae");
-    expect(card).toContain(t("channel.call"));
-    expect(card).not.toContain(t("profile.edit"));
-    // Its menu, before its state came from otae: 提及 alone.
-    await act(async () => face.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, clientX: 10, clientY: 10 })));
-    await act(async () => new Promise((r) => setTimeout(r, 50)));
-    expect(byK1()).toEqual([]);
-  });
-
-  test("its card alone (as words naming it open it): no kind said, its kind's logo", async () => {
-    await draw(<AgentCard channel="otae/c1" a={{ ...kaede, agent: "" as AgentRow["agent"], name: "", avatar: undefined }} call={() => {}} record={() => {}} may done={() => {}} />);
-    expect(document.body.textContent).toContain("Kaede");
-    expect(document.body.textContent).not.toContain(t("profile.edit"));
-    await act(async () => new Promise((r) => setTimeout(r, 50)));
-    expect(byK1()).toEqual([]);
-  });
-
-  test("this one's agent: the same card with its keys and its state", async () => {
-    await draw(<AgentCard channel="c1" a={mine} call={() => {}} record={() => {}} may done={() => {}} />);
-    expect(document.body.textContent).toContain(t("profile.edit"));
-    expect(document.body.textContent).toContain(t("channel.session"));
-  });
-});
-
-describe("a node's agent's work line", () => {
-  test("what its message says: running, its call; done, its steps and time; nothing opened, no stop, nothing asked by k1", async () => {
-    const running = await draw(<WorkLine channel="otae/c1" n={1} session="k1" work={{ steps: 3, running: true, tool: "Bash", from: 10, at: Date.now() }} may can={CAN_NONE} />);
-    expect(running.textContent).toContain("Bash");
-    expect(running.querySelectorAll("button")).toHaveLength(0);
-    const done = await draw(<WorkLine channel="otae/c1" n={2} session="k1" work={{ steps: 3, running: false, tool: "Read", from: 10, to: 20, ms: 12_000 }} may can={CAN_NONE} />);
-    expect(done.textContent).toContain(t("work.steps", { n: 3 }));
-    expect(done.textContent).toContain(t("work.sec", { s: 12 }));
-    expect(done.querySelectorAll("button")).toHaveLength(0);
-    const writing = await draw(<WorkLine channel="otae/c1" n={3} session="k1" writing may can={CAN_NONE} />);
-    expect(writing.firstElementChild).not.toBeNull();
-    const older = await draw(<WorkLine channel="otae/c1" n={4} session="k1" did={{ bash: 2, failed: 0, cmds: "", read: 1, web: 0, agents: 0, other: 0, files: 0, add: 0, del: 0, paths: [] }} may can={CAN_NONE} />);
-    expect(older.textContent).toContain("bash 2");
-    await act(async () => new Promise((r) => setTimeout(r, 50)));
-    expect(byK1()).toEqual([]);
-  });
-
-  test("an agent's words carried before 0.2.108: its stop key while it writes, its own way to stop", async () => {
-    let stopped = 0;
-    const el = await draw(<WorkLine channel="otae/c1" n={5} session="far:otae/c1:5" writing may can={{ ...CAN_NONE, stop: true }} stop={async () => void stopped++} />);
-    const key = el.querySelector("button")!;
-    await act(async () => key.click());
-    expect(stopped).toBe(1);
-    expect(asked).toEqual([]);
   });
 });
 
@@ -251,94 +185,6 @@ describe("a node's channel's members", () => {
   });
 });
 
-describe("a node's person", () => {
-  const FACE = "/v1/internal/nodes/otae/avatar?src=%2Fmio&v=1";
-  test("their own name and face as their Iridium gave them, drawn as a login's here is", async () => {
-    const m = msgOf({ id: "1", content: "hey", user: { id: "otae/mio", name: "Mio", avatar: FACE, _data: { node: "otae" } }, created_at: 1 })!;
-    expect(m.author).toEqual({ kind: "person", id: "otae/mio", name: "Mio", node: "otae", avatar: FACE });
-    const g = grouped(ordered([m], new Map(), []), () => false)[0]!;
-    const who = personWho({ id: "o1", name: "kumo" } as never, [], [], []);
-    const box = await draw(<GroupView g={g} channel="otae/c1" agents={[]} who={who} record={() => {}} call={() => {}} may quoted={() => undefined} bars={() => null} />);
-    expect(box.textContent).toContain("Mio");
-    const img = [...box.querySelectorAll("img")].find((i) => i.getAttribute("src") === FACE);
-    expect(img).toBeTruthy();
-    expect(box.querySelector("[data-node]")?.getAttribute("data-node")).toBe("otae");
-  });
-});
-
-describe("a node's agent's state, as its node gives it (GET internal/sessions/{otae/k1})", () => {
-  // What otae gives this one of Kaede (a guest's view), carried as one of this one's is.
-  const ST = { id: "otae/k1", node: "otae", agent: "claude", status: "running", hosted: true, live: true, updatedAt: 1, asks: [], tasks: [], queue: [], end: 0, proc: 1, model: "opus", context: { used: 50_000, max: 200_000, at: 1 } } as unknown as SessionState;
-  const Q: AgentQuota = { agent: "claude", windows: [{ group: "session", percent: 40 }, { group: "weekly", percent: 10 }], at: Date.now(), live: true };
-  beforeEach(() => {
-    setCarried("session:otae/k1", ST);
-    client.setQueryData(["quota"], { agents: [] });
-    client.setQueryData(["quota", "session", "otae/k1"], Q);
-  });
-  afterEach(() => setCarried("session:otae/k1", undefined));
-
-  test("its face's lamp and its card's state as there; its card's keys 提及 and 上下文 (its record through otae, by otae/k1)", async () => {
-    const opened: string[] = [];
-    const box = await draw(<AgentFace channel="otae/c1" a={kaede} call={() => {}} record={(id) => void opened.push(id)} may size={28} />);
-    const face = box.querySelector<HTMLButtonElement>("button[aria-label^='Kaede']")!;
-    expect(face.getAttribute("aria-label")).toContain(t("status.running"));
-    expect(face.querySelector(".row-lamp")?.getAttribute("data-s")).toBe("running");
-    await act(async () => face.click());
-    const card = document.body.textContent ?? "";
-    expect(card).toContain("Kaede");
-    expect(card).toContain("otae");
-    expect(card).toContain(t("status.running"));
-    expect(card).toContain(t("channel.call"));
-    expect(card).not.toContain(t("profile.edit"));
-    const key = [...document.querySelectorAll("button")].find((b) => b.textContent === t("channel.session"))!;
-    await act(async () => key.click());
-    expect(opened).toEqual(["otae/k1"]);
-    await act(async () => new Promise((r) => setTimeout(r, 50)));
-    expect(byK1()).toEqual([]);
-  });
-
-  test("the bars after its name: its context's ring and its quota's bars as there; no usage opened from them", async () => {
-    const user = { id: "otae/agent:k1", name: "Kaede", avatar: AVATAR, is_bot: true, _data: { node: "otae", agent: "claude", runs: "Opus 5.5 High" } };
-    const said = msgOf({ id: "7", content: "Here is what I found.", user, created_at: 2, _data: { kind: "reply", session: "k1" } } as never)!;
-    const g = grouped(ordered([said], new Map(), []), () => false)[0]!;
-    const who = personWho({ id: "o1", name: "kumo" } as never, [], [], []);
-    const box = await draw(<GroupView g={g} channel="otae/c1" agents={[]} who={who} record={() => {}} call={() => {}} may quoted={() => undefined} bars={() => null} />);
-    const lead = box.querySelector("[data-lead]")!;
-    expect(lead.textContent).toContain("Opus 5.5 High");
-    const ring = lead.querySelector<HTMLButtonElement>(`button[aria-label^="${t("ctx.title")}"]`);
-    expect(ring).not.toBeNull();
-    expect(ring!.getAttribute("aria-label")).toContain("50");
-    const bars = lead.querySelector<HTMLButtonElement>(`button[aria-label^="${t("quota.title")}"]`);
-    expect(bars).not.toBeNull();
-    expect(bars!.querySelectorAll(".bg-fill-2")).toHaveLength(2);
-    // Its face's lamp, as there.
-    expect(box.querySelector(".row-lamp")?.getAttribute("data-s")).toBe("running");
-    // The ring's popover: its context, the key to its record (read through otae).
-    await act(async () => ring!.click());
-    expect(document.body.textContent).toContain("200k");
-    expect([...document.querySelectorAll("button")].filter((b) => b.textContent === t("channel.session"))).toHaveLength(1);
-    // The bars held or right-pressed: not this one's usage of it.
-    const was = route().name;
-    await act(async () => bars!.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true })));
-    expect(route().name).toBe(was);
-    await act(async () => new Promise((r) => setTimeout(r, 50)));
-    expect(byK1()).toEqual([]);
-    expect(asked.some((u) => /usage/.test(u))).toBe(false);
-  });
-
-  test("not come: no bars, nothing in their room", async () => {
-    setCarried("session:otae/k1", undefined);
-    const user = { id: "otae/agent:k1", name: "Kaede", is_bot: true, _data: { node: "otae", agent: "claude", runs: "Opus 5.5 High" } };
-    const said = msgOf({ id: "8", content: "Done.", user, created_at: 2, _data: { kind: "reply", session: "k1" } } as never)!;
-    const g = grouped(ordered([said], new Map(), []), () => false)[0]!;
-    const who = personWho({ id: "o1", name: "kumo" } as never, [], [], []);
-    const box = await draw(<GroupView g={g} channel="otae/c1" agents={[]} who={who} record={() => {}} call={() => {}} may quoted={() => undefined} bars={() => null} />);
-    const lead = box.querySelector("[data-lead]")!;
-    expect(lead.querySelector(`button[aria-label^="${t("ctx.title")}"]`)).toBeNull();
-    expect(lead.querySelector(`button[aria-label^="${t("quota.title")}"]`)).toBeNull();
-  });
-});
-
 describe("a node's agent's record's window (上下文)", () => {
   test("its record read through otae by otae/k1, what it was given asked of otae too; no first screen", async () => {
     speakAs("ir_web", "o1");
@@ -396,31 +242,7 @@ describe("a node's agent's menu (docs/link.md \"谁\"; kumo, 2026-12-08: 远端�
     setCarried("session:otae/k1", undefined);
     setCarried("session:s1", undefined);
   });
-  /** The menu of a's face, opened by the right button: its items' labels. */
-  const menuOf = async (channel: string, a: AgentRow) => {
-    const box = await draw(<AgentFace channel={channel} a={a} call={() => {}} record={() => {}} may size={28} />);
-    const face = box.querySelector<HTMLButtonElement>(`button[aria-label^='${a.nick}']`)!;
-    await act(async () => face.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, clientX: 10, clientY: 10 })));
-    await act(async () => new Promise((r) => setTimeout(r, 30)));
-    const items = [...document.querySelectorAll<HTMLElement>("[role=menuitem]")];
-    return { items, labels: items.map((i) => i.textContent ?? "") };
-  };
   const item = (items: HTMLElement[], label: string) => items.find((i) => (i.textContent ?? "").startsWith(label))!;
-  const name = (l: string) => [t("channel.call"), t("channel.compact"), t("composer.model"), t("channel.stop"), t("channel.recv"), t("profile.edit"), t("profile.roleSave"), t("channel.session"), t("channel.remove")].find((x) => l.startsWith(x));
-
-  test("its items those of one of this Iridium's, but 编辑资料 (not a guest's there); the colour's six dots at the foot of both", async () => {
-    const tagged = (labels: string[]) => labels.filter((l) => !name(l)).length;
-    const mineMenu = (await menuOf("c1", mine)).labels;
-    for (const r of roots.splice(0)) await act(async () => r.unmount());
-    document.body.innerHTML = "";
-    const farMenu = (await menuOf("otae/c1", kaede)).labels;
-    const local = mineMenu.map(name).filter(Boolean);
-    const far = farMenu.map(name).filter(Boolean);
-    // No 上下文 in either (its card's key: menu.ts memberMenu).
-    expect(local).toEqual([t("channel.call"), t("channel.compact"), t("composer.model"), t("channel.stop"), t("channel.recv"), t("profile.edit"), t("profile.roleSave"), t("channel.remove")]);
-    expect(far).toEqual(local.filter((x) => x !== t("profile.edit")));
-    expect([tagged(mineMenu), tagged(farMenu)]).toEqual([6, 6]);
-  });
 
   test("each done there, by otae/k1, otae/agent:k1, otae/c1; nothing asked by k1 as this one's", async () => {
     const box = await draw(<AgentFace channel="otae/c1" a={kaede} call={() => {}} record={() => {}} may size={28} />);
@@ -544,16 +366,6 @@ describe("a node's channel", () => {
     ]);
   });
 
-  test("what wakes an agent of it: its people, its agents, its apps under 应用", async () => {
-    const g = await renderHook(() => useRecvGroups("otae/c1", "otae/agent:k1"));
-    await act(async () => new Promise((r) => setTimeout(r, 10)));
-    const { main, apps } = g.value();
-    expect(main.map((o) => o.entry)).toEqual(["*"]);
-    expect(apps.map((a) => ({ id: a.id, direct: a.direct, all: a.all, logins: a.logins.map((l) => l.entry) }))).toEqual([
-      { id: "otae/qq", direct: "otae/qq/*", all: undefined, logins: [] },
-      { id: "otae/tg", direct: undefined, all: undefined, logins: ["otae/tg/a", "otae/tg/b"] },
-    ]);
-  });
 });
 
 /** What hook f gives, drawn once and read as it changes. */

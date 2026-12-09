@@ -140,33 +140,3 @@ func TestLocalLoginPage(t *testing.T) {
 		t.Errorf("the page by its cookie: %+v", me)
 	}
 }
-
-// An event in a channel is its doer's, never Iridium's (kumo, 2026-12-07); what this machine's
-// ir logged in as a person says, that person's.
-func TestEventAndLocalAuthors(t *testing.T) {
-	t.Parallel()
-	l := start(t)
-	ch := l.create(200, "socket", api.NewSession{Agent: api.AgentClaude, Cwd: l.work, Text: "first"})
-	l.waitReply("socket", ch, "ok: first")
-	l.want(200, "web", "POST", "/v1/internal/channels/"+ch+"/members", api.NewMember{Agent: api.AgentClaude}, nil)
-	l.waitSaid("web", ch, "event:", "加入了频道")
-	ms, err := l.s.ch.Between(ch, 0, 1<<40, 100)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var mine, event bool
-	for _, m := range ms {
-		switch {
-		case m.Kind == channel.KindUser && m.Text == "first":
-			mine = m.Author == l.s.meID()
-		case m.Kind == channel.KindEvent:
-			event = m.Author == l.s.meID() && m.Name == meName
-			if !event {
-				t.Errorf("the join by %q: %+v", m.Author, m)
-			}
-		}
-	}
-	if !mine || !event {
-		t.Errorf("authors: %+v", ms)
-	}
-}

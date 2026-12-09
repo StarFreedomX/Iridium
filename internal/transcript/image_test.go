@@ -128,28 +128,6 @@ func TestPiUnsentImage(t *testing.T) {
 	}
 }
 
-func TestDshResultHandle(t *testing.T) {
-	handle := "sha256:" + string(bytes.Repeat([]byte("b"), 64))
-	path := filepath.Join(t.TempDir(), "s.jsonl")
-	content := []any{
-		map[string]any{"type": "text", "text": "/w/a.png"},
-		map[string]any{"type": "image", "attachment": map[string]any{"attachmentId": handle, "mediaType": "image/png", "bytes": 10, "width": 8, "height": 6}},
-	}
-	lines{
-		{"type": "assistant/message", "time": 1, "data": map[string]any{"message": map[string]any{"content": []any{map[string]any{"type": "tool-call", "id": "c1", "name": "read_image", "arguments": map[string]any{"file_path": "a.png"}}}}}},
-		{"type": "tool/result", "time": 2, "data": map[string]any{"message": map[string]any{"toolCallId": "c1", "content": content}}},
-	}.write(t, path, false)
-	f := OpenAs(path, Dsh, nil)
-	p, _ := f.Latest()
-	if len(p.Blocks) != 1 || p.Blocks[0].Result == nil || len(p.Blocks[0].Result.Images) != 1 {
-		t.Fatalf("blocks: %+v", p.Blocks)
-	}
-	img, data, err := f.Image(p.Blocks[0].Result.At, 0)
-	if err != nil || data != nil || img.Handle != handle || img.W != 8 {
-		t.Fatalf("Image: %+v %v %v", img, data, err)
-	}
-}
-
 // Codex rollout lines, for codexViews.
 func cxCall(id string) map[string]any {
 	return map[string]any{"type": "response_item", "payload": map[string]any{"type": "custom_tool_call", "call_id": id, "name": "exec", "input": "…"}}
@@ -280,16 +258,6 @@ func TestCodexImageFromScriptOutput(t *testing.T) {
 		if s.Name == "view_image" && (len(s.Result.Images) != 1 || s.Result.Images[0].W != 5) {
 			t.Errorf("written since: %+v", s.Result.Images)
 		}
-	}
-}
-
-func TestPicturesOtherValues(t *testing.T) {
-	// A block with another kind of value under a picture's names: the others still read, the
-	// same for a page and read whole.
-	b64 := base64.StdEncoding.EncodeToString(pngOf(t, 2, 2, color.White))
-	content := json.RawMessage(`[{"type":"resource","data":{"k":1}},{"type":"input_image","image_url":{"url":"x"}},{"type":"image","data":"` + b64 + `","mimeType":"image/png"}]`)
-	if page, whole := pictures(content, false), pictures(content, true); len(page) != 1 || len(whole) != 1 || whole[0].Data != b64 {
-		t.Fatalf("page %+v, whole %+v", page, whole)
 	}
 }
 

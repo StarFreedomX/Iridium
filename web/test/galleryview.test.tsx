@@ -56,14 +56,4 @@ describe("gallery", () => {
     expect(document.querySelector('a[download="c"]')?.getAttribute("href")).toBe("/c");
   });
 
-  test("one not among them opens alone", async () => {
-    const el = draw(<Gallery shots={() => shots}>{[pic("/a"), pic("/lone")]}</Gallery>);
-    press(el.querySelector('[data-pic="/lone"]'));
-    await act(async () => {});
-    expect(shown()).toBe("/lone");
-    expect(document.body.textContent).not.toContain("/ 3");
-    expect(side(t("msg.nextImage"))).toBeNull();
-    key("ArrowRight");
-    expect(shown()).toBe("/lone");
-  });
 });

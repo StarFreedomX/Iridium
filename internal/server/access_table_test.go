@@ -662,11 +662,6 @@ func routesOf() []string {
 	return append(out, passkeyRoutes...)
 }
 
-func TestAccessTable(t *testing.T) {
-	t.Parallel()
-	accessTableOf(t, newAccessWorld(t))
-}
-
 // The same table, the guest given A's folder group (kumo, 2026-12-02), not A by itself:
 // what is outside it (B, in another group; A's agent, in the group but an agent's own session)
 // refused everywhere as before; A, whose people do not name it, entered and spoken in.

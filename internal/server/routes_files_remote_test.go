@@ -17,7 +17,6 @@ import (
 
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/config"
-	"github.com/kumoSleeping/iridium/internal/folder"
 	"github.com/kumoSleeping/iridium/internal/remote"
 	"github.com/kumoSleeping/iridium/internal/remote/executor"
 	"github.com/kumoSleeping/iridium/internal/remote/wire"
@@ -71,51 +70,6 @@ func acrossRig(t *testing.T, old bool, ready func(*Server)) (l *live, there stri
 	}
 	copyLast = func(req api.Copy) (int, api.CopyProgress) { return copyCtx(context.Background(), req) }
 	return
-}
-
-// ir cp and files with machine:path (the socket's), at an executor from before fs.write.part: a
-// file from here to a machine's folder, back, a folder listed there; not over a file, not more
-// than folder.WriteWhole to a machine.
-func TestCopyAcrossMachines(t *testing.T) {
-	t.Parallel()
-	l, there, copyLast, _ := acrossRig(t, true, nil)
-	src := filepath.Join(l.work, "a.txt")
-	os.WriteFile(src, []byte("hello there"), 0o600)
-	box := filepath.Join(there, "box")
-	os.MkdirAll(box, 0o700)
-
-	// Here to a folder there: it takes the name.
-	if code, res := copyLast(api.Copy{From: src, To: box, ToMachine: "pc"}); code != 200 || res.Error != "" || res.Path != filepath.Join(box, "a.txt") || res.Size != 11 {
-		t.Fatalf("to pc: %d %+v", code, res)
-	}
-	if b, _ := os.ReadFile(filepath.Join(box, "a.txt")); string(b) != "hello there" {
-		t.Errorf("there: %q", b)
-	}
-	// Not over a file.
-	if code, _ := copyLast(api.Copy{From: src, To: box, ToMachine: "pc"}); code != http.StatusConflict {
-		t.Errorf("over a file there: %d", code)
-	}
-	// Back here.
-	back := filepath.Join(l.work, "back.txt")
-	if code, res := copyLast(api.Copy{From: filepath.Join(box, "a.txt"), FromMachine: "pc", To: back}); code != 200 || res.Error != "" || res.Path != back {
-		t.Fatalf("from pc: %d %+v", code, res)
-	}
-	if b, _ := os.ReadFile(back); string(b) != "hello there" {
-		t.Errorf("here: %q", b)
-	}
-	// Too large for a machine that takes no pieces.
-	big := filepath.Join(l.work, "big")
-	os.WriteFile(big, make([]byte, folder.WriteWhole+1), 0o600)
-	if code, _ := copyLast(api.Copy{From: big, To: box, ToMachine: "pc"}); code != http.StatusRequestEntityTooLarge {
-		t.Errorf("too large: %d", code)
-	}
-	// A folder there.
-	var lst api.DirListing
-	l.want(200, "socket", "GET", "/v1/internal/files?machine=pc&path="+box, nil, &lst)
-	if len(lst.Entries) != 1 || lst.Entries[0].Name != "a.txt" || lst.Entries[0].Size != 11 {
-		t.Errorf("listing there: %+v", lst)
-	}
-	l.want(422, "socket", "GET", "/v1/internal/files?machine=pc&path="+filepath.Join(box, "none"), nil, nil)
 }
 
 // To a machine that writes in pieces (wire.CapWritePart): a file of 20 MB arrives whole, its

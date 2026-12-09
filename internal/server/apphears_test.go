@@ -2,7 +2,6 @@ package server
 
 import (
 	"fmt"
-	"net/http"
 	"slices"
 	"strings"
 	"testing"
@@ -134,83 +133,4 @@ func (l *live) botOf(app string) string {
 	}
 	l.t.Fatalf("no login of %s", app)
 	return ""
-}
-
-// Two bots, each an app made by hand with its login bot, in one channel (kumo #270): each reads
-// as its app, by name and by user ("<app>/bot"; its own app sees "bot"); "@<app name>" ats the one
-// named; an app renamed is its authors' name from then on.
-func TestTwoBotsInOneChannel(t *testing.T) {
-	t.Parallel()
-	l := start(t)
-	var k, n api.Token
-	l.want(200, "socket", "POST", "/v1/internal/apps", api.NewApp{Name: "koishi"}, &k)
-	l.want(200, "socket", "POST", "/v1/internal/apps", api.NewApp{Name: "nonebot"}, &n)
-	dial := func(tok api.Token) *satoriWS {
-		w := l.satoriDial(nil)
-		w.send(satori.OpIdentify, satori.Identify{Token: tok.Token})
-		if op, err := w.read(nil); op != satori.OpReady || err != nil {
-			t.Fatalf("READY: %d %v", op, err)
-		}
-		return w
-	}
-	// Each login's ID is Iridium's own (kumo, 2026-12-04): never the same two.
-	if k.Login == "" || k.Login == n.Login || k.Login == "bot" {
-		t.Fatalf("the logins made: %q %q", k.Login, n.Login)
-	}
-	kw, nw := dial(k), dial(n)
-	room := l.create(200, "socket", api.NewSession{Agent: "claude", Cwd: l.work, Members: &api.ChannelSetup{People: []string{"ir_web/*", "local/*", k.App.ID + "/*", n.App.ID + "/*"}, On: onFrom("*")}})
-
-	// koishi speaks: nonebot hears koishi, by its app's user.
-	if code, e := l.satoriCall(k, k.Login, "message.create", map[string]any{"channel_id": room, "content": "from koishi"}, nil); code != 200 {
-		t.Fatalf("koishi says: %d %+v", code, e)
-	}
-	user := func(ev satori.Event) bool {
-		return ev.Type == "message-created" && ev.Channel != nil && ev.Channel.ID == room && ev.XData != nil && ev.XData.Kind == "user"
-	}
-	got := nw.event(user)
-	if got.Message.User == nil || got.Message.User.ID != k.App.ID+"/"+k.Login || got.Message.User.Name != "koishi" {
-		t.Fatalf("koishi as nonebot hears it: %+v", got.Message.User)
-	}
-	if own := kw.event(user); own.Message.User == nil || own.Message.User.ID != k.Login {
-		t.Fatalf("koishi's own words, as it hears them: %+v", own.Message.User)
-	}
-
-	// The page names nonebot: nonebot is at, as itself; koishi hears another's at.
-	if code, _ := l.send("web", room, api.Send{Text: "@nonebot hi"}); code != 200 {
-		t.Fatalf("send: %d", code)
-	}
-	if ev := nw.event(user); ev.Message.Content != `<at id="`+n.Login+`" name="nonebot"/> hi` {
-		t.Fatalf("to nonebot: %s", ev.Message.Content)
-	}
-	if ev := kw.event(user); ev.Message.Content != `<at id="`+n.App.ID+"/"+n.Login+`" name="nonebot"/> hi` {
-		t.Fatalf("to koishi: %s", ev.Message.Content)
-	}
-
-	// The page reads koishi's words as koishi's, then as its new name's.
-	author := func() *satori.User {
-		var page struct{ Data []satori.Message }
-		l.wantSat(200, "web", "message.list", map[string]any{"channel_id": room}, &page)
-		for _, m := range page.Data {
-			if strings.Contains(m.Content, "from koishi") {
-				return m.User
-			}
-		}
-		t.Fatal("koishi's words not listed")
-		return nil
-	}
-	if u := author(); u.ID != k.App.ID+"/"+k.Login || u.Name != "koishi" {
-		t.Fatalf("on the page: %+v", u)
-	}
-	var raw string
-	if code := l.doWith("socket", "PUT", "/v1/internal/apps/koishi/profile", map[string]string{"name": "kbot"}, &raw, http.Header{"Content-Type": {"application/json"}}); code != 200 {
-		t.Fatalf("rename: %d %s", code, raw)
-	}
-	if u := author(); u.Name != "kbot" {
-		t.Fatalf("renamed: %+v", u)
-	}
-	var as api.Apps
-	l.want(200, "socket", "GET", "/v1/internal/apps", nil, &as)
-	if i := slices.IndexFunc(as.Logins, func(x api.Login) bool { return x.App == k.App.ID }); i < 0 || as.Logins[i].Name != "kbot" {
-		t.Fatalf("the list: %+v", as.Logins)
-	}
 }

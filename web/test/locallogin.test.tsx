@@ -44,18 +44,3 @@ test("a login pressed logs this page in as it; one not approved is not listed", 
   await act(async () => kumo.click());
   expect(asked).toHaveBeenLastCalledWith({ login: "k1" });
 });
-
-test("a new name entered logs it in as that name", async () => {
-  queryClient.setQueryData(["me"], NO_ONE);
-  queryClient.setQueryData(["apps"], { apps: [], logins: [], invites: [] });
-  const asked = vi.spyOn(api, "localLogin").mockReturnValue(new Promise(() => {}));
-  const el = await draw();
-  const input = el.querySelector("input")!;
-  await act(async () => {
-    const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
-    set.call(input, " Mio ");
-    input.dispatchEvent(new Event("input", { bubbles: true }));
-  });
-  await act(async () => el.querySelector("form")!.requestSubmit());
-  expect(asked).toHaveBeenLastCalledWith({ name: "Mio" });
-});

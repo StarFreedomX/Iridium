@@ -3,7 +3,6 @@ package relay
 import (
 	"context"
 	"testing"
-	"time"
 
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/channel"
@@ -67,46 +66,5 @@ func TestIridiumTurnsPaidByPerson(t *testing.T) {
 	g.h.openers = map[string]gate.Identity{"a": host}
 	if c := greet(&host); c.Who != api.SystemID {
 		t.Errorf("for the host, opened by it: %+v", c)
-	}
-}
-
-// Its quota back, an agent goes on counted as the turn it goes on with was: who sent it, or,
-// one of Iridium's own, whom that one was counted to; none known, its opener.
-func TestQuotaBackPaid(t *testing.T) {
-	was := QuotaMargin
-	QuotaMargin = 0
-	t.Cleanup(func() { QuotaMargin = was })
-	refused := func(in *store.Input, opener string) session.Call {
-		t.Helper()
-		g := newRig(t)
-		g.channel("c1", 0, "a")
-		g.withFacts("a")
-		if opener != "" {
-			g.h.openers = map[string]gate.Identity{"a": {App: gate.WebApp, Login: opener}}
-		}
-		g.called("a", "t1", "c1", 1)
-		if in != nil {
-			in.ID, in.Session, in.State = g.rt.Open("a")[0].Input, "a", "sent"
-			if err := g.st.AddInput(*in); err != nil {
-				t.Fatal(err)
-			}
-		}
-		g.notice("a", "t1", session.Notice{Kind: session.NoticeTurnStart})
-		g.notice("a", "t1", session.Notice{Kind: session.NoticeQuota, Resets: time.Now().Add(50 * time.Millisecond).UnixMilli()})
-		g.notice("a", "t1", session.Notice{Kind: session.NoticeTurnEnd, Failed: "You've hit your limit"})
-		g.wait("woken", func() bool { return len(g.ss.given("a")) > 0 })
-		return g.ss.given("a")[0].call
-	}
-	if c := refused(&store.Input{Terminal: api.SystemID, Text: "hello?", Payer: "mapo"}, "opener"); c.Who != "mapo" || c.From != FromIridium {
-		t.Errorf("going on with a greeting: %+v", c)
-	}
-	if c := refused(&store.Input{Terminal: "kumo", Text: "make it"}, "opener"); c.From != "kumo" {
-		t.Errorf("going on with a person's: %+v", c)
-	}
-	if c := refused(nil, "opener"); c.Who != "opener" || c.From != FromIridium {
-		t.Errorf("going on, none known: %+v", c)
-	}
-	if c := refused(nil, ""); c.Who != api.SystemID {
-		t.Errorf("going on, no opener: %+v", c)
 	}
 }

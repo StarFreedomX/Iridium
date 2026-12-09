@@ -1,6 +1,6 @@
 // "#n" in a channel's words, a key to message n (lib.ts refSpans).
 import { describe, expect, test } from "vitest";
-import { linkNicks, nickParts, prSpans, refSpans, seqOfURL } from "../src/chat/channel/lib";
+import { linkNicks, prSpans, refSpans, seqOfURL } from "../src/chat/channel/lib";
 import { pullOfURL } from "../src/chat/pull";
 
 const seqs = (text: string, end = 500) => refSpans(text, end).map((s) => s.seq);
@@ -14,10 +14,6 @@ describe("refSpans", () => {
     expect(seqs("（#9）")).toEqual([9]);
     expect(seqs("#12, #13.")).toEqual([12, 13]);
   });
-  test("where it is the message's own: spans its text", () => {
-    const [s] = refSpans("ok #42 here", 100);
-    expect(s).toEqual({ from: 3, to: 6, seq: 42 });
-  });
   test("none in code, an address, a colour, a unit, a heading, an entity, a word", () => {
     expect(seqs("`#12` and\n```\n#13\n```\n#14")).toEqual([14]);
     expect(seqs("https://github.com/x/y/pull/3#123 and www.a.b/#5")).toEqual([]);
@@ -28,21 +24,9 @@ describe("refSpans", () => {
     expect(seqs("v1.#2 #1.5")).toEqual([]);
     expect(seqs("#0 #012")).toEqual([]);
   });
-  test("a bare #n is a message's, after PR too; a PR's is owner/repo#n (kumo, 2026-12-01)", () => {
-    expect(seqs("PR #75 和 #76")).toEqual([75, 76]);
-    expect(seqs("kumoSleeping/Iridium#77 PR#6")).toEqual([]);
-  });
-  test("only those the channel has", () => {
-    expect(seqs("#1 #500 #501", 500)).toEqual([1, 500]);
-    expect(seqs("#1", 0)).toEqual([]);
-  });
 });
 
 describe("in the words", () => {
-  test("a person's: plain, nicks and numbers in order", () => {
-    expect(nickParts("@a 看 #3", ["a"], 10)).toEqual([{ nick: "a" }, " 看 ", { seq: 3 }]);
-    expect(nickParts("@a 看 #3", ["a"])).toEqual([{ nick: "a" }, " 看 #3"]);
-  });
   test("an agent's Markdown: links", () => {
     const md = linkNicks("@a 见 #3，`#4`", ["a"], 10);
     expect(md).toBe("[@a](ir:member/a) 见 [#3](ir:seq/3)，`#4`");

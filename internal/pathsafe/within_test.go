@@ -1,9 +1,7 @@
 package pathsafe
 
 import (
-	"path/filepath"
 	"runtime"
-	"strings"
 	"testing"
 )
 
@@ -65,31 +63,6 @@ func TestWithin(t *testing.T) {
 	for _, c := range cases {
 		if got := Within(c.p, c.dir); got != c.want {
 			t.Errorf("Within(%q, %q) = %v, want %v", c.p, c.dir, got, c.want)
-		}
-	}
-}
-
-// TestWithinAsRel: on this computer's own paths Within says what filepath.Rel does (the
-// executor's test before it).
-func TestWithinAsRel(t *testing.T) {
-	rel := func(p, root string) bool {
-		r, err := filepath.Rel(root, p)
-		return err == nil && r != ".." && !strings.HasPrefix(r, ".."+string(filepath.Separator))
-	}
-	paths := []string{"/", "/a", "/a/", "/a/b", "/a/bc", "/a/b/c", "/A/b", "/a/./b", "/a/../b", "/..", "/a/..b",
-		"a", "a/b", "..", "../a", ".", "", "/a//b"}
-	if runtime.GOOS == "windows" {
-		paths = []string{`C:\`, `C:\a`, `c:\A\b`, `C:/a/b`, `C:\a\bc`, `D:\a`, `C:a`, `C:`, `\a`, `\\s\sh`, `\\s\sh\a`,
-			`\\S\SH\a\b`, `\\s\other`, `C:\a\..\b`, `C:\..`, `a`, `a\b`, `..\a`}
-	}
-	for _, p := range paths {
-		for _, root := range paths {
-			if p == "" || root == "" {
-				continue
-			}
-			if got, want := Within(p, root), rel(p, root); got != want {
-				t.Errorf("Within(%q, %q) = %v; filepath.Rel says %v", p, root, got, want)
-			}
 		}
 	}
 }

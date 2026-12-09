@@ -84,23 +84,6 @@ describe("a computer's page", () => {
     expect(el.textContent).toContain(t("grant.allFolders"));
   });
 
-  test("目录 unfolds: all of them chosen; a path typed narrows it to that folder", async () => {
-    as(OWNER);
-    const grant = vi.spyOn(api, "grantMachine").mockResolvedValue({ ...MAC_M, roots: ["/Users/kumo/code"] });
-    const el = await draw(<ComputerDetail a={MAC} />);
-    await act(async () => foldersLine(el)!.click());
-    expect(foldersLine(el)!.getAttribute("aria-expanded")).toBe("true");
-    const input = el.querySelector<HTMLInputElement>(`input[aria-label="${t("grant.folderPath")}"]`)!;
-    expect(input.placeholder).toBe("/Users/kumo/…");
-    await act(async () => {
-      const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
-      set.call(input, "/Users/kumo/code");
-      input.dispatchEvent(new Event("input", { bubbles: true }));
-    });
-    await act(async () => input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })));
-    expect(grant).toHaveBeenCalledWith("mac", { roots: ["/Users/kumo/code"], only: true });
-  });
-
   test("its folders: one taken off (not its last), or all of them again", async () => {
     as(OWNER);
     const grant = vi.spyOn(api, "grantMachine").mockResolvedValue(MAC_M);

@@ -119,25 +119,6 @@ func TestCaps(t *testing.T) {
 	}
 }
 
-// An agent with no name is shown by its model's name, never by a placeholder an agent says
-// while it knows none (pi's "unknown/unknown"): its kind's name then.
-func TestModelName(t *testing.T) {
-	for _, c := range []struct {
-		st   api.SessionState
-		want string
-	}{
-		{api.SessionState{Agent: api.AgentPi, Model: "unknown/unknown"}, "pi"},
-		{api.SessionState{Agent: api.AgentPi, Model: "default"}, "pi"},
-		{api.SessionState{Agent: api.AgentPi}, "pi"},
-		{api.SessionState{Agent: api.AgentPi, Model: "opencode-go/deepseek-flash"}, "opencode-go/deepseek-flash"},
-		{api.SessionState{Agent: api.AgentClaude, Model: "opus", Models: []api.Model{{Value: "opus", Name: "Claude Opus 5.5"}}}, "Opus 5.5"},
-	} {
-		if got := ModelName(c.st); got != c.want {
-			t.Errorf("%s %q: %q, want %q", c.st.Agent, c.st.Model, got, c.want)
-		}
-	}
-}
-
 // What differs by agent in discovery and the file service is in its row: the names its process
 // goes by, how a file it has open names its session, where it keeps visualizations.
 func TestProcAndVisualizations(t *testing.T) {

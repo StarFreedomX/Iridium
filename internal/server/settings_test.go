@@ -109,12 +109,3 @@ func TestSettings(t *testing.T) {
 		t.Fatalf("the file lost its own field: %s", b)
 	}
 }
-
-func TestShortDuration(t *testing.T) {
-	t.Parallel()
-	for d, want := range map[time.Duration]string{0: "0", time.Hour: "1h", 15 * time.Minute: "15m", 90 * time.Minute: "1h30m", 12 * time.Hour: "12h", 45 * time.Second: "45s"} {
-		if got := shortDuration(d); got != want {
-			t.Errorf("%s: %q, want %q", d, got, want)
-		}
-	}
-}

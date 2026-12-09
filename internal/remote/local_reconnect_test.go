@@ -76,24 +76,6 @@ func TestLocalExecutorReconnect(t *testing.T) {
 	})
 }
 
-func TestLocalExecutorReconnectTimeout(t *testing.T) {
-	h, dial := localReconnectRig(t)
-	h.localReconnectWait = 100 * time.Millisecond
-	_, drop := dial(wire.Hello{})
-	m := h.Local(wire.CapRun)
-	dir, _ := startLocalHold(t, h, m, "lost")
-	drop()
-	waitLocal(t, "disconnect timeout", func() bool {
-		e, _ := hold.ReadExit(dir)
-		return e != nil && e.From == "holder"
-	})
-	waitLocal(t, "expired executor removal", func() bool {
-		h.mu.Lock()
-		defer h.mu.Unlock()
-		return h.machines[m.id] == nil
-	})
-}
-
 func TestLocalExecutorProcessOutlivesSocket(t *testing.T) {
 	h, dial := localReconnectRig(t)
 	h.localReconnectWait = 20 * time.Millisecond

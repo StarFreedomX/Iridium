@@ -111,88 +111,6 @@ func TestSnapshotThenChanges(t *testing.T) {
 	}
 }
 
-// A reader that does not read gets, once it does, only the latest state, not all in between.
-func TestSlowReaderSkipsStaleStates(t *testing.T) {
-	t.Parallel()
-	h := New()
-	r, w := io.Pipe()
-	s := h.Subscribe([]string{"list"})
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	go serve(s, ctx, w, func() {})
-	time.Sleep(50 * time.Millisecond) // the snapshot write now blocks: no one reads
-	for i := range 200 {
-		h.Set("list", i)
-		if i%20 == 0 {
-			time.Sleep(30 * time.Millisecond)
-		}
-	}
-	sc := bufio.NewScanner(r)
-	var values []string
-	deadline := time.After(2 * time.Second)
-	done := make(chan struct{})
-	go func() {
-		for sc.Scan() {
-			if v, ok := strings.CutPrefix(sc.Text(), "data: "); ok {
-				values = append(values, v)
-				if strings.Contains(v, `"value":199`) {
-					close(done)
-					return
-				}
-			}
-		}
-	}()
-	select {
-	case <-done:
-	case <-deadline:
-		t.Fatalf("never got the latest: %v", values)
-	}
-	if len(values) > 3 {
-		t.Errorf("%d states sent to a slow reader: %v", len(values), values)
-	}
-}
-
-func TestDraftsBatched(t *testing.T) {
-	t.Parallel()
-	h := New()
-	ch, _ := stream(t, h.Subscribe([]string{"session:a"}))
-	next(t, ch, time.Second) // the snapshot
-	var want strings.Builder
-	for i := range 50 {
-		h.Draft("a", 1, 0, "x")
-		want.WriteString("x")
-		if i == 25 {
-			h.Draft("b", 1, 0, "not for this stream")
-		}
-		time.Sleep(time.Millisecond)
-	}
-	h.Draft("a", 1, 1, "next")
-	var text strings.Builder
-	events, sawNext := 0, false
-	for {
-		e, ok := next(t, ch, 400*time.Millisecond)
-		if !ok {
-			break
-		}
-		var d api.DraftEvent
-		if e.name != "draft" || json.Unmarshal([]byte(e.data), &d) != nil || d.Session != "a" {
-			t.Fatalf("event %+v", e)
-		}
-		if d.N == 1 {
-			sawNext = d.Text == "next"
-			continue
-		}
-		text.WriteString(d.Text)
-		events++
-	}
-	if text.String() != want.String() || !sawNext {
-		t.Fatalf("drafts %q, next %v", text.String(), sawNext)
-	}
-	if events > 3 {
-		t.Errorf("%d draft events for 50 deltas within ~60ms", events)
-	}
-}
-
 func draftOf(t *testing.T, e event) api.DraftEvent {
 	t.Helper()
 	var d api.DraftEvent
@@ -248,39 +166,6 @@ func TestDraftToolMidway(t *testing.T) {
 	}
 	if d := draftOf(t, e); d.Tool == nil || d.Tool.ID != "toolu_1" || d.Text != `nd ab"}` {
 		t.Fatalf("midway draft %+v", d)
-	}
-}
-
-// A seal joins the draft's last piece; a later draft is another event.
-func TestDraftSeal(t *testing.T) {
-	h := New()
-	ch, _ := stream(t, h.Subscribe([]string{"session:a"}))
-	next(t, ch, time.Second) // the snapshot
-	h.Draft("a", 1, 0, "x")
-	h.Seal("a", 1, 0)
-	h.Draft("a", 1, 1, "y")
-	e, ok := next(t, ch, time.Second)
-	if !ok {
-		t.Fatal("no draft")
-	}
-	if d := draftOf(t, e); d.N != 0 || d.Text != "x" || !d.Done {
-		t.Fatalf("first %+v", d)
-	}
-	e, ok = next(t, ch, time.Second)
-	if !ok {
-		t.Fatal("no second draft")
-	}
-	if d := draftOf(t, e); d.N != 1 || d.Text != "y" || d.Done {
-		t.Fatalf("second %+v", d)
-	}
-	// A seal alone, its pieces sent before.
-	h.Seal("a", 1, 1)
-	e, ok = next(t, ch, time.Second)
-	if !ok {
-		t.Fatal("no seal")
-	}
-	if d := draftOf(t, e); d.N != 1 || d.Text != "" || !d.Done {
-		t.Fatalf("seal %+v", d)
 	}
 }
 

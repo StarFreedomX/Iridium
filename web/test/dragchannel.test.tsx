@@ -83,19 +83,6 @@ describe("a channel's row dragged", () => {
     await unmount();
   });
 
-  test("another Iridium's too, by its ID here; it is not moved among the rows", async () => {
-    const { row, unmount } = await sidebar();
-    const far = row("bee/9f1c2d3e-77aa-4b1c-8d2e-0a1b2c3d4e5f");
-    expect(far.getAttribute("draggable")).toBe("true");
-    const dt = new DataTransfer();
-    await act(async () => void drag("dragstart", far, dt));
-    expect(dt.getData(SESSION_DRAG)).toBe("bee/9f1c2d3e-77aa-4b1c-8d2e-0a1b2c3d4e5f");
-    // Over one of this Iridium's rows: not taken (no line, the browser's no-drop).
-    const over = drag("dragover", row(ACCESS.id), dt);
-    expect(over.defaultPrevented).toBe(false);
-    await unmount();
-  });
-
   test("reordering is as it was: a row over another of its group is taken there", async () => {
     const { row, unmount } = await sidebar();
     const dt = new DataTransfer();

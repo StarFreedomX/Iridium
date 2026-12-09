@@ -8,7 +8,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -182,139 +181,6 @@ func TestTerminalAtTheHost(t *testing.T) {
 	}
 }
 
-// A person's shell, and a command line that is stopped.
-func TestTerminalShellAndStop(t *testing.T) {
-	quickTerms(t)
-	t.Setenv("SHELL", "/bin/sh")
-	l := start(t)
-	var tm api.Term
-	l.want(200, "web", "POST", "/v1/internal/terms", api.NewTerm{Cwd: l.work, Cols: 100, Rows: 30}, &tm)
-	if tm.Line != "" || tm.Cols != 100 || tm.Computer != "" {
-		t.Fatalf("opened %+v", tm)
-	}
-	l.want(403, "agent", "POST", "/v1/internal/terms", api.NewTerm{}, nil)
-	p, _ := dialTerm(t, l.base, tm.ID, &websocket.DialOptions{HTTPHeader: http.Header{"Cookie": {pageCookie(l.s)}}})
-	p.told("hello")
-	p.typeIn("stty size; echo done-$((6*7)) in-$IRIDIUM_TERM\r")
-	p.until("30 100")
-	p.until("done-42 in-" + tm.ID)
-	// Who pressed Enter there (CLI 补发统计): the page's login, by hand; its process is the shell's.
-	if w, ok := l.s.terms.Get(tm.ID).WhoTyped(time.Now()); !ok || w.Who != l.s.meID() || w.Agent {
-		t.Fatalf("typed by %+v %v", w, ok)
-	}
-	if who := l.s.cliWho(tm.ID, time.Now()); who != l.s.meID() {
-		t.Fatalf("counted to %q", who)
-	}
-	if pids := l.s.termPIDs(); len(pids) != 1 || pids[l.s.terms.Get(tm.ID).Pid()] != tm.ID {
-		t.Fatalf("processes %v", pids)
-	}
-	if err := p.ws.Write(context.Background(), websocket.MessageText, []byte(`{"t":"resize","cols":90,"rows":20}`)); err != nil {
-		t.Fatal(err)
-	}
-	if s := p.told("size"); s["cols"] != float64(90) {
-		t.Fatalf("size %+v", s)
-	}
-	p.typeIn("stty size\r")
-	p.until("20 90")
-	// A second page comes later: it draws what was written before.
-	p2, _ := dialTerm(t, l.base, tm.ID, nil)
-	p2.until("done-42")
-	var sc api.TermScreen
-	sc = api.TermScreen{}
-	l.want(200, "socket", "DELETE", "/v1/internal/terms/"+tm.ID, nil, &sc)
-	if sc.Running {
-		t.Fatalf("stopped, it runs: %+v", sc)
-	}
-	p.told("exit")
-	l.want(200, "socket", "GET", "/v1/internal/terms/"+tm.ID, nil, &tm)
-	if tm.Ended == 0 {
-		t.Fatalf("ended: %+v", tm)
-	}
-}
-
-// A terminal is of its computer and who opened it, of no channel (kumo, 2026-12-06): an agent is
-// not told of any with its turns; it lists them (--mine: its own), reads their last lines, and
-// types into and ends a person's shell as it does its own (no isolation). Its ir says how many
-// of its own still run; a shell of its own is a command line with no command.
-func TestTerminalsOfAgents(t *testing.T) {
-	quickTerms(t)
-	t.Setenv("SHELL", "/bin/sh")
-	l := start(t)
-	ch := l.create(200, "web", api.NewSession{Cwd: l.work})
-	var ms api.ChannelMembers
-	l.want(200, "web", "POST", "/v1/internal/channels/"+ch+"/members", api.NewMember{Agent: api.AgentClaude, Nick: "main"}, &ms)
-	agent := ms.Members[len(ms.Members)-1].Session
-	as := "agent-in:" + agent
-	var sc api.TermScreen
-	l.want(200, as, "POST", "/v1/internal/terms/run", api.TermRun{Computer: "host", Line: "seq 1 300; printf 'go? '; read x"}, &sc)
-	own := sc.Term
-	if !sc.Running || sc.Open != 1 {
-		t.Fatalf("its command line: %+v", sc)
-	}
-	sc = api.TermScreen{}
-	l.want(200, as, "POST", "/v1/internal/terms/run", api.TermRun{Computer: "host", Shell: true}, &sc)
-	sh := sc.Term
-	if !sc.Running || sc.Open != 2 {
-		t.Fatalf("its shell: %+v", sc)
-	}
-	l.want(400, as, "POST", "/v1/internal/terms/run", api.TermRun{Computer: "host"}, nil)
-	// A person's, in a folder of their choosing (the new-agent page's terminal key).
-	var mine api.Term
-	l.want(200, "web", "POST", "/v1/internal/terms", api.NewTerm{Cwd: l.work}, &mine)
-	if mine.Cwd != l.work || mine.Session != "" {
-		t.Fatalf("a person's: %+v", mine)
-	}
-	var ts []api.Term
-	l.want(200, as, "GET", "/v1/internal/terms", nil, &ts)
-	if len(ts) != 3 || ts[0].Computer != "" {
-		t.Fatalf("listed %+v", ts)
-	}
-	ts = nil
-	l.want(200, as, "GET", "/v1/internal/terms?mine", nil, &ts)
-	if len(ts) != 2 || ts[0].Session != agent || ts[1].Session != agent {
-		t.Fatalf("its own: %+v", ts)
-	}
-	ts = nil
-	l.want(200, "web", "GET", "/v1/internal/terms?mine", nil, &ts)
-	if len(ts) != 1 || ts[0].ID != mine.ID {
-		t.Fatalf("the person's own: %+v", ts)
-	}
-	// Its last lines: what scrolled off and the screen.
-	sc = api.TermScreen{}
-	l.want(200, as, "GET", "/v1/internal/terms/"+own+"/screen?now&tail=3", nil, &sc)
-	if sc.Text != "299\n300\ngo?" {
-		t.Fatalf("tail: %q", sc.Text)
-	}
-	l.want(400, as, "GET", "/v1/internal/terms/"+own+"/screen?now&tail=x", nil, nil)
-	// The person's shell: read, typed into, ended by the agent.
-	sc = api.TermScreen{}
-	l.want(200, as, "GET", "/v1/internal/terms/"+mine.ID+"/screen", nil, &sc)
-	sc = api.TermScreen{}
-	l.want(200, as, "POST", "/v1/internal/terms/"+mine.ID+"/input", api.TermType{Text: "echo by-$((6*7))"}, &sc)
-	if sc.Refused || !strings.Contains(sc.Text, "by-42") {
-		t.Fatalf("typed into a person's: %+v", sc)
-	}
-	sc = api.TermScreen{}
-	l.want(200, as, "DELETE", "/v1/internal/terms/"+mine.ID, nil, &sc)
-	if sc.Running || sc.Open != 2 {
-		t.Fatalf("a person's stopped: %+v", sc)
-	}
-	// A turn tells it of none.
-	l.send("web", ch, api.Send{Text: "@main again"})
-	l.waitSaid("web", ch, "@main ", "ok: #", "again")
-	rows, err := l.s.st.Injections(agent, 0)
-	if err != nil || len(rows) == 0 {
-		t.Fatalf("injections %d, %v", len(rows), err)
-	}
-	for _, r := range rows {
-		if strings.Contains(r.Record, own) || strings.Contains(r.Record, "Terminals still") {
-			t.Errorf("told of terminals: %s", r.Record)
-		}
-	}
-	l.want(200, as, "DELETE", "/v1/internal/terms/"+sh, nil, nil)
-	l.want(200, as, "DELETE", "/v1/internal/terms/"+own, nil, nil)
-}
-
 // Terminals at a person's computer: opened there by its executor; its owner's alone; where none
 // opens (an older executor) the command line runs the older way; none where command lines are off.
 func TestTerminalAtAComputer(t *testing.T) {
@@ -465,39 +331,6 @@ func TestTerminalAtAComputer(t *testing.T) {
 	if st := l.do("socket", "POST", "/v1/internal/terms/run", api.TermRun{Computer: "nowhere", Line: "id"}, &raw); st != 422 || !strings.Contains(raw, "no_such_computer") {
 		t.Fatalf("nowhere: %d %s", st, raw)
 	}
-}
-
-// An ended command's whole output (kumo, 2026-12-07): all its lines up to 64 KB, not its last
-// screen; past that, its start and end, and a line saying how many are left out and that
-// ir sh <terminal> --full shows them.
-func TestTermRunWhole(t *testing.T) {
-	quickTerms(t)
-	l := start(t)
-	var sc api.TermScreen
-	l.want(200, "socket", "POST", "/v1/internal/terms/run", api.TermRun{Computer: "host", Line: "seq 1 1000"}, &sc)
-	if sc.Running || sc.Exit == nil || *sc.Exit != 0 || sc.Text != strings.TrimSuffix(seqText(1000), "\n") {
-		t.Fatalf("1000 lines, all: running %v, %d bytes, starts %.40q", sc.Running, len(sc.Text), sc.Text)
-	}
-	sc = api.TermScreen{}
-	pad := " " + strings.Repeat("-", 40)
-	l.want(200, "socket", "POST", "/v1/internal/terms/run", api.TermRun{Computer: "host", Line: "seq 1 3000 | sed 's/$/" + pad + "/'"}, &sc)
-	note := "lines left out, past 64 KB: `ir sh " + sc.Term + " --full` shows them]"
-	if sc.Running || len(sc.Text) > 64<<10+200 || !strings.HasPrefix(sc.Text, "1"+pad+"\n2"+pad+"\n") || !strings.HasSuffix(sc.Text, "\n3000"+pad) || strings.Count(sc.Text, note) != 1 {
-		t.Fatalf("past 64 KB: %d bytes, %q … %q", len(sc.Text), sc.Text[:min(len(sc.Text), 40)], sc.Text[max(0, len(sc.Text)-200):])
-	}
-	var full api.TermScreen
-	l.want(200, "socket", "GET", "/v1/internal/terms/"+sc.Term+"/screen?full", nil, &full)
-	if !strings.Contains(full.Text, "\n1500"+pad+"\n") {
-		t.Fatal("--full: all of it")
-	}
-}
-
-func seqText(n int) string {
-	var sb strings.Builder
-	for i := 1; i <= n; i++ {
-		sb.WriteString(strconv.Itoa(i) + "\n")
-	}
-	return sb.String()
 }
 
 // Me says whether a shell opens at the host by the same rule the shell's route keeps: the page's

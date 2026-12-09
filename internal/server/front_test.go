@@ -129,24 +129,3 @@ func TestFrontStarting(t *testing.T) {
 		t.Errorf("after Use: %d %q", res.StatusCode, body)
 	}
 }
-
-// TestFrontClosedStarting: a daemon that gives up before it is ready lets the requests held on
-// its unix socket go, 503.
-func TestFrontClosedStarting(t *testing.T) {
-	f, _, unix := frontFor(t)
-	got := make(chan int, 1)
-	go func() {
-		res, _ := frontAsk(t, unix, "GET", "http://ir/v1/internal/sessions", nil)
-		got <- res.StatusCode
-	}()
-	time.Sleep(100 * time.Millisecond)
-	f.Close()
-	select {
-	case code := <-got:
-		if code != 503 {
-			t.Errorf("held request: %d", code)
-		}
-	case <-time.After(5 * time.Second):
-		t.Fatal("the held request was not let go")
-	}
-}

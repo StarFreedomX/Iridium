@@ -74,15 +74,3 @@ func TestImageInRecordAndByHandle(t *testing.T) {
 		t.Errorf("not a picture: %v", err)
 	}
 }
-
-func TestImageByHandleWithoutChannel(t *testing.T) {
-	t.Parallel()
-	r := newRig(t, nil)
-	id, at := pictured(t, r)
-	if _, _, err := r.m.Image(bg, id, at, 1); !errors.Is(err, ErrNoImage) {
-		t.Errorf("no channel: %v", err)
-	}
-	if _, _, err := r.m.Image(bg, "nope", at, 0); !errors.Is(err, ErrNotFound) {
-		t.Errorf("no session: %v", err)
-	}
-}

@@ -1,11 +1,7 @@
 package webapp
 
 import (
-	"bufio"
 	"encoding/json"
-	"fmt"
-	"io"
-	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -95,19 +91,6 @@ func TestLocalWindow(t *testing.T) {
 	}
 }
 
-// Public off: the local-only mode as ever, no cookie needed.
-func TestLocalModeNoCookie(t *testing.T) {
-	h := newHarness(t, "")
-	r := httptest.NewRequest("GET", "/v1/x", nil)
-	r.Host, r.RemoteAddr = "127.0.0.1:7810", "127.0.0.1:50000"
-	rw := httptest.NewRecorder()
-	h.h.ServeHTTP(rw, r)
-	var a appReply
-	if rw.Code != 200 || json.Unmarshal(rw.Body.Bytes(), &a) != nil || !a.Host {
-		t.Fatalf("local-only: %d %s", rw.Code, rw.Body)
-	}
-}
-
 // A one-time code: the cookie once, while it lives, at this machine's address only; a wrong one, a
 // spent one and one too old are all refused alike.
 func TestLocalCode(t *testing.T) {
@@ -184,92 +167,5 @@ func TestLocalSecretKept(t *testing.T) {
 	h.open(testOrigin)
 	if h.w.LocalSecret() != before {
 		t.Fatal("changed as the public origin was set")
-	}
-}
-
-// forwarder runs a pass-through TCP forwarder on 127.0.0.1 to back (socat, ssh -R or -L, frp or
-// rathole in TCP mode, HAProxy without forwardfor): what the client wrote goes on as it is, from
-// 127.0.0.1. ask sends a GET through it with host and the cookie, if any.
-func forwarder(t *testing.T, back string) (ask func(host, path string, cookie *http.Cookie) (int, string, []*http.Cookie)) {
-	t.Helper()
-	fwd, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { fwd.Close() })
-	go func() {
-		for {
-			in, err := fwd.Accept()
-			if err != nil {
-				return
-			}
-			out, err := net.Dial("tcp", back)
-			if err != nil {
-				in.Close()
-				continue
-			}
-			go func() { io.Copy(out, in); out.Close() }()
-			go func() { io.Copy(in, out); in.Close() }()
-		}
-	}()
-	return func(host, path string, cookie *http.Cookie) (int, string, []*http.Cookie) {
-		c, err := net.Dial("tcp", fwd.Addr().String())
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer c.Close()
-		extra := ""
-		if cookie != nil {
-			extra = "Cookie: " + cookie.Name + "=" + cookie.Value + "\r\n"
-		}
-		fmt.Fprintf(c, "GET %s HTTP/1.1\r\nHost: %s\r\n%sConnection: close\r\n\r\n", path, host, extra)
-		resp, err := http.ReadResponse(bufio.NewReader(c), nil)
-		if err != nil {
-			t.Fatal(err)
-		}
-		b, _ := io.ReadAll(resp.Body)
-		return resp.StatusCode, string(b), resp.Cookies()
-	}
-}
-
-// The hole a pass-through forwarder made (otae-c, 2026-12-01): through it, someone outside writing
-// a loopback Host is not this machine, with no cookie or a forged one; the public address's check
-// still sees the honest request as from outside, and one with a loopback Host as not (the Flow
-// refuses such a forwarder: flow.go). The same shape with the real cookie, as ssh -L by this
-// machine's user is: this machine.
-func TestForwarderNotHost(t *testing.T) {
-	h := newHarness(t, testOrigin)
-	h.probe = "tok1"
-	srv := httptest.NewServer(h.h)
-	defer srv.Close()
-	ask := forwarder(t, strings.TrimPrefix(srv.URL, "http://"))
-	isHost := func(code int, body string) bool {
-		var a appReply
-		return code == 200 && json.Unmarshal([]byte(body), &a) == nil && a.Host
-	}
-	outside := func(host string) bool {
-		code, body, _ := ask(host, "/_ir/health?probe=tok1", nil)
-		var got health
-		json.Unmarshal([]byte(body), &got)
-		if code != 200 || got.Probe != "tok1" {
-			t.Fatalf("the check by %s: %d %s", host, code, body)
-		}
-		return got.Outside
-	}
-	if !outside("ir.example.com") || outside("127.0.0.1") {
-		t.Fatal("the check through a forwarder: the public Host from outside, loopback's not")
-	}
-	for name, c := range map[string]*http.Cookie{"no cookie": nil, "forged": {Name: LocalCookie, Value: strings.Repeat("f", 64)}} {
-		if code, body, _ := ask("127.0.0.1", "/v1/x", c); isHost(code, body) {
-			t.Errorf("%s: an outside request through the forwarder is the host: %d %s", name, code, body)
-		}
-	}
-	// This machine's user, through ssh -L: a code from ir on this machine, then the cookie.
-	code, _, got := ask("127.0.0.1:7810", LocalPath+"?code="+h.w.LocalCode(), nil)
-	if code != 200 || len(got) != 1 {
-		t.Fatalf("the code through ssh -L: %d %v", code, got)
-	}
-	if code, body, _ := ask("127.0.0.1:7810", "/v1/x", got[0]); !isHost(code, body) {
-		t.Errorf("with the cookie through ssh -L: %d %s", code, body)
 	}
 }

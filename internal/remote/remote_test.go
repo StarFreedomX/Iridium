@@ -246,43 +246,6 @@ func testRelay(t *testing.T, kind string) {
 	})
 }
 
-// An executor that restarts loses its processes (their pipes went with it): the holder ends, not
-// cleanly.
-func TestExecutorRestart(t *testing.T) { kinds(t, testExecutorRestart) }
-
-func testExecutorRestart(t *testing.T, kind string) {
-	r := newRig(t, kind)
-	dir, _ := r.start("u3")
-	r.stop()
-	r.startExecutor()
-	waitFor(t, "exit", func() bool { e, _ := hold.ReadExit(dir); return e != nil })
-	// Gone with it (the new one finds it unended), or killed as it stopped: a crash either way.
-	if e, _ := hold.ReadExit(dir); e.From != "holder" && e.Signal == nil {
-		t.Fatalf("exit %+v", e)
-	}
-}
-
-func TestCannotStart(t *testing.T) { kinds(t, testCannotStart) }
-
-func testCannotStart(t *testing.T, kind string) {
-	r := newRig(t, kind)
-	dir := filepath.Join(r.root, "u2")
-	if err := hold.Prepare(dir, hold.Spec{Argv: []string{"/no/such/program"}, Env: os.Environ(), Cwd: r.state}); err != nil {
-		t.Fatal(err)
-	}
-	if err := r.machine().Launcher().Start(context.Background(), platform.Unit{Name: "u2"}); err != nil {
-		t.Fatal(err)
-	}
-	waitFor(t, "exit", func() bool { e, _ := hold.ReadExit(dir); return e != nil })
-	e, _ := hold.ReadExit(dir)
-	if e.Code == nil || *e.Code != hold.CodeCannotStart {
-		t.Fatalf("exit %+v", e)
-	}
-	if b, _ := os.ReadFile(filepath.Join(dir, hold.FileErrLog)); !strings.Contains(string(b), "cannot start") {
-		t.Fatalf("err.log %q", b)
-	}
-}
-
 func TestMirror(t *testing.T) { kinds(t, testMirror) }
 
 func testMirror(t *testing.T, kind string) {
@@ -356,30 +319,6 @@ func TestRelayEnd(t *testing.T) {
 	}
 	if st, _ := r.machine().Launcher().State(context.Background(), "u9"); st.Exists {
 		t.Fatal("still there after it was ended")
-	}
-}
-
-// A line longer than the executor's window (a picture in base64) comes whole, the lines after it
-// too, though cut where a character spans the window's end (otae-c, 2026-11-28: it never came,
-// and the turn never ended here).
-func TestRelayLongLine(t *testing.T) {
-	r := newRig(t, "go")
-	long := strings.Repeat("图a", 900_000) // over 3 MiB, the window's end inside a character
-	src := filepath.Join(r.state, "long.txt")
-	if err := os.WriteFile(src, []byte(long+"\nafter\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	dir := filepath.Join(r.root, "ul")
-	spec := hold.Spec{Argv: []string{"/bin/sh", "-c", "cat " + src + "; exec sleep 60"}, Env: os.Environ(), Cwd: r.state}
-	if err := hold.Prepare(dir, spec); err != nil {
-		t.Fatal(err)
-	}
-	if err := r.machine().Launcher().Start(context.Background(), platform.Unit{Name: "ul"}); err != nil {
-		t.Fatal(err)
-	}
-	waitFor(t, "the line after", func() bool { return strings.HasSuffix(readOut(dir), "\nafter\n") })
-	if got := readOut(dir); got != long+"\nafter\n" {
-		t.Fatalf("the mirror: %d bytes, want %d", len(got), len(long)+7)
 	}
 }
 

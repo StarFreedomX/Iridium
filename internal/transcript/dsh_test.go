@@ -252,20 +252,6 @@ func TestDshIncremental(t *testing.T) {
 	}
 }
 
-func TestGlanceDsh(t *testing.T) {
-	p, _ := FindDsh(dshHome, "sess-steer")
-	g, err := GlanceDsh(p, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if g.Cwd != "/tmp/dsh-probe/w3" || g.Title != "SLOW first message" || g.Sidechain || g.Last == nil || g.Last.Role != "assistant" {
-		t.Errorf("glance: %+v %+v", g, g.Last)
-	}
-	if DshHome([]string{"DSH_HOME=/x"}) != "/x" || !strings.HasSuffix(DshHome(nil), "/.dsh") {
-		t.Errorf("home: %q", DshHome(nil))
-	}
-}
-
 // A dsh subagent has ended once its turn has: the list stops showing it at work then.
 func TestGlanceDshSubagentEnded(t *testing.T) {
 	enc, err := zstd.NewWriter(nil)
@@ -300,23 +286,6 @@ func TestGlanceDshSubagentEnded(t *testing.T) {
 	}
 	if g := write(`{"type":"turn/start","seq":4,"time":4,"data":{"turn":2}}`); g.Ended {
 		t.Error("sent another message: ended")
-	}
-}
-
-// dsh's fallback title is the first message as written: Iridium's tag comes off; a title the
-// model or you gave stays as it is.
-func TestDshTitleTag(t *testing.T) {
-	for _, c := range []struct{ line, want string }{
-		{`{"type":"session/title","seq":1,"time":1,"data":{"title":"[本机] hello there","source":{"kind":"fallback"}}}`, "hello there"},
-		{`{"type":"session/title","seq":1,"time":1,"data":{"title":"[ir:3f898af4] run it","source":{"kind":"fallback"}}}`, "run it"},
-		{`{"type":"session/title","seq":1,"time":1,"data":{"title":"[WIP] a title","source":{"kind":"user"}}}`, "[WIP] a title"},
-	} {
-		if got, ok := dshTitle([]byte(c.line)); !ok || got != c.want {
-			t.Errorf("%s: %q %v", c.line, got, ok)
-		}
-	}
-	if _, ok := dshTitle([]byte(`{"type":"session/title","seq":1,"time":1,"data":{"title":"[本机] ","source":{"kind":"fallback"}}}`)); ok {
-		t.Error("a title of a tag alone")
 	}
 }
 

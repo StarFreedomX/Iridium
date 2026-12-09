@@ -31,7 +31,7 @@ func TestSecrets(t *testing.T) {
 	}
 
 	// Credentials are the host's and ir_web's logins not guests' to list and set, the host's to
-	// delete (decision 14; TestAccessTable): an app does none of it.
+	// delete (decision 14; TestAccessTableFolders): an app does none of it.
 	var tok api.Token
 	tok = l.newApp("bot")
 	bot := tok.Token

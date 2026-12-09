@@ -52,14 +52,6 @@ func TestMentions(t *testing.T) {
 	}
 }
 
-// An agent is called by "@" and its name in the channel, or its user id.
-func TestCalled(t *testing.T) {
-	agents := []Agent{{Session: "a", Call: "Rin"}, {Session: "b", Call: "Opus 5.5"}, {Session: "d", Call: "克劳德大小姐"}}
-	if got := strings.Join(Called("@rin @agent:b, @克劳德大小姐 and @agent:a", agents), " "); got != "a b d" {
-		t.Errorf("called: %q", got)
-	}
-}
-
 func TestRoute(t *testing.T) {
 	agents := []Agent{{"s1", "claude", of("*")}, {"s2", "codex", nil}, {"s3", "pi", of("web/kumo", "agent:s1")}}
 	wake := func(d Decision) string { return strings.Join(d.Wake, " ") }

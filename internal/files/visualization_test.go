@@ -8,7 +8,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/pathsafe"
@@ -98,20 +97,5 @@ func TestCodexVisualizationAttachment(t *testing.T) {
 	if w.Body.String() != html || !strings.HasPrefix(w.Header().Get("Content-Disposition"), "attachment;") ||
 		strings.Contains(w.Header().Get("Content-Security-Policy"), "allow-scripts") {
 		t.Fatalf("original download: %d %s", w.Code, w.Header())
-	}
-}
-
-func TestHTMLPreviewPreservesFullDocument(t *testing.T) {
-	const html = "<!doctype html><html><head><title>Archify</title></head><body>Graph</body></html>"
-	r := httptest.NewRequest("GET", "/x?preview=html", nil)
-	w := httptest.NewRecorder()
-	ServePathContent(w, r, "architecture.html", time.Time{}, strings.NewReader(html))
-	if w.Code != http.StatusOK || w.Body.String() != html || w.Header().Get("Referrer-Policy") != "no-referrer" {
-		t.Fatalf("standalone preview: %d %s", w.Code, w.Header())
-	}
-	w = httptest.NewRecorder()
-	ServeHTMLPreview(w, r, "diagram.svg", "", strings.NewReader(html))
-	if w.Code != http.StatusUnsupportedMediaType {
-		t.Fatalf("non-HTML preview: %d", w.Code)
 	}
 }

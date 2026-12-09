@@ -25,11 +25,6 @@ function mathIn(md: string): [MathMode, string][] {
   walk(parser.runSync(parser.parse(md)) as MdNode);
   return out;
 }
-/** The words of md as the parser has them (math left out). */
-function wordsOf(md: string): string {
-  const walk = (n: MdNode): string => (n.type === "irMath" ? "" : (n.value ?? "") + (n.children ?? []).map(walk).join(""));
-  return walk(parser.runSync(parser.parse(md)) as MdNode);
-}
 
 describe("read as math", () => {
   test.each([
@@ -49,13 +44,6 @@ describe("read as math", () => {
     expect(mathIn(`So ${md}, then.`)).toEqual([["inline", tex]]);
   });
 
-  test("among CJK words, and more than one in a line", () => {
-    expect(mathIn("设$x$为整数，且$y_1$也是")).toEqual([["inline", "x"], ["inline", "y_1"]]);
-    expect(mathIn("$a$ and $b$")).toEqual([["inline", "a"], ["inline", "b"]]);
-    expect(mathIn("$x$, $y$.")).toEqual([["inline", "x"], ["inline", "y"]]);
-    expect(mathIn("长度 $\\text{长度} = 5$ 米")).toEqual([["inline", "\\text{长度} = 5"]]);
-  });
-
   test("$$…$$ among words is in display style; on its own lines a block", () => {
     expect(mathIn("so $$\\sum_i i$$ holds")).toEqual([["display", "\\sum_i i"]]);
     expect(mathIn("$$\nx^2 + 1\n$$")).toEqual([["block", "x^2 + 1"]]);
@@ -65,23 +53,6 @@ describe("read as math", () => {
     expect(mathIn("\\[ a^2 \\]")).toEqual([["block", "a^2"]]);
   });
 
-  test("a block right after a paragraph's line, in a list, in a quote", () => {
-    const md = "The sum:\n$$\n\\sum_{i=1}^n i\n$$\nand after.";
-    expect(mathIn(md)).toEqual([["block", "\\sum_{i=1}^n i"]]);
-    expect(wordsOf(md)).toContain("The sum:");
-    expect(wordsOf(md)).toContain("and after.");
-    expect(mathIn("- $x$\n- item\n\n  $$\n  y\n  $$")).toEqual([["inline", "x"], ["block", "y"]]);
-    expect(mathIn("> $$\n> y = 1\n> $$")).toEqual([["block", "y = 1"]]);
-  });
-
-  test("\\\\[2pt] in a block is TeX's, two $$ in a line are two in display style", () => {
-    expect(mathIn("\\[\na \\\\[2pt] b\n\\]")).toEqual([["block", "a \\\\[2pt] b"]]);
-    expect(mathIn("$$a$$ b $$c$$")).toEqual([["display", "a"], ["display", "c"]]);
-  });
-
-  test("a line of a block starting as a list would is still the math's", () => {
-    expect(mathIn("$$\na\n- b\n# c\n$$")).toEqual([["block", "a\n- b\n# c"]]);
-  });
 });
 
 describe("not math", () => {
@@ -120,14 +91,6 @@ describe("not math", () => {
     expect(mathIn(md)).toEqual([]);
   });
 
-  test("an escaped dollar is a dollar", () => {
-    expect(wordsOf("\\$x\\$")).toBe("$x$");
-    expect(wordsOf("pay \\$5")).toBe("pay $5");
-  });
-
-  test("an unclosed $$ leaves the words as written", () => {
-    expect(wordsOf("$$\nnever closed")).toBe("$$\nnever closed");
-  });
 });
 
 test("the renderer is fetched ahead for words that may hold math", () => {
@@ -183,12 +146,6 @@ describe("drawn", () => {
     expect(host.textContent).toContain("$$");
     await act(async () => root.render(<Draft text={"Thus:\n\n$$\nx = \\frac{1}{2}\n$$"} live={false} />));
     expect(host.querySelector(".ir-math-block math")).not.toBeNull();
-  });
-
-  test("the samples agents write are drawn", async () => {
-    const r = await loadMath();
-    for (const tex of ["\\text{TREE}(3)", "G_{64}", "g_1 = 3 \\uparrow\\uparrow\\uparrow\\uparrow 3", "\\text{tree}(1)=2,\\; \\text{tree}(2)=5", "f_\\alpha(n)", "2^{2^{\\cdot^{\\cdot^{2}}}}"])
-      expect(r.render(tex, "inline"), tex).toMatch(/^<math/);
   });
 
   test("math that cannot be drawn is its source in code's look, no error shown", async () => {

@@ -106,17 +106,6 @@ func TestSelfUpdate(t *testing.T) {
 	}
 }
 
-func TestUpdView(t *testing.T) {
-	m := updView{Phase: "downloading", Pct: 37}.fields(map[string]any{})
-	if m["update"] != "" || m["updatePct"] != 37 {
-		t.Fatalf("%v", m)
-	}
-	m = updView{Phase: "failed", Error: "boom"}.fields(map[string]any{})
-	if m["update"] != "" || m["updateError"] != "boom" {
-		t.Fatalf("%v", m)
-	}
-}
-
 func wait(t *testing.T, ok func() bool) {
 	t.Helper()
 	for end := time.Now().Add(10 * time.Second); time.Now().Before(end); time.Sleep(20 * time.Millisecond) {

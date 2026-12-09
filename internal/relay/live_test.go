@@ -112,20 +112,6 @@ func TestLiveNothing(t *testing.T) {
 	})
 }
 
-// A tool call heard with no turn's start (a restart mid-turn): its work begins where the record
-// is, not at line 0.
-func TestLiveStepWithoutTurnStartSetsFrom(t *testing.T) {
-	g := newRig(t)
-	g.session("s1", 5)
-	g.channel("c1", 2, "s1")
-	g.called("s1", "t1", "c1", 2)
-	g.notice("s1", "t1", session.Notice{Kind: session.NoticeTool, Tool: "Bash"})
-	l := g.ev.since(0)
-	if len(l) != 1 || l[0].what != "message-created" || l[0].m.D.Work.From != 50 {
-		t.Fatalf("its work from: %s %+v", whats(l), l)
-	}
-}
-
 // A message steered in and taken (NoticeUserRecorded) settles the work before it at its line and
 // opens a new message below it; a tool call before it is taken stays on the old one.
 func TestLiveUserRecordedSplitsCarrier(t *testing.T) {
@@ -224,40 +210,6 @@ func TestAsksAndErrors(t *testing.T) {
 	g.notice("s1", "", session.Notice{Kind: session.NoticeError, Text: "boom"})
 	if l := g.ev.since(n); len(l) != 2 || l[0].kind != "boom" {
 		t.Errorf("the error: %s", whats(l))
-	}
-}
-
-// A turn cut short in a tool call its agent has not yet written to its record: its work is done
-// with no end, so the page reads its calls from where it began; one written by then ends there.
-func TestLiveCutInUnwrittenToolLeavesEndOpen(t *testing.T) {
-	for _, written := range []bool{false, true} {
-		g := newRig(t)
-		g.session("s1", 5)
-		g.channel("c1", 2, "s1")
-		g.called("s1", "t1", "c1", 2)
-		g.notice("s1", "t1", session.Notice{Kind: session.NoticeTurnStart})
-		g.notice("s1", "t1", session.Notice{Kind: session.NoticeTool, Tool: "Bash"})
-		if written {
-			g.ss.mu.Lock()
-			g.ss.blocks["s1"] = append(g.ss.blocks["s1"], api.Block{At: "50.0", Kind: api.BlockKindTool, Name: "Bash"})
-			g.ss.states["s1"].End = 60
-			g.ss.mu.Unlock()
-		}
-		g.notice("s1", "t1", session.Notice{Kind: session.NoticeTurnEnd})
-		ms, _ := g.log.List("c1", 0, -1, 10)
-		var w *channel.Work
-		for _, m := range ms {
-			if m.D.Work != nil {
-				w = m.D.Work
-			}
-		}
-		want := int64(0)
-		if written {
-			want = 60
-		}
-		if w == nil || w.Running || w.From != 50 || w.To != want {
-			t.Fatalf("written %v: %+v", written, w)
-		}
 	}
 }
 

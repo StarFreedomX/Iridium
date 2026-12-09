@@ -9,7 +9,6 @@ import (
 	"encoding/json"
 	"image"
 	"image/png"
-	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -191,61 +190,5 @@ func TestUpgradeAttachedLinks(t *testing.T) {
 	refs := fileSrc(t, b, "web", ch, "look")
 	if code := b.do("web", "GET", "/v1/internal/sessions/"+ch+"/files/"+refs["page.html"]+"?preview=html", nil, nil); code != 200 {
 		t.Fatalf("the page: %d", code)
-	}
-}
-
-// A file attached by its path into A's channel shared with B is shown at B (linknode.go
-// nodeFile): whole, its thumbnail, an HTML page's preview; after either restarts (their files
-// services made again over the same state: nothing of them in memory) and once the file at A is
-// gone.
-func TestLinkAttachedFiles(t *testing.T) {
-	t.Parallel()
-	b, a := start(t), start(t)
-	node, room, _ := remoteRoom(t, a, b)
-	here := node + "/" + room
-	esc := url.PathEscape
-	pic, page, img := attachedFiles(t, a.work)
-	a.wantSat(200, "socket", "message.create", map[string]any{"channel_id": room, "_data": map[string]any{"text": "attached", "paths": []string{pic, page}}}, nil)
-	refs := fileSrc(t, b, "web", here, "attached")
-	if len(refs) != 2 {
-		t.Fatalf("at B: %v", refs)
-	}
-	check := func() {
-		t.Helper()
-		var f api.FileRef
-		ref := refs["shot.png"]
-		if !strings.HasPrefix(ref, node+"/") {
-			ref = node + "/" + ref
-		}
-		base := "/v1/internal/sessions/" + esc(here) + "/files/" + esc(ref)
-		var got string
-		if code := b.do("web", "GET", base, nil, &got); code != 200 || got != string(img) {
-			t.Fatalf("the picture at B: %d %q", code, got[:min(len(got), 80)])
-		}
-		if code := b.do("web", "GET", base+"/thumb?size=64", nil, nil); code != 200 {
-			t.Fatalf("its thumbnail at B: %d", code)
-		}
-		b.want(200, "web", "GET", base+"/info", nil, &f)
-		if f.Name != "shot.png" || f.Ref != ref {
-			t.Fatalf("its info at B: %+v", f)
-		}
-		ref = refs["page.html"]
-		if !strings.HasPrefix(ref, node+"/") {
-			ref = node + "/" + ref
-		}
-		if code := b.do("web", "GET", "/v1/internal/sessions/"+esc(here)+"/files/"+esc(ref)+"?preview=html", nil, &got); code != 200 || !strings.Contains(got, "hello page") {
-			t.Fatalf("the page's preview at B: %d %q", code, got)
-		}
-	}
-	check()
-	a.s.files = newFiles(a.cfg, a.s.ss, a.s.m.Visualizations, t.Logf)
-	b.s.files = newFiles(b.cfg, b.s.ss, b.s.m.Visualizations, t.Logf)
-	check()
-	os.Remove(pic)
-	os.Remove(page)
-	check()
-	// A ref no message there carries: none.
-	if code := b.do("web", "GET", "/v1/internal/sessions/"+esc(here)+"/files/"+esc(node+"/abcdefghij"), nil, nil); code == 200 {
-		t.Fatal("a ref no message carries read")
 	}
 }

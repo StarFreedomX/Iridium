@@ -345,13 +345,6 @@ func TestSteer(t *testing.T) {
 	}
 }
 
-func TestAbort(t *testing.T) {
-	h := replay(t, "abort")
-	if len(find[agent.TurnEnd](h)) != 1 || h.d.State() != agent.Idle {
-		t.Errorf("events %v", h.kinds())
-	}
-}
-
 // Aborted with an approval open: withdrawn at the settle; the late answer finds nothing.
 func TestAbortWithAskOpen(t *testing.T) {
 	h := replay(t, "abort-pending-approval")

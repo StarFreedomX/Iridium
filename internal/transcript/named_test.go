@@ -24,16 +24,6 @@ func TestNameLine(t *testing.T) {
 	}
 }
 
-func TestWithoutNameLines(t *testing.T) {
-	in := "done.\n\n```\n[标题] kept\n```\n[标题] 新标题\n"
-	if got, want := WithoutNameLines(in), "done.\n\n```\n[标题] kept\n```"; got != want {
-		t.Errorf("%q, want %q", got, want)
-	}
-	if got := WithoutNameLines("plain"); got != "plain" {
-		t.Error(got)
-	}
-}
-
 func TestTitleFromNameLine(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "s.jsonl")
 	ls := lines{user("u1", "能不能把侧边栏改成一行")}

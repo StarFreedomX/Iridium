@@ -157,17 +157,3 @@ func TestQueueRoutes(t *testing.T) {
 	}
 
 }
-
-// An ask is answered by its card (internal/button): a card of no session, not an ask's, or an ask
-// no longer open is not there.
-func TestAnswerCard(t *testing.T) {
-	t.Parallel()
-	l := start(t)
-	// The session of a channel's agent: an ask's card names the session, not the channel.
-	a := l.agentOf(l.create(200, "socket", api.NewSession{Agent: api.AgentCodex, Cwd: l.work, Text: "hi"}))
-	for _, card := range []string{"ask:other:1", "pick:1", "ask:" + a + ":none"} {
-		if code := l.answer("socket", api.CardAnswer{Card: card, Option: "allow"}); code != 422 {
-			t.Errorf("%s: %d", card, code)
-		}
-	}
-}

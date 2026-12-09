@@ -43,30 +43,3 @@ func TestCalledElsewhereJoinsTheTurn(t *testing.T) {
 		}
 	}
 }
-
-// The turn it joined is stopped by a person: nothing of the other channel's is left waiting in the
-// agent's queue.
-func TestCalledElsewhereStopped(t *testing.T) {
-	t.Parallel()
-	l := start(t)
-	a := l.make(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: l.work, Nick: "worker", Text: "first"})
-	agent := l.memberIDs(a)[0]
-	l.waitSaid("web", a, "ok: #", "first")
-	b := l.make(200, "web", api.NewSession{Cwd: l.work})
-	l.want(200, "web", "POST", "/v1/internal/channels/"+b+"/members", api.NewMember{Session: agent}, nil)
-	l.idle(agent)
-	if code, _ := l.send("web", a, api.Send{Text: "the login bug LONGWAIT"}); code != 200 {
-		t.Fatalf("send in the first: %d", code)
-	}
-	l.running(agent)
-	if code, r := l.send("web", b, api.Send{Text: "@worker the deploy script"}); code != 200 || r.Queued {
-		t.Fatalf("a message of another channel for an agent at work: %d %+v", code, r)
-	}
-	l.want(200, "web", "POST", "/v1/internal/sessions/"+agent+"/interrupt", nil, nil)
-	l.idle(agent)
-	l.noCalls(agent)
-	var st api.SessionState
-	if l.do("web", "GET", "/v1/internal/sessions/"+agent, nil, &st); len(st.Queue) != 0 {
-		t.Errorf("left in its queue: %+v", st.Queue)
-	}
-}

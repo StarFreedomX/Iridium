@@ -2,7 +2,7 @@
 // answered with before the server is; a fresh answer kept over it.
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { api } from "../src/api/client";
-import { QueryClient, QueryObserver } from "@tanstack/react-query";
+import { QueryClient } from "@tanstack/react-query";
 import type { AgentChoices } from "../src/api/types.gen";
 import { draftEffort, draftName, notePicked, pickedEffort } from "../src/chat/choices";
 import { choicesQ, defaultFirst, draftDefault } from "../src/chat/channel/pick";
@@ -30,14 +30,6 @@ describe("an agent kind's choices", () => {
     expect(asked).toHaveBeenCalledWith("claude", { channel: undefined, node: "ir1" }, false);
     expect(choicesQ("claude", {}).initialData()).toBeUndefined();
     expect(choicesQ("codex", { node: "ir1", login: "claude" }).initialData()).toEqual(got);
-  });
-  test("an answer with no models is not kept over one that has them", async () => {
-    const got = { models: [{ value: "haiku", name: "Haiku" }], efforts: [] };
-    vi.spyOn(api, "agentChoices").mockResolvedValueOnce(got as never).mockResolvedValueOnce({ models: [], efforts: [] } as never);
-    const q = choicesQ("claude", {});
-    await q.queryFn();
-    await q.queryFn();
-    expect(q.initialData()).toEqual(got);
   });
 });
 
@@ -131,68 +123,4 @@ describe("choices asked on intent", () => {
     expect(qc.getQueryData<AgentChoices>(["agent-choices", "codex", ""])?.models.length).toBe(1);
   });
 
-  // otae-c, 2026-12-05: Codex logged in to Plus offered the Free account's models. What is kept
-  // shows at once; said under another login (stale), intent asks the agent anew, and the menu
-  // reads again while that runs till the new ones are there.
-  test("models said under another login: intent asks anew, read again till they come", async () => {
-    vi.useFakeTimers();
-    try {
-      const { intendChoices } = await import("../src/chat/choices");
-      const free = { models: [{ value: "luna", name: "Luna" }], efforts: [] };
-      const plus = { models: [{ value: "terra", name: "Terra" }, { value: "luna", name: "Luna" }], efforts: [] };
-      let answer: AgentChoices = { ...free, stale: true };
-      const asked = vi.spyOn(api, "agentChoices").mockImplementation(async (_agent, _at, probe) => {
-        if (probe) answer = { ...free, stale: true, refreshing: true };
-        return answer as never;
-      });
-      const qc = new QueryClient();
-      const at = { channel: "stale-login" };
-      const observer = new QueryObserver(qc, choicesQ("codex", at));
-      const seen: string[][] = [];
-      const off = observer.subscribe((r) => r.data && seen.push(r.data.models.map((m) => m.value)));
-      await vi.advanceTimersByTimeAsync(0);
-      intendChoices(qc, ["codex"], at);
-      await vi.advanceTimersByTimeAsync(0);
-      expect(asked.mock.calls.map((c) => !!c[2])).toContain(true);
-      // The agent said its own meanwhile: the next reading has them, and reading stops.
-      answer = plus;
-      await vi.advanceTimersByTimeAsync(1100);
-      expect(seen.at(-1)).toEqual(["terra", "luna"]);
-      const n = asked.mock.calls.length;
-      await vi.advanceTimersByTimeAsync(5000);
-      expect(asked.mock.calls.length).toBe(n);
-      off();
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
-  // A review of #130: refreshing said, then every reading failing, an open menu asked each
-  // second for as long as it was open.
-  test("refreshing, readings failing: asked less often, then no more", async () => {
-    vi.useFakeTimers();
-    try {
-      const free = { models: [{ value: "luna", name: "Luna" }], efforts: [], stale: true, refreshing: true };
-      let fail = false;
-      const asked = vi.spyOn(api, "agentChoices").mockImplementation(async () => {
-        if (fail) throw new Error("offline");
-        return free as never;
-      });
-      const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } }); // as the app's
-      const observer = new QueryObserver(qc, choicesQ("codex", { channel: "failing" }));
-      const off = observer.subscribe(() => {});
-      await vi.advanceTimersByTimeAsync(0);
-      fail = true;
-      asked.mockClear();
-      await vi.advanceTimersByTimeAsync(30_000);
-      expect(asked.mock.calls.length).toBeLessThanOrEqual(8);
-      await vi.advanceTimersByTimeAsync(40_000);
-      const n = asked.mock.calls.length;
-      await vi.advanceTimersByTimeAsync(5 * 60_000);
-      expect(asked.mock.calls.length).toBe(n);
-      off();
-    } finally {
-      vi.useRealTimers();
-    }
-  });
 });

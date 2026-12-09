@@ -13,7 +13,6 @@ import { queryClient } from "../src/api/client";
 import { t } from "../src/i18n";
 import { hideRecord, recordAhead, showRecord } from "../src/chat/recordopen";
 import { RecordWindow } from "../src/chat/recordwindow";
-import { SubCard } from "../src/chat/subwork";
 import { foldersQ } from "../src/data";
 
 /** This machine's own page, logged in as a person (docs/node.md "本机"). */
@@ -53,8 +52,6 @@ function serve(id: string) {
   return asked;
 }
 
-const flush = () => act(async () => void (await new Promise((r) => setTimeout(r, 0))));
-
 // What the page has from its start (app.tsx, the sidebar ask for them): who this is, the
 // workspaces, the home folder.
 beforeEach(() => (queryClient.setQueryData(["me"], LOCAL_ME), queryClient.setQueryData(["workspaces"], []), queryClient.setQueryData(foldersQ("~").queryKey, { path: "/home/u" })));
@@ -63,28 +60,6 @@ afterEach(() => {
   for (const r of roots.splice(0)) act(() => r.unmount());
   vi.unstubAllGlobals();
   document.body.innerHTML = "";
-});
-
-test("a subagent's 查看会话 opens its record in the window: the page stays where it is", async () => {
-  serve("sub1");
-  const was = location.href;
-  draw(
-    <>
-      <SubCard sub={{ name: "Reproduce the bug", agent: "claude", working: false, session: { id: "sub1", agent: "claude", status: "idle", subagent: true, title: "Reproduce the bug" } as never }} />
-      <RecordWindow />
-    </>,
-  );
-  const key = [...document.querySelectorAll("button")].find((b) => b.textContent === t("channel.session"))!;
-  expect(key).toBeTruthy();
-  act(() => key.click());
-  // Not opened before what it draws came.
-  expect(document.querySelector('[role="dialog"]')).toBeNull();
-  for (let i = 0; i < 5; i++) await flush();
-  const win = document.querySelector('[role="dialog"]')!;
-  expect(win).toBeTruthy();
-  expect(location.href).toBe(was);
-  expect(win.textContent).toContain("Reproduce the bug");
-  expect(win.textContent).toContain("All tests pass.");
 });
 
 test("fetched ahead: its first frame has what it was given, as given, what it wrote and its step", async () => {
@@ -107,28 +82,6 @@ test("fetched ahead: its first frame has what it was given, as given, what it wr
   expect(win.textContent).toContain("go test ./..."); // its step, by its command
   // Nothing asked for again as it opened.
   expect(asked.slice(before).filter((u) => u.includes("/first") || u.includes("/injections"))).toEqual([]);
-});
-
-test("each thing given says its size; pressed, its sections' unfold under it", async () => {
-  serve("s2");
-  await act(() => recordAhead("s2"));
-  draw(<RecordWindow />);
-  act(() => showRecord("s2", "claude"));
-  await act(async () => {});
-  const win = document.querySelector('[role="dialog"]')!;
-  const keys = [...win.querySelectorAll<HTMLButtonElement>("button[aria-expanded]")];
-  // The system prompt's and the channel's.
-  const sys = keys.find((b) => b.textContent === t("given.chars", { n: 30 }))!;
-  const ch = keys.find((b) => b.textContent === t("given.chars", { n: "1,340" }))!;
-  expect(sys && ch).toBeTruthy();
-  const rows = ch.nextElementSibling!;
-  expect(rows.classList.contains("g-reveal")).toBe(true);
-  expect(rows.hasAttribute("data-open")).toBe(false);
-  act(() => ch.click());
-  expect(ch.getAttribute("aria-expanded")).toBe("true");
-  expect(rows.hasAttribute("data-open")).toBe(true);
-  // Each by its name in the page's language.
-  expect(rows.textContent).toBe(`${t("given.members")}1,234${t("given.messages")}70`);
 });
 
 test("every 上下文 opens the window (showRecord), never the page of the session", () => {

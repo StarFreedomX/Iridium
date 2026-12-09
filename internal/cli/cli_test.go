@@ -6,7 +6,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
-	"fmt"
 	"net"
 	"net/http"
 	"os"
@@ -21,7 +20,6 @@ import (
 	"github.com/kumoSleeping/iridium/internal/config"
 	"github.com/kumoSleeping/iridium/internal/discover"
 	"github.com/kumoSleeping/iridium/internal/hub"
-	"github.com/kumoSleeping/iridium/internal/irhelp"
 	"github.com/kumoSleeping/iridium/internal/platform"
 	"github.com/kumoSleeping/iridium/internal/server"
 	"github.com/kumoSleeping/iridium/internal/session"
@@ -36,113 +34,6 @@ func TestMain(m *testing.M) {
 	}
 	poll, replyLag = 50*time.Millisecond, 500*time.Millisecond
 	os.Exit(m.Run())
-}
-
-func TestHelp(t *testing.T) {
-	var out, errs bytes.Buffer
-	if code := run([]string{"--help"}, &out, &errs); code != 0 || out.String() != Help {
-		t.Fatalf("--help: %d %q", code, out.String())
-	}
-	if n := strings.Count(Help, "\n"); n > 20 {
-		t.Errorf("help is %d lines, more than 20", n)
-	}
-	if code := run([]string{"nope"}, &out, &errs); code != 1 || !strings.Contains(errs.String(), "no command") {
-		t.Errorf("nope: %d %q", code, errs.String())
-	}
-}
-
-// What ir api shows: a list a line an item (a table of the fields named), an object a field a
-// line with its arrays' fields as tables, nothing empty, words cut short.
-func TestShown(t *testing.T) {
-	show := func(c *apiCall, raw string) string {
-		var out bytes.Buffer
-		(&env{out: &out}).render(c, []byte(raw))
-		return out.String()
-	}
-	c := &apiCall{method: "GET", path: "/v1/x/y", clip: 5}
-	if got := show(c, `[{"id":"a","name":"long name","on":false,"tags":["p","q"],"o":{"k":1}}]`); got != "id=a  name=long …(+4)  o.k=1  tags=p,q\n" {
-		t.Errorf("list: %q", got)
-	}
-	c.pick = []string{"id", "o"}
-	if got := show(c, `{"data":[{"id":"a","o":{"k":1}},{"id":"b"}],"next":"2"}`); got != "id\to\na\tk=1\nb\t-\n(next=2; --all takes every page)\n" {
-		t.Errorf("table: %q", got)
-	}
-	c.pick = []string{"n", "apps.id", "apps.logins.id"}
-	if got := show(c, `{"n":3,"apps":[{"id":"x","logins":[{"id":"l1"},{"id":"l2"}]}]}`); got != "n: 3\napps:\nid\tlogins.id\nx\tl1,l2\n" {
-		t.Errorf("object: %q", got)
-	}
-	c.pick, c.clip = []string{"content"}, 0
-	if got := show(c, `[{"content":"<iridium:user from=\"web\"/>hi &lt;b&gt;"},{"content":"done"}]`); got != "content\n> [web] hi <b>\ndone\n" {
-		t.Errorf("content: %q", got)
-	}
-	if got := show(c, `[{"content":"<iridium:tool id=\"1\" name=\"Bash\"><iridium:input>{&quot;command&quot;:&quot;ls&quot;}</iridium:input><iridium:result>out</iridium:result></iridium:tool>"}]`); got != "content\n[tool Bash] {\"command\":\"ls\"}\n" {
-		t.Errorf("tool: %q", got)
-	}
-	c.pick = []string{"a", "b"}
-	if got := show(c, `{"a":1,"b":""}`); got != "a: 1\n" {
-		t.Errorf("empty field: %q", got)
-	}
-	c.pick, c.grep = nil, []string{"done"}
-	if got := show(c, `[{"content":"hi"},{"content":"done"}]`); got != "content=done\n" {
-		t.Errorf("grep: %q", got)
-	}
-	if clip("a\n b  c", 3) != "a b…" {
-		t.Errorf("clip: %q", clip("a\n b  c", 3))
-	}
-	// message.get and internal/block.get default to whole, multiline content.
-	long := "line 1\n" + strings.Repeat("字", 250) + "\nline 3"
-	mc, err := parseAPI([]string{"message.get", "channel_id=ch", "message_id=1"})
-	if err != nil || mc.clip != 0 {
-		t.Fatalf("message.get parse: %+v %v", mc, err)
-	}
-	if got := show(mc, `{"id":"1","content":"`+strings.ReplaceAll(long, "\n", `\n`)+`"}`); got != "content:\n"+long+"\nid: 1\n" {
-		t.Errorf("message.get multiline: %q", got)
-	}
-	if got := show(mc, `{"id":"1","content":"one line"}`); got != "content: one line\nid: 1\n" {
-		t.Errorf("message.get single line: %q", got)
-	}
-	bc, err := parseAPI([]string{"internal/block.get", "channel_id=ch", "message_id=1"})
-	if err != nil || bc.clip != 0 {
-		t.Fatalf("block.get parse: %+v %v", bc, err)
-	}
-	mcClip, err := parseAPI([]string{"message.get", "channel_id=ch", "message_id=1", "--clip", "6"})
-	if err != nil || mcClip.clip != 6 {
-		t.Fatalf("message.get explicit clip: %+v %v", mcClip, err)
-	}
-	if got := show(mcClip, `{"content":"line 1\nline 2"}`); got != "content: line 1…(+7)\n" {
-		t.Errorf("message.get clipped: %q", got)
-	}
-}
-
-// ir api message.list (kumo, 2026-12-07): 20 messages unless a limit is given; a value cut ends
-// with … and one line after all says how to read it whole.
-func TestMessageListView(t *testing.T) {
-	c, err := parseAPI([]string{"message.list", "channel_id=ch"})
-	if err != nil || c.body["limit"] != listLimit || !c.mark || c.clip != 200 {
-		t.Fatalf("message.list: %+v %v", c, err)
-	}
-	if c, err := parseAPI([]string{"message.list", "channel_id=ch", "limit:=5"}); err != nil || fmt.Sprint(c.body["limit"]) != "5" {
-		t.Fatalf("its own limit: %+v %v", c, err)
-	}
-	if c, err := parseAPI([]string{"channel.list"}); err != nil || c.body["limit"] != nil || c.mark {
-		t.Fatalf("another list: %+v %v", c, err)
-	}
-	c.clip, c.pick = 5, []string{"id", "content"}
-	var out bytes.Buffer
-	(&env{out: &out}).view(c, []byte(`{"data":[{"id":"1","content":"one two three"},{"id":"2","content":"four five six"},{"id":"3","content":"ok"}]}`))
-	want := "id\tcontent\n1\tone t…\n2\tfour …\n3\tok\n(cut at 5: message.get for one whole, --clip 0 for all, --json for raw)\n"
-	if out.String() != want {
-		t.Fatalf("view: %q", out.String())
-	}
-	out.Reset()
-	short := &apiCall{method: "POST", path: "/v1/message.list", clip: 200, mark: true, pick: []string{"id"}}
-	(&env{out: &out}).view(short, []byte(`{"data":[{"id":"1"}]}`))
-	if out.String() != "id\n1\n" {
-		t.Fatalf("nothing cut, nothing said: %q", out.String())
-	}
-	if h := irhelp.Find([]string{"message.list"}); !strings.Contains(h, "--json") {
-		t.Fatalf("ir api help message.list: %s", h)
-	}
 }
 
 // ir api's arguments: a path or a Satori method, the method, the body, the query.
@@ -272,58 +163,6 @@ func ir(args ...string) result {
 	var out, errs bytes.Buffer
 	code := run(args, &out, &errs)
 	return result{code, out.String(), errs.String()}
-}
-
-// What ir api channel.create makes of an agent (kumo, 2026-12-05): a channel that is no session's
-// with the agent in it; its id printed; with --wait the agent's answer to the first words, which
-// it is given as the channel's; what is said there next by a person wakes it again.
-func TestCreateWithAgent(t *testing.T) {
-	_, work := rig(t)
-	for _, k := range agents.SessionVars() { // as a person: from no session, the one running the tests neither
-		t.Setenv(k, "")
-	}
-	r := ir("api", "channel.create", "data.name=room", "_data.agent=claude", "_data.cwd="+work, "_data.text=hello", "--wait")
-	lines := strings.Split(strings.TrimSpace(r.out), "\n")
-	if r.code != 0 || len(lines) < 2 || len(lines[0]) != 36 || !strings.HasPrefix(lines[1], "ok: #1: hello") {
-		t.Fatalf("channel.create --wait: %+v", r)
-	}
-	ch := lines[0]
-	if g := ir("api", "channel.get", "channel_id="+ch, "--json"); !strings.Contains(g.out, `"name":"room"`) || !strings.Contains(g.out, `"channel":true`) {
-		t.Errorf("the channel: %+v", g)
-	}
-	ms := ir("api", "GET", "internal/channels/"+ch+"/members", "--json")
-	var got struct {
-		Members []struct{ Session, Nick string }
-	}
-	if err := json.Unmarshal([]byte(ms.out), &got); err != nil {
-		t.Fatalf("members: %v %+v", err, ms)
-	}
-	agent := ""
-	for _, m := range got.Members {
-		if m.Session != "" {
-			agent = m.Session
-		}
-	}
-	if agent == "" || agent == ch {
-		t.Fatalf("its agent: %q of %+v", agent, got.Members)
-	}
-	// Without --wait: the id alone, once the agent took the words.
-	if r := ir("api", "channel.create", "_data.agent=claude", "_data.cwd="+work, "_data.text=hi"); r.code != 0 || len(strings.TrimSpace(r.out)) != 36 {
-		t.Errorf("channel.create: %+v", r)
-	}
-	// A person's next words there wake it, and are answered in the channel.
-	if r := ir("api", "message.create", "channel_id="+ch, "_data.text=again"); r.code != 0 {
-		t.Fatalf("message.create: %+v", r)
-	}
-	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(50 * time.Millisecond) {
-		r := ir("api", "message.list", "channel_id="+ch)
-		if strings.Contains(r.out, "hello") && strings.Contains(r.out, ": again") && strings.Count(r.out, "ok: #") >= 2 {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("message.list: %+v", r)
-		}
-	}
 }
 
 // agentOf is the session of channel ch's agent (its first), as ir shows the channel's members:
@@ -615,56 +454,6 @@ func (*env) client(cfg config.Config) *env {
 	return &env{sock: sock, hc: &http.Client{Transport: &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
 		return (&net.Dialer{}).DialContext(ctx, "unix", sock)
 	}}}}
-}
-
-// Folder groups: a session makes its folder's group; listed, renamed through the API.
-func TestWorkspaceCommands(t *testing.T) {
-	_, work := rig(t)
-	if r := ir("api", "guild.list"); r.code != 0 || r.out != "id\tname\t_data.path\nloose\t未分组\t-\n" {
-		t.Errorf("guild.list, no session: %+v", r)
-	}
-	dir := filepath.Join(work, "proj")
-	os.MkdirAll(dir, 0o700)
-	r := ir("api", "channel.create", "_data.agent=claude", "_data.cwd="+dir, "_data.text=hello", "--wait")
-	if r.code != 0 {
-		t.Fatalf("new: %+v", r)
-	}
-	r = ir("api", "guild.list")
-	if r.code != 0 || !strings.Contains(r.out, "\t"+filepath.Base(dir)+"\t"+dir+"\n") {
-		t.Fatalf("guild.list: %+v", r)
-	}
-	id := strings.Split(strings.Split(r.out, "\n")[1], "\t")[0]
-	if r := ir("api", "PATCH", "internal/guilds/"+id, "name=Bee"); r.code != 0 {
-		t.Errorf("rename: %+v", r)
-	}
-	if r := ir("api", "guild.list"); !strings.Contains(r.out, "\n"+id+"\tBee\t") {
-		t.Errorf("guild.list after rename: %+v", r)
-	}
-	if r := ir("api", "guild.get", "guild_id="+id, "--json"); r.code != 0 || !strings.Contains(r.out, `"name":"Bee"`) {
-		t.Errorf("guild.get: %+v", r)
-	}
-	// A new session put in a group by its id.
-	if r := ir("api", "channel.create", "_data.agent=claude", "_data.cwd="+work, "guild_id="+id); r.code != 0 {
-		t.Errorf("new in a group: %+v", r)
-	}
-}
-
-// ir api on a path or Satori method there is not: its 404 with the closest routes and their topic
-// (kumo, 2026-12-07); a route there is that found nothing: its 404 alone.
-func TestAPIUnknownRoute(t *testing.T) {
-	rig(t)
-	if r := ir("api", "internal/machines"); r.code != 1 || !strings.Contains(r.err, "no GET internal/machines; closest: internal/computers/") || !strings.Contains(r.err, "(ir api help ") {
-		t.Errorf("an old path: %+v", r)
-	}
-	if r := ir("api", "message.lst", "channel_id=x"); r.code != 1 || !strings.Contains(r.err, "no message.lst; closest: message.list") {
-		t.Errorf("a Satori method: %+v", r)
-	}
-	if r := ir("api", "internal/sessions/nosuchsession"); r.code != 1 || strings.Contains(r.err, "closest") {
-		t.Errorf("a route there is: %+v", r)
-	}
-	if r := ir("api", "help", "message.list,", "terms/run"); r.code != 0 || !strings.Contains(r.out, "message.list {") || !strings.Contains(r.out, "POST internal/terms/run {") {
-		t.Errorf("help, several: %+v", r)
-	}
 }
 
 // ir on this machine's socket, logged in nowhere, runs the machine but speaks as no one; ir

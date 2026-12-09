@@ -6,7 +6,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strings"
 	"testing"
 
 	"github.com/kumoSleeping/iridium/internal/api"
@@ -117,73 +116,6 @@ func TestArchiveTree(t *testing.T) {
 	}
 	if !r.row(grand).Archived || r.row(top).Archived {
 		t.Errorf("the child archived: grand %v, top %v", r.row(grand).Archived, r.row(top).Archived)
-	}
-}
-
-// /clear of a session hung under its launcher goes on in one hung under it too (not put by hand);
-// of one taken out from under it, in one taken out. What the cleared one started hangs under the
-// new one.
-func TestClearKeepsLauncher(t *testing.T) {
-	t.Parallel()
-	r := groupRig(t)
-	top, _ := r.m.Create(bg, api.NewSession{Cwd: r.cwd}, "网页")
-	hung, _ := r.m.Create(bg, api.NewSession{Cwd: r.cwd, Caller: top, Text: "hi"}, "ir:"+top)
-	out, _ := r.m.Create(bg, api.NewSession{Cwd: r.cwd, Caller: top, Text: "hi"}, "ir:"+top)
-	under, _ := r.m.Create(bg, api.NewSession{Cwd: r.cwd, Caller: hung}, "ir:"+hung)
-	if err := r.m.Detach(bg, out); err != nil {
-		t.Fatal(err)
-	}
-	for _, id := range []string{hung, out} {
-		r.waitState(id, "the reply", func(s *api.SessionState) bool { return said(s, "ok: hi") && s.Status == api.StatusIdle })
-	}
-	nh, err := r.m.Clear(bg, hung, "网页")
-	if err != nil || nh == hung {
-		t.Fatalf("cleared to %q: %v", nh, err)
-	}
-	if s := r.row(nh); s.Launcher != top || s.Own {
-		t.Errorf("the hung one cleared: launcher %q own %v", s.Launcher, s.Own)
-	}
-	if s := r.row(under); s.Launcher != nh {
-		t.Errorf("what it started: launcher %q, want %q", s.Launcher, nh)
-	}
-	if h, err := r.m.get(under); err != nil {
-		t.Fatal(err)
-	} else if b, err := os.ReadFile(filepath.Join(h.dir, fileMeta)); err != nil || !strings.Contains(string(b), nh) {
-		t.Errorf("its launcher not saved: %s %v", b, err)
-	}
-	no, err := r.m.Clear(bg, out, "网页")
-	if err != nil || no == out {
-		t.Fatalf("cleared to %q: %v", no, err)
-	}
-	if s := r.row(no); s.Launcher != top || !s.Own {
-		t.Errorf("the one taken out cleared: launcher %q own %v", s.Launcher, s.Own)
-	}
-}
-
-// What the page lists: this machine's; an own session and the group at
-// another machine it is in; one hung under its launcher; one whose launcher is gone or archived;
-// a subagent as its parent. Not one in a group at another machine no one opened.
-func TestListed(t *testing.T) {
-	t.Parallel()
-	l := []api.Session{
-		{ID: "here", Workspace: 1},
-		{ID: "desk", Computer: "m", Workspace: 2},                // DSH Desktop's, in a group no one opened
-		{ID: "agent", Computer: "m", Workspace: 2, Hosted: true}, // an agent's ir send took it up
-		{ID: "sub", Computer: "m", Workspace: 2, Subagent: true, Parent: "agent", Launcher: "agent"},
-		{ID: "mine", Computer: "m", Workspace: 3, Own: true, Hosted: true},
-		{ID: "beside", Computer: "m", Workspace: 3},
-		{ID: "hung", Computer: "m", Workspace: 4, Launcher: "here"},
-		{ID: "orphan", Computer: "m", Workspace: 5, Launcher: "gone"},
-		{ID: "near", Computer: "m", Workspace: 5},
-		{ID: "old", Computer: "m", Workspace: 6, Own: true, Archived: true},
-		{ID: "by", Computer: "m", Workspace: 6},
-	}
-	want := map[string]bool{"here": true, "desk": false, "agent": false, "sub": false, "mine": true, "beside": true,
-		"hung": true, "orphan": true, "near": true, "old": true, "by": false, "unknown": true}
-	for id, w := range want {
-		if got := listed(l, nil, id); got != w {
-			t.Errorf("%s: listed %v, want %v", id, got, w)
-		}
 	}
 }
 

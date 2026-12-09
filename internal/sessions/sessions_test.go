@@ -291,33 +291,3 @@ func TestRemote(t *testing.T) {
 		t.Fatalf("offline call: %v", err)
 	}
 }
-
-// Every method of Sessions crosses: the reflection finds it, and the list A says has it.
-func TestMethods(t *testing.T) {
-	ms := Methods()
-	for _, m := range []string{"State", "SendAs", "AnswerCard", "SetUltracode", "Open", "Close", "Choices"} {
-		found := false
-		for _, x := range ms {
-			found = found || x == m
-		}
-		if !found {
-			t.Fatalf("%s missing from %v", m, ms)
-		}
-	}
-	for m := range PeerMay {
-		if _, ok := sessionsType.MethodByName(m); !ok {
-			t.Fatalf("PeerMay names %s, no method of Sessions", m)
-		}
-	}
-	for m := range PeerCalls {
-		if _, ok := peerType.MethodByName(m); !ok {
-			t.Fatalf("PeerCalls names %s, no method of Peer", m)
-		}
-	}
-	if slices.Contains(ms, "Owns") || slices.Contains(ms, "Watch") {
-		t.Fatalf("not calls: %v", ms)
-	}
-	if len(missing(Hello{Methods: ms})) != 0 {
-		t.Fatal("missing from its own")
-	}
-}

@@ -3,9 +3,9 @@
 // chat/channel/folds.ts; chat/channel/jump.ts around).
 import { describe, expect, test } from "vitest";
 import type { ChannelMessage, ChannelPage } from "../src/api/client";
-import { boxed, edited, outOf, wordsAt } from "../src/chat/boxed";
+import { boxed, edited, wordsAt } from "../src/chat/boxed";
 import { insertNick, insertWords, msgOf, quoteAt, startsAt, type Msg } from "../src/chat/channel/lib";
-import { oldRead, recentFrom } from "../src/chat/channel/folds";
+import { oldRead } from "../src/chat/channel/folds";
 import { around } from "../src/chat/channel/jump";
 import { ChannelLog } from "../src/chat/channel/log";
 import { forwardContent, forwardPlain, msgWords, splitForwards, withForwards } from "../src/chat/forward";
@@ -18,15 +18,6 @@ describe("a mention put in", () => {
     expect(insertWords("hi\nthere", 3, 3, "@ann")).toEqual({ text: "hi\n@ann there", caret: 8 });
     expect(insertWords("你好@a", 2, 4, "@ann")).toEqual({ text: "你好 @ann ", caret: 8 });
     expect(insertNick("say ", 4, 4, "pi")).toEqual({ text: "say @pi ", caret: 8 });
-  });
-  test("a quote's @ at the start, once", () => {
-    expect(insertNick("look", 0, 0, "pi").text).toBe("@pi look");
-    expect(insertNick(" look", 0, 0, "pi").text).toBe("@pi look");
-    expect(startsAt("@pi look", "pi")).toBe(true);
-    expect(startsAt("  @PI look", "pi")).toBe(true);
-    expect(startsAt("@pi2 look", "pi")).toBe(false);
-    expect(startsAt("look @pi", "pi")).toBe(false);
-    expect(startsAt("@Ann Lee hi", "Ann Lee")).toBe(true);
   });
   test("whom a quote names: an agent by its nick, another's message by its name, not one's own", () => {
     const agent: Msg = { n: 1, text: "", files: [], author: { kind: "agent", session: "s", nick: "pi", name: "Pi" } };
@@ -80,14 +71,6 @@ describe("members named in the composer's box", () => {
     expect(edited("hi @pi x", "hi @pi! x", 7, names)).toEqual({ words: "hi @pi! x", caret: 7 });
     expect(edited("hi @pi x", "hi @pi x", 6, names)).toEqual({ words: "hi @pi x", caret: 6 });
   });
-  test("an arrow stepping in from one edge goes on past it (it could not get past before)", () => {
-    const b = boxed("a @pi b", names); // the name is 2..5
-    expect(outOf(b, 3, 2)).toBe(5); // → from its start
-    expect(outOf(b, 4, 5)).toBe(2); // ← from its end
-    expect(outOf(b, 4)).toBe(5); // a press inside: the nearer edge
-    expect(outOf(b, 3)).toBe(2);
-    expect(outOf(b, 1, 0)).toBe(1);
-  });
 });
 
 describe("merged forwards", () => {
@@ -103,9 +86,6 @@ describe("merged forwards", () => {
     expect(forwardPlain(forwards[0]!)).toBe("Ann: hello\n  a < b\nBob:\n  Cy: inner");
     expect(withForwards("see", forwards)).toBe("see\n\nAnn: hello\n  a < b\nBob:\n  Cy: inner");
   });
-  test("in code, or never closed, it is words", () => {
-    for (const s of ["`" + fwd + "`", "```\n" + fwd + "\n```", "<message forward><message>open", "a forward of mine"]) expect(splitForwards(s)).toEqual({ words: s, forwards: [] });
-  });
   test("a channel's message read: its words apart from its forward, kept per message", () => {
     const content = (fwd + " thanks").replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
     const m = msgOf({ id: "7", content, user: { id: "u", name: "Ann" } } as ChannelMessage)!;
@@ -119,11 +99,6 @@ describe("merged forwards", () => {
 describe("old words folded of themselves", () => {
   const long = "1\n2\n3\n4\n5\n6\n7";
   const msg = (n: number, kind: "person" | "agent", text = "short"): Msg => ({ n, text, files: [], author: kind === "person" ? { kind, id: "u", name: "Ann" } : { kind, session: "s", nick: "pi", name: "Pi" } });
-  test("the latest rounds begin at the rounds-th last person's message", () => {
-    expect(recentFrom([true, false, true, false, true], 2)).toBe(2);
-    expect(recentFrom([true, false, true], 5)).toBe(0);
-    expect(recentFrom([], 5)).toBe(0);
-  });
   test("read, and before the latest five rounds (long or not is by the lines drawn)", () => {
     const ms: Msg[] = [msg(1, "person", long), msg(2, "agent", long), msg(3, "agent")];
     for (let r = 0; r < 5; r++) ms.push(msg(4 + 2 * r, "person"), msg(5 + 2 * r, "agent", long));

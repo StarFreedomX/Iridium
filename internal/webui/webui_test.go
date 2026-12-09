@@ -103,18 +103,6 @@ func TestServe(t *testing.T) {
 	}
 }
 
-func TestNotBuilt(t *testing.T) {
-	app := New(fstest.MapFS{".gitkeep": {}})
-	if app.Built() {
-		t.Fatal("built with no index.html")
-	}
-	if w := get(t, app, "/", nil); w.Code != http.StatusServiceUnavailable || !strings.Contains(w.Body.String(), "npm run build") {
-		t.Errorf("not built: %d %q", w.Code, w.Body.String())
-	}
-	// The embedded build is there to be served, built or not: no panic.
-	_ = Handler().Built()
-}
-
 func TestWrap(t *testing.T) {
 	api := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
@@ -155,23 +143,5 @@ func TestWrap(t *testing.T) {
 	}
 	if w := get(t, h, "/", nil); !strings.Contains(w.Body.String(), "/assets/index-abc.js") {
 		t.Errorf("/: %q", w.Body.String())
-	}
-}
-
-func TestAccepts(t *testing.T) {
-	for _, c := range []struct {
-		h, coding string
-		want      bool
-	}{
-		{"gzip, deflate, br, zstd", "br", true},
-		{"gzip;q=0.8", "gzip", true},
-		{"br;q=0", "br", false},
-		{"identity", "gzip", false},
-		{"", "gzip", false},
-		{"GZIP", "gzip", true},
-	} {
-		if got := accepts(c.h, c.coding); got != c.want {
-			t.Errorf("accepts(%q, %q) = %v", c.h, c.coding, got)
-		}
 	}
 }

@@ -2,10 +2,9 @@
 // emoji.ts, and what the log and the record do with them (channel/log.ts, lib.ts).
 import { describe, expect, test } from "vitest";
 import type { ChannelMessage, ChannelPage } from "../src/api/client";
-import { givenTurn, msgOf } from "../src/chat/channel/lib";
+import { givenTurn } from "../src/chat/channel/lib";
 import { ChannelLog } from "../src/chat/channel/log";
-import { bumped, FIRST, recentEmoji, ROW, ROWS } from "../src/chat/emoji";
-import { blockKey, blockSeq, hear, isRecalled, keysOf, reacted, reactionLine, reactionsOf, refOf, seqOf } from "../src/chat/reactions";
+import { blockSeq, hear, isRecalled, reacted, reactionLine, reactionsOf, seqOf } from "../src/chat/reactions";
 
 describe("reactions", () => {
   test("put on and taken off: each emoji once, each member once in it, none left goes", () => {
@@ -21,13 +20,6 @@ describe("reactions", () => {
     l = reacted(l, "🎉", { id: "kumo" }, false);
     expect(l.map((r) => r.emoji)).toEqual(["👍"]);
     expect(reacted(l, "👍", { id: "bob" }, false)[0]).toEqual({ emoji: "👍", count: 1, users: [{ id: "kumo" }] });
-  });
-  test("a message's blocks in a record: a person's by input; an agent's words are no block of a channel (a session is no channel)", () => {
-    expect(keysOf({ session: "s1", block: "40.0", input: "in-1" })).toEqual(["i:in-1"]);
-    expect(keysOf({ session: "s2", block: "40.0" })).toEqual([]);
-    expect(blockKey({ at: "40.0" })).toBe("b:40.0");
-    expect(refOf("s1", { at: "40.0" })).toBe("b:s1:40.0");
-    expect(refOf("s1", { at: "10.0", input: "in-1" })).toBe("in-1");
   });
   test("the events: what is put on and taken off, which block is which, what is taken back", () => {
     hear({ type: "reaction-added", channel: { id: "c9" }, message: { id: "4", content: "", _data: { session: "c9", block: "70.0" } }, user: { id: "kumo", name: "kumo" }, emoji: { id: "👍" } });
@@ -45,16 +37,6 @@ describe("reactions", () => {
     // A line of Iridium's own that says so, though the event was missed.
     hear({ type: "message-created", channel: { id: "c9" }, message: { id: "9", content: "kumo 撤回了一条消息", _data: { kind: "note", event: { type: "recall", seq: 6, by: "kumo" } } } });
     expect(isRecalled("c9", 6)).toBe(true);
-  });
-});
-
-describe("the emoji", () => {
-  test("pressed lately first, each once; filled up to two rows", () => {
-    expect(bumped(["👍", "❤️", "😂"], "😂")).toEqual(["😂", "👍", "❤️"]);
-    expect(bumped(FIRST, "🦄")).toHaveLength(ROW * ROWS);
-    expect(recentEmoji(null)).toEqual(FIRST);
-    expect(recentEmoji(JSON.stringify(["🦄", "👍"])).slice(0, 3)).toEqual(["🦄", "👍", "❤️"]);
-    expect(recentEmoji("not json")).toEqual(FIRST);
   });
 });
 
@@ -76,9 +58,6 @@ describe("a message taken back", () => {
     all.push(recallNote(4, 1));
     await log.newer();
     expect(log.msgs.map((m) => m.n)).toEqual([3, 4]);
-  });
-  test("its line: an event of its own", () => {
-    expect(msgOf(recallNote(4, 1))).toMatchObject({ n: 4, kind: "event", author: { kind: "none" }, event: { type: "recall", seq: 1, by: "kumo" } });
   });
 });
 

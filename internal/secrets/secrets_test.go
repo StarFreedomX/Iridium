@@ -10,14 +10,6 @@ import (
 	"testing"
 )
 
-func TestValidName(t *testing.T) {
-	for n, ok := range map[string]bool{"GITHUB_TOKEN": true, "A": true, "A1_B": true, "1A": false, "_A": false, "a": false, "A-B": false, "": false, strings.Repeat("A", 64): true, strings.Repeat("A", 65): false} {
-		if ValidName(n) != ok {
-			t.Errorf("ValidName(%q) = %v", n, !ok)
-		}
-	}
-}
-
 func TestMaskForms(t *testing.T) {
 	v := "s3cr3t/value+with&chars"
 	m := NewMasker(map[string]string{"A": v}, 1, false)

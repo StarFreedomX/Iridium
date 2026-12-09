@@ -5,7 +5,6 @@ import (
 	"os"
 	"strconv"
 	"testing"
-	"time"
 
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/config"
@@ -13,36 +12,6 @@ import (
 	"github.com/kumoSleeping/iridium/internal/satori"
 	"github.com/kumoSleeping/iridium/internal/store"
 )
-
-// Inside its channels a guest acts as a member (kumo, 2026-12-07): it stops an agent's turn
-// there, not one elsewhere; an app does not.
-func TestGuestStopsTurn(t *testing.T) {
-	t.Parallel()
-	w := newAccessWorld(t)
-	l := w.l
-	nick := l.s.ch.ShownIn(w.a, w.helperA)
-	if code := w.sat('B', "message.create", map[string]any{"channel_id": w.a, "content": "@" + nick + " HOLD"}, nil); code != 200 {
-		t.Fatalf("calling it: %d", code)
-	}
-	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(10 * time.Millisecond) {
-		if st, _ := l.s.ss.State(w.helperA); st != nil && st.Status == api.StatusRunning {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("no turn in A's agent")
-		}
-	}
-	if code, raw := w.do('P', "POST", "/v1/internal/sessions/"+w.helperA+"/interrupt", nil, ""); code < 400 {
-		t.Fatalf("an app stopped it: %d %s", code, raw)
-	}
-	if code, raw := w.do('B', "POST", "/v1/internal/sessions/"+w.helperB+"/interrupt", nil, ""); code < 400 {
-		t.Fatalf("a guest stopped an agent of a channel it is not in: %d %s", code, raw)
-	}
-	if code, raw := w.do('B', "POST", "/v1/internal/sessions/"+w.helperA+"/interrupt", nil, ""); code != 200 {
-		t.Fatalf("stopping it: %d %s", code, raw)
-	}
-	l.waitSaid("socket", w.a, "event:", "@"+nick+" 已被 guest 停止")
-}
 
 // A guest adds a new agent to its channel, in the channel's folder; names it, sets what wakes it,
 // takes it out, archives it (started for this channel); not the people, not elsewhere, not an

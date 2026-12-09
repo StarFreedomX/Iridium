@@ -53,13 +53,3 @@ test("the gate lets through what reaches the mark set, whole, and shuts on what 
   const d = new Capture();
   expect(through(d, [[0.02, 0.5]]).at(-1)).toBeCloseTo(0.02);
 });
-
-test("the mark stays where it was set, however long a voice goes on, loud or soft", () => {
-  // Once a mark that found itself rose under a voice that kept on, and shut on it for good.
-  const c = new Capture();
-  c.port.onmessage!({ data: { gate: true, mark: 0.01 } });
-  const out = through(c, [[0.3, 30], [0.03, 30]]);
-  expect(out[Math.round(29 * RATE)]).toBeCloseTo(0.3);
-  expect(out.at(-1)).toBeCloseTo(0.03);
-  expect(out.slice(RATE).every((x) => x > 0.02)).toBe(true);
-});

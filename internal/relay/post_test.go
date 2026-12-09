@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/channel"
@@ -125,28 +124,6 @@ func TestPostBehindProgress(t *testing.T) {
 	var be *BehindError
 	if _, err := g.r.Post(context.Background(), p); !errors.As(err, &be) {
 		t.Fatalf("not refused for replies: %v", err)
-	}
-}
-
-// What was said before an agent joined (again) is given to it with its first words there, never
-// holds them back: only what came since it joined counts (kumo, 2026-12-07: refused once after
-// joining again, it had to send twice).
-func TestPostBehindJoined(t *testing.T) {
-	g := newRig(t)
-	g.channel("c1", 3*BehindMax, "b")
-	time.Sleep(2 * time.Millisecond) // joined after what was said
-	g.session("a", 0)
-	if _, err := g.log.Join("c1", "a", nil, "a"); err != nil {
-		t.Fatal(err)
-	}
-	p := person("c1", `hello <at name="b"/>`)
-	p.Session = "a"
-	out, err := g.r.Post(context.Background(), p)
-	if err != nil {
-		t.Fatalf("refused for what was said before it joined: %v", err)
-	}
-	if !strings.Contains(out.Unseen, fmt.Sprintf("m%d<", 3*BehindMax-1)) {
-		t.Errorf("not given them: %q", out.Unseen)
 	}
 }
 

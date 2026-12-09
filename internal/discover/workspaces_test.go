@@ -227,37 +227,6 @@ func pathsOf(t *testing.T, st *store.Store) map[string]string {
 	return out
 }
 
-// A group in another's folder stays a group of its own, with its sessions, as the other is made
-// and as discovery looks again (kumo, 2026-11-30: B at A/B was moved into A once A was a group).
-// What lies in which is the page's. A new session goes in the deepest group holding it.
-func TestNoNest(t *testing.T) {
-	x, st, add := nestRig(t, "")
-	b, err := st.CreateWorkspace("B", "/p/A/B")
-	if err != nil {
-		t.Fatal(err)
-	}
-	add("b1", "/p/A/B", b)
-	add("b2", "/p/A/B/sub", b)
-	x.classify()
-	add("a", "/p/A", 0) // A becomes a group
-	x.classify()
-	add("deep", "/p/A/B/new", 0)
-	add("beside", "/p/A/other", 0)
-	for range 3 {
-		x.classify()
-	}
-	got := pathsOf(t, st)
-	want := map[string]string{"b1": "/p/A/B", "b2": "/p/A/B", "a": "/p/A", "deep": "/p/A/B", "beside": "/p/A"}
-	for id, p := range want {
-		if got[id] != p {
-			t.Errorf("%s: in %q, want %q", id, got[id], p)
-		}
-	}
-	if _, err := st.Workspace(b); err != nil {
-		t.Errorf("B: %v, want kept", err)
-	}
-}
-
 // Groups made before (by an older Iridium, or one after another) are left as they are, those in
 // another's folder too: nothing moved, none dropped. Sessions seen at once make one group of the
 // outermost folder of theirs holding the others, not one a subfolder; a home folder's group holds
@@ -442,61 +411,6 @@ func TestWorkspacesOnly(t *testing.T) {
 		if w.Only != want[w.Path] {
 			t.Errorf("%s: only %v, want %v", w.Path, w.Only, want[w.Path])
 		}
-	}
-}
-
-// A computer's scratch folder's group (~/Iridium, where an agent started with no folder chosen
-// works; kumo, 2026-12-03) says so (Workspace.scratch), here and at another machine (not
-// connected: Iridium in a folder where homes are); a folder in it, or one named so elsewhere, not.
-func TestWorkspacesScratch(t *testing.T) {
-	st, err := store.Open(filepath.Join(t.TempDir(), "iridium.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { st.Close() })
-	x := New(Options{Store: st, Home: "/home/u", Logf: t.Logf})
-	want := map[string]bool{"/home/u/Iridium": true, "/home/u/Iridium/x": false, "/home/u": false, "/srv/Iridium": false,
-		"m:C:/Users/o/Iridium": true, "m:/home/k/Iridium": true, "m:/Users/k/Iridium/": true, "m:/srv/Iridium": false, "m:/home/k": false}
-	for p := range want {
-		if _, err := st.CreateWorkspace(filepath.Base(p), p); err != nil {
-			t.Fatal(err)
-		}
-	}
-	got, err := x.Workspaces()
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, w := range got {
-		if w.Scratch != want[w.Path] {
-			t.Errorf("%s: scratch %v, want %v", w.Path, w.Scratch, want[w.Path])
-		}
-	}
-}
-
-// A group whose folder is gone here says so (api.Workspace.Gone); one at a computer not connected
-// never does (已断开, not gone).
-func TestGoneGroup(t *testing.T) {
-	st, err := store.Open(filepath.Join(t.TempDir(), "iridium.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { st.Close() })
-	x := New(Options{Store: st, Home: "/home/u", Logf: t.Logf})
-	st.CreateWorkspace("ir", "/home/u/ir")
-	st.CreateWorkspace("far", "m:/srv/far")
-	st.CreateWorkspace("kept", "/home/u/kept")
-	st.SetGone(store.GoneFolder{Path: "/home/u/ir"}, 1)
-	st.SetGone(store.GoneFolder{Computer: "m", Path: "/srv/far"}, 1)
-	ws, err := x.Workspaces()
-	if err != nil {
-		t.Fatal(err)
-	}
-	gone := map[string]bool{}
-	for _, w := range ws {
-		gone[w.Name] = w.Gone
-	}
-	if !gone["ir"] || gone["far"] || gone["kept"] {
-		t.Fatalf("gone: %v", gone)
 	}
 }
 

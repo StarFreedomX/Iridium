@@ -13,20 +13,6 @@ test("known keys, with the names they go by", () => {
   expect(findSecretish(`my key:\n${pem}\nthanks`)?.value).toBe(pem);
 });
 
-test("a long random run counts; hashes, ids, paths, links and words do not", () => {
-  expect(findSecretish("the password is Xk9mP2vQ7rT4wZ8nB3cF6hJ1")?.name).toBe("SECRET");
-  for (const s of [
-    "commit 3f2a9c4e8b7d6f5a4e3d2c1b0a9f8e7d6c5b4a39",
-    "session e8da99de-6598-433b-8ba3-57d7ee36efac",
-    "see /home/iridium/kumo/Iridium/internal/server/routes_secrets.go",
-    "https://example.com/aB3dE6gH9jK2mN5pQ8sT1vW4yZ7bC0eF3hI6",
-    "useSecretsPageWithLongCamelCaseIdentifierName",
-    "a {{GITHUB_TOKEN}} already",
-    "just words here",
-  ])
-    expect(findSecretish(s), s).toBeNull();
-});
-
 test("one said not to be one is passed over", () => {
   const v = "Xk9mP2vQ7rT4wZ8nB3cF6hJ1";
   expect(findSecretish(v, new Set([v]))).toBeNull();

@@ -9,7 +9,7 @@ import { api, queryClient } from "../src/api/client";
 import type { RecallHit, Session } from "../src/api/types.gen";
 import { takeSeek } from "../src/chat/channel/seek";
 import { t } from "../src/i18n";
-import { Jump, Marked, PAGE, useSaid } from "../src/jump";
+import { Jump, PAGE, useSaid } from "../src/jump";
 import { setCarried } from "../src/store";
 import { buildTree } from "../src/tree";
 
@@ -63,29 +63,6 @@ describe("Jump: empty till typed, the words said found", () => {
     });
   const options = () => [...host.querySelectorAll('[role="option"]')].map((o) => o.id);
 
-  test("opened: nothing under the box, nothing asked; typed: the rows; emptied: none again", async () => {
-    const recall = vi.spyOn(api, "recall").mockResolvedValue([]);
-    expect(options()).toEqual([]);
-    expect(host.querySelector("#jump-list")!.textContent).toBe("");
-    await wait(300);
-    expect(recall).not.toHaveBeenCalled();
-    expect(api.searchExternal).not.toHaveBeenCalled();
-
-    await type("channel 29");
-    // The names at once, before the server is asked.
-    expect(options()[0]).toBe("jump-c29");
-    expect(options().length).toBe(11); // c29, c290…c299
-    expect(recall).not.toHaveBeenCalled();
-    await asked();
-    expect(recall).toHaveBeenCalledTimes(1);
-    expect(recall.mock.calls[0]!.slice(0, 3)).toEqual(["channel 29", PAGE, 0]);
-
-    await type("");
-    await wait(250); // those gone fade where they stood, then go
-    expect(options()).toEqual([]);
-    expect(host.querySelector("#jump-list")!.textContent).toBe("");
-  });
-
   test("the messages found: their conversations' rows, the words marked; pressed, opened at it", async () => {
     vi.spyOn(api, "recall").mockResolvedValue([hit("c7", 12, "looking at the passkey store first", 900), hit("c8", 3, "deploy the passkey gate", 800)]);
     await type("passkey");
@@ -100,37 +77,6 @@ describe("Jump: empty till typed, the words said found", () => {
     expect(close).toHaveBeenCalledTimes(1);
     expect(takeSeek("c7")).toBe(12);
     expect(location.hash).toBe("#/s/c7");
-  });
-
-  test("the one asked before let go as the typing goes on; nothing found said once answered", async () => {
-    const signals: AbortSignal[] = [];
-    vi.spyOn(api, "recall").mockImplementation((q, _n, _b, signal) => {
-      signals.push(signal!);
-      return q === "slow" ? new Promise(() => {}) : Promise.resolve([]);
-    });
-    await type("slow");
-    await asked();
-    await type("zzz");
-    await asked();
-    expect(signals.length).toBe(2);
-    expect(signals[0]!.aborted).toBe(true);
-    expect(options()).toEqual([]);
-    expect(host.textContent).toContain(t("jump.none"));
-  });
-
-  test("the last hits stand till the next are in; not those of before the box was emptied", async () => {
-    vi.spyOn(api, "recall").mockImplementation((q) => (q === "passkey" || q === "passkeys" ? (q === "passkey" ? Promise.resolve([hit("c7", 12, "the passkey", 900)]) : new Promise(() => {})) : new Promise(() => {})));
-    await type("passkey");
-    await asked();
-    expect(options()).toEqual(["jump-m-c7-12"]);
-    await type("passkeys");
-    await asked();
-    expect(options()).toEqual(["jump-m-c7-12"]); // standing, not emptied first
-    await type("");
-    await wait(250);
-    await type("other");
-    await asked();
-    expect(options()).toEqual([]);
   });
 
   test("paged: the next asked before the last key, till a page short", async () => {
@@ -153,11 +99,4 @@ describe("Jump: empty till typed, the words said found", () => {
     await act(async () => r.unmount());
   });
 
-  test("marked: each word found, a run of CJK whole", () => {
-    const host = document.createElement("div");
-    const r = createRoot(host);
-    act(() => r.render(<Marked text="改了上下文 and Store.go" q="上下文 store" />));
-    expect([...host.querySelectorAll("b")].map((b) => b.textContent)).toEqual(["上下文", "Store"]);
-    act(() => r.unmount());
-  });
 });

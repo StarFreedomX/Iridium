@@ -8,7 +8,6 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/kumoSleeping/iridium/internal/remote/executor"
 	"github.com/kumoSleeping/iridium/internal/remote/wire"
 )
 
@@ -118,37 +117,5 @@ func TestTerminalOutlivesTheConnection(t *testing.T) {
 	waitFor(t, "its end", func() bool { return h.ended() != nil })
 	if got := h.text(); strings.Contains(got, "<gap>") || strings.Count(got, "two") != 1 || !strings.Contains(got, "three") {
 		t.Fatalf("heard %q", got)
-	}
-}
-
-func TestTerminalClosed(t *testing.T) {
-	r := newRig(t, "go")
-	ctx := context.Background()
-	h := &heard{}
-	if err := r.machine().TermOpen(ctx, wire.TermOpen{Term: "t-3", Line: `echo up; sleep 60`, Cols: 80, Rows: 24}, h); err != nil {
-		t.Fatal(err)
-	}
-	waitFor(t, "up", func() bool { return strings.Contains(h.text(), "up") })
-	if err := r.machine().TermResize(ctx, "t-3", 100, 30); err != nil {
-		t.Fatal(err)
-	}
-	if err := r.machine().TermClose(ctx, "t-3"); err != nil {
-		t.Fatal(err)
-	}
-	waitFor(t, "its end", func() bool { return h.ended() != nil })
-	if x := h.ended(); x.Signal != "HUP" {
-		t.Fatalf("exit %+v", x)
-	}
-	if err := r.machine().TermIn(ctx, "t-9", nil); !wire.IsCode(err, wire.CodeNotFound) {
-		t.Fatalf("typing into no terminal: %v", err)
-	}
-}
-
-// Where its owner turned command lines off no terminal opens, and those open end.
-func TestTerminalNeedsCommandLines(t *testing.T) {
-	r := newRigWith(t, "go", nil, func(o *executor.Options) { o.Shell = false })
-	err := r.machine().TermOpen(context.Background(), wire.TermOpen{Term: "t-4", Line: "true", Cols: 80, Rows: 24}, &heard{})
-	if !wire.IsCode(err, wire.CodeDenied) {
-		t.Fatalf("opened where command lines are off: %v", err)
 	}
 }

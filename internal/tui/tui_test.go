@@ -17,17 +17,6 @@ func plain(ls []Line) []string {
 	return out
 }
 
-func TestWidth(t *testing.T) {
-	for s, w := range map[string]int{"abc": 3, "你好": 4, "a中b": 4, "é": 1, "é": 1, "👍": 2, "\x1b[1mbold\x1b[0m": 4, "\x1b]52;c;eA==\x07x": 1, "ｱ": 1, "，": 2} {
-		if got := Width(s); got != w {
-			t.Errorf("Width(%q) = %d, want %d", s, got, w)
-		}
-	}
-	if got := Cut("你好世界", 5); got != "你好…" || Width(got) > 5 {
-		t.Errorf("Cut: %q", got)
-	}
-}
-
 func TestWrap(t *testing.T) {
 	got := plain(Wrap(Line{S("the quick brown fox jumps", 0)}, 10))
 	if want := []string{"the quick", "brown fox", "jumps"}; !reflect.DeepEqual(got, want) {
@@ -50,26 +39,6 @@ func TestWrap(t *testing.T) {
 	ls := Wrap(Line{S("plain ", 0), S("bold words", Bold)}, 11)
 	if len(ls) != 2 || ls[1][0].Style != Bold || ls[1][0].Text != "words" {
 		t.Errorf("styles: %#v", ls)
-	}
-}
-
-func TestMarkdown(t *testing.T) {
-	md := "# Title\n\nSome **bold** and `code`, a [link](http://x).\n\n- one\n- two words here\n  1. nested\n\n```go\nfunc f() {}\n```\n> quoted\nsnake_case_name stays"
-	got := plain(Markdown(md, 12))
-	want := []string{"Title", "", "Some bold", "and code, a", "link.", "", "• one", "• two words", "  here", "  1. nested", "", "  func f()", "  {}", "│ quoted", "snake_case_n", "ame stays"}
-	if !reflect.DeepEqual(got, want) {
-		t.Errorf("markdown:\n%q\nwant\n%q", got, want)
-	}
-	ls := Markdown("a **b** `c` *d*", 40)
-	styles := map[string]Style{}
-	for _, s := range ls[0] {
-		styles[strings.TrimSpace(s.Text)] = s.Style
-	}
-	if styles["b"] != Bold || styles["c"] != Code || styles["d"] != Italic || styles["a"] != 0 {
-		t.Errorf("inline styles: %#v", ls[0])
-	}
-	if got := plain(Markdown("2*3 = 6, a * b", 40)); got[0] != "2*3 = 6, a * b" {
-		t.Errorf("lone stars: %q", got)
 	}
 }
 

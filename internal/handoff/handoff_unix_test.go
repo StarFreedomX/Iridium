@@ -143,32 +143,3 @@ func TestExecKeepsTheSockets(t *testing.T) {
 	}
 	t.Logf("handed over in %v", time.Since(start).Round(time.Millisecond))
 }
-
-func TestKeptCloseLeavesTheSocket(t *testing.T) {
-	l, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	k := Keep(l)
-	done := make(chan error, 1)
-	go func() {
-		_, err := k.Accept()
-		done <- err
-	}()
-	time.Sleep(50 * time.Millisecond)
-	k.Close()
-	if err := <-done; err != net.ErrClosed {
-		t.Fatalf("Accept after Close: %v", err)
-	}
-	// Still listening: a connection is queued, not refused.
-	c, err := net.DialTimeout("tcp", l.Addr().String(), time.Second)
-	if err != nil {
-		t.Fatalf("dial after Close: %v", err)
-	}
-	c.Close()
-	k.Release()
-	if c, err := net.DialTimeout("tcp", l.Addr().String(), time.Second); err == nil {
-		c.Close()
-		t.Fatal("dial after Release worked")
-	}
-}

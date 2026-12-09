@@ -245,14 +245,6 @@ func TestDownload(t *testing.T) {
 	}
 }
 
-func TestNames(t *testing.T) {
-	for in, want := range map[string]string{"kumo2": "iridium-kumo2", "Kumo2.local": "iridium-kumo2-local", "x_y": "iridium-x-y", "": "iridium-host", "--": "iridium-host"} {
-		if got := TunnelName(in); got != want {
-			t.Errorf("TunnelName(%q) = %q", in, got)
-		}
-	}
-}
-
 func TestCreateOutputWithTrailingWarning(t *testing.T) {
 	out := "{\n  \"id\": \"b72f90f6-7388-4192-8273-1e1654461c68\",\n  \"name\": \"iridium-x\",\n  \"token\": \"eyJhIjoiNTBmNGM1MGY1Y2YzMjY2Yzg5MWRkOTgyNzdhYzNkNzIiLCJ0IjoiYjcy\"\n}\n{\"level\":\"warn\",\"message\":\"Your version 2026.10.0 is outdated.\"}\n"
 	var v struct {

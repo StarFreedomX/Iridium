@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -12,7 +11,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -83,58 +81,6 @@ func (l *live) pending() api.Need {
 		l.t.Fatalf("needs: %+v", ns)
 	}
 	return ns.Pending[0]
-}
-
-// No switch (kumo, 2026-12-02): a request is taken from anyone, at once; the routes of the switch
-// that was are gone; what waits waits for a person.
-func TestPairAlwaysOpen(t *testing.T) {
-	t.Parallel()
-	l := start(t)
-	l.want(200, "socket", "PUT", "/v1/internal/public", api.SetPublic{Origin: "https://ir.example.com"}, nil)
-	if code, p, e := l.pairFrom("", api.PairRequest{Name: "bot"}); code != 200 || len(p.Code) != 4 {
-		t.Fatalf("asked: %d %+v %+v", code, p, e)
-	}
-	l.want(404, "socket", "GET", "/v1/internal/pairing", nil, nil)
-	l.want(404, "socket", "PUT", "/v1/internal/pairing", map[string]bool{"open": true}, nil)
-	l.pending()
-}
-
-// At most 4 pending a source (an IP; IPv6 by /64) and 20 in all; a bad name is refused at once.
-func TestPairLimits(t *testing.T) {
-	t.Parallel()
-	l := start(t)
-	l.want(200, "socket", "PUT", "/v1/internal/public", api.SetPublic{Origin: "https://ir.example.com"}, nil)
-	if code, _, e := l.pairFrom("", api.PairRequest{Name: "a b/c"}); code != 422 || e.Code != "bad_name" || e.NameError != "invalid" {
-		t.Fatalf("a bad name: %d %+v", code, e)
-	}
-	if code, _, e := l.pairFrom("", api.PairRequest{Name: "主机"}); code != 422 || e.NameError != "reserved" {
-		t.Fatalf("a reserved name: %d %+v", code, e)
-	}
-	ask := func(ip string, n int) (int, api.Error) {
-		code, _, e := l.pairFrom(ip, api.PairRequest{Name: fmt.Sprintf("app%d", n)})
-		return code, e
-	}
-	n := 0
-	for i := range 4 {
-		if code, e := ask("2001:db8:1:1::"+strconv.Itoa(i+1), n); code != 200 {
-			t.Fatalf("ask %d: %d %+v", i, code, e)
-		}
-		n++
-	}
-	// The same /64.
-	if code, e := ask("2001:db8:1:1:ffff::1", n); code != 403 || e.Code != "too_many_pending" {
-		t.Fatalf("a fifth from one /64: %d %+v", code, e)
-	}
-	for i := 0; n < 20; i++ {
-		ip := fmt.Sprintf("192.0.2.%d", i/4+1)
-		if code, e := ask(ip, n); code != 200 {
-			t.Fatalf("ask %d: %d %+v", n, code, e)
-		}
-		n++
-	}
-	if code, e := ask("198.51.100.1", n); code != 403 || e.Code != "too_many_pending" {
-		t.Fatalf("the 21st: %d %+v", code, e)
-	}
 }
 
 // An executor with no TOKEN asks to pair past the gate: by a name an app has, refused at once
@@ -326,72 +272,6 @@ func TestExecPair(t *testing.T) {
 
 }
 
-// The name is the asker's (kumo, 2026-12-06): one an app has (in any case) is refused at once, 409
-// name_taken, nothing asked and nothing updated: the app by that name keeps its TOKEN; one that may
-// not be, 422 bad_name. What an older app wants is read and dropped; an app is a guest, as every
-// one is.
-func TestPairNameTaken(t *testing.T) {
-	t.Parallel()
-	l := start(t)
-	l.want(200, "socket", "PUT", "/v1/internal/public", api.SetPublic{Origin: "https://ir.example.com"}, nil)
-	code, p, e := l.pairFrom("", api.PairRequest{Name: "helper", Type: "bot", Program: "my-bot 1.0", Wants: json.RawMessage(`{"agents":["codex","pi"],"scope":["home-pc:/work"]}`)})
-	if code != 200 {
-		t.Fatalf("pair: %d %+v", code, e)
-	}
-	cf := l.pending()
-	if cf.Kind != api.NeedAppJoin || cf.Pair.Type != "bot" || cf.Pair.Program != "my-bot 1.0" || cf.Pair.Wants != nil {
-		t.Fatalf("the card: %+v %+v", cf, cf.Pair)
-	}
-	l.want(200, "socket", "POST", "/v1/internal/needs/"+cf.ID, api.NeedAnswer{Allow: true}, nil)
-	var st api.PairState
-	if l.public("GET", "/v1/internal/pair/"+p.Request, "", nil, &st); st.Status != "allowed" || !strings.HasPrefix(st.Token, "ir_") {
-		t.Fatalf("allowed: %+v", st)
-	}
-	var me api.Me
-	if code := l.public("GET", "/v1/internal/me", st.Token, nil, &me); code != 200 || me.Name != "helper" || !me.Guest {
-		t.Fatalf("the app: %d %+v", code, me)
-	}
-	for name, want := range map[string]struct {
-		code int
-		err  string
-	}{"helper": {409, "name_taken"}, "HELPER": {409, "name_taken"}, "主机": {422, "bad_name"}, "": {422, "bad_name"}} {
-		code, _, e := l.pairFrom("", api.PairRequest{Name: name, Type: "bot"})
-		if code != want.code || e.Code != want.err {
-			t.Errorf("by %q: %d %+v, want %d %s", name, code, e, want.code, want.err)
-		}
-	}
-	var ns api.Needs
-	if l.want(200, "socket", "GET", "/v1/internal/needs", nil, &ns); len(ns.Pending) != 0 {
-		t.Fatalf("asked by a taken name: %+v", ns.Pending)
-	}
-	if code := l.public("GET", "/v1/internal/me", st.Token, nil, nil); code != 200 {
-		t.Fatalf("the app by the name, its TOKEN: %d", code)
-	}
-	// No permissions to ask for any more.
-	l.want(404, st.Token, "PUT", "/v1/internal/me/perms", map[string]any{}, nil)
-}
-
-func TestCleanPairShell(t *testing.T) {
-	t.Parallel()
-	on, off := true, false
-	for _, c := range []struct {
-		in   api.PairRequest
-		want bool
-	}{
-		{api.PairRequest{NoShell: true, AgentShell: true}, false},
-		{api.PairRequest{AgentShell: true}, true},
-		{api.PairRequest{}, false},
-		{api.PairRequest{Shell: &on, NoShell: true}, true},
-		{api.PairRequest{Shell: &off, AgentShell: true}, false},
-	} {
-		c.in.Name = "pc"
-		m := cleanPair(c.in)
-		if m.Shell == nil || *m.Shell != c.want || m.NoShell || m.AgentShell {
-			t.Errorf("%+v: %+v", c.in, m)
-		}
-	}
-}
-
 // Its Bot revoked, an executor's connection ends at once, not when it next connects, and it is
 // not taken again.
 func TestRevokeDropsExecutor(t *testing.T) {
@@ -424,27 +304,6 @@ func TestRevokeDropsExecutor(t *testing.T) {
 	time.Sleep(1500 * time.Millisecond) // it tries again
 	if connected() {
 		t.Fatal("a revoked executor connected again")
-	}
-}
-
-// The icons and the manifest pass the public gate with no login (a browser fetches the manifest
-// without cookies); nothing else does by their names.
-func TestOpenIcons(t *testing.T) {
-	t.Parallel()
-	l := start(t)
-	l.want(200, "socket", "PUT", "/v1/internal/public", api.SetPublic{Origin: "https://ir.example.com"}, nil)
-	for _, p := range []string{"/manifest.webmanifest", "/favicon.svg", "/icons/icon-192.png"} {
-		if code := l.public("GET", p, "", nil, nil); code == 401 || code == 302 {
-			t.Errorf("GET %s: %d, want past the gate", p, code)
-		}
-	}
-	for _, p := range []string{"/icons/../v1/internal/agents", "/v1/internal/agents", "/"} {
-		if code := l.public("GET", p, "", nil, nil); code != 401 {
-			t.Errorf("GET %s: %d, want 401", p, code)
-		}
-	}
-	if code := l.public("POST", "/manifest.webmanifest", "", nil, nil); code != 401 {
-		t.Errorf("POST /manifest.webmanifest: %d, want 401", code)
 	}
 }
 

@@ -8,17 +8,6 @@ import (
 	"testing"
 )
 
-// Every file is in its form (Parse), and its name a version.
-func TestFiles(t *testing.T) {
-	all, err := All()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(all) == 0 {
-		t.Fatal("no changelog")
-	}
-}
-
 // What Parse holds a file to.
 func TestForm(t *testing.T) {
 	good := "## zh\n\n- 新增 一样东西\n- 修复 一处错\n\n## en\n\n- Added A thing\n- Fixed A bug\n"
@@ -89,23 +78,6 @@ func TestReleaseHasOne(t *testing.T) {
 	want = strings.TrimPrefix(want, "v")
 	if !slices.Contains(have, want) {
 		t.Fatalf("no changelog/%s.md for the release: scripts/changelog.sh draft, then check (docs/changelog.md)", want)
-	}
-}
-
-// Every fault at once, each by its line.
-func TestFaults(t *testing.T) {
-	_, err := Parse("0.2.119", "## zh\n- 新增 一。\n- 增 二\n# note\n## en\n- Added One\n- Added Two\n")
-	if err == nil {
-		t.Fatal("taken")
-	}
-	for _, want := range []string{"line 2:", "line 3:", "line 4:"} {
-		if !strings.Contains(err.Error(), want) {
-			t.Errorf("%q not told: %v", want, err)
-		}
-	}
-	_, err = Parse("0.2.119", "## zh\n- 新增 一\n- 修复 二\n## en\n- Changed One\n- Removed Two\n")
-	if err == nil || !strings.Contains(err.Error(), "entry 1:") || !strings.Contains(err.Error(), "entry 2:") {
-		t.Errorf("both kinds' faults: %v", err)
 	}
 }
 

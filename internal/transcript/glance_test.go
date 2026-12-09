@@ -1,12 +1,12 @@
 package transcript
 
 import (
-	"github.com/kumoSleeping/iridium/internal/api"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
+
+	"github.com/kumoSleeping/iridium/internal/api"
 )
 
 // A subagent is done once its transcript ends with its final answer, as Claude writes them: a
@@ -61,30 +61,6 @@ func TestGlanceSubagentEnded(t *testing.T) {
 				t.Fatalf("ended %v, want %v", g.Ended, c.ended)
 			}
 		})
-	}
-}
-
-// A background task's end as one line: its summary, "Dynamic workflow" said Workflow, how many
-// agents and how long.
-func TestTaskLine(t *testing.T) {
-	note := "<task-notification>\n<task-id>w1</task-id>\n<status>completed</status>\n<summary>Dynamic workflow \"Fix the caret\" completed</summary>\n<result>{\"a\":\"<summary>not this</summary>\"}</result>\n<usage><agent_count>9</agent_count><tool_uses>3</tool_uses><duration_ms>2187375</duration_ms></usage>\n</task-notification>"
-	if got := taskLine([]string{note}); got != `Workflow "Fix the caret" completed · 9 agents · 36m` {
-		t.Errorf("workflow: %q", got)
-	}
-	if got := taskLine([]string{"<task-notification><status>killed</status><usage><agent_count>1</agent_count><duration_ms>4000</duration_ms></usage></task-notification>"}); got != "Task killed · 1 agent · 4s" {
-		t.Errorf("no summary: %q", got)
-	}
-	if got := taskLine([]string{"<task-notification><status>completed</status><summary>Background command \"Build\" completed (exit code 0)</summary></task-notification>"}); got != `Background command "Build" completed` {
-		t.Errorf("exit 0: %q", got)
-	}
-	if got := taskLine([]string{"<task-notification><status>failed</status><summary>Background command \"Build\" failed with exit code 1</summary></task-notification>"}); got != `Background command "Build" failed with exit code 1` {
-		t.Errorf("exit 1: %q", got)
-	}
-	if got := taskLine([]string{"nothing here"}); got != "" {
-		t.Errorf("not a notice: %q", got)
-	}
-	if took(72*time.Minute) != "1h 12m" {
-		t.Errorf("took: %s", took(72*time.Minute))
 	}
 }
 

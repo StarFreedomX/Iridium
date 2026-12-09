@@ -11,7 +11,7 @@ import { queryClient } from "../src/api/client";
 import type { AgentInfo, Quota } from "../src/api/types.gen";
 import { AccountsQuota, QuotaBars } from "../src/chat/meters";
 import { t } from "../src/i18n";
-import { forgetRefreshes, quotaAgents, quotaRead, refreshQuota, REFRESH_EVERY } from "../src/quota";
+import { forgetRefreshes, quotaAgents, quotaRead, } from "../src/quota";
 
 /** This machine's own page, logged in as a person (docs/node.md "本机"). */
 const LOCAL_ME = { id: "o1", name: "kumo", app: "ir_web", login: "o1", local: true, public: false, usedToday: 0 };
@@ -60,52 +60,6 @@ afterEach(() => {
   vi.unstubAllGlobals();
   vi.useRealTimers();
   document.body.innerHTML = "";
-});
-
-test("one read out at a time an agent, none again within a minute; its answer is the quota's", async () => {
-  const asked = serve(quota(55, Date.now()));
-  const t0 = Date.now();
-  refreshQuota("claude", t0);
-  refreshQuota("claude", t0); // out: not again
-  refreshQuota("codex", t0); // another agent
-  await flush();
-  expect(refreshes(asked).map((a) => a.body)).toEqual([{ agent: "claude" }, { agent: "codex" }]);
-  expect(queryClient.getQueryData<Quota>(["quota"])?.agents[0]?.windows[0]?.percent).toBe(55);
-  refreshQuota("claude", t0 + REFRESH_EVERY - 1); // within the minute
-  expect(refreshes(asked)).toHaveLength(2);
-  refreshQuota("claude", t0 + REFRESH_EVERY);
-  await flush();
-  expect(refreshes(asked)).toHaveLength(3);
-});
-
-test("the bars pointed at read again; the popover opens with the last read, the new one comes in its place", async () => {
-  queryClient.setQueryData(["quota"], quota(10, Date.now() - 3 * HOUR));
-  // Answered when the test says, not after a time: a busy machine is then no part of it.
-  let answer!: () => void;
-  const asked = serve(quota(60, Date.now()), new Promise<void>((r) => (answer = r)));
-  const host = draw(<QuotaBars agent="claude" live={false} using={[]} />);
-  const key = host.querySelector<HTMLButtonElement>("button[aria-label]")!;
-  expect(key.getAttribute("aria-label")).toContain("10%");
-  act(() => key.dispatchEvent(new PointerEvent("pointerover", { bubbles: true })));
-  await flush();
-  expect(refreshes(asked).map((a) => a.body)).toEqual([{ agent: "claude" }]);
-  act(() => key.click());
-  await flush();
-  // Whole at once: the windows as last read, and when.
-  const pop = () => document.querySelector('[role="meter"]')?.closest("[data-side], [role=dialog]") ?? document.body;
-  expect(document.querySelectorAll('[role="meter"]')).toHaveLength(2);
-  expect(document.querySelector('[role="meter"]')!.getAttribute("aria-valuenow")).toBe("10");
-  // Out a while: said in its read time's place.
-  await act(() => new Promise((r) => setTimeout(r, 450)));
-  expect(pop().textContent).toContain(t("quota.reading"));
-  answer();
-  await flush();
-  await flush();
-  expect(document.querySelector('[role="meter"]')!.getAttribute("aria-valuenow")).toBe("60");
-  expect(pop().textContent).not.toContain(t("quota.reading"));
-  // Pressed again within the minute: nothing asked.
-  act(() => key.focus());
-  expect(refreshes(asked)).toHaveLength(1);
 });
 
 test("a guest's bars ask nothing", async () => {

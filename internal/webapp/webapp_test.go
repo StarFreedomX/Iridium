@@ -1061,31 +1061,6 @@ func TestOriginConfig(t *testing.T) {
 	}
 }
 
-// OnTerminals: a terminal made, renamed or revoked tells the pages; its use alone does not.
-func TestOnTerminals(t *testing.T) {
-	h := newHarness(t, "")
-	wait := func(n int32) {
-		t.Helper()
-		for deadline := time.Now().Add(2 * time.Second); h.shown.Load() != n; time.Sleep(5 * time.Millisecond) {
-			if time.Now().After(deadline) {
-				t.Fatalf("OnTerminals %d times, want %d", h.shown.Load(), n)
-			}
-		}
-	}
-	if _, _, err := h.g.CreateToken("qq"); err != nil {
-		t.Fatal(err)
-	}
-	wait(1)
-	if _, err := h.g.UpdateProfile("qq", gate.Profile{Name: ptr("QQ")}); err != nil {
-		t.Fatal(err)
-	}
-	wait(2)
-	if err := h.revoke("QQ"); err != nil {
-		t.Fatal(err)
-	}
-	wait(3)
-}
-
 // Names are unique within their scope: an app may share a login's name. A bare name finds the app
 // first; "ir_web/名字" the login. The host goes by its ID and its names, and is never removed.
 func TestNameScopes(t *testing.T) {

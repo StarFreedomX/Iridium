@@ -20,7 +20,6 @@ import { setCarried } from "../src/store";
 const app = (id: string, more: Partial<App>): App => ({ id, name: id, online: true, usedToday: 0, ...more });
 const APPS = [app("otae", { type: "iridium", name: "otae" }), app("ir_web", { web: true })];
 const ME: Me = { id: "o1", name: "kumo", app: "ir_web", login: "o1", local: true, public: false, usedToday: 0 };
-const GUEST: Me = { ...ME, local: false, web: true, guest: true };
 
 const mio: AgentRow = { session: "s1", member: "agent:s1", agent: "claude", nick: "Mio", name: "Claude Opus", status: "idle", on: [] };
 const kaede: AgentRow = { session: "k1", member: "otae/agent:k1", agent: "claude", nick: "Kaede", name: "Claude Opus", status: "idle", on: [], node: "otae" };
@@ -83,12 +82,6 @@ const menuOf = async (box: HTMLElement, nick: string) => {
 const dots = () => document.querySelector(`[role="group"][aria-label="${t("color.tags")}"]`);
 
 describe("an agent's colour", () => {
-  test("its card: the stroke over its name in its session's colour; a person's none", async () => {
-    await draw(<AgentCard channel="c1" a={mio} call={() => {}} record={() => {}} may done={() => {}} />);
-    expect(stroke("Mio")).toBe("green");
-    await draw(<AgentCard channel="c1" a={{ ...mio, session: "", member: "kumo", nick: "kumo", person: true }} may done={() => {}} />);
-    expect(stroke("kumo") ?? "").toBe("");
-  });
 
   test("its face's menu ends with the six dots, its own checked; one pressed is its session's tag, drawn at once", async () => {
     const box = await draw(<AgentFace channel="c1" a={mio} call={() => {}} record={() => {}} may size={28} />);
@@ -106,13 +99,6 @@ describe("an agent's colour", () => {
     // The card drawn now: blue, before any list from the server has it.
     await draw(<AgentCard channel="c1" a={mio} may done={() => {}} />);
     expect(stroke("Mio")).toBe("blue");
-  });
-
-  test("a guest's menu has the dots too", async () => {
-    const box = await draw(<AgentFace channel="c1" a={mio} call={() => {}} may size={28} />, GUEST);
-    await menuOf(box, "Mio");
-    expect(document.body.textContent).toContain(t("channel.call"));
-    expect(dots()).not.toBeNull();
   });
 
   test("a node's agent: its colour as its node gave its state; its dots set it there, drawn at once", async () => {

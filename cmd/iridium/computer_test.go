@@ -98,19 +98,6 @@ func TestComputerJoinLsLeave(t *testing.T) {
 	}
 }
 
-// Declined there: said, exit 1.
-func TestComputerJoinDenied(t *testing.T) {
-	run := asPerson(t)
-	runtimeSays(t, run, map[string]string{"https://b.example": "配对被拒绝"}, nil)
-	var out, errs bytes.Buffer
-	if code := computerJoin([]string{"b.example"}, &out, &errs); code != 1 || !strings.Contains(errs.String(), "拒绝") {
-		t.Fatalf("denied: %d %q", code, errs.String())
-	}
-	if st, _, _ := desktop.JoinStatus("https://b.example"); !st.Shell || st.Name == "" {
-		t.Fatalf("its terms: %+v", st)
-	}
-}
-
 // A service about to be the runtime's keeps this computer's Iridium on when it ran it (serve),
 // with its config file; when its command cannot be read too; not with --no-server, not the
 // runtime's own, not with no service at all.

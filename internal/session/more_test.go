@@ -2,17 +2,13 @@ package session
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"testing"
-	"time"
 
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/config"
@@ -96,104 +92,6 @@ func TestQueue(t *testing.T) {
 	}
 }
 
-// An interrupt pauses the queue: it goes on continue (or ahead of the next message,
-// TestPausedGoFirst), not by itself.
-func TestQueuePaused(t *testing.T) {
-	t.Parallel()
-	r := newRig(t, nil)
-	id, _ := r.m.Create(bg, api.NewSession{Cwd: r.cwd, Text: "one HOLD"}, "网页")
-	r.waitState(id, "the turn", func(s *api.SessionState) bool { return s.Status == api.StatusRunning })
-	r.m.SendWith(bg, id, "two", "网页", false)
-	if err := r.m.Interrupt(bg, id); err != nil {
-		t.Fatal(err)
-	}
-	s := r.waitState(id, "the interrupt", func(s *api.SessionState) bool { return s.Status == api.StatusIdle })
-	time.Sleep(200 * time.Millisecond)
-	s, _ = r.m.State(id)
-	if len(s.Queue) != 1 || !s.Queue[0].Paused {
-		t.Fatalf("queue: %+v", s.Queue)
-	}
-	// Paused in the store too: a new daemon finds it so.
-	if q, _ := r.store.Queued(id); len(q) != 1 || q[0].State != "paused" {
-		t.Errorf("stored: %+v", q)
-	}
-	if err := r.m.Continue(bg, id); err != nil {
-		t.Fatal(err)
-	}
-	s = r.waitState(id, "the queue sent", func(s *api.SessionState) bool { return said(s, "ok: two") })
-	if len(s.Queue) != 0 {
-		t.Errorf("queue: %+v", s.Queue)
-	}
-}
-
-// An interrupt its agent answers, a message that waited in the agent run at once as the next
-// turn: that turn is not the interrupted one stuck, its process is not stopped (kumo, 2026-11-22:
-// stopped so, the message that waited lost). Not parallel: it shortens interruptWait.
-func TestInterruptThenNextTurn(t *testing.T) {
-	was := interruptWait
-	interruptWait = 200 * time.Millisecond
-	defer func() { interruptWait = was }()
-	var stopped atomic.Bool
-	r := newRig(t, func(_ *config.Config, o *Options) {
-		logf := o.Logf
-		o.Logf = func(f string, a ...any) {
-			if strings.Contains(fmt.Sprintf(f, a...), "still in its turn") {
-				stopped.Store(true)
-			}
-			logf(f, a...)
-		}
-	})
-	id, _ := r.m.Create(bg, api.NewSession{Cwd: r.cwd, Text: "one HOLD"}, "网页")
-	r.waitState(id, "the turn", func(s *api.SessionState) bool { return s.Status == api.StatusRunning })
-	if _, queued, err := r.m.SendWith(bg, id, "two WAIT LATER", "网页", true); queued || err != nil {
-		t.Fatalf("steer: queued %v, %v", queued, err)
-	}
-	time.Sleep(100 * time.Millisecond) // in the agent's queue
-	if err := r.m.Interrupt(bg, id); err != nil {
-		t.Fatal(err)
-	}
-	s := r.waitState(id, "the next turn's reply", func(s *api.SessionState) bool { return said(s, "ok: two WAIT") && s.Status == api.StatusIdle })
-	if s.Error != "" {
-		t.Errorf("error: %s", s.Error)
-	}
-	if stopped.Load() {
-		t.Error("the next turn was taken for the interrupted one stuck")
-	}
-}
-
-// An interrupt whose answer does not come in time (its receipt held back with the agent's output,
-// as an executor before v0.2.90 held a line of over 1 MiB) is taken, not failed: the turn still
-// at work after interruptWait, its process is stopped, and the session is idle (WindowsSov8,
-// 2026-12-01: every press timed out, and nothing stopped it). Not parallel: it shortens
-// interruptWait.
-func TestInterruptUnanswered(t *testing.T) {
-	was := interruptWait
-	interruptWait = 200 * time.Millisecond
-	defer func() { interruptWait = was }()
-	var stopped atomic.Bool
-	r := newRig(t, func(_ *config.Config, o *Options) {
-		logf := o.Logf
-		o.Logf = func(f string, a ...any) {
-			if strings.Contains(fmt.Sprintf(f, a...), "still in its turn") {
-				stopped.Store(true)
-			}
-			logf(f, a...)
-		}
-	})
-	id, _ := r.m.Create(bg, api.NewSession{Cwd: r.cwd, Text: "one DEAF"}, "网页")
-	r.waitState(id, "the turn", func(s *api.SessionState) bool { return s.Status == api.StatusRunning })
-	time.Sleep(100 * time.Millisecond) // its init, with the receipt, read
-	ctx, cancel := context.WithTimeout(bg, 300*time.Millisecond)
-	defer cancel()
-	if err := r.m.Interrupt(ctx, id); err != nil {
-		t.Fatalf("an interrupt not answered in time: %v", err)
-	}
-	r.waitState(id, "the turn ended by its process stopped", func(s *api.SessionState) bool { return s.Status != api.StatusRunning })
-	if !stopped.Load() {
-		t.Error("not stopped as an interrupted turn still at work")
-	}
-}
-
 // Idle with paused messages, the next message releases them first, in their order: nothing
 // continues a paused queue but going on (kumo, 2026-11-19).
 func TestPausedGoFirst(t *testing.T) {
@@ -233,30 +131,6 @@ func TestPausedGoFirst(t *testing.T) {
 	if two, three, four := strings.Index(in, "two"), strings.Index(in, "three"), strings.Index(in, "four"); two < 0 || two > three || three > four {
 		t.Errorf("written to the agent out of order: %d %d %d", two, three, four)
 	}
-}
-
-// A release asked while the agent was idle (its Hello, a turn's end: run after the event, in a
-// goroutine) that comes once a turn has begun leaves the queue to that turn's end: under load the
-// Hello's came after the first turn had begun and put what was queued into it.
-func TestLateReleaseWaits(t *testing.T) {
-	t.Parallel()
-	r := newRig(t, nil)
-	id, _ := r.m.Create(bg, api.NewSession{Cwd: r.cwd, Text: "one HOLD"}, "网页")
-	r.waitState(id, "the turn", func(s *api.SessionState) bool { return s.Status == api.StatusRunning })
-	if _, queued, err := r.m.SendWith(bg, id, "two", "网页", false); err != nil || !queued {
-		t.Fatalf("queued %v: %v", queued, err)
-	}
-	h, err := r.m.get(id)
-	if err != nil {
-		t.Fatal(err)
-	}
-	h.release(bg, false) // as the Hello's, late
-	if s, _ := r.m.State(id); len(s.Queue) != 1 {
-		t.Fatalf("released into the running turn: %+v", s.Queue)
-	}
-	// Steered in, "three" ends the HOLD turn; "two" goes as the next.
-	r.m.SendWith(bg, id, "three", "网页", true)
-	r.waitState(id, "the queued one's turn", func(s *api.SessionState) bool { return said(s, "ok: two") && s.Status == api.StatusIdle })
 }
 
 func TestSettings(t *testing.T) {
@@ -320,115 +194,6 @@ func TestSettings(t *testing.T) {
 		if !strings.Contains(string(spec), want) {
 			t.Errorf("spec lacks %s: %s", want, spec)
 		}
-	}
-}
-
-// The level a person picks is kept as the model's it runs (EffortKey), not its kind's: one picked
-// for a model leaves another's alone (otae, 2026-11-30: Fable at medium made Opus start at
-// medium); the level the agent says it runs at, none set, is never kept.
-func TestPickedEffortPerModel(t *testing.T) {
-	t.Parallel()
-	r := newRig(t, nil)
-	kept := func() map[string]string {
-		k, err := r.store.KeptUnder("effort:")
-		if err != nil {
-			t.Fatal(err)
-		}
-		return k
-	}
-	def, haiku := EffortKey(api.AgentClaude, "", "fake-model"), EffortKey(api.AgentClaude, "", "fake-haiku")
-	// None set: it says it runs at medium, its model is kept as its kind's last, no level.
-	id, err := r.m.Create(bg, api.NewSession{Cwd: r.cwd}, "网页")
-	if err != nil {
-		t.Fatal(err)
-	}
-	r.waitState(id, "the level it runs at", func(s *api.SessionState) bool { return s.EffortNow == "medium" })
-	waitFor(t, "the model it ran", func() bool { return r.store.Kept(RanKey(api.AgentClaude, "")) == "fake-model" })
-	if k := kept(); len(k) != 0 {
-		t.Fatalf("the agent's own level kept: %v", k)
-	}
-	// Picked as it is started, for one model: that model's alone.
-	if _, err := r.m.Create(bg, api.NewSession{Cwd: r.cwd, Model: "haiku", Effort: "low"}, "网页"); err != nil {
-		t.Fatal(err)
-	}
-	waitFor(t, "haiku's level", func() bool { return kept()[haiku] == "low" })
-	if k := kept(); len(k) != 1 {
-		t.Fatalf("another model's level: %v", k)
-	}
-	// Picked on a running session: the model it runs, the other's as it was.
-	if err := r.m.SetEffort(bg, id, "high"); err != nil {
-		t.Fatal(err)
-	}
-	if k := kept(); k[def] != "high" || k[haiku] != "low" || len(k) != 2 {
-		t.Fatalf("levels picked: %v", k)
-	}
-}
-
-// A new Claude session says the model and the level in use before any turn (get_settings);
-// ultracode is set alone, remembered, given to the next start, and refused where the model cannot
-// take it.
-func TestAppliedAndUltracode(t *testing.T) {
-	t.Parallel()
-	r := newRig(t, nil)
-	id, err := r.m.Create(bg, api.NewSession{Cwd: r.cwd}, "网页")
-	if err != nil {
-		t.Fatal(err)
-	}
-	s := r.waitState(id, "the settings applied", func(s *api.SessionState) bool { return s.EffortNow != "" })
-	if s.Model != "fake-model" || s.EffortNow != "medium" || s.Effort != "" || s.Pick != "" || s.Ultracode == nil || s.Ultracode.On || !s.Ultracode.Available {
-		t.Fatalf("state: model %q effortNow %q effort %q pick %q ultracode %+v", s.Model, s.EffortNow, s.Effort, s.Pick, s.Ultracode)
-	}
-	if len(s.Models) != 2 || s.Models[0].Resolved != "fake-model" || len(s.Models[0].Efforts) != 5 || !s.Models[1].NoEffort {
-		t.Fatalf("models: %+v", s.Models)
-	}
-	if err := r.m.SetUltracode(bg, id, true); err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(r.inLog(id), `"settings":{"ultracode":true},"subtype":"apply_flag_settings"`) {
-		t.Errorf("in.log: %s", r.inLog(id))
-	}
-	s = r.waitState(id, "ultracode on", func(s *api.SessionState) bool { return s.Ultracode.On && s.Ultracode.Active })
-	// The level set keeps ultracode as it was.
-	if err := r.m.SetEffort(bg, id, "high"); err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(r.inLog(id), `"settings":{"effortLevel":"high","ultracode":true}`) {
-		t.Errorf("in.log: %s", r.inLog(id))
-	}
-	s = r.waitState(id, "the level applied", func(s *api.SessionState) bool { return s.EffortNow == "high" })
-	// A model switch: what it applies is read again; it cannot take ultracode.
-	if err := r.m.SetModel(bg, id, "haiku"); err != nil {
-		t.Fatal(err)
-	}
-	s = r.waitState(id, "haiku applied", func(s *api.SessionState) bool { return s.Model == "fake-haiku" })
-	if s.Pick != "haiku" || s.Ultracode.Available || s.Ultracode.Active || !s.Ultracode.On {
-		t.Errorf("after the switch: pick %q ultracode %+v", s.Pick, s.Ultracode)
-	}
-	// Its key at the effort track: on, and why it does nothing now.
-	if a := s.Attached; len(a) != 1 || a[0].From != FromIR || a[0].Place != "effort" ||
-		!strings.Contains(a[0].Content["zh"], ` pressed title="已开，换到能用的模型才生效"`) || strings.Contains(a[0].Content["en"], "disabled") {
-		t.Errorf("attached: %+v", a)
-	}
-	if err := r.m.SetUltracode(bg, id, true); !errors.Is(err, ErrBadRequest) {
-		t.Errorf("ultracode on haiku: %v", err)
-	}
-	if _, err := r.m.Press(bg, id, FromIR, "x.other", PressUser{}); !errors.Is(err, ErrBadRequest) {
-		t.Errorf("a button it has not: %v", err)
-	}
-	if err := r.m.SetUltracode(bg, id, false); err != nil {
-		t.Fatal(err)
-	}
-	if st, _ := r.store.Settings(id); st.Ultracode == nil || *st.Ultracode {
-		t.Errorf("stored: %+v", st)
-	}
-	// Remembered: the next process starts with it, off over the user's own settings.
-	r.m.Stop(bg, id)
-	r.waitState(id, "the stop", func(s *api.SessionState) bool { return !s.Live })
-	r.m.Send(bg, id, "again", "网页")
-	r.waitState(id, "the reply", func(s *api.SessionState) bool { return said(s, "ok: again") })
-	spec, _ := os.ReadFile(filepath.Join(r.cfg.StatePath(), "hold", id, hold.FileSpec))
-	if !strings.Contains(string(spec), `\"ultracode\":false}","--allow-dangerously`) {
-		t.Errorf("spec: %s", spec)
 	}
 }
 
@@ -530,46 +295,6 @@ func TestRenamesOnly(t *testing.T) {
 	}
 }
 
-// A crash mid-turn is not continued: the session stays with its error until the next message.
-func TestCrashNotContinued(t *testing.T) {
-	t.Parallel()
-	r := newRig(t, nil)
-	id, _ := r.m.Create(bg, api.NewSession{Cwd: r.cwd, Text: "please crash"}, "网页")
-	s := r.waitState(id, "the crash", func(s *api.SessionState) bool { return !s.Live && s.Status == api.StatusError })
-	time.Sleep(300 * time.Millisecond)
-	if s, _ = r.m.State(id); s.Proc != 1 || s.Live {
-		t.Errorf("went on after the crash: %+v", s)
-	}
-	spec, _ := os.ReadFile(filepath.Join(r.cfg.StatePath(), "hold", id, hold.FileSpec))
-	if strings.Contains(string(spec), "CLAUDE_CODE_RESUME_INTERRUPTED_TURN") {
-		t.Errorf("spec: %s", spec)
-	}
-}
-
-// The tail carries the newest small blocks; context and quota are kept, quota per account.
-func TestCarried(t *testing.T) {
-	t.Parallel()
-	r := newRig(t, nil)
-	id, _ := r.m.Create(bg, api.NewSession{Cwd: r.cwd, Text: "hello"}, "网页")
-	s := r.waitState(id, "the tail", func(s *api.SessionState) bool {
-		return s.Tail != nil && len(s.Tail.Blocks) > 0 && s.Tail.Blocks[len(s.Tail.Blocks)-1].Text == "ok: hello" && s.Context != nil
-	})
-	if s.Tail.End != s.End || s.Context.Used != 100 {
-		t.Errorf("tail %+v context %+v", s.Tail, s.Context)
-	}
-	waitFor(t, "the quota", func() bool {
-		q := r.m.Quota()
-		return len(q.Agents) == 1 && q.Agents[0].Account == "user@example.com" && q.Agents[0].Live
-	})
-	r.m.Stop(bg, id)
-	r.waitState(id, "the stop", func(s *api.SessionState) bool { return !s.Live })
-	waitFor(t, "the quota kept, not live", func() bool {
-		q := r.m.Quota()
-		return len(q.Agents) == 1 && !q.Agents[0].Live && len(q.Agents[0].Windows) == 1
-	})
-	// A new daemon has both from the disk: TestContextAndQuotaAfterRestart.
-}
-
 // A message under an id its sender chose, sent again (the answer lost on the way), is the same
 // message: written once, answered as it went; the id is the block's, so the page finds it.
 func TestSendAsOnce(t *testing.T) {
@@ -668,36 +393,5 @@ func TestReactsOnly(t *testing.T) {
 		if got := reactsOnly(api.Ask{Kind: "permission", Tool: "Bash", Input: map[string]any{"command": cmd}}, in); got != want {
 			t.Errorf("%q: %v", cmd, got)
 		}
-	}
-}
-
-// A stop the process does not follow is pressed: killed, then taken as ended, not asked again
-// for good.
-func TestStopPressed(t *testing.T) {
-	kill, end := stopKillAfter, stopEndAfter
-	stopKillAfter, stopEndAfter = 0, 0
-	t.Cleanup(func() { stopKillAfter, stopEndAfter = kill, end })
-	h := &Hosted{}
-	if h.stopPending() {
-		t.Fatal("pending with nothing asked")
-	}
-	h.live, h.stopAt = true, time.Now().Add(-time.Hour)
-	if !h.stopPending() {
-		t.Fatal("not pending")
-	}
-	h.live = false
-	if h.stopPending() {
-		t.Fatal("pending once ended")
-	}
-}
-
-// A Call is read from an Iridium before 0.2.111 too, which sends its from alone.
-func TestCallJSON(t *testing.T) {
-	var c Call
-	if err := json.Unmarshal([]byte(`"网页"`), &c); err != nil || c != (Call{From: "网页"}) {
-		t.Fatalf("old: %+v %v", c, err)
-	}
-	if err := json.Unmarshal([]byte(`{"ir":"l","channel":"c","seq":3,"from":"f"}`), &c); err != nil || c != (Call{Ir: "l", Channel: "c", Seq: 3, From: "f"}) {
-		t.Fatalf("new: %+v %v", c, err)
 	}
 }

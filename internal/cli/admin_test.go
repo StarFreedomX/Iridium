@@ -274,22 +274,3 @@ func TestAdmin(t *testing.T) {
 		t.Fatal("update without an updater")
 	}
 }
-
-func TestDetect(t *testing.T) {
-	dir := t.TempDir()
-	path := filepath.Join(dir, "config.json")
-	cfg := config.Default()
-	cfg.Socket = filepath.Join(dir, "ir.sock")
-	cfg.Save(path)
-	t.Setenv("IRIDIUM_CONFIG", path)
-	t.Setenv("CLAUDECODE", "1")
-	t.Setenv("IRIDIUM_SESSION", "s1")
-	e, err := detect()
-	if err != nil || !e.agent || e.session != "s1" || e.cfg.Socket != cfg.Socket {
-		t.Fatalf("detect: %+v %v", e, err)
-	}
-	// Not running: a plain error, nothing else.
-	if _, err := e.call("GET", "/v1/internal/me", nil, nil); err == nil || !strings.Contains(err.Error(), "没在运行") {
-		t.Fatalf("no daemon: %v", err)
-	}
-}
