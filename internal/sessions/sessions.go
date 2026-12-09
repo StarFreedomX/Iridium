@@ -87,9 +87,11 @@ type Sessions interface {
 	// Its agent: its name, its colour, its persona and its face, where it runs (its state says
 	// the name, the colour and the face's version).
 	PatchAgent(ctx context.Context, id string, p AgentPatch) error
-	// Its agent's card where it runs (docs/channels.md "资料", "记忆"): its persona, its own face,
-	// what it remembers.
+	// Its agent's card where it runs (docs/channels.md "资料"): its persona, its own face.
 	Card(ctx context.Context, id string) (AgentCard, error)
+	// Memories is what its agent remembers where it runs (docs/channels.md "记忆"), the latest
+	// first.
+	Memories(ctx context.Context, id string) ([]api.Memory, error)
 	// Face is the face its agent is drawn with where it runs: its own, else its model's; its
 	// version as its state's Face. None: session.ErrNotFound.
 	Face(ctx context.Context, id string) (img []byte, version string, err error)
@@ -125,13 +127,11 @@ type Avatar struct {
 }
 
 // AgentCard is a session's agent's card where it runs (Card): its persona; its own face, a glyph
-// (Glyph) or an image, its version (Face: a glyph's too; "" none of its own); what it remembers,
-// the latest first.
+// (Glyph) or an image, its version (Face: a glyph's too; "" none of its own).
 type AgentCard struct {
-	Persona string       `json:"persona,omitempty"`
-	Glyph   string       `json:"glyph,omitempty"`
-	Face    string       `json:"face,omitempty"`
-	Memory  []api.Memory `json:"memory,omitempty"`
+	Persona string `json:"persona,omitempty"`
+	Glyph   string `json:"glyph,omitempty"`
+	Face    string `json:"face,omitempty"`
 }
 
 // UsageAsk is what Usage is asked for: the last Days days (1 to 366), By as GET internal/usage

@@ -268,6 +268,9 @@ func (r *Router) PatchAgent(ctx context.Context, id string, p AgentPatch) error 
 func (r *Router) Card(ctx context.Context, id string) (AgentCard, error) {
 	return r.at(id).Card(ctx, id)
 }
+func (r *Router) Memories(ctx context.Context, id string) ([]api.Memory, error) {
+	return r.at(id).Memories(ctx, id)
+}
 func (r *Router) Face(ctx context.Context, id string) ([]byte, string, error) {
 	return r.at(id).Face(ctx, id)
 }

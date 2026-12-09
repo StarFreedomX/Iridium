@@ -297,7 +297,7 @@ func (l localSessions) PatchAgent(ctx context.Context, id string, p sessions.Age
 }
 
 // Card is session id's agent's card here: its persona, its own face (a glyph, or its image's
-// version), what it remembers.
+// version).
 func (l localSessions) Card(_ context.Context, id string) (sessions.AgentCard, error) {
 	s := l.s
 	if _, err := l.Manager.State(id); err != nil {
@@ -305,8 +305,16 @@ func (l localSessions) Card(_ context.Context, id string) (sessions.AgentCard, e
 	}
 	key := store.ChannelProfileKey(id)
 	p := s.st.Profile(key)
-	_, v, _ := faceIn(liveVersions{s.st}, key, "")
-	return sessions.AgentCard{Persona: p.Persona, Glyph: p.Avatar, Face: v, Memory: s.memoriesOf(id, 0)}, nil
+	_, v, _ := faceIn(s.knownFaces(), key, "")
+	return sessions.AgentCard{Persona: p.Persona, Glyph: p.Avatar, Face: v}, nil
+}
+
+// Memories is what session id's agent remembers here, the latest first.
+func (l localSessions) Memories(_ context.Context, id string) ([]api.Memory, error) {
+	if _, err := l.Manager.State(id); err != nil {
+		return nil, err
+	}
+	return l.s.memoriesOf(id, 0), nil
 }
 
 // Face is the face session id's agent is drawn with here (avatarOf).

@@ -76,6 +76,7 @@ const ownDone = "moved:own"
 // does not (the report says which, and an error is given), or any error, the database is as it
 // was, and the next start tries again.
 func (s *Store) MoveOwn(d OwnDefaults, newID func() string, info func(session string) OwnInfo) (*OwnReport, error) {
+	defer s.facesChanged()
 	defer s.msgs.changedAll()
 	if s.Kept(ownDone) != "" {
 		return nil, nil

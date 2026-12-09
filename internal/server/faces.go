@@ -6,7 +6,6 @@ import (
 	"time"
 
 	"github.com/kumoSleeping/iridium/internal/api"
-	"github.com/kumoSleeping/iridium/internal/store"
 )
 
 // The carried state "faces": the version of each face a page draws under a session's or channel's
@@ -64,19 +63,6 @@ func (s *Server) facesOnList(l []api.Session) {
 	}
 }
 
-// knownFaces is what the store had at once: the profiles and the images' versions.
-type knownFaces struct {
-	profiles map[string]store.Profile
-	versions map[string]string
-}
-
-func (k knownFaces) profile(key string) store.Profile { return k.profiles[key] }
-func (knownFaces) drawn() bool                        { return false }
-func (k knownFaces) avatar(key string) ([]byte, string, bool) {
-	v, ok := k.versions[key]
-	return nil, v, ok
-}
-
 // facesNow is the state "faces" as it is now.
 func (s *Server) facesNow() map[string]string {
 	out := map[string]string{}
@@ -84,15 +70,7 @@ func (s *Server) facesNow() map[string]string {
 	if json.Unmarshal(s.hub.Get("list"), &l) != nil {
 		return out
 	}
-	profiles, err := s.st.Profiles("")
-	if err != nil {
-		return out
-	}
-	versions, err := s.st.AvatarVersions("")
-	if err != nil {
-		return out
-	}
-	src := knownFaces{profiles, versions}
+	src := s.knownFaces()
 	for _, x := range l {
 		if !x.Hosted && !x.Channel {
 			continue

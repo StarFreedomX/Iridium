@@ -626,6 +626,8 @@ type Store struct {
 	key     []byte
 	// msgs: what each channel's newest messages are, as the list asks (msgcache.go).
 	msgs msgCache
+	// faces: the faces as Faces read them at once, kept till one changes (faces.go).
+	faces faceCache
 	// overlay is Overlay's query, parsed once: a session's state asks for it, many times a
 	// request, and its parse was a fifth of the daemon's work in the server's tests.
 	overlay *sql.Stmt

@@ -59,6 +59,7 @@ func (s *Store) Profiles(prefix string) (map[string]Profile, error) {
 
 // SetProfile keeps p under key, in place of what was there; a zero p takes the row away.
 func (s *Store) SetProfile(key string, p Profile) error {
+	defer s.facesChanged()
 	if p == (Profile{}) {
 		_, err := s.db.Exec(`DELETE FROM profiles WHERE key = ?`, key)
 		return err
@@ -71,6 +72,7 @@ func (s *Store) SetProfile(key string, p Profile) error {
 
 // CopyProfile makes what is kept under key from (the profile, the face) to's too.
 func (s *Store) CopyProfile(from, to string) error {
+	defer s.facesChanged()
 	return s.Tx(func(tx *sql.Tx) error {
 		for _, q := range []struct {
 			q    string
@@ -91,6 +93,7 @@ func (s *Store) CopyProfile(from, to string) error {
 
 // DropProfile takes away what is kept under key: the profile, the face, a background once kept.
 func (s *Store) DropProfile(key string) error {
+	defer s.facesChanged()
 	return s.Tx(func(tx *sql.Tx) error {
 		if _, err := tx.Exec(`DELETE FROM profiles WHERE key = ?`, key); err != nil {
 			return err

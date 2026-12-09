@@ -366,9 +366,13 @@ func (r *Remote) PatchAgent(ctx context.Context, id string, p AgentPatch) error 
 	return nil
 }
 
-// Card, Face, ForgetMemory: its agent's card there.
+// Card, Memories, Face, ForgetMemory: its agent's card there.
 func (r *Remote) Card(ctx context.Context, id string) (c AgentCard, err error) {
 	err = r.call(ctx, "Card", []any{&c}, id)
+	return
+}
+func (r *Remote) Memories(ctx context.Context, id string) (m []api.Memory, err error) {
+	err = r.call(ctx, "Memories", []any{&m}, id)
 	return
 }
 func (r *Remote) Face(ctx context.Context, id string) (img []byte, v string, err error) {

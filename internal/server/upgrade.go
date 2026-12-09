@@ -16,6 +16,7 @@ import (
 	"github.com/kumoSleeping/iridium/internal/gate"
 	serverlink "github.com/kumoSleeping/iridium/internal/link"
 	"github.com/kumoSleeping/iridium/internal/place"
+	"github.com/kumoSleeping/iridium/internal/store"
 	"github.com/kumoSleeping/iridium/internal/upgrade"
 )
 
@@ -49,6 +50,7 @@ var upgrades = []upgradeStep{
 	{"0.2.121-far-ids", (*Server).upgradeFarIDs},
 	{"0.2.122-link-usage-agents", (*Server).upgradeLinkUsageAgents},
 	{"0.2.122-usage-models", (*Server).upgradeUsageModels},
+	{"0.2.123-far-cards", (*Server).upgradeFarCards},
 }
 
 // gatedUpgrades run once the gate is open: they need the people (persons, Tag). 0.2.113's names
@@ -875,5 +877,42 @@ func (s *Server) upgradeComputerType() error {
 		set++
 	}
 	s.logf("server: upgrade: %d computers given the type computer", set)
+	return nil
+}
+
+// upgradeFarCards: a session another Iridium runs has its card there since 0.2.123 (its persona,
+// its face, what it remembers: sessions.Sessions.Card, Face, Memories); what was kept of it here
+// is deleted, each of them, once (kumo, 2026-12-09).
+func (s *Server) upgradeFarCards() error {
+	rows, err := s.st.KeptUnder(farPrefix)
+	if err != nil {
+		return err
+	}
+	cards, faces, memories := 0, 0, 0
+	for k := range rows {
+		key := store.ChannelProfileKey(strings.TrimPrefix(k, farPrefix))
+		if s.st.Profile(key) != (store.Profile{}) {
+			cards++
+		}
+		_, _, face, err := s.st.Avatar(key)
+		if err != nil {
+			return err
+		}
+		if face {
+			faces++
+		}
+		ms, err := s.st.Memories(key, 0)
+		if err != nil {
+			return err
+		}
+		memories += len(ms)
+		if err := s.st.DropProfile(key); err != nil {
+			return err
+		}
+		if err := s.st.PutMemories(key, nil); err != nil {
+			return err
+		}
+	}
+	s.logf("server: upgrade: of %d sessions elsewhere, %d cards, %d faces and %d memories kept here deleted", len(rows), cards, faces, memories)
 	return nil
 }

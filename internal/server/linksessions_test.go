@@ -325,6 +325,34 @@ func TestFarMemberRole(t *testing.T) {
 	}
 }
 
+// A face given as an agent of A's is added from B's own ir (a file in the channel's folder) is
+// made at B, as a local agent's is, and kept at A, where it runs: none kept at B.
+func TestFarMemberFace(t *testing.T) {
+	t.Parallel()
+	b, a := start(t), start(t)
+	rm := pairLink(t, a, b)
+	ch := b.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: atHost(b.work), Text: "first"})
+	b.waitReply("web", ch, "ok: first")
+	attachedFiles(t, b.work)
+	var ms api.ChannelMembers
+	b.want(200, "socket", "POST", "/v1/internal/channels/"+ch+"/members", api.NewMember{Node: rm.App, Agent: "claude", Nick: "helper", Avatar: "./shot.png"}, &ms)
+	i := slices.IndexFunc(ms.Members, func(m api.ChannelMember) bool { return m.Node == rm.App })
+	if i < 0 {
+		t.Fatalf("members: %+v", ms.Members)
+	}
+	far := ms.Members[i].Session
+	key := store.ChannelProfileKey(far)
+	if _, v, ok, err := a.s.st.Avatar(key); !ok || err != nil || v == "" {
+		t.Fatalf("its face at A: %v %v", ok, err)
+	}
+	if _, _, ok, _ := b.s.st.Avatar(key); ok {
+		t.Fatal("its face kept at B")
+	}
+	if st, err := b.s.ss.State(far); err != nil || st.Face == "" {
+		t.Fatalf("its face's version at B: %+v %v", st, err)
+	}
+}
+
 // A file said to an agent A runs for B is put into its uploads at A (sessions.PutFile) as it is
 // given: it names A's path, whose bytes are the file's; B's path never reaches it (docs/link.md
 // "会话接口").

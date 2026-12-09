@@ -243,7 +243,7 @@ func New(cfg config.Config, m *session.Manager, h *hub.Hub, logf func(string, ..
 	m.SetNamed(s.ch.Name)
 	// Its face's version, the face it is drawn with (avatarOf), its image not read.
 	m.SetFaced(func(id string, st *api.SessionState) string {
-		_, v, _ := avatarIn(liveVersions{s.st}, id, st)
+		_, v, _ := avatarIn(s.knownFaces(), id, st)
 		return v
 	})
 	// An agent's session in a channel (here, or another Iridium's it runs for) is titled by its

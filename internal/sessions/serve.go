@@ -28,7 +28,7 @@ var PeerMay = map[string]bool{
 	"SetModel": true, "SetEffort": true, "SetPreset": true, "SetUltracode": true,
 	// What works here works the same across a Link.
 	"SetMode": true, "Rules": true, "ClearRules": true, "Shell": true, "ShellRead": true, "ShellStop": true,
-	"PatchAgent": true, "Card": true, "Face": true, "ForgetMemory": true,
+	"PatchAgent": true, "Card": true, "Memories": true, "Face": true, "ForgetMemory": true,
 }
 
 // Open is what another Iridium asks a session of: the login shared with it (a role, a kind of
@@ -44,8 +44,12 @@ type Open struct {
 	// mode, preset, key, persona, name): made here as one of this one's is, of the kind the login
 	// is, but for what is of that Iridium's place alone. Its Cwd: the folder it is made in here,
 	// within a folder of a group shared with that one (PeerFolders), refused outside them; none,
-	// the one the login was shared with. Nil: a start of the kind as it is.
+	// the one the login was shared with. Its Avatar none: its face is Avatar. Nil: a start of the
+	// kind as it is.
 	New *api.NewSession `json:"new,omitempty"`
+	// Avatar: the face of one made anew, as that Iridium made it of what it was given (an image
+	// file there read there), kept here as PatchAgent keeps one.
+	Avatar *Avatar `json:"avatar,omitempty"`
 }
 
 // Peer is the other Iridium as this one serves it.

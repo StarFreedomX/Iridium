@@ -324,13 +324,17 @@ func roleName(name string) string {
 	return ""
 }
 
-// keepCard makes session id's card, read where it runs (sessions.Sessions.Card, Face), the one
+// keepCard makes session id's card, read where it runs (sessions.Sessions.Card, Face, Memories), the one
 // kept under key (a role's): its persona, the face it is drawn with, its own or, with none, its
 // model's (kumo, 2026-11-17: a role kept from a session that had its model's face had none), and
 // what it remembers. over: kept over a role, whose persona and face stay where the session has
 // none of its own (kumo, 2026-12-08).
 func (s *Server) keepCard(ctx context.Context, id, key string, over bool) error {
 	card, err := s.ss.Card(ctx, id)
+	if err != nil {
+		return err
+	}
+	memories, err := s.ss.Memories(ctx, id)
 	if err != nil {
 		return err
 	}
@@ -366,8 +370,8 @@ func (s *Server) keepCard(ctx context.Context, id, key string, over bool) error 
 	if err := s.st.SetProfile(key, prof); err != nil {
 		return err
 	}
-	ms := make([]store.Memory, 0, len(card.Memory))
-	for _, m := range card.Memory {
+	ms := make([]store.Memory, 0, len(memories))
+	for _, m := range memories {
 		ms = append(ms, store.Memory{Text: m.Text, Session: m.Session, Channel: m.Channel, Seq: m.Seq, At: m.At})
 	}
 	return s.st.PutMemories(key, ms)

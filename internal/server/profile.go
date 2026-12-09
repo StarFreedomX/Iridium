@@ -118,8 +118,8 @@ func (s *Server) face(key, fallback string) (img []byte, version string, ok bool
 	return faceIn(liveFaces{s.st}, key, fallback)
 }
 
-// faceSrc is where faces are looked up: the store, one at a time (liveFaces; its versions alone,
-// liveVersions), or what it had at once (faces.go).
+// faceSrc is where faces are looked up: the store, one at a time (liveFaces), or its faces read
+// at once, their versions alone (knownFaces).
 type faceSrc interface {
 	profile(key string) store.Profile
 	// avatar is the image kept under key (nil where only its version is known) and its version.
@@ -137,15 +137,25 @@ func (l liveFaces) avatar(key string) ([]byte, string, bool) {
 }
 func (liveFaces) drawn() bool { return true }
 
-// liveVersions is the store's faces, their versions alone (a session's state's Face).
-type liveVersions struct{ st *store.Store }
+// knownFaces is the store's faces read at once (store.Faces), their versions alone: a session's
+// state's Face, the state "faces".
+type knownFaces store.Faces
 
-func (l liveVersions) profile(key string) store.Profile { return l.st.Profile(key) }
-func (l liveVersions) avatar(key string) ([]byte, string, bool) {
-	v, ok := l.st.AvatarVersion(key)
+func (k knownFaces) profile(key string) store.Profile { return store.Profile{Avatar: k.Glyphs[key]} }
+func (k knownFaces) avatar(key string) ([]byte, string, bool) {
+	v, ok := k.Versions[key]
 	return nil, v, ok
 }
-func (liveVersions) drawn() bool { return false }
+func (knownFaces) drawn() bool { return false }
+
+// knownFaces is the store's faces as they are now (store.Faces): none where they can't be read.
+func (s *Server) knownFaces() knownFaces {
+	f, err := s.st.Faces()
+	if err != nil {
+		s.logf("faces: %v", err)
+	}
+	return knownFaces(f)
+}
 
 // faceIn is face, looked up in src.
 func faceIn(src faceSrc, key string, fallback string) (img []byte, version string, ok bool) {
@@ -932,7 +942,7 @@ func (s *Server) memoryOwner(c caller, r *http.Request) (role, id string, err er
 }
 
 // memoryGet: what a role's card remembers, or a session's agent, where it runs
-// (sessions.Sessions.Card).
+// (sessions.Sessions.Memories).
 func (s *Server) memoryGet(w http.ResponseWriter, r *http.Request) {
 	c := callerOf(r)
 	role, id, err := s.memoryOwner(c, r)
@@ -941,15 +951,15 @@ func (s *Server) memoryGet(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if id != "" {
-		card, err := s.ss.Card(r.Context(), id)
+		ms, err := s.ss.Memories(r.Context(), id)
 		if err != nil {
 			s.error(w, err)
 			return
 		}
-		if card.Memory == nil {
-			card.Memory = []api.Memory{}
+		if ms == nil {
+			ms = []api.Memory{}
 		}
-		reply(w, http.StatusOK, card.Memory)
+		reply(w, http.StatusOK, ms)
 		return
 	}
 	reply(w, http.StatusOK, s.memoriesUnder(role, 0))
