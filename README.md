@@ -1,5 +1,7 @@
 # Iridium
 
+## ⚠️ 本软件仍在内部测试、高速迭代中，请谨慎选择使用，以免带来不必要的损失
+
 把散落在终端和多台电脑里的 AI Agent 会话收进同一个界面。
 
 Iridium 是一个纯 Go 写成的轻量服务（单个二进制，内嵌网页前端，另配基于 **Mygo** 编写的客户端），原生支持 **Claude Code**、**Codex**、**pi**、**DeepSeek Harness (dsh)** 与 **Antigravity CLI (agy)**。
