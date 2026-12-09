@@ -24,11 +24,18 @@ import (
 
 // pairLink links a to b (a offers claude as login claude): b's app for a, once a has dialed b's
 // sessions connection.
-func pairLink(t *testing.T, a, b *live) *sessions.Remote {
+func pairLink(t *testing.T, a, b *live) *sessions.Remote { return pairLinkBy(t, a, b, "") }
+
+// pairLinkBy is pairLink, the link made at a by login by of ir_web ("" the host's ir).
+func pairLinkBy(t *testing.T, a, b *live, by string) *sessions.Remote {
 	t.Helper()
 	var made serverlink.View
-	a.want(200, "socket", "POST", "/v1/internal/serverlinks", serverlink.NewLink{Name: "Bee", URL: b.base, As: "east",
-		Offered: []serverlink.OfferState{{Login: "claude", Agent: api.AgentClaude}}}, &made)
+	nl := serverlink.NewLink{Name: "Bee", URL: b.base, As: "east", Offered: []serverlink.OfferState{{Login: "claude", Agent: api.AgentClaude}}}
+	if by == "" {
+		a.want(200, "socket", "POST", "/v1/internal/serverlinks", nl, &made)
+	} else if code := a.asLogin(a.s.webToken, by, "POST", "/v1/internal/serverlinks", nl, &made); code != 200 {
+		t.Fatalf("link made by %s: %d", by, code)
+	}
 	deadline := time.Now().Add(10 * time.Second)
 	for {
 		var ns api.Needs
@@ -244,7 +251,8 @@ func TestFarMemberFiles(t *testing.T) {
 		}
 	}
 	m := regexp.MustCompile("\\[附件\\] `([^`]+)`").FindStringSubmatch(given)
-	if m == nil || strings.Contains(given, u.File.Path) || strings.Contains(given, b.work) {
+	// Its folder group's folder is told as B's (kumo, 2026-12-09); the file is not.
+	if m == nil || strings.Contains(given, u.File.Path) || strings.HasPrefix(m[1], b.work) {
 		t.Fatalf("given at A:\n%s", given)
 	}
 	if got, err := os.ReadFile(m[1]); err != nil || !bytes.Equal(got, data) {

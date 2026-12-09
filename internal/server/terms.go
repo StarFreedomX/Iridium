@@ -50,10 +50,11 @@ func (s *Server) termRoutes(mux *http.ServeMux) {
 var errNoTerm = errors.New("no terminals at that computer")
 
 // termsAt: c may open and use the terminals at computer ("" Iridium's own): where it may run
-// command lines. Iridium's own, never an agent another Iridium runs (its own are there).
+// command lines. Iridium's own also to an agent another Iridium runs, as to a local agent of its
+// turn's person (kumo, 2026-12-09: Link is free by default).
 func (s *Server) termsAt(c caller, computer string) error {
 	if computer == "" {
-		if s.manager(c) && !s.viaLink(c) {
+		if s.manager(c) {
 			return nil
 		}
 		return access.ErrManage
@@ -402,7 +403,11 @@ func (s *Server) termStop(w http.ResponseWriter, r *http.Request, t *term.Termin
 func (s *Server) termError(w http.ResponseWriter, r *http.Request, computer string, err error) {
 	switch {
 	case errors.Is(err, errNoComputer):
-		refuse(w, http.StatusUnprocessableEntity, "no_such_computer", err.Error()+". "+s.termPlaces(callerOf(r)))
+		msg := err.Error()
+		if !strings.Contains(msg, "to use") {
+			msg += ". " + s.termPlaces(callerOf(r))
+		}
+		refuse(w, http.StatusUnprocessableEntity, "no_such_computer", msg)
 	case errors.Is(err, errNoTerm):
 		refuse(w, http.StatusUnprocessableEntity, "no_terminal", "no terminal opens at that computer (its Iridium is older): only a command line run to its end, ir sh <computer> -- <command line>")
 	case errors.Is(err, cmdline.ErrWindows):
@@ -466,20 +471,25 @@ func (s *Server) termName(computer string) string {
 // termPlaces says where c may run command lines, by the names ir sh takes: host, and each
 // computer that is its to use (one not connected, and one of Windows, said so).
 func (s *Server) termPlaces(c caller) string {
+	if ir := s.calledAt(c); ir != "" {
+		return s.farPlaces(c, ir)
+	}
+	names := s.localPlaces(c)
+	if len(names) == 0 {
+		return "None is yours to use"
+	}
+	return "Yours to use: " + strings.Join(names, ", ")
+}
+
+// localPlaces are the computers here c may use, host first, each as it is listed.
+func (s *Server) localPlaces(c caller) []string {
 	var names []string
 	for id, m := range s.computers() {
 		info, ok := s.gate().Endpoint(id)
 		if !ok || !s.isComputer(info) || s.usesComputer(c, id) != nil {
 			continue
 		}
-		name := cmp.Or(info.Name, id)
-		switch {
-		case !m.Online:
-			name += " (not connected)"
-		case m.OS == "windows":
-			name += " (Windows: ir cmd, ir ps)"
-		}
-		names = append(names, name)
+		names = append(names, farLabel(cmp.Or(info.Name, id), m.OS, !m.Online))
 	}
 	slices.Sort(names)
 	if s.termsAt(c, "") == nil {
@@ -489,10 +499,7 @@ func (s *Server) termPlaces(c caller) string {
 		}
 		names = append([]string{host}, names...)
 	}
-	if len(names) == 0 {
-		return "None is yours to use"
-	}
-	return "Yours to use: " + strings.Join(names, ", ")
+	return names
 }
 
 // offlineText says computer id is not connected, and since when if that is known.

@@ -116,7 +116,7 @@ func (s *Server) folderPlace(w http.ResponseWriter, r *http.Request, path string
 // pathAt is p as a whole path at fold (<name>:p too, fold's): ~ and ~/… its home, a relative one
 // from the caller's session's folder when that is at fold.
 func (s *Server) pathAt(c caller, fold folder.Folder, p string) (string, error) {
-	if name, path, ok := place.Split(p); ok {
+	if name, path, ok := s.splitPlace(c, p); ok {
 		app, _, err := s.placeRef(c, name)
 		if err != nil {
 			return "", err

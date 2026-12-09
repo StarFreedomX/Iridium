@@ -61,20 +61,28 @@ func (h ownHome) folder(c *assemble.Channel, ch string, cl *ledger.Channel, had 
 func (ownHome) files(context.Context, string, []api.FileRef, []*string) {} // read where they are
 
 // farHome: another Iridium runs it, which keeps its ledger and says Iridium's words to it (none
-// here but the events evs); a channel's words name this Iridium, not its folder (on this one,
-// not where it runs); its files are put there (putFiles).
+// here but the events evs); a channel's words name this Iridium, and its folder as that one
+// reaches it, by this one's name (<name>:<place here>; kumo, 2026-12-09); its files are put there
+// (putFiles).
 type farHome struct{ r *Relay }
 
 func (farHome) words(_ string, _ bool, _ workAt, evs []string) (assemble.Iridium, func()) {
 	return assemble.Iridium{Events: evs}, func() {}
 }
-func (farHome) note(string, string)                                     {}
-func (farHome) self(string, []string)                                   {}
-func (farHome) started(session.Notice)                                  {}
-func (farHome) compacted(string)                                        {}
-func (farHome) quota(session.Notice)                                    {}
-func (h farHome) ir() string                                            { return h.r.host.OwnName() }
-func (farHome) folder(*assemble.Channel, string, *ledger.Channel, bool) {}
+func (farHome) note(string, string)    {}
+func (farHome) self(string, []string)  {}
+func (farHome) started(session.Notice) {}
+func (farHome) compacted(string)       {}
+func (farHome) quota(session.Notice)   {}
+func (h farHome) ir() string           { return h.r.host.OwnName() }
+func (h farHome) folder(c *assemble.Channel, ch string, cl *ledger.Channel, had bool) {
+	h.r.folder(c, ch, cl, had)
+	if c.Guild != nil && c.Guild.Folder != "" {
+		g := *c.Guild
+		g.Folder = h.r.host.OwnName() + ":" + g.Folder
+		c.Guild = &g
+	}
+}
 func (h farHome) files(ctx context.Context, to string, fs []api.FileRef, texts []*string) {
 	h.r.putFiles(ctx, to, fs, texts)
 }

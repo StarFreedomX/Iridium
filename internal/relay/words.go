@@ -924,6 +924,12 @@ func (r *Relay) workNow(id string) string {
 // "跨 Ir": that Iridium writes its channel's words, this one, which runs the agent, its own of
 // the session): this Iridium's words, "" none; keep keeps the ledger once it was given.
 func (r *Relay) IridiumFor(id string, call bool) (string, func()) {
-	w, keep := r.home(id).words(id, call, workAt{}, nil)
+	return r.IridiumAs(id, call, nil)
+}
+
+// IridiumAs is IridiumFor of an input of person's (nil no one's): their computers told too
+// where they were not (another Iridium's call: its person's, kumo, 2026-12-09).
+func (r *Relay) IridiumAs(id string, call bool, person *gate.Identity) (string, func()) {
+	w, keep := r.home(id).words(id, call, workAt{For: person}, nil)
 	return assemble.Of(r.compose.Iridium(w)).String(), keep
 }

@@ -18,7 +18,6 @@ import (
 	"github.com/kumoSleeping/iridium/internal/config"
 	"github.com/kumoSleeping/iridium/internal/files"
 	"github.com/kumoSleeping/iridium/internal/pathsafe"
-	"github.com/kumoSleeping/iridium/internal/place"
 	"github.com/kumoSleeping/iridium/internal/session"
 	"github.com/kumoSleeping/iridium/internal/sessions"
 )
@@ -500,7 +499,7 @@ func (s *Server) viaOnly(h http.HandlerFunc) http.HandlerFunc {
 // atCaller: the request's place (?path) is at the Iridium that called c's turn (placeCaller), that
 // one's to allow.
 func (s *Server) atCaller(c caller, r *http.Request) bool {
-	name, _, ok := place.Split(r.URL.Query().Get("path"))
+	name, _, ok := s.splitPlace(c, r.URL.Query().Get("path"))
 	if !ok {
 		return false
 	}

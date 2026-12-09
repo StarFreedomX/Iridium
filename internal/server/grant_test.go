@@ -32,14 +32,17 @@ type grantBox struct {
 	answer      bool
 }
 
-func startBox(t *testing.T) *grantBox {
+func startBox(t *testing.T) *grantBox { return startBoxNamed(t, "box") }
+
+// startBoxNamed is startBox with the computer called name.
+func startBoxNamed(t *testing.T, name string) *grantBox {
 	t.Helper()
 	b := &grantBox{hub: &remote.Hub{}, answer: true}
 	hub := b.hub
 	s, cfg, work := setupWith(t, func(o *session.Options) { o.Remote = hub })
 	b.l = serveLive(t, s, cfg, work, func(s *Server, _ config.Config, _ string) { s.Remote = hub; s.WatchMachines() })
 	b.root, b.other = t.TempDir(), t.TempDir()
-	tok := b.l.newApp("box")
+	tok := b.l.newApp(name)
 	exe, err := executor.New(executor.Options{
 		URL: "ws" + strings.TrimPrefix(b.l.base, "http") + "/v1/internal/exec", Token: tok.Token, State: filepath.Join(t.TempDir(), "state"), Logf: t.Logf,
 		Roots: []string{b.root},
@@ -72,6 +75,36 @@ func startBox(t *testing.T) *grantBox {
 		}
 	}
 	return b
+}
+
+// join connects another computer called name to the same Iridium, serving a folder of its own
+// (root), its person saying yes to what it is asked: its app ID and root.
+func (b *grantBox) join(name string) (id, root string) {
+	t := b.l.t
+	t.Helper()
+	root = t.TempDir()
+	tok := b.l.newApp(name)
+	exe, err := executor.New(executor.Options{
+		URL: "ws" + strings.TrimPrefix(b.l.base, "http") + "/v1/internal/exec", Token: tok.Token, State: filepath.Join(t.TempDir(), "state"), Logf: t.Logf,
+		Roots: []string{root},
+		Ask:   func(context.Context, string) bool { return true },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { _ = exe.Run(ctx); close(done) }()
+	t.Cleanup(func() { cancel(); <-done; exe.Close() })
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		if _, ok := b.hub.Machine(tok.App.ID).Hello(); ok {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("no executor")
+		}
+	}
+	return tok.App.ID, root
 }
 
 // computer is box as listed: its hello reaches the list a moment after the hub has it, waited for.

@@ -98,18 +98,17 @@ const (
 // placeRef is the place ref (a name or an ID) names in 名字:路径 for c (docs/node.md "目标"), the one
 // resolver of them, and its kind: "" this node, a computer's app ID (computerRef), another
 // Iridium linked here (nodeRef), whose files are those of the groups it shares; errNoComputer for
-// none. In a turn another Iridium called (calledAt), a name neither this one's nor a node's is a
-// computer there, as written (kumo, 2026-12-09: 远端和本地一样; this one's computers none of it).
-// An agent another Iridium runs (viaLink) has a computer here alone: its own place is there.
+// none. In a turn another Iridium called (calledAt), a computer there its person may use or one
+// here its owner may (farRef; kumo, 2026-12-09: an agent across a Link uses the machines in it).
+// An agent another Iridium runs (viaLink) resolves names as a local agent of its turn's person
+// does (kumo, 2026-12-09: Link is free by default); its own place is there, not here.
 func (s *Server) placeRef(c caller, ref string) (string, placeKind, error) {
-	if s.viaLink(c) {
-		if id, err := s.computerRef(ref); err == nil && id != "" {
-			return id, placeComputer, nil
-		}
-		if ref == c.via { // no prefix (ownPlace)
-			return "", placeComputer, fmt.Errorf("%w: a path of its own is read where it runs; here, one at a computer (name:path). %s", session.ErrBadRequest, s.termPlaces(c))
-		}
-		return "", placeComputer, fmt.Errorf("%w here: %q (name:path). %s", errNoComputer, ref, s.termPlaces(c))
+	if s.viaLink(c) && ref == c.via { // no prefix (ownPlace)
+		return "", placeComputer, fmt.Errorf("%w: a path of its own is read where it runs; here, one at a computer (name:path). %s", session.ErrBadRequest, s.termPlaces(c))
+	}
+	ir := s.calledAt(c)
+	if ir != "" && strings.Contains(ref, ":") {
+		return s.farRef(c, ir, ref)
 	}
 	if s.isSelf(ref) {
 		return "", placeHere, nil
@@ -117,8 +116,8 @@ func (s *Server) placeRef(c caller, ref string) (string, placeKind, error) {
 	if node, err := s.nodeRef(ref); err == nil {
 		return node, placeNode, nil
 	}
-	if s.calledAt(c) != "" {
-		return strings.TrimSpace(ref), placeCaller, nil
+	if ir != "" {
+		return s.farRef(c, ir, ref)
 	}
 	id, err := s.computerRef(ref)
 	return id, placeComputer, err
@@ -144,7 +143,7 @@ func (s *Server) ownPlace(c caller) string {
 // placeOf is p as written (名字:路径, or a path at c's own place) split into its place (placeRef:
 // "" this node's, a computer, another node) and the path there.
 func (s *Server) placeOf(c caller, p string) (computer, path string, err error) {
-	name, path, ok := place.Split(p)
+	name, path, ok := s.splitPlace(c, p)
 	if !ok {
 		return s.ownPlace(c), p, nil
 	}
