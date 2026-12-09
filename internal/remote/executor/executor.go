@@ -349,6 +349,7 @@ func (e *Executor) hello() wire.Hello {
 	if !e.o.NoWritePart {
 		caps = append(caps, wire.CapWritePart)
 	}
+	caps = append(caps, wire.CapWriteScope)
 	e.mu.Lock()
 	shell, roots := e.shell, slices.Clone(e.roots)
 	var holds []wire.HoldState
@@ -519,15 +520,15 @@ func (e *Executor) handle(ctx context.Context, method string, params json.RawMes
 	case "fs.read", "fs.read.browser":
 		return e.read(p.Path, p.Offset, p.Length, read)
 	case "fs.write":
-		return struct{}{}, e.write(p.Path, p.Data, p.SHA256, p.Replace)
+		return struct{}{}, e.write(p.Path, p.Data, p.SHA256, p.Replace, p.Scope)
 	case "fs.write.part":
-		return struct{}{}, e.writePart(p.Path, p.Upload, p.Offset, p.Data)
+		return struct{}{}, e.writePart(p.Path, p.Upload, p.Offset, p.Data, p.Scope)
 	case "fs.write.done":
-		return struct{}{}, e.writeDone(p.Path, p.Upload, p.SHA256, p.Replace)
+		return struct{}{}, e.writeDone(p.Path, p.Upload, p.SHA256, p.Replace, p.Scope)
 	case "fs.write.drop":
 		return struct{}{}, e.writeDrop(p.Path, p.Upload)
 	case "fs.mkdir":
-		path, err := e.allowed(p.Path)
+		path, err := e.writable(p.Path, p.Scope)
 		if err != nil {
 			return nil, err
 		}
@@ -906,6 +907,12 @@ func (e *Executor) allowed(path string) (string, error) {
 	return p, e.reportFileDenial(path, err)
 }
 
+// writable is allowed for writing, its resolved path within scope too when one is given
+// (wire.CapWriteScope), as readable holds reads.
+func (e *Executor) writable(path string, scope []string) (string, error) {
+	return e.readable(path, fileRead{scope: scope})
+}
+
 // readable is allowed for reading: also under the folders its agents are installed in (an
 // agent's Scope: dsh's packages, which the Iridium reads its presets from to start it). They
 // are the programs this computer offered to run, not a person's files, and often outside the
@@ -1105,8 +1112,8 @@ func (e *Executor) read(path string, off, n int64, read fileRead) (any, error) {
 	return map[string][]byte{"data": buf[:k]}, nil
 }
 
-func (e *Executor) write(path string, data []byte, sum string, replace bool) error {
-	p, err := e.allowed(path)
+func (e *Executor) write(path string, data []byte, sum string, replace bool, scope []string) error {
+	p, err := e.writable(path, scope)
 	if err != nil {
 		return err
 	}
@@ -1137,8 +1144,8 @@ func partOf(p, upload string) (string, error) {
 
 // writePart writes data at offset of the part of upload for path: offset 0 begins it anew, any
 // other must be its size so far (a piece lost or sent twice is refused, not written out of place).
-func (e *Executor) writePart(path, upload string, offset int64, data []byte) error {
-	p, err := e.allowed(path)
+func (e *Executor) writePart(path, upload string, offset int64, data []byte, scope []string) error {
+	p, err := e.writable(path, scope)
 	if err != nil {
 		return err
 	}
@@ -1177,8 +1184,8 @@ func (e *Executor) writePart(path, upload string, offset int64, data []byte) err
 
 // writeDone puts the part of upload at path once its sha256 is sum: never over a file unless
 // replace (linked in, as a copy here is; where links are not had, moved after a look).
-func (e *Executor) writeDone(path, upload, sum string, replace bool) error {
-	p, err := e.allowed(path)
+func (e *Executor) writeDone(path, upload, sum string, replace bool, scope []string) error {
+	p, err := e.writable(path, scope)
 	if err != nil {
 		return err
 	}

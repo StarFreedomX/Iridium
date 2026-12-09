@@ -449,14 +449,6 @@ func (r *Remote) SessionPresets(ctx context.Context, id string) (p api.Presets, 
 	err = r.call(ctx, "SessionPresets", []any{&p}, id)
 	return
 }
-func (r *Remote) File(ctx context.Context, id, ref string) (f api.FileRef, b []byte, err error) {
-	err = r.call(ctx, "File", []any{&f, &b}, id, ref)
-	return
-}
-func (r *Remote) Upload(ctx context.Context, id, name string, data []byte) (f api.FileRef, err error) {
-	err = r.call(ctx, "Upload", []any{&f}, id, name, data)
-	return
-}
 func (r *Remote) FileRead(ctx context.Context, id, ref string, offset, length int64) (f api.FileRef, b []byte, err error) {
 	err = r.call(ctx, "FileRead", []any{&f, &b}, id, ref, offset, length)
 	return

@@ -41,17 +41,29 @@ type fakeSessions struct {
 	blocks            map[string][]api.Block
 	sent              []sent
 	fail              map[string]error // a session SendAs refuses
-	// upload: what Upload does (a far session's files put where it runs).
+	// upload: what a file put where a far session runs does there, whole (UploadPart's pieces
+	// put together).
 	upload func(id, name string, data []byte) (api.FileRef, error)
+	parts  []byte
 }
 
-func (f *fakeSessions) Upload(_ context.Context, id, name string, data []byte) (api.FileRef, error) {
-	return f.upload(id, name, data)
-}
-
-// UploadPart: as an Iridium from before it (sessions.PutFile puts the file whole by Upload).
-func (f *fakeSessions) UploadPart(context.Context, string, string, string, int64, int64, []byte, string) (api.Upload, error) {
-	return api.Upload{}, sessions.ErrOlder
+// UploadPart keeps the pieces; at the last, upload is given them.
+func (f *fakeSessions) UploadPart(_ context.Context, id, upload, name string, size, offset int64, data []byte, sum string) (api.Upload, error) {
+	f.mu.Lock()
+	if upload == "" {
+		f.parts = nil
+	}
+	f.parts = append(f.parts, data...)
+	whole := f.parts
+	f.mu.Unlock()
+	if sum == "" {
+		return api.Upload{ID: "u"}, nil
+	}
+	got, err := f.upload(id, name, whole)
+	if err != nil {
+		return api.Upload{}, err
+	}
+	return api.Upload{ID: "u", File: &got}, nil
 }
 
 func (f *fakeSessions) State(id string) (*api.SessionState, error) {

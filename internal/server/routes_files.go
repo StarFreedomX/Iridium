@@ -359,7 +359,7 @@ func (s *Server) folderFault(w http.ResponseWriter, err error) {
 }
 
 // linkThere: in a turn another Iridium (B) called (agentir.go), link l, made here, is made at B,
-// where the channel shows it: B reads it from here by File (sessions.TakesLinks) and B's answer
+// where the channel shows it: B reads it from here by FileRead (sessions.TakesLinks) and B's answer
 // (its link) is the caller's. False: none such, or B takes none (before this): l is the answer.
 func (s *Server) linkThere(w http.ResponseWriter, r *http.Request, c caller, l api.FileLink) bool {
 	if c.session == "" || s.ir == nil {

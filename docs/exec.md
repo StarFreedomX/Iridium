@@ -156,6 +156,7 @@ agent 的 `ir sh`：每条命令一个新进程，不经托管进程，不写文
 | `fs.write.part` | `{path, upload, offset, data}` → `{}`（2026-11-30，`caps` 报 `fs.write.part` 才用）：一块（最多 4MB）写进目标旁边的隐藏分片 `.<名字>.<upload>.part`；`upload` 是这边生成的 16–64 位十六进制；`offset` 为 0 时新开，否则必须等于分片现有大小，不对报 `bad_request` |
 | `fs.write.done` | `{path, upload, sha256, replace}` → `{}`：分片整体核对 sha256（不对就删掉分片、报 `bad_request`），再放到 `path`：`replace` 为假时用硬链接放进去、不覆盖，已有报 `exists`（不支持硬链接的文件系统先看一眼再改名） |
 | `fs.write.drop` | `{path, upload}` → `{}`：删掉分片（拷贝中断时这边发） |
+| 写的范围 | `fs.write`、`fs.write.part`、`fs.write.done`、`fs.mkdir` 可带 `scope`（2026-12-09，`caps` 报 `fs.write.scope` 才用）：同读的 `scope`，路径解析后要在其中一个目录里，不在报 `denied`。没有这个能力的旧执行端，带范围的写（Link 共享的组在电脑上的文件夹）不发，直接拒绝 |
 
 - 允许的目录由执行端自己配，先解析符号链接再比。握手里 agent 的 `scope`（dsh 的包目录）另外可读、不可写（2026-11-18）：这边要从里面读预设才能起 dsh，它常在允许的目录之外（`/opt/homebrew/…`）。一律 `denied`（读写都是）：TOKEN、`~/.ssh`；dsh 家目录的 `.credentials.yaml`、`.env`、`profiles/`（含插件配置）；Claude 的 `.credentials.json`、Codex 的 `auth.json`、pi 的 `~/.pi/agent/auth.json`；`~/.aws`、`~/.config/gh`、`~/.gnupg`、`~/.netrc`、`~/.npmrc`、`~/.git-credentials`、`~/.docker/config.json`。对话记录等其余文件照常。
 - 文件浏览器用 `fs.list.browser {path, scope?}`，回 `{entries, open}`。当前目录未开放但能通往开放目录时，`open` 为 `false`，只列路径入口。

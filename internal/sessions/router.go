@@ -186,12 +186,6 @@ func (r *Router) Usage(ctx context.Context, id string, ask UsageAsk) (api.Usage,
 func (r *Router) SessionPresets(ctx context.Context, id string) (api.Presets, error) {
 	return r.at(id).SessionPresets(ctx, id)
 }
-func (r *Router) File(ctx context.Context, id, ref string) (api.FileRef, []byte, error) {
-	return r.at(id).File(ctx, id, ref)
-}
-func (r *Router) Upload(ctx context.Context, id, name string, data []byte) (api.FileRef, error) {
-	return r.at(id).Upload(ctx, id, name, data)
-}
 func (r *Router) FileRead(ctx context.Context, id, ref string, offset, length int64) (api.FileRef, []byte, error) {
 	return r.at(id).FileRead(ctx, id, ref, offset, length)
 }

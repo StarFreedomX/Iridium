@@ -27,17 +27,21 @@ func (s *Server) folder(ctx context.Context, c caller, app string) (folder.Folde
 	case err != nil:
 		return nil, err
 	case kind == placeHere:
-		return folder.Host(s.files), nil
+		return s.localFolder("")
 	case kind == placeNode:
 		return s.nodeFolder(ctx, id)
 	case kind == placeCaller:
 		return folder.Node(id, callerFiles{s: s, ir: s.calledAt(c), session: c.session, name: id}, nil), nil
 	}
-	return s.computerFolder(id)
+	return s.localFolder(id)
 }
 
-// computerFolder is the files at computer id (its app ID), through its executor.
-func (s *Server) computerFolder(id string) (folder.Folder, error) {
+// localFolder is the files at a place of this Iridium's own by its app ID: "" this computer's,
+// else a connected computer's through its executor.
+func (s *Server) localFolder(id string) (folder.Folder, error) {
+	if id == "" {
+		return folder.Host(s.files), nil
+	}
 	if s.Remote == nil {
 		return nil, errNoExecutors
 	}

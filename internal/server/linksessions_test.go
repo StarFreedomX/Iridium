@@ -207,7 +207,7 @@ func TestFarMember(t *testing.T) {
 	}
 }
 
-// A file said to an agent A runs for B is put into its uploads at A (Sessions.Upload) as it is
+// A file said to an agent A runs for B is put into its uploads at A (sessions.PutFile) as it is
 // given: it names A's path, whose bytes are the file's; B's path never reaches it (docs/link.md
 // "会话接口").
 func TestFarMemberFiles(t *testing.T) {
@@ -257,9 +257,9 @@ func TestFarMemberFiles(t *testing.T) {
 	}
 }
 
-// A file of an agent A runs for B crosses in pieces (sessions.ReadFile, PutFile), past what one
-// call carries (sessions.MaxFile; kumo, 2026-12-09: 远端和本地一样): A's served at B whole and
-// by its ranges, B's put into its uploads at A.
+// A file of an agent A runs for B crosses in pieces (sessions.ReadFile, PutFile), past the 32 MB
+// one call carried before (kumo, 2026-12-09): A's served at B whole and by its ranges, B's put
+// into its uploads at A.
 func TestFarFilesLarge(t *testing.T) {
 	t.Parallel()
 	b, a := start(t), start(t)
@@ -273,7 +273,7 @@ func TestFarFilesLarge(t *testing.T) {
 		t.Fatalf("members: %+v", ms.Members)
 	}
 	far := ms.Members[i].Session
-	big := make([]byte, sessions.MaxFile+5<<20+7)
+	big := make([]byte, 37<<20+7)
 	for i := range big {
 		big[i] = byte(i / 1000)
 	}

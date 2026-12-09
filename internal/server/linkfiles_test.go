@@ -60,7 +60,7 @@ func TestLinkFolders(t *testing.T) {
 	a.want(200, "socket", "PATCH", "/v1/internal/serverlinks/"+links[0].ID, api.ServerLinkPatch{Groups: &[]int64{gid}}, nil)
 
 	// Listed, by its name, as a folder here is: names with a dot first too, written to, the path
-	// said as it is asked again (kumo, 2026-12-09: 远端和本地一样).
+	// said as it is asked again (kumo, 2026-12-09).
 	var l api.DirListing
 	b.want(200, "socket", "GET", "/v1/internal/files?path="+at(g), nil, &l)
 	names := []string{}

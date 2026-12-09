@@ -335,7 +335,7 @@ func (r *Relay) GiveFiles(ctx context.Context, to string, fs []api.FileRef, text
 }
 
 // putFiles is GiveFiles for an agent another Iridium runs (docs/link.md "会话接口"/"附件";
-// farHome): each file put into its uploads there (Sessions.Upload, as a file uploaded on its
+// farHome): each file put into its uploads there (sessions.PutFile, as a file uploaded on its
 // page there), its line naming its path there. One that does not go there is named with why: a
 // path here never goes to an agent there.
 func (r *Relay) putFiles(ctx context.Context, to string, fs []api.FileRef, texts []*string) {
@@ -393,8 +393,6 @@ func (r *Relay) putFar(ctx context.Context, to, name, p string) (string, error) 
 // error's words here, which may name the path here.
 func farWhy(err error) string {
 	switch {
-	case errors.Is(err, sessions.ErrOlderTooLarge):
-		return fmt.Sprintf("大于 %d MB，本机 Iridium 版本过旧", sessions.MaxFile>>20)
 	case errors.Is(err, files.ErrTooLarge):
 		return "文件过大"
 	case errors.Is(err, sessions.ErrOlder):

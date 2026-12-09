@@ -13,8 +13,8 @@ import (
 	"github.com/kumoSleeping/iridium/internal/files"
 )
 
-// mem is a session's files kept in memory, as a far Iridium has them: one now (pieces), or one
-// from before FileRead and UploadPart (older: the file whole alone).
+// mem is a session's files kept in memory, as a far Iridium has them; older, one from before
+// FileRead and UploadPart.
 type mem struct {
 	Sessions
 	older  bool
@@ -24,13 +24,6 @@ type mem struct {
 	upload string
 }
 
-func (m *mem) File(ctx context.Context, id, ref string) (api.FileRef, []byte, error) {
-	if len(m.file) > MaxFile {
-		return api.FileRef{}, nil, files.ErrTooLarge
-	}
-	return api.FileRef{Name: "f", Size: int64(len(m.file))}, m.file, nil
-}
-
 func (m *mem) FileRead(ctx context.Context, id, ref string, offset, length int64) (api.FileRef, []byte, error) {
 	if m.older {
 		return api.FileRef{}, nil, ErrOlder
@@ -38,11 +31,6 @@ func (m *mem) FileRead(ctx context.Context, id, ref string, offset, length int64
 	m.calls++
 	end := min(offset+min(length, MaxFolderRead), int64(len(m.file)))
 	return api.FileRef{Name: "f", Size: int64(len(m.file))}, m.file[min(offset, end):end], nil
-}
-
-func (m *mem) Upload(ctx context.Context, id, name string, data []byte) (api.FileRef, error) {
-	m.got = bytes.Clone(data)
-	return api.FileRef{Path: "/up/" + name, Size: int64(len(data))}, nil
 }
 
 func (m *mem) UploadPart(ctx context.Context, id, upload, name string, size, offset int64, data []byte, sum string) (api.Upload, error) {
@@ -66,11 +54,11 @@ func (m *mem) UploadPart(ctx context.Context, id, upload, name string, size, off
 	return u, nil
 }
 
-// A file of a far session crosses in pieces, past what one call carries (MaxFile), each way; to
-// and from an Iridium from before: whole, at most MaxFile.
+// A file of a far session crosses in pieces, each way, past the 32 MB one call carried before;
+// an Iridium from before answers ErrOlder.
 func TestFilePieces(t *testing.T) {
 	ctx := context.Background()
-	big := make([]byte, MaxFile+3*MaxFolderRead/2)
+	big := make([]byte, 32<<20+3*MaxFolderRead/2)
 	for i := range big {
 		big[i] = byte(i / 4096)
 	}
@@ -105,19 +93,11 @@ func TestFilePieces(t *testing.T) {
 		t.Fatal("a file shorter than it said put")
 	}
 
-	// From before: whole, up to MaxFile.
 	old := &mem{older: true, file: big[:1000]}
-	if _, src, err := ReadFile(ctx, old, "s1", "r"); err != nil || src.Size() != 1000 {
-		t.Fatalf("read from before: %v", err)
+	if _, _, err := ReadFile(ctx, old, "s1", "r"); !errors.Is(err, ErrOlder) {
+		t.Fatalf("read from one from before: %v", err)
 	}
-	old.file = big
-	if _, _, err := ReadFile(ctx, old, "s1", "r"); !errors.Is(err, files.ErrTooLarge) {
-		t.Fatalf("a large one from before: %v", err)
-	}
-	if got, err := PutFile(ctx, old, "s1", "small", bytes.NewReader(big[:1000]), 1000); err != nil || got.Path != "/up/small" || !bytes.Equal(old.got, big[:1000]) {
-		t.Fatalf("put to one from before: %+v %v", got, err)
-	}
-	if _, err := PutFile(ctx, old, "s1", "big", bytes.NewReader(big), int64(len(big))); !errors.Is(err, ErrOlderTooLarge) || !errors.Is(err, files.ErrTooLarge) {
-		t.Fatalf("a large one to one from before: %v", err)
+	if _, err := PutFile(ctx, old, "s1", "small", bytes.NewReader(big[:1000]), 1000); !errors.Is(err, ErrOlder) {
+		t.Fatalf("put to one from before: %v", err)
 	}
 }

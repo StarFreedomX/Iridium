@@ -32,7 +32,7 @@ const (
 )
 
 // MaxBody is the most a request's body may hold: a message said here, or from another Iridium
-// (kumo, 2026-12-09: the same as here).
+// (kumo, 2026-12-09).
 const MaxBody = 1 << 20
 
 // Adapter is login.adapter.

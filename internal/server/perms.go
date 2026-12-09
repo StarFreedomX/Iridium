@@ -327,17 +327,17 @@ func (s *Server) guildSeen(c caller, w api.Workspace) bool {
 type linkShare struct {
 	name string
 	dirs []string // as the place writes them
-	// fold is what the link's Iridium reads and writes of them, as files here are (Within;
-	// folder.WritesWithin); browse, the names on the way to them (the file browser's).
+	// fold is what the link's Iridium reads and writes of them, as files here are (Within);
+	// browse, the names on the way to them (the file browser's). nil: a computer not connected.
 	fold, browse folder.Folder
 }
 
 // linkShares are what link l's Iridium reads and writes of this one's files over the sessions
-// connection (linkfiles.go; docs/node.md "目标"): the folders of the groups l shares, here and at
-// computers here (kumo, 2026-12-09: as the group's own view, through the computer), as files here
-// are, names with a dot first too; the one check of them, for its listing, its reading, its
-// writing and a session it opens in a folder. No group of l's with a folder: nothing at all
-// (fs.ErrNotExist). A computer not connected is there, each call of it refused.
+// connection (linkfiles.go; docs/node.md "目标"): the folders of the groups l shares, here or at
+// a computer here (localFolder), as files here are, names with a dot first too; the one check of
+// them, for its listing, its reading, its writing and a session it opens in a folder. No group of
+// l's with a folder: nothing at all (fs.ErrNotExist). A computer not connected is there, each
+// call of it refused.
 func (s *Server) linkShares(l serverlink.Link) ([]linkShare, error) {
 	at := map[string][]string{}
 	var apps []string
@@ -353,32 +353,25 @@ func (s *Server) linkShares(l serverlink.Link) ([]linkShare, error) {
 		if _, ok := at[p.App]; !ok {
 			apps = append(apps, p.App)
 		}
-		if !slices.Contains(at[p.App], p.Path) {
-			at[p.App] = append(at[p.App], p.Path)
-		}
+		at[p.App] = append(at[p.App], p.Path)
 	}
 	var out []linkShare
 	for _, app := range apps {
-		if app == "" {
-			host := folder.Host(s.files)
+		x := linkShare{dirs: at[app]}
+		if app != "" {
+			x.name = s.computerName(app)
+		}
+		if fold, err := s.localFolder(app); err == nil {
 			var dirs []string
 			for _, d := range at[app] {
-				if d := host.Native(d); host.IsAbs(d) && !slices.Contains(dirs, d) {
+				if d := fold.Native(d); fold.IsAbs(d) && !slices.Contains(dirs, d) {
 					dirs = append(dirs, d)
 				}
 			}
-			if len(dirs) > 0 {
-				out = append(out, linkShare{dirs: dirs, fold: folder.WritesWithin(host.Within(dirs...)), browse: host.Browser(dirs...)})
+			if len(dirs) == 0 {
+				continue
 			}
-			continue
-		}
-		x := linkShare{name: s.computerName(app), dirs: at[app]}
-		if fold, err := s.computerFolder(app); err == nil {
-			var dirs []string
-			for _, d := range at[app] {
-				dirs = append(dirs, fold.Native(d))
-			}
-			x.dirs, x.fold, x.browse = dirs, folder.WritesWithin(fold.Within(dirs...)), fold.Browser(dirs...)
+			x.dirs, x.fold, x.browse = dirs, fold.Within(dirs...), fold.Browser(dirs...)
 		}
 		out = append(out, x)
 	}

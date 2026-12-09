@@ -4,8 +4,6 @@ import (
 	"bytes"
 	"cmp"
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -51,26 +49,6 @@ func (l localSessions) fileOf(id, ref string) (api.FileRef, string, error) {
 	return info, p, nil
 }
 
-func (l localSessions) File(ctx context.Context, id, ref string) (api.FileRef, []byte, error) {
-	info, p, err := l.fileOf(id, ref)
-	if err != nil {
-		return api.FileRef{}, nil, err
-	}
-	if info.Size > sessions.MaxFile {
-		return api.FileRef{}, nil, fmt.Errorf("%w: %s is larger than %d MB", session.ErrBadRequest, info.Name, sessions.MaxFile>>20)
-	}
-	f, err := os.Open(p)
-	if err != nil {
-		return api.FileRef{}, nil, err
-	}
-	defer f.Close()
-	b, err := io.ReadAll(io.LimitReader(f, sessions.MaxFile+1))
-	if err != nil {
-		return api.FileRef{}, nil, err
-	}
-	return info, b, nil
-}
-
 // FileRead: what the file is, and a piece of it (sessions.MaxFolderRead at most).
 func (l localSessions) FileRead(ctx context.Context, id, ref string, offset, length int64) (api.FileRef, []byte, error) {
 	if offset < 0 || length < 0 {
@@ -93,31 +71,12 @@ func (l localSessions) FileRead(ctx context.Context, id, ref string, offset, len
 	return info, b[:n], nil
 }
 
-// Upload puts data, a file named name, into session id's uploads as its page's upload does
-// (CreateUpload, Put, Complete): what it is here, its path here.
-func (l localSessions) Upload(ctx context.Context, id, name string, data []byte) (api.FileRef, error) {
-	if len(data) > sessions.MaxFile {
-		return api.FileRef{}, fmt.Errorf("%w: %d bytes, at most %d MB", files.ErrTooLarge, len(data), sessions.MaxFile>>20)
-	}
-	sum := sha256.Sum256(data)
-	u, err := l.upload(id, "", name, int64(len(data)), 0, data, hex.EncodeToString(sum[:]))
-	if err != nil {
-		return api.FileRef{}, err
-	}
-	return *u.File, nil
-}
-
 // UploadPart: a piece of an upload into session id's uploads, its page's upload's (CreateUpload,
 // Put, Complete); one of another session's is none. One that fails at its end is dropped.
 func (l localSessions) UploadPart(ctx context.Context, id, upload, name string, size, offset int64, data []byte, sum string) (api.Upload, error) {
 	if len(data) > sessions.MaxFolderRead {
 		return api.Upload{}, fmt.Errorf("%w: a piece of %d bytes, at most %d", session.ErrBadRequest, len(data), sessions.MaxFolderRead)
 	}
-	return l.upload(id, upload, name, size, offset, data, sum)
-}
-
-// upload is UploadPart, its piece of any size.
-func (l localSessions) upload(id, upload, name string, size, offset int64, data []byte, sum string) (api.Upload, error) {
 	if _, ok := l.Where(id); !ok {
 		return api.Upload{}, session.ErrNotFound
 	}

@@ -174,6 +174,34 @@ func TestWrite(t *testing.T) {
 	})
 }
 
+// Within holds writes as it holds reads, here and at a computer: a file or a folder in its
+// scope, none beside it.
+func TestWithinWrites(t *testing.T) {
+	t.Parallel()
+	both(t, func(t *testing.T, f folder.Folder, dir string) {
+		ctx := t.Context()
+		sub := filepath.Join(dir, "sub")
+		in := f.Within(sub)
+		if err := in.Write(ctx, filepath.Join(sub, "w"), strings.NewReader("x"), 1); err != nil {
+			t.Fatal(err)
+		}
+		if err := in.Mkdir(ctx, filepath.Join(sub, "d")); err != nil {
+			t.Fatal(err)
+		}
+		if err := in.Write(ctx, filepath.Join(dir, "w"), strings.NewReader("x"), 1); err == nil {
+			t.Error("written beside its scope")
+		}
+		if err := in.Mkdir(ctx, filepath.Join(dir, "d")); err == nil {
+			t.Error("a folder made beside its scope")
+		}
+		for _, p := range []string{"w", "d"} {
+			if _, err := os.Stat(filepath.Join(dir, p)); err == nil {
+				t.Errorf("%s beside its scope", p)
+			}
+		}
+	})
+}
+
 // This computer's folder holds to the files service's guard: its state directory is denied.
 func TestHostGuard(t *testing.T) {
 	t.Parallel()

@@ -87,7 +87,7 @@ func refuse(c Conn, err error) error {
 const TakesIr = "ir"
 
 // TakesLinks: B makes the file links of an agent A runs for it in a turn B called (POST
-// internal/links with the ref of A's link), reading the file from A by File: the channel's
+// internal/links with the ref of A's link), reading the file from A by FileRead: the channel's
 // Iridium resolves them (docs/link.md "文件链接").
 const TakesLinks = "links"
 

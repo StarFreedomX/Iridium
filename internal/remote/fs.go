@@ -106,28 +106,30 @@ func (m *Machine) ReadFile(ctx context.Context, path string, limit int64) ([]byt
 
 // WriteFile writes data whole at path there (in one frame: for small files), replacing it if
 // replace.
-func (m *Machine) WriteFile(ctx context.Context, path string, data []byte, replace bool) error {
+// WriteFile, WritePart, WriteDone and Mkdir take scope, the folders the path must lie within
+// there (wire.CapWriteScope: Has it first); none, any the executor allows.
+func (m *Machine) WriteFile(ctx context.Context, path string, data []byte, replace bool, scope ...string) error {
 	sum := sha256.Sum256(data)
-	return m.Call(ctx, "fs.write", wire.WriteFileParams{Path: path, Data: data, SHA256: hex.EncodeToString(sum[:]), Replace: replace}, nil)
+	return m.Call(ctx, "fs.write", wire.WriteFileParams{Path: path, Data: data, SHA256: hex.EncodeToString(sum[:]), Replace: replace, Scope: scope}, nil)
 }
 
 // WritePart writes data at offset of the part upload of path there (wire.CapWritePart: Has it
 // first); WriteDone puts the part at path once its sha256 is sum, never over a file unless
 // replace; WriteDrop removes it.
-func (m *Machine) WritePart(ctx context.Context, path, upload string, offset int64, data []byte) error {
-	return m.Call(ctx, "fs.write.part", wire.WritePartParams{Path: path, Upload: upload, Offset: offset, Data: data}, nil)
+func (m *Machine) WritePart(ctx context.Context, path, upload string, offset int64, data []byte, scope ...string) error {
+	return m.Call(ctx, "fs.write.part", wire.WritePartParams{Path: path, Upload: upload, Offset: offset, Data: data, Scope: scope}, nil)
 }
 
-func (m *Machine) WriteDone(ctx context.Context, path, upload, sum string, replace bool) error {
-	return m.Call(ctx, "fs.write.done", wire.WritePartParams{Path: path, Upload: upload, SHA256: sum, Replace: replace}, nil)
+func (m *Machine) WriteDone(ctx context.Context, path, upload, sum string, replace bool, scope ...string) error {
+	return m.Call(ctx, "fs.write.done", wire.WritePartParams{Path: path, Upload: upload, SHA256: sum, Replace: replace, Scope: scope}, nil)
 }
 
 func (m *Machine) WriteDrop(ctx context.Context, path, upload string) error {
 	return m.Call(ctx, "fs.write.drop", wire.WritePartParams{Path: path, Upload: upload}, nil)
 }
 
-func (m *Machine) Mkdir(ctx context.Context, path string) error {
-	return m.Call(ctx, "fs.mkdir", wire.PathParams{Path: path}, nil)
+func (m *Machine) Mkdir(ctx context.Context, path string, scope ...string) error {
+	return m.Call(ctx, "fs.mkdir", wire.PathParams{Path: path, Scope: scope}, nil)
 }
 
 // headSize is how much of a mirrored file's start is checked for its being the same file.
