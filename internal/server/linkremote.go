@@ -41,20 +41,6 @@ import (
 
 // ---- A: another Iridium's logins here ----
 
-// linkSatoriMay are the Satori methods another Iridium's agents' logins ("agent:…") may call here:
-// reading the channels and groups shared with it, words and reactions in them, their own login;
-// changing or taking back their own words, taking off their own reactions. Its people
-// (linkPerson) call every method one of this one's people not a guest calls, within what the
-// link shares (kumo, 2026-12-09: Link 互信, 对方的人不是访客); that Iridium's guests get none
-// (errSharedGuest there).
-var linkSatoriMay = map[string]bool{
-	"channel.get": true, "channel.list": true, "guild.get": true, "guild.list": true,
-	"guild.member.get": true, "guild.member.list": true,
-	"message.create": true, "message.get": true, "message.list": true, "message.update": true, "message.delete": true,
-	"reaction.create": true, "reaction.delete": true, "reaction.list": true,
-	"login.get": true,
-}
-
 // linkOf is the link whose Iridium c is (its app's TOKEN, or a login of it), if any: what that
 // link shares is all c enters here.
 func (s *Server) linkOf(c caller) (serverlink.Link, bool) {
@@ -70,19 +56,19 @@ func (s *Server) isLinkCaller(c caller) bool {
 	return ok
 }
 
-// linkRecords are the records (internal/block.*) another Iridium's agents' logins may read here:
-// an agent's of a channel shared with it, its work line opened there as here (docs/link.md "谁").
-// Its people every record method, of the same agents.
-var linkRecords = map[string]bool{"internal/block.list": true, "internal/block.get": true}
+// Another Iridium's logins, its people's and its agents' (an agent's words a turn of the person
+// it works for there: #3011, 共享的话是所有的 agent 都可以去处理的), call every Satori method and
+// read every record one of this one's people not a guest does, within what the link shares
+// (nonGuestAt; kumo, 2026-12-09: Link 互信); that Iridium's guests get none (errSharedGuest
+// there).
 
 // linkRecordKey is the context's key of the session whose record a call of another Iridium's
 // reads (linkEntry, satoriBackend.Who): it sees that session, for that call alone.
 type linkRecordKey struct{}
 
-// linkEntry checks a Satori call of method by another Iridium's login at the entry: a method of
-// linkSatoriMay, else refused; the person there it is for (_data.for) kept (keepLinkFor); a
-// record read only of an agent of a channel the link shares (linkRecord). It gives r as the
-// call goes on; ok false: it was answered.
+// linkEntry takes a Satori call of method by another Iridium's login at the entry: the person
+// there it is for (_data.for) kept (keepLinkFor); a record read only of an agent of a channel the
+// link shares (linkRecord). It gives r as the call goes on; ok false: it was answered.
 func (s *Server) linkEntry(w http.ResponseWriter, r *http.Request, method string) (*http.Request, bool) {
 	if strings.HasPrefix(method, "internal/block.") {
 		return s.linkRecordEntry(w, r, method)
@@ -94,11 +80,6 @@ func (s *Server) linkEntry(w http.ResponseWriter, r *http.Request, method string
 	if _, ok := s.linkOf(c); !ok {
 		return r, true
 	}
-	person := s.linkPerson(c)
-	if !linkSatoriMay[method] && !person {
-		refuse(w, http.StatusForbidden, "no_permission", method+": not for another Iridium's agent")
-		return r, false
-	}
 	if c.Login == "" || r.Body == nil {
 		return r, true
 	}
@@ -109,33 +90,12 @@ func (s *Server) linkEntry(w http.ResponseWriter, r *http.Request, method string
 	}
 	r.Body = io.NopCloser(bytes.NewReader(body))
 	var req struct {
-		ChannelID string `json:"channel_id"`
-		MessageID string `json:"message_id"`
-		UserID    string `json:"user_id"`
-		Data      struct {
+		Data struct {
 			For *linkFor `json:"for"`
 		} `json:"_data"`
 	}
 	_ = json.Unmarshal(body, &req)
 	member := botUser(c.App, c.Login)
-	// An agent's: only its own words changed or taken back; its own reaction taken off.
-	if !person && (method == "message.update" || method == "message.delete") && !s.wrote(req.ChannelID, req.MessageID, member) {
-		refuse(w, http.StatusForbidden, "no_permission", "another Iridium changes or takes back only its own words")
-		return r, false
-	}
-	// Only its own reaction taken off: user_id none, or its own (as here, or as its Iridium names it).
-	if !person && method == "reaction.delete" && req.UserID != "" {
-		if req.UserID != member && req.UserID != c.Login {
-			refuse(w, http.StatusForbidden, "no_permission", "another Iridium takes off only its own reactions")
-			return r, false
-		}
-		var obj map[string]json.RawMessage
-		if json.Unmarshal(body, &obj) == nil {
-			delete(obj, "user_id")
-			body, _ = json.Marshal(obj)
-			r.Body = io.NopCloser(bytes.NewReader(body))
-		}
-	}
 	if req.Data.For != nil {
 		s.keepLinkFor(member, *req.Data.For)
 	}
@@ -145,15 +105,11 @@ func (s *Server) linkEntry(w http.ResponseWriter, r *http.Request, method string
 // linkRecordEntry is linkEntry of a record's method (internal/block.*): another Iridium's login
 // reads, read only and its secrets masked as any reader of another's record, the record of an
 // agent that is a member of a channel the link shares (linkRecord), by its whole id; any other
-// session is none to it, any other record method refused.
+// session is none to it.
 func (s *Server) linkRecordEntry(w http.ResponseWriter, r *http.Request, method string) (*http.Request, bool) {
 	l, ok := s.linkOf(callerOf(r))
 	if !ok {
 		return r, true
-	}
-	if !linkRecords[method] && !s.linkPerson(callerOf(r)) {
-		refuse(w, http.StatusForbidden, "no_permission", method+": not for another Iridium's agent")
-		return r, false
 	}
 	var body []byte
 	if r.Body != nil {
@@ -191,34 +147,6 @@ func (s *Server) linkRecord(l serverlink.Link, id string) bool {
 		}
 	}
 	return false
-}
-
-// linkReadSubs are what another Iridium's agents read of an agent of a channel its link shares,
-// at GET /v1/internal/sessions/{id}/<sub> (docs/link.md "谁"): its state, as a guest of the
-// channel sees it (guestView), and the quota of the account it runs under. Its people and its own
-// TOKEN read and do all one not a guest does there (linkAt).
-var linkReadSubs = []string{"", "quota"}
-
-// linkReads: c is another Iridium's app or login (linkOf), reading (method) sub of session id, an
-// agent of a channel its link shares (linkRecord).
-func (s *Server) linkReads(c caller, method, id, sub string) bool {
-	if method != http.MethodGet && method != http.MethodHead || !slices.Contains(linkReadSubs, sub) {
-		return false
-	}
-	l, ok := s.linkOf(c)
-	return ok && s.linkRecord(l, id)
-}
-
-// wrote: message id of channel ch (its number, or the input it was sent as) was said by member.
-func (s *Server) wrote(ch, id, member string) bool {
-	if ch == "" || id == "" || s.ch == nil {
-		return false
-	}
-	m, ok := s.ch.ByRef(ch, id)
-	if n, err := strconv.ParseInt(id, 10, 64); err == nil {
-		m, ok = s.ch.Get(ch, n)
-	}
-	return ok && m.Author == member
 }
 
 // linkFor is the person at another Iridium a call of its login was for (_data.for): its ID and

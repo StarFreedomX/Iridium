@@ -74,7 +74,7 @@
 - 头像：对方给的头像地址（它自己的路径）改写成 `GET internal/nodes/{节点}/avatar?src=<路径>&v=<版本>`，经 Link 取（`link.Client.Image`，只取头像的路径），存在这边（`nodeface:` 头像），版本变了再取；断开时给存着的。远端频道、agent 的头像走原来的 `GET internal/channels/{<节点>/<ID>}/avatar`，同样经节点取。
 - 文件：远端话里的 `ir:<ID>` 改写成 `ir:<节点>/<ID>`；`GET internal/sessions/{<节点>/<频道>}/files/{<节点>/<ID>}`（`/thumb`、`/info`）经 Link 原样取（`link.Client.Fetch`，带 Range）。对方那边：另一个 Iridium 的登录读文件，只给共享频道里读得到的话写到的链接（`lookupAs` 的 `namedIn`），别的一律“找不到”。
 - 已读：这边的人的已读本来就在 `channel_reads`（按 `<节点>/<ID>`）；agent 读到哪也记在那里（成员 `agent:<会话>`，原来只在内存），重启后发送检查照旧。
-- 表情：对方的人同这边的非访客（2026-12-09 起，见“Link 互信”）；对方 agent 的登录只能删自己的表情（`user_id` 不给或是自己），`reaction.clear` 不行。
+- 表情：对方的人和 agent 同这边的非访客（2026-12-09 起，见“Link 互信”）。
 - 叫醒：远端频道里人的话 `<at>` 这边的 agent（对方给的是这边应用的登录 `<应用>/agent:<会话>`，改写回 `agent:<会话>`），这边照本地 @ 叫醒它（`relay.DeliverThere`）：给的是那一条话，`<channel id="<节点>/<ID>" ir="<节点名>">`；不在干活就开一个回合，工作频道是远端频道，回合里说的话经 `message.create` 以它的登录发到那边（`relay.Remoter.SayThere`），这边不写；在干活就插进去，带 `event-joined-from`，用 `message.create` 回。它往远端的工作频道 `message.create` 时回执同样加 `posted-in-work`。只有人的话叫醒，agent 的不算：两个 Iridium 之间不数 agent 传话的轮数。经事件叫醒的只有对方自己的人（作者 `<节点>/<登录>`）；回合是那个人的，这个 agent 也能读写那个节点的频道（`Forward`），用量谁用记谁（kumo，2026-12-08）：记在对方那个人在这边的登录名下（`<节点>/<登录>`，`via` 是节点），和对方驱动的会话记 `<B>/<Who>` 一样，不记到这边的人头上。这边的人在远端频道 @ 这边的 agent，发出成功时就在这边叫醒（`wakeSent`），回合是这个人的；事件回来的那一条（作者是这边的人）不再叫醒，对方写成这边的人的话一律不叫醒（对方能冒名）。
 - 往对方去的调用里，话中的 `<at id>`、`user_id` 改成对方的写法（`<节点>/<ID>` → `<ID>`，这边的 → `<这边的应用>/<ID>`）；对方给另一个 Iridium 的 `<at>` 不再去掉应用前缀（同用户 ID）。
 - 还没做：列表要翻完本机的频道才到远端的，远端未读不进标签页标题的数。
@@ -99,7 +99,7 @@
 - 事件的话（`@Claude 加入了频道`、`@Claude 改名为 @Kaede`）给应用时，里面的名字是事件的成员（`member`），按 ID 写成 `<at>`，不按名字找（对方提供的登录也叫 claude）。对方的回答里，表情的人、事件说到的成员（`member`、`added`、`removed`）同样改写；这边自己的登录回来不带 `_data.node`。
 
 ### 对方 agent 的操作（kumo，2026-12-08：远端和本地一样）
-- 远端频道和它的 agent 上做的事，就是这个人在对方以自己的登录做的，权限由对方定：对方把 Link 上人的登录（不是 `agent:`）在共享的组里当非访客（`linkAt`；kumo，2026-12-09，见“Link 互信”；之前当访客）。对方拒绝时这边原样回对方的错误（401 改 403），网页照本地报错。
+- 远端频道和它的 agent 上做的事，就是这个人在对方以自己的登录做的，权限由对方定：对方把 Link 上的登录（人的、agent 的）在共享的组里当非访客（`nonGuestAt`；kumo，2026-12-09，见“Link 互信”；之前当访客）。对方拒绝时这边原样回对方的错误（401 改 403），网页照本地报错。
 - 这边转发（`nodeSend`，以 `linkLogin`，查询和正文里的 ID 经 `nodeIDs` 改写，头像经 `nodeFaceURL`）：
   - `internal/sessions/{<节点>/<会话>}` 的 PATCH 和 `/…` 的一切（`nodeSessionAct`；状态、额度、文件、上传另走）；`internal/members/{<节点>/agent:<会话>}` 的 GET、PATCH（agent 资料，`nodeMember`）；
   - `internal/channels/{<节点>/<频道>}`：`members`（读、加 agent、`on` 叫醒、移出、`?archive=1` 移出并归档）、`archived/{成员}`（找回）、`profile` 和 PATCH（频道资料）、`avatar`（PUT、DELETE）、`scripts`（读；改、跑照转，对方不给访客）；
@@ -113,7 +113,7 @@
 ### Link 互信（kumo，2026-12-09）
 - 默认放开：本地能做的，经 Link 一样能做，以这个人转过去，由对方照常的规则定。共享的东西对方的人都能用；访客没有 Link 功能（这边 `readsShared` 挡：主机、非访客、它们回合里的 agent，和对方的人叫醒的 agent）。没有服务器主人。
 - 这边（B）：`nodeSession`、`nodeFile`、头像、`nodeSend`、上传对这边的 agent 和 `Forward` 一样放行（`readsShared`），以 `agent:<会话>` 转过去。
-- 对方（A）：Link 上的人（不是 `agent:`）在共享的组里的频道和其中的 agent 上算非访客（`linkAt`、`nonGuestAt`）：Satori 的方法都能调（撤回、改同本地，`reaction.delete` 别人的、`reaction.clear`、`user.get`、`channel.delete`、`block.outline`），能撤回排队的命令；状态是全的（提问、队列、任务），`rules`、`recheck`、不问人的模式、agent 资料都行。共享之外照旧看不到。对方 agent 的登录照旧（`linkSatoriMay`、只改删自己的话）。
+- 对方（A）：Link 上的登录（人的；agent 的算它在 B 为之干活的人，#3011：共享的话是所有的 agent 都可以去处理的）在共享的组里的频道和其中的 agent 上算非访客（`nonGuestAt`，一处判断）：Satori 的方法都能调（撤回、改同本地，`reaction.delete` 别人的、`reaction.clear`、`user.get`、`channel.delete`、`block.outline`），能撤回排队的命令；状态是全的（提问、队列、任务），`rules`、`recheck`、不问人的模式、agent 资料都行。共享之外照旧看不到。入口不再有 Link 专有的方法名单、只改删自己的话、只删自己的表情：改话只改自己的，同本地（`amend`）。
 - 对方 agent 说的话叫起的回合算它在 B 为之干活的人（`_data.for`，`<B>/<人>`），不算 agent 的登录；`linkLogin` 的 `for` 对应用的登录写 `<应用>/<登录>`，不并成应用。
 - 还留着：加 agent 只能是对方这台的新 agent、在频道的文件夹（`guestMember`），新频道的目录在共享组的目录下：这是共享的边界，不是访客的限制。终端、`ir sh`（`shellers`）没对 Link 上的人打开。
 - 网页：和本地同一套组件。远端组的 +（建频道，`newChannelThere`，建完再读一次远端的行；节点断开时按不下）、远端频道行在组里拖动排序（`order`，组里按 `order` 排，同本地）、频道行菜单（归档、收藏、置顶、免打扰、改名、颜色）、顶栏 + 和 ⋯ 的添加 Agent、标题双击改名、频道卡的编辑资料、成员列表（+、已归档的找回、命令）、空频道的卡片（对方的角色和种类，不给编辑角色卡）、唤醒里的应用页（按成员行的应用分组）、上下文窗口的“给了它什么”。数据先取（指到、空闲时），对方的种类、角色、频道资料同样。

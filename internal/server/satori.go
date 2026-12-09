@@ -393,9 +393,6 @@ func (b satoriBackend) Post(ctx context.Context, c satori.Caller, id, text strin
 	// (bringIn; docs/link.md "对方 agent 的操作").
 	if l, ok := s.linkOf(cl); ok {
 		if o.Members != nil {
-			if !s.linkPerson(cl) {
-				return satori.SendResult{}, fmt.Errorf("%w: _data.members is not for another Iridium's agent", session.ErrBadRequest)
-			}
 			if err := s.bringIn(ctx, cl, id, *o.Members, o.ID); err != nil {
 				return satori.SendResult{}, err
 			}

@@ -211,11 +211,11 @@ func (s *Server) manage(h http.HandlerFunc) http.HandlerFunc {
 }
 
 // manageOrGuest is manage, or a guest of a channel session {id} is in or is (guestSteers), or
-// another Iridium at an agent of a channel its link shares (linkReads): the quota of the account
+// another Iridium at an agent of a channel its link shares (nonGuestAt): the quota of the account
 // its agent runs under.
 func (s *Server) manageOrGuest(h http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if c := callerOf(r); !s.manager(c) && !s.guestSteers(c, r.PathValue("id")) && !s.linkReads(c, r.Method, r.PathValue("id"), "quota") {
+		if c := callerOf(r); !s.nonGuestAt(c, r.PathValue("id")) && !s.guestSteers(c, r.PathValue("id")) {
 			forbid(w, errManageApps)
 			return
 		}

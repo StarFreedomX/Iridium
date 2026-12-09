@@ -261,6 +261,16 @@ func TestLinkRemoteFree(t *testing.T) {
 			t.Fatalf("its state read by an agent of %+v's turn: %d, want %d", x.who, code, x.want)
 		}
 	}
+	// B's agent as the person it works for (#3011): A's words taken back, a message's
+	// reactions cleared; its own words alone changed, as here (amend).
+	var said []satori.Message
+	a.wantSat(200, "web", "message.create", map[string]any{"channel_id": room, "content": "for any agent"}, &said)
+	a.wantSat(200, "web", "reaction.create", map[string]any{"channel_id": room, "message_id": said[0].ID, "emoji": "👍"}, nil)
+	b.s.noteOrigin(caller{Identity: gate.Identity{App: gate.WebApp, Login: b.s.meID(), Name: "me"}}, mine, "")
+	b.wantSat(422, "agent-in:"+mine, "message.update", map[string]any{"channel_id": node + "/" + room, "message_id": said[0].ID, "content": "x"}, nil)
+	b.wantSat(200, "agent-in:"+mine, "reaction.clear", map[string]any{"channel_id": node + "/" + room, "message_id": said[0].ID}, nil)
+	b.wantSat(200, "agent-in:"+mine, "message.delete", map[string]any{"channel_id": node + "/" + room, "message_id": said[0].ID}, nil)
+
 	// A login of an app's (A's person whose words woke it) is that login there, not its app.
 	if as := b.s.linkLogin(caller{Identity: gate.Identity{App: node, Login: "otae", Name: "otae"}}); as.For != node+"/otae" {
 		t.Fatalf("for whom, of an app's login: %+v", as)

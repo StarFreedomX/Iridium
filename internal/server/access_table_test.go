@@ -138,8 +138,8 @@ var accessTable = map[string]accessRow{
 
 	// Sessions, by a channel's id: a guest reads the channel it enters and adds a file.
 	"GET internal/sessions":                           {who: "HTBAPL"},
-	"GET internal/sessions/{id}":                      {who: "HTBAPL", agents: "BAL"}, // an agent of A: what a guest sees of it (guestView); another Iridium the same (linkReads)
-	"GET internal/sessions/{id}/first":                {who: "HTBAPL", agents: "AL"},  // another Iridium's person: an agent of a channel shared with it as one not a guest (linkAt)
+	"GET internal/sessions/{id}":                      {who: "HTBAPL", agents: "BAL"}, // an agent of A: what a guest sees of it (guestView); another Iridium all of it (nonGuestAt)
+	"GET internal/sessions/{id}/first":                {who: "HTBAPL", agents: "AL"},  // another Iridium's: an agent of a channel shared with it as one not a guest (nonGuestAt)
 	"GET internal/sessions/{id}/image":                {who: "HTBAPL", agents: "AL"},
 	"GET internal/sessions/{id}/commands":             {who: "HTBAPL", agents: "AL"},
 	"GET internal/sessions/{id}/injections":           {who: "HTBAL", agents: "BAL"},

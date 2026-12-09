@@ -235,7 +235,7 @@ func (s *Server) nodeFile(w http.ResponseWriter, r *http.Request, sub string) bo
 
 // nodeSession serves GET internal/sessions/{id} (sub "") or …/{id}/quota (sub "quota") of {id},
 // "<node>/<session>": an agent of a channel another Iridium shares with this one, as that one gives
-// it to another Iridium (linkReads: its state as a guest of the channel sees it, the quota of
+// it to another Iridium (nonGuestAt: its state as one not a guest sees it, the quota of
 // the account it runs under), read there by this one's link, to one who reads what it shares;
 // a state's id and node as named here. False: {id} is of no node.
 func (s *Server) nodeSession(w http.ResponseWriter, r *http.Request, sub string) bool {

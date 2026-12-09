@@ -179,7 +179,7 @@ func (s *Server) workingFor(id string) string {
 // a file to it; an agent, all of its own session, and stop the turn of one beside it. The rest is
 // a non-guest's.
 func (s *Server) sessionRoute(c caller, method, id, sub string) error {
-	if s.nonGuest(c) || c.session != "" && c.session == id {
+	if s.nonGuestAt(c, id) || c.session != "" && c.session == id {
 		return nil
 	}
 	if s.guestOnSession(c, method, id, sub) {
@@ -520,7 +520,7 @@ func (s *Server) nonGuestOr(ok func(c caller, r *http.Request) bool, h http.Hand
 }
 
 // itselfOrLinked: c is the agent the request's path value param names (itself), or another
-// Iridium's person and it names an agent of a channel its link shares (linkAt): its card.
+// Iridium's and it names an agent of a channel its link shares (nonGuestAt): its card.
 func (s *Server) itselfOrLinked(param string) func(c caller, r *http.Request) bool {
 	itself := s.itself(param)
 	return func(c caller, r *http.Request) bool {
@@ -528,7 +528,7 @@ func (s *Server) itselfOrLinked(param string) func(c caller, r *http.Request) bo
 			return true
 		}
 		id, ok := store.SessionOfMember(r.PathValue(param))
-		return ok && s.linkAt(c, id)
+		return ok && s.nonGuestAt(c, id)
 	}
 }
 
