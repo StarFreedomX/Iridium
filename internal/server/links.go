@@ -221,21 +221,12 @@ func (s *Server) openLinks() {
 		s.logf("server: links: %v", err)
 	}
 	m.OnTokens = s.reloadSecrets
-	m.OnChange = s.linksChanged
+	m.OnChange = s.terminalsChanged
 	s.links = m
 	if s.linkc == nil {
 		s.linkc = m
 	}
 	s.linkc.OnEvent(s.remoteEvent)
-}
-
-// linksChanged: what a link says changed (paired, its stream up or down, a login's state): the
-// apps told again (terminalsChanged), and the groups at its folders (Workspace.Offline).
-func (s *Server) linksChanged() {
-	s.terminalsChanged()
-	if s.Discover != nil {
-		s.Discover.Regroup()
-	}
 }
 
 // linkLocal is the server as a link's Local.

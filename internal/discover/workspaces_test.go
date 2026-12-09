@@ -94,27 +94,6 @@ func TestNoAutoGroupAtComputer(t *testing.T) {
 			t.Errorf("listed: %+v", w)
 		}
 	}
-
-	// At another Iridium's folder: connected as its link is (SetNodes).
-	far, err := x.CreateWorkspace("otae:/srv/g", "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, up := range []bool{false, true} {
-		x.SetNodes(func(id string) (bool, bool) { return up, id == "otae" })
-		ws, err := x.Workspaces()
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, w := range ws {
-			if w.ID == far.ID && w.Offline == up {
-				t.Errorf("its link up %v: %+v", up, w)
-			}
-			if w.ID == star.ID && w.Offline {
-				t.Errorf("a computer's, with no executors to know: %+v", w)
-			}
-		}
-	}
 }
 
 // A dsh session in none of DSH Desktop's workspaces (its 未分组) stays in none, not grouped, nor

@@ -2296,8 +2296,7 @@ export interface Workspace {
   node?: string;
   /**
    * Offline: where the group is is not connected now: its node (as last known), or its computer
-   * (Computer), or the Iridium linked here whose folder it is (its link). The page greys the
-   * group and makes nothing new in it.
+   * (Computer). The page greys the group and makes nothing new in it.
    */
   offline?: boolean;
   /**
