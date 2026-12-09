@@ -227,10 +227,10 @@ func (s *Server) patchAs(ctx context.Context, cl caller, id string, p api.Sessio
 
 // patch changes session or channel id as req says (patchAs).
 func (s *Server) patch(ctx context.Context, id string, req api.SessionPatch) error {
-	// Archiving is the shown marker's, and stops a hosted agent: the session manager's; the
-	// sessions hung under it go with it (ir archive too).
+	// Archiving is the shown marker's, and stops a hosted agent: the sessions' (Archive, of
+	// wherever it runs); the sessions hung under it go with it (ir archive too).
 	if req.Archived != nil {
-		if err := s.m.ArchiveTree(ctx, id, *req.Archived); err != nil {
+		if err := s.ss.Archive(ctx, id, *req.Archived); err != nil {
 			return managerErr{err}
 		}
 		req.Archived = nil
