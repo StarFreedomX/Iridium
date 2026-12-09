@@ -207,7 +207,7 @@ func (f relayFacts) Computers(id string, o gate.Identity) (string, []assemble.Co
 		if !ok || !s.isComputer(info) || s.usesComputer(c, cid) != nil {
 			continue
 		}
-		out = append(out, assemble.Computer{Name: cmp.Or(info.Name, cid), OS: m.OS, Offline: !m.Online})
+		out = append(out, assemble.Computer{Name: place.At(cmp.Or(info.Name, cid), s.ownName()), OS: m.OS, Offline: !m.Online})
 	}
 	slices.SortFunc(out, func(a, b assemble.Computer) int { return cmp.Compare(a.Name, b.Name) })
 	if remote && s.termsAt(c, "") == nil {

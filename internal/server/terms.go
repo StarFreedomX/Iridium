@@ -51,8 +51,8 @@ func (s *Server) termRoutes(mux *http.ServeMux) {
 var errNoTerm = errors.New("no terminals at that computer")
 
 // termsAt: c may open and use the terminals at computer ("" Iridium's own): where it may run
-// command lines. Iridium's own also to an agent run here or reached over a Link, of a turn not a
-// guest's (hostAgent; kumo, 2026-12-09: every host in a Link).
+// command lines. Iridium's own also to an agent run here or reached over a Link, of a turn of one
+// not a guest here (hostAgent).
 func (s *Server) termsAt(c caller, computer string) error {
 	if computer == "" {
 		if s.manager(c) || s.hostAgent(c, nil) {
@@ -69,11 +69,11 @@ func termUser(c caller) bool { return c.Host() || c.Web() }
 
 var errTermUser = &access.Denied{Reason: "terminals are the host's and ir_web's logins' (and their agents')"}
 
-// termComputer is the computer ref names for c (placeRef): "" for this node's own, else a
-// computer's ID. Another node has none from here (docs/node.md "目标"); one at the Iridium that
-// called c's turn is there (callerPlace sends it on).
+// termComputer is the computer ref names for c (an ID, or a place's prefix: placeID): "" for this
+// node's own, else a computer's ID. Another node has none from here (docs/node.md "目标"); one at
+// the Iridium that called c's turn is there (callerPlace sends it on).
 func (s *Server) termComputer(c caller, ref string) (string, error) {
-	id, kind, err := s.placeRef(c, ref)
+	id, kind, err := s.placeID(c, ref)
 	switch {
 	case err != nil:
 	case kind == placeNode:
@@ -205,9 +205,11 @@ func (s *Server) termRun(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, "no command")
 		return
 	}
-	// No computer: the caller's own place (ownPlace; ir sh C:\x, a folder there).
-	computer, err := s.ownPlace(c), error(nil)
-	if req.Computer != "" {
+	// A folder with no place (ir sh C:\x): not whole.
+	computer, err := "", error(nil)
+	if req.Computer == "" && req.Cwd != "" {
+		err = s.bareWhole(c, req.Cwd)
+	} else {
 		computer, err = s.termComputer(c, req.Computer)
 	}
 	if err == nil {
@@ -456,15 +458,9 @@ func (s *Server) systemOf(computer string) string {
 	return ""
 }
 
-// termName is computer as ir sh takes it: @<this Iridium> its host, or its name.
+// termName is computer ("" this node's host) as ir sh takes it: <computer>@<this node>.
 func (s *Server) termName(computer string) string {
-	if computer == "" {
-		return place.At("", s.ownName())
-	}
-	if info, ok := s.gate().Endpoint(computer); ok && info.Name != "" {
-		return info.Name
-	}
-	return computer
+	return place.At(s.placeName(computer), s.ownName())
 }
 
 // termPlaces says where c may run command lines, by the names ir sh takes: host, and each
@@ -488,7 +484,7 @@ func (s *Server) localPlaces(c caller) []string {
 		if !ok || !s.isComputer(info) || s.usesComputer(c, id) != nil {
 			continue
 		}
-		names = append(names, farLabel(cmp.Or(info.Name, id), m.OS, !m.Online))
+		names = append(names, farLabel(place.At(cmp.Or(info.Name, id), s.ownName()), m.OS, !m.Online))
 	}
 	slices.Sort(names)
 	if s.termsAt(c, "") == nil {

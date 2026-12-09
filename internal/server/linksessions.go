@@ -239,7 +239,7 @@ func (p linkPeer) Open(ctx context.Context, o sessions.Open) (string, error) {
 			cwd = dir
 		}
 		host := caller{Identity: gate.HostIdentity}
-		id, err := s.create(ctx, host, api.NewSession{Agent: api.Agent(off.Agent), Cwd: cwd, ForChannel: true})
+		id, err := s.create(ctx, host, api.NewSession{Agent: api.Agent(off.Agent), Computer: gate.HostID, Cwd: cwd, ForChannel: true})
 		if id == "" {
 			return "", err
 		}

@@ -2,7 +2,6 @@ package gate
 
 import (
 	"errors"
-	"fmt"
 	"net/http"
 	"slices"
 	"strings"
@@ -477,19 +476,11 @@ func (g *Gate) findLocked(ref string) (Endpoint, bool) {
 	return g.byAliasLocked(ref)
 }
 
-// appNamedLocked is the app name names (done), when it settles it: @<name> a node by its name
-// (or an old one); a name more than one app has (a computer's and a node's: nameClass) none, never
-// one of them at random (Resolve says which to write); the one app that has it.
+// appNamedLocked is the app name names (done), when it settles it: a name more than one app has
+// (a computer's and a node's: nameClass) none, never one of them at random; the one app that has
+// it.
 func (g *Gate) appNamedLocked(name string) (e Endpoint, ok, done bool) {
-	if node, at := strings.CutPrefix(strings.TrimSpace(name), "@"); at {
-		for _, e := range g.matchLocked(node, true) {
-			if e.Type == TypeIridium {
-				return e, true, true
-			}
-		}
-		return Endpoint{}, false, true
-	}
-	switch ms := g.matchLocked(name, false); len(ms) {
+	switch ms := g.matchLocked(name); len(ms) {
 	case 0:
 		return Endpoint{}, false, false
 	case 1:
@@ -498,66 +489,20 @@ func (g *Gate) appNamedLocked(name string) (e Endpoint, ok, done bool) {
 	return Endpoint{}, false, true
 }
 
-// matchLocked are the apps whose name is name (aliases: or one they had, after those by name).
-func (g *Gate) matchLocked(name string, aliases bool) []Endpoint {
+// matchLocked are the apps whose name is name.
+func (g *Gate) matchLocked(name string) []Endpoint {
 	n, err := NormalizeName(name)
 	if err != nil {
 		return nil
 	}
 	k := nameKey(n)
-	var byName, byAlias []Endpoint
+	var out []Endpoint
 	for _, e := range g.st.endpoints {
-		switch {
-		case e.Kind != KindChannel:
-		case nameKey(e.Name) == k:
-			byName = append(byName, e)
-		case aliases && slices.ContainsFunc(e.Aliases, func(a string) bool { return nameKey(a) == k }):
-			byAlias = append(byAlias, e)
+		if e.Kind == KindChannel && nameKey(e.Name) == k {
+			out = append(out, e)
 		}
 	}
-	return append(byName, byAlias...)
-}
-
-// AmbiguousError: a name more than one app has (a computer's and a node's, kumo #4310), said
-// as each is written.
-type AmbiguousError struct {
-	Name string
-	Apps []EndpointInfo
-}
-
-func (e *AmbiguousError) Error() string {
-	var ways []string
-	for _, a := range e.Apps {
-		switch nameClass(a.Type) {
-		case TypeComputer:
-			ways = append(ways, a.Name+" the computer")
-		case TypeIridium:
-			ways = append(ways, "@"+a.Name+" the node")
-		default:
-			ways = append(ways, a.ID+" the app")
-		}
-	}
-	slices.Sort(ways)
-	return fmt.Sprintf("%q names more than one app: %s", e.Name, strings.Join(ways, ", "))
-}
-
-// Resolve is Find's answer, or why there is none: ErrNotFound, or a name more than one app has
-// (*AmbiguousError).
-func (g *Gate) Resolve(ref string) (EndpointInfo, error) {
-	if info, ok := g.Find(ref); ok {
-		return info, nil
-	}
-	g.mu.Lock()
-	ms := g.matchLocked(ref, false)
-	g.mu.Unlock()
-	if len(ms) > 1 {
-		e := &AmbiguousError{Name: strings.TrimSpace(ref)}
-		for _, m := range ms {
-			e.Apps = append(e.Apps, infoOf(m))
-		}
-		return EndpointInfo{}, e
-	}
-	return EndpointInfo{}, ErrNotFound
+	return out
 }
 
 // byAliasLocked finds the app that had name before it was renamed (Endpoint.Aliases).

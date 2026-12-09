@@ -12,7 +12,7 @@ import (
 func TestSendJoinsTurn(t *testing.T) {
 	_, work := rig(t)
 	// The turn is held (HOLD) till a message joins it: one that waited for its end would not end it.
-	r := ir("api", "channel.create", "_data.agent=claude", "_data.cwd="+work, "_data.text=one HOLD")
+	r := ir("api", "channel.create", "_data.agent=claude", "_data.cwd="+atHost(work), "_data.text=one HOLD")
 	ch := strings.TrimSpace(r.out)
 	if r.code != 0 || len(ch) != 36 {
 		t.Fatalf("new: %+v", r)
@@ -49,7 +49,7 @@ func TestSendJoinsTurn(t *testing.T) {
 	// An agent's: another channel's agent, added to this one by a person, calls its agent there,
 	// as an agent's ir does (it runs in the session it speaks as), while the turn a person began
 	// is held.
-	r = ir("api", "channel.create", "_data.agent=claude", "_data.cwd="+work, "_data.text=hi", "--wait")
+	r = ir("api", "channel.create", "_data.agent=claude", "_data.cwd="+atHost(work), "_data.text=hi", "--wait")
 	if r.code != 0 {
 		t.Fatalf("another: %+v", r)
 	}

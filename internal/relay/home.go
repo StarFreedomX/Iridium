@@ -6,7 +6,6 @@ import (
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/ctx/assemble"
 	"github.com/kumoSleeping/iridium/internal/ctx/ledger"
-	"github.com/kumoSleeping/iridium/internal/place"
 	"github.com/kumoSleeping/iridium/internal/session"
 )
 
@@ -63,7 +62,7 @@ func (ownHome) files(context.Context, string, []api.FileRef, []*string) {} // re
 
 // farHome: another Iridium runs it, which keeps its ledger and says Iridium's words to it (none
 // here but the events evs); a channel's words name this Iridium, and its folder as that one
-// reaches it (<computer>@<this one's name>; kumo, 2026-12-09); its files are put there
+// reaches it, written whole (<computer>@<this one's name>:<path>; kumo, 2026-12-09); its files are put there
 // (putFiles).
 type farHome struct{ r *Relay }
 
@@ -78,16 +77,6 @@ func (farHome) quota(session.Notice)   {}
 func (h farHome) ir() string           { return h.r.host.OwnName() }
 func (h farHome) folder(c *assemble.Channel, ch string, cl *ledger.Channel, had bool) {
 	h.r.folder(c, ch, cl, had)
-	// As written there: a computer here is <computer>@<this one> (its host @<this one> already).
-	if c.Guild != nil {
-		if name, path, ok := place.Split(c.Guild.Folder); ok {
-			if comp, _, at := place.Ref(name); !at {
-				g := *c.Guild
-				g.Folder = place.At(comp, h.r.host.OwnName()) + ":" + path
-				c.Guild = &g
-			}
-		}
-	}
 }
 func (h farHome) files(ctx context.Context, to string, fs []api.FileRef, texts []*string) {
 	h.r.putFiles(ctx, to, fs, texts)

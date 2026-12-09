@@ -70,13 +70,13 @@ func TestPageTurnCountedToLogin(t *testing.T) {
 	if code := l.asLogin(l.s.webToken, "", "GET", "/v1/internal/me", nil, nil); code != 403 {
 		t.Fatalf("ir_web's TOKEN with no login: %d", code)
 	}
-	here := l.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: l.work, Text: "here"})
+	here := l.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: atHost(l.work), Text: "here"})
 	l.waitReply("web", here, "ok: here")
 	neon := l.addPanel("neon")
 	var made struct {
 		ID string `json:"id"`
 	}
-	if code := l.satAs(neon, "channel.create", createBody(api.NewSession{Agent: api.AgentClaude, Cwd: l.work, Text: "there"}), &made); code != 200 || made.ID == "" {
+	if code := l.satAs(neon, "channel.create", createBody(api.NewSession{Agent: api.AgentClaude, Cwd: atHost(l.work), Text: "there"}), &made); code != 200 || made.ID == "" {
 		t.Fatalf("channel.create as neon: %d %+v", code, made)
 	}
 	l.waitReply("web", made.ID, "ok: there")

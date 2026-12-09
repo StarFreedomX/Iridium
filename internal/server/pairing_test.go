@@ -213,7 +213,7 @@ func TestExecPair(t *testing.T) {
 		}
 	}
 	// A place written 名字:路径 (by its ID too), answered by its name (docs/node.md "名字").
-	there := l.s.nodeName(m.ID) + ":"
+	there := atRef(l.s.placeName(m.ID)) + ":"
 	var fl api.Folders
 	l.want(200, "socket", "GET", "/v1/internal/folders?path="+url.QueryEscape(m.ID+":"+work), nil, &fl)
 	if fl.Path != there+work || !slices.Equal(fl.Folders, []string{"proj"}) || fl.Parent != there+filepath.Dir(work) {
@@ -251,7 +251,7 @@ func TestExecPair(t *testing.T) {
 	machine(false)
 	l.want(409, "socket", "GET", "/v1/internal/folders?path="+url.QueryEscape(m.ID+":~"), nil, nil)
 	// Claude at the machine as any agent (away now: not a refusal).
-	if code := l.sat("socket", "channel.create", createBody(api.NewSession{Agent: api.AgentClaude, Cwd: "home-pc-2:/"}), nil); code == 403 {
+	if code := l.sat("socket", "channel.create", createBody(api.NewSession{Agent: api.AgentClaude, Cwd: "home-pc-2@" + l.s.ownName() + ":/"}), nil); code == 403 {
 		t.Fatal("claude refused at the machine")
 	}
 
@@ -265,7 +265,7 @@ func TestExecPair(t *testing.T) {
 	}
 
 	// Its app removed, it is not listed.
-	l.want(200, "socket", "DELETE", "/v1/internal/apps/home-pc-2", nil, nil)
+	l.want(200, "socket", "DELETE", "/v1/internal/apps/"+atRef("home-pc-2"), nil, nil)
 	var as2 api.Apps
 	if l.want(200, "socket", "GET", "/v1/internal/apps", nil, &as2); slices.ContainsFunc(as2.Apps, func(a api.App) bool { return a.Computer != nil && !a.Host }) {
 		t.Fatalf("a removed machine: %+v", as2.Apps)
@@ -301,7 +301,7 @@ func TestRevokeDropsExecutor(t *testing.T) {
 		}
 	}
 	until("the executor", connected)
-	l.want(200, "socket", "DELETE", "/v1/internal/apps/pc", nil, nil)
+	l.want(200, "socket", "DELETE", "/v1/internal/apps/"+atRef("pc"), nil, nil)
 	until("its connection to end", func() bool { return !connected() })
 	time.Sleep(1500 * time.Millisecond) // it tries again
 	if connected() {

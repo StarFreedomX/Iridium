@@ -169,7 +169,7 @@ func TestSatori(t *testing.T) {
 	}
 
 	// The app one of its people: an app hears the channels it is in (kumo, 2026-12-02).
-	created := l.create(200, "socket", api.NewSession{Agent: "claude", Cwd: l.work, Members: &api.ChannelSetup{People: []string{"ir_web/*", "local/*", app.App.ID + "/*"}, On: onFrom("*")}})
+	created := l.create(200, "socket", api.NewSession{Agent: "claude", Cwd: atHost(l.work), Members: &api.ChannelSetup{People: []string{"ir_web/*", "local/*", app.App.ID + "/*"}, On: onFrom("*")}})
 	id := created
 	if code, e := l.satoriCall(app, "alice", "channel.get", map[string]string{"channel_id": "nope"}, nil); code != 422 || e.Code != "no_such_session" {
 		t.Errorf("no session: %d %+v", code, e)

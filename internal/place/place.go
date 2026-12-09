@@ -1,12 +1,11 @@
-// Package place is how a place (a folder at this node, at a computer, at another Iridium) is
-// written for a person and an agent (docs/node.md "名字"; kumo, 2026-12-09): "<ref>:<path>", ref
-// "computer@node". The computer is looked up among that node's computers alone, none being that
-// node's own host; the node among the nodes alone, none (no @) or this one's own name being this
-// one. So "pc" is the computer pc here, "pc@otae" otae's, "@otae" otae's host, "@" (or "@<this
-// one's name>") the host here. Input is split at its first colon; without a prefix it is the
-// caller's own place, resolved by the server alone (placeRef). Output always has the prefix. Stored, a place stays "<app ID>:<path>" (the host's, its bare
-// path): Key, FromKey. web/src/places.ts does the same, by the same table of cases
-// (testdata/places.json).
+// Package place is how a place (a folder at a computer of a node: its host, or a computer joined
+// to it) is written for a person and an agent (docs/node.md "名字"; kumo, 2026-12-09, #4457):
+// "<computer>@<node>:<path>", always whole. The computer is looked up among that node's computers
+// alone, "host" being that node's host; the node among the nodes alone, this one by its own name.
+// So "host@Kumo-2:/a" is Kumo-2's host, "Otae-1@Kumo-2:/a" a computer joined to Kumo-2,
+// "host@otae:~/x" otae's host. Input is split at its first colon; the server resolves it
+// (placeRef). Stored, a place is "<app ID>:<path>" (the host's, its bare path): Key, FromKey.
+// web/src/places.ts writes it the same, by the same table of cases (testdata/places.json).
 package place
 
 import (
@@ -17,11 +16,11 @@ import (
 	"strings"
 )
 
-// Here is how output prefixes this node's host when its name is not known: "@".
-const Here = "@"
+// Host is how the place's computer part names its node's host.
+const Host = "host"
 
-// HostNames are this node's reserved names: host, 主机, 本机, local (its storage ID, gate.HostID),
-// and Iridium (what the page shows it as). No app may take one (gate.NormalizeName).
+// HostNames are reserved names: host, 主机, 本机, local (the host's storage ID, gate.HostID), and
+// Iridium (what the page shows the host as). No app may take one (gate.NormalizeName).
 var HostNames = []string{"host", "主机", "本机", "local", "Iridium"}
 
 // Ref cuts a place's prefix into its computer and its node: at, it has an @.
@@ -30,24 +29,21 @@ func Ref(name string) (computer, node string, at bool) {
 	return strings.TrimSpace(computer), strings.TrimSpace(node), at
 }
 
-// At is the prefix of computer at node: "computer@node", "@node" its host; node "" here.
+// At is the prefix of computer at node: "<computer>@<node>", its host ("") "host@<node>".
 func At(computer, node string) string {
-	if node == "" {
-		if computer == "" {
-			return Here
-		}
-		return computer
+	if computer == "" {
+		computer = Host
 	}
 	return computer + "@" + node
 }
 
-// ErrOldForm: a name written where a computer is names a node, or this node's host.
-var ErrOldForm = errors.New("names no computer")
+// ErrForm: what is written where a place is is not one whole (<computer>@<node>:<path>).
+var ErrForm = errors.New("a place is written <computer>@<node>:<path>")
 
-// OldForm is the error for name, written where a computer is, that names node (a host's reserved
-// name: this node): what to write instead.
-func OldForm(name, node string) error {
-	return fmt.Errorf("%q %w (a place is <computer>@<node>): write @%s for %s's host, <computer>@%s for a computer there", name, ErrOldForm, node, node, node)
+// Whole is the error for what, written where a place is, not whole: what to write (want, a
+// place's prefix as it would be whole: "pc@Kumo-2", "host@otae").
+func Whole(what, want string) error {
+	return fmt.Errorf("%w: %q, as %s:<path>", ErrForm, what, want)
 }
 
 // IsHost: name is one of this node's reserved names (ASCII in any case, spaces around ignored).
@@ -85,18 +81,14 @@ type Place struct {
 	Path string `json:"path"`
 }
 
-// Format is p as output writes it, always prefixed: prefixOf's for its app ("" the host's;
-// "pc", "pc@otae", "@otae", "@Kumo-2"), else its ID, the host's Here.
+// Format is p as output writes it: prefixOf's whole prefix for its app ("" the host's:
+// "host@Kumo-2"; "pc@Kumo-2", "host@otae"), else its ID.
 func Format(p Place, prefixOf func(id string) string) string {
 	pre := ""
 	if prefixOf != nil {
 		pre = prefixOf(p.App)
 	}
-	switch {
-	case pre != "":
-	case p.App == "":
-		pre = Here
-	default:
+	if pre == "" {
 		pre = p.App
 	}
 	return pre + ":" + p.Path

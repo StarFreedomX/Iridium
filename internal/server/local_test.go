@@ -18,7 +18,7 @@ import (
 func TestNoOneHere(t *testing.T) {
 	t.Parallel()
 	l := start(t)
-	ch := l.create(200, "socket", api.NewSession{Agent: api.AgentClaude, Cwd: l.work, Text: "first"})
+	ch := l.create(200, "socket", api.NewSession{Agent: api.AgentClaude, Cwd: atHost(l.work), Text: "first"})
 	l.waitReply("socket", ch, "ok: first")
 	for _, as := range []string{"bare", "bare-web"} {
 		var me api.Me
@@ -39,7 +39,7 @@ func TestNoOneHere(t *testing.T) {
 		if code := l.sat(as, "reaction.create", map[string]any{"channel_id": ch, "message_id": "1", "emoji_id": "👍"}, &raw); code != 403 || !strings.Contains(raw, "login_needed") {
 			t.Errorf("reaction.create as %s: %d %s", as, code, raw)
 		}
-		if code := l.sat(as, "channel.create", createBody(api.NewSession{Agent: api.AgentClaude, Cwd: l.work, Text: "hello"}), &raw); code/100 == 2 {
+		if code := l.sat(as, "channel.create", createBody(api.NewSession{Agent: api.AgentClaude, Cwd: atHost(l.work), Text: "hello"}), &raw); code/100 == 2 {
 			t.Errorf("channel.create with words as %s: %d %s", as, code, raw)
 		}
 	}
@@ -74,7 +74,7 @@ func TestLocalLoginSpeaks(t *testing.T) {
 	if ds := l.s.web().Devices(me, ""); !slices.ContainsFunc(ds, func(d webapp.DeviceInfo) bool { return d.ID == got.Device && d.Via == webapp.ViaLocal }) {
 		t.Errorf("not among the person's devices: %+v", ds)
 	}
-	ch := l.create(200, "socket", api.NewSession{Agent: api.AgentClaude, Cwd: l.work, Text: "first"})
+	ch := l.create(200, "socket", api.NewSession{Agent: api.AgentClaude, Cwd: atHost(l.work), Text: "first"})
 	l.waitReply("socket", ch, "ok: first")
 	if code := l.doWith("bare", "POST", "/v1/message.create", map[string]any{"channel_id": ch, "content": "from the terminal"},
 		nil, http.Header{HeaderLocalLogin: {got.Token}, "X-Test-Bare": {"1"}, "Satori-Platform": {gate.WebApp}, "Satori-User-ID": {me}}); code != 200 {

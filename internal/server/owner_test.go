@@ -255,6 +255,9 @@ func TestGuestOwnComputer(t *testing.T) {
 	if err := l.s.st.SetMachine(other.App.ID, mustJSON(keptComputer{Computer: api.Computer{OS: "linux", Agents: []api.ExecAgent{}}, MachineID: "other-hash"})); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := l.s.gate().SetType(other.App.ID, api.TypeComputer); err != nil {
+		t.Fatal(err)
+	}
 	for _, c := range []struct {
 		method, path string
 		body         any
@@ -386,7 +389,7 @@ func TestComputerUsedByItsOwnerAlone(t *testing.T) {
 	if err := l.s.usesComputer(web(other.Login, true), mac); err == nil {
 		t.Fatal("an agent of another's turn uses it")
 	}
-	req := api.NewSession{Agent: api.AgentClaude, Cwd: mac + ":~"}
+	req := api.NewSession{Agent: api.AgentClaude, Cwd: mac + "@" + l.s.ownName() + ":~"}
 	if err := l.s.where(context.Background(), web(other.Login, false), &req); err == nil {
 		t.Fatal("another places a session there")
 	}

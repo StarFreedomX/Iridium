@@ -131,7 +131,7 @@ func (s *Service) Link(session, path string) (api.FileLink, error) {
 }
 
 // LinkFrom gives a file not on this computer a link, attached in session: at origin (a place,
-// "<computer>:<path>", or another Iridium's link), named name, of size and mtime, its bytes read
+// "<computer ID>:<path>", or another Iridium's link), named name, of size and mtime, its bytes read
 // from src. It is copied whole (at most linkCopyMax): nothing here reads origin again.
 func (s *Service) LinkFrom(session, origin, name string, size int64, mtime time.Time, src io.Reader) (api.FileLink, error) {
 	name = filepath.Base(filepath.Clean("/" + strings.ReplaceAll(name, `\`, "/")))

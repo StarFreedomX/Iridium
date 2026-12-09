@@ -31,7 +31,7 @@ func TestAskInEveryChannel(t *testing.T) {
 	t.Parallel()
 	l := start(t)
 	var made satori.Channel
-	l.wantSat(200, "web", "channel.create", map[string]any{"data": map[string]any{"name": "room"}, "_data": map[string]any{"cwd": l.work}}, &made)
+	l.wantSat(200, "web", "channel.create", map[string]any{"data": map[string]any{"name": "room"}, "_data": map[string]any{"cwd": atHost(l.work)}}, &made)
 	room := made.ID
 	var ms api.ChannelMembers
 	l.want(200, "web", "POST", "/v1/internal/channels/"+room+"/members", api.NewMember{Agent: api.AgentClaude}, &ms)

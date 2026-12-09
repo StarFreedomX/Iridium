@@ -2342,7 +2342,7 @@ export interface FolderPatch {
 }
 /**
  * NewGuild makes a folder group by hand (POST /v1/internal/guilds): Path its folder, a place
- * (名字:路径; no prefix, this node's), there now; Name "" the folder's name.
+ * (<computer>@<node>:<path>), there now; Name "" the folder's name.
  */
 export interface NewGuild {
   path: string;
@@ -2385,8 +2385,8 @@ export interface Folders {
   folders: string[];
 }
 /**
- * NewFolder makes folder Name in Path, a place (名字:路径; no prefix: the caller's own place). A
- * computer's paths are '/'-separated, as GET /v1/internal/folders gives them.
+ * NewFolder makes folder Name in Path, a place (<computer>@<node>:<path>). A computer's paths are
+ * '/'-separated, as GET /v1/internal/folders gives them.
  */
 export interface NewFolder {
   path: string;
@@ -2511,8 +2511,8 @@ export interface DirListing {
 }
 /**
  * Copy copies a file or a folder, or several: POST /v1/internal/files/copy streams CopyProgress
- * lines. From, To and each of Sources are places (名字:路径 at that computer, docs/node.md "名字";
- * no prefix: the caller's own place), either way between this node and its computers. A folder is
+ * lines. From, To and each of Sources are places (<computer>@<node>:<path>, docs/node.md "名字"),
+ * either way between this node and its computers. A folder is
  * walked where it is and made again where it goes, file by file, never over anything there (a
  * link left out). At a computer a file is written in pieces; to an executor from before that (no
  * wire.CapWritePart), whole, at most 4 MB.

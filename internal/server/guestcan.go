@@ -259,14 +259,15 @@ func (s *Server) guestChannel(c caller, req *api.NewSession) error {
 	if err != nil {
 		return fmt.Errorf("%w: %d: no such folder group", session.ErrBadRequest, req.Workspace)
 	}
-	if name, _, ok := place.Split(g.Path); ok && !s.isSelf(name) {
+	gp := place.FromKey(g.Path)
+	if gp.App != "" {
 		return &access.Denied{Reason: "a guest makes a channel in a folder group of this computer"}
 	}
 	if req.Computer != "" || req.Node != "" {
 		return &access.Denied{Reason: "a guest makes a channel in its folder group's folder"}
 	}
 	if req.Cwd == "" {
-		req.Cwd = g.Path
+		req.Computer, req.Cwd = gate.HostID, gp.Path
 	}
 	if req.Members != nil {
 		if len(req.Members.People) > 0 {
@@ -329,4 +330,23 @@ func (s *Server) guestViewJSON(c caller, v []byte) []byte {
 	}
 	b, _ := json.Marshal(s.guestView(c, &st))
 	return b
+}
+
+// nonGuestAt: c acts on channel or session id as one not a guest: it is none (nonGuest), or it is
+// another Iridium (its TOKEN, a person's login, an agent's of a turn of a person there: #3011,
+// 共享的话是所有的 agent 都可以去处理的) and id is a channel its link shares or an agent of one
+// (linkRecord; kumo, 2026-12-09: Link 是互信, 共享的东西对方的人都能用; its guests get nothing of
+// a link, which that Iridium holds back). The one check of it.
+func (s *Server) nonGuestAt(c caller, id string) bool {
+	if s.nonGuest(c) {
+		return true
+	}
+	l, ok := s.linkOf(c)
+	if !ok || s.ch == nil || id == "" {
+		return false
+	}
+	if _, is := s.ch.Channel(id); is {
+		return s.entersHere(c, id)
+	}
+	return s.linkRecord(l, id)
 }

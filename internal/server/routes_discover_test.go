@@ -3,6 +3,7 @@ package server
 import (
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
@@ -42,24 +43,25 @@ func TestWorkspacesAndFolders(t *testing.T) {
 	os.MkdirAll(filepath.Join(work, ".git"), 0o700)
 	os.WriteFile(filepath.Join(work, "README"), nil, 0o600)
 	var fl api.Folders
-	if code := call(t, c, "GET", base+"/v1/internal/folders?path="+work, nil, &fl); code != 200 || !slices.Equal(fl.Folders, []string{"alpha", "Zed"}) || fl.Parent != root {
+	if code := call(t, c, "GET", base+"/v1/internal/folders?path="+url.QueryEscape(atHost(work)), nil, &fl); code != 200 || !slices.Equal(fl.Folders, []string{"alpha", "Zed"}) || fl.Parent != atHost(root) {
 		t.Fatalf("folders: %d %+v", code, fl)
 	}
 	var made api.FolderReply
-	if code := call(t, c, "POST", base+"/v1/internal/folders", api.NewFolder{Path: work, Name: "proj"}, &made); code != 200 || made.Path != filepath.Join(work, "proj") {
+	proj := filepath.Join(work, "proj")
+	if code := call(t, c, "POST", base+"/v1/internal/folders", api.NewFolder{Path: atHost(work), Name: "proj"}, &made); code != 200 || made.Path != atHost(filepath.Join(work, "proj")) {
 		t.Fatalf("new folder: %d %+v", code, made)
 	}
-	if code := call(t, c, "POST", base+"/v1/internal/folders", api.NewFolder{Path: work, Name: "proj"}, nil); code != http.StatusConflict {
+	if code := call(t, c, "POST", base+"/v1/internal/folders", api.NewFolder{Path: atHost(work), Name: "proj"}, nil); code != http.StatusConflict {
 		t.Errorf("new folder twice: %d", code)
 	}
-	if code := call(t, c, "GET", base+"/v1/internal/folders?path=/", nil, nil); code != http.StatusForbidden {
+	if code := call(t, c, "GET", base+"/v1/internal/folders?path="+url.QueryEscape(atHost("/")), nil, nil); code != http.StatusForbidden {
 		t.Errorf("outside the home: %d", code)
 	}
 
 	// Groups: no workspaces route (one is made by hand at POST internal/guilds, TestCreateGuild);
 	// a channel made with an agent in a folder makes its group, which is renamed and listed. The channel and its agent's session are each
 	// a row, both in the group.
-	if code := call(t, c, "POST", base+"/v1/internal/workspaces", map[string]string{"path": made.Path}, nil); code != http.StatusNotFound {
+	if code := call(t, c, "POST", base+"/v1/internal/workspaces", map[string]string{"path": proj}, nil); code != http.StatusNotFound {
 		t.Errorf("a workspace made by hand: %d", code)
 	}
 	created, code := createAt(t, c, base, api.NewSession{Agent: api.AgentClaude, Cwd: made.Path, Text: "hi"})
@@ -83,7 +85,7 @@ func TestWorkspacesAndFolders(t *testing.T) {
 			break
 		}
 	}
-	if !grouped() || list[0].Name != "proj" || list[0].Path != made.Path {
+	if !grouped() || list[0].Name != "proj" || list[0].Path != proj {
 		t.Fatalf("the channel's and its agent's group: %+v %+v", list, sessions)
 	}
 	if code := call(t, c, "PATCH", base+"/v1/internal/guilds/"+strconv.FormatInt(list[0].ID, 10), api.GuildPatch{Name: new("Project"), Position: new(0)}, nil); code != 200 {

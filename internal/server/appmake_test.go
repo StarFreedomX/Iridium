@@ -90,7 +90,10 @@ func TestMakeApp(t *testing.T) {
 	if err := l.s.st.SetMachine(pc.App.ID, mustJSON(keptComputer{Computer: api.Computer{OS: "linux", Agents: []api.ExecAgent{}}, MachineID: "pc-hash"})); err != nil {
 		t.Fatal(err)
 	}
-	l.want(422, "socket", "POST", "/v1/internal/apps/pc/token", nil, nil)
+	if _, err := l.s.gate().SetType(pc.App.ID, api.TypeComputer); err != nil {
+		t.Fatal(err)
+	}
+	l.want(422, "socket", "POST", "/v1/internal/apps/"+atRef("pc")+"/token", nil, nil)
 }
 
 // An agent asks for an app as for a credential (kumo, 2026-12-02): a need (app_make) a person

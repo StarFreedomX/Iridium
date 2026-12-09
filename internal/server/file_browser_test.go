@@ -29,8 +29,8 @@ func TestFileBrowserAccess(t *testing.T) {
 	if err := os.WriteFile(path, []byte("preview content"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	list := route + "?path=" + url.QueryEscape(l.work)
-	content := route + "/content?path=" + url.QueryEscape(path)
+	list := route + "?path=" + url.QueryEscape(atHost(l.work))
+	content := route + "/content?path=" + url.QueryEscape(atHost(path))
 
 	var listing api.DirListing
 	l.want(http.StatusOK, "web", "GET", list, nil, &listing)
@@ -44,12 +44,12 @@ func TestFileBrowserAccess(t *testing.T) {
 	}
 
 	// The host file guard still applies, and an app token is refused.
-	l.want(http.StatusForbidden, "web", "GET", route+"?path="+url.QueryEscape(l.cfg.StatePath()), nil, nil)
+	l.want(http.StatusForbidden, "web", "GET", route+"?path="+url.QueryEscape(atHost(l.cfg.StatePath())), nil, nil)
 	private := filepath.Join(l.cfg.StatePath(), name)
 	if err := os.WriteFile(private, []byte("private file"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	l.want(http.StatusForbidden, "web", "GET", route+"/content?path="+url.QueryEscape(private), nil, nil)
+	l.want(http.StatusForbidden, "web", "GET", route+"/content?path="+url.QueryEscape(atHost(private)), nil, nil)
 	app := l.newApp("browse")
 	l.want(http.StatusForbidden, app.Token, "GET", list, nil, nil)
 	l.want(http.StatusForbidden, app.Token, "GET", content, nil, nil)
@@ -126,9 +126,7 @@ func TestFileBrowserScope(t *testing.T) {
 	l.s.fileRoutes(mux, false)
 	req := func(t *testing.T, route, machine, path string, want int) *httptest.ResponseRecorder {
 		t.Helper()
-		if machine != "" {
-			path = machine + ":" + path
-		}
+		path = atRef(machine) + ":" + path
 		raw := "/v1/internal/web/files" + route + "?" + url.Values{"path": {path}}.Encode()
 		r := httptest.NewRequest(http.MethodGet, raw, nil)
 		if route == "/content" {
@@ -148,10 +146,7 @@ func TestFileBrowserScope(t *testing.T) {
 		if err := json.Unmarshal(w.Body.Bytes(), &list); err != nil {
 			t.Fatalf("listing at %q: %v", machine, err)
 		}
-		want := dir
-		if machine != "" {
-			want = machine + ":" + dir // a computer's answered as a place (名字:路径)
-		}
+		want := atRef(machine) + ":" + dir // answered as a place (<computer>@<node>:<path>)
 		if !list.Open || filepath.FromSlash(list.Path) != want || len(list.Entries) != 1 || list.Entries[0].Name != name {
 			t.Fatalf("folder at %q: %+v, want %s with %s", machine, list, dir, name)
 		}

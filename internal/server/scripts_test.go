@@ -15,7 +15,7 @@ import (
 func TestScripts(t *testing.T) {
 	t.Parallel()
 	l := start(t)
-	ch := l.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: l.work, Text: "first"})
+	ch := l.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: atHost(l.work), Text: "first"})
 	l.waitReply("web", ch, "ok: first")
 	first := l.agentOf(ch)
 	path := "/v1/internal/channels/" + ch + "/scripts"
@@ -149,7 +149,7 @@ func TestScripts(t *testing.T) {
 func TestScriptHops(t *testing.T) {
 	t.Parallel()
 	l := start(t)
-	ch := l.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: l.work, Text: "first"})
+	ch := l.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: atHost(l.work), Text: "first"})
 	l.waitReply("web", ch, "ok: first")
 	l.want(200, "web", "POST", "/v1/internal/channels/"+ch+"/scripts", api.NewScript{Name: "again", Run: `echo "@claude again"`,
 		On: []api.Trigger{{Message: &api.MessageTrigger{From: []string{"agent:" + l.agentOf(ch)}}}}}, nil)

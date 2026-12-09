@@ -153,7 +153,7 @@ func TestMachineGrant(t *testing.T) {
 	// however often it tries), a line at the computer's terminal.
 	for range 2 {
 		var raw string
-		if code := l.do("agent-in:s1", "POST", "/v1/internal/terms/run", api.TermRun{Computer: "box", Line: "id"}, &raw); code != http.StatusForbidden || !strings.Contains(raw, "no_shell") || !strings.Contains(raw, "card in this session") {
+		if code := l.do("agent-in:s1", "POST", "/v1/internal/terms/run", api.TermRun{Computer: atRef("box"), Line: "id"}, &raw); code != http.StatusForbidden || !strings.Contains(raw, "no_shell") || !strings.Contains(raw, "card in this session") {
 			t.Fatalf("shell off: %d %s", code, raw)
 		}
 	}
@@ -347,10 +347,10 @@ func TestLinkAtTheHostFromAComputer(t *testing.T) {
 		t.Fatal(err)
 	}
 	var raw string
-	if code := b.l.doWith(b.token, "POST", "/v1/internal/links", api.AttachPath{Path: "@:" + f}, &raw, nil); code != http.StatusForbidden {
+	if code := b.l.doWith(b.token, "POST", "/v1/internal/links", api.AttachPath{Path: atHost(f)}, &raw, nil); code != http.StatusForbidden {
 		t.Fatalf("a host file linked from box: %d %s", code, raw)
 	}
-	if code := b.l.do("socket", "POST", "/v1/internal/links", api.AttachPath{Path: "@:" + f}, &raw); code != 200 {
+	if code := b.l.do("socket", "POST", "/v1/internal/links", api.AttachPath{Path: atHost(f)}, &raw); code != 200 {
 		t.Fatalf("at the host: %d %s", code, raw)
 	}
 }

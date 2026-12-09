@@ -114,6 +114,9 @@ func TestJoinCode(t *testing.T) {
 	if err := l.s.st.SetMachine(box.ID, mustJSON(keptComputer{Computer: api.Computer{OS: "linux", Agents: []api.ExecAgent{}}, MachineID: "box-hash"})); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := l.s.gate().SetType(box.ID, api.TypeComputer); err != nil {
+		t.Fatal(err)
+	}
 	for _, name := range []string{"box", "BOX"} {
 		if st, _, e := l.pairFrom("", api.PairRequest{Name: name, OS: "linux", MachineID: "box-hash", JoinCode: c}); st != 409 || e.Code != "name_taken" {
 			t.Fatalf("by a taken name %q: %d %+v", name, st, e)

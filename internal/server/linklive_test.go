@@ -118,7 +118,7 @@ func TestLinkRemoteGuildEvents(t *testing.T) {
 		t.Fatal(err)
 	}
 	var made satori.Channel
-	a.wantSat(200, "web", "channel.create", map[string]any{"data": map[string]any{"name": "room"}, "_data": map[string]any{"cwd": a.work}}, &made)
+	a.wantSat(200, "web", "channel.create", map[string]any{"data": map[string]any{"name": "room"}, "_data": map[string]any{"cwd": atHost(a.work)}}, &made)
 	a.s.st.Assign(made.ID, g, true)
 	link := a.s.links.List()[0]
 	a.want(200, "socket", "PATCH", "/v1/internal/serverlinks/"+link.ID, api.ServerLinkPatch{Groups: &[]int64{g}}, nil)

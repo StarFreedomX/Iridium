@@ -800,34 +800,48 @@ func (s *Server) upgradeUsageModels() error {
 	return nil
 }
 
-// oldFolderRef is a place link's prefix in words (docs/plan.md "@"): ir:folder/<name>:, <…> round
-// it when it has a space.
-var oldFolderRef = regexp.MustCompile(`(<ir:folder/)([^:/\\<>\n]+):|(ir:folder/)([^\s:/\\<>()\[\]]+):`)
+// folderRef is a place link in words (docs/plan.md "@"): ir:folder/<where>, <…> round it when
+// it has a space.
+var folderRef = regexp.MustCompile(`(<ir:folder/)([^<>\n]+)>|(ir:folder/)([^\s()<>\[\]]+)`)
 
-// upgradeAtPlaces: a place is written <computer>@<node> (docs/node.md "名字"). A message's place
-// links that name this node's host by a reserved name (ir:folder/host:…) or another node by its
-// name alone (ir:folder/otae:…) are written @:… and @otae:…. A computer's (ir:folder/mac:…), a path here, are as they were. What is stored as a
-// key (a group's folder: <app ID>:<path>) never had a name.
+// upgradeAtPlaces: a place is written whole, <computer>@<node>:<path> (docs/node.md "名字"; kumo,
+// #4457). A message's place links are written so: a path alone (a path here) and a host's reserved
+// name are this node's host, host@<this one>; a node's name alone, or @<node>, that node's host,
+// host@<node>; a computer's name or ID alone, or <computer>@, a computer here, <computer>@<this
+// one>. What is stored as a key (a group's folder: <app ID>:<path>) has no names.
 func (s *Server) upgradeAtPlaces() error {
 	ms, err := s.st.MessagesWithText("ir:folder/")
 	if err != nil {
 		return err
 	}
+	own := s.ownName()
+	whole := func(where string) string {
+		name, path, ok := place.Split(where)
+		if !ok || place.IsDrive(where) {
+			return place.At("", own) + ":" + where
+		}
+		comp, node, at := place.Ref(name)
+		switch {
+		case at && comp != "" && node != "":
+			return where
+		case at:
+			return place.At(comp, cmp.Or(node, own)) + ":" + path
+		case place.IsHost(comp):
+			return place.At("", own) + ":" + path
+		}
+		if info, ok := s.gate().FindAppWhere(comp, isNode); ok {
+			return place.At("", info.Name) + ":" + path
+		}
+		return place.At(comp, own) + ":" + path
+	}
 	fixed := 0
 	for _, m := range ms {
-		text := oldFolderRef.ReplaceAllStringFunc(m.Text, func(ref string) string {
-			sub := oldFolderRef.FindStringSubmatch(ref)
-			head, name := sub[1]+sub[3], sub[2]+sub[4]
-			switch {
-			case place.IsHost(name):
-				return head + place.Here + ":"
-			case strings.HasPrefix(name, "@"):
-			default:
-				if _, ok := s.gate().FindAppWhere(name, isNode); ok {
-					return head + "@" + name + ":"
-				}
+		text := folderRef.ReplaceAllStringFunc(m.Text, func(ref string) string {
+			sub := folderRef.FindStringSubmatch(ref)
+			if sub[1] != "" {
+				return sub[1] + whole(sub[2]) + ">"
 			}
-			return ref
+			return sub[3] + whole(sub[4])
 		})
 		if text == m.Text {
 			continue
@@ -837,7 +851,7 @@ func (s *Server) upgradeAtPlaces() error {
 		}
 		fixed++
 	}
-	s.logf("server: upgrade: %d messages' places written <computer>@<node>", fixed)
+	s.logf("server: upgrade: %d messages' places written <computer>@<node>:<path>", fixed)
 	return nil
 }
 

@@ -116,6 +116,12 @@ func (s *Server) machineSeen(id string) {
 				s.logf("server: keeping machine %s: %v", id, err)
 			}
 		}
+		// An executor says hello as a computer: its app is one (named among the computers).
+		if info, ok := s.gate().Endpoint(id); ok && info.Kind == gate.KindChannel && !info.Host() && !isNode(info) && info.Type != api.TypeComputer {
+			if _, err := s.gate().SetType(id, api.TypeComputer); err != nil {
+				s.logf("server: computer %s: its type: %v", id, err)
+			}
+		}
 		if strings.HasPrefix(hi.Program, desktopProgram) {
 			s.ownByApp(id, hi.MachineID)
 		}
@@ -279,7 +285,7 @@ func (s *Server) computerOf(id string) *api.Computer { return s.computers()[id] 
 // isComputer reports whether app info is a computer: it paired as one, or its executor has
 // connected.
 func (s *Server) isComputer(info gate.EndpointInfo) bool {
-	return info.Kind == gate.KindChannel && !info.Host() && (info.Type == api.TypeComputer || s.st != nil && s.st.HasMachine(info.ID))
+	return info.Kind == gate.KindChannel && !info.Host() && info.Type == api.TypeComputer
 }
 
 func (s *Server) machineRoutes(mux *http.ServeMux) {

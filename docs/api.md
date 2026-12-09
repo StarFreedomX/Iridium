@@ -13,9 +13,9 @@ Iridium 自己的接口都在 `/v1/internal/` 下：Satori 规范的 internal �
 
 ### 节点和电脑（`docs/node.md`，2026-12-07）
 
-- 存的是 ID，写的是名字。名字在节点和电脑里唯一，本节点自己的名字（`server:name`，没设是主机名）也算；占了 409 `name_taken`。`host`、`主机`、`本机`、`local`、`Iridium` 保留，都指本节点；形如终端编号（`t-1a2b`）的名字不收。
+- 存的是 ID，写的是名字。名字按种类唯一（电脑和电脑比，节点和节点比，本节点自己的名字（`server:name`，没设是主机名）算节点的）；占了 409 `name_taken`。`host`、`主机`、`本机`、`local`、`Iridium` 保留，都指本节点；形如终端编号（`t-1a2b`）的名字不收。
 - 改名后旧名字留作别名（每个至多 8 个），照样找得到，回答里写新名字；别的应用拿走这个名字时别名作废。
-- 位置写 `名字:路径`；不带前缀是调用者自己的位置（会话所在的电脑，电脑上的 `ir` 是那台电脑，其余是本节点）。名字由收到请求的这个 Ir 解析。`C:\x`、`c:/x`、`C:` 是 Windows 盘符，不是名字。回答里电脑上的路径带前缀（`名字:路径`），调用者自己那台的不带。
+- 地点写作 `<电脑>@<节点>:路径`，主机写作 `host@<节点>`（`node.md`“名字”）；相对路径在 agent 运行的机器上从工作目录算起，在别处从家目录算起。名字由收到请求的这个 Ir 解析。`C:\x`、`c:/x`、`C:` 是 Windows 盘符，不是名字。写得不全 422 `bad_place`，写出全写。回答里的地点都写全。
 - 名字什么也找不到：422 `no_such_node` 或 `no_such_computer`；找到但没连着：409 `offline`。
 - `GET /v1/internal/nodes` → `Node[]`：`{id, name, kind, online, aliases}`，本节点在前（`kind: "self"`，`id` 空，`aliases` 是保留名），然后各个连过来的 Ir（`kind: "link"`，按名字）。
 - 每次配对都是新应用：不再按名字或机器标识认“同一台”（没有 `onHost`、`hostHome`、`under`）。
@@ -127,9 +127,9 @@ Iridium 自己的接口都在 `/v1/internal/` 下：Satori 规范的 internal �
 
 | 请求 | 正文 → 回答 | 说明 |
 |---|---|---|
-| `POST /v1/internal/guilds` | `NewGuild{path, name?}` → `Workspace` | 手动建文件夹组（kumo，2026-12-08）：`path` 是现在在的文件夹，写成地点（`名字:路径`，不带前缀是本机）。本机的：面板和本机；接入的电脑上的：主机或那台电脑的主人（同 `ir sh`，没主人的电脑照旧非访客），都要本人，agent 403。那台电脑没连上 409 `offline`，没有这个文件夹 422 `no_such_path`，已有这个文件夹的组 409。清掉这个文件夹“删过组”的标记；未分组里（不是手动放进去的）落在它下面的行归进来。回这个组（电脑上的带 `computer`、`computerName`、`folder`） |
+| `POST /v1/internal/guilds` | `NewGuild{path, name?}` → `Workspace` | 手动建文件夹组（kumo，2026-12-08）：`path` 是现在在的文件夹，写成地点（`<电脑>@<节点>:路径`）。本机的：面板和本机；接入的电脑上的：主机或那台电脑的主人（同 `ir sh`，没主人的电脑照旧非访客），都要本人，agent 403。那台电脑没连上 409 `offline`，没有这个文件夹 422 `no_such_path`，已有这个文件夹的组 409。清掉这个文件夹“删过组”的标记；未分组里（不是手动放进去的）落在它下面的行归进来。回这个组（电脑上的带 `computer`、`computerName`、`folder`） |
 | `PATCH /v1/internal/guilds/{id}` | `GuildPatch{name?, position?}` → `{ok}` | 文件夹组：`name` 改名；`position` 移到第几个（0 最前，和 `guilds` 的顺序一致；拖动或菜单上移下移）。以前的 `split`（按子文件夹拆开）去掉了（kumo，2026-12-01），拆开过的组照旧（`flat`）。只有面板和本机 |
-| `GET /v1/internal/folders?path=` | → `Folders` | 选择器：只列文件夹，不列隐藏的，按名字排；链接只在指向能进的文件夹时列。`path` 是地点（`名字:路径`）；为空或 `~` 是家目录（本机是第一个根）。`parent` 为空表示到顶了 |
+| `GET /v1/internal/folders?path=` | → `Folders` | 选择器：只列文件夹，不列隐藏的，按名字排；链接只在指向能进的文件夹时列。`path` 是地点（`<电脑>@<节点>:路径`）；路径为空或 `~` 是家目录（本机是第一个根）。`parent` 为空表示到顶了 |
 | `POST /v1/internal/folders` | `NewFolder` → `{path}` | 在 `path`（地点）里新建文件夹 `name`：`path` 要是文件浏览器看得到的（路上没有隐藏的），选择器的根外也行；`name` 不能以 `.` 开头，不能带 `/`、`\` 和 Windows 不许的字符（`:*?"<>`、竖线），最长 255 字节。已有 409 `exists`，系统不让 403 `no_permission`；别的 Iridium 的只读（403） |
 
 - 本机、电脑、别的 Iridium 是同一条路（`Server.folder` 的 `folder.Folder`，`internal/server/picker.go`），各处自己的限制照旧（本机的守卫、执行端的根、共享的文件夹）。本机的选择器默认只能在家目录里（配置 `folderRoots` 可改），先解析符号链接再比；`~/.ssh`、`~/.claude`、`~/.codex`、`~/.pi`、`~/.dsh` 和 Iridium 的状态、配置目录一律不给（403）。不存在 422 `no_such_path`。
@@ -154,10 +154,10 @@ Iridium 自己的接口都在 `/v1/internal/` 下：Satori 规范的 internal �
 | 请求 | 正文 → 回答 | 说明 |
 |---|---|---|
 | `POST /v1/internal/sessions/{id}/attach` | `{path}` → `FileRef` | 把本机文件当这个会话的附件（`ir api message.create -a`）：给它一个文件链接（同 `ir attach`，64MB 以内复制），`ref` 是链接 id、`path` 是原路径 |
-| `POST /v1/internal/links` | `{path}` → `FileLink` | 给文件一个文件链接（`ir attach`），见“文件链接”；`path` 是位置（`名字:路径`，不带前缀是调用者会话所在的电脑）；HTTP 上只给别的电脑上 agent 的 `ir`（会话 TOKEN）和别的 Iridium 转来的 agent（`{ref}`，`docs/link.md`“文件链接”） |
-| `GET /v1/internal/files?path=<位置>` | → `DirListing` | 列一层；`path` 是 `名字:路径`（电脑上的路径是它自己的写法，空是家目录） |
-| `GET /v1/internal/files/stat`、`files/read`、`PUT files/write`、`POST files/mkdir`（`?path=<电脑>:<路径>`） | | 文件夹的读写（`folderWire`，同 `linkPeer`），HTTP 上只给经 app 来的 agent 的 `ir`（`viaOnly`）：别的 Iridium 经 Link 转来的、在这边叫起的一轮里的 agent，只限这边的电脑，按这一轮的人（`link.md`“用叫它的人的电脑”）：它那边 `ir cp` 的读写。HTTP 上的 `links`、`files`、`files/copy` 也只给这样的 `ir` |
-| `POST /v1/internal/files/copy` | `{from 或 sources, to}` → NDJSON | 拷文件或文件夹（`ir cp`），两边都是位置（`名字:路径`，不带前缀是调用者自己的位置）。文件夹在那边一层层列出、这边逐个建目录写文件，链接不拷，目标已有东西 409，不覆盖；`sources` 是几个，一起放进 `to` 这个文件夹（没有就建），重名 409；最后一行带 `files`（几个文件）、`skipped`（略过的链接等）（kumo，2026-12-07）。单个文件：每 250ms 一行 `CopyProgress`，最后一行带 `path`、`sha256` 或 `error`。不论两边在哪（本机、电脑），都是同一个拷贝任务（`folder.Copies`）：由 Iridium 拷，`ir` 断了也接着拷；同样的请求还在拷时再来就接上。写到本机：先写目标旁的 `.<名字>.<key>.part`，拷断了（重启）再来从分片末尾接着拷；写到电脑：分块写进那边目标旁的分片，完了核对 sha256 再放到目标（不覆盖），断了分片删掉，不接续（执行端 `fs.write.part`）；没有这个能力的旧执行端仍限 4MB（413，开拷前就回）；目标已有文件 409。文件夹里的文件也逐个走这个任务，`ir` 断了，正在拷的那个拷完，后面的不拷 |
+| `POST /v1/internal/links` | `{path}` → `FileLink` | 给文件一个文件链接（`ir attach`），见“文件链接”；`path` 是地点（`<电脑>@<节点>:路径`）；HTTP 上只给别的电脑上 agent 的 `ir`（会话 TOKEN）和别的 Iridium 转来的 agent（`{ref}`，`docs/link.md`“文件链接”） |
+| `GET /v1/internal/files?path=<位置>` | → `DirListing` | 列一层；`path` 是地点 `<电脑>@<节点>:路径`（电脑上的路径是它自己的写法，空是家目录） |
+| `GET /v1/internal/files/stat`、`files/read`、`PUT files/write`、`POST files/mkdir`（`?path=<电脑>@<节点>:<路径>`） | | 文件夹的读写（`folderWire`，同 `linkPeer`），HTTP 上只给经 app 来的 agent 的 `ir`（`viaOnly`）：别的 Iridium 经 Link 转来的、在这边叫起的一轮里的 agent，只限这边的电脑，按这一轮的人（`link.md`“用叫它的人的电脑”）：它那边 `ir cp` 的读写。HTTP 上的 `links`、`files`、`files/copy` 也只给这样的 `ir` |
+| `POST /v1/internal/files/copy` | `{from 或 sources, to}` → NDJSON | 拷文件或文件夹（`ir cp`），两边都是地点（`<电脑>@<节点>:路径`）。文件夹在那边一层层列出、这边逐个建目录写文件，链接不拷，目标已有东西 409，不覆盖；`sources` 是几个，一起放进 `to` 这个文件夹（没有就建），重名 409；最后一行带 `files`（几个文件）、`skipped`（略过的链接等）（kumo，2026-12-07）。单个文件：每 250ms 一行 `CopyProgress`，最后一行带 `path`、`sha256` 或 `error`。不论两边在哪（本机、电脑），都是同一个拷贝任务（`folder.Copies`）：由 Iridium 拷，`ir` 断了也接着拷；同样的请求还在拷时再来就接上。写到本机：先写目标旁的 `.<名字>.<key>.part`，拷断了（重启）再来从分片末尾接着拷；写到电脑：分块写进那边目标旁的分片，完了核对 sha256 再放到目标（不覆盖），断了分片删掉，不接续（执行端 `fs.write.part`）；没有这个能力的旧执行端仍限 4MB（413，开拷前就回）；目标已有文件 409。文件夹里的文件也逐个走这个任务，`ir` 断了，正在拷的那个拷完，后面的不拷 |
 | `POST /v1/internal/cli` | `CLIRun{args, cwd}` → NDJSON `CLIOutput` | 执行端上的会话里 agent 的 `ir`（只认会话 TOKEN，见 `docs/exec.md`“远端的 ir”）：这边照常跑这条 `ir`，算那台机器的 Bot、代表这个会话；输出按行流回（`out`、`err`），最后一行 `exit` |
 
 规则：

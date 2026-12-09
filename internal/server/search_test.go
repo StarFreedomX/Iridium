@@ -38,8 +38,8 @@ func (l *live) toldList(ids ...string) {
 func TestRecallSearch(t *testing.T) {
 	t.Parallel()
 	l := start(t)
-	a := l.create(200, "web", api.NewSession{Cwd: l.work})
-	b := l.create(200, "web", api.NewSession{Cwd: l.work})
+	a := l.create(200, "web", api.NewSession{Cwd: atHost(l.work)})
+	b := l.create(200, "web", api.NewSession{Cwd: atHost(l.work)})
 	add := func(ch, kind, author, text, data string) {
 		if _, _, err := l.s.st.AddChannelMessage(store.ChannelMessage{Channel: ch, Author: author, Kind: kind, Text: text, Data: data}); err != nil {
 			t.Fatal(err)
@@ -122,7 +122,7 @@ func TestSearchScale(t *testing.T) {
 	}
 	made := time.Now()
 	for i := range chans {
-		ch := l.create(200, "web", api.NewSession{Cwd: l.work})
+		ch := l.create(200, "web", api.NewSession{Cwd: atHost(l.work)})
 		for j := range each {
 			kind, author, data := channel.KindUser, "web/kumo", ""
 			switch j % 3 {

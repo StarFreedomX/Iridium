@@ -32,7 +32,7 @@ func TestChannelRunningHearsOnlyWhatWakesIt(t *testing.T) {
 	t.Parallel()
 	l := start(t)
 
-	ch := l.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: l.work, Text: "hello"})
+	ch := l.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: atHost(l.work), Text: "hello"})
 	l.waitReply("web", ch, "ok: hello")
 
 	var ms api.ChannelMembers

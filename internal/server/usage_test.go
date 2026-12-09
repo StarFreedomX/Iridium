@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math"
 	"os"
+	"slices"
 	"testing"
 	"time"
 
@@ -100,19 +101,16 @@ func TestUsage(t *testing.T) {
 	l.want(403, bot, "GET", "/v1/internal/usage?app=local", nil, nil)
 	l.want(422, "socket", "GET", "/v1/internal/usage?app=nobody", nil, nil)
 	l.want(400, "socket", "GET", "/v1/internal/usage?days=0", nil, nil)
-	// At a computer: only its sessions' turns; none of these sessions is hosted at bot's.
-	var at api.Usage
-	l.want(200, "socket", "GET", "/v1/internal/usage?node=bot", nil, &at)
-	if len(at.Rows) != 0 {
-		t.Fatalf("at bot's computer: %+v", at.Rows)
-	}
+	// node= names a node alone: a computer is none.
+	l.want(422, "socket", "GET", "/v1/internal/usage?node=bot", nil, nil)
 	l.want(422, "socket", "GET", "/v1/internal/usage?node=nobody", nil, nil)
-	// A turn that ran there says so in its row, and is the computer's alone.
+	// A turn that ran there says so in its row.
 	if err := st.AddUsage(store.Usage{At: now.UnixMilli(), Terminal: owner, Session: "d", Machine: botID, Agent: "claude", Model: "haiku", Input: 3}); err != nil {
 		t.Fatal(err)
 	}
-	l.want(200, "socket", "GET", "/v1/internal/usage?node=bot", nil, &at)
-	if len(at.Rows) != 1 || at.Rows[0].Node != botID || at.Rows[0].Input != 3 || at.Terminals[botID].Name != "bot" {
+	var at api.Usage
+	l.want(200, "socket", "GET", "/v1/internal/usage", nil, &at)
+	if i := slices.IndexFunc(at.Rows, func(r api.UsageRow) bool { return r.Node == botID }); i < 0 || at.Rows[i].Input != 3 || at.Terminals[botID].Name != "bot" {
 		t.Fatalf("at bot's computer: %+v", at)
 	}
 	var here api.Usage

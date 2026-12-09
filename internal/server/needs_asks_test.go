@@ -27,7 +27,7 @@ func TestNeedsAsks(t *testing.T) {
 	u3 := caller{Identity: gate.Identity{App: gate.WebApp, Login: l.addPanel("pad")}}
 
 	// The ask is the agent's session's, not its channel's.
-	cr := l.agentOf(l.create(200, "socket", api.NewSession{Agent: api.AgentClaude, Cwd: l.work, Text: "please ASK"}))
+	cr := l.agentOf(l.create(200, "socket", api.NewSession{Agent: api.AgentClaude, Cwd: atHost(l.work), Text: "please ASK"}))
 	var ask api.Need
 	for end := time.Now().Add(10 * time.Second); ask.ID == "" && time.Now().Before(end); time.Sleep(20 * time.Millisecond) {
 		var ns api.Needs

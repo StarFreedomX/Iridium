@@ -27,7 +27,7 @@ func TestGuestAddsAndRemovesAgent(t *testing.T) {
 		json.Unmarshal([]byte(raw), &ms)
 		return code, ms
 	}
-	for _, bad := range []api.NewMember{{Agent: api.AgentClaude, Cwd: "/"}, {Session: w.otherAgent}, {Agent: api.AgentClaude, Node: "other"}, {Agent: api.AgentClaude, Mode: "bypassPermissions"}} {
+	for _, bad := range []api.NewMember{{Agent: api.AgentClaude, Cwd: atHost("/")}, {Session: w.otherAgent}, {Agent: api.AgentClaude, Node: "other"}, {Agent: api.AgentClaude, Mode: "bypassPermissions"}} {
 		if code, _ := add(w.a, bad); code < 400 {
 			t.Errorf("%+v: %d", bad, code)
 		}
@@ -179,15 +179,15 @@ func TestGuestMakesChannelInGroup(t *testing.T) {
 	if w.get('B', "/v1/internal/sessions/"+ch.ID, nil) != 200 {
 		t.Fatal("not seen by its maker")
 	}
-	if code, _ := mk(w.groupA, map[string]any{"cwd": ga + "/sub", "agent": "claude"}); code != 200 {
-		b, _ := json.Marshal(map[string]any{"guild_id": strconv.FormatInt(w.groupA, 10), "_data": map[string]any{"cwd": ga + "/sub", "agent": "claude"}})
+	if code, _ := mk(w.groupA, map[string]any{"cwd": atHost(ga + "/sub"), "agent": "claude"}); code != 200 {
+		b, _ := json.Marshal(map[string]any{"guild_id": strconv.FormatInt(w.groupA, 10), "_data": map[string]any{"cwd": atHost(ga + "/sub"), "agent": "claude"}})
 		_, raw := w.do('B', "POST", "/v1/channel.create", b, "")
 		t.Fatalf("under its group's folder, with an agent: %d %s", code, raw)
 	}
 	for _, bad := range []struct {
 		guild int64
 		ext   map[string]any
-	}{{0, map[string]any{"cwd": ga}}, {w.groupA, map[string]any{"cwd": l.work}}, {w.groupA, map[string]any{"cwd": ga + "/../gb"}}, {w.groupB, map[string]any{}},
+	}{{0, map[string]any{"cwd": atHost(ga)}}, {w.groupA, map[string]any{"cwd": atHost(l.work)}}, {w.groupA, map[string]any{"cwd": atHost(ga + "/../gb")}}, {w.groupB, map[string]any{}},
 		{w.groupA, map[string]any{"members": map[string]any{"people": []string{"*"}}}}} {
 		if code, _ := mk(bad.guild, bad.ext); code < 400 {
 			t.Errorf("%d %v: %d", bad.guild, bad.ext, code)

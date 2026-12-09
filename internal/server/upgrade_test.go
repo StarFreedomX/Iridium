@@ -24,7 +24,7 @@ import (
 func TestUpgradeFileRefs(t *testing.T) {
 	t.Parallel()
 	b := start(t)
-	ch := b.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: b.work, Text: "first"})
+	ch := b.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: atHost(b.work), Text: "first"})
 	b.waitReply("web", ch, "ok: first")
 	agent := b.agentOf(ch)
 	f := uploadInto(t, b, agent, "pic.png", []byte("\x89PNG\r\n\x1a\n"))
@@ -270,7 +270,7 @@ func TestUpgradeLinkLogins(t *testing.T) {
 func TestUpgradeWakeWeb(t *testing.T) {
 	t.Parallel()
 	b := start(t)
-	ch := b.create(200, "socket", api.NewSession{Agent: api.AgentClaude, Cwd: b.work})
+	ch := b.create(200, "socket", api.NewSession{Agent: api.AgentClaude, Cwd: atHost(b.work)})
 	agent := store.AgentMember(b.agentOf(ch))
 	on := func() string {
 		var ms api.ChannelMembers
@@ -531,9 +531,12 @@ func TestUpgradeAtPlaces(t *testing.T) {
 	if _, _, err := b.s.gate().CreateApp("otae", linkAppType); err != nil {
 		t.Fatal(err)
 	}
-	ch := b.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: b.work})
-	old := "[ir](ir:folder/host:~/ir) [x](ir:folder/主机:/x) [o](ir:folder/otae:/srv) [m](ir:folder/mac:/Users/k) [p](ir:folder//home/k) [s](<ir:folder/host:/a b>) host:/plain"
-	want := "[ir](ir:folder/@:~/ir) [x](ir:folder/@:/x) [o](ir:folder/@otae:/srv) [m](ir:folder/mac:/Users/k) [p](ir:folder//home/k) [s](<ir:folder/@:/a b>) host:/plain"
+	ch := b.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: atHost(b.work)})
+	old := "[ir](ir:folder/host:~/ir) [x](ir:folder/主机:/x) [o](ir:folder/otae:/srv) [m](ir:folder/mac:/Users/k) [p](ir:folder//home/k) [s](<ir:folder/host:/a b>) " +
+		"[a](ir:folder/@:/y) [b](ir:folder/@otae:/z) [c](ir:folder/mac@otae:/w) [d](ir:folder/C:/win) host:/plain"
+	own := b.s.ownName()
+	want := "[ir](ir:folder/host@" + own + ":~/ir) [x](ir:folder/host@" + own + ":/x) [o](ir:folder/host@otae:/srv) [m](ir:folder/mac@" + own + ":/Users/k) [p](ir:folder/host@" + own + ":/home/k) [s](<ir:folder/host@" + own + ":/a b>) " +
+		"[a](ir:folder/host@" + own + ":/y) [b](ir:folder/host@otae:/z) [c](ir:folder/mac@otae:/w) [d](ir:folder/host@" + own + ":C:/win) host:/plain"
 	seq, _, err := b.s.st.AddChannelMessage(store.ChannelMessage{Channel: ch, Kind: channel.KindUser, Text: old})
 	if err != nil {
 		t.Fatal(err)

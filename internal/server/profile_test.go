@@ -53,7 +53,7 @@ func TestMemoryAndRoles(t *testing.T) {
 	if len(roles) != 1 {
 		t.Fatalf("the roles: %+v", roles)
 	}
-	third := l.agentOf(l.create(200, "web", api.NewSession{Role: "claude", Cwd: l.work, Text: "hello"}))
+	third := l.agentOf(l.create(200, "web", api.NewSession{Role: "claude", Cwd: atHost(l.work), Text: "hello"}))
 	// Its role's name is not its name (kumo, 2026-12-06): the tests give it one (testNames).
 	if name := l.s.ch.Name(third); name == "claude" || name == "" {
 		t.Errorf("its name %q", name)

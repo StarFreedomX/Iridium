@@ -99,7 +99,7 @@ ir run [--secret 名,…] -- 命令 …
 - 接口说明 `internal/irhelp/api.txt`：一个接口一行（方法 路径 正文 -> 回答 说明 view=），按话题分段，测试核对它和服务端注册的路由一条不差。接口下面缩进的行是它的说明（字段的意思、默认值），列表里只在行尾标 `[more]`，`ir api help <方法 路径>`（或 `satori.方法`、实际发的路径；方法和 `internal/` 可省，省了列这个路径的每个方法；几个用逗号隔开，依次打出）才打出来；名字什么也对不上时说最近的几条和它的话题，`ir api` 调到不存在的路径或 Satori 方法回 404 时也附上这句（kumo，2026-12-07）；按词找时连带含这个词的说明行。系统提示列出全部接口的名字（不带字段），字段用 `ir api help <接口>` 查（kumo，2026-12-07；取代 2026-11-11 只写几个常用接口的做法）。
 - 回答是 ndjson 的（远端命令行的输出、拷贝的进度）边收边打：命令行的输出原样，退出码照它；拷贝在终端上画进度，最后一行 `路径 大小 sha256`。`--wait` 在 `GET internal/sessions/{id}` 上等回合结束。
 - `message.create` 和带 `_data.text` 的 `channel.create` 不带 `--wait` 也等到 agent 接了这条再返回（最多 15 秒），紧接着的 `ir wait` 等的才是这一回合；带 `--wait` 等回合结束、打印回复。回 202 `{need}`（agent 要邀请、要人填凭据）时 `--wait` 等人决定，只说结果。
-- 位置和路径服务端认（`server/places.go`）：`应用名:路径`、`@:路径`（2026-12-09 起 `<电脑>@<节点>:路径`，`node.md`“名字”）、`~/x`；相对路径和 `.` 从调用者会话的目录起（会话在那台电脑上时），否则要整路径。新会话的 `cwd`、`internal/links`、`attach`、`internal/files`、`_data.paths` 都这样。
+- 地点服务端认（`server/places.go`）：`<电脑>@<节点>:路径`，主机 `host@<节点>`（`node.md`“名字”）；路径可以是 `~/x`；相对路径和 `.` 在 agent 运行的机器上从工作目录算起，在别处从家目录算起。新会话的 `cwd`、`internal/links`、`attach`、`internal/files`、`_data.paths` 都这样。
 - `ir api` 带 `X-Iridium-Agent`（规则同管理命令：环境里有 agent 的会话变量，或 stdin/stdout 不全是终端），agent 拿不到秘密、批不了需要。
 - `new`、`message.create` 可加 `--wait`；`new` 可选 `--model`、`--approve`。`wait` 退出码：0 结束，2 需要你，1 出错/已退出。
 - 组不能手建、删除、挪会话（2026-11-08），只能改名。
@@ -235,7 +235,7 @@ ir run [--secret 名,…] -- 命令 …   {{名}}、{{file:名}} 换进参数，
 - 别的机器的 agent 由那台机器自己的 Iridium 驱动，经服务端连接进这边的频道；执行端以后只管文件和终端（kumo，2026-12-04，取代 2026-11-08 的“不做节点、不做两个 Iridium 之间对等互用”）。服务端连接见 `docs/link.md`，执行端见 `docs/exec.md`（dsh 插件、接入码）。
 - 接入单向，电脑归个人（kumo，2026-12-04）：人在这边的网页拿带接入码的一行，在那台机器上跑，电脑直接归他；桌面应用登录即接入；agent 申请的走两边的请求卡。主机上的应用不带 Agent（主机的 agent 只归主机）。见 `docs/exec.md`“接入码”。
 - 第三方插件不进核心（用户，2026-11-09）：OMD（oh-my-dsh）这类 DSH Desktop 插件，Iridium 只收 dsh 插件经 `held.*` 给的通用数据（附加功能：开关、可用与否、名字、选项），不写认识它们的代码；翻译放在 dsh 插件的可选子插件里（`adapters/omd.js`），有那个插件才启用。见 `docs/exec.md`“附加功能”。
-- `ir` 认位置 `应用名:路径`：`ir new <agent> <位置>`、`ir sh`、`ir cp`；列目录 `ir api internal/files path==名字:路径`。`ir sh` 经执行端的 `run`，老执行端退回 hold 方式。
+- `ir` 认地点 `<电脑>@<节点>:路径`：`ir new <agent> <地点>`、`ir sh`、`ir cp`；列目录 `ir api internal/files path==<电脑>@<节点>:路径`。`ir sh` 经执行端的 `run`，老执行端退回 hold 方式。
 - 平台（用户，2026-11-08）：Linux、Mac 发布完整的 Iridium，也能当电脑接入；Windows 版不再发布，Windows 用 dsh 插件接入（接入的 Windows 代码留着，要的人自己构建）。不做代码签名和公证：命令行下载、`iridium push`、自更新都不经浏览器，不会被 Gatekeeper 拦；Mac arm64 要的 ad-hoc 签名 Go 链接时自带。Mac 上服务用 launchd，holder 各有一个监管进程（见 `deploy.md` “macOS”）。
 - 用户要用的都在这一个二进制里（2026-11-06）：`iridium install`、`ir update`、`ir public`，以及 `iridium push <用户@主机>`（经 ssh 把自己装到另一个账号或机器、或换成新版）和 `iridium node new <账号>`（在本机建账号、装一个 Iridium，sudo 一次）。脚本只给从源码构建的开发者用。
 

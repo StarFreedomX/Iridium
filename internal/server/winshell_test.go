@@ -69,38 +69,38 @@ func TestTermRunShells(t *testing.T) {
 	}
 
 	// At Windows: no sh, a line or a shell.
-	refused(api.TermRun{Computer: "win", Line: "dir"}, 422, "use_cmd_or_ps", "ir cmd win -- <command line> runs it by cmd.exe, ir ps win -- <command line> by PowerShell")
-	refused(api.TermRun{Computer: "win", Line: "dir", With: "sh"}, 422, "use_cmd_or_ps", "win is Windows")
-	refused(api.TermRun{Computer: "win", Shell: true}, 422, "use_cmd_or_ps", "win is Windows")
+	refused(api.TermRun{Computer: atRef("win"), Line: "dir"}, 422, "use_cmd_or_ps", "ir cmd "+atRef("win")+" -- <command line> runs it by cmd.exe, ir ps "+atRef("win")+" -- <command line> by PowerShell")
+	refused(api.TermRun{Computer: atRef("win"), Line: "dir", With: "sh"}, 422, "use_cmd_or_ps", atRef("win")+" is Windows")
+	refused(api.TermRun{Computer: atRef("win"), Shell: true}, 422, "use_cmd_or_ps", atRef("win")+" is Windows")
 	// cmd and ps: run there by cmd.exe, by Windows PowerShell (no pwsh there).
-	ran(api.TermRun{Computer: "win", Line: "dir", With: "cmd"}, `"cmd.exe"`)
-	ran(api.TermRun{Computer: "win", Line: "Get-Date", With: "ps"}, `"powershell.exe"`)
+	ran(api.TermRun{Computer: atRef("win"), Line: "dir", With: "cmd"}, `"cmd.exe"`)
+	ran(api.TermRun{Computer: atRef("win"), Line: "Get-Date", With: "ps"}, `"powershell.exe"`)
 	// Past Windows' limit on a command line: refused, said how long.
-	refused(api.TermRun{Computer: "win", Line: strings.Repeat("x", 8192), With: "cmd"}, 422, "line_too_long", "the command line is 8192 characters: ir cmd takes at most 8191")
-	refused(api.TermRun{Computer: "win", Line: strings.Repeat("x", 11801), With: "ps"}, 422, "line_too_long", "ir ps takes at most 11800")
-	ran(api.TermRun{Computer: "win", Line: strings.Repeat("x", 11800), With: "ps"}, `"powershell.exe"`)
+	refused(api.TermRun{Computer: atRef("win"), Line: strings.Repeat("x", 8192), With: "cmd"}, 422, "line_too_long", "the command line is 8192 characters: ir cmd takes at most 8191")
+	refused(api.TermRun{Computer: atRef("win"), Line: strings.Repeat("x", 11801), With: "ps"}, 422, "line_too_long", "ir ps takes at most 11800")
+	ran(api.TermRun{Computer: atRef("win"), Line: strings.Repeat("x", 11800), With: "ps"}, `"powershell.exe"`)
 	// One from before ir ps: cmd as it always ran, ps refused.
-	ran(api.TermRun{Computer: "oldwin", Line: "dir", With: "cmd"}, `"cmd.exe"`)
-	refused(api.TermRun{Computer: "oldwin", Line: "Get-Date", With: "ps"}, 422, "ps_unsupported", "the Iridium at oldwin is older")
+	ran(api.TermRun{Computer: atRef("oldwin"), Line: "dir", With: "cmd"}, `"cmd.exe"`)
+	refused(api.TermRun{Computer: atRef("oldwin"), Line: "Get-Date", With: "ps"}, 422, "ps_unsupported", "the Iridium at "+atRef("oldwin")+" is older")
 	// Not Windows: no cmd, no ps; sh as ever.
-	refused(api.TermRun{Computer: "pc", Line: "ls", With: "cmd"}, 422, "use_sh", "pc is not Windows (")
-	refused(api.TermRun{Computer: "pc", Line: "ls", With: "ps"}, 422, "use_sh", "ir sh pc -- <command line>")
-	refused(api.TermRun{Computer: "@", Line: "ls", With: "cmd"}, 422, "use_sh", "is not Windows")
+	refused(api.TermRun{Computer: atRef("pc"), Line: "ls", With: "cmd"}, 422, "use_sh", atRef("pc")+" is not Windows (")
+	refused(api.TermRun{Computer: atRef("pc"), Line: "ls", With: "ps"}, 422, "use_sh", "ir sh "+atRef("pc")+" -- <command line>")
+	refused(api.TermRun{Computer: atRef(""), Line: "ls", With: "cmd"}, 422, "use_sh", "is not Windows")
 	var sc api.TermScreen
-	l.want(200, "socket", "POST", "/v1/internal/terms/run", api.TermRun{Computer: "pc", Line: "echo sh-$((1+1))", With: "sh"}, &sc)
+	l.want(200, "socket", "POST", "/v1/internal/terms/run", api.TermRun{Computer: atRef("pc"), Line: "echo sh-$((1+1))", With: "sh"}, &sc)
 	if sc.Text != "sh-2" || sc.Exit == nil || *sc.Exit != 0 {
 		t.Errorf("sh at pc: %+v", sc)
 	}
 	// What is not a shell, and cmd or ps with nothing to run.
-	refused(api.TermRun{Computer: "win", Line: "ls", With: "bash"}, 400, "", "with: sh, cmd or ps")
-	refused(api.TermRun{Computer: "win", Shell: true, With: "cmd"}, 400, "", "no command")
+	refused(api.TermRun{Computer: atRef("win"), Line: "ls", With: "bash"}, 400, "", "with: sh, cmd or ps")
+	refused(api.TermRun{Computer: atRef("win"), Shell: true, With: "cmd"}, 400, "", "no command")
 	// The places named where one is not found say which are Windows.
-	refused(api.TermRun{Computer: "nowhere", Line: "id"}, 422, "no_such_computer", "win (Windows: ir cmd, ir ps)")
+	refused(api.TermRun{Computer: atRef("nowhere"), Line: "id"}, 422, "no_such_computer", atRef("win")+" (Windows: ir cmd, ir ps)")
 
 	// This Iridium's own computer on Windows: no sh at host.
 	was := hostOS
 	hostOS = "windows"
 	t.Cleanup(func() { hostOS = was })
-	refused(api.TermRun{Computer: "@", Line: "dir"}, 422, "use_cmd_or_ps", "is Windows")
-	refused(api.TermRun{Computer: "nowhere", Line: "id"}, 422, "no_such_computer", "Yours to use: @"+l.s.ownName()+" (Windows: ir cmd, ir ps), ")
+	refused(api.TermRun{Computer: atRef(""), Line: "dir"}, 422, "use_cmd_or_ps", "is Windows")
+	refused(api.TermRun{Computer: atRef("nowhere"), Line: "id"}, 422, "no_such_computer", "Yours to use: "+atRef("")+" (Windows: ir cmd, ir ps), ")
 }

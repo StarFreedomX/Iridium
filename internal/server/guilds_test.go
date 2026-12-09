@@ -46,21 +46,21 @@ func TestCreateGuild(t *testing.T) {
 		t.Fatal(err)
 	}
 	for who, b := range map[string]*browser{"a guest": pad} {
-		if code := b.do("POST", route, api.NewGuild{Path: proj}, nil); code != 403 {
+		if code := b.do("POST", route, api.NewGuild{Path: atHost(proj)}, nil); code != 403 {
 			t.Errorf("here, by %s: %d, want 403", who, code)
 		}
 	}
-	if code := l.do("agent", "POST", route, api.NewGuild{Path: proj}, nil); code != 403 {
+	if code := l.do("agent", "POST", route, api.NewGuild{Path: atHost(proj)}, nil); code != 403 {
 		t.Errorf("here, by an agent: %d, want 403", code)
 	}
 	var g api.Workspace
-	if code := otae.do("POST", route, api.NewGuild{Path: proj}, &g); code != 200 || g.Path != proj || g.Name != "proj" || g.Computer != "" {
+	if code := otae.do("POST", route, api.NewGuild{Path: atHost(proj)}, &g); code != 200 || g.Path != proj || g.Name != "proj" || g.Computer != "" {
 		t.Fatalf("here, by one who manages: %d %+v", code, g)
 	}
-	if code := l.do("socket", "POST", route, api.NewGuild{Path: proj}, nil); code != 409 {
+	if code := l.do("socket", "POST", route, api.NewGuild{Path: atHost(proj)}, nil); code != 409 {
 		t.Errorf("a group of that folder twice: %d, want 409", code)
 	}
-	if code := l.do("socket", "POST", route, api.NewGuild{Path: filepath.Join(l.work, "none")}, nil); code != 422 {
+	if code := l.do("socket", "POST", route, api.NewGuild{Path: atHost(filepath.Join(l.work, "none"))}, nil); code != 422 {
 		t.Errorf("no such folder here: %d, want 422", code)
 	}
 
@@ -112,7 +112,7 @@ func TestCreateGuild(t *testing.T) {
 		}
 	}
 	// A channel made there before any group: in none.
-	ch, err := l.s.create(context.Background(), caller{Identity: gate.Identity{App: gate.WebApp, Login: me.Login}}, api.NewSession{Cwd: "mac:" + there})
+	ch, err := l.s.create(context.Background(), caller{Identity: gate.Identity{App: gate.WebApp, Login: me.Login}}, api.NewSession{Cwd: "mac@" + l.s.ownName() + ":" + there})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -120,15 +120,15 @@ func TestCreateGuild(t *testing.T) {
 		t.Fatalf("a channel at a computer put in group %d by itself", ws)
 	}
 	for who, b := range map[string]*browser{"another login": otae, "a guest": pad} {
-		if code := b.do("POST", route, api.NewGuild{Path: "mac:" + there}, nil); code != 403 {
+		if code := b.do("POST", route, api.NewGuild{Path: atRef("mac") + ":" + there}, nil); code != 403 {
 			t.Errorf("at mac, by %s: %d, want 403", who, code)
 		}
 	}
-	if code := kumo.do("POST", route, api.NewGuild{Path: "mac:" + filepath.ToSlash(filepath.Join(home, "none"))}, nil); code != 422 {
+	if code := kumo.do("POST", route, api.NewGuild{Path: atRef("mac") + ":" + filepath.ToSlash(filepath.Join(home, "none"))}, nil); code != 422 {
 		t.Errorf("no such folder at mac: %d, want 422", code)
 	}
 	g = api.Workspace{}
-	if code := kumo.do("POST", route, api.NewGuild{Path: "mac:" + there + "/"}, &g); code != 200 {
+	if code := kumo.do("POST", route, api.NewGuild{Path: atRef("mac") + ":" + there + "/"}, &g); code != 200 {
 		t.Fatalf("at mac, by its owner: %d", code)
 	}
 	if g.Path != mac+":"+there || g.Computer != mac || g.ComputerName != "mac" || g.Folder != there || g.Name != "app" {
@@ -138,7 +138,7 @@ func TestCreateGuild(t *testing.T) {
 		t.Errorf("the channel there: in %d, want %d", ws, g.ID)
 	}
 	var h api.Workspace
-	if code := l.do("socket", "POST", route, api.NewGuild{Path: "mac:" + other, Name: "其他"}, &h); code != 200 || h.Name != "其他" || h.Computer != mac {
+	if code := l.do("socket", "POST", route, api.NewGuild{Path: atRef("mac") + ":" + other, Name: "其他"}, &h); code != 200 || h.Name != "其他" || h.Computer != mac {
 		t.Errorf("at mac, by the host: %d %+v", code, h)
 	}
 	ws, err := l.s.Discover.Workspaces()
@@ -156,7 +156,7 @@ func TestCreateGuild(t *testing.T) {
 			t.Fatal("mac never went")
 		}
 	}
-	if code := kumo.do("POST", route, api.NewGuild{Path: "mac:" + home}, nil); code != 409 {
+	if code := kumo.do("POST", route, api.NewGuild{Path: atRef("mac") + ":" + home}, nil); code != 409 {
 		t.Errorf("at mac, offline: %d, want 409", code)
 	}
 }

@@ -102,7 +102,7 @@ func TestRestartOverHTTP(t *testing.T) {
 	}
 
 	d := runDaemon(t, cfg, st, l)
-	created, _ := createAt(t, c, d.base, api.NewSession{Agent: api.AgentClaude, Cwd: work, Text: "first"})
+	created, _ := createAt(t, c, d.base, api.NewSession{Agent: api.AgentClaude, Cwd: atHost(work), Text: "first"})
 	// The channel made, and its agent's session: the ask, the context and the state are the
 	// session's; what is said to it is said in the channel.
 	ch := created

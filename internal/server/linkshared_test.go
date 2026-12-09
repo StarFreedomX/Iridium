@@ -24,8 +24,8 @@ func TestLinkSharedGroups(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	inA := a.create(200, "socket", api.NewSession{Cwd: a.work})
-	inB := a.create(200, "socket", api.NewSession{Cwd: a.work})
+	inA := a.create(200, "socket", api.NewSession{Cwd: atHost(a.work)})
+	inB := a.create(200, "socket", api.NewSession{Cwd: atHost(a.work)})
 	a.s.st.Assign(inA, ga, true)
 	a.s.st.Assign(inB, gb, true)
 	a.wantSat(200, "socket", "message.create", map[string]any{"channel_id": inA, "content": "words in ga"}, nil)
@@ -72,7 +72,7 @@ func TestLinkSharedGroups(t *testing.T) {
 	}
 	b.wantSat(422, "web", "message.list", map[string]any{"channel_id": node + "/" + inB}, nil)
 	// An agent of B (its turn the host's) reads what B's people do.
-	agentB := "agent-in:" + b.create(200, "socket", api.NewSession{Cwd: b.work})
+	agentB := "agent-in:" + b.create(200, "socket", api.NewSession{Cwd: atHost(b.work)})
 	b.wantSat(200, agentB, "message.list", map[string]any{"channel_id": node + "/" + inA}, nil)
 	// No such Iridium.
 	b.wantSat(422, "web", "message.list", map[string]any{"channel_id": "nobody/" + inA}, nil)

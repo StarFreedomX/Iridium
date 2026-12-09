@@ -52,14 +52,54 @@ func (s *Server) callerNode(ir string) (app, name string) {
 	return "", ir
 }
 
-// isCallerNode: name names the Iridium of link ir.
-func (s *Server) isCallerNode(ir, name string) bool {
-	app, there := s.callerNode(ir)
-	if gate.NameKey(name) == gate.NameKey(there) {
+// callerApp is the app here of the Iridium link ir is to ("" none).
+func (s *Server) callerApp(ir string) string {
+	app, _ := s.callerNode(ir)
+	return app
+}
+
+// isCallerNode: name names the Iridium of link ir, for c in a turn it called: by its name here,
+// or by its own name there (what it writes its places with: callerOwnName).
+func (s *Server) isCallerNode(ctx context.Context, c caller, ir, name string) bool {
+	if _, there := s.callerNode(ir); gate.NameKey(name) == gate.NameKey(there) {
 		return true
 	}
-	node, err := s.nodeRef(name)
-	return app != "" && err == nil && node == app
+	own, err := s.callerOwnName(ctx, c, ir)
+	return err == nil && own != "" && gate.NameKey(name) == gate.NameKey(own)
+}
+
+// callerApps is GET internal/apps at the Iridium link ir is to, as it answers the person c's turn
+// is for.
+func (s *Server) callerApps(ctx context.Context, c caller, ir string) (api.Apps, error) {
+	var apps api.Apps
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	b, err := s.callerDo(ctx, c.session, ir, http.MethodGet, "/v1/internal/apps", nil)
+	if err == nil {
+		err = json.Unmarshal(b, &apps)
+	}
+	return apps, err
+}
+
+// callerOwnName is the own name of the Iridium link ir is to: a place there is written
+// <computer>@<it> there.
+func (s *Server) callerOwnName(ctx context.Context, c caller, ir string) (string, error) {
+	apps, err := s.callerApps(ctx, c, ir)
+	if err == nil && apps.OwnName == "" {
+		err = fmt.Errorf("%w: the Iridium this turn was called from tells no name of its own (older)", errOffline)
+	}
+	return apps.OwnName, err
+}
+
+// callerPlace is place (<computer>@<node>, node the name here of the Iridium link ir is to) as
+// written there: <computer>@<its own name>.
+func (s *Server) callerPlace(ctx context.Context, c caller, ir, ref string) (string, error) {
+	own, err := s.callerOwnName(ctx, c, ir)
+	if err != nil {
+		return "", err
+	}
+	comp, _, _ := place.Ref(ref)
+	return place.At(comp, own), nil
 }
 
 // farComputer is a place at the Iridium that called a turn its person may use, as it lists them
@@ -74,13 +114,7 @@ type farComputer struct {
 // nobody's). As a turn is called, that Iridium may not know yet whose it is.
 func (s *Server) callerComputers(ctx context.Context, c caller, ir string) ([]farComputer, error) {
 	who, _ := s.actsAs(c.session)
-	var apps api.Apps
-	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
-	defer cancel()
-	b, err := s.callerDo(ctx, c.session, ir, http.MethodGet, "/v1/internal/apps", nil)
-	if err == nil {
-		err = json.Unmarshal(b, &apps)
-	}
+	apps, err := s.callerApps(ctx, c, ir)
 	if err != nil {
 		return nil, err
 	}
@@ -193,8 +227,12 @@ func (s *Server) farRoute(w http.ResponseWriter, r *http.Request) (*http.Request
 		if err != nil || kind != placeCaller {
 			return r, false // here, or refused here
 		}
-		comp, _, _ := place.Ref(name)
-		req.Computer = place.At(comp, "") // as written there
+		there, err := s.callerPlace(r.Context(), c, ir, name)
+		if err != nil {
+			s.error(w, err)
+			return r, true
+		}
+		req.Computer = there
 		setJSON(r, req)
 		return r, s.farRun(w, r, c, ir)
 	case strings.HasPrefix(p, "/v1/internal/terms/"):

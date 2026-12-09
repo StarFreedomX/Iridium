@@ -1,6 +1,8 @@
 package server
 
 import (
+	"cmp"
+	"context"
 	"errors"
 	"fmt"
 	"net/http"
@@ -10,7 +12,6 @@ import (
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/gate"
 	"github.com/kumoSleeping/iridium/internal/place"
-	"github.com/kumoSleeping/iridium/internal/session"
 )
 
 // Nodes and computers by name (docs/node.md "名字"): what is kept is an ID, a name is what a
@@ -77,31 +78,36 @@ func (s *Server) computerRef(ref string) (string, error) {
 	info, ok := s.gate().FindApp(ref)
 	switch {
 	case ok && isNode(info):
-		return "", fmt.Errorf("%w: %s is a node, another Iridium: write @%s", errNoComputer, info.Name, info.Name)
+		return "", fmt.Errorf("%w: %s is a node, another Iridium: write %s", errNoComputer, info.Name, place.At("", info.Name))
 	case ok:
 		return "", fmt.Errorf("%w: %s is an app, no computer", errNoComputer, info.Name)
 	}
 	return "", fmt.Errorf("%w: %s", errNoComputer, ref)
 }
 
-// computerInfo is the computer ref names (its ID, name or an old name) among the computers alone
-// (a node or an app may have its name: kumo #4310).
+// computerInfo is the computer ref names among this node's computers alone: its ID, its name
+// (or an old one), or its place's whole prefix <computer>@<this node> (a node or an app may have
+// its name: kumo #4310).
 func (s *Server) computerInfo(ref string) (gate.EndpointInfo, bool) {
-	return s.gate().FindAppWhere(strings.TrimSpace(ref), s.isComputer)
+	ref = strings.TrimSpace(ref)
+	if comp, node, at := place.Ref(ref); at {
+		if gate.NameKey(node) != gate.NameKey(s.ownName()) {
+			return gate.EndpointInfo{}, false
+		}
+		ref = comp
+	}
+	return s.gate().FindAppWhere(ref, s.isComputer)
 }
 
-// findComputer is the computer ref names (its ID, name or an old name), among the computers
-// alone: paired as one, or its executor seen or connected; or an executor connected by an ID the
-// gate has no app of (tests, the dsh plugin's).
+// findComputer is computerInfo's computer's ID, or an executor connected by an ID the gate has no
+// computer of (tests, the dsh plugin's).
 func (s *Server) findComputer(ref string) (string, bool) {
 	ref = strings.TrimSpace(ref)
 	if ref == "" {
 		return "", false
 	}
-	if info, ok := s.gate().FindAppWhere(ref, func(info gate.EndpointInfo) bool {
-		return s.isComputer(info) || s.Remote != nil && s.Remote.Find(info.ID) != nil
-	}); ok {
-		return info.ID, true // its executor seen, though not paired as a computer (tests, the dsh plugin's)
+	if info, ok := s.computerInfo(ref); ok {
+		return info.ID, true
 	}
 	if s.Remote != nil {
 		if mc := s.Remote.Find(ref); mc != nil {
@@ -109,6 +115,46 @@ func (s *Server) findComputer(ref string) (string, bool) {
 		}
 	}
 	return "", false
+}
+
+// appRef is the app or login of ir_web ref names where any may be meant: its ID; a computer or a
+// node by its place's whole prefix (<computer>@<this node>, host@<node>; host@<this node> the
+// host); any other app or a login by its name. A computer's or a node's bare name is none.
+func (s *Server) appRef(ref string) (gate.EndpointInfo, bool) {
+	ref = strings.TrimSpace(ref)
+	if info, ok := s.gate().Endpoint(ref); ok {
+		return info, true
+	}
+	if comp, node, at := place.Ref(ref); at {
+		switch {
+		case !strings.EqualFold(comp, place.Host):
+			return s.computerInfo(ref)
+		case gate.NameKey(node) == gate.NameKey(s.ownName()):
+			return s.gate().Endpoint(gate.HostID)
+		}
+		return s.gate().FindAppWhere(node, isNode)
+	}
+	isPlace := func(info gate.EndpointInfo) bool { return s.isComputer(info) || isNode(info) }
+	if info, ok := s.gate().Find(ref); ok && !isPlace(info) {
+		return info, true
+	}
+	return s.gate().FindAppWhere(ref, func(info gate.EndpointInfo) bool { return !isPlace(info) })
+}
+
+// appMiss is the error for ref, no app or login of appRef's: the bare name of a computer or of
+// another Iridium says how it is written.
+func (s *Server) appMiss(ref string) error {
+	var whole []string
+	if info, ok := s.gate().FindAppWhere(ref, s.isComputer); ok {
+		whole = append(whole, place.At(info.Name, s.ownName()))
+	}
+	if info, ok := s.gate().FindAppWhere(ref, isNode); ok {
+		whole = append(whole, place.At("", info.Name))
+	}
+	if len(whole) == 0 {
+		return fmt.Errorf("%w: %s", gate.ErrNotFound, ref)
+	}
+	return fmt.Errorf("%w: %s; write %s", gate.ErrNotFound, ref, strings.Join(whole, " or "))
 }
 
 // Place kinds (placeRef).
@@ -121,89 +167,123 @@ const (
 	placeCaller                    // a computer of the Iridium that called the caller's turn (callerFiles)
 )
 
-// placeRef is the place ref names for c (docs/node.md "名字"; kumo, 2026-12-09:
-// computer@node), the one resolver of them, and its kind: "" this node's host, a computer's app
-// ID (computerRef), another Iridium linked here (its app ID), whose files are those of the
-// groups it shares, or, in a turn another Iridium called (calledAt), a place there, as
-// <computer>@<node> (placeCaller; its host @<node>), for that one to decide. The computer is
-// looked up among that node's computers alone, the node among the nodes alone; a name on the
-// wrong side says what to write. What it answers it takes
-// again as it is (an app's ID too). An agent another Iridium runs (viaLink) has its own place
-// there, not here.
+// placeRef is the place ref (a place's prefix, <computer>@<node>) names for c (docs/node.md "名字";
+// kumo, 2026-12-09, #4457), the one resolver of them, and its kind: "" this node's host, a
+// computer's app ID here, another Iridium linked here (its app ID; its host: what it shares), or,
+// in a turn another Iridium called (calledAt), a place there as <computer>@<node> (placeCaller),
+// for that one to decide. The node is looked up among the nodes alone (this one by its own name,
+// or an app ID), the computer among that node's computers ("host" its host). One not whole, or a
+// name on the wrong side, says what to write.
 func (s *Server) placeRef(c caller, ref string) (string, placeKind, error) {
 	ref = strings.TrimSpace(ref)
-	if s.viaLink(c) && ref == c.via { // no prefix (ownPlace)
-		return "", placeComputer, fmt.Errorf("%w: a path of its own is read where it runs; here, one at a computer (<computer>:<path>, @%s:<path> its host). %s", session.ErrBadRequest, s.ownName(), s.termPlaces(c))
-	}
-	if ref == "" {
-		return "", placeHere, nil
-	}
 	comp, node, at := place.Ref(ref)
-	if !at {
-		// An app's ID, as answered: a node's too.
-		if info, ok := s.gate().Endpoint(ref); ok && isNode(info) {
-			return info.ID, placeNode, nil
+	if !at || comp == "" || node == "" {
+		return "", placeComputer, s.notWhole(ref, comp, node, at)
+	}
+	// The node: this one, one linked here (the one that called c's turn: there, for it to say), or
+	// the one that called c's turn by its own name.
+	id, ir := "", s.calledAt(c)
+	if gate.NameKey(node) != gate.NameKey(s.ownName()) {
+		info, ok := s.gate().FindAppWhere(node, isNode)
+		switch {
+		case ok && ir != "" && s.callerApp(ir) == info.ID:
+			return place.At(comp, s.nodeOf(ir)), placeCaller, nil
+		case ok:
+			id = info.ID
+		case ir != "" && s.isCallerNode(context.Background(), c, ir, node):
+			return place.At(comp, s.nodeOf(ir)), placeCaller, nil
+		default:
+			if cid, found := s.findComputer(node); found {
+				return "", placeComputer, place.Whole(ref, place.At(s.placeName(cid), s.ownName()))
+			}
+			return "", placeNode, fmt.Errorf("%w: %s (GET internal/nodes lists them)", errNoNode, node)
 		}
-		id, err := s.computerHere(ref)
-		return id, placeComputer, err
 	}
-	// The node: the one that called c's turn, another, or here (none, this one's name or an old
-	// one of it: isSelf).
-	if ir := s.calledAt(c); ir != "" && s.isCallerNode(ir, node) {
-		return place.At(comp, s.nodeOf(ir)), placeCaller, nil
-	}
-	id, err := s.nodeRef(node)
-	if err != nil {
-		if cid, cerr := s.computerRef(node); cerr == nil && cid != "" {
-			return "", placeComputer, fmt.Errorf("%w: %s is a computer: write %s", errNoNode, node, node)
+	host := strings.EqualFold(comp, place.Host)
+	switch {
+	case !host && place.IsHost(comp):
+		return "", placeComputer, place.Whole(ref, place.At("", node))
+	case id == "" && host:
+		return "", placeHere, nil
+	case id == "":
+		cid, found := s.findComputer(comp)
+		if !found {
+			if info, ok := s.gate().FindAppWhere(comp, isNode); ok {
+				return "", placeComputer, place.Whole(ref, place.At("", info.Name))
+			}
+			return "", placeComputer, fmt.Errorf("%w: %s", errNoComputer, ref)
 		}
-		return "", placeNode, err
-	}
-	if id == "" {
-		if comp == "" {
-			return "", placeHere, nil
-		}
-		id, err := s.computerHere(comp)
-		return id, placeComputer, err
-	}
-	if comp != "" {
-		return "", placeNode, fmt.Errorf("%w: %s is %s's: another Iridium's computers are reached in a turn its people called; here, what it shares (@%s:<path>)", errNoComputer, ref, s.nodeName(id), s.nodeName(id))
+		return cid, placeComputer, nil
+	case !host:
+		return "", placeNode, fmt.Errorf("%w: %s is %s's: another Iridium's computers are reached in a turn its people called; here, what it shares (%s:<path>)", errNoComputer, ref, s.nodeName(id), place.At("", s.nodeName(id)))
 	}
 	return id, placeNode, nil
 }
 
-// computerHere is the computer here name names, written where a computer is: one by that name
-// first (a computer's name is unique among computers alone: one may share a node's, kumo #4310),
-// else what notComputer says of a node's name, else computerRef's answer.
-func (s *Server) computerHere(name string) (string, error) {
-	if id, ok := s.findComputer(name); ok {
-		return id, nil
+// placeID is app resolved as placeRef answers it (an ID: "" this node's host, a computer's or a
+// node's app ID, <computer>@<node> at the Iridium that called c's turn), or as a place's whole
+// prefix (placeRef).
+func (s *Server) placeID(c caller, app string) (string, placeKind, error) {
+	if app == "" || app == gate.HostID {
+		return "", placeHere, nil
 	}
-	if err := s.notComputer(name); err != nil {
-		return "", err
+	if info, ok := s.gate().Endpoint(app); ok && info.Kind == gate.KindChannel {
+		if isNode(info) {
+			return app, placeNode, nil
+		}
+		return app, placeComputer, nil
 	}
-	return s.computerRef(name)
+	if s.Remote != nil && s.Remote.Find(app) != nil {
+		return app, placeComputer, nil
+	}
+	return s.placeRef(c, app)
 }
 
-// notComputer: name, written where a computer is, is a node: a host's reserved name or this
-// node's name, or another node's; the error says what to write.
-func (s *Server) notComputer(name string) error {
-	node := ""
-	if name != "" && s.isSelf(name) {
-		node = s.ownName()
-	} else if info, ok := s.gate().FindAppWhere(name, isNode); ok {
-		node = info.Name
+// notWhole is the error for ref (comp, node, at as place.Ref cut it), a place's prefix not whole:
+// the whole one it would be.
+func (s *Server) notWhole(ref, comp, node string, at bool) error {
+	own := s.ownName()
+	switch {
+	case !at && comp == "":
+		return place.Whole(ref, place.At("", own))
+	case !at:
+		if info, ok := s.gate().FindAppWhere(comp, isNode); ok {
+			return place.Whole(ref, place.At("", info.Name))
+		}
+		if gate.NameKey(comp) == gate.NameKey(own) || place.IsHost(comp) {
+			return place.Whole(ref, place.At("", own))
+		}
+		return place.Whole(ref, place.At(comp, own))
+	case comp == "":
+		return place.Whole(ref, place.At("", cmp.Or(node, own)))
 	}
-	if node == "" {
-		return nil
-	}
-	return place.OldForm(name, node)
+	return place.Whole(ref, place.At(comp, own))
 }
 
-// ownPlace is the computer a place written without a prefix is at for c: where its ir came from
-// (caller.via: its computer's executor, or another Iridium that runs it, none here), its
-// session's (an old session run at a computer's executor), the computer's own (ir there with its
-// TOKEN), else this node's ("").
+// bareWhole is the error for path p written with no place: the whole one it would be at c's own
+// computer (ownPlace), else at this node's host.
+func (s *Server) bareWhole(c caller, p string) error {
+	name := ""
+	if info, ok := s.gate().Endpoint(s.ownPlace(c)); ok && s.isComputer(info) {
+		name = info.Name
+	}
+	return place.Whole(p, place.At(name, s.ownName()))
+}
+
+// placeName is computer id's name ("" this node's host: host).
+func (s *Server) placeName(id string) string {
+	if id == "" {
+		return place.Host
+	}
+	if info, ok := s.gate().Endpoint(id); ok && info.Name != "" {
+		return info.Name
+	}
+	return id
+}
+
+// ownPlace is the computer c is at: where its ir came from (caller.via: its computer's executor,
+// or another Iridium that runs it, none here), its session's (an old session run at a computer's
+// executor), the computer's own (ir there with its TOKEN), else this node's ("").
 func (s *Server) ownPlace(c caller) string {
 	if c.via != "" {
 		return c.via
@@ -217,14 +297,14 @@ func (s *Server) ownPlace(c caller) string {
 	return ""
 }
 
-// placeOf is p as written (<place>:<path>, or a path at c's own place) split into its place
-// (placeRef) and the path there.
+// placeOf is p as written (<computer>@<node>:<path>, or <app ID>:<path> as the page writes one at
+// a computer or another Iridium) split into its place (placeID) and the path there.
 func (s *Server) placeOf(c caller, p string) (computer, path string, err error) {
 	name, path, ok := place.Split(p)
-	if !ok {
-		return s.ownPlace(c), p, nil
+	if !ok || name == gate.HostID {
+		return "", "", s.bareWhole(c, p)
 	}
-	computer, _, err = s.placeRef(c, name)
+	computer, _, err = s.placeID(c, name)
 	return computer, path, err
 }
 
@@ -239,15 +319,6 @@ func (s *Server) nodeName(id string) string {
 	return id
 }
 
-// ambiguous answers err when it is a name more than one app has (gate.Resolve); false otherwise.
-func ambiguous(w http.ResponseWriter, err error) bool {
-	if !errors.As(err, new(*gate.AmbiguousError)) {
-		return false
-	}
-	refuse(w, http.StatusUnprocessableEntity, "ambiguous_name", err.Error())
-	return true
-}
-
 // placeError answers a name that resolved to nothing, or a place not reached now; false for any
 // other error, left to the caller.
 func placeError(w http.ResponseWriter, err error) bool {
@@ -258,9 +329,7 @@ func placeError(w http.ResponseWriter, err error) bool {
 		refuse(w, http.StatusUnprocessableEntity, "no_such_computer", err.Error())
 	case errors.Is(err, errOffline):
 		refuse(w, http.StatusConflict, "offline", err.Error())
-	case errors.As(err, new(*gate.AmbiguousError)):
-		refuse(w, http.StatusUnprocessableEntity, "ambiguous_name", err.Error())
-	case errors.Is(err, place.ErrOldForm):
+	case errors.Is(err, place.ErrForm):
 		refuse(w, http.StatusUnprocessableEntity, "bad_place", err.Error())
 	default:
 		return false

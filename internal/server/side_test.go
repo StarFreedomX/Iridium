@@ -15,7 +15,7 @@ import (
 func TestSide(t *testing.T) {
 	t.Parallel()
 	l := start(t)
-	ch := l.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: l.work, Text: "first"})
+	ch := l.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: atHost(l.work), Text: "first"})
 	l.waitReply("web", ch, "ok: first")
 	l.want(200, "web", "POST", "/v1/internal/channels/"+ch+"/read", api.Read{Seq: 1}, nil)
 	l.want(200, "web", "PUT", "/v1/internal/favorites", api.Favorites{Channels: []string{ch}}, nil)
@@ -73,7 +73,7 @@ func jsonInto(b []byte, v any) bool { return json.Unmarshal(b, v) == nil }
 func TestSideHost(t *testing.T) {
 	t.Parallel()
 	l := start(t)
-	ch := l.create(200, "socket", api.NewSession{Agent: api.AgentClaude, Cwd: l.work, Text: "first"})
+	ch := l.create(200, "socket", api.NewSession{Agent: api.AgentClaude, Cwd: atHost(l.work), Text: "first"})
 	l.waitReply("socket", ch, "ok: first")
 	host := caller{Identity: gate.HostIdentity, socket: true}
 	favs := func() []api.SideRow {
@@ -111,7 +111,7 @@ func TestSideHost(t *testing.T) {
 func TestSideLocalGuest(t *testing.T) {
 	t.Parallel()
 	l := start(t)
-	ch := l.create(200, "socket", api.NewSession{Agent: api.AgentClaude, Cwd: l.work, Text: "first"})
+	ch := l.create(200, "socket", api.NewSession{Agent: api.AgentClaude, Cwd: atHost(l.work), Text: "first"})
 	l.waitReply("socket", ch, "ok: first")
 	l.want(200, "socket", "PUT", "/v1/internal/favorites", api.Favorites{Channels: []string{ch}}, nil)
 	var me api.Me

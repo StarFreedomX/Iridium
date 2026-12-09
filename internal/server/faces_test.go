@@ -21,7 +21,7 @@ import (
 func TestFacesKeptForGood(t *testing.T) {
 	t.Parallel()
 	l := start(t)
-	a := l.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: l.work, Text: "first"})
+	a := l.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: atHost(l.work), Text: "first"})
 	l.waitReply("web", a, "ok: first")
 	picture := func(c uint8) string {
 		var b bytes.Buffer

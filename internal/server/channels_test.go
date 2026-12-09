@@ -116,7 +116,7 @@ func (l *live) waitSaid(as, id string, parts ...string) []string {
 func TestChannelOfSeveral(t *testing.T) {
 	t.Parallel()
 	l := start(t)
-	ch := l.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: l.work, Text: "first"})
+	ch := l.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: atHost(l.work), Text: "first"})
 	l.waitReply("web", ch, "ok: first")
 	first := l.agentOf(ch)
 
@@ -483,7 +483,7 @@ func TestSentPointsAtRecordNow(t *testing.T) {
 	t.Parallel()
 	s, cfg, work := setupWith(t, func(o *session.Options) { o.ReadEvery = time.Hour })
 	l := serveLive(t, s, cfg, work, nil)
-	ch := l.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: l.work, Text: "first"})
+	ch := l.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: atHost(l.work), Text: "first"})
 	l.waitReply("web", ch, "ok: first")
 	first := l.agentOf(ch)
 	p, err := l.s.m.Messages(first, -1, -1)
@@ -509,7 +509,7 @@ func TestSentPointsAtRecordNow(t *testing.T) {
 func TestChannelPeople(t *testing.T) {
 	t.Parallel()
 	l := start(t)
-	ch := l.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: l.work, Text: "first"})
+	ch := l.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: atHost(l.work), Text: "first"})
 	l.waitReply("web", ch, "ok: first")
 	first := l.agentOf(ch)
 	tok := l.newApp("bot")
@@ -614,8 +614,8 @@ func TestRemoteBareChannelOwn(t *testing.T) {
 	if _, _, err := l.s.gate().CreateApp("remote-pc", api.TypeComputer); err != nil {
 		t.Fatal(err)
 	}
-	agent := l.agentOf(l.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: l.work}))
-	body := createBody(api.NewSession{Cwd: "remote-pc:" + l.work})
+	agent := l.agentOf(l.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: atHost(l.work)}))
+	body := createBody(api.NewSession{Cwd: "remote-pc@" + l.s.ownName() + ":" + l.work})
 	for _, c := range []struct {
 		as  string
 		own bool
@@ -638,7 +638,7 @@ func TestRemoteBareChannelOwn(t *testing.T) {
 func TestChannelSendCheckAndRecv(t *testing.T) {
 	t.Parallel()
 	l := start(t)
-	ch := l.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: l.work, Text: "first"})
+	ch := l.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: atHost(l.work), Text: "first"})
 	l.waitReply("web", ch, "ok: first")
 	first := l.agentOf(ch)
 	var ms api.ChannelMembers
@@ -764,7 +764,7 @@ func TestChannelSendCheckAndRecv(t *testing.T) {
 func TestChannelQuoteAndAll(t *testing.T) {
 	t.Parallel()
 	l := start(t)
-	ch := l.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: l.work, Text: "first"})
+	ch := l.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: atHost(l.work), Text: "first"})
 	l.waitReply("web", ch, "ok: first")
 	// Named by a person: no line of its title follows the words an agent is given there.
 	l.wantSat(200, "socket", "channel.update", map[string]any{"channel_id": ch, "data": map[string]any{"name": "hall"}}, nil)
@@ -880,7 +880,7 @@ func turnsOf(ins []api.Injection) []api.Injection {
 func TestChannelCallRunFiles(t *testing.T) {
 	t.Parallel()
 	l := start(t)
-	ch := l.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: l.work, Text: "first"})
+	ch := l.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: atHost(l.work), Text: "first"})
 	l.waitReply("web", ch, "ok: first")
 	first := l.agentOf(ch)
 	l.want(200, "web", "PATCH", "/v1/internal/channels/"+ch+"/members/agent:"+first, map[string]any{"on": []api.Trigger{}}, nil)
@@ -957,12 +957,12 @@ func TestMemberSeesItsChannel(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	ch := l.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: b, Text: "first"})
+	ch := l.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: atHost(b), Text: "first"})
 	l.waitReply("web", ch, "ok: first")
 	first := l.agentOf(ch)
-	apart := l.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: b, Text: "apart"})
+	apart := l.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: atHost(b), Text: "apart"})
 	var ms api.ChannelMembers
-	l.want(200, "web", "POST", "/v1/internal/channels/"+ch+"/members", api.NewMember{Agent: api.AgentClaude, Nick: "away", Cwd: a}, &ms)
+	l.want(200, "web", "POST", "/v1/internal/channels/"+ch+"/members", api.NewMember{Agent: api.AgentClaude, Nick: "away", Cwd: atHost(a)}, &ms)
 	l.want(200, "web", "POST", "/v1/internal/channels/"+ch+"/members", api.NewMember{Agent: api.AgentClaude, Nick: "near"}, &ms)
 	by := map[string]string{}
 	for _, m := range ms.Members {
@@ -1058,8 +1058,8 @@ func TestArchivedBack(t *testing.T) {
 func TestChannelForwardFiles(t *testing.T) {
 	t.Parallel()
 	l := start(t)
-	from := l.create(200, "socket", api.NewSession{Cwd: l.work})
-	to := l.create(200, "socket", api.NewSession{Cwd: l.work})
+	from := l.create(200, "socket", api.NewSession{Cwd: atHost(l.work)})
+	to := l.create(200, "socket", api.NewSession{Cwd: atHost(l.work)})
 	l.wantSat(200, "socket", "message.create", map[string]any{"channel_id": from,
 		"content": `look<img src="data:image/png;base64,` + testagent.TinyPNG + `" title="a.png"/>`}, nil)
 	last := func(ch string) satori.Message {
@@ -1106,7 +1106,7 @@ func TestNoNameTillChosen(t *testing.T) {
 	l := start(t)
 	l.s.ch.GiveName = nil // as Iridium is: no name given
 	var made satori.Channel
-	l.wantSat(200, "web", "channel.create", map[string]any{"_data": map[string]any{"cwd": l.work}}, &made)
+	l.wantSat(200, "web", "channel.create", map[string]any{"_data": map[string]any{"cwd": atHost(l.work)}}, &made)
 	ch := made.ID
 	// Two of one role: no name, its role's neither.
 	var role api.Role

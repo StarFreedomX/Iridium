@@ -1,12 +1,12 @@
 {
   "apps": {
-    "a1": "mac",
-    "a2": "Win PC",
-    "a3": "工作站",
-    "a4": "dev.box",
-    "n1": "@otae",
+    "a1": "mac@Kumo-2",
+    "a2": "Win PC@Kumo-2",
+    "a3": "工作站@Kumo-2",
+    "a4": "dev.box@Kumo-2",
+    "n1": "host@otae",
     "a5": "pc@otae",
-    "h": "@Kumo-2"
+    "": "host@Kumo-2"
   },
   "split": [
     {
@@ -77,13 +77,13 @@
       "path": "/a"
     },
     {
-      "in": "@otae:~/x",
-      "name": "@otae",
+      "in": "host@otae:~/x",
+      "name": "host@otae",
       "path": "~/x"
     },
     {
-      "in": "@:/x",
-      "name": "@",
+      "in": "host@Kumo-2:/x",
+      "name": "host@Kumo-2",
       "path": "/x"
     }
   ],
@@ -91,12 +91,12 @@
     {
       "app": "a1",
       "path": "/tmp",
-      "out": "mac:/tmp"
+      "out": "mac@Kumo-2:/tmp"
     },
     {
       "app": "a2",
       "path": "C:\\Users\\k",
-      "out": "Win PC:C:\\Users\\k"
+      "out": "Win PC@Kumo-2:C:\\Users\\k"
     },
     {
       "app": "a5",
@@ -106,12 +106,12 @@
     {
       "app": "n1",
       "path": "~/x",
-      "out": "@otae:~/x"
+      "out": "host@otae:~/x"
     },
     {
       "app": "",
       "path": "~/ir",
-      "out": "@:~/ir"
+      "out": "host@Kumo-2:~/ir"
     },
     {
       "app": "gone",

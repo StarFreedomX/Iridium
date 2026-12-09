@@ -115,11 +115,11 @@ func TestLinkRemoteChannels(t *testing.T) {
 		t.Fatal(err)
 	}
 	var made satori.Channel
-	a.wantSat(200, "web", "channel.create", map[string]any{"data": map[string]any{"name": "room"}, "_data": map[string]any{"cwd": a.work}}, &made)
+	a.wantSat(200, "web", "channel.create", map[string]any{"data": map[string]any{"name": "room"}, "_data": map[string]any{"cwd": atHost(a.work)}}, &made)
 	room := made.ID
-	a.wantSat(200, "web", "channel.create", map[string]any{"data": map[string]any{"name": "hall"}, "_data": map[string]any{"cwd": a.work}}, &made)
+	a.wantSat(200, "web", "channel.create", map[string]any{"data": map[string]any{"name": "hall"}, "_data": map[string]any{"cwd": atHost(a.work)}}, &made)
 	hall := made.ID
-	other := a.create(200, "socket", api.NewSession{Cwd: a.work})
+	other := a.create(200, "socket", api.NewSession{Cwd: atHost(a.work)})
 	a.s.st.Assign(room, g, true)
 	a.s.st.Assign(hall, g, true)
 	a.s.st.Assign(other, h, true)
@@ -240,8 +240,8 @@ func TestLinkRemoteChannels(t *testing.T) {
 	said(room, "hi from B, again")
 
 	// Two agents of B: a login each, by their own names; Mio is -2 in room alone.
-	agent1 := b.create(200, "socket", api.NewSession{Cwd: b.work})
-	agent2 := b.agentOf(b.create(200, "socket", api.NewSession{Agent: api.AgentClaude, Cwd: b.work})) // an agent of its kind
+	agent1 := b.create(200, "socket", api.NewSession{Cwd: atHost(b.work)})
+	agent2 := b.agentOf(b.create(200, "socket", api.NewSession{Agent: api.AgentClaude, Cwd: atHost(b.work)})) // an agent of its kind
 	if err := b.s.ch.SetName(agent1, "Mio"); err != nil {
 		t.Fatal(err)
 	}
@@ -401,7 +401,7 @@ func remoteRoom(t *testing.T, a, b *live) (node, room, whose string) {
 		t.Fatal(err)
 	}
 	var made satori.Channel
-	a.wantSat(200, "web", "channel.create", map[string]any{"data": map[string]any{"name": "room"}, "_data": map[string]any{"cwd": a.work}}, &made)
+	a.wantSat(200, "web", "channel.create", map[string]any{"data": map[string]any{"name": "room"}, "_data": map[string]any{"cwd": atHost(a.work)}}, &made)
 	a.s.st.Assign(made.ID, g, true)
 	link := a.s.links.List()[0]
 	a.want(200, "socket", "PATCH", "/v1/internal/serverlinks/"+link.ID, api.ServerLinkPatch{Groups: &[]int64{g}}, nil)
@@ -598,7 +598,7 @@ func TestLinkRemoteReads(t *testing.T) {
 	}
 
 	// An agent reads the channel: kept, by its member.
-	agent := b.create(200, "socket", api.NewSession{Cwd: b.work})
+	agent := b.create(200, "socket", api.NewSession{Cwd: atHost(b.work)})
 	var ml satori.BidiList[satori.Message]
 	b.wantSat(200, "agent-in:"+agent, "message.list", map[string]any{"channel_id": here}, &ml)
 	if seq, err := b.s.st.ChannelReadOf(here, store.AgentMember(agent)); err != nil || seq < mustSeq(t, sent[0].ID)+1 {
@@ -621,7 +621,7 @@ func TestLinkRemoteWake(t *testing.T) {
 	if _, err := b.s.gate().SetOwner(node, otae.ID); err != nil {
 		t.Fatal(err)
 	}
-	home := b.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: b.work, Text: "first"})
+	home := b.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: atHost(b.work), Text: "first"})
 	b.waitReply("web", home, "ok: first")
 	agent := b.agentOf(home)
 	// It has spoken there once: its login at A.
@@ -770,7 +770,7 @@ func TestLinkRemoteRecord(t *testing.T) {
 	a.waitSaid("web", room, "That is all of it.")
 	// An agent of a channel not shared, and one in none.
 	var made satori.Channel
-	a.wantSat(200, "web", "channel.create", map[string]any{"data": map[string]any{"name": "hall"}, "_data": map[string]any{"cwd": a.work}}, &made)
+	a.wantSat(200, "web", "channel.create", map[string]any{"data": map[string]any{"name": "hall"}, "_data": map[string]any{"cwd": atHost(a.work)}}, &made)
 	a.want(200, "web", "POST", "/v1/internal/channels/"+made.ID+"/members", api.NewMember{Agent: api.AgentClaude, Nick: "Rio"}, nil)
 	hidden := ""
 	a.want(200, "web", "GET", "/v1/internal/channels/"+made.ID+"/members", nil, &ms)
@@ -779,7 +779,7 @@ func TestLinkRemoteRecord(t *testing.T) {
 			hidden = m.Session
 		}
 	}
-	lone := a.create(200, "socket", api.NewSession{Cwd: a.work})
+	lone := a.create(200, "socket", api.NewSession{Cwd: atHost(a.work)})
 
 	rec := node + "/" + worker
 	var page satori.BidiList[satori.Message]
@@ -829,7 +829,7 @@ func TestLinkRemoteAgentState(t *testing.T) {
 	}
 	var there api.SessionState
 	a.want(200, "web", "GET", "/v1/internal/sessions/"+worker, nil, &there)
-	lone := a.create(200, "socket", api.NewSession{Cwd: a.work})
+	lone := a.create(200, "socket", api.NewSession{Cwd: atHost(a.work)})
 
 	rec := node + "/" + worker
 	var st api.SessionState

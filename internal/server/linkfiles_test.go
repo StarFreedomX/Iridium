@@ -46,7 +46,7 @@ func TestLinkFolders(t *testing.T) {
 	if !ok || node.Name == "" {
 		t.Fatalf("A at B: %+v", node)
 	}
-	at := func(p string) string { return url.QueryEscape("@" + node.Name + ":" + p) }
+	at := func(p string) string { return url.QueryEscape("host@" + node.Name + ":" + p) }
 
 	// Nothing shared: nothing there.
 	b.want(422, "socket", "GET", "/v1/internal/files?path="+at(g), nil, nil)
@@ -65,12 +65,12 @@ func TestLinkFolders(t *testing.T) {
 		names = append(names, e.Name)
 	}
 	slices.Sort(names)
-	if !slices.Equal(names, []string{"a.txt", "sub"}) || !l.ReadOnly || l.Path != "@"+node.Name+":"+filepath.ToSlash(g) {
+	if !slices.Equal(names, []string{"a.txt", "sub"}) || !l.ReadOnly || l.Path != "host@"+node.Name+":"+filepath.ToSlash(g) {
 		t.Fatalf("listed: %+v", l)
 	}
 	// The file browser opens at its first shared folder; a file read whole.
-	b.want(200, "web", "GET", "/v1/internal/web/files?path="+url.QueryEscape("@"+node.Name+":"), nil, &l)
-	if l.Path != "@"+node.Name+":"+filepath.ToSlash(g) {
+	b.want(200, "web", "GET", "/v1/internal/web/files?path="+url.QueryEscape("host@"+node.Name+":"), nil, &l)
+	if l.Path != "host@"+node.Name+":"+filepath.ToSlash(g) {
 		t.Fatalf("opened at: %+v", l)
 	}
 	var body string
@@ -79,11 +79,11 @@ func TestLinkFolders(t *testing.T) {
 	}
 	// Copied here (ir cp otae:<path> <here>); never there.
 	var raw string
-	b.do("socket", "POST", "/v1/internal/files/copy", api.Copy{From: "@" + node.Name + ":" + filepath.Join(g, "a.txt"), To: filepath.Join(b.work, "a.txt")}, &raw)
+	b.do("socket", "POST", "/v1/internal/files/copy", api.Copy{From: "host@" + node.Name + ":" + filepath.Join(g, "a.txt"), To: atHost(filepath.Join(b.work, "a.txt"))}, &raw)
 	if got, err := os.ReadFile(filepath.Join(b.work, "a.txt")); err != nil || string(got) != "hello" {
 		t.Fatalf("copied: %q %v %s", got, err, raw)
 	}
-	b.do("socket", "POST", "/v1/internal/files/copy", api.Copy{From: filepath.Join(b.work, "a.txt"), To: "@" + node.Name + ":" + filepath.Join(g, "c.txt")}, &raw)
+	b.do("socket", "POST", "/v1/internal/files/copy", api.Copy{From: atHost(filepath.Join(b.work, "a.txt")), To: "host@" + node.Name + ":" + filepath.Join(g, "c.txt")}, &raw)
 	if _, err := os.Stat(filepath.Join(g, "c.txt")); err == nil {
 		t.Fatalf("copied there: %s", raw)
 	}
@@ -98,7 +98,7 @@ func TestLinkFolders(t *testing.T) {
 	if code := b.do("web", "GET", "/v1/internal/web/files/content?path="+at(filepath.Join(g, ".env")), nil, nil); code == 200 {
 		t.Fatal("a dot name read")
 	}
-	b.want(403, "socket", "POST", "/v1/internal/folders", api.NewFolder{Path: "@" + node.Name + ":" + g, Name: "x"}, nil)
+	b.want(403, "socket", "POST", "/v1/internal/folders", api.NewFolder{Path: "host@" + node.Name + ":" + g, Name: "x"}, nil)
 	if _, err := os.Stat(filepath.Join(g, "x")); err == nil {
 		t.Fatal("made at A")
 	}
@@ -110,9 +110,9 @@ func TestLinkFolders(t *testing.T) {
 		t.Fatalf("opened outside: %v", err)
 	}
 	// Added to a channel at B by a place at A: A's agent, in that folder.
-	ch := b.create(200, "web", api.NewSession{Cwd: b.work})
+	ch := b.create(200, "web", api.NewSession{Cwd: atHost(b.work)})
 	var ms api.ChannelMembers
-	b.want(200, "web", "POST", "/v1/internal/channels/"+ch+"/members", api.NewMember{Agent: api.AgentClaude, Cwd: "@" + node.Name + ":" + filepath.Join(g, "sub")}, &ms)
+	b.want(200, "web", "POST", "/v1/internal/channels/"+ch+"/members", api.NewMember{Agent: api.AgentClaude, Cwd: "host@" + node.Name + ":" + filepath.Join(g, "sub")}, &ms)
 	i := slices.IndexFunc(ms.Members, func(m api.ChannelMember) bool { return m.Node == rm.App })
 	if i < 0 {
 		t.Fatalf("members: %+v", ms.Members)
@@ -122,5 +122,5 @@ func TestLinkFolders(t *testing.T) {
 		t.Fatalf("at A: %+v %v", st, err)
 	}
 	// A folder at another place is no folder of A's.
-	b.want(400, "web", "POST", "/v1/internal/channels/"+ch+"/members", api.NewMember{Node: rm.App, Agent: api.AgentClaude, Cwd: "@:" + g}, nil)
+	b.want(400, "web", "POST", "/v1/internal/channels/"+ch+"/members", api.NewMember{Node: rm.App, Agent: api.AgentClaude, Cwd: atHost(g)}, nil)
 }

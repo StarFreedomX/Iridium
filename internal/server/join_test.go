@@ -167,7 +167,7 @@ func TestJoin(t *testing.T) {
 	<-done
 
 	// Its Bot removed: it forgets the TOKEN and asks to pair again.
-	l.want(200, "socket", "DELETE", "/v1/internal/apps/win-pc", nil, nil)
+	l.want(200, "socket", "DELETE", "/v1/internal/apps/"+atRef("win-pc"), nil, nil)
 	cancel, done = run(o)
 	defer func() { cancel(); <-done }()
 	for end := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {

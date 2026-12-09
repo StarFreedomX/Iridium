@@ -142,8 +142,8 @@ func TestSpokenToSession(t *testing.T) {
 	if code := post("/v1/internal/channels/"+found+"/members", `{"agent":"claude"}`); code != 400 {
 		t.Errorf("an agent added to a session: %d", code)
 	}
-	ch, _ := createAt(t, c, d.base, api.NewSession{Cwd: work})
-	other, _ := createAt(t, c, d.base, api.NewSession{Cwd: work})
+	ch, _ := createAt(t, c, d.base, api.NewSession{Cwd: atHost(work)})
+	other, _ := createAt(t, c, d.base, api.NewSession{Cwd: atHost(work)})
 	if code := post("/v1/internal/channels/"+other+"/members", `{"session":"`+ch+`"}`); code != 400 {
 		t.Errorf("a channel added to a channel as an agent: %d", code)
 	}
