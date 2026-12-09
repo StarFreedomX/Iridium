@@ -392,9 +392,13 @@ func (s *Server) seeing(c caller, id string) (*api.SessionState, error) {
 }
 
 // sessionGuard checks every /v1/internal/sessions/{id}/… request before its route: GET (reading) needs
-// the session seen by the caller, the rest that it may use it (using).
+// the session seen by the caller, the rest that it may use it (using). Another Iridium's session,
+// command line run or agent's memories: forwarded there first (nodeSessionSend, nodeForward).
 func (s *Server) sessionGuard(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if s.nodeForward(w, r) {
+			return
+		}
 		// Cut where the route's own segments are: an id may hold a "/" (escaped).
 		rest, ok := strings.CutPrefix(r.URL.EscapedPath(), "/v1/internal/sessions/")
 		if !ok || rest == "" || s.m == nil {

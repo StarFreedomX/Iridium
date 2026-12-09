@@ -886,9 +886,6 @@ func (s *Server) memoryOwner(c caller, r *http.Request) (string, error) {
 }
 
 func (s *Server) memoryGet(w http.ResponseWriter, r *http.Request) {
-	if s.nodeMemory(w, r) {
-		return
-	}
 	c := callerOf(r)
 	owner, err := s.memoryOwner(c, r)
 	if err != nil {
@@ -912,9 +909,6 @@ func (s *Server) memoryGet(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) memoryDelete(w http.ResponseWriter, r *http.Request) {
-	if s.nodeMemory(w, r) {
-		return
-	}
 	c := callerOf(r)
 	owner, err := s.memoryOwner(c, r)
 	if err != nil {

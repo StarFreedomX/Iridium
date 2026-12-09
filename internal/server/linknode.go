@@ -480,7 +480,7 @@ func (s *Server) nodeSessionSend(w http.ResponseWriter, r *http.Request, app, si
 		path += "/" + rest
 	}
 	s.nodeSend(w, r, app, path, nil, func(n nodeIDs, raw []byte) []byte {
-		// A command line started there: its run as here (nodeRun).
+		// A command line started there: its run as here (nodeForward).
 		if rest == "shell" {
 			var st api.ShellStarted
 			if json.Unmarshal(raw, &st) != nil || st.Run == "" {
@@ -516,32 +516,32 @@ func (s *Server) nodeMember(w http.ResponseWriter, r *http.Request) bool {
 	return true
 }
 
-// nodeRun serves GET and DELETE internal/shell/{run} of {run}, "<node>/<run>": a command line
-// started at an agent of another Iridium's channel (nodeSessionSend), read and stopped there.
-// False: {run} is one here.
-func (s *Server) nodeRun(w http.ResponseWriter, r *http.Request) bool {
-	app, run, ok := s.remoteID(r.PathValue("run"))
-	if !ok {
+// nodeForward forwards r to another Iridium, before any route, where what it names is that one's: a
+// command line's run "<node>/<run>" (GET, DELETE internal/shell/{run}; nodeSessionSend names it
+// so) read or stopped there, an agent's memories (GET internal/memory, DELETE …/{id} of
+// ?session=<node>/<session>) read or forgotten there (nodeSend). False: r is none of those.
+func (s *Server) nodeForward(w http.ResponseWriter, r *http.Request) bool {
+	if r.Method != http.MethodGet && r.Method != http.MethodDelete {
 		return false
 	}
-	s.nodeSend(w, r, app, "/v1/internal/shell/"+url.PathEscape(run), nil, nil)
-	return true
-}
-
-// nodeMemory serves internal/memory (GET; …/{id}, DELETE) of ?session=, "<node>/<session>": an
-// agent of another Iridium's channel, its memories read and forgotten there (nodeSend). False:
-// the session is one here.
-func (s *Server) nodeMemory(w http.ResponseWriter, r *http.Request) bool {
-	app, _, ok := s.remoteID(r.URL.Query().Get("session"))
-	if !ok {
-		return false
+	p := r.URL.EscapedPath()
+	if esc, ok := strings.CutPrefix(p, "/v1/internal/shell/"); ok && esc != "" && !strings.Contains(esc, "/") {
+		run, _ := url.PathUnescape(esc)
+		app, there, remote := s.remoteID(run)
+		if remote {
+			s.nodeSend(w, r, app, "/v1/internal/shell/"+url.PathEscape(there), nil, nil)
+		}
+		return remote
 	}
-	path := "/v1/internal/memory"
-	if id := r.PathValue("id"); id != "" {
-		path += "/" + url.PathEscape(id)
+	id, sub := strings.CutPrefix(p, "/v1/internal/memory/")
+	if r.Method == http.MethodGet && p == "/v1/internal/memory" || r.Method == http.MethodDelete && sub && id != "" && !strings.Contains(id, "/") {
+		app, _, remote := s.remoteID(r.URL.Query().Get("session"))
+		if remote {
+			s.nodeSend(w, r, app, p, nil, nodeJSON)
+		}
+		return remote
 	}
-	s.nodeSend(w, r, app, path, nil, nodeJSON)
-	return true
+	return false
 }
 
 // nodeMembers serves internal/channels/{id}/members (GET), …/members/{member} (PATCH, DELETE) of

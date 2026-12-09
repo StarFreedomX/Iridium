@@ -71,9 +71,6 @@ func (s *Server) shellRun(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) shellRead(w http.ResponseWriter, r *http.Request) {
-	if s.nodeRun(w, r) {
-		return
-	}
 	from, _ := strconv.ParseInt(r.URL.Query().Get("from"), 10, 64)
 	ctx, cancel := agentCtx(r)
 	defer cancel()
@@ -87,9 +84,6 @@ func (s *Server) shellRead(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) shellStop(w http.ResponseWriter, r *http.Request) {
-	if s.nodeRun(w, r) {
-		return
-	}
 	ctx, cancel := agentCtx(r)
 	defer cancel()
 	if err := s.ss.ShellStop(ctx, "", r.PathValue("run")); errors.Is(err, session.ErrNoRun) {
