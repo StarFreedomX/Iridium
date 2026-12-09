@@ -40,7 +40,7 @@ import { giveUp, upload } from "./upload";
 import { squeeze } from "./squeeze";
 import { squeezable } from "./squeeze-fit";
 import { findSecretish } from "./secretish";
-import { ALL_AGENTS, ALL_MEMBERS, callOf, insertNick, insertWords, matchAgents, startsAt, type AgentRow } from "./channel/lib";
+import { ALL_AGENTS, ALL_MEMBERS, atNamesKey, callOf, insertNick, insertWords, matchAgents, startsAt, type AgentRow } from "./channel/lib";
 import { NickList } from "./channel/nicklist";
 import { SaveSecret } from "./savesecret";
 import { clipFrom, FWD_TYPE, sendForm } from "./fwdclip";
@@ -241,9 +241,8 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer({ s,
     picker.current?.click();
   };
   // What @ may name: each is one piece in the box, as a session named is (kumo, 2026-11-21).
-  // An agent by what calls it (its nick, its name where no other goes by it); one called by its
-  // id (<at id/>) is shown by its name all the same, never as the tag.
-  const nameKey = [...(nicks ?? []).map((a) => (callOf(a).startsWith("agent:") ? `${callOf(a)}\t${a.nick}` : callOf(a))), ...(people ?? []).map((p) => p.nick)].join("\n");
+  // One called by its id (<at id/>) is shown by its name, never as the tag (atNamesKey).
+  const nameKey = atNamesKey(nicks ?? [], people ?? []);
   const hasEveryone = multi || (nicks !== undefined && ((nicks.length + (people?.length ?? 0)) > 1));
   const names = useMemo(
     (): Name[] => [...nameKey.split("\n").map((n): Name => (n.includes("\t") ? { id: n.slice(0, n.indexOf("\t")), shown: n.slice(n.indexOf("\t") + 1) } : n)), ...(hasEveryone ? [ALL_MEMBERS, ALL_AGENTS] : [])].filter(Boolean),
