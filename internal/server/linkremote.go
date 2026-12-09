@@ -310,10 +310,16 @@ func (s *Server) linkPost(ctx context.Context, c caller, l serverlink.Link, ch, 
 	if err != nil {
 		return api.SendReply{}, fileErr{err}
 	}
+	// Whose turn its words begin: its person's; its agent's, the person there it works for
+	// (_data.for, keepLinkFor), "<app>/<for>".
+	origin := gate.Identity{App: c.App, Login: c.Login, Name: name}
+	if f, ok := s.linkForOf(member); agent && ok {
+		origin = gate.Identity{App: c.App, Login: f.ID, Name: cmp.Or(f.Name, f.ID)}
+	}
 	r, err := s.relay.Post(ctx, relay.Post{Channel: ch, Text: text, Given: given, Images: images, Files: s.files.Refs(ch, refs), ID: o.ID, Quote: o.Quote,
 		From: from,
 		User: satori.User{ID: member, Name: name}, Member: member, By: c.App,
-		Origin: gate.Identity{App: c.App, Login: c.Login, Name: name},
+		Origin: origin,
 		May:    func(string) error { return nil }}) // shared with it: its people and agents wake those here
 	if err == nil && agent {
 		r.Unseen = sharedLines(missed)
@@ -582,6 +588,11 @@ func (s *Server) linkLogin(c caller) serverlink.Login {
 	// as its caller's name where Satori had none of the login's).
 	name := cmp.Or(s.Tag(id), c.Name, id)
 	as := serverlink.Login{ID: id, Name: name, For: id, ForName: name}
+	// An app's login (another Iridium's person, whose words here woke an agent): that login, not
+	// its app, which c.ID() is of every login of it.
+	if !c.Web() && !c.Host() && c.Login != "" {
+		as.For, as.ForName = usageLogin(c.App, c.Login), s.shownName(c.App, c.Login, c.Name)
+	}
 	if id != gate.HostID {
 		if img, v := s.gate().AvatarOf(id); len(img) > 0 {
 			as.FaceVersion, as.Face = v, func() []byte { return img }

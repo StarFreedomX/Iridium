@@ -208,7 +208,7 @@ func TestLinkRemoteChannelCreate(t *testing.T) {
 func TestLinkRemoteFree(t *testing.T) {
 	t.Parallel()
 	b, a := start(t), start(t)
-	node, room, _ := remoteRoom(t, a, b)
+	node, room, whose := remoteRoom(t, a, b)
 	var ms api.ChannelMembers
 	a.want(200, "web", "POST", "/v1/internal/channels/"+room+"/members", api.NewMember{Agent: api.AgentClaude, Nick: "Mio"}, &ms)
 	worker := ""
@@ -259,6 +259,26 @@ func TestLinkRemoteFree(t *testing.T) {
 		b.s.noteOrigin(caller{Identity: x.who}, mine, "")
 		if code := b.do("agent-in:"+mine, "GET", "/v1/internal/sessions/"+rec, nil, nil); code != x.want {
 			t.Fatalf("its state read by an agent of %+v's turn: %d, want %d", x.who, code, x.want)
+		}
+	}
+	// A login of an app's (A's person whose words woke it) is that login there, not its app.
+	if as := b.s.linkLogin(caller{Identity: gate.Identity{App: node, Login: "otae", Name: "otae"}}); as.For != node+"/otae" {
+		t.Fatalf("for whom, of an app's login: %+v", as)
+	}
+
+	// What B's agent says wakes A's agent in a turn of the person it works for at B, not of
+	// the agent's login (_data.for).
+	me := b.s.meID()
+	b.s.noteOrigin(caller{Identity: gate.Identity{App: gate.WebApp, Login: me, Name: "me"}}, mine, "")
+	b.wantSat(200, "agent-in:"+mine, "message.list", map[string]any{"channel_id": node + "/" + room}, nil)
+	b.wantSat(200, "agent-in:"+mine, "message.create", map[string]any{"channel_id": node + "/" + room, "content": `<at id="` + node + `/agent:` + worker + `"/> look`}, nil)
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		if o, ok := a.s.originOf(worker); ok && o.App == whose && o.Login == me {
+			break
+		}
+		if time.Now().After(deadline) {
+			o, _ := a.s.originOf(worker)
+			t.Fatalf("whose turn at A: %+v, want %s/%s", o, whose, me)
 		}
 	}
 }
