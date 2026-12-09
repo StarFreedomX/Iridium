@@ -176,8 +176,8 @@ func TestUploadSendAndFetch(t *testing.T) {
 	if code := call(t, c, "GET", base+"/v1/internal/sessions/"+id+"/files/aaaaaaaaaaaaaaaa", nil, nil); code != 422 {
 		t.Errorf("unknown ref: %d", code)
 	}
-	// Paths are for the local ir only, not the page.
-	if code := call(t, c, "GET", base+"/v1/internal/files?path="+work, nil, nil); code != 404 && code != 405 {
+	// Paths are for the local ir only (on HTTP, another Iridium's agent's alone: linkedAt), not the page.
+	if code := call(t, c, "GET", base+"/v1/internal/files?path="+work, nil, nil); code != 403 {
 		t.Errorf("listing over TCP: %d", code)
 	}
 	if code := call(t, c, "POST", base+"/v1/internal/sessions/"+id+"/attach", api.AttachPath{Path: placed}, nil); code != 404 && code != 405 {

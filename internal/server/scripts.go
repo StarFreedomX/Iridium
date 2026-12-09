@@ -649,7 +649,7 @@ func (s *Server) runScript(x store.Script, j scriptJob) store.ScriptRun {
 func (s *Server) scriptCaller(x store.Script) caller {
 	by := byOf(x.Changed)
 	if by.Session != "" {
-		if o, ok := s.originOf(by.Session); ok {
+		if o, ok := s.turnOf(by.Session); ok {
 			return caller{Identity: o, agent: true}
 		}
 		return caller{Identity: gate.HostIdentity, agent: true}

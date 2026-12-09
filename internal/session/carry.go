@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -288,22 +289,47 @@ func (m *Manager) loadQuota() {
 	if err != nil {
 		return
 	}
-	// Machine: what an Iridium before this one read at another computer, under its login: not
-	// this computer's, dropped.
-	var saved []struct {
-		api.AgentQuota
-		Machine string `json:"machine"`
-	}
+	var saved []api.AgentQuota
 	if json.Unmarshal(b, &saved) != nil {
 		return
 	}
 	m.mu.Lock()
 	for _, q := range saved {
-		if q.Machine == "" {
-			m.quota[keyOf(q.AgentQuota)] = q.AgentQuota
-		}
+		m.quota[keyOf(q)] = q
 	}
 	m.mu.Unlock()
+}
+
+// UpgradeQuota drops from the quota kept in state what an earlier Iridium read at another
+// computer, under its login there (said by its machine): not this computer's (server upgrade
+// 0.2.121-quota-machines). How many it dropped.
+func UpgradeQuota(state string) (int, error) {
+	path := filepath.Join(state, fileQuota)
+	b, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return 0, nil
+	}
+	if err != nil {
+		return 0, err
+	}
+	var saved []map[string]json.RawMessage
+	if json.Unmarshal(b, &saved) != nil {
+		return 0, nil // not read as quota either
+	}
+	kept := saved[:0]
+	for _, q := range saved {
+		var machine string
+		if raw, ok := q["machine"]; ok && json.Unmarshal(raw, &machine) == nil && machine != "" {
+			continue
+		}
+		delete(q, "machine")
+		kept = append(kept, q)
+	}
+	n := len(saved) - len(kept)
+	if n == 0 {
+		return 0, nil
+	}
+	return n, writeJSON(path, kept)
 }
 
 // Quota is the windows and balances per agent and account, as last read; live where a

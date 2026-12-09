@@ -713,7 +713,7 @@ func (s *Server) roleFromNode(ctx context.Context, c caller, app, sid string, r 
 		model = ""
 	}
 	r.Agent, r.Model, r.Effort, r.Preset = string(st.Agent), model, st.Effort, st.Preset
-	out := nodeCard{name: cmp.Or(card.Name, st.Nick), persona: card.Persona}
+	out := nodeCard{name: cmp.Or(card.Name, st.AgentName), persona: card.Persona}
 	switch {
 	case strings.HasPrefix(card.Avatar, "/"):
 		// Its face, a path there: read by the link (nodeFace).

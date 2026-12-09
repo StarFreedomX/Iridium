@@ -42,6 +42,9 @@ var upgrades = []upgradeStep{
 	{"0.2.121-link-offers", (*Server).upgradeLinkOffers},
 	{"0.2.121-attached-links", (*Server).upgradeAttachedLinks},
 	{"0.2.121-no-manual-ask", (*Server).upgradeNoManualAsk},
+	{"0.2.121-secret-scope", (*Server).upgradeSecretScope},
+	{"0.2.121-memory-channels", (*Server).upgradeMemoryChannels},
+	{"0.2.121-script-makers", (*Server).upgradeScriptMakers},
 }
 
 // gatedUpgrades run once the gate is open: they need the people (persons, Tag). 0.2.113's names
@@ -632,5 +635,37 @@ func (s *Server) upgradeComputerGroups() error {
 		s.m.Refresh(moved)
 	}
 	s.logf("server: upgrade: %d folder groups at other computers removed, %d kept", dropped, len(at)-dropped)
+	return nil
+}
+
+// upgradeSecretScope: a secret's scope "owner" (before 2026-11-27) is "all", as it was read since.
+func (s *Server) upgradeSecretScope() error {
+	n, err := s.st.SecretScopesAll()
+	if err != nil {
+		return err
+	}
+	s.logf("server: upgrade: %d secrets' scope made all", n)
+	return nil
+}
+
+// upgradeMemoryChannels: a memory written before 2026-12-06 names its session's own channel (a
+// session was one then) as where it is from; it is from no channel, as it was shown since.
+func (s *Server) upgradeMemoryChannels() error {
+	n, err := s.st.MemoriesOwnChannel()
+	if err != nil {
+		return err
+	}
+	s.logf("server: upgrade: %d memories from no channel", n)
+	return nil
+}
+
+// upgradeScriptMakers: a script made or changed by Iridium before 0.2.115 says so by "iridium";
+// it is "system" (api.SystemID), as the page read it since.
+func (s *Server) upgradeScriptMakers() error {
+	n, err := s.st.ScriptMakersSystem()
+	if err != nil {
+		return err
+	}
+	s.logf("server: upgrade: %d scripts' makers made system", n)
 	return nil
 }

@@ -110,8 +110,6 @@ type Folders struct {
 type NewFolder struct {
 	Path string `json:"path"`
 	Name string `json:"name"`
-	// Machine: deprecated (before 0.3), Path's computer apart; write Path as 名字:路径.
-	Machine string `json:"machine,omitempty"`
 }
 
 // FolderReply is the folder made.

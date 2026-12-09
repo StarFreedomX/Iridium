@@ -155,13 +155,24 @@ func (l *live) answer(as string, a api.CardAnswer) int {
 	return l.sat(as, "internal/button", map[string]any{"id": a.Card, "option": a.Option, "choices": a.Choices, "words": a.Words, "message": a.Message}, nil)
 }
 
-// satAt is sat for a test without a live: a Satori method at base, as the page (local/local).
+// pageHeaders names on req whom this machine's own page at base speaks Satori as: the person it
+// is logged in as (GET internal/me).
+func pageHeaders(t *testing.T, c *http.Client, base string, req *http.Request) {
+	t.Helper()
+	var me api.Me
+	if code := call(t, c, "GET", base+"/v1/internal/me", nil, &me); code != 200 || me.Login == "" {
+		t.Fatalf("me: %d %+v", code, me)
+	}
+	req.Header.Set(satori.HeaderPlatform, me.App)
+	req.Header.Set(satori.HeaderUser, me.Login)
+}
+
+// satAt is sat for a test without a live: a Satori method at base, as the page.
 func satAt(t *testing.T, c *http.Client, base, method string, body, out any) int {
 	t.Helper()
 	b, _ := json.Marshal(body)
 	req, _ := http.NewRequest("POST", base+"/v1/"+method, bytes.NewReader(b))
-	req.Header.Set(satori.HeaderPlatform, "local")
-	req.Header.Set(satori.HeaderUser, "local")
+	pageHeaders(t, c, base, req)
 	resp, err := c.Do(req)
 	if err != nil {
 		t.Fatal(err)
@@ -191,8 +202,7 @@ func createAt(t *testing.T, c *http.Client, base string, n api.NewSession) (stri
 func sessionsAt(t *testing.T, c *http.Client, base string) []api.Session {
 	t.Helper()
 	req, _ := http.NewRequest("GET", base+"/v1/internal/sessions", nil)
-	req.Header.Set(satori.HeaderPlatform, "local")
-	req.Header.Set(satori.HeaderUser, "local")
+	pageHeaders(t, c, base, req)
 	resp, err := c.Do(req)
 	if err != nil {
 		t.Fatal(err)
@@ -266,8 +276,7 @@ func (l *live) agentOf(ch string) string {
 func agentAt(t *testing.T, c *http.Client, base, ch string) string {
 	t.Helper()
 	req, _ := http.NewRequest("GET", base+"/v1/internal/channels/"+ch+"/members", nil)
-	req.Header.Set(satori.HeaderPlatform, "local")
-	req.Header.Set(satori.HeaderUser, "local")
+	pageHeaders(t, c, base, req)
 	resp, err := c.Do(req)
 	if err != nil {
 		t.Fatal(err)

@@ -130,9 +130,6 @@ func (s *Server) terminalName(id string) string {
 
 func (s *Server) secretInfo(sec store.Secret, uses map[string]int, last map[string]store.SecretUse) api.SecretInfo {
 	scope := api.SecretScope(sec.Scope)
-	if scope != api.ScopeWorkspaces {
-		scope = api.ScopeAll // "owner", before 2026-11-27, is all now
-	}
 	info := api.SecretInfo{Name: sec.Name, Note: sec.Note, Scope: scope, Workspaces: sec.Workspaces, Always: sec.Always,
 		By: s.terminalName(sec.By), CreatedAt: sec.CreatedAt, UpdatedAt: sec.UpdatedAt, Uses: uses[sec.Name]}
 	if u, ok := last[sec.Name]; ok {

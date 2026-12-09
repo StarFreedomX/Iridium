@@ -308,11 +308,6 @@ export interface SessionState extends Session {
    * another that has it in a channel shows it by it (docs/link.md).
    */
   agentName?: string;
-  /**
-   * Nick: AgentName as an Iridium before 0.2.113 sends and reads it over a Link (docs/link.md):
-   * both are sent, and either read, till every linked one is 0.2.113 or later.
-   */
-  nick?: string;
 }
 /**
  * Ultracode is a Claude session's ultracode. On: asked for (what the switch shows); Active: asked
@@ -636,11 +631,6 @@ export interface NewSession {
    * this one starts a session here; another's agent joins a channel (NewMember.Node).
    */
   node?: string;
-  /**
-   * Machine: deprecated (before 0.3), the computer Cwd is at apart from it; write Cwd as
-   * 名字:路径.
-   */
-  machine?: string;
   /**
    * Members: the channel it begins as has more than itself and everyone (docs/channels.md):
    * more agents, started in the same folder; its people chosen.
@@ -1487,9 +1477,9 @@ export interface NeedAnswer {
  * what it is shown as, and what it wants. An executor (ir join) says its machine too. Shell is
  * what it means to say in its hello (Computer's), so the card tells whether command lines would run
  * there; the dsh plugin says NoShell and AgentShell instead (shell: AgentShell without NoShell),
- * which the Iridium turns into Shell. Home, as its hello will say it. MachineID: said by those
- * before 0.3, not kept: each pairing is a new app, never told apart as on one machine
- * (docs/node.md "名字").
+ * which the Iridium turns into Shell. Home, as its hello will say it. Agents, MachineID: the dsh
+ * plugin says them, neither taken: a computer is its files and command lines (kumo, 2026-12-04),
+ * each pairing a new app, never told apart as on one machine (docs/node.md "名字").
  */
 export interface PairRequest {
   name: string;
@@ -1497,7 +1487,7 @@ export interface PairRequest {
   os?: string; // windows | darwin | linux
   arch?: string;
   program?: string;
-  agents?: ExecAgent[]; // said by one from before 2026-12-04: not taken
+  agents?: ExecAgent[];
   shell?: boolean;
   noShell?: boolean;
   agentShell?: boolean;
@@ -1854,10 +1844,6 @@ export interface NewMember {
   agent?: Agent;
   cwd?: string;
   node?: string;
-  /**
-   * Machine: deprecated (before 0.3): "host" was this node.
-   */
-  machine?: string;
   model?: string;
   mode?: string;
   effort?: string;
@@ -1865,12 +1851,6 @@ export interface NewMember {
   attach?: string;
   nick?: string;
   on?: Trigger[];
-  /**
-   * App, Login: deprecated (before 0.3; Node and Agent): with agent "link", an agent another
-   * Iridium runs (docs/link.md "无转发"): that Iridium as an app here, and the login it shares.
-   */
-  app?: string;
-  login?: string;
   /**
    * Role: start it as this role (its id or name), as NewSession.Role. Persona, Avatar: its card
    * (ProfilePatch).
@@ -2398,10 +2378,6 @@ export interface Folders {
 export interface NewFolder {
   path: string;
   name: string;
-  /**
-   * Machine: deprecated (before 0.3), Path's computer apart; write Path as 名字:路径.
-   */
-  machine?: string;
 }
 /**
  * FolderReply is the folder made.
@@ -2535,11 +2511,6 @@ export interface Copy {
    * Sources: several, each into To, a folder (made if not there); From then empty.
    */
   sources?: string[];
-  /**
-   * FromMachine, ToMachine: deprecated (before 0.3), that side's computer apart.
-   */
-  fromMachine?: string;
-  toMachine?: string;
 }
 /**
  * CopyProgress is one line of a copy's stream: progress (Done of Size), then the last line with
@@ -2783,14 +2754,13 @@ export interface Profile {
   mine?: boolean;
 }
 /**
- * ProfilePatch changes a profile; a nil field stays. Name: an agent's own name, a channel's name;
- * Nick the same (an agent's name was its nick before 0.2.113). Avatar: an image (a data: URL or
+ * ProfilePatch changes a profile; a nil field stays. Name: an agent's own name, a channel's name.
+ * Avatar: an image (a data: URL or
  * base64; for the host's own ir, a file's path), an emoji, a colour ("#2f4f6f"), or "" for none.
  * Persona: an agent's alone. Color: an agent's colour, one of Colors, "" none: its session's
  * colour tag, set as the list's row sets it (SessionPatch.Color).
  */
 export interface ProfilePatch {
-  nick?: string;
   name?: string;
   persona?: string;
   avatar?: string;

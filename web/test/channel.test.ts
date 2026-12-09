@@ -170,7 +170,7 @@ describe("didOf", () => {
 
 describe("a channel's events", () => {
   test("read from a message, and the events in a row grouped", () => {
-    const line = (n: number): ChannelMessage => ({ id: String(n), content: "x", user: { id: "system" }, _data: { kind: "note", event: { type: "join", nick: "pi2" } } });
+    const line = (n: number): ChannelMessage => ({ id: String(n), content: "x", user: { id: "system" }, _data: { kind: "event", event: { type: "join", nick: "pi2" } } });
     expect(msgOf(line(3))!.event).toEqual({ type: "join", nick: "pi2" });
     expect(msgOf(line(3))!.kind).toBe("event");
     expect(groupMessages(msgs(person(1), line(2), line(3), agent(4, "a"), line(5))).map((g) => g.msgs.map((m) => m.n))).toEqual([[1], [2, 3], [4], [5]]);

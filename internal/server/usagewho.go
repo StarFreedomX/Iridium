@@ -21,8 +21,8 @@ func (s *Server) usageWho(id string) (api.UsageWho, bool) {
 	if id == "" {
 		return api.UsageWho{}, false
 	}
-	// What Iridium itself wrote, counted so before 2026-11-26 (session.payer): Iridium's own.
-	if id == api.SystemID || id == "Iridium" {
+	// What Iridium itself wrote (session.payer): Iridium's own.
+	if id == api.SystemID {
 		return api.UsageWho{Name: gate.HostName, App: api.SystemID}, true
 	}
 	if id == gate.HostID { // this machine's own way in as no one: Iridium's own

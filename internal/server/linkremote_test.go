@@ -834,7 +834,7 @@ func TestLinkRemoteAgentState(t *testing.T) {
 	rec := node + "/" + worker
 	var st api.SessionState
 	b.want(200, "web", "GET", "/v1/internal/sessions/"+url.PathEscape(rec), nil, &st)
-	if st.ID != rec || st.Node != node || st.Agent != there.Agent || st.Nick != "Mio" || st.Status == "" || len(st.Efforts) == 0 || st.Cwd != "" || st.Computer != "" {
+	if st.ID != rec || st.Node != node || st.Agent != there.Agent || st.AgentName != "Mio" || st.Status == "" || len(st.Efforts) == 0 || st.Cwd != "" || st.Computer != "" {
 		t.Fatalf("its state at B: %+v\nthere: %+v", st, there)
 	}
 	if len(st.Asks) != 0 || len(st.Queue) != 0 || len(st.Tasks) != 0 || st.Tail != nil {

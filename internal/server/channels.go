@@ -808,9 +808,8 @@ func (s *Server) addOthers(ctx context.Context, c caller, id string, st *api.Ses
 func (s *Server) notIn(c caller, id string, a api.NewMember, err error) {
 	s.logf("server: channel %s: adding %s: %v", id, a.Agent, err)
 	who := cmp.Or(a.Nick, string(a.Agent), a.Role, a.Session)
-	if a.Machine != "" {
-		info, _ := s.gate().Endpoint(a.Machine)
-		who += "（" + cmp.Or(info.Name, a.Machine) + "）"
+	if a.Node != "" {
+		who += "（" + a.Node + "）"
 	}
 	s.sat.Happened(id, s.actorOf(c), fmt.Sprintf("%s 未加入：%s", who, s.MaskText(err.Error())), c.ID(), nil)
 }
@@ -845,9 +844,8 @@ func (s *Server) agentChoices(w http.ResponseWriter, r *http.Request) {
 	}
 	var out api.AgentChoices
 	q := r.URL.Query()
-	// ?node=: another Iridium's agent of kind, that Iridium says (docs/link.md "会话接口"); before
-	// 0.3, agent link with ?app=&login=.
-	m := api.NewMember{Agent: kind, Node: q.Get("node"), App: q.Get("app"), Login: q.Get("login")}
+	// ?node=: another Iridium's agent of kind, that Iridium says (docs/link.md "会话接口").
+	m := api.NewMember{Agent: kind, Node: q.Get("node")}
 	err := s.memberNode(&m)
 	if err == nil && m.Node != "" {
 		if err = s.linkMember(m); err == nil {

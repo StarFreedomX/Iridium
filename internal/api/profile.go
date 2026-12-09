@@ -35,13 +35,12 @@ type Profile struct {
 	Mine bool `json:"mine,omitempty"`
 }
 
-// ProfilePatch changes a profile; a nil field stays. Name: an agent's own name, a channel's name;
-// Nick the same (an agent's name was its nick before 0.2.113). Avatar: an image (a data: URL or
+// ProfilePatch changes a profile; a nil field stays. Name: an agent's own name, a channel's name.
+// Avatar: an image (a data: URL or
 // base64; for the host's own ir, a file's path), an emoji, a colour ("#2f4f6f"), or "" for none.
 // Persona: an agent's alone. Color: an agent's colour, one of Colors, "" none: its session's
 // colour tag, set as the list's row sets it (SessionPatch.Color).
 type ProfilePatch struct {
-	Nick    *string `json:"nick,omitempty"`
 	Name    *string `json:"name,omitempty"`
 	Persona *string `json:"persona,omitempty"`
 	Avatar  *string `json:"avatar,omitempty"`

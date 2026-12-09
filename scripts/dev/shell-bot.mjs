@@ -26,7 +26,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 const say = (m) => console.log(`${new Date().toISOString()} ${m}`)
 
 async function pair() {
-  const hello = { name, os: process.platform === 'win32' ? 'windows' : process.platform, arch: process.arch, program, agents: [], agentShell: true }
+  const hello = { name, os: process.platform === 'win32' ? 'windows' : process.platform, arch: process.arch, program, shell: true }
   for (;;) {
     const r = await fetch(`${url}/v1/internal/pair`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(hello) })
     if (r.status === 403) {

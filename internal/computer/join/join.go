@@ -25,7 +25,6 @@ import (
 	"time"
 
 	"github.com/kumoSleeping/iridium/internal/api"
-	"github.com/kumoSleeping/iridium/internal/machineid"
 	"github.com/kumoSleeping/iridium/internal/remote/executor"
 	"github.com/kumoSleeping/iridium/internal/remote/wire"
 	"github.com/kumoSleeping/iridium/internal/version"
@@ -372,9 +371,8 @@ func (o *Options) pair(ctx context.Context) (string, error) {
 			who.Login = &api.PairLogin{ID: o.Login, Name: o.Login}
 		}
 	} else {
-		// Its home and computer, as its hello will say them.
+		// Its home, as its hello will say it.
 		who.Home, _ = os.UserHomeDir()
-		who.MachineID = machineid.Hash()
 	}
 	full := false
 	for {

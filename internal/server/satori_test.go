@@ -129,7 +129,7 @@ func TestSatori(t *testing.T) {
 	if code, e := l.satoriCall(app, "", "login.get", nil, nil); code != 403 || e.Code != "no_such_login" {
 		t.Errorf("no login: %d %+v", code, e)
 	}
-	// The host's page speaks Satori too, as the login "local" of the platform "local"; it names it.
+	// The host's page speaks Satori too, as the person it is logged in as; "local" is no login.
 	var raw string
 	if code := l.do("web", "POST", "/v1/login.get", nil, &raw); code != 403 || !strings.Contains(raw, "no_such_login") {
 		t.Errorf("the host unnamed: %d %s", code, raw)
@@ -138,8 +138,17 @@ func TestSatori(t *testing.T) {
 	hreq.Header.Set("Content-Type", "application/json")
 	hreq.Header.Set(satori.HeaderPlatform, "local")
 	hreq.Header.Set(satori.HeaderUser, "local")
-	if resp, err := l.web.Do(hreq); err != nil || resp.StatusCode != 200 {
+	if resp, err := l.web.Do(hreq); err != nil || resp.StatusCode != 403 {
 		t.Errorf("the host as local/local: %v %v", resp, err)
+	} else {
+		resp.Body.Close()
+	}
+	hreq, _ = http.NewRequest("POST", l.base+"/v1/login.get", strings.NewReader("{}"))
+	hreq.Header.Set("Content-Type", "application/json")
+	hreq.Header.Set(satori.HeaderPlatform, api.WebApp)
+	hreq.Header.Set(satori.HeaderUser, l.s.meID())
+	if resp, err := l.web.Do(hreq); err != nil || resp.StatusCode != 200 {
+		t.Errorf("the host as its person: %v %v", resp, err)
 	} else {
 		var hl satori.Login
 		json.NewDecoder(resp.Body).Decode(&hl)

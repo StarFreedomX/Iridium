@@ -35,14 +35,14 @@ describe("reactions", () => {
     expect(isRecalled("c9", 4)).toBe(true);
     expect(reactionsOf("c9", 4)).toEqual([]);
     // A line of Iridium's own that says so, though the event was missed.
-    hear({ type: "message-created", channel: { id: "c9" }, message: { id: "9", content: "kumo 撤回了一条消息", _data: { kind: "note", event: { type: "recall", seq: 6, by: "kumo" } } } });
+    hear({ type: "message-created", channel: { id: "c9" }, message: { id: "9", content: "kumo 撤回了一条消息", _data: { kind: "event", event: { type: "recall", seq: 6, by: "kumo" } } } });
     expect(isRecalled("c9", 6)).toBe(true);
   });
 });
 
 describe("a message taken back", () => {
   const person = (n: number, text = "hi"): ChannelMessage => ({ id: String(n), content: text, user: { id: "kumo", name: "kumo" }, created_at: n });
-  const recallNote = (n: number, seq: number): ChannelMessage => ({ id: String(n), content: "kumo 撤回了一条消息", user: { id: "system", name: "Iridium" }, _data: { kind: "note", event: { type: "recall", seq, by: "kumo" } } });
+  const recallNote = (n: number, seq: number): ChannelMessage => ({ id: String(n), content: "kumo 撤回了一条消息", user: { id: "system", name: "Iridium" }, _data: { kind: "event", event: { type: "recall", seq, by: "kumo" } } });
   test("out of the log by its event, and by the line that says so; not put back by a page read after", async () => {
     const all = [person(1), person(2), person(3)];
     const get = async (_: string, q: { before?: number; after?: number }): Promise<ChannelPage> => {

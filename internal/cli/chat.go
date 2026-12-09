@@ -27,10 +27,11 @@ import (
 // screen, as the page has it, through the same calls (Satori, /v1/internal), as the host.
 
 const chatUsage = `usage: ir cli [-c <channel>] [--agent <agent>]... [--role <role>]... [--bot <app>[/<login>]]...
-          [--model m] [--effort e] [--mode m] [--cwd dir] [--machine m] [--server s]
+          [--model m] [--effort e] [--mode m] [--cwd dir] [--server s]
   ir cli                  experimental: a channel picked from the list
   ir cli -c <channel>     that channel (its id, the start of it, or its name)
-  ir cli --agent claude   a new channel with that agent; --agent, --role, --bot again for more
+  ir cli --agent claude   a new channel with that agent; --agent, --role, --bot again for more;
+                          --cwd 名字:路径 a folder at a computer
   ir cli --server <name>  an Iridium this terminal is logged in to (ir login <address>; its name
                           or address; local: this computer's own)
   One message, its reply printed: ir api message.create channel_id=<id> _data.text=… --wait
@@ -47,7 +48,7 @@ type chatOpts struct {
 	channel                  string
 	agents, roles, bots      multi
 	model, effort, mode, cwd string
-	machine, server          string
+	server                   string
 }
 
 func parseChat(args []string, stderr io.Writer) (chatOpts, error) {
@@ -62,7 +63,6 @@ func parseChat(args []string, stderr io.Writer) (chatOpts, error) {
 	fs.StringVar(&o.effort, "effort", "", "")
 	fs.StringVar(&o.mode, "mode", "", "")
 	fs.StringVar(&o.cwd, "cwd", "", "")
-	fs.StringVar(&o.machine, "machine", "", "")
 	fs.StringVar(&o.server, "server", "", "")
 	if err := fs.Parse(args); err != nil {
 		return o, err
@@ -399,15 +399,12 @@ func (c *chat) create(o chatOpts) (string, error) {
 	}
 	var lineup []api.NewMember
 	for _, a := range o.agents {
-		lineup = append(lineup, api.NewMember{Agent: api.Agent(a), Model: o.model, Effort: o.effort, Mode: o.mode, Machine: o.machine})
+		lineup = append(lineup, api.NewMember{Agent: api.Agent(a), Model: o.model, Effort: o.effort, Mode: o.mode})
 	}
 	for _, r := range o.roles {
-		lineup = append(lineup, api.NewMember{Role: r, Effort: o.effort, Mode: o.mode, Machine: o.machine})
+		lineup = append(lineup, api.NewMember{Role: r, Effort: o.effort, Mode: o.mode})
 	}
 	data := map[string]any{"cwd": cwd}
-	if o.machine != "" {
-		data["machine"] = o.machine
-	}
 	setup := map[string]any{}
 	if len(lineup) > 0 {
 		first := lineup[0]

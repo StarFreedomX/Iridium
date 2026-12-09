@@ -103,7 +103,7 @@ func TestPairComputer(t *testing.T) {
 		t.Fatal(tok, err)
 	}
 	home, _ := os.UserHomeDir()
-	if asked.Type != "computer" || asked.Home != home || asked.MachineID == "" || len(asked.Agents) != 0 || asked.Wants != nil || asked.JoinCode != "" {
+	if asked.Type != "computer" || asked.Home != home || asked.MachineID != "" || len(asked.Agents) != 0 || asked.JoinCode != "" {
 		t.Fatalf("asked as %+v", asked)
 	}
 	if !strings.Contains(out.String(), "1234") {

@@ -113,7 +113,7 @@ func (s *Server) originFor(c caller, via string) gate.Identity {
 		via = c.session
 	}
 	if via != "" && (c.agent || c.socket || c.session != "") {
-		if x, ok := s.originOf(via); ok {
+		if x, ok := s.turnOf(via); ok {
 			o = x
 		}
 	}
@@ -234,6 +234,53 @@ func (s *Server) askOriginOf(id, request string) (gate.Identity, bool) {
 		return o, true
 	}
 	return s.originOf(id)
+}
+
+// turnOf is whose turn session id runs, as this Iridium counts it: originOf for one it runs; for
+// one another Iridium runs for it, farTurnOf. The one mapping from a session to the person its
+// turn is for, for what its agent's ir does: who it acts as (actsAs), the name it speaks by
+// (irCaller), what it gives (originFor), starts (userOf), and its GitHub (turnMember). An ask's
+// (askOriginOf) is first as the Iridium that runs it says.
+func (s *Server) turnOf(id string) (gate.Identity, bool) {
+	if s.farRuns(id) {
+		return s.farTurnOf(id)
+	}
+	return s.originOf(id)
+}
+
+// actsAs is who an agent's ir in session id acts as (kumo, 2026-12-09: 谁叫的给谁; 远端和本地一样):
+// the person its turn is for (turnOf), for an agent run here and for another Iridium's, its ir
+// sent on from there (linkAgent), alike. False: none known, or the host's: the caller as it came.
+func (s *Server) actsAs(id string) (gate.Identity, bool) {
+	o, ok := s.turnOf(id)
+	if !ok || o.App == gate.HostID {
+		return gate.Identity{}, false
+	}
+	return o, true
+}
+
+// farTurnOf is whose turn session id, one another Iridium runs for this one, is here: of the
+// inputs this one gave it that began and joined it, as this one saw it begin (its notices). A
+// turn that Iridium began itself, one an input not this one's joined, or none going on: false,
+// no person's here (the link's app, as its TOKEN says).
+func (s *Server) farTurnOf(id string) (gate.Identity, bool) {
+	s.turns.mu.Lock()
+	live := s.turns.turn[id]
+	ok := live != nil && !live.self && len(live.inputs) > 0
+	var t turnOf
+	if ok {
+		t.inputs = slices.Clone(live.inputs)
+		for _, in := range t.inputs {
+			if _, noted := s.turns.inputs[in]; !noted {
+				ok = false
+			}
+		}
+	}
+	s.turns.mu.Unlock()
+	if !ok {
+		return gate.Identity{}, false
+	}
+	return s.turnOrigin(id, t)
 }
 
 // originOf is whose turn session id runs: of the inputs that began and joined it; with none seen

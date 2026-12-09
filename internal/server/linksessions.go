@@ -39,7 +39,7 @@ func (s *Server) wireSessions() {
 			if strings.HasPrefix(key, "session:") && json.Unmarshal(v, &st) == nil && st.ID != "" {
 				s.keepFarState(st)
 				// Its name changed there: settled in the channels here, the members read again.
-				name := cmp.Or(st.AgentName, st.Nick) // st.Nick: from one before 0.2.113
+				name := st.AgentName
 				if was, ok := s.farNamed.Swap(st.ID, name); ok && was != name {
 					s.ch.Renamed(st.ID, was.(string))
 					s.membersChanged()

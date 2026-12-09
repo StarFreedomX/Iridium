@@ -80,6 +80,14 @@ func (s *Server) fileRoutes(mux *http.ServeMux, local bool) {
 		// An agent's ir at another computer (its session's TOKEN), or one another Iridium runs
 		// for this one, sent on from there: its file links are made here, where its channels are.
 		mux.HandleFunc("POST /v1/internal/links", s.agentIrOnly(s.linkPath))
+		// The same agent's ir at a computer here, in a turn this one called (callerPlace,
+		// callerFolder at the Iridium that runs it): as the person its turn is for, a computer
+		// here alone (linkedAt).
+		mux.HandleFunc("GET /v1/internal/files", s.linkedAt(s.nonGuestOnly(s.listDir)))
+		mux.HandleFunc("GET /v1/internal/files/stat", s.linkedAt(s.fileStat))
+		mux.HandleFunc("GET /v1/internal/files/read", s.linkedAt(s.fileRead))
+		mux.HandleFunc("PUT /v1/internal/files/write", s.linkedAt(s.fileWrite))
+		mux.HandleFunc("POST /v1/internal/files/mkdir", s.linkedAt(s.fileMkdir))
 		mux.HandleFunc("GET /v1/internal/web/files", s.panelOnly(s.browseFiles))
 		mux.HandleFunc("GET /v1/internal/web/files/content", s.panelOnly(s.browseFile))
 	}
@@ -276,7 +284,9 @@ func (s *Server) linkPath(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	c := callerOf(r)
-	if req.Ref != "" || (!c.socket && s.farRuns(c.session)) {
+	// One another Iridium runs: its link there (linkThere); a file at a computer here, sent on
+	// as such (callerPlace), read here as for an agent run here in the same turn.
+	if req.Ref != "" || (!c.socket && s.farRuns(c.session) && !s.computerHere(req.Path)) {
 		s.linkFar(w, r, c, req.Ref)
 		return
 	}
@@ -397,11 +407,11 @@ func (s *Server) linkFar(w http.ResponseWriter, r *http.Request, c caller, ref s
 }
 
 // listDir is GET /v1/internal/files?path=: one level of a folder here or at a computer, path a
-// place (名字:路径; no prefix, the caller's own; machine=, before 0.3, its computer apart),
+// place (名字:路径; no prefix, the caller's own),
 // checked against caller and guard.
 func (s *Server) listDir(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
-	fold, p := s.folderPlace(w, r, q.Get("path"), q.Get("machine"))
+	fold, p := s.folderPlace(w, r, q.Get("path"))
 	if fold == nil {
 		return
 	}
@@ -417,15 +427,14 @@ func (s *Server) listDir(w http.ResponseWriter, r *http.Request) {
 // copyFile is POST /v1/internal/files/copy: a file, a folder (copyTree) or several (Sources),
 // from a place to a place (here, a computer, either way). Each side a place as written
 // (places.go): 名字:路径 at that computer, no prefix at the caller's own place (its session's
-// computer, a computer's ir its own, else here); fromMachine, toMachine (before 0.3) its
-// computer apart. A file is one copy (copyOne); its lines as copyOne's.
+// computer, a computer's ir its own, else here). A file is one copy (copyOne); its lines as copyOne's.
 func (s *Server) copyFile(w http.ResponseWriter, r *http.Request) {
 	var req api.Copy
 	if !readJSON(w, r, &req) {
 		return
 	}
 	if len(req.Sources) > 0 {
-		if req.From != "" || req.FromMachine != "" {
+		if req.From != "" {
 			fail(w, http.StatusBadRequest, "from or sources, not both")
 			return
 		}
@@ -433,10 +442,10 @@ func (s *Server) copyFile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var from, to copyEnd
-	if from.fold, from.path = s.folderPlace(w, r, req.From, req.FromMachine); from.fold == nil {
+	if from.fold, from.path = s.folderPlace(w, r, req.From); from.fold == nil {
 		return
 	}
-	if to.fold, to.path = s.folderPlace(w, r, req.To, req.ToMachine); to.fold == nil {
+	if to.fold, to.path = s.folderPlace(w, r, req.To); to.fold == nil {
 		return
 	}
 	src, err := from.fold.Stat(r.Context(), from.path)
@@ -502,4 +511,4 @@ func (s *Server) farAgentOnly(h http.HandlerFunc) http.HandlerFunc {
 }
 
 // agentHere: c is an agent this Iridium runs (in a turn of anyone's), not one another runs.
-func agentHere(c caller, _ *http.Request) bool { return c.byAgent() && c.far == "" }
+func agentHere(c caller, _ *http.Request) bool { return c.byAgent() && c.far == "" && c.linked == "" }

@@ -99,7 +99,7 @@ func TestCopyAcrossInPieces(t *testing.T) {
 		return m
 	}
 
-	code, res := copyLast(api.Copy{From: big, To: box, ToMachine: "pc"})
+	code, res := copyLast(api.Copy{From: big, To: "pc:" + box})
 	if code != 200 || res.Error != "" || res.Path != filepath.Join(box, "big.bin") || res.Size != int64(len(data)) || res.Sha256 != hex.EncodeToString(sum[:]) {
 		t.Fatalf("20 MB to pc: %d %+v", code, res)
 	}
@@ -110,7 +110,7 @@ func TestCopyAcrossInPieces(t *testing.T) {
 		t.Errorf("parts left: %v", p)
 	}
 	// Not over a file there.
-	if code, _ := copyLast(api.Copy{From: big, To: box, ToMachine: "pc"}); code != http.StatusConflict {
+	if code, _ := copyLast(api.Copy{From: big, To: "pc:" + box}); code != http.StatusConflict {
 		t.Errorf("over a file there: %d", code)
 	}
 	// One made there while it is copied: kept as it is, the copy fails, its part gone.
@@ -121,7 +121,7 @@ func TestCopyAcrossInPieces(t *testing.T) {
 		}
 	}
 	hook.Store(&f)
-	if code, res := copyLast(api.Copy{From: big, To: other, ToMachine: "pc"}); code != 200 || res.Error == "" {
+	if code, res := copyLast(api.Copy{From: big, To: "pc:" + other}); code != 200 || res.Error == "" {
 		t.Errorf("over one made meanwhile: %d %+v", code, res)
 	}
 	if b, _ := os.ReadFile(other); string(b) != "mine" {
@@ -138,7 +138,7 @@ func TestCopyAcrossInPieces(t *testing.T) {
 		}
 	}
 	hook.Store(&g)
-	copyCtx(ctx, api.Copy{From: big, To: cut, ToMachine: "pc"})
+	copyCtx(ctx, api.Copy{From: big, To: "pc:" + cut})
 	hook.Store(nil)
 	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
 		if got, _ := os.ReadFile(cut); sha256.Sum256(got) == sum && len(parts()) == 0 {
