@@ -123,22 +123,25 @@ func (s *Server) readsChoices(c caller, r *http.Request) bool {
 	return s.webGuest(c, r) || s.isLinkCaller(c) && r.URL.Query().Get("node") == "" && r.URL.Query().Get("app") == ""
 }
 
-// nonGuestAt: c acts on channel or session id as one not a guest: it is none (nonGuest), or it is
-// another Iridium (its TOKEN, a person's login, an agent's of a turn of a person there) and id
-// is a channel its link shares or an agent of one (linkRecord; docs/link.md "Link 互信"; its
-// guests get nothing of a link, which that Iridium holds back). The one check of it.
+// nonGuestAt: c acts on channel or session id as one not a guest, judged as its person (an
+// agent's: its turn's, whose rights it has, as here): one not a guest (nonGuest), or another
+// Iridium (its TOKEN, a person's login, an agent's of a turn of a person there; a turn it called
+// here) and id is a channel its link shares, an agent of one (linkRecord) or a session this one
+// runs for it (linkPeer.Owns; docs/link.md "Link 互信"; its guests get nothing of a link, which
+// that Iridium holds back). The one check of it.
 func (s *Server) nonGuestAt(c caller, id string) bool {
 	if s.nonGuest(c) {
 		return true
 	}
-	l, ok := s.linkOf(c)
+	p := caller{Identity: c.Identity}
+	l, ok := s.linkOf(p)
 	if !ok || s.ch == nil || id == "" {
 		return false
 	}
 	if _, is := s.ch.Channel(id); is {
-		return s.entersHere(c, id)
+		return s.entersHere(p, id)
 	}
-	return s.linkRecord(l, id)
+	return s.linkRecord(l, id) || linkPeer{s: s, l: l}.Owns(id)
 }
 
 // usesAgent: c may act on agent session id as a member of channel ch: it may use the session,

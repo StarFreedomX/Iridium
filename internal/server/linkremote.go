@@ -41,13 +41,14 @@ import (
 
 // ---- A: another Iridium's logins here ----
 
-// linkOf is the link whose Iridium c is (its app's TOKEN, or a login of it), if any: what that
-// link shares is all c enters here.
+// linkOf is the link whose Iridium c is (its app's TOKEN, or a login of it; a turn's person there,
+// link:<ID> where it is no app here: linkPeer.whose), if any: what that link shares is all c
+// enters here.
 func (s *Server) linkOf(c caller) (serverlink.Link, bool) {
 	if s.links == nil || c.App == "" || c.Host() || c.App == gate.WebApp || c.agent || c.session != "" || c.socket {
 		return serverlink.Link{}, false
 	}
-	return s.links.ByApp(c.App)
+	return s.linkOfWhose(c.App)
 }
 
 // isLinkCaller: c is another Iridium's app or one of its logins (linkOf).
