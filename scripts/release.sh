@@ -117,7 +117,7 @@ finish() {
 	done
 	case $tag in *-*) {
 		echo
-		echo "Beta 版（main 的 $(git rev-parse --short=7 HEAD)，预发布）：只在设置 › Iridium 的“Beta 更新”打开时提供，只留最近 5 个；脚本安装这一版：\`curl -fsSL https://github.com/kumoSleeping/Iridium/releases/download/$urltag/install.sh | sh\`。"
+		echo "Beta 版（main 的 $(git rev-parse --short=7 HEAD)，预发布）：只在设置 › Iridium 的“Beta 更新”打开时提供；脚本安装这一版：\`curl -fsSL https://github.com/kumoSleeping/Iridium/releases/download/$urltag/install.sh | sh\`。"
 	} >>"$out/notes.md" ;;
 	esac
 	{
