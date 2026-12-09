@@ -2281,10 +2281,14 @@ export interface Workspace {
    */
   scratch?: boolean;
   /**
-   * Node, Offline: a group another Iridium shares (Satori's guild "<node>/<id>", docs/link.md
-   * "重新设计"): that node's app ID here; as last known, that node not connected now.
+   * Node: a group another Iridium shares (Satori's guild "<node>/<id>", docs/link.md "重新设计"):
+   * that node's app ID here.
    */
   node?: string;
+  /**
+   * Offline: where the group is is not connected now: its node (as last known), or its computer
+   * (Computer). The page greys the group and makes nothing new in it.
+   */
   offline?: boolean;
   /**
    * Gone: its folder is not on disk (its computer connected): the group stays, its channels are

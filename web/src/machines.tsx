@@ -6,7 +6,7 @@ import { Laptop, Monitor } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { AppOwner, Computer } from "./api/types.gen";
 import { t } from "./i18n";
-import { useApps, useMachines } from "./data";
+import { useApps, useMachines, wasOnline } from "./data";
 import { remotePath } from "./tree";
 import { Avatar, cn, IrMark } from "./ui";
 
@@ -83,12 +83,13 @@ export function useOwner(m?: Machine): { name: string; avatar?: string } | undef
 /** At another computer (kumo, 2026-12-08: in place of the cloud): its owner's face over a mark's
  *  lower right corner (a folder's, a face's), ringed in the colour under it, as a node's badge is
  *  (nodebadge.tsx); one nobody owns, its own face; one no more known, a blank disc. size: the
- *  badge's own. Its parent is positioned. */
-export function OwnerBadge({ m, size, label }: { m?: Machine; size: number; label?: string }) {
+ *  badge's own; off: its computer not connected, greyed (as a node's badge). Its parent is
+ *  positioned. */
+export function OwnerBadge({ m, size, label, off }: { m?: Machine; size: number; label?: string; off?: boolean }) {
   const owner = useOwner(m);
   const out = -Math.round(size / 4);
   return (
-    <span role="img" aria-label={label ?? m?.name} data-owner={owner?.name} className="face-o absolute grid rounded-full" style={{ right: out, bottom: out, boxShadow: "0 0 0 1.5px var(--row-bg, var(--paper))" }}>
+    <span role="img" aria-label={label ?? m?.name} data-owner={owner?.name} data-off={off || undefined} className={cn("face-o absolute grid rounded-full transition-[opacity,filter] duration-(--dur-2)", off && "opacity-50 grayscale")} style={{ right: out, bottom: out, boxShadow: "0 0 0 1.5px var(--row-bg, var(--paper))" }}>
       {owner ? <Avatar src={owner.avatar} name={owner.name} size={size} /> : m ? <MachineFace m={m} size={size} /> : <span className="g-disc rounded-full" style={{ width: size, height: size }} />}
     </span>
   );
@@ -105,16 +106,20 @@ export function shownPath(path: string, ms: Machine[]): { m?: Machine; label: st
 }
 
 /** on, once it has stayed so for ms: a connection gone for a moment (a proxy's cut, a Mac waking)
- *  is not shown as gone. */
-export function useLate(on: boolean, ms = AWAY_AFTER): boolean {
+ *  is not shown as gone. now: on at once (a computer gone as the page opened, wasOnline). */
+export function useLate(on: boolean, ms = AWAY_AFTER, now = false): boolean {
   const [late, setLate] = useState(false);
   useEffect(() => {
     if (!on) return setLate(false);
     const t = setTimeout(() => setLate(true), ms);
     return () => clearTimeout(t);
   }, [on, ms]);
-  return on && late;
+  return on && (late || now);
 }
+
+/** Computer id not connected (off), said so (useLate): at once if it was gone as the page opened
+ *  (never seen connected since), else once it has stayed gone. */
+export const useAway = (id: string | undefined, off: boolean) => useLate(off, AWAY_AFTER, !!id && !wasOnline(id));
 
 /** How long a machine is gone before the page says so. */
 export const AWAY_AFTER = 10_000;
@@ -123,7 +128,7 @@ const SLOW_MS = 300;
 
 /** A machine's connection: on, slow (or gone a moment), away. */
 export function useLink(m: Machine): "on" | "slow" | "away" {
-  const away = useLate(!m.online);
+  const away = useAway(m.id, !m.online);
   return away ? "away" : !m.online || (m.latency ?? 0) > SLOW_MS ? "slow" : "on";
 }
 

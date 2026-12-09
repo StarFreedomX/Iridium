@@ -69,8 +69,14 @@ const (
 
 // SetRemote gives the executors whose dsh sessions are listed; before Start. Their events are
 // not taken here: DSH Desktop's are dsh's channel's (internal/harness/dsh), which hands this
-// computer's "sync new sessions" to SetSync and a session picked in a search to Adopt.
-func (x *Index) SetRemote(h *remote.Hub) { x.hub = h }
+// computer's "sync new sessions" to SetSync and a session picked in a search to Adopt. A computer
+// connecting or going tells the groups again (api.Workspace.Offline, Gone).
+func (x *Index) SetRemote(h *remote.Hub) {
+	x.hub = h
+	if h != nil {
+		h.OnChanged(func(string) { x.regrouped() })
+	}
+}
 
 func (x *Index) remoteDir() string { return filepath.Join(x.o.State, "remote-dsh") }
 

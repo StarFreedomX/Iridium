@@ -32,7 +32,7 @@ export function NodeBadge({ node, size }: { node: NodeInfo; size: number }) {
         role="img"
         aria-label={node.name}
         data-node={node.id}
-        className={cn("absolute grid rounded-full", !node.online && "opacity-50 grayscale")}
+        className={cn("absolute grid rounded-full transition-[opacity,filter] duration-(--dur-2)", !node.online && "opacity-50 grayscale")}
         style={{ right: out, bottom: out, boxShadow: "0 0 0 1.5px var(--row-bg, var(--paper))" }}
       >
         <PeerFace src={node.face} size={size} id={node.id} name={node.name} />
@@ -77,8 +77,8 @@ export function NodeGroupMark({ node, children }: { node?: NodeInfo; children: R
   );
 }
 
-/** After a group's name: 已断开 while its node is not connected. */
-export function NodeGroupState({ node }: { node?: NodeInfo }) {
-  if (!node || node.online) return null;
-  return <span className="ml-2 shrink-0 text-xs font-normal text-ink-3">{t("status.offline")}</span>;
+/** After a group's name: 已断开 while its node is not connected, or its computer (off). */
+export function NodeGroupState({ node, off }: { node?: NodeInfo; off?: boolean }) {
+  if (!off && (!node || node.online)) return null;
+  return <span className="g-fade ml-2 shrink-0 text-xs font-normal text-ink-3">{t("status.offline")}</span>;
 }
