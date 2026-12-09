@@ -473,3 +473,39 @@ func TestFarTurnBothSides(t *testing.T) {
 	}
 	r.done(r.kumo)
 }
+
+// A link made by no person at A (the host's ir): A's agent has no owner there, so in a turn B
+// called no computer at A is for it, and it is told why (kumo, 2026-12-09: a server has no owner;
+// the host is no person). B's person's computers it uses all the same.
+func TestFarTurnNoOwner(t *testing.T) {
+	t.Parallel()
+	ga := startBoxNamed(t, "pc")
+	a := ga.l
+	on := true
+	a.want(200, "socket", "POST", "/v1/internal/computers/pc/grant", api.ComputerGrant{Shell: &on}, nil)
+	if _, err := a.s.gate().SetOwner(ga.id, a.addPanel("akumo")); err != nil {
+		t.Fatal(err)
+	}
+	r := newFarRigAt(t, a, "bare")
+	r.call(r.kumo)
+	if code, raw := r.ir("POST", "/v1/internal/terms/run", api.TermRun{Computer: "pc", Cwd: ga.root, Line: "true"}); code != http.StatusForbidden || !strings.Contains(raw, "no person at") {
+		t.Fatalf("ir sh pc: %d %s", code, raw)
+	}
+	if code, raw := r.ir("POST", "/v1/internal/files/copy", api.Copy{From: "pc:" + ga.root, To: t.TempDir()}); code != http.StatusForbidden || !strings.Contains(raw, "no person at") {
+		t.Fatalf("ir cp from pc: %d %s", code, raw)
+	}
+	if code, raw := r.sh("true"); code != 200 {
+		t.Fatalf("ir sh box (B's): %d %s", code, raw)
+	}
+	var apps api.Apps
+	if code, raw := r.ir("GET", "/v1/internal/apps", nil); code != 200 || json.Unmarshal([]byte(raw), &apps) != nil || slices.ContainsFunc(apps.Apps, func(x api.App) bool { return x.ID == ga.id }) {
+		t.Fatalf("its computers: %d %s", code, raw)
+	}
+	if code, raw := r.ir("POST", "/v1/internal/terms/run", api.TermRun{Computer: "nowhere", Line: "true"}); code != http.StatusUnprocessableEntity || !strings.Contains(raw, "no person") {
+		t.Fatalf("ir sh nowhere: %d %s", code, raw)
+	}
+	if ns := slices.DeleteFunc(a.s.asks.everything().Pending, func(n api.Need) bool { return n.Kind != api.NeedComputerGrant }); len(ns) != 0 {
+		t.Fatalf("cards at A: %+v", ns)
+	}
+	r.done(r.kumo)
+}

@@ -2,6 +2,7 @@ package server
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -26,13 +27,14 @@ import (
 // sessions connection.
 func pairLink(t *testing.T, a, b *live) *sessions.Remote { return pairLinkBy(t, a, b, "") }
 
-// pairLinkBy is pairLink, the link made at a by login by of ir_web ("" the host's ir).
+// pairLinkBy is pairLink, the link made at a by login by of ir_web ("" this machine's ir, logged
+// in as its person; "bare" as no one).
 func pairLinkBy(t *testing.T, a, b *live, by string) *sessions.Remote {
 	t.Helper()
 	var made serverlink.View
 	nl := serverlink.NewLink{Name: "Bee", URL: b.base, As: "east", Offered: []serverlink.OfferState{{Login: "claude", Agent: api.AgentClaude}}}
-	if by == "" {
-		a.want(200, "socket", "POST", "/v1/internal/serverlinks", nl, &made)
+	if by == "" || by == "bare" {
+		a.want(200, cmp.Or(by, "socket"), "POST", "/v1/internal/serverlinks", nl, &made)
 	} else if code := a.asLogin(a.s.webToken, by, "POST", "/v1/internal/serverlinks", nl, &made); code != 200 {
 		t.Fatalf("link made by %s: %d", by, code)
 	}

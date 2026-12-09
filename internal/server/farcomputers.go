@@ -13,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/kumoSleeping/iridium/internal/access"
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/ctx/assemble"
 	"github.com/kumoSleeping/iridium/internal/gate"
@@ -27,19 +28,31 @@ import (
 // name>:<computer> one there. Resolved in placeRef alone (farRef).
 
 // ownerAt is the person session id belongs to here: its opener, a person; for one run for
-// another Iridium, the person who made that link (Link.By); else the host.
-func (s *Server) ownerAt(id string) gate.Identity {
+// another Iridium, the person who made that link (Link.By). False: none, and no computer here is
+// for its agent (kumo, 2026-12-09: a server has no owner; the host is no person).
+func (s *Server) ownerAt(id string) (gate.Identity, bool) {
 	if o, ok := s.openerOf(id); ok && o.Web() {
-		return o
+		return o, true
 	}
 	if whose := s.drivenFor(id); whose != "" {
 		if l, ok := s.linkOfWhose(whose); ok && l.By != "" {
 			if info, ok := s.gate().Endpoint(l.By); ok && info.Kind == gate.KindPanel {
-				return gate.Identity{App: gate.WebApp, Login: info.ID, Name: info.Name}
+				return gate.Identity{App: gate.WebApp, Login: info.ID, Name: info.Name}, true
 			}
 		}
 	}
-	return gate.HostIdentity
+	return gate.Identity{}, false
+}
+
+// errNoOwner says why no computer here is for c's agent: no person here owns it (ownerAt).
+func (s *Server) errNoOwner() error {
+	return &access.Denied{Reason: fmt.Sprintf("no person at %s owns this agent: no computer at %s is for it", s.ownName(), s.ownName())}
+}
+
+// hasOwner: c's session has an owner here (ownerAt).
+func (s *Server) hasOwner(c caller) bool {
+	_, ok := s.ownerAt(c.session)
+	return ok
 }
 
 // linkOfWhose is the link of whose a session is run for (linkPeer.whose: its app here, or
@@ -58,12 +71,16 @@ func (s *Server) linkOfWhose(whose string) (serverlink.Link, bool) {
 }
 
 // asOwner is c, an agent's ir in a turn another Iridium called, as its owner here (ownerAt): how
-// it uses this Iridium's computers, their cards its owner's. Any other c as it is.
+// it uses this Iridium's computers, their cards its owner's; with none, as no one. Any other c
+// as it is.
 func (s *Server) asOwner(c caller) caller {
 	if s.calledAt(c) == "" {
 		return c
 	}
-	o := s.ownerAt(c.session)
+	o, ok := s.ownerAt(c.session)
+	if !ok {
+		o = noOne() // no one's: no computer, no card
+	}
 	o.Session = c.session
 	c.Identity = o
 	return c
@@ -273,6 +290,9 @@ func (s *Server) farRef(c caller, ir, ref string) (string, placeKind, error) {
 			if err == nil && id == "" {
 				return "", placeHere, nil
 			}
+			if err == nil && !s.hasOwner(c) {
+				err = s.errNoOwner()
+			}
 			return id, placeComputer, err
 		case s.isCallerNode(c, ir, side):
 			return name, placeCaller, nil
@@ -282,7 +302,7 @@ func (s *Server) farRef(c caller, ir, ref string) (string, placeKind, error) {
 	there, err := s.callerComputers(context.Background(), c, ir)
 	id, aerr := s.computerRef(ref)
 	here := aerr == nil && id != ""
-	uses := here && s.usesComputer(s.asOwner(c), id) == nil
+	uses := here && s.hasOwner(c) && s.usesComputer(s.asOwner(c), id) == nil
 	if err != nil {
 		if uses {
 			return id, placeComputer, nil
@@ -297,6 +317,8 @@ func (s *Server) farRef(c caller, ir, ref string) (string, placeKind, error) {
 		return id, placeComputer, nil
 	case at:
 		return f.Name, placeCaller, nil
+	case here && !s.hasOwner(c):
+		return id, placeComputer, s.errNoOwner()
 	case here:
 		return id, placeComputer, nil
 	}
@@ -351,6 +373,13 @@ func (s *Server) farPlaces(c caller, ir string) string {
 		}
 	}
 	slices.Sort(there)
+	self := s.ownName()
+	if !s.hasOwner(c) {
+		if len(there) == 0 {
+			return fmt.Sprintf("None is yours to use (no person at %s owns this agent)", self)
+		}
+		return fmt.Sprintf("Yours to use: at %s (this turn's person's): %s; at %s none: no person there owns this agent", node, strings.Join(there, ", "), self)
+	}
 	here := s.localPlaces(s.asOwner(c))
 	if len(there) == 0 && len(here) == 0 {
 		return "None is yours to use"
@@ -361,7 +390,6 @@ func (s *Server) farPlaces(c caller, ir string) string {
 		}
 		return strings.Join(l, ", ")
 	}
-	self := s.ownName()
 	return fmt.Sprintf("Yours to use: at %s (this turn's person's): %s; at %s (your owner's): %s. A name at both is %s's; %s:<name> names the one at %s", node, none(there), self, none(here), node, self, self)
 }
 
@@ -381,7 +409,7 @@ func farLabel(name, os string, offline bool) string {
 func (s *Server) farComputersFor(id, ir string, o gate.Identity) (string, []assemble.Computer, bool) {
 	c := caller{Identity: o, agent: true, session: id}
 	_, node := s.callerNode(ir)
-	owner := s.ownerAt(id)
+	owner, owned := s.ownerAt(id)
 	owner.Session = id
 	own := caller{Identity: owner, agent: true, session: id}
 	var out []assemble.Computer
@@ -395,7 +423,7 @@ func (s *Server) farComputersFor(id, ir string, o gate.Identity) (string, []asse
 	self := s.ownName()
 	for cid, m := range s.computers() {
 		info, ok := s.gate().Endpoint(cid)
-		if !ok || !s.isComputer(info) || s.usesComputer(own, cid) != nil {
+		if !owned || !ok || !s.isComputer(info) || s.usesComputer(own, cid) != nil {
 			continue
 		}
 		out = append(out, assemble.Computer{Name: self + ":" + cmp.Or(info.Name, cid), OS: m.OS, Offline: !m.Online})
@@ -510,10 +538,10 @@ func (s *Server) farApps(w http.ResponseWriter, r *http.Request, c caller, ir st
 		s.error(w, err)
 		return
 	}
-	own := s.asOwner(c)
+	own, owned := s.asOwner(c), s.hasOwner(c)
 	self := s.ownName()
 	for _, a := range all.Apps {
-		if a.Host || a.Web || a.Computer == nil || s.usesComputer(own, a.ID) != nil {
+		if !owned || a.Host || a.Web || a.Computer == nil || s.usesComputer(own, a.ID) != nil {
 			continue
 		}
 		a.Name = self + ":" + a.Name
