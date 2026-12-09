@@ -44,12 +44,9 @@ type Open struct {
 	// mode, preset, key, persona, name): made here as one of this one's is, of the kind the login
 	// is, but for what is of that Iridium's place alone. Its Cwd: the folder it is made in here,
 	// within a folder of a group shared with that one (PeerFolders), refused outside them; none,
-	// the one the login was shared with. Its Avatar none: its face is Avatar. Nil: a start of the
-	// kind as it is.
+	// the one the login was shared with. Its Avatar: a glyph, or the image that Iridium made of
+	// what it was given (a data: URL). Nil: a start of the kind as it is.
 	New *api.NewSession `json:"new,omitempty"`
-	// Avatar: the face of one made anew, as that Iridium made it of what it was given (an image
-	// file there read there), kept here as PatchAgent keeps one.
-	Avatar *Avatar `json:"avatar,omitempty"`
 }
 
 // Peer is the other Iridium as this one serves it.

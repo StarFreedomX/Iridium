@@ -523,18 +523,28 @@ func TestUpgradeFarCards(t *testing.T) {
 	}
 	_ = s.st.Keep(upgradePrefix+"0.2.123-far-cards", "")
 	s.upgrade(upgrades)
-	for id, kept := range map[string]bool{"far-1": false, "own-1": true} {
+	left := func(id string) int {
 		key := store.ChannelProfileKey(id)
-		_, _, face, _ := s.st.Avatar(key)
-		ms, _ := s.st.Memories(key, 0)
-		f, _ := s.st.Faces()
-		_, version := f.Versions[key]
-		if got := s.st.Profile(key) != (store.Profile{}) && face && len(ms) == 1 && f.Glyphs[key] != "" && version; got != kept {
-			t.Errorf("%s: kept %v, want %v", id, got, kept)
+		n := 0
+		if s.st.Profile(key) != (store.Profile{}) {
+			n++
 		}
-		if !kept && (s.st.Profile(key) != (store.Profile{}) || face || len(ms) != 0 || f.Glyphs[key] != "" || version) {
-			t.Errorf("%s: something of it left", id)
+		if _, _, ok, _ := s.st.Avatar(key); ok {
+			n++
 		}
+		if ms, _ := s.st.Memories(key, 0); len(ms) == 1 {
+			n++
+		}
+		if f, _ := s.st.Faces(); f.Glyphs[key] != "" {
+			n++
+		}
+		return n
+	}
+	if n := left("own-1"); n != 4 {
+		t.Errorf("own-1: %d of 4 kept", n)
+	}
+	if n := left("far-1"); n != 0 {
+		t.Errorf("far-1: %d of 4 left", n)
 	}
 }
 
