@@ -90,6 +90,12 @@ func (s *Server) folderAt(w http.ResponseWriter, r *http.Request, app string) fo
 // written (名字:路径; no prefix, the caller's own place). It has answered when the folder is nil.
 func (s *Server) folderPlace(w http.ResponseWriter, r *http.Request, path string) (folder.Folder, string) {
 	c := callerOf(r)
+	// A computer of the Iridium that called an agent's turn: there (callerfiles.go).
+	if name, p, ok := place.Split(path); ok {
+		if fold, ok := s.callerFolder(c, name); ok {
+			return fold, p
+		}
+	}
 	computer, p, err := s.placeOf(c, path)
 	if err != nil {
 		s.error(w, err)
@@ -141,6 +147,9 @@ func (s *Server) placeOut(c caller, computer, path string) string {
 
 // folderError answers a Folder's error: a computer's as remoteFileError, this one's as fileError.
 func (s *Server) folderError(w http.ResponseWriter, err error) {
+	if callerRefused(w, err) {
+		return
+	}
 	if folder.IsComputer(err) {
 		s.remoteFileError(w, err)
 		return

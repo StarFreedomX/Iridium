@@ -118,13 +118,21 @@ func (s *Server) linkAgent(id gate.Identity, sid string) (caller, bool) {
 	return c, true
 }
 
-// callerPlace: r, an agent's ir in a turn another Iridium (B) called, names a computer that is
-// B's (toCaller sends it there, where the person its turn is for has their computers): ir sh at a
-// computer (POST internal/terms/run), one of its terminals there (internal/terms/{id}, none
-// here), a file there linked (POST internal/links). Not the agent's own computer (host, no
-// prefix: here), nor another Iridium linked here (its shared folders are read from here).
+// callerPlace: r, an agent's ir in a turn another Iridium (B) called, is about B's computers
+// (toCaller sends it there, where the person its turn is for has their computers, B's answer
+// as a local agent of that turn gets it): the computers it may use (GET internal/apps), the
+// terminals (GET internal/terms, ir sh), ir sh at a computer (POST internal/terms/run), one of
+// its terminals there (internal/terms/{id}, none here), a folder there listed (GET
+// internal/files), a file there linked (POST internal/links). Not the agent's own computer
+// (host, no prefix: here), nor another Iridium linked here (its shared folders are read from
+// here). ir cp between B's computers and here is here's, through callerFolder.
 func (s *Server) callerPlace(r *http.Request) bool {
 	switch {
+	case r.Method == http.MethodGet && (r.URL.Path == "/v1/internal/apps" || r.URL.Path == "/v1/internal/terms"):
+		return true
+	case r.Method == http.MethodGet && r.URL.Path == "/v1/internal/files":
+		name, _, ok := place.Split(r.URL.Query().Get("path"))
+		return ok && s.elsewhere(name)
 	case r.URL.Path == "/v1/internal/terms/run" && r.Method == http.MethodPost:
 		var req api.TermRun
 		return peekJSON(r, &req) && s.elsewhere(req.Computer)

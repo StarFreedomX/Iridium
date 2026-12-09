@@ -80,6 +80,14 @@ func (s *Server) fileRoutes(mux *http.ServeMux, local bool) {
 		// An agent's ir at another computer (its session's TOKEN), or one another Iridium runs
 		// for this one, sent on from there: its file links are made here, where its channels are.
 		mux.HandleFunc("POST /v1/internal/links", s.agentIrOnly(s.linkPath))
+		// The same agent's ir at a computer here, in a turn this one called (callerPlace,
+		// callerFolder at the Iridium that runs it): as the person its turn is for, a computer
+		// here alone (linkedAt).
+		mux.HandleFunc("GET /v1/internal/files", s.linkedAt(s.nonGuestOnly(s.listDir)))
+		mux.HandleFunc("GET /v1/internal/files/stat", s.linkedAt(s.fileStat))
+		mux.HandleFunc("GET /v1/internal/files/read", s.linkedAt(s.fileRead))
+		mux.HandleFunc("PUT /v1/internal/files/write", s.linkedAt(s.fileWrite))
+		mux.HandleFunc("POST /v1/internal/files/mkdir", s.linkedAt(s.fileMkdir))
 		mux.HandleFunc("GET /v1/internal/web/files", s.panelOnly(s.browseFiles))
 		mux.HandleFunc("GET /v1/internal/web/files/content", s.panelOnly(s.browseFile))
 	}

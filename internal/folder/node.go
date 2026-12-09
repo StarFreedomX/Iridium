@@ -23,6 +23,13 @@ type Far interface {
 	FolderRead(ctx context.Context, path string, offset, length int64) ([]byte, error)
 }
 
+// FarWriter is a Far that takes files and folders too: a computer at the Iridium that called an
+// agent's turn, as that one serves it to the agent (server's callerFolder).
+type FarWriter interface {
+	FolderWrite(ctx context.Context, path string, r io.Reader, size int64) error
+	FolderMkdir(ctx context.Context, path string) error
+}
+
 // farPiece is the most one FolderRead is asked for (sessions.MaxFolderRead).
 const farPiece = 4 << 20
 
@@ -31,8 +38,8 @@ var errFarReadOnly = fmt.Errorf("%w: another Iridium's folders are read only", p
 
 // Node is the files another Iridium (app, its app's ID here) shares with this one, through f;
 // roots, its shared folders as it said them. Every one of its paths is whole as it writes them
-// ('/'-separated, or a drive's); it resolves ~ itself. Read only: the file browser's rules
-// there, whatever is asked.
+// ('/'-separated, or a drive's); it resolves ~ itself. Read only (the file browser's rules
+// there, whatever is asked), unless f is a FarWriter: then it writes too, its Browser not.
 func Node(app string, f Far, roots []string) Folder { return &node{app: app, f: f, roots: roots} }
 
 type node struct {
@@ -40,6 +47,13 @@ type node struct {
 	f     Far
 	roots []string
 	scope []string
+	ro    bool // a Browser's: writes nothing whatever f takes
+}
+
+// writer is f as it writes, if it does and n may.
+func (n *node) writer() (FarWriter, bool) {
+	fw, ok := n.f.(FarWriter)
+	return fw, ok && !n.ro
 }
 
 func (n *node) App() string { return n.app }
@@ -81,15 +95,30 @@ func (n *node) Dir(p string) string {
 }
 
 func (n *node) Browser(scope ...string) Folder {
-	return &node{app: n.app, f: n.f, roots: n.roots, scope: scope}
+	return &node{app: n.app, f: n.f, roots: n.roots, scope: scope, ro: true}
 }
 
-func (n *node) Within(scope ...string) Folder { return n.Browser(scope...) }
+func (n *node) Within(scope ...string) Folder {
+	return &node{app: n.app, f: n.f, roots: n.roots, scope: scope, ro: n.ro}
+}
 
 func (n *node) WriteMax() int64 { return 0 }
 
-func (n *node) Write(context.Context, string, io.Reader, int64) error { return errFarReadOnly }
-func (n *node) Mkdir(context.Context, string) error                   { return errFarReadOnly }
+func (n *node) Write(ctx context.Context, path string, r io.Reader, size int64) error {
+	fw, ok := n.writer()
+	if !ok {
+		return errFarReadOnly
+	}
+	return farErr(fw.FolderWrite(ctx, path, r, size))
+}
+
+func (n *node) Mkdir(ctx context.Context, path string) error {
+	fw, ok := n.writer()
+	if !ok {
+		return errFarReadOnly
+	}
+	return farErr(fw.FolderMkdir(ctx, path))
+}
 
 // in: path is within the scope asked here (none: what the other allows).
 func (n *node) in(path string) error {
@@ -131,7 +160,8 @@ func (n *node) List(ctx context.Context, path string) (api.DirListing, error) {
 	if l.Entries == nil {
 		l.Entries = []api.DirEntry{}
 	}
-	l.ReadOnly = true
+	_, w := n.writer()
+	l.ReadOnly = !w
 	return l, nil
 }
 

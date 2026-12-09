@@ -304,9 +304,9 @@ func TestMachineGrantOwner(t *testing.T) {
 }
 
 // An agent run here for another Iridium (B), in a turn B's person called, uses no computer here
-// owned by another (here's host, or a login of here's): a path outside it is refused with no card,
-// one it serves is refused too, its caller not the owner: it is an app's agent here (B's link),
-// turned away before the computer is reached.
+// owned by another (here's host, or a login of here's): a computer it names in that turn is B's
+// (callerPlace, kumo 2026-12-09: 远端和本地一样), so one here is not reached, a path outside it
+// or one it serves alike, and no card is made here.
 func TestFarTurnNoComputer(t *testing.T) {
 	t.Parallel()
 	g, b := startBox(t), start(t)
@@ -343,7 +343,7 @@ func TestFarTurnNoComputer(t *testing.T) {
 		}
 		for _, p := range []string{outside, inside} {
 			var raw string
-			if code := a.do("agent-in:"+far, "GET", p, nil, &raw); code != http.StatusForbidden || !strings.Contains(raw, "not for a guest, an app or their agents") {
+			if code := a.do("agent-in:"+far, "GET", p, nil, &raw); code != http.StatusUnprocessableEntity || !strings.Contains(raw, "no_such_computer") {
 				t.Fatalf("owner %s, %s: %d %s", owner, p, code, raw)
 			}
 		}
