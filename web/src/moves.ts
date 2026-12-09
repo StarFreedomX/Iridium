@@ -105,8 +105,8 @@ export function play(root: HTMLElement, before: Spots, enter: boolean) {
 export const departs = () => motion.fade();
 
 /** items, with those just gone kept a while where they were, marked leaving (drawn .g-depart: they
- *  fade), so that a row that goes does not vanish at once. key names an item. */
-export function useLeaving<T>(items: T[], key: (x: T) => string): { item: T; leaving: boolean }[] {
+ *  fade), so that a row that goes does not vanish at once. keep can skip rows recycled off screen. */
+export function useLeaving<T>(items: T[], key: (x: T) => string, keep?: (item: T) => boolean): { item: T; leaving: boolean }[] {
   const last = useRef<{ item: T; leaving: boolean }[]>([]);
   const gone = useRef(new Map<string, number>());
   const [, tick] = useState(0);
@@ -117,7 +117,7 @@ export function useLeaving<T>(items: T[], key: (x: T) => string): { item: T; lea
   for (const x of last.current) {
     const k = key(x.item);
     if (now.has(k)) out.push({ item: fresh.get(k)!, leaving: false });
-    else {
+    else if (!keep || keep(x.item)) {
       if (!gone.current.has(k)) (gone.current.set(k, performance.now()), moveLog("leaving", "leave", { note: k.slice(0, 16), ms: Math.round(departs()) }));
       if (performance.now() - gone.current.get(k)! < departs()) out.push({ item: x.item, leaving: true });
     }
