@@ -13,7 +13,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"unicode/utf8"
 
 	"github.com/kumoSleeping/iridium/internal/api"
 )
@@ -28,13 +27,6 @@ var Kinds = []struct{ Kind, Zh, En string }{
 	{"fixed", "修复", "Fixed"},
 	{"removed", "移除", "Removed"},
 }
-
-// The most an entry's text is (after its kind), in characters; the most entries a version has.
-const (
-	MaxZh      = 30
-	MaxEn      = 60
-	MaxEntries = 8
-)
 
 // All is every version's changelog, the latest first.
 func All() ([]api.Release, error) {
@@ -62,9 +54,8 @@ func All() ([]api.Release, error) {
 	return out, nil
 }
 
-// Parse reads version's file, holding it to its form: both parts, at most MaxEntries entries,
-// as many in each, the same kinds in the same order, a kind's entries together in Kinds' order
-// (新增, 改进, 修复, 移除; kumo, 2026-12-08), each text short and with no full stop. Every
+// Parse reads version's file, holding it to its form: both parts, as many entries in each, the same kinds in the same order, a kind's entries together in Kinds' order
+// (新增, 改进, 修复, 移除; kumo, 2026-12-08), each text with no full stop. Every
 // fault is told at once (errors.Join, one a line), each line's by its number.
 func Parse(version, text string) (api.Release, error) {
 	r := api.Release{Version: version}
@@ -120,8 +111,6 @@ func Parse(version, text string) (api.Release, error) {
 		bad("both ## zh and ## en, each with its entries (one at least)")
 	case len(r.Zh) != len(r.En):
 		bad("%d entries in zh, %d in en: one of each for each change", len(r.Zh), len(r.En))
-	case len(r.Zh) > MaxEntries:
-		bad("%d entries; at most %d", len(r.Zh), MaxEntries)
 	}
 	for i := range min(len(r.Zh), len(r.En)) {
 		if r.Zh[i].Kind != r.En[i].Kind {
@@ -170,17 +159,11 @@ func entry(line string, en bool) (api.Entry, error) {
 			kind = k.Kind
 		}
 	}
-	most := MaxZh
-	if en {
-		most = MaxEn
-	}
 	switch {
 	case kind == "":
 		return api.Entry{}, fmt.Errorf("%q begins with none of %s", line, strings.Join(words, " "))
 	case text == "":
 		return api.Entry{}, fmt.Errorf("%q says nothing after its kind", line)
-	case utf8.RuneCountInString(text) > most:
-		return api.Entry{}, fmt.Errorf("%q: %d characters after the kind; at most %d", text, utf8.RuneCountInString(text), most)
 	case strings.HasSuffix(text, "。") || strings.HasSuffix(text, ".") || strings.HasSuffix(text, "．"):
 		return api.Entry{}, fmt.Errorf("%q ends with a full stop", text)
 	}
