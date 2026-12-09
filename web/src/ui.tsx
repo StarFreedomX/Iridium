@@ -661,13 +661,13 @@ export function Avatar({ src, name, size = 20, type, badge, badgeSize, badgeLabe
         // The host is Iridium itself: its mark, never a letter (the owner, 2026-11-15).
         <IrMark size={size} className="text-ink" />
       ) : src && broken !== src ? (
-        <img src={src} alt="" draggable={false} onError={() => setBroken(src)} className="size-full rounded-full object-cover" style={{ boxShadow: "inset 0 0 0 0.5px var(--edge)" }} />
+        <img src={src} alt="" draggable={false} onError={() => setBroken(src)} className="size-full rounded-face object-cover" style={{ boxShadow: "inset 0 0 0 0.5px var(--edge)" }} />
       ) : pattern ? (
         // None of its own: a face made from the seed, not a letter (kumo, 2026-11-27).
         <PatternFace seed={pattern} size={size} />
       ) : (
         <span
-          className={cn("grid size-full place-items-center rounded-full font-medium select-none", !tint && "g-disc")}
+          className={cn("grid size-full place-items-center rounded-face font-medium select-none", !tint && "g-disc")}
           style={{ fontSize: Math.round(size * 0.45), background: tint ? `color-mix(in srgb, ${tint} 14%, var(--paper))` : undefined, color: tint ?? "var(--ink-2)" }}
         >
           {[...(name ?? "?")][0]?.toUpperCase()}
@@ -681,12 +681,13 @@ export function Avatar({ src, name, size = 20, type, badge, badgeSize, badgeLabe
 
 /** Another Iridium's face (a node's): the one it gave; none given, its name's first letter on a
  *  disc of the colour its id hashes to (kumo, 2026-12-08: never Iridium's mark, which every node
- *  is and so tells none apart). id: its app's ID here; name: its name here. */
+ *  is and so tells none apart). Round whatever shape people's faces take (an Iridium is not a
+ *  person). id: its app's ID here; name: its name here. */
 export function PeerFace({ src, size, id, name }: { src?: string; size: number; id: string; name: string }) {
   const tint = `oklch(0.62 0.14 ${seedHue(id)})`;
-  if (src) return <Avatar src={src} name={name} size={size} tint={tint} />;
+  if (src) return <Avatar src={src} name={name} size={size} tint={tint} className="face-o" />;
   return (
-    <span aria-hidden className="grid shrink-0 place-items-center rounded-full font-medium text-[oklch(1_0_0)] select-none" style={{ width: size, height: size, ["--face" as string]: tint, background: "var(--face)", fontSize: Math.max(6, Math.round(size * 0.55)), lineHeight: 1 }}>
+    <span aria-hidden className="grid shrink-0 place-items-center rounded-full font-medium text-[oklch(1_0_0)] select-none" style={{ width: size, height: size, ["--peer" as string]: tint, background: "var(--peer)", fontSize: Math.max(6, Math.round(size * 0.55)), lineHeight: 1 }}>
       {[...(name.trim() || id)][0]?.toUpperCase()}
     </span>
   );
@@ -698,7 +699,7 @@ export function AvatarKey({ label, onClick, ...face }: { label: string; onClick:
   const size = face.size ?? 20;
   return (
     <Tip label={label}>
-      <button type="button" aria-label={label} onClick={onClick} className="group g-press grid shrink-0 rounded-full">
+      <button type="button" aria-label={label} onClick={onClick} className="group g-press grid shrink-0 rounded-face">
         <Avatar {...face} over={<FaceChangeOver size={size} />} />
       </button>
     </Tip>
@@ -710,7 +711,7 @@ export function AvatarKey({ label, onClick, ...face }: { label: string; onClick:
  *  就是换头像"). Its parent is a .group, positioned and round. */
 export function FaceChangeOver({ size }: { size: number }) {
   return (
-    <span className="absolute inset-0 grid place-items-center rounded-full bg-[oklch(0_0_0/0.45)] text-[oklch(1_0_0)] opacity-0 transition-opacity duration-(--dur-2) group-hover:opacity-100 group-focus-visible:opacity-100" aria-hidden>
+    <span className="absolute inset-0 grid place-items-center rounded-face bg-[oklch(0_0_0/0.45)] text-[oklch(1_0_0)] opacity-0 transition-opacity duration-(--dur-2) group-hover:opacity-100 group-focus-visible:opacity-100" aria-hidden>
       <Camera size={Math.round(size * 0.4)} strokeWidth={2} />
     </span>
   );

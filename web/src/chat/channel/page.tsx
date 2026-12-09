@@ -985,7 +985,7 @@ export const GroupView = memo(function GroupView({ g, channel, agents, who, reco
         <AgentFace channel={channel} a={row} can={can} call={may ? call : undefined} record={record} may={may} size={size} />
       ) : (
         <WithNode of={listed} size={size}>
-          <span className="grid shrink-0 place-items-center rounded-full g-disc" style={{ width: size, height: size }}>
+          <span className="grid shrink-0 place-items-center rounded-face g-disc" style={{ width: size, height: size }}>
             {agent ? <ChannelFace id={a.session} agent={agent} size={size} logo={chatLogoSize(size)} /> : <ChannelFace id={a.session} agent={"claude"} size={size} none={<span />} />}
           </span>
         </WithNode>

@@ -272,7 +272,7 @@ function who(u: Usage | undefined, id: string): { name: string; mark: (size: num
   return {
     name: id ? t("usage.removed") : t("usage.unknown"),
     mark: (n) => (
-      <span className="grid shrink-0 place-items-center rounded-full g-disc text-ink-3" style={{ width: n, height: n }} aria-hidden>
+      <span className="grid shrink-0 place-items-center rounded-face g-disc text-ink-3" style={{ width: n, height: n }} aria-hidden>
         <Icon size={Math.round(n * 0.55)} strokeWidth={1.75} />
       </span>
     ),
@@ -571,7 +571,7 @@ export function UsagePage() {
         <div aria-hidden className="g-wait">
           {[0, 1].map((i) => (
             <div key={i} className="flex items-center gap-3 py-2">
-              <span className="block size-7 shrink-0 rounded-full bg-fill" />
+              <span className="block size-7 shrink-0 rounded-face bg-fill" />
               <span className="flex min-w-0 flex-1 flex-col gap-1.5">
                 <span className="block h-3 rounded-full bg-fill" style={{ width: i ? "40%" : "55%" }} />
                 <span className="block h-1 rounded-full bg-fill" />
@@ -1355,7 +1355,7 @@ function Models({ open, onOpen, x, name, mark, small, top }: { open: boolean; on
         // or out of the chart (held or right-clicked: the only one), never the panel's (Base UI's
         // press would pin it open, or close it).
         onClick={(e) => e.preventBaseUIHandler()}
-        className="grid size-8 shrink-0 place-items-center rounded-full transition-transform duration-(--dur-2) ease-(--ease-out) hover:scale-110 data-[popup-open]:scale-110"
+        className="grid size-8 shrink-0 place-items-center rounded-face transition-transform duration-(--dur-2) ease-(--ease-out) hover:scale-110 data-[popup-open]:scale-110"
       >
         {mark}
       </Popover.Trigger>

@@ -296,6 +296,7 @@ export const zh = {
   "effort.max": "最高",
   "effort.ultra": "Ultra",
   "effort.off": "关",
+  "effort.default": "默认",
   "composer.cmdCommon": "通用",
   "composer.commands": "命令",
 
@@ -793,6 +794,10 @@ export const zh = {
   "me.auto": "跟随系统",
   "me.lang": "语言",
   "me.fun": "风味装饰",
+  "me.faceChannel": "频道头像",
+  "me.faceUser": "用户头像",
+  "me.faceRound": "圆形",
+  "me.faceSquare": "方形",
   "local.title": "本机登录",
   "local.name": "名字",
   "local.enter": "进入",

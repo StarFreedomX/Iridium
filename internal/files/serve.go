@@ -2,6 +2,8 @@ package files
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/base64"
 	"fmt"
 	"io"
 	"mime"
@@ -33,7 +35,11 @@ func (s *Service) ServeFile(w http.ResponseWriter, r *http.Request, path string)
 			return
 		}
 		defer f.Close()
-		ServeHTMLPreview(w, r, filepath.Base(path), f)
+		tag := ""
+		if st, err := f.Stat(); err == nil {
+			tag = ETag(st)
+		}
+		ServeHTMLPreview(w, r, filepath.Base(path), tag, f)
 		return
 	}
 	s.serve(w, r, path, sniff(path), r.URL.Query().Has("download"))
@@ -45,16 +51,53 @@ func HTMLPreview(r *http.Request) bool {
 	return q.Get("preview") == "html" && !q.Has("download")
 }
 
+// htmlEmbed: the preview is drawn in a message (?embed), at its document's height: the reporter
+// goes in.
+func htmlEmbed(r *http.Request) bool { return r.URL.Query().Has("embed") }
+
 const maxHTMLPreview = 8 << 20
+
+// previewVersion is in each HTML preview's ETag: bumped when what is added to the file
+// (htmlFragmentHead, heightReporter) changes, so a kept copy is not shown again.
+const previewVersion = "1"
+
+// heightReporter, added at the end of an embedded preview, tells the page the document's height
+// ({type: "ir-embed-height", h}) when it loads and each time it changes: the frame is another
+// origin, so the page cannot measure it. Not scrollHeight: that is never less than the frame. It
+// runs as inline script, which the preview's CSP allows ('unsafe-inline'; a hash or nonce for it
+// would turn that off for the document's own scripts).
+const heightReporter = `<script>(()=>{const d=document,e=d.documentElement;let l=-1;const m=()=>{let h=e.getBoundingClientRect().height;const b=d.body;if(b){const c=getComputedStyle(b);h=Math.max(h,b.scrollHeight+parseFloat(c.marginTop)+parseFloat(c.marginBottom))}h=Math.ceil(h);if(h!==l){l=h;parent.postMessage({type:"ir-embed-height",h},"*")}};const o=new ResizeObserver(m);o.observe(e);d.body&&o.observe(d.body);addEventListener("load",m);m()})()</script>`
 
 // ServeHTMLPreview runs the document in a unique origin even when opened outside the viewer.
 // Codex fragments can load the published visualization runtime, including its versioned imports.
-func ServeHTMLPreview(w http.ResponseWriter, r *http.Request, name string, src io.Reader) {
+// tag is the file's validator (ETag: its size and modification time); "" makes one of its bytes.
+// Kept by the browser and asked again each time (no-cache): 304 while the file is the same.
+func ServeHTMLPreview(w http.ResponseWriter, r *http.Request, name, tag string, src io.Reader) {
 	switch strings.ToLower(filepath.Ext(name)) {
 	case ".html", ".htm":
 	default:
 		http.Error(w, "HTML required", http.StatusUnsupportedMediaType)
 		return
+	}
+	embed := htmlEmbed(r)
+	etag := func(tag string) string {
+		v := "-h" + previewVersion
+		if embed {
+			v += "e"
+		}
+		return strings.TrimSuffix(tag, `"`) + v + `"`
+	}
+	if tag != "" {
+		tag = etag(tag)
+		if r.Method == http.MethodGet || r.Method == http.MethodHead {
+			if noneMatch(r.Header.Get("If-None-Match"), tag) {
+				h := w.Header()
+				h.Set("ETag", tag)
+				h.Set("Cache-Control", "private, no-cache")
+				w.WriteHeader(http.StatusNotModified)
+				return
+			}
+		}
 	}
 	b, err := io.ReadAll(io.LimitReader(src, maxHTMLPreview+1))
 	if err != nil {
@@ -65,17 +108,28 @@ func ServeHTMLPreview(w http.ResponseWriter, r *http.Request, name string, src i
 		http.Error(w, "HTML preview exceeds 8 MB", http.StatusRequestEntityTooLarge)
 		return
 	}
+	if tag == "" {
+		sum := sha256.Sum256(b)
+		tag = etag(`"` + base64.RawURLEncoding.EncodeToString(sum[:12]) + `"`)
+	}
 	const runtime = "https://persistent.oaistatic.com/plugins/visualize/"
 	h := w.Header()
 	h.Set("Content-Security-Policy", "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline' "+runtime+
 		"; style-src 'unsafe-inline' "+runtime+"; img-src data: blob:; font-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'self'")
 	h.Set("Referrer-Policy", "no-referrer")
-	h.Set("Cache-Control", "private, no-store")
+	// No immutable: a link may name a path whose file keeps changing.
+	h.Set("Cache-Control", "private, no-cache")
+	h.Set("ETag", tag)
 	// Archify exports a whole page. Codex normally writes an HTML fragment.
 	start := bytes.TrimSpace(bytes.TrimPrefix(b, []byte("\xef\xbb\xbf")))
 	head := bytes.ToLower(start[:min(len(start), 1024)])
 	if !bytes.Contains(head, []byte("<!doctype")) && !bytes.Contains(head, []byte("<html")) {
 		b = append([]byte(htmlFragmentHead), start...)
+	}
+	if embed {
+		// At the very end: before the doctype would put a whole page in quirks mode; the parser
+		// puts what follows </html> in the body.
+		b = append(b[:len(b):len(b)], heightReporter...)
 	}
 	serveContent(w, r, name, "text/html; charset=utf-8", time.Time{}, bytes.NewReader(b), false)
 }
@@ -114,6 +168,17 @@ section + section { margin-block-start: 12px; }
 .text-muted { color: var(--muted-foreground); }
 .tabular-nums { font-variant-numeric: tabular-nums; }
 </style>`
+
+// noneMatch: the If-None-Match header names etag (weakly compared, or "*").
+func noneMatch(header, etag string) bool {
+	for _, t := range strings.Split(header, ",") {
+		t = strings.TrimPrefix(strings.TrimSpace(t), "W/")
+		if t == "*" || t == strings.TrimPrefix(etag, "W/") {
+			return true
+		}
+	}
+	return false
+}
 
 func (s *Service) serve(w http.ResponseWriter, r *http.Request, path, typ string, download bool) {
 	f, err := os.Open(path)
@@ -155,7 +220,15 @@ func (s *Service) serve(w http.ResponseWriter, r *http.Request, path, typ string
 // application/octet-stream.
 func ServePathContent(w http.ResponseWriter, r *http.Request, name string, mtime time.Time, src io.ReadSeeker) {
 	if HTMLPreview(r) {
-		ServeHTMLPreview(w, r, name, src)
+		tag := ""
+		if size, err := src.Seek(0, io.SeekEnd); err == nil && !mtime.IsZero() {
+			tag = Tag(size, mtime)
+		}
+		if _, err := src.Seek(0, io.SeekStart); err != nil {
+			http.Error(w, "unreadable file", http.StatusBadRequest)
+			return
+		}
+		ServeHTMLPreview(w, r, name, tag, src)
 		return
 	}
 	h := w.Header()
@@ -203,8 +276,11 @@ func serveContent(w http.ResponseWriter, r *http.Request, name, typ string, mtim
 type keptKey struct{}
 
 // ETag is a file's validator: its size and modification time.
-func ETag(st os.FileInfo) string {
-	return fmt.Sprintf(`"%s-%s"`, strconv.FormatInt(st.Size(), 36), strconv.FormatInt(st.ModTime().UnixNano(), 36))
+func ETag(st os.FileInfo) string { return Tag(st.Size(), st.ModTime()) }
+
+// Tag is the validator of a file of size bytes changed at mtime.
+func Tag(size int64, mtime time.Time) string {
+	return fmt.Sprintf(`"%s-%s"`, strconv.FormatInt(size, 36), strconv.FormatInt(mtime.UnixNano(), 36))
 }
 
 func inline(typ string) bool {

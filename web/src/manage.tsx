@@ -51,7 +51,7 @@ import { CacheRows } from "./device/page";
 import { ahead as cacheAhead } from "./device/state";
 import { DeviceKey } from "./profile";
 import { LangSwitch, ThemeSwitch, type ThemePref } from "./me";
-import { SizeRows } from "./looks";
+import { FaceShapeRows, SizeRows } from "./looks";
 import { setFun, useFun } from "./fun";
 
 /** Where a secret made here (an invite's link) shows. */
@@ -376,6 +376,7 @@ function LooksPage({ theme, setTheme }: { theme: ThemePref; setTheme: (v: ThemeP
           <LangSwitch lang={lang} />
         </Field>
         <SizeRows Row={Field} />
+        <FaceShapeRows Row={Field} />
       </Block>
     </div>
   );
@@ -609,7 +610,7 @@ function IrPage() {
       <Head
         avatar={
           <Tip label={t("apps.serverFace")}>
-            <button type="button" aria-label={t("apps.serverFace")} onClick={irFace.open} className="group g-press grid shrink-0 rounded-full">
+            <button type="button" aria-label={t("apps.serverFace")} onClick={irFace.open} className="face-o group g-press grid shrink-0 rounded-full">
               <ServerFace size={40} over={<FaceChangeOver size={40} />} />
             </button>
           </Tip>
@@ -1626,7 +1627,7 @@ export function ComputerDetail({ a }: { a: App }) {
         avatar={
           a.host ? (
             <Tip label={t("apps.serverFace")}>
-              <button type="button" aria-label={t("apps.serverFace")} onClick={hostFace.open} className="group g-press grid shrink-0 rounded-full">
+              <button type="button" aria-label={t("apps.serverFace")} onClick={hostFace.open} className="face-o group g-press grid shrink-0 rounded-full">
                 <ServerFace size={40} over={<FaceChangeOver size={40} />} />
               </button>
             </Tip>

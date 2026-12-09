@@ -108,6 +108,7 @@ export function GroupCard({ g, made, link, done }: { g: CardGroup; made: ReturnT
   ];
   return (
     <ProfileCard
+      channel
       face={<GroupFace color={g.color} m={g.m} />}
       name={g.name}
       sub={

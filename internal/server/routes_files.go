@@ -117,7 +117,7 @@ func (s *Server) farFile(w http.ResponseWriter, r *http.Request, info bool) bool
 		return true
 	}
 	if files.HTMLPreview(r) {
-		files.ServeHTMLPreview(w, r, f.Name, bytes.NewReader(b))
+		files.ServeHTMLPreview(w, r, f.Name, "", bytes.NewReader(b))
 		return true
 	}
 	files.ServeGiven(w, r, f.Name, time.UnixMilli(f.Mtime), b)

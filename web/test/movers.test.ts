@@ -35,6 +35,7 @@ test("a conversation's scroll place written only by its follow, and where a thin
     "chat/channel/hand.tsx", // the phone's deck: its own strip, to the card in front or back to rest
     "chat/channel/jump.ts", // to the message a quote answers
     "chat/channel/nicklist.tsx", // the @ list's own rows
+    "chat/channel/wakelist.tsx", // 唤醒's own list: a Bot's logins, unfolded, into sight
     "chat/composer.tsx", // the composer's own lists
     "chat/mention.tsx", // the composer's backdrop with its text
     "chat/meters.tsx", // the model list's own rows
@@ -47,6 +48,7 @@ test("a row's room opened or shut by CSS only where it is listed", () => {
   expect(using(/g-reveal|grid-rows-\[0fr\]/).filter((f) => f.startsWith("chat/"))).toEqual([
     "chat/channel/profilecard.tsx",
     "chat/channel/script.tsx",
+    "chat/channel/wakelist.tsx", // 唤醒: a Bot's logins open under its row
     "chat/composer.tsx",
     "chat/dispatched.tsx",
     "chat/react.tsx",

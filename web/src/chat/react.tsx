@@ -199,7 +199,7 @@ function ReactorFace({ u }: { u: Reactor }) {
   if (w.kind === "agent") {
     const s = w.node ? undefined : list?.find((x) => x.id === w.session);
     return (
-      <span className="grid size-5 shrink-0 place-items-center rounded-full g-disc">
+      <span className="grid size-5 shrink-0 place-items-center rounded-face g-disc">
         {w.node ? <AgentPic member={w.id} size={20} logo={13} /> : <Face id={w.session!} agent={s?.agent ?? "claude"} size={20} logo={13} />}
       </span>
     );

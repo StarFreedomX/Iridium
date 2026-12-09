@@ -57,6 +57,24 @@ describe("splitRecvPeople", () => {
   });
 });
 
+// A Link (another Iridium, an app of type iridium) is one row of its own, all of it: its people's
+// words come as "<node>/<login>" (kumo, 2026-12-08: no Satori page).
+describe("splitRecvPeople: a Link", () => {
+  const apps = [app("ir_web", "Ir-Web", { web: true, type: "web" }), app("otae", "otae", { type: "iridium" }), app("koishi", "Koishi")];
+  const logins = [login("otae", "u1", "otae-kumo"), login("otae", "u2", "otae-b"), login("koishi", "k1", "BotA")];
+  test("everyone: the Link whole by its name, a Bot of one login by its own", () => {
+    const r = splitRecvPeople(["*"], apps, logins);
+    expect(r.apps.map((a) => ({ id: a.id, name: a.name, node: !!a.node, direct: a.direct, logins: a.logins.length }))).toEqual([
+      { id: "otae", name: "otae", node: true, direct: "otae/*", logins: 0 },
+      { id: "koishi", name: "Koishi", node: false, direct: "koishi/*", logins: 0 },
+    ]);
+  });
+  test("a Link one of whose people is in the channel", () => {
+    expect(splitRecvPeople(["otae/u1"], apps, logins).apps.map((a) => a.direct)).toEqual(["otae/*"]);
+    expect(splitRecvPeople(["ir_web/u1"], apps, logins).apps).toEqual([]);
+  });
+});
+
 // 唤醒's row says what its list ticks (kumo, 2026-12-08): all of this page's logins are 全体成员,
 // never the app's name (Ir-Web).
 describe("appsNamed", () => {

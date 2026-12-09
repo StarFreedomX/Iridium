@@ -296,6 +296,7 @@ export const en: Dict = {
   "effort.max": "Max",
   "effort.ultra": "Ultra",
   "effort.off": "Off",
+  "effort.default": "Default",
   "composer.cmdCommon": "Common",
   "composer.commands": "Commands",
 
@@ -793,6 +794,10 @@ export const en: Dict = {
   "me.auto": "System",
   "me.lang": "Language",
   "me.fun": "Flavor touches",
+  "me.faceChannel": "Channel avatars",
+  "me.faceUser": "User avatars",
+  "me.faceRound": "Round",
+  "me.faceSquare": "Square",
   "local.title": "Log in on this computer",
   "local.name": "Name",
   "local.enter": "Enter",

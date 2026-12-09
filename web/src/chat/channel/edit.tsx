@@ -99,7 +99,7 @@ export function EditBody({ editing, back, done }: { editing: Editing; back?: () 
   const name = p?.name ?? "";
   if (picture)
     return (
-      <div className="g-slide">
+      <div className={cn("g-slide", !agent && "face-c")}>
         <Crop src={picture} onCancel={() => setPicture(null)} onDone={cropped} />
       </div>
     );
@@ -132,15 +132,15 @@ export function EditBody({ editing, back, done }: { editing: Editing; back?: () 
         <>
           {/* As its card shows it: the banner its face's colours, the face on its lower edge; the
               face is the key that changes it. */}
-          <div className="relative mb-9 h-20 rounded-lg shadow-[0_0_0_1px_var(--edge)]">
+          <div className={cn("relative mb-9 h-20 rounded-lg shadow-[0_0_0_1px_var(--edge)]", !agent && "face-c")}>
             <span className="absolute inset-0 overflow-hidden rounded-lg">
               <FaceGlow seed={face}>
                 <Face id={face} agent={kind} size={56} logo={30} channel={!agent} />
               </FaceGlow>
             </span>
             <Tip label={t("profile.avatarChange")}>
-              <button type="button" aria-label={t("profile.avatarChange")} onClick={() => file.current?.click()} className="group g-press absolute -bottom-7 left-3.5 grid size-15.5 place-items-center rounded-full bg-paper">
-                <span className="relative grid size-14 place-items-center overflow-hidden rounded-full g-disc">
+              <button type="button" aria-label={t("profile.avatarChange")} onClick={() => file.current?.click()} className="group g-press absolute -bottom-7 left-3.5 grid size-15.5 place-items-center rounded-face bg-paper">
+                <span className="relative grid size-14 place-items-center overflow-hidden rounded-face g-disc">
                   <Face id={face} agent={kind} size={56} logo={30} channel={!agent} />
                   <FaceChangeOver size={56} />
                 </span>
@@ -163,7 +163,7 @@ export function EditBody({ editing, back, done }: { editing: Editing; back?: () 
           <FacePick
             label={t("profile.avatar")}
             preview={
-              <span className="g-disc grid size-7 place-items-center overflow-hidden rounded-full">
+              <span className={cn("g-disc grid size-7 place-items-center overflow-hidden rounded-face", !agent && "face-c")}>
                 <Face id={face} agent={kind} size={28} logo={16} channel={!agent} />
               </span>
             }

@@ -78,7 +78,7 @@ export function Profile({ onPicture }: { onPicture: (url: string) => void }) {
       />
       {/* The face: a press changes it. On its corner the device it runs on, a key of its own: a
           press goes on to the next (the user, 2026-11-08). */}
-      <span className="relative -mt-8 grid shrink-0 self-start rounded-full bg-paper p-0.75 shadow-[0_1px_3px_var(--edge)]">
+      <span className="relative -mt-8 grid shrink-0 self-start rounded-face bg-paper p-0.75 shadow-[0_1px_3px_var(--edge)]">
         <AvatarKey label={t("me.avatar")} onClick={() => file.current?.click()} src={me.avatar} name={name} size={52} pattern={me.id} />
         <DeviceKey />
       </span>
@@ -210,7 +210,7 @@ export function Crop({ src, onCancel, onDone, take }: { src: string; onCancel: (
   return (
     <div className="flex flex-col items-center gap-3 p-3">
       <div
-        className={cn("relative cursor-grab touch-none overflow-hidden g-disc active:cursor-grabbing", "rounded-full")}
+        className={cn("relative cursor-grab touch-none overflow-hidden g-disc active:cursor-grabbing", "rounded-face")}
         style={{ width: W, height: H }}
         onPointerDown={(e) => {
           (e.target as HTMLElement).setPointerCapture(e.pointerId);

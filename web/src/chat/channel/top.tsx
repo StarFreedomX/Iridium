@@ -202,7 +202,7 @@ export function TopRight({ id }: { id: string }) {
                 {viewers.length ? (
                   <span className="flex items-center">
                     {viewers.slice(0, 3).map((v, i) => (
-                      <span key={v.member} className="grid rounded-full ring-2 ring-paper" style={{ marginLeft: i ? -5 : 0, zIndex: 3 - i }}>
+                      <span key={v.member} className="grid rounded-face ring-2 ring-paper" style={{ marginLeft: i ? -5 : 0, zIndex: 3 - i }}>
                         <MemberFace member={v.member} name={v.name} size={18} />
                       </span>
                     ))}

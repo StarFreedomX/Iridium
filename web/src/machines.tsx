@@ -88,7 +88,7 @@ export function OwnerBadge({ m, size, label }: { m?: Machine; size: number; labe
   const owner = useOwner(m);
   const out = -Math.round(size / 4);
   return (
-    <span role="img" aria-label={label ?? m?.name} data-owner={owner?.name} className="absolute grid rounded-full" style={{ right: out, bottom: out, boxShadow: "0 0 0 1.5px var(--row-bg, var(--paper))" }}>
+    <span role="img" aria-label={label ?? m?.name} data-owner={owner?.name} className="face-o absolute grid rounded-full" style={{ right: out, bottom: out, boxShadow: "0 0 0 1.5px var(--row-bg, var(--paper))" }}>
       {owner ? <Avatar src={owner.avatar} name={owner.name} size={size} /> : m ? <MachineFace m={m} size={size} /> : <span className="g-disc rounded-full" style={{ width: size, height: size }} />}
     </span>
   );

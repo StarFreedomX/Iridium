@@ -17,7 +17,7 @@ import { useAgent, useManages } from "../data";
 import { t, useLang } from "../i18n";
 import { useCarriedPick, useContextState } from "../store";
 import { errText, toast } from "../toast";
-import { agentName, ago, cn, Logo, PHONE, PopSurface, Tip, tokens as tok, useLongPress, useMedia, useMinute, MenuPortal, MENU_LABEL, MENU_PICK, MENU_PICK_ROW } from "../ui";
+import { agentName, ago, buzz, cn, Logo, PHONE, PopSurface, Tip, tokens as tok, useLongPress, useMedia, useMinute, MenuPortal, MENU_LABEL, MENU_PICK, MENU_PICK_ROW } from "../ui";
 import { choicesQ, HERE, notePicked, type At } from "./choices";
 import { recordAhead, showRecord } from "./recordopen";
 import { nodeStateAhead, sessionQuotaQ } from "../chats";
@@ -1054,18 +1054,116 @@ export function CardRunsLine({ text, more, mark, lead, className }: { text: stri
   );
 }
 
+/** The chip's measures (px): the track's length and height, the knob's size; small, a phone's
+ *  small card's (roleboard.tsx's 112×154). */
+const CHIP = { w: 44, h: 13, k: 11 };
+const CHIP_SMALL = { w: 38, h: 12, k: 10 };
+
 /** The effort's chip before its level on a card (kumo, 2026-12-08: as the effort slider, small,
- *  not signal bars): the slider's track, its liquid filled up to the level, the white knob there. */
-export function EffortBars({ level, levels }: { level: string; levels?: string[] }) {
+ *  not signal bars): the slider's track, its liquid filled up to the level, the white knob there;
+ *  none set, the track empty, the knob at its start. set: it is a slider of its own (kumo,
+ *  2026-12-08: "真的可以拖动"): pressed or dragged along, the knob snaps to the level under the
+ *  finger, gliding, the liquid after it; the arrow keys too; each level passed is told (live), the
+ *  one let go of set. Its presses never reach the card under it. Only transforms move. */
+export function EffortBars({ level, levels, set, live, name = levelName, small }: { level: string; levels?: string[]; set?: (level: string) => void; live?: (level: string | null) => void; name?: (level: string) => string; small?: boolean }) {
   const all = levels?.length ? levels : [level];
-  const f = all.length > 1 ? Math.max(0, all.indexOf(level)) / (all.length - 1) : 1;
-  const at = `calc(4.5px + (100% - 9px) * ${f})`;
-  return (
-    <span aria-hidden className="relative h-[9px] w-[30px] shrink-0 rounded-full bg-fill-2 shadow-[inset_0_1px_1.5px_oklch(0_0_0/0.14)]">
-      <span className="absolute inset-0 rounded-full" style={{ background: "var(--liquid)", clipPath: `inset(0 calc((100% - 9px) * ${1 - f}) 0 0 round 999px)` }} />
-      <span className="absolute top-1/2 size-[7px] -translate-1/2 rounded-full bg-white shadow-[0_0.5px_1.5px_oklch(0_0_0/0.3)]" style={{ left: at }} />
+  const n = all.length;
+  const [drag, setDrag] = useState<number | null>(null);
+  const track = useRef<HTMLSpanElement>(null);
+  // The stop held while a pointer drags, as the events see it at once.
+  const held = useRef<number | null>(null);
+  const can = !!set && n > 1;
+  const i = drag ?? all.indexOf(level);
+  const on = i >= 0 && (drag !== null || !!level);
+  const f = !on ? 0 : n > 1 ? i / (n - 1) : 1;
+  const { w, h, k } = small ? CHIP_SMALL : CHIP;
+  const run = w - h;
+  const glide = "transition-[transform,opacity] duration-(--dur-2) ease-(--ease-out)";
+  const chip = (
+    <span ref={track} className="relative block shrink-0 overflow-hidden rounded-full bg-fill-2 shadow-[inset_0_1px_1.5px_oklch(0_0_0/0.14)]" style={{ width: w, height: h }}>
+      {/* The liquid: a window over it slid back from the front, the liquid slid as far the other
+          way, so it stays where it is and only its front moves. */}
+      <span className={cn("absolute inset-0 overflow-hidden rounded-full", glide, !on && "opacity-0")} style={{ transform: `translateX(${-(1 - f) * run}px)` }}>
+        <span className={cn("absolute inset-0", glide)} style={{ background: "var(--liquid)", transform: `translateX(${(1 - f) * run}px)` }} />
+      </span>
+      <span className={cn("absolute left-0 rounded-full bg-[#fff] shadow-[0_0.5px_1.5px_oklch(0_0_0/0.3)]", glide)} style={{ width: k, height: k, top: (h - k) / 2, transform: `translateX(${(h - k) / 2 + f * run}px)` }} />
     </span>
   );
+  if (!can) return <span aria-hidden className="shrink-0">{chip}</span>;
+  /** The stop under x. */
+  const stopAt = (x: number) => {
+    const r = track.current!.getBoundingClientRect();
+    const p = r.width > h ? (x - r.left - h / 2) / (r.width - h) : 0;
+    return Math.round(Math.min(1, Math.max(0, p)) * (n - 1));
+  };
+  const to = (j: number) => {
+    if (j === held.current) return;
+    if (held.current !== null) buzz();
+    held.current = j;
+    setDrag(j);
+    live?.(all[j]!);
+  };
+  const done = (j: number | null) => {
+    held.current = null;
+    setDrag(null);
+    if (j !== null && all[j] !== level) set!(all[j]!);
+    live?.(null);
+  };
+  const keys: Record<string, (j: number) => number> = {
+    ArrowRight: (j) => j + 1,
+    ArrowUp: (j) => j + 1,
+    ArrowLeft: (j) => j - 1,
+    ArrowDown: (j) => j - 1,
+    Home: () => 0,
+    End: () => n - 1,
+  };
+  return (
+    // The place pressed is a little taller and wider than the track (its margins give it back: the
+    // line stays as it is); a finger on it drags, never scrolls the strip.
+    <span
+      role="slider"
+      tabIndex={0}
+      aria-label={t("composer.effort")}
+      aria-valuemin={0}
+      aria-valuemax={n - 1}
+      aria-valuenow={Math.max(0, i)}
+      aria-valuetext={on ? name(all[i]!) : t("effort.default")}
+      className="pointer-events-auto relative -mx-1 -my-1.5 shrink-0 cursor-grab touch-none rounded-full px-1 py-1.5 outline-none focus-visible:[&>span]:outline-2 focus-visible:[&>span]:outline-offset-1 focus-visible:[&>span]:outline-ink-3 active:cursor-grabbing pointer-coarse:-my-2.5 pointer-coarse:py-2.5"
+      onPointerDown={(e) => {
+        e.stopPropagation();
+        if (e.button !== 0) return;
+        // No focus taken, no words picked, nothing under it pressed.
+        e.preventDefault();
+        e.currentTarget.setPointerCapture?.(e.pointerId);
+        to(stopAt(e.clientX));
+      }}
+      onPointerMove={(e) => held.current !== null && to(stopAt(e.clientX))}
+      onPointerUp={(e) => (e.stopPropagation(), held.current !== null && done(stopAt(e.clientX)))}
+      onPointerCancel={() => held.current !== null && done(null)}
+      onLostPointerCapture={() => held.current !== null && done(held.current)}
+      onMouseDown={(e) => (e.stopPropagation(), e.preventDefault())}
+      onClick={(e) => (e.stopPropagation(), e.preventDefault())}
+      onKeyDown={(e) => {
+        const step = keys[e.key];
+        if (!step) return;
+        e.preventDefault();
+        e.stopPropagation();
+        // None set (-1): the first step right or left is the first level.
+        done(Math.min(n - 1, Math.max(0, step(i))));
+      }}
+    >
+      {chip}
+    </span>
+  );
+}
+
+/** A card's effort line: the chip (EffortBars), its level's name after it (name; none set, 默认),
+ *  the mark of the key it starts with at the end. set: the chip a slider, the name following it as
+ *  it is dragged. */
+export function CardEffortLine({ level, levels, name, set, mark, small, className }: { level: string; levels?: string[]; name: (level: string) => string; set?: (level: string) => void; mark?: { name: string; icon?: string }; small?: boolean; className?: string }) {
+  const [now, setNow] = useState<string | null>(null);
+  const shown = now ?? level;
+  return <CardRunsLine text={shown ? name(shown) : levels?.length ? t("effort.default") : ""} lead={<EffortBars level={level} levels={levels} set={set} live={setNow} name={name} small={small} />} mark={mark} className={className} />;
 }
 
 /** The presets dsh ships: a name and what it gives, in the page's language. One that publishes its

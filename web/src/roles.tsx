@@ -107,7 +107,7 @@ export const effortName = (level: string, m?: Model) => (`effort.${level}` in zh
 
 /** A role's line: its agent, model and the effort picked for a start ("DeepSeek · Flash · 高");
  *  what is not set is left out. agent false: its agent is shown beside it (its logo), not named. */
-export const roleLine = (role: RoleNow, models?: Model[], agent = true) => [agent ? agentName(role.agent) : "", roleModel(role, models), role.effort ? effortName(role.effort, modelOf(role, models)) : ""].filter(Boolean).join(" · ");
+export const roleLine = (role: RoleNow, models?: Model[], agent = true) => [agent ? agentName(role.agent) : "", roleModel(role, models), role.effort ? effortName(role.effort, modelOf(role, models)) : modelOf(role, models)?.efforts?.length ? t("effort.default") : ""].filter(Boolean).join(" · ");
 
 /** A start's model, effort, preset or key that is none of its role's (the server's api.NoneOfRole). */
 const NONE_OF_ROLE = "-";
@@ -132,7 +132,7 @@ export function roleStart(role: Role, pick: RolePick = {}): { role: string; mode
 export function RoleFace({ role, size, className }: { role: Role; size: number; className?: string }) {
   const [broken, setBroken] = useState<string | null>(null);
   return (
-    <span className={cn("relative grid shrink-0 place-items-center overflow-hidden rounded-full g-disc", className)} style={{ width: size, height: size }}>
+    <span className={cn("relative grid shrink-0 place-items-center overflow-hidden rounded-face g-disc", className)} style={{ width: size, height: size }}>
       {role.avatar && broken !== role.avatar ? <img src={role.avatar} alt="" draggable={false} onError={() => setBroken(role.avatar!)} className="size-full object-cover" /> : <Logo agent={role.agent} size={Math.round(size * 0.64)} />}
     </span>
   );

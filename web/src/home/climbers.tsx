@@ -154,7 +154,7 @@ export function Climbers({ pool, y, width, from, to, peaks, valleys, point, onNe
                 <span className="block leading-none drop-shadow-[0_1px_1.5px_rgba(0,0,0,0.18)] [&>*]:block"><Logo agent={w.agent!} size={SIZE} /></span>
               ) : (
                 // Its picture filling the circle; a hairline of paper and a small soft shadow.
-                <span className="block size-full overflow-hidden rounded-full shadow-[0_0_0_1.5px_var(--paper),0_1px_3px_rgba(0,0,0,0.16)]">
+                <span className="block size-full overflow-hidden rounded-face shadow-[0_0_0_1.5px_var(--paper),0_1px_3px_rgba(0,0,0,0.16)]">
                   <span className="block size-full [&>*]:block" style={glyph ? { transform: "scale(1.55)" } : undefined}>{face}</span>
                 </span>
               )}

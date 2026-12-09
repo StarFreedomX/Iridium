@@ -40,8 +40,9 @@ export function ChannelCard({ id, agent, done }: { id: string; agent: Agent; don
   const keys: CardKey[] = may ? [{ icon: <PencilLine size={14} />, label: t("profile.edit"), run: () => setEdit(true), ahead: () => prefetchEdit(qc, id, row?.id === id ? id : undefined) }] : [];
   return (
     <ProfileCard
+      channel
       face={
-        <span className={cn("grid size-14 place-items-center rounded-full", !several && "g-disc")}>
+        <span className={cn("grid size-14 place-items-center rounded-face", !several && "g-disc")}>
           <Face id={id} agent={sole?.agent ?? agent} size={56} logo={30} channel none={several ? <FaceStack members={group} size={56} /> : sole ? <Face id={sole.id} agent={sole.agent} size={56} logo={30} /> : undefined} />
         </span>
       }

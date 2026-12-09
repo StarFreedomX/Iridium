@@ -86,7 +86,7 @@ describe("the badge", () => {
     expect(b!.querySelector("svg")).toBeNull();
     expect(b!.textContent).toBe("B");
     const disc = b!.firstElementChild as HTMLElement;
-    expect(disc.style.getPropertyValue("--face")).toBe(`oklch(0.62 0.14 ${seedHue("bee")})`);
+    expect(disc.style.getPropertyValue("--peer")).toBe(`oklch(0.62 0.14 ${seedHue("bee")})`);
     expect(b!.className).toContain("grayscale");
     // No "Link" in words.
     expect(host.textContent).not.toMatch(/link/i);

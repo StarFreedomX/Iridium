@@ -243,7 +243,7 @@ function FaceKey({ s, stack, one, className, ...rest }: { s: Session; stack?: { 
             onFocus={(e) => (get(), rest.onFocus?.(e))}
             type="button"
             aria-label={titleOf(s)}
-            className={cn("g-press -m-1 grid place-items-center rounded-full p-1 hover:g-picked data-popup-open:g-picked", className)}>
+            className={cn("face-c g-press -m-1 grid place-items-center rounded-face p-1 hover:g-picked data-popup-open:g-picked", className)}>
             {face}
           </button>
         }
