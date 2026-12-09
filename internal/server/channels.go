@@ -453,7 +453,7 @@ func (s *Server) addAgent(ctx context.Context, c caller, ch string, st *api.Sess
 		var err error
 		if req.Agent == agents.Link {
 			// Another Iridium's agent: its session made there, none here (docs/link.md "会话接口").
-			id, err = s.farMember(ctx, c, ch, req)
+			id, err = s.farMember(ctx, c, ch, req, ns)
 		} else {
 			id, err = s.create(ctx, c, ns)
 		}

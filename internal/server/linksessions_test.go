@@ -239,6 +239,49 @@ func TestFarMember(t *testing.T) {
 	}
 }
 
+// One of A's roles added in a channel of B's own, as B's + panel adds it: listed at B as A lists
+// it (GET internal/roles?node=), started at A as a session of A's own started as that role is (its
+// model, copies of its persona and memory). A role of a kind A does not share: refused there.
+func TestFarMemberRole(t *testing.T) {
+	t.Parallel()
+	b, a := start(t), start(t)
+	_, node := pairBoth(t, a, b)
+	var role, other api.Role
+	a.want(200, "web", "POST", "/v1/internal/roles", api.NewRole{Role: api.Role{Name: "Sora", Agent: api.AgentClaude, Model: "haiku", Persona: "quiet"}}, &role)
+	a.want(200, "web", "POST", "/v1/internal/roles", api.NewRole{Role: api.Role{Name: "Kai", Agent: api.AgentCodex}}, &other)
+	if _, err := a.s.st.AddMemory(store.Memory{Owner: store.RoleProfileKey(role.ID), Text: "likes tea"}); err != nil {
+		t.Fatal(err)
+	}
+	var roles []api.Role
+	b.want(200, "web", "GET", "/v1/internal/roles?node="+url.QueryEscape(node), nil, &roles)
+	if !slices.ContainsFunc(roles, func(r api.Role) bool { return r.ID == role.ID && r.Model == "haiku" }) {
+		t.Fatalf("A's roles at B: %+v", roles)
+	}
+	ch := b.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: atHost(b.work), Text: "first"})
+	b.waitReply("web", ch, "ok: first")
+	own := b.agentOf(ch)
+	var ms api.ChannelMembers
+	b.want(200, "web", "POST", "/v1/internal/channels/"+ch+"/members", api.NewMember{Agent: api.AgentClaude, Node: node, Role: role.ID, Nick: "sora-1"}, &ms)
+	i := slices.IndexFunc(ms.Members, func(m api.ChannelMember) bool { return m.Session != "" && m.Session != own })
+	if i < 0 || ms.Members[i].Node != node {
+		t.Fatalf("members: %+v", ms.Members)
+	}
+	far := ms.Members[i].Session
+	st, err := a.s.m.State(far)
+	if err != nil || st.Pick != "haiku" {
+		t.Fatalf("its model at A: %+v %v", st, err)
+	}
+	if p := a.s.st.Profile(store.ChannelProfileKey(far)); p.Persona != "quiet" {
+		t.Fatalf("its persona at A: %q", p.Persona)
+	}
+	if mem, err := a.s.st.Memories(store.ChannelProfileKey(far), 0); err != nil || len(mem) != 1 || mem[0].Text != "likes tea" {
+		t.Fatalf("its memory at A: %+v %v", mem, err)
+	}
+	if code := b.do("web", "POST", "/v1/internal/channels/"+ch+"/members", api.NewMember{Agent: api.AgentClaude, Node: node, Role: other.ID}, nil); code != 400 {
+		t.Fatalf("a role of a kind not shared: %d", code)
+	}
+}
+
 // A file said to an agent A runs for B is put into its uploads at A (sessions.PutFile) as it is
 // given: it names A's path, whose bytes are the file's; B's path never reaches it (docs/link.md
 // "会话接口").

@@ -381,8 +381,8 @@ export const api = {
   /** Runs it now, by hand, and waits for it (a minute at most). */
   runScript: (id: string, name: string, text?: string) => write<ScriptRun>("POST", `/v1/internal/channels/${enc(id)}/scripts/${enc(name)}/run`, text ? { text } : {}, { signal: AbortSignal.timeout(SEND_WAIT) }),
   // --- roles (docs/channels.md "角色"): cards kept to start sessions as ---
-  /** channel: another Iridium's ("<node>/<id>"): its roles, to add one there. */
-  roles: (channel?: string) => get<Role[]>(`/v1/internal/roles${channel ? `?channel=${enc(channel)}` : ""}`),
+  /** node: another Iridium's (its app's ID): its roles, to add one as. */
+  roles: (node?: string) => get<Role[]>(`/v1/internal/roles${node ? `?node=${enc(node)}` : ""}`),
   patchRole: (id: string, p: RolePatch) => write<Role>("PATCH", `/v1/internal/roles/${enc(id)}`, p),
   /** A role made from what is given (the roles page's + card, roleboard.tsx): its name and agent at least. */
   newRole: (p: Omit<NewRole, "id" | "session" | "over">) => write<Role>("POST", "/v1/internal/roles", p),

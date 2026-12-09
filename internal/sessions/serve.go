@@ -47,6 +47,11 @@ type Open struct {
 	// Cwd: the folder it is made in, there, within a folder of a group shared with this one
 	// (PeerFolders); refused outside them. None: the one the login was shared with.
 	Cwd string `json:"cwd,omitempty"`
+	// New: the start asked for there, as a session of that Iridium's own is started (its role,
+	// model, effort, mode, preset, key, persona, name; its folder Cwd): made here as one of this
+	// one's is, but for what is of that Iridium's place alone. Over Model, Effort, Nick and Cwd
+	// above, which an Iridium before it sends alone.
+	New *api.NewSession `json:"new,omitempty"`
 }
 
 // Peer is the other Iridium as this one serves it.

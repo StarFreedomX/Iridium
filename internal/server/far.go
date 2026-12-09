@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/url"
 	"slices"
 	"strings"
 	"sync"
@@ -219,13 +220,16 @@ func (s *Server) keepFarState(st api.SessionState) {
 }
 
 // farMember is a session of the agent req.Login that app's Iridium shares, made there for
-// channel ch here: kept as its, its face the one that Iridium shares it with.
-func (s *Server) farMember(ctx context.Context, c caller, ch string, req api.NewMember) (string, error) {
+// channel ch here as start, what a session of this one's would be started as (addAgent; a role
+// there among it): kept as its, its face the role's there, else the one that Iridium shares it
+// with.
+func (s *Server) farMember(ctx context.Context, c caller, ch string, req api.NewMember, start api.NewSession) (string, error) {
 	if err := s.linkMember(req); err != nil {
 		return "", err
 	}
+	start.Agent, start.Cwd, start.Nick = api.Agent(req.Login), req.Cwd, req.Nick
 	rm := s.far.Remote(req.App)
-	id, err := rm.Open(ctx, sessions.Open{Login: req.Login, Model: req.Model, Effort: req.Effort, Channel: s.channelName(ch), Nick: req.Nick, Cwd: req.Cwd})
+	id, err := rm.Open(ctx, sessions.Open{Login: req.Login, Model: req.Model, Effort: req.Effort, Channel: s.channelName(ch), Nick: req.Nick, Cwd: req.Cwd, New: &start})
 	if err != nil {
 		return "", err
 	}
@@ -233,6 +237,11 @@ func (s *Server) farMember(ctx context.Context, c caller, ch string, req api.New
 		return "", err
 	}
 	avatar := req.Avatar
+	if avatar == "" && start.Role != "" {
+		if img, _, ok := s.nodeFace(ctx, req.App, "/v1/internal/roles/"+url.PathEscape(start.Role)+"/avatar"); ok {
+			avatar = "data:image/webp;base64," + base64.StdEncoding.EncodeToString(img)
+		}
+	}
 	if img, _, has, err := s.st.Avatar(loginAvatarKey(req.App, req.Login)); avatar == "" && err == nil && has {
 		avatar = "data:image/webp;base64," + base64.StdEncoding.EncodeToString(img)
 	}

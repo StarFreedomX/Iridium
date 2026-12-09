@@ -259,8 +259,18 @@ func (p linkPeer) Open(ctx context.Context, o sessions.Open) (string, error) {
 			}
 			cwd = dir
 		}
+		// Started as one of this Iridium's own is (create: a role named, one B's people see here
+		// as they list the roles, readsChoices), of the kind shared, in that folder at this
+		// computer; nothing of B's place (its session, workspace, channel, a face B keeps itself:
+		// farMember). The name B asked for kept here, where its name is (docs/link.md).
+		start := api.NewSession{Model: o.Model, Effort: o.Effort, Nick: o.Nick}
+		if o.New != nil {
+			start = *o.New
+		}
+		start.Agent, start.Computer, start.Cwd, start.ForChannel = api.Agent(off.Agent), gate.HostID, cwd, true
+		start.Caller, start.Workspace, start.Members, start.Node, start.Text, start.Avatar = "", 0, nil, "", "", ""
 		host := caller{Identity: gate.HostIdentity}
-		id, err := s.create(ctx, host, api.NewSession{Agent: api.Agent(off.Agent), Computer: gate.HostID, Cwd: cwd, ForChannel: true})
+		id, err := s.create(ctx, host, start)
 		if id == "" {
 			return "", err
 		}
@@ -271,12 +281,6 @@ func (p linkPeer) Open(ctx context.Context, o sessions.Open) (string, error) {
 		if err := s.st.Keep(session.DrivenKey+here, app+"/"+here); err != nil {
 			return "", err
 		}
-		// The name B asked for, kept here, where its name is (docs/link.md).
-		if o.Nick != "" {
-			if err := s.ch.SetName(here, o.Nick); err != nil {
-				s.logf("server: session %s run for app %s: its name: %v", here, app, err)
-			}
-		}
 		s.m.Refresh([]string{here})
 		if name := o.Channel; name != "" {
 			if err := s.patch(ctx, here, api.SessionPatch{Name: &name}); err != nil {
@@ -285,7 +289,6 @@ func (p linkPeer) Open(ctx context.Context, o sessions.Open) (string, error) {
 		}
 		s.logf("server: session %s here runs for app %s", here, app)
 	}
-	s.setAsB(ctx, here, o.Model, o.Effort)
 	return here, nil
 }
 
@@ -327,25 +330,6 @@ var _ serverlink.SessionsServer = linkLocal{}
 // 0.2.108) was kept: its ID here. Read by Open alone, when B asks for it by that ID (B renames
 // it to this one's then). Delete once every Iridium is past 0.2.121.
 func drivesKey(app, id string) string { return "drives:" + app + "/" + id }
-
-// setAsB sets on session here the model and effort B has set for it: B's to choose (kumo,
-// 2026-12-05), as for a session of B's own.
-func (s *Server) setAsB(ctx context.Context, here, model, effort string) {
-	st, err := s.ss.State(here)
-	if err != nil {
-		return
-	}
-	if model != "" && model != st.Pick {
-		if err := s.ss.SetModel(ctx, here, model); err != nil {
-			s.logf("server: session %s run for another Iridium: its model %q: %v", here, model, err)
-		}
-	}
-	if effort != "" && effort != st.Effort {
-		if err := s.ss.SetEffort(ctx, here, effort); err != nil {
-			s.logf("server: session %s run for another Iridium: its effort %q: %v", here, effort, err)
-		}
-	}
-}
 
 // errLinkOld: the Iridium is not connected, or too old to run its agents for this one (409
 // offline).
