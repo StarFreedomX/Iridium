@@ -130,8 +130,8 @@ func (s *Service) authorOf(m channel.Message, agentsSeen map[string]*User) *User
 		}
 		return u
 	}
-	// An event by no one (a timer, Iridium on its own; Iridium's lines of before 0.2.118): no user.
-	if m.Author == "" || isEvent(m) && (m.Author == api.SystemID || m.Author == "iridium") {
+	// An event by no one (a timer, Iridium on its own): no user.
+	if m.Author == "" || isEvent(m) && m.Author == api.SystemID {
 		return nil
 	}
 	if m.D.Script != "" {
@@ -371,7 +371,7 @@ func logData(m channel.Message) LogData {
 		if !strings.HasPrefix(m.Ref, "b:") {
 			d.Input = m.Ref
 		}
-	case channel.KindEvent, "note":
+	case channel.KindEvent:
 		d.Kind = channel.KindEvent
 	case channel.KindSaid:
 		d.Kind = "progress"
@@ -393,8 +393,8 @@ func eventOf(m channel.Message) *channel.Event {
 	return m.D.Event
 }
 
-// isEvent: m is something that happened, not words (kind event; "note" before 0.2.118).
-func isEvent(m channel.Message) bool { return m.Kind == channel.KindEvent || m.Kind == "note" }
+// isEvent: m is something that happened, not words (kind event).
+func isEvent(m channel.Message) bool { return m.Kind == channel.KindEvent }
 
 // logged is the message of channel ch that id names: its number, or what it is from (an
 // input's id, an ask's card).

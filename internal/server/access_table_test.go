@@ -145,7 +145,6 @@ var accessTable = map[string]accessRow{
 	"GET internal/sessions/{id}/manual":               {who: "HT", skip: true}, // no manual ask to see here
 	"POST internal/sessions/{id}/manual":              {who: ""},
 	"POST internal/sessions/{id}/confirm":             {who: ""},
-	"POST internal/sessions/{id}/approval":            {who: ""}, // deprecated alias of …/confirm
 	"GET internal/approvals":                          {who: "HTB"},
 	"GET internal/sessions/{id}/presets":              {who: "HTBAL", agents: "BAL"},
 	"GET internal/sessions/{id}/rules":                {who: "HT"},

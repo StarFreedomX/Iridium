@@ -57,12 +57,10 @@ type ChannelMembers struct {
 // session made there (docs/link.md "会话接口"). Nick: what it is called by ("": the one it has,
 // else one made); On: what wakes it beside what names it (none: nothing).
 type NewMember struct {
-	Session string `json:"session,omitempty"`
-	Agent   Agent  `json:"agent,omitempty"`
-	Cwd     string `json:"cwd,omitempty"`
-	Node    string `json:"node,omitempty"`
-	// Machine: deprecated (before 0.3): "host" was this node.
-	Machine string    `json:"machine,omitempty"`
+	Session string    `json:"session,omitempty"`
+	Agent   Agent     `json:"agent,omitempty"`
+	Cwd     string    `json:"cwd,omitempty"`
+	Node    string    `json:"node,omitempty"`
 	Model   string    `json:"model,omitempty"`
 	Mode    string    `json:"mode,omitempty"`
 	Effort  string    `json:"effort,omitempty"`
@@ -70,10 +68,10 @@ type NewMember struct {
 	Attach  string    `json:"attach,omitempty"`
 	Nick    string    `json:"nick,omitempty"`
 	On      []Trigger `json:"on,omitempty"`
-	// App, Login: deprecated (before 0.3; Node and Agent): with agent "link", an agent another
-	// Iridium runs (docs/link.md "无转发"): that Iridium as an app here, and the login it shares.
-	App   string `json:"app,omitempty"`
-	Login string `json:"login,omitempty"`
+	// App, Login: Node and Agent as the server settles them (agent "link", an agent another
+	// Iridium runs: that Iridium as an app here, and the login it shares); never sent.
+	App   string `json:"-"`
+	Login string `json:"-"`
 	// Role: start it as this role (its id or name), as NewSession.Role. Persona, Avatar: its card
 	// (ProfilePatch).
 	Role    string `json:"role,omitempty"`

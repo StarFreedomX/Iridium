@@ -433,7 +433,7 @@ func (s *Server) pairLogins(app string, nd api.Need) error {
 func newLoginID() string { return gate.NewID(10) }
 
 // cleanPair keeps what a pairing request says within bounds: its name as given (the gate judges
-// it), a known system, short strings, a few agents; what it wants (from before) dropped.
+// it), a known system, short strings, a few agents.
 func cleanPair(m api.PairRequest) api.PairRequest {
 	switch m.OS {
 	case "windows", "darwin", "linux":
@@ -464,10 +464,9 @@ func cleanPair(m api.PairRequest) api.PairRequest {
 	}
 	m.NoShell, m.AgentShell = false, false
 	m.MachineID = "" // no same-machine detection (docs/node.md "名字"): not kept
-	// What agents an older one says it has: not taken, a computer is its files and command lines
+	// What agents the dsh plugin says it has: not taken, a computer is its files and command lines
 	// (kumo, 2026-12-04).
 	m.Agents = nil
-	m.Wants = nil
 	if m.Login != nil {
 		l := api.PairLogin{ID: m.Login.ID, Name: truncRunes(strings.TrimSpace(m.Login.Name), loginMaxLen)}
 		l.Name = cmp.Or(l.Name, l.ID)

@@ -25,7 +25,7 @@
 - 人：2026-11-13 起新建的频道默认是网页的登录（`ir_web/*`；0.2.115 前另有 `local/*`，升级时并掉），不带 Bot；应用不建频道，要人把它写进人里，`*` 不算它（kumo，2026-12-04）。新建页里可改（`channel.create` 的 `_data.members.people`）。之前的、没选过的频道是 `*`。选了人以后，没被选进来的仍然在侧栏看到、能读，但不能发消息、不能答提问和审批、不能停 agent、不能改成员（403）。本机的路子登录了是那个人，照他算；没登录不在任何频道说话。频道里的 agent 也在。群里任何人都能改成员（`PUT …/people`），改的人自己留在里面。agent 的 `ir` 不能改人；`DELETE …/members/{member}` 只收 `agent:`，频道里的 agent 也能调（移出别的 agent，或自己退出；kumo，2026-12-04），带 `archive=1` 只能归档它自己拉起的会话。改 agent 的名字要有用那个会话的权限。
 - 称呼（kumo，2026-12-06 定，取代同日早些的“名字 + 全局唯一的称呼 + 叫它 `#2`”，以及 11-16、11-17 的做法）：agent 有三样，照 Satori 的意思用。
   - 用户 ID：`agent:<会话 ID>`，Iridium 给、Iridium 管，用来认它，不给人看。
-  - 名字（Satori 的 `user.name`）：agent 自己起，默认空；字母、数字、`_`、`-`，至多 32 个（`agent_names`）。整个 Iridium 里可以重名。Iridium 从不把角色名、模型名、种类名放进去。`PATCH internal/self name=…`（`nick=` 也收，0.2.113 前的写法），人在资料卡里也能改；`""` 是去掉。`user.nick` 不用。它用什么跑的在 `user._data.runs`。
+  - 名字（Satori 的 `user.name`）：agent 自己起，默认空；字母、数字、`_`、`-`，至多 32 个（`agent_names`）。整个 Iridium 里可以重名。Iridium 从不把角色名、模型名、种类名放进去。`PATCH internal/self name=…`，人在资料卡里也能改；`""` 是去掉。`user.nick` 不用。它用什么跑的在 `user._data.runs`。
   - 频道里的名字（Satori 的 `guild.member.nick`，`channel_members.nick`）：默认就是它的名字；在一个频道里和每个成员（agent、人、应用，不分大小写）的显示名都不重。进频道（被邀请、自己加入、`channel.create` 建、`/clear` 接替）或改名后在某个频道撞了名：这个频道里它成了 `<名字>-2`（再撞 `-3`…），只在这个频道；别处照旧。Iridium 给的名字记着是给的（`channel_members.nick_given`），名字以后不撞了就去掉；它自己或人起的（哪怕像 `Rin-2`）从不去掉。人的名字只算这个频道里的人：单列的登录、应用那一行的登录、全体成员那一行的所有登录（`peopleNames`）。它可以自己改在某个频道里的名字：`PATCH internal/channels/<id>/members/self nick=…`，撞了 409 `nick_taken`；`""` 回到默认。人用 `…/members/agent:<会话>` 一样改。移出并归档再找回时，它自己起的频道里的名字还空着就还给它。
   - 撞名时告诉它一次（`<iridium>` 里一行事件）：“In channel <频道名>, <对方> already goes by <名字>; there you are <名字>-2.”，下一行教它怎么在那个频道换名字。
   - 没起名字时，页面显示模型的显示名（`Opus 5.5`，`agents.ModelName`），模型还不知道时是种类名（`Claude`），只是显示，不存成名字（`Shown`）。频道里显示频道里的名字，别处显示它的名字。
@@ -86,7 +86,7 @@
 
 Iridium 不是频道的成员，不在频道里说话（kumo，2026-12-07）。成员变了这类事，频道里记一条事件（`kind` 是 `event`，0.2.118 前是 `note`，迁移 75 改过来）：作者是做这件事的成员（登录、`agent:<会话>`、`script:<名字>`），没人做的（定时、超时、Iridium 自己判的：没转交、没送达、无回复）作者为空。名字读的时候按作者取，`event.by` 不再写（旧行留着，只给页面显示）。文字是给只认字的看的一句（“kumo 邀请 @Mio 加入了频道”），消息的 `_data.event` 给页面按自己的语言说：`recall`（`seq` 被撤回，见“撤回”）、`join`（agent 加入：`member`、`nick`、`name`）、`leave`、`rename`（`from` 旧名、`nick` 新名）、`on`（`on` 是新的唤醒；2026-11-23 前是 `recv`，`recv` 是接收集）、`on-trim`（迁移 73 去掉了不再支持的唤醒，文字写谁去掉了哪些）、`people`（`added`、`removed`、`everyone`）、`script`（`name`；`what`：`add`、`remove`、`enabled`、`disabled`，或改了的字段；改名时 `from` 旧名）、`undelivered`（`seq` 没送到 `nick`）、`stopped`（`seq` 没转交）、`silent`（`nick` 被 `seq` 叫起，回合结束时没在频道发话；回合因出错结束时 `reason` 写原因：余额不足、认证失败、请求太频繁，或错误的第一行，文字里接在“未在频道发话：”后面，kumo，2026-11-15；原因 Claude 取自它的记录，Codex、pi、dsh、agy 由驱动在回合结束时报（`agent.TurnFailed`），otae-c，2026-11-29）。建会话时一并配好的成员不记。
 
-- 网页按 `kind` 画成居中的一行，不按作者；做的人的名字点了弹它的卡片。旧的（`note`、作者 `system`/`iridium`/空）照样读。
+- 网页按 `kind` 画成居中的一行，不按作者；做的人的名字点了弹它的卡片。旧的 `note`、作者 `iridium` 由迁移 75 改过来，不再另读。
 - 给 agent：只有 `join`、`leave`、`rename` 三种，按顺序夹在消息里（`<event>`，`inputs.md`“事件”），不算没看的消息；别的不给。
 - Satori：Iridium 自己的客户端（网页、`ir`、agent 的 `ir`、Link 的 Iridium）收 `message-created`，`_data.kind` 是 `event`，`user` 是做的人（没有就不带）；别的应用（Bot）收不到也列不出事件，改收成员变化的 `internal` 事件（`satori.md`“事件”）。
 

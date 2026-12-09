@@ -112,7 +112,7 @@ func (h relayHost) Opener(id string) (gate.Identity, bool) { return h.s.openerOf
 func (h relayHost) Person(author string) (gate.Identity, bool) {
 	s := h.s
 	switch {
-	case author == "" || author == api.SystemID || author == "iridium" || author == gate.HostID || strings.Contains(author, ":"):
+	case author == "" || author == api.SystemID || author == gate.HostID || strings.Contains(author, ":"):
 		return gate.Identity{}, false // Iridium's, an agent's, a script's
 	}
 	if app, login, ok := strings.Cut(author, "/"); ok {

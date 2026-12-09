@@ -66,11 +66,11 @@ func TestScratchFolder(t *testing.T) {
 	there := filepath.Join(home, api.ScratchDir)
 	ch := l.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: l.work})
 	var ms api.ChannelMembers
-	if code := l.do("web", "POST", "/v1/internal/channels/"+ch+"/members", api.NewMember{Agent: api.AgentClaude, Nick: "far", Machine: box}, nil); code == 200 || isDir(there) {
+	if code := l.do("web", "POST", "/v1/internal/channels/"+ch+"/members", api.NewMember{Agent: api.AgentClaude, Nick: "far", Node: box}, nil); code == 200 || isDir(there) {
 		t.Fatalf("one added at box: %d (its scratch folder made: %v)", code, isDir(there))
 	}
 	// Here, the channel's own computer: the channel's folder, "host" or none.
-	l.want(200, "web", "POST", "/v1/internal/channels/"+ch+"/members", api.NewMember{Agent: api.AgentClaude, Nick: "near", Machine: "host"}, &ms)
+	l.want(200, "web", "POST", "/v1/internal/channels/"+ch+"/members", api.NewMember{Agent: api.AgentClaude, Nick: "near", Node: "host"}, &ms)
 	l.want(200, "web", "POST", "/v1/internal/channels/"+ch+"/members", api.NewMember{Agent: api.AgentClaude, Nick: "near2"}, &ms)
 	if a, b := cwdOf(ms, "near"), cwdOf(ms, "near2"); a != l.work || b != l.work {
 		t.Errorf("at the channel's computer: %q, %q, want %q", a, b, l.work)
@@ -86,7 +86,7 @@ func TestScratchFolder(t *testing.T) {
 		t.Fatalf("a channel with no folder: %+v %v", st, err)
 	}
 	// A folder said is the folder.
-	l.want(200, "web", "POST", "/v1/internal/channels/"+ch+"/members", api.NewMember{Agent: api.AgentClaude, Nick: "said", Machine: "host", Cwd: l.work}, &ms)
+	l.want(200, "web", "POST", "/v1/internal/channels/"+ch+"/members", api.NewMember{Agent: api.AgentClaude, Nick: "said", Node: "host", Cwd: l.work}, &ms)
 	if got := cwdOf(ms, "said"); got != l.work {
 		t.Errorf("a folder said: %q", got)
 	}

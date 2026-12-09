@@ -1,7 +1,6 @@
 package server
 
 import (
-	"cmp"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -150,7 +149,7 @@ func (s *Server) usesAgent(c caller, ch, id string) error {
 // agent of this node, started in the channel's folder; no session there is, no other folder, no
 // other Iridium's.
 func guestMember(req api.NewMember) error {
-	if req.Session != "" || req.Cwd != "" || req.Node != "" || req.Machine != "" || req.App != "" || req.Login != "" || req.Agent == agents.Link {
+	if req.Session != "" || req.Cwd != "" || req.Node != "" || req.Agent == agents.Link {
 		return &access.Denied{Reason: "a guest adds a new agent of this Iridium, started in the channel's folder"}
 	}
 	return nil
@@ -263,7 +262,7 @@ func (s *Server) guestChannel(c caller, req *api.NewSession) error {
 	if name, _, ok := place.Split(g.Path); ok && !s.isSelf(name) {
 		return &access.Denied{Reason: "a guest makes a channel in a folder group of this computer"}
 	}
-	if cmp.Or(req.Computer, req.Machine) != "" || req.Node != "" {
+	if req.Computer != "" || req.Node != "" {
 		return &access.Denied{Reason: "a guest makes a channel in its folder group's folder"}
 	}
 	if req.Cwd == "" {
@@ -307,7 +306,7 @@ func (s *Server) guestView(c caller, st *api.SessionState) *api.SessionState {
 			Hosted: st.Hosted, Live: st.Live, Archived: st.Archived, Node: st.Node, UpdatedAt: st.UpdatedAt},
 		Asks: []api.Ask{}, Tasks: []api.Task{}, Queue: []api.Queued{},
 		Model: st.Model, Mode: st.Mode, Proc: st.Proc, Pick: st.Pick, Effort: st.Effort, EffortNow: st.EffortNow,
-		Models: st.Models, Efforts: st.Efforts, Preset: st.Preset, Ultracode: st.Ultracode, AgentName: st.AgentName, Nick: st.Nick,
+		Models: st.Models, Efforts: st.Efforts, Preset: st.Preset, Ultracode: st.Ultracode, AgentName: st.AgentName,
 	}
 	for _, m := range st.Modes {
 		if !slices.Contains(bypassModes, m) || m == st.Mode {

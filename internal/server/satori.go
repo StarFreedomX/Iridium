@@ -47,16 +47,6 @@ func (s *Server) withSatori(next http.Handler) http.Handler {
 		if callerSelf(r) && s.toCaller(w, r) {
 			return
 		}
-		// This machine's own ways in logged in as a person may still name themselves "local" (an
-		// older ir, a page open from before): that login, an alias.
-		if id, ok := gate.FromContext(r.Context()); ok && id.Host() && id.Login != "" {
-			if r.Header.Get(satori.HeaderPlatform) == gate.HostID {
-				r.Header.Set(satori.HeaderPlatform, gate.WebApp)
-			}
-			if r.Header.Get(satori.HeaderUser) == gate.HostID {
-				r.Header.Set(satori.HeaderUser, id.Login)
-			}
-		}
 		// A session by its id's start or self (resolve.go).
 		r, err := s.withSessionArg(r)
 		if err != nil {

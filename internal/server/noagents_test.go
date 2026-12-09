@@ -2,7 +2,6 @@ package server
 
 import (
 	"context"
-	"encoding/json"
 	"slices"
 	"strings"
 	"testing"
@@ -33,9 +32,9 @@ func TestComputerCarriesNoAgents(t *testing.T) {
 		return p, l.pending()
 	}
 	dsh := []api.ExecAgent{{Agent: "dsh", Version: "0.2.2"}}
-	_, nd := ask(api.PairRequest{Name: "lab", OS: "linux", Home: "/home/lab", MachineID: "other", Agents: dsh, Wants: json.RawMessage(`{"agents":["*"],"scope":["lab:/home/lab"]}`)})
-	if nd.Pair == nil || nd.Pair.Wants != nil {
-		t.Fatalf("what it wants dropped: %+v", nd.Pair)
+	_, nd := ask(api.PairRequest{Name: "lab", OS: "linux", Home: "/home/lab", MachineID: "other", Agents: dsh})
+	if nd.Pair == nil || nd.Pair.MachineID != "" {
+		t.Fatalf("its machine kept: %+v", nd.Pair)
 	}
 	if len(nd.Pair.Agents) != 0 {
 		t.Fatalf("the agents it says it has, taken: %+v", nd.Pair.Agents)

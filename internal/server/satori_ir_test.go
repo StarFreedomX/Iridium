@@ -43,8 +43,8 @@ func (l *live) irSatori(as, login, method string, body, out any) (int, string) {
 	return resp.StatusCode, string(raw)
 }
 
-// ir speaks Satori on the socket (ir api): the host's ir as local/local, an agent's as the login
-// its session's turn is for; channels carry Iridium's own in _data; channel.update
+// ir speaks Satori on the socket (ir api): the host's ir as the person it is logged in as, an
+// agent's as the login its session's turn is for; channels carry Iridium's own in _data; channel.update
 // archives and brings back; an agent's name never covers one a person gave.
 func TestSatoriOnSocket(t *testing.T) {
 	t.Parallel()
@@ -61,13 +61,17 @@ func TestSatoriOnSocket(t *testing.T) {
 		meta.Logins[0].Platform != satori.Platform || meta.Logins[0].User == nil || meta.Logins[0].User.ID != l.s.meID() {
 		t.Fatalf("meta: %d %s", code, raw)
 	}
-	// The headers are Satori's: none, refused.
+	me := satori.Platform + "/" + l.s.meID()
+	// The headers are Satori's: none, refused; "local", no login.
+	if code, raw := l.irSatori("socket", "local/local", "channel.list", nil, nil); code != 403 || !strings.Contains(raw, "no_such_login") {
+		t.Fatalf("local/local: %d %s", code, raw)
+	}
 	if code, raw := l.irSatori("socket", "", "channel.list", nil, nil); code != 403 || !strings.Contains(raw, "no_such_login") {
 		t.Fatalf("no headers: %d %s", code, raw)
 	}
 
 	var list satori.List[satori.Channel]
-	if code, raw := l.irSatori("socket", "local/local", "channel.list", nil, &list); code != 200 {
+	if code, raw := l.irSatori("socket", me, "channel.list", nil, &list); code != 200 {
 		t.Fatalf("channel.list: %d %s", code, raw)
 	}
 	var ch *satori.Channel
@@ -86,7 +90,7 @@ func TestSatoriOnSocket(t *testing.T) {
 
 	// message.create from the host's ir: said in the channel, and given to its agent as words
 	// (Satori's content decoded), under their number.
-	if code, raw := l.irSatori("socket", "local/local", "message.create", map[string]any{"channel_id": made, "content": "two &lt; three"}, nil); code != 200 {
+	if code, raw := l.irSatori("socket", me, "message.create", map[string]any{"channel_id": made, "content": "two &lt; three"}, nil); code != 200 {
 		t.Fatalf("message.create: %d %s", code, raw)
 	}
 	l.waitReply("web", made, "ok: two &lt; three")
@@ -104,10 +108,10 @@ func TestSatoriOnSocket(t *testing.T) {
 
 	// Archived: out of the list, but for _data.all; and back.
 	yes, no := true, false
-	l.irSatori("socket", "local/local", "channel.update", map[string]any{"channel_id": made, "_data": map[string]any{"archived": yes}}, nil)
+	l.irSatori("socket", me, "channel.update", map[string]any{"channel_id": made, "_data": map[string]any{"archived": yes}}, nil)
 	listed := func(all bool) bool {
 		var lst satori.List[satori.Channel]
-		l.irSatori("socket", "local/local", "channel.list", map[string]any{"_data": map[string]any{"all": all}}, &lst)
+		l.irSatori("socket", me, "channel.list", map[string]any{"_data": map[string]any{"all": all}}, &lst)
 		for _, c := range lst.Data {
 			if c.ID == made {
 				return true
@@ -118,14 +122,14 @@ func TestSatoriOnSocket(t *testing.T) {
 	if listed(false) || !listed(true) {
 		t.Fatalf("archived: listed %v, all %v", listed(false), listed(true))
 	}
-	l.irSatori("socket", "local/local", "channel.update", map[string]any{"channel_id": made, "_data": map[string]any{"archived": no}}, nil)
+	l.irSatori("socket", me, "channel.update", map[string]any{"channel_id": made, "_data": map[string]any{"archived": no}}, nil)
 	if !listed(false) {
 		t.Fatal("not back")
 	}
 
 	// An agent renames a channel a person named (kumo, 2026-12-06), and who named it is kept.
-	l.irSatori("socket", "local/local", "channel.update", map[string]any{"channel_id": made, "data": map[string]any{"name": "Mine"}}, nil)
-	if code, raw := l.irSatori("agent-in:"+agent, "local/local", "channel.update", map[string]any{"channel_id": made, "data": map[string]any{"name": "Agent's"}}, nil); code != 200 {
+	l.irSatori("socket", me, "channel.update", map[string]any{"channel_id": made, "data": map[string]any{"name": "Mine"}}, nil)
+	if code, raw := l.irSatori("agent-in:"+agent, me, "channel.update", map[string]any{"channel_id": made, "data": map[string]any{"name": "Agent's"}}, nil); code != 200 {
 		t.Fatalf("agent over a person's name of the channel: %d %s", code, raw)
 	}
 	var st api.SessionState
@@ -135,7 +139,7 @@ func TestSatoriOnSocket(t *testing.T) {
 		t.Fatalf("name: %q %q by %q", st.Title, c.Name, c.NamedBy)
 	}
 	// A session is no channel: its row is named by PATCH internal/sessions/{id}.
-	if code, raw := l.irSatori("socket", "local/local", "channel.update", map[string]any{"channel_id": agent, "data": map[string]any{"name": "Mine too"}}, nil); code != 422 {
+	if code, raw := l.irSatori("socket", me, "channel.update", map[string]any{"channel_id": agent, "data": map[string]any{"name": "Mine too"}}, nil); code != 422 {
 		t.Fatalf("channel.update of a session: %d %s", code, raw)
 	}
 	mine := "Mine too"

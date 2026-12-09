@@ -71,7 +71,7 @@ func TestPickerThere(t *testing.T) {
 	os.Symlink(filepath.Join(box, "none"), filepath.Join(box, "gone"))
 	os.WriteFile(filepath.Join(box, "f"), nil, 0o600)
 	var fl api.Folders
-	l.want(200, "socket", "GET", "/v1/internal/folders?machine=pc&path="+url.QueryEscape(box), nil, &fl)
+	l.want(200, "socket", "GET", "/v1/internal/folders?path="+url.QueryEscape("pc:"+box), nil, &fl)
 	if !slices.Equal(fl.Folders, []string{"real", "to-real", "z"}) || fl.Parent == "" {
 		t.Errorf("folders there: %+v", fl)
 	}

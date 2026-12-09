@@ -24,6 +24,7 @@ func BeforeLoad(cfg config.Config, st *store.Store, l platform.Launcher, logf fu
 	unitPrefix := cmp.Or(cfg.UnitPrefix, session.UnitPrefix)
 	upgrade.Run(st, []upgrade.Step{
 		{Name: "0.2.109-link-sessions", Run: func() error { return upgradeLinkSessions(cfg.StatePath(), st, l, unitPrefix, logf) }},
+		{Name: "0.2.121-quota-machines", Run: func() error { return upgradeQuota(cfg.StatePath(), logf) }},
 	}, logf)
 }
 
@@ -95,4 +96,17 @@ func readJSONFile(path string, v any) error {
 		return err
 	}
 	return json.Unmarshal(b, v)
+}
+
+// upgradeQuota: the quota an earlier Iridium kept of another computer's login (session.UpgradeQuota)
+// is dropped, once; it was left out at each read before.
+func upgradeQuota(state string, logf func(string, ...any)) error {
+	n, err := session.UpgradeQuota(state)
+	if err != nil {
+		return err
+	}
+	if n > 0 {
+		logf("server: upgrade: %d quotas of another computer dropped", n)
+	}
+	return nil
 }

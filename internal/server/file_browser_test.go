@@ -97,7 +97,7 @@ func TestFileBrowserLegacyReply(t *testing.T) {
 		}
 	}
 	var listing api.DirListing
-	l.want(http.StatusOK, "web", http.MethodGet, "/v1/internal/web/files?machine="+machine, nil, &listing)
+	l.want(http.StatusOK, "web", http.MethodGet, "/v1/internal/web/files?path="+url.QueryEscape(machine+":"), nil, &listing)
 	if !listing.Open || listing.Path != machine+":"+home || len(listing.Entries) != 1 || listing.Entries[0].Name != "project" {
 		t.Fatalf("legacy listing: %+v", listing)
 	}
@@ -174,7 +174,10 @@ func TestFileBrowserScope(t *testing.T) {
 	l.s.fileRoutes(mux, false)
 	req := func(t *testing.T, route, machine, path string, want int) *httptest.ResponseRecorder {
 		t.Helper()
-		raw := "/v1/internal/web/files" + route + "?" + url.Values{"machine": {machine}, "path": {path}}.Encode()
+		if machine != "" {
+			path = machine + ":" + path
+		}
+		raw := "/v1/internal/web/files" + route + "?" + url.Values{"path": {path}}.Encode()
 		r := httptest.NewRequest(http.MethodGet, raw, nil)
 		if route == "/content" {
 			r.Header.Set("Range", "bytes=0-6")

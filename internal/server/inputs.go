@@ -198,7 +198,7 @@ func (s *Server) selfText(id string) assemble.Self {
 			break
 		}
 		from := ""
-		if m.Channel != "" && m.Channel != id { // a memory before 2026-12-06 may name its session
+		if m.Channel != "" {
 			from = fmt.Sprintf("%s #%d", cmp.Or(m.Name, m.Channel), m.Seq)
 		}
 		out.Memory = append(out.Memory, assemble.Memory{At: m.At, From: from, Text: m.Text})

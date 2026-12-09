@@ -102,9 +102,6 @@ type Copy struct {
 	To   string `json:"to"`
 	// Sources: several, each into To, a folder (made if not there); From then empty.
 	Sources []string `json:"sources,omitempty"`
-	// FromMachine, ToMachine: deprecated (before 0.3), that side's computer apart.
-	FromMachine string `json:"fromMachine,omitempty"`
-	ToMachine   string `json:"toMachine,omitempty"`
 }
 
 // CopyProgress is one line of a copy's stream: progress (Done of Size), then the last line with

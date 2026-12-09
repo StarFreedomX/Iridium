@@ -10,8 +10,7 @@ import (
 )
 
 // One step asked of a person (kumo, 2026-12-01; docs/app.md "审批"): Claude, a step its auto mode
-// denied, runs one command (POST internal/sessions/<id>/confirm; …/approval
-// before 2026-12-07, kept one version) and the process goes to manual
+// denied, runs one command (POST internal/sessions/<id>/confirm) and the process goes to manual
 // mode at once, no ask for that first: manual mode asks more of a person, never less. It runs the
 // step again; that step is the one approval asked, its card carrying the reason. Answered either
 // way (approved: the step runs; refused: it does not), or the turn over first: back to the mode

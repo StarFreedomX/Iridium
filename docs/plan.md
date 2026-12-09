@@ -234,7 +234,7 @@ ir run [--secret 名,…] -- 命令 …   {{名}}、{{file:名}} 换进参数，
 - 别的机器的 agent 由那台机器自己的 Iridium 驱动，经服务端连接进这边的频道；执行端以后只管文件和终端（kumo，2026-12-04，取代 2026-11-08 的“不做节点、不做两个 Iridium 之间对等互用”）。服务端连接见 `docs/link.md`，执行端见 `docs/exec.md`（dsh 插件、接入码）。
 - 接入单向，电脑归个人（kumo，2026-12-04）：人在这边的网页拿带接入码的一行，在那台机器上跑，电脑直接归他；桌面应用登录即接入；agent 申请的走两边的请求卡。主机上的应用不带 Agent（主机的 agent 只归主机）。见 `docs/exec.md`“接入码”。
 - 第三方插件不进核心（用户，2026-11-09）：OMD（oh-my-dsh）这类 DSH Desktop 插件，Iridium 只收 dsh 插件经 `held.*` 给的通用数据（附加功能：开关、可用与否、名字、选项），不写认识它们的代码；翻译放在 dsh 插件的可选子插件里（`adapters/omd.js`），有那个插件才启用。见 `docs/exec.md`“附加功能”。
-- `ir` 认位置 `应用名:路径`：`ir new <agent> <位置>`、`ir sh`、`ir cp`；列目录 `ir api internal/files path==… machine==<机器>`。`ir sh` 经执行端的 `run`，老执行端退回 hold 方式。
+- `ir` 认位置 `应用名:路径`：`ir new <agent> <位置>`、`ir sh`、`ir cp`；列目录 `ir api internal/files path==名字:路径`。`ir sh` 经执行端的 `run`，老执行端退回 hold 方式。
 - 平台（用户，2026-11-08）：Linux、Mac 发布完整的 Iridium，也能当电脑接入；Windows 版不再发布，Windows 用 dsh 插件接入（接入的 Windows 代码留着，要的人自己构建）。不做代码签名和公证：命令行下载、`iridium push`、自更新都不经浏览器，不会被 Gatekeeper 拦；Mac arm64 要的 ad-hoc 签名 Go 链接时自带。Mac 上服务用 launchd，holder 各有一个监管进程（见 `deploy.md` “macOS”）。
 - 用户要用的都在这一个二进制里（2026-11-06）：`iridium install`、`ir update`、`ir public`，以及 `iridium push <用户@主机>`（经 ssh 把自己装到另一个账号或机器、或换成新版）和 `iridium node new <账号>`（在本机建账号、装一个 Iridium，sudo 一次）。脚本只给从源码构建的开发者用。
 
@@ -253,7 +253,7 @@ ir run [--secret 名,…] -- 命令 …   {{名}}、{{file:名}} 换进参数，
 - `ir`：
   - `ir cp <源> <目标>`，任一边可以是 `机器:路径`；先只做单个文件，目录以后用 tar 流。
   - `ir api message.create channel_id=<id> _data.text="…" _data.paths:='["<文件>"]'`：附件传到会话所在的机器。
-  - `ir api internal/files path==<目录> machine==<机器>`：只列一层，名字、大小、时间、类型。
+  - `ir api internal/files path==名字:<目录>`：只列一层，名字、大小、时间、类型。
   - 传输由 Iridium 做，不是 `ir` 进程；`ir` 被打断后，再跑一次同样的命令从断点接着传。
   - 给人看时有进度条；agent 调用时只打一行结果（路径、大小、sha256）。
 - 拷入拷出不设权限（2026-11-08）；单文件上限照旧；用量页另记每个交互终端传了多少字节。

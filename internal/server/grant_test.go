@@ -159,7 +159,7 @@ func TestMachineGrant(t *testing.T) {
 
 	// A file outside its folders: refused with the reason, a card for its folder.
 	var raw string
-	if code := l.do("agent-in:s1", "GET", "/v1/internal/files?machine=box&path="+url.QueryEscape(other), nil, &raw); code != http.StatusForbidden || !strings.Contains(raw, "not under the folders") {
+	if code := l.do("agent-in:s1", "GET", "/v1/internal/files?path="+url.QueryEscape("box:"+other), nil, &raw); code != http.StatusForbidden || !strings.Contains(raw, "not under the folders") {
 		t.Fatalf("outside: %d %s", code, raw)
 	}
 	ns = grants()
@@ -184,7 +184,7 @@ func TestMachineGrant(t *testing.T) {
 	if !slices.Equal(c.Roots, []string{root, other}) {
 		t.Fatalf("roots %+v", c)
 	}
-	if code := l.do("agent-in:s1", "GET", "/v1/internal/files?machine=box&path="+url.QueryEscape(other), nil, &raw); code != 200 {
+	if code := l.do("agent-in:s1", "GET", "/v1/internal/files?path="+url.QueryEscape("box:"+other), nil, &raw); code != 200 {
 		t.Fatalf("after: %d %s", code, raw)
 	}
 	n := len(b.asked)
@@ -245,7 +245,7 @@ func TestMachineGrantOwner(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	outside := "/v1/internal/files?machine=box&path=" + url.QueryEscape(other)
+	outside := "/v1/internal/files?path=" + url.QueryEscape("box:"+other)
 
 	// otae's box, a turn of another's (the socket's login, with the host's rights, reaches it):
 	// turned down, no card, the agent told no one is asked.
@@ -335,8 +335,8 @@ func TestFarTurnNoComputer(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	outside := "/v1/internal/files?machine=box&path=" + url.QueryEscape(g.other)
-	inside := "/v1/internal/files?machine=box&path=" + url.QueryEscape(g.root)
+	outside := "/v1/internal/files?path=" + url.QueryEscape("box:"+g.other)
+	inside := "/v1/internal/files?path=" + url.QueryEscape("box:"+g.root)
 	for _, owner := range []string{otae.ID, a.s.meID()} {
 		if _, err := a.s.gate().SetOwner(g.id, owner); err != nil {
 			t.Fatal(err)

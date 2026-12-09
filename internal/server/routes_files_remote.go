@@ -113,13 +113,13 @@ func waitCopy(ctx context.Context, job *folder.Copy, progress func(api.CopyProgr
 func (s *Server) copySeveral(w http.ResponseWriter, r *http.Request, req api.Copy) {
 	var froms []copyEnd
 	for _, p := range req.Sources {
-		fold, path := s.folderPlace(w, r, p, "")
+		fold, path := s.folderPlace(w, r, p)
 		if fold == nil {
 			return
 		}
 		froms = append(froms, copyEnd{fold, path})
 	}
-	fold, path := s.folderPlace(w, r, req.To, req.ToMachine)
+	fold, path := s.folderPlace(w, r, req.To)
 	if fold == nil {
 		return
 	}

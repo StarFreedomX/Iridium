@@ -39,6 +39,8 @@
 | `<self machine=>` | 删，只留 `ir=` |
 | 错误码 `no_such_app`/`no_such_machine`/`no_such_computer`、409 无码/500/502 | 422 `no_such_node` 或 `no_such_computer`；409 `offline` |
 
+左列的旧写法已删（kumo，2026-12-09）：`/v1/internal` 的请求体里带了 400，Satori 的 `_data`、查询参数里的不认。
+
 新增：`GET internal/nodes`（`id name kind online aliases`，`kind` 是 `self`、`link`）；`GET internal/sessions?node=<节点>`；Link 上“列会话”和“只读一个会话”。
 
 ## 目标（一层，kumo，2026-12-08）
@@ -88,6 +90,7 @@
 - 并给谁：最早的非访客网页登录；没有，又有本机的数据，就新建一个（名字取系统账号的）；全新安装不建。0.2.116 并好的数据不动，只是不再有所有者这个标记。
 - 用量：`local`、`Iridium` 名下的行，和招呼、唤醒那种由 Iridium 的一行叫起的回合（0.2.115 前记在邀请人名下）的行，按上面的规则改记给人；回合的输入取会话上一行用量之后给的第一条，交给它的频道消息从同一会话在这个频道上一次被给到的地方往后算。认不出的：`local` 的算那个人。
 - 一律在一个事务里，之前留 `<库>.v<旧版本>.bak`。主实例的副本上核对过（2026-12-07）：消息、用量行数和 token 总数不变，`local` 只剩 Link 对面记的 1 条（别名），再跑一次不改任何东西。
+- 0.2.121 起旧数据不再每次读时换算（kumo，2026-12-09），各由一个升级步骤改一次：`0.2.121-secret-scope`（秘密的 `owner` 范围 → `all`）、`0.2.121-memory-channels`（2026-12-06 前出处写成自己会话的记忆 → 没有频道）、`0.2.121-script-makers`（脚本的创建、修改人 `iridium` → `system`）、`0.2.121-quota-machines`（`quota.json` 里别的电脑的额度删掉，加载会话前）。频道消息的 `note`、作者 `iridium`/`system` 迁移 75 已改，用量的 `Iridium` 由 `0.2.115-owner` 改过，读的地方不再认。
 
 ## 顺序
 

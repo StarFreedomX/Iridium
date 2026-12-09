@@ -88,7 +88,7 @@ func TestManualAsk(t *testing.T) {
 	}
 }
 
-// One step asked (POST internal/sessions/<its id>/confirm, …/approval before 2026-12-07; kumo,
+// One step asked (POST internal/sessions/<its id>/confirm; kumo,
 // 2026-12-01): only its own agent
 // asks; manual mode at once, no ask for that; its next step is the approval a person sees, with
 // the reason, in GET internal/approvals (an agent sees none); refused, auto mode again.
@@ -102,9 +102,6 @@ func TestApprovalStep(t *testing.T) {
 	l.want(403, "web", "POST", "/v1/internal/sessions/"+id+"/confirm", api.ApprovalAsk{Reason: "x"}, nil)
 	l.want(403, "agent", "POST", "/v1/internal/sessions/"+id+"/confirm", api.ApprovalAsk{Reason: "x"}, nil)
 	l.want(400, "agent-in:"+id, "POST", "/v1/internal/sessions/"+id+"/confirm", api.ApprovalAsk{Reason: " "}, nil)
-	// The old name, kept one version, is the same route.
-	l.want(403, "web", "POST", "/v1/internal/sessions/"+id+"/approval", api.ApprovalAsk{Reason: "x"}, nil)
-	l.want(400, "agent-in:"+id, "POST", "/v1/internal/sessions/"+id+"/approval", api.ApprovalAsk{Reason: " "}, nil)
 	var as api.ApprovalState
 	l.want(200, "agent-in:"+id, "POST", "/v1/internal/sessions/"+id+"/confirm", api.ApprovalAsk{Reason: "npx is needed"}, &as)
 	if as.State != "manual" || as.Prev != "auto" {

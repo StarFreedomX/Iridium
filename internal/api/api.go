@@ -232,9 +232,6 @@ type SessionState struct {
 	// AgentName: the name its agent chose, at the Iridium that runs it (docs/channels.md "称呼"):
 	// another that has it in a channel shows it by it (docs/link.md).
 	AgentName string `json:"agentName,omitempty"`
-	// Nick: AgentName as an Iridium before 0.2.113 sends and reads it over a Link (docs/link.md):
-	// both are sent, and either read, till every linked one is 0.2.113 or later.
-	Nick string `json:"nick,omitempty"`
 }
 
 // Ultracode is a Claude session's ultracode. On: asked for (what the switch shows); Active: asked
@@ -515,9 +512,6 @@ type NewSession struct {
 	// "名字"): an app's ID, "" this node's. Only a channel with no agent is made at another
 	// computer; agents run on this node's own.
 	Computer string `json:"-"`
-	// Machine: deprecated (before 0.3), the computer Cwd is at apart from it; write Cwd as
-	// 名字:路径.
-	Machine string `json:"machine,omitempty"`
 	// Members: the channel it begins as has more than itself and everyone (docs/channels.md):
 	// more agents, started in the same folder; its people chosen.
 	Members *ChannelSetup `json:"members,omitempty"`

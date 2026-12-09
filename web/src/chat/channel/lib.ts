@@ -21,8 +21,8 @@ import { nodeOf } from "../../node";
 export type Author = { kind: "agent"; session: string; nick: string; name: string; node?: string; avatar?: string; agent?: Agent } | { kind: "person"; id: string; name: string; device?: Device; node?: string; avatar?: string } | { kind: "script"; name: string } | { kind: "none" };
 
 /** A message of a channel: n, its number there. kind: as its event said it (user, progress, reply,
- *  ask, error, event: something that happened, drawn as a line by its kind, never by its author;
- *  "note" before 0.2.118, read as event); the log itself does not say. */
+ *  ask, error, event: something that happened, drawn as a line by its kind, never by its author);
+ *  the log itself does not say. */
 /** Where an agent's message is from in its own record (docs/channels.md "指向"): said straight
  *  out, the block; with ir, the lines from (where it was called) to to (where it spoke). */
 export type Src = { session: string; block?: string; from?: number; to?: number };
@@ -228,11 +228,10 @@ export function workIn(content: string): Work | undefined {
 
 const AGENT = "agent:";
 
-/** Whether a Satori user id is Iridium's own (SystemID; "iridium" before 2026-12-06): read in
- *  what was kept before 0.2.118 alone (a forward's, a command's run); no channel's author is. */
-export const isSystem = (id: string) => id === SystemID || id === "iridium";
+/** Whether a Satori user id is Iridium's own (SystemID): no channel's author is. */
+export const isSystem = (id: string) => id === SystemID;
 
-/** Whether m is an event of its channel (kind event; "note" before 0.2.118): drawn as a line in
+/** Whether m is an event of its channel (kind event): drawn as a line in
  *  the middle by its kind, whoever did it. */
 export const isEvent = (m: Pick<Msg, "kind">) => m.kind === "event";
 
@@ -248,9 +247,8 @@ export function msgOf(m: ChannelMessage): Msg | undefined {
   // one as this one's are.
   const w = u?.id ? who(u) : undefined;
   const script = m._data?.script || (w?.kind === "script" ? w.script : undefined);
-  // An event (a "note" before 0.2.118): by its kind; its author who did it, none for no one (a
-  // line of Iridium's of before, "system" or "iridium").
-  const kind = m._data?.kind === "note" ? "event" : m._data?.kind;
+  // An event: by its kind; its author who did it, none for no one.
+  const kind = m._data?.kind;
   // An agent's words carried here as a login's before 0.2.108 (_data.far) are drawn as they were.
   const author: Author = script
     ? { kind: "script", name: script }

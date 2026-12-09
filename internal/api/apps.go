@@ -535,23 +535,21 @@ type NeedAnswer struct {
 // what it is shown as, and what it wants. An executor (ir join) says its machine too. Shell is
 // what it means to say in its hello (Computer's), so the card tells whether command lines would run
 // there; the dsh plugin says NoShell and AgentShell instead (shell: AgentShell without NoShell),
-// which the Iridium turns into Shell. Home, as its hello will say it. MachineID: said by those
-// before 0.3, not kept: each pairing is a new app, never told apart as on one machine
-// (docs/node.md "名字").
+// which the Iridium turns into Shell. Home, as its hello will say it. Agents, MachineID: the dsh
+// plugin says them, neither taken: a computer is its files and command lines (kumo, 2026-12-04),
+// each pairing a new app, never told apart as on one machine (docs/node.md "名字").
 type PairRequest struct {
 	Name       string      `json:"name"`
 	Type       string      `json:"type,omitempty"` // bot, script…: what an app is shown as; one that says OS is a computer
 	OS         string      `json:"os,omitempty"`   // windows | darwin | linux
 	Arch       string      `json:"arch,omitempty"`
 	Program    string      `json:"program,omitempty"`
-	Agents     []ExecAgent `json:"agents,omitempty"` // said by one from before 2026-12-04: not taken
+	Agents     []ExecAgent `json:"agents,omitempty"`
 	Shell      *bool       `json:"shell,omitempty"`
 	NoShell    bool        `json:"noShell,omitempty"`
 	AgentShell bool        `json:"agentShell,omitempty"`
 	Home       string      `json:"home,omitempty"`
 	MachineID  string      `json:"machineId,omitempty"`
-	// Wants: what an app asked for before there were no permissions (2026-11-30); read, unused.
-	Wants json.RawMessage `json:"wants,omitempty" tstype:"-"`
 	// Login: the login it speaks as (Satori-User-ID), approved with it; nil: none (ir join).
 	Login *PairLogin `json:"login,omitempty"`
 	// JoinCode: a computer's join code (POST /v1/internal/computers/code, in the line the page

@@ -85,7 +85,6 @@ func (m *Manager) channelState(r harness.Ref, s *api.SessionState) {
 	m.attachedState(r.ID, s)
 	if f := m.named.Load(); f != nil {
 		s.AgentName = (*f)(r.ID)
-		s.Nick = s.AgentName
 	}
 }
 

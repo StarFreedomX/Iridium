@@ -17,9 +17,6 @@ import (
 func (s *Server) approvalRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /v1/internal/approvals", s.approvals)
 	mux.HandleFunc("POST /v1/internal/sessions/{id}/confirm", s.use(s.askApproval))
-	// Its old name, deprecated, kept one version for agents told of it before (kumo, 2026-12-07:
-	// "approval" read as a step let through; the step is handed to a person to confirm).
-	mux.HandleFunc("POST /v1/internal/sessions/{id}/approval", s.use(s.askApproval))
 }
 
 // askApproval: Claude, a step its auto mode denied, is put in manual mode for that one step

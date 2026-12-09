@@ -31,7 +31,7 @@ type browserLocation struct {
 func (s *Server) browserAt(w http.ResponseWriter, r *http.Request) *browserLocation {
 	q := r.URL.Query()
 	c := callerOf(r)
-	computer, path, err := s.placeQuery(c, q.Get("path"), q.Get("machine"))
+	computer, path, err := s.placeOf(c, q.Get("path"))
 	if err != nil {
 		s.error(w, err)
 		return nil

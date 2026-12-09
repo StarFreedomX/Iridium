@@ -182,8 +182,11 @@ func TestExecPair(t *testing.T) {
 	l.want(403, "agent", "POST", "/v1/internal/needs/"+cf.ID, api.NeedAnswer{Allow: true}, nil)
 	var ans api.NeedReply
 	var raw string
-	// A page from before says the name it allows it by: not used.
-	if code := l.do("socket", "POST", "/v1/internal/needs/"+cf.ID, map[string]any{"allow": true, "name": "other"}, &raw); code != 200 {
+	// The name it is allowed by is the one it asked with: none is taken.
+	if code := l.do("socket", "POST", "/v1/internal/needs/"+cf.ID, map[string]any{"allow": true, "name": "other"}, nil); code != 400 {
+		t.Fatalf("allow with a name: %d", code)
+	}
+	if code := l.do("socket", "POST", "/v1/internal/needs/"+cf.ID, map[string]any{"allow": true}, &raw); code != 200 {
 		t.Fatalf("allow: %d %s", code, raw)
 	}
 	json.Unmarshal([]byte(raw), &ans)
@@ -265,12 +268,6 @@ func TestExecPair(t *testing.T) {
 	if fl.Path != there+work || !slices.Equal(fl.Folders, []string{"proj"}) || fl.Parent != there+filepath.Dir(work) {
 		t.Fatalf("folders there: %+v", fl)
 	}
-	// machine=, before 0.3, still taken.
-	fl = api.Folders{}
-	l.want(200, "socket", "GET", "/v1/internal/folders?machine="+m.ID+"&path="+url.QueryEscape(work), nil, &fl)
-	if fl.Path != there+work {
-		t.Fatalf("folders there by machine=: %+v", fl)
-	}
 	var made api.FolderReply
 	l.want(200, "socket", "POST", "/v1/internal/folders", api.NewFolder{Path: there + work, Name: "new"}, &made)
 	if st, err := os.Stat(filepath.Join(work, "new")); err != nil || !st.IsDir() || made.Path != there+filepath.Join(work, "new") {
@@ -279,11 +276,11 @@ func TestExecPair(t *testing.T) {
 	// What fails there said as here: one there (已存在), one the system refuses (无权限), a hidden
 	// name refused.
 	var e api.Error
-	if l.want(409, "socket", "POST", "/v1/internal/folders", api.NewFolder{Machine: m.ID, Path: work, Name: "new"}, &e); e.Code != "exists" {
+	if l.want(409, "socket", "POST", "/v1/internal/folders", api.NewFolder{Path: m.ID + ":" + work, Name: "new"}, &e); e.Code != "exists" {
 		t.Errorf("one there: %+v", e)
 	}
-	l.want(400, "socket", "POST", "/v1/internal/folders", api.NewFolder{Machine: m.ID, Path: work, Name: "a/b"}, nil)
-	l.want(400, "socket", "POST", "/v1/internal/folders", api.NewFolder{Machine: m.ID, Path: work, Name: ".secret"}, nil)
+	l.want(400, "socket", "POST", "/v1/internal/folders", api.NewFolder{Path: m.ID + ":" + work, Name: "a/b"}, nil)
+	l.want(400, "socket", "POST", "/v1/internal/folders", api.NewFolder{Path: m.ID + ":" + work, Name: ".secret"}, nil)
 	if _, err := os.Stat(filepath.Join(work, ".secret")); err == nil {
 		t.Error("a hidden folder made there")
 	}
@@ -293,7 +290,7 @@ func TestExecPair(t *testing.T) {
 			t.Fatal(err)
 		}
 		e = api.Error{}
-		if l.want(403, "socket", "POST", "/v1/internal/folders", api.NewFolder{Machine: m.ID, Path: locked, Name: "x"}, &e); e.Code != "no_permission" {
+		if l.want(403, "socket", "POST", "/v1/internal/folders", api.NewFolder{Path: m.ID + ":" + locked, Name: "x"}, &e); e.Code != "no_permission" {
 			t.Errorf("refused by the system there: %+v", e)
 		}
 	}
@@ -301,7 +298,7 @@ func TestExecPair(t *testing.T) {
 	<-done
 	exe.Close()
 	machine(false)
-	l.want(409, "socket", "GET", "/v1/internal/folders?machine="+m.ID+"&path=~", nil, nil)
+	l.want(409, "socket", "GET", "/v1/internal/folders?path="+url.QueryEscape(m.ID+":~"), nil, nil)
 	// Claude at the machine as any agent (away now: not a refusal).
 	if code := l.sat("socket", "channel.create", createBody(api.NewSession{Agent: api.AgentClaude, Cwd: "home-pc-2:/"}), nil); code == 403 {
 		t.Fatal("claude refused at the machine")
@@ -334,12 +331,12 @@ func TestPairNameTaken(t *testing.T) {
 	t.Parallel()
 	l := start(t)
 	l.want(200, "socket", "PUT", "/v1/internal/public", api.SetPublic{Origin: "https://ir.example.com"}, nil)
-	code, p, e := l.pairFrom("", api.PairRequest{Name: "helper", Type: "bot", Program: "my-bot 1.0", Wants: json.RawMessage(`{"agents":["codex","pi"],"scope":["home-pc:/work"]}`)})
+	code, p, e := l.pairFrom("", api.PairRequest{Name: "helper", Type: "bot", Program: "my-bot 1.0"})
 	if code != 200 {
 		t.Fatalf("pair: %d %+v", code, e)
 	}
 	cf := l.pending()
-	if cf.Kind != api.NeedAppJoin || cf.Pair.Type != "bot" || cf.Pair.Program != "my-bot 1.0" || cf.Pair.Wants != nil {
+	if cf.Kind != api.NeedAppJoin || cf.Pair.Type != "bot" || cf.Pair.Program != "my-bot 1.0" {
 		t.Fatalf("the card: %+v %+v", cf, cf.Pair)
 	}
 	l.want(200, "socket", "POST", "/v1/internal/needs/"+cf.ID, api.NeedAnswer{Allow: true}, nil)

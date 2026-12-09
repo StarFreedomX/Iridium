@@ -87,11 +87,10 @@ func (s *Server) folderAt(w http.ResponseWriter, r *http.Request, app string) fo
 }
 
 // folderPlace is the folder at a request's place and the whole path there (pathAt): path as
-// written (名字:路径; no prefix, the caller's own place), machine its computer apart (before 0.3).
-// It has answered when the folder is nil.
-func (s *Server) folderPlace(w http.ResponseWriter, r *http.Request, path, machine string) (folder.Folder, string) {
+// written (名字:路径; no prefix, the caller's own place). It has answered when the folder is nil.
+func (s *Server) folderPlace(w http.ResponseWriter, r *http.Request, path string) (folder.Folder, string) {
 	c := callerOf(r)
-	computer, p, err := s.placeQuery(c, path, machine)
+	computer, p, err := s.placeOf(c, path)
 	if err != nil {
 		s.error(w, err)
 		return nil, ""

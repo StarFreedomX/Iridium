@@ -85,19 +85,19 @@ func TestCopyAcrossMachines(t *testing.T) {
 	os.MkdirAll(box, 0o700)
 
 	// Here to a folder there: it takes the name.
-	if code, res := copyLast(api.Copy{From: src, To: box, ToMachine: "pc"}); code != 200 || res.Error != "" || res.Path != filepath.Join(box, "a.txt") || res.Size != 11 {
+	if code, res := copyLast(api.Copy{From: src, To: "pc:" + box}); code != 200 || res.Error != "" || res.Path != filepath.Join(box, "a.txt") || res.Size != 11 {
 		t.Fatalf("to pc: %d %+v", code, res)
 	}
 	if b, _ := os.ReadFile(filepath.Join(box, "a.txt")); string(b) != "hello there" {
 		t.Errorf("there: %q", b)
 	}
 	// Not over a file.
-	if code, _ := copyLast(api.Copy{From: src, To: box, ToMachine: "pc"}); code != http.StatusConflict {
+	if code, _ := copyLast(api.Copy{From: src, To: "pc:" + box}); code != http.StatusConflict {
 		t.Errorf("over a file there: %d", code)
 	}
 	// Back here.
 	back := filepath.Join(l.work, "back.txt")
-	if code, res := copyLast(api.Copy{From: filepath.Join(box, "a.txt"), FromMachine: "pc", To: back}); code != 200 || res.Error != "" || res.Path != back {
+	if code, res := copyLast(api.Copy{From: "pc:" + filepath.Join(box, "a.txt"), To: back}); code != 200 || res.Error != "" || res.Path != back {
 		t.Fatalf("from pc: %d %+v", code, res)
 	}
 	if b, _ := os.ReadFile(back); string(b) != "hello there" {
@@ -106,16 +106,16 @@ func TestCopyAcrossMachines(t *testing.T) {
 	// Too large for a machine that takes no pieces.
 	big := filepath.Join(l.work, "big")
 	os.WriteFile(big, make([]byte, folder.WriteWhole+1), 0o600)
-	if code, _ := copyLast(api.Copy{From: big, To: box, ToMachine: "pc"}); code != http.StatusRequestEntityTooLarge {
+	if code, _ := copyLast(api.Copy{From: big, To: "pc:" + box}); code != http.StatusRequestEntityTooLarge {
 		t.Errorf("too large: %d", code)
 	}
 	// A folder there.
 	var lst api.DirListing
-	l.want(200, "socket", "GET", "/v1/internal/files?machine=pc&path="+box, nil, &lst)
+	l.want(200, "socket", "GET", "/v1/internal/files?path=pc:"+box, nil, &lst)
 	if len(lst.Entries) != 1 || lst.Entries[0].Name != "a.txt" || lst.Entries[0].Size != 11 {
 		t.Errorf("listing there: %+v", lst)
 	}
-	l.want(422, "socket", "GET", "/v1/internal/files?machine=pc&path="+filepath.Join(box, "none"), nil, nil)
+	l.want(422, "socket", "GET", "/v1/internal/files?path=pc:"+filepath.Join(box, "none"), nil, nil)
 }
 
 // To a machine that writes in pieces (wire.CapWritePart): a file of 20 MB arrives whole, its
@@ -145,7 +145,7 @@ func TestCopyAcrossInPieces(t *testing.T) {
 		return m
 	}
 
-	code, res := copyLast(api.Copy{From: big, To: box, ToMachine: "pc"})
+	code, res := copyLast(api.Copy{From: big, To: "pc:" + box})
 	if code != 200 || res.Error != "" || res.Path != filepath.Join(box, "big.bin") || res.Size != int64(len(data)) || res.Sha256 != hex.EncodeToString(sum[:]) {
 		t.Fatalf("20 MB to pc: %d %+v", code, res)
 	}
@@ -156,7 +156,7 @@ func TestCopyAcrossInPieces(t *testing.T) {
 		t.Errorf("parts left: %v", p)
 	}
 	// Not over a file there.
-	if code, _ := copyLast(api.Copy{From: big, To: box, ToMachine: "pc"}); code != http.StatusConflict {
+	if code, _ := copyLast(api.Copy{From: big, To: "pc:" + box}); code != http.StatusConflict {
 		t.Errorf("over a file there: %d", code)
 	}
 	// One made there while it is copied: kept as it is, the copy fails, its part gone.
@@ -167,7 +167,7 @@ func TestCopyAcrossInPieces(t *testing.T) {
 		}
 	}
 	hook.Store(&f)
-	if code, res := copyLast(api.Copy{From: big, To: other, ToMachine: "pc"}); code != 200 || res.Error == "" {
+	if code, res := copyLast(api.Copy{From: big, To: "pc:" + other}); code != 200 || res.Error == "" {
 		t.Errorf("over one made meanwhile: %d %+v", code, res)
 	}
 	if b, _ := os.ReadFile(other); string(b) != "mine" {
@@ -184,7 +184,7 @@ func TestCopyAcrossInPieces(t *testing.T) {
 		}
 	}
 	hook.Store(&g)
-	copyCtx(ctx, api.Copy{From: big, To: cut, ToMachine: "pc"})
+	copyCtx(ctx, api.Copy{From: big, To: "pc:" + cut})
 	hook.Store(nil)
 	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
 		if got, _ := os.ReadFile(cut); sha256.Sum256(got) == sum && len(parts()) == 0 {

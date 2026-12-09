@@ -585,8 +585,7 @@ class Link:
     def pair(self):
         """A TOKEN once allowed on the Iridium's page; None when declined or switched off."""
         body = json.dumps({"name": self.name, "os": OS, "arch": platform.machine(), "program": PROGRAM,
-                           "shell": self.shell, "agents": [{"agent": a["agent"], "version": a["version"]} for a in self.agents()],
-                           "noShell": not self.shell, "agentShell": self.agent_shell}).encode()
+                           "shell": self.shell}).encode()
         while not self.stopped.is_set():
             req = urllib.request.Request(self.url + "/v1/internal/pair", data=body, headers={"content-type": "application/json", **UA})
             try:

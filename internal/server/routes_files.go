@@ -397,11 +397,11 @@ func (s *Server) linkFar(w http.ResponseWriter, r *http.Request, c caller, ref s
 }
 
 // listDir is GET /v1/internal/files?path=: one level of a folder here or at a computer, path a
-// place (名字:路径; no prefix, the caller's own; machine=, before 0.3, its computer apart),
+// place (名字:路径; no prefix, the caller's own),
 // checked against caller and guard.
 func (s *Server) listDir(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
-	fold, p := s.folderPlace(w, r, q.Get("path"), q.Get("machine"))
+	fold, p := s.folderPlace(w, r, q.Get("path"))
 	if fold == nil {
 		return
 	}
@@ -417,15 +417,14 @@ func (s *Server) listDir(w http.ResponseWriter, r *http.Request) {
 // copyFile is POST /v1/internal/files/copy: a file, a folder (copyTree) or several (Sources),
 // from a place to a place (here, a computer, either way). Each side a place as written
 // (places.go): 名字:路径 at that computer, no prefix at the caller's own place (its session's
-// computer, a computer's ir its own, else here); fromMachine, toMachine (before 0.3) its
-// computer apart. A file is one copy (copyOne); its lines as copyOne's.
+// computer, a computer's ir its own, else here). A file is one copy (copyOne); its lines as copyOne's.
 func (s *Server) copyFile(w http.ResponseWriter, r *http.Request) {
 	var req api.Copy
 	if !readJSON(w, r, &req) {
 		return
 	}
 	if len(req.Sources) > 0 {
-		if req.From != "" || req.FromMachine != "" {
+		if req.From != "" {
 			fail(w, http.StatusBadRequest, "from or sources, not both")
 			return
 		}
@@ -433,10 +432,10 @@ func (s *Server) copyFile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var from, to copyEnd
-	if from.fold, from.path = s.folderPlace(w, r, req.From, req.FromMachine); from.fold == nil {
+	if from.fold, from.path = s.folderPlace(w, r, req.From); from.fold == nil {
 		return
 	}
-	if to.fold, to.path = s.folderPlace(w, r, req.To, req.ToMachine); to.fold == nil {
+	if to.fold, to.path = s.folderPlace(w, r, req.To); to.fold == nil {
 		return
 	}
 	src, err := from.fold.Stat(r.Context(), from.path)

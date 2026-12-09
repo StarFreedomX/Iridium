@@ -428,8 +428,8 @@ func (s *Server) patchAgent(ctx context.Context, c caller, id, in string, p api.
 		return err
 	}
 	var what []string
-	// Its own name (docs/channels.md "称呼"); nick is the name of before 0.2.113.
-	name := cmp.Or(p.Name, p.Nick)
+	// Its own name (docs/channels.md "称呼").
+	name := p.Name
 	was := s.ch.Name(id)
 	wasIn := map[string]string{}
 	for _, ch := range s.noteChannels(c, id, in) {
@@ -550,7 +550,7 @@ func (s *Server) patchChannel(ctx context.Context, c caller, ch string, p api.Pr
 		return err
 	}
 	var what []string
-	if name := cmp.Or(p.Name, p.Nick); name != nil && strings.TrimSpace(*name) != "" && *name != s.channelName(ch) {
+	if name := p.Name; name != nil && strings.TrimSpace(*name) != "" && *name != s.channelName(ch) {
 		n := strings.TrimSpace(*name)
 		if err := s.patch(ctx, ch, api.SessionPatch{Name: &n}); err != nil {
 			return err

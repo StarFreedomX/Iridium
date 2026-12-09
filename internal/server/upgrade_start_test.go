@@ -108,3 +108,31 @@ func TestUpgradeLinkSessions(t *testing.T) {
 		t.Fatalf("run again: %v", l.units)
 	}
 }
+
+// 0.2.121-quota-machines: the quota an earlier Iridium kept of another computer's login is
+// dropped from quota.json before the sessions load; this computer's stays.
+func TestUpgradeQuotaMachines(t *testing.T) {
+	t.Parallel()
+	state := t.TempDir()
+	cfg := config.Config{StateDir: state, UnitPrefix: "iridium-test-"}
+	st, err := store.Open(filepath.Join(state, "iridium.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	path := filepath.Join(cfg.StatePath(), "quota.json")
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(`[{"agent":"codex","windows":[]},{"agent":"codex","machine":"m1","windows":[]}]`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	BeforeLoad(cfg, st, &stops{}, t.Logf)
+	var got []map[string]any
+	if b, err := os.ReadFile(path); err != nil || json.Unmarshal(b, &got) != nil || len(got) != 1 || got[0]["machine"] != nil {
+		t.Fatalf("quota.json: %s %v", got, err)
+	}
+	if st.Kept(upgrade.Prefix+"0.2.121-quota-machines") == "" {
+		t.Error("not marked done")
+	}
+}

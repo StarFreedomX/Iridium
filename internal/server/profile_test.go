@@ -18,7 +18,7 @@ func TestProfileCards(t *testing.T) {
 	t.Parallel()
 	l, ch, second := two(t)
 	var p api.Profile
-	l.want(200, "agent-in:"+second, "PATCH", "/v1/internal/self", map[string]any{"nick": "tester", "persona": "runs the tests only", "avatar": "🧪"}, &p)
+	l.want(200, "agent-in:"+second, "PATCH", "/v1/internal/self", map[string]any{"name": "tester", "persona": "runs the tests only", "avatar": "🧪"}, &p)
 	if p.Name != "tester" || p.Persona != "runs the tests only" || !strings.Contains(p.Avatar, "/avatar?v=g") {
 		t.Fatalf("its card: %+v", p)
 	}
@@ -89,7 +89,7 @@ func TestProfileChangesTold(t *testing.T) {
 	l, ch, second := two(t)
 	l.wantSat(200, "web", "message.create", map[string]any{"channel_id": ch, "content": "@claude2 one"}, nil)
 	given(t, l, second, 1)
-	l.want(200, "web", "PATCH", "/v1/internal/members/claude2", map[string]any{"nick": "tester"}, nil)
+	l.want(200, "web", "PATCH", "/v1/internal/members/claude2", map[string]any{"name": "tester"}, nil)
 	l.want(200, "web", "PATCH", "/v1/internal/members/claude", map[string]any{"persona": "another's ways"}, nil)
 	l.want(200, "web", "PATCH", "/v1/internal/members/tester", map[string]any{"persona": "short answers\nno guesses"}, nil)
 	// Its own change it is not told of.

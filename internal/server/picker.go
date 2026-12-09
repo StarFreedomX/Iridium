@@ -22,13 +22,13 @@ import (
 // executor's roots, what it shares) and the picker's roots here (pickerRoots).
 
 // folders is GET /v1/internal/folders?path=: the subfolders of a folder, path a place (名字:路径;
-// no prefix, the caller's own place; machine=, before 0.3, its computer apart). Folders only,
+// no prefix, the caller's own place). Folders only,
 // none hidden (a dot first), a link only when it leads to a folder the place lets be read
 // (its guard and the picker's roots on where it leads), sorted by name; parent, the folder above
 // when the picker may go there ("" at its top).
 func (s *Server) folders(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
-	fold, path := s.pickerAt(w, r, q.Get("path"), q.Get("machine"))
+	fold, path := s.pickerAt(w, r, q.Get("path"))
 	if fold == nil {
 		return
 	}
@@ -54,9 +54,9 @@ func (s *Server) folders(w http.ResponseWriter, r *http.Request) {
 // (usesComputer). Held within the picker's roots where there are any, the first its home ("",
 // ~, ~/…); elsewhere "" is the place's home (a computer's) or first shared folder (another
 // Iridium's).
-func (s *Server) pickerAt(w http.ResponseWriter, r *http.Request, path, machine string) (folder.Folder, string) {
+func (s *Server) pickerAt(w http.ResponseWriter, r *http.Request, path string) (folder.Folder, string) {
 	c := callerOf(r)
-	computer, p, err := s.placeQuery(c, path, machine)
+	computer, p, err := s.placeOf(c, path)
 	if err != nil {
 		s.error(w, err)
 		return nil, ""
@@ -152,8 +152,7 @@ func pickFolders(ctx context.Context, fold folder.Folder, l api.DirListing) []st
 	return out
 }
 
-// makeFolder is POST /v1/internal/folders: a folder Name made in Path, a place (Machine, before
-// 0.3, its computer apart), where the file browser shows (kumo, 2026-11-30: a folder it showed,
+// makeFolder is POST /v1/internal/folders: a folder Name made in Path, a place, where the file browser shows (kumo, 2026-11-30: a folder it showed,
 // made in, was "not a folder you may pick"): Path a folder the browser reads (no hidden one on
 // the way there, where its links lead too, where the place can tell), outside the picker's roots
 // too; Name one plain folder name (folderName). Another Iridium's folders are read only. One
@@ -163,7 +162,7 @@ func (s *Server) makeFolder(w http.ResponseWriter, r *http.Request) {
 	if !readJSON(w, r, &req) {
 		return
 	}
-	fold, dir := s.folderPlace(w, r, cmp.Or(req.Path, "~"), req.Machine)
+	fold, dir := s.folderPlace(w, r, cmp.Or(req.Path, "~"))
 	if fold == nil || !s.pickerCaller(w, callerOf(r), fold) {
 		return
 	}
