@@ -691,11 +691,11 @@ func TestStopPressed(t *testing.T) {
 	}
 }
 
-// A Call is read from an Iridium before 0.2.111 too, which sends its from alone.
+// A Call is read whole; a bare from (what an Iridium before 0.2.111 sent) is none.
 func TestCallJSON(t *testing.T) {
 	var c Call
-	if err := json.Unmarshal([]byte(`"网页"`), &c); err != nil || c != (Call{From: "网页"}) {
-		t.Fatalf("old: %+v %v", c, err)
+	if err := json.Unmarshal([]byte(`"网页"`), &c); err == nil {
+		t.Fatalf("old: %+v", c)
 	}
 	if err := json.Unmarshal([]byte(`{"ir":"l","channel":"c","seq":3,"from":"f"}`), &c); err != nil || c != (Call{Ir: "l", Channel: "c", Seq: 3, From: "f"}) {
 		t.Fatalf("new: %+v %v", c, err)
