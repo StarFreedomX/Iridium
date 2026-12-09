@@ -392,8 +392,8 @@ func TestPlaceForms(t *testing.T) {
 		"@otae":          "as host@otae:<path>",
 		"pc":             "as pc@" + own + ":<path>",
 		"pc@host":        "no such node: host",
-		"pc@otae":        "from here its host alone",
-		"host@otae":      "has no link to otae",
+		"pc@otae":        "its owner's turns at otae only",
+		"host@otae":      "no such node",
 		"nowhere@" + own: "no such computer",
 	} {
 		refused("POST", "/v1/internal/terms/run", api.TermRun{Computer: computer, Line: "true"}, says)

@@ -75,3 +75,34 @@ func TestCmdPs(t *testing.T) {
 		t.Errorf("refused: %d %q", code, errs)
 	}
 }
+
+// ir sh with a terminal at another Iridium ("<node>/<id>", as its answer names it): asked by
+// that ID whole, its slash escaped; a place with a path that ends like an ID is a place.
+func TestShNodeTerm(t *testing.T) {
+	var asked []string
+	hc := &http.Client{Transport: roundTrip(func(r *http.Request) (*http.Response, error) {
+		asked = append(asked, r.Method+" "+r.URL.EscapedPath())
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`{"term":"abc123/t-0a1f","text":"$","running":true}`)), Header: http.Header{}}, nil
+	})}
+	run := func(args ...string) string {
+		var out, errs bytes.Buffer
+		RunAt(args, &out, &errs, hc, At{Machine: "m", Session: "s"})
+		return out.String()
+	}
+	out := run("sh", "abc123/t-0a1f")
+	run("sh", "abc123/t-0a1f", "--", "ls")
+	run("sh", "abc123/t-0a1f", "--stop")
+	run("sh", "host@otae:/srv/t-0a1f", "--", "ls")
+	want := []string{
+		"GET /v1/internal/terms/abc123%2Ft-0a1f/screen",
+		"POST /v1/internal/terms/abc123%2Ft-0a1f/input",
+		"DELETE /v1/internal/terms/abc123%2Ft-0a1f",
+		"POST /v1/internal/terms/run",
+	}
+	if strings.Join(asked, "\n") != strings.Join(want, "\n") {
+		t.Errorf("asked %q, want %q", asked, want)
+	}
+	if !strings.Contains(out, "`ir sh abc123/t-0a1f --stop`") {
+		t.Errorf("its hint: %q", out)
+	}
+}

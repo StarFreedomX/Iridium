@@ -523,8 +523,15 @@ func (r *Registry) sweep() {
 	}
 }
 
-// IsID reports whether s looks like a terminal's ID.
+// IsID reports whether s looks like a terminal's ID: t- and four hex digits; one at another
+// Iridium "<node>/<id>", the node by its app's ID (letters and digits).
 func IsID(s string) bool {
+	if node, id, ok := strings.Cut(s, "/"); ok {
+		if node == "" || strings.ContainsFunc(node, func(r rune) bool { return (r < 'a' || r > 'z') && (r < '0' || r > '9') }) {
+			return false
+		}
+		s = id
+	}
 	if len(s) != 6 || !strings.HasPrefix(s, "t-") {
 		return false
 	}

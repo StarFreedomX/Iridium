@@ -19,6 +19,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/coder/websocket"
+
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/config"
 	"github.com/kumoSleeping/iridium/internal/discover"
@@ -27,6 +29,7 @@ import (
 	"github.com/kumoSleeping/iridium/internal/session"
 	"github.com/kumoSleeping/iridium/internal/sessions"
 	"github.com/kumoSleeping/iridium/internal/store"
+	"github.com/kumoSleeping/iridium/internal/term"
 )
 
 // pairLink links a to b (a offers claude as login claude): b's app for a, once a has dialed b's
@@ -815,8 +818,9 @@ func TestFarAgentCard(t *testing.T) {
 
 // An agent of B's, in a turn B's own person called, runs a command line at the host of A, an
 // Iridium linked with B (kumo, 2026-12-09, #4334: every host of a Link): sent on by B's link to
-// A as the agent's login there, A deciding as for its host; the terminal is A's, read, typed
-// into and ended from B by its ID. A computer at A is not opened from B.
+// A as the person's login there, A deciding as for its host; the terminal is A's, named at B
+// "<A>/<id>" and read, typed into and ended by that. A person's shell there and its bytes go
+// the same way. A computer at A is not opened from B.
 func TestNodeHostTerm(t *testing.T) {
 	t.Parallel()
 	b, a := start(t), start(t)
@@ -828,50 +832,74 @@ func TestNodeHostTerm(t *testing.T) {
 
 	var sc api.TermScreen
 	b.want(200, own, "POST", "/v1/internal/terms/run", api.TermRun{Computer: host, Cwd: a.work, Line: `echo there > ran-at-a; printf 'go on? '; read x; echo "got $x"`}, &sc)
-	if sc.Term == "" || !sc.Running || !strings.Contains(sc.Text, "go on?") {
+	there, named := strings.CutPrefix(sc.Term, node+"/")
+	if !named || !term.IsID(sc.Term) || !sc.Running || !strings.Contains(sc.Text, "go on?") {
 		t.Fatalf("run at %s: %+v", host, sc)
 	}
 	if _, err := os.Stat(filepath.Join(a.work, "ran-at-a")); err != nil {
 		t.Fatalf("the line did not run at A: %v", err)
 	}
-	at := a.s.terms.Get(sc.Term)
-	if at == nil || b.s.terms.Get(sc.Term) != nil {
-		t.Fatalf("the terminal is A's: at A %v, at B %v", at != nil, b.s.terms.Get(sc.Term) != nil)
+	at := a.s.terms.Get(there)
+	if at == nil || len(b.s.terms.List()) != 0 {
+		t.Fatalf("the terminal is A's: at A %v, at B %d", at != nil, len(b.s.terms.List()))
 	}
-	// At A it is the agent's login of B's app there, no session of A's.
+	// At A it is the person's of the agent's turn: their login of B's app there, as from B's page.
 	whose := a.s.links.List()[0].App
-	if at.Session != "" || !strings.HasPrefix(at.Opener, whose+"/") || !strings.Contains(at.Opener, "agent:") {
-		t.Fatalf("opened at A by %q (session %q), want a login of %s", at.Opener, at.Session, whose)
+	who, _ := b.s.actsAs(b.agentOf(ch))
+	if who.Login == "" || at.Session != "" || at.Opener != whose+"/"+who.Login {
+		t.Fatalf("opened at A by %q (session %q), want %s/%s", at.Opener, at.Session, whose, who.Login)
 	}
-	id := sc.Term
-	// Read, typed into, from B.
+	// Read, typed into, from B, by its ID there (the slash escaped, as ir sh sends it).
+	id := url.PathEscape(sc.Term)
+	sc = api.TermScreen{}
 	b.want(200, own, "GET", "/v1/internal/terms/"+id+"/screen?now", nil, &sc)
-	if sc.Term != id || !sc.Running {
+	if sc.Term != node+"/"+there || !sc.Running {
 		t.Fatalf("read from B: %+v", sc)
 	}
+	sc = api.TermScreen{}
 	b.want(200, own, "POST", "/v1/internal/terms/"+id+"/input", api.TermType{Text: "yes", Wait: 5}, &sc)
 	if sc.Refused || !strings.Contains(sc.Text, "got yes") {
 		t.Fatalf("typed from B: %+v", sc)
 	}
-	// One B kept nothing of (it started again): found at the Iridium that has it; ended there.
+	// Ended from B.
 	b.want(200, own, "POST", "/v1/internal/terms/run", api.TermRun{Computer: host, Line: `printf 'w? '; read x`}, &sc)
-	id = sc.Term
-	b.s.nodeTerms.Clear()
-	var end api.TermScreen
-	b.want(200, own, "DELETE", "/v1/internal/terms/"+id, nil, &end)
-	if ended, _, _ := a.s.terms.Get(id).Ended(); !ended || end.Running || end.Term != id {
-		t.Fatalf("ended from B: ended %v, %+v", ended, end)
+	there = strings.TrimPrefix(sc.Term, node+"/")
+	sc = api.TermScreen{}
+	b.want(200, own, "DELETE", "/v1/internal/terms/"+url.PathEscape(node+"/"+there), nil, &sc)
+	if ended, _, _ := a.s.terms.Get(there).Ended(); !ended || sc.Running || sc.Term != node+"/"+there {
+		t.Fatalf("ended from B: ended %v, %+v", ended, sc)
 	}
-	// None anywhere: none.
+	// None there: A's answer.
 	var raw string
-	if code := b.do(own, "GET", "/v1/internal/terms/nope/screen", nil, &raw); code != 422 || !strings.Contains(raw, "no_such_terminal") {
+	if code := b.do(own, "GET", "/v1/internal/terms/"+url.PathEscape(node+"/t-0000")+"/screen", nil, &raw); code != 422 || !strings.Contains(raw, "no_such_terminal") {
 		t.Fatalf("no such terminal: %d %s", code, raw)
 	}
-	// A computer at A: its people's, in the turns called there.
-	if code := b.do(own, "POST", "/v1/internal/terms/run", api.TermRun{Computer: "box@" + b.s.nodeName(node), Line: "true"}, &raw); code != 422 || !strings.Contains(raw, "no_such_computer") || !strings.Contains(raw, "from here its host alone") {
+	// A computer at A: its owner's, in the turns called there.
+	if code := b.do(own, "POST", "/v1/internal/terms/run", api.TermRun{Computer: "box@" + b.s.nodeName(node), Line: "true"}, &raw); code != 422 || !strings.Contains(raw, "no_such_computer") || !strings.Contains(raw, "its owner's turns") {
 		t.Fatalf("a computer at A: %d %s", code, raw)
 	}
-	// No one's guest: B's guests have nothing of a link (readsShared).
+	// A person's shell at A's host, from B's page: opened there, drawn and typed into here. An
+	// agent opens none, there as here.
+	if code := b.do(own, "POST", "/v1/internal/terms", api.NewTerm{Computer: host}, &raw); code != 403 {
+		t.Fatalf("an agent's shell at A: %d %s", code, raw)
+	}
+	var sh api.Term
+	b.want(200, "web", "POST", "/v1/internal/terms", api.NewTerm{Computer: host, Cwd: a.work}, &sh)
+	there, named = strings.CutPrefix(sh.ID, node+"/")
+	if !named || sh.Computer != node || a.s.terms.Get(there) == nil {
+		t.Fatalf("a shell at A: %+v", sh)
+	}
+	b.want(200, "web", "DELETE", "/v1/internal/terms/"+url.PathEscape(sh.ID), nil, nil)
+	// A terminal there drawn on B's page from its bytes, typed into from it.
+	b.want(200, own, "POST", "/v1/internal/terms/run", api.TermRun{Computer: host, Line: `printf 'name? '; read n; echo "hi $n"`}, &sc)
+	p, code := dialTerm(t, b.base, url.PathEscape(sc.Term), &websocket.DialOptions{HTTPClient: b.web})
+	if code != 101 {
+		t.Fatalf("its socket by B: %d", code)
+	}
+	p.until("name? ")
+	p.typeIn("kumo\n")
+	p.until("hi kumo")
+	// B's guests have nothing of a link (readsShared), an agent of a guest's turn neither.
 	guest, err := b.s.gate().CreateWebLogin("visitor")
 	if err != nil {
 		t.Fatal(err)

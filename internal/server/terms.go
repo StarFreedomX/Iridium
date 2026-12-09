@@ -1,7 +1,6 @@
 package server
 
 import (
-	"bytes"
 	"cmp"
 	"context"
 	"encoding/json"
@@ -9,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"runtime"
 	"slices"
 	"strconv"
@@ -83,7 +83,7 @@ func opener(c caller) string {
 var errTermUser = &access.Denied{Reason: "terminals are the host's and ir_web's logins' (and their agents')"}
 
 // termComputer is where ref names for c (an ID, or a place's prefix: placeID): this node's own, a
-// computer here, or the host of another Iridium linked here, which decides (nodeRun; kumo,
+// computer here, or the host of another Iridium linked here, which decides (nodeTermSend; kumo,
 // 2026-12-09, #4334: every host of a Link). A computer at another Iridium is its person's, in
 // the turns called from there; one at the Iridium that called c's turn is there (callerPlace
 // sends it on).
@@ -92,84 +92,158 @@ func (s *Server) termComputer(c caller, ref string) (placeAt, error) {
 	switch {
 	case err != nil:
 	case at.Kind == placeNode && at.Computer != "":
-		node := s.nodeName(at.ID)
-		err = fmt.Errorf("%w: %s is a computer at another Iridium (%s), used in the turns its people call there: from here its host alone, %s", errNoComputer, place.At(at.Computer, node), node, place.At("", node))
+		err = fmt.Errorf("%w: %s is used in its owner's turns at %s only", errNoComputer, place.At(at.Computer, s.nodeName(at.ID)), s.nodeName(at.ID))
 	case at.Kind == placeCaller:
 		err = fmt.Errorf("%w: %s, at the Iridium this turn was called from", errOffline, at.ID)
 	}
 	return at, err
 }
 
-// nodeRun sends r, ir sh at the host of Iridium app (req, its body), on there as the login there
-// of r's caller (nodeSend), that one deciding as for its host (termsAt); the terminal it opens is
-// kept as that Iridium's (nodeTerm).
-func (s *Server) nodeRun(w http.ResponseWriter, r *http.Request, app string, req api.TermRun) {
-	if _, linked := s.linkOut(app); !linked {
-		node := s.nodeName(app)
-		refuse(w, http.StatusUnprocessableEntity, "no_such_node", fmt.Sprintf("%s: this Iridium has no link to %s (it is linked here one way): a command line goes by this one's own link to it", place.At("", node), node))
+// errTermPage: a shell is a person's, here and at another Iridium.
+var errTermPage = &access.Denied{Reason: "a shell is opened by a person; an agent runs a command line (ir sh)"}
+
+// nodeTermSend sends r, about the terminals at the host of Iridium app (path there), on by this
+// one's link to it (nodeSend), that one deciding as for its host (termsAt). Who asks is the
+// person, as from a page: an agent of a turn of one of this Iridium's people goes as that
+// person's login there (actsAs: its caller's identity), not as its own. A terminal there is
+// named here as that Iridium's channels are, "<app>/<id>" (remoteID; termHere).
+func (s *Server) nodeTermSend(w http.ResponseWriter, r *http.Request, app, path string) {
+	s.nodeSend(w, s.asPerson(r), app, path, nil, termHere)
+}
+
+// asPerson is r with an agent's caller made the person its turn is for, one of this Iridium's
+// people not a guest (manager): no session, no agent. Any other caller as it came.
+func (s *Server) asPerson(r *http.Request) *http.Request {
+	c := callerOf(r)
+	if !c.byAgent() || !s.manager(c) {
+		return r
+	}
+	p := caller{Identity: c.Identity}
+	p.Identity.Session = ""
+	return r.WithContext(context.WithValue(r.Context(), callerKey{}, p))
+}
+
+// termHere is raw, a terminal (api.Term) or its screen (api.TermScreen) as Iridium n.app answers
+// it, as named here: its ID "<app>/<id>", in what its text says to run too; its computer, that
+// Iridium's host, by that Iridium's app.
+func termHere(n nodeIDs, raw []byte) []byte {
+	var m map[string]json.RawMessage
+	if json.Unmarshal(raw, &m) != nil {
+		return raw
+	}
+	var id string
+	switch {
+	case json.Unmarshal(m["term"], &id) == nil && id != "":
+		m["term"], _ = json.Marshal(n.app + "/" + id)
+		var text string
+		if json.Unmarshal(m["text"], &text) == nil {
+			m["text"], _ = json.Marshal(strings.ReplaceAll(text, "ir sh "+id+" ", "ir sh "+n.app+"/"+id+" "))
+		}
+	case json.Unmarshal(m["id"], &id) == nil && id != "":
+		m["id"], _ = json.Marshal(n.app + "/" + id)
+		m["computer"], _ = json.Marshal(n.app)
+	default:
+		return raw
+	}
+	out, _ := json.Marshal(m)
+	return out
+}
+
+// nodeTerm serves r, about terminal id at Iridium app ("<app>/<id>" here), there (nodeTermSend);
+// its bytes (…/ws) by a socket to it there (nodeTermSocket).
+func (s *Server) nodeTerm(w http.ResponseWriter, r *http.Request, app, id string) {
+	_, sub, _ := strings.Cut(strings.TrimPrefix(r.URL.EscapedPath(), "/v1/internal/terms/"), "/")
+	path := "/v1/internal/terms/" + url.PathEscape(id)
+	if sub != "" {
+		path += "/" + sub
+	}
+	if sub == "ws" {
+		s.nodeTermSocket(w, r, app, path)
 		return
 	}
-	req.Computer = gate.HostID
-	setJSON(r, req)
-	b := &bufWriter{h: http.Header{}}
-	s.nodeSend(b, r, app, "/v1/internal/terms/run", nil, nil)
-	var sc api.TermScreen
-	if b.code/100 == 2 && json.Unmarshal(b.b.Bytes(), &sc) == nil && sc.Term != "" {
-		s.nodeTerms.Store(nodeTermKey(callerOf(r), sc.Term), app)
-	}
-	b.to(w)
+	s.nodeTermSend(w, r, app, path)
 }
 
-// linkOut is this Iridium's own link to Iridium app (the one it is an app at), if it has one.
-func (s *Server) linkOut(app string) (string, bool) {
-	if s.linkc == nil {
-		return "", false
-	}
-	return s.linkc.Of(app)
-}
-
-// nodeTermKey is nodeTerms' key of terminal id for c: an ID is short, and another Iridium's may
-// be one here too, so what c opened there is kept as c's (its session's, or the person's).
-func nodeTermKey(c caller, id string) string { return reader(c) + "\x00" + id }
-
-// nodeTerm serves r, about terminal id, at the Iridium linked here whose host r's caller opened
-// it at (nodeRun), as the login there of that caller (nodeSend); one not kept (opened before a
-// restart) and none here (here false): at the one that has it. False: none; nothing written.
-func (s *Server) nodeTerm(w http.ResponseWriter, r *http.Request, id string, here bool) bool {
+// nodeTermSocket is GET internal/terms/{id}/ws of a terminal at Iridium app: the page's socket
+// here and one to that Iridium's (path there, by this one's link as the person's login there:
+// link.Client.Send), each message of one given to the other till either ends. That Iridium's
+// refusal is the answer.
+func (s *Server) nodeTermSocket(w http.ResponseWriter, r *http.Request, app, path string) {
 	c := callerOf(r)
-	kept, known := s.nodeTerms.Load(nodeTermKey(c, id))
-	if !known && here || strings.HasSuffix(r.URL.Path, "/ws") { // /ws: drawn from its bytes, where it is
-		return false
+	if c.byAgent() {
+		forbid(w, errors.New("a terminal's bytes are for a page; an agent reads its screen (ir sh "+r.PathValue("id")+")"))
+		return
 	}
-	apps := s.nodeApps()
-	if known {
-		apps = []string{kept.(string)}
+	if !s.readsShared(c, app) {
+		forbid(w, errSharedGuest)
+		return
 	}
-	var body []byte
-	if r.Body != nil {
-		body, _ = io.ReadAll(io.LimitReader(r.Body, 1<<20))
+	id, linked := "", false
+	if s.linkc != nil {
+		id, linked = s.linkc.Of(app)
 	}
-	for _, app := range apps {
-		if !s.readsShared(c, app) {
-			continue
+	if !linked {
+		placeError(w, errNoNode)
+		return
+	}
+	as := s.linkLogin(c)
+	if r.URL.RawQuery != "" {
+		path += "?" + r.URL.RawQuery
+	}
+	ctx, cancel := context.WithCancel(r.Context())
+	defer cancel()
+	via := &http.Client{Transport: roundTrip(func(req *http.Request) (*http.Response, error) {
+		out, err := http.NewRequestWithContext(req.Context(), req.Method, path, nil)
+		if err != nil {
+			return nil, err
 		}
-		b := &bufWriter{h: http.Header{}}
-		r.Body = io.NopCloser(bytes.NewReader(body))
-		s.nodeSend(b, r, app, r.URL.EscapedPath(), nil, nil)
-		switch {
-		case b.code/100 == 2:
-			s.nodeTerms.Store(nodeTermKey(c, id), app)
-		case !known:
-			continue
-		case b.code == http.StatusUnprocessableEntity:
-			s.nodeTerms.Delete(nodeTermKey(c, id)) // gone there
+		out.Header = req.Header.Clone()
+		return s.linkc.Send(req.Context(), id, &as, out)
+	})}
+	far, resp, err := websocket.Dial(ctx, "ws://node"+path, &websocket.DialOptions{HTTPClient: via})
+	if err != nil {
+		if resp == nil {
+			placeError(w, errOffline)
+			return
 		}
-		b.to(w)
-		return true
+		raw, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+		w.Header().Set("Content-Type", cmp.Or(resp.Header.Get("Content-Type"), "application/json"))
+		w.WriteHeader(resp.StatusCode)
+		_, _ = w.Write(raw)
+		return
 	}
-	r.Body = io.NopCloser(bytes.NewReader(body))
-	return false
+	defer far.CloseNow()
+	// The page's own origin only (the default check), as for a terminal here.
+	ws, err := websocket.Accept(w, r, nil)
+	if err != nil {
+		return
+	}
+	defer ws.CloseNow()
+	pump := func(from, to *websocket.Conn) {
+		defer cancel()
+		from.SetReadLimit(1 << 22)
+		for {
+			typ, data, err := from.Read(ctx)
+			if err != nil {
+				var ce websocket.CloseError
+				if errors.As(err, &ce) {
+					_ = to.Close(ce.Code, ce.Reason)
+				}
+				return
+			}
+			if to.Write(ctx, typ, data) != nil {
+				return
+			}
+		}
+	}
+	go pump(ws, far)
+	pump(far, ws)
 }
+
+// roundTrip is a function as an http.RoundTripper.
+type roundTrip func(*http.Request) (*http.Response, error)
+
+func (f roundTrip) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 
 func termInfo(t *term.Terminal) api.Term {
 	cols, rows := t.Size()
@@ -188,14 +262,15 @@ func (s *Server) termsChanged() { s.hub.Set("terms", s.termsSeq.Add(1)) }
 func (s *Server) termOf(h func(http.ResponseWriter, *http.Request, *term.Terminal)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		c := callerOf(r)
+		if app, id, ok := s.remoteID(r.PathValue("id")); ok {
+			s.nodeTerm(w, r, app, id)
+			return
+		}
 		if !s.termUser(c) && !s.agentHere(c, nil) {
 			forbid(w, errTermUser)
 			return
 		}
 		t := s.terms.Get(r.PathValue("id"))
-		if s.nodeTerm(w, r, r.PathValue("id"), t != nil) {
-			return
-		}
 		if t == nil || s.termsAt(c, t.Computer) != nil {
 			// One of a computer not the caller's is not there for it.
 			refuse(w, http.StatusUnprocessableEntity, "no_such_terminal", "no such terminal (GET internal/terms lists them; one that ended is kept ten minutes, a pinned one till it is unpinned)")
@@ -256,19 +331,20 @@ func (s *Server) termNew(w http.ResponseWriter, r *http.Request) {
 	}
 	at, err := s.termComputer(c, req.Computer)
 	computer := at.ID
-	if err == nil && at.Kind == placeNode {
-		host := place.At("", s.nodeName(at.ID))
-		refuse(w, http.StatusUnprocessableEntity, "no_terminal", fmt.Sprintf("no shell opens at another Iridium from here: a command line runs there, ir sh %s -- <command line>", host))
-		return
-	}
-	if err == nil {
+	if err == nil && at.Kind != placeNode {
 		err = s.termsAt(c, computer)
 	}
 	if err == nil && c.byAgent() {
-		err = &access.Denied{Reason: "a shell is opened by a person; an agent runs a command line (ir sh)"}
+		err = errTermPage
 	}
 	if err != nil {
 		s.termError(w, r, computer, err)
+		return
+	}
+	if at.Kind == placeNode {
+		req.Computer = gate.HostID
+		setJSON(r, req)
+		s.nodeTermSend(w, r, at.ID, "/v1/internal/terms")
 		return
 	}
 	if req.Cols < 2 || req.Rows < 1 {
@@ -309,7 +385,9 @@ func (s *Server) termRun(w http.ResponseWriter, r *http.Request) {
 		var at placeAt
 		at, err = s.termComputer(c, req.Computer)
 		if computer = at.ID; err == nil && at.Kind == placeNode {
-			s.nodeRun(w, r, at.ID, req)
+			req.Computer = gate.HostID
+			setJSON(r, req)
+			s.nodeTermSend(w, r, at.ID, "/v1/internal/terms/run")
 			return
 		}
 	}

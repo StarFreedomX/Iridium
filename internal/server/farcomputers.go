@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -239,9 +240,10 @@ func (s *Server) farRoute(w http.ResponseWriter, r *http.Request) (*http.Request
 		setJSON(r, req)
 		return r, s.farRun(w, r, c, ir)
 	case strings.HasPrefix(p, "/v1/internal/terms/"):
-		id, _, _ := strings.Cut(strings.TrimPrefix(p, "/v1/internal/terms/"), "/")
-		if s.terms != nil && s.terms.Get(id) != nil {
-			return r, false
+		id, _, _ := strings.Cut(strings.TrimPrefix(r.URL.EscapedPath(), "/v1/internal/terms/"), "/")
+		id, _ = url.PathUnescape(id)
+		if _, _, node := s.remoteID(id); node || s.terms != nil && s.terms.Get(id) != nil {
+			return r, false // here, or at an Iridium linked here (nodeTerm)
 		}
 		return r, s.toCaller(w, r)
 	}
