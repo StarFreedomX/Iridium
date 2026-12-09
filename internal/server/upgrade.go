@@ -527,9 +527,6 @@ func (s *Server) upgradeNodeName() error {
 		return nil
 	}
 	n := defaultNodeName()
-	if n == "" {
-		return nil
-	}
 	// Not CheckName: this node's own name, unset, is the host name already (ownName). Compared
 	// with the nodes' alone (kumo #4310: a computer's or an app's may be the same).
 	for _, e := range s.gate().Access().Endpoints {
@@ -542,13 +539,14 @@ func (s *Server) upgradeNodeName() error {
 }
 
 // defaultNodeName is this machine's host name as a node's name: its first label (kumo-mac.local:
-// kumo-mac), as names are written (gate.NormalizeName); "" none such.
+// kumo-mac), as names are written (gate.NormalizeName); Iridium where it is no name (too long,
+// a mark names have not).
 func defaultNodeName() string {
 	h, _ := os.Hostname()
 	h, _, _ = strings.Cut(strings.TrimSpace(h), ".")
 	n, err := gate.NormalizeName(h)
 	if err != nil {
-		return ""
+		return "Iridium"
 	}
 	return n
 }

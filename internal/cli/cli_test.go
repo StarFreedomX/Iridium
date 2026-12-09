@@ -524,6 +524,9 @@ func atHost(p string) string { return atComputer("", p) }
 func atComputer(name, p string) string {
 	h, _ := os.Hostname()
 	h, _, _ = strings.Cut(strings.TrimSpace(h), ".")
-	n, _ := gate.NormalizeName(h)
+	n, err := gate.NormalizeName(h)
+	if err != nil {
+		n = "Iridium" // as the server's own (defaultNodeName)
+	}
 	return place.At(name, n) + ":" + p
 }

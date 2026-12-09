@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -195,8 +194,7 @@ const serverNameKey = "server:name"
 // its address, nor the name of the person who linked it: two Iridiums of one person were both
 // that person (kumo, 2026-12-05).
 func (s *Server) ownName() string {
-	h, _ := os.Hostname()
-	return cmp.Or(strings.TrimSpace(s.st.Kept(serverNameKey)), h, "Iridium")
+	return cmp.Or(strings.TrimSpace(s.st.Kept(serverNameKey)), defaultNodeName())
 }
 
 // checkOffers: each offer is a kind of agent this Iridium runs (never a role).
