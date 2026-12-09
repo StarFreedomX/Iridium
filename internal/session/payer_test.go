@@ -14,6 +14,7 @@ import (
 	"github.com/kumoSleeping/iridium/internal/config"
 	"github.com/kumoSleeping/iridium/internal/hold"
 	"github.com/kumoSleeping/iridium/internal/store"
+	"github.com/kumoSleeping/iridium/internal/store/storetest"
 )
 
 func TestPayer(t *testing.T) {
@@ -52,7 +53,7 @@ func TestPayer(t *testing.T) {
 		t.Errorf("no Owner: %q", got)
 	}
 	// An input of Iridium's own counted to a person as it was given (store.Input.Payer).
-	st, err := store.Open(filepath.Join(t.TempDir(), "iridium.db"))
+	st, err := store.Open(storetest.Seeded(t, filepath.Join(t.TempDir(), "iridium.db")))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -97,11 +98,14 @@ func TestUsageOfATurnAcrossARestart(t *testing.T) {
 	id, _ := r.m.Create(context.Background(), api.NewSession{Cwd: r.cwd, Text: "first"}, "alice")
 	r.waitState(id, "the reply", func(s *api.SessionState) bool { return s.Status == api.StatusIdle && s.Last != nil })
 	r.usageOf(1)
-	if _, err := r.m.Send(context.Background(), id, "slow LONGWAIT", "bob"); err != nil {
+	// Till released, once the daemon is closed.
+	release := filepath.Join(t.TempDir(), "release")
+	if _, err := r.m.Send(context.Background(), id, release+" UNTIL", "bob"); err != nil {
 		t.Fatal(err)
 	}
 	r.waitState(id, "the turn", func(s *api.SessionState) bool { return s.Status == api.StatusRunning })
 	r.m.Close()
+	os.WriteFile(release, nil, 0o600)
 	waitFor(t, "the turn's end in out.log", func() bool {
 		b, _ := os.ReadFile(filepath.Join(r.cfg.StatePath(), "hold", id, hold.FileOutLog))
 		return strings.Count(string(b), `"type":"result"`) == 2

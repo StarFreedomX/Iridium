@@ -3,6 +3,7 @@ package server
 import (
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/kumoSleeping/iridium/internal/api"
 )
@@ -123,7 +124,24 @@ func TestSecrets(t *testing.T) {
 	l.want(403, bot, "PUT", "/v1/internal/secrets/NAS_PASSWORD", api.SetSecret{Scope: api.ScopeAll}, nil)
 
 	// What carries the transcript masks the value: the page of messages (the channel's as Satori's
-	// messages, its agent's as blocks), the state, the list, the stream.
+	// messages, its agent's as blocks), the state, the list, the stream. The agent's record is read
+	// on a timer of its own, after the channel has its words: each waited for until it has them
+	// masked, never with the value.
+	masked := func(what string, get func() string) {
+		t.Helper()
+		for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+			raw := get()
+			if strings.Contains(raw, val) {
+				t.Fatalf("%s not masked: %.400s", what, raw)
+			}
+			if strings.Contains(raw, "[secret:GITHUB_TOKEN]") {
+				return
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("%s without the masked words: %.400s", what, raw)
+			}
+		}
+	}
 	for _, call := range []struct {
 		method string
 		body   map[string]any
@@ -132,15 +150,10 @@ func TestSecrets(t *testing.T) {
 		{"internal/block.list", map[string]any{"channel_id": agent, "_data": map[string]any{"blocks": true}}},
 		{"channel.list", map[string]any{"_data": map[string]any{"all": true}}},
 	} {
-		l.wantSat(200, "web", call.method, call.body, &raw)
-		if strings.Contains(raw, val) || !strings.Contains(raw, "[secret:GITHUB_TOKEN]") {
-			t.Fatalf("%s not masked: %.400s", call.method, raw)
-		}
+		masked(call.method, func() string { l.wantSat(200, "web", call.method, call.body, &raw); return raw })
 	}
 	for _, id := range []string{its, agent} {
-		if raw = l.wantRaw(200, "web", "GET", "/v1/internal/sessions/"+id, nil); strings.Contains(raw, val) || !strings.Contains(raw, "[secret:GITHUB_TOKEN]") {
-			t.Fatalf("the state of %s not masked: %.400s", id, raw)
-		}
+		masked("the state of "+id, func() string { return l.wantRaw(200, "web", "GET", "/v1/internal/sessions/"+id, nil) })
 	}
 	if ev := firstState(t, watchStates(t, l.base, nil, "session:"+agent)); strings.Contains(ev, val) || !strings.Contains(ev, "[secret:GITHUB_TOKEN]") {
 		t.Fatalf("stream not masked: %.400s", ev)

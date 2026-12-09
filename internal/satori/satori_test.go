@@ -22,6 +22,7 @@ import (
 	"github.com/kumoSleeping/iridium/internal/channel"
 	"github.com/kumoSleeping/iridium/internal/session"
 	"github.com/kumoSleeping/iridium/internal/store"
+	"github.com/kumoSleeping/iridium/internal/store/storetest"
 )
 
 var errGone = errors.New("gone")
@@ -351,7 +352,7 @@ func (f fakeSessions) State(id string) (*api.SessionState, error) { return f.Ses
 // logFor gives s a channels' log of its own, over f's sessions.
 func logFor(t *testing.T, s *Service, f *fake) {
 	t.Helper()
-	st, err := store.Open(filepath.Join(t.TempDir(), "iridium.db"))
+	st, err := store.Open(storetest.Seeded(t, filepath.Join(t.TempDir(), "iridium.db")))
 	if err != nil {
 		t.Fatal(err)
 	}

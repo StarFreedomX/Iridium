@@ -54,8 +54,7 @@ func TestScripts(t *testing.T) {
 			t.Errorf("woken twice: %s", m)
 		}
 	}
-	var runs []api.ScriptRun
-	l.want(200, "web", "GET", path+"/fish/runs", nil, &runs)
+	runs := l.scriptRuns(path+"/fish/runs", 1)
 	if len(runs) != 1 || runs[0].Trigger != "message" || runs[0].Seq != sr.Seq || runs[0].Code != 0 || runs[0].Said == 0 {
 		t.Fatalf("runs: %+v", runs)
 	}
@@ -156,4 +155,18 @@ func TestScriptHops(t *testing.T) {
 		On: []api.Trigger{{Message: &api.MessageTrigger{From: []string{"agent:" + l.agentOf(ch)}}}}}, nil)
 	l.send("web", ch, api.Send{Text: "go"})
 	l.waitSaid("web", ch, "已暂停", fmt.Sprint(deliver.MaxIdle))
+}
+
+// scriptRuns gives the runs at path (a script's runs) once there are n: a run is kept just after
+// what it printed is said (runScript), so a test that saw that may ask before it is.
+func (l *live) scriptRuns(path string, n int) []api.ScriptRun {
+	l.t.Helper()
+	var runs []api.ScriptRun
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		runs = nil
+		l.want(200, "web", "GET", path, nil, &runs)
+		if len(runs) >= n || time.Now().After(deadline) {
+			return runs
+		}
+	}
 }

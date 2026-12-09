@@ -623,6 +623,9 @@ type Store struct {
 	key     []byte
 	// msgs: what each channel's newest messages are, as the list asks (msgcache.go).
 	msgs msgCache
+	// overlay is Overlay's query, parsed once: a session's state asks for it, many times a
+	// request, and its parse was a fifth of the daemon's work in the server's tests.
+	overlay *sql.Stmt
 }
 
 // Open opens (and makes, or migrates) the database at path. The file and its -wal and -shm are
@@ -645,6 +648,10 @@ func Open(path string) (*Store, error) {
 	}
 	s := &Store{db: db, path: path, keyPath: filepath.Join(filepath.Dir(path), "secrets.key")}
 	if err := s.migrate(); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("store %s: %w", path, err)
+	}
+	if s.overlay, err = db.Prepare(overlayQuery); err != nil {
 		db.Close()
 		return nil, fmt.Errorf("store %s: %w", path, err)
 	}
@@ -779,18 +786,20 @@ type Overlay struct {
 // load of 2026-11-26, State asked for each agent of each message of a page).
 func (s *Store) Overlay(session string) Overlay {
 	var o Overlay
-	_ = s.db.QueryRow(`SELECT
-		IFNULL((SELECT name FROM names WHERE session = ?1), ''),
-		IFNULL((SELECT auto FROM names WHERE session = ?1), 0),
-		EXISTS (SELECT 1 FROM pins WHERE session = ?1),
-		IFNULL((SELECT workspace FROM assignments WHERE session = ?1), 0),
-		IFNULL((SELECT manual FROM assignments WHERE session = ?1), 0),
-		IFNULL((SELECT color FROM session_colors WHERE session = ?1), ''),
-		IFNULL((SELECT at FROM session_order WHERE session = ?1), 0.0),
-		EXISTS (SELECT 1 FROM openers WHERE session = ?1)`, session).
+	_ = s.overlay.QueryRow(session).
 		Scan(&o.Name, &o.AgentNamed, &o.Pinned, &o.Workspace, &o.Manual, &o.Color, &o.Order, &o.Opened)
 	return o
 }
+
+const overlayQuery = `SELECT
+	IFNULL((SELECT name FROM names WHERE session = ?1), ''),
+	IFNULL((SELECT auto FROM names WHERE session = ?1), 0),
+	EXISTS (SELECT 1 FROM pins WHERE session = ?1),
+	IFNULL((SELECT workspace FROM assignments WHERE session = ?1), 0),
+	IFNULL((SELECT manual FROM assignments WHERE session = ?1), 0),
+	IFNULL((SELECT color FROM session_colors WHERE session = ?1), ''),
+	IFNULL((SELECT at FROM session_order WHERE session = ?1), 0.0),
+	EXISTS (SELECT 1 FROM openers WHERE session = ?1)`
 
 // Overlays is every session's overlay, by session id.
 func (s *Store) Overlays() (map[string]Overlay, error) {

@@ -64,7 +64,9 @@ func (p *httpRig) do(method, path string, body, out any) int {
 func TestQueueRoutes(t *testing.T) {
 	t.Parallel()
 	p := newHTTPRig(t)
-	ch, _ := createAt(p.t, pageClient(p.s), p.base, api.NewSession{Agent: api.AgentClaude, Cwd: p.work, Text: "one HOLD"})
+	// A turn that what joins it does not end (HOLD's ends 50ms after "later" joins it, and the
+	// commands waiting for it go before they are looked at).
+	ch, _ := createAt(p.t, pageClient(p.s), p.base, api.NewSession{Agent: api.AgentClaude, Cwd: p.work, Text: "one BUSY"})
 	id := agentAt(p.t, pageClient(p.s), p.base, ch)
 	queue := func() []api.Queued {
 		var s api.SessionState

@@ -81,6 +81,17 @@ func TestDesktopComputerOwner(t *testing.T) {
 			}
 		}
 	}
+	// ownedBy is owner(id, true) once it is want: a computer is its app's login's as its hello is
+	// kept (machineSeen), a moment after it is online, or as the app's login is told
+	// (appLoggedIn), maybe just after that answers.
+	ownedBy := func(id, want string) string {
+		t.Helper()
+		for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+			if o := owner(id, true); o == want || time.Now().After(deadline) {
+				return o
+			}
+		}
+	}
 	// login logs the desktop app on machine in as b's login, as the app does (applogin.go).
 	login := func(b *browser, machine string) {
 		t.Helper()
@@ -119,7 +130,7 @@ func TestDesktopComputerOwner(t *testing.T) {
 		t.Fatalf("allowed by the host, before the app logged in: %q", o)
 	}
 	login(kumo, "mac-hash")
-	if o := owner(mac.App.ID, true); o != me.Login {
+	if o := ownedBy(mac.App.ID, me.Login); o != me.Login {
 		t.Fatalf("the app logged in as kumo: %q, want %q", o, me.Login)
 	}
 	if o := owner(other.App.ID, true); o != "" {
@@ -133,7 +144,7 @@ func TestDesktopComputerOwner(t *testing.T) {
 		t.Fatalf("not connected yet: %q", o)
 	}
 	run(pc, "ir-app 0.2.99", "pc-hash")
-	if o := owner(pc.App.ID, true); o != me.Login {
+	if o := ownedBy(pc.App.ID, me.Login); o != me.Login {
 		t.Fatalf("joined as kumo's app: %q", o)
 	}
 
@@ -143,7 +154,7 @@ func TestDesktopComputerOwner(t *testing.T) {
 	login(pad, "pad-hash")
 	tab := pair("tab", "pad-hash")
 	run(tab, "ir-app 0.2.99", "pad-hash")
-	if o := owner(tab.App.ID, true); o != padMe.Login {
+	if o := ownedBy(tab.App.ID, padMe.Login); o != padMe.Login {
 		t.Fatalf("a guest's: %q", o)
 	}
 
@@ -171,15 +182,8 @@ func TestDesktopComputerOwner(t *testing.T) {
 		"app": map[string]string{"id": st.ID, "secret": "tv secret"}}, nil); code != 200 {
 		t.Fatalf("join/enter in the app: %d", code)
 	}
-	// Made its owner as the app's login is told (appLoggedIn), maybe just after join/enter answers.
-	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(20 * time.Millisecond) {
-		o := owner(tv.App.ID, true)
-		if o == padMe.Login {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("joined in the app's window: %q, want %q", o, padMe.Login)
-		}
+	if o := ownedBy(tv.App.ID, padMe.Login); o != padMe.Login {
+		t.Fatalf("joined in the app's window: %q, want %q", o, padMe.Login)
 	}
 }
 

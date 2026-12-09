@@ -355,18 +355,30 @@ func TestChannelClearKeepsMembership(t *testing.T) {
 	}
 }
 
-// idle waits until session id's agent is in no turn.
+// idle waits until session id's agent is in no turn: idle, nothing queued, and nothing given it
+// that no turn has begun with yet, as the server follows its turns (origin.go). Idle alone is what
+// the agent said last: one just given words is idle till its turn's start is read from it, which
+// on a slow runner is after its record has them (TestChannelBare's flake: an app's turn not yet
+// begun taken for one over, a person's words then made part of it).
 func (l *live) idle(id string) {
 	l.t.Helper()
-	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(10 * time.Millisecond) {
 		var st api.SessionState
-		if l.do("web", "GET", "/v1/internal/sessions/"+id, nil, &st); st.Status == api.StatusIdle && len(st.Queue) == 0 {
+		if l.do("web", "GET", "/v1/internal/sessions/"+id, nil, &st); st.Status == api.StatusIdle && len(st.Queue) == 0 && !l.turnAhead(id) {
 			return
 		}
 		if time.Now().After(deadline) {
 			l.t.Fatalf("%s is not idle: %+v", id, st.Session)
 		}
 	}
+}
+
+// turnAhead: the server has a turn of session id going on, or an input given it that no turn has
+// begun with yet (origin.go's bookkeeping, from the Manager's notices).
+func (l *live) turnAhead(id string) bool {
+	l.s.turns.mu.Lock()
+	defer l.s.turns.mu.Unlock()
+	return l.s.turns.turn[id] != nil || len(l.s.turns.pending[id]) > 0
 }
 
 // Who may change a channel's members: a person among its people; an agent of it takes an agent

@@ -11,6 +11,7 @@ import (
 	"github.com/kumoSleeping/iridium/internal/activity"
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/store"
+	"github.com/kumoSleeping/iridium/internal/store/storetest"
 )
 
 // records are sessions with a record of one block a line, offsets 10 apart, read 3 at a time
@@ -51,7 +52,7 @@ func (r *records) Full(id, at string) (string, error) { return "", errors.New("g
 
 func rig(t *testing.T) (*Service, *records, *store.Store) {
 	t.Helper()
-	st, err := store.Open(filepath.Join(t.TempDir(), "iridium.db"))
+	st, err := store.Open(storetest.Seeded(t, filepath.Join(t.TempDir(), "iridium.db")))
 	if err != nil {
 		t.Fatal(err)
 	}
