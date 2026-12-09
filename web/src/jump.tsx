@@ -16,7 +16,7 @@
 // message under the name in place of the last said, the words found marked; pressed, the
 // conversation opened at it (chat/channel/seek.ts). Rows that stay glide to their new places as
 // the typing changes what is found (motion.ts useMoves), those gone fade where they stood
-// (moves.ts Leaving), the last hits standing till the next are in.
+// (moves.ts useLeaving), the last hits standing till the next are in.
 import { keepPreviousData } from "@tanstack/react-query";
 import { MessageSquare, Search } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
@@ -27,8 +27,7 @@ import { seek } from "./chat/channel/seek";
 import { useManages } from "./data";
 import { t } from "./i18n";
 import { Disc } from "./itemrow";
-import { useMoves } from "./motion";
-import { Leaving } from "./moves";
+import { useJumpWindow, type Item } from "./jump-window";
 import { openChat } from "./route";
 import { useList } from "./store";
 import { errText, toast } from "./toast";
@@ -210,9 +209,6 @@ function Hit({ h, s, q, picked, onPick, chatCode }: { h: RecallHit; s?: Session;
   );
 }
 
-/** What the list draws, in order, each by its key; at: its place among those to pick from. */
-type Item = { key: string } & ({ is: "session"; at: number; s: Session } | { is: "ext"; at: number; s: ExternalSession } | { is: "hit"; at: number; h: RecallHit } | { is: "label"; text: string } | { is: "none" });
-
 /** tree: the sidebar's order (none: the list's own). */
 export function Jump({ close, tree, open, chatCode }: { close: () => void; tree?: Tree; open: string | null; chatCode: () => void }) {
   const all = useList();
@@ -234,7 +230,8 @@ export function Jump({ close, tree, open, chatCode }: { close: () => void; tree?
   });
   const said = useSaid(asked);
 
-  const list = useMemo(() => jumpList((all ?? []).filter((s) => !tree?.unlisted.has(s.id)), tree ? flat(tree) : [], typed), [all, tree, typed]);
+  const order = useMemo(() => tree ? flat(tree) : [], [tree]);
+  const list = useMemo(() => jumpList((all ?? []).filter((s) => !tree?.unlisted.has(s.id)), order, typed), [all, tree, order, typed, t("session.new")]);
   const byId = useMemo(() => new Map((all ?? []).map((s) => [s.id, s])), [all]);
   const ext = useMemo(() => (asked ? (extQ.data ?? []).filter((s) => !byId.has(s.id)) : []), [asked, extQ.data, byId]);
 
@@ -268,27 +265,18 @@ export function Jump({ close, tree, open, chatCode }: { close: () => void; tree?
     }
   };
 
-  // One pick over all of it: the conversations, those not yet listed, the messages.
-  const hits = [...list.map((s) => ({ id: optionOf(s.id), run: () => go(s.id) })), ...ext.map((s) => ({ id: unsyncedOf(s.id), run: () => void adopt(s) })), ...said.hits.map((h) => ({ id: hitOf(h), run: () => goSaid(h) }))];
-  const sel = hits.length ? Math.min(pick, hits.length - 1) : -1;
-  const picked = hits[sel]?.id;
-  // The row picked is kept in sight as the pick changes, not at each draw: the list drawn again
-  // (any session's news) pulled a list scrolled by hand back to it.
-  useEffect(() => void (picked && document.getElementById(picked)?.scrollIntoView({ block: "nearest" })), [picked]);
-
   // Nothing found: said once every answer for what is typed is in, not while it is still asked.
-  const none = typedNow !== "" && asked === typedNow && !hits.length && said.settled && !extQ.isFetching;
-  const items: Item[] = [
-    ...list.map((s, i): Item => ({ key: `s:${s.id}`, is: "session", at: i, s })),
+  const none = typedNow !== "" && asked === typedNow && !list.length && !ext.length && !said.hits.length && said.settled && !extQ.isFetching;
+  const items = useMemo<Item[]>(() => [
+    ...list.map((s, i): Item => ({ key: optionOf(s.id), is: "session", at: i, s })),
     ...(ext.length ? [{ key: "label:ext", is: "label", text: `${t("jump.unsynced")} DSH Desktop` } as const] : []),
-    ...ext.map((s, j): Item => ({ key: `e:${s.id}`, is: "ext", at: list.length + j, s })),
+    ...ext.map((s, j): Item => ({ key: unsyncedOf(s.id), is: "ext", at: list.length + j, s })),
     ...(said.hits.length && (list.length || ext.length) ? [{ key: "label:said", is: "label", text: t("jump.said") } as const] : []),
-    ...said.hits.map((h, k): Item => ({ key: `m:${h.channel}:${h.seq}`, is: "hit", at: list.length + ext.length + k, h })),
+    ...said.hits.map((h, k): Item => ({ key: hitOf(h), is: "hit", at: list.length + ext.length + k, h })),
     ...(none ? [{ key: "none", is: "none" } as const] : []),
-  ];
-  // Rows that stay glide to where they now are, new ones fade in (motion.ts useMoves).
-  const box = useRef<HTMLDivElement>(null);
-  useMoves(box, true)(items.map((x) => x.key).join(","));
+  ], [list, ext, said.hits, none, t("jump.unsynced"), t("jump.said")]);
+  const results = useJumpWindow(items, pick);
+  const { box, count, picked, sel } = results;
 
   // The next page of messages as the end of the list comes near.
   const end = useRef<HTMLDivElement>(null);
@@ -315,28 +303,16 @@ export function Jump({ close, tree, open, chatCode }: { close: () => void; tree?
     return () => document.removeEventListener("pointerdown", down, true);
   }, []);
 
-  // The pointer picks the row it is on, as the keys do: one picked row, not two.
-  const on = (i: number) => ({ role: "none", onPointerMove: () => i === sel || setPick(i) });
   const draw = (x: Item, leaving: boolean): ReactNode => {
     switch (x.is) {
       case "session":
         return (
-          <div {...on(x.at)}>
-            <SessionRow s={x.s} depth={0} flip={`jump:${x.s.id}`} option={optionOf(x.s.id)} selected={!leaving && x.at === sel} onSelect={go} chatCode={chatCode} kidsAt={!!tree?.kids.get(x.s.id)?.length || !!tree?.runs.get(x.s.id)?.length} />
-          </div>
+          <SessionRow s={x.s} depth={0} flip={`jump:${x.s.id}`} option={x.key} selected={!leaving && x.at === sel} onSelect={go} chatCode={chatCode} kidsAt={!!tree?.kids.get(x.s.id)?.length || !!tree?.runs.get(x.s.id)?.length} />
         );
       case "ext":
-        return (
-          <div {...on(x.at)}>
-            <Unsynced s={x.s} picked={!leaving && x.at === sel} busy={adopting === x.s.id} onPick={() => void adopt(x.s)} />
-          </div>
-        );
+        return <Unsynced s={x.s} picked={!leaving && x.at === sel} busy={adopting === x.s.id} onPick={() => void adopt(x.s)} />;
       case "hit":
-        return (
-          <div {...on(x.at)}>
-            <Hit h={x.h} s={byId.get(x.h.channel ?? "")} q={asked} picked={!leaving && x.at === sel} onPick={goSaid} chatCode={chatCode} />
-          </div>
-        );
+        return <Hit h={x.h} s={byId.get(x.h.channel ?? "")} q={asked} picked={!leaving && x.at === sel} onPick={goSaid} chatCode={chatCode} />;
       case "label":
         return (
           <div role="none" data-flip={x.key} className={MENU_LABEL}>
@@ -359,18 +335,27 @@ export function Jump({ close, tree, open, chatCode }: { close: () => void; tree?
         <input
           autoFocus
           role="combobox"
-          aria-expanded={hits.length > 0}
+          aria-expanded={count > 0}
           aria-controls="jump-list"
-          aria-activedescendant={picked}
+          aria-activedescendant={picked?.key}
           aria-label={t("nav.search")}
           data-keep="jump"
           value={typed}
-          onChange={(e) => (setTyped(e.target.value), setPick(0))}
+          onChange={(e) => {
+            setTyped(e.target.value);
+            setPick(0);
+            results.reset();
+          }}
           onKeyDown={(e) => {
             if (e.nativeEvent.isComposing || e.keyCode === 229) return;
             const by = { ArrowDown: 1, ArrowUp: -1 }[e.key];
-            if (by && hits.length) setPick((sel + by + hits.length) % hits.length);
-            else if (e.key === "Enter" && sel >= 0) hits[sel]!.run();
+            if (by && count) {
+              const i = (sel + by + count) % count;
+              setPick(i);
+              results.reveal(i);
+            } else if (e.key === "Enter" && picked?.is === "session") go(picked.s.id);
+            else if (e.key === "Enter" && picked?.is === "ext") void adopt(picked.s);
+            else if (e.key === "Enter" && picked?.is === "hit") goSaid(picked.h);
             else if (e.key === "Escape") (e.stopPropagation(), close());
             else if (e.key !== "Tab") return;
             e.preventDefault();
@@ -379,8 +364,31 @@ export function Jump({ close, tree, open, chatCode }: { close: () => void; tree?
         />
       </label>
       {/* Empty till something is typed: nothing drawn under the box, nothing asked. */}
-      <div ref={box} id="jump-list" role="listbox" aria-label={t("nav.search")} className="no-bar relative mt-1.5 min-h-0 flex-1 overflow-y-auto px-2 pb-3">
-        <Leaving items={items} keyOf={(x) => x.key} draw={draw} />
+      <div ref={box} id="jump-list" role="listbox" aria-label={t("nav.search")} className="no-bar relative mt-1.5 min-h-0 flex-1 overflow-y-auto px-2 pb-3 [overflow-anchor:none]">
+        <div role="none" className="relative" style={{ minHeight: results.height }}>
+          {results.rows.map(({ item: x, leaving }) => {
+            const option = "at" in x;
+            return (
+              <div
+                key={x.key}
+                role="none"
+                aria-hidden={leaving || undefined}
+                inert={leaving || undefined}
+                className={cn(x.is !== "none" && "absolute inset-x-0", leaving && "g-depart")}
+                style={{ top: x.top }}
+              >
+                <div
+                  role="none"
+                  ref={leaving ? undefined : results.measure(x)}
+                  className={option ? "h-12.5 pointer-coarse:h-14.25 [&>[role=option]]:h-full" : undefined}
+                  onPointerMove={option ? () => x.at === sel || setPick(x.at) : undefined}
+                >
+                  {draw(x, leaving)}
+                </div>
+              </div>
+            );
+          })}
+        </div>
         {!said.end && <div ref={end} aria-hidden className="h-px" />}
       </div>
     </div>

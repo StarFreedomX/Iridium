@@ -63,6 +63,54 @@ describe("Jump: empty till typed, the words said found", () => {
     });
   const options = () => [...host.querySelectorAll('[role="option"]')].map((o) => o.id);
 
+  test("windowed results retain the active option and wrap across conversations, external sessions and messages", async () => {
+    vi.mocked(api.searchExternal).mockResolvedValue([{ id: "external", agent: "dsh", cwd: "/work", title: "channel external", updatedAt: 100 }]);
+    vi.spyOn(api, "recall").mockResolvedValue([hit("c7", 1, "channel message", 20), hit("c8", 2, "channel reply", 10)]);
+    const pane = host.querySelector<HTMLElement>('[role="listbox"]')!;
+    const input = host.querySelector<HTMLInputElement>('[role="combobox"]')!;
+    // Happy DOM does not lay out the listbox.
+    Object.defineProperty(pane, "clientHeight", { value: 250 });
+    const key = (key: string) => act(async () => void input.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true })));
+    const active = (id: string) => {
+      expect(input.getAttribute("aria-activedescendant")).toBe(id);
+      expect(pane.querySelector(`#${id}`)?.getAttribute("aria-selected")).toBe("true");
+    };
+
+    await type("channel");
+    await asked();
+    active("jump-c0");
+    expect(options().length).toBeLessThan(50);
+    expect(pane.querySelector("#jump-m-c8-2")).toBeNull();
+    await key("ArrowUp");
+    active("jump-m-c8-2");
+    const bottom = pane.scrollTop;
+    expect(bottom).toBeGreaterThan(pane.clientHeight);
+    expect(pane.querySelector("#jump-c0")).toBeNull();
+    await key("ArrowUp");
+    active("jump-m-c7-1");
+    await key("ArrowUp");
+    active("jump-ext-external");
+    await key("ArrowUp");
+    active("jump-c299");
+    for (let i = 0; i < 4; i++) await key("ArrowDown");
+    active("jump-c0");
+    expect(pane.scrollTop).toBe(0);
+
+    await act(async () => {
+      pane.scrollTop = bottom / 2;
+      pane.dispatchEvent(new Event("scroll"));
+      await new Promise<void>((done) => requestAnimationFrame(() => done()));
+    });
+    expect(pane.querySelector("#jump-c150")).not.toBeNull();
+    expect(pane.querySelector("#jump-c1")).toBeNull();
+    expect(options().length).toBeLessThan(50);
+    active("jump-c0");
+
+    await type("channel 231");
+    active("jump-c231");
+    expect(pane.scrollTop).toBe(0);
+  });
+
   test("the messages found: their conversations' rows, the words marked; pressed, opened at it", async () => {
     vi.spyOn(api, "recall").mockResolvedValue([hit("c7", 12, "looking at the passkey store first", 900), hit("c8", 3, "deploy the passkey gate", 800)]);
     await type("passkey");
