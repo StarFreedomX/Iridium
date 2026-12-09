@@ -366,6 +366,19 @@ func (r *Remote) PatchAgent(ctx context.Context, id string, p AgentPatch) error 
 	return nil
 }
 
+// Card, Face, ForgetMemory: its agent's card there.
+func (r *Remote) Card(ctx context.Context, id string) (c AgentCard, err error) {
+	err = r.call(ctx, "Card", []any{&c}, id)
+	return
+}
+func (r *Remote) Face(ctx context.Context, id string) (img []byte, v string, err error) {
+	err = r.call(ctx, "Face", []any{&img, &v}, id)
+	return
+}
+func (r *Remote) ForgetMemory(ctx context.Context, id string, memory int64) error {
+	return r.call(ctx, "ForgetMemory", nil, id, memory)
+}
+
 // Archive: archived (on), kept so here (SetArchived), its last state what is said of it once
 // that Iridium is done with it (Close, the server's, once it is in no channel). Back: that
 // Iridium asked to carry it on (Open with it as Resume, by the login it was asked of as: Login).

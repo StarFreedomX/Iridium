@@ -28,7 +28,7 @@ var PeerMay = map[string]bool{
 	"SetModel": true, "SetEffort": true, "SetPreset": true, "SetUltracode": true,
 	// What works here works the same across a Link.
 	"SetMode": true, "Rules": true, "ClearRules": true, "Shell": true, "ShellRead": true, "ShellStop": true,
-	"PatchAgent": true,
+	"PatchAgent": true, "Card": true, "Face": true, "ForgetMemory": true,
 }
 
 // Open is what another Iridium asks a session of: the login shared with it (a role, a kind of

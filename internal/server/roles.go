@@ -2,6 +2,7 @@ package server
 
 import (
 	"cmp"
+	"context"
 	"errors"
 	"fmt"
 	"net/http"
@@ -273,11 +274,7 @@ func (s *Server) rolePost(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	} else if id != "" {
-		if err := s.keepCard(id, key, was != nil); err != nil {
-			s.fault(w, err)
-			return
-		}
-		if err := s.st.SetMemories(key, store.ChannelProfileKey(id)); err != nil {
+		if err := s.keepCard(r.Context(), id, key, was != nil); err != nil {
 			s.fault(w, err)
 			return
 		}
@@ -327,56 +324,53 @@ func roleName(name string) string {
 	return ""
 }
 
-// keepCard makes session id's card the one kept under key (a role's): its persona and the face it is drawn with, its own or, with none, its model's (kumo, 2026-11-17: a role
-// kept from a session that had its model's face had none). over: kept over a role, whose persona
-// and face stay where the session has none of its own (kumo, 2026-12-08).
-func (s *Server) keepCard(id, key string, over bool) error {
+// keepCard makes session id's card, read where it runs (sessions.Sessions.Card, Face), the one
+// kept under key (a role's): its persona, the face it is drawn with, its own or, with none, its
+// model's (kumo, 2026-11-17: a role kept from a session that had its model's face had none), and
+// what it remembers. over: kept over a role, whose persona and face stay where the session has
+// none of its own (kumo, 2026-12-08).
+func (s *Server) keepCard(ctx context.Context, id, key string, over bool) error {
+	card, err := s.ss.Card(ctx, id)
+	if err != nil {
+		return err
+	}
 	was := s.st.Profile(key)
 	wasImg, wasV, wasFace, err := s.st.Avatar(key)
 	if err != nil {
 		return err
 	}
-	if err := s.st.CopyProfile(store.ChannelProfileKey(id), key); err != nil {
+	if err := s.st.DropProfile(key); err != nil {
 		return err
 	}
-	if over {
-		now := s.st.Profile(key)
-		if now.Persona == "" && was.Persona != "" {
-			now.Persona = was.Persona
-			if err := s.st.SetProfile(key, now); err != nil {
-				return err
-			}
-		}
+	prof := store.Profile{Persona: card.Persona, Avatar: card.Glyph}
+	if over && prof.Persona == "" {
+		prof.Persona = was.Persona
 	}
-	if _, _, ok := s.face(key, ""); ok {
-		return nil
-	}
-	if over && (wasFace || was.Avatar != "") {
+	switch {
+	case card.Glyph != "":
+	case card.Face == "" && over && (wasFace || was.Avatar != ""):
+		prof.Avatar = was.Avatar
 		if wasFace {
 			if err := s.st.PutAvatar(key, wasImg, wasV); err != nil {
 				return err
 			}
 		}
-		if was.Avatar != "" {
-			now := s.st.Profile(key)
-			now.Avatar = was.Avatar
-			return s.st.SetProfile(key, now)
+	default:
+		// Its own image, else its model's.
+		if img, v, err := s.ss.Face(ctx, id); err == nil {
+			if err := s.st.PutAvatar(key, img, v); err != nil {
+				return err
+			}
 		}
-		return nil
 	}
-	st, err := s.ss.State(id)
-	if err != nil {
-		return nil
-	}
-	m := modelAvatarKey(st)
-	if m == "" {
-		return nil
-	}
-	img, v, ok, err := s.st.Avatar(m)
-	if err != nil || !ok {
+	if err := s.st.SetProfile(key, prof); err != nil {
 		return err
 	}
-	return s.st.PutAvatar(key, img, v)
+	ms := make([]store.Memory, 0, len(card.Memory))
+	for _, m := range card.Memory {
+		ms = append(ms, store.Memory{Text: m.Text, Session: m.Session, Channel: m.Channel, Seq: m.Seq, At: m.At})
+	}
+	return s.st.PutMemories(key, ms)
 }
 
 // cardColor is whether v may be a role card's colour: "#rgb", "#rrggbb", or "" (its face's).

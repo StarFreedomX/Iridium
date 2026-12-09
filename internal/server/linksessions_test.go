@@ -241,7 +241,8 @@ func TestFarMember(t *testing.T) {
 
 // One of A's roles added in a channel of B's own, as B's + panel adds it: listed at B as A lists
 // it (GET internal/roles?node=), started at A as a session of A's own started as that role is (its
-// model, copies of its persona and memory). A role of a kind A does not share: refused there.
+// model, copies of its persona and memory). A role of a kind A does not share: refused there. Its
+// card, its face and its memory read and changed from B are A's, none kept at B.
 func TestFarMemberRole(t *testing.T) {
 	t.Parallel()
 	b, a := start(t), start(t)
@@ -279,6 +280,48 @@ func TestFarMemberRole(t *testing.T) {
 	}
 	if code := b.do("web", "POST", "/v1/internal/channels/"+ch+"/members", api.NewMember{Agent: api.AgentClaude, Node: node, Role: other.ID}, nil); code != 400 {
 		t.Fatalf("a role of a kind not shared: %d", code)
+	}
+
+	// Its card at B is A's, where it runs (sessions.Sessions.Card): read, changed, kept as a role.
+	member := store.AgentMember(far)
+	var card api.MemberCard
+	b.want(200, "web", "GET", "/v1/internal/members/"+member, nil, &card)
+	if card.Persona != "quiet" {
+		t.Fatalf("its card at B: %+v", card.Profile)
+	}
+	var mem []api.Memory
+	b.want(200, "web", "GET", "/v1/internal/memory?session="+far, nil, &mem)
+	if len(mem) != 1 || mem[0].Text != "likes tea" {
+		t.Fatalf("its memory at B: %+v", mem)
+	}
+	loud, name, glyph := "loud", "Sora", "🌸"
+	b.want(200, "web", "PATCH", "/v1/internal/members/"+member+"?channel="+ch, api.ProfilePatch{Name: &name, Persona: &loud, Avatar: &glyph}, nil)
+	if p := a.s.st.Profile(store.ChannelProfileKey(far)); p.Persona != "loud" || p.Avatar != glyph || a.s.ch.Name(far) != "Sora" {
+		t.Fatalf("its card at A: %+v %q", p, a.s.ch.Name(far))
+	}
+	if p := b.s.st.Profile(store.ChannelProfileKey(far)); p != (store.Profile{}) {
+		t.Fatalf("a card of it kept at B: %+v", p)
+	}
+	b.want(200, "web", "GET", "/v1/internal/members/"+member, nil, &card)
+	if card.Persona != "loud" || !strings.Contains(card.Avatar, "?v=g") {
+		t.Fatalf("its card at B: %+v", card.Profile)
+	}
+	resp, err := b.web.Get(b.base + card.Avatar)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != 200 || resp.Header.Get("Content-Type") != "image/svg+xml" {
+		t.Fatalf("its face at B: %d %s", resp.StatusCode, resp.Header.Get("Content-Type"))
+	}
+	var kept api.Role
+	b.want(200, "web", "POST", "/v1/internal/roles", api.NewRole{Session: far}, &kept)
+	if kept.Persona != "loud" || kept.Memories != 1 || kept.Model != "haiku" {
+		t.Fatalf("its role kept at B: %+v", kept)
+	}
+	b.want(200, "web", "DELETE", "/v1/internal/memory/"+strconv.FormatInt(mem[0].ID, 10)+"?session="+far, nil, nil)
+	if left, _ := a.s.st.Memories(store.ChannelProfileKey(far), 0); len(left) != 0 {
+		t.Fatalf("its memory at A: %+v", left)
 	}
 }
 

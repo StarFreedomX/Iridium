@@ -71,8 +71,9 @@ func (s *Server) wireSessions() {
 	}
 }
 
-// farState takes st, the state of a session another Iridium runs as that one said it: kept, and
-// its name, changed there, settled in the channels here, the members read again.
+// farState takes st, the state of a session another Iridium runs as that one said it: kept; its
+// name, changed there, settled in the channels here, the members read again; its face, changed
+// there, drawn again.
 func (s *Server) farState(st api.SessionState) {
 	s.keepFarState(st)
 	name := st.AgentName
@@ -80,6 +81,9 @@ func (s *Server) farState(st api.SessionState) {
 		s.ch.Renamed(st.ID, was.(string))
 		s.membersChanged()
 		s.cardsChanged(false)
+	}
+	if was, ok := s.farFaced.Swap(st.ID, st.Face); ok && was != st.Face {
+		s.cardsChanged(true)
 	}
 }
 
@@ -265,10 +269,10 @@ func (p linkPeer) Open(ctx context.Context, o sessions.Open) (string, error) {
 		}
 		// Started as one of this Iridium's own is (create: a role named, one B's people see here
 		// as they list the roles, readsChoices), of the kind shared, in that folder at this
-		// computer; nothing of B's place (its session, workspace, channel, a face B keeps itself:
-		// farMember). The name B asked for kept here, where its name is (docs/link.md).
+		// computer; nothing of B's place (its session, workspace, channel). Its name and card are
+		// here, where it runs (docs/link.md).
 		start.Agent, start.Computer, start.Cwd, start.ForChannel = api.Agent(off.Agent), gate.HostID, cwd, true
-		start.Caller, start.Workspace, start.Members, start.Node, start.Text, start.Avatar = "", 0, nil, "", "", ""
+		start.Caller, start.Workspace, start.Members, start.Node, start.Text = "", 0, nil, "", ""
 		host := caller{Identity: gate.HostIdentity}
 		id, err := s.create(ctx, host, start)
 		if id == "" {

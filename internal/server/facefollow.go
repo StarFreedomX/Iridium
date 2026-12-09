@@ -18,7 +18,7 @@ func (s *Server) faceFollows(n session.Notice) {
 		if err != nil {
 			return
 		}
-		_, v, _ := s.avatarOf(id, st)
+		v := st.Face
 		s.faceMu.Lock()
 		if s.faceSeen == nil {
 			s.faceSeen = map[string]string{}

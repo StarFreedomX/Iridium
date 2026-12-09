@@ -232,6 +232,10 @@ type SessionState struct {
 	// AgentName: the name its agent chose, at the Iridium that runs it (docs/channels.md "称呼"):
 	// another that has it in a channel shows it by it (docs/link.md).
 	AgentName string `json:"agentName,omitempty"`
+	// Face: the version of its agent's face at the Iridium that runs it (its own, else its
+	// model's; GET internal/channels/{id}/avatar?v=), "" none: another that has it in a channel
+	// draws it by it (docs/link.md "会话接口").
+	Face string `json:"face,omitempty"`
 }
 
 // Ultracode is a Claude session's ultracode. On: asked for (what the switch shows); Active: asked

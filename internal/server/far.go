@@ -2,11 +2,9 @@ package server
 
 import (
 	"context"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net/url"
 	"slices"
 	"strings"
 	"sync"
@@ -221,9 +219,8 @@ func (s *Server) keepFarState(st api.SessionState) {
 
 // farMember is a session of the agent req.Login that app's Iridium shares, made there for
 // channel ch here as start, what a session of this one's would be started as (addAgent; a role
-// there among it): kept as its, its face the role's there, else the one that Iridium shares it
-// with.
-func (s *Server) farMember(ctx context.Context, c caller, ch string, req api.NewMember, start api.NewSession) (string, error) {
+// there among it, a face): kept as its; its card is that one's (sessions.Sessions.Card).
+func (s *Server) farMember(ctx context.Context, ch string, req api.NewMember, start api.NewSession) (string, error) {
 	if err := s.linkMember(req); err != nil {
 		return "", err
 	}
@@ -235,20 +232,6 @@ func (s *Server) farMember(ctx context.Context, c caller, ch string, req api.New
 	}
 	if err := s.keepFar(id, farRow{App: req.App, Login: req.Login}); err != nil {
 		return "", err
-	}
-	avatar := req.Avatar
-	if avatar == "" && start.Role != "" {
-		if img, _, ok := s.nodeFace(ctx, req.App, "/v1/internal/roles/"+url.PathEscape(start.Role)+"/avatar"); ok {
-			avatar = "data:image/webp;base64," + base64.StdEncoding.EncodeToString(img)
-		}
-	}
-	if img, _, has, err := s.st.Avatar(loginAvatarKey(req.App, req.Login)); avatar == "" && err == nil && has {
-		avatar = "data:image/webp;base64," + base64.StdEncoding.EncodeToString(img)
-	}
-	if avatar != "" {
-		if err := s.carded(c, id, api.NewSession{Avatar: avatar}); err != nil {
-			s.logf("server: session %s elsewhere: its face: %v", id, err)
-		}
 	}
 	return id, nil
 }

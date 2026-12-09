@@ -827,6 +827,12 @@ func (s *Store) Avatar(key string) (image []byte, version string, ok bool, err e
 	return image, version, err == nil, err
 }
 
+// AvatarVersion is the version of the image kept under key, without the image.
+func (s *Store) AvatarVersion(key string) (version string, ok bool) {
+	err := s.db.QueryRow(`SELECT version FROM avatars WHERE key = ?`, key).Scan(&version)
+	return version, err == nil
+}
+
 // ---- the agents' names ----
 
 // AgentNames are the names of the sessions' agents that chose one (docs/channels.md "称呼"): two

@@ -357,6 +357,24 @@ func (s *Store) SetMemories(owner, from string) error {
 	})
 }
 
+// PutMemories makes what owner remembers ms (the latest first, as Memories gives them: where
+// each is from, when), owner's own forgotten first: a copy of what another remembers, read where
+// that one is (a session another Iridium runs).
+func (s *Store) PutMemories(owner string, ms []Memory) error {
+	return s.Tx(func(tx *sql.Tx) error {
+		if _, err := tx.Exec(`DELETE FROM memories WHERE owner = ?`, owner); err != nil {
+			return err
+		}
+		for i := len(ms) - 1; i >= 0; i-- {
+			m := ms[i]
+			if _, err := tx.Exec(`INSERT INTO memories (owner, text, session, channel, seq, at) VALUES (?, ?, ?, ?, ?, ?)`, owner, m.Text, m.Session, m.Channel, m.Seq, m.At); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
 // AddMemory keeps m (its owner, text and where it is from); its id.
 func (s *Store) AddMemory(m Memory) (int64, error) {
 	res, err := s.db.Exec(`INSERT INTO memories (owner, text, session, channel, seq, at) VALUES (?, ?, ?, ?, ?, ?)`, m.Owner, m.Text, m.Session, m.Channel, m.Seq, now())

@@ -118,12 +118,14 @@ func (s *Server) face(key, fallback string) (img []byte, version string, ok bool
 	return faceIn(liveFaces{s.st}, key, fallback)
 }
 
-// faceSrc is where faces are looked up: the store, one at a time (liveFaces), or what it had at
-// once (faces.go).
+// faceSrc is where faces are looked up: the store, one at a time (liveFaces; its versions alone,
+// liveVersions), or what it had at once (faces.go).
 type faceSrc interface {
 	profile(key string) store.Profile
 	// avatar is the image kept under key (nil where only its version is known) and its version.
 	avatar(key string) (img []byte, version string, ok bool)
+	// drawn: a glyph is drawn as an image (else its version alone).
+	drawn() bool
 }
 
 type liveFaces struct{ st *store.Store }
@@ -133,11 +135,25 @@ func (l liveFaces) avatar(key string) ([]byte, string, bool) {
 	img, v, ok, err := l.st.Avatar(key)
 	return img, v, ok && err == nil
 }
+func (liveFaces) drawn() bool { return true }
+
+// liveVersions is the store's faces, their versions alone (a session's state's Face).
+type liveVersions struct{ st *store.Store }
+
+func (l liveVersions) profile(key string) store.Profile { return l.st.Profile(key) }
+func (l liveVersions) avatar(key string) ([]byte, string, bool) {
+	v, ok := l.st.AvatarVersion(key)
+	return nil, v, ok
+}
+func (liveVersions) drawn() bool { return false }
 
 // faceIn is face, looked up in src.
 func faceIn(src faceSrc, key string, fallback string) (img []byte, version string, ok bool) {
 	if g := src.profile(key).Avatar; g != "" {
-		return glyphImage(key, g, gate.AvatarSize, gate.AvatarSize), "g" + shortHash(g), true
+		if src.drawn() {
+			img = glyphImage(key, g, gate.AvatarSize, gate.AvatarSize)
+		}
+		return img, "g" + shortHash(g), true
 	}
 	if img, v, ok := src.avatar(key); ok {
 		return img, v, true
@@ -232,28 +248,46 @@ func (s *Server) setFace(c caller, key string, p *store.Profile, avatar *string,
 	if avatar == nil {
 		return nil, nil
 	}
-	g, img, err := s.faceValue(c, *avatar, dir)
+	a, err := s.faceMade(c, *avatar, dir)
 	if err != nil {
 		return nil, err
 	}
-	if img != nil {
-		var v string
-		if img, v, err = gate.MakeAvatar(img); err != nil {
-			return nil, fmt.Errorf("%w: avatar: a PNG, JPEG or WebP image of at most 2 MB", session.ErrBadRequest)
-		}
+	if err := s.putFace(key, p, a, extra); err != nil {
+		return nil, err
+	}
+	return []string{"avatar"}, nil
+}
+
+// faceMade is the face v gives (faceValue) as it is kept: a glyph, or an image made a face.
+func (s *Server) faceMade(c caller, v string, dir place.Place) (sessions.Avatar, error) {
+	g, img, err := s.faceValue(c, v, dir)
+	if err != nil || img == nil {
+		return sessions.Avatar{Glyph: g}, err
+	}
+	img, ver, err := gate.MakeAvatar(img)
+	if err != nil {
+		return sessions.Avatar{}, fmt.Errorf("%w: avatar: a PNG, JPEG or WebP image of at most 2 MB", session.ErrBadRequest)
+	}
+	return sessions.Avatar{Image: img, Version: ver}, nil
+}
+
+// putFace keeps face a under key (its image; none, none) and in the profile there (p, changed in
+// place: its glyph); extra: another key its image is kept under too (a session's model's).
+func (s *Server) putFace(key string, p *store.Profile, a sessions.Avatar, extra string) error {
+	if a.Image != nil {
 		for _, at := range []string{key, extra} {
 			if at == "" {
 				continue
 			}
-			if err := s.st.PutAvatar(at, img, v); err != nil {
-				return nil, err
+			if err := s.st.PutAvatar(at, a.Image, a.Version); err != nil {
+				return err
 			}
 		}
 	} else if err := s.st.DeleteAvatar(key); err != nil {
-		return nil, err
+		return err
 	}
-	p.Avatar = g
-	return []string{"avatar"}, nil
+	p.Avatar = a.Glyph
+	return nil
 }
 
 // persona is v as a persona is kept: its lines as written (an agent's persona is read as it was
@@ -269,10 +303,10 @@ func persona(v string) (string, error) {
 // ---- the cards ----
 
 // agentProfile is the card of session id's agent.
-func (s *Server) agentProfile(id string) api.Profile {
-	key := store.ChannelProfileKey(id)
-	p := s.st.Profile(key)
-	out := api.Profile{ID: store.AgentMember(id), Kind: api.CardKindAgent, Session: id, Name: s.ch.Shown(id), AgentName: s.ch.Name(id), Persona: p.Persona}
+func (s *Server) agentProfile(ctx context.Context, id string) api.Profile {
+	// Its card where it runs (sessions.Sessions.Card), as its state.
+	card, _ := s.ss.Card(ctx, id)
+	out := api.Profile{ID: store.AgentMember(id), Kind: api.CardKindAgent, Session: id, Name: s.ch.Shown(id), AgentName: s.ch.Name(id), Persona: card.Persona}
 	st, err := s.ss.State(id)
 	if err == nil {
 		out.Agent, out.Status, out.Color = st.Agent, st.Status, st.Color
@@ -440,40 +474,43 @@ func (s *Server) patchAgent(ctx context.Context, c caller, id, in string, p api.
 	for _, ch := range s.noteChannels(c, id, in) {
 		wasIn[ch] = s.ch.ShownIn(ch, id)
 	}
+	// What its card is, where it runs (sessions.Sessions.PatchAgent): its name (its state carries
+	// it), its persona and its face, as the one who asks has given them.
+	var patch sessions.AgentPatch
 	if name != nil && *name != was {
 		if *name != "" && !deliver.ValidNick(*name) {
 			return channel.ErrNick
 		}
-		// Where it runs (sessions.Sessions.PatchAgent): its state carries its name.
-		if err := s.ss.PatchAgent(ctx, id, sessions.AgentPatch{Name: name}); err != nil {
-			return err
-		}
+		patch.Name = name
 		what = append(what, "nick")
 	}
-	key := store.ChannelProfileKey(id)
-	prof := s.st.Profile(key)
 	if p.Persona != nil {
 		v, err := persona(*p.Persona)
 		if err != nil {
 			return err
 		}
-		if v != prof.Persona {
-			prof.Persona = v
+		card, err := s.ss.Card(ctx, id)
+		if err != nil {
+			return err
+		}
+		if v != card.Persona {
+			patch.Persona = &v
 			what = append(what, "persona")
 		}
 	}
-	dir := place.Place{App: st.Computer, Path: st.Cwd}
-	extra := ""
-	if !c.byAgent() {
-		extra = modelAvatarKey(st) // a person's choice of face is its model's too, as before
+	if p.Avatar != nil {
+		a, err := s.faceMade(c, *p.Avatar, place.Place{App: st.Computer, Path: st.Cwd})
+		if err != nil {
+			return err
+		}
+		a.Model = !c.byAgent() // a person's choice of face is its model's too, as before
+		patch.Avatar = &a
+		what = append(what, "avatar")
 	}
-	faces, err := s.setFace(c, key, &prof, p.Avatar, dir, extra)
-	if err != nil {
-		return err
-	}
-	what = append(what, faces...)
-	if err := s.st.SetProfile(key, prof); err != nil {
-		return err
+	if patch.Name != nil || patch.Persona != nil || patch.Avatar != nil {
+		if err := s.ss.PatchAgent(ctx, id, patch); err != nil {
+			return err
+		}
 	}
 	if len(what) == 0 {
 		return nil
@@ -500,7 +537,7 @@ func (s *Server) patchAgent(ctx context.Context, c caller, id, in string, p api.
 	for _, ch := range s.noteChannels(c, id, in) {
 		s.profileNote(c, ch, store.AgentMember(id), s.ch.ShownIn(ch, id), what)
 	}
-	s.cardsChanged(len(faces) > 0)
+	s.cardsChanged(patch.Avatar != nil)
 	return nil
 }
 
@@ -629,7 +666,7 @@ func (s *Server) selfPatch(w http.ResponseWriter, r *http.Request) {
 		s.profileFault(w, err)
 		return
 	}
-	reply(w, http.StatusOK, s.agentProfile(c.session))
+	reply(w, http.StatusOK, s.agentProfile(r.Context(), c.session))
 }
 
 // profileFault answers with an error of a card's change.
@@ -663,7 +700,7 @@ func (s *Server) memberCardGet(w http.ResponseWriter, r *http.Request) {
 		reply(w, http.StatusOK, api.MemberCard{Profile: p, Said: s.saidBy(c, person, "")})
 		return
 	}
-	p := s.agentProfile(id)
+	p := s.agentProfile(r.Context(), id)
 	p.Mine = s.shares(c, id)
 	out := api.MemberCard{Profile: p, Said: s.saidBy(c, store.AgentMember(id), id)}
 	for _, mc := range s.selfChannels(id, 8) {
@@ -707,7 +744,7 @@ func (s *Server) memberCardPatch(w http.ResponseWriter, r *http.Request) {
 		s.profileFault(w, err)
 		return
 	}
-	out := s.agentProfile(id)
+	out := s.agentProfile(r.Context(), id)
 	out.Mine = true
 	reply(w, http.StatusOK, out)
 }
@@ -818,10 +855,15 @@ func (s *Server) selfBefore(id string, limit int) []api.MeBefore {
 	return out
 }
 
-// memoriesOf are what session id's agent remembers (its role's, else its own), the latest
-// first, at most limit.
+// memoriesOf are what session id's agent remembers here, the latest first, at most limit.
 func (s *Server) memoriesOf(id string, limit int) []api.Memory {
-	rows, _ := s.st.Memories(store.ChannelProfileKey(id), limit)
+	return s.memoriesUnder(store.ChannelProfileKey(id), limit)
+}
+
+// memoriesUnder are what the card under key remembers (a session's, a role's), the latest first,
+// at most limit; each with the name of the channel it is from.
+func (s *Server) memoriesUnder(key string, limit int) []api.Memory {
+	rows, _ := s.st.Memories(key, limit)
 	out := make([]api.Memory, 0, len(rows))
 	for _, m := range rows {
 		am := api.Memory{ID: m.ID, Text: m.Text, Session: m.Session, Channel: m.Channel, Seq: m.Seq, At: m.At}
@@ -835,7 +877,7 @@ func (s *Server) memoriesOf(id string, limit int) []api.Memory {
 
 // selfOf is what session id's agent is told of itself.
 func (s *Server) selfOf(id string) api.Self {
-	p := s.agentProfile(id)
+	p := s.agentProfile(context.Background(), id)
 	p.Mine = true
 	return api.Self{Profile: p, Channels: s.selfChannels(id, 8), Before: s.selfBefore(id, 3), Memory: s.memoriesOf(id, 0)}
 }
@@ -869,64 +911,74 @@ func (s *Server) remember(w http.ResponseWriter, r *http.Request) {
 	reply(w, http.StatusOK, map[string]any{"id": id})
 }
 
-// memoryOwner is whose memory a request is of: ?role=, ?session= (one the caller shares a
-// channel with), else the calling agent's.
-func (s *Server) memoryOwner(c caller, r *http.Request) (string, error) {
+// memoryOwner is whose memory a request is of: ?role= (its card's key), else a session's (one the
+// caller shares a channel with, ?session=, else the calling agent's own).
+func (s *Server) memoryOwner(c caller, r *http.Request) (role, id string, err error) {
 	if role := r.URL.Query().Get("role"); role != "" && !c.byAgent() {
-		return store.RoleProfileKey(role), nil
+		return store.RoleProfileKey(role), "", nil
 	}
-	id := cmp.Or(r.URL.Query().Get("session"), c.session)
+	id = cmp.Or(r.URL.Query().Get("session"), c.session)
 	if id == "" {
-		return "", fmt.Errorf("%w: whose: session=<id>", session.ErrBadRequest)
+		return "", "", fmt.Errorf("%w: whose: session=<id>", session.ErrBadRequest)
 	}
-	id, err := s.sessionArg(r.Context(), c, id)
+	id, err = s.sessionArg(r.Context(), c, id)
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 	if !s.shares(c, id) {
-		return "", errNotMember
+		return "", "", errNotMember
 	}
-	return store.ChannelProfileKey(id), nil
+	return "", id, nil
 }
 
+// memoryGet: what a role's card remembers, or a session's agent, where it runs
+// (sessions.Sessions.Card).
 func (s *Server) memoryGet(w http.ResponseWriter, r *http.Request) {
 	c := callerOf(r)
-	owner, err := s.memoryOwner(c, r)
+	role, id, err := s.memoryOwner(c, r)
 	if err != nil {
 		s.error(w, err)
 		return
 	}
-	rows, err := s.st.Memories(owner, 0)
-	if err != nil {
-		s.fault(w, err)
+	if id != "" {
+		card, err := s.ss.Card(r.Context(), id)
+		if err != nil {
+			s.error(w, err)
+			return
+		}
+		if card.Memory == nil {
+			card.Memory = []api.Memory{}
+		}
+		reply(w, http.StatusOK, card.Memory)
 		return
 	}
-	out := make([]api.Memory, 0, len(rows))
-	for _, m := range rows {
-		am := api.Memory{ID: m.ID, Text: m.Text, Session: m.Session, Channel: m.Channel, Seq: m.Seq, At: m.At}
-		if m.Channel != "" {
-			am.Name = s.channelName(m.Channel)
-		}
-		out = append(out, am)
-	}
-	reply(w, http.StatusOK, out)
+	reply(w, http.StatusOK, s.memoriesUnder(role, 0))
 }
 
+// memoryDelete forgets a memory of a role's card, or of a session's agent where it runs
+// (sessions.Sessions.ForgetMemory).
 func (s *Server) memoryDelete(w http.ResponseWriter, r *http.Request) {
 	c := callerOf(r)
-	owner, err := s.memoryOwner(c, r)
+	role, id, err := s.memoryOwner(c, r)
 	if err != nil {
 		s.error(w, err)
 		return
 	}
-	id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
-	ok, err := s.st.DeleteMemory(owner, id)
-	if err != nil {
-		s.fault(w, err)
+	mem, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if id != "" {
+		err = s.ss.ForgetMemory(r.Context(), id, mem)
+	} else {
+		var ok bool
+		if ok, err = s.st.DeleteMemory(role, mem); err == nil && !ok {
+			err = session.ErrNotFound
+		}
+	}
+	if errors.Is(err, session.ErrNotFound) {
+		refuse(w, http.StatusNotFound, "not_found", "no such memory")
 		return
 	}
-	if !ok {
-		refuse(w, http.StatusNotFound, "not_found", "no such memory")
+	if err != nil {
+		s.error(w, err)
 		return
 	}
 	s.hub.Set("memory", s.memorySeq.Add(1))

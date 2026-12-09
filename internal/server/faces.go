@@ -71,6 +71,7 @@ type knownFaces struct {
 }
 
 func (k knownFaces) profile(key string) store.Profile { return k.profiles[key] }
+func (knownFaces) drawn() bool                        { return false }
 func (k knownFaces) avatar(key string) ([]byte, string, bool) {
 	v, ok := k.versions[key]
 	return nil, v, ok
@@ -100,7 +101,11 @@ func (s *Server) facesNow() map[string]string {
 		if err != nil {
 			continue
 		}
-		_, v, _ := avatarIn(src, x.ID, st)
+		// An agent's, as its state says where it runs; a channel's, here.
+		v := st.Face
+		if x.Channel {
+			_, v, _ = avatarIn(src, x.ID, st)
+		}
 		out[x.ID] = v
 		if x.Channel {
 			_, v, _ = s.channelFaceIn(src, x.ID)
