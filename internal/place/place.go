@@ -4,8 +4,7 @@
 // node's own host; the node among the nodes alone, none (no @) or this one's own name being this
 // one. So "pc" is the computer pc here, "pc@otae" otae's, "@otae" otae's host, "@" (or "@<this
 // one's name>") the host here. Input is split at its first colon; without a prefix it is the
-// caller's own place, resolved by the server alone (placeRef). Output always has the prefix. The
-// old "host:" and "<node>:" are no more (OldForm says what to write). Stored, a place stays "<app ID>:<path>" (the host's, its bare
+// caller's own place, resolved by the server alone (placeRef). Output always has the prefix. Stored, a place stays "<app ID>:<path>" (the host's, its bare
 // path): Key, FromKey. web/src/places.ts does the same, by the same table of cases
 // (testdata/places.json).
 package place
@@ -22,8 +21,7 @@ import (
 const Here = "@"
 
 // HostNames are this node's reserved names: host, 主机, 本机, local (its storage ID, gate.HostID),
-// and Iridium (what the page shows it as). No app takes one (gate.NormalizeName); as a place's
-// prefix they are the old form of the host (OldForm).
+// and Iridium (what the page shows it as). No app may take one (gate.NormalizeName).
 var HostNames = []string{"host", "主机", "本机", "local", "Iridium"}
 
 // Ref cuts a place's prefix into its computer and its node: at, it has an @.
@@ -43,8 +41,7 @@ func At(computer, node string) string {
 	return computer + "@" + node
 }
 
-// ErrOldForm: a name written where a computer is names a node, or the host (the old "host:",
-// "<node>:", before 2026-12-09).
+// ErrOldForm: a name written where a computer is names a node, or this node's host.
 var ErrOldForm = errors.New("names no computer")
 
 // OldForm is the error for name, written where a computer is, that names node (a host's reserved

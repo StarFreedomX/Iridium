@@ -800,14 +800,13 @@ func (s *Server) upgradeUsageModels() error {
 	return nil
 }
 
-// oldFolderRef is a place named in words before 2026-12-09 (docs/plan.md "@"): ir:folder/<name>:,
-// <…> round it when it has a space.
+// oldFolderRef is a place link's prefix in words (docs/plan.md "@"): ir:folder/<name>:, <…> round
+// it when it has a space.
 var oldFolderRef = regexp.MustCompile(`(<ir:folder/)([^:/\\<>\n]+):|(ir:folder/)([^\s:/\\<>()\[\]]+):`)
 
-// upgradeAtPlaces: a place is written <computer>@<node> since 2026-12-09 (docs/node.md "名字"),
-// the old forms no more. A message's place links named this node's host by a reserved name
-// (ir:folder/host:…) and another node by its name alone (ir:folder/otae:…): written @:… and
-// @otae:… now. A computer's (ir:folder/mac:…), a path here, are as they were. What is stored as a
+// upgradeAtPlaces: a place is written <computer>@<node> (docs/node.md "名字"). A message's place
+// links that name this node's host by a reserved name (ir:folder/host:…) or another node by its
+// name alone (ir:folder/otae:…) are written @:… and @otae:…. A computer's (ir:folder/mac:…), a path here, are as they were. What is stored as a
 // key (a group's folder: <app ID>:<path>) never had a name.
 func (s *Server) upgradeAtPlaces() error {
 	ms, err := s.st.MessagesWithText("ir:folder/")

@@ -127,7 +127,7 @@ const (
 // groups it shares, or, in a turn another Iridium called (calledAt), a place there, as
 // <computer>@<node> (placeCaller; its host @<node>), for that one to decide. The computer is
 // looked up among that node's computers alone, the node among the nodes alone; a name on the
-// wrong side, or written as before (host:, <node>:), says what to write. What it answers it takes
+// wrong side says what to write. What it answers it takes
 // again as it is (an app's ID too). An agent another Iridium runs (viaLink) has its own place
 // there, not here.
 func (s *Server) placeRef(c caller, ref string) (string, placeKind, error) {
@@ -186,8 +186,7 @@ func (s *Server) computerHere(name string) (string, error) {
 }
 
 // notComputer: name, written where a computer is, is a node: a host's reserved name or this
-// node's name (the old "host:"), another node's (the old "<node>:"); the error says what to write.
-// Old forms have no meaning now: what was stored so is rewritten by an upgrade step.
+// node's name, or another node's; the error says what to write.
 func (s *Server) notComputer(name string) error {
 	node := ""
 	if name != "" && s.isSelf(name) {

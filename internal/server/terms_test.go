@@ -353,7 +353,7 @@ func TestMeSaysShell(t *testing.T) {
 }
 
 // A place is written <computer>@<node> (docs/node.md "名字"): the host @ or @<this one's name>,
-// another node @<its name>; the old forms (host, host:, <node>:) and a name on the wrong side are
+// another node @<its name>; a node's name or a reserved one written where a computer is is
 // refused, saying what to write.
 func TestPlaceForms(t *testing.T) {
 	quickTerms(t)
