@@ -334,13 +334,6 @@ func TestSubscriptions(t *testing.T) {
 	if err := s.SetMemberNick("x", "c", "Mio"); err != nil || s.ShownIn("x", "c") != "Mio" {
 		t.Errorf("its name here: %v", err)
 	}
-	// One before 0.2.113 sends its name as nick alone.
-	s.Far = func(id string) (*api.SessionState, bool) {
-		return &api.SessionState{Session: api.Session{ID: id}, Nick: "Old"}, id == "c"
-	}
-	if s.Name("c") != "Old" {
-		t.Errorf("an older Iridium's: %q", s.Name("c"))
-	}
 	s.Far = nil
 	if err := s.Leave("x", store.AgentMember("c")); err != nil {
 		t.Fatal(err)

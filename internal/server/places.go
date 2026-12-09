@@ -55,8 +55,7 @@ func (s *Server) where(ctx context.Context, c caller, req *api.NewSession) error
 		}
 		req.Node = ""
 	}
-	dir, machine := req.Cwd, cmp.Or(req.Computer, req.Machine) // Machine: deprecated, before 0.3
-	req.Machine = ""
+	dir, machine := req.Cwd, req.Computer
 	host := machine != "" && s.isSelf(machine)
 	if host {
 		machine = ""

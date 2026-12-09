@@ -1,7 +1,6 @@
 package server
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -18,12 +17,12 @@ import (
 // maxUsageDays is the most days GET /v1/internal/usage gives at once.
 const maxUsageDays = 366
 
-// usage is GET /v1/internal/usage?days=N&app=<ID, name or "me"> (terminal= as before 0.2): the last N
+// usage is GET /v1/internal/usage?days=N&app=<ID, name or "me">: the last N
 // days' (7 by default) usage by day, app, agent and model; by=hour: the last 24 hours' by hour, its days
 // "2006-01-02T15" (the 1 天 view, the user, 2026-11-08); by=weekhour: the N days' by weekday and
 // hour, the rows' days "1T14" (Monday, 14:00; 7 is Sunday; the heat map, the user, 2026-11-10).
 // node=<name or ID>: only the turns that ran there ("" or host: this Iridium; a computer's
-// executor, for a session of before 2026-12-04, its own; the user, 2026-11-12); machine= before 0.3.
+// executor, for a session of before 2026-12-04, its own; the user, 2026-11-12).
 // session=<ID>: the usage where that session's agent runs (Sessions.Usage): another Iridium's
 // for one it runs, asked of it, as its quota is (kumo, 2026-12-06: its bars held down showed
 // this Iridium's).
@@ -62,9 +61,6 @@ func (s *Server) usage(w http.ResponseWriter, r *http.Request) {
 	}
 	var only []string
 	ref := r.URL.Query().Get("app")
-	if ref == "" {
-		ref = r.URL.Query().Get("terminal") // its name before 0.2
-	}
 	switch {
 	case ref == "me":
 		only = []string{c.ID()}
@@ -84,8 +80,8 @@ func (s *Server) usage(w http.ResponseWriter, r *http.Request) {
 	}
 	var keep func(string) bool
 	// node=: where the turns ran, by a node's name or ID ("" or host: this one), or a computer's
-	// (its executor, before 2026-12-04); machine= before 0.3.
-	if ref := cmp.Or(r.URL.Query().Get("node"), r.URL.Query().Get("machine")); ref != "" {
+	// (its executor, before 2026-12-04).
+	if ref := r.URL.Query().Get("node"); ref != "" {
 		at, err := s.nodeRef(ref)
 		if err != nil {
 			info, ok := s.gate().FindApp(ref) // a computer's (an executor's app)

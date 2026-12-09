@@ -257,7 +257,7 @@ agent 的 `ir sh`：每条命令一个新进程，不经托管进程，不写文
 
 ## 开发测试用的连接
 
-`scripts/dev/shell-bot.mjs`：电脑接入的 Node 实现，用于在开发者的 Mac 上测试 `ir sh`，不进发布包。它借用 dsh 插件的执行端，配对一次后只提供命令执行（`agentShell`，按 `shell` 开着算），不带 agent；名字默认取主机名；`ir api help` 的 `internal/machines/{id}/shell` 说明里也写了怎么起，agent 连不上那台时照着告诉人。用时再起：30 分钟没起过命令就退出（`IDLE=分钟`，0 不退），TOKEN 不被接受（401）也退出并删掉 TOKEN，下次启动重新配对。这类连接可按协议自行实现；也可用 `ir join <地址> --shell`，再在应用管理中关闭它带的全部 agent，效果相同（`--no-agents` 已删，2026-11-11；旧常驻单元里还有的照收、不起作用）。
+`scripts/dev/shell-bot.mjs`：电脑接入的 Node 实现，用于在开发者的 Mac 上测试 `ir sh`，不进发布包。它借用 dsh 插件的执行端，配对一次后只提供命令执行（申请里报 `shell`），不带 agent；名字默认取主机名；`ir api help` 的 `internal/machines/{id}/shell` 说明里也写了怎么起，agent 连不上那台时照着告诉人。用时再起：30 分钟没起过命令就退出（`IDLE=分钟`，0 不退），TOKEN 不被接受（401）也退出并删掉 TOKEN，下次启动重新配对。这类连接可按协议自行实现；也可用 `ir join <地址> --shell`，再在应用管理中关闭它带的全部 agent，效果相同（`--no-agents` 已删，2026-11-11；旧常驻单元里还有的照收、不起作用）。
 
 `scripts/dev/exec-mini.py`：只用 Python 标准库（WebSocket 也是手写）的最小执行端，证明照协议就能接入：配对、握手报本机找到的 agent（默认 pi）、进程、文件、心跳、重连、`run`。可同时接多个 Iridium，配置在 `~/.iridium-exec-mini/config.json`：`add <地址> [--name] [--agents pi,…] [--shell] [--agent-shell]`、`on`/`off`/`rm <地址>`、`ls`；`run` 常驻，配置改了 2 秒内跟上，`off` 断开并结束那边起的进程。默认只开自己的 agent，加 `--shell` 才执行命令。只有 401 才删 TOKEN 重新配对，403（带原因码）等一会儿再连。单个前台：`python3 -I scripts/dev/exec-mini.py https://<Iridium> [名字] [agent…] [--shell]`。要带自己的 User-Agent：Cloudflare 拒 Python 默认的（1010）。
 
@@ -337,7 +337,7 @@ agent 的 `ir sh`：每条命令一个新进程，不经托管进程，不写文
 
 跨机器的多 agent 协同：本机的主 agent 经 @ 知道远端的位置，用 `ir new <agent> 应用名:路径` 给那边的 dsh 派活、看结果、搬文件；派出的会话挂在它下面（“远端工作区”）。那边的会话也能回过来找它。
 
-- `ir new <agent> 应用名:路径 "任务"` 在那台机器上开（路径按那边的写法，`~` 和空是那边的家目录；`host:路径` 是主机；不带前缀是调用者自己那台）。`--machine <机器>` 还认，不再写进帮助。`--workspace <组>` 放进指定的组。会话里跑的，新会话挂在拉起者下面。`ir api channel.list guild_id=<组>` 只列那个组的会话；`channel.list`、`guild.list` 的目录一律带前缀：`host:~/ir`、`mac:/Users/k/x`。位置的写法见 `internal/place`（网页 `web/src/places.ts`，同一张用例表）。
+- `ir new <agent> 应用名:路径 "任务"` 在那台机器上开（路径按那边的写法，`~` 和空是那边的家目录；`host:路径` 是主机；不带前缀是调用者自己那台）。`--workspace <组>` 放进指定的组。会话里跑的，新会话挂在拉起者下面。`ir api channel.list guild_id=<组>` 只列那个组的会话；`channel.list`、`guild.list` 的目录一律带前缀：`host:~/ir`、`mac:/Users/k/x`。位置的写法见 `internal/place`（网页 `web/src/places.ts`，同一张用例表）。
 - 那边的 `ir`：执行端握手声明 `irClient`，这边每次在那边启动 agent 时生成一个只属于这个会话的 TOKEN（前缀 `irs_`，托管目录只存它的哈希，重启一次换一个），经 `IRIDIUM_TOKEN` 给执行端；执行端在这个会话的托管目录里放一个 `ir`（`holds/<会话>/bin/`），排在它 PATH 的最前面，地址（自己连的那个，`IRIDIUM_URL` 给了就用它）和 TOKEN 直接写在里面：agent 跑的命令不一定拿得到它的环境变量（dsh 跑命令就不带 `IRIDIUM_*`，2026-11-08 实测）。dsh 插件的是 `ir.js`（`ir`、`ir.cmd` 用插件所在的 node 跑；DSH Desktop 里是它自己的程序，带 `ELECTRON_RUN_AS_NODE`）；`ir join` 的是这个二进制本身（脚本再执行 `bin/.ir/ir` 这个链接，按名字 `ir` 进命令行模式）。
 - 那边的 `ir` 只转发：把参数和当前目录发到 `POST /v1/internal/cli`，这边照常跑 `ir`，输出一行一行流回去，最后是退出码。请求算那台机器的 Bot 发的、代表这个会话：Bot 的规则照旧，算 agent 发的（消息并进对方当前回合），信里写成来自这个会话。Bot 被删，它的会话 TOKEN 一起失效。
 - 那边能用的：`new`（不带前缀的目录是那边的，带前缀可开到别的机器）、`send`、`wait`、`read`、`ls`、`find`、`stop`、`archive`、`unarchive`、`rename`、`ws`、`apps`。不能用：`cp`、`files`、`sh`、`run`、`secret`、`bot`、`usage` 和管理命令，这些碰的是 Iridium 所在机器的文件、命令和秘密，留给本机的会话和面板。

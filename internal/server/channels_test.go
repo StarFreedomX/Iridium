@@ -1548,12 +1548,12 @@ func TestChannelAgentElsewhere(t *testing.T) {
 func TestLineupMemberFails(t *testing.T) {
 	t.Parallel()
 	l := start(t)
-	ch := l.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: l.work, Members: &api.ChannelSetup{Agents: []api.NewMember{{Agent: api.AgentClaude, Nick: "far", Machine: "no-such-computer", Cwd: "/"}}}})
+	ch := l.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: l.work, Members: &api.ChannelSetup{Agents: []api.NewMember{{Agent: api.AgentClaude, Nick: "far", Node: "no-such-node", Cwd: "/"}}}})
 	var log satori.BidiList[satori.Message]
 	l.wantSat(200, "web", "message.list", map[string]any{"channel_id": ch, "limit": 5}, &log)
 	said := false
 	for _, m := range log.Data {
-		said = said || strings.HasPrefix(m.Content, "far（no-such-computer） 未加入：")
+		said = said || strings.HasPrefix(m.Content, "far（no-such-node） 未加入：")
 	}
 	if !said {
 		t.Errorf("the channel does not say who is not in it: %+v", log.Data)

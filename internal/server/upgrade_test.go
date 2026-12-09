@@ -529,3 +529,80 @@ func TestUpgradeComputerGroups(t *testing.T) {
 		}
 	}
 }
+
+// 0.2.121-secret-scope: a secret kept with scope "owner" (before 2026-11-27) is everyone's, kept
+// so; one of some folder groups stays theirs.
+func TestUpgradeSecretScope(t *testing.T) {
+	t.Parallel()
+	s, _, _ := setup(t)
+	if err := s.st.PutSecret(store.Secret{Name: "OLD", Scope: "owner", By: "x"}, "v1"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.st.PutSecret(store.Secret{Name: "SOME", Scope: string(api.ScopeWorkspaces), Workspaces: []int64{1}, By: "x"}, "v2"); err != nil {
+		t.Fatal(err)
+	}
+	_ = s.st.Keep(upgradePrefix+"0.2.121-secret-scope", "")
+	s.upgrade(upgrades)
+	for name, want := range map[string]api.SecretScope{"OLD": api.ScopeAll, "SOME": api.ScopeWorkspaces} {
+		if sec, err := s.st.Secret(name); err != nil || api.SecretScope(sec.Scope) != want {
+			t.Errorf("%s: %+v %v, want %s", name, sec, err, want)
+		}
+	}
+}
+
+// 0.2.121-memory-channels: a memory that names its own session as its channel (a session was one
+// before 2026-12-06) is from no channel; one from another channel keeps it.
+func TestUpgradeMemoryChannels(t *testing.T) {
+	t.Parallel()
+	s, _, _ := setup(t)
+	owner := store.ChannelProfileKey("s1")
+	if _, err := s.st.AddMemory(store.Memory{Owner: owner, Text: "own", Session: "s1", Channel: "s1", Seq: 4}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.st.AddMemory(store.Memory{Owner: owner, Text: "there", Session: "s1", Channel: "ch-1", Seq: 9}); err != nil {
+		t.Fatal(err)
+	}
+	_ = s.st.Keep(upgradePrefix+"0.2.121-memory-channels", "")
+	s.upgrade(upgrades)
+	ms, err := s.st.Memories(owner, 0)
+	if err != nil || len(ms) != 2 {
+		t.Fatalf("memories: %+v %v", ms, err)
+	}
+	for _, m := range ms {
+		switch m.Text {
+		case "own":
+			if m.Channel != "" || m.Seq != 0 {
+				t.Errorf("its own channel kept: %+v", m)
+			}
+		case "there":
+			if m.Channel != "ch-1" || m.Seq != 9 {
+				t.Errorf("another channel's lost: %+v", m)
+			}
+		}
+	}
+}
+
+// 0.2.121-script-makers: a script made or changed by "iridium" (Iridium's own id before 0.2.115)
+// is by "system"; a person's stays.
+func TestUpgradeScriptMakers(t *testing.T) {
+	t.Parallel()
+	s, _, _ := setup(t)
+	old := `{"member":"iridium","name":"Iridium","at":1}`
+	person := `{"member":"ir_web/kumo","name":"kumo","at":2}`
+	if err := s.st.AddScript(store.Script{Channel: "ch-1", Name: "greet", Run: "echo", Triggers: "[]", Enabled: true, Made: old, Changed: person, CreatedAt: 1, ChangedAt: 2}); err != nil {
+		t.Fatal(err)
+	}
+	_ = s.st.Keep(upgradePrefix+"0.2.121-script-makers", "")
+	s.upgrade(upgrades)
+	x, ok, err := s.st.Script("ch-1", "greet")
+	if err != nil || !ok {
+		t.Fatalf("script: %v %v", ok, err)
+	}
+	var made, changed api.ScriptBy
+	if json.Unmarshal([]byte(x.Made), &made) != nil || made.Member != api.SystemID || made.Name != "Iridium" {
+		t.Errorf("made: %s", x.Made)
+	}
+	if json.Unmarshal([]byte(x.Changed), &changed) != nil || changed.Member != "ir_web/kumo" {
+		t.Errorf("changed: %s", x.Changed)
+	}
+}

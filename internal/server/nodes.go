@@ -124,16 +124,6 @@ func (s *Server) placeOf(c caller, p string) (computer, path string, err error) 
 	return computer, path, err
 }
 
-// placeQuery is a request's place: ?path=名字:路径; the deprecated machine= (before 0.3) names its
-// computer apart, the path then that computer's.
-func (s *Server) placeQuery(c caller, path, machine string) (computer, p string, err error) {
-	if machine != "" {
-		computer, err = s.placeRef(machine)
-		return computer, path, err
-	}
-	return s.placeOf(c, path)
-}
-
 // nodeName is node id ("" this one) as answers name it: its name now.
 func (s *Server) nodeName(id string) string {
 	if id == "" {

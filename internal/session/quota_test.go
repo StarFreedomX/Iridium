@@ -33,9 +33,15 @@ func TestQuotaOfThisComputerAlone(t *testing.T) {
 		t.Fatalf("the one that ran elsewhere: %+v %v", q, err)
 	}
 
-	// What an Iridium before kept of another computer's login is not read.
+	// What an Iridium before kept of another computer's login is dropped by the upgrade, once.
 	if err := os.WriteFile(filepath.Join(cfg.StatePath(), fileQuota), []byte(`[{"agent":"codex","windows":[{"group":"session","percent":10}]},{"agent":"codex","machine":"m1","windows":[{"group":"session","percent":90}]}]`), 0o600); err != nil {
 		t.Fatal(err)
+	}
+	if n, err := UpgradeQuota(cfg.StatePath()); n != 1 || err != nil {
+		t.Fatalf("upgrade: %d %v", n, err)
+	}
+	if n, err := UpgradeQuota(cfg.StatePath()); n != 0 || err != nil {
+		t.Fatalf("upgrade again: %d %v", n, err)
 	}
 	m2 := &Manager{o: m.o, hosted: map[string]*Hosted{}, quota: map[string]api.AgentQuota{}}
 	m2.loadQuota()

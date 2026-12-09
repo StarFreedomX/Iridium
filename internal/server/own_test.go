@@ -478,8 +478,7 @@ func TestSpokenToSession(t *testing.T) {
 	}
 	post := func(path string, body string) int {
 		req, _ := http.NewRequest("POST", d.base+path, strings.NewReader(body))
-		req.Header.Set("Satori-Platform", "local")
-		req.Header.Set("Satori-User-ID", "local")
+		pageHeaders(t, c, d.base, req)
 		req.Header.Set("Content-Type", "application/json")
 		resp, err := c.Do(req)
 		if err != nil {

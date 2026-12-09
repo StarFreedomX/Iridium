@@ -58,7 +58,7 @@ func TestUsage(t *testing.T) {
 		t.Fatalf("terminals: %+v", all.Terminals)
 	}
 	var long api.Usage
-	l.want(200, "socket", "GET", "/v1/internal/usage?days=60&terminal=bot", nil, &long)
+	l.want(200, "socket", "GET", "/v1/internal/usage?days=60&app=bot", nil, &long)
 	if len(long.Days) != 60 || len(long.Rows) != 2 || long.Rows[0].Input != 999 {
 		t.Fatalf("bot's 60 days: %+v", long.Rows)
 	}
@@ -93,35 +93,30 @@ func TestUsage(t *testing.T) {
 	if len(own.Rows) != 1 || own.Rows[0].Terminal != botID || own.Rows[0].Input != 100 {
 		t.Fatalf("the channel's own: %+v", own.Rows)
 	}
-	l.want(200, bot, "GET", "/v1/internal/usage?terminal=me", nil, &own)
-	if len(own.Rows) != 1 {
-		t.Fatalf("me: %+v", own.Rows)
-	}
-	l.want(200, bot, "GET", "/v1/internal/usage?app=me", nil, &own) // terminal= is its name before 0.2
+	l.want(200, bot, "GET", "/v1/internal/usage?app=me", nil, &own)
 	if len(own.Rows) != 1 {
 		t.Fatalf("app=me: %+v", own.Rows)
 	}
 	l.want(403, bot, "GET", "/v1/internal/usage?app=local", nil, nil)
-	l.want(403, bot, "GET", "/v1/internal/usage?terminal=local", nil, nil)
 	l.want(422, "socket", "GET", "/v1/internal/usage?app=nobody", nil, nil)
 	l.want(400, "socket", "GET", "/v1/internal/usage?days=0", nil, nil)
 	// At a computer: only its sessions' turns; none of these sessions is hosted at bot's.
 	var at api.Usage
-	l.want(200, "socket", "GET", "/v1/internal/usage?machine=bot", nil, &at)
+	l.want(200, "socket", "GET", "/v1/internal/usage?node=bot", nil, &at)
 	if len(at.Rows) != 0 {
 		t.Fatalf("at bot's computer: %+v", at.Rows)
 	}
-	l.want(422, "socket", "GET", "/v1/internal/usage?machine=nobody", nil, nil)
+	l.want(422, "socket", "GET", "/v1/internal/usage?node=nobody", nil, nil)
 	// A turn that ran there says so in its row, and is the computer's alone.
 	if err := st.AddUsage(store.Usage{At: now.UnixMilli(), Terminal: owner, Session: "d", Machine: botID, Agent: "claude", Model: "haiku", Input: 3}); err != nil {
 		t.Fatal(err)
 	}
-	l.want(200, "socket", "GET", "/v1/internal/usage?machine=bot", nil, &at)
+	l.want(200, "socket", "GET", "/v1/internal/usage?node=bot", nil, &at)
 	if len(at.Rows) != 1 || at.Rows[0].Node != botID || at.Rows[0].Input != 3 || at.Terminals[botID].Name != "bot" {
 		t.Fatalf("at bot's computer: %+v", at)
 	}
 	var here api.Usage
-	l.want(200, "socket", "GET", "/v1/internal/usage?machine=local", nil, &here)
+	l.want(200, "socket", "GET", "/v1/internal/usage?node=local", nil, &here)
 	if len(here.Rows) != 3 {
 		t.Fatalf("at this computer: %+v", here.Rows)
 	}
