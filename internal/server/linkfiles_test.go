@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -228,5 +229,10 @@ func TestLinkComputerFolders(t *testing.T) {
 	// No session there.
 	if _, err := rm.Open(ctx, sessions.Open{Login: "claude", Cwd: there}); !errors.Is(err, session.ErrBadRequest) {
 		t.Fatalf("opened at the computer: %v", err)
+	}
+	// Nor a member added at B there: the place goes to A as written, and A's answer comes back.
+	ch := b.create(200, "web", api.NewSession{Cwd: atHost(b.work)})
+	if code := b.do("web", "POST", "/v1/internal/channels/"+ch+"/members", api.NewMember{Agent: api.AgentClaude, Cwd: here}, &raw); code != 400 || !strings.Contains(raw, "a folder at a computer here") {
+		t.Fatalf("member at the computer: %d %s", code, raw)
 	}
 }

@@ -350,11 +350,10 @@ func (s *Server) memberNode(req *api.NewMember) error {
 		if aerr != nil || at.ID != node {
 			return fmt.Errorf("%w: cwd %s: a folder at %s (%s:<path>)", session.ErrBadRequest, req.Cwd, s.nodeName(node), place.At("", s.nodeName(node)))
 		}
-		// Its agents run on its host (linkPeer.linkCwd).
-		if at.Computer != "" {
-			return fmt.Errorf("%w: cwd %s: a folder at a computer of %s; its agents run on its host (%s:<path>)", session.ErrBadRequest, req.Cwd, s.nodeName(node), place.At("", s.nodeName(node)))
+		// One at a computer there goes as it is written, for that Iridium to judge (linkPeer.linkCwd).
+		if at.Computer == "" {
+			req.Cwd = path
 		}
-		req.Cwd = path
 	}
 	if node == "" {
 		req.App, req.Login = "", ""
