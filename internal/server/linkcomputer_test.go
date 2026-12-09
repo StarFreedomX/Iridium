@@ -345,10 +345,9 @@ func TestFarAgentCallersFiles(t *testing.T) {
 	}
 }
 
-// In a turn B's person called, A's agent uses B's host and that person's computers at B, as B
-// decides, and copies with A's host; a command line at A's host is a turn of one not a guest
-// here's (hostAgent); A's computers stay their owners', refused naming what it may use (kumo,
-// 2026-12-09, #4334).
+// In a turn B's person called, A's agent uses every host in the Link (A's, B's) and that
+// person's computers at B, as B decides; A's computers stay their owners', refused naming what it
+// may use (kumo, 2026-12-09, #4334).
 func TestFarTurnBothSides(t *testing.T) {
 	t.Parallel()
 	ga := startBoxNamed(t, "pc")
@@ -386,9 +385,8 @@ func TestFarTurnBothSides(t *testing.T) {
 
 	for _, who := range []string{r.kumo, r.other} {
 		r.call(who)
-		// B's host, whoever's turn; A's, a command line there only in a turn of one not a guest
-		// here (hostAgent: nonGuestAt).
-		if code, raw := run(place.At("", a.s.ownName()), hereDir, "cat up.txt"); code != http.StatusForbidden {
+		// A's host and B's, whoever's turn.
+		if code, raw := run(place.At("", a.s.ownName()), hereDir, "cat up.txt"); code != 200 || !strings.Contains(raw, "from A") || !ranAt(a, "") {
 			t.Fatalf("%s's turn, ir sh host (A's): %d %s", who, code, raw)
 		}
 		if code, raw := run("host@Bee", r.b.work, "cat b.txt"); code != 200 || !strings.Contains(raw, "from B's host") || !ranAt(r.b, "") {

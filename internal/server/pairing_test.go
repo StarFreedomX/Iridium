@@ -215,7 +215,7 @@ func TestExecPair(t *testing.T) {
 	// A place written 名字:路径 (by its ID too), answered by its name (docs/node.md "名字").
 	there := atRef(l.s.placeName(m.ID)) + ":"
 	var fl api.Folders
-	l.want(200, "socket", "GET", "/v1/internal/folders?path="+url.QueryEscape(m.ID+":"+work), nil, &fl)
+	l.want(200, "socket", "GET", "/v1/internal/folders?path="+url.QueryEscape(atRef(m.ID)+":"+work), nil, &fl)
 	if fl.Path != there+work || !slices.Equal(fl.Folders, []string{"proj"}) || fl.Parent != there+filepath.Dir(work) {
 		t.Fatalf("folders there: %+v", fl)
 	}
@@ -227,11 +227,11 @@ func TestExecPair(t *testing.T) {
 	// What fails there said as here: one there (已存在), one the system refuses (无权限), a hidden
 	// name refused.
 	var e api.Error
-	if l.want(409, "socket", "POST", "/v1/internal/folders", api.NewFolder{Path: m.ID + ":" + work, Name: "new"}, &e); e.Code != "exists" {
+	if l.want(409, "socket", "POST", "/v1/internal/folders", api.NewFolder{Path: atRef(m.ID) + ":" + work, Name: "new"}, &e); e.Code != "exists" {
 		t.Errorf("one there: %+v", e)
 	}
-	l.want(400, "socket", "POST", "/v1/internal/folders", api.NewFolder{Path: m.ID + ":" + work, Name: "a/b"}, nil)
-	l.want(400, "socket", "POST", "/v1/internal/folders", api.NewFolder{Path: m.ID + ":" + work, Name: ".secret"}, nil)
+	l.want(400, "socket", "POST", "/v1/internal/folders", api.NewFolder{Path: atRef(m.ID) + ":" + work, Name: "a/b"}, nil)
+	l.want(400, "socket", "POST", "/v1/internal/folders", api.NewFolder{Path: atRef(m.ID) + ":" + work, Name: ".secret"}, nil)
 	if _, err := os.Stat(filepath.Join(work, ".secret")); err == nil {
 		t.Error("a hidden folder made there")
 	}
@@ -241,7 +241,7 @@ func TestExecPair(t *testing.T) {
 			t.Fatal(err)
 		}
 		e = api.Error{}
-		if l.want(403, "socket", "POST", "/v1/internal/folders", api.NewFolder{Path: m.ID + ":" + locked, Name: "x"}, &e); e.Code != "no_permission" {
+		if l.want(403, "socket", "POST", "/v1/internal/folders", api.NewFolder{Path: atRef(m.ID) + ":" + locked, Name: "x"}, &e); e.Code != "no_permission" {
 			t.Errorf("refused by the system there: %+v", e)
 		}
 	}
@@ -249,7 +249,7 @@ func TestExecPair(t *testing.T) {
 	<-done
 	exe.Close()
 	machine(false)
-	l.want(409, "socket", "GET", "/v1/internal/folders?path="+url.QueryEscape(m.ID+":~"), nil, nil)
+	l.want(409, "socket", "GET", "/v1/internal/folders?path="+url.QueryEscape(atRef(m.ID)+":~"), nil, nil)
 	// Claude at the machine as any agent (away now: not a refusal).
 	if code := l.sat("socket", "channel.create", createBody(api.NewSession{Agent: api.AgentClaude, Cwd: "home-pc-2@" + l.s.ownName() + ":/"}), nil); code == 403 {
 		t.Fatal("claude refused at the machine")

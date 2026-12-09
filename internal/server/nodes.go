@@ -297,14 +297,14 @@ func (s *Server) ownPlace(c caller) string {
 	return ""
 }
 
-// placeOf is p as written (<computer>@<node>:<path>, or <app ID>:<path> as the page writes one at
-// a computer or another Iridium) split into its place (placeID) and the path there.
+// placeOf is p as written (<computer>@<node>:<path>; either side a name or an app ID) split into
+// its place (placeRef) and the path there.
 func (s *Server) placeOf(c caller, p string) (computer, path string, err error) {
 	name, path, ok := place.Split(p)
-	if !ok || name == gate.HostID {
+	if !ok {
 		return "", "", s.bareWhole(c, p)
 	}
-	computer, _, err = s.placeID(c, name)
+	computer, _, err = s.placeRef(c, name)
 	return computer, path, err
 }
 
