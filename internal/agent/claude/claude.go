@@ -7,6 +7,7 @@
 package claude
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"encoding/json"
@@ -69,6 +70,10 @@ type Driver struct {
 	session  string
 	caps     map[string]bool
 	context  int
+	// drafted: the main conversation's words streamed (text_delta) since its last message was
+	// told whole; streamed: words told whole from the stream alone, their frame not come (yet).
+	drafted  strings.Builder
+	streamed string
 }
 
 func New(o Options) *Driver {
@@ -485,8 +490,14 @@ func (d *Driver) feed(line []byte, replay bool) []byte {
 	}
 	var f frame
 	if err := json.Unmarshal(line, &f); err != nil {
-		d.EmitLocked(agent.ProtocolError{Reason: "bad_line", Detail: err.Error()})
-		return nil
+		// A line written twice, its first copy cut off (2.1.337, 2026-12-09: a message's words
+		// lost to it, its draft left being written): the whole copy after it.
+		g := glued(line)
+		if f = (frame{}); g == nil || json.Unmarshal(g, &f) != nil {
+			d.EmitLocked(agent.ProtocolError{Reason: "bad_line", Detail: err.Error()})
+			return nil
+		}
+		d.Note("glued_line")
 	}
 	switch f.Type {
 	case "control_response":
@@ -546,7 +557,25 @@ func (d *Driver) feed(line []byte, replay bool) []byte {
 			}
 			return nil
 		case "content_block_delta":
-		case "message_start", "message_delta", "message_stop", "content_block_stop":
+		case "content_block_stop":
+			// Its frame comes before its stop: words still drafted here never got theirs.
+			if main {
+				d.sealStreamed()
+			}
+			return nil
+		case "message_start":
+			// A message begun again, the words of the one before cut off in the middle (its
+			// stop never came): they are none of it.
+			if !main {
+				return nil
+			}
+			d.streamed = ""
+			if d.drafted.Len() > 0 {
+				d.drafted.Reset()
+				d.EmitLocked(agent.TextDropped{})
+			}
+			return nil
+		case "message_delta", "message_stop":
 			return nil
 		default:
 			d.Note("stream_event/" + ev.Type)
@@ -554,6 +583,8 @@ func (d *Driver) feed(line []byte, replay bool) []byte {
 		}
 		switch {
 		case main && ev.Delta.Type == "text_delta":
+			d.drafted.WriteString(ev.Delta.Text)
+			d.streamed = ""
 			d.EmitLocked(agent.TextDelta{Text: ev.Delta.Text})
 		case main && ev.Delta.Type == "input_json_delta" && ev.Delta.PartialJSON != "":
 			d.EmitLocked(agent.ToolDraftDelta{JSON: ev.Delta.PartialJSON})
@@ -847,15 +878,48 @@ func (d *Driver) assistant(f *frame) {
 		}
 	}
 	if text.Len() > 0 {
-		d.reply = text.String()
-		d.EmitLocked(agent.MessageDone{Text: d.reply})
+		d.drafted.Reset()
+		told := d.streamed
+		d.streamed = ""
+		if d.reply = text.String(); d.reply != told {
+			d.EmitLocked(agent.MessageDone{Text: d.reply})
+		}
 	}
 	// What it said comes before the tool calls it makes.
 	for _, b := range m.Content {
 		if b.Type == "tool_use" {
+			d.sealStreamed()
 			d.EmitLocked(agent.ToolStart{ID: b.ID, Name: b.Name, Input: b.Input})
 		}
 	}
+}
+
+// sealStreamed: words streamed whose message frame never came (a line lost) are whole as they
+// came: told so, never left a draft being written. Their frame, if it comes after all, is not
+// told again.
+func (d *Driver) sealStreamed() {
+	if d.drafted.Len() == 0 {
+		return
+	}
+	d.reply = d.drafted.String()
+	d.drafted.Reset()
+	d.streamed = d.reply
+	d.EmitLocked(agent.MessageDone{Text: d.reply})
+}
+
+// glued is the whole frame of a line that has a cut-off copy of it before it, nil none.
+func glued(line []byte) []byte {
+	start := []byte(`{"type":`)
+	for i := 1; i < len(line); i++ {
+		j := bytes.Index(line[i:], start)
+		if j < 0 {
+			return nil
+		}
+		if i += j; json.Valid(line[i:]) {
+			return line[i:]
+		}
+	}
+	return nil
 }
 
 func (d *Driver) user(f *frame) {
@@ -903,6 +967,9 @@ func (d *Driver) result(f *frame) {
 	}
 	d.EmitLocked(u)
 	d.resulted = true
+	// What a turn cut short was writing is as far as it got (the relay's rest): no message of it.
+	d.drafted.Reset()
+	d.streamed = ""
 	// A subagent in the background holds back idle though the turn waits for you: the turn ends
 	// on its result, unless a queued message runs next (Rhodium §6.1).
 	if d.agents && f.QueuedTurnCount == 0 {
