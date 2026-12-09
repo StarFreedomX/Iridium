@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"errors"
 	"fmt"
+	"github.com/kumoSleeping/iridium/internal/computer/join"
 	"net/http"
 	"path/filepath"
 	"slices"
@@ -194,7 +195,7 @@ const serverNameKey = "server:name"
 // its address, nor the name of the person who linked it: two Iridiums of one person were both
 // that person (kumo, 2026-12-05).
 func (s *Server) ownName() string {
-	return cmp.Or(strings.TrimSpace(s.st.Kept(serverNameKey)), defaultNodeName())
+	return cmp.Or(strings.TrimSpace(s.st.Kept(serverNameKey)), join.MachineName())
 }
 
 // checkOffers: each offer is a kind of agent this Iridium runs (never a role).

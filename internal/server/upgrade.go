@@ -4,7 +4,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
-	"os"
+	"github.com/kumoSleeping/iridium/internal/computer/join"
 	"regexp"
 	"strings"
 
@@ -526,7 +526,7 @@ func (s *Server) upgradeNodeName() error {
 	if s.st.Kept(serverNameKey) != "" {
 		return nil
 	}
-	n := defaultNodeName()
+	n := join.MachineName()
 	// Not CheckName: this node's own name, unset, is the host name already (ownName). Compared
 	// with the nodes' alone (kumo #4310: a computer's or an app's may be the same).
 	for _, e := range s.gate().Access().Endpoints {
@@ -536,19 +536,6 @@ func (s *Server) upgradeNodeName() error {
 		}
 	}
 	return s.st.Keep(serverNameKey, n)
-}
-
-// defaultNodeName is this machine's host name as a node's name: its first label (kumo-mac.local:
-// kumo-mac), as names are written (gate.NormalizeName); Iridium where it is no name (too long,
-// a mark names have not).
-func defaultNodeName() string {
-	h, _ := os.Hostname()
-	h, _, _ = strings.Cut(strings.TrimSpace(h), ".")
-	n, err := gate.NormalizeName(h)
-	if err != nil {
-		return "Iridium"
-	}
-	return n
 }
 
 // upgradeLinkKinds: another Iridium's agent's kind was kept beside its login here

@@ -12,6 +12,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/kumoSleeping/iridium/internal/gate"
 	"io"
 	"net"
 	"net/http"
@@ -186,18 +187,21 @@ func (o *Options) client() *http.Client {
 	return &http.Client{Timeout: 30 * time.Second}
 }
 
-// MachineName is the default name: the host name as a terminal name may be (12 at most).
+// MachineName is this machine's default name, a computer's and a node's alike (docs/node.md
+// "名字"): its host name as a name may be (gate.MaxNameLen at most); machine where that is no
+// name (none left, a reserved one, one letter).
 func MachineName() string {
 	h, _ := os.Hostname()
 	h = strings.TrimSuffix(strings.TrimSuffix(h, ".local"), ".LOCAL")
 	h = regexp.MustCompile(`[^\p{L}\p{N}_-]+`).ReplaceAllString(h, "-")
-	if r := []rune(h); len(r) > 12 {
-		h = string(r[:12])
+	if r := []rune(h); len(r) > gate.MaxNameLen {
+		h = string(r[:gate.MaxNameLen])
 	}
-	if h == "" {
+	n, err := gate.NormalizeName(h)
+	if err != nil {
 		return "machine"
 	}
-	return h
+	return n
 }
 
 func (o *Options) program() string { return o.prog().Self + " " + version.Version }

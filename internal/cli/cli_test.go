@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	irjoin "github.com/kumoSleeping/iridium/internal/computer/join"
 	"net"
 	"net/http"
 	"os"
@@ -19,7 +20,6 @@ import (
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/config"
 	"github.com/kumoSleeping/iridium/internal/discover"
-	"github.com/kumoSleeping/iridium/internal/gate"
 	"github.com/kumoSleeping/iridium/internal/hub"
 	"github.com/kumoSleeping/iridium/internal/place"
 	"github.com/kumoSleeping/iridium/internal/platform"
@@ -522,11 +522,5 @@ func atHost(p string) string { return atComputer("", p) }
 
 // atComputer is path p at computer name of the test's Iridium, written whole.
 func atComputer(name, p string) string {
-	h, _ := os.Hostname()
-	h, _, _ = strings.Cut(strings.TrimSpace(h), ".")
-	n, err := gate.NormalizeName(h)
-	if err != nil {
-		n = "Iridium" // as the server's own (defaultNodeName)
-	}
-	return place.At(name, n) + ":" + p
+	return place.At(name, irjoin.MachineName()) + ":" + p
 }
