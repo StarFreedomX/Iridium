@@ -17,6 +17,16 @@ PORT=${PORT:-7811}
 KEY=$HOME/.ssh/iridium_${NODE}_ed25519
 version=$(sh scripts/version.sh)
 
+# The Go build cache, past 15 GB: emptied before building.
+cache=$("$GO" env GOCACHE)
+if [ -d "$cache" ]; then
+	kb=$(du -sk "$cache" | cut -f1)
+	if [ "$kb" -gt 15728640 ]; then
+		"$GO" clean -cache
+		echo "push-test: Go build cache was $((kb / 1048576)) GB, emptied"
+	fi
+fi
+
 if [ "${NO_WEB:-}" != 1 ]; then
 	(cd web && npm ci --no-audit --no-fund >/dev/null && npm run build >/dev/null && npm run build:app >/dev/null)
 fi
