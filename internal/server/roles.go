@@ -562,7 +562,7 @@ func (s *Server) asRole(req *api.NewSession) (*store.Role, error) {
 func (s *Server) userOf(c caller, via string) (string, bool) {
 	via = cmp.Or(via, c.session)
 	if c.byAgent() || (c.socket && via != "") {
-		o, ok := s.originOf(via)
+		o, ok := s.turnOf(via)
 		if !ok {
 			return "", false
 		}

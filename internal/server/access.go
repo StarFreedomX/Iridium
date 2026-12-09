@@ -36,6 +36,9 @@ type caller struct {
 	script string
 	// far: the computer's app whose session TOKEN it came by (withAgent).
 	far string
+	// linked: the app here of another Iridium that runs this agent, its ir sent on from there
+	// (linkAgent): an agent not run here, whoever's turn it acts for.
+	linked string
 	// web: the browser's session of ir_web (webapp.SessionOf) the request came in.
 	web string
 	// record: another Iridium's login reads this session's record, an agent's of a channel
@@ -91,7 +94,7 @@ func (s *Server) withAgent(next http.Handler) http.Handler {
 			return
 		}
 		c := caller{Identity: gate.HostIdentity, agent: true, session: id.Session, far: id.App}
-		if o, ok := s.originOf(c.session); ok && o.App != gate.HostID {
+		if o, ok := s.actsAs(c.session); ok {
 			c.Identity = o
 		}
 		c.Identity.Session = id.Session
@@ -124,7 +127,7 @@ func (s *Server) socketHandler(mux http.Handler) http.Handler {
 		}
 		// An agent's ir acts for its session's turn: as the login that turn is for (origin.go).
 		if c.session != "" {
-			if o, ok := s.originOf(c.session); ok && o.App != gate.HostID {
+			if o, ok := s.actsAs(c.session); ok {
 				c.Identity = o
 				c.agent = true
 			}
