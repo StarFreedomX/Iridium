@@ -60,6 +60,8 @@ type Peer interface {
 	// Choices: what a session of the login shared with it may be started with (its models,
 	// efforts), asked before it is opened.
 	Choices(ctx context.Context, login string) (api.AgentChoices, error)
+	// PeerUsage returns only this peer's consumption, grouped by UTC hour.
+	PeerUsage(ctx context.Context, days int) (PeerUsage, error)
 	// From is where what it gives session id in call c comes from here (session.From): its
 	// words are its own, whoever said them there; whose the call is there (c.Who) the login of it
 	// they came by, its use counted to (docs/link.md "用量").
@@ -82,7 +84,7 @@ type Peer interface {
 // it is of: a session, run for that Iridium (Owns); a folder's file, in a shared group's folder
 // (PeerFolders).
 var PeerCalls = map[string]bool{
-	"Open": true, "Close": true, "Choices": true,
+	"Open": true, "Close": true, "Choices": true, "PeerUsage": true,
 	"Folders": true, "FolderList": true, "FolderStat": true, "FolderRead": true, "FolderWritePart": true, "FolderMkdir": true,
 }
 

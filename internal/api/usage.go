@@ -13,7 +13,25 @@ type Usage struct {
 	// removed one is not). Until S2 adds the login to usage, a row is by one ID.
 	Terminals map[string]UsageWho `json:"terminals"`
 	// Channels: by=channel, the rows' channels' names (title, else nick), by ID; one deleted is not there.
-	Channels map[string]string `json:"channels,omitempty"`
+	Channels     map[string]string `json:"channels,omitempty"`
+	HasCrossNode bool              `json:"hasCrossNode,omitempty"`
+	PeerQuotas   []PeerQuota       `json:"peerQuotas,omitempty"`
+	StaleNodes   []UsageNode       `json:"staleNodes,omitempty"`
+}
+
+// UsageNode names a peer whose usage could not be refreshed. At is the cached snapshot time in ms.
+type UsageNode struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	At   int64  `json:"at"`
+}
+
+// PeerQuota contains the quota of the agents a linked node shares here, at the last snapshot.
+type PeerQuota struct {
+	ID     string       `json:"id"`
+	Name   string       `json:"name"`
+	At     int64        `json:"at"`
+	Agents []AgentQuota `json:"agents"`
 }
 
 // UsageRow is one day's use by one terminal of one agent's model. Turns counts each turn once per

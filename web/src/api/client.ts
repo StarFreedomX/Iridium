@@ -699,7 +699,7 @@ export const api = {
   removePasskey: (login: string, id: string) => write<{ ok: boolean }>("DELETE", `/v1/internal/apps/ir_web/logins/${enc(login)}/passkeys/${enc(id)}`),
 
   /** GET /v1/internal/usage: the last days' tokens by day, app, agent and model; terminal: one app only; by hour: the last 24 hours'; by weekhour: by weekday and hour; node: only the turns run at that Iridium (its ID); session: where that session runs (another Iridium's, asked of it). */
-  usage: (days: number, terminal?: string, by?: "hour" | "weekhour", node?: string, session?: string) => get<Usage>(`/v1/internal/usage?days=${days}${terminal ? `&app=${enc(terminal)}` : ""}${by ? `&by=${by}` : ""}${node ? `&node=${enc(node)}` : ""}${session ? `&session=${enc(session)}` : ""}`),
+  usage: (days: number, terminal?: string, by?: "hour" | "weekhour", node?: string, session?: string, scope?: "agents" | "used") => get<Usage>(`/v1/internal/usage?days=${days}${terminal ? `&app=${enc(terminal)}` : ""}${by ? `&by=${by}` : ""}${node ? `&node=${enc(node)}` : ""}${session ? `&session=${enc(session)}` : ""}${scope === "used" ? "&scope=used" : ""}`),
   /** GET /v1/internal/quota: each agent's account as last read, its quota windows or its balance. */
   quota: () => get<Quota>("/v1/internal/quota"),
   /** GET /v1/internal/sessions/{id}/quota: the account session id's agent runs under where it runs (another Iridium's, asked of it); refresh: read now first. */

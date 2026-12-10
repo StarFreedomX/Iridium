@@ -4,12 +4,14 @@
 // the last five hours, 7 天: the last seven days; from its reset time back when it has one) is
 // read in the usage: that agent's tokens (of the window's models, for one of some models) by
 // source, the percent split in those shares; 来源不明 as the list has it. What the list has no
-// colour for is 其他. Pure attribution (shares) for tests; the rows for the page (usage.tsx).
-import type { Agent, AgentQuota, QuotaWindow, Usage, UsageRow } from "./api/types.gen";
+// colour for is 其他. Under 本机使用, each linked node that shares agents here appears in its own
+// separated group under its face and name. Pure attribution (shares) for tests; the rows for the
+// page (usage.tsx).
+import type { Agent, AgentQuota, PeerQuota, QuotaWindow, Usage, UsageRow } from "./api/types.gen";
 import { t, useLang } from "./i18n";
 import { windowNote } from "./chat/meters";
-import { quotaKey, windowName } from "./quota";
-import { AGENTS, cn, Logo, Tip } from "./ui";
+import { quotaKey, quotaRead, windowName } from "./quota";
+import { AGENTS, cn, Logo, PeerFace, ServerFace, Tip } from "./ui";
 
 /** The 其他 part's key: turns no source is known for. */
 export const OTHER = "\u0002other";
@@ -63,6 +65,8 @@ export function shares(agent: Agent, w: QuotaWindow, u: Usage | undefined, known
 
 /** A row's tone at its end: the percent's text, amber from 80%, red from 95% (as the bars elsewhere). */
 const toneText = (pct: number) => (pct >= 95 ? "text-err" : pct >= 80 ? "text-need" : "text-ink");
+/** A peer window's solid fill: neutral ink under 80%, amber from 80%, red from 95% (as meters.tsx). */
+const toneFill = (pct: number) => (pct >= 95 ? "var(--err)" : pct >= 80 ? "var(--need)" : "var(--ink-3)");
 
 /** One window: its agent's logo and name, the percent used; under it the bar, its used part in
  *  its sources' colours, gliding as they change. */
@@ -91,36 +95,123 @@ function ShareRow({ agent, w, label, parts, color, name }: { agent: Agent; w: Qu
   );
 }
 
+/** One window of a linked peer's account: its total percent alone (this node does not see the
+ *  peer's other callers, so the bar is not split by local sources). */
+function PeerRow({ agent, w, label }: { agent: Agent; w: QuotaWindow; label: string }) {
+  const pct = Math.max(0, Math.min(100, Math.round(w.percent)));
+  const note = windowNote(w, useLang());
+  return (
+    <li className="flex flex-col gap-1.5">
+      <span className="flex h-4 min-w-0 items-center gap-2 text-xs">
+        <Logo agent={agent} size={12} />
+        <span className="min-w-0 flex-1 truncate text-ink-2" title={label}>
+          {label}
+        </span>
+        {note && <span className="shrink-0 text-ink-4 tabular-nums">{note}</span>}
+        <span className={cn("shrink-0 tabular-nums transition-colors duration-(--dur-2)", toneText(pct))}>{pct}%</span>
+      </span>
+      <span role="meter" aria-label={label} aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100} className="flex h-1.5 w-full overflow-hidden rounded-full bg-fill">
+        {pct > 0 && <span className="block h-full shrink-0 rounded-full transition-[width] duration-(--dur-4) ease-(--ease-out)" style={{ width: `${pct}%`, background: toneFill(pct) }} />}
+      </span>
+    </li>
+  );
+}
+
 /** Every agent's quota windows under the 模型 table, named without the account: the server gives
  *  each agent's the account it is logged in to alone (kumo, 2026-12-09). qs: the accounts read
- *  (quotaRead); hour, week:
- *  the usage of the last 24 hours by hour and of the last 7 days by day (byVia's); hidden: the
- *  harnesses taken out of the page. Nothing read: nothing drawn. */
-export function UsageQuota({ qs, hour, week, hidden, order, color, name }: { qs: AgentQuota[]; hour: Usage | undefined; week: Usage | undefined; hidden: ReadonlySet<Agent>; order: readonly string[]; color: (id: string) => string | undefined; name: (id: string) => string }) {
+ *  (quotaRead); hour, week: the usage of the last 24 hours by hour and of the last 7 days by day
+ *  (byVia's); hidden: the harnesses taken out of the page; peers: linked nodes' offered agents'
+ *  quotas when viewing 本机使用. Nothing read: nothing drawn. */
+export function UsageQuota({
+  qs,
+  hour,
+  week,
+  hidden,
+  order,
+  color,
+  name,
+  selfName,
+  peers,
+  peerMeta,
+}: {
+  qs: AgentQuota[];
+  hour: Usage | undefined;
+  week: Usage | undefined;
+  hidden: ReadonlySet<Agent>;
+  order: readonly string[];
+  color: (id: string) => string | undefined;
+  name: (id: string) => string;
+  selfName?: string;
+  peers?: PeerQuota[];
+  peerMeta?: (id: string) => { avatar?: string; stale?: string } | undefined;
+}) {
   useLang();
   const shown = AGENTS.flatMap((a) => (hidden.has(a) ? [] : qs.filter((q) => q.agent === a && q.windows.length > 0)));
-  if (!shown.length) return null;
+  const peerGroups = (peers ?? [])
+    .map((p) => {
+      const agents = quotaRead({ agents: p.agents });
+      return {
+        ...p,
+        shown: AGENTS.flatMap((a) => (hidden.has(a) ? [] : agents.filter((q) => q.agent === a && q.windows.length > 0))),
+      };
+    })
+    .filter((p) => p.shown.length > 0);
+  if (!shown.length && !peerGroups.length) return null;
   const known = (id: string) => !!color(id);
   const paint = (id: string) => (id === OTHER ? "var(--ink-4)" : (color(id) ?? "var(--ink-4)"));
   const named = (id: string) => (id === OTHER ? t("usage.other") : name(id));
+  const localRows = shown.flatMap((q) =>
+    q.windows.map((w) => (
+      <ShareRow
+        key={quotaKey(q, w)}
+        agent={q.agent}
+        w={w}
+        label={windowName(q.agent, w)}
+        parts={shares(q.agent, w, w.group === "session" ? hour : week, known, order)}
+        color={paint}
+        name={named}
+      />
+    )),
+  );
+  if (!peerGroups.length) {
+    return (
+      <section aria-label={t("quota.title")} className="g-fade flex flex-col gap-2">
+        <span className="text-[length:calc(11px*var(--s))] leading-6 text-ink-4">{t("quota.title")}</span>
+        <ul className="m-0 flex list-none flex-col gap-3 p-0">{localRows}</ul>
+      </section>
+    );
+  }
   return (
-    <section aria-label={t("quota.title")} className="g-fade flex flex-col gap-2">
+    <section aria-label={t("quota.title")} className="g-fade flex flex-col gap-3">
       <span className="text-[length:calc(11px*var(--s))] leading-6 text-ink-4">{t("quota.title")}</span>
-      <ul className="m-0 flex list-none flex-col gap-3 p-0">
-        {shown.flatMap((q) =>
-          q.windows.map((w) => (
-            <ShareRow
-              key={quotaKey(q, w)}
-              agent={q.agent}
-              w={w}
-              label={windowName(q.agent, w)}
-              parts={shares(q.agent, w, w.group === "session" ? hour : week, known, order)}
-              color={paint}
-              name={named}
-            />
-          )),
+      <div className="flex flex-col gap-4">
+        {shown.length > 0 && (
+          <div className="flex flex-col gap-2.5">
+            <div className="flex items-center gap-2">
+              <ServerFace size={18} />
+              <span className="min-w-0 flex-1 truncate text-xs font-medium text-ink">{selfName || t("group.here")}</span>
+            </div>
+            <ul className="m-0 flex list-none flex-col gap-3 p-0 pl-6">{localRows}</ul>
+          </div>
         )}
-      </ul>
+        {peerGroups.map((p, i) => {
+          const meta = peerMeta?.(p.id);
+          return (
+            <div key={p.id} className={cn("flex flex-col gap-2.5", (i > 0 || shown.length > 0) && "border-t border-edge pt-3.5")}>
+              <div className="flex items-center gap-2">
+                <PeerFace src={meta?.avatar} size={18} id={p.id} name={p.name} />
+                <span className="min-w-0 flex-1 truncate text-xs font-medium text-ink">{p.name}</span>
+                {meta?.stale && <span className="shrink-0 text-[length:calc(11px*var(--s))] text-ink-4 tabular-nums">{meta.stale}</span>}
+              </div>
+              <ul className="m-0 flex list-none flex-col gap-3 p-0 pl-6">
+                {p.shown.flatMap((q) =>
+                  q.windows.map((w) => <PeerRow key={`${p.id}:${quotaKey(q, w)}`} agent={q.agent} w={w} label={windowName(q.agent, w)} />),
+                )}
+              </ul>
+            </div>
+          );
+        })}
+      </div>
     </section>
   );
 }

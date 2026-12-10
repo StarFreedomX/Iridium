@@ -3522,6 +3522,26 @@ export interface Usage {
    * Channels: by=channel, the rows' channels' names (title, else nick), by ID; one deleted is not there.
    */
   channels?: { [key: string]: string};
+  hasCrossNode?: boolean;
+  peerQuotas?: PeerQuota[];
+  staleNodes?: UsageNode[];
+}
+/**
+ * UsageNode names a peer whose usage could not be refreshed. At is the cached snapshot time in ms.
+ */
+export interface UsageNode {
+  id: string;
+  name: string;
+  at: number /* int64 */;
+}
+/**
+ * PeerQuota contains the quota of the agents a linked node shares here, at the last snapshot.
+ */
+export interface PeerQuota {
+  id: string;
+  name: string;
+  at: number /* int64 */;
+  agents: AgentQuota[];
 }
 /**
  * UsageRow is one day's use by one terminal of one agent's model. Turns counts each turn once per

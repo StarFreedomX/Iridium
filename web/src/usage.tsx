@@ -45,22 +45,38 @@ export const dollars = (n: number) => (n >= 1000 ? `$${Math.round(n).toLocaleStr
 /** 1: the last 24 hours, a bar an hour (the user, 2026-11-08); else a bar a day. */
 const RANGES = [1, 7, 30] as const;
 
-/** The last days' usage. The last answer stays while another range loads. */
-export const usageQ = (days: number, at: UsageAt = {}) => ({ queryKey: ["usage", days, at.node ?? "", at.session ?? ""], staleTime: 30_000, ...keptQuery(`usage:${days}:${at.node ?? ""}${at.session ? `:${at.session}` : ""}`, () => api.usage(days, undefined, days === 1 ? "hour" : undefined, at.node, at.session)) });
-const useUsage = (days: number, at: UsageAt) => useQuery({ ...usageQ(days, at), placeholderData: keepPreviousData });
+type UsageScope = "agents" | "used";
+const keptScope = (): UsageScope => kept("usage.scope") === "used" ? "used" : "agents";
+
+/** Keep the two scopes separate in memory and on disk. */
+export const usageQ = (days: number, at: UsageAt = {}, scope: UsageScope = "agents") => ({
+  queryKey: ["usage", scope, at.node ?? "", at.session ?? "", days],
+  staleTime: 30_000,
+  ...keptQuery(`usage:${days}:${at.node ?? ""}${at.session ? `:${at.session}` : ""}${scope === "used" ? ":used" : ""}`, () => api.usage(days, undefined, days === 1 ? "hour" : undefined, at.node, at.session, scope)),
+});
+const useUsage = (days: number, at: UsageAt, scope: UsageScope) => useQuery({
+  ...usageQ(days, at, scope),
+  placeholderData: keepPreviousData,
+});
 /** The range the page opens on, days. */
 const FIRST_RANGE = 7;
 /** What the page first draws, asked for ahead of it as a key to it is pointed at or pressed
  *  (docs/前端设计规范.md "弹窗、页面打开时就是完整的"): everyone's, as that key asks. */
 export const usageAhead = (at?: UsageAt) => {
-  void queryClient.prefetchQuery(usageQ(FIRST_RANGE, at));
-  // Everyone's here: its 额度 too, and the last hours' usage its 5 小时 windows are split by.
+  const scope = at?.node || at?.session ? "agents" : keptScope();
+  void queryClient.prefetchQuery(usageQ(FIRST_RANGE, at, scope));
+  // Everyone's here: its 额度 too, and the local usage its 5 小时 / 7 天 windows are split by.
   if (at?.node || at?.session || !manages(queryClient.getQueryData<Me>(["me"]))) return;
   void queryClient.prefetchQuery(usageQ(1));
+  if (scope === "used") void queryClient.prefetchQuery(usageQ(FIRST_RANGE));
   void queryClient.prefetchQuery(quotaQ);
 };
 /** The last days' usage by weekday and hour: the heat map's. */
-const heatQ = (days: number, at: UsageAt = {}) => ({ queryKey: ["usage", days, at.node ?? "", at.session ?? "", "weekhour"], queryFn: () => api.usage(days, undefined, "weekhour", at.node, at.session), staleTime: 30_000 });
+const heatQ = (days: number, at: UsageAt, scope: UsageScope) => ({
+  queryKey: ["usage", scope, at.node ?? "", at.session ?? "", days, "weekhour"],
+  queryFn: () => api.usage(days, undefined, "weekhour", at.node, at.session, scope),
+  staleTime: 30_000,
+});
 /** The name of where the usage was asked for (route.ts UsageAt): the Iridium the turns ran at,
  *  or the one the session runs at, as the apps name it; "" everyone's here. */
 export function usePlaceName(at: UsageAt): string {
@@ -233,7 +249,7 @@ function paint(ids: string[]): Map<string, string> {
 const hourly = (key: string) => key.includes("T");
 /** A formatter for the page's language, made once: a new one each call was the chart's cost. */
 const fmts = new Map<string, Intl.DateTimeFormat>();
-const fmt = (kind: "hm" | "md" | "mdw" | "w" | "ws", o: Intl.DateTimeFormatOptions) => {
+const fmt = (kind: "hm" | "md" | "mdw" | "w" | "ws" | "stamp", o: Intl.DateTimeFormatOptions) => {
   const k = `${document.documentElement.lang} ${kind}`;
   let f = fmts.get(k);
   if (!f) fmts.set(k, (f = new Intl.DateTimeFormat(document.documentElement.lang || undefined, o)));
@@ -365,7 +381,10 @@ export function UsagePage() {
   // another Iridium's (asked of it), its name by the title.
   const where = useUsageAt();
   const place = usePlaceName(where);
-  const q = useUsage(days, where);
+  const here = !where.node && !where.session;
+  const [preference, setScope] = useKept<UsageScope>("usage.scope", ["agents", "used"], "agents");
+  const scope = here ? preference : "agents";
+  const q = useUsage(days, where, scope);
   // What came by an app, a source of its own (usagevia.ts).
   const u = useMemo(() => byVia(q.data), [q.data]);
   const m = MEASURES[metric];
@@ -373,27 +392,34 @@ export function UsagePage() {
   // all at once, the bars rising (the user, 2026-11-08: not half the old and half the new).
   const range = u ? (hourly(u.days[0] ?? "") ? 1 : u.days.length) : days;
   const heat = view === "heat" && range > 1;
-  const hq = useQuery({ ...heatQ(range, where), enabled: heat, placeholderData: keepPreviousData });
+  const hq = useQuery({ ...heatQ(range, where, scope), enabled: heat, placeholderData: keepPreviousData });
   const hu = useMemo(() => byVia(hq.data), [hq.data]);
-  // The other ranges asked for once this one is in: chosen, they are at hand.
+  // The other ranges (and the other scope when linked) asked for once this one is in: chosen, they are at hand.
   const qc = useQueryClient();
   const came = !!u;
+  const cross = !!u?.hasCrossNode;
   useEffect(() => {
     if (!came) return;
     const id = setTimeout(() => {
-      RANGES.forEach((n) => void qc.prefetchQuery(usageQ(n, where)));
-      if (view === "heat") RANGES.forEach((n) => n > 1 && void qc.prefetchQuery(heatQ(n, where)));
+      RANGES.forEach((n) => void qc.prefetchQuery(usageQ(n, where, scope)));
+      if (view === "heat") RANGES.forEach((n) => n > 1 && void qc.prefetchQuery(heatQ(n, where, scope)));
+      if (here && cross) {
+        const otherScope: UsageScope = scope === "agents" ? "used" : "agents";
+        void qc.prefetchQuery(usageQ(days, where, otherScope));
+        if (view === "heat" && days > 1) void qc.prefetchQuery(heatQ(days, where, otherScope));
+      }
     }, 300);
     return () => clearTimeout(id);
-  }, [came, qc, view, where]);
+  }, [came, cross, days, here, qc, view, where, scope]);
   const rows = useMemo(() => (u?.rows ?? []).filter((r) => !hidden.has(r.agent)), [u, hidden]);
   // The quota of this Iridium's accounts (everyone's here alone), each window's used part split by
-  // who used it in its span: the last 24 hours by hour (5 小时), the last 7 days (7 天).
-  const here = !where.node && !where.session;
+  // who used it in its span: the last 24 hours by hour (5 小时), the last 7 days (7 天). Under
+  // 本机使用, peer nodes' offered agents' quotas appear alongside in separated server groups.
+  const appsData = useApps().data;
   const quota = quotaRead(useQuota());
   // Opened, each agent's quota read again (refreshQuota: once a minute at most), drawn meanwhile
   // as last read (docs/前端设计规范.md "额度在打开时读").
-  const refreshQuota = useRefreshQuota(useApps().data?.apps.find((a) => a.host)?.computer?.agents);
+  const refreshQuota = useRefreshQuota(appsData?.apps.find((a) => a.host)?.computer?.agents);
   useEffect(() => void (here && refreshQuota()), [here]);
   const hourQ = useQuery({ ...usageQ(1), enabled: here && quota.length > 0 }).data;
   const weekQ = useQuery({ ...usageQ(7), enabled: here && quota.length > 0 }).data;
@@ -515,6 +541,30 @@ export function UsagePage() {
   );
   const other = metric === "cost" ? t("usage.tokens", { n: tokens(totalOf(sum)) }) : sum.cost > 0 ? dollars(sum.cost) : "";
   const figures = [other, t("usage.turns", { n: sum.turns }), hit && t("usage.hit", { n: hit })].filter(Boolean).join(" · ");
+  const showScope = here && (u?.hasCrossNode || scope === "used");
+  const scopeSwitch = showScope && (
+    <Scopes
+      value={scope}
+      onChange={(value) => {
+        if (value === scope) return;
+        capture();
+        setOff(new Set());
+        setDay(null);
+        setScope(value);
+      }}
+    />
+  );
+  const staleTime = (at: number) => fmt("stamp", { hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(at);
+  const staleById = useMemo(() => new Map((u?.staleNodes ?? []).map((n) => [n.id, n.at])), [u?.staleNodes]);
+  const staleText = here && scope === "used" && u?.staleNodes?.map(({ name, at }) => at
+    ? t("usage.cachedAt", { node: name, time: staleTime(at) })
+    : t("usage.offlineNode", { node: name })).join(" · ");
+  const staleNote = staleText && (
+    <p className="m-0 flex min-w-0 items-center gap-1.5 text-xs text-ink-3 tabular-nums" title={staleText}>
+      <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-ink-4" />
+      <span className="min-w-0 truncate">{staleText}</span>
+    </p>
+  );
   const metricPills = (
     <Pills
       label={t("usage.metric")}
@@ -557,7 +607,23 @@ export function UsagePage() {
   ];
   // Its sources named and coloured as the list names and colours them.
   const quotaShares = here && (
-    <UsageQuota qs={quota} hour={hourU} week={weekU} hidden={hidden} order={s.order} color={(id) => colors.get(id)} name={(id) => who(u?.terminals[id] ? u : weekU, id).name} />
+    <UsageQuota
+      qs={quota}
+      hour={hourU}
+      week={weekU}
+      hidden={hidden}
+      order={s.order}
+      color={(id) => colors.get(id)}
+      name={(id) => who(u?.terminals[id] ? u : weekU, id).name}
+      selfName={appsData?.ownName}
+      peers={scope === "used" ? u?.peerQuotas : undefined}
+      peerMeta={(id) => {
+        const avatar = appsData?.apps.find((a) => a.id === id)?.avatar ?? u?.terminals[id]?.avatar;
+        const at = staleById.get(id);
+        const stale = at === undefined ? undefined : at > 0 ? t("usage.cachedShort", { time: staleTime(at) }) : t("usage.offlineShort");
+        return { avatar, stale };
+      }}
+    />
   );
   const figure = u && <Figure text={metric === "cost" ? dollars(total) : tokens(Math.round(total))} k={metric} />;
   const chart = !u ? (
@@ -624,10 +690,11 @@ export function UsagePage() {
           close key (kumo, 2026-12-06: a press beside the window shuts it): narrow, the line only
           for another computer's name, the turning mark on the choices' line. */}
       <Dialog.Title className="sr-only">{place ? `${t("usage.title")} · ${place}` : t("usage.title")}</Dialog.Title>
-      {(wide || place) && (
+      {(wide || place || showScope) && (
         <header className="flex h-12 shrink-0 items-center gap-1 px-3 pointer-coarse:h-13">
           {/* No title at its top left (kumo, 2026-11-27): the window says what it is; another
               computer's, its name in its place. */}
+          {scopeSwitch}
           <span className="min-w-0 flex-1 truncate text-sm text-ink-3">{place}</span>
           {wide && fetching}
           {wide && (
@@ -639,7 +706,7 @@ export function UsagePage() {
         </header>
       )}
       {!wide && (
-        <div className={cn("flex h-9 shrink-0 items-center gap-2 px-3", !place && "mt-3")}>
+        <div className={cn("flex h-9 shrink-0 items-center gap-2 px-3", !place && !showScope && "mt-3")}>
           <Ranges value={days} onChange={(n) => (capture(), setDays(n), setDay(null))} />
           <span className="flex min-w-0 flex-1 justify-center">{fetching}</span>
           <Harnesses on={(a) => !hidden.has(a)} onToggle={(a) => (capture(), toggleHarness(a))} onOnly={(a) => (capture(), onlyHarness(a))} />
@@ -678,7 +745,7 @@ export function UsagePage() {
                   )}
                 </div>
                 <div className="flex min-w-0 flex-col gap-2">
-                  <div className="flex h-7 items-center justify-end">{viewPills}</div>
+                  <div className="flex h-7 items-center gap-2">{staleNote}<div className="ml-auto">{viewPills}</div></div>
                   {chart}
                 </div>
               </section>
@@ -734,7 +801,7 @@ export function UsagePage() {
                     </div>
                   </div>
                 )}
-                <div className="flex flex-col gap-1">{chart}</div>
+                <div className="flex min-w-0 flex-col gap-1">{staleNote}{chart}</div>
               </section>
               {list}
               {quotaShares}
@@ -792,6 +859,30 @@ function useHold(onTap: () => void, onHold: () => void) {
 
 /** Pressed keys: no text selected, no callout over the avatar. */
 const PRESS = "touch-manipulation select-none [-webkit-touch-callout:none]";
+
+const SCOPES: readonly UsageScope[] = ["used", "agents"];
+
+/** The usage scopes in the header, sharing Ranges' height and gliding lifted pill. */
+function Scopes({ value, onChange }: { value: UsageScope; onChange: (v: UsageScope) => void }) {
+  const at = Math.max(0, SCOPES.indexOf(value));
+  return (
+    <div role="radiogroup" aria-label={t("usage.scope")} className="relative -ml-1 grid shrink-0 grid-cols-2">
+      <span aria-hidden className="absolute inset-y-0 left-0 w-1/2 rounded-full g-picked transition-transform duration-(--dur-3) ease-(--ease-out)" style={{ transform: `translateX(${at * 100}%)` }} />
+      {SCOPES.map((s) => (
+        <button
+          key={s}
+          type="button"
+          role="radio"
+          aria-checked={s === value}
+          onClick={() => onChange(s)}
+          className={cn("g-press relative h-7 px-2.5 text-xs whitespace-nowrap transition-colors duration-(--dur-2) pointer-coarse:h-9", s === value ? "font-medium text-ink" : "text-ink-3 hover:text-ink")}
+        >
+          {s === "used" ? t("usage.usedHere") : t("usage.hostedHere")}
+        </button>
+      ))}
+    </div>
+  );
+}
 
 /** The ranges as words, the one chosen in ink on a soft pill that glides to the next. */
 function Ranges({ value, onChange }: { value: number; onChange: (n: number) => void }) {

@@ -1197,6 +1197,8 @@ type UsageOf struct {
 	Sessions  func(session string) bool
 	Channel   string
 	ByChannel bool
+	// Include selects turns by the session and channel that were recorded together.
+	Include func(session, channel string) bool
 }
 
 // UsageSessionsUnplaced are the sessions of the usage rows that say no computer (from before 58).
@@ -1406,6 +1408,9 @@ func (s *Store) UsageBy(at int64, bucket func(time.Time) string, price Price, of
 	var out []UsageDay
 	for _, r := range usage {
 		if of.Keep != nil && !of.Keep(r.machine) || of.Sessions != nil && !of.Sessions(r.session) {
+			continue
+		}
+		if of.Include != nil && !of.Include(r.session, r.channel) {
 			continue
 		}
 		k := r.key

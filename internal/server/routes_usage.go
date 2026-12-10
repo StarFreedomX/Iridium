@@ -88,16 +88,30 @@ func (s *Server) usage(w http.ResponseWriter, r *http.Request) {
 		}
 		keep = func(m string) bool { return m == at }
 	}
-	of := store.UsageOf{Keep: keep, ByChannel: by == "channel"}
-	// channel=<ID>: only the turns for that channel (kumo, 2026-12-04), for one who sees it.
-	if ch := r.URL.Query().Get("channel"); ch != "" {
-		if !s.seesUsageOf(c, ch) {
-			refuse(w, http.StatusNotFound, "not_found", "no such channel")
-			return
-		}
-		of.Channel = ch
+	of := store.UsageOf{Keep: keep, ByChannel: by == "channel", Channel: r.URL.Query().Get("channel")}
+	scope := r.URL.Query().Get("scope")
+	if keep != nil {
+		scope = "agents" // A particular computer keeps its own scope.
 	}
-	out, err := s.usageOf(days, by, of, only...)
+	if scope != "" && scope != "agents" && scope != "used" {
+		fail(w, http.StatusBadRequest, "scope is agents or used")
+		return
+	}
+	if scope == "used" && (days > peerUsageDays || of.Channel != "" || !slices.Contains([]string{"", "hour", "weekhour"}, by)) {
+		fail(w, http.StatusBadRequest, "scope=used supports up to 30 days, by day, hour or weekhour")
+		return
+	}
+	if of.Channel != "" && !s.seesUsageOf(c, of.Channel) {
+		refuse(w, http.StatusNotFound, "not_found", "no such channel")
+		return
+	}
+	var out api.Usage
+	var err error
+	if keep == nil && of.Channel == "" && !of.ByChannel {
+		out, err = s.scopedUsage(r.Context(), days, by, scope == "used", only)
+	} else {
+		out, err = s.usageOf(days, by, of, only...)
+	}
 	if err != nil {
 		fail(w, http.StatusInternalServerError, err.Error())
 		return
@@ -108,14 +122,24 @@ func (s *Server) usage(w http.ResponseWriter, r *http.Request) {
 // usageOf is the usage GET /v1/internal/usage answers: the last days' (by: by day, hour or
 // weekhour; of narrows the rows), only those of the apps and logins only names ("": everyone's).
 func (s *Server) usageOf(days int, by string, of store.UsageOf, only ...string) (api.Usage, error) {
+	return s.usageIn(usagePeriod(time.Now(), days, by), of, only)
+}
+
+const usageHour = "2006-01-02T15"
+
+type usageWindow struct {
+	days         []string
+	since, until time.Time
+	bucket       func(time.Time) string
+}
+
+func usagePeriod(now time.Time, days int, by string) usageWindow {
 	hourly := by == "hour"
-	now := time.Now()
 	y, m, d := now.Date()
-	n, step, format := days, func(i int) time.Time { return time.Date(y, m, d-days+1+i, 0, 0, 0, 0, time.Local) }, time.DateOnly
+	n, step, format := days, func(i int) time.Time { return time.Date(y, m, d-days+1+i, 0, 0, 0, 0, now.Location()) }, time.DateOnly
 	if hourly {
-		const hourKey = "2006-01-02T15"
 		h := now.Hour()
-		n, step, format = 24, func(i int) time.Time { return time.Date(y, m, d, h-23+i, 0, 0, 0, time.Local) }, hourKey
+		n, step, format = 24, func(i int) time.Time { return time.Date(y, m, d, h-23+i, 0, 0, 0, now.Location()) }, usageHour
 	}
 	bucket := func(t time.Time) string { return t.Format(format) }
 	if by == "weekhour" && !hourly {
@@ -127,31 +151,45 @@ func (s *Server) usageOf(days int, by string, of store.UsageOf, only ...string) 
 			return fmt.Sprintf("%dT%02d", wd, t.Hour())
 		}
 	}
+	labels := make([]string, n)
+	for i := range labels {
+		labels[i] = step(i).Format(format)
+	}
+	return usageWindow{days: labels, since: step(0), until: step(n), bucket: bucket}
+}
+
+func (s *Server) usagePrice() store.Price {
 	var price store.Price
 	if s.Prices != nil {
 		price = s.Prices.Cost
 	}
-	got, err := s.st.UsageBy(step(0).UnixMilli(), bucket, price, of, only...)
+	return price
+}
+
+func usageRow(u store.UsageDay) api.UsageRow {
+	return api.UsageRow{Day: u.Day, Terminal: u.Terminal, Via: u.Via, Node: u.Machine, Agent: api.Agent(u.Agent), Model: u.Model, Turns: u.Turns, Input: u.Input, Output: u.Output, CacheRead: u.CacheRead, CacheWrite: u.CacheWrite, CostUSD: u.CostUSD, CLI: u.Source == store.SourceCLI}
+}
+
+func (s *Server) nameUsage(out *api.Usage, id string) {
+	if _, done := out.Terminals[id]; done || id == "" {
+		return
+	}
+	if w, ok := s.usageWho(id); ok {
+		out.Terminals[id] = w
+	}
+}
+
+func (s *Server) usageIn(window usageWindow, of store.UsageOf, only []string) (api.Usage, error) {
+	got, err := s.st.UsageBy(window.since.UnixMilli(), window.bucket, s.usagePrice(), of, only...)
 	if err != nil {
 		return api.Usage{}, err
 	}
-	out := api.Usage{Days: make([]string, n), Rows: make([]api.UsageRow, 0, len(got)), Terminals: map[string]api.UsageWho{}}
-	for i := range n {
-		out.Days[i] = step(i).Format(format)
-	}
-	name := func(id string) {
-		if _, done := out.Terminals[id]; done || id == "" {
-			return
-		}
-		if w, ok := s.usageWho(id); ok {
-			out.Terminals[id] = w
-		}
-	}
+	out := api.Usage{Days: window.days, Rows: make([]api.UsageRow, 0, len(got)), Terminals: map[string]api.UsageWho{}}
 	for _, u := range got {
-		out.Rows = append(out.Rows, api.UsageRow{Day: u.Day, Terminal: u.Terminal, Via: u.Via, Node: u.Machine, Agent: api.Agent(u.Agent), Model: u.Model, Turns: u.Turns, Input: u.Input, Output: u.Output, CacheRead: u.CacheRead, CacheWrite: u.CacheWrite, CostUSD: u.CostUSD, CLI: u.Source == store.SourceCLI})
-		name(u.Terminal)
-		name(u.Via)
-		name(u.Machine)
+		out.Rows = append(out.Rows, usageRow(u))
+		s.nameUsage(&out, u.Terminal)
+		s.nameUsage(&out, u.Via)
+		s.nameUsage(&out, u.Machine)
 	}
 	if of.ByChannel {
 		out.Channels = map[string]string{}
@@ -164,7 +202,7 @@ func (s *Server) usageOf(days int, by string, of store.UsageOf, only ...string) 
 		}
 	}
 	for _, id := range only { // asked for: named even with no use
-		name(id)
+		s.nameUsage(&out, id)
 	}
 	return out, nil
 }

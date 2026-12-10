@@ -43,7 +43,7 @@ type Remote struct {
 	OnState func(key string, value json.RawMessage)
 	OnDraft func(api.DraftEvent)
 	// OnConnect is told each time that Iridium connects, its hello had.
-	OnConnect func()
+	OnConnect func(context.Context)
 	// Takes is what this Iridium takes of that one beyond the calls (Hello.Takes), told it as it
 	// connects.
 	Takes []string
@@ -87,6 +87,31 @@ func (r *Remote) Gives(what string) bool {
 	return slices.Contains(r.hello.Gives, what)
 }
 
+// Supports reports whether the connected peer advertised method in its hello.
+func (r *Remote) Supports(method string) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.conn != nil && slices.Contains(r.hello.Methods, method)
+}
+
+// PeerUsage is a peer's consumption here and the quota of the agent kinds shared with it.
+type PeerUsage struct {
+	Rows   []PeerUsageRow   `json:"rows"`
+	Quotas []api.AgentQuota `json:"quotas,omitempty"`
+}
+
+// PeerUsageRow uses Day for the UTC hour and Terminal for the caller's ID.
+// FromPeer means the caller ID belongs to the sending Iridium.
+type PeerUsageRow struct {
+	api.UsageRow
+	FromPeer bool `json:"fromPeer,omitempty"`
+}
+
+func (r *Remote) PeerUsage(ctx context.Context, days int) (u PeerUsage, err error) {
+	err = r.call(ctx, "PeerUsage", []any{&u}, days)
+	return
+}
+
 // NewRemote is the sessions app's Iridium runs for this one.
 func NewRemote(app string) *Remote {
 	return &Remote{App: app, waiting: map[int64]chan Msg{}, last: map[string]*api.SessionState{}, reads: map[string]*stateRead{}, from: map[string]string{}, turnFrom: map[string]string{}}
@@ -124,7 +149,7 @@ func (r *Remote) Attach(ctx context.Context, c Conn) error {
 		return err
 	}
 	if r.OnConnect != nil {
-		go r.OnConnect()
+		go r.OnConnect(ctx)
 	}
 	for {
 		m, err := c.Read(ctx)

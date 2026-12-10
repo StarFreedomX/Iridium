@@ -35,7 +35,10 @@ func (s *Server) wireSessions() {
 		rm.SetArchived = s.farArchived
 		rm.Takes = []string{sessions.TakesIr, sessions.TakesLinks} // withAgent, linkAgent; linkThere
 		rm.Name = s.ownName
-		rm.OnConnect = func() { s.openPending(rm) }
+		rm.OnConnect = func(ctx context.Context) {
+			go s.openPending(rm)
+			s.refreshPeerUsage(ctx, rm, true)
+		}
 		rm.OnState = func(key string, v json.RawMessage) {
 			s.hub.Set(key, v)
 			var st api.SessionState
