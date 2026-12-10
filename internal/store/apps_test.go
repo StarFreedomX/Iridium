@@ -360,3 +360,42 @@ func TestComputerSharesFollowOwnership(t *testing.T) {
 		t.Fatal("revoked owner still owns the computer")
 	}
 }
+
+// Explicitly confirming the current owner keeps sharing and prevents later automatic updates,
+// including after the gate reads its state back from SQLite.
+func TestManualComputerOwner(t *testing.T) {
+	s, _ := open(t)
+	cfg := gate.Config{Self: s.Node(), Store: s.Gate()}
+	g, err := gate.New(cfg)
+	must(t, err)
+	defer g.Close()
+	owner, err := g.CreateWebLogin("owner")
+	must(t, err)
+	friend, err := g.CreateWebLogin("friend")
+	must(t, err)
+	pc, _, err := g.CreateApp("desk", gate.TypeComputer)
+	must(t, err)
+	info, changed, err := g.SetAutoOwner(pc.ID, owner.ID)
+	must(t, err)
+	if !changed || info.OwnerManual || info.Owner != owner.ID {
+		t.Fatalf("initial automatic assignment: %+v, changed %v", info, changed)
+	}
+	must(t, g.SetComputerUsers(pc.ID, owner.ID, []string{friend.ID}))
+	_, err = g.SetManualOwner(pc.ID, owner.ID)
+	must(t, err)
+
+	reloaded, err := gate.New(cfg)
+	must(t, err)
+	defer reloaded.Close()
+	info, changed, err = reloaded.SetAutoOwner(pc.ID, friend.ID)
+	must(t, err)
+	if changed || !info.OwnerManual || info.Owner != owner.ID || !slices.Equal(info.Users, []string{friend.ID}) {
+		t.Fatalf("automatic assignment after reload: %+v, changed %v", info, changed)
+	}
+	must(t, reloaded.Revoke(pc.ID))
+	var count int
+	must(t, s.db.QueryRow(`SELECT count(*) FROM meta WHERE key = ?`, "ownerManual:"+pc.ID).Scan(&count))
+	if count != 0 {
+		t.Fatal("revoked computer kept its manual owner marker")
+	}
+}
