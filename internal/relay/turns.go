@@ -113,17 +113,13 @@ func (r *Relay) sweepHeld(id string) {
 
 // routeOf is the channel what session id's agent writes in turn is written in:
 // that of the call the turn answers (route.Router.Of), where its agent is in it still; "" none.
-// there: that call's channel is another Iridium's, where its words are said (thereOf).
-func (r *Relay) routeOf(id, turn string) (here, there string) {
+func (r *Relay) routeOf(id, turn string) string {
 	c, ok := r.route.Of(id, turn, func() []string { return r.tasksOf(id) })
-	if !ok {
-		return "", ""
-	}
 	// Another Iridium's call (c.Ir): that Iridium writes its words, in its channel.
-	if c.Ir != "" || !r.log.In(c.Channel, id) {
-		return "", r.thereOf(c)
+	if !ok || c.Ir != "" || !r.log.In(c.Channel, id) {
+		return ""
 	}
-	return c.Channel, ""
+	return c.Channel
 }
 
 // stretch is m, words session's agent says in its turn where it was called,

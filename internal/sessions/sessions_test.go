@@ -170,7 +170,9 @@ type peer struct {
 	greeted chan Hello
 }
 
-func (p peer) Owns(id string) bool { return p.owns[id] }
+func (p peer) Owns(id string) bool                { return p.owns[id] }
+func (p peer) Joined(string) bool                 { return false }
+func (p peer) Theirs(string, string, string) bool { return false }
 func (p peer) Open(ctx context.Context, o Open) (string, error) {
 	return "s1", nil
 }

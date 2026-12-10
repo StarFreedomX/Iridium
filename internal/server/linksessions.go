@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 
 	"github.com/coder/websocket"
@@ -15,6 +16,7 @@ import (
 	"github.com/kumoSleeping/iridium/internal/gate"
 	serverlink "github.com/kumoSleeping/iridium/internal/link"
 	"github.com/kumoSleeping/iridium/internal/revive"
+	"github.com/kumoSleeping/iridium/internal/route"
 	"github.com/kumoSleeping/iridium/internal/session"
 	"github.com/kumoSleeping/iridium/internal/sessions"
 )
@@ -156,6 +158,35 @@ func (p linkPeer) whose() string {
 func (p linkPeer) Owns(id string) bool {
 	return strings.HasPrefix(p.s.st.Kept(session.DrivenKey+id), p.whose()+"/")
 }
+
+// Joined: session id, one of this Iridium's own, put itself in a channel of B's (joinedKey).
+func (p linkPeer) Joined(id string) bool { return p.s.st.Kept(joinedKey(p.whose(), id)) != "" }
+
+// Theirs: turn of session id ("" the one it is at now), or the turn that takes input, took a
+// call of B's (route.Call.Ir).
+func (p linkPeer) Theirs(id, turn, input string) bool {
+	rt := p.s.route
+	var c route.Call
+	ok := false
+	switch {
+	case input != "":
+		open := rt.Open(id)
+		i := slices.IndexFunc(open, func(c route.Call) bool { return c.Input == input })
+		if ok = i >= 0; ok {
+			c = open[i]
+		}
+	case turn != "":
+		c, ok = rt.Of(id, turn, nil)
+	default:
+		c, ok = rt.WorkChannel(id)
+	}
+	return ok && c.Ir == p.Ir()
+}
+
+// joinedKey keeps that session id of this Iridium's own put itself in a channel of whose's
+// (linkPeer.whose; nodeMembersAt): this one lets that Iridium drive it (docs/link.md "加入"),
+// till it is in none there (Close).
+func joinedKey(whose, id string) string { return "joined:" + whose + "/" + id }
 
 // From: B, as the app its words come by here (whose), with whose call c is at B (c.Who) the
 // login of it they came from: the turn's use is counted to that one, under B (session.payer),
@@ -312,8 +343,12 @@ func (p linkPeer) Open(ctx context.Context, o sessions.Open) (string, error) {
 }
 
 // Close: B has done with session id, one run for it: its agent stops; the session stays, B's no
-// more.
+// more. One of this Iridium's own (Joined), in none of B's channels now: B's to drive no more,
+// its agent left as it is.
 func (p linkPeer) Close(ctx context.Context, id string) error {
+	if !p.Owns(id) && p.Joined(id) {
+		return p.s.st.Keep(joinedKey(p.whose(), id), "")
+	}
 	if !p.Owns(id) {
 		return session.ErrNotFound
 	}

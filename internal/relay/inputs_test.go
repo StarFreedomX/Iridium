@@ -332,7 +332,7 @@ func TestAcrossIridiums(t *testing.T) {
 	g.h.far = nil
 	in := `<channel id="c9" ir="there">x</channel>`
 	c9 := session.Call{Ir: "l1", Channel: "c9", Kind: session.CallWords}
-	if got, keep := g.r.Linked("a", c9, in, nil); got != in {
+	if got, keep := g.r.Linked("a", c9, in, nil, true); got != in {
 		t.Errorf("a new one told something: %q", got)
 	} else {
 		keep()
@@ -342,18 +342,18 @@ func TestAcrossIridiums(t *testing.T) {
 	f.self["a"] = s
 	greet := c9
 	greet.Events = []string{"kumo invited you to this channel: greet"}
-	got, keep := g.r.Linked("a", greet, in, nil)
+	got, keep := g.r.Linked("a", greet, in, nil, true)
 	if strings.Count(got, "<iridium>") != 1 || !strings.Contains(got, "reviewer") || !strings.Contains(got, "<todo>choose your colour") || !strings.Contains(got, "kumo invited you") || !strings.HasSuffix(got, "</iridium>\n"+in) {
 		t.Errorf("its Iridium's words: %q", got)
 	}
 	keep()
-	if got, _ := g.r.Linked("a", c9, in, nil); got != in {
+	if got, _ := g.r.Linked("a", c9, in, nil, true); got != in {
 		t.Errorf("told twice: %q", got)
 	}
 	// Compacted, then called in c8: told where its turn's output goes, by the channels' names
 	// (their IDs here node-l1's), c9 as l1's ir names it.
 	g.notice("a", "", session.Notice{Kind: session.NoticeCompacted})
-	got, _ = g.r.Linked("a", session.Call{Ir: "l1", Channel: "c8", Kind: session.CallWords}, in, nil)
+	got, _ = g.r.Linked("a", session.Call{Ir: "l1", Channel: "c8", Kind: session.CallWords}, in, nil, true)
 	if !strings.Contains(got, "posted to your work channel, room node-l1/c8;") || !strings.Contains(got, "To post in room node-l1/c9: message.create channel_id=c9\n") {
 		t.Errorf("its work channel: %q", got)
 	}

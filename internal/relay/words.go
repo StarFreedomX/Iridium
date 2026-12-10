@@ -942,19 +942,29 @@ func (r *Relay) idAt(ch, node string) string {
 	return ch
 }
 
+// Joins: a call of Iridium ir ("" this one) to session id joins the turn its agent is at now
+// (steered into it, as each message says its channel: kumo, 2026-12-07), where that turn is of
+// the same Iridium's calls, or one it began itself; a turn another Iridium called it waits for
+// the end of (queued: docs/link.md "排队"), so that neither's turn takes the other's words.
+func (r *Relay) Joins(id, ir string) bool {
+	c, ok := r.route.WorkChannel(id)
+	return !ok || c.Ir == ir
+}
+
 // Linked is the input text another Iridium gives session id here with call (docs/inputs.md "跨
 // Ir"), as it is given: that one writes its channel's words, this one, which runs the agent, its
 // own words of the session, as for an input here (ownWords) of call's Kind (a channel's words
 // calling it, of person's, nil no one's; a Tell), in one <iridium> with that one's events (the
-// call's Events), before the channel's words. A call of no Kind (a person's own words to the
-// session) as it is. Keep keeps the ledger once it was given.
-func (r *Relay) Linked(id string, call session.Call, text string, person *gate.Identity) (string, func()) {
+// call's Events), before the channel's words. Steer: it joins the turn its agent is at (Joins),
+// else it begins the next. A call of no Kind (a person's own words to the session) as it is.
+// Keep keeps the ledger once it was given.
+func (r *Relay) Linked(id string, call session.Call, text string, person *gate.Identity, steer bool) (string, func()) {
 	if call.Kind == "" {
 		return text, func() {}
 	}
 	node, words := r.host.IrNode(call.Ir), call.Kind == session.CallWords
 	work := workAt{Channel: r.workNow(id), Node: node}
-	if call.Channel != "" && (!words || work.Channel == "") {
+	if call.Channel != "" && (!words || !steer || work.Channel == "") {
 		work.Channel, work.New = node+"/"+call.Channel, true
 	}
 	if words {

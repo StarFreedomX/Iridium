@@ -574,9 +574,26 @@ func (s *Server) nodeMembersAt(w http.ResponseWriter, r *http.Request, sub strin
 	}
 	path := "/v1/internal/channels/" + url.PathEscape(ch) + "/" + sub
 	if m := r.PathValue("member"); m != "" {
+		// "self", an agent's own (docs/channels.md "称呼"): its member there, by that one's ID
+		// ("<that node>/agent:<session>", docs/node.md "身份").
+		if c := callerOf(r); m == "self" && c.session != "" {
+			m = ident.AgentOf(app, c.session)
+		}
 		path += "/" + url.PathEscape(m)
 	}
+	// An agent here putting itself in (docs/link.md "加入"): that Iridium may drive it, from before
+	// it is asked (it reads it as it lets it in); not, where it refused and had not before.
+	sid := s.joinsThere(r, sub)
+	had := sid == "" || s.st.Kept(joinedKey(app, sid)) != ""
+	if !had {
+		if err := s.st.Keep(joinedKey(app, sid), "1"); err != nil {
+			s.error(w, err)
+			return true
+		}
+	}
+	in := false
 	s.nodeSend(w, r, app, path, nil, func(n nodeIDs, raw []byte) []byte {
+		in = true
 		var ms api.ChannelMembers
 		if json.Unmarshal(raw, &ms) != nil {
 			return raw
@@ -584,7 +601,23 @@ func (s *Server) nodeMembersAt(w http.ResponseWriter, r *http.Request, sub strin
 		out, _ := json.Marshal(n.members(ms))
 		return out
 	})
+	if !had && !in {
+		if err := s.st.Keep(joinedKey(app, sid), ""); err != nil {
+			s.logf("server: %s, not let in at %s: %v", sid, app, err)
+		}
+	}
 	return true
+}
+
+// joinsThere is the session of r's caller, an agent here, where r puts it in another Iridium's
+// channel (POST …/members session=<its own>); "" none.
+func (s *Server) joinsThere(r *http.Request, sub string) string {
+	c := callerOf(r)
+	var req api.NewMember
+	if r.Method != http.MethodPost || sub != "members" || r.PathValue("member") != "" || c.session == "" || !peekJSON(r, &req) || req.Session != c.session {
+		return ""
+	}
+	return c.session
 }
 
 // members is ms, a channel's members as Iridium app gives them, as here: its id "<app>/<id>",
