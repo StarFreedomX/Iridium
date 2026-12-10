@@ -15,6 +15,7 @@ import (
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/ctx/assemble"
 	"github.com/kumoSleeping/iridium/internal/session"
+	"github.com/kumoSleeping/iridium/internal/version"
 )
 
 // callTimeout bounds a call whose context has no deadline.
@@ -61,10 +62,11 @@ type Remote struct {
 	Name func() string
 	// Node is this Iridium's node ID, told that one with Takes (Hello.Node).
 	Node string
-	// OnNode is told that Iridium's node ID (Hello.Node) as it connects, before anything of it
-	// is served: an error ends the connection, its reason told it (ErrRenamed: its app here was
-	// renamed to it; this Iridium's hello is told it first, for it to do the same). nil: taken.
-	OnNode func(node string) error
+	// OnHello is told that Iridium's hello as it connects (its node ID, Hello.Node; its release),
+	// before anything of it is served: an error ends the connection, its reason told it
+	// (ErrRenamed: its app here was renamed to its node ID; this Iridium's hello is told it first,
+	// for it to do the same). nil: taken.
+	OnHello func(h Hello) error
 	// Here makes a state of that Iridium's this one's: what this one keeps of the session itself
 	// (its name, group, channels here), over that one's. nil: its Iridium alone.
 	Here func(st *api.SessionState)
@@ -98,6 +100,9 @@ type Remote struct {
 	// each session: its notices say them, not where that Iridium has them from (Peer.From).
 	from     map[string]string
 	turnFrom map[string]string
+	// refused: the last connection was refused as of another version (ErrPeerOld: that Iridium is
+	// older; ErrHereOld: this one), till one is not: said with ErrOffline (offline).
+	refused error
 }
 
 // Gives: that Iridium said it sends what (Hello.Gives), as it last connected.
@@ -114,21 +119,24 @@ func NewRemote(app string) *Remote {
 
 // Attach serves connection c, dialed by that Iridium, till it or ctx ends: its first message is
 // its hello. One connection at a time: a new one takes the place of the last.
-func (r *Remote) Attach(ctx context.Context, c Conn) error {
+func (r *Remote) Attach(ctx context.Context, c Conn) (err error) {
 	m, err := c.Read(ctx)
 	if err != nil {
 		return err
 	}
 	if err := greeting(m.Hello); err != nil {
+		r.mu.Lock()
+		r.refused = ErrPeerOld
+		r.mu.Unlock()
 		// The reason told it starts with why (WS.Read on its side reads it), the app after.
 		return fmt.Errorf("sessions: app %s: %w", r.App, refuse(c, err))
 	}
-	hello := Hello{Takes: r.Takes, Node: r.Node, Wire: WireNow}
+	hello := Hello{Takes: r.Takes, Node: r.Node, Wire: WireNow, Version: version.Version}
 	if r.Name != nil {
 		hello.Name = r.Name()
 	}
-	if r.OnNode != nil {
-		if err := r.OnNode(m.Hello.Node); err != nil {
+	if r.OnHello != nil {
+		if err := r.OnHello(*m.Hello); err != nil {
 			if errors.Is(err, ErrRenamed) {
 				_ = c.Write(ctx, Msg{Hello: &hello})
 			}
@@ -139,10 +147,18 @@ func (r *Remote) Attach(ctx context.Context, c Conn) error {
 	r.mu.Lock()
 	r.dropCalls()
 	clear(r.reads)
-	r.conn, r.hello, r.said, r.ping = c, *m.Hello, said, ping
+	r.conn, r.hello, r.said, r.ping, r.refused = c, *m.Hello, said, ping, nil
 	watched := slices.Clone(r.watched)
 	r.mu.Unlock()
 	defer r.offline(c)
+	// That Iridium, newer, refused this one once it read its hello.
+	defer func() {
+		if errors.Is(err, ErrHereOld) {
+			r.mu.Lock()
+			r.refused = ErrHereOld
+			r.mu.Unlock()
+		}
+	}()
 	err = c.Write(ctx, Msg{Sub: &watched})
 	if err == nil {
 		// After the Sub, at once: that Iridium waits for it (HelloWait).
@@ -344,6 +360,15 @@ func (r *Remote) dropCalls() {
 	}
 }
 
+// offErr is ErrOffline, with why where that Iridium and this one refused each other (refused).
+// r.mu held.
+func (r *Remote) offErr() error {
+	if r.refused != nil {
+		return fmt.Errorf("%w (%w)", ErrOffline, r.refused)
+	}
+	return ErrOffline
+}
+
 // offline says each session's last state again when the current connection ends.
 func (r *Remote) offline(c Conn) {
 	r.mu.Lock()
@@ -396,8 +421,9 @@ func (r *Remote) call(ctx context.Context, method string, out []any, args ...any
 	r.mu.Lock()
 	c := r.conn
 	if c == nil {
+		err := r.offErr()
 		r.mu.Unlock()
-		return ErrOffline
+		return err
 	}
 	if !slices.Contains(r.hello.Methods, method) {
 		r.mu.Unlock()
@@ -559,8 +585,9 @@ func (r *Remote) readState(id string, refresh bool) (*api.SessionState, error) {
 		r.mu.Lock()
 		c, read, last := r.conn, r.reads[id], r.last[id]
 		if c == nil {
+			err := r.offErr()
 			r.mu.Unlock()
-			return last, ErrOffline
+			return last, err
 		}
 		if read != nil && !refresh {
 			if done := read.done; done != nil {

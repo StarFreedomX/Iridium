@@ -18,6 +18,7 @@ import (
 	"github.com/kumoSleeping/iridium/internal/ctx/assemble"
 	"github.com/kumoSleeping/iridium/internal/hub"
 	"github.com/kumoSleeping/iridium/internal/session"
+	"github.com/kumoSleeping/iridium/internal/version"
 )
 
 // pipe is two Conns, each reading what the other writes.
@@ -703,8 +704,9 @@ func TestRemoteHelloBeforeCalls(t *testing.T) {
 }
 
 // Each hello says its connection's version (Wire): one older (none) is an older Iridium's,
-// refused (ErrPeerOld). B, told A's node ID (Hello.Node), renames its app of it (OnNode:
-// ErrRenamed), says its own hello all the same, for A to do as much, and ends the connection.
+// refused (ErrPeerOld), and B's calls of it say so while it is offline. B, told A's hello (its
+// node ID, its release), renames its app of it (OnHello: ErrRenamed), says its own hello all the
+// same, for A to do as much, and ends the connection.
 func TestHelloNode(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
@@ -719,6 +721,9 @@ func TestHelloNode(t *testing.T) {
 	if err := r.Attach(ctx, b); !errors.Is(err, ErrPeerOld) {
 		t.Fatalf("A's hello of an older connection: %v", err)
 	}
+	if _, err := r.State("s1"); !errors.Is(err, ErrOffline) || !errors.Is(err, ErrPeerOld) {
+		t.Fatalf("a call of the Iridium refused: %v", err)
+	}
 	// Both say theirs: B is told A's, renames, says its own and ends.
 	a, b = pipes()
 	served, greeted := make(chan error, 1), make(chan Hello, 1)
@@ -727,14 +732,17 @@ func TestHelloNode(t *testing.T) {
 	}()
 	r = NewRemote("peer")
 	r.Takes, r.Node = []string{TakesIr}, nodeB
-	told := make(chan string, 1)
-	r.OnNode = func(n string) error { told <- n; return ErrRenamed }
-	if err := r.Attach(ctx, b); !errors.Is(err, ErrRenamed) || <-told != nodeA || r.Online() {
+	told := make(chan Hello, 1)
+	r.OnHello = func(h Hello) error { told <- h; return ErrRenamed }
+	if err := r.Attach(ctx, b); !errors.Is(err, ErrRenamed) || r.Online() {
 		t.Fatalf("renamed: %v, online %v", err, r.Online())
+	}
+	if h := <-told; h.Node != nodeA || h.Version != version.Version {
+		t.Fatalf("A's hello: %+v", h)
 	}
 	select {
 	case h := <-greeted:
-		if h.Node != nodeB {
+		if h.Node != nodeB || h.Version != version.Version {
 			t.Fatalf("B's hello: %+v", h)
 		}
 	case <-time.After(10 * time.Second):

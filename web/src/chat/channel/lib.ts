@@ -48,7 +48,8 @@ export type Work = { steps: number; running: boolean; tool?: string; at?: number
  *  join, leave (nick), rename (from, nick), on (nick, on: its subscriptions now), recv (before
  *  2026-11-23: nick, recv: its receive set; before 2026-11-17 "all" or "at"), script (name, what: add, remove, enabled, disabled or the fields changed;
  *  from: its old name), people (added, removed: member
- *  strings; everyone), undelivered (seq, nick), stopped (seq), silent (seq, nick: called for it,
+ *  strings; everyone), undelivered (seq, nick; reason "peer_old" or "here_old": its Iridium and this
+ *  one refused each other as of their versions), stopped (seq), silent (seq, nick: called for it,
  *  it said nothing in the channel; reason: why, its turn ending in an error), profile (a card
  *  changed: member's, by nick, or the channel's own with no member; what: the fields, "name",
  *  "nick", "persona", "avatar"; older lines "intro", "background" too, not drawn). by: who did it, by
@@ -65,7 +66,7 @@ export type ScriptDone = "add" | "remove" | "enabled" | "disabled" | "changed" |
 
 /** The line's words by event (i18n: channel.event.*), their slots in braces: {nick} {from}
  *  {recv} {people} {seq} {reason} {by} {script} {old}; reasons: the server's usual reasons (余额不足…) in them. */
-export type EventWords = Record<"join" | "leave" | "rename" | "recv" | "on" | "wake" | "everyone" | "added" | "removed" | "undelivered" | "stopped" | "silent" | "silentWhy" | "silentStopped" | "by" | "sep", string> & {
+export type EventWords = Record<"join" | "leave" | "rename" | "recv" | "on" | "wake" | "everyone" | "added" | "removed" | "undelivered" | "undeliveredPeerOld" | "undeliveredHereOld" | "stopped" | "silent" | "silentWhy" | "silentStopped" | "by" | "sep", string> & {
   /** One joined, said with who brought it in ({by}). */
   joinBy?: string;
   /** A script added, removed, turned on or off, changed, renamed: each with who did it in its words. */
@@ -133,9 +134,12 @@ export function eventParts(e: ChEvent, w: EventWords, by?: string): EventPart[] 
     case "recv":
     case "on":
     case "wake":
-    case "undelivered":
     case "stopped":
       out = fill(w[e.type]);
+      break;
+    case "undelivered":
+      // Why where its Iridium and this one refused each other as of their versions.
+      out = fill(e.reason === "peer_old" ? w.undeliveredPeerOld : e.reason === "here_old" ? w.undeliveredHereOld : w.undelivered);
       break;
     case "silent":
       out = fill(e.reason === "stopped" ? w.silentStopped : e.reason ? w.silentWhy : w.silent);

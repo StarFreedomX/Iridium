@@ -23,6 +23,7 @@ import (
 	"github.com/kumoSleeping/iridium/internal/route"
 	"github.com/kumoSleeping/iridium/internal/satori"
 	"github.com/kumoSleeping/iridium/internal/session"
+	"github.com/kumoSleeping/iridium/internal/sessions"
 )
 
 // Post is a message said in a channel (Satori's message.create, a person's, an app's login's, an
@@ -179,6 +180,7 @@ func (r *Relay) Post(ctx context.Context, p Post) (api.SendReply, error) {
 	out := api.SendReply{Input: id, Seq: seq, Said: true, Unseen: unseen}
 	var firstErr error
 	var failed []string
+	why := map[string]error{} // each failed one's error
 	sent := 0
 	// The turn it begins is the sender's doing: the woken agent's ir acts as that login, the
 	// channel's own agent's only when it is the one woken (origin.go).
@@ -189,6 +191,7 @@ func (r *Relay) Post(ctx context.Context, p Post) (api.SendReply, error) {
 			r.logf("relay: channel %s: message %d to %s: %v", ch, seq, t, err)
 			firstErr = cmp.Or(firstErr, err)
 			failed = append(failed, t)
+			why[t] = err
 			continue
 		}
 		sent++
@@ -209,7 +212,7 @@ func (r *Relay) Post(ctx context.Context, p Post) (api.SendReply, error) {
 	// Some got it, some not: said in the channel, where everyone sees whom it did not reach.
 	_, by := r.Agents(ch)
 	for _, t := range failed {
-		r.out.Happened(ch, satori.User{}, fmt.Sprintf("未送达 #%d → @%s", seq, by[t].Shown()), lk.Origin, &channel.Event{Type: "undelivered", Seq: seq, Nick: by[t].Shown()})
+		r.undelivered(ch, seq, by[t].Shown(), why[t], lk.Origin)
 	}
 	return out, nil
 }
@@ -360,7 +363,7 @@ func (r *Relay) passOn(m channel.Message, sender string) {
 			cancel()
 			if err != nil {
 				r.logf("relay: channel %s: message %d to %s: %v", m.Channel, m.Seq, t, err)
-				r.out.Happened(m.Channel, satori.User{}, fmt.Sprintf("未送达 #%d → @%s：%s", m.Seq, by[t].Shown(), strings.TrimSpace(err.Error())), lk.Origin, &channel.Event{Type: "undelivered", Seq: m.Seq, Nick: by[t].Shown()})
+				r.undelivered(m.Channel, m.Seq, by[t].Shown(), err, lk.Origin)
 				continue
 			}
 		}
@@ -505,4 +508,18 @@ func firstGiven(rec assemble.Record, seq int64) int64 {
 		}
 	}
 	return first
+}
+
+// undelivered says in channel ch that message seq did not reach nick, and why (err): its Reason
+// where its Iridium and this one refused each other as of their versions ("peer_old": that one is
+// older, "here_old": this one; docs/link.md "版本"), which the page says.
+func (r *Relay) undelivered(ch string, seq int64, nick string, err error, origin string) {
+	reason := ""
+	switch {
+	case errors.Is(err, sessions.ErrPeerOld):
+		reason = "peer_old"
+	case errors.Is(err, sessions.ErrHereOld):
+		reason = "here_old"
+	}
+	r.out.Happened(ch, satori.User{}, fmt.Sprintf("未送达 #%d → @%s：%s", seq, nick, strings.TrimSpace(err.Error())), origin, &channel.Event{Type: "undelivered", Seq: seq, Nick: nick, Reason: reason})
 }

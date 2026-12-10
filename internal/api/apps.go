@@ -34,12 +34,17 @@ type App struct {
 	// Far: another Iridium that takes seats (its agents added to a channel as agents are, POST
 	// internal/channels/{id}/far): it is connected and said so. Shares: the logins it shares here,
 	// each a role or a kind of agent of its own.
-	Far         bool     `json:"far,omitempty"`
-	Shares      []string `json:"shares,omitempty"`
-	Connections int      `json:"connections,omitempty"` // its live connections (a Bot's)
-	CreatedAt   int64    `json:"createdAt,omitempty"`
-	LastSeenAt  int64    `json:"lastSeenAt,omitempty"`
-	UsedToday   int64    `json:"usedToday"` // tokens of the turns it started today
+	Far    bool     `json:"far,omitempty"`
+	Shares []string `json:"shares,omitempty"`
+	// Version: another Iridium's (a Link's app), its release as it last said (sessions.Hello);
+	// Old: its connection refused as of another version, "peer" (it is older) or "here" (this one
+	// is), till one is made (docs/link.md "版本").
+	Version     string `json:"version,omitempty"`
+	Old         string `json:"old,omitempty"`
+	Connections int    `json:"connections,omitempty"` // its live connections (a Bot's)
+	CreatedAt   int64  `json:"createdAt,omitempty"`
+	LastSeenAt  int64  `json:"lastSeenAt,omitempty"`
+	UsedToday   int64  `json:"usedToday"` // tokens of the turns it started today
 	// Device: what the host runs on, as the badge on its messages' avatar shows; a browser's own
 	// (Login.Device). Not another app's: a computer or a Bot has no device (k_glossary "电脑").
 	Device Device `json:"device,omitempty"`

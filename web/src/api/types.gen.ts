@@ -885,6 +885,13 @@ export interface App {
    */
   far?: boolean;
   shares?: string[];
+  /**
+   * Version: another Iridium's (a Link's app), its release as it last said (sessions.Hello);
+   * Old: its connection refused as of another version, "peer" (it is older) or "here" (this one
+   * is), till one is made (docs/link.md "版本").
+   */
+  version?: string;
+  old?: string;
   connections?: number /* int */; // its live connections (a Bot's)
   createdAt?: number /* int64 */;
   lastSeenAt?: number /* int64 */;

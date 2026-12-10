@@ -353,6 +353,8 @@ func (s *Server) allApps() (api.Apps, error) {
 		}
 		if app.Type == linkAppType {
 			app.Far, app.Shares = s.far.Remote(e.ID).Online(), s.sharesOf(e.ID)
+			st := s.standOf(e.ID)
+			app.Version, app.Old = st.Version, st.Old
 		}
 		apps = append(apps, app)
 	}
@@ -396,7 +398,8 @@ func publicApps(in api.Apps, self string) api.Apps {
 	out := api.Apps{Apps: make([]api.App, 0, len(in.Apps)), Logins: []api.Login{}, Invites: []api.PendingInvite{}}
 	for _, a := range in.Apps {
 		out.Apps = append(out.Apps, api.App{ID: a.ID, Name: a.Name, Type: a.Type, Avatar: a.Avatar, Host: a.Host, Web: a.Web,
-			Online: a.Online, Connections: a.Connections, LastSeenAt: a.LastSeenAt, Device: a.Device, Computer: a.Computer, Owner: a.Owner, Users: a.Users})
+			Online: a.Online, Connections: a.Connections, LastSeenAt: a.LastSeenAt, Device: a.Device, Computer: a.Computer, Owner: a.Owner, Users: a.Users,
+			Version: a.Version, Old: a.Old})
 	}
 	for _, l := range in.Logins {
 		if l.ApprovedAt == 0 && l.App != self {

@@ -54,7 +54,7 @@ type Msg struct {
 type Hello struct {
 	// Node (each's): its node ID (docs/node.md "身份"). The other's app of it is renamed to it
 	// where it is not yet (an app paired before 0.2.126, by an ID of its own: Peer.Greeted,
-	// Remote.OnNode).
+	// Remote.OnHello).
 	Node    string   `json:"node,omitempty"`
 	Methods []string `json:"methods"`
 	// Takes (B's): what B takes of A beyond the calls: TakesIr, TakesLinks.
@@ -72,6 +72,9 @@ type Hello struct {
 	OwnIDs bool `json:"own_ids,omitempty"`
 	// Wire (each's): the version of what the connection carries (WireNow); one older is refused.
 	Wire int `json:"wire,omitempty"`
+	// Version (each's): its release (internal/version), shown with its app at the other's (a
+	// Link's page, docs/link.md) and followed there where asked (跟随升级); never checked.
+	Version string `json:"version,omitempty"`
 }
 
 // WireNow is the version of what a connection carries: 1, the Iridium's words of a call's input

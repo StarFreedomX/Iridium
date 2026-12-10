@@ -62,11 +62,20 @@ export function NodeOn({ of, size }: { of: Placed; size: number }) {
   return node ? <NodeBadge node={node} size={badgeSize(size)} /> : null;
 }
 
-/** A card's line saying the node: 节点：otae. Nothing for this Iridium's. */
+/** A card's line saying the node: 节点：otae, and · 对方版本过旧 while it is refused as of another
+ *  version (docs/link.md "版本"). Nothing for this Iridium's. */
 export function NodeLine({ node }: { node?: NodeInfo }) {
   if (!node) return null;
-  return <span className="mt-1 truncate text-xs leading-5 text-ink-3">{t("node.field", { name: node.name })}</span>;
+  return (
+    <span className="mt-1 truncate text-xs leading-5 text-ink-3">
+      {t("node.field", { name: node.name })}
+      {node.old && <span className="text-err">{` · ${oldText(node.old)}`}</span>}
+    </span>
+  );
 }
+
+/** A node's connection refused as of another version (NodeInfo.old), in a word. */
+export const oldText = (old: string) => t(old === "here" ? "link.oldHere" : "link.oldPeer");
 
 /** A group's mark (its folder) with its node's badge, of a group of another Iridium's. */
 export function NodeGroupMark({ node, children }: { node?: NodeInfo; children: ReactNode }) {

@@ -38,7 +38,10 @@ func (s *Server) wireSessions() {
 		// Its hello says its node ID, and this one's this one's: its app here renamed to it
 		// where it is not yet (linkrename.go).
 		rm.Node = s.self
-		rm.OnNode = func(node string) error { return s.peerNode(rm.App, node) }
+		rm.OnHello = func(h sessions.Hello) error {
+			s.stood(rm.App, &h, nil)
+			return s.peerNode(rm.App, h.Node)
+		}
 		rm.OnConnect = func() { s.openPending(rm) }
 		rm.OnState = func(key string, v json.RawMessage) {
 			s.hub.Set(key, v)
@@ -129,6 +132,7 @@ func (s *Server) linkSessions(w http.ResponseWriter, r *http.Request) {
 	// and again: link's driveSessions).
 	rm := s.far.Remote(c.App)
 	if err := rm.Attach(r.Context(), &sessions.WS{C: ws}); err != nil && r.Context().Err() == nil {
+		s.stood(c.App, nil, err)
 		if was, _ := s.farSaid.Swap(c.App, err.Error()); was != err.Error() {
 			s.logf("server: sessions of app %s: %v", c.App, err)
 		}
@@ -138,7 +142,46 @@ func (s *Server) linkSessions(w http.ResponseWriter, r *http.Request) {
 // ServeSessions serves link l's Iridium (B) its calls of the sessions this one runs for it.
 func (x linkLocal) ServeSessions(ctx context.Context, l serverlink.Link, c sessions.Conn) error {
 	s := x.s
-	return sessions.Serve(ctx, c, localSessions{Manager: s.m, s: s}, s.feed, s.hub, linkPeer{s: s, l: l}, s.self, s.logf)
+	err := sessions.Serve(ctx, c, localSessions{Manager: s.m, s: s}, s.feed, s.hub, linkPeer{s: s, l: l}, s.self, s.logf)
+	s.stood(l.App, nil, err)
+	return err
+}
+
+// linkStand is how another Iridium's sessions connections with this one stand (either way: the
+// one it dials here, Remote.Attach; the one this one dials there, sessions.Serve), as its app here
+// shows it (api.App's Version, Old): its release, as its hello last said; Old, "peer" where it was
+// refused as older (sessions.ErrPeerOld) or "here" where it refused this one (ErrHereOld), till a
+// hello is taken.
+type linkStand struct{ Version, Old string }
+
+// stood keeps how app's sessions connection stands: its hello taken (h), or how it ended (err).
+func (s *Server) stood(app string, h *sessions.Hello, err error) {
+	if app == "" {
+		return
+	}
+	v, _ := s.linkStood.Load(app)
+	st, _ := v.(linkStand)
+	switch {
+	case h != nil:
+		st = linkStand{Version: h.Version}
+	case errors.Is(err, sessions.ErrPeerOld):
+		st.Old = "peer"
+	case errors.Is(err, sessions.ErrHereOld):
+		st.Old = "here"
+	default:
+		return
+	}
+	// Changed, the pages read the apps again (Version, Old); a refused one dials again and again.
+	if was, _ := s.linkStood.Swap(app, st); was != st {
+		s.terminalsChanged()
+	}
+}
+
+// standOf is how app's sessions connections with this one stand (stood).
+func (s *Server) standOf(app string) linkStand {
+	v, _ := s.linkStood.Load(app)
+	st, _ := v.(linkStand)
+	return st
 }
 
 // linkPeer is B as this Iridium serves it (sessions.Peer).

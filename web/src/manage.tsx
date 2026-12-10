@@ -54,6 +54,7 @@ import { LangSwitch, ThemeSwitch, type ThemePref } from "./me";
 import { FaceShapeRows, SizeRows } from "./looks";
 import { setFun, useFun } from "./fun";
 import { setQuickQuote, useQuickQuote } from "./quickquote";
+import { oldText } from "./nodebadge";
 
 /** Where a secret made here (an invite's link) shows. */
 const HERE = "manage";
@@ -812,10 +813,10 @@ function LinksList({ links, peers, apps }: { links: ServerLink[]; peers: App[]; 
       <Head name="Link" />
       <Block>
         {links.map((l) => (
-          <ItemRow key={l.id} id={`k:${l.id}`} face={<PeerFace src={peerOf(l, apps)?.avatar} size={FACE} id={l.app || l.id} name={l.name} />} name={<span className="truncate">{l.name}</span>} line={<LinkState l={l} />} onClick={() => nav.open(`k:${l.id}`)} />
+          <ItemRow key={l.id} id={`k:${l.id}`} face={<PeerFace src={peerOf(l, apps)?.avatar} size={FACE} id={l.app || l.id} name={l.name} />} name={<span className="truncate">{l.name}</span>} line={<LinkState l={l} peer={peerOf(l, apps)} />} onClick={() => nav.open(`k:${l.id}`)} />
         ))}
         {peers.map((a) => (
-          <ItemRow key={a.id} id={`p:${a.id}`} face={<PeerFace src={a.avatar} size={FACE} id={a.id} name={a.name} />} name={<span className="truncate">{a.name}</span>} line={<Seen online={a.online} at={a.lastSeenAt || a.createdAt || 0} />} onClick={() => nav.open(`p:${a.id}`)} />
+          <ItemRow key={a.id} id={`p:${a.id}`} face={<PeerFace src={a.avatar} size={FACE} id={a.id} name={a.name} />} name={<span className="truncate">{a.name}</span>} line={<PeerSeen a={a} />} onClick={() => nav.open(`p:${a.id}`)} />
         ))}
         <AddItemRow id="link-new" label={t("manage.new")} onClick={() => nav.open(NEW_LINK)} />
       </Block>
@@ -1322,14 +1323,16 @@ const hostOf = (v: string) => {
 const peerOf = (l: ServerLink, apps?: App[]) => (l.app ? apps?.find((a) => a.id === l.app) : undefined);
 
 /** How a Link stands, in a word: connected, its pairing (the code both sides show while a person
- *  there is to allow it), or cut off. */
-function LinkState({ l }: { l: ServerLink }) {
+ *  there is to allow it), refused as of another version (its app's old: docs/link.md "版本"), or
+ *  cut off. */
+function LinkState({ l, peer }: { l: ServerLink; peer?: App }) {
   if (l.pairing === "pending") return <>{t("confirm.pairCode", { code: l.code ?? "" })}</>;
   // Its name refused there, or the other's here another app's: said as it is, never taken over.
   if (l.pairing === "refused" && l.refusal === "name_taken") return <span className="truncate text-err">{t("link.takenThere", { name: l.as ?? "" })}</span>;
   if (l.pairing === "refused" && l.refusal === "bad_name") return <span className="truncate text-err">{t("link.badThere", { name: l.as ?? "" })}</span>;
   if (l.pairing) return <>{t(l.pairing === "denied" ? "github.denied" : l.pairing === "expired" ? "github.expired" : l.pairing === "refused" ? "link.refused" : "top.connecting")}</>;
   if (l.taken) return <span className="truncate text-err">{t("link.takenHere", { name: l.name })}</span>;
+  if (peer?.old) return <span className="truncate text-err">{oldText(peer.old)}</span>;
   if (!l.connected) return <>{t(l.error ? "status.offline" : "top.connecting")}</>;
   return (
     <>
@@ -1390,7 +1393,7 @@ export function LinkDetail({ l, peer, theirs }: { l: ServerLink; peer?: App; the
         name={peer ? <Name id={peer.id} name={peer.name} /> : l.name}
         figures={
           <span className="flex items-center gap-1.5">
-            <LinkState l={l} />
+            <LinkState l={l} peer={peer} />
           </span>
         }
       />
@@ -1398,6 +1401,7 @@ export function LinkDetail({ l, peer, theirs }: { l: ServerLink; peer?: App; the
         <Field label={t("manage.endpoint")}>
           <span className="min-w-0 truncate select-all">{l.url}</span>
         </Field>
+        {peer?.version && <PeerVersion a={peer} />}
         <Unfold open={l.pairing === "pending"}>
           <Field label={t("manage.pairCode")}>
             <span className="font-mono text-2xl font-semibold tracking-[0.3em] text-ink tabular-nums">{code}</span>
@@ -1405,7 +1409,7 @@ export function LinkDetail({ l, peer, theirs }: { l: ServerLink; peer?: App; the
         </Unfold>
         <Unfold open={ended}>
           <Field label={t("manage.pairing")}>
-            <LinkState l={l} />
+            <LinkState l={l} peer={peer} />
             <IconKey label={t("public.retry")} onClick={again} className="size-8">
               <RefreshCw size={15} />
             </IconKey>
@@ -1516,13 +1520,18 @@ export function AppDetail({ a, logins }: { a: App; logins: Login[] }) {
         name={<Name id={a.id} name={a.name} />}
         figures={
           <span className="flex items-center gap-1.5">
-            <Seen online={a.online} at={a.lastSeenAt || a.createdAt || 0} />
+            <PeerSeen a={a} />
           </span>
         }
       />
       {face.crop}
       {face.input}
       <AppToken a={a} />
+      {a.version && (
+        <Block>
+          <PeerVersion a={a} />
+        </Block>
+      )}
       {/* One login: the app is one bot, its face and name the head's (kumo, 2026-12-02). Several
           (an app that brought them): each a row, its face changed by pressing it, removed by its
           trash key. */}
@@ -1536,6 +1545,21 @@ export function AppDetail({ a, logins }: { a: App; logins: Login[] }) {
       {/* An Iridium that is an app here is a Link; a Bot is an app (kumo, 2026-12-08). */}
       <SureFoot label={t(a.type === "iridium" ? "apps.delete" : "apps.deleteApp")} sure={t("term.revokeSure")} run={() => void revoke(qc, a.id, a.name)} />
     </div>
+  );
+}
+
+/** When an app was last seen; another Iridium's refused as of another version, that (App.old). */
+function PeerSeen({ a }: { a: App }) {
+  if (a.old) return <span className="truncate text-err">{oldText(a.old)}</span>;
+  return <Seen online={a.online} at={a.lastSeenAt || a.createdAt || 0} />;
+}
+
+/** Another Iridium's release, as its link's hello said (App.version). */
+function PeerVersion({ a }: { a: App }) {
+  return (
+    <Field label={t("settings.version")}>
+      <span className="min-w-0 truncate select-all tabular-nums">{a.version}</span>
+    </Field>
   );
 }
 

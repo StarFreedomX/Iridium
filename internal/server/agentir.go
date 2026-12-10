@@ -70,6 +70,7 @@ func (x linkIr) Greeted(ir string, h sessions.Hello) { x.hello.Store(ir, h) }
 // (sessions.Peer): B's app here renamed to its node ID where it is not yet (peerNode:
 // sessions.ErrRenamed, the link dialed again by it).
 func (p linkPeer) Greeted(h sessions.Hello) error {
+	p.s.stood(p.l.App, &h, nil)
 	if err := p.s.peerNode(p.l.App, h.Node); err != nil {
 		return err
 	}
