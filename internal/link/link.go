@@ -235,7 +235,7 @@ func (m *Manager) Remove(id string) error {
 	return err
 }
 
-// Stop stops each link whose Iridium is app here, till RenameApp dials it again.
+// Stop stops each link whose Iridium is app here, till RenameApp or Resume dials it again.
 func (m *Manager) Stop(app string) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -245,6 +245,17 @@ func (m *Manager) Stop(app string) {
 				stop()
 			}
 			delete(m.run, l.ID)
+		}
+	}
+}
+
+// Resume dials again each link whose Iridium is app here that Stop stopped (app not renamed).
+func (m *Manager) Resume(app string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, l := range m.links {
+		if app != "" && l.App == app && m.run[l.ID] == nil {
+			m.startLocked(l.ID)
 		}
 	}
 }

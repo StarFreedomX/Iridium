@@ -60,7 +60,7 @@ func (s *Server) renameApp(old, next string) error {
 	if err != nil {
 		s.logf("server: app %s not renamed to its node ID %s: %v", old, next, err)
 		if s.links != nil {
-			s.links.RenameApp(old, old) // dialed again as they were
+			s.links.Resume(old)
 		}
 		return err
 	}
