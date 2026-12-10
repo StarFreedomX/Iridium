@@ -8,21 +8,28 @@
 # notes.md: a release's changelog (changelog/<version>.md), a beta's commits since the beta or
 # release before it (what the settings page shows), then after the marker internal/update.NotesEnd
 # the database schema it migrates to (<!-- iridium:schema N -->), the release it is built on
-# (<!-- iridium:base vX.Y.Z -->: a release's own tag), the sizes and how to install.
+# (<!-- iridium:base vX.Y.Z -->: a release's own tag), each platform's binary's sha256 (<!-- iridium:bin
+# linux-amd64 <hex> -->) and the release its patches are from (<!-- iridium:from b.1a2b3c4 -->, where
+# there are any), the sizes and how to install.
 #
 # The version is a release's tag (v1.2.0) or a beta's, b.<commit> (release.yml).
 #
 #   scripts/release.sh v1.2.0 dist          both steps
 #   scripts/release.sh v1.2.0 dist build    the binaries and archives, a row of the notes each in dist/rows
+#   scripts/release.sh v1.2.0 dist patch    after build: for each platform, iridium-<os>-<arch>.patch,
+#                                           its binary from PATCH_FROM's (a zstd patch, docs/deploy.md
+#                                           "增量"), none where it is over 60% of the archive
 #   scripts/release.sh v1.2.0 dist finish   from a dist the builds filled (release.yml: one per
 #                                           runner, put together): notes.md, SHA256SUMS, install scripts
 #   PLATFORMS="linux/amd64 linux/arm64"   which to build (default Linux, macOS and Windows, amd64 and arm64)
 #   JOBS=3                                how many platforms are built at once
 #   TAR=gtar                              a GNU tar (a Mac's own tar has no --owner)
+#   PATCH_FROM=b.1a2b3c4                  the release patch makes the patches from (release.yml's
+#                                         version), told by finish; its archives downloaded by gh
 set -eu
 cd "$(dirname "$0")/.."
-version=${1:?usage: scripts/release.sh <version> <dir> [build|finish]}
-out=${2:?usage: scripts/release.sh <version> <dir> [build|finish]}
+version=${1:?usage: scripts/release.sh <version> <dir> [build|patch|finish]}
+out=${2:?usage: scripts/release.sh <version> <dir> [build|patch|finish]}
 step=${3:-all}
 # The release it is built on (release.yml's RELEASE_BASE: the tag's own, or the last before a beta).
 base=${RELEASE_BASE:-$(git describe --tags --abbrev=0 --match 'v[0-9]*' --exclude 'v*-*')}
@@ -67,6 +74,8 @@ build() {
 		cp internal/desktop/assets/icon.png "$stage/" # the install script's menu entry on a Linux desktop
 		"$TAR" -C "$stage" -czf "$out/$name.tar.gz" --owner=0 --group=0 --numeric-owner .
 		echo "| $os/$arch | $(mib "$(size "$stage/iridium$ext")") | $(mib "$(size "$out/$name.tar.gz")") |" >"$rows/iridium-$os-$arch"
+		# The binary's sha256, which one made by a patch is checked against (finish's bin markers).
+		sha256sum "$stage/iridium$ext" | cut -d' ' -f1 >"$rows/bin-$os-$arch"
 		# The desktop app's download on Linux and Windows: the binary itself.
 		[ "$os" = darwin ] || cp "$stage/iridium$ext" "$out/iridium-app-$os-$arch$ext"
 		rm -rf "$stage"
@@ -92,6 +101,37 @@ while [ -n "$running" ]; do reap; done
 [ -z "$failed" ] || { echo "release: the build failed for$failed" >&2; exit 1; }
 }
 
+# patch makes each platform's binary from PATCH_FROM's (docs/deploy.md "增量"): a zstd patch with
+# the old binary its dictionary, kept where it is at most 60% of this release's archive (a bigger
+# one is no saving), iridium-<os>-<arch>.patch (a name with a dot: an older Iridium takes it for no
+# platform's download, update.assetPlatform).
+patch() {
+	from=${PATCH_FROM:?release: PATCH_FROM: the release to make the patches from}
+	command -v zstd >/dev/null || { echo "release: no zstd: no patches" >&2; exit 1; }
+	for p in $platforms; do
+		os=${p%/*} arch=${p#*/}
+		name=iridium-$os-$arch
+		bin=iridium
+		[ "$os" = windows ] && bin=iridium.exe
+		tmp=$(mktemp -d)
+		gh release download "$from" -p "$name.tar.gz" -D "$tmp/old" &&
+			tar -xzf "$tmp/old/$name.tar.gz" -C "$tmp/old" "./$bin" &&
+			mkdir "$tmp/new" && tar -xzf "$out/$name.tar.gz" -C "$tmp/new" "./$bin" &&
+			zstd -q -19 --long=27 --patch-from="$tmp/old/$bin" "$tmp/new/$bin" -o "$out/$name.patch" -f || {
+			echo "release: no patch for $p from $from" >&2
+			rm -rf "$tmp" "$out/$name.patch"
+			continue
+		}
+		rm -rf "$tmp"
+		if [ "$(size "$out/$name.patch")" -gt $(($(size "$out/$name.tar.gz") * 60 / 100)) ]; then
+			echo "release: the patch for $p from $from is over 60% of its archive: none" >&2
+			rm -f "$out/$name.patch"
+			continue
+		fi
+		echo "release: $name.patch from $from, $(mib "$(size "$out/$name.patch")")"
+	done
+}
+
 finish() {
 	{
 		# A beta's commits since the beta or release before it, whichever is nearer (a beta's tag is
@@ -104,6 +144,12 @@ finish() {
 		echo "<!-- iridium:assets -->"
 		echo "<!-- iridium:schema $(cat "$out/schema") -->"
 		echo "<!-- iridium:base $base -->"
+		for p in $platforms; do
+			echo "<!-- iridium:bin ${p%/*}-${p#*/} $(cat "$rows/bin-${p%/*}-${p#*/}") -->"
+		done
+		# The patches' release, where any came (patch): an Iridium of it makes this one of them.
+		set -- "$out"/iridium-*.patch
+		[ -e "$1" ] && echo "<!-- iridium:from ${PATCH_FROM:?release: patches with no PATCH_FROM} -->"
 		echo
 		echo "| 平台 | 二进制 | 下载（tar.gz） |"
 		echo "|---|---|---|"
@@ -112,7 +158,7 @@ finish() {
 		cat "$rows/iridium-${p%/*}-${p#*/}" >>"$out/notes.md" || { echo "release: no build for $p" >&2; exit 1; }
 	done
 	rm -rf "$rows" "$out/schema"
-	(cd "$out" && sha256sum iridium-*.tar.gz iridium-app-* >SHA256SUMS)
+	(cd "$out" && set -- iridium-*.patch && { [ -e "$1" ] || set --; } && sha256sum iridium-*.tar.gz iridium-app-* "$@" >SHA256SUMS)
 	# The install script as this release's own assets (internal/joinscript): installing this release
 	# from GitHub; an Iridium serves the same script with its own version.
 	tag=$version
@@ -139,6 +185,7 @@ finish() {
 case $step in
 all) build; finish ;;
 build) build ;;
+patch) patch ;;
 finish) finish ;;
-*) echo "usage: scripts/release.sh <version> <dir> [build|finish]" >&2; exit 2 ;;
+*) echo "usage: scripts/release.sh <version> <dir> [build|patch|finish]" >&2; exit 2 ;;
 esac

@@ -36,15 +36,19 @@ jobs:
     outputs:
       version: ${{ steps.v.outputs.version }}
       base: ${{ steps.v.outputs.base }}
+      from: ${{ steps.v.outputs.from }}
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
       - id: v
         run: |
+          # from: the release the patches are made from (docs/deploy.md "增量"): a release's, the
+          # release before it; a beta's, the beta or release before it.
           if [ "$GITHUB_REF_TYPE" = tag ]; then
             echo "base=$GITHUB_REF_NAME" >>"$GITHUB_OUTPUT"
             echo "version=$GITHUB_REF_NAME" >>"$GITHUB_OUTPUT"
+            echo "from=$(git describe --tags --abbrev=0 --match 'v[0-9]*' --exclude 'v*-*' HEAD^ || true)" >>"$GITHUB_OUTPUT"
             exit 0
           fi
           if git tag --points-at HEAD 'v*' | grep -qv -- -; then
@@ -54,6 +58,7 @@ jobs:
           last=$(git describe --tags --abbrev=0 --match 'v[0-9]*' --exclude 'v*-*')
           echo "base=$last" >>"$GITHUB_OUTPUT"
           echo "version=b.${GITHUB_SHA:0:7}" >>"$GITHUB_OUTPUT"
+          echo "from=$(git describe --tags --abbrev=0 --match 'v[0-9]*' --match 'b.*' --exclude 'v*-*' HEAD^ || true)" >>"$GITHUB_OUTPUT"
 
   check:
     needs: version
@@ -99,6 +104,17 @@ jobs:
           RELEASE_BASE: ${{ needs.version.outputs.base }}
           PLATFORMS: ${{ matrix.os }}/${{ matrix.arch }}
         run: scripts/release.sh "$VERSION" dist build
+      # Its binary from the release before as a patch, where that one can be had; none, the
+      # release goes out with its archive alone.
+      - name: patch
+        if: needs.version.outputs.from != ''
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.version.outputs.version }}
+          PATCH_FROM: ${{ needs.version.outputs.from }}
+          PLATFORMS: ${{ matrix.os }}/${{ matrix.arch }}
+        run: scripts/release.sh "$VERSION" dist patch
       # macOS's: Iridium.app around the binary, signed whole (ad hoc) with rcodesign, pinned by its
       # sum. A release goes out without the app if this fails, never without the binaries.
       - name: bundle
@@ -137,13 +153,15 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           RELEASE_BASE: ${{ needs.version.outputs.base }}
           VERSION: ${{ needs.version.outputs.version }}
+          PATCH_FROM: ${{ needs.version.outputs.from }}
         run: |
           scripts/release.sh "$VERSION" dist finish
+          shopt -s nullglob # no patch at all: none listed
           # A beta is a prerelease, its tag made at its commit as it is published: never
           # releases/latest, so neither an Iridium with Beta 更新 off nor the install scripts take it.
           pre="--latest"
           case "$VERSION" in b.*) pre="--prerelease --latest=false --target $GITHUB_SHA" ;; esac
-          gh release create "$VERSION" dist/*.tar.gz dist/iridium-app-* dist/install.sh dist/install.ps1 dist/SHA256SUMS \
+          gh release create "$VERSION" dist/*.tar.gz dist/iridium-app-* dist/install.sh dist/install.ps1 dist/SHA256SUMS dist/*.patch \
             --title "$VERSION" --notes-file dist/notes.md $pre
       - name: prune betas
         if: github.ref_type == 'branch'
