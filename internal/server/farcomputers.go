@@ -92,7 +92,7 @@ func (s *Server) usable(c caller) []api.CallComputer {
 	var out []api.CallComputer
 	for cid, m := range s.computers() {
 		info, ok := s.gate().Endpoint(cid)
-		if !ok || !s.isComputer(info) || s.usesComputer(c, cid) != nil {
+		if !ok || !s.isComputer(info) || !mayUseComputer(c, info) {
 			continue
 		}
 		out = append(out, api.CallComputer{Name: cmp.Or(info.Name, cid), OS: m.OS, Offline: !m.Online})
@@ -122,7 +122,7 @@ func (s *Server) callerComputers(ctx context.Context, c caller, ir string) (node
 				out[0].OS = a.Computer.OS
 			}
 		case a.Web || a.Computer == nil:
-		case a.Owner != nil && a.Owner.ID == who.Login:
+		case a.Owner != nil && (a.Owner.ID == who.Login || slices.Contains(a.Users, who.Login)):
 			out = append(out, api.CallComputer{Name: cmp.Or(a.Name, a.ID), OS: a.Computer.OS, Offline: !a.Online})
 		}
 	}

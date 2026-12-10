@@ -236,7 +236,7 @@ func (s *Server) launches(c caller, req *api.NewSession) bool {
 // question (guestAnswers), of a turn it started itself, in a channel it sees.
 func (s *Server) mayAnswerAsGuest(c caller, id, request string) error {
 	if c.byAgent() || !guestAnswers(s.ss.AskKind(id, request)) {
-		return errGuest
+		return &access.Denied{Reason: "a guest answers questions in person; a tool's or a plan's approval is for one not a guest"}
 	}
 	if o, ok := s.askOriginOf(id, request); !ok || o.App != c.App || o.Login != c.Login {
 		return errGuest
@@ -596,6 +596,11 @@ func (s *Server) sharedApps(c caller, l api.Apps) api.Apps {
 	sees := s.userFilter(c)
 	out := api.Apps{Apps: []api.App{}, Logins: []api.Login{}, Invites: []api.PendingInvite{}}
 	for _, a := range l.Apps {
+		// Whom a computer is shared with: those c sees; its owner in person all (it puts the whole
+		// list back).
+		if !(webPerson(c) && a.Owner != nil && a.Owner.ID == c.Login) {
+			a.Users = slices.DeleteFunc(slices.Clone(a.Users), func(id string) bool { return !sees(id) })
+		}
 		if a.Web || a.Host || a.Computer != nil || a.Type == api.TypeComputer || sees(a.ID) {
 			out.Apps = append(out.Apps, a)
 		}

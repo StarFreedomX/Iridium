@@ -258,6 +258,34 @@ func TestTerminalAtAComputer(t *testing.T) {
 	}
 	p, _ := dialTerm(t, l.base, id, own)
 	p.until("go on? ")
+	// Shared with another login, its page draws it too; unshared, that socket ends at once, its
+	// owner's goes on.
+	var friend api.Me
+	if code := otae.do("GET", "/v1/internal/me", nil, &friend); code != 200 {
+		t.Fatalf("otae: %d", code)
+	}
+	users := "/v1/internal/apps/" + pc + "/users"
+	if code := kumo.do("PUT", users, api.SetComputerUsers{Users: []string{friend.Login}}, nil); code != 200 {
+		t.Fatalf("share: %d", code)
+	}
+	theirs := *own
+	theirs.HTTPHeader = http.Header{"Origin": own.HTTPHeader["Origin"], "Cookie": {webapp.CookieName + "=" + otae.cookie}}
+	shared, code := dialTerm(t, l.base, id, &theirs)
+	if code != 101 {
+		t.Fatalf("shared, its socket: %d", code)
+	}
+	shared.until("go on? ")
+	if code := kumo.do("PUT", users, api.SetComputerUsers{Users: []string{}}, nil); code != 200 {
+		t.Fatalf("unshare: %d", code)
+	}
+	end := time.After(5 * time.Second)
+	for open := true; open; {
+		select {
+		case _, open = <-shared.out:
+		case <-end:
+			t.Fatal("unshared, its socket is open still")
+		}
+	}
 	p.typeIn("y\r")
 	if x := p.told("exit"); x["exit"] != float64(3) {
 		t.Fatalf("the page was told %+v", x)

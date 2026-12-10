@@ -237,6 +237,16 @@ export async function setOwner(qc: QueryClient, id: string, o: SetOwner) {
   }
 }
 
+/** Shares computer id with users (logins of ir_web, by ID), the whole list; [] none. */
+export async function setComputerUsers(qc: QueryClient, id: string, users: string[]) {
+  try {
+    await api.setComputerUsers(id, users);
+    void qc.invalidateQueries({ queryKey: ["apps"] });
+  } catch (e) {
+    toast(t("err.action"), { error: true, description: errText(e) });
+  }
+}
+
 /** Asks computer a's for g (api.grantMachine): anything more is confirmed at its terminal, which
  *  the toast says while it waits; true once given. */
 export function useGrant(a: App) {

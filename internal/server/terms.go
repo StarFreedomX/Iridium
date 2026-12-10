@@ -696,7 +696,7 @@ func (s *Server) localPlaces(c caller) []string {
 	var names []string
 	for id, m := range s.computers() {
 		info, ok := s.gate().Endpoint(id)
-		if !ok || !s.isComputer(info) || s.usesComputer(c, id) != nil {
+		if !ok || !s.isComputer(info) || !mayUseComputer(c, info) {
 			continue
 		}
 		names = append(names, farLabel(place.At(cmp.Or(info.Name, id), s.ownName()), m.OS, !m.Online))
@@ -1017,6 +1017,49 @@ func (s *Server) runPlain(w http.ResponseWriter, r *http.Request, computer strin
 	reply(w, http.StatusOK, out)
 }
 
+// termSocks are the terminal sockets open at the computers joined here (termSocket): whose each
+// is, and how it ends. As who uses a computer changes (its users, its owner, it or a login
+// removed: gate.Config.OnUsers), those of people no longer among its users end
+// (dropTermSockets).
+type termSocks struct {
+	mu   sync.Mutex
+	open map[*termSock]struct{}
+}
+
+type termSock struct {
+	c        caller
+	computer string
+	end      context.CancelFunc
+}
+
+// add keeps a socket c opened at computer, ended by end; the func it gives forgets it.
+func (ts *termSocks) add(c caller, computer string, end context.CancelFunc) func() {
+	k := &termSock{c, computer, end}
+	ts.mu.Lock()
+	defer ts.mu.Unlock()
+	if ts.open == nil {
+		ts.open = map[*termSock]struct{}{}
+	}
+	ts.open[k] = struct{}{}
+	return func() {
+		ts.mu.Lock()
+		defer ts.mu.Unlock()
+		delete(ts.open, k)
+	}
+}
+
+// dropTermSockets ends the terminal sockets of people who may not use their computer now: not
+// among its users (mayUseComputer), or it is gone.
+func (s *Server) dropTermSockets() {
+	s.termSocks.mu.Lock()
+	defer s.termSocks.mu.Unlock()
+	for k := range s.termSocks.open {
+		if info, ok := s.gate().Endpoint(k.computer); !ok || !mayUseComputer(k.c, info) {
+			k.end()
+		}
+	}
+}
+
 // termSocket is GET /v1/internal/terms/{id}/ws: the terminal for a page that draws it. Binary
 // messages are bytes: down, what its program wrote, from place ?from (0: all that is kept); up,
 // what is typed. Text messages are JSON: down {"t":"hello","cols","rows","at"} first, then
@@ -1037,6 +1080,9 @@ func (s *Server) termSocket(w http.ResponseWriter, r *http.Request, t *term.Term
 	ws.SetReadLimit(1 << 20)
 	ctx, cancel := context.WithCancel(r.Context())
 	defer cancel()
+	if t.Computer != "" {
+		defer s.termSocks.add(callerOf(r), t.Computer, cancel)()
+	}
 	// Who types here: a CLI agent given its prompt by them is counted to them (cliusage).
 	who := callerOf(r).ID()
 	from, _ := strconv.ParseInt(r.URL.Query().Get("from"), 10, 64)
