@@ -448,7 +448,7 @@ func TestLeaveUnsubscribes(t *testing.T) {
 		{Message: &api.MessageTrigger{From: []string{b}, Words: []string{"hey"}}},
 		{Message: &api.MessageTrigger{Words: []string{"all"}}},
 	}
-	if _, err := s.Change("x", a, nil, &on); err != nil {
+	if _, err := s.Change("x", a, nil, &on, nil); err != nil {
 		t.Fatal(err)
 	}
 	froms := func() string {

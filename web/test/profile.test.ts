@@ -10,6 +10,11 @@ describe("an agent's menu", () => {
   test("one who only reads: nothing", () => {
     expect(keys({ ...all, may: false, call: false })).toEqual([]);
   });
+  test("approval routing: non-guest Claude only", () => {
+    expect(keys({ ...all, full: true, approve: true })).toContain("approve");
+    expect(keys({ ...all, full: false, approve: true })).not.toContain("approve");
+    expect(keys({ ...all, full: true, approve: false })).not.toContain("approve");
+  });
 });
 
 describe("a changed card's line", () => {

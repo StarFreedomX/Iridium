@@ -16,6 +16,7 @@ import (
 
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/channel"
+	"github.com/kumoSleeping/iridium/internal/ident"
 )
 
 // Events (decisions 26, 30): what the agents say goes out as message-created (_data.kind
@@ -190,6 +191,36 @@ func (s *Service) Asked(ch, session string, a api.Ask, origin string) (seq int64
 		s.emitTo(toLive, false, s.channelSession(ch), "", Event{Type: "message-created", Message: &lm, User: lm.User}, nil, "ask", origin)
 	}
 	return l.Seq, noted
+}
+
+// AskEscalated records that agentSession escalated open permission ask request of session to
+// people, updating the open ask message in every channel it is shown in.
+func (s *Service) AskEscalated(session, request, agentSession, reason string) {
+	if s.log == nil {
+		return
+	}
+	card := cardID(session, request)
+	now := time.Now().UnixMilli()
+	for _, ch := range s.askChannels(session) {
+		l, ok := s.log.ByRef(ch, card)
+		if !ok {
+			continue
+		}
+		esc := api.AskEscalated{
+			By:     ident.AgentOf(s.node(), agentSession),
+			Name:   "@" + s.log.ShownIn(ch, agentSession),
+			Reason: reason,
+			At:     now,
+		}
+		m, ok := s.log.Revise(ch, l.Seq, nil, func(d *channel.Data) { x := esc; d.Escalated = &x })
+		if !ok {
+			continue
+		}
+		d := logData(m)
+		d.Ask = s.openAskData(card, m.D.Escalated)
+		lm := Message{ID: strconv.FormatInt(m.Seq, 10), Content: s.logContent(m), User: s.authorOf(m, nil), Member: s.memberOf(m), CreatedAt: m.At, UpdatedAt: now, Data: d}
+		s.emitTo(toLive, false, s.channelSession(ch), "", Event{Type: "message-updated", Message: &lm, User: lm.User}, nil, "ask", "")
+	}
 }
 
 // AskOver closes ask request of session's agent in channels chs, where it was told.

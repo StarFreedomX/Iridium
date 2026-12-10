@@ -608,6 +608,9 @@ var schema = []string{
 	// 83: a script's colour tag (kumo, 2026-12-08), one of api.Colors or "": over its name, its
 	// card's band (docs/channels.md "脚本").
 	`ALTER TABLE channel_scripts ADD COLUMN color TEXT NOT NULL DEFAULT '';`,
+	// 84: who an agent's tool approvals go to (docs/channels.md "审批转发"): JSON list of full
+	// member IDs (people and other agents of the channel), '' default (turn origin / people).
+	`ALTER TABLE channel_members ADD COLUMN approvers TEXT NOT NULL DEFAULT '';`,
 }
 
 // steps run in Go after the migration of their version, in the same transaction.

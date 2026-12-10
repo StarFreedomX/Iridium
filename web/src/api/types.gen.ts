@@ -356,6 +356,20 @@ export interface Ask {
    * named its caller (session.Call's Who; docs/link.md "会话接口"); "" none of this one's.
    */
   for?: string;
+  /**
+   * Escalated: an agent approver escalated this permission ask to a person (POST internal/button
+   * option=escalate): who escalated it, why and when.
+   */
+  escalated?: AskEscalated;
+}
+/**
+ * AskEscalated records that an agent approver escalated an open permission ask to people.
+ */
+export interface AskEscalated {
+  by?: string;
+  name?: string;
+  reason?: string;
+  at: number /* int64 */;
 }
 /**
  * Task is a background task of the agent's. While one runs the session is not reaped.
@@ -1464,6 +1478,11 @@ export interface Need {
  */
 export interface Needs {
   pending: Need[];
+  /**
+   * EscalatedAt: latest timestamp (ms) an agent approver escalated a permission ask, so clients
+   * refresh GET internal/approvals immediately.
+   */
+  escalatedAt?: number /* int64 */;
 }
 /**
  * ComputerGrant is POST /v1/internal/computers/{id}/grant: command lines on (asked at that
@@ -1845,6 +1864,10 @@ export interface ChannelMember {
    */
   shown?: string;
   on?: Trigger[];
+  /**
+   * Approvers: who receives this agent's permission asks (docs/channels.md "审批转发"); empty: default.
+   */
+  approvers?: string[];
   seen?: number /* int64 */;
   status?: Status;
   cwd?: string;
@@ -1956,11 +1979,13 @@ export interface NewMember {
   greet?: boolean;
 }
 /**
- * MemberPatch changes a member: its nick, an agent's subscriptions (On; [] only what names it).
+ * MemberPatch changes a member: its nick, an agent's subscriptions (On; [] only what names it),
+ * or who receives its permission asks (Approvers; [] default, non-guest people only).
  */
 export interface MemberPatch {
   nick?: string;
   on?: Trigger[];
+  approvers?: string[];
 }
 /**
  * Injection is what an agent was given once (docs/channels.md "可追溯"): for message Seq of

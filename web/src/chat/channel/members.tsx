@@ -268,6 +268,39 @@ function WakePick({ channel, a, set, i }: { channel: string; a: AgentRow; set: (
   );
 }
 
+/** 审批 (docs/channels.md "审批转发"): who receives a Claude agent's permission asks, reusing
+ *  WakeList (全体成员, channel logins, other agents, Links — never self, never Bots). Empty means
+ *  default (turn origin / non-guest people). */
+function ApprovePick({ channel, a, set, i }: { channel: string; a: AgentRow; set: (approvers: string[]) => void; i: number }) {
+  const { main, apps } = useRecvGroups(channel, a.member);
+  const name = useRecvName(channel);
+  const m = useMembers(channel)?.members.find((x) => x.member === a.member);
+  const approvers = m?.approvers ?? a.approvers ?? [];
+  const links = apps.filter((x) => x.node);
+  const flip = (entry: string) => () => set(toggle(approvers, entry));
+  const label = recvLabel(approvers, name, { ...recvWords(), at: t("channel.approveDefault") });
+  return (
+    <Deeper
+      row={
+        <>
+          <span className="text-ink-2">
+            <ShieldCheck size={15} />
+          </span>
+          <span className="shrink-0">{t("channel.approve")}</span>
+          <span data-approve-note className="w-0 min-w-0 flex-1 truncate text-right text-xs text-ink-3">
+            {label}
+          </span>
+        </>
+      }
+      title={t("channel.approve")}
+      i={i}
+      popup={cn(POPUP, "no-bar max-h-[min(calc(480px*var(--s)),var(--available-height))] min-w-52 max-w-[calc(100vw-16px)] overflow-x-hidden overflow-y-auto p-1.5")}
+    >
+      <WakeList main={main} apps={links} from={approvers} flip={flip} showAt={false} />
+    </Deeper>
+  );
+}
+
 /** What a member's menu asks with a card or a popover at its anchor: 移出 (asked first),
  *  编辑资料. */
 export type AskKind = "remove" | "edit";
@@ -382,6 +415,14 @@ function Items({ channel, a, s, may, call, record, ask }: Parameters<typeof Memb
       (e) => (was && qc.setQueryData<ChannelMembers>(["members", channel], was), toast(t("err.action"), { error: true, description: memberError(e) })),
     );
   };
+  const setApprovers = (approvers: string[]) => {
+    const was = qc.getQueryData<ChannelMembers>(["members", channel]);
+    if (was) qc.setQueryData<ChannelMembers>(["members", channel], { ...was, members: was.members.map((m) => (m.member === a.member ? { ...m, approvers } : m)) });
+    void api.patchMember(channel, a.member, { approvers }).then(
+      (ms) => membersNow(ms),
+      (e) => (was && qc.setQueryData<ChannelMembers>(["members", channel], was), toast(t("err.action"), { error: true, description: memberError(e) })),
+    );
+  };
   // Each after a frame: the menu shuts first, and what opens is not shut with it.
   const later = (f: () => void) => () => requestAnimationFrame(f);
   // Its record: by the page's own way there; with none, its window all the same (recordopen.ts).
@@ -430,6 +471,7 @@ function Items({ channel, a, s, may, call, record, ask }: Parameters<typeof Memb
     ),
     stop: (i) => item(i, <CircleStop size={15} />, t("channel.stop"), () => void stopTurn(sid)),
     recv: (i) => <WakePick key="recv" channel={channel} a={a} set={setOn} i={i} />,
+    approve: (i) => <ApprovePick key="approve" channel={channel} a={a} set={setApprovers} i={i} />,
     edit: (i) => item(i, <PencilLine size={15} />, t("profile.edit"), later(() => ask("edit"))),
     // 存为角色 (roles.tsx saveAsRole): a role of its agent by its name there already, kept over it or
     // as a new one, a submenu of the two; else kept at once.
@@ -463,7 +505,7 @@ function Items({ channel, a, s, may, call, record, ask }: Parameters<typeof Memb
     // The session the channel is stays in it: shown, not offered.
     remove: (i) => item(i, <UserMinus size={15} />, t("channel.remove"), later(() => ask("remove")), { tone: "text-err" }),
   };
-  const list = memberMenu({ may, full, call: !!call && !!a.nick, models: can.model ? m.models.length : 0, modes: far ? 0 : mode.modes.length, busy: can.stop && BUSY.has(s.status), session: !!view, keep: (!s.node || !!far) && !a.person, edit: can.edit });
+  const list = memberMenu({ may, full, call: !!call && !!a.nick, models: can.model ? m.models.length : 0, modes: far ? 0 : mode.modes.length, busy: can.stop && BUSY.has(s.status), session: !!view, keep: (!s.node || !!far) && !a.person, edit: can.edit, approve: (s.agent || a.agent) === "claude" });
   // Its colour at the foot (kumo, 2026-12-08): its session's tag, the dots of its row's menu
   // (colors.tsx), for one of the channel's people, a guest too (guestPatch); a node's agent's set
   // there, its node deciding (agentTags). One run elsewhere for this one: kept there, set through

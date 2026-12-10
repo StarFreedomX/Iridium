@@ -1246,7 +1246,7 @@ function Quoted({ n, q, channel, jump }: { n: number; q?: { who: string; text: s
   );
 }
 
-const EVENT_KEYS = ["join", "joinBy", "leave", "rename", "recv", "on", "wake", "everyone", "added", "removed", "undelivered", "undeliveredPeerOld", "undeliveredHereOld", "stopped", "silent", "silentWhy", "silentStopped", "by", "sep", "profile", "profileChannel", "profileNoBy", "profileChannelNoBy"] as const;
+const EVENT_KEYS = ["join", "joinBy", "leave", "rename", "recv", "on", "wake", "approvers", "everyone", "added", "removed", "undelivered", "undeliveredPeerOld", "undeliveredHereOld", "stopped", "silent", "silentWhy", "silentStopped", "by", "sep", "profile", "profileChannel", "profileNoBy", "profileChannelNoBy"] as const;
 const SCRIPT_KEYS = { add: "scriptAdd", remove: "scriptRemove", enabled: "scriptEnabled", disabled: "scriptDisabled", changed: "scriptChanged", renamed: "scriptRenamed" } as const;
 const WHAT_KEYS = ["name", "nick", "persona", "avatar"] as const;
 
@@ -1352,7 +1352,7 @@ function EventLine({ m, also = [], channel }: { m: Msg; also?: Msg[]; channel: s
   const apps = appsNamed(d?.apps ?? []);
   return (
     <Line>
-      {parts.map((p, i) => (typeof p === "string" ? p : "by" in p ? <ActorLink key={i} a={m.author} name={p.by} /> : "nick" in p ? [p.nick, ...also.map((x) => x.event?.nick ?? "")].map((nick, j) => (j ? [t("channel.event.sep"), <NickLink key={`${i}.${j}`} nick={nick} />] : <NickLink key={i} nick={nick} />)) : "recv" in p ? whole(p.recv) : "on" in p ? onWhole(p.on) : p.people.map((x) => personName(x, apps, d?.logins ?? [])).join(t("channel.event.sep"))))}
+      {parts.map((p, i) => (typeof p === "string" ? p : "by" in p ? <ActorLink key={i} a={m.author} name={p.by} /> : "nick" in p ? [p.nick, ...also.map((x) => x.event?.nick ?? "")].map((nick, j) => (j ? [t("channel.event.sep"), <NickLink key={`${i}.${j}`} nick={nick} />] : <NickLink key={i} nick={nick} />)) : "recv" in p ? whole(p.recv) : "on" in p ? onWhole(p.on) : "approvers" in p ? (p.approvers.length ? whole(p.approvers) : t("channel.approveDefault")) : p.people.map((x) => personName(x, apps, d?.logins ?? [])).join(t("channel.event.sep"))))}
     </Line>
   );
 }

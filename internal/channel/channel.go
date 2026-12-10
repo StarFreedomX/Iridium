@@ -246,6 +246,9 @@ type Data struct {
 	// Asked: an ask's, what it asked, kept past its close (the ask itself goes with it): drawn
 	// as a line in the conversation once answered or over.
 	Asked *Asked `json:"asked,omitempty"`
+	// Escalated: an agent approver escalated this permission ask to people (still open until a
+	// person answers).
+	Escalated *api.AskEscalated `json:"escalated,omitempty"`
 	// Event: what a line of Iridium's own tells of (a member joined, left…), for a page to say
 	// in its own words; the message's text says it too.
 	Event *Event `json:"event,omitempty"`
@@ -319,17 +322,18 @@ type Work struct {
 // login), not kept here; By, who did it by name, is in lines before 0.2.118 alone (none written
 // since), read by a page that has no author for them.
 type Event struct {
-	Type     string        `json:"type"`
-	Member   string        `json:"member,omitempty"`
-	Nick     string        `json:"nick,omitempty"`
-	Name     string        `json:"name,omitempty"`
-	From     string        `json:"from,omitempty"`
-	Recv     []string      `json:"recv,omitempty"`
-	On       []api.Trigger `json:"on,omitempty"`
-	Added    []string      `json:"added,omitempty"`
-	Removed  []string      `json:"removed,omitempty"`
-	Everyone bool          `json:"everyone,omitempty"`
-	Seq      int64         `json:"seq,omitempty"`
+	Type      string        `json:"type"`
+	Member    string        `json:"member,omitempty"`
+	Nick      string        `json:"nick,omitempty"`
+	Name      string        `json:"name,omitempty"`
+	From      string        `json:"from,omitempty"`
+	Recv      []string      `json:"recv,omitempty"`
+	On        []api.Trigger `json:"on,omitempty"`
+	Approvers []string      `json:"approvers,omitempty"`
+	Added     []string      `json:"added,omitempty"`
+	Removed   []string      `json:"removed,omitempty"`
+	Everyone  bool          `json:"everyone,omitempty"`
+	Seq       int64         `json:"seq,omitempty"`
 	// Count: for "stopped", how many turns in a row it came to (Reason "idle": of words alone).
 	Count  int    `json:"count,omitempty"`
 	Reason string `json:"reason,omitempty"`
@@ -354,7 +358,7 @@ func read(m store.ChannelMessage) Message {
 }
 
 func (d Data) encode() string {
-	if d.Session == "" && d.Block == "" && d.From == nil && d.To == 0 && len(d.Files) == 0 && !d.Final && !d.Sent && d.Quote == 0 && d.Card == "" && d.Activity == nil && d.Event == nil && d.Script == "" && !d.Writing && d.Work == nil && d.Edited == 0 && !d.Far {
+	if d.Session == "" && d.Block == "" && d.From == nil && d.To == 0 && len(d.Files) == 0 && !d.Final && !d.Sent && d.Quote == 0 && d.Card == "" && d.Escalated == nil && d.Activity == nil && d.Event == nil && d.Script == "" && !d.Writing && d.Work == nil && d.Edited == 0 && !d.Far {
 		return ""
 	}
 	b, _ := json.Marshal(d)
@@ -383,6 +387,30 @@ func (m Member) Shown() string { return cmp.Or(m.Called(), m.Display, "agent") }
 
 // On are an agent member's subscriptions.
 func (m Member) On() []api.Trigger { return TriggersOf(m.Triggers) }
+
+// Approvers are who receives an agent member's permission asks; nil for default.
+func (m Member) Approvers() []string { return ApproversOf(m.ChannelMember.Approvers) }
+
+// ApproversOf decodes a channel_members.approvers column.
+func ApproversOf(raw string) []string {
+	if raw == "" {
+		return nil
+	}
+	var out []string
+	if json.Unmarshal([]byte(raw), &out) != nil || len(out) == 0 {
+		return nil
+	}
+	return out
+}
+
+// EncodeApprovers encodes an approvers list for channel_members.approvers ("" for empty/default).
+func EncodeApprovers(a []string) string {
+	if len(a) == 0 {
+		return ""
+	}
+	b, _ := json.Marshal(a)
+	return string(b)
+}
 
 type Service struct {
 	st   *store.Store

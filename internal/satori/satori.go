@@ -52,6 +52,9 @@ type Caller struct {
 	// Self: the backend's own caller the request came as, when it knows more than the above (the
 	// host's ir on the socket, an agent's ir); opaque here.
 	Self any
+	// AgentSession: when an agent's ir made this call, its session ID (for audit attribution on
+	// delegated approval answers).
+	AgentSession string
 }
 
 // LoginInfo is an approved login of an app.

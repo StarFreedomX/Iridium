@@ -516,6 +516,9 @@ type Need struct {
 // may use.
 type Needs struct {
 	Pending []Need `json:"pending"`
+	// EscalatedAt: latest timestamp (ms) an agent approver escalated a permission ask, so clients
+	// refresh GET internal/approvals immediately.
+	EscalatedAt int64 `json:"escalatedAt,omitempty"`
 }
 
 // ComputerGrant is POST /v1/internal/computers/{id}/grant: command lines on (asked at that

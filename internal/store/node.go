@@ -820,7 +820,7 @@ func (s *Store) RenameLeftovers() (map[string]string, error) {
 			known[a] = true
 		}
 		rests := map[string]map[string]bool{}
-		for _, q := range []string{`SELECT member FROM channel_members`, `SELECT triggers FROM channel_members`, `SELECT triggers FROM channel_scripts`} {
+		for _, q := range []string{`SELECT member FROM channel_members`, `SELECT triggers FROM channel_members`, `SELECT approvers FROM channel_members`, `SELECT triggers FROM channel_scripts`} {
 			vs, err := strs(tx, q)
 			if err != nil {
 				return err

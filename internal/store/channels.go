@@ -64,6 +64,9 @@ type ChannelMember struct {
 	// one the agent or a person chose is never taken back.
 	Nick  string
 	Given bool
+	// Approvers: JSON list of full member IDs that receive this agent's permission asks
+	// (docs/channels.md "审批转发"); "" default.
+	Approvers string
 }
 
 // ChannelMessage is one message of a channel. Kind: "user" (a person's), "said" (an agent's
@@ -506,7 +509,7 @@ func (s *Store) ForgetChannelMessage(channel string, seq int64) error {
 
 // ---- members ----
 
-const memberCols = `channel, member, triggers, seen, joined_at, nick, nick_given`
+const memberCols = `channel, member, triggers, seen, joined_at, nick, nick_given, approvers`
 
 // ChannelMembers are channel's members as written down, in the order they joined; none for a
 // channel nobody has changed (its members are then the default: channel.Service.Members).
@@ -528,7 +531,7 @@ func (s *Store) members(q string, args ...any) ([]ChannelMember, error) {
 	var out []ChannelMember
 	for rows.Next() {
 		var m ChannelMember
-		if err := rows.Scan(&m.Channel, &m.Member, &m.Triggers, &m.Seen, &m.Joined, &m.Nick, &m.Given); err != nil {
+		if err := rows.Scan(&m.Channel, &m.Member, &m.Triggers, &m.Seen, &m.Joined, &m.Nick, &m.Given, &m.Approvers); err != nil {
 			return nil, err
 		}
 		out = append(out, m)
@@ -536,14 +539,14 @@ func (s *Store) members(q string, args ...any) ([]ChannelMember, error) {
 	return out, rows.Err()
 }
 
-// PutChannelMember adds m to its channel (its nick with it), or changes what wakes it.
+// PutChannelMember adds m to its channel (its nick with it), or changes what wakes it and its approvers.
 func (s *Store) PutChannelMember(m ChannelMember) error {
 	if m.Joined == 0 {
 		m.Joined = now()
 	}
-	_, err := s.db.Exec(`INSERT INTO channel_members (channel, member, triggers, seen, joined_at, nick, nick_given) VALUES (?, ?, ?, ?, ?, ?, ?)
-		ON CONFLICT (channel, member) DO UPDATE SET triggers = excluded.triggers`,
-		m.Channel, m.Member, m.Triggers, m.Seen, m.Joined, m.Nick, m.Given)
+	_, err := s.db.Exec(`INSERT INTO channel_members (channel, member, triggers, seen, joined_at, nick, nick_given, approvers) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+		ON CONFLICT (channel, member) DO UPDATE SET triggers = excluded.triggers, approvers = excluded.approvers`,
+		m.Channel, m.Member, m.Triggers, m.Seen, m.Joined, m.Nick, m.Given, m.Approvers)
 	return err
 }
 
@@ -586,6 +589,7 @@ func (s *Store) MoveAgent(old, next string) error {
 		args []any
 	}{
 		{`UPDATE OR REPLACE channel_members SET member = ? WHERE member = ?`, []any{ident.AgentOf(s.Node(), next), ident.AgentOf(s.Node(), old)}},
+		{`UPDATE channel_members SET approvers = replace(approvers, ?, ?) WHERE instr(approvers, ?) > 0`, []any{`"` + ident.AgentOf(s.Node(), old) + `"`, `"` + ident.AgentOf(s.Node(), next) + `"`, `"` + ident.AgentOf(s.Node(), old) + `"`}},
 		{`UPDATE OR REPLACE agent_names SET session = ? WHERE session = ?`, []any{next, old}},
 		{`UPDATE OR REPLACE avatars SET key = ? WHERE key = ?`, []any{"c:" + next, "c:" + old}},
 		{`UPDATE OR REPLACE meta SET key = ? WHERE key = ?`, []any{"spawned:" + next, "spawned:" + old}},

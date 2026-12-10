@@ -118,19 +118,22 @@ type Server struct {
 	// Prices, if set, prices the usage the agents gave no cost (GET /v1/internal/usage).
 	Prices *pricing.Catalog
 
-	cmu      sync.Mutex   // one config change at a time (SaveConfig); guards cfg's settings
-	used     atomic.Int64 // when a person last did something on the page or the app (unix ms; noteUse)
-	gmu      sync.Mutex   // one change of the web layer at a time
-	renameMu sync.Mutex   // one app renamed to its node ID at a time (linkrename.go)
-	g        *gate.Gate   // the core's door and registry (access.go)
-	w        atomic.Pointer[webapp.Web]
-	webToken string     // the web layer's own TOKEN, which it speaks to the core with
-	initErr  error      // the web layer for cfg.Public.Origin would not open; Listen gives it
-	asks     *needs     // what waits for a person (needs.go)
-	more     *moreNeeds // asks' first sightings (needs_more.go)
-	pairs    *pairs     // apps asking to pair (pairing.go)
-	joins    *joinCodes // codes by which a computer joins as a person's own (joincode.go)
-	vault    *vault     // the credentials' masks and allowed uses (routes_secrets.go)
+	cmu       sync.Mutex   // one config change at a time (SaveConfig); guards cfg's settings
+	used      atomic.Int64 // when a person last did something on the page or the app (unix ms; noteUse)
+	gmu       sync.Mutex   // one change of the web layer at a time
+	renameMu  sync.Mutex   // one app renamed to its node ID at a time (linkrename.go)
+	g         *gate.Gate   // the core's door and registry (access.go)
+	w         atomic.Pointer[webapp.Web]
+	webToken  string     // the web layer's own TOKEN, which it speaks to the core with
+	initErr   error      // the web layer for cfg.Public.Origin would not open; Listen gives it
+	asks      *needs     // what waits for a person (needs.go)
+	more      *moreNeeds // asks' first sightings (needs_more.go)
+	escMu     sync.Mutex
+	escalated map[string]api.AskEscalated // open asks escalated by an agent approver (card ID -> detail)
+	escAt     atomic.Int64                // latest escalation timestamp (ms) for needs/approvals refresh
+	pairs     *pairs                      // apps asking to pair (pairing.go)
+	joins     *joinCodes                  // codes by which a computer joins as a person's own (joincode.go)
+	vault     *vault                      // the credentials' masks and allowed uses (routes_secrets.go)
 
 	// Home is the home folder here, where the scratch folder is (places.go scratchAt); "": the
 	// user's.

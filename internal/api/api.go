@@ -277,6 +277,17 @@ type Ask struct {
 	// For: of a session another Iridium runs for this one, whose turn raised it, as this one
 	// named its caller (session.Call's Who; docs/link.md "会话接口"); "" none of this one's.
 	For string `json:"for,omitempty"`
+	// Escalated: an agent approver escalated this permission ask to a person (POST internal/button
+	// option=escalate): who escalated it, why and when.
+	Escalated *AskEscalated `json:"escalated,omitempty"`
+}
+
+// AskEscalated records that an agent approver escalated an open permission ask to people.
+type AskEscalated struct {
+	By     string `json:"by,omitempty"`
+	Name   string `json:"name,omitempty"`
+	Reason string `json:"reason,omitempty"`
+	At     int64  `json:"at"`
 }
 
 // Task is a background task of the agent's. While one runs the session is not reaped.

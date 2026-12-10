@@ -255,7 +255,7 @@ func (s *Service) logMessage(c Caller, m channel.Message, ch *Channel, guild *Gu
 	out.Content += activityElement(s.placed(m), c.Only) + s.unthought(c, workElement(m.D.Work))
 	if m.Kind == channel.KindAsk && m.D.Card != "" {
 		if d, ok := out.Data.(LogData); ok {
-			d.Ask = s.openAskData(m.D.Card)
+			d.Ask = s.openAskData(m.D.Card, m.D.Escalated)
 			out.Data = d
 		}
 	}
@@ -631,7 +631,7 @@ func (s *Service) messageList(_ context.Context, c Caller, body []byte) (any, er
 }
 
 // openAskData is the ask of card, as a page takes it, while it is open; nil once it is over.
-func (s *Service) openAskData(card string) json.RawMessage {
+func (s *Service) openAskData(card string, esc *api.AskEscalated) json.RawMessage {
 	id := cardSession(card)
 	if id == "" {
 		return nil
@@ -642,6 +642,9 @@ func (s *Service) openAskData(card string) json.RawMessage {
 	}
 	for _, a := range st.Asks {
 		if cardID(id, a.RequestID) == card {
+			if esc != nil {
+				a.Escalated = esc
+			}
 			return s.askData(a)
 		}
 	}

@@ -21,11 +21,13 @@ type ChannelMember struct {
 	Nick    string `json:"nick,omitempty"`
 	// Shown: an agent's, what it is shown as: Nick, else its model's name, else its kind's
 	// (docs/channels.md "称呼").
-	Shown  string    `json:"shown,omitempty"`
-	On     []Trigger `json:"on,omitempty"`
-	Seen   int64     `json:"seen,omitempty"`
-	Status Status    `json:"status,omitempty"`
-	Cwd    string    `json:"cwd,omitempty"`
+	Shown string    `json:"shown,omitempty"`
+	On    []Trigger `json:"on,omitempty"`
+	// Approvers: who receives this agent's permission asks (docs/channels.md "审批转发"); empty: default.
+	Approvers []string `json:"approvers,omitempty"`
+	Seen      int64    `json:"seen,omitempty"`
+	Status    Status   `json:"status,omitempty"`
+	Cwd       string   `json:"cwd,omitempty"`
 	// Computer: the computer Cwd is at ("" this node's); Node: the Iridium it runs on ("" this
 	// one; another: an app here, Cwd a folder there). As Session's.
 	Computer string `json:"computer,omitempty"`
@@ -116,10 +118,12 @@ type NewMember struct {
 	Greet bool `json:"greet,omitempty"`
 }
 
-// MemberPatch changes a member: its nick, an agent's subscriptions (On; [] only what names it).
+// MemberPatch changes a member: its nick, an agent's subscriptions (On; [] only what names it),
+// or who receives its permission asks (Approvers; [] default, non-guest people only).
 type MemberPatch struct {
-	Nick *string    `json:"nick,omitempty"`
-	On   *[]Trigger `json:"on,omitempty"`
+	Nick      *string    `json:"nick,omitempty"`
+	On        *[]Trigger `json:"on,omitempty"`
+	Approvers *[]string  `json:"approvers,omitempty"`
 }
 
 // Injection is what an agent was given once (docs/channels.md "可追溯"): for message Seq of

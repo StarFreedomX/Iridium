@@ -18,7 +18,7 @@ import { isFar } from "../../node";
 import { ANY_AGENT, EVENTS, recvWhole, triggerLine, type CronWords, type RecvWords, type TriggerWords } from "./scripts";
 
 export type RecvOption = { entry: string; label: string; face: ReactNode };
-export type RecvApp = { id: string; name: string; face: ReactNode; direct?: string; all?: string; logins: RecvOption[] };
+export type RecvApp = { id: string; name: string; face: ReactNode; node?: boolean; direct?: string; all?: string; logins: RecvOption[] };
 export type RecvGroups = { main: RecvOption[]; apps: RecvApp[] };
 
 export type RecvLogin = { entry: string; name: string; avatar?: string; node?: string };
@@ -84,6 +84,7 @@ export function useRecvGroups(channel: string, skip?: string): RecvGroups {
   const apps: RecvApp[] = split.apps.map((a) => ({
     id: a.id,
     name: a.name,
+    node: a.node,
     // A Link's face as a node's badge draws it (its own, else its name's letter: nodebadge.tsx).
     face: a.node ? <PeerFace src={a.avatar} size={16} id={a.id} name={a.name} /> : <Avatar src={a.avatar} name={a.name} size={16} type={a.type} />,
     direct: a.direct,

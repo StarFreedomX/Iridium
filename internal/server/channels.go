@@ -265,7 +265,7 @@ func (s *Server) membersOf(c caller, ch string) (api.ChannelMembers, error) {
 	for _, m := range ms {
 		am := api.ChannelMember{Member: m.Member, Session: m.Session, Nick: m.Called(), Seen: m.Seen}
 		if m.Agent() {
-			am.On, am.Shown = m.On(), m.Shown()
+			am.On, am.Approvers, am.Shown = m.On(), m.Approvers(), m.Shown()
 			if st, err := s.ss.State(m.Session); err == nil {
 				am.Agent, am.Status, am.Cwd, am.Computer, am.Node = st.Agent, st.Status, st.Cwd, st.Computer, st.Node
 				s.keepChoices(st)
@@ -336,6 +336,8 @@ func (s *Server) memberFault(w http.ResponseWriter, err error) {
 		refuse(w, http.StatusUnprocessableEntity, "bad_id", err.Error())
 	case errors.Is(err, channel.ErrOn):
 		refuse(w, http.StatusUnprocessableEntity, "bad_on", err.Error())
+	case errors.Is(err, channel.ErrApprovers):
+		refuse(w, http.StatusUnprocessableEntity, "bad_approvers", err.Error())
 	case errors.Is(err, channel.ErrNick), errors.Is(err, channel.ErrPeople):
 		refuse(w, http.StatusBadRequest, "bad_request", err.Error())
 	case errors.Is(err, channel.ErrNickTaken):
@@ -1358,13 +1360,26 @@ func (s *Server) memberPatch(w http.ResponseWriter, r *http.Request) {
 		s.error(w, errGuest)
 		return
 	}
+	// Only non-guest people (local or linked) may change approvers; agents, guests and bots never.
+	if p.Approvers != nil {
+		if c.byAgent() || !s.nonGuestAt(c, ch) {
+			forbid(w, errors.New("only a non-guest person may change approvers"))
+			return
+		}
+		if was.Agent() {
+			if err := s.validateApprovers(ch, was.Member, *p.Approvers); err != nil {
+				s.memberFault(w, err)
+				return
+			}
+		}
+	}
 	if p.On != nil && was.Agent() {
 		if err := s.ring(ch, was.Member, *p.On); err != nil {
 			s.memberFault(w, err)
 			return
 		}
 	}
-	now, err := s.ch.Change(ch, member, p.Nick, p.On)
+	now, err := s.ch.Change(ch, member, p.Nick, p.On, p.Approvers)
 	if err != nil {
 		s.memberFault(w, err)
 		return
@@ -1381,6 +1396,11 @@ func (s *Server) memberPatch(w http.ResponseWriter, r *http.Request) {
 		s.tellMembers(c, ch, fmt.Sprintf("@%s 唤醒：%s", shown, s.onWords(on)), channel.Event{Type: "wake", Member: now.Member, Nick: shown, On: on})
 		s.readsChanged(ch) // the channel's own agent: how far it has read depends on it
 		warn = s.loops(ch, now.Member)
+	}
+	if now.Agent() && was.ChannelMember.Approvers != now.ChannelMember.Approvers {
+		ap := now.Approvers()
+		shown := s.ch.ShownIn(ch, now.Session)
+		s.tellMembers(c, ch, fmt.Sprintf("@%s 审批：%s", shown, s.approverWords(ap)), channel.Event{Type: "approvers", Member: now.Member, Nick: shown, Approvers: ap})
 	}
 	s.membersChanged()
 	out, err := s.membersOf(c, ch)

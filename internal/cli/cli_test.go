@@ -306,9 +306,21 @@ func TestAgentCommands(t *testing.T) {
 	if r := ir("api", "internal/sessions/"+sid, "--wait"); r.code != 2 {
 		t.Errorf("wait with the ask open: %+v", r)
 	}
-	if r := ir("api", "POST", "internal/button", "id=ask:"+full+":ask-1", "option=allow"); r.code != 0 {
-		t.Fatalf("answer: %+v", r)
+	// An agent not in approvers cannot approve a permission ask; a person at the host terminal can.
+	if r := ir("api", "POST", "internal/button", "id=ask:"+full+":ask-1", "option=allow"); r.code == 0 {
+		t.Fatalf("undesignated agent approved ask: %+v", r)
 	}
+	func() {
+		for _, k := range agents.SessionVars() {
+			if v := os.Getenv(k); v != "" {
+				t.Setenv(k, "")
+				defer t.Setenv(k, v)
+			}
+		}
+		if code, out, errs := apiAs(adminEnv{cfg: cfg, tty: true, client: socketClient(cfg.SocketPath())}, "POST", "internal/button", "id=ask:"+full+":ask-1", "option=allow"); code != 0 {
+			t.Fatalf("answer: %d %q %q", code, out, errs)
+		}
+	}()
 	if r := ir("api", "internal/sessions/"+sid, "--wait"); r.code != 0 || !strings.HasPrefix(r.out, answered(t, ch, "please ASK")+"\n") {
 		t.Errorf("wait after the answer: %+v", r)
 	}

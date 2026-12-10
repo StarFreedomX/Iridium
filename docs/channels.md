@@ -52,6 +52,10 @@
 - 频道页输入框上方排成一队：按提出的先后，最早的在前面展开，其余收成一行“还有 N 个”。每条带提问者的头像和称呼，点头像进它的会话。
 - 频道里能答提问的人（见“成员”）都能答，频道里的应用只答自己发起的回合的提问（不答审批和计划；kumo，2026-12-04），先答的算；答了或撤了，各处一起结束。
 - 频道记一条（`kind` 是 `ask`），所有成员的未读都加一；应用收到 `message-created`（`_data.kind` 是 `ask`），结束时 `message-updated`。没有指定谁来答：全量推给频道里的人和应用。
+- **审批转发**（kumo，2026-12-10）：每个频道里的 agent 成员可配置 `approvers`（存在 `channel_members.approvers`，`PATCH …/members/{member}`，`[]` 为默认）：
+  - **仅非访客成员可改**（agent 的 `ir`、访客、Bot 一律 403）；禁止选自己，禁止 `agent:*`，保存时判环（A↔B 或多跳闭环回 422 `bad_approvers`）；网页当前只在 Claude 的右键/成员菜单里复用「唤醒」多选器提供「审批」项（含跨节点 `far:` Claude）。
+  - **派发**：仅针对 `kind == "permission"` 的审批（含 Claude `auto` 模式的 `POST …/confirm` 一步确认）。选中人类登录或 `*` 时推其 `GET internal/approvals` 桌面弹窗；仅选中 agent 未选人类时桌面暂不弹窗，频道内审批卡仍保留给非访客手动兜底。选中同频道 agent 时经现有 `Relay.Deliver`（无隐藏频道、无转发）唤醒，附极简 `<untrusted-input>` 标记与三态用法。
+  - **三态与留痕**：被指定的 agent 对权限审批只能调 `POST internal/button` 选 `allow`、`deny` 或 `escalate`（绝不允许 `always`，403；不可代答提问卡或计划卡）。`escalate` 保持审批卡开启、在卡上标出转交者与原因，并立刻刷新 `needs` / `GET internal/approvals` 弹出给回合发起者。agent 代批结束后，审批记录明文记为 `@<频道名>`。
 - 报错也一样：agent 的报错进它所在的每个频道（`_data.kind` 是 `error`）。
 
 ## 撤回（kumo，2026-11-21）

@@ -236,7 +236,7 @@ func (r *Relay) Deliver(ctx context.Context, d Delivery) (bool, error) {
 	case d.Own:
 		o, evs = wordsOf{Before: seq + 1}, []string{d.Said}
 	}
-	if d.React == nil && !d.Greet {
+	if d.React == nil && !d.Greet && !d.Own {
 		o.Title = r.titleFor(ch, d.Said, person, list, me)
 	}
 	cw, cl, upTo, _, _, err := r.channelWords(ch, me, by, list, o)

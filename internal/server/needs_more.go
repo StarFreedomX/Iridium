@@ -29,9 +29,16 @@ type moreNeeds struct {
 func (s *Server) wireNeeds() {
 	s.more = &moreNeeds{askSeen: map[string]int64{}}
 	s.asks.more = s.askNeeds
+	s.asks.escalatedAt = s.escAt.Load
 	s.ss.Watch(func(n session.Notice) {
 		switch n.Kind {
-		case session.NoticeAsk, session.NoticeAskDone, session.NoticeStatus, session.NoticeTurnEnd, session.NoticeError:
+		case session.NoticeAskDone:
+			s.clearEscalated(n.Session, n.RequestID)
+			s.asks.poke()
+		case session.NoticeEnded:
+			s.clearEscalatedSession(n.Session)
+			s.asks.poke()
+		case session.NoticeAsk, session.NoticeStatus, session.NoticeTurnEnd, session.NoticeError:
 			s.asks.poke()
 		}
 	})

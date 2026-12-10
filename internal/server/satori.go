@@ -117,14 +117,17 @@ func (b satoriBackend) irCaller(cl caller) (satori.Caller, bool) {
 	}
 	id := cl.Identity
 	if !cl.socket {
-		// Its turn's login; none known, the host's. Either way only the name it speaks by:
-		// what it may do is its machine's (Self).
+		// Its turn's login; none known (or an Own/link turn with no person login), the host's.
+		// Either way only the name it speaks by: what it may do is cl's own (Self).
 		id = gate.HostIdentity
-		if o, ok := b.s.originOf(cl.session); ok {
+		if o, ok := b.s.originOf(cl.session); ok && (o.App == gate.HostID || o.Login != "") {
 			id = o
 		}
 	}
 	sc := satori.Caller{App: id.App, AppName: b.s.Tag(id.App), Login: id.Login, LoginName: id.Name, Only: true, Self: cl}
+	if cl.byAgent() && cl.session != "" {
+		sc.AgentSession = cl.session
+	}
 	switch {
 	case id.App == gate.HostID:
 		sc.AppName, sc.Login, sc.LoginName = b.s.Tag(gate.HostID), gate.HostID, b.s.Tag(gate.HostID)
@@ -426,17 +429,33 @@ func (b satoriBackend) Post(ctx context.Context, c satori.Caller, id, text strin
 func (b satoriBackend) Answer(ctx context.Context, c satori.Caller, a api.CardAnswer) error {
 	rest, _ := strings.CutPrefix(a.Card, "ask:")
 	id, request, _ := strings.Cut(rest, ":")
-	if err := b.s.mayAnswerAsk(b.s.callerAs(c), id, request); err != nil {
+	cl := b.s.callerAs(c)
+	if err := b.s.mayAnswerAsk(cl, id, request); err != nil {
 		return err
+	}
+	if cl.byAgent() {
+		if len(a.Choices) > 0 || (a.Option != session.OptionAllow && a.Option != session.OptionDeny && a.Option != session.OptionEscalate) {
+			return &access.Denied{Reason: "an agent approver may only choose allow, deny, or escalate"}
+		}
+		if a.Option == session.OptionEscalate {
+			return b.s.escalateAsk(cl, id, request, a.Message)
+		}
+	} else if a.Option == session.OptionEscalate {
+		return fmt.Errorf("%w: only an agent approver may escalate", session.ErrBadRequest)
 	}
 	ctx, cancel := context.WithTimeout(ctx, time.Minute)
 	defer cancel()
 	return b.s.ss.AnswerCard(ctx, a)
 }
 
-// SeesAsk: c answers session id's asks in a channel its agent is in (mayAnswer).
+// SeesAsk: c answers session id's asks in a channel its agent is in (mayAnswer), or is an agent
+// designated in id's approvers list.
 func (b satoriBackend) SeesAsk(c satori.Caller, id string) bool {
-	return b.s.answersIn(b.s.callerAs(c), id)
+	cl := b.s.callerAs(c)
+	if cl.byAgent() && cl.session != "" {
+		return b.s.isAgentApprover(cl.session, id)
+	}
+	return b.s.answersIn(cl, id)
 }
 
 func (b satoriBackend) Press(ctx context.Context, c satori.Caller, sid, from, id string) (string, error) {

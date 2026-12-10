@@ -22,6 +22,8 @@ var (
 	ErrNoMember = errors.New("no such member")
 	ErrMember   = errors.New("already in the channel")
 	ErrChannel  = errors.New("no such channel")
+	// ErrApprovers: invalid approvers list for an agent (self, wildcard agent, bad id, cycle).
+	ErrApprovers = errors.New("bad approvers")
 )
 
 // written makes channel's default people (everyone) a row of its own, once someone changes its
@@ -165,6 +167,9 @@ func (s *Service) Leave(channel, member string) error {
 	if err == nil {
 		err = s.unsubscribe(channel, func(from string) bool { return from == member })
 	}
+	if err == nil {
+		err = s.pruneApprovers(channel, func(who string) bool { return who == member })
+	}
 	if err == nil && before != nil {
 		s.OnPeople(channel, before, s.People(channel))
 	}
@@ -210,6 +215,62 @@ func (s *Service) unsubscribe(channel string, gone func(from string) bool) error
 	return nil
 }
 
+// pruneApprovers removes entries matched by gone from every agent's approvers list in channel.
+func (s *Service) pruneApprovers(channel string, gone func(who string) bool) error {
+	ms, err := s.Members(channel)
+	if err != nil {
+		return err
+	}
+	for _, m := range ms {
+		if !m.Agent() {
+			continue
+		}
+		cur := m.Approvers()
+		if !slices.ContainsFunc(cur, gone) {
+			continue
+		}
+		next := slices.DeleteFunc(slices.Clone(cur), gone)
+		m.ChannelMember.Approvers = EncodeApprovers(next)
+		if err := s.st.PutChannelMember(m.ChannelMember); err != nil {
+			return err
+		}
+		s.changed()
+	}
+	return nil
+}
+
+// CleanApprovers validates and deduplicates an approvers list for agent self: "*", "<node>/*",
+// "<node>/<login>" or "<node>/agent:<session>" (never self, never "agent:*", never bots).
+func (s *Service) CleanApprovers(list []string, self string) ([]string, error) {
+	var out []string
+	for _, raw := range list {
+		raw = strings.TrimSpace(raw)
+		if raw == "" {
+			continue
+		}
+		if s.ParseID != nil {
+			if _, err := s.ParseID(raw); err != nil {
+				return nil, err
+			}
+		}
+		if raw == self {
+			return nil, fmt.Errorf("%w: an agent cannot approve itself", ErrApprovers)
+		}
+		if raw == ident.AnyAgent {
+			return nil, fmt.Errorf("%w: agent:* is not allowed; name each agent", ErrApprovers)
+		}
+		ok := raw == Everyone || ident.KindOf(raw) == ident.Person || ident.IsAgent(raw) ||
+			(strings.HasSuffix(raw, "/*") && strings.Count(raw, "/") == 1 && !strings.HasPrefix(raw, "/"))
+		if !ok {
+			return nil, fmt.Errorf("%w: %q (use \"*\", \"<node>/*\", \"<node>/<login>\", or \"<node>/agent:<session>\")", ErrApprovers, raw)
+		}
+		if !slices.Contains(out, raw) {
+			out = append(out, raw)
+		}
+	}
+	return out, nil
+}
+
 // UnsubscribeGone takes out of what wakes each agent, in every channel, the agents that are no
 // members of that channel (left before a member's leaving did so: the upgrade); how many
 // channels had one.
@@ -240,9 +301,9 @@ func (s *Service) UnsubscribeGone() (int, error) {
 	return n, nil
 }
 
-// Change sets an agent member's name in channel (SetMemberNick) and its subscriptions (nil: as
-// they are).
-func (s *Service) Change(channel, member string, nick *string, on *[]api.Trigger) (Member, error) {
+// Change sets an agent member's name in channel (SetMemberNick), its subscriptions (on; nil: as
+// they are), and its permission approvers (approvers; nil: as they are).
+func (s *Service) Change(channel, member string, nick *string, on *[]api.Trigger, approvers *[]string) (Member, error) {
 	if err := s.written(channel); err != nil {
 		return Member{}, err
 	}
@@ -278,6 +339,16 @@ func (s *Service) Change(channel, member string, nick *string, on *[]api.Trigger
 				return Member{}, err
 			}
 			m.Triggers = EncodeTriggers(set)
+		}
+		if approvers != nil {
+			if !m.Agent() {
+				return Member{}, fmt.Errorf("%w: only an agent has approvers", ErrApprovers)
+			}
+			set, err := s.CleanApprovers(*approvers, m.Member)
+			if err != nil {
+				return Member{}, err
+			}
+			m.ChannelMember.Approvers = EncodeApprovers(set)
 		}
 		defer s.changed()
 		return m, s.st.PutChannelMember(m.ChannelMember)

@@ -55,18 +55,18 @@ export type Work = { steps: number; running: boolean; tool?: string; at?: number
  *  "nick", "persona", "avatar"; older lines "intro", "background" too, not drawn). by: who did it, by
  *  name, in lines before 0.2.118 alone (the host's as Iridium, however it was kept: 主机 before
  *  2026-11-15); now the message's author. */
-export type ChEvent = { type: string; member?: string; nick?: string; name?: string; from?: string; recv?: string[] | string; on?: Trigger[]; added?: string[]; removed?: string[]; everyone?: boolean; seq?: number; count?: number; reason?: string; by?: string; what?: string[] };
+export type ChEvent = { type: string; member?: string; nick?: string; name?: string; from?: string; recv?: string[] | string; on?: Trigger[]; approvers?: string[]; added?: string[]; removed?: string[]; everyone?: boolean; seq?: number; count?: number; reason?: string; by?: string; what?: string[] };
 
 /** A piece of an event's line: words, an agent by its nick, who did it (by name), people by their
  *  member strings, a receive set (named as the page names its entries). */
-export type EventPart = string | { nick: string } | { by: string } | { people: string[] } | { recv: string[] } | { on: Trigger[] };
+export type EventPart = string | { nick: string } | { by: string } | { people: string[] } | { recv: string[] } | { on: Trigger[] } | { approvers: string[] };
 
 /** What a script's line says, by what was done to it (ChEvent what; renamed: from is set). */
 export type ScriptDone = "add" | "remove" | "enabled" | "disabled" | "changed" | "renamed";
 
 /** The line's words by event (i18n: channel.event.*), their slots in braces: {nick} {from}
  *  {recv} {people} {seq} {reason} {by} {script} {old}; reasons: the server's usual reasons (余额不足…) in them. */
-export type EventWords = Record<"join" | "leave" | "rename" | "recv" | "on" | "wake" | "everyone" | "added" | "removed" | "undelivered" | "undeliveredPeerOld" | "undeliveredHereOld" | "stopped" | "silent" | "silentWhy" | "silentStopped" | "by" | "sep", string> & {
+export type EventWords = Record<"join" | "leave" | "rename" | "recv" | "on" | "wake" | "approvers" | "everyone" | "added" | "removed" | "undelivered" | "undeliveredPeerOld" | "undeliveredHereOld" | "stopped" | "silent" | "silentWhy" | "silentStopped" | "by" | "sep", string> & {
   /** One joined, said with who brought it in ({by}). */
   joinBy?: string;
   /** A script added, removed, turned on or off, changed, renamed: each with who did it in its words. */
@@ -104,6 +104,8 @@ export function eventParts(e: ChEvent, w: EventWords, by?: string): EventPart[] 
             return { recv: recvOf(e.recv) };
           case "{on}":
             return { on: onOf(e.on) };
+          case "{approvers}":
+            return { approvers: e.approvers ?? [] };
           case "{script}":
             return e.name ?? "";
           case "{old}":
@@ -134,6 +136,7 @@ export function eventParts(e: ChEvent, w: EventWords, by?: string): EventPart[] 
     case "recv":
     case "on":
     case "wake":
+    case "approvers":
     case "stopped":
       out = fill(w[e.type]);
       break;
@@ -507,7 +510,7 @@ export function quoteAt(m: Pick<Msg, "author">, mine: boolean, agents: Pick<Agen
  *  as, its name in the channel else its model's; call: what calls it there, callOf); or
  *  (person) a login or an app, its name as nick, its app (or 应用) as name, its avatar. node: the
  *  node it is on (node.ts nodeOf), none for this Iridium's. */
-export type AgentRow = { session: string; member: string; agent: Agent; nick: string; call?: string; name: string; status: Status; on: Trigger[]; avatar?: string; person?: boolean; node?: string };
+export type AgentRow = { session: string; member: string; agent: Agent; nick: string; call?: string; name: string; status: Status; on: Trigger[]; approvers?: string[]; avatar?: string; person?: boolean; node?: string };
 
 /** A channel's agent as every place that lists it draws it (the page's agents and header, the
  *  members' list): one row, one light. m: its member row (none yet: the list row's seed, its kind
@@ -519,7 +522,7 @@ export function agentRow(session: string, m: ChannelMember | undefined, live?: L
   const agent = (of?.agent || m?.agent || seed?.agent || "claude") as Agent;
   const node = nodeOf(m) || nodeOf(of);
   const member = m?.member ?? agentID({ session });
-  return { session, member, agent, nick: m?.shown || m?.nick || seed?.nick || "", call: m ? m.nick || member : undefined, name: m?.name ?? agentName(agent), status: of ? lampOf(of) : (m?.status ?? "idle"), on: onOf(m?.on), ...(node ? { node } : {}) };
+  return { session, member, agent, nick: m?.shown || m?.nick || seed?.nick || "", call: m ? m.nick || member : undefined, name: m?.name ?? agentName(agent), status: of ? lampOf(of) : (m?.status ?? "idle"), on: onOf(m?.on), ...(m?.approvers?.length ? { approvers: m.approvers } : {}), ...(node ? { node } : {}) };
 }
 /** What agentRow reads of a session's state or list row. */
 type Lit = { agent?: string; status: Status; needs?: string; node?: string | null };
@@ -529,7 +532,7 @@ type Lit = { agent?: string; status: Status; needs?: string; node?: string | nul
  *  state says (st: carried by where its record is, who.ts recordOf), else idle. */
 export function farAgentRow(m: ChannelMember, st?: Lit): AgentRow {
   const session = who(m.member).session ?? "";
-  return { session, member: m.member, agent: (m.agent ?? "") as Agent, nick: m.name || m.member, name: "", status: st ? lampOf(st) : "idle", on: m.on ?? [], ...(m.avatar ? { avatar: m.avatar } : {}), ...(m.node ? { node: m.node } : {}) };
+  return { session, member: m.member, agent: (m.agent ?? "") as Agent, nick: m.name || m.member, name: "", status: st ? lampOf(st) : "idle", on: m.on ?? [], ...(m.approvers?.length ? { approvers: m.approvers } : {}), ...(m.avatar ? { avatar: m.avatar } : {}), ...(m.node ? { node: m.node } : {}) };
 }
 
 /** Whose card a person's member string opens: a login's, the member itself (its ID: a person
