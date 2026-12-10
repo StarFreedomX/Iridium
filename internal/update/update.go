@@ -78,6 +78,10 @@ type Manifest struct {
 	// Schema is the database schema version the release migrates to (store.Schema), 0 unknown:
 	// a GitHub release says it in its notes (<!-- iridium:schema N -->, scripts/release.sh).
 	Schema int `json:"schema,omitempty"`
+	// Patches: the way to it from this binary by patches (patch.go), in order; none, its archive
+	// alone. Base: the sha256 this binary is to have for the first. A GitHub release's alone.
+	Patches []Patch `json:"-"`
+	Base    string  `json:"-"`
 }
 
 type Asset struct {
@@ -362,6 +366,9 @@ func (u *Updater) githubManifest(ctx context.Context, repo string, beta bool) (M
 	slices.SortStableFunc(since, func(a, b release) int { return strings.Compare(b.At, a.At) })
 	m, err := u.fromRelease(ctx, repo, since[0])
 	m.Notes = releaseNotes(since, u.o.Commit)
+	if err == nil {
+		m.Patches, m.Base = u.patches(ctx, repo, rs, since[0], m.Platforms[runtime.GOOS+"-"+runtime.GOARCH].Size)
+	}
 	return m, err
 }
 
@@ -639,10 +646,18 @@ func (u *Updater) stage(ctx context.Context, m Manifest) (string, error) {
 	if err != nil {
 		return fail(err)
 	}
-	u.set(func(s *api.UpdateState) { s.Phase, s.Error, s.Got, s.Size = "downloading", "", 0, asset.Size })
-	tmp, err := u.download(ctx, asset, filepath.Dir(exe))
-	if err != nil {
-		return fail(err)
+	// By its patches where there is a way (patch.go); anything amiss, the archive.
+	tmp := ""
+	if len(m.Patches) > 0 {
+		if tmp, err = u.patched(ctx, m, exe); err != nil {
+			u.o.Logf("update: %s by %d patches: %v; the archive instead", m.Version, len(m.Patches), err)
+		}
+	}
+	if tmp == "" {
+		u.set(func(s *api.UpdateState) { s.Phase, s.Error, s.Got, s.Size = "downloading", "", 0, asset.Size })
+		if tmp, err = u.download(ctx, asset, filepath.Dir(exe)); err != nil {
+			return fail(err)
+		}
 	}
 	if err := runs(ctx, tmp, m.Version); err != nil {
 		os.Remove(tmp)

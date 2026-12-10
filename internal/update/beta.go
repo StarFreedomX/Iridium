@@ -26,6 +26,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"time"
@@ -156,6 +157,7 @@ func (u *Updater) followRelease(ctx context.Context, v string) (Manifest, bool) 
 	if err != nil {
 		return Manifest{}, false
 	}
+	m.Patches, m.Base = u.patches(ctx, repo, []release{it, own}, it, m.Platforms[runtime.GOOS+"-"+runtime.GOARCH].Size)
 	u.o.Logf("update: following %s", v)
 	return m, true
 }
