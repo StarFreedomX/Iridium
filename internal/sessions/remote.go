@@ -1,6 +1,7 @@
 package sessions
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -22,6 +23,15 @@ const callTimeout = 30 * time.Second
 // Recheck even a quiet session: pushes are subscribed by ID and the peer checks
 // ownership when it subscribes. A session may have become available since then.
 const stateTTL = 15 * time.Second
+
+// That Iridium is pinged every PingEvery, and at once as a State lookup goes out: no pong within
+// PongWait (what websocket allows a control frame), and the connection is taken for gone. It is
+// closed, its calls fail at once (ErrOffline) and its sessions' states are the last ones, offline,
+// till it connects again. A peer slow to answer but still ponging is waited for (callTimeout).
+const (
+	PingEvery = 30 * time.Second
+	PongWait  = 5 * time.Second
+)
 
 type stateRead struct {
 	done   chan struct{} // non-nil while one caller is asking the peer
@@ -68,6 +78,7 @@ type Remote struct {
 	// said is closed once this Iridium's hello is written on conn (or conn failed before): a
 	// call goes after it, since that Iridium refuses one that speaks before its hello.
 	said    chan struct{}
+	ping    chan struct{} // a ping of conn at once (keepAlive)
 	hello   Hello
 	next    int64
 	waiting map[int64]chan Msg
@@ -106,11 +117,11 @@ func (r *Remote) Attach(ctx context.Context, c Conn) error {
 	if r.Name != nil {
 		hello.Name = r.Name()
 	}
-	said := make(chan struct{})
+	said, ping := make(chan struct{}), make(chan struct{}, 1)
 	r.mu.Lock()
 	r.dropCalls()
 	clear(r.reads)
-	r.conn, r.hello, r.said = c, *m.Hello, said
+	r.conn, r.hello, r.said, r.ping = c, *m.Hello, said, ping
 	watched := slices.Clone(r.watched)
 	r.mu.Unlock()
 	defer r.offline(c)
@@ -126,10 +137,13 @@ func (r *Remote) Attach(ctx context.Context, c Conn) error {
 	if r.OnConnect != nil {
 		go r.OnConnect()
 	}
+	ctx, gone := context.WithCancelCause(ctx)
+	defer gone(nil)
+	go keepAlive(ctx, gone, c, ping)
 	for {
 		m, err := c.Read(ctx)
 		if err != nil {
-			return err
+			return cmp.Or(context.Cause(ctx), err)
 		}
 		switch {
 		case m.ID != 0:
@@ -151,6 +165,28 @@ func (r *Remote) Attach(ctx context.Context, c Conn) error {
 			if r.OnDraft != nil {
 				r.OnDraft(*m.Draft)
 			}
+		}
+	}
+}
+
+// keepAlive pings c every PingEvery and as asked (ping): one with no pong within PongWait ends
+// the connection (gone).
+func keepAlive(ctx context.Context, gone context.CancelCauseFunc, c Conn, ping <-chan struct{}) {
+	t := time.NewTicker(PingEvery)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		case <-ping:
+		}
+		pctx, cancel := context.WithTimeout(ctx, PongWait)
+		err := c.Ping(pctx)
+		cancel()
+		if err != nil && ctx.Err() == nil {
+			gone(fmt.Errorf("no pong within %v: %w", PongWait, err))
+			return
 		}
 	}
 }
@@ -512,8 +548,15 @@ func (r *Remote) readState(id string, refresh bool) (*api.SessionState, error) {
 		done := make(chan struct{})
 		read = &stateRead{done: done}
 		r.reads[id] = read
+		ping := r.ping
 		r.mu.Unlock()
 
+		// Gone half-open, the connection is closed within PongWait, and this read answered
+		// offline (keepAlive).
+		select {
+		case ping <- struct{}{}:
+		default:
+		}
 		var st api.SessionState
 		err := r.call(bg, "State", []any{&st}, id)
 		if err == nil {

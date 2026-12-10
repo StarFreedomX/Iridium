@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
-	"sync"
 	"time"
 
 	"github.com/coder/websocket"
@@ -190,16 +189,17 @@ var (
 	ErrOlder = fmt.Errorf("%w: the Iridium it runs at is of an older version", session.ErrNotLive)
 )
 
-// Conn is the connection's end: messages read one at a time, written from any goroutine.
+// Conn is the connection's end: messages read one at a time, written from any goroutine. Ping
+// is answered (nil) once the other end has pong'd, while a Read is going on.
 type Conn interface {
 	Read(ctx context.Context) (Msg, error)
 	Write(ctx context.Context, m Msg) error
+	Ping(ctx context.Context) error
 }
 
 // WS is Conn over a WebSocket, a message a text message.
 type WS struct {
-	C  *websocket.Conn
-	mu sync.Mutex
+	C *websocket.Conn
 }
 
 // Refuse closes the connection, saying why (at most 123 bytes, as a close reason may be).
@@ -219,14 +219,35 @@ func (w *WS) Read(ctx context.Context) (Msg, error) {
 	return m, json.Unmarshal(b, &m)
 }
 
+func (w *WS) Ping(ctx context.Context) error { return w.C.Ping(ctx) }
+
+// frame is the most of a message written as one websocket frame: a ping, or the pong of one,
+// goes out between two, where websocket gives its write 5 s (a FileRead piece, 4 MB, is one
+// message).
+const frame = 32 << 10
+
 func (w *WS) Write(ctx context.Context, m Msg) error {
 	b, err := json.Marshal(m)
 	if err != nil {
 		return err
 	}
-	w.mu.Lock()
-	defer w.mu.Unlock()
+	// websocket.Conn serializes writers with the call's context.
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	return w.C.Write(ctx, websocket.MessageText, b)
+	mw, err := w.C.Writer(ctx, websocket.MessageText)
+	if err != nil {
+		return err
+	}
+	for len(b) > 0 && err == nil {
+		n := min(frame, len(b))
+		_, err = mw.Write(b[:n])
+		b = b[n:]
+	}
+	if err == nil {
+		err = mw.Close()
+	}
+	if err != nil {
+		w.C.CloseNow() // a message cut short: nothing after it can be read
+	}
+	return err
 }

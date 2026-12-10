@@ -9,6 +9,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/kumoSleeping/iridium/internal/access"
@@ -23,11 +24,26 @@ import (
 type pipe struct {
 	in, out chan Msg
 	gone    chan struct{} // closed: B's end hangs up
+	deaf    chan struct{} // closed: half-open, no pong either way
+	pings   *atomic.Int64 // pings either way
 }
 
 func pipes() (*pipe, *pipe) {
 	a, b := make(chan Msg, 64), make(chan Msg, 64)
-	return &pipe{in: a, out: b, gone: make(chan struct{})}, &pipe{in: b, out: a, gone: make(chan struct{})}
+	deaf, pings := make(chan struct{}), new(atomic.Int64)
+	return &pipe{in: a, out: b, gone: make(chan struct{}), deaf: deaf, pings: pings},
+		&pipe{in: b, out: a, gone: make(chan struct{}), deaf: deaf, pings: pings}
+}
+
+func (p *pipe) Ping(ctx context.Context) error {
+	p.pings.Add(1)
+	select {
+	case <-p.deaf:
+		<-ctx.Done()
+		return ctx.Err()
+	default:
+		return nil
+	}
 }
 
 func (p *pipe) Read(ctx context.Context) (Msg, error) {
@@ -375,6 +391,9 @@ func TestRemote(t *testing.T) {
 
 	// What happens in it comes: its state (the whole of it as it is watched), a notice, what its
 	// agent writes.
+	mu.Lock()
+	delete(states, "session:"+id) // PatchAgent and Archive already told earlier states.
+	mu.Unlock()
 	h.Set("session:"+id, api.SessionState{Session: api.Session{ID: id}, Effort: "max"})
 	deadline := time.Now().Add(5 * time.Second)
 	for {
@@ -538,6 +557,92 @@ func TestRemoteStateCache(t *testing.T) {
 		t.Fatalf("after reconnect: %+v, %v; %d State RPCs", row, ok, second.calls.Load())
 	}
 	missing("s2") // the previous connection's pushed state is no longer authoritative
+}
+
+// attachStatePeer leaves replies under the test's control, including a peer
+// that accepts a request and stays connected without answering it.
+func attachStatePeer(t *testing.T, r *Remote) *pipe {
+	t.Helper()
+	a, b := pipes()
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan struct{})
+	go func() { defer close(done); _ = r.Attach(ctx, b) }()
+	t.Cleanup(func() { cancel(); <-done })
+	a.out <- Msg{Hello: &Hello{Gives: []string{TakesIr}, Methods: []string{"State", "SetEffort"}}}
+	<-a.in // subscription
+	<-a.in // hello
+	return a
+}
+
+// A link gone half-open (no answers, no pongs): a read is answered within PongWait, with the
+// last state offline; the calls waiting fail then too, and the next connection is used at once.
+func TestRemoteHalfOpen(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := NewRemote("peer")
+		a := attachStatePeer(t, r)
+		r.Seed(api.SessionState{Session: api.Session{ID: "s1", Title: "saved"}})
+		close(a.deaf)
+		start := time.Now()
+		write := make(chan error, 1)
+		go func() { write <- r.SetEffort(t.Context(), "s1", "high") }()
+		st, err := r.State("s1")
+		if err != nil || st.Title != "saved" || !st.Offline || time.Since(start) != PongWait {
+			t.Fatalf("unanswered State: %+v, %v after %v", st, err, time.Since(start))
+		}
+		if err := <-write; !errors.Is(err, ErrOffline) || time.Since(start) != PongWait {
+			t.Fatalf("call waiting as the link went: %v after %v", err, time.Since(start))
+		}
+		if r.Online() {
+			t.Fatal("still online")
+		}
+		if row, ok := r.Where("s1"); !ok || !row.Offline || row.Title != "saved" {
+			t.Fatalf("Where offline: %+v, %v", row, ok)
+		}
+		if st, err := r.State("unknown"); st != nil || !errors.Is(err, ErrOffline) || time.Since(start) != PongWait {
+			t.Fatalf("unknown offline: %+v, %v", st, err)
+		}
+
+		next := attachStatePeer(t, r) // that Iridium dials again
+		go func() {
+			m := <-next.in
+			b, _ := json.Marshal(api.SessionState{Session: api.Session{ID: "s1", Title: "fresh"}})
+			next.out <- Msg{ID: m.ID, R: []json.RawMessage{b}}
+		}()
+		if st, err := r.State("s1"); err != nil || st.Title != "fresh" || st.Offline {
+			t.Fatalf("after dialing again: %+v, %v", st, err)
+		}
+	})
+}
+
+// A peer that pongs but is slow to answer is waited for, its link kept.
+func TestRemoteSlowPeer(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := NewRemote("peer")
+		a := attachStatePeer(t, r)
+		r.Seed(api.SessionState{Session: api.Session{ID: "s1", Title: "saved"}})
+		const slow = 20 * time.Second // well past PongWait, within callTimeout
+		go func() {
+			m := <-a.in
+			time.Sleep(slow)
+			b, _ := json.Marshal(api.SessionState{Session: api.Session{ID: "s1", Title: "slow"}})
+			a.out <- Msg{ID: m.ID, R: []json.RawMessage{b}}
+		}()
+		start := time.Now()
+		st, err := r.State("s1")
+		if err != nil || st.Title != "slow" || st.Offline || time.Since(start) != slow {
+			t.Fatalf("slow State: %+v, %v after %v", st, err, time.Since(start))
+		}
+		if a.pings.Load() == 0 {
+			t.Fatal("the link was not checked")
+		}
+		if st, err := r.State("s1"); err != nil || st.Title != "slow" || st.Offline {
+			t.Fatalf("cached: %+v, %v", st, err)
+		}
+		time.Sleep(PingEvery) // and pinged again, idle
+		if n := a.pings.Load(); n < 2 || !r.Online() {
+			t.Fatalf("after %d pings: online %v", n, r.Online())
+		}
+	})
 }
 
 // slowHello is a Conn whose Sub is followed by a call of r's, begun before the hello is written.
