@@ -28,6 +28,9 @@ type pipe struct {
 	pings   *atomic.Int64 // pings either way
 }
 
+// nodeA, nodeB: the node IDs of A and B, as their hellos say them.
+const nodeA, nodeB = "aaaaaaaaaaaaaaaa", "bbbbbbbbbbbbbbbb"
+
 func pipes() (*pipe, *pipe) {
 	a, b := make(chan Msg, 64), make(chan Msg, 64)
 	deaf, pings := make(chan struct{}), new(atomic.Int64)
@@ -180,10 +183,11 @@ func (p peer) Choices(ctx context.Context, login string) (api.AgentChoices, erro
 }
 func (p peer) From(_ string, c session.Call) string { return session.FromLogin("app", c.Who, "link") }
 func (p peer) Ir() string                           { return "l1" }
-func (p peer) Greeted(h Hello) {
+func (p peer) Greeted(h Hello) error {
 	if p.greeted != nil {
 		p.greeted <- h
 	}
+	return nil
 }
 func (p peer) AskFor(id, request string) string {
 	if request == "r-theirs" {
@@ -200,11 +204,11 @@ func TestRemote(t *testing.T) {
 	h := hub.New()
 	a, b := pipes()
 	greeted := make(chan Hello, 4)
-	go Serve(ctx, a, local, feed, h, peer{owns: map[string]bool{"s1": true}, greeted: greeted}, "test", t.Logf)
+	go Serve(ctx, a, local, feed, h, peer{owns: map[string]bool{"s1": true}, greeted: greeted}, "test", nodeA, t.Logf)
 
 	r := NewRouter(&none{})
 	rm := r.Remote("appA")
-	rm.Takes = []string{TakesIr}
+	rm.Takes, rm.Node = []string{TakesIr}, nodeB
 	rm.Name = func() string { return "Bravo" }
 	var mu sync.Mutex
 	var notices []session.Notice
@@ -463,7 +467,7 @@ func (c *stateCounter) Write(ctx context.Context, m Msg) error {
 
 func TestRemoteStateCache(t *testing.T) {
 	r := NewRemote("peer")
-	r.Takes = []string{TakesIr}
+	r.Takes, r.Node = []string{TakesIr}, nodeB
 	r.Follow([]string{"s1", "s2"})
 	var workspace atomic.Int64
 	r.Here = func(st *api.SessionState) { st.Workspace = workspace.Load() }
@@ -485,7 +489,7 @@ func TestRemoteStateCache(t *testing.T) {
 		done := make(chan struct{})
 		served := make(chan error, 1)
 		go func() {
-			served <- Serve(ctx, a, local, NewFeed(local), h, peer{owns: owns, greeted: greeted}, "test", t.Logf)
+			served <- Serve(ctx, a, local, NewFeed(local), h, peer{owns: owns, greeted: greeted}, "test", nodeA, t.Logf)
 		}()
 		go func() { defer close(done); _ = r.Attach(ctx, wire) }()
 		t.Cleanup(func() { cancel(); <-done })
@@ -568,7 +572,7 @@ func attachStatePeer(t *testing.T, r *Remote) *pipe {
 	done := make(chan struct{})
 	go func() { defer close(done); _ = r.Attach(ctx, b) }()
 	t.Cleanup(func() { cancel(); <-done })
-	a.out <- Msg{Hello: &Hello{Gives: []string{TakesIr}, Methods: []string{"State", "SetEffort"}}}
+	a.out <- Msg{Hello: &Hello{Gives: []string{TakesIr}, Methods: []string{"State", "SetEffort"}, Node: nodeA}}
 	<-a.in // subscription
 	<-a.in // hello
 	return a
@@ -667,13 +671,13 @@ func (c *slowHello) Write(ctx context.Context, m Msg) error {
 // one that speaks before it (ErrPeerOld), and the link was cut as an Iridium started.
 func TestRemoteHelloBeforeCalls(t *testing.T) {
 	r := NewRemote("peer")
-	r.Takes = []string{TakesIr}
+	r.Takes, r.Node = []string{TakesIr}, nodeB
 	a, b := pipes()
 	local := &fake{}
 	greeted := make(chan Hello, 1)
 	served := make(chan error, 1)
 	go func() {
-		served <- Serve(t.Context(), a, local, NewFeed(local), hub.New(), peer{greeted: greeted}, "test", t.Logf)
+		served <- Serve(t.Context(), a, local, NewFeed(local), hub.New(), peer{greeted: greeted}, "test", nodeA, t.Logf)
 	}()
 	called := make(chan error, 1)
 	wire := &slowHello{Conn: b, early: func() {
@@ -694,5 +698,60 @@ func TestRemoteHelloBeforeCalls(t *testing.T) {
 		}
 	case <-time.After(10 * time.Second):
 		t.Fatal("the call made early never answered")
+	}
+}
+
+// Each hello says its sender's node ID (Hello.Node): one without it is an older Iridium's,
+// refused either way (ErrPeerOld). B, told A's, renames its app of it (OnNode: ErrRenamed), says
+// its own hello all the same, for A to do as much, and ends the connection.
+func TestHelloNode(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	local := &fake{}
+	// A says none: B refuses it.
+	a, b := pipes()
+	if err := a.Write(ctx, Msg{Hello: &Hello{Methods: Methods(), Gives: []string{TakesIr}}}); err != nil {
+		t.Fatal(err)
+	}
+	r := NewRemote("peer")
+	r.Takes, r.Node = []string{TakesIr}, nodeB
+	if err := r.Attach(ctx, b); !errors.Is(err, ErrPeerOld) {
+		t.Fatalf("A's hello with no node: %v", err)
+	}
+	// B says none: A refuses it.
+	a, b = pipes()
+	served := make(chan error, 1)
+	go func() { served <- Serve(ctx, a, local, NewFeed(local), hub.New(), peer{}, "test", nodeA, t.Logf) }()
+	r = NewRemote("peer")
+	r.Takes = []string{TakesIr}
+	go func() { _ = r.Attach(ctx, b) }()
+	select {
+	case err := <-served:
+		if !errors.Is(err, ErrPeerOld) {
+			t.Fatalf("B's hello with no node: %v", err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("B's hello with no node taken")
+	}
+	// Both say theirs: B is told A's, renames, says its own and ends.
+	a, b = pipes()
+	greeted := make(chan Hello, 1)
+	go func() {
+		served <- Serve(ctx, a, local, NewFeed(local), hub.New(), peer{greeted: greeted}, "test", nodeA, t.Logf)
+	}()
+	r = NewRemote("peer")
+	r.Takes, r.Node = []string{TakesIr}, nodeB
+	told := make(chan string, 1)
+	r.OnNode = func(n string) error { told <- n; return ErrRenamed }
+	if err := r.Attach(ctx, b); !errors.Is(err, ErrRenamed) || <-told != nodeA || r.Online() {
+		t.Fatalf("renamed: %v, online %v", err, r.Online())
+	}
+	select {
+	case h := <-greeted:
+		if h.Node != nodeB {
+			t.Fatalf("B's hello: %+v", h)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("B's hello not told A as it renamed")
 	}
 }

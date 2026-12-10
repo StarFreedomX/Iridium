@@ -35,6 +35,10 @@ func (s *Server) wireSessions() {
 		rm.SetArchived = s.farArchived
 		rm.Takes = []string{sessions.TakesIr, sessions.TakesLinks} // withAgent, linkAgent; linkThere
 		rm.Name = s.ownName
+		// Its hello says its node ID, and this one's this one's: its app here renamed to it
+		// where it is not yet (linkrename.go).
+		rm.Node = s.self
+		rm.OnNode = func(node string) error { return s.peerNode(rm.App, node) }
 		rm.OnConnect = func() { s.openPending(rm) }
 		rm.OnState = func(key string, v json.RawMessage) {
 			s.hub.Set(key, v)
@@ -120,7 +124,7 @@ func (s *Server) linkSessions(w http.ResponseWriter, r *http.Request) {
 // ServeSessions serves link l's Iridium (B) its calls of the sessions this one runs for it.
 func (x linkLocal) ServeSessions(ctx context.Context, l serverlink.Link, c sessions.Conn) error {
 	s := x.s
-	return sessions.Serve(ctx, c, localSessions{Manager: s.m, s: s}, s.feed, s.hub, linkPeer{s: s, l: l}, version.Version, s.logf)
+	return sessions.Serve(ctx, c, localSessions{Manager: s.m, s: s}, s.feed, s.hub, linkPeer{s: s, l: l}, version.Version, s.self, s.logf)
 }
 
 // linkPeer is B as this Iridium serves it (sessions.Peer).
@@ -150,7 +154,9 @@ func (p linkPeer) Owns(id string) bool {
 // the tag it always has: "[link]".
 func (p linkPeer) From(id string, c session.Call) string {
 	whose := p.whose()
-	who := c.Who
+	// Written whole there ("<B>/<login>", docs/node.md "身份"): the login of B's app here, what
+	// follows its node.
+	who := strings.TrimPrefix(c.Who, whose+"/")
 	if len(who) > 128 || strings.ContainsRune(who, '\x1f') {
 		who = ""
 	}
@@ -170,7 +176,7 @@ func (s *Server) callBy(c session.Call, o *gate.Identity) session.Call {
 		return c
 	}
 	if !o.Web() && !o.Host() && o.Login != "" {
-		c.Who, c.Name = usageLogin(o.App, o.Login), cmp.Or(o.Name, o.Login)
+		c.Who, c.Name = s.loginID(o.App, o.Login), cmp.Or(o.Name, o.Login)
 		return c
 	}
 	c.Who = o.ID()

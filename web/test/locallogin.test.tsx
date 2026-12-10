@@ -8,11 +8,14 @@ import { api, queryClient } from "../src/api/client";
 import type { Login, Me } from "../src/api/types.gen";
 import { t } from "../src/i18n";
 import { LocalLogin } from "../src/locallogin";
+import { knowSelf } from "../src/who";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-const NO_ONE: Me = { id: "local", name: "Iridium", app: "local", local: true, public: false, usedToday: 0 };
-const login = (id: string, name: string, more: Partial<Login> = {}) => ({ id, name, app: "ir_web", approvedAt: 1, ...more }) as Login;
+const NO_ONE: Me = { id: "local", name: "Iridium", app: "local", node: "home", local: true, public: false, usedToday: 0 };
+// A person of this Iridium (its node "home", as /me says it).
+knowSelf("home");
+const login = (id: string, name: string, more: Partial<Login> = {}) => ({ id, name, app: "home", approvedAt: 1, ...more }) as Login;
 
 afterEach(() => {
   document.body.innerHTML = "";

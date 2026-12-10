@@ -93,7 +93,7 @@ func TestSideHost(t *testing.T) {
 	l.want(200, "bare", "PUT", "/v1/internal/favorites", api.Favorites{Channels: []string{ch}}, nil)
 	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(50 * time.Millisecond) {
 		var all map[string]api.Side
-		if jsonInto(l.s.hub.Get(sideKey), &all) && len(all[readerOf(host)].Favs) == 1 && all[readerOf(host)].Favs[0].ID == ch {
+		if jsonInto(l.s.hub.Get(sideKey), &all) && len(all[l.s.readerOf(host)].Favs) == 1 && all[l.s.readerOf(host)].Favs[0].ID == ch {
 			break
 		}
 		if time.Now().After(deadline) {
@@ -152,7 +152,7 @@ func TestSideRunningMine(t *testing.T) {
 	t.Parallel()
 	l := start(t)
 	host := caller{Identity: gate.HostIdentity, socket: true}
-	other := caller{Identity: gate.Identity{App: gate.WebApp, Login: "kumo", Name: "kumo"}}
+	other := caller{Identity: l.s.webWho("kumo", "kumo")}
 	now := time.Now().UnixMilli()
 	list := []api.Session{
 		{ID: "mine", Agent: api.AgentClaude, Channel: true, Status: api.StatusRunning, UpdatedAt: now},
@@ -172,7 +172,7 @@ func TestSideRunningMine(t *testing.T) {
 		slices.Sort(out)
 		return out
 	}
-	side := l.s.sideIn(personOf(host), in)
+	side := l.s.sideIn(l.s.personOf(host), in)
 	if got := ids(side.Running); !slices.Equal(got, []string{"kid", "mine"}) {
 		t.Errorf("host's running: %v", got)
 	}
@@ -187,7 +187,7 @@ func TestSideAtMe(t *testing.T) {
 	t.Parallel()
 	l := start(t)
 	host := caller{Identity: gate.HostIdentity, socket: true}
-	p := personOf(host)
+	p := l.s.personOf(host)
 	now := time.Now().UnixMilli()
 	list := []api.Session{
 		{ID: "named", Agent: api.AgentClaude, Channel: true, Status: api.StatusIdle, UpdatedAt: now},
@@ -210,7 +210,7 @@ func TestSideAtMe(t *testing.T) {
 func TestSideRowAgents(t *testing.T) {
 	t.Parallel()
 	l := start(t)
-	p := personOf(caller{Identity: gate.HostIdentity, socket: true})
+	p := l.s.personOf(caller{Identity: gate.HostIdentity, socket: true})
 	list := []api.Session{
 		{ID: "one", Channel: true, Agents: []api.ChannelAgent{{Session: "a1"}}},
 		{ID: "two", Channel: true, Agents: []api.ChannelAgent{{Session: "a1"}, {Session: "a2", Agent: api.AgentClaude}}},
@@ -231,7 +231,7 @@ func TestSideWaitingOwners(t *testing.T) {
 	t.Parallel()
 	l := start(t)
 	host := caller{Identity: gate.HostIdentity, socket: true}
-	other := caller{Identity: gate.Identity{App: gate.WebApp, Login: l.addPanel("other")}}
+	other := caller{Identity: l.s.webWho(l.addPanel("other"), "other")}
 	ch := l.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: atHost(l.work), Text: "first"})
 	l.waitReply("web", ch, "ok: first")
 	asker := l.agentOf(ch)
@@ -246,7 +246,7 @@ func TestSideWaitingOwners(t *testing.T) {
 	l.s.noteOrigin(host, "worker", "")
 	check := func(who caller, want bool) {
 		t.Helper()
-		side := l.s.sideIn(personOf(who), in)
+		side := l.s.sideIn(l.s.personOf(who), in)
 		if len(side.Needs) != 1 || side.Needs[0].ID != "room" || !side.Needs[0].Asked || side.Needs[0].Mine != want || len(side.Running) != 0 {
 			t.Fatalf("login %q, want mine=%v: %+v", who.Login, want, side)
 		}

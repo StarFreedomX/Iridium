@@ -63,11 +63,11 @@ func (s *Server) watchSide(ctx context.Context) {
 func (s *Server) sideAll() map[string]api.Side {
 	all := map[string]api.Side{}
 	in := s.sideInput()
-	for _, p := range append(s.persons(), personOf(caller{Identity: gate.HostIdentity})) {
+	for _, p := range append(s.persons(), s.personOf(caller{Identity: gate.HostIdentity})) {
 		all[p.member] = s.sideIn(p, in)
 		// The same login on this machine's way in (its local login: the host's rights kept), where
 		// it sees more (a guest): its own, for its stream (sideFor).
-		if p.app == gate.WebApp && p.login != "" {
+		if p.app == s.self && p.login != "" {
 			lp := p
 			lp.local = true
 			if own := s.sideIn(lp, in); !reflect.DeepEqual(own, all[p.member]) {
@@ -92,14 +92,14 @@ func (s *Server) sideFor(c caller, v []byte) []byte {
 		return b
 	}
 	if c.Local {
-		if own := all[readerOf(c)+localSide]; own != nil {
+		if own := all[s.readerOf(c)+localSide]; own != nil {
 			return own
 		}
 	}
-	if own := all[readerOf(c)]; own != nil {
+	if own := all[s.readerOf(c)]; own != nil {
 		return own
 	}
-	b, _ := json.Marshal(s.sideIn(personOf(c), s.sideInput()))
+	b, _ := json.Marshal(s.sideIn(s.personOf(c), s.sideInput()))
 	return b
 }
 
@@ -110,7 +110,7 @@ func (s *Server) sideGet(w http.ResponseWriter, r *http.Request) {
 		reply(w, http.StatusOK, emptySide())
 		return
 	}
-	reply(w, http.StatusOK, s.sideIn(personOf(c), s.sideInput()))
+	reply(w, http.StatusOK, s.sideIn(s.personOf(c), s.sideInput()))
 }
 
 func emptySide() api.Side {
@@ -272,11 +272,11 @@ func (s *Server) turnBy(id string, byID map[string]api.Session) (gate.Identity, 
 // sideIn is p's Side.
 func (s *Server) sideIn(p person, in sideInput) api.Side {
 	out := emptySide()
-	c := p.caller()
+	c := s.personCaller(p)
 	t := newSideTree(in)
 	lamps, workers := t.lamps()
 	owned := func(o gate.Identity, ok bool) bool {
-		return ok && memberOf(caller{Identity: o}) == p.member
+		return ok && s.memberOf(caller{Identity: o}) == p.member
 	}
 	// A concrete request has its own origin, which can differ from the session's current turn.
 	hasAsk := map[string]bool{}

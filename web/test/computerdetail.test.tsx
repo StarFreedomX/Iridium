@@ -8,16 +8,20 @@ import { act, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { api, queryClient } from "../src/api/client";
-import type { App, Computer, Me } from "../src/api/types.gen";
+import type { App, Computer, Login, Me } from "../src/api/types.gen";
 import { t } from "../src/i18n";
 import { ComputerDetail, SettingsWindow } from "../src/manage";
+import { knowSelf } from "../src/who";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+knowSelf("home");
 
 // kumo-test, a guest here (who manages nothing), owner of the Mac; and another guest, not.
-const OWNER: Me = { id: "k1", name: "kumo-test", app: "ir_web", login: "k1", web: true, guest: true, public: true, usedToday: 0 };
-const OTHER: Me = { ...OWNER, id: "k2", name: "other", login: "k2" };
-const ADMIN: Me = { ...OWNER, id: "k3", name: "admin", login: "k3", guest: false };
+const OWNER: Me = { id: "home/k1", name: "kumo-test", app: "home", node: "home", login: "k1", web: true, guest: true, public: true, usedToday: 0 };
+const OTHER: Me = { ...OWNER, id: "home/k2", name: "other", login: "k2" };
+const ADMIN: Me = { ...OWNER, id: "home/k3", name: "admin", login: "k3", guest: false };
+// Each as a login of this node in GET internal/apps (Login.id: its login ID).
+const loginOf = (m: Me): Login => ({ app: m.app, id: m.login!, name: m.name, online: true, usedToday: 0 });
 const MAC_M: Computer = { os: "darwin", arch: "arm64", home: "/Users/kumo", sep: "/", agents: [], seenAt: 1, shell: true, grant: true };
 // Away now: what is pressed is told it is not connected, the keys there all the same.
 const MAC: App = { id: "mac", name: "kumodeMacBoo", type: "computer", online: false, owner: { id: "k1", name: "kumo-test" }, computer: MAC_M } as App;
@@ -80,8 +84,8 @@ describe("a computer's page", () => {
 
   test("anyone else: text, nothing to press", async () => {
     as(OTHER);
-    const shared = { ...MAC, users: [OTHER.id] };
-    queryClient.setQueryData(["apps"], { apps: [shared], logins: [OTHER], invites: [] });
+    const shared = { ...MAC, users: [OTHER.login!] };
+    queryClient.setQueryData(["apps"], { apps: [shared], logins: [loginOf(OTHER)], invites: [] });
     const el = await draw(<ComputerDetail a={shared} />);
     expect(sharedLine(el)).toBeUndefined();
     expect(el.textContent).toContain(OTHER.name);
@@ -98,7 +102,7 @@ describe("a computer's page", () => {
     // One shared with that the guest does not see stays shared.
     const hidden = "outside-channel";
     const unrelated = { ...MAC, id: "unrelated", owner: { id: "elsewhere", name: "someone else" } };
-    queryClient.setQueryData(["apps"], { apps: [{ ...MAC, users: [hidden] }, unrelated], logins: [OWNER, OTHER, { ...ADMIN, app: "another-app" }], invites: [] });
+    queryClient.setQueryData(["apps"], { apps: [{ ...MAC, users: [hidden] }, unrelated], logins: [loginOf(OWNER), loginOf(OTHER), { ...loginOf(ADMIN), app: "another-app" }], invites: [] });
     const share = vi.spyOn(api, "setComputerUsers").mockResolvedValue({ ok: true });
     const el = await draw(<Dialog.Root open><SettingsWindow tab="computers" theme="auto" setTheme={() => {}} /></Dialog.Root>);
     const row = el.querySelector<HTMLElement>('[data-flip="item:computer:mac"]')!;
@@ -112,7 +116,7 @@ describe("a computer's page", () => {
     expect(document.body.textContent).not.toContain(hidden);
     await act(async () => rows[0].click());
     await act(async () => keyOf(document.body, t("guest.pick"))!.click());
-    expect(share).toHaveBeenCalledWith("mac", [hidden, OTHER.id]);
+    expect(share).toHaveBeenCalledWith("mac", [hidden, OTHER.login]);
   });
 
   test("its folders: one taken off (not its last), or all of them again", async () => {

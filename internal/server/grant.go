@@ -109,7 +109,7 @@ func (s *Server) computerName(id string) string {
 	return id
 }
 
-// computerOwner is computer id's owner (a login of ir_web), "" none.
+// computerOwner is computer id's owner (a login of this node), "" none.
 func (s *Server) computerOwner(id string) string {
 	if info, ok := s.gate().Endpoint(id); ok && s.isComputer(info) {
 		return info.Owner

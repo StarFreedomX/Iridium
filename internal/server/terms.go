@@ -66,21 +66,21 @@ func (s *Server) termsAt(c caller, computer string) error {
 	return s.usesComputer(c, computer)
 }
 
-// termUser: c is of a kind that may have terminals at all: the host, a login of ir_web (a guest
+// termUser: c is of a kind that may have terminals at all: the host, a login of this node (a guest
 // has its own computer's), their agents, another Iridium's logins. Never another app or its
 // logins.
 func (s *Server) termUser(c caller) bool { return c.Host() || c.Web() || s.isLinkCaller(c) }
 
-// opener is who c is as a terminal's opener: a login of ir_web, the host, an app's login (not the
+// opener is who c is as a terminal's opener: a login of this node, the host, an app's login (not the
 // app, which every login of it is).
-func opener(c caller) string {
+func (s *Server) opener(c caller) string {
 	if !c.Web() && !c.Host() && c.Login != "" {
-		return usageLogin(c.App, c.Login)
+		return s.loginID(c.App, c.Login)
 	}
 	return c.ID()
 }
 
-var errTermUser = &access.Denied{Reason: "terminals are the host's and ir_web's logins' (and their agents')"}
+var errTermUser = &access.Denied{Reason: "terminals are the host's and people's (and their agents')"}
 
 // termComputer is where ref names for c (an ID, or a place's prefix: placeID): this node's own, a
 // computer here, or the host of another Iridium linked here, which decides (nodeTermSend; kumo,
@@ -327,7 +327,7 @@ func (s *Server) termList(w http.ResponseWriter, r *http.Request) {
 	out := []api.Term{}
 	may := map[string]bool{}
 	for _, t := range s.terms.List() {
-		if mine && !openedBy(t, c) {
+		if mine && !s.openedBy(t, c) {
 			continue
 		}
 		ok, asked := may[t.Computer]
@@ -343,11 +343,11 @@ func (s *Server) termList(w http.ResponseWriter, r *http.Request) {
 }
 
 // openedBy: c opened t: an agent, in its session; a person, by hand (not an agent of theirs).
-func openedBy(t *term.Terminal, c caller) bool {
+func (s *Server) openedBy(t *term.Terminal, c caller) bool {
 	if c.session != "" {
 		return t.Session == c.session
 	}
-	return t.Session == "" && t.Opener == opener(c)
+	return t.Session == "" && t.Opener == s.opener(c)
 }
 
 // reader is who c is as a terminal's reader: the session an agent runs in, else the person.
@@ -734,7 +734,7 @@ func (s *Server) termOpen(ctx context.Context, c caller, computer, line, cwd str
 	if c.session != "" && s.ch != nil {
 		by = cmp.Or(s.ch.Shown(c.session), by)
 	}
-	in := term.Info{ID: s.terms.NewID(), Computer: computer, Line: line, Cwd: cwd, By: by, Opener: opener(c), Session: c.session}
+	in := term.Info{ID: s.terms.NewID(), Computer: computer, Line: line, Cwd: cwd, By: by, Opener: s.opener(c), Session: c.session}
 	// An agent's (its command line, its shell): nothing pages in it.
 	agent := line != "" || s.agentAsks(c)
 	if computer == "" {

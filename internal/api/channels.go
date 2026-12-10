@@ -54,9 +54,10 @@ type ChannelMembers struct {
 	Logins []ChannelLogin `json:"logins"`
 }
 
-// ChannelApp is an app among a channel's people. Web: ir_web, the pages' logins. Member: all of
-// its logins as a member and as a sender a wake-up names ("<id>/*"); Whole: they are among the
-// people (everyone is, or its all are named), else only its Logins named are.
+// ChannelApp is an app among a channel's people, by its ID (a node's is its node ID: docs/node.md
+// "身份"). Web: this node's own, its people. Member: all of its logins
+// as a member and as a sender a wake-up names ("<id>/*"); Whole: they are among the people
+// (everyone is, or its all are named), else only its Logins named are.
 type ChannelApp struct {
 	ID     string `json:"id"`
 	Name   string `json:"name"`
@@ -68,7 +69,7 @@ type ChannelApp struct {
 }
 
 // ChannelLogin is a login among a channel's people, of App (a ChannelApp's ID). Member: it as a
-// member and as a sender ("<app>/<login>"). Node: the Iridium it is of, where the channel is
+// member and as a sender, its whole ID. Node: the Iridium it is of, where the channel is
 // another's (as ChannelMember's).
 type ChannelLogin struct {
 	App    string `json:"app"`

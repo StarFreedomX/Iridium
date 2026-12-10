@@ -59,6 +59,12 @@ type Remote struct {
 	Takes []string
 	// Name is this Iridium's own name, told that one with Takes (Hello.Name).
 	Name func() string
+	// Node is this Iridium's node ID, told that one with Takes (Hello.Node).
+	Node string
+	// OnNode is told that Iridium's node ID (Hello.Node) as it connects, before anything of it
+	// is served: an error ends the connection, its reason told it (ErrRenamed: its app here was
+	// renamed to it; this Iridium's hello is told it first, for it to do the same). nil: taken.
+	OnNode func(node string) error
 	// Here makes a state of that Iridium's this one's: what this one keeps of the session itself
 	// (its name, group, channels here), over that one's. nil: its Iridium alone.
 	Here func(st *api.SessionState)
@@ -110,12 +116,20 @@ func (r *Remote) Attach(ctx context.Context, c Conn) error {
 	if err != nil {
 		return err
 	}
-	if m.Hello == nil || !slices.Contains(m.Hello.Gives, TakesIr) {
-		return refuse(c, fmt.Errorf("sessions: app %s: %w", r.App, ErrPeerOld))
+	if err := greeting(m.Hello, func(h Hello) bool { return slices.Contains(h.Gives, TakesIr) }); err != nil {
+		return refuse(c, fmt.Errorf("sessions: app %s: %w", r.App, err))
 	}
-	hello := Hello{Takes: r.Takes}
+	hello := Hello{Takes: r.Takes, Node: r.Node}
 	if r.Name != nil {
 		hello.Name = r.Name()
+	}
+	if r.OnNode != nil {
+		if err := r.OnNode(m.Hello.Node); err != nil {
+			if errors.Is(err, ErrRenamed) {
+				_ = c.Write(ctx, Msg{Hello: &hello})
+			}
+			return refuse(c, fmt.Errorf("sessions: app %s: %w", r.App, err))
+		}
 	}
 	said, ping := make(chan struct{}), make(chan struct{}, 1)
 	r.mu.Lock()
@@ -220,6 +234,16 @@ func (r *Remote) OwnIDs() bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return r.conn != nil && r.hello.OwnIDs
+}
+
+// end ends the connection of that Iridium, if one is up, saying why (err).
+func (r *Remote) end(err error) {
+	r.mu.Lock()
+	c := r.conn
+	r.mu.Unlock()
+	if c != nil {
+		_ = refuse(c, err)
+	}
 }
 
 // forget: session id is no session of that Iridium's here any more: its last state goes.

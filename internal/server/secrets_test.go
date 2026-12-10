@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/kumoSleeping/iridium/internal/api"
+	"github.com/kumoSleeping/iridium/internal/ident"
 )
 
 func ptr[T any](v T) *T { return &v }
@@ -31,7 +32,7 @@ func TestSecrets(t *testing.T) {
 		t.Fatalf("list: %s", raw)
 	}
 
-	// Credentials are the host's and ir_web's logins not guests' to list and set, the host's to
+	// Credentials are the host's and this node's logins not guests' to list and set, the host's to
 	// delete (decision 14; TestAccessTableFolders): an app does none of it.
 	var tok api.Token
 	tok = l.newApp("bot")
@@ -82,7 +83,7 @@ func TestSecrets(t *testing.T) {
 	agent := l.agentOf(its)
 	l.nameIn(its, tok.App.ID)
 	every := onFrom("*")
-	l.want(200, "web", "PATCH", "/v1/internal/channels/"+its+"/members/agent:"+agent, api.MemberPatch{On: &every}, nil)
+	l.want(200, "web", "PATCH", "/v1/internal/channels/"+its+"/members/"+ident.AgentOf(l.s.self, agent), api.MemberPatch{On: &every}, nil)
 	if code, _ := l.send(bot, its, api.Send{Text: "token " + val + " here"}); code != 200 {
 		t.Fatalf("the app speaks: %d", code)
 	}

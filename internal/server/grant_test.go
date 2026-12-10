@@ -305,8 +305,8 @@ func TestMachineGrantOwner(t *testing.T) {
 	all := l.s.asks.everything().Pending
 	for _, c := range []caller{
 		{Identity: gate.HostIdentity},
-		{Identity: gate.Identity{App: gate.WebApp, Login: otae.ID, Name: "otae"}},
-		{Identity: gate.Identity{App: gate.WebApp, Login: l.s.meID(), Name: meName}, agent: true, session: "s1"},
+		{Identity: l.s.webWho(otae.ID, "otae")},
+		{Identity: l.s.webWho(l.s.meID(), meName), agent: true, session: "s1"},
 	} {
 		if got := l.s.needsFor(c, all); len(got) != 0 {
 			t.Fatalf("%+v sees %+v", c, got)

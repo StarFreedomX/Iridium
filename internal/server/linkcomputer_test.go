@@ -498,7 +498,7 @@ func TestFarTurnToldNotAsked(t *testing.T) {
 	// The one list: what kumo's turn of an agent B runs is told at B, with B's host before it.
 	who, _ := r.b.s.gate().Endpoint(r.kumo)
 	own := r.b.agentOf(r.b.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: place.At("", r.b.s.ownName()) + ":" + r.b.work}))
-	_, local, _ := relayFacts{r.b.s}.Computers(own, who.Identity())
+	_, local, _ := relayFacts{r.b.s}.Computers(own, r.b.s.gate().IdentityOf(who))
 	_, far, _ := a.s.farComputersFor(r.far, call.Ir, gate.Identity{})
 	if len(local) == 0 || len(far) == 0 || far[0].Name != "host@Bravo" || !slices.Equal(far[1:], local) {
 		t.Fatalf("told in the turn B called: %+v; in one of B's own: %+v", far, local)

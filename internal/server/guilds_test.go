@@ -12,7 +12,6 @@ import (
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/config"
 	"github.com/kumoSleeping/iridium/internal/discover"
-	"github.com/kumoSleeping/iridium/internal/gate"
 	"github.com/kumoSleeping/iridium/internal/remote"
 	"github.com/kumoSleeping/iridium/internal/remote/executor"
 )
@@ -117,7 +116,7 @@ func TestCreateGuild(t *testing.T) {
 		}
 	}
 	// A channel made there before any group: in none.
-	ch, err := l.s.create(context.Background(), caller{Identity: gate.Identity{App: gate.WebApp, Login: me.Login}}, api.NewSession{Cwd: "mac@" + l.s.ownName() + ":" + there})
+	ch, err := l.s.create(context.Background(), caller{Identity: l.s.webWho(me.Login, "")}, api.NewSession{Cwd: "mac@" + l.s.ownName() + ":" + there})
 	if err != nil {
 		t.Fatal(err)
 	}

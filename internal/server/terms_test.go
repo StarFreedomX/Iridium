@@ -156,7 +156,7 @@ func TestTerminalAtTheHost(t *testing.T) {
 	if sc.Refused || sc.Running || sc.Exit == nil || *sc.Exit != 5 || !strings.HasSuffix(sc.Text, "hi kumo") {
 		t.Fatalf("typed and ended: %+v", sc)
 	}
-	if w, ok := l.s.terms.Get(id).WhoTyped(time.Now()); !ok || !w.Agent || w.Who != l.s.meID() { // in no session Iridium hosts: as this terminal's login
+	if w, ok := l.s.terms.Get(id).WhoTyped(time.Now()); !ok || !w.Agent || w.Who != l.s.personID(l.s.meID()) { // in no session Iridium hosts: as this terminal's login
 		t.Fatalf("the agent's Enter: %+v %v", w, ok)
 	}
 	p.until("hi kumo")

@@ -313,13 +313,13 @@ func (s *Server) putOwner(w http.ResponseWriter, r *http.Request) {
 	case req.Clear:
 	case req.Login != "":
 		for _, e := range s.gate().Access().Endpoints {
-			if e.Kind == gate.KindPanel && (e.ID == req.Login || strings.EqualFold(e.Name, req.Login)) {
+			if e.Kind == gate.KindPanel && (e.ID == req.Login || s.personID(e.ID) == req.Login || strings.EqualFold(e.Name, req.Login)) {
 				login = e.ID
 				break
 			}
 		}
 		if login == "" {
-			refuse(w, http.StatusUnprocessableEntity, "no_such_login", "no such login of ir_web")
+			refuse(w, http.StatusUnprocessableEntity, "no_such_login", "no such person: "+req.Login)
 			return
 		}
 		// One who keeps its own computer only (ownComputer) gives it to nobody else.
@@ -328,7 +328,7 @@ func (s *Server) putOwner(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	case c.Web():
-		login = c.ID()
+		login = c.Login
 	default:
 		refuse(w, http.StatusUnprocessableEntity, "no_login", "name the login it is (login), or clear")
 		return

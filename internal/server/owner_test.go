@@ -16,7 +16,6 @@ import (
 
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/config"
-	"github.com/kumoSleeping/iridium/internal/gate"
 	"github.com/kumoSleeping/iridium/internal/remote"
 	"github.com/kumoSleeping/iridium/internal/remote/executor"
 )
@@ -393,7 +392,7 @@ func TestComputerUsedByItsOwnerAlone(t *testing.T) {
 	// The agents of their turns: the owner's, not another's; a session placed there is refused
 	// to another the same way.
 	web := func(login string, agent bool) caller {
-		return caller{Identity: gate.Identity{App: gate.WebApp, Login: login}, agent: agent}
+		return caller{Identity: l.s.webWho(login, ""), agent: agent}
 	}
 	if err := l.s.usesComputer(web(me.Login, true), mac); err != nil {
 		t.Fatalf("an agent of its owner's turn: %v", err)

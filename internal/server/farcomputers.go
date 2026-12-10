@@ -39,15 +39,15 @@ func (s *Server) linkOfWhose(whose string) (serverlink.Link, bool) {
 	return serverlink.Link{}, false
 }
 
-// callerNode is the app here of the Iridium link ir is to, and its name here; one it is no app
-// of (it shares nothing back) by the link's name.
+// callerNode is the node ID of the Iridium link ir is to (its app's here), and its name here;
+// one it is no app of (it shares nothing back) by the link's name.
 func (s *Server) callerNode(ir string) (app, name string) {
 	if s.links != nil {
 		if l, ok := s.links.Get(ir); ok {
-			if l.App != "" {
-				return l.App, s.nodeName(l.App)
+			if info, ok := s.gate().Endpoint(l.App); ok && l.App != "" && isNode(info) {
+				return l.App, info.Name
 			}
-			return "", cmp.Or(l.Name, ir)
+			return l.App, cmp.Or(l.Name, ir)
 		}
 	}
 	return "", ir
@@ -68,7 +68,7 @@ func (s *Server) isCallerNode(ir, name, own string) bool {
 
 // callComputers are the places here the call of session id, which another Iridium runs, may use:
 // this Iridium's host, whoever's turn it is ("" no one's: a script's, a subscription's), then
-// the computers who (a login of ir_web's) may use, as a turn here is told them (usable). Told
+// the computers who (a login of this node's) may use, as a turn here is told them (usable). Told
 // with each call given to that session (farCaller), which writes them by this one's own name.
 func (s *Server) callComputers(id, who string) []api.CallComputer {
 	out := []api.CallComputer{{OS: hostOS}}
@@ -76,7 +76,7 @@ func (s *Server) callComputers(id, who string) []api.CallComputer {
 	if !ok || info.Kind != gate.KindPanel {
 		return out
 	}
-	o := info.Identity()
+	o := s.gate().IdentityOf(info)
 	o.Session = id
 	c := caller{Identity: o, agent: true, session: id}
 	if r, far := s.farOf(id); far {

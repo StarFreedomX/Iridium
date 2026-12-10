@@ -11,7 +11,7 @@ import (
 )
 
 // Who a usage row is counted to, as the usage page names it (api.UsageWho): the one place that
-// says a usage ID's name and face. The IDs are session.payer's: an app or a login of ir_web (the
+// says a usage ID's name and face. The IDs are session.payer's: an app or a login of this node (the
 // gate's endpoints), "<app>/<login>" a login of another app (usageLogin) or one who called at
 // another Iridium linked (linkPeer.From: "<B>/<who there>"), "link:<ID>" such an Iridium that is
 // no app here.
@@ -29,12 +29,12 @@ func (s *Server) usageWho(id string) (api.UsageWho, bool) {
 		return api.UsageWho{Name: gate.HostName, App: api.SystemID}, true
 	}
 	if info, ok := s.gate().Endpoint(id); ok && !info.Host() {
-		return api.UsageWho{Name: info.Name, App: info.Identity().App, Avatar: info.Avatar, Type: info.Type}, true
+		return api.UsageWho{Name: info.Name, App: s.gate().IdentityOf(info).App, Avatar: info.Avatar, Type: info.Type}, true
 	}
-	// A login of an app other than ir_web (usageLogin): its name as that app has it; one at
+	// A login of an app other than this node's (usageLogin): its name as that app has it; one at
 	// another Iridium linked (linkPeer.From), as that Iridium named it. The face of either is
 	// the login's (keepCallerFace takes the caller's there).
-	if app, login, ok := strings.Cut(id, "/"); ok {
+	if app, login, ok := s.appLoginOf(id); ok {
 		if l, found, _ := s.st.Login(app, login); found {
 			// Another Iridium's agent or person (docs/link.md "重新设计"): its name alone; the page
 			// marks its node by a badge on its face.
@@ -46,7 +46,13 @@ func (s *Server) usageWho(id string) (api.UsageWho, bool) {
 		}
 		return api.UsageWho{}, false
 	}
-	// Another Iridium linked that is no app here (linkPeer.whose): the link's name.
+	// Another Iridium linked that is no app here (linkPeer.whose: its node ID, or the link's
+	// where it said none): the link's name.
+	if s.links != nil {
+		if l, ok := s.links.ByApp(id); ok {
+			return api.UsageWho{Name: l.Name, App: id, Type: linkAppType}, true
+		}
+	}
 	if lid, ok := strings.CutPrefix(id, "link:"); ok && s.links != nil {
 		for _, l := range s.links.List() {
 			if l.ID == lid {
@@ -90,7 +96,7 @@ func usageNameKey(id string) string { return "usagename:" + id }
 // keepUsageName keeps name as the name of who, one who called at another Iridium linked (whose:
 // that one here, linkPeer.whose), if it is new (usageNameKey); and as the name of its login here,
 // where whose is an app with one (usageWho names the row by it first): an Iridium before 0.2.121
-// named a person of its pages there by its app's, ir_web (linkLogin), a name only its next
+// named a person of its pages there by its app's, then ir_web (linkLogin), a name only its next
 // login.get put right; the call names them as they are.
 func (s *Server) keepUsageName(whose, who, name string) {
 	if name == "" || s.st == nil {
@@ -144,7 +150,7 @@ func (s *Server) keepCallerFace(link, whose, who, ref string) {
 				return // asked again with the next call
 			}
 		}
-		key := loginAvatarKey(whose, who)
+		key := s.loginAvatarKey(whose, who)
 		var err error
 		if len(img) == 0 {
 			err = s.st.DeleteAvatar(key)

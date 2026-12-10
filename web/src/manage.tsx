@@ -1539,7 +1539,7 @@ export function AppDetail({ a, logins }: { a: App; logins: Login[] }) {
   );
 }
 
-/** A login of an app (not ir_web's) among several in its app's detail, a row as the identity
+/** A login of an app (not this node's people) among several in its app's detail, a row as the identity
  *  page's (ItemRow): its face, changed as any face is (useFacePick, PUT …/logins/{login}/avatar);
  *  its removal (by "<app>/<login>": its bare id named an app of that name, or none) at the right. */
 function AppLoginRow({ a, l }: { a: App; l: Login }) {
