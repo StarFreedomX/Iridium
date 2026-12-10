@@ -67,7 +67,7 @@ func (s *Server) withLogin(next http.Handler) http.Handler {
 		}
 		// Let in as an app since renamed to its node ID or removed: no login of it is made.
 		if _, ok := s.gate().Endpoint(id.App); !ok {
-			refuse(w, http.StatusUnauthorized, "no_such_app", "no such app (renamed or removed)")
+			refuse(w, http.StatusConflict, "no_such_app", "no such app (renamed or removed): ask again")
 			return
 		}
 		now := time.Now()
