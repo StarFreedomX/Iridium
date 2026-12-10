@@ -255,6 +255,7 @@ func refuse(exe, v string) {
 
 // next is the desktop app's beta downloaded, put in place at its next launch.
 type next struct {
+	From    string `json:"from"` // the version that kept it (checked its schema against its own)
 	Version string `json:"version"`
 	Path    string `json:"path"`
 }
@@ -284,11 +285,12 @@ func (u *Updater) MarkNext() error {
 	if err != nil {
 		return err
 	}
-	return writeJSON(nextPath(exe), next{Version: v, Path: p})
+	return writeJSON(nextPath(exe), next{From: u.o.Current, Version: v, Path: p})
 }
 
 // InstallNext puts the beta kept for this launch in place, saying which ("" none): the caller
-// starts again on it. One no newer than current, refused, or gone is dropped.
+// starts again on it. One kept by another version than current (the binary replaced meanwhile),
+// of current's commit, refused, or gone is dropped.
 func InstallNext(exe, current string) (string, error) {
 	n, err := readNext(exe)
 	if err != nil {
@@ -299,7 +301,7 @@ func InstallNext(exe, current string) (string, error) {
 		return "", nil
 	}
 	u := New(Options{Current: current, Exe: exe})
-	if !version.IsBeta(n.Version) || !u.offers(n.Version, true) || slices.Contains(Refused(exe), n.Version) {
+	if n.From != current || !version.IsBeta(n.Version) || !u.offers(n.Version, true) || slices.Contains(Refused(exe), n.Version) {
 		os.Remove(n.Path)
 		return "", nil
 	}

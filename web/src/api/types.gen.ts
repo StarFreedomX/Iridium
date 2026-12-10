@@ -3276,8 +3276,8 @@ export interface Settings {
    */
   lang: string;
   /**
-   * Beta: Beta 更新, betas (v0.2.123-beta.1) offered as updates too, wherever the update is
-   * looked for (config update.beta; kumo, 2026-12-09). Off: stable releases only.
+   * Beta: Beta 更新, betas (b.1a2b3c4) offered as updates too, wherever the update is looked
+   * for (config update.beta; kumo, 2026-12-09). Off: stable releases only.
    */
   beta: boolean;
 }
