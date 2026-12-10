@@ -112,6 +112,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ needs.version.outputs.version }}
+          RELEASE_BASE: ${{ needs.version.outputs.base }} # else release.sh asks git, which has no tags here
           PATCH_FROM: ${{ needs.version.outputs.from }}
           PLATFORMS: ${{ matrix.os }}/${{ matrix.arch }}
         run: scripts/release.sh "$VERSION" dist patch

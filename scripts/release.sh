@@ -114,7 +114,7 @@ patch() {
 		bin=iridium
 		[ "$os" = windows ] && bin=iridium.exe
 		tmp=$(mktemp -d)
-		gh release download "$from" -p "$name.tar.gz" -D "$tmp/old" &&
+		gh release download "$from" -R kumoSleeping/Iridium -p "$name.tar.gz" -D "$tmp/old" &&
 			tar -xzf "$tmp/old/$name.tar.gz" -C "$tmp/old" "./$bin" &&
 			mkdir "$tmp/new" && tar -xzf "$out/$name.tar.gz" -C "$tmp/new" "./$bin" &&
 			zstd -q -19 --long=27 --patch-from="$tmp/old/$bin" "$tmp/new/$bin" -o "$out/$name.patch" -f || {
