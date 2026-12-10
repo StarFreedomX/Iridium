@@ -75,8 +75,8 @@ func (n nodeIDs) faces(v any) {
 // of Iridium node (its name, an old name or its app ID), read there and kept here (nodeFace).
 func (s *Server) nodeAvatarGet(w http.ResponseWriter, r *http.Request) {
 	app, err := s.nodeRef(r.PathValue("node"))
-	if !s.readsShared(callerOf(r), app) {
-		forbid(w, errSharedGuest)
+	if err := s.readsShared(callerOf(r), app); err != nil {
+		forbid(w, err)
 		return
 	}
 	if err == nil && app == "" {
@@ -90,8 +90,8 @@ func (s *Server) nodeAvatarGet(w http.ResponseWriter, r *http.Request) {
 
 // nodeAvatar serves face src of Iridium app to one who reads what it shares.
 func (s *Server) nodeAvatar(w http.ResponseWriter, r *http.Request, app, src string) {
-	if !s.readsShared(callerOf(r), app) {
-		forbid(w, errSharedGuest)
+	if err := s.readsShared(callerOf(r), app); err != nil {
+		forbid(w, err)
 		return
 	}
 	img, v, ok := s.nodeFace(r.Context(), app, src)
@@ -171,8 +171,8 @@ func (s *Server) nodeFile(w http.ResponseWriter, r *http.Request, sub string) bo
 	if !ok {
 		return false
 	}
-	if !s.readsShared(callerOf(r), app) {
-		forbid(w, errSharedGuest)
+	if err := s.readsShared(callerOf(r), app); err != nil {
+		forbid(w, err)
 		return true
 	}
 	ref := r.PathValue("ref")
@@ -242,8 +242,8 @@ func (s *Server) nodeSession(w http.ResponseWriter, r *http.Request, sub string)
 	if !ok {
 		return false
 	}
-	if !s.readsShared(callerOf(r), app) {
-		forbid(w, errSharedGuest)
+	if err := s.readsShared(callerOf(r), app); err != nil {
+		forbid(w, err)
 		return true
 	}
 	id, linked := s.linkc.Of(app)
@@ -304,8 +304,8 @@ func (s *Server) nodeSession(w http.ResponseWriter, r *http.Request, sub string)
 // made as named here by fix (nil: as it is). Not linked, not connected: as placeError has them.
 func (s *Server) nodeSend(w http.ResponseWriter, r *http.Request, app, path string, body, fix func(n nodeIDs, raw []byte) []byte) {
 	c := callerOf(r)
-	if !s.readsShared(c, app) {
-		forbid(w, errSharedGuest)
+	if err := s.readsShared(c, app); err != nil {
+		forbid(w, err)
 		return
 	}
 	if s.linkc == nil {
@@ -662,8 +662,8 @@ func (e *nodeAnswer) Error() string { return fmt.Sprintf("%d %s", e.status, byte
 // nodeGet reads path of Iridium app as the login there of c, one here who reads what it shares,
 // into out: a refusal there a *nodeAnswer.
 func (s *Server) nodeGet(ctx context.Context, c caller, app, path string, out any) error {
-	if !s.readsShared(c, app) {
-		return errSharedGuest
+	if err := s.readsShared(c, app); err != nil {
+		return err
 	}
 	if s.linkc == nil {
 		return errNoNode

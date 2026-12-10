@@ -17,6 +17,7 @@ import (
 	"github.com/kumoSleeping/iridium/internal/config"
 	"github.com/kumoSleeping/iridium/internal/gate"
 	"github.com/kumoSleeping/iridium/internal/place"
+	"github.com/kumoSleeping/iridium/internal/satori"
 	"github.com/kumoSleeping/iridium/internal/session"
 	"github.com/kumoSleeping/iridium/internal/sessions"
 	"github.com/kumoSleeping/iridium/internal/store"
@@ -636,4 +637,31 @@ func TestFarChannelMemberLamp(t *testing.T) {
 	check(true)
 	r.done(r.kumo)
 	check(false)
+}
+
+// In a turn B called, A's agent names a channel of C, an Iridium A links (not B): "<C>/<channel>"
+// stays at A (pathIDAt), never sent on to B as one of B's; A takes it no further than itself
+// (errThirdHop): B's call reaches no third Iridium by A's link.
+func TestFarAgentThirdHop(t *testing.T) {
+	t.Parallel()
+	r := newFarRig(t)
+	c := start(t)
+	pairBoth(t, c, r.a)
+	var made satori.Channel
+	c.wantSat(200, "web", "channel.create", map[string]any{"data": map[string]any{"name": "room"}, "_data": map[string]any{"cwd": atHost(c.work)}}, &made)
+	room := "/v1/internal/channels/" + url.PathEscape(c.s.self+"/"+made.ID) + "/members"
+	r.call(r.kumo)
+	defer r.done(r.kumo)
+	for _, x := range []struct {
+		method string
+		body   any
+	}{{"GET", nil}, {"POST", api.NewMember{Session: r.far}}} {
+		code, raw := r.ir(x.method, room, x.body)
+		if code != 403 || !strings.Contains(raw, errThirdHop.Reason) {
+			t.Fatalf("%s C's members in B's turn: %d %s", x.method, code, raw)
+		}
+	}
+	if c.s.ch.In(made.ID, r.far) {
+		t.Fatal("in C's channel")
+	}
 }
