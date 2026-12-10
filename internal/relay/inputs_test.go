@@ -293,8 +293,9 @@ func TestTwentyMessages(t *testing.T) {
 }
 
 // Across Iridiums (docs/inputs.md "跨 Ir"): an agent another Iridium runs is given the channel's
-// words alone, on this one's (ir), the session's words that Iridium's (IridiumFor there); its
-// compaction, told here, gives this channel again.
+// words alone, on this one's (ir), its events carried by the call (Kind, Events); the session's
+// words that Iridium's (Linked there: one <iridium> with this one's events, its work channel this
+// one's as that one names it); its compaction, told here, gives this channel again.
 func TestAcrossIridiums(t *testing.T) {
 	g := newRig(t)
 	g.channel("c1", 0, "a")
@@ -304,6 +305,21 @@ func TestAcrossIridiums(t *testing.T) {
 	if strings.Contains(got, "<iridium>") || !strings.HasPrefix(got, `<channel id="c1" name="room c1" ir="here">`) {
 		t.Errorf("far:\n%s", got)
 	}
+	if sent := g.ss.given("a"); sent[len(sent)-1].call.Kind != session.CallWords {
+		t.Errorf("far, its call: %+v", sent[len(sent)-1].call)
+	}
+	// Iridium's words alone: its events on the call, no text; kept here as given all the same
+	// (its context window here reads them).
+	if err := g.r.Tell(context.Background(), "a", "an event"); err != nil {
+		t.Fatal(err)
+	}
+	sent := g.ss.given("a")
+	if last := sent[len(sent)-1]; last.text != "" || last.call.Kind != session.CallTell || len(last.call.Events) != 1 || last.call.Events[0] != "an event" {
+		t.Errorf("far, told: %+v", last)
+	}
+	if kept, err := g.st.Injections("a", 1); err != nil || len(kept) != 1 || !strings.Contains(kept[0].Record, "an event") {
+		t.Errorf("far, kept as told: %+v %v", kept, err)
+	}
 	if got := g.call("c1", "a", "two"); strings.Contains(got, "<members>") {
 		t.Errorf("again:\n%s", got)
 	}
@@ -311,23 +327,45 @@ func TestAcrossIridiums(t *testing.T) {
 	if got := g.call("c1", "a", "three"); !strings.Contains(got, "<members>") {
 		t.Errorf("after its compaction:\n%s", got)
 	}
-	// The Iridium that runs it: its own words before those it is given.
+	// The Iridium that runs it, called by link l1 to node node-l1 (its channels c9, c8): its own
+	// words with those it is given, in one <iridium> where the call has events (a greet).
 	g.h.far = nil
-	if words, keep := g.r.IridiumFor("a", true); words != "" {
-		t.Errorf("a new one told something: %q", words)
+	in := `<channel id="c9" ir="there">x</channel>`
+	c9 := session.Call{Ir: "l1", Channel: "c9", Kind: session.CallWords}
+	if got, keep := g.r.Linked("a", c9, in, nil, true); got != in {
+		t.Errorf("a new one told something: %q", got)
 	} else {
 		keep()
 	}
 	s := f.self["a"]
-	s.Self.Persona = "a reviewer"
+	s.Self.Persona, s.Color = "a reviewer", ""
 	f.self["a"] = s
-	words, keep := g.r.IridiumFor("a", true)
-	if !strings.HasPrefix(words, "<iridium>\n") || !strings.Contains(words, "reviewer") {
-		t.Errorf("its Iridium's words: %q", words)
+	greet := c9
+	greet.Events = []string{"kumo invited you to this channel: greet"}
+	got, keep := g.r.Linked("a", greet, in, nil, true)
+	if strings.Count(got, "<iridium>") != 1 || !strings.Contains(got, "reviewer") || !strings.Contains(got, "<todo>choose your colour") || !strings.Contains(got, "kumo invited you") || !strings.HasSuffix(got, "</iridium>\n"+in) {
+		t.Errorf("its Iridium's words: %q", got)
 	}
 	keep()
-	if words, _ := g.r.IridiumFor("a", true); words != "" {
-		t.Errorf("told twice: %q", words)
+	if got, _ := g.r.Linked("a", c9, in, nil, true); got != in {
+		t.Errorf("told twice: %q", got)
+	}
+	// Compacted, then called in c8: told where its turn's output goes, by the channels' names
+	// (their IDs here node-l1's), c9 as l1's ir names it.
+	g.notice("a", "", session.Notice{Kind: session.NoticeCompacted})
+	got, _ = g.r.Linked("a", session.Call{Ir: "l1", Channel: "c8", Kind: session.CallWords}, in, nil, true)
+	if !strings.Contains(got, "posted to your work channel, room node-l1/c8;") || !strings.Contains(got, "To post in room node-l1/c9: message.create channel_id=c9\n") {
+		t.Errorf("its work channel: %q", got)
+	}
+	// A turn it began itself is the one's that drives it, this one (Whose): l1's call waits for
+	// its end; at rest it begins one.
+	g.notice("a", "t9", session.Notice{Kind: session.NoticeTurnStart})
+	if g.r.Joins("a", "l1") || !g.r.Joins("a", "") {
+		t.Error("l1's call joins a turn of this one's")
+	}
+	g.notice("a", "t9", session.Notice{Kind: session.NoticeTurnEnd})
+	if !g.r.Joins("a", "l1") {
+		t.Error("l1's call waits at rest")
 	}
 }
 

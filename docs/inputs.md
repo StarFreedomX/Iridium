@@ -109,7 +109,7 @@ Iridium 不是频道成员，不在频道里写消息（kumo，2026-12-07）：`
   - 新回合的工作频道和上一个回合的不同：`event-work-moved`，带旧频道的 ID。第一个回合、没变都不说；插进来的别的频道的叫起不算换。
   - 别的频道的叫起插进当前回合：`event-joined-from`，在那个频道的话前面一行。
   - 4 里往自己当前回合的工作频道发：照发，回执末尾加 `posted-in-work` 一行（接在 `Unseen` 后面，旧的 `ir` 也会印出来）。
-  - 上一个回合的工作频道和没说过的压缩次数记在会话的账上（`Work`、`Compacted`），重启后还在。跨 Ir 跑的会话不给。
+  - 上一个回合的工作频道和没说过的压缩次数记在会话的账上（`Work`、`Compacted`），重启后还在。另一台 Iridium 叫起的也给（kumo #180，2026-12-11：同原生）：工作频道按跑它的这台的写法记（`<那台的节点 ID>/<频道>`，调用的 `Ir` 是 Link 的编号，经 `callerApp` 换成节点 ID）；行里的频道 ID 按这个回合的 `ir` 认的写，那台的回合里那台自己的频道不带前缀（`relay.idAt`）。
 
 ### 电脑
 
@@ -120,7 +120,7 @@ kumo 2026-12-08：agent 不用自己查这个人有哪些电脑、是什么系�
 - 列哪些：和它的 `ir sh`/`ir cmd`/`ir ps`/`ir cp` 能用的一样（`usesComputer`、`termsAt`，同 422 `no_such_computer` 列的）；名字是这些命令认的名字，系统按 `<self os>` 的写法，没连上的写 `not connected`。`host`（这台 Iridium 自己）只给驱动在别的电脑上的 agent：在本机跑的 `<self os>` 里已有。
 - 什么时候：这个人在这个会话里的第一份输入（2、3 都算）；之后列表变了（加入、离开、改名、连上、断开）的下一份；压缩后的下一份。会话的账记着给过谁、给的那行的哈希（`Computers`），压缩清掉，重启后还在。
 - 系统提示里不再指向 `GET internal/apps`（`ir.tmpl` 的路由表、`ir api help` 里的指引）：给错了一看便知，不让它去查。路由还在，人和网页用。
-- 跨 Ir 跑的会话不给（跑它的那台拼 `<iridium>`，那边没有这边的电脑）。
+- 另一台 Iridium 叫起的回合：列这个人在那台能用的电脑和那台的主机，跑它的这台拼（`link.md`“告诉它”）。
 - 5 的两种都是 Ir 的话（一行事件，经 Composer、记账、计字数），连着一次叫起：叫起的是它被打断时那条消息（`calls` 新一行），所以它接着说的话照常发进那个频道（`relay.goOn`）。这条输入记成原来叫它的人发的（被打断那次叫起的输入的来源：终端、登录、标签；查不到用它上一条输入的），回合的用量也记给他；别的 Ir 跑的会话带上他的 Who、名字、头像。
   - 额度恢复：回合里 agent 说额度用完（`agent.QuotaHit` → `NoticeQuota`，带恢复时间），会话的账记下那次叫起和时间（`Back`），到点后一分钟叫醒；之前它又能用（额度事件说放行）、又在干活、或已不在那个频道，就不叫。账在库里，重启后接着等（`WaitBacks`）。没说恢复时间的（有的 Codex）不等。
   - 重启后接着做：重启前的叫起，它的进程没了（`Live` 为假，不是出错）、记录里之后既没说话也没有被停或 API 出错，这次叫起不记“无回复”，换成一次新的叫起叫醒它。进程被 holder 留住的照旧（回合结束了就补说它的话）。
@@ -171,7 +171,7 @@ Satori 层（Identity、Channels、Records）
 
 代码：`internal/relay/words.go`（Facts、Composer、账的比较）、`internal/ctx/ledger`（账的类型和接口）、`internal/store/ledger.go`（库里的账）、`internal/ctx/assemble`（拼）、`internal/prompts/templates/*.tmpl`（字）、`internal/server/inputs.go`（Facts 的实现）。只有 `assemble` 能引 `prompts`（boundary_test）。
 
-- 跨 Ir：频道在哪台，哪台拼频道的话、记频道的账（`<channel ir="那台">`）；跑它的那台拼系统提示和 Ir 的话、记会话的账（`relay.IridiumFor` 加在收到的频道的话前面）。压缩、重启的通知由跑它的那台转过去。
+- 跨 Ir：频道在哪台，哪台拼频道的话、记频道的账（`<channel ir="那台">`）；跑它的那台拼系统提示和 Ir 的话、记会话的账（`relay.Linked`）：频道那台不写 `<iridium>`，它的事件（邀请后的招呼等）和这是叫起还是 Ir 的话，随调用的字段带过去（`session.Call` 的 `events`、`kind`），跑它的那台只读字段，把自己的话和这些事件拼成一个 `<iridium>`，放在频道的话前面，同原生（第一次就有 `<todo>`）。压缩、重启的通知由跑它的那台转过去。
 - `prompts/texts/` 109 个碎片合成 8 个模板文件：`self` `glossary` `rules` `ir` `profile`（role、memory）、`iridium`、`channel`、`lines`（附件、拒绝的说明）。
 
 ### 记账

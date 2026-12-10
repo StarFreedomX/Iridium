@@ -37,7 +37,7 @@ type Msg struct {
 	E  *Err              `json:"e,omitempty"`
 	// Hello (A to B, first): what A answers, what it gives (Gives). B to A, after its first Sub:
 	// what B takes of A beyond the calls (Takes). Each says its node ID (Node), and refuses the
-	// other's without it or without TakesIr (an older Iridium, ErrPeerOld).
+	// other's of an older connection (Wire: an older Iridium, ErrPeerOld).
 	Hello *Hello `json:"hello,omitempty"`
 	// Sub (B to A): the sessions B watches now, all of them (none: an empty list).
 	Sub *[]string `json:"sub,omitempty"`
@@ -49,14 +49,13 @@ type Msg struct {
 	Draft  *api.DraftEvent `json:"draft,omitempty"`
 }
 
-// Hello is what A says first: the methods it answers, its version; and B's answer.
+// Hello is what A says first: the methods it answers; and B's answer.
 type Hello struct {
 	// Node (each's): its node ID (docs/node.md "身份"). The other's app of it is renamed to it
 	// where it is not yet (an app paired before 0.2.126, by an ID of its own: Peer.Greeted,
 	// Remote.OnNode).
 	Node    string   `json:"node,omitempty"`
 	Methods []string `json:"methods"`
-	Version string   `json:"version,omitempty"`
 	// Takes (B's): what B takes of A beyond the calls: TakesIr, TakesLinks.
 	Takes []string `json:"takes,omitempty"`
 	// Name (B's): B's own name, which it writes its places with (<computer>@<it>): A reads a
@@ -70,26 +69,31 @@ type Hello struct {
 	// records of such a one to A's (server openPending). Delete once every Iridium is past
 	// 0.2.121.
 	OwnIDs bool `json:"own_ids,omitempty"`
+	// Wire (each's): the version of what the connection carries (WireNow); one older is refused.
+	Wire int `json:"wire,omitempty"`
 }
+
+// WireNow is the version of what a connection carries: 1 (0.2.128), the Iridium's words of a
+// call's input as the call's fields (session.Call's Kind, Events), never written in its text.
+const WireNow = 1
 
 // HelloWait is how long A waits for B's hello once connected.
 var HelloWait = 30 * time.Second
 
-// ErrPeerOld: the other Iridium is before 0.2.126: no hello of its node ID (Hello.Node), of what
-// it gives or takes (TakesIr). It is refused as it connects, never served by halves.
-var ErrPeerOld = errors.New("the other Iridium is older than 0.2.126: upgrade it to link with this one")
+// ErrPeerOld: the other Iridium is before 0.2.128: its hello says no version of what the
+// connection carries (Wire), or an older one. It is refused as it connects, never served by
+// halves.
+var ErrPeerOld = errors.New("the other Iridium is older than 0.2.128: upgrade it to link with this one")
 
 // ErrRenamed: the other Iridium's app here was renamed to its node ID as it said it (Hello.Node):
 // the connection ends, and is made again by that ID.
 var ErrRenamed = errors.New("the other Iridium's app here renamed to its node ID: connecting again")
 
-// greeting is what hello, the other's, says of it: ErrPeerOld where it is of an older Iridium.
-func greeting(h *Hello, takes func(Hello) bool) error {
-	switch {
-	case h == nil || !takes(*h):
+// greeting is what hello, the other's, says of it: ErrPeerOld where it is of an older Iridium
+// (Wire; one of WireNow has all the rest: its node ID, what it gives or takes).
+func greeting(h *Hello) error {
+	if h == nil || h.Wire < WireNow {
 		return ErrPeerOld
-	case h.Node == "":
-		return fmt.Errorf("%w (no node ID in its hello)", ErrPeerOld)
 	}
 	return nil
 }

@@ -17,7 +17,6 @@ import (
 	"github.com/kumoSleeping/iridium/internal/revive"
 	"github.com/kumoSleeping/iridium/internal/session"
 	"github.com/kumoSleeping/iridium/internal/sessions"
-	"github.com/kumoSleeping/iridium/internal/version"
 )
 
 // The sessions of agents another Iridium runs, and those this one runs for another
@@ -135,7 +134,7 @@ func (s *Server) linkSessions(w http.ResponseWriter, r *http.Request) {
 // ServeSessions serves link l's Iridium (B) its calls of the sessions this one runs for it.
 func (x linkLocal) ServeSessions(ctx context.Context, l serverlink.Link, c sessions.Conn) error {
 	s := x.s
-	return sessions.Serve(ctx, c, localSessions{Manager: s.m, s: s}, s.feed, s.hub, linkPeer{s: s, l: l}, version.Version, s.self, s.logf)
+	return sessions.Serve(ctx, c, localSessions{Manager: s.m, s: s}, s.feed, s.hub, linkPeer{s: s, l: l}, s.self, s.logf)
 }
 
 // linkPeer is B as this Iridium serves it (sessions.Peer).
@@ -157,6 +156,23 @@ func (p linkPeer) whose() string {
 func (p linkPeer) Owns(id string) bool {
 	return strings.HasPrefix(p.s.st.Kept(session.DrivenKey+id), p.whose()+"/")
 }
+
+// Joined: session id, one of this Iridium's own, put itself in a channel of B's (joinedKey).
+func (p linkPeer) Joined(id string) bool { return p.s.st.Kept(joinedKey(p.whose(), id)) != "" }
+
+// Drives: session id is run for B, or put itself in a channel of B's.
+func (p linkPeer) Drives(id string) bool { return p.Owns(id) || p.Joined(id) }
+
+// Theirs: turn of session id ("" the one it is at now), or its input input, is B's (relay.Whose,
+// as a call's Ir).
+func (p linkPeer) Theirs(id, turn, input string) bool {
+	return p.s.relay.Whose(id, turn, input) == p.Ir()
+}
+
+// joinedKey keeps that session id of this Iridium's own put itself in a channel of whose's
+// (linkPeer.whose; nodeMembersAt): this one lets that Iridium drive it (docs/link.md "加入"),
+// till it is in none there (Close).
+func joinedKey(whose, id string) string { return "joined:" + whose + "/" + id }
 
 // From: B, as the app its words come by here (whose), with whose call c is at B (c.Who) the
 // login of it they came from: the turn's use is counted to that one, under B (session.payer),
@@ -313,8 +329,12 @@ func (p linkPeer) Open(ctx context.Context, o sessions.Open) (string, error) {
 }
 
 // Close: B has done with session id, one run for it: its agent stops; the session stays, B's no
-// more.
+// more. One of this Iridium's own (Joined), in none of B's channels now: B's to drive no more,
+// its agent left as it is.
 func (p linkPeer) Close(ctx context.Context, id string) error {
+	if !p.Owns(id) && p.Joined(id) {
+		return p.s.st.Keep(joinedKey(p.whose(), id), "")
+	}
 	if !p.Owns(id) {
 		return session.ErrNotFound
 	}

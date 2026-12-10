@@ -116,10 +116,13 @@ type Host interface {
 	Mask(text string) string
 	// EndpointName is what an app or a computer goes by now; Far, the app of the other Iridium
 	// that runs session, if one does (sessions.Router's answer, asked by home alone); OwnName,
-	// this Iridium's name.
+	// this Iridium's name; IrNode, the node ID of the Iridium a call's Ir (a link's ID) is to;
+	// Drives, the Iridium session is run here for, as a call's Ir ("" none: this one's own).
 	EndpointName(id string) string
 	Far(session string) (app string, ok bool)
 	OwnName() string
+	IrNode(ir string) string
+	Drives(session string) string
 	// TriggerWords and OnText say a member's triggers as its agent is told them.
 	TriggerWords(on []api.Trigger) string
 	OnText(ts []api.Trigger) string

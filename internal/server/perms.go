@@ -392,8 +392,8 @@ func (s *Server) linkShares(l serverlink.Link) ([]linkShare, error) {
 }
 
 // seenBy: c sees session (or channel) st: one not a guest every one, anyone else the channels it
-// enters (entersHere: never an agent's session by being in one of them); an agent also its
-// channels and those in them with it (fellow).
+// enters (entersHere: never an agent's session by being in one of them); an agent also itself,
+// its channels and those in them with it (fellow).
 func (s *Server) seenBy(c caller, st api.Session) bool {
 	// Its folder group as the row says it (no store read for each row of a list); a row that says
 	// none (Manager.Where's, its place alone), as the store has it.
@@ -406,15 +406,15 @@ func (s *Server) seenBy(c caller, st api.Session) bool {
 	return s.nonGuestAt(c, st.ID) || s.enters(c, st.ID, guild) || s.fellow(c, st.ID) || c.record != "" && c.record == st.ID
 }
 
-// fellow: c is a session's agent, and id is a channel it is a member of or the session of an
-// agent that is a member of one with it (kumo, 2026-11-18: an agent at another computer read neither the channel it was called
+// fellow: c is a session's agent, and id is itself, a channel it is a member of or the session of
+// an agent that is a member of one with it (kumo, 2026-11-18: an agent at another computer read neither the channel it was called
 // in nor those it works with there). Seeing only.
 func (s *Server) fellow(c caller, id string) bool {
 	me := c.session
 	if me == "" || s.ch == nil {
 		return false
 	}
-	if s.ch.In(id, me) {
+	if me == id || s.ch.In(id, me) {
 		return true
 	}
 	return slices.ContainsFunc(s.ch.Of(me), func(ch string) bool { return s.ch.In(ch, id) })

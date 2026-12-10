@@ -378,21 +378,27 @@ func (s *Server) memberAdd(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// A guest acting in the channel (guestcan.go), or an app's agent into the channel it works
-	// for (launchIn): a new agent of this node, in the channel's folder.
+	// for (launchIn): a new agent of this node, in the channel's folder. Another Iridium's agent
+	// puts itself in, as an agent here does (joinsItself).
+	ctx, cancel := context.WithTimeout(r.Context(), 60*time.Second)
+	defer cancel()
+	itself := false
 	if !s.nonGuest(c) {
-		if !s.guestActs(c, ch) && !s.launchIn(c, ch) {
+		if a, ok := s.joinsItself(c, ch, req); ok {
+			c, itself = a, true
+		} else if !s.guestActs(c, ch) && !s.launchIn(c, ch) {
 			s.error(w, errGuest)
 			return
-		}
-		if err := guestMember(req); err != nil {
+		} else if err := guestMember(req); err != nil {
 			s.error(w, err)
 			return
 		}
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), 60*time.Second)
-	defer cancel()
 	id, seq, err := s.inviteAgent(ctx, c, ch, st, req)
 	if err != nil {
+		if itself {
+			s.farLeft(ctx, req.Session) // in no channel here: that Iridium's own again
+		}
 		s.memberFault(w, err)
 		return
 	}
@@ -1735,6 +1741,12 @@ func (s *Server) memberRemove(w http.ResponseWriter, r *http.Request) {
 	// its folder a moment, then gone).
 	if r.URL.Query().Get("archive") == "1" {
 		id, _ := s.sessionOf(member)
+		// One not started for this channel (brought in from elsewhere: by an ir, or another
+		// Iridium's own agent putting itself in) is only taken out (docs/channels.md "移出").
+		if sp := s.spawnedOf(id); sp == nil || sp.Channel != ch {
+			forbid(w, errors.New("an agent not started for this channel is only taken out, never archived from it"))
+			return
+		}
 		if err := s.usesAgent(c, ch, id); err != nil {
 			s.error(w, err)
 			return

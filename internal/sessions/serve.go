@@ -51,8 +51,13 @@ type Open struct {
 
 // Peer is the other Iridium as this one serves it.
 type Peer interface {
-	// Owns: session id is one this Iridium runs for it.
-	Owns(id string) bool
+	// Drives: session id is one it drives here: one this Iridium runs for it, or one of this
+	// Iridium's own its agent put in a channel of it (docs/link.md "加入").
+	Drives(id string) bool
+	// Theirs: turn of session id ("" the one it is at now), or its input input, is its: a call of
+	// it began it, or none did and it drives the session (relay.Whose). Of a session's turns
+	// only its own are told it, and its own asks and waiting inputs; its asks alone it answers.
+	Theirs(id, turn, input string) bool
 	// Open makes, or finds again, the session it asks for: its ID.
 	Open(ctx context.Context, o Open) (string, error)
 	// Close: it has done with session id.
@@ -80,7 +85,7 @@ type Peer interface {
 
 // PeerCalls are the calls of Peer another Iridium may make, made by their names as those of
 // Sessions are (none is written out here); every other is refused. Each checks at its entry what
-// it is of: a session, run for that Iridium (Owns); a folder's file, in a shared group's folder
+// it is of: a session, run for that Iridium; a folder's file, in a shared group's folder
 // (PeerFolders).
 var PeerCalls = map[string]bool{
 	"Open": true, "Close": true, "Choices": true,
@@ -150,13 +155,13 @@ func (f *Feed) tap(t func(session.Notice)) (stop func()) {
 
 // Serve is A's side of the connection c to peer p till it or ctx ends: its calls answered by
 // local, what happens in the sessions it watches told it (notices from feed; states and drafts
-// from h, as A's own pages get them). This one's hello says node, its node ID. Its hello, with its
-// node ID and TakesIr, comes first (after a Sub at most) and within HelloWait; else it is refused
-// (ErrPeerOld).
-func Serve(ctx context.Context, c Conn, local Sessions, feed *Feed, h *hub.Hub, p Peer, version, node string, logf func(string, ...any)) error {
+// from h, as A's own pages get them). This one's hello says node, its node ID. Its hello, of this
+// connection's version (Wire), comes first (after a Sub at most) and within HelloWait; else it is
+// refused (ErrPeerOld).
+func Serve(ctx context.Context, c Conn, local Sessions, feed *Feed, h *hub.Hub, p Peer, node string, logf func(string, ...any)) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	if err := c.Write(ctx, Msg{Hello: &Hello{Node: node, Methods: Methods(), Version: version, Gives: []string{TakesIr}, OwnIDs: true}}); err != nil {
+	if err := c.Write(ctx, Msg{Hello: &Hello{Node: node, Methods: Methods(), Gives: []string{TakesIr}, OwnIDs: true, Wire: WireNow}}); err != nil {
 		return err
 	}
 	var mu sync.Mutex
@@ -166,6 +171,9 @@ func Serve(ctx context.Context, c Conn, local Sessions, feed *Feed, h *hub.Hub, 
 		w := watched[n.Session]
 		mu.Unlock()
 		if w && n.Kind != session.NoticeWriting && n.Kind != session.NoticeThinking && n.Kind != session.NoticeUnwritten { // the words and thoughts as they come go as drafts
+			if !tells(p, n) {
+				return
+			}
 			n := n
 			if n.Ask != nil {
 				a := *n.Ask
@@ -188,7 +196,7 @@ func Serve(ctx context.Context, c Conn, local Sessions, feed *Feed, h *hub.Hub, 
 		var keys []string
 		w := map[string]bool{}
 		for _, id := range ids {
-			if p.Owns(id) {
+			if p.Drives(id) {
 				w[id] = true
 				keys = append(keys, "session:"+id, "context:"+id)
 			}
@@ -216,7 +224,7 @@ func Serve(ctx context.Context, c Conn, local Sessions, feed *Feed, h *hub.Hub, 
 					return c.Write(ctx, Msg{S: id, State: data})
 				case "draft":
 					var d api.DraftEvent
-					if json.Unmarshal(data, &d) != nil {
+					if json.Unmarshal(data, &d) != nil || !p.Theirs(d.Session, "", "") {
 						return nil
 					}
 					return c.Write(ctx, Msg{S: d.Session, Draft: &d})
@@ -235,7 +243,7 @@ func Serve(ctx context.Context, c Conn, local Sessions, feed *Feed, h *hub.Hub, 
 		}
 		switch {
 		case m.Hello != nil:
-			if err := greeting(m.Hello, takesIr); err != nil {
+			if err := greeting(m.Hello); err != nil {
 				return refuse(c, err)
 			}
 			if err := p.Greeted(*m.Hello); err != nil {
@@ -258,10 +266,7 @@ func Serve(ctx context.Context, c Conn, local Sessions, feed *Feed, h *hub.Hub, 
 	}
 }
 
-// takesIr: hello, B's, says it takes an agent's ir (TakesIr).
-func takesIr(h Hello) bool { return slices.Contains(h.Takes, TakesIr) }
-
-// greeted reads c till its hello (its node ID, Hello.Takes with TakesIr), a Sub before it
+// greeted reads c till its hello (of this connection's version, Wire), a Sub before it
 // watched: p is told it. A call before it, a hello without, or none within HelloWait is an
 // older Iridium: refused.
 func greeted(ctx context.Context, c Conn, p Peer, watch func([]string)) error {
@@ -275,7 +280,7 @@ func greeted(ctx context.Context, c Conn, p Peer, watch func([]string)) error {
 		case err != nil:
 			return err
 		case m.Hello != nil:
-			if err := greeting(m.Hello, takesIr); err != nil {
+			if err := greeting(m.Hello); err != nil {
 				return refuse(c, err)
 			}
 			if err := p.Greeted(*m.Hello); err != nil {
@@ -291,8 +296,8 @@ func greeted(ctx context.Context, c Conn, p Peer, watch func([]string)) error {
 }
 
 // answer is call m of p's, made of local if p may: a call of Peer's own (PeerCalls) by its name,
-// each checking at its entry what it is of; else one of Sessions' (PeerMay) of a session run for
-// p (Owns).
+// each checking at its entry what it is of; else one of Sessions' (PeerMay) of a session p drives
+// (Drives).
 func answer(ctx context.Context, local Sessions, p Peer, m Msg) ([]json.RawMessage, error) {
 	if PeerCalls[m.M] {
 		return call(ctx, reflect.ValueOf(p), peerType, m.M, m.A)
@@ -304,8 +309,20 @@ func answer(ctx context.Context, local Sessions, p Peer, m Msg) ([]json.RawMessa
 	if err != nil {
 		return nil, err
 	}
-	if !p.Owns(id) {
+	if !p.Drives(id) {
 		return nil, session.ErrNotFound // none of its: as if there were none
+	}
+	if (m.M == "Answer" || m.M == "AnswerCard") && !p.Theirs(id, "", "") {
+		return nil, session.ErrNotFound // an ask of a turn not its own
+	}
+	// Its usage: of the turns it called alone (localSessions.Usage).
+	if m.M == "Usage" && len(m.A) > 1 {
+		var ask UsageAsk
+		if err := json.Unmarshal(m.A[1], &ask); err != nil {
+			return nil, fmt.Errorf("%w: Usage: %v", session.ErrBadRequest, err)
+		}
+		ask.Ir = p.Ir()
+		m.A[1], _ = json.Marshal(ask)
 	}
 	// What another Iridium sends: its words from it (From), its call of that Iridium (Ir), the
 	// channel and message there as it says.
@@ -324,10 +341,23 @@ func answer(ctx context.Context, local Sessions, p Peer, m Msg) ([]json.RawMessa
 	return r, err
 }
 
-// withAskFor is ev, a state event of session here (api.StateEvent), with each of its asks' For
-// (Peer.AskFor); as it is where it has none.
+// tells: notice n is told p: of the session itself (its context, its process, its model), an
+// ask withdrawn, all; else what is of its own turns (Theirs: an input taken, the input's; an ask,
+// the turn's at it now).
+func tells(p Peer, n session.Notice) bool {
+	switch n.Kind {
+	case session.NoticeCompacted, session.NoticeStarted, session.NoticeModel, session.NoticeAskDone:
+		return true
+	case session.NoticeTaken:
+		return p.Theirs(n.Session, "", n.Text)
+	}
+	return p.Theirs(n.Session, n.Turn, "")
+}
+
+// withAskFor is ev, a state event of session here (api.StateEvent), as stateAskFor has it; as it
+// is where that changes nothing.
 func withAskFor(p Peer, here string, ev []byte) []byte {
-	if !bytes.Contains(ev, []byte(`"requestId"`)) {
+	if !asksOrWaits(ev) {
 		return ev
 	}
 	var e struct {
@@ -349,23 +379,30 @@ func withAskFor(p Peer, here string, ev []byte) []byte {
 	return b
 }
 
-// stateAskFor is st, a state of session here (api.SessionState), with each of its asks' For.
+// stateAskFor is st, a state of session here (api.SessionState), of p's (Theirs) alone: its asks,
+// each with its For, where the turn at it now is p's; the inputs waiting that are p's.
 func stateAskFor(p Peer, here string, st json.RawMessage) json.RawMessage {
-	if !bytes.Contains(st, []byte(`"requestId"`)) {
+	var x api.SessionState
+	if !asksOrWaits(st) || json.Unmarshal(st, &x) != nil {
 		return st
 	}
-	var x api.SessionState
-	if json.Unmarshal(st, &x) != nil || len(x.Asks) == 0 {
-		return st
+	if !p.Theirs(here, "", "") {
+		x.Asks = nil
 	}
 	for i := range x.Asks {
 		x.Asks[i].For = p.AskFor(here, x.Asks[i].RequestID)
 	}
+	x.Queue = slices.DeleteFunc(x.Queue, func(q api.Queued) bool { return !p.Theirs(here, "", q.ID) })
 	b, err := json.Marshal(x)
 	if err != nil {
 		return st
 	}
 	return b
+}
+
+// asksOrWaits: a state (or its event), JSON, has an ask or an input waiting.
+func asksOrWaits(st []byte) bool {
+	return bytes.Contains(st, []byte(`"requestId"`)) || bytes.Contains(st, []byte(`"queue":[{`))
 }
 
 // sessionOf is the session call m is of: its first argument, or the one its card names.

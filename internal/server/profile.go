@@ -377,10 +377,14 @@ func (s *Server) shares(c caller, id string) bool {
 	return false
 }
 
-// who resolves what names a member for c: an agent (its name, "agent:<session>", a session's
-// id or the start of one) or a person (a login's or an app's id or name).
+// who resolves what names a member for c: an agent (its name, its ID, a session's id or the start
+// of one) or a person (its ID, a login's or an app's name); an ID written short (agent:<session>,
+// a bare login) a *ident.ShortError (422 bad_id, docs/node.md "身份").
 func (s *Server) who(ctx context.Context, c caller, name string) (session string, person string, err error) {
-	name = strings.TrimPrefix(strings.TrimSpace(name), "@")
+	name, err = s.parseID(strings.TrimPrefix(strings.TrimSpace(name), "@"))
+	if err != nil {
+		return "", "", err
+	}
 	if id, ok := s.sessionOf(name); ok {
 		name = id
 	} else {

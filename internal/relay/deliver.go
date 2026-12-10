@@ -249,9 +249,11 @@ func (r *Relay) Deliver(ctx context.Context, d Delivery) (bool, error) {
 	}
 	r.GiveFiles(ctx, to, slices.Concat(callFiles, runFiles), bodies...)
 	// At work for another channel: it joins that turn, whose words stay there (route.Of); the
-	// line before this channel's words says so, and how to answer here.
+	// line before this channel's words says so, and how to answer here. A turn another Iridium
+	// called it joins not (Joins): this one begins the next.
+	steer := r.Joins(to, "")
 	work := workAt{Channel: ch, New: true}
-	if now := r.workNow(to); now != "" {
+	if now := r.workNow(to); now != "" && steer {
 		work = workAt{Channel: now}
 		if now != ch && r.host.HasIR(to) {
 			evs = append(evs, assemble.JoinedFrom(r.channelName(ch), ch, r.channelName(now)))
@@ -263,8 +265,10 @@ func (r *Relay) Deliver(ctx context.Context, d Delivery) (bool, error) {
 		o := r.host.JoinedOrigin(to, *d.Origin)
 		work.For = &o
 	}
-	iw, keep := r.home(to).words(to, true, work, evs)
-	in := assemble.Of(r.compose.Iridium(iw), r.compose.Channel(cw))
+	h := r.home(to)
+	iw, keep := h.words(to, true, work, evs)
+	sc := session.Call{Channel: ch, Seq: seq, From: d.From}
+	in, text := h.give(iw, session.CallWords, &sc, r.compose.Channel(cw))
 	id := session.NewInputID()
 	var givenAt int64
 	r.log.Given(func(at int64) { givenAt = at })
@@ -279,11 +283,10 @@ func (r *Relay) Deliver(ctx context.Context, d Delivery) (bool, error) {
 		r.host.NoteInput(to, id, *d.Origin)
 	}
 	// At work: it joins the turn, whatever channel it is at work for (kumo, 2026-12-07: each
-	// message says its channel; it was queued till that turn's end, 2026-12-05). Its words stay
-	// in the channel that began the turn (route.Of); this channel it answers with message.create.
-	// The turn is whose both are (the lesser, server turnOrigin): a guest's call joining makes it
-	// a guest's.
-	const steer = true
+	// message says its channel; it was queued till that turn's end, 2026-12-05), but one another
+	// Iridium called (steer). Its words stay in the channel that began the turn (route.Of); this
+	// channel it answers with message.create. The turn is whose both are (the lesser, server
+	// turnOrigin): a guest's call joining makes it a guest's.
 	line := r.endOf(to) // where its record is as it is given this
 	// The call made before it is given: the turn that takes it is told as it is (route.Watch).
 	c, err := r.route.Add(route.Call{Session: to, Input: id, Channel: ch, Seq: seq, Line: line, React: d.React != nil})
@@ -301,7 +304,7 @@ func (r *Relay) Deliver(ctx context.Context, d Delivery) (bool, error) {
 		p := r.payerOf(to, person)
 		payer = &p
 	}
-	_, queued, err := r.ss.SendAs(ctx, to, id, in.String(), r.host.CallBy(session.Call{Channel: ch, Seq: seq, From: d.From}, payer), steer, imagesOf(runFiles, d.Images)...)
+	_, queued, err := r.ss.SendAs(ctx, to, id, text.String(), r.host.CallBy(sc, payer), steer, imagesOf(runFiles, d.Images)...)
 	if err != nil {
 		r.route.Drop(c)
 		r.host.UnnoteInput(id)

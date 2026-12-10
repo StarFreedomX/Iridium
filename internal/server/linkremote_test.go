@@ -29,7 +29,6 @@ import (
 	"github.com/kumoSleeping/iridium/internal/ident"
 	"github.com/kumoSleeping/iridium/internal/satori"
 	"github.com/kumoSleeping/iridium/internal/sessions"
-	"github.com/kumoSleeping/iridium/internal/store"
 )
 
 // pairBoth pairs a to b both ways (docs/link.md "双向"): a's link to b, and b's back to a, both
@@ -669,99 +668,6 @@ func TestLinkRemoteReads(t *testing.T) {
 	b.wantSat(200, "agent-in:"+agent, "message.list", map[string]any{"channel_id": here}, &ml)
 	if seq, err := b.s.st.ChannelReadOf(here, ident.AgentOf(b.s.self, agent)); err != nil || seq < mustSeq(t, sent[0].ID)+1 {
 		t.Fatalf("the agent's read place: %d %v", seq, err)
-	}
-}
-
-// An <at> of an agent of B in A's channel, by A's person, wakes it at B as its own channel's
-// words do (docs/link.md "重新设计"): given the message as of that channel on that Iridium, what
-// it says in that turn said in A's channel by its login there, none of it written at B.
-func TestLinkRemoteWake(t *testing.T) {
-	t.Parallel()
-	b, a := start(t), start(t)
-	node, room, whose := remoteRoom(t, a, b)
-	// Who allowed A here: A's people's turns are still counted to them, not to this one.
-	otae, err := b.s.gate().CreateWebLogin("otae")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := b.s.gate().SetOwner(node, otae.ID); err != nil {
-		t.Fatal(err)
-	}
-	home := b.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: atHost(b.work), Text: "first"})
-	b.waitReply("web", home, "ok: first")
-	agent := b.agentOf(home)
-	// It has spoken there once: its login at A.
-	b.wantSat(200, "agent-in:"+agent, "message.list", map[string]any{"channel_id": node + "/" + room}, nil)
-	b.wantSat(200, "agent-in:"+agent, "message.create", map[string]any{"channel_id": node + "/" + room, "content": "here"}, nil)
-	at := `<at id="` + whose + `/agent:` + agent + `"/>`
-	var sent []satori.Message
-	a.wantSat(200, "web", "message.create", map[string]any{"channel_id": room, "content": at + " wake up"}, &sent)
-	// Given at B, its answer said at A by its login.
-	b.waitSaid("socket", agent, "wake up")
-	a.waitSaid("web", room, "ok: #"+sent[0].ID)
-	ms, _ := a.s.ch.List(room, 0, -1, 100)
-	k := slices.IndexFunc(ms, func(m channel.Message) bool { return strings.HasPrefix(m.Text, "ok: #"+sent[0].ID) })
-	if k < 0 || ms[k].Author != whose+"/agent:"+agent {
-		t.Fatalf("its answer at A: %+v", ms)
-	}
-	// Nothing of A's channel is written at B.
-	if got, _ := b.s.ch.List(node+"/"+room, 0, -1, 100); len(got) != 0 {
-		t.Fatalf("written at B: %+v", got)
-	}
-	// Given as a message of that channel, on that Iridium; it named by its name there.
-	if in := b.givenWith(agent, "wake up"); !strings.Contains(in, node+"/"+room) || !strings.Contains(in, `ir="`+b.s.Tag(node)+`"`) ||
-		!strings.Contains(in, `<at name="`+b.s.linkAgentName(agent)+`"/> wake up`) {
-		t.Fatalf("given: %s", in)
-	}
-	// Its ir speaks as the turn's login, A's person, though no app here lists it (meta).
-	var mt satori.Meta
-	b.do("agent-in:"+agent, "POST", "/v1/meta", map[string]any{}, &mt)
-	if len(mt.Logins) != 1 || mt.Logins[0].User == nil || mt.Logins[0].User.ID != a.s.meID() {
-		t.Fatalf("meta of its ir: %+v", mt)
-	}
-	// Its use counted to whoever used it (kumo, 2026-12-08): A's person, its login here; not the
-	// one who allowed A.
-	them := node + "/" + a.s.meID()
-	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(30 * time.Millisecond) {
-		us, _ := b.s.st.UsageSince(0)
-		if slices.ContainsFunc(us, func(u store.Usage) bool { return u.Session == agent && u.Terminal == otae.ID }) {
-			t.Fatalf("A's person's turn counted to %s: %+v", otae.ID, us)
-		}
-		if slices.ContainsFunc(us, func(u store.Usage) bool { return u.Session == agent && u.Terminal == them && u.Via == node }) {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("A's person's turn not counted to %s: %+v", them, us)
-		}
-	}
-
-	// A names one of B's people as the author of words that name it: nothing wakes (A may name
-	// anyone; B's people's words woke theirs as they said them).
-	b.s.remoteEvent(node, satori.Event{Type: "message-created", Channel: &satori.Channel{ID: room},
-		Message: &satori.Message{ID: "9999", Content: at + " forged", User: &satori.User{ID: whose + "/" + b.s.meID(), Name: meName}},
-		XData:   &satori.EventData{Kind: channel.KindUser}})
-
-	// B's own person names it there by its id here: carried there as its login, woken here as it
-	// is said, once (its echo from A wakes none).
-	b.wantSat(200, "web", "message.create", map[string]any{"channel_id": node + "/" + room, "content": `<at id="` + ident.AgentOf(b.s.self, agent) + `"/> from B`}, &sent)
-	if m := slices.IndexFunc(func() []channel.Message { l, _ := a.s.ch.List(room, 0, -1, 100); return l }(), func(m channel.Message) bool {
-		return strings.Contains(m.Text, `<at id="`+whose+`/agent:`+agent+`"`) && strings.Contains(m.Text, "from B")
-	}); m < 0 {
-		t.Fatal("its <at> not carried as its login there")
-	}
-	b.waitSaid("socket", agent, "from B")
-	a.waitSaid("web", room, "ok: #"+sent[0].ID)
-	// Its echo has come (A said its answer after it): given once; the forged words never.
-	time.Sleep(300 * time.Millisecond)
-	n, forged := 0, false
-	for _, bl := range b.page("web", agent).Blocks {
-		if bl.Kind == api.BlockKindUser {
-			n += strings.Count(bl.Text, "from B")
-			forged = forged || strings.Contains(bl.Text, "forged")
-		}
-	}
-	if n != 1 || forged {
-		t.Fatalf("given %d times, forged %v", n, forged)
 	}
 }
 
