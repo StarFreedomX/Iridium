@@ -234,13 +234,13 @@ func (r *Relay) tell(ctx context.Context, to string, c *route.Call, after string
 		}
 		from = r.callerOf(to, *c, after)
 	}
-	in := assemble.Of(h.give(w, session.CallTell, &from))
-	if rec, err := json.Marshal(in.Record()); err == nil && !in.Empty() {
+	in, text := h.give(w, session.CallTell, &from)
+	if rec, err := json.Marshal(in.Record()); err == nil {
 		if err := r.st.AddInjection(store.Injection{Session: to, Input: id, Record: string(rec)}); err != nil {
 			r.logf("relay: keeping what %s was told: %v", to, err)
 		}
 	}
-	if _, _, err := r.ss.SendAs(ctx, to, id, in.String(), from, true); err != nil {
+	if _, _, err := r.ss.SendAs(ctx, to, id, text.String(), from, true); err != nil {
 		if made.ID != 0 {
 			r.route.Drop(made)
 		}

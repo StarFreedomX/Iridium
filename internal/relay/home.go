@@ -18,10 +18,11 @@ type home interface {
 	// words are Iridium's words for session to now, keep keeping its ledger once they were given
 	// (ownWords).
 	words(to string, call bool, work workAt, evs []string) (w assemble.Iridium, keep func())
-	// give makes w, those words for an input of kind (session.CallWords, CallTell), part of what
-	// is given: written in it here (its <iridium>), or carried by its call c for the Iridium that
-	// runs it to write with its own (Linked).
-	give(w assemble.Iridium, kind string, c *session.Call) assemble.Part
+	// give is an input of kind (session.CallWords, CallTell) of w, those words, then rest: all of
+	// it, as it is kept as given (w written, its <iridium>), and its text: the same here; for
+	// another Iridium's, rest alone, w carried by its call c for that one to write with its own
+	// (Linked).
+	give(w assemble.Iridium, kind string, c *session.Call, rest ...assemble.Part) (given, text assemble.Injection)
 	// note keeps line, an event, for session id's next Iridium's words.
 	note(id, line string)
 	// self: session id's agent changed what of itself (Own).
@@ -53,8 +54,9 @@ type ownHome struct{ r *Relay }
 func (h ownHome) words(to string, call bool, work workAt, evs []string) (assemble.Iridium, func()) {
 	return h.r.ownWords(to, call, work, evs...)
 }
-func (h ownHome) give(w assemble.Iridium, _ string, _ *session.Call) assemble.Part {
-	return h.r.compose.Iridium(w)
+func (h ownHome) give(w assemble.Iridium, _ string, _ *session.Call, rest ...assemble.Part) (assemble.Injection, assemble.Injection) {
+	in := assemble.Of(append([]assemble.Part{h.r.compose.Iridium(w)}, rest...)...)
+	return in, in
 }
 func (h ownHome) note(id, line string)          { h.r.noteFor(id, line) }
 func (h ownHome) self(id string, what []string) { h.r.own(id, what...) }
@@ -76,9 +78,9 @@ type farHome struct{ r *Relay }
 func (farHome) words(_ string, _ bool, _ workAt, evs []string) (assemble.Iridium, func()) {
 	return assemble.Iridium{Events: evs}, func() {}
 }
-func (farHome) give(w assemble.Iridium, kind string, c *session.Call) assemble.Part {
+func (h farHome) give(w assemble.Iridium, kind string, c *session.Call, rest ...assemble.Part) (assemble.Injection, assemble.Injection) {
 	c.Kind, c.Events = kind, w.Events
-	return assemble.Part{}
+	return assemble.Of(append([]assemble.Part{h.r.compose.Iridium(w)}, rest...)...), assemble.Of(rest...)
 }
 func (farHome) note(string, string)    {}
 func (farHome) self(string, []string)  {}

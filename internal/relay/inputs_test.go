@@ -308,6 +308,18 @@ func TestAcrossIridiums(t *testing.T) {
 	if sent := g.ss.given("a"); sent[len(sent)-1].call.Kind != session.CallWords {
 		t.Errorf("far, its call: %+v", sent[len(sent)-1].call)
 	}
+	// Iridium's words alone: its events on the call, no text; kept here as given all the same
+	// (its context window here reads them).
+	if err := g.r.Tell(context.Background(), "a", "an event"); err != nil {
+		t.Fatal(err)
+	}
+	sent := g.ss.given("a")
+	if last := sent[len(sent)-1]; last.text != "" || last.call.Kind != session.CallTell || len(last.call.Events) != 1 || last.call.Events[0] != "an event" {
+		t.Errorf("far, told: %+v", last)
+	}
+	if kept, err := g.st.Injections("a", 1); err != nil || len(kept) != 1 || !strings.Contains(kept[0].Record, "an event") {
+		t.Errorf("far, kept as told: %+v %v", kept, err)
+	}
 	if got := g.call("c1", "a", "two"); strings.Contains(got, "<members>") {
 		t.Errorf("again:\n%s", got)
 	}
