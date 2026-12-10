@@ -71,9 +71,12 @@ func (f relayFacts) ChannelName(ch string) (string, assemble.Member) {
 	return n, assemble.Member{Name: f.s.nameOfMember(c.NamedBy), ID: c.NamedBy}
 }
 
-// Guild is the folder group ch is listed in (its id, name and folder), or, in none, the folder it
-// is listed under (its directory); the folder written as a place is for an agent ("@<this
-// Iridium>:~/x", "<computer>:/x"). false: neither (a channel with no directory).
+// Guild is the folder group ch is listed in (its id and name) and the folder ch itself is listed
+// in, its own directory: the group's folder or one under it, and the group's folder for it told
+// an agent nothing of where the channel's work is (StarFreedomX, 2026-12-10: a channel of
+// StarFX/ir was told StarFX, as one of StarFX is). A channel with no directory: its group's
+// folder. In no group, the folder alone. The folder written as a place is for an agent
+// ("@<this Iridium>:~/x", "<computer>:/x"). false: neither (a channel with no directory).
 func (f relayFacts) Guild(ch string) (assemble.Guild, bool) {
 	s := f.s
 	if s.st == nil {
@@ -81,20 +84,24 @@ func (f relayFacts) Guild(ch string) (assemble.Guild, bool) {
 	}
 	name := s.placePrefix
 	row, ok := s.channelRow(ch)
+	own := ""
+	if ok && row.Cwd != "" {
+		own = place.Format(place.Place{App: row.Computer, Path: row.Cwd}, name)
+	}
 	id := s.st.Overlay(ch).Workspace
-	if id == 0 && ok && row.Cwd != "" && s.Discover != nil {
+	if id == 0 && own != "" && s.Discover != nil {
 		// Put in none by hand: the group the list has it under, by its folder.
 		id = s.Discover.HolderOf(place.Key(place.Place{App: row.Computer, Path: row.Cwd}))
 	}
 	if id != 0 {
 		if w, err := s.st.Workspace(id); err == nil {
-			return assemble.Guild{ID: strconv.FormatInt(w.ID, 10), Name: w.Name, Folder: place.Format(place.FromKey(w.Path), name)}, true
+			return assemble.Guild{ID: strconv.FormatInt(w.ID, 10), Name: w.Name, Folder: cmp.Or(own, place.Format(place.FromKey(w.Path), name))}, true
 		}
 	}
-	if !ok || row.Cwd == "" {
+	if own == "" {
 		return assemble.Guild{}, false
 	}
-	return assemble.Guild{Folder: place.Format(place.Place{App: row.Computer, Path: row.Cwd}, name)}, true
+	return assemble.Guild{Folder: own}, true
 }
 
 // nameOfAuthor is the name the author of m goes by ("" none: an event by no one): an agent's or

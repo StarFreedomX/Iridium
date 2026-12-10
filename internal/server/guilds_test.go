@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -162,5 +163,29 @@ func TestCreateGuild(t *testing.T) {
 	}
 	if code := kumo.do("POST", route, api.NewGuild{Path: atRef("mac") + ":" + home}, nil); code != 409 {
 		t.Errorf("at mac, offline: %d, want 409", code)
+	}
+}
+
+// A channel's agents are told the folder the channel is listed in, its own directory, with its
+// group's id and name: one opened in a folder under its group's is not told the group's folder
+// for its own (StarFreedomX, 2026-12-10).
+func TestGuildFolderIsTheChannels(t *testing.T) {
+	t.Parallel()
+	l := startWith(t, func(s *Server, _ config.Config, _ string) {
+		s.Discover = discover.New(discover.Options{Store: s.st, Logf: t.Logf})
+	})
+	proj := filepath.Join(l.work, "proj")
+	sub := filepath.Join(proj, "ir")
+	if err := os.MkdirAll(sub, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	var g api.Workspace
+	l.want(200, "socket", "POST", "/v1/internal/guilds", api.NewGuild{Path: atHost(proj)}, &g)
+	for _, dir := range []string{proj, sub} {
+		ch := l.create(200, "web", api.NewSession{Cwd: atHost(dir)})
+		got, ok := relayFacts{l.s}.Guild(ch)
+		if !ok || got.ID != strconv.FormatInt(g.ID, 10) || got.Name != "proj" || got.Folder != atHost(dir) {
+			t.Errorf("a channel of %s: %+v %v, want group %d (proj) and folder %s", dir, got, ok, g.ID, atHost(dir))
+		}
 	}
 }
