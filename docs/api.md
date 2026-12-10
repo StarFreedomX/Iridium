@@ -267,7 +267,7 @@ agent 用 `ir sh <电脑>[:目录] -- 命令`：2026-12-04 起在终端里跑（
 
 ## 设置
 
-`GET /v1/internal/settings` 给 `Settings`：`idleReap`（`"1h"`、`"15m"`，`"0"` 是不回收）、`quotaHidden`（隐藏的额度条，`<agent>:<账号>:<窗口>:<模型>`）、`modes`（agent → 新会话的审批模式，没列的用 agent 自己的）、`lang`（用户的语言 `zh`/`en`，网页设置里选的；`""` 是还没告诉过，网页发现是空的就报自己的；托管 agent 下次启动时写进系统提示）、`beta`（Beta 更新：查更新也算 beta 版并自动安装，配置 `update.beta`，默认关；见“更新”）。
+`GET /v1/internal/settings` 给 `Settings`：`idleReap`（`"1h"`、`"15m"`，`"0"` 是不回收）、`quotaHidden`（隐藏的额度条，`<agent>:<账号>:<窗口>:<模型>`）、`modes`（agent → 新会话的审批模式，没列的用 agent 自己的）、`lang`（用户的语言 `zh`/`en`，网页设置里选的；`""` 是还没告诉过，网页发现是空的就报自己的；托管 agent 下次启动时写进系统提示）、`beta`（Beta 更新：查更新也算 beta 版并自动安装，配置 `update.beta`，默认关；见“更新”）、`follow`（跟随升级：跟着哪个 Link 的 Iridium 的版本自动装，它的应用 ID，`""` 不跟；配置 `update.follow`，最多一个；只能填 Link 的应用；见 `docs/link.md`“跟随升级”）。
 
 - `PUT /v1/internal/settings` 带 `SettingsPatch`，只改给了的项；`modes` 里给 `""` 是去掉那个 agent 的。时长不对、agent 没有这个模式回 400。
 - 先读配置文件，只改这几项再写回（文件里别的照旧），同时改内存：空闲回收下次判断时就用新的，审批模式从下一次拉起起。
@@ -527,7 +527,7 @@ GitHub 源：最新 Release 的 tag 是版本，正文（`<!-- iridium:assets --
  "platforms": {"linux-arm64": {"url": "…", "sha256": "…"}}}
 ```
 
-Beta 版（`b.1a2b3c4`，CI 从 main 构建的 GitHub 预发布；kumo，2026-12-09，规则见 `docs/plan.md`“更新”）：设置的 `beta`（配置 `update.beta`，默认关）开着时读 release 列表（`/releases?per_page=50`），取按发布时间最新的一版：比本机的正式版（本机是正式版时是它自己，beta 是说明里 `<!-- iridium:base vX.Y.Z -->` 那个）新的正式版，和基于这个正式版或更新的正式版的 beta；beta 提交和本机不同才算新版，正式版只提示不自动装。关着只看正式版（`releases/latest`），有新版时再读列表取中间各版。`notes` 是比本机新的各版的说明，新的在前，每版一个标题 `# <版本>`，最多 10 版。开着时守护进程每 10 分钟查一次，后台下载 beta，最近 5 分钟没人操作就装（`update.Auto`）；只装说明里库版本（`<!-- iridium:schema N -->`，清单的 `schema`）和本机相同的，别的只提示。自动装上的 beta 两次启动都没撑过 2 分钟就换回原来的程序（只换程序）并记进 `<程序>.refused`。改了这个开关，守护进程马上重查一次；关掉时丢掉已下载的 beta。
+Beta 版（`b.1a2b3c4`，CI 从 main 构建的 GitHub 预发布；kumo，2026-12-09，规则见 `docs/plan.md`“更新”）：设置的 `beta`（配置 `update.beta`，默认关）开着时读 release 列表（`/releases?per_page=50`），取按发布时间最新的一版：比本机的正式版（本机是正式版时是它自己，beta 是说明里 `<!-- iridium:base vX.Y.Z -->` 那个）新的正式版，和基于这个正式版或更新的正式版的 beta；beta 提交和本机不同才算新版，正式版只提示不自动装。关着只看正式版（`releases/latest`），有新版时再读列表取中间各版。`notes` 是比本机新的各版的说明，新的在前，每版一个标题 `# <版本>`，最多 10 版。开着时守护进程每 10 分钟查一次，后台下载 beta，最近 5 分钟没人操作就装（`update.Auto`）；只装说明里库版本（`<!-- iridium:schema N -->`，清单的 `schema`）和本机相同的，别的只提示。自动装上的 beta 两次启动都没撑过 2 分钟就换回原来的程序（只换程序）并记进 `<程序>.refused`。改了这个开关，守护进程马上重查一次；关掉时丢掉已下载的 beta。跟随升级（`follow`）走同一套自动安装，见 `docs/link.md`“跟随升级”。
 
 `platforms` 里有本机的（`GOOS-GOARCH`）就用它；`url` 以 `.tar.gz` 结尾的同样解包。正式版的版本是带点的数字（可有 `v`，按 semver 排），比本机新才提示，本机是 beta 时比它基于的正式版新才提示；`dev` 版不提示正式版，`ir update --force` 照样装。重启：在 systemd 单元里就 `systemctl --user restart --no-block <单元>`，否则原地重新执行。托管进程在自己的单元里，不受影响。
 

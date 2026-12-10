@@ -209,6 +209,16 @@ Link 共享的除了 agent 种类，还有文件夹组（kumo，2026-12-06，`do
   - 告诉它：一轮开始时 A 的话里列这一轮的人在 B 能用的电脑和 B 的主机（`farComputersFor`）。这份列表随调用来：B 每次 `SendAs` 的 `Call.computers`（`callComputers`：主机在前、名字为空，再是这个人的电脑，各带系统、是否离线），A 记在这次调用上（`route.Call.Computers`，只在内存），按 B 自己的名字写出。回合里 agent 自己问的（`GET internal/apps`、`ir sh`、拒绝里列能用的 `farPlaces`）当场问 B，随它的请求结束。B 给频道的话带文件夹组，写全（`<电脑>@<B>:`、`host@<B>:`，`<B>` 是 B 自己的名字，A 也认；`farHome.folder`）。
 - 额度、用量：B 页面上这个 agent 的额度条经 `Quota`、按住或右键打开的用量经 `Usage`（`GET usage?session=<ID>`）都向 A 要；A 答它替 B 跑的那些会话的用量，不含 A 自己的（kumo，2026-12-06：用量原先总是 B 这台的）；A 自己加进 B 频道的会话，只答 B 叫起的那几回合（`via` 是 B 的行，`UsageAsk.ir` 由 A 的 `Serve` 填）。A 答的行的 ID 两边一样（B 的人就是 `<B>/<登录>`），名字和头像地址是 A 的；B 收到后（`farUsage`，挂在 `sessions.Remote.UsageHere`）：B 自己的身份（`<B>/…`）的行，名字、头像、`via` 同 B 自己的用量；其余的名字照 A 给的，头像经 A 取（`nodeFaceURL`，同远端频道的头像）（2026-12-10：B 的页面上这些人原先只有首字母）。
 
+### 跟随升级（kumo #467、#483，2026-12-11）
+
+设置里一个 Link 的页（这边连出去的那条，或只是连进来的那个 Iridium 的应用页）有“跟随升级”开关，默认关，只有管理者能改（`PUT settings` 的 `follow`，配置 `update.follow`，填它的应用 ID；最多跟一个，开这个就是换掉之前跟的）。开着时，本机的守护进程把那个 Iridium 正在跑的版本（会话连接 `hello` 的 `version`，见上面“版本”）当成要装的版本，同 Beta 更新自动安装的那一套（`internal/update` 的 `Auto`）：
+
+- 对方只说版本号，不给程序；本机自己从自己的更新源（GitHub Releases，按这个标签取）下载，按 `SHA256SUMS` 校验，没人用时装上，先试运行，起不来就换回原来的。
+- 只跟比本机新的已发布版本：两边的版本都要在 GitHub 上有，对方的发布时间晚于本机的。正式版、beta 都跟，Beta 更新关着也跟。对方是自己编的（没发布）不跟；本机是自己编的也不跟（不覆盖）。
+- 要迁移数据库的版本只提示，不自己装（同 beta 的规则）。
+- 那条 Link 删了（它的应用没了），开关的值留着但不起作用。
+- 对方版本一变（它重启后的 `hello`）一分钟内就去查，不等十分钟一次的例行检查。本机旧到被对方拒绝时也知道对方的版本：B 拒绝 A 之前照样先发自己的 `hello`（A 只往外连、对方不连回来时也一样）。
+
 ### 加入（kumo #168，2026-12-11）
 
 A 上已有的会话（A 自己的 agent）把自己加进 B 共享给 A 的频道，同本机的 agent 加入：`POST internal/channels/<B>/<频道>/members session=<自己>`，A 照常转给 B（`nodeMembersAt`）。

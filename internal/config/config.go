@@ -82,6 +82,9 @@ type Update struct {
 	// Beta: betas (b.1a2b3c4, GitHub prereleases) are offered too, everywhere the update is
 	// looked for (settings › Iridium, Beta 更新; kumo, 2026-12-09). Off: stable releases only.
 	Beta bool `json:"beta,omitempty"`
+	// Follow: 跟随升级 (kumo, 2026-12-11), the app of a linked Iridium whose release this one
+	// installs by itself as it changes (package update, Options.Follow); "" none.
+	Follow string `json:"follow,omitempty"`
 }
 
 // legacy are fields an older file may still have that are no longer read, as dotted paths:

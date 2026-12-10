@@ -124,16 +124,19 @@ func (r *Remote) Attach(ctx context.Context, c Conn) (err error) {
 	if err != nil {
 		return err
 	}
+	hello := Hello{Takes: r.Takes, Node: r.Node, Wire: WireNow, Version: version.Version}
+	if r.Name != nil {
+		hello.Name = r.Name()
+	}
 	if err := greeting(m.Hello); err != nil {
 		r.mu.Lock()
 		r.refused = ErrPeerOld
 		r.mu.Unlock()
-		// The reason told it starts with why (WS.Read on its side reads it), the app after.
+		// This one's hello all the same, first: that Iridium, older, is told this one's release
+		// (Hello.Version), which it may follow (跟随升级), where it dials alone. The reason told it
+		// starts with why (WS.Read on its side reads it), the app after.
+		_ = c.Write(ctx, Msg{Hello: &hello})
 		return fmt.Errorf("sessions: app %s: %w", r.App, refuse(c, err))
-	}
-	hello := Hello{Takes: r.Takes, Node: r.Node, Wire: WireNow, Version: version.Version}
-	if r.Name != nil {
-		hello.Name = r.Name()
 	}
 	if r.OnHello != nil {
 		if err := r.OnHello(*m.Hello); err != nil {

@@ -3287,6 +3287,12 @@ export interface Settings {
    * for (config update.beta; kumo, 2026-12-09). Off: stable releases only.
    */
   beta: boolean;
+  /**
+   * Follow: 跟随升级, the app of a linked Iridium (a Link's) whose release this one installs by
+   * itself as it changes, Beta 更新 off too (config update.follow; docs/link.md "跟随升级"); ""
+   * none. One at most.
+   */
+  follow: string;
 }
 /**
  * SettingsPatch changes what it gives and nothing else. A mode "" goes back to the agent's own.
@@ -3297,6 +3303,7 @@ export interface SettingsPatch {
   modes?: { [key: string]: string};
   lang?: string;
   beta?: boolean;
+  follow?: string;
 }
 
 //////////

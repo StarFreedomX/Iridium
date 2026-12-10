@@ -859,6 +859,7 @@ export const zh = {
   "settings.version": "版本",
   "settings.check": "检查更新",
   "settings.beta": "Beta 更新",
+  "settings.follow": "跟随升级",
   "settings.checking": "检查中",
   "settings.downloading": "下载中",
   "settings.restarting": "重启中",

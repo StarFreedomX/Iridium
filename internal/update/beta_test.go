@@ -54,6 +54,13 @@ func newReleases(t *testing.T, versions ...string) *releases {
 				out = append(out, rel(i, r.list[i]))
 			}
 			fmt.Fprint(w, "["+strings.Join(out, ",")+"]")
+		case strings.HasPrefix(q.URL.Path, "/repos/o/r/releases/tags/"):
+			v := strings.TrimPrefix(q.URL.Path, "/repos/o/r/releases/tags/")
+			if i := slices.Index(r.list, v); i >= 0 {
+				fmt.Fprint(w, rel(i, v))
+			} else {
+				http.NotFound(w, q)
+			}
 		case strings.HasPrefix(q.URL.Path, "/dl/"):
 			w.Write(r.archives[strings.Split(q.URL.Path, "/")[2]])
 		default:
@@ -254,6 +261,51 @@ func TestAuto(t *testing.T) {
 
 // A beta on trial that does not stay up is put back with the binary before it and refused for good;
 // one that does is kept.
+// 跟随升级: the release another Iridium runs is installed by itself, Beta 更新 off, a beta too,
+// once it was published after this binary's own; one published before it, one not published (a
+// build from source there) and one that migrates the database are not, nor anything over a build
+// from source here.
+func TestFollow(t *testing.T) {
+	dir := t.TempDir()
+	exe := filepath.Join(dir, "iridium")
+	os.WriteFile(exe, []byte("old"), 0o755)
+	r := newReleases(t, "v1.2.0", "v1.2.1", betaA, betaB)
+	r.publish("v1.2.0")
+	r.publish(betaB)
+	r.publish("v1.2.1")
+	follow, restarts := "", 0
+	opts := func(current string) Options {
+		return Options{Source: "github:o/r", GitHubAPI: r.srv.URL, Current: current, Exe: exe, Follow: func() string { return follow },
+			Restart: func() error { restarts++; return nil }, Schema: 7, Logf: t.Logf}
+	}
+	u := New(opts("v1.2.1"))
+	ctx := context.Background()
+	idle := func() time.Duration { return time.Hour }
+	for _, follow = range []string{betaB, "v1.2.2-dev.3+gabc1234"} {
+		if u.autoStep(ctx, idle); restarts != 0 || u.auto != nil {
+			t.Fatalf("followed %s: %d", follow, restarts)
+		}
+	}
+	r.publish(betaA)
+	r.schema[betaA] = 8
+	follow = betaA
+	if u.autoStep(ctx, idle); restarts != 0 || u.auto != nil {
+		t.Fatalf("followed one that migrates: %d", restarts)
+	}
+	r.schema[betaA] = 7
+	dev := New(opts("v1.2.1-dev.3+gabc1234"))
+	if dev.autoStep(ctx, idle); restarts != 0 || dev.auto != nil {
+		t.Fatalf("a build from source followed: %d", restarts)
+	}
+	u.looked = time.Time{}
+	if u.autoStep(ctx, idle); restarts != 1 {
+		t.Fatalf("not followed: %d", restarts)
+	}
+	if b, _ := os.ReadFile(exe); string(b) != string(script(betaA)) {
+		t.Fatalf("not replaced: %q", b)
+	}
+}
+
 func TestTrial(t *testing.T) {
 	dir := t.TempDir()
 	exe := filepath.Join(dir, "iridium")
@@ -290,7 +342,7 @@ func TestTrial(t *testing.T) {
 	r.publish("v1.2.0")
 	r.publish(betaA)
 	u := New(Options{Source: "github:o/r", GitHubAPI: r.srv.URL, Current: "v1.2.0", Exe: exe, Beta: func() bool { return true }, Schema: 7, Logf: t.Logf})
-	if u.autoFetch(context.Background()); u.auto != nil {
+	if u.autoFetch(context.Background(), ""); u.auto != nil {
 		t.Fatal("a refused beta downloaded")
 	}
 	// One that stays up: kept, its trial gone.

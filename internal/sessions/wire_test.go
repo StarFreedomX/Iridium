@@ -12,6 +12,8 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
+
+	"github.com/kumoSleeping/iridium/internal/version"
 )
 
 // slowConn writes at most rate bytes a second, as a slow uplink sends.
@@ -89,8 +91,9 @@ func TestWSPingBetweenFrames(t *testing.T) {
 	t.Logf("a ping took %v while a message took %v", ping, took)
 }
 
-// An Iridium refused as older (B's Attach: ErrPeerOld) reads why as the connection closes:
-// ErrHereOld, which its link dials again less often for (link's driveSessions).
+// An Iridium refused as older (B's Attach: ErrPeerOld) is told B's hello first, its release
+// (跟随升级), then reads why as the connection closes: ErrHereOld, which its link dials again less
+// often for (link's driveSessions).
 func TestWSRefusedOld(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		ws, err := websocket.Accept(w, r, nil)
@@ -110,6 +113,9 @@ func TestWSRefusedOld(t *testing.T) {
 	a := &WS{C: c}
 	if err := a.Write(ctx, Msg{Hello: &Hello{Methods: Methods(), Node: "node-a"}}); err != nil { // no Wire: older
 		t.Fatal(err)
+	}
+	if m, err := a.Read(ctx); err != nil || m.Hello == nil || m.Hello.Version != version.Version {
+		t.Fatalf("B's hello: %+v %v", m, err)
 	}
 	if _, err := a.Read(ctx); !errors.Is(err, ErrHereOld) {
 		t.Fatalf("refused as older: %v", err)

@@ -171,6 +171,31 @@ export function BetaSwitch() {
   );
 }
 
+/** 跟随升级 (kumo, 2026-12-11): on another Iridium's page (its Link's, or its app's), a switch in
+ *  this one's settings (config update.follow, one Iridium at most), off at first: on, the daemon
+ *  installs by itself the release that Iridium runs as it changes, from this one's own update
+ *  source, Beta 更新 off too (docs/link.md "跟随升级"). Turned on here, it is off for the one followed
+ *  before. Where there is a source. */
+export function FollowSwitch({ app }: { app: string }) {
+  const qc = useQueryClient();
+  const s = useSettings().data;
+  const u = useUpdate().data;
+  const [busy, setBusy] = useState(false);
+  if (!s || !u?.source) return null;
+  const set = (on: boolean) => {
+    setBusy(true);
+    void api.putSettings({ follow: on ? app : "" }).then(
+      (got) => (setBusy(false), qc.setQueryData(["settings"], got)),
+      (e) => (setBusy(false), toast(t("settings.follow"), { error: true, description: errText(e) })),
+    );
+  };
+  return (
+    <Field label={t("settings.follow")}>
+      <Switch on={s.follow === app} disabled={busy} onChange={set} label={t("settings.follow")} />
+    </Field>
+  );
+}
+
 /** 退出此终端: a quiet key at the list's foot, on the right (the user, 2026-11-08); never red; the
  *  first press only asks, the second signs out; left alone it asks no more. local: this machine's
  *  own page, logged in as a person (本机登录): its login ends, and the page asks who again. */

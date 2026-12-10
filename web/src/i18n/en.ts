@@ -859,6 +859,7 @@ export const en: Dict = {
   "settings.version": "Version",
   "settings.check": "Check for updates",
   "settings.beta": "Beta updates",
+  "settings.follow": "Follow its updates",
   "settings.checking": "Checking",
   "settings.downloading": "Downloading",
   "settings.restarting": "Restarting",

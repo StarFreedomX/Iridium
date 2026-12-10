@@ -28,7 +28,7 @@ import { mayShell } from "./tty/open";
 import { TermRows } from "./tty/rows";
 import { AuthenticatorFold, AuthenticatorState, DevicesCount, DevicesFold, devicesQ } from "./devices";
 import { AddItemRow, Disc, ItemRow } from "./itemrow";
-import { BetaSwitch, SignOut, UpdateItem } from "./system";
+import { BetaSwitch, FollowSwitch, SignOut, UpdateItem } from "./system";
 import { GitHubFold, GitHubWho, githubQ } from "./github";
 import { t, useLang } from "./i18n";
 import { PublicLine, usePublic } from "./publicaccess";
@@ -1402,6 +1402,7 @@ export function LinkDetail({ l, peer, theirs }: { l: ServerLink; peer?: App; the
           <span className="min-w-0 truncate select-all">{l.url}</span>
         </Field>
         {peer?.version && <PeerVersion a={peer} />}
+        {peer && <FollowSwitch app={peer.id} />}
         <Unfold open={l.pairing === "pending"}>
           <Field label={t("manage.pairCode")}>
             <span className="font-mono text-2xl font-semibold tracking-[0.3em] text-ink tabular-nums">{code}</span>
@@ -1512,6 +1513,8 @@ function AppToken({ a }: { a: App }) {
 
 export function AppDetail({ a, logins }: { a: App; logins: Login[] }) {
   const qc = useQueryClient();
+  // Another Iridium's: its release, and 跟随升级 where there is an update source.
+  const source = useUpdate().data?.source;
   const face = useFacePick((b) => api.profile({ avatar: b }, a.id).then(() => qc.invalidateQueries({ queryKey: ["apps"] })));
   return (
     <div className="flex flex-1 flex-col">
@@ -1527,9 +1530,10 @@ export function AppDetail({ a, logins }: { a: App; logins: Login[] }) {
       {face.crop}
       {face.input}
       <AppToken a={a} />
-      {a.version && (
+      {a.type === "iridium" && (a.version || source) && (
         <Block>
-          <PeerVersion a={a} />
+          {a.version && <PeerVersion a={a} />}
+          <FollowSwitch app={a.id} />
         </Block>
       )}
       {/* One login: the app is one bot, its face and name the head's (kumo, 2026-12-02). Several
