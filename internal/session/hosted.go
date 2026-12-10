@@ -764,7 +764,7 @@ func (h *Hosted) stopped(ctx context.Context) error {
 		}
 		select {
 		case <-ctx.Done():
-			return ctx.Err()
+			return fmt.Errorf("the agent did not stop: %w", ctx.Err())
 		case <-time.After(50 * time.Millisecond):
 		}
 	}
