@@ -452,7 +452,7 @@ agent 调 `ir invite`、`ir secret set` 时秘密不进它的对话：变成一�
 
 | 请求 | 正文 → 回答 | 说明 |
 |---|---|---|
-| `GET /v1/internal/secrets` | → `Secrets` | 名字、说明、范围、谁存的、用量和最近 50 次使用。从不带值。主机和非访客的网页登录 |
+| `GET /v1/internal/secrets` | → `Secrets` | 名字、说明、范围、谁存的、用量和最近 50 次使用。从不带值。主机和非访客的网页登录，和它们回合里 agent 的 `ir` |
 | `PUT /v1/internal/secrets/{name}` | `SetSecret` → `SecretInfo` | 存或换（值、说明、范围、`always`）。不带值：已有的只改说明和范围。主机和非访客的网页登录（输入框认出的密钥点“存”也走这里）；agent 调的回 202 `Pending`（需要卡片带密码框，值由点“存”的那一处交上来，见下） |
 | `DELETE /v1/internal/secrets/{name}` | → `{ok}` | 主机本人 |
 | `POST /v1/internal/secrets/use` | `UseSecrets` → `SecretValues` | 只给 `ir run`，只走 unix socket：会话、名字、命令开头。查范围；要确认时回 202 `Pending`，`ir run` 等到同意后带 `confirm`（确认的 ID）再取，一个确认只能用一次。值只交给 `ir` 进程，它不打印 |
@@ -469,6 +469,7 @@ agent 调 `ir invite`、`ir secret set` 时秘密不进它的对话：变成一�
 - 存：meta 表 `github:<登录 ID>`，令牌与凭据同样加密（附加数据是键名）；绑定时先用 `GET https://api.github.com/user` 验过。令牌也进凭据的遮挡。
 - 代理环境（`internal/ghenv`，只本机代理，执行器上的不加）：`GIT_CONFIG_*` 给 `credential.https://github.com.helper` 先放一个空值、再放 `iridium ir github credential`；PATH 最前是 `<状态目录>/bin`，里面 `gh` 链到 iridium（以 gh 名启动即 `ir github gh`）。都不碰用户自己的文件。
 - 每次用时现取令牌：没人绑（或这一轮不为人跑），git 交回原来的凭据助手（`git credential fill`，去掉 Iridium 加的配置），gh 用它自己的登录。`IR_GITHUB_USER=<名字或 GitHub 用户名>` 换成另一个已绑定的人，只在非访客的回合里能换（2026-11-30）；找不到就报错。git 存/删我们给的凭据时不转给别的助手。
+- 别的 Iridium 叫起的一轮（替它跑的 agent）：令牌向叫起的那台要，按那边这一轮的人（`docs/link.md`“能用什么”）。
 - 不改提交作者。
 - 绑定走 GitHub 设备码（kumo 2026-11-27）：用 Iridium 的 OAuth App（kumoSleeping 名下，Client ID 写在程序里，配置 `github.clientId` 可换成自己的；不用 secret，不需要回调地址，内网也能用）。服务器向 GitHub 要码，页面显示码和 github.com/login/device，按 GitHub 给的间隔再问服务器；设备码只留在服务器内存里。权限 `repo read:org workflow`，令牌不过期。粘贴令牌留作备用。
 
