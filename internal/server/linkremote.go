@@ -186,9 +186,9 @@ func (s *Server) linkForOf(member string) (linkFor, bool) {
 }
 
 // linkPost says text in channel ch, shared with c's Iridium (link l), as c, one of its logins
-// (message.create): its author c's member here ("<app>/<login>"), named as the login is, "-2"
-// where one in ch goes by that name (channel.Free); its @ wake the channel's agents as a
-// person's words do. Its agent ("agent:<session>") is held to what it has read (o.Seen). Its
+// (message.create): its author c's member here ("<app>/<login>"), named as the login is, by its
+// own name, no suffix (kumo, 2026-12-11: its node tells it apart); its @ wake the channel's
+// agents as a person's words do. Its agent ("agent:<session>") is held to what it has read (o.Seen). Its
 // files (refs): uploaded into ch (by that Iridium: linkuploads.go), no file link.
 func (s *Server) linkPost(ctx context.Context, c caller, l serverlink.Link, ch, text string, refs []string, o satori.SendOpts) (api.SendReply, error) {
 	for _, r := range refs {
@@ -207,9 +207,6 @@ func (s *Server) linkPost(ctx context.Context, c caller, l serverlink.Link, ch, 
 	name := c.Login
 	if row, found, _ := s.st.Login(c.App, c.Login); found && row.Name != "" {
 		name = row.Name
-	}
-	if s.ch != nil {
-		name = s.ch.Free(ch, name)
 	}
 	member := s.botUser(c.App, c.Login)
 	agent := strings.HasPrefix(c.Login, "agent:")

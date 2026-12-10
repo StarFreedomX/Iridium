@@ -253,7 +253,8 @@ func TestLinkRemoteChannels(t *testing.T) {
 		t.Fatalf("A's words not taken back from B: %+v", m)
 	}
 
-	// Two agents of B: a login each, by their own names; Mio is -2 in room alone.
+	// Two agents of B: a login each, by their own names, Mio's too in room where one of A's goes by
+	// it (no suffix: its node tells it apart).
 	agent1 := b.create(200, "socket", api.NewSession{Cwd: atHost(b.work)})
 	agent2 := b.agentOf(b.create(200, "socket", api.NewSession{Agent: api.AgentClaude, Cwd: atHost(b.work)})) // an agent of its kind
 	if err := b.s.ch.SetName(agent1, "Mio"); err != nil {
@@ -273,7 +274,7 @@ func TestLinkRemoteChannels(t *testing.T) {
 		}
 	}
 	for _, x := range []struct{ agent, ch, text, name string }{
-		{agent1, room, "Mio from B", "Mio-2"}, {agent1, hall, "Mio in the hall", "Mio"}, {agent2, room, "Ren from B", "Ren"},
+		{agent1, room, "Mio from B", "Mio"}, {agent1, hall, "Mio in the hall", "Mio"}, {agent2, room, "Ren from B", "Ren"},
 	} {
 		b.wantSat(200, "agent-in:"+x.agent, "message.list", map[string]any{"channel_id": node + "/" + x.ch}, nil)
 		b.wantSat(200, "agent-in:"+x.agent, "message.create", map[string]any{"channel_id": node + "/" + x.ch, "content": x.text}, nil)
