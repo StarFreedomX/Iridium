@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
-	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -150,13 +149,13 @@ func (f *Feed) tap(t func(session.Notice)) (stop func()) {
 
 // Serve is A's side of the connection c to peer p till it or ctx ends: its calls answered by
 // local, what happens in the sessions it watches told it (notices from feed; states and drafts
-// from h, as A's own pages get them). This one's hello says node, its node ID. Its hello, with its
-// node ID and TakesIr, comes first (after a Sub at most) and within HelloWait; else it is refused
-// (ErrPeerOld).
-func Serve(ctx context.Context, c Conn, local Sessions, feed *Feed, h *hub.Hub, p Peer, version, node string, logf func(string, ...any)) error {
+// from h, as A's own pages get them). This one's hello says node, its node ID. Its hello, of this
+// connection's version (Wire), comes first (after a Sub at most) and within HelloWait; else it is
+// refused (ErrPeerOld).
+func Serve(ctx context.Context, c Conn, local Sessions, feed *Feed, h *hub.Hub, p Peer, node string, logf func(string, ...any)) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	if err := c.Write(ctx, Msg{Hello: &Hello{Node: node, Methods: Methods(), Version: version, Gives: []string{TakesIr}, OwnIDs: true, Wire: WireNow}}); err != nil {
+	if err := c.Write(ctx, Msg{Hello: &Hello{Node: node, Methods: Methods(), Gives: []string{TakesIr}, OwnIDs: true, Wire: WireNow}}); err != nil {
 		return err
 	}
 	var mu sync.Mutex
@@ -235,7 +234,7 @@ func Serve(ctx context.Context, c Conn, local Sessions, feed *Feed, h *hub.Hub, 
 		}
 		switch {
 		case m.Hello != nil:
-			if err := greeting(m.Hello, takesIr); err != nil {
+			if err := greeting(m.Hello); err != nil {
 				return refuse(c, err)
 			}
 			if err := p.Greeted(*m.Hello); err != nil {
@@ -258,10 +257,7 @@ func Serve(ctx context.Context, c Conn, local Sessions, feed *Feed, h *hub.Hub, 
 	}
 }
 
-// takesIr: hello, B's, says it takes an agent's ir (TakesIr).
-func takesIr(h Hello) bool { return slices.Contains(h.Takes, TakesIr) }
-
-// greeted reads c till its hello (its node ID, Hello.Takes with TakesIr), a Sub before it
+// greeted reads c till its hello (of this connection's version, Wire), a Sub before it
 // watched: p is told it. A call before it, a hello without, or none within HelloWait is an
 // older Iridium: refused.
 func greeted(ctx context.Context, c Conn, p Peer, watch func([]string)) error {
@@ -275,7 +271,7 @@ func greeted(ctx context.Context, c Conn, p Peer, watch func([]string)) error {
 		case err != nil:
 			return err
 		case m.Hello != nil:
-			if err := greeting(m.Hello, takesIr); err != nil {
+			if err := greeting(m.Hello); err != nil {
 				return refuse(c, err)
 			}
 			if err := p.Greeted(*m.Hello); err != nil {

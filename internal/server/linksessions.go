@@ -17,7 +17,6 @@ import (
 	"github.com/kumoSleeping/iridium/internal/revive"
 	"github.com/kumoSleeping/iridium/internal/session"
 	"github.com/kumoSleeping/iridium/internal/sessions"
-	"github.com/kumoSleeping/iridium/internal/version"
 )
 
 // The sessions of agents another Iridium runs, and those this one runs for another
@@ -135,7 +134,7 @@ func (s *Server) linkSessions(w http.ResponseWriter, r *http.Request) {
 // ServeSessions serves link l's Iridium (B) its calls of the sessions this one runs for it.
 func (x linkLocal) ServeSessions(ctx context.Context, l serverlink.Link, c sessions.Conn) error {
 	s := x.s
-	return sessions.Serve(ctx, c, localSessions{Manager: s.m, s: s}, s.feed, s.hub, linkPeer{s: s, l: l}, version.Version, s.self, s.logf)
+	return sessions.Serve(ctx, c, localSessions{Manager: s.m, s: s}, s.feed, s.hub, linkPeer{s: s, l: l}, s.self, s.logf)
 }
 
 // linkPeer is B as this Iridium serves it (sessions.Peer).

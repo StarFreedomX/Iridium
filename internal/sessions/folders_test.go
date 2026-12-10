@@ -73,7 +73,7 @@ func TestFolders(t *testing.T) {
 	defer cancel()
 	local := &fake{}
 	a, b := pipes()
-	go Serve(ctx, a, local, NewFeed(local), hub.New(), peer{}, "test", nodeA, t.Logf)
+	go Serve(ctx, a, local, NewFeed(local), hub.New(), peer{}, nodeA, t.Logf)
 	rm := NewRouter(&none{}).Remote("appA")
 	rm.Takes, rm.Node = []string{TakesIr}, nodeB
 	go rm.Attach(ctx, b)
