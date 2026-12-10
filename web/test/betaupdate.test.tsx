@@ -42,21 +42,22 @@ afterEach(() => {
   setCarried("update", undefined);
 });
 
-const settle = () => act(async () => void (await new Promise((r) => setTimeout(r, 20))));
+// Till the switch is drawn, or shows what it was turned to (the settings fetched or saved): a fixed
+// wait fell short on a loaded machine.
+const drawn = (host: HTMLElement, on: string) =>
+  vi.waitFor(() => expect(host.querySelector('[role="switch"]')?.getAttribute("aria-checked")).toBe(on));
 
 test("Beta 更新: off at first, turned on saves beta", async () => {
   setCarried("update", { current: "v0.2.122", available: false, source: true, phase: "idle" });
   const host = document.createElement("div");
   const root = createRoot(host);
   await act(async () => root.render(<QueryClientProvider client={queryClient}><BetaSwitch /></QueryClientProvider>));
-  await settle();
+  await drawn(host, "false");
   const sw = host.querySelector<HTMLButtonElement>('[role="switch"]');
   expect(sw?.getAttribute("aria-label")).toBe(t("settings.beta"));
-  expect(sw?.getAttribute("aria-checked")).toBe("false");
   await act(async () => sw?.click());
-  await settle();
+  await drawn(host, "true");
   expect(puts).toEqual([{ beta: true }]);
-  expect(host.querySelector('[role="switch"]')?.getAttribute("aria-checked")).toBe("true");
   // No update source: no switch.
   await act(async () => setCarried("update", { current: "v0.2.122", available: false, source: false, phase: "idle" }));
   expect(host.querySelector('[role="switch"]')).toBeNull();
@@ -69,13 +70,11 @@ test("on a beta, no update source: the switch still there, and it turns off", as
   const host = document.createElement("div");
   const root = createRoot(host);
   await act(async () => root.render(<QueryClientProvider client={queryClient}><BetaSwitch /></QueryClientProvider>));
-  await settle();
+  await drawn(host, "true");
   const sw = host.querySelector<HTMLButtonElement>('[role="switch"]');
-  expect(sw?.getAttribute("aria-checked")).toBe("true");
   await act(async () => sw?.click());
-  await settle();
+  await drawn(host, "false");
   expect(puts).toEqual([{ beta: false }]);
-  expect(host.querySelector('[role="switch"]')?.getAttribute("aria-checked")).toBe("false");
   act(() => root.unmount());
 });
 
