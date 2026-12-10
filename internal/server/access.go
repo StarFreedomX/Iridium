@@ -147,7 +147,7 @@ func (s *Server) socketHandler(mux http.Handler) http.Handler {
 func (s *Server) webHandler(mux http.Handler) http.Handler {
 	app := s.App
 	if app == nil {
-		app = webui.Handler()
+		app = webui.Handler().Of(s.self)
 	}
 	core := s.gate().Wrap(s.withLocal(s.withLogin(s.withAgent(s.withSatori(webui.Gzip(mux))))))
 	return legacy(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

@@ -23,12 +23,14 @@ export type Who = { kind: WhoKind; id: string; node?: string; session?: string; 
 const AGENT = "agent:";
 const SCRIPT = "script:";
 
-let self = "";
-/** This Iridium's node ID (Me.node), as /me says it (data.ts useMe). */
+// The page is told it in index.html (<meta name="ir-node">, internal/webui), before it draws: a row
+// of this Iridium's is never another node's for a moment while /me is on its way.
+let self = (typeof document === "undefined" ? undefined : document.querySelector<HTMLMetaElement>('meta[name="ir-node"]')?.content) ?? "";
+/** This Iridium's node ID (Me.node), as /me says it too (data.ts useMe). */
 export function knowSelf(node?: string | null): void {
   if (node) self = node;
 }
-/** This Iridium's node ID; "" till /me has said it. */
+/** This Iridium's node ID; "" on a page not served by an Iridium (the dev server) till /me says it. */
 export const selfNode = () => self;
 
 /** The id x names: x itself, or a row's (a channel's member, a Satori user). */

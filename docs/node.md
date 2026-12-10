@@ -41,7 +41,7 @@
 | 通配 | `*` 所有人（不含 agent）、`agent:*` 所有 agent、`<node>/*` 那个节点的人、`<node>/<应用>/*` 那个 Bot 的登录 |
 
 - 本机没登录的路子 `local`、Iridium 自己 `system` 不说话、不出本机，照旧。Bot 看自己（Satori 的 `self_id`、`Satori-User-ID`）照旧是它的登录名。
-- 认是谁只看 ID：第一段是节点；其后 `agent:` 开头是 agent，`script:` 开头是命令，再有一段 `/` 是 Bot 的登录，否则是人。一处函数（服务端 `store`，网页 `who.ts`），本机和别处一样，不看 `_data.node` 猜。本机的会话只有节点是本机的 agent。
+- 认是谁只看 ID：第一段是节点；其后 `agent:` 开头是 agent，`script:` 开头是命令，再有一段 `/` 是 Bot 的登录，否则是人。一处函数（服务端 `store`，网页 `who.ts`），本机和别处一样，不看 `_data.node` 猜。本机的会话只有节点是本机的 agent。页面从 `index.html` 的 `<meta name="ir-node">` 得知本机节点，第一次画之前就有，不等 `/me`。
 - 频道、组、会话、文件、终端这些东西不是身份：本机的照旧不带前缀，别处的是 `<node>/<ID>`，Link 上照旧加、去前缀。
 - 收 ID 的地方（Satori 正文的 `<at id>`、`user_id`，路径和正文里的成员，`on` 的 from，频道的人）一个函数解析：写得不全（`agent:x`、光登录名、`ir_web/…`）回 422 `bad_id`，错误里写出全写（同 `bad_place`），整条话不发。`<at name>` 照旧按名字。
 - Link 来的话，只认对方节点下的身份（`<对方>/…`）是它说的，同今天；写成这边的人的话不叫醒。
