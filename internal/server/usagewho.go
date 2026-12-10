@@ -7,6 +7,7 @@ import (
 
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/gate"
+	"github.com/kumoSleeping/iridium/internal/ident"
 	"github.com/kumoSleeping/iridium/internal/session"
 )
 
@@ -89,45 +90,42 @@ func (s *Server) farCaller(id string, c session.Call) session.Call {
 	return c
 }
 
-// farUsage makes u, the usage another Iridium answered of the sessions it runs for this one
-// (sessions.Remote.Usage), this one's. That one counts a turn to "<this one there>/<Who>", Who
-// the ID farCaller gave it: such a row is Who's again, by the app Owner counts it by here, named
-// and faced as here (2026-12-10: the page drew letters for them, the faces' addresses being that
-// Iridium's own). The rest keep that one's names and have no face: an address there is none here.
-func (s *Server) farUsage(u *api.Usage) {
+// farUsage makes u, the usage Iridium app answered of the sessions it runs for this one
+// (sessions.Remote.Usage), this one's to show. Its IDs are this one's already (docs/node.md
+// "身份"); its names and faces are that one's, the faces at addresses of its own (2026-12-10: the
+// page here drew letters for them). A row of this node's own (one of its people, a bot's login)
+// is named, faced and counted by (Via) as this node's usage has it; the rest keep that one's
+// names, their faces read through it (nodeFaceURL), as its channels' are.
+func (s *Server) farUsage(app string, u *api.Usage) {
 	far := u.Terminals
 	u.Terminals = make(map[string]api.UsageWho, len(far))
-	name := func(id string) {
+	name := func(id string, here bool) {
 		if _, done := u.Terminals[id]; done || id == "" {
 			return
 		}
+		if here {
+			if w, ok := s.usageWho(id); ok {
+				u.Terminals[id] = w
+				return
+			}
+		}
 		if w, ok := far[id]; ok {
-			w.Avatar = ""
+			w.Avatar = nodeFaceURL(app, w.Avatar)
 			u.Terminals[id] = w
 		}
 	}
 	for i, r := range u.Rows {
-		who, called := strings.CutPrefix(r.Terminal, r.Via+"/")
-		w, known := api.UsageWho{}, false
-		if called && r.Via != "" && far[r.Via].Type == linkAppType {
-			w, known = s.usageWho(who)
-		}
-		if !known {
-			name(r.Terminal)
-			name(r.Via)
-			name(r.Node)
-			continue
-		}
-		via := ""
-		if app, _, ok := strings.Cut(who, "/"); ok {
-			via = app
-			if v, ok := s.usageWho(via); ok {
-				u.Terminals[via] = v
+		own := ident.Node(r.Terminal) == s.self
+		if own {
+			via := ""
+			if a, _, ok := s.appLoginOf(r.Terminal); ok {
+				via = s.usageVia(a)
 			}
+			u.Rows[i].Via = via
 		}
-		u.Rows[i].Terminal, u.Rows[i].Via = who, via
-		u.Terminals[who] = w
-		name(r.Node)
+		name(r.Terminal, own)
+		name(u.Rows[i].Via, own)
+		name(r.Node, false)
 	}
 }
 
