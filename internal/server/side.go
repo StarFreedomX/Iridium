@@ -425,5 +425,5 @@ func anothers(x api.Session, p person, by map[string]api.Session) bool {
 		}
 		x = up
 	}
-	return x.Opener != "" && x.Opener != p.login && x.Opener != p.id
+	return x.Opener != "" && x.Opener != p.id
 }
