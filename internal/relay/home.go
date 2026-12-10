@@ -18,6 +18,10 @@ type home interface {
 	// words are Iridium's words for session to now, keep keeping its ledger once they were given
 	// (ownWords).
 	words(to string, call bool, work workAt, evs []string) (w assemble.Iridium, keep func())
+	// give makes w, those words for an input of kind (session.CallWords, CallTell), part of what
+	// is given: written in it here (its <iridium>), or carried by its call c for the Iridium that
+	// runs it to write with its own (Linked).
+	give(w assemble.Iridium, kind string, c *session.Call) assemble.Part
 	// note keeps line, an event, for session id's next Iridium's words.
 	note(id, line string)
 	// self: session id's agent changed what of itself (Own).
@@ -49,6 +53,9 @@ type ownHome struct{ r *Relay }
 func (h ownHome) words(to string, call bool, work workAt, evs []string) (assemble.Iridium, func()) {
 	return h.r.ownWords(to, call, work, evs...)
 }
+func (h ownHome) give(w assemble.Iridium, _ string, _ *session.Call) assemble.Part {
+	return h.r.compose.Iridium(w)
+}
 func (h ownHome) note(id, line string)          { h.r.noteFor(id, line) }
 func (h ownHome) self(id string, what []string) { h.r.own(id, what...) }
 func (h ownHome) started(n session.Notice)      { h.r.started(n) }
@@ -61,13 +68,17 @@ func (h ownHome) folder(c *assemble.Channel, ch string, cl *ledger.Channel, had 
 func (ownHome) files(context.Context, string, []api.FileRef, []*string) {} // read where they are
 
 // farHome: another Iridium runs it, which keeps its ledger and says Iridium's words to it (none
-// here but the events evs); a channel's words name this Iridium, and its folder as that one
-// reaches it, written whole (<computer>@<this one's name>:<path>; kumo, 2026-12-09); its files are put there
-// (putFiles).
+// here but the events evs, carried by the call: give); a channel's words name this Iridium, and
+// its folder as that one reaches it, written whole (<computer>@<this one's name>:<path>; kumo,
+// 2026-12-09); its files are put there (putFiles).
 type farHome struct{ r *Relay }
 
 func (farHome) words(_ string, _ bool, _ workAt, evs []string) (assemble.Iridium, func()) {
 	return assemble.Iridium{Events: evs}, func() {}
+}
+func (farHome) give(w assemble.Iridium, kind string, c *session.Call) assemble.Part {
+	c.Kind, c.Events = kind, w.Events
+	return assemble.Part{}
 }
 func (farHome) note(string, string)    {}
 func (farHome) self(string, []string)  {}

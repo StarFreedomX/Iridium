@@ -214,17 +214,12 @@ func (r *Relay) tell(ctx context.Context, to string, c *route.Call, after string
 	if c != nil {
 		work = workAt{Channel: c.Channel, New: true}
 	}
-	w, keep := r.home(to).words(to, false, work, evs)
-	in := assemble.Of(r.compose.Iridium(w))
-	if in.Empty() {
+	h := r.home(to)
+	w, keep := h.words(to, false, work, evs)
+	if w.Empty() {
 		return nil
 	}
 	id := session.NewInputID()
-	if rec, err := json.Marshal(in.Record()); err == nil {
-		if err := r.st.AddInjection(store.Injection{Session: to, Input: id, Record: string(rec)}); err != nil {
-			r.logf("relay: keeping what %s was told: %v", to, err)
-		}
-	}
 	from := session.FromTag(FromIridium)
 	if c == nil {
 		p := r.payerOf(to, nil) // no channel's words: its opener's, else Iridium's own
@@ -238,6 +233,12 @@ func (r *Relay) tell(ctx context.Context, to string, c *route.Call, after string
 			r.logf("relay: channel %s: keeping the call of %s: %v", c.Channel, to, err)
 		}
 		from = r.callerOf(to, *c, after)
+	}
+	in := assemble.Of(h.give(w, session.CallTell, &from))
+	if rec, err := json.Marshal(in.Record()); err == nil && !in.Empty() {
+		if err := r.st.AddInjection(store.Injection{Session: to, Input: id, Record: string(rec)}); err != nil {
+			r.logf("relay: keeping what %s was told: %v", to, err)
+		}
 	}
 	if _, _, err := r.ss.SendAs(ctx, to, id, in.String(), from, true); err != nil {
 		if made.ID != 0 {

@@ -263,8 +263,10 @@ func (r *Relay) Deliver(ctx context.Context, d Delivery) (bool, error) {
 		o := r.host.JoinedOrigin(to, *d.Origin)
 		work.For = &o
 	}
-	iw, keep := r.home(to).words(to, true, work, evs)
-	in := assemble.Of(r.compose.Iridium(iw), r.compose.Channel(cw))
+	h := r.home(to)
+	iw, keep := h.words(to, true, work, evs)
+	sc := session.Call{Channel: ch, Seq: seq, From: d.From}
+	in := assemble.Of(h.give(iw, session.CallWords, &sc), r.compose.Channel(cw))
 	id := session.NewInputID()
 	var givenAt int64
 	r.log.Given(func(at int64) { givenAt = at })
@@ -301,7 +303,7 @@ func (r *Relay) Deliver(ctx context.Context, d Delivery) (bool, error) {
 		p := r.payerOf(to, person)
 		payer = &p
 	}
-	_, queued, err := r.ss.SendAs(ctx, to, id, in.String(), r.host.CallBy(session.Call{Channel: ch, Seq: seq, From: d.From}, payer), steer, imagesOf(runFiles, d.Images)...)
+	_, queued, err := r.ss.SendAs(ctx, to, id, in.String(), r.host.CallBy(sc, payer), steer, imagesOf(runFiles, d.Images)...)
 	if err != nil {
 		r.route.Drop(c)
 		r.host.UnnoteInput(id)

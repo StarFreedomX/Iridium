@@ -122,7 +122,7 @@ func (r *Remote) Attach(ctx context.Context, c Conn) error {
 	if err := greeting(m.Hello, func(h Hello) bool { return slices.Contains(h.Gives, TakesIr) }); err != nil {
 		return refuse(c, fmt.Errorf("sessions: app %s: %w", r.App, err))
 	}
-	hello := Hello{Takes: r.Takes, Node: r.Node}
+	hello := Hello{Takes: r.Takes, Node: r.Node, Wire: WireNow}
 	if r.Name != nil {
 		hello.Name = r.Name()
 	}

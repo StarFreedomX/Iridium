@@ -78,6 +78,8 @@ func (h relayHost) EndpointName(id string) string {
 }
 
 // Far is the router's (sessions.Router.Far): the relay's home of each session (relay.home).
+func (h relayHost) IrNode(ir string) string { return h.s.callerApp(ir) }
+
 func (h relayHost) Far(id string) (string, bool) {
 	app := h.s.far.Far(id)
 	return app, app != ""

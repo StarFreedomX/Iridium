@@ -109,7 +109,7 @@ Iridium 不是频道成员，不在频道里写消息（kumo，2026-12-07）：`
   - 新回合的工作频道和上一个回合的不同：`event-work-moved`，带旧频道的 ID。第一个回合、没变都不说；插进来的别的频道的叫起不算换。
   - 别的频道的叫起插进当前回合：`event-joined-from`，在那个频道的话前面一行。
   - 4 里往自己当前回合的工作频道发：照发，回执末尾加 `posted-in-work` 一行（接在 `Unseen` 后面，旧的 `ir` 也会印出来）。
-  - 上一个回合的工作频道和没说过的压缩次数记在会话的账上（`Work`、`Compacted`），重启后还在。另一台 Iridium 叫起的也给（kumo #180，2026-12-11：同原生）：工作频道按跑它的这台的写法记（`<那台>/<频道>`）；行里的频道 ID 按这个回合的 `ir` 认的写，那台的回合里那台自己的频道不带前缀（`relay.idAt`）。
+  - 上一个回合的工作频道和没说过的压缩次数记在会话的账上（`Work`、`Compacted`），重启后还在。另一台 Iridium 叫起的也给（kumo #180，2026-12-11：同原生）：工作频道按跑它的这台的写法记（`<那台的节点 ID>/<频道>`，调用的 `Ir` 是 Link 的编号，经 `callerApp` 换成节点 ID）；行里的频道 ID 按这个回合的 `ir` 认的写，那台的回合里那台自己的频道不带前缀（`relay.idAt`）。
 
 ### 电脑
 
@@ -171,7 +171,7 @@ Satori 层（Identity、Channels、Records）
 
 代码：`internal/relay/words.go`（Facts、Composer、账的比较）、`internal/ctx/ledger`（账的类型和接口）、`internal/store/ledger.go`（库里的账）、`internal/ctx/assemble`（拼）、`internal/prompts/templates/*.tmpl`（字）、`internal/server/inputs.go`（Facts 的实现）。只有 `assemble` 能引 `prompts`（boundary_test）。
 
-- 跨 Ir：频道在哪台，哪台拼频道的话、记频道的账（`<channel ir="那台">`）；跑它的那台拼系统提示和 Ir 的话、记会话的账（`relay.Linked`）：频道那台的 `<iridium>` 只有事件（邀请后的招呼等），跑它的那台把自己的话和这些事件拼成一个 `<iridium>`，放在频道的话前面，同原生（第一次就有 `<todo>`）。压缩、重启的通知由跑它的那台转过去。
+- 跨 Ir：频道在哪台，哪台拼频道的话、记频道的账（`<channel ir="那台">`）；跑它的那台拼系统提示和 Ir 的话、记会话的账（`relay.Linked`）：频道那台不写 `<iridium>`，它的事件（邀请后的招呼等）和这是叫起还是 Ir 的话，随调用的字段带过去（`session.Call` 的 `events`、`kind`），跑它的那台只读字段，把自己的话和这些事件拼成一个 `<iridium>`，放在频道的话前面，同原生（第一次就有 `<todo>`）。压缩、重启的通知由跑它的那台转过去。
 - `prompts/texts/` 109 个碎片合成 8 个模板文件：`self` `glossary` `rules` `ir` `profile`（role、memory）、`iridium`、`channel`、`lines`（附件、拒绝的说明）。
 
 ### 记账

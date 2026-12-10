@@ -156,7 +156,7 @@ func (f *Feed) tap(t func(session.Notice)) (stop func()) {
 func Serve(ctx context.Context, c Conn, local Sessions, feed *Feed, h *hub.Hub, p Peer, version, node string, logf func(string, ...any)) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	if err := c.Write(ctx, Msg{Hello: &Hello{Node: node, Methods: Methods(), Version: version, Gives: []string{TakesIr}, OwnIDs: true}}); err != nil {
+	if err := c.Write(ctx, Msg{Hello: &Hello{Node: node, Methods: Methods(), Version: version, Gives: []string{TakesIr}, OwnIDs: true, Wire: WireNow}}); err != nil {
 		return err
 	}
 	var mu sync.Mutex

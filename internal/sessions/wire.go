@@ -70,14 +70,21 @@ type Hello struct {
 	// records of such a one to A's (server openPending). Delete once every Iridium is past
 	// 0.2.121.
 	OwnIDs bool `json:"own_ids,omitempty"`
+	// Wire (each's): the version of what the connection carries (WireNow); one older is refused.
+	Wire int `json:"wire,omitempty"`
 }
+
+// WireNow is the version of what a connection carries: 1 (0.2.128), the Iridium's words of a
+// call's input as the call's fields (session.Call's Kind, Events), never written in its text.
+const WireNow = 1
 
 // HelloWait is how long A waits for B's hello once connected.
 var HelloWait = 30 * time.Second
 
-// ErrPeerOld: the other Iridium is before 0.2.126: no hello of its node ID (Hello.Node), of what
-// it gives or takes (TakesIr). It is refused as it connects, never served by halves.
-var ErrPeerOld = errors.New("the other Iridium is older than 0.2.126: upgrade it to link with this one")
+// ErrPeerOld: the other Iridium is before 0.2.128: no hello of its node ID (Hello.Node), of what
+// it gives or takes (TakesIr), of what the connection carries (Wire). It is refused as it
+// connects, never served by halves.
+var ErrPeerOld = errors.New("the other Iridium is older than 0.2.128: upgrade it to link with this one")
 
 // ErrRenamed: the other Iridium's app here was renamed to its node ID as it said it (Hello.Node):
 // the connection ends, and is made again by that ID.
@@ -90,6 +97,8 @@ func greeting(h *Hello, takes func(Hello) bool) error {
 		return ErrPeerOld
 	case h.Node == "":
 		return fmt.Errorf("%w (no node ID in its hello)", ErrPeerOld)
+	case h.Wire < WireNow:
+		return fmt.Errorf("%w (its connection's version %d)", ErrPeerOld, h.Wire)
 	}
 	return nil
 }

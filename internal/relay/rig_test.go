@@ -245,6 +245,7 @@ func (h *fakeHost) ChannelName(ch string) string      { return "room " + ch }
 func (h *fakeHost) Title(ch string) string            { return ch }
 func (h *fakeHost) Mask(text string) string           { return text }
 func (h *fakeHost) EndpointName(id string) string     { return id }
+func (h *fakeHost) IrNode(ir string) string           { return "node-" + ir }
 func (h *fakeHost) Far(id string) (string, bool) {
 	if h.far[id] {
 		return "east", true

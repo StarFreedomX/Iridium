@@ -572,7 +572,7 @@ func attachStatePeer(t *testing.T, r *Remote) *pipe {
 	done := make(chan struct{})
 	go func() { defer close(done); _ = r.Attach(ctx, b) }()
 	t.Cleanup(func() { cancel(); <-done })
-	a.out <- Msg{Hello: &Hello{Gives: []string{TakesIr}, Methods: []string{"State", "SetEffort"}, Node: nodeA}}
+	a.out <- Msg{Hello: &Hello{Gives: []string{TakesIr}, Methods: []string{"State", "SetEffort"}, Node: nodeA, Wire: WireNow}}
 	<-a.in // subscription
 	<-a.in // hello
 	return a
@@ -701,8 +701,8 @@ func TestRemoteHelloBeforeCalls(t *testing.T) {
 	}
 }
 
-// Each hello says its sender's node ID (Hello.Node): one without it is an older Iridium's,
-// refused either way (ErrPeerOld). B, told A's, renames its app of it (OnNode: ErrRenamed), says
+// Each hello says its sender's node ID (Hello.Node) and its connection's version (Wire): one
+// without either is an older Iridium's, refused either way (ErrPeerOld). B, told A's, renames its app of it (OnNode: ErrRenamed), says
 // its own hello all the same, for A to do as much, and ends the connection.
 func TestHelloNode(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
@@ -710,13 +710,23 @@ func TestHelloNode(t *testing.T) {
 	local := &fake{}
 	// A says none: B refuses it.
 	a, b := pipes()
-	if err := a.Write(ctx, Msg{Hello: &Hello{Methods: Methods(), Gives: []string{TakesIr}}}); err != nil {
+	if err := a.Write(ctx, Msg{Hello: &Hello{Methods: Methods(), Gives: []string{TakesIr}, Wire: WireNow}}); err != nil {
 		t.Fatal(err)
 	}
 	r := NewRemote("peer")
 	r.Takes, r.Node = []string{TakesIr}, nodeB
 	if err := r.Attach(ctx, b); !errors.Is(err, ErrPeerOld) {
 		t.Fatalf("A's hello with no node: %v", err)
+	}
+	// A says its node, of an older connection (Wire): refused as well.
+	a, b = pipes()
+	if err := a.Write(ctx, Msg{Hello: &Hello{Methods: Methods(), Gives: []string{TakesIr}, Node: nodeA}}); err != nil {
+		t.Fatal(err)
+	}
+	r = NewRemote("peer")
+	r.Takes, r.Node = []string{TakesIr}, nodeB
+	if err := r.Attach(ctx, b); !errors.Is(err, ErrPeerOld) {
+		t.Fatalf("A's hello of an older connection: %v", err)
 	}
 	// B says none: A refuses it.
 	a, b = pipes()

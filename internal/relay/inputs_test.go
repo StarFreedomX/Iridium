@@ -293,9 +293,9 @@ func TestTwentyMessages(t *testing.T) {
 }
 
 // Across Iridiums (docs/inputs.md "跨 Ir"): an agent another Iridium runs is given the channel's
-// words alone, on this one's (ir), the session's words that Iridium's (Linked there: one <iridium>
-// with this one's events, its work channel that one's); its compaction, told here, gives this
-// channel again.
+// words alone, on this one's (ir), its events carried by the call (Kind, Events); the session's
+// words that Iridium's (Linked there: one <iridium> with this one's events, its work channel this
+// one's as that one names it); its compaction, told here, gives this channel again.
 func TestAcrossIridiums(t *testing.T) {
 	g := newRig(t)
 	g.channel("c1", 0, "a")
@@ -305,6 +305,9 @@ func TestAcrossIridiums(t *testing.T) {
 	if strings.Contains(got, "<iridium>") || !strings.HasPrefix(got, `<channel id="c1" name="room c1" ir="here">`) {
 		t.Errorf("far:\n%s", got)
 	}
+	if sent := g.ss.given("a"); sent[len(sent)-1].call.Kind != session.CallWords {
+		t.Errorf("far, its call: %+v", sent[len(sent)-1].call)
+	}
 	if got := g.call("c1", "a", "two"); strings.Contains(got, "<members>") {
 		t.Errorf("again:\n%s", got)
 	}
@@ -312,11 +315,12 @@ func TestAcrossIridiums(t *testing.T) {
 	if got := g.call("c1", "a", "three"); !strings.Contains(got, "<members>") {
 		t.Errorf("after its compaction:\n%s", got)
 	}
-	// The Iridium that runs it (l1 calling, its channels c9, c8): its own words with those it is
-	// given, in one <iridium> where that one's has events (a greet).
+	// The Iridium that runs it, called by link l1 to node node-l1 (its channels c9, c8): its own
+	// words with those it is given, in one <iridium> where the call has events (a greet).
 	g.h.far = nil
 	in := `<channel id="c9" ir="there">x</channel>`
-	if got, keep := g.r.Linked("a", "l1", "c9", in, nil); got != in {
+	c9 := session.Call{Ir: "l1", Channel: "c9", Kind: session.CallWords}
+	if got, keep := g.r.Linked("a", c9, in, nil); got != in {
 		t.Errorf("a new one told something: %q", got)
 	} else {
 		keep()
@@ -324,18 +328,21 @@ func TestAcrossIridiums(t *testing.T) {
 	s := f.self["a"]
 	s.Self.Persona, s.Color = "a reviewer", ""
 	f.self["a"] = s
-	got, keep := g.r.Linked("a", "l1", "c9", "<iridium>\nkumo invited you to this channel: greet\n</iridium>\n"+in, nil)
+	greet := c9
+	greet.Events = []string{"kumo invited you to this channel: greet"}
+	got, keep := g.r.Linked("a", greet, in, nil)
 	if strings.Count(got, "<iridium>") != 1 || !strings.Contains(got, "reviewer") || !strings.Contains(got, "<todo>choose your colour") || !strings.Contains(got, "kumo invited you") || !strings.HasSuffix(got, "</iridium>\n"+in) {
 		t.Errorf("its Iridium's words: %q", got)
 	}
 	keep()
-	if got, _ := g.r.Linked("a", "l1", "c9", in, nil); got != in {
+	if got, _ := g.r.Linked("a", c9, in, nil); got != in {
 		t.Errorf("told twice: %q", got)
 	}
-	// Compacted, then called in c8: told where its turn's output goes, c9 as l1's ir names it.
+	// Compacted, then called in c8: told where its turn's output goes, by the channels' names
+	// (their IDs here node-l1's), c9 as l1's ir names it.
 	g.notice("a", "", session.Notice{Kind: session.NoticeCompacted})
-	got, _ = g.r.Linked("a", "l1", "c8", in, nil)
-	if !strings.Contains(got, "posted to your work channel, room l1/c8;") || !strings.Contains(got, "To post in room l1/c9: message.create channel_id=c9\n") {
+	got, _ = g.r.Linked("a", session.Call{Ir: "l1", Channel: "c8", Kind: session.CallWords}, in, nil)
+	if !strings.Contains(got, "posted to your work channel, room node-l1/c8;") || !strings.Contains(got, "To post in room node-l1/c9: message.create channel_id=c9\n") {
 		t.Errorf("its work channel: %q", got)
 	}
 }
