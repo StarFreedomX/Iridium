@@ -159,15 +159,9 @@ func (l localSessions) sendLinked(ctx context.Context, id, want, text string, ca
 	if err != nil {
 		s.logf("server: %s: keeping the call of %s from %s: %v", id, call.Channel, call.Ir, err)
 	}
-	// A channel's words from there: this Iridium's of the session go before them.
-	keep := func() {}
-	if call.Channel != "" && strings.HasPrefix(text, "<channel ") {
-		var words string
-		o := s.linkCallOrigin(call)
-		if words, keep = s.relay.IridiumAs(id, true, &o); words != "" {
-			text = words + "\n" + text
-		}
-	}
+	// A channel's words or Iridium's from there: this Iridium's of the session with them.
+	o := s.linkCallOrigin(call)
+	text, keep := s.relay.Linked(id, call.Ir, call.Channel, text, &o)
 	input, queued, err := l.Manager.SendAs(ctx, id, want, text, call, steer, images...)
 	if err != nil && c.ID != 0 {
 		s.route.Drop(c)

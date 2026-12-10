@@ -76,6 +76,21 @@ func IridiumPart(w Iridium) Part {
 	return p
 }
 
+// IridiumEvents are the events of the <iridium> text begins with (IridiumPart's: another
+// Iridium's words to a session this one runs, its events alone) and what follows it; none: nil
+// and text.
+func IridiumEvents(text string) (evs []string, rest string) {
+	body, ok := strings.CutPrefix(text, "<iridium>\n")
+	if !ok {
+		return nil, text
+	}
+	inner, after, ok := strings.Cut(body, "\n</iridium>")
+	if !ok {
+		return nil, text
+	}
+	return []string{inner}, strings.TrimPrefix(after, "\n")
+}
+
 // Computer is a computer the person a turn is for may use: by the name ir sh takes (@<name> this
 // Iridium's host), its system ("linux", "darwin", "windows"; "" not known), not connected now.
 type Computer struct {
