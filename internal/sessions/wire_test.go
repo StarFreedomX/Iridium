@@ -3,6 +3,7 @@ package sessions
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -86,4 +87,31 @@ func TestWSPingBetweenFrames(t *testing.T) {
 		t.Fatalf("a ping took %v while a message took %v", ping, took)
 	}
 	t.Logf("a ping took %v while a message took %v", ping, took)
+}
+
+// An Iridium refused as older (B's Attach: ErrPeerOld) reads why as the connection closes:
+// ErrHereOld, which its link dials again less often for (link's driveSessions).
+func TestWSRefusedOld(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ws, err := websocket.Accept(w, r, nil)
+		if err != nil {
+			return
+		}
+		defer ws.CloseNow()
+		_ = NewRemote("an app with a rather long name that goes on and on").Attach(r.Context(), &WS{C: ws})
+	}))
+	defer srv.Close()
+	ctx := t.Context()
+	c, _, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(srv.URL, "http"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.CloseNow()
+	a := &WS{C: c}
+	if err := a.Write(ctx, Msg{Hello: &Hello{Methods: Methods(), Node: "node-a"}}); err != nil { // no Wire: older
+		t.Fatal(err)
+	}
+	if _, err := a.Read(ctx); !errors.Is(err, ErrHereOld) {
+		t.Fatalf("refused as older: %v", err)
+	}
 }

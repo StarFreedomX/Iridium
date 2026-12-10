@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/coder/websocket"
@@ -84,6 +85,10 @@ var HelloWait = 30 * time.Second
 // connection carries (Wire), or an older one. It is refused as it connects, never served by
 // halves; said with both versions (greeting), never with a release's, which may not be one.
 var ErrPeerOld = errors.New("the other Iridium is older than this one: upgrade it to link with this one")
+
+// ErrHereOld: this Iridium is older than the other one, which refused it as ErrPeerOld (its
+// connection closed, the reason saying so: WS.Read).
+var ErrHereOld = errors.New("this Iridium is older than the other one: upgrade it to link with that one")
 
 // ErrRenamed: the other Iridium's app here was renamed to its node ID as it said it (Hello.Node):
 // the connection ends, and is made again by that ID.
@@ -239,6 +244,9 @@ func (w *WS) Refuse(reason string) {
 func (w *WS) Read(ctx context.Context) (Msg, error) {
 	var m Msg
 	_, b, err := w.C.Read(ctx)
+	if ce := (websocket.CloseError{}); errors.As(err, &ce) && ce.Code == websocket.StatusPolicyViolation && strings.Contains(ce.Reason, ErrPeerOld.Error()) {
+		return m, fmt.Errorf("%w (%s)", ErrHereOld, ce.Reason)
+	}
 	if err != nil {
 		return m, err
 	}

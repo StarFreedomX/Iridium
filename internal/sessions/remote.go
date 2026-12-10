@@ -120,7 +120,8 @@ func (r *Remote) Attach(ctx context.Context, c Conn) error {
 		return err
 	}
 	if err := greeting(m.Hello); err != nil {
-		return refuse(c, fmt.Errorf("sessions: app %s: %w", r.App, err))
+		// The reason told it starts with why (WS.Read on its side reads it), the app after.
+		return fmt.Errorf("sessions: app %s: %w", r.App, refuse(c, err))
 	}
 	hello := Hello{Takes: r.Takes, Node: r.Node, Wire: WireNow}
 	if r.Name != nil {

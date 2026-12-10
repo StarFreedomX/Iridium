@@ -125,9 +125,13 @@ func (s *Server) linkSessions(w http.ResponseWriter, r *http.Request) {
 	if machine := r.Header.Get(revive.MachineHeader); machine != "" && s.st.Kept(reviveDone(c.App)) == "" {
 		go s.reviveAt(c.App, machine)
 	}
+	// A failure logged once, till it is another (one refused as of another version dials again
+	// and again: link's driveSessions).
 	rm := s.far.Remote(c.App)
 	if err := rm.Attach(r.Context(), &sessions.WS{C: ws}); err != nil && r.Context().Err() == nil {
-		s.logf("server: sessions of app %s: %v", c.App, err)
+		if was, _ := s.farSaid.Swap(c.App, err.Error()); was != err.Error() {
+			s.logf("server: sessions of app %s: %v", c.App, err)
+		}
 	}
 }
 
