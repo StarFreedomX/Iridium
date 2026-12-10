@@ -10,14 +10,12 @@ import type { App, Login, Script } from "../src/api/types.gen";
 import { msgOf } from "../src/chat/channel/lib";
 import { GroupView, personWho } from "../src/chat/channel/page";
 import { grouped, ordered } from "../src/chat/channel/rows";
-import { knowSelf } from "../src/who";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 // This Iridium "home": its people "home/<login>".
 const APPS: App[] = [{ id: "home", name: "ir_web", online: true, usedToday: 0, web: true }];
 const ME = { id: "home/o1", name: "kumo", app: "home", node: "home", login: "o1", local: true, public: false, usedToday: 0 };
-knowSelf(ME.node);
 
 let client: QueryClient;
 let fetched: typeof fetch;

@@ -159,10 +159,8 @@ describe("the list", () => {
 });
 
 import { didOf } from "../src/chat/channel/lib";
-import { knowSelf } from "../src/who";
 
 // This Iridium's node (Me.node): its agents "home/agent:<session>".
-knowSelf("home");
 
 describe("didOf", () => {
   test("reads what the agent did from the element after the words", () => {

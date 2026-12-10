@@ -106,7 +106,7 @@ describe("a node's channel", () => {
 
 describe("made and moved there (docs/link.md \"对方 agent 的操作\")", () => {
   test("a channel made in its group: channel.create of bee/1, its id bee/…, its rows read again", async () => {
-    knowMe({ id: "home/me", app: "home", login: "me", node: "home" });
+    knowMe({ id: "home/me", app: "home", login: "me" });
     const sent: { url: string; body?: unknown }[] = [];
     const was = globalThis.fetch;
     globalThis.fetch = (async (u: RequestInfo | URL, init?: RequestInit) => {

@@ -17,10 +17,8 @@ import "../src/chat/forwardpage";
 import { clipFrom, clipOf, fetchFwd, sendForm } from "../src/chat/fwdclip";
 import { fwdLink, fwdRefs, hasFwd, } from "../src/chat/fwdlink";
 import { t } from "../src/i18n";
-import { knowSelf } from "../src/who";
 
 // This Iridium's node (Me.node): its agents "home/agent:<session>".
-knowSelf("home");
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 

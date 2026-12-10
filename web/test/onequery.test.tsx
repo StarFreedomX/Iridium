@@ -12,10 +12,8 @@ import type { ChannelMember, Profile, Role, Session, SessionState } from "../src
 import { cardAhead, cardQ, prefetchEdit } from "../src/chat/channel/gate";
 import { agentRow } from "../src/chat/channel/lib";
 import { useRoles } from "../src/roles";
-import { knowSelf } from "../src/who";
 
 // This Iridium's node (Me.node).
-knowSelf("home");
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 

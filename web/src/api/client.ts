@@ -66,7 +66,7 @@ import type { AuthenticatorCode, AuthenticatorSetup, BindPasskey, Device, Device
 import type { Agent, AgentQuota, Quota, QuotaRefresh, SecretInfo, Secrets, SetSecret, Usage } from "./types.gen";
 import type { JoinCode, NewServerLink, ServerLink, ServerLinkPatch } from "./types.gen";
 import { isFar } from "../node";
-import { knowSelf, selfNode } from "../who";
+import { selfNode } from "../who";
 import type { NewTerm, Release, Term, TermPin, TermScreen } from "./types.gen";
 import type { AgentChoices, Block, ChannelMembers, ChannelReads, Injection, ReadsDone, MemberPatch, NewMember } from "./types.gen";
 import type { Favorites, FavoritesPatch, MemberCard, Memory, Profile as Card, ProfilePatch, Recall, RecallHit, Self } from "./types.gen";
@@ -140,11 +140,10 @@ export function speakAs(platform: string, user: string) {
 /** The one looking's ID whole, as /me says it (Me.id: "<node>/<login>", a bot's login's
  *  "<node>/<app>/<login>"); "" till it has, or with no login. */
 let meID = "";
-/** Who the page is, as /me says it: whom it speaks as, its ID, and this Iridium's node (who.ts). */
-export function knowMe(me: Pick<Me, "id" | "app" | "login" | "node">) {
+/** Who the page is, as /me says it: whom it speaks as, and its ID. */
+export function knowMe(me: Pick<Me, "id" | "app" | "login">) {
   speakAs(me.app, me.login || me.app);
   meID = me.login ? me.id : "";
-  knowSelf(me.node);
 }
 export const speaker = () => ({ ...who });
 
@@ -239,7 +238,7 @@ export const escapeSatori = (t: string) => t.replace(/&/g, "&amp;").replace(/</g
 
 let whoAsked: Promise<void> | undefined;
 /** Where a login of this Iridium's people is: its app is this node (Me.node; docs/node.md "身份"). */
-const personAt = async (login: string) => (await whoKnown(), `/v1/internal/apps/${enc(selfNode())}/logins/${enc(login)}`);
+const personAt = (login: string) => `/v1/internal/apps/${enc(selfNode())}/logins/${enc(login)}`;
 /** Satori's standard methods need the login: from /me, once. */
 function whoKnown(): Promise<void> {
   if (who.platform) return Promise.resolve();

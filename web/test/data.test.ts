@@ -28,7 +28,7 @@ afterEach(() => vi.unstubAllGlobals());
 
 describe("api", () => {
   test("send is Satori's message.create, files in its _data; answers go to the card", async () => {
-    knowMe({ id: "home/u1", app: "home", login: "u1", node: "home" });
+    knowMe({ id: "home/u1", app: "home", login: "u1" });
     await api.send("s1", "hi <b>&");
     await api.send("s1", "hi", ["r1"]);
     await api.answer("s1", { card: "ask:s1:q", option: "always" });
@@ -57,7 +57,7 @@ describe("api", () => {
     expect(calls.every((c) => c.headers.get("satori-platform") === "home" && c.headers.get("satori-user-id") === "u1")).toBe(true);
   });
   test("pages are block.list's: newest, before, after; a refusal throws with its error", async () => {
-    knowMe({ id: "home/u1", app: "home", login: "u1", node: "home" });
+    knowMe({ id: "home/u1", app: "home", login: "u1" });
     answer = () => json({ data: [{ id: "5.0", content: "<iridium:user/>hi", created_at: 3 }, { id: "5.1", content: "yes" }], _data: { start: 5, end: 9, more: true } });
     expect(await api.messages("s 1")).toEqual({ blocks: [{ at: "5.0", kind: "user", text: "hi", time: 3 }, { at: "5.1", kind: "assistant", text: "yes" }], start: 5, end: 9, more: true });
     await api.messages("s1", { before: 10 });
@@ -76,7 +76,7 @@ describe("a send lost on the way", () => {
   test("goes again under its id, never without one", async () => {
     vi.useFakeTimers();
     try {
-      knowMe({ id: "home/u1", app: "home", login: "u1", node: "home" });
+      knowMe({ id: "home/u1", app: "home", login: "u1" });
       let n = 0;
       answer = () => (++n === 1 ? Promise.reject(new TypeError("dropped")) : json([{ _data: { input: "i-1" } }]));
       const p = api.send("s1", "hi", undefined, "i-1");

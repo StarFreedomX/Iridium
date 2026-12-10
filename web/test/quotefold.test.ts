@@ -9,10 +9,8 @@ import { oldRead } from "../src/chat/channel/folds";
 import { around } from "../src/chat/channel/jump";
 import { ChannelLog } from "../src/chat/channel/log";
 import { forwardContent, forwardPlain, msgWords, splitForwards, withForwards } from "../src/chat/forward";
-import { knowSelf } from "../src/who";
 
 // This Iridium's node (Me.node): its agents "home/agent:<session>".
-knowSelf("home");
 
 describe("a mention put in", () => {
   test("one space before it unless at a line's start or after one, one after it", () => {

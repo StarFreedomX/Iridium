@@ -13,7 +13,7 @@ let asked: string[] = [];
 let answer: (url: string) => unknown;
 beforeEach(() => {
   asked = [];
-  knowMe({ id: "home/a", app: "home", login: "a", node: "home" });
+  knowMe({ id: "home/a", app: "home", login: "a" });
   vi.stubGlobal("fetch", async (url: string) => {
     asked.push(url);
     const body = answer(url);

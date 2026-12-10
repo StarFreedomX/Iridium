@@ -3,10 +3,8 @@ import { describe, expect, test } from "vitest";
 import type { ChannelMessage } from "../src/api/client";
 import { msgOf, type Msg } from "../src/chat/channel/lib";
 import { betweenAgents, named } from "../src/chat/channel/folds";
-import { knowSelf } from "../src/who";
 
 // This Iridium's node (Me.node): its agents "home/agent:<session>".
-knowSelf("home");
 
 const said = (n: number, session: string, text = "hi", time = n * 10, data: ChannelMessage["_data"] = {}): Msg => msgOf({ id: String(n), content: text, user: { id: `home/agent:${session}`, name: session, _data: { runs: "Claude" } }, created_at: time, _data: { session, ...data } })!;
 

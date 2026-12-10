@@ -13,11 +13,10 @@ import { betweenAgents, named } from "../src/chat/channel/folds";
 import { msgOf, quoteAt, userOf, type Msg } from "../src/chat/channel/lib";
 import { GroupView } from "../src/chat/channel/page";
 import { doneBefore, grouped, openAsks, ordered, senderOf } from "../src/chat/channel/rows";
-import { agentID, agentOfRecord, appPrefix, canOf, CAN_ALL, CAN_NODE, CAN_NONE, knowSelf, localSession, loginID, recordOf, who } from "../src/who";
+import { agentID, agentOfRecord, appPrefix, canOf, CAN_ALL, CAN_NODE, CAN_NONE, localSession, loginID, recordOf, who } from "../src/who";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-knowSelf("home");
 
 const app = (id: string, more: Partial<App>): App => ({ id, name: id, online: true, usedToday: 0, ...more });
 const APPS = [app("otae", { type: "iridium", name: "otae" }), app("koishi", { type: "bot" }), app("home", { web: true })];

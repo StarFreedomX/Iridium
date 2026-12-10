@@ -1,11 +1,9 @@
 import { describe, expect, test } from "vitest";
 import type { Usage, UsageRow } from "../src/api/types.gen";
 import { byVia, groupOf, IRIDIUM, VIA } from "../src/usagevia";
-import { knowSelf } from "../src/who";
 
 // This Iridium "home": its people "home/<login>", their app its node's ID (UsageWho.app); what a
 // row came by (via), an app's ID (bare).
-knowSelf("home");
 
 const row = (terminal: string, via?: string): UsageRow => ({ day: "2026-12-03", terminal, ...(via ? { via } : {}), agent: "claude", model: "m", turns: 1, input: 1, output: 1, cacheRead: 0, cacheWrite: 0 });
 const u: Usage = {

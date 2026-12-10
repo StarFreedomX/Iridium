@@ -43,7 +43,7 @@ afterEach(() => {
 });
 
 beforeEach(() => {
-  knowMe({ id: "home/k1", app: "home", login: "k1", node: "home" });
+  knowMe({ id: "home/k1", app: "home", login: "k1" });
   vi.spyOn(api, "favorites").mockResolvedValue({ channels: [] });
   vi.spyOn(api, "apps").mockResolvedValue({ apps: [BEE_APP], logins: [], invites: [] });
   vi.spyOn(api, "workspaces").mockResolvedValue([]);

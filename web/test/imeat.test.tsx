@@ -25,7 +25,7 @@ const row = (nick: string, session: string): AgentRow => ({ session, member: `ho
 const NICKS = [row("Ann", "s1"), row("Mio", "s2")];
 
 beforeEach(() => {
-  knowMe({ id: "home/k1", app: "home", login: "k1", node: "home" });
+  knowMe({ id: "home/k1", app: "home", login: "k1" });
   vi.spyOn(api, "workspaces").mockResolvedValue([]);
   vi.spyOn(api, "favorites").mockResolvedValue({ channels: [] });
   vi.spyOn(api, "settings").mockResolvedValue({} as never);

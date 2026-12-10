@@ -14,7 +14,6 @@ import { AgentCard, AgentFace } from "../src/chat/channel/members";
 import { t } from "../src/i18n";
 import { fromServer } from "../src/pending";
 import { setCarried } from "../src/store";
-import { knowSelf } from "../src/who";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -22,7 +21,6 @@ const app = (id: string, more: Partial<App>): App => ({ id, name: id, online: tr
 // This Iridium is "home" (Me.node): its agents "home/agent:<session>".
 const APPS = [app("otae", { type: "iridium", name: "otae" }), app("home", { web: true })];
 const ME: Me = { id: "home/o1", name: "kumo", app: "home", node: "home", login: "o1", local: true, public: false, usedToday: 0 };
-knowSelf(ME.node);
 
 const mio: AgentRow = { session: "s1", member: "home/agent:s1", agent: "claude", nick: "Mio", name: "Claude Opus", status: "idle", on: [] };
 const kaede: AgentRow = { session: "k1", member: "otae/agent:k1", agent: "claude", nick: "Kaede", name: "Claude Opus", status: "idle", on: [], node: "otae" };

@@ -11,10 +11,8 @@ import { api, queryClient } from "../src/api/client";
 import type { App, Computer, Login, Me } from "../src/api/types.gen";
 import { t } from "../src/i18n";
 import { ComputerDetail, SettingsWindow } from "../src/manage";
-import { knowSelf } from "../src/who";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-knowSelf("home");
 
 // kumo-test, a guest here (who manages nothing), owner of the Mac; and another guest, not.
 const OWNER: Me = { id: "home/k1", name: "kumo-test", app: "home", node: "home", login: "k1", web: true, guest: true, public: true, usedToday: 0 };

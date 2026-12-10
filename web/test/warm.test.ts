@@ -32,7 +32,7 @@ describe("warmTo", () => {
   let asked: string[] = [];
   beforeEach(() => {
     asked = [];
-    knowMe({ id: "home/u1", app: "home", login: "u1", node: "home" });
+    knowMe({ id: "home/u1", app: "home", login: "u1" });
     // message.list as "<url> <channel> [<direction> <next>]".
     vi.stubGlobal("fetch", async (url: string, init: RequestInit = {}) => {
       const b = typeof init.body === "string" ? JSON.parse(init.body) : undefined;

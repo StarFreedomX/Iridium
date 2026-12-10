@@ -34,7 +34,7 @@ afterEach(() => {
 });
 
 test("pressed: the recorded span determines the rows even if the live tool count is too high", async () => {
-  knowMe({ id: "home/a", app: "home", login: "a", node: "home" });
+  knowMe({ id: "home/a", app: "home", login: "a" });
   const asked: unknown[] = [];
   vi.stubGlobal("fetch", async (_: string, init: RequestInit) => {
     asked.push(JSON.parse(String(init.body)));
@@ -66,7 +66,7 @@ test("pressed: the recorded span determines the rows even if the live tool count
 });
 
 test("step spans persist via collectSpans/restoreSpans and draw without refetching", async () => {
-  knowMe({ id: "home/a", app: "home", login: "a", node: "home" });
+  knowMe({ id: "home/a", app: "home", login: "a" });
   let fetches = 0;
   vi.stubGlobal("fetch", async () => {
     fetches++;

@@ -7,10 +7,8 @@ import type { Sent } from "../src/chats";
 import { msgOf } from "../src/chat/channel/lib";
 import { ChannelLog } from "../src/chat/channel/log";
 import { doneBefore, grouped, ordered } from "../src/chat/channel/rows";
-import { knowSelf } from "../src/who";
 
 // This Iridium's node (Me.node): its agents "home/agent:<session>".
-knowSelf("home");
 
 const agent = (n: number, session: string, content = "hi", data: ChannelMessage["_data"] = {}): ChannelMessage => ({ id: String(n), content, user: { id: `home/agent:${session}`, name: "pi", nick: session, is_bot: true }, created_at: n, _data: { session, ...data } });
 const person = (n: number, content = "hi", input?: string, id = "me"): ChannelMessage => ({ id: String(n), content, user: { id, name: id }, created_at: n, ...(input ? { _data: { input } } : {}) });
