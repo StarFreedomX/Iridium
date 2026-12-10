@@ -51,14 +51,12 @@ type Open struct {
 
 // Peer is the other Iridium as this one serves it.
 type Peer interface {
-	// Owns: session id is one this Iridium runs for it.
-	Owns(id string) bool
-	// Joined: session id, one of this Iridium's own, was put by its agent in a channel of it
-	// (docs/link.md "加入"): it is that one's to drive as one run for it is, but only what is of
-	// its own turns is told it (Theirs), and asked of it (its asks, its usage).
-	Joined(id string) bool
-	// Theirs: turn of session id ("" the one it is at now), or the turn that takes its input
-	// input, is one a call of it began.
+	// Drives: session id is one it drives here: one this Iridium runs for it, or one of this
+	// Iridium's own its agent put in a channel of it (docs/link.md "加入").
+	Drives(id string) bool
+	// Theirs: turn of session id ("" the one it is at now), or its input input, is its: a call of
+	// it began it, or none did and it drives the session (relay.Whose). Of a session's turns
+	// only its own are told it, and its own asks and waiting inputs; its asks alone it answers.
 	Theirs(id, turn, input string) bool
 	// Open makes, or finds again, the session it asks for: its ID.
 	Open(ctx context.Context, o Open) (string, error)
@@ -87,7 +85,7 @@ type Peer interface {
 
 // PeerCalls are the calls of Peer another Iridium may make, made by their names as those of
 // Sessions are (none is written out here); every other is refused. Each checks at its entry what
-// it is of: a session, run for that Iridium (Owns); a folder's file, in a shared group's folder
+// it is of: a session, run for that Iridium; a folder's file, in a shared group's folder
 // (PeerFolders).
 var PeerCalls = map[string]bool{
 	"Open": true, "Close": true, "Choices": true,
@@ -198,7 +196,7 @@ func Serve(ctx context.Context, c Conn, local Sessions, feed *Feed, h *hub.Hub, 
 		var keys []string
 		w := map[string]bool{}
 		for _, id := range ids {
-			if p.Owns(id) || p.Joined(id) {
+			if p.Drives(id) {
 				w[id] = true
 				keys = append(keys, "session:"+id, "context:"+id)
 			}
@@ -226,7 +224,7 @@ func Serve(ctx context.Context, c Conn, local Sessions, feed *Feed, h *hub.Hub, 
 					return c.Write(ctx, Msg{S: id, State: data})
 				case "draft":
 					var d api.DraftEvent
-					if json.Unmarshal(data, &d) != nil || !p.Owns(d.Session) && !p.Theirs(d.Session, "", "") {
+					if json.Unmarshal(data, &d) != nil || !p.Theirs(d.Session, "", "") {
 						return nil
 					}
 					return c.Write(ctx, Msg{S: d.Session, Draft: &d})
@@ -298,8 +296,8 @@ func greeted(ctx context.Context, c Conn, p Peer, watch func([]string)) error {
 }
 
 // answer is call m of p's, made of local if p may: a call of Peer's own (PeerCalls) by its name,
-// each checking at its entry what it is of; else one of Sessions' (PeerMay) of a session run for
-// p (Owns).
+// each checking at its entry what it is of; else one of Sessions' (PeerMay) of a session p drives
+// (Drives).
 func answer(ctx context.Context, local Sessions, p Peer, m Msg) ([]json.RawMessage, error) {
 	if PeerCalls[m.M] {
 		return call(ctx, reflect.ValueOf(p), peerType, m.M, m.A)
@@ -311,10 +309,10 @@ func answer(ctx context.Context, local Sessions, p Peer, m Msg) ([]json.RawMessa
 	if err != nil {
 		return nil, err
 	}
-	if !p.Owns(id) && !p.Joined(id) {
+	if !p.Drives(id) {
 		return nil, session.ErrNotFound // none of its: as if there were none
 	}
-	if !p.Owns(id) && !asksTheirs(p, id, m) {
+	if (m.M == "Answer" || m.M == "AnswerCard") && !p.Theirs(id, "", "") {
 		return nil, session.ErrNotFound // an ask of a turn not its own
 	}
 	// Its usage: of the turns it called alone (localSessions.Usage).
@@ -343,50 +341,23 @@ func answer(ctx context.Context, local Sessions, p Peer, m Msg) ([]json.RawMessa
 	return r, err
 }
 
-// tells: notice n is told p, of a session it joined (Joined) where not one run for it: what is of
-// the session itself (its context, its process, its model); an ask of a turn of its, any
-// withdrawn; what is of a turn, of its own turns alone (Theirs).
+// tells: notice n is told p: of the session itself (its context, its process, its model), an
+// ask withdrawn, all; else what is of its own turns (Theirs: an input taken, the input's; an ask,
+// the turn's at it now).
 func tells(p Peer, n session.Notice) bool {
-	switch {
-	case p.Owns(n.Session):
+	switch n.Kind {
+	case session.NoticeCompacted, session.NoticeStarted, session.NoticeModel, session.NoticeAskDone:
 		return true
-	case n.Kind == session.NoticeCompacted, n.Kind == session.NoticeStarted, n.Kind == session.NoticeModel, n.Kind == session.NoticeAskDone:
-		return true
-	case n.Kind == session.NoticeAsk:
-		return n.Ask != nil && p.AskFor(n.Session, n.Ask.RequestID) != ""
-	case n.Kind == session.NoticeTaken:
+	case session.NoticeTaken:
 		return p.Theirs(n.Session, "", n.Text)
 	}
-	return n.Turn != "" && p.Theirs(n.Session, n.Turn, "")
-}
-
-// asksTheirs: call m, of session id, answers no ask (Answer, AnswerCard) but one of p's own
-// turns.
-func asksTheirs(p Peer, id string, m Msg) bool {
-	request := ""
-	switch {
-	case m.M == "Answer" && len(m.A) > 1:
-		var a api.Answer
-		if json.Unmarshal(m.A[1], &a) != nil {
-			return false
-		}
-		request = a.RequestID
-	case m.M == "AnswerCard":
-		var a api.CardAnswer
-		if json.Unmarshal(m.A[0], &a) != nil {
-			return false
-		}
-		request = strings.TrimPrefix(a.Card, "ask:"+id+":")
-	default:
-		return true
-	}
-	return p.AskFor(id, request) != ""
+	return p.Theirs(n.Session, n.Turn, "")
 }
 
 // withAskFor is ev, a state event of session here (api.StateEvent), as stateAskFor has it; as it
 // is where that changes nothing.
 func withAskFor(p Peer, here string, ev []byte) []byte {
-	if p.Owns(here) && !bytes.Contains(ev, []byte(`"requestId"`)) {
+	if !asksOrWaits(ev) {
 		return ev
 	}
 	var e struct {
@@ -408,32 +379,30 @@ func withAskFor(p Peer, here string, ev []byte) []byte {
 	return b
 }
 
-// stateAskFor is st, a state of session here (api.SessionState), with each of its asks' For; of
-// one p joined (Joined), its own asks and its own inputs waiting in the queue alone.
+// stateAskFor is st, a state of session here (api.SessionState), of p's (Theirs) alone: its asks,
+// each with its For, where the turn at it now is p's; the inputs waiting that are p's.
 func stateAskFor(p Peer, here string, st json.RawMessage) json.RawMessage {
-	owns := p.Owns(here)
-	if owns && !bytes.Contains(st, []byte(`"requestId"`)) {
-		return st
-	}
 	var x api.SessionState
-	if json.Unmarshal(st, &x) != nil || len(x.Asks) == 0 && (owns || len(x.Queue) == 0) {
+	if !asksOrWaits(st) || json.Unmarshal(st, &x) != nil {
 		return st
 	}
-	asks := x.Asks[:0]
-	for _, a := range x.Asks {
-		if a.For = p.AskFor(here, a.RequestID); a.For != "" || owns {
-			asks = append(asks, a)
-		}
+	if !p.Theirs(here, "", "") {
+		x.Asks = nil
 	}
-	x.Asks = asks
-	if !owns {
-		x.Queue = slices.DeleteFunc(x.Queue, func(q api.Queued) bool { return !p.Theirs(here, "", q.ID) })
+	for i := range x.Asks {
+		x.Asks[i].For = p.AskFor(here, x.Asks[i].RequestID)
 	}
+	x.Queue = slices.DeleteFunc(x.Queue, func(q api.Queued) bool { return !p.Theirs(here, "", q.ID) })
 	b, err := json.Marshal(x)
 	if err != nil {
 		return st
 	}
 	return b
+}
+
+// asksOrWaits: a state (or its event), JSON, has an ask or an input waiting.
+func asksOrWaits(st []byte) bool {
+	return bytes.Contains(st, []byte(`"requestId"`)) || bytes.Contains(st, []byte(`"queue":[{`))
 }
 
 // sessionOf is the session call m is of: its first argument, or the one its card names.

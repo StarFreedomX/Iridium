@@ -943,12 +943,35 @@ func (r *Relay) idAt(ch, node string) string {
 }
 
 // Joins: a call of Iridium ir ("" this one) to session id joins the turn its agent is at now
-// (steered into it, as each message says its channel: kumo, 2026-12-07), where that turn is of
-// the same Iridium's calls, or one it began itself; a turn another Iridium called it waits for
-// the end of (queued: docs/link.md "排队"), so that neither's turn takes the other's words.
+// (steered into it, as each message says its channel: kumo, 2026-12-07), where that turn is that
+// Iridium's (Whose); another's it waits for the end of (queued: docs/link.md "排队"), so that
+// neither's turn takes the other's words. At rest it begins one.
 func (r *Relay) Joins(id, ir string) bool {
-	c, ok := r.route.WorkChannel(id)
-	return !ok || c.Ir == ir
+	turn := r.route.Now(id)
+	return turn == "" || r.Whose(id, turn, "") == ir
+}
+
+// Whose is the Iridium (as a call's Ir: a link's ID; "" this one) turn of session id ("" the one
+// it is at now) or its input input is of: that of the call it answers or came with (route.Router
+// Of: one a turn took; for one the agent began itself, the held call it reports on, its home
+// channel); else, a turn of none (or none at rest), the Iridium that drives the session
+// (Host.Drives: the one it is run for, else this one).
+func (r *Relay) Whose(id, turn, input string) string {
+	if input != "" {
+		for _, c := range r.route.Open(id) {
+			if c.Input == input {
+				return c.Ir
+			}
+		}
+		return r.host.Drives(id)
+	}
+	if turn == "" {
+		turn = r.route.Now(id)
+	}
+	if c, ok := r.route.Of(id, turn, nil); ok && turn != "" {
+		return c.Ir
+	}
+	return r.host.Drives(id)
 }
 
 // Linked is the input text another Iridium gives session id here with call (docs/inputs.md "跨

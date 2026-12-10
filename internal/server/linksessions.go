@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"slices"
 	"strings"
 
 	"github.com/coder/websocket"
@@ -16,7 +15,6 @@ import (
 	"github.com/kumoSleeping/iridium/internal/gate"
 	serverlink "github.com/kumoSleeping/iridium/internal/link"
 	"github.com/kumoSleeping/iridium/internal/revive"
-	"github.com/kumoSleeping/iridium/internal/route"
 	"github.com/kumoSleeping/iridium/internal/session"
 	"github.com/kumoSleeping/iridium/internal/sessions"
 )
@@ -162,25 +160,13 @@ func (p linkPeer) Owns(id string) bool {
 // Joined: session id, one of this Iridium's own, put itself in a channel of B's (joinedKey).
 func (p linkPeer) Joined(id string) bool { return p.s.st.Kept(joinedKey(p.whose(), id)) != "" }
 
-// Theirs: turn of session id ("" the one it is at now), or the turn that takes input, took a
-// call of B's (route.Call.Ir).
+// Drives: session id is run for B, or put itself in a channel of B's.
+func (p linkPeer) Drives(id string) bool { return p.Owns(id) || p.Joined(id) }
+
+// Theirs: turn of session id ("" the one it is at now), or its input input, is B's (relay.Whose,
+// as a call's Ir).
 func (p linkPeer) Theirs(id, turn, input string) bool {
-	rt := p.s.route
-	var c route.Call
-	ok := false
-	switch {
-	case input != "":
-		open := rt.Open(id)
-		i := slices.IndexFunc(open, func(c route.Call) bool { return c.Input == input })
-		if ok = i >= 0; ok {
-			c = open[i]
-		}
-	case turn != "":
-		c, ok = rt.Of(id, turn, nil)
-	default:
-		c, ok = rt.WorkChannel(id)
-	}
-	return ok && c.Ir == p.Ir()
+	return p.s.relay.Whose(id, turn, input) == p.Ir()
 }
 
 // joinedKey keeps that session id of this Iridium's own put itself in a channel of whose's

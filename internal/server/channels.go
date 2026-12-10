@@ -1741,6 +1741,12 @@ func (s *Server) memberRemove(w http.ResponseWriter, r *http.Request) {
 	// its folder a moment, then gone).
 	if r.URL.Query().Get("archive") == "1" {
 		id, _ := s.sessionOf(member)
+		// One not started for this channel (brought in from elsewhere: by an ir, or another
+		// Iridium's own agent putting itself in) is only taken out (docs/channels.md "移出").
+		if sp := s.spawnedOf(id); sp == nil || sp.Channel != ch {
+			forbid(w, errors.New("an agent not started for this channel is only taken out, never archived from it"))
+			return
+		}
 		if err := s.usesAgent(c, ch, id); err != nil {
 			s.error(w, err)
 			return

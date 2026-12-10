@@ -357,6 +357,16 @@ func TestAcrossIridiums(t *testing.T) {
 	if !strings.Contains(got, "posted to your work channel, room node-l1/c8;") || !strings.Contains(got, "To post in room node-l1/c9: message.create channel_id=c9\n") {
 		t.Errorf("its work channel: %q", got)
 	}
+	// A turn it began itself is the one's that drives it, this one (Whose): l1's call waits for
+	// its end; at rest it begins one.
+	g.notice("a", "t9", session.Notice{Kind: session.NoticeTurnStart})
+	if g.r.Joins("a", "l1") || !g.r.Joins("a", "") {
+		t.Error("l1's call joins a turn of this one's")
+	}
+	g.notice("a", "t9", session.Notice{Kind: session.NoticeTurnEnd})
+	if !g.r.Joins("a", "l1") {
+		t.Error("l1's call waits at rest")
+	}
 }
 
 // Timing 5, the quota: refused in a turn of a call, the agent is woken once its quota is back,

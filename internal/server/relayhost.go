@@ -43,6 +43,16 @@ func (h relayHost) EndpointName(id string) string {
 // Far is the router's (sessions.Router.Far): the relay's home of each session (relay.home).
 func (h relayHost) IrNode(ir string) string { return h.s.callerApp(ir) }
 
+// Drives: the link of the Iridium session id is run here for (session.DrivenKey), as a call's Ir.
+func (h relayHost) Drives(id string) string {
+	if whose := h.s.drivenFor(id); whose != "" {
+		if l, ok := h.s.linkOfWhose(whose); ok {
+			return l.ID
+		}
+	}
+	return ""
+}
+
 func (h relayHost) Far(id string) (string, bool) {
 	app := h.s.far.Far(id)
 	return app, app != ""

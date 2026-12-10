@@ -902,6 +902,8 @@ func TestLinkJoinItself(t *testing.T) {
 		}
 	}
 
+	// B's people take it out, never archive it: it was not started for B's room.
+	b.want(403, "web", "DELETE", "/v1/internal/channels/"+made.ID+"/members/"+url.PathEscape(ident.AgentOf(b.s.self, sid))+"?archive=1", nil, nil)
 	// It leaves: B's no more, its agent going on at A.
 	a.want(200, "agent-in:"+sid, "DELETE", "/v1/internal/channels/"+room+"/members/self", nil, nil)
 	for end := time.Now().Add(10 * time.Second); a.s.st.Kept(joinedKey(b.s.self, sid)) != ""; time.Sleep(20 * time.Millisecond) {
