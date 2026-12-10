@@ -1,6 +1,6 @@
 # A tag v* builds the release: the web app embedded, one static binary per platform packed as
 # iridium-<os>-<arch>.tar.gz, the desktop app's downloads (iridium-app-*: the binary on Linux and
-# Windows, Iridium.app zipped on macOS, made and signed on a Mac), SHA256SUMS, and the notes: the
+# Windows, Iridium.app zipped on macOS, signed with rcodesign), SHA256SUMS, and the notes: the
 # changelog, then the sizes. `ir update` and the settings page read the latest release
 # (internal/update).
 #
@@ -24,10 +24,10 @@ concurrency:
   group: release-${{ github.ref }}
   cancel-in-progress: ${{ github.ref_type == 'branch' }}
 
-# All at once: the checks, Linux's and Windows' builds (one runner each), and macOS's on a Mac,
-# which bundles and signs the app there too. publish waits for all and puts their files together
-# (scripts/release.sh finish). One runner building every platform took about three and a half
-# minutes, and the Mac waited for it.
+# All at once: the checks, and each platform's build on a Linux runner of its own (pure Go cross
+# compiles; macOS's app is bundled and signed there too, with rcodesign). publish waits for all and
+# puts their files together (scripts/release.sh finish). The Mac runner this took before waited up
+# to 45 minutes for a machine, and the release with it (2026-12-11).
 jobs:
   # The version: a tag's own, or main's beta (none where a release's tag is at the commit).
   version:
@@ -65,11 +65,8 @@ jobs:
     if: needs.version.outputs.version != ''
     strategy:
       matrix:
-        include:
-          - os: linux
-            platforms: linux/amd64 linux/arm64
-          - os: windows
-            platforms: windows/amd64 windows/arm64
+        os: [linux, darwin, windows]
+        arch: [amd64, arm64]
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -100,60 +97,30 @@ jobs:
         env:
           VERSION: ${{ needs.version.outputs.version }}
           RELEASE_BASE: ${{ needs.version.outputs.base }}
-          PLATFORMS: ${{ matrix.platforms }}
+          PLATFORMS: ${{ matrix.os }}/${{ matrix.arch }}
         run: scripts/release.sh "$VERSION" dist build
-      - uses: actions/upload-artifact@v4
-        with:
-          name: dist-${{ matrix.os }}
-          path: dist
-          retention-days: 1
-
-  # macOS's binaries, built on a Mac, then Iridium.app around them, signed whole (ad hoc) with
-  # codesign. A release goes out without the app if that step fails, never without the binaries.
-  mac:
-    needs: version
-    if: needs.version.outputs.version != ''
-    runs-on: macos-latest
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-          cache: npm
-          cache-dependency-path: web/package-lock.json
-      - uses: actions/setup-go@v5
-        with:
-          go-version-file: go.mod
-          cache: false # a tag's cache serves no later tag
-      - name: web
-        working-directory: web
-        run: |
-          npm ci --no-audit --no-fund
-          npm run build
-          npm run build:app
-      - name: build
-        env:
-          VERSION: ${{ needs.version.outputs.version }}
-          RELEASE_BASE: ${{ needs.version.outputs.base }}
-          PLATFORMS: darwin/arm64 darwin/amd64
-          TAR: gtar # the runner's GNU tar: the archives as Linux's (a Mac's own tar has no --owner)
-        run: |
-          command -v gtar >/dev/null || brew install gnu-tar
-          scripts/release.sh "$VERSION" dist build
+      # macOS's: Iridium.app around the binary, signed whole (ad hoc) with rcodesign, pinned by its
+      # sum. A release goes out without the app if this fails, never without the binaries.
       - name: bundle
+        if: matrix.os == 'darwin'
         continue-on-error: true
         env:
           VERSION: ${{ needs.version.outputs.version }}
-        run: scripts/app-bundle.sh "$VERSION" dist
+        run: |
+          f=apple-codesign-0.29.0-x86_64-unknown-linux-musl
+          curl -fsSL -o "$RUNNER_TEMP/$f.tar.gz" "https://github.com/indygreg/apple-platform-rs/releases/download/apple-codesign%2F0.29.0/$f.tar.gz"
+          echo "dbe85cedd8ee4217b64e9a0e4c2aef92ab8bcaaa41f20bde99781ff02e600002  $RUNNER_TEMP/$f.tar.gz" | sha256sum -c
+          tar -xzf "$RUNNER_TEMP/$f.tar.gz" -C "$RUNNER_TEMP"
+          sudo install "$RUNNER_TEMP/$f/rcodesign" /usr/local/bin/
+          scripts/app-bundle.sh "$VERSION" dist
       - uses: actions/upload-artifact@v4
         with:
-          name: dist-mac
+          name: dist-${{ matrix.os }}-${{ matrix.arch }}
           path: dist
           retention-days: 1
 
   publish:
-    needs: [version, check, build, mac]
+    needs: [version, check, build]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:

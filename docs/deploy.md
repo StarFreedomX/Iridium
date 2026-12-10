@@ -41,7 +41,7 @@ systemctl --user enable --now iridium.service
 
 推一个 `v*` 标签，`.github/workflows/release.yml` 构建网页、跑测试，`scripts/release.sh` 出 `iridium-{linux,darwin}-{amd64,arm64}.tar.gz`（静态、去符号）和 `SHA256SUMS`，Release 说明里带大小表。本地试：`scripts/release.sh v0.0.0 /tmp/rel build`（先 `npm run build`）。
 
-CI 里三台机器同时编（2026-11-23，kumo：原来一台编全部平台要三分半，Mac 还要等它）：Linux、Windows 各一台 Linux 机器交叉编（`release.sh … build`，`PLATFORMS` 只给自己的），macOS 在 Mac 上编并打包签名；检查另一台。publish 把三份合起来，`release.sh … finish` 出说明、`SHA256SUMS` 和安装脚本。Mac 签名失败照样发版，只是少了 .app；Mac 编译失败不发。
+CI 里每个平台一台 Linux 机器同时编（`release.sh … build`，`PLATFORMS` 只给自己的，纯 Go 交叉编译），检查另几台。macOS 的两台另把二进制包成 Iridium.app，用 `rcodesign`（0.29.0，按钉死的 sha256 下载）临时签名；签出来和 Mac 上 `codesign` 签的逐字节相同（2026-12-11 核对）。原先 macOS 在 Mac 机器上编和签，那台机器排队最长等过 45 分钟，整个发版跟着等，所以不用了（2026-12-11）。publish 把各份合起来，`release.sh … finish` 出说明、`SHA256SUMS` 和安装脚本。签名失败照样发版，只是少了 .app；编译失败不发。
 
 ## linger：必须开
 
