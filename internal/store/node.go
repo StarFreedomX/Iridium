@@ -313,6 +313,7 @@ type idWriter struct {
 	self   string
 	logins map[string]bool   // logins of the pages (ir_web, or self: run again)
 	bots   map[string]bool   // apps that are no node: bots, computers
+	named  map[string]bool   // first segments of IDs kept ("<app>/…"): apps, a removed one's too
 	nodes  map[string]bool   // other Iridiums linked here
 	others map[string]bool   // a bot's login, by its own ID
 	only   map[string]string // a bot that has one login: that login
@@ -324,7 +325,25 @@ var bareLogin = regexp.MustCompile(`^[a-z2-7]{16}$`)
 var sessionID = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{7,}$`)
 
 func newIDWriter(tx *sql.Tx, self string) (*idWriter, error) {
-	w := &idWriter{self: self, logins: map[string]bool{}, bots: map[string]bool{}, nodes: map[string]bool{}, others: map[string]bool{}, only: map[string]string{}}
+	w := &idWriter{self: self, logins: map[string]bool{}, bots: map[string]bool{}, named: map[string]bool{}, nodes: map[string]bool{}, others: map[string]bool{}, only: map[string]string{}}
+	// A removed Link's words keep its app's ID (their origin; revoking an app leaves what it said):
+	// an app's, never a login's (an Iridium's ID as one of this node's people).
+	for _, c := range idCols {
+		rows, err := tx.Query(`SELECT DISTINCT "` + c.column + `" FROM "` + c.table + `" WHERE "` + c.column + `" LIKE '%/%'`)
+		if err != nil {
+			return nil, fmt.Errorf("%s.%s: %w", c.table, c.column, err)
+		}
+		for rows.Next() {
+			var v string
+			if err := rows.Scan(&v); err != nil {
+				rows.Close()
+				return nil, err
+			}
+			first, _, _ := strings.Cut(v, "/")
+			w.named[first] = true
+		}
+		rows.Close()
+	}
 	rows, err := tx.Query(`SELECT id, type FROM apps`)
 	if err != nil {
 		return nil, err
@@ -409,12 +428,12 @@ func (w *idWriter) botInputs(tx *sql.Tx) (int64, error) {
 }
 
 // login: v is a bare login of the pages: one there, or one removed (an ID no app has, nor a bot's
-// login).
+// login, nor any ID kept begins with).
 func (w *idWriter) login(v string) bool {
 	if w.logins[v] {
 		return true
 	}
-	return bareLogin.MatchString(v) && v != w.self && !w.bots[v] && !w.nodes[v] && !w.others[v]
+	return bareLogin.MatchString(v) && v != w.self && !w.bots[v] && !w.nodes[v] && !w.others[v] && !w.named[v]
 }
 
 // id is identity v written whole (v as it is: whole already, another Iridium's, a word); app: a

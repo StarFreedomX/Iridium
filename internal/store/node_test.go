@@ -17,6 +17,7 @@ const (
 	fxGone   = "zzzzzzzzzzzzzzzz" // a login of ir_web removed since, by its ID alone
 	fxOtae   = "otaeotaeotaeotae"
 	fxDesk   = "deskdeskdeskdesk" // a computer, kumo's, shared with otae
+	fxOldApp = "c35atpp4mfxxxmov" // a Link removed since: its person's words, by it (origin)
 	fxAgent  = "agent:sess-0001aa"
 	fxAgent2 = "agent:sess-0002bb"
 )
@@ -42,8 +43,8 @@ func nodeFixture(t *testing.T) *Store {
 			[]any{fxAgent, `[{"message":{"from":["ir_web/*","` + fxAgent2 + `","*"]}}]`, fxBot + "/*", fxKumo, fxPeer + "/p1"}},
 		{`INSERT INTO channel_messages (channel, seq, author, kind, text, origin, at) VALUES
 			('c1', 1, ?, 'said', ?, '', 1), ('c1', 2, ?, 'said', 'hi', ?, 1), ('c1', 3, ?, 'said', 'yo', '', 1),
-			('c1', 4, ?, 'said', 'p', ?, 1), ('c1', 5, ?, 'said', 'gone', '', 1)`,
-			[]any{fxKumo, `<at id="` + fxAgent + `"/> look, <at id="agent:<会话>"/> as written`, fxBot + "/u1", fxBot, fxAgent, fxPeer + "/p1", fxPeer, fxGone}},
+			('c1', 4, ?, 'said', 'p', ?, 1), ('c1', 5, ?, 'said', 'gone', '', 1), ('c1', 6, ?, 'said', 'old', ?, 1)`,
+			[]any{fxKumo, `<at id="` + fxAgent + `"/> look, <at id="agent:<会话>"/> as written`, fxBot + "/u1", fxBot, fxAgent, fxPeer + "/p1", fxPeer, fxGone, fxOldApp + "/hizev6sebkwmhnvi", fxOldApp}},
 		{`INSERT INTO usage (at, terminal, via, session, agent, model, input, output, cache_read, cache_write) VALUES
 			(1, ?, ?, 's', 'claude', 'm', 1, 1, 0, 0), (1, ?, '', 's', 'claude', 'm', 1, 1, 0, 0), (1, ?, ?, 's', 'claude', 'm', 1, 1, 0, 0)`,
 			[]any{fxBot + "/u1", fxBot, fxKumo, fxPeer + "/p1", fxPeer}},
@@ -122,6 +123,7 @@ func TestNodeIDs(t *testing.T) {
 		{`SELECT author FROM channel_messages WHERE seq = 3`, agent},
 		{`SELECT author || ' ' || origin FROM channel_messages WHERE seq = 4`, fxPeer + "/p1 " + fxPeer},
 		{`SELECT author FROM channel_messages WHERE seq = 5`, self + "/" + fxGone},
+		{`SELECT author || ' ' || origin FROM channel_messages WHERE seq = 6`, fxOldApp + "/hizev6sebkwmhnvi " + fxOldApp},
 		{`SELECT triggers FROM channel_members WHERE member = '` + agent + `'`, `[{"message":{"from":["` + self + `/*","` + agent2 + `","*"]}}]`},
 		{`SELECT terminal || ' ' || via FROM usage WHERE terminal LIKE '%/u1'`, bot + "/u1 " + fxBot},
 		{`SELECT terminal FROM usage WHERE via = ''`, kumo},
@@ -190,7 +192,7 @@ func TestRenameApp(t *testing.T) {
 		t.Fatal(err)
 	}
 	const next = "nextnextnextnext"
-	if _, err := s.db.Exec(`INSERT INTO channel_messages (channel, seq, author, kind, text, at) VALUES ('c1', 6, ?, 'said', ?, 1)`,
+	if _, err := s.db.Exec(`INSERT INTO channel_messages (channel, seq, author, kind, text, at) VALUES ('c1', 7, ?, 'said', ?, 1)`,
 		s.Node()+"/"+fxKumo, `<at id="`+fxPeer+`/p1"/> and <at id="`+fxPeer+`"/>, not <at id="`+fxPeer+`x/p1"/>; `+fxPeer+`/p1 as said`); err != nil {
 		t.Fatal(err)
 	}
@@ -209,7 +211,7 @@ func TestRenameApp(t *testing.T) {
 		{`SELECT COUNT(*) FROM logins WHERE app = '` + next + `' AND id = 'p1'`, "1"},
 		{`SELECT COUNT(*) FROM channel_members WHERE member = '` + next + `/p1'`, "1"},
 		{`SELECT author || ' ' || origin FROM channel_messages WHERE seq = 4`, next + "/p1 " + next},
-		{`SELECT text FROM channel_messages WHERE seq = 6`, `<at id="` + next + `/p1"/> and <at id="` + next + `"/>, not <at id="` + fxPeer + `x/p1"/>; ` + fxPeer + `/p1 as said`},
+		{`SELECT text FROM channel_messages WHERE seq = 7`, `<at id="` + next + `/p1"/> and <at id="` + next + `"/>, not <at id="` + fxPeer + `x/p1"/>; ` + fxPeer + `/p1 as said`},
 		{`SELECT terminal || ' ' || via FROM usage WHERE terminal LIKE '%/p1'`, next + "/p1 " + next},
 		{`SELECT value FROM meta WHERE key = 'usagename:` + next + `/p1'`, "P"},
 		{`SELECT value FROM meta WHERE key = 'usageface:` + next + `/p1'`, "ref"},
@@ -221,7 +223,7 @@ func TestRenameApp(t *testing.T) {
 			t.Errorf("%s: %q, want %q", c.q, got, c.want)
 		}
 	}
-	if !s.any(t, `SELECT rowid FROM channel_fts WHERE rowid = (SELECT rowid FROM channel_messages WHERE seq = 6)`) {
+	if !s.any(t, `SELECT rowid FROM channel_fts WHERE rowid = (SELECT rowid FROM channel_messages WHERE seq = 7)`) {
 		t.Error("the message renamed not indexed")
 	}
 }
