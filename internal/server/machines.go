@@ -133,9 +133,7 @@ func (s *Server) machineSeen(id string) {
 // (desktop.prog).
 const desktopProgram = "ir-app "
 
-// ownByApp makes computer id, the desktop app's on machine, the login that app is logged in as
-// (webapp.Web.AppOn), whoever allowed its pairing: a computer belongs to a person, not a guest or
-// guest (kumo, 2026-12-02). With none logged in there, it stays whose it was.
+// ownByApp follows the desktop login until someone explicitly assigns or clears the owner.
 func (s *Server) ownByApp(id, machine string) bool {
 	w := s.web()
 	if w == nil || machine == "" {
@@ -145,19 +143,19 @@ func (s *Server) ownByApp(id, machine string) bool {
 	if login == "" {
 		return false
 	}
-	if info, ok := s.gate().Endpoint(id); !ok || info.Owner == login {
-		return false
-	}
-	if _, err := s.gate().SetOwner(id, login); err != nil {
+	_, changed, err := s.gate().SetAutoOwner(id, login)
+	if err != nil {
 		s.logf("server: %s's owner, the desktop app's login %s: %v", id, login, err)
 		return false
 	}
-	s.logf("server: %s is %s's, the login its desktop app is on", id, login)
-	return true
+	if changed {
+		s.logf("server: %s is %s's, the login its desktop app is on", id, login)
+	}
+	return changed
 }
 
 // appLoggedIn: the desktop app on machine logged in as login (webapp.Config.OnAppDevice): the
-// computer it joined as already is that login's.
+// computer it joined earlier can now follow that login.
 func (s *Server) appLoggedIn(login, machine string) {
 	if s.st == nil {
 		return
@@ -333,7 +331,7 @@ func (s *Server) putOwner(w http.ResponseWriter, r *http.Request) {
 		refuse(w, http.StatusUnprocessableEntity, "no_login", "name the login it is (login), or clear")
 		return
 	}
-	if _, err := s.gate().SetOwner(info.ID, login); err != nil {
+	if _, err := s.gate().SetManualOwner(info.ID, login); err != nil {
 		s.gateDone(w, err)
 		return
 	}

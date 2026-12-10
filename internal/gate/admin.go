@@ -22,18 +22,19 @@ var (
 
 // EndpointInfo is an app or a login of this node as listed: no secrets, no avatar bytes.
 type EndpointInfo struct {
-	ID         string    `json:"id"`
-	Name       string    `json:"name"`
-	Kind       string    `json:"kind"`              // KindPanel (a login of this node) or KindChannel (an app)
-	Type       string    `json:"type,omitempty"`    // an app's type, display only
-	Avatar     string    `json:"avatar,omitempty"`  // URL with a version, for <img src>
-	Owner      string    `json:"owner,omitempty"`   // an app's owner, a login of this node (Endpoint.Owner)
-	Users      []string  `json:"-"`                 // a computer's: whom it is shared with (Endpoint.Users); listed by the server as the caller sees them
-	Aliases    []string  `json:"aliases,omitempty"` // an app's old names (Endpoint.Aliases)
-	Online     int       `json:"online,omitempty"`  // tracked live connections
-	CreatedAt  time.Time `json:"createdAt"`
-	LastSeenAt time.Time `json:"lastSeenAt,omitzero"`
-	ApprovedAt time.Time `json:"approvedAt,omitzero"`
+	ID          string    `json:"id"`
+	Name        string    `json:"name"`
+	Kind        string    `json:"kind"`             // KindPanel (a login of this node) or KindChannel (an app)
+	Type        string    `json:"type,omitempty"`   // an app's type, display only
+	Avatar      string    `json:"avatar,omitempty"` // URL with a version, for <img src>
+	Owner       string    `json:"owner,omitempty"`  // an app's owner, a login of this node (Endpoint.Owner)
+	OwnerManual bool      `json:"-"`
+	Users       []string  `json:"-"`                 // a computer's: whom it is shared with (Endpoint.Users); listed by the server as the caller sees them
+	Aliases     []string  `json:"aliases,omitempty"` // an app's old names (Endpoint.Aliases)
+	Online      int       `json:"online,omitempty"`  // tracked live connections
+	CreatedAt   time.Time `json:"createdAt"`
+	LastSeenAt  time.Time `json:"lastSeenAt,omitzero"`
+	ApprovedAt  time.Time `json:"approvedAt,omitzero"`
 }
 
 // Host: the host's own (HostID).
@@ -63,7 +64,7 @@ type Profile struct {
 }
 
 func infoOf(e Endpoint) EndpointInfo {
-	info := EndpointInfo{ID: e.ID, Name: e.Name, Kind: e.Kind, Type: e.Type, Owner: e.Owner, Users: slices.Clone(e.Users), Aliases: slices.Clone(e.Aliases),
+	info := EndpointInfo{ID: e.ID, Name: e.Name, Kind: e.Kind, Type: e.Type, Owner: e.Owner, OwnerManual: e.OwnerManual, Users: slices.Clone(e.Users), Aliases: slices.Clone(e.Aliases),
 		CreatedAt: e.CreatedAt, LastSeenAt: e.LastSeenAt, ApprovedAt: e.ApprovedAt}
 	if e.AvatarVersion != "" {
 		info.Avatar = "/_ir/avatar/" + e.ID + "?v=" + e.AvatarVersion
@@ -186,27 +187,58 @@ func (g *Gate) SetType(id, typ string) (EndpointInfo, error) {
 	return infoOf(e), nil
 }
 
-// SetOwner makes login (an ID of a login of this node; "" none) app id's owner.
+type ownerSource int
+
+const (
+	ownerPairing ownerSource = iota
+	ownerManual
+	ownerDesktop
+)
+
+// SetOwner sets the owner at pairing. An empty login clears the owner.
 func (g *Gate) SetOwner(id, login string) (EndpointInfo, error) {
+	info, _, err := g.setOwner(id, login, ownerPairing)
+	return info, err
+}
+
+// SetManualOwner keeps login (including no owner) across desktop logins and reconnects.
+func (g *Gate) SetManualOwner(id, login string) (EndpointInfo, error) {
+	info, _, err := g.setOwner(id, login, ownerManual)
+	return info, err
+}
+
+// SetAutoOwner assigns the desktop login unless the owner was set manually. It reports a change.
+func (g *Gate) SetAutoOwner(id, login string) (EndpointInfo, bool, error) {
+	return g.setOwner(id, login, ownerDesktop)
+}
+
+func (g *Gate) setOwner(id, login string, source ownerSource) (EndpointInfo, bool, error) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	e, ok := g.st.endpoints[id]
 	if !ok || e.Kind != KindChannel {
-		return EndpointInfo{}, ErrNotFound
+		return EndpointInfo{}, false, ErrNotFound
+	}
+	if source == ownerDesktop && e.OwnerManual {
+		return infoOf(e), false, nil
 	}
 	if login != "" {
 		if o, ok := g.st.endpoints[login]; !ok || o.Kind != KindPanel {
-			return EndpointInfo{}, ErrNotFound
+			return EndpointInfo{}, false, ErrNotFound
 		}
 	}
-	if e.Owner == login {
-		return infoOf(e), nil
+	if e.Owner != login {
+		e.Owner, e.Users = login, nil
+	} else if source != ownerManual || e.OwnerManual {
+		return infoOf(e), false, nil
 	}
-	e.Owner, e.Users = login, nil
+	if source == ownerManual {
+		e.OwnerManual = true
+	}
 	if err := g.commitLocked(Change{Endpoints: []Endpoint{e}}); err != nil {
-		return EndpointInfo{}, err
+		return EndpointInfo{}, false, err
 	}
-	return infoOf(e), nil
+	return infoOf(e), true, nil
 }
 
 // SetComputerUsers makes users (logins of this node, by ID) whom computer id is shared with, the

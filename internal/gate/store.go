@@ -26,9 +26,10 @@ type Endpoint struct {
 	Kind string `json:"kind"` // KindPanel or KindChannel
 	// Type: an app's type as shown (computer, bot, script…); display only, no rights.
 	Type string `json:"type,omitempty"`
-	// Owner: an app's owner, the login of this node (its ID) that allowed its pairing or took it
-	// later; display only, no rights.
+	// Owner is the ID of the login of this node that owns the app.
 	Owner string `json:"owner,omitempty"`
+	// OwnerManual keeps an explicit assignment or clear across desktop logins and reconnects.
+	OwnerManual bool `json:"ownerManual,omitempty"`
 	// Users: a computer's, the logins of this node (IDs) it is shared with besides its owner; none
 	// again as its owner changes, a login removed leaves them.
 	Users []string `json:"users,omitempty"`
