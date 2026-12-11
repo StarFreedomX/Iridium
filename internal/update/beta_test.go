@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -25,6 +26,7 @@ type releases struct {
 	archives map[string][]byte
 	schema   map[string]int    // the schema a release's notes say (none: 7)
 	base     map[string]string // the release a beta was built on
+	fail     int               // the next looks at a release by its tag that fail (500)
 }
 
 func newReleases(t *testing.T, versions ...string) *releases {
@@ -56,7 +58,10 @@ func newReleases(t *testing.T, versions ...string) *releases {
 			fmt.Fprint(w, "["+strings.Join(out, ",")+"]")
 		case strings.HasPrefix(q.URL.Path, "/repos/o/r/releases/tags/"):
 			v := strings.TrimPrefix(q.URL.Path, "/repos/o/r/releases/tags/")
-			if i := slices.Index(r.list, v); i >= 0 {
+			if r.fail > 0 {
+				r.fail--
+				http.Error(w, "down", http.StatusInternalServerError)
+			} else if i := slices.Index(r.list, v); i >= 0 {
 				fmt.Fprint(w, rel(i, v))
 			} else {
 				http.NotFound(w, q)
@@ -264,7 +269,8 @@ func TestAuto(t *testing.T) {
 // 同步更新: the newest of the releases the Iridiums this one updates with run is installed by
 // itself, Beta 更新 off, a beta too, once it was published after this binary's own; one published
 // before it, one not published (a build from source there) and one that migrates the database are
-// not, nor anything over a build from source here.
+// not, nor anything over a build from source here. It goes in place at once, people at work or not;
+// GitHub not reached, it is said and looked for again at the next tick.
 func TestFollow(t *testing.T) {
 	dir := t.TempDir()
 	exe := filepath.Join(dir, "iridium")
@@ -274,14 +280,16 @@ func TestFollow(t *testing.T) {
 	r.publish(betaB)
 	r.publish("v1.2.1")
 	var follow []string
+	var logged []string
 	restarts := 0
 	opts := func(current string) Options {
 		return Options{Source: "github:o/r", GitHubAPI: r.srv.URL, Current: current, Exe: exe, Follow: func() []string { return follow },
-			Restart: func() error { restarts++; return nil }, Schema: 7, Logf: t.Logf}
+			Restart: func() error { restarts++; return nil }, Schema: 7,
+			Logf: func(f string, a ...any) { logged = append(logged, fmt.Sprintf(f, a...)); t.Logf(f, a...) }}
 	}
 	u := New(opts("v1.2.1"))
 	ctx := context.Background()
-	idle := func() time.Duration { return time.Hour }
+	idle := func() time.Duration { return 0 } // someone at work
 	for _, follow = range [][]string{{betaB}, {"v1.2.2-dev.3+gabc1234"}} {
 		if u.autoStep(ctx, idle); restarts != 0 || u.auto != nil {
 			t.Fatalf("followed %s: %d", follow, restarts)
@@ -300,6 +308,10 @@ func TestFollow(t *testing.T) {
 		t.Fatalf("a build from source followed: %d", restarts)
 	}
 	follow = []string{"b.ccccccc", betaB, betaA, "v1.2.1"} // the newest: betaA, published after c
+	r.fail = 1
+	if u.autoStep(ctx, idle); restarts != 0 || !strings.Contains(strings.Join(logged, "\n"), "500") {
+		t.Fatalf("GitHub not reached: %d %q", restarts, logged)
+	}
 	if u.autoStep(ctx, idle); restarts != 1 {
 		t.Fatalf("not followed: %d", restarts)
 	}
@@ -442,4 +454,38 @@ func TestReleaseNotes(t *testing.T) {
 		kept = append([]string{v}, kept...)
 	}
 	check(Options{Current: betaB, Base: "v1.1.0", Beta: on}, kept[0], notes(kept[:10]...)+"\n\n## zh\n\n仅列最近 10 版\n\n## en\n\nThe latest 10 only")
+}
+
+// Poked, Auto looks at once, not at its next tick.
+func TestPoke(t *testing.T) {
+	dir := t.TempDir()
+	exe := filepath.Join(dir, "iridium")
+	os.WriteFile(exe, []byte("old"), 0o755)
+	r := newReleases(t, "v1.2.1", betaA)
+	r.publish("v1.2.1")
+	r.publish(betaA)
+	var follow atomic.Value
+	follow.Store([]string(nil))
+	asked, restarted := make(chan struct{}, 1), make(chan struct{}, 1)
+	u := New(Options{Source: "github:o/r", GitHubAPI: r.srv.URL, Current: "v1.2.1", Exe: exe, Schema: 7, Logf: t.Logf,
+		Follow: func() []string {
+			v := follow.Load().([]string)
+			select {
+			case asked <- struct{}{}:
+			default:
+			}
+			return v
+		},
+		Restart: func() error { restarted <- struct{}{}; return nil }})
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go u.Auto(ctx, func() time.Duration { return 0 })
+	<-asked // its first look, at none
+	follow.Store([]string{betaA})
+	u.Poke()
+	select {
+	case <-restarted:
+	case <-time.After(autoTick / 2):
+		t.Fatal("not looked at once")
+	}
 }

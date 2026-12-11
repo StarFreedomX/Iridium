@@ -150,7 +150,9 @@ type Updater struct {
 	latest    *Manifest
 	staged    string // the path of a downloaded version not yet in place, "" for none
 	stagedV   string
-	auto      *Manifest             // the beta Auto downloaded, to install once no one is at work
+	auto      *Manifest             // what Auto downloaded, to install once no one is at work
+	autoNow   bool                  // auto is a release followed (同步更新): installed at once
+	poke      chan struct{}         // Poke: Auto looks now
 	looked    time.Time             // when Auto last looked
 	followed  string                // the releases followed (Options.Follow) as Auto last looked, joined
 	etagCache map[string]cachedJSON // URL -> last ETag + raw JSON body
@@ -179,7 +181,7 @@ func New(o Options) *Updater {
 			o.GitHubWeb = "https://github.com"
 		}
 	}
-	return &Updater{o: o, st: api.UpdateState{Current: o.Current, Source: o.Source != "", Phase: "idle"}}
+	return &Updater{o: o, st: api.UpdateState{Current: o.Current, Source: o.Source != "", Phase: "idle"}, poke: make(chan struct{}, 1)}
 }
 
 // State is the update state now.

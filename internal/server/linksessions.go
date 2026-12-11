@@ -178,6 +178,9 @@ func (s *Server) stood(app string, h *sessions.Hello, err error) {
 	// Changed, the pages read the apps again (Version, Old); a refused one dials again and again.
 	if was, _ := s.linkStood.Swap(app, st); was != st {
 		s.terminalsChanged()
+		if was, _ := was.(linkStand); was.Version != st.Version && s.Updater != nil {
+			s.Updater.Poke() // 同步更新: the release followed may have changed
+		}
 	}
 }
 

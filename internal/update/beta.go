@@ -12,9 +12,12 @@ package update
 //
 // 同步更新 (kumo, 2026-12-11; docs/link.md "同步更新"): Auto installs the newest of the releases the
 // Iridiums this one updates with run (Options.Follow, their hellos'), beta or not, with Beta 更新
-// off too, the same way: looked for as soon as one changes, from this one's own source (its GitHub
+// off too: looked for as soon as one changes (Poke), from this one's own source (its GitHub
 // releases, by its tag), never from those Iridiums; only one published after this binary's own (a
-// build from source, not published, follows nothing), never one that touches the database.
+// build from source, not published, follows nothing), never one that touches the database. It is
+// put in place as soon as it is downloaded, people at work or not (kumo #1227: one pressing 更新
+// there restarts it all the same); GitHub not reached, or the download failed, it is said in the
+// log and looked for again at the next tick.
 //
 // The desktop app downloads a beta as it does a release (Prepare) and keeps it for its next launch
 // (MarkNext, InstallNext).
@@ -22,7 +25,9 @@ package update
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -45,6 +50,14 @@ var (
 	trialStarts = 3
 )
 
+// Poke has Auto look now, not at its next tick: a release followed may have changed.
+func (u *Updater) Poke() {
+	select {
+	case u.poke <- struct{}{}:
+	default:
+	}
+}
+
 // Auto installs betas by itself while Beta is on, till ctx ends; idle is how long since a person
 // last did anything on the web page or in the app.
 func (u *Updater) Auto(ctx context.Context, idle func() time.Duration) {
@@ -54,13 +67,15 @@ func (u *Updater) Auto(ctx context.Context, idle func() time.Duration) {
 		case <-ctx.Done():
 			return
 		case <-time.After(autoTick):
+		case <-u.poke:
 		}
 	}
 }
 
 // autoStep is one turn of Auto: off (neither Beta 更新 nor 同步更新), drop what is downloaded; on,
 // look when it is time or the release followed changed, download a newer beta or the release
-// followed, and put one downloaded in place when no one is at work.
+// followed, and put one downloaded in place: a release followed at once, a beta when no one is at
+// work.
 func (u *Updater) autoStep(ctx context.Context, idle func() time.Duration) {
 	if u.o.Source == "" {
 		return
@@ -77,9 +92,9 @@ func (u *Updater) autoStep(ctx context.Context, idle func() time.Duration) {
 		u.autoFetch(ctx, follow)
 	}
 	u.mu.Lock()
-	ready := u.auto != nil
+	ready, now := u.auto != nil, u.autoNow
 	u.mu.Unlock()
-	if ready && idle() >= AutoIdle {
+	if ready && (now || idle() >= AutoIdle) {
 		u.autoInstall(ctx)
 	}
 }
@@ -92,10 +107,21 @@ func (u *Updater) autoFetch(ctx context.Context, follow []string) {
 	}
 	defer u.applying.Unlock()
 	u.mu.Lock()
-	u.looked, u.followed = time.Now(), strings.Join(follow, " ")
+	u.looked = time.Now()
 	u.mu.Unlock()
-	m, ok := u.followRelease(ctx, follow)
+	m, ok, err := u.followRelease(ctx, follow)
+	if err != nil {
+		u.o.Logf("update: following %s: %v; again at the next look", strings.Join(follow, " "), err)
+		return
+	}
+	// Settled (none newer, or this one): not looked for again till what is followed changes.
+	settled := func() {
+		u.mu.Lock()
+		u.followed = strings.Join(follow, " ")
+		u.mu.Unlock()
+	}
 	if !ok {
+		settled()
 		if !u.beta() {
 			return
 		}
@@ -111,23 +137,29 @@ func (u *Updater) autoFetch(ctx context.Context, follow []string) {
 	}
 	exe, err := u.exe()
 	if err != nil || slices.Contains(Refused(exe), m.Version) {
+		settled()
 		return
 	}
 	if m.Schema == 0 || m.Schema != u.o.Schema {
 		u.o.Logf("update: %s migrates the database (schema %d, here %d): offered, not installed by itself", m.Version, m.Schema, u.o.Schema)
+		settled()
 		return
 	}
 	if _, err := u.stage(ctx, m); err != nil {
+		u.o.Logf("update: %s not downloaded: %v; again at the next look", m.Version, err)
 		return
 	}
+	settled()
 	if !u.beta() && len(u.follow()) == 0 { // turned off meanwhile
 		u.discard()
 		return
 	}
 	u.mu.Lock()
-	u.auto = &m
+	u.auto, u.autoNow = &m, ok
 	u.mu.Unlock()
-	u.o.Logf("update: %s downloaded, installed once no one is at work", m.Version)
+	if !ok {
+		u.o.Logf("update: %s downloaded, installed once no one is at work", m.Version)
+	}
 }
 
 // follow is the releases followed (Options.Follow).
@@ -140,25 +172,38 @@ func (u *Updater) follow() []string {
 
 // followRelease is the newest of vs, the releases followed, as a manifest, where it is one to
 // install over this binary: published on the source's GitHub after this one's own, this one's
-// published too (a build from source follows nothing). None of them: false.
-func (u *Updater) followRelease(ctx context.Context, vs []string) (Manifest, bool) {
+// published too (a build from source follows nothing). None of them: false; GitHub not reached:
+// the error.
+func (u *Updater) followRelease(ctx context.Context, vs []string) (Manifest, bool, error) {
 	repo, ok := GitHubRepo(u.o.Source)
-	if len(vs) == 0 || !ok {
-		return Manifest{}, false
+	if len(vs) == 0 || !ok || !version.IsTagged(u.o.Current) {
+		return Manifest{}, false, nil
 	}
 	api := strings.TrimSuffix(u.o.GitHubAPI, "/") + "/repos/" + repo + "/releases/tags/"
+	// tag is release v's; not published: false.
+	tag := func(v string, r *release) (bool, error) {
+		err := u.getJSON(ctx, api+url.PathEscape(v), "application/vnd.github+json", r)
+		if se := (httpStatusError{}); errors.As(err, &se) && se.code == http.StatusNotFound {
+			return false, nil
+		}
+		return err == nil, err
+	}
 	var own release
-	if err := u.getJSON(ctx, api+url.PathEscape(u.o.Current), "application/vnd.github+json", &own); err != nil {
-		return Manifest{}, false
+	if ok, err := tag(u.o.Current, &own); !ok {
+		return Manifest{}, false, err
 	}
 	rs := []release{own}
 	var newest *release
 	for _, v := range vs {
-		if sameTag(v, u.o.Current) {
+		if sameTag(v, u.o.Current) || !version.IsTagged(v) {
 			continue
 		}
 		var it release
-		if err := u.getJSON(ctx, api+url.PathEscape(v), "application/vnd.github+json", &it); err != nil || it.At <= own.At {
+		ok, err := tag(v, &it)
+		if err != nil {
+			return Manifest{}, false, err
+		}
+		if !ok || it.At <= own.At {
 			continue
 		}
 		rs = append(rs, it)
@@ -167,16 +212,16 @@ func (u *Updater) followRelease(ctx context.Context, vs []string) (Manifest, boo
 		}
 	}
 	if newest == nil {
-		return Manifest{}, false
+		return Manifest{}, false, nil
 	}
 	it := *newest
 	m, err := u.fromRelease(ctx, repo, it)
 	if err != nil {
-		return Manifest{}, false
+		return Manifest{}, false, err
 	}
 	m.Patches, m.Base = u.patches(ctx, repo, rs, it, m.Platforms[runtime.GOOS+"-"+runtime.GOARCH].Size)
 	u.o.Logf("update: following %s", it.Tag)
-	return m, true
+	return m, true, nil
 }
 
 // autoInstall puts the beta downloaded in place, on trial, and restarts.
@@ -193,13 +238,13 @@ func (u *Updater) autoInstall(ctx context.Context) {
 	}
 	at := time.Now()
 	t := trial{Version: m.Version, From: u.o.Current, At: at}
-	u.o.Logf("update: installing beta %s by itself", m.Version)
+	u.o.Logf("update: installing %s by itself", m.Version)
 	if _, err := u.install(ctx, *m, func(exe string) error { return writeJSON(trialPath(exe), t) }); err != nil {
 		if exe, err := u.exe(); err == nil {
 			os.Remove(trialPath(exe))
 		}
 		u.mu.Lock()
-		u.auto = nil
+		u.auto, u.autoNow = nil, false
 		u.mu.Unlock()
 	}
 }
@@ -222,7 +267,7 @@ func (u *Updater) discard() {
 	} else {
 		p = ""
 	}
-	u.auto = nil
+	u.auto, u.autoNow = nil, false
 	u.looked = time.Time{}
 	u.mu.Unlock()
 	if p != "" {

@@ -65,6 +65,9 @@ func (s *Server) syncPut(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.logf("server: 同步更新 with %s %s (%s)", app, map[bool]string{true: "on", false: "off"}[req.On], c.Name)
+	if req.On && s.Updater != nil {
+		s.Updater.Poke()
+	}
 	reply(w, http.StatusOK, s.settings())
 }
 
