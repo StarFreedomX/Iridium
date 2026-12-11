@@ -648,7 +648,7 @@ func TestFarChannelMemberLamp(t *testing.T) {
 // In a turn B called, A's agent names a channel of C, an Iridium A links (not B): "<C>/<channel>"
 // stays at A (pathIDAt), never sent on to B as one of B's. B holds the session (A runs it for B):
 // it may put it in C's channel, C letting it in as it shares that channel with A (holdsItself,
-// joinsItself there); nothing else of B's call goes on to C (errThirdHop).
+// joinsItself there), and take it out again; nothing else of B's call goes on to C (errThirdHop).
 func TestFarAgentThirdHop(t *testing.T) {
 	t.Parallel()
 	r := newFarRig(t)
@@ -670,6 +670,10 @@ func TestFarAgentThirdHop(t *testing.T) {
 	}
 	if code, raw := r.ir("POST", room, api.NewMember{Session: r.far}); code != 200 || !c.s.ch.In(made.ID, r.far) {
 		t.Fatalf("B's session into C's channel: %d %s", code, raw)
+	}
+	// Out again, as it went in (kumo #905).
+	if code, raw := r.ir("DELETE", room+"/self", nil); code != 200 || c.s.ch.In(made.ID, r.far) {
+		t.Fatalf("B's session out of C's channel: %d %s", code, raw)
 	}
 }
 
