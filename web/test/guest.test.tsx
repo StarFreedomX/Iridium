@@ -261,4 +261,21 @@ describe("a guest's asks", () => {
       expect(el.querySelectorAll("button")).toHaveLength(1);
       expect(el.textContent).toContain(t("ask.waitNonGuest"));
     });
+  test("open question whose message carries card: matched against needs by m.card, not session", async () => {
+    setCarried("needs", { pending: [mine] });
+    const el = await draw(<AskLine session="ch1" m={{ ask: q, card: "ask:a1:q1", text: "" }} cwd="/w" />);
+    expect(keys(el)).toBeGreaterThan(0);
+    expect(el.textContent).not.toContain(t("ask.waitAsker"));
+  });
+});
+
+describe("AskLine card id", () => {
+  test("far channel ask sends m.card while forwarding via channel session", async () => {
+    as(FULL);
+    const spy = vi.spyOn(api, "answer").mockResolvedValue({});
+    const ask: Ask = { requestId: "req1", kind: "permission", tool: "Bash", input: { command: "ls" } };
+    const el = await draw(<AskLine session="mtpequv7ss2tfzzv/aff068d3" m={{ ask, card: "ask:tomo-sid:req1", text: "" }} cwd="" />);
+    await click(keyOf(el, t("ask.allow")));
+    expect(spy).toHaveBeenCalledWith("mtpequv7ss2tfzzv/aff068d3", { card: "ask:tomo-sid:req1", option: "allow" });
+  });
 });
