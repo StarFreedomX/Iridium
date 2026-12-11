@@ -3,6 +3,9 @@ package link
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
+	"io"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -122,5 +125,79 @@ func TestOffersByKind(t *testing.T) {
 	got := m.List()
 	if len(got) != 1 || len(got[0].Offered) != 2 || got[0].Offered[0].Login != "claude" || got[0].Offered[1].Login != "pi" || got[0].Offered[1].Cwd != "/y" {
 		t.Errorf("kept before: %+v", got)
+	}
+}
+
+type backLocal struct {
+	fakeLocal
+	issued int
+	active string
+}
+
+func (l *backLocal) Back(app, _ string, _ []api.PairLogin) (string, string, error) {
+	l.issued++
+	l.active = fmt.Sprintf("test-reverse-%d", l.issued)
+	return app, l.active, nil
+}
+
+type backTransport func(*http.Request) (*http.Response, error)
+
+func (f backTransport) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+// A peer can save the reverse credential before the response is lost. Retrying the
+// handoff, even after reopening the manager, must leave that credential valid.
+func TestBackOwedRetry(t *testing.T) {
+	path := filepath.Join(t.TempDir(), FileName)
+	local := &backLocal{}
+	var accepted string
+	attempts := 0
+	transport := backTransport(func(r *http.Request) (*http.Response, error) {
+		defer r.Body.Close()
+		if r.Method != http.MethodPost || r.URL.Path != "/v1/internal/pair/back" {
+			t.Fatal("expected a reverse pairing request")
+		}
+		var req struct{ Token string }
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Token == "" {
+			t.Fatal("missing reverse credential")
+		}
+		attempts++
+		if attempts == 1 {
+			accepted = req.Token
+			return nil, io.EOF
+		}
+		if req.Token != accepted {
+			t.Error("retry sent a different credential than the one the peer saved")
+		}
+		refusal := "{\"code\":\"no_link_back\"}"
+		return &http.Response{StatusCode: http.StatusUnprocessableEntity, Body: io.NopCloser(strings.NewReader(refusal))}, nil
+	})
+	open := func() *Manager {
+		t.Helper()
+		m, err := New(path, local, t.Logf)
+		if err != nil {
+			t.Fatal(err)
+		}
+		m.hc.Transport = transport
+		return m
+	}
+	m := open()
+	l := Link{ID: "link", App: "peer", URL: "http://peer.invalid", Token: "test-outbound", BackOwed: true}
+	if _, err := m.Add(l); err != nil {
+		t.Fatal(err)
+	}
+	if m.backOwed(t.Context(), l.ID) {
+		t.Fatal("lost response ended the handoff")
+	}
+	m = open()
+	if !m.backOwed(t.Context(), l.ID) {
+		t.Fatal("definitive response did not end the handoff")
+	}
+	if attempts != 2 || local.issued != 1 || local.active != accepted {
+		t.Fatalf("after %d attempts, issued %d credentials, peer credential still valid: %t",
+			attempts, local.issued, local.active == accepted)
+	}
+	got, ok := open().Get(l.ID)
+	if !ok || got.BackOwed || got.BackToken != "" {
+		t.Fatal("finished handoff was not cleared from disk")
 	}
 }

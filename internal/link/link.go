@@ -63,6 +63,7 @@ type Manager struct {
 	logf  func(string, ...any)
 	hc    *http.Client
 
+	backMu sync.Mutex // serializes issuing and saving the reverse TOKEN before sending it
 	mu     sync.Mutex
 	links  []Link
 	status map[string]*status // by link: how it stands now (not kept)
@@ -314,6 +315,9 @@ func (m *Manager) Tokens() map[string]string {
 	for _, l := range m.links {
 		if l.Token != "" {
 			out[l.ID] = l.Token
+		}
+		if l.BackToken != "" {
+			out[l.ID+"_back"] = l.BackToken
 		}
 	}
 	return out
@@ -757,32 +761,20 @@ func (m *Manager) askLogins(ctx context.Context, id string) {
 	}
 }
 
-// backOwed hands B the TOKEN it links back with, where link id's pairing was allowed by an
-// Iridium that links back (docs/link.md "双向"): B is made an app here with a TOKEN, the logins
-// it offers here in turn approved (none: linked all the same), and told it over this link's own
-// TOKEN. B not reached: owed still, tried at the next
-// dial; B refusing it (it forgot what it offered: restarted since): not owed any more.
-// True when the token has been handed over or is no longer owed.
+// backOwed hands B the TOKEN it links back with. A lost answer is retried with the
+// same TOKEN, since B may already have saved it. A definitive refusal ends the handoff.
 func (m *Manager) backOwed(ctx context.Context, id string) bool {
-	l, ok := m.get(id)
-	if !ok || !l.BackOwed || l.Token == "" {
-		return true
-	}
-	app, tok, err := m.local.Back(l.App, l.Name, l.Back)
-	m.peerTaken(id, err)
+	l, err := m.prepareBack(ctx, id)
 	if err != nil {
-		// Its name here taken, as likely as not: said on the link's row, tried at the next dial.
-		m.state(id, func(st *status) { st.err = "B as an app here: " + err.Error() })
-		m.changed()
-		m.logf("link %s: B as an app with a TOKEN here: %v", id, err)
+		m.logf("link %s: preparing B's TOKEN here: %v", id, err)
 		return false
 	}
-	if app != l.App {
-		m.change(id, true, func(l *Link) { l.App = app })
+	if l.BackToken == "" {
+		return true
 	}
 	ctx, cancel := context.WithTimeout(ctx, time.Minute)
 	defer cancel()
-	body, _ := json.Marshal(map[string]string{"token": tok})
+	body, _ := json.Marshal(map[string]string{"token": l.BackToken})
 	err = m.sendB(ctx, l, http.MethodPost, "/v1/internal/pair/back", "application/json", body)
 	var e *apiError
 	if err != nil && !(errors.As(err, &e) && e.Status >= 400 && e.Status < 500) {
@@ -794,9 +786,51 @@ func (m *Manager) backOwed(ctx context.Context, id string) bool {
 	} else {
 		m.logf("link %s: B links back as %d logins", id, len(l.Back))
 	}
-	m.change(id, true, func(l *Link) { l.BackOwed, l.Back = false, nil })
+	m.change(id, true, func(l *Link) { l.BackOwed, l.Back, l.BackToken = false, nil, "" })
+	if m.OnTokens != nil {
+		m.OnTokens()
+	}
 	m.changed()
 	return true
+}
+
+// prepareBack saves the credential before sending it, so a restart can retry the same handoff.
+func (m *Manager) prepareBack(ctx context.Context, id string) (Link, error) {
+	m.backMu.Lock()
+	defer m.backMu.Unlock()
+	l, ok := m.get(id)
+	if !ok || !l.BackOwed || l.Token == "" {
+		return Link{}, nil
+	}
+	if l.BackToken != "" {
+		return l, nil
+	}
+	if err := ctx.Err(); err != nil {
+		return Link{}, err
+	}
+	app, tok, err := m.local.Back(l.App, l.Name, l.Back)
+	m.peerTaken(id, err)
+	if err != nil {
+		m.state(id, func(st *status) { st.err = "B as an app here: " + err.Error() })
+		return Link{}, err
+	}
+	if !m.change(id, false, func(current *Link) {
+		was := *current
+		if current.App == l.App {
+			current.App = app
+		}
+		current.BackToken = tok
+		if err = save(m.path, m.links); err != nil {
+			*current = was
+		}
+		l = *current
+	}) || err != nil {
+		return Link{}, err
+	}
+	if m.OnTokens != nil {
+		m.OnTokens()
+	}
+	return l, nil
 }
 
 // peerTaken keeps whether B was not made an app here as its name is another's (err, Local.Peer's):

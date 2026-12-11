@@ -67,6 +67,8 @@ type Link struct {
 	// here in turn (none: linked all the same).
 	BackOwed bool            `json:"backOwed,omitempty"`
 	Back     []api.PairLogin `json:"back,omitempty"`
+	// BackToken is the issued credential, kept until the handoff gets a definitive answer.
+	BackToken string `json:"backToken,omitempty"`
 	// Named: Name was given as the link was made (what B is called here), not B's host: pairing
 	// keeps it.
 	Named bool `json:"named,omitempty"`
