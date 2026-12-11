@@ -68,6 +68,7 @@ type keptOrigin struct {
 }
 
 func originKey(id string) string             { return "origin:" + id }
+func lastOriginKey(id string) string         { return "lastorigin:" + id }
 func askOriginKey(id, request string) string { return "askorigin:" + id + ":" + request }
 
 // noOne is the origin of a turn whose is not known, in a channel a guest enters: a guest
@@ -127,6 +128,15 @@ func (s *Server) originFor(c caller, via string) gate.Identity {
 func (s *Server) noteInput(id, input string, o gate.Identity) {
 	o.Session = ""
 	now := time.Now()
+	changed := false
+	// Kept too as it changes (outside the lock: the store's): a turn it begins itself after a
+	// restart is still that one's (selfBegun), not its opener's (#1164: another Iridium's agent's
+	// became that Iridium's).
+	defer func() {
+		if changed {
+			s.keepOrigin(lastOriginKey(id), &o)
+		}
+	}()
 	s.turns.mu.Lock()
 	defer s.turns.mu.Unlock()
 	s.turns.init()
@@ -134,6 +144,8 @@ func (s *Server) noteInput(id, input string, o gate.Identity) {
 		s.turns.inputs[input] = noted{o, now}
 	}
 	if id != "" {
+		was, ok := s.turns.last[id]
+		changed = !ok || was != o
 		s.turns.last[id] = o
 	}
 	// One never given (a desktop's, one that failed) is let go of after a day.
@@ -383,8 +395,8 @@ func (s *Server) lesser(a, b gate.Identity) gate.Identity {
 // selfBegun is whose a turn session id's agent begins itself is (no input: a background task's
 // end, a wake-up it set; or one no one gave, as a subscription's event): in a channel a guest
 // login enters, a guest with no channels, whoever spoke last (kumo, 2026-11-30: fail
-// closed); elsewhere, as before, whose the input given to it last was, else its opener's (the
-// host if none). The one rule for it: change it here.
+// closed); elsewhere, as before, whose the input given to it last was (kept across a restart:
+// lastOriginKey), else its opener's (the host if none). The one rule for it: change it here.
 func (s *Server) selfBegun(id string) (gate.Identity, bool) {
 	if s.st != nil && s.guestAround(id) {
 		return s.noOne(), true
@@ -397,6 +409,14 @@ func (s *Server) selfBegun(id string) (gate.Identity, bool) {
 	}
 	if s.st == nil {
 		return gate.Identity{}, false
+	}
+	// Since a restart: the one whose input it was given last, as kept.
+	if o, ok := s.keptOriginOf(lastOriginKey(id)); ok {
+		s.turns.mu.Lock()
+		s.turns.init()
+		s.turns.last[id] = o
+		s.turns.mu.Unlock()
+		return o, true
 	}
 	// One run for another Iridium (linkOrigin), since a restart: its person whose input was
 	// given it last, as Owner counts it; never this one's host, who opened it for that one.
