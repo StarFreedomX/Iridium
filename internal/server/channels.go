@@ -668,13 +668,33 @@ func (s *Server) channelAdded(m channel.Message) {
 
 // listSoon makes the list of sessions again in a moment, once for all asked for meanwhile.
 func (s *Server) listSoon() {
-	if s.listDue.Swap(true) {
+	s.listMu.Lock()
+	if s.closed.Load() || s.listTimer != nil {
+		s.listMu.Unlock()
 		return
 	}
-	time.AfterFunc(listDelay, func() {
-		s.listDue.Store(false)
+	s.listTimer = time.AfterFunc(listDelay, func() {
+		s.listMu.Lock()
+		s.listTimer = nil
+		if s.closed.Load() {
+			s.listMu.Unlock()
+			return
+		}
+		s.listNotifying = true
+		s.listMu.Unlock()
 		s.m.PublishList()
+		s.listMu.Lock()
+		s.listNotifying = false
+		s.listMu.Unlock()
 	})
+	s.listMu.Unlock()
+}
+
+// listPending reports channel/list changes scheduled by listSoon that PublishList has not taken yet.
+func (s *Server) listPending() bool {
+	s.listMu.Lock()
+	defer s.listMu.Unlock()
+	return s.listTimer != nil || s.listNotifying
 }
 
 // listDelay: how long listSoon gathers.

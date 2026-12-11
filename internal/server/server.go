@@ -188,8 +188,10 @@ type Server struct {
 	faceIDs  string // the hosted channels in the list, as last seen (faces.go facesOnList)
 	// cardsSeq: the state "cards", up by one at each change of a card (its name, face).
 	cardsSeq atomic.Int64
-	// listDue: the list of sessions is to be made again shortly (listSoon).
-	listDue atomic.Bool
+	// listMu guards listTimer and listNotifying for listSoon/listPending.
+	listMu        sync.Mutex
+	listTimer     *time.Timer
+	listNotifying bool
 	// unreadDue: the unread is to be told again shortly (unreadSoon, unread.go).
 	unreadDue atomic.Bool
 	// closed: Close was called; what was to be told later is not (unreadSoon).
@@ -365,6 +367,12 @@ func (s *Server) Close() {
 	if s.g != nil {
 		s.g.Close()
 	}
+	s.listMu.Lock()
+	if s.listTimer != nil {
+		s.listTimer.Stop()
+		s.listTimer = nil
+	}
+	s.listMu.Unlock()
 	if s.stopList != nil {
 		s.stopList()
 	}

@@ -107,6 +107,7 @@ type Hosted struct {
 	drv  agent.Driver
 
 	startMu   sync.Mutex // one start at a time
+	pubMu     sync.Mutex // serializes state snapshot + hub.Set so older publishes cannot overwrite newer ones
 	replaying atomic.Bool
 	// caught: the driver caught up with what an earlier daemon saw (the replay is over): what
 	// it says of the turn going on is so.
@@ -1494,6 +1495,7 @@ func (h *Hosted) state(o store.Overlay, archived bool) api.SessionState {
 }
 
 func (h *Hosted) publish() {
+	h.pubMu.Lock()
 	s := h.state(h.m.o.Store.Overlay(h.id), !h.shown())
 	h.m.o.Hub.Set("session:"+h.id, s)
 	h.mu.Lock()
@@ -1503,6 +1505,7 @@ func (h *Hosted) publish() {
 	runsAs := model != h.modelWas
 	h.modelWas = model
 	h.mu.Unlock()
+	h.pubMu.Unlock()
 	if changed && !h.replaying.Load() {
 		h.m.notify(Notice{Session: h.id, Kind: NoticeStatus, Status: s.Status})
 	}

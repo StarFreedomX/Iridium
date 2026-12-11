@@ -123,14 +123,7 @@ func TestFarAgentLink(t *testing.T) {
 	b.want(422, "web", "GET", "/v1/internal/sessions/"+ch+"/files/"+strings.TrimPrefix(own.Link, "ir:")+"/info", nil, nil)
 
 	b.send("web", ch, api.Send{Text: "@" + nick + " HOLD"})
-	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
-		if c, ok := a.s.route.WorkChannel(far); ok && c.Ir != "" {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("A keeps no call of B's for its turn")
-		}
-	}
+	waitFarTurn(t, a, b, far)
 	var there api.FileLink
 	a.want(200, "agent-in:"+far, "POST", "/v1/internal/links", map[string]string{"path": atHost(pic)}, &there)
 	if there.Link == own.Link || !strings.HasPrefix(there.Markdown, "![plot.png](ir:") {

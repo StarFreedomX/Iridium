@@ -569,6 +569,25 @@ func TestFarIDs(t *testing.T) {
 	}
 }
 
+// waitFarTurn waits until A routes id's ir to B (WorkChannel) and B has noted the turn's origin
+// from A's NoticeTurnStart (turns.turn), so Satori /v1/meta and the following call at B see the
+// same speaker identity.
+func waitFarTurn(t *testing.T, a, b *live, id string) {
+	t.Helper()
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		c, ok := a.s.route.WorkChannel(id)
+		b.s.turns.mu.Lock()
+		seen := b.s.turns.turn[id] != nil
+		b.s.turns.mu.Unlock()
+		if ok && c.Ir != "" && seen {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("far turn for %s not seen on both nodes (at A: %v %+v, at B: %v)", id, ok, c, seen)
+		}
+	}
+}
+
 // An agent run here for another Iridium (B), in a turn B called: its ir is B's, as an agent of
 // B's own is, in B's channels it is a member of; another Iridium's TOKEN names only its own.
 func TestFarAgentIr(t *testing.T) {
@@ -588,14 +607,7 @@ func TestFarAgentIr(t *testing.T) {
 	// Out of a turn of B's: here, where B's channel is none.
 	a.wantSat(422, "agent-in:"+far, "message.create", map[string]any{"channel_id": ch, "content": "lost"}, nil)
 	b.send("web", ch, api.Send{Text: "@" + nick + " HOLD"})
-	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
-		if c, ok := a.s.route.WorkChannel(far); ok && c.Ir != "" {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("A keeps no call of B's for its turn")
-		}
-	}
+	waitFarTurn(t, a, b, far)
 	var sent []map[string]any
 	a.wantSat(200, "agent-in:"+far, "message.create", map[string]any{"channel_id": ch, "content": "from its ir"}, &sent)
 	b.waitSaid("web", ch, "@"+b.s.ch.Shown(far), "from its ir") // its model's name, as A tells it now

@@ -218,9 +218,35 @@ func TestSecrets(t *testing.T) {
 	for _, id := range []string{its, agent} {
 		masked("the state of "+id, func() string { return l.wantRaw(200, "web", "GET", "/v1/internal/sessions/"+id, nil) })
 	}
-	if ev := firstState(t, watchStates(t, l.base, nil, "session:"+agent)); strings.Contains(ev, val) || !strings.Contains(ev, "[secret:GITHUB_TOKEN]") {
-		t.Fatalf("stream not masked: %.400s", ev)
-	}
+	// GET /v1/internal/sessions/{agent} reads h.said directly under h.mu, which readRecord updates
+	// just before h.publish() writes the new state into the hub (under -tags oneconn, Overlay waits
+	// on the single DB connection). Check every state frame for leaks and wait until the updated
+	// masked state arrives on the stream.
+	func() {
+		stream := watchStates(t, l.base, nil, "session:"+agent)
+		deadline := time.NewTimer(10 * time.Second)
+		defer deadline.Stop()
+		for {
+			select {
+			case st, ok := <-stream:
+				if !ok {
+					t.Fatal("the stream closed before the masked state")
+				}
+				if st.Type != "state" {
+					continue
+				}
+				ev := string(st.Data)
+				if strings.Contains(ev, val) {
+					t.Fatalf("stream not masked: %.400s", ev)
+				}
+				if strings.Contains(ev, "[secret:GITHUB_TOKEN]") {
+					return
+				}
+			case <-deadline.C:
+				t.Fatal("stream without the masked words")
+			}
+		}
+	}()
 
 	// Deleting is a person's at the host, never an agent's; then it is masked no more.
 	l.want(403, "agent", "DELETE", "/v1/internal/secrets/GITHUB_TOKEN", nil, nil)

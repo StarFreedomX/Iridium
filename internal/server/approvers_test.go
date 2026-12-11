@@ -317,14 +317,7 @@ func TestApproversFarClaudeAndLinkAgent(t *testing.T) {
 	// Keep farrev in an active turn called from B so its ir on A routes to B via toCaller -> linkAgent.
 	revShown := b.s.ch.ShownIn(ch, farRev)
 	b.send("web", ch, api.Send{Text: "@" + revShown + " HOLD"})
-	for end := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
-		if c, ok := a.s.route.WorkChannel(farRev); ok && c.Ir != "" {
-			break
-		}
-		if time.Now().After(end) {
-			t.Fatal("A keeps no call of B's for farrev")
-		}
-	}
+	waitFarTurn(t, a, b, farRev)
 
 	// farrev runs POST internal/button on its own Iridium (A), forwarded via toCaller -> linkAgent to B.
 	if code := a.answer("agent-in:"+farRev, api.CardAnswer{Card: cardID, Option: session.OptionAllow}); code != 200 {

@@ -711,14 +711,7 @@ func TestOwnSessionNotTakenOn(t *testing.T) {
 	sid := a.agentOf(home)
 	a.want(200, "agent-in:"+sid, "POST", "/v1/internal/channels/"+url.PathEscape(b.s.self+"/"+inB)+"/members", api.NewMember{Session: sid}, nil)
 	b.wantSat(200, "web", "message.create", map[string]any{"channel_id": inB, "content": `<at id="` + ident.AgentOf(b.s.self, sid) + `"/> HOLD`}, nil)
-	for end := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
-		if call, ok := a.s.route.WorkChannel(sid); ok && call.Ir != "" {
-			break
-		}
-		if time.Now().After(end) {
-			t.Fatal("B's turn not seen at A")
-		}
-	}
+	waitFarTurn(t, a, b, sid)
 	var raw string
 	if code := a.do("agent-in:"+sid, "POST", "/v1/internal/channels/"+url.PathEscape(c.s.self+"/"+inC)+"/members", api.NewMember{Session: sid}, &raw); code != 403 || c.s.ch.In(inC, sid) {
 		t.Fatalf("A's own session into C's channel in B's turn: %d %s", code, raw)
