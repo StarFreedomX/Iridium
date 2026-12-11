@@ -830,3 +830,76 @@ func TestLinkRemoteAgentState(t *testing.T) {
 		t.Fatalf("A reads its own: %d", code)
 	}
 }
+
+func TestNodeIDsMembersRunningNode(t *testing.T) {
+	t.Parallel()
+	const otae, kumo, starfx = "aaaaaaaaaaaaaaaa", "bbbbbbbbbbbbbbbb", "cccccccccccccccc"
+	n := nodeIDs{app: otae, self: kumo}
+	got := n.members(api.ChannelMembers{
+		Channel: "c1",
+		Members: []api.ChannelMember{
+			{Member: otae + "/agent:s1", Session: "s1", Node: kumo, Cwd: "/x", Computer: "box"},
+			{Member: otae + "/agent:s2", Session: "s2", Node: starfx, Cwd: "/y"},
+			{Member: otae + "/agent:s3", Session: "s3", Node: ""},
+			{Member: kumo + "/u1", Node: ""},
+		},
+	})
+	if len(got.Members) != 4 {
+		t.Fatalf("members: %+v", got.Members)
+	}
+	wantNodes := []string{kumo, starfx, otae, ""}
+	for i, want := range wantNodes {
+		if m := got.Members[i]; m.Node != want || m.Cwd != "" || m.Computer != "" {
+			t.Errorf("member[%d] (%s): got node=%q cwd=%q computer=%q, want node=%q", i, m.Member, m.Node, m.Cwd, m.Computer, want)
+		}
+	}
+}
+
+func TestLinkRemoteAgentStatePreservesRunningNode(t *testing.T) {
+	t.Parallel()
+	b, a := start(t), start(t)
+	// Pair B -> A (B offers claude to A, and A links back to B).
+	pairBoth(t, b, a)
+	node := a.s.self
+	aLink := a.s.links.List()[0].ID
+	// Create a folder group + channel on A and share that group with B.
+	g, err := a.s.st.CreateWorkspace("g", a.work+"/g")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var made satori.Channel
+	a.wantSat(200, "web", "channel.create", map[string]any{"data": map[string]any{"name": "room"}, "_data": map[string]any{"cwd": atHost(a.work)}}, &made)
+	a.s.st.Assign(made.ID, g, true)
+	room := made.ID
+	gs := []int64{g}
+	a.want(200, "socket", "PATCH", "/v1/internal/serverlinks/"+aLink, api.ServerLinkPatch{Groups: &gs}, nil)
+
+	// Add a session on A driven by B (its real running node is B, while its member ID is A's).
+	a.want(200, "web", "POST", "/v1/internal/channels/"+room+"/members", api.NewMember{
+		Node:  b.s.self,
+		Agent: api.AgentClaude,
+		Nick:  "Sora",
+	}, nil)
+
+	var ms api.ChannelMembers
+	b.want(200, "web", "GET", "/v1/internal/channels/"+url.PathEscape(node+"/"+room)+"/members", nil, &ms)
+	var sora *api.ChannelMember
+	for i := range ms.Members {
+		if ms.Members[i].Name == "Sora" || ms.Members[i].Shown == "Sora" {
+			sora = &ms.Members[i]
+			break
+		}
+	}
+	if sora == nil {
+		t.Fatalf("Sora not in remote members: %+v", ms.Members)
+	}
+	if sora.Node != b.s.self {
+		t.Fatalf("remote member running on B: got node=%q, want %q (not host %q)", sora.Node, b.s.self, node)
+	}
+	rec := node + "/" + sora.Session
+	var st api.SessionState
+	b.want(200, "web", "GET", "/v1/internal/sessions/"+url.PathEscape(rec), nil, &st)
+	if st.ID != rec || st.Node != b.s.self {
+		t.Fatalf("remote session state running on B: got id=%q node=%q, want id=%q node=%q", st.ID, st.Node, rec, b.s.self)
+	}
+}

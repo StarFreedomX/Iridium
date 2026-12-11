@@ -25,7 +25,7 @@ import { stopTurn } from "../live";
 import { recordAhead, showRecord } from "../recordopen";
 import { subName } from "../subwork";
 import { MemberFace } from "./face";
-import { recordOf } from "../../who";
+import { recordOf, selfNode } from "../../who";
 import { ITEM, POPUP } from "./invite";
 import type { AgentRow, Msg } from "./lib";
 import { worksFor } from "./lib";
@@ -130,11 +130,11 @@ export function WorkKey({ id }: { id: string }) {
               <span className="flex items-center">
                 {faces.map((w, i) => (
                   <span key={recordOf(w.a)} className="relative grid rounded-face ring-2 ring-paper" style={{ marginLeft: i ? -5 : 0, zIndex: 3 - i }}>
-                    <MemberFace member={w.a.member} agent={w.a.agent} size={18} />
+                    <MemberFace member={w.a.member} name={w.a.nick || w.a.name} avatar={w.a.avatar} agent={w.a.agent} node={w.a.node} size={18} />
                     {/* Its lamp on the face's lower right, as a face's anywhere (kumo, 2026-11-26: not
                         after the count, not grey): its turn's status; only background, at work.
                         One of another Iridium's has its node's badge there: the lamp at its upper right. */}
-                    <span className={cn("absolute -right-0.5 grid scale-75 rounded-full bg-paper p-px", w.a.node ? "-top-0.5" : "-bottom-0.5")}>
+                    <span className={cn("absolute -right-0.5 grid scale-75 rounded-full bg-paper p-px", w.a.node && w.a.node !== selfNode() ? "-top-0.5" : "-bottom-0.5")}>
                       <Lamp status={w.phase === "reply" ? (w.a.status as Status) : "running"} />
                     </span>
                   </span>
@@ -214,7 +214,7 @@ function Group({ w, now, since, may, stage, jump, record }: { w: Worker<AgentRow
   const folds = w.tasks.length > 0;
   const body = (
     <>
-      <MemberFace member={w.a.member} agent={w.a.agent} size={18} />
+      <MemberFace member={w.a.member} name={w.a.nick || w.a.name} avatar={w.a.avatar} agent={w.a.agent} node={w.a.node} size={18} />
       <span className="min-w-0 truncate font-medium text-ink">{w.a.nick || w.a.name}</span>
       {folds && <ChevronRight size={13} aria-hidden className={cn("-ml-1 shrink-0 text-ink-4 transition-transform duration-(--dur-2)", !shut && "rotate-90")} />}
       <span key={replying ? stageWord(stage) : "back"} className="g-fade min-w-0 shrink-[2] truncate text-sm text-ink-3">

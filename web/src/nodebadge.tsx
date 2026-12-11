@@ -10,7 +10,7 @@ import { t } from "./i18n";
 import { badgeSize, nodeIn, nodeOf, type NodeInfo, type Placed } from "./node";
 import { useListRow, useSession } from "./store";
 import { cn, PeerFace, Tip } from "./ui";
-import { localSession, who } from "./who";
+import { localSession, selfNode, who } from "./who";
 
 /** The node x is on: a row's own word (node.ts nodeOf), else its ID's node (who.ts), an agent's of
  *  this Iridium by its session's row (a session a node runs for this one); undefined: this
@@ -20,8 +20,9 @@ export function useNode(x: Placed): NodeInfo | undefined {
   const agent = localSession(x);
   const st = useSession(agent ?? null);
   const row = useListRow(agent);
-  const id = nodeOf(x) || who(x).node || st?.node || row?.node;
-  return id ? nodeIn(id, apps) : undefined;
+  const own = nodeOf(x);
+  const id = own ? (own === selfNode() ? undefined : own) : who(x).node || st?.node || row?.node;
+  return id && id !== selfNode() ? nodeIn(id, apps) : undefined;
 }
 
 /** The node's face on a face's lower right, ringed in the colour under it; pointed at, its name.

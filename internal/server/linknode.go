@@ -283,8 +283,8 @@ func (s *Server) nodeSession(w http.ResponseWriter, r *http.Request, sub string)
 			s.error(w, err)
 			return true
 		}
-		// As named here: its id, the node it is on; nothing of a place there.
-		st.ID, st.Node, st.Computer, st.Cwd, st.WorkChannel = r.PathValue("id"), app, "", "", ""
+		// As named here: its id, the node it runs on (else the node it came from); nothing of a place there.
+		st.ID, st.Node, st.Computer, st.Cwd, st.WorkChannel = r.PathValue("id"), cmp.Or(st.Node, app), "", "", ""
 		reply(w, http.StatusOK, st)
 		return true
 	}
@@ -675,8 +675,8 @@ func (n nodeIDs) members(ms api.ChannelMembers) api.ChannelMembers {
 	for _, l := range [][]api.ChannelMember{ms.Members, ms.Archived} {
 		for i := range l {
 			m := &l[i]
-			m.Cwd, m.Computer, m.Node = "", "", ""
-			if !n.own(m.Member) {
+			m.Cwd, m.Computer = "", ""
+			if m.Node == "" && !n.own(m.Member) {
 				m.Node = n.nodeOf(m.Member)
 			}
 			if m.Avatar != "" {

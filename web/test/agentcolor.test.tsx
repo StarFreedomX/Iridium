@@ -147,4 +147,15 @@ describe("an agent's colour", () => {
     await draw(<AgentCard channel="c1" a={mio} may done={() => {}} />);
     expect(stroke("Mio")).toBe("");
   });
+
+  test("a far-channel agent running on a third node or this node still reads its colour from the channel host session", async () => {
+    const onThird: AgentRow = { session: "h1", member: "otae/agent:h1", agent: "claude", nick: "Haru", name: "Claude Opus", status: "idle", on: [], node: "starfx" };
+    const onSelf: AgentRow = { session: "s9", member: "otae/agent:s9", agent: "claude", nick: "Sora", name: "Claude Opus", status: "idle", on: [], node: "home" };
+    setCarried("session:otae/h1", { id: "otae/h1", agent: "claude", cwd: "/w", status: "idle", updatedAt: 1, color: "green", asks: [], tasks: [], queue: [], end: 0, proc: 1, node: "starfx" } as unknown as SessionState);
+    setCarried("session:otae/s9", { id: "otae/s9", agent: "claude", cwd: "/w", status: "idle", updatedAt: 1, color: "blue", asks: [], tasks: [], queue: [], end: 0, proc: 1, node: "home" } as unknown as SessionState);
+    await draw(<AgentCard channel="otae/c1" a={onThird} may done={() => {}} />);
+    expect(stroke("Haru")).toBe("green");
+    await draw(<AgentCard channel="otae/c1" a={onSelf} may done={() => {}} />);
+    expect(stroke("Sora")).toBe("blue");
+  });
 });

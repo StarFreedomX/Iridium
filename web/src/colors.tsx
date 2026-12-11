@@ -15,7 +15,7 @@ import { patchSessions } from "./pending";
 import { useListRow, useSession } from "./store";
 import { errText, toast } from "./toast";
 import { cn } from "./ui";
-import { localSession, recordID } from "./who";
+import { isAgent, localSession, recordID, recordOf } from "./who";
 
 export const COLORS: Color[] = ["red", "orange", "yellow", "green", "blue", "purple"];
 
@@ -40,7 +40,7 @@ export function sessionTags(s: Session, full = true): Tags | undefined {
 export function useAgentColor(a: { session: string; member: string; node?: string; person?: boolean } | undefined): Color | undefined {
   const here = a && !a.person ? localSession(a) : undefined;
   const row = useListRow(here);
-  const st = useSession(a && !a.person ? (here ?? (a.node && a.session ? recordID(a.session, a.node) : null)) : null);
+  const st = useSession(a && !a.person ? (here ?? (a.member && isAgent(a.member) ? recordOf(a) : a.node && a.session ? recordID(a.session, a.node) : null)) : null);
   return (row && !st?.node ? row.color : st?.color) || undefined;
 }
 
