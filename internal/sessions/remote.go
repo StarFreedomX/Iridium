@@ -21,6 +21,14 @@ import (
 // callTimeout bounds a call whose context has no deadline.
 const callTimeout = 30 * time.Second
 
+// reconnectGrace covers a peer restarting in place without delaying other offline calls.
+const reconnectGrace = 15 * time.Second
+
+type reconnectWait struct {
+	done  chan struct{}
+	until time.Time
+}
+
 // Recheck even a quiet session: pushes are subscribed by ID and the peer checks
 // ownership when it subscribes. A session may have become available since then.
 const stateTTL = 15 * time.Second
@@ -87,16 +95,17 @@ type Remote struct {
 
 	mu   sync.Mutex
 	conn Conn
-	// said is closed once this Iridium's hello is written on conn (or conn failed before): a
-	// call goes after it, since that Iridium refuses one that speaks before its hello.
-	said    chan struct{}
-	ping    chan struct{} // a ping of conn at once (keepAlive)
-	hello   Hello
-	next    int64
-	waiting map[int64]chan Msg
-	watched []string
-	last    map[string]*api.SessionState // immutable snapshots, including seeds for offline use
-	reads   map[string]*stateRead        // confirmations on this connection, never seeded
+	// said is closed and cleared once this Iridium's hello is written on conn. A call that
+	// already has conn waits for said or for its reply channel to be closed on disconnect.
+	said      chan struct{}
+	reconnect *reconnectWait
+	ping      chan struct{} // a ping of conn at once (keepAlive)
+	hello     Hello
+	next      int64
+	waiting   map[int64]chan Msg
+	watched   []string
+	last      map[string]*api.SessionState // immutable snapshots, including seeds for offline use
+	reads     map[string]*stateRead        // confirmations on this connection, never seeded
 	// from: where each input given here came from (SendAs); turnFrom, the turn's going on in
 	// each session: its notices say them, not where that Iridium has them from (Peer.From).
 	from     map[string]string
@@ -131,7 +140,10 @@ func (r *Remote) Attach(ctx context.Context, c Conn) (err error) {
 	}
 	if err := greeting(m.Hello); err != nil {
 		r.mu.Lock()
-		r.refused = ErrPeerOld
+		if r.conn == nil {
+			r.refused = ErrPeerOld
+			r.finishReconnect()
+		}
 		r.mu.Unlock()
 		// This one's hello all the same, first: that Iridium, older, is told this one's release
 		// (Hello.Version), which it may follow (同步更新), where it dials alone. The reason told it
@@ -149,29 +161,30 @@ func (r *Remote) Attach(ctx context.Context, c Conn) (err error) {
 	}
 	said, ping := make(chan struct{}), make(chan struct{}, 1)
 	r.mu.Lock()
+	r.startReconnect()
 	r.dropCalls()
 	clear(r.reads)
 	r.conn, r.hello, r.said, r.ping, r.refused = c, *m.Hello, said, ping, nil
 	watched := slices.Clone(r.watched)
 	r.mu.Unlock()
-	defer r.offline(c)
-	// That Iridium, newer, refused this one once it read its hello.
-	defer func() {
-		if errors.Is(err, ErrHereOld) {
-			r.mu.Lock()
-			r.refused = ErrHereOld
-			r.mu.Unlock()
-		}
-	}()
+	defer func() { r.offline(c, err) }()
 	err = c.Write(ctx, Msg{Sub: &watched})
 	if err == nil {
 		// After the Sub, at once: that Iridium waits for it (HelloWait).
 		err = c.Write(ctx, Msg{Hello: &hello})
 	}
-	close(said)
 	if err != nil {
 		return err
 	}
+	r.mu.Lock()
+	if r.conn != c {
+		r.mu.Unlock()
+		return ErrOffline
+	}
+	close(said)
+	r.said = nil
+	r.finishReconnect()
+	r.mu.Unlock()
 	if r.OnConnect != nil {
 		go r.OnConnect()
 	}
@@ -373,12 +386,35 @@ func (r *Remote) offErr() error {
 	return ErrOffline
 }
 
+// startReconnect starts the window only after losing a connection that sent both hellos.
+// A replacement failing before its hello leaves the original window in place.
+func (r *Remote) startReconnect() {
+	if r.conn != nil && r.said == nil && r.refused == nil {
+		r.reconnect = &reconnectWait{done: make(chan struct{}), until: time.Now().Add(reconnectGrace)}
+	}
+}
+
+// finishReconnect wakes deliveries when the connection is ready or the peer refused to link.
+// Both reconnect helpers run with mu held.
+func (r *Remote) finishReconnect() {
+	if w := r.reconnect; w != nil {
+		r.reconnect = nil
+		close(w.done)
+	}
+}
+
 // offline says each session's last state again when the current connection ends.
-func (r *Remote) offline(c Conn) {
+func (r *Remote) offline(c Conn, err error) {
 	r.mu.Lock()
 	if r.conn != c {
 		r.mu.Unlock()
 		return
+	}
+	if errors.Is(err, ErrHereOld) {
+		r.refused = ErrHereOld
+		r.finishReconnect()
+	} else {
+		r.startReconnect()
 	}
 	r.conn = nil
 	r.dropCalls()
@@ -407,6 +443,16 @@ func cutPrefix(s, p string) (string, bool) {
 	return s, false
 }
 
+// waitsForReconnect covers the RPCs that deliver a message or one of its attachments.
+func waitsForReconnect(method string) bool {
+	switch method {
+	case "SendAs", "SendIfRunning", "UploadPart":
+		return true
+	default:
+		return false
+	}
+}
+
 // call makes method there with args; out, what it gave, in order (pointers).
 func (r *Remote) call(ctx context.Context, method string, out []any, args ...any) error {
 	if _, ok := ctx.Deadline(); !ok {
@@ -422,7 +468,32 @@ func (r *Remote) call(ctx context.Context, method string, out []any, args ...any
 		}
 		m.A = append(m.A, b)
 	}
-	r.mu.Lock()
+	var reconnectBy time.Time
+	for {
+		r.mu.Lock()
+		w := r.reconnect
+		if !waitsForReconnect(method) || w == nil {
+			break
+		}
+		if reconnectBy.IsZero() {
+			reconnectBy = w.until
+		}
+		if !time.Now().Before(reconnectBy) {
+			r.mu.Unlock()
+			return ErrOffline
+		}
+		r.mu.Unlock()
+		timer := time.NewTimer(time.Until(reconnectBy))
+		select {
+		case <-w.done:
+			timer.Stop()
+		case <-ctx.Done():
+			timer.Stop()
+			return ctx.Err()
+		case <-timer.C:
+			return cmp.Or(ctx.Err(), ErrOffline)
+		}
+	}
 	c := r.conn
 	if c == nil {
 		err := r.offErr()
@@ -444,15 +515,24 @@ func (r *Remote) call(ctx context.Context, method string, out []any, args ...any
 		delete(r.waiting, m.ID)
 		r.mu.Unlock()
 	}
-	select {
-	case <-said:
-	case <-ctx.Done():
+	if said != nil {
+		select {
+		case <-said:
+		case <-ch:
+			return ErrOffline
+		case <-ctx.Done():
+			drop()
+			return ctx.Err()
+		}
+	}
+	if ctx.Err() != nil {
 		drop()
 		return ctx.Err()
 	}
+	// Never replay a call once writing it has begun: the peer may have accepted it.
 	if err := c.Write(ctx, m); err != nil {
 		drop()
-		return ErrOffline
+		return cmp.Or(ctx.Err(), ErrOffline)
 	}
 	select {
 	case <-ctx.Done():
