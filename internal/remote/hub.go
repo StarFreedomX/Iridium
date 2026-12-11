@@ -31,8 +31,6 @@ type Hub struct {
 	// Denied is called when an executor turns down a file request (fs.*) for path: ctx is the
 	// request's. What it returns is the error the request gets instead (nil: the executor's).
 	Denied func(ctx context.Context, machine, method, path string) error
-	// NameOf is an app's name now, by its ID, for Find; nil: the name it connected with.
-	NameOf func(id string) string
 	// LocalProcessStart identifies a loopback executor's process by its OS start time.
 	// ErrNotExist confirms the process has gone. Other errors leave its state unknown.
 	LocalProcessStart func(pid int) (uint64, error)
@@ -44,6 +42,7 @@ type Hub struct {
 	localReconnectWait time.Duration
 
 	mu        sync.Mutex
+	nameOf    func(id string) string
 	machines  map[string]*Machine
 	handlers  map[string][]func(machine string, params json.RawMessage)
 	onChanged []func(id string)
@@ -103,8 +102,27 @@ func (h *Hub) Machine(id string) *Machine {
 	return m
 }
 
+// SetNameOf sets how the hub finds a machine by its app's current name. A nil callback
+// uses the name it connected with.
+func (h *Hub) SetNameOf(f func(id string) string) {
+	h.mu.Lock()
+	h.nameOf = f
+	h.mu.Unlock()
+}
+
+// NameOf returns the app's current name, or "" when none is known.
+func (h *Hub) NameOf(id string) string {
+	h.mu.Lock()
+	f := h.nameOf
+	h.mu.Unlock()
+	if f == nil {
+		return ""
+	}
+	return f(id)
+}
+
 // Find is the machine of app ID or name idOrName (any case) that has connected since this side
-// started; nil if none. A name is the app's now (NameOf), not the one it connected with: one
+// started; nil if none. A name is the app's now (SetNameOf), not the one it connected with: one
 // renamed is not found by its old name, nor another by the name it had.
 func (h *Hub) Find(idOrName string) *Machine {
 	h.mu.Lock()
@@ -112,7 +130,7 @@ func (h *Hub) Find(idOrName string) *Machine {
 	for _, m := range h.machines {
 		ms = append(ms, m)
 	}
-	nameOf := h.NameOf
+	nameOf := h.nameOf
 	h.mu.Unlock()
 	var byName *Machine
 	for _, m := range ms {

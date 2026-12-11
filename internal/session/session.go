@@ -915,6 +915,16 @@ func (m *Manager) provide(key string) (any, bool) {
 // wait for it: SettleList does.
 func (m *Manager) PublishList() { m.publishList() }
 
+// PublishHosted sends fresh snapshots for the hosted sessions and settles the list after the
+// server installs its state callbacks. It does not refresh transcripts found by discovery.
+func (m *Manager) PublishHosted() {
+	for _, h := range m.all() {
+		h.publish()
+	}
+	m.PublishList()
+	m.SettleList()
+}
+
 // listGap is the least time between two builds of the list: what changes meanwhile (another
 // channel's words, half a second apart) is built once after it, not once each.
 var listGap = 150 * time.Millisecond

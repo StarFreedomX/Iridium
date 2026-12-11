@@ -351,6 +351,9 @@ func New(cfg config.Config, m *session.Manager, h *hub.Hub, logf func(string, ..
 	h.Set("terminals", int64(0))
 	s.atsChanged()    // who was named and has not read it (ats.go)
 	s.unreadChanged() // how much each login has not read (unread.go)
+	// Adoption and discovery can already have published snapshots without the server's callbacks.
+	// Refresh the hosted sessions before a Link subscribes to their first state.
+	m.PublishHosted()
 	s.links.Start()
 	return s
 }

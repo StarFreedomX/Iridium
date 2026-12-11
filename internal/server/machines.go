@@ -30,12 +30,12 @@ func (s *Server) WatchMachines() {
 		return
 	}
 	// Found by its app's name now, not the one it connected with (an app renamed since).
-	s.Remote.NameOf = func(id string) string {
+	s.Remote.SetNameOf(func(id string) string {
 		if info, ok := s.gate().Endpoint(id); ok {
 			return info.Name
 		}
 		return ""
-	}
+	})
 	prev := s.Remote.Changed
 	s.Remote.Changed = func(id string) {
 		if prev != nil {

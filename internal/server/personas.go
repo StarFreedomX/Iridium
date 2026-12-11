@@ -89,7 +89,7 @@ func (s *Server) personasOf(ctx context.Context, m *remote.Machine) []api.HostPe
 	machine, name := m.ID(), ""
 	if m.IsLocal() {
 		machine = ""
-	} else if s.Remote.NameOf != nil {
+	} else {
 		name = s.Remote.NameOf(machine)
 	}
 	name = cmp.Or(name, machine)

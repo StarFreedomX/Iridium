@@ -159,18 +159,18 @@ func TestRunShellOff(t *testing.T) {
 	}
 }
 
-// Found by its app's name now (NameOf), not the one it connected with; nothing for an ID only ever
+// Found by its app's name now (SetNameOf), not the one it connected with; nothing for an ID only ever
 // looked up.
 func TestFindByName(t *testing.T) {
 	t.Parallel()
 	name := "mini"
 	r := newRigWith(t, "go", func(h *remote.Hub) {
-		h.NameOf = func(id string) string {
+		h.SetNameOf(func(id string) string {
 			if id == "m1" {
 				return name
 			}
 			return ""
-		}
+		})
 	}, nil)
 	if r.hub.Find("mini") == nil || r.hub.Find("MINI") == nil || r.hub.Find("m1") == nil {
 		t.Error("not found by its name or ID")
