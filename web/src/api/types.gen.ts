@@ -3595,6 +3595,11 @@ export interface Usage {
    * Channels: by=channel, the rows' channels' names (title, else nick), by ID; one deleted is not there.
    */
   channels?: { [key: string]: string};
+  /**
+   * Missing: scope=used, the Iridiums linked here whose part is not in it (not connected, or
+   * not answering in time), by their IDs, named in Terminals.
+   */
+  missing?: string[];
 }
 /**
  * UsageRow is one day's use by one terminal of one agent's model. Turns counts each turn once per
