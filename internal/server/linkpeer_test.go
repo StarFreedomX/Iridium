@@ -58,6 +58,5 @@ func TestLinkPeer(t *testing.T) {
 		})
 	})
 	b.stop()
-	b.s.links.Close() // as B's process ends
 	up(false)
 }

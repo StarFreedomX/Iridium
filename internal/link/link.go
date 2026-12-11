@@ -78,8 +78,9 @@ type Manager struct {
 	OnChange func()
 	// onEvent is told each event of each stream (Client.OnEvent).
 	onEvent func(app string, ev satori.Event)
-	// peers: the connection with each Iridium linked (peer.go).
+	// peers: the connection with each Iridium linked (peer.go); tr, hc's transport, on it.
 	peers peers
+	tr    *http.Transport
 }
 
 // changed tells OnChange.
@@ -103,8 +104,9 @@ func New(path string, local Local, logf func(string, ...any)) (*Manager, error) 
 		logf = log.Printf
 	}
 	ls, err := load(path)
-	m := &Manager{path: path, local: local, logf: logf, links: ls, status: map[string]*status{}, faces: map[string]string{}, run: map[string]func(){},
-		hc: &http.Client{Timeout: 30 * time.Second}}
+	m := &Manager{path: path, local: local, logf: logf, links: ls, status: map[string]*status{}, faces: map[string]string{}, run: map[string]func(){}}
+	m.tr = m.transport()
+	m.hc = &http.Client{Timeout: 30 * time.Second, Transport: m.tr}
 	return m, err
 }
 
@@ -414,6 +416,8 @@ func (m *Manager) dial(ctx context.Context, id string) {
 		select {
 		case <-ctx.Done():
 		case <-time.After(wait):
+		case <-m.peerNext(): // their connection up: B is back
+			wait = time.Second / 2
 		}
 		wait = min(wait*2, BackoffMax)
 	}

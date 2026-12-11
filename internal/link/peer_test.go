@@ -1,7 +1,9 @@
 package link
 
 import (
+	"io"
 	"net"
+	"net/http"
 	"testing"
 	"time"
 
@@ -66,5 +68,59 @@ func TestPeerOneConnection(t *testing.T) {
 		if time.Now().After(end) {
 			t.Fatal("still up, its connection gone")
 		}
+	}
+}
+
+// What this Iridium asks of a linked one goes on their connection where it is up, its address
+// unreached all the same; gone, it is dialed directly (and here, not reached). Online is the
+// connection's.
+func TestPeerTransport(t *testing.T) {
+	m, err := New("", fakeLocal{}, t.Logf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	l, err := Check(NewLink{URL: "http://127.0.0.1:1", Token: "ir_x", Offered: []OfferState{{Login: "claude", Agent: "claude"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	l.App = "peer"
+	v, err := m.Add(l)
+	if err != nil {
+		t.Fatal(err)
+	}
+	get := func() (string, error) {
+		resp, err := m.hc.Get("http://127.0.0.1:1/v1/hello")
+		if err != nil {
+			return "", err
+		}
+		defer resp.Body.Close()
+		b, _ := io.ReadAll(resp.Body)
+		return string(b), nil
+	}
+	here, there := net.Pipe()
+	other, err := yamux.Server(there, yamuxConfig(t.Logf))
+	if err != nil {
+		t.Fatal(err)
+	}
+	go func() {
+		_ = http.Serve(other, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte("on it " + r.URL.Path)) }))
+	}()
+	go func() { _ = m.AttachPeer("peer", "aaaa", here, true) }()
+	for end := time.Now().Add(5 * time.Second); !m.Online(v.ID); time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatal("not online, its connection up")
+		}
+	}
+	if got, err := get(); err != nil || got != "on it /v1/hello" {
+		t.Fatalf("on the connection: %q %v", got, err)
+	}
+	other.Close()
+	for end := time.Now().Add(5 * time.Second); m.Online(v.ID); time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatal("online, its connection gone")
+		}
+	}
+	if _, err := get(); err == nil {
+		t.Fatal("reached with no connection, its address not answering")
 	}
 }

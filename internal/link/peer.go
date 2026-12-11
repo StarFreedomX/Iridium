@@ -11,9 +11,11 @@ package link
 
 import (
 	"context"
+	"crypto/tls"
 	"errors"
 	"net"
 	"net/http"
+	"net/url"
 	"sync"
 	"time"
 
@@ -45,6 +47,72 @@ type peerConn struct {
 type peers struct {
 	mu    sync.Mutex
 	conns map[string]*peerConn
+	// next is closed as a connection comes up (and made anew): what waits to dial that Iridium
+	// again dials at once (dial, driveSessions).
+	next chan struct{}
+}
+
+// peerNext is closed as the next connection comes up.
+func (m *Manager) peerNext() <-chan struct{} {
+	m.peers.mu.Lock()
+	defer m.peers.mu.Unlock()
+	if m.peers.next == nil {
+		m.peers.next = make(chan struct{})
+	}
+	return m.peers.next
+}
+
+// peerDial is a stream to the Iridium of the link at addr (its URL's host:port), where their
+// connection is up: what this Iridium asks of it goes there (transport). False: dial it directly.
+func (m *Manager) peerDial(ctx context.Context, addr string) (net.Conn, bool) {
+	m.mu.Lock()
+	app := ""
+	for _, l := range m.links {
+		if u, err := url.Parse(l.URL); err == nil && hostPort(u) == addr && l.App != "" {
+			app = l.App
+			break
+		}
+	}
+	m.mu.Unlock()
+	if app == "" {
+		return nil, false
+	}
+	c, err := m.PeerDial(ctx, app)
+	return c, err == nil
+}
+
+// hostPort is u's host:port, its scheme's port where none is given.
+func hostPort(u *url.URL) string {
+	if u.Port() != "" {
+		return u.Host
+	}
+	if u.Scheme == "https" {
+		return net.JoinHostPort(u.Hostname(), "443")
+	}
+	return net.JoinHostPort(u.Hostname(), "80")
+}
+
+// transport is how this Iridium reaches the others: on their connection where it is up (a stream
+// of it is the HTTP connection, no TLS of its own: the connection's WebSocket has it), else
+// directly (M2's fallback, till every Iridium has the connection: M4).
+func (m *Manager) transport() *http.Transport {
+	t := http.DefaultTransport.(*http.Transport).Clone()
+	t.ForceAttemptHTTP2 = false
+	direct := &net.Dialer{Timeout: 30 * time.Second, KeepAlive: 30 * time.Second}
+	t.DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
+		if c, ok := m.peerDial(ctx, addr); ok {
+			return c, nil
+		}
+		return direct.DialContext(ctx, network, addr)
+	}
+	t.DialTLSContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
+		if c, ok := m.peerDial(ctx, addr); ok {
+			return c, nil
+		}
+		host, _, _ := net.SplitHostPort(addr)
+		return (&tls.Dialer{NetDialer: direct, Config: &tls.Config{ServerName: host}}).DialContext(ctx, network, addr)
+	}
+	return t
 }
 
 func yamuxConfig(logf func(string, ...any)) *yamux.Config {
@@ -89,10 +157,17 @@ func (m *Manager) AttachPeer(app, dialer string, c net.Conn, client bool) error 
 		return nil
 	}
 	m.peers.conns[app] = pc
+	next := m.peers.next
+	m.peers.next = make(chan struct{})
 	m.peers.mu.Unlock()
 	if was != nil {
 		was.s.Close()
 	}
+	if next != nil {
+		close(next)
+	}
+	// What was dialed directly, or on the last connection, goes: the next request takes this one.
+	m.tr.CloseIdleConnections()
 	m.changed()
 	if srv, ok := m.local.(PeerServer); ok {
 		go srv.ServePeer(app, s)
@@ -103,6 +178,7 @@ func (m *Manager) AttachPeer(app, dialer string, c net.Conn, client bool) error 
 		delete(m.peers.conns, app)
 	}
 	m.peers.mu.Unlock()
+	m.tr.CloseIdleConnections()
 	m.changed()
 	return nil
 }

@@ -79,6 +79,8 @@ func (m *Manager) driveSessions(ctx context.Context, id string) {
 		select {
 		case <-ctx.Done():
 		case <-time.After(wait):
+		case <-m.peerNext(): // their connection up: B is back
+			wait = time.Second / 2
 		}
 	}
 }
