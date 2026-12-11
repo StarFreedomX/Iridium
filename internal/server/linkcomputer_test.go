@@ -804,4 +804,11 @@ func TestFarChannelAddsLikeHere(t *testing.T) {
 		t.Fatalf("C's shares, a channel not shared: %+v", apps.Apps[i])
 	}
 	a.want(403, "web", "GET", "/v1/internal/agents?channel="+at(apart)+"&node="+c.s.self, nil, nil)
+	// Said why (kumo #895): not shared, as of one that is not there.
+	for _, ch := range []string{apart, "nosuch"} {
+		var raw string
+		if code := a.do("web", "POST", "/v1/internal/channels/"+at(ch)+"/members", api.NewMember{Node: c.s.self, Agent: "claude"}, &raw); code != 403 || !strings.Contains(raw, errNotShared.Reason) {
+			t.Fatalf("a member into %s: %d %s", ch, code, raw)
+		}
+	}
 }
