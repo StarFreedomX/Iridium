@@ -48,7 +48,8 @@ type Router struct {
 	begun map[string][]string
 	// old: the calls read from the Store as this process began, their input given by then (by ID).
 	old map[int64]bool
-	// idle: held calls whose tasks are all over, being waited out (by ID).
+	// idle: held calls observed in this process (by ID). False while tasks run, true while
+	// waiting for their report. An absent entry is eligible for restart settlement.
 	idle map[int64]bool
 	// now: by session, the turn going on.
 	now map[string]string
@@ -390,7 +391,8 @@ func (r *Router) Ended(session, turn string, running []string, background bool) 
 		c := &cs[i]
 		switch {
 		case c.Held:
-			c.Tasks = slices.DeleteFunc(c.Tasks, func(t string) bool { return !slices.Contains(running, t) })
+			// Of and Open can still be reading the previous task list.
+			c.Tasks = slices.DeleteFunc(slices.Clone(c.Tasks), func(t string) bool { return !slices.Contains(running, t) })
 			free = slices.DeleteFunc(free, func(t string) bool { return slices.Contains(c.Tasks, t) })
 		case took(*c):
 			fresh = i
@@ -405,7 +407,7 @@ func (r *Router) Ended(session, turn string, running []string, background bool) 
 	for _, c := range cs {
 		switch {
 		case c.Held && len(c.Tasks) > 0:
-			delete(r.idle, c.ID)
+			r.idle[c.ID] = false
 			stay = append(stay, c)
 		case c.Held && (!self || late):
 			wait = wait || !r.idle[c.ID]
@@ -534,11 +536,16 @@ func (r *Router) Stale(session string, running []string) {
 	cs := r.open[session]
 	for i := range cs {
 		c := &cs[i]
-		if c.Held && !r.idle[c.ID] && !slices.ContainsFunc(c.Tasks, func(t string) bool { return slices.Contains(running, t) }) {
-			c.Held, c.Tasks = false, nil
-			r.old[c.ID] = true
-			r.save(*c)
+		if _, observed := r.idle[c.ID]; !c.Held || observed {
+			continue
 		}
+		if slices.ContainsFunc(c.Tasks, func(t string) bool { return slices.Contains(running, t) }) {
+			r.idle[c.ID] = false
+			continue
+		}
+		c.Held, c.Tasks = false, nil
+		r.old[c.ID] = true
+		r.save(*c)
 	}
 }
 
@@ -547,13 +554,69 @@ func (r *Router) Stale(session string, running []string) {
 func (r *Router) Missed(session string) (Call, bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	cs := r.open[session]
-	for i := len(cs) - 1; i >= 0; i-- {
-		if r.old[cs[i].ID] && !cs[i].Held {
-			return cs[i], true
-		}
+	if c := r.latestOldLocked(session); c != nil {
+		return *c, true
 	}
 	return Call{}, false
+}
+
+func (r *Router) latestOldLocked(session string) *Call {
+	if len(r.old) != 0 {
+		cs := r.open[session]
+		for i := len(cs) - 1; i >= 0; i-- {
+			if r.old[cs[i].ID] && !cs[i].Held {
+				return &cs[i]
+			}
+		}
+	}
+	return nil
+}
+
+// HasOld reports whether session has a call whose turn may have ended during restart.
+func (r *Router) HasOld(session string) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.latestOldLocked(session) != nil
+}
+
+// HoldOld: session's agent is at rest with tasks running, and its latest old call (Missed) is
+// held for those of them no held call waits for: the turn that took it ended as they ran, its
+// end missed (Ended). False: none such, or a turn began in this process (it closes the old ones).
+func (r *Router) HoldOld(session string, tasks []string) (Call, bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	c := r.latestOldLocked(session)
+	if c == nil || len(r.begun[session]) != 0 {
+		return Call{}, false
+	}
+	free := slices.Clone(tasks)
+	for _, held := range r.open[session] {
+		if held.Held {
+			free = slices.DeleteFunc(free, func(id string) bool { return slices.Contains(held.Tasks, id) })
+		}
+	}
+	if len(free) == 0 {
+		return Call{}, false
+	}
+	c.Held, c.Tasks = true, free
+	delete(r.old, c.ID)
+	r.idle[c.ID] = false
+	r.save(*c)
+	return *c, true
+}
+
+// Recovered advances just the recovered call. Live words may already have moved it further.
+func (r *Router) Recovered(call Call, to int64) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	cs := r.open[call.Session]
+	for i := range cs {
+		if c := &cs[i]; c.ID == call.ID {
+			c.Spoke, c.Line = true, max(c.Line, to)
+			r.save(*c)
+			return
+		}
+	}
 }
 
 // CloseAnswered closes session's open calls that are not held: its agent ended its turn itself

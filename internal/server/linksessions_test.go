@@ -25,6 +25,7 @@ import (
 	"github.com/kumoSleeping/iridium/internal/ident"
 	serverlink "github.com/kumoSleeping/iridium/internal/link"
 	"github.com/kumoSleeping/iridium/internal/place"
+	"github.com/kumoSleeping/iridium/internal/relay"
 	"github.com/kumoSleeping/iridium/internal/satori"
 	"github.com/kumoSleeping/iridium/internal/session"
 	"github.com/kumoSleeping/iridium/internal/sessions"
@@ -956,5 +957,55 @@ func TestLinkJoinItself(t *testing.T) {
 	}
 	if st, err := a.s.ss.State(sid); err != nil || st.Archived || !a.s.ch.In(home, sid) {
 		t.Fatalf("at A after: %+v %v", st, err)
+	}
+}
+
+// B missed the end of A's turn. An idle state pushed from A must recover the original
+// channel before a turn reporting the task arrives, without waiting for SettleMissed.
+func TestFarStateRecoversBackgroundCall(t *testing.T) {
+	t.Parallel()
+	// B's own sweep after it starts (relay.Missed) comes later than this.
+	sweep := time.Now().Add(relay.MissedAfter)
+	b, a := start(t), start(t)
+	rm := pairLink(t, a, b)
+	ch := b.create(200, "web", api.NewSession{Cwd: atHost(b.work)})
+	b.want(200, "socket", "POST", "/v1/internal/channels/"+ch+"/members", api.NewMember{Agent: api.AgentClaude, Node: rm.App, Nick: "helper"}, nil)
+	far := b.agentOf(ch)
+	// Make the record at A, leaving B's destination channel without the first reply.
+	other, sent := b.callIn("web", far, "prepare BGSTAY")
+	b.waitHeld(far, 1)
+	a.waitReply("socket", far, fmt.Sprintf("ok: #%d: prepare BGSTAY", sent.Seq))
+	st, err := a.s.m.State(far)
+	if err != nil || len(st.Tasks) != 1 {
+		t.Fatalf("source task: %+v, %v", st, err)
+	}
+	task := st.Tasks[0].ID
+	b.settled(far)
+	c := b.held(far)[0]
+	b.s.route.Drop(c)
+	c.Channel, c.Held, c.Spoke, c.Tasks, c.Line = ch, false, false, nil, 0
+	if _, err := b.s.route.Add(c); err != nil {
+		t.Fatal(err)
+	}
+	b.reopenCalls()
+	reopened := time.Now()
+	if err := rm.SetEffort(t.Context(), far, "high"); err != nil {
+		t.Fatal(err)
+	}
+	b.waitSaid("web", ch, "ok:", "prepare BGSTAY")
+	if got := b.waitHeld(far, 1); got != task {
+		t.Fatalf("held for %q, want %q", got, task)
+	}
+	if reopened.Before(sweep) && time.Now().After(sweep) {
+		t.Fatal("brought back by B's own sweep, not by the state A said")
+	}
+	b.stopTask(far, task)
+	b.waitSaid("web", ch, "report: "+task)
+	b.noCalls(far)
+	if n := b.count(ch, "prepare BGSTAY"); n != 1 {
+		t.Errorf("first reply posted %d times", n)
+	}
+	if n := b.count(other, "report: "+task); n != 0 {
+		t.Errorf("task report also reached the other channel %d times", n)
 	}
 }

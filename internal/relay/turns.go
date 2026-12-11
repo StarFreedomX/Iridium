@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -68,8 +69,12 @@ func (r *Relay) tasksOf(id string) []string {
 	if err != nil {
 		return nil
 	}
-	out := make([]string, 0, len(st.Tasks))
-	for _, t := range st.Tasks {
+	return taskIDs(st.Tasks)
+}
+
+func taskIDs(tasks []api.Task) []string {
+	out := make([]string, 0, len(tasks))
+	for _, t := range tasks {
 		out = append(out, t.ID)
 	}
 	return out
@@ -442,45 +447,77 @@ func (r *Relay) Missed(ctx context.Context) {
 	r.WaitBacks()
 }
 
+// ObserveState: session st.ID is as st says (SettleMissed; for one another Iridium runs, each
+// state it says). At rest with tasks running, its latest call kept from before this process is
+// held for them (route.Router.HoldOld), as its turn's end, missed, would have held it; its last
+// words of that turn, the record up to st.End, are said there. So before the turn that reports
+// a task begins. Settled as SettleMissed does at the first state it is online in since that
+// looked at it. Reading the record goes on the answers queue: a link's reader stays free.
+//
+// Held no sooner than the sweep (MissedAfter), for a session of this one's: a turn's end the
+// replay of its record reads tells nothing (a replayed end releases nothing), and no tasks
+// notice follows a turn's end, so one that ended its turn with tasks running is seen at rest
+// with them only by a state read once its record is replayed (the session's caught), which
+// nothing tells: the sweep is that read. A report turn begun before it closes the call.
+func (r *Relay) ObserveState(st api.SessionState) {
+	if st.Offline {
+		return
+	}
+	id := st.ID
+	_, settle := r.startup.LoadAndDelete(id)
+	// At work still, or waiting on an ask it raised: its turn goes on, its end closes the call.
+	if len(st.Asks) != 0 || busy(st.Status) {
+		return
+	}
+	running := taskIDs(st.Tasks)
+	var held route.Call
+	if st.Status == api.StatusIdle {
+		held, _ = r.route.HoldOld(id, running)
+	}
+	if !settle && held.ID == 0 {
+		return
+	}
+	r.route.Stale(id, running)
+	end := int64(-1)
+	if st.Status == api.StatusIdle && st.End > 0 {
+		end = st.End
+	}
+	if held.ID != 0 {
+		// Its turn's last words are the held call's alone: the other old calls close.
+		over := r.route.CloseOld(id)
+		r.answers.add(id, func() {
+			r.recoverReply(held, end)
+			r.closeCalls(id, over)
+		})
+	}
+	if r.route.Lapsed(id, running) {
+		r.sweepLater(id)
+	}
+	if r.route.HasOld(id) {
+		r.answers.add(id, func() { r.missed(id, end) })
+	}
+}
+
+// SettleMissed settles each session with a call kept from before this process (ObserveState).
+// One another Iridium runs that is not connected: at the first state that one says.
 func (r *Relay) SettleMissed() {
 	for _, id := range r.route.Olds() {
-		st, err := r.ss.State(id)
-		// At work still: its turn goes on, and writes its words where it was called as it writes
-		// them. Waiting on an ask it raised too: its turn is not over, the person's answer goes on
-		// with it, and its end closes the call (it was told 「无回复」 with its question open, and
-		// the reply after the answer said nowhere).
-		if err != nil || st.Status == api.StatusRunning || st.Status == api.StatusCompacting || st.Status == api.StatusStarting ||
-			st.Status == api.StatusWaiting || len(st.Asks) > 0 {
-			continue
+		r.startup.Store(id, true)
+		if st, err := r.ss.State(id); err == nil {
+			r.ObserveState(*st)
 		}
-		// Held for tasks that are over: as any call whose turn ended meanwhile. With one running
-		// still, it stays held for the turn that reports it.
-		r.route.Stale(id, r.tasksOf(id))
-		r.answers.add(id, func() { r.missed(id) })
 	}
 }
 
 // missed says session id's missed reply where it was called, and closes its old calls; in its
 // turn of answers.
-func (r *Relay) missed(id string) {
+func (r *Relay) missed(id string, end int64) {
 	unlock := r.Chain.lock(id)
 	c, ok := r.route.Missed(id)
 	unlock()
 	resume := false
 	if ok && c.Ir == "" && r.log.In(c.Channel, id) {
-		text, to, said := r.LastSaidSince(id, c.Line)
-		// Cut short by the restart, nothing said: woken to go on there (docs/inputs.md, timing
-		// 5), a call of the same message in its place.
-		resume = !said && r.cutShort(id, c)
-		if said && !r.saidThere(c.Channel, id, text) {
-			r.logf("relay: channel %s: %s's reply to #%d, written while nobody listened, said now", c.Channel, id, c.Seq)
-			from := r.route.Spoke(id, "", c.Channel, to)
-			// As a reply heard live is (routeSaid): said there, given to whom it names. Queued
-			// after this, before the calls close.
-			if m, ok := r.out.Said(c.Channel, id, text, "", channel.Data{Final: true, From: from, To: to}); ok {
-				r.routeSaid(m)
-			}
-		}
+		resume = !r.recoverReply(c, end) && r.cutShort(id, c)
 	}
 	r.answers.add(id, func() {
 		unlock := r.Chain.lock(id)
@@ -497,11 +534,41 @@ func (r *Relay) missed(id string) {
 	})
 }
 
-// LastSaidSince is the last words session's agent wrote in its record from line from on, whole,
-// and how far the record goes now.
-func (r *Relay) LastSaidSince(session string, from int64) (text string, to int64, ok bool) {
+// recoverReply publishes at most one missing reply. end is the record boundary from the
+// idle snapshot, or -1 when settling an ended call at the current record end.
+func (r *Relay) recoverReply(c route.Call, end int64) bool {
+	if c.Ir != "" || !r.log.In(c.Channel, c.Session) {
+		return false
+	}
+	text, to, ok := r.lastSaid(c.Session, c.Line, end)
+	if !ok {
+		return false
+	}
+	if r.saidThere(c.Channel, c.Session, text) {
+		if c.Held {
+			r.route.Recovered(c, to)
+		}
+		return true
+	}
+	r.logf("relay: channel %s: %s's reply to #%d, written while nobody listened, said now", c.Channel, c.Session, c.Seq)
+	from := &c.Line
+	if !c.Held {
+		from = r.route.Spoke(c.Session, "", c.Channel, to)
+	}
+	if m, ok := r.out.Said(c.Channel, c.Session, text, "", channel.Data{Final: true, From: from, To: to}); ok {
+		if c.Held {
+			r.route.Recovered(c, to)
+		}
+		r.routeSaid(m)
+	}
+	return true
+}
+
+// lastSaid is the last words session's agent wrote in its record from line from on, whole, and
+// how far the record goes now; with end (not -1), before line end, and end.
+func (r *Relay) lastSaid(session string, from, end int64) (text string, to int64, ok bool) {
 	off := from
-	for {
+	for end < 0 || off < end {
 		p, err := r.ss.Messages(session, -1, off)
 		if err != nil {
 			return "", 0, false
@@ -509,6 +576,13 @@ func (r *Relay) LastSaidSince(session string, from int64) (text string, to int64
 		for _, b := range p.Blocks {
 			if b.Kind != api.BlockKindAssistant || strings.TrimSpace(b.Text) == "" {
 				continue
+			}
+			if end >= 0 && p.End > end {
+				line, _, _ := strings.Cut(b.At, ".")
+				at, err := strconv.ParseInt(line, 10, 64)
+				if err != nil || at >= end {
+					continue
+				}
 			}
 			text, ok = b.Text, true
 			if b.Length > len([]rune(b.Text)) {
@@ -518,11 +592,15 @@ func (r *Relay) LastSaidSince(session string, from int64) (text string, to int64
 			}
 		}
 		to = max(to, p.End)
+		if end >= 0 && to >= end {
+			return text, end, ok
+		}
 		if p.End <= off || len(p.Blocks) == 0 {
 			return text, to, ok
 		}
 		off = p.End
 	}
+	return text, end, ok
 }
 
 // saidThere: channel ch has text as words of session's agent among its latest.
