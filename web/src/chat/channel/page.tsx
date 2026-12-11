@@ -26,7 +26,7 @@ import { getCarried, setCarried, useCarried, useConfirms, useList, useListRow, u
 import { also, carries, events, opened, type SatoriEvent } from "../../stream";
 import { errText, toast } from "../../toast";
 import { agentName, cn, lampOf, PopSurface, ServerFace, useEver } from "../../ui";
-import { Marked } from "../../colors";
+import { Marked, useAgentColor } from "../../colors";
 import { useSecret } from "../../secrets";
 import { AskLine, Asks } from "../asks";
 import { placeDropped } from "../at";
@@ -952,6 +952,7 @@ export const GroupView = memo(function GroupView({ g, channel, agents, who, reco
   // Another Iridium's: its state as its node gives it (chats.ts nodeStateAhead, asked with the
   // channel's first screen), carried as this one's are.
   const nodeSt = useSession(far && a.node ? recordID(a.session, a.node) : null);
+  const color = useAgentColor(a?.kind === "agent" ? { session: a.session, member: agentID(a), node: a.node } : undefined);
   const msgs = g.lines.flatMap((l) => (l.m ? [l.m] : []));
   // The channel's events (and a line of no one's), drawn by their kind, whoever did them.
   if (g.events || a?.kind === "none") return <EventLines msgs={msgs} channel={channel} may={may} />;
@@ -995,7 +996,7 @@ export const GroupView = memo(function GroupView({ g, channel, agents, who, reco
       <Run className="flex min-w-0 flex-1 flex-col gap-1.5">
         <div data-lead="" className={cn("flex min-h-(--text-xs--line-height) min-w-0 items-center gap-1.5", g.bare && "hidden")}>
           {/* Its colour, its session's tag, a stroke over its name (colors.tsx Marked): agents of one model told apart (kumo, 2026-12-08). */}
-          <Marked color={listed?.color || nodeSt?.color || undefined} className="chat-sender-name shrink-[0.25] font-medium text-ink-2">{now?.nick || a.nick}</Marked>
+          <Marked color={color} className="chat-sender-name shrink-[0.25] font-medium text-ink-2">{now?.nick || a.nick}</Marked>
           <span className="min-w-0 truncate text-xs text-ink-4">{/* What it runs as now; that not known just now (its kind's name alone: its state between
               two turns, a limit hit), what its message says it ran as, not the bare kind: the
               line shortened and the row jumped (kumo, 2026-11-25). */}
