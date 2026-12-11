@@ -1232,6 +1232,7 @@ export const en: Dict = {
   "link.connected": "Connected",
   "link.refused": "Not paired",
   "link.oldPeer": "Out of date there",
+  "link.dialsIn": "Dials in",
   "link.oldHere": "Out of date here",
   "link.as": "Name there",
   "link.takenThere": "{name} is taken there",

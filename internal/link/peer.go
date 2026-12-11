@@ -68,7 +68,7 @@ func (m *Manager) peerDial(ctx context.Context, addr string) (net.Conn, bool) {
 	m.mu.Lock()
 	app := ""
 	for _, l := range m.links {
-		if u, err := url.Parse(l.URL); err == nil && hostPort(u) == addr && l.App != "" {
+		if u, err := url.Parse(l.addr()); err == nil && hostPort(u) == addr && l.App != "" {
 			app = l.App
 			break
 		}
@@ -220,8 +220,8 @@ func (m *Manager) drivePeer(ctx context.Context, id string) {
 	said := ""
 	for wait := time.Second; ctx.Err() == nil; {
 		l, ok := m.get(id)
-		if !ok {
-			return
+		if !ok || l.URL == "" {
+			return // none to dial: it dials in
 		}
 		if gone := m.peerGone(l.App); gone != nil {
 			select {

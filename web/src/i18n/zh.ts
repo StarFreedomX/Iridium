@@ -1232,6 +1232,7 @@ export const zh = {
   "link.connected": "已连接",
   "link.refused": "未配对",
   "link.oldPeer": "对方版本过旧",
+  "link.dialsIn": "对方连入",
   "link.oldHere": "本机版本过旧",
   "link.as": "在对方的名字",
   "link.takenThere": "{name} 在对方已被占用",

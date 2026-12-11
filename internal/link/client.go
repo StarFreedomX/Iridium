@@ -219,7 +219,7 @@ func validLogin(id string) bool {
 // satori calls B's Satori method as login of link l, body as it is: B's answer whole, or its
 // refusal as a *satori.Error; B not reached, ErrOffline.
 func (m *Manager) satori(ctx context.Context, l Link, login, method string, body []byte) (json.RawMessage, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, l.URL+"/v1/"+method, bytes.NewReader(body))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, l.addr()+"/v1/"+method, bytes.NewReader(body))
 	if err != nil {
 		return nil, err
 	}
@@ -273,7 +273,7 @@ func (m *Manager) Send(ctx context.Context, id string, as *Login, req *http.Requ
 	if req.URL.IsAbs() || req.URL.Host != "" || !strings.HasPrefix(path, "/") || strings.HasPrefix(path, "//") {
 		return nil, errors.New("not an address of B's own")
 	}
-	u, err := url.Parse(l.URL + path)
+	u, err := url.Parse(l.addr() + path)
 	if err != nil {
 		return nil, err
 	}

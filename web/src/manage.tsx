@@ -1398,8 +1398,9 @@ export function LinkDetail({ l, peer, theirs }: { l: ServerLink; peer?: App; the
         }
       />
       <Block>
+        {/* None: it has no address of its own and dials in (docs/link.md "连接"). */}
         <Field label={t("manage.endpoint")}>
-          <span className="min-w-0 truncate select-all">{l.url}</span>
+          {l.url ? <span className="min-w-0 truncate select-all">{l.url}</span> : <span className="text-ink-3">{t("link.dialsIn")}</span>}
         </Field>
         {peer?.version && <PeerVersion a={peer} />}
         {peer && <SyncSwitch app={peer.id} />}

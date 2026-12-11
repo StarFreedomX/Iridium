@@ -55,8 +55,9 @@ func pairLink(t *testing.T, a, b *live) *sessions.Remote {
 	for {
 		var apps api.Apps
 		b.want(200, "socket", "GET", "/v1/internal/apps", nil, &apps)
+		// A as an app at B: the one paired as east (B may have other Iridiums linked already).
 		for _, x := range apps.Apps {
-			if x.Type == "iridium" {
+			if x.Type == "iridium" && x.Name == "east" {
 				if rm := b.s.far.Remote(x.ID); rm.Online() {
 					return rm
 				}

@@ -60,3 +60,41 @@ func TestLinkPeer(t *testing.T) {
 	b.stop()
 	up(false)
 }
+
+// An Iridium with no address of its own (A: its pairing says none) is linked back all the same
+// (M3): B's link to it has none, and is reached on their connection, A dialing it.
+func TestLinkDialsIn(t *testing.T) {
+	t.Parallel()
+	a, b := start(t), start(t)
+	pairLink(t, a, b) // A says no address
+	var id string
+	for end := time.Now().Add(15 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		for _, l := range b.s.links.List() {
+			if l.App == a.s.self && l.URL == "" {
+				id = l.ID
+			}
+		}
+		if id != "" && b.s.nodeOnline(a.s.self) {
+			break
+		}
+		if time.Now().After(end) {
+			t.Fatalf("B's link back to A: %+v, online %v", b.s.links.List(), b.s.nodeOnline(a.s.self))
+		}
+	}
+	req, _ := http.NewRequest(http.MethodGet, "/v1/internal/me", nil)
+	var resp *http.Response
+	var err error
+	for end := time.Now().Add(15 * time.Second); ; time.Sleep(50 * time.Millisecond) {
+		if resp, err = b.s.links.Send(t.Context(), id, nil, req); err == nil {
+			break
+		}
+		if time.Now().After(end) {
+			t.Fatalf("B asks A: %v", err)
+		}
+	}
+	defer resp.Body.Close()
+	var m api.Me
+	if resp.StatusCode != 200 || json.NewDecoder(resp.Body).Decode(&m) != nil || m.App != b.s.self {
+		t.Fatalf("B at A: %d %+v", resp.StatusCode, m)
+	}
+}
