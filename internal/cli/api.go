@@ -631,6 +631,13 @@ func (e *env) apiSend(c *apiCall) int {
 	// to wait for. What the caller had not seen of the channel is printed.
 	last := ms[len(ms)-1].Data
 	if last.Said || remote {
+		if e.caller() != "" || last.Unseen != "" {
+			if last.Seq > 0 {
+				fmt.Fprintf(e.out, "sent #%d\n", last.Seq)
+			} else {
+				fmt.Fprintln(e.out, "sent")
+			}
+		}
 		if last.Unseen != "" {
 			fmt.Fprintln(e.out, strings.TrimRight(last.Unseen, "\n"))
 		}

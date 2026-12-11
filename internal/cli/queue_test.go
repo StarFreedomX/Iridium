@@ -120,7 +120,50 @@ func TestSendChannelWithoutLookup(t *testing.T) {
 		return &http.Response{StatusCode: status, Body: io.NopCloser(strings.NewReader(body)), Header: http.Header{}}, nil
 	})}
 	code := RunAt([]string{"api", "message.create", "channel_id=1234abcd", "content=hello"}, &out, &errs, hc, At{Session: "agent"})
-	if code != 0 || out.String() != "previous message\n" || errs.Len() != 0 {
+	if code != 0 || out.String() != "sent\nprevious message\n" || errs.Len() != 0 {
 		t.Fatalf("send: %d, stdout %q, stderr %q", code, out.String(), errs.String())
+	}
+}
+
+func TestSendConfirmationDistinguishesSentFromBehind(t *testing.T) {
+	run := func(status int, body string, at At) (int, string, string) {
+		var out, errs bytes.Buffer
+		hc := &http.Client{Transport: roundTrip(func(r *http.Request) (*http.Response, error) {
+			switch r.Method + " " + r.URL.Path {
+			case "POST /v1/meta":
+				return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`{"logins":[{"platform":"ir","user":{"id":"speaker"}}]}`)), Header: http.Header{}}, nil
+			case "POST /v1/message.create":
+				return &http.Response{StatusCode: status, Body: io.NopCloser(strings.NewReader(body)), Header: http.Header{}}, nil
+			default:
+				t.Errorf("unexpected request %s %s", r.Method, r.URL.Path)
+				return &http.Response{StatusCode: http.StatusNotFound, Body: io.NopCloser(strings.NewReader(`{}`)), Header: http.Header{}}, nil
+			}
+		})}
+		code := RunAt([]string{"api", "message.create", "channel_id=1234abcd", "content=hello"}, &out, &errs, hc, at)
+		return code, out.String(), errs.String()
+	}
+
+	// Agent send succeeding with unseen prints explicit "sent #<seq>" before the unseen channel block.
+	code, out, errs := run(http.StatusOK, `[{"_data":{"said":true,"seq":1356,"unseen":"<channel id=\"c\"><message id=\"1355\">hi</message></channel>"}}]`, At{Session: "agent"})
+	if code != 0 || errs != "" || out != "sent #1356\n<channel id=\"c\"><message id=\"1355\">hi</message></channel>\n" {
+		t.Fatalf("agent with unseen: code=%d out=%q err=%q", code, out, errs)
+	}
+
+	// Agent send succeeding without unseen still confirms "sent #<seq>".
+	code, out, errs = run(http.StatusOK, `[{"_data":{"said":true,"seq":1357}}]`, At{Session: "agent"})
+	if code != 0 || errs != "" || out != "sent #1357\n" {
+		t.Fatalf("agent without unseen: code=%d out=%q err=%q", code, out, errs)
+	}
+
+	// Person from shell without unseen keeps stdout empty.
+	code, out, errs = run(http.StatusOK, `[{"_data":{"said":true,"seq":1358}}]`, At{})
+	if code != 0 || errs != "" || out != "" {
+		t.Fatalf("person without unseen: code=%d out=%q err=%q", code, out, errs)
+	}
+
+	// 409 behind fails non-zero and never prints "sent".
+	code, out, errs = run(http.StatusConflict, `{"code":"behind","message":"not sent: unread messages"}`, At{Session: "agent"})
+	if code == 0 || strings.Contains(out, "sent") || !strings.Contains(errs, "not sent") {
+		t.Fatalf("409 behind: code=%d out=%q err=%q", code, out, errs)
 	}
 }
