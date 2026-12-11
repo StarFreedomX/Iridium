@@ -8,11 +8,12 @@
 // both, ids as the server gives them here (linknode.go nodeIDs.members).
 import { Menu } from "@base-ui/react/menu";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, type ReactNode } from "react";
+import { act, useState, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import type { ChannelMembers, Login } from "../src/api/types.gen";
 import { useRecvGroups, type RecvGroups } from "../src/chat/channel/recv";
+import { APPROVE_DEFAULT_ENTRY, ApprovePick } from "../src/chat/channel/members";
 import { WakeList } from "../src/chat/channel/wakelist";
 import { t } from "../src/i18n";
 
@@ -205,5 +206,70 @@ describe("唤醒 of a channel of another Iridium (kumo #5108)", () => {
     expect(head.getAttribute("aria-expanded")).toBe("true");
     expect(seen()).toEqual([...top.slice(0, 10), t("channel.everyone"), "kumo_QQ", "otae_QQ", ...top.slice(10)]);
     expect([...fold.querySelectorAll<HTMLElement>("[data-wake]")].map((x) => `${x.dataset.wake}${x.dataset.on !== undefined ? " on" : ""}`)).toEqual(["otae/qq/*", "otae/qq/1", "otae/qq/2 on"]);
+  });
+});
+
+describe("审批 menu default routing item (#696)", () => {
+  test("default item is ticked when empty, unticks on explicit selection, and resets on click or clearing last explicit item", async () => {
+    const history: string[][] = [];
+    function Harness() {
+      const [approvers, setApprovers] = useState<string[]>([]);
+      const set = (next: string[]) => {
+        history.push(next);
+        setApprovers(next);
+      };
+      const a = { session: "a1", member: "otae/agent:a1", agent: "claude" as const, nick: "Kaede", name: "Claude", status: "idle" as const, on: [], approvers };
+      return (
+        <Menu.Root open>
+          <Menu.Portal>
+            <Menu.Positioner>
+              <Menu.Popup>
+                <ApprovePick channel={FAR} a={a} set={set} i={0} />
+              </Menu.Popup>
+            </Menu.Positioner>
+          </Menu.Portal>
+        </Menu.Root>
+      );
+    }
+
+    await draw(<Harness />);
+    await act(async () => { await Promise.resolve(); });
+    const note = () => document.querySelector<HTMLElement>("[data-approve-note]")?.textContent ?? "";
+    expect(note()).toBe(t("channel.approveDefault"));
+
+    // Open the 审批 submenu trigger.
+    const trigger = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((el) => el.textContent?.includes(t("channel.approve")))!;
+    await act(async () => trigger.click());
+    await act(async () => { await Promise.resolve(); });
+
+    const rowOf = (entry: string) => document.querySelector<HTMLElement>(`[data-wake="${entry}"]`);
+    const defRow = () => rowOf(APPROVE_DEFAULT_ENTRY)!;
+    const mioRow = () => rowOf("otae/agent:a2")!;
+
+    // 1. Initially empty -> default item shown at top and ticked; explicit items unticked.
+    expect(defRow().textContent).toContain(t("channel.approveOrigin"));
+    expect(defRow().dataset.on).toBe("true");
+    expect(mioRow().dataset.on).toBeUndefined();
+
+    // 2. Selecting an explicit member switches away from default.
+    await act(async () => mioRow().click());
+    expect(history.at(-1)).toEqual(["otae/agent:a2"]);
+    expect(defRow().dataset.on).toBeUndefined();
+    expect(mioRow().dataset.on).toBe("true");
+
+    // 3. Clicking the default item returns to empty (default ticked).
+    await act(async () => defRow().click());
+    expect(history.at(-1)).toEqual([]);
+    expect(defRow().dataset.on).toBe("true");
+    expect(mioRow().dataset.on).toBeUndefined();
+    expect(note()).toBe(t("channel.approveDefault"));
+
+    // 4. Selecting then unchecking the last explicit item also returns to default ticked.
+    await act(async () => mioRow().click());
+    expect(defRow().dataset.on).toBeUndefined();
+    await act(async () => mioRow().click());
+    expect(history.at(-1)).toEqual([]);
+    expect(defRow().dataset.on).toBe("true");
+    expect(mioRow().dataset.on).toBeUndefined();
   });
 });

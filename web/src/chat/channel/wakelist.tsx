@@ -64,13 +64,17 @@ function Fold({ app, from, flip, i }: { app: RecvApp; from: string[]; flip: (ent
   );
 }
 
+/** Optional top item shown above main/apps (defaults to the fixed 被 @ 时 row in WakePick). */
+export type WakeTop = { entry: string; label: string; face: ReactNode; on: boolean; run?: () => void };
+
 /** The list: main (全体成员, people, agents) and apps (Bots, Links) as useRecvGroups gives them;
- *  from: what is ticked; flip(entry): a press on its row. */
-export function WakeList({ main, apps, from, flip, showAt = true }: { main: RecvOption[]; apps: RecvApp[]; from: string[]; flip: (entry: string) => () => void; showAt?: boolean }) {
-  const off = showAt ? 1 : 0;
+ *  from: what is ticked; flip(entry): a press on its row; top: custom top row (false hides it). */
+export function WakeList({ main, apps, from, flip, top }: { main: RecvOption[]; apps: RecvApp[]; from: string[]; flip: (entry: string) => () => void; top?: WakeTop | false }) {
+  const head: WakeTop | null = top === false ? null : (top ?? { entry: "@", label: t("on.at"), face: <AtSign size={15} className="shrink-0 text-ink-2" />, on: true });
+  const off = head ? 1 : 0;
   return (
     <div className="g-stagger flex flex-col">
-      {showAt && <Row on face={<AtSign size={15} className="shrink-0 text-ink-2" />} label={t("on.at")} i={0} entry="@" />}
+      {head && <Row on={head.on} face={head.face} label={head.label} run={head.run} i={0} entry={head.entry} />}
       {main.map((o, j) => (
         <Row key={o.entry} on={from.includes(o.entry)} face={o.face} label={o.label} run={flip(o.entry)} i={j + off} entry={o.entry} />
       ))}

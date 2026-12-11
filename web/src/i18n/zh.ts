@@ -446,6 +446,7 @@ export const zh = {
   "channel.recv": "唤醒",
   "channel.approve": "审批",
   "channel.approveDefault": "默认",
+  "channel.approveOrigin": "本轮发起者",
   "wake.label": "唤醒：{w}",
   "wake.self": "自己发言时",
   "wake.at": "仅 @ 时",

@@ -8,7 +8,7 @@ import { Menu } from "@base-ui/react/menu";
 import { change } from "../../pending";
 import { Popover } from "@base-ui/react/popover";
 import { useQueryClient } from "@tanstack/react-query";
-import { AtSign, Box, Check, CircleStop, Contact, FoldVertical, Mail, PencilLine, Plus, ScrollText, ShieldCheck, UserMinus } from "lucide-react";
+import { AtSign, Box, Check, CircleStop, Contact, FoldVertical, Mail, PencilLine, Plus, ScrollText, ShieldCheck, UserCheck, UserMinus } from "lucide-react";
 import { useRef, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
 import { api } from "../../api/client";
 import { stopTurn } from "../live";
@@ -271,13 +271,16 @@ function WakePick({ channel, a, set, i }: { channel: string; a: AgentRow; set: (
 /** 审批 (docs/channels.md "审批转发"): who receives a Claude agent's permission asks, reusing
  *  WakeList (全体成员, channel logins, other agents, Links — never self, never Bots). Empty means
  *  default (turn origin / non-guest people). */
-function ApprovePick({ channel, a, set, i }: { channel: string; a: AgentRow; set: (approvers: string[]) => void; i: number }) {
+export const APPROVE_DEFAULT_ENTRY = "default";
+
+export function ApprovePick({ channel, a, set, i }: { channel: string; a: AgentRow; set: (approvers: string[]) => void; i: number }) {
   const { main, apps } = useRecvGroups(channel, a.member);
   const name = useRecvName(channel);
   const m = useMembers(channel)?.members.find((x) => x.member === a.member);
   const approvers = m?.approvers ?? a.approvers ?? [];
   const links = apps.filter((x) => x.node);
   const flip = (entry: string) => () => set(toggle(approvers, entry));
+  const isDefault = approvers.length === 0;
   const label = recvLabel(approvers, name, { ...recvWords(), at: t("channel.approveDefault") });
   return (
     <Deeper
@@ -296,7 +299,19 @@ function ApprovePick({ channel, a, set, i }: { channel: string; a: AgentRow; set
       i={i}
       popup={cn(POPUP, "no-bar max-h-[min(calc(480px*var(--s)),var(--available-height))] min-w-52 max-w-[calc(100vw-16px)] overflow-x-hidden overflow-y-auto p-1.5")}
     >
-      <WakeList main={main} apps={links} from={approvers} flip={flip} showAt={false} />
+      <WakeList
+        main={main}
+        apps={links}
+        from={approvers}
+        flip={flip}
+        top={{
+          entry: APPROVE_DEFAULT_ENTRY,
+          label: t("channel.approveOrigin"),
+          face: <UserCheck size={15} className="shrink-0 text-ink-2" />,
+          on: isDefault,
+          run: isDefault ? undefined : () => set([]),
+        }}
+      />
     </Deeper>
   );
 }
