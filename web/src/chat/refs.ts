@@ -1,6 +1,7 @@
 // Two readings of what a chat shows, pure for tests: who a message of the user's is from (plan
 // "消息来源"), and the files a reply names (plan "网页": `![](路径)`, `[名](路径)` and absolute paths
 // in inline code).
+import { codeFences, codeParts } from "./codeparts";
 import { type Agent, type Device, type Session, SourceIridium } from "../api/types.gen";
 import { cutAt, splitPlace } from "../places";
 import { titleOf } from "../ui";
@@ -204,21 +205,6 @@ function moreSatori(part: string, nick?: (id: string) => string | undefined, for
   });
 }
 
-/** A message's text and its literal code, alternating (code at the odd places): a fence (``` or
- *  ~~~) closed by one at least as long as its opener, or still open while it streams; a span of
- *  backticks. */
-function mentionParts(text: string): string[] {
-  const code = /^ {0,3}(?<fence>(?<mark>[`~])\k<mark>{2,})[^\n]*\n[\s\S]*?(?:^ {0,3}\k<fence>\k<mark>*[ \t]*$|(?![\s\S]))|(?<!`)(?<ticks>`+)(?!`)[^\n]*?(?<!`)\k<ticks>(?!`)/gm;
-  const parts: string[] = [];
-  let at = 0;
-  for (const m of text.matchAll(code)) {
-    parts.push(text.slice(at, m.index), m[0]);
-    at = m.index + m[0].length;
-  }
-  parts.push(text.slice(at));
-  return parts;
-}
-
 /** A reply's Satori elements of Iridium's as the Markdown they stand for (the system prompt lets an
  *  agent write either): <img src="ir:id"/> (image, video, audio) a picture's link, <file
  *  src="ir:id" title/> a file's, <sharp id name/> a session's or a channel's (another Iridium's by
@@ -228,7 +214,7 @@ function mentionParts(text: string): string[] {
  *  person's "<node>/<login>": who.ts), none for one not known. */
 export function fromSatori(text: string, nick?: (id: string) => string | undefined, formatAt?: (label: string) => string): string {
   if (!text.includes("<")) return text;
-  return mentionParts(text)
+  return codeParts(text)
     .map((part, i) =>
       i % 2
         ? part
@@ -276,9 +262,8 @@ const FILE_LINE = /^[ \t]*\[(文件|附件)\] `([^`\n]+)`[ \t]*$/gm;
  *  absolute path in paths, left out, the file showing as itself; a picture of a local path, which
  *  the page cannot load, as that path in code. Fenced code stays as it is. */
 export function withoutFiles(text: string, paths: ReadonlySet<string>, home?: string): string {
-  const parts = text.split(/(```[\s\S]*?(?:```|$))/);
-  const out = parts.map((part) => {
-    if (part.startsWith("```")) return part;
+  const out = codeFences(text).map((part, i) => {
+    if (i % 2) return part;
     let p = part.replace(FILE_LINE, (all, _word: string, raw: string) => {
       const x = raw.trim();
       return paths.has(x.startsWith("~/") && home ? home + x.slice(1) : x) ? "" : all;
@@ -332,9 +317,8 @@ const NAME_LINE = /^[ \t]*\[标题\].*(?:\n|$)/gm;
  *  with names the session, it is not said. Fenced code stays as it is. */
 export function withoutNameLines(text: string): string {
   if (!text.includes("[标题]")) return text;
-  return text
-    .split(/(```[\s\S]*?(?:```|$))/)
-    .map((part) => (part.startsWith("```") ? part : part.replace(NAME_LINE, "")))
+  return codeFences(text)
+    .map((part, i) => (i % 2 ? part : part.replace(NAME_LINE, "")))
     .join("")
     .trimEnd();
 }

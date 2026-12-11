@@ -6,6 +6,7 @@
 import type { Asked, AskAnswer, ChannelMessage } from "../../api/client";
 import { type Agent, type ChannelMember, type Device, type FileRef, type Queued as QueuedInput, type Session, type Status, SystemID, type Trigger, type Ask } from "../../api/types.gen";
 import { blockOf } from "../../satori";
+import { fencedAt } from "../codeparts";
 import { seeMath } from "../mathload";
 import { onOf, recvOf } from "./scripts";
 import { agentID, appPrefix, isAgent, loginID, selfNode, who } from "../../who";
@@ -290,17 +291,13 @@ export function nickSpans(text: string, nicks: string[]): { from: number; to: nu
   if (!nicks.length || !text.includes("@")) return [];
   const names = [...new Set(nicks.filter(Boolean))].map((n) => [n.toLowerCase(), n] as const).sort((a, b) => b[0].length - a[0].length);
   const out: { from: number; to: number; nick: string }[] = [];
-  let fenced = false;
+  const fenced = fencedAt(text);
   let at = 0;
   for (const line of text.split("\n")) {
     const start = at;
     at += line.length + 1;
     const t = line.trim();
-    if (t.startsWith("```") || t.startsWith("~~~")) {
-      fenced = !fenced;
-      continue;
-    }
-    if (fenced || t.startsWith(">")) continue;
+    if (fenced(start) || t.startsWith(">")) continue;
     const low = line.toLowerCase();
     let code = false;
     for (let i = 0; i < line.length; i++) {
@@ -332,17 +329,12 @@ export function nickSpans(text: string, nicks: string[]): { from: number; to: nu
 export function refSpans(text: string, end: number): { from: number; to: number; seq: number }[] {
   if (!(end > 0) || !text.includes("#")) return [];
   const out: { from: number; to: number; seq: number }[] = [];
-  let fenced = false;
+  const fenced = fencedAt(text);
   let at = 0;
   for (const line of text.split("\n")) {
     const start = at;
     at += line.length + 1;
-    const t = line.trim();
-    if (t.startsWith("```") || t.startsWith("~~~")) {
-      fenced = !fenced;
-      continue;
-    }
-    if (fenced) continue;
+    if (fenced(start)) continue;
     let code = false;
     // Where the last one taken ended.
     let last = -1;
@@ -378,17 +370,12 @@ export function refSpans(text: string, end: number): { from: number; to: number;
 export function prSpans(text: string): { from: number; to: number; owner: string; repo: string; n: number }[] {
   if (!text.includes("#")) return [];
   const out: { from: number; to: number; owner: string; repo: string; n: number }[] = [];
-  let fenced = false;
+  const fenced = fencedAt(text);
   let at = 0;
   for (const line of text.split("\n")) {
     const start = at;
     at += line.length + 1;
-    const t = line.trim();
-    if (t.startsWith("```") || t.startsWith("~~~")) {
-      fenced = !fenced;
-      continue;
-    }
-    if (fenced) continue;
+    if (fenced(start)) continue;
     for (const m of line.matchAll(/([A-Za-z0-9](?:[A-Za-z0-9-]{0,38}))\/([A-Za-z0-9_.-]{1,100})#([1-9]\d*)(?![\p{L}\p{N}_])/gu)) {
       const i = m.index!;
       if (m[2] === "." || m[2] === ".." || /\.git$/i.test(m[2]!)) continue;
