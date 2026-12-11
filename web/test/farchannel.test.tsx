@@ -11,13 +11,14 @@ import { act, useEffect, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { api, farPeopleOf, knowMe, setFarPeople, type ChannelMessage } from "../src/api/client";
-import type { App, ChannelMembers, Login, SessionState } from "../src/api/types.gen";
+import type { App, ChannelMembers, Login, Session, SessionState } from "../src/api/types.gen";
 import { useFarAgents } from "../src/chat/channel/gate";
 import { msgOf, type AgentRow } from "../src/chat/channel/lib";
 import { nickBy, Nicks, type Named } from "../src/chat/channel/nick";
 import { GroupView } from "../src/chat/channel/page";
 import { grouped, ordered } from "../src/chat/channel/rows";
 import { InviteBody } from "../src/chat/channel/top";
+import { SessionFace } from "../src/chat/mention";
 import { lendWork, unlendWork, WorkKey } from "../src/chat/channel/workkey";
 import { fromSatori } from "../src/chat/refs";
 import { t } from "../src/i18n";
@@ -272,5 +273,20 @@ describe("far channel + invite tabs", () => {
     expect(setPeopleSpy).toHaveBeenCalledTimes(2);
     expect(farPeopleOf(qc.getQueryData<ChannelMembers>(["members", FAR]))).toEqual(["*"]);
     qc.clear();
+  });
+});
+
+describe("SessionFace on a far channel (#885)", () => {
+  test("passes remote agent avatar src for single and multi-agent far channels", async () => {
+    const a1 = "/v1/internal/nodes/otae/avatar?src=%2Fv1%2Finternal%2Fchannels%2Fk1%2Favatar&v=1";
+    const a2 = "/v1/internal/nodes/otae/avatar?src=%2Fv1%2Finternal%2Fchannels%2Fk2%2Favatar&v=2";
+    const single = { id: FAR, node: "otae", agent: "", cwd: "", status: "idle", hosted: false, live: false, updatedAt: 1, channel: true, agents: [{ session: "k1", agent: "claude", avatar: a1 }] } as unknown as Session;
+    const multi = { ...single, agents: [{ session: "k1", agent: "claude", avatar: a1 }, { session: "k2", agent: "codex", avatar: a2 }] } as unknown as Session;
+    const el1 = await draw(<SessionFace s={single} list={[]} size={14} />);
+    expect([...el1.querySelectorAll("img")].map((i) => i.getAttribute("src"))).toContain(a1);
+    const el2 = await draw(<SessionFace s={multi} list={[]} size={14} />);
+    const srcs = [...el2.querySelectorAll("img")].map((i) => i.getAttribute("src"));
+    expect(srcs).toContain(a1);
+    expect(srcs).toContain(a2);
   });
 });
