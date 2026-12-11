@@ -99,6 +99,7 @@ func (m *Manager) ByApp(app string) (Link, bool) {
 func (m *Manager) Online(id string) bool {
 	m.mu.Lock()
 	st := m.status[id]
+	connected := st != nil && st.connected // read under the lock: dial sets it
 	app := ""
 	for _, l := range m.links {
 		if l.ID == id {
@@ -108,7 +109,7 @@ func (m *Manager) Online(id string) bool {
 	m.mu.Unlock()
 	// Their connection, the one way to tell (peer.go); before every Iridium has it, the event
 	// stream (dialed directly) too.
-	return app != "" && m.PeerUp(app) || st != nil && st.connected
+	return app != "" && m.PeerUp(app) || connected
 }
 
 func (m *Manager) OnEvent(f func(app string, ev satori.Event)) {
