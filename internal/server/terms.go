@@ -55,10 +55,12 @@ var errNoTerm = errors.New("no terminals at that computer")
 
 // termsAt: c may open and use the terminals at computer ("" Iridium's own): where it may run
 // command lines. Iridium's own: one not a guest; another Iridium's people (#4334); an agent run
-// here or reached over a Link, of a turn of one not a guest where it acts (hostAgent).
+// here or reached over a Link, of a turn of one not a guest where it acts (hostAgent), or of a turn
+// of another Iridium's (its person's, or its own: what its people may, its agents' turns may; the
+// computers its agent is told list this host for it, #1164).
 func (s *Server) termsAt(c caller, computer string) error {
 	if computer == "" {
-		if s.manager(c) || s.isLinkCaller(c) || s.hostAgent(c, nil) {
+		if s.manager(c) || s.isLinkCaller(c) || s.hostAgent(c, nil) || c.agent && s.isLinkCaller(caller{Identity: c.Identity}) {
 			return nil
 		}
 		return access.ErrManage
