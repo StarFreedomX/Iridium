@@ -812,3 +812,44 @@ func TestFarChannelAddsLikeHere(t *testing.T) {
 		}
 	}
 }
+
+// A far agent's turn goes on across a restart of A, which runs it (its process held, nothing said
+// since: no turn of it told at A yet): its ir in that turn still goes to B, which called it, for
+// B's computers and B's channels; once the turn is over, none does.
+func TestFarTurnAcrossRestart(t *testing.T) {
+	t.Parallel()
+	rig := newRestartRig(t)
+	a, stop := rig.up()
+	defer func() { stop() }()
+	r := newFarRigAt(t, a)
+	r.call(r.kumo)
+	stop()
+	r.a, stop = rig.up()
+	// Back: its agent taken up, and its link to B dialed again.
+	code, raw := 0, ""
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(50 * time.Millisecond) {
+		if st, err := r.a.s.m.State(r.far); err == nil && st.Live {
+			if code, raw = r.sh("cat note.txt"); code == 200 {
+				break
+			}
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("after A's restart, ir sh box at B: %d %s", code, raw)
+		}
+	}
+	if !strings.Contains(raw, "hello from box") {
+		t.Fatalf("after A's restart, ir sh box at B: %s", raw)
+	}
+	var page json.RawMessage
+	if code := r.a.sat("agent-in:"+r.far, "message.list", map[string]any{"channel_id": r.ch}, &page); code != 200 || !strings.Contains(string(page), "HOLD") {
+		t.Fatalf("after A's restart, ir api message.list of B's channel: %d %s", code, page)
+	}
+	var self api.Self
+	if code := r.a.do("agent-in:"+r.far, "GET", "/v1/internal/self", nil, &self); code != 200 || !slices.ContainsFunc(self.Channels, func(m api.MeChannel) bool { return m.Channel == r.ch }) {
+		t.Fatalf("after A's restart, ir api internal/self (B's): %d %+v", code, self.Channels)
+	}
+	r.done(r.kumo)
+	if code, raw := r.sh("true"); code == 200 {
+		t.Fatalf("the turn over, ir sh box at B: %d %s", code, raw)
+	}
+}

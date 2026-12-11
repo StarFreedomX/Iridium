@@ -105,6 +105,8 @@ func (s *Service) Doing(session string) activity.Activity // 读记录
 
 `Of` 的顺序：这个回合收下的最近一个叫起（开着或关了）；这个进程之前就在跑的回合，取旧叫起里最近的；agent 自己开的回合（没收下输入：后台任务结束、它定的闹钟），取它在汇报的 `held` 叫起，没有就是为它开的那个频道（`Home`）。都没有：话只在记录里。
 
+`WorkChannel`（工作频道：`calledAt` 据它把 agent 的 `ir` 转回叫它的 Iridium）同 `Of`：这个回合收下了叫起的才有。重启后接着跑的回合 ID 是新的（`session.Turns`），收下过什么这个进程不知道：它不是这个进程开的（或者还没说过话），又有旧叫起是被一个没见结束的回合收下的（`Turn` 非空），就算那个回合，叫起取 `Of` 的。
+
 ## 接缝
 
 ### 会话：`sessions.Sessions.SendAs`

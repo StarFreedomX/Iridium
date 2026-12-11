@@ -396,3 +396,49 @@ func TestInterruptedTwice(t *testing.T) {
 		t.Fatalf("over with T3: %+v", over)
 	}
 }
+
+// A turn going on across a restart, its id new since (session.Turns), works for the call it
+// took before: told none yet, and as it goes on, another Iridium's call (Ir) still the turn's,
+// where its ir goes (server.calledAt). One begun in this process works for none of them; an old
+// call taken by no turn (its input given, no take seen) makes no turn its own.
+func TestWorkAcrossRestart(t *testing.T) {
+	f := newFake()
+	f.inputs["i1"] = "sent"
+	r := New(f)
+	add(t, r, Call{Channel: "a", Seq: 1, Input: "i1", Ir: "far"})
+	begin(r, "T1", "i1")
+	r.Reopen()
+	if c, ok := r.WorkChannel("s"); !ok || c.Ir != "far" || c.Channel != "a" {
+		t.Fatalf("told nothing since: %+v %v", c, ok)
+	}
+	r.Watch(session.Notice{Session: "s", Kind: session.NoticeTool, Turn: "R1"})
+	if c, ok := r.WorkChannel("s"); !ok || c.Ir != "far" {
+		t.Fatalf("going on as R1: %+v %v", c, ok)
+	}
+	// Over: closed with it, nothing left to work for.
+	r.Watch(session.Notice{Session: "s", Kind: session.NoticeTurnEnd, Turn: "R1"})
+	r.Ended("s", "R1", nil, false)
+	if c, ok := r.WorkChannel("s"); ok {
+		t.Fatalf("at rest: %+v", c)
+	}
+
+	f2 := newFake()
+	f2.inputs["i1"] = "sent"
+	r = New(f2)
+	add(t, r, Call{Channel: "a", Seq: 1, Input: "i1", Ir: "far"})
+	begin(r, "T1", "i1")
+	r.Reopen()
+	begin(r, "N1", "")
+	if c, ok := r.WorkChannel("s"); ok {
+		t.Fatalf("a turn of this process: %+v", c)
+	}
+
+	f3 := newFake()
+	f3.inputs["i1"] = "sent"
+	r = New(f3)
+	add(t, r, Call{Channel: "a", Seq: 1, Input: "i1", Ir: "far"})
+	r.Reopen()
+	if c, ok := r.WorkChannel("s"); ok {
+		t.Fatalf("taken by no turn: %+v", c)
+	}
+}

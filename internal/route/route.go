@@ -133,11 +133,16 @@ func (r *Router) Now(session string) string {
 }
 
 // WorkChannel is the call the turn session's agent is at now took, where it took one: where what it
-// writes now goes. False at rest, or in a turn it began itself.
+// writes now goes. False at rest, or in a turn it began itself. A turn going on from before this
+// process (not begun in it: its id new since a restart, or none told yet) took one where an old
+// call was taken by a turn whose end was not seen: that turn, going on (Of says which call).
 func (r *Router) WorkChannel(session string) (Call, bool) {
 	r.mu.Lock()
 	turn := r.now[session]
 	took := turn != "" && slices.Contains(r.took[session], turn)
+	if !took && !slices.Contains(r.begun[session], turn) {
+		took = slices.ContainsFunc(r.open[session], func(c Call) bool { return r.old[c.ID] && !c.Held && c.Turn != "" })
+	}
 	r.mu.Unlock()
 	if !took {
 		return Call{}, false
