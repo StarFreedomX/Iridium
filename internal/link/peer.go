@@ -11,11 +11,10 @@ package link
 
 import (
 	"context"
-	"crypto/tls"
-	"errors"
+	"fmt"
 	"net"
 	"net/http"
-	"net/url"
+	"strings"
 	"sync"
 	"time"
 
@@ -26,14 +25,15 @@ import (
 // PeerPath is where an Iridium dials another for their connection.
 const PeerPath = "/v1/internal/link/peer"
 
+// PeerDialerHeader gives both ends the same node ID for choosing between simultaneous dials.
+// The receiver still authenticates the connection as the TOKEN's app.
+const PeerDialerHeader = "X-Iridium-Peer-Dialer"
+
 // PeerServer is this Iridium serving the requests another one (app here) sends on their
 // connection: l gives each stream as a connection, till it ends.
 type PeerServer interface {
 	ServePeer(app string, l net.Listener)
 }
-
-// ErrNoPeer: no connection with that Iridium now.
-var ErrNoPeer = errors.New("no connection with that Iridium")
 
 // peerKeepAlive: how often yamux pings a connection (a proxy between closes one silent too long).
 var peerKeepAlive = 15 * time.Second
@@ -62,56 +62,26 @@ func (m *Manager) peerNext() <-chan struct{} {
 	return m.peers.next
 }
 
-// peerDial is a stream to the Iridium of the link at addr (its URL's host:port), where their
-// connection is up: what this Iridium asks of it goes there (transport). False: dial it directly.
-func (m *Manager) peerDial(ctx context.Context, addr string) (net.Conn, bool) {
-	m.mu.Lock()
-	app := ""
-	for _, l := range m.links {
-		if u, err := url.Parse(l.addr()); err == nil && hostPort(u) == addr && l.App != "" {
-			app = l.App
-			break
-		}
+// peerDial opens an HTTP stream to the Link named by the transport address (Link.addr).
+func (m *Manager) peerDial(ctx context.Context, _, addr string) (net.Conn, error) {
+	host, _, err := net.SplitHostPort(addr)
+	id, ok := strings.CutSuffix(host, peerHost)
+	if err != nil || !ok {
+		return nil, ErrOffline
 	}
-	m.mu.Unlock()
-	if app == "" {
-		return nil, false
+	l, ok := m.get(id)
+	if !ok || l.App == "" {
+		return nil, ErrOffline
 	}
-	c, err := m.PeerDial(ctx, app)
-	return c, err == nil
+	return m.PeerDial(ctx, l.App)
 }
 
-// hostPort is u's host:port, its scheme's port where none is given.
-func hostPort(u *url.URL) string {
-	if u.Port() != "" {
-		return u.Host
-	}
-	if u.Scheme == "https" {
-		return net.JoinHostPort(u.Hostname(), "443")
-	}
-	return net.JoinHostPort(u.Hostname(), "80")
-}
-
-// transport is how this Iridium reaches the others: on their connection where it is up (a stream
-// of it is the HTTP connection, no TLS of its own: the connection's WebSocket has it), else
-// directly (M2's fallback, till every Iridium has the connection: M4).
+// transport serves requests to paired Iridiums exclusively over their peer connections.
 func (m *Manager) transport() *http.Transport {
 	t := http.DefaultTransport.(*http.Transport).Clone()
+	t.Proxy = nil
+	t.DialContext = m.peerDial
 	t.ForceAttemptHTTP2 = false
-	direct := &net.Dialer{Timeout: 30 * time.Second, KeepAlive: 30 * time.Second}
-	t.DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
-		if c, ok := m.peerDial(ctx, addr); ok {
-			return c, nil
-		}
-		return direct.DialContext(ctx, network, addr)
-	}
-	t.DialTLSContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
-		if c, ok := m.peerDial(ctx, addr); ok {
-			return c, nil
-		}
-		host, _, _ := net.SplitHostPort(addr)
-		return (&tls.Dialer{NetDialer: direct, Config: &tls.Config{ServerName: host}}).DialContext(ctx, network, addr)
-	}
 	return t
 }
 
@@ -150,7 +120,7 @@ func (m *Manager) AttachPeer(app, dialer string, c net.Conn, client bool) error 
 		m.peers.conns = map[string]*peerConn{}
 	}
 	was := m.peers.conns[app]
-	if was != nil && was.dialer != dialer && was.dialer < dialer {
+	if was != nil && !was.s.IsClosed() && was.dialer != dialer && was.dialer < dialer {
 		// The one already up wins: this goes.
 		m.peers.mu.Unlock()
 		s.Close()
@@ -166,7 +136,7 @@ func (m *Manager) AttachPeer(app, dialer string, c net.Conn, client bool) error 
 	if next != nil {
 		close(next)
 	}
-	// What was dialed directly, or on the last connection, goes: the next request takes this one.
+	// Idle streams on the last connection go: the next request takes this one.
 	m.tr.CloseIdleConnections()
 	m.changed()
 	if srv, ok := m.local.(PeerServer); ok {
@@ -202,15 +172,19 @@ func (m *Manager) Peers(f func(app, dialer string)) {
 	}
 }
 
-// PeerDial opens a stream to Iridium app here, on their connection (ErrNoPeer: none up).
+// PeerDial opens a stream to Iridium app here, on their connection (ErrOffline: none up).
 func (m *Manager) PeerDial(ctx context.Context, app string) (net.Conn, error) {
 	m.peers.mu.Lock()
 	pc := m.peers.conns[app]
 	m.peers.mu.Unlock()
 	if pc == nil || pc.s.IsClosed() {
-		return nil, ErrNoPeer
+		return nil, ErrOffline
 	}
-	return pc.s.Open()
+	c, err := pc.s.Open()
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrOffline, err)
+	}
+	return c, nil
 }
 
 // drivePeer keeps a connection with link id's Iridium up till ctx ends: while one is up (either
@@ -232,15 +206,31 @@ func (m *Manager) drivePeer(ctx context.Context, id string) {
 			continue
 		}
 		ws, resp, err := websocket.Dial(ctx, wsURL(l.URL)+PeerPath, &websocket.DialOptions{
-			HTTPHeader: http.Header{"Authorization": {"Bearer " + l.Token}}})
+			HTTPHeader: http.Header{"Authorization": {"Bearer " + l.Token}, PeerDialerHeader: {m.local.Node()}}})
 		switch {
 		case err == nil:
 			ws.SetReadLimit(-1)
+			if l.App == "" {
+				// A manually supplied TOKEN has no pairing response naming the peer.
+				var app string
+				app, err = m.local.Peer("", l.Name)
+				m.peerTaken(id, err)
+				if err != nil {
+					ws.CloseNow()
+					wait = min(wait*2, BackoffMax)
+					break
+				}
+				if !m.change(id, true, func(l *Link) { l.App = app }) {
+					ws.CloseNow()
+					return
+				}
+				l.App = app
+			}
 			said, wait = "", time.Second
-			err = m.AttachPeer(l.App, m.local.Node(), websocket.NetConn(ctx, ws, websocket.MessageBinary), true)
+			_ = m.AttachPeer(l.App, m.local.Node(), websocket.NetConn(ctx, ws, websocket.MessageBinary), true)
 			continue
 		case resp != nil && resp.StatusCode == http.StatusNotFound:
-			wait = time.Minute // an older Iridium: its link goes as before
+			wait = time.Minute // an older Iridium: offline until it upgrades
 		default:
 			wait = min(wait*2, BackoffMax)
 		}
@@ -263,6 +253,16 @@ func (m *Manager) peerGone(app string) <-chan struct{} {
 		return pc.s.CloseChan()
 	}
 	return nil
+}
+
+// closePeer ends a connection by its local app ID, regardless of which side dialed it.
+func (m *Manager) closePeer(app string) {
+	m.peers.mu.Lock()
+	pc := m.peers.conns[app]
+	m.peers.mu.Unlock()
+	if pc != nil {
+		pc.s.Close()
+	}
 }
 
 // closePeers ends every connection (Close).

@@ -91,7 +91,7 @@ func (m *Manager) changed() {
 }
 
 type status struct {
-	connected bool
+	streaming bool
 	err       string
 	taken     bool              // B not an app here: its name another's (ErrNameTaken)
 	logins    map[string]string // offered login: its state at B
@@ -156,9 +156,7 @@ func (m *Manager) startLocked(id string) {
 	ctx, cancel := context.WithCancel(m.ctx)
 	m.run[id] = cancel
 	m.status[id] = &status{logins: map[string]string{}}
-	m.wg.Add(2)
-	go func() { defer m.wg.Done(); m.dial(ctx, id) }()
-	go func() { defer m.wg.Done() }()
+	m.wg.Go(func() { m.dial(ctx, id) })
 }
 
 // List is the links as given out: no TOKEN.
@@ -168,8 +166,9 @@ func (m *Manager) List() []View {
 	out := []View{}
 	for _, l := range m.links {
 		v := l.view()
+		v.Connected = l.App != "" && m.PeerUp(l.App)
 		if st := m.status[l.ID]; st != nil {
-			v.Connected, v.Taken = st.connected, st.taken
+			v.Taken = st.taken
 			if v.Error == "" {
 				v.Error = st.err
 			}
@@ -281,6 +280,7 @@ func (m *Manager) RenameApp(old, next string) (bool, error) {
 	}
 	if len(ids) == 0 {
 		m.mu.Unlock()
+		m.closePeer(old)
 		return false, nil
 	}
 	if err := save(m.path, m.links); err != nil {
@@ -300,6 +300,8 @@ func (m *Manager) RenameApp(old, next string) (bool, error) {
 		m.startLocked(id)
 	}
 	m.mu.Unlock()
+	// Canceling the local runner closes its outbound connection, but not one the peer dialed.
+	m.closePeer(old)
 	m.changed()
 	return true, nil
 }
@@ -377,9 +379,9 @@ func (m *Manager) state(id string, f func(st *status)) {
 		m.mu.Unlock()
 		return
 	}
-	was := fmt.Sprint(st.connected, st.err, st.taken, st.logins)
+	was := fmt.Sprint(st.streaming, st.err, st.taken, st.logins)
 	f(st)
-	same := was == fmt.Sprint(st.connected, st.err, st.taken, st.logins)
+	same := was == fmt.Sprint(st.streaming, st.err, st.taken, st.logins)
 	m.mu.Unlock()
 	if !same {
 		m.changed()
@@ -394,30 +396,32 @@ func (m *Manager) dial(ctx context.Context, id string) {
 	if !m.paired(ctx, id) {
 		return
 	}
-	go m.drivePeer(ctx, id)
+	m.wg.Go(func() { m.drivePeer(ctx, id) })
 	wait := time.Second
 	for ctx.Err() == nil {
-		m.backOwed(ctx, id)
-		up, err := m.stream(ctx, id)
-		if ctx.Err() != nil {
-			break
-		}
-		m.state(id, func(st *status) {
-			st.connected = false
-			if err != nil {
-				st.err = err.Error()
+		next := m.peerNext()
+		if m.Online(id) && m.backOwed(ctx, id) {
+			up, err := m.stream(ctx, id)
+			if ctx.Err() != nil {
+				break
 			}
-		})
-		if err != nil {
-			m.logf("link %s: %v", id, err)
-		}
-		if up {
-			wait = time.Second
+			m.state(id, func(st *status) {
+				st.streaming = false
+				if err != nil {
+					st.err = err.Error()
+				}
+			})
+			if err != nil {
+				m.logf("link %s: %v", id, err)
+			}
+			if up {
+				wait = time.Second
+			}
 		}
 		select {
 		case <-ctx.Done():
 		case <-time.After(wait):
-		case <-m.peerNext(): // their connection up: B is back
+		case <-next: // their connection up: B is back
 			wait = time.Second / 2
 		}
 		wait = min(wait*2, BackoffMax)
@@ -585,7 +589,7 @@ func (m *Manager) open(ctx context.Context, method, u string, body, out any) err
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
-	resp, err := m.hc.Do(req)
+	resp, err := (&http.Client{Timeout: m.hc.Timeout}).Do(req)
 	if err != nil {
 		return err
 	}
@@ -643,7 +647,7 @@ func (m *Manager) stream(ctx context.Context, id string) (up bool, err error) {
 			own[lg.User.ID] = true
 		}
 	}
-	m.state(id, func(st *status) { st.connected, st.err, st.made = true, "", nil })
+	m.state(id, func(st *status) { st.streaming, st.err, st.made = true, "", nil })
 	go m.driveSessions(sctx, id)
 	// Its offered logins asked for (B approves a new one once), then again while they wait.
 	ask := make(chan struct{}, 1)
@@ -758,10 +762,11 @@ func (m *Manager) askLogins(ctx context.Context, id string) {
 // it offers here in turn approved (none: linked all the same), and told it over this link's own
 // TOKEN. B not reached: owed still, tried at the next
 // dial; B refusing it (it forgot what it offered: restarted since): not owed any more.
-func (m *Manager) backOwed(ctx context.Context, id string) {
+// True when the token has been handed over or is no longer owed.
+func (m *Manager) backOwed(ctx context.Context, id string) bool {
 	l, ok := m.get(id)
 	if !ok || !l.BackOwed || l.Token == "" {
-		return
+		return true
 	}
 	app, tok, err := m.local.Back(l.App, l.Name, l.Back)
 	m.peerTaken(id, err)
@@ -770,7 +775,7 @@ func (m *Manager) backOwed(ctx context.Context, id string) {
 		m.state(id, func(st *status) { st.err = "B as an app here: " + err.Error() })
 		m.changed()
 		m.logf("link %s: B as an app with a TOKEN here: %v", id, err)
-		return
+		return false
 	}
 	if app != l.App {
 		m.change(id, true, func(l *Link) { l.App = app })
@@ -782,7 +787,7 @@ func (m *Manager) backOwed(ctx context.Context, id string) {
 	var e *apiError
 	if err != nil && !(errors.As(err, &e) && e.Status >= 400 && e.Status < 500) {
 		m.logf("link %s: B's TOKEN here not handed over yet: %v", id, err)
-		return
+		return false
 	}
 	if err != nil {
 		m.logf("link %s: B did not take its TOKEN here: %v", id, err)
@@ -791,6 +796,7 @@ func (m *Manager) backOwed(ctx context.Context, id string) {
 	}
 	m.change(id, true, func(l *Link) { l.BackOwed, l.Back = false, nil })
 	m.changed()
+	return true
 }
 
 // peerTaken keeps whether B was not made an app here as its name is another's (err, Local.Peer's):
@@ -840,7 +846,7 @@ func (m *Manager) Faces() {
 		return
 	}
 	for id, st := range m.status {
-		if st.connected {
+		if st.streaming {
 			m.wg.Go(func() { m.showFaces(m.ctx, id, false) })
 		}
 	}

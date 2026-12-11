@@ -143,18 +143,11 @@ func check(n NewLink, dialsIn bool) (Link, error) {
 	return Link{ID: newID(), Name: name, Named: named, URL: u.String(), Token: tok, As: strings.TrimSpace(n.As), Offered: offered, Groups: groups}, nil
 }
 
-// peerHost is the host a link with no address is asked at (addr): one that never resolves
-// (.invalid), so that it is reached on their connection alone.
+// peerHost marks a synthetic address used only on the peer transport.
 const peerHost = ".peer.invalid"
 
-// addr is where l's Iridium is asked: its address, or for one that dials in (none),
-// http://<its app here>.peer.invalid, which transport takes to their connection.
-func (l Link) addr() string {
-	if l.URL != "" {
-		return l.URL
-	}
-	return "http://" + l.App + peerHost
-}
+// addr gives this Link its own HTTP connection pool, independent of its public dial address.
+func (l Link) addr() string { return "http://" + l.ID + peerHost }
 
 // CheckGroups are folder groups gs as a link keeps them: each once, in order. Whether each is
 // there is the caller's to check.

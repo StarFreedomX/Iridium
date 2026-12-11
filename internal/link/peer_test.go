@@ -1,9 +1,12 @@
 package link
 
 import (
+	"errors"
 	"io"
 	"net"
 	"net/http"
+	"net/http/httptest"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -71,15 +74,19 @@ func TestPeerOneConnection(t *testing.T) {
 	}
 }
 
-// What this Iridium asks of a linked one goes on their connection where it is up, its address
-// unreached all the same; gone, it is dialed directly (and here, not reached). Online is the
-// connection's.
+// Even when the public address answers HTTP, a paired request uses the peer or fails offline.
 func TestPeerTransport(t *testing.T) {
 	m, err := New("", fakeLocal{}, t.Logf)
 	if err != nil {
 		t.Fatal(err)
 	}
-	l, err := Check(NewLink{URL: "http://127.0.0.1:1", Token: "ir_x", Offered: []OfferState{{Login: "claude", Agent: "claude"}}})
+	var direct atomic.Int32
+	public := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		direct.Add(1)
+		_, _ = io.WriteString(w, "public")
+	}))
+	defer public.Close()
+	l, err := Check(NewLink{URL: public.URL, Token: "ir_x"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -89,38 +96,94 @@ func TestPeerTransport(t *testing.T) {
 		t.Fatal(err)
 	}
 	get := func() (string, error) {
-		resp, err := m.hc.Get("http://127.0.0.1:1/v1/hello")
+		t.Helper()
+		resp, err := m.Fetch(t.Context(), v.ID, "/v1/hello", nil)
 		if err != nil {
 			return "", err
 		}
 		defer resp.Body.Close()
-		b, _ := io.ReadAll(resp.Body)
-		return string(b), nil
+		b, err := io.ReadAll(resp.Body)
+		return string(b), err
 	}
+	offline := func() {
+		t.Helper()
+		if m.Online(v.ID) || m.List()[0].Connected {
+			t.Fatal("online without a peer connection")
+		}
+		if got, err := get(); !errors.Is(err, ErrOffline) {
+			t.Fatalf("without peer: got %q, error %v", got, err)
+		}
+		if hits := direct.Load(); hits != 0 {
+			t.Fatalf("made %d direct requests", hits)
+		}
+	}
+	offline()
+
 	here, there := net.Pipe()
 	other, err := yamux.Server(there, yamuxConfig(t.Logf))
 	if err != nil {
 		t.Fatal(err)
 	}
+	defer other.Close()
 	go func() {
-		_ = http.Serve(other, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte("on it " + r.URL.Path)) }))
+		_ = http.Serve(other, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			_, _ = io.WriteString(w, "on it "+r.URL.Path)
+		}))
 	}()
-	go func() { _ = m.AttachPeer("peer", "aaaa", here, true) }()
-	for end := time.Now().Add(5 * time.Second); !m.Online(v.ID); time.Sleep(10 * time.Millisecond) {
-		if time.Now().After(end) {
-			t.Fatal("not online, its connection up")
-		}
+	next, done := m.peerNext(), make(chan error, 1)
+	go func() { done <- m.AttachPeer("peer", "aaaa", here, true) }()
+	select {
+	case <-next:
+	case <-time.After(5 * time.Second):
+		t.Fatal("peer did not connect")
+	}
+	if !m.Online(v.ID) || !m.List()[0].Connected {
+		t.Fatal("offline with a peer connection")
 	}
 	if got, err := get(); err != nil || got != "on it /v1/hello" {
 		t.Fatalf("on the connection: %q %v", got, err)
 	}
 	other.Close()
-	for end := time.Now().Add(5 * time.Second); m.Online(v.ID); time.Sleep(10 * time.Millisecond) {
-		if time.Now().After(end) {
-			t.Fatal("online, its connection gone")
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
 		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("peer did not disconnect")
 	}
-	if _, err := get(); err == nil {
-		t.Fatal("reached with no connection, its address not answering")
+	offline()
+}
+
+// An app rename must end even a connection the peer dialed: the other end cannot
+// keep using a connection whose requests would arrive under the old identity.
+func TestPeerRename(t *testing.T) {
+	m, err := New("", fakeLocal{}, t.Logf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	here, there := net.Pipe()
+	defer there.Close()
+	next, done := m.peerNext(), make(chan error, 1)
+	go func() { done <- m.AttachPeer("old", "node", here, false) }()
+	select {
+	case <-next:
+	case <-time.After(5 * time.Second):
+		t.Fatal("peer did not connect")
+	}
+	// This side has no outgoing link: there is no runner to cancel.
+	if _, err := m.RenameApp("old", "new"); err != nil {
+		t.Fatal(err)
+	}
+	if m.PeerUp("old") {
+		t.Fatal("the renamed app's incoming connection is still up")
+	}
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("peer did not disconnect")
 	}
 }

@@ -12,6 +12,8 @@ import (
 	"github.com/coder/websocket"
 
 	"github.com/kumoSleeping/iridium/internal/gate"
+	"github.com/kumoSleeping/iridium/internal/ident"
+	serverlink "github.com/kumoSleeping/iridium/internal/link"
 )
 
 func (s *Server) peerRoutes(mux *http.ServeMux) {
@@ -32,7 +34,12 @@ func (s *Server) linkPeerAccept(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ws.SetReadLimit(-1)
-	if err := s.links.AttachPeer(c.App, c.App, websocket.NetConn(r.Context(), ws, websocket.MessageBinary), false); err != nil {
+	// Use the dialer's node ID on both sides, even before its app here is renamed to it.
+	dialer := r.Header.Get(serverlink.PeerDialerHeader)
+	if !ident.ValidNode(dialer) {
+		dialer = c.App
+	}
+	if err := s.links.AttachPeer(c.App, dialer, websocket.NetConn(r.Context(), ws, websocket.MessageBinary), false); err != nil {
 		s.logf("server: connection of app %s: %v", c.App, err)
 	}
 }
@@ -42,7 +49,9 @@ func (s *Server) linkPeerAccept(w http.ResponseWriter, r *http.Request) {
 func (x linkLocal) ServePeer(app string, l net.Listener) {
 	s := x.s
 	core := s.peerCore.Load()
-	if core == nil {
+	// Authentication can race an app rename. Do not serve a connection attached after it.
+	info, ok := s.gate().Endpoint(app)
+	if core == nil || !ok || !isNode(info) {
 		l.Close()
 		return
 	}
