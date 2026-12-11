@@ -1142,7 +1142,10 @@ func TestNoNameTillChosen(t *testing.T) {
 		t.Fatalf("send: %d", code)
 	}
 	l.waitSaid("web", a.Session, "hello")
-	given := l.givenWith(a.Session, "hello")
+	// Both a and b still share the model display name, so a's echo (#4) can wake b whose echo (#5)
+	// wakes a again with "hello" in a second turn (without first-turn <todo>s). Match the block
+	// delivering the person's message #3 rather than letting givenWith return the later echo block.
+	given := l.givenWith(a.Session, `<message id="3"><author name="`+meName+`"/>`)
 	if !strings.Contains(given, "<iridium>\n<todo>choose your name and colour: ir api PATCH internal/self name=<name> color=<colour>\n(a name as anime characters have") ||
 		!strings.Contains(given, "; colour one of orange, yellow, green, blue, purple)</todo>") ||
 		!strings.Contains(given, "<todo>name this channel: ") || !strings.Contains(given, `" id="`+ident.AgentOf(l.s.self, b.Session)+`"/>`) {
