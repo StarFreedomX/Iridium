@@ -15,6 +15,7 @@ import (
 	"github.com/kumoSleeping/iridium/internal/channel"
 	"github.com/kumoSleeping/iridium/internal/ctx/assemble"
 	"github.com/kumoSleeping/iridium/internal/gate"
+	"github.com/kumoSleeping/iridium/internal/ident"
 	"github.com/kumoSleeping/iridium/internal/route"
 	"github.com/kumoSleeping/iridium/internal/satori"
 	"github.com/kumoSleeping/iridium/internal/session"
@@ -639,5 +640,49 @@ func TestComputersTold(t *testing.T) {
 	f.comps["u1"] = []assemble.Computer{{Name: "mac", OS: "darwin"}}
 	if got := by("u2", "ten"); !strings.Contains(got, "u1's computers: mac (macOS)") || strings.Contains(got, "pc") {
 		t.Errorf("joining u1's turn, u1's changed:\n%s", got)
+	}
+}
+
+func TestAuthorPlatformInChannelWords(t *testing.T) {
+	g := newRig(t)
+	g.channel("c1", 0, "a", "b")
+	self := g.st.Node()
+	const farNode = "mtpequv7ss2tfzzv"
+	// Set friendly names via fakeHost? fakeHost.EndpointName returns id by default, which is still
+	// distinct and deterministic; test both Link (<otherNode>/<login>) and Bot (<self>/<bot>/<login>).
+	localPerson := ident.PersonOf(self, "kumo")
+	linkPerson := ident.PersonOf(farNode, "kumo2")
+	botUser := ident.BotOf(self, "qqbot", "u42")
+
+	seq1 := g.ev.Input("c1", "i1", "local hello", satori.User{ID: localPerson, Name: "kumo"}, "")
+	_ = seq1
+	g.ev.Input("c1", "i2", "link hello", satori.User{ID: linkPerson, Name: "kumo"}, "")
+	g.ev.Input("c1", "i3", "bot hello", satori.User{ID: botUser, Name: "alice"}, "")
+	g.ev.Said("c1", "b", "agent hello", "", channel.Data{Final: true})
+
+	// Deliver a calling message from the Link speaker so both history and Calling are checked.
+	callSeq := g.ev.Input("c1", "i4", "@a ping from link", satori.User{ID: linkPerson, Name: "kumo"}, "")
+	n := len(g.ss.given("a"))
+	if _, err := g.r.Deliver(context.Background(), Delivery{
+		Channel: "c1", To: "a", Seq: callSeq, Said: "@a ping from link", From: linkPerson,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	g.wait("delivered", func() bool { return len(g.ss.given("a")) > n })
+	got := g.last("a")
+	if !strings.Contains(got, `<author name="kumo"/>local hello`) {
+		t.Errorf("local person should not have platform:\n%s", got)
+	}
+	if !strings.Contains(got, `<author name="b"/>agent hello`) {
+		t.Errorf("local agent should not have platform:\n%s", got)
+	}
+	if !strings.Contains(got, `<author name="kumo" platform="`+farNode+`"/>link hello`) {
+		t.Errorf("link person in history missing platform:\n%s", got)
+	}
+	if !strings.Contains(got, `<author name="alice" platform="qqbot"/>bot hello`) {
+		t.Errorf("bot speaker missing platform:\n%s", got)
+	}
+	if !strings.Contains(got, `<author name="kumo" platform="`+farNode+`"/>`) || !strings.Contains(got, `ping from link`) {
+		t.Errorf("link calling message missing platform:\n%s", got)
 	}
 }

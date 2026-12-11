@@ -612,7 +612,7 @@ export const watchExtra = (channel: string, sessions: string[]) => {
  *  words" and a <channel-context> block. null: not such a message. */
 export type GivenTurn = { seq: number; words: string; who?: string; quote?: number; quoted?: string; channel?: { id: string; name: string } };
 
-const GIVEN_MSG = /<message(?: id="(\d+)")?><author name="([^"]*)"\/>([\s\S]*?)<\/message>/g;
+const GIVEN_MSG = /<message(?: id="(\d+)")?><author name="([^"]*)"(?:\s+platform="[^"]*")?\/>([\s\S]*?)<\/message>/g;
 const CHANNEL_OPEN = /<channel id="([^"]*)"(?: name="([^"]*)")?[^>]*>/g;
 
 /** A message's words as an agent was given them, read back (assemble.Plain): a quote's mark gone,

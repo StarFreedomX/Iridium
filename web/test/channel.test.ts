@@ -112,6 +112,7 @@ describe("what an agent was given", () => {
     expect(givenTurn('<channel id="a">\n<message id="1"><author name="x"/>one</message>\n</channel>\n<channel id="b" name="B">\n<message id="2"><author name="y"/><at type="all"/> two</message>\n</channel>')).toEqual({ seq: 2, words: "@全体成员 two", who: "y", channel: { id: "b", name: "B" } });
     // A reaction: a message with no number, answering one.
     expect(givenTurn('<channel id="c">\n<message><author name="kumo"/><quote id="7"/>👍</message>\n</channel>')).toEqual({ seq: 0, words: "👍", who: "kumo", quote: 7, channel: { id: "c", name: "" } });
+    expect(givenTurn('<channel id="c">\n<message id="9"><author name="kumo" platform="Kumo-2"/>hi there</message>\n</channel>')).toEqual({ seq: 9, words: "hi there", who: "kumo", channel: { id: "c", name: "" } });
   });
 
   test("given before 0.2.112: \"#n: words\" and a <channel-context> block", () => {

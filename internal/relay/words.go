@@ -463,7 +463,7 @@ func (r *Relay) channelWords(ch string, me channel.Member, by map[string]channel
 				*o.Files = append(*o.Files, m.D.Files...)
 			}
 		}
-		msgs = append(msgs, assemble.Msg{Seq: m.Seq, Author: who, Quote: m.D.Quote, Body: agentWords(body, person, t)})
+		msgs = append(msgs, assemble.Msg{Seq: m.Seq, Author: who, Platform: r.authorPlatform(m.Author), Quote: m.D.Quote, Body: agentWords(body, person, t)})
 		if m.At < me.Joined {
 			continue
 		}
@@ -478,6 +478,9 @@ func (r *Relay) channelWords(ch string, me channel.Member, by map[string]channel
 		call := *o.Calling
 		if n := t.byID[call.From]; n != "" {
 			call.Author = n
+		}
+		if call.Platform == "" && call.From != "" {
+			call.Platform = r.authorPlatform(call.From)
 		}
 		msgs = append(msgs, call)
 	}
@@ -537,6 +540,16 @@ func (r *Relay) channelWords(ch string, me channel.Member, by map[string]channel
 		c.TodoTitle, cl.TitleAt = true, cl.Calls
 	}
 	return c, cl, upTo, count, named, nil
+}
+
+// authorPlatform returns the linked node or external Bot platform name for speakers not native to
+// this node (<otherNode>/... or <self>/<botApp>/<login>); empty for this node's own people/agents.
+func (r *Relay) authorPlatform(author string) string {
+	app, _, ok := ident.AppLogin(r.st.Node(), author)
+	if !ok || app == r.st.Node() {
+		return ""
+	}
+	return cmp.Or(r.host.EndpointName(app), app)
 }
 
 // eventOf is event m (of ch, its members table t, its agents by) as an agent is given it: who

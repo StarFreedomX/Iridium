@@ -25,12 +25,13 @@ type Member struct{ Name, ID string }
 // escaped, its mentions <at name/>), and Left: how many characters were cut off its end. From:
 // its author's member ID, for the members table; not written.
 type Msg struct {
-	Seq    int64
-	Author string
-	From   string
-	Quote  int64
-	Body   string
-	Left   int
+	Seq      int64
+	Author   string
+	Platform string // external Link node or Bot platform name, empty for this node's own members
+	From     string
+	Quote    int64
+	Body     string
+	Left     int
 	// Event: not words but something that happened (an <event>; Author, Body, Quote none).
 	Event *Event
 }
@@ -90,7 +91,7 @@ func ChannelPart(c Channel) Part {
 		if m.Left > 0 {
 			body += prompts.Must("cut", map[string]any{"Left": m.Left, "Pull": c.Pull, "Channel": c.ID, "Seq": m.Seq})
 		}
-		msgs = append(msgs, prompts.Must("message", map[string]any{"Seq": m.Seq, "Author": m.Author, "Quote": m.Quote, "Body": body}))
+		msgs = append(msgs, prompts.Must("message", map[string]any{"Seq": m.Seq, "Author": m.Author, "Platform": m.Platform, "Quote": m.Quote, "Body": body}))
 	}
 	p.Sections = append(p.Sections, Section{Name: "messages", Text: strings.Join(msgs, "\n")})
 	return p
@@ -164,10 +165,11 @@ func cutBody(body string, max int) (string, int) {
 // Given is a message of a channel as an agent was given it, read back out of the text (Given): its
 // number ("" none), who said it, its words as written for the agent.
 type Given struct {
-	ID    string
-	Seq   int64
-	Who   string
-	Words string
+	ID       string
+	Seq      int64
+	Who      string
+	Platform string
+	Words    string
 }
 
 const channelOpen = `<channel id="`
@@ -206,8 +208,14 @@ func Messages(text string) []Given {
 			g.Seq, _ = strconv.ParseInt(g.ID, 10, 64)
 		}
 		if a, ok := strings.CutPrefix(rest, `<author name="`); ok {
-			name, after, _ := strings.Cut(a, `"/>`)
-			g.Who, rest = prompts.Unbody(name), after
+			if tag, after, ok := strings.Cut(a, `/>`); ok {
+				name, attrs, _ := strings.Cut(tag, `"`)
+				g.Who, rest = prompts.Unbody(name), after
+				if _, p, ok := strings.Cut(attrs, `platform="`); ok {
+					plat, _, _ := strings.Cut(p, `"`)
+					g.Platform = prompts.Unbody(plat)
+				}
+			}
 		}
 		body, after, ok := strings.Cut(rest, "</message>")
 		if !ok {

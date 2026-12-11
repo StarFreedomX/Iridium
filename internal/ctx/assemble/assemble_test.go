@@ -95,3 +95,35 @@ func TestComputers(t *testing.T) {
 		t.Errorf("none: %q", got)
 	}
 }
+
+func TestAuthorPlatformRenderAndParse(t *testing.T) {
+	t.Parallel()
+	in := Of(ChannelPart(Channel{
+		ID: "c1",
+		Msgs: []Msg{
+			{Seq: 1, Author: "kumo", Body: "local"},
+			{Seq: 2, Author: "kumo", Platform: "Kumo-2", Body: "from link"},
+			{Seq: 3, Author: `a"b`, Platform: `QQ & "Bot"`, Quote: 2, Body: "from bot"},
+		},
+	}))
+	text := in.String()
+	if !strings.Contains(text, `<message id="1"><author name="kumo"/>local</message>`) {
+		t.Fatalf("local author unexpectedly got platform:\n%s", text)
+	}
+	if !strings.Contains(text, `<message id="2"><author name="kumo" platform="Kumo-2"/>from link</message>`) {
+		t.Fatalf("link author missing platform:\n%s", text)
+	}
+	ms := Messages(text)
+	if len(ms) != 3 {
+		t.Fatalf("parsed %d messages: %+v", len(ms), ms)
+	}
+	if ms[0].Who != "kumo" || ms[0].Platform != "" || ms[0].Words != "local" {
+		t.Errorf("ms[0]: %+v", ms[0])
+	}
+	if ms[1].Who != "kumo" || ms[1].Platform != "Kumo-2" || ms[1].Words != "from link" {
+		t.Errorf("ms[1]: %+v", ms[1])
+	}
+	if ms[2].Who != `a"b` || ms[2].Platform != `QQ & "Bot"` || ms[2].Words != `<quote id="2"/>from bot` {
+		t.Errorf("ms[2]: %+v", ms[2])
+	}
+}
