@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -79,12 +80,16 @@ func (r *rig) options() Options {
 	return Options{Config: r.cfg, Store: r.store, Launcher: r.l, Exe: os.Args[0], UnitPrefix: "iridium-test-", Logf: r.t.Logf, Poll: 10 * time.Millisecond, ReadEvery: 20 * time.Millisecond}
 }
 
-func (r *rig) start(o Options) {
+// start starts a manager of o; watch, given, hears its notices from its first (the take-ups').
+func (r *rig) start(o Options, watch ...func(Notice)) {
 	r.hub = hub.New()
 	o.Hub = r.hub
 	m, err := New(o)
 	if err != nil {
 		r.t.Fatal(err)
+	}
+	for _, w := range watch {
+		m.Watch(w)
 	}
 	if err := m.Start(); err != nil {
 		r.t.Fatal(err)
@@ -249,11 +254,18 @@ func TestDaemonRestart(t *testing.T) {
 	r.m.Close() // the daemon goes; the holder and the agent stay
 	time.Sleep(300 * time.Millisecond)
 
-	r.start(r.options())
+	// Its record read to now as it is taken up: told once (the relay settles calls from before).
+	var caught atomic.Int32
+	r.start(r.options(), func(n Notice) {
+		if n.Kind == NoticeCaught && n.Session == id {
+			caught.Add(1)
+		}
+	})
 	s := r.waitState(id, "the session taken up", func(s *api.SessionState) bool { return s.Live && s.Mode == "auto" })
 	if s.Proc != 1 || s.Model != "fake-model" {
 		t.Errorf("taken up: %+v", s)
 	}
+	waitFor(t, "its record read", func() bool { return caught.Load() > 0 })
 	// Taken up is not activity: the list's time stays when its turn was, not the restart's.
 	time.Sleep(100 * time.Millisecond)
 	if got, err := r.m.State(id); err != nil || got.UpdatedAt > before.UpdatedAt+150 {
@@ -267,6 +279,9 @@ func TestDaemonRestart(t *testing.T) {
 	time.Sleep(100 * time.Millisecond)
 	if u, _ := r.store.UsageSince(0); len(u) != 2 {
 		t.Errorf("usage rows: %+v", u)
+	}
+	if n := caught.Load(); n != 1 {
+		t.Errorf("told its record read %d times", n)
 	}
 }
 

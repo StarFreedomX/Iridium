@@ -46,6 +46,17 @@ type fakeSessions struct {
 	// put together).
 	upload func(id, name string, data []byte) (api.FileRef, error)
 	parts  []byte
+	// reading: sessions whose record is not read to now yet (InTurn not known).
+	reading map[string]bool
+}
+
+// InTurn: a fake's state is as the test set it, its record read (relay.SettleMissed settles it
+// at once).
+func (f *fakeSessions) InTurn(id string) (in, read bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	st, ok := f.states[id]
+	return ok && st.Status == api.StatusRunning, !f.reading[id]
 }
 
 // UploadPart keeps the pieces; at the last, upload is given them.

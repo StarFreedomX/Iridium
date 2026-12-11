@@ -52,6 +52,10 @@ const (
 	NoticeUserRecorded NoticeKind = "user_recorded"
 	// NoticeTasks: the agent's background tasks changed (one began, one ended; none are left once
 	// its process is gone): the session's state has them.
+	// NoticeCaught: the session's record is read to now as it is taken up (what an earlier
+	// daemon saw read again, what it wrote meanwhile read; one that ended before this daemon, its
+	// record read): its state is whole. Once each time it is taken up.
+	NoticeCaught NoticeKind = "caught"
 	NoticeTasks NoticeKind = "tasks"
 )
 

@@ -25,7 +25,6 @@ import (
 	"github.com/kumoSleeping/iridium/internal/ident"
 	serverlink "github.com/kumoSleeping/iridium/internal/link"
 	"github.com/kumoSleeping/iridium/internal/place"
-	"github.com/kumoSleeping/iridium/internal/relay"
 	"github.com/kumoSleeping/iridium/internal/satori"
 	"github.com/kumoSleeping/iridium/internal/session"
 	"github.com/kumoSleeping/iridium/internal/sessions"
@@ -961,11 +960,10 @@ func TestLinkJoinItself(t *testing.T) {
 }
 
 // B missed the end of A's turn. An idle state pushed from A must recover the original
-// channel before a turn reporting the task arrives, without waiting for SettleMissed.
+// channel before a turn reporting the task arrives: B's own sweep (relay.Missed) was at its start,
+// before the call was kept from before again here.
 func TestFarStateRecoversBackgroundCall(t *testing.T) {
 	t.Parallel()
-	// B's own sweep after it starts (relay.Missed) comes later than this.
-	sweep := time.Now().Add(relay.MissedAfter)
 	b, a := start(t), start(t)
 	rm := pairLink(t, a, b)
 	ch := b.create(200, "web", api.NewSession{Cwd: atHost(b.work)})
@@ -988,16 +986,12 @@ func TestFarStateRecoversBackgroundCall(t *testing.T) {
 		t.Fatal(err)
 	}
 	b.reopenCalls()
-	reopened := time.Now()
 	if err := rm.SetEffort(t.Context(), far, "high"); err != nil {
 		t.Fatal(err)
 	}
 	b.waitSaid("web", ch, "ok:", "prepare BGSTAY")
 	if got := b.waitHeld(far, 1); got != task {
 		t.Fatalf("held for %q, want %q", got, task)
-	}
-	if reopened.Before(sweep) && time.Now().After(sweep) {
-		t.Fatal("brought back by B's own sweep, not by the state A said")
 	}
 	b.stopTask(far, task)
 	b.waitSaid("web", ch, "report: "+task)

@@ -59,6 +59,8 @@ func (r *Relay) Notice(n session.Notice) {
 	r.Chain.saw(n)
 	// A call held for its agent's background tasks is let go once they are over.
 	r.tasksChanged(n)
+	// A call from before this process settled once its session is read to now.
+	r.caught(n)
 }
 
 // queue has n handled in its turn on the relay's goroutine.

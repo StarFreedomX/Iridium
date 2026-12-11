@@ -428,37 +428,46 @@ func (h *halts) over(id string) {
 // end closed no call and its last words were written nowhere. The agent had answered; the
 // channel it was called in never had it.
 //
-// Once the sessions are taken up, each one at rest that still has a call from before this process
-// (route.Router.Olds) has the last thing its record has it say since it was called said there as
-// its reply, unless the channel has those words of it already, and the call closed.
+// Each session that still has a call from before this process (route.Router.Olds) is settled as
+// soon as its record is read to now (session.NoticeCaught; one read so already, at once): at rest,
+// the last thing its record has it say since it was called is said there as its reply, unless the
+// channel has those words of it already, and the call closed.
 
-// MissedAfter is how long after it starts the daemon looks for them: the sessions taken up, what
-// they wrote meanwhile read.
-var MissedAfter = 10 * time.Second
-
-// Missed waits missedAfter (or till ctx ends), then says the replies missed (SettleMissed).
+// Missed settles the sessions with a call kept from before this process (SettleMissed), as the
+// daemon starts; ctx is the daemon's.
 func (r *Relay) Missed(ctx context.Context) {
-	select {
-	case <-ctx.Done():
-		return
-	case <-time.After(MissedAfter):
-	}
 	r.SettleMissed()
 	r.WaitBacks()
 }
 
-// ObserveState: session st.ID is as st says (SettleMissed; for one another Iridium runs, each
-// state it says). At rest with tasks running, its latest call kept from before this process is
+// caught: session n.Session's record is read to now (session.NoticeCaught): settled, if a call
+// from before this process waits on it (SettleMissed). Not here: the notice is told on the
+// session's own goroutine.
+func (r *Relay) caught(n session.Notice) {
+	if n.Kind != session.NoticeCaught {
+		return
+	}
+	if _, waits := r.startup.Load(n.Session); !waits {
+		return
+	}
+	id := n.Session
+	r.answers.add(id, func() {
+		if st, err := r.ss.State(id); err == nil {
+			r.ObserveState(*st)
+		}
+	})
+}
+
+// ObserveState: session st.ID is as st says (its record read to now: caught, SettleMissed; for one
+// another Iridium runs, each state it says). At rest with tasks running, its latest call kept from before this process is
 // held for them (route.Router.HoldOld), as its turn's end, missed, would have held it; its last
 // words of that turn, the record up to st.End, are said there. So before the turn that reports
 // a task begins. Settled as SettleMissed does at the first state it is online in since that
 // looked at it. Reading the record goes on the answers queue: a link's reader stays free.
 //
-// Held no sooner than the sweep (MissedAfter), for a session of this one's: a turn's end the
-// replay of its record reads tells nothing (a replayed end releases nothing), and no tasks
-// notice follows a turn's end, so one that ended its turn with tasks running is seen at rest
-// with them only by a state read once its record is replayed (the session's caught), which
-// nothing tells: the sweep is that read. A report turn begun before it closes the call.
+// For a session of this one's, no sooner than its record is read to now (caught): a turn's end
+// the replay reads tells nothing (a replayed end releases nothing), and no tasks notice follows a
+// turn's end, so one that ended its turn with tasks running is at rest with them only once read.
 func (r *Relay) ObserveState(st api.SessionState) {
 	if st.Offline {
 		return
@@ -498,11 +507,16 @@ func (r *Relay) ObserveState(st api.SessionState) {
 	}
 }
 
-// SettleMissed settles each session with a call kept from before this process (ObserveState).
-// One another Iridium runs that is not connected: at the first state that one says.
+// SettleMissed marks each session with a call kept from before this process to be settled
+// (ObserveState) at the first state it is whole and online in: its record read to now, at once if
+// so already (sessions.Sessions.InTurn known), else at its NoticeCaught; one another Iridium runs,
+// at the first state it says.
 func (r *Relay) SettleMissed() {
 	for _, id := range r.route.Olds() {
 		r.startup.Store(id, true)
+		if _, read := r.ss.InTurn(id); !read {
+			continue
+		}
 		if st, err := r.ss.State(id); err == nil {
 			r.ObserveState(*st)
 		}

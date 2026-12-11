@@ -510,3 +510,40 @@ func TestMissedWaitsForItsIridium(t *testing.T) {
 		t.Errorf("said: %q", said)
 	}
 }
+
+// A call from before this process is settled when its session's record is read to now
+// (session.NoticeCaught), not before: what it wrote meanwhile may not be read yet.
+func TestSettledWhenCaught(t *testing.T) {
+	g := newRig(t)
+	g.channel("work", 1, "a")
+	if _, err := g.rt.Add(route.Call{Session: "a", Channel: "work", Seq: 1}); err != nil {
+		t.Fatal(err)
+	}
+	g.rt.Reopen()
+	state := g.ss.states["a"]
+	state.Status = api.StatusIdle
+	state.Tasks, state.End = []api.Task{{ID: "build"}}, 10
+	g.ss.blocks["a"] = []api.Block{{At: "0.0", Kind: api.BlockKindAssistant, Text: "started the build"}}
+	g.ss.reading = map[string]bool{"a": true}
+	g.r.SettleMissed()
+	g.wait("looked at", func() bool { return !g.r.Answering("a") })
+	if open := g.rt.Open("a"); len(open) != 1 || open[0].Held {
+		t.Fatalf("settled before its record was read: %+v", open)
+	}
+	g.ss.mu.Lock()
+	g.ss.reading = nil
+	g.ss.mu.Unlock()
+	g.r.Notice(session.Notice{Session: "a", Kind: session.NoticeCaught})
+	g.wait("held for its task", func() bool {
+		open := g.rt.Open("a")
+		return len(open) == 1 && open[0].Held && slices.Equal(open[0].Tasks, []string{"build"})
+	})
+	g.wait("its words said", func() bool { return !g.r.Answering("a") })
+	rows, err := g.log.List("work", 0, -1, 20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) == 0 || rows[len(rows)-1].Text != "started the build" {
+		t.Fatalf("work: %+v", rows)
+	}
+}

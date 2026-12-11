@@ -597,6 +597,7 @@ func (h *Hosted) loop(proc int, outStart, replay int64) {
 	// Caught up with what an earlier daemon saw: a message sent meanwhile, queued behind the turn
 	// the replay had running, goes now if that turn ended (a replayed end releases nothing).
 	caught := replay <= outStart
+	told := false // NoticeCaught, once caught and nothing more to read now
 	var looked, read time.Time
 	for {
 		n := feed()
@@ -626,6 +627,10 @@ func (h *Hosted) loop(proc int, outStart, replay int64) {
 		}
 		if tail.Offset() != savedAt {
 			save()
+		}
+		if caught && !told {
+			told = true
+			h.m.notify(Notice{Session: h.id, Kind: NoticeCaught})
 		}
 		e, _ := hold.ReadExit(h.dir)
 		if e == nil && time.Since(looked) > 2*time.Second {
