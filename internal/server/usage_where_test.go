@@ -198,3 +198,49 @@ func TestUsedUsage(t *testing.T) {
 		t.Fatalf("A gone: %v, missing %v, named %+v", got, u.Missing, u.Terminals[A])
 	}
 }
+
+// A channel's usage counts the turns other Iridiums ran for it (#1255): A keeps a turn B called
+// as for B's channel ("<B as A keeps it>/<channel>", TurnFor), and answers B's ?channel= and
+// by=channel with those, by B's IDs; a turn of no channel of B's (before A kept it) is none, and
+// A's rows are A's there (Node).
+func TestFarChannelUsage(t *testing.T) {
+	t.Parallel()
+	r := newFarRig(t)
+	r.call(r.kumo)
+	c, _ := r.a.s.route.WorkChannel(r.far)
+	whose := r.a.s.callerApp(c.Ir)
+	if got := r.a.s.TurnFor(r.far, c.Input); whose == "" || got != whose+"/"+r.ch {
+		t.Fatalf("the turn B called, at A: %q (B is %q)", got, whose)
+	}
+	r.done(r.kumo)
+	me, now := r.b.s.personID(r.b.s.meID()), time.Now().UnixMilli()
+	for _, u := range []struct {
+		st *store.Store
+		u  store.Usage
+	}{
+		{r.a.s.st, store.Usage{At: now, Terminal: me, Via: whose, Session: r.far, Channel: whose + "/" + r.ch, Agent: "claude", Model: "far-here", Input: 4}},
+		{r.a.s.st, store.Usage{At: now, Terminal: me, Via: whose, Session: r.far, Channel: whose + "/other", Agent: "claude", Model: "far-other", Input: 3}},
+		{r.a.s.st, store.Usage{At: now, Terminal: me, Via: whose, Session: r.far, Agent: "claude", Model: "far-none", Input: 6}},
+		{r.b.s.st, store.Usage{At: now, Terminal: me, Session: "b-own", Channel: r.ch, Agent: "claude", Model: "b-here", Input: 1}},
+	} {
+		if err := u.st.AddUsage(u.u); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var one api.Usage
+	r.b.want(200, "web", "GET", "/v1/internal/usage?channel="+r.ch, nil, &one)
+	far := slices.IndexFunc(one.Rows, func(x api.UsageRow) bool { return x.Model == "far-here" })
+	if got := models(one); !slices.Equal(got, []string{"b-here", "far-here"}) || one.Rows[far].Node == "" || len(one.Missing) != 0 {
+		t.Fatalf("B's channel: %+v", one)
+	}
+	var by api.Usage
+	r.b.want(200, "web", "GET", "/v1/internal/usage?by=channel", nil, &by)
+	for _, x := range by.Rows {
+		if want := map[string]string{"far-here": r.ch, "b-here": r.ch, "far-other": "other"}[x.Model]; x.Day != want {
+			t.Fatalf("by channel, %s: %q", x.Model, x.Day)
+		}
+	}
+	if got := models(by); !slices.Contains(got, "far-here") || !slices.Contains(got, "far-other") || slices.Contains(got, "far-none") {
+		t.Fatalf("by channel: %+v", by)
+	}
+}

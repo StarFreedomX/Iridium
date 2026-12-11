@@ -168,7 +168,35 @@ func (s *Server) usage(w http.ResponseWriter, r *http.Request) {
 		s.error(w, err)
 		return
 	}
+	// A channel's: the turns other Iridiums ran for it too, its agents there (#1255).
+	if !used && (of.Channel != "" || of.ByChannel) {
+		s.farChannels(r.Context(), &out, sessions.UsageAsk{Days: days, By: by, Offset: offset, Only: only, Channel: of.Channel}, keep)
+	}
 	reply(w, http.StatusOK, out)
+}
+
+// farChannels adds to out, the usage of this one's channels (ask.Channel, or by channel), the
+// turns each Iridium linked here ran for them (Peer.PeerUsage), where it runs at a node keep keeps
+// (nil: any); by channel, each named as here. One that does not answer by channel
+// (sessions.GivesChannelUsage) is not asked: Missing.
+func (s *Server) farChannels(ctx context.Context, out *api.Usage, ask sessions.UsageAsk, keep func(string) bool) {
+	var apps []string
+	for _, e := range s.gate().Access().Endpoints {
+		if isNode(e) && (keep == nil || keep(e.ID)) {
+			apps = append(apps, e.ID)
+		}
+	}
+	s.withFar(ctx, out, apps, ask, func(rm *sessions.Remote) bool { return rm.Gives(sessions.GivesChannelUsage) })
+	if ask.By != "channel" {
+		return
+	}
+	for _, r := range out.Rows {
+		if _, done := out.Channels[r.Day]; !done && r.Day != "" {
+			if name := s.channelName(r.Day); name != "" {
+				out.Channels[r.Day] = name
+			}
+		}
+	}
 }
 
 // askedUsage is usageOf as ask asks it (sessions.UsageAsk: Sessions.Usage, Peer.PeerUsage, and
@@ -209,11 +237,20 @@ func (s *Server) usedUsage(ctx context.Context, ask sessions.UsageAsk) (api.Usag
 			apps = append(apps, e.ID)
 		}
 	}
+	s.withFar(ctx, &out, apps, ask, nil)
+	return out, nil
+}
+
+// withFar adds to out what each Iridium of apps (linked here, by its app's ID) answers of ask
+// (Peer.PeerUsage), its rows' Node that Iridium where they say none. One not connected, not
+// answering in remoteWait, or not asked (may: nil, each is), is in Missing; each named in
+// Terminals.
+func (s *Server) withFar(ctx context.Context, out *api.Usage, apps []string, ask sessions.UsageAsk, may func(*sessions.Remote) bool) {
 	got := make([]*api.Usage, len(apps))
 	var wg sync.WaitGroup
 	for i, app := range apps {
 		rm := s.far.Remote(app)
-		if !rm.Online() {
+		if !rm.Online() || may != nil && !may(rm) {
 			continue
 		}
 		wg.Go(func() {
@@ -247,7 +284,6 @@ func (s *Server) usedUsage(ctx context.Context, ask sessions.UsageAsk) (api.Usag
 		w, ok := s.usageWho(app) // its rows' Node, or Missing
 		name(app, w, ok)
 	}
-	return out, nil
 }
 
 // ownUsage: a usage row counted to terminal is this node's own: not to another node's identity

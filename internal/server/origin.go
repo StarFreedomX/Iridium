@@ -489,7 +489,8 @@ func (s *Server) joinedOrigin(id string, o gate.Identity) gate.Identity {
 }
 
 // TurnFor is the channel session id's turn begun by input is for (session.Options.For): the one
-// its call came from (the input's injection); a turn it began itself, its home channel (homeOf,
+// its call came from (the input's injection); another Iridium's call's, "<whose>/<its channel>"
+// (linkWhose: as PeerUsage answers it, #1255); a turn it began itself, its home channel (homeOf,
 // as route.Router.Of); else none ("": the turn answers no call).
 func (s *Server) TurnFor(id, input string) string {
 	if s == nil {
@@ -498,6 +499,11 @@ func (s *Server) TurnFor(id, input string) string {
 	if input != "" {
 		if ch, ok := s.st.InjectionChannel(id, input); ok {
 			return ch
+		}
+		if c, ok := s.st.InputCall(id, input); ok && c.Ir != "" && c.Channel != "" && s.links != nil {
+			if l, ok := s.links.Get(c.Ir); ok {
+				return linkWhose(l) + "/" + c.Channel
+			}
 		}
 	} else if ch := s.homeOf(id); ch != "" {
 		return ch

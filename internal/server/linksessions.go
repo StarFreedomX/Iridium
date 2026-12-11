@@ -198,12 +198,16 @@ type linkPeer struct {
 }
 
 // whose is how the sessions run for B are kept (session.DrivenKey: "<whose>/<B's ID for
-// it>"): B as an app here, or the link where B is none (it shares nothing back).
-func (p linkPeer) whose() string {
-	if p.l.App != "" {
-		return p.l.App
+// it>"), and the channels of B its turns' usage is for (TurnFor): linkWhose.
+func (p linkPeer) whose() string { return linkWhose(p.l) }
+
+// linkWhose is the Iridium of link l as what is of it here is kept: its app here, or the link
+// where it is none (it shares nothing back).
+func linkWhose(l serverlink.Link) string {
+	if l.App != "" {
+		return l.App
 	}
-	return "link:" + p.l.ID
+	return "link:" + l.ID
 }
 
 // Owns: session id is run for B.
@@ -420,8 +424,31 @@ func (p linkPeer) Choices(ctx context.Context, login string) (api.AgentChoices, 
 // PeerUsage: the usage here of B's own (its people, agents and bots' logins, and B as no one),
 // as GET internal/usage?app=<B> has it: the rows counted to B or by it (Via), whatever session
 // ran them (B is this link's: ask.Ir is not read); of those B names (ask.Only), theirs alone.
+// ask.Channel, by channel: of B's channels (as TurnFor keeps them, "<whose>/<B's ID>"), named by
+// B's IDs; the turns of no channel of B's are none of them (#1255).
 func (p linkPeer) PeerUsage(_ context.Context, ask sessions.UsageAsk) (api.Usage, error) {
-	return p.s.askedUsage(ask, store.UsageOf{}, p.whose())
+	pre := p.whose() + "/"
+	var of store.UsageOf
+	if ask.Channel != "" {
+		of.Channel = pre + ask.Channel
+	}
+	byChannel := ask.By == "channel"
+	if byChannel {
+		ask.By, of.ByChannel = "", true
+	}
+	u, err := p.s.askedUsage(ask, of, p.whose())
+	if err != nil || !byChannel {
+		return u, err
+	}
+	rows := u.Rows[:0]
+	for _, r := range u.Rows {
+		if ch, ok := strings.CutPrefix(r.Day, pre); ok && ch != "" {
+			r.Day = ch
+			rows = append(rows, r)
+		}
+	}
+	u.Rows, u.Channels = rows, nil
+	return u, nil
 }
 
 var _ sessions.Peer = linkPeer{}

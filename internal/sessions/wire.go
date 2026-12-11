@@ -63,7 +63,7 @@ type Hello struct {
 	// place in a turn B called by it.
 	Name string `json:"name,omitempty"`
 	// Gives (A's): what A sends B beyond the calls, where B takes it: TakesIr (an agent's ir in a
-	// turn B called goes to B).
+	// turn B called goes to B); and what it answers: GivesChannelUsage.
 	Gives []string `json:"gives,omitempty"`
 	// OwnIDs (A's): Open answers the ID the session has at A, never one B named it by before
 	// 0.2.108 (A up to 0.2.120 took that one for its own on every call, Alias). B renames its
@@ -121,6 +121,10 @@ func refuse(c Conn, err error) error {
 // TakesIr: B takes the ir of an agent A runs for it in a turn B called (route.Call.Ir), sent
 // on by A with A's TOKEN for B and the session B's (docs/route.md "接缝").
 const TakesIr = "ir"
+
+// GivesChannelUsage: A answers PeerUsage by B's channels (UsageAsk.Channel, By channel): the
+// turns B called in each, as A keeps them (#1255). One that does not would answer all of B's.
+const GivesChannelUsage = "channelusage"
 
 // TakesLinks: B makes the file links of an agent A runs for it in a turn B called (POST
 // internal/links with the ref of A's link), reading the file from A by FileRead: the channel's

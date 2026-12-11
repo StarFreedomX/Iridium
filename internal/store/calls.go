@@ -106,6 +106,18 @@ func (s *Store) TurnCalls(session, turn string) ([]Call, error) {
 	return s.calls(`SELECT `+callCols+` FROM calls WHERE session = ? AND turn = ? ORDER BY id`, session, turn)
 }
 
+// InputCall is the call made for input of session, open or not; false: none.
+func (s *Store) InputCall(session, input string) (Call, bool) {
+	if input == "" {
+		return Call{}, false
+	}
+	cs, err := s.calls(`SELECT `+callCols+` FROM calls WHERE session = ? AND input = ? ORDER BY id DESC LIMIT 1`, session, input)
+	if err != nil || len(cs) == 0 {
+		return Call{}, false
+	}
+	return cs[0], true
+}
+
 func (s *Store) calls(q string, args ...any) ([]Call, error) {
 	rows, err := s.db.Query(q, args...)
 	if err != nil {

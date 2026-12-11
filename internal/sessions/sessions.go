@@ -135,14 +135,17 @@ type AgentCard struct {
 }
 
 // UsageAsk is what Usage and PeerUsage are asked for: the last Days days (1 to 366), By as GET
-// internal/usage takes it ("": by day; hour, weekhour), by the asker's clock (Offset: its zone's
-// seconds east of UTC now). Only (PeerUsage): the rows counted to these alone, the asker's own by
-// their whole IDs; none: all of its own.
+// internal/usage takes it ("": by day; hour, weekhour; channel, PeerUsage alone), by the asker's
+// clock (Offset: its zone's seconds east of UTC now). Only (PeerUsage): the rows counted to these
+// alone, the asker's own by their whole IDs; none: all of its own. Channel (PeerUsage): the turns
+// for that channel of the asker's alone, by its ID there; with By channel, the rows' days are the
+// asker's channels' IDs. Asked of one that gives GivesChannelUsage alone.
 type UsageAsk struct {
-	Days   int      `json:"days"`
-	By     string   `json:"by,omitempty"`
-	Offset int      `json:"offset,omitempty"`
-	Only   []string `json:"only,omitempty"`
+	Days    int      `json:"days"`
+	By      string   `json:"by,omitempty"`
+	Offset  int      `json:"offset,omitempty"`
+	Only    []string `json:"only,omitempty"`
+	Channel string   `json:"channel,omitempty"`
 	// Ir: the Iridium that asks (Peer.Ir), as the one that runs the session answers it: of a
 	// session that one joined, the turns it called alone. Set there, never by the one asking.
 	Ir string `json:"ir,omitempty"`
