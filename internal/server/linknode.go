@@ -303,11 +303,16 @@ func (s *Server) nodeSession(w http.ResponseWriter, r *http.Request, sub string)
 // here who reads what it shares (manager): app's answer, its status and its body, a 2xx JSON body
 // made as named here by fix (nil: as it is). Not linked, not connected: as placeError has them.
 func (s *Server) nodeSend(w http.ResponseWriter, r *http.Request, app, path string, body, fix func(n nodeIDs, raw []byte) []byte) {
-	c := callerOf(r)
-	if err := s.readsShared(c, app); err != nil {
+	if err := s.readsShared(callerOf(r), app); err != nil {
 		forbid(w, err)
 		return
 	}
+	s.nodeSent(w, r, app, path, body, fix)
+}
+
+// nodeSent is nodeSend, r's caller let already.
+func (s *Server) nodeSent(w http.ResponseWriter, r *http.Request, app, path string, body, fix func(n nodeIDs, raw []byte) []byte) {
+	c := callerOf(r)
 	if s.linkc == nil {
 		placeError(w, errNoNode)
 		return
@@ -592,7 +597,11 @@ func (s *Server) nodeMembersAt(w http.ResponseWriter, r *http.Request, sub strin
 		}
 	}
 	in := false
-	s.nodeSend(w, r, app, path, nil, func(n nodeIDs, raw []byte) []byte {
+	send := s.nodeSend
+	if sid != "" && s.holdsItself(callerOf(r), sid) {
+		send = s.nodeSent
+	}
+	send(w, r, app, path, nil, func(n nodeIDs, raw []byte) []byte {
 		in = true
 		var ms api.ChannelMembers
 		if json.Unmarshal(raw, &ms) != nil {
@@ -607,6 +616,20 @@ func (s *Server) nodeMembersAt(w http.ResponseWriter, r *http.Request, sub strin
 		}
 	}
 	return true
+}
+
+// holdsItself: c, the agent of session sid in a turn another Iridium called, is one this Iridium
+// runs for that one (linkPeer.Owns, driven:): that Iridium holds it, and may put it in a channel
+// of any Iridium linked here, whose own rules let it in or not (joinsItself there; docs/link.md
+// "加入"). Nothing else of that Iridium goes on to a third (readsShared), nor a session of this
+// one's own.
+func (s *Server) holdsItself(c caller, sid string) bool {
+	ir := s.calledAt(c)
+	if ir == "" || c.session != sid || s.links == nil {
+		return false
+	}
+	l, ok := s.links.Get(ir)
+	return ok && linkPeer{s: s, l: l}.Owns(sid)
 }
 
 // joinsThere is the session of r's caller, an agent here, where r puts it in another Iridium's

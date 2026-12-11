@@ -16,6 +16,7 @@ import (
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/config"
 	"github.com/kumoSleeping/iridium/internal/gate"
+	"github.com/kumoSleeping/iridium/internal/ident"
 	"github.com/kumoSleeping/iridium/internal/place"
 	"github.com/kumoSleeping/iridium/internal/satori"
 	"github.com/kumoSleeping/iridium/internal/session"
@@ -640,28 +641,77 @@ func TestFarChannelMemberLamp(t *testing.T) {
 }
 
 // In a turn B called, A's agent names a channel of C, an Iridium A links (not B): "<C>/<channel>"
-// stays at A (pathIDAt), never sent on to B as one of B's; A takes it no further than itself
-// (errThirdHop): B's call reaches no third Iridium by A's link.
+// stays at A (pathIDAt), never sent on to B as one of B's. B holds the session (A runs it for B):
+// it may put it in C's channel, C letting it in as it shares that channel with A (holdsItself,
+// joinsItself there); nothing else of B's call goes on to C (errThirdHop).
 func TestFarAgentThirdHop(t *testing.T) {
 	t.Parallel()
 	r := newFarRig(t)
 	c := start(t)
 	pairBoth(t, c, r.a)
+	g, err := c.s.st.CreateWorkspace("g", c.work+"/g")
+	if err != nil {
+		t.Fatal(err)
+	}
 	var made satori.Channel
 	c.wantSat(200, "web", "channel.create", map[string]any{"data": map[string]any{"name": "room"}, "_data": map[string]any{"cwd": atHost(c.work)}}, &made)
+	c.s.st.Assign(made.ID, g, true)
+	c.want(200, "socket", "PATCH", "/v1/internal/serverlinks/"+c.s.links.List()[0].ID, api.ServerLinkPatch{Groups: &[]int64{g}}, nil)
 	room := "/v1/internal/channels/" + url.PathEscape(c.s.self+"/"+made.ID) + "/members"
 	r.call(r.kumo)
 	defer r.done(r.kumo)
-	for _, x := range []struct {
-		method string
-		body   any
-	}{{"GET", nil}, {"POST", api.NewMember{Session: r.far}}} {
-		code, raw := r.ir(x.method, room, x.body)
-		if code != 403 || !strings.Contains(raw, errThirdHop.Reason) {
-			t.Fatalf("%s C's members in B's turn: %d %s", x.method, code, raw)
+	if code, raw := r.ir("GET", room, nil); code != 403 || !strings.Contains(raw, errThirdHop.Reason) {
+		t.Fatalf("C's members read in B's turn: %d %s", code, raw)
+	}
+	if code, raw := r.ir("POST", room, api.NewMember{Session: r.far}); code != 200 || !c.s.ch.In(made.ID, r.far) {
+		t.Fatalf("B's session into C's channel: %d %s", code, raw)
+	}
+}
+
+// A session of A's own that put itself in B's channel is A's, not B's to hold: in a turn B called,
+// it goes into no channel of C, an Iridium A links (holdsItself: not driven for B).
+func TestOwnSessionNotTakenOn(t *testing.T) {
+	t.Parallel()
+	a, b, c := start(t), start(t), start(t)
+	pairBoth(t, a, b)
+	// C and A both ways, by hand: pairBoth takes A's first Iridium for C's.
+	c.s.linkOrigin = c.base
+	pairLink(t, c, a)
+	for end := time.Now().Add(15 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		if id, ok := a.s.linkc.Of(c.s.self); ok && a.s.linkc.Online(id) {
+			break
+		}
+		if time.Now().After(end) {
+			t.Fatal("A never linked back to C")
 		}
 	}
-	if c.s.ch.In(made.ID, r.far) {
-		t.Fatal("in C's channel")
+	share := func(l *live) string {
+		g, err := l.s.st.CreateWorkspace("g", l.work+"/g")
+		if err != nil {
+			t.Fatal(err)
+		}
+		var made satori.Channel
+		l.wantSat(200, "web", "channel.create", map[string]any{"data": map[string]any{"name": "room"}, "_data": map[string]any{"cwd": atHost(l.work)}}, &made)
+		l.s.st.Assign(made.ID, g, true)
+		l.want(200, "socket", "PATCH", "/v1/internal/serverlinks/"+l.s.links.List()[0].ID, api.ServerLinkPatch{Groups: &[]int64{g}}, nil)
+		return made.ID
+	}
+	inB, inC := share(b), share(c)
+	home := a.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: atHost(a.work), Text: "first"})
+	a.waitReply("web", home, "ok: first")
+	sid := a.agentOf(home)
+	a.want(200, "agent-in:"+sid, "POST", "/v1/internal/channels/"+url.PathEscape(b.s.self+"/"+inB)+"/members", api.NewMember{Session: sid}, nil)
+	b.wantSat(200, "web", "message.create", map[string]any{"channel_id": inB, "content": `<at id="` + ident.AgentOf(b.s.self, sid) + `"/> HOLD`}, nil)
+	for end := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		if call, ok := a.s.route.WorkChannel(sid); ok && call.Ir != "" {
+			break
+		}
+		if time.Now().After(end) {
+			t.Fatal("B's turn not seen at A")
+		}
+	}
+	var raw string
+	if code := a.do("agent-in:"+sid, "POST", "/v1/internal/channels/"+url.PathEscape(c.s.self+"/"+inC)+"/members", api.NewMember{Session: sid}, &raw); code != 403 || c.s.ch.In(inC, sid) {
+		t.Fatalf("A's own session into C's channel in B's turn: %d %s", code, raw)
 	}
 }
