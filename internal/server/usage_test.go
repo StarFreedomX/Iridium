@@ -236,3 +236,33 @@ func TestUsageVia(t *testing.T) {
 		}
 	}
 }
+
+// GET internal/usage?offset: its hours and days by the asker's clock, not this machine's (otae
+// #1260: a page hours ahead of the server read the last hours as ones before the window); an
+// offset no clock has is refused.
+func TestUsageClock(t *testing.T) {
+	t.Parallel()
+	l := start(t)
+	now := time.Now()
+	if err := l.s.st.AddUsage(store.Usage{At: now.UnixMilli(), Terminal: l.s.personID(l.s.meID()), Session: "a", Agent: "codex", Model: "luna", Output: 5}); err != nil {
+		t.Fatal(err)
+	}
+	off := localOffset() + 7*3600
+	if off > maxOffset {
+		off = localOffset() - 7*3600
+	}
+	there := now.In(time.FixedZone("", off))
+	var hours api.Usage
+	l.want(200, "socket", "GET", fmt.Sprintf("/v1/internal/usage?days=1&by=hour&offset=%d", off), nil, &hours)
+	if len(hours.Days) != 24 || hours.Days[23] != there.Format("2006-01-02T15") || len(hours.Rows) != 1 || hours.Rows[0].Day != hours.Days[23] {
+		t.Fatalf("by the asker's clock: %v %+v", hours.Days, hours.Rows)
+	}
+	var days api.Usage
+	l.want(200, "socket", "GET", fmt.Sprintf("/v1/internal/usage?offset=%d", off), nil, &days)
+	if days.Days[6] != there.Format(time.DateOnly) || len(days.Rows) != 1 || days.Rows[0].Day != days.Days[6] {
+		t.Fatalf("days by the asker's clock: %v %+v", days.Days, days.Rows)
+	}
+	for _, bad := range []string{"x", "50401", "-50401"} {
+		l.want(400, "socket", "GET", "/v1/internal/usage?offset="+bad, nil, nil)
+	}
+}

@@ -21,6 +21,9 @@ import (
 // maxUsageDays is the most days GET /v1/internal/usage gives at once.
 const maxUsageDays = 366
 
+// maxOffset is the farthest a clock is from UTC (UTC+14), in seconds: GET internal/usage's offset.
+const maxOffset = 14 * 3600
+
 // usage is GET /v1/internal/usage?days=N&app=<ID, name or "me">: the last N
 // days' (7 by default) usage by day, app, agent and model; by=hour: the last 24 hours' by hour, its days
 // "2006-01-02T15" (the 1 天 view, the user, 2026-11-08); by=weekhour: the N days' by weekday and
@@ -30,6 +33,7 @@ const maxUsageDays = 366
 // session=<ID>: the usage where that session's agent runs (Sessions.Usage): another Iridium's
 // for one it runs, asked of it, as its quota is (kumo, 2026-12-06: its bars held down showed
 // this Iridium's).
+// offset=<seconds east of UTC>: its days and hours by that clock (the page's), else this machine's.
 // scope=used: the usage of this node's own, wherever it ran (usedUsage; docs/link.md "用量"); by
 // day, hour or weekhour, with no node or channel.
 // A row the agent gave no cost is priced at its maker's list price (s.Prices; the user, 2026-11-10). Without an app it is everyone's for those who
@@ -46,6 +50,18 @@ func (s *Server) usage(w http.ResponseWriter, r *http.Request) {
 		days = n
 	}
 	by := r.URL.Query().Get("by")
+	// offset=<seconds east of UTC>: the days and hours by the asker's clock (otae #1260: a page in
+	// another zone than this machine read its hours as its own, hours off); this machine's by
+	// default.
+	loc, offset := time.Local, localOffset()
+	if v := r.URL.Query().Get("offset"); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil || n < -maxOffset || n > maxOffset {
+			fail(w, http.StatusBadRequest, "offset is seconds east of UTC, -50400 to 50400")
+			return
+		}
+		loc, offset = time.FixedZone("", n), n
+	}
 	used := false
 	switch r.URL.Query().Get("scope") {
 	case "", "agents":
@@ -77,7 +93,7 @@ func (s *Server) usage(w http.ResponseWriter, r *http.Request) {
 				s.error(w, errOffline)
 				return
 			}
-			u, err := rm.PeerUsage(r.Context(), sessions.UsageAsk{Days: days, By: by, Offset: localOffset()})
+			u, err := rm.PeerUsage(r.Context(), sessions.UsageAsk{Days: days, By: by, Offset: offset})
 			if err != nil {
 				s.error(w, err)
 				return
@@ -89,7 +105,7 @@ func (s *Server) usage(w http.ResponseWriter, r *http.Request) {
 			refuse(w, http.StatusNotFound, "not_found", "no such session")
 			return
 		}
-		u, err := s.ss.Usage(r.Context(), id, sessions.UsageAsk{Days: days, By: by, Offset: localOffset()})
+		u, err := s.ss.Usage(r.Context(), id, sessions.UsageAsk{Days: days, By: by, Offset: offset})
 		if err != nil {
 			s.error(w, err)
 			return
@@ -144,9 +160,9 @@ func (s *Server) usage(w http.ResponseWriter, r *http.Request) {
 	var out api.Usage
 	var err error
 	if used {
-		out, err = s.usedUsage(r.Context(), sessions.UsageAsk{Days: days, By: by, Offset: localOffset(), Only: only})
+		out, err = s.usedUsage(r.Context(), sessions.UsageAsk{Days: days, By: by, Offset: offset, Only: only})
 	} else {
-		out, err = s.usageOf(days, by, time.Local, of, only...)
+		out, err = s.usageOf(days, by, loc, of, only...)
 	}
 	if err != nil {
 		s.error(w, err)
