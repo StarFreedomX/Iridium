@@ -425,7 +425,7 @@ export function nickParts(text: string, nicks: string[], end = 0): (string | { n
 }
 
 /** The address a nick's link in Markdown has (chat/markdown.tsx draws it: NickLink). */
-export const nickURL = (nick: string) => `ir:member/${encodeURIComponent(nick)}`;
+export const nickURL = (nick: string) => `ir:member/${encodeURIComponent(nick).replaceAll("(", "%28").replaceAll(")", "%29")}`;
 export const nickOfURL = (url: unknown) => {
   const m = typeof url === "string" ? /^ir:member\/([^/\s]+)$/.exec(url) : null;
   try {
@@ -435,7 +435,10 @@ export const nickOfURL = (url: unknown) => {
   }
 };
 
-/** An agent's Markdown with each nick it calls a link, drawn as the nick's mark. */
+/** A mention as a Markdown link. NickLink reads the original name from the URL. */
+export const nickMarkdown = (nick: string) => `[@${nick.replace(/[\[\]\r\n]/g, " ").replaceAll("\\", "\\\\")}](${nickURL(nick)})`;
+
+/** Link plain nicknames where enabled, message numbers and pull requests in Markdown. */
 export function linkNicks(text: string, nicks: string[], end = 0): string {
   let out = "";
   let at = 0;
@@ -445,7 +448,7 @@ export function linkNicks(text: string, nicks: string[], end = 0): string {
     const words = text.slice(s.from, s.to);
     out +=
       text.slice(at, s.from) +
-      ("nick" in s ? `[@${s.nick}](${nickURL(s.nick)})` : "seq" in s ? `[#${s.seq}](${seqURL(s.seq)})` : `[${words}](https://github.com/${s.owner}/${s.repo}/pull/${s.n})`);
+      ("nick" in s ? nickMarkdown(s.nick) : "seq" in s ? `[#${s.seq}](${seqURL(s.seq)})` : `[${words}](https://github.com/${s.owner}/${s.repo}/pull/${s.n})`);
     at = s.to;
   }
   return out + text.slice(at);
