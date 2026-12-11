@@ -293,13 +293,22 @@ func (s *Server) peopleOf(ch string) ([]api.ChannelApp, []api.ChannelLogin, erro
 		return nil, nil, err
 	}
 	all = publicApps(all, s.self)
+	g, hasGuild := s.guildOf(ch)
 	for _, a := range all.Apps {
 		if a.Host || a.Computer != nil || a.Type == api.TypeComputer {
 			continue
 		}
-		whole, n := s.has(ch, a.ID, ""), len(logins)
+		// Links sharing this channel's folder group enter it (perms.go enters), even when not
+		// listed explicitly in the channel's people table.
+		shared := false
+		if a.Type == linkAppType && hasGuild {
+			if lk, ok := s.linkOfWhose(a.ID); ok && lk.Shares(g) {
+				shared = true
+			}
+		}
+		whole, n := s.has(ch, a.ID, "") || shared, len(logins)
 		for _, l := range all.Logins {
-			if l.App == a.ID && s.has(ch, a.ID, l.ID) {
+			if l.App == a.ID && (shared || s.has(ch, a.ID, l.ID)) {
 				logins = append(logins, api.ChannelLogin{App: a.ID, ID: l.ID, Name: l.Name, Avatar: l.Avatar, Member: s.loginID(a.ID, l.ID)})
 			}
 		}
@@ -1363,7 +1372,7 @@ func (s *Server) memberPatch(w http.ResponseWriter, r *http.Request) {
 	}
 	was, _ := s.memberRow(ch, member)
 	// A guest: an agent's nick and wake-up alone; the people stay as they are.
-	if _, agent := s.sessionOf(member); !s.nonGuest(c) && !agent {
+	if !s.nonGuest(c) && !was.Agent() {
 		s.error(w, errGuest)
 		return
 	}

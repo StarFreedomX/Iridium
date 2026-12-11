@@ -62,6 +62,29 @@ func (s *Server) usage(w http.ResponseWriter, r *http.Request) {
 			forbid(w, errors.New("only this node's people and the host see the usage where a session runs"))
 			return
 		}
+		// Another Iridium's session ("<node>/<session>"): this node's usage at that Iridium.
+		if app, _, remote := s.remoteID(id); remote {
+			if err := s.readsShared(c, app); err != nil {
+				s.error(w, err)
+				return
+			}
+			if s.far == nil {
+				s.error(w, errOffline)
+				return
+			}
+			rm := s.far.Remote(app)
+			if !rm.Online() {
+				s.error(w, errOffline)
+				return
+			}
+			u, err := rm.PeerUsage(r.Context(), sessions.UsageAsk{Days: days, By: by, Offset: localOffset()})
+			if err != nil {
+				s.error(w, err)
+				return
+			}
+			reply(w, http.StatusOK, u)
+			return
+		}
 		if at, ok := s.ss.Where(id); !ok || !s.seenBy(c, at) {
 			refuse(w, http.StatusNotFound, "not_found", "no such session")
 			return

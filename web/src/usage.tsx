@@ -39,7 +39,7 @@ import { Pills } from "./pills";
 import { quotaQ, quotaRead, useQuota, useRefreshQuota } from "./quota";
 import { UsageQuota } from "./usagequota";
 import { WithNode } from "./nodebadge";
-import { NODE_TYPE, nodeIn } from "./node";
+import { farNode, NODE_TYPE, nodeIn } from "./node";
 
 export const dollars = (n: number) => (n >= 1000 ? `$${Math.round(n).toLocaleString("en-US")}` : n >= 100 ? `$${Math.round(n)}` : `$${n.toFixed(2)}`);
 
@@ -78,7 +78,7 @@ const heatQ = (days: number, at: UsageAt, scope: UsageScope) => ({ queryKey: ["u
 export function usePlaceName(at: UsageAt): string {
   const apps = useApps().data?.apps;
   const row = useList()?.find((x) => x.id === at.session);
-  const id = at.node || row?.node || "";
+  const id = at.node || row?.node || farNode(at.session) || "";
   return id ? (apps?.find((a) => a.id === id)?.name ?? id) : "";
 }
 const rangeName = (days: number) => (days === 1 ? t("usage.last24h") : t("usage.lastDays", { n: days }));

@@ -13,7 +13,10 @@ import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import { knowMe } from "../src/api/client";
 import type { App, ChannelMembers, Login } from "../src/api/types.gen";
 import { msgOf, type AgentRow } from "../src/chat/channel/lib";
-import { GroupView, personWho } from "../src/chat/channel/page";
+import { AgentBars, GroupView, personWho } from "../src/chat/channel/page";
+import { sessionQuotaQ } from "../src/chats";
+import { go, route, useUsageAt } from "../src/route";
+import { usePlaceName } from "../src/usage";
 import { grouped, ordered } from "../src/chat/channel/rows";
 import { AgentFace } from "../src/chat/channel/members";
 import { usePeople } from "../src/chat/channel/person";
@@ -95,7 +98,7 @@ describe("what may be done with an agent here", () => {
     expect(canOf({ id: "otae/agent:k1", _data: { node: "otae" } })).toEqual(CAN_NODE);
     // What one of its channel's people does there: stop it, set its model, answer its asks, edit
     // its card (by "<node>/agent:<session>"); not its usage.
-    expect(CAN_NODE).toEqual({ ...CAN_NONE, open: true, lamp: true, record: true, stop: true, model: true, edit: true, ask: true });
+    expect(CAN_NODE).toEqual({ ...CAN_NONE, open: true, lamp: true, record: true, stop: true, model: true, edit: true, ask: true, usage: true });
     expect(agentOfRecord("otae/k1")).toBe("otae/agent:k1");
     expect(agentOfRecord("s1")).toBe("home/agent:s1");
     // A person of a node's, an app's login: none.
@@ -449,4 +452,30 @@ test("a node's channel row: its agents' faces and lamps as its row gives them, n
   } finally {
     await act(async () => setCarried("list", undefined));
   }
+});
+
+test("a node's agent quota bars: right-click opens usage for its node session, popover shows 用量 button, and usePlaceName names its node", async () => {
+  go({ name: "chat", id: "otae/c1" }, true);
+  client.setQueryData(["quota"], { agents: [] });
+  client.setQueryData(sessionQuotaQ("otae/k1").queryKey, {
+    agent: "claude",
+    at: Date.now(),
+    windows: [{ name: "5h", percent: 33, resetsAt: Date.now() + 3_600_000 }],
+  });
+  const place = await renderHook(() => usePlaceName({ session: "otae/k1" }));
+  expect(place.value()).toBe("otae");
+  const usageAtRef = await renderHook(() => useUsageAt());
+  const st = { id: "otae/k1", node: "otae", agent: "claude", status: "idle", live: false } as unknown as SessionState;
+  const host = await draw(<AgentBars a={kaede} st={st} can={CAN_NODE} />);
+  const btn = host.querySelector<HTMLButtonElement>("button[aria-label^=\"" + t("quota.title") + "\"]");
+  expect(btn).not.toBeNull();
+  // Left-click opens popover containing the 用量 button.
+  await act(async () => btn!.click());
+  await act(async () => new Promise((r) => setTimeout(r, 30)));
+  expect(document.body.textContent).toContain(t("quota.stats"));
+  // Right-click opens the usage window for otae/k1.
+  await act(async () => btn!.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true })));
+  expect(route().name).toBe("usage");
+  expect(usageAtRef.value()).toEqual({ session: "otae/k1" });
+  go({ name: "home" }, true);
 });

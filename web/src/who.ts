@@ -82,9 +82,9 @@ export const CAN_NONE: Can = { record: false, stop: false, model: false, edit: f
  *  lamp, context ring, quota bars: chats.ts nodeStateAhead); what one of its channel's people
  *  does to it there, done there as this one's login: its turn
  *  stopped, its model and effort set, its asks of one's own turns answered, its profile edited
- *  (edit.tsx, by recordID: its card, what wakes it, its memories, kept as a role). Its usage is
- *  its node's. */
-export const CAN_NODE: Can = { ...CAN_NONE, open: true, lamp: true, record: true, stop: true, model: true, edit: true, ask: true };
+ *  (edit.tsx, by recordID: its card, what wakes it, its memories, kept as a role); its usage
+ *  opens this node's usage at that linked Iridium (PeerUsage). */
+export const CAN_NODE: Can = { ...CAN_NONE, open: true, lamp: true, record: true, stop: true, model: true, edit: true, ask: true, usage: true };
 /** What may be done here with the agent x names: all of it where its session is this Iridium's
  *  (localSession), a node's agent's line opened (CAN_NODE), none else. */
 export const canOf = (x: Placed): Can => {

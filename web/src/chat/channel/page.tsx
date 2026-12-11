@@ -735,8 +735,7 @@ function ChannelComposer({ composer, s, solo: sole, agents, people, quote, unquo
       cycleMode={solo ? mode.cycle : () => {}}
       openModel={() => solo && setModelOpen(true)}
       openMode={() => solo && setModeOpen(true)}
-      // A node's agent's usage is its node's (who.ts CAN_NODE): none opened here.
-      openUsage={() => !isFar(solo?.id) && openUsage(usageAt(solo ?? s))}
+      openUsage={() => openUsage(usageAt(solo ?? s))}
       openContext={() => false}
       tools={
         solo ? (
@@ -774,7 +773,7 @@ export const usageAt = (st: { id: string; node?: string }): UsageAt => (st.node 
 /** An agent's usage after its model's name, a strip of its own as small as a phone's (the user,
  *  2026-11-13): its context's ring, its quota's bars; each pressed, its popover. One of a node's
  *  (who.ts CAN_NODE) the same, by its state as its node gave it (st, its id "<node>/<session>"):
- *  its record's window read through its node, its usage not opened from them (its node's). */
+ *  its record's window read through its node, its usage opening this node's usage at that node. */
 export function AgentBars({ a, st, can = CAN_ALL }: { a: AgentRow; st?: LiveSession; can?: Can }) {
   const at = st ? usageAt(st) : {};
   return (
