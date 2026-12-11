@@ -78,6 +78,8 @@ type Manager struct {
 	OnChange func()
 	// onEvent is told each event of each stream (Client.OnEvent).
 	onEvent func(app string, ev satori.Event)
+	// peers: the connection with each Iridium linked (peer.go).
+	peers peers
 }
 
 // changed tells OnChange.
@@ -126,6 +128,7 @@ func (m *Manager) Close() {
 		m.stop()
 	}
 	m.mu.Unlock()
+	m.closePeers()
 	m.wg.Wait()
 	m.mu.Lock()
 	m.stop, m.run = nil, map[string]func(){}
@@ -388,6 +391,7 @@ func (m *Manager) dial(ctx context.Context, id string) {
 	if !m.paired(ctx, id) {
 		return
 	}
+	go m.drivePeer(ctx, id)
 	wait := time.Second
 	for ctx.Err() == nil {
 		m.backOwed(ctx, id)

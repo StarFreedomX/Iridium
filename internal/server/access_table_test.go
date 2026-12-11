@@ -94,6 +94,7 @@ var accessTable = map[string]accessRow{
 	"POST internal/channels/{id}/archived/{member}":  {who: "HTBL"},                                 // none archived: a 422 of its own; an agent's ir brings none back
 	"PUT internal/channels/{id}/people":              {who: "HTL", body: `{"people":["*","$BOT"]}`}, // another Iridium's person in a channel its link shares: one not a guest (rule one); A's people kept (P is among them)
 	"GET internal/link/sessions":                     {who: "L"},                                    // another Iridium's own TOKEN only
+	"GET internal/link/peer":                         {who: "L"},                                    // another Iridium's own TOKEN only
 	"GET internal/channels/{id}/avatar":              {who: "HTBAPL", nf: true, agents: "BAPL"},     // an agent of A: its face
 	"PUT internal/channels/{id}/avatar":              {who: "HTBAL"},
 	"DELETE internal/channels/{id}/avatar":           {who: "HTBAL"},
