@@ -17,7 +17,9 @@ import { msgOf, type AgentRow } from "../src/chat/channel/lib";
 import { nickBy, Nicks, NickWords, SeqRefs, type Named } from "../src/chat/channel/nick";
 import { GroupView } from "../src/chat/channel/page";
 import { grouped, ordered } from "../src/chat/channel/rows";
+import { ChannelCard } from "../src/chat/channel/channelcard";
 import { InviteBody } from "../src/chat/channel/top";
+import { Bar } from "../src/chat/chat";
 import { SessionFace } from "../src/chat/mention";
 import { lendWork, unlendWork, WorkKey } from "../src/chat/channel/workkey";
 import { Assistant } from "../src/chat/said";
@@ -311,5 +313,30 @@ describe("SessionFace on a far channel (#885)", () => {
     const srcs = [...el2.querySelectorAll("img")].map((i) => i.getAttribute("src"));
     expect(srcs).toContain(a1);
     expect(srcs).toContain(a2);
+  });
+
+  test("Bar and ChannelCard pass remote agent avatar src for far channels (#924)", async () => {
+    const a1 = "/v1/internal/nodes/otae/avatar?src=%2Fv1%2Finternal%2Fchannels%2Fk1%2Favatar&v=1";
+    const a2 = "/v1/internal/nodes/otae/avatar?src=%2Fv1%2Finternal%2Fchannels%2Fk2%2Favatar&v=2";
+    const single = { id: FAR, node: "otae", agent: "", cwd: "", status: "idle", hosted: false, live: false, updatedAt: 1, channel: true, agents: [{ session: "k1", agent: "claude", avatar: a1 }] } as unknown as Session;
+    const multi = { ...single, agents: [{ session: "k1", agent: "claude", avatar: a1 }, { session: "k2", agent: "codex", avatar: a2 }] } as unknown as Session;
+    const bar1 = await draw(<Tooltip.Provider><Bar s={single} /></Tooltip.Provider>);
+    expect([...bar1.querySelectorAll("img")].map((i) => i.getAttribute("src"))).toContain(a1);
+    const bar2 = await draw(<Tooltip.Provider><Bar s={multi} /></Tooltip.Provider>);
+    const bar2Srcs = [...bar2.querySelectorAll("img")].map((i) => i.getAttribute("src"));
+    expect(bar2Srcs).toContain(a1);
+    expect(bar2Srcs).toContain(a2);
+
+    client.setQueryData(["members", FAR], {
+      ...MEMBERS,
+      members: [
+        { member: "otae/agent:k1", name: "Kaede", node: "otae", agent: "claude", avatar: a1 },
+        { member: "otae/agent:k2", name: "Ren", node: "otae", agent: "codex", avatar: a2 },
+      ],
+    });
+    const card = await draw(<ChannelCard id={FAR} agent={"" as never} done={() => {}} />);
+    const cardSrcs = [...card.querySelectorAll("img")].map((i) => i.getAttribute("src"));
+    expect(cardSrcs).toContain(a1);
+    expect(cardSrcs).toContain(a2);
   });
 });
