@@ -429,7 +429,7 @@ export const nodeGroupKey = (node: string, id: number) => `w${node}/${id}`;
 /** t with the groups the nodes share (noderows.ts) after this Iridium's own, before the scratch
  *  folders' and 未归类 (docs/node.md "目标"): a group a node's, its channels in it, the pinned first,
  *  then where dragged to, else the latest (reorder.ts sortKey); no folders (a node tells none). A channel of no group listed is not drawn. */
-export function withNodes(t: Tree, guilds: readonly Workspace[], channels: readonly Session[]): Tree {
+export function withNodes(t: Tree, guilds: readonly Workspace[], channels: readonly Session[], places?: Places): Tree {
   if (!guilds.length) return t;
   const groups: WsNode[] = guilds.flatMap((g) => {
     const node = g.node;
@@ -439,9 +439,16 @@ export function withNodes(t: Tree, guilds: readonly Workspace[], channels: reado
     return [{ key: nodeGroupKey(node, g.id), id: g.id, name: g.name, root: "", rows: ss.map((s): Row => ({ kind: "session", s })), count: ss.length, node, ...(g.offline ? { offline: true } : {}) }];
   });
   if (!groups.length) return t;
+  const order = places?.groups ?? [];
+  const tier = (w: WsNode) => (w.id === 0 ? 3 : w.scratch ? (w.machine ? 2 : 1) : 0);
+  const rank = (w: WsNode) => {
+    const i = order.indexOf(w.key);
+    return i < 0 ? order.length : i;
+  };
   const put = (ws: WsNode[]) => {
     const at = ws.findIndex((w) => w.id === 0 || w.scratch);
-    return at < 0 ? [...ws, ...groups] : [...ws.slice(0, at), ...groups, ...ws.slice(at)];
+    const merged = at < 0 ? [...ws, ...groups] : [...ws.slice(0, at), ...groups, ...ws.slice(at)];
+    return order.length ? merged.sort((a, b) => tier(a) - tier(b) || rank(a) - rank(b)) : merged;
   };
   return { ...t, workspaces: put(t.workspaces), top: put(t.top) };
 }

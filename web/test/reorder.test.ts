@@ -2,7 +2,8 @@
 import type { Color } from "../src/api/types.gen";
 import { describe, expect, test } from "vitest";
 import type { Session } from "../src/api/types.gen";
-import { placeSession, sortList } from "../src/reorder";
+import { placeGroup, placeSession, sortList } from "../src/reorder";
+import { buildTree, nodeGroupKey, withNodes } from "../src/tree";
 import { colorsOf, placesOf, withGroupOrder, withMark } from "../src/guilds";
 
 const s = (id: string, updatedAt: number, more: Partial<Session> = {}) => ({ id, updatedAt, agent: "claude", cwd: "/w", status: "idle", hosted: false, live: false, ...more }) as Session;
@@ -40,4 +41,38 @@ describe("folders", () => {
     expect(withGroupOrder(g, ["w2"]).guilds.map((w) => w.id)).toEqual([2, 1]);
   });
 
+
+  test("linked node groups interleave with local groups via group_order while scratch and unsorted stay last", () => {
+    const ws = (id: number, more: Record<string, unknown> = {}) => ({ id, name: `g${id}`, path: `/g${id}`, ...more });
+    const farWs = (node: string, id: number) => ({ id, name: `${node}-${id}`, path: "", node });
+    const localSessions = [
+      s("s1", 100, { workspace: 1, cwd: "/g1", channel: true }),
+      s("s2", 200, { workspace: 2, cwd: "/g2", channel: true }),
+      s("s3", 300, { workspace: 3, cwd: "/tmp/scratch", channel: true }),
+      s("s0", 50, { workspace: 0, cwd: "/loose", channel: true }),
+    ];
+    const localGuilds = [ws(1), ws(2), ws(3, { scratch: true })];
+    const farGuilds = [farWs("bee", 5), farWs("bee", 6)];
+    const farSessions = [
+      s("bee/c5", 400, { workspace: 5, node: "bee" }),
+      s("bee/c6", 350, { workspace: 6, node: "bee" }),
+    ];
+
+    // Without custom order: local groups, then linked groups in default order, then scratch, then w0.
+    const baseGuilds = { guilds: localGuilds, folders: [] };
+    const defaultTree = withNodes(buildTree(localSessions, localGuilds, "Unsorted", 0, undefined, placesOf(baseGuilds)), farGuilds, farSessions, placesOf(baseGuilds));
+    expect(defaultTree.workspaces.map((w) => w.key)).toEqual(["w1", "w2", "wbee/5", "wbee/6", "w3", "w0"]);
+
+    // Drag wbee/5 above w2: placeGroup + withGroupOrder persists mixed order in guilds.order.
+    const shownKeys = defaultTree.workspaces.filter((w) => w.id !== 0 && !w.scratch).map((w) => w.key);
+    const nextKeys = placeGroup(placesOf(baseGuilds).groups, shownKeys, nodeGroupKey("bee", 5), "w2", "top");
+    expect(nextKeys).toEqual(["w1", "wbee/5", "w2", "w3", "wbee/6"]);
+    const updated = withGroupOrder(baseGuilds, nextKeys);
+    expect(placesOf(updated).groups).toEqual(["w1", "wbee/5", "w2", "w3", "wbee/6"]);
+
+    // Rebuilding tree with updated places interleaves wbee/5 between w1 and w2, keeping scratch & w0 at end.
+    const reorderedTree = withNodes(buildTree(localSessions, updated.guilds, "Unsorted", 0, undefined, placesOf(updated)), farGuilds, farSessions, placesOf(updated));
+    expect(reorderedTree.workspaces.map((w) => w.key)).toEqual(["w1", "wbee/5", "w2", "wbee/6", "w3", "w0"]);
+    expect(reorderedTree.top.map((w) => w.key)).toEqual(["w1", "wbee/5", "w2", "wbee/6", "w3", "w0"]);
+  });
 });

@@ -25,7 +25,9 @@ const colorsMade = new WeakMap<Guilds, FolderColors>();
 export function placesOf(g: Guilds): Places {
   let p = placesMade.get(g);
   if (!p) {
-    p = { groups: g.guilds.map((w) => `w${w.id}`), order: {}, pinned: [] };
+    const base = g.order?.length ? g.order : g.guilds.map((w) => `w${w.id}`);
+    const groups = [...base, ...g.guilds.map((w) => `w${w.id}`).filter((k) => !base.includes(k))];
+    p = { groups, order: {}, pinned: [] };
     for (const f of g.folders) {
       if (f.order) p.order[f.path] = f.order;
       if (f.pinned) p.pinned.push(f.path);
@@ -59,7 +61,7 @@ export function withGroupOrder(g: Guilds, keys: string[]): Guilds {
     const i = keys.indexOf(`w${w.id}`);
     return i < 0 ? keys.length : i;
   };
-  return { ...g, guilds: [...g.guilds].sort((a, b) => rank(a) - rank(b)) };
+  return { ...g, order: keys, guilds: [...g.guilds].sort((a, b) => rank(a) - rank(b)) };
 }
 
 /** The carried "guilds", if the stream has it. */

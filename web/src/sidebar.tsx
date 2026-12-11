@@ -343,7 +343,7 @@ export function Sidebar(p: Props) {
   folderLanes.current = new Map(p.tree.workspaces.flatMap((w) => [[w.key, tops(w)] as const, ...allFolders(tops(w)).map((f) => [f.key, f.children] as const)]));
   // The groups' rows, all machines', as listed (未归类 not among them).
   const groupKeys = useRef<string[]>([]);
-  groupKeys.current = p.tree.workspaces.flatMap((w) => (w.id !== 0 && !w.node ? [w.key] : []));
+  groupKeys.current = p.tree.workspaces.flatMap((w) => (w.id !== 0 && !w.scratch ? [w.key] : []));
   const place = useCallback((id: string, target: Session, edge: Edge, lane: string) => {
     const sibs = lanes.current.get(lane) ?? [];
     const s = sibs.find((x) => x.id === id);
@@ -385,7 +385,7 @@ export function Sidebar(p: Props) {
     const keys = placeGroupKey(placesOf(was).groups, groupKeys.current, key, target, edge).filter((k) => k !== "w0");
     const shown = withGroupOrder(was, keys);
     setCarried("guilds", shown);
-    void api.patchGuild(Number(key.slice(1)), { position: keys.indexOf(key) }).catch((e: unknown) => {
+    void api.setGuildOrder(keys).catch((e: unknown) => {
       if (getCarried("guilds") === shown) setCarried("guilds", was);
       toast(t("err.action"), { error: true, description: errText(e) });
     });
@@ -1182,7 +1182,7 @@ function WsRow({ flip, id, name, root, sessions, hung, machine, remote, node, aw
   }, [fresh, id, real, flip]);
   // Held and moved: dragged among all groups' rows, as with a mouse (reorder.ts touchDrag). A
   // scratch folder's (临时) stays last, its name the page's: neither dragged nor renamed.
-  const movable = real && !renaming && !scratch;
+  const movable = id !== 0 && full && !renaming && !scratch;
   // Its menu opened only with something in it (a node's group may have nothing).
   const menu = useRef(false);
   const lp = useLongPress((p) => menu.current && setAt({ x: p.x, y: p.y }), { onHeldMove: movable ? (row, from, pid) => (setAt(null), touchDrag({ kind: "ws", id: wkey, lane }, row, from, pid)) : undefined });
@@ -1220,7 +1220,7 @@ function WsRow({ flip, id, name, root, sessions, hung, machine, remote, node, aw
         onDragStart: (e: React.DragEvent) => {
           e.dataTransfer.setData("text/plain", name);
           // Dropped on a chat: the group named there (chat.tsx), so a copy too.
-          if (id) e.dataTransfer.setData(PLACE_DRAG, JSON.stringify({ path: root, name }));
+          if (id && !node && root) e.dataTransfer.setData(PLACE_DRAG, JSON.stringify({ path: root, name }));
           e.dataTransfer.effectAllowed = "copyMove";
           startDrag({ kind: "ws", id: wkey, lane }, e.currentTarget as HTMLElement);
         },

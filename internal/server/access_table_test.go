@@ -134,6 +134,7 @@ var accessTable = map[string]accessRow{
 	"GET internal/personas":                          {who: "HTBAL"},
 	"POST internal/guilds":                           {who: "HT", skip: true}, // not there without folder discovery (tests): TestCreateGuild
 	"PATCH internal/guilds/{id}":                     {who: "HT", skip: true}, // not there without folder discovery (tests): manages() refuses the rest
+	"PUT internal/guilds/order":                      {who: "HT", skip: true}, // not there without folder discovery (tests): manages() refuses the rest
 	"GET internal/guilds/{id}/voice":                 {who: "HT", skip: true}, // no folder group here to see
 	"GET internal/guilds/{id}/voice/members":         {who: "HT", skip: true},
 

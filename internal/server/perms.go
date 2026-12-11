@@ -518,6 +518,7 @@ func (s *Server) stateFilter(c caller) func(key string, v []byte) []byte {
 			}
 			g.Guilds = slices.DeleteFunc(g.Guilds, func(w api.Workspace) bool { return !s.guildSeen(c, w) })
 			g.Folders = g.Folders[:0]
+			g.Order = nil
 			b, _ := json.Marshal(g)
 			return b
 		case key == "list":

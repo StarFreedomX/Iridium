@@ -300,7 +300,7 @@ export function App() {
   const far = useNodeRows();
   const treeNow = useMemo(() => {
     const tree = buildTree(list ?? [], ws.data ?? [], t("nav.unsorted"), Math.max(minute, Date.now()), undefined, places);
-    return full ? withNodes(tree, far.guilds, far.channels) : guestTree(tree);
+    return full ? withNodes(tree, far.guilds, far.channels, places) : guestTree(tree);
   }, [list, ws.data, t("nav.unsorted"), minute, places, full, far]);
   // The list reorders at most once a beat as sessions work (motion.ts usePaced); what you did
   // yourself (a row dragged, a session made) is drawn at once.

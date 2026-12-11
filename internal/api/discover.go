@@ -42,6 +42,7 @@ const ScratchDir = "Iridium"
 type Guilds struct {
 	Guilds  []Workspace  `json:"guilds"`
 	Folders []FolderMark `json:"folders"`
+	Order   []string     `json:"order,omitempty"`
 }
 
 // FolderMark is what was put on a folder by hand, by its path as grouped (Session's cwd, or
@@ -76,6 +77,11 @@ type NewGuild struct {
 type GuildPatch struct {
 	Name     *string `json:"name,omitempty"`
 	Position *int    `json:"position,omitempty"`
+}
+
+// GuildOrder sets the sidebar's folder group order by key (local "w<id>" and linked "w<node>/<id>").
+type GuildOrder struct {
+	Keys []string `json:"keys"`
 }
 
 // SessionPatch changes what lies over a session; a field left out stays. Name "" takes the name

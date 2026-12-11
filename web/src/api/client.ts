@@ -556,6 +556,7 @@ export const api = {
   /** A folder group renamed, moved among the groups (position, 0 first), or taken apart at its
    *  folder (split: its subfolders groups of their own). */
   patchGuild: (id: number, p: GuildPatch) => writeAgain<{ ok: boolean }>("PATCH", `/v1/internal/guilds/${id}`, p),
+  setGuildOrder: (keys: string[]) => writeAgain<{ ok: boolean }>("PUT", "/v1/internal/guilds/order", { keys }),
   /** A folder group made by hand: its folder a place (api.place), there now; answers the group. */
   newGuild: (g: NewGuild) => write<Workspace>("POST", "/v1/internal/guilds", g),
   /** A folder marked: its colour tag ("" off), pinned, where it was dragged (reorder.ts): channel.update of its channel. */

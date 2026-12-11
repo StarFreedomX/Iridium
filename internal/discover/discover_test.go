@@ -506,6 +506,33 @@ func TestClassification(t *testing.T) {
 	if len(carried.Folders) != 1 || carried.Folders[0] != (api.FolderMark{Path: "/w/a", Color: red, Pinned: true, Order: 5}) || carried.Guilds[n-1].ID != last {
 		t.Errorf("carried marks: %s", r.hub.Get("guilds"))
 	}
+	// Interleaved local and linked node group keys persist in group_order and are carried in Order.
+	first := carried.Guilds[0].ID
+	mixed := []string{"wbee/5", groupKey(last), "wbee/9", groupKey(first), "wbee/5"}
+	if err := r.x.SetGroupOrder(mixed); err != nil {
+		t.Fatalf("SetGroupOrder: %v", err)
+	}
+	wantOrder := []string{"wbee/5", groupKey(last), "wbee/9", groupKey(first)}
+	json.Unmarshal(r.hub.Get("guilds"), &carried)
+	if !slices.Equal(carried.Order, wantOrder) {
+		t.Errorf("carried order: %v, want %v", carried.Order, wantOrder)
+	}
+	if ws, _ := r.x.Workspaces(); ws[0].ID != last || ws[1].ID != first {
+		t.Errorf("local workspaces order after SetGroupOrder: %+v", ws)
+	}
+	// MoveGroup preserves existing linked node group keys instead of wiping them.
+	if err := r.x.MoveGroup(first, 0); err != nil {
+		t.Fatalf("MoveGroup with link keys: %v", err)
+	}
+	json.Unmarshal(r.hub.Get("guilds"), &carried)
+	if !slices.Contains(carried.Order, "wbee/5") || !slices.Contains(carried.Order, "wbee/9") || carried.Order[0] != groupKey(first) {
+		t.Errorf("MoveGroup dropped link keys or wrong pos: %v", carried.Order)
+	}
+	for _, bad := range []string{"", "w0", "bad", "w/1", "wbee/0", "wbee/abc", "wbad key/1"} {
+		if err := r.x.SetGroupOrder([]string{bad}); err == nil {
+			t.Errorf("SetGroupOrder accepted bad key %q", bad)
+		}
+	}
 }
 
 // The shown marker: activity after Iridium began watching sets it; hiding notes the size, and

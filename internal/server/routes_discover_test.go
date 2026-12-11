@@ -95,6 +95,17 @@ func TestWorkspacesAndFolders(t *testing.T) {
 	if len(list) != 1 || list[0].Name != "Project" {
 		t.Errorf("workspaces: %+v", list)
 	}
+	// PUT /v1/internal/guilds/order persists mixed local and linked group keys and rejects invalid ones.
+	mixedKeys := []string{"wbee/7", "w" + strconv.FormatInt(list[0].ID, 10)}
+	if code := call(t, c, "PUT", base+"/v1/internal/guilds/order", api.GuildOrder{Keys: mixedKeys}, nil); code != 200 {
+		t.Errorf("PUT guilds/order: %d", code)
+	}
+	if gs, err := d.Guilds(); err != nil || !slices.Equal(gs.Order, mixedKeys) {
+		t.Errorf("Guilds().Order: %+v err=%v, want %v", gs.Order, err, mixedKeys)
+	}
+	if code := call(t, c, "PUT", base+"/v1/internal/guilds/order", api.GuildOrder{Keys: []string{"w0"}}, nil); code != 400 {
+		t.Errorf("PUT guilds/order bad key: %d, want 400", code)
+	}
 	// Opened on the page: the agent's session is a person's; its channel is no session.
 	sessions = sessionsAt(t, c, base)
 	if len(sessions) != 2 {

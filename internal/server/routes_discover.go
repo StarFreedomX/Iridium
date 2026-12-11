@@ -34,6 +34,7 @@ func (s *Server) discoverRoutes(mux *http.ServeMux) {
 	// folder:<path>) are Satori's.
 	mux.HandleFunc("POST /v1/internal/guilds", s.createGuild)
 	mux.HandleFunc("PATCH /v1/internal/guilds/{id}", s.manages(s.patchGuild))
+	mux.HandleFunc("PUT /v1/internal/guilds/order", s.manages(s.putGuildOrder))
 }
 
 // createGuild is POST /v1/internal/guilds {path, name?}: the folder group of a folder there now;
@@ -175,6 +176,19 @@ func (s *Server) patchGuild(w http.ResponseWriter, r *http.Request) {
 		err = s.Discover.MoveGroup(id, *req.Position)
 	}
 	s.discoverDone(w, err)
+}
+
+// putGuildOrder persists the sidebar's group order (local and linked node folder groups).
+func (s *Server) putGuildOrder(w http.ResponseWriter, r *http.Request) {
+	var req api.GuildOrder
+	if !readJSON(w, r, &req) {
+		return
+	}
+	if s.Discover == nil {
+		s.discoverDone(w, errNotIndexed)
+		return
+	}
+	s.discoverDone(w, s.Discover.SetGroupOrder(req.Keys))
 }
 
 // errNotIndexed: no discovery index here (the session manager alone, in tests).

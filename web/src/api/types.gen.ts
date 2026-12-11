@@ -2427,6 +2427,7 @@ export const ScratchDir = "Iridium";
 export interface Guilds {
   guilds: Workspace[];
   folders: FolderMark[];
+  order?: string[];
 }
 /**
  * FolderMark is what was put on a folder by hand, by its path as grouped (Session's cwd, or
@@ -2465,6 +2466,12 @@ export interface NewGuild {
 export interface GuildPatch {
   name?: string;
   position?: number /* int */;
+}
+/**
+ * GuildOrder sets the sidebar's folder group order by key (local "w<id>" and linked "w<node>/<id>").
+ */
+export interface GuildOrder {
+  keys: string[];
 }
 /**
  * SessionPatch changes what lies over a session; a field left out stays. Name "" takes the name

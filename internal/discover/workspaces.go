@@ -2,6 +2,7 @@ package discover
 
 import (
 	"errors"
+	"fmt"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -419,25 +420,92 @@ func (x *Index) RenameWorkspace(id int64, name string) error {
 	return nil
 }
 
-// MoveGroup puts group id at position among the groups (0 first, as Workspaces lists them).
+// validGroupKey checks that k is a non-zero local group key ("w<id>") or a linked node's group key ("w<node>/<id>").
+func validGroupKey(k string) bool {
+	rest, ok := strings.CutPrefix(k, "w")
+	if !ok || rest == "" {
+		return false
+	}
+	if node, id, remote := strings.Cut(rest, "/"); remote {
+		if node == "" || strings.ContainsAny(node, "/ \t\n\r") {
+			return false
+		}
+		n, err := strconv.ParseInt(id, 10, 64)
+		return err == nil && n > 0
+	}
+	n, err := strconv.ParseInt(rest, 10, 64)
+	return err == nil && n > 0
+}
+
+// SetGroupOrder persists the sidebar group order (local "w<id>" and linked "w<node>/<id>" keys)
+// and publishes the updated carried guilds state.
+func (x *Index) SetGroupOrder(keys []string) error {
+	const maxGroupOrder = 512
+	if len(keys) > maxGroupOrder {
+		return errors.New("too many group keys")
+	}
+	seen := make(map[string]bool, len(keys))
+	clean := make([]string, 0, len(keys))
+	for _, k := range keys {
+		if !validGroupKey(k) {
+			return fmt.Errorf("bad group key %q", k)
+		}
+		if seen[k] {
+			continue
+		}
+		seen[k] = true
+		clean = append(clean, k)
+	}
+	if err := x.o.Store.SetGroupOrder(clean); err != nil {
+		return err
+	}
+	x.publishGuilds()
+	return nil
+}
+
+// MoveGroup puts group id at position among the groups (0 first, as Workspaces lists them),
+// preserving any linked node group keys already recorded in group_order.
 func (x *Index) MoveGroup(id int64, position int) error {
 	ws, err := x.Workspaces()
 	if err != nil {
 		return err
 	}
-	keys := make([]string, 0, len(ws))
+	localKeys := make(map[string]bool, len(ws))
 	found := false
 	for _, w := range ws {
 		if w.ID == id {
 			found = true
-			continue
 		}
-		keys = append(keys, groupKey(w.ID))
+		localKeys[groupKey(w.ID)] = true
 	}
 	if !found {
 		return store.ErrNoWorkspace
 	}
-	keys = slices.Insert(keys, max(0, min(position, len(keys))), groupKey(id))
+	stored, err := x.o.Store.GroupOrder()
+	if err != nil {
+		return err
+	}
+	target := groupKey(id)
+	keys := make([]string, 0, len(ws)+len(stored))
+	seen := make(map[string]bool, len(ws)+len(stored))
+	for _, k := range stored {
+		if k == target || seen[k] {
+			continue
+		}
+		if strings.Contains(k, "/") || localKeys[k] {
+			seen[k] = true
+			keys = append(keys, k)
+		}
+	}
+	for _, w := range ws {
+		k := groupKey(w.ID)
+		if k == target || seen[k] {
+			continue
+		}
+		seen[k] = true
+		keys = append(keys, k)
+	}
+	keys = slices.Insert(keys, max(0, min(position, len(keys))), target)
 	if err := x.o.Store.SetGroupOrder(keys); err != nil {
 		return err
 	}
@@ -524,7 +592,14 @@ func (x *Index) Guilds() (api.Guilds, error) {
 		return api.Guilds{}, err
 	}
 	marks, err := x.Marks()
-	return api.Guilds{Guilds: ws, Folders: marks}, err
+	if err != nil {
+		return api.Guilds{}, err
+	}
+	order, err := x.o.Store.GroupOrder()
+	if err != nil {
+		return api.Guilds{}, err
+	}
+	return api.Guilds{Guilds: ws, Folders: marks, Order: order}, nil
 }
 
 func (x *Index) publishGuilds() {
