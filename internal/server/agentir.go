@@ -3,6 +3,7 @@ package server
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"slices"
@@ -126,14 +127,26 @@ func callerSelf(r *http.Request) bool {
 func (s *Server) callerChannel(r *http.Request) bool {
 	rest, ok := strings.CutPrefix(r.URL.Path, "/v1/internal/channels/")
 	id, _, _ := strings.Cut(rest, "/")
-	if !ok || id == "" || s.ch == nil {
-		return false
-	}
-	if _, here := s.ch.Channel(id); here {
-		return false
+	return ok && id != "" && s.calledAt(callerOf(r)) != "" && s.notHere(id)
+}
+
+// callerSession matches a session or channel state read which only the calling node can
+// answer. withSessionArg has already resolved local prefixes and reported ambiguities.
+func (s *Server) callerSession(r *http.Request) bool {
+	id, ok := strings.CutPrefix(r.URL.Path, "/v1/internal/sessions/")
+	return ok && r.Method == http.MethodGet && id != "" && !strings.Contains(id, "/") && s.calledAt(callerOf(r)) != "" && s.notHere(id)
+}
+
+// notHere: id is neither a channel nor a session here (one here but not reached now, ErrOffline,
+// is here), so the Iridium that called the turn is asked (callerChannel, callerSession).
+func (s *Server) notHere(id string) bool {
+	if s.ch != nil {
+		if _, here := s.ch.Channel(id); here {
+			return false
+		}
 	}
 	_, err := s.ss.State(id)
-	return err != nil
+	return errors.Is(err, session.ErrNotFound)
 }
 
 // linkAgent is the caller of a request another Iridium (A) sent on for the agent of session id,
