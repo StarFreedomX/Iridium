@@ -47,7 +47,7 @@ func (s *Server) updateRoutes(mux *http.ServeMux) {
 			fail(w, http.StatusConflict, "no updater")
 			return
 		}
-		st, err := s.Updater.Apply(r.Context(), req.Force)
+		st, err := s.Updater.ApplyWithTarget(r.Context(), req.Force, s.notifySyncUpdate)
 		switch {
 		case errors.Is(err, update.ErrUpToDate):
 			fail(w, http.StatusConflict, err.Error())

@@ -277,6 +277,7 @@ GET internal/changelog - -> Release[]  what each release changed, the latest fir
 GET internal/update - -> UpdateState  versions and update progress  view=current,latest,available,phase,error
 POST internal/update/check - -> UpdateState  check for a release now (downloads nothing); person only
 POST internal/update {force?} -> UpdateState  install the update and restart; person only
+POST internal/link/update {version} -> 204  report the release the linked Iridium is about to install; its own TOKEN only, with sync updates enabled here
 
 # wake
 PATCH internal/channels/{id}/members/{member} {nick?, on?, approvers?} -> ChannelMembers  an agent's name in this channel (member <node>/agent:<session>, or self: your own; another member's there, or a person's: 409 nick_taken; "" its own name), set what wakes an agent (on: the whole list), or who receives its permission asks (approvers: non-guest people only, never self or a loop, 422 bad_approvers); any member, any agent's (except approvers), and the channel says so; refused (422 bad_on): a loop of agents waking each other by their last words alone (an agent calls another with @); warn: a ring through a command  [more]

@@ -124,8 +124,8 @@ type Options struct {
 	Client  *http.Client
 	// Beta says whether the beta channel is selected (the switch Beta 更新), asked at each look; nil: no.
 	Beta func() bool
-	// Follow is the releases of the Iridiums this one updates with (同步更新: Links', as their hellos
-	// last said), asked at each look; none or nil: none (Auto).
+	// Follow is the release targets and running releases of the Iridiums this one updates with
+	// (同步更新), asked at each look; none or nil: none (Auto).
 	Follow func() []string
 	// Schema is this binary's database schema version (store.Schema): a beta of another is never
 	// installed by itself (Auto), only offered; 0: none is.
@@ -484,6 +484,12 @@ var ErrBusy = errors.New("an update is already being installed")
 // once; one an earlier Apply left staged is taken as it is), put it in place, restart. Unless
 // force, only a newer one.
 func (u *Updater) Apply(ctx context.Context, force bool) (api.UpdateState, error) {
+	return u.ApplyWithTarget(ctx, force, nil)
+}
+
+// ApplyWithTarget is Apply with a callback for an offered GitHub release, after selecting it
+// and before starting the installation. The callback must return without waiting for its peers.
+func (u *Updater) ApplyWithTarget(ctx context.Context, force bool, target func(string)) (api.UpdateState, error) {
 	pre := u.beta()
 	if !u.applying.TryLock() {
 		return u.State(), ErrBusy
@@ -507,6 +513,9 @@ func (u *Updater) Apply(ctx context.Context, force bool) (api.UpdateState, error
 		if m.Version == "" || !force && !u.offers(m.Version, pre) { // "": nothing past this binary's release yet
 			return u.State(), ErrUpToDate
 		}
+	}
+	if _, github := GitHubRepo(u.o.Source); target != nil && github && version.IsTagged(u.o.Current) && u.offers(m.Version, pre) && ctx.Err() == nil {
+		target(m.Version)
 	}
 	return u.install(ctx, m, nil)
 }

@@ -11,7 +11,7 @@ package update
 // off, the switch stops all of it at once and drops a beta downloaded (Discard).
 //
 // 同步更新 (kumo, 2026-12-11; docs/link.md "同步更新"): Auto installs the newest of the releases the
-// Iridiums this one updates with run (Options.Follow, their hellos'), beta or not, with Beta 更新
+// Iridiums this one updates with announce or run (Options.Follow), beta or not, with Beta 更新
 // off too: looked for as soon as one changes (Poke), from this one's own source (its GitHub
 // releases, by its tag), never from those Iridiums; only one published after this binary's own (a
 // build from source, not published, follows nothing), never one that touches the database. It is

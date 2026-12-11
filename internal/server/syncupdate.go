@@ -7,23 +7,36 @@ package server
 // one not reached, neither changes (节点离线); turned off, this one's half goes all the same.
 
 import (
+	"bytes"
+	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
 	"net/url"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/config"
 	serverlink "github.com/kumoSleeping/iridium/internal/link"
+	"github.com/kumoSleeping/iridium/internal/version"
 )
 
 // errSyncOffline: the other Iridium is not reached; 同步更新 not turned on.
 var errSyncOffline = errors.New("the other Iridium is not reached: 同步更新 not turned on")
 
+const syncUpdatePath = "/v1/internal/link/update"
+const syncNotifyTimeout = 5 * time.Second
+
+type syncUpdateNotice struct {
+	Version string `json:"version"`
+}
+
 func (s *Server) syncRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("PUT /v1/internal/apps/{id}/sync", s.syncPut)
+	mux.HandleFunc("POST /v1/internal/link/update", s.syncUpdate)
 }
 
 // syncPut is PUT internal/apps/{id}/sync: 同步更新 with Iridium {id} (its app here) on or off. By one
@@ -68,6 +81,13 @@ func (s *Server) syncPut(w http.ResponseWriter, r *http.Request) {
 	if req.On && s.Updater != nil {
 		s.Updater.Poke()
 	}
+	if !req.On {
+		s.cmu.Lock()
+		if !slices.Contains(s.cfg.Update.Sync, app) {
+			delete(s.syncTargets, app)
+		}
+		s.cmu.Unlock()
+	}
 	reply(w, http.StatusOK, s.settings())
 }
 
@@ -104,20 +124,92 @@ func (s *Server) syncThere(r *http.Request, app string, req api.SyncSet) error {
 	return nil
 }
 
-// Follow is the releases of the Iridiums this one updates with (同步更新, config update.sync), each
-// once, as their hellos last said (linkStand): the updater's Options.Follow. One whose Link is
-// gone, or that said none, is none.
-func (s *Server) Follow() []string {
+// notifySyncUpdate tells each online Iridium this one syncs with what it is about to install.
+func (s *Server) notifySyncUpdate(target string) {
+	if s.linkc == nil {
+		return
+	}
 	s.cmu.Lock()
 	apps := slices.Clone(s.cfg.Update.Sync)
 	s.cmu.Unlock()
-	var out []string
+	body, _ := json.Marshal(syncUpdateNotice{Version: target})
 	for _, app := range apps {
-		if info, ok := s.gate().Endpoint(app); !ok || info.Type != linkAppType {
+		id, ok := s.linkc.Of(app)
+		if !ok || !s.linkc.Online(id) {
 			continue
 		}
-		if v := s.standOf(app).Version; v != "" && !slices.Contains(out, v) {
-			out = append(out, v)
+		go func() {
+			ctx, cancel := context.WithTimeout(context.Background(), syncNotifyTimeout)
+			defer cancel()
+			out, err := http.NewRequestWithContext(ctx, http.MethodPost, syncUpdatePath, bytes.NewReader(body))
+			if err != nil {
+				s.logf("server: update notice to %s: %v", app, err)
+				return
+			}
+			out.Header.Set("Content-Type", "application/json")
+			resp, err := s.linkc.Send(ctx, id, nil, out)
+			if err != nil {
+				s.logf("server: update notice to %s: %v", app, err)
+				return
+			}
+			resp.Body.Close()
+			if resp.StatusCode != http.StatusNoContent {
+				s.logf("server: update notice to %s: HTTP %d", app, resp.StatusCode)
+			}
+		}()
+	}
+}
+
+func (s *Server) syncUpdate(w http.ResponseWriter, r *http.Request) {
+	c := callerOf(r)
+	if !s.ownLinkToken(c) {
+		forbid(w, errors.New("another Iridium's own TOKEN only"))
+		return
+	}
+	var req syncUpdateNotice
+	if !readJSON(w, r, &req) {
+		return
+	}
+	if !version.IsTagged(req.Version) {
+		fail(w, http.StatusBadRequest, "a release version is required")
+		return
+	}
+	s.cmu.Lock()
+	if !slices.Contains(s.cfg.Update.Sync, c.App) {
+		s.cmu.Unlock()
+		refuse(w, http.StatusConflict, "sync_off", "sync updates are disabled for this Iridium")
+		return
+	}
+	if s.syncTargets == nil {
+		s.syncTargets = make(map[string]string)
+	}
+	s.syncTargets[c.App] = req.Version
+	s.cmu.Unlock()
+	if s.Updater != nil {
+		s.Updater.Poke()
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// Follow supplies the updater with each synced Iridium's announced target and last hello version.
+// The two can differ while the other Iridium is downloading or offline.
+func (s *Server) Follow() []string {
+	s.cmu.Lock()
+	apps := slices.Clone(s.cfg.Update.Sync)
+	targets := make([]string, len(apps))
+	for i, app := range apps {
+		targets[i] = s.syncTargets[app]
+	}
+	s.cmu.Unlock()
+	var out []string
+	for i, app := range apps {
+		if info, ok := s.gate().Endpoint(app); !ok || !isNode(info) {
+			continue
+		}
+		for _, v := range []string{targets[i], s.standOf(app).Version} {
+			if v != "" && !slices.Contains(out, v) {
+				out = append(out, v)
+			}
 		}
 	}
 	return out

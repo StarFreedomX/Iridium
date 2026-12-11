@@ -63,8 +63,9 @@ type Server struct {
 	// (session.ProbeModels) where no session of it said them; 0: probeWait.
 	probeWait time.Duration
 
-	cfg config.Config
-	m   *session.Manager // this Iridium's own: its list, its agents, what is no one session's
+	cfg         config.Config
+	syncTargets map[string]string // latest update notice by app, under cmu with cfg
+	m           *session.Manager  // this Iridium's own: its list, its agents, what is no one session's
 	// ss: every operation on one session, wherever it is (internal/sessions): far, which says
 	// where; feed, this Iridium's sessions' notices for the Iridiums it runs sessions for.
 	ss         sessions.Sessions

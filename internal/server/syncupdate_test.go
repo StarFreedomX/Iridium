@@ -1,11 +1,22 @@
 package server
 
 import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"path/filepath"
+	"runtime"
 	"slices"
+	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/kumoSleeping/iridium/internal/api"
+	"github.com/kumoSleeping/iridium/internal/config"
+	"github.com/kumoSleeping/iridium/internal/update"
 )
 
 // 同步更新 (docs/link.md "同步更新"): turned at one Iridium, it is on or off at both; the other not
@@ -52,5 +63,167 @@ func TestSyncUpdate(t *testing.T) {
 	set(409, true) // on: neither
 	if at(a, b) {
 		t.Fatal("on with B away: on at A")
+	}
+}
+
+// A target is trusted only from a linked Iridium itself, and only while sync is on here.
+func TestSyncUpdateNotice(t *testing.T) {
+	t.Parallel()
+	a, b := start(t), start(t)
+	pairBoth(t, a, b)
+	link, ok := a.s.links.ByApp(b.s.self)
+	if !ok {
+		t.Fatal("missing link from A to B")
+	}
+	const target = "b.1234567"
+	report := func(want int, v string, headers http.Header) {
+		t.Helper()
+		var reply api.Error
+		if got := b.doWith(link.Token, "POST", syncUpdatePath, syncUpdateNotice{Version: v}, &reply, headers); got != want {
+			t.Fatalf("notice: got %d, want %d (%+v)", got, want, reply)
+		}
+	}
+	report(http.StatusConflict, target, nil)
+	toggle := func(on bool) {
+		t.Helper()
+		b.want(200, "web", "PUT", "/v1/internal/apps/"+a.s.self+"/sync", api.SyncSet{On: on}, nil)
+	}
+	toggle(true)
+	if slices.Contains(b.s.Follow(), target) {
+		t.Fatal("accepted a target while sync was off")
+	}
+	report(http.StatusForbidden, target, http.Header{HeaderLogin: {"claude"}})
+	report(http.StatusBadRequest, "v1.2.1-dev.3+g1234567", nil)
+	report(http.StatusNoContent, target, nil)
+	if !slices.Contains(b.s.Follow(), target) {
+		t.Fatalf("target was not followed: %v", b.s.Follow())
+	}
+	toggle(false)
+	toggle(true)
+	if slices.Contains(b.s.Follow(), target) {
+		t.Fatal("turning sync back on revived a discarded target")
+	}
+}
+
+// The update button starts all synced downloads before the initiating node can restart.
+func TestSyncUpdateParallel(t *testing.T) {
+	t.Parallel()
+	const current, next, schema = "v1.2.0", "v1.2.1", 7
+	const releases = "/repos/test/iridium/releases"
+	releaseDownloads := make(chan struct{})
+	release := sync.OnceFunc(func() { close(releaseDownloads) })
+	defer release()
+	type node struct {
+		live     *live
+		look     chan struct{}
+		download chan struct{}
+	}
+	newNode := func() node {
+		t.Helper()
+		look, download := make(chan struct{}, 1), make(chan struct{}, 1)
+		source := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			tag := func(v string, day int) map[string]any {
+				return map[string]any{"tag_name": v, "published_at": fmt.Sprintf("2026-01-%02dT00:00:00Z", day),
+					"body": fmt.Sprintf("%s\n<!-- iridium:schema %d -->", update.NotesEnd, schema),
+					"assets": []any{map[string]any{"name": "iridium-" + runtime.GOOS + "-" + runtime.GOARCH,
+						"browser_download_url": "http://" + r.Host + "/binary", "digest": "sha256:" + strings.Repeat("0", 64)}}}
+			}
+			switch r.URL.Path {
+			case releases:
+				_ = json.NewEncoder(w).Encode([]any{tag(next, 2), tag(current, 1)})
+			case releases + "/latest", releases + "/tags/" + next:
+				_ = json.NewEncoder(w).Encode(tag(next, 2))
+			case releases + "/tags/" + current:
+				_ = json.NewEncoder(w).Encode(tag(current, 1))
+			case "/binary":
+				select {
+				case download <- struct{}{}:
+				default:
+				}
+				select {
+				case <-releaseDownloads:
+				case <-r.Context().Done():
+				}
+				// The contract is that the downloads overlap, without replacing any binaries.
+				http.Error(w, "end of test download", http.StatusServiceUnavailable)
+			default:
+				http.NotFound(w, r)
+			}
+		}))
+		t.Cleanup(source.Close)
+		exe := filepath.Join(t.TempDir(), "iridium")
+		l := startWith(t, func(s *Server, _ config.Config, _ string) {
+			s.Updater = update.New(update.Options{
+				Source: "github:test/iridium", GitHubAPI: source.URL, Current: current, Exe: exe, Schema: schema,
+				Follow: func() []string {
+					v := s.Follow()
+					select {
+					case look <- struct{}{}:
+					default:
+					}
+					return v
+				},
+			})
+		})
+		return node{l, look, download}
+	}
+	a, b, c := newNode(), newNode(), newNode()
+	pairBoth(t, a.live, b.live)
+	pairBoth(t, c.live, a.live)
+	for _, n := range []node{b, c} {
+		a.live.want(200, "web", "PUT", "/v1/internal/apps/"+n.live.s.self+"/sync", api.SyncSet{On: true}, nil)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	defer cancel()
+	wait := func(up <-chan struct{}, what string) {
+		t.Helper()
+		select {
+		case <-up:
+		case <-ctx.Done():
+			t.Fatalf("timed out waiting for %s", what)
+		}
+	}
+	for _, n := range []node{b, c} {
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			n.live.s.Updater.Auto(ctx, func() time.Duration { return 0 })
+		}()
+		t.Cleanup(func() { <-done })
+		wait(n.look, "peer's initial update check")
+	}
+
+	result := make(chan error, 1)
+	go func() {
+		req, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://ir/v1/internal/update", nil)
+		if err == nil {
+			var resp *http.Response
+			resp, err = a.live.sock.Do(req)
+			if err == nil {
+				resp.Body.Close()
+				if resp.StatusCode != http.StatusBadGateway {
+					err = fmt.Errorf("manual update HTTP %d, want 502 after the download is released", resp.StatusCode)
+				}
+			}
+		}
+		result <- err
+	}()
+	wait(a.download, "initiator download")
+	wait(b.download, "first peer download")
+	wait(c.download, "second peer download")
+	select {
+	case err := <-result:
+		t.Fatalf("manual update finished before its download was released: %v", err)
+	default:
+	}
+	// Let the fake downloads return and wait for the manual update response.
+	release()
+	select {
+	case err := <-result:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-ctx.Done():
+		t.Fatal("manual update did not finish")
 	}
 }

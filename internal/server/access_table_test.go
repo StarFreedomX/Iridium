@@ -282,6 +282,7 @@ var accessTable = map[string]accessRow{
 	"GET internal/changelog":                          {who: "HTBAPL"},
 	"POST internal/update/check":                      {who: "HT", skip: true},
 	"POST internal/update":                            {who: "HT", skip: true},
+	"POST internal/link/update":                       {body: `{"version":"v1.2.3"}`}, // even L names a login; the bare Link token is tested by TestSyncUpdateNotice
 	"GET internal/face":                               {who: "HTBAPL", nf: true},
 	"GET internal/nodes/{node}/avatar":                {who: "HTL", nf: true}, // no such node: a 422 of its own; another Iridium's person too: a face of a node this one links, its + of a channel here lists it (rule one)
 	"PUT internal/face":                               {who: "HT"},

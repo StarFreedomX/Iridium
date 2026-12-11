@@ -60,6 +60,15 @@ func (s *Server) viaLink(c caller) bool { return c.via != "" && s.isNodeApp(c.vi
 // machine reports whether a person at the host sent it: ir over the socket, not run by an agent.
 func (c caller) machine() bool { return c.socket && c.Host() && !c.agent }
 
+// ownLinkToken is a linked Iridium itself, without a login or agent acting through it.
+func (s *Server) ownLinkToken(c caller) bool {
+	if c.App == "" || c.Login != "" || c.Host() || c.byAgent() {
+		return false
+	}
+	info, ok := s.gate().Endpoint(c.App)
+	return ok && isNode(info)
+}
+
 type callerKey struct{}
 
 func callerOf(r *http.Request) caller {
