@@ -70,6 +70,8 @@ export type ScriptDone = "add" | "remove" | "enabled" | "disabled" | "changed" |
 export type EventWords = Record<"join" | "leave" | "rename" | "recv" | "on" | "wake" | "approvers" | "everyone" | "added" | "removed" | "undelivered" | "undeliveredPeerOld" | "undeliveredHereOld" | "stopped" | "silent" | "silentWhy" | "silentStopped" | "by" | "sep", string> & {
   /** One joined, said with who brought it in ({by}). */
   joinBy?: string;
+  /** One left by itself, rather than removed by another. */
+  leaveSelf?: string;
   /** A script added, removed, turned on or off, changed, renamed: each with who did it in its words. */
   script?: Record<ScriptDone, string>;
   reasons?: Record<string, string>;
@@ -87,10 +89,16 @@ export type EventWords = Record<"join" | "leave" | "rename" | "recv" | "on" | "w
  *  (the host's as Iridium); "" no one. */
 export const eventBy = (e: ChEvent, by?: string) => by || (e.by === "主机" || e.by === "本机" ? "Iridium" : (e.by ?? ""));
 
+/** Whether event e was done by the member it is of (an agent joining, leaving or renaming itself). */
+export const eventSelf = (e: ChEvent, by?: string, byID?: string) =>
+  (e.type === "rename" || e.type === "join" || e.type === "leave") &&
+  ((!!e.member && !!byID && byID === e.member) || (!!e.nick && !!by && by === e.nick));
+
 /** An event as the pieces of its line, in the page's words; none for one not known (its message's
- *  own text is shown then). by: who did it (its message's author), by name. */
-export function eventParts(e: ChEvent, w: EventWords, by?: string): EventPart[] | undefined {
+ *  own text is shown then). by: who did it (its message's author), by name; byID: its full ID. */
+export function eventParts(e: ChEvent, w: EventWords, by?: string, byID?: string): EventPart[] | undefined {
   const who = eventBy(e, by);
+  const self = eventSelf(e, who, byID);
   const fill = (tpl: string): EventPart[] =>
     tpl
       .split(/(\{[a-z]+\})/)
@@ -129,10 +137,14 @@ export function eventParts(e: ChEvent, w: EventWords, by?: string): EventPart[] 
   let out: EventPart[];
   switch (e.type) {
     case "join":
-      // Who brought it in, where known (kumo, 2026-12-07: "kumo 邀请 Sora、Luna 加入").
-      out = fill(who && w.joinBy ? w.joinBy : w.join);
+      // Who brought it in, where known and not itself (kumo, 2026-12-07: "kumo 邀请 Sora、Luna 加入";
+      // #919: an agent joining itself says "{nick} 已加入").
+      out = fill(who && !self && w.joinBy ? w.joinBy : w.join);
       break;
     case "leave":
+      // One leaving by itself says "{nick} 已退出", not "{nick} 已移出" (kumo #919).
+      out = fill(self && w.leaveSelf ? w.leaveSelf : w.leave);
+      break;
     case "rename":
     case "recv":
     case "on":
@@ -175,7 +187,6 @@ export function eventParts(e: ChEvent, w: EventWords, by?: string): EventPart[] 
   }
   // Who did it, after the line: not where it is the one the line is of (an agent that renamed
   // itself, joined or left by itself: "@Nagi 改名为 @Nagi（Nagi）", kumo, 2026-12-07).
-  const self = (e.type === "rename" || e.type === "join" || e.type === "leave") && !!e.nick && who === e.nick;
   if (who && !self && e.type !== "profile" && e.type !== "script" && e.reason !== "stopped" && !(e.type === "join" && w.joinBy)) out.push(...fill(w.by));
   // Words side by side are one piece; none by whom, no space before the rest.
   const one = out.reduce<EventPart[]>((all, p) => (typeof p === "string" && typeof all.at(-1) === "string" ? [...all.slice(0, -1), (all.at(-1) as string) + p] : [...all, p]), []);

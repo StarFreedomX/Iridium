@@ -399,6 +399,7 @@ export const zh = {
   "hand.add": "添加",
   "hand.edit": "编辑角色卡",
   "channel.event.leave": "{nick} 已移出",
+  "channel.event.leaveSelf": "{nick} 已退出",
   "channel.event.rename": "{from} 改名为 {nick}",
   "channel.event.recv": "{nick} 接收：{recv}",
   "channel.event.on": "{nick} 的唤醒：{on}",

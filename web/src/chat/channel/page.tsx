@@ -45,7 +45,7 @@ import { Stick, toEnd } from "../stick";
 import { justMade } from "./adding";
 import { Hand } from "./hand";
 import { WorkLine } from "../work";
-import { agentRow, askQueue, atWords, quoteAt, waitingSeqs, watchExtra, type AgentRow, type Did, type Msg, type Work, eventParts, eventBy, isEvent, personName, type EventWords } from "./lib";
+import { agentRow, askQueue, atWords, quoteAt, waitingSeqs, watchExtra, type AgentRow, type Did, type Msg, type Work, eventParts, eventBy, eventSelf, isEvent, personName, type EventWords } from "./lib";
 import { channelLog } from "./log";
 import { doneBefore, openAsks, readMarks, type Group, type Person } from "./rows";
 import { lendActs } from "./menu";
@@ -1235,7 +1235,7 @@ function Quoted({ n, q, channel, jump }: { n: number; q?: { who: string; text: s
   );
 }
 
-const EVENT_KEYS = ["join", "joinBy", "leave", "rename", "recv", "on", "wake", "approvers", "everyone", "added", "removed", "undelivered", "undeliveredPeerOld", "undeliveredHereOld", "stopped", "silent", "silentWhy", "silentStopped", "by", "sep", "profile", "profileChannel", "profileNoBy", "profileChannelNoBy"] as const;
+const EVENT_KEYS = ["join", "joinBy", "leave", "leaveSelf", "rename", "recv", "on", "wake", "approvers", "everyone", "added", "removed", "undelivered", "undeliveredPeerOld", "undeliveredHereOld", "stopped", "silent", "silentWhy", "silentStopped", "by", "sep", "profile", "profileChannel", "profileNoBy", "profileChannelNoBy"] as const;
 const SCRIPT_KEYS = { add: "scriptAdd", remove: "scriptRemove", enabled: "scriptEnabled", disabled: "scriptDisabled", changed: "scriptChanged", renamed: "scriptRenamed" } as const;
 const WHAT_KEYS = ["name", "nick", "persona", "avatar"] as const;
 
@@ -1256,6 +1256,11 @@ function actorName(m: Msg): string {
   const a = m.author;
   const name = a.kind === "agent" ? a.nick || a.name : a.kind === "person" || a.kind === "script" ? a.name : "";
   return m.event ? eventBy(m.event, name) : name;
+}
+/** Who did event m, by full member ID ("" no one). */
+function actorID(m: Msg): string {
+  const a = m.author;
+  return a.kind === "agent" ? agentID(a) : a.kind === "person" ? a.id : "";
 }
 
 /** An event's line in the page's words (key), who did it in its {by} drawn as ActorLink. */
@@ -1281,7 +1286,7 @@ function EventLines({ msgs, channel, may }: { msgs: Msg[]; channel: string; may?
   const runs: Msg[][] = [];
   for (const m of msgs) {
     const r = runs.at(-1), k = m.event?.type;
-    if (r && k && MERGED.has(k) && r[0]!.event?.type === k && m.event?.nick && actorName(r[0]!) === actorName(m)) r.push(m);
+    if (r && k && MERGED.has(k) && r[0]!.event?.type === k && m.event?.nick && actorName(r[0]!) === actorName(m) && eventSelf(r[0]!.event!, actorName(r[0]!), actorID(r[0]!)) === eventSelf(m.event!, actorName(m), actorID(m))) r.push(m);
     else runs.push([m]);
   }
   const line = (r: Msg[]) => (r[0]!.event?.type === "stopped" && r[0]!.event.count ? <PausedLine key={r[0]!.n} m={r[0]!} channel={channel} may={may} /> : r[0]!.event?.type === "resumed" ? <Line key={r[0]!.n}>{byWords(r[0]!, "channel.event.resumed", { seq: r[0]!.event.seq ?? "" })}</Line> : <EventLine key={r[0]!.n} m={r[0]!} also={r.slice(1)} channel={channel} />);
@@ -1336,7 +1341,7 @@ function EventLine({ m, also = [], channel }: { m: Msg; also?: Msg[]; channel: s
   const words = { ...Object.fromEntries(EVENT_KEYS.map((k) => [k, t(`channel.event.${k}`)])), script: Object.fromEntries(Object.entries(SCRIPT_KEYS).map(([k, v]) => [k, t(`channel.event.${v}`)])), what: Object.fromEntries(WHAT_KEYS.map((k) => [k, t(`channel.what.${k}`)])), whatSep: t("channel.what.sep"), reasons: { 余额不足: t("channel.reason.balance"), 认证失败: t("channel.reason.auth"), 请求太频繁: t("channel.reason.rate") } } as unknown as EventWords;
   // A message taken back: who did it (docs/channels.md "撤回").
   if (m.event?.type === "recall") return <Line>{byWords(m, "channel.event.recall")}</Line>;
-  const parts = m.event && eventParts(m.event, words, actorName(m));
+  const parts = m.event && eventParts(m.event, words, actorName(m), actorID(m));
   if (!parts) return <Line>{m.text}</Line>;
   const apps = appsNamed(d?.apps ?? []);
   return (

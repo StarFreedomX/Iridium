@@ -399,6 +399,7 @@ export const en: Dict = {
   "hand.add": "Add",
   "hand.edit": "Edit role cards",
   "channel.event.leave": "{nick} removed",
+  "channel.event.leaveSelf": "{nick} left",
   "channel.event.rename": "{from} is now {nick}",
   "channel.event.recv": "{nick} receives: {recv}",
   "channel.event.on": "{nick} wakes on: {on}",
