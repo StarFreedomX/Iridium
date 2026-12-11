@@ -39,6 +39,7 @@ import type {
   Presets,
   Settings,
   SettingsPatch,
+  SyncSet,
   AppToken,
   Token,
   NewApp,
@@ -636,6 +637,7 @@ export const api = {
   // --- settings, update ---
   settings: () => get<Settings>("/v1/internal/settings"),
   putSettings: (p: SettingsPatch) => writeAgain<Settings>("PUT", "/v1/internal/settings", p),
+  setSync: (app: string, on: boolean) => write<Settings>("PUT", `/v1/internal/apps/${enc(app)}/sync`, { on } satisfies SyncSet),
   update: () => get<UpdateState>("/v1/internal/update"),
   publicState: () => get<PublicState>("/v1/internal/public"),
   publicStart: (b: StartPublic) => write<PublicState>("POST", "/v1/internal/public/flow", b),

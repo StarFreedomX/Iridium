@@ -125,9 +125,9 @@ type Options struct {
 	Client  *http.Client
 	// Beta says whether the beta channel is selected (the switch Beta 更新), asked at each look; nil: no.
 	Beta func() bool
-	// Follow is the release of the Iridium this one follows (跟随升级: a Link's, as its hello last
-	// said), asked at each look; "" or nil: none (Auto).
-	Follow func() string
+	// Follow is the releases of the Iridiums this one updates with (同步更新: Links', as their hellos
+	// last said), asked at each look; none or nil: none (Auto).
+	Follow func() []string
 	// Schema is this binary's database schema version (store.Schema): a beta of another is never
 	// installed by itself (Auto), only offered; 0: none is.
 	Schema int
@@ -147,7 +147,7 @@ type Updater struct {
 	stagedV  string
 	auto     *Manifest // the beta Auto downloaded, to install once no one is at work
 	looked   time.Time // when Auto last looked
-	followed string    // the release followed (Options.Follow) as Auto last looked
+	followed string    // the releases followed (Options.Follow) as Auto last looked, joined
 }
 
 func New(o Options) *Updater {

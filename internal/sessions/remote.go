@@ -134,7 +134,7 @@ func (r *Remote) Attach(ctx context.Context, c Conn) (err error) {
 		r.refused = ErrPeerOld
 		r.mu.Unlock()
 		// This one's hello all the same, first: that Iridium, older, is told this one's release
-		// (Hello.Version), which it may follow (跟随升级), where it dials alone. The reason told it
+		// (Hello.Version), which it may follow (同步更新), where it dials alone. The reason told it
 		// starts with why (WS.Read on its side reads it), the app after.
 		_ = c.Write(ctx, Msg{Hello: &hello})
 		return fmt.Errorf("sessions: app %s: %w", r.App, refuse(c, err))

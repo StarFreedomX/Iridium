@@ -3314,11 +3314,16 @@ export interface Settings {
    */
   beta: boolean;
   /**
-   * Follow: 跟随升级, the app of a linked Iridium (a Link's) whose release this one installs by
-   * itself as it changes, Beta 更新 off too (config update.follow; docs/link.md "跟随升级"); ""
-   * none. One at most.
+   * Sync: 同步更新, the linked Iridiums (their apps here) this one updates with, both ways (config
+   * update.sync; docs/link.md "同步更新"); set by PUT internal/apps/{id}/sync, never here.
    */
-  follow: string;
+  sync: string[];
+}
+/**
+ * SyncSet is PUT /v1/internal/apps/{id}/sync: 同步更新 with that Iridium on or off, on both sides.
+ */
+export interface SyncSet {
+  on: boolean;
 }
 /**
  * SettingsPatch changes what it gives and nothing else. A mode "" goes back to the agent's own.
@@ -3329,7 +3334,6 @@ export interface SettingsPatch {
   modes?: { [key: string]: string};
   lang?: string;
   beta?: boolean;
-  follow?: string;
 }
 
 //////////
