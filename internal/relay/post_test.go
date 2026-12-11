@@ -142,10 +142,8 @@ func TestSaidPassesOn(t *testing.T) {
 	if got.call.Channel != "c1" || !strings.Contains(got.text, `<author name="a"/><at name="b"/> your turn</message>`) || got.call.From != session.From(api.SystemID, "@a") {
 		t.Fatalf("given to b: %+v", got)
 	}
-	// The run counts it: what b passes on now stands one further.
-	if lk := g.r.Chain.Of("c1", "b"); lk.Hop != 1 {
-		t.Errorf("b's place in the run: %+v", lk)
-	}
+	// The run counts it once Deliver finishes Chain.pass after SendAs returns.
+	g.wait("b's place in the run", func() bool { return g.r.Chain.Of("c1", "b").Hop == 1 })
 }
 
 // A call a person stopped is told as stopped, by whom, not as said nothing.
