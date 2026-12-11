@@ -28,8 +28,8 @@ const row = (id: string, title: string, more: Partial<Session> = {}) => ({ id, t
 // before and no longer so, an agent's own session, a subagent's.
 const LIST = [row("c2", "Beta", { grantable: true, workspace: 2, cwd: "/s" }), row("c1", "Alpha", { grantable: true, workspace: 1 }), row("old", "Old", { archived: true }), row("a1", "agent", { agent: "claude", channel: false }), row("sub", "sub", { subagent: true })];
 
-const GUEST: Me = { id: "m1", name: "mika", app: "ir_web", login: "m1", web: true, guest: true, public: true, usedToday: 0 };
-const FULL: Me = { id: "k1", name: "kumo", app: "ir_web", login: "k1", web: true, public: true, usedToday: 0 };
+const GUEST: Me = { id: "home/m1", name: "mika", app: "home", node: "home", login: "m1", web: true, guest: true, public: true, usedToday: 0 };
+const FULL: Me = { id: "home/k1", name: "kumo", app: "home", node: "home", login: "k1", web: true, public: true, usedToday: 0 };
 
 const roots: ReturnType<typeof createRoot>[] = [];
 async function draw(node: ReactNode): Promise<HTMLDivElement> {
@@ -114,7 +114,7 @@ describe("the invite form", () => {
 });
 
 describe("a login's 访客模式 in 管理", () => {
-  const mika: Login = { app: "ir_web", id: "m1", name: "mika", online: false, usedToday: 0, approvedAt: 1, guest: false };
+  const mika: Login = { app: "home", id: "m1", name: "mika", online: false, usedToday: 0, approvedAt: 1, guest: false };
 
   test("one's own login: no 访客模式 switch; another's has it", async () => {
     as(FULL);
@@ -166,7 +166,7 @@ const sidebarOf = (tree: Tree) =>
 const ENTRIES: Entry[] = [
   { name: "设置's Iridium line (its update, 公网访问)", draw: () => draw(<Dialog.Root open><SettingsWindow theme="auto" setTheme={() => {}} /></Dialog.Root>), present: label("Iridium") },
   { name: "设置's 成员, Bot, Link", draw: () => draw(<Dialog.Root open><SettingsWindow theme="auto" setTheme={() => {}} /></Dialog.Root>), present: (el) => label(t("manage.members"))(el) && label(t("settings.apps"))(el) && label("Link")(el) },
-  { name: "a login's 访客模式 and removal in 设置", draw: () => draw(<LoginDetail l={{ app: "ir_web", id: "m1", name: "mika", online: false, usedToday: 0, guest: true }} />), present: (el) => !!toggle(el) },
+  { name: "a login's 访客模式 and removal in 设置", draw: () => draw(<LoginDetail l={{ app: "home", id: "m1", name: "mika", online: false, usedToday: 0, guest: true }} />), present: (el) => !!toggle(el) },
 ];
 
 describe("a guest of a channel acts there as a member", () => {
@@ -230,7 +230,8 @@ describe("a guest's page: what it may not do is not there", () => {
 // An ask's message in a channel, as a guest sees it (docs/api.md "身份"): open while the
 // message carries the live ask; hers when it is among her needs (the stream's "needs").
 describe("a guest's asks", () => {
-  const q: Ask = { requestId: "q1", kind: "question", tool: "AskUserQuestion", input: { questions: [{ question: "Which color?", options: [{ label: "Red" }, { label: "Blue" }] }] } };
+  const card = (id: string, kind: string) => ({ id, kind, title: "", summary: [], options: [] });
+  const q: Ask = { requestId: "q1", kind: "question", tool: "AskUserQuestion", input: { questions: [{ question: "Which color?", options: [{ label: "Red" }, { label: "Blue" }] }] }, card: card("ask:a1:q1", "question") };
   const mine: Need = { id: "ask:a1:q1", kind: "ask", asker: "claude", session: "a1", createdAt: 1, expiresAt: 2, origin: "m1" };
   const line = (m: Parameters<typeof AskLine>[0]["m"]) => draw(<AskLine session="a1" m={m} cwd="/w" />);
   const keys = (el: HTMLElement) => el.querySelectorAll("button").length;
@@ -243,6 +244,13 @@ describe("a guest's asks", () => {
     expect(keys(el)).toBeGreaterThan(0);
     expect(el.textContent).not.toContain(t("ask.waitAsker"));
   });
+  // In another Iridium's channel the route is the channel's ID; the card is the ask's own.
+  test("hers in a linked channel: by the ask's card, not the route", async () => {
+    setCarried("needs", { pending: [mine] });
+    const el = await draw(<AskLine session="other-node/channel" m={{ ask: q, text: "" }} cwd="/w" />);
+    expect(keys(el)).toBeGreaterThan(0);
+    expect(el.textContent).not.toContain(t("ask.waitAsker"));
+  });
   test("open and not hers: no keys, what it waits on", async () => {
     setCarried("needs", { pending: [] });
     const el = await line({ ask: q, text: "" });
@@ -250,8 +258,8 @@ describe("a guest's asks", () => {
     expect(el.textContent).toContain(t("ask.waitAsker"));
   });
   for (const a of [
-    { requestId: "p1", kind: "plan", tool: "ExitPlanMode", input: { plan: "1. do it" } },
-    { requestId: "t1", kind: "permission", tool: "Bash", input: { command: "ls" } },
+    { requestId: "p1", kind: "plan", tool: "ExitPlanMode", input: { plan: "1. do it" }, card: card("ask:a1:p1", "plan") },
+    { requestId: "t1", kind: "permission", tool: "Bash", input: { command: "ls" }, card: card("ask:a1:t1", "permission") },
   ] as Ask[])
     test(`open ${a.kind}, even of her own turn: a non-guest member's`, async () => {
       setCarried("needs", { pending: [{ ...mine, id: `ask:a1:${a.requestId}` }] });
@@ -261,4 +269,17 @@ describe("a guest's asks", () => {
       expect(el.querySelectorAll("button")).toHaveLength(1);
       expect(el.textContent).toContain(t("ask.waitNonGuest"));
     });
+});
+
+// Answered in another Iridium's channel at once (its live message): the ask's own card, sent by
+// the channel's route; never one made of the route (no_such_session there).
+test("a live remote permission prompt submits the ask's own card", async () => {
+  as(FULL);
+  const answer = vi.spyOn(api, "answer").mockResolvedValue({});
+  const card = "ask:agent-session:r1";
+  const ask: Ask = { requestId: "r1", kind: "permission", tool: "Bash", input: { command: "ls" }, card: { id: card, kind: "permission", title: "", summary: [], options: [] } };
+  const channel = "other-node/channel";
+  const el = await draw(<AskLine session={channel} m={{ ask, text: "" }} cwd="/w" />);
+  await click(keyOf(el, t("ask.allow")));
+  expect(answer).toHaveBeenCalledWith(channel, { card, option: "allow" });
 });

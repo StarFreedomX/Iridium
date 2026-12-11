@@ -26,7 +26,8 @@ import { AGENTS, agentName, Avatar, cn, Logo, MenuPortal, useLongPress, MENU_ITE
 import { joining } from "./joining";
 import { addingAt } from "./adding";
 import { nodeArg } from "../../places";
-import { farNode } from "../../node";
+import { farNode, isFar } from "../../node";
+import { isAgent } from "../../who";
 import { isSeat } from "./setup";
 import { useMembers } from "./gate";
 import { memberError } from "./key";
@@ -97,7 +98,14 @@ export function useAdd(id: string, wake?: Wake, done?: () => void) {
     const before = new Set((qc.getQueryData<ChannelMembers>(["members", id])?.members ?? []).map((m) => m.member));
     const p = api.addMember(id, { ...body, ...(wake ? { on: wakeOn(wake, me) } : {}), greet: true }).then(
       // In: the empty channel's cards picked let go (picks.ts), the hand going with it.
-      (ms) => (qc.setQueryData<ChannelMembers>(["members", id], ms), dropPicks(id), after?.(), ms.members.find((m) => m.session && !before.has(m.member))?.member ?? ""),
+      // On a far channel, refresh farMembers so merged avatars/metadata stay intact.
+      (ms) => {
+        if (isFar(id)) void qc.invalidateQueries({ queryKey: ["members", id] });
+        else qc.setQueryData<ChannelMembers>(["members", id], ms);
+        dropPicks(id);
+        after?.();
+        return ms.members.find((m) => (m.session || isAgent(m.member)) && !before.has(m.member))?.member ?? "";
+      },
       (e) => (toast(memberError(e), { error: true, description: errText(e) }), null),
     );
     joining(id, name, p.finally(() => setBusy(null)));
@@ -107,14 +115,15 @@ export function useAdd(id: string, wake?: Wake, done?: () => void) {
   /** who: the name said while it joins (a role's; a kind's own by default). */
   const add = (agent: Agent, model: string, effort: string, preset = "", as?: RoleAs, m?: Machine, attach = "", who?: string) =>
     put(who ?? agentName(agent), as ? `role:${as.role}` : m ? `${m.id}/${agent}` : agent, { ...(as ?? { agent, ...(model ? { model } : {}), ...(effort ? { effort } : {}), ...(preset ? { preset } : {}) }), ...(attach ? { attach } : {}) }, () => !as && notePicked(qc, agent, model, effort));
-  /** An agent another Iridium runs (docs/link.md "无转发"): login, what app shares here, as a
-   *  member called nick, with the model and effort picked of that Iridium's (Kind); as: as a role
-   *  of that Iridium's, of that kind (what roleStart gives; busy is then "far:<app>/role:<id>"). */
+  /** An agent another Iridium runs (docs/link.md "无转发"): login, what app shares here, with the
+   *  model and effort picked of that Iridium's (Kind); its name its own to choose, as a local
+   *  one's (docs/channels.md "称呼"); who: the name said while it joins (add's). as: as a role of
+   *  that Iridium's, of that kind (what roleStart gives; busy is then "far:<app>/role:<id>"). */
   // A channel made at a node's folder (addingAt): its agents from there go in that folder.
-  const addFar = (app: string, login: string, nick: string, model = "", effort = "", preset = "", attach = "", as?: RoleAs) => {
+  const addFar = (app: string, login: string, who: string, model = "", effort = "", preset = "", attach = "", as?: RoleAs) => {
     const at = addingAt(id);
     const pick = as ?? { ...(model ? { model } : {}), ...(effort ? { effort } : {}), ...(preset ? { preset } : {}) };
-    return put(nick, as ? `far:${app}/role:${as.role}` : `far:${app}/${login}`, { node: app, agent: login as Agent, nick, ...(at?.node === app ? { cwd: nodeArg(app, at.cwd) } : {}), ...pick, ...(attach ? { attach } : {}) }, () => void qc.invalidateQueries({ queryKey: ["apps"] }));
+    return put(who, as ? `far:${app}/role:${as.role}` : `far:${app}/${login}`, { node: app, agent: login as Agent, ...(at?.node === app ? { cwd: nodeArg(app, at.cwd) } : {}), ...pick, ...(attach ? { attach } : {}) }, () => void qc.invalidateQueries({ queryKey: ["apps"] }));
   };
   return { busy, add, addFar };
 }
@@ -282,8 +291,6 @@ export function RolePreview({ role, at, off, busy, add, wake, setWake }: { role:
 /** A login another Iridium shares named as a kind of agent is that kind offered (its mark, its
  *  name); any other is a role of it. */
 const farKind = (l: Login) => (AGENTS.includes(l.id as Agent) ? (l.id as Agent) : undefined);
-/** Its name in the channel at first (a local agent's way): its name's letters and four hex ones. */
-const farNick = (name: string) => `${name.replace(/[^\p{L}\p{N}_-]/gu, "").slice(0, 27) || "agent"}-${Math.floor(Math.random() * 0x10000).toString(16).padStart(4, "0")}`;
 
 /** An Iridium linked, its tab in the + panel (kumo, 2026-12-05): its roles (asked of it, as
  *  Iridium's own tab has them: RoleRow) and then the kinds of agent it shares here, as Iridium's
@@ -293,8 +300,9 @@ const farNick = (name: string) => `${name.replace(/[^\p{L}\p{N}_-]/gu, "").slice
  *  by its own name. Not connected, or too old to run them for this one (App.far): its state at the
  *  head, its rows faint. */
 export function FarRows({ id, app, logins, wake, setWake, done }: { id: string; app: App; logins: Login[]; done?: () => void } & Waking) {
+  const ch = isFar(id) ? id : undefined;
   const kinds = farShared(app, logins).filter((l) => !!farKind(l));
-  const roles = useRoles(app.id);
+  const roles = useRoles(app.id, ch);
   const { busy, add, addFar } = useAdd(id, wake, done);
   const off = !app.far || busy !== null;
   useEffect(() => roles.forEach((r) => r.avatar && figAhead({ key: r.id, src: r.avatar })), [roles]);
@@ -305,11 +313,11 @@ export function FarRows({ id, app, logins, wake, setWake, done }: { id: string; 
         <RoleRow
           key={r.id}
           role={r}
-          at={farAt(app.id, r.agent)}
+          at={farAt(app.id, r.agent, ch)}
           i={i}
           off={off || !kinds.some((l) => l.id === r.agent)}
           busy={busy === `far:${app.id}/role:${r.id}`}
-          add={(effort) => void addFar(app.id, r.agent, farNick(r.name), "", "", "", "", roleStart(r, { effort }))}
+          add={(effort) => void addFar(app.id, r.agent, r.name, "", "", "", "", roleStart(r, { effort }))}
           wake={wake}
           setWake={setWake}
         />
@@ -324,8 +332,9 @@ export function FarRows({ id, app, logins, wake, setWake, done }: { id: string; 
 
 /** What app (another Iridium) shares here that may be added: approved, no seat of the old way. */
 export const farShared = (app: App, logins: Login[]) => logins.filter((l) => l.app === app.id && (app.shares ?? []).includes(l.id) && (l.approvedAt || 0) > 0 && !isSeat(l.id));
-/** Where a shared login's models are asked: of its Iridium (choicesQ). */
-export const farAt = (app: string, login: string): At => ({ node: app, login });
+/** Where a shared login's models are asked: of its Iridium (choicesQ), through channel when the
+ *  + panel is open on another node's channel. */
+export const farAt = (app: string, login: string, channel?: string): At => ({ ...(channel ? { channel } : {}), node: app, login });
 
 /** Another Iridium's shared login as a row of the panel (Kind's far): what it adds with, its
  *  name and face. A kind: its mark; a role: its face. */
@@ -346,8 +355,8 @@ export function Kind({ id, k, m, far, i, off, busy, add, wake, setWake }: { id: 
   const held = useHeld();
   const qc = useQueryClient();
   // Who asks its models: one who sees the channel (HERE: a channel at another computer's folder);
-  // another Iridium's, that Iridium (far).
-  const at = far ? farAt(far.app.id, far.login.id) : m ? HERE : { channel: id };
+  // another Iridium's, that Iridium (far; through id when id is another node's channel).
+  const at = far ? farAt(far.app.id, far.login.id, isFar(id) ? id : undefined) : m ? HERE : { channel: id };
   const [p, setP] = useState<{ model: string } & Draft>({ model: "" });
   const q = useQuery({ ...choicesQ(k, at), enabled: !far || !!far.app.far });
   const asked = q.data;
@@ -362,7 +371,7 @@ export function Kind({ id, k, m, far, i, off, busy, add, wake, setWake }: { id: 
   const base = far && !farKind(far.login) ? far.login.name : agentName(k);
   const named = far && !farKind(far.login) ? (draftDefault(asked).def ? `${base} · ${draftDefault(asked).def!.name}` : base) : draftName(k, asked);
   const put = (model: string, eff: string, preset?: string, attach?: string) =>
-    far ? void far.add(far.app.id, far.login.id, farNick(base), model, eff, preset, attach) : void add(k, model, eff, preset, undefined, m, attach);
+    far ? void far.add(far.app.id, far.login.id, base, model, eff, preset, attach) : void add(k, model, eff, preset, undefined, m, attach);
   const plain = () => put(p.model || send, draftEffort(asked, p.model || send, effort), p.preset, p.attach);
   useEffect(() => {
     if (!wanted || shape === "asking") return;

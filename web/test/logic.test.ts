@@ -10,7 +10,7 @@ import { waiting, type Sent } from "../src/chats";
 import { parse as parseRoute } from "../src/route";
 import { levelName, restAt } from "../src/chat/effort";
 import { modelView } from "../src/chat/meters";
-import { atSessions, attachedOf, atWord, fromSatori, mentions, sessionLink, sessionIds, shortId, sourceOf, type Who, withDevice, withoutFiles, draftWords } from "../src/chat/refs";
+import { atSessions, attachedOf, atWord, fromSatori, mentions, sessionLink, sessionIds, shortId, sourceOf, type Who, withDevice, withoutFiles, withoutNameLines, draftWords } from "../src/chat/refs";
 import { edited, MARK, } from "../src/chat/boxed";
 import { t } from "../src/i18n";
 import { en } from "../src/i18n/en";
@@ -110,6 +110,12 @@ describe("withoutFiles", () => {
   });
   test("a local picture as its path; web pictures stay", () => {
     expect(withoutFiles("![a](/w/a.png) ![y](https://example.com/a.png)", new Set())).toBe("`/w/a.png` ![y](https://example.com/a.png)");
+  });
+  // Code is told one way (chat/codeparts.ts): a ~~~ fence, a longer one, as ```.
+  test("lines in any fence stay, a file's and a title's", () => {
+    const code = "~~~\n[文件] `/w/a.pdf`\n[标题] kept\n~~~\n\n````md\n```\n[文件] `/w/a.pdf`\n```\n````";
+    expect(withoutFiles("Done.\n\n" + code, new Set(["/w/a.pdf"]))).toBe("Done.\n\n" + code);
+    expect(withoutNameLines(code + "\n[标题] gone")).toBe(code);
   });
 });
 
@@ -577,8 +583,8 @@ describe("mentions", () => {
     expect(fromSatori('<img src="https://x/y.png"/>')).toBe("![](https://x/y.png)");
   });
   test("what Markdown has no way for, or its own, as Markdown writes it (the user, 2026-11-13)", () => {
-    const nick = (id: string) => (id === "agent:s1" ? "pi9" : undefined);
-    expect(fromSatori('<at id="agent:s1"/> <at type="all"/> <at role="agent"/> <at id="u" name="kumo"/> <at id="x">bob</at>', nick)).toBe("@pi9 @全体成员 @全体Agent @kumo @bob");
+    const nick = (id: string) => (id === "home/agent:s1" ? "pi9" : undefined);
+    expect(fromSatori('<at id="home/agent:s1"/> <at type="all"/> <at role="agent"/> <at id="u" name="kumo"/> <at id="x">bob</at>', nick)).toBe("@pi9 @全体成员 @全体Agent @kumo @bob");
     expect(fromSatori("<b>bold</b> <i>it</i> <s>gone</s> <code>x</code>a<br/>b")).toBe("**bold** *it* ~~gone~~ `x`a\nb");
     expect(fromSatori('<quote id="3"/>answer <quote>said\nthere</quote>')).toBe("answer > said\n> there\n");
     expect(fromSatori("`<at type=\"all\"/>` ![a](x.png)")).toBe("`<at type=\"all\"/>` ![a](x.png)");

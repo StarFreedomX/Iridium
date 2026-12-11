@@ -3,8 +3,10 @@ package server
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
+	"net/url"
 	"slices"
 	"strings"
 	"sync"
@@ -66,8 +68,17 @@ func (x linkIr) Serve(w http.ResponseWriter, r *http.Request, ir, id string) boo
 
 func (x linkIr) Greeted(ir string, h sessions.Hello) { x.hello.Store(ir, h) }
 
-// Greeted: B's hello, what it takes of this Iridium and its own name (sessions.Peer).
-func (p linkPeer) Greeted(h sessions.Hello) { p.s.ir.Greeted(p.l.ID, h) }
+// Greeted: B's hello, its node ID, what it takes of this Iridium and its own name
+// (sessions.Peer): B's app here renamed to its node ID where it is not yet (peerNode:
+// sessions.ErrRenamed, the link dialed again by it).
+func (p linkPeer) Greeted(h sessions.Hello) error {
+	p.s.stood(p.l.App, &h, nil)
+	if err := p.s.peerNode(p.l.App, h.Node); err != nil {
+		return err
+	}
+	p.s.ir.Greeted(p.l.ID, h)
+	return nil
+}
 
 // toCaller serves r where its agent's turn was called (irAt), when that is another Iridium:
 // a Satori call of an agent's ir (or one about itself: callerSelf; or one about the terminals
@@ -111,20 +122,59 @@ func callerSelf(r *http.Request) bool {
 }
 
 // callerChannel: r is about a channel (internal/channels/<id>/…) that is none here, nor a session
-// here (its face): one of the Iridium that called the turn, whose ids the channel's prompt gave
-// its agent; sent on with its Satori calls (toCaller), that one deciding as for an agent of its
-// own (its members: it leaves, adds one, sets what wakes it).
+// here (its face), nor another Iridium's linked here: one of the Iridium that called the turn,
+// whose ids the channel's prompt gave its agent; sent on with its Satori calls (toCaller), that
+// one deciding as for an agent of its own (its members: it leaves, adds one, sets what wakes it).
 func (s *Server) callerChannel(r *http.Request) bool {
-	rest, ok := strings.CutPrefix(r.URL.Path, "/v1/internal/channels/")
-	id, _, _ := strings.Cut(rest, "/")
-	if !ok || id == "" || s.ch == nil {
-		return false
-	}
-	if _, here := s.ch.Channel(id); here {
-		return false
+	return s.calledAt(callerOf(r)) != "" && s.pathIDAt(r, "/v1/internal/channels/", s.isHere) == idCaller
+}
+
+// callerSession matches a session or channel state read which only the calling node can
+// answer. withSessionArg has already resolved local prefixes and reported ambiguities.
+func (s *Server) callerSession(r *http.Request) bool {
+	rest, _ := strings.CutPrefix(r.URL.EscapedPath(), "/v1/internal/sessions/")
+	return r.Method == http.MethodGet && !strings.Contains(rest, "/") && s.calledAt(callerOf(r)) != "" &&
+		s.pathIDAt(r, "/v1/internal/sessions/", s.isHere) == idCaller
+}
+
+// isHere: id is a channel or a session here (one here but not reached now, ErrOffline, is here);
+// else the Iridium that called the turn is asked (callerChannel, callerSession).
+func (s *Server) isHere(id string) bool {
+	if s.ch != nil {
+		if _, here := s.ch.Channel(id); here {
+			return true
+		}
 	}
 	_, err := s.ss.State(id)
-	return err != nil
+	return !errors.Is(err, session.ErrNotFound)
+}
+
+// idAt is where an id an agent's ir names in a turn another Iridium called is (pathIDAt).
+type idAt int
+
+const (
+	idHere   idAt = iota // this Iridium's, or none: served here
+	idNode               // "<node>/<id>", of an Iridium linked here (remoteID): served here, asked there
+	idCaller             // neither: the calling Iridium's, whose ids its prompt gave (toCaller)
+)
+
+// pathIDAt is where the id in r's path after prefix is: its first segment as escaped, unescaped
+// ("<node>%2F<id>" whole), of a node linked here, else here where here has it, else the caller's.
+// The one parse of every route an agent's ir sends on by an id (callerChannel, callerSession,
+// farRoute's terminals).
+func (s *Server) pathIDAt(r *http.Request, prefix string, here func(id string) bool) idAt {
+	rest, ok := strings.CutPrefix(r.URL.EscapedPath(), prefix)
+	seg, _, _ := strings.Cut(rest, "/")
+	id, err := url.PathUnescape(seg)
+	switch {
+	case !ok || err != nil || id == "":
+		return idHere
+	case func() bool { _, _, node := s.remoteID(id); return node }():
+		return idNode
+	case here(id):
+		return idHere
+	}
+	return idCaller
 }
 
 // linkAgent is the caller of a request another Iridium (A) sent on for the agent of session id,

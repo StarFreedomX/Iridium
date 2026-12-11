@@ -13,25 +13,10 @@ type Usage struct {
 	// removed one is not). Until S2 adds the login to usage, a row is by one ID.
 	Terminals map[string]UsageWho `json:"terminals"`
 	// Channels: by=channel, the rows' channels' names (title, else nick), by ID; one deleted is not there.
-	Channels     map[string]string `json:"channels,omitempty"`
-	HasCrossNode bool              `json:"hasCrossNode,omitempty"`
-	PeerQuotas   []PeerQuota       `json:"peerQuotas,omitempty"`
-	StaleNodes   []UsageNode       `json:"staleNodes,omitempty"`
-}
-
-// UsageNode names a peer whose usage could not be refreshed. At is the cached snapshot time in ms.
-type UsageNode struct {
-	ID   string `json:"id"`
-	Name string `json:"name"`
-	At   int64  `json:"at"`
-}
-
-// PeerQuota contains the quota of the agents a linked node shares here, at the last snapshot.
-type PeerQuota struct {
-	ID     string       `json:"id"`
-	Name   string       `json:"name"`
-	At     int64        `json:"at"`
-	Agents []AgentQuota `json:"agents"`
+	Channels map[string]string `json:"channels,omitempty"`
+	// Missing: scope=used, the Iridiums linked here whose part is not in it (not connected, or
+	// not answering in time), by their IDs, named in Terminals.
+	Missing []string `json:"missing,omitempty"`
 }
 
 // UsageRow is one day's use by one terminal of one agent's model. Turns counts each turn once per
@@ -42,7 +27,7 @@ type UsageRow struct {
 	// Via: the app the turns came by, where not Iridium's own (kumo, 2026-12-03): a computer whose
 	// own TOKEN spoke as its owner (Terminal that login), an app whose login spoke (Terminal
 	// "<app>/<login>"); another Iridium linked whose caller there is known (Terminal
-	// "<app>/<caller>", docs/link.md "用量"); "" for ir_web's logins and the host. Named in
+	// "<app>/<caller>", docs/link.md "用量"); "" for this node's logins and the host. Named in
 	// Terminals too.
 	Via string `json:"via,omitempty"`
 	// Node: the computer the turns ran at, an executor's ID (kumo, 2026-12-04); "" this one.
@@ -63,11 +48,11 @@ type UsageRow struct {
 	CLI bool `json:"cli,omitempty"`
 }
 
-// UsageWho names who began turns in Usage: an app, a login (of ir_web, or another app's: App its
+// UsageWho names who began turns in Usage: an app, a login (a person, or another app's: App its
 // app), or the host.
 type UsageWho struct {
 	Name   string `json:"name"`
-	App    string `json:"app"` // the app's ID; WebApp for a login of ir_web; SystemID for Iridium's own
+	App    string `json:"app"` // the app's ID; this node's (Me.Node) for its people; SystemID for Iridium's own
 	Avatar string `json:"avatar,omitempty"`
 	// Type: an app's type (App.Type): "iridium" another Iridium linked here, its face Iridium's
 	// mark where it gave none.

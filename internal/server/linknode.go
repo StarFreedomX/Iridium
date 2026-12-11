@@ -18,9 +18,9 @@ import (
 	"time"
 
 	"github.com/kumoSleeping/iridium/internal/api"
-	"github.com/kumoSleeping/iridium/internal/channel"
 	"github.com/kumoSleeping/iridium/internal/files"
 	"github.com/kumoSleeping/iridium/internal/gate"
+	"github.com/kumoSleeping/iridium/internal/ident"
 	serverlink "github.com/kumoSleeping/iridium/internal/link"
 	"github.com/kumoSleeping/iridium/internal/session"
 	"github.com/kumoSleeping/iridium/internal/store"
@@ -34,7 +34,9 @@ import (
 
 // nodeFacePath is a face another Iridium names by a path of its own: a person's (gate.AvatarPrefix),
 // a channel's or an agent's, an app's login's, a role's, its own; nothing else of it is asked.
-var nodeFacePath = regexp.MustCompile(`^(?:/_ir/avatar/[^/]+|/v1/internal/channels/[^/]+/avatar|/v1/internal/apps/[^/]+/logins/[^/]+/avatar|/v1/internal/roles/[^/]+/avatar|/v1/internal/face)$`)
+// One of an Iridium linked there, as it names it (nodes/{node}/avatar?src=: nodeAsk read through
+// it, A to B to C) too.
+var nodeFacePath = regexp.MustCompile(`^(?:/_ir/avatar/[^/]+|/v1/internal/channels/[^/]+/avatar|/v1/internal/apps/[^/]+/logins/[^/]+/avatar|/v1/internal/roles/[^/]+/avatar|/v1/internal/face|/v1/internal/nodes/[^/]+/avatar)$`)
 
 // nodeFaceURL is face src, a path at Iridium app, as an address here (GET internal/nodes/{app}/
 // avatar?src=…, nodeAvatarGet), src's version (v) its own; any other face (none, a data: URL, a
@@ -74,10 +76,12 @@ func (n nodeIDs) faces(v any) {
 
 // nodeAvatarGet is GET internal/nodes/{node}/avatar?src=: face src (a path of its, nodeFacePath)
 // of Iridium node (its name, an old name or its app ID), read there and kept here (nodeFace).
+// Another Iridium's person reads it too (a face of a node this one links, which the + of a
+// channel here lists for it: nodeAsk); faces alone (nodeFacePath).
 func (s *Server) nodeAvatarGet(w http.ResponseWriter, r *http.Request) {
 	app, err := s.nodeRef(r.PathValue("node"))
-	if !s.readsShared(callerOf(r), app) {
-		forbid(w, errSharedGuest)
+	if err := s.readsShared(callerOf(r), app); err != nil && !s.isLinkCaller(callerOf(r)) {
+		forbid(w, err)
 		return
 	}
 	if err == nil && app == "" {
@@ -89,12 +93,8 @@ func (s *Server) nodeAvatarGet(w http.ResponseWriter, r *http.Request) {
 	s.nodeAvatar(w, r, app, r.URL.Query().Get("src"))
 }
 
-// nodeAvatar serves face src of Iridium app to one who reads what it shares.
+// nodeAvatar serves face src of Iridium app, the caller let already.
 func (s *Server) nodeAvatar(w http.ResponseWriter, r *http.Request, app, src string) {
-	if !s.readsShared(callerOf(r), app) {
-		forbid(w, errSharedGuest)
-		return
-	}
 	img, v, ok := s.nodeFace(r.Context(), app, src)
 	if !ok {
 		refuse(w, http.StatusNotFound, "not_found", "no avatar")
@@ -112,10 +112,13 @@ func (s *Server) nodeFace(ctx context.Context, app, src string) (img []byte, v s
 		return nil, "", false
 	}
 	q := u.Query()
-	want, of := q.Get("v"), q.Get("of")
+	want, of, far := q.Get("v"), q.Get("of"), q.Get("src")
 	ask := url.Values{}
 	if of != "" {
 		ask.Set("of", of)
+	}
+	if far != "" {
+		ask.Set("src", far)
 	}
 	if want != "" {
 		ask.Set("v", want)
@@ -124,7 +127,7 @@ func (s *Server) nodeFace(ctx context.Context, app, src string) (img []byte, v s
 	if e := ask.Encode(); e != "" {
 		there += "?" + e
 	}
-	key := "nodeface:" + app + ":" + u.EscapedPath() + "?of=" + of
+	key := "nodeface:" + app + ":" + u.EscapedPath() + "?of=" + of + "&src=" + far
 	had, hv, found, _ := s.st.Avatar(key)
 	if found && want != "" && hv == want {
 		return had, hv, true
@@ -172,8 +175,8 @@ func (s *Server) nodeFile(w http.ResponseWriter, r *http.Request, sub string) bo
 	if !ok {
 		return false
 	}
-	if !s.readsShared(callerOf(r), app) {
-		forbid(w, errSharedGuest)
+	if err := s.readsShared(callerOf(r), app); err != nil {
+		forbid(w, err)
 		return true
 	}
 	ref := r.PathValue("ref")
@@ -243,8 +246,8 @@ func (s *Server) nodeSession(w http.ResponseWriter, r *http.Request, sub string)
 	if !ok {
 		return false
 	}
-	if !s.readsShared(callerOf(r), app) {
-		forbid(w, errSharedGuest)
+	if err := s.readsShared(callerOf(r), app); err != nil {
+		forbid(w, err)
 		return true
 	}
 	id, linked := s.linkc.Of(app)
@@ -304,11 +307,16 @@ func (s *Server) nodeSession(w http.ResponseWriter, r *http.Request, sub string)
 // here who reads what it shares (manager): app's answer, its status and its body, a 2xx JSON body
 // made as named here by fix (nil: as it is). Not linked, not connected: as placeError has them.
 func (s *Server) nodeSend(w http.ResponseWriter, r *http.Request, app, path string, body, fix func(n nodeIDs, raw []byte) []byte) {
-	c := callerOf(r)
-	if !s.readsShared(c, app) {
-		forbid(w, errSharedGuest)
+	if err := s.readsShared(callerOf(r), app); err != nil {
+		forbid(w, err)
 		return
 	}
+	s.nodeSent(w, r, app, path, body, fix)
+}
+
+// nodeSent is nodeSend, r's caller let already.
+func (s *Server) nodeSent(w http.ResponseWriter, r *http.Request, app, path string, body, fix func(n nodeIDs, raw []byte) []byte) {
+	c := callerOf(r)
 	if s.linkc == nil {
 		placeError(w, errNoNode)
 		return
@@ -319,10 +327,7 @@ func (s *Server) nodeSend(w http.ResponseWriter, r *http.Request, app, path stri
 		return
 	}
 	as := s.linkLogin(c)
-	n := nodeIDs{app: app, self: s.linkc.Self(id), me: as.ID}
-	if as.ID == gate.HostID {
-		n.me = ""
-	}
+	n := s.nodeIDs(app)
 	if q := r.URL.Query(); len(q) > 0 {
 		for k, vs := range q {
 			for i, v := range vs {
@@ -418,12 +423,15 @@ func (s *Server) nodeChannel(w http.ResponseWriter, r *http.Request, sub string)
 }
 
 // nodeAsk serves r, a read of what is picked from to add an agent (GET internal/agents, roles,
-// personas) of another Iridium, there (nodeSend): for a channel of its (?channel=), or for one
-// here (?node=, the Iridium by its name or ID, as memberNode has it): what it has to add, its
-// faces as here. False: neither names another Iridium.
+// personas, apps) of another Iridium, there (nodeSend): for a channel of its (?channel=), or for
+// one here (?node=, the Iridium by its name or ID, as memberNode has it): what it has to add, its
+// faces as here. Another Iridium's person asking for one of a channel here its link shares
+// (?channel= with ?node=) reads it as this one's own would: what it sees there it may add
+// (memberAdd, nonGuestAt). False: neither names another Iridium.
 func (s *Server) nodeAsk(w http.ResponseWriter, r *http.Request, path string) bool {
 	q := r.URL.Query()
 	app, _, ok := s.remoteID(q.Get("channel"))
+	send := s.nodeSend
 	if !ok && q.Get("node") != "" {
 		node, err := s.nodeRef(q.Get("node"))
 		if err != nil {
@@ -433,14 +441,22 @@ func (s *Server) nodeAsk(w http.ResponseWriter, r *http.Request, path string) bo
 		if node == "" {
 			return false
 		}
+		// Read as this Iridium's own (its host): what that one offers this one, no one's own,
+		// and another Iridium's person has no login there.
+		if ch := q.Get("channel"); ch != "" && !s.nonGuest(callerOf(r)) && s.nonGuestAt(callerOf(r), ch) {
+			send = s.nodeSent
+			host := caller{Identity: gate.HostIdentity}
+			r = r.WithContext(context.WithValue(gate.NewContext(r.Context(), host.Identity), callerKey{}, host))
+		}
 		q.Del("node")
+		q.Del("channel") // this one's, none of that one's
 		r.URL.RawQuery = q.Encode()
 		app, ok = node, true
 	}
 	if !ok {
 		return false
 	}
-	s.nodeSend(w, r, app, path, nil, nodeJSON)
+	send(w, r, app, path, nil, nodeJSON)
 	return true
 }
 
@@ -520,14 +536,15 @@ func (s *Server) nodeSessionSend(w http.ResponseWriter, r *http.Request, app, si
 }
 
 // nodeMember serves GET and PATCH internal/members/{who} of {who}, "<node>/agent:<session>", an
-// agent of a channel another Iridium shares: its card read and edited there (nodeSend),
-// that Iridium's to allow; its faces as here. False: {who} is none.
+// agent of a channel another Iridium shares: its card read and edited there by the same ID
+// (nodeSend), that Iridium's to allow; its faces as here. False: {who} is none.
 func (s *Server) nodeMember(w http.ResponseWriter, r *http.Request) bool {
-	app, rest, ok := s.remoteID(r.PathValue("who"))
-	if !ok || !strings.HasPrefix(rest, "agent:") {
+	who := r.PathValue("who")
+	app, rest, ok := s.remoteID(who)
+	if !ok || !strings.HasPrefix(rest, ident.AgentPrefix) {
 		return false
 	}
-	s.nodeSend(w, r, app, "/v1/internal/members/"+url.PathEscape(rest), nil, nodeJSON)
+	s.nodeSend(w, r, app, "/v1/internal/members/"+url.PathEscape(who), nil, nodeJSON)
 	return true
 }
 
@@ -560,8 +577,8 @@ func (s *Server) nodeForward(w http.ResponseWriter, r *http.Request) bool {
 }
 
 // nodeMembers serves internal/channels/{id}/members (GET), …/members/{member} (PATCH, DELETE) of
-// {id}, another Iridium's channel ("<node>/<channel>"), done there (nodeSend): the member, and the
-// senders a wake-up names, as there (nodeIDs.memberThere); the answer, the channel's members, as
+// {id}, another Iridium's channel ("<node>/<channel>"), done there (nodeSend), its members and
+// the senders a wake-up names written whole on both sides; the answer, the channel's members, as
 // here (nodeIDs.members). False: {id} is none.
 func (s *Server) nodeMembers(w http.ResponseWriter, r *http.Request) bool {
 	return s.nodeMembersAt(w, r, "members")
@@ -577,26 +594,30 @@ func (s *Server) nodeMembersAt(w http.ResponseWriter, r *http.Request, sub strin
 	}
 	path := "/v1/internal/channels/" + url.PathEscape(ch) + "/" + sub
 	if m := r.PathValue("member"); m != "" {
-		n := nodeIDs{app: app}
-		if s.linkc != nil {
-			if id, linked := s.linkc.Of(app); linked {
-				n.self = s.linkc.Self(id)
-			}
+		// "self", an agent's own (docs/channels.md "称呼"): its member there, by that one's ID
+		// ("<that node>/agent:<session>", docs/node.md "身份").
+		if c := callerOf(r); m == "self" && c.session != "" {
+			m = ident.AgentOf(app, c.session)
 		}
-		path += "/" + url.PathEscape(n.memberThere(m))
+		path += "/" + url.PathEscape(m)
 	}
-	// What wakes it (PATCH, an agent added), its senders as there.
-	body := func(n nodeIDs, raw []byte) []byte {
-		var p map[string]json.RawMessage
-		var on []api.Trigger
-		if json.Unmarshal(raw, &p) != nil || json.Unmarshal(p["on"], &on) != nil || on == nil {
-			return raw
+	// An agent here putting itself in (docs/link.md "加入"): that Iridium may drive it, from before
+	// it is asked (it reads it as it lets it in); not, where it refused and had not before.
+	sid := s.joinsThere(r, sub)
+	had := sid == "" || s.st.Kept(joinedKey(app, sid)) != ""
+	if !had {
+		if err := s.st.Keep(joinedKey(app, sid), "1"); err != nil {
+			s.error(w, err)
+			return true
 		}
-		p["on"], _ = json.Marshal(n.triggers(on, n.memberThere))
-		out, _ := json.Marshal(p)
-		return out
 	}
-	s.nodeSend(w, r, app, path, body, func(n nodeIDs, raw []byte) []byte {
+	in := false
+	send := s.nodeSend
+	if sid != "" && s.holdsItself(callerOf(r), sid) {
+		send = s.nodeSent
+	}
+	send(w, r, app, path, nil, func(n nodeIDs, raw []byte) []byte {
+		in = true
 		var ms api.ChannelMembers
 		if json.Unmarshal(raw, &ms) != nil {
 			return raw
@@ -604,105 +625,67 @@ func (s *Server) nodeMembersAt(w http.ResponseWriter, r *http.Request, sub strin
 		out, _ := json.Marshal(n.members(ms))
 		return out
 	})
+	if !had && !in {
+		if err := s.st.Keep(joinedKey(app, sid), ""); err != nil {
+			s.logf("server: %s, not let in at %s: %v", sid, app, err)
+		}
+	}
 	return true
 }
 
+// holdsItself: c, the agent of session sid in a turn another Iridium called, is one this Iridium
+// runs for that one (linkPeer.Owns, driven:): that Iridium holds it, and may put it in a channel
+// of any Iridium linked here, whose own rules let it in or not (joinsItself there; docs/link.md
+// "加入"). Nothing else of that Iridium goes on to a third (readsShared), nor a session of this
+// one's own.
+func (s *Server) holdsItself(c caller, sid string) bool {
+	ir := s.calledAt(c)
+	if ir == "" || c.session != sid || s.links == nil {
+		return false
+	}
+	l, ok := s.links.Get(ir)
+	return ok && linkPeer{s: s, l: l}.Owns(sid)
+}
+
+// joinsThere is the session of r's caller, an agent here, where r puts it in another Iridium's
+// channel (POST …/members session=<its own>); "" none.
+func (s *Server) joinsThere(r *http.Request, sub string) string {
+	c := callerOf(r)
+	var req api.NewMember
+	if r.Method != http.MethodPost || sub != "members" || r.PathValue("member") != "" || c.session == "" || !peekJSON(r, &req) || req.Session != c.session {
+		return ""
+	}
+	return c.session
+}
+
 // members is ms, a channel's members as Iridium app gives them, as here: its id "<app>/<id>",
-// each member as a user of app's is here (memberHere; this one's own as they are, else their node
-// said), what wakes an agent by the same names; nothing of a place there. Those archived as
-// they are, by the same names.
+// each member, app and login by its ID as it is (one not this one's own, its node said); nothing
+// of a place there.
 func (n nodeIDs) members(ms api.ChannelMembers) api.ChannelMembers {
 	ms.Channel = n.app + "/" + ms.Channel
-	if ms.Me != "" {
-		ms.Me, _ = n.memberHere(ms.Me)
-	}
 	for _, l := range [][]api.ChannelMember{ms.Members, ms.Archived} {
 		for i := range l {
 			m := &l[i]
-			here, own := n.memberHere(m.Member)
-			m.Member, m.Cwd, m.Computer, m.Node = here, "", "", ""
-			if !own {
-				m.Node = n.app
-			}
-			if m.On != nil {
-				m.On = n.triggers(m.On, func(e string) string { x, _ := n.memberHere(e); return x })
+			m.Cwd, m.Computer, m.Node = "", "", ""
+			if !n.own(m.Member) {
+				m.Node = n.nodeOf(m.Member)
 			}
 			if m.Avatar != "" {
 				m.Avatar = nodeFaceURL(n.app, m.Avatar)
 			}
 		}
 	}
-	// The apps and logins among its people: an app of app's by "<app>/<id>", its all and each
-	// login as members are (memberHere), one not this one's own of its node.
 	for i := range ms.Apps {
-		a := &ms.Apps[i]
-		a.ID, a.Avatar = n.app+"/"+a.ID, nodeFaceURL(n.app, a.Avatar)
-		a.Member, _ = n.memberHere(a.Member)
+		ms.Apps[i].Avatar = nodeFaceURL(n.app, ms.Apps[i].Avatar)
 	}
 	for i := range ms.Logins {
 		l := &ms.Logins[i]
-		here, own := n.memberHere(l.Member)
-		l.App, l.Member, l.Avatar = n.app+"/"+l.App, here, nodeFaceURL(n.app, l.Avatar)
-		if !own {
-			l.Node = n.app
+		l.Avatar = nodeFaceURL(n.app, l.Avatar)
+		if !n.own(l.Member) {
+			l.Node = n.nodeOf(l.Member)
 		}
 	}
 	return ms
-}
-
-// memberHere is member m of a channel of Iridium app (or a sender a wake-up names) as here: the
-// user it is there (an agent "agent:<session>", a person of its pages by its login, a login of an
-// app "<app>/<login>") as a user of app's is here (user: "<app>/<id>", this one's own as it is:
-// own); everyone and every agent as they are.
-func (n nodeIDs) memberHere(m string) (here string, own bool) {
-	if m == "" || m == channel.Everyone || m == api.AnyAgent {
-		return m, false
-	}
-	if login, ok := strings.CutPrefix(m, gate.WebApp+"/"); ok && login != "*" {
-		m = login
-	}
-	// All who speak from this one, its app there whole: an app of app's as any ("<app>/<self>/*",
-	// memberThere's "<self>/*"), no login of this one's.
-	if n.self != "" && m == channel.AppMember(n.self) {
-		return n.app + "/" + m, false
-	}
-	return n.user(m)
-}
-
-// memberThere is memberHere the other way: one of app's as a member there ("<app>/agent:<s>" as
-// "agent:<s>", a person of its pages "<app>/<login>" as "ir_web/<login>"), one of this one's as
-// its login there ("<self>/<id>").
-func (n nodeIDs) memberThere(m string) string {
-	if m == "" || m == channel.Everyone || m == api.AnyAgent {
-		return m
-	}
-	if rest, ok := strings.CutPrefix(m, n.app+"/"); ok {
-		if strings.HasPrefix(rest, "agent:") || strings.Contains(rest, "/") {
-			return rest
-		}
-		return gate.WebApp + "/" + rest
-	}
-	if login, ok := strings.CutPrefix(m, gate.WebApp+"/"); ok && login != "*" {
-		m = login
-	}
-	return n.self + "/" + m
-}
-
-// triggers is on with the senders its messages' wake-ups name made by f.
-func (n nodeIDs) triggers(on []api.Trigger, f func(string) string) []api.Trigger {
-	out := make([]api.Trigger, len(on))
-	for i, t := range on {
-		if t.Message != nil {
-			m := *t.Message
-			m.From = make([]string, len(t.Message.From))
-			for j, e := range t.Message.From {
-				m.From[j] = f(e)
-			}
-			t.Message = &m
-		}
-		out[i] = t
-	}
-	return out
 }
 
 // nodeAnswer is what another Iridium answered a call made there for one here (nodeGet) that it
@@ -717,8 +700,8 @@ func (e *nodeAnswer) Error() string { return fmt.Sprintf("%d %s", e.status, byte
 // nodeGet reads path of Iridium app as the login there of c, one here who reads what it shares,
 // into out: a refusal there a *nodeAnswer.
 func (s *Server) nodeGet(ctx context.Context, c caller, app, path string, out any) error {
-	if !s.readsShared(c, app) {
-		return errSharedGuest
+	if err := s.readsShared(c, app); err != nil {
+		return err
 	}
 	if s.linkc == nil {
 		return errNoNode
@@ -788,7 +771,7 @@ func (s *Server) roleFromNode(ctx context.Context, c caller, app, sid string, r 
 		return nodeCard{}, fmt.Errorf("%w: a channel with no agent of its own is no role", session.ErrBadRequest)
 	}
 	var card api.MemberCard
-	if err := s.nodeGet(ctx, c, app, "/v1/internal/members/"+url.PathEscape(store.AgentMember(sid)), &card); err != nil {
+	if err := s.nodeGet(ctx, c, app, "/v1/internal/members/"+url.PathEscape(ident.AgentOf(app, sid)), &card); err != nil {
 		return nodeCard{}, err
 	}
 	model := cmp.Or(st.Pick, st.Model)

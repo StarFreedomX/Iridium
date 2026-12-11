@@ -34,7 +34,7 @@ function useAnswer(session: string, toasts = true) {
   const answer = async (a: Ask, r: Reply) => {
     setBusy(a.requestId);
     try {
-      await api.answer(session, { card: a.card?.id ?? `ask:${session}:${a.requestId}`, ...r } satisfies CardAnswer);
+      await api.answer(session, { card: a.card.id, ...r } satisfies CardAnswer);
       setLeaving(a.requestId);
       setTimeout(() => setLeaving(null), 140);
       if (toasts && a.kind === "permission") toast(r.option === "deny" ? t("toast.denied") : t("toast.allowed"), { description: r.option === "always" ? t("ask.always") : undefined });
@@ -52,14 +52,13 @@ function useAnswer(session: string, toasts = true) {
  *  else what it waits on. A guest answers the questions of turns it began alone, which are
  *  exactly its needs (the stream's "needs", as GET needs); a plan or a tool approval is a
  *  non-guest member's. */
-export function useWait(session: string, a: Ask): string | undefined {
+export function useWait(a: Ask): string | undefined {
   const full = useManages();
   const needs = useCarried<Needs>("needs");
   if (full) return undefined;
   if (a.kind !== "question") return t("ask.waitNonGuest");
   if (!needs) return "";
-  const id = a.card?.id ?? `ask:${session}:${a.requestId}`;
-  return needs.pending.some((c) => c.id === id) ? undefined : t("ask.waitAsker");
+  return needs.pending.some((c) => c.id === a.card.id) ? undefined : t("ask.waitAsker");
 }
 
 /** An ask in the conversation, among its agent's words (kumo, 2026-11-27: in it, not over the
@@ -70,7 +69,7 @@ export function useWait(session: string, a: Ask): string | undefined {
 export function AskInline({ session, ask, cwd, off, far }: { session: string; ask: Ask; cwd: string; off?: boolean; far?: { mine: boolean } }) {
   const { busy, answer } = useAnswer(session, false);
   const b = busy === ask.requestId;
-  const own = useWait(session, ask);
+  const own = useWait(ask);
   const wait = far ? (ask.kind !== "question" ? t("ask.waitFar") : far.mine ? undefined : t("ask.waitAsker")) : own;
   return (
     <div inert={off} role="alertdialog" aria-label={titleOf(ask)} className={cn("@container rounded-lg border border-edge p-2.5 pl-3", off && "opacity-60")}>
@@ -142,7 +141,7 @@ export function Asks({ session, asks, cwd, confirms = [] }: { session: string; a
       ))}
       {asks.map((a) => (
         <CardFrame key={a.requestId} leaving={leaving === a.requestId} label={titleOf(a)}>
-          <AskBody session={session} a={a} cwd={cwd} busy={busy === a.requestId} send={(r) => void answer(a, r)} />
+          <AskBody a={a} cwd={cwd} busy={busy === a.requestId} send={(r) => void answer(a, r)} />
         </CardFrame>
       ))}
     </div>
@@ -150,8 +149,8 @@ export function Asks({ session, asks, cwd, confirms = [] }: { session: string; a
 }
 
 /** An ask's card inside its frame, its keys, or what it waits on (useWait). */
-function AskBody({ session, a, cwd, busy, send }: { session: string; a: Ask; cwd: string; busy: boolean; send: (r: Reply) => void }) {
-  const wait = useWait(session, a);
+function AskBody({ a, cwd, busy, send }: { a: Ask; cwd: string; busy: boolean; send: (r: Reply) => void }) {
+  const wait = useWait(a);
   return a.kind === "question" ? <Question a={a} busy={busy} wait={wait} send={send} /> : <Decide a={a} cwd={cwd} busy={busy} wait={wait} send={send} />;
 }
 
@@ -194,9 +193,20 @@ function Decide({ a, cwd, busy, wait, send }: { a: Ask; cwd: string; busy: boole
         mono={a.kind === "permission"}
         open={open}
         setOpen={setOpen}
-        // A step asked with the agent's reason (POST …/confirm, session/approval.go): said under
-        // it, before the keys, not only in its details, so the one asked sees why.
-        extra={a.kind === "permission" && a.description ? <p className="m-0 text-xs text-ink-3 [overflow-wrap:anywhere]">{a.description}</p> : undefined}
+        // A step asked with the agent's reason (POST …/confirm, session/approval.go), and any
+        // escalation note from an agent approver: shown before the keys.
+        extra={
+          a.kind === "permission" && (a.description || a.escalated) ? (
+            <div className="flex flex-col gap-0.5 text-xs text-ink-3 [overflow-wrap:anywhere]">
+              {a.description && <p className="m-0">{a.description}</p>}
+              {a.escalated && (
+                <p className="m-0 text-ink-2">
+                  {a.escalated.reason ? t("ask.escalatedWhy", { name: a.escalated.name || "", reason: a.escalated.reason }) : t("ask.escalated", { name: a.escalated.name || "" })}
+                </p>
+              )}
+            </div>
+          ) : undefined
+        }
         keys={
           wait !== undefined ? (
             <span className="flex h-8 items-center text-xs text-ink-3 pointer-coarse:h-10">{wait}</span>

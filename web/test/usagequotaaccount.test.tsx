@@ -4,7 +4,7 @@
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, test } from "vitest";
-import type { AgentQuota, PeerQuota } from "../src/api/types.gen";
+import type { AgentQuota } from "../src/api/types.gen";
 import { t } from "../src/i18n";
 import { UsageQuota } from "../src/usagequota";
 
@@ -44,46 +44,4 @@ test("one account's windows, no account in their names", () => {
     `Gemini ${t("quota.weekly")}`,
   ]);
   expect(host.textContent).not.toMatch(/账号|Account|example/);
-});
-
-test("multi-server quotas group local and linked peers separately and respect hidden harnesses", () => {
-  const qs: AgentQuota[] = [
-    { agent: "claude", windows: [{ group: "session", percent: 45 }], at: 1, live: true },
-  ];
-  const peers: PeerQuota[] = [
-    {
-      id: "peer-gserv",
-      name: "StarFX-GServ",
-      at: 2,
-      agents: [
-        { agent: "agy", windows: [{ group: "session", model: "Gemini", percent: 20 }], at: 2, live: true },
-        { agent: "codex", windows: [{ group: "weekly", percent: 85 }], at: 2, live: true },
-      ],
-    },
-  ];
-  const host = document.createElement("div");
-  document.body.append(host);
-  const root = createRoot(host);
-  roots.push(root);
-  act(() =>
-    root.render(
-      <UsageQuota
-        qs={qs}
-        hour={undefined}
-        week={undefined}
-        hidden={new Set(["codex"])}
-        order={[]}
-        color={() => undefined}
-        name={(id) => id}
-        selfName="Otae-1"
-        peers={peers}
-        peerMeta={(id) => (id === "peer-gserv" ? { stale: "12:40 缓存" } : undefined)}
-      />,
-    ),
-  );
-  expect(host.textContent).toContain("Otae-1");
-  expect(host.textContent).toContain("StarFX-GServ");
-  expect(host.textContent).toContain("12:40 缓存");
-  const rows = [...host.querySelectorAll("[role=meter]")].map((m) => m.getAttribute("aria-label"));
-  expect(rows).toEqual([`Claude ${t("quota.session")}`, `Gemini ${t("quota.session")}`]);
 });

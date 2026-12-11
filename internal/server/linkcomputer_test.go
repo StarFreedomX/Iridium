@@ -1,8 +1,12 @@
 package server
 
 import (
+	"bytes"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"image"
+	"image/png"
 	"net/http"
 	"net/url"
 	"os"
@@ -16,9 +20,13 @@ import (
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/config"
 	"github.com/kumoSleeping/iridium/internal/gate"
+	"github.com/kumoSleeping/iridium/internal/ident"
+	serverlink "github.com/kumoSleeping/iridium/internal/link"
 	"github.com/kumoSleeping/iridium/internal/place"
+	"github.com/kumoSleeping/iridium/internal/satori"
 	"github.com/kumoSleeping/iridium/internal/session"
 	"github.com/kumoSleeping/iridium/internal/sessions"
+	"github.com/kumoSleeping/iridium/internal/store"
 	"github.com/kumoSleeping/iridium/internal/term"
 )
 
@@ -219,11 +227,11 @@ func TestFarAgentCallersComputer(t *testing.T) {
 	for _, who := range []string{r.other, r.guest} {
 		r.call(who)
 		code, raw := r.sh("cat note.txt")
-		if code != http.StatusForbidden || !strings.Contains(raw, "owner only") {
+		if code != http.StatusForbidden || !strings.Contains(raw, "used by its owner") {
 			t.Fatalf("%s's turn, ir sh box: %d %s", who, code, raw)
 		}
 		code, raw = r.link(r.secret)
-		if code != http.StatusForbidden || !strings.Contains(raw, "owner only") {
+		if code != http.StatusForbidden || !strings.Contains(raw, "used by its owner") {
 			t.Fatalf("%s's turn, outside: %d %s", who, code, raw)
 		}
 		if ns := r.grants(); len(ns) != 0 {
@@ -356,10 +364,10 @@ func TestFarAgentCallersFiles(t *testing.T) {
 		if code, raw := r.ir("GET", listing, nil); code != http.StatusForbidden {
 			t.Fatalf("%s's turn, box listed: %d %s", who, code, raw)
 		}
-		if code, raw := cp("box@Bee:"+filepath.Join(r.g.root, "note.txt"), r.atA(filepath.Join(here, "theirs.txt"))); code != http.StatusForbidden || !strings.Contains(raw, "owner only") {
+		if code, raw := cp("box@Bee:"+filepath.Join(r.g.root, "note.txt"), r.atA(filepath.Join(here, "theirs.txt"))); code != http.StatusForbidden || !strings.Contains(raw, "used by its owner") {
 			t.Fatalf("%s's turn, ir cp from box: %d %s", who, code, raw)
 		}
-		if code, raw := cp(r.atA(filepath.Join(here, "up.txt")), "box@Bee:"+filepath.Join(r.g.root, "theirs.txt")); code != http.StatusForbidden || !strings.Contains(raw, "owner only") {
+		if code, raw := cp(r.atA(filepath.Join(here, "up.txt")), "box@Bee:"+filepath.Join(r.g.root, "theirs.txt")); code != http.StatusForbidden || !strings.Contains(raw, "used by its owner") {
 			t.Fatalf("%s's turn, ir cp to box: %d %s", who, code, raw)
 		}
 		if ns := r.grants(); len(ns) != 0 {
@@ -498,7 +506,7 @@ func TestFarTurnToldNotAsked(t *testing.T) {
 	// The one list: what kumo's turn of an agent B runs is told at B, with B's host before it.
 	who, _ := r.b.s.gate().Endpoint(r.kumo)
 	own := r.b.agentOf(r.b.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: place.At("", r.b.s.ownName()) + ":" + r.b.work}))
-	_, local, _ := relayFacts{r.b.s}.Computers(own, who.Identity())
+	_, local, _ := relayFacts{r.b.s}.Computers(own, r.b.s.gate().IdentityOf(who))
 	_, far, _ := a.s.farComputersFor(r.far, call.Ir, gate.Identity{})
 	if len(local) == 0 || len(far) == 0 || far[0].Name != "host@Bravo" || !slices.Equal(far[1:], local) {
 		t.Fatalf("told in the turn B called: %+v; in one of B's own: %+v", far, local)
@@ -529,4 +537,267 @@ func TestFarTurnToldNotAsked(t *testing.T) {
 	if at, err := a.s.placeRef(c, "box@Charlie"); err != nil || at.Kind != placeCaller || at.ID != "box@Charlie" {
 		t.Fatalf("box@Charlie: %+v %v", at, err)
 	}
+}
+
+// In a turn B called, A's agent's GitHub is its person's at B, as B decides for one of its own
+// agents in that person's turn: the token B gives. The secrets are A's own, as before: one it asks
+// for stored at A, its outcome read there; one it uses confirmed at A.
+func TestFarAgentCallerCredentials(t *testing.T) {
+	t.Parallel()
+	r := newFarRig(t)
+	kumo, other := r.b.s.personID(r.kumo), r.b.s.personID(r.other)
+	if err := r.b.s.st.PutGitHub(store.GitHub{Member: kumo, Login: "caller-hub", ID: 7}, "bound-for-this-test"); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.b.s.st.PutGitHub(store.GitHub{Member: other, Login: "other-hub", ID: 8}, "another-test-binding"); err != nil {
+		t.Fatal(err)
+	}
+	r.call(r.kumo)
+	code, body := r.ir("GET", "/v1/internal/github", nil)
+	var bindings api.GitHubList
+	if code != 200 || json.Unmarshal([]byte(body), &bindings) != nil || bindings.Turn != kumo {
+		t.Fatalf("caller's binding list: HTTP %d, turn %q", code, bindings.Turn)
+	}
+	var token api.GitHubToken
+	code, body = r.ir("GET", "/v1/internal/github/token", nil)
+	if code != 200 || json.Unmarshal([]byte(body), &token) != nil || token.Member != kumo || token.Token != "bound-for-this-test" {
+		t.Fatalf("caller's GitHub helper: HTTP %d", code)
+	}
+	// Another's in a non-guest's turn, as a local agent's.
+	code, body = r.ir("GET", "/v1/internal/github/token?user=other-hub", nil)
+	if code != 200 || json.Unmarshal([]byte(body), &token) != nil || token.Member != other {
+		t.Fatalf("another's GitHub in a non-guest's turn: HTTP %d", code)
+	}
+	var pending api.Pending
+	code, body = r.ir("PUT", "/v1/internal/secrets/REQUESTED", api.SetSecret{})
+	if code != 202 || json.Unmarshal([]byte(body), &pending) != nil {
+		t.Fatalf("its request: HTTP %d", code)
+	}
+	poll := "/v1/internal/needs/" + pending.Need.ID
+	r.a.want(200, "web", "POST", poll, api.NeedAnswer{Allow: true, Value: "typed-in-at-A"}, nil)
+	if code, body = r.ir("GET", poll+"?wait=1", nil); code != 200 || !strings.Contains(body, `"allowed"`) {
+		t.Fatalf("its outcome: HTTP %d %s", code, body)
+	}
+	if _, err := r.a.s.st.Secret("REQUESTED"); err != nil {
+		t.Fatalf("stored at A: %v", err)
+	}
+	if _, err := r.b.s.st.Secret("REQUESTED"); !errors.Is(err, store.ErrNoSecret) {
+		t.Fatal("stored at B")
+	}
+	if code, _ := r.ir("POST", "/v1/internal/secrets/use", api.UseSecrets{Names: []string{"REQUESTED"}, Command: "fixture"}); code != 202 {
+		t.Fatalf("its use, confirmed at A: HTTP %d", code)
+	}
+	r.done(r.kumo)
+	r.call(r.guest)
+	if code, _ := r.ir("GET", "/v1/internal/github/token", nil); code != 204 {
+		t.Fatalf("unbound guest's GitHub helper: HTTP %d", code)
+	}
+	if code, _ := r.ir("GET", "/v1/internal/github/token?user=caller-hub", nil); code != 403 {
+		t.Fatalf("guest selecting another binding: HTTP %d", code)
+	}
+	r.done(r.guest)
+}
+
+// A channel's row in the list carries the lamp of its member another Iridium runs, lit while it
+// works for that channel and out at its turn's end; the session is no row of its own, and another
+// channel it is in is not lit by it. The side's Running the same.
+func TestFarChannelMemberLamp(t *testing.T) {
+	t.Parallel()
+	r := newFarRig(t)
+	var other api.ChannelMembers
+	ch := r.b.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: place.At("", r.b.s.ownName()) + ":" + r.b.work, Text: "second"})
+	r.b.want(200, "web", "POST", "/v1/internal/channels/"+ch+"/members", api.NewMember{Session: r.far}, &other)
+	check := func(running bool) {
+		t.Helper()
+		for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+			var rows []api.Session
+			_ = json.Unmarshal(r.b.s.hub.Get("list"), &rows)
+			lamps := map[string]api.Status{}
+			for _, row := range rows {
+				if row.ID == r.far {
+					t.Fatal("linked session became a list row")
+				}
+				for _, a := range row.Agents {
+					if a.Session == r.far && a.Agent == api.AgentClaude {
+						lamps[row.ID] = a.Status
+					}
+				}
+			}
+			if len(lamps) == 2 && (lamps[r.ch] == api.StatusRunning) == running && lamps[ch] == "" && (running || lamps[r.ch] == "") {
+				var side api.Side
+				if code := r.b.doWith(r.b.s.webToken, "GET", "/v1/internal/side", nil, &side, http.Header{"Satori-Platform": {r.b.s.self}, "Satori-User-ID": {r.kumo}}); code != 200 {
+					t.Fatalf("GET internal/side: HTTP %d", code)
+				}
+				inRun := slices.ContainsFunc(side.Running, func(s api.SideRow) bool { return s.ID == r.ch })
+				otherRun := slices.ContainsFunc(side.Running, func(s api.SideRow) bool { return s.ID == ch })
+				if inRun == running && !otherRun {
+					return
+				}
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("channel lamps %v, wanted running=%t for %s alone", lamps, running, r.ch)
+			}
+		}
+	}
+	r.call(r.kumo)
+	check(true)
+	r.done(r.kumo)
+	check(false)
+}
+
+// In a turn B called, A's agent names a channel of C, an Iridium A links (not B): "<C>/<channel>"
+// stays at A (pathIDAt), never sent on to B as one of B's. B holds the session (A runs it for B):
+// it may put it in C's channel, C letting it in as it shares that channel with A (holdsItself,
+// joinsItself there); nothing else of B's call goes on to C (errThirdHop).
+func TestFarAgentThirdHop(t *testing.T) {
+	t.Parallel()
+	r := newFarRig(t)
+	c := start(t)
+	pairBoth(t, c, r.a)
+	g, err := c.s.st.CreateWorkspace("g", c.work+"/g")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var made satori.Channel
+	c.wantSat(200, "web", "channel.create", map[string]any{"data": map[string]any{"name": "room"}, "_data": map[string]any{"cwd": atHost(c.work)}}, &made)
+	c.s.st.Assign(made.ID, g, true)
+	c.want(200, "socket", "PATCH", "/v1/internal/serverlinks/"+c.s.links.List()[0].ID, api.ServerLinkPatch{Groups: &[]int64{g}}, nil)
+	room := "/v1/internal/channels/" + url.PathEscape(c.s.self+"/"+made.ID) + "/members"
+	r.call(r.kumo)
+	defer r.done(r.kumo)
+	if code, raw := r.ir("GET", room, nil); code != 403 || !strings.Contains(raw, errThirdHop.Reason) {
+		t.Fatalf("C's members read in B's turn: %d %s", code, raw)
+	}
+	if code, raw := r.ir("POST", room, api.NewMember{Session: r.far}); code != 200 || !c.s.ch.In(made.ID, r.far) {
+		t.Fatalf("B's session into C's channel: %d %s", code, raw)
+	}
+}
+
+// A session of A's own that put itself in B's channel is A's, not B's to hold: in a turn B called,
+// it goes into no channel of C, an Iridium A links (holdsItself: not driven for B).
+func TestOwnSessionNotTakenOn(t *testing.T) {
+	t.Parallel()
+	a, b, c := start(t), start(t), start(t)
+	pairBoth(t, a, b)
+	// C and A both ways, by hand: pairBoth takes A's first Iridium for C's.
+	c.s.linkOrigin = c.base
+	pairLink(t, c, a)
+	for end := time.Now().Add(15 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		if id, ok := a.s.linkc.Of(c.s.self); ok && a.s.linkc.Online(id) {
+			break
+		}
+		if time.Now().After(end) {
+			t.Fatal("A never linked back to C")
+		}
+	}
+	share := func(l *live) string {
+		g, err := l.s.st.CreateWorkspace("g", l.work+"/g")
+		if err != nil {
+			t.Fatal(err)
+		}
+		var made satori.Channel
+		l.wantSat(200, "web", "channel.create", map[string]any{"data": map[string]any{"name": "room"}, "_data": map[string]any{"cwd": atHost(l.work)}}, &made)
+		l.s.st.Assign(made.ID, g, true)
+		l.want(200, "socket", "PATCH", "/v1/internal/serverlinks/"+l.s.links.List()[0].ID, api.ServerLinkPatch{Groups: &[]int64{g}}, nil)
+		return made.ID
+	}
+	inB, inC := share(b), share(c)
+	home := a.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: atHost(a.work), Text: "first"})
+	a.waitReply("web", home, "ok: first")
+	sid := a.agentOf(home)
+	a.want(200, "agent-in:"+sid, "POST", "/v1/internal/channels/"+url.PathEscape(b.s.self+"/"+inB)+"/members", api.NewMember{Session: sid}, nil)
+	b.wantSat(200, "web", "message.create", map[string]any{"channel_id": inB, "content": `<at id="` + ident.AgentOf(b.s.self, sid) + `"/> HOLD`}, nil)
+	for end := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		if call, ok := a.s.route.WorkChannel(sid); ok && call.Ir != "" {
+			break
+		}
+		if time.Now().After(end) {
+			t.Fatal("B's turn not seen at A")
+		}
+	}
+	var raw string
+	if code := a.do("agent-in:"+sid, "POST", "/v1/internal/channels/"+url.PathEscape(c.s.self+"/"+inC)+"/members", api.NewMember{Session: sid}, &raw); code != 403 || c.s.ch.In(inC, sid) {
+		t.Fatalf("A's own session into C's channel in B's turn: %d %s", code, raw)
+	}
+}
+
+// Rule one (kumo #760, #823: what one sees one may use): A's person in a channel B shares with A
+// adds to it as B's own people do: B's + lists the Iridiums B links (C, its shares), reads C's
+// agents through B, and puts one of C's in B's channel, run by C for B. In a channel B does not
+// share, none of it.
+func TestFarChannelAddsLikeHere(t *testing.T) {
+	t.Parallel()
+	a, b, c := start(t), start(t), start(t)
+	pairBoth(t, a, b)
+	// C runs agents for B, paired as west (pairLink pairs as east, A's name at B).
+	c.s.linkOrigin = c.base
+	c.want(200, "socket", "POST", "/v1/internal/serverlinks", serverlink.NewLink{Name: "Bee", URL: b.base, As: "west",
+		Offered: []serverlink.OfferState{{Login: "claude", Agent: api.AgentClaude}}}, nil)
+	for end := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		var ns api.Needs
+		b.want(200, "socket", "GET", "/v1/internal/needs", nil, &ns)
+		if i := slices.IndexFunc(ns.Pending, func(n api.Need) bool { return n.Kind == api.NeedAppJoin && n.Name == "west" }); i >= 0 {
+			b.want(200, "socket", "POST", "/v1/internal/needs/"+ns.Pending[i].ID, api.NeedAnswer{Allow: true}, nil)
+			break
+		}
+		if time.Now().After(end) {
+			t.Fatal("no pairing need at B")
+		}
+	}
+	for end := time.Now().Add(15 * time.Second); !b.s.far.Remote(c.s.self).Online(); time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatal("C never served B")
+		}
+	}
+	room := func(name string) string {
+		var made satori.Channel
+		b.wantSat(200, "web", "channel.create", map[string]any{"data": map[string]any{"name": name}, "_data": map[string]any{"cwd": atHost(b.work)}}, &made)
+		return made.ID
+	}
+	g, err := b.s.st.CreateWorkspace("g", b.work+"/g")
+	if err != nil {
+		t.Fatal(err)
+	}
+	shared, apart := room("shared"), room("apart")
+	b.s.st.Assign(shared, g, true)
+	b.want(200, "socket", "PATCH", "/v1/internal/serverlinks/"+b.s.links.List()[0].ID, api.ServerLinkPatch{Groups: &[]int64{g}}, nil)
+	at := func(ch string) string { return url.QueryEscape(b.s.self + "/" + ch) }
+
+	var apps api.Apps
+	a.want(200, "web", "GET", "/v1/internal/apps?channel="+at(shared), nil, &apps)
+	if i := slices.IndexFunc(apps.Apps, func(x api.App) bool { return x.ID == c.s.self }); i < 0 || len(apps.Apps[i].Shares) == 0 || !apps.Apps[i].Far {
+		t.Fatalf("C in B's + of a shared channel: %+v", apps.Apps)
+	}
+	// C's own face, as B names it (nodes/<C>/avatar?src=…), read at A through B (nodeFacePath).
+	var pic bytes.Buffer
+	if err := png.Encode(&pic, image.NewRGBA(image.Rect(0, 0, 2, 2))); err != nil {
+		t.Fatal(err)
+	}
+	c.want(204, "socket", "PUT", "/v1/internal/face", map[string]string{"avatar": base64.StdEncoding.EncodeToString(pic.Bytes())}, nil)
+	viaB := "/v1/internal/nodes/" + url.PathEscape(c.s.self) + "/avatar?src=" + url.QueryEscape("/v1/internal/face")
+	a.want(200, "web", "GET", "/v1/internal/nodes/"+url.PathEscape(b.s.self)+"/avatar?src="+url.QueryEscape(viaB), nil, nil)
+	var kinds []api.AgentInfo
+	a.want(200, "web", "GET", "/v1/internal/agents?channel="+at(shared)+"&node="+c.s.self, nil, &kinds)
+	if len(kinds) == 0 {
+		t.Fatal("C's agents through B: none")
+	}
+	var ms api.ChannelMembers
+	a.want(200, "web", "POST", "/v1/internal/channels/"+at(shared)+"/members", api.NewMember{Node: c.s.self, Agent: "claude", Nick: "far"}, &ms)
+	if i := slices.IndexFunc(ms.Members, func(m api.ChannelMember) bool { return m.Shown == "far" }); i < 0 || b.s.far.Far(ms.Members[i].Session) != c.s.self {
+		t.Fatalf("C's agent in B's channel: %+v", ms.Members)
+	}
+
+	// One of B's Bots among its people, as B names it.
+	bot := b.newApp("bot")
+	bots := []string{b.s.self + "/*", b.s.appMember(bot.App.ID)}
+	a.want(200, "web", "PUT", "/v1/internal/channels/"+at(shared)+"/people", api.People{People: bots}, nil)
+	if got := b.s.ch.People(shared); !slices.Contains(got, b.s.appMember(bot.App.ID)) {
+		t.Fatalf("B's Bot among the people: %v", got)
+	}
+
+	a.want(200, "web", "GET", "/v1/internal/apps?channel="+at(apart), nil, &apps)
+	if i := slices.IndexFunc(apps.Apps, func(x api.App) bool { return x.ID == c.s.self }); i >= 0 && len(apps.Apps[i].Shares) > 0 {
+		t.Fatalf("C's shares, a channel not shared: %+v", apps.Apps[i])
+	}
+	a.want(403, "web", "GET", "/v1/internal/agents?channel="+at(apart)+"&node="+c.s.self, nil, nil)
 }

@@ -2,8 +2,9 @@
 // keeps one as written; the page draws it as a card (forwardcard.tsx), pure here for tests. Each message of it: who said it, its words, and the
 // forwards inside it, opened level by level.
 import { parse, type El } from "../satori";
+import { fencedAt } from "./codeparts";
 import type { Msg } from "./channel/lib";
-import { agentID } from "../who";
+import { agentID, scriptID } from "../who";
 
 /** A file of a forwarded message: a file of the message the forward is in (its ref among that
  *  message's files; docs/channels.md "合并转发"), its name, what it is drawn as (the element's
@@ -30,10 +31,8 @@ function endOf(text: string, from: number): number {
 
 /** Whether text's position at is in Markdown code (a fenced block, an inline span). */
 function inCode(text: string, at: number): boolean {
+  if (fencedAt(text)(at)) return true;
   const head = text.slice(0, at);
-  let fenced = false;
-  for (const line of head.split("\n")) if (/^\s*(```|~~~)/.test(line)) fenced = !fenced;
-  if (fenced) return true;
   return (head.slice(head.lastIndexOf("\n") + 1).match(/`/g)?.length ?? 0) % 2 === 1;
 }
 
@@ -172,7 +171,7 @@ export function fwdMsgOf(m: Msg, who?: string, owners?: Map<string, string>): Fw
   const a = m.author;
   const w = msgWords(m);
   const name = who ?? (a.kind === "agent" ? a.nick || a.name : a.kind === "person" || a.kind === "script" ? a.name : "");
-  const user = a.kind === "agent" ? agentID(a) : a.kind === "person" ? a.id : a.kind === "script" ? `script:${a.name}` : "";
+  const user = a.kind === "agent" ? agentID(a) : a.kind === "person" ? a.id : a.kind === "script" ? scriptID(a.name) : "";
   // Its own: not those its forwards' messages carry (they are its files too).
   const inside = fwdFileRefs(w.forwards);
   const own = m.files.filter((f) => !inside.has(f.ref));

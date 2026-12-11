@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 
 	"github.com/kumoSleeping/iridium/internal/api"
@@ -65,6 +66,11 @@ func (s *Server) sessionArg(ctx context.Context, c caller, arg string) (string, 
 		}
 		hits = append(hits, ss.ID)
 	}
+	// A session driven for the calling node has no row here. Include the agent's own
+	// session in its prefix matches so that ambiguity is checked as usual.
+	if strings.HasPrefix(c.session, arg) && !slices.Contains(hits, c.session) && s.calledAt(c) != "" {
+		hits = append(hits, c.session)
+	}
 	switch len(hits) {
 	case 0:
 		// An agent naming another of a channel it is in by what calls it (an interrupt; kumo,
@@ -103,7 +109,7 @@ func (s *Server) withSessionArg(r *http.Request) (*http.Request, error) {
 // Resolve: satori.Resolver, an id as sessionArg takes it (a row of the list: a session or a
 // channel).
 func (b satoriBackend) Resolve(ctx context.Context, c satori.Caller, id string) (string, error) {
-	return b.s.sessionArg(ctx, callerAs(c), id)
+	return b.s.sessionArg(ctx, b.s.callerAs(c), id)
 }
 
 // peerByNick is the session of the agent called nick (an @ before it or not: what calls it in
