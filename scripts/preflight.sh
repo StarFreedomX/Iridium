@@ -1,8 +1,10 @@
 #!/bin/sh
 # What CI and release.yml check, on a clean checkout of HEAD, before a push: a file left out of a
-# commit (untracked, or caught by .gitignore) fails here, not on GitHub. Then a release is one push:
+# commit (untracked, or caught by .gitignore) fails here, not on GitHub. Day-to-day beta pushes run
+# scripts/preflight.sh without IRIDIUM_RELEASE (checking existing changelogs' form only); a stable
+# release checks the release's changelog when HEAD carries a stable v* tag or IRIDIUM_RELEASE is set:
 #
-#   scripts/preflight.sh && git push origin main vX.Y.Z
+#   IRIDIUM_RELEASE=next scripts/preflight.sh
 #
 # release.yml runs the same checks before it publishes, so there is no CI run to wait for first.
 # The checkout is kept between runs (PREFLIGHT_DIR, default ~/.cache/iridium-preflight), reset to
@@ -40,18 +42,26 @@ git clean -q -ffdx -e /web/node_modules/
 
 logs=$(mktemp -d)
 trap 'rm -rf "$logs"' EXIT
-# A release follows: the version it will be (HEAD's tag, else the next patch; IRIDIUM_RELEASE=0.3.0
-# names another) has its changelog, in form (docs/changelog.md). Said first, a second's work; the
-# rest is checked all the same (a change before its release has none yet), and it fails at the end.
-export IRIDIUM_RELEASE=${IRIDIUM_RELEASE:-next}
+# Only for a stable release (a stable v* tag at HEAD, matching release.yml, or IRIDIUM_RELEASE set
+# explicitly, e.g. next / 0.3.0): check the release's changelog in form (docs/changelog.md) and keep
+# IRIDIUM_RELEASE exported so go test ./changelog enforces TestReleaseHasOne. Day-to-day beta pushes
+# leave it unset, so go test ./changelog still validates existing changelog/*.md files' form.
 changelog=0
-GO="$GO" scripts/changelog.sh check >"$logs/changelog" 2>&1 || {
-	changelog=1
-	echo "preflight: changelog, as committed at HEAD:"
-	cat "$logs/changelog"
-	echo "preflight: scripts/changelog.sh draft (what to write), write it, scripts/changelog.sh check, commit it"
-	echo "preflight: the rest is checked now"
-}
+if [ -z "${IRIDIUM_RELEASE:-}" ] && git tag --points-at HEAD 'v*' | grep -qv -- -; then
+	IRIDIUM_RELEASE=next
+fi
+if [ -n "${IRIDIUM_RELEASE:-}" ]; then
+	export IRIDIUM_RELEASE
+	GO="$GO" scripts/changelog.sh check >"$logs/changelog" 2>&1 || {
+		changelog=1
+		echo "preflight: changelog, as committed at HEAD:"
+		cat "$logs/changelog"
+		echo "preflight: scripts/changelog.sh draft (what to write), write it, scripts/changelog.sh check, commit it"
+		echo "preflight: the rest is checked now"
+	}
+else
+	unset IRIDIUM_RELEASE
+fi
 lock=$(git hash-object web/package-lock.json)
 # Before the Go checks: ./... walks web/node_modules, and npm ci rewriting it meanwhile failed them
 # ("open web/node_modules/…: no such file", 2026-12-06).

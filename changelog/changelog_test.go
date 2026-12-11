@@ -39,10 +39,18 @@ func TestForm(t *testing.T) {
 	}
 }
 
+// Every committed changelog/*.md is in form, even when not releasing.
+func TestFiles(t *testing.T) {
+	if _, err := All(); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // The version to be released has its changelog (kumo, 2026-12-07): in release.yml (a tag pushed,
-// GITHUB_REF_TYPE=tag) that tag's; under scripts/preflight.sh (IRIDIUM_RELEASE=next) Upcoming's
-// (the tag at HEAD's, or with none there one after the latest tag); IRIDIUM_RELEASE=<version> that
-// one. Day to day (none of these) only the form is held to.
+// GITHUB_REF_TYPE=tag) that tag's; under scripts/preflight.sh when releasing (a stable v* tag at
+// HEAD, or IRIDIUM_RELEASE=next) Upcoming's (the tag at HEAD's, or with none there one after the
+// latest tag); IRIDIUM_RELEASE=<version> that one. Day to day (none of these) only the form is
+// held to.
 func TestReleaseHasOne(t *testing.T) {
 	want := os.Getenv("IRIDIUM_RELEASE")
 	if want == "" && os.Getenv("GITHUB_REF_TYPE") == "tag" {
