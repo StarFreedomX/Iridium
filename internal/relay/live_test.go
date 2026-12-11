@@ -8,6 +8,7 @@ import (
 
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/channel"
+	"github.com/kumoSleeping/iridium/internal/ident"
 	"github.com/kumoSleeping/iridium/internal/route"
 	"github.com/kumoSleeping/iridium/internal/session"
 	"github.com/kumoSleeping/iridium/internal/store"
@@ -545,5 +546,54 @@ func TestSettledWhenCaught(t *testing.T) {
 	}
 	if len(rows) == 0 || rows[len(rows)-1].Text != "started the build" {
 		t.Fatalf("work: %+v", rows)
+	}
+}
+
+// Leaving a channel mid-turn stops further auto-delivery (streaming, final reply, work) into that
+// channel even though the turn cached its channel at the start, while rest() still settles any
+// work card already opened before leaving.
+func TestLeaveMidTurnStopsAutoDelivery(t *testing.T) {
+	g := newRig(t)
+	g.channel("work", 1, "a")
+	g.called("a", "t1", "work", 1)
+
+	// Turn starts and runs a tool while still a member -> opens a running work card.
+	g.notice("a", "t1", session.Notice{Kind: session.NoticeTurnStart})
+	g.notice("a", "t1", session.Notice{Kind: session.NoticeTool, Tool: "Bash"})
+	g.wait("work card opened", func() bool {
+		rows, _ := g.log.List("work", 0, -1, 20)
+		for _, m := range rows {
+			if m.D.Work != nil && m.D.Work.Running {
+				return true
+			}
+		}
+		return false
+	})
+
+	// Agent leaves the channel mid-turn (e.g. via DELETE .../members/self).
+	if err := g.log.Leave("work", ident.AgentOf(g.st.Node(), "a")); err != nil {
+		t.Fatalf("leave: %v", err)
+	}
+
+	// Agent writes and finishes its turn after leaving.
+	g.notice("a", "t1", session.Notice{Kind: session.NoticeWriting, Text: "已离开该频道"})
+	g.notice("a", "t1", session.Notice{Kind: session.NoticeMessage, Text: "已离开该频道"})
+	g.notice("a", "t1", session.Notice{Kind: session.NoticeTurnEnd})
+	g.wait("turn ended", func() bool { return !g.r.Answering("a") })
+
+	rows, err := g.log.List("work", 0, -1, 20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, m := range rows {
+		if m.Kind == channel.KindSaid || strings.Contains(m.Text, "已离开该频道") {
+			t.Errorf("post-leave message delivered into left channel: %+v", m)
+		}
+		if m.D.Work != nil && m.D.Work.Running {
+			t.Errorf("pre-leave work card left running after turn ended: %+v", m)
+		}
+		if m.Kind == channel.KindEvent && m.D.Event != nil && m.D.Event.Type == "silent" {
+			t.Errorf("unexpected silent event after leaving: %+v", m)
+		}
 	}
 }

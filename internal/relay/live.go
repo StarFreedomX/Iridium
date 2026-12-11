@@ -102,9 +102,18 @@ func (r *Relay) turnOf(id, turn, origin string) *saying {
 }
 
 // where is the channel what id's agent writes in its turn is written in (routeOf); "" none.
+// Once cached in st.ch, membership is still checked on each use so leaving mid-turn stops further
+// auto-delivery while keeping st.ch intact for rest() to settle any earlier work card.
 func (r *Relay) where(id string, st *saying) string {
-	if st.ch == "" && r.log != nil {
+	if r.log == nil {
+		return ""
+	}
+	if st.ch == "" {
 		st.ch = r.routeOf(id, st.turn)
+		return st.ch
+	}
+	if !r.log.In(st.ch, id) {
+		return ""
 	}
 	return st.ch
 }
@@ -254,7 +263,7 @@ func (r *Relay) userRecorded(id string, st *saying, input string, before, after 
 	if st.carrier == 0 || st.seq != 0 || input != "" && input == st.input {
 		if after > 0 {
 			st.from, st.hasFrom = after, true
-			if st.carrier == 0 && st.pre != 0 {
+			if ch != "" && st.carrier == 0 && st.pre != 0 {
 				_, _ = r.log.SetWork(ch, st.pre, func(w *channel.Work) {
 					if w.Steps == 0 {
 						w.From = after
@@ -264,14 +273,14 @@ func (r *Relay) userRecorded(id string, st *saying, input string, before, after 
 		}
 		return
 	}
-	r.settleAt(id, ch, st.carrier, before, origin)
+	r.settleAt(id, st.ch, st.carrier, before, origin)
 	st.carrier = 0
 	if after > 0 {
 		st.from, st.hasFrom = after, true
 	} else {
 		st.from, st.hasFrom = r.endOf(id), true
 	}
-	if st.pre == 0 {
+	if ch != "" && st.pre == 0 {
 		m, err := r.log.BeginWork(ch, id, channel.Work{Running: true, At: time.Now().UnixMilli(), From: st.from})
 		if err == nil && m.Seq != 0 {
 			st.pre = m.Seq
@@ -343,7 +352,7 @@ func (r *Relay) written(id, origin string) {
 		return
 	}
 	st.due = false
-	if st.seq == 0 {
+	if st.seq == 0 || r.where(id, st) == "" {
 		return
 	}
 	m, ok := r.log.Get(st.ch, st.seq)
@@ -477,7 +486,7 @@ func (r *Relay) thought(id, origin string) {
 	if seq == 0 {
 		seq = st.pre
 	}
-	if !st.thinking || seq == 0 || st.ch == "" {
+	if !st.thinking || seq == 0 || r.where(id, st) == "" {
 		return
 	}
 	st.thoughtTold = time.Now()
