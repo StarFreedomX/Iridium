@@ -20,7 +20,7 @@ import { firstScreen, mayPrefetch} from "./chats";
 import { NewHere } from "./create";
 import { onCreateAt, type BrowseAt } from "./places";
 import { listFromDevice } from "./device/first";
-import { agentsQ, canUseHost, isMaster, NO_ME, type Me, secretsQ, selfQ, useApps, useGuestFollow, useHome, useHostAccess, useMe, useSettings, useUpdate, useWorkspaces } from "./data";
+import { agentsQ, canUseHost, isMaster, NO_ME, type Me, secretsQ, selfQ, useApps, useGuestFollow, useHome, useHostAccess, useMe, useNewer, useSettings, useWorkspaces } from "./data";
 import { beginDockSwap, closeWindows, FileWindow, openWindows } from "./file-window";
 import { ChangelogMount } from "./home/version";
 import { MobileCapsule } from "./mobilecapsule";
@@ -270,7 +270,7 @@ export function App() {
   useEffect(() => void (phone && settled().then(() => setSeen(true))), [phone]);
   const list = useList();
   const ws = useWorkspaces();
-  const update = useUpdate();
+  const newer = useNewer();
   useSettings(); // asked early: the chat's quota bars read it
   useTellLang(); // hosted agents are told the user's language
   useHome(); // paths show ~ for it
@@ -433,7 +433,7 @@ export function App() {
 
   // The me key: on a computer the small panel rising from it; a phone has none, the window at once
   // (kumo, 2026-12-07).
-  const me = <MeKey open={panel} onOpen={phone ? () => openSettings() : () => setPanel((p) => !p)} dot={!!update.data?.available || confirms.length > 0} code={loadPanels} settings={phone ? undefined : () => openSettings()} />;
+  const me = <MeKey open={panel} onOpen={phone ? () => openSettings() : () => setPanel((p) => !p)} dot={newer || confirms.length > 0} code={loadPanels} settings={phone ? undefined : () => openSettings()} />;
   const session = open ? list?.find((s) => s.id === open) : undefined;
   // Sidebar key and chat folder links share one dialog; bumping filesRound remounts a fresh
   // browser on each open, even if reopened mid-exit.

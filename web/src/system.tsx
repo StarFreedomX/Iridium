@@ -6,7 +6,7 @@ import { ChevronRight, LoaderCircle, LogOut, MonitorDown, RefreshCw, Share, Squa
 import { useEffect, useRef, useState } from "react";
 import { api } from "./api/client";
 import type { UpdateState } from "./api/types.gen";
-import { isMaster, useMe, useSettings, useUpdate } from "./data";
+import { isMaster, updateNewer, useMe, useSettings, useUpdate } from "./data";
 import { t, useLang } from "./i18n";
 import { install, useInstall } from "./install";
 import { Field, FIELD_LINE, Item } from "./rows";
@@ -47,7 +47,9 @@ export function InstallItem() {
  *  and its size, 取消 or 更新, the one 更新 there is, which downloads it, puts it in place and
  *  restarts; the page then loads the new build (the user, 2026-11-08). A newer one out, the row is
  *  版本 with its version, pressed the same popup (no key of its own: two 更新 were one too many,
- *  otae), or how far its download is, a hairline along the row's foot. Those who do not manage see the versions, no key. The daemon
+ *  otae), or how far its download is, a hairline along the row's foot. Only the master, who alone may
+ *  install it, is told of a newer one (updateNewer); another who manages sees the version now alone,
+ *  no dot (StarFreedomX, 2026-12-14: a dot with no 更新 behind it). The daemon
  *  never looks or downloads by itself (kumo, 2026-11-26): each time the settings open, for those
  *  who manage where there is a source, the page looks once (not again while a look runs; a failure
  *  quiet, the row says it). */
@@ -73,7 +75,8 @@ export function UpdateItem({ manages, shown }: { manages: boolean; shown: boolea
   };
   // Each opening looks once, as soon as it is known there is a source; one already running (another
   // page's, an update's) is this opening's. Put away, the next opening looks again.
-  const may = shown && manages && !!u?.source;
+  const master = isMaster(me);
+  const may = shown && manages && master && !!u?.source;
   const looked = useRef(false);
   useEffect(() => {
     if (!shown) looked.current = false;
@@ -84,8 +87,8 @@ export function UpdateItem({ manages, shown }: { manages: boolean; shown: boolea
   if (!u) return null;
   // Kept while the daemon restarts (available is off by then): the row does not change back as the
   // new build loads.
-  const newer = u.available || u.phase === "restarting";
-  if (!(manages && u.source) && !newer)
+  const newer = updateNewer(me, u) || (master && u.phase === "restarting");
+  if (!(manages && master && u.source) && !newer)
     return manages ? (
       <Item label={t("settings.version")}>
         <span className="text-xs text-ink-3 tabular-nums">{u.current}</span>
@@ -122,7 +125,7 @@ export function UpdateItem({ manages, shown }: { manages: boolean; shown: boolea
             <div className="h-full bg-ink-3 transition-[width] duration-300 ease-out" style={{ width: `${pct}%` }} />
           </div>
         )}
-        <UpdateAsk u={u} anchor={keyEl} open={ask} close={() => setAsk(false)} may={isMaster(me)} />
+        <UpdateAsk u={u} anchor={keyEl} open={ask} close={() => setAsk(false)} may={master} />
       </div>
     );
   }

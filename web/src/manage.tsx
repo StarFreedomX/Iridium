@@ -41,7 +41,7 @@ import { MainKey, SecondKey } from "./card";
 import { ConfirmCard } from "./confirms";
 import { AgentOfferRows, useOffers } from "./offers";
 import { SecretsPane } from "./credentials";
-import { canUseAll, isComputer, isMaster, manages as managesApps, NO_ME, secretsQ, useAgents, useApps, useMe, useSettings, useUpdate } from "./data";
+import { canUseAll, isComputer, isMaster, manages as managesApps, NO_ME, secretsQ, useAgents, useApps, useMe, useNewer, useSettings, useUpdate } from "./data";
 import { modeName } from "./modes";
 import { Pills } from "./pills";
 import { Choose } from "./choose";
@@ -144,7 +144,7 @@ export function SettingsWindow({
   const manages = managesApps(me);
   const bash = !!me?.bash;
   const needs = useConfirms();
-  const update = useUpdate().data;
+  const newer = useNewer();
   const all = useComputers();
   // A guest's: its own (kumo, 2026-12-02: a guest has computers of its own too) and those shared
   // with it.
@@ -340,7 +340,7 @@ export function SettingsWindow({
               "ir",
               icon(Server, "ir"),
               "Iridium",
-              bash && update?.available ? <span className="size-1.5 rounded-full bg-err" aria-label={t("settings.updateReady")} /> : undefined,
+              newer ? <span className="size-1.5 rounded-full bg-err" aria-label={t("settings.updateReady")} /> : undefined,
               me?.local && me?.admin ? () => void qc.prefetchQuery(publicQ) : undefined,
             )}
           {seesRoles && row("roles", icon(IdCard, "roles"), t("role.title"), n(roles.length), rolesBoardAhead)}

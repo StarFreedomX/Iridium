@@ -36,7 +36,7 @@ import { Paged } from "./chat/channel/pages";
 import { LinkDot } from "./link";
 import { errText, toast } from "./toast";
 import { saveAsRole } from "./roles";
-import { canUseHost, useApps, useMachines, useMe, useSaidLine, useHostAccess, useUpdate } from "./data";
+import { canUseHost, useApps, useMachines, useMe, useSaidLine, useHostAccess, useNewer } from "./data";
 import { jeb } from "./fun";
 import { agentName, ago, Avatar, cn, fine, IconKey, IrMark, keep, kept, Lamp, lampOf, Logo, needForMe, own, sessionStatusText, statusText, tilde, Tip, titleOf, useEver, untitled, useLongPress, useMenuAt, useMinute, usePointAnchor, MenuPortal, MENU_ITEM, MENU_ROW, PopSurface } from "./ui";
 import { AppName } from "./appkey";
@@ -1308,9 +1308,7 @@ function Foot(p: Pick<Props, "me">) {
 /** 更新 by the me key (updatekey.tsx), loaded only once a newer release is found. */
 const UpdateKeyPart = lazy(() => import("./updatekey").then((m) => ({ default: m.UpdateKey })));
 function UpdateKey() {
-  const u = useUpdate().data;
-  const me = useMe().data;
-  if (!u?.available || !canUseHost(me)) return null;
+  if (!useNewer()) return null;
   return (
     <Suspense>
       <UpdateKeyPart />

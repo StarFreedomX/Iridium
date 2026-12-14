@@ -152,6 +152,11 @@ export const canUseHost = (me?: Me | null) => !!me?.bash;
 export const canUseAll = (me?: Me | null) => !!(me?.all || me?.admin || me?.bash || me?.master);
 export const useHostAccess = () => canUseHost(useMe().data);
 export const useAllAccess = () => canUseAll(useMe().data);
+/** A newer release to tell of (a dot, the settings' 版本 row, the 更新 key): only to one who may
+ *  install it, the master (POST update is masterOnly; StarFreedomX, 2026-12-14: a dot with no 更新
+ *  behind it). Every place that tells of one asks this. */
+export const updateNewer = (me?: Me | null, u?: UpdateState | null) => !!u?.available && isMaster(me);
+export const useNewer = () => updateNewer(useMe().data, useUpdate().data);
 
 /** 访客模式 changed while the page is open (docs/api.md "身份"; kumo, 2026-12-02: a login made a
  *  guest and not again 16 s later drew as a guest's till reloaded, its "me" kept five minutes):
