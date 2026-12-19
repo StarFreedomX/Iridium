@@ -12,11 +12,21 @@ import { useLink } from "./store";
 import { cn, Tip } from "./ui";
 import { reloadServed, useStale } from "./upgrade";
 
-export function LinkDot({ className, side = "bottom" }: { className?: string; side?: "top" | "bottom" }) {
+/** Shared connection state for LinkDot and phone's compact [Ir] corner dot. */
+export function useLinkStatus() {
   const link = useLink();
   const stale = useStale();
   const app = useApp();
   const update = app?.update;
+  const updating = link.live === false && !!link.starting;
+  const label = updating ? t("top.updating") : link.live === false ? t("top.offline") : link.rtt !== null ? t("top.online", { ms: link.rtt }) : t("top.connecting");
+  const tone = updating ? "bg-ink-4" : link.live === false ? "bg-err" : link.rtt === null ? "bg-ink-4" : link.rtt < 500 ? "bg-run" : link.rtt <= 2000 ? "bg-need" : "bg-err";
+  const abnormal = !!(app?.updating || app?.updateError || update || stale || link.live === false || (link.rtt !== null && link.rtt > 2000));
+  return { link, stale, app, update, updating, label, tone, abnormal };
+}
+
+export function LinkDot({ className, side = "bottom" }: { className?: string; side?: "top" | "bottom" }) {
+  const { link, stale, app, update, updating, label, tone } = useLinkStatus();
   // Pressed: 更新中 (its download's percent where it is fetched again) till the app starts again;
   // one that failed says so, pressed looked for again (otae-c #1113: nothing seen to happen).
   if (app?.updating && !stale && link.live !== false)
@@ -53,10 +63,6 @@ export function LinkDot({ className, side = "bottom" }: { className?: string; si
         </button>
       </Tip>
     );
-  // Down while the daemon starts again (an update): 更新中, a grey dot, not 断开.
-  const updating = link.live === false && !!link.starting;
-  const label = updating ? t("top.updating") : link.live === false ? t("top.offline") : link.rtt !== null ? t("top.online", { ms: link.rtt }) : t("top.connecting");
-  const tone = updating ? "bg-ink-4" : link.live === false ? "bg-err" : link.rtt === null ? "bg-ink-4" : link.rtt < 500 ? "bg-run" : link.rtt <= 2000 ? "bg-need" : "bg-err";
   // Close after the name, little room (kumo, 2026-11-26): the number, its ms smaller in the same
   // colour on its baseline, then the dot (kumo, 2026-11-26: the dot behind), as big as ms's
   // letters (1ex of its size) and on the same baseline (otae, 2026-11-30).

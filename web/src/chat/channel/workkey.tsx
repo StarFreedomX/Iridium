@@ -124,13 +124,12 @@ function isSelfHolder(holderWho: string, me: Me | undefined, binds: readonly Bin
   return binds.some((b) => b.state === "bound" && ((b.here === me.id && b.there === holderWho) || (b.there === me.id && b.here === holderWho)));
 }
 
-/** The key, left of the members' key, and its panel. */
-export function WorkKey({ id, members }: { id: string; members?: ChannelMembers }) {
+/** Shared live work state for desktop WorkKey and phone's 3A merged activity/members capsule. */
+export function useChannelWork(id: string, members: ChannelMembers | undefined, open: boolean) {
   const me = useMe().data;
   const binds = useBinds();
   const lentDirect = useLent(id);
   const list = useList();
-  const phone = useMedia(PHONE);
   // Synchronous Frame-0 fallback when switching channels before ChannelPage's layout effect lends
   // its live view: keeps WorkKey and its green lamp stable across switches without unmounting.
   const far = isFar(id);
@@ -162,15 +161,13 @@ export function WorkKey({ id, members }: { id: string; members?: ChannelMembers 
   }, [lentDirect, far, farAgents, farRecs, farStates, seedAgents, members, states, list, sessions, id]);
   const l = lentDirect ?? fallback;
   const { ws, since } = useWorkers(id, l, list);
-  const [openId, setOpenId] = useState<string | null>(null);
   const on = ws.length > 0;
-  const open = on && openId === id;
   const prevId = useRef(id);
   const switched = prevId.current !== id;
   useLayoutEffect(() => {
     prevId.current = id;
   }, [id]);
-  const now = useNow(open);
+  const now = useNow(on && open);
 
   const asking = l
     ? l.agents.flatMap((a) => {
@@ -226,7 +223,7 @@ export function WorkKey({ id, members }: { id: string; members?: ChannelMembers 
 
   const { uniqueHolders, anyRevoked } = useMemo(() => {
     const seen = new Set<string>();
-    const list: TurnHolder[] = [];
+    const listHolders: TurnHolder[] = [];
     let revoked = false;
     if (l) {
       for (const w of ws) {
@@ -237,73 +234,126 @@ export function WorkKey({ id, members }: { id: string; members?: ChannelMembers 
           const key = oneID(h.who);
           if (seen.has(key)) continue;
           seen.add(key);
-          list.push(h);
+          listHolders.push(h);
         }
       }
     }
-    return { uniqueHolders: list, anyRevoked: revoked };
+    return { uniqueHolders: listHolders, anyRevoked: revoked };
   }, [l, ws]);
   const hueInput = useMemo(() => uniqueHolders.map((h): [string, string | undefined] => [h.who, h.avatar]), [uniqueHolders]);
   const hues = useHues(hueInput);
-
-  if (!l || !on) return null;
-  const { shown: faces } = folded(ws, phone ? 2 : 3);
   const label = t("bar.label");
   const tipLabel = uniqueHolders.length ? `${label} · ${uniqueHolders.map((h) => h.name).join(", ")}` : anyRevoked ? `${label} · ${t("bar.noPerm")}` : label;
   const showBar = uniqueHolders.length > 0 || anyRevoked;
+
+  return { l, ws, since, on: !!(l && on), switched, now, uniqueHolders, anyRevoked, hues, me, binds, list, label, tipLabel, showBar };
+}
+
+export type ChannelWorkView = ReturnType<typeof useChannelWork>;
+
+/** Compact working-agent face stack + count + bottom permission bar (shared by desktop WorkKey & phone 3A pill). */
+export function WorkFaces({ work, phone }: { work: ChannelWorkView; phone: boolean }) {
+  const { shown: faces } = folded(work.ws, phone ? 2 : 3);
+  return (
+    <>
+      <span className="flex items-center">
+        {faces.map((w, i) => (
+          <span
+            key={recordOf(w.a)}
+            className={cn("relative grid rounded-face ring-paper", phone ? "ring-[1.5px]" : "ring-2")}
+            style={{ marginLeft: i ? (phone ? -7 : -5) : 0, zIndex: 3 - i }}
+          >
+            <MemberFace member={w.a.member} name={w.a.nick || w.a.name} avatar={w.a.avatar} agent={w.a.agent} node={w.a.node} size={phone ? 17 : 18} />
+            {/* Its lamp on the face's lower right, as a face's anywhere (kumo, 2026-11-26: not
+                after the count, not grey): its turn's status; only background, at work.
+                One of another Iridium's has its node's badge there: the lamp at its upper right. */}
+            <span className={cn("absolute -right-0.5 grid scale-75 rounded-full bg-paper p-px", w.a.node && w.a.node !== selfNode() ? "-top-0.5" : "-bottom-0.5")}>
+              <Lamp status={w.phase === "reply" ? (w.a.status as Status) : "running"} still />
+            </span>
+          </span>
+        ))}
+      </span>
+      <span className="text-xs tabular-nums">{work.ws.length}</span>
+      {work.showBar && (
+        <span aria-hidden="true" data-testid="work-perm-bar" className="pointer-events-none absolute right-1.5 bottom-0.5 left-1.5 flex h-[2px] gap-0.5 overflow-hidden rounded-full">
+          {work.uniqueHolders.length === 0 ? (
+            <span className="flex-1 rounded-full bg-ink-4/35" />
+          ) : work.uniqueHolders.length === 1 ? (
+            (() => {
+              const h = work.uniqueHolders[0]!;
+              if (h.role === "restricted") return <span className="flex-1 rounded-full bg-ink-4/45" />;
+              return <span className="flex-1 rounded-full" style={{ backgroundColor: work.hues.get(h.who), opacity: 0.72 }} />;
+            })()
+          ) : (
+            work.uniqueHolders.map((h) =>
+              h.role === "restricted" ? (
+                <span key={h.who} className="flex-1 rounded-full bg-ink-4/40" />
+              ) : (
+                <span key={h.who} className="flex-1 rounded-full" style={{ backgroundColor: work.hues.get(h.who), opacity: 0.72 }} />
+              ),
+            )
+          )}
+        </span>
+      )}
+    </>
+  );
+}
+
+/** Working rows inside either desktop WorkKey menu or phone 3A merged popover's top section. */
+export function WorkGroups({ work }: { work: ChannelWorkView }) {
+  if (!work.l || !work.on) return null;
+  const l = work.l;
+  return (
+    <div className="g-stagger flex flex-col">
+      {work.ws.map((w) => {
+        const rec = recordOf(w.a);
+        const st = l.stateAt(rec);
+        // Only to the message its turn writes now; none yet, no key (its room kept).
+        const m = writingOf(l.msgs, rec);
+        return (
+          <Group
+            key={rec}
+            w={w}
+            now={work.now}
+            since={work.since(w)}
+            may={l.may}
+            stage={stageOf(st?.status, m)}
+            me={work.me}
+            binds={work.binds}
+            {...(st?.turnHolders ? { holders: st.turnHolders } : {})}
+            revoked={!!st?.turnRevoked}
+            {...(m ? { jump: () => l.jump(m.n) } : {})}
+            record={(task) => subOf(work.list, rec, task)}
+          />
+        );
+      })}
+    </div>
+  );
+}
+
+/** The key, left of the members' key, and its panel. */
+export function WorkKey({ id, members }: { id: string; members?: ChannelMembers }) {
+  const phone = useMedia(PHONE);
+  const [openId, setOpenId] = useState<string | null>(null);
+  const work = useChannelWork(id, members, openId === id);
+  const open = work.on && openId === id;
+
+  if (!work.on) return null;
   return (
     <Menu.Root open={open} onOpenChange={(v) => setOpenId(v ? id : null)}>
-      <Tip label={tipLabel} side="bottom">
+      <Tip label={work.tipLabel} side="bottom">
         <Menu.Trigger
           render={
             <button
               type="button"
-              aria-label={`${label} ${ws.length}`}
+              aria-label={`${work.label} ${work.ws.length}`}
               className={cn(
-                !switched && "g-fade",
+                !work.switched && "g-fade",
                 "g-press relative flex h-8 items-center rounded-md text-ink-2 hover:g-picked hover:text-ink data-popup-open:g-picked pointer-coarse:h-10",
                 phone ? "gap-0.5 px-1" : "gap-1 px-2",
               )}
             >
-              <span className="flex items-center">
-                {faces.map((w, i) => (
-                  <span
-                    key={recordOf(w.a)}
-                    className={cn("relative grid rounded-face ring-paper", phone ? "ring-[1.5px]" : "ring-2")}
-                    style={{ marginLeft: i ? (phone ? -7 : -5) : 0, zIndex: 3 - i }}
-                  >
-                    <MemberFace member={w.a.member} name={w.a.nick || w.a.name} avatar={w.a.avatar} agent={w.a.agent} node={w.a.node} size={phone ? 17 : 18} />
-                    {/* Its lamp on the face's lower right, as a face's anywhere (kumo, 2026-11-26: not
-                        after the count, not grey): its turn's status; only background, at work.
-                        One of another Iridium's has its node's badge there: the lamp at its upper right. */}
-                    <span className={cn("absolute -right-0.5 grid scale-75 rounded-full bg-paper p-px", w.a.node && w.a.node !== selfNode() ? "-top-0.5" : "-bottom-0.5")}>
-                      <Lamp status={w.phase === "reply" ? (w.a.status as Status) : "running"} still />
-                    </span>
-                  </span>
-                ))}
-              </span>
-              <span className="text-xs tabular-nums">{ws.length}</span>
-              {showBar && (
-                <span aria-hidden="true" data-testid="work-perm-bar" className="pointer-events-none absolute right-1.5 bottom-0.5 left-1.5 flex h-[2px] gap-0.5 overflow-hidden rounded-full">
-                  {uniqueHolders.length === 0 ? (
-                    <span className="flex-1 rounded-full bg-ink-4/35" />
-                  ) : uniqueHolders.length === 1 ? (
-                    (() => {
-                      const h = uniqueHolders[0]!;
-                      if (h.role === "restricted") return <span className="flex-1 rounded-full bg-ink-4/45" />;
-                      return <span className="flex-1 rounded-full" style={{ backgroundColor: hues.get(h.who), opacity: 0.72 }} />;
-                    })()
-                  ) : (
-                    uniqueHolders.map((h) =>
-                      h.role === "restricted" ? (
-                        <span key={h.who} className="flex-1 rounded-full bg-ink-4/40" />
-                      ) : (
-                        <span key={h.who} className="flex-1 rounded-full" style={{ backgroundColor: hues.get(h.who), opacity: 0.72 }} />
-                      ),
-                    )
-                  )}
-                </span>
-              )}
+              <WorkFaces work={work} phone={phone} />
             </button>
           }
         />
@@ -311,30 +361,7 @@ export function WorkKey({ id, members }: { id: string; members?: ChannelMembers 
       <MenuPortal>
         <Menu.Positioner side="bottom" align="end" sideOffset={6} collisionPadding={8} className="z-50">
           <Menu.Popup finalFocus={false} className={cn(POPUP, "no-bar flex max-h-[min(calc(480px*var(--s)),50dvh,var(--available-height))] flex-col overflow-y-auto p-1.5", phone ? "w-[calc(100vw-16px)]" : "w-[min(calc(400px*var(--s)),calc(100vw-16px))]")}>
-            <div className="g-stagger flex flex-col">
-              {ws.map((w) => {
-                const rec = recordOf(w.a);
-                const st = l.stateAt(rec);
-                // Only to the message its turn writes now; none yet, no key (its room kept).
-                const m = writingOf(l.msgs, rec);
-                return (
-                  <Group
-                    key={rec}
-                    w={w}
-                    now={now}
-                    since={since(w)}
-                    may={l.may}
-                    stage={stageOf(st?.status, m)}
-                    me={me}
-                    binds={binds}
-                    {...(st?.turnHolders ? { holders: st.turnHolders } : {})}
-                    revoked={!!st?.turnRevoked}
-                    {...(m ? { jump: () => l.jump(m.n) } : {})}
-                    record={(task) => subOf(list, rec, task)}
-                  />
-                );
-              })}
-            </div>
+            <WorkGroups work={work} />
           </Menu.Popup>
         </Menu.Positioner>
       </MenuPortal>

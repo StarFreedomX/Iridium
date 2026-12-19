@@ -143,7 +143,8 @@ type Server struct {
 	// Prices, if set, prices the usage the agents gave no cost (GET /v1/internal/usage).
 	Prices *pricing.Catalog
 	// Procs manages standalone hosted processes and procmon telemetry (routes_procs.go).
-	Procs *prochost.Manager
+	Procs    *prochost.Manager
+	wpTokens webPageTokens
 
 	cmu       sync.Mutex   // one config change at a time (SaveConfig); guards cfg's settings
 	used      atomic.Int64 // when a person last did something on the page or the app (unix ms; noteUse)
@@ -537,6 +538,7 @@ func (s *Server) Handler(local bool) http.Handler {
 	}
 	s.settingsRoutes(mux)
 	s.procRoutes(mux)
+	s.webpageRoutes(mux)
 	s.namePoolRoutes(mux)
 	s.peerRoutes(mux)
 	s.bindRoutes(mux)

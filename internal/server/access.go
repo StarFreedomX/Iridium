@@ -228,6 +228,10 @@ func (s *Server) webHandler(mux http.Handler) http.Handler {
 	core := s.gate().Wrap(s.withLocal(s.withLogin(s.withAgent(s.withSatori(webui.Gzip(mux))))))
 	s.peerCore.Store(&core)
 	return legacy(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "/w/") {
+			s.serveWebPageProxy(w, r)
+			return
+		}
 		s.web().Handler(core, app).ServeHTTP(w, r)
 	}))
 }

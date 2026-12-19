@@ -14,6 +14,10 @@ import type {
   ProcPatch,
   ProcSpec,
   ProcsSnapshot,
+  WebPage,
+  WebPageList,
+  WebPagePatch,
+  WebPageUpsert,
   ComputerAgentConfig,
   ComputerAgentState,
   DirListing,
@@ -911,6 +915,18 @@ export const api = {
   },
   deleteProc: (id: string) => write<{ ok: boolean }>("DELETE", `/v1/internal/procs/${enc(id)}`),
   clearProcAgents: (all = false) => write<ClearAgentsReply>("POST", "/v1/internal/procs/clear-agents", { all } satisfies ClearAgentsRequest),
+
+  // --- Interactive web pages (static file/dir & proxied local service) ---
+  webpages: (opts?: { channel?: string; guild?: string }) => {
+    const p = new URLSearchParams();
+    if (opts?.channel) p.set("channel", opts.channel);
+    if (opts?.guild) p.set("guild", opts.guild);
+    const qs = p.toString();
+    return get<WebPageList>(qs ? `/v1/internal/webpages?${qs}` : "/v1/internal/webpages");
+  },
+  upsertWebPage: (body: WebPageUpsert) => write<WebPage>("POST", "/v1/internal/webpages", body),
+  patchWebPage: (id: string, body: WebPagePatch) => write<WebPage>("PATCH", `/v1/internal/webpages/${enc(id)}`, body),
+  deleteWebPage: (id: string) => write<{ ok: boolean }>("DELETE", `/v1/internal/webpages/${enc(id)}`),
 };
 
 /** Whether an error is the route not being there (an older daemon, a part turned off): the page

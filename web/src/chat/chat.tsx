@@ -3,14 +3,15 @@
 // is its record, read-only (TranscriptView).
 import { Menu } from "@base-ui/react/menu";
 import { Popover } from "@base-ui/react/popover";
-import { ArrowLeft, BarChart3, Ellipsis, Gamepad2, House, Inbox, Settings, VenetianMask } from "lucide-react";
+import { ArrowLeft, BarChart3, Ellipsis, Gamepad2, House, Inbox, Monitor, Settings, VenetianMask } from "lucide-react";
 import { memo, useLayoutEffect, useRef, useState, type ComponentProps } from "react";
 import { AppKey, AppLead, WinKeys } from "../appkey";
 import { chatOf } from "../chats";
 import type { Session } from "../api/types.gen";
 import { useHostAccess } from "../data";
 import { t, useLang } from "../i18n";
-import { LinkDot } from "../link";
+import { LinkDot, useLinkStatus } from "../link";
+import { openStage } from "./channel/stagestate";
 import { back as goBack, go, openChat, openUsage } from "../route";
 import { openRoles } from "../rolesopen";
 import { rolesBoardAhead } from "../roles";
@@ -142,10 +143,12 @@ export const Bar = memo(function Bar({ s, onSheet, onMe, onSide, onBack, recordO
   // A phone's 待办 is ⋯'s first item, its count a mark on ⋯ (kumo #223: "把右上角的收件箱改成那个三个点
   // ... 加个那个右上角的角标就行"). 返回首页 next (kumo, 2026-12-08); no 新建会话 here (kumo, 2026-12-05).
   const { n: needN, doneN } = useInboxData();
+  const linkStatus = useLinkStatus();
   const mark = onInbox ? needN || doneN : 0;
   const lead = [
     ...(onInbox ? [{ icon: <Inbox size={15} />, label: needN ? `${t("nav.inbox")} ${badge(needN)}` : t("nav.inbox"), run: onInbox }] : []),
     { icon: <House size={15} />, label: t("nav.home"), run: () => go({ name: "home" }) },
+    ...(onSheet && full && s && !far ? [{ icon: <Monitor size={15} />, label: t("stage.cu"), run: () => openStage(s.id, "cu", false) }] : []),
     ...(onMe ? [{ icon: <Settings size={15} />, label: t("nav.me"), run: onMe }] : []),
     { icon: <BarChart3 size={15} />, label: t("usage.title"), run: () => openUsage() },
     ...(full ? [{ icon: <VenetianMask size={15} />, label: t("settings.roles"), ahead: rolesBoardAhead, run: () => openRoles() }] : []),
@@ -155,19 +158,31 @@ export const Bar = memo(function Bar({ s, onSheet, onMe, onSide, onBack, recordO
   const acts = s ? [...sessionActions(s, () => setRenamingId(s.id), full)] : [];
   return (
     <header data-app-drag className="glass absolute inset-x-0 top-0 z-20 shadow-[0_0.5px_0_var(--edge)]">
-      <div className={cn("flex h-12 items-center pointer-coarse:h-13", onSheet ? "gap-0.5 px-1.5" : "gap-1 pr-2 pl-2")}>
+      <div className={cn("flex items-center", onSheet ? "h-10.5 gap-0.5 px-1.5" : "h-12 gap-1 pr-2 pl-2 pointer-coarse:h-13")}>
         <div className={cn("flex min-w-0 flex-1 items-center", onSheet ? "gap-1" : "gap-2.5 pl-2")}>
           {/* At the window's left edge (a phone's, the sidebar shut): what of the window stands
               over it in the app (appkey.tsx AppLead). */}
           {(onSheet || onSide) && <AppLead />}
           {onBack && (
-            <button type="button" aria-label={t("nav.back")} onClick={onBack} className="g-press -ml-1 grid size-8 shrink-0 place-items-center rounded-md text-ink-2 hover:g-picked hover:text-ink pointer-coarse:size-10">
+            <button type="button" aria-label={t("nav.back")} onClick={onBack} className={cn("g-press -ml-1 grid shrink-0 place-items-center rounded-md text-ink-2 hover:g-picked hover:text-ink", onSheet ? "h-9 w-8" : "size-8 pointer-coarse:size-10")}>
               <ArrowLeft size={17} />
             </button>
           )}
           {/* A phone's [Ir]: locked to the exact same 14px left inset as Home's [Ir] (px-1.5 + ml-0.5 + p-1.5)
-              so switching between Home and any Chat keeps the Ir mark pixel-stationary. */}
-          {onSheet && !onBack && <PhoneIrKey home={false} className="ml-0.5 grid shrink-0 place-items-center p-1.5" />}
+              so switching between Home and any Chat keeps the Ir mark pixel-stationary. Healthy link
+              status collapses into a 6px corner dot on [Ir] to save ~40px for the channel title. */}
+          {onSheet && !onBack && (
+            <PhoneIrKey home={false} className="relative ml-0.5 grid shrink-0 place-items-center p-1.5">
+              {!linkStatus.abnormal && (
+                <span
+                  aria-label={linkStatus.label}
+                  title={linkStatus.label}
+                  className={cn("pointer-events-none absolute right-1 bottom-1 size-1.5 rounded-full transition-colors duration-(--dur-2)", linkStatus.tone)}
+                  style={{ boxShadow: "0 0 0 1.5px var(--paper)" }}
+                />
+              )}
+            </PhoneIrKey>
+          )}
           {s && (
             <>
               {/* A computer's with the sidebar shut (kumo, 2026-11-26): [Ir] as on a phone, where the
@@ -187,9 +202,8 @@ export const Bar = memo(function Bar({ s, onSheet, onMe, onSide, onBack, recordO
               )}
             </>
           )}
-          {/* A phone's link, after the name (kumo, 2026-11-25): its round trip grows and shrinks
-              out of the name's room, the keys at the right staying where they are. */}
-          {onSheet && <LinkDot className="shrink-0" />}
+          {/* On a phone, healthy link status sits as a corner dot on [Ir]; expand the label only when abnormal. */}
+          {onSheet && linkStatus.abnormal && <LinkDot className="shrink-0" />}
           {onSide && (
             <span className="flex shrink-0">
               <LinkDot className="shrink-0" />
@@ -205,7 +219,7 @@ export const Bar = memo(function Bar({ s, onSheet, onMe, onSide, onBack, recordO
               <Tip label={t("top.more")} side="bottom">
                 <Menu.Trigger
                   render={
-                    <button ref={more} type="button" aria-label={mark ? `${t("top.more")}, ${t("nav.inbox")} ${badge(mark)}` : t("top.more")} className={cn("g-press relative grid size-8 place-items-center rounded-md text-ink-2 hover:g-picked hover:text-ink data-popup-open:g-picked pointer-coarse:size-10", late)}>
+                    <button ref={more} type="button" aria-label={mark ? `${t("top.more")}, ${t("nav.inbox")} ${badge(mark)}` : t("top.more")} className={cn("g-press relative grid place-items-center rounded-md text-ink-2 hover:g-picked hover:text-ink data-popup-open:g-picked", onSheet ? "h-9 w-8" : "size-8 pointer-coarse:size-10", late)}>
                       <Ellipsis size={17} />
                       {mark > 0 && (
                         <span className={cn("g-pop absolute top-0.5 right-0 grid h-4 min-w-4 place-items-center rounded-full px-1 text-[length:calc(10px*var(--s))] leading-none font-semibold tabular-nums", needN ? "bg-need" : "bg-ink-2 text-on-ink")} style={{ color: needN ? "rgb(255 255 255 / 0.92)" : undefined, boxShadow: "0 0 0 1.5px var(--row-bg, var(--paper))" }}>

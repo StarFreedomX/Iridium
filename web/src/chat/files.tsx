@@ -4,7 +4,7 @@
 // opens in a tab of its own (2026-11-12, preview.tsx). Only paths the server says the conversation
 // named, and that exist, show; it serves them by the session.
 import { Dialog } from "@base-ui/react/dialog";
-import { Download, FileCode2, FileText, FileX2, Maximize2, X } from "lucide-react";
+import { Download, FileCode2, FileText, FileX2, X } from "lucide-react";
 import { createContext, lazy, Suspense, useCallback, useContext, useState, type CSSProperties, type ReactElement, type ReactNode } from "react";
 import { api } from "../api/client";
 import { Copyable } from "./copyable";
@@ -12,9 +12,9 @@ import { InQuote } from "./inquote";
 import type { FileRef } from "../api/types.gen";
 import { FileWindow } from "../file-window";
 import { t } from "../i18n";
-import { cn, IconKey, Spinner, Tip } from "../ui";
+import { cn, IconKey, MonitorCodeIcon, Spinner, Tip } from "../ui";
+import { openInlineWebPage } from "./channel/stagestate";
 import { LonePicture, spaceShuts, useGallery } from "./gallery";
-import { HTMLPreview } from "./html-preview";
 import { wantDiagrams } from "./diagram";
 import { ahead } from "../prefetch";
 import { knownPicDims, rememberPicDims } from "./picdims";
@@ -347,23 +347,28 @@ export function Linked({ id, label, inline }: { id: string; label: string; inlin
     );
   if (!inline && previewKind(f.name, f.mime) === "html") {
     const view = api.fileURL(it.session, f.ref, false, f.mtime);
+    const stageSrc = (() => {
+      const u = new URL(view, window.location.origin);
+      u.searchParams.set("preview", "html");
+      return u.pathname + u.search;
+    })();
+    const title = label || f.name;
     return (
-      <span className="my-1 block w-full min-w-0 overflow-hidden rounded-lg border border-edge">
-        <span className="flex min-w-0 items-center justify-between gap-2 border-b border-edge px-3 py-1">
-          <span className="truncate text-sm">{label || f.name}</span>
-          <Preview
-            kind="html"
-            name={f.name}
-            view={view}
-            href={api.fileURL(it.session, f.ref, true, f.mtime)}
-            label={`${label || f.name} · ${t("msg.preview")}`}
-            tip={t("msg.preview")}
-            className="g-press grid size-8 shrink-0 place-items-center rounded-md text-ink-3 hover:g-picked"
-          >
-            <Maximize2 size={14} />
-          </Preview>
+      <span className="my-1 flex max-w-md min-w-0 items-center gap-2.5 rounded-lg border border-edge bg-fill/45 px-3 py-2">
+        <span className="grid size-8 shrink-0 place-items-center rounded-md border border-edge bg-paper text-ink">
+          <MonitorCodeIcon size={16} />
         </span>
-        <HTMLPreview url={view} name={label || f.name} embed />
+        <span className="min-w-0 flex-1">
+          <span className="block truncate text-sm font-medium text-ink">{title}</span>
+          <span className="block truncate text-xs text-ink-3">{f.name}</span>
+        </span>
+        <button
+          type="button"
+          onClick={() => openInlineWebPage(it.session, { id: f.ref, title, url: stageSrc })}
+          className="g-press shrink-0 rounded-md border border-edge bg-paper px-2.5 py-1 text-xs font-medium text-ink hover:g-picked"
+        >
+          {t("stage.open")}
+        </button>
       </span>
     );
   }

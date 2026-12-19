@@ -375,3 +375,10 @@ POST internal/procs/{id}/restart - -> ManagedProc  restart a managed service; Ho
 GET internal/procs/{id}/logs?tail&stream - -> ProcLogs  read tail of stdout/stderr logs (stream: all | out | err); Host Bash
 DELETE internal/procs/{id} - -> {ok}  stop and remove a managed service; Host Bash
 POST internal/procs/clear-agents {all?} -> ClearAgentsReply  stop running hosted agent processes without archiving channels (all=false stops idle only); Host Bash
+
+# webpages
+GET internal/webpages?channel&guild - -> WebPageList  list interactive web pages mounted to a channel (includes its guild's pages) or a guild; returns per-caller isolated serve_url
+POST internal/webpages {id?, channel?, guild?, title, kind?, path?, entry?, proc_id?, port?, access?, allow_users?} -> WebPage  mount or update an interactive web page in a channel (default caller's channel) or guild: kind=static (single .html or directory, default entry index.html) or kind=service (prochost proc_id or loopback port 1..65535); access: all (default) | members | selected; Host Bash
+PATCH internal/webpages/{id} {title?, path?, entry?, proc_id?, port?, access?, allow_users?} -> WebPage  update a mounted web page's title, target, or visibility scope; Host Bash
+DELETE internal/webpages/{id} - -> {ok}  unmount a web page and revoke its active serve tokens; Host Bash
+  Layout & runtime rules: pages run in an isolated sandbox iframe (no Iridium cookies); fill viewport (100% / 100dvh, no outer chrome), single-column below 520px (touch targets >=36px, no horizontal scroll), use relative ./ paths for assets and backend APIs, and read host-injected --ir-* theme variables + data-theme (light|dark) + data-layout (desktop|phone).

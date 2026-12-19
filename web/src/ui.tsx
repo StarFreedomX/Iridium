@@ -570,6 +570,21 @@ export function TerminalIcon({ size = 16, strokeWidth = 2, className, style }: {
   );
 }
 
+/** Monitor silhouette with centered </> code mark inside the screen (kumo #128): unifies
+ *  interactive web pages with the Monitor icon used for ICU live screens. */
+export function MonitorCodeIcon({ size = 16, strokeWidth = 2, className, style }: { size?: number; strokeWidth?: number; className?: string; style?: CSSProperties; "aria-hidden"?: boolean | "true" | "false" }) {
+  return (
+    <svg viewBox="0 0 24 24" width={size} height={size} fill="none" stroke="currentColor" strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round" className={cn("shrink-0", className)} style={style} aria-hidden>
+      <rect width="20" height="14" x="2" y="3" rx="2" />
+      <line x1="8" x2="16" y1="21" y2="21" />
+      <line x1="12" x2="12" y1="17" y2="21" />
+      <path d="m9.2 8.2-2 1.8 2 1.8" strokeWidth={Math.max(1.6, strokeWidth - 0.25)} />
+      <path d="m14.8 8.2 2 1.8-2 1.8" strokeWidth={Math.max(1.6, strokeWidth - 0.25)} />
+      <path d="m12.8 7.6-1.6 4.8" strokeWidth={Math.max(1.6, strokeWidth - 0.25)} />
+    </svg>
+  );
+}
+
 /** An agent's mark, the only coloured thing in a row. */
 export function Logo({ agent, size = 16, className }: { agent: Agent; size?: number; className?: string }) {
   const style: CSSProperties = { width: size, height: size };

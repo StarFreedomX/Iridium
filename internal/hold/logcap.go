@@ -34,14 +34,32 @@ func (w *boundedWriter) Write(p []byte) (int, error) {
 	if w.f == nil {
 		return 0, os.ErrClosed
 	}
-	if w.maxBytes > 0 && w.size > 0 && w.size+int64(len(p)) > w.maxBytes {
-		if err := w.rotateLocked(); err != nil {
-			return 0, err
+	if w.maxBytes <= 0 {
+		n, err := w.f.Write(p)
+		w.size += int64(n)
+		return n, err
+	}
+	written := 0
+	for len(p) > 0 {
+		if w.size >= w.maxBytes || (w.size > 0 && w.size+int64(len(p)) > w.maxBytes) {
+			if err := w.rotateLocked(); err != nil {
+				return written, err
+			}
+		}
+		rem := w.maxBytes - w.size
+		chunk := p
+		if int64(len(chunk)) > rem {
+			chunk = p[:rem]
+		}
+		n, err := w.f.Write(chunk)
+		w.size += int64(n)
+		written += n
+		p = p[n:]
+		if err != nil {
+			return written, err
 		}
 	}
-	n, err := w.f.Write(p)
-	w.size += int64(n)
-	return n, err
+	return written, nil
 }
 
 func (w *boundedWriter) rotateLocked() error {

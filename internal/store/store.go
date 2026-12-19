@@ -764,6 +764,8 @@ var schema = []string{
     DELETE FROM meta WHERE key GLOB 'seeded:agent:*';`,
 	// 107: index outbox(at) so periodic PruneOutbox deletes by age without scanning the whole table.
 	`CREATE INDEX IF NOT EXISTS outbox_at ON outbox(at);`,
+	// 108: interactive web pages mounted to channels or guilds (static file/dir or proxied service).
+	webPagesSchema,
 }
 
 // steps run in Go after the migration of their version, in the same transaction.

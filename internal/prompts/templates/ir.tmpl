@@ -2,11 +2,11 @@
 {{define "ir" -}}
 <ir>
 ir api [METHOD] <path|satori.method> [k=v | k:=json | k==query | @-] [--pick a,b] [--grep w] [--all] [--json] [--wait] reaches {{if .Remote}}the Iridium hosting you, over HTTPS; a folder is this computer's{{else}}Iridium{{end}}.
-Help (read on demand): ir api help <words|route|topic> (search by keyword first, e.g. ir api help archive) — topics: guide, common, satori, sessions, profile (cards, role cards), session settings, queue, shell, files, groups, shared, wake, secrets, github, apps, settings, usage, utils, icu, procs.
+Help (read on demand): ir api help <words|route|topic> (search by keyword first, e.g. ir api help archive) — topics: guide, common, satori, sessions, profile (cards, role cards), session settings, queue, shell, files, groups, shared, wake, secrets, github, apps, settings, usage, utils, icu, procs, webpages.
 ICU (Iridium Computer Use): use the icu tool (macOS, Windows or Linux X11/VNC on Link hosts host@<node>, Computer Use connections <name>@<node>, or local host) — desktop control returning text and screenshot (ir help icu).
 Recall: POST internal/recall q='<words>': search your channels' messages.
-Files: POST internal/links path=<place>, then embed ![caption](ir:<id>); a self-contained .html runs there as a live diagram.
-Procs: long-running managed processes survive restarts (ir api help procs).
+Files: POST internal/links path=<place>, then embed ![caption](ir:<id>); .html opens in the channel stage modal.
+Procs & Webpages: long-running services (ir api help procs) and interactive channel/guild web pages (static file/dir or proxied service port, ir api help webpages). Web pages fill 100%/100dvh, stack <520px, use --ir-* vars & relative ./ paths.
 Utils: ir utils (only check --help when asked or prompted by Iridium).
 {{- if not .Remote}}
 Safety: never put secrets in chat (ir api help secrets); git/gh run as the turn's user, never gh auth login.

@@ -4768,3 +4768,75 @@ export interface HomeWindow {
   model?: string;
   percent: number /* float64 */;
 }
+
+//////////
+// source: webpages.go
+
+/**
+ * WebPage is an interactive web page mounted to a channel or guild, served inside an isolated
+ * sandboxed iframe (static file/directory or reverse-proxied local service).
+ */
+export interface WebPage {
+  id: string;
+  scope: string; // "channel" | "guild"
+  target: string;
+  title: string;
+  kind: string; // "static" | "service"
+  path?: string;
+  entry?: string;
+  proc_id?: string;
+  port?: number /* int */;
+  proc_state?: string;
+  access: string; // "all" | "members" | "selected"
+  allow_users?: string[];
+  allowed: boolean;
+  can_manage?: boolean;
+  serve_url?: string;
+  created_by?: string;
+  created_at: number /* int64 */;
+  updated_at: number /* int64 */;
+}
+/**
+ * WebPageList is GET /v1/internal/webpages' response.
+ */
+export interface WebPageList {
+  pages: WebPage[];
+}
+/**
+ * WebPageUpsert is POST /v1/internal/webpages' request body.
+ */
+export interface WebPageUpsert {
+  id?: string;
+  channel?: string;
+  guild?: string;
+  title: string;
+  kind?: string; // "static" | "service"
+  path?: string;
+  entry?: string;
+  proc_id?: string;
+  port?: number /* int */;
+  access?: string; // "all" | "members" | "selected"
+  allow_users?: string[];
+}
+/**
+ * WebPagePatch is PATCH /v1/internal/webpages/{id}'s request body.
+ */
+export interface WebPagePatch {
+  title?: string;
+  path?: string;
+  entry?: string;
+  proc_id?: string;
+  port?: number /* int */;
+  access?: string;
+  allow_users?: string[];
+}
+/**
+ * WebPageSignal is carried on SSE key "webpages:<channel>" so clients know immediately when
+ * interactive web pages are mounted or updated without leaking per-caller serve tokens.
+ */
+export interface WebPageSignal {
+  rev: number /* int64 */;
+  count: number /* int */;
+  latest_id?: string;
+  latest_at?: number /* int64 */;
+}

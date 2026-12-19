@@ -17,7 +17,7 @@ import {
   Play,
   ZoomIn,
 } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ApiError, api } from "../../api/client";
 import { useQuery } from "../../api/query";
 import type { App, CUAction, CUHostInfo, CUInput, CULiveState } from "../../api/types.gen";
@@ -378,7 +378,19 @@ const KEY_TOUCH_ICON = `${KEY_TOUCH_BASE} w-7 text-ink-2`;
 const KEY_TOUCH_KEY = `${KEY_TOUCH_BASE} px-1.5 text-[11px] text-ink-2 uppercase`;
 
 /** Top-of-pane mini-screen, top-anchored expanded preview, and interactive remote control inside ChannelPage. */
-export function CUScreenOverlay({ id }: { id: string }) {
+export function CUScreenOverlay({
+  id,
+  forceVisible,
+  switcher,
+  expanded: controlledExpanded,
+  onExpandedChange,
+}: {
+  id: string;
+  forceVisible?: boolean;
+  switcher?: ReactNode;
+  expanded?: boolean;
+  onExpandedChange?: (v: boolean) => void;
+}) {
   useLang();
   const full = useHostAccess();
   const phone = useMedia(PHONE);
@@ -389,7 +401,16 @@ export function CUScreenOverlay({ id }: { id: string }) {
   const autoOn = useCUScreenAuto();
 
   const [forId, setForId] = useState(id);
-  const [expanded, setExpanded] = useState(false);
+  const [innerExpanded, setInnerExpanded] = useState(false);
+  const expanded = controlledExpanded ?? innerExpanded;
+  const setExpanded = useCallback(
+    (v: boolean | ((prev: boolean) => boolean)) => {
+      const next = typeof v === "function" ? v(controlledExpanded ?? innerExpanded) : v;
+      setInnerExpanded(next);
+      onExpandedChange?.(next);
+    },
+    [controlledExpanded, innerExpanded, onExpandedChange],
+  );
   const [paused, setPaused] = useState(false);
   const [highFps, setHighFps] = useState(false);
   const [controlling, setControlling] = useState(false);
@@ -467,7 +488,7 @@ export function CUScreenOverlay({ id }: { id: string }) {
     y: 0.5,
   });
 
-  const visible = full && isCUScreenShown(mode, autoOn, !!live?.active);
+  const visible = full && (forceVisible || isCUScreenShown(mode, autoOn, !!live?.active));
 
   const flashNotice = useCallback((msg: string) => {
     setNotice(msg);
@@ -1038,21 +1059,22 @@ export function CUScreenOverlay({ id }: { id: string }) {
         "g-fade glass thick float absolute flex flex-col overflow-hidden rounded-lg select-none",
         !expanded
           ? phone
-            ? "inset-x-2 top-12.5 z-20"
+            ? "inset-x-2 top-11.5 z-20"
             : "top-13 right-3 z-20 w-56"
           : phone
-            ? "inset-x-2 top-12.5 z-45 max-h-[calc(100%-3.5rem)]"
+            ? "inset-x-2 top-11.5 z-45 max-h-[calc(100%-3.25rem)]"
             : cn("inset-x-3 top-12.5 z-30 mx-auto max-h-[calc(100%-3.75rem)]", controlling || highFps ? "max-w-5xl" : "max-w-3xl"),
         controlling && "overscroll-none",
       )}
     >
-      {/* Compact single-row header: machine dropdown hugs content with avatar and trailing status dot. */}
+      {/* Compact single-row header: optional shared stage switcher + machine dropdown with trailing status dot. */}
       <div
         className={cn(
           "flex shrink-0 items-center gap-1 border-b border-edge text-xs text-ink-2",
           expanded ? "h-8.5 px-1.5 pointer-coarse:h-9" : phone ? "h-8.5 px-1.5" : "h-7.5 px-1.5",
         )}
       >
+        {switcher}
         {hostSelect}
 
         {expanded && (

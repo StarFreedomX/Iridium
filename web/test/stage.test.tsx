@@ -1,0 +1,153 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { api } from "../src/api/client";
+import type { WebPage } from "../src/api/types.gen";
+import { StageKey, StageOverlay } from "../src/chat/channel/stage";
+import { openInlineWebPage, resetStageStateForTest } from "../src/chat/channel/stagestate";
+import { resetCUScreenMemoryForTest } from "../src/chat/channel/custream";
+import { setCarried } from "../src/store";
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+let box: HTMLDivElement;
+let root: Root;
+
+function setViewport(phone: boolean) {
+  Object.defineProperty(window, "matchMedia", {
+    writable: true,
+    value: (query: string) => ({
+      matches: phone && query.includes("max-width"),
+      media: query,
+      onchange: null,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      addListener: () => {},
+      removeListener: () => {},
+      dispatchEvent: () => false,
+    }),
+  });
+}
+
+function makeQC() {
+  const qc = new QueryClient({
+    defaultOptions: { queries: { retry: false, staleTime: Infinity } },
+  });
+  qc.setQueryData(["me"], { id: "node/kumo", name: "kumo", host: true, admin: true });
+  qc.setQueryData(["apps"], { apps: [], logins: [] });
+  qc.setQueryData(["cu-hosts"], []);
+  return qc;
+}
+
+beforeEach(() => {
+  box = document.createElement("div");
+  document.body.appendChild(box);
+  root = createRoot(box);
+  resetStageStateForTest();
+  resetCUScreenMemoryForTest();
+  setCarried("cu:ch-stage", null);
+  setCarried("webpages:ch-stage", null);
+});
+
+afterEach(() => {
+  act(() => root.unmount());
+  box.remove();
+  vi.restoreAllMocks();
+});
+
+describe("Unified StageKey & StageOverlay (ICU + interactive web pages)", () => {
+  test("StageKey hides on phone when idle, and shows code-on-monitor when web pages exist", async () => {
+    setViewport(true);
+    const qc = makeQC();
+    qc.setQueryData(["webpages", "ch-stage"], { pages: [] });
+    const spy = vi.spyOn(api, "webpages").mockResolvedValue({ pages: [] });
+
+    await act(async () => {
+      root.render(
+        <QueryClientProvider client={qc}>
+          <StageKey id="ch-stage" />
+        </QueryClientProvider>,
+      );
+    });
+    expect(box.querySelector("button")).toBeNull();
+
+    // Mounting a web page makes StageKey appear with MonitorCodeIcon.
+    const page: WebPage = {
+      id: "wp_demo",
+      scope: "channel",
+      target: "ch-stage",
+      title: "进程看板",
+      kind: "service",
+      port: 3001,
+      proc_state: "running",
+      access: "all",
+      allowed: true,
+      can_manage: true,
+      serve_url: "/w/tok123/",
+      created_at: 1000,
+      updated_at: 2000,
+    };
+    spy.mockResolvedValue({ pages: [page] });
+    await act(async () => {
+      qc.setQueryData(["webpages", "ch-stage"], { pages: [page] });
+      await qc.invalidateQueries({ queryKey: ["webpages", "ch-stage"] });
+    });
+    const btn = box.querySelector("button");
+    expect(btn).not.toBeNull();
+    expect(btn?.querySelector("svg")).not.toBeNull();
+  });
+
+  test("StageOverlay shows mini card on desktop, expands to opaque sandbox iframe, and opens inline HTML", async () => {
+    setViewport(false);
+    const qc = makeQC();
+    const page: WebPage = {
+      id: "wp_board",
+      scope: "channel",
+      target: "ch-stage",
+      title: "任务面板",
+      kind: "static",
+      access: "all",
+      allowed: true,
+      can_manage: true,
+      serve_url: "/w/tok_static/",
+      created_at: 1000,
+      updated_at: 3000,
+    };
+    qc.setQueryData(["webpages", "ch-stage"], { pages: [page] });
+    vi.spyOn(api, "webpages").mockResolvedValue({ pages: [page] });
+
+    await act(async () => {
+      root.render(
+        <QueryClientProvider client={qc}>
+          <StageKey id="ch-stage" />
+          <StageOverlay id="ch-stage" />
+        </QueryClientProvider>,
+      );
+    });
+
+    // Mini card auto-appears on desktop with title and expand CTA.
+    expect(box.textContent).toContain("任务面板");
+    expect(box.querySelector("iframe")).toBeNull();
+
+    // Click expand -> opens isolated sandbox iframe (no allow-same-origin).
+    const expandBtn = Array.from(box.querySelectorAll("button")).find((b) => b.textContent?.includes("展开") || b.textContent?.includes("Expand"));
+    expect(expandBtn).toBeDefined();
+    await act(async () => {
+      expandBtn!.click();
+    });
+    const iframe = box.querySelector("iframe");
+    expect(iframe).not.toBeNull();
+    expect(iframe?.getAttribute("sandbox")).toContain("allow-scripts");
+    expect(iframe?.getAttribute("sandbox")).not.toContain("allow-same-origin");
+    expect(iframe?.getAttribute("src")).toContain("/w/tok_static/");
+
+    // Opening an inline HTML card switches stage directly to it.
+    await act(async () => {
+      openInlineWebPage("ch-stage", { id: "ref1", title: "交互图表", url: "/v1/internal/sessions/ch-stage/files/ref1?preview=html" });
+    });
+    const iframe2 = box.querySelector("iframe");
+    expect(iframe2?.getAttribute("title")).toBe("交互图表");
+    expect(iframe2?.getAttribute("src")).toContain("ref1");
+  });
+});

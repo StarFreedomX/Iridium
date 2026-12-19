@@ -38,8 +38,8 @@ import { MemberAsks, MemberItems, type Ask } from "./members";
 import { ScriptFace, ScriptPop, scriptState, useScripts, type ScriptPage } from "./script";
 import { ruleLine } from "./scripts";
 import { triggerWords, useRecvName } from "./recv";
-import { WorkKey } from "./workkey";
-import { CUScreenKey } from "./cuscreen";
+import { useChannelWork, WorkFaces, WorkGroups, WorkKey } from "./workkey";
+import { StageKey } from "./stage";
 import { actsOf } from "./menu";
 import { appAll, hasApp, hasLogin, isLinkPerson, loginOf, peopleOf, pressApp, pressLogin } from "./setup";
 import { farNode, isFar, NODE_TYPE, type Placed } from "../../node";
@@ -198,46 +198,57 @@ export function TopRight({ id }: { id: string }) {
   useEffect(() => onPressAdd((at) => at === id && may && (ahead(), setAdding(true))));
   // Asked for as the bar is drawn: the list and each card open whole (a non-guest's).
   useScripts(id);
+  // Phone 3A merge: single right-side Activity/Members capsule shows live working agents when active
+  // (falling back to viewers when idle), opening a combined popup with Working above Members.
+  const phoneWork = useChannelWork(id, members, phone && listOpen);
+  const showPhoneWork = phone && phoneWork.on;
+  const maxViewers = phone ? 2 : 3;
   return (
     <span className={cn("flex shrink-0 items-center", phone ? "gap-0" : "gap-0.5")}>
-      {/* Who works, a key left of the members' (kumo + Neon, 2026-11-26). */}
-      <CUScreenKey id={id} />
-      <WorkKey id={id} members={members} />
+      {/* Unified ICU + interactive web pages key (hides on phone when idle). */}
+      <StageKey id={id} />
+      {!phone && <WorkKey id={id} members={members} />}
       {/* Each kind's models asked for once idle and as the key is pointed at, pressed or opened,
           for 邀请's menus to pop at once (pick.tsx). */}
       <Menu.Root open={listOpen} onOpenChange={(open) => (setListOpen(open), open ? ahead() : setInviteFirst(false))}>
-        <Tip label={t("channel.ready")} side="bottom">
+        <Tip label={showPhoneWork ? phoneWork.tipLabel : t("channel.ready")} side="bottom">
           <Menu.Trigger
             render={
               <button
                 ref={key}
                 type="button"
-                aria-label={t("channel.ready")}
+                aria-label={showPhoneWork ? `${phoneWork.label} ${phoneWork.ws.length}` : t("channel.ready")}
                 {...keyAhead}
                 className={cn(
-                  "g-press flex h-8 items-center rounded-md text-ink-2 hover:g-picked hover:text-ink data-popup-open:g-picked pointer-coarse:h-10",
-                  phone ? "gap-0.5 px-1" : "gap-1 px-2",
+                  "g-press relative flex items-center rounded-md text-ink-2 hover:g-picked hover:text-ink data-popup-open:g-picked",
+                  phone ? "h-9 gap-0.5 px-1" : "h-8 gap-1 px-2 pointer-coarse:h-10",
                 )}
               >
-                {/* Who is looking, their faces in place of the icon and how many they are: one key,
-                    not two side by side; the members' count said nothing (kumo, 2026-11-25). The
-                    names at the menu's head. */}
-                {viewers.length ? (
-                  <span className="flex items-center">
-                    {viewers.slice(0, 3).map((v, i) => (
-                      <span
-                        key={v.member}
-                        className={cn("grid rounded-face ring-paper", phone ? "ring-[1.5px]" : "ring-2")}
-                        style={{ marginLeft: i ? (phone ? -7 : -5) : 0, zIndex: 3 - i }}
-                      >
-                        <MemberFace member={v.member} name={v.name} avatar={v.avatar} size={phone ? 17 : 18} />
-                      </span>
-                    ))}
-                  </span>
+                {showPhoneWork ? (
+                  <WorkFaces work={phoneWork} phone />
                 ) : (
-                  <Users size={16} />
+                  <>
+                    {/* Who is looking, their faces in place of the icon and how many they are: one key,
+                        not two side by side; the members' count said nothing (kumo, 2026-11-25). The
+                        names at the menu's head. */}
+                    {viewers.length ? (
+                      <span className="flex items-center">
+                        {viewers.slice(0, maxViewers).map((v, i) => (
+                          <span
+                            key={v.member}
+                            className={cn("grid rounded-face ring-paper", phone ? "ring-[1.5px]" : "ring-2")}
+                            style={{ marginLeft: i ? (phone ? -7 : -5) : 0, zIndex: 3 - i }}
+                          >
+                            <MemberFace member={v.member} name={v.name} avatar={v.avatar} size={phone ? 17 : 18} />
+                          </span>
+                        ))}
+                      </span>
+                    ) : (
+                      <Users size={16} />
+                    )}
+                    {viewers.length > 0 && <span className="text-xs tabular-nums">{viewers.length}</span>}
+                  </>
                 )}
-                {viewers.length > 0 && <span className="text-xs tabular-nums">{viewers.length}</span>}
               </button>
             }
           />
@@ -247,6 +258,13 @@ export function TopRight({ id }: { id: string }) {
             <Menu.Popup finalFocus={false} className={cn(POPUP, SUB, "w-[min(calc(344px*var(--s)),calc(100vw-16px))]")}>
               <Paged>
                 <div className="g-stagger flex flex-col">
+                  {showPhoneWork && (
+                    <>
+                      <div className={HEAD}>{`${t("stage.working")} · ${phoneWork.ws.length}`}</div>
+                      <WorkGroups work={phoneWork} />
+                      <div className="my-1.5 border-t border-edge" />
+                    </>
+                  )}
                   <MemberList id={id} hasBots={hasBots} intend={intend} viewers={viewers} ask={setAsked} script={(p) => requestAnimationFrame(() => setScript(p))} inviteFirst={inviteFirst} done={() => setListOpen(false)} />
                 </div>
               </Paged>

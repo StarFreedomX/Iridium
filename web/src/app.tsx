@@ -927,7 +927,7 @@ function Empty({ onSheet, listOut, onMe, onSide, dockExtras }: { onSheet?: () =>
   return (
     // The phone's sheet comes over the home page, which stays where it is (kumo, 2026-12-08: it was
     // shoved up as the list came); the sheet's foot key at the home's foot (home.tsx onList).
-    <div className="relative flex h-full flex-col pt-12 pointer-coarse:pt-13">
+    <div className={cn("relative flex h-full flex-col", onSheet ? "pt-10.5" : "pt-12 pointer-coarse:pt-13")}>
       <Suspense fallback={null}>
         <Home onList={onSheet} dockExtras={dockExtras} />
       </Suspense>
@@ -935,7 +935,7 @@ function Empty({ onSheet, listOut, onMe, onSide, dockExtras }: { onSheet?: () =>
           The strip they are in drags the window. A header, as a chat's bar is: a press on it is no
           tap on the page that puts the phone's sheet away (main's onClickCapture), else the [Ir]
           pressed with the sheet out put it away and brought it back at once. */}
-      <header data-app-drag className={cn("absolute inset-x-0 top-0 z-2 flex h-12 items-center justify-end pointer-coarse:h-13", onSheet ? "px-1.5" : "pr-2")}>
+      <header data-app-drag className={cn("absolute inset-x-0 top-0 z-2 flex items-center justify-end", onSheet ? "h-10.5 px-1.5" : "h-12 pr-2 pointer-coarse:h-13")}>
         {/* At the window's left edge (a phone's, the sidebar shut): what of the window stands
             over it in the app (appkey.tsx AppLead). */}
         {(onSheet || onSide) && <AppLead />}
@@ -984,7 +984,8 @@ function Empty({ onSheet, listOut, onMe, onSide, dockExtras }: { onSheet?: () =>
 
 /** While a part's code comes: the top bar's place, frosted and empty. */
 function Waiting() {
-  return <div className="glass absolute inset-x-0 top-0 h-12 shadow-[0_0.5px_0_var(--edge)] pointer-coarse:h-13" />;
+  const phone = useMedia(PHONE);
+  return <div className={cn("glass absolute inset-x-0 top-0 shadow-[0_0.5px_0_var(--edge)]", phone ? "h-10.5" : "h-12 pointer-coarse:h-13")} />;
 }
 
 /** The settings' dialog as tall as the page in it would stand: its scroller's whole content and
