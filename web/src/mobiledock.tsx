@@ -185,6 +185,7 @@ export type DockSearch = {
 /** Sheet/header tools unified into the horizontally scrollable mobile bottom dock. */
 export type DockExtras = {
   inbox?: ReactNode;
+  procs?: ReactNode;
   pickable?: PickableGroups;
   onPickedChannel?: (id: string) => void;
   newGroupOpen?: boolean;
@@ -338,6 +339,7 @@ export function MobileDockBar({
   homeTint = false,
   quota,
   inbox,
+  procs,
   pickable,
   onPickedChannel,
   onNewGroup,
@@ -434,6 +436,7 @@ export function MobileDockBar({
     });
   }
   if (inbox) items.push({ k: "inbox", el: inbox });
+  if (procs) items.push({ k: "procs", el: procs });
   if (onTerm) {
     items.push({
       k: "term",

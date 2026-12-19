@@ -11,6 +11,7 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -34,6 +35,7 @@ import (
 	serverlink "github.com/kumoSleeping/iridium/internal/link"
 	"github.com/kumoSleeping/iridium/internal/place"
 	"github.com/kumoSleeping/iridium/internal/pricing"
+	"github.com/kumoSleeping/iridium/internal/prochost"
 	"github.com/kumoSleeping/iridium/internal/public"
 	"github.com/kumoSleeping/iridium/internal/relay"
 	"github.com/kumoSleeping/iridium/internal/remote"
@@ -140,6 +142,9 @@ type Server struct {
 	Joins Joins
 	// Prices, if set, prices the usage the agents gave no cost (GET /v1/internal/usage).
 	Prices *pricing.Catalog
+	// Procs manages standalone hosted processes and procmon telemetry (routes_procs.go).
+	Procs     *prochost.Manager
+	ownsProcs bool
 
 	cmu       sync.Mutex   // one config change at a time (SaveConfig); guards cfg's settings
 	used      atomic.Int64 // when a person last did something on the page or the app (unix ms; noteUse)
@@ -397,6 +402,30 @@ func New(cfg config.Config, m *session.Manager, h *hub.Hub, logf func(string, ..
 	lctx, lstop := context.WithCancel(context.Background())
 	s.lctx = lctx
 	s.stopList = lstop
+	if p := m.Procs(); p != nil {
+		s.Procs = p
+	} else if stDir := cfg.StatePath(); stDir != "" {
+		prefix := m.UnitPrefix()
+		if prefix == "" {
+			prefix = prochost.DefaultUnitPrefix
+		} else {
+			prefix += "proc-"
+		}
+		if ph, perr := prochost.New(prochost.Options{
+			Dir:        filepath.Join(stDir, "procs"),
+			Launcher:   m.Launcher(),
+			Exe:        m.Exe(),
+			UnitPrefix: prefix,
+			Logf:       logf,
+		}); perr == nil {
+			ph.Start(lctx)
+			s.Procs = ph
+			s.ownsProcs = true
+			m.SetProcs(ph)
+		} else {
+			logf("server: prochost: %v", perr)
+		}
+	}
 	s.listWG.Go(func() { s.watchList(lctx) })
 	s.listWG.Go(func() { s.watchSide(lctx) })
 	s.wireNeeds()
@@ -457,6 +486,9 @@ func (s *Server) Close() {
 	s.links.Close()
 	s.relay.Close()
 	s.sat.Close()
+	if s.ownsProcs && s.Procs != nil {
+		s.Procs.Close()
+	}
 	s.terms.CloseLocal(3 * time.Second)
 }
 
@@ -509,6 +541,7 @@ func (s *Server) Handler(local bool) http.Handler {
 		s.pprofRoutes(mux)
 	}
 	s.settingsRoutes(mux)
+	s.procRoutes(mux)
 	s.namePoolRoutes(mux)
 	s.peerRoutes(mux)
 	s.bindRoutes(mux)

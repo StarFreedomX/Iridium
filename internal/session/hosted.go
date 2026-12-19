@@ -25,6 +25,7 @@ import (
 	"github.com/kumoSleeping/iridium/internal/harness"
 	"github.com/kumoSleeping/iridium/internal/hold"
 	"github.com/kumoSleeping/iridium/internal/platform"
+	"github.com/kumoSleeping/iridium/internal/prochost"
 	"github.com/kumoSleeping/iridium/internal/storage"
 	"github.com/kumoSleeping/iridium/internal/store"
 	"github.com/kumoSleeping/iridium/internal/transcript"
@@ -588,6 +589,7 @@ func (h *Hosted) launch(ctx context.Context, proc int) error {
 	h.stopAt, h.stopStep = time.Time{}, 0
 	h.shownAt = h.lastActive
 	h.mu.Unlock()
+	h.registerProc(pm.Started)
 	h.drv.Attach(in.WriteLine, proc)
 	h.caught.Store(true)
 	m.wg.Add(1)
@@ -657,6 +659,7 @@ func (h *Hosted) adopt() error {
 	h.in, h.procTools, h.live, h.lastActive, h.ready = in, pm.Tools, true, active, ready
 	h.shownAt = shown
 	h.mu.Unlock()
+	h.registerProc(pm.Started)
 	h.drv.Attach(in.WriteLine, pm.Proc)
 	h.m.wg.Add(1)
 	go h.loop(pm.Proc, pm.OutStart, replay, inRep, ready)
@@ -892,6 +895,7 @@ func (h *Hosted) ended(e *hold.Exit, boot bool) {
 	errText := h.errText
 	restarting := h.restarting
 	h.mu.Unlock()
+	h.unregisterProc()
 	h.m.notify(withdrawn...)
 	if !restarting {
 		h.pause()
@@ -2049,4 +2053,56 @@ func waitHolder(ctx context.Context, in *hold.Input, dir string, l platform.Laun
 		}
 	}
 	return nil
+}
+
+func (h *Hosted) registerProc(started int64) {
+	if h.meta.Machine != "" {
+		return
+	}
+	p := h.m.Procs()
+	if p == nil {
+		return
+	}
+	name := string(h.meta.Agent)
+	if fn := h.m.named.Load(); fn != nil {
+		if n := (*fn)(h.id); n != "" {
+			name = n
+		}
+	}
+	dir := h.dir
+	p.RegisterExternal(prochost.External{
+		ID:        "agent:" + h.id,
+		Name:      name,
+		Kind:      prochost.KindAgent,
+		Unit:      h.unit,
+		Dir:       dir,
+		Session:   h.id,
+		Agent:     string(h.meta.Agent),
+		StartedAt: started,
+		PIDs: func() []int {
+			if pid := hold.ReadPID(dir); pid > 0 {
+				return []int{pid}
+			}
+			return nil
+		},
+		StateFn: func() string {
+			h.mu.Lock()
+			live := h.live
+			starting := h.starting
+			h.mu.Unlock()
+			if !live {
+				return "stopped"
+			}
+			if starting {
+				return "starting"
+			}
+			return "running"
+		},
+	})
+}
+
+func (h *Hosted) unregisterProc() {
+	if p := h.m.Procs(); p != nil {
+		p.UnregisterExternal("agent:" + h.id)
+	}
 }

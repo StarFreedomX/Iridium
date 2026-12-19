@@ -32,6 +32,7 @@ import { createAt, onOpenPlace, type Place } from "./places";
 import { openWindows } from "./file-window";
 import { newChannelAt } from "./create";
 import { mayShell, openAnyTerm, termAhead } from "./tty/open";
+import { ProcsKey } from "./procskey";
 import { listKept } from "./chat/channel/adding";
 import { Paged } from "./chat/channel/pages";
 import { LinkDot } from "./link";
@@ -1338,6 +1339,7 @@ export function PlusKey(p: Pick<Props, "panelsCode"> & { dock?: boolean; searchi
 export function HeadKeys(p: Pick<Props, "searching" | "onSearch" | "panelsCode" | "selected" | "onSelect" | "onConfirm" | "chatCode"> & { tree?: Tree }) {
   return (
     <span className="flex shrink-0 items-center gap-0.5">
+      <ProcsKey />
       <InboxKey selected={p.selected} onSelect={p.onSelect} onConfirm={p.onConfirm} chatCode={p.chatCode} />
       <PlusKey searching={p.searching} onSearch={p.onSearch} panelsCode={p.panelsCode} tree={p.tree} />
     </span>

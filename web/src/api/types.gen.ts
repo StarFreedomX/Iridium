@@ -3674,6 +3674,111 @@ export interface NamePoolRemoveResult {
 }
 
 //////////
+// source: procs.go
+
+/**
+ * ProcSample is one process-tree telemetry point (procmon.Sample).
+ */
+export interface ProcSample {
+  at: number /* int64 */;
+  cpuPercent: number /* float64 */;
+  memBytes: number /* uint64 */;
+  readBps: number /* uint64 */;
+  writeBps: number /* uint64 */;
+  physReadBps?: number /* uint64 */;
+  physWriteBps?: number /* uint64 */;
+  procs: number /* int */;
+}
+/**
+ * ProcChannel links a running agent process to one of its channels by reverse lookup.
+ */
+export interface ProcChannel {
+  id: string;
+  name: string;
+  archived?: boolean;
+}
+/**
+ * ManagedProc is one entry in GET /v1/internal/procs (a managed service, hosted agent, or tunnel).
+ */
+export interface ManagedProc {
+  id: string;
+  name: string;
+  kind: string; // "service" | "agent" | "tunnel"
+  state: string; // "running" | "starting" | "stopped" | "failed"
+  unit?: string;
+  dir?: string;
+  argv?: string[];
+  cwd?: string;
+  restart?: string; // "no" | "on-failure" | "always"
+  port?: number /* int */;
+  pid?: number /* int */;
+  exitCode?: number /* int */;
+  signal?: string;
+  startedAt?: number /* int64 */;
+  updatedAt?: number /* int64 */;
+  session?: string;
+  agent?: string;
+  busy?: boolean;
+  channels?: ProcChannel[];
+  latest: ProcSample;
+  history?: ProcSample[];
+}
+/**
+ * ProcsSnapshot is the reply of GET /v1/internal/procs.
+ */
+export interface ProcsSnapshot {
+  at: number /* int64 */;
+  total: ProcSample;
+  history?: ProcSample[];
+  procs: ManagedProc[];
+}
+/**
+ * ProcSpec is the body of POST /v1/internal/procs.
+ */
+export interface ProcSpec {
+  id?: string;
+  name: string;
+  argv: string[];
+  cwd?: string;
+  env?: { [key: string]: string};
+  restart?: string; // "no" | "on-failure" | "always"
+  port?: number /* int */;
+  start?: boolean;
+}
+/**
+ * ProcPatch is the body of PATCH /v1/internal/procs/{id}.
+ */
+export interface ProcPatch {
+  name?: string;
+  argv?: string[];
+  cwd?: string;
+  env?: { [key: string]: string};
+  restart?: string;
+  port?: number /* int */;
+}
+/**
+ * ProcLogs is the reply of GET /v1/internal/procs/{id}/logs.
+ */
+export interface ProcLogs {
+  out: string;
+  err: string;
+  dir?: string;
+}
+/**
+ * ClearAgentsRequest is the body of POST /v1/internal/procs/clear-agents.
+ */
+export interface ClearAgentsRequest {
+  all?: boolean; // false: idle running agents only; true: all running agents
+}
+/**
+ * ClearAgentsReply is the reply of POST /v1/internal/procs/clear-agents.
+ */
+export interface ClearAgentsReply {
+  ok: boolean;
+  stopped: number /* int */;
+}
+
+//////////
 // source: profile.go
 
 export const CardKindAgent = "agent";

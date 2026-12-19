@@ -364,3 +364,14 @@ DELETE internal/utils/names {names} -> NamePoolRemoveResult  remove added names;
 
 # icu
   Use `ir icu [host@<node>] [--no-image] <script|stdin>` for visual control on macOS or Linux X11/VNC (injects screenshot by default). Details: ir help icu.
+
+# procs
+GET internal/procs?history - -> ProcsSnapshot  list managed services, running agents, and tunnel with live process-tree CPU/mem/IO telemetry (history=1 adds 60-point history); Host Bash
+POST internal/procs {id?, name, argv, cwd?, env?, restart?, port?, start?} -> ManagedProc  register or update a managed service (survives Iridium restarts; restart: no | on-failure | always; port optional loopback port; start defaults true); Host Bash
+PATCH internal/procs/{id} {name?, argv?, cwd?, env?, restart?, port?} -> ManagedProc  update a managed service's config; Host Bash
+POST internal/procs/{id}/start - -> ManagedProc  start a stopped or failed managed service; Host Bash
+POST internal/procs/{id}/stop - -> ManagedProc  stop a managed service or a running agent process (agent:<session>, without archiving); Host Bash
+POST internal/procs/{id}/restart - -> ManagedProc  restart a managed service; Host Bash
+GET internal/procs/{id}/logs?tail&stream - -> ProcLogs  read tail of stdout/stderr logs (stream: all | out | err); Host Bash
+DELETE internal/procs/{id} - -> {ok}  stop and remove a managed service; Host Bash
+POST internal/procs/clear-agents {all?} -> ClearAgentsReply  stop running hosted agent processes without archiving channels (all=false stops idle only); Host Bash

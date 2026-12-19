@@ -311,6 +311,17 @@ var accessTable = map[string]accessRow{
 	"GET internal/pair/{request}":                       {who: "HMSGNAPLKR"},
 	"GET internal/storage":                              {who: "HMS"},
 	"POST internal/storage":                             {who: "HMS"},
+
+	// Managed processes (prochost).
+	"GET internal/procs":                  {who: "HMSL"},
+	"POST internal/procs":                 {who: "HMSL"},
+	"POST internal/procs/clear-agents":    {who: "HMSL"},
+	"PATCH internal/procs/{id}":           {who: "HMSL", nf: true},
+	"POST internal/procs/{id}/start":      {who: "HMSL", nf: true},
+	"POST internal/procs/{id}/stop":       {who: "HMSL", nf: true},
+	"POST internal/procs/{id}/restart":    {who: "HMSL", nf: true},
+	"GET internal/procs/{id}/logs":        {who: "HMSL", nf: true},
+	"DELETE internal/procs/{id}":          {who: "HMSL", nf: true},
 	"GET internal/harness":                              {who: "HMS", skip: true},
 	"POST internal/harness":                             {who: "HMS"},
 	"GET internal/settings":                             {who: "HMS"},

@@ -58,6 +58,8 @@ import { reloadAgain } from "./upgrade";
 import { cn, kept, keep, params, PHONE, Tip, useEver, useMedia, useMinute, usePresence, DialogPortal, MenuPortal } from "./ui";
 import TermWindow from "./tty/frame";
 import { loadTermWindow, termsQ, useTermOpen } from "./tty/open";
+import { loadProcsWindow, procsAhead, useProcsOpen } from "./procsopen";
+import { ProcsKey } from "./procskey";
 import { watchUnread } from "./unread";
 import { tellRail } from "./railstatus";
 import { useOver } from "./keepover";
@@ -104,12 +106,20 @@ const GroupEdit = part(() => import("./groupedit").then((m) => m.GroupEdit));
 const LinkConfirmDialog = part(() => import("./linkconfirm").then((m) => m.LinkConfirmDialog));
 // The ⋯ menu's Game, over the pane (game/overlay.tsx): loaded as it is first opened.
 const GameLayer = lazy(() => import("./game/overlay"));
+const ProcsWindow = lazy(loadProcsWindow);
 // The home page (home/home.tsx): its own part of the code, asked for as the pane with nothing open is drawn.
 const Home = lazy(() => import("./home/home").then((m) => ({ default: m.Home })));
 function GameMount() {
   return useGameOpen() && (
     <Suspense fallback={null}>
       <GameLayer />
+    </Suspense>
+  );
+}
+function ProcsMount() {
+  return useEver(useProcsOpen()) && (
+    <Suspense fallback={null}>
+      <ProcsWindow />
     </Suspense>
   );
 }
@@ -138,6 +148,7 @@ const loadPanels = () => {
   rolesBoardAhead();
   // The quota, which the window's kinds of agent show (host admins and above).
   if (me?.admin || canUseHost(me)) void queryClient.prefetchQuery(quotaQ);
+  if (canUseHost(me)) procsAhead();
   if (me?.admin) {
     void import("./actors").then((m) => void queryClient.prefetchQuery(m.actorsQ()));
   }
@@ -531,6 +542,7 @@ export function App() {
   const dockExtras: DockExtras | undefined = phone
     ? {
         inbox: <InboxKey dock selected={open ?? ""} onSelect={onSelect} onConfirm={onConfirm} chatCode={chatCode} active={inboxActive} onToggleSheet={onInboxSheet} />,
+        procs: <ProcsKey dock />,
         pickable: pickable.count > 0 ? pickable : undefined,
         onPickedChannel: (id) => openChat(id),
         newGroupOpen,
@@ -603,6 +615,7 @@ export function App() {
       </Suspense>
       <GameMount />
       <TermMount />
+      <ProcsMount />
       <ChangelogMount />
       <Suspense fallback={null}>
         <RecordWindow />

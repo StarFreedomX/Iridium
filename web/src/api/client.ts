@@ -7,6 +7,13 @@ import type {
   CUHostInfo,
   CUInput,
   CUInputResult,
+  ClearAgentsReply,
+  ClearAgentsRequest,
+  ManagedProc,
+  ProcLogs,
+  ProcPatch,
+  ProcSpec,
+  ProcsSnapshot,
   ComputerAgentConfig,
   ComputerAgentState,
   DirListing,
@@ -887,6 +894,23 @@ export const api = {
     const qs = p.toString();
     return qs ? `/v1/internal/cu/stream?${qs}` : "/v1/internal/cu/stream";
   },
+
+  // --- Managed processes (prochost) ---
+  procs: (history = false) => get<ProcsSnapshot>(history ? "/v1/internal/procs?history=1" : "/v1/internal/procs"),
+  createProc: (body: ProcSpec) => write<ManagedProc>("POST", "/v1/internal/procs", body),
+  patchProc: (id: string, body: ProcPatch) => write<ManagedProc>("PATCH", `/v1/internal/procs/${enc(id)}`, body),
+  startProc: (id: string) => write<ManagedProc>("POST", `/v1/internal/procs/${enc(id)}/start`),
+  stopProc: (id: string) => write<ManagedProc>("POST", `/v1/internal/procs/${enc(id)}/stop`),
+  restartProc: (id: string) => write<ManagedProc>("POST", `/v1/internal/procs/${enc(id)}/restart`),
+  procLogs: (id: string, opts?: { tail?: number; stream?: "all" | "out" | "err" }) => {
+    const p = new URLSearchParams();
+    if (opts?.tail) p.set("tail", String(opts.tail));
+    if (opts?.stream) p.set("stream", opts.stream);
+    const qs = p.toString();
+    return get<ProcLogs>(qs ? `/v1/internal/procs/${enc(id)}/logs?${qs}` : `/v1/internal/procs/${enc(id)}/logs`);
+  },
+  deleteProc: (id: string) => write<{ ok: boolean }>("DELETE", `/v1/internal/procs/${enc(id)}`),
+  clearProcAgents: (all = false) => write<ClearAgentsReply>("POST", "/v1/internal/procs/clear-agents", { all } satisfies ClearAgentsRequest),
 };
 
 /** Whether an error is the route not being there (an older daemon, a part turned off): the page

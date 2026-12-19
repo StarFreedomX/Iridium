@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/kumoSleeping/iridium/internal/platform"
+	"github.com/kumoSleeping/iridium/internal/prochost"
 )
 
 // Tunnel keeps the tunnel that public.json in Dir describes running, as a unit of its own started
@@ -30,6 +31,8 @@ type Tunnel struct {
 	Logf   func(string, ...any)
 	// Changed is told when the unit started or went (the page shows whether it runs).
 	Changed func()
+	// Procs is the optional managed process registry where the tunnel registers while running.
+	Procs *prochost.Manager
 
 	mu sync.Mutex // one Check at a time
 }
@@ -86,6 +89,7 @@ func (t *Tunnel) Check(ctx context.Context) error {
 	}
 	if !on {
 		if !us.Exists {
+			t.syncProc(false, 0)
 			return nil
 		}
 		t.logf("public: stopping the tunnel")
@@ -93,6 +97,7 @@ func (t *Tunnel) Check(ctx context.Context) error {
 			return err
 		}
 		err := t.gone(ctx)
+		t.syncProc(false, 0)
 		t.changed()
 		return err
 	}
@@ -102,7 +107,14 @@ func (t *Tunnel) Check(ctx context.Context) error {
 		if err := t.Launcher.Start(ctx, u); err != nil {
 			return err
 		}
+		if after, aerr := t.Launcher.State(ctx, t.Name); aerr == nil && after.Exists {
+			t.syncProc(true, after.MainPID)
+		} else {
+			t.syncProc(true, 0)
+		}
 		t.changed()
+	} else {
+		t.syncProc(true, us.MainPID)
 	}
 	// The old system service: down once this one runs (both may serve the tunnel a moment, as
 	// Cloudflare lets several connectors), and no longer named.
@@ -152,4 +164,33 @@ func (t *Tunnel) logf(format string, a ...any) {
 	if t.Logf != nil {
 		t.Logf(format, a...)
 	}
+}
+
+func (t *Tunnel) syncProc(running bool, mainPID int) {
+	if t.Procs == nil {
+		return
+	}
+	if !running {
+		t.Procs.UnregisterExternal("tunnel")
+		return
+	}
+	t.Procs.RegisterExternal(prochost.External{
+		ID:   "tunnel",
+		Name: "Cloudflared",
+		Kind: prochost.KindTunnel,
+		Unit: t.Name,
+		Dir:  t.Dir,
+		PIDs: func() []int {
+			ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+			defer cancel()
+			if us, err := t.Launcher.State(ctx, t.Name); err == nil && us.Exists && us.MainPID > 0 {
+				return []int{us.MainPID}
+			}
+			if mainPID > 0 {
+				return []int{mainPID}
+			}
+			return nil
+		},
+		StateFn: func() string { return "running" },
+	})
 }

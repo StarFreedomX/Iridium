@@ -34,6 +34,7 @@ import (
 	"github.com/kumoSleeping/iridium/internal/install"
 	"github.com/kumoSleeping/iridium/internal/platform"
 	"github.com/kumoSleeping/iridium/internal/pricing"
+	"github.com/kumoSleeping/iridium/internal/prochost"
 	"github.com/kumoSleeping/iridium/internal/public"
 	"github.com/kumoSleeping/iridium/internal/remote"
 	"github.com/kumoSleeping/iridium/internal/server"
@@ -272,7 +273,22 @@ func serveOnce(cfgPath string, linkOnly bool) (code int, socks []handoff.Socket)
 	defer dshChannel.Close()
 	channels := harness.Set{api.AgentDsh: dshChannel}
 	loginHome, _ := os.UserHomeDir() // the agents' logins (session.LoginMark)
-	m, err := session.New(session.Options{Config: cfg, Store: st, Hub: h, Launcher: launcher(state), UnitPrefix: cfg.UnitPrefix, Tag: tag, Owner: owner, For: turnFor, Wired: wired, Remote: executors, Channels: channels, LoginHome: loginHome, LoginEnv: true})
+	procPrefix := prochost.DefaultUnitPrefix
+	if cfg.UnitPrefix != "" {
+		procPrefix = cfg.UnitPrefix + "proc-"
+	}
+	ph, err := prochost.New(prochost.Options{
+		Dir:        filepath.Join(state, "procs"),
+		Launcher:   launcher(state),
+		UnitPrefix: procPrefix,
+		Logf:       log.Printf,
+	})
+	if err != nil {
+		log.Print(err)
+		return 1, nil
+	}
+	defer ph.Close()
+	m, err := session.New(session.Options{Config: cfg, Store: st, Hub: h, Launcher: launcher(state), Procs: ph, UnitPrefix: cfg.UnitPrefix, Tag: tag, Owner: owner, For: turnFor, Wired: wired, Remote: executors, Channels: channels, LoginHome: loginHome, LoginEnv: true})
 	if err != nil {
 		log.Print(err)
 		return 1, nil
@@ -312,6 +328,7 @@ func serveOnce(cfgPath string, linkOnly bool) (code int, socks []handoff.Socket)
 	dumpStacksOn(state)
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
+	ph.Start(ctx)
 	go func() {
 		select {
 		case <-restartAsk:
@@ -332,7 +349,7 @@ func serveOnce(cfgPath string, linkOnly bool) (code int, socks []handoff.Socket)
 	}
 	go srv.Prices.Run(ctx)
 	if !linkOnly {
-		srv.Tunnel = newTunnel(cfgPath, cfg, launcher(state))
+		srv.Tunnel = newTunnel(cfgPath, cfg, launcher(state), ph)
 		srv.Tunnel.Changed = srv.PublishPublic
 		go srv.Tunnel.Run(ctx)
 		if o, err := cli.PublicOptions(cfgPath, io.Discard); err != nil {
@@ -360,14 +377,14 @@ func serveOnce(cfgPath string, linkOnly bool) (code int, socks []handoff.Socket)
 
 // newTunnel runs the tunnel ir public set up, as a unit of its own (docs/public.md "隧道"); an
 // old system service of an earlier ir public is taken down once it runs.
-func newTunnel(cfgPath string, cfg config.Config, l platform.Launcher) *public.Tunnel {
+func newTunnel(cfgPath string, cfg config.Config, l platform.Launcher, ph *prochost.Manager) *public.Tunnel {
 	self, _ := os.Executable()
 	if p, err := filepath.EvalSymlinks(self); err == nil {
 		self = p
 	}
 	state := cfg.StatePath()
 	return &public.Tunnel{
-		Dir: filepath.Join(state, "cloudflared"), Launcher: l, Name: public.UnitName(state), Self: self, Logf: log.Printf,
+		Dir: filepath.Join(state, "cloudflared"), Launcher: l, Name: public.UnitName(state), Self: self, Logf: log.Printf, Procs: ph,
 		Legacy: func(ctx context.Context, unit string) error {
 			o, err := cli.PublicOptions(cfgPath, io.Discard)
 			if err != nil {
