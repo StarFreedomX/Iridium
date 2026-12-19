@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/kumoSleeping/iridium/internal/platform"
-	"github.com/kumoSleeping/iridium/internal/prochost"
 )
 
 // Tunnel keeps the tunnel that public.json in Dir describes running, as a unit of its own started
@@ -31,10 +30,11 @@ type Tunnel struct {
 	Logf   func(string, ...any)
 	// Changed is told when the unit started or went (the page shows whether it runs).
 	Changed func()
-	// Procs is the optional managed process registry where the tunnel registers while running.
-	Procs *prochost.Manager
 
-	mu sync.Mutex // one Check at a time
+	mu      sync.Mutex // one Check at a time
+	infoMu  sync.Mutex
+	running bool
+	pid     int
 }
 
 // UnitName names the tunnel's unit for the Iridium whose state directory is state: two Iridiums
@@ -89,7 +89,7 @@ func (t *Tunnel) Check(ctx context.Context) error {
 	}
 	if !on {
 		if !us.Exists {
-			t.syncProc(false, 0)
+			t.setInfo(false, 0)
 			return nil
 		}
 		t.logf("public: stopping the tunnel")
@@ -97,7 +97,7 @@ func (t *Tunnel) Check(ctx context.Context) error {
 			return err
 		}
 		err := t.gone(ctx)
-		t.syncProc(false, 0)
+		t.setInfo(false, 0)
 		t.changed()
 		return err
 	}
@@ -108,13 +108,13 @@ func (t *Tunnel) Check(ctx context.Context) error {
 			return err
 		}
 		if after, aerr := t.Launcher.State(ctx, t.Name); aerr == nil && after.Exists {
-			t.syncProc(true, after.MainPID)
+			t.setInfo(true, after.MainPID)
 		} else {
-			t.syncProc(true, 0)
+			t.setInfo(true, 0)
 		}
 		t.changed()
 	} else {
-		t.syncProc(true, us.MainPID)
+		t.setInfo(true, us.MainPID)
 	}
 	// The old system service: down once this one runs (both may serve the tunnel a moment, as
 	// Cloudflare lets several connectors), and no longer named.
@@ -166,31 +166,17 @@ func (t *Tunnel) logf(format string, a ...any) {
 	}
 }
 
-func (t *Tunnel) syncProc(running bool, mainPID int) {
-	if t.Procs == nil {
-		return
-	}
-	if !running {
-		t.Procs.UnregisterExternal("tunnel")
-		return
-	}
-	t.Procs.RegisterExternal(prochost.External{
-		ID:   "tunnel",
-		Name: "Cloudflared",
-		Kind: prochost.KindTunnel,
-		Unit: t.Name,
-		Dir:  t.Dir,
-		PIDs: func() []int {
-			ctx, cancel := context.WithTimeout(context.Background(), time.Second)
-			defer cancel()
-			if us, err := t.Launcher.State(ctx, t.Name); err == nil && us.Exists && us.MainPID > 0 {
-				return []int{us.MainPID}
-			}
-			if mainPID > 0 {
-				return []int{mainPID}
-			}
-			return nil
-		},
-		StateFn: func() string { return "running" },
-	})
+func (t *Tunnel) setInfo(running bool, pid int) {
+	t.infoMu.Lock()
+	t.running = running
+	t.pid = pid
+	t.infoMu.Unlock()
+}
+
+// Info returns the last observed running state and main PID without shelling out.
+func (t *Tunnel) Info() (running bool, pid int, unit, dir string) {
+	t.infoMu.Lock()
+	running, pid = t.running, t.pid
+	t.infoMu.Unlock()
+	return running, pid, t.Name, t.Dir
 }

@@ -1998,4 +1998,5 @@ export const en: Dict = {
   "procs.stderr": "Stderr",
   "procs.tunnel": "Public tunnel",
   "procs.count": "{n} procs",
+  "procs.restartRequired": "Restart needed",
 };

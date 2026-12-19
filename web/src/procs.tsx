@@ -475,6 +475,7 @@ function ProcRow({
           {p.busy && <span className="rounded bg-run/15 px-1.5 py-0.5 text-[11px] text-run">{t("procs.busy")}</span>}
           {p.port ? <span className="rounded bg-fill px-1.5 py-0.5 font-mono text-[11px] text-ink-3">:{p.port}</span> : null}
           {rLabel && <span className="rounded bg-fill px-1.5 py-0.5 text-[11px] text-ink-3">{rLabel}</span>}
+          {p.restartRequired && <span className="rounded bg-need/15 px-1.5 py-0.5 text-[11px] text-need">{t("procs.restartRequired")}</span>}
           {!running && <span className="text-xs text-ink-3">{stateLabel(p.state)}</span>}
         </div>
         {p.argv && p.argv.length > 0 && (

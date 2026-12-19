@@ -3711,6 +3711,7 @@ export interface ManagedProc {
   cwd?: string;
   restart?: string; // "no" | "on-failure" | "always"
   port?: number /* int */;
+  restartRequired?: boolean;
   pid?: number /* int */;
   exitCode?: number /* int */;
   signal?: string;

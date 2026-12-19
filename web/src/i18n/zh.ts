@@ -1998,6 +1998,7 @@ export const zh = {
   "procs.stderr": "标准错误",
   "procs.tunnel": "公网隧道",
   "procs.count": "{n} 进程",
+  "procs.restartRequired": "需重启生效",
 } as const;
 
 export type Key = keyof typeof zh;

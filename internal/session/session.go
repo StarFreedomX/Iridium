@@ -31,7 +31,6 @@ import (
 	"github.com/kumoSleeping/iridium/internal/harness"
 	"github.com/kumoSleeping/iridium/internal/hub"
 	"github.com/kumoSleeping/iridium/internal/platform"
-	"github.com/kumoSleeping/iridium/internal/prochost"
 	"github.com/kumoSleeping/iridium/internal/remote"
 	"github.com/kumoSleeping/iridium/internal/store"
 )
@@ -51,8 +50,6 @@ type Options struct {
 	LoginEnv bool
 	Hub      *hub.Hub
 	Launcher platform.Launcher
-	// Procs: optional managed process registry where live local hosted agents register.
-	Procs *prochost.Manager
 	// Remote: the executors sessions may run at (docs/exec.md); nil: none.
 	Remote *remote.Hub
 	// Channels: the harnesses' own code, by agent (internal/harness); bound to the manager.
@@ -171,7 +168,6 @@ type Manager struct {
 	remote        atomic.Pointer[remote.Hub]
 	computerNames atomic.Pointer[func(id string) string]
 	nodeOnline    atomic.Pointer[func(id string) bool]
-	procs         atomic.Pointer[prochost.Manager]
 
 	gone goneState // the folders found gone (gone.go)
 }
@@ -207,9 +203,6 @@ func New(o Options) (*Manager, error) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	m := &Manager{o: o, ctx: ctx, cancel: cancel, hosted: map[string]*Hosted{}, quota: map[string]keptQuota{}, listWake: make(chan struct{}, 1)}
-	if o.Procs != nil {
-		m.procs.Store(o.Procs)
-	}
 	m.listCond = sync.NewCond(&m.listMu)
 	m.Tune(TunablesOf(o.Config))
 	o.Hub.Provide = m.provide
@@ -232,55 +225,33 @@ func (m *Manager) holdRoot() string { return HoldRoot(m.o.Config.StatePath()) }
 // Store is the database the manager keeps its inputs and usage in.
 func (m *Manager) Store() *store.Store { return m.o.Store }
 
-// Procs returns the managed process registry attached to the manager, if any.
-func (m *Manager) Procs() *prochost.Manager { return m.procs.Load() }
-
-// SetProcs attaches a managed process registry and registers any already-live local agents.
-func (m *Manager) SetProcs(p *prochost.Manager) {
-	m.procs.Store(p)
-	if p == nil {
-		return
-	}
-	m.mu.Lock()
-	hs := make([]*Hosted, 0, len(m.hosted))
-	for _, h := range m.hosted {
-		hs = append(hs, h)
-	}
-	m.mu.Unlock()
-	for _, h := range hs {
-		h.mu.Lock()
-		live := h.live
-		h.mu.Unlock()
-		if live {
-			h.registerProc(0)
-		}
-	}
+// UnitConfig returns the local holder launcher, executable path, and unit prefix.
+func (m *Manager) UnitConfig() (platform.Launcher, string, string) {
+	return m.o.Launcher, m.o.Exe, m.o.UnitPrefix
 }
 
-// Launcher returns the platform launcher configured for local hosted units.
-func (m *Manager) Launcher() platform.Launcher { return m.o.Launcher }
+// LiveAgent describes one currently running local hosted agent process.
+type LiveAgent struct {
+	ID        string
+	Name      string
+	Agent     string
+	Unit      string
+	Dir       string
+	StartedAt int64
+	Busy      bool
+	Starting  bool
+}
 
-// UnitPrefix returns the unit prefix used by this manager (tests use iridium-test-).
-func (m *Manager) UnitPrefix() string { return m.o.UnitPrefix }
-
-// Exe returns the executable path used to invoke `hold`.
-func (m *Manager) Exe() string { return m.o.Exe }
-
-// LiveAgents returns the session IDs and busy flags of all currently running local hosted agents.
-func (m *Manager) LiveAgents() []struct {
-	ID   string
-	Busy bool
-} {
+// LiveAgents returns all currently running local hosted agent processes.
+func (m *Manager) LiveAgents() []LiveAgent {
 	m.mu.Lock()
 	hs := make([]*Hosted, 0, len(m.hosted))
 	for _, h := range m.hosted {
 		hs = append(hs, h)
 	}
 	m.mu.Unlock()
-	var out []struct {
-		ID   string
-		Busy bool
-	}
+	named := m.named.Load()
+	out := make([]LiveAgent, 0, len(hs))
 	for _, h := range hs {
 		if h.meta.Machine != "" {
 			continue
@@ -288,13 +259,28 @@ func (m *Manager) LiveAgents() []struct {
 		h.mu.Lock()
 		live := h.live
 		busy := h.turn != agent.Idle || h.starting || len(h.tasks) > 0 || len(h.asks) > 0
+		starting := h.starting
+		startedAt := h.procStarted
 		h.mu.Unlock()
-		if live {
-			out = append(out, struct {
-				ID   string
-				Busy bool
-			}{ID: h.id, Busy: busy})
+		if !live {
+			continue
 		}
+		name := string(h.meta.Agent)
+		if named != nil {
+			if n := (*named)(h.id); n != "" {
+				name = n
+			}
+		}
+		out = append(out, LiveAgent{
+			ID:        h.id,
+			Name:      name,
+			Agent:     string(h.meta.Agent),
+			Unit:      h.unit,
+			Dir:       h.dir,
+			StartedAt: startedAt,
+			Busy:      busy,
+			Starting:  starting,
+		})
 	}
 	return out
 }

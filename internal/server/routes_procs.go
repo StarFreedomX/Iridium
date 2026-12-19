@@ -10,10 +10,88 @@ import (
 
 	"github.com/kumoSleeping/iridium/internal/access"
 	"github.com/kumoSleeping/iridium/internal/api"
+	"github.com/kumoSleeping/iridium/internal/hold"
 	"github.com/kumoSleeping/iridium/internal/prochost"
 	"github.com/kumoSleeping/iridium/internal/procmon"
+	"github.com/kumoSleeping/iridium/internal/session"
 	"github.com/kumoSleeping/iridium/internal/store"
 )
+
+// wireProcSources connects read-only external process sources (live hosted agents
+// and the Cloudflare tunnel) to s.Procs without coupling session or public to prochost.
+func (s *Server) wireProcSources() {
+	if s.Procs == nil {
+		return
+	}
+	s.Procs.AddSource("agents", prochost.SourceFunc(func() []prochost.External {
+		live := s.m.LiveAgents()
+		out := make([]prochost.External, 0, len(live))
+		for _, a := range live {
+			dir := a.Dir
+			starting := a.Starting
+			out = append(out, prochost.External{
+				ID:        "agent:" + a.ID,
+				Name:      a.Name,
+				Kind:      prochost.KindAgent,
+				Unit:      a.Unit,
+				Dir:       dir,
+				Session:   a.ID,
+				Agent:     a.Agent,
+				StartedAt: a.StartedAt,
+				PIDs: func() []int {
+					if pid := hold.ReadPID(dir); pid > 0 {
+						return []int{pid}
+					}
+					return nil
+				},
+				StateFn: func() string {
+					if starting {
+						return "starting"
+					}
+					return "running"
+				},
+			})
+		}
+		return out
+	}))
+	s.Procs.AddSource("tunnel", prochost.SourceFunc(func() []prochost.External {
+		if s.Tunnel == nil {
+			return nil
+		}
+		running, pid, unit, dir := s.Tunnel.Info()
+		if !running {
+			return nil
+		}
+		p := pid
+		return []prochost.External{{
+			ID:   "tunnel",
+			Name: "Cloudflared",
+			Kind: prochost.KindTunnel,
+			Unit: unit,
+			Dir:  dir,
+			PIDs: func() []int {
+				if p > 0 {
+					return []int{p}
+				}
+				return nil
+			},
+			StateFn: func() string { return "running" },
+		}}
+	}))
+	s.ss.Watch(func(n session.Notice) {
+		switch n.Kind {
+		case session.NoticeStarted, session.NoticeStatus, session.NoticeEnded, session.NoticeError:
+			s.SyncProcs()
+		}
+	})
+}
+
+// SyncProcs refreshes external process sources in s.Procs (agents, tunnel).
+func (s *Server) SyncProcs() {
+	if s.Procs != nil {
+		s.Procs.SyncSources()
+	}
+}
 
 func (s *Server) procRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /v1/internal/procs", s.procsAccess(s.procsList))
@@ -81,9 +159,10 @@ func convertProcEntry(e prochost.Entry) api.ManagedProc {
 		Dir:       e.Dir,
 		Argv:      e.Argv,
 		Cwd:       e.Cwd,
-		Restart:   string(e.Restart),
-		Port:      e.Port,
-		PID:       e.PID,
+		Restart:         string(e.Restart),
+		Port:            e.Port,
+		RestartRequired: e.RestartRequired,
+		PID:             e.PID,
 		ExitCode:  e.ExitCode,
 		Signal:    e.Signal,
 		StartedAt: e.StartedAt,
@@ -223,15 +302,7 @@ func (s *Server) procsStop(w http.ResponseWriter, r *http.Request) {
 	}
 	id := r.PathValue("id")
 	if sessID, ok := strings.CutPrefix(id, "agent:"); ok && sessID != "" {
-		c := callerOf(r)
-		marked := c.session != sessID && s.markStopped(c, sessID)
-		err := s.ss.Stop(r.Context(), sessID)
-		if err == nil {
-			s.relay.CancelContinuations(sessID, "")
-		} else if marked {
-			s.relay.Unmark(sessID)
-		}
-		if err != nil {
+		if err := s.stopSession(r.Context(), callerOf(r), sessID); err != nil {
 			s.error(w, r, err)
 			return
 		}
@@ -314,13 +385,8 @@ func (s *Server) procsClearAgents(w http.ResponseWriter, r *http.Request) {
 		if !req.All && a.Busy {
 			continue
 		}
-		marked := c.session != a.ID && s.markStopped(c, a.ID)
-		err := s.ss.Stop(r.Context(), a.ID)
-		if err == nil {
-			s.relay.CancelContinuations(a.ID, "")
+		if err := s.stopSession(r.Context(), c, a.ID); err == nil {
 			stopped++
-		} else if marked {
-			s.relay.Unmark(a.ID)
 		}
 	}
 	reply(w, http.StatusOK, api.ClearAgentsReply{OK: true, Stopped: stopped})
@@ -334,6 +400,8 @@ func (s *Server) procErr(w http.ResponseWriter, r *http.Request, err error) {
 		fail(w, http.StatusBadRequest, err.Error())
 	case errors.Is(err, prochost.ErrReadOnly):
 		refuse(w, http.StatusConflict, "read_only_proc", err.Error())
+	case errors.Is(err, prochost.ErrStopTimeout):
+		fail(w, http.StatusGatewayTimeout, err.Error())
 	default:
 		s.error(w, r, err)
 	}

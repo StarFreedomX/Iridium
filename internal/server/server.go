@@ -143,8 +143,7 @@ type Server struct {
 	// Prices, if set, prices the usage the agents gave no cost (GET /v1/internal/usage).
 	Prices *pricing.Catalog
 	// Procs manages standalone hosted processes and procmon telemetry (routes_procs.go).
-	Procs     *prochost.Manager
-	ownsProcs bool
+	Procs *prochost.Manager
 
 	cmu       sync.Mutex   // one config change at a time (SaveConfig); guards cfg's settings
 	used      atomic.Int64 // when a person last did something on the page or the app (unix ms; noteUse)
@@ -402,26 +401,22 @@ func New(cfg config.Config, m *session.Manager, h *hub.Hub, logf func(string, ..
 	lctx, lstop := context.WithCancel(context.Background())
 	s.lctx = lctx
 	s.stopList = lstop
-	if p := m.Procs(); p != nil {
-		s.Procs = p
-	} else if stDir := cfg.StatePath(); stDir != "" {
-		prefix := m.UnitPrefix()
-		if prefix == "" {
-			prefix = prochost.DefaultUnitPrefix
-		} else {
-			prefix += "proc-"
+	if stDir := cfg.StatePath(); stDir != "" {
+		l, exe, up := m.UnitConfig()
+		prefix := prochost.DefaultUnitPrefix
+		if up != "" {
+			prefix = up + "proc-"
 		}
 		if ph, perr := prochost.New(prochost.Options{
 			Dir:        filepath.Join(stDir, "procs"),
-			Launcher:   m.Launcher(),
-			Exe:        m.Exe(),
+			Launcher:   l,
+			Exe:        exe,
 			UnitPrefix: prefix,
 			Logf:       logf,
 		}); perr == nil {
-			ph.Start(lctx)
 			s.Procs = ph
-			s.ownsProcs = true
-			m.SetProcs(ph)
+			s.wireProcSources()
+			ph.Start(lctx)
 		} else {
 			logf("server: prochost: %v", perr)
 		}
@@ -486,7 +481,7 @@ func (s *Server) Close() {
 	s.links.Close()
 	s.relay.Close()
 	s.sat.Close()
-	if s.ownsProcs && s.Procs != nil {
+	if s.Procs != nil {
 		s.Procs.Close()
 	}
 	s.terms.CloseLocal(3 * time.Second)
@@ -1126,19 +1121,20 @@ func (s *Server) revokeTurnPerm(w http.ResponseWriter, r *http.Request) {
 	reply(w, http.StatusOK, map[string]any{"ok": true, "changed": changed, "turnHolders": remaining, "turnRevoked": allRevoked})
 }
 
-func (s *Server) stop(w http.ResponseWriter, r *http.Request) {
-	id := r.PathValue("id")
+func (s *Server) stopSession(ctx context.Context, c caller, id string) error {
 	// Its process stopped by another than its agent: its turn's calls told as stopped too.
-	c := callerOf(r)
 	marked := c.session != id && s.markStopped(c, id)
-	err := s.ss.Stop(r.Context(), id)
+	err := s.ss.Stop(ctx, id)
 	if err == nil {
 		s.relay.CancelContinuations(id, "")
-	}
-	if err != nil && marked {
+	} else if marked {
 		s.relay.Unmark(id)
 	}
-	s.done(w, r, err)
+	return err
+}
+
+func (s *Server) stop(w http.ResponseWriter, r *http.Request) {
+	s.done(w, r, s.stopSession(r.Context(), callerOf(r), r.PathValue("id")))
 }
 
 // markStopped keeps who stops session id's turn (c, not its own agent), by name, for the lines its

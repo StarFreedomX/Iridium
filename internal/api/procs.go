@@ -29,9 +29,10 @@ type ManagedProc struct {
 	Dir       string        `json:"dir,omitempty"`
 	Argv      []string      `json:"argv,omitempty"`
 	Cwd       string        `json:"cwd,omitempty"`
-	Restart   string        `json:"restart,omitempty"` // "no" | "on-failure" | "always"
-	Port      int           `json:"port,omitempty"`
-	PID       int           `json:"pid,omitempty"`
+	Restart         string        `json:"restart,omitempty"` // "no" | "on-failure" | "always"
+	Port            int           `json:"port,omitempty"`
+	RestartRequired bool          `json:"restartRequired,omitempty"`
+	PID             int           `json:"pid,omitempty"`
 	ExitCode  *int          `json:"exitCode,omitempty"`
 	Signal    string        `json:"signal,omitempty"`
 	StartedAt int64         `json:"startedAt,omitempty"`

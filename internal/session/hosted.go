@@ -25,7 +25,6 @@ import (
 	"github.com/kumoSleeping/iridium/internal/harness"
 	"github.com/kumoSleeping/iridium/internal/hold"
 	"github.com/kumoSleeping/iridium/internal/platform"
-	"github.com/kumoSleeping/iridium/internal/prochost"
 	"github.com/kumoSleeping/iridium/internal/storage"
 	"github.com/kumoSleeping/iridium/internal/store"
 	"github.com/kumoSleeping/iridium/internal/transcript"
@@ -119,6 +118,7 @@ type Hosted struct {
 	pubMu     sync.Mutex  // serializes state snapshot + hub.Set so older publishes cannot overwrite newer ones
 	replaying atomic.Bool
 	// caught: the driver caught up with what an earlier daemon saw (the replay is over): what
+	procStarted int64
 	// it says of the turn going on is so.
 	caught atomic.Bool
 	// shownMu: one at a time for what looks at the shown marker and then sets it (ended's note
@@ -558,38 +558,32 @@ func (h *Hosted) launch(ctx context.Context, proc int) error {
 			unlock()
 		}
 	}
-	if err := hold.Prepare(h.dir, spec); err != nil {
-		return err
-	}
-	_ = os.Remove(filepath.Join(h.dir, fileStop))
 	tools := agents.ToolsHash(h.meta.Agent)
-	pm := procMeta{Proc: proc, OutStart: hold.OutSize(h.dir), InStart: hold.InSize(h.dir), Started: time.Now().UnixMilli(), Via: via, Tools: tools}
-	if err := writeJSON(filepath.Join(h.dir, fileProc), pm); err != nil {
-		return err
-	}
-	u := platform.Unit{
-		Name:        h.unit,
-		Argv:        []string{m.o.Exe, "hold", h.dir},
-		StopPost:    []string{m.o.Exe, "hold", "--stop-post", h.dir},
+	var pm procMeta
+	in, err := hold.Launch(ctx, hold.LaunchOptions{
+		Launcher:    h.launcher(),
+		Unit:        h.unit,
+		Exe:         m.o.Exe,
+		Dir:         h.dir,
+		Spec:        spec,
 		StopTimeout: 2*m.o.Config.StopGrace.D() + 10*time.Second,
-	}
-	if err := h.launcher().Start(ctx, u); err != nil {
-		return err
-	}
-	in := hold.NewInput(h.dir)
-	if err := waitHolder(ctx, in, h.dir, h.launcher(), h.unit); err != nil {
-		stop, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		_ = h.launcher().Stop(stop, h.unit)
-		cancel()
+		Wait:        holderWait,
+		WaitInput:   true,
+		BeforeStart: func() error {
+			_ = os.Remove(filepath.Join(h.dir, fileStop))
+			pm = procMeta{Proc: proc, OutStart: hold.OutSize(h.dir), InStart: hold.InSize(h.dir), Started: time.Now().UnixMilli(), Via: via, Tools: tools}
+			return writeJSON(filepath.Join(h.dir, fileProc), pm)
+		},
+	})
+	if err != nil {
 		return err
 	}
 	ready := make(chan struct{})
 	h.mu.Lock()
-	h.in, h.procTools, h.live, h.lastActive, h.stopAsked, h.ready = in, tools, true, time.Now(), false, ready
+	h.in, h.procTools, h.procStarted, h.live, h.lastActive, h.stopAsked, h.ready = in, tools, pm.Started, true, time.Now(), false, ready
 	h.stopAt, h.stopStep = time.Time{}, 0
 	h.shownAt = h.lastActive
 	h.mu.Unlock()
-	h.registerProc(pm.Started)
 	h.drv.Attach(in.WriteLine, proc)
 	h.caught.Store(true)
 	m.wg.Add(1)
@@ -656,10 +650,9 @@ func (h *Hosted) adopt() error {
 		inRep = hold.OpenInReplay(h.dir, pm.InStart, hold.InSize(h.dir), pm.OutStart)
 	}
 	h.mu.Lock()
-	h.in, h.procTools, h.live, h.lastActive, h.ready = in, pm.Tools, true, active, ready
+	h.in, h.procTools, h.procStarted, h.live, h.lastActive, h.ready = in, pm.Tools, pm.Started, true, active, ready
 	h.shownAt = shown
 	h.mu.Unlock()
-	h.registerProc(pm.Started)
 	h.drv.Attach(in.WriteLine, pm.Proc)
 	h.m.wg.Add(1)
 	go h.loop(pm.Proc, pm.OutStart, replay, inRep, ready)
@@ -895,7 +888,6 @@ func (h *Hosted) ended(e *hold.Exit, boot bool) {
 	errText := h.errText
 	restarting := h.restarting
 	h.mu.Unlock()
-	h.unregisterProc()
 	h.m.notify(withdrawn...)
 	if !restarting {
 		h.pause()
@@ -2037,72 +2029,5 @@ var holderWait = 10 * time.Second
 // one that never came up (2026-12-16: a container's ir took hold as one of
 // its own commands and ended, and only "no holder reads the input pipe" was said, later).
 func waitHolder(ctx context.Context, in *hold.Input, dir string, l platform.Launcher, unit string) error {
-	for deadline := time.Now().Add(holderWait); !in.Ready(); time.Sleep(20 * time.Millisecond) {
-		if e, _ := hold.ReadExit(dir); e != nil {
-			return nil // the caller reads its exit
-		}
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		if time.Now().After(deadline) {
-			// Its unit still there: slow to come up (a busy machine), let be; gone, it never will.
-			if st, err := l.State(ctx, unit); err != nil || st.Exists {
-				return nil
-			}
-			return fmt.Errorf("%w: it did not come up and its unit is gone: %s", hold.ErrNoHolder, l.Where(unit))
-		}
-	}
-	return nil
-}
-
-func (h *Hosted) registerProc(started int64) {
-	if h.meta.Machine != "" {
-		return
-	}
-	p := h.m.Procs()
-	if p == nil {
-		return
-	}
-	name := string(h.meta.Agent)
-	if fn := h.m.named.Load(); fn != nil {
-		if n := (*fn)(h.id); n != "" {
-			name = n
-		}
-	}
-	dir := h.dir
-	p.RegisterExternal(prochost.External{
-		ID:        "agent:" + h.id,
-		Name:      name,
-		Kind:      prochost.KindAgent,
-		Unit:      h.unit,
-		Dir:       dir,
-		Session:   h.id,
-		Agent:     string(h.meta.Agent),
-		StartedAt: started,
-		PIDs: func() []int {
-			if pid := hold.ReadPID(dir); pid > 0 {
-				return []int{pid}
-			}
-			return nil
-		},
-		StateFn: func() string {
-			h.mu.Lock()
-			live := h.live
-			starting := h.starting
-			h.mu.Unlock()
-			if !live {
-				return "stopped"
-			}
-			if starting {
-				return "starting"
-			}
-			return "running"
-		},
-	})
-}
-
-func (h *Hosted) unregisterProc() {
-	if p := h.m.Procs(); p != nil {
-		p.UnregisterExternal("agent:" + h.id)
-	}
+	return hold.WaitInput(ctx, in, dir, l, unit, holderWait)
 }

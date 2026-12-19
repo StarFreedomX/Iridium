@@ -1,6 +1,6 @@
 // Package prochost manages standalone long-running processes on top of
-// platform.Launcher and hold, and aggregates live process-tree telemetry via
-// procmon for both managed services and externally supervised units (agents,
+// platform.Launcher, hold, and procmon, and exposes unified process-tree
+// telemetry for managed services and externally supervised sources (agents,
 // tunnels). It has no dependency on channels, sessions, or archiving.
 package prochost
 
@@ -14,6 +14,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -30,9 +31,12 @@ import (
 // DefaultUnitPrefix names units managed by prochost; tests override it with iridium-test-.
 const DefaultUnitPrefix = "iridium-proc-"
 
+// DefaultMaxLogBytes caps each log stream (out.log and err.log) before rotating to .1.
+const DefaultMaxLogBytes int64 = 4 << 20
+
 const (
 	metaFile       = "meta.json"
-	maxLogBytes    = 64 << 10
+	maxLogTail     = 64 << 10
 	defaultTail    = 200
 	defaultPoll    = 2 * time.Second
 	stableRunAfter = 30 * time.Second
@@ -40,9 +44,10 @@ const (
 )
 
 var (
-	ErrNotFound = errors.New("prochost: process not found")
-	ErrBadSpec  = errors.New("prochost: invalid spec")
-	ErrReadOnly = errors.New("prochost: external process cannot be modified here")
+	ErrNotFound    = errors.New("prochost: process not found")
+	ErrBadSpec     = errors.New("prochost: invalid spec")
+	ErrReadOnly    = errors.New("prochost: external process cannot be modified here")
+	ErrStopTimeout = errors.New("prochost: process did not stop within timeout")
 )
 
 var validID = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$`)
@@ -56,7 +61,8 @@ const (
 	KindTunnel  Kind = "tunnel"
 )
 
-// RestartPolicy controls automatic restart of a managed service when it exits.
+// RestartPolicy controls automatic restart of a managed service when it exits
+// while the Iridium daemon is running (or on daemon startup if it died while down).
 type RestartPolicy string
 
 const (
@@ -78,16 +84,28 @@ func normalizeRestart(p RestartPolicy) (RestartPolicy, error) {
 	}
 }
 
+// Source supplies externally supervised processes (agents, tunnels) to prochost
+// without requiring those packages to import prochost.
+type Source interface {
+	Procs() []External
+}
+
+// SourceFunc adapts a function to Source.
+type SourceFunc func() []External
+
+func (f SourceFunc) Procs() []External { return f() }
+
 // Options configures a Manager.
 type Options struct {
-	Dir        string            // state directory holding per-service subdirs (required)
-	Launcher   platform.Launcher // unit launcher (required to run services)
-	Exe        string            // binary implementing `hold`; "" uses os.Executable()
-	UnitPrefix string            // "" uses DefaultUnitPrefix
-	BaseEnv    func() []string   // base environment for started services; nil uses os.Environ
-	Logf       func(string, ...any)
-	Poll       time.Duration // restart monitor cadence; 0 uses defaultPoll
-	Procmon    procmon.Options
+	Dir         string            // state directory holding per-service subdirs (required)
+	Launcher    platform.Launcher // unit launcher (required to run services)
+	Exe         string            // binary implementing `hold`; "" uses os.Executable()
+	UnitPrefix  string            // "" uses DefaultUnitPrefix
+	BaseEnv     func() []string   // optional base environment; nil uses a safe minimal subset of os.Environ
+	MaxLogBytes int64             // <=0 uses DefaultMaxLogBytes
+	Logf        func(string, ...any)
+	Poll        time.Duration // restart monitor cadence; 0 uses defaultPoll
+	Procmon     procmon.Options
 }
 
 // ServiceSpec defines or replaces a managed service.
@@ -129,25 +147,26 @@ type External struct {
 
 // Entry is the unified view of a managed or registered process.
 type Entry struct {
-	ID        string           `json:"id"`
-	Name      string           `json:"name"`
-	Kind      Kind             `json:"kind"`
-	State     string           `json:"state"`
-	Unit      string           `json:"unit,omitempty"`
-	Dir       string           `json:"dir,omitempty"`
-	Argv      []string         `json:"argv,omitempty"`
-	Cwd       string           `json:"cwd,omitempty"`
-	Restart   RestartPolicy    `json:"restart,omitempty"`
-	Port      int              `json:"port,omitempty"`
-	PID       int              `json:"pid,omitempty"`
-	ExitCode  *int             `json:"exitCode,omitempty"`
-	Signal    string           `json:"signal,omitempty"`
-	StartedAt int64            `json:"startedAt,omitempty"`
-	UpdatedAt int64            `json:"updatedAt,omitempty"`
-	Session   string           `json:"session,omitempty"`
-	Agent     string           `json:"agent,omitempty"`
-	Latest    procmon.Sample   `json:"latest"`
-	History   []procmon.Sample `json:"history,omitempty"`
+	ID              string           `json:"id"`
+	Name            string           `json:"name"`
+	Kind            Kind             `json:"kind"`
+	State           string           `json:"state"`
+	Unit            string           `json:"unit,omitempty"`
+	Dir             string           `json:"dir,omitempty"`
+	Argv            []string         `json:"argv,omitempty"`
+	Cwd             string           `json:"cwd,omitempty"`
+	Restart         RestartPolicy    `json:"restart,omitempty"`
+	Port            int              `json:"port,omitempty"`
+	RestartRequired bool             `json:"restartRequired,omitempty"`
+	PID             int              `json:"pid,omitempty"`
+	ExitCode        *int             `json:"exitCode,omitempty"`
+	Signal          string           `json:"signal,omitempty"`
+	StartedAt       int64            `json:"startedAt,omitempty"`
+	UpdatedAt       int64            `json:"updatedAt,omitempty"`
+	Session         string           `json:"session,omitempty"`
+	Agent           string           `json:"agent,omitempty"`
+	Latest          procmon.Sample   `json:"latest"`
+	History         []procmon.Sample `json:"history,omitempty"`
 }
 
 // Snapshot aggregates process-tree totals and all entries.
@@ -173,15 +192,16 @@ type serviceMeta struct {
 }
 
 type serviceState struct {
-	meta        serviceMeta
-	dir         string
-	unit        string
-	state       string // "running", "starting", "stopped", "failed"
-	exitCode    *int
-	signal      string
-	fails       int
-	nextRestart time.Time
-	opMu        sync.Mutex // serializes start/stop/restart for this service
+	meta            serviceMeta
+	dir             string
+	unit            string
+	state           string // "running", "starting", "stopped", "failed"
+	restartRequired bool
+	exitCode        *int
+	signal          string
+	fails           int
+	nextRestart     time.Time
+	opMu            sync.Mutex // serializes start/stop/restart/delete for this service
 }
 
 // Manager supervises registered services and exposes unified procmon telemetry.
@@ -192,7 +212,8 @@ type Manager struct {
 
 	mu        sync.Mutex
 	services  map[string]*serviceState
-	externals map[string]External
+	externals map[string]External // current materialized externals from sources
+	sources   map[string]Source
 
 	activeMu    sync.Mutex
 	activeTimer *time.Timer
@@ -214,6 +235,9 @@ func New(o Options) (*Manager, error) {
 	if o.Poll <= 0 {
 		o.Poll = defaultPoll
 	}
+	if o.MaxLogBytes <= 0 {
+		o.MaxLogBytes = DefaultMaxLogBytes
+	}
 	exe := o.Exe
 	if exe == "" {
 		p, err := os.Executable()
@@ -233,6 +257,7 @@ func New(o Options) (*Manager, error) {
 		reg:       procmon.NewRegistry(o.Procmon),
 		services:  make(map[string]*serviceState),
 		externals: make(map[string]External),
+		sources:   make(map[string]Source),
 		stopCh:    make(chan struct{}),
 		doneCh:    make(chan struct{}),
 	}
@@ -240,6 +265,60 @@ func New(o Options) (*Manager, error) {
 		return nil, err
 	}
 	return m, nil
+}
+
+// AddSource attaches a named Source of external processes and immediately syncs it.
+func (m *Manager) AddSource(name string, src Source) {
+	if name == "" || src == nil {
+		return
+	}
+	m.mu.Lock()
+	m.sources[name] = src
+	m.mu.Unlock()
+	m.SyncSources()
+}
+
+// SyncSources refreshes external entries from all registered Sources and updates procmon targets.
+func (m *Manager) SyncSources() {
+	m.mu.Lock()
+	srcs := make([]Source, 0, len(m.sources))
+	for _, s := range m.sources {
+		srcs = append(srcs, s)
+	}
+	m.mu.Unlock()
+
+	next := make(map[string]External)
+	for _, s := range srcs {
+		for _, ext := range s.Procs() {
+			if ext.ID == "" {
+				continue
+			}
+			next[ext.ID] = ext
+		}
+	}
+
+	m.mu.Lock()
+	prev := m.externals
+	m.externals = next
+	m.mu.Unlock()
+
+	for id := range prev {
+		if _, keep := next[id]; !keep {
+			m.reg.RemoveTarget(id)
+		}
+	}
+	for id, ext := range next {
+		kind := procmon.KindInternal
+		if ext.Kind == KindService {
+			kind = procmon.KindService
+		}
+		m.reg.SetTarget(procmon.TargetSpec{
+			ID:   id,
+			Name: cmp.Or(ext.Name, id),
+			Kind: kind,
+			PIDs: ext.PIDs,
+		})
+	}
 }
 
 // Start begins procmon sampling and the service monitor loop.
@@ -252,6 +331,7 @@ func (m *Manager) Start(ctx context.Context) {
 	m.started = true
 	m.mu.Unlock()
 
+	m.SyncSources()
 	m.reconcileAll(ctx)
 	m.reg.Start(ctx)
 	go func() {
@@ -307,38 +387,6 @@ func (m *Manager) TouchActive(d time.Duration) {
 	})
 }
 
-// RegisterExternal adds or updates an externally supervised process (agent, tunnel).
-func (m *Manager) RegisterExternal(ext External) {
-	if ext.ID == "" {
-		return
-	}
-	m.mu.Lock()
-	m.externals[ext.ID] = ext
-	m.mu.Unlock()
-
-	kind := procmon.KindInternal
-	if ext.Kind == KindService {
-		kind = procmon.KindService
-	}
-	m.reg.SetTarget(procmon.TargetSpec{
-		ID:   ext.ID,
-		Name: cmp.Or(ext.Name, ext.ID),
-		Kind: kind,
-		PIDs: ext.PIDs,
-	})
-}
-
-// UnregisterExternal removes an externally supervised process from the registry.
-func (m *Manager) UnregisterExternal(id string) {
-	if id == "" {
-		return
-	}
-	m.mu.Lock()
-	delete(m.externals, id)
-	m.mu.Unlock()
-	m.reg.RemoveTarget(id)
-}
-
 // UpsertService creates or replaces a managed service and optionally starts it.
 func (m *Manager) UpsertService(ctx context.Context, spec ServiceSpec) (Entry, error) {
 	if m.o.Launcher == nil {
@@ -348,7 +396,7 @@ func (m *Manager) UpsertService(ctx context.Context, spec ServiceSpec) (Entry, e
 	if id == "" {
 		id = newServiceID()
 	}
-	if !validID.MatchString(id) || strings.HasPrefix(id, "agent:") || id == "tunnel" {
+	if !validID.MatchString(id) || id == "tunnel" {
 		return Entry{}, fmt.Errorf("%w: invalid id %q", ErrBadSpec, id)
 	}
 	if len(spec.Argv) == 0 || strings.TrimSpace(spec.Argv[0]) == "" {
@@ -398,9 +446,14 @@ func (m *Manager) UpsertService(ctx context.Context, spec ServiceSpec) (Entry, e
 	defer ss.opMu.Unlock()
 
 	if existed && wantStart {
-		_ = m.stopServiceLocked(ctx, ss)
+		if err := m.stopServiceLocked(ctx, ss); err != nil {
+			return m.entryOfService(ss), err
+		}
 	}
+
+	runningNow := existed && !wantStart && hold.Alive(ss.dir)
 	m.mu.Lock()
+	runtimeChanged := existed && (!slices.Equal(ss.meta.Argv, spec.Argv) || ss.meta.Cwd != cwd || ss.meta.Port != spec.Port || !maps.Equal(ss.meta.Env, spec.Env))
 	ss.meta.Name = name
 	ss.meta.Argv = slices.Clone(spec.Argv)
 	ss.meta.Cwd = cwd
@@ -408,9 +461,21 @@ func (m *Manager) UpsertService(ctx context.Context, spec ServiceSpec) (Entry, e
 	ss.meta.Restart = restart
 	ss.meta.Port = spec.Port
 	ss.meta.UpdatedAt = now
-	ss.meta.WantRunning = wantStart
-	ss.fails = 0
-	ss.nextRestart = time.Time{}
+	if wantStart {
+		ss.meta.WantRunning = true
+		ss.restartRequired = false
+		ss.fails = 0
+		ss.nextRestart = time.Time{}
+	} else if runningNow {
+		// Service is still running with previous runtime spec: preserve WantRunning
+		// and mark restartRequired so callers know config changes take effect on restart.
+		if runtimeChanged {
+			ss.restartRequired = true
+		}
+	} else {
+		ss.meta.WantRunning = false
+		ss.restartRequired = false
+	}
 	meta := ss.meta
 	m.mu.Unlock()
 
@@ -421,13 +486,15 @@ func (m *Manager) UpsertService(ctx context.Context, spec ServiceSpec) (Entry, e
 
 	if wantStart {
 		if err := m.startServiceLocked(ctx, ss); err != nil {
-			return m.entryOfService(ctx, ss, false), err
+			return m.entryOfService(ss), err
 		}
 	}
-	return m.entryOfService(ctx, ss, false), nil
+	return m.entryOfService(ss), nil
 }
 
 // PatchService updates mutable config fields on an existing managed service.
+// Runtime changes (argv, cwd, env, port) on a running service set RestartRequired
+// until the service is restarted.
 func (m *Manager) PatchService(ctx context.Context, id string, patch ServicePatch) (Entry, error) {
 	ss, err := m.getService(id)
 	if err != nil {
@@ -440,6 +507,7 @@ func (m *Manager) PatchService(ctx context.Context, id string, patch ServicePatc
 	meta := ss.meta
 	m.mu.Unlock()
 
+	runtimeChanged := false
 	if patch.Name != nil {
 		if n := strings.TrimSpace(*patch.Name); n != "" {
 			meta.Name = n
@@ -448,6 +516,9 @@ func (m *Manager) PatchService(ctx context.Context, id string, patch ServicePatc
 	if patch.Argv != nil {
 		if len(*patch.Argv) == 0 || strings.TrimSpace((*patch.Argv)[0]) == "" {
 			return Entry{}, fmt.Errorf("%w: argv cannot be empty", ErrBadSpec)
+		}
+		if !slices.Equal(meta.Argv, *patch.Argv) {
+			runtimeChanged = true
 		}
 		meta.Argv = slices.Clone(*patch.Argv)
 	}
@@ -459,9 +530,15 @@ func (m *Manager) PatchService(ctx context.Context, id string, patch ServicePatc
 				return Entry{}, fmt.Errorf("%w: cwd %q is not a directory", ErrBadSpec, cwd)
 			}
 		}
+		if meta.Cwd != cwd {
+			runtimeChanged = true
+		}
 		meta.Cwd = cwd
 	}
 	if patch.Env != nil {
+		if !maps.Equal(meta.Env, patch.Env) {
+			runtimeChanged = true
+		}
 		meta.Env = cloneMap(patch.Env)
 	}
 	if patch.Restart != nil {
@@ -475,6 +552,9 @@ func (m *Manager) PatchService(ctx context.Context, id string, patch ServicePatc
 		if *patch.Port < 0 || *patch.Port > 65535 {
 			return Entry{}, fmt.Errorf("%w: invalid port %d", ErrBadSpec, *patch.Port)
 		}
+		if meta.Port != *patch.Port {
+			runtimeChanged = true
+		}
 		meta.Port = *patch.Port
 	}
 	meta.UpdatedAt = time.Now().UnixMilli()
@@ -482,11 +562,15 @@ func (m *Manager) PatchService(ctx context.Context, id string, patch ServicePatc
 	if err := saveMeta(ss.dir, meta); err != nil {
 		return Entry{}, err
 	}
+	running := hold.Alive(ss.dir)
 	m.mu.Lock()
 	ss.meta = meta
+	if running && runtimeChanged {
+		ss.restartRequired = true
+	}
 	m.mu.Unlock()
 	m.syncServiceTarget(ss)
-	return m.entryOfService(ctx, ss, false), nil
+	return m.entryOfService(ss), nil
 }
 
 // StartService starts a stopped or failed managed service.
@@ -499,9 +583,9 @@ func (m *Manager) StartService(ctx context.Context, id string) (Entry, error) {
 	defer ss.opMu.Unlock()
 
 	if err := m.startServiceLocked(ctx, ss); err != nil {
-		return m.entryOfService(ctx, ss, false), err
+		return m.entryOfService(ss), err
 	}
-	return m.entryOfService(ctx, ss, false), nil
+	return m.entryOfService(ss), nil
 }
 
 // StopService stops a running managed service and disables auto-restart until started again.
@@ -514,12 +598,12 @@ func (m *Manager) StopService(ctx context.Context, id string) (Entry, error) {
 	defer ss.opMu.Unlock()
 
 	if err := m.stopServiceLocked(ctx, ss); err != nil {
-		return Entry{}, err
+		return m.entryOfService(ss), err
 	}
-	return m.entryOfService(ctx, ss, false), nil
+	return m.entryOfService(ss), nil
 }
 
-// RestartService stops (if running) and starts a managed service.
+// RestartService stops (if running) and starts a managed service with its latest config.
 func (m *Manager) RestartService(ctx context.Context, id string) (Entry, error) {
 	ss, err := m.getService(id)
 	if err != nil {
@@ -528,14 +612,17 @@ func (m *Manager) RestartService(ctx context.Context, id string) (Entry, error) 
 	ss.opMu.Lock()
 	defer ss.opMu.Unlock()
 
-	_ = m.stopServiceLocked(ctx, ss)
-	if err := m.startServiceLocked(ctx, ss); err != nil {
-		return m.entryOfService(ctx, ss, false), err
+	if err := m.stopServiceLocked(ctx, ss); err != nil {
+		return m.entryOfService(ss), err
 	}
-	return m.entryOfService(ctx, ss, false), nil
+	if err := m.startServiceLocked(ctx, ss); err != nil {
+		return m.entryOfService(ss), err
+	}
+	return m.entryOfService(ss), nil
 }
 
 // DeleteService stops and removes a managed service and its directory.
+// If the process cannot be stopped, the directory is preserved and an error is returned.
 func (m *Manager) DeleteService(ctx context.Context, id string) error {
 	ss, err := m.getService(id)
 	if err != nil {
@@ -544,17 +631,16 @@ func (m *Manager) DeleteService(ctx context.Context, id string) error {
 	ss.opMu.Lock()
 	defer ss.opMu.Unlock()
 
-	_ = m.stopServiceLocked(ctx, ss)
+	if err := m.stopServiceLocked(ctx, ss); err != nil {
+		return err
+	}
 
 	m.mu.Lock()
 	delete(m.services, id)
 	m.mu.Unlock()
 	m.reg.RemoveTarget(id)
 
-	if err := os.RemoveAll(ss.dir); err != nil {
-		return err
-	}
-	return nil
+	return os.RemoveAll(ss.dir)
 }
 
 // Logs returns the tail of stdout and/or stderr logs for any registered process.
@@ -562,6 +648,7 @@ func (m *Manager) Logs(id string, tailLines int, stream string) (out, errLog, di
 	if tailLines <= 0 {
 		tailLines = defaultTail
 	}
+	m.SyncSources()
 	m.mu.Lock()
 	if ss, ok := m.services[id]; ok {
 		dir = ss.dir
@@ -574,12 +661,12 @@ func (m *Manager) Logs(id string, tailLines int, stream string) (out, errLog, di
 	}
 	switch strings.ToLower(strings.TrimSpace(stream)) {
 	case "", "all":
-		out = readTail(filepath.Join(dir, hold.FileOutLog), maxLogBytes, tailLines)
-		errLog = readTail(filepath.Join(dir, hold.FileErrLog), maxLogBytes, tailLines)
+		out = readRotatedTail(filepath.Join(dir, hold.FileOutLog), maxLogTail, tailLines)
+		errLog = readRotatedTail(filepath.Join(dir, hold.FileErrLog), maxLogTail, tailLines)
 	case "out", "stdout":
-		out = readTail(filepath.Join(dir, hold.FileOutLog), maxLogBytes, tailLines)
+		out = readRotatedTail(filepath.Join(dir, hold.FileOutLog), maxLogTail, tailLines)
 	case "err", "stderr":
-		errLog = readTail(filepath.Join(dir, hold.FileErrLog), maxLogBytes, tailLines)
+		errLog = readRotatedTail(filepath.Join(dir, hold.FileErrLog), maxLogTail, tailLines)
 	default:
 		return "", "", "", fmt.Errorf("%w: invalid stream %q", ErrBadSpec, stream)
 	}
@@ -588,6 +675,8 @@ func (m *Manager) Logs(id string, tailLines int, stream string) (out, errLog, di
 
 // Snapshot returns the unified view of all managed services and registered external units.
 func (m *Manager) Snapshot(ctx context.Context, withHistory bool) Snapshot {
+	_ = ctx
+	m.SyncSources()
 	pm := m.reg.Snapshot()
 	byID := make(map[string]procmon.TargetSnapshot, len(pm.Targets))
 	for _, t := range pm.Targets {
@@ -607,7 +696,7 @@ func (m *Manager) Snapshot(ctx context.Context, withHistory bool) Snapshot {
 
 	procs := make([]Entry, 0, len(svcs)+len(exts))
 	for _, ss := range svcs {
-		e := m.entryOfService(ctx, ss, withHistory)
+		e := m.entryOfService(ss)
 		if ts, ok := byID[ss.meta.ID]; ok {
 			e.Latest = ts.Latest
 			if withHistory {
@@ -668,6 +757,7 @@ func (m *Manager) Get(ctx context.Context, id string, withHistory bool) (Entry, 
 }
 
 func (m *Manager) getService(id string) (*serviceState, error) {
+	m.SyncSources()
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if ss, ok := m.services[id]; ok {
@@ -725,6 +815,9 @@ func (m *Manager) syncServiceTarget(ss *serviceState) {
 		Kind:    procmon.KindService,
 		Restart: string(restart),
 		PIDs: func() []int {
+			if !hold.Alive(dir) {
+				return nil
+			}
 			if pid := hold.ReadPID(dir); pid > 0 {
 				return []int{pid}
 			}
@@ -740,7 +833,17 @@ func (m *Manager) startServiceLocked(ctx context.Context, ss *serviceState) erro
 	if m.exe == "" {
 		return fmt.Errorf("%w: executable path unavailable", ErrBadSpec)
 	}
-	// If already running, nothing to do.
+	// If the holder lock is already held, the service is already running.
+	if hold.Alive(ss.dir) {
+		m.mu.Lock()
+		ss.state = "running"
+		ss.meta.WantRunning = true
+		meta := ss.meta
+		m.mu.Unlock()
+		_ = saveMeta(ss.dir, meta)
+		return nil
+	}
+	// Also check if the launcher still tracks a dying unit before reusing its name.
 	if us, err := m.o.Launcher.State(ctx, ss.unit); err == nil && us.Exists {
 		m.mu.Lock()
 		ss.state = "running"
@@ -758,46 +861,27 @@ func (m *Manager) startServiceLocked(ctx context.Context, ss *serviceState) erro
 	ss.signal = ""
 	m.mu.Unlock()
 
-	env := m.buildEnv(meta.Env, meta.Port)
 	hspec := hold.Spec{
 		Argv:        slices.Clone(meta.Argv),
-		Env:         env,
+		Env:         m.buildEnv(meta.Env, meta.Port),
 		Cwd:         meta.Cwd,
 		StopGraceMS: int(hold.DefaultStopGrace.Milliseconds()),
+		DirectTerm:  true,
+		MaxLogBytes: m.o.MaxLogBytes,
 	}
-	if err := hold.Prepare(ss.dir, hspec); err != nil {
+	if _, err := hold.Launch(ctx, hold.LaunchOptions{
+		Launcher:  m.o.Launcher,
+		Unit:      ss.unit,
+		Exe:       m.exe,
+		Dir:       ss.dir,
+		Spec:      hspec,
+		Wait:      3 * time.Second,
+		WaitInput: false,
+	}); err != nil {
 		m.mu.Lock()
 		ss.state = "failed"
 		m.mu.Unlock()
 		return err
-	}
-	u := platform.Unit{
-		Name:        ss.unit,
-		Argv:        []string{m.exe, "hold", ss.dir},
-		StopPost:    []string{m.exe, "hold", "--stop-post", ss.dir},
-		StopTimeout: 2*hold.DefaultStopGrace + 10*time.Second,
-	}
-	if err := m.o.Launcher.Start(ctx, u); err != nil {
-		m.mu.Lock()
-		ss.state = "failed"
-		m.mu.Unlock()
-		return err
-	}
-
-	// Briefly wait for pid or immediate exit so the caller sees real state.
-	deadline := time.Now().Add(3 * time.Second)
-	for time.Now().Before(deadline) {
-		if hold.ReadPID(ss.dir) > 0 {
-			break
-		}
-		if ex, _ := hold.ReadExit(ss.dir); ex != nil {
-			break
-		}
-		select {
-		case <-ctx.Done():
-			break
-		case <-time.After(25 * time.Millisecond):
-		}
 	}
 
 	now := time.Now().UnixMilli()
@@ -806,7 +890,8 @@ func (m *Manager) startServiceLocked(ctx context.Context, ss *serviceState) erro
 	ss.meta.WantRunning = true
 	ss.meta.StartedAt = now
 	ss.meta.UpdatedAt = now
-	if ex != nil {
+	ss.restartRequired = false
+	if ex != nil && !hold.Alive(ss.dir) {
 		ss.applyExitLocked(ex)
 	} else {
 		ss.state = "running"
@@ -828,29 +913,64 @@ func (m *Manager) stopServiceLocked(ctx context.Context, ss *serviceState) error
 	m.mu.Unlock()
 	_ = saveMeta(ss.dir, meta)
 
-	if m.o.Launcher != nil {
+	if m.o.Launcher == nil {
+		m.mu.Lock()
+		ss.state = "stopped"
+		ss.restartRequired = false
+		m.mu.Unlock()
+		return nil
+	}
+
+	alive := hold.Alive(ss.dir)
+	if !alive {
 		if us, err := m.o.Launcher.State(ctx, ss.unit); err == nil && us.Exists {
-			if err := m.o.Launcher.Stop(ctx, ss.unit); err != nil {
+			alive = true
+		}
+	}
+	if alive {
+		if err := m.o.Launcher.Stop(ctx, ss.unit); err != nil {
+			return err
+		}
+		gone, err := m.waitUnitGone(ctx, ss, hold.DefaultStopGrace+3*time.Second)
+		if err != nil {
+			return err
+		}
+		if !gone {
+			_ = m.o.Launcher.Kill(ctx, ss.unit, "KILL", false)
+			gone, err = m.waitUnitGone(ctx, ss, 2*time.Second)
+			if err != nil {
 				return err
 			}
-			deadline := time.Now().Add(8 * time.Second)
-			for time.Now().Before(deadline) {
-				us, err := m.o.Launcher.State(ctx, ss.unit)
-				if err != nil || !us.Exists {
-					break
-				}
-				select {
-				case <-ctx.Done():
-					return ctx.Err()
-				case <-time.After(50 * time.Millisecond):
-				}
+			if !gone {
+				return fmt.Errorf("%w: %s", ErrStopTimeout, ss.meta.ID)
 			}
 		}
 	}
+
 	m.mu.Lock()
 	ss.state = "stopped"
+	ss.restartRequired = false
 	m.mu.Unlock()
 	return nil
+}
+
+func (m *Manager) waitUnitGone(ctx context.Context, ss *serviceState, timeout time.Duration) (bool, error) {
+	deadline := time.Now().Add(timeout)
+	for {
+		if !hold.Alive(ss.dir) {
+			if us, err := m.o.Launcher.State(ctx, ss.unit); err != nil || !us.Exists {
+				return true, nil
+			}
+		}
+		if time.Now().After(deadline) {
+			return false, nil
+		}
+		select {
+		case <-ctx.Done():
+			return false, ctx.Err()
+		case <-time.After(40 * time.Millisecond):
+		}
+	}
 }
 
 func (m *Manager) reconcileAll(ctx context.Context) {
@@ -858,9 +978,12 @@ func (m *Manager) reconcileAll(ctx context.Context) {
 		return
 	}
 	m.mu.Lock()
-	svcs := make([]*serviceState, 0, len(m.services))
+	var svcs []*serviceState
 	for _, ss := range m.services {
-		svcs = append(svcs, ss)
+		// Only poll services that want to run or were thought running: zero idle work.
+		if ss.meta.WantRunning || ss.state == "running" || ss.state == "starting" {
+			svcs = append(svcs, ss)
+		}
 	}
 	m.mu.Unlock()
 
@@ -875,11 +998,8 @@ func (m *Manager) reconcileAll(ctx context.Context) {
 }
 
 func (m *Manager) reconcileOneLocked(ctx context.Context, ss *serviceState, now time.Time) {
-	us, err := m.o.Launcher.State(ctx, ss.unit)
-	if err != nil {
-		return
-	}
-	if us.Exists {
+	// Fast in-process lock check (zero systemctl subprocess overhead).
+	if hold.Alive(ss.dir) {
 		m.mu.Lock()
 		ss.state = "running"
 		if ss.meta.StartedAt > 0 && now.Sub(time.UnixMilli(ss.meta.StartedAt)) >= stableRunAfter {
@@ -904,6 +1024,7 @@ func (m *Manager) reconcileOneLocked(ctx context.Context, ss *serviceState, now 
 	if !shouldRestart {
 		if want {
 			ss.meta.WantRunning = false
+			ss.restartRequired = false
 			meta := ss.meta
 			m.mu.Unlock()
 			_ = saveMeta(ss.dir, meta)
@@ -945,10 +1066,11 @@ func (ss *serviceState) applyExitLocked(ex *hold.Exit) {
 	}
 }
 
-func (m *Manager) entryOfService(ctx context.Context, ss *serviceState, _ bool) Entry {
+func (m *Manager) entryOfService(ss *serviceState) Entry {
 	m.mu.Lock()
 	meta := ss.meta
 	st := ss.state
+	dirty := ss.restartRequired
 	code := ss.exitCode
 	sig := ss.signal
 	dir := ss.dir
@@ -956,50 +1078,47 @@ func (m *Manager) entryOfService(ctx context.Context, ss *serviceState, _ bool) 
 	m.mu.Unlock()
 
 	pid := 0
-	if m.o.Launcher != nil {
-		if us, err := m.o.Launcher.State(ctx, unit); err == nil {
-			if us.Exists {
-				st = "running"
-				pid = cmp.Or(hold.ReadPID(dir), us.MainPID)
-			} else if st == "running" {
-				if ex, _ := hold.ReadExit(dir); ex != nil {
-					if ex.Code != nil {
-						c := *ex.Code
-						code = &c
-					}
-					if ex.Signal != nil {
-						sig = *ex.Signal
-					}
-					if sig != "" || (code != nil && *code != 0) {
-						st = "failed"
-					} else {
-						st = "stopped"
-					}
-				} else {
-					st = "stopped"
-				}
+	if hold.Alive(dir) {
+		st = "running"
+		pid = hold.ReadPID(dir)
+	} else if st == "running" || st == "starting" {
+		if ex, _ := hold.ReadExit(dir); ex != nil {
+			if ex.Code != nil {
+				c := *ex.Code
+				code = &c
 			}
+			if ex.Signal != nil {
+				sig = *ex.Signal
+			}
+			if sig != "" || (code != nil && *code != 0) {
+				st = "failed"
+			} else {
+				st = "stopped"
+			}
+		} else {
+			st = "stopped"
 		}
 	}
 	if st == "" {
 		st = "stopped"
 	}
 	return Entry{
-		ID:        meta.ID,
-		Name:      meta.Name,
-		Kind:      KindService,
-		State:     st,
-		Unit:      unit,
-		Dir:       dir,
-		Argv:      slices.Clone(meta.Argv),
-		Cwd:       meta.Cwd,
-		Restart:   meta.Restart,
-		Port:      meta.Port,
-		PID:       pid,
-		ExitCode:  code,
-		Signal:    sig,
-		StartedAt: meta.StartedAt,
-		UpdatedAt: meta.UpdatedAt,
+		ID:              meta.ID,
+		Name:            meta.Name,
+		Kind:            KindService,
+		State:           st,
+		Unit:            unit,
+		Dir:             dir,
+		Argv:            slices.Clone(meta.Argv),
+		Cwd:             meta.Cwd,
+		Restart:         meta.Restart,
+		Port:            meta.Port,
+		RestartRequired: dirty && st == "running",
+		PID:             pid,
+		ExitCode:        code,
+		Signal:          sig,
+		StartedAt:       meta.StartedAt,
+		UpdatedAt:       meta.UpdatedAt,
 	}
 }
 
@@ -1035,15 +1154,36 @@ func (m *Manager) entryOfExternal(ext External) Entry {
 	}
 }
 
+// safeEnvKeys are baseline non-secret environment variables passed to managed services
+// by default so daemon secrets/tokens are never dumped into spec.json.
+var safeEnvKeys = map[string]bool{
+	"PATH": true, "HOME": true, "USER": true, "LOGNAME": true, "SHELL": true,
+	"LANG": true, "TERM": true, "TZ": true, "TMPDIR": true,
+	"SYSTEMROOT": true, "COMSPEC": true, "TEMP": true, "TMP": true,
+	"USERPROFILE": true, "PATHEXT": true, "HOMEDRIVE": true, "HOMEPATH": true,
+}
+
+func defaultServiceEnv() []string {
+	var out []string
+	for _, kv := range os.Environ() {
+		k, _, ok := strings.Cut(kv, "=")
+		if !ok {
+			continue
+		}
+		ku := strings.ToUpper(k)
+		if safeEnvKeys[ku] || strings.HasPrefix(ku, "LC_") || strings.HasPrefix(ku, "XDG_") {
+			out = append(out, kv)
+		}
+	}
+	return out
+}
+
 func (m *Manager) buildEnv(extra map[string]string, port int) []string {
 	var base []string
 	if m.o.BaseEnv != nil {
 		base = m.o.BaseEnv()
 	} else {
-		base = os.Environ()
-	}
-	if len(extra) == 0 && port <= 0 {
-		return base
+		base = defaultServiceEnv()
 	}
 	kv := make(map[string]string, len(base)+len(extra)+1)
 	for _, e := range base {
@@ -1103,15 +1243,42 @@ func cloneMap(in map[string]string) map[string]string {
 	return out
 }
 
-func readTail(path string, maxBytes int64, maxLines int) string {
+// readRotatedTail reads up to maxBytes across path+".1" (if needed) and path, then returns the last maxLines lines.
+func readRotatedTail(path string, maxBytes int64, maxLines int) string {
+	cur := readTailBytes(path, maxBytes)
+	var combined []byte
+	if int64(len(cur)) < maxBytes {
+		prev := readTailBytes(path+".1", maxBytes-int64(len(cur)))
+		if len(prev) > 0 {
+			combined = append(prev, cur...)
+		} else {
+			combined = cur
+		}
+	} else {
+		combined = cur
+	}
+	if len(combined) == 0 {
+		return ""
+	}
+	if maxLines > 0 {
+		lines := bytes.Split(combined, []byte{'\n'})
+		if len(lines) > maxLines {
+			lines = lines[len(lines)-maxLines:]
+			combined = bytes.Join(lines, []byte{'\n'})
+		}
+	}
+	return string(combined)
+}
+
+func readTailBytes(path string, maxBytes int64) []byte {
 	f, err := os.Open(path)
 	if err != nil {
-		return ""
+		return nil
 	}
 	defer f.Close()
 	st, err := f.Stat()
 	if err != nil || st.Size() == 0 {
-		return ""
+		return nil
 	}
 	size := st.Size()
 	start := int64(0)
@@ -1119,23 +1286,16 @@ func readTail(path string, maxBytes int64, maxLines int) string {
 		start = size - maxBytes
 	}
 	if _, err := f.Seek(start, io.SeekStart); err != nil {
-		return ""
+		return nil
 	}
 	b, err := io.ReadAll(io.LimitReader(f, maxBytes))
 	if err != nil {
-		return ""
+		return nil
 	}
 	if start > 0 {
 		if idx := bytes.IndexByte(b, '\n'); idx >= 0 {
 			b = b[idx+1:]
 		}
 	}
-	if maxLines > 0 {
-		lines := bytes.Split(b, []byte{'\n'})
-		if len(lines) > maxLines {
-			lines = lines[len(lines)-maxLines:]
-			b = bytes.Join(lines, []byte{'\n'})
-		}
-	}
-	return string(b)
+	return b
 }

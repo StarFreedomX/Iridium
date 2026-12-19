@@ -45,6 +45,11 @@ type Spec struct {
 	// How long SIGTERM waits after closing stdin before it signals the process group, and again
 	// before SIGKILL. 0: DefaultStopGrace.
 	StopGraceMS int `json:"stopGraceMs,omitempty"`
+	// DirectTerm: on stop signal, close stdin and immediately send SIGTERM to the child's
+	// process group (skipping the stdin-only wait used by interactive agents).
+	DirectTerm bool `json:"directTerm,omitempty"`
+	// MaxLogBytes, when > 0, caps out.log and err.log by rotating each to .1 at this size.
+	MaxLogBytes int64 `json:"maxLogBytes,omitempty"`
 }
 
 // DefaultStopGrace leaves Claude time to finish its transcript after stdin closes (Rhodium §6.2).
@@ -113,14 +118,40 @@ func Run(dir string) int {
 	if err != nil {
 		return cannot("bad spec: %v", err)
 	}
-	out, err := os.OpenFile(filepath.Join(dir, FileOutLog), os.O_WRONLY|os.O_APPEND|os.O_CREATE, 0o600)
-	if err != nil {
-		return cannot("%v", err)
-	}
-	defer out.Close()
-	// A line the last agent left without its newline would swallow this one's first line.
-	if err := endLine(out, filepath.Join(dir, FileOutLog)); err != nil {
-		return cannot("%v", err)
+	var stdoutW io.Writer
+	var stderrW io.Writer = errLog
+	var outSize func() int64
+	if spec.MaxLogBytes > 0 {
+		bwOut, berr := newBoundedWriter(filepath.Join(dir, FileOutLog), spec.MaxLogBytes)
+		if berr != nil {
+			return cannot("%v", berr)
+		}
+		defer bwOut.Close()
+		bwErr, berr := newBoundedWriter(filepath.Join(dir, FileErrLog), spec.MaxLogBytes)
+		if berr != nil {
+			return cannot("%v", berr)
+		}
+		defer bwErr.Close()
+		stdoutW = bwOut
+		stderrW = bwErr
+		outSize = bwOut.Size
+	} else {
+		out, oerr := os.OpenFile(filepath.Join(dir, FileOutLog), os.O_WRONLY|os.O_APPEND|os.O_CREATE, 0o600)
+		if oerr != nil {
+			return cannot("%v", oerr)
+		}
+		defer out.Close()
+		// A line the last agent left without its newline would swallow this one's first line.
+		if err := endLine(out, filepath.Join(dir, FileOutLog)); err != nil {
+			return cannot("%v", err)
+		}
+		stdoutW = out
+		outSize = func() int64 {
+			if st, err := out.Stat(); err == nil {
+				return st.Size()
+			}
+			return -1
+		}
 	}
 	inLog, err := os.OpenFile(filepath.Join(dir, FileInLog), os.O_WRONLY|os.O_APPEND|os.O_CREATE, 0o600)
 	if err != nil {
@@ -141,7 +172,7 @@ func Run(dir string) int {
 	// that writes while no one reads (pi) never stalls.
 	cmd := &exec.Cmd{
 		Path: path, Args: spec.Argv, Env: spec.Env, Dir: spec.Cwd,
-		Stdout: out, Stderr: errLog,
+		Stdout: stdoutW, Stderr: stderrW,
 		SysProcAttr: groupAttr(spec.Argv),
 	}
 	stdin, err := cmd.StdinPipe()
@@ -165,7 +196,7 @@ func Run(dir string) int {
 		_ = cmd.Wait()
 		close(done)
 	}()
-	go pump(fifo, stdin, inLog, out, logf)
+	go pump(fifo, stdin, inLog, outSize, logf)
 
 	grace := DefaultStopGrace
 	if spec.StopGraceMS > 0 {
@@ -183,9 +214,15 @@ func Run(dir string) int {
 			return 0
 		case <-sigs:
 			if stage == 0 {
-				stage = 1
 				_ = stdin.Close()
-				next = time.After(grace)
+				if spec.DirectTerm {
+					stage = 2
+					grp.term()
+					next = time.After(grace)
+				} else {
+					stage = 1
+					next = time.After(grace)
+				}
 			}
 		case <-next:
 			stage++
@@ -205,7 +242,7 @@ func Run(dir string) int {
 // pump copies whole lines from the pipe to the agent's stdin, splitting on 0x0A only and never
 // decoding, recording each in in.log first (Rhodium's recording format: out.log's size, a space,
 // the line). A line of any length is taken.
-func pump(fifo io.Reader, stdin io.Writer, inLog, out *os.File, logf func(string, ...any)) {
+func pump(fifo io.Reader, stdin io.Writer, inLog *os.File, outSize func() int64, logf func(string, ...any)) {
 	r := bufio.NewReaderSize(fifo, 64<<10)
 	for {
 		line, err := r.ReadBytes('\n')
@@ -215,10 +252,7 @@ func pump(fifo io.Reader, stdin io.Writer, inLog, out *os.File, logf func(string
 			}
 			return
 		}
-		size := int64(-1)
-		if st, err := out.Stat(); err == nil {
-			size = st.Size()
-		}
+		size := outSize()
 		rec := append(strconv.AppendInt(make([]byte, 0, len(line)+21), size, 10), ' ')
 		if _, err := inLog.Write(append(rec, line...)); err != nil {
 			logf("writing in.log: %v", err)
