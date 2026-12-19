@@ -171,7 +171,22 @@ describe("local #console + #prefs & web Settings desktop injection removal", () 
     await act(async () => allowAll.click());
     expect(calls).toContain('ir:set:{"url":"https://beta.example","all":true}');
 
-    // Two-step server removal
+    // Clicking the peer chevron trigger closes the open popover instead of reopening it.
+    const peerChevron = host.querySelector<HTMLButtonElement>('button[aria-label="服务器详情"]')!;
+    expect(peerChevron).toBeTruthy();
+    expect(peerChevron.getAttribute("aria-expanded")).toBe("true");
+    await act(async () => {
+      peerChevron.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, button: 0 }));
+      peerChevron.click();
+    });
+    expect(peerChevron.getAttribute("aria-expanded")).toBe("false");
+
+    // Reopen peer detail, then verify two-step server removal
+    await act(async () => {
+      peerChevron.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, button: 0 }));
+      peerChevron.click();
+    });
+    expect(peerChevron.getAttribute("aria-expanded")).toBe("true");
     const rmBtn = Array.from(document.body.querySelectorAll("button")).find((b) =>
       b.textContent?.includes("移除服务器"),
     )!;
@@ -186,6 +201,22 @@ describe("local #console + #prefs & web Settings desktop injection removal", () 
     expect(dndBtn).toBeTruthy();
     await act(async () => dndBtn.click());
     expect(calls).toContain("ir:dnd:on");
+
+    // Clicking a capsule chevron trigger opens then cleanly closes its popover.
+    const shellTrigger = Array.from(host.querySelectorAll<HTMLButtonElement>("button")).find(
+      (b) => b.textContent?.includes("1 处") && b.hasAttribute("aria-expanded"),
+    )!;
+    expect(shellTrigger).toBeTruthy();
+    await act(async () => {
+      shellTrigger.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, button: 0 }));
+      shellTrigger.click();
+    });
+    expect(shellTrigger.getAttribute("aria-expanded")).toBe("true");
+    await act(async () => {
+      shellTrigger.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, button: 0 }));
+      shellTrigger.click();
+    });
+    expect(shellTrigger.getAttribute("aria-expanded")).toBe("false");
 
     await act(async () => root.unmount());
   });

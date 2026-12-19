@@ -1330,6 +1330,49 @@ export function ConsolePage({
     );
   };
 
+  const segBtn = (kind: ModKey, label: string, cls: string) => (
+    <Popover.Root
+      open={openPop === kind}
+      onOpenChange={(o) => {
+        if (o) {
+          setDetailUrl("");
+          setOpenPop(kind);
+        } else {
+          setOpenPop((cur) => (cur === kind ? null : cur));
+        }
+      }}
+    >
+      <Popover.Trigger
+        render={
+          <button
+            type="button"
+            className={cn(
+              "g-press inline-flex items-center gap-0.5 rounded-md px-1 py-0.5 text-xs transition-colors duration-(--dur-1)",
+              cls,
+            )}
+          />
+        }
+      >
+        <span className={kind === "web" ? "tabular-nums" : undefined}>{label}</span>
+        <ChevronDown
+          size={11}
+          strokeWidth={2.2}
+          aria-hidden
+          className={cn("transition-transform duration-(--dur-2)", openPop === kind && "rotate-180")}
+        />
+      </Popover.Trigger>
+      <PopSurface
+        anchor={segRefs.current[kind]}
+        side="bottom"
+        align="start"
+        sideOffset={8}
+        className="flex w-[264px] flex-col gap-1 rounded-[14px] p-2.5"
+      >
+        {renderPopBody(kind)}
+      </PopSurface>
+    </Popover.Root>
+  );
+
   const agentDots = (pickedAgents.length > 0 ? pickedAgents : st.agents.slice(0, 2)).slice(0, 3);
 
   return (
@@ -1560,30 +1603,7 @@ export function ConsolePage({
                 <TerminalIcon size={15} strokeWidth={1.9} />
                 <span>{w("终端与文件")}</span>
               </button>
-              <button
-                type="button"
-                aria-expanded={openPop === "shell"}
-                onClick={() => {
-                  setDetailUrl("");
-                  setOpenPop((p) => (p === "shell" ? null : "shell"));
-                }}
-                className={cn(
-                  "g-press inline-flex items-center gap-0.5 rounded-md px-1 py-0.5 text-xs transition-colors duration-(--dur-1)",
-                  openPop === "shell"
-                    ? "text-ink"
-                    : st.mod.shell.on
-                      ? "text-ink-3 hover:text-ink"
-                      : "text-ink-4 hover:text-ink",
-                )}
-              >
-                <span>{shellTxt}</span>
-                <ChevronDown
-                  size={11}
-                  strokeWidth={2.2}
-                  aria-hidden
-                  className={cn("transition-transform duration-(--dur-2)", openPop === "shell" && "rotate-180")}
-                />
-              </button>
+              {segBtn("shell", shellTxt, openPop === "shell" ? "text-ink" : st.mod.shell.on ? "text-ink-3 hover:text-ink" : "text-ink-4 hover:text-ink")}
             </div>
 
             {/* Segment 2: Computer Use */}
@@ -1605,30 +1625,7 @@ export function ConsolePage({
                 <Monitor size={15} strokeWidth={1.9} aria-hidden className="shrink-0" />
                 <span>Computer Use</span>
               </button>
-              <button
-                type="button"
-                aria-expanded={openPop === "icu"}
-                onClick={() => {
-                  setDetailUrl("");
-                  setOpenPop((p) => (p === "icu" ? null : "icu"));
-                }}
-                className={cn(
-                  "g-press inline-flex items-center gap-0.5 rounded-md px-1 py-0.5 text-xs transition-colors duration-(--dur-1)",
-                  openPop === "icu"
-                    ? "text-ink"
-                    : st.mod.icu.on
-                      ? "text-ink-3 hover:text-ink"
-                      : "text-ink-4 hover:text-ink",
-                )}
-              >
-                <span>{icuTxt}</span>
-                <ChevronDown
-                  size={11}
-                  strokeWidth={2.2}
-                  aria-hidden
-                  className={cn("transition-transform duration-(--dur-2)", openPop === "icu" && "rotate-180")}
-                />
-              </button>
+              {segBtn("icu", icuTxt, openPop === "icu" ? "text-ink" : st.mod.icu.on ? "text-ink-3 hover:text-ink" : "text-ink-4 hover:text-ink")}
             </div>
 
             {/* Segment 3: Agent 驱动 */}
@@ -1664,30 +1661,7 @@ export function ConsolePage({
                 </span>
                 <span>{w("Agent 驱动")}</span>
               </button>
-              <button
-                type="button"
-                aria-expanded={openPop === "agent"}
-                onClick={() => {
-                  setDetailUrl("");
-                  setOpenPop((p) => (p === "agent" ? null : "agent"));
-                }}
-                className={cn(
-                  "g-press inline-flex items-center gap-0.5 rounded-md px-1 py-0.5 text-xs transition-colors duration-(--dur-1)",
-                  openPop === "agent"
-                    ? "text-ink"
-                    : agOn
-                      ? "text-ink-3 hover:text-ink"
-                      : "text-ink-4 hover:text-ink",
-                )}
-              >
-                <span>{agTxt}</span>
-                <ChevronDown
-                  size={11}
-                  strokeWidth={2.2}
-                  aria-hidden
-                  className={cn("transition-transform duration-(--dur-2)", openPop === "agent" && "rotate-180")}
-                />
-              </button>
+              {segBtn("agent", agTxt, openPop === "agent" ? "text-ink" : agOn ? "text-ink-3 hover:text-ink" : "text-ink-4 hover:text-ink")}
             </div>
 
             {/* Segment 4: 网页服务 */}
@@ -1709,47 +1683,9 @@ export function ConsolePage({
                 <IrMark size={15} />
                 <span>{w("网页服务")}</span>
               </button>
-              <button
-                type="button"
-                aria-expanded={openPop === "web"}
-                onClick={() => {
-                  setDetailUrl("");
-                  setOpenPop((p) => (p === "web" ? null : "web"));
-                }}
-                className={cn(
-                  "g-press inline-flex items-center gap-0.5 rounded-md px-1 py-0.5 text-xs transition-colors duration-(--dur-1)",
-                  openPop === "web"
-                    ? "text-ink"
-                    : st.mod.web.on
-                      ? "text-ink-3 hover:text-ink"
-                      : "text-ink-4 hover:text-ink",
-                )}
-              >
-                <span className="tabular-nums">{webTxt}</span>
-                <ChevronDown
-                  size={11}
-                  strokeWidth={2.2}
-                  aria-hidden
-                  className={cn("transition-transform duration-(--dur-2)", openPop === "web" && "rotate-180")}
-                />
-              </button>
+              {segBtn("web", webTxt, openPop === "web" ? "text-ink" : st.mod.web.on ? "text-ink-3 hover:text-ink" : "text-ink-4 hover:text-ink")}
             </div>
           </section>
-
-          {/* Anchored frosted-glass PopSurface for capsule module settings */}
-          <Popover.Root open={openPop !== null} onOpenChange={(o) => !o && setOpenPop(null)}>
-            {openPop && (
-              <PopSurface
-                anchor={segRefs.current[openPop]}
-                side="bottom"
-                align="start"
-                sideOffset={8}
-                className="flex w-[264px] flex-col gap-1 rounded-[14px] p-2.5"
-              >
-                {renderPopBody(openPop)}
-              </PopSurface>
-            )}
-          </Popover.Root>
 
           {/* 3. Flat Connected Servers Section */}
           <section ref={peersSecRef} className="flex flex-col gap-0.5">
@@ -1786,7 +1722,14 @@ export function ConsolePage({
                   <Popover.Root
                     key={p.url}
                     open={detailOpen}
-                    onOpenChange={(o) => {
+                    onOpenChange={(o, details) => {
+                      if (!o && details.reason === "outside-press") {
+                        const target = details.event?.target as Element | null;
+                        if (target?.closest?.(`[data-peer-detail-btn="${CSS.escape(p.url)}"]`)) {
+                          details.cancel();
+                          return;
+                        }
+                      }
                       if (o) setOpenPop(null);
                       setDetailUrl((cur) => (o ? p.url : cur === p.url ? "" : cur));
                     }}
@@ -1865,6 +1808,7 @@ export function ConsolePage({
                         </div>
                         <button
                           type="button"
+                          data-peer-detail-btn={p.url}
                           aria-label={w("服务器详情")}
                           aria-expanded={detailOpen}
                           onClick={() => {
@@ -1879,6 +1823,7 @@ export function ConsolePage({
                     </div>
 
                     <PopSurface
+                      anchor={peerRowRefs.current[p.url]}
                       side="bottom"
                       align="start"
                       sideOffset={8}
