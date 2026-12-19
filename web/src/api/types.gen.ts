@@ -1459,6 +1459,7 @@ export interface NewInvite {
   bash?: boolean;
   all?: boolean;
   guilds?: number /* int64 */[];
+  harness?: string[];
   login?: string;
 }
 /**

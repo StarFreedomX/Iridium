@@ -42,7 +42,7 @@ import { accessQ, HostRoster, isPersonLogin, linkAccessQ, MachineRoster, TIER_KE
 import { ask, tellTint, useApp } from "./irapp";
 import { install, useInstall } from "./install";
 import { api, write } from "./api/client";
-import type { ActorInfo, ActorList, Agent, AgentQuota, App, Computer, ExecAgent, Joined, Login, MachineGrant, MachineMember, Need, PendingInvite, SecretInfo, ServerLink } from "./api/types.gen";
+import { AllHarness, type ActorInfo, type ActorList, type Agent, type AgentQuota, type App, type Computer, type ExecAgent, type Joined, type Login, type MachineMember, type Need, type PendingInvite, type SecretInfo, type ServerLink } from "./api/types.gen";
 import { AddComputer, ComputerFolders, joinCodeAhead, clock, ofWeb, PasskeyList, passkeysQ, Rename, usePasskeys, revoke, systems, useFacePick, useGrant } from "./apps";
 import { MainKey, SecondKey } from "./card";
 import { ConfirmCard } from "./confirms";
@@ -79,9 +79,9 @@ import { useConfirms } from "./store";
 import { errText, nameError, toast } from "./toast";
 import { AGENTS, agentName, ago, Avatar, AvatarKey, cn, CopyKey, FaceChangeOver, fine, IconKey, Logo, PeerFace, PHONE, ServerFace, SureKey, Switch, Tip, useLongPress, useMedia, useSure } from "./ui";
 import { useQuery } from "./api/query";
-import { AccessFields, AccessPopover, BindPicker, type BindTo, canEditAccess, grantOfTier, GroupChip, GroupMark, LinkGroupPicker, LinkGroupStrip, LoginAccess, tierLabel, useShownGroups } from "./guest";
+import { AccessPopover, BindPicker, type BindTo, canEditAccess, GroupChip, GroupMark, LinkGroupPicker, LinkGroupStrip, LoginAccess, tierLabel, useShownGroups } from "./guest";
 import { actorsQ } from "./actors";
-import { Chips, FoldCard, KindChip, LinkMembers, LocalMembers, rowOf, RunPill, Summary } from "./members";
+import { Chips, FoldCard, KindChip, LinkMembers, LocalMembers, Rights, rowOf, RunPill, Summary, type Row } from "./members";
 import { ComputerFace } from "./machines";
 import { CacheTotal } from "./device/total";
 import { CacheRows } from "./device/page";
@@ -2018,14 +2018,24 @@ export function NewInvite({ done }: { done: (id?: string) => void }) {
   const qc = useQueryClient();
   const [name, setName] = useState("");
   const me = useMe().data;
-  const [grant, setGrant] = useState<MachineGrant>(() => (isMaster(me) || !!me?.admin ? grantOfTier("admin") : grantOfTier("user")));
+  const groups = useShownGroups();
+  const [row, setRow] = useState<Row>(() =>
+    isMaster(me) || !!me?.admin
+      ? { admin: true, all: true, guilds: [], harness: [AllHarness], shareLink: true }
+      : { admin: false, all: !!me?.all, guilds: [], harness: [], shareLink: false },
+  );
   const [busy, setBusy] = useState(false);
-  const ok = !!grant.admin || !!grant.bash || !!grant.all || !!grant.guilds?.length || (!me?.admin && !me?.bash && !me?.guilds?.length);
+  const ok = row.admin || row.harness.length > 0 || row.all || row.guilds.length > 0 || (!me?.admin && !me?.bash && !me?.guilds?.length);
   const make = async () => {
     if (!ok) return;
     setBusy(true);
     try {
-      const inv = await api.invite(name.trim(), grant);
+      const inv = await api.invite(name.trim(), {
+        admin: row.admin,
+        all: row.all,
+        guilds: row.all ? [] : row.guilds,
+        harness: row.harness,
+      });
       showSecret({ invite: inv, at: HERE });
       await qc.invalidateQueries({ queryKey: ["apps"] });
       done(inv.id);
@@ -2047,7 +2057,18 @@ export function NewInvite({ done }: { done: (id?: string) => void }) {
         <Field label={t("term.name")}>
           <input autoFocus={fine()} value={name} maxLength={12} onChange={(e) => setName(e.target.value)} aria-label={t("term.name")} className="no-ring h-9 w-full min-w-0 rounded-md g-field px-2.5 text-sm placeholder:text-ink-3" />
         </Field>
-        <AccessFields value={grant} set={setGrant} />
+      </Block>
+      <Block>
+        <div className="px-2.5 pb-1">
+          <Rights
+            kind="person"
+            row={row}
+            put={(p) => setRow((prev) => ({ ...prev, ...p }))}
+            kinds={AGENTS}
+            groups={groups}
+            groupIds={groups.map((g) => g.id)}
+          />
+        </div>
       </Block>
       <div className="flex justify-end gap-2 pt-3">
         <SecondKey onClick={() => done()}>{t("me.cancel")}</SecondKey>

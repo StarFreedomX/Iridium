@@ -475,7 +475,7 @@ function BoundList({ who }: { who: string }) {
 }
 
 /** A row's rights: 设为管理员 switch (ShareLink merged into admin, kumo #975/#994), then Harness and groups. */
-function Rights({
+export function Rights({
   kind,
   row,
   put,

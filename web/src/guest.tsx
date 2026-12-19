@@ -12,9 +12,8 @@ import { FolderMark } from "./groupcard";
 import type { FolderColors } from "./guilds";
 import { t } from "./i18n";
 import type { Machine } from "./machines";
-import { Pills } from "./pills";
 import { usePlaces } from "./reorder";
-import { Field, FIELD_LINE, Unfold } from "./rows";
+import { Field, FIELD_LINE } from "./rows";
 import { useList } from "./store";
 import { errText, toast } from "./toast";
 import { buildTree, machineOf } from "./tree";
@@ -165,44 +164,6 @@ function accessTierOptions(
   if (allowUser || current === "user") options.push({ value: "user", label: t("access.user") });
   if (!groups || groups.length > 0 || current === "guilds") options.push({ value: "guilds", label: t("access.groupsOnly") });
   return options;
-}
-
-/** Form-only tier fields for creating a new invite link (before any login exists to grant). */
-export function AccessFields({
-  value,
-  set,
-  isLink,
-  groups,
-}: {
-  isLink?: boolean;
-  groups?: Shown[];
-  value: MachineGrant;
-  set: (g: MachineGrant) => void;
-}) {
-  const me = useMe().data;
-  const tier = tierOf(value);
-  const options = accessTierOptions(me, tier, { groups });
-  const caps = tierCaps(value, isLink);
-  return (
-    <>
-      <Field label={t("access.tier")}>
-        <Pills
-          wrap
-          label={t("access.tier")}
-          value={tier}
-          onChange={(next) => {
-            const picked = next === "guilds" ? (value.guilds?.length ? value.guilds : groups?.length === 1 ? [groups[0]!.id] : []) : undefined;
-            set(grantOfTier(next, picked));
-          }}
-          options={options}
-        />
-      </Field>
-      <Unfold open={tier === "guilds"} bleed>
-        <GroupPicker options={groups} picked={value.guilds ?? []} set={(guilds) => set(grantOfTier("guilds", guilds))} />
-      </Unfold>
-      {caps && <div className="px-2.5 pb-1 text-xs text-ink-3">{caps}</div>}
-    </>
-  );
 }
 
 /** Immediate-apply tier menu shared by AccessPopover and PersonCard: clicking a tier applies it
