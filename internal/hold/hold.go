@@ -127,11 +127,13 @@ func Run(dir string) int {
 			return cannot("%v", berr)
 		}
 		defer bwOut.Close()
+		_ = errLog.Close()
 		bwErr, berr := newBoundedWriter(filepath.Join(dir, FileErrLog), spec.MaxLogBytes)
 		if berr != nil {
 			return cannot("%v", berr)
 		}
 		defer bwErr.Close()
+		logf = func(format string, a ...any) { fmt.Fprintf(bwErr, "iridium-hold: "+format+"\n", a...) }
 		stdoutW = bwOut
 		stderrW = bwErr
 		outSize = bwOut.Size
@@ -174,6 +176,11 @@ func Run(dir string) int {
 		Path: path, Args: spec.Argv, Env: spec.Env, Dir: spec.Cwd,
 		Stdout: stdoutW, Stderr: stderrW,
 		SysProcAttr: groupAttr(spec.Argv),
+	}
+	if spec.MaxLogBytes > 0 {
+		// Bounded writers use pipes; bound how long Wait waits for inherited grandchild FDs
+		// after the main process exits so the holder always writes exit and terminates.
+		cmd.WaitDelay = 3 * time.Second
 	}
 	stdin, err := cmd.StdinPipe()
 	if err != nil {

@@ -936,6 +936,7 @@ func (m *Manager) stopServiceLocked(ctx context.Context, ss *serviceState) error
 			return err
 		}
 		if !gone {
+			hold.KillGroup(ss.dir)
 			_ = m.o.Launcher.Kill(ctx, ss.unit, "KILL", false)
 			gone, err = m.waitUnitGone(ctx, ss, 2*time.Second)
 			if err != nil {

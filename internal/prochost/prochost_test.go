@@ -5,7 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -57,6 +59,21 @@ func runFakeProc(args []string) {
 			os.Exit(2)
 		}
 		fmt.Println("second run ok")
+		time.Sleep(time.Hour)
+	case "leaky":
+		// Spawn a grandchild that inherits stdout/stderr and stays alive, then exit 3 immediately.
+		pidFile := args[1]
+		child := exec.Command(os.Args[0], "fake-proc", "sleep")
+		child.Stdout = os.Stdout
+		child.Stderr = os.Stderr
+		if err := child.Start(); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(4)
+		}
+		_ = os.WriteFile(pidFile, []byte(strconv.Itoa(child.Process.Pid)), 0o600)
+		fmt.Println("parent exiting")
+		os.Exit(3)
+	case "sleep":
 		time.Sleep(time.Hour)
 	}
 }
@@ -362,4 +379,53 @@ func TestSourcePullAndReload(t *testing.T) {
 	if got.State != "running" || got.PID <= 0 {
 		t.Fatalf("expected surviving running service after reload, got %+v", got)
 	}
+}
+
+func TestMainExitsWithLeakyGrandchild(t *testing.T) {
+	dir := t.TempDir()
+	grandPIDFile := filepath.Join(dir, "grand.pid")
+	l := &platform.Direct{}
+	m, err := New(Options{
+		Dir:         filepath.Join(dir, "procs"),
+		Launcher:    l,
+		Exe:         os.Args[0],
+		UnitPrefix:  "iridium-test-proc-",
+		MaxLogBytes: 4096,
+		Poll:        50 * time.Millisecond,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	m.Start(ctx)
+	defer m.Close()
+
+	t.Cleanup(func() {
+		if b, err := os.ReadFile(grandPIDFile); err == nil {
+			if pid, err := strconv.Atoi(strings.TrimSpace(string(b))); err == nil && pid > 0 {
+				if p, err := os.FindProcess(pid); err == nil {
+					_ = p.Kill()
+				}
+			}
+		}
+	})
+
+	_, err = m.UpsertService(ctx, ServiceSpec{
+		ID:      "leaky",
+		Name:    "Leaky Parent",
+		Argv:    []string{os.Args[0], "fake-proc", "leaky", grandPIDFile},
+		Restart: RestartNo,
+	})
+	if err != nil {
+		t.Fatalf("UpsertService: %v", err)
+	}
+	defer func() { _ = m.DeleteService(ctx, "leaky") }()
+
+	// Even though the grandchild holds stdout/stderr open, WaitDelay ensures the holder
+	// finishes Wait(), writes exit code 3, and prochost marks the service failed promptly.
+	waitUntil(t, "leaky parent exit detected despite open grandchild stdout", func() bool {
+		got, err := m.Get(ctx, "leaky", false)
+		return err == nil && got.State == "failed" && got.ExitCode != nil && *got.ExitCode == 3
+	})
 }
