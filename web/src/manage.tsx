@@ -53,6 +53,7 @@ import { modeName } from "./modes";
 import { Pills } from "./pills";
 import { setTint, type Tint, useTint } from "./tint";
 import { ColorDots } from "./colors";
+import { colorVar } from "./tagcolor";
 import { mayShell } from "./tty/open";
 import { TermRows } from "./tty/rows";
 import { AuthenticatorFold, AuthenticatorState, DevicesCount, DevicesFold, devicesQ } from "./devices";
@@ -2972,7 +2973,7 @@ function LinkFoldCard({
                 }}
                 chip={(g, active, onClick) => {
                   const w = g === "*" ? undefined : shownGroups.find((x) => x.id === g);
-                  return <GroupChip key={String(g)} on={active} {...(onClick ? { onClick } : {})} {...(w ? { face: <GroupMark w={w} /> } : {})} name={w ? w.name : t("members.all")} />;
+                  return <GroupChip key={String(g)} on={active} {...(onClick ? { onClick } : {})} {...(w ? { face: <GroupMark w={w} />, ...(w.color ? { hue: colorVar(w.color) } : {}) } : {})} name={w ? w.name : t("members.all")} />;
                 }}
               />
             </div>
@@ -3615,8 +3616,10 @@ export function ComputerDetail({ a }: { a: App }) {
   const face = useFacePick((b) => api.profile({ avatar: b }, a.id).then(() => qc.invalidateQueries({ queryKey: ["apps"] })));
   const hostFace = useFacePick((b) => api.serverFace(b), t("apps.serverFace"));
   const m = a.computer;
-  // Personal computers are strictly locked to their single owner.
   const owns = !!me?.login && a.owner?.id === me.login;
+  const roster = useQuery({ ...accessQ(a.id), enabled: !a.host && !!m }).data;
+  // Roster editing follows backend rosterRole/canManageAccess: owner or granted 管理 (out.master is populated iff either).
+  const canManage = owns || !!roster?.master;
   const may = !a.host && owns;
   const roots = m?.roots?.length ? m.roots.join("、") : t("grant.allFolders");
   const setShell = async (on: boolean) => {
@@ -3689,7 +3692,8 @@ export function ComputerDetail({ a }: { a: App }) {
       {/* Who may use it: the one roster (machineroster.tsx), this Iridium's or the computer's own. */}
       {(a.host ? !!me?.admin : !!m) && (
         <Block title={t("link.whoUses")}>
-          {a.host ? <HostRoster open={(id) => nav.open(`l:${id}`)} /> : <MachineRoster machine={a.id} manage={owns} />}
+          {a.host ? <HostRoster open={(id) => nav.open(`l:${id}`)} /> : <MachineRoster machine={a.id} manage={canManage} />}
+          {!a.host && m && <p className="m-0 px-2.5 pt-1 text-[11.5px] text-ink-3">{t("computers.rosterHint")}</p>}
         </Block>
       )}
       {a.host && <JoinedRows list={joined ?? []} />}
