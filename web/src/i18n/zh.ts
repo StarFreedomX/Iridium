@@ -1978,6 +1978,17 @@ export const zh = {
   "link.goConfigure": "去配置共享",
   "need.linkAccess": "权限申请",
   "need.linkOffer": "开放连接请求",
+  "bot.all": "全部 Bot",
+  "bot.online": "在线",
+  "bot.offline": "未连接",
+  "bot.noOwner": "无创建者",
+  "bot.channels": "已加入频道",
+  "bot.moreChannels": "还有 {n} 个",
+  "bot.local": "本机",
+  "bot.delete": "删除 Bot",
+  "bot.deleteSure": "确认删除",
+  "bot.newTitle": "新建 Bot",
+  "bot.node": "所属节点",
 } as const;
 
 export type Key = keyof typeof zh;

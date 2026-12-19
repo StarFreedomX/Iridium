@@ -68,8 +68,17 @@ type App struct {
 	Owner *AppOwner `json:"owner,omitempty"`
 	// Users: the logins of this node (IDs) a computer is shared with besides its owner
 	// through the machine roster ("*": every login with host bash). The owner can see all shares.
-	Users         []string `json:"users,omitempty"`
-	ManagedLogins bool     `json:"managedLogins,omitempty"`
+	Users         []string     `json:"users,omitempty"`
+	ManagedLogins bool         `json:"managedLogins,omitempty"`
+	// Channels lists caller-visible channels this Bot is explicitly joined to (settings view).
+	Channels []BotChannel `json:"channels,omitempty"`
+}
+
+// BotChannel is a channel a Bot is explicitly joined to, returned on App.Channels.
+type BotChannel struct {
+	ID     string `json:"id"`
+	Name   string `json:"name"`
+	Avatar string `json:"avatar,omitempty"`
 }
 
 // AppOwner is a computer's or Bot's owner: a login of this node, by its ID and its name now.

@@ -167,7 +167,7 @@ export function useAdd(id: string, wake?: Wake, done?: () => void) {
 export type AddTab = { id: string; face: ReactNode; name: string; body: ReactNode };
 
 /** One tab per node. Show its roles above the available harnesses. */
-export function AddAgents({ id, wake, setWake, done, tabs = [] }: { id: string; wake: Wake; setWake: (w: Wake) => void; done?: () => void; tabs?: AddTab[] }) {
+export function AddAgents({ id, wake, setWake, done, tabs = [], footer }: { id: string; wake: Wake; setWake: (w: Wake) => void; done?: () => void; tabs?: AddTab[]; footer?: ReactNode }) {
   useLang();
   const row = useList()?.find((x) => x.id === id);
   const own = (useSession(id) ?? row)?.computer ?? "";
@@ -263,6 +263,7 @@ export function AddAgents({ id, wake, setWake, done, tabs = [] }: { id: string; 
           </div>
         )}
       </Tall>
+      {footer}
     </>
   );
 }

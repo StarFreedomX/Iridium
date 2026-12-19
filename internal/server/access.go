@@ -304,6 +304,7 @@ func (s *Server) revoked(id string) {
 	s.forgetBotFaces(id)
 	s.enforce(accessChange{machine: store.Host, who: s.personID(id)})
 	s.enforce(accessChange{machine: store.Host, who: ident.BotLogins(s.self, id)})
+	s.notifyBotsOfOwner(id)
 	s.watching.again(id)
 	// A person of this node's ("<self>/<id>"), an app's logins all together and each of them.
 	logins := strings.TrimSuffix(s.appMember(id), "*")

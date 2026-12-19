@@ -339,7 +339,7 @@ var accessTable = map[string]accessRow{
 	"POST internal/update/runtime":                      {who: "H", skip: true},         // Host socket without a login, covered by TestRuntimeUpdate.
 	"POST internal/link/update":                         {body: `{"version":"v1.2.3"}`}, // L names a login; the bare Link token is tested by TestSyncUpdateNotice
 	"GET internal/face":                                 {who: "HMSGNAPLKR", nf: true},
-	"GET internal/nodes/{node}/avatar":                  {who: "HMSLKR", nf: true}, // no such node: a 422 of its own; another Iridium's person too: a face of a node this one links, its + of a channel here lists it (rule one)
+	"GET internal/nodes/{node}/avatar":                  {who: "HMSLKRP", nf: true}, // no such node: a 422 of its own; another Iridium's person too, and a Bot whose owner reads what that node shares
 	"POST internal/nodes/{node}/guilds/{guild}/decline": {who: "HMS", nf: true},    // no such node: a 422 of its own
 	"POST internal/nodes/{node}/ask-access":             {who: "HMSGN", nf: true},  // no such node: a 422 of its own
 	"DELETE internal/nodes/{node}/ask-access":           {who: "HMSGN", nf: true},  // no such node: a 422 of its own
@@ -463,6 +463,7 @@ func newAccessWorldWith(t *testing.T, folders bool, ready func(*Server, config.C
 	if err := l.s.st.Keep("master", l.s.personID(w.kumo)); err != nil {
 		t.Fatal(err)
 	}
+	l.setBotOwner(w.bot.App.ID, w.kumo)
 	info, err := l.s.gate().CreateWebLogin("guest")
 	if err != nil {
 		t.Fatal(err)

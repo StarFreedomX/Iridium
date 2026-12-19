@@ -311,8 +311,39 @@ func (s *Server) botFace(app, login string) string {
 	return u
 }
 
-// App-wide changes also tell linked peers to refresh the server face.
-func (s *Server) botChanged(id string) { s.tellLogins(id, "") }
+// singleBotLogin returns the sole approved login ID of Bot app, if it has exactly one.
+func (s *Server) singleBotLogin(app string) (string, bool) {
+	if !s.isBotApp(app) || s.st == nil {
+		return "", false
+	}
+	ls, err := s.st.Logins()
+	if err != nil {
+		return "", false
+	}
+	found := ""
+	for _, l := range ls {
+		if l.App == app && !l.ApprovedAt.IsZero() {
+			if found != "" {
+				return "", false
+			}
+			found = l.ID
+		}
+	}
+	return found, found != ""
+}
+
+// App-wide changes also tell linked peers to refresh the server face. For a single-login Bot,
+// clear any divergent login avatar override so the app profile avatar stays the single source of truth.
+func (s *Server) botChanged(id string) {
+	if login, ok := s.singleBotLogin(id); ok {
+		key := s.loginAvatarKey(id, login)
+		if _, _, exists, err := s.st.Avatar(key); err == nil && exists {
+			_ = s.st.DeleteAvatar(key)
+			s.botFaces.Delete(botFaceKey{id, login})
+		}
+	}
+	s.tellLogins(id, "")
+}
 
 func (s *Server) tellLogins(id, only string) {
 	info, ok := s.gate().Endpoint(id)

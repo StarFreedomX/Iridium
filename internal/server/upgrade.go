@@ -1708,7 +1708,7 @@ func (s *Server) wakePeople(ch string) []string {
 			}
 		}
 	}
-	apps, logins, err := s.peopleOf(ch)
+	apps, logins, _, err := s.peopleOf(ch)
 	if err != nil {
 		return out
 	}

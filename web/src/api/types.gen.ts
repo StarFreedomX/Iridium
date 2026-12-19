@@ -1049,6 +1049,15 @@ export interface App {
    */
   users?: string[];
   managedLogins?: boolean;
+  channels?: BotChannel[];
+}
+/**
+ * BotChannel is a channel a Bot is explicitly joined to, returned on App.Channels.
+ */
+export interface BotChannel {
+  id: string;
+  name: string;
+  avatar?: string;
 }
 /**
  * AppOwner is a computer's or Bot's owner: a login of this node, by its ID and its name now.
@@ -2276,6 +2285,20 @@ export interface ChannelMembers {
    */
   apps: ChannelApp[];
   logins: ChannelLogin[];
+  bots?: ChannelBot[];
+}
+/**
+ * ChannelBot is a Bot explicitly joined to a channel, local or from a linked Iridium.
+ */
+export interface ChannelBot {
+  app: string;
+  id: string;
+  name: string;
+  avatar?: string;
+  member: string;
+  node?: string;
+  online: boolean;
+  createdAt?: number /* int64 */;
 }
 /**
  * ChannelApp is an app among a channel's people, by its ID (a node's is its node ID: docs/node.md
