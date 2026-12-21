@@ -1465,6 +1465,7 @@ export const zh = {
   "usage.usedHere": "本机使用",
   "usage.hostedHere": "本机 Agent",
   "usage.missing": "{nodes} 未计入",
+  "usage.notIncluded": "未计入",
   "usage.cost": "费用",
   "usage.tokensMetric": "Token",
   "usage.view": "图表",
