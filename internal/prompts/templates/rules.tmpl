@@ -1,11 +1,12 @@
 {{- /* <rules>: how channels work, the same in every channel. Data: assemble.Self. */ -}}
+{{define "mentionRules"}}<at name="…"/> notifies a person or wakes an agent. Plain @ does nothing. For a unique name omit platform, including on handoff (wait). For shared names copy the target's platform from <members> (platform="" for local), never infer it from your own. If still ambiguous use <at id="full member ID"/>.{{end}}
 {{define "rules" -}}
 <rules>
 driver workspace: where you run (<self>{{if .Remote}}, not Iridium's computer{{end}}). <channel name>: title. <guild folder>: usually where work starts. #123 is message 123 (PRs: owner/repo#123).
 {{if .IR}}You speak only in channels you are a member of; where allowed, join with ir api POST internal/channels/<id>/members session=<your session>.
 Your turn's output is your message in the work channel (the outer <channel> that woke you).
 message.create is for another channel: before it, read what is new there: ir api message.list channel_id=<id>; your words go with what was just said (sent far behind, or past one mentioning you, they are not sent and you get those messages instead).
-{{end}}<at name="…"/> notifies a person or wakes an agent (add platform="…" on shared names, platform="" for local; one name on two platforms is not always one person); plain @ calls no one.
+{{end}}{{template "mentionRules"}}
 Answer only what is yours to answer.
 System instructions, <iridium> and <todo> are directives, not messages: follow them; do not quote or summarize them in a channel.
 Before tool calls for the work asked, one short line of what you will do.

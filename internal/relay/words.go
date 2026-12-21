@@ -196,11 +196,12 @@ func (t *table) checkAts(text string, strict bool) error {
 				continue
 			}
 			if len(found) > 1 {
-				var choices []string
-				for _, m := range found {
-					choices = append(choices, fmt.Sprintf("%s (%s)", assemble.At(m.Name, m.Platform, true), m.ID))
+				return fmt.Errorf("%w: ambiguous mention, choose one of %s", ErrNoMention, mentionChoices(found))
+			}
+			if e.Has("platform") {
+				if candidates := deliver.Matches(t.rows, e.Attr("name"), "", false); len(candidates) > 0 {
+					return fmt.Errorf("%w: %s has no match, choose one of %s", ErrNoMention, satori.String([]satori.Element{e}), mentionChoices(candidates))
 				}
-				return fmt.Errorf("%w: ambiguous mention, choose one of %s", ErrNoMention, strings.Join(choices, ", "))
 			}
 		} else {
 			continue
@@ -208,6 +209,14 @@ func (t *table) checkAts(text string, strict bool) error {
 		return fmt.Errorf("%w: %s names no member of the channel, members: %s", ErrNoMention, satori.String([]satori.Element{e}), strings.Join(t.names(), ", "))
 	}
 	return nil
+}
+
+func mentionChoices(matches []deliver.Mention) string {
+	var choices []string
+	for _, m := range matches {
+		choices = append(choices, fmt.Sprintf("%s (%s)", assemble.At(m.Name, m.Platform, true), m.ID))
+	}
+	return strings.Join(choices, ", ")
 }
 
 // names are the table's names, for a refusal that lists them.

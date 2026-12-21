@@ -84,7 +84,16 @@ func (r *Relay) Post(ctx context.Context, p Post) (api.SendReply, error) {
 	if status.Has {
 		plan = r.host.PlanStatus(ch, sender, status)
 		if len(plan.Missing) > 0 {
-			return api.SendReply{}, fmt.Errorf("%w: unresolved handoff %s. Choose a member by ID or platform: %s", ErrNoMention, strings.Join(plan.Missing, ", "), strings.Join(r.tableOfCh(ch).names(), ", "))
+			table := r.tableOfCh(ch)
+			var choices []deliver.Mention
+			for _, name := range plan.Missing {
+				choices = append(choices, deliver.Matches(table.rows, name, "", false)...)
+			}
+			hint := strings.Join(table.names(), ", ")
+			if len(choices) > 0 {
+				hint = mentionChoices(choices)
+			}
+			return api.SendReply{}, fmt.Errorf("%w: unresolved handoff %s. Choose a member by ID or platform: %s", ErrNoMention, strings.Join(plan.Missing, ", "), hint)
 		}
 	}
 	waitNote, wakeAgents, buttons := plan.Wait, plan.Agents, replyButtons(status.Buttons)

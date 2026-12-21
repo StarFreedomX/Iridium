@@ -873,6 +873,9 @@ func (s *Server) planStatus(ch, session string, st satori.TurnStatus) relay.Stat
 	inChMentions := append(slices.Clone(agentMentions), inChPersonMentions...)
 	allMentions := append(slices.Clone(agentMentions), allPersonMentions...)
 
+	// A platform mismatch is evidence for a retry, never permission to
+	// redirect. Only suggest members visible in this channel.
+	var retry string
 	for _, wt := range st.Waits {
 		if wt.ID != "" {
 			matched := false
@@ -929,12 +932,22 @@ func (s *Server) planStatus(ch, session string, st satori.TurnStatus) relay.Stat
 				continue
 			}
 		}
+		if wt.HasPlatform && len(found) == 0 && retry == "" {
+			retry = fmt.Sprintf("指定平台「%s」无匹配。", cmp.Or(wt.Platform, "本机"))
+			var platforms []string
+			for _, m := range deliver.Matches(inChMentions, wt.Name, "", false) {
+				platforms = append(platforms, cmp.Or(m.Platform, "本机"))
+			}
+			if len(platforms) > 0 {
+				retry += "请核对后重新 @ " + wt.Name + "（" + strings.Join(platforms, "、") + "）。"
+			}
+		}
 		plan.Missing = append(plan.Missing, wt.Name)
 	}
 	// The final reply has no sender to retry a misspelled handoff. Tell
 	// the people following the turn and make the intended target explicit.
 	if len(plan.Missing) > 0 {
-		need = head("未能确定交接对象 "+strings.Join(plan.Missing, "、")+"。"+need, 200)
+		need = head("未能确定交接对象 "+strings.Join(plan.Missing, "、")+"。"+retry+need, 200)
 	}
 	if len(targets) == 0 || len(plan.Missing) > 0 {
 		for _, m := range s.autoNeedRecipients(c, ch) {
