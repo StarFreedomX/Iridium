@@ -110,6 +110,29 @@ func (l *live) waitSaid(as, id string, parts ...string) []string {
 	}
 }
 
+func TestLinkedModelsStayOnTheirNode(t *testing.T) {
+	l := start(t)
+	local := api.AgentChoices{Models: []api.Model{{Value: "local/model"}}}
+	l.s.keepChoicesOf(api.AgentOpenCode, "", "", local)
+	key := choicesKey(api.AgentOpenCode, "")
+	before := l.s.st.Kept(key)
+	st := &api.SessionState{Session: api.Session{ID: "peer-session", Node: "peer", Computer: "host@peer", Agent: api.AgentOpenCode}}
+	if l.s.saidNow(st) {
+		t.Fatal("linked session with computer treated as local")
+	}
+	st.Node = ""
+	if !l.s.saidNow(st) {
+		t.Fatal("local computer catalog discarded")
+	}
+	l.s.keepChoices(&api.SessionState{
+		Session: api.Session{ID: "remote-session", Node: "peer", Agent: api.AgentOpenCode},
+		Models:  []api.Model{{Value: "other/model"}},
+	})
+	if before == "" || l.s.st.Kept(key) != before {
+		t.Fatal("linked session replaced the local model catalog")
+	}
+}
+
 // A channel of two agents: the one it was made with keeps receiving what its maker says; the one
 // added is a session of its own, given only what names it, with the words under their number and
 // what it has not seen of the channel; what it says in its turn is in its record and said in the

@@ -1483,6 +1483,11 @@ func (s *Server) askChoices(ctx context.Context, c caller, kind api.Agent, machi
 // (""), not the one now, where a login is known; where none is ("": an agent whose login is not
 // read, no LoginHome), each one's count.
 func (s *Server) saidNow(st *api.SessionState) bool {
+	// A linked node has its own catalog. Its session has no local login mark,
+	// which otherwise matches a local agent without a login marker.
+	if st.Node != "" {
+		return false
+	}
 	if st.Computer != "" {
 		return true
 	}
@@ -1491,8 +1496,8 @@ func (s *Server) saidNow(st *api.SessionState) bool {
 }
 
 // probeChoices are the models and efforts of kind as the agent says them (session.ProbeModels),
-// kept (choicesKey); nil when it cannot say them in time, or at all (not installed, agy), or
-// within a failure's backoff. start: asked for on intent (?probe=1: the page's + pointed at or
+// kept (choicesKey). OpenCode deletes its temporary ACP session. No choices on timeout,
+// unsupported probes (agy) or during backoff. start: asked for on intent (?probe=1: the page's + pointed at or
 // pressed), its process started if need be; else only what a probe said lately, nothing started
 // (a page's reading ahead as it idles).
 func (s *Server) probeChoices(ctx context.Context, kind api.Agent, start bool) *api.AgentChoices {

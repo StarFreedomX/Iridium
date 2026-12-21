@@ -111,7 +111,7 @@ export function currentWindows(q: AgentQuota, now = Date.now()): QuotaWindow[] {
   if (!windows.some((w) => w.resetsAt && w.resetsAt <= now)) return windows;
   return windows.flatMap((w) => {
     if (!w.resetsAt || w.resetsAt > now) return [w];
-    return q.planType || q.plan ? [{ ...w, percent: 0 }] : [];
+    return q.planType || q.plan || q.provider === "opencode-go" ? [{ ...w, percent: 0 }] : [];
   });
 }
 
@@ -128,13 +128,13 @@ export const quotaAccountKey = (q: Pick<AgentQuota, "agent" | "provider" | "acco
 export const quotaKey = (q: Pick<AgentQuota, "agent" | "provider" | "account">, w: QuotaWindow) => [quotaAccountKey(q), w.group, w.model ?? ""].join(":");
 
 /** Selects the account quota for agent + model, mirroring Go Manager.QuotaFor: for provider-scoped
- *  agents (pi, dsh — or whenever entries carry a provider), only matches when the model's
+ *  agents (pi, dsh, opencode — or whenever entries carry a provider), only matches when the model's
  *  "provider/" prefix equals q.provider (so dsh official balance only appears for
  *  deepseek-official/*, and plugin quotas match their exact provider). */
 export function quotaFor(list: readonly AgentQuota[], agent: Agent, using: readonly (string | undefined)[]): AgentQuota | undefined {
   const candidates = list.filter((a) => a.agent === agent);
   if (!candidates.length) return undefined;
-  const scoped = agent === "pi" || agent === "dsh" || candidates.some((a) => !!a.provider);
+  const scoped = agent === "pi" || agent === "dsh" || agent === "opencode" || candidates.some((a) => !!a.provider);
   if (!scoped) return candidates.find((a) => !a.provider);
   const model = using.find((u) => !!u && u.includes("/"));
   if (!model) return undefined;
@@ -161,15 +161,17 @@ export function windowFor(w: QuotaWindow, using: (string | undefined)[]): boolea
   });
 }
 
-/** Each window group's name, and its span in hours where its usage is split by tokens (others are all 其他). */
-export const QUOTA_GROUPS: Record<string, { label: Key; span?: number }> = {
+/** Spans for token attribution are in hours or one billing month. */
+export const QUOTA_GROUPS: Record<string, { label: Key; span?: number | "month" }> = {
   session: { label: "quota.session", span: 5 },
   daily: { label: "quota.daily" },
   weekly: { label: "quota.weekly", span: 7 * 24 },
-  monthly: { label: "quota.monthly" },
+  monthly: { label: "quota.monthly", span: "month" },
   vibe: { label: "quota.vibe" },
   api: { label: "quota.api" },
 };
+
+export const providerName = (id?: string) => id === "opencode-go" ? "OpenCode Go" : id;
 
 /** A window's name: the agent's, its span, the models it is for ("Claude 7 天 Fable"); Antigravity's
  *  windows are its models' families' own, by them and the span ("Gemini 5 小时", the user, 2026-11-16). */
@@ -177,7 +179,7 @@ export function windowName(agent: Agent, w: QuotaWindow, provider?: string): str
   const label = QUOTA_GROUPS[w.group]?.label;
   const base = label ? t(label) : w.group;
   if (agent === "agy" && w.model) return `${w.model} ${base}`;
-  return `${provider || agentName(agent)} ${base}${w.model ? ` ${w.model}` : ""}`;
+  return `${providerName(provider) || agentName(agent)} ${base}${w.model ? ` ${w.model}` : ""}`;
 }
 
 /** Short window tag for a compact single-line quota strip ("5h", "7d", "Fable", or "Gemini 5h"

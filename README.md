@@ -22,7 +22,11 @@
 - **去中心化多节点互联（Satori + 扩展协议）**
   部署上，多个 Ir 计算节点之间基于 [**Satori**](https://satori.chat/) 协议及其 Ir 扩展协议互相连接鉴权，以 `Platform / User` 模型统一处理双方用户身份与跨节点账号绑定，部分引入去中心化设计——各节点独立管理本机密钥、机器与权限名单，无需中心服务中转即可跨节点共享目录组与调度 Agent。
 - **真实 Harness 与跨机工具透传**
-  直接托管 **Claude Code**、**Codex**、**pi**、**DeepSeek Harness (dsh)** 与 **Antigravity CLI (agy)** 的真实运行环境与完整内部工具。多台机器上的多位用户可在不同 Guild / Channel 之间，通过远端 Bash 透传（`ir sh`）与跨节点文件读写，跨节点、跨计算机协同处理任务。
+  直接托管 **Claude Code**、**Codex**、**pi**、**DeepSeek Harness (dsh)**、**Antigravity CLI (agy)** 与 **OpenCode** 的真实运行环境与完整内部工具。多台机器上的多位用户可在不同 Guild / Channel 之间，通过远端 Bash 透传（`ir sh`）与跨节点文件读写，跨节点、跨计算机协同处理任务。
+  使用 OpenCode 时，运行端需能执行 `opencode acp`。若命令不在 PATH 中，可在 `config.json` 的 `programs.opencode` 中填写可执行文件的绝对路径。邀请和新建角色卡时可直接选择模型。通过 Link 使用时，两端都需支持 OpenCode，且运行端需勾选共享 OpenCode。
+  使用 `opencode-go/` 模型时，运行端通过 `opencode auth export opencode-go` 读取当前 Go 凭据，向 [OpenCode Go 官方接口](https://opencode.ai/docs/console/go/#usage) 查询 5 小时、每周及每月已用百分比和重置时间。凭据不会传给其他节点。
+  已手动选过 Agent 的旧配置保留原选择，升级后需在控制台的「Agent 驱动」里勾选 OpenCode。通过 Homebrew 安装请用 CLI 公式 `brew install opencode`。npm 包 `opencode-ai` 依赖安装脚本。
+  支持恢复 Iridium 创建的 OpenCode 会话。恢复时 OpenCode 可能把修改后的角色指令作为补充消息，原系统指令仍在历史中。暂不导入外部 OpenCode 历史和子会话。
 - **全端浏览器 + Passkey，桌面与移动同等适配**
   除桌面端外，针对手机竖屏做了完整的触控交互与空频道发牌手牌适配。结合 Passkey 认证，任意设备打开浏览器即可安全接管与调度。
 

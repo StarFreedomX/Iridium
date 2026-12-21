@@ -1,11 +1,11 @@
-// Package agy is the Antigravity CLI driver: one `agy acp` per session (the Agent Client Protocol
-// over stdio, newline-delimited JSON-RPC 2.0; agy 1.5.9), held by the holder, turned into the
+// Package agy drives Antigravity and OpenCode: one ACP process per session (the Agent Client Protocol
+// over stdio, newline-delimited JSON-RPC 2.0), held by the holder, turned into the
 // agent package's operations and events.
 //
 // agy makes the session's id (session/new) and the driver reports it with Started; a later start
 // resumes it with session/resume, which gives no history again, and sets the model, its thinking
 // level and the mode again: agy goes back to its own default for them. Iridium's system prompt goes
-// in at session/new only (agy keeps the one a session began with).
+// in at session/new only for agy. OpenCode reads an instructions file at each launch.
 //
 // For hosted sessions the driver records the ACP stream, including the input ids: it
 // hands each piece of the conversation over as a Record once it is whole, for the record Iridium
@@ -79,14 +79,15 @@ func agyMode(mode string) string {
 }
 
 var (
-	ErrNotAttached = errors.New("agy: no agent process attached")
-	errReplaced    = errors.New("agy: the agent process ended")
+	ErrNotAttached = errors.New("ACP: no agent process attached")
+	errReplaced    = errors.New("ACP: the agent process ended")
 	// ErrSignedOut: agy has no login (session/new answers "Authentication required").
 	ErrSignedOut = errors.New("agy is not signed in: run agy in a terminal once and sign in with Google")
 )
 
 type Options struct {
-	Emit func(agent.Event)
+	OpenCode bool // OpenCode uses the same ACP transport and session events.
+	Emit     func(agent.Event)
 	// Session is Iridium's session ID, used to locate remote passthrough shadows across restarts.
 	Session string
 	// IDPrefix starts every request id the driver makes; default "ir-" and a random part. A
@@ -100,6 +101,7 @@ type Options struct {
 
 // open is what a process just spawned opens.
 type open struct {
+	probe                bool
 	cwd, session, prompt string
 	history              bool // session/load: the history comes again, to be recorded
 	files                bool
@@ -107,11 +109,12 @@ type open struct {
 }
 
 type rpcError struct {
+	program string
 	Code    int    `json:"code"`
 	Message string `json:"message"`
 }
 
-func (e *rpcError) Error() string { return fmt.Sprintf("agy: %s (%d)", e.Message, e.Code) }
+func (e *rpcError) Error() string { return fmt.Sprintf("%s: %s (%d)", e.program, e.Message, e.Code) }
 
 type reply struct {
 	result json.RawMessage
@@ -131,8 +134,9 @@ type pendingAsk struct {
 	ask   api.Ask
 }
 
-// Driver is one session's agy driver. See agent.Driver.
+// Driver is one session's ACP driver. See agent.Driver.
 type Driver struct {
+	openCode bool
 	agent.Base
 	agent.Emitter
 
@@ -147,10 +151,10 @@ type Driver struct {
 	ready    chan struct{} // closed once the session is open, or failed to (readyErr)
 	readyErr error
 	version  string
-	usage    []string // agy's argv and env as Spawn runs it here, for /usage (Usage); nil at an executor
+	usage    []string // command and environment for quota queries
 	usageEnv []string
 	session  string
-	model    string // agy's model (a configOptions value), as it last said
+	model    string // model (a configOptions value), as last reported
 	effort   string // its thinking level
 	pick     struct{ model, effort string }
 	mode     string
@@ -160,6 +164,8 @@ type Driver struct {
 	state    agent.State
 	starting bool // a prompt went out while idle; its message has not come back yet
 	loading  bool // session/load replays the history: recorded, nothing else
+	// OpenCode omits the session ID in resume/load replies. During replay it comes from in.log.
+	reopenRequest, reopenSession string
 	// waiting: inputs sent and not yet in the conversation, oldest first; outstanding: prompts
 	// sent by this daemon not yet answered. acked: per-outstanding prompt channel closed once agy
 	// answers that prompt (for a mid-turn steer, agy answers the previous outstanding prompt as
@@ -219,13 +225,17 @@ type inflightPrompt struct {
 }
 
 func New(o Options) *Driver {
-	if o.Home == "" {
+	if !o.OpenCode && o.Home == "" {
 		if h, err := os.UserHomeDir(); err == nil {
 			o.Home = filepath.Join(h, ".gemini", "antigravity-cli")
 		}
 	}
 	d := &Driver{home: o.Home, irSession: o.Session, mode: DefaultMode}
-	d.Init(&d.mu, "agy", o.Emit, o.IDPrefix, o.Logf)
+	d.openCode = o.OpenCode
+	if o.OpenCode {
+		d.mode = "build"
+	}
+	d.Init(&d.mu, d.program(), o.Emit, o.IDPrefix, o.Logf)
 	d.reset()
 	return d
 }
@@ -238,6 +248,7 @@ func (d *Driver) reset() {
 	d.tools = map[string]tool{}
 	d.state = agent.Idle
 	d.starting, d.loading = false, false
+	d.reopenRequest, d.reopenSession = "", ""
 	d.waiting, d.outstanding, d.asks, d.echoes, d.joined, d.autoAllow = nil, nil, nil, nil, nil, nil
 	d.due = 0
 	d.inFlight = map[string]inflightPrompt{}
@@ -277,36 +288,45 @@ func SplitEffort(s string) (model, effort string) {
 	return s, ""
 }
 
-// Spawn gives the holder's spec: `agy acp`, without Claude's keys or a parent session's variables,
-// its self-update off (a protocol that moves under a running session), IRIDIUM_SESSION set.
+// Spawn gives the holder's ACP command without Claude's keys or a parent session's variables.
 func (d *Driver) Spawn(o agent.SpawnOptions) (hold.Spec, error) {
 	env := agent.ForeignEnv(o.Env)
-	argv, err := o.Command("agy", env)
+	if !d.openCode {
+		env = agent.SetEnv(env, "AGY_CLI_DISABLE_AUTO_UPDATE", "1")
+	}
+	usageEnv := slices.Clone(env)
+	argv, err := o.Command(d.program(), env)
 	if err != nil {
 		return hold.Spec{}, err
 	}
-	mode := cmp.Or(o.Mode, DefaultMode)
-	if !slices.Contains(Modes, mode) {
-		return hold.Spec{}, fmt.Errorf("agy: no approval mode %q (%s)", mode, strings.Join(Modes, ", "))
+	mode := cmp.Or(o.Mode, d.modes()[0])
+	if !slices.Contains(d.modes(), mode) {
+		return hold.Spec{}, fmt.Errorf("%s: no approval mode %q (%s)", d.program(), mode, strings.Join(d.modes(), ", "))
 	}
-	// The prompt is read here and goes in the protocol, wherever agy runs.
 	prompt := ""
-	if o.SystemPromptFile != "" {
+	if d.openCode {
+		if !o.Probe {
+			env = agent.SetEnv(env, "OPENCODE_IRIDIUM_SESSION", o.Session)
+		}
+		env, err = openCodeInstructions(env, o.SystemPromptFile)
+		if err != nil {
+			return hold.Spec{}, err
+		}
+	} else if o.SystemPromptFile != "" {
+		// Antigravity receives the prompt inline at session/new.
 		b, err := os.ReadFile(o.SystemPromptFile)
 		if err != nil {
 			return hold.Spec{}, err
 		}
 		prompt = string(b)
 	}
-	env = agent.SetEnv(env, "AGY_CLI_DISABLE_AUTO_UPDATE", "1")
-	usageEnv := slices.Clone(env)
 	env = agent.SetEnv(env, "IRIDIUM_SESSION", o.Session)
-	env = agent.SetEnv(env, "IRIDIUM_AGENT", "agy")
-	w := &open{cwd: o.Cwd, prompt: prompt, files: !o.Probe && o.Session != "", mcpEnv: mcpEnvOf(env)}
+	env = agent.SetEnv(env, "IRIDIUM_AGENT", d.program())
+	w := &open{probe: o.Probe, cwd: o.Cwd, prompt: prompt, files: !o.Probe && o.Session != "", mcpEnv: mcpEnvOf(env)}
 	if o.Resume {
 		w.session, w.history = o.AgentSession, o.History
 	}
-	model, effort := SplitEffort(o.Model)
+	model, effort := d.splitModel(o.Model)
 	d.mu.Lock()
 	d.want, d.mode = w, mode
 	d.irSession = cmp.Or(o.Session, d.irSession)
@@ -477,18 +497,36 @@ func (d *Driver) open(proc int, w *open, ready chan struct{}) {
 			return err
 		}
 		if err := json.Unmarshal(r, &o); err != nil {
-			return fmt.Errorf("agy: opening the session: %w", err)
+			return fmt.Errorf("%s: opening the session: %w", d.program(), err)
 		}
 		o.SessionID = cmp.Or(o.SessionID, w.session)
 		d.mu.Lock()
 		d.learnLocked(&o)
 		model, effort, mode := d.pick.model, d.pick.effort, d.mode
 		// None named: Iridium's default, where the account has it.
-		if model == "" && slices.ContainsFunc(d.models, func(m agent.Model) bool { return m.Value == DefaultModel }) {
+		if !d.openCode && model == "" && slices.ContainsFunc(d.models, func(m agent.Model) bool { return m.Value == DefaultModel }) {
 			model = DefaultModel
 			d.pick.model = model
 		}
 		d.mu.Unlock()
+		if d.openCode {
+			if w.probe {
+				_, err := d.call(ctx, "session/delete", map[string]string{"sessionId": o.SessionID})
+				if err != nil {
+					d.Logf("opencode: removing model probe: %v", err)
+				}
+				return nil
+			}
+			if mo := o.option("mode"); mo != nil && mo.Current != mode {
+				if err := d.setOption(ctx, "mode", mode); err != nil {
+					return err
+				}
+			}
+			if model != "" && model != "default" && model != d.modelNow() {
+				return d.setOption(ctx, "model", model)
+			}
+			return nil
+		}
 		// agy goes back to its own default model, level and mode at every start.
 		if model != "" && model != d.modelNow() {
 			if err := d.setOption(ctx, "model", model); err != nil {
@@ -502,22 +540,27 @@ func (d *Driver) open(proc int, w *open, ready chan struct{}) {
 		}
 		return d.setOption(ctx, "mode", agyMode(mode))
 	}()
-	// The commands come right after the session opens.
-	time.Sleep(300 * time.Millisecond)
+	// Only a real session needs the commands that arrive just after it opens.
+	if !w.probe && err == nil {
+		time.Sleep(300 * time.Millisecond)
+	}
 	d.mu.Lock()
 	if d.proc != proc || d.ready != ready {
 		d.mu.Unlock()
 		return
 	}
 	d.readyErr = err
-	if d.session != "" {
+	if w.probe {
+		d.session = ""
+	}
+	if d.session != "" && (!d.openCode || err == nil) {
 		d.EmitLocked(agent.Started{Session: d.session, Model: d.model, Effort: d.effort})
 	}
 	d.EmitLocked(agent.Hello{Version: d.version, Mode: d.mode, Models: d.models, Commands: d.commands, Account: d.account(), Plan: d.plan})
 	if err != nil {
-		why := "agy did not open the session: " + err.Error()
+		why := d.program() + " did not open the session: " + err.Error()
 		var re *rpcError
-		if errors.As(err, &re) && re.Code == -32000 && strings.Contains(strings.ToLower(re.Message), "auth") {
+		if !d.openCode && errors.As(err, &re) && re.Code == -32000 && strings.Contains(strings.ToLower(re.Message), "auth") {
 			why = ErrSignedOut.Error()
 		}
 		d.EmitLocked(agent.GiveUp{Why: why})
@@ -531,7 +574,13 @@ func (d *Driver) learnLocked(o *opened) {
 	if o.SessionID != "" {
 		d.session = o.SessionID
 	}
-	if c := o.catalog(); c != nil {
+	var c []agent.Model
+	if d.openCode {
+		c = o.openCodeCatalog()
+	} else {
+		c = o.catalog()
+	}
+	if c != nil {
 		d.models = c
 	}
 	if mo := o.option("model"); mo != nil {
@@ -566,6 +615,10 @@ func (d *Driver) modelNow() string {
 
 // account is the e-mail agy is signed in with, from its login file; with d.mu held.
 func (d *Driver) account() string {
+	// OpenCode has no public ACP account label. Private login marks stay in agentlogin.
+	if d.openCode {
+		return ""
+	}
 	t, err := readLogin(d.home)
 	if err != nil {
 		return ""
@@ -607,7 +660,7 @@ func (d *Driver) waitReady(ctx context.Context) error {
 		return ErrNotAttached
 	}
 	if d.session == "" {
-		return errors.New("agy: no session open")
+		return fmt.Errorf("%s: no session open", d.program())
 	}
 	return nil
 }
@@ -617,7 +670,7 @@ func (d *Driver) waitReady(ctx context.Context) error {
 func (d *Driver) Send(ctx context.Context, m agent.Message) error {
 	text := m.Text.String()
 	if m.ID == "" || (text == "" && len(m.Images) == 0) {
-		return errors.New("agy: a message needs an id and text")
+		return fmt.Errorf("%s: a message needs an id and text", d.program())
 	}
 	if err := d.waitReady(ctx); err != nil {
 		return err
@@ -781,12 +834,12 @@ func (d *Driver) Answer(ctx context.Context, a api.Answer) error {
 	i := slices.IndexFunc(d.asks, func(p pendingAsk) bool { return p.ask.RequestID == a.RequestID })
 	if i < 0 {
 		d.mu.Unlock()
-		return fmt.Errorf("agy: no open ask %s", a.RequestID)
+		return fmt.Errorf("%s: no open ask %s", d.program(), a.RequestID)
 	}
 	p := d.asks[i]
 	if a.Kind != "" && a.Kind != p.ask.Kind {
 		d.mu.Unlock()
-		return fmt.Errorf("agy: ask %s is a %s, not a %s", a.RequestID, p.ask.Kind, a.Kind)
+		return fmt.Errorf("%s: ask %s is a %s, not a %s", d.program(), a.RequestID, p.ask.Kind, a.Kind)
 	}
 	if d.w == nil {
 		d.mu.Unlock()
@@ -819,7 +872,7 @@ func (d *Driver) Answer(ctx context.Context, a api.Answer) error {
 // SetModel switches the model, maybe "model:level"; the level set goes back on where the new
 // model takes it (agy's levels are each model's).
 func (d *Driver) SetModel(ctx context.Context, model string) error {
-	name, level := SplitEffort(model)
+	name, level := d.splitModel(model)
 	if err := d.waitReady(ctx); err != nil {
 		return err
 	}
@@ -859,6 +912,9 @@ func (d *Driver) takes(model, level string) bool {
 
 // SetEffort sets the thinking level, if the model takes it.
 func (d *Driver) SetEffort(ctx context.Context, level string) error {
+	if d.openCode {
+		return agent.ErrUnsupported
+	}
 	d.mu.Lock()
 	model := d.model
 	d.mu.Unlock()
@@ -877,8 +933,8 @@ func (d *Driver) SetEffort(ctx context.Context, level string) error {
 
 // SetMode switches at once: agy's mode, auto being its default.
 func (d *Driver) SetMode(ctx context.Context, mode string) error {
-	if !slices.Contains(Modes, mode) {
-		return fmt.Errorf("agy: no approval mode %q (%s)", mode, strings.Join(Modes, ", "))
+	if !slices.Contains(d.modes(), mode) {
+		return fmt.Errorf("%s: no approval mode %q (%s)", d.program(), mode, strings.Join(d.modes(), ", "))
 	}
 	if err := d.waitReady(ctx); err != nil {
 		return err
@@ -935,7 +991,7 @@ func (d *Driver) Context(ctx context.Context) (*api.Context, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if d.window == 0 {
-		return nil, errors.New("agy: no context usage until the next answer")
+		return nil, fmt.Errorf("%s: no context usage until the next answer", d.program())
 	}
 	return &api.Context{Used: d.context, Max: d.window, At: time.Now().UnixMilli()}, nil
 }
@@ -945,6 +1001,9 @@ func (d *Driver) Context(ctx context.Context) (*api.Context, error) {
 // login is there) or neither answers. Each turn's tokens come with
 // TurnUsage; agy keeps no totals.
 func (d *Driver) Quota(ctx context.Context) (*agent.Usage, error) {
+	if d.openCode {
+		return d.openCodeQuota(ctx)
+	}
 	// After the handshake: the account the windows are kept under is known by then. A process
 	// taken up knows its session once its output fed again has said it.
 	for {
@@ -1090,6 +1149,9 @@ func (d *Driver) feed(line []byte, replay bool) []byte {
 		d.EmitLocked(agent.ProtocolError{Reason: "bad_line", Detail: string(line[:min(len(line), 200)])})
 		return nil
 	}
+	if f.Error != nil {
+		f.Error.program = d.program()
+	}
 	// What agy says now comes after the prompt that begins a turn, still being written by Send.
 	if id := d.sent.id; id != "" && !replay && !d.loading {
 		text := d.sent.text
@@ -1124,19 +1186,32 @@ type stopped struct {
 	} `json:"usage"`
 }
 
-// ReplayInput restores session/prompt request ids an earlier daemon wrote to stdin before
-// out.log at or after their offset is replayed, so responses to those prompts are matched in
-// outstanding instead of falling back to the heuristic for unknown ids.
+// ReplayInput matches an earlier daemon's prompts and OpenCode resume/load requests to
+// their replies in out.log before those lines are replayed.
 func (d *Driver) ReplayInput(line []byte) {
 	var f struct {
 		ID     json.RawMessage `json:"id"`
 		Method string          `json:"method"`
+		Params struct {
+			SessionID string `json:"sessionId"`
+		} `json:"params"`
 	}
-	if json.Unmarshal(line, &f) != nil || f.Method != "session/prompt" || len(f.ID) == 0 {
+	if json.Unmarshal(line, &f) != nil || len(f.ID) == 0 {
 		return
 	}
 	id := idText(f.ID)
 	if id == "" {
+		return
+	}
+	if d.openCode && (f.Method == "session/resume" || f.Method == "session/load") {
+		if f.Params.SessionID != "" {
+			d.mu.Lock()
+			d.reopenRequest, d.reopenSession = id, f.Params.SessionID
+			d.mu.Unlock()
+		}
+		return
+	}
+	if f.Method != "session/prompt" {
 		return
 	}
 	d.mu.Lock()
@@ -1216,6 +1291,11 @@ func (d *Driver) takeToolImagesLocked(name string) json.RawMessage {
 // prompt sent since is still outstanding and it carries usage or is not end_turn.
 func (d *Driver) response(f *frame, replay bool) {
 	id := idText(f.ID)
+	var reopened string
+	if id != "" && id == d.reopenRequest {
+		reopened = d.reopenSession
+		d.reopenRequest, d.reopenSession = "", ""
+	}
 	if ch, ok := d.pending[id]; ok {
 		delete(d.pending, id)
 		var err error
@@ -1254,7 +1334,7 @@ func (d *Driver) response(f *frame, replay bool) {
 			d.closeAckedLocked(id)
 			d.take1(id)
 			if !replay {
-				d.EmitLocked(agent.ProtocolError{Reason: "unexpected", Detail: "agy refused a message: " + f.Error.Message})
+				d.EmitLocked(agent.ProtocolError{Reason: "unexpected", Detail: d.program() + " refused a message: " + f.Error.Message})
 			}
 			if len(d.outstanding) == 0 && d.starting && d.state == agent.Idle {
 				d.starting = false
@@ -1273,8 +1353,8 @@ func (d *Driver) response(f *frame, replay bool) {
 	var s stopped
 	if json.Unmarshal(f.Result, &s) != nil || s.StopReason == "" {
 		// Opening the session, as fed again: what it says comes back.
-		if replay {
-			var o opened
+		if replay || reopened != "" {
+			o := opened{SessionID: reopened}
 			if json.Unmarshal(f.Result, &o) == nil && o.SessionID != "" && o.Config != nil {
 				d.learnLocked(&o)
 				d.EmitLocked(agent.Started{Session: d.session, Model: d.model, Effort: d.effort})
@@ -1576,6 +1656,18 @@ func (d *Driver) update(raw json.RawMessage, replay bool) {
 			d.context = 0 // model switch may change token counting; never treat as auto-compaction
 		}
 		if d.model != model || d.effort != effort {
+			// OpenCode can announce config changes before a probe is deleted
+			// or before the requested model is accepted. open reports the final choice.
+			if d.openCode {
+				select {
+				case <-d.ready:
+					if d.readyErr != nil || d.session == "" {
+						return
+					}
+				default:
+					return
+				}
+			}
 			d.EmitLocked(agent.Started{Session: d.session, Model: d.model, Effort: d.effort})
 		}
 	case "current_mode_update":

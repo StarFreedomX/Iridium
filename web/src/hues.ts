@@ -180,7 +180,7 @@ export function useHues(who: [id: string, avatar: string | undefined][]): Map<st
  *  for Codex (its mark is drawn in ink), DeepSeek's blue for dsh, pi's coral, Antigravity's blue.
  *  A role or a kind whose face is its agent's mark is drawn in it (kumo, 2026-12-08: a Claude role
  *  was a pale cyan). */
-export const BRAND: Record<string, number> = { claude: 39, codex: 170, dsh: 270, pi: 29, agy: 258 };
+export const BRAND: Record<string, number> = { claude: 39, codex: 170, dsh: 270, pi: 29, agy: 258, opencode: 215 };
 
 /** Brand tints for borderless γ chips (selection-redesign-v2). */
 export const KIND_HUES: Record<string, string> = {
@@ -189,6 +189,7 @@ export const KIND_HUES: Record<string, string> = {
   pi: "#4D9ABF",
   dsh: "#4f6cd6",
   agy: "#3186FF",
+  opencode: "#0e7490",
 };
 
 /** A card's colour: its own (Role.color) if it has one, else its hue's (the hand's band, roleboard.tsx). */

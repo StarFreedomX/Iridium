@@ -15,7 +15,7 @@ import type { Agent, ChannelNeed, Status } from "./api/types.gen";
 import { t } from "./i18n";
 import { useCarried } from "./store";
 import { oneID } from "./who";
-import { AGY_DATA_URI, CLAUDE, DSH, DSH_VIEWBOX, OPENAI, OPENAI_VIEWBOX, PI, PI_VIEWBOX } from "./logos";
+import { AGY_DATA_URI, CLAUDE, DSH, DSH_VIEWBOX, OPENAI, OPENAI_VIEWBOX, OPENCODE, OPENCODE_INSET, PI, PI_VIEWBOX } from "./logos";
 
 export function Spinner({ className }: { className?: string }) {
   return (
@@ -543,11 +543,11 @@ export function Switch({ on, onChange, label, disabled, className }: { on: boole
   return <button type="button" role="switch" aria-checked={on} aria-label={label} disabled={disabled} onClick={() => onChange(!on)} className={cn("switch g-press", className)} />;
 }
 
-const AGENT_NAME: Record<Agent, string> = { claude: "Claude", codex: "Codex", pi: "pi", dsh: "DeepSeek Harness", agy: "Antigravity" };
+const AGENT_NAME: Record<Agent, string> = { claude: "Claude", codex: "Codex", pi: "pi", dsh: "DeepSeek Harness", agy: "Antigravity", opencode: "OpenCode" };
 /** A token count, short: 980, 12.3k, 4.5M. */
 export const tokens = (n: number) => (n >= 1e9 ? `${(n / 1e9).toFixed(2)}B` : n >= 1_000_000 ? `${(n / 1_000_000).toFixed(1)}M` : n >= 1000 ? `${Math.round(n / 100) / 10}k` : `${n}`);
 export const agentName = (a: Agent) => AGENT_NAME[a] ?? ((a as string) === "link" ? "Iridium" : a);
-export const AGENTS: Agent[] = ["claude", "codex", "pi", "dsh", "agy"];
+export const AGENTS: Agent[] = ["claude", "codex", "pi", "dsh", "agy", "opencode"];
 
 /** Three bars: the key to the sessions' list on a phone (kumo, 2026-12-08), a little bolder than
  *  a line icon, its ends round. */
@@ -597,6 +597,12 @@ export function Logo({ agent, size = 16, className }: { agent: Agent; size?: num
         ))}
       </svg>
     );
+  if (agent === "opencode") return (
+    <svg role="img" aria-label="OpenCode" className={cn("shrink-0 text-ink", className)} style={style} viewBox="0 0 16 16" fill="currentColor">
+      <path fillRule="evenodd" d={OPENCODE} />
+      <path opacity=".45" d={OPENCODE_INSET} />
+    </svg>
+  );
   if (agent === "agy") return <AgyMark className={className} style={style} />;
   // dsh: its own mark, the black whale of its web app's favicon (dsh-web-frontend), in the text colour
   // like Codex's: black on light, white on dark, as dsh draws it.

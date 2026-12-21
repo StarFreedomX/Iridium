@@ -46,7 +46,7 @@ type Engine struct {
 
 var packages = map[api.Agent]string{
 	api.AgentClaude: "@anthropic-ai/claude-code", api.AgentCodex: "@openai/codex",
-	api.AgentPi: "@earendil-works/pi-coding-agent", api.AgentDsh: "@deepseek-ai/dsh", api.AgentAgy: "",
+	api.AgentPi: "@earendil-works/pi-coding-agent", api.AgentDsh: "@deepseek-ai/dsh", api.AgentAgy: "", api.AgentOpenCode: "opencode-ai",
 }
 var casks = map[api.Agent]string{api.AgentClaude: "claude-code", api.AgentCodex: "codex", api.AgentAgy: "antigravity-cli"}
 var version = regexp.MustCompile(`[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?`)
@@ -171,6 +171,10 @@ func (e *Engine) Inspect(ctx context.Context, a api.Agent, program string) Info 
 		if i.Version == "" {
 			i.Version = version.FindString(pkg.Version)
 		}
+	case a == api.AgentOpenCode && strings.Contains(real, "/Cellar/opencode/"):
+		// The CLI is a formula. The opencode-desktop cask is not managed here.
+		i.prefix, _, _ = strings.Cut(real, "/Cellar/opencode/")
+		i.Source = "brew"
 	case i.cask != "" && strings.Contains(real, "/Caskroom/"+i.cask+"/"):
 		i.prefix, _, _ = strings.Cut(real, "/Caskroom/")
 		i.Source = "brew"
@@ -193,7 +197,9 @@ func (e *Engine) Latest(ctx context.Context, i Info) (string, error) {
 		return m.Version, err
 	}
 	url := "https://registry.npmjs.org/" + strings.ReplaceAll(i.pkg, "/", "%2f") + "/latest"
-	if i.Source == "brew" {
+	if i.Source == "brew" && i.Agent == api.AgentOpenCode {
+		url = "https://formulae.brew.sh/api/formula/opencode.json"
+	} else if i.Source == "brew" {
 		url = "https://formulae.brew.sh/api/cask/" + i.cask + ".json"
 	}
 	if i.Agent == api.AgentClaude && i.Source == "native" {
@@ -208,11 +214,17 @@ func (e *Engine) Latest(ctx context.Context, i Info) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	var result struct{ Version string }
+	var result struct {
+		Version  string
+		Versions struct{ Stable string }
+	}
 	if i.Agent == api.AgentClaude && i.Source == "native" {
 		result.Version = string(raw)
 	} else if err = json.Unmarshal(raw, &result); err != nil {
 		return "", err
+	}
+	if i.Source == "brew" && i.Agent == api.AgentOpenCode {
+		result.Version = result.Versions.Stable
 	}
 	v := version.FindString(result.Version)
 	if v == "" {
