@@ -483,7 +483,11 @@ func (s *Server) allApps() (api.Apps, error) {
 		if app.Type == linkAppType {
 			// Reached as the links say (nodeOnline: their connection, whichever side dialed it), not by
 			// its connections in alone (#953: one linked back late was 已断开 here a long while).
-			app.Online = app.Online || s.nodeOnline(e.ID)
+			if s.nodeUpdating(e.ID) {
+				app.Online, app.Updating = false, true
+			} else {
+				app.Online = app.Online || s.nodeOnline(e.ID)
+			}
 			if up, path, lat, _ := s.links.PeerInfo(e.ID); up {
 				app.Path, app.Latency = path, lat
 			}
@@ -603,7 +607,7 @@ func publicApps(in api.Apps, self string) api.Apps {
 	out := api.Apps{Apps: make([]api.App, 0, len(in.Apps)), Logins: []api.Login{}, Invites: []api.PendingInvite{}}
 	for _, a := range in.Apps {
 		out.Apps = append(out.Apps, api.App{ID: a.ID, Name: a.Name, Type: a.Type, Avatar: a.Avatar, Host: a.Host, Web: a.Web,
-			Online: a.Online, Connections: a.Connections, LastSeenAt: a.LastSeenAt, Device: a.Device, Computer: a.Computer, Owner: a.Owner, Users: a.Users,
+			Online: a.Online, Updating: a.Updating, Connections: a.Connections, LastSeenAt: a.LastSeenAt, Device: a.Device, Computer: a.Computer, Owner: a.Owner, Users: a.Users,
 			ManagedLogins: a.ManagedLogins, RunAs: a.RunAs,
 			Version: a.Version, Old: a.Old, Received: a.Received, LinkGrant: a.LinkGrant, PendingAsk: a.PendingAsk, PendingOffer: a.PendingOffer})
 	}

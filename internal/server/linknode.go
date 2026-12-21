@@ -261,7 +261,7 @@ func (s *Server) nodeFile(w http.ResponseWriter, r *http.Request, sub string) bo
 	as := s.linkLogin(callerOf(r), app)
 	resp, err := s.linkc.Fetch(r.Context(), id, path, r.Header, &as)
 	if errors.Is(err, serverlink.ErrOffline) {
-		placeError(w, errOffline)
+		placeError(w, s.offlineErr(app))
 		return true
 	}
 	if err != nil {
@@ -330,7 +330,7 @@ func (s *Server) nodeSession(w http.ResponseWriter, r *http.Request, sub string)
 	as := s.linkLogin(callerOf(r), app)
 	resp, err := s.linkc.Fetch(r.Context(), id, path, nil, &as)
 	if errors.Is(err, serverlink.ErrOffline) {
-		placeError(w, errOffline)
+		placeError(w, s.offlineErr(app))
 		return true
 	}
 	if err != nil {
@@ -444,7 +444,7 @@ func (s *Server) nodeResponse(w http.ResponseWriter, r *http.Request, app, path 
 	}
 	resp, err := s.linkc.Send(r.Context(), id, &as, req)
 	if errors.Is(err, serverlink.ErrOffline) {
-		placeError(w, errOffline)
+		placeError(w, s.offlineErr(app))
 		return nil
 	}
 	if err != nil {
@@ -467,7 +467,7 @@ func (s *Server) nodeSent(w http.ResponseWriter, r *http.Request, app, path stri
 	defer resp.Body.Close()
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
 	if err != nil {
-		placeError(w, errOffline)
+		placeError(w, s.offlineErr(app))
 		return
 	}
 	ok := resp.StatusCode >= 200 && resp.StatusCode < 300
@@ -979,7 +979,7 @@ func (s *Server) nodeGet(ctx context.Context, c caller, app, path string, out an
 	as := s.linkLogin(c, app)
 	resp, err := s.linkc.Send(ctx, id, &as, req)
 	if errors.Is(err, serverlink.ErrOffline) {
-		return errOffline
+		return s.offlineErr(app)
 	}
 	if err != nil {
 		return err
@@ -987,7 +987,7 @@ func (s *Server) nodeGet(ctx context.Context, c caller, app, path string, out an
 	defer resp.Body.Close()
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
 	if err != nil {
-		return errOffline
+		return s.offlineErr(app)
 	}
 	if resp.StatusCode != http.StatusOK {
 		return &nodeAnswer{status: resp.StatusCode, body: raw}

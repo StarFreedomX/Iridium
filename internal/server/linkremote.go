@@ -542,7 +542,7 @@ func (s *Server) forwardTo(ctx context.Context, c caller, app, method string, bo
 	n := s.nodeIDs(app)
 	raw, err := s.linkc.Call(ctx, id, as, method, body)
 	if errors.Is(err, serverlink.ErrOffline) {
-		return nil, fmt.Errorf("%w: %s", errOffline, s.Tag(app))
+		return nil, s.offlineErr(app)
 	}
 	if c.session != "" {
 		var e *satori.Error
@@ -1011,6 +1011,19 @@ func (s *Server) nodeOnline(app string) bool {
 	}
 	id, ok := s.linkc.Of(app)
 	return ok && s.linkc.Online(id)
+}
+
+// nodeUpdating: Iridium app is offline within its update-restart window.
+func (s *Server) nodeUpdating(app string) bool {
+	return s.links != nil && !s.nodeOnline(app) && s.links.PeerUpdating(app)
+}
+
+// offlineErr returns errUpdating while app is within its update-restart window, else errOffline.
+func (s *Server) offlineErr(app string) error {
+	if s.nodeUpdating(app) {
+		return fmt.Errorf("%w: %s", errUpdating, s.Tag(app))
+	}
+	return fmt.Errorf("%w: %s", errOffline, s.Tag(app))
 }
 
 const (

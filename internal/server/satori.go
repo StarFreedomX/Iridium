@@ -582,6 +582,8 @@ func (b satoriBackend) Fault(err error) (int, string) {
 		return http.StatusConflict, "behind" // an agent's ir, before it read the channel
 	case errors.Is(err, errNoNode):
 		return http.StatusUnprocessableEntity, "no_such_node"
+	case errors.Is(err, errUpdating):
+		return http.StatusServiceUnavailable, "node_updating"
 	case errors.Is(err, errOffline):
 		return http.StatusConflict, "offline" // another Iridium's channel, that one not reached
 	case errors.Is(err, store.ErrNickTaken):

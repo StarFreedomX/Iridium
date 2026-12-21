@@ -223,6 +223,8 @@ type Server struct {
 	unread unreadState
 	// closed: Close was called; what was to be told later is not (unreadSoon).
 	closed atomic.Bool
+	// restarting: PrepareLinkRestart was called; new Link peer dials receive 503 starting.
+	restarting atomic.Bool
 	// rolesSeq: the state "roles", up by one when a role changes.
 	rolesSeq atomic.Int64
 	// favoritesSeq: the state "favorites", up by one when anyone's favorites change; each page

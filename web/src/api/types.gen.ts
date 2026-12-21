@@ -1001,9 +1001,11 @@ export interface App {
   /**
    * Online: it can be used now, one meaning for every app: a computer's executor connected, a
    * Bot's connection (Connections), this node's login online in some browser; the host always.
-   * Written out false too.
+   * Written out false too. Updating: a linked Iridium is restarting for an update (offline now,
+   * within the reconnect window).
    */
   online: boolean;
+  updating?: boolean;
   /**
    * Path ("direct" or "public") and Latency (ms, 0 if unmeasured) for online Link peers.
    */
@@ -3480,10 +3482,12 @@ export interface ServerLink {
    */
   app?: string;
   /**
-   * Connected: its event stream to B is up now; Path is "direct" or "public" when connected,
-   * Latency is the latest RTT in milliseconds (0 if unmeasured); Error: why the last try failed.
+   * Connected: its event stream to B is up now; Updating: B is restarting for an update while
+   * disconnected; Path is "direct" or "public" when connected, Latency is the latest RTT in
+   * milliseconds (0 if unmeasured); Error: why the last try failed.
    */
   connected: boolean;
+  updating?: boolean;
   path?: string;
   latency?: number /* int64 */;
   error?: string;

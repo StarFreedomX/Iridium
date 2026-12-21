@@ -37,8 +37,10 @@ type App struct {
 	Logins int  `json:"logins,omitempty"` // this node's app: its logins
 	// Online: it can be used now, one meaning for every app: a computer's executor connected, a
 	// Bot's connection (Connections), this node's login online in some browser; the host always.
-	// Written out false too.
-	Online bool `json:"online"`
+	// Written out false too. Updating: a linked Iridium is restarting for an update (offline now,
+	// within the reconnect window).
+	Online   bool `json:"online"`
+	Updating bool `json:"updating,omitempty"`
 	// Path ("direct" or "public") and Latency (ms, 0 if unmeasured) for online Link peers.
 	Path    string `json:"path,omitempty"`
 	Latency int64  `json:"latency,omitempty"`

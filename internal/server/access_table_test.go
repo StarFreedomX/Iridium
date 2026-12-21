@@ -107,6 +107,7 @@ var accessTable = map[string]accessRow{
 	"POST internal/link/binds":                       {who: "LKR"},             // another Iridium's own: of its logins
 	"POST internal/link/asks":                        {who: "LKR"},             // another Iridium's own: permission asks and reverse offers
 	"POST internal/link/direct":                      {},                       // peer connection only (gate.PeerApp); refused everywhere else
+	"POST internal/link/updating":                    {},                       // peer connection only (gate.PeerApp); refused everywhere else
 	"POST internal/binds":                            {who: "HMSGN"},           // a person of this node
 	"DELETE internal/binds":                          {who: "HMSGN", nf: true}, // no pair: 404
 	"PUT internal/binds/looks":                       {who: "HMSGN", nf: true}, // no pair: 404
