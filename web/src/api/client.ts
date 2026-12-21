@@ -339,7 +339,7 @@ async function farMembers(id: string): Promise<ChannelMembers> {
   // The one looking: its login's ID whole (Me.id), the same there; an app with no login, all of
   // its logins ("<app>/*").
   const me = meID || (who.user && who.user === who.platform ? `${who.platform}/*` : "");
-  const out: ChannelMembers = { channel: id, members, joined: full?.joined ?? true, ...(me ? { me } : {}), apps: full?.apps ?? [], logins: full?.logins ?? [] };
+  const out: ChannelMembers = { channel: id, members, joined: full?.joined ?? true, ...(me ? { me } : {}), apps: full?.apps ?? [], logins: full?.logins ?? [], ...(full?.bots ? { bots: full.bots } : {}) };
   if (full) farPeople.set(out, rawPeople(full.members));
   return out;
 }

@@ -1009,16 +1009,17 @@ func (s *Server) encodeBotLinkPeople(_ nodeIDs, in []byte) []byte {
 // decodeBotLinkMembers maps this node's own cross-Link Bot entries ("<self>/bot:<app>.<login>")
 // back to their local Bot identity and live state.
 func (s *Server) decodeBotLinkMembers(ms api.ChannelMembers) api.ChannelMembers {
-	prefix := s.self + "/" + ident.BotLinkPrefix
+	// Its people's entries too: the page names the people it puts back by these.
+	for i := range ms.Members {
+		if app, login, ok := s.ownBotLink(ms.Members[i].Member); ok {
+			ms.Members[i].Member = s.loginID(app, login)
+		}
+	}
 	var endpoints []gate.EndpointInfo
 	for i := range ms.Bots {
 		b := &ms.Bots[i]
-		rest, ok := strings.CutPrefix(b.Member, prefix)
+		app, login, ok := s.ownBotLink(b.Member)
 		if !ok {
-			continue
-		}
-		app, login, two := strings.Cut(rest, ".")
-		if !two || !s.isBotApp(app) {
 			continue
 		}
 		if endpoints == nil {
@@ -1041,6 +1042,19 @@ func (s *Server) decodeBotLinkMembers(ms api.ChannelMembers) api.ChannelMembers 
 		}
 	}
 	return ms
+}
+
+// ownBotLink reads "<self>/bot:<app>.<login>", one of this node's Bots as another Iridium names it.
+func (s *Server) ownBotLink(member string) (app, login string, ok bool) {
+	rest, ok := strings.CutPrefix(member, s.self+"/"+ident.BotLinkPrefix)
+	if !ok {
+		return "", "", false
+	}
+	app, login, ok = strings.Cut(rest, ".")
+	if !ok || !s.isBotApp(app) {
+		return "", "", false
+	}
+	return app, login, true
 }
 
 func msMillis(t time.Time) int64 {

@@ -249,10 +249,11 @@ func (s *Server) linkPost(ctx context.Context, c caller, l serverlink.Link, ch, 
 	if err != nil {
 		return api.SendReply{}, fileErr{err}
 	}
-	// Whose turn its words begin: its person's; its agent's or Bot's, the person there it works for
-	// (_data.for, keepLinkFor: written whole, one of that Iridium's).
+	// Whose turn its words begin: its person's; its agent's, the person there it works for
+	// (_data.for, keepLinkFor: written whole, one of that Iridium's). A Bot's stays its own:
+	// linkGrant caps it at its creator's grant less admin, bash and sharing.
 	origin := s.identity(c.App, c.Login, name)
-	if f, ok := s.linkForOf(member); (agent || isBot) && ok {
+	if f, ok := s.linkForOf(member); agent && ok {
 		if login, of := strings.CutPrefix(f.ID, c.App+"/"); of && login != "" {
 			origin = s.identity(c.App, login, cmp.Or(f.Name, login))
 		}

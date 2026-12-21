@@ -295,6 +295,21 @@ func TestCrossLinkBotIdentityAndEvents(t *testing.T) {
 		t.Fatalf("cross-Link Bot received privileged grant on A: %+v", botGrant)
 	}
 
+	// A turn the Bot begins on A is the Bot's own, not its creator's: capped, no admin/bash/share.
+	var ms api.ChannelMembers
+	a.want(200, "web", "POST", "/v1/internal/channels/"+chShared+"/members", api.NewMember{Agent: api.AgentClaude}, &ms)
+	agent, nick := ms.Members[len(ms.Members)-1].Session, ms.Members[len(ms.Members)-1].Nick
+	b.wantSat(200, botTok.Token, "message.create", map[string]any{"channel_id": remoteCh, "content": "@" + nick + " hi"}, &sent)
+	a.waitSaid("web", agent, `<at name="`+nick+`"/> hi`)
+	a.idle(agent)
+	o, ok := a.s.originOf(agent)
+	if !ok || o.App != b.s.self || o.Login != wantLinkLogin {
+		t.Fatalf("turn begun by the cross-Link Bot is %+v %v, want %s/%s", o, ok, b.s.self, wantLinkLogin)
+	}
+	if g := a.s.linkGrant(lk, o, true); g.Admin || g.Bash || g.ShareLink {
+		t.Fatalf("the Bot's turn holds a privileged grant on A: %+v", g)
+	}
+
 	// Event filtering: message in chOther (not joined by Bot) must NOT reach Bot WS; message in chShared must.
 	a.send("web", chOther, api.Send{Text: "secret other"})
 	a.send("web", chShared, api.Send{Text: "public shared"})
@@ -308,4 +323,29 @@ func TestCrossLinkBotIdentityAndEvents(t *testing.T) {
 		t.Fatalf("unexpected event: %+v", ev)
 	}
 	_ = ws.c.CloseNow()
+
+	// B reads A's people with its own Bot by its local ID, members and bots alike: the page puts
+	// back the people it read, less the Bot, to take it out.
+	b.want(200, "web", "GET", "/v1/internal/channels/"+url.PathEscape(remoteCh)+"/members", nil, &msB)
+	if !slices.ContainsFunc(msB.Members, func(m api.ChannelMember) bool { return m.Member == localBotMember }) ||
+		slices.ContainsFunc(msB.Members, func(m api.ChannelMember) bool { return m.Member == wantLinkMember }) {
+		t.Fatalf("B's members of A's channel name its Bot by the Link ID: %+v", msB.Members)
+	}
+
+	// Everyone on A does not cover the Bot: setting A's people to "*" takes it out, and B stops
+	// showing A's channel to it.
+	botHere := caller{Identity: b.s.identity(botTok.App.ID, "main", "scout")}
+	appA, _, _ := b.s.remoteID(remoteCh)
+	a.want(200, "web", "PUT", "/v1/internal/channels/"+chShared+"/people", api.People{People: []string{"*", wantLinkMember}}, nil)
+	for end := time.Now().Add(5 * time.Second); !b.s.remoteVisible(botHere, appA, remoteCh); time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatal("B does not show A's channel to its joined Bot")
+		}
+	}
+	a.want(200, "web", "PUT", "/v1/internal/channels/"+chShared+"/people", api.People{People: []string{"*"}}, nil)
+	for end := time.Now().Add(5 * time.Second); b.s.remoteVisible(botHere, appA, remoteCh); time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatal("people set to everyone on A, B still shows A's channel to the Bot")
+		}
+	}
 }

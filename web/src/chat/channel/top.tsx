@@ -23,7 +23,7 @@ import { change } from "../../pending";
 import { agentName, Avatar, cn, PeerFace, Tip, MenuPortal } from "../../ui";
 import { Marked, useAgentColor } from "../../colors";
 import { Face, MemberFace, MemberPic } from "./face";
-import { appPrefixAt, isAgent, localSession, oneID, pairOf, personPattern, recordOf, selfNode } from "../../who";
+import { appPrefixAt, isAgent, localSession, oneID, pairOf, recordOf, selfNode } from "../../who";
 import { nodeStateAhead, sessionQuotaQ } from "../../chats";
 import { ContextMark } from "../meters";
 import { mayAct, useMembers, useStates } from "./gate";
