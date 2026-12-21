@@ -53,6 +53,35 @@ func TestQuotaOtherTokensInWindow(t *testing.T) {
 	}
 }
 
+func TestQuotaMonthlyBillingDay(t *testing.T) {
+	t.Parallel()
+	s, _, _ := setup(t)
+	loc := time.FixedZone("viewer", 8*3600)
+	now := time.Date(2028, 3, 24, 12, 0, 0, 0, loc)
+	// March 31 at 18:00 UTC rolls back to February 29 at 18:00 UTC,
+	// which falls in the viewer's March 1 bucket.
+	reset := time.Date(2028, 3, 31, 18, 0, 0, 0, time.UTC)
+	start := time.Date(2028, 3, 1, 0, 0, 0, 0, loc).UnixMilli()
+	q := api.Quota{Agents: []api.AgentQuota{{Agent: api.AgentOpenCode, Provider: "opencode-go",
+		Windows: []api.QuotaWindow{{Group: "monthly", ResetsAt: reset.UnixMilli()}}}}}
+	for _, row := range []store.Usage{
+		{At: start - 1, Model: "opencode-go/flash", Input: 100},
+		{At: start, Model: "opencode-go/flash", Input: 7},
+		{At: start, Model: "opencode/flash", Input: 500},
+	} {
+		row.Agent = "opencode"
+		if err := s.st.AddUsage(row); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := s.countOtherTokens(t.Context(), &q, now, func(_, _ string) bool { return false }); err != nil {
+		t.Fatal(err)
+	}
+	if got := q.Agents[0].Windows[0].OtherTokens; got != 7 {
+		t.Fatalf("monthly other tokens = %d, want 7", got)
+	}
+}
+
 // A pi window covers only its provider, even when both offer the same model.
 func TestQuotaOtherTokensByProvider(t *testing.T) {
 	t.Parallel()
@@ -124,7 +153,15 @@ func TestUsedQuota(t *testing.T) {
 	a := startQuota(api.AgentQuota{Agent: api.AgentClaude, Account: "a@example.test", Plan: "private", Windows: window, Balance: []api.Balance{{Currency: "USD", Total: 9}}},
 		api.AgentQuota{Agent: api.AgentCodex, Account: "private", Windows: window})
 	b := startQuota(api.AgentQuota{Agent: api.AgentCodex, Account: "local", Windows: window})
-	rm, _ := pairBoth(t, a, b) // A offers Claude to B.
+	rm, _ := pairBoth(t, a, b) // A grants Claude only to B.
+	if lid, ok := a.s.links.Of(b.s.self); ok {
+		for _, who := range []string{b.s.self + "/*", b.s.personID(b.s.meID())} {
+			if err := a.s.st.ChangeAccess("link:"+lid, who, "", &store.Access{Admin: who != b.s.self+"/*", Bash: who != b.s.self+"/*", All: true, Harness: []string{"claude"}}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		a.s.publishLinkAccess(lid)
+	}
 	for _, row := range []struct {
 		host                 *live
 		agent, terminal, via string

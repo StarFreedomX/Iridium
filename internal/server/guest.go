@@ -133,10 +133,11 @@ func coverOf(id string) string {
 	return id[:i] + "/*"
 }
 
-// wakeCheck: c may wake agent t, named or subscribed, by what it says in channel ch: one not a guest
-// as it may use t's session; anyone else, an agent of a channel it sees (mayWake).
+// wakeCheck: c may wake agent t, named or subscribed, by what it says in channel ch: one with
+// Bash and every group as it may use t's session; anyone else, an agent of a channel it sees
+// (mayWake).
 func (s *Server) wakeCheck(c caller, ch, t string) error {
-	if s.nonGuest(c) {
+	if s.nonGuest(c) && s.hasAll(c) {
 		if _, err := s.using(c, t); err != nil {
 			return err
 		}
@@ -247,7 +248,8 @@ func (s *Server) guestPerson(p string) (string, bool) {
 }
 
 // coveredBy: people entry p is among people: named, or (not a guest) everyone or its app's all
-// are.
+// are. A Bot is never in by everyone: a local one by its name or its app's all, another
+// Iridium's ("<node>/bot:<app>.<login>") by its name alone.
 func (s *Server) coveredBy(people []string, p string) bool {
 	if slices.Contains(people, p) {
 		return true
@@ -255,26 +257,43 @@ func (s *Server) coveredBy(people []string, p string) bool {
 	if _, ok := s.guestPerson(p); ok {
 		return false
 	}
+	if _, login, ok := ident.Login(p); ok && strings.HasPrefix(login, ident.BotLinkPrefix) {
+		return false
+	}
+	if app, _, ok := s.appLoginOf(p); ok && s.isBotApp(app) {
+		return slices.Contains(people, coverOf(p))
+	}
 	return slices.Contains(people, channel.Everyone) || slices.Contains(people, coverOf(p))
 }
 
 // An approved invitation stores the exact host grant. A channel selected
 // on an agent's request becomes explicit membership when the login joins.
+// HarnessSet keeps an explicit empty harness slice ([]) distinct from an
+// omitted nil slice on legacy invites when the slot round-trips through JSON.
 type inviteSlot struct {
 	store.Access
-	Channels []string `json:"channels,omitempty"`
+	HarnessSet bool     `json:"harnessSet,omitempty"`
+	Channels   []string `json:"channels,omitempty"`
 }
 
 func (s *Server) slotOf(c caller, a store.Access, channels []string) (inviteSlot, error) {
 	var slot inviteSlot
-	if (a.All || a.Admin || a.Bash) && (len(a.Guilds) > 0 || len(channels) > 0) {
+	memberWrite := a.Harness != nil
+	if (a.All || (!memberWrite && (a.Admin || a.Bash))) && (len(a.Guilds) > 0 || len(channels) > 0) {
 		return slot, fmt.Errorf("%w: give all-group access or specific groups", session.ErrBadRequest)
 	}
 	by := s.can(c.Identity, store.Host)
-	if err := s.checkGrant(&a, by, s.isMasterCaller(c), nil, false); err != nil {
+	if memberWrite {
+		if err := s.checkHarness(&a, nil); err != nil {
+			return slot, err
+		}
+		a.ShareLink = a.Admin
+	}
+	if err := s.checkGrant(&a, by, s.isMasterCaller(c), nil, memberWrite); err != nil {
 		return slot, err
 	}
 	slot.Access = a
+	slot.HarnessSet = memberWrite
 	for _, ch := range channels {
 		if !by.All && !s.entersHere(c, ch) {
 			return slot, &access.Denied{What: "inviting to channel " + ch, Need: access.NeedUser, Rule: "or entering that channel"}
@@ -293,6 +312,9 @@ func readSlot(b []byte) inviteSlot {
 	var slot inviteSlot
 	if len(b) != 0 && json.Unmarshal(b, &slot) != nil {
 		return inviteSlot{}
+	}
+	if slot.HarnessSet && slot.Harness == nil {
+		slot.Harness = []string{}
 	}
 	return slot
 }
@@ -366,7 +388,13 @@ func (s *Server) seesID(c caller, id string) bool {
 func (s *Server) sharedApps(c caller, l api.Apps) api.Apps {
 	sees := s.userFilter(c)
 	out := api.Apps{Apps: []api.App{}, Logins: []api.Login{}, Invites: []api.PendingInvite{}}
+	// receivedView already intersected the node's offers with this login's grant.
+	// An offered agent need not have joined one of the caller's channels yet.
+	shared := make(map[string][]string)
 	for _, a := range l.Apps {
+		if a.LinkGrant != nil && a.Received != nil {
+			shared[a.ID] = a.Shares
+		}
 		// Whom a computer is shared with (logins of this node): those c sees; its owner in person
 		// all (it puts the whole list back).
 		if !(webPerson(c) && a.Owner != nil && a.Owner.ID == c.Login) {
@@ -377,7 +405,7 @@ func (s *Server) sharedApps(c caller, l api.Apps) api.Apps {
 		}
 	}
 	for _, lg := range l.Logins {
-		if sees(s.loginID(lg.App, lg.ID)) {
+		if sees(s.loginID(lg.App, lg.ID)) || lg.ApprovedAt > 0 && slices.Contains(shared[lg.App], lg.ID) {
 			out.Logins = append(out.Logins, lg)
 		}
 	}

@@ -243,10 +243,9 @@ export function useChannelWork(id: string, members: ChannelMembers | undefined, 
   const hueInput = useMemo(() => uniqueHolders.map((h): [string, string | undefined] => [h.who, h.avatar]), [uniqueHolders]);
   const hues = useHues(hueInput);
   const label = t("bar.label");
-  const tipLabel = uniqueHolders.length ? `${label} · ${uniqueHolders.map((h) => h.name).join(", ")}` : anyRevoked ? `${label} · ${t("bar.noPerm")}` : label;
   const showBar = uniqueHolders.length > 0 || anyRevoked;
 
-  return { l, ws, since, on: !!(l && on), switched, now, uniqueHolders, anyRevoked, hues, me, binds, list, label, tipLabel, showBar };
+  return { l, ws, since, on: !!(l && on), switched, now, uniqueHolders, anyRevoked, hues, me, binds, list, label, showBar };
 }
 
 export type ChannelWorkView = ReturnType<typeof useChannelWork>;
@@ -341,23 +340,21 @@ export function WorkKey({ id, members }: { id: string; members?: ChannelMembers 
   if (!work.on) return null;
   return (
     <Menu.Root open={open} onOpenChange={(v) => setOpenId(v ? id : null)}>
-      <Tip label={work.tipLabel} side="bottom">
-        <Menu.Trigger
-          render={
-            <button
-              type="button"
-              aria-label={`${work.label} ${work.ws.length}`}
-              className={cn(
-                !work.switched && "g-fade",
-                "g-press relative flex h-8 items-center rounded-md text-ink-2 hover:g-picked hover:text-ink data-popup-open:g-picked pointer-coarse:h-10",
-                phone ? "gap-0.5 px-1" : "gap-1 px-2",
-              )}
-            >
-              <WorkFaces work={work} phone={phone} />
-            </button>
-          }
-        />
-      </Tip>
+      <Menu.Trigger
+        render={
+          <button
+            type="button"
+            aria-label={`${work.label} ${work.ws.length}`}
+            className={cn(
+              !work.switched && "g-fade",
+              "g-press relative flex h-8 items-center rounded-md text-ink-2 hover:g-picked hover:text-ink data-popup-open:g-picked pointer-coarse:h-10",
+              phone ? "gap-0.5 px-1" : "gap-1 px-2",
+            )}
+          >
+            <WorkFaces work={work} phone={phone} />
+          </button>
+        }
+      />
       <MenuPortal>
         <Menu.Positioner side="bottom" align="end" sideOffset={6} collisionPadding={8} className="z-50">
           <Menu.Popup finalFocus={false} className={cn(POPUP, "no-bar flex max-h-[min(calc(480px*var(--s)),50dvh,var(--available-height))] flex-col overflow-y-auto p-1.5", phone ? "w-[calc(100vw-16px)]" : "w-[min(calc(400px*var(--s)),calc(100vw-16px))]")}>

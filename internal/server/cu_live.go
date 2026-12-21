@@ -1,15 +1,11 @@
 package server
 
 import (
-	"bytes"
 	"cmp"
 	"context"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"image"
-	"image/jpeg"
 	"io"
 	"net/http"
 	"net/url"
@@ -20,7 +16,6 @@ import (
 	"sync"
 	"time"
 
-	cu "github.com/kumoSleeping/iridium/icu"
 	"github.com/kumoSleeping/iridium/internal/access"
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/cuhost"
@@ -42,14 +37,11 @@ type cuCapCacheEntry struct {
 	at  time.Time
 }
 
-// cuChannelRecord retains lightweight ICU action history and a compact JPEG
-// preview snapshot for one channel so opening the mini-screen draws frame 0
-// immediately without waiting for the first live capture round trip.
+// cuChannelRecord retains lightweight ICU activity metadata for one channel.
+// Live preview frames always come from the real-time capture stream, never from
+// cached marked ICU tool screenshots.
 type cuChannelRecord struct {
-	state      api.CULiveState
-	cachedJPEG []byte
-	cachedW    int
-	cachedH    int
+	state api.CULiveState
 }
 
 // cuLive manages per-channel ICU activity state, cached Link capability probes,
@@ -107,16 +99,16 @@ func (l *cuLive) dropLinkCUCap(nodeID string) {
 	l.mu.Unlock()
 }
 
-func (l *cuLive) channelSnapshot(ch string) (api.CULiveState, []byte, int, int, bool) {
+func (l *cuLive) channelSnapshot(ch string) (api.CULiveState, bool) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	rec := l.channels[ch]
 	if rec == nil {
-		return api.CULiveState{}, nil, 0, 0, false
+		return api.CULiveState{}, false
 	}
 	st := rec.state
 	st.Actions = slices.Clone(st.Actions)
-	return st, slices.Clone(rec.cachedJPEG), rec.cachedW, rec.cachedH, true
+	return st, true
 }
 
 func truncateRunes(s string, max int) string {
@@ -179,18 +171,15 @@ func (s *Server) cuChannelOf(sessionID string) string {
 	return ""
 }
 
-// recordCUActivity records the latest model ICU step and compact preview image
-// on the channel, broadcasting lightweight metadata via hub key "cu:<channel>".
-func (s *Server) recordCUActivity(c caller, req api.CURun, targetHost string, res api.CUResult, previewJPEG []byte, previewW, previewH int) {
+// recordCUActivity records the latest model ICU step metadata on the channel,
+// broadcasting lightweight metadata via hub key "cu:<channel>".
+func (s *Server) recordCUActivity(c caller, req api.CURun, targetHost string, res api.CUResult) {
 	ch := s.cuChannelOf(c.session)
 	if ch == "" {
 		if s.cu.host != nil {
 			s.cu.host.NotifyProducers()
 		}
 		return
-	}
-	if len(previewJPEG) == 0 && res.MarkedBase64 != "" {
-		previewJPEG, previewW, previewH = decodePreviewThumbnail(res.MarkedBase64, 480, 65)
 	}
 	op, summary := summarizeCUScript(req.Script)
 	if res.ActionOp != "" {
@@ -256,11 +245,6 @@ func (s *Server) recordCUActivity(c caller, req api.CURun, targetHost string, re
 	if len(rec.state.Actions) > cuMaxActionsPerChannel {
 		rec.state.Actions = rec.state.Actions[len(rec.state.Actions)-cuMaxActionsPerChannel:]
 	}
-	if len(previewJPEG) > 0 {
-		rec.cachedJPEG = previewJPEG
-		rec.cachedW = previewW
-		rec.cachedH = previewH
-	}
 	pub := rec.state
 	pub.Actions = slices.Clone(pub.Actions)
 	s.cu.live.mu.Unlock()
@@ -271,24 +255,6 @@ func (s *Server) recordCUActivity(c caller, req api.CURun, targetHost string, re
 	if s.cu.host != nil {
 		s.cu.host.NotifyProducers()
 	}
-}
-
-func decodePreviewThumbnail(b64 string, maxW, quality int) ([]byte, int, int) {
-	raw, err := base64.StdEncoding.DecodeString(strings.TrimSpace(b64))
-	if err != nil || len(raw) == 0 {
-		return nil, 0, 0
-	}
-	img, _, err := image.Decode(bytes.NewReader(raw))
-	if err != nil {
-		return nil, 0, 0
-	}
-	scaled := cu.EncodePreviewRGBA(img, maxW)
-	var buf bytes.Buffer
-	if err := jpeg.Encode(&buf, scaled, &jpeg.Options{Quality: quality}); err != nil {
-		return nil, 0, 0
-	}
-	b := scaled.Bounds()
-	return buf.Bytes(), b.Dx(), b.Dy()
 }
 
 func (s *Server) probeLinkCUCap(ctx context.Context, c caller, nodeID string) (api.CUCap, bool) {
@@ -424,7 +390,7 @@ func (s *Server) cuHosts(w http.ResponseWriter, r *http.Request) {
 	reply(w, http.StatusOK, out)
 }
 
-func (s *Server) cuSeedMatchesTarget(c caller, cachedHost string, at placeAt) bool {
+func (s *Server) cuHostMatchesTarget(c caller, cachedHost string, at placeAt) bool {
 	if cachedHost == "" {
 		return false
 	}
@@ -449,12 +415,16 @@ func (s *Server) cuStream(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	explicitWin := windowID != 0
+	var displayID uint32
+	if rawDisp := strings.TrimSpace(q.Get("display")); rawDisp != "" {
+		if n, err := strconv.ParseUint(rawDisp, 10, 32); err == nil {
+			displayID = uint32(n)
+		}
+	}
+	explicitDisp := displayID != 0
 
 	var (
 		cachedState api.CULiveState
-		cachedJPEG  []byte
-		cachedW     int
-		cachedH     int
 		hasCached   bool
 		farApp      string
 		farCh       string
@@ -471,7 +441,7 @@ func (s *Server) cuStream(w http.ResponseWriter, r *http.Request) {
 			farApp = app
 			farCh = rest
 		} else if canReadChannel {
-			cachedState, cachedJPEG, cachedW, cachedH, hasCached = s.cu.live.channelSnapshot(channelID)
+			cachedState, hasCached = s.cu.live.channelSnapshot(channelID)
 			if !explicitRef && hasCached && cachedState.Host != "" {
 				ref = cachedState.Host
 			}
@@ -497,11 +467,13 @@ func (s *Server) cuStream(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	hostMatchesSeed := hasCached && s.cuSeedMatchesTarget(c, cachedState.Host, at)
-	if !explicitWin && hasCached && cachedState.WindowID != 0 && (!explicitRef || hostMatchesSeed) {
+	hostMatchesChannel := hasCached && s.cuHostMatchesTarget(c, cachedState.Host, at)
+	if !explicitWin && hasCached && cachedState.WindowID != 0 && (!explicitRef || hostMatchesChannel) {
 		windowID = cachedState.WindowID
 	}
-	canSeed := hostMatchesSeed && len(cachedJPEG) > 0 && (!explicitWin || windowID == cachedState.WindowID)
+	if !explicitDisp && hasCached && cachedState.DisplayID != 0 && (!explicitRef || hostMatchesChannel) {
+		displayID = cachedState.DisplayID
+	}
 
 	switch at.Kind {
 	case placeNode:
@@ -524,7 +496,10 @@ func (s *Server) cuStream(w http.ResponseWriter, r *http.Request) {
 		if windowID != 0 {
 			fq.Set("window", strconv.FormatUint(uint64(windowID), 10))
 		}
-		s.serveLinkedCUStream(w, r, c, at.ID, fq, cachedState, cachedJPEG, cachedW, cachedH, canSeed)
+		if displayID != 0 {
+			fq.Set("display", strconv.FormatUint(uint64(displayID), 10))
+		}
+		s.serveLinkedCUStream(w, r, c, at.ID, fq)
 
 	case placeComputer:
 		ctx, cancel := context.WithCancel(r.Context())
@@ -541,18 +516,11 @@ func (s *Server) cuStream(w http.ResponseWriter, r *http.Request) {
 			mc = s.Remote.Find(at.ID)
 		}
 		if mc == nil || !mc.Has(wire.CapCU) {
-			if canSeed {
-				s.serveCachedOnlyStream(w, cachedState, cachedJPEG, cachedW, cachedH, "live preview unavailable on computer")
-				return
-			}
 			s.cuUnsupportedComputer(w, c)
 			return
 		}
 		s.beginCUStreamHeaders(w)
-		if canSeed {
-			s.writeCachedSeedFrame(w, cachedState, cachedJPEG, cachedW, cachedH)
-		}
-		s.serveRemoteCUStream(w, r, mc, windowID, tier.Name)
+		s.serveRemoteCUStream(w, r, mc, windowID, displayID, tier.Name)
 
 	case placeHere:
 		ctx, cancel := context.WithCancel(r.Context())
@@ -565,19 +533,12 @@ func (s *Server) cuStream(w http.ResponseWriter, r *http.Request) {
 		defer release()
 		r = r.WithContext(ctx)
 		if !s.cu.usable() {
-			if canSeed {
-				s.serveCachedOnlyStream(w, cachedState, cachedJPEG, cachedW, cachedH, "live preview unavailable on "+runtime.GOOS)
-				return
-			}
 			msg := "native cu live stream requires macOS, Windows, or Linux with an X11/VNC or Wayland session (this host runs " + runtime.GOOS + "). " + s.cuHostsHint(c)
 			refuse(w, http.StatusNotImplemented, "cu_not_supported", msg)
 			return
 		}
 		s.beginCUStreamHeaders(w)
-		if canSeed {
-			s.writeCachedSeedFrame(w, cachedState, cachedJPEG, cachedW, cachedH)
-		}
-		s.serveLocalCUStream(w, r, place.At(place.Host, s.ownName()), windowID, tier)
+		s.serveLocalCUStream(w, r, place.At(place.Host, s.ownName()), windowID, displayID, tier)
 
 	default:
 		s.cuUnsupportedComputer(w, c)
@@ -594,46 +555,8 @@ func (s *Server) beginCUStreamHeaders(w http.ResponseWriter) {
 	}
 }
 
-func (s *Server) writeCachedSeedFrame(w http.ResponseWriter, st api.CULiveState, jpegBytes []byte, width, height int) {
-	wireBytes, err := cuhost.EncodePacket(api.CUStreamHeader{
-		Seq:      0,
-		Kind:     "full",
-		MIME:     "image/jpeg",
-		W:        width,
-		H:        height,
-		Host:     st.Host,
-		OS:       st.OS,
-		Target:   st.Target,
-		WindowID: st.WindowID,
-	}, cu.DeltaPatch{X: 0, Y: 0, W: width, H: height, Data: jpegBytes})
-	if err != nil {
-		return
-	}
-	_, _ = w.Write(wireBytes)
-	if fl, ok := w.(http.Flusher); ok {
-		fl.Flush()
-	}
-}
-
-func (s *Server) serveCachedOnlyStream(w http.ResponseWriter, st api.CULiveState, jpegBytes []byte, width, height int, reason string) {
-	s.beginCUStreamHeaders(w)
-	s.writeCachedSeedFrame(w, st, jpegBytes, width, height)
-	if wireBytes, err := cuhost.EncodePacket(api.CUStreamHeader{
-		Seq:   1,
-		Kind:  "error",
-		Host:  st.Host,
-		OS:    st.OS,
-		Error: reason,
-	}); err == nil {
-		_, _ = w.Write(wireBytes)
-		if fl, ok := w.(http.Flusher); ok {
-			fl.Flush()
-		}
-	}
-}
-
-func (s *Server) serveLocalCUStream(w http.ResponseWriter, r *http.Request, hostName string, windowID uint32, spec cuhost.TierSpec) {
-	sub, unsub := s.cu.host.Subscribe(hostName, windowID, spec)
+func (s *Server) serveLocalCUStream(w http.ResponseWriter, r *http.Request, hostName string, windowID, displayID uint32, spec cuhost.TierSpec) {
+	sub, unsub := s.cu.host.Subscribe(hostName, windowID, displayID, spec)
 	defer unsub()
 
 	fl, _ := w.(http.Flusher)
@@ -672,7 +595,7 @@ func (s *Server) serveLocalCUStream(w http.ResponseWriter, r *http.Request, host
 	}
 }
 
-func (s *Server) serveRemoteCUStream(w http.ResponseWriter, r *http.Request, mc *remote.Machine, windowID uint32, tier string) {
+func (s *Server) serveRemoteCUStream(w http.ResponseWriter, r *http.Request, mc *remote.Machine, windowID, displayID uint32, tier string) {
 	fl, _ := w.(http.Flusher)
 	var writeMu sync.Mutex
 	writePacket := func(pkt []byte) error {
@@ -707,5 +630,5 @@ func (s *Server) serveRemoteCUStream(w http.ResponseWriter, r *http.Request, mc 
 		}
 	}()
 
-	_ = mc.StreamCU(r.Context(), windowID, tier, writePacket)
+	_ = mc.StreamCU(r.Context(), windowID, displayID, tier, writePacket)
 }

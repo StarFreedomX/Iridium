@@ -2,13 +2,14 @@
 // cut off) and the milliseconds, small (kumo, 2026-11-26: the five bars gone again). With the sidebar shown, right of the name at its top (the user,
 // 2026-11-08); on a phone, in the chat's top bar left of ⋯ (2026-11-06). The daemon serving a
 // newer build than the page's (and the page not loading it by itself yet), in its place ↻ 刷新,
-// which loads it (2026-11-08). In the desktop app, with its own update downloaded, in its place
-// 更新, which restarts the app on it (selfupdate.go, 2026-11-26). Down while the daemon starts
-// again after an update, 更新中 in place of 断开.
-import { Activity, CircleAlert, CircleArrowUp, LoaderCircle, RotateCw } from "lucide-react";
-import { canUseHost, useMe } from "./data";
+// which loads it (2026-11-08). Down while the daemon starts again after an update, 更新中 in place
+// of 断开. The desktop app's own update sits in the app rail above Inbox, never here.
+import { Activity, RotateCw } from "lucide-react";
+import { useSyncExternalStore } from "react";
+import { queryClient } from "./api/client";
+import type { Me } from "./api/types.gen";
+import { canUseHost } from "./data";
 import { t } from "./i18n";
-import { ask, useApp } from "./irapp";
 import { procsAhead, toggleProcs, useProcsOpen } from "./procsopen";
 import { useLink } from "./store";
 import { cn, Tip } from "./ui";
@@ -18,22 +19,31 @@ import { reloadServed, useStale } from "./upgrade";
 export function useLinkStatus() {
   const link = useLink();
   const stale = useStale();
-  const app = useApp();
-  const update = app?.update;
   const updating = link.live === false && !!link.starting;
   const label = updating ? t("top.updating") : link.live === false ? t("top.offline") : link.rtt !== null ? t("top.online", { ms: link.rtt }) : t("top.connecting");
   const tone = updating ? "bg-ink-4" : link.live === false ? "bg-err" : link.rtt === null ? "bg-ink-4" : link.rtt < 500 ? "bg-run" : link.rtt <= 2000 ? "bg-need" : "bg-err";
-  const abnormal = !!(app?.updating || app?.updateError || update || stale || link.live === false || (link.rtt !== null && link.rtt > 2000));
-  return { link, stale, app, update, updating, label, tone, abnormal };
+  const abnormal = !!(stale || link.live === false || (link.rtt !== null && link.rtt > 2000));
+  return { link, stale, updating, label, tone, abnormal };
+}
+
+function useCachedMe(): Me | undefined {
+  return useSyncExternalStore(
+    (notify) =>
+      queryClient.getQueryCache().subscribe((ev) => {
+        if (ev.query.queryKey[0] === "me") notify();
+      }),
+    () => queryClient.getQueryData<Me>(["me"]),
+    () => undefined,
+  );
 }
 
 export function LinkDot({ className, side = "bottom" }: { className?: string; side?: "top" | "bottom" }) {
-  const { link, stale, app, update, updating, label, tone } = useLinkStatus();
-  const me = useMe().data;
+  const { link, stale, updating, label, tone } = useLinkStatus();
+  const me = useCachedMe();
   const canProcs = canUseHost(me);
   const procsOpen = useProcsOpen();
 
-  // Standalone pulse trigger used beside action buttons (reload/update) when those occupy the status slot.
+  // Standalone pulse trigger used beside reload button when that occupies the status slot.
   const pulseKey = canProcs ? (
     <Tip label={t("procs.title")} side={side}>
       <button
@@ -52,43 +62,6 @@ export function LinkDot({ className, side = "bottom" }: { className?: string; si
       </button>
     </Tip>
   ) : null;
-
-  // Pressed: 更新中 (its download's percent where it is fetched again) till the app starts again;
-  // one that failed says so, pressed looked for again (otae-c #1113: nothing seen to happen).
-  if (app?.updating && !stale && link.live !== false)
-    return (
-      <span className={cn("flex items-center gap-1", className)}>
-        {pulseKey}
-        <span className="flex items-center gap-1 px-1 text-xs font-medium text-ink-3 tabular-nums">
-          <LoaderCircle size={11} aria-hidden className="animate-spin" />
-          {typeof app.updatePct === "number" ? `${t("top.updating")} ${app.updatePct}%` : t("top.updating")}
-        </span>
-      </span>
-    );
-  if (app?.updateError && !update && !stale && link.live !== false)
-    return (
-      <span className={cn("flex items-center gap-1", className)}>
-        {pulseKey}
-        <Tip label={app.updateError} side={side}>
-          <button type="button" onClick={() => ask("update")} className="g-pop g-press flex items-center gap-1 rounded-md px-1.5 text-xs font-medium text-err">
-            <CircleAlert size={11} aria-hidden />
-            {t("app.updateFailed")}
-          </button>
-        </Tip>
-      </span>
-    );
-  if (update && !stale && link.live !== false)
-    return (
-      <span className={cn("flex items-center gap-1", className)}>
-        {pulseKey}
-        <Tip label={t("app.restartTo", { v: update })} side={side}>
-          <button type="button" onClick={() => ask("update", "restart")} className="g-pop g-press flex items-center gap-1 rounded-md px-1.5 text-xs font-medium text-ink-2 hover:text-ink">
-            <CircleArrowUp size={11} aria-hidden />
-            {t("app.update")}
-          </button>
-        </Tip>
-      </span>
-    );
   if (stale && link.live !== false)
     return (
       <span className={cn("flex items-center gap-1", className)}>

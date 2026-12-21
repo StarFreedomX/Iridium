@@ -4,29 +4,36 @@ import (
 	"context"
 	"fmt"
 	"maps"
+	"net"
 	"net/http"
 	"slices"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/kumoSleeping/iridium/internal/agents"
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/config"
+	serverlink "github.com/kumoSleeping/iridium/internal/link"
 	"github.com/kumoSleeping/iridium/internal/session"
 )
 
 // settingsRoutes are the settings page's (docs/api.md "设置"): the config file's fields it edits,
 // saved to the file and in force at once.
 func (s *Server) settingsRoutes(mux *http.ServeMux) {
-	mux.HandleFunc("GET /v1/internal/settings", s.nonGuestOnly(func(w http.ResponseWriter, r *http.Request) { reply(w, http.StatusOK, s.settings()) }))
+	mux.HandleFunc("GET /v1/internal/settings", s.nonGuestOnly(func(w http.ResponseWriter, r *http.Request) {
+		reply(w, http.StatusOK, s.settingsFor(callerOf(r)))
+	}))
 	mux.HandleFunc("PUT /v1/internal/settings", s.bashPerson(s.putSettings))
 }
 
-// settings are the live values.
-func (s *Server) settings() api.Settings {
+// settingsFor returns the live settings scoped to c; LinkDirect details require host Admin[Bash].
+func (s *Server) settingsFor(c caller) api.Settings {
 	t := s.m.Tuned()
 	s.cmu.Lock()
 	beta, sync, linkOrder := s.cfg.Update.Beta, slices.Clone(s.cfg.Update.Sync), slices.Clone(s.cfg.LinkOrder)
+	ld := s.cfg.LinkDirect
+	ld.Nets = slices.Clone(ld.Nets)
 	s.cmu.Unlock()
 	if sync == nil {
 		sync = []string{}
@@ -38,7 +45,15 @@ func (s *Server) settings() api.Settings {
 	if modes == nil {
 		modes = map[string]string{}
 	}
-	return api.Settings{IdleReap: shortDuration(t.IdleReap), Modes: modes, Lang: t.Lang, Beta: beta, Sync: sync, LinkOrder: linkOrder}
+	direct := api.LinkDirectSettings{Nets: []api.DirectNet{}}
+	if s.adminBash(c) {
+		nets := make([]api.DirectNet, 0, len(ld.Nets))
+		for _, n := range ld.Nets {
+			nets = append(nets, api.DirectNet{GW: n.GW, Name: n.Name})
+		}
+		direct = api.LinkDirectSettings{On: ld.On, Port: ld.Port, Nets: nets, AnyNet: ld.AnyNet, Current: s.links.CurrentNets()}
+	}
+	return api.Settings{IdleReap: shortDuration(t.IdleReap), Modes: modes, Lang: t.Lang, Beta: beta, Sync: sync, LinkOrder: linkOrder, LinkDirect: direct}
 }
 
 // linkOrder returns a copy of the configured Link display order.
@@ -80,6 +95,21 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, `lang: "zh" or "en"`)
 		return
 	}
+	if p.LinkDirect != nil {
+		if !s.adminBash(callerOf(r)) {
+			s.forbid(w, r, errAdminBashOnly)
+			return
+		}
+		if p.LinkDirect.Nets != nil {
+			for _, n := range *p.LinkDirect.Nets {
+				gw := strings.ToLower(strings.TrimSpace(n.GW))
+				if gw != "" && !isValidDirectGW(gw) {
+					fail(w, http.StatusBadRequest, fmt.Sprintf("linkDirect.nets: invalid gateway id %q", n.GW))
+					return
+				}
+			}
+		}
+	}
 	for a, mode := range p.Modes {
 		info, ok := agents.Get(api.Agent(a))
 		if !ok {
@@ -118,6 +148,17 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
 		if p.LinkOrder != nil {
 			c.LinkOrder = cleanLinkOrder(*p.LinkOrder)
 		}
+		if p.LinkDirect != nil {
+			if p.LinkDirect.On != nil {
+				c.LinkDirect.On = *p.LinkDirect.On
+			}
+			if p.LinkDirect.AnyNet != nil {
+				c.LinkDirect.AnyNet = *p.LinkDirect.AnyNet
+			}
+			if p.LinkDirect.Nets != nil {
+				c.LinkDirect.Nets = cleanDirectNets(*p.LinkDirect.Nets)
+			}
+		}
 	})
 	if err != nil {
 		s.error(w, r, err)
@@ -125,6 +166,13 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
 	}
 	if p.LinkOrder != nil {
 		s.terminalsChanged()
+	}
+	if p.LinkDirect != nil {
+		s.cmu.Lock()
+		ld := s.cfg.LinkDirect
+		ld.Nets = slices.Clone(ld.Nets)
+		s.cmu.Unlock()
+		s.applyDirect(ld)
 	}
 	// Beta 更新 turned: what is offered looked for again (a beta found with it on is not offered
 	// once it is off), as the settings' look would.
@@ -139,7 +187,7 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
 		}()
 	}
 	s.logf("server: %s changed the settings", callerOf(r).Name)
-	reply(w, http.StatusOK, s.settings())
+	reply(w, http.StatusOK, s.settingsFor(callerOf(r)))
 }
 
 // Beta says whether Beta 更新 is on: betas offered as updates too (the updater's Options.Beta).
@@ -199,4 +247,48 @@ func shortDuration(d time.Duration) string {
 		v = strings.TrimSuffix(v, "0m")
 	}
 	return v
+}
+
+func isValidDirectGW(gw string) bool {
+	if name, ok := strings.CutPrefix(gw, "if:"); ok {
+		return name != "" && !strings.ContainsFunc(name, unicode.IsSpace)
+	}
+	hw, err := net.ParseMAC(gw)
+	return err == nil && len(hw) == 6
+}
+
+func cleanDirectNets(in []api.DirectNet) []config.LinkDirectNet {
+	seen := make(map[string]bool, len(in))
+	out := make([]config.LinkDirectNet, 0, len(in))
+	for _, n := range in {
+		gw := strings.ToLower(strings.TrimSpace(n.GW))
+		if gw == "" || seen[gw] || !isValidDirectGW(gw) {
+			continue
+		}
+		seen[gw] = true
+		out = append(out, config.LinkDirectNet{GW: gw, Name: strings.TrimSpace(n.Name)})
+	}
+	return out
+}
+
+func (s *Server) applyDirect(cfg config.LinkDirect) {
+	nets := make([]api.DirectNet, 0, len(cfg.Nets))
+	for _, n := range cfg.Nets {
+		nets = append(nets, api.DirectNet{GW: n.GW, Name: n.Name})
+	}
+	port := cfg.Port
+	if port < 0 || port > 65535 {
+		s.logf("server: direct links: invalid port %d, picking a new port", port)
+		port = 0
+	}
+	dc := serverlink.DirectConfig{On: cfg.On, Port: port, Nets: nets, AnyNet: cfg.AnyNet}
+	if _, err := s.links.ConfigureDirect(dc, func(port int) {
+		if err := s.SaveConfig(func(c *config.Config) {
+			c.LinkDirect.Port = port
+		}); err != nil {
+			s.logf("server: save direct port: %v", err)
+		}
+	}); err != nil {
+		s.logf("server: direct links: %v", err)
+	}
 }

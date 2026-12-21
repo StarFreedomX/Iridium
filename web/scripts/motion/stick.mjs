@@ -282,10 +282,10 @@ const workButton = (lo, hi) =>
     if (!b) return null;
     window.__watch = b;
     const r = b.getBoundingClientRect();
-    return { x: r.left + 30, y: r.top + r.height / 2 };
+    return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
   }, lo, hi);
-// The same line pressed again, where it is now.
-const pressedAt = () => page.evaluate(() => { const r = window.__watch.getBoundingClientRect(); return { x: r.left + 30, y: r.top + r.height / 2, open: window.__watch.getAttribute("aria-expanded") }; });
+// Press the original point again, whether it now holds the header or the footer.
+const expanded = () => page.evaluate(() => window.__watch.getAttribute("aria-expanded"));
 await scene("D work line, following: open", async () => {
   await say(S, "work at once AROUND");
   await idle(S);
@@ -296,17 +296,17 @@ await scene("D work line, following: open", async () => {
   await page.mouse.click(b.x, b.y);
   await sleep(1500);
   const r = judge(await stop());
-  r.expanded = (await pressedAt()).open;
+  r.expanded = await expanded();
   out._dAt = b;
   return r;
 });
 await scene("D work line, following: close", async () => {
-  if (!out._dAt) return { error: "no work line in view" };
-  const b = await pressedAt();
+  const b = out._dAt;
+  if (!b) return { error: "no work line in view" };
   await start(true);
   await page.mouse.click(b.x, b.y);
   await sleep(1500);
-  return { ...judge(await stop()), expanded: (await pressedAt()).open };
+  return { ...judge(await stop()), expanded: await expanded() };
 });
 const upTo = async () => {
   // Up till a work line is in the middle of what is seen (at least 300px up).
@@ -325,18 +325,17 @@ await scene("D work line, scrolled up: open", async () => {
   await page.mouse.click(b.x, b.y);
   await sleep(1500);
   const r = judge(await stop());
-  r.expanded = (await pressedAt()).open;
+  r.expanded = await expanded();
   out._dUp = b;
   return r;
 });
 await scene("D work line, scrolled up: close", async () => {
   const b = out._dUp;
   if (!b) return { error: "no work line in view" };
-  const now = await pressedAt();
   await start(true);
-  await page.mouse.click(now.x, now.y);
+  await page.mouse.click(b.x, b.y);
   await sleep(1500);
-  return { ...judge(await stop()), expanded: (await pressedAt()).open };
+  return { ...judge(await stop()), expanded: await expanded() };
 });
 // Content over what is seen changes as the reader is up: a work line above the pane opened and
 // shut (pressed by the page's own hand, out of view). Rows seen move 0px.

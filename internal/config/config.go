@@ -55,6 +55,22 @@ type Config struct {
 	GitHub GitHub `json:"github,omitzero"`
 	// LinkOrder is the preferred display order of linked Iridiums (peer app IDs, or link IDs before pairing).
 	LinkOrder []string `json:"linkOrder,omitempty"`
+	// LinkDirect configures optional LAN/loopback direct connections between linked Iridiums.
+	LinkDirect LinkDirect `json:"linkDirect,omitzero"`
+}
+
+// LinkDirect configures optional LAN/loopback direct connections between linked Iridiums.
+type LinkDirect struct {
+	On     bool            `json:"on,omitempty"`
+	Port   int             `json:"port,omitempty"`
+	Nets   []LinkDirectNet `json:"nets,omitempty"`
+	AnyNet bool            `json:"anynet,omitempty"`
+}
+
+// LinkDirectNet identifies a trusted network by its default gateway MAC (or "if:<iface>").
+type LinkDirectNet struct {
+	GW   string `json:"gw"`
+	Name string `json:"name,omitempty"`
 }
 
 type GitHub struct {
@@ -155,7 +171,7 @@ func Default() Config {
 		Listen:    "127.0.0.1:" + strconv.Itoa(BasePort),
 		IdleReap:  Duration(30 * time.Minute),
 		StopGrace: Duration(5 * time.Second),
-		Programs:  map[string]string{"claude": "claude", "codex": "codex", "pi": "pi", "dsh": "dsh", "agy": "agy"},
+		Programs:  map[string]string{"claude": "claude", "codex": "codex", "pi": "pi", "dsh": "dsh", "agy": "agy", "opencode": "opencode"},
 		// Every agent approves by itself unless a session picks a mode that asks (2026-11-05).
 		Modes:   map[string]string{"claude": "auto", "codex": "auto", "pi": "auto"},
 		Uploads: Uploads{Keep: Duration(30 * 24 * time.Hour), MaxFile: 2 << 30},

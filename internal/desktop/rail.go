@@ -16,13 +16,14 @@ import (
 
 	"github.com/egoist/mygo"
 	mui "github.com/egoist/mygo/ui"
+	"github.com/kumoSleeping/iridium/internal/version"
 )
 
 // The main window's rail (otae-c, 霓虹, 2026-11-26; docs/app.md "主窗口"): the Iridiums at its
 // left, as Discord's servers, drawn by the app itself (mygo's native UI): its tooltips and menus
 // show over the page beside it, which a page of 60 points could not. The Iridiums in the list's
 // order, this computer's among them where it was added or dragged to, no line between (kumo,
-// 2026-12-15; hidden: Config.HideLocal); + (添加服务器) after them; 设置 (the app's) at its foot.
+// 2026-12-15; shown while Config.serverOn()); + (添加服务器) after them; 设置 (the app's) at its foot.
 // On a Mac the system's three buttons are over its top (chrome.go lit). An Iridium's icon is its
 // face (Server.Face), else its name's first letter (Ir for this computer's):
 //   - resting: a circle; pointed at, it rounds into a square, its name beside it;
@@ -109,8 +110,9 @@ type railState struct {
 	items   []railItem
 	shown   string // the Iridium shown; "": the app's own page
 	view    string // the app's own page's part, shown
-	hubOpen bool   // the standalone Inbox & Favorites window is open
-	todo    int    // total pending todo items across all servers
+	hubOpen bool    // the standalone Inbox & Favorites window is open
+	todo    int     // total pending todo items across all servers
+	upd     updView // app update state shown above Inbox (selfupdate.go)
 	pal     railPalette
 	tint    string  // 侧栏 (Config.RailTint, tint.go)
 	frame   string  // 头像框 (Config.FaceRim, railFrame)
@@ -242,8 +244,13 @@ func (u *ui) railRefreshIn(m *mainWin, c Config) {
 		}
 		u.mu.Unlock()
 		var rail *railState
+		starting := false
 		if len(c.Servers) > 0 {
-			rail = &railState{at: c.railAt(), hidden: c.RailHidden, shown: shown, view: view, hubOpen: u.hubOpen(), todo: u.todoN(), pal: railDay}
+			var upd updView
+			if u.upd != nil {
+				upd = u.upd.view()
+			}
+			rail = &railState{at: c.railAt(), hidden: c.RailHidden, shown: shown, view: view, hubOpen: u.hubOpen(), todo: u.todoN(), upd: upd, pal: railDay}
 			rail.tint, rail.frame = previewed(c.railTint(), c.FaceRim)
 			setRailTintCache(c.railTint())
 			if c.railTint() == "wave" {
@@ -259,6 +266,7 @@ func (u *ui) railRefreshIn(m *mainWin, c Config) {
 				sides[k] = v
 			}
 			u.side.Unlock()
+			starting = sides[shown].Starting
 			for _, a := range u.railOrder(c) {
 				s := c.server(a)
 				it := railItem{url: a, label: s.label(), local: s.Local, loggedIn: s.LoggedIn || s.Local && loopback(s.URL), face: faceImage(s.Face)}
@@ -315,7 +323,7 @@ func (u *ui) railRefreshIn(m *mainWin, c Config) {
 			sw = 292 // web/src/sidebar.tsx WIDTH.start
 		}
 		m.win.Update(func() {
-			m.draw = mainDraw{page: page, zoom: zoom, rail: rail, cover: cover, loading: loading, stuck: stuck, retry: retry, under: under, sideW: sw * zoom}
+			m.draw = mainDraw{page: page, zoom: zoom, rail: rail, cover: cover, loading: loading, starting: starting, stuck: stuck, retry: retry, under: under, sideW: sw * zoom}
 		})
 	}
 }
@@ -605,7 +613,11 @@ func coverMain(c *mui.Context, d mainDraw, o float32, p railPalette, ground mui.
 				})
 			})
 			mui.Box(c).Height(6)
-			mui.Text(c, say("连接中")).FontSize(12).TextColor(p.ink3.Alpha(o))
+			label := "连接中"
+			if d.starting {
+				label = "连接中（应用更新）"
+			}
+			mui.Text(c, say(label)).FontSize(12).TextColor(p.ink3.Alpha(o))
 		})
 	})
 }
@@ -760,6 +772,9 @@ var (
 	iconPlus     = mui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="M12 5v14"/></svg>`))
 	// iconSettings: lucide SlidersHorizontal, visually distinct from the web sidebar's server Settings gear (#462-4.1).
 	iconSettings = mui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="21" x2="14" y1="4" y2="4"/><line x1="10" x2="3" y1="4" y2="4"/><line x1="21" x2="12" y1="12" y2="12"/><line x1="8" x2="3" y1="12" y2="12"/><line x1="21" x2="16" y1="20" y2="20"/><line x1="12" x2="3" y1="20" y2="20"/><line x1="14" x2="14" y1="2" y2="6"/><line x1="8" x2="8" y1="10" y2="14"/><line x1="16" x2="16" y1="18" y2="22"/></svg>`))
+	iconUpdate   = mui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="m16 12-4-4-4 4"/><path d="M12 16V8"/></svg>`))
+	iconAlert    = mui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" x2="12" y1="8" y2="12"/><line x1="12" x2="12.01" y1="16" y2="16"/></svg>`))
+	iconLoader   = mui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-6.219-8.56"/></svg>`))
 )
 
 // pageFoot is the height of an Iridium's page's sidebar foot (web/src/sidebar.tsx Foot, h-14), at
@@ -802,10 +817,13 @@ func (m *mainWin) railView(c *mui.Context, u *ui, r *railState, lit bool) {
 		}
 		m.railKey(c.Key("add"), u, r, iconPlus, say("添加服务器"), "add")
 		mui.Spacer(c).Grow(1)
+		if r.upd.Phase != "" {
+			m.railUpdateKey(c.Key("update"), u, r)
+		}
 		m.railHubKey(c.Key("hub"), u, r)
 		onConsole := r.shown == "" && (r.view == "console" || r.view == "prefs")
 		m.railActionKey(c.Key("console"), r, iconSettings, say("本机控制台"), onConsole, func() {
-			go u.openConsoleIn(m)
+			go u.toggleConsoleIn(m)
 		})
 	})
 	if r.at == "top" {
@@ -987,13 +1005,11 @@ func (m *mainWin) railIcon(c *mui.Context, u *ui, r *railState, it railItem) {
 		if menu.Item(say("收起服务器栏")).Chosen() {
 			go u.setRailHidden(true)
 		}
-		menu.Separator()
-		if it.local {
-			if menu.Item(say("在左侧栏隐藏")).Chosen() {
-				go u.hideLocal(true)
+		if !it.local {
+			menu.Separator()
+			if menu.Item(say("移除")).Danger().Chosen() {
+				go u.removeServer(url, it.label)
 			}
-		} else if menu.Item(say("移除")).Danger().Chosen() {
-			go u.removeServer(url, it.label)
 		}
 	}, railMenu(r.pal))
 	if m.edit.url == it.url {
@@ -1099,6 +1115,88 @@ func (m *mainWin) railActionKey(c *mui.Context, r *railState, icon *mui.SVG, lab
 	slot.Label(label).Cursor(mui.CursorPointer)
 	if slot.Clicked() {
 		run()
+	}
+}
+
+// railUpdateKey draws the app update button above Inbox in the rail when an update is
+// downloading, ready to install and restart, applying, or failed. Pressing a ready update applies
+// it and restarts the app (the runtime follows and restarts the local server on the new binary).
+func (m *mainWin) railUpdateKey(c *mui.Context, u *ui, r *railState) {
+	v := r.upd
+	p := r.body()
+	sw, sh := r.slot()
+	slot := mui.Box(c).Size(sw, sh)
+	hover := slot.Hovered()
+	clickable := v.Phase == "ready" || v.Phase == "failed"
+	radius := slot.Animate("r", map[bool]float32{true: 12, false: railIcon / 2}[clickable && hover], 140*time.Millisecond)
+	left := (sw - railIcon) / 2
+	top := (sh - railIcon) / 2
+	var label string
+	switch v.Phase {
+	case "ready":
+		label = fmt.Sprintf(say("重启以更新到 %s"), version.Short(v.Version))
+	case "downloading":
+		label = fmt.Sprintf(say("下载中 %d%%"), v.Pct)
+	case "applying":
+		if v.Pct >= 0 {
+			label = fmt.Sprintf(say("更新中 %d%%"), v.Pct)
+		} else {
+			label = say("更新中")
+		}
+	case "failed":
+		label = say("更新失败")
+		if v.Error != "" {
+			errTxt := v.Error
+			if utf8.RuneCountInString(errTxt) > 80 {
+				errTxt = string([]rune(errTxt)[:80]) + "…"
+			}
+			label += ": " + errTxt
+		}
+	}
+	slot.Children(func() {
+		key := mui.Column(c).Absolute().Left(left).Top(top).Size(railIcon, railIcon).Radius(radius).
+			AlignItems(mui.Center).Justify(mui.Center).TextColor(p.ink2)
+		if clickable && hover {
+			key.Background(p.fill)
+		}
+		switch v.Phase {
+		case "ready":
+			key.TextColor(p.plus)
+			key.Children(func() { mui.Icon(c, iconUpdate).Size(18, 18) })
+			mui.Box(c).Absolute().Left(left+railIcon-10).Top(top+4).Size(9, 9).Radius(5).
+				Background(p.plus).Border(2, p.bg)
+		case "downloading":
+			key.TextColor(p.ink2)
+			key.Children(func() { mui.Text(c, fmt.Sprintf("%d%%", v.Pct)).FontSize(11).Bold() })
+		case "applying":
+			if v.Pct >= 0 {
+				key.TextColor(p.ink2)
+				key.Children(func() { mui.Text(c, fmt.Sprintf("%d%%", v.Pct)).FontSize(11).Bold() })
+			} else {
+				angle := key.Loop("spin", 900*time.Millisecond, mui.Linear) * 360
+				key.TextColor(p.ink2)
+				key.Children(func() {
+					mui.Column(c).Size(18, 18).AlignItems(mui.Center).Justify(mui.Center).Rotate(angle).Children(func() {
+						mui.Icon(c, iconLoader).Size(18, 18)
+					})
+				})
+			}
+		case "failed":
+			key.TextColor(p.err)
+			key.Children(func() { mui.Icon(c, iconAlert).Size(18, 18) })
+		}
+	})
+	railTip(c, slot, label, r)
+	slot.Label(label)
+	if clickable {
+		slot.Cursor(mui.CursorPointer)
+	}
+	if clickable && slot.Clicked() && u.upd != nil {
+		if v.Phase == "ready" {
+			go u.upd.restart()
+		} else {
+			go u.upd.check(true)
+		}
 	}
 }
 
@@ -1220,18 +1318,6 @@ func (u *ui) removeServer(address, label string) {
 		u.gone(address)
 		u.redraw()
 	}
-}
-
-// hideLocal hides this computer's Iridium in the rail (on), or shows it again.
-func (u *ui) hideLocal(on bool) {
-	_, _ = updateConfig(func(c *Config) { c.HideLocal = on })
-	if on {
-		c, _ := loadConfig()
-		if l := c.local(); l != nil {
-			u.leave(l.URL)
-		}
-	}
-	u.redraw()
 }
 
 // tellTheme tells every page open but from (whose choice it is) the day or night chosen: an

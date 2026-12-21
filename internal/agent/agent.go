@@ -397,10 +397,11 @@ type ProviderQuota struct {
 // Usage is a session's use so far, by model, as the agent counts it (Claude: across resumes),
 // and its quota windows where the agent reads them.
 type Usage struct {
-	CostUSD float64               `json:"costUsd"`
-	Models  map[string]ModelUsage `json:"models"`
-	Windows []api.QuotaWindow     `json:"windows,omitempty"`
-	Credits *api.QuotaCredits     `json:"credits,omitempty"`
+	QuotaProvider string                `json:"-"` // Provider owning Windows for multi-provider drivers.
+	CostUSD       float64               `json:"costUsd"`
+	Models        map[string]ModelUsage `json:"models"`
+	Windows       []api.QuotaWindow     `json:"windows,omitempty"`
+	Credits       *api.QuotaCredits     `json:"credits,omitempty"`
 	// Partial: Windows may be fewer than the account has (Claude: get_usage answered from its
 	// last reply's rate-limit headers or a snapshot, without its list of limits); one missing is
 	// kept as last read (MergeQuota). Else one missing is not there.
@@ -430,7 +431,7 @@ func (u *Usage) Since(before *Usage) map[string]ModelUsage {
 // Every CLAUDE_CODE_ variable goes but the crash-resume switch, which the driver sets itself;
 // CLAUDE_JOB_DIR too, the parent's job directory (Claude 2.1.318 hands it down; Rhodium's list
 // predates it). IRIDIUM_SESSION and RHODIUM_SLOT go too: Iridium sets its own.
-var parentSession = regexp.MustCompile(`^(CLAUDECODE|CLAUDE_CODE_.*|CLAUDE_PID|CLAUDE_EFFORT|CLAUDE_JOB_DIR|CODEX_(THREAD_ID|SESSION_ID|CI|VERSION|APPLY_PATCH_PRESERVE_LINE_ENDINGS)|AI_AGENT|HERDR_.*|IRIDIUM_SESSION|DSH_IRIDIUM_(URL|TOKEN|SESSION)|RHODIUM_SLOT)$`)
+var parentSession = regexp.MustCompile(`^(CLAUDECODE|CLAUDE_CODE_.*|CLAUDE_PID|CLAUDE_EFFORT|CLAUDE_JOB_DIR|CODEX_(THREAD_ID|SESSION_ID|CI|VERSION|APPLY_PATCH_PRESERVE_LINE_ENDINGS)|AI_AGENT|HERDR_.*|IRIDIUM_SESSION|OPENCODE_IRIDIUM_SESSION|DSH_IRIDIUM_(URL|TOKEN|SESSION)|RHODIUM_SLOT)$`)
 
 // CleanEnv is env without what a parent session hands down.
 func CleanEnv(env []string) []string {

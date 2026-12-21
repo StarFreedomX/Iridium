@@ -199,6 +199,12 @@ describe("sourceOf", () => {
     expect(sourceOf(undefined, undefined, me, terminals, sessions, ws, { parent: "s2" })).toEqual(machineSaid);
     expect(sourceOf("Iridium", "Iridium", me, terminals, sessions, ws, { subagent: true, parent: "s2" })).toEqual({ kind: "iridium" });
   });
+  test("a Bot's colour goes over its name, whether its login is a person's row or a letter", () => {
+    const bots: Who[] = [...terminals, { id: "n/bot1/main", name: "Kobayashi", web: true, color: "blue" }, { id: "n/bot2/*", name: "Tohru", color: "#e22b30" }];
+    expect(sourceOf("Kobayashi", "n/bot1/main", me, bots, sessions)).toMatchObject({ kind: "you", name: "Kobayashi", color: "blue" });
+    expect(sourceOf("Tohru", "n/bot2/*", me, bots, sessions)).toMatchObject({ kind: "letter", name: "Tohru", color: "#e22b30" });
+    expect(sourceOf("QQ", "q", me, bots, sessions)).not.toHaveProperty("color");
+  });
 });
 
 // Rows of the tree are channels (a session is no row of a group); a subagent is none.
@@ -442,6 +448,10 @@ describe("composer", () => {
     // Every agent has the common ones (the user, 2026-11-06: Codex had none); described here.
     const pi = { ...S("a", "/w"), agent: "pi" as const, asks: [], tasks: [], queue: [], end: 0, proc: 0 };
     expect(commandsOf(pi).map((c) => c.name)).toEqual(["clear", "compact", "context", "model", "mode"]);
+    const oc = { ...pi, agent: "opencode" as const, model: "opencode/flash" };
+    expect(commandsOf(oc).some((c) => c.name === "usage")).toBe(false);
+    expect(commandsOf({ ...oc, commands: [{ name: "usage" }] })).toEqual([]);
+    expect(commandsOf({ ...oc, model: "opencode-go/flash" }).some((c) => c.name === "usage")).toBe(true);
     const codex = commandsOf({ ...pi, agent: "codex", commands: [{ name: "clear" }, { name: "compact" }, { name: "effort" }, { name: "review", description: "own" }] });
     expect(codex.map((c) => [c.name, !!c.description])).toEqual([["clear", true], ["compact", true], ["effort", true], ["review", true]]);
   });
@@ -641,4 +651,11 @@ describe("@ in the composer", () => {
     expect(atSessions(list, "c3", "here").map((x) => x.id)).toEqual(["c3"]);
     expect(atSessions(list, "nothing", "here")).toEqual([]);
   });
+});
+
+test("OpenCode model menu preserves the full selected provider and variant", () => {
+  const model = "local/family/provider:high";
+  const view = modelView({ agent: "opencode", model, models: [{ value: model, name: "High", noEffort: true }] });
+  expect(view.value).toBe(model);
+  expect(view.name).toBe("High");
 });

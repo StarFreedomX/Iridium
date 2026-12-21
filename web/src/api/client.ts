@@ -37,6 +37,7 @@ import type {
   LinkAccessAsk,
   LinkConfirmation,
   LinkOfferAsk,
+  Login,
   NewLinkAccessAsk,
   NewLinkOfferAsk,
   NeedAnswer,
@@ -78,6 +79,9 @@ import type {
   AppToken,
   Token,
   NewApp,
+  App,
+  AppColor,
+  Color,
   MachineAccess,
   MachineGrant,
   MachineMember,
@@ -328,7 +332,7 @@ export const setFarPeople = (m: ChannelMembers, people: string[]) => (farPeople.
 
 async function farMembers(id: string): Promise<ChannelMembers> {
   const there = get<ChannelMembers>(`/v1/internal/channels/${enc(id)}/members`).catch(() => undefined);
-  const members: ChannelMembers["members"] = [];
+  const raw: ChannelMembers["members"] = [];
   let next: string | undefined;
   do {
     const l = await sat<{ data?: { user?: SatoriUser; nick?: string; avatar?: string }[]; next?: string }>("guild.member.list", { ...(next ? { next } : {}), _data: { channel_id: id } });
@@ -336,11 +340,13 @@ async function farMembers(id: string): Promise<ChannelMembers> {
       const u = m.user;
       if (!u?.id) continue;
       const avatar = m.avatar || u.avatar;
-      members.push({ member: u.id, name: m.nick || u.nick || u.name || u.id, ...(avatar ? { avatar } : {}), ...(u._data?.node ? { node: u._data.node } : {}), ...(u._data?.agent ? { agent: u._data.agent as Agent } : {}) });
+      raw.push({ member: u.id, name: m.nick || u.nick || u.name || u.id, ...(avatar ? { avatar } : {}), ...(u._data?.node ? { node: u._data.node } : {}), ...(u._data?.agent ? { agent: u._data.agent as Agent } : {}) });
     }
     next = l.next || undefined;
   } while (next);
   const full = await there;
+  const keep = full?.logins ? new Set([...full.members.map((m) => m.member), ...full.logins.map((l) => l.member)]) : undefined;
+  const members = keep ? raw.filter((m) => keep.has(m.member)) : raw;
   for (const m of members) {
     const x = full?.members.find((y) => y.member === m.member);
     // The member ID routes the record. The session can run on a different node.
@@ -351,7 +357,7 @@ async function farMembers(id: string): Promise<ChannelMembers> {
   // The one looking: its login's ID whole (Me.id), the same there; an app with no login, all of
   // its logins ("<app>/*").
   const me = meID || (who.user && who.user === who.platform ? `${who.platform}/*` : "");
-  const out: ChannelMembers = { channel: id, members, joined: full?.joined ?? true, ...(me ? { me } : {}), apps: full?.apps ?? [], logins: full?.logins ?? [] };
+  const out: ChannelMembers = { channel: id, members, joined: full?.joined ?? true, ...(me ? { me } : {}), apps: full?.apps ?? [], logins: full?.logins ?? [], ...(full?.bots ? { bots: full.bots } : {}) };
   if (full) farPeople.set(out, rawPeople(full.members));
   return out;
 }
@@ -785,7 +791,9 @@ export const api = {
   setMaster: (machine: string, who: string) =>
     write<{ ok: boolean }>("PUT", `/v1/internal/machines/${enc(machine)}/master`, { who } satisfies SetMaster),
   /** POST /v1/internal/apps: an app made by hand (a Bot by Satori), its TOKEN once. */
-  makeApp: (name: string) => write<Token>("POST", "/v1/internal/apps", { name } satisfies NewApp),
+  makeApp: (name: string, with_: { color?: Color; decor?: string } = {}) => write<Token>("POST", "/v1/internal/apps", { name, ...with_ } satisfies NewApp),
+  /** A Bot's colour over its name ("" none). */
+  appColor: (id: string, color: Color | "") => write<App>("PUT", `/v1/internal/apps/${enc(id)}/color`, { color } satisfies AppColor),
   /** POST /v1/internal/computers/code: a code by which one computer joins as the caller's own. */
   joinCode: () => write<JoinCode>("POST", "/v1/internal/computers/code"),
   leaveJoined: (host: string) => write<{ ok: boolean }>("DELETE", `/v1/internal/joined/${enc(host)}`),
@@ -795,11 +803,13 @@ export const api = {
    *  name as (none: the one it asked by). */
   pairLink: (id: string, as?: string) => write<{ ok: boolean }>("POST", `/v1/internal/serverlinks/${enc(id)}/pair`, as ? { as } : {}),
   removeLink: (id: string) => write<{ ok: boolean }>("DELETE", `/v1/internal/serverlinks/${enc(id)}`),
-  /** PATCH …/serverlinks/{id}: what a Link shares there (its folder groups). */
+  /** PATCH …/serverlinks/{id}: toggle a Link on/off or update declined groups. */
   patchLink: (id: string, p: ServerLinkPatch) => write<ServerLink>("PATCH", `/v1/internal/serverlinks/${enc(id)}`, p),
+  /** GET /v1/internal/nodes/{node}/logins: list person logins of a linked peer. */
+  nodeLogins: (node: string) => get<Login[]>(`/v1/internal/nodes/${enc(node)}/logins`),
   askLinkAccess: (node: string, p: NewLinkAccessAsk) => write<LinkAccessAsk>("POST", `/v1/internal/nodes/${enc(node)}/ask-access`, p),
   dropLinkAccess: (node: string) => write<{ ok: boolean }>("DELETE", `/v1/internal/nodes/${enc(node)}/ask-access`),
-  offerReverseLink: (node: string, p: NewLinkOfferAsk) => write<LinkOfferAsk>("POST", `/v1/internal/nodes/${enc(node)}/offer-link`, p),
+  offerReverseLink: (node: string, p: NewLinkOfferAsk = {}) => write<LinkOfferAsk>("POST", `/v1/internal/nodes/${enc(node)}/offer-link`, p),
   dropReverseLink: (node: string) => write<{ ok: boolean }>("DELETE", `/v1/internal/nodes/${enc(node)}/offer-link`),
   /** GET /v1/internal/link/confirm?code: review a private Link v2 request as the receiving login. */
   linkConfirm: (code: string) => get<LinkConfirmation>(`/v1/internal/link/confirm?code=${enc(code)}`),
@@ -849,8 +859,8 @@ export const api = {
     write<{ ok: boolean }>("PUT", `${await personAt(login)}/passkeys/${enc(id)}/device`, { device: device as Device } satisfies PasskeyDevice),
   removePasskey: async (login: string, id: string) => write<{ ok: boolean }>("DELETE", `${await personAt(login)}/passkeys/${enc(id)}`),
 
-  /** GET /v1/internal/usage: the last days' tokens by day, app, agent and model; terminal: one app only; by hour: the last 24 hours'; its days and hours by this computer's clock (offset; otae #1260); by weekhour: by weekday and hour; node: only the turns run at that Iridium (its ID); session: where that session runs (another Iridium's, asked of it); scope used: this node's own wherever it ran. */
-  usage: (days: number, terminal?: string, by?: "hour" | "weekhour", node?: string, session?: string, scope?: "agents" | "used") => get<Usage>(`/v1/internal/usage?days=${days}&offset=${-new Date().getTimezoneOffset() * 60 || 0}${terminal ? `&app=${enc(terminal)}` : ""}${by ? `&by=${by}` : ""}${node ? `&node=${enc(node)}` : ""}${session ? `&session=${enc(session)}` : ""}${scope === "used" ? "&scope=used" : ""}`),
+  /** GET /v1/internal/usage: the last days' tokens by day, app, agent and model; terminal: one app only; by hour: the last 24 hours'; its days and hours by this computer's clock (offset; otae #1260); by weekhour: by weekday and hour; node: only the turns run at that Iridium (its ID); session: where that session runs (another Iridium's, asked of it); peer: this node's usage at that linked Iridium; scope used: this node's own wherever it ran. */
+  usage: (days: number, terminal?: string, by?: "hour" | "weekhour", node?: string, session?: string, scope?: "agents" | "used", peer?: string) => get<Usage>(`/v1/internal/usage?days=${days}&offset=${-new Date().getTimezoneOffset() * 60 || 0}${terminal ? `&app=${enc(terminal)}` : ""}${by ? `&by=${by}` : ""}${node ? `&node=${enc(node)}` : ""}${session ? `&session=${enc(session)}` : ""}${peer ? `&peer=${enc(peer)}` : ""}${scope === "used" ? "&scope=used" : ""}`),
   /** GET /v1/internal/quota: each agent's account as last read, its quota windows or its balance. */
   quota: (scope: "agents" | "used" = "agents", offset = -new Date().getTimezoneOffset() * 60 || 0) =>
     get<Quota>(scope === "used" ? `/v1/internal/quota?scope=used&offset=${offset}` : "/v1/internal/quota"),
@@ -892,11 +902,12 @@ export const api = {
   // --- ICU live screen preview & interactive control ---
   cuHosts: () => get<CUHostInfo[]>("/v1/internal/cu/hosts"),
   cuInput: (body: CUInput) => write<CUInputResult>("POST", "/v1/internal/cu/input", body),
-  cuStreamURL: (opts: { computer?: string; channel?: string; window?: number; tier?: "mini" | "large" | "high" }) => {
+  cuStreamURL: (opts: { computer?: string; channel?: string; window?: number; display?: number; tier?: "mini" | "large" | "high" }) => {
     const p = new URLSearchParams();
     if (opts.computer) p.set("computer", opts.computer);
     if (opts.channel) p.set("channel", opts.channel);
     if (opts.window) p.set("window", String(opts.window));
+    if (opts.display) p.set("display", String(opts.display));
     if (opts.tier) p.set("tier", opts.tier);
     const qs = p.toString();
     return qs ? `/v1/internal/cu/stream?${qs}` : "/v1/internal/cu/stream";

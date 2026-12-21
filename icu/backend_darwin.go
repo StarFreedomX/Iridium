@@ -342,6 +342,7 @@ type darwinInput struct {
 	showCursor bool
 	flags      uint64
 	last       FloatPoint
+	origFront  int32
 	primed     bool // the gesture's activation primer is out
 	keyed      bool // keyWithoutRaise made the window key; Done undoes it
 	dragging   bool
@@ -363,7 +364,8 @@ func (b *darwinBackend) Input(w Window, showCursor bool) (Input, error) {
 	}
 	for _, live := range wins {
 		if sameFrame(live, w) {
-			return &darwinInput{darwinBackend: b, window: live, showCursor: showCursor && !live.Offscreen, group: time.Now().UnixNano()}, nil
+			show := showCursor && !live.Offscreen && !b.isVirtualDisplayWindow(live)
+			return &darwinInput{darwinBackend: b, window: live, showCursor: show, group: time.Now().UnixNano(), origFront: frontPID()}, nil
 		}
 	}
 	return nil, fmt.Errorf("window %d moved or closed; take a fresh screenshot", w.ID)
@@ -379,12 +381,35 @@ func (b *darwinInput) LastInputMethod() string { return "cg_event" }
 
 func (b *darwinInput) Hold(mods []Modifier) { b.flags = modifierFlags(mods) }
 
-// Done ends the gesture: a window made key for it is let go.
+// isVirtualDisplayWindow reports whether w sits on an ir-cu CGVirtualDisplay,
+// where spawning the floating main-screen pointer subprocess is invisible and unnecessary.
+func (b *darwinBackend) isVirtualDisplayWindow(w Window) bool {
+	vapi, err := loadVDispAPI()
+	if err != nil || vapi.displayVendorNumber == nil {
+		return false
+	}
+	cx := w.OriginX + w.LogicalW/2
+	cy := w.OriginY + w.LogicalH/2
+	for _, id := range onlineDisplayIDs(b.cg, vapi) {
+		if id == 0 || vapi.displayVendorNumber(id) != virtualDisplayVendorID {
+			continue
+		}
+		db := b.cg.displayBounds(id)
+		if cx >= db.X && cx < db.X+db.W && cy >= db.Y && cy < db.Y+db.H {
+			return true
+		}
+	}
+	return false
+}
+
+// Done ends the gesture: a window made key for it is let go, and any focus
+// stolen by a background target process is immediately returned.
 func (b *darwinInput) Done() {
 	if b.keyed {
 		b.keyed = false
 		b.postActivation(false)
 	}
+	restoreFrontIfStolen(b.origFront, b.window.PID)
 }
 
 // prime readies a background window for its first press: it becomes key

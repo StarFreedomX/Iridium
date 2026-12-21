@@ -14,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -39,6 +40,11 @@ type codexLine struct {
 	} `json:"payload"`
 }
 
+type codexResult struct {
+	Content json.RawMessage `json:"content"`
+	IsError bool            `json:"isError"`
+}
+
 type codexItem struct {
 	Type     string          `json:"type"`
 	ID       string          `json:"id"`
@@ -57,11 +63,8 @@ type codexItem struct {
 	Server    string          `json:"server"`
 	Tool      string          `json:"tool"`
 	Arguments json.RawMessage `json:"arguments"`
-	Result    *struct {
-		Content json.RawMessage `json:"content"`
-		IsError bool            `json:"isError"`
-	} `json:"result"`
-	Error json.RawMessage `json:"error"`
+	Result    *codexResult    `json:"result"`
+	Error     json.RawMessage `json:"error"`
 	// ImageView
 	Path string `json:"path"`
 	// Extension
@@ -204,7 +207,9 @@ func codexBlocks(off int64, raw []byte, max int, sources Sources) []api.Block {
 		}
 		out, isErr := "", false
 		var images []api.Image
-		if it.Result != nil {
+		if result := it.Result.wrapped(max < 0); result != nil {
+			out, isErr, images = result.text, result.failed || it.Result.IsError, result.images
+		} else if it.Result != nil {
 			out, isErr, images = joined(it.Result.Content), it.Result.IsError, pictures(it.Result.Content, max < 0)
 		}
 		if out == "" && len(it.Error) > 0 && string(it.Error) != "null" {
@@ -237,6 +242,99 @@ func codexBlocks(off int64, raw []byte, max int, sources Sources) []api.Block {
 		}
 	}
 	return blocks
+}
+
+// Codex can write a large MCP result as one text block containing the
+// serialized result with its middle cut out. The cut can span several
+// blocks, so only the part before it identifies the picture.
+type codexWrapped struct {
+	text   string
+	failed bool
+	images []api.Image
+	prefix string
+}
+
+func (r *codexResult) wrapped(keep bool) *codexWrapped {
+	if r == nil || !bytes.Contains(r.Content, []byte(" chars truncated")) {
+		return nil
+	}
+	var outer []struct{ Type, Text string }
+	if json.Unmarshal(r.Content, &outer) != nil || len(outer) != 1 || outer[0].Type != "text" {
+		return nil
+	}
+	s := outer[0].Text
+	if !strings.HasPrefix(s, `{"content":[`) || !strings.Contains(s, " chars truncated…") || !strings.Contains(s, `"type":"image"`) {
+		return nil
+	}
+	d := json.NewDecoder(strings.NewReader(s))
+	for range 3 { // { "content" [
+		_, _ = d.Token()
+	}
+	var out codexWrapped
+	var words []string
+	var cut api.Image
+	count := 0
+	for d.More() {
+		start := d.InputOffset()
+		var block passthrough.Block
+		err := d.Decode(&block)
+		if err != nil {
+			// Only the start of the image block survived.
+			tail := strings.TrimLeft(s[start:], ", \n\r\t")
+			if !strings.HasPrefix(tail, `{"type":"image"`) {
+				break
+			}
+			block.Type = "image"
+			tail, _, _ = strings.Cut(tail, "…")
+			_, block.Data, _ = strings.Cut(tail, `"data":"`)
+			block.Data, _, _ = strings.Cut(block.Data, `"`)
+		}
+		switch block.Type {
+		case "text":
+			if block.Text != nil {
+				words = append(words, *block.Text)
+			}
+		case "image":
+			count++
+			before, _, shortened := strings.Cut(block.Data, "…")
+			img := api.Image{Mime: block.MIME}
+			sized(&img, before)
+			if shortened || err != nil {
+				out.prefix, cut = before, img
+			} else if before != "" {
+				if keep {
+					img.Data = before
+				}
+				out.images = append(out.images, img)
+			}
+		}
+		if err != nil {
+			break
+		}
+	}
+	if count == 0 {
+		return nil
+	}
+	if count == 1 && out.prefix != "" {
+		cut.Later = true
+		out.images = []api.Image{cut}
+	} else {
+		out.prefix = ""
+	}
+	out.text = strings.Join(words, "\n\n")
+	if _, err := d.Token(); err == nil { // ]
+		for d.More() {
+			key, err := d.Token()
+			var value json.RawMessage
+			if err != nil || d.Decode(&value) != nil {
+				break
+			}
+			if key == "isError" {
+				out.failed = string(value) == "true"
+			}
+		}
+	}
+	return &out
 }
 
 // CodexHome is $CODEX_HOME in env, else ~/.codex.
@@ -312,7 +410,7 @@ func codexImagePath(path string) string {
 type codexViews struct {
 	end       int64
 	open      map[string]string      // calls without their output: the cell each waits for ("" none)
-	running   map[string]bool        // cells going on after their call's output
+	running   map[string][]codexRead // running cells, including those with no views yet
 	last      string
 	pending   []codexRead
 	viewCalls map[string]string      // open/seen direct view_image call_id -> normalized path
@@ -324,6 +422,7 @@ type codexViews struct {
 }
 
 type codexRead struct {
+	prefix string // surviving base64 of a shortened MCP picture
 	off    int64
 	verify bool
 	path   string
@@ -348,7 +447,7 @@ func (c *codexViews) read(r io.ReaderAt, size int64) error {
 	if c.shots == nil {
 		c.shots = map[int64]codexShot{}
 		c.open = map[string]string{}
-		c.running = map[string]bool{}
+		c.running = map[string][]codexRead{}
 		c.viewCalls = map[string]string{}
 		c.byCall = map[string][]codexRead{}
 		c.outByCall = map[string]codexShot{}
@@ -358,6 +457,15 @@ func (c *codexViews) read(r io.ReaderAt, size int64) error {
 		head, n, err := lineHead(br)
 		if err != nil {
 			return err
+		}
+		// A shortened MCP result plus its event envelope can exceed headLine.
+		prefix := head[:min(len(head), 1024)]
+		if n > len(head) && bytes.Contains(prefix, []byte(`"type":"item_completed"`)) &&
+			bytes.Contains(prefix, []byte(`"type":"McpToolCall"`)) && bytes.Contains(head, []byte(`{\"content\":[`)) {
+			head = make([]byte, n)
+			if _, err := r.ReadAt(head, c.end); err != nil {
+				return err
+			}
 		}
 		c.step(codexStep(head, len(head) == n), c.end, n)
 		c.end += int64(n) + 1
@@ -369,6 +477,9 @@ func (c *codexViews) read(r io.ReaderAt, size int64) error {
 func (c *codexViews) step(l codexStepLine, at int64, n int) {
 	switch l.kind {
 	case codexLost:
+		for cell := range c.running {
+			c.running[cell] = nil
+		}
 		c.pending = nil
 		c.lost = true
 	case codexEnd:
@@ -385,8 +496,8 @@ func (c *codexViews) step(l codexStepLine, at int64, n int) {
 			c.viewCalls[l.call] = l.path
 		}
 	case codexView:
+		v := codexRead{off: at, path: l.path, time: l.time, prefix: l.prefix}
 		if callID := c.matchViewCall(l); callID != "" {
-			v := codexRead{off: at, path: l.path, time: l.time}
 			if out, ok := c.outByCall[callID]; ok {
 				out.views = []codexRead{v}
 				c.shots[at] = out
@@ -397,15 +508,24 @@ func (c *codexViews) step(l codexStepLine, at int64, n int) {
 			}
 			return
 		}
+		// A view can finish between a script yielding and the next wait.
+		if !c.lost && len(c.open) == 0 && len(c.running) == 1 {
+			for cell := range c.running {
+				c.running[cell] = append(c.running[cell], v)
+			}
+			return
+		}
 		waits, open := c.open[c.last]
 		if c.lost || !open || len(c.open) != 1 {
 			c.pending, c.last = nil, ""
 			return
 		}
-		// Another cell may have produced this view. Only a verified upload
-		// can identify it in the foreground call's output.
-		alone := waits == "" && len(c.running) == 0 || waits != "" && len(c.running) == 1 && c.running[waits]
-		c.pending = append(c.pending, codexRead{off: at, verify: !alone, path: l.path, time: l.time})
+		// With another cell running, only a checksum or MCP prefix
+		// can identify this view in the foreground call's output.
+		_, running := c.running[waits]
+		alone := waits == "" && len(c.running) == 0 || running && len(c.running) == 1
+		v.verify = !alone
+		c.pending = append(c.pending, v)
 	case codexOutput:
 		if views := c.byCall[l.call]; len(views) > 0 {
 			for _, v := range views {
@@ -416,18 +536,23 @@ func (c *codexViews) step(l codexStepLine, at int64, n int) {
 		} else if _, isView := c.viewCalls[l.call]; isView {
 			c.outByCall[l.call] = codexShot{at: at, n: n}
 		}
-		if l.call == c.last && len(c.pending) > 0 {
-			for _, v := range c.pending {
-				c.shots[v.off] = codexShot{at: at, n: n, views: c.pending}
-			}
-			c.pending = nil
+		waits := c.open[l.call]
+		delete(c.open, l.call)
+		var views []codexRead
+		if l.call == c.last {
+			views, c.pending = c.pending, nil
 		}
-		if waits := c.open[l.call]; waits != "" && l.yielded == "" {
+		if l.yielded != "" {
+			// A script can yield again before showing any of its pictures.
+			c.running[l.yielded] = append(c.running[l.yielded], views...)
+			return
+		}
+		if waits != "" {
+			views = append(c.running[waits], views...)
 			delete(c.running, waits)
 		}
-		delete(c.open, l.call)
-		if l.yielded != "" {
-			c.running[l.yielded] = true
+		for _, v := range views {
+			c.shots[v.off] = codexShot{at: at, n: n, views: views}
 		}
 	}
 }
@@ -478,14 +603,13 @@ func (f *File) codexWhere(r io.ReaderAt, e entry) (codexShot, error) {
 	if ok {
 		return s, nil
 	}
-	for _, v := range c.pending {
-		if v.off == e.off {
-			return codexShot{}, ErrNotYet
-		}
+	same := func(v codexRead) bool { return v.off == e.off }
+	if slices.ContainsFunc(c.pending, same) {
+		return codexShot{}, ErrNotYet
 	}
-	for _, vs := range c.byCall {
-		for _, v := range vs {
-			if v.off == e.off {
+	for _, groups := range []map[string][]codexRead{c.byCall, c.running} {
+		for _, views := range groups {
+			if slices.ContainsFunc(views, same) {
 				return codexShot{}, ErrNotYet
 			}
 		}
@@ -493,24 +617,30 @@ func (f *File) codexWhere(r io.ReaderAt, e entry) (codexShot, error) {
 	return codexShot{}, ErrNoImage
 }
 
-// Match recorded images to views: verify direct uploads by SHA-256 first, then fall back to
-// positional order for remaining non-upload views when the call is unambiguous and counts match.
+// Match uploads by SHA-256 and shortened MCP pictures by their surviving
+// base64. Only ordinary unverified views can fall back to positional order.
 func (c *codexViews) match(r io.ReaderAt, s codexShot, uploadSum func(string, int64) string) error {
-	ambiguousCell := s.views[0].verify
+	ambiguousCell := slices.ContainsFunc(s.views, func(v codexRead) bool { return v.verify })
 	bySum := make(map[string][]int64)
-	verified := make(map[int64]bool)
-	if uploadSum != nil && (len(s.views) > 1 || ambiguousCell) {
-		for _, v := range s.views {
+	var prefixes, leftViews []codexRead
+	for _, v := range s.views {
+		if v.prefix != "" {
+			prefixes = append(prefixes, v)
+			continue
+		}
+		if uploadSum != nil && (len(s.views) > 1 || ambiguousCell) {
 			if sum := uploadSum(v.path, v.time); sum != "" {
 				bySum[sum] = append(bySum[sum], v.off)
-				verified[v.off] = true
+				continue
 			}
 		}
+		leftViews = append(leftViews, v)
 	}
 	var images []api.Image
-	if !ambiguousCell || len(bySum) > 0 {
+	keep := len(bySum) > 0 || len(prefixes) > 0
+	if !ambiguousCell || keep {
 		var err error
-		images, err = s.pictures(r, len(bySum) > 0)
+		images, err = s.pictures(r, keep)
 		if err != nil {
 			return err
 		}
@@ -518,43 +648,48 @@ func (c *codexViews) match(r io.ReaderAt, s codexShot, uploadSum func(string, in
 	for _, v := range s.views {
 		delete(c.shots, v.off)
 	}
-	matchedView := make(map[int64]bool)
-	matchedImg := make(map[int]bool)
+	matched := make(map[int]bool)
+	bind := func(off int64, i int) {
+		matched[i] = true
+		img := images[i]
+		c.shots[off] = codexShot{at: s.at, n: s.n, index: i, info: api.Image{Mime: img.Mime, W: img.W, H: img.H, Later: true}}
+	}
 	if len(bySum) > 0 {
 		for i, img := range images {
 			h := sha256.New()
 			if _, err := io.Copy(h, base64.NewDecoder(base64.StdEncoding, strings.NewReader(img.Data))); err != nil {
 				continue
 			}
-			offsets := bySum[hex.EncodeToString(h.Sum(nil))]
-			if len(offsets) == 0 {
-				continue
-			}
-			matchedImg[i] = true
-			for _, off := range offsets {
-				matchedView[off] = true
-				c.shots[off] = codexShot{at: s.at, n: s.n, index: i, info: api.Image{Mime: img.Mime, W: img.W, H: img.H, Later: true}}
+			for _, off := range bySum[hex.EncodeToString(h.Sum(nil))] {
+				bind(off, i)
 			}
 		}
 	}
-	if !ambiguousCell {
-		var leftViews []codexRead
-		for _, v := range s.views {
-			if !matchedView[v.off] && !verified[v.off] {
-				leftViews = append(leftViews, v)
+	for _, v := range prefixes {
+		index := -1
+		var seen string
+		for i, img := range images {
+			if !strings.HasPrefix(img.Data, v.prefix) {
+				continue
+			}
+			if seen != "" && img.Data != seen {
+				index = -1 // different pictures share this prefix
+				break
+			}
+			seen = img.Data
+			if !matched[i] && index < 0 {
+				index = i
 			}
 		}
-		var leftImgs []int
+		if index >= 0 {
+			bind(v.off, index)
+		}
+	}
+	if !ambiguousCell && len(leftViews) > 0 && len(leftViews) == len(images)-len(matched) {
 		for i := range images {
-			if !matchedImg[i] {
-				leftImgs = append(leftImgs, i)
-			}
-		}
-		if len(leftViews) > 0 && len(leftViews) == len(leftImgs) {
-			for k, v := range leftViews {
-				i := leftImgs[k]
-				img := images[i]
-				c.shots[v.off] = codexShot{at: s.at, n: s.n, index: i, info: api.Image{Mime: img.Mime, W: img.W, H: img.H, Later: true}}
+			if !matched[i] {
+				bind(leftViews[0].off, i)
+				leftViews = leftViews[1:]
 			}
 		}
 	}
@@ -572,7 +707,7 @@ func (s codexShot) pictures(r io.ReaderAt, keep bool) ([]api.Image, error) {
 // What a rollout line is to codexViews.
 const (
 	codexOther  = iota
-	codexView   // an ImageView completed
+	codexView   // an ImageView or a shortened MCP picture
 	codexCall   // a tool call the model made (a script's, or another's)
 	codexOutput // a call's output, as the model was given it
 	codexEnd    // a turn began or ended: no call of the one before is open
@@ -581,9 +716,10 @@ const (
 
 // codexStepLine is a rollout line as codexViews reads it.
 type codexStepLine struct {
-	kind int
-	call string // a call's, output's, or ImageView's id
-	view bool   // codexCall for direct view_image tool
+	kind   int
+	call   string // a call's, output's, or ImageView's id
+	view   bool   // codexCall for direct view_image tool
+	prefix string
 	// cell: the script cell a wait call takes up; yielded: the cell an output says goes on.
 	cell, yielded string
 	path          string
@@ -613,13 +749,16 @@ func codexStep(line []byte, whole bool) codexStepLine {
 		Timestamp string `json:"timestamp"`
 		Type      string `json:"type"`
 		Payload   struct {
-			Type      string                          `json:"type"`
-			Name      string                          `json:"name"`
-			CallID    string                          `json:"call_id"`
-			Arguments string                          `json:"arguments"`
-			Input     string                          `json:"input"`
-			Item      struct{ Type, ID, Path string } `json:"item"`
-			Output    outputHead                      `json:"output"`
+			Type      string `json:"type"`
+			Name      string `json:"name"`
+			CallID    string `json:"call_id"`
+			Arguments string `json:"arguments"`
+			Input     string `json:"input"`
+			Item      struct {
+				Type, ID, Path string
+				Result         *codexResult
+			} `json:"item"`
+			Output outputHead `json:"output"`
 		} `json:"payload"`
 	}
 	if json.Unmarshal(line, &l) != nil {
@@ -627,6 +766,10 @@ func codexStep(line []byte, whole bool) codexStepLine {
 	}
 	p := l.Payload
 	switch {
+	case l.Type == "event_msg" && p.Type == "item_completed" && p.Item.Type == "McpToolCall":
+		if result := p.Item.Result.wrapped(false); result != nil && result.prefix != "" {
+			return codexStepLine{kind: codexView, call: p.Item.ID, prefix: result.prefix}
+		}
 	case l.Type == "event_msg" && p.Type == "item_completed" && p.Item.Type == "ImageView":
 		return codexStepLine{kind: codexView, call: p.Item.ID, path: codexImagePath(p.Item.Path), time: codexTime(l.Timestamp)}
 	case l.Type == "event_msg" && (p.Type == "task_started" || p.Type == "task_complete" || p.Type == "turn_aborted"):

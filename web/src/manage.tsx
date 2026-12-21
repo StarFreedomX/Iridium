@@ -38,21 +38,20 @@ import {
 import { createContext, Fragment, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { WinKeys } from "./appkey";
 import { AppDownloadPage } from "./appsettings";
-import { accessQ, HostRoster, isPersonLogin, linkAccessQ, MachineRoster, TIER_KEY } from "./machineroster";
+import { accessQ, HostRoster, isPersonLogin, linkAccessQ, MachineRoster, peerLoginsQ, TIER_KEY } from "./machineroster";
 import { ask, tellTint, useApp } from "./irapp";
 import { install, useInstall } from "./install";
 import { api, write } from "./api/client";
-import type { ActorInfo, ActorList, Agent, AgentQuota, App, Computer, ExecAgent, Joined, Login, MachineGrant, MachineMember, Need, PendingInvite, SecretInfo, ServerLink } from "./api/types.gen";
+import { AllHarness, type ActorInfo, type ActorList, type Agent, type AgentQuota, type App, type Computer, type ExecAgent, type Joined, type LinkDirectPatch, type LinkDirectSettings, type Login, type MachineMember, type Need, type PendingInvite, type SecretInfo, type ServerLink, type Color, type Role } from "./api/types.gen";
 import { AddComputer, ComputerFolders, joinCodeAhead, clock, ofWeb, PasskeyList, passkeysQ, Rename, usePasskeys, revoke, systems, useFacePick, useGrant } from "./apps";
 import { MainKey, SecondKey } from "./card";
 import { ConfirmCard } from "./confirms";
-import { useAgentAbout, useOffers } from "./offers";
 import { deleteSecret, SecretsPane, secretLine, useMasterOf } from "./credentials";
 import { adminBash, canUseAll, isComputer, isMaster, manages as managesApps, NO_ME, secretsQ, useAgents, useApps, useHostAccess, useMe, useSettings, useUpdate } from "./data";
 import { modeName } from "./modes";
 import { Pills } from "./pills";
 import { setTint, type Tint, useTint } from "./tint";
-import { ColorDots } from "./colors";
+import { ColorDots, Marked } from "./colors";
 import { mayShell } from "./tty/open";
 import { TermRows } from "./tty/rows";
 import { AuthenticatorFold, AuthenticatorState, DevicesCount, DevicesFold, devicesQ } from "./devices";
@@ -69,8 +68,9 @@ import type { Program } from "./programs";
 import { planName, useQuota } from "./quota";
 import { StorageRows, storageQ } from "./storage";
 import { ahead, useAhead } from "./prefetch";
-import { openHome, type SettingsTab } from "./route";
-import { rolePeers, rolesBoardAhead, useRoles } from "./roles";
+import { go, openHome, type SettingsTab } from "./route";
+import { isDecor, rolePeers, rolesBoardAhead, useRoles } from "./roles";
+import { Choose } from "./choose";
 import { onRolesOpen, roleShown, showRole } from "./rolesopen";
 import { RoleBoard } from "./roleboard";
 import { secretNow, showSecret, useSecret } from "./secrets";
@@ -79,10 +79,10 @@ import { useConfirms } from "./store";
 import { errText, nameError, toast } from "./toast";
 import { AGENTS, agentName, ago, Avatar, AvatarKey, cn, CopyKey, FaceChangeOver, fine, IconKey, Logo, PeerFace, PHONE, ServerFace, SureKey, Switch, Tip, useLongPress, useMedia, useSure } from "./ui";
 import { useQuery } from "./api/query";
-import { AccessFields, AccessPopover, BindPicker, type BindTo, canEditAccess, grantOfTier, GroupChip, GroupMark, LinkGroupPicker, LinkGroupStrip, LoginAccess, tierLabel, useShownGroups } from "./guest";
+import { AccessPopover, BindPicker, type BindTo, canEditAccess, GroupChip, LinkGroupStrip, LoginAccess, tierLabel, useShownGroups } from "./guest";
 import { actorsQ } from "./actors";
-import { Chips, FoldCard, KindChip, LinkMembers, LocalMembers, rowOf, RunPill, Summary } from "./members";
-import { ComputerFace } from "./machines";
+import { FoldCard, KindChip, LinkMembers, LocalMembers, Rights, rowOf, RunPill, Summary, type Row } from "./members";
+import { ComputerFace, LINK_COLOR } from "./machines";
 import { CacheTotal } from "./device/total";
 import { CacheRows } from "./device/page";
 import { ahead as cacheAhead } from "./device/state";
@@ -1715,7 +1715,13 @@ function MembersOverviewPage({
                 defaultOpen={focusKey === key}
                 faint={!connected}
                 bodyClass="pr-3 pb-3 pl-3 sm:pl-[52px]"
-                extra={{ "data-flip": `item:${key}`, ...ahead(() => void qc.prefetchQuery(linkAccessQ(l.id))) }}
+                extra={{
+                  "data-flip": `item:${key}`,
+                  ...ahead(() => {
+                    void qc.prefetchQuery(linkAccessQ(l.id));
+                    if (l.app) void qc.prefetchQuery(peerLoginsQ(l.app));
+                  }),
+                }}
                 head={
                   <>
                     <span className={cn("inline-flex shrink-0 rounded-full transition-[opacity,filter] duration-(--dur-2)", !connected && "opacity-50 grayscale")}>
@@ -1746,6 +1752,7 @@ function BotsPage({ apps, appLogins, focusBot }: { apps: App[]; appLogins: (id: 
   const me = useMe().data;
   const manages = managesApps(me);
   const nav = useContext(Nav);
+  const sorted = [...apps].sort((a, b) => (b.createdAt ?? 0) - (a.createdAt ?? 0) || a.id.localeCompare(b.id));
   return (
     <div className="flex flex-col">
       <Head
@@ -1760,11 +1767,11 @@ function BotsPage({ apps, appLogins, focusBot }: { apps: App[]; appLogins: (id: 
         }
       />
       <Block>
-        {apps.length === 0 ? (
+        {sorted.length === 0 ? (
           <p className="m-0 px-2.5 py-2 text-xs text-ink-3">{t("manage.none")}</p>
         ) : (
           <div className="flex flex-col gap-1">
-            {apps.map((a) => (
+            {sorted.map((a) => (
               <BotFoldCard key={a.id} a={a} logins={appLogins(a.id)} defaultOpen={focusBot === a.id} />
             ))}
           </div>
@@ -1777,8 +1784,20 @@ function BotsPage({ apps, appLogins, focusBot }: { apps: App[]; appLogins: (id: 
 function BotFoldCard({ a, logins, defaultOpen }: { a: App; logins: Login[]; defaultOpen?: boolean }) {
   const me = useMe().data;
   const qc = useQueryClient();
+  const canEdit = !!me && (me.admin || a.owner?.id === me.login);
   const face = useFacePick((b) => api.profile({ avatar: b }, a.id).then(() => qc.invalidateQueries({ queryKey: ["apps"] })));
   const [saving, setSaving] = useState(false);
+  const [allChannels, setAllChannels] = useState(false);
+  // Its colour as picked, before the list says it again.
+  const [color, setColor] = useState<Color | "">(a.color ?? "");
+  const paint = (c: Color | "") => {
+    const was = color;
+    setColor(c);
+    api.appColor(a.id, c).then(
+      () => qc.invalidateQueries({ queryKey: ["apps"] }),
+      (e) => (setColor(was), toast(t("role.colour"), { error: true, description: errText(e) })),
+    );
+  };
   const sure = useSure(() => void revoke(qc, a.id, a.name));
   const external = !a.host && !a.web && !isComputer(a) && a.type !== "iridium";
   const secret = useSecret();
@@ -1801,6 +1820,9 @@ function BotFoldCard({ a, logins, defaultOpen }: { a: App; logins: Login[]; defa
     }
   };
   const off = !a.online && !a.runAs;
+  const channels = a.channels ?? [];
+  const shownChannels = allChannels ? channels : channels.slice(0, 4);
+  const ownerAvatar = (useApps().data?.logins ?? []).find((l) => l.id === a.owner?.id)?.avatar;
   return (
     <>
       {face.crop}
@@ -1811,41 +1833,50 @@ function BotFoldCard({ a, logins, defaultOpen }: { a: App; logins: Login[]; defa
         defaultOpen={!!defaultOpen || !!tok}
         bodyClass="pr-3 pb-3 pl-3 sm:pl-[52px]"
         head={
-          <>
+          <span className="flex min-h-[36px] min-w-0 flex-1 items-center gap-2.5">
             <span className={cn("inline-flex shrink-0 rounded-full transition-[opacity,filter] duration-(--dur-2)", off && "opacity-50 grayscale")}>
-              <Avatar src={a.avatar} name={a.name} size={FACE} />
+              <Avatar src={a.avatar} name={a.name} size={FACE} type="bot" />
             </span>
             <span className="flex min-w-0 flex-1 flex-col">
-              <span className={cn("truncate text-sm leading-5", off && "text-ink-3")}>{a.name}</span>
+              <span className={cn("flex min-w-0 text-sm leading-5", off && "text-ink-3")}>
+                <Marked color={a.color || undefined}>{a.name}</Marked>
+              </span>
               <span className="no-bar flex h-[18px] items-center gap-2 overflow-x-auto text-[11.5px] whitespace-nowrap text-ink-3">
-                <PeerSeen a={a} />
-                {a.owner && <span>{t("actors.creator", { name: a.owner.name })}</span>}
+                <span>{a.online ? t("bot.online") : t("bot.offline")}</span>
+                <span>{a.owner ? t("actors.creator", { name: a.owner.name }) : t("bot.noOwner")}</span>
               </span>
             </span>
             {a.runAs ? <RunPill holder={a.runAs} /> : a.online ? <span className="size-1.5 shrink-0 rounded-full bg-run" aria-hidden /> : null}
-          </>
+          </span>
         }
       >
-        {me?.admin && (
+        {canEdit && (
           <div className="flex items-center gap-2.5 px-2 py-1.5">
-            <AvatarKey label={t("term.avatar")} onClick={face.open} src={a.avatar} name={a.name} size={28} />
+            <AvatarKey label={t("term.avatar")} onClick={face.open} src={a.avatar} name={a.name} size={32} type="bot" />
             <Name id={a.id} name={a.name} />
           </div>
         )}
-        {a.owner && (
-          <Field label={t("actors.creatorLabel")}>
-            <span className="flex items-center gap-1.5 text-sm">
-              <Avatar src={(useApps().data?.logins ?? []).find((l) => l.id === a.owner?.id)?.avatar} name={a.owner.name} size={18} pattern={a.owner.id} />
-              <span>{a.owner.name}</span>
-            </span>
+        {canEdit && (
+          <Field label={t("role.colour")}>
+            <ColorDots value={color || undefined} onChange={paint} />
           </Field>
         )}
+        <Field label={t("actors.creatorLabel")}>
+          {a.owner ? (
+            <span className="flex items-center gap-1.5 text-sm">
+              <Avatar src={ownerAvatar} name={a.owner.name} size={18} pattern={a.owner.id} />
+              <span>{a.owner.name}</span>
+            </span>
+          ) : (
+            <span className="text-sm text-ink-3">{t("bot.noOwner")}</span>
+          )}
+        </Field>
         {a.runAs && (
           <Field label={t("actors.runAccess")}>
             <RunPill holder={a.runAs} showChannel />
           </Field>
         )}
-        {me?.admin && (
+        {canEdit && (
           <>
             <Field label={t("manage.endpoint")}>
               <span className="min-w-0 truncate font-mono text-xs text-ink-2 select-all">{origin}</span>
@@ -1875,6 +1906,27 @@ function BotFoldCard({ a, logins, defaultOpen }: { a: App; logins: Login[]; defa
             )}
           </>
         )}
+        {channels.length > 0 && (
+          <Field label={t("bot.channels")}>
+            <div className="flex min-w-0 flex-wrap items-center gap-1">
+              {shownChannels.map((ch) => (
+                <button
+                  key={ch.id}
+                  type="button"
+                  onClick={() => go({ name: "chat", id: ch.id })}
+                  className="g-press flex h-6 max-w-44 items-center gap-1 rounded-md px-2 text-xs text-ink-2 hover:g-picked hover:text-ink"
+                >
+                  <span className="truncate">{ch.name || ch.id}</span>
+                </button>
+              ))}
+              {!allChannels && channels.length > 4 && (
+                <button type="button" onClick={() => setAllChannels(true)} className="g-press h-6 rounded-md px-2 text-xs text-ink-3 hover:g-picked hover:text-ink">
+                  {t("bot.moreChannels", { n: channels.length - 4 })}
+                </button>
+              )}
+            </div>
+          </Field>
+        )}
         {me?.admin && external && (
           <Field label={t("apps.managedLogins")}>
             <Switch label={t("apps.managedLogins")} on={!!a.managedLogins} disabled={saving} onChange={(on) => void toggleManaged(on)} />
@@ -1898,10 +1950,10 @@ function BotFoldCard({ a, logins, defaultOpen }: { a: App; logins: Login[]; defa
             ))}
           </div>
         )}
-        {me?.admin && (
+        {canEdit && (
           <div className="mt-2 flex justify-end border-t border-edge pt-2">
             <button type="button" onClick={sure.press} onBlur={sure.disarm} className={cn("g-press h-7 rounded-md px-2.5 text-xs text-err hover:bg-err/10", sure.armed && "g-picked font-medium")}>
-              {sure.armed ? t("term.revokeSure") : t("apps.deleteApp")}
+              {sure.armed ? t("bot.deleteSure") : t("bot.delete")}
             </button>
           </div>
         )}
@@ -2018,14 +2070,24 @@ export function NewInvite({ done }: { done: (id?: string) => void }) {
   const qc = useQueryClient();
   const [name, setName] = useState("");
   const me = useMe().data;
-  const [grant, setGrant] = useState<MachineGrant>(() => (isMaster(me) || !!me?.admin ? grantOfTier("admin") : grantOfTier("user")));
+  const groups = useShownGroups();
+  const [row, setRow] = useState<Row>(() =>
+    isMaster(me) || !!me?.admin
+      ? { admin: true, all: true, guilds: [], harness: [AllHarness], shareLink: true }
+      : { admin: false, all: !!me?.all, guilds: [], harness: [], shareLink: false },
+  );
   const [busy, setBusy] = useState(false);
-  const ok = !!grant.admin || !!grant.bash || !!grant.all || !!grant.guilds?.length || (!me?.admin && !me?.bash && !me?.guilds?.length);
+  const ok = row.admin || row.harness.length > 0 || row.all || row.guilds.length > 0 || (!me?.admin && !me?.bash && !me?.guilds?.length);
   const make = async () => {
     if (!ok) return;
     setBusy(true);
     try {
-      const inv = await api.invite(name.trim(), grant);
+      const inv = await api.invite(name.trim(), {
+        admin: row.admin,
+        all: row.all,
+        guilds: row.all ? [] : row.guilds,
+        harness: row.harness,
+      });
       showSecret({ invite: inv, at: HERE });
       await qc.invalidateQueries({ queryKey: ["apps"] });
       done(inv.id);
@@ -2047,7 +2109,18 @@ export function NewInvite({ done }: { done: (id?: string) => void }) {
         <Field label={t("term.name")}>
           <input autoFocus={fine()} value={name} maxLength={12} onChange={(e) => setName(e.target.value)} aria-label={t("term.name")} className="no-ring h-9 w-full min-w-0 rounded-md g-field px-2.5 text-sm placeholder:text-ink-3" />
         </Field>
-        <AccessFields value={grant} set={setGrant} />
+      </Block>
+      <Block>
+        <div className="px-2.5 pb-1">
+          <Rights
+            kind="person"
+            row={row}
+            put={(p) => setRow((prev) => ({ ...prev, ...p }))}
+            kinds={AGENTS}
+            groups={groups}
+            groupIds={groups.map((g) => g.id)}
+          />
+        </div>
       </Block>
       <div className="flex justify-end gap-2 pt-3">
         <SecondKey onClick={() => done()}>{t("me.cancel")}</SecondKey>
@@ -2241,11 +2314,22 @@ function PasskeysFold({ login }: { login: Login }) {
  *  done: the row made ("p:…"). */
 function NewApp({ done }: { done: (row?: string) => void }) {
   const qc = useQueryClient();
+  const me = useMe().data;
   const [name, setName] = useState("");
+  const [color, setColor] = useState<Color | "">("");
   const [busy, setBusy] = useState(false);
   // Its face, picked (and cropped) before it is made: given to it as it is made.
   const [face, setFace] = useState<{ blob: Blob; url: string } | null>(null);
   const pick = useFacePick(async (b) => setFace((old) => (old && URL.revokeObjectURL(old.url), { blob: b, url: URL.createObjectURL(b) })));
+  // A decor card: its name, colour and picture filled in; the picture copied as it is made.
+  const decors = useRoles().filter(isDecor);
+  const [decor, setDecor] = useState<Role | null>(null);
+  const take = (id: string) => {
+    const d = decors.find((r) => r.id === id) ?? null;
+    setDecor(d);
+    if (d?.agentName) setName(d.agentName);
+    setColor(d?.color ?? "");
+  };
   const ready = !!name.trim();
   const make = async () => {
     if (!ready) return;
@@ -2253,7 +2337,7 @@ function NewApp({ done }: { done: (row?: string) => void }) {
     try {
       // A face still being cropped: as it is framed (not lost for want of 完成).
       const avatar = (await pick.finish()) ?? face?.blob;
-      const tok = await api.makeApp(name.trim());
+      const tok = await api.makeApp(name.trim(), { ...(color ? { color } : {}), ...(decor ? { decor: decor.id } : {}) });
       if (avatar) await api.profile({ avatar }, tok.app.id).catch((e) => toast(t("term.avatar"), { error: true, description: errText(e) }));
       showSecret({ token: tok, at: HERE });
       await qc.invalidateQueries({ queryKey: ["apps"] });
@@ -2271,13 +2355,34 @@ function NewApp({ done }: { done: (row?: string) => void }) {
         void make();
       }}
     >
-      <Head avatar={<AvatarKey label={t("term.avatar")} onClick={pick.open} src={face?.url} name={name.trim() || "?"} size={40} />} name="Satori Bot" />
+      <Head avatar={<AvatarKey label={t("term.avatar")} onClick={pick.open} src={face?.url ?? decor?.avatar} name={name.trim() || "?"} size={40} type="bot" />} name={t("bot.newTitle")} />
       {pick.crop}
       {pick.input}
       <Block>
+        {decors.length > 0 && (
+          <Field label={t("bot.decor")}>
+            <Choose
+              value={decor?.id ?? ""}
+              label={t("bot.decor")}
+              onChange={take}
+              options={[{ value: "", label: t("manage.none") }, ...decors.map((d) => ({ value: d.id, label: d.agentName || d.id, ...(d.folder ? { group: d.folder } : {}) }))]}
+            />
+          </Field>
+        )}
         <Field label={t("term.name")}>
           <input autoFocus={fine()} value={name} maxLength={32} onChange={(e) => setName(e.target.value)} aria-label={t("term.name")} className="no-ring h-9 w-full min-w-0 rounded-md g-field px-2.5 text-sm" />
         </Field>
+        <Field label={t("role.colour")}>
+          <ColorDots value={color || undefined} onChange={setColor} />
+        </Field>
+        {me && (
+          <Field label={t("actors.creatorLabel")}>
+            <span className="flex items-center gap-1.5 text-sm text-ink-2">
+              <Avatar src={me.avatar} name={me.name} size={18} pattern={me.id} />
+              <span>{me.name}</span>
+            </span>
+          </Field>
+        )}
       </Block>
       <div className="flex justify-end gap-2 pt-3">
         <SecondKey onClick={() => done()}>{t("me.cancel")}</SecondKey>
@@ -2313,10 +2418,7 @@ function NewLink({ done }: NewLinkProps) {
   const canAdmin = isMaster(me) || !!me?.admin;
   const [url, setUrl] = useState("");
   const [busy, setBusy] = useState(false);
-  const { chosen, rows: offerRows } = useOffers(undefined, undefined, useAgentAbout());
   const [mode, setMode] = useState<"one" | "two">("one");
-  const [all, setAll] = useState(false);
-  const [groups, setGroups] = useState<number[]>([]);
   const [initUsers, setInitUsers] = useState<MachineMember[]>([]);
   const [whoInput, setWhoInput] = useState("");
   const [roleInput, setRoleInput] = useState<"admin" | "user">(() => (canAdmin ? "admin" : "user"));
@@ -2336,9 +2438,6 @@ function NewLink({ done }: NewLinkProps) {
       const l = await api.newLink({
         v: 2,
         url: address(url),
-        offered: chosen,
-        all,
-        groups: all ? [] : groups,
         ...(mode === "two" ? { back: {} } : {}),
         ...(initUsers.length ? { users: initUsers } : {}),
       });
@@ -2399,19 +2498,6 @@ function NewLink({ done }: NewLinkProps) {
             })}
           </div>
         </div>
-      </Block>
-      <Block title={t("manage.shared")}>
-        <PartLabel label="Agent" />
-        {offerRows}
-        <PartLabel label={t("link.groups")} />
-        <LinkGroupPicker
-          all={all}
-          picked={groups}
-          onChange={(next) => {
-            setAll(next.all);
-            setGroups(next.groups);
-          }}
-        />
       </Block>
       <Block title={t("link.initUsers")} note={t("groups.optional")}>
         {initUsers.map((u) => (
@@ -2513,12 +2599,89 @@ function LinkState({ l, peer }: { l: ServerLink; peer?: App }) {
   if (l.taken && l.takenOwn) return <span className="truncate text-err">{t("link.takenOwn", { name: l.name })}</span>;
   if (l.taken) return <span className="truncate text-err">{t("link.takenHere", { name: l.name })}</span>;
   if (peer?.old) return <span className="truncate text-err">{oldText(peer.old)}</span>;
+  if (!l.connected && l.updating) {
+    return (
+      <>
+        <span className="size-1.5 shrink-0 rounded-full" style={{ background: LINK_COLOR.updating }} aria-hidden />
+        {t("top.updating")}
+      </>
+    );
+  }
   if (!l.connected) return <>{t(l.error ? "status.offline" : "top.connecting")}</>;
   return (
     <>
       <span className="size-1.5 shrink-0 rounded-full bg-run" aria-hidden />
-      {t("link.connected")}
+      {linkPathText(l.path, l.latency) || t("link.connected")}
     </>
+  );
+}
+
+function linkPathText(path?: string, latency?: number): string {
+  if (path === "direct") return latency && latency > 0 ? t("link.directMs", { ms: latency }) : t("link.direct");
+  if (path === "public") return latency && latency > 0 ? t("link.publicMs", { ms: latency }) : t("link.public");
+  return "";
+}
+
+/** Shared display label for a LAN network or active direct route: optional system name, CIDR address(es), and NIC name(s). */
+function DirectNetLabel({ name, addrs, iface, fallback }: { name?: string; addrs?: string[]; iface?: string; fallback?: string }) {
+  const addrText = addrs?.filter(Boolean).join(" ") || "";
+  const primary = addrText || (!name ? fallback : "") || "";
+  return (
+    <span className="no-bar flex min-w-0 items-baseline gap-2 overflow-x-auto whitespace-nowrap">
+      {name && <span className="text-sm">{name}</span>}
+      {primary && <span className={cn("tabular-nums", name ? "text-xs text-ink-2" : "text-sm")}>{primary}</span>}
+      {iface && <span className="text-xs text-ink-3">{iface}</span>}
+    </span>
+  );
+}
+
+function LinkDirectBlock({ ld }: { ld: LinkDirectSettings }) {
+  const qc = useQueryClient();
+  const [busy, setBusy] = useState(false);
+  const save = (patch: LinkDirectPatch) => {
+    setBusy(true);
+    void api.putSettings({ linkDirect: patch }).then(
+      (got) => (setBusy(false), qc.setQueryData(["settings"], got)),
+      (e) => (setBusy(false), toast(t("link.directTitle"), { error: true, description: errText(e) })),
+    );
+  };
+  const current = ld.on && !ld.anynet ? (ld.current ?? []) : [];
+  return (
+    <Block>
+      <Field label={t("link.directTitle")}>
+        <Switch on={ld.on} disabled={busy} onChange={(on) => save({ on })} label={t("link.directTitle")} />
+      </Field>
+      {current.length > 0 && (
+        <>
+          <PartLabel label={t("link.allowNet")} />
+          {current.map((n) => {
+            const trusted = ld.nets.some((x) => x.gw === n.gw);
+            // Display name comes strictly from the live snapshot (never old ld.nets[].name).
+            const netLabel = n.name || n.addrs?.filter(Boolean).join(" ") || n.gw;
+            return (
+              <div key={n.gw} className="flex min-h-10 min-w-0 items-center justify-between gap-3 px-2.5 pointer-coarse:min-h-11">
+                <DirectNetLabel name={n.name} addrs={n.addrs} iface={n.if} fallback={n.gw} />
+                {n.auto ? (
+                  <span className="shrink-0 text-xs text-ink-3">{t("link.privateNet")}</span>
+                ) : (
+                  <span className="shrink-0">
+                    <Switch
+                      on={trusted}
+                      disabled={busy}
+                      label={`${t("link.allowNet")} ${netLabel}`}
+                      onChange={(on) => {
+                        const rest = ld.nets.filter((x) => x.gw !== n.gw);
+                        save({ nets: on ? [...rest, { gw: n.gw, ...(n.name ? { name: n.name } : {}) }] : rest });
+                      }}
+                    />
+                  </span>
+                )}
+              </div>
+            );
+          })}
+        </>
+      )}
+    </Block>
   );
 }
 
@@ -2548,6 +2711,7 @@ function LinksPage({
   const qc = useQueryClient();
   const me = useMe().data;
   const bash = adminBash(me);
+  const ld = useSettings().data?.linkDirect;
   const listRef = useRef<HTMLDivElement>(null);
   const moves = useMoves(listRef);
   moves(linkRows.map((r) => r.peerId).join(","));
@@ -2574,6 +2738,7 @@ function LinksPage({
           </span>
         }
       />
+      {bash && ld && <LinkDirectBlock ld={ld} />}
       <section aria-label="Link">
         {linkRows.length === 0 ? (
           <Block>
@@ -2603,15 +2768,10 @@ function LinkFoldCard({
   onReorder: (fromId: string, toId: string, edge: Edge) => void;
   autoOpen?: boolean;
 }) {
-  const nav = useContext(Nav);
   const me = useMe().data;
   const bash = adminBash(me);
-  const manages = managesApps(me);
   const qc = useQueryClient();
   const source = useUpdate().data?.source;
-  const shownGroups = useShownGroups();
-  const kindsInfo = useAgents().data ?? [];
-  const offerableKinds = kindsInfo.filter((x) => !x.missing && x.canLink !== false).map((x) => x.agent);
   const l = entry.link;
   const peer = entry.peer;
 
@@ -2706,22 +2866,13 @@ function LinkFoldCard({
     }
   };
 
-  // Reverse outbound share offer drawer state for inbound-only Links (kumo #987).
-  const [offering, setOffering] = useState(false);
-  const [offerAgents, setOfferAgents] = useState<string[]>([]);
-  const [offerAll, setOfferAll] = useState(false);
-  const [offerGroups, setOfferGroups] = useState<number[]>([]);
+  // Reverse outbound Link offer for inbound-only connections.
   const [offerBusy, setOfferBusy] = useState(false);
   const sendOffer = async () => {
     if (!peer || offerBusy) return;
     setOfferBusy(true);
     try {
-      await api.offerReverseLink(peer.id, {
-        harness: offerAgents,
-        all: offerAll,
-        groups: offerAll ? [] : offerGroups,
-      });
-      setOffering(false);
+      await api.offerReverseLink(peer.id, {});
       await qc.invalidateQueries({ queryKey: ["apps"] });
     } catch (e) {
       toast(t("link.offerBack"), { error: true, description: errText(e) });
@@ -2770,13 +2921,13 @@ function LinkFoldCard({
       : {}),
   };
 
-  const offered = (scope?.offered ?? []).map((o) => o.agent).filter((a): a is Agent => !!a);
   const ended = !!l?.pairing && l.pairing !== "pending" && l.pairing !== "asking";
   const nameConflict = l?.pairing === "refused" && (l.refusal === "name_taken" || l.refusal === "bad_name");
   const received = peer?.received;
   const on = scope?.on !== false;
-  const hasOutboundShares = !!l && !l.pairing && (offered.length > 0 || !!scope?.all || (scope?.groups?.length ?? 0) > 0);
-  const isInboundUnshared = (!l || (!l.url && !hasOutboundShares)) && !l?.pairing && !!peer;
+  const activePath = entry.online ? (l?.path || peer?.path) : undefined;
+  const activeVia = activePath === "direct" ? (l?.path === "direct" ? l.via : peer?.path === "direct" ? peer.via : undefined) : undefined;
+  const isInboundUnshared = !l && !!peer;
   const askKindChoices = (received?.offered?.length ? received.offered : AGENTS) as Agent[];
   const avatarNode = (
     <LinkPeerAvatar id={entry.peerId} avatar={entry.avatar} name={peerName} dir={entry.dir} online={!!entry.online} size={FACE} />
@@ -2858,6 +3009,16 @@ function LinkFoldCard({
         )}
       </Field>
 
+      <Field label={t("link.route")}>
+        {activePath === "direct" && activeVia ? (
+          <DirectNetLabel addrs={[activeVia.addr]} iface={activeVia.if} />
+        ) : activePath === "direct" ? (
+          t("link.direct")
+        ) : activePath === "public" ? (
+          t("link.public")
+        ) : null}
+      </Field>
+
       {l && (
         <Unfold open={ended}>
           <Field label={t("manage.pairing")}>
@@ -2877,92 +3038,31 @@ function LinkFoldCard({
         </Unfold>
       )}
 
-      {!l?.pairing && (
-        <Field label={t("link.dirOut", { name: peerName })}>
-          {hasOutboundShares && l ? (
-            <>
-              <button
-                type="button"
-                disabled={!manages || !nav.jump}
-                onClick={() => manages && nav.jump?.(`m:${l.id}`)}
-                className={cn("min-w-0 truncate text-left", manages && nav.jump && "g-press cursor-pointer hover:opacity-80")}
-              >
-                <Summary row={{ admin: false, all: !!scope?.all, guilds: scope?.groups ?? [], harness: offered, shareLink: false }} kinds={AGENTS} groups={shownGroups.length} />
-              </button>
-              {bash ? <Switch label={t("machines.on")} on={on} onChange={(v) => patch({ on: v })} /> : <span className="text-xs text-ink-3">{on ? t("manage.on") : t("manage.off")}</span>}
-            </>
-          ) : isInboundUnshared ? (
-            peer?.pendingOffer ? (
-              <>
-                <span className="text-xs text-need">{t("link.offerPending")}</span>
-                {bash && (
-                  <button type="button" disabled={offerBusy} onClick={() => void withdrawOffer()} className={cn(KEY, "h-7 px-2.5 text-xs")}>
-                    {t("link.askWithdraw")}
-                  </button>
-                )}
-              </>
-            ) : bash ? (
-              <>
-                <span className="text-xs text-ink-3">{t("link.notOpened")}</span>
-                <button type="button" onClick={() => setOffering((v) => !v)} className={cn(KEY, "h-7 px-2.5 text-xs", offering && "g-picked")}>
-                  {t("link.offerBack")}
-                </button>
-              </>
-            ) : (
-              <span className="text-xs text-ink-3">{t("link.notOpened")}</span>
-            )
-          ) : l && manages && nav.jump ? (
-            <button type="button" onClick={() => nav.jump?.(`m:${l.id}`)} className={cn(KEY, "h-7 gap-0.5 px-2.5 text-xs text-ink-2 hover:text-ink")}>
-              <span>{t("link.goConfigure")}</span>
-              <ChevronRight size={13} />
-            </button>
-          ) : (
-            <span className="text-xs text-ink-3">{t("manage.none")}</span>
-          )}
+      {l && !l.pairing && (
+        <Field label={t("machines.on")}>
+          {bash ? <Switch label={t("machines.on")} on={on} onChange={(v) => patch({ on: v })} /> : <span className="text-xs text-ink-3">{on ? t("manage.on") : t("manage.off")}</span>}
         </Field>
       )}
 
-      {isInboundUnshared && bash && !peer?.pendingOffer && (
-        <Unfold open={offering}>
-          <div className="my-1.5 flex flex-col gap-2 rounded-lg bg-paper/60 p-2.5 shadow-[inset_0_0_0_1px_var(--edge)]">
-            {offerableKinds.length > 0 && (
-              <div>
-                <div className="mb-1 text-[11px] font-medium text-ink-3">Harness</div>
-                <Chips
-                  label="Harness"
-                  options={offerableKinds as string[]}
-                  all={offerableKinds.every((k) => offerAgents.includes(k))}
-                  picked={offerAgents}
-                  set={(allOn, picked) => setOfferAgents(allOn ? (offerableKinds as string[]) : picked)}
-                  chip={(k, active, onClick) => <KindChip key={k} kind={k} on={active} {...(onClick ? { onClick } : {})} />}
-                />
-              </div>
-            )}
-            <div>
-              <div className="mb-1 text-[11px] font-medium text-ink-3">{t("members.groups")}</div>
-              <Chips
-                label={t("members.groups")}
-                options={shownGroups.map((g) => g.id)}
-                all={offerAll}
-                picked={offerGroups}
-                set={(allOn, picked) => {
-                  setOfferAll(allOn);
-                  setOfferGroups(allOn ? [] : picked);
-                }}
-                chip={(g, active, onClick) => {
-                  const w = g === "*" ? undefined : shownGroups.find((x) => x.id === g);
-                  return <GroupChip key={String(g)} on={active} {...(onClick ? { onClick } : {})} {...(w ? { face: <GroupMark w={w} /> } : {})} name={w ? w.name : t("members.all")} />;
-                }}
-              />
-            </div>
-            <div className="flex justify-end gap-2 pt-1">
-              <SecondKey onClick={() => setOffering(false)}>{t("me.cancel")}</SecondKey>
-              <MainKey busy={offerBusy} onClick={() => void sendOffer()}>
-                {t("link.offerSend")}
-              </MainKey>
-            </div>
-          </div>
-        </Unfold>
+      {isInboundUnshared && (
+        <Field label={t("link.back")}>
+          {peer?.pendingOffer ? (
+            <>
+              <span className="text-xs text-need">{t("link.offerPending")}</span>
+              {bash && (
+                <button type="button" disabled={offerBusy} onClick={() => void withdrawOffer()} className={cn(KEY, "h-7 px-2.5 text-xs")}>
+                  {t("link.askWithdraw")}
+                </button>
+              )}
+            </>
+          ) : bash ? (
+            <button type="button" disabled={offerBusy} onClick={() => void sendOffer()} className={cn(KEY, "h-7 px-2.5 text-xs")}>
+              {t("link.offerBack")}
+            </button>
+          ) : (
+            <span className="text-xs text-ink-3">{t("link.notOpened")}</span>
+          )}
+        </Field>
       )}
 
       {peer && received && (
@@ -3051,18 +3151,15 @@ export function LinkDetail({ l, peer }: { l?: ServerLink; peer?: App; peerLogins
   const nav = useContext(Nav);
   const me = useMe().data;
   const bash = adminBash(me);
-  const manages = managesApps(me);
   const qc = useQueryClient();
   const appsData = useApps().data;
   const logins = appsData?.logins ?? [];
   const allApps = appsData?.apps ?? [];
   const source = useUpdate().data?.source;
-  const shownGroups = useShownGroups();
   const [as, setAs] = useState(l?.as ?? "");
   const [latest, setLatest] = useState<{ source: ServerLink; value: ServerLink }>();
   const pendingPatch = useRef(0);
   const scope = l ? (latest?.source === l ? latest.value : l) : undefined;
-  const peerName = peer?.name || l?.name || "";
   const face = useFacePick((b) => (peer ? api.profile({ avatar: b }, peer.id).then(() => qc.invalidateQueries({ queryKey: ["apps"] })) : Promise.resolve()));
   const again = () =>
     l &&
@@ -3096,8 +3193,6 @@ export function LinkDetail({ l, peer }: { l?: ServerLink; peer?: App; peerLogins
       },
     );
   };
-  const offered = (scope?.offered ?? []).map((o) => o.agent).filter((a): a is Agent => !!a);
-  const outFolders = shownGroups.filter((g) => (scope?.groups ?? []).includes(g.id));
   const peerHasRoles = !!peer && rolePeers(allApps).some((p) => p.id === peer.id);
   useEffect(() => {
     if (l?.confirm) ask("confirm-link", l.id);
@@ -3191,19 +3286,10 @@ export function LinkDetail({ l, peer }: { l?: ServerLink; peer?: App; peerLogins
               )}
             </Field>
           )}
-          {l?.pairing === "pending" && scope && (
-            <>
-              <Field label="Agent">
-                <span className={cn("truncate text-sm", offered.length ? "text-ink" : "text-ink-3")}>
-                  {offered.length ? offered.map(agentName).join("、") : t("manage.none")}
-                </span>
-              </Field>
-              <Field label={t("link.groups")}>
-                <span className={cn("truncate text-sm", scope.all || scope.groups?.length ? "text-ink" : "text-ink-3")}>
-                  {scope.all ? t("link.groupsAll") : scope.groups?.length ? t("manage.count", { n: scope.groups.length }) : t("link.groupsNone")}
-                </span>
-              </Field>
-            </>
+          {l && scope && shared && (
+            <Field label={t("machines.on")}>
+              {bash ? <Switch label={t("machines.on")} on={on} onChange={(v) => patch({ on: v })} /> : <span className="text-[11px] text-ink-3">{on ? t("manage.on") : t("manage.off")}</span>}
+            </Field>
           )}
           {l && (
             <Unfold open={ended}>
@@ -3224,21 +3310,6 @@ export function LinkDetail({ l, peer }: { l?: ServerLink; peer?: App; peerLogins
             </Unfold>
           )}
           {peer && bash && !!source && <SyncSwitch app={peer.id} />}
-        </Block>
-      )}
-
-      {l && scope && shared && (
-        <Block
-          title={<LinkWay text={t("link.dirOut", { name: peerName })} mark={t("link.sharing")} />}
-          end={bash ? <Switch label={t("machines.on")} on={on} onChange={(v) => patch({ on: v })} /> : <span className="text-[11px] text-ink-3">{on ? t("manage.on") : t("manage.off")}</span>}
-        >
-          {/* Off: what it would share stays, faint. Full permission & default config live in 成员与 Bot. */}
-          {/* What it shares is set on its 全部账号 card (成员与 Bot): here, one line of it. */}
-          <div inert={!on || undefined} className={cn("flex flex-col transition-opacity duration-(--dur-2)", !on && "opacity-45")}>
-            <Field label={t("settings.membersAndBots")} {...(manages && nav.jump ? { onClick: () => nav.jump?.(`m:${l.id}`) } : {})}>
-              <Summary row={{ admin: false, all: !!scope.all, guilds: outFolders.map((g) => g.id), harness: offered, shareLink: false }} kinds={AGENTS} groups={shownGroups.length} />
-            </Field>
-          </div>
         </Block>
       )}
 
@@ -3508,6 +3579,14 @@ export function AppDetail({ a, logins }: { a: App; logins: Login[] }) {
 /** When an app was last seen; another Iridium's refused as of another version, that (App.old). */
 function PeerSeen({ a }: { a: App }) {
   if (a.old) return <span className="truncate text-err">{oldText(a.old)}</span>;
+  if (a.type === "iridium" && a.online && a.path) {
+    return (
+      <>
+        <span className="size-1.5 shrink-0 rounded-full bg-run" aria-hidden />
+        {linkPathText(a.path, a.latency)}
+      </>
+    );
+  }
   return <Seen online={a.online} at={a.lastSeenAt || a.createdAt || 0} />;
 }
 
@@ -3595,8 +3674,10 @@ export function ComputerDetail({ a }: { a: App }) {
   const face = useFacePick((b) => api.profile({ avatar: b }, a.id).then(() => qc.invalidateQueries({ queryKey: ["apps"] })));
   const hostFace = useFacePick((b) => api.serverFace(b), t("apps.serverFace"));
   const m = a.computer;
-  // Personal computers are strictly locked to their single owner.
   const owns = !!me?.login && a.owner?.id === me.login;
+  const roster = useQuery({ ...accessQ(a.id), enabled: !a.host && !!m }).data;
+  // Roster editing follows backend rosterRole/canManageAccess: owner or granted 管理 (out.master is populated iff either).
+  const canManage = owns || !!roster?.master;
   const may = !a.host && owns;
   const roots = m?.roots?.length ? m.roots.join("、") : t("grant.allFolders");
   const setShell = async (on: boolean) => {
@@ -3669,7 +3750,8 @@ export function ComputerDetail({ a }: { a: App }) {
       {/* Who may use it: the one roster (machineroster.tsx), this Iridium's or the computer's own. */}
       {(a.host ? !!me?.admin : !!m) && (
         <Block title={t("link.whoUses")}>
-          {a.host ? <HostRoster open={(id) => nav.open(`l:${id}`)} /> : <MachineRoster machine={a.id} manage={owns} />}
+          {a.host ? <HostRoster open={(id) => nav.open(`l:${id}`)} /> : <MachineRoster machine={a.id} manage={canManage} />}
+          {!a.host && m && <p className="m-0 px-2.5 pt-1 text-[11.5px] text-ink-3">{t("computers.rosterHint")}</p>}
         </Block>
       )}
       {a.host && <JoinedRows list={joined ?? []} />}

@@ -83,7 +83,9 @@ func TestLinkTurnRoles(t *testing.T) {
 	b.s.noteInput(sid, in, b.s.webWho(other, "observer"))
 	b.s.originNotice(session.Notice{Kind: session.NoticeTaken, Session: sid, Turn: "t", Text: in})
 	b.want(200, "agent", "GET", path, nil, nil)
-	a.want(200, "socket", "PUT", grantPath("link:"+id, who), api.MachineGrant{Harness: []string{}}, nil) // a row of nothing: no row is the Link's default
+	// Explicitly clear all, guilds, and harness: omitempty drops empty harness, and omitting
+	// all/guilds preserves prior group scope on a member write (roster.go).
+	a.want(200, "socket", "PUT", grantPath("link:"+id, who), map[string]any{"all": false, "guilds": []int64{}, "harness": []string{}}, nil) // a row of nothing: no row is the Link's default
 	b.want(403, "agent", "GET", path, nil, nil)
 }
 
@@ -195,15 +197,15 @@ func TestManagedAppRoles(t *testing.T) {
 			t.Fatalf("ordinary admin granting app role: status %d, want %d", code, want)
 		}
 	}
-	// Any Member can grant Restricted or Member on a managed app login.
+	// Bots carry no independent host permissions even if a legacy direct host row is written.
 	put(api.MachineGrant{All: true}, 200)
-	if me := get(app.Token, "member", 200); !me.All || me.Admin || me.Bash || me.Master {
-		t.Fatal("approved login did not get its assigned User role")
+	if me := get(app.Token, "member", 200); me.All || me.Admin || me.Bash || me.Master {
+		t.Fatalf("Bot login received independent host role: %+v", me)
 	}
 	put(api.MachineGrant{Admin: true, Bash: true}, 200)
 	put(api.MachineGrant{Admin: true}, 200)
-	if me := get(app.Token, "member", 200); !me.Admin || !me.Bash || me.Master {
-		t.Fatal("approved login did not get its merged Admin role")
+	if me := get(app.Token, "member", 200); me.Admin || me.Bash || me.Master {
+		t.Fatalf("Bot login received independent Admin role: %+v", me)
 	}
 	target := grantPath(store.Host, l.s.personID(l.addGuest("target")))
 	appCannotEditRoster := func() {
@@ -225,7 +227,7 @@ func TestManagedAppRoles(t *testing.T) {
 	}
 	toggle(admin, appPath, false, 200)
 	get(app.Token, "after-disable", 403)
-	if me := get(app.Token, "member", 200); !me.Admin {
+	if me := get(app.Token, "member", 200); me.Admin || me.Bash {
 		t.Fatal("disabling login policy revoked an independent role")
 	}
 	l.want(200, "socket", "PUT", role, api.MachineGrant{Admin: true, Bash: true}, nil)

@@ -10,14 +10,15 @@ from this package alone, so it imports nothing of Iridium's own.
 */
 
 /**
- * Agent is the kind of agent: claude, codex, pi, dsh, agy (Antigravity CLI).
+ * Agent is the kind of agent: claude, codex, pi, dsh, agy (Antigravity CLI), opencode.
  */
 export const AgentClaude = "claude";
 export const AgentCodex = "codex";
 export const AgentPi = "pi";
 export const AgentDsh = "dsh";
 export const AgentAgy = "agy";
-export type Agent = typeof AgentClaude | typeof AgentCodex | typeof AgentPi | typeof AgentDsh | typeof AgentAgy;
+export const AgentOpenCode = "opencode";
+export type Agent = typeof AgentClaude | typeof AgentCodex | typeof AgentPi | typeof AgentDsh | typeof AgentAgy | typeof AgentOpenCode;
 /**
  * AgentInfo is what an agent Iridium hosts can do (GET /v1/internal/agents).
  */
@@ -1000,9 +1001,17 @@ export interface App {
   /**
    * Online: it can be used now, one meaning for every app: a computer's executor connected, a
    * Bot's connection (Connections), this node's login online in some browser; the host always.
-   * Written out false too.
+   * Written out false too. Updating: a linked Iridium is restarting for an update (offline now,
+   * within the reconnect window).
    */
   online: boolean;
+  updating?: boolean;
+  /**
+   * Path ("direct" or "public") and Latency (ms, 0 if unmeasured) for online Link peers.
+   */
+  path?: string;
+  latency?: number /* int64 */;
+  via?: DirectVia;
   /**
    * Far: another Iridium that takes seats (its agents added to a channel as agents are, POST
    * internal/channels/{id}/far): it is connected and said so. Shares: the logins it shares here,
@@ -1043,6 +1052,28 @@ export interface App {
    */
   users?: string[];
   managedLogins?: boolean;
+  /**
+   * Channels lists caller-visible channels this Bot is explicitly joined to (settings view).
+   */
+  channels?: BotChannel[];
+  /**
+   * Color: a Bot's colour, drawn over its name as an agent's is ("" none).
+   */
+  color?: Color;
+}
+/**
+ * AppColor is PUT /v1/internal/apps/{id}/color: a Bot's colour, "" none.
+ */
+export interface AppColor {
+  color: Color;
+}
+/**
+ * BotChannel is a channel a Bot is explicitly joined to, returned on App.Channels.
+ */
+export interface BotChannel {
+  id: string;
+  name: string;
+  avatar?: string;
 }
 /**
  * AppOwner is a computer's or Bot's owner: a login of this node, by its ID and its name now.
@@ -1459,6 +1490,7 @@ export interface NewInvite {
   bash?: boolean;
   all?: boolean;
   guilds?: number /* int64 */[];
+  harness?: string[];
   login?: string;
 }
 /**
@@ -1477,6 +1509,12 @@ export interface Invite {
  */
 export interface NewApp {
   name: string;
+  /**
+   * Color: its colour (AppColor). Decor: a decor card (id, agentName or name) whose agentName,
+   * colour and picture it is made with, copied once; Name and Color said win over the card's.
+   */
+  color?: Color;
+  decor?: string;
   /**
    * Secret: an agent's call (202, a need a person allows): the credential its TOKEN is stored
    * as, never shown to it (ir run --secret); none said: <NAME>_TOKEN.
@@ -1730,6 +1768,10 @@ export interface NeedAnswer {
   all?: boolean;
   allow: boolean;
   /**
+   * Back: link_confirm allowed with return Link enabled (two-way).
+   */
+  back?: boolean;
+  /**
    * Value: secret_set's value, typed by the person; stored, never given back.
    */
   value?: string;
@@ -1737,16 +1779,6 @@ export interface NeedAnswer {
    * ForSession: secret_use allowed for the rest of the session (till it stops).
    */
   forSession?: boolean;
-  /**
-   * Offered: app_join of another Iridium that said where it is (PairRequest.Back):
-   * what this Iridium offers there in turn (docs/link.md "双向"); none: nothing offered, linked
-   * back all the same.
-   */
-  offered?: ServerLinkOffer[];
-  /**
-   * Groups: the same Iridium's: the folder groups shared there in turn (ServerLink.Groups).
-   */
-  groups?: number /* int64 */[];
   /**
    * Invite approvals may also name the channel that initiated the request.
    */
@@ -2266,9 +2298,24 @@ export interface ChannelMembers {
    * Apps, Logins: who its people are (docs/channels.md "人"), as its Iridium names them: each
    * app with one of its logins, or all of them, among the people (no computer: none is
    * invited), and those logins. What a wake-up's list of senders is made of.
+   * Bots: Bot members explicitly joined to this channel (local and cross-Link), newest first.
    */
   apps: ChannelApp[];
   logins: ChannelLogin[];
+  bots?: ChannelBot[];
+}
+/**
+ * ChannelBot is a Bot explicitly joined to a channel, local or from a linked Iridium.
+ */
+export interface ChannelBot {
+  app: string;
+  id: string;
+  name: string;
+  avatar?: string;
+  member: string;
+  node?: string;
+  online: boolean;
+  createdAt?: number /* int64 */;
 }
 /**
  * ChannelApp is an app among a channel's people, by its ID (a node's is its node ID: docs/node.md
@@ -2909,6 +2956,7 @@ export interface CUStreamHeader {
   os?: string;
   target?: string;
   windowId?: number /* uint32 */;
+  displayId?: number /* uint32 */;
   fps?: number /* float64 */;
   bytes?: number /* int */;
   patches?: CUStreamPatch[];
@@ -2942,6 +2990,7 @@ export interface CUInput {
   computer?: string;
   kind: string; // "click", "down", "move", "up", "scroll", "key", "type", "paste", "copy"
   windowId?: number /* uint32 */;
+  displayId?: number /* uint32 */;
   x?: number /* float64 */; // normalized 0..1 across target display/window
   y?: number /* float64 */; // normalized 0..1 across target display/window
   button?: string; // "left" (default), "right", "middle"
@@ -3052,12 +3101,24 @@ export interface Guilds {
   order?: string[];
 }
 /**
+ * NodeState is a linked node's live connection state carried in NodeRows.Nodes.
+ */
+export const NodeStateOnline = "online";
+export const NodeStateUpdating = "updating";
+export const NodeStateOffline = "offline";
+export type NodeState = typeof NodeStateOnline | typeof NodeStateUpdating | typeof NodeStateOffline;
+/**
  * NodeRows is the carried state "noderows": the folder groups and channels that linked Iridiums
  * share with this viewer, filtered to what the viewer may see.
  */
 export interface NodeRows {
   guilds: Workspace[];
   channels: Session[];
+  /**
+   * Nodes carries each visible linked node's live connection state in the same WebSocket frame
+   * as Guilds/Channels, avoiding transient flashes before /apps refreshes.
+   */
+  nodes?: { [key: string]: NodeState};
 }
 /**
  * FolderMark is what was put on a folder by hand, by its path as grouped (Session's cwd, or
@@ -3461,7 +3522,6 @@ export interface GitHubPull {
 export interface ServerLink {
   confirm?: string;
   on: boolean;
-  all?: boolean;
   id: string;
   name: string;
   url: string;
@@ -3471,9 +3531,15 @@ export interface ServerLink {
    */
   app?: string;
   /**
-   * Connected: its event stream to B is up now; Error: why the last try failed.
+   * Connected: its event stream to B is up now; Updating: B is restarting for an update while
+   * disconnected; Path is "direct" or "public" when connected, Latency is the latest RTT in
+   * milliseconds (0 if unmeasured); Error: why the last try failed.
    */
   connected: boolean;
+  updating?: boolean;
+  path?: string;
+  latency?: number /* int64 */;
+  via?: DirectVia;
   error?: string;
   /**
    * Pairing: it has no TOKEN yet: "asking" (B not asked yet), "pending" (a person at B is to
@@ -3499,12 +3565,7 @@ export interface ServerLink {
    */
   takenOwn?: boolean;
   /**
-   * Groups: the folder groups shared with B (docs/link.md "共享"): B lists the channels in
-   * them and reads them, read only; none at first.
-   */
-  groups: number /* int64 */[];
-  /**
-   * Declined: those of all the groups B declined, All on (不接受此共享): not shared.
+   * Declined: folder groups B declined (不接受此共享): not shared.
    */
   declined?: number /* int64 */[];
 }
@@ -3521,23 +3582,17 @@ export interface ServerLinkOffer {
   state?: string;
 }
 /**
- * NewServerLink is POST /v1/internal/serverlinks: B's address (URL) and what is offered there.
+ * NewServerLink is POST /v1/internal/serverlinks: B's address (URL).
  * Token, the TOKEN of an app made at B by hand; none, it pairs at B: a person there allows it by
  * the code both sides show, named As there ("" this Iridium's own name).
  */
 export interface NewServerLink {
   v?: number /* int */;
   back?: LinkScope;
-  all?: boolean;
   name?: string;
   url: string;
   token?: string;
   as?: string;
-  offered: ServerLinkOffer[];
-  /**
-   * Groups: the folder groups shared with B (ServerLink.Groups).
-   */
-  groups?: number /* int64 */[];
   /**
    * Users: optional initial access grants for peer logins applied when pairing finishes (#186, #190).
    * Coexists with the confirmer auto-getting Admin; if the confirmer is listed, their entry wins.
@@ -3549,12 +3604,9 @@ export interface NewServerLink {
  * as it is).
  */
 export interface ServerLinkPatch {
-  offered?: ServerLinkOffer[];
   on?: boolean;
-  all?: boolean;
-  groups?: number /* int64 */[];
   /**
-   * Declined: those B declined made these (an Admin ticking one again takes it off).
+   * Declined: those B declined made these (an Admin clearing one re-enables it).
    */
   declined?: number /* int64 */[];
 }
@@ -3566,19 +3618,19 @@ export interface LinkAccess {
   all: boolean;
   groups: number /* int64 */[];
   /**
-   * Declined: of all the groups, those this one declined (Link.Declined): not shared.
+   * Declined: folder groups this one declined (Link.Declined): not shared.
    */
   declined?: number /* int64 */[];
   users: MachineMember[];
 }
+/**
+ * LinkScope marks a two-way Link pairing request or confirmation (non-nil means share back).
+ */
 export interface LinkScope {
-  all?: boolean;
-  groups?: number /* int64 */[];
-  offered?: ServerLinkOffer[];
 }
 /**
  * ConfirmLink answers a private confirmation. An admin grants a return Link
- * only with an explicit Back (even {}). Omitted or null means receive only.
+ * only with an explicit Back ({}). Omitted or null means receive only.
  * Later and non-admin confirmations leave any proposed return for approval.
  */
 export interface ConfirmLink {
@@ -3599,12 +3651,20 @@ export interface LinkGroup {
 }
 export interface LinkConfirmation {
   login: string;
-  groups?: LinkGroup[];
-  agents?: Agent[];
   name: string;
   by: PairLogin;
   back?: LinkScope;
   admin: boolean;
+}
+/**
+ * DirectVia identifies the local interface and address/prefix carrying a direct Link connection.
+ */
+export interface DirectVia {
+  /**
+   * If is always the single interface name carrying this connection.
+   */
+  if?: string;
+  addr: string;
 }
 
 //////////
@@ -4353,6 +4413,43 @@ export interface Settings {
    * pairing), applied across settings, invite panels, role pickers, and file browser.
    */
   linkOrder: string[];
+  /**
+   * LinkDirect: optional LAN/loopback direct-connection settings and current network snapshot.
+   */
+  linkDirect: LinkDirectSettings;
+}
+/**
+ * DirectNet identifies a network by default gateway MAC (lowercase aa:bb:cc:dd:ee:ff)
+ * or "if:<iface>" when an interface genuinely has no default gateway.
+ */
+export interface DirectNet {
+  gw: string;
+  name?: string;
+  /**
+   * If is the interface name for display; when multiple NICs share one gateway MAC it may contain
+   * space-separated interface names.
+   */
+  if?: string;
+  addrs?: string[];
+  auto?: boolean; // true on Windows Private / Domain networks
+}
+/**
+ * LinkDirectSettings is the direct-link section of Settings.
+ */
+export interface LinkDirectSettings {
+  on: boolean;
+  port?: number /* int */;
+  nets: DirectNet[];
+  anynet?: boolean;
+  current?: DirectNet[];
+}
+/**
+ * LinkDirectPatch updates direct-link settings; absent fields are left unchanged.
+ */
+export interface LinkDirectPatch {
+  on?: boolean;
+  nets?: DirectNet[];
+  anynet?: boolean;
 }
 /**
  * SyncSet is PUT /v1/internal/apps/{id}/sync: 同步更新 with that Iridium on or off, on both sides.
@@ -4369,6 +4466,7 @@ export interface SettingsPatch {
   lang?: string;
   beta?: boolean;
   linkOrder?: string[];
+  linkDirect?: LinkDirectPatch;
 }
 
 //////////

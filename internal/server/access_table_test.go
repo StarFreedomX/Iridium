@@ -95,25 +95,28 @@ var accessTable = map[string]accessRow{
 
 	// Channels.
 	"GET internal/channels/{id}/members":             {who: "HMSGAPLKR"},
-	"POST internal/channels/{id}/members":            {who: "HMSGALK", body: `{"agent":"claude"}`},  // a guest: a new agent in the channel's folder (TestGuestAddsAndRemovesAgent)
-	"PATCH internal/channels/{id}/members/{member}":  {who: "HMSGALK", body: `{"nick":"renamed"}`},  // a guest: an agent's
-	"DELETE internal/channels/{id}/members/{member}": {who: "HMSGALK"},                              // none there: a 422 of its own
-	"POST internal/channels/{id}/archived/{member}":  {who: "HMSGLK"},                               // none archived: a 422 of its own; an agent's ir brings none back
+	"POST internal/channels/{id}/members":            {who: "HMSGALK", body: `{"agent":"claude"}`},   // a guest: a new agent in the channel's folder (TestGuestAddsAndRemovesAgent)
+	"PATCH internal/channels/{id}/members/{member}":  {who: "HMSGALK", body: `{"nick":"renamed"}`},   // a guest: an agent's
+	"DELETE internal/channels/{id}/members/{member}": {who: "HMSGALK"},                               // none there: a 422 of its own
+	"POST internal/channels/{id}/archived/{member}":  {who: "HMSGLK"},                                // none archived: a 422 of its own; an agent's ir brings none back
 	"PUT internal/channels/{id}/people":              {who: "HMSL", body: `{"people":["*","$BOT"]}`}, // The Bot stays in A.
 	"GET internal/link/confirm":                      {who: "HMSGN"},
 	"POST internal/link/confirm":                     {who: "HMSGN"},
 	"GET internal/link/access":                       {},
-	"GET internal/link/github":                       {},                                              // bare Link token, single-hop lookup
-	"POST internal/link/binds":                       {who: "LKR"},              // another Iridium's own: of its logins
-	"POST internal/link/asks":                        {who: "LKR"},              // another Iridium's own: permission asks and reverse offers
+	"GET internal/link/logins":                       {},
+	"GET internal/link/github":                       {},                       // bare Link token, single-hop lookup
+	"POST internal/link/binds":                       {who: "LKR"},             // another Iridium's own: of its logins
+	"POST internal/link/asks":                        {who: "LKR"},             // another Iridium's own: permission asks and reverse offers
+	"POST internal/link/direct":                      {},                       // peer connection only (gate.PeerApp); refused everywhere else
+	"POST internal/link/updating":                    {},                       // peer connection only (gate.PeerApp); refused everywhere else
 	"POST internal/binds":                            {who: "HMSGN"},           // a person of this node
 	"DELETE internal/binds":                          {who: "HMSGN", nf: true}, // no pair: 404
 	"PUT internal/binds/looks":                       {who: "HMSGN", nf: true}, // no pair: 404
 	"GET internal/channels/{id}/viewers":             {who: "LKR"},
-	"POST internal/link/continuation":                {},                                              // a bare Link token, tested by TestContinuationReturnsToChannelHost
-	"POST internal/link/holders":                     {},                                              // a bare Link token, live turn holder updates (docs/may.md)
-	"GET internal/link/sessions":                     {who: "LKR"},                                    // another Iridium's own TOKEN only
-	"GET internal/link/peer":                         {who: "LKR"},                                    // another Iridium's own TOKEN only
+	"POST internal/link/continuation":                {},                                            // a bare Link token, tested by TestContinuationReturnsToChannelHost
+	"POST internal/link/holders":                     {},                                            // a bare Link token, live turn holder updates (docs/may.md)
+	"GET internal/link/sessions":                     {who: "LKR"},                                  // another Iridium's own TOKEN only
+	"GET internal/link/peer":                         {who: "LKR"},                                  // another Iridium's own TOKEN only
 	"GET internal/channels/{id}/avatar":              {who: "HMSGAPLKR", nf: true, agents: "GAPLK"}, // an agent of A: its face
 	"PUT internal/channels/{id}/avatar":              {who: "HMSGALK"},
 	"DELETE internal/channels/{id}/avatar":           {who: "HMSGALK"},
@@ -154,7 +157,7 @@ var accessTable = map[string]accessRow{
 	"DELETE internal/roles/{id}":                     {who: "HMSL", nf: true},
 	"GET internal/roles/{id}/avatar":                 {who: "HMSGNAPLKR", nf: true},
 	"GET internal/personas":                          {who: "HMSGNALK"},
-	"POST internal/guilds":                           {who: "HMS", skip: true},  // not there without folder discovery (tests): TestCreateGuild
+	"POST internal/guilds":                           {who: "HMS", skip: true},      // not there without folder discovery (tests): TestCreateGuild
 	"GET internal/guilds/{id}/avatar":                {who: "HMSGAPLK", skip: true}, // requires discovery; TestLogicalGuild
 	"PUT internal/guilds/{id}/avatar":                {who: "HMS", skip: true},
 	"DELETE internal/guilds/{id}/avatar":             {who: "HMS", skip: true},
@@ -167,7 +170,7 @@ var accessTable = map[string]accessRow{
 	// Sessions, by a channel's id: a guest reads the channel it enters and adds a file.
 	"GET internal/sessions":                           {who: "HMSGNAPLKR"},
 	"GET internal/sessions/{id}":                      {who: "HMSGAPLKR", agents: "GALK"}, // an agent of A: what a guest sees of it (guestView); another Iridium all of it (nonGuestAt)
-	"GET internal/sessions/{id}/first":                {who: "HMSGAPLKR", agents: "AL"},    // another Iridium's: an agent of a channel shared with it as one not a guest (nonGuestAt)
+	"GET internal/sessions/{id}/first":                {who: "HMSGAPLKR", agents: "AL"},   // another Iridium's: an agent of a channel shared with it as one not a guest (nonGuestAt)
 	"GET internal/sessions/{id}/image":                {who: "HMSGAPLKR", agents: "AL"},
 	"GET internal/sessions/{id}/commands":             {who: "HMSGAPLKR", agents: "AL"},
 	"GET internal/sessions/{id}/injections":           {who: "HMSGALK", agents: "GALK"},
@@ -181,7 +184,7 @@ var accessTable = map[string]accessRow{
 	"POST internal/sessions/{id}/tasks/{task}/stop":   {who: "HMSGALK", skip: true}, // Stopping a task changes it for later callers.
 	"POST internal/sessions/{id}/stop":                {who: "HMSGALK", skip: true}, // Stopping C's agent leaves later callers no process.
 	"DELETE internal/sessions/{id}/turn/permission":   {who: "HMSGLK", skip: true},  // In-person self-revoke only (A/P/C/N/R refused); revoking G's turn drops A's origin for later calls.
-	"POST internal/sessions/{id}/recheck":             {who: "HMSL", agents: "L"},    // a guest: looked at again within a minute anyway
+	"POST internal/sessions/{id}/recheck":             {who: "HMSL", agents: "L"},   // a guest: looked at again within a minute anyway
 	"PUT internal/sessions/{id}/model":                {who: "HMS", body: `{"model":"x"}`, agents: "GALK"},
 	"PUT internal/sessions/{id}/mode":                 {who: "HMS", body: `{"mode":"x"}`, agents: "GALK"}, // of a channel, no such session: its agents'; a guest none that asks nobody (TestGuestAgentSettings)
 	"PUT internal/sessions/{id}/effort":               {who: "HMS", body: `{"effort":"x"}`, agents: "GALK"},
@@ -203,25 +206,25 @@ var accessTable = map[string]accessRow{
 	"DELETE internal/uploads/{upload}":                {who: "HMSGNAPLKR"},
 
 	// Files, command lines, computers.
-	"POST internal/links":            {who: "HA", body: `{"path":"$HOST:/nonexistent"}`},
-	"GET internal/files":             {who: "H"},
-	"GET internal/files/stat":        {who: ""}, // another Iridium's agent's ir alone (TestFarAgentCallersFiles)
-	"GET internal/files/read":        {who: ""},
-	"PUT internal/files/write":       {who: ""},
-	"POST internal/files/mkdir":      {who: ""},
-	"PUT internal/files/commit":      {who: ""},
-	"POST internal/files/tool":       {who: "", body: `{"path":"/@ir/$HOST/nonexistent"}`},
-	"POST internal/files/copy":       {who: "HA", body: `{"from":"/nonexistent","to":"/nonexistent2"}`},
-	"GET internal/web/files":         {who: "MS"},
-	"GET internal/web/files/content": {who: "MS"},
-	"GET internal/folders":           {who: "HMS"},
-	"POST internal/folders":          {who: "HMS", body: `{"path":"$WORK","name":"made"}`},
-	"GET internal/shell/{run}":       {who: "HMSL"},
-	"GET internal/cu/cap":            {who: "HMSAL"},
-	"GET internal/cu/hosts":          {who: "HMSAL"},
-	"GET internal/cu/stream":         {who: "HMSL", skip: true}, // Long-lived binary stream; tested in routes_cu_test.go.
-	"POST internal/cu/input":         {who: "HMSL"},
-	"POST internal/cu/run":           {who: "HMSL"}, // Empty script reaches validation only with host Bash.
+	"POST internal/links":                 {who: "HA", body: `{"path":"$HOST:/nonexistent"}`},
+	"GET internal/files":                  {who: "H"},
+	"GET internal/files/stat":             {who: ""}, // another Iridium's agent's ir alone (TestFarAgentCallersFiles)
+	"GET internal/files/read":             {who: ""},
+	"PUT internal/files/write":            {who: ""},
+	"POST internal/files/mkdir":           {who: ""},
+	"PUT internal/files/commit":           {who: ""},
+	"POST internal/files/tool":            {who: "", body: `{"path":"/@ir/$HOST/nonexistent"}`},
+	"POST internal/files/copy":            {who: "HA", body: `{"from":"/nonexistent","to":"/nonexistent2"}`},
+	"GET internal/web/files":              {who: "MS"},
+	"GET internal/web/files/content":      {who: "MS"},
+	"GET internal/folders":                {who: "HMS"},
+	"POST internal/folders":               {who: "HMS", body: `{"path":"$WORK","name":"made"}`},
+	"GET internal/shell/{run}":            {who: "HMSL"},
+	"GET internal/cu/cap":                 {who: "HMSAL"},
+	"GET internal/cu/hosts":               {who: "HMSAL"},
+	"GET internal/cu/stream":              {who: "HMSL", skip: true}, // Long-lived binary stream; tested in routes_cu_test.go.
+	"POST internal/cu/input":              {who: "HMSL"},
+	"POST internal/cu/run":                {who: "HMSL"}, // Empty script reaches validation only with host Bash.
 	"POST internal/sessions/inject-image": {who: "A", body: `{"images":[{"mimeType":"image/png","data":"iVBORw0KGgo="}]}`},
 	// Terminals: of a computer's, who may run command lines there (terms_test.go); one not there
 	// is a 422 of its own, to those who may have terminals at all.
@@ -289,6 +292,7 @@ var accessTable = map[string]accessRow{
 	"DELETE internal/apps/{id}":                         {who: "HMS"},
 	"DELETE internal/apps/{id}/logins/{login}":          {who: "HMS"},
 	"PUT internal/apps/{id}/managed-logins":             {who: "HMS", body: `{"on":true}`},
+	"PUT internal/apps/{id}/color":                      {who: "HMS", body: `{"color":"blue"}`},
 	"GET internal/apps/{id}/logins/{login}/avatar":      {who: "HMSGNAPLKR", nf: true},
 	"PUT internal/apps/{id}/logins/{login}/avatar":      {who: "HMS"},
 	"DELETE internal/apps/{id}/logins/{login}/avatar":   {who: "HMS"},
@@ -335,7 +339,7 @@ var accessTable = map[string]accessRow{
 	"POST internal/harness":                             {who: "HMS"},
 	"GET internal/settings":                             {who: "HMS"},
 	"PUT internal/settings":                             {who: "HMS", skip: true},
-	"GET internal/utils/names":                          {who: "HMSL"},
+	"GET internal/utils/names":                          {who: "HMSLK"}, // K can start an offered agent and see occupied names.
 	"POST internal/utils/names":                         {who: "HMSL", body: `{"names":["TestPoolName"]}`},
 	"DELETE internal/utils/names":                       {who: "HMSL", body: `{"names":["TestPoolName"]}`},
 	"GET internal/public":                               {who: "HMS"},                                                     // the host's Master and Admin[Bash], from anywhere
@@ -358,12 +362,13 @@ var accessTable = map[string]accessRow{
 	"POST internal/update/runtime":                      {who: "H", skip: true},         // Host socket without a login, covered by TestRuntimeUpdate.
 	"POST internal/link/update":                         {body: `{"version":"v1.2.3"}`}, // L names a login; the bare Link token is tested by TestSyncUpdateNotice
 	"GET internal/face":                                 {who: "HMSGNAPLKR", nf: true},
-	"GET internal/nodes/{node}/avatar":                  {who: "HMSLKR", nf: true}, // no such node: a 422 of its own; another Iridium's person too: a face of a node this one links, its + of a channel here lists it (rule one)
-	"POST internal/nodes/{node}/guilds/{guild}/decline": {who: "HMS", nf: true},    // no such node: a 422 of its own
-	"POST internal/nodes/{node}/ask-access":             {who: "HMSGN", nf: true},  // no such node: a 422 of its own
-	"DELETE internal/nodes/{node}/ask-access":           {who: "HMSGN", nf: true},  // no such node: a 422 of its own
-	"POST internal/nodes/{node}/offer-link":             {who: "HMS", nf: true},    // no such node: a 422 of its own
-	"DELETE internal/nodes/{node}/offer-link":           {who: "HMS", nf: true},    // no such node: a 422 of its own
+	"GET internal/nodes/{node}/avatar":                  {who: "HMSLKRP", nf: true}, // no such node: a 422 of its own; another Iridium's person too, and a Bot whose owner reads what that node shares
+	"GET internal/nodes/{node}/logins":                  {who: "HMSGN", nf: true},   // no such node: a 422 of its own
+	"POST internal/nodes/{node}/guilds/{guild}/decline": {who: "HMS", nf: true},     // no such node: a 422 of its own
+	"POST internal/nodes/{node}/ask-access":             {who: "HMSGN", nf: true},   // no such node: a 422 of its own
+	"DELETE internal/nodes/{node}/ask-access":           {who: "HMSGN", nf: true},   // no such node: a 422 of its own
+	"POST internal/nodes/{node}/offer-link":             {who: "HMS", nf: true},     // no such node: a 422 of its own
+	"DELETE internal/nodes/{node}/offer-link":           {who: "HMS", nf: true},     // no such node: a 422 of its own
 	"PUT internal/face":                                 {who: "HMS"},
 	"DELETE internal/face":                              {who: "HMS"},
 	"PUT internal/name":                                 {who: "HMS", body: `{"name":"x"}`, skip: true}, // renames the node: the table's own name for it changed
@@ -482,6 +487,7 @@ func newAccessWorldWith(t *testing.T, folders bool, ready func(*Server, config.C
 	if err := l.s.st.Keep("master", l.s.personID(w.kumo)); err != nil {
 		t.Fatal(err)
 	}
+	l.setBotOwner(w.bot.App.ID, w.kumo)
 	info, err := l.s.gate().CreateWebLogin("guest")
 	if err != nil {
 		t.Fatal(err)
@@ -533,7 +539,7 @@ func newAccessWorldWith(t *testing.T, folders bool, ready func(*Server, config.C
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := l.s.links.Add(serverlink.Link{ID: "peerlink", Name: "east", URL: "http://127.0.0.1:1", Token: "x", App: peer.ID, Groups: []int64{shared}, Offered: []serverlink.Offer{{Login: "claude", Agent: api.AgentClaude}}}); err != nil {
+	if _, err := l.s.links.Add(serverlink.Link{ID: "peerlink", Name: "east", URL: "http://127.0.0.1:1", Token: "x", App: peer.ID}); err != nil {
 		t.Fatal(err)
 	}
 	w.peer = api.Token{App: l.s.appOf(peer), Token: tok}
@@ -872,7 +878,7 @@ func (w *accessWorld) roles() string {
 	}{
 		{store.Host, s.personID(w.login('D')), store.Access{Admin: true, All: true}},
 		{store.Host, s.personID(w.login('S')), store.Access{Admin: true, Bash: true, All: true}},
-		{"link:peerlink", s.loginID(w.peer.App.ID, "mio"), store.Access{Admin: true, Bash: true, All: true}},
+		{"link:peerlink", s.loginID(w.peer.App.ID, "mio"), store.Access{Admin: true, Bash: true, Guilds: []int64{w.groupA}, Harness: []string{api.AllHarness}}},
 		{"link:peerlink", s.loginID(w.peer.App.ID, "reader"), store.Access{Guilds: []int64{w.groupA}}},
 	} {
 		if err := s.st.ChangeAccess(row.machine, row.who, "", &row.grant); err != nil {
@@ -942,7 +948,7 @@ func testComputerAccess(t *testing.T, tc computerCase) {
 			t.Fatal(err)
 		}
 		w.peer = api.Token{App: s.appOf(peer), Token: token}
-		if _, err := s.links.Add(serverlink.Link{ID: "desk-link", App: peer.ID, Name: "desk", Offered: []serverlink.Offer{{Login: "claude", Agent: api.AgentClaude}}}); err != nil {
+		if _, err := s.links.Add(serverlink.Link{ID: "desk-link", App: peer.ID, Name: "desk"}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -980,7 +986,7 @@ func testComputerAccess(t *testing.T, tc computerCase) {
 	}
 	if tc.withLink {
 		link, ok := s.links.Get("desk-link")
-		if !ok || link.App != w.peer.App.ID || link.App == b.id || len(link.Offered) != 1 || link.Offered[0].Agent != api.AgentClaude {
+		if !ok || link.App != w.peer.App.ID || link.App == b.id || !slices.ContainsFunc(link.Offered, func(o serverlink.Offer) bool { return o.Agent == api.AgentClaude }) {
 			t.Error("independent Link lost its offer")
 		}
 	}

@@ -46,10 +46,10 @@ func (s *Server) can(id gate.Identity, machine string) store.Access {
 		return s.linkGrant(l, id, true)
 	}
 	// A person of a linked node bound to one here (docs/link.md "账号绑定") is that one's on
-	// its computers; personal computers also accept explicit remote <node>/<login> entries without
-	// binding (#295, #300), while credentials remain local/bound only.
+	// its computers and credentials; personal computers and credentials also accept explicit remote
+	// <node>/<login> entries without binding (#295, #300, #80).
 	bound := ""
-	isComputer := machine != store.Host && !strings.HasPrefix(machine, "secret:")
+	acceptsRemote := machine != store.Host
 	if !id.Web() {
 		if id.Login == "" {
 			return store.Access{}
@@ -60,18 +60,11 @@ func (s *Server) can(id gate.Identity, machine string) store.Access {
 				return store.Access{}
 			}
 			a, granted := m.Users[id.ID()]
-			if granted {
-				if ident.KindOf(id.ID()) == ident.Script {
-					return a
-				}
-				info, exists := s.gate().Endpoint(id.App)
-				if exists && s.appMayManageLogins(info) {
-					l, exists, err := s.st.Login(id.App, id.Login)
-					if err == nil && exists && !l.ApprovedAt.IsZero() {
-						return a
-					}
-				}
+			if granted && ident.KindOf(id.ID()) == ident.Script {
+				return a
 			}
+			// Bots carry no independent host permissions; their ceiling is their creator's
+			// group visibility (checked in enters/inChannel/botOwnerAllowsChannel).
 			return store.Access{}
 		}
 		if s.isNodeApp(id.App) {
@@ -79,7 +72,7 @@ func (s *Server) can(id gate.Identity, machine string) store.Access {
 				bound = b.Here
 			}
 		}
-		if bound == "" && (!isComputer || !id.Node || !ident.ValidNode(id.App) || id.App == s.self) {
+		if bound == "" && (!acceptsRemote || !id.Node || !ident.ValidNode(id.App) || id.App == s.self) {
 			return store.Access{}
 		}
 	}
@@ -102,7 +95,7 @@ func (s *Server) can(id gate.Identity, machine string) store.Access {
 				best = access.Higher(best, api.MachineGrant{Bash: true, All: true})
 			}
 		}
-		if isComputer && !id.Web() && id.Node && id.App != "" && id.Login != "" && id.App != s.self {
+		if acceptsRemote && !id.Web() && id.Node && id.App != "" && id.Login != "" && id.App != s.self {
 			if a, ok := m.Users[ident.PersonOf(id.App, id.Login)]; ok {
 				best = access.Higher(best, api.MachineGrant(a))
 			}
@@ -320,10 +313,16 @@ func (s *Server) entersHere(c caller, id string) bool {
 func (s *Server) enters(c caller, id string, guild func() (int64, bool)) bool {
 	// Another Iridium's app, its logins, or an agent running a turn for it: the groups its link shares.
 	if l, _, ok := s.turnLink(c); ok {
+		if strings.HasPrefix(c.Login, ident.BotLinkPrefix) && !s.named(c, id) {
+			return false
+		}
 		g, found := guild()
 		return found && s.sharedChannel(c, l, g) || !c.byAgent() && s.returnChannel(c, id)
 	}
-	if c.Web() || ident.KindOf(c.ID()) == ident.Bot || ident.KindOf(c.ID()) == ident.Script {
+	if !c.Host() && !c.Web() && s.isBotApp(c.App) {
+		return s.named(c, id) && s.botOwnerAllowsChannel(c, id, guild)
+	}
+	if c.Web() || ident.KindOf(c.ID()) == ident.Script {
 		a := s.can(c.Identity, store.Host)
 		if a.All {
 			return s.grantable(id)
@@ -337,13 +336,18 @@ func (s *Server) enters(c caller, id string, guild func() (int64, bool)) bool {
 	return s.named(c, id)
 }
 
-// A local login needs an explicit mention. A Bot may also be named as a whole.
+// A local login needs an explicit mention. A Bot may also be named as a whole, and a single-login
+// Bot's bare token (no Satori-User-ID) matches its sole approved login.
 func (s *Server) named(c caller, id string) bool {
 	if c.App == "" || c.Host() || s.ch == nil {
 		return false
 	}
+	sole := ""
+	if c.Login == "" && s.isBotApp(c.App) {
+		sole, _ = s.singleBotLogin(c.App)
+	}
 	for _, m := range s.ch.People(id) {
-		if c.App != s.self && m == s.appMember(c.App) || c.Login != "" && m == s.loginID(c.App, c.Login) {
+		if c.App != s.self && m == s.appMember(c.App) || c.Login != "" && m == s.loginID(c.App, c.Login) || sole != "" && m == s.loginID(c.App, sole) {
 			return true
 		}
 	}
@@ -358,7 +362,10 @@ func (s *Server) guildSeen(c caller, w api.Workspace) bool {
 		return s.seesRemote(c, w.Node, satori.Audience{Guild: w.ID})
 	}
 	if l, _, ok := s.turnLink(c); ok {
-		return l.Shares(w.ID) && (c.Login == "" || s.linkRights(c).Allows(w.ID))
+		if c.Login == "" {
+			return s.linkHasGroup(l, w.ID)
+		}
+		return l.Shares(w.ID) && s.linkRights(c).Allows(w.ID)
 	}
 	if s.hasAll(c) {
 		return true
@@ -494,7 +501,7 @@ func (s *Server) filterSessions(c caller, l []api.Session) []api.Session {
 // stateFilter is an event stream's hub.Filter for a caller that does not see every session: the
 // list without the others, a session's own states as none.
 func (s *Server) stateFilter(c caller) func(key string, v []byte) []byte {
-	all := s.nonGuest(c)
+	all := s.nonGuest(c) && s.hasAll(c)
 	return func(key string, v []byte) []byte {
 		if all {
 			return v

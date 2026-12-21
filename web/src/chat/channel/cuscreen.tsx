@@ -84,21 +84,23 @@ function useDocVisible(): boolean {
 
 function useCUStream(
   canvasRef: React.RefObject<HTMLCanvasElement | null>,
-  opts: { enabled: boolean; computer?: string; channel?: string; windowId?: number; tier: StreamTier },
+  opts: { enabled: boolean; computer?: string; channel?: string; windowId?: number; displayId?: number; tier: StreamTier },
 ): StreamStats {
   const visible = useDocVisible();
   const hasTarget = !!(opts.computer || opts.channel);
   const active = opts.enabled && visible && hasTarget;
-  const targetKey = `${opts.channel ?? ""}\0${opts.computer ?? ""}\0${opts.windowId ?? 0}`;
-  const prevTargetRef = useRef(targetKey);
+  // Only clear the canvas when switching channel or host; window/display/tier transitions on
+  // the same host keep the previous frame visible until the new full frame decodes atomically.
+  const hostKey = `${opts.channel ?? ""}\0${opts.computer ?? ""}`;
+  const prevHostRef = useRef(hostKey);
   const [stats, setStats] = useState<StreamStats>(() => ({
     ...EMPTY_STATS,
     status: !hasTarget ? "error" : opts.enabled ? "connecting" : "paused",
   }));
 
   useEffect(() => {
-    if (prevTargetRef.current !== targetKey) {
-      prevTargetRef.current = targetKey;
+    if (prevHostRef.current !== hostKey) {
+      prevHostRef.current = hostKey;
       const canvas = canvasRef.current;
       if (canvas) {
         const ctx = canvas.getContext("2d");
@@ -110,7 +112,7 @@ function useCUStream(
         status: !hasTarget ? "error" : active ? "connecting" : "paused",
       });
     }
-  }, [targetKey, hasTarget, active, opts.computer, canvasRef]);
+  }, [hostKey, hasTarget, active, opts.computer, canvasRef]);
 
   useEffect(() => {
     if (!hasTarget) {
@@ -143,6 +145,7 @@ function useCUStream(
         computer: opts.computer,
         channel: opts.channel,
         window: opts.windowId,
+        display: opts.displayId,
         tier: opts.tier,
       });
 
@@ -180,7 +183,7 @@ function useCUStream(
             }
             const canvas = canvasRef.current;
             if (canvas) {
-              const painted = await paintCUPacket(canvas, pkt);
+              const painted = await paintCUPacket(canvas, pkt, () => cancelled);
               if (painted && !cancelled) {
                 resetIdle();
                 setStats((prev) => ({
@@ -216,7 +219,7 @@ function useCUStream(
       clearTimeout(idleTimer);
       ac.abort();
     };
-  }, [active, hasTarget, opts.enabled, opts.computer, opts.channel, opts.windowId, opts.tier, canvasRef]);
+  }, [active, hasTarget, opts.enabled, opts.computer, opts.channel, opts.windowId, opts.displayId, opts.tier, canvasRef]);
 
   return stats;
 }
@@ -328,7 +331,10 @@ function HostFace({
   );
 }
 
-/** Compact monitor toggle key in the channel top bar (TopRight). */
+/** Synthetic channel ID for toggling the live computer screen from the Home view. */
+export const CU_HOME = "__home__";
+
+/** Compact monitor toggle key in the channel top bar (TopRight) and Home header. */
 export function CUScreenKey({ id }: { id: string }) {
   useLang();
   const qc = useQueryClient();
@@ -341,32 +347,30 @@ export function CUScreenKey({ id }: { id: string }) {
   }, [qc, full]);
   if (!full) return null;
 
-  const shown = isCUScreenShown(mode, autoOn, !!live?.active);
-  const active = !!live?.active;
+  const shown = isCUScreenShown(mode, autoOn, id !== CU_HOME && !!live?.active);
+  const active = id !== CU_HOME && !!live?.active;
 
   return (
-    <Tip label={t("cu.screen")} side="bottom">
-      <button
-        type="button"
-        aria-label={t("cu.screen")}
-        aria-pressed={shown}
-        {...ahead}
-        onClick={() => setCUScreenMode(id, shown ? "hidden" : "open")}
-        className={cn(
-          "g-press relative grid size-8 shrink-0 place-items-center rounded-md text-ink-2 hover:g-picked hover:text-ink pointer-coarse:size-10",
-          shown && "g-picked text-ink",
-        )}
-      >
-        <Monitor size={15} />
-        {active && (
-          <span
-            aria-hidden
-            className="absolute top-1.5 right-1.5 size-1.5 rounded-full bg-run"
-            style={{ boxShadow: "0 0 0 1.5px var(--paper)" }}
-          />
-        )}
-      </button>
-    </Tip>
+    <button
+      type="button"
+      aria-label={t("cu.screen")}
+      aria-pressed={shown}
+      {...ahead}
+      onClick={() => setCUScreenMode(id, shown ? "hidden" : "open")}
+      className={cn(
+        "g-press relative grid size-8 shrink-0 place-items-center rounded-md text-ink-2 hover:g-picked hover:text-ink pointer-coarse:size-10",
+        shown && "g-picked text-ink",
+      )}
+    >
+      <Monitor size={15} />
+      {active && (
+        <span
+          aria-hidden
+          className="absolute top-1.5 right-1.5 size-1.5 rounded-full bg-run"
+          style={{ boxShadow: "0 0 0 1.5px var(--paper)" }}
+        />
+      )}
+    </button>
   );
 }
 
@@ -488,7 +492,7 @@ export function CUScreenOverlay({
     y: 0.5,
   });
 
-  const visible = full && (forceVisible || isCUScreenShown(mode, autoOn, !!live?.active));
+  const visible = full && (forceVisible || isCUScreenShown(mode, autoOn, id !== CU_HOME && !!live?.active));
 
   const flashNotice = useCallback((msg: string) => {
     setNotice(msg);
@@ -528,7 +532,9 @@ export function CUScreenOverlay({
     hosts.find((h) => h.supported)?.host ||
     "";
   const effectiveHost = effectivePicked || defaultHost;
-  const effectiveWindow = !effectivePicked && (!live?.host || effectiveHost === live.host) ? (live?.windowId ?? 0) : 0;
+  const followChannelTarget = !effectivePicked && (!live?.host || effectiveHost === live.host);
+  const effectiveWindow = followChannelTarget ? (live?.windowId ?? 0) : 0;
+  const effectiveDisplay = followChannelTarget ? (live?.displayId ?? 0) : 0;
   const streamChannel = !effectivePicked && !!live?.host ? id : undefined;
   const hasTarget = !!(effectiveHost || streamChannel);
 
@@ -538,6 +544,7 @@ export function CUScreenOverlay({
     computer: effectiveHost || undefined,
     channel: streamChannel,
     windowId: effectiveWindow,
+    displayId: effectiveDisplay,
     tier,
   });
 
@@ -557,11 +564,12 @@ export function CUScreenOverlay({
   }, [visible, expanded, controlling]);
 
   const sendInput = useCallback(
-    async (payload: Omit<CUInput, "computer" | "windowId">) => {
+    async (payload: Omit<CUInput, "computer" | "windowId" | "displayId">) => {
       try {
         const res = await api.cuInput({
           computer: effectiveHost || undefined,
           windowId: effectiveWindow || undefined,
+          displayId: effectiveDisplay || undefined,
           ...payload,
         });
         if (!res.ok && res.error) {
@@ -577,7 +585,7 @@ export function CUScreenOverlay({
         return null;
       }
     },
-    [effectiveHost, effectiveWindow, flashNotice],
+    [effectiveHost, effectiveWindow, effectiveDisplay, flashNotice],
   );
 
   const toggleControl = useCallback(
@@ -992,8 +1000,6 @@ export function CUScreenOverlay({
 
   const actions: CUAction[] = live?.actions ?? [];
   const lastAction = actions.length > 0 ? actions[actions.length - 1] : undefined;
-  const recentPt =
-    !controlling && lastAction?.hasPt && Date.now() - lastAction.at < 8000 ? { x: lastAction.x ?? 0, y: lastAction.y ?? 0 } : null;
 
   const avatarSize = expanded ? 15 : 14;
   const hostOptions: ChooseOption[] = allHosts.map((h) => ({
@@ -1165,7 +1171,7 @@ export function CUScreenOverlay({
         </div>
       </div>
 
-      {/* Main screen stage: exact fitted inner box keeps canvas, virtual pointer, and model dot aligned. */}
+      {/* Main screen stage: exact fitted inner box keeps canvas and virtual pointer aligned. */}
       <div
         ref={stageRef}
         data-cu-stage=""
@@ -1206,22 +1212,6 @@ export function CUScreenOverlay({
           className="relative shrink-0"
         >
           <canvas ref={canvasRef} className="block size-full" />
-
-          {/* Recent model click indicator in preview mode. */}
-          {recentPt && stats.hasFrame && (
-            <span
-              aria-hidden
-              className={cn(
-                "pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 rounded-full border-2",
-                expanded ? "size-4" : "size-2.5",
-              )}
-              style={{
-                borderColor: "var(--run)",
-                left: `${Math.max(2, Math.min(98, recentPt.x * 100))}%`,
-                top: `${Math.max(2, Math.min(98, recentPt.y * 100))}%`,
-              }}
-            />
-          )}
 
           {/* Virtual RDP trackpad pointer on phone control mode. */}
           {controlling && phone && touchMode === "trackpad" && (

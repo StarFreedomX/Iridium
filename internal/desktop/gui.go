@@ -63,9 +63,13 @@ type ui struct {
 	lamps     map[string]railLamps  // what each Iridium's page last said for the rail (rail.go)
 	nameNote  map[string]string     // why this computer's name was last not taken at an Iridium (its 名字 row)
 	nwin      int
-	toldReady bool      // the Iridiums' pages told an update is ready (updateChanged)
-	quitting  bool      // the app quits: its windows of their own are opened again at the next start
-	facesAt   time.Time // when the faces were fetched last (syncFacesSoon)
+	toldReady bool // the Iridiums' pages told an update is ready (updateChanged)
+	quitting  bool // the app quits: its windows of their own are opened again at the next start
+	// starting: startWindows at work. One more meanwhile (the Dock's icon pressed, the app opened
+	// again, as it starts) opens none: each saw no window yet and opened every kept one, all
+	// kept twice for the next start.
+	starting bool
+	facesAt  time.Time // when the faces were fetched last (syncFacesSoon)
 
 	hubMu       sync.Mutex
 	hubDue      bool
@@ -428,9 +432,8 @@ func (u *ui) openMainIn(m *mainWin) {
 		return
 	}
 	// Restoring a window is not a request to undo an explicit server stop.
-	c.HideLocal = c.HideLocal || c.NoServer
 	at := c.current()
-	if s := c.server(at); s == nil || c.HideLocal && s.Local {
+	if s := c.server(at); s == nil || s.Local && !c.serverOn() {
 		at = ""
 		if list := u.railOrder(c); len(list) > 0 {
 			at = list[0]
@@ -451,6 +454,18 @@ func (u *ui) openMainIn(m *mainWin) {
 // showed, the one used last (Config.FrontWindow) in front; none kept, one on the Iridium used
 // last, else the first in the rail; with none in the list, the app's first page (who one is).
 func (u *ui) startWindows() {
+	u.mu.Lock()
+	if u.starting {
+		u.mu.Unlock()
+		return
+	}
+	u.starting = true
+	u.mu.Unlock()
+	defer func() {
+		u.mu.Lock()
+		u.starting = false
+		u.mu.Unlock()
+	}()
 	c, _ := loadConfig()
 	if len(c.Servers) == 0 {
 		u.showHome("who")
@@ -490,7 +505,7 @@ func (u *ui) restoreWindows(c Config, open func(Frame) *mainWin, show func(*main
 // else as a window opened anew (openMainIn).
 func (u *ui) showKept(m *mainWin, address string) {
 	c, _ := loadConfig()
-	if s := c.server(address); s != nil && !(s.Local && (c.HideLocal || c.NoServer)) {
+	if s := c.server(address); s != nil && !(s.Local && !c.serverOn()) {
 		u.switchToIn(m, address, "")
 		return
 	}
@@ -682,9 +697,9 @@ func (u *ui) message(p *mygo.Page, msg, origin string, logf func(string, ...any)
 		// this computer comes in as that login's own, nobody asked (kumo, 2026-12-04). The code is
 		// that Iridium's own to give and to take; whether this computer joins it at all stays the
 		// person's here: only while its join, turned on here, has nothing to come in by.
-		if s := c.server(server); s != nil && wantsCode(*s) && joinCodeLike(arg) {
+		if s := c.server(server); s != nil && c.wantsCode(*s) && joinCodeLike(arg) {
 			if c, err := updateConfig(func(c *Config) {
-				if e := c.server(server); e != nil {
+				if e := c.server(server); e != nil && c.wantsCode(*e) {
 					e.Code = arg
 				}
 			}); err == nil {
@@ -749,21 +764,21 @@ func (u *ui) message(p *mygo.Page, msg, origin string, logf func(string, ...any)
 		}
 	case "server":
 		// This computer's own Iridium on or off (ir server): the runtime follows the settings.
-		if err := SetServer(arg == "on"); err == nil && arg == "on" {
+		if err := SetServer(arg == "on"); err == nil {
 			if c, _ := loadConfig(); c.local() != nil {
-				if st, _ := u.here.get(); st != localRunning {
-					u.here.set(localStarting, nil)
+				if arg == "on" {
+					if st, _ := u.here.get(); st != localRunning {
+						u.here.set(localStarting, nil)
+					}
+					go u.startLocal(c.local().URL, logf)
+				} else {
+					u.leave(c.local().URL)
 				}
-				go u.startLocal(c.local().URL, logf)
 			}
 		}
 		c, _ := loadConfig()
 		u.tellAppState(c)
 		u.redraw()
-	case "hidelocal":
-		u.hideLocal(arg == "on")
-		c, _ := loadConfig()
-		u.tellAppState(c)
 	case "zoom":
 		step := 0
 		if arg == "in" {
@@ -927,10 +942,22 @@ func (u *ui) local(p *mygo.Page, verb, arg string) {
 				u.pushConsole(p, c)
 			}
 		}
-	case "hidelocal":
-		// AddField's "添加此电脑" key and #prefs bring this computer back into or hide it from the rail.
-		u.hideLocal(arg == "on")
+	case "server":
+		// AddField's "添加此电脑" key turns this computer's local server back on.
+		if err := SetServer(arg == "on"); err == nil {
+			if c, _ := loadConfig(); c.local() != nil {
+				if arg == "on" {
+					if st, _ := u.here.get(); st != localRunning {
+						u.here.set(localStarting, nil)
+					}
+					go u.startLocal(c.local().URL, appLog())
+				} else {
+					u.leave(c.local().URL)
+				}
+			}
+		}
 		c, _ := loadConfig()
+		u.redraw()
 		reply(p, state(c))
 		u.pushConsole(p, c)
 	case "dnd":
@@ -1191,7 +1218,7 @@ func (u *ui) pageState(c Config) map[string]any {
 		list = append(list, e)
 	}
 	return u.upd.view().fields(map[string]any{"os": runtime.GOOS, "servers": list, "current": c.current(), "theme": c.Theme, "hasLocal": c.local() != nil,
-		"server": c.serverOn(), "hideLocal": c.HideLocal, "hideDock": c.HideDock, "dnd": c.DoNotDisturb,
+		"server": c.serverOn(), "hideDock": c.HideDock, "dnd": c.DoNotDisturb,
 		"shortcuts": c.Shortcuts.effective(), "hostName": join.MachineName(),
 		"fun": c.Fun, "lang": c.Lang, "zoom": zoomOf(c), "version": version.Short(version.Version)})
 }
@@ -1243,7 +1270,7 @@ func (u *ui) hello(c Config, server string) map[string]any {
 			"said": rec.Joins[s.URL], "computer": s.computerName(), "nameNote": notes[s.URL],
 			"alwaysAllow": s.AlwaysAllow, "approvalReminder": s.ApprovalReminder, "mentionReminder": s.MentionReminder,
 			// wants: its join is on with nothing to come in by; its page gets it a join code.
-			"wants": wantsCode(s),
+			"wants": c.wantsCode(s),
 		}
 		if l, ok := rec.Links[s.URL]; ok {
 			e["link"] = l
@@ -1257,7 +1284,7 @@ func (u *ui) hello(c Config, server string) map[string]any {
 	out := map[string]any{
 		"app": "ir-app", "version": version.Short(version.Version), "name": name, "hostName": join.MachineName(),
 		"servers": list, "hasLocal": c.local() != nil, "server": c.serverOn(),
-		"hideLocal": c.HideLocal, "hideDock": c.HideDock, "dnd": c.DoNotDisturb,
+		"hideDock": c.HideDock, "dnd": c.DoNotDisturb,
 		"canRestart": true,
 		"railTilt":   c.railTilt(), "railAt": c.railAt(), "menuBarIcon": !c.HideMenuBarIcon, "menuBarBadge": c.MenuBarBadge,
 		"zoom": zoomOf(c), "shortcuts": c.Shortcuts.effective(),

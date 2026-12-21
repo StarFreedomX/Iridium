@@ -5,6 +5,7 @@ import { Popover } from "@base-ui/react/popover";
 import {
   Bell,
   BellOff,
+  Check,
   ChevronDown,
   ChevronRight,
   CircleArrowUp,
@@ -14,7 +15,8 @@ import {
   RefreshCw,
   SlidersHorizontal,
 } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { KIND_HUES } from "../hues";
 import { Segmented } from "../segmented";
 import { IrMark, PopSurface, Switch, TerminalIcon, cn } from "../ui";
 import { WinKeyPair } from "../winkey";
@@ -85,7 +87,6 @@ export type ConsolePrefs = {
   zoom: number;
   railAt: string; // "left" | "top"
   railTilt: string; // "left" | "straight" | "right"
-  showLocalInRail: boolean;
   dnd: boolean;
   hideDock: boolean;
   menuBarIcon: boolean;
@@ -137,7 +138,6 @@ export type ConsoleMods = {
   web: {
     on: boolean;
     addr?: string;
-    showInRail: boolean;
     publicOn: boolean;
     publicUrl?: string;
   };
@@ -160,13 +160,7 @@ type MetricKey = "cpu" | "mem" | "read" | "write";
 type ModKey = "shell" | "icu" | "agent" | "web";
 type CapKey = "shell" | "icu" | "agent";
 
-const AGENT_COLORS: Record<string, string> = {
-  claude: "#d97757",
-  codex: "#10a37f",
-  pi: "#6366f1",
-  agy: "#8b5cf6",
-  dsh: "#3b82f6",
-};
+const AGENT_COLORS: Record<string, string> = KIND_HUES;
 
 const ZERO_SAMPLE: ProcSample = {
   at: 0,
@@ -188,7 +182,6 @@ export function defaultPrefs(st?: Partial<ConsoleState>): ConsolePrefs {
     zoom: 1,
     railAt: "left",
     railTilt: "right",
-    showLocalInRail: st?.mod?.web?.showInRail ?? true,
     dnd: false,
     hideDock: false,
     menuBarIcon: true,
@@ -206,7 +199,7 @@ export function emptyConsoleState(): ConsoleState {
       shell: { on: false, exec: true, allRoots: true, roots: [] },
       icu: { on: false, tccOk: true },
       agent: { on: false, picked: [] },
-      web: { on: false, addr: "127.0.0.1:7810", showInRail: true, publicOn: false },
+      web: { on: false, addr: "127.0.0.1:7810", publicOn: false },
     },
     agents: [],
     peers: [],
@@ -277,8 +270,11 @@ const POP_ROW =
 
 const POP_BTN = cn(POP_ROW, "g-press text-left transition-colors duration-(--dur-1) hover:g-picked");
 
-const TAG_BTN =
-  "g-press inline-flex h-[27px] items-center gap-1.5 rounded-full px-2.5 text-xs text-ink-3 transition-[color,background,box-shadow] duration-(--dur-1) hover:text-ink disabled:opacity-40 disabled:pointer-events-none";
+const DOCK_BTN =
+  "g-press inline-flex h-6 shrink-0 items-center gap-[5.5px] rounded-full px-[9px] text-[11.5px] font-medium whitespace-nowrap text-ink-3 transition-[color,background-color,box-shadow] duration-(--dur-1) hover:text-ink-2 disabled:pointer-events-none disabled:opacity-40";
+
+const CHIP_BTN =
+  "g-press inline-flex h-[27px] items-center gap-1.5 rounded-full px-2.5 text-xs font-medium whitespace-nowrap text-ink-3 transition-[color,background-color,opacity] duration-(--dur-1) hover:bg-(--fill) hover:text-ink-2 disabled:pointer-events-none disabled:opacity-45";
 
 function sendConsoleMod(payload: Record<string, unknown>) {
   ask("ir:console:mod:" + JSON.stringify(payload));
@@ -692,6 +688,21 @@ function PeerDetailContent({
 
       <div className="mx-1.5 my-1 h-px bg-edge" />
 
+      <button
+        type="button"
+        onClick={() => ask("ir:open:" + peer.url)}
+        className="g-press flex w-full items-center justify-between rounded-[9px] px-2.5 py-2 text-xs font-medium transition-opacity hover:opacity-90"
+        style={{
+          color: "color-mix(in oklch, var(--tag-blue) 76%, var(--ink))",
+          background: "color-mix(in oklch, var(--tag-blue) 10%, transparent)",
+        }}
+      >
+        <span>{w("共享成员")}</span>
+        <span>{w("前往 {name} 调整", { name: peer.name || peer.host || peer.url })} ↗</span>
+      </button>
+
+      <div className="mx-1.5 my-1 h-px bg-edge" />
+
       {/* Two-step remove server */}
       <button
         type="button"
@@ -1033,10 +1044,6 @@ export function ConsolePage({
       return {
         ...cur,
         mod: { ...cur.mod, web: nextWeb },
-        prefs:
-          patch.showInRail !== undefined
-            ? { ...(cur.prefs ?? defaultPrefs(cur)), showLocalInRail: patch.showInRail }
-            : cur.prefs,
       };
     });
   };
@@ -1258,34 +1265,32 @@ export function ConsolePage({
             <button
               type="button"
               disabled={readyAgentIds.length === 0}
-              className={cn(
-                TAG_BTN,
-                every ? "g-picked font-medium text-ink" : "shadow-[inset_0_0_0_1px_var(--edge)]",
-              )}
+              style={{ "--hue": "var(--tag-blue)" } as CSSProperties}
+              className={cn(CHIP_BTN, every && "g-chip-on pr-[8.5px]")}
               onClick={toggleAllAgents}
             >
-              {w("全部")}
+              <span>{w("全部")}</span>
+              {every && <Check size={11} strokeWidth={2.5} aria-hidden className="shrink-0 opacity-90" />}
             </button>
             {st.agents.map((a) => {
               const on = st.mod.agent.picked.includes(a.id);
-              const color = a.color || AGENT_COLORS[a.id] || "var(--ink-3)";
+              const color = a.color || AGENT_COLORS[a.id] || "var(--tag-blue)";
               return (
                 <button
                   key={a.id}
                   type="button"
                   disabled={!a.ready}
-                  className={cn(
-                    TAG_BTN,
-                    on ? "g-picked font-medium text-ink" : "shadow-[inset_0_0_0_1px_var(--edge)]",
-                  )}
+                  style={{ "--hue": color } as CSSProperties}
+                  className={cn(CHIP_BTN, on && "g-chip-on pr-[8.5px]")}
                   onClick={() => toggleOneAgent(a.id)}
                 >
                   <span
                     aria-hidden
-                    className="inline-block size-1.5 shrink-0 rounded-full"
-                    style={{ background: color, opacity: on ? 1 : 0.4 }}
+                    className="inline-block size-1.5 shrink-0 rounded-full transition-opacity duration-(--dur-1)"
+                    style={{ background: color, opacity: on ? 1 : 0.35 }}
                   />
                   <span>{a.name}</span>
+                  {on && <Check size={11} strokeWidth={2.5} aria-hidden className="shrink-0 opacity-90" />}
                 </button>
               );
             })}
@@ -1314,14 +1319,6 @@ export function ConsolePage({
           <Switch on={st.mod.web.on} onChange={(on) => updateWeb({ on })} label={w("运行网页服务")} />
         </div>
         <div className={POP_ROW}>
-          <span>{w("左侧栏显示此电脑")}</span>
-          <Switch
-            on={st.mod.web.showInRail}
-            onChange={(showInRail) => updateWeb({ showInRail })}
-            label={w("左侧栏显示此电脑")}
-          />
-        </div>
-        <div className={POP_ROW}>
           <span>{w("公网隧道")}</span>
           <Switch
             on={st.mod.web.publicOn}
@@ -1332,6 +1329,49 @@ export function ConsolePage({
       </>
     );
   };
+
+  const segBtn = (kind: ModKey, label: string, cls: string) => (
+    <Popover.Root
+      open={openPop === kind}
+      onOpenChange={(o) => {
+        if (o) {
+          setDetailUrl("");
+          setOpenPop(kind);
+        } else {
+          setOpenPop((cur) => (cur === kind ? null : cur));
+        }
+      }}
+    >
+      <Popover.Trigger
+        render={
+          <button
+            type="button"
+            className={cn(
+              "g-press inline-flex items-center gap-0.5 rounded-md px-1 py-0.5 text-xs transition-colors duration-(--dur-1)",
+              cls,
+            )}
+          />
+        }
+      >
+        <span className={kind === "web" ? "tabular-nums" : undefined}>{label}</span>
+        <ChevronDown
+          size={11}
+          strokeWidth={2.2}
+          aria-hidden
+          className={cn("transition-transform duration-(--dur-2)", openPop === kind && "rotate-180")}
+        />
+      </Popover.Trigger>
+      <PopSurface
+        anchor={segRefs.current[kind]}
+        side="bottom"
+        align="start"
+        sideOffset={8}
+        className="flex w-[264px] flex-col gap-1 rounded-[14px] p-2.5"
+      >
+        {renderPopBody(kind)}
+      </PopSurface>
+    </Popover.Root>
+  );
 
   const agentDots = (pickedAgents.length > 0 ? pickedAgents : st.agents.slice(0, 2)).slice(0, 3);
 
@@ -1563,30 +1603,7 @@ export function ConsolePage({
                 <TerminalIcon size={15} strokeWidth={1.9} />
                 <span>{w("终端与文件")}</span>
               </button>
-              <button
-                type="button"
-                aria-expanded={openPop === "shell"}
-                onClick={() => {
-                  setDetailUrl("");
-                  setOpenPop((p) => (p === "shell" ? null : "shell"));
-                }}
-                className={cn(
-                  "g-press inline-flex items-center gap-0.5 rounded-md px-1 py-0.5 text-xs transition-colors duration-(--dur-1)",
-                  openPop === "shell"
-                    ? "text-ink"
-                    : st.mod.shell.on
-                      ? "text-ink-3 hover:text-ink"
-                      : "text-ink-4 hover:text-ink",
-                )}
-              >
-                <span>{shellTxt}</span>
-                <ChevronDown
-                  size={11}
-                  strokeWidth={2.2}
-                  aria-hidden
-                  className={cn("transition-transform duration-(--dur-2)", openPop === "shell" && "rotate-180")}
-                />
-              </button>
+              {segBtn("shell", shellTxt, openPop === "shell" ? "text-ink" : st.mod.shell.on ? "text-ink-3 hover:text-ink" : "text-ink-4 hover:text-ink")}
             </div>
 
             {/* Segment 2: Computer Use */}
@@ -1608,30 +1625,7 @@ export function ConsolePage({
                 <Monitor size={15} strokeWidth={1.9} aria-hidden className="shrink-0" />
                 <span>Computer Use</span>
               </button>
-              <button
-                type="button"
-                aria-expanded={openPop === "icu"}
-                onClick={() => {
-                  setDetailUrl("");
-                  setOpenPop((p) => (p === "icu" ? null : "icu"));
-                }}
-                className={cn(
-                  "g-press inline-flex items-center gap-0.5 rounded-md px-1 py-0.5 text-xs transition-colors duration-(--dur-1)",
-                  openPop === "icu"
-                    ? "text-ink"
-                    : st.mod.icu.on
-                      ? "text-ink-3 hover:text-ink"
-                      : "text-ink-4 hover:text-ink",
-                )}
-              >
-                <span>{icuTxt}</span>
-                <ChevronDown
-                  size={11}
-                  strokeWidth={2.2}
-                  aria-hidden
-                  className={cn("transition-transform duration-(--dur-2)", openPop === "icu" && "rotate-180")}
-                />
-              </button>
+              {segBtn("icu", icuTxt, openPop === "icu" ? "text-ink" : st.mod.icu.on ? "text-ink-3 hover:text-ink" : "text-ink-4 hover:text-ink")}
             </div>
 
             {/* Segment 3: Agent 驱动 */}
@@ -1667,30 +1661,7 @@ export function ConsolePage({
                 </span>
                 <span>{w("Agent 驱动")}</span>
               </button>
-              <button
-                type="button"
-                aria-expanded={openPop === "agent"}
-                onClick={() => {
-                  setDetailUrl("");
-                  setOpenPop((p) => (p === "agent" ? null : "agent"));
-                }}
-                className={cn(
-                  "g-press inline-flex items-center gap-0.5 rounded-md px-1 py-0.5 text-xs transition-colors duration-(--dur-1)",
-                  openPop === "agent"
-                    ? "text-ink"
-                    : agOn
-                      ? "text-ink-3 hover:text-ink"
-                      : "text-ink-4 hover:text-ink",
-                )}
-              >
-                <span>{agTxt}</span>
-                <ChevronDown
-                  size={11}
-                  strokeWidth={2.2}
-                  aria-hidden
-                  className={cn("transition-transform duration-(--dur-2)", openPop === "agent" && "rotate-180")}
-                />
-              </button>
+              {segBtn("agent", agTxt, openPop === "agent" ? "text-ink" : agOn ? "text-ink-3 hover:text-ink" : "text-ink-4 hover:text-ink")}
             </div>
 
             {/* Segment 4: 网页服务 */}
@@ -1712,47 +1683,9 @@ export function ConsolePage({
                 <IrMark size={15} />
                 <span>{w("网页服务")}</span>
               </button>
-              <button
-                type="button"
-                aria-expanded={openPop === "web"}
-                onClick={() => {
-                  setDetailUrl("");
-                  setOpenPop((p) => (p === "web" ? null : "web"));
-                }}
-                className={cn(
-                  "g-press inline-flex items-center gap-0.5 rounded-md px-1 py-0.5 text-xs transition-colors duration-(--dur-1)",
-                  openPop === "web"
-                    ? "text-ink"
-                    : st.mod.web.on
-                      ? "text-ink-3 hover:text-ink"
-                      : "text-ink-4 hover:text-ink",
-                )}
-              >
-                <span className="tabular-nums">{webTxt}</span>
-                <ChevronDown
-                  size={11}
-                  strokeWidth={2.2}
-                  aria-hidden
-                  className={cn("transition-transform duration-(--dur-2)", openPop === "web" && "rotate-180")}
-                />
-              </button>
+              {segBtn("web", webTxt, openPop === "web" ? "text-ink" : st.mod.web.on ? "text-ink-3 hover:text-ink" : "text-ink-4 hover:text-ink")}
             </div>
           </section>
-
-          {/* Anchored frosted-glass PopSurface for capsule module settings */}
-          <Popover.Root open={openPop !== null} onOpenChange={(o) => !o && setOpenPop(null)}>
-            {openPop && (
-              <PopSurface
-                anchor={segRefs.current[openPop]}
-                side="bottom"
-                align="start"
-                sideOffset={8}
-                className="flex w-[264px] flex-col gap-1 rounded-[14px] p-2.5"
-              >
-                {renderPopBody(openPop)}
-              </PopSurface>
-            )}
-          </Popover.Root>
 
           {/* 3. Flat Connected Servers Section */}
           <section ref={peersSecRef} className="flex flex-col gap-0.5">
@@ -1778,10 +1711,10 @@ export function ConsolePage({
                 const aOn = agOn && p.agent;
                 const any = sOn || cOn || aOn;
                 const statText = any
-                  ? typeof p.rtt === "number" && p.rtt > 0
-                    ? `${p.rtt} ms`
-                    : p.online === false
-                      ? w("已断开")
+                  ? p.online === false
+                    ? w("已断开")
+                    : typeof p.rtt === "number" && p.rtt > 0
+                      ? `${p.rtt} ms`
                       : w("已连接")
                   : w("仅浏览");
                 const detailOpen = detailUrl === p.url;
@@ -1789,7 +1722,14 @@ export function ConsolePage({
                   <Popover.Root
                     key={p.url}
                     open={detailOpen}
-                    onOpenChange={(o) => {
+                    onOpenChange={(o, details) => {
+                      if (!o && details.reason === "outside-press") {
+                        const target = details.event?.target as Element | null;
+                        if (target?.closest?.(`[data-peer-detail-btn="${CSS.escape(p.url)}"]`)) {
+                          details.cancel();
+                          return;
+                        }
+                      }
                       if (o) setOpenPop(null);
                       setDetailUrl((cur) => (o ? p.url : cur === p.url ? "" : cur));
                     }}
@@ -1823,37 +1763,52 @@ export function ConsolePage({
                             {initialOf(p.name, p.host)}
                           </span>
                         )}
-                        <span className="truncate text-sm font-medium text-ink">{p.name || p.host || p.url}</span>
-                        <span className="flex shrink-0 items-center gap-1.5 text-xs text-ink-3 max-[680px]:hidden">
-                          <Lamp tone={any ? "on" : "off"} />
-                          <span className="tabular-nums">{statText}</span>
+                        <span className="flex min-w-0 flex-1 flex-col">
+                          <span className="flex min-w-0 items-center gap-2">
+                            <span className="truncate text-sm font-medium text-ink">{p.name || p.host || p.url}</span>
+                            <span className="flex shrink-0 items-center gap-1.5 text-xs text-ink-3 max-[680px]:hidden">
+                              <Lamp tone={any && p.online !== false ? "on" : "off"} />
+                              <span className="tabular-nums">{statText}</span>
+                            </span>
+                          </span>
+                          {(sOn || cOn) && (
+                            <span className="truncate text-[11px] text-ink-3">
+                              {w("共享成员")} · {w("前往 {name} 调整", { name: p.name || p.host || p.url })} ↗
+                            </span>
+                          )}
                         </span>
                       </Popover.Trigger>
 
-                      <div className="flex shrink-0 items-center gap-1">
+                      <div className="flex shrink-0 items-center gap-1.5">
+                        <div className="g-dock">
+                          <button
+                            type="button"
+                            onClick={() => togglePeerCap(p.url, "shell")}
+                            className={cn(DOCK_BTN, sOn && "g-dock-on")}
+                          >
+                            {sOn && <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-run" />}
+                            <span>{w("终端与文件")}</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => togglePeerCap(p.url, "icu")}
+                            className={cn(DOCK_BTN, cOn && "g-dock-on")}
+                          >
+                            {cOn && <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-run" />}
+                            <span>Computer Use</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => togglePeerCap(p.url, "agent")}
+                            className={cn(DOCK_BTN, aOn && "g-dock-on")}
+                          >
+                            {aOn && <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-run" />}
+                            <span>{w("Agent 驱动")}</span>
+                          </button>
+                        </div>
                         <button
                           type="button"
-                          onClick={() => togglePeerCap(p.url, "shell")}
-                          className={cn(TAG_BTN, sOn && "g-picked font-medium text-ink")}
-                        >
-                          {w("终端与文件")}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => togglePeerCap(p.url, "icu")}
-                          className={cn(TAG_BTN, cOn && "g-picked font-medium text-ink")}
-                        >
-                          Computer Use
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => togglePeerCap(p.url, "agent")}
-                          className={cn(TAG_BTN, aOn && "g-picked font-medium text-ink")}
-                        >
-                          {w("Agent 驱动")}
-                        </button>
-                        <button
-                          type="button"
+                          data-peer-detail-btn={p.url}
                           aria-label={w("服务器详情")}
                           aria-expanded={detailOpen}
                           onClick={() => {
@@ -1868,6 +1823,7 @@ export function ConsolePage({
                     </div>
 
                     <PopSurface
+                      anchor={peerRowRefs.current[p.url]}
                       side="bottom"
                       align="start"
                       sideOffset={8}

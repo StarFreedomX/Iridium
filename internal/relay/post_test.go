@@ -167,8 +167,8 @@ func TestSaidPassesOn(t *testing.T) {
 	}
 }
 
-// When progress mentions a recipient and the reply hands it work, the recipient
-// should get one call with the actual assignment.
+// A progress mention starts work before the sender calls a tool or finishes.
+// An echoed message must not dispatch twice. A new assignment still gets through.
 func TestProgressMentionAndHandoff(t *testing.T) {
 	g := newRig(t)
 	g.channel("c1", 1, "a", "b", "c", "d")
@@ -176,16 +176,21 @@ func TestProgressMentionAndHandoff(t *testing.T) {
 	g.h.agents = map[string]bool{"b": true}
 	g.called("a", "t1", "c1", 1)
 	g.notice("a", "t1", session.Notice{Kind: session.NoticeTurnStart})
-	g.notice("a", "t1", session.Notice{Kind: session.NoticeMessage, Text: `Waiting for <at name="b"/> and <at name="d"/>`})
+	const first = `Check the files <at name="a"/> <at name="b"/> <at name="b"/> <at name="d"/>`
+	g.notice("a", "t1", session.Notice{Kind: session.NoticeMessage, Text: first})
+	g.wait("both recipients before a tool or turn end", func() bool { return len(g.ss.given("b")) > 0 && len(g.ss.given("d")) > 0 })
 	g.notice("a", "t1", session.Notice{Kind: session.NoticeTool, Tool: "Read"})
-	g.notice("a", "t1", session.Notice{Kind: session.NoticeMessage, Text: `Review the results with <at name="c"/>
-<at name="b" wait="review"/>`})
-	g.notice("a", "t1", session.Notice{Kind: session.NoticeTurnEnd})
-	g.wait("reply and progress-only mentions", func() bool {
-		return len(g.ss.given("c")) > 0 && len(g.ss.given("d")) > 0
-	})
-	if got := g.ss.given("b"); len(got) != 1 || !strings.Contains(got[0].text, "Review the results") {
-		t.Fatalf("b received %d calls, want one with the assignment", len(got))
+	g.notice("a", "t1", session.Notice{Kind: session.NoticeMessage, Text: first})
+	const last = `Review the results with <at name="c"/>
+<at name="b" wait="review"/>`
+	g.notice("a", "t1", session.Notice{Kind: session.NoticeMessage, Text: last})
+	g.notice("a", "t1", session.Notice{Kind: session.NoticeTurnEnd, Text: last})
+	g.wait("new assignment", func() bool { return len(g.ss.given("c")) > 0 && len(g.ss.given("b")) >= 2 })
+	if got := g.ss.given("b"); len(got) != 2 || !strings.Contains(got[0].text, "Check the files") || !strings.Contains(got[1].text, "Review the results") {
+		t.Fatalf("assignments: %+v", got)
+	}
+	if len(g.ss.given("a")) != 0 || len(g.ss.given("d")) != 1 || len(g.ss.given("c")) != 1 {
+		t.Fatal("duplicate wake")
 	}
 }
 
@@ -367,5 +372,128 @@ func TestWakeListBoundPair(t *testing.T) {
 	}
 	if wake, _, _, _ := g.r.Wakes("hi", deliver.From{Member: "east/otae"}, Link{}, list); len(wake) != 0 {
 		t.Fatalf("another person woke %v", wake)
+	}
+}
+
+func TestMentionDuringParallelWork(t *testing.T) {
+	g := newRig(t)
+	g.channel("c1", 1, "a", "b")
+	g.withFacts("a", "b")
+	g.called("a", "t1", "c1", 1)
+	g.notice("a", "t1", session.Notice{Kind: session.NoticeTurnStart})
+	const text = `<at name="b"/> check the files`
+	g.notice("a", "t1", session.Notice{Kind: session.NoticeWriting, Text: text})
+	if len(g.ss.given("b")) != 0 {
+		t.Fatal("a draft woke b")
+	}
+	g.notice("a", "t1", session.Notice{Kind: session.NoticeTool, Tool: "Read"})
+	g.wait("tool closes draft", func() bool { return len(g.ss.given("b")) == 1 })
+	g.notice("a", "t1", session.Notice{Kind: session.NoticeMessage, Text: text})
+	g.notice("b", "t2", session.Notice{Kind: session.NoticeTaken, Text: g.ss.given("b")[0].input})
+	g.notice("b", "t2", session.Notice{Kind: session.NoticeTurnStart})
+	g.notice("b", "t2", session.Notice{Kind: session.NoticeMessage, Text: `<at name="a"/> files checked`})
+	g.wait("reply before either turn ends", func() bool { return len(g.ss.given("a")) > 0 })
+	const change = `<at name="b"/> cancel the UI task and check only dependencies`
+	g.notice("a", "t1", session.Notice{Kind: session.NoticeMessage, Text: change})
+	g.wait("redirect while both work", func() bool { return len(g.ss.given("b")) >= 2 })
+	g.notice("b", "t2", session.Notice{Kind: session.NoticeTurnEnd})
+	g.notice("a", "t1", session.Notice{Kind: session.NoticeTurnEnd, Text: change})
+	if got := g.ss.given("b"); len(got) != 2 || !strings.Contains(got[1].text, "cancel the UI task") {
+		t.Fatal("echo duplicate")
+	}
+}
+
+func TestProgressMentionLimits(t *testing.T) {
+	for _, limit := range []Link{{Idle: deliver.MaxIdle}, {Hop: deliver.MaxHops}} {
+		g := newRig(t)
+		g.channel("c1", 1, "a", "b")
+		g.withFacts("a", "b")
+		g.called("a", "t1", "c1", 1)
+		g.notice("a", "t1", session.Notice{Kind: session.NoticeTurnStart})
+		limit.Epoch = g.r.Chain.Of("c1", "a").Epoch
+		g.r.Chain.pass("c1", "a", limit)
+		for _, text := range []string{`Check <at name="b"/>`, `Check <at name="b"/>`} {
+			g.notice("a", "t1", session.Notice{Kind: session.NoticeMessage, Text: text})
+		}
+		ms, _ := g.log.List("c1", 0, -1, 20)
+		pauses := 0
+		for _, m := range ms {
+			if ev := m.D.Event; ev != nil && ev.Type == "stopped" {
+				pauses++
+			}
+		}
+		if pauses != 1 || len(g.ss.given("b")) != 0 {
+			t.Fatalf("limit %+v: %d pauses, calls %v", limit, pauses, g.ss.given("b"))
+		}
+	}
+}
+
+func TestResumedMentionWithStatusTagDoesNotDoubleWake(t *testing.T) {
+	g := newRig(t)
+	g.channel("c1", 1, "a", "b")
+	g.withFacts("a", "b")
+	g.called("a", "t1", "c1", 1)
+	g.notice("a", "t1", session.Notice{Kind: session.NoticeTurnStart})
+	// Simulate a mid-turn restart recovery where st.last holds the persisted
+	// clean text (status tag stripped) while the replayed notice still carries it.
+	g.r.mu.Lock()
+	st := g.r.live["a"]
+	g.r.mu.Unlock()
+	m, err := g.log.Begin("c1", "a", `Check <at name="b"/>`, false, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	st.ch, st.carrier, st.resumed, st.last = "c1", m.Seq, m.Seq, m.Text
+	g.notice("a", "t1", session.Notice{Kind: session.NoticeMessage, Text: "Check <at name=\"b\"/>\n<iridium:working/>"})
+	g.notice("a", "t1", session.Notice{Kind: session.NoticeTurnEnd})
+	if got := g.ss.given("b"); len(got) != 0 {
+		t.Fatalf("resumed replay with status tag woke b: %+v", got)
+	}
+}
+
+// Re-posting the same input ID returns the original message without waking the agent again,
+// running BeforeWake, or deleting the original message if routing on the retry would fail.
+func TestPostDuplicateInput(t *testing.T) {
+	g := newRig(t)
+	g.channel("c1", 1, "a")
+	const inputID = "11111111-1111-1111-1111-111111111111"
+
+	p := person("c1", "@a look")
+	p.ID = inputID
+	first, err := g.r.Post(context.Background(), p)
+	if err != nil || first.Seq != 2 || !first.Said {
+		t.Fatalf("first post: %+v %v", first, err)
+	}
+	if len(g.ss.given("a")) != 1 {
+		t.Fatalf("first post woke a %d times, want 1", len(g.ss.given("a")))
+	}
+	g.wait("heard once", func() bool {
+		g.h.mu.Lock()
+		defer g.h.mu.Unlock()
+		return len(g.h.heard) == 1
+	})
+
+	// Retry with the same input ID, with BeforeWake and a failing May so any code running past
+	// the !isNew early return would either fire BeforeWake or Unsay the original message.
+	beforeWakeRan := false
+	dup := person("c1", "@a look")
+	dup.ID = inputID
+	dup.BeforeWake = func() { beforeWakeRan = true }
+	dup.May = func(string) error { return errors.New("route must not run on duplicate") }
+	second, err := g.r.Post(context.Background(), dup)
+	if err != nil || second.Seq != first.Seq || !second.Said || second.Input != inputID {
+		t.Fatalf("duplicate post: %+v %v", second, err)
+	}
+	if beforeWakeRan {
+		t.Fatal("BeforeWake ran on duplicate input")
+	}
+	if len(g.ss.given("a")) != 1 {
+		t.Fatalf("duplicate post woke a %d times, want 1", len(g.ss.given("a")))
+	}
+	if m, ok := g.log.Get("c1", first.Seq); !ok || m.Text != "@a look" {
+		t.Fatalf("original message missing or altered: ok=%v %+v", ok, m)
+	}
+	if ms, _ := g.log.List("c1", 0, -1, 10); len(ms) != 2 {
+		t.Fatalf("message count = %d, want 2", len(ms))
 	}
 }

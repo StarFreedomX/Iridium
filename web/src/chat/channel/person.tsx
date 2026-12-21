@@ -13,7 +13,7 @@ import { AccessMenu, tierCaps, tierLabel, useAccessActions, useShownGroups } fro
 import { Crop } from "../../profile";
 import { errText, toast } from "../../toast";
 import { Avatar, cn, usePointAnchor, ROOM_SIDE, MenuPortal } from "../../ui";
-import { appPrefix, oneID, pairOf, personPattern, who } from "../../who";
+import { appPrefix, isBotID, oneID, pairOf, personPattern, who } from "../../who";
 import { ITEM, POPUP } from "./invite";
 import { AgentCard } from "./members";
 import { userOf, type AgentRow } from "./lib";
@@ -38,9 +38,14 @@ const selfNameError = (e: unknown) => {
 export function PersonCard({ user, name, avatar, app, call }: { user: string; name: string; avatar?: string; app?: string; call?: (name: string) => void }) {
   const qc = useQueryClient();
   const me = useMe().data;
+  const appsData = useApps().data;
   const card = useCard(user);
   const node = useNode(user);
-  const editable = !!me && !node && user === me.id && (!me.local || !!me.login);
+  const w = who(user);
+  const isBotUser = isBotID(user);
+  const localBot = isBotUser && !w.node ? (appsData?.apps ?? []).find((a) => a.id === w.app) : undefined;
+  const botEditable = !!localBot && !!me && (me.admin || localBot.owner?.id === me.login);
+  const editable = botEditable || (!!me && !node && user === me.id && (!me.local || !!me.login));
   const [picture, setPicture] = useState<string>();
   const [editingAccess, setEditingAccess] = useState(false);
   const file = useRef<HTMLInputElement>(null);
@@ -51,6 +56,13 @@ export function PersonCard({ user, name, avatar, app, call }: { user: string; na
     [picture],
   );
   const saveSelf = async (p: { name?: string; avatar?: Blob }) => {
+    if (botEditable && localBot) {
+      await api.profile(p, localBot.id);
+      void qc.invalidateQueries({ queryKey: ["apps"] });
+      void qc.invalidateQueries({ queryKey: ["card"] });
+      void qc.invalidateQueries({ queryKey: ["members"] });
+      return;
+    }
     const next = await api.profile(p);
     if (me) qc.setQueryData(["me"], { ...me, name: next.name, avatar: next.avatar } satisfies Me);
     void qc.invalidateQueries({ queryKey: ["apps"] });
@@ -58,9 +70,9 @@ export function PersonCard({ user, name, avatar, app, call }: { user: string; na
   };
   const keys: CardKey[] = [];
   if (call) keys.push({ icon: <AtSign size={14} />, label: t("channel.call"), run: () => call(name) });
-  const currentName = editable ? me.name : name;
+  const currentName = botEditable && localBot ? localBot.name : editable && me ? me.name : name;
   const shown = nodeName(currentName, node);
-  const faceSrc = editable ? (me.avatar ?? avatar ?? card?.avatar) : (avatar ?? card?.avatar);
+  const faceSrc = botEditable && localBot ? (localBot.avatar ?? avatar ?? card?.avatar) : editable && me ? (me.avatar ?? avatar ?? card?.avatar) : (avatar ?? card?.avatar);
   const access = card?.access;
   const isLink = !!access && access.machine.startsWith("link:");
   const caps = access ? tierCaps(access, isLink) : "";
@@ -100,7 +112,7 @@ export function PersonCard({ user, name, avatar, app, call }: { user: string; na
         />
       )}
       <ProfileCard
-        face={<Avatar src={faceSrc} name={currentName} size={56} pattern={personPattern(user)} />}
+        face={<Avatar src={faceSrc} name={currentName} size={56} type={isBotUser ? "bot" : undefined} pattern={personPattern(user)} />}
         faceEdit={editable ? { label: t("profile.avatarChange"), onClick: () => file.current?.click() } : undefined}
         name={shown}
         title={
@@ -108,13 +120,21 @@ export function PersonCard({ user, name, avatar, app, call }: { user: string; na
             <InlineName
               value={currentName}
               label={t("profile.name")}
-              max={12}
+              max={botEditable ? 32 : 12}
               save={(next) => saveSelf({ name: next })}
               explain={selfNameError}
             />
           ) : undefined
         }
-        sub={node ? undefined : app}
+        sub={
+          node
+            ? isBotUser
+              ? t("bot.node")
+              : undefined
+            : localBot
+              ? [localBot.online ? t("bot.online") : t("bot.offline"), localBot.owner ? t("actors.creator", { name: localBot.owner.name }) : t("bot.noOwner")].join(" ")
+              : app
+        }
         more={
           <>
             <NodeLine node={node} />
@@ -156,16 +176,9 @@ export function PersonCard({ user, name, avatar, app, call }: { user: string; na
 
 /** In-place tier editor slid inside the 320px PersonCard popover for both host and Link users. */
 function PersonAccessEditor({ user, name, access, onClose }: { user: string; name: string; access: MemberAccess; onClose: () => void }) {
-  const links = useApps().data?.links ?? [];
   const allGroups = useShownGroups();
   const isLink = access.machine.startsWith("link:");
-  const linkID = isLink ? access.machine.slice(5) : "";
-  const link = isLink ? links.find((l) => l.id === linkID) : undefined;
-  const groups = useMemo(() => {
-    if (!isLink) return undefined;
-    if (!link?.groups?.length) return allGroups;
-    return allGroups.filter((g) => link.groups!.includes(g.id));
-  }, [isLink, link, allGroups]);
+  const groups = isLink ? allGroups : undefined;
   const [draft, setDraft] = useState<MachineGrant>(() => ({
     admin: !!access.admin,
     bash: !!access.bash,
@@ -255,25 +268,39 @@ function rowOf({ member, agent, nick, name, avatar, node }: { member: string; ag
 export function usePeople(members?: ChannelMembers): AgentRow[] {
   const apps = useApps().data;
   return useMemo(() => {
-    // A node's channel (api.ts farMembers): its members as they are, its node said.
+    if (!members) return [];
+    // A node's channel (api.ts farMembers): its members and logins as its node gave them.
     const out: AgentRow[] = [];
-    if (members && isFar(members.channel)) out.push(...members.members.map((m) => rowOf({ member: m.member, agent: m.agent, nick: m.name || m.member, name: "", avatar: m.avatar, node: m.node })));
-    const ps = members && isFar(members.channel) ? [] : peopleOf(members);
-    for (const a of apps?.apps ?? []) {
-      if (isComputer(a)) continue;
-      // All of this page's logins are no one to name: each of them is here (kumo, 2026-12-08:
-      // never Ir-Web).
-      const app = appPrefix(a);
-      if (hasApp(ps, app) && !a.web) out.push(rowOf({ member: `${app}/*`, nick: a.name, name: t("channel.app"), avatar: a.avatar }));
-      const link = a.type === NODE_TYPE;
-      for (const l of (apps?.logins ?? []).filter((x) => x.app === a.id)) {
-        // Under a Link app, apps.logins also carries peer agent sessions (agent:*), scripts, and
-        // shared agent kinds; peer agents belong in a channel only via members.members.
-        if (link && !isLinkPerson(l.id)) continue;
-        const member = `${app}/${l.id}`;
-        // Of another Iridium (its app's login): its node's badge says so, not its app's name.
-        const node = who(member).node;
-        if (hasLogin(ps, app, l.id)) out.push(rowOf({ member, nick: l.name, name: a.web || node ? "" : a.name, avatar: l.avatar, node }));
+    if (isFar(members.channel)) {
+      const seenMembers = new Set<string>();
+      for (const m of members.members) {
+        seenMembers.add(m.member);
+        out.push(rowOf({ member: m.member, agent: m.agent, nick: m.name || m.member, name: "", avatar: m.avatar, node: m.node }));
+      }
+      const links = new Set((members.apps ?? []).filter((a) => a.type === NODE_TYPE).map((a) => a.id));
+      for (const l of members.logins ?? []) {
+        if (seenMembers.has(l.member) || (links.has(l.app) && !isLinkPerson(l.id))) continue;
+        seenMembers.add(l.member);
+        out.push(rowOf({ member: l.member, nick: l.name || l.member, name: "", avatar: l.avatar, node: l.node }));
+      }
+    } else {
+      const ps = peopleOf(members);
+      for (const a of apps?.apps ?? []) {
+        if (isComputer(a)) continue;
+        // All of this page's logins are no one to name: each of them is here (kumo, 2026-12-08:
+        // never Ir-Web).
+        const app = appPrefix(a);
+        if (hasApp(ps, app) && !a.web) out.push(rowOf({ member: `${app}/*`, nick: a.name, name: t("channel.app"), avatar: a.avatar }));
+        const link = a.type === NODE_TYPE;
+        for (const l of (apps?.logins ?? []).filter((x) => x.app === a.id)) {
+          // Under a Link app, apps.logins also carries peer agent sessions (agent:*), scripts, and
+          // shared agent kinds; peer agents belong in a channel only via members.members.
+          if (link && !isLinkPerson(l.id)) continue;
+          const member = `${app}/${l.id}`;
+          // Of another Iridium (its app's login): its node's badge says so, not its app's name.
+          const node = who(member).node;
+          if (hasLogin(ps, app, l.id)) out.push(rowOf({ member, nick: l.name, name: a.web || node ? "" : a.name, avatar: l.avatar, node }));
+        }
       }
     }
     // A bound pair's two logins are one row (docs/link.md "账号绑定"): its name and face, no node.

@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -353,5 +354,107 @@ func TestKeepWindowsRace(t *testing.T) {
 	c, _ := loadConfig()
 	if len(c.Windows) != 3 || c.FrontWindow != 2 {
 		t.Fatalf("kept %+v front %d", c.Windows, c.FrontWindow)
+	}
+}
+
+// The rail shows the app's update button directly above Inbox when downloading, ready, applying,
+// or failed, and hides it when up to date. Pressing a ready update invokes restart.
+func TestRailUpdateKey(t *testing.T) {
+	t.Setenv("IR_APP_CONFIG", filepath.Join(t.TempDir(), "app.json"))
+	var restarted atomic.Int32
+	m := &mainWin{panes: map[string]*pane{}}
+	u := &ui{upd: &selfUpdate{disk: "v1.3.0", relaunch: func() { restarted.Add(1) }}}
+	draw := func(at string, upd updView) *mui.Tester {
+		r := &railState{at: at, upd: upd, pal: railDay, zoom: 1, items: []railItem{
+			{url: "https://a.example", label: "a", letter: "A", loggedIn: true},
+		}}
+		tt := mui.NewTester(func(c *mui.Context) {
+			if at == "top" {
+				mui.Column(c).Fill().Children(func() { m.railView(c, u, r, false) })
+			} else {
+				mui.Row(c).Fill().Children(func() { m.railView(c, u, r, false) })
+			}
+		}, 600, 600)
+		tt.Frame()
+		return tt
+	}
+
+	// Up to date: no update button in the rail.
+	tt := draw("left", updView{})
+	if _, ok := tt.Find(say("重启以更新到 v1.3.0")); ok {
+		t.Fatal("update button shown while up to date")
+	}
+
+	// Ready (left rail): sits above Inbox; clicking restarts.
+	tt = draw("left", updView{Phase: "ready", Version: "v1.3.0"})
+	updEl, ok := tt.Find(say("重启以更新到 v1.3.0"))
+	if !ok {
+		t.Fatalf("missing ready update button: %v", tt.Texts())
+	}
+	hubEl, ok := tt.Find(say("收件箱与收藏"))
+	if !ok {
+		t.Fatal("missing inbox button")
+	}
+	if updEl.Y >= hubEl.Y {
+		t.Fatalf("left rail: update (y=%v) must sit above inbox (y=%v)", updEl.Y, hubEl.Y)
+	}
+	if err := tt.Click(say("重启以更新到 v1.3.0")); err != nil {
+		t.Fatal(err)
+	}
+	wait(t, func() bool { return restarted.Load() == 1 })
+
+	// Ready (top rail): sits left of Inbox.
+	tt = draw("top", updView{Phase: "ready", Version: "v1.3.0"})
+	updEl, ok = tt.Find(say("重启以更新到 v1.3.0"))
+	hubEl, okH := tt.Find(say("收件箱与收藏"))
+	if !ok || !okH || updEl.X >= hubEl.X {
+		t.Fatalf("top rail: update (%+v) should precede inbox (%+v)", updEl, hubEl)
+	}
+
+	// Downloading / applying / failed states render cleanly.
+	tt = draw("left", updView{Phase: "downloading", Pct: 42, Version: "v1.3.0"})
+	if !slices.Contains(tt.Texts(), "42%") {
+		t.Fatalf("downloading texts: %v", tt.Texts())
+	}
+	tt = draw("left", updView{Phase: "applying", Pct: -1, Version: "v1.3.0"})
+	if _, ok := tt.Find(say("更新中")); !ok {
+		t.Fatalf("missing applying button: %v", tt.Texts())
+	}
+	tt = draw("left", updView{Phase: "failed", Error: "network down"})
+	if _, ok := tt.Find(say("更新失败") + ": network down"); !ok {
+		t.Fatalf("missing failed button: %v", tt.Texts())
+	}
+}
+
+func TestConsoleBackTarget(t *testing.T) {
+	t.Setenv("IR_APP_CONFIG", filepath.Join(t.TempDir(), "app.json"))
+	c := Config{
+		Current: "https://cur.example",
+		Servers: []Server{
+			{URL: "http://127.0.0.1:7810", Local: true},
+			{URL: "https://prev.example", LoggedIn: true},
+			{URL: "https://cur.example", LoggedIn: true},
+			{URL: "https://out.example", LoggedIn: false},
+		},
+	}
+	if err := saveConfig(c); err != nil {
+		t.Fatal(err)
+	}
+	u := &ui{}
+	if got := u.consoleBackTarget(c, "https://prev.example"); got != "https://prev.example" {
+		t.Fatalf("valid prev: got %q", got)
+	}
+	if got := u.consoleBackTarget(c, "https://out.example"); got != "https://cur.example" {
+		t.Fatalf("logged-out prev falls back to current: got %q", got)
+	}
+	if got := u.consoleBackTarget(c, ""); got != "https://cur.example" {
+		t.Fatalf("empty prev falls back to current: got %q", got)
+	}
+	c.Current = "https://out.example"
+	if err := saveConfig(c); err != nil {
+		t.Fatal(err)
+	}
+	if got := u.consoleBackTarget(c, "https://gone.example"); got != "http://127.0.0.1:7810" {
+		t.Fatalf("fallback to first valid server: got %q", got)
 	}
 }

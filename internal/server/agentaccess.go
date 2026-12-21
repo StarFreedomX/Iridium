@@ -7,6 +7,7 @@ import (
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/gate"
 	"github.com/kumoSleeping/iridium/internal/ident"
+	serverlink "github.com/kumoSleeping/iridium/internal/link"
 	"github.com/kumoSleeping/iridium/internal/store"
 )
 
@@ -17,6 +18,36 @@ import (
 
 // everyKind is a grant of every kind: one whose Harness nothing here limits.
 var everyKind = store.Access{Harness: []string{api.AllHarness}}
+
+// offeredHarness returns the agent kinds present in both l.Offered and grant.Harness.
+func offeredHarness(l serverlink.Link, grant store.Access) []string {
+	g := api.MachineGrant(grant)
+	var kinds []string
+	for _, k := range offerKinds(l.Offered) {
+		if g.Uses(k) {
+			kinds = append(kinds, string(k))
+		}
+	}
+	return kinds
+}
+
+// hasOfferedLinkAgent reports whether a current holder can use an agent
+// offered by the Link through which the request arrived.
+func (s *Server) hasOfferedLinkAgent(c caller) bool {
+	hs, revoked := s.holders(c)
+	if revoked {
+		return false
+	}
+	for _, h := range hs {
+		if l, _, ok := s.turnLink(h); ok {
+			grant, _ := s.rights(h, store.Host)
+			if hasOfferedHarness(l, grant) {
+				return true
+			}
+		}
+	}
+	return false
+}
 
 // harnessOf is the grant whose Harness and ShareLink say what h may use and offer here.
 func (s *Server) harnessOf(h caller) store.Access {
@@ -31,22 +62,16 @@ func (s *Server) harnessOf(h caller) store.Access {
 		if !valid || !ident.IsPerson(id.ID()) {
 			return everyKind // the other Iridium itself: what its Link offers (linkremote.go)
 		}
-		g := s.linkRights(h)
-		var kinds []string
-		for _, k := range offerKinds(l.Offered) {
-			if api.MachineGrant(g).Uses(k) {
-				kinds = append(kinds, string(k))
-			}
+		return store.Access{Harness: offeredHarness(l, s.linkRights(h))}
+	}
+	if h.App != "" && s.isBotApp(h.App) {
+		if owner, ok := s.botOwnerIdentity(h.App); ok {
+			return s.can(owner, store.Host)
 		}
-		return store.Access{Harness: kinds}
+		return store.Access{}
 	}
 	if a, ok := s.hostRow(h.Identity); ok {
 		return a // an explicit host row, if set
-	}
-	if h.App != "" {
-		if info, ok := s.gate().Endpoint(h.App); ok && s.appMayManageLogins(info) && info.Owner != "" {
-			return s.can(s.webWho(info.Owner, ""), store.Host)
-		}
 	}
 	return everyKind // an app with no row: its own Perms say
 }

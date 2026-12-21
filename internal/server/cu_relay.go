@@ -31,12 +31,13 @@ const (
 )
 
 type cuRelayKey struct {
-	nodeID   string
-	loginKey string
-	computer string
-	channel  string
-	windowID uint32
-	tier     string
+	nodeID    string
+	loginKey  string
+	computer  string
+	channel   string
+	windowID  uint32
+	displayID uint32
+	tier      string
 }
 
 type cuRelayPacket struct {
@@ -157,12 +158,6 @@ func (r *cuRelay) markReadyErr(status int, contentType string, body []byte, code
 		r.errMsg = msg
 		close(r.ready)
 	})
-}
-
-func (r *cuRelay) hasBaseFull() bool {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	return len(r.baseFull) > 0
 }
 
 func (r *cuRelay) requestResyncLocked() {
@@ -546,10 +541,6 @@ func (s *Server) serveLinkedCUStream(
 	c caller,
 	appID string,
 	query url.Values,
-	cachedState api.CULiveState,
-	cachedJPEG []byte,
-	cachedW, cachedH int,
-	canSeed bool,
 ) {
 	if s.linkc == nil {
 		placeError(w, errNoNode)
@@ -567,13 +558,20 @@ func (s *Server) serveLinkedCUStream(
 		_, _ = fmt.Sscanf(raw, "%d", &parsed)
 		winID = uint32(parsed)
 	}
+	var dispID uint32
+	if raw := query.Get("display"); raw != "" {
+		var parsed uint64
+		_, _ = fmt.Sscanf(raw, "%d", &parsed)
+		dispID = uint32(parsed)
+	}
 	key := cuRelayKey{
-		nodeID:   appID,
-		loginKey: cuLoginKey(as),
-		computer: query.Get("computer"),
-		channel:  query.Get("channel"),
-		windowID: winID,
-		tier:     query.Get("tier"),
+		nodeID:    appID,
+		loginKey:  cuLoginKey(as),
+		computer:  query.Get("computer"),
+		channel:   query.Get("channel"),
+		windowID:  winID,
+		displayID: dispID,
+		tier:      query.Get("tier"),
 	}
 
 	relay, sub := s.cu.live.subscribeRelay(s, key, linkID, as, query)
@@ -586,10 +584,6 @@ func (s *Server) serveLinkedCUStream(
 	}
 
 	if relay.errStatus != 0 {
-		if relay.errStatus == http.StatusNotImplemented && canSeed {
-			s.serveCachedOnlyStream(w, cachedState, cachedJPEG, cachedW, cachedH, "live preview unavailable on target host")
-			return
-		}
 		if relay.errCode != "" {
 			refuse(w, relay.errStatus, relay.errCode, relay.errMsg)
 			return
@@ -602,9 +596,6 @@ func (s *Server) serveLinkedCUStream(
 	}
 
 	s.beginCUStreamHeaders(w)
-	if canSeed && !relay.hasBaseFull() {
-		s.writeCachedSeedFrame(w, cachedState, cachedJPEG, cachedW, cachedH)
-	}
 
 	fl, _ := w.(http.Flusher)
 	keepalive := time.NewTicker(cuhost.StreamKeepalive)

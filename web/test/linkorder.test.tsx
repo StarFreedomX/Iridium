@@ -36,9 +36,9 @@ const BOT: App = { id: "bot1", name: "HelperBot", type: "bot", online: true, use
 const PEER_A: App = { id: "node_a", name: "Alpha", type: "iridium", far: true, online: true, shares: ["claude"], usedToday: 0 } as App;
 const PEER_B: App = { id: "node_b", name: "Beta", type: "iridium", far: true, online: true, shares: ["codex"], usedToday: 0 } as App;
 const PEER_C: App = { id: "node_c", name: "Gamma", type: "iridium", far: true, online: true, shares: ["pi"], usedToday: 0 } as App;
-const LINK_A: ServerLink = { id: "lk_a", name: "Alpha", url: "https://a.example", app: "node_a", on: true, connected: true, offered: [], groups: [] };
-const LINK_B: ServerLink = { id: "lk_b", name: "Beta", url: "https://b.example", app: "node_b", on: true, connected: true, offered: [], groups: [] };
-const LINK_C: ServerLink = { id: "lk_c", name: "Gamma", url: "https://c.example", app: "node_c", on: true, connected: true, offered: [], groups: [] };
+const LINK_A: ServerLink = { id: "lk_a", name: "Alpha", url: "https://a.example", app: "node_a", on: true, connected: true, offered: [] };
+const LINK_B: ServerLink = { id: "lk_b", name: "Beta", url: "https://b.example", app: "node_b", on: true, connected: true, offered: [] };
+const LINK_C: ServerLink = { id: "lk_c", name: "Gamma", url: "https://c.example", app: "node_c", on: true, connected: true, offered: [] };
 const LOGINS: Login[] = [
   { id: "k1", name: "kumo", app: "home", web: true, online: true, master: true, admin: true, bash: true, approvedAt: 1, createdAt: 1, lastSeenAt: 1, usedToday: 0 } as Login,
 ];
@@ -103,7 +103,7 @@ describe("linkorder helpers", () => {
   });
 
   test("saveLinkOrder updates caches optimistically and rolls back on failure", async () => {
-    const settings: Settings = { idleReap: "30m", modes: {}, lang: "zh", beta: false, sync: [], linkOrder: ["node_a", "node_b"] };
+    const settings: Settings = { idleReap: "30m", modes: {}, lang: "zh", beta: false, sync: [], linkOrder: ["node_a", "node_b"], linkDirect: { on: false, nets: [] } };
     const apps: Apps = { apps: [HOST, PEER_A, PEER_B], logins: LOGINS, invites: [], links: [LINK_A, LINK_B], full: true };
     queryClient.setQueryData(["settings"], settings);
     queryClient.setQueryData(["apps"], apps);
@@ -117,7 +117,7 @@ describe("linkorder helpers", () => {
 
 describe("SettingsWindow without Agents page and with Link drag-to-reorder", () => {
   test("omits Agents row and syncs Link order across Link, Members, and Roles sections on drag", async () => {
-    const settings: Settings = { idleReap: "30m", modes: {}, lang: "zh", beta: false, sync: [], linkOrder: ["node_c", "node_a", "node_b"] };
+    const settings: Settings = { idleReap: "30m", modes: {}, lang: "zh", beta: false, sync: [], linkOrder: ["node_c", "node_a", "node_b"], linkDirect: { on: false, nets: [] } };
     const apps: Apps = { apps: [HOST, PEER_A, PEER_B, PEER_C], logins: LOGINS, invites: [], links: [LINK_A, LINK_B, LINK_C], full: true };
     queryClient.setQueryData(["me"], ME);
     queryClient.setQueryData(["settings"], settings);

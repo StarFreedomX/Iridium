@@ -58,7 +58,7 @@ test("a chip pressed writes the row; with 全部 on, all but it", async () => {
 
   const chip = (group: string, name: string) => [...card.querySelectorAll<HTMLButtonElement>(`[role="group"][aria-label="${group}"] button`)].find((b) => b.textContent === name)!;
   await act(async () => chip("Harness", "Claude").click());
-  expect(set).toHaveBeenLastCalledWith("host", "home/oc", expect.objectContaining({ harness: ["codex", "pi", "dsh", "agy"] }));
+  expect(set).toHaveBeenLastCalledWith("host", "home/oc", expect.objectContaining({ harness: ["codex", "pi", "dsh", "agy", "opencode"] }));
   const groups = card.querySelectorAll(`[role="group"]`)[1]!.getAttribute("aria-label")!;
   // Each group picked: 全部 lit; unpick one, then 全部 picks every one, and 全部 again clears all.
   expect(chip(groups, t("members.all")).getAttribute("aria-checked")).toBe("true");
@@ -85,8 +85,8 @@ test("a chip pressed writes the row; with 全部 on, all but it", async () => {
   // Chips have hover classes in both states and flip aria-checked optimistically before the network returns (kumo #950).
   let resolveSlow!: (v: { who: string; admin: boolean; bash: boolean }) => void;
   set.mockImplementationOnce(() => new Promise((r) => (resolveSlow = r)));
-  expect(chip(groups, "proj").className).toContain("enabled:hover:bg-(--wash)");
-  expect(chip(groups, "side").className).toContain("enabled:hover:bg-fill");
+  expect(chip(groups, "proj").className).toContain("enabled:hover:bg-(--fill)");
+  expect(chip(groups, "side").className).toContain("g-chip-on");
   expect(chip(groups, "proj").getAttribute("aria-checked")).toBe("false");
   await act(async () => chip(groups, "proj").click());
   // Lit immediately while the PUT promise is still pending!

@@ -97,9 +97,10 @@ Clicking, Scrolling & Input Guide:
   - Auto-Safety & Drift Tracking:
       Clicks on marks track small visual shifts. Take a fresh screenshot after a window change.
   - Linux uses the host X11 display (including VNC). Some applications ignore window events.
-  - Opt-in Background Isolation (macOS virtual display + PiP corner preview):
-      ir cu display up && ir cu display move <app> && ir cu shot --window <app>
-      Close the PiP window or run 'ir cu display down' to return all windows cleanly.
+  - Opt-in Background Isolation (only when an isolated virtual screen is explicitly requested):
+      Covered windows already receive screenshots & input in place via 'shot --window <app>'
+      without moving windows or hotplugging displays (which triggers a macOS WindowServer redraw).
+      When explicit isolation is wanted: ir cu display up && ir cu display move <app>
 
 Targets:
   E12 | #E12 | 12     Center of mark E12 (or numeric mark #12)
@@ -768,8 +769,8 @@ func printPlain(w io.Writer, res any) {
 
 func runVDisplayDaemon(args []string) int {
 	fs := newFS("_vdisplay")
-	w := fs.Int("width", 1600, "width")
-	h := fs.Int("height", 1000, "height")
+	w := fs.Int("width", 0, "width (0 = backend default)")
+	h := fs.Int("height", 0, "height (0 = backend default)")
 	hiDPI := fs.Bool("hidpi", false, "enable 2x HiDPI")
 	noPiP := fs.Bool("no-pip", false, "disable floating PiP preview window")
 	meta := fs.String("meta", "", "metadata json path")
@@ -792,15 +793,15 @@ func runVDisplayDaemon(args []string) int {
 
 func dispatchDisplay(eng *cu.Engine, args []string) (any, error) {
 	if len(args) == 0 {
-		return nil, usageError{"usage: ir cu display up [--width 1600] [--height 1000] [--hidpi] [--no-pip] | status | move <win> | pull <win> | down"}
+		return nil, usageError{"usage: ir cu display up [--width <px>] [--height <px>] [--hidpi] [--no-pip] | status | move <win> | pull <win> | down"}
 	}
 	sub, rest := args[0], args[1:]
 	switch sub {
 	case "up":
 		fs := newFS("display up")
-		w := fs.Int("width", 1600, "virtual display width")
-		h := fs.Int("height", 1000, "virtual display height")
-		hiDPI := fs.Bool("hidpi", false, "enable 2x HiDPI scaling")
+		w := fs.Int("width", 0, "virtual display width (default: match main display on macOS, 1600 elsewhere)")
+		h := fs.Int("height", 0, "virtual display height (default: match main display on macOS, 1000 elsewhere)")
+		hiDPI := fs.Bool("hidpi", false, "enable 2x HiDPI scaling (default: match main display on macOS when size omitted)")
 		noPiP := fs.Bool("no-pip", false, "disable floating PiP preview window")
 		if err := fs.Parse(reorderFlags(rest, map[string]bool{"hidpi": true, "no-pip": true})); err != nil {
 			return nil, usageError{err.Error()}

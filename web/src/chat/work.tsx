@@ -9,15 +9,16 @@ import { flushSync } from "react-dom";
 import { Popover } from "@base-ui/react/popover";
 import { ChevronRight, FoldVertical, Plug } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ButtonHTMLAttributes, type MouseEvent, type ReactNode, type RefObject } from "react";
-import type { Block, SessionState } from "../api/types.gen";
+import type { Block, NodeRows, SessionState } from "../api/types.gen";
 import { ApiError } from "../api/client";
-import { useHostAccess } from "../data";
+import { useApps, useHostAccess } from "../data";
+import { farNode, nodeIn } from "../node";
 import { motion, reduced } from "../motion";
 import { ahead, useAhead } from "../prefetch";
 import { toast } from "../toast";
 import { heldStep, readStep, waitOpen } from "./recordopen";
 import { CAN_ALL, type Can } from "../who";
-import { useCarriedPick, useListRow } from "../store";
+import { useCarried, useCarriedPick, useListRow } from "../store";
 import { t, useLang } from "../i18n";
 import { cn, keep, kept, PopSurface } from "../ui";
 import { useAway, Where } from "./away";
@@ -205,6 +206,10 @@ export function WorkLine({ channel, n, part, session, work, did, span, may, esc,
   const [card, setCard] = useState<Card | null>(null);
   const [only, setOnly] = useState<Only | null>(null);
   // Before its first step: being reached for its first REACH ms, thinking after (kumo, 2026-11-24).
+  const workNodeId = away?.node ?? farNode(channel);
+  const apps = useApps().data?.apps;
+  const nodeRows = useCarried<NodeRows>("noderows");
+  const updating = !!(workNodeId && nodeIn(workNodeId, apps, nodeRows).updating);
   const began = work?.at ?? 0;
   const [reached, setReached] = useState(() => !began || Date.now() - began >= REACH);
   useEffect(() => {
@@ -373,7 +378,7 @@ export function WorkLine({ channel, n, part, session, work, did, span, may, esc,
     return <ChannelSteps channel={channel} n={n} work={work} away={away} retry={rec && !refused ? () => retry((x) => x + 1) : undefined} refused={refused}
       stopKey={may && can.stop && running && <StopKey session={session} esc={esc} stop={stop} />} />;
   }
-  if (!rec || (unread && !running && !blocks?.length)) return <Told away={away} work={work} parts={parts} did={!!did} writing={writing} reached={reached} stopKey={may && can.stop && <StopKey session={session} esc={esc} stop={stop} />} />;
+  if (!rec || (unread && !running && !blocks?.length)) return <Told away={away} updating={updating} work={work} parts={parts} did={!!did} writing={writing} reached={reached} stopKey={may && can.stop && <StopKey session={session} esc={esc} stop={stop} />} />;
   // An older message's span read and nothing in it: no line; if remembered non-empty while still
   // loading, hold its single header row so late span hydration does not shift rows below it.
   if ((!work || (whole && !running)) && !parts.length && !runs.length && !compacted.length) {
@@ -382,15 +387,12 @@ export function WorkLine({ channel, n, part, session, work, did, span, may, esc,
   }
   /** Opened or put away; to: narrowed to that sort (pressed again while it is: put away; another
    *  while open: narrowed to that one instead, still open). */
-  const toggle = (to: Only | null = null, count = all?.length ?? steps) => {
+  const toggle = (to: Only | null = null) => {
     if (!opens) return;
     intent.current++;
     setCard((c) => c && { ...c, open: false });
     const stays = open && to && !sameOnly(to, only);
-    if (!stays && reveal.current) {
-      const extra = (thinksOn || heldLast !== undefined) && (!to || !to.name) ? 1 : 0;
-      anchorWork(reveal.current, !open, count + extra);
-    }
+    if (!stays && reveal.current) anchorWork(reveal.current, !open);
     // Keep the same rows until the fold has closed.
     if (!open || stays) setOnly(to);
     if (!stays) setOpen(channel, key, !open);
@@ -398,7 +400,7 @@ export function WorkLine({ channel, n, part, session, work, did, span, may, esc,
   // A single match opens its card at the summary key without changing the fold.
   const groupKey = (o: Only, count: number) => {
     const step = opens && count === 1 && all?.find((s) => isOnly(s, o));
-    return step ? stepKey(step, true) : { "aria-pressed": open && sameOnly(o, only), onClick: () => toggle(o, count) };
+    return step ? stepKey(step, true) : { "aria-pressed": open && sameOnly(o, only), onClick: () => toggle(o) };
   };
   // While closing the steps are inert. A second press at the original
   // footer position belongs to the same fold, even over an inert child.
@@ -436,12 +438,7 @@ export function WorkLine({ channel, n, part, session, work, did, span, may, esc,
                 {/* No lamp of its own (its face has one): before its first step a plug being
                     reached, the thinking chip once it thinks; then its sorts as when it is done,
                     no count of steps (kumo, 2026-11-25). */}
-                {!steps && !thinking && (
-                  <span key={reached ? "r" : "c"} className="g-fade flex shrink-0 items-center gap-1.5">
-                    {reached ? <KindIcon kind="thinking" /> : <Plug size={14} aria-hidden className="shrink-0 text-ink-3" />}
-                    {reached ? t("work.thinking") : t("work.reaching")}
-                  </span>
-                )}
+                {!steps && !thinking && <ReachLabel updating={updating} reached={reached} />}
                 {!!thinking && !steps && <Thinking since={thinking} thought={work.thought} />}
                 {!!steps && !runs.length && (thinksOn || work.tool) && (() => {
                   const hideCode = !thinksOn && kindOf(work.tool) === "code";
@@ -504,7 +501,7 @@ export function WorkLine({ channel, n, part, session, work, did, span, may, esc,
                   </span>
                 );
               const o: Only = { name: r.name };
-              if (!r.name && thinksOn) return <ThinkingKey key="think" pressed={open && sameOnly(o, only)} className={key(o)} onPress={() => toggle(o, thoughts)} />;
+              if (!r.name && thinksOn) return <ThinkingKey key="think" pressed={open && sameOnly(o, only)} className={key(o)} onPress={() => toggle(o)} />;
               return (
                 <button key={r.name} type="button" {...groupKey(o, r.n)} className={cn(key(o), "gap-1.5")}>
                   <KindIcon kind={r.name ? (groups[0]?.image ? "image" : kindOf(r.name)) : "thinking"} cmd={groups[0]?.cmd} failed={groups[0]?.failed} />
@@ -579,8 +576,18 @@ function ChannelSteps({ channel, n, work, away, retry, refused, stopKey }: { cha
   );
 }
 
+/** Before its first step: 连接中（应用更新） while its node is updating, else 连接中 / 思考中. */
+function ReachLabel({ updating, reached }: { updating?: boolean; reached: boolean }) {
+  return (
+    <span key={updating ? "u" : reached ? "r" : "c"} className="g-fade flex shrink-0 items-center gap-1.5">
+      {!updating && reached ? <KindIcon kind="thinking" /> : <Plug size={14} aria-hidden className="shrink-0 text-ink-3" />}
+      {updating ? t("status.connectingUpdate") : reached ? t("work.thinking") : t("work.reaching")}
+    </span>
+  );
+}
+
 /** A legacy activity summary, or a channel message before its first tool call. */
-function Told({ away, work: given, parts, did, writing, reached, stopKey }: { away?: AwayPlace; work?: Work; parts: string[]; did: boolean; writing?: boolean; reached: boolean; stopKey: ReactNode }) {
+function Told({ away, updating, work: given, parts, did, writing, reached, stopKey }: { away?: AwayPlace; updating?: boolean; work?: Work; parts: string[]; did: boolean; writing?: boolean; reached: boolean; stopKey: ReactNode }) {
   if (!given && did) {
     if (!parts.length) return null;
     return (
@@ -606,10 +613,7 @@ function Told({ away, work: given, parts, did, writing, reached, stopKey }: { aw
           <Elapsed since={work.thinking} />
         </>
       ) : (
-        <span key={reached ? "r" : "c"} className="g-fade flex shrink-0 items-center gap-1.5">
-          {reached ? <KindIcon kind="thinking" /> : <Plug size={14} aria-hidden className="shrink-0 text-ink-3" />}
-          {reached ? t("work.thinking") : t("work.reaching")}
-        </span>
+        <ReachLabel updating={updating} reached={reached} />
       ))}
       {stopKey}
     </div>

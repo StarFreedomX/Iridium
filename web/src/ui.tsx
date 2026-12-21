@@ -15,7 +15,7 @@ import type { Agent, ChannelNeed, Status } from "./api/types.gen";
 import { t } from "./i18n";
 import { useCarried } from "./store";
 import { oneID } from "./who";
-import { AGY_DATA_URI, CLAUDE, DSH, DSH_VIEWBOX, OPENAI, OPENAI_VIEWBOX, PI, PI_VIEWBOX } from "./logos";
+import { AGY_DATA_URI, CLAUDE, DSH, DSH_VIEWBOX, OPENAI, OPENAI_VIEWBOX, OPENCODE, OPENCODE_INSET, PI, PI_VIEWBOX } from "./logos";
 
 export function Spinner({ className }: { className?: string }) {
   return (
@@ -543,11 +543,11 @@ export function Switch({ on, onChange, label, disabled, className }: { on: boole
   return <button type="button" role="switch" aria-checked={on} aria-label={label} disabled={disabled} onClick={() => onChange(!on)} className={cn("switch g-press", className)} />;
 }
 
-const AGENT_NAME: Record<Agent, string> = { claude: "Claude", codex: "Codex", pi: "pi", dsh: "DeepSeek Harness", agy: "Antigravity" };
+const AGENT_NAME: Record<Agent, string> = { claude: "Claude", codex: "Codex", pi: "pi", dsh: "DeepSeek Harness", agy: "Antigravity", opencode: "OpenCode" };
 /** A token count, short: 980, 12.3k, 4.5M. */
 export const tokens = (n: number) => (n >= 1e9 ? `${(n / 1e9).toFixed(2)}B` : n >= 1_000_000 ? `${(n / 1_000_000).toFixed(1)}M` : n >= 1000 ? `${Math.round(n / 100) / 10}k` : `${n}`);
 export const agentName = (a: Agent) => AGENT_NAME[a] ?? ((a as string) === "link" ? "Iridium" : a);
-export const AGENTS: Agent[] = ["claude", "codex", "pi", "dsh", "agy"];
+export const AGENTS: Agent[] = ["claude", "codex", "pi", "dsh", "agy", "opencode"];
 
 /** Three bars: the key to the sessions' list on a phone (kumo, 2026-12-08), a little bolder than
  *  a line icon, its ends round. */
@@ -612,6 +612,12 @@ export function Logo({ agent, size = 16, className }: { agent: Agent; size?: num
         ))}
       </svg>
     );
+  if (agent === "opencode") return (
+    <svg role="img" aria-label="OpenCode" className={cn("shrink-0 text-ink", className)} style={style} viewBox="0 0 16 16" fill="currentColor">
+      <path fillRule="evenodd" d={OPENCODE} />
+      <path opacity=".45" d={OPENCODE_INSET} />
+    </svg>
+  );
   if (agent === "agy") return <AgyMark className={className} style={style} />;
   // dsh: its own mark, the black whale of its web app's favicon (dsh-web-frontend), in the text colour
   // like Codex's: black on light, white on dark, as dsh draws it.
@@ -752,7 +758,10 @@ export function Avatar({ src, name, size = 20, type, badge, badgeSize, badgeLabe
   const [brokenBmp, setBrokenBmp] = useState<ImageBitmap | null>(null);
   if ((!src || broken === src) && loaded !== undefined) setLoaded(undefined);
   const typed = badge ? undefined : typeMark(type);
-  const mark = badge ?? typed?.[0];
+  const isBotMark = !badge && typed?.[0] === Bot;
+  // Small avatars (16–20px) and stacked topbar avatars omit the robot corner badge;
+  // ≥ 28px avatars use a compact solid badge with a crisp 1px cut ring (no outer grey disc).
+  const mark = isBotMark && size < 28 ? undefined : (badge ?? typed?.[0]);
   const label = badgeLabel ?? (typed && t(typed[1]));
   return (
     <span className={cn("relative inline-block shrink-0", className)} style={{ width: size, height: size }}>
@@ -799,7 +808,14 @@ export function Avatar({ src, name, size = 20, type, badge, badgeSize, badgeLabe
         </span>
       )}
       {over}
-      {mark && <Badge icon={mark} size={badgeSize ?? Math.max(10, Math.round(size * 0.5))} label={label} />}
+      {mark && (
+        <Badge
+          icon={mark}
+          size={badgeSize ?? (isBotMark ? Math.max(11, Math.round(size * 0.36)) : Math.max(10, Math.round(size * 0.5)))}
+          label={label}
+          solid={isBotMark}
+        />
+      )}
     </span>
   );
 }
@@ -862,16 +878,22 @@ export function FaceChangeOver({ size }: { size?: number }) {
 
 /** A small mark on a face's bottom-right corner (a plug, a device, an agent), ringed in the colour
  *  under it so it reads apart from the face. Its parent is positioned. */
-export function Badge({ icon: Icon, size, label }: { icon: LucideIcon; size: number; label?: string }) {
+export function Badge({ icon: Icon, size, label, solid }: { icon: LucideIcon; size: number; label?: string; solid?: boolean }) {
   return (
     <span
       role={label ? "img" : undefined}
       aria-label={label}
       aria-hidden={label ? undefined : true}
-      className="absolute grid place-items-center rounded-full bg-disc text-ink-2"
-      style={{ width: size, height: size, right: -3, bottom: -3, boxShadow: "inset 0 0 0 0.5px var(--disc-edge), 0 0 0 1.5px var(--row-bg, var(--paper))" }}
+      className={cn("absolute grid place-items-center rounded-full", solid ? "bg-ink text-paper" : "bg-disc text-ink-2")}
+      style={{
+        width: size,
+        height: size,
+        right: solid ? -2 : -3,
+        bottom: solid ? -2 : -3,
+        boxShadow: solid ? "0 0 0 1px var(--row-bg, var(--paper))" : "inset 0 0 0 0.5px var(--disc-edge), 0 0 0 1.5px var(--row-bg, var(--paper))",
+      }}
     >
-      <Icon aria-hidden="true" strokeWidth={2.5} style={{ width: size * 0.66, height: size * 0.66 }} />
+      <Icon aria-hidden="true" strokeWidth={solid ? 2.2 : 2.5} style={{ width: size * 0.66, height: size * 0.66 }} />
     </span>
   );
 }

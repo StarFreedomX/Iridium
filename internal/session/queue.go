@@ -19,8 +19,8 @@ import (
 )
 
 // The queue (Rhodium §6.1 "网页的待发队列"): a message sent while a turn runs waits for it to end,
-// then goes as the next turn, all waiting ones together. Each can be steered into the running
-// turn, edited or deleted meanwhile. An interrupt, a stop, or the agent's exit or crash pauses the
+// then goes as the next turn. Drivers with MidTurnInput can also take an input during a turn.
+// Waiting inputs can be edited or deleted. An interrupt, a stop, or the agent's exit or crash pauses the
 // queue: what waits then goes only on continue, or by its own steer. The queue is in the store
 // (inputs not sent).
 
@@ -97,7 +97,18 @@ func (m *Manager) SendAs(ctx context.Context, id, want, text string, call Call, 
 	if terminal == api.SourceIridium || call.Pays {
 		in.Payer = call.Who // Iridium's own, or one paid for: whom its turn is counted to (payer)
 	}
-	if !steer && h.busy() {
+	// Concurrent prompts can finish together without an answer to the later one.
+	// Decide at the receiving host, for both local and linked sessions.
+	trySteer := steer && !h.midTurnInput() && len(images) == 0
+	if !h.midTurnInput() {
+		steer = false
+	}
+	h.mu.Lock()
+	hasQueue := len(h.queue) > 0
+	hasPaused := slices.ContainsFunc(h.queue, func(q api.Queued) bool { return q.Paused })
+	idle := !(h.live && (h.turn != agent.Idle || (!h.midTurnInput() && h.awaitingTurn)))
+	h.mu.Unlock()
+	if !steer && (h.busy() || (!h.midTurnInput() && hasQueue)) {
 		in.State = "queued"
 		if err := m.o.Store.AddInput(in); err != nil {
 			return "", false, err
@@ -108,15 +119,29 @@ func (m *Manager) SendAs(ctx context.Context, id, want, text string, call Call, 
 			h.qimages[in.ID] = images
 		}
 		h.mu.Unlock()
-		h.publish()
+		// A live correction can join the current turn even when earlier
+		// work is queued. Only its own ID may leave the queue on acknowledgement.
+		if trySteer && !idle && !hasPaused {
+			if accepted, _ := h.trySteer(ctx, in); accepted {
+				return in.ID, false, nil
+			}
+		}
+		if !h.midTurnInput() && idle && hasPaused {
+			if err := h.resumeLocked(); err != nil {
+				h.publish()
+				return in.ID, true, err
+			}
+		} else {
+			h.publish()
+		}
+		if !h.midTurnInput() && idle {
+			h.releaseLocked(ctx, false)
+		}
 		return in.ID, true, nil
 	}
-	// You went on: what an interrupt or a stop left paused goes first, in its order (no key
-	// continues a queue any more: kumo, 2026-11-19).
-	h.mu.Lock()
-	idle := !(h.live && h.turn != agent.Idle)
-	h.mu.Unlock()
-	if idle {
+	// You went on: what an interrupt or a stop left paused goes first, in its order (Continue
+	// also resumes paused queues explicitly).
+	if idle && h.midTurnInput() {
 		h.releaseLocked(ctx, true)
 	}
 	if err := m.o.Store.AddInput(in); err != nil {
@@ -144,6 +169,9 @@ func (m *Manager) SendIfRunning(ctx context.Context, id, want string, line assem
 	}
 	h, err := m.get(id)
 	if err != nil {
+		return false, nil
+	}
+	if !h.midTurnInput() {
 		return false, nil
 	}
 	h.qmu.Lock()
@@ -177,6 +205,11 @@ func (m *Manager) SendIfRunning(ctx context.Context, id, want string, line assem
 	return true, nil
 }
 
+func (h *Hosted) midTurnInput() bool {
+	info, ok := agents.Get(h.meta.Agent)
+	return ok && info.Caps.MidTurnInput
+}
+
 // busy: a message now would join a running turn, or wait behind others.
 func (h *Hosted) busy() bool {
 	h.mu.Lock()
@@ -184,7 +217,7 @@ func (h *Hosted) busy() bool {
 	if slices.ContainsFunc(h.queue, func(q api.Queued) bool { return !q.Paused }) {
 		return true
 	}
-	return h.live && h.turn != agent.Idle
+	return h.live && (h.turn != agent.Idle || (!h.midTurnInput() && h.awaitingTurn))
 }
 
 // write gives the agent an input already in the store, starting the agent if need be: its
@@ -247,10 +280,19 @@ func (h *Hosted) writeLine(ctx context.Context, in store.Input, line assemble.In
 	// again once givenFor has passed, should its agent begin no turn for it.
 	h.mu.Lock()
 	h.givenAt = time.Now()
+	setAwaiting := !h.midTurnInput() && h.turn == agent.Idle
+	if setAwaiting {
+		h.awaitingTurn = true
+	}
 	h.mu.Unlock()
 	h.tellIdle()
 	time.AfterFunc(givenFor, h.tellIdle)
 	if err := h.drv.Send(ctx, agent.Message{ID: in.ID, Text: line, Human: true, Images: images}); err != nil {
+		if setAwaiting {
+			h.mu.Lock()
+			h.awaitingTurn = false
+			h.mu.Unlock()
+		}
 		return err
 	}
 	h.m.given(h.id, in.ID, line)
@@ -270,7 +312,7 @@ func (h *Hosted) releaseLocked(ctx context.Context, all bool) {
 	// The queue goes as a turn of its own: a release asked while the agent was idle (its Hello, a
 	// turn's end) that runs once a turn has begun meanwhile waits for that turn's end, else what
 	// waited would join it.
-	if !all && h.live && h.turn != agent.Idle {
+	if !all && h.live && (h.turn != agent.Idle || (!h.midTurnInput() && h.awaitingTurn)) {
 		h.mu.Unlock()
 		return
 	}
@@ -293,6 +335,9 @@ func (h *Hosted) releaseLocked(ctx context.Context, all bool) {
 		}
 		if err := h.m.o.Store.SetInputState(q.ID, "sent"); err != nil {
 			h.logf("queue: %v", err)
+		}
+		if !h.midTurnInput() {
+			break
 		}
 	}
 	if len(due) > 0 {
@@ -405,12 +450,25 @@ func (m *Manager) Continue(ctx context.Context, id string) error {
 	defer h.qmu.Unlock()
 	h.mu.Lock()
 	running := h.live && h.turn != agent.Idle
+	hasPaused := slices.ContainsFunc(h.queue, func(q api.Queued) bool { return q.Paused })
 	h.mu.Unlock()
-	if !running {
+	if !running && h.midTurnInput() {
 		h.releaseLocked(ctx, true)
 		return nil
 	}
-	if err := m.o.Store.MoveQueue(id, "paused", "queued"); err != nil {
+	if hasPaused {
+		if err := h.resumeLocked(); err != nil {
+			return err
+		}
+	}
+	if !running {
+		h.releaseLocked(ctx, false)
+	}
+	return nil
+}
+
+func (h *Hosted) resumeLocked() error {
+	if err := h.m.o.Store.MoveQueue(h.id, "paused", "queued"); err != nil {
 		return err
 	}
 	h.mu.Lock()
@@ -420,6 +478,48 @@ func (m *Manager) Continue(ctx context.Context, id string) error {
 	h.mu.Unlock()
 	h.publish()
 	return nil
+}
+
+// trySteer runs with qmu held. Keep the durable queue entry until the
+// driver confirms it joined the turn. A refusal races safely with TurnEnd.
+func (h *Hosted) trySteer(ctx context.Context, in store.Input) (bool, error) {
+	h.mu.Lock()
+	drv, ok := h.drv.(interface {
+		TrySteer(context.Context, agent.Message) (bool, error)
+	})
+	running := h.live && h.turn == agent.Running && len(h.qimages[in.ID]) == 0
+	h.mu.Unlock()
+	if !ok || !running || strings.HasPrefix(strings.TrimSpace(in.Text), "/") {
+		return false, nil
+	}
+	line := assemble.Message(in.Tag, in.Terminal, in.Text)
+	accepted, err := drv.TrySteer(ctx, agent.Message{ID: in.ID, Text: line, Human: true})
+	if err != nil {
+		h.logf("steering: delivery uncertain: %v", err)
+		h.pauseLocked([]api.Queued{{ID: in.ID}})
+		return false, err
+	}
+	if !accepted {
+		return false, nil
+	}
+	h.unqueue(in.ID)
+	if err := h.m.o.Store.SetInputState(in.ID, "sent"); err != nil {
+		h.logf("steering: %v", err)
+	}
+	h.noteMu.Lock()
+	h.mu.Lock()
+	after := h.endUntold
+	if after {
+		h.heldTaken = append(h.heldTaken, in.ID)
+	}
+	h.mu.Unlock()
+	if !after {
+		h.m.notify(Notice{Session: h.id, Kind: NoticeTaken, Text: in.ID})
+	}
+	h.noteMu.Unlock()
+	h.m.given(h.id, in.ID, line)
+	h.publish()
+	return true, nil
 }
 
 // Steer sends a queued message now, into the running turn if there is one.
@@ -435,6 +535,17 @@ func (m *Manager) Steer(ctx context.Context, id, input string) error {
 	var q api.Queued
 	if i >= 0 {
 		q = h.queue[i]
+		if !h.midTurnInput() && h.live && (h.turn != agent.Idle || h.awaitingTurn) {
+			h.mu.Unlock()
+			accepted, err := h.trySteer(ctx, queuedInput(id, q))
+			if accepted {
+				return nil
+			}
+			if err != nil {
+				return err
+			}
+			return fmt.Errorf("%w: this driver handles queued messages after the current turn", ErrBadRequest)
+		}
 	}
 	h.mu.Unlock()
 	if i < 0 {

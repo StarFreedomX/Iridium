@@ -5,6 +5,7 @@ package server
 // requests on it served as its app's, by the same core the TCP address has.
 
 import (
+	"errors"
 	"net"
 	"net/http"
 
@@ -16,7 +17,55 @@ import (
 )
 
 func (s *Server) peerRoutes(mux *http.ServeMux) {
-	mux.HandleFunc("GET /v1/internal/link/peer", s.linkPeerAccept) // link.PeerPath
+	mux.HandleFunc("GET /v1/internal/link/peer", s.linkPeerAccept)       // link.PeerPath
+	mux.HandleFunc("POST /v1/internal/link/direct", s.linkDirect)        // link.DirectPath
+	mux.HandleFunc("POST /v1/internal/link/updating", s.linkUpdating)    // link.UpdatingPath
+}
+
+// peerApp authenticates a control request that arrived exclusively over an open yamux peer
+// connection (ServePeer injects gate.AsApp).
+func (s *Server) peerApp(w http.ResponseWriter, r *http.Request) (string, bool) {
+	peer := gate.PeerApp(r)
+	c := callerOf(r)
+	info, ok := s.gate().Endpoint(peer)
+	if peer == "" || c.App != peer || c.byAgent() || c.Host() || c.Web() || !ok || !isNode(info) || s.links == nil {
+		s.forbid(w, r, errLinkToken)
+		return "", false
+	}
+	return peer, true
+}
+
+// linkUpdating records that the linked peer on this authenticated yamux connection is about to
+// restart for an update (docs/next/link-updating.md §3.1).
+func (s *Server) linkUpdating(w http.ResponseWriter, r *http.Request) {
+	peer, ok := s.peerApp(w, r)
+	if !ok {
+		return
+	}
+	s.links.MarkUpdating(peer)
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// linkDirect handles direct-link offers and ask-for-offer notices sent exclusively over an
+// authenticated node-to-node peer connection (docs/link.md "连接").
+func (s *Server) linkDirect(w http.ResponseWriter, r *http.Request) {
+	peer, ok := s.peerApp(w, r)
+	if !ok {
+		return
+	}
+	var msg serverlink.DirectMsg
+	if !readJSON(w, r, &msg) {
+		return
+	}
+	err := s.links.HandleDirect(peer, msg)
+	switch {
+	case err == nil:
+		w.WriteHeader(http.StatusNoContent)
+	case errors.Is(err, serverlink.ErrDirectOff):
+		refuse(w, http.StatusConflict, "direct_off", err.Error())
+	default:
+		fail(w, http.StatusBadRequest, err.Error())
+	}
 }
 
 // linkPeerAccept is GET internal/link/peer: another Iridium, by its own TOKEN alone, makes its
@@ -26,6 +75,10 @@ func (s *Server) linkPeerAccept(w http.ResponseWriter, r *http.Request) {
 	info, ok := s.gate().Endpoint(c.App)
 	if c.agent || c.App == "" || c.Host() || !ok || info.Kind != gate.KindChannel || info.Type != linkAppType || s.links == nil {
 		s.forbid(w, r, errLinkToken)
+		return
+	}
+	if s.restarting.Load() {
+		startingJSON(w)
 		return
 	}
 	ws, err := websocket.Accept(w, r, nil)

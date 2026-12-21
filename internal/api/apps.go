@@ -26,10 +26,10 @@ type App struct {
 	PendingAsk   *LinkAccessAsk `json:"pendingAsk,omitempty"`   // caller's pending permission ask to this linked Iridium
 	PendingOffer *LinkOfferAsk  `json:"pendingOffer,omitempty"` // pending outbound share offer to this inbound-only linked Iridium
 	RunAs        *RunHolder     `json:"runAs,omitempty"`        // live permission holder while this Bot is running work
-	ID        string        `json:"id"`
-	Name      string        `json:"name"`
-	Type      string        `json:"type,omitempty"`   // computer (it paired as one, saying its system), else what it is shown as (bot…)
-	Avatar    string        `json:"avatar,omitempty"` // URL for <img src>
+	ID           string         `json:"id"`
+	Name         string         `json:"name"`
+	Type         string         `json:"type,omitempty"`   // computer (it paired as one, saying its system), else what it is shown as (bot…)
+	Avatar       string         `json:"avatar,omitempty"` // URL for <img src>
 	// Host: the host, listed with the apps but not managed. Web: this node's app, the built-in one
 	// (its logins people).
 	Host   bool `json:"host,omitempty"`
@@ -37,8 +37,14 @@ type App struct {
 	Logins int  `json:"logins,omitempty"` // this node's app: its logins
 	// Online: it can be used now, one meaning for every app: a computer's executor connected, a
 	// Bot's connection (Connections), this node's login online in some browser; the host always.
-	// Written out false too.
-	Online bool `json:"online"`
+	// Written out false too. Updating: a linked Iridium is restarting for an update (offline now,
+	// within the reconnect window).
+	Online   bool `json:"online"`
+	Updating bool `json:"updating,omitempty"`
+	// Path ("direct" or "public") and Latency (ms, 0 if unmeasured) for online Link peers.
+	Path    string     `json:"path,omitempty"`
+	Latency int64      `json:"latency,omitempty"`
+	Via     *DirectVia `json:"via,omitempty"`
 	// Far: another Iridium that takes seats (its agents added to a channel as agents are, POST
 	// internal/channels/{id}/far): it is connected and said so. Shares: the logins it shares here,
 	// each a role or a kind of agent of its own.
@@ -65,8 +71,24 @@ type App struct {
 	Owner *AppOwner `json:"owner,omitempty"`
 	// Users: the logins of this node (IDs) a computer is shared with besides its owner
 	// through the machine roster ("*": every login with host bash). The owner can see all shares.
-	Users         []string `json:"users,omitempty"`
-	ManagedLogins bool     `json:"managedLogins,omitempty"`
+	Users         []string     `json:"users,omitempty"`
+	ManagedLogins bool         `json:"managedLogins,omitempty"`
+	// Channels lists caller-visible channels this Bot is explicitly joined to (settings view).
+	Channels []BotChannel `json:"channels,omitempty"`
+	// Color: a Bot's colour, drawn over its name as an agent's is ("" none).
+	Color Color `json:"color,omitempty"`
+}
+
+// AppColor is PUT /v1/internal/apps/{id}/color: a Bot's colour, "" none.
+type AppColor struct {
+	Color Color `json:"color"`
+}
+
+// BotChannel is a channel a Bot is explicitly joined to, returned on App.Channels.
+type BotChannel struct {
+	ID     string `json:"id"`
+	Name   string `json:"name"`
+	Avatar string `json:"avatar,omitempty"`
 }
 
 // AppOwner is a computer's or Bot's owner: a login of this node, by its ID and its name now.
@@ -430,12 +452,13 @@ type Me struct {
 
 // NewInvite grants a new login access, or issues another device for Login.
 type NewInvite struct {
-	Name   string  `json:"name,omitempty"`
-	Admin  bool    `json:"admin,omitempty"`
-	Bash   bool    `json:"bash,omitempty"`
-	All    bool    `json:"all,omitempty"`
-	Guilds []int64 `json:"guilds,omitempty"`
-	Login  string  `json:"login,omitempty"`
+	Name    string   `json:"name,omitempty"`
+	Admin   bool     `json:"admin,omitempty"`
+	Bash    bool     `json:"bash,omitempty"`
+	All     bool     `json:"all,omitempty"`
+	Guilds  []int64  `json:"guilds,omitempty"`
+	Harness []string `json:"harness,omitempty"`
+	Login   string   `json:"login,omitempty"`
 }
 
 // Invite is a new invite of this node. URL holds the secret: only a login of this node (or a person's
@@ -451,6 +474,10 @@ type Invite struct {
 // way, its TOKEN filled in there; kumo, 2026-12-02), answered with its Token, shown this once.
 type NewApp struct {
 	Name string `json:"name"`
+	// Color: its colour (AppColor). Decor: a decor card (id, agentName or name) whose agentName,
+	// colour and picture it is made with, copied once; Name and Color said win over the card's.
+	Color Color  `json:"color,omitempty"`
+	Decor string `json:"decor,omitempty"`
 	// Secret: an agent's call (202, a need a person allows): the credential its TOKEN is stored
 	// as, never shown to it (ir run --secret); none said: <NAME>_TOKEN.
 	Secret string `json:"secret,omitempty"`
@@ -652,16 +679,12 @@ type ComputerGrant struct {
 type NeedAnswer struct {
 	All   bool `json:"all,omitempty"`
 	Allow bool `json:"allow"`
+	// Back: link_confirm allowed with return Link enabled (two-way).
+	Back bool `json:"back,omitempty"`
 	// Value: secret_set's value, typed by the person; stored, never given back.
 	Value string `json:"value,omitempty"`
 	// ForSession: secret_use allowed for the rest of the session (till it stops).
 	ForSession bool `json:"forSession,omitempty"`
-	// Offered: app_join of another Iridium that said where it is (PairRequest.Back):
-	// what this Iridium offers there in turn (docs/link.md "双向"); none: nothing offered, linked
-	// back all the same.
-	Offered []ServerLinkOffer `json:"offered,omitempty"`
-	// Groups: the same Iridium's: the folder groups shared there in turn (ServerLink.Groups).
-	Groups []int64 `json:"groups,omitempty"`
 	// Invite approvals may also name the channel that initiated the request.
 	Admin    bool     `json:"admin,omitempty"`
 	Bash     bool     `json:"bash,omitempty"`

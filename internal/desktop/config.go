@@ -92,8 +92,6 @@ type Config struct {
 	// SidebarW: the pages' sidebar width, the app's alone (otae-c, 2026-12-07: it was each
 	// Iridium's, and changed as one switched); 0: each page its own.
 	SidebarW int `json:"sidebarW,omitempty"`
-	// HideLocal: 此电脑 not in the picker's list (the tray's 此电脑 › 隐藏; kumo, 2026-11-23).
-	HideLocal bool `json:"hideLocal,omitempty"`
 	// LoginItemGone: the login item a former 登录时打开 left was taken away (dropLoginItem).
 	LoginItemGone bool    `json:"loginItemGone,omitempty"`
 	Zoom          float64 `json:"zoom,omitempty"` // the window's, as last set (⌘= ⌘- ⌘0); 0: 1
@@ -114,7 +112,7 @@ type Config struct {
 	ShellModOff  bool     `json:"shellModOff,omitempty"`
 	ICUOn        *bool    `json:"icuOn,omitempty"`
 	AgentOn      bool     `json:"agentOn,omitempty"`
-	PickedAgents []string `json:"pickedAgents,omitempty"`
+	PickedAgents []string `json:"pickedAgents"`
 	DoNotDisturb    bool      `json:"doNotDisturb,omitempty"`
 	HideDock        bool      `json:"hideDock,omitempty"`
 	HideMenuBarIcon bool      `json:"hideMenuBarIcon,omitempty"`

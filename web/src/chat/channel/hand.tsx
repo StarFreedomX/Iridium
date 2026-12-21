@@ -47,7 +47,7 @@ import { useCarried, useList, useListRow, useSession } from "../../store";
 import { MenuItems, type MenuItem } from "../../sidebar";
 import { agentName, AGENTS, CardAvatar, cn, DialogPortal, fine, keep, kept, Logo, MenuPortal, PeerFace, PHONE, tilde, useLongPress, useMedia, useMenuAt, usePointAnchor } from "../../ui";
 import { type At, choicesQ, draftDefault, draftEffort, HERE, knownModel, notePicked, pickedEffort } from "../choices";
-import { CardEffortLine, CardRunsLine, featKeys, nextPick, pickedKey, presetName, startKeys } from "../meters";
+import { CardEffortLine, CardQuotaBars, CardRunsLine, featKeys, nextPick, pickedKey, presetName, startKeys } from "../meters";
 import { addingAt, pressAdd } from "./adding";
 import { DRILL_BACK, DRILL_CHIP, DRILL_ON, genericHeld } from "./generics";
 import { anyOf, drawDecorCards, drawHandIdentity, handNameCandidates, hasIdentity, moreNames, nameHeld, seeded } from "./handname";
@@ -615,7 +615,7 @@ function useHandData(phone: boolean, channel: string, at: At, drill: HandDrill, 
   const here = useApps().data;
   const { data: appsData, isLoading: appsLoading } = useAppsAt(channel);
   const ownName = via ? nodeIn(farNode(channel)!, here?.apps).name : here?.ownName || here?.apps?.find((a) => a.host)?.name || t("group.here");
-  const { kinds, farNodes } = availableAgents(info, full ? appsData : undefined);
+  const { kinds, farNodes } = availableAgents(info, full || !via ? appsData : undefined);
   kinds.sort((a, b) => (used.get(b) ?? 0) - (used.get(a) ?? 0));
   const farRoleResults = useQueries({
     queries: farNodes.map(({ app }) => ({ ...farRolesQ(app.id, via, rolesVer), placeholderData: keepPreviousData })),
@@ -2538,10 +2538,11 @@ export function CardKey({
     ? (addingAt(channel)?.node === c.node.id ? addingAt(channel)!.cwd : "")
     : farChannel
       ? (channelSession?.cwd ?? "")
-      : (channelSession && !channelSession.computer && !channelSession.node && channelSession.cwd) || "~/Iridium";
+      : (channelSession && !channelSession.computer && !channelSession.node && channelSession.cwd) || "";
   const rawDir = pickedDir?.display ?? defaultDir;
-  const locationText = rawDir ? `${hostName}:${tilde(rawDir)}` : hostName;
-  const fullLocation = rawDir ? `${hostName}:${rawDir}` : hostName;
+  const fallback = c.node || farChannel ? hostName : `${hostName} ${t("space.defaultFolder")}`;
+  const locationText = rawDir ? `${hostName}:${tilde(rawDir)}` : fallback;
+  const fullLocation = rawDir ? `${hostName}:${rawDir}` : fallback;
   const nodeApp = c.node ? appsData?.apps?.find((a) => a.id === c.node!.id) : undefined;
   const canPickDir =
     allGroups &&
@@ -2706,6 +2707,13 @@ export function CardKey({
       >
         <Check size={phone ? 10 : 13} strokeWidth={3} />
       </span>
+      <CardQuotaBars
+        agent={c.agent}
+        using={[value, entry?.value, entry?.resolved, entry?.name]}
+        local={!c.node && !farChannel}
+        picked={on}
+        phone={phone}
+      />
       <CardAvatar
         data-card-avatar=""
         disabled={held && !on}
@@ -2718,7 +2726,7 @@ export function CardKey({
         }}
         className={cn(
           FACE_RING,
-          "g-press grid cursor-pointer place-items-center overflow-hidden rounded-face bg-paper text-ink outline-none focus-visible:ring-2 focus-visible:ring-ink/35",
+          "g-press pointer-events-auto grid cursor-pointer place-items-center overflow-hidden rounded-face bg-paper text-ink outline-none focus-visible:ring-2 focus-visible:ring-ink/35",
           CARD_FACE[phone ? 1 : 0],
         )}
       >

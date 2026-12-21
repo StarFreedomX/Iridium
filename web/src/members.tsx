@@ -1,17 +1,20 @@
 // 成员 (kumo #733, #736, #752, #755, #760, #766, #772, #897, #930, #971, #974, #994, #1008, #1022):
 // one card a member, collapsed by default and unfolding downward on press: 设为管理员, then
-// Harness and groups as chips. Both 本机 and Link peers use pure per-person cards with no ceiling
-// or wildcard rule cards; Link wire scope auto-syncs on the server as the union of granted members.
+// Harness and groups as chips. Access is configured directly per person with no Link-level ceiling.
 import { useQueryClient } from "@tanstack/react-query";
 import { useQuery } from "./api/query";
 import { useId, useState, type ReactNode } from "react";
-import { ChevronRight, Link2, ShieldCheck } from "lucide-react";
+import { ChevronRight, Link2, Plus, ShieldCheck } from "lucide-react";
 import { api } from "./api/client";
 import type { Agent, Login, MachineAccess, MachineMember, RunHolder, ServerLink } from "./api/types.gen";
-import { useAgents, useApps, useMe, isMaster } from "./data";
+import { useApps, useMe, isMaster } from "./data";
 import { GroupChip, GroupMark, useShownGroups, useAccessWrite, type Shown } from "./guest";
+import { KIND_HUES } from "./hues";
 import { t } from "./i18n";
-import { accessQ, isPersonLogin } from "./machineroster";
+import { AddItemRow } from "./itemrow";
+import { accessQ, isPersonLogin, peerLoginsQ } from "./machineroster";
+import { Unfold } from "./rows";
+import { colorVar } from "./tagcolor";
 import { AGENTS, agentName, Avatar, cn, Logo, PeerFace, ServerFace, Switch, useSure } from "./ui";
 import { useBinds } from "./who";
 
@@ -134,17 +137,27 @@ function Face({ face, master, admin }: { face: ReactNode; master?: boolean; admi
 }
 
 /** A chip of a kind: its mark, its name; not picked, the mark grey (waking on hover). */
-export function KindChip({ kind, on, onClick, disabled }: { kind: string; on: boolean; onClick?: () => void; disabled?: boolean }) {
+export function KindChip({
+  kind,
+  on,
+  onClick,
+  disabled,
+  title,
+}: {
+  kind: string;
+  on: boolean;
+  onClick?: () => void;
+  disabled?: boolean;
+  title?: string;
+}) {
   return (
     <GroupChip
       on={on}
+      hue={kind === ALL ? "var(--tag-blue)" : KIND_HUES[kind]}
       {...(onClick ? { onClick } : {})}
       {...(disabled ? { disabled } : {})}
-      face={
-        <span className={cn("grid transition-[filter,opacity] duration-(--dur-2)", !on && "opacity-55 grayscale group-enabled:group-hover:opacity-90 group-enabled:group-hover:grayscale-0")}>
-          {kind === ALL ? null : <Logo agent={kind as Agent} size={14} />}
-        </span>
-      }
+      {...(title ? { title } : {})}
+      face={kind === ALL ? undefined : <Logo agent={kind as Agent} size={14} />}
       name={kind === ALL ? t("members.all") : agentName(kind as Agent)}
     />
   );
@@ -162,10 +175,13 @@ export function Chips<T extends string | number>({ label, options, all, picked, 
   );
 }
 
-function Part({ title, children }: { title: string; children: ReactNode }) {
+function Part({ title, aside, children }: { title: string; aside?: ReactNode; children: ReactNode }) {
   return (
     <div className="pt-2">
-      <div className="mb-1.5 text-[11px] leading-4 font-medium tracking-[0.02em] text-ink-3">{title}</div>
+      <div className="mb-1.5 flex items-center justify-between gap-2 text-[11px] leading-4 font-medium tracking-[0.02em] text-ink-3">
+        <span>{title}</span>
+        {aside}
+      </div>
       {children}
     </div>
   );
@@ -182,7 +198,21 @@ function SwitchLine({ icon, label, on, set }: { icon: ReactNode; label: string; 
 }
 
 /** What a card says folded: 管理员, the kinds' marks, its groups; 默认 where it has no row. */
-export function Summary({ row, kinds, groups, deflt, lead, showAdmin }: { row: Row; kinds: string[]; groups: number; deflt?: boolean; lead?: ReactNode; showAdmin?: boolean }) {
+export function Summary({
+  row,
+  kinds,
+  groups,
+  deflt,
+  lead,
+  showAdmin,
+}: {
+  row: Row;
+  kinds: string[];
+  groups: number;
+  deflt?: boolean;
+  lead?: ReactNode;
+  showAdmin?: boolean;
+}) {
   const used = row.harness.includes(ALL) ? kinds : kinds.filter((k) => row.harness.includes(k));
   const parts: ReactNode[] = [];
   if (lead) parts.push(lead);
@@ -312,7 +342,9 @@ export function MemberCard({
         <>
           <Face face={face} master={!!master} admin={!master && shown.admin && kind !== "actor"} />
           <span className="flex min-w-0 flex-1 flex-col">
-            <span className="truncate text-sm leading-5">{name}</span>
+            <span className="flex min-w-0 items-center gap-1.5">
+              <span className="truncate text-sm leading-5">{name}</span>
+            </span>
             <Summary row={shown} kinds={kinds} groups={groups.length} deflt={!master && !row && kind === "peer"} lead={lead} showAdmin={!master} />
           </span>
           <BindTag who={who} />
@@ -386,33 +418,62 @@ function BoundList({ who }: { who: string }) {
 }
 
 /** A row's rights: 设为管理员 switch (ShareLink merged into admin, kumo #975/#994), then Harness and groups. */
-function Rights({ kind, row, put, kinds, groups, groupIds }: { kind: Kind; row: Row; put?: (p: Partial<Row>) => void; kinds: string[]; groups: Shown[]; groupIds: number[] }) {
+export function Rights({
+  kind,
+  row,
+  put,
+  kinds,
+  groups,
+  groupIds,
+}: {
+  kind: Kind;
+  row: Row;
+  put?: (p: Partial<Row>) => void;
+  kinds: string[];
+  groups: Shown[];
+  groupIds: number[];
+}) {
+  const everyH = kinds.length > 0 && (row.harness.includes(ALL) || kinds.every((k) => uses(row.harness, k)));
+  const everyG = groupIds.length > 0 && (row.all || groupIds.every((id) => row.guilds.includes(id)));
+
+  const toggleAllHarness = () => {
+    if (!put) return;
+    put({ harness: everyH ? [] : [ALL] });
+  };
+  const toggleHarness = (k: string) => {
+    if (!put) return;
+    put({ harness: everyH ? kinds.filter((x) => x !== k) : row.harness.includes(k) ? row.harness.filter((x) => x !== k) : [...row.harness, k] });
+  };
+  const toggleAllGroups = () => {
+    if (!put) return;
+    put({ all: !everyG, guilds: [] });
+  };
+  const toggleGroup = (id: number) => {
+    if (!put) return;
+    put({ all: false, guilds: everyG ? groupIds.filter((x) => x !== id) : row.guilds.includes(id) ? row.guilds.filter((x) => x !== id) : [...row.guilds, id] });
+  };
+
   return (
     <>
       {kind !== "actor" && <SwitchLine icon={<ShieldCheck size={15} />} label={t("members.manage")} on={row.admin} {...(put ? { set: (admin: boolean) => put({ admin }) } : {})} />}
       {kind !== "actor" && <div className="mt-1.5 h-px bg-edge" />}
       <Part title="Harness">
-        <Chips
-          label="Harness"
-          options={kinds}
-          all={row.harness.includes(ALL) || (kinds.length > 0 && kinds.every((k) => uses(row.harness, k)))}
-          picked={row.harness.filter((k) => k !== ALL)}
-          {...(put ? { set: (all: boolean, picked: string[]) => put({ harness: all ? [ALL] : picked }) } : {})}
-          chip={(k, on, onClick) => <KindChip key={k} kind={k} on={on} {...(onClick ? { onClick } : { disabled: true })} />}
-        />
+        <div role="group" aria-label="Harness" className="flex flex-wrap gap-1.5">
+          <KindChip kind={ALL} on={everyH} {...(put ? { onClick: toggleAllHarness } : { disabled: true })} />
+          {kinds.map((k) => {
+            const on = row.harness.includes(ALL) || row.harness.includes(k);
+            return <KindChip key={k} kind={k} on={on} {...(put ? { onClick: () => toggleHarness(k) } : { disabled: true })} />;
+          })}
+        </div>
       </Part>
       <Part title={t("members.groups")}>
-        <Chips
-          label={t("members.groups")}
-          options={groupIds}
-          all={row.all}
-          picked={row.guilds}
-          {...(put ? { set: (all: boolean, picked: number[]) => put({ all, guilds: all ? [] : picked }) } : {})}
-          chip={(g, on, onClick) => {
-            const w = g === ALL ? undefined : groups.find((x) => x.id === g);
-            return <GroupChip key={String(g)} on={on} {...(onClick ? { onClick } : { disabled: true })} {...(w ? { face: <GroupMark w={w} /> } : {})} name={w ? w.name : t("members.all")} />;
-          }}
-        />
+        <div role="group" aria-label={t("members.groups")} className="flex flex-wrap gap-1.5">
+          <GroupChip on={everyG} name={t("members.all")} {...(put ? { onClick: toggleAllGroups } : { disabled: true })} />
+          {groups.map((w) => {
+            const on = row.all || row.guilds.includes(w.id);
+            return <GroupChip key={w.id} on={on} face={<GroupMark w={w} />} {...(w.color ? { hue: colorVar(w.color) } : {})} name={w.name} {...(put ? { onClick: () => toggleGroup(w.id) } : { disabled: true })} />;
+          })}
+        </div>
       </Part>
     </>
   );
@@ -471,6 +532,7 @@ function useRows(machine: string) {
     });
   };
   return {
+    all: merged,
     get: (who: string) => byWho.get(who),
     put: (who: string, r: Row) => {
       const shareLink = machine === "host" && r.admin;
@@ -532,11 +594,9 @@ export function LocalMembers({ logins, onRemove }: { logins: Login[]; onRemove?:
   );
 }
 
-/** A Link's kinds as it offers them. */
-export const offeredKinds = (l: ServerLink) => [...new Set((l.offered ?? []).map((o) => o.agent).filter((a): a is Agent => !!a))];
-
-/** A Link's member page (kumo #1022, #1054): pure per-person cards identical to LocalMembers
- *  (no ceiling or default rule cards; backend auto-syncs the Link's wire scope as the union of member rows). */
+/** A Link's member page: per-person cards with no Link-level ceiling; lists all peer logins
+ *  (fetched live from the peer when online, merged with cached logins and explicit roster rows)
+ *  plus an inline add control for offline or 3-hop logins. */
 export function LinkMembers({
   l,
   peerLogins,
@@ -546,31 +606,68 @@ export function LinkMembers({
   peerLogins: Login[];
   manage?: boolean;
 }) {
+  const meNode = useMe().data?.node ?? "";
   const machine = "link:" + l.id;
   const allGroups = useShownGroups();
   const rows = useRows(machine);
   const may = useEditor();
-  const agentsInfo = useAgents().data;
-  const alreadyOffered = offeredKinds(l);
-  const kinds = (AGENTS as string[]).filter((k) => {
-    const info = agentsInfo?.find((a) => a.agent === k);
-    return !info || info.canLink !== false || alreadyOffered.includes(k as Agent);
-  });
-  const people = peerLogins.filter((p) => isPersonLogin(l.app ?? "", p.id));
-  const wildcardWho = l.app ? `${l.app}/*` : "";
+  const peerNode = l.app ?? "";
+  const { data: livePeerLogins } = useQuery({ ...peerLoginsQ(peerNode), enabled: !!peerNode });
+  const [adding, setAdding] = useState(false);
+  const [input, setInput] = useState("");
+
+  const wildcardWho = peerNode ? `${peerNode}/*` : "";
   const rawWild = wildcardWho ? rowOf(rows.get(wildcardWho)) : undefined;
+
+  // Merge live peer logins, locally cached peer logins, and explicit roster entries (excluding wildcard).
+  const byWho = new Map<string, { who: string; name: string; avatar?: string }>();
+  for (const p of peerLogins) {
+    if (!peerNode || !isPersonLogin(peerNode, p.id)) continue;
+    const who = `${peerNode}/${p.id}`;
+    byWho.set(who, { who, name: p.name || p.id, ...(p.avatar ? { avatar: p.avatar } : {}) });
+  }
+  for (const p of livePeerLogins ?? []) {
+    if (!peerNode || !isPersonLogin(peerNode, p.id)) continue;
+    const who = `${peerNode}/${p.id}`;
+    byWho.set(who, { who, name: p.name || p.id, ...(p.avatar ? { avatar: p.avatar } : {}) });
+  }
+  for (const u of rows.all) {
+    if (!u.who || u.who === wildcardWho || u.who.endsWith("/*") || byWho.has(u.who)) continue;
+    const slash = u.who.indexOf("/");
+    const login = slash > 0 ? u.who.slice(slash + 1) : u.who;
+    byWho.set(u.who, { who: u.who, name: login });
+  }
+  const people = [...byWho.values()];
 
   const writePerson = (targetWho: string, nextRow: Row) => {
     if (rawWild && wildcardWho) {
       rows.drop(wildcardWho);
       for (const other of people) {
-        const otherWho = `${l.app}/${other.id}`;
-        if (otherWho !== targetWho && !rows.get(otherWho)) {
-          rows.put(otherWho, { ...rawWild, shareLink: false });
+        if (other.who !== targetWho && !rows.get(other.who)) {
+          rows.put(other.who, { ...rawWild, shareLink: false });
         }
       }
     }
     rows.put(targetWho, { ...nextRow, shareLink: false });
+  };
+
+  const typed = input.trim();
+  const addTarget = typed ? (typed.includes("/") ? typed : peerNode ? `${peerNode}/${typed}` : "") : "";
+  const slash = addTarget.indexOf("/");
+  const addNode = slash > 0 ? addTarget.slice(0, slash) : "";
+  const addLogin = slash > 0 ? addTarget.slice(slash + 1) : "";
+  const canAdd =
+    !!addTarget &&
+    (addNode === peerNode || (/^[a-z2-7]{16}$/.test(addNode) && addNode !== meNode)) &&
+    !addTarget.endsWith("/*") &&
+    !byWho.has(addTarget) &&
+    isPersonLogin(addNode, addLogin);
+
+  const submitAdd = () => {
+    if (!canAdd) return;
+    writePerson(addTarget, EMPTY_LINK_DEFAULT);
+    setInput("");
+    setAdding(false);
   };
 
   return (
@@ -579,24 +676,58 @@ export function LinkMembers({
         <p className="m-0 px-2.5 py-2 text-xs text-ink-3">{t("manage.none")}</p>
       ) : (
         people.map((p) => {
-          const who = `${l.app}/${p.id}`;
-          const row = rowOf(rows.get(who)) ?? rawWild;
-          const editable = manage && may(who);
+          const row = rowOf(rows.get(p.who)) ?? rawWild;
+          const editable = manage && may(p.who);
           return (
             <MemberCard
-              key={who}
-              who={who}
+              key={p.who}
+              who={p.who}
               kind="person"
               face={<Avatar src={p.avatar} name={p.name} size={32} />}
               name={p.name}
               row={row}
               deflt={EMPTY_LINK_DEFAULT}
-              kinds={kinds}
+              kinds={AGENTS}
               groups={allGroups}
-              {...(editable ? { write: (r: Row) => writePerson(who, r) } : {})}
+              {...(editable ? { write: (r: Row) => writePerson(p.who, r) } : {})}
             />
           );
         })
+      )}
+      {manage && peerNode && (
+        <>
+          <AddItemRow id={`link-member-add:${l.id}`} label={t("machines.addUser")} onClick={() => setAdding((v) => !v)} />
+          <Unfold open={adding}>
+            <div className="flex items-center gap-2 px-2 py-1">
+              <input
+                className="g-field no-ring h-9 min-w-0 flex-1 rounded-md px-2 text-sm"
+                aria-label={t("machines.login")}
+                placeholder={t("machines.login")}
+                value={input}
+                onChange={(e) => setInput(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && canAdd) {
+                    e.preventDefault();
+                    submitAdd();
+                  }
+                }}
+                autoCapitalize="none"
+                autoCorrect="off"
+                autoComplete="off"
+                spellCheck={false}
+              />
+              <button
+                type="button"
+                disabled={!canAdd}
+                onClick={submitAdd}
+                aria-label={t("machines.addUser")}
+                className="g-press g-picked grid size-9 shrink-0 place-items-center rounded-md text-ink disabled:opacity-40"
+              >
+                <Plus size={15} aria-hidden />
+              </button>
+            </div>
+          </Unfold>
+        </>
       )}
     </div>
   );

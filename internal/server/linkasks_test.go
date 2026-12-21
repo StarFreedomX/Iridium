@@ -26,7 +26,7 @@ func TestLinkAccessAskAndReverseOffer(t *testing.T) {
 	waitLinkOnline(t, spoke, hub)
 
 	hubLink, ok := hub.s.links.ByApp(spoke.s.self)
-	if !ok || hubLink.URL != "" || len(hubLink.Offered) > 0 || hubLink.All {
+	if !ok || hubLink.URL != "" || !hubLink.ReceiveOnly || hubLink.On {
 		t.Fatalf("expected unshared inbound link on hub, got ok=%t %+v", ok, hubLink)
 	}
 
@@ -57,10 +57,10 @@ func TestLinkAccessAskAndReverseOffer(t *testing.T) {
 		t.Fatalf("approve NeedLinkOffer: %d", code)
 	}
 
-	// Hub's inbound transport link flips to active outbound Link sharing claude+codex, granting spokeAdmin Admin.
+	// Hub's inbound transport link flips to active outbound Link granting spokeAdmin Member.
 	for end := time.Now().Add(5 * time.Second); ; time.Sleep(20 * time.Millisecond) {
 		l, exists := hub.s.links.ByApp(spoke.s.self)
-		if exists && !l.ReceiveOnly && l.On && l.All && len(l.Offered) == 2 {
+		if exists && !l.ReceiveOnly && l.On {
 			break
 		}
 		if time.Now().After(end) {
@@ -101,8 +101,11 @@ func TestLinkAccessAskAndReverseOffer(t *testing.T) {
 		t.Fatalf("set spokeMember per-person grant: %d", code)
 	}
 	hubLink, _ = hub.s.links.ByApp(spoke.s.self)
-	if gotKinds := offerKinds(hubLink.Offered); len(gotKinds) != 2 || !slices.Contains(gotKinds, api.AgentPi) || !slices.Contains(gotKinds, api.AgentDsh) || hubLink.All || !slices.Equal(hubLink.Groups, []int64{g1, g2}) {
-		t.Fatalf("expected auto-synced union scope [pi dsh] & [%d %d], got kinds=%v all=%t groups=%v", g1, g2, gotKinds, hubLink.All, hubLink.Groups)
+	if row := hub.s.linkRow(hubLink, spoke.s.personID(spokeAdmin), true); !slices.Equal(row.Harness, []string{"dsh"}) || !slices.Equal(row.Guilds, []int64{g2}) {
+		t.Fatalf("spokeAdmin grant mismatch: %+v", row)
+	}
+	if row := hub.s.linkRow(hubLink, spoke.s.personID(spokeMember), true); !slices.Equal(row.Harness, []string{"pi"}) || !slices.Equal(row.Guilds, []int64{g1}) {
+		t.Fatalf("spokeMember grant mismatch: %+v", row)
 	}
 	if stranger := hub.s.linkRow(hubLink, spoke.s.personID("stranger"), true); stranger.Admin || stranger.All || len(stranger.Guilds) != 0 || len(stranger.Harness) != 0 {
 		t.Fatalf("unconfigured stranger should have zero permissions, got %+v", stranger)
@@ -147,12 +150,15 @@ func TestLinkAccessAskAndReverseOffer(t *testing.T) {
 		t.Fatalf("stranger should still have zero permissions, got %+v", def)
 	}
 
-	// 4. Deleting a member row re-computes the Link's union scope downward.
+	// 4. Deleting a member row revokes that member without affecting other members.
 	if code := hub.asLogin(hub.s.webToken, hubAdmin, "DELETE", grantPath("link:"+hubLink.ID, spoke.s.personID(spokeAdmin)), nil, nil); code != 200 {
 		t.Fatalf("delete spokeAdmin grant: %d", code)
 	}
 	hubLink, _ = hub.s.links.ByApp(spoke.s.self)
-	if gotKinds := offerKinds(hubLink.Offered); slices.Contains(gotKinds, api.AgentDsh) || !slices.Contains(gotKinds, api.AgentClaude) || !slices.Contains(gotKinds, api.AgentPi) || hubLink.All || !slices.Equal(hubLink.Groups, []int64{g1}) {
-		t.Fatalf("expected scope shrunk after deleting spokeAdmin to [claude pi] & [%d], got kinds=%v all=%t groups=%v", g1, gotKinds, hubLink.All, hubLink.Groups)
+	if kept := hub.s.linkRow(hubLink, spoke.s.personID(spokeMember), true); !kept.Admin || !slices.Contains(kept.Harness, "claude") {
+		t.Fatalf("deleting spokeAdmin affected spokeMember: %+v", kept)
+	}
+	if gone := hub.s.linkRow(hubLink, spoke.s.personID(spokeAdmin), true); gone.Admin || len(gone.Harness) != 0 || len(gone.Guilds) != 0 {
+		t.Fatalf("deleted spokeAdmin should have zero permissions, got %+v", gone)
 	}
 }

@@ -69,11 +69,10 @@ type ConsoleAgentMod struct {
 }
 
 type ConsoleWebMod struct {
-	On         bool   `json:"on"`
-	Addr       string `json:"addr,omitempty"`
-	ShowInRail bool   `json:"showInRail"`
-	PublicOn   bool   `json:"publicOn"`
-	PublicURL  string `json:"publicUrl,omitempty"`
+	On        bool   `json:"on"`
+	Addr      string `json:"addr,omitempty"`
+	PublicOn  bool   `json:"publicOn"`
+	PublicURL string `json:"publicUrl,omitempty"`
 }
 
 type ConsoleMods struct {
@@ -115,10 +114,9 @@ type ConsolePrefs struct {
 	RailTint        string           `json:"railTint"`
 	FaceRim         string           `json:"faceRim"`
 	Zoom            float64          `json:"zoom"`
-	RailAt          string           `json:"railAt"`
-	RailTilt        string           `json:"railTilt"`
-	ShowLocalInRail bool             `json:"showLocalInRail"`
-	DND             bool             `json:"dnd"`
+	RailAt       string           `json:"railAt"`
+	RailTilt     string           `json:"railTilt"`
+	DND          bool             `json:"dnd"`
 	HideDock        bool             `json:"hideDock"`
 	MenuBarIcon     bool             `json:"menuBarIcon"`
 	MenuBarBadge    string           `json:"menuBarBadge"`
@@ -179,8 +177,9 @@ func defaultConsoleAgents() []ConsoleAgent {
 		{ID: "claude", Name: "Claude", Color: "#d97757", Ready: true},
 		{ID: "codex", Name: "Codex", Color: "#10a37f", Ready: true},
 		{ID: "pi", Name: "pi", Color: "#6366f1", Ready: true},
-		{ID: "agy", Name: "Antigravity", Color: "#8b5cf6", Ready: true},
 		{ID: "dsh", Name: "DSH", Color: "#3b82f6", Ready: true},
+		{ID: "agy", Name: "Antigravity", Color: "#8b5cf6", Ready: true},
+		{ID: "opencode", Name: "OpenCode", Color: "#0e7490", Ready: true},
 	}
 }
 
@@ -255,10 +254,9 @@ func (u *ui) consoleState(c Config) ConsoleState {
 			Picked: c.pickedAgents(),
 		},
 		Web: ConsoleWebMod{
-			On:         c.serverOn(),
-			Addr:       localAddrHost(c),
-			ShowInRail: !c.HideLocal,
-			PublicOn:   publicOn,
+			On:       c.serverOn(),
+			Addr:     localAddrHost(c),
+			PublicOn: publicOn,
 		},
 	}
 
@@ -269,6 +267,10 @@ func (u *ui) consoleState(c Config) ConsoleState {
 		}
 		link := rec.Links[s.URL]
 		online := link.Up || strings.HasPrefix(rec.Joins[s.URL], "已连接") || strings.HasPrefix(rec.Joins[s.URL], "可访问")
+		rtt := int(link.RTT)
+		if !online {
+			rtt = 0
+		}
 		peerRoots := s.Roots
 		if peerRoots == nil {
 			peerRoots = []string{}
@@ -281,7 +283,7 @@ func (u *ui) consoleState(c Config) ConsoleState {
 			Title:            s.Title,
 			Host:             hostOf(s.URL),
 			Face:             s.Face,
-			RTT:              int(link.RTT),
+			RTT:              rtt,
 			Online:           online,
 			LoggedIn:         s.LoggedIn,
 			UserName:         s.Name,
@@ -345,10 +347,9 @@ func (u *ui) consoleState(c Config) ConsoleState {
 		RailTint:        c.railTint(),
 		FaceRim:         c.FaceRim,
 		Zoom:            zoomOf(c),
-		RailAt:          c.railAt(),
-		RailTilt:        c.railTilt(),
-		ShowLocalInRail: !c.HideLocal,
-		DND:             c.DoNotDisturb,
+		RailAt:       c.railAt(),
+		RailTilt:     c.railTilt(),
+		DND:          c.DoNotDisturb,
 		HideDock:        c.HideDock,
 		MenuBarIcon:     !c.HideMenuBarIcon,
 		MenuBarBadge:    cmp.Or(c.MenuBarBadge, "number"),
@@ -444,14 +445,13 @@ func (u *ui) consolePickFolder(p *mygo.Page) {
 
 func (u *ui) consoleSetMod(p *mygo.Page, body string) {
 	var req struct {
-		Mod        string   `json:"mod"`
-		On         *bool    `json:"on"`
-		Exec       *bool    `json:"exec"`
-		AllRoots   *bool    `json:"allRoots"`
-		Roots      []string `json:"roots"`
-		Picked     []string `json:"picked"`
-		ShowInRail *bool    `json:"showInRail"`
-		PublicOn   *bool    `json:"publicOn"`
+		Mod      string   `json:"mod"`
+		On       *bool    `json:"on"`
+		Exec     *bool    `json:"exec"`
+		AllRoots *bool    `json:"allRoots"`
+		Roots    []string `json:"roots"`
+		Picked   []string `json:"picked"`
+		PublicOn *bool    `json:"publicOn"`
 	}
 	if json.Unmarshal([]byte(body), &req) != nil {
 		return
@@ -525,17 +525,18 @@ func (u *ui) consoleSetMod(p *mygo.Page, body string) {
 				if c.AgentOn && slices.ContainsFunc(c.Servers, func(s Server) bool { return !s.Local && s.Link }) {
 					mode = "link"
 				}
-				_ = SetServerMode(mode)
+				if err := SetServerMode(mode); err == nil {
+					if l := c.local(); l != nil {
+						u.leave(l.URL)
+					}
+				}
 			}
 		}
-		if req.ShowInRail != nil {
-			u.hideLocal(!*req.ShowInRail)
-		}
 		c, _ = loadConfig()
-		u.redraw()
 	default:
 		return
 	}
+	u.redraw()
 	u.pushConsole(p, c)
 }
 
@@ -560,7 +561,6 @@ func (u *ui) consoleSetPeer(p *mygo.Page, body string) {
 			}
 		}); err == nil {
 			u.joins.Sync(c2)
-			u.redraw()
 			c = c2
 		}
 	case "icu":
@@ -590,5 +590,6 @@ func (u *ui) consoleSetPeer(p *mygo.Page, body string) {
 	default:
 		return
 	}
+	u.redraw()
 	u.pushConsole(p, c)
 }

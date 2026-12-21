@@ -34,7 +34,10 @@ type mainWin struct {
 	home  *pane            // the app's own page
 	panes map[string]*pane // each Iridium's page here, by address
 	shown string           // the Iridium shown; "": the home
-	view  string           // the home's part: who, add, console
+	// lastShown is the server shown before opening the home pane (#console/#prefs), so clicking
+	// the rail button again returns straight to it.
+	lastShown string
+	view      string // the home's part: who, add, console
 	// hiddenAt, lastURL, evictTimer: background server WebView LRU eviction (u.mu's).
 	hiddenAt   map[string]time.Time
 	lastURL    map[string]string
@@ -76,9 +79,10 @@ type mainDraw struct {
 	rail *railState    // nil: no rail (no Iridium in the list)
 	// cover: the Iridium shown, as the rail has it, over its page while that loads (loading),
 	// faded out once it has drawn; nil: the app's own page.
-	cover   *railItem
-	loading bool
-	stuck   bool    // the page shown still loading after loadPatience: the cover offers retry
+	cover    *railItem
+	loading  bool
+	starting bool    // the Iridium shown answered 503 starting (update restart)
+	stuck    bool    // the page shown still loading after loadPatience: the cover offers retry
 	retry   func()  // loads it again (main thread)
 	sideW   float32 // the pages' sidebar, in the window's points: its skeleton on the cover
 	// under: the page coming in (incoming), drawn beneath the one shown so that it draws.
@@ -430,6 +434,7 @@ func (u *ui) showPane(m *mainWin, address string, p *pane) {
 	m.seq++ // a switch still waiting is overtaken
 	prev := m.shown
 	m.shown = address
+	m.lastShown = address
 	delete(m.hiddenAt, address)
 	if prev != "" && prev != address {
 		u.markHiddenLocked(m, prev)
@@ -476,6 +481,41 @@ func (u *ui) openConsoleIn(m *mainWin) {
 	u.showHomeWith(m, "console", "")
 }
 
+// toggleConsoleIn toggles #console/#prefs in m: if already there, returns to the server shown
+// before (or the current/first logged-in server in the rail).
+func (u *ui) toggleConsoleIn(m *mainWin) {
+	u.mu.Lock()
+	inConsole := m.shown == "" && (m.view == "console" || m.view == "prefs")
+	prev := m.lastShown
+	u.mu.Unlock()
+	if !inConsole {
+		u.openConsoleIn(m)
+		return
+	}
+	c, _ := loadConfig()
+	if target := u.consoleBackTarget(c, prev); target != "" {
+		u.showServerIn(m, target, "", nil)
+	}
+}
+
+func (u *ui) consoleBackTarget(c Config, prev string) string {
+	ok := func(a string) bool {
+		if a == "" {
+			return false
+		}
+		s := c.server(a)
+		return s != nil && (s.LoggedIn || s.Local && loopback(s.URL))
+	}
+	switch {
+	case ok(prev):
+		return prev
+	case ok(c.current()):
+		return c.current()
+	default:
+		return u.nextShown("")
+	}
+}
+
 // showHome shows the app's own page in the window used last, at part view (who, add, console, prefs).
 func (u *ui) showHome(view string) {
 	if m := u.mainWindow(); m != nil {
@@ -494,6 +534,7 @@ func (u *ui) showHomeWith(m *mainWin, view, focusServer string) {
 	prev := m.shown
 	m.shown, m.view = "", view
 	if prev != "" {
+		m.lastShown = prev
 		u.markHiddenLocked(m, prev)
 	}
 	u.mu.Unlock()
@@ -754,6 +795,9 @@ func (u *ui) leave(address string) {
 		delete(m.panes, address)
 		delete(m.hiddenAt, address)
 		delete(m.lastURL, address)
+		if m.lastShown == address {
+			m.lastShown = ""
+		}
 		shown := m.shown == address
 		u.mu.Unlock()
 		if shown {
@@ -796,11 +840,11 @@ func (u *ui) nextShown(address string) string {
 }
 
 // railOrder is the Iridiums in the rail's order: the list's, this computer's among the others
-// where it was added or dragged to (kumo, 2026-12-15), left out while hidden (Config.HideLocal).
+// where it was added or dragged to (kumo, 2026-12-15), left out while its server is off.
 func (u *ui) railOrder(c Config) []string {
 	var list []string
 	for _, s := range c.Servers {
-		if !s.Local || !c.HideLocal {
+		if !s.Local || c.serverOn() {
 			list = append(list, s.URL)
 		}
 	}
