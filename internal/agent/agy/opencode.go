@@ -22,11 +22,14 @@ func supportsSteering(raw json.RawMessage) bool {
 	return json.Unmarshal(raw, &init) == nil && init.Meta.Steering.Supported
 }
 
-func injected(raw json.RawMessage) bool {
+func steeringOutcome(raw json.RawMessage) string {
 	var ack struct {
 		Outcome string `json:"outcome"`
 	}
-	return json.Unmarshal(raw, &ack) == nil && ack.Outcome == "injected"
+	if json.Unmarshal(raw, &ack) != nil {
+		return ""
+	}
+	return ack.Outcome
 }
 
 // TrySteer uses OpenCode's negotiated extension. A second session/prompt
@@ -55,7 +58,17 @@ func (d *Driver) TrySteer(ctx context.Context, m agent.Message) (bool, error) {
 	if errors.As(err, &refused) {
 		return false, nil
 	}
-	return injected(raw), err
+	if err != nil {
+		return false, err
+	}
+	switch steeringOutcome(raw) {
+	case "injected":
+		return true, nil
+	case "noRunningTurn", "promptRequired":
+		return false, nil
+	default:
+		return false, errors.New("opencode: unrecognized steering acknowledgement")
+	}
 }
 
 // OpenCodeModes are the built-in primary agents selectable via ACP.

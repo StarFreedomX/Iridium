@@ -30,12 +30,12 @@ func TestOpenCodeSteering(t *testing.T) {
 	send(t, r.d, "first", "start")
 	prompt := r.next("session/prompt")
 	r.take()
-	for _, outcome := range []string{"injected", "noRunningTurn"} {
+	for _, outcome := range []string{"injected", "noRunningTurn", "promptRequired", "unknown"} {
 		done := make(chan bool, 1)
 		go func() {
 			accepted, err := r.d.TrySteer(context.Background(), agent.Message{ID: outcome, Text: assemble.Input("follow up")})
-			if err != nil {
-				t.Error(err)
+			if (err != nil) != (outcome == "unknown") {
+				t.Errorf("outcome %q: %v", outcome, err)
 			}
 			done <- accepted
 		}()

@@ -1337,7 +1337,7 @@ func (d *Driver) response(f *frame, replay bool) {
 	}
 	if ch, ok := d.pending[id]; ok {
 		delete(d.pending, id)
-		if id != "" && id == d.steerInput.id && f.Error == nil && injected(f.Result) {
+		if id != "" && id == d.steerInput.id && f.Error == nil && steeringOutcome(f.Result) == "injected" {
 			// Record the accepted input in stream order, before a following
 			// tool or turn end. A steering reply does not end a prompt.
 			d.take1(id)
