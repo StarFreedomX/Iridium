@@ -354,38 +354,41 @@ export function Linked({ id, label, inline }: { id: string; label: string; inlin
       return u.pathname + u.search;
     })();
     const title = label || f.name;
-    const openKeyCls = "g-press shrink-0 rounded-md border border-edge bg-paper px-2.5 py-1 text-xs font-medium text-ink hover:g-picked";
-    return (
-      <span className="my-1 flex max-w-md min-w-0 items-center gap-2.5 rounded-lg border border-edge bg-fill/45 px-3 py-2">
-        <span className="grid size-8 shrink-0 place-items-center rounded-md border border-edge bg-paper text-ink">
-          <MonitorCodeIcon size={16} />
-        </span>
+    const cardCls =
+      "g-press my-1 flex w-full max-w-85 min-w-0 items-center gap-3 rounded-lg bg-paper py-2 pr-3 pl-3 text-left shadow-[0_0_0_0.5px_var(--edge)] transition-[background-color,box-shadow] hover:g-picked";
+    const cardBody = (
+      <>
+        <MonitorCodeIcon size={18} className="shrink-0 text-ink-2" />
         <span className="min-w-0 flex-1">
           <span className="block truncate text-sm font-medium text-ink">{title}</span>
-          <span className="block truncate text-xs text-ink-3">{f.name}</span>
+          {title !== f.name && <span className="block truncate text-xs text-ink-3">{f.name}</span>}
         </span>
-        {stageHost ? (
-          <button
-            type="button"
-            data-stage-trigger=""
-            onClick={() => openInlineWebPage(stageHost, { id: f.ref, title, url: stageSrc })}
-            className={openKeyCls}
-          >
-            {t("stage.open")}
-          </button>
-        ) : (
-          <Preview
-            kind="html"
-            name={f.name}
-            view={view}
-            href={api.fileURL(it.session, f.ref, true, f.mtime)}
-            label={`${title} · ${t("stage.open")}`}
-            className={openKeyCls}
-          >
-            {t("stage.open")}
-          </Preview>
-        )}
-      </span>
+        <span className="shrink-0 text-xs font-medium text-ink-3">{t("stage.open")}</span>
+      </>
+    );
+    if (stageHost) {
+      return (
+        <button
+          type="button"
+          data-stage-trigger=""
+          onClick={() => openInlineWebPage(stageHost, { id: f.ref, title, url: stageSrc })}
+          className={cardCls}
+        >
+          {cardBody}
+        </button>
+      );
+    }
+    return (
+      <Preview
+        kind="html"
+        name={f.name}
+        view={view}
+        href={api.fileURL(it.session, f.ref, true, f.mtime)}
+        label={`${title} · ${t("stage.open")}`}
+        className={cardCls}
+      >
+        {cardBody}
+      </Preview>
     );
   }
   if (inline) {

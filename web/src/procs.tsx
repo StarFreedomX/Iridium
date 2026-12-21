@@ -329,7 +329,7 @@ export default function ProcsWindow() {
       });
       await qc.invalidateQueries({ queryKey: ["webpages", currentChannel] });
       closeProcs();
-      openStage(currentChannel, wp.id, true);
+      openStage(currentChannel, wp.id);
     } catch (e) {
       toast(t("err.action"), { error: true, description: errText(e) });
     } finally {
@@ -349,147 +349,312 @@ export default function ProcsWindow() {
   const selectedProc = view.kind === "detail" ? procs.find((p) => p.id === view.id) : undefined;
   const total = data?.total;
   const runningCount = procs.filter((p) => p.state === "running" || p.state === "starting").length;
+  const showPhoneIdleStrip = phone && agents.length > 0 && (filter === "all" || filter === "agent");
 
   return (
-    <aside
-      ref={panelRef}
-      aria-label={t("procs.title")}
-      className={cn(
-        "g-fade fixed z-45 flex flex-col overflow-hidden rounded-xl bg-paper shadow-[0_0_0_0.5px_var(--edge),var(--shadow-float)] [contain:layout_style] outline-none",
-        phone
-          ? "inset-x-2 top-11.5 h-[50dvh] max-h-[calc(100dvh-var(--phone-stage-foot)-3.5rem)]"
-          : "top-12 left-3 h-[50dvh] min-h-72 max-h-[58dvh] w-[min(46rem,62vw)] min-w-80 max-w-[calc(100vw-24px)]",
+    <>
+      {phone && (
+        <div
+          aria-hidden
+          onClick={closeProcs}
+          className="fixed inset-0 z-44 bg-black/25 dark:bg-black/50"
+        />
       )}
-    >
-      {view.kind === "detail" && selectedProc ? (
-        <InstanceWorkbench
-          key={selectedProc.id}
-          p={selectedProc}
-          tab={view.tab}
-          onTab={(tab) => setView({ kind: "detail", id: selectedProc.id, tab })}
-          onBack={() => setView({ kind: "grid" })}
-          busy={busyID === selectedProc.id}
-          onStart={() => void runAction(selectedProc.id, () => api.startProc(selectedProc.id))}
-          onStop={() => void runAction(selectedProc.id, () => api.stopProc(selectedProc.id))}
-          onRestart={() => void runAction(selectedProc.id, () => api.restartProc(selectedProc.id))}
-          onDelete={() =>
-            void runAction(selectedProc.id, async () => {
-              await api.deleteProc(selectedProc.id);
-              setView({ kind: "grid" });
-            })
-          }
-          onOpenWeb={selectedProc.port ? () => void openServiceWeb(selectedProc) : undefined}
-          onHandToChat={currentChannel ? () => handToChat(selectedProc) : undefined}
-          onSaved={refresh}
-        />
-      ) : view.kind === "create" ? (
-        <CreateContainerView
-          currentChannel={currentChannel}
-          onBack={() => setView({ kind: "grid" })}
-          onCreated={(created) => {
-            refresh();
-            setView({ kind: "detail", id: created.id, tab: "console" });
-          }}
-        />
-      ) : (
-        <>
-          {/* Overview Header */}
-          <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-edge px-3.5 py-2.5">
-            <span className="text-sm font-semibold text-ink">{t("procs.title")}</span>
-            {total && (
-              <div className="flex items-center gap-2 text-xs text-ink-3 tabular-nums">
-                <span>CPU {formatCPU(total.cpuPercent)}</span>
-                <span>·</span>
-                <span>{formatBytes(total.memBytes)}</span>
-                <span>·</span>
-                <span>{t("procs.count", { n: runningCount })}</span>
-                <MiniSparkline series={data?.history} width={56} height={18} />
+      <aside
+        ref={panelRef}
+        aria-label={t("procs.title")}
+        className={cn(
+          "g-fade fixed z-45 flex flex-col overflow-hidden bg-paper shadow-[0_0_0_0.5px_var(--edge),var(--shadow-float)] [contain:layout_style] outline-none",
+          phone
+            ? "inset-x-0 bottom-0 h-[86dvh] rounded-t-2xl border-t border-edge"
+            : "top-12 left-3 h-[50dvh] min-h-72 max-h-[58dvh] w-[min(46rem,62vw)] min-w-80 max-w-[calc(100vw-24px)] rounded-xl",
+        )}
+      >
+        {phone && (
+          <div aria-hidden className="flex shrink-0 justify-center pt-2 pb-0.5">
+            <span className="h-1 w-9 rounded-full bg-fill-2" />
+          </div>
+        )}
+        {view.kind === "detail" && selectedProc ? (
+          <InstanceWorkbench
+            key={selectedProc.id}
+            p={selectedProc}
+            tab={view.tab}
+            onTab={(tab) => setView({ kind: "detail", id: selectedProc.id, tab })}
+            onBack={() => setView({ kind: "grid" })}
+            busy={busyID === selectedProc.id}
+            onStart={() => void runAction(selectedProc.id, () => api.startProc(selectedProc.id))}
+            onStop={() => void runAction(selectedProc.id, () => api.stopProc(selectedProc.id))}
+            onRestart={() => void runAction(selectedProc.id, () => api.restartProc(selectedProc.id))}
+            onDelete={() =>
+              void runAction(selectedProc.id, async () => {
+                await api.deleteProc(selectedProc.id);
+                setView({ kind: "grid" });
+              })
+            }
+            onOpenWeb={selectedProc.port ? () => void openServiceWeb(selectedProc) : undefined}
+            onHandToChat={currentChannel ? () => handToChat(selectedProc) : undefined}
+            onSaved={refresh}
+          />
+        ) : view.kind === "create" ? (
+          <CreateContainerView
+            currentChannel={currentChannel}
+            onBack={() => setView({ kind: "grid" })}
+            onCreated={(created) => {
+              refresh();
+              setView({ kind: "detail", id: created.id, tab: "console" });
+            }}
+          />
+        ) : (
+          <>
+            {/* Overview Header */}
+            {phone ? (
+              <div className="flex h-11 shrink-0 items-center gap-2 px-3.5">
+                <span className="shrink-0 text-[15px] font-semibold text-ink whitespace-nowrap">{t("procs.title")}</span>
+                {total && (
+                  <div className="flex min-w-0 items-center gap-1.5 truncate text-xs text-ink-3 tabular-nums whitespace-nowrap">
+                    <span>{formatCPU(total.cpuPercent)}</span>
+                    <span>·</span>
+                    <span>{formatBytes(total.memBytes)}</span>
+                  </div>
+                )}
+                <div className="ml-auto flex shrink-0 items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={() => setView({ kind: "create" })}
+                    className="g-press inline-flex h-7 shrink-0 items-center gap-1 rounded-md bg-ink px-2.5 text-xs font-medium text-on-ink whitespace-nowrap hover:opacity-92"
+                  >
+                    <Plus size={13} aria-hidden="true" />
+                    <span>{t("procs.newShort")}</span>
+                  </button>
+                  <IconKey label={t("procs.refresh")} onClick={refresh} className="size-7">
+                    <RefreshCw size={13} className={cn(isFetching && "animate-spin")} />
+                  </IconKey>
+                  <IconKey label={t("nav.close")} onClick={closeProcs} className="size-7">
+                    <X size={14} />
+                  </IconKey>
+                </div>
+              </div>
+            ) : (
+              <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-edge px-3.5 py-2.5">
+                <span className="shrink-0 text-sm font-semibold text-ink whitespace-nowrap">{t("procs.title")}</span>
+                {total && (
+                  <div className="flex items-center gap-2 text-xs text-ink-3 tabular-nums whitespace-nowrap">
+                    <span>CPU {formatCPU(total.cpuPercent)}</span>
+                    <span>·</span>
+                    <span>{formatBytes(total.memBytes)}</span>
+                    <span>·</span>
+                    <span>{t("procs.count", { n: runningCount })}</span>
+                    <MiniSparkline series={data?.history} width={56} height={18} />
+                  </div>
+                )}
+                <div className="ml-auto flex shrink-0 items-center gap-1.5">
+                  {agents.length > 0 && (
+                    <button
+                      type="button"
+                      disabled={busyID !== null}
+                      onClick={() => void onClearAgents(idleAgents === 0)}
+                      className="g-press h-7 shrink-0 rounded-md border border-edge bg-paper px-2.5 text-xs text-ink-2 whitespace-nowrap hover:g-picked hover:text-ink disabled:opacity-45"
+                    >
+                      {idleAgents > 0 ? `${t("procs.clearAgents")} (${idleAgents})` : `${t("procs.clearAllAgents")} (${agents.length})`}
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setView({ kind: "create" })}
+                    className="g-press inline-flex h-7 shrink-0 items-center gap-1 rounded-md bg-ink px-2.5 text-xs font-medium text-on-ink whitespace-nowrap hover:opacity-92"
+                  >
+                    <Plus size={13} aria-hidden="true" />
+                    <span>{t("procs.new")}</span>
+                  </button>
+                  <IconKey label={t("procs.refresh")} onClick={refresh} className="size-7">
+                    <RefreshCw size={13} className={cn(isFetching && "animate-spin")} />
+                  </IconKey>
+                  <IconKey label={t("nav.close")} onClick={closeProcs} className="size-7">
+                    <X size={14} />
+                  </IconKey>
+                </div>
               </div>
             )}
-            <div className="ml-auto flex items-center gap-1.5">
-              {agents.length > 0 && (
+
+            {/* Filter Strip */}
+            <div
+              className={cn(
+                "flex shrink-0 items-center justify-between gap-2 px-3.5",
+                phone ? "border-b border-edge pt-0.5 pb-2.5" : "pt-2.5 pb-1",
+              )}
+            >
+              <div
+                className={cn(
+                  "no-bar flex items-center gap-1 overflow-x-auto",
+                  phone && "rounded-lg bg-fill/75 p-0.5",
+                )}
+              >
+                {(
+                  [
+                    { id: "all", label: t("procs.all"), count: procs.length },
+                    { id: "service", label: t("procs.services"), count: services.length },
+                    { id: "agent", label: t("procs.agents"), count: agents.length },
+                    { id: "system", label: t("procs.system"), count: system.length },
+                  ] as const
+                ).map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => setFilter(item.id)}
+                    className={cn(
+                      "g-press flex h-7 shrink-0 items-center gap-1 rounded-md px-2.5 text-xs whitespace-nowrap transition-colors",
+                      filter === item.id ? "g-picked font-medium text-ink" : "text-ink-2 hover:text-ink",
+                    )}
+                  >
+                    <span>{item.label}</span>
+                    <span className="text-[11px] text-ink-3 tabular-nums">{item.count}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Phone contextual idle-agent banner (prevents colliding with + New in narrow header) */}
+            {showPhoneIdleStrip && (
+              <div className="flex shrink-0 items-center justify-between gap-2 border-b border-edge bg-fill/45 px-3.5 py-2 text-xs text-ink-2">
+                <span className="min-w-0 truncate tabular-nums">
+                  {idleAgents > 0 ? t("procs.idleAgentsCount", { n: idleAgents }) : t("procs.allAgentsCount", { n: agents.length })}
+                </span>
                 <button
                   type="button"
                   disabled={busyID !== null}
                   onClick={() => void onClearAgents(idleAgents === 0)}
-                  className="g-press h-7 rounded-md border border-edge bg-paper px-2.5 text-xs text-ink-2 hover:g-picked hover:text-ink disabled:opacity-45"
+                  className="g-press h-6.5 shrink-0 rounded-md border border-edge bg-paper px-2.5 text-xs font-medium text-ink whitespace-nowrap hover:g-picked disabled:opacity-45"
                 >
-                  {idleAgents > 0 ? `${t("procs.clearAgents")} (${idleAgents})` : `${t("procs.clearAllAgents")} (${agents.length})`}
+                  {idleAgents > 0 ? t("procs.clearIdleShort") : t("procs.clearAllShort")}
                 </button>
-              )}
-              <button
-                type="button"
-                onClick={() => setView({ kind: "create" })}
-                className="g-press inline-flex h-7 items-center gap-1 rounded-md bg-ink px-2.5 text-xs font-medium text-on-ink hover:opacity-92"
-              >
-                <Plus size={13} aria-hidden="true" />
-                <span>{t("procs.new")}</span>
-              </button>
-              <IconKey label={t("procs.refresh")} onClick={refresh} className="size-7">
-                <RefreshCw size={13} className={cn(isFetching && "animate-spin")} />
-              </IconKey>
-              <IconKey label={t("nav.close")} onClick={closeProcs} className="size-7">
-                <X size={14} />
-              </IconKey>
-            </div>
-          </div>
-
-          {/* Filter Strip */}
-          <div className="flex shrink-0 items-center justify-between gap-2 px-3.5 pt-2.5 pb-1">
-            <div className="flex items-center gap-1">
-              {(
-                [
-                  { id: "all", label: t("procs.all"), count: procs.length },
-                  { id: "service", label: t("procs.services"), count: services.length },
-                  { id: "agent", label: t("procs.agents"), count: agents.length },
-                  { id: "system", label: t("procs.system"), count: system.length },
-                ] as const
-              ).map((item) => (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => setFilter(item.id)}
-                  className={cn(
-                    "g-press flex h-7 items-center gap-1 rounded-md px-2.5 text-xs transition-colors",
-                    filter === item.id ? "g-picked font-medium text-ink" : "text-ink-2 hover:text-ink",
-                  )}
-                >
-                  <span>{item.label}</span>
-                  <span className="text-[11px] text-ink-3 tabular-nums">{item.count}</span>
-                </button>
-              ))}
-            </div>
-          </div>
-
-          {/* Container Card Grid */}
-          <div className="no-bar min-h-0 flex-1 overflow-y-auto px-3 py-2">
-            {visibleProcs.length === 0 ? (
-              <p className="m-0 py-14 text-center text-sm text-ink-4">{t("procs.empty")}</p>
-            ) : (
-              <div className="grid grid-cols-1 gap-2 sm:grid-cols-[repeat(auto-fill,minmax(205px,1fr))]">
-                {visibleProcs.map((p) => (
-                  <ContainerCard
-                    key={p.id}
-                    p={p}
-                    busy={busyID === p.id}
-                    onInspect={() => setView({ kind: "detail", id: p.id, tab: "console" })}
-                    onStart={p.kind === "service" ? () => void runAction(p.id, () => api.startProc(p.id)) : undefined}
-                    onStop={p.kind === "service" || p.kind === "agent" ? () => void runAction(p.id, () => api.stopProc(p.id)) : undefined}
-                    onRestart={p.kind === "service" ? () => void runAction(p.id, () => api.restartProc(p.id)) : undefined}
-                    onOpenWeb={p.kind === "service" && p.port ? () => void openServiceWeb(p) : undefined}
-                    onHandToChat={currentChannel ? () => handToChat(p) : undefined}
-                    onOpenChannel={(chID) => {
-                      closeProcs();
-                      openChat(chID);
-                    }}
-                  />
-                ))}
               </div>
             )}
-          </div>
-        </>
+
+            {/* Container List / Card Grid */}
+            <div className={cn("no-bar min-h-0 flex-1 overflow-y-auto overscroll-contain", phone ? "" : "px-3 py-2")}>
+              {visibleProcs.length === 0 ? (
+                <p className="m-0 py-14 text-center text-sm text-ink-4">{t("procs.empty")}</p>
+              ) : phone ? (
+                <div className="divide-y divide-edge">
+                  {visibleProcs.map((p) => (
+                    <ProcCompactRow
+                      key={p.id}
+                      p={p}
+                      busy={busyID === p.id}
+                      onInspect={() => setView({ kind: "detail", id: p.id, tab: "console" })}
+                      onOpenWeb={p.kind === "service" && p.port ? () => void openServiceWeb(p) : undefined}
+                    />
+                  ))}
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-[repeat(auto-fill,minmax(205px,1fr))]">
+                  {visibleProcs.map((p) => (
+                    <ContainerCard
+                      key={p.id}
+                      p={p}
+                      busy={busyID === p.id}
+                      onInspect={() => setView({ kind: "detail", id: p.id, tab: "console" })}
+                      onStart={p.kind === "service" ? () => void runAction(p.id, () => api.startProc(p.id)) : undefined}
+                      onStop={p.kind === "service" || p.kind === "agent" ? () => void runAction(p.id, () => api.stopProc(p.id)) : undefined}
+                      onRestart={p.kind === "service" ? () => void runAction(p.id, () => api.restartProc(p.id)) : undefined}
+                      onOpenWeb={p.kind === "service" && p.port ? () => void openServiceWeb(p) : undefined}
+                      onHandToChat={currentChannel ? () => handToChat(p) : undefined}
+                      onOpenChannel={(chID) => {
+                        closeProcs();
+                        openChat(chID);
+                      }}
+                    />
+                  ))}
+                </div>
+              )}
+            </div>
+          </>
+        )}
+      </aside>
+    </>
+  );
+}
+
+function ProcCompactRow({
+  p,
+  busy,
+  onInspect,
+  onOpenWeb,
+}: {
+  p: ManagedProc;
+  busy: boolean;
+  onInspect: () => void;
+  onOpenWeb?: () => void;
+}) {
+  const running = p.state === "running" || p.state === "starting";
+  const failed = p.state === "failed";
+  const uptime = running ? formatUptime(p.startedAt) : "";
+  const rLabel = restartLabel(p.restart);
+  const displayName = p.kind === "tunnel" ? t("procs.tunnel") : p.name;
+
+  const subtitle =
+    p.kind === "self"
+      ? [p.version, p.pid ? `#${p.pid}` : "", uptime].filter(Boolean).join(" · ")
+      : p.kind === "service"
+        ? [p.mode === "console" ? t("procs.preset.console") : p.port ? t("procs.preset.web") : t("procs.preset.script"), rLabel, uptime].filter(Boolean).join(" · ")
+        : p.kind === "agent"
+          ? [p.busy ? t("procs.busy") : t("procs.running"), p.channels?.[0]?.name || (p.pid ? `#${p.pid}` : ""), uptime].filter(Boolean).join(" · ")
+          : [p.pid ? `#${p.pid}` : "", uptime].filter(Boolean).join(" · ");
+
+  return (
+    <div className="flex items-center gap-2.5 bg-paper px-3.5 py-2.5">
+      <button
+        type="button"
+        onClick={onInspect}
+        className="flex min-w-0 flex-1 items-center gap-2.5 text-left outline-none"
+      >
+        <span className="relative grid size-8 shrink-0 place-items-center rounded-lg bg-fill/75 text-ink">
+          {p.kind === "self" ? (
+            <IrMark size={16} className="text-ink" />
+          ) : p.kind === "agent" && p.session ? (
+            <Face id={p.session} agent={(p.agent as Agent) || "claude"} size={24} />
+          ) : p.port ? (
+            <MonitorCodeIcon size={15} />
+          ) : (
+            <TerminalIcon size={15} />
+          )}
+          <span
+            aria-hidden
+            className={cn("absolute -right-0.5 -bottom-0.5 size-2 rounded-full ring-2 ring-paper", stateDot(p.state, p.healthState))}
+          />
+        </span>
+
+        <span className="min-w-0 flex-1">
+          <span className="flex items-center gap-1.5">
+            <span className="truncate text-[13px] font-semibold text-ink">{displayName}</span>
+            {p.port ? <span className="shrink-0 font-mono text-[10px] text-ink-2">:{p.port}</span> : null}
+            {p.kind === "self" && <span className="shrink-0 text-[10.5px] font-medium text-run">{t("procs.healthy")}</span>}
+            {failed && <span className="shrink-0 text-[10.5px] font-medium text-err">{t("procs.failed")}</span>}
+          </span>
+          <span className="mt-0.5 block truncate text-[11px] text-ink-3 tabular-nums">
+            {subtitle || stateLabel(p.state, p.healthState)}
+          </span>
+        </span>
+
+        <span className="flex shrink-0 flex-col items-end gap-0.5 text-right tabular-nums">
+          <span className="text-xs font-semibold text-ink">{running ? formatCPU(p.latest.cpuPercent) : "—"}</span>
+          <span className="text-[11px] text-ink-3">{running ? formatBytes(p.latest.memBytes) : stateLabel(p.state, p.healthState)}</span>
+        </span>
+      </button>
+
+      {p.kind === "service" && running && onOpenWeb && (
+        <button
+          type="button"
+          disabled={busy}
+          onClick={onOpenWeb}
+          className="g-press inline-flex h-7 shrink-0 items-center gap-0.5 rounded-md border border-edge bg-paper px-2 text-[11px] font-medium text-ink whitespace-nowrap hover:g-picked disabled:opacity-45"
+        >
+          <span>{t("procs.openWeb")}</span>
+          <ArrowUpRight size={11} />
+        </button>
       )}
-    </aside>
+    </div>
   );
 }
 

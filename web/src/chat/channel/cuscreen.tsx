@@ -619,11 +619,13 @@ function HostFace({
 /** Synthetic channel ID for toggling the live computer screen from the Home view. */
 export const CU_HOME = "__home__";
 
-/** Compact monitor toggle key in the channel top bar (TopRight) and Home header. */
-export function CUScreenKey({ id }: { id: string }) {
+/** Compact monitor toggle key in the channel top bar (TopRight) and Home header.
+ *  Always keeps its pure Monitor icon, never hijacked by channel web pages. */
+export function CUScreenKey({ id, hideIdleOnPhone = false }: { id: string; hideIdleOnPhone?: boolean }) {
   useLang();
   const qc = useQueryClient();
   const full = useHostAccess();
+  const phone = useMedia(PHONE);
   const live = useCarried<CULiveState>(`cu:${id}`);
   const mode = useCUScreenMode(id);
   const autoOn = useCUScreenAuto();
@@ -635,17 +637,19 @@ export function CUScreenKey({ id }: { id: string }) {
 
   const shown = isCUScreenShown(mode, autoOn, id !== CU_HOME && !!live?.active, live?.seq ?? 0, dismissedSeq);
   const active = id !== CU_HOME && !!live?.active;
+  if (phone && hideIdleOnPhone && !shown && !active) return null;
 
   return (
     <button
       type="button"
-      data-stage-trigger=""
+      data-cu-trigger=""
       aria-label={t("cu.screen")}
       aria-pressed={shown}
       {...ahead}
       onClick={() => setCUScreenMode(id, shown ? "hidden" : "open")}
       className={cn(
-        "g-press relative grid size-8 shrink-0 place-items-center rounded-md text-ink-2 hover:g-picked hover:text-ink pointer-coarse:size-10",
+        "g-press relative grid shrink-0 place-items-center rounded-md text-ink-2 hover:g-picked hover:text-ink",
+        phone ? "h-9 w-8" : "size-8 pointer-coarse:size-10",
         shown && "g-picked text-ink",
       )}
     >
@@ -798,7 +802,7 @@ export function CUScreenOverlay({
       const target = e.target instanceof Element ? e.target : null;
       if (!target) return;
       if (asideRef.current?.contains(target)) return;
-      if (target.closest("[data-stage-trigger], [data-overlay-keep], [role='listbox'], [role='dialog'], [role='alertdialog']")) return;
+      if (target.closest("[data-cu-trigger], [data-overlay-keep], [role='listbox'], [role='dialog'], [role='alertdialog']")) return;
       setControlling(false);
       setZoom2x(false);
       setRightArmed(false);

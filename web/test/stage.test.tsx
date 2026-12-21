@@ -98,10 +98,10 @@ describe("Unified StageKey & StageOverlay (ICU + interactive web pages)", () => 
     expect(btn?.querySelector("svg")).not.toBeNull();
   });
 
-  test("StageOverlay shows mini card on desktop, expands to opaque sandbox iframe, and opens inline HTML", async () => {
+  test("StageOverlay opens live right-side panel directly on desktop, remembers maximize per channel, separates guild pages, and opens inline HTML", async () => {
     setViewport(false);
     const qc = makeQC();
-    const page: WebPage = {
+    const channelPage: WebPage = {
       id: "wp_board",
       scope: "channel",
       target: "ch-stage",
@@ -114,8 +114,23 @@ describe("Unified StageKey & StageOverlay (ICU + interactive web pages)", () => 
       created_at: 1000,
       updated_at: 3000,
     };
-    qc.setQueryData(["webpages", "ch-stage"], { pages: [page] });
-    vi.spyOn(api, "webpages").mockResolvedValue({ pages: [page] });
+    const guildPage: WebPage = {
+      id: "wp_guild",
+      scope: "guild",
+      target: "guild-1",
+      title: "群组组件库",
+      kind: "service",
+      port: 6006,
+      proc_state: "running",
+      access: "all",
+      allowed: true,
+      can_manage: false,
+      serve_url: "/w/tok_guild/",
+      created_at: 1000,
+      updated_at: 2500,
+    };
+    qc.setQueryData(["webpages", "ch-stage"], { pages: [channelPage, guildPage] });
+    vi.spyOn(api, "webpages").mockResolvedValue({ pages: [channelPage, guildPage] });
 
     await act(async () => {
       root.render(
@@ -126,28 +141,47 @@ describe("Unified StageKey & StageOverlay (ICU + interactive web pages)", () => 
       );
     });
 
-    // Mini card auto-appears on desktop with title and expand CTA.
-    expect(box.textContent).toContain("任务面板");
-    expect(box.querySelector("iframe")).toBeNull();
-
-    // Click expand -> opens isolated sandbox iframe (no allow-same-origin).
-    const expandBtn = Array.from(box.querySelectorAll("button")).find((b) => b.textContent?.includes("展开") || b.textContent?.includes("Expand"));
-    expect(expandBtn).toBeDefined();
-    await act(async () => {
-      expandBtn!.click();
-    });
+    // Opens directly into right-side floating panel with isolated sandbox iframe (zero mini stub card).
+    const aside = box.querySelector("aside");
+    expect(aside).not.toBeNull();
+    expect(aside?.className).toContain("right-3");
     const iframe = box.querySelector("iframe");
     expect(iframe).not.toBeNull();
     expect(iframe?.getAttribute("sandbox")).toContain("allow-scripts");
     expect(iframe?.getAttribute("sandbox")).not.toContain("allow-same-origin");
     expect(iframe?.getAttribute("src")).toContain("/w/tok_static/");
 
-    // Opening an inline HTML card switches stage directly to it.
+    // Guild shared page is clearly marked as guild scope in tabs, and never mixed with Desktop (小电脑).
+    expect(box.textContent).toContain("群组组件库");
+    expect(box.textContent).not.toContain("小电脑");
+
+    // Click Maximize -> switches to expanded layout and remembers preference per channel across close & reopen.
+    const maxBtn = box.querySelector<HTMLButtonElement>('button[aria-label="放大"], button[aria-label="Maximize"]');
+    expect(maxBtn).not.toBeNull();
+    await act(async () => {
+      maxBtn!.click();
+    });
+    expect(box.querySelector("aside")?.className).toContain("max-w-6xl");
+
+    // Close via StageKey and reopen -> still maximized!
+    const trigger = box.querySelector<HTMLButtonElement>("[data-stage-trigger]")!;
+    await act(async () => {
+      trigger.click();
+    });
+    expect(box.querySelector("aside")).toBeNull();
+
+    await act(async () => {
+      trigger.click();
+    });
+    expect(box.querySelector("aside")?.className).toContain("max-w-6xl");
+
+    // Opening an inline HTML card switches stage directly to it while keeping remembered size.
     await act(async () => {
       openInlineWebPage("ch-stage", { id: "ref1", title: "交互图表", url: "/v1/internal/sessions/ch-stage/files/ref1?preview=html" });
     });
     const iframe2 = box.querySelector("iframe");
     expect(iframe2?.getAttribute("title")).toBe("交互图表");
     expect(iframe2?.getAttribute("src")).toContain("ref1");
+    expect(box.querySelector("aside")?.className).toContain("max-w-6xl");
   });
 });

@@ -1,6 +1,6 @@
-// Unified per-channel stage state for ICU live screen + interactive web pages (mounted static/service
-// pages and ephemeral inline HTML cards opened from chat messages). Coordinates with custream.ts so
-// ICU and web pages share ONE top-right overlay container and ONE top-bar trigger key.
+// Per-channel interactive web pages state (mounted static/service pages and ephemeral inline HTML
+// cards opened from chat messages). Independent from ICU desktop screen (custream.ts / cuscreen.tsx)
+// so Desktop and Pages never share one hijacked icon or mixed dropdown.
 import { createContext, useEffect, useMemo, useRef, useSyncExternalStore } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { api } from "../../api/client";
@@ -8,12 +8,13 @@ import { useQuery } from "../../api/query";
 import type { CULiveState, WebPage, WebPageSignal } from "../../api/types.gen";
 import { useCarried, useList } from "../../store";
 import { farNode, isFar } from "../../node";
-import { dismissCUScreen, isCUScreenShown, setCUScreenMode, useCUDismissedSeq, useCUScreenAuto, useCUScreenMode } from "./custream";
 import { useStates } from "./gate";
 import { phaseOf } from "./workstate";
 
 /** Channel ID hosting a mounted <StageOverlay>; empty outside ChannelPage. */
 export const StageHost = createContext("");
+
+const EXPANDED_KEY_PREFIX = "ir.stage.expanded:";
 
 export interface InlineStagePage {
   id: string;
@@ -23,10 +24,11 @@ export interface InlineStagePage {
 }
 
 export interface ChannelStageState {
-  /** User explicitly toggled stage open/closed (null = follow auto-show rules). */
+  /** User explicitly toggled pages overlay open/closed (null = follow auto-show rules). */
   open: boolean | null;
+  /** Desktop size preference remembered per channel (false = right-side floating panel, true = maximized). */
   expanded: boolean;
-  /** Active tab: "cu", a mounted WebPage.id, or "inline:<ref>". */
+  /** Active page tab: a mounted WebPage.id or "inline:<ref>". */
   activeTab: string;
   /** Timestamp of latest webpage update dismissed by user so auto-show doesn't re-pop until a newer update. */
   dismissedAt: number;
@@ -46,14 +48,44 @@ const states = new Map<string, ChannelStageState>();
 const subs = new Set<() => void>();
 const emit = () => subs.forEach((f) => f());
 
+function readExpandedPref(id: string): boolean {
+  if (!id) return false;
+  try {
+    return window.localStorage.getItem(`${EXPANDED_KEY_PREFIX}${id}`) === "1";
+  } catch {
+    return false;
+  }
+}
+
+function writeExpandedPref(id: string, expanded: boolean) {
+  if (!id) return;
+  try {
+    if (expanded) window.localStorage.setItem(`${EXPANDED_KEY_PREFIX}${id}`, "1");
+    else window.localStorage.removeItem(`${EXPANDED_KEY_PREFIX}${id}`);
+  } catch {
+    // Ignore storage quota / private mode errors.
+  }
+}
+
 function getState(id: string): ChannelStageState {
-  return states.get(id) ?? DEFAULT_STATE;
+  if (!id) return DEFAULT_STATE;
+  let st = states.get(id);
+  if (!st) {
+    const savedExpanded = readExpandedPref(id);
+    if (!savedExpanded) return DEFAULT_STATE;
+    st = { ...DEFAULT_STATE, expanded: true };
+    states.set(id, st);
+  }
+  return st;
 }
 
 function patchState(id: string, patch: Partial<ChannelStageState>) {
   const prev = getState(id);
   const next: ChannelStageState = { ...prev, ...patch };
   states.set(id, next);
+  if (patch.expanded !== undefined) {
+    writeExpandedPref(id, patch.expanded);
+  }
   emit();
 }
 
@@ -68,7 +100,7 @@ export function useStageState(id: string): ChannelStageState {
   );
 }
 
-/** Open the channel's unified stage overlay, optionally switching to a specific tab and expanding. */
+/** Open the channel's pages overlay directly (preserving the channel's remembered size unless specified). */
 export function openStage(id: string, tab?: string, expanded?: boolean) {
   const prev = getState(id);
   const nextTab = tab ?? prev.activeTab;
@@ -77,12 +109,9 @@ export function openStage(id: string, tab?: string, expanded?: boolean) {
     ...(nextTab ? { activeTab: nextTab } : {}),
     ...(expanded !== undefined ? { expanded } : {}),
   });
-  if (nextTab === "cu") {
-    setCUScreenMode(id, "open");
-  }
 }
 
-/** Open an inline HTML file link inside the channel's unified stage modal (expanded). */
+/** Open an inline HTML file link directly inside the channel's pages overlay (preserving remembered desktop size). */
 export function openInlineWebPage(channelId: string, item: { id: string; title: string; url: string }) {
   const prev = getState(channelId);
   const tabId = `inline:${item.id}`;
@@ -90,7 +119,6 @@ export function openInlineWebPage(channelId: string, item: { id: string; title: 
   const nextInlines = [{ id: tabId, title: item.title, url: item.url, openedAt: Date.now() }, ...existing].slice(0, 6);
   patchState(channelId, {
     open: true,
-    expanded: true,
     activeTab: tabId,
     inlines: nextInlines,
   });
@@ -107,34 +135,28 @@ export function closeInlineWebPage(channelId: string, tabId: string) {
 
 export function setStageTab(id: string, tab: string) {
   patchState(id, { activeTab: tab, open: true });
-  if (tab === "cu") {
-    setCUScreenMode(id, "open");
-  }
 }
 
 export function setStageExpanded(id: string, expanded: boolean) {
   patchState(id, { expanded });
 }
 
+/** Hide the channel's pages overlay while preserving the channel's remembered desktop size preference. */
 export function hideStage(id: string, latestWebPageAt = 0) {
   const prev = getState(id);
   patchState(id, {
     open: false,
-    expanded: false,
     dismissedAt: Math.max(prev.dismissedAt, latestWebPageAt),
   });
-  setCUScreenMode(id, "hidden");
 }
 
-/** Collapses the unified stage on outside click without permanently muting future ICU runs. */
-export function collapseStageOutside(id: string, latestWebPageAt = 0, cuSeq = 0) {
+/** Dismiss the pages overlay on outside click while preserving the channel's remembered desktop size preference. */
+export function collapseStageOutside(id: string, latestWebPageAt = 0) {
   const prev = getState(id);
   patchState(id, {
     open: false,
-    expanded: false,
     dismissedAt: Math.max(prev.dismissedAt, latestWebPageAt),
   });
-  dismissCUScreen(id, cuSeq);
 }
 
 /** Whether any agent session that drove ICU in this channel is currently active (turn or background task). */
@@ -178,12 +200,22 @@ export function toggleStage(id: string, currentlyShown: boolean, defaultTab: str
   if (currentlyShown) {
     hideStage(id, latestWebPageAt);
   } else {
-    openStage(id, defaultTab, false);
+    openStage(id, defaultTab);
   }
 }
 
 export function resetStageStateForTest() {
   states.clear();
+  try {
+    const keys: string[] = [];
+    for (let i = 0; i < window.localStorage.length; i++) {
+      const k = window.localStorage.key(i);
+      if (k && k.startsWith(EXPANDED_KEY_PREFIX)) keys.push(k);
+    }
+    for (const k of keys) window.localStorage.removeItem(k);
+  } catch {
+    // Ignore when localStorage is unavailable.
+  }
   emit();
 }
 
@@ -220,56 +252,55 @@ export function useChannelWebPages(id: string) {
   return { pages, signal: sig, latestAt, query: q };
 }
 
-/** Resolves combined visibility, item count, and active tab across ICU + mounted web pages + inline HTML cards. */
-export function useResolvedStage(id: string, canUseCU: boolean) {
+/** Resolves visibility, channel vs guild grouping, count, and active tab for channel web pages & inline HTML. */
+export function useResolvedStage(id: string) {
   const far = isFar(id);
-  const cuLive = useCarried<CULiveState>(`cu:${id}`);
-  const cuMode = useCUScreenMode(id);
-  const cuAuto = useCUScreenAuto();
-  const cuDismissedSeq = useCUDismissedSeq(id);
-  const cuShown = canUseCU && !far && isCUScreenShown(cuMode, cuAuto, !!cuLive?.active, cuLive?.seq ?? 0, cuDismissedSeq);
-  const cuActive = canUseCU && !far && !!cuLive?.active;
-  const cuAgentRunning = useCUAgentRunning(id, cuLive);
-
-  const { pages, latestAt } = useChannelWebPages(id);
+  const { pages: rawPages, latestAt } = useChannelWebPages(id);
   const st = useStageState(id);
 
-  const hasWebPages = pages.length > 0 || st.inlines.length > 0;
-  const webAutoShown = pages.length > 0 && latestAt > st.dismissedAt && st.open !== false;
-  const shown = st.open === true ? true : st.open === false ? cuShown : cuShown || webAutoShown || st.inlines.length > 0;
+  const pages = far ? [] : rawPages;
+  const inlines = far ? [] : st.inlines;
+  const channelPages = useMemo(() => pages.filter((p) => p.scope !== "guild"), [pages]);
+  const guildPages = useMemo(() => pages.filter((p) => p.scope === "guild"), [pages]);
 
-  // Determine valid active tab.
+  const hasWebPages = pages.length > 0 || inlines.length > 0;
+  const hasChannelPages = channelPages.length > 0 || inlines.length > 0;
+  const hasOnlyGuildPages = !hasChannelPages && guildPages.length > 0;
+
+  // Auto-open directly when new pages arrive (unless user dismissed this version or closed manually).
+  const webAutoShown = pages.length > 0 && latestAt > st.dismissedAt && st.open !== false;
+  const shown = hasWebPages && (st.open === true ? true : st.open === false ? false : webAutoShown || inlines.length > 0);
+
   const validTab = (tab: string): boolean => {
-    if (tab === "cu") return canUseCU && !far;
-    if (tab.startsWith("inline:")) return st.inlines.some((x) => x.id === tab);
+    if (!tab) return false;
+    if (tab.startsWith("inline:")) return inlines.some((x) => x.id === tab);
     return pages.some((p) => p.id === tab);
   };
 
   let activeTab = st.activeTab;
   if (!activeTab || !validTab(activeTab)) {
-    if (st.inlines.length > 0) activeTab = st.inlines[0]!.id;
-    else if (cuActive) activeTab = "cu";
-    else if (pages.length > 0) activeTab = pages[0]!.id;
-    else if (canUseCU && !far) activeTab = "cu";
+    if (inlines.length > 0) activeTab = inlines[0]!.id;
+    else if (channelPages.length > 0) activeTab = channelPages[0]!.id;
+    else if (guildPages.length > 0) activeTab = guildPages[0]!.id;
     else activeTab = "";
   }
 
-  const itemCount = (cuActive || (canUseCU && !far && activeTab === "cu" && shown) ? 1 : 0) + pages.length + st.inlines.length;
-  const runningWebService = pages.some((p) => p.kind === "service" && p.proc_state === "running");
+  const itemCount = pages.length + inlines.length;
+  const liveDot = pages.some((p) => p.kind === "service" && p.proc_state === "running");
 
   return {
     pages,
-    inlines: st.inlines,
-    cuLive,
-    cuActive,
-    cuAgentRunning,
-    cuShown,
+    channelPages,
+    guildPages,
+    inlines,
     hasWebPages,
+    hasChannelPages,
+    hasOnlyGuildPages,
     shown,
     expanded: st.expanded,
     activeTab,
     latestAt,
     itemCount,
-    liveDot: cuActive || runningWebService,
+    liveDot,
   };
 }

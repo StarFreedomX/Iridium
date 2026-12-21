@@ -185,4 +185,58 @@ describe("ir:proc handover parsing & cards", () => {
     expect(btn?.textContent).toContain("Demo Web");
     expect(btn?.textContent).toContain(":5173");
   });
+
+  test("ProcsWindow phone layout renders full-height bottom sheet with non-wrapping header, idle agent banner, and compact rows", async () => {
+    Object.defineProperty(window, "matchMedia", {
+      writable: true,
+      value: (query: string) => ({
+        matches: query.includes("max-width"),
+        media: query,
+        onchange: null,
+        addEventListener: () => {},
+        removeEventListener: () => {},
+        addListener: () => {},
+        removeListener: () => {},
+        dispatchEvent: () => false,
+      }),
+    });
+    const qc = new QueryClient({
+      defaultOptions: { queries: { retry: false, staleTime: Infinity } },
+    });
+    const snap = makeSnap();
+    snap.procs.push({
+      id: "agent-idle-1",
+      name: "Mitsuko",
+      kind: "agent",
+      state: "running",
+      busy: false,
+      pid: 303,
+      latest: { at: 1000, cpuPercent: 0.1, memBytes: 120 * 1024 * 1024, readBps: 0, writeBps: 0, procs: 1 },
+    });
+    qc.setQueryData(procsQ.queryKey, snap);
+    vi.spyOn(api, "procs").mockResolvedValue(snap);
+
+    await act(async () => {
+      openProcs();
+      root.render(
+        <QueryClientProvider client={qc}>
+          <ProcsWindow />
+        </QueryClientProvider>,
+      );
+    });
+
+    const aside = box.querySelector("aside");
+    expect(aside).not.toBeNull();
+    expect(aside?.className).toContain("h-[86dvh]");
+    expect(aside?.className).toContain("rounded-t-2xl");
+    expect(box.textContent).toContain("Kumo-2");
+    expect(box.textContent).toContain("Demo Web");
+    expect(box.textContent).toContain("Mitsuko");
+    // Contextual idle agent banner is rendered separately from the header's + New button.
+    const buttons = Array.from(box.querySelectorAll("button"));
+    const newBtn = buttons.find((b) => b.className.includes("whitespace-nowrap") && (b.textContent?.includes("新建") || b.textContent?.includes("New")));
+    const clearBtn = buttons.find((b) => b.className.includes("whitespace-nowrap") && (b.textContent?.includes("清空空闲") || b.textContent?.includes("Clear idle")));
+    expect(newBtn).toBeDefined();
+    expect(clearBtn).toBeDefined();
+  });
 });

@@ -40,6 +40,7 @@ import { ScriptFace, ScriptPop, scriptState, useScripts, type ScriptPage } from 
 import { ruleLine } from "./scripts";
 import { triggerWords, useRecvName } from "./recv";
 import { useChannelWork, WorkFaces, WorkGroups, WorkKey } from "./workkey";
+import { CUScreenKey } from "./cuscreen";
 import { StageKey } from "./stage";
 import { actsOf } from "./menu";
 import { appAll, loginOf, peopleOf } from "./setup";
@@ -217,8 +218,9 @@ export function TopRight({ id }: { id: string }) {
   const maxViewers = phone ? 2 : 3;
   return (
     <span className={cn("flex shrink-0 items-center", phone ? "gap-0" : "gap-0.5")}>
-      {/* Unified ICU + interactive web pages key (hides on phone when idle). */}
+      {/* Independent channel pages key (shown only when pages exist) side-by-side with Desktop key. */}
       <StageKey id={id} />
+      <CUScreenKey id={id} hideIdleOnPhone />
       {!phone && <WorkKey id={id} members={members} />}
       {/* Each kind's models asked for once idle and as the key is pointed at, pressed or opened,
           for 邀请's menus to pop at once (pick.tsx). */}

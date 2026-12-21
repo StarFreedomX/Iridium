@@ -11,7 +11,7 @@ import type { Session } from "../api/types.gen";
 import { useHostAccess } from "../data";
 import { t, useLang } from "../i18n";
 import { LinkDot, useLinkStatus } from "../link";
-import { openStage } from "./channel/stagestate";
+import { setCUScreenMode } from "./channel/custream";
 import { openProcs, procsAhead } from "../procsopen";
 import { back as goBack, go, openChat, openUsage } from "../route";
 import { openRoles } from "../rolesopen";
@@ -150,7 +150,7 @@ export const Bar = memo(function Bar({ s, onSheet, onMe, onSide, onBack, recordO
     ...(onInbox ? [{ icon: <Inbox size={15} />, label: needN ? `${t("nav.inbox")} ${badge(needN)}` : t("nav.inbox"), run: onInbox }] : []),
     { icon: <House size={15} />, label: t("nav.home"), run: () => go({ name: "home" }) },
     ...(onSheet && full ? [{ icon: <Activity size={15} />, label: t("procs.title"), ahead: procsAhead, run: openProcs }] : []),
-    ...(onSheet && full && s && !far ? [{ icon: <Monitor size={15} />, label: t("stage.cu"), run: () => openStage(s.id, "cu", false) }] : []),
+    ...(onSheet && full && s && !far ? [{ icon: <Monitor size={15} />, label: t("stage.cu"), run: () => setCUScreenMode(s.id, "open") }] : []),
     ...(onMe ? [{ icon: <Settings size={15} />, label: t("nav.me"), run: onMe }] : []),
     { icon: <BarChart3 size={15} />, label: t("usage.title"), run: () => openUsage() },
     ...(full ? [{ icon: <VenetianMask size={15} />, label: t("settings.roles"), ahead: rolesBoardAhead, run: () => openRoles() }] : []),

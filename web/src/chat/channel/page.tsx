@@ -49,6 +49,7 @@ import { ReplyActions } from "./actions";
 import { EntryJump, useEntryUnread } from "./entryjump";
 import { justMade } from "./adding";
 import { Hand } from "./hand";
+import { CUScreenOverlay } from "./cuscreen";
 import { StageOverlay } from "./stage";
 import { StageHost } from "./stagestate";
 import { isOpen, WorkLine } from "../work";
@@ -778,6 +779,7 @@ export function ChannelPage({ id, sheet = 0, record }: { id: string; sheet?: num
         )}
        {/* A forward pressed opens as a page over all of it (forwardcard.tsx). */}
         <Hand channel={id} show={emptyHand} />
+        <CUScreenOverlay id={id} />
         <StageOverlay id={id} />
         <Stick key={hold ? "hold" : "whole"} scroller={scroller} tail={grew} older={() => log.older()} ahead={log.behind ? () => log.ahead() : undefined} latest={log.behind ? toLatest : undefined} draw={changed} snapshot={log.snapshot} onFollow={setAtEnd} bottom={stackH} quiet={asking} style={{ paddingTop: padTop, paddingBottom: stackH + 20 }}>
           <div data-column className="chat-scope relative isolate mx-auto flex max-w-(--chat-w) flex-col gap-5 px-4 [--depart-gap:1.25rem] sm:px-6">
