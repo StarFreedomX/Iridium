@@ -233,6 +233,7 @@ export const zh = {
   "status.needsElsewhere": "在别处等你",
   "status.idle": "空闲",
   "status.offline": "已断开",
+  "status.connectingUpdate": "连接中（应用更新）",
   "status.syncing": "同步中",
   "machine.latency": "延迟 {ms} ms",
   "machine.reconnecting": "重新连接中",

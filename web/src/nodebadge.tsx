@@ -115,12 +115,15 @@ export function NodeGroupMark({ node, after, children }: { node?: NodeInfo; afte
   );
 }
 
-/** After a group's name: 已断开 while its node is not connected, or its computer (off); 同步中
+/** A node's link state in words: 已连接 / 更新中 / 已断开. */
+export function nodeStateText(node: Pick<NodeInfo, "online" | "updating">): string {
+  return node.online ? t("group.connected") : node.updating ? t("top.updating") : t("status.offline");
+}
+
+/** After a group's name: 更新中 / 已断开 while its node is not connected, or its computer (off); 同步中
  *  while its node is connected and cached offline rows are being refreshed. */
 export function NodeGroupState({ node, off, syncing }: { node?: NodeInfo; off?: boolean; syncing?: boolean }) {
-  if (off || (node && !node.online)) {
-    return <span className="g-fade ml-2 shrink-0 text-xs font-normal text-ink-3">{t("status.offline")}</span>;
-  }
-  if (!syncing) return null;
-  return <span className="g-fade ml-2 shrink-0 text-xs font-normal text-ink-3">{t("status.syncing")}</span>;
+  const label = off ? t("status.offline") : node && !node.online ? nodeStateText(node) : syncing ? t("status.syncing") : undefined;
+  if (!label) return null;
+  return <span className="g-fade ml-2 shrink-0 text-xs font-normal text-ink-3">{label}</span>;
 }

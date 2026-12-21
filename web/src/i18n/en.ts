@@ -233,6 +233,7 @@ export const en: Dict = {
   "status.needsElsewhere": "Needs you elsewhere",
   "status.idle": "Idle",
   "status.offline": "Disconnected",
+  "status.connectingUpdate": "Connecting (updating)",
   "status.syncing": "Syncing",
   "machine.latency": "Latency {ms} ms",
   "machine.reconnecting": "Reconnecting",

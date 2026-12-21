@@ -17,8 +17,8 @@ import { jeb } from "../../fun";
 import { FolderMark, GroupCardView, type CardGroup } from "../../groupcard";
 import { useGuilds } from "../../guilds";
 import { t, useLang } from "../../i18n";
-import { MachineFace, shownPath, useAway } from "../../machines";
-import { isFar, nodeIn } from "../../node";
+import { LINK_COLOR, MachineFace, shownPath, useAway } from "../../machines";
+import { farNode, isFar, nodeIn } from "../../node";
 import { NodeGroupMark, NodeGroupState } from "../../nodebadge";
 import { useNodeRow, useNodeRows } from "../../noderows";
 import { Crop } from "../../profile";
@@ -196,7 +196,9 @@ export function ChannelCard({
   // Live channel status (same calculation as sidebar SessionRow).
   const status = row ? channelLamp(lampOf(row), memberLamps(row.id, row.agents ?? [])) : "idle";
   const channelAway = useAway(row ? machineOf(row.cwd) || undefined : undefined, !!row?.offline && !row?.node);
-  const statusLabel = row ? (channelAway ? t("status.offline") : sessionStatusText(row, status)) : "";
+  const channelNodeId = far ? (row?.node ?? farNode(id)) : undefined;
+  const channelUpdating = !!(channelNodeId && nodeIn(channelNodeId, apps).updating);
+  const statusLabel = row ? (channelUpdating ? t("top.updating") : channelAway ? t("status.offline") : sessionStatusText(row, status)) : "";
   const whenAt = row ? (row.updatedAt ?? row.createdAt ?? 0) : 0;
 
   // Group status and CardGroup target for in-place g-slide to GroupCard.
@@ -362,7 +364,9 @@ export function ChannelCard({
           row ? (
             <>
               <span className="inline-flex items-center gap-1.5 text-ink-2">
-                {channelAway ? (
+                {channelUpdating ? (
+                  <span className="size-1.5 rounded-full" style={{ background: LINK_COLOR.updating }} aria-hidden />
+                ) : channelAway ? (
                   <span className="row-lamp" data-s="offline" aria-hidden />
                 ) : status !== "idle" ? (
                   <Lamp status={status} />

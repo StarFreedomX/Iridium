@@ -80,7 +80,7 @@ import { lendWork, unlendWork } from "./workkey";
 import { useOver } from "../../keepover";
 import { runsAhead, ScriptMenu, ScriptPop, useScripts, type ScriptPage } from "./script";
 import { useFacePop } from "../facepop";
-import { farNode, isFar } from "../../node";
+import { farNode, isFar, nodeIn } from "../../node";
 import { agentID, CAN_ALL, CAN_NONE, canOf, localSession, pairOf, personPattern, recordID, recordOf, who as whoIs, type Can } from "../../who";
 import { nodeRowOf, nodeRowsRead, useNodeRow } from "../../noderows";
 
@@ -129,6 +129,7 @@ export function ChannelPage({ id, sheet = 0, record }: { id: string; sheet?: num
   const changed = () => redraw((n) => n + 1);
   const me = useMe().data;
   const self = me ?? NO_ME;
+  const apps = useApps().data?.apps;
   const terminals = useWhoList();
   const workspaces = useWorkspaces().data;
   const confirms = useConfirms();
@@ -688,11 +689,17 @@ export function ChannelPage({ id, sheet = 0, record }: { id: string; sheet?: num
     };
   }, []);
   if (!s) {
-    // A node's channel: gone once the node's rows were read without it.
-    const gone = isFar(id) ? nodeRowsRead() && !row : lost && list !== undefined && !row;
+    const farId = farNode(id);
+    const updating = !!(farId && nodeIn(farId, apps).updating);
+    // A node's channel: gone once the node's rows were read without it (never while updating).
+    const gone = !updating && (isFar(id) ? nodeRowsRead() && !row : lost && list !== undefined && !row);
     return (
       <div className="relative h-full">
-        {gone && <p className="g-fade m-0 pt-24 text-center text-sm text-ink-3">{t("chat.gone")}</p>}
+        {(updating || gone) && (
+          <p className="g-fade m-0 pt-24 text-center text-sm text-ink-3">
+            {t(updating ? "status.connectingUpdate" : "chat.gone")}
+          </p>
+        )}
       </div>
     );
   }

@@ -83,7 +83,7 @@ import { useQuery } from "./api/query";
 import { AccessPopover, BindPicker, type BindTo, canEditAccess, GroupChip, GroupMark, LinkGroupPicker, LinkGroupStrip, LoginAccess, tierLabel, useShownGroups } from "./guest";
 import { actorsQ } from "./actors";
 import { Chips, FoldCard, KindChip, LinkMembers, LocalMembers, Rights, rowOf, RunPill, Summary, type Row } from "./members";
-import { ComputerFace } from "./machines";
+import { ComputerFace, LINK_COLOR } from "./machines";
 import { CacheTotal } from "./device/total";
 import { CacheRows } from "./device/page";
 import { ahead as cacheAhead } from "./device/state";
@@ -2535,6 +2535,14 @@ function LinkState({ l, peer }: { l: ServerLink; peer?: App }) {
   if (l.taken && l.takenOwn) return <span className="truncate text-err">{t("link.takenOwn", { name: l.name })}</span>;
   if (l.taken) return <span className="truncate text-err">{t("link.takenHere", { name: l.name })}</span>;
   if (peer?.old) return <span className="truncate text-err">{oldText(peer.old)}</span>;
+  if (!l.connected && l.updating) {
+    return (
+      <>
+        <span className="size-1.5 shrink-0 rounded-full" style={{ background: LINK_COLOR.updating }} aria-hidden />
+        {t("top.updating")}
+      </>
+    );
+  }
   if (!l.connected) return <>{t(l.error ? "status.offline" : "top.connecting")}</>;
   return (
     <>

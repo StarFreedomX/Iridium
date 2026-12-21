@@ -22,6 +22,7 @@ import { systems } from "./apps";
 import { canUseHost, useApps, useMachines, useMe } from "./data";
 import { t } from "./i18n";
 import { isRootFolder, MachineFace, NodePlace, pathAtMachine } from "./machines";
+import { nodeStateText } from "./nodebadge";
 import { NODE_TYPE, nodeIn } from "./node";
 import { MenuItems, type MenuItem } from "./sidebar";
 import { errText, toast } from "./toast";
@@ -144,7 +145,7 @@ export default function FileBrowser({ machine: initialMachine, path: initialPath
       value: n.id,
       group: t("browse.linkedNodes"),
       label: <NodePlace node={n} />,
-      hint: n.online ? undefined : t("status.offline"),
+      hint: n.online ? undefined : nodeStateText(n),
       disabled: !n.online,
     })),
   ];
