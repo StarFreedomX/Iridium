@@ -3,7 +3,7 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import type { CUHostInfo, CUInput } from "../src/api/types.gen";
-import { CUScreenKey, CUScreenOverlay } from "../src/chat/channel/cuscreen";
+import { CU_STREAM_KEEP_WARM_MS, CUScreenKey, CUScreenOverlay } from "../src/chat/channel/cuscreen";
 import { paintCUPacket, resetCUScreenMemoryForTest } from "../src/chat/channel/custream";
 import { t } from "../src/i18n";
 import { setCarried } from "../src/store";
@@ -27,6 +27,8 @@ describe("CUScreenOverlay v3 preview, cross-Link, and phone control", () => {
   afterEach(() => {
     vi.restoreAllMocks();
     setCarried("cu:ch-1", null);
+    setCarried("cu:ch-2", null);
+    setCarried("cu:ch-3", null);
     setCarried("cu:otae/ch-far", null);
     resetCUScreenMemoryForTest();
   });
@@ -475,6 +477,166 @@ describe("CUScreenOverlay v3 preview, cross-Link, and phone control", () => {
       });
       expect(clearRect).toHaveBeenCalledTimes(1);
     } finally {
+      await act(async () => root.unmount());
+      host.remove();
+    }
+  });
+
+  test("keeps session stream warm across channel switches, paints cached frame on frame 0 without flashing 连接中, and disconnects only after idle timeout", async () => {
+    vi.useFakeTimers();
+    const host = document.createElement("div");
+    document.body.append(host);
+    const root = createRoot(host);
+    const qc = makeClient();
+    const hosts: CUHostInfo[] = [
+      { host: "host@otae", name: "otae", os: "linux", supported: true },
+      { host: "kumodeMac@Kumo-2", name: "kumodeMac", os: "darwin", supported: true },
+    ];
+    qc.setQueryData(["cuHosts"], hosts);
+
+    const drawImage = vi.fn();
+    const clearRect = vi.fn();
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({
+      clearRect,
+      drawImage,
+    } as unknown as CanvasRenderingContext2D);
+    vi.stubGlobal("createImageBitmap", vi.fn(async () => ({ close: vi.fn() } as unknown as ImageBitmap)));
+
+    function encodeFullPacket(w: number, h: number): Uint8Array {
+      const payload = new Uint8Array([0xff, 0xd8, 0xff, 0xd9]);
+      const hdr = new TextEncoder().encode(
+        JSON.stringify({
+          seq: 1,
+          kind: "full",
+          w,
+          h,
+          fps: 6,
+          host: "host@otae",
+          os: "linux",
+          target: "Desktop",
+          patches: [{ x: 0, y: 0, w, h, len: payload.byteLength }],
+        }),
+      );
+      const out = new Uint8Array(4 + hdr.byteLength + payload.byteLength);
+      new DataView(out.buffer).setUint32(0, hdr.byteLength, false);
+      out.set(hdr, 4);
+      out.set(payload, 4 + hdr.byteLength);
+      return out;
+    }
+
+    const streams: Array<{ url: string; signal?: AbortSignal; ctrl?: ReadableStreamDefaultController<Uint8Array> }> = [];
+    vi.stubGlobal("fetch", async (input: string | URL | Request, init?: RequestInit) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.includes("/v1/internal/cu/hosts")) return Response.json(hosts);
+      if (url.includes("/v1/internal/cu/stream")) {
+        const rec: { url: string; signal?: AbortSignal; ctrl?: ReadableStreamDefaultController<Uint8Array> } = {
+          url,
+          signal: init?.signal ?? undefined,
+        };
+        streams.push(rec);
+        return new Response(
+          new ReadableStream<Uint8Array>({
+            start(c) {
+              rec.ctrl = c;
+            },
+          }),
+          { status: 200 },
+        );
+      }
+      return Response.json({});
+    });
+
+    try {
+      setCarried("cu:ch-1", { active: true, host: "host@otae", liveCap: true, seq: 1 });
+      setCarried("cu:ch-2", { active: true, host: "kumodeMac@Kumo-2", liveCap: true, seq: 1 });
+      setCarried("cu:ch-3", { active: true, host: "host@otae", liveCap: true, seq: 1 });
+
+      // 1. Mount ch-1: initially shows 连接中 until first frame decodes.
+      await act(async () => {
+        root.render(
+          <QueryClientProvider client={qc}>
+            <div className="relative h-[800px] w-[1000px]">
+              <CUScreenOverlay id="ch-1" />
+            </div>
+          </QueryClientProvider>,
+        );
+      });
+      expect(streams).toHaveLength(1);
+      expect(host.textContent).toContain(t("cu.connecting"));
+
+      // Deliver first full frame on ch-1 -> 连接中 disappears.
+      await act(async () => {
+        streams[0]!.ctrl!.enqueue(encodeFullPacket(1280, 800));
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+      expect(host.textContent).not.toContain(t("cu.connecting"));
+
+      // 2. Switch to ch-2: ch-2 connects right away, while ch-1's stream stays connected (not aborted immediately).
+      await act(async () => {
+        root.render(
+          <QueryClientProvider client={qc}>
+            <div className="relative h-[800px] w-[1000px]">
+              <CUScreenOverlay id="ch-2" />
+            </div>
+          </QueryClientProvider>,
+        );
+      });
+      expect(streams).toHaveLength(2);
+      expect(streams[1]!.url).toContain("channel=ch-2");
+      expect(streams[0]!.signal?.aborted).toBe(false);
+
+      // 3. Switch back to ch-1 within the keep-warm window: cached frame paints on frame 0 (zero 连接中) & reuses live stream.
+      await act(async () => {
+        vi.advanceTimersByTime(10_000);
+      });
+      expect(streams[0]!.signal?.aborted).toBe(false);
+      drawImage.mockClear();
+
+      await act(async () => {
+        root.render(
+          <QueryClientProvider client={qc}>
+            <div className="relative h-[800px] w-[1000px]">
+              <CUScreenOverlay id="ch-1" />
+            </div>
+          </QueryClientProvider>,
+        );
+      });
+      expect(host.textContent).not.toContain(t("cu.connecting"));
+      expect(drawImage).toHaveBeenCalled();
+      expect(streams.filter((x) => x.url.includes("channel=ch-1"))).toHaveLength(1);
+
+      // 4. Switch to a never-visited ch-3 on the same host@otae: seeds cached host image on frame 0 without flashing 连接中.
+      await act(async () => {
+        root.render(
+          <QueryClientProvider client={qc}>
+            <div className="relative h-[800px] w-[1000px]">
+              <CUScreenOverlay id="ch-3" />
+            </div>
+          </QueryClientProvider>,
+        );
+      });
+      expect(host.textContent).not.toContain(t("cu.connecting"));
+
+      // 5. Stay away from ch-1 past CU_STREAM_KEEP_WARM_MS -> ch-1 finally disconnects; returning still shows cached image without 连接中 while reconnecting.
+      await act(async () => {
+        vi.advanceTimersByTime(CU_STREAM_KEEP_WARM_MS + 500);
+      });
+      expect(streams[0]!.signal?.aborted).toBe(true);
+
+      await act(async () => {
+        root.render(
+          <QueryClientProvider client={qc}>
+            <div className="relative h-[800px] w-[1000px]">
+              <CUScreenOverlay id="ch-1" />
+            </div>
+          </QueryClientProvider>,
+        );
+      });
+      expect(host.textContent).not.toContain(t("cu.connecting"));
+      expect(streams.filter((x) => x.url.includes("channel=ch-1"))).toHaveLength(2);
+    } finally {
+      vi.useRealTimers();
       await act(async () => root.unmount());
       host.remove();
     }

@@ -162,10 +162,18 @@ function writeHidden(list: string[]) {
   keep(HIDDEN_KEY, next.length > 0 ? JSON.stringify(next) : null);
 }
 
+const resetHooks = new Set<() => void>();
+
+/** Registers a module cleanup callback invoked by resetCUScreenMemoryForTest(). */
+export function onCUScreenResetForTest(fn: () => void) {
+  resetHooks.add(fn);
+}
+
 /** Resets in-memory caches (for tests simulating a page reload). */
 export function resetCUScreenMemoryForTest() {
   openChannels.clear();
   hiddenCache = null;
+  resetHooks.forEach((fn) => fn());
 }
 
 /** Whether the ICU mini-screen opens automatically when a channel uses ICU (default: on). */
