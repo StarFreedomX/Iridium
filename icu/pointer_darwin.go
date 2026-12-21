@@ -97,12 +97,17 @@ func RunPointer() {
 	}
 	app.Send(sel("finishLaunching"))
 	r := cgRect{W: pointerSizePt, H: pointerSizePt}
-	// Borderless NSPanel with NSWindowStyleMaskNonactivatingPanel.
-	panel := objc.Send[objc.ID](class("NSPanel").Send(sel("alloc")), sel("initWithContentRect:styleMask:backing:defer:"), r, uint64(128), uint64(2), false)
+	// Borderless non-key NSPanel with NSWindowStyleMaskNonactivatingPanel so it never becomes a WindowServer keyThief.
+	pCls := nonKeyPanelClass()
+	if pCls == 0 {
+		return
+	}
+	panel := objc.Send[objc.ID](objc.ID(pCls).Send(sel("alloc")), sel("initWithContentRect:styleMask:backing:defer:"), r, uint64(128), uint64(2), false)
 	if panel == 0 {
 		return
 	}
 	defer panel.Send(sel("release"))
+	objc.Send[uintptr](panel, sel("setBecomesKeyOnlyIfNeeded:"), true)
 	panel.Send(sel("setOpaque:"), false)
 	panel.Send(sel("setBackgroundColor:"), class("NSColor").Send(sel("clearColor")))
 	panel.Send(sel("setIgnoresMouseEvents:"), true)

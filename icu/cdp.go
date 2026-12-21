@@ -290,8 +290,14 @@ func (c *cdpInput) Point(pt FloatPoint, pressed bool) {
 	}
 }
 
-func (c *cdpInput) Hold(mods []Modifier)    { c.mods = mods }
-func (c *cdpInput) Done()                   { _ = c.sess.Close() }
+func (c *cdpInput) Hold(mods []Modifier) { c.mods = mods }
+func (c *cdpInput) Done() {
+	if c.sess != nil {
+		s := c.sess
+		c.sess = nil
+		_ = s.Close()
+	}
+}
 func (c *cdpInput) LastInputMethod() string { return "cdp" }
 
 func (c *cdpInput) local(pt FloatPoint) (float64, float64) {

@@ -664,6 +664,7 @@ func (e *Engine) keyboard(ctx context.Context, act *ActionRecord, wait WaitSpec,
 	if method == "" {
 		method = act.Op
 	}
+	in.Done()
 	return e.waitAndCommit(ctx, disp, win, win != nil, st, baseThumb, nil, nil, act, method, wait, false, "")
 }
 

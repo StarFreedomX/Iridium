@@ -97,9 +97,10 @@ Clicking, Scrolling & Input Guide:
   - Auto-Safety & Drift Tracking:
       Clicks on marks track small visual shifts. Take a fresh screenshot after a window change.
   - Linux uses the host X11 display (including VNC). Some applications ignore window events.
-  - Opt-in Background Isolation (macOS virtual display + PiP corner preview):
-      ir cu display up && ir cu display move <app> && ir cu shot --window <app>
-      Close the PiP window or run 'ir cu display down' to return all windows cleanly.
+  - Opt-in Background Isolation (only when an isolated virtual screen is explicitly requested):
+      Covered windows already receive screenshots & input in place via 'shot --window <app>'
+      without moving windows or hotplugging displays (which triggers a macOS WindowServer redraw).
+      When explicit isolation is wanted: ir cu display up && ir cu display move <app>
 
 Targets:
   E12 | #E12 | 12     Center of mark E12 (or numeric mark #12)

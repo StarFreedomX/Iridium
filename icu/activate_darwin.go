@@ -62,3 +62,27 @@ func frontPID() int32 {
 	app := ws.Send(objc.RegisterName("frontmostApplication"))
 	return objc.Send[int32](app, objc.RegisterName("processIdentifier"))
 }
+
+// restoreFrontIfStolen returns foreground status to origFront when a background
+// target process (targetPID != origFront) activated itself in response to a
+// synthetic accessibility or window event. Never overrides a manual switch to
+// any third application (cur != targetPID).
+func restoreFrontIfStolen(origFront, targetPID int32) {
+	if origFront <= 0 || targetPID <= 0 || origFront == targetPID {
+		return
+	}
+	if frontPID() != targetPID {
+		return
+	}
+	cls := objc.GetClass("NSRunningApplication")
+	if cls == 0 {
+		return
+	}
+	sel := objc.RegisterName
+	app := objc.Send[objc.ID](objc.ID(cls), sel("runningApplicationWithProcessIdentifier:"), origFront)
+	if app == 0 {
+		return
+	}
+	// NSApplicationActivateIgnoringOtherApps (1 << 1).
+	objc.Send[bool](app, sel("activateWithOptions:"), uint64(1<<1))
+}

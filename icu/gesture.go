@@ -234,6 +234,7 @@ func (e *Engine) Click(ctx context.Context, target string, p Press, wait WaitSpe
 			}
 		}
 	}
+	in.Done()
 	return e.waitAndCommit(ctx, disp, win, win != nil, st, baseThumb, roi, &res.PixelPt, act, method, wait, false, "")
 }
 
@@ -487,6 +488,7 @@ func (e *Engine) Scroll(ctx context.Context, target string, dx, dy int, wait Wai
 			}
 		}
 	}
+	in.Done()
 	act := buildTargetAction("scroll", target, res, nil)
 	return e.waitAndCommit(ctx, disp, win, win != nil, st, baseThumb, nil, nil, act, method, wait, false, "")
 }
@@ -506,6 +508,7 @@ func (e *Engine) Pinch(ctx context.Context, target string, delta int, wait WaitS
 	if err = in.PinchZoom(res.Screen, delta); err != nil {
 		return StepResult{}, err
 	}
+	in.Done()
 	act := buildTargetAction("pinch", target, res, nil)
 	return e.waitAndCommit(ctx, disp, win, win != nil, st, baseThumb, nil, nil, act, "pinch", wait, false, "")
 }
