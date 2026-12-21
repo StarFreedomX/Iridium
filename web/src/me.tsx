@@ -61,12 +61,12 @@ export function MeKey({ open, onOpen, dot, code, settings }: { open: boolean; on
         label={t(recent ? "menu.viewGroups" : "menu.viewRecent")}
         aria-pressed={recent}
         onClick={() => sidebarMode.set(recent ? "groups" : "recent")}
-        className="size-8 text-ink-4 opacity-0 transition-[opacity,color] hover:text-ink-2 duration-(--dur-2) group-hover/me:opacity-100 focus-visible:opacity-100 pointer-coarse:size-9 pointer-coarse:opacity-100"
+        className="size-8 text-ink-4 transition-colors hover:text-ink-2 duration-(--dur-2) pointer-coarse:size-9"
       >
         {recent ? <Clock size={16} /> : <FolderTree size={16} />}
       </IconKey>
       {settings && (
-        <IconKey label={t("nav.me")} onClick={settings} onPointerEnter={code} onPointerDown={code} className="size-8 text-ink-4 opacity-0 transition-[opacity,color] hover:text-ink-2 duration-(--dur-2) group-hover/me:opacity-100 focus-visible:opacity-100 pointer-coarse:size-9 pointer-coarse:opacity-100">
+        <IconKey label={t("nav.me")} onClick={settings} onPointerEnter={code} onPointerDown={code} className="size-8 text-ink-4 transition-colors hover:text-ink-2 duration-(--dur-2) pointer-coarse:size-9">
           <Settings size={16} />
         </IconKey>
       )}

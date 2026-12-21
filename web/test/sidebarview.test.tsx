@@ -328,8 +328,7 @@ describe("recent view (time-ordered, local-only, lazy loaded)", () => {
     );
     const btn = host.querySelector<HTMLButtonElement>("[data-sidebar-mode-key]")!;
     expect(btn).not.toBeNull();
-    expect(btn.className).toContain("opacity-0");
-    expect(btn.className).toContain("group-hover/me:opacity-100");
+    expect(btn.className).not.toContain("opacity-0");
     expect(sidebarMode.now()).toBe("groups");
     await act(async () => btn.click());
     expect(sidebarMode.now()).toBe("recent");
