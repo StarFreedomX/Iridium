@@ -18,13 +18,19 @@ const notifyDrag = () => dragSubs.forEach((f) => f());
 export const procsQ = queryOptions({
   queryKey: ["procs"],
   queryFn: () => api.procs(true),
-  staleTime: 3000,
+  staleTime: 5000,
 });
 
 export const loadProcsWindow = () => import("./procs");
 
+let warmPart: (() => Promise<unknown>) | null = null;
+/** Register the synchronous part() loader from app.tsx so procsAhead() warms it directly. */
+export function registerProcsLoader(load: () => Promise<unknown>) {
+  warmPart = load;
+}
+
 export function procsAhead() {
-  void loadProcsWindow().catch(() => {});
+  void (warmPart ? warmPart() : loadProcsWindow()).catch(() => {});
   void queryClient.prefetchQuery(procsQ).catch(() => {});
 }
 

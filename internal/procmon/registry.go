@@ -180,6 +180,15 @@ func (r *Registry) Start(ctx context.Context) {
 		sample()
 		timer := time.NewTimer(r.interval())
 		defer timer.Stop()
+		drainReset := func(d time.Duration) {
+			if !timer.Stop() {
+				select {
+				case <-timer.C:
+				default:
+				}
+			}
+			timer.Reset(d)
+		}
 		for {
 			select {
 			case <-ctx.Done():
@@ -187,13 +196,16 @@ func (r *Registry) Start(ctx context.Context) {
 			case <-r.stop:
 				return
 			case <-r.wake:
+				if r.interval() == r.opts.FastInterval && time.Since(r.last) >= 500*time.Millisecond {
+					sample()
+				}
 			case <-timer.C:
 				if ctx.Err() != nil {
 					return
 				}
 				sample()
 			}
-			timer.Reset(r.interval())
+			drainReset(r.interval())
 		}
 	}()
 }
@@ -275,6 +287,9 @@ func (r *Registry) collect(now time.Time, read func(int) (counters, bool)) {
 	r.mu.Unlock()
 
 	elapsed := now.Sub(r.last).Seconds()
+	if elapsed < 0.05 {
+		elapsed = 0
+	}
 	total := Sample{At: now.UnixMilli()}
 	samples := make(map[string]Sample, len(targets))
 	current := make(map[int]counters)

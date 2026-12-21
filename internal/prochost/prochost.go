@@ -764,7 +764,9 @@ func (m *Manager) Snapshot(ctx context.Context, withHistory bool) Snapshot {
 	for _, ss := range svcs {
 		e := m.entryOfService(ss)
 		if ts, ok := byID[ss.meta.ID]; ok {
-			e.Latest = ts.Latest
+			if e.State == "running" || e.State == "starting" {
+				e.Latest = ts.Latest
+			}
 			if withHistory {
 				e.History = ts.History
 			}

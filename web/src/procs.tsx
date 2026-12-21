@@ -233,6 +233,7 @@ export default function ProcsWindow() {
   const { data, isFetching } = useQuery({
     ...procsQ,
     enabled: open,
+    placeholderData: (prev) => prev,
     refetchInterval: open ? 2000 : false,
   });
 
@@ -340,7 +341,7 @@ export default function ProcsWindow() {
     <aside
       aria-label={t("procs.title")}
       className={cn(
-        "g-fade fixed z-45 flex flex-col overflow-hidden rounded-xl bg-paper shadow-[0_0_0_0.5px_var(--edge),var(--shadow-float)] outline-none",
+        "g-fade fixed z-45 flex flex-col overflow-hidden rounded-xl bg-paper shadow-[0_0_0_0.5px_var(--edge),var(--shadow-float)] [contain:layout_style] outline-none",
         phone
           ? "inset-x-2 top-11.5 h-[50dvh] max-h-[calc(100dvh-var(--phone-stage-foot)-3.5rem)]"
           : "top-12 left-3 h-[50dvh] min-h-72 max-h-[58dvh] w-[min(46rem,62vw)] min-w-80 max-w-[calc(100vw-24px)]",

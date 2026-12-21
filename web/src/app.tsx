@@ -58,7 +58,7 @@ import { reloadAgain } from "./upgrade";
 import { cn, kept, keep, params, PHONE, Tip, useEver, useMedia, useMinute, usePresence, DialogPortal, MenuPortal } from "./ui";
 import TermWindow from "./tty/frame";
 import { loadTermWindow, termsQ, useTermOpen } from "./tty/open";
-import { loadProcsWindow, procsAhead, useProcsOpen } from "./procsopen";
+import { loadProcsWindow, procsAhead, registerProcsLoader, useProcsOpen } from "./procsopen";
 import { watchUnread } from "./unread";
 import { tellRail } from "./railstatus";
 import { useOver } from "./keepover";
@@ -105,7 +105,8 @@ const GroupEdit = part(() => import("./groupedit").then((m) => m.GroupEdit));
 const LinkConfirmDialog = part(() => import("./linkconfirm").then((m) => m.LinkConfirmDialog));
 // The ⋯ menu's Game, over the pane (game/overlay.tsx): loaded as it is first opened.
 const GameLayer = lazy(() => import("./game/overlay"));
-const ProcsWindow = lazy(loadProcsWindow);
+const ProcsWindow = part(() => loadProcsWindow().then((m) => m.default));
+registerProcsLoader(ProcsWindow.load);
 // The home page (home/home.tsx): its own part of the code, asked for as the pane with nothing open is drawn.
 const Home = lazy(() => import("./home/home").then((m) => ({ default: m.Home })));
 function GameMount() {
@@ -285,6 +286,12 @@ export function App() {
   // Non-guest, or a guest (docs/api.md "身份"): both by their groups and folders, a guest's
   // channels given one by one flat (tree.ts guestTree).
   const full = canUseHost(useMe().data);
+  useEffect(() => {
+    if (!full) return;
+    let live = true;
+    void settled().then(() => live && procsAhead());
+    return () => { live = false; };
+  }, [full]);
   // The groups the Iridiums linked here share, after this one's (noderows.ts): none for a guest.
   const far = useNodeRows();
   const treeNow = useMemo(() => {
