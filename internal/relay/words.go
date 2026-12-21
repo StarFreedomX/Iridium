@@ -47,6 +47,12 @@ type Facts interface {
 	Computers(session string, person gate.Identity) (who string, cs []assemble.Computer, ok bool)
 }
 
+// ProcFacts is an optional extension of Facts implemented by the server to inject live
+// managed-process metadata when a message hands a process to an agent via [name](ir:proc/<id>).
+type ProcFacts interface {
+	ProcRef(session, id string, person *gate.Identity) (assemble.ProcRef, bool)
+}
+
 // SessionFacts are what a session's agent knows of itself: its system prompt's (Self), its model
 // and mode.
 type SessionFacts struct {

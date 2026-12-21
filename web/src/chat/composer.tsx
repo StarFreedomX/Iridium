@@ -34,8 +34,8 @@ import { getCarried, useList } from "../store";
 import { foldersQ, useHome, useMachines, useHostAccess, useWorkspaces } from "../data";
 import { nodeRowOf } from "../noderows";
 import { ago, agentName, cn, fine, IconKey, keep, kept, OwnPopup, SHELL, SHELL_LINE, tilde, Tip, titleOf, useMinute } from "../ui";
-import { MentionMarks, mentionOf, PlaceIcon, SessionFace } from "./mention";
-import { atWord } from "./refs";
+import { MentionMarks, mentionOf, PlaceIcon, ProcHandoverCard, SessionFace } from "./mention";
+import { atWord, procLink, type ProcRefItem } from "./refs";
 import { boxAt, boxed, edited, outOf, wordsAt, type Name } from "./boxed";
 import { arrowInto, atPath, atSections, pathSection, placeMention, typedPath, type AtHead, type AtRow, type AtSection, type NamedPlace } from "./at";
 import { MachineFace, MachineLink } from "../machines";
@@ -103,6 +103,18 @@ const setUnsent = (id: string, f: (a: Att[]) => Att[]) => {
   else unsent.delete(id);
   for (const x of unsentSubs) x();
 };
+/** Managed processes handed over to each chat (Option 1: card bar above the composer, sent as
+ *  standalone ir:proc/<id> container cards instead of inline text chips). */
+const handedMap = new Map<string, ProcRefItem[]>();
+const handedSubs = new Set<() => void>();
+const NO_HANDED: ProcRefItem[] = [];
+const subscribeHanded = (f: () => void) => (handedSubs.add(f), () => void handedSubs.delete(f));
+const setHanded = (id: string, f: (p: ProcRefItem[]) => ProcRefItem[]) => {
+  const next = f(handedMap.get(id) ?? NO_HANDED);
+  if (next.length) handedMap.set(id, next);
+  else handedMap.delete(id);
+  for (const x of handedSubs) x();
+};
 /** The chats whose pictures go as they are (原图), till their message is sent. */
 const whole = new Set<string>();
 const setWhole = (id: string, on: boolean) => {
@@ -157,7 +169,7 @@ void filesOver().then((all) => {
 /** insert: words at the caret, a space either side; atStart: @name at the words' start, unless
  *  they begin with it (a quote's, as QQ does; kumo, 2026-11-21), the caret at their end; name:
  *  a session (its ID) or a place named, a link where the caret is (a row dropped here, chat.tsx). */
-export type ComposerHandle = { focus: () => void; insert: (text: string) => void; atStart: (name: string) => void; attach: (files: File[]) => void; name: (to: string | NamedPlace) => void; box: () => HTMLTextAreaElement | null; edit: (words: string) => void };
+export type ComposerHandle = { focus: () => void; insert: (text: string) => void; atStart: (name: string) => void; attach: (files: File[]) => void; name: (to: string | NamedPlace) => void; handProc: (p: ProcRefItem) => void; box: () => HTMLTextAreaElement | null; edit: (words: string, procs?: ProcRefItem[]) => void };
 
 type Props = {
   s: LiveSession;
@@ -210,9 +222,14 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer({ s,
   const shownQuote = quote ?? lastQuote.current;
   // The draft there was as a message's words came in to be changed: back once they went or not.
   const beforeEdit = useRef<string | null>(over<string>(`before:${s.id}`) ?? null);
+  const beforeEditProcs = useRef<ProcRefItem[] | null>(null);
   useEffect(() => (takeOver(`before:${s.id}`), keepOver(`before:${s.id}`, () => beforeEdit.current)), [s.id]);
   const [text, setText] = useState(() => kept(draftKey(s.id)) ?? "");
   const atts = useSyncExternalStore(subscribeUnsent, () => unsent.get(s.id) ?? NO_ATTS);
+  const handed = useSyncExternalStore(subscribeHanded, () => handedMap.get(s.id) ?? NO_HANDED);
+  const lastHanded = useRef(handed);
+  if (handed.length) lastHanded.current = handed;
+  const shownHanded = handed.length ? handed : lastHanded.current;
   // The attachment a Backspace in the empty box marked (bsattach.ts): a second takes it; it goes
   // by itself after a while.
   const [picked, setPicked] = useState<string | null>(null);
@@ -382,10 +399,18 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer({ s,
       const words = typeof to === "string" ? sessionWords(to) : placeMention(to, machines);
       if (words) insert(words);
     },
+    handProc: (p) => {
+      setHanded(sid, (all) => (all.some((x) => x.id === p.id) ? all : [...all, p]));
+      requestAnimationFrame(() => box.current?.focus());
+    },
     box: () => box.current,
-    edit: (words) => {
-      if (beforeEdit.current === null) beforeEdit.current = textNow.current;
+    edit: (words, procs) => {
+      if (beforeEdit.current === null) {
+        beforeEdit.current = textNow.current;
+        beforeEditProcs.current = handedMap.get(sid) ?? [];
+      }
       type(words);
+      setHanded(sid, () => procs ?? []);
       caretAt(words, words.length);
     },
   }));
@@ -393,7 +418,9 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer({ s,
    *  given up, the draft back. */
   const dropQuote = () => {
     if (quote?.edit && beforeEdit.current !== null) type(beforeEdit.current);
+    if (quote?.edit && beforeEditProcs.current !== null) setHanded(sid, () => beforeEditProcs.current ?? []);
     beforeEdit.current = null;
+    beforeEditProcs.current = null;
     unquote?.();
   };
 
@@ -478,7 +505,7 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer({ s,
   const uploading = atts.some((a) => !a.ref && !a.error);
   // The empty channel's cards picked (channel/hand.tsx): sent with the words, or alone.
   const hand = usePicks(s.id);
-  const empty = !text.trim() && !atts.length && !hand.length;
+  const empty = !text.trim() && !atts.length && !hand.length && !handed.length;
   // $ and a command line: a non-guest's (docs/api.md "身份").
   const shellable = useShellable(s) && full;
 
@@ -511,27 +538,32 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer({ s,
   const [snap, setSnap] = useState(false);
   useEffect(() => void (snap && setSnap(false)), [snap]);
   const go = async () => {
+    const procLines = handed.map((p) => procLink(p.name, p.id)).join("\n");
+    const joinProc = (w: string) => [w, procLines].filter(Boolean).join("\n");
     // One's own message changed: its new words, no new message; the draft before back.
     if (quote?.edit) {
-      const words = text.trim();
+      const words = joinProc(text.trim());
       if (!words || busy) return;
       setSnap(true);
       type(beforeEdit.current ?? "");
       beforeEdit.current = null;
+      const restore = beforeEditProcs.current ?? [];
+      beforeEditProcs.current = null;
+      setHanded(sid, () => restore);
       unquote?.();
       return void onEdit?.(quote.n, words);
     }
     if (busy || uploading || empty) return;
     if (atts.some((a) => a.error)) return toast(t("err.upload"), { error: true });
     // $ and a command line: run at the channel's machine, not sent to an agent (shell.tsx).
-    const line = shellable && !atts.length ? shellLine(text) : null;
+    const line = shellable && !atts.length && !handed.length ? shellLine(text) : null;
     if (line) {
       type("");
       setBusy(true);
       return void runShell(s, line).finally(() => setBusy(false));
     }
-    const typed = text.trim();
-    if (hasSolo && !atts.length && own(typed)) return;
+    const typed = joinProc(text.trim());
+    if (hasSolo && !atts.length && !handed.length && own(typed)) return;
     // Cards picked and nothing said: each invited, no message (hand.tsx).
     if (!typed && !atts.length) return void inviteOnly(s.id, takePicks(s.id));
     // The words as they are, the links in them what the agent reads; a forward pasted in them
@@ -562,6 +594,7 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer({ s,
     setSnap(true);
     type("");
     setAtts(() => []);
+    setHanded(sid, () => []);
     setWhole(sid, false);
     unquote?.();
     // In a turn it joins the turn. What the server keeps for the turn's end (a command) or for the
@@ -611,7 +644,7 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer({ s,
       )}
       <HandPickChips channel={s.id} cards={hand} />
     <div className={cn(SHELL, SHELL_LINE, "rest relative isolate @container")}>
-      <SeasonalBackdrop quiet={!!text || composing || !!quote || row || (listeners?.length ?? 0) > 1} burst={snap} />
+      <SeasonalBackdrop quiet={!!text || composing || !!quote || row || handed.length > 0 || (listeners?.length ?? 0) > 1} burst={snap} />
       {/* The message answered: its row opens and shuts as the attachments' does, no × (docs/
           前端设计规范.md): Esc, a Backspace in an empty box, or a press on it put it away. */}
       <div aria-hidden={!quote || undefined} className={cn("g-reveal", snap && "g-snap")} data-open={quote ? "" : undefined}>
@@ -619,6 +652,26 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer({ s,
           <button type="button" tabIndex={quote ? 0 : -1} aria-label={t(shownQuote?.edit ? "msg.unedit" : "msg.unquote")} onClick={dropQuote} className={cn(QUOTE_LINE, "w-full px-3.5 pt-2.5 hover:text-ink-2")}>
             {shownQuote?.edit ? <QuoteLine icon={PencilLine} who={t("msg.edit")} words={shownQuote.text} /> : <QuoteLine who={shownQuote?.who} words={shownQuote?.text} />}
           </button>
+        </div>
+      </div>
+      {/* Handed-over managed processes: container cards above the box, sent with the message. */}
+      <div aria-hidden={!handed.length || undefined} className={cn("g-reveal", snap && "g-snap")} data-open={handed.length ? "" : undefined}>
+        <div className="flex min-h-0 items-end overflow-hidden">
+          <ul data-handed-procs onWheel={(e) => Math.abs(e.deltaY) > Math.abs(e.deltaX) && (e.currentTarget.scrollLeft += e.deltaY)} className="no-bar m-0 flex min-w-0 flex-1 list-none gap-2 overflow-x-auto px-3.5 pt-3 pb-0">
+            {shownHanded.map((p) => (
+              <li key={p.id} className="g-pop relative shrink-0 pt-1.5 pr-1.5">
+                <ProcHandoverCard p={p} compact />
+                <button
+                  type="button"
+                  aria-label={t("composer.remove")}
+                  onClick={() => setHanded(sid, (all) => all.filter((x) => x.id !== p.id))}
+                  className="glass thick float absolute top-0 right-0 grid size-5 place-items-center rounded-full text-ink-2 hover:text-ink"
+                >
+                  <X size={12} />
+                </button>
+              </li>
+            ))}
+          </ul>
         </div>
       </div>
       <div aria-hidden={!row || undefined} className={cn("g-reveal", snap && "g-snap")} data-open={row ? "" : undefined}>

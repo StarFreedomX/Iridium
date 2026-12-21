@@ -42,7 +42,7 @@ import { Code } from "./hl";
 import { Markdown, Streamed } from "./markdown";
 import { chatLogoSize, useChatFace, usePx } from "./size";
 import { partialInput } from "./partial";
-import { machineNamed, MentionCard, NamedCards, Worded } from "./mention";
+import { machineNamed, MentionCard, NamedCards, ProcCards, Worded } from "./mention";
 import { draftWords, fromSatori, type Mention, sessionOf, type Source, withoutFiles, withoutNameLines } from "./refs";
 import { MachineFace } from "../machines";
 import { useNodeName } from "../nodebadge";
@@ -481,6 +481,7 @@ export function Pending({ s, who, retry, drop, withdraw, words, bare, quote }: {
         {s.files.map((f) =>
           f.url ? <Picture key={f.ref} src={f.url} full={f.url} name={f.name} w={f.w} h={f.h} /> : <SentFile key={f.ref} name={f.name} bytes={f.size} />,
         )}
+        {w.procs.length > 0 && <ProcCards procs={w.procs} />}
         {w.forwards.length > 0 && <Forwards fs={w.forwards} right />}
       </YouBubble>
       {s.failed !== undefined && (

@@ -285,6 +285,24 @@ func (r *Relay) Deliver(ctx context.Context, d Delivery) (bool, error) {
 		o := r.host.JoinedOrigin(to, *d.Origin)
 		work.For = &o
 	}
+	// Managed processes handed to this agent via [name](ir:proc/<id>): attach a live snapshot
+	// in <iridium> so the agent can inspect or take over immediately without extra lookups.
+	if r.host.HasIR(to) {
+		if pf, ok := r.facts.(ProcFacts); ok {
+			seen := map[string]bool{}
+			for _, m := range cw.Msgs {
+				for _, pid := range assemble.ProcRefIDs(m.Body) {
+					if seen[pid] || len(seen) >= 5 {
+						continue
+					}
+					seen[pid] = true
+					if ref, ok := pf.ProcRef(to, pid, work.For); ok {
+						evs = append(evs, assemble.ProcTakeover(ref))
+					}
+				}
+			}
+		}
+	}
 	h := r.home(to)
 	iw, keep := h.words(to, true, work, evs)
 	sc := session.Call{Channel: ch, Seq: seq, From: d.From}

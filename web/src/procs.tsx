@@ -9,25 +9,28 @@ import {
   ChevronRight,
   CornerDownLeft,
   FolderOpen,
+  GripVertical,
   Play,
   Plus,
   RefreshCw,
   RotateCw,
   Search,
+  SendHorizontal,
   Square,
   Trash2,
   X,
 } from "lucide-react";
-import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type DragEvent, type FormEvent } from "react";
 import { api } from "./api/client";
 import { useQuery } from "./api/query";
 import type { Agent, ManagedProc, ProcDetectedStart, ProcSample } from "./api/types.gen";
 import { Face } from "./chat/channel/face";
 import { openStage } from "./chat/channel/stagestate";
+import { PROC_DRAG, procLink } from "./chat/refs";
 import { Choose, type ChooseOption } from "./choose";
 import { t, useLang } from "./i18n";
 import { createAt } from "./places";
-import { closeProcs, procsQ, useProcsOpen } from "./procsopen";
+import { closeProcs, consumeProcFocus, handProcToChat, procsQ, setProcDragging, useProcFocus, useProcsOpen } from "./procsopen";
 import { openChat, useRoute } from "./route";
 import { errText, toast } from "./toast";
 import { openTermAt } from "./tty/open";
@@ -206,6 +209,7 @@ type PanelView = { kind: "grid" } | { kind: "create" } | { kind: "detail"; id: s
 export default function ProcsWindow() {
   useLang();
   const open = useProcsOpen();
+  const focusedID = useProcFocus();
   const phone = useMedia(PHONE);
   const route = useRoute();
   const currentChannel = route.name === "chat" ? route.id : "";
@@ -214,6 +218,17 @@ export default function ProcsWindow() {
   const [filter, setFilter] = useState<FilterKind>("all");
   const [view, setView] = useState<PanelView>({ kind: "grid" });
   const [busyID, setBusyID] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!open || !focusedID) return;
+    const id = consumeProcFocus();
+    if (id) setView({ kind: "detail", id, tab: "console" });
+  }, [open, focusedID]);
+
+  useEffect(() => {
+    if (!open) setProcDragging(null);
+    return () => setProcDragging(null);
+  }, [open]);
 
   const { data, isFetching } = useQuery({
     ...procsQ,
@@ -308,6 +323,13 @@ export default function ProcsWindow() {
     }
   };
 
+  const handToChat = (p: ManagedProc) => {
+    const label = p.kind === "tunnel" ? t("procs.tunnel") : p.name;
+    if (handProcToChat({ id: p.id, name: label })) {
+      toast(t("procs.sentToChat"));
+    }
+  };
+
   if (!open) return null;
 
   const selectedProc = view.kind === "detail" ? procs.find((p) => p.id === view.id) : undefined;
@@ -318,10 +340,10 @@ export default function ProcsWindow() {
     <aside
       aria-label={t("procs.title")}
       className={cn(
-        "g-fade glass thick float absolute flex flex-col overflow-hidden rounded-xl outline-none",
+        "g-fade glass thick float fixed z-45 flex flex-col overflow-hidden rounded-xl outline-none",
         phone
-          ? "inset-x-2 top-11.5 z-45 max-h-[calc(100%-var(--phone-stage-foot)-3.25rem)]"
-          : "inset-x-3 top-12.5 z-35 mx-auto max-h-[min(74dvh,calc(100%-3.75rem))] max-w-4xl",
+          ? "inset-x-2 top-11.5 h-[50dvh] max-h-[calc(100dvh-var(--phone-stage-foot)-3.5rem)]"
+          : "top-12 left-3 h-[50dvh] min-h-72 max-h-[58dvh] w-[min(46rem,62vw)] min-w-80 max-w-[calc(100vw-24px)]",
       )}
     >
       {view.kind === "detail" && selectedProc ? (
@@ -342,6 +364,7 @@ export default function ProcsWindow() {
             })
           }
           onOpenWeb={selectedProc.port ? () => void openServiceWeb(selectedProc) : undefined}
+          onHandToChat={currentChannel ? () => handToChat(selectedProc) : undefined}
           onSaved={refresh}
         />
       ) : view.kind === "create" ? (
@@ -424,11 +447,11 @@ export default function ProcsWindow() {
           </div>
 
           {/* Container Card Grid */}
-          <div className="no-bar min-h-0 flex-1 overflow-y-auto px-3.5 py-2.5">
+          <div className="no-bar min-h-0 flex-1 overflow-y-auto px-3 py-2">
             {visibleProcs.length === 0 ? (
               <p className="m-0 py-14 text-center text-sm text-ink-4">{t("procs.empty")}</p>
             ) : (
-              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-[repeat(auto-fill,minmax(205px,1fr))]">
                 {visibleProcs.map((p) => (
                   <ContainerCard
                     key={p.id}
@@ -439,6 +462,7 @@ export default function ProcsWindow() {
                     onStop={p.kind === "service" || p.kind === "agent" ? () => void runAction(p.id, () => api.stopProc(p.id)) : undefined}
                     onRestart={p.kind === "service" ? () => void runAction(p.id, () => api.restartProc(p.id)) : undefined}
                     onOpenWeb={p.kind === "service" && p.port ? () => void openServiceWeb(p) : undefined}
+                    onHandToChat={currentChannel ? () => handToChat(p) : undefined}
                     onOpenChannel={(chID) => {
                       closeProcs();
                       openChat(chID);
@@ -462,6 +486,7 @@ function ContainerCard({
   onStop,
   onRestart,
   onOpenWeb,
+  onHandToChat,
   onOpenChannel,
 }: {
   p: ManagedProc;
@@ -471,6 +496,7 @@ function ContainerCard({
   onStop?: () => void;
   onRestart?: () => void;
   onOpenWeb?: () => void;
+  onHandToChat?: () => void;
   onOpenChannel: (id: string) => void;
 }) {
   const running = p.state === "running" || p.state === "starting";
@@ -490,10 +516,25 @@ function ContainerCard({
           ? [p.busy ? t("procs.busy") : t("procs.running"), p.pid ? `#${p.pid}` : "", uptime].filter(Boolean).join(" · ")
           : [p.pid ? `#${p.pid}` : "", uptime].filter(Boolean).join(" · ");
 
+  const onDragStart = (e: DragEvent<HTMLDivElement>) => {
+    e.dataTransfer.setData(PROC_DRAG, JSON.stringify({ id: p.id, name: displayName }));
+    e.dataTransfer.setData("text/plain", procLink(displayName, p.id));
+    e.dataTransfer.effectAllowed = "copy";
+    setProcDragging({ id: p.id, name: displayName });
+  };
+
+  const onDragEnd = () => {
+    setProcDragging(null);
+  };
+
   return (
     <div
+      draggable
+      onDragStart={onDragStart}
+      onDragEnd={onDragEnd}
+      title={t("procs.dragToChat")}
       className={cn(
-        "flex flex-col gap-2.5 rounded-xl bg-paper p-3 shadow-[0_0_0_0.5px_var(--edge),0_1px_3px_oklch(0_0_0/0.04)] transition-shadow hover:shadow-[0_0_0_0.5px_oklch(0_0_0/0.12),0_4px_14px_oklch(0_0_0/0.06)]",
+        "group/card flex cursor-grab flex-col gap-2 rounded-xl bg-paper px-2.5 py-2.5 shadow-[0_0_0_0.5px_var(--edge),0_1px_2px_oklch(0_0_0/0.03)] transition-shadow active:cursor-grabbing hover:shadow-[0_0_0_0.5px_oklch(0_0_0/0.14),0_4px_12px_oklch(0_0_0/0.06)]",
         failed && "shadow-[0_0_0_1px_color-mix(in_oklch,var(--err)_35%,transparent),0_2px_8px_color-mix(in_oklch,var(--err)_8%,transparent)]",
       )}
     >
@@ -501,17 +542,17 @@ function ContainerCard({
       <button
         type="button"
         onClick={onInspect}
-        className="group flex w-full items-start gap-2.5 text-left outline-none"
+        className="group flex w-full items-start gap-2 text-left outline-none"
       >
-        <span className="relative grid size-8 shrink-0 place-items-center rounded-lg bg-fill text-ink">
+        <span className="relative grid size-7 shrink-0 place-items-center rounded-lg bg-fill/75 text-ink">
           {p.kind === "self" ? (
-            <IrMark size={18} className="text-ink" />
+            <IrMark size={16} className="text-ink" />
           ) : p.kind === "agent" && p.session ? (
-            <Face id={p.session} agent={(p.agent as Agent) || "claude"} size={24} />
+            <Face id={p.session} agent={(p.agent as Agent) || "claude"} size={22} />
           ) : p.port ? (
-            <MonitorCodeIcon size={16} />
+            <MonitorCodeIcon size={15} />
           ) : (
-            <TerminalIcon size={16} />
+            <TerminalIcon size={15} />
           )}
           <span
             aria-hidden
@@ -520,56 +561,56 @@ function ContainerCard({
         </span>
 
         <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-1.5">
-            <span className="truncate text-sm font-semibold text-ink">{displayName}</span>
-            {p.version && <span className="shrink-0 rounded bg-fill px-1.5 py-0.5 font-mono text-[10px] text-ink-3">{p.version}</span>}
-            {p.port ? <span className="shrink-0 rounded bg-fill px-1.5 py-0.5 font-mono text-[10px] text-ink-2">:{p.port}</span> : null}
-            {p.agent && <span className="shrink-0 rounded bg-fill px-1.5 py-0.5 text-[10px] text-ink-3">{p.agent}</span>}
+          <div className="flex items-center gap-1">
+            <span className="truncate text-[13px] font-semibold text-ink">{displayName}</span>
+            {p.version && <span className="shrink-0 font-mono text-[10px] text-ink-3">{p.version}</span>}
+            {p.port ? <span className="shrink-0 font-mono text-[10px] text-ink-2">:{p.port}</span> : null}
+            {p.agent && <span className="shrink-0 text-[10px] text-ink-3">{p.agent}</span>}
+            <span className="ml-auto flex shrink-0 items-center text-ink-4">
+              <GripVertical size={11} className="opacity-0 transition-opacity group-hover/card:opacity-65" aria-hidden="true" />
+              <ChevronRight size={12} className="transition-transform group-hover:translate-x-0.5 group-hover:text-ink-2" />
+            </span>
+          </div>
+          <div className="mt-0.5 flex items-center gap-1.5 truncate text-[10.5px] text-ink-3 tabular-nums">
+            <span className="truncate">{subtitle || stateLabel(p.state, p.healthState)}</span>
             {failed && (
-              <span className="shrink-0 rounded bg-err/12 px-1.5 py-0.5 text-[10px] font-medium text-err">
+              <span className="shrink-0 font-medium text-err">
                 {p.exitCode !== undefined && p.exitCode !== null ? `exit ${p.exitCode}` : t("procs.failed")}
               </span>
             )}
-            {p.restartRequired && (
-              <span className="shrink-0 rounded bg-need/15 px-1.5 py-0.5 text-[10px] font-medium text-need">{t("procs.restartRequired")}</span>
-            )}
-            <ChevronRight size={13} className="ml-auto shrink-0 text-ink-4 transition-transform group-hover:translate-x-0.5 group-hover:text-ink-2" />
+            {p.restartRequired && <span className="shrink-0 font-medium text-need">{t("procs.restartRequired")}</span>}
           </div>
-          <div className="mt-0.5 truncate text-[11px] text-ink-3 tabular-nums">{subtitle || stateLabel(p.state, p.healthState)}</div>
         </div>
       </button>
 
-      {/* Metrics + per-container sparkline */}
-      <div className="grid grid-cols-[1fr_1fr_auto] items-end gap-2 rounded-lg bg-fill/65 px-2.5 py-2">
-        <div>
-          <div className="text-[10px] text-ink-3">CPU</div>
-          <div className="text-xs font-semibold text-ink tabular-nums">{running ? formatCPU(p.latest.cpuPercent) : "—"}</div>
+      {/* Clean inline telemetry directly on card surface (no gray block) */}
+      <div className="flex items-center justify-between gap-2 px-0.5">
+        <div className="flex items-baseline gap-2.5 text-[11px] tabular-nums">
+          <span className="text-ink-3">
+            CPU <span className="font-semibold text-ink">{running ? formatCPU(p.latest.cpuPercent) : "—"}</span>
+          </span>
+          <span className="text-ink-3">
+            <span className="font-semibold text-ink">{running ? formatBytes(p.latest.memBytes) : stateLabel(p.state, p.healthState)}</span>
+          </span>
         </div>
-        <div>
-          <div className="text-[10px] text-ink-3">{t("procs.memory")}</div>
-          <div className="text-xs font-semibold text-ink tabular-nums">{running ? formatBytes(p.latest.memBytes) : stateLabel(p.state, p.healthState)}</div>
-        </div>
-        <MiniSparkline series={p.history} tone={sparkTone} width={64} height={22} />
+        <MiniSparkline series={p.history} tone={sparkTone} width={52} height={18} />
       </div>
 
       {/* Footer actions */}
-      <div className="flex items-center gap-1.5">
+      <div className="flex items-center gap-1 border-t border-edge/60 pt-1.5">
         {p.kind === "self" && (
-          <>
-            <span className="rounded bg-run/12 px-1.5 py-0.5 text-[10.5px] font-medium text-run">{t("procs.healthy")}</span>
-            <span className="truncate text-[11px] text-ink-3">{t("procs.selfNote")}</span>
-          </>
+          <span className="truncate text-[10.5px] font-medium text-run">{t("procs.healthy")}</span>
         )}
 
         {p.kind === "agent" && p.channels && p.channels.length > 0 && (
-          <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1">
-            {p.channels.slice(0, 2).map((ch) => (
+          <div className="flex min-w-0 flex-1 items-center gap-1 overflow-hidden">
+            {p.channels.slice(0, 1).map((ch) => (
               <button
                 key={ch.id}
                 type="button"
                 onClick={() => onOpenChannel(ch.id)}
                 className={cn(
-                  "g-press max-w-36 truncate rounded-md bg-fill px-2 py-0.5 text-[11px] text-ink-2 hover:g-picked hover:text-ink",
+                  "g-press max-w-28 truncate rounded px-1.5 py-0.5 text-[10.5px] text-ink-2 hover:g-picked hover:text-ink",
                   ch.archived && "text-ink-4",
                 )}
               >
@@ -584,10 +625,10 @@ function ContainerCard({
             type="button"
             disabled={busy}
             onClick={onOpenWeb}
-            className="g-press inline-flex h-6.5 items-center gap-1 rounded-md border border-edge bg-paper px-2 text-[11px] font-medium text-ink hover:g-picked disabled:opacity-45"
+            className="g-press inline-flex h-6 items-center gap-0.5 rounded-md border border-edge bg-paper px-1.5 text-[10.5px] font-medium text-ink hover:g-picked disabled:opacity-45"
           >
             <span>{t("procs.openWeb")}</span>
-            <ArrowUpRight size={11} />
+            <ArrowUpRight size={10} />
           </button>
         )}
 
@@ -596,19 +637,31 @@ function ContainerCard({
             type="button"
             disabled={busy}
             onClick={onStart}
-            className="g-press inline-flex h-6.5 items-center gap-1 rounded-md bg-ink px-2.5 text-[11px] font-medium text-on-ink hover:opacity-92 disabled:opacity-45"
+            className="g-press inline-flex h-6 items-center gap-1 rounded-md bg-ink px-2 text-[10.5px] font-medium text-on-ink hover:opacity-92 disabled:opacity-45"
           >
-            <Play size={10} fill="currentColor" />
+            <Play size={9} fill="currentColor" />
             <span>{t("procs.start")}</span>
           </button>
         )}
 
         <div className="ml-auto flex shrink-0 items-center gap-1">
+          {onHandToChat && (
+            <Tip label={t("procs.sendToChat")} side="bottom">
+              <button
+                type="button"
+                aria-label={t("procs.sendToChat")}
+                onClick={onHandToChat}
+                className="g-press grid size-6 place-items-center rounded-md text-ink-3 hover:g-picked hover:text-ink"
+              >
+                <SendHorizontal size={11} />
+              </button>
+            </Tip>
+          )}
           {p.kind !== "self" && (
             <button
               type="button"
               onClick={onInspect}
-              className="g-press h-6.5 rounded-md border border-edge bg-paper px-2 text-[11px] text-ink-2 hover:g-picked hover:text-ink"
+              className="g-press h-6 rounded-md px-1.5 text-[10.5px] text-ink-2 hover:g-picked hover:text-ink"
             >
               {p.kind === "service" ? t("procs.console") : t("procs.logs")}
             </button>
@@ -620,7 +673,7 @@ function ContainerCard({
                 aria-label={t("procs.restart")}
                 disabled={busy}
                 onClick={onRestart}
-                className="g-press grid size-6.5 place-items-center rounded-md border border-edge bg-paper text-ink-2 hover:g-picked hover:text-ink disabled:opacity-45"
+                className="g-press grid size-6 place-items-center rounded-md text-ink-3 hover:g-picked hover:text-ink disabled:opacity-45"
               >
                 <RotateCw size={11} />
               </button>
@@ -633,9 +686,9 @@ function ContainerCard({
                 aria-label={t("procs.stop")}
                 disabled={busy}
                 onClick={onStop}
-                className="g-press grid size-6.5 place-items-center rounded-md border border-edge bg-paper text-ink-2 hover:g-picked hover:text-err disabled:opacity-45"
+                className="g-press grid size-6 place-items-center rounded-md text-ink-3 hover:g-picked hover:text-err disabled:opacity-45"
               >
-                <Square size={10} fill="currentColor" />
+                <Square size={9} fill="currentColor" />
               </button>
             </Tip>
           )}
@@ -657,6 +710,7 @@ function InstanceWorkbench({
   onRestart,
   onDelete,
   onOpenWeb,
+  onHandToChat,
   onSaved,
 }: {
   p: ManagedProc;
@@ -669,6 +723,7 @@ function InstanceWorkbench({
   onRestart: () => void;
   onDelete: () => void;
   onOpenWeb?: () => void;
+  onHandToChat?: () => void;
   onSaved: () => void;
 }) {
   const running = p.state === "running" || p.state === "starting";
@@ -829,6 +884,18 @@ function InstanceWorkbench({
         {p.version && <span className="rounded bg-fill px-1.5 py-0.5 font-mono text-[11px] text-ink-3">{p.version}</span>}
 
         <div className="ml-auto flex items-center gap-1.5">
+          {onHandToChat && (
+            <Tip label={t("procs.sendToChat")} side="bottom">
+              <button
+                type="button"
+                onClick={onHandToChat}
+                className="g-press inline-flex h-7 items-center gap-1 rounded-md border border-edge bg-paper px-2 text-xs text-ink-2 hover:g-picked hover:text-ink"
+              >
+                <SendHorizontal size={11} />
+                <span className="hidden sm:inline">{t("procs.sendToChat")}</span>
+              </button>
+            </Tip>
+          )}
           {running && onOpenWeb && (
             <button
               type="button"

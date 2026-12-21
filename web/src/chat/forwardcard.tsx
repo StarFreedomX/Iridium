@@ -130,5 +130,12 @@ export function Forwards({ fs, right, at }: { fs?: Fwd[]; right?: boolean; at?: 
 /** A message as a quote of it shows it: its words, or the forward it is (聊天记录 · N 条). */
 export function quoteText(m: { text: string }): string {
   const w = msgWords(m);
-  return w.words || (w.forwards.length ? t("channel.forward", { n: forwardCount(w.forwards[0]!) }) : "");
+  return (
+    w.words ||
+    (w.procs.length
+      ? w.procs.map((p) => p.name).join(" · ")
+      : w.forwards.length
+        ? t("channel.forward", { n: forwardCount(w.forwards[0]!) })
+        : "")
+  );
 }

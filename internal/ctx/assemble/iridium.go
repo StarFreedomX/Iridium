@@ -1,6 +1,9 @@
 package assemble
 
 import (
+	"fmt"
+	"regexp"
+	"strconv"
 	"strings"
 
 	"github.com/kumoSleeping/iridium/internal/api"
@@ -249,4 +252,112 @@ func WorkMoved(now, old, oldID string) string {
 // output still goes to work; how to answer from.
 func JoinedFrom(from, id, work string) string {
 	return prompts.Must("event-joined-from", map[string]string{"From": from, "ID": id, "Work": work})
+}
+
+// ProcRef is the live snapshot of a managed process handed to an agent via [name](ir:proc/<id>).
+// Never includes secret values.
+type ProcRef struct {
+	ID          string
+	Name        string
+	Kind        string // "service" | "agent" | "self" | "tunnel"
+	Mode        string // "service" | "console"
+	State       string
+	HealthState string
+	PID         int
+	Port        int
+	Cwd         string
+	Argv        []string
+	Restart     string
+	StopCmd     string
+	ExitCode    *int
+	Session     string
+	Agent       string
+	Version     string
+	RecentErr   string
+}
+
+var (
+	procLinkRe  = regexp.MustCompile(`\]\((?:<|&lt;)?ir:proc/([0-9A-Za-z_.:-]{1,128})(?:>|&gt;)?\)`)
+	codeSpanRe  = regexp.MustCompile("(?s)```.*?```|`[^`\n]+`")
+)
+
+// ProcRefIDs extracts unique managed process IDs referenced via [name](ir:proc/<id>) links in text,
+// ignoring links inside Markdown code fences or inline code spans.
+func ProcRefIDs(text string) []string {
+	if !strings.Contains(text, "ir:proc/") {
+		return nil
+	}
+	plain := codeSpanRe.ReplaceAllString(text, " ")
+	var out []string
+	seen := map[string]bool{}
+	for _, m := range procLinkRe.FindAllStringSubmatch(plain, -1) {
+		id := m[1]
+		if id == "" || seen[id] {
+			continue
+		}
+		seen[id] = true
+		out = append(out, id)
+	}
+	return out
+}
+
+// ProcTakeover renders a compact live <proc> context block for an agent taking over or inspecting
+// a managed process dropped into a channel.
+func ProcTakeover(p ProcRef) string {
+	var attrs []string
+	addAttr := func(k, v string) {
+		if v != "" {
+			attrs = append(attrs, fmt.Sprintf(`%s="%s"`, k, prompts.Attr(v)))
+		}
+	}
+	addAttr("id", p.ID)
+	addAttr("name", p.Name)
+	addAttr("kind", p.Kind)
+	addAttr("mode", p.Mode)
+	addAttr("state", p.State)
+	addAttr("health", p.HealthState)
+	if p.PID > 0 {
+		addAttr("pid", strconv.Itoa(p.PID))
+	}
+	if p.Port > 0 {
+		addAttr("port", strconv.Itoa(p.Port))
+	}
+	if p.ExitCode != nil {
+		addAttr("exit", strconv.Itoa(*p.ExitCode))
+	}
+	addAttr("version", p.Version)
+	addAttr("session", p.Session)
+	addAttr("agent", p.Agent)
+	addAttr("cwd", p.Cwd)
+	addAttr("restart", p.Restart)
+	addAttr("stop_cmd", p.StopCmd)
+	if len(p.Argv) > 0 {
+		cmd := strings.Join(p.Argv, " ")
+		if len(cmd) > 200 {
+			cmd = cmd[:200] + "…"
+		}
+		addAttr("cmd", cmd)
+	}
+
+	var lines []string
+	if p.RecentErr != "" {
+		errText := strings.TrimSpace(p.RecentErr)
+		if len(errText) > 400 {
+			errText = "…" + errText[len(errText)-400:]
+		}
+		lines = append(lines, "stderr: "+prompts.Body(errText))
+	}
+	switch p.Kind {
+	case "service":
+		ops := "start|stop|restart"
+		if p.Mode == "console" {
+			ops = "start|stop|restart|stdin"
+		}
+		lines = append(lines, fmt.Sprintf("manage: ir api GET internal/procs/%s/logs | POST internal/procs/%s/{%s} | PATCH internal/procs/%s | DELETE internal/procs/%s (ir api help procs)", p.ID, p.ID, ops, p.ID, p.ID))
+	case "agent":
+		lines = append(lines, fmt.Sprintf("manage: ir api GET internal/procs/%s/logs | POST internal/procs/%s/stop (ir api help procs)", p.ID, p.ID))
+	default:
+		lines = append(lines, "inspect: ir api GET internal/procs (read-only)")
+	}
+	return fmt.Sprintf("<proc %s>\n%s\n</proc>", strings.Join(attrs, " "), strings.Join(lines, "\n"))
 }

@@ -103,6 +103,10 @@ export const SESSION_DROP = "ir-session-drop";
 /** The type a group's or a folder's row is dragged with (sidebar.tsx): {path, name} as JSON, path
  *  the page's ("<machine>:<path>" at another machine, '/'-separated). */
 export const PLACE_DRAG = "application/x-iridium-place";
+/** The type a managed process container card is dragged with (procs.tsx): {id, name} as JSON. */
+export const PROC_DRAG = "application/x-iridium-proc";
+/** Custom event dispatched onto the active chat pane to hand a process to the composer without mouse DnD. */
+export const PROC_DROP = "ir-proc-drop";
 
 /** The shortest start of id, at least 8 characters, no other of ids shares: what ir takes for a
  *  session (internal/cli short). */
@@ -115,26 +119,24 @@ export function shortId(id: string, ids: string[]): string {
  *  another Iridium's channel by its ID here, "<node>/<id>" (node.ts isFar). */
 const LINK_SID = String.raw`(?:[0-9A-Za-z_.-]{1,64}\/)?[0-9A-Za-z_-]{4,64}`;
 const SESSION_URL = new RegExp(String.raw`^ir:session\/(${LINK_SID})$`);
+const PROC_URL = /^ir:proc\/([0-9A-Za-z_.:-]{1,128})$/;
 const SID_ONLY = new RegExp(`^${LINK_SID}$`);
 
-/** A session or a place named in words (docs/plan.md "@", 2026-11-12): a link of Iridium's in the
- *  words where it was put, the same written by you and by an agent. A session [title](ir:session/<id>),
- *  its id or the start of one; a place [name](ir:folder//@ir/<computer>@<node>/<path>)
- *  (ir:folder//@ir/host@Kumo-2/home/otae/ir, ir:folder//@ir/otae-2@Kumo-2/C/Code/Ds), the path as that
- *  computer writes it, <…> round it when it has a space or a bracket. A place's at: its prefix as
- *  written; machine: its computer at this node (none: the host); node: another Iridium it is at.
- *  agent: a session's agent where known without the list (an ir new step's). text: the link as
- *  written. */
+/** A session, a place, or a managed process named in words (docs/plan.md "@", 2026-11-12): a link
+ *  of Iridium's in the words where it was put, the same written by you and by an agent. */
 export type Mention =
   | { kind: "session"; title: string; id: string; agent?: string; text: string }
-  | { kind: "place"; name: string; at: string; machine?: string; node?: string; path: string; text: string };
+  | { kind: "place"; name: string; at: string; machine?: string; node?: string; path: string; text: string }
+  | { kind: "proc"; name: string; id: string; text: string };
 
-const REF = /\[([^[\]\n]{0,200})\]\((?:<(ir:(?:session|folder)\/[^<>\n]+)>|(ir:(?:session|folder)\/[^\s()<>]+))\)/g;
+const REF = /\[([^[\]\n]{0,200})\]\((?:<(ir:(?:session|folder|proc)\/[^<>\n]+)>|(ir:(?:session|folder|proc)\/[^\s()<>]+))\)/g;
 
-/** What an ir:session/… or ir:folder/… link names, its words label; none if it is not one. */
+/** What an ir:session/…, ir:folder/… or ir:proc/… link names, its words label; none if it is not one. */
 export function refOf(url: string, label: string, text = ""): Mention | undefined {
   const sid = SESSION_URL.exec(url)?.[1];
   if (sid) return { kind: "session", title: label, id: sid, text };
+  const pid = PROC_URL.exec(url)?.[1];
+  if (pid) return { kind: "proc", name: label || pid, id: pid, text };
   const where = /^ir:folder\/(.+)$/.exec(url)?.[1];
   const place = where ? splitPlace(where) : null;
   const at = place?.path ? cutAt(place.name) : null;
@@ -165,6 +167,39 @@ function sayable(name: string): string {
 
 /** How words name session id (its shortest start ir takes), titled title. */
 export const sessionLink = (title: string, id: string) => `[${sayable(title)}](ir:session/${id})`;
+
+/** How words name managed process id (handed to a channel for AI takeover/inspection). */
+export const procLink = (name: string, id: string) => `[${sayable(name) || id}](ir:proc/${id})`;
+
+/** A managed process reference extracted from a standalone line in a message. */
+export type ProcRefItem = { id: string; name: string };
+
+const STANDALONE_PROC_LINE = /^\[([^[\]\n]{0,200})\]\((?:<(ir:proc\/([0-9A-Za-z_.:-]{1,128}))>|(ir:proc\/([0-9A-Za-z_.:-]{1,128})))\)$/;
+
+/** Split standalone `[name](ir:proc/<id>)` lines out of message text so user handover messages
+ *  render them as container cards under the bubble instead of raw inline links. Inline mentions
+ *  inside prose stay untouched. */
+export function splitProcs(text: string): { words: string; procs: ProcRefItem[] } {
+  if (!text.includes("ir:proc/")) return { words: text, procs: [] };
+  const lines = text.split("\n");
+  const keep: string[] = [];
+  const procs: ProcRefItem[] = [];
+  const seen = new Set<string>();
+  for (const line of lines) {
+    const m = STANDALONE_PROC_LINE.exec(line.trim());
+    if (m) {
+      const id = m[3] ?? m[5] ?? "";
+      if (id && !seen.has(id)) {
+        seen.add(id);
+        procs.push({ id, name: m[1] || id });
+      }
+      continue;
+    }
+    keep.push(line);
+  }
+  if (!procs.length) return { words: text, procs: [] };
+  return { words: keep.join("\n").trim(), procs };
+}
 
 /** How words name a place: by its prefix (at: "<computer>@<node>", atNode) and its path as that
  *  computer writes it. */

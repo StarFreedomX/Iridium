@@ -179,3 +179,48 @@ func TestSystemPromptRemoteFilePassthrough(t *testing.T) {
 		t.Errorf("system prompt without IR unexpectedly includes /@ir/")
 	}
 }
+
+func TestProcRefIDsAndTakeover(t *testing.T) {
+	t.Parallel()
+	text := "Please inspect [Demo Web](ir:proc/demo-web) and `[Code Example](ir:proc/ignored-inline)`.\n" +
+		"```\n[Fence Example](ir:proc/ignored-fence)\n```\n" +
+		"[Demo Web](ir:proc/demo-web)\n[Agent](ir:proc/agent:s-123)"
+	ids := ProcRefIDs(text)
+	if len(ids) != 2 || ids[0] != "demo-web" || ids[1] != "agent:s-123" {
+		t.Fatalf("unexpected ProcRefIDs: %v", ids)
+	}
+
+	exit := 1
+	block := ProcTakeover(ProcRef{
+		ID:        "demo-web",
+		Name:      "Demo Web",
+		Kind:      "service",
+		Mode:      "console",
+		State:     "failed",
+		Port:      5173,
+		Cwd:       "/tmp/demo",
+		Argv:      []string{"npm", "run", "dev"},
+		Restart:   "on-failure",
+		StopCmd:   "stop",
+		ExitCode:  &exit,
+		RecentErr: "Error: EADDRINUSE :5173",
+	})
+	for _, want := range []string{
+		`<proc id="demo-web"`,
+		`state="failed"`,
+		`exit="1"`,
+		`port="5173"`,
+		`stderr: Error: EADDRINUSE :5173`,
+		`POST internal/procs/demo-web/{start|stop|restart|stdin}`,
+		`</proc>`,
+	} {
+		if !strings.Contains(block, want) {
+			t.Errorf("ProcTakeover missing %q:\n%s", want, block)
+		}
+	}
+
+	agentBlock := ProcTakeover(ProcRef{ID: "agent:s-123", Name: "Makiko", Kind: "agent", State: "running", PID: 42})
+	if !strings.Contains(agentBlock, "POST internal/procs/agent:s-123/stop") {
+		t.Errorf("agent ProcTakeover missing stop hint:\n%s", agentBlock)
+	}
+}

@@ -613,7 +613,6 @@ export function App() {
       </Suspense>
       <GameMount />
       <TermMount />
-      <ProcsMount />
       <ChangelogMount />
       <Suspense fallback={null}>
         <RecordWindow />
@@ -819,6 +818,7 @@ export function App() {
         {settingsWindow}
         {newGroupWindow}
         {linkConfirmWindow}
+        <ProcsMount />
         <MobileCapsule
           under={under}
           onConfirm={onConfirm}

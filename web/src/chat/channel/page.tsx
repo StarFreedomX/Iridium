@@ -29,13 +29,15 @@ import { agentName, cn, PHONE, PopSurface, ServerFace, useEver, useMedia } from 
 import { Marked, useAgentColor } from "../../colors";
 import { useSecret } from "../../secrets";
 import { AskLine, Asks } from "../asks";
-import { placeDropped } from "../at";
+import { placeDropped, procDropped } from "../at";
 import { Composer, type ComposerHandle } from "../composer";
 import { BotBadge, ChannelWork } from "../../botwork";
 import { Copyable, Picking, type Pick } from "../copyable";
 import { Crash } from "../crash";
 import { ContextRing, ModeKey, ModelKey, modelView, QuotaBars, useMode } from "../meters";
-import { fromSatori, PLACE_DRAG, SESSION_DRAG, SESSION_DROP, sourceOf, withDevice, yours, type Source } from "../refs";
+import { fromSatori, PLACE_DRAG, PROC_DRAG, PROC_DROP, SESSION_DRAG, SESSION_DROP, sourceOf, withDevice, yours, type Source } from "../refs";
+import { ProcCards } from "../mention";
+import { useProcDragging, type DraggedProc } from "../../procsopen";
 import { shownAs } from "../files";
 import { Gallery } from "../gallery";
 import { shotsOf, type Said } from "../gallery-lib";
@@ -320,10 +322,29 @@ export function ChannelPage({ id, sheet = 0, record }: { id: string; sheet?: num
   const [modelOpen, setModelOpen] = useState(false);
   const [modeOpen, setModeOpen] = useState(false);
 
+  const draggingProc = useProcDragging();
+  const [procDropOver, setProcDropOver] = useState(false);
+
   const files = (e: DragEvent) => e.dataTransfer.types.includes("Files") && (e.preventDefault(), true);
   const session = (e: DragEvent) => e.dataTransfer.types.includes(SESSION_DRAG) && (e.preventDefault(), (e.dataTransfer.dropEffect = "copy"), true);
   const place = (e: DragEvent) => e.dataTransfer.types.includes(PLACE_DRAG) && (e.preventDefault(), (e.dataTransfer.dropEffect = "copy"), true);
+  const proc = (e: DragEvent) => may && e.dataTransfer.types.includes(PROC_DRAG) && (e.preventDefault(), (e.dataTransfer.dropEffect = "copy"), true);
+  const dragOver = (e: DragEvent) => {
+    if (proc(e)) {
+      if (!procDropOver) setProcDropOver(true);
+      return;
+    }
+    files(e) || session(e) || place(e);
+  };
+  const dragLeave = (e: DragEvent) => {
+    if (procDropOver && !e.currentTarget.contains(e.relatedTarget as Node | null)) setProcDropOver(false);
+  };
   const drop = (e: DragEvent) => {
+    setProcDropOver(false);
+    if (proc(e)) {
+      const p = procDropped(e.dataTransfer.getData(PROC_DRAG));
+      return p && composer.current?.handProc({ id: p.id, name: p.name });
+    }
     if (files(e)) return composer.current?.attach([...e.dataTransfer.files]);
     if (place(e)) {
       const p = placeDropped(e.dataTransfer.getData(PLACE_DRAG));
@@ -342,12 +363,25 @@ export function ChannelPage({ id, sheet = 0, record }: { id: string; sheet?: num
   };
   const namedNow = useRef(named);
   namedNow.current = named;
+  const mayDrop = useRef(may);
+  mayDrop.current = may;
   // Its pane takes it as it is drawn (it is not, till the session is known).
   const pane = useCallback((el: HTMLDivElement | null) => {
     if (!el) return;
     const take = (e: Event) => void (namedNow.current((e as CustomEvent<string>).detail) && e.preventDefault());
+    const takeProc = (e: Event) => {
+      if (!mayDrop.current) return;
+      const d = (e as CustomEvent<DraggedProc>).detail;
+      if (!d?.id) return;
+      composer.current?.handProc({ id: d.id, name: d.name || d.id });
+      e.preventDefault();
+    };
     el.addEventListener(SESSION_DROP, take);
-    return () => el.removeEventListener(SESSION_DROP, take);
+    el.addEventListener(PROC_DROP, takeProc);
+    return () => {
+      el.removeEventListener(SESSION_DROP, take);
+      el.removeEventListener(PROC_DROP, takeProc);
+    };
   }, []);
 
   // Who said a person's words, and whether it is the one looking: only those are on the right
@@ -412,7 +446,8 @@ export function ChannelPage({ id, sheet = 0, record }: { id: string; sheet?: num
   const editingMsg = (m: Msg) => {
     setQuote(m);
     setEditing(true);
-    composer.current?.edit(msgWords(m).words);
+    const w = msgWords(m);
+    composer.current?.edit(w.words, w.procs);
   };
   const edited = async (n: number, words: string) => {
     try {
@@ -699,7 +734,20 @@ export function ChannelPage({ id, sheet = 0, record }: { id: string; sheet?: num
      <Picking.Provider value={pickValue}>
      <SeqRefs.Provider value={seqs}>
      <Gallery shots={() => shotsOf(log.msgs.flatMap((m) => saidOf(m, id)), (session, f) => api.fileURL(session, f.ref, false, f.mtime), shownAs)}>
-      <div ref={pane} className="relative h-full" onDragOver={(e) => files(e) || session(e) || place(e)} onDrop={drop}>
+      <div ref={pane} data-chat-pane="" className="relative h-full" onDragOver={dragOver} onDragLeave={dragLeave} onDrop={drop}>
+        {may && draggingProc && (
+          <div
+            aria-hidden
+            className={cn(
+              "pointer-events-none absolute inset-2.5 z-42 flex items-end justify-end rounded-xl border-2 border-dashed p-4 transition-colors",
+              procDropOver ? "border-ink/45 bg-fill/35" : "border-ink/20 bg-fill/12",
+            )}
+          >
+            <div className="glass thick float rounded-lg px-3 py-1.5 text-xs font-medium text-ink">
+              {t("procs.dropToChat", { name: draggingProc.name })}
+            </div>
+          </div>
+        )}
        {/* A forward pressed opens as a page over all of it (forwardcard.tsx). */}
         <Hand channel={id} show={emptyHand} />
         <StageOverlay id={id} />
@@ -1197,7 +1245,11 @@ function PersonLine({ m, a, bare, channel, who, call, may, quote, edit, quoted, 
   const w = msgWords(m);
   // Its files; those its forwards' messages carry are drawn in the forward, not under it.
   const inside = w.forwards.length ? fwdFileRefs(w.forwards) : undefined;
-  const body = [...m.files.filter((f) => !inside?.has(f.ref)).map((f) => <Attached key={f.ref} session={channel} f={f} />), ...(w.forwards.length ? [<Forwards key="forwards" fs={w.forwards} right={by.mine} at={{ session: channel, files: m.files }} />] : [])];
+  const body = [
+    ...m.files.filter((f) => !inside?.has(f.ref)).map((f) => <Attached key={f.ref} session={channel} f={f} />),
+    ...(w.procs.length ? [<ProcCards key="procs" procs={w.procs} />] : []),
+    ...(w.forwards.length ? [<Forwards key="forwards" fs={w.forwards} right={by.mine} at={{ session: channel, files: m.files }} />] : []),
+  ];
   const over = m.quote !== undefined ? <Quoted n={m.quote} q={quoted(m.quote)} channel={channel} jump={jump} /> : undefined;
   // An agent's words of another Iridium (docs/link.md): drawn as an agent's, written as they come.
   const far = !!m.far && !by.mine;

@@ -12,6 +12,19 @@ import { atSessions, placeLink } from "./refs";
 
 /** A place named: machine its ID (none for this machine), path '/'-separated, name as it is said. */
 export type NamedPlace = Place & { name: string };
+/** A managed process dragged/handed to a chat composer (PROC_DRAG / PROC_DROP). */
+export type NamedProc = { proc: true; id: string; name: string };
+
+/** Parse a PROC_DRAG JSON payload ({id, name}) into a NamedProc. */
+export function procDropped(data: string): NamedProc | undefined {
+  try {
+    const v = JSON.parse(data) as { id?: unknown; name?: unknown };
+    if (typeof v.id !== "string" || !v.id) return undefined;
+    return { proc: true, id: v.id, name: typeof v.name === "string" && v.name ? v.name : v.id };
+  } catch {
+    return undefined;
+  }
+}
 /** The place a group's or a folder's row dragged here is (PLACE_DRAG's data: {path, name}, path the
  *  page's); none if it is not one. */
 export function placeDropped(data: string): NamedPlace | undefined {

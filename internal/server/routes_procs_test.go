@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/kumoSleeping/iridium/internal/api"
+	"github.com/kumoSleeping/iridium/internal/gate"
 )
 
 func TestProcsRoutesLifecycle(t *testing.T) {
@@ -179,5 +180,16 @@ func TestProcsDetectStdinAndLogStream(t *testing.T) {
 	l.want(200, "socket", "POST", "/v1/internal/procs/svc-console/stop", nil, &stopped)
 	if stopped.State != "stopped" {
 		t.Fatalf("expected stopped, got %+v", stopped)
+	}
+
+	// 3. relayFacts.ProcRef enforces host bash permission: authorized host gets live ProcRef, guest gets false.
+	owner := l.s.webWho(l.s.meID(), "owner")
+	ref, ok := (relayFacts{l.s}).ProcRef("sess-1", "svc-console", &owner)
+	if !ok || ref.ID != "svc-console" || ref.Mode != "console" || ref.StopCmd != "stop" {
+		t.Fatalf("expected ProcRef for host owner, got ok=%v ref=%+v", ok, ref)
+	}
+	guest := gate.Identity{Self: l.s.self, Login: "guest-login"}
+	if _, ok := (relayFacts{l.s}).ProcRef("sess-1", "svc-console", &guest); ok {
+		t.Fatalf("expected ProcRef denied for unprivileged guest")
 	}
 }
