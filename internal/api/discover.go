@@ -51,6 +51,9 @@ type Guilds struct {
 type NodeRows struct {
 	Guilds   []Workspace `json:"guilds"`
 	Channels []Session   `json:"channels"`
+	// Nodes carries each visible linked node's connection state ("online", "updating", "offline")
+	// in the same WebSocket frame as Guilds/Channels, avoiding transient flashes before /apps refreshes.
+	Nodes map[string]string `json:"nodes,omitempty"`
 }
 
 // FolderMark is what was put on a folder by hand, by its path as grouped (Session's cwd, or

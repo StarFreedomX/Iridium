@@ -2,12 +2,13 @@
 // head of an agent's work line (work.tsx): a computer's face, its name and its link's lamp; a
 // folder here its mark and its name.
 import { Folder } from "lucide-react";
+import type { NodeRows } from "../api/types.gen";
 import { useApps, useMachines } from "../data";
 import { t } from "../i18n";
 import { LINK_COLOR, MachineFace, shownPath, useLink, type Machine } from "../machines";
 import { nodeIn, type NodeInfo } from "../node";
 import { nodeStateText } from "../nodebadge";
-import { useListRow } from "../store";
+import { useCarried, useListRow } from "../store";
 import { cn, PeerFace, tilde } from "../ui";
 import { awayOf, folderName, type AwayPlace } from "./awayof";
 import { usePx } from "./size";
@@ -54,10 +55,11 @@ export function Where({ place, short }: { place?: AwayPlace; short?: boolean }) 
   const px = usePx("chat");
   const ms = useMachines();
   const apps = useApps().data?.apps;
+  const rows = useCarried<NodeRows>("noderows");
   if (!place) return null;
   if (place.node) {
     const listed = apps?.some((a) => a.id === place.node);
-    const info = listed ? nodeIn(place.node, apps) : (lastNode.get(place.node) ?? nodeIn(place.node, apps));
+    const info = listed ? nodeIn(place.node, apps, rows) : (lastNode.get(place.node) ?? nodeIn(place.node, apps, rows));
     if (listed) lastNode.set(place.node, info);
     const label = place.machine ? `${info.name}/${place.machine}` : info.name;
     const title = place.path ? `${label}:${place.path}` : label;

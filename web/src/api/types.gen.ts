@@ -3069,6 +3069,11 @@ export interface Guilds {
 export interface NodeRows {
   guilds: Workspace[];
   channels: Session[];
+  /**
+   * Nodes carries each visible linked node's connection state ("online", "updating", "offline")
+   * in the same WebSocket frame as Guilds/Channels, avoiding transient flashes before /apps refreshes.
+   */
+  nodes?: { [key: string]: string};
 }
 /**
  * FolderMark is what was put on a folder by hand, by its path as grouped (Session's cwd, or

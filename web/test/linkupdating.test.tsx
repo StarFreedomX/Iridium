@@ -66,11 +66,17 @@ async function draw(node: ReactNode): Promise<HTMLDivElement> {
 }
 
 describe("Link peer updating indicators", () => {
-  test("nodeIn only marks updating when offline and updating", () => {
+  test("nodeIn only marks updating when offline and updating, and prefers live noderows.nodes over stale apps", () => {
     const apps = (client.getQueryData(["apps"]) as { apps: App[] }).apps;
     expect(nodeIn("otae", apps)).toMatchObject({ online: false, updating: true });
     expect(nodeIn("dead", apps)).toMatchObject({ online: false, updating: false });
     expect(nodeIn("live", apps)).toMatchObject({ online: true, updating: false });
+    // Before /apps refreshes (apps still says online: true), noderows.nodes immediately resolves updating/offline.
+    expect(nodeIn("live", apps, { nodes: { live: "updating" } })).toMatchObject({ online: false, updating: true });
+    expect(nodeIn("live", apps, { nodes: { live: "offline" } })).toMatchObject({ online: false, updating: false });
+    expect(nodeIn("otae", apps, { nodes: { otae: "online" } })).toMatchObject({ online: true, updating: false });
+    // Nodes absent from noderows.nodes fall back to apps cleanly.
+    expect(nodeIn("otae", apps, { nodes: { live: "online" } })).toMatchObject({ online: false, updating: true });
   });
 
   test("NodeGroupState distinguishes updating from true disconnect", async () => {

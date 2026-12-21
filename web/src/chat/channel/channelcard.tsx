@@ -141,6 +141,7 @@ export function ChannelCard({
   const p = q.data;
   const now = useMinute();
   const apps = useApps().data?.apps;
+  const nodeRows = useNodeRows();
   const me = useMe().data;
   const machines = useMachines();
   const allMachines = useMachines(true);
@@ -197,7 +198,7 @@ export function ChannelCard({
   const status = row ? channelLamp(lampOf(row), memberLamps(row.id, row.agents ?? [])) : "idle";
   const channelAway = useAway(row ? machineOf(row.cwd) || undefined : undefined, !!row?.offline && !row?.node);
   const channelNodeId = far ? (row?.node ?? farNode(id)) : undefined;
-  const channelUpdating = !!(channelNodeId && nodeIn(channelNodeId, apps).updating);
+  const channelUpdating = !!(channelNodeId && nodeIn(channelNodeId, apps, nodeRows).updating);
   const statusLabel = row ? (channelUpdating ? t("top.updating") : channelAway ? t("status.offline") : sessionStatusText(row, status)) : "";
   const whenAt = row ? (row.updatedAt ?? row.createdAt ?? 0) : 0;
 
@@ -205,12 +206,12 @@ export function ChannelCard({
   const groupMachine = resolvedGroup?.machine ? machines.find((m) => m.id === resolvedGroup.machine) : undefined;
   const hostMachine = allMachines.find((m) => m.id === "");
   const groupAway = useAway(resolvedGroup?.machine, !!resolvedGroup?.offline && !resolvedGroup?.node);
-  const knownNode = resolvedGroup?.node ? nodeIn(resolvedGroup.node, apps) : undefined;
+  const knownNode = resolvedGroup?.node ? nodeIn(resolvedGroup.node, apps, nodeRows) : undefined;
   const groupNode = knownNode && resolvedGroup?.offline ? { ...knownNode, online: false } : knownNode;
   const groupWorking = resolvedGroup
     ? resolvedGroup.sessions.filter((x) => BUSY.has(channelLamp(lampOf(x), memberLamps(x.id, x.agents ?? [])))).length
     : 0;
-  const groupSyncing = !!groupNode?.online && (!!resolvedGroup?.offline || !!resolvedGroup?.sessions.some((x) => !!x.offline));
+  const groupSyncing = !!knownNode?.online && (!!resolvedGroup?.offline || !!resolvedGroup?.sessions.some((x) => !!x.offline));
   const groupOff = (!!groupNode && !groupNode.online) || groupAway;
   const groupGone = !!resolvedGroup?.root && !!resolvedGroup?.gone;
   const groupColor = resolvedGroup?.color || (resolvedGroup?.root ? folderColors[resolvedGroup.root] : undefined);
@@ -443,7 +444,7 @@ export function ChannelCard({
                     ) : (
                       <span className={cn("truncate font-medium text-ink", jeb(resolvedGroup.name))}>{resolvedGroup.name}</span>
                     )}
-                    <NodeGroupState node={groupNode} off={groupAway} syncing={groupSyncing} />
+                    <NodeGroupState node={knownNode} off={groupAway} syncing={groupSyncing} />
                     {groupGone && <span className="ml-1.5 shrink-0 text-ink-4">{t("row.gone")}</span>}
                     {groupMachine && (
                       <span className="ml-1.5 inline-flex shrink-0 items-center gap-1 text-ink-3">

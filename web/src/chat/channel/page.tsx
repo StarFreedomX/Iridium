@@ -12,7 +12,7 @@ import { flushSync } from "react-dom";
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from "react";
 import { Popover } from "@base-ui/react/popover";
 import { api, ApiError, sat } from "../../api/client";
-import type { Ask, Block, ChannelReads, ChannelUnreads, Reader, SessionState as LiveSession, Session } from "../../api/types.gen";
+import type { Ask, Block, ChannelReads, ChannelUnreads, NodeRows, Reader, SessionState as LiveSession, Session } from "../../api/types.gen";
 import { commandDone, firstPending, firstScreen, fresh, freshState, isWhole, nodeStateSoon, QUEUE_LAG, stateAhead, type Sent } from "../../chats";
 import { NO_ME, useApps, useMe, useHostAccess, useWhoList, useWorkspaces } from "../../data";
 import { t, useLang } from "../../i18n";
@@ -131,6 +131,7 @@ export function ChannelPage({ id, sheet = 0, record }: { id: string; sheet?: num
   const self = me ?? NO_ME;
   const qc = useQueryClient();
   const apps = useApps().data?.apps;
+  const nodeRows = useCarried<NodeRows>("noderows");
   const terminals = useWhoList();
   const workspaces = useWorkspaces().data;
   const confirms = useConfirms();
@@ -704,7 +705,7 @@ export function ChannelPage({ id, sheet = 0, record }: { id: string; sheet?: num
   }, []);
   if (!s) {
     const farId = farNode(id);
-    const updating = !!(farId && nodeIn(farId, apps).updating);
+    const updating = !!(farId && nodeIn(farId, apps, nodeRows).updating);
     // A node's channel: gone once the node's rows were read without it (never while updating).
     const gone = !updating && (isFar(id) ? nodeRowsRead() && !row : lost && list !== undefined && !row);
     return (

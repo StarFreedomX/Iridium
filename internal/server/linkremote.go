@@ -1523,7 +1523,19 @@ func (s *Server) nodeRowsFor(c caller) []byte {
 		if s.readsShared(c, app) != nil {
 			continue
 		}
-		online := s.nodeOnline(app)
+		updating := s.nodeUpdating(app)
+		online := !updating && s.nodeOnline(app)
+		if out.Nodes == nil {
+			out.Nodes = make(map[string]string)
+		}
+		switch {
+		case online:
+			out.Nodes[app] = "online"
+		case updating:
+			out.Nodes[app] = "updating"
+		default:
+			out.Nodes[app] = "offline"
+		}
 		gs, gLive, gWarm := cachedRemoteView(s, c, app, online, now, "guild.list", func(n *remoteNode) []satori.Guild { return n.Guilds })
 		cs, cLive, cWarm := cachedRemoteView(s, c, app, online, now, "channel.list", func(n *remoteNode) []satori.Channel { return n.Channels })
 		if online && (!gWarm || !cWarm) {

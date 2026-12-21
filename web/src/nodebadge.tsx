@@ -5,10 +5,11 @@
 // colour (PeerFace; kumo, 2026-12-08: not Iridium's mark); not connected, greyed. One badge (NodeBadge), one lookup (useNode: a row's node, node.ts nodeOf;
 // an ID's, who.ts).
 import type { ReactNode } from "react";
+import type { NodeRows } from "./api/types.gen";
 import { useApps } from "./data";
 import { t } from "./i18n";
 import { badgeSize, nodeIn, nodeOf, type NodeInfo, type Placed } from "./node";
-import { useListRow, useSession } from "./store";
+import { useCarried, useListRow, useSession } from "./store";
 import { cn, PeerFace, Tip } from "./ui";
 import { localSession, pairOf, selfNode, who } from "./who";
 
@@ -17,13 +18,14 @@ import { localSession, pairOf, selfNode, who } from "./who";
  *  Iridium. */
 export function useNode(x: Placed): NodeInfo | undefined {
   const apps = useApps().data?.apps;
+  const rows = useCarried<NodeRows>("noderows");
   const agent = localSession(x);
   const st = useSession(agent ?? null);
   const row = useListRow(agent);
   // A bound pair's login of the other node is the one here (who.ts): no node.
   const own = pairOf(x) ? selfNode() : nodeOf(x);
   const id = own ? (own === selfNode() ? undefined : own) : who(x).node || st?.node || row?.node;
-  return id && id !== selfNode() ? nodeIn(id, apps) : undefined;
+  return id && id !== selfNode() ? nodeIn(id, apps, rows) : undefined;
 }
 
 /** The node's face on a face's lower right, ringed in the colour under it; pointed at, its name.

@@ -9,7 +9,7 @@ import { flushSync } from "react-dom";
 import { Popover } from "@base-ui/react/popover";
 import { ChevronRight, FoldVertical, Plug } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ButtonHTMLAttributes, type MouseEvent, type ReactNode, type RefObject } from "react";
-import type { Block, SessionState } from "../api/types.gen";
+import type { Block, NodeRows, SessionState } from "../api/types.gen";
 import { ApiError } from "../api/client";
 import { useApps, useHostAccess } from "../data";
 import { farNode, nodeIn } from "../node";
@@ -18,7 +18,7 @@ import { ahead, useAhead } from "../prefetch";
 import { toast } from "../toast";
 import { heldStep, readStep, waitOpen } from "./recordopen";
 import { CAN_ALL, type Can } from "../who";
-import { useCarriedPick, useListRow } from "../store";
+import { useCarried, useCarriedPick, useListRow } from "../store";
 import { t, useLang } from "../i18n";
 import { cn, keep, kept, PopSurface } from "../ui";
 import { useAway, Where } from "./away";
@@ -208,7 +208,8 @@ export function WorkLine({ channel, n, part, session, work, did, span, may, esc,
   // Before its first step: being reached for its first REACH ms, thinking after (kumo, 2026-11-24).
   const workNodeId = away?.node ?? farNode(channel);
   const apps = useApps().data?.apps;
-  const updating = !!(workNodeId && nodeIn(workNodeId, apps).updating);
+  const nodeRows = useCarried<NodeRows>("noderows");
+  const updating = !!(workNodeId && nodeIn(workNodeId, apps, nodeRows).updating);
   const began = work?.at ?? 0;
   const [reached, setReached] = useState(() => !began || Date.now() - began >= REACH);
   useEffect(() => {

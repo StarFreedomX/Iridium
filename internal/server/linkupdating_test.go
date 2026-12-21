@@ -99,6 +99,15 @@ func TestLinkUpdatingNoticeAndForwardErrors(t *testing.T) {
 		t.Fatalf("publicApps App for A = %+v, want Online=false Updating=true", gotPub)
 	}
 
+	// Verify nodeRowsFor carries the same updating state in the same frame as cached offline rows.
+	var nrUpdating api.NodeRows
+	if err := json.Unmarshal(b.s.nodeRowsFor(caller{Identity: b.s.gate().Host()}), &nrUpdating); err != nil {
+		t.Fatalf("unmarshal nodeRowsFor(updating): %v", err)
+	}
+	if nrUpdating.Nodes[a.s.self] != "updating" {
+		t.Fatalf("nodeRowsFor(updating).Nodes[%s] = %q, want updating", a.s.self, nrUpdating.Nodes[a.s.self])
+	}
+
 	// Forwarded upload & Satori message.create must return 503 node_updating with Retry-After: 1.
 	code, hdr, body := postWeb(t, b, "/v1/internal/sessions/"+url.PathEscape(a.s.self+"/ch1")+"/uploads", api.NewUpload{Name: "a.txt", Size: 5})
 	if code != http.StatusServiceUnavailable || hdr.Get("Retry-After") != "1" || !strings.Contains(body, `"node_updating"`) {
@@ -116,6 +125,13 @@ func TestLinkUpdatingNoticeAndForwardErrors(t *testing.T) {
 		if time.Now().After(end) {
 			t.Fatalf("A did not reconnect cleanly: online=%v updating=%v", b.s.nodeOnline(a.s.self), b.s.nodeUpdating(a.s.self))
 		}
+	}
+	var nrOnline api.NodeRows
+	if err := json.Unmarshal(b.s.nodeRowsFor(caller{Identity: b.s.gate().Host()}), &nrOnline); err != nil {
+		t.Fatalf("unmarshal nodeRowsFor(online): %v", err)
+	}
+	if nrOnline.Nodes[a.s.self] != "online" {
+		t.Fatalf("nodeRowsFor(online).Nodes[%s] = %q, want online", a.s.self, nrOnline.Nodes[a.s.self])
 	}
 
 	// Compare with an ordinary disconnect (no PrepareLinkRestart): C stops silently, D must see
@@ -135,6 +151,13 @@ func TestLinkUpdatingNoticeAndForwardErrors(t *testing.T) {
 	}
 	if d.s.nodeUpdating(c.s.self) {
 		t.Fatal("ordinary disconnect marked C as updating")
+	}
+	var nrOffline api.NodeRows
+	if err := json.Unmarshal(d.s.nodeRowsFor(caller{Identity: d.s.gate().Host()}), &nrOffline); err != nil {
+		t.Fatalf("unmarshal nodeRowsFor(offline): %v", err)
+	}
+	if nrOffline.Nodes[c.s.self] != "offline" {
+		t.Fatalf("nodeRowsFor(offline).Nodes[%s] = %q, want offline", c.s.self, nrOffline.Nodes[c.s.self])
 	}
 	code, _, body = postWeb(t, d, "/v1/internal/sessions/"+url.PathEscape(c.s.self+"/ch1")+"/uploads", api.NewUpload{Name: "a.txt", Size: 5})
 	if code != http.StatusConflict || !strings.Contains(body, `"offline"`) {
