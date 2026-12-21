@@ -42,8 +42,9 @@ type App struct {
 	Online   bool `json:"online"`
 	Updating bool `json:"updating,omitempty"`
 	// Path ("direct" or "public") and Latency (ms, 0 if unmeasured) for online Link peers.
-	Path    string `json:"path,omitempty"`
-	Latency int64  `json:"latency,omitempty"`
+	Path    string     `json:"path,omitempty"`
+	Latency int64      `json:"latency,omitempty"`
+	Via     *DirectVia `json:"via,omitempty"`
 	// Far: another Iridium that takes seats (its agents added to a channel as agents are, POST
 	// internal/channels/{id}/far): it is connected and said so. Shares: the logins it shares here,
 	// each a role or a kind of agent of its own.

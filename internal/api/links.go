@@ -17,11 +17,12 @@ type ServerLink struct {
 	// Connected: its event stream to B is up now; Updating: B is restarting for an update while
 	// disconnected; Path is "direct" or "public" when connected, Latency is the latest RTT in
 	// milliseconds (0 if unmeasured); Error: why the last try failed.
-	Connected bool   `json:"connected"`
-	Updating  bool   `json:"updating,omitempty"`
-	Path      string `json:"path,omitempty"`
-	Latency   int64  `json:"latency,omitempty"`
-	Error     string `json:"error,omitempty"`
+	Connected bool       `json:"connected"`
+	Updating  bool       `json:"updating,omitempty"`
+	Path      string     `json:"path,omitempty"`
+	Latency   int64      `json:"latency,omitempty"`
+	Via       *DirectVia `json:"via,omitempty"`
+	Error     string     `json:"error,omitempty"`
 	// Pairing: it has no TOKEN yet: "asking" (B not asked yet), "pending" (a person at B is to
 	// allow it: Code is what both sides show), "denied", "expired", "refused" (Error says why).
 	Pairing string `json:"pairing,omitempty"`
@@ -134,4 +135,11 @@ type LinkConfirmation struct {
 	By     PairLogin   `json:"by"`
 	Back   *LinkScope  `json:"back,omitempty"`
 	Admin  bool        `json:"admin"`
+}
+
+// DirectVia identifies the local interface and address/prefix carrying a direct Link connection.
+type DirectVia struct {
+	// If is always the single interface name carrying this connection.
+	If   string `json:"if,omitempty"`
+	Addr string `json:"addr"`
 }

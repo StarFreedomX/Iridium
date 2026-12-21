@@ -417,6 +417,13 @@ func (s *Server) apps(w http.ResponseWriter, r *http.Request) {
 		}
 	} else {
 		if s.links != nil {
+			if s.adminBash(c) {
+				for i := range out.Apps {
+					if out.Apps[i].Type == linkAppType && out.Apps[i].Path == "direct" {
+						out.Apps[i].Via = s.links.PeerVia(out.Apps[i].ID)
+					}
+				}
+			}
 			out.Links = s.linkViews(c)
 			sortServerLinks(out.Links, s.linkOrder())
 		}

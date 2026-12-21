@@ -2558,6 +2558,19 @@ function linkPathText(path?: string, latency?: number): string {
   return "";
 }
 
+/** Shared display label for a LAN network or active direct route: optional system name, CIDR address(es), and NIC name(s). */
+function DirectNetLabel({ name, addrs, iface, fallback }: { name?: string; addrs?: string[]; iface?: string; fallback?: string }) {
+  const addrText = addrs?.filter(Boolean).join(" ") || "";
+  const primary = addrText || (!name ? fallback : "") || "";
+  return (
+    <span className="no-bar flex min-w-0 items-baseline gap-2 overflow-x-auto whitespace-nowrap">
+      {name && <span className="text-sm">{name}</span>}
+      {primary && <span className={cn("tabular-nums", name ? "text-xs text-ink-2" : "text-sm")}>{primary}</span>}
+      {iface && <span className="text-xs text-ink-3">{iface}</span>}
+    </span>
+  );
+}
+
 function LinkDirectBlock({ ld }: { ld: LinkDirectSettings }) {
   const qc = useQueryClient();
   const [busy, setBusy] = useState(false);
@@ -2574,30 +2587,36 @@ function LinkDirectBlock({ ld }: { ld: LinkDirectSettings }) {
       <Field label={t("link.directTitle")}>
         <Switch on={ld.on} disabled={busy} onChange={(on) => save({ on })} label={t("link.directTitle")} />
       </Field>
-      {current.map((n) => {
-        const trusted = ld.nets.some((x) => x.gw === n.gw);
-        const netLabel = n.name || n.gw;
-        return (
-          <Field key={n.gw} label={t("link.allowNet")}>
-            {n.auto ? (
-              <span className="truncate text-xs text-ink-3">{`${netLabel} ${t("link.privateNet")}`}</span>
-            ) : (
-              <span className="flex min-w-0 items-center gap-2">
-                <span className="truncate text-xs text-ink-3">{netLabel}</span>
-                <Switch
-                  on={trusted}
-                  disabled={busy}
-                  label={`${t("link.allowNet")} ${netLabel}`}
-                  onChange={(on) => {
-                    const rest = ld.nets.filter((x) => x.gw !== n.gw);
-                    save({ nets: on ? [...rest, { gw: n.gw, ...(n.name ? { name: n.name } : {}) }] : rest });
-                  }}
-                />
-              </span>
-            )}
-          </Field>
-        );
-      })}
+      {current.length > 0 && (
+        <>
+          <PartLabel label={t("link.allowNet")} />
+          {current.map((n) => {
+            const trusted = ld.nets.some((x) => x.gw === n.gw);
+            // Display name comes strictly from the live snapshot (never old ld.nets[].name).
+            const netLabel = n.name || n.addrs?.filter(Boolean).join(" ") || n.gw;
+            return (
+              <div key={n.gw} className="flex min-h-10 min-w-0 items-center justify-between gap-3 px-2.5 pointer-coarse:min-h-11">
+                <DirectNetLabel name={n.name} addrs={n.addrs} iface={n.if} fallback={n.gw} />
+                {n.auto ? (
+                  <span className="shrink-0 text-xs text-ink-3">{t("link.privateNet")}</span>
+                ) : (
+                  <span className="shrink-0">
+                    <Switch
+                      on={trusted}
+                      disabled={busy}
+                      label={`${t("link.allowNet")} ${netLabel}`}
+                      onChange={(on) => {
+                        const rest = ld.nets.filter((x) => x.gw !== n.gw);
+                        save({ nets: on ? [...rest, { gw: n.gw, ...(n.name ? { name: n.name } : {}) }] : rest });
+                      }}
+                    />
+                  </span>
+                )}
+              </div>
+            );
+          })}
+        </>
+      )}
     </Block>
   );
 }
@@ -2857,6 +2876,8 @@ function LinkFoldCard({
   const nameConflict = l?.pairing === "refused" && (l.refusal === "name_taken" || l.refusal === "bad_name");
   const received = peer?.received;
   const on = scope?.on !== false;
+  const activePath = entry.online ? (l?.path || peer?.path) : undefined;
+  const activeVia = activePath === "direct" ? (l?.path === "direct" ? l.via : peer?.path === "direct" ? peer.via : undefined) : undefined;
   const hasOutboundShares = !!l && !l.pairing && (offered.length > 0 || !!scope?.all || (scope?.groups?.length ?? 0) > 0);
   const isInboundUnshared = (!l || (!l.url && !hasOutboundShares)) && !l?.pairing && !!peer;
   const askKindChoices = (received?.offered?.length ? received.offered : AGENTS) as Agent[];
@@ -2938,6 +2959,16 @@ function LinkFoldCard({
         ) : (
           <span className="text-ink-3">{t("link.dialsIn")}</span>
         )}
+      </Field>
+
+      <Field label={t("link.route")}>
+        {activePath === "direct" && activeVia ? (
+          <DirectNetLabel addrs={[activeVia.addr]} iface={activeVia.if} />
+        ) : activePath === "direct" ? (
+          t("link.direct")
+        ) : activePath === "public" ? (
+          t("link.public")
+        ) : null}
       </Field>
 
       {l && (
