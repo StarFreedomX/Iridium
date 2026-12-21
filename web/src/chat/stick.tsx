@@ -52,7 +52,7 @@ export function workBottom(row: HTMLElement) {
 }
 /** Keep the lower edge of the work list at the pressed row while it grows upward.
  *  Measure usable room above the composer, including when the keyboard is up. */
-export function anchorWork(row: HTMLElement, opening: boolean, steps: number) {
+export function anchorWork(row: HTMLElement, opening: boolean) {
   const el = row.closest<HTMLElement>('[role="log"]');
   if (!el) return;
   const pane = el.getBoundingClientRect();
@@ -61,31 +61,23 @@ export function anchorWork(row: HTMLElement, opening: boolean, steps: number) {
   const above = box.top - pane.top - parseFloat(pad.paddingTop || "0");
   const end = pane.bottom - parseFloat(pad.paddingBottom || "0");
   const below = end - box.bottom;
-  // Keep the direction for the entire gesture, including a reversal
-  // while the row is between frames. Near the midpoint prefer the same
-  // edge as the previous press to avoid changing the target under it.
-  const chat = chats.get(el);
-  const active = row.hasAttribute("data-folding");
+  // Keep the same edge when reversing a fold in progress.
   let free = 0;
-  if (!active) {
-    const margin = row.previousElementSibling?.getBoundingClientRect().height ?? 0;
+  if (!row.hasAttribute("data-folding")) {
     if (opening) {
-      // Only a short chat needs extra scroll space to grow up. Prefer
-      // filling that gap if it can show the whole list (including the
-      // footer) or six steps. A sliver below the header is not enough.
+      // Later messages can move down too. Keep the header under the pointer
+      // whenever a full step fits between it and the composer.
+      const line = row.previousElementSibling?.getBoundingClientRect().height ?? 0;
+      const up = below < line && above > below;
+      row.toggleAttribute("data-up", up);
+      // Only an upward fold in a short chat needs extra scroll space.
       const column = el.firstElementChild;
-      if (column && el.scrollHeight <= el.clientHeight) free = end - column.getBoundingClientRect().bottom;
-      const useGap = margin > 0 && free >= margin * (steps ? Math.min(steps + 1, 6) : 6);
-      if (useGap || !row.hasAttribute("data-direction") || Math.abs(above - below) > margin) {
-        row.toggleAttribute("data-up", !useGap && above > below);
-        row.setAttribute("data-direction", "");
-      }
-    }
-    if (!opening && below < -1 && above >= -1) row.removeAttribute("data-up");
+      if (up && column && el.scrollHeight <= el.clientHeight) free = end - column.getBoundingClientRect().bottom;
+    } else if (below < -1 && above >= -1) row.removeAttribute("data-up");
   }
   const up = row.hasAttribute("data-up");
   if (!up && opening) expandDown(el);
-  chat?.anchor(row, up, free);
+  chats.get(el)?.anchor(row, up, free);
 }
 /** Commit the reveal and its reading position in the same frame. */
 export function alignWork(row: HTMLElement, done: boolean) {
