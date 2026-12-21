@@ -397,6 +397,90 @@ func (s *Server) knownSession(c caller, session string) bool {
 	return ok
 }
 
+// authorizeSecrets enforces the canonical credential policy (existence, workspace scope, roster
+// rights, "always confirm" approval cards) and records secret-use audit rows. Writes the HTTP
+// error or 202 approval response and returns ok=false when not yet authorized.
+func (s *Server) authorizeSecrets(w http.ResponseWriter, r *http.Request, c caller, rawNames []string, session, command, confirm string, allowInPersonManage bool) ([]string, bool) {
+	var names []string
+	for _, n := range rawNames {
+		if !secrets.ValidName(n) {
+			fail(w, http.StatusBadRequest, "bad secret name "+n)
+			return nil, false
+		}
+		if !slices.Contains(names, n) {
+			names = append(names, n)
+		}
+	}
+	if len(names) == 0 || len(names) > 32 {
+		fail(w, http.StatusBadRequest, "name 1 to 32 secrets")
+		return nil, false
+	}
+	if confirm != "" {
+		if n, ok := s.asks.lookup(confirm, false); ok && n.CommandTerm != "" &&
+			(n.CommandTerm != c.commandTerm || n.Origin != c.ID()) {
+			s.forbid(w, r, &access.Denied{Need: access.NeedRule, Rule: "the credential approval belongs to its original command"})
+			return nil, false
+		}
+	}
+	if utf8.RuneCountInString(command) > 120 {
+		command = string([]rune(command)[:119]) + "…"
+	}
+	own := s.knownSession(c, session)
+	inPerson := allowInPersonManage && s.inPerson(c)
+	var need []string
+	always := false
+	for _, n := range names {
+		sec, err := s.st.Secret(n)
+		if errors.Is(err, store.ErrNoSecret) {
+			refuse(w, http.StatusUnprocessableEntity, "no_such_secret", "no secret "+n+" (ir secret set "+n+")")
+			return nil, false
+		}
+		if err != nil {
+			s.error(w, r, err)
+			return nil, false
+		}
+		if !c.machine() {
+			switch api.SecretScope(sec.Scope) {
+			case api.ScopeWorkspaces:
+				if !inPerson {
+					st, err := s.ss.State(session)
+					if err != nil || !slices.Contains(sec.Workspaces, st.Workspace) {
+						s.forbid(w, r, &access.Denied{What: "credential " + n, Rule: "it is not for this session's folder group"})
+						return nil, false
+					}
+				}
+			}
+			// Not on its roster: each use is allowed by who manages it (mayAnswerSecretUse), never
+			// for the rest of the session.
+			use, manage := s.secretRights(c, n)
+			if inPerson && manage {
+				continue
+			}
+			if sec.Always || !use || (!own && !s.vault.allowed(s, session, n)) {
+				need = append(need, n)
+				always = always || sec.Always || !use // no "this session" for it
+			}
+		}
+	}
+	if len(need) > 0 && !s.vault.use(confirm, session, need) {
+		n := api.Need{Kind: api.NeedSecretUse, Secrets: need, Command: command, Always: always, Asker: c.Name, Session: session, Origin: c.ID()}
+		if c.commandSocket {
+			n = s.waitForCredentialInCommand(c, n)
+		}
+		cf := s.asks.addNeed(n)
+		s.logf("server: %s asks a person to use %s, need %s", c.Name, strings.Join(need, ", "), cf.ID)
+		reply(w, http.StatusAccepted, api.Pending{Need: cf})
+		return nil, false
+	}
+	for _, n := range names {
+		if err := s.st.AddSecretUse(store.SecretUse{Secret: n, Session: session, Terminal: c.ID(), Command: command}); err != nil {
+			s.logf("server: a use of %s: %v", n, err)
+		}
+	}
+	s.logf("server: %s used %s (%s)", c.Name, strings.Join(names, ", "), command)
+	return names, true
+}
+
 // useSecrets gives ir run the values it asked for, if their scopes let the session have them and
 // no panel must allow it first (202: a secret-use confirmation; ir run asks again with its ID once
 // it is allowed). Each use is recorded. On the unix socket only: values never go over the network.
@@ -410,74 +494,12 @@ func (s *Server) useSecrets(w http.ResponseWriter, r *http.Request) {
 	if !readJSON(w, r, &req) {
 		return
 	}
-	var names []string
-	for _, n := range req.Names {
-		if !secrets.ValidName(n) {
-			fail(w, http.StatusBadRequest, "bad secret name "+n)
-			return
-		}
-		if !slices.Contains(names, n) {
-			names = append(names, n)
-		}
-	}
-	if len(names) == 0 || len(names) > 32 {
-		fail(w, http.StatusBadRequest, "name 1 to 32 secrets")
-		return
-	}
 	session := c.session
 	if session == "" {
 		session = req.Session
 	}
-	if req.Confirm != "" {
-		if n, ok := s.asks.lookup(req.Confirm, false); ok && n.CommandTerm != "" &&
-			(n.CommandTerm != c.commandTerm || n.Origin != c.ID()) {
-			s.forbid(w, r, &access.Denied{Need: access.NeedRule, Rule: "the credential approval belongs to its original command"})
-			return
-		}
-	}
-	command := req.Command
-	if utf8.RuneCountInString(command) > 120 {
-		command = string([]rune(command)[:119]) + "…"
-	}
-	own := s.knownSession(c, session)
-	var need []string
-	always := false
-	for _, n := range names {
-		sec, err := s.st.Secret(n)
-		if errors.Is(err, store.ErrNoSecret) {
-			refuse(w, http.StatusUnprocessableEntity, "no_such_secret", "no secret "+n+" (ir secret set "+n+")")
-			return
-		}
-		if err != nil {
-			s.error(w, r, err)
-			return
-		}
-		if !c.machine() {
-			switch api.SecretScope(sec.Scope) {
-			case api.ScopeWorkspaces:
-				st, err := s.ss.State(session)
-				if err != nil || !slices.Contains(sec.Workspaces, st.Workspace) {
-					s.forbid(w, r, &access.Denied{What: "credential " + n, Rule: "it is not for this session's folder group"})
-					return
-				}
-			}
-			// Not on its roster: each use is allowed by who manages it (mayAnswerSecretUse), never
-			// for the rest of the session.
-			use, _ := s.secretRights(c, n)
-			if sec.Always || !use || (!own && !s.vault.allowed(s, session, n)) {
-				need = append(need, n)
-				always = always || sec.Always || !use // no "this session" for it
-			}
-		}
-	}
-	if len(need) > 0 && !s.vault.use(req.Confirm, session, need) {
-		n := api.Need{Kind: api.NeedSecretUse, Secrets: need, Command: command, Always: always, Asker: c.Name, Session: session, Origin: c.ID()}
-		if c.commandSocket {
-			n = s.waitForCredentialInCommand(c, n)
-		}
-		cf := s.asks.addNeed(n)
-		s.logf("server: %s asks a person to use %s, need %s", c.Name, strings.Join(need, ", "), cf.ID)
-		reply(w, http.StatusAccepted, api.Pending{Need: cf})
+	names, ok := s.authorizeSecrets(w, r, c, req.Names, session, req.Command, req.Confirm, false)
+	if !ok {
 		return
 	}
 	out := api.SecretValues{Values: map[string]string{}}
@@ -489,12 +511,6 @@ func (s *Server) useSecrets(w http.ResponseWriter, r *http.Request) {
 		}
 		out.Values[n] = v
 	}
-	for _, n := range names {
-		if err := s.st.AddSecretUse(store.SecretUse{Secret: n, Session: session, Terminal: c.ID(), Command: command}); err != nil {
-			s.logf("server: a use of %s: %v", n, err)
-		}
-	}
-	s.logf("server: %s used %s (%s)", c.Name, strings.Join(names, ", "), command)
 	reply(w, http.StatusOK, out)
 }
 

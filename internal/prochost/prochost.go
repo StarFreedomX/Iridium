@@ -21,6 +21,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/kumoSleeping/iridium/internal/hold"
@@ -239,6 +240,7 @@ type Manager struct {
 	externals map[string]External // current materialized externals from sources
 	sources   map[string]Source
 
+	active      atomic.Bool
 	activeMu    sync.Mutex
 	activeTimer *time.Timer
 
@@ -396,11 +398,12 @@ func (m *Manager) Close() {
 	}
 }
 
-// TouchActive switches procmon sampling to fast cadence for d, then returns to slow cadence.
+// TouchActive switches procmon sampling and health probes to active mode for d, then returns to idle.
 func (m *Manager) TouchActive(d time.Duration) {
 	if d <= 0 {
 		d = 10 * time.Second
 	}
+	m.active.Store(true)
 	m.reg.SetActive(true)
 	m.activeMu.Lock()
 	defer m.activeMu.Unlock()
@@ -408,6 +411,7 @@ func (m *Manager) TouchActive(d time.Duration) {
 		m.activeTimer.Stop()
 	}
 	m.activeTimer = time.AfterFunc(d, func() {
+		m.active.Store(false)
 		m.reg.SetActive(false)
 	})
 }
@@ -1084,10 +1088,14 @@ func (m *Manager) reconcileOneLocked(ctx context.Context, ss *serviceState, now 
 	// Fast in-process lock check (zero systemctl subprocess overhead).
 	if hold.Alive(ss.dir) {
 		m.mu.Lock()
-		port, health := ss.meta.Port, ss.meta.Health
+		port, health, prevHealth := ss.meta.Port, ss.meta.Health, ss.healthState
 		m.mu.Unlock()
-		hs := ""
-		if health != "" {
+		hs := prevHealth
+		// Run TCP/HTTP health probes only while a viewer is active (TouchActive) to avoid
+		// idle network/poll overhead.
+		if health == "" {
+			hs = ""
+		} else if m.active.Load() {
 			hs = probeHealth(ctx, port, health)
 		}
 		m.mu.Lock()

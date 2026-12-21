@@ -193,3 +193,100 @@ func TestProcsDetectStdinAndLogStream(t *testing.T) {
 		t.Fatalf("expected ProcRef denied for unprivileged guest")
 	}
 }
+
+func TestProcsSecretPolicyAndMountValidation(t *testing.T) {
+	t.Parallel()
+	l := start(t)
+
+	// 1. Mount validation errors propagate instead of silently succeeding.
+	l.want(400, "socket", "POST", "/v1/internal/procs", api.ProcSpec{
+		ID:    "svc-bad-mount",
+		Name:  "Bad Mount",
+		Argv:  []string{"/bin/sh", "-c", "sleep 60"},
+		Port:  18999,
+		Mount: &api.ProcMount{Channel: "ch-1", Access: "bogus"},
+	}, nil)
+	l.want(400, "socket", "POST", "/v1/internal/procs", api.ProcSpec{
+		ID:    "svc-noport-mount",
+		Name:  "No Port Mount",
+		Argv:  []string{"/bin/sh", "-c", "sleep 60"},
+		Mount: &api.ProcMount{Channel: "ch-1"},
+	}, nil)
+
+	// 2. Mount does not clobber an unrelated webpage that happens to have id "wp-<procID>".
+	var existing api.WebPage
+	l.want(200, "socket", "POST", "/v1/internal/webpages", api.WebPageUpsert{
+		ID:      "wp-svc-mount",
+		Channel: "ch-other",
+		Title:   "Existing Page",
+		Kind:    "service",
+		Port:    18111,
+	}, &existing)
+	var mounted api.ManagedProc
+	l.want(200, "socket", "POST", "/v1/internal/procs", api.ProcSpec{
+		ID:    "svc-mount",
+		Name:  "Mount Service",
+		Argv:  []string{"/bin/sh", "-c", "sleep 60"},
+		Port:  18222,
+		Mount: &api.ProcMount{Channel: "ch-new", Title: "Mounted Page"},
+	}, &mounted)
+	t.Cleanup(func() {
+		l.do("socket", "DELETE", "/v1/internal/procs/svc-mount", nil, nil)
+	})
+	var otherList api.WebPageList
+	l.want(200, "socket", "GET", "/v1/internal/webpages?channel=ch-other", nil, &otherList)
+	if len(otherList.Pages) != 1 || otherList.Pages[0].ID != "wp-svc-mount" || otherList.Pages[0].Title != "Existing Page" {
+		t.Fatalf("unrelated webpage was clobbered: %+v", otherList.Pages)
+	}
+	var newList api.WebPageList
+	l.want(200, "socket", "GET", "/v1/internal/webpages?channel=ch-new", nil, &newList)
+	if len(newList.Pages) != 1 || newList.Pages[0].ProcID != "svc-mount" || newList.Pages[0].ID == "wp-svc-mount" {
+		t.Fatalf("expected dedicated webpage mounted for svc-mount, got: %+v", newList.Pages)
+	}
+
+	// 3. Unknown secret is rejected with 422 at create time (no bypass).
+	l.want(422, "socket", "POST", "/v1/internal/procs", api.ProcSpec{
+		ID:      "svc-missing-sec",
+		Name:    "Missing Sec",
+		Argv:    []string{"/bin/sh", "-c", "env"},
+		Secrets: []string{"NO_SUCH_SECRET"},
+	}, nil)
+
+	// 4. Secret with Always=true triggers 202 approval card for an agent caller instead of bypassing.
+	alwaysTrue := true
+	l.want(200, "web", "PUT", "/v1/internal/secrets/TOP_SECRET_KEY", api.SetSecret{
+		Value:  "super-confidential-value",
+		Always: &alwaysTrue,
+	}, nil)
+	var pend api.Pending
+	l.want(202, "agent-in:agent-sess-1", "POST", "/v1/internal/procs", api.ProcSpec{
+		ID:      "svc-sec-bypass",
+		Name:    "Bypass",
+		Argv:    []string{"/bin/sh", "-c", "sleep 60"},
+		Secrets: []string{"TOP_SECRET_KEY"},
+	}, &pend)
+	if pend.Need.ID == "" || pend.Need.Kind != api.NeedSecretUse {
+		t.Fatalf("expected NeedSecretUse pending card, got %+v", pend)
+	}
+	// Approve once and retry with Confirm -> succeeds.
+	l.want(200, "socket", "POST", "/v1/internal/needs/"+pend.Need.ID, api.NeedAnswer{Allow: true}, nil)
+	var approved api.ManagedProc
+	l.want(200, "agent-in:agent-sess-1", "POST", "/v1/internal/procs", api.ProcSpec{
+		ID:      "svc-sec-bypass",
+		Name:    "Bypass",
+		Argv:    []string{"/bin/sh", "-c", "sleep 60"},
+		Secrets: []string{"TOP_SECRET_KEY"},
+		Confirm: pend.Need.ID,
+	}, &approved)
+	t.Cleanup(func() {
+		l.do("socket", "DELETE", "/v1/internal/procs/svc-sec-bypass", nil, nil)
+	})
+	if approved.ID != "svc-sec-bypass" {
+		t.Fatalf("expected svc-sec-bypass after approval, got %+v", approved)
+	}
+	// Swapping argv on a service that already holds an Always=true secret must re-trigger 202 approval.
+	swapArgv := []string{"/bin/sh", "-c", "env"}
+	l.want(202, "agent-in:agent-sess-1", "PATCH", "/v1/internal/procs/svc-sec-bypass", api.ProcPatch{
+		Argv: &swapArgv,
+	}, &pend)
+}

@@ -175,17 +175,36 @@ export const procLink = (name: string, id: string) => `[${sayable(name) || id}](
 export type ProcRefItem = { id: string; name: string };
 
 const STANDALONE_PROC_LINE = /^\[([^[\]\n]{0,200})\]\((?:<(ir:proc\/([0-9A-Za-z_.:-]{1,128}))>|(ir:proc\/([0-9A-Za-z_.:-]{1,128})))\)$/;
+const FENCE_OPEN = /^\s{0,3}(`{3,}|~{3,})/;
 
 /** Split standalone `[name](ir:proc/<id>)` lines out of message text so user handover messages
  *  render them as container cards under the bubble instead of raw inline links. Inline mentions
- *  inside prose stay untouched. */
+ *  inside prose and lines inside fenced code blocks stay untouched (matching backend ProcRefIDs). */
 export function splitProcs(text: string): { words: string; procs: ProcRefItem[] } {
   if (!text.includes("ir:proc/")) return { words: text, procs: [] };
   const lines = text.split("\n");
   const keep: string[] = [];
   const procs: ProcRefItem[] = [];
   const seen = new Set<string>();
+  let fenceChar = "";
+  let fenceLen = 0;
   for (const line of lines) {
+    if (fenceChar) {
+      keep.push(line);
+      const t = line.trim();
+      if (t.length >= fenceLen && [...t].every((c) => c === fenceChar)) {
+        fenceChar = "";
+        fenceLen = 0;
+      }
+      continue;
+    }
+    const fm = FENCE_OPEN.exec(line);
+    if (fm) {
+      fenceChar = fm[1]![0]!;
+      fenceLen = fm[1]!.length;
+      keep.push(line);
+      continue;
+    }
     const m = STANDALONE_PROC_LINE.exec(line.trim());
     if (m) {
       const id = m[3] ?? m[5] ?? "";

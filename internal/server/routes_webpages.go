@@ -392,20 +392,32 @@ func (s *Server) webpagesUpsert(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	c := callerOf(r)
+	rec, code, msg, err := s.upsertWebPage(r.Context(), c, req)
+	if err != nil {
+		s.error(w, r, err)
+		return
+	}
+	if code != 0 {
+		fail(w, code, msg)
+		return
+	}
+	reply(w, http.StatusOK, s.toAPIWebPage(r.Context(), c, rec, true))
+}
 
+// upsertWebPage is the single source of truth for validating and persisting a webpage
+// (shared by POST /v1/internal/webpages and POST /v1/internal/procs mount).
+func (s *Server) upsertWebPage(ctx context.Context, c caller, req api.WebPageUpsert) (store.WebPage, int, string, error) {
 	id := strings.TrimSpace(req.ID)
 	if id == "" {
 		id = generateWebPageID()
 	} else if !webPageIDRe.MatchString(id) {
-		fail(w, http.StatusBadRequest, "invalid webpage id (want [a-z0-9][a-z0-9_-]{0,47})")
-		return
+		return store.WebPage{}, http.StatusBadRequest, "invalid webpage id (want [a-z0-9][a-z0-9_-]{0,47})", nil
 	}
 
 	var scope, target string
 	if g := strings.TrimSpace(req.Guild); g != "" {
 		if gid, err := strconv.ParseInt(g, 10, 64); err != nil || gid <= 0 {
-			fail(w, http.StatusBadRequest, "invalid guild id")
-			return
+			return store.WebPage{}, http.StatusBadRequest, "invalid guild id", nil
 		}
 		scope = "guild"
 		target = g
@@ -415,8 +427,7 @@ func (s *Server) webpagesUpsert(w http.ResponseWriter, r *http.Request) {
 			ch = cmp.Or(s.firstChannelOfSession(c.session), c.session)
 		}
 		if ch == "" {
-			fail(w, http.StatusBadRequest, "channel or guild is required")
-			return
+			return store.WebPage{}, http.StatusBadRequest, "channel or guild is required", nil
 		}
 		scope = "channel"
 		target = ch
@@ -424,8 +435,7 @@ func (s *Server) webpagesUpsert(w http.ResponseWriter, r *http.Request) {
 
 	title := strings.TrimSpace(req.Title)
 	if title == "" {
-		fail(w, http.StatusBadRequest, "title is required")
-		return
+		return store.WebPage{}, http.StatusBadRequest, "title is required", nil
 	}
 
 	kind := strings.TrimSpace(strings.ToLower(req.Kind))
@@ -443,18 +453,15 @@ func (s *Server) webpagesUpsert(w http.ResponseWriter, r *http.Request) {
 	case "static":
 		rawPath := strings.TrimSpace(req.Path)
 		if rawPath == "" {
-			fail(w, http.StatusBadRequest, "path is required for static webpage")
-			return
+			return store.WebPage{}, http.StatusBadRequest, "path is required for static webpage", nil
 		}
 		hp, err := s.hostPath(c, rawPath)
 		if err != nil {
-			fail(w, http.StatusBadRequest, err.Error())
-			return
+			return store.WebPage{}, http.StatusBadRequest, err.Error(), nil
 		}
 		st, err := os.Stat(hp)
 		if err != nil {
-			fail(w, http.StatusUnprocessableEntity, fmt.Sprintf("static path not found: %v", err))
-			return
+			return store.WebPage{}, http.StatusUnprocessableEntity, fmt.Sprintf("static path not found: %v", err), nil
 		}
 		resolvedPath = hp
 		entry = strings.TrimSpace(req.Entry)
@@ -463,14 +470,12 @@ func (s *Server) webpagesUpsert(w http.ResponseWriter, r *http.Request) {
 				entry = "index.html"
 			}
 			if strings.Contains(entry, "..") || strings.ContainsAny(entry, `/\`) {
-				fail(w, http.StatusBadRequest, "entry must be a plain file name")
-				return
+				return store.WebPage{}, http.StatusBadRequest, "entry must be a plain file name", nil
 			}
 		} else {
 			ext := strings.ToLower(filepath.Ext(hp))
 			if ext != ".html" && ext != ".htm" {
-				fail(w, http.StatusBadRequest, "static file must be .html or .htm (or a directory)")
-				return
+				return store.WebPage{}, http.StatusBadRequest, "static file must be .html or .htm (or a directory)", nil
 			}
 			entry = filepath.Base(hp)
 		}
@@ -479,38 +484,32 @@ func (s *Server) webpagesUpsert(w http.ResponseWriter, r *http.Request) {
 		port = req.Port
 		if procID != "" {
 			if s.Procs == nil {
-				fail(w, http.StatusServiceUnavailable, "managed process host unavailable")
-				return
+				return store.WebPage{}, http.StatusServiceUnavailable, "managed process host unavailable", nil
 			}
-			e, err := s.Procs.Get(r.Context(), procID, false)
+			e, err := s.Procs.Get(ctx, procID, false)
 			if err != nil {
-				fail(w, http.StatusNotFound, "prochost service not found: "+procID)
-				return
+				return store.WebPage{}, http.StatusNotFound, "prochost service not found: " + procID, nil
 			}
 			if port == 0 {
 				port = e.Port
 			}
 		}
 		if port < 1 || port > 65535 {
-			fail(w, http.StatusBadRequest, "service webpage requires port 1..65535 (or a prochost service with port set)")
-			return
+			return store.WebPage{}, http.StatusBadRequest, "service webpage requires port 1..65535 (or a prochost service with port set)", nil
 		}
 	default:
-		fail(w, http.StatusBadRequest, "kind must be static or service")
-		return
+		return store.WebPage{}, http.StatusBadRequest, "kind must be static or service", nil
 	}
 
 	acc, err := validateWebPageAccess(req.Access)
 	if err != nil {
-		fail(w, http.StatusBadRequest, err.Error())
-		return
+		return store.WebPage{}, http.StatusBadRequest, err.Error(), nil
 	}
 
 	now := time.Now().UnixMilli()
 	prev, hadPrev, err := s.st.WebPage(id)
 	if err != nil {
-		s.error(w, r, err)
-		return
+		return store.WebPage{}, 0, "", err
 	}
 	createdAt := now
 	createdBy := cmp.Or(c.Login, c.session)
@@ -536,15 +535,14 @@ func (s *Server) webpagesUpsert(w http.ResponseWriter, r *http.Request) {
 		UpdatedAt:  now,
 	}
 	if err := s.st.UpsertWebPage(rec); err != nil {
-		s.error(w, r, err)
-		return
+		return store.WebPage{}, 0, "", err
 	}
 	s.wpTokens.revokePage(id)
 	if hadPrev && (prev.Scope != rec.Scope || prev.Target != rec.Target) {
 		s.notifyWebPages(prev.Scope, prev.Target)
 	}
 	s.notifyWebPages(rec.Scope, rec.Target)
-	reply(w, http.StatusOK, s.toAPIWebPage(r.Context(), c, rec, true))
+	return rec, 0, "", nil
 }
 
 func (s *Server) webpagesPatch(w http.ResponseWriter, r *http.Request) {

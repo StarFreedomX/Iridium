@@ -3769,6 +3769,7 @@ export interface ProcSpec {
   start?: boolean;
   wait_ready?: boolean;
   mount?: ProcMount;
+  confirm?: string;
 }
 /**
  * ProcPatch is the body of PATCH /v1/internal/procs/{id}.
@@ -3784,6 +3785,7 @@ export interface ProcPatch {
   stop_cmd?: string;
   restart?: string;
   port?: number /* int */;
+  confirm?: string;
 }
 /**
  * ProcStdin is the body of POST /v1/internal/procs/{id}/stdin.

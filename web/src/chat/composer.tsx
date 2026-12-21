@@ -104,15 +104,40 @@ const setUnsent = (id: string, f: (a: Att[]) => Att[]) => {
   for (const x of unsentSubs) x();
 };
 /** Managed processes handed over to each chat (Option 1: card bar above the composer, sent as
- *  standalone ir:proc/<id> container cards instead of inline text chips). */
+ *  standalone ir:proc/<id> container cards instead of inline text chips). Persisted alongside draft text. */
+const handedKey = (id: string) => `handed:${id}`;
 const handedMap = new Map<string, ProcRefItem[]>();
 const handedSubs = new Set<() => void>();
 const NO_HANDED: ProcRefItem[] = [];
 const subscribeHanded = (f: () => void) => (handedSubs.add(f), () => void handedSubs.delete(f));
+function loadHanded(id: string): ProcRefItem[] {
+  const cached = handedMap.get(id);
+  if (cached) return cached;
+  const raw = kept(handedKey(id));
+  if (!raw) return NO_HANDED;
+  try {
+    const arr = JSON.parse(raw);
+    if (Array.isArray(arr)) {
+      const valid = arr.filter((x): x is ProcRefItem => !!x && typeof x.id === "string" && typeof x.name === "string" && x.id.length > 0);
+      if (valid.length) {
+        handedMap.set(id, valid);
+        return valid;
+      }
+    }
+  } catch {
+    // Ignore corrupt localStorage entry.
+  }
+  return NO_HANDED;
+}
 const setHanded = (id: string, f: (p: ProcRefItem[]) => ProcRefItem[]) => {
-  const next = f(handedMap.get(id) ?? NO_HANDED);
-  if (next.length) handedMap.set(id, next);
-  else handedMap.delete(id);
+  const next = f(loadHanded(id));
+  if (next.length) {
+    handedMap.set(id, next);
+    keep(handedKey(id), JSON.stringify(next));
+  } else {
+    handedMap.delete(id);
+    keep(handedKey(id), "");
+  }
   for (const x of handedSubs) x();
 };
 /** The chats whose pictures go as they are (原图), till their message is sent. */
@@ -226,7 +251,7 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer({ s,
   useEffect(() => (takeOver(`before:${s.id}`), keepOver(`before:${s.id}`, () => beforeEdit.current)), [s.id]);
   const [text, setText] = useState(() => kept(draftKey(s.id)) ?? "");
   const atts = useSyncExternalStore(subscribeUnsent, () => unsent.get(s.id) ?? NO_ATTS);
-  const handed = useSyncExternalStore(subscribeHanded, () => handedMap.get(s.id) ?? NO_HANDED);
+  const handed = useSyncExternalStore(subscribeHanded, () => loadHanded(s.id));
   const lastHanded = useRef(handed);
   if (handed.length) lastHanded.current = handed;
   const shownHanded = handed.length ? handed : lastHanded.current;
@@ -407,7 +432,7 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer({ s,
     edit: (words, procs) => {
       if (beforeEdit.current === null) {
         beforeEdit.current = textNow.current;
-        beforeEditProcs.current = handedMap.get(sid) ?? [];
+        beforeEditProcs.current = loadHanded(sid);
       }
       type(words);
       setHanded(sid, () => procs ?? []);

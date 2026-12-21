@@ -2,9 +2,11 @@ package assemble
 
 import (
 	"fmt"
+	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/prompts"
@@ -255,7 +257,7 @@ func JoinedFrom(from, id, work string) string {
 }
 
 // ProcRef is the live snapshot of a managed process handed to an agent via [name](ir:proc/<id>).
-// Never includes secret values.
+// Secret values and full CLI arguments are omitted to avoid leaking credentials into prompt context.
 type ProcRef struct {
 	ID          string
 	Name        string
@@ -331,20 +333,14 @@ func ProcTakeover(p ProcRef) string {
 	addAttr("cwd", p.Cwd)
 	addAttr("restart", p.Restart)
 	addAttr("stop_cmd", p.StopCmd)
-	if len(p.Argv) > 0 {
-		cmd := strings.Join(p.Argv, " ")
-		if len(cmd) > 200 {
-			cmd = cmd[:200] + "…"
-		}
-		addAttr("cmd", cmd)
+	if len(p.Argv) > 0 && p.Argv[0] != "" {
+		// Emit only the executable name (not full CLI flags/args that may carry inline tokens).
+		addAttr("bin", truncRunesHead(filepath.Base(p.Argv[0]), 80))
 	}
 
 	var lines []string
 	if p.RecentErr != "" {
-		errText := strings.TrimSpace(p.RecentErr)
-		if len(errText) > 400 {
-			errText = "…" + errText[len(errText)-400:]
-		}
+		errText := truncRunesTail(strings.TrimSpace(p.RecentErr), 400)
 		lines = append(lines, "stderr: "+prompts.Body(errText))
 	}
 	switch p.Kind {
@@ -360,4 +356,19 @@ func ProcTakeover(p ProcRef) string {
 		lines = append(lines, "inspect: ir api GET internal/procs (read-only)")
 	}
 	return fmt.Sprintf("<proc %s>\n%s\n</proc>", strings.Join(attrs, " "), strings.Join(lines, "\n"))
+}
+
+func truncRunesHead(s string, max int) string {
+	if utf8.RuneCountInString(s) <= max {
+		return s
+	}
+	return string([]rune(s)[:max]) + "…"
+}
+
+func truncRunesTail(s string, max int) string {
+	if utf8.RuneCountInString(s) <= max {
+		return s
+	}
+	rs := []rune(s)
+	return "…" + string(rs[len(rs)-max:])
 }

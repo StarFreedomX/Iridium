@@ -121,6 +121,11 @@ describe("ir:proc handover parsing & cards", () => {
     expect(inline.words).toBe(`Restarted ${link} on port 5173.`);
     expect(inline.procs).toEqual([]);
 
+    // Standalone proc link inside a fenced code block must stay untouched (matching backend ProcRefIDs)
+    const fenced = splitProcs(`Example:\n\`\`\`\n${link}\n\`\`\``);
+    expect(fenced.words).toBe(`Example:\n\`\`\`\n${link}\n\`\`\``);
+    expect(fenced.procs).toEqual([]);
+
     // msgWords exposes procs cleanly
     const mw = msgWords({ text: link });
     expect(mw.words).toBe("");

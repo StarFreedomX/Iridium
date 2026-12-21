@@ -86,6 +86,7 @@ type ProcSpec struct {
 	Start     *bool             `json:"start,omitempty"`
 	WaitReady bool              `json:"wait_ready,omitempty"`
 	Mount     *ProcMount        `json:"mount,omitempty"`
+	Confirm   string            `json:"confirm,omitempty"`
 }
 
 // ProcPatch is the body of PATCH /v1/internal/procs/{id}.
@@ -100,6 +101,7 @@ type ProcPatch struct {
 	StopCmd *string           `json:"stop_cmd,omitempty"`
 	Restart *string           `json:"restart,omitempty"`
 	Port    *int              `json:"port,omitempty"`
+	Confirm string            `json:"confirm,omitempty"`
 }
 
 // ProcStdin is the body of POST /v1/internal/procs/{id}/stdin.

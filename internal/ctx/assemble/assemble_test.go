@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"unicode/utf8"
 )
 
 // At most MaxMsgs messages and MaxChars of words, the latest kept; the one that calls the agent
@@ -191,6 +192,7 @@ func TestProcRefIDsAndTakeover(t *testing.T) {
 	}
 
 	exit := 1
+	longCJK := strings.Repeat("中文报错信息", 100) // > 400 runes, multi-byte UTF-8
 	block := ProcTakeover(ProcRef{
 		ID:        "demo-web",
 		Name:      "Demo Web",
@@ -199,24 +201,31 @@ func TestProcRefIDsAndTakeover(t *testing.T) {
 		State:     "failed",
 		Port:      5173,
 		Cwd:       "/tmp/demo",
-		Argv:      []string{"npm", "run", "dev"},
+		Argv:      []string{"/usr/bin/node", "server.js", "--password=super-secret-flag"},
 		Restart:   "on-failure",
 		StopCmd:   "stop",
 		ExitCode:  &exit,
-		RecentErr: "Error: EADDRINUSE :5173",
+		RecentErr: longCJK,
 	})
 	for _, want := range []string{
 		`<proc id="demo-web"`,
 		`state="failed"`,
 		`exit="1"`,
 		`port="5173"`,
-		`stderr: Error: EADDRINUSE :5173`,
+		`bin="node"`,
+		`stderr: …`,
 		`POST internal/procs/demo-web/{start|stop|restart|stdin}`,
 		`</proc>`,
 	} {
 		if !strings.Contains(block, want) {
 			t.Errorf("ProcTakeover missing %q:\n%s", want, block)
 		}
+	}
+	if strings.Contains(block, "super-secret-flag") {
+		t.Errorf("ProcTakeover leaked CLI flag secret:\n%s", block)
+	}
+	if !utf8.ValidString(block) {
+		t.Errorf("ProcTakeover produced invalid UTF-8 after rune truncation")
 	}
 
 	agentBlock := ProcTakeover(ProcRef{ID: "agent:s-123", Name: "Makiko", Kind: "agent", State: "running", PID: 42})

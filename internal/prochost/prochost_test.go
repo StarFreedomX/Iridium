@@ -620,3 +620,44 @@ func TestDetectProject(t *testing.T) {
 		t.Fatalf("missing expected candidates: gotDev=%v gotGo=%v gotMC=%v all=%+v", gotDev, gotGo, gotMC, cands)
 	}
 }
+
+func TestStopCmdDoesNotHangWhenChildIgnoresStdin(t *testing.T) {
+	dir := t.TempDir()
+	l := &platform.Direct{}
+	m, err := New(Options{
+		Dir:        filepath.Join(dir, "procs"),
+		Launcher:   l,
+		Exe:        os.Args[0],
+		UnitPrefix: "iridium-test-proc-",
+		Poll:       50 * time.Millisecond,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	m.Start(ctx)
+	defer m.Close()
+
+	// fake-proc stay never reads stdin; even with a large StopCmd, stop escalates cleanly to SIGTERM.
+	_, err = m.UpsertService(ctx, ServiceSpec{
+		ID:      "ignore-stdin",
+		Name:    "Ignore Stdin",
+		Mode:    "console",
+		Argv:    []string{os.Args[0], "fake-proc", "stay"},
+		StopCmd: strings.Repeat("stop ", 30000), // > 64KB pipe buffer to ensure synchronous write would block
+		Restart: RestartNo,
+	})
+	if err != nil {
+		t.Fatalf("UpsertService: %v", err)
+	}
+	defer func() { _ = m.DeleteService(ctx, "ignore-stdin") }()
+
+	stopped, err := m.StopService(ctx, "ignore-stdin")
+	if err != nil {
+		t.Fatalf("StopService with full unread stdin StopCmd failed: %v", err)
+	}
+	if stopped.State != "stopped" {
+		t.Fatalf("expected stopped, got %+v", stopped)
+	}
+}

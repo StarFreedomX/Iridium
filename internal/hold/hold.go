@@ -225,9 +225,16 @@ func Run(dir string) int {
 		case <-sigs:
 			if stage == 0 {
 				if spec.StopCmd != "" {
-					_, _ = io.WriteString(stdin, strings.TrimRight(spec.StopCmd, "\r\n")+"\n")
+					// Write stop command asynchronously so a full/unread stdin pipe can never
+					// block the stop escalation timer (SIGTERM -> SIGKILL).
+					cmdLine := strings.TrimRight(spec.StopCmd, "\r\n") + "\n"
+					go func() {
+						_, _ = io.WriteString(stdin, cmdLine)
+						_ = stdin.Close()
+					}()
+				} else {
+					_ = stdin.Close()
 				}
-				_ = stdin.Close()
 				if spec.DirectTerm && spec.StopCmd == "" {
 					stage = 2
 					grp.term()

@@ -265,13 +265,41 @@ func (s *Server) procsCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	c := callerOf(r)
+
+	// Pre-validate mount options before starting the process so invalid mount input never leaves
+	// a half-created service behind.
+	if req.Mount != nil {
+		if req.Port < 1 || req.Port > 65535 {
+			fail(w, http.StatusBadRequest, "mount requires service port 1..65535")
+			return
+		}
+		if _, err := validateWebPageAccess(req.Mount.Access); err != nil {
+			fail(w, http.StatusBadRequest, err.Error())
+			return
+		}
+	}
+
+	// Enforce canonical credential policy (scope, roster, always-confirm approval cards) at create time.
+	var secretsList []string
+	if len(req.Secrets) > 0 {
+		cmdLine := strings.Join(req.Argv, " ")
+		if cmdLine == "" {
+			cmdLine = cmp.Or(req.Name, req.ID, "managed service")
+		}
+		names, ok := s.authorizeSecrets(w, r, c, req.Secrets, c.session, "proc: "+cmdLine, req.Confirm, true)
+		if !ok {
+			return
+		}
+		secretsList = names
+	}
+
 	e, err := ph.UpsertService(r.Context(), prochost.ServiceSpec{
 		ID:      req.ID,
 		Name:    req.Name,
 		Argv:    req.Argv,
 		Cwd:     req.Cwd,
 		Env:     req.Env,
-		Secrets: req.Secrets,
+		Secrets: secretsList,
 		Mode:    req.Mode,
 		Health:  req.Health,
 		StopCmd: req.StopCmd,
@@ -296,48 +324,49 @@ func (s *Server) procsCreate(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	if req.Mount != nil && e.Port > 0 {
-		s.mountProcWebPage(c, e, req.Mount)
+	if req.Mount != nil {
+		if code, msg, merr := s.mountProcWebPage(r, c, e, req.Mount); merr != nil {
+			s.error(w, r, merr)
+			return
+		} else if code != 0 {
+			fail(w, code, msg)
+			return
+		}
 	}
 	reply(w, http.StatusOK, mp)
 }
 
-func (s *Server) mountProcWebPage(c caller, e prochost.Entry, m *api.ProcMount) {
+func (s *Server) mountProcWebPage(r *http.Request, c caller, e prochost.Entry, m *api.ProcMount) (int, string, error) {
 	scope, target := "channel", strings.TrimSpace(m.Channel)
 	if g := strings.TrimSpace(m.Guild); g != "" {
 		scope, target = "guild", g
 	} else if target == "" && c.session != "" {
 		target = cmp.Or(s.firstChannelOfSession(c.session), c.session)
 	}
-	if target == "" {
-		return
+	// Reuse existing webpage ID only when the same scope+target already mounts this exact ProcID,
+	// never clobbering an unrelated webpage by a fixed ID collision.
+	var existingID string
+	if target != "" {
+		if pages, err := s.st.WebPagesByScope(scope, target); err == nil {
+			for _, p := range pages {
+				if p.ProcID == e.ID {
+					existingID = p.ID
+					break
+				}
+			}
+		}
 	}
-	acc, err := validateWebPageAccess(m.Access)
-	if err != nil {
-		acc = "all"
-	}
-	now := time.Now().UnixMilli()
-	wpID := "wp-" + strings.ToLower(e.ID)
-	if !webPageIDRe.MatchString(wpID) {
-		wpID = generateWebPageID()
-	}
-	rec := store.WebPage{
-		ID:        wpID,
-		Scope:     scope,
-		Target:    target,
-		Title:     cmp.Or(strings.TrimSpace(m.Title), e.Name, e.ID),
-		Kind:      "service",
-		ProcID:    e.ID,
-		Port:      e.Port,
-		Access:    acc,
-		CreatedBy: cmp.Or(c.Login, c.session),
-		CreatedAt: now,
-		UpdatedAt: now,
-	}
-	if err := s.st.UpsertWebPage(rec); err == nil {
-		s.wpTokens.revokePage(rec.ID)
-		s.notifyWebPages(rec.Scope, rec.Target)
-	}
+	_, code, msg, err := s.upsertWebPage(r.Context(), c, api.WebPageUpsert{
+		ID:      existingID,
+		Channel: m.Channel,
+		Guild:   m.Guild,
+		Title:   cmp.Or(strings.TrimSpace(m.Title), e.Name, e.ID),
+		Kind:    "service",
+		ProcID:  e.ID,
+		Port:    e.Port,
+		Access:  m.Access,
+	})
+	return code, msg, err
 }
 
 func (s *Server) procsPatch(w http.ResponseWriter, r *http.Request) {
@@ -349,12 +378,47 @@ func (s *Server) procsPatch(w http.ResponseWriter, r *http.Request) {
 	if !readJSON(w, r, &req) {
 		return
 	}
+	c := callerOf(r)
+	id := r.PathValue("id")
+
+	// Authorize secrets whenever secrets are changed OR argv is changed on a service that already
+	// references secrets (prevents swapping argv to `env` after an earlier approval).
+	var existingSecrets []string
+	var existingArgv []string
+	if cur, err := ph.Get(r.Context(), id, false); err == nil {
+		existingSecrets = cur.Secrets
+		existingArgv = cur.Argv
+	}
+	var effectiveSecrets []string
+	if req.Secrets != nil {
+		effectiveSecrets = *req.Secrets
+	} else if req.Argv != nil && len(existingSecrets) > 0 {
+		effectiveSecrets = existingSecrets
+	}
+	if len(effectiveSecrets) > 0 {
+		argv := existingArgv
+		if req.Argv != nil {
+			argv = *req.Argv
+		}
+		cmdLine := strings.Join(argv, " ")
+		if cmdLine == "" {
+			cmdLine = id
+		}
+		names, ok := s.authorizeSecrets(w, r, c, effectiveSecrets, c.session, "proc: "+cmdLine, req.Confirm, true)
+		if !ok {
+			return
+		}
+		if req.Secrets != nil {
+			req.Secrets = &names
+		}
+	}
+
 	var rp *prochost.RestartPolicy
 	if req.Restart != nil {
 		v := prochost.RestartPolicy(*req.Restart)
 		rp = &v
 	}
-	e, err := ph.PatchService(r.Context(), r.PathValue("id"), prochost.ServicePatch{
+	e, err := ph.PatchService(r.Context(), id, prochost.ServicePatch{
 		Name:    req.Name,
 		Argv:    req.Argv,
 		Cwd:     req.Cwd,
