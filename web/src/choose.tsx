@@ -56,7 +56,7 @@ export function Choose({
       <SelectPortal>
         {/* Above the folder picker's window (file-window.tsx FileWindow above, z-70): the picker opens over a group's popup. */}
         <Select.Positioner side="bottom" align={align} sideOffset={6} collisionPadding={8} alignItemWithTrigger={false} className="z-80">
-          <Select.Popup className={cn("g-unfold glass thick float no-bar max-h-(--available-height) min-w-(--anchor-width) overflow-y-auto overscroll-contain rounded-lg p-1.5 text-ink outline-none", popupClassName)}>
+          <Select.Popup data-overlay-keep="" className={cn("g-unfold glass thick float no-bar max-h-(--available-height) min-w-(--anchor-width) overflow-y-auto overscroll-contain rounded-lg p-1.5 text-ink outline-none", popupClassName)}>
             {options.map((o, i) => {
               const showGroup = o.group && o.group !== lastGroup;
               lastGroup = o.group;

@@ -13,7 +13,7 @@ import type { FileRef } from "../api/types.gen";
 import { FileWindow } from "../file-window";
 import { t } from "../i18n";
 import { cn, IconKey, MonitorCodeIcon, Spinner, Tip } from "../ui";
-import { openInlineWebPage } from "./channel/stagestate";
+import { openInlineWebPage, StageHost } from "./channel/stagestate";
 import { LonePicture, spaceShuts, useGallery } from "./gallery";
 import { wantDiagrams } from "./diagram";
 import { ahead } from "../prefetch";
@@ -333,6 +333,7 @@ export const isLink = (f: FileRef) => f.path.startsWith("ir:");
 export function Linked({ id, label, inline }: { id: string; label: string; inline: boolean }) {
   const it = useContext(Linkable);
   const inQuote = useContext(InQuote);
+  const stageHost = useContext(StageHost);
   const f = it?.files.get(id);
   if (inQuote) return <span>{label || f?.name || id}</span>;
   if (!it) return <span className="text-ink-3">{label}</span>;
@@ -353,6 +354,7 @@ export function Linked({ id, label, inline }: { id: string; label: string; inlin
       return u.pathname + u.search;
     })();
     const title = label || f.name;
+    const openKeyCls = "g-press shrink-0 rounded-md border border-edge bg-paper px-2.5 py-1 text-xs font-medium text-ink hover:g-picked";
     return (
       <span className="my-1 flex max-w-md min-w-0 items-center gap-2.5 rounded-lg border border-edge bg-fill/45 px-3 py-2">
         <span className="grid size-8 shrink-0 place-items-center rounded-md border border-edge bg-paper text-ink">
@@ -362,13 +364,27 @@ export function Linked({ id, label, inline }: { id: string; label: string; inlin
           <span className="block truncate text-sm font-medium text-ink">{title}</span>
           <span className="block truncate text-xs text-ink-3">{f.name}</span>
         </span>
-        <button
-          type="button"
-          onClick={() => openInlineWebPage(it.session, { id: f.ref, title, url: stageSrc })}
-          className="g-press shrink-0 rounded-md border border-edge bg-paper px-2.5 py-1 text-xs font-medium text-ink hover:g-picked"
-        >
-          {t("stage.open")}
-        </button>
+        {stageHost ? (
+          <button
+            type="button"
+            data-stage-trigger=""
+            onClick={() => openInlineWebPage(stageHost, { id: f.ref, title, url: stageSrc })}
+            className={openKeyCls}
+          >
+            {t("stage.open")}
+          </button>
+        ) : (
+          <Preview
+            kind="html"
+            name={f.name}
+            view={view}
+            href={api.fileURL(it.session, f.ref, true, f.mtime)}
+            label={`${title} · ${t("stage.open")}`}
+            className={openKeyCls}
+          >
+            {t("stage.open")}
+          </Preview>
+        )}
       </span>
     );
   }

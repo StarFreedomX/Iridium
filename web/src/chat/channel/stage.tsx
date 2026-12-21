@@ -28,6 +28,7 @@ import { cn, MonitorCodeIcon, PHONE, PopoverPortal, PopSurface, Tip, useMedia } 
 import { CUScreenOverlay } from "./cuscreen";
 import {
   closeInlineWebPage,
+  collapseStageOutside,
   hideStage,
   setStageExpanded,
   setStageTab,
@@ -104,6 +105,7 @@ export function StageKey({ id }: { id: string }) {
     <Tip label={label} side="bottom">
       <button
         type="button"
+        data-stage-trigger=""
         aria-label={label}
         aria-pressed={stage.shown}
         {...ahead}
@@ -223,7 +225,7 @@ function AccessControl({ channelId, page }: { channelId: string; page: WebPage }
           </Tip>
           <PopoverPortal>
             <Popover.Positioner side="bottom" align="end" sideOffset={6} className="z-60">
-              <Popover.Popup className="w-48">
+              <Popover.Popup data-overlay-keep="" className="w-48">
                 <PopSurface className="max-h-56 overflow-y-auto p-1">
                   <div className="px-2 py-1 text-[11px] font-medium text-ink-3">{t("stage.selectUsers")}</div>
                   {logins.length === 0 ? (
@@ -309,6 +311,25 @@ export function StageOverlay({ id }: { id: string }) {
   const far = isFar(id);
   const stage = useResolvedStage(id, full);
   const [reloadRev, setReloadRev] = useState(0);
+  const asideRef = useRef<HTMLElement>(null);
+
+  const webOpen = stage.shown && !!stage.activeTab && stage.activeTab !== "cu";
+  const latestAt = stage.latestAt;
+  const cuSeq = stage.cuLive?.seq ?? 0;
+
+  useEffect(() => {
+    if (!webOpen) return;
+    const onPointerDown = (e: PointerEvent) => {
+      if (e.pointerType === "mouse" && e.button !== 0) return;
+      const target = e.target instanceof Element ? e.target : null;
+      if (!target) return;
+      if (asideRef.current?.contains(target)) return;
+      if (target.closest("[data-stage-trigger], [data-overlay-keep], [role='listbox'], [role='dialog'], [role='alertdialog']")) return;
+      collapseStageOutside(id, latestAt, cuSeq);
+    };
+    document.addEventListener("pointerdown", onPointerDown, true);
+    return () => document.removeEventListener("pointerdown", onPointerDown, true);
+  }, [webOpen, id, latestAt, cuSeq]);
 
   if (!stage.shown || !stage.activeTab) return null;
 
@@ -384,6 +405,7 @@ export function StageOverlay({ id }: { id: string }) {
         switcher={switcher}
         expanded={stage.expanded}
         onExpandedChange={(v) => setStageExpanded(id, v)}
+        onOutsideDismiss={() => collapseStageOutside(id, latestAt, cuSeq)}
       />
     );
   }
@@ -424,6 +446,7 @@ export function StageOverlay({ id }: { id: string }) {
     if (phone) {
       return (
         <aside
+          ref={asideRef}
           aria-label={title}
           className="g-fade glass thick float absolute inset-x-2 top-11.5 z-20 flex h-9 items-center gap-1.5 overflow-hidden rounded-lg px-2 select-none"
         >
@@ -468,6 +491,7 @@ export function StageOverlay({ id }: { id: string }) {
 
     return (
       <aside
+        ref={asideRef}
         aria-label={title}
         className="g-fade glass thick float absolute top-13 right-3 z-20 flex w-60 flex-col overflow-hidden rounded-lg select-none"
       >
@@ -528,6 +552,7 @@ export function StageOverlay({ id }: { id: string }) {
   // Expanded modal state (matches CUScreenOverlay expanded geometry, never covers sidebar or phone bottom dock).
   return (
     <aside
+      ref={asideRef}
       aria-label={title}
       className={cn(
         "g-fade glass thick float absolute flex flex-col overflow-hidden rounded-lg select-none",

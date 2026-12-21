@@ -218,6 +218,7 @@ export default function ProcsWindow() {
   const [filter, setFilter] = useState<FilterKind>("all");
   const [view, setView] = useState<PanelView>({ kind: "grid" });
   const [busyID, setBusyID] = useState<string | null>(null);
+  const panelRef = useRef<HTMLElement>(null);
 
   useEffect(() => {
     if (!open || !focusedID) return;
@@ -247,8 +248,20 @@ export default function ProcsWindow() {
         else closeProcs();
       }
     };
+    const onPointerDown = (e: PointerEvent) => {
+      if (e.pointerType === "mouse" && e.button !== 0) return;
+      const target = e.target instanceof Element ? e.target : null;
+      if (!target) return;
+      if (panelRef.current?.contains(target)) return;
+      if (target.closest("[data-procs-trigger], [data-overlay-keep], [role='listbox'], [role='dialog'], [role='alertdialog']")) return;
+      closeProcs();
+    };
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    document.addEventListener("pointerdown", onPointerDown, true);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      document.removeEventListener("pointerdown", onPointerDown, true);
+    };
   }, [open, view.kind]);
 
   const procs = data?.procs ?? [];
@@ -339,6 +352,7 @@ export default function ProcsWindow() {
 
   return (
     <aside
+      ref={panelRef}
       aria-label={t("procs.title")}
       className={cn(
         "g-fade fixed z-45 flex flex-col overflow-hidden rounded-xl bg-paper shadow-[0_0_0_0.5px_var(--edge),var(--shadow-float)] [contain:layout_style] outline-none",

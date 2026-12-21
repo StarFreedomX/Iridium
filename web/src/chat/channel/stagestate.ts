@@ -1,14 +1,19 @@
 // Unified per-channel stage state for ICU live screen + interactive web pages (mounted static/service
 // pages and ephemeral inline HTML cards opened from chat messages). Coordinates with custream.ts so
 // ICU and web pages share ONE top-right overlay container and ONE top-bar trigger key.
-import { useEffect, useRef, useSyncExternalStore } from "react";
+import { createContext, useEffect, useMemo, useRef, useSyncExternalStore } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { api } from "../../api/client";
 import { useQuery } from "../../api/query";
 import type { CULiveState, WebPage, WebPageSignal } from "../../api/types.gen";
-import { useCarried } from "../../store";
-import { isFar } from "../../node";
-import { isCUScreenShown, setCUScreenMode, useCUScreenAuto, useCUScreenMode } from "./custream";
+import { useCarried, useList } from "../../store";
+import { farNode, isFar } from "../../node";
+import { dismissCUScreen, isCUScreenShown, setCUScreenMode, useCUDismissedSeq, useCUScreenAuto, useCUScreenMode } from "./custream";
+import { useStates } from "./gate";
+import { phaseOf } from "./workstate";
+
+/** Channel ID hosting a mounted <StageOverlay>; empty outside ChannelPage. */
+export const StageHost = createContext("");
 
 export interface InlineStagePage {
   id: string;
@@ -121,6 +126,54 @@ export function hideStage(id: string, latestWebPageAt = 0) {
   setCUScreenMode(id, "hidden");
 }
 
+/** Collapses the unified stage on outside click without permanently muting future ICU runs. */
+export function collapseStageOutside(id: string, latestWebPageAt = 0, cuSeq = 0) {
+  const prev = getState(id);
+  patchState(id, {
+    open: false,
+    expanded: false,
+    dismissedAt: Math.max(prev.dismissedAt, latestWebPageAt),
+  });
+  dismissCUScreen(id, cuSeq);
+}
+
+/** Whether any agent session that drove ICU in this channel is currently active (turn or background task). */
+export function useCUAgentRunning(id: string, live?: CULiveState): boolean {
+  const list = useList();
+  const far = farNode(id);
+  const sessionKeys = useMemo(() => {
+    if (!id || id === "__home__" || !live?.active) return [];
+    const out: string[] = [];
+    const seen = new Set<string>();
+    const add = (k: string) => {
+      if (k && !seen.has(k)) {
+        seen.add(k);
+        out.push(k);
+      }
+    };
+    for (const a of live.actions ?? []) {
+      const s = a.session?.trim();
+      if (!s) continue;
+      add(s);
+      if (far && !s.includes("/")) add(`${far}/${s}`);
+    }
+    return out;
+  }, [id, far, live?.active, live?.actions]);
+
+  const states = useStates(sessionKeys);
+  if (sessionKeys.length === 0) return false;
+  for (let i = 0; i < sessionKeys.length; i++) {
+    const st = states[i];
+    if (st) {
+      if (phaseOf(st) !== "idle") return true;
+      continue;
+    }
+    const row = list?.find((x) => x.id === sessionKeys[i]);
+    if (row && (row.status === "running" || row.status === "waiting" || row.status === "compacting")) return true;
+  }
+  return false;
+}
+
 export function toggleStage(id: string, currentlyShown: boolean, defaultTab: string, latestWebPageAt = 0) {
   if (currentlyShown) {
     hideStage(id, latestWebPageAt);
@@ -173,8 +226,10 @@ export function useResolvedStage(id: string, canUseCU: boolean) {
   const cuLive = useCarried<CULiveState>(`cu:${id}`);
   const cuMode = useCUScreenMode(id);
   const cuAuto = useCUScreenAuto();
-  const cuShown = canUseCU && !far && isCUScreenShown(cuMode, cuAuto, !!cuLive?.active);
+  const cuDismissedSeq = useCUDismissedSeq(id);
+  const cuShown = canUseCU && !far && isCUScreenShown(cuMode, cuAuto, !!cuLive?.active, cuLive?.seq ?? 0, cuDismissedSeq);
   const cuActive = canUseCU && !far && !!cuLive?.active;
+  const cuAgentRunning = useCUAgentRunning(id, cuLive);
 
   const { pages, latestAt } = useChannelWebPages(id);
   const st = useStageState(id);
@@ -207,6 +262,7 @@ export function useResolvedStage(id: string, canUseCU: boolean) {
     inlines: st.inlines,
     cuLive,
     cuActive,
+    cuAgentRunning,
     cuShown,
     hasWebPages,
     shown,

@@ -32,6 +32,7 @@ import { cn, PeerFace, PHONE, ServerFace, Tip, useMedia } from "../../ui";
 import {
   clientToCanvasNorm,
   CUFrameDecoder,
+  dismissCUScreen,
   formatBytesCompact,
   isCUScreenShown,
   mapKeyboardEventToCU,
@@ -39,9 +40,11 @@ import {
   onCUScreenResetForTest,
   paintCUPacket,
   setCUScreenMode,
+  useCUDismissedSeq,
   useCUScreenAuto,
   useCUScreenMode,
 } from "./custream";
+import { useCUAgentRunning } from "./stagestate";
 
 type StreamStatus = "connecting" | "live" | "idle" | "paused" | "error";
 type StreamTier = "mini" | "large" | "high";
@@ -624,17 +627,19 @@ export function CUScreenKey({ id }: { id: string }) {
   const live = useCarried<CULiveState>(`cu:${id}`);
   const mode = useCUScreenMode(id);
   const autoOn = useCUScreenAuto();
+  const dismissedSeq = useCUDismissedSeq(id);
   const ahead = useAhead(() => {
     if (full) void qc.prefetchQuery(cuHostsQ);
   }, [qc, full]);
   if (!full) return null;
 
-  const shown = isCUScreenShown(mode, autoOn, id !== CU_HOME && !!live?.active);
+  const shown = isCUScreenShown(mode, autoOn, id !== CU_HOME && !!live?.active, live?.seq ?? 0, dismissedSeq);
   const active = id !== CU_HOME && !!live?.active;
 
   return (
     <button
       type="button"
+      data-stage-trigger=""
       aria-label={t("cu.screen")}
       aria-pressed={shown}
       {...ahead}
@@ -670,12 +675,14 @@ export function CUScreenOverlay({
   switcher,
   expanded: controlledExpanded,
   onExpandedChange,
+  onOutsideDismiss,
 }: {
   id: string;
   forceVisible?: boolean;
   switcher?: ReactNode;
   expanded?: boolean;
   onExpandedChange?: (v: boolean) => void;
+  onOutsideDismiss?: () => void;
 }) {
   useLang();
   const full = useHostAccess();
@@ -685,6 +692,8 @@ export function CUScreenOverlay({
   const live = useCarried<CULiveState>(`cu:${id}`);
   const mode = useCUScreenMode(id);
   const autoOn = useCUScreenAuto();
+  const dismissedSeq = useCUDismissedSeq(id);
+  const cuAgentRunning = useCUAgentRunning(id, live);
 
   const [forId, setForId] = useState(id);
   const [innerExpanded, setInnerExpanded] = useState(false);
@@ -724,6 +733,7 @@ export function CUScreenOverlay({
   const hostsQuery = useQuery({ ...cuHostsQ, enabled: full });
   const hosts = hostsQuery.data ?? [];
 
+  const asideRef = useRef<HTMLElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
   const mobileInputRef = useRef<HTMLInputElement>(null);
@@ -774,7 +784,30 @@ export function CUScreenOverlay({
     y: 0.5,
   });
 
-  const visible = full && (forceVisible || isCUScreenShown(mode, autoOn, id !== CU_HOME && !!live?.active));
+  const visible = full && (forceVisible || isCUScreenShown(mode, autoOn, id !== CU_HOME && !!live?.active, live?.seq ?? 0, dismissedSeq));
+  const liveSeq = live?.seq ?? 0;
+  const onOutsideDismissRef = useRef(onOutsideDismiss);
+  onOutsideDismissRef.current = onOutsideDismiss;
+
+  // Collapse on outside click unless an agent using ICU in this channel is actively running
+  // (manual close via StageKey/CUScreenKey still hides it permanently for that run).
+  useEffect(() => {
+    if (!visible || cuAgentRunning) return;
+    const onPointerDown = (e: PointerEvent) => {
+      if (e.pointerType === "mouse" && e.button !== 0) return;
+      const target = e.target instanceof Element ? e.target : null;
+      if (!target) return;
+      if (asideRef.current?.contains(target)) return;
+      if (target.closest("[data-stage-trigger], [data-overlay-keep], [role='listbox'], [role='dialog'], [role='alertdialog']")) return;
+      setControlling(false);
+      setZoom2x(false);
+      setRightArmed(false);
+      if (onOutsideDismissRef.current) onOutsideDismissRef.current();
+      else dismissCUScreen(id, liveSeq);
+    };
+    document.addEventListener("pointerdown", onPointerDown, true);
+    return () => document.removeEventListener("pointerdown", onPointerDown, true);
+  }, [visible, cuAgentRunning, id, liveSeq]);
 
   const flashNotice = useCallback((msg: string) => {
     setNotice(msg);
@@ -1343,6 +1376,7 @@ export function CUScreenOverlay({
 
   return (
     <aside
+      ref={asideRef}
       aria-label={t("cu.screen")}
       className={cn(
         "g-fade glass thick float absolute flex flex-col overflow-hidden rounded-lg select-none",

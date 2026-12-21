@@ -50,6 +50,7 @@ import { EntryJump, useEntryUnread } from "./entryjump";
 import { justMade } from "./adding";
 import { Hand } from "./hand";
 import { StageOverlay } from "./stage";
+import { StageHost } from "./stagestate";
 import { isOpen, WorkLine } from "../work";
 import { agentRow, askQueue, atWords, plain, quoteAt, waitingSeqs, watchExtra, type AgentRow, type Author, type Did, type Msg, type Work, eventParts, eventBy, eventSelf, isEvent, personName, type EventWords } from "./lib";
 import { channelLog } from "./log";
@@ -756,6 +757,7 @@ export function ChannelPage({ id, sheet = 0, record }: { id: string; sheet?: num
   const emptyHand = !hold && !sent.length && !agents.length && !farAgents.length && (log.loaded ? !log.msgs.length : justMade(id));
   return (
     <Nicks.Provider value={nicks}>
+     <StageHost.Provider value={id}>
      <ChannelWork key={id} channel={isFar(id) ? "" : id}>
      <Picking.Provider value={pickValue}>
      <SeqRefs.Provider value={seqs}>
@@ -863,6 +865,7 @@ export function ChannelPage({ id, sheet = 0, record }: { id: string; sheet?: num
      </SeqRefs.Provider>
      </Picking.Provider>
      </ChannelWork>
+     </StageHost.Provider>
     </Nicks.Provider>
   );
 }

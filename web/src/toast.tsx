@@ -92,7 +92,7 @@ export function ToastList({ onJump }: { onJump: (id: string) => void }) {
     const d = toast.data as Data | undefined;
     const progress = d?.progress;
     return (
-      <Toast.Root key={toast.id} toast={toast} swipeDirection={progress ? [] : undefined} className="g-pop-t glass thick float flex h-10 max-w-full items-center gap-2.5 rounded-full pr-1.5 pl-3.5 text-sm text-ink">
+      <Toast.Root key={toast.id} toast={toast} data-overlay-keep="" swipeDirection={progress ? [] : undefined} className="g-pop-t glass thick float flex h-10 max-w-full items-center gap-2.5 rounded-full pr-1.5 pl-3.5 text-sm text-ink">
         {d?.agent && <Logo agent={d.agent} size={15} />}
         {d?.error && <CircleAlert size={15} className="shrink-0 text-err" />}
         {progress && <DownloadRing pct={progress.pct} />}

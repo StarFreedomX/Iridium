@@ -136,6 +136,7 @@ const HIDDEN_KEY = "cu-screen-hidden";
 const MAX_HIDDEN_CHANNELS = 200;
 
 const openChannels = new Set<string>();
+const dismissedSeqs = new Map<string, number>();
 let hiddenCache: string[] | null = null;
 const subs = new Set<() => void>();
 const notify = () => subs.forEach((f) => f());
@@ -172,6 +173,7 @@ export function onCUScreenResetForTest(fn: () => void) {
 /** Resets in-memory caches (for tests simulating a page reload). */
 export function resetCUScreenMemoryForTest() {
   openChannels.clear();
+  dismissedSeqs.clear();
   hiddenCache = null;
   resetHooks.forEach((fn) => fn());
 }
@@ -204,16 +206,42 @@ export function setCUScreenMode(channel: string, mode: CUScreenMode) {
     return;
   }
   if (mode === "open") {
-    if (isOpen && !isHidden) return;
+    const hadDismissed = dismissedSeqs.delete(channel);
+    if (isOpen && !isHidden && !hadDismissed) return;
     openChannels.add(channel);
     if (isHidden) writeHidden(hidden.filter((c) => c !== channel));
     notify();
     return;
   }
-  if (!isOpen && !isHidden) return;
+  const hadDismissed = dismissedSeqs.delete(channel);
+  if (!isOpen && !isHidden && !hadDismissed) return;
   openChannels.delete(channel);
   if (isHidden) writeHidden(hidden.filter((c) => c !== channel));
   notify();
+}
+
+/** Temporarily collapses the CU screen on outside click without permanently muting future ICU runs. */
+export function dismissCUScreen(channel: string, seq = 0) {
+  const wasOpen = openChannels.delete(channel);
+  const prev = dismissedSeqs.get(channel) ?? 0;
+  let seqChanged = false;
+  if (seq > prev) {
+    dismissedSeqs.set(channel, seq);
+    seqChanged = true;
+  }
+  if (wasOpen || seqChanged) notify();
+}
+
+export function getCUDismissedSeq(channel: string): number {
+  return dismissedSeqs.get(channel) ?? 0;
+}
+
+export function useCUDismissedSeq(channel: string): number {
+  return useSyncExternalStore(
+    (f) => (subs.add(f), () => void subs.delete(f)),
+    () => getCUDismissedSeq(channel),
+    () => 0,
+  );
 }
 
 export function getCUScreenMode(channel: string): CUScreenMode {
@@ -231,8 +259,18 @@ export function useCUScreenMode(channel: string): CUScreenMode {
 }
 
 /** Resolves whether the mini-screen should currently be shown for a channel. */
-export function isCUScreenShown(mode: CUScreenMode, autoOn: boolean, liveActive: boolean): boolean {
-  return mode === "open" || (mode === "auto" && autoOn && liveActive);
+export function isCUScreenShown(
+  mode: CUScreenMode,
+  autoOn: boolean,
+  liveActive: boolean,
+  liveSeq = 0,
+  dismissedSeq = 0,
+): boolean {
+  if (mode === "open") return true;
+  if (mode === "hidden") return false;
+  if (!autoOn || !liveActive) return false;
+  if (dismissedSeq > 0 && liveSeq <= dismissedSeq) return false;
+  return true;
 }
 
 export function formatBytesCompact(n: number): string {

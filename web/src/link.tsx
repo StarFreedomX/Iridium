@@ -48,6 +48,7 @@ export function LinkDot({ className, side = "bottom" }: { className?: string; si
     <Tip label={t("procs.title")} side={side}>
       <button
         type="button"
+        data-procs-trigger=""
         aria-label={t("procs.title")}
         aria-pressed={procsOpen}
         onPointerEnter={procsAhead}
@@ -99,6 +100,7 @@ export function LinkDot({ className, side = "bottom" }: { className?: string; si
       <Tip label={`${t("procs.title")} · ${label}`} side={side}>
         <button
           type="button"
+          data-procs-trigger=""
           aria-label={`${t("procs.title")} · ${label}`}
           aria-pressed={procsOpen}
           onPointerEnter={procsAhead}
