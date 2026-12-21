@@ -1463,6 +1463,7 @@ export const en: Dict = {
   "usage.usedHere": "Local usage",
   "usage.hostedHere": "Local agents",
   "usage.missing": "{nodes} not counted",
+  "usage.notIncluded": "Not counted",
   "usage.cost": "Cost",
   "usage.tokensMetric": "Tokens",
   "usage.view": "Chart",
