@@ -8,10 +8,31 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/kumoSleeping/iridium/internal/agent"
+	"github.com/kumoSleeping/iridium/internal/markdown"
 )
+
+// OpenCode can emit a complete background reply after the last prompt's
+// end_turn. No request owns that stream, so there will be no second response.
+func (d *Driver) finishBackgroundReport() {
+	if !d.openCode || d.state != agent.Running || d.loading || d.starting ||
+		len(d.outstanding) != 0 || len(d.tools) != 0 || len(d.asks) != 0 {
+		return
+	}
+	text := strings.TrimRight(d.text.String(), " \t\r\n")
+	if !strings.HasSuffix(text, "/>") {
+		return
+	}
+	start := strings.LastIndexByte(text, '\n') + 1
+	line := strings.TrimSpace(text[start:])
+	if (line == "<iridium:done/>" || line == "<iridium:working/>") && !markdown.InOpenCode(text[:start]) {
+		d.sealLocked()
+		d.settled()
+	}
+}
 
 func supportsSteering(raw json.RawMessage) bool {
 	var init struct {

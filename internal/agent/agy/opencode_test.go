@@ -13,6 +13,58 @@ import (
 	"github.com/kumoSleeping/iridium/internal/ctx/assemble"
 )
 
+func TestOpenCodeBackgroundReport(t *testing.T) {
+	r, _ := startOpenCode(t, agent.SpawnOptions{})
+	r.answer(r.next("session/new"), `{"sessionId":"bg"}`)
+	r.opened()
+	chunk := func(text string) {
+		encoded, _ := json.Marshal(text)
+		r.feed(upd(`{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":` + string(encoded) + `}}`))
+	}
+	send(t, r.d, "first", "start")
+	p := r.next("session/prompt")
+	chunk("waiting\n<iridium:working/>")
+	if len(find[agent.TurnEnd](r.take())) != 0 {
+		t.Fatal("closed before ACP response")
+	}
+	r.answer(p, `{"stopReason":"end_turn"}`)
+	r.take()
+	chunk("example\n~~~\n<iridium:done/>")
+	if len(find[agent.TurnEnd](r.take())) != 0 {
+		t.Fatal("closed in a code fence")
+	}
+	chunk("\n~~~\nreport\n<irid")
+	if len(find[agent.TurnEnd](r.take())) != 0 {
+		t.Fatal("closed on partial marker")
+	}
+	chunk("ium:done/>")
+	chunk("\n")
+	ev := r.take()
+	if ends := find[agent.TurnEnd](ev); len(ends) != 1 || !strings.HasSuffix(ends[0].Reply, "report\n<iridium:done/>") || len(find[agent.MessageDone](ev)) != 1 || r.d.State() != agent.Idle {
+		t.Fatalf("report not delivered exactly once: %+v", ev)
+	}
+	chunk("more work\n<iridium:working/>\r\n")
+	if ends := find[agent.TurnEnd](r.take()); len(ends) != 1 || !strings.HasPrefix(ends[0].Reply, "more work") {
+		t.Fatal("next background update did not get its own turn")
+	}
+	send(t, r.d, "second", "next")
+	r.answer(r.next("session/prompt"), `{"stopReason":"end_turn"}`)
+	if len(find[agent.TurnEnd](r.take())) != 1 {
+		t.Fatal("next request did not finish")
+	}
+}
+
+func TestOpenCodeBackgroundToolStillRunning(t *testing.T) {
+	r, _ := startOpenCode(t, agent.SpawnOptions{})
+	r.answer(r.next("session/new"), `{"sessionId":"bg"}`)
+	r.opened()
+	r.feed(upd(`{"sessionUpdate":"tool_call","toolCallId":"busy","title":"shell","status":"in_progress"}`),
+		upd(`{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"waiting\n<iridium:working/>"}}`))
+	if r.d.State() != agent.Running || len(find[agent.TurnEnd](r.take())) != 0 {
+		t.Fatal("active tool interrupted")
+	}
+}
+
 func TestOpenCodeSteering(t *testing.T) {
 	r := newRig(t)
 	r.d = New(Options{OpenCode: true, Emit: r.emit, Logf: t.Logf})
