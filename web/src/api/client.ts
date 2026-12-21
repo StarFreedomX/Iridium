@@ -64,6 +64,9 @@ import type {
   AppToken,
   Token,
   NewApp,
+  App,
+  AppColor,
+  Color,
   MachineAccess,
   MachineGrant,
   MachineMember,
@@ -773,7 +776,9 @@ export const api = {
   setMaster: (machine: string, who: string) =>
     write<{ ok: boolean }>("PUT", `/v1/internal/machines/${enc(machine)}/master`, { who } satisfies SetMaster),
   /** POST /v1/internal/apps: an app made by hand (a Bot by Satori), its TOKEN once. */
-  makeApp: (name: string) => write<Token>("POST", "/v1/internal/apps", { name } satisfies NewApp),
+  makeApp: (name: string, with_: { color?: Color; decor?: string } = {}) => write<Token>("POST", "/v1/internal/apps", { name, ...with_ } satisfies NewApp),
+  /** A Bot's colour over its name ("" none). */
+  appColor: (id: string, color: Color | "") => write<App>("PUT", `/v1/internal/apps/${enc(id)}/color`, { color } satisfies AppColor),
   /** POST /v1/internal/computers/code: a code by which one computer joins as the caller's own. */
   joinCode: () => write<JoinCode>("POST", "/v1/internal/computers/code"),
   leaveJoined: (host: string) => write<{ ok: boolean }>("DELETE", `/v1/internal/joined/${enc(host)}`),

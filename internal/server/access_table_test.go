@@ -290,6 +290,7 @@ var accessTable = map[string]accessRow{
 	"DELETE internal/apps/{id}":                         {who: "HMS"},
 	"DELETE internal/apps/{id}/logins/{login}":          {who: "HMS"},
 	"PUT internal/apps/{id}/managed-logins":             {who: "HMS", body: `{"on":true}`},
+	"PUT internal/apps/{id}/color":                      {who: "HMS", body: `{"color":"blue"}`},
 	"GET internal/apps/{id}/logins/{login}/avatar":      {who: "HMSGNAPLKR", nf: true},
 	"PUT internal/apps/{id}/logins/{login}/avatar":      {who: "HMS"},
 	"DELETE internal/apps/{id}/logins/{login}/avatar":   {who: "HMS"},
@@ -340,11 +341,11 @@ var accessTable = map[string]accessRow{
 	"POST internal/link/update":                         {body: `{"version":"v1.2.3"}`}, // L names a login; the bare Link token is tested by TestSyncUpdateNotice
 	"GET internal/face":                                 {who: "HMSGNAPLKR", nf: true},
 	"GET internal/nodes/{node}/avatar":                  {who: "HMSLKRP", nf: true}, // no such node: a 422 of its own; another Iridium's person too, and a Bot whose owner reads what that node shares
-	"POST internal/nodes/{node}/guilds/{guild}/decline": {who: "HMS", nf: true},    // no such node: a 422 of its own
-	"POST internal/nodes/{node}/ask-access":             {who: "HMSGN", nf: true},  // no such node: a 422 of its own
-	"DELETE internal/nodes/{node}/ask-access":           {who: "HMSGN", nf: true},  // no such node: a 422 of its own
-	"POST internal/nodes/{node}/offer-link":             {who: "HMS", nf: true},    // no such node: a 422 of its own
-	"DELETE internal/nodes/{node}/offer-link":           {who: "HMS", nf: true},    // no such node: a 422 of its own
+	"POST internal/nodes/{node}/guilds/{guild}/decline": {who: "HMS", nf: true},     // no such node: a 422 of its own
+	"POST internal/nodes/{node}/ask-access":             {who: "HMSGN", nf: true},   // no such node: a 422 of its own
+	"DELETE internal/nodes/{node}/ask-access":           {who: "HMSGN", nf: true},   // no such node: a 422 of its own
+	"POST internal/nodes/{node}/offer-link":             {who: "HMS", nf: true},     // no such node: a 422 of its own
+	"DELETE internal/nodes/{node}/offer-link":           {who: "HMS", nf: true},     // no such node: a 422 of its own
 	"PUT internal/face":                                 {who: "HMS"},
 	"DELETE internal/face":                              {who: "HMS"},
 	"PUT internal/name":                                 {who: "HMS", body: `{"name":"x"}`, skip: true}, // renames the node: the table's own name for it changed

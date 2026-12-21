@@ -1982,6 +1982,7 @@ export const zh = {
   "bot.online": "在线",
   "bot.offline": "未连接",
   "bot.noOwner": "无创建者",
+  "bot.decor": "装饰卡",
   "bot.channels": "已加入频道",
   "bot.moreChannels": "还有 {n} 个",
   "bot.local": "本机",

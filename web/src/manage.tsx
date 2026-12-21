@@ -42,7 +42,7 @@ import { accessQ, HostRoster, isPersonLogin, linkAccessQ, MachineRoster, TIER_KE
 import { ask, tellTint, useApp } from "./irapp";
 import { install, useInstall } from "./install";
 import { api, write } from "./api/client";
-import { AllHarness, type ActorInfo, type ActorList, type Agent, type AgentQuota, type App, type Computer, type ExecAgent, type Joined, type LinkDirectPatch, type LinkDirectSettings, type Login, type MachineMember, type Need, type PendingInvite, type SecretInfo, type ServerLink } from "./api/types.gen";
+import { AllHarness, type ActorInfo, type ActorList, type Agent, type AgentQuota, type App, type Computer, type ExecAgent, type Joined, type LinkDirectPatch, type LinkDirectSettings, type Login, type MachineMember, type Need, type PendingInvite, type SecretInfo, type ServerLink, type Color, type Role } from "./api/types.gen";
 import { AddComputer, ComputerFolders, joinCodeAhead, clock, ofWeb, PasskeyList, passkeysQ, Rename, usePasskeys, revoke, systems, useFacePick, useGrant } from "./apps";
 import { MainKey, SecondKey } from "./card";
 import { ConfirmCard } from "./confirms";
@@ -52,7 +52,7 @@ import { adminBash, canUseAll, isComputer, isMaster, manages as managesApps, NO_
 import { modeName } from "./modes";
 import { Pills } from "./pills";
 import { setTint, type Tint, useTint } from "./tint";
-import { ColorDots } from "./colors";
+import { ColorDots, Marked } from "./colors";
 import { colorVar } from "./tagcolor";
 import { mayShell } from "./tty/open";
 import { TermRows } from "./tty/rows";
@@ -71,7 +71,8 @@ import { planName, useQuota } from "./quota";
 import { StorageRows, storageQ } from "./storage";
 import { ahead, useAhead } from "./prefetch";
 import { go, openHome, type SettingsTab } from "./route";
-import { rolePeers, rolesBoardAhead, useRoles } from "./roles";
+import { isDecor, rolePeers, rolesBoardAhead, useRoles } from "./roles";
+import { Choose } from "./choose";
 import { onRolesOpen, roleShown, showRole } from "./rolesopen";
 import { RoleBoard } from "./roleboard";
 import { secretNow, showSecret, useSecret } from "./secrets";
@@ -1783,6 +1784,16 @@ function BotFoldCard({ a, logins, defaultOpen }: { a: App; logins: Login[]; defa
   const face = useFacePick((b) => api.profile({ avatar: b }, a.id).then(() => qc.invalidateQueries({ queryKey: ["apps"] })));
   const [saving, setSaving] = useState(false);
   const [allChannels, setAllChannels] = useState(false);
+  // Its colour as picked, before the list says it again.
+  const [color, setColor] = useState<Color | "">(a.color ?? "");
+  const paint = (c: Color | "") => {
+    const was = color;
+    setColor(c);
+    api.appColor(a.id, c).then(
+      () => qc.invalidateQueries({ queryKey: ["apps"] }),
+      (e) => (setColor(was), toast(t("role.colour"), { error: true, description: errText(e) })),
+    );
+  };
   const sure = useSure(() => void revoke(qc, a.id, a.name));
   const external = !a.host && !a.web && !isComputer(a) && a.type !== "iridium";
   const secret = useSecret();
@@ -1823,7 +1834,9 @@ function BotFoldCard({ a, logins, defaultOpen }: { a: App; logins: Login[]; defa
               <Avatar src={a.avatar} name={a.name} size={FACE} type="bot" />
             </span>
             <span className="flex min-w-0 flex-1 flex-col">
-              <span className={cn("truncate text-sm leading-5", off && "text-ink-3")}>{a.name}</span>
+              <span className={cn("flex min-w-0 text-sm leading-5", off && "text-ink-3")}>
+                <Marked color={a.color || undefined}>{a.name}</Marked>
+              </span>
               <span className="no-bar flex h-[18px] items-center gap-2 overflow-x-auto text-[11.5px] whitespace-nowrap text-ink-3">
                 <span>{a.online ? t("bot.online") : t("bot.offline")}</span>
                 <span>{a.owner ? t("actors.creator", { name: a.owner.name }) : t("bot.noOwner")}</span>
@@ -1838,6 +1851,11 @@ function BotFoldCard({ a, logins, defaultOpen }: { a: App; logins: Login[]; defa
             <AvatarKey label={t("term.avatar")} onClick={face.open} src={a.avatar} name={a.name} size={32} type="bot" />
             <Name id={a.id} name={a.name} />
           </div>
+        )}
+        {canEdit && (
+          <Field label={t("role.colour")}>
+            <ColorDots value={color || undefined} onChange={paint} />
+          </Field>
         )}
         <Field label={t("actors.creatorLabel")}>
           {a.owner ? (
@@ -2294,10 +2312,20 @@ function NewApp({ done }: { done: (row?: string) => void }) {
   const qc = useQueryClient();
   const me = useMe().data;
   const [name, setName] = useState("");
+  const [color, setColor] = useState<Color | "">("");
   const [busy, setBusy] = useState(false);
   // Its face, picked (and cropped) before it is made: given to it as it is made.
   const [face, setFace] = useState<{ blob: Blob; url: string } | null>(null);
   const pick = useFacePick(async (b) => setFace((old) => (old && URL.revokeObjectURL(old.url), { blob: b, url: URL.createObjectURL(b) })));
+  // A decor card: its name, colour and picture filled in; the picture copied as it is made.
+  const decors = useRoles().filter(isDecor);
+  const [decor, setDecor] = useState<Role | null>(null);
+  const take = (id: string) => {
+    const d = decors.find((r) => r.id === id) ?? null;
+    setDecor(d);
+    if (d?.agentName) setName(d.agentName);
+    setColor(d?.color ?? "");
+  };
   const ready = !!name.trim();
   const make = async () => {
     if (!ready) return;
@@ -2305,7 +2333,7 @@ function NewApp({ done }: { done: (row?: string) => void }) {
     try {
       // A face still being cropped: as it is framed (not lost for want of 完成).
       const avatar = (await pick.finish()) ?? face?.blob;
-      const tok = await api.makeApp(name.trim());
+      const tok = await api.makeApp(name.trim(), { ...(color ? { color } : {}), ...(decor ? { decor: decor.id } : {}) });
       if (avatar) await api.profile({ avatar }, tok.app.id).catch((e) => toast(t("term.avatar"), { error: true, description: errText(e) }));
       showSecret({ token: tok, at: HERE });
       await qc.invalidateQueries({ queryKey: ["apps"] });
@@ -2323,12 +2351,25 @@ function NewApp({ done }: { done: (row?: string) => void }) {
         void make();
       }}
     >
-      <Head avatar={<AvatarKey label={t("term.avatar")} onClick={pick.open} src={face?.url} name={name.trim() || "?"} size={40} type="bot" />} name={t("bot.newTitle")} />
+      <Head avatar={<AvatarKey label={t("term.avatar")} onClick={pick.open} src={face?.url ?? decor?.avatar} name={name.trim() || "?"} size={40} type="bot" />} name={t("bot.newTitle")} />
       {pick.crop}
       {pick.input}
       <Block>
+        {decors.length > 0 && (
+          <Field label={t("bot.decor")}>
+            <Choose
+              value={decor?.id ?? ""}
+              label={t("bot.decor")}
+              onChange={take}
+              options={[{ value: "", label: t("manage.none") }, ...decors.map((d) => ({ value: d.id, label: d.agentName || d.id, ...(d.folder ? { group: d.folder } : {}) }))]}
+            />
+          </Field>
+        )}
         <Field label={t("term.name")}>
           <input autoFocus={fine()} value={name} maxLength={32} onChange={(e) => setName(e.target.value)} aria-label={t("term.name")} className="no-ring h-9 w-full min-w-0 rounded-md g-field px-2.5 text-sm" />
+        </Field>
+        <Field label={t("role.colour")}>
+          <ColorDots value={color || undefined} onChange={setColor} />
         </Field>
         {me && (
           <Field label={t("actors.creatorLabel")}>

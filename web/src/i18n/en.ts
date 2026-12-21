@@ -1982,6 +1982,7 @@ export const en: Dict = {
   "bot.online": "Online",
   "bot.offline": "Disconnected",
   "bot.noOwner": "No creator",
+  "bot.decor": "Decor card",
   "bot.channels": "Joined channels",
   "bot.moreChannels": "{n} more",
   "bot.local": "Local",

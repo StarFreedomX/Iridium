@@ -494,6 +494,9 @@ func (s *Server) appOf(info gate.EndpointInfo) api.App {
 	if info.Host() {
 		a.Host, a.Device = true, s.deviceOf(info.ID)
 	}
+	if s.appMayManageLogins(info) {
+		a.Color = s.appColor(info.ID)
+	}
 	return a
 }
 

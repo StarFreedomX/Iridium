@@ -349,3 +349,54 @@ func TestCrossLinkBotIdentityAndEvents(t *testing.T) {
 		}
 	}
 }
+
+// A Bot's colour: made with one, from a decor card (its agentName, colour and picture, what the
+// request says winning), changed by PUT …/color, gone with the Bot.
+func TestBotColorAndDecor(t *testing.T) {
+	t.Parallel()
+	l := start(t)
+	pic := botTestPNG(color.RGBA{R: 30, G: 90, B: 200, A: 255})
+	var decor api.Role
+	l.want(200, "web", "POST", "/v1/internal/roles", api.NewRole{Role: api.Role{
+		Kind: api.RoleKindDecor, AgentName: "Kobayashi", Color: "blue",
+		Avatar: "data:image/png;base64," + base64.StdEncoding.EncodeToString(pic),
+	}}, &decor)
+
+	var made api.Token
+	l.want(200, "web", "POST", "/v1/internal/apps", api.NewApp{Decor: decor.ID}, &made)
+	if made.App.Name != "Kobayashi" || made.App.Color != "blue" || made.App.Avatar == "" {
+		t.Fatalf("Bot from a decor card: %+v", made.App)
+	}
+	if img, _ := l.s.gate().AvatarOf(made.App.ID); img == nil {
+		t.Fatal("the decor card's picture was not given to the Bot")
+	}
+
+	var other api.Token
+	l.want(200, "web", "POST", "/v1/internal/apps", api.NewApp{Name: "Tohru", Color: "red", Decor: decor.ID}, &other)
+	if other.App.Name != "Tohru" || other.App.Color != "red" {
+		t.Fatalf("name and colour said lose to the card's: %+v", other.App)
+	}
+	l.want(400, "web", "POST", "/v1/internal/apps", api.NewApp{Name: "Kanna", Color: "nope"}, nil)
+
+	var app api.App
+	l.want(200, "web", "PUT", "/v1/internal/apps/"+made.App.ID+"/color", api.AppColor{Color: "green"}, &app)
+	if app.Color != "green" {
+		t.Fatalf("colour changed: %+v", app)
+	}
+	var apps api.Apps
+	l.want(200, "web", "GET", "/v1/internal/apps", nil, &apps)
+	if i := slices.IndexFunc(apps.Apps, func(a api.App) bool { return a.ID == made.App.ID }); i < 0 || apps.Apps[i].Color != "green" {
+		t.Fatalf("apps list colour: %+v", apps.Apps)
+	}
+	l.want(400, "web", "PUT", "/v1/internal/apps/"+made.App.ID+"/color", api.AppColor{Color: "nope"}, nil)
+	var cleared api.App
+	l.want(200, "web", "PUT", "/v1/internal/apps/"+made.App.ID+"/color", api.AppColor{}, &cleared)
+	if cleared.Color != "" || l.s.st.Kept(appColorPrefix+made.App.ID) != "" {
+		t.Fatalf("colour cleared: %+v", cleared)
+	}
+
+	l.want(200, "web", "DELETE", "/v1/internal/apps/"+other.App.ID, nil, nil)
+	if v := l.s.st.Kept(appColorPrefix + other.App.ID); v != "" {
+		t.Fatalf("a deleted Bot's colour is kept: %q", v)
+	}
+}

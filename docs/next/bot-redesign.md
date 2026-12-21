@@ -95,7 +95,8 @@
 
 ### 5.3 设置 › Bot 与新建页（`web/src/manage.tsx`）
 - **新建页**（`NewApp`，`manage.tsx:2244-2289`）：
-  - 表单：头像（`AvatarKey`）、名字、创建者（只读，显示当前登录）。
+  - 表单：装饰卡（可选，`Choose` 按文件夹分组；选中即填入其预定名、颜色、头像，创建时复制一次，之后不联动）、头像（`AvatarKey`）、名字、颜色（`ColorDots`）、创建者（只读，显示当前登录）。不接角色卡：设定只对 Iridium 启动的 agent 起作用。
+  - 颜色存于 `meta` 的 `app-color:<id>`（随 Bot 删除），`App.color` 返回；`PUT internal/apps/{id}/color` 修改（管理者或创建者）。频道里 Bot 的名字按此颜色标记，同 agent。跨 Link 的 Bot 暂不带颜色。
   - 创建后直接建立 `is_bot: true` 用户（初始灰色「未连接」），跳至其展开卡片并展示一次 Token。
 - **列表与详情卡**（`BotFoldCard`，`manage.tsx:1779-1911`）：
   - 收起行：头像（未连接时 `opacity-50 grayscale`）、名字（单行 `truncate`，上限 32 字）、创建者、状态（「在线」或「未连接」）。**按创建时间从新到旧**自然滚动，**不加搜索框**。

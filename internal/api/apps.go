@@ -72,6 +72,13 @@ type App struct {
 	ManagedLogins bool         `json:"managedLogins,omitempty"`
 	// Channels lists caller-visible channels this Bot is explicitly joined to (settings view).
 	Channels []BotChannel `json:"channels,omitempty"`
+	// Color: a Bot's colour, drawn over its name as an agent's is ("" none).
+	Color Color `json:"color,omitempty"`
+}
+
+// AppColor is PUT /v1/internal/apps/{id}/color: a Bot's colour, "" none.
+type AppColor struct {
+	Color Color `json:"color"`
 }
 
 // BotChannel is a channel a Bot is explicitly joined to, returned on App.Channels.
@@ -464,6 +471,10 @@ type Invite struct {
 // way, its TOKEN filled in there; kumo, 2026-12-02), answered with its Token, shown this once.
 type NewApp struct {
 	Name string `json:"name"`
+	// Color: its colour (AppColor). Decor: a decor card (id, agentName or name) whose agentName,
+	// colour and picture it is made with, copied once; Name and Color said win over the card's.
+	Color Color  `json:"color,omitempty"`
+	Decor string `json:"decor,omitempty"`
 	// Secret: an agent's call (202, a need a person allows): the credential its TOKEN is stored
 	// as, never shown to it (ir run --secret); none said: <NAME>_TOKEN.
 	Secret string `json:"secret,omitempty"`
