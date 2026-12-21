@@ -246,7 +246,7 @@ type NamedPresser interface {
 }
 
 // ContextMenuer is optionally implemented by inputs that can open a control's
-// context menu through accessibility (e.g. macOS AXShowMenu) without raising.
+// context menu through accessibility when doing so will not steal foreground focus.
 type ContextMenuer interface {
 	ContextMenu(pt FloatPoint) (method string, ok bool, err error)
 }
@@ -256,6 +256,13 @@ type ContextMenuer interface {
 // AT-SPI2 EditableText, or CDP) when keyboard messages are ignored or blocked.
 type DirectTyper interface {
 	TypeAt(pt FloatPoint, text string, paste bool) (method string, ok bool, err error)
+}
+
+// DirectKeyer is optionally implemented by inputs that can execute standard
+// editing shortcuts (e.g. Cmd+V / Cmd+A on background macOS windows) directly
+// on an accessibility text control without raising or relying on inactive menus.
+type DirectKeyer interface {
+	KeyAt(pt *FloatPoint, mods []Modifier, key KeyCode) (method string, ok bool, err error)
 }
 
 // DirectScroller is optionally implemented by inputs that can scroll through

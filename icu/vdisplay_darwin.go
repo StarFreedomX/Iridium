@@ -26,6 +26,7 @@ type cgSize struct {
 const (
 	axValueCGPointType     = 1
 	axValueCGSizeType      = 2
+	axValueCFRangeType     = 4
 	cgConfigureForSession  = 1
 	cgConfigurePermanently = 2
 )

@@ -126,6 +126,9 @@ func (r routedInput) ContextMenu(FloatPoint) (string, bool, error) {
 func (r routedInput) TypeAt(FloatPoint, string, bool) (string, bool, error) {
 	return "atspi_text", true, nil
 }
+func (r routedInput) KeyAt(*FloatPoint, []Modifier, KeyCode) (string, bool, error) {
+	return "ax_value", true, nil
+}
 func (r routedInput) ScrollNamed(FloatPoint, int, int) (string, bool, error) {
 	return "uia_scroll", true, nil
 }
@@ -133,7 +136,9 @@ func (r routedInput) LastInputMethod() string { return "mpx_xtest" }
 
 type routedBackend struct{ *fakeWindowBackend }
 
-func (rb routedBackend) Input(Window, bool) (Input, error) { return routedInput{rb.fakeWindowBackend}, nil }
+func (rb routedBackend) Input(Window, bool) (Input, error) {
+	return routedInput{rb.fakeWindowBackend}, nil
+}
 
 func TestTransparentChannelRouting(t *testing.T) {
 	frame := makeUIImage(800, 500, color.RGBA{245, 245, 245, 255}, []image.Rectangle{image.Rect(80, 100, 180, 140)})
@@ -160,6 +165,9 @@ func TestTransparentChannelRouting(t *testing.T) {
 	}
 	if res, err := eng.Type(ctx, "hello", false, quick); err != nil || res.InputMethod != "atspi_text" {
 		t.Fatalf("type routing: method=%q err=%v", res.InputMethod, err)
+	}
+	if res, err := eng.Key(ctx, "cmd+v", quick); err != nil || res.InputMethod != "ax_value" {
+		t.Fatalf("key routing: method=%q err=%v", res.InputMethod, err)
 	}
 	if res, err := eng.Scroll(ctx, "%500,500", 0, -3, quick); err != nil || res.InputMethod != "uia_scroll" {
 		t.Fatalf("scroll routing: method=%q err=%v", res.InputMethod, err)
