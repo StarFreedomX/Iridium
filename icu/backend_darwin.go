@@ -64,6 +64,7 @@ type darwinCG struct {
 	imageHeight              func(uintptr) uintptr
 	createRGB                func() uintptr
 	bitmapContext            func(*byte, uintptr, uintptr, uintptr, uintptr, uintptr, uint32) uintptr
+	bitmapContextCreateImage func(uintptr) uintptr
 	drawImage                func(uintptr, cgRect, uintptr)
 	imageRelease             func(uintptr)
 	colorSpaceRelease        func(uintptr)
@@ -121,6 +122,7 @@ func loadCG() (*darwinCG, error) {
 			purego.RegisterLibFunc(&api.imageHeight, cg, "CGImageGetHeight")
 			purego.RegisterLibFunc(&api.createRGB, cg, "CGColorSpaceCreateDeviceRGB")
 			purego.RegisterLibFunc(&api.bitmapContext, cg, "CGBitmapContextCreate")
+			purego.RegisterLibFunc(&api.bitmapContextCreateImage, cg, "CGBitmapContextCreateImage")
 			purego.RegisterLibFunc(&api.drawImage, cg, "CGContextDrawImage")
 			purego.RegisterLibFunc(&api.imageRelease, cg, "CGImageRelease")
 			purego.RegisterLibFunc(&api.colorSpaceRelease, cg, "CGColorSpaceRelease")
@@ -374,7 +376,7 @@ func (b *darwinBackend) Input(w Window, showCursor bool) (Input, error) {
 
 func (b *darwinInput) Point(pt FloatPoint, pressed bool) {
 	if b.showCursor {
-		showPointer(pt, pressed)
+		showPointer(pt, pressed, b.window.ID)
 	}
 }
 

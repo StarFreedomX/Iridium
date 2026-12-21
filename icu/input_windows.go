@@ -85,7 +85,7 @@ func (b *winBackend) Input(w Window, showCursor bool) (Input, error) {
 
 func (in *winInput) Point(pt FloatPoint, pressed bool) {
 	if in.showCursor {
-		showPointer(pt, pressed)
+		showPointer(pt, pressed, uintptr(in.hwnd))
 	}
 }
 

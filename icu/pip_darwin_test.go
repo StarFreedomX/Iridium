@@ -3,10 +3,12 @@
 package icu
 
 import (
+	"fmt"
 	"math"
 	"os"
 	"runtime"
 	"testing"
+	"unsafe"
 
 	"github.com/ebitengine/purego/objc"
 )
@@ -139,6 +141,83 @@ func TestBackgroundContextMenuSkipsModalAXShowMenu(t *testing.T) {
 		}
 		if after := frontPID(); before > 0 && after != before {
 			failMsg = "frontPID changed during background ContextMenu check"
+			return
+		}
+	})
+	if skipMsg != "" {
+		t.Skip(skipMsg)
+	}
+	if failMsg != "" {
+		t.Fatal(failMsg)
+	}
+}
+
+func TestBuildPointerPeepholeOffscreen(t *testing.T) {
+	var skipMsg, failMsg string
+	runOnDarwinMain(func() {
+		if _, err := loadVDispAPI(); err != nil {
+			skipMsg = "AppKit unavailable: " + err.Error()
+			return
+		}
+		app := ensureAccessoryApp()
+		if app == 0 {
+			skipMsg = "NSApplication unavailable"
+			return
+		}
+		before := frontPID()
+		sel := objc.RegisterName
+		class := func(name string) objc.ID { return objc.ID(objc.GetClass(name)) }
+
+		raw, err := renderPointerPNG()
+		if err != nil || len(raw) == 0 {
+			failMsg = "renderPointerPNG failed"
+			return
+		}
+		data := class("NSData").Send(sel("dataWithBytes:length:"), unsafe.Pointer(&raw[0]), uint64(len(raw)))
+		runtime.KeepAlive(raw)
+		arrow := class("NSImage").Send(sel("alloc")).Send(sel("initWithData:"), data)
+		if arrow == 0 {
+			failMsg = "NSImage initWithData failed"
+			return
+		}
+		defer arrow.Send(sel("release"))
+		arrow.Send(sel("setSize:"), cgSize{W: pointerSizePt, H: pointerSizePt})
+
+		ui, ok := buildPointerPanel(arrow)
+		if !ok || ui.panel == 0 || ui.holeView == 0 || ui.holeLayer == 0 || ui.arrowView == 0 {
+			failMsg = "buildPointerPanel failed"
+			return
+		}
+		defer func() {
+			ui.panel.Send(sel("close"))
+			ui.panel.Send(sel("release"))
+		}()
+
+		if objc.Send[bool](ui.panel, sel("canBecomeKeyWindow")) || objc.Send[bool](ui.panel, sel("canBecomeMainWindow")) {
+			failMsg = "pointer peephole panel must never become key or main window"
+			return
+		}
+		if !objc.Send[bool](ui.panel, sel("ignoresMouseEvents")) {
+			failMsg = "pointer peephole panel must be 100% mouse-event click-through"
+			return
+		}
+		if objc.Send[uint64](ui.panel, sel("sharingType")) != 0 {
+			failMsg = "pointer peephole panel must use NSWindowSharingNone (0) to stay invisible to icu screenshots"
+			return
+		}
+		if !objc.Send[bool](ui.holeView, sel("isHidden")) {
+			failMsg = "peephole layer view must start hidden when mouse is not approaching"
+			return
+		}
+		afr := objc.Send[cgRect](ui.arrowView, sel("frame"))
+		tipX := afr.X + pointerHotX
+		tipY := afr.Y + (pointerSizePt - pointerHotY)
+		if math.Abs(tipX-peepholeCanvasHalfPt) > 0.05 || math.Abs(tipY-peepholeCanvasHalfPt) > 0.05 {
+			failMsg = fmt.Sprintf("pointer tip (%.2f, %.2f) not centered on peephole origin (%.1f, %.1f)", tipX, tipY, peepholeCanvasHalfPt, peepholeCanvasHalfPt)
+			return
+		}
+		if after := frontPID(); before > 0 && after != before {
+			failMsg = "frontPID changed while constructing pointer peephole panel"
 			return
 		}
 	})

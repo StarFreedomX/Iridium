@@ -112,9 +112,9 @@ func (in *xInput) TypeAt(pt FloatPoint, text string, paste bool) (string, bool, 
 	return "atspi_text", true, nil
 }
 
-func (in *xInput) Point(pt FloatPoint, _ bool) {
+func (in *xInput) Point(pt FloatPoint, pressed bool) {
 	if in.feedback {
-		in.showPointer(int16(math.Floor(pt.X)), int16(math.Floor(pt.Y)))
+		in.showPointer(int16(math.Floor(pt.X)), int16(math.Floor(pt.Y)), pressed, in.window)
 	}
 }
 
@@ -203,8 +203,8 @@ func (in *xInput) pointer(pt FloatPoint, kind, button byte) error {
 					in.held = 0
 					in.pressedMPX = false
 				}
-				if kind == x.MotionNotify && in.feedback {
-					in.showPointer(rx, ry)
+				if in.feedback && (kind == x.MotionNotify || button <= 3) {
+					in.showPointer(rx, ry, in.held != 0, in.window)
 				}
 				in.lastMethod = "mpx_xtest"
 				return nil
@@ -240,8 +240,8 @@ func (in *xInput) pointer(pt FloatPoint, kind, button byte) error {
 		in.held = 0
 		in.pressed = 0
 	}
-	if kind == x.MotionNotify && in.feedback {
-		in.showPointer(rx, ry)
+	if in.feedback && (kind == x.MotionNotify || button <= 3) {
+		in.showPointer(rx, ry, in.held != 0, in.window)
 	}
 	in.lastMethod = "x11_sendevent"
 	return nil

@@ -219,3 +219,29 @@ func TestX11PopupOverlayAndIsolatedClick(t *testing.T) {
 		t.Fatalf("xin.at(190,195) = (win=%d, %d, %d, %v), want (win=%d, 30, 25, nil)", w, lx, ly, err, popupID)
 	}
 }
+
+func TestFindARGB32Visual(t *testing.T) {
+	scr := &x.ScreenInfo{
+		AllowedDepths: []x.DepthInfo{
+			{
+				Depth: 24,
+				Visuals: []x.VisualInfo{
+					{VisualId: 0x21, Class: x.VisualClassTrueColor, RedMask: 0xff0000, GreenMask: 0x00ff00, BlueMask: 0x0000ff},
+				},
+			},
+			{
+				Depth: 32,
+				Visuals: []x.VisualInfo{
+					{VisualId: 0x77, Class: x.VisualClassTrueColor, RedMask: 0xff0000, GreenMask: 0x00ff00, BlueMask: 0x0000ff},
+				},
+			},
+		},
+	}
+	if _, ok := findARGB32Visual(scr, []x.Format{{Depth: 24, BitsPerPixel: 32}}); ok {
+		t.Fatal("expected missing depth-32 format to return ok=false")
+	}
+	vis, ok := findARGB32Visual(scr, []x.Format{{Depth: 32, BitsPerPixel: 32}})
+	if !ok || vis.VisualId != 0x77 {
+		t.Fatalf("findARGB32Visual = (%#x, %v), want (0x77, true)", vis.VisualId, ok)
+	}
+}

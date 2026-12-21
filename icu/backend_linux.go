@@ -33,7 +33,10 @@ type xDesktop struct {
 	stack, clients, title, pid x.Atom
 	composite, shape           bool
 	hasRandr                   bool
+	env                        map[string]string
 	marker                     x.Window
+	peep                       *xPeepholeOverlay
+	peepTried                  bool
 	mpx                        *xMPX
 	mpxTried                   bool
 }
@@ -67,7 +70,7 @@ func NewNativeBackend() (Backend, error) {
 		c.Close()
 		return nil, errors.New("invalid X11 screen")
 	}
-	b := &xDesktop{c: c, setup: s, screen: s.DefaultScreen(c)}
+	b := &xDesktop{c: c, setup: s, screen: s.DefaultScreen(c), env: env}
 	b.root = b.screen.Root
 	for name, a := range map[string]*x.Atom{"_NET_CLIENT_LIST_STACKING": &b.stack, "_NET_CLIENT_LIST": &b.clients, "_NET_WM_NAME": &b.title, "_NET_WM_PID": &b.pid} {
 		atom, err := x.InternAtom(c, false, uint16(len(name)), name).Reply()
@@ -103,6 +106,10 @@ func (b *xDesktop) ensureMPX() *xMPX {
 }
 
 func (b *xDesktop) Close() error {
+	if b.peep != nil {
+		b.peep.Close()
+		b.peep = nil
+	}
 	if b.mpx != nil {
 		b.mpx.Close()
 		b.mpx = nil
@@ -248,8 +255,9 @@ func (b *xDesktop) list(all bool) ([]Window, error) {
 	}
 	slices.Reverse(ids)
 	var out []Window
+	peepID := b.peepWinID()
 	for _, id := range ids {
-		if id == b.marker {
+		if id == b.marker || (peepID != 0 && id == peepID) {
 			continue
 		}
 		w, err := b.window(id)
@@ -420,9 +428,16 @@ func (b *xDesktop) captureRegion(ctx context.Context, src x.Drawable, ox, oy int
 	if width < 1 || height < 1 || int64(width)*int64(height) > 64<<20 {
 		return nil, fmt.Errorf("invalid X11 image size %dx%d", width, height)
 	}
-	if b.marker != 0 && src == x.Drawable(b.root) {
-		x.UnmapWindow(b.c, b.marker)
+	restorePeep := func() {}
+	if src == x.Drawable(b.root) {
+		if b.marker != 0 {
+			x.UnmapWindow(b.c, b.marker)
+		}
+		if b.peep != nil {
+			restorePeep = b.peep.hideForCapture()
+		}
 	}
+	defer restorePeep()
 	reply, err := x.GetImage(b.c, x.ImageFormatZPixmap, src, ox, oy, uint16(width), uint16(height), ^uint32(0)).Reply()
 	if err != nil {
 		return nil, fmt.Errorf("capture X11 drawable: %w", err)
