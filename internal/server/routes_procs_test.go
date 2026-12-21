@@ -12,6 +12,7 @@ import (
 
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/gate"
+	"github.com/kumoSleeping/iridium/internal/prochost"
 )
 
 func TestProcsRoutesLifecycle(t *testing.T) {
@@ -103,6 +104,14 @@ func TestProcsRoutesLifecycle(t *testing.T) {
 		t.Fatalf("expected ok on delete: %+v", del)
 	}
 	l.want(404, "socket", "GET", "/v1/internal/procs/svc-echo/logs", nil, nil)
+
+	// Self ("iridium") logs route serves buffered daemon logs.
+	_, _ = prochost.SelfLog.Write([]byte("self-daemon-boot-ok\n"))
+	var selfLogs api.ProcLogs
+	l.want(200, "socket", "GET", "/v1/internal/procs/iridium/logs?tail=20", nil, &selfLogs)
+	if !strings.Contains(selfLogs.Out, "self-daemon-boot-ok") {
+		t.Fatalf("expected self daemon log in /procs/iridium/logs, got %+v", selfLogs)
+	}
 	_ = os.Getpid()
 }
 

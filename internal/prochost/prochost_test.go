@@ -661,3 +661,38 @@ func TestStopCmdDoesNotHangWhenChildIgnoresStdin(t *testing.T) {
 		t.Fatalf("expected stopped, got %+v", stopped)
 	}
 }
+
+func TestLogRingTailAndFollow(t *testing.T) {
+	r := NewLogRing(64)
+	_, _ = r.Write([]byte("line-1\nline-2\nline-3\n"))
+	if got := r.Tail(2); !strings.Contains(got, "line-2") || !strings.Contains(got, "line-3") || strings.Contains(got, "line-1") {
+		t.Fatalf("unexpected Tail(2): %q", got)
+	}
+	// Overflow ring to verify bounded retention.
+	for i := 0; i < 20; i++ {
+		_, _ = r.Write([]byte(fmt.Sprintf("overflow-%02d\n", i)))
+	}
+	if len(r.Tail(100)) > 64 {
+		t.Fatalf("LogRing exceeded maxBytes cap: len=%d", len(r.Tail(100)))
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	gotLive := make(chan string, 4)
+	go func() {
+		_ = r.Follow(ctx, 5, func(ch LogChunk) bool {
+			if strings.Contains(ch.Text, "live-entry") {
+				gotLive <- ch.Text
+				return false
+			}
+			return true
+		})
+	}()
+	time.Sleep(20 * time.Millisecond)
+	_, _ = r.Write([]byte("live-entry\n"))
+	select {
+	case <-gotLive:
+	case <-time.After(2 * time.Second):
+		t.Fatalf("LogRing.Follow did not deliver live-entry")
+	}
+}

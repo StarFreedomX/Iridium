@@ -340,7 +340,7 @@ export default function ProcsWindow() {
     <aside
       aria-label={t("procs.title")}
       className={cn(
-        "g-fade glass thick float fixed z-45 flex flex-col overflow-hidden rounded-xl outline-none",
+        "g-fade fixed z-45 flex flex-col overflow-hidden rounded-xl bg-paper shadow-[0_0_0_0.5px_var(--edge),var(--shadow-float)] outline-none",
         phone
           ? "inset-x-2 top-11.5 h-[50dvh] max-h-[calc(100dvh-var(--phone-stage-foot)-3.5rem)]"
           : "top-12 left-3 h-[50dvh] min-h-72 max-h-[58dvh] w-[min(46rem,62vw)] min-w-80 max-w-[calc(100vw-24px)]",
@@ -509,7 +509,7 @@ function ContainerCard({
 
   const subtitle =
     p.kind === "self"
-      ? [p.pid ? `#${p.pid}` : "", uptime].filter(Boolean).join(" · ")
+      ? [p.version, p.pid ? `#${p.pid}` : "", uptime].filter(Boolean).join(" · ")
       : p.kind === "service"
         ? [p.mode === "console" ? t("procs.preset.console") : p.port ? t("procs.preset.web") : t("procs.preset.script"), rLabel, uptime].filter(Boolean).join(" · ")
         : p.kind === "agent"
@@ -563,7 +563,6 @@ function ContainerCard({
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-1">
             <span className="truncate text-[13px] font-semibold text-ink">{displayName}</span>
-            {p.version && <span className="shrink-0 font-mono text-[10px] text-ink-3">{p.version}</span>}
             {p.port ? <span className="shrink-0 font-mono text-[10px] text-ink-2">:{p.port}</span> : null}
             {p.agent && <span className="shrink-0 text-[10px] text-ink-3">{p.agent}</span>}
             <span className="ml-auto flex shrink-0 items-center text-ink-4">
@@ -657,15 +656,13 @@ function ContainerCard({
               </button>
             </Tip>
           )}
-          {p.kind !== "self" && (
-            <button
-              type="button"
-              onClick={onInspect}
-              className="g-press h-6 rounded-md px-1.5 text-[10.5px] text-ink-2 hover:g-picked hover:text-ink"
-            >
-              {p.kind === "service" ? t("procs.console") : t("procs.logs")}
-            </button>
-          )}
+          <button
+            type="button"
+            onClick={onInspect}
+            className="g-press h-6 rounded-md px-1.5 text-[10.5px] text-ink-2 hover:g-picked hover:text-ink"
+          >
+            {p.kind === "service" ? t("procs.console") : t("procs.logs")}
+          </button>
           {p.kind === "service" && running && onRestart && (
             <Tip label={t("procs.restart")} side="bottom">
               <button
@@ -738,8 +735,8 @@ function InstanceWorkbench({
   const [sendingStdin, setSendingStdin] = useState(false);
   const logBoxRef = useRef<HTMLPreElement>(null);
 
-  // Fallback query for read-only / environments where EventSource isn't available or for self.
-  const canStream = p.kind !== "self" && !!p.dir;
+  // Fallback query for read-only / environments where EventSource isn't available.
+  const canStream = p.kind === "self" || !!p.dir;
   const fallbackLogs = useQuery({
     queryKey: ["proc-logs", p.id],
     queryFn: () => api.procLogs(p.id, { tail: 200, stream: "all" }),

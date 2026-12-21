@@ -578,9 +578,12 @@ func (s *Server) procsLogsStream(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	id := r.PathValue("id")
-	if _, _, _, err := ph.Logs(id, 1, "all"); err != nil {
-		s.procErr(w, r, err)
-		return
+	isSelf := id == "iridium"
+	if !isSelf {
+		if _, _, _, err := ph.Logs(id, 1, "all"); err != nil {
+			s.procErr(w, r, err)
+			return
+		}
 	}
 	flusher, ok := w.(http.Flusher)
 	if !ok {
@@ -588,13 +591,13 @@ func (s *Server) procsLogsStream(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Content-Type", "text/event-stream")
-	w.Header().Set("Cache-Control", "no-cache")
+	w.Header().Set("Cache-Control", "no-cache, no-store")
 	w.Header().Set("Connection", "keep-alive")
 	w.Header().Set("X-Accel-Buffering", "no")
 	w.WriteHeader(http.StatusOK)
 	flusher.Flush()
 
-	_ = ph.FollowLogs(r.Context(), id, tail, func(chunk prochost.LogChunk) bool {
+	emit := func(chunk prochost.LogChunk) bool {
 		b, err := json.Marshal(chunk)
 		if err != nil {
 			return true
@@ -604,7 +607,12 @@ func (s *Server) procsLogsStream(w http.ResponseWriter, r *http.Request) {
 		}
 		flusher.Flush()
 		return true
-	})
+	}
+	if isSelf {
+		_ = prochost.SelfLog.Follow(r.Context(), tail, emit)
+		return
+	}
+	_ = ph.FollowLogs(r.Context(), id, tail, emit)
 }
 
 func (s *Server) procsLogs(w http.ResponseWriter, r *http.Request) {
@@ -622,7 +630,16 @@ func (s *Server) procsLogs(w http.ResponseWriter, r *http.Request) {
 		tail = n
 	}
 	stream := r.URL.Query().Get("stream")
-	out, errLog, dir, err := ph.Logs(r.PathValue("id"), tail, stream)
+	id := r.PathValue("id")
+	if id == "iridium" {
+		out := ""
+		if strings.ToLower(strings.TrimSpace(stream)) != "err" && strings.ToLower(strings.TrimSpace(stream)) != "stderr" {
+			out = prochost.SelfLog.Tail(tail)
+		}
+		reply(w, http.StatusOK, api.ProcLogs{Out: out})
+		return
+	}
+	out, errLog, dir, err := ph.Logs(id, tail, stream)
 	if err != nil {
 		s.procErr(w, r, err)
 		return

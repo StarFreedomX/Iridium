@@ -34,6 +34,7 @@ import (
 	"github.com/kumoSleeping/iridium/internal/install"
 	"github.com/kumoSleeping/iridium/internal/platform"
 	"github.com/kumoSleeping/iridium/internal/pricing"
+	"github.com/kumoSleeping/iridium/internal/prochost"
 	"github.com/kumoSleeping/iridium/internal/public"
 	"github.com/kumoSleeping/iridium/internal/remote"
 	"github.com/kumoSleeping/iridium/internal/server"
@@ -241,8 +242,10 @@ func serveOnce(cfgPath string, linkOnly bool) (code int, socks []handoff.Socket)
 		}
 	}()
 	if linkOnly {
+		log.SetOutput(io.MultiWriter(log.Writer(), prochost.SelfLog))
 		log.Printf("iridium %s: starting link-only on %s", version.Version, cfg.SocketPath())
 	} else {
+		log.SetOutput(io.MultiWriter(log.Writer(), prochost.SelfLog))
 		log.Printf("iridium %s: starting on http://%s and %s", version.Version, tcp.Addr(), cfg.SocketPath())
 	}
 

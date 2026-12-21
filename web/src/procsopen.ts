@@ -18,7 +18,7 @@ const notifyDrag = () => dragSubs.forEach((f) => f());
 export const procsQ = queryOptions({
   queryKey: ["procs"],
   queryFn: () => api.procs(true),
-  staleTime: 1500,
+  staleTime: 3000,
 });
 
 export const loadProcsWindow = () => import("./procs");

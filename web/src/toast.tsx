@@ -1,7 +1,7 @@
 // Light toasts (plan "风格": frosted, popping in), one manager for the page: an action's receipt or
 // error, a turn done elsewhere with a key to open it.
 import { Toast } from "@base-ui/react/toast";
-import { CircleAlert, Download } from "lucide-react";
+import { CircleAlert, Download, X } from "lucide-react";
 import type { CSSProperties } from "react";
 import { ApiError, noAnswer } from "./api/client";
 import type { Agent } from "./api/types.gen";
@@ -112,20 +112,25 @@ export function ToastList({ onJump }: { onJump: (id: string) => void }) {
           <Toast.Action onClick={progress.cancel} className={toastKey}>
             {t("me.cancel")}
           </Toast.Action>
-        ) : d?.undo ? (
-          <Toast.Close onClick={d.undo} className={toastKey}>
-            {t("toast.undo")}
-          </Toast.Close>
-        ) : d?.open ? (
-          <Toast.Close onClick={d.open} className={toastKey}>
-            {t("toast.open")}
-          </Toast.Close>
-        ) : d?.jump ? (
-          <Toast.Close onClick={() => onJump(d.jump!)} className={toastKey}>
-            {t("toast.open")}
-          </Toast.Close>
         ) : (
-          <span className="w-2" />
+          <>
+            {d?.undo ? (
+              <Toast.Close onClick={d.undo} className={toastKey}>
+                {t("toast.undo")}
+              </Toast.Close>
+            ) : d?.open ? (
+              <Toast.Close onClick={d.open} className={toastKey}>
+                {t("toast.open")}
+              </Toast.Close>
+            ) : d?.jump ? (
+              <Toast.Close onClick={() => onJump(d.jump!)} className={toastKey}>
+                {t("toast.open")}
+              </Toast.Close>
+            ) : null}
+            <Toast.Close aria-label={t("nav.close")} className="g-press grid size-6 shrink-0 place-items-center rounded-full text-ink-3 hover:g-picked hover:text-ink">
+              <X size={13} />
+            </Toast.Close>
+          </>
         )}
       </Toast.Root>
     );
