@@ -124,3 +124,34 @@ func TestResolveVirtualDisplaySpec(t *testing.T) {
 		}
 	}
 }
+
+func TestVirtualDisplayProductIDForSpec(t *testing.T) {
+	legacy := virtualDisplaySpec{ModeW: 1600, ModeH: 1000, MaxPixelW: 1600, MaxPixelH: 1000, HiDPI: false}
+	retinaMain := virtualDisplaySpec{ModeW: 1710, ModeH: 1112, MaxPixelW: 3420, MaxPixelH: 2224, HiDPI: true}
+	retina1600 := virtualDisplaySpec{ModeW: 1600, ModeH: 1000, MaxPixelW: 3200, MaxPixelH: 2000, HiDPI: true}
+
+	if got := virtualDisplayProductIDForSpec(legacy); got != virtualDisplayProductID {
+		t.Fatalf("legacy 1600x1000@1x productID = %#x, want %#x", got, virtualDisplayProductID)
+	}
+	idRetinaMain := virtualDisplayProductIDForSpec(retinaMain)
+	idRetina1600 := virtualDisplayProductIDForSpec(retina1600)
+	if idRetinaMain == virtualDisplayProductID || idRetina1600 == virtualDisplayProductID {
+		t.Fatalf("HiDPI modes collided with legacy productID: main=%#x r1600=%#x", idRetinaMain, idRetina1600)
+	}
+	if idRetinaMain == idRetina1600 {
+		t.Fatalf("distinct HiDPI resolutions produced identical productID %#x", idRetinaMain)
+	}
+	if virtualDisplayProductIDForSpec(retinaMain) != idRetinaMain {
+		t.Fatal("productID derivation must be deterministic")
+	}
+}
+
+func TestExtendedDisplayOriginX(t *testing.T) {
+	if got := extendedDisplayOriginX(0, 1710, nil); got != 1710 {
+		t.Fatalf("single screen originX = %d, want 1710", got)
+	}
+	peers := [][2]float64{{-1920, 1920}, {0, 1710}, {1710, 2560}}
+	if got := extendedDisplayOriginX(0, 1710, peers); got != 4270 {
+		t.Fatalf("multi-monitor rightmost originX = %d, want 4270", got)
+	}
+}

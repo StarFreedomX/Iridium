@@ -1,7 +1,9 @@
 package icu
 
 import (
+	"encoding/binary"
 	"encoding/json"
+	"hash/fnv"
 	"math"
 	"os"
 	"path/filepath"
@@ -11,6 +13,9 @@ const (
 	defaultVirtualDisplayWidth  = 1600
 	defaultVirtualDisplayHeight = 1000
 	defaultVirtualDisplayHz     = 60.0
+	virtualDisplayVendorID      = uint32(0x4952)
+	virtualDisplayProductID     = uint32(0x1337)
+	virtualDisplaySerialBase    = uint32(0x49520001)
 )
 
 // mainDisplayMode captures the host main display's current mode so macOS virtual displays can
@@ -40,6 +45,39 @@ type virtualDisplaySpec struct {
 
 func defaultVDisplaySizeMM(width, height int) (float64, float64) {
 	return math.Round(float64(width) * 0.35), math.Round(float64(height) * 0.35)
+}
+
+// virtualDisplayProductIDForSpec derives a deterministic 16-bit product ID keyed by the
+// virtual display's logical mode and HiDPI backing so switching between default Retina
+// matching and explicit custom sizes never collides with a stale mode cached by WindowServer.
+func virtualDisplayProductIDForSpec(spec virtualDisplaySpec) uint32 {
+	if !spec.HiDPI && spec.ModeW == defaultVirtualDisplayWidth && spec.ModeH == defaultVirtualDisplayHeight &&
+		spec.MaxPixelW == defaultVirtualDisplayWidth && spec.MaxPixelH == defaultVirtualDisplayHeight {
+		return virtualDisplayProductID
+	}
+	h := fnv.New32a()
+	var buf [17]byte
+	binary.LittleEndian.PutUint32(buf[0:4], uint32(spec.ModeW))
+	binary.LittleEndian.PutUint32(buf[4:8], uint32(spec.ModeH))
+	binary.LittleEndian.PutUint32(buf[8:12], uint32(spec.MaxPixelW))
+	binary.LittleEndian.PutUint32(buf[12:16], uint32(spec.MaxPixelH))
+	if spec.HiDPI {
+		buf[16] = 1
+	}
+	_, _ = h.Write(buf[:])
+	return 0x2000 | (h.Sum32() & 0x0fff)
+}
+
+// extendedDisplayOriginX places a virtual display immediately to the right of the
+// rightmost existing non-virtual display (always at least mainX+mainW).
+func extendedDisplayOriginX(mainX, mainW float64, peers [][2]float64) int32 {
+	right := mainX + mainW
+	for _, p := range peers {
+		if p[1] > 0 && p[0]+p[1] > right {
+			right = p[0] + p[1]
+		}
+	}
+	return int32(math.Round(right))
 }
 
 // resolveVirtualDisplaySpec resolves a macOS virtual display's mode and physical descriptor.
