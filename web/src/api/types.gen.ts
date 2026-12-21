@@ -1052,6 +1052,28 @@ export interface App {
    */
   users?: string[];
   managedLogins?: boolean;
+  /**
+   * Channels lists caller-visible channels this Bot is explicitly joined to (settings view).
+   */
+  channels?: BotChannel[];
+  /**
+   * Color: a Bot's colour, drawn over its name as an agent's is ("" none).
+   */
+  color?: Color;
+}
+/**
+ * AppColor is PUT /v1/internal/apps/{id}/color: a Bot's colour, "" none.
+ */
+export interface AppColor {
+  color: Color;
+}
+/**
+ * BotChannel is a channel a Bot is explicitly joined to, returned on App.Channels.
+ */
+export interface BotChannel {
+  id: string;
+  name: string;
+  avatar?: string;
 }
 /**
  * AppOwner is a computer's or Bot's owner: a login of this node, by its ID and its name now.
@@ -1487,6 +1509,12 @@ export interface Invite {
  */
 export interface NewApp {
   name: string;
+  /**
+   * Color: its colour (AppColor). Decor: a decor card (id, agentName or name) whose agentName,
+   * colour and picture it is made with, copied once; Name and Color said win over the card's.
+   */
+  color?: Color;
+  decor?: string;
   /**
    * Secret: an agent's call (202, a need a person allows): the credential its TOKEN is stored
    * as, never shown to it (ir run --secret); none said: <NAME>_TOKEN.
@@ -2276,9 +2304,24 @@ export interface ChannelMembers {
    * Apps, Logins: who its people are (docs/channels.md "人"), as its Iridium names them: each
    * app with one of its logins, or all of them, among the people (no computer: none is
    * invited), and those logins. What a wake-up's list of senders is made of.
+   * Bots: Bot members explicitly joined to this channel (local and cross-Link), newest first.
    */
   apps: ChannelApp[];
   logins: ChannelLogin[];
+  bots?: ChannelBot[];
+}
+/**
+ * ChannelBot is a Bot explicitly joined to a channel, local or from a linked Iridium.
+ */
+export interface ChannelBot {
+  app: string;
+  id: string;
+  name: string;
+  avatar?: string;
+  member: string;
+  node?: string;
+  online: boolean;
+  createdAt?: number /* int64 */;
 }
 /**
  * ChannelApp is an app among a channel's people, by its ID (a node's is its node ID: docs/node.md

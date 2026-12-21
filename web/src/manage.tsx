@@ -42,7 +42,7 @@ import { accessQ, HostRoster, isPersonLogin, linkAccessQ, MachineRoster, TIER_KE
 import { ask, tellTint, useApp } from "./irapp";
 import { install, useInstall } from "./install";
 import { api, write } from "./api/client";
-import { AllHarness, type ActorInfo, type ActorList, type Agent, type AgentQuota, type App, type Computer, type ExecAgent, type Joined, type LinkDirectPatch, type LinkDirectSettings, type Login, type MachineMember, type Need, type PendingInvite, type SecretInfo, type ServerLink } from "./api/types.gen";
+import { AllHarness, type ActorInfo, type ActorList, type Agent, type AgentQuota, type App, type Computer, type ExecAgent, type Joined, type LinkDirectPatch, type LinkDirectSettings, type Login, type MachineMember, type Need, type PendingInvite, type SecretInfo, type ServerLink, type Color, type Role } from "./api/types.gen";
 import { AddComputer, ComputerFolders, joinCodeAhead, clock, ofWeb, PasskeyList, passkeysQ, Rename, usePasskeys, revoke, systems, useFacePick, useGrant } from "./apps";
 import { MainKey, SecondKey } from "./card";
 import { ConfirmCard } from "./confirms";
@@ -52,7 +52,7 @@ import { adminBash, canUseAll, isComputer, isMaster, manages as managesApps, NO_
 import { modeName } from "./modes";
 import { Pills } from "./pills";
 import { setTint, type Tint, useTint } from "./tint";
-import { ColorDots } from "./colors";
+import { ColorDots, Marked } from "./colors";
 import { colorVar } from "./tagcolor";
 import { mayShell } from "./tty/open";
 import { TermRows } from "./tty/rows";
@@ -70,8 +70,9 @@ import type { Program } from "./programs";
 import { planName, useQuota } from "./quota";
 import { StorageRows, storageQ } from "./storage";
 import { ahead, useAhead } from "./prefetch";
-import { openHome, type SettingsTab } from "./route";
-import { rolePeers, rolesBoardAhead, useRoles } from "./roles";
+import { go, openHome, type SettingsTab } from "./route";
+import { isDecor, rolePeers, rolesBoardAhead, useRoles } from "./roles";
+import { Choose } from "./choose";
 import { onRolesOpen, roleShown, showRole } from "./rolesopen";
 import { RoleBoard } from "./roleboard";
 import { secretNow, showSecret, useSecret } from "./secrets";
@@ -1747,6 +1748,7 @@ function BotsPage({ apps, appLogins, focusBot }: { apps: App[]; appLogins: (id: 
   const me = useMe().data;
   const manages = managesApps(me);
   const nav = useContext(Nav);
+  const sorted = [...apps].sort((a, b) => (b.createdAt ?? 0) - (a.createdAt ?? 0) || a.id.localeCompare(b.id));
   return (
     <div className="flex flex-col">
       <Head
@@ -1761,11 +1763,11 @@ function BotsPage({ apps, appLogins, focusBot }: { apps: App[]; appLogins: (id: 
         }
       />
       <Block>
-        {apps.length === 0 ? (
+        {sorted.length === 0 ? (
           <p className="m-0 px-2.5 py-2 text-xs text-ink-3">{t("manage.none")}</p>
         ) : (
           <div className="flex flex-col gap-1">
-            {apps.map((a) => (
+            {sorted.map((a) => (
               <BotFoldCard key={a.id} a={a} logins={appLogins(a.id)} defaultOpen={focusBot === a.id} />
             ))}
           </div>
@@ -1778,8 +1780,20 @@ function BotsPage({ apps, appLogins, focusBot }: { apps: App[]; appLogins: (id: 
 function BotFoldCard({ a, logins, defaultOpen }: { a: App; logins: Login[]; defaultOpen?: boolean }) {
   const me = useMe().data;
   const qc = useQueryClient();
+  const canEdit = !!me && (me.admin || a.owner?.id === me.login);
   const face = useFacePick((b) => api.profile({ avatar: b }, a.id).then(() => qc.invalidateQueries({ queryKey: ["apps"] })));
   const [saving, setSaving] = useState(false);
+  const [allChannels, setAllChannels] = useState(false);
+  // Its colour as picked, before the list says it again.
+  const [color, setColor] = useState<Color | "">(a.color ?? "");
+  const paint = (c: Color | "") => {
+    const was = color;
+    setColor(c);
+    api.appColor(a.id, c).then(
+      () => qc.invalidateQueries({ queryKey: ["apps"] }),
+      (e) => (setColor(was), toast(t("role.colour"), { error: true, description: errText(e) })),
+    );
+  };
   const sure = useSure(() => void revoke(qc, a.id, a.name));
   const external = !a.host && !a.web && !isComputer(a) && a.type !== "iridium";
   const secret = useSecret();
@@ -1802,6 +1816,9 @@ function BotFoldCard({ a, logins, defaultOpen }: { a: App; logins: Login[]; defa
     }
   };
   const off = !a.online && !a.runAs;
+  const channels = a.channels ?? [];
+  const shownChannels = allChannels ? channels : channels.slice(0, 4);
+  const ownerAvatar = (useApps().data?.logins ?? []).find((l) => l.id === a.owner?.id)?.avatar;
   return (
     <>
       {face.crop}
@@ -1812,41 +1829,50 @@ function BotFoldCard({ a, logins, defaultOpen }: { a: App; logins: Login[]; defa
         defaultOpen={!!defaultOpen || !!tok}
         bodyClass="pr-3 pb-3 pl-3 sm:pl-[52px]"
         head={
-          <>
+          <span className="flex min-h-[36px] min-w-0 flex-1 items-center gap-2.5">
             <span className={cn("inline-flex shrink-0 rounded-full transition-[opacity,filter] duration-(--dur-2)", off && "opacity-50 grayscale")}>
-              <Avatar src={a.avatar} name={a.name} size={FACE} />
+              <Avatar src={a.avatar} name={a.name} size={FACE} type="bot" />
             </span>
             <span className="flex min-w-0 flex-1 flex-col">
-              <span className={cn("truncate text-sm leading-5", off && "text-ink-3")}>{a.name}</span>
+              <span className={cn("flex min-w-0 text-sm leading-5", off && "text-ink-3")}>
+                <Marked color={a.color || undefined}>{a.name}</Marked>
+              </span>
               <span className="no-bar flex h-[18px] items-center gap-2 overflow-x-auto text-[11.5px] whitespace-nowrap text-ink-3">
-                <PeerSeen a={a} />
-                {a.owner && <span>{t("actors.creator", { name: a.owner.name })}</span>}
+                <span>{a.online ? t("bot.online") : t("bot.offline")}</span>
+                <span>{a.owner ? t("actors.creator", { name: a.owner.name }) : t("bot.noOwner")}</span>
               </span>
             </span>
             {a.runAs ? <RunPill holder={a.runAs} /> : a.online ? <span className="size-1.5 shrink-0 rounded-full bg-run" aria-hidden /> : null}
-          </>
+          </span>
         }
       >
-        {me?.admin && (
+        {canEdit && (
           <div className="flex items-center gap-2.5 px-2 py-1.5">
-            <AvatarKey label={t("term.avatar")} onClick={face.open} src={a.avatar} name={a.name} size={28} />
+            <AvatarKey label={t("term.avatar")} onClick={face.open} src={a.avatar} name={a.name} size={32} type="bot" />
             <Name id={a.id} name={a.name} />
           </div>
         )}
-        {a.owner && (
-          <Field label={t("actors.creatorLabel")}>
-            <span className="flex items-center gap-1.5 text-sm">
-              <Avatar src={(useApps().data?.logins ?? []).find((l) => l.id === a.owner?.id)?.avatar} name={a.owner.name} size={18} pattern={a.owner.id} />
-              <span>{a.owner.name}</span>
-            </span>
+        {canEdit && (
+          <Field label={t("role.colour")}>
+            <ColorDots value={color || undefined} onChange={paint} />
           </Field>
         )}
+        <Field label={t("actors.creatorLabel")}>
+          {a.owner ? (
+            <span className="flex items-center gap-1.5 text-sm">
+              <Avatar src={ownerAvatar} name={a.owner.name} size={18} pattern={a.owner.id} />
+              <span>{a.owner.name}</span>
+            </span>
+          ) : (
+            <span className="text-sm text-ink-3">{t("bot.noOwner")}</span>
+          )}
+        </Field>
         {a.runAs && (
           <Field label={t("actors.runAccess")}>
             <RunPill holder={a.runAs} showChannel />
           </Field>
         )}
-        {me?.admin && (
+        {canEdit && (
           <>
             <Field label={t("manage.endpoint")}>
               <span className="min-w-0 truncate font-mono text-xs text-ink-2 select-all">{origin}</span>
@@ -1876,6 +1902,27 @@ function BotFoldCard({ a, logins, defaultOpen }: { a: App; logins: Login[]; defa
             )}
           </>
         )}
+        {channels.length > 0 && (
+          <Field label={t("bot.channels")}>
+            <div className="flex min-w-0 flex-wrap items-center gap-1">
+              {shownChannels.map((ch) => (
+                <button
+                  key={ch.id}
+                  type="button"
+                  onClick={() => go({ name: "chat", id: ch.id })}
+                  className="g-press flex h-6 max-w-44 items-center gap-1 rounded-md px-2 text-xs text-ink-2 hover:g-picked hover:text-ink"
+                >
+                  <span className="truncate">{ch.name || ch.id}</span>
+                </button>
+              ))}
+              {!allChannels && channels.length > 4 && (
+                <button type="button" onClick={() => setAllChannels(true)} className="g-press h-6 rounded-md px-2 text-xs text-ink-3 hover:g-picked hover:text-ink">
+                  {t("bot.moreChannels", { n: channels.length - 4 })}
+                </button>
+              )}
+            </div>
+          </Field>
+        )}
         {me?.admin && external && (
           <Field label={t("apps.managedLogins")}>
             <Switch label={t("apps.managedLogins")} on={!!a.managedLogins} disabled={saving} onChange={(on) => void toggleManaged(on)} />
@@ -1899,10 +1946,10 @@ function BotFoldCard({ a, logins, defaultOpen }: { a: App; logins: Login[]; defa
             ))}
           </div>
         )}
-        {me?.admin && (
+        {canEdit && (
           <div className="mt-2 flex justify-end border-t border-edge pt-2">
             <button type="button" onClick={sure.press} onBlur={sure.disarm} className={cn("g-press h-7 rounded-md px-2.5 text-xs text-err hover:bg-err/10", sure.armed && "g-picked font-medium")}>
-              {sure.armed ? t("term.revokeSure") : t("apps.deleteApp")}
+              {sure.armed ? t("bot.deleteSure") : t("bot.delete")}
             </button>
           </div>
         )}
@@ -2263,11 +2310,22 @@ function PasskeysFold({ login }: { login: Login }) {
  *  done: the row made ("p:…"). */
 function NewApp({ done }: { done: (row?: string) => void }) {
   const qc = useQueryClient();
+  const me = useMe().data;
   const [name, setName] = useState("");
+  const [color, setColor] = useState<Color | "">("");
   const [busy, setBusy] = useState(false);
   // Its face, picked (and cropped) before it is made: given to it as it is made.
   const [face, setFace] = useState<{ blob: Blob; url: string } | null>(null);
   const pick = useFacePick(async (b) => setFace((old) => (old && URL.revokeObjectURL(old.url), { blob: b, url: URL.createObjectURL(b) })));
+  // A decor card: its name, colour and picture filled in; the picture copied as it is made.
+  const decors = useRoles().filter(isDecor);
+  const [decor, setDecor] = useState<Role | null>(null);
+  const take = (id: string) => {
+    const d = decors.find((r) => r.id === id) ?? null;
+    setDecor(d);
+    if (d?.agentName) setName(d.agentName);
+    setColor(d?.color ?? "");
+  };
   const ready = !!name.trim();
   const make = async () => {
     if (!ready) return;
@@ -2275,7 +2333,7 @@ function NewApp({ done }: { done: (row?: string) => void }) {
     try {
       // A face still being cropped: as it is framed (not lost for want of 完成).
       const avatar = (await pick.finish()) ?? face?.blob;
-      const tok = await api.makeApp(name.trim());
+      const tok = await api.makeApp(name.trim(), { ...(color ? { color } : {}), ...(decor ? { decor: decor.id } : {}) });
       if (avatar) await api.profile({ avatar }, tok.app.id).catch((e) => toast(t("term.avatar"), { error: true, description: errText(e) }));
       showSecret({ token: tok, at: HERE });
       await qc.invalidateQueries({ queryKey: ["apps"] });
@@ -2293,13 +2351,34 @@ function NewApp({ done }: { done: (row?: string) => void }) {
         void make();
       }}
     >
-      <Head avatar={<AvatarKey label={t("term.avatar")} onClick={pick.open} src={face?.url} name={name.trim() || "?"} size={40} />} name="Satori Bot" />
+      <Head avatar={<AvatarKey label={t("term.avatar")} onClick={pick.open} src={face?.url ?? decor?.avatar} name={name.trim() || "?"} size={40} type="bot" />} name={t("bot.newTitle")} />
       {pick.crop}
       {pick.input}
       <Block>
+        {decors.length > 0 && (
+          <Field label={t("bot.decor")}>
+            <Choose
+              value={decor?.id ?? ""}
+              label={t("bot.decor")}
+              onChange={take}
+              options={[{ value: "", label: t("manage.none") }, ...decors.map((d) => ({ value: d.id, label: d.agentName || d.id, ...(d.folder ? { group: d.folder } : {}) }))]}
+            />
+          </Field>
+        )}
         <Field label={t("term.name")}>
           <input autoFocus={fine()} value={name} maxLength={32} onChange={(e) => setName(e.target.value)} aria-label={t("term.name")} className="no-ring h-9 w-full min-w-0 rounded-md g-field px-2.5 text-sm" />
         </Field>
+        <Field label={t("role.colour")}>
+          <ColorDots value={color || undefined} onChange={setColor} />
+        </Field>
+        {me && (
+          <Field label={t("actors.creatorLabel")}>
+            <span className="flex items-center gap-1.5 text-sm text-ink-2">
+              <Avatar src={me.avatar} name={me.name} size={18} pattern={me.id} />
+              <span>{me.name}</span>
+            </span>
+          </Field>
+        )}
       </Block>
       <div className="flex justify-end gap-2 pt-3">
         <SecondKey onClick={() => done()}>{t("me.cancel")}</SecondKey>

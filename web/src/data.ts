@@ -342,7 +342,16 @@ export function useWhoList(): Who[] {
   // Not come yet: the one kept from the page before.
   const was = useMemo(() => kept<Who[]>(WHO_KEY) ?? NO_WHO, []);
   // The same list while the apps are the same: what is drawn from it is not drawn again each time.
-  const now = useMemo(() => (d ? [...d.apps.filter((a) => !a.web).map((a) => ({ id: appPrefix(a), name: a.name, avatar: a.avatar, device: a.device, host: a.host, type: a.type })), ...d.logins.map((l) => ({ id: loginID(l, d.apps), name: l.name, avatar: l.avatar, device: l.device, web: true }))] : undefined), [d]);
+  // A Bot's colour, on its app and on its logins.
+  const now = useMemo(() => {
+    if (!d) return undefined;
+    const color = new Map(d.apps.flatMap((a) => (a.color ? [[a.id, a.color] as const] : [])));
+    const tint = (app?: string) => (app && color.get(app) ? { color: color.get(app) } : {});
+    return [
+      ...d.apps.filter((a) => !a.web).map((a) => ({ id: appPrefix(a), name: a.name, avatar: a.avatar, device: a.device, host: a.host, type: a.type, ...tint(a.id) })),
+      ...d.logins.map((l) => ({ id: loginID(l, d.apps), name: l.name, avatar: l.avatar, device: l.device, web: true, ...tint(l.app) })),
+    ];
+  }, [d]);
   useEffect(() => void (now && keep(WHO_KEY, now)), [now]);
   return now ?? was;
 }

@@ -35,9 +35,9 @@ func (s *Server) appRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("DELETE /v1/internal/local/login", s.localLogout)
 	mux.HandleFunc("PUT /v1/internal/me/profile", func(w http.ResponseWriter, r *http.Request) { s.gate().ServeProfile(w, r, "") })
 	// Another's: who manages only (the gate checks, by Config.Manager).
-	// A computer's: its owner's too (owncomputer.go).
+	// A computer's or Bot's: its owner's too (owncomputer.go).
 	mux.HandleFunc("PUT /v1/internal/apps/{id}/profile", func(w http.ResponseWriter, r *http.Request) {
-		if c := callerOf(r); !s.manager(c) && s.ownComputer(c, r.PathValue("id")) {
+		if c := callerOf(r); !s.manager(c) && (s.ownComputer(c, r.PathValue("id")) || s.ownBot(c, r.PathValue("id"))) {
 			s.gate().ServeProfileOf(w, r, r.PathValue("id"))
 			return
 		}
@@ -58,8 +58,8 @@ func (s *Server) appRoutes(mux *http.ServeMux) {
 	// The face of another app's login (this node's are the gate's: PUT apps/{id}/profile): a non-guest
 	// person gives or takes it; anyone sees it where the login speaks.
 	mux.HandleFunc("GET /v1/internal/apps/{id}/logins/{login}/avatar", s.loginAvatarGet)
-	mux.HandleFunc("PUT /v1/internal/apps/{id}/logins/{login}/avatar", s.admin(s.loginAvatarPut))
-	mux.HandleFunc("DELETE /v1/internal/apps/{id}/logins/{login}/avatar", s.admin(s.loginAvatarPut))
+	mux.HandleFunc("PUT /v1/internal/apps/{id}/logins/{login}/avatar", s.approverOr(func(c caller, r *http.Request) bool { return s.ownBot(c, r.PathValue("id")) }, s.loginAvatarPut))
+	mux.HandleFunc("DELETE /v1/internal/apps/{id}/logins/{login}/avatar", s.approverOr(func(c caller, r *http.Request) bool { return s.ownBot(c, r.PathValue("id")) }, s.loginAvatarPut))
 	// An app's own login's face, given by the app itself with its TOKEN (another Iridium's, for
 	// the roles it offers here: internal/link showFaces).
 	mux.HandleFunc("PUT /v1/internal/me/logins/{login}/avatar", s.ownLoginAvatarPut)
@@ -384,6 +384,9 @@ func (s *Server) apps(w http.ResponseWriter, r *http.Request) {
 				a.PendingOffer = s.pendingLinkOfferOf(a.ID)
 			}
 		}
+		if s.isBotApp(a.ID) && (manages || s.ownBot(c, a.ID)) {
+			a.Channels = s.botJoinedChannels(c, a.ID)
+		}
 		visible = append(visible, a)
 	}
 	out.Apps = visible
@@ -406,6 +409,16 @@ func (s *Server) apps(w http.ResponseWriter, r *http.Request) {
 			}
 		} else if !s.hasAll(c) {
 			out = s.sharedApps(c, out)
+		}
+		if !manages {
+			for i := range out.Apps {
+				if !s.ownBot(c, out.Apps[i].ID) {
+					continue
+				}
+				if j := slices.IndexFunc(full.Apps, func(a api.App) bool { return a.ID == out.Apps[i].ID }); j >= 0 {
+					out.Apps[i].Channels = full.Apps[j].Channels
+				}
+			}
 		}
 		// Its own row with its passkeys' count, as the whole list has it.
 		for i, l := range out.Logins {
@@ -614,7 +627,7 @@ func publicApps(in api.Apps, self string) api.Apps {
 	out := api.Apps{Apps: make([]api.App, 0, len(in.Apps)), Logins: []api.Login{}, Invites: []api.PendingInvite{}}
 	for _, a := range in.Apps {
 		out.Apps = append(out.Apps, api.App{ID: a.ID, Name: a.Name, Type: a.Type, Avatar: a.Avatar, Host: a.Host, Web: a.Web,
-			Online: a.Online, Updating: a.Updating, Connections: a.Connections, LastSeenAt: a.LastSeenAt, Device: a.Device, Computer: a.Computer, Owner: a.Owner, Users: a.Users,
+			Online: a.Online, Updating: a.Updating, Connections: a.Connections, CreatedAt: a.CreatedAt, LastSeenAt: a.LastSeenAt, Device: a.Device, Computer: a.Computer, Owner: a.Owner, Users: a.Users,
 			ManagedLogins: a.ManagedLogins, RunAs: a.RunAs,
 			Version: a.Version, Old: a.Old, Received: a.Received, LinkGrant: a.LinkGrant, PendingAsk: a.PendingAsk, PendingOffer: a.PendingOffer})
 	}
@@ -1338,6 +1351,14 @@ func (s *Server) ownLoginAvatarPut(w http.ResponseWriter, r *http.Request) {
 	if !good {
 		return
 	}
+	if sole, ok := s.singleBotLogin(c.App); ok && sole == login {
+		if _, err := s.gate().UpdateProfile(c.App, gate.Profile{Avatar: img}); err != nil {
+			s.gateDone(w, r, err)
+			return
+		}
+		reply(w, http.StatusOK, map[string]any{"ok": true})
+		return
+	}
 	if err := s.changeLogin(c.App, login, loginChange{avatar: img, version: v}); err != nil {
 		s.fault(w, r, err)
 		return
@@ -1359,6 +1380,14 @@ func (s *Server) loginAvatarPut(w http.ResponseWriter, r *http.Request) {
 		if !good {
 			return
 		}
+	}
+	if sole, ok := s.singleBotLogin(app); ok && sole == login {
+		if _, err := s.gate().UpdateProfile(app, gate.Profile{Avatar: change.avatar, RemoveAvatar: change.removeAvatar}); err != nil {
+			s.gateDone(w, r, err)
+			return
+		}
+		reply(w, http.StatusOK, map[string]any{"ok": true})
+		return
 	}
 	if err := s.changeLogin(app, login, change); err != nil {
 		s.fault(w, r, err)
