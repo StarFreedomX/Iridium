@@ -104,8 +104,8 @@ func TestLinkUpdatingNoticeAndForwardErrors(t *testing.T) {
 	if err := json.Unmarshal(b.s.nodeRowsFor(caller{Identity: b.s.gate().Host()}), &nrUpdating); err != nil {
 		t.Fatalf("unmarshal nodeRowsFor(updating): %v", err)
 	}
-	if nrUpdating.Nodes[a.s.self] != "updating" {
-		t.Fatalf("nodeRowsFor(updating).Nodes[%s] = %q, want updating", a.s.self, nrUpdating.Nodes[a.s.self])
+	if nrUpdating.Nodes[a.s.self] != api.NodeStateUpdating {
+		t.Fatalf("nodeRowsFor(updating).Nodes[%s] = %q, want %q", a.s.self, nrUpdating.Nodes[a.s.self], api.NodeStateUpdating)
 	}
 
 	// Forwarded upload & Satori message.create must return 503 node_updating with Retry-After: 1.
@@ -130,8 +130,8 @@ func TestLinkUpdatingNoticeAndForwardErrors(t *testing.T) {
 	if err := json.Unmarshal(b.s.nodeRowsFor(caller{Identity: b.s.gate().Host()}), &nrOnline); err != nil {
 		t.Fatalf("unmarshal nodeRowsFor(online): %v", err)
 	}
-	if nrOnline.Nodes[a.s.self] != "online" {
-		t.Fatalf("nodeRowsFor(online).Nodes[%s] = %q, want online", a.s.self, nrOnline.Nodes[a.s.self])
+	if nrOnline.Nodes[a.s.self] != api.NodeStateOnline {
+		t.Fatalf("nodeRowsFor(online).Nodes[%s] = %q, want %q", a.s.self, nrOnline.Nodes[a.s.self], api.NodeStateOnline)
 	}
 
 	// Compare with an ordinary disconnect (no PrepareLinkRestart): C stops silently, D must see
@@ -156,8 +156,8 @@ func TestLinkUpdatingNoticeAndForwardErrors(t *testing.T) {
 	if err := json.Unmarshal(d.s.nodeRowsFor(caller{Identity: d.s.gate().Host()}), &nrOffline); err != nil {
 		t.Fatalf("unmarshal nodeRowsFor(offline): %v", err)
 	}
-	if nrOffline.Nodes[c.s.self] != "offline" {
-		t.Fatalf("nodeRowsFor(offline).Nodes[%s] = %q, want offline", c.s.self, nrOffline.Nodes[c.s.self])
+	if nrOffline.Nodes[c.s.self] != api.NodeStateOffline {
+		t.Fatalf("nodeRowsFor(offline).Nodes[%s] = %q, want %q", c.s.self, nrOffline.Nodes[c.s.self], api.NodeStateOffline)
 	}
 	code, _, body = postWeb(t, d, "/v1/internal/sessions/"+url.PathEscape(c.s.self+"/ch1")+"/uploads", api.NewUpload{Name: "a.txt", Size: 5})
 	if code != http.StatusConflict || !strings.Contains(body, `"offline"`) {

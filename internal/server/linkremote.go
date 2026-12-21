@@ -1526,15 +1526,15 @@ func (s *Server) nodeRowsFor(c caller) []byte {
 		updating := s.nodeUpdating(app)
 		online := !updating && s.nodeOnline(app)
 		if out.Nodes == nil {
-			out.Nodes = make(map[string]string)
+			out.Nodes = make(map[string]api.NodeState)
 		}
 		switch {
 		case online:
-			out.Nodes[app] = "online"
+			out.Nodes[app] = api.NodeStateOnline
 		case updating:
-			out.Nodes[app] = "updating"
+			out.Nodes[app] = api.NodeStateUpdating
 		default:
-			out.Nodes[app] = "offline"
+			out.Nodes[app] = api.NodeStateOffline
 		}
 		gs, gLive, gWarm := cachedRemoteView(s, c, app, online, now, "guild.list", func(n *remoteNode) []satori.Guild { return n.Guilds })
 		cs, cLive, cWarm := cachedRemoteView(s, c, app, online, now, "channel.list", func(n *remoteNode) []satori.Channel { return n.Channels })

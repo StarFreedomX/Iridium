@@ -3063,6 +3063,13 @@ export interface Guilds {
   order?: string[];
 }
 /**
+ * NodeState is a linked node's live connection state carried in NodeRows.Nodes.
+ */
+export const NodeStateOnline = "online";
+export const NodeStateUpdating = "updating";
+export const NodeStateOffline = "offline";
+export type NodeState = typeof NodeStateOnline | typeof NodeStateUpdating | typeof NodeStateOffline;
+/**
  * NodeRows is the carried state "noderows": the folder groups and channels that linked Iridiums
  * share with this viewer, filtered to what the viewer may see.
  */
@@ -3070,10 +3077,10 @@ export interface NodeRows {
   guilds: Workspace[];
   channels: Session[];
   /**
-   * Nodes carries each visible linked node's connection state ("online", "updating", "offline")
-   * in the same WebSocket frame as Guilds/Channels, avoiding transient flashes before /apps refreshes.
+   * Nodes carries each visible linked node's live connection state in the same WebSocket frame
+   * as Guilds/Channels, avoiding transient flashes before /apps refreshes.
    */
-  nodes?: { [key: string]: string};
+  nodes?: { [key: string]: NodeState};
 }
 /**
  * FolderMark is what was put on a folder by hand, by its path as grouped (Session's cwd, or

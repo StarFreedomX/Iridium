@@ -48,11 +48,14 @@ Iridium 已有可复用的基础，并非从零开始：
 
 1. **在现有 peer 连接上发预告（`POST /v1/internal/link/updating`）**
    - **为什么是 HTTP 路由**：Iridium 的 Link 层没有自定义二进制控制帧，所有节点间控制信令都是在已建立的 `yamux` peer 连接上开一条普通 HTTP 流（与 `POST /v1/internal/link/direct` 同机制：`internal/link/direct.go:798`、`internal/server/linkpeer.go:22-35`）。
-   - **只出站拨号 / 只入站接收如何双向都能发**：`internal/link/peer.go:172-174` 的 `peerDial` 对 `<app>.app.invalid` 直接调用 `m.PeerDial(ctx, app)`，在**当前已连着的 `yamux.Session` 上开流**；无论哪一侧发起的 WebSocket（公网或直连）、无论对端有无公网地址或反向 Link 配置，都能直接 `POST http://<app>.app.invalid/v1/internal/link/updating`（无需公网地址，无需反向 TOKEN）。接收端由 `ServePeer`（`internal/server/linkpeer.go:75`）注入 `gate.AsApp(r, app)`，路由按 `gate.PeerApp(r)` + `isNode(info)` 鉴权（与 `linkDirect` 完全一致），返回 `204 No Content`。
+   - **只出站拨号 / 只入站接收如何双向都能发**：`internal/link/peer.go:172-174` 的 `peerDial` 对 `<app>.app.invalid` 直接调用 `m.PeerDial(ctx, app)`，在**当前已连着的 `yamux.Session` 上开流**；无论哪一侧发起的 WebSocket（公网或直连）、无论对端有无公网地址或反向 Link 配置，都能直接 `POST http://<app>.app.invalid/v1/internal/link/updating`（无需公网地址，无需反向 TOKEN）。接收端由 `ServePeer`（`internal/server/linkpeer.go:75`）注入 `gate.AsApp(r, app)`，路由通过与 `linkDirect` 共用的 `s.peerApp(r)` 按 `gate.PeerApp(r)` + `isNode(info)` 鉴权，返回 `204 No Content`。
    - **权限表与帮助登记（来源：#39.5）**：
      - `internal/server/access_table_test.go`（与 `linkDirect` 第 109 行同模式）：登记 `"POST internal/link/updating": {}`（仅 peer 连接 `gate.PeerApp` 可调用，其余六类调用方全拒绝）；
      - `internal/irhelp/api.txt`（与 `linkDirect` 第 247 行同模式）：以 `! ` 隐藏前缀登记 `! POST internal/link/updating {} -> 204 ...`（不出现在 agent 的 `ir api help` 中，同时通过路由覆盖检查）。
-   - **触发与收口**：节点即将重启时（`Updater` 执行 `Restart` / `RestartOnDisk` / `PrepareLinkRestart`）向所有在线 peer 并发 POST `{}`（单次超时 1.5s，不阻塞重启），随后主动 `GoAway` + 关闭 peer 连接，消除 15s 半开僵尸连接（G2）。桌面端自更新通过本机 daemon 的 `RestartOnDisk` 或关机前钩子走同一入口。
+   - **触发、收口与停机防回连**：
+     - Linux daemon 更新的 `restartAsk`（`cmd/iridium/main.go`）直接调用 `s.PrepareLinkRestart()`；本机运行期停止/替换 daemon 的强停路径（`internal/desktop/runtime.go` 的 `beforeKill` / `prepareLocalRestart`）通过本机 unix socket 调用 `POST /v1/internal/update/runtime?prepare=1&pid=<pid>`（`pid` 必填，与非 `prepare` 路径共用同一校验）触发同一 `PrepareLinkRestart()`。桌面端 GUI 的 `relaunch()` 仅重启窗口进程、不动本机 daemon，不触发此钩子。
+     - `PrepareLinkRestart` 先置 `s.restarting = true`，再经 `m.NotifyUpdating()` 向所有在线 peer 并发 POST `{}`（单次超时 1.5s，不阻塞重启）并调用 `m.Close()` 关闭现有 peer 连接、停止本端出站重拨（消除 15s 半开僵尸连接，G2）。
+     - 在旧进程尚未彻底退出前的优雅关机窗口内，`linkPeerAccept` 见 `s.restarting` 为真一律通过与 `front.go` 共用的 `startingJSON(w)` 返回 `503 {"code":"starting"}` + `Retry-After: 1`，防止对端 `drivePeer` 1s 重拨重新接回旧进程并误清 `updating`。
 2. **单一 setter 与单一计时器（来源：#31.1、#31.2、#39.2）**
    - 主动预告（`POST /v1/internal/link/updating`）和被动兜底（`drivePeer` 在 `internal/link/peer.go:498` 收到 `handoff.Starting(resp)`）**共用同一个 setter** `m.MarkUpdating(app)`：
      - 将 `updatingUntil[app]` 设为 `now + sessions.ReconnectGrace`（1 分钟），起/重置该 `app` 的单次到期定时器；
@@ -69,7 +72,7 @@ Iridium 已有可复用的基础，并非从零开始：
      }
      ```
    - `loadFar()` 解码时先按该结构解；若 `deadlines` 和 `updating` 均为空，则做一次回退解码为旧版 `map[string]time.Time`（仅作 `deadlines`），不加版本分支。未过期的 `updating` 经 `m.RestoreUpdating` 恢复进 `link.Manager`。
-4. **API 字段与错误码**
+4. **API 字段、同帧推送与错误码**
    - `api.App`（`internal/api/apps.go`）与 `api.ServerLink`（`internal/api/links.go`）新增字段（并同步 `web/src/api/types.gen.ts`）：
      ```go
      Updating bool `json:"updating,omitempty"`
@@ -78,7 +81,8 @@ Iridium 已有可复用的基础，并非从零开始：
      ```json
      { "id": "n_otae", "name": "otae", "type": "iridium", "online": false, "updating": true }
      ```
-     仅当 `!online` 且处于 `updatingUntil` 窗口内时为 `true`；`publicApps` 同样透传。
+     当 `s.nodeUpdating(app)` 为真时统一输出 `Online: false, Updating: true`（避免旧 `/v1/events` 流尚未收尾时 `Online` 与 `Updating` 竞态）；`publicApps` 同样透传。
+   - **同帧节点状态（`api.NodeRows.Nodes`）**：为避免 WebSocket 推送 `noderows` 先于 `GET /v1/internal/apps` 返回（5–20ms 窗口）导致侧栏闪「已断开」或「同步中」，`api.NodeRows`（`internal/api/discover.go`）新增 `Nodes map[string]NodeState \`json:"nodes,omitempty"\``（联合类型 `"online" | "updating" | "offline"`）。`nodeRowsFor`（`internal/server/linkremote.go`）按与 `routes_apps.go` 相同的 `nodeUpdating` / `nodeOnline` 逻辑同帧写入；前端 `fromServerNodeRows` 透传该字段，`slimNodeRows` 持久化到本地快照时将其剥离。
    - 转发错误码：`linknode.go`、`linkremote.go`、`linkuploads.go` 与 `satoriBackend.Fault` 在遇到 `ErrOffline` / `errOffline` 且 `s.nodeUpdating(app)` 为真时，返回：
      - HTTP `503 Service Unavailable`，响应头 `Retry-After: 1`
      - Body：`{"code":"node_updating","message":"<node> is updating"}`（普通离线照常 `409 offline`）。
@@ -90,15 +94,15 @@ Iridium 已有可复用的基础，并非从零开始：
 
 | 位置 | 现有代码位置 | `!online && updating` | 真断开（`!online && !updating`） |
 | --- | --- | --- | --- |
-| 侧栏远端组 | `web/src/nodebadge.tsx:120` `NodeGroupState` | `t("top.updating")`（`更新中`；连上后走已有 `同步中` → 消失） | 照常 `已断开` |
-| 侧栏远端频道行 | `web/src/sidebar.tsx:2324-2378` | 现有灰点（不画离线红点，不新造呼吸动画），Tooltip 标 `更新中` | 照常离线灯 + `已断开` |
-| 远端 Agent 位置标 | `web/src/chat/away.tsx:69-70` `Where` | 灰点 + `更新中` | 照常红点 `已断开` |
-| 远端 Agent 干活行 | `web/src/chat/work.tsx:439,608` | 原 `work.reaching` 位置在关联节点 `updating` 时显示 `连接中（应用更新）`（覆盖 G3，消除 60s 静默等待感） | 照常 `连接中` / `Where` 标 `已断开` |
-| 远端频道空屏加载 | `web/src/chat/channel/page.tsx:688-693` | 复用原居中 `<p>` 位：节点 `updating` 且尚无行/消息时显示 `连接中（应用更新）`（不误报 `chat.gone`） | 照常原逻辑 |
-| 组/频道资料卡、Link 管理页、文件浏览器 | `groupcard.tsx:327`, `channelcard.tsx:199`, `manage.tsx:2538`, `filebrowser.tsx:147` | 复用原有状态位显示灰点 `更新中` | 照常 `已断开` |
-| 桌面端 Rail 封面 | `internal/desktop/side.go:133,183-184`, `rail.go:614`, `words.go` | `side.go` 遇 `handoff.ErrStarting` 标 `starting`，封面原 `连接中` 改为 `连接中（应用更新）` | 照常 `连接中` / `重试` |
+| 侧栏远端组 | `web/src/nodebadge.tsx` `NodeGroupState`、`web/src/sidebar.tsx` | `t("top.updating")`（`更新中`，整组置灰并禁用「+」；重连暖缓存期间保留置灰与禁用「+」并标 `同步中` → 完成后恢复） | 照常 `已断开` |
+| 侧栏远端频道行 | `web/src/sidebar.tsx` `SessionRow` | `LINK_COLOR.updating` 灰点（不画离线红点，不新造呼吸动画），Tooltip 标 `更新中` | 照常离线灯 + `已断开` |
+| 远端 Agent 位置标 | `web/src/chat/away.tsx` `Where` | 灰点 + `更新中` | 照常红点 `已断开` |
+| 远端 Agent 干活行 | `web/src/chat/work.tsx` `ReachLabel` | 合并单一 `ReachLabel({ updating, reached })`；关联节点 `updating` 时在原位显示 `连接中（应用更新）`（覆盖 G3，消除 60s 静默等待感） | 照常 `连接中` / `Where` 标 `已断开` |
+| 远端频道空屏加载 | `web/src/chat/channel/page.tsx` | 复用原居中 `<p>` 位：节点 `updating` 且尚无行/消息时显示 `连接中（应用更新）`（不误报 `chat.gone`） | 照常原逻辑 |
+| 组/频道资料卡、新建频道组选择、Link 管理页、文件浏览器 | `groupcard.tsx`, `channelcard.tsx`, `newchannel.tsx`, `manage.tsx`, `filebrowser.tsx` | 复用 `nodeIn(id, apps, nodeRows)` 与 `nodeStateText(node)` 显示灰点 `更新中`（`manage.tsx` 直接读 `l.updating`） | 照常 `已断开` |
+| 桌面端 Rail 封面 | `internal/desktop/side.go`, `mainwin.go`, `rail.go`, `words.go` | `side.go` 遇 `handoff.ErrStarting` 置 `Starting: true`（`Up: true` 时清除），封面原 `连接中` 改为 `连接中（应用更新）` | 照常 `连接中` / `重试` |
 
-文案仅保留两句：已有 `top.updating`（`更新中` / `Updating`）与新增 `status.connectingUpdate`（`连接中（应用更新）` / `Connecting (updating)`），桌面端 `words.go` 同步补 `连接中（应用更新）`。
+文案仅保留两句：已有 `top.updating`（`更新中` / `Updating`）与新增 `status.connectingUpdate`（`连接中（应用更新）` / `Connecting (updating)`），桌面端 `words.go` 同步补 `连接中（应用更新）`；三态文字统一收口至 `nodeStateText(node)`，灰点颜色统一引用 `LINK_COLOR.updating`。所有读节点在线/更新状态处均把 carried `noderows` 传入 `nodeIn(id, apps, rows)`，且保留 `56c06528` 的 `w.offline` 置灰与禁用「+」保护。
 
 ### 3.3 更新完成后的自动续接（来源：#4、#14、#31.3、#31.4、#31.7、#33、#39.1、#39.3、#39.4、G4、G5、G8）
 
@@ -106,7 +110,7 @@ Iridium 已有可复用的基础，并非从零开始：
 2. **前端只保留一个 `opened`（来源：#39.3）**：
    - 保留 `web/src/stream.ts` 现有的 `opened`，扩展签名为 `Set<(node?: string) => void>`，**不新增 `onOpened`**。
    - 本机 WS 就绪（`OP.ready`）时照旧调用 `opened.forEach((f) => f())`（`node === undefined`）；全局唯一一处（`data.ts` 刷新 `apps` 时）检测到某远端节点从 `!online → online` 跳变，调用 `opened.forEach((f) => f(nodeId))`。
-   - 现有 5 个仅关心本机的监听方（`upgrade.ts:101`、`data.ts:231`、`face.tsx:46`、`livepreview.ts:74`、`app.tsx:173`）在 `node !== undefined` 时直接返回；`page.tsx:236`、`record.tsx:62`、`filebrowser.tsx` 接入同一个 `opened`，当 `node === undefined || node === targetNode` 时执行各自已有的补拉回调（频道页补拉 `log.newer(true)`、`members`、远端 `nodeStateSoon` 含干活行和未答 `ask`；记录页与文件浏览器重拉当前视图）。
+   - 现有 5 个仅关心本机的监听方（`upgrade.ts:101`、`data.ts:231`、`face.tsx:46`、`livepreview.ts:74`、`app.tsx:173`）在 `node !== undefined` 时直接返回，原有逻辑不动；`page.tsx`、`record.tsx` 在 `node === undefined || node === targetNode` 时执行补拉，`filebrowser.tsx` 仅在 `node === machine` 时重拉当前目录（频道页补拉 `log.newer(true)`、`members`、远端 `nodeStateSoon` 含干活行和未答 `ask`）。
 3. **远端频道发消息自动续发与 `isNew` 幂等修复（来源：#4、#31.7、#33、#39.1、#39.4、G8）**：
    - **`_data.id` → `Say(Ref)` 全链路实测核对**：
      1. `web/src/chat/composer.tsx:557` 生成 UUID `sent.input`，调用 `api.send`；
@@ -118,12 +122,12 @@ Iridium 已有可复用的基础，并非从零开始：
      7. 对端 B `internal/satori/lifecycle.go:274-284` 调用 `s.log.Say(..., Ref: id)` → `internal/channel/channel.go:695-715` 按 `(Channel, Ref)` 去重，已存在时返回旧 `m.Seq` 且 `isNew = false`。
    - **修复 `isNew` 漏洞（本机与远端统一修一处，不分远端专用分支；来源：#39.1）**：
      - `relay.Events.Input` 返回 `(seq int64, isNew bool)`（`internal/satori/lifecycle.go:265-284` 透回 `Say` 的 `isNew`）；
-     - 在 `internal/relay/post.go:208` 紧跟 `Input` 调用之后，若 `!isNew`，**在 `requestSecrets`、`Names`、`Heard`、`BeforeWake`、`route()`（避免失败时 `Unsay(ch, seq)` 误删原消息）和 `Deliver` 之前**直接返回 `api.SendReply{Input: id, Seq: seq, Said: true}, nil`。
+     - 在 `internal/relay/post.go` 紧跟 `Input` 调用之后（以及 `sayCommand`），若 `!isNew`，**在 `requestSecrets`、`Names`、`Heard`、`BeforeWake`、`route()`（避免失败时 `Unsay(ch, seq)` 误删原消息）和 `Deliver` 之前**直接返回 `api.SendReply{Input: id, Seq: seq, Said: true}, nil`。
    - **前端复用现有 `retry(x)`，不新增 `Sent` 字段（来源：#39.4、#46）**：
      - 发送远端消息撞上 `503 node_updating` 时，`composer.tsx` / `retry` 照原有错误处理写入 `x.failed = errText(e)`（由 `toast.tsx` 映射为 `t("top.updating")`，即「更新中」），直接复用 `Pending` 现有气泡显示与手动重试/删除键，**不给 `Sent` 新增任何字段**；
      - 在 `page.tsx` 的 `opened` 回调中，当 `node === farNode(id)` 恢复在线时，对该远端频道 `log.sent` 中所有 `x.failed !== undefined` 的项**直接调用现有 `retry(x)`（`page.tsx:278`）** 完成自动续发（有 `Ref` 去重与 `isNew` 兜底，不会重复写入；别的原因失败的项重发后照常保留失败态），不拿界面文案做判断，也不另写发送路径。
-4. **分块上传遇 `503 node_updating` 不消耗失败次数（来源：#31.3、G4）**：
-   - `web/src/chat/upload.ts:91` 遇到 `e instanceof ApiError && e.status === 503 && e.code === "node_updating"` 时，不递增 `fails`，暂停 1000ms（响应 `signal`）后走已有 `api.uploadAt(id)` 对齐断点继续传；不设前端 60s 计时器——窗口完全由服务端 `updatingUntil` 决定（超时后服务端切回 `409 offline`，上传自然退出报错）。
+4. **分块上传遇 `503 node_updating` 不消耗失败次数（来源：#31.3、#195、G4）**：
+   - `web/src/chat/upload.ts` 抽取 `untilUp(call, signal)` 包装函数覆盖续传探针、创建任务、分块上传与收尾 4 个 API 调用：遇 `e instanceof ApiError && e.status === 503 && e.code === "node_updating"` 时不递增 `fails`，暂停 1000ms（响应 `signal`）后重试（分块路径先经 `api.uploadAt(id)` 对齐断点）；不设前端 60s 计时器——窗口完全由服务端 `updatingUntil` 决定（超时后服务端切回 `409 offline`，上传自然退出报错）。
 
 ---
 
@@ -141,14 +145,14 @@ Iridium 已有可复用的基础，并非从零开始：
 ## 五、第一阶段验证计划
 
 - **Go 测试**：
-  - `POST /v1/internal/link/updating` 权限表（`access_table_test.go` 六类调用方拒绝）、仅认 `gate.PeerApp` 对应 Link 节点、经现有 peer `yamux` 连接（含单向出站/入站）触发 `MarkUpdating`、`AttachPeer` 立刻清除、到期自动退回离线。
+  - `POST /v1/internal/link/updating` 权限表（`access_table_test.go` 六类调用方拒绝）、仅认 `gate.PeerApp` 对应 Link 节点、经现有 peer `yamux` 连接（含单向出站/入站）触发 `MarkUpdating`、`AttachPeer` 立刻清除、到期自动退回离线；停机窗口内对端立即重拨回 `503 starting` 保持 `updating`。
   - `drivePeer` 遇 `handoff.Starting` 走同一 `MarkUpdating` 且保持 1s 重试；普通断开不设 `updating`（验证真断开不被覆盖）。
   - `PrepareLinkRestart` / `loadFar` 经 `linkRestartKey` 往返恢复未过期 `updating`，且回退兼容旧 `map[string]time.Time`。
-  - `linknode` / `linkremote` / `linkuploads` 在节点 `updating` 时回 `503 node_updating` + `Retry-After: 1`，普通离线照常回 `409 offline`。
+  - `linknode` / `linkremote` / `linkuploads` 在节点 `updating` 时回 `503 node_updating` + `Retry-After: 1`，普通离线照常回 `409 offline`；`nodeRowsFor` 同帧输出 `Nodes[app]`（`updating` / `online` / `offline`）。
   - `relay.Post` 携带重复 `ID`（本机与经 `linkPost` 的远端频道）在 `!isNew` 时直接返回原 `Seq`：不重复写库、不跑 `requestSecrets`/`Names`/`Heard`/`BeforeWake`/`Deliver`，且 `route()` 失败场景也不会 `Unsay` 原消息。
-  - `internal/desktop` `side.go` 遇 `handoff.ErrStarting` 切封面文案为 `连接中（应用更新）`。
+  - `internal/desktop` `side.go` 遇 `handoff.ErrStarting` 切封面文案为 `连接中（应用更新）`（`cover_test.go`）。
   - `go test ./...` 与 `go vet ./...`（含 `internal/irhelp/api.txt` 路由覆盖与 `! ` 隐藏测试）。
 - **前端测试**（`web/` `npm run check`）：
-  - `NodeGroupState`、`sidebar` 行、`Where`、`work.tsx`、`manage.tsx`、`groupcard.tsx` 对 `updating` 与真断开分别显示「更新中」/「连接中（应用更新）」与「已断开」；`LinkDot` 行为不变。
-  - 扩展后的 `opened(node?)` 在远端节点从 `!online → online` 恢复时驱动频道页补拉、对远端频道里所有 `failed` 的待发消息调用 `retry(x)`、记录页/文件浏览器重拉，且不误触发仅关心本机的 5 个监听方。
-  - `upload.ts` 遇 `503 node_updating` 不消耗 `fails` 次数并从断点续传，遇 `409 offline` 仍立刻失败。
+  - `web/test/linkupdating.test.tsx`：`nodeIn`（含 `noderows.nodes` 优先于陈旧 `apps`）、`NodeGroupState`、`Where`、`WorkLine`、`ChannelPage`、`SessionRow` 对 `updating` 与真断开分别显示「更新中」/「连接中（应用更新）」与「已断开」；`LinkDot` 行为不变。
+  - `web/test/linkresume.test.tsx`：扩展后的 `opened(node?)` 在远端节点从 `!online → online` 恢复时驱动频道页补拉、对远端频道里所有 `failed` 的待发消息调用 `retry(x)`、记录页/文件浏览器重拉，且不误触发仅关心本机的监听方；`upload.ts` 的 `untilUp` 遇 `503 node_updating` 不消耗 `fails` 次数并从断点续传，遇 `409 offline` 仍立刻失败。
+- **实机双节点验收**：使用真实二进制启动两节点并建立 Link，在 Chromium 下 50ms DOM 轮询验证：更新窗口零「已断开」且零「同步中」闪烁、组「+」禁用、更新期间发消息标「更新中」且恢复后自动续发恰好 1 条、打开着的远端频道自动补拉、真断开照常显示「已断开」。
