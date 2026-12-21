@@ -7,12 +7,11 @@ import { FileText, Play, Plus, RefreshCw, RotateCw, Square, Trash2, X } from "lu
 import { useState, type FormEvent } from "react";
 import { api } from "./api/client";
 import type { ManagedProc, ProcSample } from "./api/types.gen";
-import { FileWindow } from "./file-window";
 import { t, useLang } from "./i18n";
 import { closeProcs, procsQ, useProcsOpen } from "./procsopen";
 import { openChat } from "./route";
 import { errText, toast } from "./toast";
-import { cn, IconKey } from "./ui";
+import { cn, DialogPortal, IconKey, PHONE, useMedia } from "./ui";
 
 function formatBytes(n?: number): string {
   if (!n || n <= 0) return "0 B";
@@ -214,50 +213,63 @@ export default function ProcsWindow() {
   const system = procs.filter((p) => p.kind !== "service" && p.kind !== "agent");
   const idleAgents = agents.filter((a) => !a.busy).length;
   const total = data?.total;
+  const phone = useMedia(PHONE);
 
   return (
     <Dialog.Root open={open} onOpenChange={(o) => !o && closeProcs()}>
-      <FileWindow size="m">
-        {/* Header */}
-        <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-edge py-2.5 pr-12 pl-4">
-          <Dialog.Title className="text-sm font-medium text-ink">{t("procs.title")}</Dialog.Title>
-          {total && (
-            <div className="flex items-center gap-2 text-xs text-ink-3 tabular-nums">
-              <span>CPU {formatCPU(total.cpuPercent)}</span>
-              <span>·</span>
-              <span>{formatBytes(total.memBytes)}</span>
-              <span>·</span>
-              <span>{t("procs.count", { n: total.procs })}</span>
-              <MiniSparkline series={data?.history} />
-            </div>
+      <DialogPortal>
+        <Dialog.Backdrop className="fixed inset-0 z-50 bg-ink/12 backdrop-blur-[1px] transition-opacity duration-(--dur-2) data-starting-style:opacity-0 data-ending-style:opacity-0" />
+        <Dialog.Popup
+          className={cn(
+            "glass thick float fixed z-55 flex origin-top flex-col overflow-hidden rounded-xl outline-none transition-[transform,opacity] duration-(--dur-2) ease-(--ease-out) data-starting-style:-translate-y-3 data-starting-style:opacity-0 data-ending-style:-translate-y-2 data-ending-style:opacity-0",
+            phone
+              ? "inset-x-2 top-11.5 max-h-[calc(100dvh-var(--phone-stage-foot)-3.25rem)]"
+              : "inset-x-4 top-12.5 mx-auto max-h-[min(76dvh,640px)] max-w-4xl",
           )}
-          <div className="ml-auto flex items-center gap-1.5">
-            {agents.length > 0 && (
+        >
+          {/* Header */}
+          <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-edge px-3.5 py-2.5">
+            <Dialog.Title className="text-sm font-medium text-ink">{t("procs.title")}</Dialog.Title>
+            {total && (
+              <div className="flex items-center gap-2 text-xs text-ink-3 tabular-nums">
+                <span>CPU {formatCPU(total.cpuPercent)}</span>
+                <span>·</span>
+                <span>{formatBytes(total.memBytes)}</span>
+                <span>·</span>
+                <span>{t("procs.count", { n: total.procs })}</span>
+                <MiniSparkline series={data?.history} />
+              </div>
+            )}
+            <div className="ml-auto flex items-center gap-1.5">
+              {agents.length > 0 && (
+                <button
+                  type="button"
+                  disabled={busyID !== null}
+                  onClick={() => void onClearAgents(idleAgents === 0)}
+                  className="g-press h-7 rounded-md border border-edge px-2.5 text-xs text-ink-2 hover:g-picked hover:text-ink disabled:opacity-45"
+                >
+                  {idleAgents > 0 ? `${t("procs.clearAgents")} (${idleAgents})` : `${t("procs.clearAllAgents")} (${agents.length})`}
+                </button>
+              )}
               <button
                 type="button"
-                disabled={busyID !== null}
-                onClick={() => void onClearAgents(idleAgents === 0)}
-                className="g-press h-7 rounded-md border border-edge px-2.5 text-xs text-ink-2 hover:g-picked hover:text-ink disabled:opacity-45"
+                onClick={() => setCreating((v) => !v)}
+                className={cn(
+                  "g-press inline-flex h-7 items-center gap-1 rounded-md border border-edge px-2.5 text-xs text-ink-2 hover:g-picked hover:text-ink",
+                  creating && "g-picked font-medium text-ink",
+                )}
               >
-                {idleAgents > 0 ? `${t("procs.clearAgents")} (${idleAgents})` : `${t("procs.clearAllAgents")} (${agents.length})`}
+                <Plus size={13} aria-hidden="true" />
+                <span>{t("procs.new")}</span>
               </button>
-            )}
-            <button
-              type="button"
-              onClick={() => setCreating((v) => !v)}
-              className={cn(
-                "g-press inline-flex h-7 items-center gap-1 rounded-md border border-edge px-2.5 text-xs text-ink-2 hover:g-picked hover:text-ink",
-                creating && "g-picked font-medium text-ink",
-              )}
-            >
-              <Plus size={13} aria-hidden="true" />
-              <span>{t("procs.new")}</span>
-            </button>
-            <IconKey label={t("procs.refresh")} onClick={refresh} className="size-7">
-              <RefreshCw size={13} className={cn(isFetching && "animate-spin")} />
-            </IconKey>
+              <IconKey label={t("procs.refresh")} onClick={refresh} className="size-7">
+                <RefreshCw size={13} className={cn(isFetching && "animate-spin")} />
+              </IconKey>
+              <IconKey label={t("nav.close")} onClick={closeProcs} className="size-7">
+                <X size={14} />
+              </IconKey>
+            </div>
           </div>
-        </div>
 
         {/* Inline new-service form */}
         {creating && (
@@ -425,7 +437,8 @@ export default function ProcsWindow() {
             </pre>
           </div>
         )}
-      </FileWindow>
+        </Dialog.Popup>
+      </DialogPortal>
     </Dialog.Root>
   );
 }

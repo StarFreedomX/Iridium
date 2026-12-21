@@ -59,7 +59,6 @@ import { cn, kept, keep, params, PHONE, Tip, useEver, useMedia, useMinute, usePr
 import TermWindow from "./tty/frame";
 import { loadTermWindow, termsQ, useTermOpen } from "./tty/open";
 import { loadProcsWindow, procsAhead, useProcsOpen } from "./procsopen";
-import { ProcsKey } from "./procskey";
 import { watchUnread } from "./unread";
 import { tellRail } from "./railstatus";
 import { useOver } from "./keepover";
@@ -542,7 +541,6 @@ export function App() {
   const dockExtras: DockExtras | undefined = phone
     ? {
         inbox: <InboxKey dock selected={open ?? ""} onSelect={onSelect} onConfirm={onConfirm} chatCode={chatCode} active={inboxActive} onToggleSheet={onInboxSheet} />,
-        procs: <ProcsKey dock />,
         pickable: pickable.count > 0 ? pickable : undefined,
         onPickedChannel: (id) => openChat(id),
         newGroupOpen,
