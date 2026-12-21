@@ -62,23 +62,27 @@ type Manager struct {
 	InitAccess func(Link, string) error
 	// OnAccess runs after a link is initialized with access grants, with m.mu unlocked.
 	OnAccess func(string)
+	// InstalledOffers returns the Harness kinds currently installed on this Iridium.
+	InstalledOffers func() []Offer
 
 	path  string
 	local Local
 	logf  func(string, ...any)
 	hc    *http.Client
 
-	backMu        sync.Mutex // serializes issuing and saving the reverse TOKEN before sending it
-	mu            sync.Mutex
-	links         []Link
-	legacyMasters map[string]string
-	legacyDirty   bool
-	status        map[string]*status // by link: how it stands now (not kept)
-	faces         map[string]string  // by link and whose: the face last carried over (its hash; not kept)
-	run           map[string]func()  // by link: stops its runner
-	ctx           context.Context
-	stop          context.CancelFunc
-	wg            sync.WaitGroup
+	backMu             sync.Mutex // serializes issuing and saving the reverse TOKEN before sending it
+	mu                 sync.Mutex
+	links              []Link
+	legacyMasters      map[string]string
+	legacyDirty        bool
+	legacyCeilings     map[string]LegacyCeiling
+	legacyCeilingDirty bool
+	status             map[string]*status // by link: how it stands now (not kept)
+	faces              map[string]string  // by link and whose: the face last carried over (its hash; not kept)
+	run                map[string]func()  // by link: stops its runner
+	ctx                context.Context
+	stop               context.CancelFunc
+	wg                 sync.WaitGroup
 	// OnTokens, if set, is told when the TOKENs kept change (the server masks them).
 	OnTokens func()
 	// OnChange, if set, is told when what List says of a link changed (its pairing, its stream
@@ -112,11 +116,25 @@ func New(path string, local Local, logf func(string, ...any)) (*Manager, error) 
 	if logf == nil {
 		logf = log.Printf
 	}
-	ls, legacyMasters, legacyDirty, err := load(path)
-	m := &Manager{path: path, local: local, logf: logf, links: ls, legacyMasters: legacyMasters, legacyDirty: legacyDirty, status: map[string]*status{}, faces: map[string]string{}, run: map[string]func(){}}
+	ls, legacyMasters, legacyDirty, legacyCeilings, legacyCeilingDirty, err := load(path)
+	m := &Manager{path: path, local: local, logf: logf, links: ls, legacyMasters: legacyMasters, legacyDirty: legacyDirty, legacyCeilings: legacyCeilings, legacyCeilingDirty: legacyCeilingDirty, status: map[string]*status{}, faces: map[string]string{}, run: map[string]func(){}}
 	m.tr = m.transport()
 	m.hc = &http.Client{Timeout: 30 * time.Second, Transport: m.tr}
 	return m, err
+}
+
+func (m *Manager) effectiveOffers() []Offer {
+	if m.InstalledOffers == nil {
+		return nil
+	}
+	return slices.Clone(m.InstalledOffers())
+}
+
+func (m *Manager) withOffers(l Link) Link {
+	if offers := m.effectiveOffers(); offers != nil {
+		l.Offered = offers
+	}
+	return l
 }
 
 // Start runs every link kept.
@@ -150,9 +168,9 @@ func (m *Manager) Close() {
 // the links go; each dials B anew and resumes from the event it had last.
 func (m *Manager) Restart() {
 	m.Close()
-	if ls, masters, dirty, err := load(m.path); err == nil && m.path != "" {
+	if ls, masters, dirty, ceilings, cDirty, err := load(m.path); err == nil && m.path != "" {
 		m.mu.Lock()
-		m.links, m.legacyMasters, m.legacyDirty = ls, masters, dirty
+		m.links, m.legacyMasters, m.legacyDirty, m.legacyCeilings, m.legacyCeilingDirty = ls, masters, dirty, ceilings, cDirty
 		m.mu.Unlock()
 	}
 	m.Start()
@@ -170,10 +188,14 @@ func (m *Manager) startLocked(id string) {
 
 // List is the links as given out: no TOKEN.
 func (m *Manager) List() []View {
+	offers := m.effectiveOffers()
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	out := []View{}
 	for _, l := range m.links {
+		if offers != nil {
+			l.Offered = offers
+		}
 		v := l.view()
 		if l.App != "" {
 			if up, path, lat, _ := m.PeerInfo(l.App); up {
@@ -203,9 +225,6 @@ func (m *Manager) List() []View {
 // app of its name).
 func (m *Manager) Add(l Link) (View, error) {
 	l.On = !l.ReceiveOnly
-	if l.All {
-		l.Groups = nil
-	}
 	if err := m.initialize(l, ""); err != nil {
 		return View{}, err
 	}
@@ -250,6 +269,9 @@ func (m *Manager) Add(l Link) (View, error) {
 	}
 	if m.OnAccess != nil && !l.ReceiveOnly && l.App != "" && l.Token != "" {
 		m.OnAccess(l.ID)
+	}
+	if offers := m.effectiveOffers(); offers != nil {
+		l.Offered = offers
 	}
 	return l.view(), nil
 }
@@ -359,11 +381,12 @@ func (m *Manager) Tokens() map[string]string {
 }
 
 // Get is link id as kept now (its TOKEN with it: never given out).
-func (m *Manager) Get(id string) (Link, bool) { return m.get(id) }
-
-// SetGroups makes gs (CheckGroups') the folder groups link id shares with B.
-func (m *Manager) SetGroups(id string, gs []int64) error {
-	return m.SetScope(id, api.ServerLinkPatch{Groups: &gs})
+func (m *Manager) Get(id string) (Link, bool) {
+	l, ok := m.get(id)
+	if !ok {
+		return Link{}, false
+	}
+	return m.withOffers(l), true
 }
 
 func (m *Manager) initialize(l Link, who string) error {
@@ -373,7 +396,7 @@ func (m *Manager) initialize(l Link, who string) error {
 	return m.InitAccess(l, who)
 }
 
-func (m *Manager) UpgradeAccess() error {
+func (m *Manager) UpgradeAccess(seed func(l Link) error) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	for i := range m.links {
@@ -382,11 +405,60 @@ func (m *Manager) UpgradeAccess() error {
 			continue
 		}
 		l.On = true
-		if err := m.initialize(*l, ""); err != nil {
-			return err
+		if seed != nil {
+			if err := seed(*l); err != nil {
+				return err
+			}
 		}
 	}
 	return save(m.path, m.links)
+}
+
+// DropCeilings migrates any legacy per-Link ceiling fields (all/groups/offered) from links.json
+// via clamp, then rewrites links.json without them.
+func (m *Manager) DropCeilings(clamp func(id string, c LegacyCeiling) error) (int, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	ceilings := map[string]LegacyCeiling{}
+	for id, c := range m.legacyCeilings {
+		ceilings[id] = c
+	}
+	dirty := m.legacyCeilingDirty
+	if m.path != "" {
+		if b, err := os.ReadFile(m.path); err == nil {
+			diskCeilings, diskDirty := readLegacyCeilings(b)
+			if diskDirty {
+				dirty = true
+			}
+			for id, c := range diskCeilings {
+				ceilings[id] = c
+			}
+		} else if !errors.Is(err, os.ErrNotExist) {
+			return 0, err
+		}
+	}
+	migrated := 0
+	for _, l := range m.links {
+		if l.ReceiveOnly {
+			continue
+		}
+		c, ok := ceilings[l.ID]
+		if !ok {
+			continue
+		}
+		if clamp != nil {
+			if err := clamp(l.ID, c); err != nil {
+				return migrated, err
+			}
+		}
+		migrated++
+	}
+	m.legacyCeilings = nil
+	m.legacyCeilingDirty = false
+	if !dirty {
+		return 0, nil
+	}
+	return migrated, save(m.path, m.links)
 }
 
 // DropMasters migrates any legacy "master" entries from links.json via grant,
@@ -432,51 +504,27 @@ func (m *Manager) DropMasters(grant func(id, who string) error) (int, error) {
 // Outgoing excludes transports used only to reach an incoming Link.
 func (m *Manager) Outgoing(id string) (Link, bool) {
 	l, ok := m.get(id)
-	return l, ok && !l.ReceiveOnly
+	if !ok || l.ReceiveOnly {
+		return Link{}, false
+	}
+	return m.withOffers(l), true
 }
 
 func (m *Manager) SetScope(id string, p api.ServerLinkPatch) error {
-	var offered []Offer
-	if p.Offered != nil {
-		var err error
-		offered, err = CheckOffers(*p.Offered)
-		if err != nil {
-			return err
-		}
-	}
 	return m.edit(id, func(l *Link) {
-		if p.Offered != nil {
-			l.Offered = offered
-		}
-
 		if p.On != nil {
 			l.On = *p.On
-		}
-		was := l.All
-		if p.Groups != nil {
-			l.All = false
-			l.Groups = slices.Clone(*p.Groups)
-		}
-		if p.All != nil {
-			l.All = *p.All
 		}
 		if p.Declined != nil {
 			l.Declined = slices.Clone(*p.Declined)
 		}
-		if l.All {
-			l.Groups = nil
-		}
-		// Declined goes with sharing all: none sharing some, none as all is shared anew.
-		if !l.All || !was && p.Declined == nil {
-			l.Declined = nil
-		}
 	})
 }
 
-func (m *Manager) AllowReturn(id string, scope Link) error {
+func (m *Manager) AllowReturn(id string) error {
 	return m.edit(id, func(l *Link) {
 		l.ReceiveOnly = false
-		l.On, l.All, l.Groups, l.Offered = true, scope.All, scope.Groups, scope.Offered
+		l.On = true
 	})
 }
 
@@ -497,13 +545,14 @@ func (m *Manager) edit(id string, change func(*Link)) error {
 	return err
 }
 
-// get is link id as kept now.
+// get is link id as kept now (fast in-memory lookup; callers needing Offered use Get/withOffers).
 func (m *Manager) get(id string) (Link, bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	for _, l := range m.links {
 		if l.ID == id {
-			l.Offered, l.Groups = slices.Clone(l.Offered), slices.Clone(l.Groups)
+			l.Offered = slices.Clone(l.Offered)
+			l.Declined = slices.Clone(l.Declined)
 			return l, true
 		}
 	}
@@ -566,6 +615,9 @@ func (m *Manager) dial(ctx context.Context, id string) {
 	if !m.paired(ctx, id) {
 		return
 	}
+	// Ensure the peer app exists locally before dialing so ServePeer does not close the
+	// first yamux session while waiting for backOwed to run prepareBack.
+	_, _ = m.prepareBack(ctx, id)
 	m.wg.Go(func() { m.drivePeer(ctx, id) })
 	wait := time.Second
 	for ctx.Err() == nil {
@@ -683,6 +735,7 @@ func (m *Manager) paired(ctx context.Context, id string) bool {
 // pairAsk asks B to pair l: what B answers kept (the request and its code), or that it refused.
 // An error: B not reached, or busy (asked again).
 func (m *Manager) pairAsk(ctx context.Context, l Link) error {
+	l = m.withOffers(l)
 	req := api.PairRequest{Name: l.As, Type: "iridium", Program: "Iridium", Back: m.local.Origin(), Node: m.local.Node()}
 	for _, o := range l.Offered {
 		req.Logins = append(req.Logins, api.PairLogin{ID: o.Login, Name: o.Login})
@@ -939,7 +992,7 @@ func (m *Manager) waiting(id string) bool {
 // askLogins speaks at B as each offered login of link id not approved there yet (login.get): a
 // new one is a login B's people approve once (login_pending); each one's state kept.
 func (m *Manager) askLogins(ctx context.Context, id string) {
-	l, ok := m.get(id)
+	l, ok := m.Get(id)
 	if !ok {
 		return
 	}
