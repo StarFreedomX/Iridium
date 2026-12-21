@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"errors"
 	"net/http"
+	"os"
 	"strconv"
 	"strings"
 	"time"
@@ -15,6 +16,7 @@ import (
 	"github.com/kumoSleeping/iridium/internal/procmon"
 	"github.com/kumoSleeping/iridium/internal/session"
 	"github.com/kumoSleeping/iridium/internal/store"
+	"github.com/kumoSleeping/iridium/internal/version"
 )
 
 // wireProcSources connects read-only external process sources (live hosted agents
@@ -23,6 +25,20 @@ func (s *Server) wireProcSources() {
 	if s.Procs == nil {
 		return
 	}
+	selfPID := os.Getpid()
+	selfStarted := time.Now().UnixMilli()
+	s.Procs.AddSource("self", prochost.SourceFunc(func() []prochost.External {
+		return []prochost.External{{
+			ID:        "iridium",
+			Name:      cmp.Or(s.ownName(), "Iridium"),
+			Kind:      prochost.KindSelf,
+			Version:   version.Version,
+			StartedAt: selfStarted,
+			SelfOnly:  true,
+			PIDs:      func() []int { return []int{selfPID} },
+			StateFn:   func() string { return "running" },
+		}}
+	}))
 	s.Procs.AddSource("agents", prochost.SourceFunc(func() []prochost.External {
 		live := s.m.LiveAgents()
 		out := make([]prochost.External, 0, len(live))
@@ -157,6 +173,7 @@ func convertProcEntry(e prochost.Entry) api.ManagedProc {
 		State:     e.State,
 		Unit:      e.Unit,
 		Dir:       e.Dir,
+		Version:   e.Version,
 		Argv:      e.Argv,
 		Cwd:       e.Cwd,
 		Restart:         string(e.Restart),

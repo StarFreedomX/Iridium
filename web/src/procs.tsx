@@ -10,7 +10,7 @@ import { t, useLang } from "./i18n";
 import { closeProcs, procsQ, useProcsOpen } from "./procsopen";
 import { openChat } from "./route";
 import { errText, toast } from "./toast";
-import { cn, IconKey, PHONE, useMedia } from "./ui";
+import { cn, IconKey, IrMark, PHONE, useMedia } from "./ui";
 
 function formatBytes(n?: number): string {
   if (!n || n <= 0) return "0 B";
@@ -23,6 +23,20 @@ function formatBytes(n?: number): string {
 function formatCPU(v?: number): string {
   if (!v || v <= 0.05) return "0%";
   return `${v.toFixed(v >= 10 ? 0 : 1)}%`;
+}
+
+function formatUptime(startedAt?: number): string {
+  if (!startedAt || startedAt <= 0) return "";
+  const sec = Math.max(0, Math.floor((Date.now() - startedAt) / 1000));
+  if (sec < 60) return `${sec}s`;
+  const min = Math.floor(sec / 60);
+  if (min < 60) return `${min}m`;
+  const hr = Math.floor(min / 60);
+  const remMin = min % 60;
+  if (hr < 24) return remMin ? `${hr}h ${remMin}m` : `${hr}h`;
+  const days = Math.floor(hr / 24);
+  const remHr = hr % 24;
+  return remHr ? `${days}d ${remHr}h` : `${days}d`;
 }
 
 /** Splits a shell-style command line into argv tokens (respects single/double quotes). */
@@ -351,6 +365,20 @@ export default function ProcsWindow() {
             <p className="m-0 py-14 text-center text-sm text-ink-4">{t("procs.empty")}</p>
           ) : (
             <div className="flex flex-col gap-5">
+              {system.length > 0 && (
+                <ProcSection title={t("procs.system")} count={system.length}>
+                  {system.map((p) => (
+                    <ProcRow
+                      key={p.id}
+                      p={p}
+                      busy={busyID === p.id}
+                      displayName={p.kind === "tunnel" ? t("procs.tunnel") : p.name}
+                      onLogs={p.dir ? () => setLogTarget({ id: p.id, name: p.kind === "tunnel" ? t("procs.tunnel") : p.name }) : undefined}
+                    />
+                  ))}
+                </ProcSection>
+              )}
+
               {services.length > 0 && (
                 <ProcSection title={t("procs.services")} count={services.length}>
                   {services.map((p) => (
@@ -384,20 +412,6 @@ export default function ProcsWindow() {
                         closeProcs();
                         openChat(chID);
                       }}
-                    />
-                  ))}
-                </ProcSection>
-              )}
-
-              {system.length > 0 && (
-                <ProcSection title={t("procs.system")} count={system.length}>
-                  {system.map((p) => (
-                    <ProcRow
-                      key={p.id}
-                      p={p}
-                      busy={busyID === p.id}
-                      displayName={p.kind === "tunnel" ? t("procs.tunnel") : p.name}
-                      onLogs={p.dir ? () => setLogTarget({ id: p.id, name: p.kind === "tunnel" ? t("procs.tunnel") : p.name }) : undefined}
                     />
                   ))}
                 </ProcSection>
@@ -488,16 +502,26 @@ function ProcRow({
 }) {
   const running = p.state === "running" || p.state === "starting";
   const rLabel = restartLabel(p.restart);
+  const uptime = running ? formatUptime(p.startedAt) : "";
   return (
     <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 px-1 py-2.5 text-sm">
-      <span className={cn("size-2 shrink-0 rounded-full", stateDot(p.state))} title={stateLabel(p.state)} />
+      {p.kind === "self" ? (
+        <span className="relative grid shrink-0 place-items-center">
+          <IrMark size={16} className="text-ink" />
+          <span aria-hidden className="absolute -right-0.5 -bottom-0.5 size-1.5 rounded-full bg-run ring-[1.5px] ring-paper" />
+        </span>
+      ) : (
+        <span className={cn("size-2 shrink-0 rounded-full", stateDot(p.state))} title={stateLabel(p.state)} />
+      )}
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-center gap-1.5">
           <span className="truncate font-medium text-ink">{displayName ?? p.name}</span>
+          {p.version && <span className="rounded bg-fill px-1.5 py-0.5 font-mono text-[11px] text-ink-3">{p.version}</span>}
           {p.agent && <span className="rounded bg-fill px-1.5 py-0.5 text-[11px] text-ink-3">{p.agent}</span>}
           {p.busy && <span className="rounded bg-run/15 px-1.5 py-0.5 text-[11px] text-run">{t("procs.busy")}</span>}
           {p.port ? <span className="rounded bg-fill px-1.5 py-0.5 font-mono text-[11px] text-ink-3">:{p.port}</span> : null}
           {rLabel && <span className="rounded bg-fill px-1.5 py-0.5 text-[11px] text-ink-3">{rLabel}</span>}
+          {uptime && <span className="text-[11px] text-ink-3 tabular-nums">{uptime}</span>}
           {p.restartRequired && <span className="rounded bg-need/15 px-1.5 py-0.5 text-[11px] text-need">{t("procs.restartRequired")}</span>}
           {!running && <span className="text-xs text-ink-3">{stateLabel(p.state)}</span>}
         </div>

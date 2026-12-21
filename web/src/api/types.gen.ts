@@ -3703,10 +3703,11 @@ export interface ProcChannel {
 export interface ManagedProc {
   id: string;
   name: string;
-  kind: string; // "service" | "agent" | "tunnel"
+  kind: string; // "self" | "service" | "agent" | "tunnel"
   state: string; // "running" | "starting" | "stopped" | "failed"
   unit?: string;
   dir?: string;
+  version?: string;
   argv?: string[];
   cwd?: string;
   restart?: string; // "no" | "on-failure" | "always"

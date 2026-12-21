@@ -23,10 +23,11 @@ type ProcChannel struct {
 type ManagedProc struct {
 	ID        string        `json:"id"`
 	Name      string        `json:"name"`
-	Kind      string        `json:"kind"`  // "service" | "agent" | "tunnel"
+	Kind      string        `json:"kind"`  // "self" | "service" | "agent" | "tunnel"
 	State     string        `json:"state"` // "running" | "starting" | "stopped" | "failed"
 	Unit      string        `json:"unit,omitempty"`
 	Dir       string        `json:"dir,omitempty"`
+	Version   string        `json:"version,omitempty"`
 	Argv      []string      `json:"argv,omitempty"`
 	Cwd       string        `json:"cwd,omitempty"`
 	Restart         string        `json:"restart,omitempty"` // "no" | "on-failure" | "always"

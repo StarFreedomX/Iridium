@@ -56,6 +56,7 @@ var validID = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$`)
 type Kind string
 
 const (
+	KindSelf    Kind = "self"
 	KindService Kind = "service"
 	KindAgent   Kind = "agent"
 	KindTunnel  Kind = "tunnel"
@@ -138,8 +139,10 @@ type External struct {
 	Kind      Kind
 	Unit      string
 	Dir       string
+	Version   string
 	Session   string
 	Agent     string
+	SelfOnly  bool
 	PIDs      func() []int
 	StateFn   func() string
 	StartedAt int64
@@ -153,6 +156,7 @@ type Entry struct {
 	State           string           `json:"state"`
 	Unit            string           `json:"unit,omitempty"`
 	Dir             string           `json:"dir,omitempty"`
+	Version         string           `json:"version,omitempty"`
 	Argv            []string         `json:"argv,omitempty"`
 	Cwd             string           `json:"cwd,omitempty"`
 	Restart         RestartPolicy    `json:"restart,omitempty"`
@@ -313,10 +317,11 @@ func (m *Manager) SyncSources() {
 			kind = procmon.KindService
 		}
 		m.reg.SetTarget(procmon.TargetSpec{
-			ID:   id,
-			Name: cmp.Or(ext.Name, id),
-			Kind: kind,
-			PIDs: ext.PIDs,
+			ID:       id,
+			Name:     cmp.Or(ext.Name, id),
+			Kind:     kind,
+			PIDs:     ext.PIDs,
+			SelfOnly: ext.SelfOnly,
 		})
 	}
 }
@@ -718,12 +723,14 @@ func (m *Manager) Snapshot(ctx context.Context, withHistory bool) Snapshot {
 
 	kindRank := func(k Kind) int {
 		switch k {
-		case KindService:
+		case KindSelf:
 			return 0
-		case KindAgent:
+		case KindService:
 			return 1
-		default:
+		case KindAgent:
 			return 2
+		default:
+			return 3
 		}
 	}
 	slices.SortFunc(procs, func(a, b Entry) int {
@@ -1148,6 +1155,7 @@ func (m *Manager) entryOfExternal(ext External) Entry {
 		State:     st,
 		Unit:      ext.Unit,
 		Dir:       ext.Dir,
+		Version:   ext.Version,
 		PID:       pid,
 		StartedAt: ext.StartedAt,
 		Session:   ext.Session,

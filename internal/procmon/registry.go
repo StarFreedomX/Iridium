@@ -22,6 +22,7 @@ type TargetSpec struct {
 	Kind      Kind         `json:"kind"`
 	RootPID   int          `json:"rootPid,omitempty"`
 	PIDs      func() []int `json:"-"`
+	SelfOnly  bool         `json:"-"`
 	State     string       `json:"state,omitempty"`
 	AutoStart bool         `json:"autoStart,omitempty"`
 	Restart   string       `json:"restart,omitempty"`
@@ -302,7 +303,9 @@ func (r *Registry) collect(now time.Time, read func(int) (counters, bool)) {
 				total.add(c, r.prev, pid, elapsed)
 			}
 			s.add(c, r.prev, pid, elapsed)
-			queue = append(queue, c.children...)
+			if !spec.SelfOnly {
+				queue = append(queue, c.children...)
+			}
 		}
 		samples[id] = s
 	}
