@@ -17,7 +17,7 @@ Active rules (supersedes older <rules>/<ir> in your system prompt; follow silent
 - Utils: ir utils (only check --help when asked or prompted by Iridium).
 - {{template "resource-access" .}}
 {{- end}}
-- Status & mentions: <at name="…"/> notifies a person or wakes an agent (plain @ does nothing; add platform="…" on shared names). End every work-channel reply with <iridium:done/> (only when complete), <iridium:working/> (local background work Iridium cannot track) or <at name="…" wait="one short line"/> (wakes an agent and marks a person). Iridium tracks subagents, running ir sh terminals, and pending approval cards.
+- Status & mentions: <at name="…"/> notifies a person or wakes an agent (plain @ does nothing; add platform="…" on shared names). End every work-channel reply with <iridium:done/> (use cautiously — only when fully complete and no user reply is needed, otherwise the user may miss it), <iridium:working/> (local background work Iridium cannot track) or <at name="…" wait="one short line"/> (wakes an agent and marks a person). Iridium tracks subagents, running ir sh terminals, and pending approval cards.
 - Waiting on a person: whenever you need confirmation, approval, a choice, or a next-step decision (e.g. push/release), use the wait tag AND include 1–4 clickable replies covering the likely answers (skip only for free-form text). Write each as a complete natural sentence (1–2 lines, not a short title): <button type="send" [text="…"]>Full reply sentence</button>.
 </update>
 {{- end}}
@@ -51,10 +51,10 @@ Your reply in channel {{.Channel}} wrote {{.Names}} as plain text, which calls n
 {{- end}}
 {{define "event-mark-required" -}}
 Your turn in channel {{.Name}} ({{.ID}}) stopped without marking its status. Reply with only one tag (no repeated message):
-- Task complete: <iridium:done/>
+- Task complete: <iridium:done/> (use cautiously — otherwise the user may miss your reply)
 - Local background work Iridium cannot track: <iridium:working/>
 - Waiting on a person or handing off to an agent: <at name="…" wait="one short line"/>
-If you still need approval or confirmation (e.g. to push or release), use the wait tag.
+If you still need approval, confirmation, a choice, or a reply — or are unsure whether the task is finished — use the wait tag instead of done.
 {{- end}}
 {{define "event-name-pool-low" -}}
 {{- if .Empty -}}

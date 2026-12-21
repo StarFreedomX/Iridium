@@ -1,6 +1,7 @@
 // What 管理 (manage.tsx) takes of the old 应用管理: adding a computer (its join line), a computer's
 // folders, a login's passkeys, renaming in place, removing, and the helpers they share. 配对's
 // requests and a grant's wait as cards (confirms.tsx). No TOKEN is handed out here.
+import { preapproveGrant, selfComputer } from "./irapp";
 import { Menu } from "@base-ui/react/menu";
 import { useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { useQuery } from "./api/query";
@@ -312,8 +313,22 @@ export function useGrant(a: App) {
   const qc = useQueryClient();
   return async (g: ComputerGrant) => {
     const m = a.computer;
-    const more = g.shell === true || (g.only ? widerRoots(m?.roots ?? [], g.roots ?? [], m?.sep) : !!g.roots?.length);
-    const waiting = more
+    const nowRoots = m?.roots ?? [];
+    const nextRoots = g.roots ?? [];
+    const sep = m?.sep || "/";
+    const more = g.shell === true || (g.only ? widerRoots(nowRoots, nextRoots, sep) : !!nextRoots.length);
+    let preapproved = false;
+    if (more) {
+      const self = await selfComputer();
+      if (self && self.name === a.name) {
+        const all = !!g.only && nextRoots.length === 0 && nowRoots.length > 0;
+        const paths = g.only
+          ? nextRoots.filter((r) => !nowRoots.some((o) => r === o || r.startsWith(o.endsWith(sep) ? o : o + sep)))
+          : nextRoots;
+        preapproved = await preapproveGrant({ shell: g.shell === true, all, paths });
+      }
+    }
+    const waiting = more && !preapproved
       ? toast(t("grant.waiting", { name: a.name }), { timeout: 90000 })
       : "";
     try {

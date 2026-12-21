@@ -6,7 +6,7 @@
 // nowhere else; secret-use is allow, this session, or deny.
 import { Link2, LockKeyhole, ShieldQuestion } from "lucide-react";
 import { ConfirmIcon, confirmName, confirmTitle, isPair } from "./confirmname";
-import { useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { api } from "./api/client";
 import type { Need } from "./api/types.gen";
@@ -15,6 +15,7 @@ import { secretsQ, useWhoList } from "./data";
 import { Unfold } from "./rows";
 import { ChannelPicker, sendable } from "./guest";
 import { t, useLang } from "./i18n";
+import { preapproveGrant, selfComputer, type SelfComputerInfo } from "./irapp";
 import { openChat } from "./route";
 import { showSecret } from "./secrets";
 import { useList } from "./store";
@@ -446,10 +447,29 @@ function ComputerGrantCard({ c }: { c: Need }) {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState<"allow" | "deny" | null>(null);
   const [leaving, setLeaving] = useState(false);
+  const [self, setSelf] = useState<SelfComputerInfo | null>(null);
+  const [always, setAlways] = useState(false);
   const name = c.name ?? "";
+  useEffect(() => {
+    let alive = true;
+    void selfComputer().then((info) => {
+      if (alive) setSelf(info);
+    });
+    return () => {
+      alive = false;
+    };
+  }, []);
+  const isSelf = !!self && !!name && self.name === name;
   const answer = async (allow: boolean) => {
     setBusy(allow ? "allow" : "deny");
     try {
+      if (allow && isSelf) {
+        await preapproveGrant({
+          shell: !!c.shell,
+          path: c.path || undefined,
+          always: always && !self?.alwaysAllow,
+        });
+      }
       const r = await api.answerConfirm(c.id, allow);
       setLeaving(true);
       if (r.state === "failed") toast(t("err.confirm"), { error: true, description: r.error });
@@ -468,7 +488,7 @@ function ComputerGrantCard({ c }: { c: Need }) {
       <CardHead
         icon={<ConfirmIcon c={c} size={16} />}
         title={confirmTitle(c)}
-        summary={waiting ? t("grant.waiting", { name }) : c.shell ? t("confirm.asked", { who }) : c.path}
+        summary={waiting ? (isSelf ? t("grant.allowing") : t("grant.waiting", { name })) : c.shell ? t("confirm.asked", { who }) : c.path}
         mono={!waiting && !c.shell}
         open={open}
         setOpen={setOpen}
@@ -482,11 +502,21 @@ function ComputerGrantCard({ c }: { c: Need }) {
             </MainKey>
           </>
         }
+        extra={
+          isSelf && !self?.alwaysAllow ? (
+            <div className="flex min-h-8 items-center gap-2">
+              <span className="min-w-0 flex-1 truncate text-sm text-ink-2">
+                {t("grant.alwaysAllow")}
+              </span>
+              <Switch label={t("grant.alwaysAllow")} on={always} onChange={setAlways} />
+            </div>
+          ) : undefined
+        }
       />
       {open && (
         <CardDetails>
           <Facts rows={[[t("grant.computer"), name], ...(c.path ? ([[t("grant.folder"), <span className="font-mono text-xs break-all">{c.path}</span>]] as [string, ReactNode][]) : []), ...facts]} />
-          <p className="m-0 text-xs text-ink-3">{t("grant.hint")}</p>
+          <p className="m-0 text-xs text-ink-3">{isSelf ? t("grant.hintLocal") : t("grant.hint")}</p>
         </CardDetails>
       )}
     </CardFrame>

@@ -869,6 +869,8 @@ func (u *ui) local(p *mygo.Page, verb, arg string) {
 		reply(p, st)
 	case "answer":
 		answerAsk(arg)
+	case "askheight":
+		resizeAsk(arg)
 	case "hub":
 		u.hubAsk(p, arg)
 	case "notice":

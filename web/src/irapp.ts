@@ -73,9 +73,47 @@ export type AppState = {
 };
 
 type Bridge = { invoke: (msg: string) => void };
+type IrAppCall = (method: string, ...args: unknown[]) => Promise<unknown>;
+export type SelfComputerInfo = { name: string; alwaysAllow: boolean };
+export type PreapproveGrantReq = {
+  shell?: boolean;
+  path?: string;
+  paths?: string[];
+  all?: boolean;
+  always?: boolean;
+};
+
 let state: AppState | null = null;
 const told = new Set<() => void>();
 const bridge = () => (window as unknown as { _wails?: Bridge })._wails;
+const appCall = () => (window as unknown as { _irAppCall?: IrAppCall })._irAppCall;
+
+/** This computer's desktop-managed join for the current server, when the page runs inside that
+ *  computer's desktop app; null outside the app or when no join is active for this server. */
+export async function selfComputer(): Promise<SelfComputerInfo | null> {
+  const fn = appCall();
+  if (!fn) return null;
+  try {
+    const r = (await fn("SelfComputer")) as Partial<SelfComputerInfo> | null | undefined;
+    if (!r || typeof r.name !== "string" || !r.name) return null;
+    return { name: r.name, alwaysAllow: !!r.alwaysAllow };
+  } catch {
+    return null;
+  }
+}
+
+/** Records a short-lived one-shot preapproval in the desktop app before answering a grant for this
+ *  same computer, so the local executor does not open a duplicate #ask window. */
+export async function preapproveGrant(req: PreapproveGrantReq): Promise<boolean> {
+  const fn = appCall();
+  if (!fn) return false;
+  try {
+    const r = (await fn("PreapproveGrant", req)) as { ok?: boolean } | null | undefined;
+    return !!r?.ok;
+  } catch {
+    return false;
+  }
+}
 
 /** Whether this page is in the desktop app's window (its bridge there). */
 export const inApp = () => !!bridge();
