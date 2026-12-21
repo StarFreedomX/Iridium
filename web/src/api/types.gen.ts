@@ -1009,6 +1009,7 @@ export interface App {
    */
   path?: string;
   latency?: number /* int64 */;
+  via?: DirectVia;
   /**
    * Far: another Iridium that takes seats (its agents added to a channel as agents are, POST
    * internal/channels/{id}/far): it is connected and said so. Shares: the logins it shares here,
@@ -3484,6 +3485,7 @@ export interface ServerLink {
   connected: boolean;
   path?: string;
   latency?: number /* int64 */;
+  via?: DirectVia;
   error?: string;
   /**
    * Pairing: it has no TOKEN yet: "asking" (B not asked yet), "pending" (a person at B is to
@@ -3615,6 +3617,16 @@ export interface LinkConfirmation {
   by: PairLogin;
   back?: LinkScope;
   admin: boolean;
+}
+/**
+ * DirectVia identifies the local interface and address/prefix carrying a direct Link connection.
+ */
+export interface DirectVia {
+  /**
+   * If is always the single interface name carrying this connection.
+   */
+  if?: string;
+  addr: string;
 }
 
 //////////
@@ -4208,6 +4220,12 @@ export interface Settings {
 export interface DirectNet {
   gw: string;
   name?: string;
+  /**
+   * If is the interface name for display; when multiple NICs share one gateway MAC it may contain
+   * space-separated interface names.
+   */
+  if?: string;
+  addrs?: string[];
   auto?: boolean; // true on Windows Private / Domain networks
 }
 /**
