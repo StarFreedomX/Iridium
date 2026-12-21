@@ -5,11 +5,17 @@ package icu
 import (
 	"math"
 	"sync"
+	"unicode/utf16"
 	"unsafe"
 
 	"github.com/ebitengine/purego"
 	"github.com/ebitengine/purego/objc"
 )
+
+type cfRange struct {
+	Location int64
+	Length   int64
+}
 
 type darwinAXAPI struct {
 	elementAtPosition func(app uintptr, x, y float32, out *uintptr) int32
@@ -49,136 +55,342 @@ func loadAXAPI() (*darwinAXAPI, error) {
 	return axAPI, axErr
 }
 
-// axElementAt locates the accessibility element at pt inside the bound window,
-// enabling lazy Chromium/Electron/Gecko accessibility trees once per PID.
+type axSession struct {
+	in        *darwinInput
+	ax        *darwinAXAPI
+	vapi      *darwinVDispAPI
+	wapi      *darwinWinAPI
+	app       uintptr
+	targetWin uintptr
+	held      []uintptr
+}
+
+func (b *darwinInput) openAXSession() *axSession {
+	ax, err := loadAXAPI()
+	if err != nil {
+		return nil
+	}
+	vapi, err := loadVDispAPI()
+	if err != nil || vapi.axGetWindow == nil {
+		return nil
+	}
+	wapi, err := loadWinAPI()
+	if err != nil {
+		return nil
+	}
+	app := vapi.axCreateApplication(b.window.PID)
+	if app == 0 {
+		return nil
+	}
+	s := &axSession{
+		in:   b,
+		ax:   ax,
+		vapi: vapi,
+		wapi: wapi,
+		app:  app,
+		held: []uintptr{app},
+	}
+	ax.setTimeout(app, 1)
+	if _, asked := axAsked.LoadOrStore(b.window.PID, true); !asked {
+		// Chromium, Electron, and Gecko build their full tree only once an assistant asks.
+		yes := objc.ID(objc.GetClass("NSNumber")).Send(objc.RegisterName("numberWithBool:"), true)
+		for _, name := range []string{"AXManualAccessibility", "AXEnhancedUserInterface"} {
+			s.vapi.axSetAttr(app, s.str(name), uintptr(yes))
+		}
+	}
+	if wins := s.attr(app, "AXWindows"); wins != 0 {
+		for i := range wapi.cfArrayGetCount(wins) {
+			w := wapi.cfArrayGetValueAtIndex(wins, i)
+			var id uint32
+			if w != 0 && vapi.axGetWindow(w, &id) == 0 && id == b.window.ID {
+				s.targetWin = w
+				break
+			}
+		}
+	}
+	return s
+}
+
+func (s *axSession) close() {
+	for _, r := range s.held {
+		if r != 0 {
+			s.in.cg.cfRelease(r)
+		}
+	}
+	s.held = nil
+}
+
+func (s *axSession) hold(ref uintptr) uintptr {
+	if ref != 0 {
+		s.held = append(s.held, ref)
+	}
+	return ref
+}
+
+func (s *axSession) str(text string) uintptr {
+	return s.hold(s.in.cfStr(s.wapi, text))
+}
+
+func (s *axSession) attr(target uintptr, name string) uintptr {
+	if target == 0 {
+		return 0
+	}
+	k := s.in.cfStr(s.wapi, name)
+	defer s.in.cg.cfRelease(k)
+	var v uintptr
+	if s.vapi.axCopyAttr(target, k, &v) != 0 || v == 0 {
+		return 0
+	}
+	return s.hold(v)
+}
+
+func (s *axSession) role(target uintptr) string {
+	return s.in.goStr(s.wapi, s.attr(target, "AXRole"))
+}
+
+func (s *axSession) subrole(target uintptr) string {
+	return s.in.goStr(s.wapi, s.attr(target, "AXSubrole"))
+}
+
+func (s *axSession) settable(target uintptr, name string) bool {
+	if target == 0 {
+		return false
+	}
+	if s.ax.isAttrSettable == nil {
+		return true
+	}
+	k := s.in.cfStr(s.wapi, name)
+	defer s.in.cg.cfRelease(k)
+	var ok bool
+	return s.ax.isAttrSettable(target, k, &ok) == 0 && ok
+}
+
+func (s *axSession) can(el uintptr, action string) bool {
+	return s.in.axCan(s.ax, s.wapi, el, action)
+}
+
+func (s *axSession) perform(el uintptr, action string) bool {
+	k := s.in.cfStr(s.wapi, action)
+	defer s.in.cg.cfRelease(k)
+	return s.ax.performAction(el, k) == 0
+}
+
+func (s *axSession) belongs(cand uintptr) bool {
+	if cand == 0 {
+		return false
+	}
+	var wid uint32
+	if w := s.attr(cand, "AXWindow"); w != 0 && s.vapi.axGetWindow(w, &wid) == 0 && wid != 0 {
+		if wid == s.in.window.ID {
+			return true
+		}
+		if s.role(w) != "AXSheet" {
+			return false
+		}
+	}
+	for cur, depth := cand, 0; cur != 0 && depth < 32; cur, depth = s.attr(cur, "AXParent"), depth+1 {
+		if s.vapi.axGetWindow(cur, &wid) == 0 && wid != 0 {
+			if wid == s.in.window.ID {
+				return true
+			}
+			if s.role(cur) == "AXWindow" {
+				return false
+			}
+		}
+		role := s.role(cur)
+		if role == "AXApplication" || role == "" {
+			break
+		}
+		if w := s.attr(cur, "AXWindow"); w != 0 && s.vapi.axGetWindow(w, &wid) == 0 && wid == s.in.window.ID {
+			return true
+		}
+	}
+	return false
+}
+
+// elementAt locates the accessibility element at pt inside the bound window.
 //
 // Some toolkits accept AXUIElementCopyElementAtPosition on a specific AXWindow,
 // while Gecko (Firefox/Zen) rejects AXWindow roots with kAXErrorIllegalArgument
 // (-25201) and only answers on the AXApplication element. Try the target AXWindow
 // first, fall back to AXApplication, and finally fall back to a bounded geometry
-// walk on the target AXWindow when another window of the same PID overlaps pt.
-func (b *darwinInput) axElementAt(pt FloatPoint) (ax *darwinAXAPI, vapi *darwinVDispAPI, wapi *darwinWinAPI, el uintptr, release func()) {
-	var err error
-	ax, err = loadAXAPI()
-	if err != nil {
-		return nil, nil, nil, 0, func() {}
-	}
-	vapi, err = loadVDispAPI()
-	if err != nil || vapi.axGetWindow == nil {
-		return nil, nil, nil, 0, func() {}
-	}
-	wapi, err = loadWinAPI()
-	if err != nil {
-		return nil, nil, nil, 0, func() {}
-	}
-	app := vapi.axCreateApplication(b.window.PID)
-	if app == 0 {
-		return nil, nil, nil, 0, func() {}
-	}
-	var held []uintptr
-	held = append(held, app)
-	cleanup := func() {
-		for _, r := range held {
-			if r != 0 {
-				b.cg.cfRelease(r)
+// walk on the target AXWindow when another window covers pt.
+func (s *axSession) elementAt(pt FloatPoint) uintptr {
+	if s.targetWin != 0 {
+		var cand uintptr
+		if s.ax.elementAtPosition(s.targetWin, float32(pt.X), float32(pt.Y), &cand) == 0 && cand != 0 {
+			s.hold(cand)
+			if s.belongs(cand) {
+				return cand
 			}
 		}
 	}
-	ax.setTimeout(app, 1)
-	str := func(s string) uintptr { return b.cfStr(wapi, s) }
-	if _, asked := axAsked.LoadOrStore(b.window.PID, true); !asked {
-		// Chromium, Electron, and Gecko build their full tree only once an assistant asks.
-		yes := objc.ID(objc.GetClass("NSNumber")).Send(objc.RegisterName("numberWithBool:"), true)
-		for _, name := range []string{"AXManualAccessibility", "AXEnhancedUserInterface"} {
-			attr := str(name)
-			vapi.axSetAttr(app, attr, uintptr(yes))
-			b.cg.cfRelease(attr)
+	var cand uintptr
+	if s.ax.elementAtPosition(s.app, float32(pt.X), float32(pt.Y), &cand) == 0 && cand != 0 {
+		s.hold(cand)
+		if s.belongs(cand) {
+			return cand
 		}
 	}
-	attr := func(target uintptr, name string) uintptr {
-		k := str(name)
-		defer b.cg.cfRelease(k)
-		var v uintptr
-		if vapi.axCopyAttr(target, k, &v) != 0 || v == 0 {
-			return 0
-		}
-		held = append(held, v)
-		return v
+	if s.targetWin != 0 {
+		s.ax.setTimeout(s.app, 0.25)
+		el := s.in.axHitTestSubtree(s.ax, s.wapi, s.attr, s.targetWin, pt)
+		s.ax.setTimeout(s.app, 1)
+		return el
 	}
+	return 0
+}
 
-	belongs := func(cand uintptr) bool {
-		if cand == 0 {
-			return false
-		}
-		var wid uint32
-		if w := attr(cand, "AXWindow"); w != 0 && vapi.axGetWindow(w, &wid) == 0 && wid != 0 {
-			if wid == b.window.ID {
-				return true
-			}
-			if b.goStr(wapi, attr(w, "AXRole")) != "AXSheet" {
-				return false
-			}
-		}
-		for cur, depth := cand, 0; cur != 0 && depth < 32; cur, depth = attr(cur, "AXParent"), depth+1 {
-			if vapi.axGetWindow(cur, &wid) == 0 && wid != 0 {
-				if wid == b.window.ID {
-					return true
-				}
-				if b.goStr(wapi, attr(cur, "AXRole")) == "AXWindow" {
-					return false
-				}
-			}
-			role := b.goStr(wapi, attr(cur, "AXRole"))
-			if role == "AXApplication" || role == "" {
-				break
-			}
-			if w := attr(cur, "AXWindow"); w != 0 && vapi.axGetWindow(w, &wid) == 0 && wid == b.window.ID {
-				return true
-			}
-		}
+func (s *axSession) bounds(el uintptr) (at cgPoint, size cgSize, ok bool) {
+	pos, sz := s.attr(el, "AXPosition"), s.attr(el, "AXSize")
+	if pos != 0 && sz != 0 &&
+		s.ax.valueGet(pos, axValueCGPointType, unsafe.Pointer(&at)) &&
+		s.ax.valueGet(sz, axValueCGSizeType, unsafe.Pointer(&size)) &&
+		size.W > 0 && size.H > 0 {
+		return at, size, true
+	}
+	return cgPoint{}, cgSize{}, false
+}
+
+func (s *axSession) focus(el uintptr) bool {
+	if el == 0 {
 		return false
 	}
+	yes := objc.ID(objc.GetClass("NSNumber")).Send(objc.RegisterName("numberWithBool:"), true)
+	k := s.in.cfStr(s.wapi, "AXFocused")
+	rc := s.vapi.axSetAttr(el, k, uintptr(yes))
+	s.in.cg.cfRelease(k)
+	if rc == 0 {
+		return true
+	}
+	if s.can(el, "AXPress") && s.perform(el, "AXPress") {
+		return true
+	}
+	return false
+}
 
-	var targetWin uintptr
-	if wins := attr(app, "AXWindows"); wins != 0 {
-		for i := range wapi.cfArrayGetCount(wins) {
-			w := wapi.cfArrayGetValueAtIndex(wins, i)
-			var id uint32
-			if w != 0 && vapi.axGetWindow(w, &id) == 0 && id == b.window.ID {
-				targetWin = w
-				break
-			}
+func (s *axSession) editableFrom(start uintptr, maxUp int) uintptr {
+	for cur, depth := start, 0; cur != 0 && depth < maxUp; cur, depth = s.attr(cur, "AXParent"), depth+1 {
+		role := s.role(cur)
+		if axTextRoles[role] {
+			return cur
+		}
+		if role == "AXGroup" && (s.settable(cur, "AXSelectedText") || s.settable(cur, "AXValue")) {
+			return cur
+		}
+		if axWholeRoles[role] {
+			break
 		}
 	}
+	return 0
+}
 
-	if targetWin != 0 {
-		var cand uintptr
-		if ax.elementAtPosition(targetWin, float32(pt.X), float32(pt.Y), &cand) == 0 && cand != 0 {
-			held = append(held, cand)
-			if belongs(cand) {
-				el = cand
-			}
+func (s *axSession) focusedEditable() uintptr {
+	for _, root := range []uintptr{s.targetWin, s.app} {
+		if root == 0 {
+			continue
+		}
+		focus := s.attr(root, "AXFocusedUIElement")
+		if focus == 0 || !s.belongs(focus) {
+			continue
+		}
+		if ed := s.editableFrom(focus, 4); ed != 0 {
+			return ed
 		}
 	}
-	if el == 0 {
-		var cand uintptr
-		if ax.elementAtPosition(app, float32(pt.X), float32(pt.Y), &cand) == 0 && cand != 0 {
-			held = append(held, cand)
-			if belongs(cand) {
-				el = cand
-			}
+	return 0
+}
+
+func (s *axSession) targetEditable(pt *FloatPoint) uintptr {
+	if ed := s.focusedEditable(); ed != 0 {
+		return ed
+	}
+	if pt != nil && !math.IsNaN(pt.X) && !math.IsNaN(pt.Y) {
+		if el := s.elementAt(*pt); el != 0 {
+			return s.editableFrom(el, axMaxAscentDepth)
 		}
 	}
-	if el == 0 && targetWin != 0 {
-		ax.setTimeout(app, 0.25)
-		el = b.axHitTestSubtree(ax, wapi, attr, targetWin, pt)
-		ax.setTimeout(app, 1)
+	return 0
+}
+
+func (s *axSession) writeText(field uintptr, text string) bool {
+	if field == 0 {
+		return false
 	}
-	if el == 0 {
-		cleanup()
-		return nil, nil, nil, 0, func() {}
+	_ = s.focus(field)
+	secure := s.role(field) == "AXSecureTextField" || s.subrole(field) == "AXSecureTextField"
+	val := s.str(text)
+	if s.settable(field, "AXSelectedText") {
+		k := s.in.cfStr(s.wapi, "AXSelectedText")
+		rc := s.vapi.axSetAttr(field, k, val)
+		s.in.cg.cfRelease(k)
+		if rc == 0 {
+			return true
+		}
 	}
-	return ax, vapi, wapi, el, cleanup
+	if !s.settable(field, "AXValue") {
+		return false
+	}
+	next := text
+	var newCaret int64 = -1
+	if !secure {
+		curVal := s.attr(field, "AXValue")
+		cur := s.in.goStr(s.wapi, curVal)
+		var rng cfRange
+		if rv := s.attr(field, "AXSelectedTextRange"); rv != 0 && s.ax.valueGet(rv, axValueCFRangeType, unsafe.Pointer(&rng)) {
+			if spliced, caret, ok := spliceUTF16Range(cur, rng.Location, rng.Length, text); ok {
+				next = spliced
+				newCaret = caret
+			}
+		}
+	} else if curVal := s.attr(field, "AXValue"); curVal != 0 && s.in.goStr(s.wapi, curVal) != "" {
+		// Never splice masked bullet characters read back from AXSecureTextField.
+		return false
+	}
+	k := s.in.cfStr(s.wapi, "AXValue")
+	rc := s.vapi.axSetAttr(field, k, s.str(next))
+	s.in.cg.cfRelease(k)
+	if rc != 0 {
+		return false
+	}
+	if newCaret >= 0 && s.vapi.axValueCreate != nil && s.settable(field, "AXSelectedTextRange") {
+		after := cfRange{Location: newCaret, Length: 0}
+		if rv := s.vapi.axValueCreate(axValueCFRangeType, unsafe.Pointer(&after)); rv != 0 {
+			s.hold(rv)
+			rk := s.in.cfStr(s.wapi, "AXSelectedTextRange")
+			s.vapi.axSetAttr(field, rk, rv)
+			s.in.cg.cfRelease(rk)
+		}
+	}
+	return true
+}
+
+func (s *axSession) selectAll(field uintptr) bool {
+	if field == 0 || s.vapi.axValueCreate == nil || !s.settable(field, "AXSelectedTextRange") {
+		return false
+	}
+	_ = s.focus(field)
+	var u16Len int64
+	if raw := s.attr(field, "AXValue"); raw != 0 {
+		if s.wapi.cfStringGetLength != nil {
+			u16Len = s.wapi.cfStringGetLength(raw)
+		} else {
+			u16Len = int64(len(utf16.Encode([]rune(s.in.goStr(s.wapi, raw)))))
+		}
+	}
+	if u16Len < 0 {
+		u16Len = 0
+	}
+	rng := cfRange{Location: 0, Length: u16Len}
+	rv := s.vapi.axValueCreate(axValueCFRangeType, unsafe.Pointer(&rng))
+	if rv == 0 {
+		return false
+	}
+	s.hold(rv)
+	k := s.in.cfStr(s.wapi, "AXSelectedTextRange")
+	rc := s.vapi.axSetAttr(field, k, rv)
+	s.in.cg.cfRelease(k)
+	return rc == 0
 }
 
 // axHitTestSubtree performs a bounded geometry walk inside root when system hit-testing
@@ -251,53 +463,44 @@ func (b *darwinInput) Press(pt FloatPoint) (bool, error) {
 }
 
 // PressNamed performs AXPress on the control under pt in the bound window: the
-// nearest control there, else the nearest element that takes AXPress, none
-// of them bigger than a quarter of the window. False: none there; the caller
-// sends mouse events instead.
+// nearest control there, else the nearest element that takes AXPress, none of
+// them bigger than a quarter of the window. On background windows where
+// synthetic CGEvent mouse clicks are ignored by toolkits such as Gecko (Zen),
+// clicking an editable text control focuses it via AXFocused ("ax_focus").
 func (b *darwinInput) PressNamed(pt FloatPoint) (string, bool, error) {
-	ax, vapi, wapi, el, cleanup := b.axElementAt(pt)
-	if el == 0 {
+	s := b.openAXSession()
+	if s == nil {
 		return "", false, nil
 	}
-	defer cleanup()
+	defer s.close()
 
-	var held []uintptr
-	defer func() {
-		for _, r := range held {
-			b.cg.cfRelease(r)
-		}
-	}()
-	str := func(s string) uintptr { return b.cfStr(wapi, s) }
-	attr := func(target uintptr, name string) uintptr {
-		k := str(name)
-		defer b.cg.cfRelease(k)
-		var v uintptr
-		if vapi.axCopyAttr(target, k, &v) != 0 || v == 0 {
-			return 0
-		}
-		held = append(held, v)
-		return v
+	el := s.elementAt(pt)
+	if el == 0 {
+		return "", false, nil
 	}
 
 	var elems []uintptr
 	var nodes []axAncestorNode
-	for cur, depth := el, 0; cur != 0 && depth < axMaxAscentDepth; cur, depth = attr(cur, "AXParent"), depth+1 {
-		role := b.goStr(wapi, attr(cur, "AXRole"))
+	var textEl uintptr
+	for cur, depth := el, 0; cur != 0 && depth < axMaxAscentDepth; cur, depth = s.attr(cur, "AXParent"), depth+1 {
+		role := s.role(cur)
 		node := axAncestorNode{Role: role}
-		if axWholeRoles[role] || axTextRoles[role] {
+		if axTextRoles[role] {
+			textEl = cur
 			elems = append(elems, cur)
 			nodes = append(nodes, node)
 			break
 		}
-		var at cgPoint
-		var size cgSize
-		if pos, sz := attr(cur, "AXPosition"), attr(cur, "AXSize"); pos != 0 && sz != 0 &&
-			ax.valueGet(pos, axValueCGPointType, unsafe.Pointer(&at)) &&
-			ax.valueGet(sz, axValueCGSizeType, unsafe.Pointer(&size)) {
+		if axWholeRoles[role] {
+			elems = append(elems, cur)
+			nodes = append(nodes, node)
+			break
+		}
+		if at, size, ok := s.bounds(cur); ok {
 			node.HasBounds = true
 			node.X, node.Y, node.W, node.H = at.X, at.Y, size.W, size.H
 		}
-		node.CanPress = b.axCan(ax, wapi, cur, "AXPress")
+		node.CanPress = s.can(cur, "AXPress")
 		elems = append(elems, cur)
 		nodes = append(nodes, node)
 		if node.HasBounds && node.CanPress && axControlRoles[role] {
@@ -307,62 +510,63 @@ func (b *darwinInput) PressNamed(pt FloatPoint) (string, bool, error) {
 
 	limit := b.window.LogicalW * b.window.LogicalH / 4
 	idx := pickAXPressIndex(nodes, pt, limit)
-	if idx < 0 || idx >= len(elems) {
-		return "", false, nil
+	if idx >= 0 && idx < len(elems) {
+		first := elems[idx]
+		if s.can(first, "AXScrollToVisible") {
+			s.perform(first, "AXScrollToVisible")
+		}
+		if !s.perform(first, "AXPress") {
+			return "", false, nil
+		}
+		b.Point(pt, true)
+		b.Point(pt, false)
+		return "ax_press", true, nil
 	}
-	first := elems[idx]
-	if b.axCan(ax, wapi, first, "AXScrollToVisible") {
-		sk := str("AXScrollToVisible")
-		ax.performAction(first, sk)
-		b.cg.cfRelease(sk)
+
+	if textEl != 0 && frontPID() != b.window.PID {
+		if at, size, ok := s.bounds(textEl); ok {
+			if pt.X < at.X-2 || pt.Y < at.Y-2 || pt.X > at.X+size.W+2 || pt.Y > at.Y+size.H+2 {
+				return "", false, nil
+			}
+		}
+		if s.can(textEl, "AXScrollToVisible") {
+			s.perform(textEl, "AXScrollToVisible")
+		}
+		if s.focus(textEl) {
+			b.Point(pt, true)
+			b.Point(pt, false)
+			return "ax_focus", true, nil
+		}
 	}
-	k := str("AXPress")
-	defer b.cg.cfRelease(k)
-	if ax.performAction(first, k) != 0 {
-		return "", false, nil
-	}
-	b.Point(pt, true)
-	b.Point(pt, false)
-	return "ax_press", true, nil
+	return "", false, nil
 }
 
-// ContextMenu performs AXShowMenu on the control under pt when it advertises
-// one, letting plain right clicks open menus in background windows without
-// raising them. Returns false if no element offers AXShowMenu.
+// ContextMenu performs AXShowMenu on the control under pt only when the target
+// application is already frontmost. On background windows (such as Gecko/Zen),
+// AXShowMenu opens a native modal NSMenu tracking loop that grabs keyThief
+// focus and triggers WindowServer DoDeferredOrdering (SETFRONT), pulling the
+// background window in front of the person's active app.
 func (b *darwinInput) ContextMenu(pt FloatPoint) (string, bool, error) {
-	ax, vapi, wapi, el, cleanup := b.axElementAt(pt)
+	if frontPID() != b.window.PID {
+		return "", false, nil
+	}
+	s := b.openAXSession()
+	if s == nil {
+		return "", false, nil
+	}
+	defer s.close()
+
+	el := s.elementAt(pt)
 	if el == 0 {
 		return "", false, nil
 	}
-	defer cleanup()
-
-	var held []uintptr
-	defer func() {
-		for _, r := range held {
-			b.cg.cfRelease(r)
-		}
-	}()
-	str := func(s string) uintptr { return b.cfStr(wapi, s) }
-	attr := func(target uintptr, name string) uintptr {
-		k := str(name)
-		defer b.cg.cfRelease(k)
-		var v uintptr
-		if vapi.axCopyAttr(target, k, &v) != 0 || v == 0 {
-			return 0
-		}
-		held = append(held, v)
-		return v
-	}
-
-	for cur, depth := el, 0; cur != 0 && depth < axMaxAscentDepth; cur, depth = attr(cur, "AXParent"), depth+1 {
-		role := b.goStr(wapi, attr(cur, "AXRole"))
+	for cur, depth := el, 0; cur != 0 && depth < axMaxAscentDepth; cur, depth = s.attr(cur, "AXParent"), depth+1 {
+		role := s.role(cur)
 		if axWholeRoles[role] {
 			break
 		}
-		if b.axCan(ax, wapi, cur, "AXShowMenu") {
-			k := str("AXShowMenu")
-			defer b.cg.cfRelease(k)
-			if ax.performAction(cur, k) == 0 {
+		if s.can(cur, "AXShowMenu") {
+			if s.perform(cur, "AXShowMenu") {
 				b.Point(pt, true)
 				b.Point(pt, false)
 				return "ax_menu", true, nil
@@ -373,76 +577,76 @@ func (b *darwinInput) ContextMenu(pt FloatPoint) (string, bool, error) {
 	return "", false, nil
 }
 
-// TypeAt writes text directly into an editable AX control under pt when the
-// bound window cannot receive PID-routed keyboard events (e.g. a non-front
-// window of a multi-window app). Prefers AXSelectedText to insert at the caret
-// without clobbering existing content, falling back to AXValue.
-func (b *darwinInput) TypeAt(pt FloatPoint, text string, paste bool) (string, bool, error) {
-	if paste || text == "" || b.checkKeyboard() == nil {
+// TypeAt writes text directly into the focused or pointed-at editable AX
+// control whenever the bound window is in the background or is a non-primary
+// window of a multi-window process. Prefers AXSelectedText to replace the
+// current selection / insert at the caret, falling back to AXValue with
+// AXSelectedTextRange splicing.
+func (b *darwinInput) TypeAt(pt FloatPoint, text string, _ bool) (string, bool, error) {
+	if text == "" || (frontPID() == b.window.PID && b.checkKeyboard() == nil) {
 		return "", false, nil
 	}
-	ax, vapi, wapi, el, cleanup := b.axElementAt(pt)
-	if el == 0 {
+	s := b.openAXSession()
+	if s == nil {
 		return "", false, nil
 	}
-	defer cleanup()
+	defer s.close()
 
-	var held []uintptr
-	defer func() {
-		for _, r := range held {
-			b.cg.cfRelease(r)
-		}
-	}()
-	str := func(s string) uintptr { return b.cfStr(wapi, s) }
-	attr := func(target uintptr, name string) uintptr {
-		k := str(name)
-		defer b.cg.cfRelease(k)
-		var v uintptr
-		if vapi.axCopyAttr(target, k, &v) != 0 || v == 0 {
-			return 0
-		}
-		held = append(held, v)
-		return v
-	}
-	settable := func(target uintptr, name string) bool {
-		if ax.isAttrSettable == nil {
-			return true
-		}
-		k := str(name)
-		defer b.cg.cfRelease(k)
-		var ok bool
-		return ax.isAttrSettable(target, k, &ok) == 0 && ok
-	}
-
-	var field uintptr
-	for cur, depth := el, 0; cur != 0 && depth < axMaxAscentDepth; cur, depth = attr(cur, "AXParent"), depth+1 {
-		role := b.goStr(wapi, attr(cur, "AXRole"))
-		if axTextRoles[role] {
-			field = cur
-			break
-		}
-		if axWholeRoles[role] {
-			break
-		}
-	}
-	if field == 0 {
+	field := s.targetEditable(&pt)
+	if field == 0 || !s.writeText(field, text) {
 		return "", false, nil
 	}
-	val := str(text)
-	defer b.cg.cfRelease(val)
-	if settable(field, "AXSelectedText") {
-		k := str("AXSelectedText")
-		rc := vapi.axSetAttr(field, k, val)
-		b.cg.cfRelease(k)
-		if rc == 0 {
+	return "ax_value", true, nil
+}
+
+// axWriteFocused writes text into an already-focused editable AX element inside
+// the bound background window when no pointer location is available.
+func (b *darwinInput) axWriteFocused(text string) bool {
+	if text == "" || (frontPID() == b.window.PID && b.checkKeyboard() == nil) {
+		return false
+	}
+	s := b.openAXSession()
+	if s == nil {
+		return false
+	}
+	defer s.close()
+	field := s.focusedEditable()
+	return field != 0 && s.writeText(field, text)
+}
+
+// KeyAt executes Cmd+V and Cmd+A directly through Accessibility on background
+// or non-primary windows, where inactive AppKit/Gecko menu bars ignore
+// CGEventPostToPid key equivalents.
+func (b *darwinInput) KeyAt(pt *FloatPoint, mods []Modifier, key KeyCode) (string, bool, error) {
+	if len(mods) != 1 || mods[0] != ModMeta {
+		return "", false, nil
+	}
+	if frontPID() == b.window.PID && b.checkKeyboard() == nil {
+		return "", false, nil
+	}
+	switch key {
+	case "v":
+		clip, err := ReadClipboard()
+		if err != nil || clip == "" {
+			return "", false, nil
+		}
+		s := b.openAXSession()
+		if s == nil {
+			return "", false, nil
+		}
+		defer s.close()
+		field := s.targetEditable(pt)
+		if field != 0 && s.writeText(field, clip) {
 			return "ax_value", true, nil
 		}
-	}
-	if settable(field, "AXValue") {
-		k := str("AXValue")
-		rc := vapi.axSetAttr(field, k, val)
-		b.cg.cfRelease(k)
-		if rc == 0 {
+	case "a":
+		s := b.openAXSession()
+		if s == nil {
+			return "", false, nil
+		}
+		defer s.close()
+		field := s.targetEditable(pt)
+		if field != 0 && s.selectAll(field) {
 			return "ax_value", true, nil
 		}
 	}

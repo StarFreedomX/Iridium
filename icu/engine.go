@@ -630,7 +630,17 @@ func (e *Engine) Key(ctx context.Context, combo string, wait WaitSpec) (StepResu
 	if err != nil {
 		return StepResult{}, err
 	}
-	return e.keyboard(ctx, &ActionRecord{Op: "key", Key: combo}, wait, func(in Input, _ *FloatPoint) (string, error) {
+	return e.keyboard(ctx, &ActionRecord{Op: "key", Key: combo}, wait, func(in Input, pt *FloatPoint) (string, error) {
+		if dk, ok := in.(DirectKeyer); ok {
+			if method, handled, err := dk.KeyAt(pt, mods, key); err != nil {
+				return "", err
+			} else if handled {
+				if method == "" {
+					method = "key"
+				}
+				return method, nil
+			}
+		}
 		if err := in.PressKey(mods, key); err != nil {
 			return "", err
 		}

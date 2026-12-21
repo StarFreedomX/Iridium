@@ -117,3 +117,35 @@ func TestBuildPiPWindowOffscreen(t *testing.T) {
 		t.Fatal(failMsg)
 	}
 }
+
+func TestBackgroundContextMenuSkipsModalAXShowMenu(t *testing.T) {
+	var skipMsg, failMsg string
+	runOnDarwinMain(func() {
+		if _, err := loadVDispAPI(); err != nil {
+			skipMsg = "AppKit unavailable: " + err.Error()
+			return
+		}
+		before := frontPID()
+		// Bound PID (-999) differs from frontPID(), modeling a background app such as Zen.
+		in := &darwinInput{
+			darwinBackend: &darwinBackend{},
+			window:        Window{ID: 1, PID: -999, LogicalW: 1200, LogicalH: 800},
+			origFront:     before,
+		}
+		method, ok, err := in.ContextMenu(FloatPoint{X: 300, Y: 300})
+		if err != nil || ok || method != "" {
+			failMsg = "background ContextMenu must skip modal AXShowMenu to prevent focus theft"
+			return
+		}
+		if after := frontPID(); before > 0 && after != before {
+			failMsg = "frontPID changed during background ContextMenu check"
+			return
+		}
+	})
+	if skipMsg != "" {
+		t.Skip(skipMsg)
+	}
+	if failMsg != "" {
+		t.Fatal(failMsg)
+	}
+}

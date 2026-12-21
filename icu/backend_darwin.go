@@ -343,6 +343,7 @@ type darwinInput struct {
 	flags      uint64
 	last       FloatPoint
 	origFront  int32
+	lastMethod string
 	primed     bool // the gesture's activation primer is out
 	keyed      bool // keyWithoutRaise made the window key; Done undoes it
 	dragging   bool
@@ -377,7 +378,12 @@ func (b *darwinInput) Point(pt FloatPoint, pressed bool) {
 	}
 }
 
-func (b *darwinInput) LastInputMethod() string { return "cg_event" }
+func (b *darwinInput) LastInputMethod() string {
+	if b.lastMethod != "" {
+		return b.lastMethod
+	}
+	return "cg_event"
+}
 
 func (b *darwinInput) Hold(mods []Modifier) { b.flags = modifierFlags(mods) }
 
@@ -473,6 +479,14 @@ func (b *darwinInput) pointer(ev uintptr, pt FloatPoint) error {
 func (b *darwinInput) post(ev uintptr) {
 	b.cg.eventSetIntField(ev, 40, int64(b.window.PID)) // kCGEventTargetUnixProcessID
 	b.cg.eventPostToPID(b.window.PID, ev)
+}
+
+func (b *darwinInput) postKey(ev uintptr) {
+	if b.window.ID != 0 {
+		b.cg.eventSetIntField(ev, 51, int64(b.window.ID))
+		b.cg.eventSetIntField(ev, 58, b.group)
+	}
+	b.post(ev)
 }
 
 func (b *darwinInput) mouse(pt FloatPoint, kind, button uint32, clickState int) error {
@@ -575,20 +589,32 @@ func (b *darwinInput) PinchZoom(_ FloatPoint, delta int) error {
 }
 
 func (b *darwinInput) TypeText(text string, paste bool) error {
-	if err := b.checkKeyboard(); err != nil {
-		return err
-	}
 	if text == "" {
 		return nil
+	}
+	if b.axWriteFocused(text) {
+		b.lastMethod = "ax_value"
+		return nil
+	}
+	if err := b.checkKeyboard(); err != nil {
+		return err
 	}
 	// Only an explicit --paste may temporarily use the system clipboard.
 	if paste {
 		return b.pasteText(text)
 	}
-	for _, r := range text {
+	b.lastMethod = "cg_event"
+	b.prime()
+	norm := strings.ReplaceAll(text, "\r\n", "\n")
+	for _, r := range norm {
+		vk, shift := darwinRuneKey(r)
+		var flags uint64
+		if shift {
+			flags = cgFlagMaskShift
+		}
 		units := utf16.Encode([]rune{r})
-		down := b.cg.eventCreateKeyboardEvent(0, 0, true)
-		up := b.cg.eventCreateKeyboardEvent(0, 0, false)
+		down := b.cg.eventCreateKeyboardEvent(0, vk, true)
+		up := b.cg.eventCreateKeyboardEvent(0, vk, false)
 		if down == 0 || up == 0 {
 			if down != 0 {
 				b.cg.cfRelease(down)
@@ -598,13 +624,13 @@ func (b *darwinInput) TypeText(text string, paste bool) error {
 			}
 			return fmt.Errorf("CGEventCreateKeyboardEvent(unicode) failed")
 		}
-		b.cg.eventSetFlags(down, 0)
-		b.cg.eventSetFlags(up, 0)
+		b.cg.eventSetFlags(down, flags)
+		b.cg.eventSetFlags(up, flags)
 		b.cg.eventSetUnicodeString(down, uintptr(len(units)), &units[0])
 		b.cg.eventSetUnicodeString(up, uintptr(len(units)), &units[0])
-		b.post(down)
+		b.postKey(down)
 		time.Sleep(5 * time.Millisecond)
-		b.post(up)
+		b.postKey(up)
 		b.cg.cfRelease(down)
 		b.cg.cfRelease(up)
 		time.Sleep(5 * time.Millisecond)
@@ -687,6 +713,8 @@ func (b *darwinInput) PressKey(mods []Modifier, key KeyCode) error {
 	if !ok {
 		return fmt.Errorf("unsupported macOS key %q", key)
 	}
+	b.lastMethod = "cg_event"
+	b.prime()
 	flags := modifierFlags(mods)
 
 	// Send modifier keys before the primary key (required by WKWebView/Electron shortcuts like Cmd+V)
@@ -696,7 +724,7 @@ func (b *darwinInput) PressKey(mods []Modifier, key KeyCode) error {
 	defer func() {
 		for i := len(held) - 1; i >= 0; i-- {
 			if ev := b.cg.eventCreateKeyboardEvent(0, held[i], false); ev != 0 {
-				b.post(ev)
+				b.postKey(ev)
 				b.cg.cfRelease(ev)
 			}
 			time.Sleep(10 * time.Millisecond)
@@ -707,7 +735,7 @@ func (b *darwinInput) PressKey(mods []Modifier, key KeyCode) error {
 			curFlags |= modifierFlags([]Modifier{m})
 			if ev := b.cg.eventCreateKeyboardEvent(0, mvk, true); ev != 0 {
 				b.cg.eventSetFlags(ev, curFlags)
-				b.post(ev)
+				b.postKey(ev)
 				b.cg.cfRelease(ev)
 				held = append(held, mvk)
 				time.Sleep(15 * time.Millisecond)
@@ -731,9 +759,9 @@ func (b *darwinInput) PressKey(mods []Modifier, key KeyCode) error {
 
 	b.cg.eventSetFlags(down, flags)
 	b.cg.eventSetFlags(up, flags)
-	b.post(down)
+	b.postKey(down)
 	time.Sleep(35 * time.Millisecond)
-	b.post(up)
+	b.postKey(up)
 	time.Sleep(15 * time.Millisecond)
 	return nil
 }
