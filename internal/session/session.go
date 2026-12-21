@@ -1308,9 +1308,11 @@ func (m *Manager) agentEnv() []string {
 		env = agent.SetEnv(env, "PATH", withHomeBin(agent.GetEnv(env, "PATH")))
 	}
 	if root := m.StorageLocations().GoCache; root != "" {
+		tmp := filepath.Join(root, "tmp")
+		_ = os.MkdirAll(tmp, 0o700)
 		env = agent.SetEnv(env, "GOCACHE", filepath.Join(root, "build"))
 		env = agent.SetEnv(env, "GOMODCACHE", filepath.Join(root, "modules"))
-		env = agent.SetEnv(env, "GOTMPDIR", filepath.Join(root, "tmp"))
+		env = agent.SetEnv(env, "GOTMPDIR", tmp)
 	}
 	if m.o.Config.ClaudeHome != "" {
 		env = agent.SetEnv(env, "CLAUDE_CONFIG_DIR", m.o.Config.ClaudeHome)

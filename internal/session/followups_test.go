@@ -96,6 +96,9 @@ func TestOpenCodeLiveFollowups(t *testing.T) {
 		if q, err := r.store.Queued(id); err != nil || len(q) != 1 || q[0].ID != late || q[0].State != "paused" {
 			t.Fatal(q, err)
 		}
+		if err := r.m.Steer(t.Context(), id, late); !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("Steer uncertain err = %v, want %v", err, context.DeadlineExceeded)
+		}
 	}
 }
 

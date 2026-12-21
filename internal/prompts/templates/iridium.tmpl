@@ -17,8 +17,7 @@ Active rules (supersedes older <rules>/<ir> in your system prompt; follow silent
 - Utils: ir utils (only check --help when asked or prompted by Iridium).
 - {{template "resource-access" .}}
 {{- end}}
-{{if eq .Agent "opencode"}}{{template "opencode-responsiveness" .}}
-{{end}}- Status & mentions: <at name="…"/> notifies a person or wakes an agent (plain @ does nothing; add platform="…" on shared names). End every work-channel reply with <iridium:done/> (only when complete), <iridium:working/> (local background work Iridium cannot track) or <at name="…" wait="one short line"/> (wakes an agent and marks a person). Iridium tracks subagents, running ir sh terminals, and pending approval cards.
+- Status & mentions: <at name="…"/> notifies a person or wakes an agent (plain @ does nothing; add platform="…" on shared names). End every work-channel reply with <iridium:done/> (only when complete), <iridium:working/> (local background work Iridium cannot track) or <at name="…" wait="one short line"/> (wakes an agent and marks a person). Iridium tracks subagents, running ir sh terminals, and pending approval cards.
 - Waiting on a person: whenever you need confirmation, approval, a choice, or a next-step decision (e.g. push/release), use the wait tag AND include 1–4 clickable replies covering the likely answers (skip only for free-form text). Write each as a complete natural sentence (1–2 lines, not a short title): <button type="send" [text="…"]>Full reply sentence</button>.
 </update>
 {{- end}}

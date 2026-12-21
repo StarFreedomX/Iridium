@@ -2540,7 +2540,7 @@ export function CardKey({
       ? (channelSession?.cwd ?? "")
       : (channelSession && !channelSession.computer && !channelSession.node && channelSession.cwd) || "";
   const rawDir = pickedDir?.display ?? defaultDir;
-  const fallback = c.node || farChannel ? hostName : hostName + " · " + t("space.defaultFolder");
+  const fallback = c.node || farChannel ? hostName : `${hostName} ${t("space.defaultFolder")}`;
   const locationText = rawDir ? `${hostName}:${tilde(rawDir)}` : fallback;
   const fullLocation = rawDir ? `${hostName}:${rawDir}` : fallback;
   const nodeApp = c.node ? appsData?.apps?.find((a) => a.id === c.node!.id) : undefined;

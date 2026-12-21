@@ -468,7 +468,7 @@ export function AgentLocationRow({ channel, app, done }: { channel: string; app?
       ? (session?.cwd ?? "")
       : (session && !session.computer && !session.node && session.cwd) || "";
   const rawDir = override?.display ?? defaultDir;
-  const fallback = app || farChannel ? hostName : hostName + " · " + t("space.defaultFolder");
+  const fallback = app || farChannel ? hostName : `${hostName} ${t("space.defaultFolder")}`;
   const locationText = rawDir ? `${hostName}:${tilde(rawDir)}` : fallback;
   const fullLocation = rawDir ? `${hostName}:${rawDir}` : fallback;
   const canPick =
