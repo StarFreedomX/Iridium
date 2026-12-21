@@ -267,7 +267,7 @@ func New(cfg config.Config, m *session.Manager, h *hub.Hub, logf func(string, ..
 	s.ir = linkIr{s: s, hello: &sync.Map{}}
 	s.cu = newCUHost()
 	s.wireSessions()
-	s.files = newFiles(cfg, s.ss, m.Visualizations, logf)
+	s.files = newFiles(cfg, s.ss, m.Visualizations, s.thumbsDir, logf)
 	h.Set("terms", 0)
 	h.Set(nodeRowsKey, 0)
 	s.route = route.New(s.st)
