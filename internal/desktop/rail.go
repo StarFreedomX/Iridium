@@ -772,7 +772,7 @@ var (
 	iconPlus     = mui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="M12 5v14"/></svg>`))
 	// iconSettings: lucide SlidersHorizontal, visually distinct from the web sidebar's server Settings gear (#462-4.1).
 	iconSettings = mui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="21" x2="14" y1="4" y2="4"/><line x1="10" x2="3" y1="4" y2="4"/><line x1="21" x2="12" y1="12" y2="12"/><line x1="8" x2="3" y1="12" y2="12"/><line x1="21" x2="16" y1="20" y2="20"/><line x1="12" x2="3" y1="20" y2="20"/><line x1="14" x2="14" y1="2" y2="6"/><line x1="8" x2="8" y1="10" y2="14"/><line x1="16" x2="16" y1="18" y2="22"/></svg>`))
-	iconUpdate   = mui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="m16 12-4-4-4 4"/><path d="M12 16V8"/></svg>`))
+	iconUpdate   = mui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 7-7 7 7"/><path d="M12 19V5"/></svg>`))
 	iconAlert    = mui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" x2="12" y1="8" y2="12"/><line x1="12" x2="12.01" y1="16" y2="16"/></svg>`))
 	iconLoader   = mui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-6.219-8.56"/></svg>`))
 )
@@ -1118,6 +1118,17 @@ func (m *mainWin) railActionKey(c *mui.Context, r *railState, icon *mui.SVG, lab
 	}
 }
 
+// railContrastOn returns the inverse glyph color, subtle outer halo, and soft drop shadow for a
+// solid high-contrast disc drawn in bg (the rail's own foreground p.ink). Because p.ink adapts to
+// every rail tint (white on colorful/dark rails, near-black on light/yellow/day-ink rails), a solid
+// disc in p.ink with its inverse glyph stays legible on any rail color without relying on green.
+func railContrastOn(bg mui.Color) (fg, halo, drop mui.Color) {
+	if 0.2126*float64(bg.R)+0.7152*float64(bg.G)+0.0722*float64(bg.B) > 128 {
+		return mui.Hex("#1b1b1b"), mui.RGBA(255, 255, 255, 0.28), mui.RGBA(0, 0, 0, 0.22)
+	}
+	return mui.Hex("#ffffff"), mui.RGBA(0, 0, 0, 0.14), mui.RGBA(0, 0, 0, 0.18)
+}
+
 // railUpdateKey draws the app update button above Inbox in the rail when an update is
 // downloading, ready to install and restart, applying, or failed. Pressing a ready update applies
 // it and restarts the app (the runtime follows and restarts the local server on the new binary).
@@ -1155,26 +1166,27 @@ func (m *mainWin) railUpdateKey(c *mui.Context, u *ui, r *railState) {
 	}
 	slot.Children(func() {
 		key := mui.Column(c).Absolute().Left(left).Top(top).Size(railIcon, railIcon).Radius(radius).
-			AlignItems(mui.Center).Justify(mui.Center).TextColor(p.ink2)
-		if clickable && hover {
-			key.Background(p.fill)
-		}
+			AlignItems(mui.Center).Justify(mui.Center).TextColor(p.ink)
 		switch v.Phase {
 		case "ready":
-			key.TextColor(p.plus)
+			fg, halo, drop := railContrastOn(p.ink)
+			ringSpread := float32(2.5)
+			if hover {
+				ringSpread = 3.5
+			}
+			key.Background(p.ink).TextColor(fg).
+				Shadow(0, 0, 0, ringSpread, halo).
+				Shadow(0, 2, 6, 0, drop)
 			key.Children(func() { mui.Icon(c, iconUpdate).Size(18, 18) })
-			mui.Box(c).Absolute().Left(left+railIcon-10).Top(top+4).Size(9, 9).Radius(5).
-				Background(p.plus).Border(2, p.bg)
 		case "downloading":
-			key.TextColor(p.ink2)
+			key.Background(p.fill).TextColor(p.ink)
 			key.Children(func() { mui.Text(c, fmt.Sprintf("%d%%", v.Pct)).FontSize(11).Bold() })
 		case "applying":
+			key.Background(p.fill).TextColor(p.ink)
 			if v.Pct >= 0 {
-				key.TextColor(p.ink2)
 				key.Children(func() { mui.Text(c, fmt.Sprintf("%d%%", v.Pct)).FontSize(11).Bold() })
 			} else {
 				angle := key.Loop("spin", 900*time.Millisecond, mui.Linear) * 360
-				key.TextColor(p.ink2)
 				key.Children(func() {
 					mui.Column(c).Size(18, 18).AlignItems(mui.Center).Justify(mui.Center).Rotate(angle).Children(func() {
 						mui.Icon(c, iconLoader).Size(18, 18)
@@ -1182,7 +1194,8 @@ func (m *mainWin) railUpdateKey(c *mui.Context, u *ui, r *railState) {
 				})
 			}
 		case "failed":
-			key.TextColor(p.err)
+			railPickedSurface(key, r.pal)
+			key.TextColor(r.pal.err)
 			key.Children(func() { mui.Icon(c, iconAlert).Size(18, 18) })
 		}
 	})

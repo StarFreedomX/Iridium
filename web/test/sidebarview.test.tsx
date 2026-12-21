@@ -265,9 +265,14 @@ describe("recent view (time-ordered, local-only, lazy loaded)", () => {
     await act(async () => host.querySelector<HTMLButtonElement>("[data-plus-key]")!.click());
     const newChItem = [...document.body.querySelectorAll<HTMLButtonElement>("[role=menuitem]")].find((el) => el.textContent === t("channel.new"))!;
     expect(newChItem).toBeTruthy();
+    // Desktop + menu and its sub-popovers open rightward (align="start") rather than splitting left vs right.
+    expect(newChItem.closest("[data-align]")?.getAttribute("data-align")).toBe("start");
     await act(async () => newChItem.click());
     const pop = document.body.querySelector<HTMLElement>("[data-new-channel-pop]")!;
     expect(pop).not.toBeNull();
+    expect(pop.closest("[data-align]")?.getAttribute("data-align")).toBe("start");
+
+
     expect(pop.className).toContain("no-bar");
     const lockedHeight = pop.style.getPropertyValue("--list-h");
     expect(lockedHeight).toMatch(/^\d+px$/);
@@ -289,6 +294,13 @@ describe("recent view (time-ordered, local-only, lazy loaded)", () => {
     const alphaBtn = [...pop.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.includes("Alpha"))!;
     await act(async () => alphaBtn.click());
     expect(createSpy).toHaveBeenCalledTimes(1);
+
+    // Desktop Inbox popover also opens rightward (align="start").
+    const inboxBtn = host.querySelector<HTMLButtonElement>(`button[aria-label^="${t("nav.inbox")}"]`)!;
+    expect(inboxBtn).toBeTruthy();
+    await act(async () => inboxBtn.click());
+    const inboxPop = [...document.body.querySelectorAll<HTMLElement>("[data-align]")].find((el) => el.textContent?.includes(t("inbox.empty")));
+    expect(inboxPop?.getAttribute("data-align")).toBe("start");
 
     // Unified NewChannelPick reuses the same PopSurface picker across desktop and mobile dock.
     const groups = pickableGroups(tree, [], { id: "me", name: "kumo", host: true, hostAccess: true } as never, [], []);

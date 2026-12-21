@@ -424,6 +424,28 @@ func TestRailUpdateKey(t *testing.T) {
 	if _, ok := tt.Find(say("更新失败") + ": network down"); !ok {
 		t.Fatalf("missing failed button: %v", tt.Texts())
 	}
+
+	// High-contrast inverse disc adapts to every rail tint (colorful, yellow, monochrome day/night).
+	if fg, _, _ := railContrastOn(mui.Hex("#ffffff")); fg != mui.Hex("#1b1b1b") {
+		t.Fatalf("light disc foreground = %+v, want #1b1b1b", fg)
+	}
+	if fg, _, _ := railContrastOn(mui.Hex("#1b1b1b")); fg != mui.Hex("#ffffff") {
+		t.Fatalf("dark disc foreground = %+v, want #ffffff", fg)
+	}
+	for _, tint := range []string{"wave", "green", "red", "yellow", "ink"} {
+		for _, pal := range []railPalette{railDay, railNight} {
+			r := &railState{at: "left", pal: pal, tint: tint, zoom: 1, upd: updView{Phase: "ready", Version: "v1.3.0"}, items: []railItem{
+				{url: "https://a.example", label: "a", letter: "A", loggedIn: true},
+			}}
+			tt := mui.NewTester(func(c *mui.Context) {
+				mui.Row(c).Fill().Children(func() { m.railView(c, u, r, false) })
+			}, 600, 600)
+			tt.Frame()
+			if _, ok := tt.Find(say("重启以更新到 v1.3.0")); !ok {
+				t.Fatalf("tint=%s dark=%v: missing ready update button", tint, pal.dark)
+			}
+		}
+	}
 }
 
 func TestConsoleBackTarget(t *testing.T) {

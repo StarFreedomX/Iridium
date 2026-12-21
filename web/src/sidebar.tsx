@@ -1288,7 +1288,7 @@ export function PlusKey(p: Pick<Props, "panelsCode"> & { dock?: boolean; searchi
           </Menu.Trigger>
         </Tip>
         <MenuPortal>
-          <Menu.Positioner side={p.dock ? "top" : "bottom"} align={p.dock ? "center" : "end"} sideOffset={p.dock ? 8 : 4} collisionPadding={8} className={p.dock ? "z-60" : "z-50"}>
+          <Menu.Positioner side={p.dock ? "top" : "bottom"} align={p.dock ? "center" : "start"} sideOffset={p.dock ? 8 : 4} collisionPadding={8} className={p.dock ? "z-60" : "z-50"}>
             <Menu.Popup className="g-unfold glass thick float min-w-40 rounded-lg p-1.5 text-ink outline-none">
               {pickable.count > 0 && (
                 <Menu.Item nativeButton render={<button type="button" />} className={cn(MENU_ITEM, "w-full text-left")} onClick={() => setPickingChannel(true)}>
@@ -1321,14 +1321,14 @@ export function PlusKey(p: Pick<Props, "panelsCode"> & { dock?: boolean; searchi
       </Menu.Root>
       {pickable.count > 0 && (
         <Popover.Root open={pickingChannel} onOpenChange={setPickingChannel}>
-          <PopSurface anchor={plus.current} side={p.dock ? "top" : "bottom"} align={p.dock ? "center" : "end"} positionerClassName={p.dock ? "z-60" : undefined} className="w-[min(calc(320px*var(--s)),calc(100vw-16px))] overflow-hidden p-0">
+          <PopSurface anchor={plus.current} side={p.dock ? "top" : "bottom"} align={p.dock ? "center" : "start"} positionerClassName={p.dock ? "z-60" : undefined} className="w-[min(calc(320px*var(--s)),calc(100vw-16px))] overflow-hidden p-0">
             <NewChannelPick groups={pickable} done={() => setPickingChannel(false)} />
           </PopSurface>
         </Popover.Root>
       )}
       {canCreate && (
         <Popover.Root open={creating} onOpenChange={(o) => { if (!o && openWindows().length > 0) return; setCreating(o); }}>
-          <PopSurface anchor={plus.current} side={p.dock ? "top" : "bottom"} align={p.dock ? "center" : "end"} positionerClassName={p.dock ? "z-60" : undefined} className="w-[min(calc(380px*var(--s)),calc(100vw-16px))] overflow-hidden p-0">
+          <PopSurface anchor={plus.current} side={p.dock ? "top" : "bottom"} align={p.dock ? "center" : "start"} positionerClassName={p.dock ? "z-60" : undefined} className="w-[min(calc(380px*var(--s)),calc(100vw-16px))] overflow-hidden p-0">
             <Suspense fallback={null}><GroupEdit done={() => setCreating(false)} /></Suspense>
           </PopSurface>
         </Popover.Root>
@@ -1500,7 +1500,7 @@ export function InboxKey(p: Pick<Props, "selected" | "onSelect" | "onConfirm" | 
       </Tip>
       <PopSurface
         side={p.dock ? "top" : "bottom"}
-        align={p.dock ? "center" : "end"}
+        align={p.dock ? "center" : "start"}
         sideOffset={8}
         positionerClassName={p.dock ? "z-60" : undefined}
         className="no-bar flex max-h-[min(calc(560px*var(--s)),var(--available-height))] w-[min(calc(340px*var(--s)),calc(100vw-16px))] flex-col overflow-y-auto px-1.5 pb-1.5"
