@@ -65,10 +65,10 @@ export function anchorWork(row: HTMLElement, opening: boolean) {
   let free = 0;
   if (!row.hasAttribute("data-folding")) {
     if (opening) {
-      // Later messages can move down too. Keep the header under the pointer
-      // whenever a full step fits between it and the composer.
+      // Later messages can move down too. Leave room for the smallest
+      // multi-step list (two steps and the collapse button) above the composer.
       const line = row.previousElementSibling?.getBoundingClientRect().height ?? 0;
-      const up = below < line && above > below;
+      const up = below < 3 * line && above > below;
       row.toggleAttribute("data-up", up);
       // Only an upward fold in a short chat needs extra scroll space.
       const column = el.firstElementChild;
