@@ -17,7 +17,7 @@ import {
   Play,
   ZoomIn,
 } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ApiError, api } from "../../api/client";
 import { useQuery } from "../../api/query";
 import type { App, CUAction, CUHostInfo, CUInput, CULiveState } from "../../api/types.gen";
@@ -36,6 +36,7 @@ import {
   isCUScreenShown,
   mapKeyboardEventToCU,
   objectContainRect,
+  onCUScreenResetForTest,
   paintCUPacket,
   setCUScreenMode,
   useCUScreenAuto,
@@ -82,144 +83,425 @@ function useDocVisible(): boolean {
   return vis;
 }
 
-function useCUStream(
-  canvasRef: React.RefObject<HTMLCanvasElement | null>,
-  opts: { enabled: boolean; computer?: string; channel?: string; windowId?: number; displayId?: number; tier: StreamTier },
-): StreamStats {
-  const visible = useDocVisible();
-  const hasTarget = !!(opts.computer || opts.channel);
-  const active = opts.enabled && visible && hasTarget;
-  // Only clear the canvas when switching channel or host; window/display/tier transitions on
-  // the same host keep the previous frame visible until the new full frame decodes atomically.
-  const hostKey = `${opts.channel ?? ""}\0${opts.computer ?? ""}`;
-  const prevHostRef = useRef(hostKey);
-  const [stats, setStats] = useState<StreamStats>(() => ({
-    ...EMPTY_STATS,
-    status: !hasTarget ? "error" : opts.enabled ? "connecting" : "paused",
-  }));
+/** How long an unsubscribed session stream stays connected across channel switches before closing. */
+export const CU_STREAM_KEEP_WARM_MS = 60_000;
+const MAX_WARM_STREAMS = 4;
+const MAX_CACHED_SLOTS = 12;
 
-  useEffect(() => {
-    if (prevHostRef.current !== hostKey) {
-      prevHostRef.current = hostKey;
-      const canvas = canvasRef.current;
-      if (canvas) {
-        const ctx = canvas.getContext("2d");
-        ctx?.clearRect(0, 0, canvas.width, canvas.height);
+interface StreamOpts {
+  visible: boolean;
+  paused: boolean;
+  computer?: string;
+  channel?: string;
+  windowId?: number;
+  displayId?: number;
+  tier: StreamTier;
+}
+
+interface SlotSubscriber {
+  getCanvas: () => HTMLCanvasElement | null;
+  onStats: (next: StreamStats) => void;
+}
+
+interface TargetSnapshot {
+  buffer: HTMLCanvasElement;
+  frameW: number;
+  frameH: number;
+  host: string;
+  os: string;
+  target: string;
+}
+
+interface StreamSlot {
+  key: string;
+  targetKey: string;
+  buffer: HTMLCanvasElement;
+  stats: StreamStats;
+  runningUrl: string;
+  gen: number;
+  ac: AbortController | null;
+  retryTimer?: ReturnType<typeof setTimeout>;
+  idleTimer?: ReturnType<typeof setTimeout>;
+  warmTimer?: ReturnType<typeof setTimeout>;
+  lastDetachedAt: number;
+  subs: Set<SlotSubscriber>;
+}
+
+const slotPool = new Map<string, StreamSlot>();
+const targetFrames = new Map<string, TargetSnapshot>();
+
+function makeSlotKey(opts: { channel?: string; computer?: string }): string {
+  return `${opts.channel ?? ""}\0${opts.computer ?? ""}`;
+}
+
+function makeTargetKey(opts: { computer?: string; windowId?: number; displayId?: number }): string {
+  if (!opts.computer) return "";
+  return `${opts.computer}\0${opts.windowId ?? 0}\0${opts.displayId ?? 0}`;
+}
+
+function blitCanvas(src: HTMLCanvasElement, dst: HTMLCanvasElement): boolean {
+  if (src === dst || src.width <= 0 || src.height <= 0) return false;
+  if (dst.width !== src.width || dst.height !== src.height) {
+    dst.width = src.width;
+    dst.height = src.height;
+  }
+  const ctx = dst.getContext("2d");
+  if (!ctx) return false;
+  ctx.drawImage(src, 0, 0);
+  return true;
+}
+
+function publishSlotStats(slot: StreamSlot, next: StreamStats) {
+  slot.stats = next;
+  slot.subs.forEach((sub) => sub.onStats(next));
+}
+
+function stopSlotStream(slot: StreamSlot, nextStatus?: StreamStatus) {
+  slot.gen++;
+  clearTimeout(slot.retryTimer);
+  clearTimeout(slot.idleTimer);
+  clearTimeout(slot.warmTimer);
+  slot.retryTimer = undefined;
+  slot.idleTimer = undefined;
+  slot.warmTimer = undefined;
+  const prevAc = slot.ac;
+  slot.ac = null;
+  slot.runningUrl = "";
+  prevAc?.abort();
+  if (nextStatus && (slot.stats.status !== nextStatus || slot.stats.fps !== 0)) {
+    publishSlotStats(slot, { ...slot.stats, status: nextStatus, fps: 0 });
+  }
+}
+
+function trimSlotCaches() {
+  // Evict oldest unsubscribed warm HTTP streams past MAX_WARM_STREAMS while keeping their cached frames.
+  const warmIdle: StreamSlot[] = [];
+  for (const sl of slotPool.values()) {
+    if (sl.subs.size === 0 && (sl.ac !== null || sl.retryTimer !== undefined)) {
+      warmIdle.push(sl);
+    }
+  }
+  if (warmIdle.length > MAX_WARM_STREAMS) {
+    warmIdle.sort((a, b) => a.lastDetachedAt - b.lastDetachedAt);
+    for (let i = 0; i < warmIdle.length - MAX_WARM_STREAMS; i++) {
+      stopSlotStream(warmIdle[i]!, "idle");
+    }
+  }
+
+  // Bound total cached offscreen canvases in LRU insertion order.
+  if (slotPool.size > MAX_CACHED_SLOTS) {
+    for (const [k, sl] of slotPool) {
+      if (slotPool.size <= MAX_CACHED_SLOTS) break;
+      if (sl.subs.size === 0 && sl.ac === null && sl.retryTimer === undefined) {
+        stopSlotStream(sl);
+        slotPool.delete(k);
       }
-      setStats({
+    }
+  }
+  while (targetFrames.size > MAX_CACHED_SLOTS) {
+    const oldest = targetFrames.keys().next().value;
+    if (oldest === undefined) break;
+    targetFrames.delete(oldest);
+  }
+}
+
+function saveTargetSnapshot(tKey: string, slot: StreamSlot) {
+  if (!tKey || slot.buffer.width <= 0 || slot.buffer.height <= 0 || typeof document === "undefined") return;
+  let snap = targetFrames.get(tKey);
+  if (snap) {
+    targetFrames.delete(tKey);
+  } else {
+    snap = {
+      buffer: document.createElement("canvas"),
+      frameW: slot.stats.frameW,
+      frameH: slot.stats.frameH,
+      host: slot.stats.host,
+      os: slot.stats.os,
+      target: slot.stats.target,
+    };
+  }
+  if (blitCanvas(slot.buffer, snap.buffer)) {
+    snap.frameW = slot.stats.frameW;
+    snap.frameH = slot.stats.frameH;
+    snap.host = slot.stats.host;
+    snap.os = slot.stats.os;
+    snap.target = slot.stats.target;
+    targetFrames.set(tKey, snap);
+  }
+}
+
+function getOrCreateSlot(key: string, opts: StreamOpts, active: boolean, hasTarget: boolean): StreamSlot {
+  const tKey = makeTargetKey(opts);
+  let slot = slotPool.get(key);
+  if (slot) {
+    // Touch LRU order.
+    slotPool.delete(key);
+    slotPool.set(key, slot);
+    slot.targetKey = tKey;
+  } else {
+    const buf = typeof document !== "undefined" ? document.createElement("canvas") : ({ width: 0, height: 0, getContext: () => null } as unknown as HTMLCanvasElement);
+    slot = {
+      key,
+      targetKey: tKey,
+      buffer: buf,
+      stats: {
         ...EMPTY_STATS,
         host: opts.computer ?? "",
-        status: !hasTarget ? "error" : active ? "connecting" : "paused",
-      });
+        status: !hasTarget ? "error" : opts.paused ? "paused" : active ? "connecting" : "idle",
+      },
+      runningUrl: "",
+      gen: 0,
+      ac: null,
+      lastDetachedAt: 0,
+      subs: new Set(),
+    };
+    slotPool.set(key, slot);
+  }
+
+  // Seed a fresh session slot immediately from a cached frame of the exact same (computer, window, display)
+  // so switching to another channel on the same host shows its last image on frame 0 without "连接中".
+  if (!slot.stats.hasFrame && tKey) {
+    const snap = targetFrames.get(tKey);
+    if (snap && snap.frameW > 0 && snap.frameH > 0 && blitCanvas(snap.buffer, slot.buffer)) {
+      slot.stats = {
+        ...slot.stats,
+        status: opts.paused ? "paused" : "idle",
+        hasFrame: true,
+        frameW: snap.frameW,
+        frameH: snap.frameH,
+        host: snap.host || opts.computer || "",
+        os: snap.os,
+        target: snap.target,
+        error: "",
+      };
     }
-  }, [hostKey, hasTarget, active, opts.computer, canvasRef]);
+  }
+  return slot;
+}
+
+function startSlotStream(slot: StreamSlot, url: string) {
+  stopSlotStream(slot);
+  const myGen = ++slot.gen;
+  slot.runningUrl = url;
+  let retryMs = 1000;
+
+  const isStale = () => slot.gen !== myGen;
+
+  const resetIdle = () => {
+    clearTimeout(slot.idleTimer);
+    slot.idleTimer = setTimeout(() => {
+      if (!isStale() && slot.stats.status === "live") {
+        publishSlotStats(slot, { ...slot.stats, status: "idle", fps: 0 });
+      }
+    }, 3000);
+  };
+
+  const connect = async () => {
+    if (isStale()) return;
+    const ac = new AbortController();
+    slot.ac = ac;
+    // Keep any cached frame & non-connecting status up while reconnecting in the background.
+    publishSlotStats(slot, {
+      ...slot.stats,
+      status: slot.stats.hasFrame ? (slot.stats.status === "paused" || slot.stats.status === "error" ? "idle" : slot.stats.status) : "connecting",
+      error: "",
+    });
+
+    try {
+      const res = await fetch(url, { signal: ac.signal, credentials: "same-origin", cache: "no-store" });
+      if (!res.ok) {
+        let msg = `${res.status}`;
+        try {
+          const body = (await res.json()) as { error?: string; message?: string };
+          msg = body.error || body.message || msg;
+        } catch {
+          // Non-JSON error body.
+        }
+        if (!isStale()) publishSlotStats(slot, { ...slot.stats, status: "error", error: msg, fps: 0 });
+        if (res.status === 401 || res.status === 403 || res.status === 501) {
+          if (!isStale()) {
+            slot.ac = null;
+            slot.runningUrl = "";
+          }
+          return;
+        }
+        throw new Error(msg);
+      }
+      if (!res.body) throw new Error("empty stream body");
+
+      retryMs = 1000;
+      const decoder = new CUFrameDecoder();
+      const reader = res.body.getReader();
+      while (!isStale()) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        if (!value || value.byteLength === 0) continue;
+        const packets = decoder.push(value);
+        for (const pkt of packets) {
+          if (isStale()) break;
+          const h = pkt.header;
+          if (h.kind === "keepalive") continue;
+          if (h.kind === "error") {
+            publishSlotStats(slot, { ...slot.stats, status: "error", error: h.error || t("cu.offline"), fps: 0 });
+            continue;
+          }
+          const painted = await paintCUPacket(slot.buffer, pkt, isStale);
+          if (painted && !isStale()) {
+            resetIdle();
+            slot.subs.forEach((sub) => {
+              const dst = sub.getCanvas();
+              if (dst) blitCanvas(slot.buffer, dst);
+            });
+            const nextStats: StreamStats = {
+              status: "live",
+              fps: h.fps ?? slot.stats.fps,
+              lastBytes: h.bytes ?? pkt.wireBytes,
+              target: h.target || slot.stats.target,
+              host: h.host || slot.stats.host,
+              os: h.os || slot.stats.os,
+              error: "",
+              hasFrame: true,
+              frameW: h.w && h.w > 0 ? h.w : slot.buffer.width || slot.stats.frameW,
+              frameH: h.h && h.h > 0 ? h.h : slot.buffer.height || slot.stats.frameH,
+            };
+            publishSlotStats(slot, nextStats);
+            saveTargetSnapshot(slot.targetKey, slot);
+          }
+        }
+      }
+    } catch {
+      if (isStale() || ac.signal.aborted) return;
+    }
+
+    if (!isStale()) {
+      slot.ac = null;
+      slot.retryTimer = setTimeout(() => void connect(), retryMs);
+      retryMs = Math.min(retryMs * 2, 8000);
+    }
+  };
+
+  void connect();
+}
+
+onCUScreenResetForTest(() => {
+  for (const sl of slotPool.values()) {
+    stopSlotStream(sl);
+    sl.subs.clear();
+  }
+  slotPool.clear();
+  targetFrames.clear();
+});
+
+function useCUStream(
+  canvasRef: React.RefObject<HTMLCanvasElement | null>,
+  opts: StreamOpts,
+): StreamStats {
+  const docVisible = useDocVisible();
+  const hasTarget = !!(opts.computer || opts.channel);
+  const active = opts.visible && !opts.paused && docVisible && hasTarget;
+  const slotKey = makeSlotKey(opts);
+
+  const computeInitialStats = (): StreamStats => {
+    if (!hasTarget) return { ...EMPTY_STATS, status: "error" };
+    const slot = getOrCreateSlot(slotKey, opts, active, hasTarget);
+    if (opts.paused) return { ...slot.stats, status: "paused", fps: 0 };
+    if (slot.stats.hasFrame) return slot.stats;
+    return {
+      ...slot.stats,
+      host: opts.computer ?? slot.stats.host,
+      status: active ? "connecting" : "idle",
+    };
+  };
+
+  const [boundKey, setBoundKey] = useState(slotKey);
+  const [stats, setStats] = useState<StreamStats>(computeInitialStats);
+
+  // Synchronously adopt cached slot stats during render on session/host switches so "连接中" never flashes.
+  if (boundKey !== slotKey) {
+    setBoundKey(slotKey);
+    setStats(computeInitialStats());
+  }
+
+  const prevSlotRef = useRef(slotKey);
+  useLayoutEffect(() => {
+    const switched = prevSlotRef.current !== slotKey;
+    prevSlotRef.current = slotKey;
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    if (!hasTarget) {
+      if (switched) canvas.getContext("2d")?.clearRect(0, 0, canvas.width, canvas.height);
+      return;
+    }
+    const slot = getOrCreateSlot(slotKey, opts, active, hasTarget);
+    if (slot.stats.hasFrame && slot.buffer.width > 0 && slot.buffer.height > 0) {
+      blitCanvas(slot.buffer, canvas);
+    } else if (switched) {
+      // Switching to a different host that has no cached image yet clears the old host's pixels.
+      canvas.getContext("2d")?.clearRect(0, 0, canvas.width, canvas.height);
+    }
+  }, [slotKey, opts.visible, hasTarget, active, opts.computer, opts.channel, opts.windowId, opts.displayId, opts.tier, opts.paused, canvasRef]);
 
   useEffect(() => {
     if (!hasTarget) {
       setStats((prev) => ({ ...prev, status: "error", error: "", fps: 0 }));
       return;
     }
-    if (!active) {
-      setStats((prev) => ({ ...prev, status: opts.enabled ? "idle" : "paused", fps: 0 }));
+    const slot = getOrCreateSlot(slotKey, opts, active, hasTarget);
+
+    if (opts.paused) {
+      stopSlotStream(slot, "paused");
+      setStats(slot.stats);
       return;
     }
 
-    let cancelled = false;
-    let ac = new AbortController();
-    let retryTimer: ReturnType<typeof setTimeout> | undefined;
-    let idleTimer: ReturnType<typeof setTimeout> | undefined;
-    let retryMs = 1000;
-
-    const resetIdle = () => {
-      clearTimeout(idleTimer);
-      idleTimer = setTimeout(() => {
-        if (!cancelled) setStats((prev) => (prev.status === "live" ? { ...prev, status: "idle", fps: 0 } : prev));
-      }, 3000);
-    };
-
-    const connect = async () => {
-      if (cancelled) return;
-      ac = new AbortController();
-      setStats((prev) => ({ ...prev, status: prev.hasFrame ? prev.status : "connecting", error: "" }));
-      const url = api.cuStreamURL({
-        computer: opts.computer,
-        channel: opts.channel,
-        window: opts.windowId,
-        display: opts.displayId,
-        tier: opts.tier,
-      });
-
-      try {
-        const res = await fetch(url, { signal: ac.signal, credentials: "same-origin", cache: "no-store" });
-        if (!res.ok) {
-          let msg = `${res.status}`;
-          try {
-            const body = (await res.json()) as { error?: string; message?: string };
-            msg = body.error || body.message || msg;
-          } catch {
-            // Non-JSON error body.
-          }
-          if (!cancelled) setStats((prev) => ({ ...prev, status: "error", error: msg, fps: 0 }));
-          if (res.status === 401 || res.status === 403 || res.status === 501) return;
-          throw new Error(msg);
-        }
-        if (!res.body) throw new Error("empty stream body");
-
-        retryMs = 1000;
-        const decoder = new CUFrameDecoder();
-        const reader = res.body.getReader();
-        while (!cancelled) {
-          const { value, done } = await reader.read();
-          if (done) break;
-          if (!value || value.byteLength === 0) continue;
-          const packets = decoder.push(value);
-          for (const pkt of packets) {
-            if (cancelled) break;
-            const h = pkt.header;
-            if (h.kind === "keepalive") continue;
-            if (h.kind === "error") {
-              setStats((prev) => ({ ...prev, status: "error", error: h.error || t("cu.offline"), fps: 0 }));
-              continue;
-            }
-            const canvas = canvasRef.current;
-            if (canvas) {
-              const painted = await paintCUPacket(canvas, pkt, () => cancelled);
-              if (painted && !cancelled) {
-                resetIdle();
-                setStats((prev) => ({
-                  status: "live",
-                  fps: h.fps ?? prev.fps,
-                  lastBytes: h.bytes ?? pkt.wireBytes,
-                  target: h.target || prev.target,
-                  host: h.host || prev.host,
-                  os: h.os || prev.os,
-                  error: "",
-                  hasFrame: true,
-                  frameW: h.w && h.w > 0 ? h.w : prev.frameW,
-                  frameH: h.h && h.h > 0 ? h.h : prev.frameH,
-                }));
-              }
-            }
-          }
-        }
-      } catch {
-        if (cancelled || ac.signal.aborted) return;
+    if (!active) {
+      // Hidden due to session toggle or background tab: keep warm if already connected, schedule idle close.
+      if ((slot.ac !== null || slot.retryTimer !== undefined) && slot.subs.size === 0 && !slot.warmTimer) {
+        slot.lastDetachedAt = Date.now();
+        slot.warmTimer = setTimeout(() => stopSlotStream(slot, "idle"), CU_STREAM_KEEP_WARM_MS);
+        trimSlotCaches();
       }
+      setStats((prev) => ({ ...prev, status: prev.hasFrame ? "idle" : "paused", fps: 0 }));
+      return;
+    }
 
-      if (!cancelled) {
-        retryTimer = setTimeout(() => void connect(), retryMs);
-        retryMs = Math.min(retryMs * 2, 8000);
-      }
+    clearTimeout(slot.warmTimer);
+    slot.warmTimer = undefined;
+
+    const sub: SlotSubscriber = {
+      getCanvas: () => canvasRef.current,
+      onStats: (next) => setStats(next),
     };
+    slot.subs.add(sub);
 
-    void connect();
+    const wantUrl = api.cuStreamURL({
+      computer: opts.computer,
+      channel: opts.channel,
+      window: opts.windowId,
+      display: opts.displayId,
+      tier: opts.tier,
+    });
+
+    if (slot.runningUrl !== wantUrl || (slot.ac === null && slot.retryTimer === undefined)) {
+      startSlotStream(slot, wantUrl);
+    } else {
+      setStats(slot.stats);
+      if (slot.stats.hasFrame && canvasRef.current) {
+        blitCanvas(slot.buffer, canvasRef.current);
+      }
+    }
+    trimSlotCaches();
+
     return () => {
-      cancelled = true;
-      clearTimeout(retryTimer);
-      clearTimeout(idleTimer);
-      ac.abort();
+      slot.subs.delete(sub);
+      if (slot.subs.size === 0 && (slot.ac !== null || slot.retryTimer !== undefined)) {
+        slot.lastDetachedAt = Date.now();
+        clearTimeout(slot.warmTimer);
+        slot.warmTimer = setTimeout(() => stopSlotStream(slot, "idle"), CU_STREAM_KEEP_WARM_MS);
+        trimSlotCaches();
+      }
     };
-  }, [active, hasTarget, opts.enabled, opts.computer, opts.channel, opts.windowId, opts.displayId, opts.tier, canvasRef]);
+  }, [active, hasTarget, slotKey, opts.visible, opts.paused, opts.computer, opts.channel, opts.windowId, opts.displayId, opts.tier, canvasRef]);
 
   return stats;
 }
@@ -519,7 +801,8 @@ export function CUScreenOverlay({ id }: { id: string }) {
 
   const tier: StreamTier = !expanded ? "mini" : controlling || highFps ? "high" : "large";
   const stats = useCUStream(canvasRef, {
-    enabled: visible && !paused,
+    visible,
+    paused,
     computer: effectiveHost || undefined,
     channel: streamChannel,
     windowId: effectiveWindow,
