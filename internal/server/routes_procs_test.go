@@ -212,6 +212,15 @@ func TestProcsSecretPolicyAndMountValidation(t *testing.T) {
 		Argv:  []string{"/bin/sh", "-c", "sleep 60"},
 		Mount: &api.ProcMount{Channel: "ch-1"},
 	}, nil)
+	l.want(400, "socket", "POST", "/v1/internal/procs", api.ProcSpec{
+		ID:    "svc-bad-guild",
+		Name:  "Bad Guild Mount",
+		Argv:  []string{"/bin/sh", "-c", "sleep 60"},
+		Port:  18998,
+		Mount: &api.ProcMount{Guild: "not-a-number"},
+	}, nil)
+	// Confirm rejected mount left no orphan service behind.
+	l.want(404, "socket", "GET", "/v1/internal/procs/svc-bad-guild/logs", nil, nil)
 
 	// 2. Mount does not clobber an unrelated webpage that happens to have id "wp-<procID>".
 	var existing api.WebPage
@@ -284,9 +293,16 @@ func TestProcsSecretPolicyAndMountValidation(t *testing.T) {
 	if approved.ID != "svc-sec-bypass" {
 		t.Fatalf("expected svc-sec-bypass after approval, got %+v", approved)
 	}
-	// Swapping argv on a service that already holds an Always=true secret must re-trigger 202 approval.
+	// Swapping argv, cwd, or env on a service that already holds an Always=true secret must re-trigger 202 approval.
 	swapArgv := []string{"/bin/sh", "-c", "env"}
 	l.want(202, "agent-in:agent-sess-1", "PATCH", "/v1/internal/procs/svc-sec-bypass", api.ProcPatch{
 		Argv: &swapArgv,
+	}, &pend)
+	swapCwd := t.TempDir()
+	l.want(202, "agent-in:agent-sess-1", "PATCH", "/v1/internal/procs/svc-sec-bypass", api.ProcPatch{
+		Cwd: &swapCwd,
+	}, &pend)
+	l.want(202, "agent-in:agent-sess-1", "PATCH", "/v1/internal/procs/svc-sec-bypass", api.ProcPatch{
+		Env: map[string]string{"PATH": "/tmp"},
 	}, &pend)
 }

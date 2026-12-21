@@ -277,6 +277,15 @@ func (s *Server) procsCreate(w http.ResponseWriter, r *http.Request) {
 			fail(w, http.StatusBadRequest, err.Error())
 			return
 		}
+		if g := strings.TrimSpace(req.Mount.Guild); g != "" {
+			if gid, err := strconv.ParseInt(g, 10, 64); err != nil || gid <= 0 {
+				fail(w, http.StatusBadRequest, "invalid guild id")
+				return
+			}
+		} else if strings.TrimSpace(req.Mount.Channel) == "" && c.session == "" {
+			fail(w, http.StatusBadRequest, "channel or guild is required for mount")
+			return
+		}
 	}
 
 	// Enforce canonical credential policy (scope, roster, always-confirm approval cards) at create time.
@@ -291,6 +300,13 @@ func (s *Server) procsCreate(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		secretsList = names
+	}
+
+	existed := false
+	if id := strings.TrimSpace(req.ID); id != "" {
+		if _, gerr := ph.Get(r.Context(), id, false); gerr == nil {
+			existed = true
+		}
 	}
 
 	e, err := ph.UpsertService(r.Context(), prochost.ServiceSpec{
@@ -326,9 +342,15 @@ func (s *Server) procsCreate(w http.ResponseWriter, r *http.Request) {
 	}
 	if req.Mount != nil {
 		if code, msg, merr := s.mountProcWebPage(r, c, e, req.Mount); merr != nil {
+			if !existed {
+				_ = ph.DeleteService(r.Context(), e.ID)
+			}
 			s.error(w, r, merr)
 			return
 		} else if code != 0 {
+			if !existed {
+				_ = ph.DeleteService(r.Context(), e.ID)
+			}
 			fail(w, code, msg)
 			return
 		}
@@ -381,8 +403,9 @@ func (s *Server) procsPatch(w http.ResponseWriter, r *http.Request) {
 	c := callerOf(r)
 	id := r.PathValue("id")
 
-	// Authorize secrets whenever secrets are changed OR argv is changed on a service that already
-	// references secrets (prevents swapping argv to `env` after an earlier approval).
+	// Authorize secrets whenever secrets are changed OR runtime execution context (argv, cwd, env)
+	// is changed on a service that already references secrets (prevents swapping ./run.sh via cwd
+	// or PATH via env after an earlier approval).
 	var existingSecrets []string
 	var existingArgv []string
 	if cur, err := ph.Get(r.Context(), id, false); err == nil {
@@ -392,7 +415,7 @@ func (s *Server) procsPatch(w http.ResponseWriter, r *http.Request) {
 	var effectiveSecrets []string
 	if req.Secrets != nil {
 		effectiveSecrets = *req.Secrets
-	} else if req.Argv != nil && len(existingSecrets) > 0 {
+	} else if (req.Argv != nil || req.Cwd != nil || req.Env != nil) && len(existingSecrets) > 0 {
 		effectiveSecrets = existingSecrets
 	}
 	if len(effectiveSecrets) > 0 {

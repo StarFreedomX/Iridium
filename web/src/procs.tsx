@@ -807,6 +807,7 @@ function InstanceWorkbench({
   const [envText, setEnvText] = useState(formatEnvLines(p.env));
   const [secretsText, setSecretsText] = useState((p.secrets ?? []).join(", "));
   const [saving, setSaving] = useState(false);
+  const [pendingConfirm, setPendingConfirm] = useState("");
   const [armedDelete, setArmedDelete] = useState(false);
 
   const saveConfig = async (e: FormEvent) => {
@@ -820,7 +821,7 @@ function InstanceWorkbench({
     }
     setSaving(true);
     try {
-      await api.patchProc(p.id, {
+      const res = await api.patchProc(p.id, {
         name: name.trim() || p.name,
         argv,
         cwd: cwd.trim(),
@@ -831,7 +832,14 @@ function InstanceWorkbench({
         restart,
         env: parseEnvLines(envText),
         secrets: parseSecretsList(secretsText),
+        ...(pendingConfirm ? { confirm: pendingConfirm } : {}),
       });
+      if ("need" in res) {
+        setPendingConfirm(res.need.id);
+        toast(t("procs.needApproval"));
+        return;
+      }
+      setPendingConfirm("");
       toast(t("procs.saved"));
       onSaved();
     } catch (err) {
@@ -1249,6 +1257,7 @@ function CreateContainerView({
   const [detecting, setDetecting] = useState(false);
   const [detected, setDetected] = useState<ProcDetectedStart[] | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [pendingConfirm, setPendingConfirm] = useState("");
 
   const applyPreset = (p: "web" | "script" | "console") => {
     setPreset(p);
@@ -1300,7 +1309,7 @@ function CreateContainerView({
     }
     setSubmitting(true);
     try {
-      const created = await api.createProc({
+      const res = await api.createProc({
         name: name.trim() || argv[0]!,
         argv,
         cwd: cwd.trim() || undefined,
@@ -1311,11 +1320,18 @@ function CreateContainerView({
         restart,
         secrets: parseSecretsList(secretsText),
         start: true,
+        ...(pendingConfirm ? { confirm: pendingConfirm } : {}),
         ...(mountToChannel && currentChannel && portNum > 0
           ? { mount: { channel: currentChannel, title: name.trim() || argv[0]! } }
           : {}),
       });
-      onCreated(created);
+      if ("need" in res) {
+        setPendingConfirm(res.need.id);
+        toast(t("procs.needApproval"));
+        return;
+      }
+      setPendingConfirm("");
+      onCreated(res);
     } catch (err) {
       toast(t("err.action"), { error: true, description: errText(err) });
     } finally {

@@ -2056,4 +2056,5 @@ export const en: Dict = {
   "procs.dropToChat": "Drop to hand \"{name}\" to this chat",
   "procs.sendToChat": "Hand to chat",
   "procs.sentToChat": "Added to handover bar",
+  "procs.needApproval": "Credential approval requested",
 };

@@ -2056,6 +2056,7 @@ export const zh = {
   "procs.dropToChat": "松开以将「{name}」交给当前会话",
   "procs.sendToChat": "交给当前会话",
   "procs.sentToChat": "已添加到移交栏",
+  "procs.needApproval": "已发起凭据审批",
 } as const;
 
 export type Key = keyof typeof zh;

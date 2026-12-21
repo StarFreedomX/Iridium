@@ -10,6 +10,7 @@ import type {
   ClearAgentsReply,
   ClearAgentsRequest,
   ManagedProc,
+  Pending,
   ProcDetectReply,
   ProcLogs,
   ProcPatch,
@@ -903,8 +904,8 @@ export const api = {
 
   // --- Managed processes (prochost) ---
   procs: (history = false) => get<ProcsSnapshot>(history ? "/v1/internal/procs?history=1" : "/v1/internal/procs"),
-  createProc: (body: ProcSpec) => write<ManagedProc>("POST", "/v1/internal/procs", body),
-  patchProc: (id: string, body: ProcPatch) => write<ManagedProc>("PATCH", `/v1/internal/procs/${enc(id)}`, body),
+  createProc: (body: ProcSpec) => write<ManagedProc | Pending>("POST", "/v1/internal/procs", body),
+  patchProc: (id: string, body: ProcPatch) => write<ManagedProc | Pending>("PATCH", `/v1/internal/procs/${enc(id)}`, body),
   startProc: (id: string) => write<ManagedProc>("POST", `/v1/internal/procs/${enc(id)}/start`),
   stopProc: (id: string) => write<ManagedProc>("POST", `/v1/internal/procs/${enc(id)}/stop`),
   restartProc: (id: string) => write<ManagedProc>("POST", `/v1/internal/procs/${enc(id)}/restart`),
