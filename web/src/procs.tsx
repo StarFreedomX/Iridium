@@ -1,17 +1,16 @@
-// Global Managed Processes window (prochost + procmon): services, running hosted agent processes
-// with reverse-looked-up channel links (never archived here), and system units (tunnel).
-import { Dialog } from "@base-ui/react/dialog";
+// Non-modal top-anchored Managed Processes floating overlay (prochost + procmon), mirroring
+// CUScreenOverlay's non-blocking geometry so users can continue switching channels and chatting.
 import { useQueryClient } from "@tanstack/react-query";
 import { useQuery } from "./api/query";
 import { FileText, Play, Plus, RefreshCw, RotateCw, Square, Trash2, X } from "lucide-react";
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { api } from "./api/client";
 import type { ManagedProc, ProcSample } from "./api/types.gen";
 import { t, useLang } from "./i18n";
 import { closeProcs, procsQ, useProcsOpen } from "./procsopen";
 import { openChat } from "./route";
 import { errText, toast } from "./toast";
-import { cn, DialogPortal, IconKey, PHONE, useMedia } from "./ui";
+import { cn, IconKey, PHONE, useMedia } from "./ui";
 
 function formatBytes(n?: number): string {
   if (!n || n <= 0) return "0 B";
@@ -215,61 +214,74 @@ export default function ProcsWindow() {
   const total = data?.total;
   const phone = useMedia(PHONE);
 
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !e.defaultPrevented) {
+        const tag = (e.target as HTMLElement | null)?.tagName;
+        if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+        closeProcs();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [open]);
+
+  if (!open) return null;
+
   return (
-    <Dialog.Root open={open} onOpenChange={(o) => !o && closeProcs()}>
-      <DialogPortal>
-        <Dialog.Backdrop className="fixed inset-0 z-50 bg-ink/12 backdrop-blur-[1px] transition-opacity duration-(--dur-2) data-starting-style:opacity-0 data-ending-style:opacity-0" />
-        <Dialog.Popup
-          className={cn(
-            "glass thick float fixed z-55 flex origin-top flex-col overflow-hidden rounded-xl outline-none transition-[transform,opacity] duration-(--dur-2) ease-(--ease-out) data-starting-style:-translate-y-3 data-starting-style:opacity-0 data-ending-style:-translate-y-2 data-ending-style:opacity-0",
-            phone
-              ? "inset-x-2 top-11.5 max-h-[calc(100dvh-var(--phone-stage-foot)-3.25rem)]"
-              : "inset-x-4 top-12.5 mx-auto max-h-[min(76dvh,640px)] max-w-4xl",
-          )}
-        >
-          {/* Header */}
-          <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-edge px-3.5 py-2.5">
-            <Dialog.Title className="text-sm font-medium text-ink">{t("procs.title")}</Dialog.Title>
-            {total && (
-              <div className="flex items-center gap-2 text-xs text-ink-3 tabular-nums">
-                <span>CPU {formatCPU(total.cpuPercent)}</span>
-                <span>·</span>
-                <span>{formatBytes(total.memBytes)}</span>
-                <span>·</span>
-                <span>{t("procs.count", { n: total.procs })}</span>
-                <MiniSparkline series={data?.history} />
-              </div>
-            )}
-            <div className="ml-auto flex items-center gap-1.5">
-              {agents.length > 0 && (
-                <button
-                  type="button"
-                  disabled={busyID !== null}
-                  onClick={() => void onClearAgents(idleAgents === 0)}
-                  className="g-press h-7 rounded-md border border-edge px-2.5 text-xs text-ink-2 hover:g-picked hover:text-ink disabled:opacity-45"
-                >
-                  {idleAgents > 0 ? `${t("procs.clearAgents")} (${idleAgents})` : `${t("procs.clearAllAgents")} (${agents.length})`}
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={() => setCreating((v) => !v)}
-                className={cn(
-                  "g-press inline-flex h-7 items-center gap-1 rounded-md border border-edge px-2.5 text-xs text-ink-2 hover:g-picked hover:text-ink",
-                  creating && "g-picked font-medium text-ink",
-                )}
-              >
-                <Plus size={13} aria-hidden="true" />
-                <span>{t("procs.new")}</span>
-              </button>
-              <IconKey label={t("procs.refresh")} onClick={refresh} className="size-7">
-                <RefreshCw size={13} className={cn(isFetching && "animate-spin")} />
-              </IconKey>
-              <IconKey label={t("nav.close")} onClick={closeProcs} className="size-7">
-                <X size={14} />
-              </IconKey>
-            </div>
+    <aside
+      aria-label={t("procs.title")}
+      className={cn(
+        "g-fade glass thick float absolute flex flex-col overflow-hidden rounded-lg outline-none",
+        phone
+          ? "inset-x-2 top-11.5 z-45 max-h-[calc(100%-var(--phone-stage-foot)-3.25rem)]"
+          : "inset-x-3 top-12.5 z-35 mx-auto max-h-[min(68dvh,calc(100%-3.75rem))] max-w-4xl",
+      )}
+    >
+      {/* Header */}
+      <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-edge px-3.5 py-2">
+        <span className="text-sm font-medium text-ink">{t("procs.title")}</span>
+        {total && (
+          <div className="flex items-center gap-2 text-xs text-ink-3 tabular-nums">
+            <span>CPU {formatCPU(total.cpuPercent)}</span>
+            <span>·</span>
+            <span>{formatBytes(total.memBytes)}</span>
+            <span>·</span>
+            <span>{t("procs.count", { n: total.procs })}</span>
+            <MiniSparkline series={data?.history} />
           </div>
+        )}
+        <div className="ml-auto flex items-center gap-1.5">
+          {agents.length > 0 && (
+            <button
+              type="button"
+              disabled={busyID !== null}
+              onClick={() => void onClearAgents(idleAgents === 0)}
+              className="g-press h-7 rounded-md border border-edge px-2.5 text-xs text-ink-2 hover:g-picked hover:text-ink disabled:opacity-45"
+            >
+              {idleAgents > 0 ? `${t("procs.clearAgents")} (${idleAgents})` : `${t("procs.clearAllAgents")} (${agents.length})`}
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => setCreating((v) => !v)}
+            className={cn(
+              "g-press inline-flex h-7 items-center gap-1 rounded-md border border-edge px-2.5 text-xs text-ink-2 hover:g-picked hover:text-ink",
+              creating && "g-picked font-medium text-ink",
+            )}
+          >
+            <Plus size={13} aria-hidden="true" />
+            <span>{t("procs.new")}</span>
+          </button>
+          <IconKey label={t("procs.refresh")} onClick={refresh} className="size-7">
+            <RefreshCw size={13} className={cn(isFetching && "animate-spin")} />
+          </IconKey>
+          <IconKey label={t("nav.close")} onClick={closeProcs} className="size-7">
+            <X size={14} />
+          </IconKey>
+        </div>
+      </div>
 
         {/* Inline new-service form */}
         {creating && (
@@ -437,9 +449,7 @@ export default function ProcsWindow() {
             </pre>
           </div>
         )}
-        </Dialog.Popup>
-      </DialogPortal>
-    </Dialog.Root>
+    </aside>
   );
 }
 

@@ -35,6 +35,11 @@ export function closeProcs() {
   }
 }
 
+export function toggleProcs() {
+  if (opened) closeProcs();
+  else openProcs();
+}
+
 export const useProcsOpen = () =>
   useSyncExternalStore(
     (f) => (subs.add(f), () => void subs.delete(f)),

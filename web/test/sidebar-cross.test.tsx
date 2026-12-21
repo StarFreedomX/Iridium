@@ -123,7 +123,7 @@ test("local inbox shows only this server's needs, done, and running without cros
   );
 
   // Only this server's 1 ask + 2 needs = 3 (none from http://b).
-  const key = host.querySelector<HTMLElement>('button[aria-label^="Activity"]')!;
+  const key = host.querySelector<HTMLElement>('button[aria-label^="Inbox"]')!;
   expect(key.textContent).toBe("3");
   await act(async () => key.click());
   const pop = document.body.querySelector<HTMLElement>("[data-flip='in:asks']")!.closest<HTMLElement>("[role=dialog]") ?? document.body;

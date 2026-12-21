@@ -10,7 +10,7 @@
 // on a row fetches its chat ahead.
 import { Menu } from "@base-ui/react/menu";
 import { Popover } from "@base-ui/react/popover";
-import { Activity, Archive, ArchiveRestore, ArrowUpRight, RotateCw, Bookmark, BookmarkMinus, BookmarkX, Bot, Check, CheckCheck, CornerDownRight, ChevronRight, Contact, Copy, Ellipsis, ListChecks, ListCollapse, MessageSquarePlus, Moon, Pencil, Pin, PinOff, Plus, Search, Square, FolderPlus, Trash2, UnfoldVertical, Link2Off, Eye, EyeOff } from "lucide-react";
+import { Archive, ArchiveRestore, RotateCw, Bookmark, BookmarkMinus, BookmarkX, Bot, Check, CheckCheck, CornerDownRight, Inbox, ChevronRight, Contact, Copy, Ellipsis, ListChecks, ListCollapse, MessageSquarePlus, Moon, Pencil, Pin, PinOff, Plus, Search, Square, FolderPlus, Trash2, UnfoldVertical, Link2Off, Eye, EyeOff } from "lucide-react";
 import { ConfirmIcon, confirmName, confirmTitle } from "./confirmname";
 import { Fragment, lazy, memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactElement, type ReactNode, type RefObject } from "react";
 import { tellSidebarW } from "./irapp";
@@ -32,9 +32,6 @@ import { createAt, onOpenPlace, type Place } from "./places";
 import { openWindows } from "./file-window";
 import { newChannelAt } from "./create";
 import { mayShell, openAnyTerm, termAhead } from "./tty/open";
-import { ActivityProcsTab } from "./procskey";
-import { openProcs, procsAhead, procsQ } from "./procsopen";
-import { useQuery } from "./api/query";
 import { listKept } from "./chat/channel/adding";
 import { Paged } from "./chat/channel/pages";
 import { LinkDot } from "./link";
@@ -1385,16 +1382,9 @@ export function useInboxData() {
   return { loose, needs, askedNow, done, going, n, doneN, unreadDone, lit };
 }
 
-/** Activity list body shared between the desktop PopSurface and the mobile bottom Sheet:
- *  Feed (needs / done / running sessions) and Processes (managed services & running agents). */
+/** Inbox list body shared between the desktop PopSurface and the mobile bottom Sheet. */
 export function InboxList(p: Pick<Props, "selected" | "onSelect" | "onConfirm" | "chatCode"> & { close: () => void; sheet?: boolean }) {
   const { loose, needs, askedNow, done, going, n, unreadDone, lit } = useInboxData();
-  const me = useMe().data;
-  const canProcs = canUseHost(me);
-  const [tab, setTab] = useState<"feed" | "procs">("feed");
-  const { data: procSnap } = useQuery({ ...procsQ, enabled: canProcs, meta: { inside: true }, refetchInterval: tab === "procs" ? 3000 : 30_000 });
-  const runningProcs = (procSnap?.procs ?? []).filter((x) => x.state === "running" || x.state === "starting").length;
-  const failedProcs = (procSnap?.procs ?? []).some((x) => x.state === "failed");
   const row = (s: Session, asked = false) => <SessionRow key={`in:${s.id}`} s={s} depth={0} flip={`in:${s.id}`} selected={p.selected === s.id} onSelect={p.onSelect} chatCode={p.chatCode} asked={asked} kidsAt={lit.has(s.id)} swipe={!!p.sheet} />;
   const readAll = () => void Promise.all(unreadDone.map((s) => markRead(s.id))).catch((e: unknown) => toast(t("err.action"), { error: true, description: errText(e) }));
   return (
@@ -1408,109 +1398,55 @@ export function InboxList(p: Pick<Props, "selected" | "onSelect" | "onConfirm" |
         if (el.closest("[data-flip]")) p.close();
       }}
     >
-      {canProcs && (
-        <div className="flex items-center gap-1.5 px-1 pt-1.5 pb-1">
-          <div className="flex flex-1 rounded-lg bg-fill p-0.5 text-xs">
-            <button
-              type="button"
-              onClick={() => setTab("feed")}
-              className={cn(
-                "g-press flex flex-1 items-center justify-center gap-1 rounded-md py-1 transition-colors",
-                tab === "feed" ? "bg-paper font-medium text-ink shadow-xs" : "text-ink-2 hover:text-ink",
-              )}
-            >
-              <span>{t("activity.feed")}</span>
-              {n > 0 && <span className="text-[11px] font-semibold text-need tabular-nums">{badge(n)}</span>}
-            </button>
-            <button
-              type="button"
-              onClick={() => setTab("procs")}
-              onPointerEnter={procsAhead}
-              className={cn(
-                "g-press flex flex-1 items-center justify-center gap-1 rounded-md py-1 transition-colors",
-                tab === "procs" ? "bg-paper font-medium text-ink shadow-xs" : "text-ink-2 hover:text-ink",
-              )}
-            >
-              <span>{t("activity.procs")}</span>
-              {runningProcs > 0 && <span className={cn("text-[11px] font-semibold tabular-nums", failedProcs ? "text-err" : "text-run")}>{runningProcs}</span>}
-            </button>
-          </div>
-          <Tip label={t("activity.expand")} side="bottom">
-            <button
-              type="button"
-              aria-label={t("activity.expand")}
-              onPointerEnter={procsAhead}
-              onClick={() => {
-                p.close();
-                openProcs();
-              }}
-              className="g-press grid size-7 shrink-0 place-items-center rounded-md border border-edge bg-paper text-ink-2 hover:g-picked hover:text-ink"
-            >
-              <ArrowUpRight size={14} />
-            </button>
-          </Tip>
-        </div>
+      {loose.length + needs.length > 0 && <InboxPart tone="bg-need" label={t("inbox.needs")} />}
+      {loose.map((c) => (
+        <Row
+          key={`in:c:${c.id}`}
+          depth={0}
+          face
+          flip={`in:c:${c.id}`}
+          onClick={() => (p.close(), p.onConfirm(c))}
+          icon={
+            <span className="grid size-9 place-items-center rounded-full bg-[color-mix(in_oklch,var(--need)_14%,transparent)] text-need">
+              <ConfirmIcon c={c} size={17} />
+            </span>
+          }
+          label={<span className="truncate">{confirmTitle(c)}</span>}
+          sub={confirmName(c) || undefined}
+          end={<Lamp status="waiting" />}
+          aria={`${confirmTitle(c)} ${confirmName(c) ?? ""}, ${t("status.needs")}`}
+        />
+      ))}
+      {needs.map((s) => row(s, askedNow.has(s.id)))}
+      {done.length > 0 && (
+        <InboxPart
+          tone="bg-ink-4"
+          label={t("inbox.done")}
+          end={
+            unreadDone.length > 0 && (
+              <Tip label={t("inbox.read")}>
+                <button type="button" aria-label={t("inbox.read")} onClick={readAll} className="g-press -my-1 grid size-6 place-items-center rounded-md text-ink-3 hover:text-ink">
+                  <CheckCheck size={15} />
+                </button>
+              </Tip>
+            )
+          }
+        />
       )}
-      {canProcs && tab === "procs" ? (
-        <ActivityProcsTab close={p.close} />
-      ) : (
-        <>
-          {loose.length + needs.length > 0 && <InboxPart tone="bg-need" label={t("inbox.needs")} />}
-          {loose.map((c) => (
-            <Row
-              key={`in:c:${c.id}`}
-              depth={0}
-              face
-              flip={`in:c:${c.id}`}
-              onClick={() => (p.close(), p.onConfirm(c))}
-              icon={
-                <span className="grid size-9 place-items-center rounded-full bg-[color-mix(in_oklch,var(--need)_14%,transparent)] text-need">
-                  <ConfirmIcon c={c} size={17} />
-                </span>
-              }
-              label={<span className="truncate">{confirmTitle(c)}</span>}
-              sub={confirmName(c) || undefined}
-              end={<Lamp status="waiting" />}
-              aria={`${confirmTitle(c)} ${confirmName(c) ?? ""}, ${t("status.needs")}`}
-            />
-          ))}
-          {needs.map((s) => row(s, askedNow.has(s.id)))}
-          {done.length > 0 && (
-            <InboxPart
-              tone="bg-ink-4"
-              label={t("inbox.done")}
-              end={
-                unreadDone.length > 0 && (
-                  <Tip label={t("inbox.read")}>
-                    <button type="button" aria-label={t("inbox.read")} onClick={readAll} className="g-press -my-1 grid size-6 place-items-center rounded-md text-ink-3 hover:text-ink">
-                      <CheckCheck size={15} />
-                    </button>
-                  </Tip>
-                )
-              }
-            />
-          )}
-          {done.map((s) => row(s))}
-          {going.length > 0 && <InboxPart tone="bg-run" label={t("inbox.running")} />}
-          {going.map((s) => row(s))}
-          {!n && !done.length && !going.length && <p className="m-0 px-2 py-6 text-center text-sm text-ink-4">{t("inbox.empty")}</p>}
-        </>
-      )}
+      {done.map((s) => row(s))}
+      {going.length > 0 && <InboxPart tone="bg-run" label={t("inbox.running")} />}
+      {going.map((s) => row(s))}
+      {!n && !done.length && !going.length && <p className="m-0 px-2 py-6 text-center text-sm text-ink-4">{t("inbox.empty")}</p>}
     </div>
   );
 }
 
-/** Activity (formerly Inbox): requests counted in amber, otherwise unread completions in grey.
+/** 待办 (otae-c #729, #815): requests counted in amber, otherwise unread completions in grey.
  *  On desktop, opens a PopSurface popover; on mobile (when onToggleSheet is provided), slides up
  *  the unified bottom Sheet and bottom dock instead. */
 export function InboxKey(p: Pick<Props, "selected" | "onSelect" | "onConfirm" | "chatCode"> & { dock?: boolean; active?: boolean; onToggleSheet?: () => void }) {
   const [open, setOpen] = useState(false);
   const { n, doneN } = useInboxData();
-  const me = useMe().data;
-  const canProcs = canUseHost(me);
-  const warmProcs = () => {
-    if (canProcs) procsAhead();
-  };
   const inbox = t("nav.inbox");
   const label = n ? `${inbox}, ${badge(n)}` : doneN ? `${inbox}, ${t("inbox.done")} ${badge(doneN)}` : inbox;
 
@@ -1526,7 +1462,7 @@ export function InboxKey(p: Pick<Props, "selected" | "onSelect" | "onConfirm" | 
 
   const inner = (
     <>
-      <Activity size={p.dock ? 18 : 17} aria-hidden="true" />
+      <Inbox size={p.dock ? 18 : 17} aria-hidden="true" />
       {(n > 0 || doneN > 0) && (
         <span className={cn("g-pop absolute top-0.5 right-0 grid h-4 min-w-4 place-items-center rounded-full px-1 text-[length:calc(10px*var(--s))] leading-none font-semibold tabular-nums", n ? "bg-need" : "bg-ink-2 text-on-ink")} style={{ color: n ? "rgb(255 255 255 / 0.92)" : undefined, boxShadow: "0 0 0 1.5px var(--row-bg, var(--paper))" }}>
           {badge(n || doneN)}
@@ -1543,8 +1479,6 @@ export function InboxKey(p: Pick<Props, "selected" | "onSelect" | "onConfirm" | 
           aria-label={label}
           aria-pressed={!!p.active}
           data-dock-key={p.dock ? "inbox" : undefined}
-          onPointerEnter={warmProcs}
-          onPointerDown={warmProcs}
           onClick={p.onToggleSheet}
           className={btnClass}
         >
@@ -1556,9 +1490,9 @@ export function InboxKey(p: Pick<Props, "selected" | "onSelect" | "onConfirm" | 
 
   const close = () => setOpen(false);
   return (
-    <Popover.Root open={open} onOpenChange={(o) => (setOpen(o), o && warmProcs())}>
+    <Popover.Root open={open} onOpenChange={setOpen}>
       <Tip label={label}>
-        <Popover.Trigger render={<button type="button" aria-label={label} data-dock-key={p.dock ? "inbox" : undefined} onPointerEnter={warmProcs} onPointerDown={warmProcs} className={btnClass} />}>
+        <Popover.Trigger render={<button type="button" aria-label={label} data-dock-key={p.dock ? "inbox" : undefined} className={btnClass} />}>
           {inner}
         </Popover.Trigger>
       </Tip>

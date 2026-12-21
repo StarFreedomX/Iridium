@@ -3,7 +3,7 @@
 // is its record, read-only (TranscriptView).
 import { Menu } from "@base-ui/react/menu";
 import { Popover } from "@base-ui/react/popover";
-import { Activity, ArrowLeft, BarChart3, Ellipsis, Gamepad2, House, Monitor, Settings, VenetianMask } from "lucide-react";
+import { Activity, ArrowLeft, BarChart3, Ellipsis, Gamepad2, House, Inbox, Monitor, Settings, VenetianMask } from "lucide-react";
 import { memo, useLayoutEffect, useRef, useState, type ComponentProps } from "react";
 import { AppKey, AppLead, WinKeys } from "../appkey";
 import { chatOf } from "../chats";
@@ -12,6 +12,7 @@ import { useHostAccess } from "../data";
 import { t, useLang } from "../i18n";
 import { LinkDot, useLinkStatus } from "../link";
 import { openStage } from "./channel/stagestate";
+import { openProcs, procsAhead } from "../procsopen";
 import { back as goBack, go, openChat, openUsage } from "../route";
 import { openRoles } from "../rolesopen";
 import { rolesBoardAhead } from "../roles";
@@ -146,8 +147,9 @@ export const Bar = memo(function Bar({ s, onSheet, onMe, onSide, onBack, recordO
   const linkStatus = useLinkStatus();
   const mark = onInbox ? needN || doneN : 0;
   const lead = [
-    ...(onInbox ? [{ icon: <Activity size={15} />, label: needN ? `${t("nav.inbox")} ${badge(needN)}` : t("nav.inbox"), run: onInbox }] : []),
+    ...(onInbox ? [{ icon: <Inbox size={15} />, label: needN ? `${t("nav.inbox")} ${badge(needN)}` : t("nav.inbox"), run: onInbox }] : []),
     { icon: <House size={15} />, label: t("nav.home"), run: () => go({ name: "home" }) },
+    ...(onSheet && full ? [{ icon: <Activity size={15} />, label: t("procs.title"), ahead: procsAhead, run: openProcs }] : []),
     ...(onSheet && full && s && !far ? [{ icon: <Monitor size={15} />, label: t("stage.cu"), run: () => openStage(s.id, "cu", false) }] : []),
     ...(onMe ? [{ icon: <Settings size={15} />, label: t("nav.me"), run: onMe }] : []),
     { icon: <BarChart3 size={15} />, label: t("usage.title"), run: () => openUsage() },
