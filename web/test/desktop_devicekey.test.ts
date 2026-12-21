@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import vm from "node:vm";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { forgetKey, keepFresh, renewCookie } from "../src/devicekey";
+import { forgetKey, keepFresh, renewCookie, renewCookieState } from "../src/devicekey";
 
 type AppCall = (method: string, ...args: unknown[]) => Promise<unknown>;
 
@@ -124,6 +124,51 @@ describe("desktop native device keys (devicekey.ts)", () => {
     expect(fetchSpy).not.toHaveBeenCalled();
     expect(poison.idbOpen).not.toHaveBeenCalled();
     expect(poison.subtle.sign).not.toHaveBeenCalled();
+  });
+
+  it("renews the same login when the network comes back", async () => {
+    const bridge = vi.fn(async (method: string) => method === "DeviceKeyGet" ? "dev" : "proof");
+    setAppCall(bridge);
+    globalThis.fetch = vi.fn<typeof fetch>()
+      .mockRejectedValueOnce(new TypeError("offline"))
+      .mockResolvedValueOnce(jsonResp({ nonce: "stale" }))
+      .mockResolvedValueOnce(jsonResp({ code: "bad_proof" }, 403))
+      .mockResolvedValueOnce(jsonResp({ nonce: "fresh" }))
+      .mockResolvedValueOnce(jsonResp({ ok: true, until: Date.now() + 600_000 }));
+    try {
+      expect(await renewCookieState()).toBe("transient");
+      bridge.mockClear();
+      window.dispatchEvent(new Event("online"));
+      expect(bridge).toHaveBeenCalledWith("DeviceKeyGet");
+      expect(await renewCookieState()).toBe("ok");
+      expect(bridge).toHaveBeenCalledWith("DeviceKeySign", "dev", "fresh");
+      expect(bridge).not.toHaveBeenCalledWith("DeviceKeyForget");
+    } finally {
+      await forgetKey();
+    }
+  });
+
+  it("does not retry a rejected device when the network comes back", async () => {
+    const bridge = vi.fn(async (method: string) => method === "DeviceKeyGet" ? "dev" : "proof");
+    setAppCall(bridge);
+    const fetches = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(jsonResp({ authenticated: true, device: { bound: true, until: Date.now() + 60_000 } }))
+      .mockResolvedValueOnce(jsonResp({ nonce: "first" }))
+      .mockResolvedValueOnce(jsonResp({ code: "bad_proof" }, 403))
+      .mockResolvedValueOnce(jsonResp({ nonce: "fresh" }))
+      .mockResolvedValueOnce(jsonResp({ code: "bad_proof" }, 403));
+    globalThis.fetch = fetches;
+    try {
+      await keepFresh();
+      expect(await renewCookieState()).toBe("denied");
+      bridge.mockClear();
+      fetches.mockClear();
+      window.dispatchEvent(new Event("online"));
+      expect(bridge).not.toHaveBeenCalled();
+      expect(fetches).not.toHaveBeenCalled();
+    } finally {
+      await forgetKey();
+    }
   });
 
   it("binds a legacy session via native bridge without touching indexedDB or crypto.subtle", async () => {
