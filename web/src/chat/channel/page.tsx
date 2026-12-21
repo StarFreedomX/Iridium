@@ -129,6 +129,7 @@ export function ChannelPage({ id, sheet = 0, record }: { id: string; sheet?: num
   const changed = () => redraw((n) => n + 1);
   const me = useMe().data;
   const self = me ?? NO_ME;
+  const qc = useQueryClient();
   const apps = useApps().data?.apps;
   const terminals = useWhoList();
   const workspaces = useWorkspaces().data;
@@ -203,12 +204,24 @@ export function ChannelPage({ id, sheet = 0, record }: { id: string; sheet?: num
     });
   }, [moved.join(" ")]);
 
+  const farAgentsRef = useRef(farAgents);
+  farAgentsRef.current = farAgents;
+  const retryRef = useRef<((x: Sent) => Promise<void>) | null>(null);
+
   // The newest page, or what was kept; then each message as its events bring it: made, changed,
   // taken back (log.ts heard). What the events may have missed (the stream down a while) is read
   // once it is back, the messages still being written then with it.
   useEffect(() => {
     let live = true;
-    const back = () => {
+    const back = (node?: string) => {
+      if (node && node !== farNode(id)) return;
+      if (node) {
+        void qc.invalidateQueries({ queryKey: ["members", id] });
+        for (const a of farAgentsRef.current) nodeStateSoon(recordID(a.session, node));
+        for (const x of [...log.sent]) {
+          if (x.failed !== undefined && !x.leaving) void retryRef.current?.(x);
+        }
+      }
       const pending = firstPending(id);
       if (pending) {
         void pending.then(() => {
@@ -289,6 +302,7 @@ export function ChannelPage({ id, sheet = 0, record }: { id: string; sheet?: num
     }
     sentDone(x);
   };
+  retryRef.current = retry;
 
   // The bottom stack's height pads the conversation's end.
   const stack = useRef<HTMLDivElement>(null);

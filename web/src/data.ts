@@ -14,9 +14,9 @@ import { confRows, confShelf } from "./device/store";
 import { useCarried, useList, useUpdateState } from "./store";
 import { setHome } from "./ui";
 import { useGuilds } from "./guilds";
-import { opened } from "./stream";
+import { notifyNodeOpened, opened } from "./stream";
 import { scratchNamed } from "./tree";
-import { isFar, farNode } from "./node";
+import { isFar, farNode, NODE_TYPE } from "./node";
 import { knowApps } from "./places";
 import { appPrefix, loginID } from "./who";
 
@@ -227,7 +227,10 @@ export function useGuestFollow() {
     counted.current = changed;
   }, [changed, qc]);
   useEffect(() => {
-    const again = () => void qc.invalidateQueries({ queryKey: ["me"] });
+    const again = (node?: string) => {
+      if (node) return;
+      void qc.invalidateQueries({ queryKey: ["me"] });
+    };
     opened.add(again);
     return () => void opened.delete(again);
   }, [qc]);
@@ -246,6 +249,8 @@ export function useGuestFollow() {
 
 /** The last count of app changes acted on (useApps). */
 let terminalsSeen: number | undefined;
+/** Last known online state of each linked node (iridium app), to fire opened(node) on offline->online. */
+const lastNodeOnline = new Map<string, boolean>();
 
 /** The apps (the host and this node's own among them) with their computers, the logins and the unused invites
  *  (GET /v1/internal/apps): what a message's source shows (avatar), the computers new sessions may start at
@@ -265,6 +270,16 @@ export function useApps() {
     if (!first) void qc.invalidateQueries({ queryKey: ["apps"] });
   }, [changed, qc]);
   const q = useQuery({ queryKey: ["apps"], staleTime: 60_000, enabled: may, ...keptQuery("apps", orNone(() => api.apps())) });
+  // Notify opened(node) once when a linked node transitions from offline to online.
+  useEffect(() => {
+    if (!q.data?.apps) return;
+    for (const a of q.data.apps) {
+      if (a.type !== NODE_TYPE) continue;
+      const was = lastNodeOnline.get(a.id);
+      lastNodeOnline.set(a.id, a.online);
+      if (was === false && a.online) notifyNodeOpened(a.id);
+    }
+  }, [q.data]);
   // This Iridium's own name and the others linked here, as kept too: places are written by them
   // (places.ts).
   knowApps(q.data);
