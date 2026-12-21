@@ -101,9 +101,10 @@ type Options struct {
 	Dir         string            // state directory holding per-service subdirs (required)
 	Launcher    platform.Launcher // unit launcher (required to run services)
 	Exe         string            // binary implementing `hold`; "" uses os.Executable()
-	UnitPrefix  string            // "" uses DefaultUnitPrefix
-	BaseEnv     func() []string   // optional base environment; nil uses a safe minimal subset of os.Environ
-	MaxLogBytes int64             // <=0 uses DefaultMaxLogBytes
+	UnitPrefix    string                 // "" uses DefaultUnitPrefix
+	BaseEnv       func() []string        // optional base environment; nil uses a safe minimal subset of os.Environ
+	ResolveSecret func(string) (string, bool) // optional secret resolver (values injected at launch, never written to meta.json)
+	MaxLogBytes   int64                  // <=0 uses DefaultMaxLogBytes
 	Logf        func(string, ...any)
 	Poll        time.Duration // restart monitor cadence; 0 uses defaultPoll
 	Procmon     procmon.Options
@@ -116,6 +117,10 @@ type ServiceSpec struct {
 	Argv    []string          `json:"argv"`
 	Cwd     string            `json:"cwd,omitempty"`
 	Env     map[string]string `json:"env,omitempty"`
+	Secrets []string          `json:"secrets,omitempty"`
+	Mode    string            `json:"mode,omitempty"` // "service" | "console"
+	Health  string            `json:"health,omitempty"` // "" | "port" | "http:/path"
+	StopCmd string            `json:"stopCmd,omitempty"`
 	Restart RestartPolicy     `json:"restart,omitempty"`
 	Port    int               `json:"port,omitempty"`
 	Start   *bool             `json:"start,omitempty"`
@@ -127,6 +132,10 @@ type ServicePatch struct {
 	Argv    *[]string         `json:"argv,omitempty"`
 	Cwd     *string           `json:"cwd,omitempty"`
 	Env     map[string]string `json:"env,omitempty"`
+	Secrets *[]string         `json:"secrets,omitempty"`
+	Mode    *string           `json:"mode,omitempty"`
+	Health  *string           `json:"health,omitempty"`
+	StopCmd *string           `json:"stopCmd,omitempty"`
 	Restart *RestartPolicy    `json:"restart,omitempty"`
 	Port    *int              `json:"port,omitempty"`
 }
@@ -157,9 +166,15 @@ type Entry struct {
 	Unit            string           `json:"unit,omitempty"`
 	Dir             string           `json:"dir,omitempty"`
 	Version         string           `json:"version,omitempty"`
-	Argv            []string         `json:"argv,omitempty"`
-	Cwd             string           `json:"cwd,omitempty"`
-	Restart         RestartPolicy    `json:"restart,omitempty"`
+	Argv            []string          `json:"argv,omitempty"`
+	Cwd             string            `json:"cwd,omitempty"`
+	Env             map[string]string `json:"env,omitempty"`
+	Secrets         []string          `json:"secrets,omitempty"`
+	Mode            string            `json:"mode,omitempty"`
+	Health          string            `json:"health,omitempty"`
+	HealthState     string            `json:"healthState,omitempty"`
+	StopCmd         string            `json:"stopCmd,omitempty"`
+	Restart         RestartPolicy     `json:"restart,omitempty"`
 	Port            int              `json:"port,omitempty"`
 	RestartRequired bool             `json:"restartRequired,omitempty"`
 	PID             int              `json:"pid,omitempty"`
@@ -187,6 +202,10 @@ type serviceMeta struct {
 	Argv        []string          `json:"argv"`
 	Cwd         string            `json:"cwd,omitempty"`
 	Env         map[string]string `json:"env,omitempty"`
+	Secrets     []string          `json:"secrets,omitempty"`
+	Mode        string            `json:"mode,omitempty"`
+	Health      string            `json:"health,omitempty"`
+	StopCmd     string            `json:"stopCmd,omitempty"`
 	Restart     RestartPolicy     `json:"restart"`
 	Port        int               `json:"port,omitempty"`
 	WantRunning bool              `json:"wantRunning"`
@@ -200,6 +219,7 @@ type serviceState struct {
 	dir             string
 	unit            string
 	state           string // "running", "starting", "stopped", "failed"
+	healthState     string // "", "starting", "healthy", "unhealthy"
 	restartRequired bool
 	exitCode        *int
 	signal          string
@@ -456,13 +476,22 @@ func (m *Manager) UpsertService(ctx context.Context, spec ServiceSpec) (Entry, e
 		}
 	}
 
+	mode := normalizeMode(spec.Mode)
+	health := strings.TrimSpace(spec.Health)
+	stopCmd := strings.TrimSpace(spec.StopCmd)
+	secrets := cleanSecrets(spec.Secrets)
+
 	runningNow := existed && !wantStart && hold.Alive(ss.dir)
 	m.mu.Lock()
-	runtimeChanged := existed && (!slices.Equal(ss.meta.Argv, spec.Argv) || ss.meta.Cwd != cwd || ss.meta.Port != spec.Port || !maps.Equal(ss.meta.Env, spec.Env))
+	runtimeChanged := existed && (!slices.Equal(ss.meta.Argv, spec.Argv) || ss.meta.Cwd != cwd || ss.meta.Port != spec.Port || !maps.Equal(ss.meta.Env, spec.Env) || ss.meta.Mode != mode || ss.meta.Health != health || ss.meta.StopCmd != stopCmd || !slices.Equal(ss.meta.Secrets, secrets))
 	ss.meta.Name = name
 	ss.meta.Argv = slices.Clone(spec.Argv)
 	ss.meta.Cwd = cwd
 	ss.meta.Env = cloneMap(spec.Env)
+	ss.meta.Secrets = secrets
+	ss.meta.Mode = mode
+	ss.meta.Health = health
+	ss.meta.StopCmd = stopCmd
 	ss.meta.Restart = restart
 	ss.meta.Port = spec.Port
 	ss.meta.UpdatedAt = now
@@ -545,6 +574,34 @@ func (m *Manager) PatchService(ctx context.Context, id string, patch ServicePatc
 			runtimeChanged = true
 		}
 		meta.Env = cloneMap(patch.Env)
+	}
+	if patch.Secrets != nil {
+		next := cleanSecrets(*patch.Secrets)
+		if !slices.Equal(meta.Secrets, next) {
+			runtimeChanged = true
+		}
+		meta.Secrets = next
+	}
+	if patch.Mode != nil {
+		nm := normalizeMode(*patch.Mode)
+		if meta.Mode != nm {
+			runtimeChanged = true
+		}
+		meta.Mode = nm
+	}
+	if patch.Health != nil {
+		nh := strings.TrimSpace(*patch.Health)
+		if meta.Health != nh {
+			runtimeChanged = true
+		}
+		meta.Health = nh
+	}
+	if patch.StopCmd != nil {
+		ns := strings.TrimSpace(*patch.StopCmd)
+		if meta.StopCmd != ns {
+			runtimeChanged = true
+		}
+		meta.StopCmd = ns
 	}
 	if patch.Restart != nil {
 		r, err := normalizeRestart(*patch.Restart)
@@ -763,6 +820,22 @@ func (m *Manager) Get(ctx context.Context, id string, withHistory bool) (Entry, 
 	return Entry{}, ErrNotFound
 }
 
+func (m *Manager) dirFor(id string) (string, error) {
+	m.SyncSources()
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if ss, ok := m.services[id]; ok {
+		return ss.dir, nil
+	}
+	if ext, ok := m.externals[id]; ok {
+		if ext.Dir == "" {
+			return "", ErrNotFound
+		}
+		return ext.Dir, nil
+	}
+	return "", ErrNotFound
+}
+
 func (m *Manager) getService(id string) (*serviceState, error) {
 	m.SyncSources()
 	m.mu.Lock()
@@ -868,12 +941,14 @@ func (m *Manager) startServiceLocked(ctx context.Context, ss *serviceState) erro
 	ss.signal = ""
 	m.mu.Unlock()
 
+	isConsole := normalizeMode(meta.Mode) == "console"
 	hspec := hold.Spec{
 		Argv:        slices.Clone(meta.Argv),
-		Env:         m.buildEnv(meta.Env, meta.Port),
+		Env:         m.buildEnv(meta.Env, meta.Secrets, meta.Port),
 		Cwd:         meta.Cwd,
 		StopGraceMS: int(hold.DefaultStopGrace.Milliseconds()),
-		DirectTerm:  true,
+		DirectTerm:  !isConsole && meta.StopCmd == "",
+		StopCmd:     meta.StopCmd,
 		MaxLogBytes: m.o.MaxLogBytes,
 	}
 	if _, err := hold.Launch(ctx, hold.LaunchOptions{
@@ -883,7 +958,7 @@ func (m *Manager) startServiceLocked(ctx context.Context, ss *serviceState) erro
 		Dir:       ss.dir,
 		Spec:      hspec,
 		Wait:      3 * time.Second,
-		WaitInput: false,
+		WaitInput: isConsole,
 	}); err != nil {
 		m.mu.Lock()
 		ss.state = "failed"
@@ -1009,7 +1084,15 @@ func (m *Manager) reconcileOneLocked(ctx context.Context, ss *serviceState, now 
 	// Fast in-process lock check (zero systemctl subprocess overhead).
 	if hold.Alive(ss.dir) {
 		m.mu.Lock()
+		port, health := ss.meta.Port, ss.meta.Health
+		m.mu.Unlock()
+		hs := ""
+		if health != "" {
+			hs = probeHealth(ctx, port, health)
+		}
+		m.mu.Lock()
 		ss.state = "running"
+		ss.healthState = hs
 		if ss.meta.StartedAt > 0 && now.Sub(time.UnixMilli(ss.meta.StartedAt)) >= stableRunAfter {
 			ss.fails = 0
 		}
@@ -1078,6 +1161,7 @@ func (m *Manager) entryOfService(ss *serviceState) Entry {
 	m.mu.Lock()
 	meta := ss.meta
 	st := ss.state
+	hs := ss.healthState
 	dirty := ss.restartRequired
 	code := ss.exitCode
 	sig := ss.signal
@@ -1119,6 +1203,12 @@ func (m *Manager) entryOfService(ss *serviceState) Entry {
 		Dir:             dir,
 		Argv:            slices.Clone(meta.Argv),
 		Cwd:             meta.Cwd,
+		Env:             cloneMap(meta.Env),
+		Secrets:         slices.Clone(meta.Secrets),
+		Mode:            normalizeMode(meta.Mode),
+		Health:          meta.Health,
+		HealthState:     hs,
+		StopCmd:         meta.StopCmd,
 		Restart:         meta.Restart,
 		Port:            meta.Port,
 		RestartRequired: dirty && st == "running",
@@ -1187,14 +1277,41 @@ func defaultServiceEnv() []string {
 	return out
 }
 
-func (m *Manager) buildEnv(extra map[string]string, port int) []string {
+func normalizeMode(m string) string {
+	if strings.EqualFold(strings.TrimSpace(m), "console") {
+		return "console"
+	}
+	return "service"
+}
+
+func cleanSecrets(in []string) []string {
+	if len(in) == 0 {
+		return nil
+	}
+	seen := make(map[string]struct{}, len(in))
+	out := make([]string, 0, len(in))
+	for _, s := range in {
+		s = strings.TrimSpace(s)
+		if s == "" {
+			continue
+		}
+		if _, ok := seen[s]; ok {
+			continue
+		}
+		seen[s] = struct{}{}
+		out = append(out, s)
+	}
+	return out
+}
+
+func (m *Manager) buildEnv(extra map[string]string, secrets []string, port int) []string {
 	var base []string
 	if m.o.BaseEnv != nil {
 		base = m.o.BaseEnv()
 	} else {
 		base = defaultServiceEnv()
 	}
-	kv := make(map[string]string, len(base)+len(extra)+1)
+	kv := make(map[string]string, len(base)+len(extra)+len(secrets)+1)
 	for _, e := range base {
 		if k, v, ok := strings.Cut(e, "="); ok {
 			kv[k] = v
@@ -1206,6 +1323,13 @@ func (m *Manager) buildEnv(extra map[string]string, port int) []string {
 	for k, v := range extra {
 		if strings.TrimSpace(k) != "" {
 			kv[k] = v
+		}
+	}
+	if m.o.ResolveSecret != nil {
+		for _, name := range secrets {
+			if val, ok := m.o.ResolveSecret(name); ok {
+				kv[name] = val
+			}
 		}
 	}
 	keys := make([]string, 0, len(kv))

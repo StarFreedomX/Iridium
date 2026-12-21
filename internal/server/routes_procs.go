@@ -2,7 +2,9 @@ package server
 
 import (
 	"cmp"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"os"
 	"strconv"
@@ -113,11 +115,14 @@ func (s *Server) procRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /v1/internal/procs", s.procsAccess(s.procsList))
 	mux.HandleFunc("POST /v1/internal/procs", s.procsAccess(s.procsCreate))
 	mux.HandleFunc("POST /v1/internal/procs/clear-agents", s.procsAccess(s.procsClearAgents))
+	mux.HandleFunc("POST /v1/internal/procs/detect", s.procsAccess(s.procsDetect))
 	mux.HandleFunc("PATCH /v1/internal/procs/{id}", s.procsAccess(s.procsPatch))
 	mux.HandleFunc("POST /v1/internal/procs/{id}/start", s.procsAccess(s.procsStart))
 	mux.HandleFunc("POST /v1/internal/procs/{id}/stop", s.procsAccess(s.procsStop))
 	mux.HandleFunc("POST /v1/internal/procs/{id}/restart", s.procsAccess(s.procsRestart))
+	mux.HandleFunc("POST /v1/internal/procs/{id}/stdin", s.procsAccess(s.procsStdin))
 	mux.HandleFunc("GET /v1/internal/procs/{id}/logs", s.procsAccess(s.procsLogs))
+	mux.HandleFunc("GET /v1/internal/procs/{id}/logs/stream", s.procsAccess(s.procsLogsStream))
 	mux.HandleFunc("DELETE /v1/internal/procs/{id}", s.procsAccess(s.procsDelete))
 }
 
@@ -174,8 +179,14 @@ func convertProcEntry(e prochost.Entry) api.ManagedProc {
 		Unit:      e.Unit,
 		Dir:       e.Dir,
 		Version:   e.Version,
-		Argv:      e.Argv,
-		Cwd:       e.Cwd,
+		Argv:            e.Argv,
+		Cwd:             e.Cwd,
+		Env:             e.Env,
+		Secrets:         e.Secrets,
+		Mode:            e.Mode,
+		Health:          e.Health,
+		HealthState:     e.HealthState,
+		StopCmd:         e.StopCmd,
 		Restart:         string(e.Restart),
 		Port:            e.Port,
 		RestartRequired: e.RestartRequired,
@@ -253,12 +264,17 @@ func (s *Server) procsCreate(w http.ResponseWriter, r *http.Request) {
 	if !readJSON(w, r, &req) {
 		return
 	}
+	c := callerOf(r)
 	e, err := ph.UpsertService(r.Context(), prochost.ServiceSpec{
 		ID:      req.ID,
 		Name:    req.Name,
 		Argv:    req.Argv,
 		Cwd:     req.Cwd,
 		Env:     req.Env,
+		Secrets: req.Secrets,
+		Mode:    req.Mode,
+		Health:  req.Health,
+		StopCmd: req.StopCmd,
 		Restart: prochost.RestartPolicy(req.Restart),
 		Port:    req.Port,
 		Start:   req.Start,
@@ -267,7 +283,61 @@ func (s *Server) procsCreate(w http.ResponseWriter, r *http.Request) {
 		s.procErr(w, r, err)
 		return
 	}
-	reply(w, http.StatusOK, convertProcEntry(e))
+	mp := convertProcEntry(e)
+	if req.WaitReady && (req.Start == nil || *req.Start) {
+		ready, logs, werr := ph.WaitReady(r.Context(), e.ID, 12*time.Second)
+		if werr == nil {
+			mp.Ready = &ready
+			mp.StartupLogs = logs
+			if refreshed, gerr := ph.Get(r.Context(), e.ID, false); gerr == nil {
+				mp = convertProcEntry(refreshed)
+				mp.Ready = &ready
+				mp.StartupLogs = logs
+			}
+		}
+	}
+	if req.Mount != nil && e.Port > 0 {
+		s.mountProcWebPage(c, e, req.Mount)
+	}
+	reply(w, http.StatusOK, mp)
+}
+
+func (s *Server) mountProcWebPage(c caller, e prochost.Entry, m *api.ProcMount) {
+	scope, target := "channel", strings.TrimSpace(m.Channel)
+	if g := strings.TrimSpace(m.Guild); g != "" {
+		scope, target = "guild", g
+	} else if target == "" && c.session != "" {
+		target = cmp.Or(s.firstChannelOfSession(c.session), c.session)
+	}
+	if target == "" {
+		return
+	}
+	acc, err := validateWebPageAccess(m.Access)
+	if err != nil {
+		acc = "all"
+	}
+	now := time.Now().UnixMilli()
+	wpID := "wp-" + strings.ToLower(e.ID)
+	if !webPageIDRe.MatchString(wpID) {
+		wpID = generateWebPageID()
+	}
+	rec := store.WebPage{
+		ID:        wpID,
+		Scope:     scope,
+		Target:    target,
+		Title:     cmp.Or(strings.TrimSpace(m.Title), e.Name, e.ID),
+		Kind:      "service",
+		ProcID:    e.ID,
+		Port:      e.Port,
+		Access:    acc,
+		CreatedBy: cmp.Or(c.Login, c.session),
+		CreatedAt: now,
+		UpdatedAt: now,
+	}
+	if err := s.st.UpsertWebPage(rec); err == nil {
+		s.wpTokens.revokePage(rec.ID)
+		s.notifyWebPages(rec.Scope, rec.Target)
+	}
 }
 
 func (s *Server) procsPatch(w http.ResponseWriter, r *http.Request) {
@@ -289,6 +359,10 @@ func (s *Server) procsPatch(w http.ResponseWriter, r *http.Request) {
 		Argv:    req.Argv,
 		Cwd:     req.Cwd,
 		Env:     req.Env,
+		Secrets: req.Secrets,
+		Mode:    req.Mode,
+		Health:  req.Health,
+		StopCmd: req.StopCmd,
 		Restart: rp,
 		Port:    req.Port,
 	})
@@ -351,6 +425,99 @@ func (s *Server) procsRestart(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	reply(w, http.StatusOK, convertProcEntry(e))
+}
+
+func (s *Server) procsDetect(w http.ResponseWriter, r *http.Request) {
+	var req api.ProcDetectReq
+	if !readJSON(w, r, &req) {
+		return
+	}
+	cwd := strings.TrimSpace(req.Cwd)
+	if cwd == "" {
+		fail(w, http.StatusBadRequest, "cwd is required")
+		return
+	}
+	hp, err := s.hostPath(callerOf(r), cwd)
+	if err != nil {
+		fail(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	items, err := prochost.Detect(hp)
+	if err != nil {
+		s.procErr(w, r, err)
+		return
+	}
+	out := make([]api.ProcDetectedStart, len(items))
+	for i, it := range items {
+		out[i] = api.ProcDetectedStart{
+			Name:    it.Name,
+			Label:   it.Label,
+			Argv:    it.Argv,
+			Mode:    it.Mode,
+			Port:    it.Port,
+			Health:  it.Health,
+			StopCmd: it.StopCmd,
+			Source:  it.Source,
+		}
+	}
+	reply(w, http.StatusOK, api.ProcDetectReply{Items: out})
+}
+
+func (s *Server) procsStdin(w http.ResponseWriter, r *http.Request) {
+	ph := s.requireProcs(w)
+	if ph == nil {
+		return
+	}
+	var req api.ProcStdin
+	if !readJSON(w, r, &req) {
+		return
+	}
+	if err := ph.SendStdin(r.Context(), r.PathValue("id"), req.Text); err != nil {
+		s.procErr(w, r, err)
+		return
+	}
+	reply(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+func (s *Server) procsLogsStream(w http.ResponseWriter, r *http.Request) {
+	ph := s.requireProcs(w)
+	if ph == nil {
+		return
+	}
+	tail := 200
+	if raw := r.URL.Query().Get("tail"); raw != "" {
+		if n, err := strconv.Atoi(raw); err == nil && n > 0 {
+			tail = n
+		}
+	}
+	id := r.PathValue("id")
+	if _, _, _, err := ph.Logs(id, 1, "all"); err != nil {
+		s.procErr(w, r, err)
+		return
+	}
+	flusher, ok := w.(http.Flusher)
+	if !ok {
+		fail(w, http.StatusInternalServerError, "streaming unsupported")
+		return
+	}
+	w.Header().Set("Content-Type", "text/event-stream")
+	w.Header().Set("Cache-Control", "no-cache")
+	w.Header().Set("Connection", "keep-alive")
+	w.Header().Set("X-Accel-Buffering", "no")
+	w.WriteHeader(http.StatusOK)
+	flusher.Flush()
+
+	_ = ph.FollowLogs(r.Context(), id, tail, func(chunk prochost.LogChunk) bool {
+		b, err := json.Marshal(chunk)
+		if err != nil {
+			return true
+		}
+		if _, err := fmt.Fprintf(w, "data: %s\n\n", b); err != nil {
+			return false
+		}
+		flusher.Flush()
+		return true
+	})
 }
 
 func (s *Server) procsLogs(w http.ResponseWriter, r *http.Request) {

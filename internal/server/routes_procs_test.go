@@ -1,7 +1,11 @@
 package server
 
 import (
+	"bufio"
+	"context"
+	"net/http"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -99,4 +103,81 @@ func TestProcsRoutesLifecycle(t *testing.T) {
 	}
 	l.want(404, "socket", "GET", "/v1/internal/procs/svc-echo/logs", nil, nil)
 	_ = os.Getpid()
+}
+
+func TestProcsDetectStdinAndLogStream(t *testing.T) {
+	t.Parallel()
+	l := start(t)
+
+	// 1. Detect project manifests in a directory.
+	projDir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(projDir, "package.json"), []byte(`{"scripts":{"dev":"vite"}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var det api.ProcDetectReply
+	l.want(200, "socket", "POST", "/v1/internal/procs/detect", api.ProcDetectReq{Cwd: projDir}, &det)
+	if len(det.Items) == 0 || det.Items[0].Port != 5173 {
+		t.Fatalf("unexpected detect reply: %+v", det)
+	}
+
+	// 2. Start a console-mode service and verify stdin + SSE log stream.
+	var created api.ManagedProc
+	l.want(200, "socket", "POST", "/v1/internal/procs", api.ProcSpec{
+		ID:      "svc-console",
+		Name:    "Console Echo",
+		Mode:    "console",
+		Argv:    []string{"/bin/sh", "-c", "echo boot-ok; while IFS= read -r line; do echo \"got:$line\"; [ \"$line\" = \"stop\" ] && exit 0; done"},
+		Cwd:     projDir,
+		StopCmd: "stop",
+		Restart: "no",
+	}, &created)
+	if created.Mode != "console" || created.State != "running" {
+		t.Fatalf("unexpected console proc: %+v", created)
+	}
+	t.Cleanup(func() {
+		l.do("socket", "DELETE", "/v1/internal/procs/svc-console", nil, nil)
+	})
+
+	// Open SSE stream on Unix socket and assert we see the echoed stdin line.
+	ctx, cancel := context.WithTimeout(context.Background(), 6*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, "GET", "http://unix/v1/internal/procs/svc-console/logs/stream?tail=50", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp, err := l.sock.Do(req)
+	if err != nil {
+		t.Fatalf("SSE request: %v", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != 200 {
+		t.Fatalf("SSE status=%d", resp.StatusCode)
+	}
+
+	// Send a line to stdin and confirm SSE delivers it.
+	var stdinRes map[string]bool
+	l.want(200, "socket", "POST", "/v1/internal/procs/svc-console/stdin", api.ProcStdin{Text: "hello-sse"}, &stdinRes)
+	if !stdinRes["ok"] {
+		t.Fatalf("unexpected stdin reply: %+v", stdinRes)
+	}
+
+	sc := bufio.NewScanner(resp.Body)
+	seen := false
+	for sc.Scan() {
+		if strings.Contains(sc.Text(), "got:hello-sse") {
+			seen = true
+			break
+		}
+	}
+	if !seen {
+		t.Fatalf("SSE log stream did not deliver got:hello-sse (err=%v)", sc.Err())
+	}
+	cancel()
+
+	// Graceful stop via StopCmd.
+	var stopped api.ManagedProc
+	l.want(200, "socket", "POST", "/v1/internal/procs/svc-console/stop", nil, &stopped)
+	if stopped.State != "stopped" {
+		t.Fatalf("expected stopped, got %+v", stopped)
+	}
 }

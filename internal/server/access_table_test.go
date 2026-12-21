@@ -316,11 +316,14 @@ var accessTable = map[string]accessRow{
 	"GET internal/procs":                  {who: "HMSL"},
 	"POST internal/procs":                 {who: "HMSL"},
 	"POST internal/procs/clear-agents":    {who: "HMSL"},
+	"POST internal/procs/detect":          {who: "HMSL"},
 	"PATCH internal/procs/{id}":           {who: "HMSL", nf: true},
 	"POST internal/procs/{id}/start":      {who: "HMSL", nf: true},
 	"POST internal/procs/{id}/stop":       {who: "HMSL", nf: true},
 	"POST internal/procs/{id}/restart":    {who: "HMSL", nf: true},
+	"POST internal/procs/{id}/stdin":      {who: "HMSL", nf: true},
 	"GET internal/procs/{id}/logs":        {who: "HMSL", nf: true},
+	"GET internal/procs/{id}/logs/stream": {who: "HMSL", nf: true, skip: true}, // Long-lived SSE stream; tested in routes_procs_test.go.
 	"DELETE internal/procs/{id}":          {who: "HMSL", nf: true},
 
 	// Interactive web pages (static file/dir and proxied local service).

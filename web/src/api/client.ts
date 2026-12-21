@@ -10,9 +10,11 @@ import type {
   ClearAgentsReply,
   ClearAgentsRequest,
   ManagedProc,
+  ProcDetectReply,
   ProcLogs,
   ProcPatch,
   ProcSpec,
+  ProcStdin,
   ProcsSnapshot,
   WebPage,
   WebPageList,
@@ -906,6 +908,9 @@ export const api = {
   startProc: (id: string) => write<ManagedProc>("POST", `/v1/internal/procs/${enc(id)}/start`),
   stopProc: (id: string) => write<ManagedProc>("POST", `/v1/internal/procs/${enc(id)}/stop`),
   restartProc: (id: string) => write<ManagedProc>("POST", `/v1/internal/procs/${enc(id)}/restart`),
+  procStdin: (id: string, text: string) => write<{ ok: boolean }>("POST", `/v1/internal/procs/${enc(id)}/stdin`, { text } satisfies ProcStdin),
+  detectProcs: (cwd: string) => write<ProcDetectReply>("POST", "/v1/internal/procs/detect", { cwd }),
+  procLogsStreamURL: (id: string, tail = 200) => `/v1/internal/procs/${enc(id)}/logs/stream?tail=${tail}`,
   procLogs: (id: string, opts?: { tail?: number; stream?: "all" | "out" | "err" }) => {
     const p = new URLSearchParams();
     if (opts?.tail) p.set("tail", String(opts.tail));

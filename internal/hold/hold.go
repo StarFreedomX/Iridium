@@ -48,6 +48,9 @@ type Spec struct {
 	// DirectTerm: on stop signal, close stdin and immediately send SIGTERM to the child's
 	// process group (skipping the stdin-only wait used by interactive agents).
 	DirectTerm bool `json:"directTerm,omitempty"`
+	// StopCmd, when non-empty, is written as a line to the child's stdin on stop signal
+	// before closing stdin and waiting StopGrace prior to SIGTERM (e.g. "stop" for game servers).
+	StopCmd string `json:"stopCmd,omitempty"`
 	// MaxLogBytes, when > 0, caps out.log and err.log by rotating each to .1 at this size.
 	MaxLogBytes int64 `json:"maxLogBytes,omitempty"`
 }
@@ -221,8 +224,11 @@ func Run(dir string) int {
 			return 0
 		case <-sigs:
 			if stage == 0 {
+				if spec.StopCmd != "" {
+					_, _ = io.WriteString(stdin, strings.TrimRight(spec.StopCmd, "\r\n")+"\n")
+				}
 				_ = stdin.Close()
-				if spec.DirectTerm {
+				if spec.DirectTerm && spec.StopCmd == "" {
 					stage = 2
 					grp.term()
 					next = time.After(grace)

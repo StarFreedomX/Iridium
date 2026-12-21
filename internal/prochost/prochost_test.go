@@ -1,6 +1,7 @@
 package prochost
 
 import (
+	"bufio"
 	"context"
 	"errors"
 	"fmt"
@@ -75,6 +76,24 @@ func runFakeProc(args []string) {
 		os.Exit(3)
 	case "sleep":
 		time.Sleep(time.Hour)
+	case "console":
+		fmt.Println("console-ready")
+		if v := os.Getenv("INJECTED_SECRET"); v != "" {
+			fmt.Println("secret-len=" + strconv.Itoa(len(v)))
+		}
+		sc := bufio.NewScanner(os.Stdin)
+		for sc.Scan() {
+			line := strings.TrimSpace(sc.Text())
+			fmt.Println("echo:" + line)
+			if line == "quit-now" {
+				fmt.Println("graceful-bye")
+				os.Exit(0)
+			}
+		}
+		os.Exit(0)
+	case "fail-fast":
+		fmt.Fprintln(os.Stderr, "startup fatal error: missing config")
+		os.Exit(7)
 	}
 }
 
@@ -428,4 +447,176 @@ func TestMainExitsWithLeakyGrandchild(t *testing.T) {
 		got, err := m.Get(ctx, "leaky", false)
 		return err == nil && got.State == "failed" && got.ExitCode != nil && *got.ExitCode == 3
 	})
+}
+
+func TestConsoleStdinGracefulStopSecretsAndFollow(t *testing.T) {
+	dir := t.TempDir()
+	l := &platform.Direct{}
+	m, err := New(Options{
+		Dir:        filepath.Join(dir, "procs"),
+		Launcher:   l,
+		Exe:        os.Args[0],
+		UnitPrefix: "iridium-test-proc-",
+		Poll:       50 * time.Millisecond,
+		ResolveSecret: func(name string) (string, bool) {
+			if name == "INJECTED_SECRET" {
+				return "super-secret-value", true
+			}
+			return "", false
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	m.Start(ctx)
+	defer m.Close()
+
+	e, err := m.UpsertService(ctx, ServiceSpec{
+		ID:      "mc-console",
+		Name:    "Console Server",
+		Mode:    "console",
+		Argv:    []string{os.Args[0], "fake-proc", "console"},
+		Cwd:     dir,
+		StopCmd: "quit-now",
+		Secrets: []string{"INJECTED_SECRET"},
+		Restart: RestartNo,
+	})
+	if err != nil {
+		t.Fatalf("UpsertService: %v", err)
+	}
+	if e.State != "running" || e.Mode != "console" {
+		t.Fatalf("expected running console service, got %+v", e)
+	}
+	defer func() { _ = m.DeleteService(ctx, "mc-console") }()
+
+	// Secret value must NEVER be stored in meta.json, only the reference name.
+	metaRaw, err := os.ReadFile(filepath.Join(dir, "procs", "mc-console", metaFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(metaRaw), "super-secret-value") {
+		t.Fatalf("secret plaintext leaked into meta.json: %s", string(metaRaw))
+	}
+
+	waitUntil(t, "console ready and secret injected", func() bool {
+		out, _, _, err := m.Logs("mc-console", 50, "out")
+		return err == nil && strings.Contains(out, "console-ready") && strings.Contains(out, "secret-len=18")
+	})
+
+	// FollowLogs receives live lines emitted after SendStdin.
+	followCtx, followCancel := context.WithCancel(ctx)
+	defer followCancel()
+	gotEcho := make(chan string, 8)
+	go func() {
+		_ = m.FollowLogs(followCtx, "mc-console", 50, func(ch LogChunk) bool {
+			if strings.Contains(ch.Text, "echo:hello-mc") {
+				select {
+				case gotEcho <- ch.Text:
+				default:
+				}
+			}
+			return true
+		})
+	}()
+
+	if err := m.SendStdin(ctx, "mc-console", "hello-mc"); err != nil {
+		t.Fatalf("SendStdin: %v", err)
+	}
+	select {
+	case <-gotEcho:
+	case <-time.After(4 * time.Second):
+		out, _, _, _ := m.Logs("mc-console", 50, "out")
+		t.Fatalf("FollowLogs did not receive echo:hello-mc; logs=%q", out)
+	}
+	followCancel()
+
+	// StopService writes StopCmd ("quit-now") to stdin so the process exits cleanly with code 0.
+	stopped, err := m.StopService(ctx, "mc-console")
+	if err != nil {
+		t.Fatalf("StopService: %v", err)
+	}
+	if stopped.State != "stopped" {
+		t.Fatalf("expected stopped, got %+v", stopped)
+	}
+	out, _, _, _ := m.Logs("mc-console", 50, "out")
+	if !strings.Contains(out, "graceful-bye") {
+		t.Fatalf("expected graceful-bye from StopCmd, got logs=%q", out)
+	}
+}
+
+func TestWaitReadyEarlyCrashReturnsLogs(t *testing.T) {
+	dir := t.TempDir()
+	l := &platform.Direct{}
+	m, err := New(Options{
+		Dir:        filepath.Join(dir, "procs"),
+		Launcher:   l,
+		Exe:        os.Args[0],
+		UnitPrefix: "iridium-test-proc-",
+		Poll:       50 * time.Millisecond,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	m.Start(ctx)
+	defer m.Close()
+
+	_, err = m.UpsertService(ctx, ServiceSpec{
+		ID:      "fastfail",
+		Name:    "Fast Fail",
+		Argv:    []string{os.Args[0], "fake-proc", "fail-fast"},
+		Restart: RestartNo,
+	})
+	if err != nil {
+		t.Fatalf("UpsertService: %v", err)
+	}
+	defer func() { _ = m.DeleteService(ctx, "fastfail") }()
+
+	ready, logs, err := m.WaitReady(ctx, "fastfail", 4*time.Second)
+	if err != nil {
+		t.Fatalf("WaitReady err: %v", err)
+	}
+	if ready {
+		t.Fatalf("expected ready=false for crashed service")
+	}
+	if !strings.Contains(logs, "startup fatal error") {
+		t.Fatalf("expected stderr excerpt in WaitReady logs, got %q", logs)
+	}
+}
+
+func TestDetectProject(t *testing.T) {
+	dir := t.TempDir()
+	pkg := `{"name":"demo-app","scripts":{"dev":"vite --port 5173","start":"node server.js"}}`
+	if err := os.WriteFile(filepath.Join(dir, "package.json"), []byte(pkg), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "go.mod"), []byte("module example.com/demo\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "paper-1.21.4.jar"), []byte("fakejar"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	cands, err := Detect(dir)
+	if err != nil {
+		t.Fatalf("Detect: %v", err)
+	}
+	var gotDev, gotGo, gotMC bool
+	for _, c := range cands {
+		if c.Label == "npm dev" && c.Port == 5173 && c.Mode == "service" {
+			gotDev = true
+		}
+		if c.Source == "go.mod" && c.Mode == "service" {
+			gotGo = true
+		}
+		if c.Source == "paper-1.21.4.jar" && c.Mode == "console" && c.StopCmd == "stop" && c.Port == 25565 {
+			gotMC = true
+		}
+	}
+	if !gotDev || !gotGo || !gotMC {
+		t.Fatalf("missing expected candidates: gotDev=%v gotGo=%v gotMC=%v all=%+v", gotDev, gotGo, gotMC, cands)
+	}
 }

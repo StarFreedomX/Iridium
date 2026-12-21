@@ -413,7 +413,14 @@ func New(cfg config.Config, m *session.Manager, h *hub.Hub, logf func(string, ..
 			Launcher:   l,
 			Exe:        exe,
 			UnitPrefix: prefix,
-			Logf:       logf,
+			ResolveSecret: func(name string) (string, bool) {
+				if s.st == nil {
+					return "", false
+				}
+				v, err := s.st.SecretValue(name)
+				return v, err == nil
+			},
+			Logf: logf,
 		}); perr == nil {
 			s.Procs = ph
 			s.wireProcSources()

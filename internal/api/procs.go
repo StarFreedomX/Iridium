@@ -28,11 +28,19 @@ type ManagedProc struct {
 	Unit      string        `json:"unit,omitempty"`
 	Dir       string        `json:"dir,omitempty"`
 	Version   string        `json:"version,omitempty"`
-	Argv      []string      `json:"argv,omitempty"`
-	Cwd       string        `json:"cwd,omitempty"`
-	Restart         string        `json:"restart,omitempty"` // "no" | "on-failure" | "always"
-	Port            int           `json:"port,omitempty"`
-	RestartRequired bool          `json:"restartRequired,omitempty"`
+	Argv            []string          `json:"argv,omitempty"`
+	Cwd             string            `json:"cwd,omitempty"`
+	Env             map[string]string `json:"env,omitempty"`
+	Secrets         []string          `json:"secrets,omitempty"`
+	Mode            string            `json:"mode,omitempty"`        // "service" | "console"
+	Health          string            `json:"health,omitempty"`      // "" | "port" | "http:/path"
+	HealthState     string            `json:"healthState,omitempty"` // "" | "healthy" | "unhealthy"
+	StopCmd         string            `json:"stopCmd,omitempty"`
+	Restart         string            `json:"restart,omitempty"` // "no" | "on-failure" | "always"
+	Port            int               `json:"port,omitempty"`
+	RestartRequired bool              `json:"restartRequired,omitempty"`
+	Ready           *bool             `json:"ready,omitempty"`
+	StartupLogs     string            `json:"startupLogs,omitempty"`
 	PID             int           `json:"pid,omitempty"`
 	ExitCode  *int          `json:"exitCode,omitempty"`
 	Signal    string        `json:"signal,omitempty"`
@@ -54,16 +62,30 @@ type ProcsSnapshot struct {
 	Procs   []ManagedProc `json:"procs"`
 }
 
+// ProcMount optionally mounts a newly created service as a channel/guild interactive web page.
+type ProcMount struct {
+	Channel string `json:"channel,omitempty"`
+	Guild   string `json:"guild,omitempty"`
+	Title   string `json:"title,omitempty"`
+	Access  string `json:"access,omitempty"`
+}
+
 // ProcSpec is the body of POST /v1/internal/procs.
 type ProcSpec struct {
-	ID      string            `json:"id,omitempty"`
-	Name    string            `json:"name"`
-	Argv    []string          `json:"argv"`
-	Cwd     string            `json:"cwd,omitempty"`
-	Env     map[string]string `json:"env,omitempty"`
-	Restart string            `json:"restart,omitempty"` // "no" | "on-failure" | "always"
-	Port    int               `json:"port,omitempty"`
-	Start   *bool             `json:"start,omitempty"`
+	ID        string            `json:"id,omitempty"`
+	Name      string            `json:"name"`
+	Argv      []string          `json:"argv"`
+	Cwd       string            `json:"cwd,omitempty"`
+	Env       map[string]string `json:"env,omitempty"`
+	Secrets   []string          `json:"secrets,omitempty"`
+	Mode      string            `json:"mode,omitempty"`   // "service" | "console"
+	Health    string            `json:"health,omitempty"` // "" | "port" | "http:/path"
+	StopCmd   string            `json:"stop_cmd,omitempty"`
+	Restart   string            `json:"restart,omitempty"` // "no" | "on-failure" | "always"
+	Port      int               `json:"port,omitempty"`
+	Start     *bool             `json:"start,omitempty"`
+	WaitReady bool              `json:"wait_ready,omitempty"`
+	Mount     *ProcMount        `json:"mount,omitempty"`
 }
 
 // ProcPatch is the body of PATCH /v1/internal/procs/{id}.
@@ -72,8 +94,39 @@ type ProcPatch struct {
 	Argv    *[]string         `json:"argv,omitempty"`
 	Cwd     *string           `json:"cwd,omitempty"`
 	Env     map[string]string `json:"env,omitempty"`
+	Secrets *[]string         `json:"secrets,omitempty"`
+	Mode    *string           `json:"mode,omitempty"`
+	Health  *string           `json:"health,omitempty"`
+	StopCmd *string           `json:"stop_cmd,omitempty"`
 	Restart *string           `json:"restart,omitempty"`
 	Port    *int              `json:"port,omitempty"`
+}
+
+// ProcStdin is the body of POST /v1/internal/procs/{id}/stdin.
+type ProcStdin struct {
+	Text string `json:"text"`
+}
+
+// ProcDetectReq is the body of POST /v1/internal/procs/detect.
+type ProcDetectReq struct {
+	Cwd string `json:"cwd"`
+}
+
+// ProcDetectedStart is one suggested startup command discovered from a directory.
+type ProcDetectedStart struct {
+	Name    string   `json:"name"`
+	Label   string   `json:"label"`
+	Argv    []string `json:"argv"`
+	Mode    string   `json:"mode"`
+	Port    int      `json:"port,omitempty"`
+	Health  string   `json:"health,omitempty"`
+	StopCmd string   `json:"stop_cmd,omitempty"`
+	Source  string   `json:"source"`
+}
+
+// ProcDetectReply is the response of POST /v1/internal/procs/detect.
+type ProcDetectReply struct {
+	Items []ProcDetectedStart `json:"items"`
 }
 
 // ProcLogs is the reply of GET /v1/internal/procs/{id}/logs.

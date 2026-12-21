@@ -3710,9 +3710,17 @@ export interface ManagedProc {
   version?: string;
   argv?: string[];
   cwd?: string;
+  env?: { [key: string]: string};
+  secrets?: string[];
+  mode?: string; // "service" | "console"
+  health?: string; // "" | "port" | "http:/path"
+  healthState?: string; // "" | "healthy" | "unhealthy"
+  stopCmd?: string;
   restart?: string; // "no" | "on-failure" | "always"
   port?: number /* int */;
   restartRequired?: boolean;
+  ready?: boolean;
+  startupLogs?: string;
   pid?: number /* int */;
   exitCode?: number /* int */;
   signal?: string;
@@ -3735,6 +3743,15 @@ export interface ProcsSnapshot {
   procs: ManagedProc[];
 }
 /**
+ * ProcMount optionally mounts a newly created service as a channel/guild interactive web page.
+ */
+export interface ProcMount {
+  channel?: string;
+  guild?: string;
+  title?: string;
+  access?: string;
+}
+/**
  * ProcSpec is the body of POST /v1/internal/procs.
  */
 export interface ProcSpec {
@@ -3743,9 +3760,15 @@ export interface ProcSpec {
   argv: string[];
   cwd?: string;
   env?: { [key: string]: string};
+  secrets?: string[];
+  mode?: string; // "service" | "console"
+  health?: string; // "" | "port" | "http:/path"
+  stop_cmd?: string;
   restart?: string; // "no" | "on-failure" | "always"
   port?: number /* int */;
   start?: boolean;
+  wait_ready?: boolean;
+  mount?: ProcMount;
 }
 /**
  * ProcPatch is the body of PATCH /v1/internal/procs/{id}.
@@ -3755,8 +3778,43 @@ export interface ProcPatch {
   argv?: string[];
   cwd?: string;
   env?: { [key: string]: string};
+  secrets?: string[];
+  mode?: string;
+  health?: string;
+  stop_cmd?: string;
   restart?: string;
   port?: number /* int */;
+}
+/**
+ * ProcStdin is the body of POST /v1/internal/procs/{id}/stdin.
+ */
+export interface ProcStdin {
+  text: string;
+}
+/**
+ * ProcDetectReq is the body of POST /v1/internal/procs/detect.
+ */
+export interface ProcDetectReq {
+  cwd: string;
+}
+/**
+ * ProcDetectedStart is one suggested startup command discovered from a directory.
+ */
+export interface ProcDetectedStart {
+  name: string;
+  label: string;
+  argv: string[];
+  mode: string;
+  port?: number /* int */;
+  health?: string;
+  stop_cmd?: string;
+  source: string;
+}
+/**
+ * ProcDetectReply is the response of POST /v1/internal/procs/detect.
+ */
+export interface ProcDetectReply {
+  items: ProcDetectedStart[];
 }
 /**
  * ProcLogs is the reply of GET /v1/internal/procs/{id}/logs.
