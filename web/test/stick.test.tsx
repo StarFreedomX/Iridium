@@ -204,4 +204,23 @@ describe("a chat at its end", () => {
     grew(33);
     expect(c.el.scrollTop).toBe(from + 33);
   });
+
+  test("fingers resting at the end move nothing and let nothing go; a real scroll does", () => {
+    const c = open(<p>one</p>);
+    const wheel = (deltaY: number) => {
+      const e = new WheelEvent("wheel", { deltaY, bubbles: true, cancelable: true });
+      act(() => void c.el.dispatchEvent(e));
+      return e.defaultPrevented;
+    };
+    for (const d of [-1, 1, -1, -1, 1, 2, -1]) expect(wheel(d)).toBe(true);
+    // Followed still.
+    grew(60);
+    expect(c.el.scrollTop).toBe(c.max());
+    // One gesture of small steps gone far enough is a scroll.
+    expect([-1, -1, -1, -1, -1].map(wheel)).toContain(false);
+    c.el.scrollTop = c.max() - 40;
+    const read = c.el.scrollTop;
+    grew(60);
+    expect(c.el.scrollTop).toBe(read);
+  });
 });

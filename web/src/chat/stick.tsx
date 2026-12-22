@@ -12,6 +12,7 @@ import { t } from "../i18n";
 import { motion, reduced } from "../motion";
 import { moveLog } from "../motionlog";
 import { cn } from "../ui";
+import { fingersUp, WHEEL_PAUSE } from "../wheelway";
 
 /** More than the pane's own height left to the end is not a line written: a page come at once (a
  *  tab back in front with all that was said while it was behind, a first screen filled late, a
@@ -22,6 +23,10 @@ export const far = (left: number, pane: number) => pane > 0 && left > pane;
  *  long after each of its moves: the follow writes no place meanwhile, so a trackpad's glide and
  *  bounce at the end are not cut each frame (kumo, 2026-11-25). */
 const HAND = 160;
+/** Following, a wheel gesture that has gone less than this, px, is fingers resting on a trackpad or
+ *  a mouse that is one: it moves nothing and lets nothing go. Taken for a scroll, all of it went up
+ *  and down by 1px for as long as they lay there (kumo, 2026-12-22). */
+const RESTING = 4;
 /** The key to go down, from far up: put this short of the end, the rest eased. */
 const NEAR = 96;
 /** How far above the end before the scroll-to-bottom button appears without new messages. */
@@ -473,8 +478,13 @@ export function Stick({ tail, older, ahead, latest, draw, place, style, children
       down: (by) => (leave(), put(el, Math.max(0, el.scrollTop - by)), syncAway(el)),
     });
     // The reader's way up, seen before the scroll comes; down at the very end, where none comes.
+    let went = 0, wentAt = -Infinity;
     const wheel = (e: WheelEvent) => {
       if (Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return;
+      if (e.timeStamp - wentAt > WHEEL_PAUSE) went = 0;
+      wentAt = e.timeStamp;
+      went += fingersUp(e);
+      if (s.following && !e.ctrlKey && Math.abs(went) < RESTING) return void (e.cancelable && e.preventDefault());
       release();
       s.hand = performance.now();
       s.expanded = false;
@@ -500,7 +510,8 @@ export function Stick({ tail, older, ahead, latest, draw, place, style, children
     const press = (e: Event) => void ((s.drag = e.target === el), e.target === el && (release(), s.expanded = false));
     const lift = () => void (s.drag = false);
     const on: [EventTarget, string, (e: never) => void][] = [[el, "wheel", wheel], [el, "touchstart", touch], [el, "touchmove", touch], [el, "keydown", key], [el, "pointerdown", press], [window, "pointerup", lift], [window, "pointercancel", lift]];
-    for (const [at, k, f] of on) at.addEventListener(k, f as EventListener, { passive: true, capture: at === window });
+    // The wheel alone may be held back (RESTING).
+    for (const [at, k, f] of on) at.addEventListener(k, f as EventListener, { passive: k !== "wheel", capture: at === window });
     // Behind another tab nothing is drawn: no frame, no change of height told, so what was said
     // meanwhile was followed by nothing, and all of it eased through as the tab came back. In front
     // again (or taken out of the browser's keep of pages left), following: at the end before the
@@ -553,9 +564,8 @@ export function Stick({ tail, older, ahead, latest, draw, place, style, children
     <>
       {/* A scrollbar that takes room has its width kept on the left too: the conversation stays
           centred, in line with the composer and the top bar (the user, 2026-11-06). */}
-      {/* No bounce at its ends with a trackpad: fingers resting on it send scrolls of 1px, and at the
-          newest macOS stretched all of it by that and back, several times a second (kumo,
-          2026-12-22). A touch screen keeps its own. */}
+      {/* No bounce at its ends with a mouse or a trackpad (kumo, 2026-12-22). A touch screen keeps
+          its own. */}
       <div ref={list} role="log" aria-label={t("chat.log")} onScroll={scrolled} className="gapless absolute inset-0 overflow-y-auto pointer-fine:overscroll-y-none [scrollbar-gutter:stable_both-edges]" style={style}>
         {children}
       </div>
