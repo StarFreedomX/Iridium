@@ -15,7 +15,7 @@
   - 窗口级优先（`windows` → `shot --window <id|app>`），辅以整屏/虚拟屏 `shot`；每次调用只回 1 张最新压缩图（WebP/JPEG，默认宽 ≤1600，支持 `image: false`）。
   - 纯 Go 轻量视觉色标 `icu/uimark`（6 分区 `A–F` 或 `--no-zones` 平铺编号）+ 缓存原图 1:1 局部放大 `zoom`。
   - 默认 `--until change` 等画面变化稳定后再回图；多行 `script` 连续执行完只回终态一帧。
-  - 返回 `changed`、`settled_reason`、`input_method` 和明确失败原因。
+  - 返回 `changed`、`settled_reason`、`input_method` 和明确失败原因。窗口不在屏幕上（别的 Space、最小化、隐藏）时返回 `onscreen=false`：画面可能是旧的。
 - **不做**：
   - 不向模型倾倒全量 AX / UIA / AT-SPI / DOM 节点树（无障碍树仅在后端按坐标反查使用）。
   - 不依赖外部视觉检测/OCR 模型（YOLO / OmniParser / PaddleOCR）。
@@ -23,7 +23,8 @@
 
 ### 点击与操作方式
 - **只做**：
-  - 统一目标语法：色标 `E12` / 锚点 `E12:top-right` / 插值 `E12-E13[:0.3]` / 偏移 `E12+20,-5`（带漂移重定位）、分区中心 `A..F`、输出像素 `@x,y`、归一化 `%x,y`（0..1000）、续接 `here`。
+  - 统一目标语法：色标 `E12` / 锚点 `E12:top-right` / 插值 `E12-E13[:0.3]` / 偏移 `E12+20,-5`（带漂移重定位）、分区中心 `A..F`、输出像素 `@x,y` 或 `x,y`、归一化 `%x,y`（0..1000）、续接 `here`。
+  - 多步脚本里的标记指上一次返回的那张图（或脚本内 `shot`/`zoom` 那张）上的标记，按画面追踪到当前位置；目标消失时脚本中断（`target_scrolled_away`）并返回新图。
   - 动作原语：`click`（左/右/中/双击/`--mods`/`--hold`）、`hover`、`drag`（多点）、`down`/`move`/`up`、`scroll`、`pinch`、`type [--paste]`、`key`、`wait`、`display`。
   - 全程置顶、不抢焦点、不进截图的虚拟光标可视化反馈，鼠标穿透。所在窗口被遮挡时，鼠标悬停在虚拟光标上，以光标尖端为中心显示该窗口的一块实时画面（大小固定，边缘淡化，移开淡出）；按住虚拟光标，整屏显示从该窗口往下的实时画面（Dock/菜单栏、任务栏、面板不变），松开立即还原；只显示画面，不抬窗、不切焦点。Windows 与 Linux 上，Agent 操作期间虚拟光标始终穿透。
 - **不做**：

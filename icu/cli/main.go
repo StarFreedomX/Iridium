@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"os/signal"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -96,6 +97,8 @@ Clicking, Scrolling & Input Guide:
       --wait 0.5 | 2 | 5 | 10             Allowed seconds (click/key default 2; hover/scroll/type default 0.5)
   - Auto-Safety & Drift Tracking:
       Clicks on marks track small visual shifts. Take a fresh screenshot after a window change.
+      In a script a mark means the one in the picture last returned (or of a shot or zoom in the
+      script), followed to where it is now; if it is gone, the script stops with a new picture.
   - Linux uses the host X11 display (including VNC). Some applications ignore window events.
   - Opt-in Background Isolation (macOS; only when an isolated virtual screen is explicitly requested):
       Covered windows already receive screenshots & input in place via 'shot --window <app>'
@@ -108,6 +111,7 @@ Targets:
   E12:top-right       Anchor inside mark (center, top, bottom, left, right, top-left, ...)
   E12-E13[:0.3]       Between two marks (default ratio 0.5)
   E12+20,-5           Offset (dx, dy) in output pixels from mark center
+  640,480 | @640,480  Pixel of the output image
   @640,360            Direct output-image pixel coordinate
   %500,500            Normalized 0..1000 coordinate
   here                Session pointer (set by a previous pointer action)
@@ -661,6 +665,8 @@ func finish(res any, err error, plain bool) int {
 	return 0
 }
 
+const offscreenNote = "note: the window is not on the screen now (on another Space, minimized or hidden); its picture can be an old one, and changed=false does not mean the action failed"
+
 func printPlain(w io.Writer, res any) {
 	switch v := res.(type) {
 	case string:
@@ -723,9 +729,15 @@ func printPlain(w io.Writer, res any) {
 		}
 		if v.Background && v.Window != nil {
 			extra += fmt.Sprintf(" window=%d(%s)", v.Window.ID, v.Window.App)
+			if v.Window.Offscreen {
+				extra += " onscreen=false"
+			}
 		}
 		fmt.Fprintf(w, "seq=%d marks=%d out=%dx%d elapsed=%dms detect=%dms%s%s\nmarked=%s\n",
 			v.Seq, v.MarksCount, v.Out.W, v.Out.H, v.ElapsedMS, v.DetectMS, changed, extra, v.Marked)
+		if v.Window != nil && v.Window.Offscreen {
+			fmt.Fprintln(w, offscreenNote)
+		}
 		if v.Raw != "" {
 			fmt.Fprintf(w, "raw=%s\n", v.Raw)
 		}
@@ -750,6 +762,9 @@ func printPlain(w io.Writer, res any) {
 			if s.InputMethod != "" {
 				st += " method=" + s.InputMethod
 			}
+			if s.Offscreen {
+				st += " onscreen=false"
+			}
 			if s.Interrupted {
 				st += fmt.Sprintf(" interrupted=%s", s.InterruptReason)
 			}
@@ -758,6 +773,9 @@ func printPlain(w io.Writer, res any) {
 			}
 			fmt.Fprintf(w, "  [%d/%d] %s -> seq=%d marks=%d %dms%s\n",
 				s.Index, v.Total, s.Line, s.Seq, s.MarksCount, s.ElapsedMS, st)
+		}
+		if slices.ContainsFunc(v.Steps, func(s ScriptStepResult) bool { return s.Offscreen }) {
+			fmt.Fprintln(w, offscreenNote)
 		}
 		if v.FinalMarked != "" {
 			fmt.Fprintf(w, "final_marked=%s\n", v.FinalMarked)

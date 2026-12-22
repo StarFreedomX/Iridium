@@ -109,6 +109,16 @@ func (b *darwinInput) openAXSession() *axSession {
 			}
 		}
 	}
+	// AXWindows leaves out a window on another Space; the app still tells its main and focused ones.
+	for _, name := range []string{"AXMainWindow", "AXFocusedWindow"} {
+		if s.targetWin != 0 {
+			break
+		}
+		var id uint32
+		if w := s.attr(app, name); w != 0 && vapi.axGetWindow(w, &id) == 0 && id == b.window.ID {
+			s.targetWin = w
+		}
+	}
 	return s
 }
 

@@ -21,7 +21,7 @@ type ResolvedTarget struct {
 //   - "E12-E13" or "E12-E13:0.3"       -> point between two marks (default ratio 0.5)
 //   - "E12+20,-5"                      -> offset (dx, dy) in output pixels from mark center
 //   - "A".."F"                         -> center of zone A..F (ideal for `scroll E -5`)
-//   - "@x,y"                           -> raw output-image pixel coordinate
+//   - "@x,y" or "x,y"                  -> raw output-image pixel coordinate
 //   - "%x,y"                           -> normalized 0..1000 coordinate on current output image
 //   - "here"                           -> session pointer position
 func ResolveTarget(st *FrameState, raw string, cursor *FloatPoint) (ResolvedTarget, error) {
@@ -61,9 +61,9 @@ func ResolveTarget(st *FrameState, raw string, cursor *FloatPoint) (ResolvedTarg
 		return fromOutPoint(st, Point{X: ox, Y: oy}), nil
 	}
 
-	// Direct output-image pixel coordinate: @x,y
-	if strings.HasPrefix(t, "@") {
-		x, y, err := parsePairInt(t[1:])
+	// Direct output-image pixel coordinate: @x,y, or x,y
+	x, y, err := parsePairInt(strings.TrimPrefix(t, "@"))
+	if err == nil || strings.HasPrefix(t, "@") {
 		if err != nil {
 			return ResolvedTarget{}, fmt.Errorf("invalid pixel target %q: %w", raw, err)
 		}

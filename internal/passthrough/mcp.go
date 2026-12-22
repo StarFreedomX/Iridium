@@ -88,7 +88,7 @@ func tools() []object {
 			"type":                 "object",
 			"additionalProperties": false,
 			"properties": object{
-				"script":   object{"type": "string", "description": "cu command or multi-line script (status, windows, shot, zoom, click, hover, drag, down, move, up, scroll, type, key, wait, sleep, display)"},
+				"script":   object{"type": "string", "description": "cu command or multi-line script (status, windows, shot, zoom, click, hover, drag, down, move, up, scroll, type, key, wait, sleep, display), e.g. click E12 | click E12+20,-5 | click 640,480 (picture pixel) | scroll E --dy -5 (down) | type \"text\" | key mod+a | sleep 2. A mark means the one in the picture last returned, in every line."},
 				"computer": object{"type": "string", "description": "Target host: omit or empty for local host, host@<linked node>, or <name>@<node> with Computer Use enabled"},
 				"image":    object{"type": "boolean", "default": true, "description": "Return screenshot image in the tool result (default true; set false to skip)"},
 				"session":  object{"type": "string", "description": "ir-cu session name (default \"default\")"},

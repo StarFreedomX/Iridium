@@ -84,6 +84,14 @@ func compactRows(boxes []candidate) []candidate {
 			out = append(out, row...)
 			continue
 		}
+		// A checkbox at the head of a row is a target apart from the row.
+		if c := row[0]; min(c.Dx(), c.Dy()) >= 12 && abs(c.Dx()-c.Dy()) <= 2 && row[1].Min.X-c.Max.X >= 20 {
+			out = append(out, c)
+			if row = row[1:]; len(row) == 1 {
+				out = append(out, row[0])
+				continue
+			}
+		}
 		r := row[0].Rectangle
 		for _, c := range row[1:] {
 			r = r.Union(c.Rectangle)

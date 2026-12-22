@@ -203,3 +203,32 @@ func BenchmarkDetect(b *testing.B) {
 		Detect(m, 120)
 	}
 }
+
+// A table's row is one mark, its checkbox another.
+func TestCheckboxOfARow(t *testing.T) {
+	m := image.NewRGBA(image.Rect(0, 0, 900, 300))
+	paint(m, m.Bounds(), color.White)
+	for row := range 5 {
+		y := 20 + row*46
+		paint(m, image.Rect(20, y+45, 880, y+46), color.RGBA{229, 230, 235, 255})
+		paint(m, image.Rect(36, y+16, 50, y+30), color.RGBA{201, 205, 212, 255})
+		paint(m, image.Rect(37, y+17, 49, y+29), color.White)
+		for col := range 4 {
+			for j := range 9 {
+				x := 90 + col*200 + j*9
+				paint(m, image.Rect(x, y+17, x+5, y+29), color.RGBA{29, 33, 41, 255})
+			}
+		}
+	}
+	marks := Detect(m, 1000)
+	for row := range 5 {
+		box := image.Rect(36, 36+row*46, 50, 50+row*46)
+		found := false
+		for _, r := range marks {
+			found = found || box.In(r) && r.Dx() < 24
+		}
+		if !found {
+			t.Errorf("row %d: its checkbox has no mark of its own: %v", row, marks)
+		}
+	}
+}
