@@ -114,6 +114,7 @@ type Hosted struct {
 	drv  agent.Driver
 
 	removed   atomic.Bool // retired by permanent deletion
+	unread    atomic.Bool // found ended as this daemon began, its record not read yet (endedBefore)
 	startMu   sync.Mutex  // one start at a time
 	pubMu     sync.Mutex  // serializes state snapshot + hub.Set so older publishes cannot overwrite newer ones
 	replaying atomic.Bool
@@ -1616,10 +1617,25 @@ func (h *Hosted) endedRead(list bool) {
 func (h *Hosted) readEndedBefore() {
 	h.startMu.Lock()
 	defer h.startMu.Unlock()
-	if h.isLive() {
-		return
+	h.readUnreadLocked()
+}
+
+// readOpened is readEndedBefore for a session whose record is opened before readEnded comes to
+// it: its state then has its end and its tail. Only tried, never waited for: startMu is held as
+// it is started, and what is told of that (NoticeStarted) may open its record on that very
+// goroutine; held by either, its state is told once its record is read.
+func (h *Hosted) readOpened() {
+	if h.unread.Load() && h.startMu.TryLock() {
+		defer h.startMu.Unlock()
+		h.readUnreadLocked()
 	}
-	h.endedRead(false)
+}
+
+// readUnreadLocked reads h's record as an ended one's, once; startMu held.
+func (h *Hosted) readUnreadLocked() {
+	if h.unread.Swap(false) && !h.isLive() {
+		h.endedRead(false)
+	}
 }
 
 // saidMeta: a session's title and last words as its record said them, its record's size then;

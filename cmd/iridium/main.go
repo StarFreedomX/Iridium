@@ -277,7 +277,7 @@ func serveOnce(cfgPath string, linkOnly bool) (code int, socks []handoff.Socket)
 	defer dshChannel.Close()
 	channels := harness.Set{api.AgentDsh: dshChannel}
 	loginHome, _ := os.UserHomeDir() // the agents' logins (session.LoginMark)
-	m, err := session.New(session.Options{Config: cfg, Store: st, Hub: h, Launcher: launcher(state), UnitPrefix: cfg.UnitPrefix, Tag: tag, Owner: owner, For: turnFor, Wired: wired, Remote: executors, Channels: channels, LoginHome: loginHome, LoginEnv: true})
+	m, err := session.New(session.Options{Config: cfg, Store: st, Hub: h, Launcher: launcher(state), UnitPrefix: cfg.UnitPrefix, Tag: tag, Owner: owner, For: turnFor, Wired: wired, Serving: front.Ready(), Remote: executors, Channels: channels, LoginHome: loginHome, LoginEnv: true})
 	if err != nil {
 		log.Print(err)
 		return 1, nil
