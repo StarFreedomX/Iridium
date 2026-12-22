@@ -509,6 +509,9 @@ export function MobileDockBar({
   if (onSidebarMode) {
     items.push({
       k: "sidebar-mode",
+      // Page one's right end always, however narrow the phone: the quota goes on to the next page
+      // before it does (kumo, 2026-12-23).
+      last: true,
       el: (
         <button
           type="button"

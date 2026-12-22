@@ -455,6 +455,9 @@ describe("MobileCapsule States A, B, and C", () => {
     expect(rail.querySelector("[data-dock-key='shut']")).toBeNull();
     expect(cap.querySelector("[data-dock-key='shut']")).not.toBeNull();
     expect(pagesOf([46, 46, 46, 62, 46, 46, 46, 64], -1, 300)).toEqual([[0, 1, 2, 3, 4, 5], [6, 7]]);
+    // 最近/群组 (last) at page one's right end however narrow, the quota (62) on to the next first.
+    expect(pagesOf([46, 46, 46, 46, 62, 46, 46], 5, 270)).toEqual([[0, 1, 2, 3, 5], [4, 6]]);
+    expect(pagesOf([46, 46, 46, 46, 62, 46, 46], 5, 150)).toEqual([[0, 1, 5], [2, 3], [4, 6]]);
     // 导览 (later) never on page one, even with room there (kumo #560).
     expect(pagesOf([46, 46, 46], -1, 300, [1])).toEqual([[0, 2], [1]]);
 
