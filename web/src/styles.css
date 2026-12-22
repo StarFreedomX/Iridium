@@ -410,6 +410,16 @@
   --radius-lg: calc(13px * var(--s));
   --radius-xl: calc(18px * var(--s));
 }
+/* A list to pick from (pickpop.tsx): as tall as its rows (--rows of a menu's: h-8, a finger's
+   h-9), its foot's room, and no taller than 440px. */
+.pick-list {
+  height: min(calc(var(--rows) * 8 * var(--spacing) + 1.5 * var(--spacing)), calc(440px * var(--s)));
+}
+@media (pointer: coarse) {
+  .pick-list {
+    height: min(calc(var(--rows) * 9 * var(--spacing) + 1.5 * var(--spacing)), calc(440px * var(--s)));
+  }
+}
 /* An icon (lucide's size={n}, in px) at the scale where it is drawn; one sized by a class already is. */
 svg.lucide:not([class*="size-"]) {
   zoom: var(--s);

@@ -415,6 +415,11 @@ func (u *ui) showServerIn(m *mainWin, address, link string, before func(*mygo.Pa
 		u.mu.Lock()
 		in := m.shown != address && !p.loading.Load()
 		u.mu.Unlock()
+		// Restarting for an update: its page may be the daemon's starting one, which never says
+		// it has drawn. Shown at once, not after settleWait.
+		u.side.Lock()
+		in = in && !u.side.sides[address].Starting
+		u.side.Unlock()
 		if in {
 			// Waited for off the caller's thread (some are the main one, which draws it).
 			u.mu.Lock()

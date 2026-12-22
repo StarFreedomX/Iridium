@@ -8,7 +8,7 @@ import { waveTint } from "./wavehue";
 import { BookOpen, Clock, FolderPlus, FolderTree, Gauge, MessageSquarePlus, Plus, Search, Settings } from "lucide-react";
 import { sidebarMode } from "./sidebarmode";
 import { openChat, openSettings } from "./route";
-import { NewChannelPick, type PickableGroups } from "./newchannel";
+import { NewChannelPop, type PickableGroups } from "./newchannel";
 import { useLayoutEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
 import type { Agent, HomeWindow } from "./api/types.gen";
 import { barRows, quotaTone } from "./chat/meters";
@@ -20,7 +20,7 @@ import { VersionKey } from "./home/version";
 import { t, useLang } from "./i18n";
 import { reduced } from "./motion";
 import { mayShell, termAhead } from "./tty/open";
-import { AGENTS, Bars, cn, Logo, MENU_ITEM, MenuPortal, PopSurface, TerminalIcon } from "./ui";
+import { AGENTS, Bars, cn, Logo, MENU_ITEM, MenuPortal, TerminalIcon } from "./ui";
 import { usageAhead } from "./usage";
 
 /** Shared data hook for the Home capsule and MobileCapsule so shell/guest/version/quota state is
@@ -630,16 +630,18 @@ export function MobileDockBar({
       <DockPager items={items} />
       {canNewChannel && (
         <Popover.Root open={pickingChannel} onOpenChange={setPickingChannel}>
-          <PopSurface anchor={plusBtn.current} side="top" align="start" positionerClassName="z-60" className="w-[min(calc(320px*var(--s)),calc(100vw-16px))] overflow-hidden p-0">
-            <NewChannelPick
-              groups={pickable}
-              done={() => setPickingChannel(false)}
-              opened={(id) => {
-                setPickingChannel(false);
-                (onPickedChannel ?? openChat)(id);
-              }}
-            />
-          </PopSurface>
+          <NewChannelPop
+            anchor={plusBtn.current}
+            side="top"
+            align="start"
+            positionerClassName="z-60"
+            groups={pickable}
+            done={() => setPickingChannel(false)}
+            opened={(id) => {
+              setPickingChannel(false);
+              (onPickedChannel ?? openChat)(id);
+            }}
+          />
         </Popover.Root>
       )}
     </div>

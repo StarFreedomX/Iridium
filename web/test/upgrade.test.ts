@@ -168,4 +168,63 @@ describe("in-SPA upgrade curtain and readiness-gated reload", () => {
     expect(reloadedFor).toEqual(["/assets/index-new.js"]);
     expect(sessionStorage.getItem("ir:over")).toContain("in-flight draft");
   });
+
+  const page = (entry: string) => `<!doctype html><html><head><script type="module" src="${entry}"></script></head><body><div id="root"></div></body></html>`;
+  const up = (entry: string) => async (url: string) => {
+    if (url === "/_ir/health") return new Response("{}", { status: 200 });
+    if (url === "/") return new Response(page(entry), { status: 200, headers: { "content-type": "text/html" } });
+    return new Response("", { status: 200, headers: { "content-type": "application/javascript" } });
+  };
+
+  test("an install that fails after \"restarting\" was said lifts the curtain", () => {
+    vi.stubGlobal("fetch", () => new Promise(() => {}));
+    watchUpgrade();
+    setCarried("link", { live: true, rtt: 12 });
+    setCarried("update", { current: "v1.0.0", phase: "restarting", available: false, source: true } satisfies UpdateState);
+    expect(isUpgrading()).toBe(true);
+    setCarried("update", { current: "v1.0.0", phase: "failed", error: "disk full", available: true, source: true } satisfies UpdateState);
+    expect(isUpgrading()).toBe(false);
+  });
+
+  test("a page that saw neither the restart nor the gap loads once the daemon says a newer version, its scripts the same", async () => {
+    vi.stubGlobal("fetch", up("/assets/index-old.js"));
+    let reloads = 0;
+    setReloadForTest(() => { reloads++; });
+    watchUpgrade();
+    setCarried("link", { live: true, rtt: 12 });
+    setCarried("update", { current: "v1.0.0", phase: "idle", available: true, source: true } satisfies UpdateState);
+    beginUpgrade();
+    const done = waitReadyAndReload({ pollMs: 5, gapMs: 1 });
+    await new Promise((r) => setTimeout(r, 600));
+    expect(reloads).toBe(0); // not begun yet: the old daemon is as ready
+    setCarried("update", { current: "v1.1.0", phase: "idle", available: false, source: true } satisfies UpdateState);
+    expect(await Promise.race([done, new Promise((r) => setTimeout(() => r("stuck"), 2_000))])).toBe(true);
+    expect(reloads).toBe(1);
+  });
+
+  test("a page whose words stop halfway is given up in time, not waited for", async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+      if (url === "/_ir/health") return new Response("{}", { status: 200 });
+      const body = new ReadableStream({ start: (c) => init?.signal?.addEventListener("abort", () => c.error(new Error("aborted"))) });
+      return new Response(body, { status: 200, headers: { "content-type": "text/html" } });
+    });
+    let got: unknown = "stuck";
+    void checkServerReady(1).then((r) => (got = r));
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(got).toEqual({ ready: false, nextEntry: null });
+  });
+
+  test("an update of a linked Iridium from its settings does not take this one, up all along, for it", async () => {
+    vi.resetModules();
+    vi.doMock("../src/at", async (real) => ({ ...(await real<typeof import("../src/at")>()), FAR: true }));
+    const asked = vi.fn(up("/assets/index-new.js"));
+    vi.stubGlobal("fetch", asked);
+    const far = await import("../src/upgrade");
+    far.beginUpgrade();
+    expect(far.isUpgrading()).toBe(false);
+    expect(asked).not.toHaveBeenCalled();
+    vi.doUnmock("../src/at");
+    vi.resetModules();
+  });
 });

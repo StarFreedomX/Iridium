@@ -8,6 +8,7 @@
 // new server's health, HTML shell, and entry JS bundle are all ready before reloading atomically.
 import { useSyncExternalStore } from "react";
 import { ApiError, posting, request } from "./api/client";
+import { FAR } from "./at";
 import type { UpdateState } from "./api/types.gen";
 import { saveOver } from "./keepover";
 import { getCarried, onCarried, type Link } from "./store";
@@ -113,8 +114,11 @@ export function shouldHoldChunkReload(): boolean {
   return isUpgrading() || link?.live === false || !!link?.starting;
 }
 
-/** Called right as the user triggers POST /v1/internal/update so the upgrade curtain shows at once. */
+/** Called right as the user triggers POST /v1/internal/update so the upgrade curtain shows at once.
+ *  Not in a linked Iridium's settings (at.ts): what would be probed there is this Iridium, up all
+ *  along, and the frame loaded again under the update's own request. */
 export function beginUpgrade() {
+  if (FAR) return;
   const was = isUpgrading();
   manualUpgrading = true;
   startedVersion = getCarried<UpdateState>("update")?.current ?? null;
@@ -169,11 +173,13 @@ const isStartingHTML = (res: Response, html: string) =>
 
 const isJSContentType = (ct: string | null) => !!ct && /(javascript|ecmascript)\b/i.test(ct);
 
-async function probeNoStore(url: string, init?: RequestInit, timeoutMs = 4_000): Promise<Response> {
+/** An answer and its words, both within timeoutMs: a daemon going down may stop halfway through. */
+async function probeNoStore(url: string, init?: RequestInit, timeoutMs = 4_000): Promise<{ res: Response; text: string }> {
   const ac = new AbortController();
   const timer = setTimeout(() => ac.abort(), timeoutMs);
   try {
-    return await fetch(url, { cache: "no-store", credentials: "same-origin", ...init, signal: ac.signal });
+    const res = await fetch(url, { cache: "no-store", credentials: "same-origin", ...init, signal: ac.signal });
+    return { res, text: await res.text() };
   } finally {
     clearTimeout(timer);
   }
@@ -185,31 +191,30 @@ async function probeNoStore(url: string, init?: RequestInit, timeoutMs = 4_000):
  *  3) If nextEntry is present, HEAD (or GET) nextEntry returns 200 with a JS content-type. */
 export async function checkServerReady(gapMs = 350): Promise<{ ready: boolean; nextEntry: string | null }> {
   try {
-    const h1 = await probeNoStore("/_ir/health");
+    const { res: h1 } = await probeNoStore("/_ir/health");
     if (h1.status !== 200) {
       sawDown = true;
       return { ready: false, nextEntry: null };
     }
     if (gapMs > 0) await wait(gapMs);
-    const h2 = await probeNoStore("/_ir/health");
+    const { res: h2 } = await probeNoStore("/_ir/health");
     if (h2.status !== 200) {
       sawDown = true;
       return { ready: false, nextEntry: null };
     }
-    const doc = await probeNoStore("/", { headers: { Accept: "text/html" } });
+    const { res: doc, text: html } = await probeNoStore("/", { headers: { Accept: "text/html" } });
     if (doc.status !== 200) {
       sawDown = true;
       return { ready: false, nextEntry: null };
     }
-    const html = await doc.text();
     if (isStartingHTML(doc, html)) {
       sawDown = true;
       return { ready: false, nextEntry: null };
     }
     const nextEntry = entryOf(html);
     if (nextEntry) {
-      let asset = await probeNoStore(nextEntry, { method: "HEAD" });
-      if (asset.status === 405) asset = await probeNoStore(nextEntry, { method: "GET" });
+      let { res: asset } = await probeNoStore(nextEntry, { method: "HEAD" });
+      if (asset.status === 405) ({ res: asset } = await probeNoStore(nextEntry, { method: "GET" }));
       if (asset.status !== 200 || !isJSContentType(asset.headers.get("content-type"))) {
         return { ready: false, nextEntry: null };
       }
@@ -225,7 +230,9 @@ function restartCyclePassed(nextEntry: string | null): boolean {
   if (sawDown) return true;
   if (MINE !== null && nextEntry !== null && nextEntry !== MINE) return true;
   const upd = getCarried<UpdateState>("update");
-  if (sawRestartPhase && upd?.phase === "idle" && (!startedVersion || upd.current !== startedVersion)) return true;
+  // The new daemon's own word, for a page that saw neither the phase nor the gap (behind another
+  // server's in the app, its timers a second apart).
+  if (upd?.phase === "idle" && (sawRestartPhase || (!!startedVersion && upd.current !== startedVersion))) return true;
   if (MINE === null && !manualUpgrading && !sawRestartPhase) return true;
   return false;
 }
@@ -283,9 +290,11 @@ function syncCarriedUpgrade() {
   if (isUpgrading() && link?.live === false) {
     sawDown = true;
   }
-  // If a manual download failed before any restart began while the stream is still live, lift the curtain.
-  if (manualUpgrading && !curtainLatched && upd?.phase === "failed" && link?.live === true && !link.starting) {
-    manualUpgrading = false;
+  // Failed with the daemon still up (the download, or putting it in place once "restarting" was
+  // said): nothing restarts, the curtain lifts.
+  if (upd?.phase === "failed" && !sawDown && link?.live === true && !link.starting) {
+    manualUpgrading = curtainLatched = sawRestartPhase = false;
+    startedVersion = null;
   }
   const now = isUpgrading();
   if (was !== now) tell();
