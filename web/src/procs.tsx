@@ -10,6 +10,7 @@ import {
   CornerDownLeft,
   FolderOpen,
   GripVertical,
+  Lock,
   Play,
   Plus,
   RefreshCw,
@@ -407,8 +408,8 @@ export default function ProcsWindow() {
                 setView({ kind: "grid" });
               })
             }
-            onOpenWeb={selectedProc.web ? () => void openServiceWeb(selectedProc) : undefined}
-            onHandToChat={currentChannel ? () => handToChat(selectedProc) : undefined}
+            onOpenWeb={selectedProc.web && (selectedProc.kind !== "service" || selectedProc.canManage) ? () => void openServiceWeb(selectedProc) : undefined}
+            onHandToChat={currentChannel && (selectedProc.kind !== "service" || selectedProc.canManage) ? () => handToChat(selectedProc) : undefined}
             onSaved={refresh}
           />
         ) : view.kind === "create" ? (
@@ -561,29 +562,32 @@ export default function ProcsWindow() {
                       p={p}
                       busy={busyID === p.id}
                       onInspect={() => setView({ kind: "detail", id: p.id, tab: "console" })}
-                      onOpenWeb={p.kind === "service" && p.web ? () => void openServiceWeb(p) : undefined}
+                      onOpenWeb={p.kind === "service" && p.canManage && p.web ? () => void openServiceWeb(p) : undefined}
                     />
                   ))}
                 </div>
               ) : (
                 <div className="grid grid-cols-1 gap-2 sm:grid-cols-[repeat(auto-fill,minmax(205px,1fr))]">
-                  {visibleProcs.map((p) => (
-                    <ContainerCard
-                      key={p.id}
-                      p={p}
-                      busy={busyID === p.id}
-                      onInspect={() => setView({ kind: "detail", id: p.id, tab: "console" })}
-                      onStart={p.kind === "service" ? () => void runAction(p.id, () => api.startProc(p.id)) : undefined}
-                      onStop={p.kind === "service" || p.kind === "agent" ? () => void runAction(p.id, () => api.stopProc(p.id)) : undefined}
-                      onRestart={p.kind === "service" ? () => void runAction(p.id, () => api.restartProc(p.id)) : undefined}
-                      onOpenWeb={p.kind === "service" && p.web ? () => void openServiceWeb(p) : undefined}
-                      onHandToChat={currentChannel ? () => handToChat(p) : undefined}
-                      onOpenChannel={(chID) => {
-                        closeProcs();
-                        openChat(chID);
-                      }}
-                    />
-                  ))}
+                  {visibleProcs.map((p) => {
+                    const canManage = p.kind !== "service" || p.canManage;
+                    return (
+                      <ContainerCard
+                        key={p.id}
+                        p={p}
+                        busy={busyID === p.id}
+                        onInspect={() => setView({ kind: "detail", id: p.id, tab: "console" })}
+                        onStart={p.kind === "service" && canManage ? () => void runAction(p.id, () => api.startProc(p.id)) : undefined}
+                        onStop={(p.kind === "service" && canManage) || p.kind === "agent" ? () => void runAction(p.id, () => api.stopProc(p.id)) : undefined}
+                        onRestart={p.kind === "service" && canManage ? () => void runAction(p.id, () => api.restartProc(p.id)) : undefined}
+                        onOpenWeb={p.kind === "service" && canManage && p.web ? () => void openServiceWeb(p) : undefined}
+                        onHandToChat={currentChannel && canManage ? () => handToChat(p) : undefined}
+                        onOpenChannel={(chID) => {
+                          closeProcs();
+                          openChat(chID);
+                        }}
+                      />
+                    );
+                  })}
                 </div>
               )}
             </div>
@@ -610,12 +614,14 @@ function ProcCompactRow({
   const uptime = running ? formatUptime(p.startedAt) : "";
   const rLabel = restartLabel(p.restart);
   const displayName = p.kind === "tunnel" ? t("procs.tunnel") : p.name;
+  const ownerLabel = p.ownerName || p.owner;
+  const readOnlyService = p.kind === "service" && !p.canManage;
 
   const subtitle =
     p.kind === "self"
       ? [p.version, p.pid ? `#${p.pid}` : "", uptime].filter(Boolean).join(" · ")
       : p.kind === "service"
-        ? [p.mode === "console" ? t("procs.preset.console") : p.web ? t("procs.preset.web") : p.port ? "" : t("procs.preset.script"), rLabel, uptime].filter(Boolean).join(" · ")
+        ? [readOnlyService && ownerLabel ? t("procs.ownerTag", { owner: ownerLabel }) : "", p.mode === "console" ? t("procs.preset.console") : p.web ? t("procs.preset.web") : p.port ? "" : t("procs.preset.script"), rLabel, uptime].filter(Boolean).join(" · ")
         : p.kind === "agent"
           ? [p.busy ? t("procs.busy") : t("procs.running"), p.channels?.[0]?.name || (p.pid ? `#${p.pid}` : ""), uptime].filter(Boolean).join(" · ")
           : [p.pid ? `#${p.pid}` : "", uptime].filter(Boolean).join(" · ");
@@ -703,18 +709,24 @@ function ContainerCard({
   const rLabel = restartLabel(p.restart);
   const displayName = p.kind === "tunnel" ? t("procs.tunnel") : p.name;
 
+  const canManage = p.kind !== "service" || p.canManage;
+  const ownerLabel = p.ownerName || p.owner;
   const sparkTone = failed ? "var(--err)" : p.kind === "agent" ? "var(--ink-2)" : "var(--run)";
 
   const subtitle =
     p.kind === "self"
       ? [p.version, p.pid ? `#${p.pid}` : "", uptime].filter(Boolean).join(" · ")
       : p.kind === "service"
-        ? [p.mode === "console" ? t("procs.preset.console") : p.web ? t("procs.preset.web") : p.port ? "" : t("procs.preset.script"), rLabel, uptime].filter(Boolean).join(" · ")
+        ? [!canManage && ownerLabel ? t("procs.ownerTag", { owner: ownerLabel }) : "", p.mode === "console" ? t("procs.preset.console") : p.web ? t("procs.preset.web") : p.port ? "" : t("procs.preset.script"), rLabel, uptime].filter(Boolean).join(" · ")
         : p.kind === "agent"
           ? [p.busy ? t("procs.busy") : t("procs.running"), p.pid ? `#${p.pid}` : "", uptime].filter(Boolean).join(" · ")
           : [p.pid ? `#${p.pid}` : "", uptime].filter(Boolean).join(" · ");
 
   const onDragStart = (e: DragEvent<HTMLDivElement>) => {
+    if (!canManage) {
+      e.preventDefault();
+      return;
+    }
     e.dataTransfer.setData(PROC_DRAG, JSON.stringify({ id: p.id, name: displayName }));
     e.dataTransfer.setData("text/plain", procLink(displayName, p.id));
     e.dataTransfer.effectAllowed = "copy";
@@ -727,11 +739,12 @@ function ContainerCard({
 
   return (
     <div
-      draggable
+      draggable={canManage}
       onDragStart={onDragStart}
       onDragEnd={onDragEnd}
       className={cn(
-        "group/card flex cursor-grab flex-col gap-2 rounded-xl bg-paper px-2.5 py-2.5 shadow-[0_0_0_0.5px_var(--edge),0_1px_2px_oklch(0_0_0/0.03)] transition-shadow active:cursor-grabbing hover:shadow-[0_0_0_0.5px_oklch(0_0_0/0.14),0_4px_12px_oklch(0_0_0/0.06)]",
+        "group/card flex flex-col gap-2 rounded-xl bg-paper px-2.5 py-2.5 shadow-[0_0_0_0.5px_var(--edge),0_1px_2px_oklch(0_0_0/0.03)] transition-shadow hover:shadow-[0_0_0_0.5px_oklch(0_0_0/0.14),0_4px_12px_oklch(0_0_0/0.06)]",
+        canManage && "cursor-grab active:cursor-grabbing",
         failed && "shadow-[0_0_0_1px_color-mix(in_oklch,var(--err)_35%,transparent),0_2px_8px_color-mix(in_oklch,var(--err)_8%,transparent)]",
       )}
     >
@@ -763,7 +776,11 @@ function ContainerCard({
             {p.port ? <span className="shrink-0 font-mono text-[10px] text-ink-2">:{p.port}</span> : null}
             {p.agent && <span className="shrink-0 text-[10px] text-ink-3">{p.agent}</span>}
             <span className="ml-auto flex shrink-0 items-center text-ink-4">
-              <GripVertical size={11} className="opacity-0 transition-opacity group-hover/card:opacity-65" aria-hidden="true" />
+              {canManage ? (
+                <GripVertical size={11} className="opacity-0 transition-opacity group-hover/card:opacity-65" aria-hidden="true" />
+              ) : (
+                <Lock size={11} className="mr-0.5 text-ink-3" aria-hidden="true" />
+              )}
               <ChevronRight size={12} className="transition-transform group-hover:translate-x-0.5 group-hover:text-ink-2" />
             </span>
           </div>
@@ -796,6 +813,13 @@ function ContainerCard({
       <div className="flex items-center gap-1 border-t border-edge/60 pt-1.5">
         {p.kind === "self" && (
           <span className="truncate text-[10.5px] font-medium text-run">{t("procs.healthy")}</span>
+        )}
+
+        {p.kind === "service" && !canManage && (
+          <span className="inline-flex min-w-0 items-center gap-1 truncate text-[10.5px] text-ink-3">
+            <Lock size={10} className="shrink-0" aria-hidden="true" />
+            <span className="truncate">{ownerLabel ? t("procs.ownerTag", { owner: ownerLabel }) : t("procs.readOnly")}</span>
+          </span>
         )}
 
         {p.kind === "agent" && p.channels && p.channels.length > 0 && (
@@ -858,7 +882,7 @@ function ContainerCard({
             onClick={onInspect}
             className="g-press h-6 rounded-md px-1.5 text-[10.5px] text-ink-2 hover:g-picked hover:text-ink"
           >
-            {p.kind === "service" ? t("procs.console") : t("procs.logs")}
+            {p.kind === "service" ? (canManage ? t("procs.console") : t("procs.readOnly")) : t("procs.logs")}
           </button>
           {p.kind === "service" && running && onRestart && (
             <Tip label={t("procs.restart")} side="bottom">
@@ -923,6 +947,8 @@ function InstanceWorkbench({
   const running = p.state === "running" || p.state === "starting";
   const uptime = running ? formatUptime(p.startedAt) : "";
   const isService = p.kind === "service";
+  const canManage = !isService || p.canManage;
+  const ownerLabel = p.ownerName || p.owner;
 
   // Live SSE console stream state
   const [logLines, setLogLines] = useState<{ stream: "out" | "err"; text: string }[]>([]);
@@ -933,7 +959,7 @@ function InstanceWorkbench({
   const logBoxRef = useRef<HTMLPreElement>(null);
 
   // Fallback query for read-only / environments where EventSource isn't available.
-  const canStream = p.kind === "self" || !!p.dir;
+  const canStream = p.kind === "self" || (canManage && !!p.dir);
   const fallbackLogs = useQuery({
     queryKey: ["proc-logs", p.id],
     queryFn: () => api.procLogs(p.id, { tail: 200, stream: "all" }),
@@ -1093,9 +1119,12 @@ function InstanceWorkbench({
         <span className="truncate text-sm font-semibold text-ink">{p.kind === "tunnel" ? t("procs.tunnel") : p.name}</span>
         {p.port ? <span className="rounded bg-fill px-1.5 py-0.5 font-mono text-[11px] text-ink-2">:{p.port}</span> : null}
         {p.version && <span className="rounded bg-fill px-1.5 py-0.5 font-mono text-[11px] text-ink-3">{p.version}</span>}
+        {isService && ownerLabel && (
+          <span className="rounded bg-fill px-1.5 py-0.5 text-[11px] text-ink-3">{t("procs.ownerTag", { owner: ownerLabel })}</span>
+        )}
 
         <div className="ml-auto flex items-center gap-1.5">
-          {onHandToChat && (
+          {canManage && onHandToChat && (
             <Tip label={t("procs.sendToChat")} side="bottom">
               <button
                 type="button"
@@ -1107,7 +1136,7 @@ function InstanceWorkbench({
               </button>
             </Tip>
           )}
-          {running && onOpenWeb && (
+          {canManage && running && onOpenWeb && (
             <button
               type="button"
               onClick={onOpenWeb}
@@ -1117,7 +1146,7 @@ function InstanceWorkbench({
               <ArrowUpRight size={12} />
             </button>
           )}
-          {isService && !running && (
+          {isService && canManage && !running && (
             <button
               type="button"
               disabled={busy}
@@ -1128,7 +1157,7 @@ function InstanceWorkbench({
               <span>{t("procs.start")}</span>
             </button>
           )}
-          {isService && running && (
+          {isService && canManage && running && (
             <button
               type="button"
               disabled={busy}
@@ -1139,7 +1168,7 @@ function InstanceWorkbench({
               <span>{t("procs.restart")}</span>
             </button>
           )}
-          {(isService || p.kind === "agent") && running && (
+          {((isService && canManage) || p.kind === "agent") && running && (
             <button
               type="button"
               disabled={busy}
@@ -1168,7 +1197,7 @@ function InstanceWorkbench({
         >
           {t("procs.console")}
         </button>
-        {isService && (
+        {isService && canManage && (
           <button
             type="button"
             onClick={() => onTab("config")}
@@ -1181,7 +1210,7 @@ function InstanceWorkbench({
           </button>
         )}
         <div className="ml-auto flex items-center gap-1.5 py-1.5">
-          {p.cwd && (
+          {canManage && p.cwd && (
             <>
               <button
                 type="button"
@@ -1210,7 +1239,7 @@ function InstanceWorkbench({
         </div>
       </div>
 
-      {tab === "console" ? (
+      {tab === "console" || !canManage ? (
         <div className="flex min-h-0 flex-1 flex-col gap-2.5 p-3.5">
           {/* 4-card KPI strip */}
           <div className="grid shrink-0 grid-cols-2 gap-2 sm:grid-cols-4">
@@ -1309,6 +1338,12 @@ function InstanceWorkbench({
                   )}
                 </form>
               )}
+            </div>
+          ) : isService && !canManage ? (
+            <div className="flex flex-1 flex-col items-center justify-center gap-1.5 rounded-lg border border-edge bg-fill/40 p-6 text-xs text-ink-3">
+              <Lock size={20} className="text-ink-2" />
+              <span>{t("procs.ownerOnly", { owner: ownerLabel || "Master" })}</span>
+              {p.pid ? <span className="font-mono">PID #{p.pid}</span> : null}
             </div>
           ) : (
             <div className="flex flex-1 flex-col items-center justify-center gap-1.5 rounded-lg border border-edge bg-fill/40 p-6 text-xs text-ink-3">

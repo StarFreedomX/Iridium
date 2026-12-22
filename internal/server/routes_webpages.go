@@ -27,6 +27,8 @@ import (
 	"github.com/kumoSleeping/iridium/internal/access"
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/fault"
+	"github.com/kumoSleeping/iridium/internal/gate"
+	"github.com/kumoSleeping/iridium/internal/ident"
 	"github.com/kumoSleeping/iridium/internal/pathsafe"
 	"github.com/kumoSleeping/iridium/internal/prochost"
 	"github.com/kumoSleeping/iridium/internal/store"
@@ -144,36 +146,170 @@ func (s *Server) channelsInGuild(guildID string) []string {
 	return out
 }
 
+var errWebPageOwner = &access.Denied{
+	What: "managing this webpage",
+	Need: access.NeedRule,
+	Rule: "its owner or the host Master",
+}
+
 func (s *Server) canManageWebPages(c caller) bool {
 	return s.may(c, store.Host, access.NeedBash) == nil
 }
 
-func (s *Server) callerWebPageAllowed(c caller, p store.WebPage) bool {
-	if s.canManageWebPages(c) {
+// callerOwnerID returns the canonical login ID recorded as the creator/owner of
+// webpages and managed services (bare local login ID where available, matching
+// apps.logins and hostMasterLogin; "<node>/<login>" for unbound Link callers).
+func (s *Server) callerOwnerID(c caller) string {
+	if id, ok := s.turnIdentity(c); ok {
+		if id.Host() {
+			if id.Login != "" && id.Login != gate.HostID {
+				return id.Login
+			}
+			return s.hostMasterLogin()
+		}
+		if id.Login != "" && id.Login != gate.HostID && !strings.HasPrefix(id.Login, ident.AgentPrefix) {
+			if id.App != "" && id.App != s.self {
+				if bound, ok := s.boundOf(ident.PersonOf(id.App, id.Login)); ok && bound.Here != "" {
+					if _, localLogin, ok := ident.Login(bound.Here); ok {
+						return localLogin
+					}
+					return bound.Here
+				}
+				return ident.PersonOf(id.App, id.Login)
+			}
+			return id.Login
+		}
+	}
+	if c.Login != "" && c.Login != gate.HostID && !strings.HasPrefix(c.Login, ident.AgentPrefix) {
+		return c.Login
+	}
+	if c.Host() {
+		return s.hostMasterLogin()
+	}
+	return ""
+}
+
+// callerIDs returns all identifiers representing caller c (bare login, qualified
+// <node>/<login>, bound local login, and agent session IDs) for allowlist and
+// ownership matching.
+func (s *Server) callerIDs(c caller) []string {
+	var ids []string
+	add := func(v string) {
+		if v == "" || v == gate.HostID {
+			return
+		}
+		if !slices.Contains(ids, v) {
+			ids = append(ids, v)
+		}
+	}
+	if owner := s.callerOwnerID(c); owner != "" {
+		add(owner)
+		if !strings.Contains(owner, "/") && s.self != "" {
+			add(s.self + "/" + owner)
+		}
+	}
+	if c.Login != "" && c.Login != gate.HostID {
+		add(c.Login)
+		if c.App != "" {
+			add(c.App + "/" + c.Login)
+		}
+		if s.self != "" {
+			add(s.self + "/" + c.Login)
+		}
+	}
+	if id, ok := s.turnIdentity(c); ok && id.Login != "" && id.Login != gate.HostID {
+		add(id.Login)
+		if id.App != "" {
+			add(id.App + "/" + id.Login)
+			if bound, ok := s.boundOf(ident.PersonOf(id.App, id.Login)); ok && bound.Here != "" {
+				add(bound.Here)
+				if _, localLogin, ok := ident.Login(bound.Here); ok {
+					add(localLogin)
+				}
+			}
+		}
+	}
+	if c.session != "" {
+		add(c.session)
+		add("agent:" + c.session)
+		if s.self != "" {
+			add(s.self + "/agent:" + c.session)
+		}
+	}
+	return ids
+}
+
+func (s *Server) callerMatchesOwner(c caller, owner string) bool {
+	if owner == "" {
+		return false
+	}
+	for _, id := range s.callerIDs(c) {
+		if strings.EqualFold(id, owner) {
+			return true
+		}
+	}
+	return false
+}
+
+// isMasterOrHost reports whether c is the local host CLI, the host Master, an agent
+// acting in Master's turn, or a bound Link login mapped to the host Master.
+func (s *Server) isMasterOrHost(c caller) bool {
+	if s.isMasterCaller(c) {
 		return true
 	}
+	owner := s.callerOwnerID(c)
+	if owner == "" {
+		return false
+	}
+	who := owner
+	if !strings.Contains(who, "/") {
+		who = s.personID(who)
+	}
+	return s.hostMaster(who)
+}
+
+func (s *Server) ownerDisplayName(owner string) string {
+	if owner == "" {
+		return ""
+	}
+	who := owner
+	if !strings.Contains(who, "/") {
+		who = s.personID(who)
+	}
+	return cmp.Or(s.loginName(who), owner)
+}
+
+// canManageWebPage reports whether c may edit, overwrite, or delete webpage p.
+// Master and the local host CLI can manage all webpages; ordinary Members can
+// manage pages they created (and legacy ownerless non-selected pages), preventing
+// non-whitelisted Members from self-granting access via PATCH or deleting Master's pages.
+func (s *Server) canManageWebPage(c caller, p store.WebPage) bool {
+	if !s.canManageWebPages(c) {
+		return false
+	}
+	if s.isMasterOrHost(c) {
+		return true
+	}
+	if p.CreatedBy != "" {
+		return s.callerMatchesOwner(c, p.CreatedBy)
+	}
+	return p.Access != "selected"
+}
+
+func (s *Server) callerWebPageAllowed(c caller, p store.WebPage) bool {
 	switch p.Access {
 	case "", "all":
 		return true
 	case "members":
-		return s.nonGuest(c) || c.byAgent()
+		return s.nonGuest(c) || c.byAgent() || s.canManageWebPages(c)
 	case "selected":
+		if c.Host() && !c.byAgent() {
+			return true
+		}
 		if len(p.AllowUsers) == 0 {
 			return false
 		}
-		ids := []string{}
-		if c.Login != "" {
-			ids = append(ids, c.Login)
-			if s.self != "" {
-				ids = append(ids, s.self+"/"+c.Login)
-			}
-		}
-		if c.session != "" {
-			ids = append(ids, c.session, "agent:"+c.session)
-			if s.self != "" {
-				ids = append(ids, s.self+"/agent:"+c.session)
-			}
-		}
+		ids := s.callerIDs(c)
 		for _, allow := range p.AllowUsers {
 			for _, id := range ids {
 				if id != "" && strings.EqualFold(allow, id) {
@@ -204,7 +340,7 @@ func (s *Server) resolveWebPagePort(ctx context.Context, p store.WebPage) (port 
 
 func (s *Server) toAPIWebPage(ctx context.Context, c caller, p store.WebPage, issueToken bool) api.WebPage {
 	allowed := s.callerWebPageAllowed(c, p)
-	canManage := s.canManageWebPages(c)
+	canManage := s.canManageWebPage(c, p)
 	port, procState := s.resolveWebPagePort(ctx, p)
 	out := api.WebPage{
 		ID:         p.ID,
@@ -498,6 +634,9 @@ func (s *Server) upsertWebPage(ctx context.Context, c caller, req api.WebPageUps
 			if err != nil {
 				return store.WebPage{}, fault.New(fault.NoSuchProc, "prochost service not found: "+procID)
 			}
+			if e.Kind == prochost.KindService && !s.canManageProc(c, e) {
+				return store.WebPage{}, errProcOwner
+			}
 			if port == 0 {
 				port = e.Port
 			}
@@ -522,8 +661,11 @@ func (s *Server) upsertWebPage(ctx context.Context, c caller, req api.WebPageUps
 	if err != nil {
 		return store.WebPage{}, err
 	}
+	if hadPrev && !s.canManageWebPage(c, prev) {
+		return store.WebPage{}, errWebPageOwner
+	}
 	createdAt := now
-	createdBy := cmp.Or(c.Login, c.session)
+	createdBy := cmp.Or(s.callerOwnerID(c), c.session)
 	if hadPrev {
 		createdAt = prev.CreatedAt
 		createdBy = prev.CreatedBy
@@ -565,6 +707,10 @@ func (s *Server) webpagesPatch(w http.ResponseWriter, r *http.Request) {
 	}
 	if !ok {
 		refuse(w, fault.NoSuchWebpage, "webpage not found")
+		return
+	}
+	if !s.canManageWebPage(callerOf(r), rec) {
+		s.forbid(w, r, errWebPageOwner)
 		return
 	}
 	var req api.WebPagePatch
@@ -634,6 +780,10 @@ func (s *Server) webpagesPatch(w http.ResponseWriter, r *http.Request) {
 				refuse(w, fault.NoSuchProc, "prochost service not found: "+pid)
 				return
 			}
+			if e.Kind == prochost.KindService && !s.canManageProc(c, e) {
+				s.forbid(w, r, errProcOwner)
+				return
+			}
 			if e.Port > 0 && req.Port == nil {
 				if s.isOwnHTTPPort(r, e.Port) {
 					refuse(w, fault.OwnPort, "cannot proxy to Iridium's own HTTP listen port")
@@ -690,6 +840,10 @@ func (s *Server) webpagesDelete(w http.ResponseWriter, r *http.Request) {
 	}
 	if !ok {
 		refuse(w, fault.NoSuchWebpage, "webpage not found")
+		return
+	}
+	if !s.canManageWebPage(callerOf(r), rec) {
+		s.forbid(w, r, errWebPageOwner)
 		return
 	}
 	if _, err := s.st.DeleteWebPage(id); err != nil {

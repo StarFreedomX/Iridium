@@ -124,6 +124,7 @@ type Options struct {
 type ServiceSpec struct {
 	ID      string            `json:"id,omitempty"`
 	Name    string            `json:"name"`
+	Owner   string            `json:"owner,omitempty"`
 	Argv    []string          `json:"argv"`
 	Cwd     string            `json:"cwd,omitempty"`
 	Env     map[string]string `json:"env,omitempty"`
@@ -171,6 +172,7 @@ type External struct {
 type Entry struct {
 	ID              string            `json:"id"`
 	Name            string            `json:"name"`
+	Owner           string            `json:"owner,omitempty"`
 	Kind            Kind              `json:"kind"`
 	State           string            `json:"state"`
 	Unit            string            `json:"unit,omitempty"`
@@ -211,6 +213,7 @@ type Snapshot struct {
 type serviceMeta struct {
 	ID          string            `json:"id"`
 	Name        string            `json:"name"`
+	Owner       string            `json:"owner,omitempty"`
 	Argv        []string          `json:"argv"`
 	Cwd         string            `json:"cwd,omitempty"`
 	Env         map[string]string `json:"env,omitempty"`
@@ -501,6 +504,7 @@ func (m *Manager) UpsertService(ctx context.Context, spec ServiceSpec) (Entry, e
 			state: "stopped",
 			meta: serviceMeta{
 				ID:        id,
+				Owner:     strings.TrimSpace(spec.Owner),
 				CreatedAt: now,
 			},
 		}
@@ -1376,6 +1380,7 @@ func (m *Manager) entryOfService(ss *serviceState) Entry {
 	return Entry{
 		ID:              meta.ID,
 		Name:            meta.Name,
+		Owner:           meta.Owner,
 		Kind:            KindService,
 		State:           st,
 		Unit:            unit,

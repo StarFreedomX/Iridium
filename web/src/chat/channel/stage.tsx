@@ -18,7 +18,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } fro
 import { api } from "../../api/client";
 import type { WebPage } from "../../api/types.gen";
 import { Choose, type ChooseOption } from "../../choose";
-import { useApps } from "../../data";
+import { useApps, useMe } from "../../data";
 import { t, useLang } from "../../i18n";
 import { isFar } from "../../node";
 import { useAhead } from "../../prefetch";
@@ -140,6 +140,7 @@ export function StageKey({ id }: { id: string }) {
 function AccessControl({ channelId, page }: { channelId: string; page: WebPage }) {
   const qc = useQueryClient();
   const apps = useApps().data;
+  const me = useMe().data;
   const [busy, setBusy] = useState(false);
   const [pickOpen, setPickOpen] = useState(false);
 
@@ -175,13 +176,25 @@ function AccessControl({ channelId, page }: { channelId: string; page: WebPage }
     { value: "selected", label: t("stage.access.selected") },
   ];
 
-  const selectedSet = useMemo(() => new Set(page.allow_users ?? []), [page.allow_users]);
+  const selectedSet = useMemo(() => {
+    const out = new Set<string>();
+    for (const raw of page.allow_users ?? []) {
+      if (!raw) continue;
+      out.add(raw);
+      const slash = raw.lastIndexOf("/");
+      if (slash >= 0 && slash + 1 < raw.length) out.add(raw.slice(slash + 1));
+    }
+    return out;
+  }, [page.allow_users]);
 
   const toggleUser = (uid: string) => {
-    const next = new Set(selectedSet);
-    if (next.has(uid)) next.delete(uid);
-    else next.add(uid);
-    void update("selected", Array.from(next));
+    const next = (page.allow_users ?? []).filter((raw) => {
+      const slash = raw.lastIndexOf("/");
+      const bare = slash >= 0 ? raw.slice(slash + 1) : raw;
+      return raw !== uid && bare !== uid;
+    });
+    if (!selectedSet.has(uid)) next.push(uid);
+    void update("selected", next);
   };
 
   return (
@@ -194,7 +207,11 @@ function AccessControl({ channelId, page }: { channelId: string; page: WebPage }
         options={options}
         disabled={busy}
         onChange={(v) => {
-          void update(v, v === "selected" ? (page.allow_users ?? []) : undefined);
+          const initialAllow =
+            v === "selected"
+              ? (page.allow_users?.length ? page.allow_users : me?.login ? [me.login] : [])
+              : undefined;
+          void update(v, initialAllow);
           if (v === "selected") setPickOpen(true);
         }}
       />

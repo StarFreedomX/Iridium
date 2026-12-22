@@ -15,6 +15,7 @@ import (
 	"github.com/kumoSleeping/iridium/internal/gate"
 	"github.com/kumoSleeping/iridium/internal/ident"
 	"github.com/kumoSleeping/iridium/internal/place"
+	"github.com/kumoSleeping/iridium/internal/prochost"
 	"github.com/kumoSleeping/iridium/internal/relay"
 	"github.com/kumoSleeping/iridium/internal/store"
 )
@@ -51,6 +52,9 @@ func (f relayFacts) ProcRef(sessionID, id string, person *gate.Identity) (assemb
 	s.SyncProcs()
 	e, err := s.Procs.Get(context.Background(), id, false)
 	if err != nil {
+		return assemble.ProcRef{}, false
+	}
+	if e.Kind == prochost.KindService && !s.canManageProc(c, e) {
 		return assemble.ProcRef{}, false
 	}
 	ref := assemble.ProcRef{

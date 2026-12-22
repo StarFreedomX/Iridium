@@ -28,6 +28,7 @@ function makeSnap(): ProcsSnapshot {
       {
         id: "iridium",
         name: "Kumo-2",
+        canManage: true,
         kind: "self",
         state: "running",
         version: "v0.3.2",
@@ -37,6 +38,7 @@ function makeSnap(): ProcsSnapshot {
       {
         id: "demo-web",
         name: "Demo Web",
+        canManage: true,
         kind: "service",
         mode: "service",
         state: "running",
@@ -231,6 +233,7 @@ describe("ir:proc handover parsing & cards", () => {
     snap.procs.push({
       id: "agent-idle-1",
       name: "Mitsuko",
+      canManage: true,
       kind: "agent",
       state: "running",
       busy: false,
@@ -321,5 +324,50 @@ describe("ir:proc handover parsing & cards", () => {
     } finally {
       (globalThis as { EventSource?: unknown }).EventSource = prevES;
     }
+  });
+
+  test("read-only owned service hides stop/restart/config controls and shows owner protection notice", async () => {
+    const snap = makeSnap();
+    snap.procs.push({
+      id: "kumo-vnc",
+      name: "Kumo VNC",
+      owner: "rfyqxjtgnatuqqrh",
+      ownerName: "kumo",
+      canManage: false,
+      kind: "service",
+      mode: "service",
+      state: "running",
+      port: 6082,
+      web: true,
+      pid: 404,
+      latest: { at: 1000, cpuPercent: 2.0, memBytes: 90 * 1024 * 1024, readBps: 0, writeBps: 0, procs: 3 },
+    });
+    const qc = makeQC();
+    qc.setQueryData(procsQ.queryKey, snap);
+    vi.spyOn(api, "procs").mockResolvedValue(snap);
+    const logsSpy = vi.spyOn(api, "procLogs").mockResolvedValue({ out: "", err: "" });
+
+    openProcs();
+    await act(async () => {
+      root.render(
+        <QueryClientProvider client={qc}>
+          <ProcsWindow />
+        </QueryClientProvider>,
+      );
+    });
+
+    // Card is visible with owner label, non-draggable, and has no stop/restart/open-web buttons for it.
+    expect(box.textContent).toContain("Kumo VNC");
+    expect(box.textContent).toContain("kumo");
+    expect(box.querySelectorAll("[draggable='true']").length).toBe(2);
+
+    // Opening its workbench shows owner-only lock view without fetching logs or exposing config/stop.
+    await act(async () => {
+      openProc("kumo-vnc");
+    });
+    expect(box.textContent).toContain("kumo");
+    expect(box.textContent).toMatch(/仅 kumo 与 Master 可操作|kumo or Master only/);
+    expect(logsSpy).not.toHaveBeenCalled();
+    expect(box.querySelector('button[aria-label="停止"], button[aria-label="Stop"]')).toBeNull();
   });
 });

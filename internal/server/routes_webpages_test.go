@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	"github.com/kumoSleeping/iridium/internal/api"
+	"github.com/kumoSleeping/iridium/internal/store"
 )
 
 func TestWebPagesStaticAndProxy(t *testing.T) {
@@ -174,5 +175,147 @@ func TestWebPagesStaticAndProxy(t *testing.T) {
 	webH.ServeHTTP(recGone, httptest.NewRequest(http.MethodGet, statPage.ServeURL, nil))
 	if recGone.Code != http.StatusForbidden {
 		t.Fatalf("deleted page token status=%d, want 403", recGone.Code)
+	}
+}
+
+func TestWebPagesSelectedWhitelistAndPerPageOwnership(t *testing.T) {
+	t.Parallel()
+	l := start(t)
+	l.want(200, "socket", "PUT", "/v1/internal/public", api.SetPublic{Origin: "https://ir.example.com"}, nil)
+
+	master := l.addGuest("master-u")
+	memberB := l.addGuest("member-b")
+	memberC := l.addGuest("member-c")
+	restricted := l.addGuest("restricted-u")
+	l.want(200, "socket", "PUT", "/v1/internal/machines/host/master", api.SetMaster{Who: l.s.personID(master)}, nil)
+	if err := l.s.setHostAccess(memberB, store.Access{Admin: true, Bash: true, All: true, Harness: []string{api.AllHarness}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := l.s.setHostAccess(memberC, store.Access{Admin: true, Bash: true, All: true, Harness: []string{api.AllHarness}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := l.s.setHostAccess(restricted, store.Access{All: true}); err != nil {
+		t.Fatal(err)
+	}
+
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "index.html"), []byte(`<!doctype html><html><body>private-vnc</body></html>`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	var ch struct {
+		ID string `json:"id"`
+	}
+	l.wantSat(200, "web", "channel.create", map[string]any{"_data": map[string]any{"cwd": atHost(l.work)}}, &ch)
+
+	// 1. Master mounts a selected-only webpage allowing only master.
+	var page api.WebPage
+	if code := l.asLogin(l.s.webToken, master, "POST", "/v1/internal/webpages", api.WebPageUpsert{
+		ID:         "kumo-vnc-page",
+		Channel:    ch.ID,
+		Title:      "Kumo VNC",
+		Path:       dir,
+		Access:     "selected",
+		AllowUsers: []string{master},
+	}, &page); code != 200 {
+		t.Fatalf("master create webpage = %d", code)
+	}
+	if !page.Allowed || !page.CanManage || page.ServeURL == "" || page.CreatedBy != master {
+		t.Fatalf("unexpected master view: %+v", page)
+	}
+
+	// Non-whitelisted Member (memberB) MUST NOT bypass selected allow_users or manage Master's page.
+	listURL := fmt.Sprintf("/v1/internal/webpages?channel=%s", url.QueryEscape(ch.ID))
+	var listB api.WebPageList
+	if code := l.asLogin(l.s.webToken, memberB, "GET", listURL, nil, &listB); code != 200 {
+		t.Fatalf("memberB list = %d", code)
+	}
+	if len(listB.Pages) != 1 {
+		t.Fatalf("memberB pages = %d, want 1", len(listB.Pages))
+	}
+	if listB.Pages[0].Allowed || listB.Pages[0].ServeURL != "" || listB.Pages[0].CanManage || listB.Pages[0].Path != "" {
+		t.Fatalf("memberB bypassed selected whitelist or manage flag: %+v", listB.Pages[0])
+	}
+
+	// Restricted user also blocked.
+	var listR api.WebPageList
+	if code := l.asLogin(l.s.webToken, restricted, "GET", listURL, nil, &listR); code != 200 {
+		t.Fatalf("restricted list = %d", code)
+	}
+	if len(listR.Pages) != 1 || listR.Pages[0].Allowed || listR.Pages[0].ServeURL != "" || listR.Pages[0].CanManage {
+		t.Fatalf("restricted unexpectedly allowed: %+v", listR.Pages)
+	}
+
+	// Non-owner Member cannot self-grant via PATCH, overwrite via POST with same ID, or DELETE.
+	allAcc := "all"
+	selfAllow := []string{master, memberB}
+	if code := l.asLogin(l.s.webToken, memberB, "PATCH", "/v1/internal/webpages/kumo-vnc-page", api.WebPagePatch{
+		Access:     &allAcc,
+		AllowUsers: &selfAllow,
+	}, nil); code != 403 {
+		t.Fatalf("memberB PATCH master page = %d, want 403", code)
+	}
+	if code := l.asLogin(l.s.webToken, memberB, "POST", "/v1/internal/webpages", api.WebPageUpsert{
+		ID:      "kumo-vnc-page",
+		Channel: ch.ID,
+		Title:   "Hijacked",
+		Path:    dir,
+		Access:  "all",
+	}, nil); code != 403 {
+		t.Fatalf("memberB overwrite master page = %d, want 403", code)
+	}
+	if code := l.asLogin(l.s.webToken, memberB, "DELETE", "/v1/internal/webpages/kumo-vnc-page", nil, nil); code != 403 {
+		t.Fatalf("memberB DELETE master page = %d, want 403", code)
+	}
+
+	// 2. Master switches whitelist to [memberB] only:
+	// Master itself is NOT allowed to open (strict whitelist), but keeps CanManage=true;
+	// memberB IS allowed to open, but still has CanManage=false.
+	onlyB := []string{memberB}
+	var patched api.WebPage
+	if code := l.asLogin(l.s.webToken, master, "PATCH", "/v1/internal/webpages/kumo-vnc-page", api.WebPagePatch{
+		AllowUsers: &onlyB,
+	}, &patched); code != 200 {
+		t.Fatalf("master PATCH allow_users = %d", code)
+	}
+	if patched.Allowed || patched.ServeURL != "" || !patched.CanManage {
+		t.Fatalf("master should be strict-excluded from open while keeping CanManage: %+v", patched)
+	}
+
+	listB = api.WebPageList{}
+	if code := l.asLogin(l.s.webToken, memberB, "GET", listURL, nil, &listB); code != 200 {
+		t.Fatalf("memberB list2 = %d", code)
+	}
+	if !listB.Pages[0].Allowed || listB.Pages[0].ServeURL == "" || listB.Pages[0].CanManage {
+		t.Fatalf("whitelisted memberB should open without managing: %+v", listB.Pages[0])
+	}
+
+	var listC api.WebPageList
+	if code := l.asLogin(l.s.webToken, memberC, "GET", listURL, nil, &listC); code != 200 {
+		t.Fatalf("memberC list = %d", code)
+	}
+	if listC.Pages[0].Allowed || listC.Pages[0].ServeURL != "" || listC.Pages[0].CanManage {
+		t.Fatalf("memberC should remain blocked: %+v", listC.Pages[0])
+	}
+
+	// 3. memberB creates its own webpage: memberB and Master can manage, memberC cannot.
+	var pageB api.WebPage
+	if code := l.asLogin(l.s.webToken, memberB, "POST", "/v1/internal/webpages", api.WebPageUpsert{
+		ID:      "member-b-page",
+		Channel: ch.ID,
+		Title:   "Member B Page",
+		Path:    dir,
+		Access:  "all",
+	}, &pageB); code != 200 {
+		t.Fatalf("memberB create own page = %d", code)
+	}
+	if pageB.CreatedBy != memberB || !pageB.CanManage {
+		t.Fatalf("unexpected memberB page: %+v", pageB)
+	}
+	if code := l.asLogin(l.s.webToken, memberC, "DELETE", "/v1/internal/webpages/member-b-page", nil, nil); code != 403 {
+		t.Fatalf("memberC DELETE memberB page = %d, want 403", code)
+	}
+	if code := l.asLogin(l.s.webToken, master, "DELETE", "/v1/internal/webpages/member-b-page", nil, nil); code != 200 {
+		t.Fatalf("master DELETE memberB page = %d, want 200", code)
 	}
 }

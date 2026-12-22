@@ -3850,6 +3850,9 @@ export interface ProcChannel {
 export interface ManagedProc {
   id: string;
   name: string;
+  owner?: string;
+  ownerName?: string;
+  canManage: boolean;
   kind: string; // "self" | "service" | "agent" | "tunnel"
   state: string; // "running" | "starting" | "stopped" | "failed"
   unit?: string;
