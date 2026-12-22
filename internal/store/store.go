@@ -776,6 +776,9 @@ var schema = []string{
 	// 110: index the inputs not sent yet: each session reads its queue as the daemon starts, and
 	// inputs_session took it through every input the session was ever sent (Queued).
 	`CREATE INDEX inputs_pending ON inputs(session, created_at) WHERE state != 'sent';`,
+	// 111: index usage by session: each session asks what it last ran as the daemon starts
+	// (LastModel), and each time read the whole table.
+	`CREATE INDEX usage_session ON usage(session, at);`,
 }
 
 // steps run in Go after the migration of their version, in the same transaction.
